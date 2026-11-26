@@ -1,0 +1,26 @@
+// case: E0211-P16
+// spec: core/02 §4.1、§4.3（P-29 §5.1 #17/#17a 正例，台账 D165）：拥有宿主 own 解构与只读/拥有宿主借用解构均合法
+// expect: -
+// mode: run
+// milestone: M5
+
+struct H { v: Vec<i64>, n: i64 }
+
+fn ok_borrow_tuple(t: (Vec<i64>, i64)) -> i64 {
+  val (v, n) = t
+  return v.len() + n + t.p1
+}
+fn ok_own_tuple(own t: (Vec<i64>, i64)) -> i64 {
+  val (own v, n) = t
+  return v.len() + n
+}
+fn ok_own_struct(own h: H) -> i64 {
+  val H { own v, n } = h
+  return v.len() + n
+}
+fn ok_local_owned() -> i64 {
+  val h: H = H { v: Vec.new(), n: 7 }
+  val H { own v, n } = h
+  return v.len() + n
+}
+

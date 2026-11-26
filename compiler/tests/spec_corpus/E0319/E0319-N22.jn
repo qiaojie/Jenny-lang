@@ -1,0 +1,13 @@
+// case: E0319-N22
+// spec: next/00 §5.1（P-29 §5.1 #19 match）：match 元组模式元数不符报 E0319
+// expect: E0319
+// mode: run
+// milestone: M5
+
+fn bad(t: (i64, bool)) -> i64 {
+  return match t {
+    (a, b, c) -> a
+    _ -> 0
+  }
+}
+

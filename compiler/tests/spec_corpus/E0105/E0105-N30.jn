@@ -1,0 +1,8 @@
+// case: E0105-N30
+// spec: next/00 附录 A（P-29 §5.1 #36a）：类型参数包必须是最后一项
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad<...T, A>(x: A) -> void {}
+

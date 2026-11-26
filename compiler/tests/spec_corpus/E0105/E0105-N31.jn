@@ -1,0 +1,8 @@
+// case: E0105-N31
+// spec: next/00 附录 A（P-29 §5.1 #36b）：同一参数列表至多一个类型参数包
+// expect: E0105
+// mode: run
+// milestone: M5
+
+fn bad<...A, ...B>(x: i64) -> void {}
+

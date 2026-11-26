@@ -652,7 +652,7 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
 
 export const FAULT_CODE_VARIANTS: readonly string[] = Object.keys(FAULT_CODE_NAME_MAP);
 
-const SYNTAX_CTOR_NAMES = new Set(["[]T", "[N]T", "T?", "T ! E", "(T1, T2, ...)", "dyn Trait", "heap T"]);
+const SYNTAX_CTOR_NAMES = new Set(["[]T", "[N]T", "T?", "T ! E", "(T0, T1, ...)", "dyn Trait", "heap T"]);
 
 /**
  * 阶段 2 句柄行（next/10 表 4 的 `handle(own) T` / `handle T`）→ 检查器用的方法闭集（S2.2-1 返工 m1）。
@@ -1074,9 +1074,10 @@ function getAttrKv(attr: Attribute | undefined, key: string): string | null {
   return found.text;
 }
 
-function formatDeclTypeName(name: string, typeParams: readonly { readonly name: string; readonly isConst?: boolean; readonly constType?: unknown }[]): string {
+function formatDeclTypeName(name: string, typeParams: readonly { readonly name: string; readonly isConst?: boolean; readonly isPack?: boolean; readonly constType?: unknown }[]): string {
   if (typeParams.length === 0) return name;
   const parts = typeParams.map((tp) => {
+    if (tp.isPack) return `...${tp.name}`;
     if (tp.isConst) {
       const ct = tp.constType ? printType(tp.constType as Parameters<typeof printType>[0]) : "isize";
       return `const ${tp.name}: ${ct}`;
@@ -1089,11 +1090,11 @@ function formatDeclTypeName(name: string, typeParams: readonly { readonly name: 
 function formatOwnershipLabel(
   ownership: string | null,
   drop: string | null,
-  typeParams: readonly { readonly name: string; readonly isConst?: boolean }[] = [],
+  typeParams: readonly { readonly name: string; readonly isConst?: boolean; readonly isPack?: boolean }[] = [],
 ): string {
   if (!ownership) return "—";
   if (ownership === "Structural") {
-    const nonConst = typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
+    const nonConst = typeParams.filter((tp) => !tp.isConst).map((tp) => (tp.isPack ? `${tp.name}0, ${tp.name}1, ...` : tp.name));
     if (nonConst.length > 0) return `Structural(${nonConst.join(", ")})`;
   }
   return drop === "NeedsDrop" ? `${ownership} ∧ NeedsDrop` : ownership;
@@ -1103,13 +1104,20 @@ function deriveStructLayout(
   bKind: string,
   layoutAttr: string | null,
   syntax: string | null,
-  members: readonly { readonly kind: string; readonly vis?: string | null; readonly name?: string; readonly type?: unknown }[],
+  members: readonly { readonly kind: string; readonly vis?: string | null; readonly name?: string; readonly type?: unknown; readonly isPack?: boolean }[],
 ): string {
   if (syntax === "heap T") return "fields: { ptr: ptr<T> } (1P; heap dyn 2P; heap fn 3P)";
   if (syntax === "borrow T" || syntax === "borrow(mut) T") return "实现定义 (TreeOnly)";
   if (layoutAttr !== "fields") return layoutAttr ?? "fields";
   const fields = members.filter((m) => m.kind === "FieldDecl");
   if (fields.length === 0) return "fields";
+  if (fields.some((f) => f.isPack)) {
+    const fieldStrs = fields.map((f) => {
+      const ty = printType(f.type as Parameters<typeof printType>[0]);
+      return `${f.vis ? `${f.vis} ` : ""}${f.isPack ? "..." : ""}${f.name}: ${ty}`;
+    });
+    return `fields: { ${fieldStrs.join(", ")} } (栈内联积类型)`;
+  }
   const fieldStrs = fields.map((f) => {
     const ty = printType(f.type as Parameters<typeof printType>[0]);
     return `${f.vis ? `${f.vis} ` : ""}${f.name}: ${ty}`;
@@ -1340,7 +1348,7 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     return row;
   };
 
-  // 语法级原语与匿名元组（无 StructDecl，文档列来自 scalars.jni 类型文档表）
+  // 语法级原语（无 StructDecl，文档列来自 scalars.jni 类型文档表；元组 Tuple<...T> 已由下方 StructDecl 通用分支从 scalars.jni 收集，P-29）
   const voidDoc = lookupDocRow("scalars.jni", "types", "类型", "void, never", "`现行`");
   types.push({
     names: ["void", "never"],
@@ -1354,20 +1362,6 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     layout: "0B (保留字原语)",
     constraints: voidDoc?.doc ?? "—",
     specRef: voidDoc?.specRef ?? "`core/01 §1`",
-  });
-  const tupleDoc = lookupDocRow("scalars.jni", "types", "类型", "(T1, T2, ...)", "`现行`");
-  types.push({
-    names: ["(T1, T2, ...)"],
-    rawName: "`(T1, T2, ...)`",
-    status: tupleDoc?.status ?? "`现行`",
-    stageText: tupleDoc?.stageText ?? "阶段 1 (MVP)",
-    stage: 1,
-    jniFile: "scalars.jni",
-    kind: "type_ctor",
-    ownership: "Structural(T1, T2, ...)",
-    layout: "栈内联积类型",
-    constraints: tupleDoc?.doc ?? "—",
-    specRef: tupleDoc?.specRef ?? "`core/01 §7`, `core/01 §8`",
   });
 
   // 第一遍：收集顶层类型、错误、常量、type_set、target_alias、FaultCode、type_query
@@ -1402,6 +1396,28 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
           const syntax = getAttrKv(bAttr, "syntax");
 
           if (item.kind === "StructDecl") {
+            // P-29 FC-15：带 isPack 形参的 StructDecl 必须有且仅有一个匹配的 isPack 字段（包名一致且无默认值）；反之亦然
+            const packParams = item.typeParams.filter((tp) => tp.isPack === true);
+            const packFields = item.members.filter((m) => m.kind === "FieldDecl" && m.isPack === true);
+            if (packParams.length > 1) {
+              violations.push(`${fileName}: 结构体 \`${item.name}\` 至多声明一个类型参数包`);
+            } else if (packParams.length === 1) {
+              const packName = packParams[0]!.name;
+              if (packFields.length !== 1) {
+                violations.push(`${fileName}: 带参数包 \`...${packName}\` 的结构体 \`${item.name}\` 必须有且仅有一个对应的包字段（实际 ${packFields.length} 个）`);
+              } else {
+                const pf = packFields[0]! as Extract<typeof item.members[number], { kind: "FieldDecl" }>;
+                const pfTypeName = pf.type.kind === "TypeName" && pf.type.path.length === 1 ? pf.type.path[0] : null;
+                if (pfTypeName !== packName) {
+                  violations.push(`${fileName}: 结构体 \`${item.name}\` 的包字段 \`...${pf.name}\` 类型名必须与参数包名 \`${packName}\` 一致`);
+                }
+                if (pf.default !== null) {
+                  violations.push(`${fileName}: 结构体 \`${item.name}\` 的包字段 \`...${pf.name}\` 不得带默认值`);
+                }
+              }
+            } else if (packFields.length > 0) {
+              violations.push(`${fileName}: 结构体 \`${item.name}\` 含包字段但未声明类型参数包`);
+            }
             const declDisplay = formatDeclTypeName(item.name, item.typeParams);
             const names = syntax ? [syntax, declDisplay] : [declDisplay];
             const rawName = names.map((n) => `\`${n}\``).join(", ");

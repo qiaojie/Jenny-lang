@@ -1,0 +1,12 @@
+// case: E0106-N67
+// spec: core/02 §3.3（P-29 §5.1 #4a，D233 S4a）：元组视图分量 mut 传递唯一报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn take_mut(mut s: []i64) -> void {}
+fn bad(arr: [2]i64) -> void {
+  var t: ([]i64, i64) = (arr.as_slice(), 1)
+  take_mut(mut t.p0)
+}
+

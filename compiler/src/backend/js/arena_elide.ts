@@ -12,6 +12,7 @@
 //          零 JS 文本依赖、零模块级可变状态（E37 清洁），未来 S2.6 可直接平移至 `backend/lower/`。
 // ============================================================================
 
+import { parseTupleFieldIndex } from "../../core/ast.ts";
 import type {
   AssignStmt,
   Block,
@@ -24,6 +25,7 @@ import type {
   ForStmt,
   LValue,
   ModuleFile as CoreModuleFile,
+  Pattern,
   Stmt,
   StructDecl,
   TypeAliasDecl,
@@ -582,11 +584,38 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
     return null;
   };
 
+  private patternBindNames(p: Pattern): string[] {
+    switch (p.kind) {
+      case "PatternBinding": return [p.name];
+      case "PatternTuple": return p.items.flatMap((it) => this.patternBindNames(it));
+      case "PatternSome":
+      case "PatternOk":
+      case "PatternErr":
+        return this.patternBindNames(p.inner);
+      case "PatternVariant": {
+        const out: string[] = [];
+        for (const sub of p.tuple ?? []) out.push(...this.patternBindNames(sub));
+        for (const f of p.record ?? []) {
+          if (f.pattern === null) out.push(f.name);
+          else out.push(...this.patternBindNames(f.pattern));
+        }
+        return out;
+      }
+      default:
+        return [];
+    }
+  }
+
   private fieldTypeOf(hostTy: TypeExpr | null, fieldName: string): TypeExpr | null {
     const r = this.expandType(hostTy);
     if (r === null) return null;
     const inner = r.kind === "TypeRef" ? this.expandType(r.inner) : r;
-    if (inner === null || inner.kind !== "TypeName") return null;
+    if (inner === null) return null;
+    if (inner.kind === "TypeTuple") {
+      const idx = parseTupleFieldIndex(fieldName);
+      return idx !== null && idx < inner.items.length ? this.expandType(inner.items[idx]!) : null;
+    }
+    if (inner.kind !== "TypeName") return null;
     const st = this.resolveStruct(inner);
     if (st === null) return null;
     const args = inner.segArgs[inner.segArgs.length - 1] ?? [];
@@ -952,6 +981,9 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
 
     const initTy = this.expandType(s.typeAnn ?? this.exprType(s.value));
     const newBind = isSimpleBind ? this.bind(bindName, initTy, isLocalMutClosure) : null;
+    if (!isSimpleBind && s.kind === "ValStmt") {
+      for (const nm of this.patternBindNames(s.pattern)) this.bind(nm, null);
+    }
 
     if (newBind !== null && initTy !== null && isArenaRef(initTy)) {
       if (isAlloc) {
@@ -992,9 +1024,13 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
     const skipClear = this.mutant === "ignore_cf_merge_and_loop_clear";
     if (!skipClear) provenValid.clear();
     this.pushScope();
-    this.bind(s.item, s.itemType ?? s.itemTy ?? null);
-    if (s.second !== null) {
-      this.bind(s.second, s.secondType ?? s.secondTy ?? null);
+    if (s.itemPattern !== null) {
+      for (const nm of this.patternBindNames(s.itemPattern)) this.bind(nm, null);
+    } else {
+      if (s.item !== null) this.bind(s.item, s.itemType ?? s.itemTy ?? null);
+      if (s.second !== null) {
+        this.bind(s.second, s.secondType ?? s.secondTy ?? null);
+      }
     }
     const bodyState = skipClear ? new Set(provenValid) : new Set<string>();
     this.walkBlock(s.body, bodyState, true);
@@ -1776,7 +1812,7 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
         const dt = this.expandType(s.typeAnn ?? this.exprType(s.value));
         if (this.mayContainBumpArena(dt) && this.mutant !== "ignore_mut_arg_and_rebind") return false;
         if (this.mayHaveUserDropHook(dt) && this.mutant !== "ignore_unknown_call") return false;
-        if (s.pattern.kind === "PatternBinding") localShadows.add(s.pattern.name);
+        for (const nm of this.patternBindNames(s.pattern)) localShadows.add(nm);
         return true;
       }
 
@@ -1835,7 +1871,9 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
         const itTy = this.exprType(s.iter);
         // `for x in q` 对可写借用会查 active_muts
         if (isMut && itTy !== null && isArenaRef(itTy) && this.mutant !== "ignore_alias_write") return false;
-        const bodyShadowed = shadowed || s.item === activeName || s.second === activeName;
+        const patShadowed =
+          s.itemPattern !== null && activeName !== null && this.patternBindNames(s.itemPattern).includes(activeName);
+        const bodyShadowed = shadowed || patShadowed || s.item === activeName || s.second === activeName;
         return this.blockSafeForBorrowInterval(s.body, isMut, activeId, activeName, usageKind, bodyShadowed);
       }
 

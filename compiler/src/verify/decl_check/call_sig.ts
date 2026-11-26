@@ -10,6 +10,7 @@ import {
   lastTypeArgs,
   armValue,
   shellOf,
+  parseTupleFieldIndex,
 } from "../../core/ast.ts";
 import { identName, nomName } from "../type_names.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
@@ -881,6 +882,11 @@ export const lvalueType = (
       // `borrow(mut) T` guard 透明投射字段（next/05 §4.1）：赋值目标 `g.f = v` 的 `f` 属于 `T`
       // P-28 成对同构探针：`heap T` 的字段写 `p.x = v` 与 `(*p).x = v` 同判——起点上 `p.x` 在这里被当成“推不出”（E0348），`(*p).x` 却能定型
       if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap" || cur.ctor === "arena")) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
+      if (cur.kind === "TypeTuple") {
+        const idx = parseTupleFieldIndex(seg.name);
+        cur = idx !== null && idx < cur.items.length ? expandTypeAlias(dc, cur.items[idx]!) : null;
+        continue;
+      }
       if (cur.kind !== "TypeName" || isConcreteAssocProj(cur) || isAbstractAssocProj(cur)) return null;
       const st = dc.in.idx.structs.get(nomName(cur));
       const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === seg.name);
@@ -1024,6 +1030,10 @@ export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string)
   while (bt !== null && bt.kind === "TypeRef") {
       if (bt.ctor === "handle") return null; // 句柄不自动脱壳（P-20 裁定 4）；guard `borrow T` 透明投射到 `T`
     bt = expandTypeAlias(dc, bt.inner);
+  }
+  if (bt !== null && bt.kind === "TypeTuple") {
+    const idx = parseTupleFieldIndex(name);
+    return idx !== null && idx < bt.items.length ? expandTypeAlias(dc, bt.items[idx]!) : null;
   }
   if (bt === null || bt.kind !== "TypeName" || isConcreteAssocProj(bt) || isAbstractAssocProj(bt)) return null;
   const tname = nomName(bt);

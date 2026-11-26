@@ -9,7 +9,7 @@ import type { SyntaxFeature } from "../feature.ts";
 export const feature: SyntaxFeature = {
   name: "patterns",
   tier: "mvp",
-  covers: ["Pattern", "PatternList", "FieldPatternList", "FieldPattern"],
+  covers: ["Pattern", "TuplePattern", "PatternList", "FieldPatternList", "FieldPattern"],
   prattHooks: {
     led: {
       // `x is Pattern`（§1.5 第 9 级，无结合；bp 由 §1.5 表查得）

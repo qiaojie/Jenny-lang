@@ -175,8 +175,10 @@ export function collectSurfaceSites(root: ModuleFile, resolution: ResolveResult)
         return true;
       }
       case "ForStmt": {
-        const s = node as { item: string; second: string | null; iter: unknown; body: unknown; itemType: unknown; secondType: unknown };
-        push("decl", node, `for ${s.item}${s.second === null ? "" : `, ${s.second}`}`);
+        const s = node as { item: string | null; itemPattern: unknown; second: string | null; iter: unknown; body: unknown; itemType: unknown; secondType: unknown };
+        const head = s.itemPattern !== null ? "<PatternTuple>" : `${s.item ?? "_"}${s.second === null ? "" : `, ${s.second}`}`;
+        push("decl", node, `for ${head}`);
+        walk(s.itemPattern);
         walk(s.itemType);
         walk(s.secondType);
         walk(s.iter);

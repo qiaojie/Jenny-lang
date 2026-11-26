@@ -1,0 +1,20 @@
+// case: E0319-P8
+// spec: next/00 §5.1（P-29 §5.1 #15/#16/#21/#25/#26 正例）：val/嵌套/分组/is/for/for own 元组模式合法
+// expect: -
+// mode: run
+// milestone: M5
+
+fn ok(t: (i64, (i64, bool)), v: Vec<(i64, i64)>, own v2: Vec<(Vec<i64>, bool)>) -> i64 {
+  val (a, (b, flag)) = t
+  val (g): i64 = a
+  var sum: i64 = g + b
+  if t is (x, (_, ok_flag)) && ok_flag && flag {
+    sum = sum + x
+  }
+  for (p, q) in v { sum = sum + p + q }
+  for own (vec, keep) in own v2 {
+    if keep { sum = sum + vec.len() }
+  }
+  return sum
+}
+

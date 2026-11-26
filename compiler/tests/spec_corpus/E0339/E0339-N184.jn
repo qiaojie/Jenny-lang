@@ -1,0 +1,10 @@
+// case: E0339-N184
+// spec: core/01 §7（P-29 语义 §4.3）：元组非法字段名 t.foo 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad(t: (i64, bool)) -> i64 {
+  return t.foo
+}
+

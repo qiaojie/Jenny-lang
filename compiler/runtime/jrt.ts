@@ -406,7 +406,9 @@ export type Pat =
   | { readonly k: "some"; readonly p: Pat }
   | { readonly k: "ok"; readonly p: Pat }
   | { readonly k: "err"; readonly p: Pat }
-  | { readonly k: "variant"; readonly t: string | null; readonly v: string; readonly ps: readonly Pat[]; readonly idx: readonly number[] };
+  | { readonly k: "variant"; readonly t: string | null; readonly v: string; readonly ps: readonly Pat[]; readonly idx: readonly number[] }
+  | { readonly k: "tuple"; readonly ps: readonly Pat[] }
+  | { readonly k: "record"; readonly t: string; readonly fields: readonly { readonly name: string; readonly p: Pat }[] };
 
 function combine(parts: readonly ("trivial" | "shared" | "unique")[]): "trivial" | "shared" | "unique" {
   if (parts.includes("unique")) return "unique";
@@ -5165,7 +5167,46 @@ export class Runtime {
         }
         return true;
       }
+      case "tuple": {
+        if (isRes(v)) throw new TypeConfusion(`jrt：元组模式直接作用于 Result，应写 ok(…) / err(…) @${site}`);
+        if (isArenaPtr(v)) return false;
+        const e = this.deref(v, site);
+        if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "rec") return false;
+        if (Object.keys(e.f).length !== pat.ps.length) return false;
+        for (let i = 0; i < pat.ps.length; i++) {
+          const sub = pat.ps[i];
+          if (sub !== undefined && !this.matchAt(this.subLoc(p, String(i)), sub, out, site)) return false;
+        }
+        return true;
+      }
+      case "record": {
+        if (isRes(v)) throw new TypeConfusion(`jrt：结构体模式 ${pat.t} 直接作用于 Result，应写 ok(…) / err(…) @${site}`);
+        if (isArenaPtr(v)) return false;
+        const e = this.deref(v, site);
+        if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "rec" || e.t !== pat.t) return false;
+        for (const f of pat.fields) {
+          if (!this.matchAt(this.subLoc(p, f.name), f.p, out, site)) return false;
+        }
+        return true;
+      }
     }
+  }
+
+  /**
+   * 消费型模式（含 own 绑定）完成全部 bindPayload 后，将拥有且存活的宿主整槽置 moved 并按 F3 析构剩余未移出字段
+   * （跳过已在 mv 中的已移出字段，零泄漏、零双析构；core/02 §4.3、P-29 / Q1=B）。
+   */
+  consumeMatchHost(place: Value, site: string): void {
+    if (!isLoc(place) || place.path.length !== 0) return;
+    const c = place.cell;
+    if (!c.owned || c.state !== "alive") return;
+    const v = c.value;
+    if (v === null || v === undefined || typeof v !== "object" || isLoc(v)) return;
+    if (this.storage(v) === "trivial") return;
+    this.writeGate(place, "move", site);
+    c.state = "moved";
+    c.gen++;
+    this.dropValue(v, site);
   }
 
   /** Result 的载荷位置：放入临时（Result 是调用返回的右值） */

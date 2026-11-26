@@ -1,0 +1,11 @@
+// case: E0201-N75
+// spec: core/02 §4.3（P-29 §5.1 #18b，台账 D167）：元组 val own 解构后读宿主分量报 E0201
+// expect: E0201
+// mode: run
+// milestone: M5
+
+fn bad(own t: (Vec<i64>, i64)) -> i64 {
+  val (own v, n) = t
+  return v.len() + n + t.p1
+}
+

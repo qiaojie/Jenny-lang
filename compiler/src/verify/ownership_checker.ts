@@ -1336,13 +1336,22 @@ class Checker {
         for (const t of sub) origin.add(ro ? this.markRo(t) : t);
       }
       // 宿主锁（core/02 §4.1–§4.4）：借用绑定存活期宿主锁定。
-      // for 元素 / 窄化（sel whole）锁全宿主；模式载荷仅 UniqueMove 锁（§4.1 表）；
+      // for 元素（含 for (a, b) in v 的 [elem, tupleIndex]）/ 窄化（sel whole）锁全宿主；模式载荷仅 UniqueMove 锁（§4.1 表）；
       // consume 绑定消费宿主（Moved），不加锁。
+      const firstSel = st.sel !== null && st.sel.length > 0 ? st.sel[0]?.kind : null;
       const seg0 = st.sel !== null && st.sel.length === 1 ? st.sel[0]?.kind : null;
       const storage = this.classify(ty);
+      // P-29 / Q1=B（core/02 §4.3）：同一解构模式中已有 own 绑定将宿主整体置 Moved，非 own 的 UniqueMove 兄弟分量统一报 E0201
+      if (st.borrow === "borrow" && st.hostConsumed === true && storage === "unique") {
+        this.err(
+          E0201,
+          st.span,
+          `同一解构模式中已有 \`own\` 绑定将宿主整体置为已移交，非 \`own\` 的 \`UniqueMove\` 兄弟分量 \`${st.name}\` 不能再作借用绑定（请同时写 \`own ${st.name}\` 或用 \`_\` 丢弃）`,
+        );
+      }
       const needLock =
         st.borrow === "borrow" &&
-        (seg0 === "elem" || seg0 === "whole" || storage === "unique");
+        (firstSel === "elem" || seg0 === "whole" || storage === "unique");
       // 拥有关系同样按 §4.1 表分流：只有 UniqueMove 载荷是借用绑定（三禁忌）；
       // TrivialCopy 为按位复制、SharedValue 为 retain 出的独立值，可 own；
       // 类型未知（含 vnext 构造器）按 Q4 不报，同按独立值处理。
@@ -1354,7 +1363,7 @@ class Checker {
       }
       const hostSrcs = this.mayCarryGuard(ty) ? this.guardSources(st.host) : [];
       // S2.3-1a：平凡 arena 对象内联数组 `for x in b.get_mut()?.ids` 禁借用迭代（E0325，next/04 §4.2）
-      if (st.borrow === "borrow" && seg0 === "elem" && this.isFromArenaTrivialObj(st.host)) {
+      if (st.borrow === "borrow" && firstSel === "elem" && this.isFromArenaTrivialObj(st.host)) {
         emitArenaTrivialBorrowForbidden(this.arenaEmit, st.span, "的内联数组做 `for` 借用迭代");
       }
       const borrowArenaLock = this.arenaDomainLockOfExpr(st.host);

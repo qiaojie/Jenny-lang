@@ -1,0 +1,4 @@
+module pkga
+pub struct H { pub v: Vec<i64>, pub n: i64 }
+@tls pub static G_HOLD: H = H { v: Vec.new(), n: 1 }
+

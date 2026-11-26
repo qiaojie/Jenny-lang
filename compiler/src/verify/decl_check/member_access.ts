@@ -1,5 +1,5 @@
 // decl_check/member_access.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type Expr, type TypeExpr } from "../../core/ast.ts";
+import { parseTupleFieldIndex, type Expr, type TypeExpr } from "../../core/ast.ts";
 import { identName, nomName } from "../type_names.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, OPAQUE_BUILTIN_STRUCTS } from "../../sema/builtins.ts";
 import { lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
@@ -181,7 +181,7 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
   }
   if (bt.kind === "TypeTuple") {
     if (!isTraitValueMethodAllowed(dc, bt0, c.name)) {
-      diag(dc, E0339, `元组类型没有方法 \`${c.name}\``, c.span);
+      diag(dc, E0339, `类型 \`${showType(dc, bt)}\` 没有方法 \`${c.name}\``, c.span);
       }
       return;
   }
@@ -364,8 +364,17 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
   const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena")
     ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner)
     : bt0;
-  if (arenaRecv !== null && bt.kind !== "TypeName") {
+  if (arenaRecv !== null && bt.kind !== "TypeName" && bt.kind !== "TypeTuple") {
     diag(dc, E0339, `\`${showType(dc, arenaRecv)}\` 没有字段 \`${e.name}\``, e.span);
+    return;
+  }
+  if (bt.kind === "TypeTuple") {
+    const idx = parseTupleFieldIndex(e.name);
+    if (idx === null || idx >= bt.items.length) {
+      diag(dc, E0339, `类型 \`${showType(dc, bt)}\` 没有字段或成员 \`${e.name}\``, e.span);
+    } else if (arenaRecv !== null) {
+      reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
+    }
     return;
   }
   if (bt.kind === "TypeName") {
@@ -416,6 +425,10 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       } else if (arenaRecv !== null) {
         reportArenaDirectFieldRead(dc, arenaRecv, e.name, e.span);
       }
+      return;
+    }
+    if (tname === "Tuple" && !dc.in.idx.structs.has("Tuple")) {
+      // 内部哨兵类型 Tuple 已在类型位置报 E0339，不再对其字段访问级联 E0348
       return;
     }
     if (BUILTIN_HOSTS.has(tname) && !dc.in.idx.structs.has(tname) && !dc.in.idx.enums.has(tname)) {

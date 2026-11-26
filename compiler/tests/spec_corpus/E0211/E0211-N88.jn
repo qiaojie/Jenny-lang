@@ -1,0 +1,12 @@
+// case: E0211-N88
+// spec: core/02 §4.5（P-29 §5.1 #26 FC-10）：借用遍历内嵌 own 绑定 for (own a, b) in v 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn bad(v: Vec<(Vec<i64>, i64)>) -> i64 {
+  var s: i64 = 0
+  for (own a, b) in v { s = s + a.len() + b }
+  return s
+}
+

@@ -1,0 +1,16 @@
+// case: E0337-P2
+// spec: next/00 §5.2（P-29 §5.1 #22/#24 正例）：全不可反驳子模式元组臂或带 _ 臂穷尽通过
+// expect: -
+// mode: run
+// milestone: M5
+
+fn ok1(t: (i64, bool)) -> i64 {
+  return match t { (a, b) -> if b { a } else { 0 } }
+}
+fn ok2(t: (i64, bool)) -> i64 {
+  return match t {
+    (a, true) -> a
+    _ -> 0
+  }
+}
+

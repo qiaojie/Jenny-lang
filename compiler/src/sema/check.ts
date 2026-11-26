@@ -30,7 +30,7 @@ export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPriva
 
 /** 词法/语法诊断（含尚未打码的 null）不跑语义。E0109 与 E0101–E0103 不挡。 */
 export function blocksSema(code: string | null): boolean {
-  return code === null || code.startsWith("E0105");
+  return code === null || code.startsWith("E0105") || code.startsWith("E0116");
 }
 
 /**

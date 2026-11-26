@@ -368,6 +368,7 @@ function serExpandedConstraints(exp: ExpandedConstraints, env: Env, seen?: Reado
 }
 
 function tpKey(tp: TypeParam, env: Env): string {
+  if (tp.isPack === true) return "...";
   if (tp.isConst === true) return `const ${tp.constType ? ser(tp.constType, env) : ""}`;
   return serExpandedConstraints(expandTypeParamConstraints(tp, env.aliases.boundCtx), env);
 }

@@ -40,7 +40,7 @@
 | `E0102` | `E0102_FORBIDDEN_LET_BINDING` | E | 现行 | next/00 §1.3 | 出现 `let` / `if let`（已实现） |
 | `E0103` | `E0103_FORBIDDEN_RUST_CAST_AS` | E | 现行 | next/00 §1.3 | 出现 `x as T` 截断转换（已实现） |
 | `E0104` | `E0104_MISSING_FUNCTION_IMPLEMENTATION` | E | 现行 | surface/02 §1 | `.jni` 声明的 `pub fn` / `pkg fn` 在配对 `.jn` 中无函数体（已实现） |
-| `E0105` | `E0105_PARSE_ERROR` | E | 现行 | next/00 附录 A、§1.7 | 词法 / 语法错误，含构造器参数表取值与顺序错误；按文件种类分 `.jn` / `.jni` 两个变体名（§3）（已实现） |
+| `E0105` | `E0105_PARSE_ERROR` | E | 现行 | next/00 附录 A、§1.7 | 词法 / 语法错误，含构造器参数表取值与顺序错误、`()` 作类型/表达式/模式（提示无值写 `void`）以及参数包形参带约束/位置不对（`P-29`）；按文件种类分 `.jn` / `.jni` 两个变体名（§3）（已实现） |
 | `E0106` | `E0106_READONLY_PARAM_MUTATION` | E | 现行 | core/02 §2.1、§3.1 第 9 条、§4.2 | 经只读形参 / 只读借用绑定 / 静态绑定（`static` / `@tls static`，本地、成员导入、模块限定均同判，整体/字段赋值、`mut self`、`mut` 实参或 `mut` 捕获；2026-11-26 台账 `D245` Q5）修改，或 `mut` 命中已借用位置；句柄 guard 变体：形参写 `mut g: borrow T`（只读守卫不能经 `mut` 授权写，`borrow T` 形参只允许默认只读借入或 `own` 易主；next/05 §4.1，`P20-R8`，2026-11-14 `S2.2-2` 落地；声明处就报，不等写入） |
 | `E0107` | `E0107_FORBIDDEN_RUST_OPTION_RESULT` | E | 现行 | next/00 §1.3 | 写出 `Option<T>` / `Result<T, E>` 显式枚举名（已实现） |
 | `E0108` | `E0108_MISSING_ENSURES_FIELD_MUTATION` | E | 现行 | surface/02 §3 | 修改字段的 `pub fn (mut self)` 缺 `ensures`（已实现） |
@@ -51,6 +51,8 @@
 | `E0113` | `E0113_PIPE_MULTIPLE_PLACEHOLDERS` | E | 现行 | next/00 §8.1 | 管道右侧实参表出现多于一个 `_` 占位（解析阶段报出；2026-11-08 S5b0-5 落地，台账 D24） |
 | `E0114` | `E0114_BLUEPRINT_SIGNATURE_MISMATCH` | E | 现行 | surface/02 §1 | 配对的 `.jni` 声明与 `.jn` 实现签名或声明不一致：函数名、类型形参与常量形参（个数、顺序、约束）、接收者模态、形参个数与顺序及每个形参的名字 / 模态 / 类型、返回类型、错误域 `! E`、声明属性（`.jn` 可省略沿用 `.jni`，两侧都写须一致，`.jn` 不可新增；实现属性不参与比较）、可见性（`.jn` 可省略以 `.jni` 为准，两侧都写须一致）、重述的类型体与声明（`struct` 字段名字/顺序/类型/字段可见性/默认值与 `invariant`、`.jn` 可省略但不可单方面新增或与 `.jni` 矛盾、`enum` 变体 / `error` 变体 / `trait` 成员与签名 / `type` 类型别名）、配对 `impl` 的关联类型绑定（两侧都写须解析到同一类型；方法签名中的 `Self.Name` 按本 `impl` 绑定展开后再比较，台账 D258），任一成分不同即报；类型按展开别名后解析到的类型身份比较（2026-11-18、2026-11-19、2026-11-25、2026-11-26 用户裁定，台账 D178、D194～D197、D199、D211、D258、D61/D77） |
 | `E0115` | `E0115_PUB_ITEM_NOT_IN_BLUEPRINT` | E | 现行 | surface/02 §1 | 配对模块中 `.jn` 出现未在 `.jni` 声明的 `pub` 项（函数、方法、类型等）；私有项不受限（2026-11-19 用户裁定，台账 D198） |
+| `E0116` | `E0116_NUMERIC_MEMBER_ACCESS` | E | 现行 | next/00 附录 A、core/01 §7 | `.` 后紧跟数字记号（如 `t.0`、`t.0.1`、`a.0`、`t.0 = 5`），同时提示元组分量写 `t.p0`、数组 / 切片下标写 `a[0]` 并恢复为 `.pN` 继续检查（2026-11-23 `P-29` 附录 E 第 7 项） |
+| `E0117` | `E0117_VARIADIC_TYPE_PARAM_NOT_ALLOWED` | E | 现行 | next/00 附录 A、next/10 | 非 `@builtin` 声明中出现类型参数包 `<...T>` 或包字段 `...p: T`，或类型参数包与 `const` 泛型形参同列表（第一步仅限 `@builtin` 内建蓝图，2026-11-23 `P-29` 附录 E 第 5、7 项） |
 | `E0118` | `E0118_PRIVATE_ITEM_IN_BLUEPRINT` | E | 现行 | surface/02 §1 | `.jni` 蓝图 `jenny_decl` 区出现无可见性修饰符（模块内私有）的顶层声明（`fn` / `struct` / `enum` / `error` / `trait` / `type` / `const` / `static`；`@builtin` 内建蓝图项豁免；`struct` 内部私有字段豁免）（2026-11-26 用户裁定，台账 D77 ①） |
 | `E0201` | `E0201_USE_AFTER_OWN` | E | 现行 | core/02 §3.1 | 使用已 `Moved` 的绑定；循环回边消费循环外变量（已实现） |
 | `E0202` | `E0202_VIEW_INVALIDATION` | E | 现行 | core/03 §3.2 | 视图活跃期内对源 `own` / `mut` / 重赋值，冻结宿主上的违规转移；块尾视图含块内局部令牌流入外层绑定、赋值、字段或实参（2026-11-06 `P-25`）；句柄变体（P-20，2026-11-14 `S2.2-2` 落地）：主柄位置锁——经主柄取的 guard 存活期内对该路径或其持有前缀 `drop` / `own` 移交 / 覆写，窄化后的 `handle(own)? T` 在窄化区内 `own o` / `mut o` / 重赋值（`P20-R3`），以及同函数词法可判的局部主柄派生的 guard 经块尾表达式或 `return` 逃出主柄作用域（`P20-R5`）；动态下标、容器方法、`mut` 传递与间接持有走 next/05 §3.2 的 `Deferred` 运行期协议；`rcheck` 围栏 guard 变体（2026-11-14 裁定）：guard 存活期内对清单根对象 `own` 移交 / `drop` / 覆写 / `mut` 出借（含 `mut self` 方法） |

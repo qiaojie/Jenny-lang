@@ -1,0 +1,10 @@
+// case: E0345-N360
+// spec: next/00 §5.1（P-29 FC-8）：裸类型形参 T 用元组模式报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad<T>(x: T) -> void {
+  val (a, b) = x
+}
+

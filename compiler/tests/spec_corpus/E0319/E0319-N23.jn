@@ -1,0 +1,12 @@
+// case: E0319-N23
+// spec: next/00 §5.1（P-29 §5.1 #19 for）：for 元组模式元数不符报 E0319
+// expect: E0319
+// mode: run
+// milestone: M5
+
+fn bad(v: Vec<(i64, bool)>) -> i64 {
+  var s: i64 = 0
+  for (a, b, c) in v { s = s + a }
+  return s
+}
+

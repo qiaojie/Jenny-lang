@@ -5188,6 +5188,93 @@ function arenaRuleCells(): { cell: Cell; unit: Unit }[] {
   return out;
 }
 
+/** E29（`TUP/`）：P-29 §5.2 元组 × 参数三态 × 分量操作全表（与结构体同形格并列 + D233 视图分量 + Q1 拍板兄弟分量） */
+function tupleRuleCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const PRE = [
+    `struct Hold { v: Vec<i64>, n: i64 }`,
+    `struct Hold2 { a: Vec<i64>, b: Vec<i64> }`,
+    `struct ViewHold { s: []i64, n: i64 }`,
+    `enum PairE { A(Vec<i64>, Vec<i64>), K(Vec<i64>, i64), B }`,
+    `fn sink_v(own v: Vec<i64>) -> void {}`,
+    `fn write_s(mut s: []i64) -> void {}`,
+  ];
+  const rej = (id: string, lines: string[], code: string, forbid?: string[]): void => {
+    const text = [...PRE, ...lines].join("\n");
+    out.push({
+      cell: { id, source: text, expect: "reject", expectCode: code, ...(forbid !== undefined ? { forbid } : {}) },
+      unit: unitOf(`rule/${id}`, text),
+    });
+  };
+  const acc = (id: string, lines: string[], ret?: string): void => {
+    const text = [...PRE, ...lines].join("\n");
+    out.push({
+      cell: {
+        id,
+        source: text,
+        expect: "accept",
+        ...(ret !== undefined ? { expectRet: ret } : {}),
+        forbid: ["E0105", "E0106", "E0201", "E0211", "E0214", "E0216", "E0339", "E0345", "E0348"],
+      },
+      unit: unitOf(`rule/${id}`, text),
+    });
+  };
+
+  // 1) 读 / 写 / own 部分移出（元组 vs 结构体并列）
+  acc("TUP/ro/read_tup", [`fn g(t: (i64, bool)) -> i64 { return t.p0 }`, `fn f() -> i64 { return g((7, true)) }`], "7");
+  acc("TUP/ro/read_struct", [`fn g(h: Hold) -> i64 { return h.n }`, `fn f() -> i64 { return g(Hold { v: Vec.new(), n: 7 }) }`], "7");
+  rej("TUP/ro/write_tup", [`fn f(t: (i64, bool)) -> void { t.p0 = 5 }`], "E0106", ["E0348"]);
+  rej("TUP/ro/write_struct", [`fn f(h: Hold) -> void { h.n = 5 }`], "E0106", ["E0348"]);
+  acc("TUP/mut/write_tup", [`fn g(mut t: (i64, bool)) -> i64 { t.p0 = 9; return t.p0 }`, `fn f() -> i64 { var t: (i64, bool) = (1, true); return g(mut t) }`], "9");
+  acc("TUP/own/write_tup", [`fn g(own t: (i64, bool)) -> i64 { var u: (i64, bool) = t; u.p0 = 11; return u.p0 }`, `fn f() -> i64 { return g((1, true)) }`], "11");
+  rej("TUP/val/write_tup", [`fn f() -> void { val t: (i64, bool) = (1, true); t.p0 = 2 }`], "E0106", ["E0348"]);
+
+  rej("TUP/ro/own_field_tup", [`fn f(t: (Vec<i64>, i64)) -> void { sink_v(own t.p0) }`], "E0211");
+  rej("TUP/ro/own_field_struct", [`fn f(h: Hold) -> void { sink_v(own h.v) }`], "E0211");
+  rej("TUP/mut/own_field_tup", [`fn f(mut t: (Vec<i64>, i64)) -> void { sink_v(own t.p0) }`], "E0211");
+  rej("TUP/own/own_field_tup", [`fn f(own t: (Vec<i64>, i64)) -> void { sink_v(own t.p0) }`], "E0214");
+  rej("TUP/own/own_field_struct", [`fn f(own h: Hold) -> void { sink_v(own h.v) }`], "E0214");
+  rej("TUP/heap/own_field_tup", [`fn f(own h: heap (Vec<i64>, i64)) -> void { sink_v(own h.p0) }`], "E0214");
+  rej("TUP/heap/own_field_struct", [`fn f(own h: heap Hold) -> void { sink_v(own h.v) }`], "E0214");
+  rej("TUP/oob/read_tup", [`fn f(t: (i64, bool)) -> i64 { return t.p5 }`], "E0339", ["E0348"]);
+  rej("TUP/oob/write_tup", [`fn f(mut t: (i64, bool)) -> void { t.p5 = 1 }`], "E0339", ["E0348"]);
+
+  // 2) 可空 ?. 与 heap 自动解引用
+  acc("TUP/opt/read_tup", [`fn g(t: (i64, bool)?) -> i64 { return t?.p0 ?? 0 }`, `fn f() -> i64 { return g((8, true)) }`], "8");
+  acc("TUP/heap/read_tup", [`fn f() -> i64 { val h: heap (i64, bool) = new heap (13, true); return h.p0 }`], "13");
+  acc("TUP/heap/write_tup", [`fn f() -> i64 { var h: heap (i64, bool) = new heap (1, true); h.p0 = 14; return h.p0 }`], "14");
+  rej("TUP/heap/pattern_tup", [`fn f(h: heap (i64, bool)) -> i64 { val (a, b) = h; return a }`], "E0216");
+
+  // 3) D233 S4a 视图分量（元组 vs 结构体并列）
+  rej("TUP/view/idx_write_tup", [`fn f(a: [2]i64) -> void { var t: ([]i64, i64) = (a.as_slice(), 1); t.p0[0] = 2 }`], "E0106", ["E0348"]);
+  rej("TUP/view/idx_write_struct", [`fn f(a: [2]i64) -> void { var h: ViewHold = ViewHold { s: a.as_slice(), n: 1 }; h.s[0] = 2 }`], "E0106", ["E0348"]);
+  rej("TUP/view/mut_pass_tup", [`fn f(a: [2]i64) -> void { var t: ([]i64, i64) = (a.as_slice(), 1); write_s(mut t.p0) }`], "E0106", ["E0348"]);
+  rej("TUP/view/mut_pass_struct", [`fn f(a: [2]i64) -> void { var h: ViewHold = ViewHold { s: a.as_slice(), n: 1 }; write_s(mut h.s) }`], "E0106", ["E0348"]);
+
+  // 4) val 解构（不带 own 借用 vs 带 own 消费 vs M2 宿主复用 vs D165 不可消费宿主）
+  acc("TUP/val/borrow_ro_tup", [`fn g(t: (Vec<i64>, i64)) -> i64 { val (v, n) = t; return v.len() + n + t.p1 }`, `fn f() -> i64 { return g((Vec.new(), 5)) }`], "10");
+  acc("TUP/val/borrow_own_tup", [`fn g(own t: (Vec<i64>, i64)) -> i64 { val (v, n) = t; return v.len() + n + t.p1 }`, `fn f() -> i64 { return g((Vec.new(), 5)) }`], "10");
+  acc("TUP/val/own_ok_tup", [`fn g(own t: (Vec<i64>, i64)) -> i64 { val (own v, n) = t; return v.len() + n }`, `fn f() -> i64 { return g((Vec.new(), 6)) }`], "6");
+  acc("TUP/val/own_ok_struct", [`fn g(own h: Hold) -> i64 { val Hold { own v, n } = h; return v.len() + n }`, `fn f() -> i64 { return g(Hold { v: Vec.new(), n: 6 }) }`], "6");
+
+  rej("TUP/val/own_ro_tup", [`fn f(t: (Vec<i64>, i64)) -> i64 { val (own v, n) = t; return v.len() + n }`], "E0211");
+  rej("TUP/val/own_ro_struct", [`fn f(h: Hold) -> i64 { val Hold { own v, n } = h; return v.len() + n }`], "E0211");
+  rej("TUP/val/own_mut_tup", [`fn f(mut t: (Vec<i64>, i64)) -> i64 { val (own v, n) = t; return v.len() + n }`], "E0211");
+  rej("TUP/val/own_mut_struct", [`fn f(mut h: Hold) -> i64 { val Hold { own v, n } = h; return v.len() + n }`], "E0211");
+  rej("TUP/val/own_reuse_tup", [`fn f(own t: (Vec<i64>, i64)) -> i64 { val (own v, n) = t; return v.len() + n + t.p1 }`], "E0201");
+  rej("TUP/val/own_reuse_struct", [`fn f(own h: Hold) -> i64 { val Hold { own v, n } = h; return v.len() + n + h.n }`], "E0201");
+
+  // 5) Q1=B 混用 own + 非 own UniqueMove 兄弟分量（val / match / is）
+  rej("TUP/q1/val_mixed_tup", [`fn f(own t: (Vec<i64>, Vec<i64>)) -> i64 { val (own a, b) = t; return a.len() + b.len() }`], "E0201");
+  rej("TUP/q1/val_mixed_struct", [`fn f(own h: Hold2) -> i64 { val Hold2 { own a, b } = h; return a.len() + b.len() }`], "E0201");
+  rej("TUP/q1/match_mixed_tup", [`fn f(own t: (Vec<i64>, Vec<i64>)) -> i64 { return match t { (own a, b) -> a.len() + b.len() } }`], "E0201");
+  rej("TUP/q1/match_mixed_enum", [`fn f(own e: PairE) -> i64 { return match e { PairE.A(own a, b) -> a.len() + b.len() _ -> 0 } }`], "E0201");
+  rej("TUP/q1/if_is_mixed_enum", [`fn f(own e: PairE) -> i64 { if e is PairE.A(own a, b) { return a.len() + b.len() }; return 0 }`], "E0201");
+  acc("TUP/q1/val_wild_ok", [`fn f() -> i64 { var a: Vec<i64> = Vec.new(); a.push(1); var b: Vec<i64> = Vec.new(); b.push(2); val t: (Vec<i64>, Vec<i64>) = (own a, own b); val (own x, _) = t; return x.len() }`], "1");
+
+  return out;
+}
+
 const knownPath = pathJoin(pathDirname(fileURLToPath(import.meta.url)), "soundness_matrix.known.json");
 
 function loadKnown(): { view: ReadonlySet<string>; type: ReadonlySet<string>; rule: ReadonlySet<string> } {
@@ -5332,7 +5419,7 @@ function main(argv: readonly string[]): number {
   // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
   const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
   if (showId !== undefined) {
-    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells(), ...handleViewCells(), ...arenaViewCells(), ...arenaTypeCells(), ...arenaRuleCells()]) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells(), ...handleViewCells(), ...arenaViewCells(), ...arenaTypeCells(), ...arenaRuleCells(), ...tupleRuleCells()]) {
       if (!cell.id.includes(showId)) continue;
       const { verdict, codes } = checkerVerdict(unit);
       console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
@@ -5344,7 +5431,7 @@ function main(argv: readonly string[]): number {
   const type = only === undefined || only === "type"
     ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells(), ...arenaTypeCells()], verbose)
     : empty;
-  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...arenaRuleCells()], verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...arenaRuleCells(), ...tupleRuleCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   if (dumpPath !== undefined) {

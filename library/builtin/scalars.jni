@@ -9,7 +9,7 @@
 | 类型名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
 | `void`, `never` | `现行` | 阶段 1 (MVP) | 全局保留字单元/底类型（不生成 `StructDecl`）；禁止 `sizeof`/`alignof`/`typeid`（`E0340`）与 `T { v }` 构造（`E0315`） | `core/01 §1` |
-| `(T1, T2, ...)` | `现行` | 阶段 1 (MVP) | 匿名元组构造器（至少两项，`.0`/`.1` 访问） | `core/01 §7`, `core/01 §8` |
+| `(T0, T1, ...)`, `Tuple<...T>` | `现行` | 阶段 1 (MVP / `P-29`) | 匿名积类型构造器（内部关联非公开 `Tuple<...T>`，分量名 `p0, p1, …`，个数 `>= 2`，无上限；直接引用 `Tuple` 报 `E0339`） | `core/01 §7`, `core/01 §8` |
 | `isize` | `现行` | 阶段 1 (MVP / `P-17`) | 平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait | `core/01 §1`, `next/00 §2.1` |
 | `usize` | `现行` | 阶段 1 (MVP / `P-17`) | 平台字长条件透明类型别名（`@builtin(target_alias)`），自动继承目标定宽整数全部常量、方法与 Trait | `core/01 §1`, `next/00 §2.1` |
 | `SignedInt` | `现行` | 阶段 1 末 (`P-17`) | 内建标量类型集别名（`@builtin(type_set)`），仅限泛型约束 `<T: ...>` 或 `type` 右侧使用，用于值类型位置报 `E0343` | `next/00 附录 A`, `next/01 §1.1` |
@@ -1065,6 +1065,11 @@ impl<T: Eq> Eq for Nullable<T> { pub fn eq(self, other: T?) -> bool }
 impl<T: Eq + Hash> Hash for Nullable<T> { pub fn hash(self) -> u64 }
 impl<T> Default for Nullable<T> { pub fn default() -> T? }
 impl<T: Clone> Clone for Nullable<T> { pub fn clone(self) -> T? }
+
+@builtin(type_ctor, syntax = "(T0, T1, ...)", ownership = "Structural", layout = "fields")
+struct Tuple<...T> {
+  pub ...p: T,
+}
 
 @builtin(ref_ctor, syntax = "heap T", ownership = "UniqueMove", drop = "NeedsDrop", layout = "fields")
 struct HeapBox<T> {

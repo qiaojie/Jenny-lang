@@ -1,0 +1,8 @@
+```jenny_decl
+module pkga
+
+pub struct Wrap {
+  pub t: (i64, bool),
+}
+pub fn make_pair(a: i64, b: bool) -> (i64, bool)
+```

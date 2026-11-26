@@ -1,0 +1,9 @@
+module pkga
+
+struct Wrap {
+  t: (i64, bool),
+}
+
+pub fn make_pair(a: i64, b: bool) -> (i64, bool) {
+  return (a, b)
+}

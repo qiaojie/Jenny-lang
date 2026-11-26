@@ -200,7 +200,7 @@ export function evalConstVal(dc: DeclCheckCtx,
           return fitConstInt(dc, r.id, targetTy, e.span, emitDiag);
         } catch (err) {
           if (!(err instanceof UnresolvedConstArgError)) throw err;
-          if (emitDiag) diag(dc, E0344, `\`typeid<${typeHeadName(e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
+          if (emitDiag) diag(dc, E0344, `\`typeid<${showType(dc, e.targetType)}>()\` 含无法在编译期求值的常量泛型实参`, e.span);
           return null;
         }
       }
@@ -437,7 +437,7 @@ export const verifyConstDecl = (dc: DeclCheckCtx, key: string, d: ConstDecl): vo
   if (!isValidConstType(dc, d.type)) {
     diag(dc, 
         E0344,
-        `\`const ${d.name}\` 的类型 \`${typeHeadName(d.type)}\` 不在编译期常量允许的标量/字节切片/定长数组/元组集合内`,
+        `\`const ${d.name}\` 的类型 \`${showType(dc, d.type)}\` 不在编译期常量允许的标量/字节切片/定长数组/元组集合内`,
       d.type.span,
     );
     return;

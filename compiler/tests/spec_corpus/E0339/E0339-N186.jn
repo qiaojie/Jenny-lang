@@ -1,0 +1,8 @@
+// case: E0339-N186
+// spec: core/01 §7、next/10（P-29 §5.1 #38）：用户源码引用内部名 Tuple 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad(t: Tuple<i64, bool>) -> void {}
+

@@ -114,12 +114,12 @@ export const blockTailEnv = (dc: DeclCheckCtx, b: Block | null, env: ReadonlyMap
   const m = new Map(env);
   for (const rawStmt of b.stmts) {
     const s = rawStmt.kind === "AnnotatedStmt" ? rawStmt.stmt : rawStmt;
-    if (s.kind === "ValStmt" || s.kind === "VarStmt") {
-      const name = s.kind === "ValStmt"
-        ? (s.pattern.kind === "PatternBinding" ? s.pattern.name : null)
-        : s.name;
-      // S2.1b-3 复验 B1：未标注绑定也占位（OPAQUE），否则外层同名会穿过遮蔽被当成本绑定
-      if (name !== null) m.set(name, s.typeAnn ?? synth(dc, s.value, m) ?? OPAQUE);
+    if (s.kind === "ValStmt") {
+      // S2.1b-3 复验 B1 + P-29：支持 val 解构模式绑定进入块尾表达式定型环境
+      const rhsTy = s.typeAnn ?? synth(dc, s.value, m) ?? OPAQUE;
+      bindPattern(dc, s.pattern, rhsTy, m);
+    } else if (s.kind === "VarStmt") {
+      m.set(s.name, s.typeAnn ?? synth(dc, s.value, m) ?? OPAQUE);
     }
   }
   return m;
@@ -731,7 +731,15 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
     case "PatternSome": bindPattern(dc, p.inner, ty.kind === "TypeNullable" ? ty.inner : OPAQUE, env); return;
     case "PatternOk": bindPattern(dc, p.inner, ty.kind === "TypeResult" ? ty.ok : OPAQUE, env); return;
     case "PatternErr": bindPattern(dc, p.inner, OPAQUE, env); return;
-    default: return;
+    case "PatternTuple": {
+      for (const [i, sub] of p.items.entries()) {
+        bindPattern(dc, sub, ty.kind === "TypeTuple" ? (ty.items[i] ?? OPAQUE) : OPAQUE, env);
+      }
+      return;
+    }
+    case "PatternWildcard":
+    case "PatternLiteral":
+      return;
   }
 };
 
@@ -763,6 +771,18 @@ export const matchExhaustive = (dc: DeclCheckCtx, m: MatchExpr, env: ReadonlyMap
     if (st.kind === "TypeResult") {
     return m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternOk") &&
       m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternErr");
+    }
+    if (st.kind === "TypeTuple") {
+      // P-29 FC-9：与 checkExhaustive 同源——全不可反驳子模式的无守卫元组臂算穷尽
+      const isIrref = (p: Pattern): boolean => {
+        if (p.kind === "PatternWildcard" || p.kind === "PatternBinding") return true;
+        if (p.kind === "PatternTuple") return p.items.every(isIrref);
+        if (p.kind === "PatternVariant") return variantOf(dc, p.type) === null && dc.in.idx.structs.has(patHeadName(dc, p.type));
+        return false;
+      };
+      return m.arms.some(
+        (a) => a.guard === null && a.pattern.kind === "PatternTuple" && a.pattern.items.length === st.items.length && isIrref(a.pattern),
+      );
     }
     if (st.kind !== "TypeName") return false;
   const en = dc.in.idx.enums.get(nomName(st));

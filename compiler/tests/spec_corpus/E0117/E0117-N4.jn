@@ -1,0 +1,11 @@
+// case: E0117-N4
+// spec: next/00 附录 A、next/08（P-29 §5.1 #34c）：用户 impl 声明类型参数包报 E0117
+// expect: E0117
+// mode: run
+// milestone: M5
+
+struct Box { x: i64 }
+impl<...T> Box {
+  fn get(self) -> i64 { return self.x }
+}
+

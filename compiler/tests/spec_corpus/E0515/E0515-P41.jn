@@ -1,0 +1,23 @@
+// case: E0515-P41
+// spec: next/01 §1.2 第 2 条（P-29 §5.1 #41，台账 D153 / T12 转正）：9 元与 10 元元组满足 Eq/Ord/Hash/Default/Clone
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 ok()
+
+fn need_eq<T: Eq>(x: T) -> bool { return x == x }
+fn need_ord<T: Ord>(x: T) -> bool { return x <= x }
+fn need_hash<T: Hash>(x: T) -> i64 { return 1 }
+fn need_def<T: Default>() -> T { return T.default() }
+fn need_clone<T: Clone>(x: T) -> T { return x.clone() }
+
+fn ok() -> i64 {
+  val t9: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = (1, 2, 3, 4, 5, 6, 7, 8, 9)
+  val t10: (i64, i64, i64, i64, i64, i64, i64, i64, i64, i64) = need_def<(i64, i64, i64, i64, i64, i64, i64, i64, i64, i64)>()
+  val c9: (i64, i64, i64, i64, i64, i64, i64, i64, i64) = need_clone(t9)
+  if need_eq(t9) && need_ord(c9) && need_hash(t10) == 1 {
+    return t9.p8 + t10.p9
+  }
+  return 0
+}
+

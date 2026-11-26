@@ -1146,7 +1146,7 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
     if (write.test(text)) found.set(st.name, text.includes("writeGate("));
   });
   // 接入：方法体里必须有 writeGate 调用（设计卡 §2.7.2 表“接入”各行；store / indexSet / lwriteDyn 经 lwrite / assign 过关口，本身无直接写）
-  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "removeVec", "tend", "drainAt", "use", "take", "compoundAssign", "slotPut", "slotTake", "pushStr", "clearStr"];
+  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "removeVec", "tend", "drainAt", "use", "take", "consumeMatchHost", "compoundAssign", "slotPut", "slotTake", "pushStr", "clearStr"];
   // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
   const UNGATED: Record<string, string> = {
     normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
@@ -2617,6 +2617,66 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
 
   rt.exit(S);
   assert.deepEqual(rt.leaks(), [], "D283 守卫测试退出后不应泄漏资源");
+});
+
+test("P-29 jrt：Pat tuple / record 匹配、失败关闭与 consumeMatchHost（置 moved + 析构未移出字段 + 零泄漏零双析构）", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const v1 = rt.vec("i64", S);
+  rt.push(v1, rt.int(1n, "i64"), S);
+  const v2 = rt.vec("i64", S);
+  rt.push(v2, rt.int(2n, "i64"), S);
+  const tup = rt.rec("tuple", { "0": v1, "1": v2 }, S);
+  const cTup = rt.decl("t", tup, true, S);
+  const locTup = rt.loc(cTup, [], S);
+
+  // 元数不符返回 null（失败关闭）
+  assert.equal(
+    rt.match(locTup, { k: "tuple", ps: [{ k: "_" }, { k: "_" }, { k: "_" }] }, S),
+    null,
+  );
+  // 正常元组匹配并按 own 移出第 0 分量、第 1 分量丢弃
+  const m = rt.match(
+    locTup,
+    { k: "tuple", ps: [{ k: "bind", name: "a", own: true }, { k: "_" }] },
+    S,
+  );
+  assert.notEqual(m, null);
+  assert.equal(m!.length, 1);
+  rt.bindPayload("a", m![0]!.place, true, S);
+  // consumeMatchHost 应析构未移出的 v2 并将 cTup 置 moved（不双析构已移出的 v1）
+  rt.consumeMatchHost(locTup, S);
+  assert.equal(cTup.state, "moved");
+  expectViolation("STALE_REF", () => rt.val(locTup, S));
+  expectViolation("READ_MOVED", () => rt.val(rt.loc(cTup, [], S), S));
+
+  // record 模式匹配结构体
+  const rv1 = rt.vec("i64", S);
+  rt.push(rv1, rt.int(3n, "i64"), S);
+  const rv2 = rt.vec("i64", S);
+  rt.push(rv2, rt.int(4n, "i64"), S);
+  const rec = rt.rec("Hold", { a: rv1, b: rv2 }, S);
+  const cRec = rt.decl("h", rec, true, S);
+  const locRec = rt.loc(cRec, [], S);
+  assert.equal(
+    rt.match(locRec, { k: "record", t: "Other", fields: [{ name: "a", p: { k: "_" } }] }, S),
+    null,
+  );
+  const mr = rt.match(
+    locRec,
+    { k: "record", t: "Hold", fields: [{ name: "a", p: { k: "bind", name: "x", own: true } }] },
+    S,
+  );
+  assert.notEqual(mr, null);
+  assert.equal(mr!.length, 1);
+  rt.bindPayload("x", mr![0]!.place, true, S);
+  rt.consumeMatchHost(locRec, S);
+  assert.equal(cRec.state, "moved");
+  expectViolation("STALE_REF", () => rt.val(locRec, S));
+  expectViolation("READ_MOVED", () => rt.val(rt.loc(cRec, [], S), S));
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), [], "consumeMatchHost 应释放全部未移出字段且零双析构");
 });
 
 console.log(`\n${passed} passed`);

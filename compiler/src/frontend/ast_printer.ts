@@ -195,6 +195,8 @@ function printPattern(p: Pattern): string {
       return `ok(${printPattern(p.inner)})`;
     case "PatternErr":
       return `err(${printPattern(p.inner)})`;
+    case "PatternTuple":
+      return `(${p.items.map(printPattern).join(", ")})`;
   }
 }
 
@@ -481,11 +483,15 @@ function printStmt(stmt: Stmt, ind: string): string {
       if (stmt.label !== null) s += `:${stmt.label} `;
       s += "for ";
       if (stmt.itemMode !== null) s += `${stmt.itemMode} `;
-      s += stmt.item;
-      if (stmt.itemType !== null) s += `: ${printType(stmt.itemType)}`;
-      if (stmt.second !== null) {
-        s += `, ${stmt.secondMode !== null ? `${stmt.secondMode} ` : ""}${stmt.second}`;
-        if (stmt.secondType !== null) s += `: ${printType(stmt.secondType)}`;
+      if (stmt.itemPattern !== null) {
+        s += printPattern(stmt.itemPattern);
+      } else {
+        s += stmt.item ?? "_";
+        if (stmt.itemType !== null) s += `: ${printType(stmt.itemType)}`;
+        if (stmt.second !== null) {
+          s += `, ${stmt.secondMode !== null ? `${stmt.secondMode} ` : ""}${stmt.second}`;
+          if (stmt.secondType !== null) s += `: ${printType(stmt.secondType)}`;
+        }
       }
       s += " in ";
       if (stmt.iterMode !== null) s += `${stmt.iterMode} `;
@@ -529,6 +535,7 @@ function printTypeParams(tps: readonly TypeParam[]): string {
   if (tps.length === 0) return "";
   return `<${tps
     .map((tp) => {
+      if (tp.isPack) return `...${tp.name}`;
       if (tp.isConst && tp.constType) return `const ${tp.name}: ${printTypeName(tp.constType)}`;
       if (tp.unionBounds && tp.unionBounds.length > 0) {
         const u = tp.unionBounds.map(printType).join(" | ");
@@ -549,7 +556,7 @@ function printVariant(v: VariantDecl, ind: string): string {
 }
 
 function printFieldDeclInline(f: FieldDecl, ind: string): string {
-  let s = `${printVis(f.vis)}${f.name}: ${printType(f.type)}`;
+  let s = `${printVis(f.vis)}${f.isPack ? "..." : ""}${f.name}: ${printType(f.type)}`;
   if (f.default !== null) s += ` = ${printExpr(f.default, 0, ind)}`;
   return s;
 }

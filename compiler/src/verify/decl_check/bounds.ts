@@ -637,10 +637,9 @@ export const satisfiesTrait = (dc: DeclCheckCtx,
       if (bi.hasImpl) return bi.satisfied;
       return traitImplFor(dc, traitName, t, tpBounds, tpSets, depth) !== null;
     }
-    // TEMP(T12)：匿名元组 `(T1, ..., Tn)` 尚未有可变参数内建蓝图声明，暂保留按分量归纳；待 P-29 将 `Tuple<...T>` 并入 `scalars.jni` 后退役
+    // next/01 §1.2 第 2 条（P-29 附录 E #1/#3，原 T12 已转正、D153 已关）：匿名元组 `(T0, T1, ...)`（个数 >= 2，无上限）按分量归纳满足 Eq/Ord/Hash/Default/Clone
     case "TypeTuple":
-      if (t.items.length === 1) return satisfiesTrait(dc, t.items[0], traitName, tpBounds, tpSets, depth + 1);
-      if (t.items.length < 1 || t.items.length > 8) return false;
+      if (t.items.length < 2) return false;
       if (traitName === "Eq") return t.items.every((i) => satisfiesTrait(dc, i, "Eq", tpBounds, tpSets, depth + 1));
       if (traitName === "Ord") {
         return t.items.every(
@@ -1255,7 +1254,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             }
             const reqSet = computeCandidateSet(dc, tp, false, curSets);
             if (reqSet !== null && !satisfiesCandidateSet(dc, arg, reqSet, curSets)) {
-              diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, tSpan);
+              diag(dc, E0515, `\`${head}<${showType(dc, arg)}>\` 的类型实参不在形参 \`${tp.name}\` 的候选类型集内`, tSpan);
             }
             const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
             const argForCheck = resolveSelfIn(nextSelfType, arg);
@@ -1281,7 +1280,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
                 if (tr.key === "NonView" || tr.key === "Boxable" || tr.key === "ArenaStorable") {
                   diag(dc, E0515, autoMarkerFailMsg(dc, arg, tr.key, `\`${head}<${showType(dc, arg)}>\` 的类型实参`, srcNote), tSpan);
                 } else {
-                  diag(dc, E0515, `\`${head}<${typeHeadName(arg)}>\` 的类型实参不满足 \`${tr.displayName}\` 约束${srcNote}`, tSpan);
+                  diag(dc, E0515, `\`${head}<${showType(dc, arg)}>\` 的类型实参不满足 \`${tr.displayName}\` 约束${srcNote}`, tSpan);
                 }
               }
             }

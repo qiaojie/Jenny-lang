@@ -1,0 +1,12 @@
+// case: E0345-N358
+// spec: next/00 附录 A（P-29 §5.1 #27）：for 元组模式接二元迭代器 enumerate() 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(v: Vec<i64>) -> i64 {
+  var s: i64 = 0
+  for (i, x) in v.enumerate() { s = s + x }
+  return s
+}
+

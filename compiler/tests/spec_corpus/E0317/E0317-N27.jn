@@ -1,0 +1,8 @@
+// case: E0317-N27
+// spec: core/01 §7、next/10（P-29 §5.1 #39）：用户声明 struct Tuple 与内建重名报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+
+struct Tuple { x: i64 }
+

@@ -1,0 +1,19 @@
+// case: E0339-P49
+// spec: core/01 §7、P-26（P-29 维度三正例）：跨模块成员导入、模块限定与配对 .jni 中的元组 .pN 访问与模式解构零 E0519/E0118
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import pkga
+import pkga.{make_pair, Wrap}
+
+pub fn ok() -> i64 {
+  var p1: (i64, bool) = make_pair(10, true)
+  p1.p0 = 20
+  val p2: (i64, bool) = pkga.make_pair(30, false)
+  val w: Wrap = Wrap { t: (40, true) }
+  val (a, _) = p2
+  return p1.p0 + a + w.t.p0
+}
+

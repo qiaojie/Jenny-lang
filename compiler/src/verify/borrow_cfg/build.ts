@@ -343,7 +343,7 @@ interface ProducedBind {
 }
 
 /** 收集模式的全部绑定，base 为从宿主到本模式的选择前缀 */
-function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[], hostTy: TypeExpr | null = null): void {
+function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[], hostTy: TypeExpr | null = null, inheritOwn = false): void {
   // D85（next/01 §2.3）：dyn 被匹配值上的 `Concrete(v)` 是向下转型——`v` 借用 / 接管整个宿主，类型是还原后的具体类型
   const dc = dynDowncast(p, hostTy);
   if (dc !== null && dc.inner.kind === "PatternBinding") {
@@ -362,7 +362,7 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
     case "PatternBinding":
       out.push({
         name: p.name,
-        borrow: p.mode === "own" ? "consume" : "borrow",
+        borrow: p.mode === "own" || inheritOwn ? "consume" : "borrow",
         sel: base.length === 0 ? [{ kind: "whole" }] : base,
         span: p.span,
       });
@@ -397,7 +397,7 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
           if (f.pattern === null) {
             out.push({ name: f.name, borrow: f.mode === "own" ? "consume" : "borrow", sel: [...base, seg], span: f.span });
           } else {
-            patternBinds(f.pattern, [...base, seg], out);
+            patternBinds(f.pattern, [...base, seg], out, null, f.mode === "own");
           }
         }
       }
@@ -412,12 +412,16 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
     case "PatternErr":
       patternBinds(p.inner, [...base, { kind: "err" }], out);
       return;
-    default:
+    case "PatternTuple":
+      p.items.forEach((sub, i) => patternBinds(sub, [...base, { kind: "tupleIndex", index: i }], out));
+      return;
+    case "PatternWildcard":
+    case "PatternLiteral":
       return;
   }
 }
 
-function bindStmt(b: ProducedBind, host: BcExpr): BcStmt {
+function bindStmt(b: ProducedBind, host: BcExpr, hostConsumed = false): BcStmt {
   return {
     kind: "bind",
     name: b.name,
@@ -425,6 +429,7 @@ function bindStmt(b: ProducedBind, host: BcExpr): BcStmt {
     consuming: false,
     borrow: b.borrow,
     ...(b.deferredOwn === true ? { deferredOwn: true } : {}),
+    ...(hostConsumed ? { hostConsumed: true as const } : {}),
     host,
     sel: b.sel,
     ty: b.ty !== undefined ? toCoreType(b.ty) : null,
@@ -438,6 +443,27 @@ function ownHostStmt(binds: readonly ProducedBind[], host: BcExpr, span: SourceS
   return binds.some((b) => b.borrow === "consume")
     ? [{ kind: "expr", expr: { kind: "own", inner: host, span }, span }]
     : [];
+}
+
+/**
+ * 单一模式绑定产生点（ValStmt 与 MatchExpr 共用，P-29 / core/02 §4.1、§4.3、Q1=B）：
+ * - 含消费绑定时：仅经 ownHostStmt 求值并消费宿主一次，其余兄弟绑定均标 hostConsumed=true；
+ * - 无消费绑定时：按需先求值宿主（ValStmt），再发全部借用绑定。
+ */
+function patternBindStmts(
+  binds: readonly ProducedBind[],
+  host: BcExpr,
+  patSpan: SourceSpan,
+  evalHostIfNonConsuming: boolean,
+): BcStmt[] {
+  if (binds.some((b) => b.borrow === "consume")) {
+    return [
+      ...ownHostStmt(binds, host, patSpan),
+      ...binds.map((b) => bindStmt(b, host, true)),
+    ];
+  }
+  const head: BcStmt[] = evalHostIfNonConsuming ? [{ kind: "expr", expr: host, span: patSpan }] : [];
+  return [...head, ...binds.map((b) => bindStmt(b, host, false))];
 }
 
 type ProducedBindWithHost = ProducedBind & { hostExpr: BcExpr };
@@ -526,13 +552,19 @@ function narrowBind(e: Expr): ProducedBindWithHost {
 
 function buildBindStmts(binds: readonly ProducedBindWithHost[]): BcStmt[] {
   const stmts: BcStmt[] = [];
-  const consumed = new Set<BcExpr>();
+  // 先扫出所有含 consume 绑定的宿主（避免 `(b, own a)` 顺序导致先绑 b 后消费），按 Q1=B 统一给同宿主兄弟标 hostConsumed=true
+  const consumed = new Map<BcExpr, SourceSpan>();
   for (const b of binds) {
-    if (b.borrow === "consume" && !consumed.has(b.hostExpr)) {
-      consumed.add(b.hostExpr);
-      stmts.push({ kind: "expr", expr: { kind: "own", inner: b.hostExpr, span: b.span }, span: b.span });
+    if (b.borrow === "consume" && !consumed.has(b.hostExpr)) consumed.set(b.hostExpr, b.span);
+  }
+  const emittedOwn = new Set<BcExpr>();
+  for (const b of binds) {
+    if (consumed.has(b.hostExpr) && !emittedOwn.has(b.hostExpr)) {
+      emittedOwn.add(b.hostExpr);
+      const sp = consumed.get(b.hostExpr)!;
+      stmts.push({ kind: "expr", expr: { kind: "own", inner: b.hostExpr, span: sp }, span: sp });
     }
-    stmts.push(bindStmt(b, b.hostExpr));
+    stmts.push(bindStmt(b, b.hostExpr, consumed.has(b.hostExpr)));
   }
   return stmts;
 }
@@ -813,7 +845,7 @@ function buildBcExprNode(e: Expr): BcExpr {
         arms: e.arms.map((arm) => {
           const binds: ProducedBind[] = [];
           patternBinds(arm.pattern, [], binds, e.scrutinee.ty ?? null);
-          const head: BcStmt[] = [...ownHostStmt(binds, scrut, arm.pattern.span), ...binds.map((b) => bindStmt(b, scrut))];
+          const head: BcStmt[] = patternBindStmts(binds, scrut, arm.pattern.span, false);
           const body = armStmts(arm.body);
           if (arm.guard === null) return [...head, ...body];
           const guardStmt: BcStmt = { kind: "expr", expr: buildBcExpr(arm.guard), span: arm.guard.span };
@@ -938,13 +970,11 @@ function desugarStmt(s: Stmt): BcStmt[] {
           },
         ];
       }
-      // 解构绑定（`val (a, b) = pair` / `val E.V(f) = x`）：先求值 init，再按 sel 下钻绑定
+      // 解构绑定（`val (a, b) = pair` / `val H { own v, n } = h`）：复用单一绑定产生点 patternBindStmts（关 D165/D276/D167）
       const binds: ProducedBind[] = [];
-      patternBinds(s.pattern, [], binds);
+      patternBinds(s.pattern, [], binds, s.value.ty ?? null);
       if (binds.length === 0) return [{ kind: "expr", expr: init, span: s.span }];
-      const out: BcStmt[] = [{ kind: "expr", expr: init, span: s.span }];
-      for (const b of binds) out.push(bindStmt(b, init));
-      return out;
+      return patternBindStmts(binds, init, s.span, true);
     }
     case "VarStmt":
       return [
@@ -1091,7 +1121,15 @@ function desugarStmt(s: Stmt): BcStmt[] {
       const iterExpr = buildBcExpr(iterSrc);
       const binds: BcStmt[] = [];
       const isRange = s.iter.kind === "BinaryExpr" && (s.iter.op === ".." || s.iter.op === "..=");
-      if (isRange) {
+      if (s.itemPattern !== null) {
+        // P-29 FC-10：for 元组模式遍历（借用遍历各分量按 elem + tupleIndex 借用；for own 消费遍历全部叶绑定为 consume）
+        const pbinds: ProducedBind[] = [];
+        patternBinds(s.itemPattern, [{ kind: "elem" }], pbinds);
+        const forceConsume = s.itemMode === "own";
+        for (const b of pbinds) {
+          binds.push(bindStmt(forceConsume ? { ...b, borrow: "consume" } : b, iterExpr));
+        }
+      } else if (isRange && s.item !== null) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
         binds.push({
           kind: "bind",
@@ -1105,7 +1143,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           init: opaque(s.span),
           span: s.span,
         });
-      } else if (s.second === null) {
+      } else if (s.second === null && s.item !== null) {
         binds.push({
           kind: "bind",
           name: s.item,
@@ -1118,7 +1156,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           init: opaque(s.span),
           span: s.span,
         });
-      } else {
+      } else if (s.item !== null && s.second !== null) {
         // 双绑定 `for i, x in c.enumerate()`：下标恒为按值绑定（core/02 §4.5）
         binds.push({
           kind: "bind",

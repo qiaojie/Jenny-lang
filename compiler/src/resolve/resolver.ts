@@ -744,6 +744,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "PatternErr":
         bindPatternQuiet(stack, p.inner);
         return;
+      case "PatternTuple":
+        for (const sub of p.items) bindPatternQuiet(stack, sub);
+        return;
       default:
         return;
     }
@@ -766,6 +769,9 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "PatternOk":
       case "PatternErr":
         bindPattern(stack, p.inner);
+        return;
+      case "PatternTuple":
+        for (const sub of p.items) bindPattern(stack, sub);
         return;
       default:
         return;
@@ -790,11 +796,15 @@ export function resolveModule(file: ModuleFile, blueprints: readonly ModuleFile[
       case "ForStmt": {
         walkExpr(stack, s.iter);
         const inner: Scope[] = [...stack, { names: new Map() }];
-        walkType(inner, s.itemType);
-        bind(inner, s.item, "value", s.span);
-        if (s.second !== null) {
-          walkType(inner, s.secondType);
-          bind(inner, s.second, "value", s.span);
+        if (s.itemPattern !== null) {
+          bindPattern(inner, s.itemPattern);
+        } else {
+          walkType(inner, s.itemType);
+          if (s.item !== null) bind(inner, s.item, "value", s.span);
+          if (s.second !== null) {
+            walkType(inner, s.secondType);
+            bind(inner, s.second, "value", s.span);
+          }
         }
         walkBlock(inner, s.body);
         return;
