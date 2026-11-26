@@ -58,12 +58,14 @@ interface Sites {
   /** T-20261117 D151：块在父块里的位置（函数体为 null）与语句在所属块里的位置——句柄算子按“此处可见的绑定及其类型”挑目标 */
   readonly blockLoc: Map<W, Loc | null>;
   readonly stmtLoc: Map<W, Loc>;
+  /** S2.3-3：自由函数 / 方法节点（供 Arena `@safe` 属性切换算子使用） */
+  readonly fns: W[];
 }
 
 interface Loc { readonly block: W; readonly idx: number }
 
 function collect(ast: ModuleFile): Sites {
-  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [], closures: [], typed: [], bodies: [], rchecks: [], places: [], blockLoc: new Map(), stmtLoc: new Map() };
+  const s: Sites = { blocks: [], args: [], params: [], values: [], calls: [], closures: [], typed: [], bodies: [], rchecks: [], places: [], blockLoc: new Map(), stmtLoc: new Map(), fns: [] };
   const fns: FnDecl[] = [];
   for (const it of ast.items) {
     if (it.kind === "FnDecl" && it.body !== null) fns.push(it);
@@ -106,6 +108,7 @@ function collect(ast: ModuleFile): Sites {
     for (const [k, v] of Object.entries(w)) if (k !== "span") locate(v, ctx);
   };
   for (const f of fns) {
+    s.fns.push(f as unknown as W);
     for (const p of f.params) if (!p.isSelf) s.params.push(p as unknown as W);
     s.bodies.push({ block: f.body as unknown as W, params: f.params.filter((p) => !p.isSelf && p.kind === "Param") as unknown as W[] });
     walk(f.body);
@@ -251,6 +254,67 @@ function handleBindings(s: Sites, b: W, upto: number): HBind[] {
   }
   return out;
 }
+
+// ---- S2.3-3：Arena 算子辅助（按可见绑定类型挑选目标，防 D154 式低效命中）------------------
+
+interface ABind {
+  readonly name: string;
+  readonly ty: W;
+  readonly mut: boolean;
+  readonly inner: W;
+  readonly shape: "obj" | "slice" | "str";
+}
+
+function arenaOf(ty: unknown): { mut: boolean; inner: W; shape: "obj" | "slice" | "str" } | null {
+  const t = ty as W | null | undefined;
+  if (t === null || t === undefined) return null;
+  if (t.kind === "TypeRef" && t.ctor === "arena") {
+    const inner = t.inner as W;
+    const shape: "obj" | "slice" | "str" =
+      inner.kind === "TypeSlice"
+        ? "slice"
+        : inner.kind === "TypeName" && (inner.path as string[]).length === 1 && (inner.path as string[])[0] === "str"
+          ? "str"
+          : "obj";
+    return { mut: (t.params as string[]).includes("mut"), inner, shape };
+  }
+  return null;
+}
+
+function isBumpArenaTy(ty: unknown): boolean {
+  const t = ty as W | null | undefined;
+  return t !== null && t !== undefined && t.kind === "TypeName" && (t.path as string[]).at(-1) === "BumpArena";
+}
+
+function arenaBindings(s: Sites, b: W, upto: number): ABind[] {
+  const byName = new Map<string, VisBind>();
+  for (const v of visibleBindings(s, b, upto)) byName.set(v.name, v);
+  const out: ABind[] = [];
+  for (const v of byName.values()) {
+    const a = arenaOf(v.ty);
+    if (a !== null) out.push({ name: v.name, ty: v.ty!, ...a });
+  }
+  return out;
+}
+
+function bumpArenaBindings(s: Sites, b: W, upto: number): VisBind[] {
+  const byName = new Map<string, VisBind>();
+  for (const v of visibleBindings(s, b, upto)) byName.set(v.name, v);
+  return [...byName.values()].filter((v) => isBumpArenaTy(v.ty));
+}
+
+const ARENA_RULE_CODES: Readonly<Record<string, readonly string[]>> = {
+  "arena 取读借用（get）": ["E0202", "E0322", "E0328", "E0345", "W0306"],
+  "arena 取写借用（get_mut）": ["E0202", "E0323", "E0324", "E0325", "E0328", "E0345"],
+  "arena 整值写（set）": ["E0202", "E0323", "E0324", "E0345"],
+  "arena drop 域": ["E0201", "E0202", "E0211", "E0322"],
+  "arena 重绑域": ["E0106", "E0202", "E0322"],
+  "arena 移交域": ["E0201", "E0202", "E0211", "E0322"],
+  "arena drop 胖指针": ["E0221"],
+  "arena 裸解引用": ["E0328", "E0329", "E0202", "E0216"],
+  "arena 切换可变性": ["E0322", "E0323", "E0324", "E0325", "E0329", "W0306"],
+  "arena 切换 @safe": ["E0329", "W0307", "W0306"],
+};
 
 /** 围栏的根里“自有”的：局部 `var`、`own` 形参（`drop v` / `v.clear()` 这类对根的写操作只有自有的根才合法；`val`、只读 / `mut` 形参上写它们只会得到 E0106 / E0211） */
 function ownedRoot(s: Sites, block: W, upto: number, name: string): boolean {
@@ -727,6 +791,175 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
       c.h[c.key] = hBorrow(ty, mut, ty.span);
       return mut ? "借用类型（borrow(mut)）" : "借用类型（borrow）";
     },
+
+    // ---- S2.3-3：Arena 算子（10 个，排在 S2.2-4 算子之后，`--legacy-ops` 不受影响；全部遵守 R5b 终止语句守卫）----
+    // 15. arena 取读借用（get）：插入 `val __agN: Inner = p.get()?`（30% 用 `var` 覆盖 D261 复制位）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const a = pick(rng, arenaBindings(s, b, at));
+      if (a === undefined) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const nm = `__ag${Math.floor(rng() * 1_000_000)}`;
+      const rhs: W = { kind: "PropagateExpr", inner: hCall(hIdent(a.name, span), "get", span), span };
+      const useVar = a.shape === "obj" && rng() < 0.3;
+      const stmt: W = useVar
+        ? { kind: "VarStmt", name: nm, typeAnn: structuredClone(a.inner), value: rhs, span }
+        : hVal(nm, structuredClone(a.inner), rhs, span);
+      st.splice(at, 0, stmt);
+      return "arena 取读借用（get）";
+    },
+    // 16. arena 取写借用（get_mut）：优先挑 `arena(mut)`，20% 挑只读 `arena` 探 E0324 / E0323
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const all = arenaBindings(s, b, at);
+      const muts = all.filter((x) => x.mut);
+      const a = muts.length > 0 && rng() < 0.8 ? pick(rng, muts) : pick(rng, all);
+      if (a === undefined) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const nm = `__am${Math.floor(rng() * 1_000_000)}`;
+      const rhs: W = { kind: "PropagateExpr", inner: hCall(hIdent(a.name, span), "get_mut", span), span };
+      st.splice(at, 0, hVal(nm, structuredClone(a.inner), rhs, span));
+      return "arena 取写借用（get_mut）";
+    },
+    // 17. arena 整值写（set）：`p.set(p.get()?)?`（单对象 arena 胖指针，测 E0324 / ArenaError.Borrowed / ArenaError.Invalid）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const objs = arenaBindings(s, b, at).filter((x) => x.shape === "obj");
+      const muts = objs.filter((x) => x.mut);
+      const a = muts.length > 0 && rng() < 0.8 ? pick(rng, muts) : pick(rng, objs);
+      if (a === undefined) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const getArg: W = { kind: "PropagateExpr", inner: hCall(hIdent(a.name, span), "get", span), span };
+      const setCall: W = {
+        kind: "CallExpr",
+        callee: { kind: "FieldExpr", target: hIdent(a.name, span), name: "set", span },
+        args: [{ kind: "CallArg", mode: null, value: getArg, span }],
+        span,
+      };
+      st.splice(at, 0, { kind: "ExprStmt", expr: { kind: "PropagateExpr", inner: setCall, span }, span });
+      return "arena 整值写（set）";
+    },
+    // 18. arena drop 域：对可见 `BumpArena` 插入 `drop a`（测 E0202 域锁、E0322 与运行期失效）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const ba = pick(rng, bumpArenaBindings(s, b, at));
+      if (ba === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      st.splice(at, 0, { kind: "DropStmt", target: hIdent(ba.name, span), span });
+      return "arena drop 域";
+    },
+    // 19. arena 重绑域：对可见 `BumpArena` 插入 `a = BumpArena.new(64)`（测 E0202 重绑锁 / E0106）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const allBa = bumpArenaBindings(s, b, at);
+      const vars = allBa.filter((x) => x.kind === "var" || (x.kind === "param" && (x.mode === "mut" || x.mode === "own")));
+      const ba = vars.length > 0 ? pick(rng, vars) : pick(rng, allBa);
+      if (ba === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const rhs: W = {
+        kind: "CallExpr",
+        callee: { kind: "FieldExpr", target: hIdent("BumpArena", span), name: "new", span },
+        args: [{ kind: "CallArg", mode: null, value: { kind: "LiteralExpr", litKind: "int", value: "64", span }, span }],
+        span,
+      };
+      st.splice(at, 0, { kind: "AssignStmt", target: { kind: "LValue", base: ba.name, path: [], span }, op: "=", value: rhs, span });
+      return "arena 重绑域";
+    },
+    // 20. arena 移交域：`val __adN: BumpArena = own a`（50% 后接使用 `a`，测 E0201 / E0202）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const ba = pick(rng, bumpArenaBindings(s, b, at));
+      if (ba === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const nm = `__ad${Math.floor(rng() * 1_000_000)}`;
+      const ins: W[] = [hVal(nm, structuredClone(ba.ty!), { kind: "OwnExpr", inner: hIdent(ba.name, span), span }, span)];
+      if (rng() < 0.5) ins.push({ kind: "DropStmt", target: hIdent(ba.name, span), span });
+      st.splice(at, 0, ...ins);
+      return "arena 移交域";
+    },
+    // 21. arena drop 胖指针：对可见 `arena` 胖指针插入 `drop p`（测 E0221）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      const a = pick(rng, arenaBindings(s, b, at));
+      if (a === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      st.splice(at, 0, { kind: "DropStmt", target: hIdent(a.name, span), span });
+      return "arena drop 胖指针";
+    },
+    // 22. arena 裸解引用：`val __axN: Inner = *p`（无 `@safe` 测 E0329，有 `@safe` 测直访运行期与 E0328/E0202）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      const a = pick(rng, arenaBindings(s, b, at));
+      if (a === undefined) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0])?.span;
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const nm = `__ax${Math.floor(rng() * 1_000_000)}`;
+      st.splice(at, 0, hVal(nm, structuredClone(a.inner), { kind: "UnaryExpr", op: "*", operand: hIdent(a.name, span), span }, span));
+      return "arena 裸解引用";
+    },
+    // 23. arena 切换可变性：把 `arena T` / `arena []T` 与 `arena(mut) T` / `arena(mut) []T` 互翻（测 E0324 / W0306）
+    () => {
+      const cands = [
+        ...s.typed.filter((x) => { const a = arenaOf(x.typeAnn); return a !== null && a.shape !== "str"; }).map((x) => x.typeAnn as W),
+        ...s.params.filter((p) => { const a = arenaOf(p.type); return a !== null && a.shape !== "str"; }).map((p) => p.type as W),
+      ];
+      const t = pick(rng, cands);
+      if (t === undefined) return null;
+      const params = t.params as string[];
+      t.params = params.includes("mut") ? params.filter((x) => x !== "mut") : [...params, "mut"];
+      return "arena 切换可变性";
+    },
+    // 24. arena 切换 `@safe` 属性：在含 Arena 绑定/形参的函数上删去或加上 `@safe("fuzz")`（测 E0329 / W0307 / 直访运行期故障）
+    () => {
+      const arenaFns = s.fns.filter((fn) => {
+        const body = fn.body as W | null;
+        if (body === null) return false;
+        const st = body.stmts as W[];
+        return arenaBindings(s, body, st.length).length > 0 || bumpArenaBindings(s, body, st.length).length > 0;
+      });
+      const fn = pick(rng, arenaFns);
+      if (fn === undefined) return null;
+      const attrs = ((fn.attrs as W[] | undefined) ?? []).slice();
+      const idx = attrs.findIndex((a) => a.name === "safe");
+      if (idx >= 0) {
+        attrs.splice(idx, 1);
+      } else {
+        attrs.push({ kind: "Attribute", name: "safe", hasParens: true, args: [{ text: "\"fuzz\"" }], span: fn.span });
+      }
+      fn.attrs = attrs;
+      return "arena 切换 @safe";
+    },
   ];
   const active = legacy ? ops.slice(0, LEGACY_OPS) : ops;
   for (let tries = 0; tries < 8; tries++) {
@@ -858,12 +1091,14 @@ function main(argv: readonly string[]): number {
   const show = arg(argv, "--show", 5);
   const rng = mulberry32(seed);
   const legacy = argv.includes("--legacy-ops");
+  const arenaOnly = argv.includes("--arena-only");
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   const dump: string[] | null = dumpPath !== undefined ? [] : null;
 
   // 种子：可解析、非 vnext 的单元中的 .jn 文件
   const seeds: { unit: Unit; main: string; ast: ModuleFile }[] = [];
   for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
+    if (arenaOnly && !/\barena\b|\bBumpArena\b|\bArenaError\b/.test(u.files.map((f) => f.text).join("\n"))) continue;
     // 带依赖包的单元（目录里有 `lib/`）不作种子：变异体只带源码文本、不带依赖包，依赖成了“蓝图不可用”的外部成员，
     // 参考执行跑不了它们的函数（`undefined`），判出的“类型健全性缺陷”是假的
     if (u.src !== undefined && statSync(u.src).isDirectory() && existsSync(join(u.src, "lib"))) continue;
@@ -947,7 +1182,7 @@ function main(argv: readonly string[]): number {
       continue;
     }
     stat.mutants += 1;
-    const rules = HANDLE_RULE_CODES[kind];
+    const rules = HANDLE_RULE_CODES[kind] ?? ARENA_RULE_CODES[kind];
     if (rules !== undefined) {
       const hs = handleStat.get(kind) ?? { m: 0, acc: 0, rej: 0, rule: 0, codes: new Map<string, number>() };
       hs.m += 1;
@@ -1023,12 +1258,13 @@ function main(argv: readonly string[]): number {
   console.log(`未验证原因（变异体数，可重叠）：${[...whyCount.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("、") || "无"}。`);
   const ops = [...opCount.entries()].map(([k, v]) => `${k} ${v}`).join("、");
   console.log(`逐算子（变异体 / 接受 / 拒绝 / 跳过）：${[...opStat.entries()].sort((a, b) => b[1][0] - a[1][0]).map(([k, [m, a, r, sk]]) => `${k} ${m}/${a}/${r}/${sk}`).join("、")}。`);
-  // T-20261117 D151：逐句柄算子的拒绝码分布——前三名、本算子规则码占拒绝的比例、接受数
-  console.log("逐句柄算子拒绝码分布（变异体 / 接受 / 拒绝；拒绝码前三名按含该码的变异体数；规则码占比 = 拒绝里含本算子规则码的比例）：");
+  // T-20261117 D151 + S2.3-3：逐句柄与 Arena 算子的拒绝码分布——前三名、本算子规则码占拒绝的比例、接受数
+  console.log("逐句柄 / Arena 算子拒绝码分布（变异体 / 接受 / 拒绝；拒绝码前三名按含该码的变异体数；规则码占比 = 拒绝里含本算子规则码的比例）：");
   for (const [k, hs] of [...handleStat.entries()].sort((a, b) => b[1].m - a[1].m)) {
     const top = [...hs.codes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([c, v]) => `${c} ${v}`).join("、") || "-";
     const pct = hs.rej > 0 ? `${((100 * hs.rule) / hs.rej).toFixed(0)}%` : "-";
-    console.log(`  ${k}：${hs.m} / 接受 ${hs.acc} / 拒绝 ${hs.rej}；前三 ${top}；规则码 {${HANDLE_RULE_CODES[k]!.join(",")}} ${hs.rule}/${hs.rej} = ${pct}`);
+    const rlist = HANDLE_RULE_CODES[k] ?? ARENA_RULE_CODES[k]!;
+    console.log(`  ${k}：${hs.m} / 接受 ${hs.acc} / 拒绝 ${hs.rej}；前三 ${top}；规则码 {${rlist.join(",")}} ${hs.rule}/${hs.rej} = ${pct}`);
   }
   // 误拒率分母只含已验证的内存规则拒绝（有违例或各组输入均执行完成且无违例）；
   // illtyped 单列后同样出列（验收 m1）

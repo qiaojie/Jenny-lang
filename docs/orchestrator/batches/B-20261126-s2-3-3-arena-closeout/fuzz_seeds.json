@@ -23,6 +23,42 @@
       "task_id": "T-20261126-d267-d268-closure-prop-assert",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-26T03:34:36.042Z"
+    },
+    {
+      "seed": 775151003,
+      "task_id": "T-20261126-s2-3-3-arena-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T07:36:00.000Z"
+    },
+    {
+      "seed": 775151004,
+      "task_id": "T-20261126-s2-3-3-arena-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T07:36:00.000Z"
+    },
+    {
+      "seed": 775151005,
+      "task_id": "T-20261126-s2-3-3-arena-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T07:36:00.000Z"
+    },
+    {
+      "seed": 775151006,
+      "task_id": "T-20261126-s2-3-3-arena-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T07:36:00.000Z"
+    },
+    {
+      "seed": 775151007,
+      "task_id": "T-20261126-s2-3-3-arena-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T07:41:00.000Z"
+    },
+    {
+      "seed": 775151008,
+      "task_id": "T-20261126-s2-3-3-arena-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-26T07:41:00.000Z"
     }
   ]
 }

@@ -1,6 +1,6 @@
 // ============================================================================
 // 由 ebnf_sync 生成，禁止手改（generator: compiler/src/grammar/ebnf_sync.ts）
-// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 8f412bb64568）
+// 真值源：docs/design/specs/next/00_syntax_and_control_flow.md（sha256 前 12 位: 00e136fdd437）
 // 重新生成：cd compiler && node src/jenny.ts grammar-sync
 // 校验漂移：cd compiler && node src/jenny.ts grammar-check
 // ============================================================================

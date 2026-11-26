@@ -1,0 +1,11 @@
+// case: E0345-N348
+// spec: core/01 §6、next/00 §5.1、next/05 §1.2（台账 G-40）：`null` 模式仅限 `T?`，内建可空 `handle Node` 写 `h is null` 报 E0345（判空统一用 `h == null`）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad(h: handle Node) -> bool {
+  return h is null
+}

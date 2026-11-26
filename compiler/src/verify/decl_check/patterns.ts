@@ -146,7 +146,11 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
         diag(dc, E0345, `模式 \`${tag}\` 要求静态类型已知可空（\`T?\`），类型形参 \`${lastSeg(ty)}\` 未知可空`, p.span);
       return;
     }
-      if (provableWrong("nullable")) diag(dc, E0345, `模式 \`${tag}\` 要求可空类型 \`T?\`，实得 \`${showType(dc, ty)}\``, p.span);
+      if (provableWrong("nullable")) {
+        const isBuiltinNullable = ty.kind === "TypeRef" && (ty.ctor === "arena" || (ty.ctor === "handle" && !ty.params.includes("own")));
+        const hint = isBuiltinNullable ? "（内建可空指针判空请改用 `== null` / `!= null`）" : "";
+        diag(dc, E0345, `模式 \`${tag}\` 要求可空类型 \`T?\`，实得 \`${showType(dc, ty)}\`${hint}`, p.span);
+      }
   };
   // D85：向下转型——子模式照常查；栈 `dyn` 上 `own` 的 E0211 由所有权检查器报（宿主只是借用，next/01 §2.3），这里不再重报。
   // 具体类型是否实现该 trait 的判定，规范没写报什么码，待裁定（日志“没做 / 交接”）

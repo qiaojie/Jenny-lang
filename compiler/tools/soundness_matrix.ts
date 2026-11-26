@@ -3913,6 +3913,1240 @@ interface KnownFile {
   readonly type_miss: string[];
   readonly rule_miss: string[];
 }
+// ---- S2.3-3：Arena 矩阵扩格（E27 `AV/`、E28 `AT/`、E29 `AL/` / `AR/`）--------------------------------------------------
+//
+// 规范依据：next/04 §2, §3.2, §4.1–§4.5, §6.5–§6.6；core/02 §2.3.1, §3.5；P-35；台账 D261、G-39、G-40。
+// 所有被接受格均进入 jrt 执行并做精确返回值或故障结果断言（expectRet / expectOutcome）。
+
+const A_PRELUDE = [
+  `struct Sub { v: i64 }`,
+  `impl Sub {`,
+  `  fn bump(mut self, d: i64) -> i64 { self.v = self.v + d; return self.v }`,
+  `}`,
+  `struct T { v: i64, sub: Sub }`,
+  `impl T {`,
+  `  fn score(self) -> i64 { return self.v }`,
+  `  fn bump(mut self, d: i64) -> i64 { self.v = self.v + d; return self.v }`,
+  `}`,
+  `struct Doc { a: BumpArena, root: arena(mut) T }`,
+  `fn consumeArena(own x: BumpArena) -> void {}`,
+  `fn resetArena(mut x: BumpArena) -> void { x = BumpArena.new(64) }`,
+  `fn consumeDoc(own x: Doc) -> void {}`,
+  `fn incI64(mut x: i64) -> void { x = x + 1 }`,
+];
+
+/** S2.3-3 集中期望推导（E27 Arena 视图逃逸）：按 (中转形态, 去向形态) 推导期望结论与诊断码 */
+function deriveArenaViewExpect(
+  transfer: "direct" | "val" | "var" | "if" | "struct" | "tuple" | "array" | "closure" | "arg_ro" | "arg_mut" | "arg_own",
+  sink: "return" | "mut_dest" | "kill_drop" | "kill_rebind" | "kill_own" | "kill_mut_arg" | "ok",
+): { expect: "accept" | "reject"; code?: string } {
+  if (sink === "ok") return { expect: "accept" };
+  if (transfer === "closure" && sink === "return") return { expect: "reject", code: "E0205" };
+  if (sink === "return" || sink === "mut_dest") return { expect: "reject", code: "E0328" };
+  if (sink === "kill_drop" || sink === "kill_rebind" || sink === "kill_own" || sink === "kill_mut_arg") return { expect: "reject", code: "E0202" };
+  return { expect: "reject", code: "E0202" };
+}
+
+/** S2.3-3 集中期望推导（E28 Arena 类型与静态规则）：按规则类别推导期望诊断码 */
+function deriveArenaStaticRuleCode(
+  rule: "local_escape" | "mut_str" | "ro_write" | "trivial_borrow" | "non_storable" | "unproven_direct" | "redundant_nullable" | "drop_ptr" | "partial_move" | "implicit_unbox" | "null_pattern",
+): string {
+  switch (rule) {
+    case "local_escape": return "E0322";
+    case "mut_str": return "E0323";
+    case "ro_write": return "E0324";
+    case "trivial_borrow": return "E0325";
+    case "non_storable": return "E0327";
+    case "unproven_direct": return "E0329";
+    case "redundant_nullable": return "E0331";
+    case "drop_ptr": return "E0221";
+    case "partial_move": return "E0214";
+    case "implicit_unbox": return "E0216";
+    case "null_pattern": return "E0345";
+  }
+}
+
+/** S2.3-3 集中期望推导（E29 Arena 规则交互）：按交互类别推导期望诊断码 */
+function deriveArenaRuleCode(
+  rule: "domain_lock" | "g39_ro_get" | "g39_mut_arg" | "g39_ro_arena" | "g39_temp_lock" | "safe_closure" | "safe_stmt_scope" | "safe_ro_write" | "safe_unbox" | "view_in_ref",
+): string {
+  switch (rule) {
+    case "domain_lock": return "E0202";
+    case "g39_ro_get": return "E0106";
+    case "g39_mut_arg": return "E0106";
+    case "g39_ro_arena": return "E0324";
+    case "g39_temp_lock": return "E0202";
+    case "safe_closure": return "E0329";
+    case "safe_stmt_scope": return "E0329";
+    case "safe_ro_write": return "E0324";
+    case "safe_unbox": return "E0216";
+    case "view_in_ref": return "E0203";
+  }
+}
+
+/** 将带 `! ArenaError` 的无参被测函数 f 包装为不可失败驱动 f（catch 返回 -999 暴露非预期错误） */
+function wrapArenaFallible(lines: string[]): string[] {
+  const i = lines.findIndex((l) => l.startsWith("fn f(") && l.includes("! ArenaError"));
+  if (i < 0) return lines;
+  const out = [...lines];
+  out[i] = out[i]!.replace("fn f(", "fn gw(");
+  out.push(`fn f() -> i64 { return gw() catch { -999 } }`);
+  return out;
+}
+
+/** E27（`AV/`）：Arena 派生视图 / 借用逃逸（E0328 / E0202）与不逃逸对照正例（jrt 精确返回值） */
+function arenaViewCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const rej = (id: string, lines: string[], code: string): void => {
+    const text = [...A_PRELUDE, ...lines].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: code }, unit: unitOf(`view/${id}`, text) });
+  };
+  const acc = (id: string, lines: string[], ret: string, extraForbid: string[] = []): void => {
+    const text = [...A_PRELUDE, ...wrapArenaFallible(lines)].join("\n");
+    out.push({
+      cell: { id, source: text, expect: "accept", expectRet: ret, forbid: ["E0202", "E0328", "E0345", "E0347", "E0348", ...extraForbid] },
+      unit: unitOf(`view/${id}`, text),
+    });
+  };
+
+  // 1) 派生视图经 return 逃出所在函数（直接 / 重绑 val / 重绑 var / if 分支 / 结构体包裹）：E0328
+  rej(`AV/escape/str_get/return`, [
+    `fn f(a: BumpArena) -> str ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  return ts.get()?`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/str_get/val_rebind`, [
+    `fn f(a: BumpArena) -> str ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  val s2: str = s`,
+    `  return s2`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/str_get/var_rebind`, [
+    `fn f(a: BumpArena) -> str ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  var s: str = ts.get()?`,
+    `  return s`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/str_get/if_branch`, [
+    `fn f(a: BumpArena, c: bool) -> str ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  if c { return s }`,
+    `  return "ok"`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/str_get/struct_wrap`, [
+    `struct SW { s: str }`,
+    `fn f(a: BumpArena) -> SW ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  return SW { s: s }`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/slice_get/return`, [
+    `fn f(a: BumpArena) -> []T ! ArenaError {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  return s.get()?`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/slice_get/val_rebind`, [
+    `fn f(a: BumpArena) -> []T ! ArenaError {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  return xs`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/slice_get/struct_wrap`, [
+    `struct XW { xs: []T }`,
+    `fn f(a: BumpArena) -> XW ! ArenaError {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  return XW { xs: xs }`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/mslice_get_mut/return`, [
+    `fn f(a: BumpArena) -> []T ! ArenaError {`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 4, sub: Sub { v: 1 } })`,
+    `  val m: []T = s.get_mut()?`,
+    `  return m`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/mslice_get_mut/subslice`, [
+    `fn f(a: BumpArena) -> []T ! ArenaError {`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(3, T { v: 4, sub: Sub { v: 1 } })`,
+    `  val m: []T = s.get_mut()?`,
+    `  return m[0..2]`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/safe_deref_str/return`, [
+    `@safe("test escape")`,
+    `fn f(a: BumpArena) -> str {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = *ts`,
+    `  return s`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/safe_deref_slice/return`, [
+    `@safe("test escape")`,
+    `fn f(a: BumpArena) -> []T {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = *s`,
+    `  return xs`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/str_mut_dest`, [
+    `fn f(a: BumpArena, mut out: str) -> void ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  out = s`,
+    `}`,
+  ], "E0328");
+  rej(`AV/escape/slice_mut_dest`, [
+    `fn f(a: BumpArena, mut out: []T) -> void ! ArenaError {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  out = xs`,
+    `}`,
+  ], "E0328");
+
+  // 2) 第 0 步核对补充 #5：补充中转维度（元组字段、定长数组字段、闭包捕获、实参三态）与去向（own 交出、mut BumpArena 传参）
+  rej(`AV/escape/str_get/tuple_wrap`, [
+    `fn f(a: BumpArena) -> (i64, str) ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  return (1, s)`,
+    `}`,
+  ], deriveArenaViewExpect("tuple", "return").code!);
+  rej(`AV/escape/slice_get/tuple_wrap`, [
+    `fn f(a: BumpArena) -> (i64, []T) ! ArenaError {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  return (1, xs)`,
+    `}`,
+  ], deriveArenaViewExpect("tuple", "return").code!);
+  rej(`AV/escape/str_get/array_wrap`, [
+    `fn f(a: BumpArena) -> [1]str ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  return [s]`,
+    `}`,
+  ], deriveArenaViewExpect("array", "return").code!);
+  rej(`AV/escape/slice_get/array_wrap`, [
+    `fn f(a: BumpArena) -> [1][]T ! ArenaError {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  return [xs]`,
+    `}`,
+  ], deriveArenaViewExpect("array", "return").code!);
+  rej(`AV/escape/str_get/closure_cap`, [
+    `fn f(a: BumpArena) -> fn() -> isize ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  return fn[s]() -> isize { return s.len() }`,
+    `}`,
+  ], deriveArenaViewExpect("closure", "return").code!);
+  rej(`AV/escape/str_get/arg_ro_ret`, [
+    `fn id_str(x: str) -> str { return x }`,
+    `fn f(a: BumpArena) -> str ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  return id_str(s)`,
+    `}`,
+  ], deriveArenaViewExpect("arg_ro", "return").code!);
+  rej(`AV/escape/str_get/arg_mut_out`, [
+    `fn put_str(mut dst: str, src: str) -> void { dst = src }`,
+    `fn f(a: BumpArena, mut out: str) -> void ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  put_str(mut out, s)`,
+    `}`,
+  ], deriveArenaViewExpect("arg_mut", "mut_dest").code!);
+  rej(`AV/escape/str_get/arg_own_ret`, [
+    `fn id_own(own x: str) -> str { return x }`,
+    `fn f(a: BumpArena) -> str ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  return id_own(own s)`,
+    `}`,
+  ], deriveArenaViewExpect("arg_own", "return").code!);
+
+  // 3) 派生视图/借用存活期间销毁、重绑、own 交出或 mut 传出所属 BumpArena：E0202
+  rej(`AV/kill/str_get/drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  drop a`,
+    `  return s.len()`,
+    `}`,
+  ], deriveArenaViewExpect("val", "kill_drop").code!);
+  rej(`AV/kill/str_get/own_arena`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  consumeArena(own a)`,
+    `  return s.len()`,
+    `}`,
+  ], deriveArenaViewExpect("val", "kill_own").code!);
+  rej(`AV/kill/str_get/mut_arena`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  resetArena(mut a)`,
+    `  return s.len()`,
+    `}`,
+  ], deriveArenaViewExpect("val", "kill_mut_arg").code!);
+  rej(`AV/kill/slice_get/mut_arena`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  resetArena(mut a)`,
+    `  return xs.len()`,
+    `}`,
+  ], deriveArenaViewExpect("val", "kill_mut_arg").code!);
+  rej(`AV/kill/slice_get/drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  drop a`,
+    `  return xs.len()`,
+    `}`,
+  ], "E0202");
+  rej(`AV/kill/mslice_get_mut/rebind`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 3, sub: Sub { v: 1 } })`,
+    `  val m: []T = s.get_mut()?`,
+    `  a = BumpArena.new(64)`,
+    `  return m.len()`,
+    `}`,
+  ], "E0202");
+  rej(`AV/kill/obj_val_get/rebind`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 5, sub: Sub { v: 1 } }`,
+    `  val r: T = p.get()?`,
+    `  a = BumpArena.new(64)`,
+    `  return r.v`,
+    `}`,
+  ], "E0202");
+
+  // 3) 不逃逸对照正例（jrt 精确返回值断言）
+  acc(`AV/ctrl/str_len_then_drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val ts: arena str = a.alloc_str("abc")`,
+    `  var n: i64 = 0`,
+    `  if true {`,
+    `    val s: str = ts.get()?`,
+    `    n = s.len()`,
+    `  }`,
+    `  drop a`,
+    `  return n`,
+    `}`,
+  ], "3");
+  acc(`AV/ctrl/slice_sum_then_drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 4, sub: Sub { v: 1 } })`,
+    `  var sum: i64 = 0`,
+    `  if true {`,
+    `    val xs: []T = s.get()?`,
+    `    sum = xs[0].v + xs[1].v`,
+    `  }`,
+    `  drop a`,
+    `  return sum`,
+    `}`,
+  ], "8");
+  acc(`AV/ctrl/var_get_copy_then_drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 9, sub: Sub { v: 2 } }`,
+    `  var r: T = p.get()?`,
+    `  drop a`,
+    `  return r.v`,
+    `}`,
+  ], "9");
+  acc(`AV/ctrl/return_arena_obj_from_param`, [
+    `fn mk(a: BumpArena) -> arena T {`,
+    `  return new arena(a) T { v: 11, sub: Sub { v: 1 } }`,
+    `}`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = mk(a)`,
+    `  val r: T = p.get()?`,
+    `  return r.v`,
+    `}`,
+  ], "11");
+  acc(`AV/ctrl/return_arena_str_from_param`, [
+    `fn mk(a: BumpArena) -> arena str {`,
+    `  return a.alloc_str("hello")`,
+    `}`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val ts: arena str = mk(a)`,
+    `  val s: str = ts.get()?`,
+    `  return s.len()`,
+    `}`,
+  ], "5");
+  acc(`AV/ctrl/return_arena_slice_from_param`, [
+    `fn mk(a: BumpArena) -> arena []T {`,
+    `  return a.alloc_slice_fill(3, T { v: 2, sub: Sub { v: 1 } })`,
+    `}`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena []T = mk(a)`,
+    `  val xs: []T = s.get()?`,
+    `  return xs.len()`,
+    `}`,
+  ], "3");
+  acc(`AV/ctrl/safe_subslice_no_escape`, [
+    `@safe("a lives in block")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena []T = a.alloc_slice_fill(4, T { v: 5, sub: Sub { v: 1 } })`,
+    `  var n: i64 = 0`,
+    `  if true {`,
+    `    val xs: []T = *s`,
+    `    val sub: []T = xs[1..3]`,
+    `    n = sub.len()`,
+    `  }`,
+    `  drop a`,
+    `  return n`,
+    `}`,
+  ], "2");
+  acc(`AV/ctrl/call_ro_arg_then_drop`, [
+    `fn peek(x: T) -> i64 { return x.v }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 13, sub: Sub { v: 1 } }`,
+    `  val n: i64 = peek(p.get()?)`,
+    `  drop a`,
+    `  return n`,
+    `}`,
+  ], "13");
+  return out;
+}
+
+/** E28（`AT/`）：5 种 Arena 胖指针 + 值转换矩阵 + 静态规则（E0322–E0329、E0331、E0214、E0216、E0221、G-40 E0345） */
+function arenaTypeCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const rej = (id: string, lines: string[], code: string): void => {
+    const text = [...A_PRELUDE, ...lines].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: code }, unit: unitOf(`type/${id}`, text) });
+  };
+  const acc = (id: string, lines: string[], ret: string): void => {
+    const text = [...A_PRELUDE, ...wrapArenaFallible(lines)].join("\n");
+    out.push({
+      cell: { id, source: text, expect: "accept", expectRet: ret, forbid: ["E0322", "E0323", "E0324", "E0325", "E0327", "E0328", "E0329", "E0331", "E0216", "E0221", "E0345", "E0347", "E0348"] },
+      unit: unitOf(`type/${id}`, text),
+    });
+  };
+
+  // 1) 转换矩阵：6 类源 × 关键目标（含同型、合法降级、E0324 反向、E0216 隐式脱壳、E0345 跨型）
+  interface ATy { id: string; ty: string; mk: string; use: string }
+  const atys: ATy[] = [
+    { id: "ro_obj", ty: "arena T", mk: `val src: arena T = new arena(a) T { v: 3, sub: Sub { v: 1 } }`, use: `val r: T = dst.get()?; return r.v` },
+    { id: "mut_obj", ty: "arena(mut) T", mk: `val src: arena(mut) T = new arena(a) T { v: 4, sub: Sub { v: 1 } }`, use: `val r: T = dst.get()?; return r.v` },
+    { id: "astr", ty: "arena str", mk: `val src: arena str = a.alloc_str("ok")`, use: `val s: str = dst.get()?; return s.len()` },
+    { id: "ro_slice", ty: "arena []T", mk: `val src: arena []T = a.alloc_slice_fill(2, T { v: 5, sub: Sub { v: 1 } })`, use: `return dst.len()` },
+    { id: "mut_slice", ty: "arena(mut) []T", mk: `val src: arena(mut) []T = a.alloc_slice_fill(3, T { v: 6, sub: Sub { v: 1 } })`, use: `return dst.len()` },
+    { id: "val_t", ty: "T", mk: `val src: T = T { v: 7, sub: Sub { v: 1 } }`, use: `return dst.v` },
+  ];
+  const expectedConv = (s: string, d: string): { ok: true; ret: string } | { ok: false; code: string } => {
+    if (s === d) {
+      return { ok: true, ret: s === "ro_obj" ? "3" : s === "mut_obj" ? "4" : s === "astr" ? "2" : s === "ro_slice" ? "2" : s === "mut_slice" ? "3" : "7" };
+    }
+    if (s === "mut_obj" && d === "ro_obj") return { ok: true, ret: "4" };
+    if (s === "mut_slice" && d === "ro_slice") return { ok: true, ret: "3" };
+    if (s === "ro_obj" && d === "mut_obj") return { ok: false, code: "E0324" };
+    if (s === "ro_slice" && d === "mut_slice") return { ok: false, code: "E0324" };
+    if ((s === "ro_obj" || s === "mut_obj") && d === "val_t") return { ok: false, code: "E0216" };
+    return { ok: false, code: "E0345" };
+  };
+  for (const s of atys) {
+    for (const d of atys) {
+      const exp = expectedConv(s.id, d.id);
+      const id = `AT/conv/${s.id}_to_${d.id}`;
+      const lines = [
+        `fn f() -> i64 ! ArenaError {`,
+        `  var a: BumpArena = BumpArena.new(128)`,
+        `  ${s.mk}`,
+        `  val dst: ${d.ty} = src`,
+        `  ${d.use}`,
+        `}`,
+      ];
+      if (exp.ok) acc(id, lines, exp.ret);
+      else rej(id, lines, exp.code);
+    }
+  }
+  // 视图隐式脱壳（arena str → str、arena []T → []T）报 E0216
+  rej(`AT/unbox/astr_to_str`, [
+    `fn f(a: BumpArena) -> i64 {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts`,
+    `  return s.len()`,
+    `}`,
+  ], "E0216");
+  rej(`AT/unbox/aslice_to_slice`, [
+    `fn f(a: BumpArena) -> i64 {`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 1, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s`,
+    `  return xs.len()`,
+    `}`,
+  ], "E0216");
+
+  // 2) 静态规则格：E0322 / E0323 / E0325 / E0327 / E0329 / E0331 / E0221 / E0214 / G-40 E0345
+  rej(`AT/e0322/return_local_obj`, [
+    `fn f() -> arena T {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  return new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `}`,
+  ], deriveArenaStaticRuleCode("local_escape"));
+  rej(`AT/e0322/return_local_str`, [
+    `fn f() -> arena str {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  return a.alloc_str("x")`,
+    `}`,
+  ], deriveArenaStaticRuleCode("local_escape"));
+  rej(`AT/e0322/return_local_slice`, [
+    `fn f() -> arena []T {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  return a.alloc_slice_fill(1, T { v: 1, sub: Sub { v: 1 } })`,
+    `}`,
+  ], deriveArenaStaticRuleCode("local_escape"));
+  rej(`AT/e0322/return_after_drop`, [
+    `fn f() -> arena T {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  drop a`,
+    `  return p`,
+    `}`,
+  ], deriveArenaStaticRuleCode("local_escape"));
+  rej(`AT/e0323/mut_str_param`, [`fn f(s: arena(mut) str) -> i64 { return s.len() }`], deriveArenaStaticRuleCode("mut_str"));
+  rej(`AT/e0323/str_get_mut`, [
+    `fn f(s: arena str) -> i64 ! ArenaError {`,
+    `  val x: str = s.get_mut()?`,
+    `  return x.len()`,
+    `}`,
+  ], deriveArenaStaticRuleCode("mut_str"));
+  rej(`AT/e0325/inline_arr_view`, [
+    `struct Buf { ids: [4]i64 }`,
+    `fn sum(xs: []i64) -> i64 { return xs.len() }`,
+    `fn f(b: arena(mut) Buf) -> i64 ! ArenaError { return sum(b.get_mut()?.ids.as_slice()) }`,
+  ], deriveArenaStaticRuleCode("trivial_borrow"));
+  rej(`AT/e0325/whole_mslice_mut_arg`, [
+    `fn take(mut xs: []T) -> i64 { return xs.len() }`,
+    `fn f(s: arena(mut) []T) -> i64 ! ArenaError {`,
+    `  val m: []T = s.get_mut()?`,
+    `  return take(mut m)`,
+    `}`,
+  ], deriveArenaStaticRuleCode("trivial_borrow"));
+  rej(`AT/e0327/string_in_arena`, [
+    `struct Bad { s: String }`,
+    `fn f(a: BumpArena) -> arena Bad { return new arena(a) Bad { s: String.from_str("x") } }`,
+  ], deriveArenaStaticRuleCode("non_storable"));
+  rej(`AT/e0327/heap_in_arena`, [
+    `struct BadH { h: heap T }`,
+    `fn f(a: BumpArena) -> arena BadH { return new arena(a) BadH { h: new heap T { v: 1, sub: Sub { v: 1 } } } }`,
+  ], deriveArenaStaticRuleCode("non_storable"));
+  rej(`AT/e0327/slice_string_in_arena`, [
+    `struct Bad { s: String }`,
+    `fn f(a: BumpArena) -> arena []Bad { return a.alloc_slice_fill(1, Bad { s: String.from_str("x") }) }`,
+  ], deriveArenaStaticRuleCode("non_storable"));
+  rej(`AT/e0329/field_read`, [`fn f(p: arena T) -> i64 { return p.v }`], deriveArenaStaticRuleCode("unproven_direct"));
+  rej(`AT/e0329/field_write`, [`fn f(p: arena(mut) T) -> void { p.v = 2 }`], deriveArenaStaticRuleCode("unproven_direct"));
+  rej(`AT/e0329/deref_read`, [`fn f(p: arena T) -> i64 { val x: T = *p; return x.v }`], deriveArenaStaticRuleCode("unproven_direct"));
+  rej(`AT/e0329/slice_index_read`, [`fn f(s: arena []T) -> i64 { return s[0].v }`], deriveArenaStaticRuleCode("unproven_direct"));
+  rej(`AT/e0329/slice_index_write`, [`fn f(s: arena(mut) []T) -> void { s[0].v = 2 }`], deriveArenaStaticRuleCode("unproven_direct"));
+  rej(`AT/e0329/slice_for`, [`fn f(s: arena []T) -> i64 { var n: i64 = 0; for x in s { n = n + x.v }; return n }`], deriveArenaStaticRuleCode("unproven_direct"));
+  rej(`AT/e0329/method_call`, [`fn f(p: arena T) -> i64 { return p.score() }`], deriveArenaStaticRuleCode("unproven_direct"));
+  rej(`AT/e0331/nullable_ro`, [`fn f(p: arena? T) -> i64 { return 0 }`], deriveArenaStaticRuleCode("redundant_nullable"));
+  rej(`AT/e0331/nullable_mut`, [`fn f(p: arena(mut)? T) -> i64 { return 0 }`], deriveArenaStaticRuleCode("redundant_nullable"));
+  rej(`AT/e0331/nullable_slice`, [`fn f(s: arena? []T) -> i64 { return 0 }`], deriveArenaStaticRuleCode("redundant_nullable"));
+  rej(`AT/e0331/nullable_mut_slice`, [`fn f(s: arena(mut)? []T) -> i64 { return 0 }`], deriveArenaStaticRuleCode("redundant_nullable"));
+  rej(`AT/e0221/drop_ro_obj`, [`fn f(p: arena T) -> void { drop p }`], deriveArenaStaticRuleCode("drop_ptr"));
+  rej(`AT/e0221/drop_mut_obj`, [`fn f(p: arena(mut) T) -> void { drop p }`], deriveArenaStaticRuleCode("drop_ptr"));
+  rej(`AT/e0221/drop_str`, [`fn f(s: arena str) -> void { drop s }`], deriveArenaStaticRuleCode("drop_ptr"));
+  rej(`AT/e0221/drop_ro_slice`, [`fn f(s: arena []T) -> void { drop s }`], deriveArenaStaticRuleCode("drop_ptr"));
+  rej(`AT/e0221/drop_mut_slice`, [`fn f(s: arena(mut) []T) -> void { drop s }`], deriveArenaStaticRuleCode("drop_ptr"));
+  acc(`AT/e0221/drop_bump_arena_ok`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  drop a`,
+    `  return 1`,
+    `}`,
+  ], "1");
+  rej(`AT/e0214/own_doc_arena_field`, [
+    `fn f(own d: Doc) -> void { consumeArena(own d.a) }`,
+  ], deriveArenaStaticRuleCode("partial_move"));
+  // G-40：is null / match null 限 T?
+  rej(`AT/g40/arena_is_null`, [`fn f(p: arena T) -> bool { return p is null }`], deriveArenaStaticRuleCode("null_pattern"));
+  rej(`AT/g40/arena_match_null`, [`fn f(p: arena T) -> i64 {`, `  return match p {`, `    null -> 1`, `    _ -> 2`, `  }`, `}`], deriveArenaStaticRuleCode("null_pattern"));
+  rej(`AT/g40/handle_is_null`, [`fn f(h: handle T) -> bool { return h is null }`], deriveArenaStaticRuleCode("null_pattern"));
+  rej(`AT/g40/handle_match_null`, [`fn f(h: handle T) -> i64 {`, `  return match h {`, `    null -> 1`, `    _ -> 2`, `  }`, `}`], deriveArenaStaticRuleCode("null_pattern"));
+  acc(`AT/g40/arena_eq_null_ok`, [
+    `fn f() -> i64 {`,
+    `  val p: arena T = null`,
+    `  return if p == null { 1 } else { 0 }`,
+    `}`,
+  ], "1");
+  return out;
+}
+
+/** E29（`AL/`、`AR/`）：Arena 生命周期锁、D261、默认轨错误面、G-39 链式可写、`@safe` 直访与告警/故障断言 */
+function arenaRuleCells(): { cell: Cell; unit: Unit }[] {
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const rej = (id: string, lines: string[], code: string): void => {
+    const text = [...A_PRELUDE, ...lines].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: code }, unit: unitOf(`rule/${id}`, text) });
+  };
+  const acc = (id: string, lines: string[], ret: string, opts?: { expectCode?: string; forbidWarn?: string[] }): void => {
+    const text = [...A_PRELUDE, ...wrapArenaFallible(lines)].join("\n");
+    out.push({
+      cell: {
+        id,
+        source: text,
+        expect: "accept",
+        expectRet: ret,
+        ...(opts?.expectCode !== undefined ? { expectCode: opts.expectCode } : {}),
+        ...(opts?.forbidWarn !== undefined ? { forbidWarn: opts.forbidWarn } : {}),
+        forbid: ["E0202", "E0106", "E0322", "E0324", "E0325", "E0328", "E0329", "E0345", "E0347", "E0348"],
+      },
+      unit: unitOf(`rule/${id}`, text),
+    });
+  };
+  const accFault = (id: string, lines: string[]): void => {
+    const text = [...A_PRELUDE, ...wrapArenaFallible(lines)].join("\n");
+    out.push({
+      cell: {
+        id,
+        source: text,
+        expect: "accept",
+        expectOutcome: "fault",
+        forbid: ["E0202", "E0322", "E0324", "E0329", "E0345", "E0347", "E0348"],
+      },
+      unit: unitOf(`rule/${id}`, text),
+    });
+  };
+
+  // ---- 1) 域生命周期锁（AL/）----
+  for (const [opId, opStmt] of [["drop", "drop a"], ["rebind", "a = BumpArena.new(64)"], ["own", "consumeArena(own a)"]] as const) {
+    rej(`AL/lock/val_get/${opId}`, [
+      `fn f() -> i64 ! ArenaError {`,
+      `  var a: BumpArena = BumpArena.new(64)`,
+      `  val p: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+      `  val r: T = p.get()?`,
+      `  ${opStmt}`,
+      `  return r.v`,
+      `}`,
+    ], "E0202");
+    rej(`AL/lock/val_get_mut/${opId}`, [
+      `fn f() -> i64 ! ArenaError {`,
+      `  var a: BumpArena = BumpArena.new(64)`,
+      `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+      `  val g: T = p.get_mut()?`,
+      `  ${opStmt}`,
+      `  return g.v`,
+      `}`,
+    ], "E0202");
+  }
+  rej(`AL/lock/slice_get/drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 1, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  drop a`,
+    `  return xs.len()`,
+    `}`,
+  ], "E0202");
+  rej(`AL/lock/slice_get_mut/drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 1, sub: Sub { v: 1 } })`,
+    `  val m: []T = s.get_mut()?`,
+    `  drop a`,
+    `  return m.len()`,
+    `}`,
+  ], "E0202");
+  rej(`AL/lock/str_get/drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  drop a`,
+    `  return s.len()`,
+    `}`,
+  ], "E0202");
+  rej(`AL/lock/doc_prefix/drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  val d: Doc = Doc { a: BumpArena.new(64), root: null }`,
+    `  val ts: arena str = d.a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  consumeDoc(own d)`,
+    `  return s.len()`,
+    `}`,
+  ], "E0202");
+
+  // 复制位（D261）与解锁对照正例
+  acc(`AL/copy/var_get_drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 7, sub: Sub { v: 1 } }`,
+    `  var r: T = p.get()?`,
+    `  drop a`,
+    `  r.v = r.v + 3`,
+    `  return r.v`,
+    `}`,
+  ], "10");
+  acc(`AL/copy/coalesce_get_drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 7, sub: Sub { v: 1 } }`,
+    `  val opt: T? = null`,
+    `  val r: T = opt ?? p.get()?`,
+    `  drop a`,
+    `  return r.v`,
+    `}`,
+  ], "7");
+  acc(`AL/copy/get_opt_drop`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 8, sub: Sub { v: 1 } }`,
+    `  val o: T? = p.get_opt()`,
+    `  drop a`,
+    `  return match o {`,
+    `    some(x) -> x.v`,
+    `    null -> 0`,
+    `  }`,
+    `}`,
+  ], "8");
+  acc(`AL/unlock/inner_block_drop`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 4, sub: Sub { v: 1 } }`,
+    `  var out: i64 = 0`,
+    `  if true {`,
+    `    val g: T = p.get_mut()?`,
+    `    g.v = 12`,
+    `    out = g.v`,
+    `  }`,
+    `  drop a`,
+    `  return out`,
+    `}`,
+  ], "12");
+  acc(`AL/other_arena/drop_b`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a1: BumpArena = BumpArena.new(64)`,
+    `  var a2: BumpArena = BumpArena.new(64)`,
+    `  val p1: arena T = new arena(a1) T { v: 7, sub: Sub { v: 1 } }`,
+    `  val r1: T = p1.get()?`,
+    `  drop a2`,
+    `  return r1.v`,
+    `}`,
+  ], "7");
+  acc(`AL/pack/return_doc`, [
+    `fn make_doc() -> Doc {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val r: arena(mut) T = new arena(a) T { v: 15, sub: Sub { v: 2 } }`,
+    `  return Doc { a: own a, root: r }`,
+    `}`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  val d: Doc = make_doc()`,
+    `  val r: T = d.root.get()?`,
+    `  return r.v`,
+    `}`,
+  ], "15");
+
+  // ---- 2) 默认轨读写与身份判等（AR/def/）----
+  acc(`AR/def/get_read`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 11, sub: Sub { v: 1 } }`,
+    `  val r: T = p.get()?`,
+    `  return r.v`,
+    `}`,
+  ], "11");
+  acc(`AR/def/get_opt_some`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 11, sub: Sub { v: 1 } }`,
+    `  return match p.get_opt() {`,
+    `    some(x) -> x.v`,
+    `    null -> 0`,
+    `  }`,
+    `}`,
+  ], "11");
+  acc(`AR/def/get_opt_null`, [
+    `fn f() -> i64 {`,
+    `  val p: arena T = null`,
+    `  return match p.get_opt() {`,
+    `    some(x) -> x.v`,
+    `    null -> 0`,
+    `  }`,
+    `}`,
+  ], "0");
+  acc(`AR/def/get_mut_write`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  if true {`,
+    `    val g: T = p.get_mut()?`,
+    `    g.v = 15`,
+    `  }`,
+    `  val r: T = p.get()?`,
+    `  return r.v`,
+    `}`,
+  ], "15");
+  acc(`AR/def/place_call_field`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  p.get_mut()?.v = 19`,
+    `  val r: T = p.get()?`,
+    `  return r.v`,
+    `}`,
+  ], "19");
+  acc(`AR/def/set_obj`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  p.set(T { v: 23, sub: Sub { v: 2 } })?`,
+    `  val r: T = p.get()?`,
+    `  return r.v`,
+    `}`,
+  ], "23");
+  acc(`AR/def/slice_get_read`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 7, sub: Sub { v: 1 } })`,
+    `  val xs: []T = s.get()?`,
+    `  return xs[0].v + xs[1].v`,
+    `}`,
+  ], "14");
+  acc(`AR/def/slice_get_mut_elem`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 7, sub: Sub { v: 1 } })`,
+    `  if true {`,
+    `    val m: []T = s.get_mut()?`,
+    `    m[1].v = 30`,
+    `  }`,
+    `  val xs: []T = s.get()?`,
+    `  return xs[0].v + xs[1].v`,
+    `}`,
+  ], "37");
+  acc(`AR/def/slice_at_get_mut`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 7, sub: Sub { v: 1 } })`,
+    `  val e: arena(mut) T = s.at(1)`,
+    `  e.get_mut()?.v = 40`,
+    `  val r: T = e.get()?`,
+    `  return r.v`,
+    `}`,
+  ], "40");
+  acc(`AR/def/str_get_len`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val ts: arena str = a.alloc_str("jenny")`,
+    `  val s: str = ts.get()?`,
+    `  return s.len()`,
+    `}`,
+  ], "5");
+  acc(`AR/def/eq_same`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p1: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val p2: arena T = p1`,
+    `  return if p1 == p2 { 1 } else { 0 }`,
+    `}`,
+  ], "1");
+  acc(`AR/def/eq_diff`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val p1: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val p2: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  return if p1 == p2 { 1 } else { 0 }`,
+    `}`,
+  ], "0");
+  acc(`AR/def/eq_null_stale`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  drop a`,
+    `  return if p == null { 1 } else { 0 }`,
+    `}`,
+  ], "1");
+
+  // ---- 3) G-39 临时链式 get_mut()?.m() 双侧正反例（AR/g39/）----
+  acc(`AR/g39/arena_chain_bump`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  return p.get_mut()?.bump(5)`,
+    `}`,
+  ], "15");
+  acc(`AR/g39/arena_nested_bump`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 3 } }`,
+    `  return p.get_mut()?.sub.bump(4)`,
+    `}`,
+  ], "7");
+  acc(`AR/g39/slice_elem_bump`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 10, sub: Sub { v: 1 } })`,
+    `  return s.get_mut()?[0].bump(6)`,
+    `}`,
+  ], "16");
+  acc(`AR/g39/handle_chain_bump`, [
+    `fn run_h() -> i64 ! HandleError {`,
+    `  val o: handle(own) T = new handle T { v: 10, sub: Sub { v: 1 } }`,
+    `  val w: handle T = o.weak()`,
+    `  return w.get_mut()?.bump(4)`,
+    `}`,
+    `fn f() -> i64 { return run_h() catch { -1 } }`,
+  ], "14");
+  rej(`AR/g39/arena_ro_get_bump`, [
+    `fn f(p: arena(mut) T) -> i64 ! ArenaError { return p.get()?.bump(1) }`,
+  ], deriveArenaRuleCode("g39_ro_get"));
+  rej(`AR/g39/handle_ro_get_bump`, [
+    `fn f(h: handle T) -> i64 ! HandleError { return h.get()?.bump(1) }`,
+  ], deriveArenaRuleCode("g39_ro_get"));
+  rej(`AR/g39/arena_mut_arg_reject`, [
+    `fn take(mut n: T) -> i64 { return n.v }`,
+    `fn f(p: arena(mut) T) -> i64 ! ArenaError { return take(mut p.get_mut()?) }`,
+  ], deriveArenaRuleCode("g39_mut_arg"));
+  rej(`AR/g39/ro_arena_get_mut_bump`, [
+    `fn f(ro: arena T) -> i64 ! ArenaError { return ro.get_mut()?.bump(1) }`,
+  ], deriveArenaRuleCode("g39_ro_arena"));
+  // 第 0 步核对补充 #1 & #5：G-39 临时接收者域锁 / 主柄锁（arena + handle 双侧）与 E0203 视图装盒/入域边界
+  rej(`AR/g39/arena_temp_lock_own_a`, [
+    `impl T { fn eat_a(mut self, own a: BumpArena) -> i64 { drop a; return self.v } }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  return p.get_mut()?.eat_a(own a)`,
+    `}`,
+  ], deriveArenaRuleCode("g39_temp_lock"));
+  rej(`AR/g39/arena_temp_lock_mut_a`, [
+    `impl T { fn eat_mut_a(mut self, mut a: BumpArena) -> i64 { a = BumpArena.new(64); return self.v } }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  return p.get_mut()?.eat_mut_a(mut a)`,
+    `}`,
+  ], deriveArenaRuleCode("g39_temp_lock"));
+  rej(`AR/g39/slice_temp_lock_own_a`, [
+    `impl T { fn eat_a(mut self, own a: BumpArena) -> i64 { drop a; return self.v } }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 1, sub: Sub { v: 1 } })`,
+    `  return s.get_mut()?[0].eat_a(own a)`,
+    `}`,
+  ], deriveArenaRuleCode("g39_temp_lock"));
+  rej(`AR/g39/handle_temp_lock_own_o`, [
+    `impl T { fn eat_o(mut self, own o: handle(own) T) -> i64 { drop o; return self.v } }`,
+    `fn f() -> i64 ! HandleError {`,
+    `  val o: handle(own) T = new handle T { v: 1, sub: Sub { v: 1 } }`,
+    `  return o.get_mut()?.eat_o(own o)`,
+    `}`,
+  ], deriveArenaRuleCode("g39_temp_lock"));
+  rej(`AR/e0203/view_into_vec_from_arena`, [
+    `fn f(a: BumpArena) -> i64 ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  var v: Vec<str> = Vec.new()`,
+    `  v.push(s)`,
+    `  return v.len()`,
+    `}`,
+  ], deriveArenaRuleCode("view_in_ref"));
+  rej(`AR/e0203/view_into_heap_from_arena`, [
+    `struct VBox { s: str }`,
+    `fn f(a: BumpArena) -> i64 ! ArenaError {`,
+    `  val ts: arena str = a.alloc_str("hi")`,
+    `  val s: str = ts.get()?`,
+    `  val b: heap VBox = new heap VBox { s: s }`,
+    `  return b.s.len()`,
+    `}`,
+  ], deriveArenaRuleCode("view_in_ref"));
+
+  // ---- 4) 默认轨运行期错误通道（ArenaError.Invalid / ArenaError.Borrowed，零隐式故障，AR/err/）----
+  const errHelper = [
+    `fn tag_err(e: ArenaError) -> i64 {`,
+    `  return match e {`,
+    `    ArenaError.Invalid -> 1`,
+    `    ArenaError.Borrowed -> 2`,
+    `  }`,
+    `}`,
+  ];
+  acc(`AR/err/stale_get`, [
+    ...errHelper,
+    `fn try_get(p: arena T) -> i64 ! ArenaError { val r: T = p.get()?; return r.v }`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  drop a`,
+    `  return try_get(p) catch e { tag_err(e) }`,
+    `}`,
+  ], "1");
+  acc(`AR/err/stale_get_mut`, [
+    ...errHelper,
+    `fn try_gm(p: arena(mut) T) -> i64 ! ArenaError { val g: T = p.get_mut()?; return g.v }`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  drop a`,
+    `  return try_gm(p) catch e { tag_err(e) }`,
+    `}`,
+  ], "1");
+  acc(`AR/err/stale_set`, [
+    ...errHelper,
+    `fn try_set(p: arena(mut) T) -> i64 ! ArenaError { p.set(T { v: 2, sub: Sub { v: 1 } })?; return 9 }`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  drop a`,
+    `  return try_set(p) catch e { tag_err(e) }`,
+    `}`,
+  ], "1");
+  acc(`AR/err/stale_get_opt`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  drop a`,
+    `  return match p.get_opt() {`,
+    `    some(x) -> x.v`,
+    `    null -> 1`,
+    `  }`,
+    `}`,
+  ], "1");
+  acc(`AR/err/null_get`, [
+    ...errHelper,
+    `fn try_get(p: arena T) -> i64 ! ArenaError { val r: T = p.get()?; return r.v }`,
+    `fn f() -> i64 {`,
+    `  val p: arena T = null`,
+    `  return try_get(p) catch e { tag_err(e) }`,
+    `}`,
+  ], "1");
+  acc(`AR/err/borrowed_mut_mut`, [
+    ...errHelper,
+    `fn try_gm(p: arena(mut) T) -> i64 ! ArenaError { val g: T = p.get_mut()?; return g.v }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val g: T = p.get_mut()?`,
+    `  val res: i64 = try_gm(p) catch e { tag_err(e) }`,
+    `  return res + g.v - 1`,
+    `}`,
+  ], "2");
+  acc(`AR/err/borrowed_read_mut`, [
+    ...errHelper,
+    `fn try_gm(p: arena(mut) T) -> i64 ! ArenaError { val g: T = p.get_mut()?; return g.v }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val r: T = p.get()?`,
+    `  val res: i64 = try_gm(p) catch e { tag_err(e) }`,
+    `  return res + r.v - 1`,
+    `}`,
+  ], "2");
+  acc(`AR/err/borrowed_mut_read`, [
+    ...errHelper,
+    `fn try_get(p: arena T) -> i64 ! ArenaError { val r: T = p.get()?; return r.v }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val g: T = p.get_mut()?`,
+    `  val res: i64 = try_get(p) catch e { tag_err(e) }`,
+    `  return res + g.v - 1`,
+    `}`,
+  ], "2");
+  acc(`AR/err/borrowed_mut_set`, [
+    ...errHelper,
+    `fn try_set(p: arena(mut) T) -> i64 ! ArenaError { p.set(T { v: 9, sub: Sub { v: 1 } })?; return 9 }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val g: T = p.get_mut()?`,
+    `  val res: i64 = try_set(p) catch e { tag_err(e) }`,
+    `  return res + g.v - 1`,
+    `}`,
+  ], "2");
+  acc(`AR/err/borrowed_mut_chain`, [
+    ...errHelper,
+    `fn try_bump(p: arena(mut) T) -> i64 ! ArenaError { return p.get_mut()?.bump(1) }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val g: T = p.get_mut()?`,
+    `  val res: i64 = try_bump(p) catch e { tag_err(e) }`,
+    `  return res + g.v - 1`,
+    `}`,
+  ], "2");
+  acc(`AR/err/borrowed_read_read_ok`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  val r1: T = p.get()?`,
+    `  val r2: T = p.get()?`,
+    `  return r1.v + r2.v`,
+    `}`,
+  ], "20");
+  acc(`AR/err/borrowed_mut_get_opt_null`, [
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  val g: T = p.get_mut()?`,
+    `  val res: i64 = match p.get_opt() {`,
+    `    some(x) -> x.v`,
+    `    null -> 1`,
+    `  }`,
+    `  return res + g.v - 10`,
+    `}`,
+  ], "1");
+
+  // ---- 5) @safe 直访、告警 W0306/W0307 与运行期故障（AR/safe/）----
+  acc(`AR/safe/fn_field_rw`, [
+    `@safe("a lives in f")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 5, sub: Sub { v: 1 } }`,
+    `  p.v = p.v + 7`,
+    `  return p.v`,
+    `}`,
+  ], "12", { forbidWarn: ["W0307"] });
+  acc(`AR/safe/stmt_field_rw`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 6, sub: Sub { v: 1 } }`,
+    `  @safe("a alive") p.v = 13`,
+    `  @safe("a alive") val x: i64 = p.v`,
+    `  return x`,
+    `}`,
+  ], "13", { forbidWarn: ["W0307"] });
+  acc(`AR/safe/deref_rw`, [
+    `@safe("a alive")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  *p = T { v: 9, sub: Sub { v: 2 } }`,
+    `  val x: T = *p`,
+    `  return x.v`,
+    `}`,
+  ], "9", { forbidWarn: ["W0307"] });
+  acc(`AR/safe/method_call`, [
+    `@safe("a alive")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  return p.bump(4)`,
+    `}`,
+  ], "14", { forbidWarn: ["W0307"] });
+  acc(`AR/safe/slice_elem_rw`, [
+    `@safe("a alive")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 1, sub: Sub { v: 1 } })`,
+    `  s[0].v = 8`,
+    `  s[1].v = 9`,
+    `  return s[0].v + s[1].v`,
+    `}`,
+  ], "17", { forbidWarn: ["W0307"] });
+  acc(`AR/safe/slice_for_sum`, [
+    `@safe("a alive")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena []T = a.alloc_slice_fill(2, T { v: 5, sub: Sub { v: 1 } })`,
+    `  var acc: i64 = 0`,
+    `  for x in s { acc = acc + x.v }`,
+    `  return acc`,
+    `}`,
+  ], "10", { forbidWarn: ["W0307"] });
+  acc(`AR/safe/mut_arg_field`, [
+    `@safe("a alive")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 10, sub: Sub { v: 1 } }`,
+    `  incI64(mut p.v)`,
+    `  return p.v`,
+    `}`,
+  ], "11", { forbidWarn: ["W0307"] });
+  rej(`AR/safe/closure_not_inherited`, [
+    `@safe("fn safe does not enter closure")`,
+    `fn f(p: arena T) -> i64 {`,
+    `  val c: fn() -> i64 = fn[p]() -> i64 { return p.v }`,
+    `  return c()`,
+    `}`,
+  ], "E0329");
+  rej(`AR/safe/stmt_scope_not_leaked`, [
+    `fn f(p: arena T) -> i64 {`,
+    `  @safe("only first stmt") val x: i64 = p.v`,
+    `  return x + p.v`,
+    `}`,
+  ], "E0329");
+  rej(`AR/safe/ro_write_still_e0324`, [
+    `@safe("cannot waive E0324")`,
+    `fn f(ro: arena T) -> void { ro.v = 2 }`,
+  ], "E0324");
+  rej(`AR/safe/unbox_still_e0216`, [
+    `@safe("cannot waive E0216")`,
+    `fn f(p: arena T) -> i64 { val x: T = p; return x.v }`,
+  ], "E0216");
+  acc(`AR/safe/w0307_unused`, [
+    `@safe("unused attr")`,
+    `fn f() -> i64 { return 1 }`,
+  ], "1", { expectCode: "W0307" });
+  acc(`AR/safe/w0306_narrow_slice`, [
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 1, sub: Sub { v: 1 } })`,
+    `  val ro: arena []T = s`,
+    `  return ro.len()`,
+    `}`,
+  ], "2", { expectCode: "W0306" });
+  acc(`AR/safe/w0306_suppressed_by_safe`, [
+    `@safe("no aliasing write")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(128)`,
+    `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 1, sub: Sub { v: 1 } })`,
+    `  val ro: arena []T = s`,
+    `  return ro.len()`,
+    `}`,
+  ], "2", { forbidWarn: ["W0306", "W0307"] });
+  accFault(`AR/safe/stale_access_fault`, [
+    `@safe("deliberate stale access")`,
+    `fn f() -> i64 {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  drop a`,
+    `  return p.v`,
+    `}`,
+  ]);
+  accFault(`AR/safe/borrow_conflict_fault`, [
+    `@safe("deliberate write while mut borrowed")`,
+    `fn write_p(p: arena(mut) T) -> void { p.v = 9 }`,
+    `fn f() -> i64 ! ArenaError {`,
+    `  var a: BumpArena = BumpArena.new(64)`,
+    `  val p: arena(mut) T = new arena(a) T { v: 1, sub: Sub { v: 1 } }`,
+    `  val g: T = p.get_mut()?`,
+    `  write_p(p)`,
+    `  return g.v`,
+    `}`,
+  ]);
+  return out;
+}
+
 const knownPath = pathJoin(pathDirname(fileURLToPath(import.meta.url)), "soundness_matrix.known.json");
 
 function loadKnown(): { view: ReadonlySet<string>; type: ReadonlySet<string>; rule: ReadonlySet<string> } {
@@ -4057,7 +5291,7 @@ function main(argv: readonly string[]): number {
   // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
   const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
   if (showId !== undefined) {
-    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells(), ...handleViewCells()]) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells(), ...handleViewCells(), ...arenaViewCells(), ...arenaTypeCells(), ...arenaRuleCells()]) {
       if (!cell.id.includes(showId)) continue;
       const { verdict, codes } = checkerVerdict(unit);
       console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
@@ -4065,11 +5299,11 @@ function main(argv: readonly string[]): number {
     return 0;
   }
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
-  const view = only === undefined || only === "view" ? runCells("view", [...viewMatrixCells(), ...handleViewCells()], verbose) : empty;
+  const view = only === undefined || only === "view" ? runCells("view", [...viewMatrixCells(), ...handleViewCells(), ...arenaViewCells()], verbose) : empty;
   const type = only === undefined || only === "type"
-    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells()], verbose)
+    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells(), ...handleMoveViewCells(), ...arenaTypeCells()], verbose)
     : empty;
-  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells()], verbose) : empty;
+  const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...arenaRuleCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   if (dumpPath !== undefined) {

@@ -207,7 +207,12 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     if (isArenaRef(bt0)) {
       const asig = arenaBuiltinMethodSig(dc, bt0, c.name, e.span);
       if (asig !== null) return { params: asig.params, ret: asig.ret };
-      if (!isArenaMut(bt0) && (c.name === "get_mut" || c.name === "set")) return null;
+      // 只读 arena 调 get_mut/set 已由 checkArenaMethodCall 报 E0324/E0323，仍合成等价返回签名避免外层链式调用级联误报 E0348
+      if (!isArenaMut(bt0) && (c.name === "get_mut" || c.name === "set")) {
+        const mutSig = arenaBuiltinMethodSig(dc, { ...bt0, params: ["mut"] }, c.name, e.span);
+        if (mutSig !== null) return { params: mutSig.params, ret: mutSig.ret };
+        return null;
+      }
     }
     // S2.3-1a：prelude BumpArena 实例方法经 BASE_BUILTIN_INDEX 消费 arena.jni（用户同名 struct 遮蔽时走上方用户路径）
     if (bt0?.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {

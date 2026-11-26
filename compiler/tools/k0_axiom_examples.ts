@@ -166,6 +166,36 @@ fn __rt_a10_catch() -> i64 {
       { fn: "__rt_a10_catch", value: "10", why: "catch 出口在被占用的表项上：返回 0，写锁仍在（held = 1），m 释放后计数为 0（free = 0）；出口多减 → held = 0，少减 / 泄漏 → free = 1" },
     ],
   },
+  // A11-P1：有效 arena 节点链按 `get()`/`get_opt()` 读出目标值；域 `drop a` 后再 `title_of(stale)` 得 `ArenaError.Invalid`
+  "A11-P1": {
+    src: `
+fn __rt_a11_p1_live() -> i64 {
+  var a: BumpArena = BumpArena.new(256)
+  val tail: arena Node = new arena(a) Node { kind: 42, next: null }
+  val head: arena Node = new arena(a) Node { kind: 7, next: tail }
+  val solo: arena Node = new arena(a) Node { kind: 7, next: null }
+  val r1: i64 = title_of(head) catch e { return -1 }
+  val r2: i64 = title_of(solo) catch e { return -2 }
+  return r1 * 10 + r2
+}
+fn __rt_a11_p1_stale() -> i64 {
+  var a: BumpArena = BumpArena.new(256)
+  val n: arena Node = new arena(a) Node { kind: 9, next: null }
+  drop a
+  val r: i64 = title_of(n) catch e {
+    match e {
+      ArenaError.Invalid -> { return 1 }
+      ArenaError.Borrowed -> { return 2 }
+    }
+  }
+  return r
+}
+`,
+    runs: [
+      { fn: "__rt_a11_p1_live", value: "427", why: "head 经 n.next.get_opt() 命中 tail.kind=42，tail 自身 next=null 返回 7 → 427" },
+      { fn: "__rt_a11_p1_stale", value: "1", why: "drop a 后陈旧 arena 指针调用 title_of 得 ArenaError.Invalid（而非访问已释放块）" },
+    ],
+  },
   // A11-N2：主柄 drop 后弱柄再解析得 HandleError.Invalid（运行期检出先于访问）
   "A11-N2": {
     src: `

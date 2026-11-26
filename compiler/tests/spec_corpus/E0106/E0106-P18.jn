@@ -1,0 +1,52 @@
+// case: E0106-P18
+// spec: next/05 §4.1、core/02 §3.5（台账 G-39）：句柄临时链式 `h.get_mut()?.m(...)` 与 `h.get_mut()?.sub.m(...)` 允许作调用作用域可写 `mut self` 接收者，出口析构解锁，与活跃借用冲突返回 `HandleError.Borrowed`
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Sub { v: i64 }
+impl Sub {
+  fn bump(mut self, d: i64) -> i64 {
+    self.v = self.v + d
+    return self.v
+  }
+}
+
+struct Node { kind: i64, sub: Sub }
+impl Node {
+  fn bump(mut self, d: i64) -> i64 {
+    self.kind = self.kind + d
+    return self.kind
+  }
+}
+
+fn try_bump(w: handle Node) -> i64 ! HandleError {
+  return w.get_mut()?.bump(1)
+}
+
+fn call_conflict(w: handle Node) -> i64 {
+  val r: i64 = try_bump(w) catch e {
+    match e {
+      HandleError.Borrowed -> { return 77 }
+      HandleError.Invalid -> { return -1 }
+    }
+  }
+  return r
+}
+
+fn good_handle_chain_mut_self() -> i64 ! HandleError {
+  val o: handle(own) Node = new handle Node { kind: 10, sub: Sub { v: 2 } }
+  val w: handle Node = o.weak()
+  val r1: i64 = o.get_mut()?.bump(3)
+  assert(r1 == 13)
+  val r2: i64 = w.get_mut()?.bump(4)
+  assert(r2 == 17)
+  val r3: i64 = w.get_mut()?.sub.bump(5)
+  assert(r3 == 7)
+  val rd: borrow Node = o.get()?
+  val conf: i64 = call_conflict(w)
+  assert(conf == 77)
+  assert(rd.kind == 17)
+  assert(rd.sub.v == 7)
+  return r1 + r2 + r3 + conf
+}

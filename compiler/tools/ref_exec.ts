@@ -58,13 +58,27 @@ function execute(u: Unit, asts: ModuleFile[], variants = 1): TestOutcome[] {
 
 // ---- S2.2-4：反例的运行级归类 -----------------------------------------------------
 
-/** 算 jrt 独立捕获后果的标签（交接单口径）；不在其中的违例标签单列为“其他违例” */
+/** 算 jrt 独立捕获后果的标签（S2.2-4 句柄口径）；不在其中的违例标签单列为“其他违例” */
 const CAPTURE_TAGS: ReadonlySet<string> = new Set(["RUNTIME_BORROW_VIOLATION", "FENCE_ESCAPE", "HandleError.Invalid", "DOUBLE_DROP", "READ_MOVED", "UAF", "STALE_REF", "illtyped"]);
+
+/** S2.3-3 Arena 反例捕获标签：涵盖 Arena 失效/借用故障、ArenaError、以及非 ArenaStorable 入域导致的 LEAK 与内存/类型违例 */
+const ARENA_CAPTURE_TAGS: ReadonlySet<string> = new Set([
+  "ARENA_STALE_ACCESS",
+  "RUNTIME_BORROW_VIOLATION",
+  "ARENA_SLICE_BAD_LENGTH",
+  "ArenaError.Invalid",
+  "ArenaError.Borrowed",
+  "DOUBLE_DROP",
+  "READ_MOVED",
+  "UAF",
+  "LEAK",
+  "illtyped",
+]);
 
 type NegClass = "captured" | "otherViolation" | "minorOnly" | "otherFault" | "noConsequence" | "unrunnable";
 
 /** 一个单元所有运行的后果：捕获标签（去重）与其余现象 */
-function consequence(outcomes: readonly TestOutcome[]): { cls: NegClass; tags: string[]; note: string } {
+function consequence(outcomes: readonly TestOutcome[], captureTags: ReadonlySet<string> = CAPTURE_TAGS): { cls: NegClass; tags: string[]; note: string } {
   const tags = new Set<string>();
   const other = new Set<string>();
   let minor = 0;
@@ -75,12 +89,14 @@ function consequence(outcomes: readonly TestOutcome[]): { cls: NegClass; tags: s
     else if (o.kind === "violation" || o.kind === "leak") {
       const m = /^\[([A-Z_]+)\]/.exec(o.detail);
       const t = m?.[1] ?? (o.kind === "leak" ? "LEAK" : "违例");
-      (CAPTURE_TAGS.has(t) ? tags : other).add(t);
+      (captureTags.has(t) ? tags : other).add(t);
     } else if (o.kind === "fault") {
       const t = o.fault ?? "故障";
-      (CAPTURE_TAGS.has(t) ? tags : other).add(t);
+      (captureTags.has(t) ? tags : other).add(t);
     } else if (o.kind === "fail" || o.kind === "pass") {
-      if (o.detail.includes("HandleError.Invalid")) tags.add("HandleError.Invalid");
+      if (o.detail.includes("HandleError.Invalid") && captureTags.has("HandleError.Invalid")) tags.add("HandleError.Invalid");
+      if (o.detail.includes("ArenaError.Invalid") && captureTags.has("ArenaError.Invalid")) tags.add("ArenaError.Invalid");
+      if (o.detail.includes("ArenaError.Borrowed") && captureTags.has("ArenaError.Borrowed")) tags.add("ArenaError.Borrowed");
     } else if (o.kind === "unrunnable" || o.kind === "timeout") unrunnable += 1;
   }
   if (tags.size > 0) return { cls: "captured", tags: [...tags].sort(), note: [...other].sort().join("/") };
@@ -102,17 +118,29 @@ function isHandleNegative(u: Unit): boolean {
   return /\bhandle\b|\brcheck\b|\bborrow\b/.test(u.files.map((f) => f.text).join("\n"));
 }
 
-function negReport(units: readonly Unit[], full: boolean): number {
+/** S2.3-3：Arena 形态的反例单元：规范语料 -N 单元与 35 号反例，源码里出现 arena / BumpArena / ArenaError */
+function isArenaNegative(u: Unit): boolean {
+  const base = u.id.split("/").pop()!.replace(/\.jn$/, "");
+  const neg = u.corpus === "spec_corpus" ? /-N\d+$/.test(base) : u.corpus === "35 号" ? /-N\d+$/.test(u.id) : false;
+  if (!neg) return false;
+  return /\barena\b|\bBumpArena\b|\bArenaError\b/.test(u.files.map((f) => f.text).join("\n"));
+}
+
+function negReport(units: readonly Unit[], full: boolean, mode: "handle" | "arena" = "handle"): number {
   const rows: { id: string; verdict: Verdict; codes: string; c: ReturnType<typeof consequence> }[] = [];
   let gated = 0;
+  let parseRej = 0;
+  const pred = mode === "arena" ? isArenaNegative : isHandleNegative;
+  const captureTags = mode === "arena" ? ARENA_CAPTURE_TAGS : CAPTURE_TAGS;
   for (const u of units) {
-    if (!isHandleNegative(u)) continue;
+    if (!pred(u)) continue;
     const { verdict, codes, asts } = checkerVerdict(u);
     if (verdict !== "accepted" && verdict !== "rejected") {
-      gated += 1;
+      if (verdict === "parse") parseRej += 1;
+      else gated += 1;
       continue;
     }
-    rows.push({ id: u.id, verdict, codes: [...new Set(codes.map((c) => c.slice(0, 5)))].join(","), c: consequence(execute(u, asts, VARIANTS)) });
+    rows.push({ id: u.id, verdict, codes: [...new Set(codes.map((c) => c.slice(0, 5)))].join(","), c: consequence(execute(u, asts, VARIANTS), captureTags) });
   }
   const by = new Map<NegClass, typeof rows>();
   for (const r of rows) by.set(r.c.cls, [...(by.get(r.c.cls) ?? []), r]);
@@ -120,7 +148,9 @@ function negReport(units: readonly Unit[], full: boolean): number {
     captured: "jrt 独立捕获后果", otherViolation: "其他违例（不在口径内）", minorOnly: "仅轻微事件（不算捕获、不算干净）",
     otherFault: "别的故障（边界检查等，与反例的规则无关）", noConsequence: "无后果（程序跑完且无任何事件）", unrunnable: "不可执行",
   };
-  console.log(`句柄 / 围栏 / 借用形态的反例：${rows.length} 个（门禁拦下未执行 ${gated}）；检查器拒绝 ${rows.filter((r) => r.verdict === "rejected").length}、接受 ${rows.filter((r) => r.verdict === "accepted").length}。`);
+  const label = mode === "arena" ? "Arena 形态的反例" : "句柄 / 围栏 / 借用形态的反例";
+  const skippedNote = mode === "arena" ? `门禁拦下 ${gated}、解析阶段拒绝 ${parseRej}` : `门禁拦下未执行 ${gated + parseRej}`;
+  console.log(`${label}：${rows.length} 个（${skippedNote}）；检查器拒绝 ${rows.filter((r) => r.verdict === "rejected").length}、接受 ${rows.filter((r) => r.verdict === "accepted").length}。`);
   for (const cls of Object.keys(name) as NegClass[]) {
     const g = by.get(cls) ?? [];
     console.log(`  ${name[cls]}：${g.length}`);
@@ -131,12 +161,13 @@ function negReport(units: readonly Unit[], full: boolean): number {
     }
     if (full || cls !== "captured") for (const r of g) console.log(`    - ${r.id} 检查器=${r.verdict}(${r.codes}) ${r.c.tags.join("+")}${r.c.note !== "" ? ` [${r.c.note}]` : ""}`);
   }
-  return 0;
+  return mode === "arena" && (by.get("otherViolation")?.length ?? 0) > 0 ? 1 : 0;
 }
 
 function main(argv: readonly string[]): number {
   const verbose = argv.includes("--verbose");
-  if (argv.includes("--neg")) return negReport([...specCorpus(), ...corpus35()], verbose);
+  if (argv.includes("--neg-arena")) return negReport([...specCorpus(), ...corpus35()], verbose, "arena");
+  if (argv.includes("--neg")) return negReport([...specCorpus(), ...corpus35()], verbose, "handle");
   const units = [...specCorpus(), ...corpus35(), ...seed10()];
   const results: Result[] = [];
   for (const u of units) {

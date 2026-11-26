@@ -363,7 +363,7 @@ pub fn clamp_score(raw: i32) -> i32 {
 - 变体模式：`E.A(v)`（位置负载）、`E.A { field, other: p }`（具名负载，字段名简写或 `名: 子模式`）；路径为点分 `TypePath`，**单个裸标识符恒为绑定模式**，含 `.` 的才是路径；
 - 可空/结果构造模式：`some(p)` / `ok(p)` / `err(p)`。
 
-**判空的前置类型（2026-11-12 `S2.1c` T6，决策 `R5d`）：** `some(...)` 模式、`null` 模式与 `== null` / `!= null` 要求被测表达式的静态类型是可空类型（`U?`，或可空引用 `heap? U` 等）；被测表达式是非空类型，或裸类型形参 `T`，统一报 `E0345_TYPE_MISMATCH`（要判空的泛型写 `T?`）。类型层规则见 [core/01 §6](../core/01_types.md)。
+**判空的前置类型（2026-11-12 `S2.1c` T6，决策 `R5d`；2026-11-26 `G-40` 明确内建可空边界）：** `some(...)` 模式与 `null` 模式（`x is null`、`match` 的 `null` 臂）严格要求被测表达式的静态类型是可空类型 `U?`（含可空引用 `heap? U`、`handle(own)? U` 等）；`== null` / `!= null` 另允许用于内建可空胖指针（`arena` 族与弱柄 `handle U`，C15 布尔判等、不做类型窄化），但对内建可空指针写 `is null` / `match ... { null -> ... }` 报 `E0345_TYPE_MISMATCH`（提示改用 `== null` / `!= null`）；被测表达式是非空类型，或裸类型形参 `T`，统一报 `E0345_TYPE_MISMATCH`（要判空的泛型写 `T?`）。类型层规则见 [core/01 §6](../core/01_types.md)。
 
 > **`val` 绑定标记脚注**：MVP core/02 §4.3 示例写 `E.A(val v)`，core/04 §2.3 示例写裸标识符 `IoError.SyntaxError(line, col)`。本卷统一：**裸标识符与 `val v` 完全等价**，均引入借用绑定（`val` 为可选的显式标记，与局部绑定声明镜像）；`own v` 才是语义不同的消费绑定。
 

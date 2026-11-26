@@ -3308,6 +3308,65 @@ fn anv8() -> i64 {
     assert.equal(call(ld, "anv8"), 0n);
     assert.equal(run(ld, "anv8").kind, "pass");
   }
+
+  // ANV-9 (E0327 / E0515 非 ArenaStorable 入域)：绕过静态检查向 BumpArena 写入含 String 的结构体，drop a 不调析构钩子 → 稳定触发 LEAK
+  {
+    const ld = compile(`
+struct Bad { name: String }
+fn anv9() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena Bad = new arena(a) Bad { name: String.from_str("leak") }
+  drop a
+  return if p == null { 1 } else { 0 }
+}
+`, "anv9.jn");
+    const r = run(ld, "anv9");
+    assert.equal(r.kind, "leak", r.detail);
+  }
+
+  // ANV-10 (E0325 整段可写切片 + 活跃读借用冲突)：for x in s 迭代期间经 @safe 改写切片元素触发 RUNTIME_BORROW_VIOLATION
+  {
+    const ld = compile(`
+struct Node { kind: i64 }
+@safe("ANV-10")
+fn anv10() -> i64 {
+  var a: BumpArena = BumpArena.new(128)
+  val s: arena(mut) []Node = a.alloc_slice_fill(2, Node { kind: 3 })
+  var acc: i64 = 0
+  for x in s {
+    s[0].kind = 9
+    acc = acc + x.kind
+  }
+  return acc
+}
+`, "anv10.jn");
+    const r = run(ld, "anv10");
+    assert.equal(r.kind, "fault", r.detail);
+    assert.equal(r.fault, "RUNTIME_BORROW_VIOLATION");
+  }
+});
+
+test("Arena 别名类型 + @safe 跨模块等价可读正例运行级验证（回应 S2.3-2a 验收告知 #4）", () => {
+  const ld = compile(`
+struct Node { kind: i64 }
+type MutNodePtr = arena(mut) Node
+type RoNodePtr = arena Node
+
+@safe("别名指针直访验证")
+fn read_alias(p: RoNodePtr) -> i64 {
+  return p.kind
+}
+
+fn run_alias_safe() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(128)
+  val p: MutNodePtr = new arena(a) Node { kind: 21 }
+  p.get_mut()?.kind = 42
+  return read_alias(p)
+}
+`, "arena_alias_safe.jn");
+  const r = run(ld, "run_alias_safe");
+  assert.equal(r.kind, "pass", r.detail);
+  assert.equal(call(ld, "run_alias_safe"), 42n);
 });
 
 test("Arena 返工补锁 V6（复制位界线不挂只读借用）与 V7（同语句调用级守卫返回即释放）", () => {

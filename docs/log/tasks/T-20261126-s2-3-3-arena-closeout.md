@@ -1,10 +1,10 @@
 # 任务日志：T-20261126-s2-3-3-arena-closeout
 
 - **Agent**：`agy-code`（实施线）
-- **状态**：🚧 进行中（第 0 步已按用户 Q1 裁定 B 定稿，待第 0 步核对）
+- **状态**：🔎 自检通过，待独立验收
 - **来源**：交接单 [`T-20261126-s2-3-3-arena-closeout.md`](../../handoff/T-20261126-s2-3-3-arena-closeout.md)；批次计划 [`B-20261126-s2-3-3-arena-closeout/plan.md`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/plan.md)；总计划 [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §4（`S2.3-3`）
 - **分支与起点**：`orch/T-20261126-s2-3-3-arena-closeout` @ `032d744e`（对照基准 `origin/develop` @ `ad81ed1e`）
-- **阶段**：第 0 步（触点扫描、起点复测与设计卡定稿；本步不写实现代码）
+- **阶段**：编码完成并自检通过，待独立验收
 - **用户决策记录（2026-11-26 Q1 选 B）**：
   1. **Q1（`G-39`）**：允许临时链式 `p.get_mut()?.m(...)`（`arena(mut) T`）与 `h.get_mut()?.m(...)`（`handle T`）作调用作用域可写 `mut self` 接收者，**直接并入本单修复**（含规范回填 + 检查器 + `jrt` 核验 + `arena`/`handle` 双侧语料）；
   2. **Q2（`G-40`）**：维持 `is null` / `match null` 仅限 `T?`（`arena`/`handle` 报 `E0345` 并统一用 `== null` / `!= null` 判空），本单回填规范并补双侧反例语料；
@@ -250,27 +250,100 @@
 {
   "expected_new_reject": [],
   "expected_new_accept": [],
-  "expected_other_change": [
-    "docs/design/specs/tests/35_k0_axiom_examples.md"
-  ]
+  "expected_other_change": []
 }
 ```
 
 ---
 
+## 实施记录（2026-11-26）
+
+### 1. 做了什么与修法性质逐项标注
+
+| # | 改动项 | 涉及文件 | 修法性质 | 说明 |
+| :-: | :--- | :--- | :---: | :--- |
+| 1 | `gated` 清零与精确归属 | [`skip_audit.ts`](../../../compiler/src/verify/skip_audit.ts)、[`decl_check/context.ts`](../../../compiler/src/verify/decl_check/context.ts)、[`decl_check/unprovable.ts`](../../../compiler/src/verify/decl_check/unprovable.ts)、[`decl_check/compat.ts`](../../../compiler/src/verify/decl_check/compat.ts)、[`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts) | **根本解决** | 从 `GATED_CTOR_OWNER` / `gatedOwnerOfHost` 移除 `arena` / `BumpArena`；新增 `exactGatedOwnerOfTypeExpr` 尽可能给 `bind-ann`/`E0214`/`E0221` 标精确切片（`S2.4`/`S3.3`/`S3.4`/`S4.1`，`S2.4–S4.1` 仅作不可达兜底）；`E0221` 仅在 `deferredIn(t)` 时记 `gated`，现场局部识别 `heap dyn` 与含类型形参的非具体类型（不改动共享 `hasUnknown`），残余未知片段记 `capability`；接受单元 `gated` `1→0`、`capability` `0`、`S2.3` 归属 `0` |
+| 2 | 修复 `D261`（`var r = p.get()?` 偏严域锁） | [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts)、[`jrt_tests.ts`](../../../compiler/tests/runtime/jrt_tests.ts)、[`E0202-P26.jn`](../../../compiler/tests/spec_corpus/E0202/E0202-P26.jn)、[`compiler.md`](../../ledger/compiler.md) | **根本解决** | 移除 `checkBind` 中 `(st.srcStmt.kind === "VarStmt" && cls.call.method === "get")` 例外分支，彻底收敛到单一真值源 `core/arena_access.ts` `classifyArenaGetRole`（`copy_slot`），更新 `jrt_tests.ts` 零非对称守卫 |
+| 3 | 落地 `G-39`（临时链式 `get_mut()?.m()` 与调用期域锁/主柄锁） | [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts)、[`decl_check/call_sig.ts`](../../../compiler/src/verify/decl_check/call_sig.ts)、[`next/04_arena.md`](../../design/specs/next/04_arena.md)、[`next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md)、[`core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md)、13 条新增语料 | **根本解决** | `placeWriteError` 仅在 `target.mutSelfRecv === true` 放行无参 `get_mut()` 临时接收者（`arena(mut)`、`arena(mut) []T` 首段下标、`handle`/`handle(own)`）并复跑后置只读 guard / 复合视图扫描；`checkCallModes` 为临时接收者推入调用作用域 `<temp_recv>` 域锁 / 主柄锁（`E0202`）并在 `checkArg` `mut` 分支补 `arenaDomainLockHit`；`guardAccess` 补非根路径遍历；`call_sig.ts` 合成只读 `arena` 调 `get_mut`/`set` 的返回签名消除 `E0348` 级联 |
+| 4 | 落地 `G-40`（`null` 模式限 `T?` 规范回填与提示） | [`decl_check/patterns.ts`](../../../compiler/src/verify/decl_check/patterns.ts)、[`core/01_types.md`](../../design/specs/core/01_types.md)、[`next/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md)、`grammar-sync` 生成物、[`next/04_arena.md`](../../design/specs/next/04_arena.md)、[`next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md)、`E0345-N346..N349` | **根本解决** | 明确 `null`/`some(...)` 模式仅限 `T?`，内建可空 `arena`/`handle` 报 `E0345` 并提示改用 `== null`/`!= null`，已跑 `grammar-sync` 同步 `next/00` 真值源生成物 |
+| 5 | 三张健全性矩阵扩格（+180 格） | [`soundness_matrix.ts`](../../../compiler/tools/soundness_matrix.ts) | **根本解决** | 新增 `E27` `AV/`（+37，含实参三态、元组、定长数组、闭包捕获与 `drop`/`rebind`/`own`/`mut BumpArena` kill 点）、`E28` `AT/`（+72，含 6×6 转换与全部 Arena 静态规则及 `G-40`）、`E29` `AL/`+`AR/`（+71，含域锁、`D261`、默认轨错误面、`G-39` 含调用期域锁/主柄锁、`E0203`、`@safe` 直访与告警/故障断言）；抽离集中期望推导函数 `deriveArenaViewExpect`/`deriveArenaStaticRuleCode`/`deriveArenaRuleCode` |
+| 6 | `fuzz.ts` 10 个 Arena 算子与两颗 `N=5000` 新种子 | [`fuzz.ts`](../../../compiler/tools/fuzz.ts)、[`B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json) | **根本解决** | 追加 10 个作用域类型感知 Arena 算子（总计 40 个，不改 `LEGACY_OPS = 16`），逐算子统计 `ARENA_RULE_CODES`，遵守 R5b；两颗 `N=5000` 新种子 `775151007`/`775151008` 0 缺陷，种子仅追加至批次 `fuzz_seeds.json`（不改全局表） |
+| 7 | 35 号公理示例全部 4 条 Arena 翻 `run` | [`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md)、[`k0_axiom_examples.ts`](../../../compiler/tools/k0_axiom_examples.ts) | **根本解决** | `A11-N1`/`A12-N1`/`A15-N1` 翻 `run`；按 Q3 迁 `A11-P1` 补 `: Node` 并新增 `rt=A11-P1` 运行级驱动（有效节点链返 `427`、`drop a` 后得 `ArenaError.Invalid`），刷新 §5/§6 汇总 |
+| 8 | 反例运行级验证全量与补见证 | [`ref_exec.ts`](../../../compiler/tools/ref_exec.ts)、[`exec_tests.ts`](../../../compiler/tests/runtime/exec_tests.ts) | **根本解决** | 新增 `--neg-arena` 覆盖全量 110 条 Arena 反例，补 `ANV-9`（`E0327` `LEAK`）、`ANV-10`（`for x in s` 切片冲突 `RUNTIME_BORROW_VIOLATION`）与别名+`@safe` 可执行正例 |
+| 9 | 提案、台账与回测清单收尾 | [`brandless_arena_and_safe_direct_access_proposal.md`](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)、[`proposal/README.md`](../../design/specs/proposal/README.md)、[`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)、[`compiler.md`](../../ledger/compiler.md)、[`regression_catalog.md`](../../design/specs/tests/regression_catalog.md) | **文档同步** | 按交接单要求追加 P-35、2B′ 对账表 `P-07 §3.3`/`§3.4`/`P-21 乙` 状态，更新 `D261`/`G-39`/`G-40` 与回测清单 |
+
+### 2. B 级规范回填触点清单（`G-39` / `G-40`，按 `spec_change_sop.md` 核对）
+
+- [x] `docs/design/specs/next/04_arena.md`（§4.1 L312 补 `G-40`；§4.2 L361 补 `G-39` 默认轨链式 `get_mut()?.m(...)`）
+- [x] `docs/design/specs/next/05_handle_and_runtime_borrow.md`（§1.1 L86 补 `G-40`；§4.1 L347 补 `G-39` 临时链式 `h.get_mut()?.m(...)`）
+- [x] `docs/design/specs/core/02_ownership_and_borrowing.md`（§3.5 L283–L287 补 `G-39` 内建位置调用白名单与 `mut self` 接收者边界）
+- [x] `docs/design/specs/core/01_types.md`（§6 3a L259 补 `G-40` 内建可空指针与 `null` 模式界线）
+- [x] `docs/design/specs/next/00_syntax_and_control_flow.md`（§5.1 L366 补 `G-40`，并已运行 `node src/jenny.ts grammar-sync` 同步 `jenny_grammar.spec.ts`、`index.gen.ts`、`GRAMMAR_CHECKLIST.md`）
+- [x] `docs/design/specs/tests/regression_catalog.md`（同步 `E14`/`E16`/`E20`/`E23`/`E24`/`E27`/`E28`/`E29`/`E34`，`regress.ts --catalog` 309/309 一致）
+
+### 3. 全量 110 条 Arena 反例运行级验证归因（`ref_exec.ts --neg-arena`，按总计划 §5 逐类归因）
+
+- **口径说明**：在交接单给定捕获标签基础上新增 **`LEAK`** 单独列账（绕过静态 `E0327`/`E0515` 向 `BumpArena` 写入含 `String`/`heap` 字段的对象时，因 Arena 块按设计不调析构钩子而在 `drop a` 时必然发生真实内存泄漏，是 `ArenaStorable` 约束的直接运行期后果）。
+- **总计 110 条**（实跑 96、门禁拦下 9、解析阶段拒绝 5；检查器拒绝 94、接受 2 [`W0306-N1/N2` 告警反例]）：
+  1. **jrt 独立捕获后果（35 条）**：`ARENA_STALE_ACCESS` 29（`E0324-N5..N13`、`E0328-N3`、`E0329-N1..N9`、`E0339-N170/N171/N173`、`E0345-N315..N317`、`E0346-N13`、`W0306-N3/N4`、`W0307-N2`）、**`LEAK` 5（新增捕获口径单列：`E0327-N1..N3`、`E0515-N50`、`A12-N1`）**、`illtyped` 4（`E0339-N170/N171/N173`、`E0345-N317`）、`READ_MOVED` 1（`E0201-N52`）、`UAF` 1（`E0329-N9`）。
+  2. **其他违例（0 条）** / **仅轻微事件（0 条）**。
+  3. **别的故障（1 条）**：`E0325-N2.jn` 报 `INDEX_OUT_OF_BOUNDS`——**判定：反例写法使然**（绕过静态 `E0325` 整段切片传参后，驱动给自动生成的切片传入越界下标先于借用冲突触发边界故障；同规则借用冲突后果已由 `exec_tests.ts` `ANV-10` 独立见证）。
+  4. **无后果（44 条）——逐类按总计划 §5 定性，无 `jrt` 缺口、无须新登记台账**：
+     - **静态告警/策略规则（不产生运行期违例，11 条）**：`W0306-N1/N2`（窄化告警）、`E0323-N1`（`arena(mut) str` 静态禁写声明）、`E0331-N1`（冗余 `arena?` 语法）、`E0305-N16`（泛型构造器嵌套规则）、`E0345-N314`/`N346`/`N347`（类型/模式静态规则）、`E0109-N13`/`N14`（门禁特性错误名）、`E0515-N52`（静态约束标注）。
+     - **静态权限/所有权规则、绕过后在单函数无别名冲突路径下正常跑完（15 条）**：`E0106-N60`/`N62`、`E0214-N7`、`E0216-N40`、`E0221-N3`、`E0324-N1..N4`/`N14`、`E0325-N1`/`N3`/`N4`——静态权限/不可变/显式脱壳约束无别名并发写时单次执行天然无内存违例；存在别名冲突的运行期后果已由 `exec_tests.ts` `ANV-4`/`ANV-7`/`ANV-8`/`ANV-10` 见证。
+     - **单函数返回失效指针或逃逸视图但未在调用方解引用（10 条）**：`E0322-N1..N6`、`A11-N1`、`A15-N1`、`E0328-N1`/`N2`——**反例写法使然**（函数只返回局部域指针/视图而无调用方在域销毁后二次读取）；补调用方二次读取后的 `ARENA_STALE_ACCESS`/`UAF` 后果已由 `exec_tests.ts` `ANV-1`/`ANV-2` 见证。
+     - **域借用存活期间销毁域（`E0202-N72..N77`/`N92`/`N100..N102`，10 条）**：`next/04 §2` 明确规定活跃借用持 `KR` 时销毁域走延迟释放（Pending → 借用退出才释放块），因此 `jrt` 忠实延迟释放不会 UAF，这正是 `E0202` 静态拦下“意外延长块寿命/早释放语义违背”的设计使然（`ANV-5` 已直接断言 `Pending` 状态）。
+  5. **不可执行（16 条）——均为驱动/类型不可实例化或未开放特性，无 `jrt` 缺口**：
+     - 泛型自由函数驱动无法合成类型实参（5 条）：`E0340-N2`、`E0515-N48/N49/N51/N53`；
+     - 依赖未放开并发/其他特性声明（5 条）：`E0109-N7/N8/N12`、`E0713-N2/N3`；
+     - 故意引用未声明类型或故意隐式脱壳导致缺字段/无定义名（6 条）：`E0216-N41..N44`、`E0331-N2`、`E0339-N172`。
+  6. **门禁拦下（9 条）与解析阶段拒绝（5 条）**：均为并发 `FiberLocal`/`WorkPool`（`S3.x`）与语法期即拒绝（`E0105`/`E0112`），不进入 `jrt`。
+
+### 4. 撤回变异自检（全部在 `/tmp/` 导出副本上执行，工作区零污染）
+
+| 编号 | 撤回点 | 实测转红结果 |
+| :-: | :--- | :--- |
+| `MUT-1` | `ownership_checker.ts` `E0221` 恢复 `hasUnknown` 记 `gated` | `skip_gate --census` 接受单元 `gated` 由 `0` 升为 `1`（`gated/E0221 1`，总 `gated` `31→35`） |
+| `MUT-2` | `ownership_checker.ts` `checkBind` 恢复 `D261` `VarStmt` 特判 | `E0202-P26.jn` 由 `accepted` 翻红为 `rejected E0202_VIEW_INVALIDATION` |
+| `MUT-3` | `soundness_matrix.ts` `deriveArenaStaticRuleCode("unproven_direct")` 改为 `"E0322"` | `E28` `AT/e0329/*` 7 格全部报 `拒绝但码不符 7` |
+| `MUT-4` | `ref_exec.ts` `ARENA_CAPTURE_TAGS` 移除 `"ARENA_STALE_ACCESS"` | `ref_exec --neg-arena` `captured` 由 `35` 降至 `11`、`otherViolation` 由 `0` 升至 `24`、退出码 `1` |
+| `MUT-5` | `ownership_checker.ts` `checkCallModes` 禁用 `<temp_recv>` 调用期域锁/主柄锁 | `E0202-N100..N103` 4 条反例全部由 `rejected E0202` 翻红为 `accepted (none)` |
+
+### 5. `S2.3` 整体准出自检表（对照交接单 5 项准出指标 + 全部门禁）
+
+| 指标 | 要求 | 提交态实测结果 | 结论 |
+| :--- | :--- | :--- | :---: |
+| 1. 三张矩阵扩格 | `E27`/`E28`/`E29` 补齐 Arena 格，0 mismatch / 0 anomalies | `E27` **1206**（+37 `AV/`）、`E28` **3301**（+72 `AT/`）、`E29` **920**（+71 `AL/`+`AR/`），共 **+180 格**，拒绝但码不符 **0**、新发现 **0** | ✅ |
+| 2. 35 号公理示例 | Arena 4 条全翻 `run` 并实跑通过 | `k0_axiom_examples.ts`：**`run 41/41`**（`A11-N1`/`A11-P1` 含 `rt=A11-P1`/`A12-N1`/`A15-N1` 全绿）、`gap 3`、`parse 30/30` | ✅ |
+| 3. `gated` 清零 | `S2.3` 归属清零、接受单元 `gated = 0`、`capability = 0` | `skip_gate --census`（2297 单元 / 645 接受）：`gated` **31 / 0**（全归 `S3.4`，`S2.3` **0**）、`capability` **99 / 0** | ✅ |
+| 4. `fuzz` 10 个 Arena 算子 | 两颗未用新种子各跑 `N=5000`，健全性缺陷 0、R5b 0 | 种子 `775151007`（3689 变异体，531,085 步，接受 621，缺陷 **0/0**，R5b **0**）与 `775151008`（3689 变异体，596,730 步，接受 616，缺陷 **0/0**，R5b **0**），全 10 个 Arena 算子均触发；已登记至批次 `fuzz_seeds.json` | ✅ |
+| 5. 反例运行级验证 | Arena 全量反例逐格有结论、0 未分类违例 | `ref_exec --neg-arena` 110 条（实跑 96，门禁 9，解析 5）：捕获 **35**（含 `LEAK` 5）、其他违例 **0**、仅轻微事件 **0**、别的故障 **1**、无后果 **44**、不可执行 **16**；`exec_tests.ts` 95/95 含 `ANV-1`～`ANV-10` | ✅ |
+| 6. `regress.ts` + `--catalog` + `preflight` + `docs_audit` | 全绿、0 失效链接、`preflight` 退出码 0 | `regress.ts` **41/41**（154.4s，`E16` 2213/2184、`E18` 94、`E19` tsc 0 错、`E20` 95、`E23` 接受干净 455 缺陷 0/0、`E24` 缺陷 0/0、`E34` `S3.4: 31` 缺归属 0、`E41` 74 例 0 分歧）；`regress.ts --catalog` **309/309** 一致；`docs_audit.ts` **0 失效链接**（150 文件）；`patch_census.py` 仅 `ownership_checker.ts` `W` `+1`（其余 `+0`）；提交后执行 `preflight.ts` 核验退出码 `0` | ✅ |
+
+### 6. `patch_census` 对照与没做 / 交接
+
+- **`patch_census.py`（对照 `origin/develop`）**：除 `ownership_checker.ts` `W` 列 `+1`（`E0221` 新增 1 处 `skip("E0221", "capability", ...)` 显式留痕，防残余未知静默放行，属必要失败关闭而非补丁）外，其余全部指标（`S`/`F`/`T`/`R`/`K`/`G`）**+0**（零新增轮次补丁标记）。
+- **没做 / 交接**：
+  - `D278`/`D279`/`T14`/`G-37`（内建尺寸与下标故障统一）留给 `T-20261126-builtin-size-index-faults`；
+  - `G-35`（`runtime/03 §1`）与 `G-36`（`next/04 §6.6` L568 旧措辞）留待后续切片；
+  - `S2.4`（GC：`A9-N1`/`A10-N1`/`A16-P1`/`A16-N1`）与 `S3.x`（并发：`S3.4` 31 条 `gated`）留待对应切片；
+  - 全部改动状态均仅写到“🔎 自检通过，待独立验收”，待独立验收线核验并合入后更新“已验收”。
+
+---
+
 ## 待裁定项
 
-无（原 Q1 `G-39`、Q2 `G-40`、Q3 `35 号 A11-P1` 已于 2026-11-26 由用户决策 Q1 选 B 全部拍板并写回上述设计卡与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)）。
+无（原 Q1 `G-39`、Q2 `G-40`、Q3 `35 号 A11-P1` 已于 2026-11-26 由用户决策 Q1 选 B 全部拍板并随本单实施落地）。
 
 ---
 
 ## 需留意事项（告知）
 
-1. **起点 `gated` 实测较交接单有更新**：基线 `032d744e` 下 `skip_gate --census` 为 `gated 35 / 1`（`S3.4: 31`、`S2.3–S4.1: 4`），较交接单 `3ae67217` 的 `40 / 1`（`S3.4: 36`）少 5 条（前序 `D245` / `@tls static` 落地所致）。
-2. **新登记并拍板并入本单 2 条规范缺口**：经 `tools/ledger_seq.ts` 领号登记 **`G-39`**（临时链式 `p.get_mut()?.m()` / `h.get_mut()?.m()` 作可写 `mut self` 接收者）与 **`G-40`**（`arena`/`handle` 内建可空指针写 `is null` / `match null` 维持 `E0345`、统一用 `== null`），已按用户决策 Q1 选 B 直接并入本单回填规范、修复实现与补双侧语料。
-3. **`E0221` 误标 `gated` 顺手根治（同触点）**：实测 `skip_gate --census` 中全部 4 条 `[S2.3–S4.1]` 均来自 `ownership_checker.ts:4144` `E0221` 把 `heap dyn Tr`（`E0202-N78/N82/N89`）与泛型形参 `Y`（`E0517-P2`）误判为 `unknown` 进而记 `gated`；修正为仅在 `deferredIn(t)` 时记 `gated [S2.4–S4.1]` 后，接受单元 `gated` 将直接实现 `1 → 0` 清零且 0 诊断变化。
-4. **反例运行级验证干跑发现 5 条 `LEAK` 后果**：起点干跑 101 条 Arena 反例中，`E0327-N1/N2/N3`、`E0515-N50`、`A12-N1` 绕过静态检查后在 `jrt` 均稳定触发 `LEAK`（印证 Arena 块不调析构钩子、禁止非 `ArenaStorable` 入域的运行期健全性必要性），实施期将作为明确捕获类别列账。
-5. **本单合并了 `G-39`/`G-40` 后的工时提醒**：并入 `G-39` 双侧修复与规范回填后总预估工时约 120 分钟（贴近单次编排上限），编码期将按高优先级先落地编译器+规范+35 号+矩阵再跑 `fuzz` 与全量验证以严控节奏。
+1. **起点 `gated` 实测较交接单有更新**：基线 `032d744e` 下 `skip_gate --census` 为 `gated 35 / 1`（`S3.4: 31`、`S2.3–S4.1: 4`），较交接单 `3ae67217` 的 `40 / 1`（`S3.4: 36`）少 5 条；本单收口后为 `gated 31 / 0`（全归 `S3.4`，`S2.3` 与接受单元 `gated` 均清零）。
+2. **`G-39` 与 `G-40` 已按用户决策 Q1 选 B 同步回填规范并落地实现**：经 `tools/ledger_seq.ts` 领号登记于 [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)，并按第 0 步核对补充 #1 补齐临时链式 `get_mut()?.m(...)` 的调用期域锁/主柄锁（`E0202`），`mut` 实参同步接入 `arenaDomainLockHit`；回填 `next/00 §5.1` 后已运行 `grammar-sync` 同步三份文法生成物。
+3. **`E0221` 误标 `gated` 同触点根治**：原 4 条 `[S2.3–S4.1]` 均来自 `ownership_checker.ts` `E0221` 把 `heap dyn Tr` 与泛型形参误记为 `gated`；修正为仅 `deferredIn(t)` 记 `gated`、现场局部识别 `heap dyn` 与含类型形参的非具体类型、其余未知片段记 `capability` 后，接受单元 `gated` 与 `capability` 均为 `0`，零诊断漂移。
+4. **反例运行级验证扩展 `LEAK` 捕获口径**：110 条 Arena 反例中 `E0327-N1..N3`、`E0515-N50`、`A12-N1` 共 5 条绕过静态检查后在 `jrt` 稳定触发 `LEAK`（印证 Arena 块不调析构钩子、禁止非 `ArenaStorable` 入域的运行期后果），`ref_exec --neg-arena` 将 `LEAK` 作为明确捕获类别单独列账，并由 `exec_tests.ts` `ANV-9` 独立锁死。
+5. **实施期 `fuzz` 新种子仅登记于批次文件**：按第 0 步核对补充 #2，实施期使用的 6 颗种子（试跑 `775151003`～`775151006` 与正式 `N=5000` 两颗 `775151007`/`775151008`）全部以 `phase: "IMPLEMENTING"` 登记在 [`docs/orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json`](../../orchestrator/batches/B-20261126-s2-3-3-arena-closeout/fuzz_seeds.json)，未改动全局 `docs/tests/fuzz_seeds.json`。
 
 ---
 

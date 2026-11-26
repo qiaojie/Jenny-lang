@@ -1923,7 +1923,7 @@ test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 b
   }
 });
 
-test("Arena R3 借用位 vs 复制位全量语料与五种边界形态一致性守卫（含 D261 var r = p.get()? 唯一合法非对称声明）", () => {
+test("Arena 设计卡 R3 借用位 vs 复制位全量语料与五种边界形态一致性守卫（D261 已修复，零非对称）", () => {
   const compilerRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const spanKey = (sp: { file: string; startLine: number; startCol: number }): string =>
     `${sp.file}:${sp.startLine}:${sp.startCol}`;
@@ -1980,7 +1980,7 @@ fn b5_coalesce(opt: Node?) -> i64 ! ArenaError {
   const bLines = [...bGenSpans].map((k) => Number(k.split(":")[1])).sort((x, y) => x - y);
   assert.deepEqual(bLines, [9, 22, 28, 29, 30], `五种边界形态的生成器借用位行号应精确为 [9, 22, 28, 29, 30]，实际：${JSON.stringify(bLines)}`);
 
-  // 验证 D261：检查器对 `var r = p.get()?; drop a` 仍维持既有偏严 E0202 域锁（0 漂移），而 `val r = opt ?? p.get()?; drop a` 不挂域锁
+  // 验证 D261 已根治：检查器对 `var r = p.get()?; drop a` 与 `val r = opt ?? p.get()?; drop a` 均按复制位不挂域锁（与 jrt 零非对称）
   const d259Probe = `
 struct Node { kind: i64 }
 fn var_drop() -> i64 ! ArenaError {
@@ -2003,8 +2003,8 @@ fn coalesce_drop(opt: Node?) -> i64 ! ArenaError {
   checkDeclRules(dCore, []);
   const dRep = checkOwnership(buildBorrowCfg(dCore));
   const dLines = dRep.diagnostics.filter((d) => d.code === "E0202_VIEW_INVALIDATION").map((d) => d.span.startLine);
-  assert.ok(dLines.includes(7), `D261：检查器对 var r = p.get()? 后 drop a 仍维持 E0202，实际：${JSON.stringify(dLines)}`);
-  assert.ok(!dLines.includes(14), `R3：opt ?? p.get()? 后 drop a 不挂域锁，实际：${JSON.stringify(dLines)}`);
+  assert.ok(!dLines.includes(7), `D261 已修复：检查器对 var r = p.get()? 后 drop a 不应再报 E0202，实际：${JSON.stringify(dLines)}`);
+  assert.ok(!dLines.includes(14), `设计卡 R3：opt ?? p.get()? 后 drop a 不挂域锁，实际：${JSON.stringify(dLines)}`);
 
   // 2) 全量 Arena spec_corpus 语料一致性核对：共享分类器 (AST + Core ty) vs generateJs onArenaBorrowGet
   const corpusRoot = join(compilerRoot, "tests", "spec_corpus");
