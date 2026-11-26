@@ -113,3 +113,16 @@
 - **说明：** 选A
 - **拍板人与时间：** human，2026-11-26 21:15:41 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-paired-sig-closeout/decisions/T-20261126-paired-sig-closeout_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-26）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- impact-predict 补漏：把 compiler/tests/spec_corpus/E0345/E0345-N320.jn 加进 expected_other_change。理由：impact_scan 的比较键按“文件:行:列 码”算，Q1-A 会在第 24 行形参 `OwnedBuf.Item` 处新增一条声明处 E0345，基线只有 25:3 的 E0211 和 25:10 的 E0345。另外，交接单 §6 #3 要求默认与 --allow-vnext 各给一遍预测：请拆成两份，或明确写出“两遍清单逐项相同”，并说明 E0118-N8 等只在 vnext 下才有结论的文件归在哪一份。
+- D266 歧义投影扫描补全范围：设计卡 §2.3 只扫了 spec_corpus、library/std、benchmarks、docs/tests。请按 impact_scan 的实际范围重扫一遍：全仓 .jn/.jni，只排除 docs/design/archive、node_modules、.git，要包括 library/archive 与 compiler/tests 下 spec_corpus 以外的目录。新命中逐条进 impact-predict。
+- D266 口径写全：清理 decl_rules.ts keyNorm 的 `t.path[0] === selfName` 分支后，歧义的 `Holder.Item` 不再归一，会和 trait 侧的 `Self.Item` 对不上，可能连带报 E0511；配对写法下，.jni 的 `Holder.Item` 不归一，.jn 写 i64，也可能在 .jn 处连带报 E0114。请在日志里逐条写出 R01s（单文件）、R01（配对，check case.jn 与 check case.jni 分别列）的完整诊断码集合与位置，并说明连带的 E0511/E0114 是否出现。结论要和交接单 §3 第 2 条一致：单文件和配对在 .jni 声明处报同码、同位置。叠报写进“需留意事项”，不得借此新增规范未写的抑制或拒绝规则。
+- keyNorm 清理补一个回归正例和一刀撤回变异：Holder 只实现一个 trait（唯一绑定）时，impl 方法写 `fn b(self) -> Holder.Item` 仍要接受，sigCompat 的所有调用点都要传入 idx。撤回变异单列一刀：恢复 decl_rules.ts 的 selfName 快捷分支，看哪些探针转红，转红结果写进日志。
+- D263 固有 impl 配对补一格：.jn 同一个 impl 块里的方法同时对应 .jni 里多个约束不同、目标相同的固有 impl 块时，设计卡没写怎么配对。请写明这种情况按失败关闭处理（无法唯一配对时不得静默放过），并补一条探针。
+- 规范与生成物对齐（不扩语义）：next/08 的 E0317 行“出处”列补 surface/02 §1，E0345 行“出处”列补 next/01 §1.1 第 3 条。按 spec_change_sop §3 第 3 步，请核对 next/01 §1.1 第 3 条正文是否需要同步补一句“歧义具体投影不归一，声明/类型位报 E0345（用户 2026-11-26 Q1-A，台账 D266）”，文字与决策单一致。若认为超出决策单“仅补 next/08”的范围，写进日志“需留意事项”，交验收线裁定。
+- 登记范围外既有崩溃：用 node tools/ledger_seq.ts alloc 领号登记。复现方式：.jni 写 `impl Lim { pub fn get() -> i64 }`，.jn 实现后在 `pub fn good() -> i64 { return Lim.get() }` 里调用，jenny check 抛 TyCoverageError（CallExpr 无类型）。本单不修。D264 的正例和反例语料避开“.jn 调 .jni 声明的无 self 关联函数”这种写法，免得被这个崩溃干扰。
+- fuzz 种子：编排器在 IMPLEMENTING 阶段若已预建本批次的 fuzz_seeds.json，以表里实际号段为准；没有预建时，按设计卡算出的 [198873000, 198874000) 建表登记。
