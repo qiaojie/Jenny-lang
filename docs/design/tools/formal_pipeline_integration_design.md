@@ -410,6 +410,65 @@ node tools/formal_check.ts sync                                                 
 | **R5** | §4.4.1 `ACCEPTING` 复用“`PREFLIGHT` 阶段缓存的 `formal` 实测摘要”，但现行 `runPreflightGate` 把报告写在 `mkdtemp` 临时目录，`PreflightGateResult` 不含 formal 字段，两阶段之间（含守护进程重启）没有持久化通道 | [`gates.ts:50–75`](../../../tools/orchestrator/gates.ts#L58)；本文 §6 `A2` 改动范围 | `A2` 改动范围补 `tools/orchestrator/store.ts`（或任务状态文件），`PreflightGateResult` 增 `formal` 摘要与实测提交号；复用前核对提交号一致 | **已修订**：§4.4.1、§6 `A2` 与 **Q2** 补齐 `store.ts` / `state_machine.ts` 持久化通道（`TaskRunState.lastPreflightFormal` 存摘要与 `headCommit`），`ACCEPTING` 核对 `headCommit === tip` 后复用 |
 | **R6**（排期建议） | `S2.4-0` 与 `S2.4` 前清障单已合入，`S2.4` 即将启动；按 Q5 串行（A0 → A1 → A2 → B1），`GcRcGuard.tla` 大概率赶不上 `S2.4` / `S2.5` 第 0 步，“先行半步”落空。B1 与 A0–A2 无文件重叠 | 本文 §6 阶段 B `B1` 时机列、Q5；[`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §5 | Q5 改为 A 线（A0 → A1 → A2）与 B1 并行，B1 只要求先于 `S2.5` 第 0 步落地；B1 的向量接入 `E18` 可等 A2 | **已修订**：§6 与 **Q5** 改为 **A 线（`df987bba` 验收 + `A0→A1→A2`）与 `B1`（`GcRcGuard.tla`）双线并行**，`B1` 先于 `S2.5` 第 0 步交付不变量与轨迹，待 `A2` 合入后挂入 `E18`/`X6` |
 
+
+### A.5 `v3` 定点复核（2026-11-27，claude-code，基线 `develop` @ `cfb2780c`）
+
+> **结论**：**R1、R3、R4、R5、R6 已关闭**（`TaskRunState`、`.orchestrator/state/<batch>.json` 持久化通道已核实存在；`A2` 范围、Q2 / Q5 / Q7 与正文一致）。**R2 的方向（结构化求值 + 已证定理）正确，但定理形式与编译器真实语义冲突**，另发现 §3.1.1 示例与编译器实测不符，合并为 R7。R7 须在 `A0` 前改正，**不阻塞 Q1–Q7 拍板**（属 A0 / A1 交接单的技术口径）。
+>
+> **实测方法**：在 `develop` @ `cfb2780c` 上用 `run_tests.ts` 同一入口（`lex` + `parseTokens` + `coreOf` + `baseIndex` / `withTypeParams`），对 `fn probe<T>(x: <ty>)` 逐项调用 13 个查询函数（`nonView` / `boxable` 各取 `strictParams = false / true`）。
+
+| `ty` | `isView` | `needsDrop` | `send` / `sync` | `arenaStorable` | `trivialCopy` / `uniqueMove` / `sharedValue` | `nonView` / `nonViewStrict` | `boxable` / `boxableStrict` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `T` | `deferred` | **`yes`** | **`no`** / **`no`** | `no` | `no` / `no` / `no` | `deferred` / `no` | `deferred` / `no` |
+| `Vec<T>` | **`deferred`** | `yes` | **`no`** / **`no`** | `no` | `no` / `yes` / `no` | **`deferred`** / **`no`** | **`deferred`** / **`no`** |
+| `heap T` | `no` | `yes` | `no` / `no` | `no` | `no` / `yes` / `no` | `yes` / `yes` | `no` / `no` |
+
+（`treeOnly` / `domainBound` / `mayContainStrongGc` 对三者均为 `deferred`，`gc T` 的 `domainBound` / `mayContainStrongGc` 为 `yes`；加粗格为下文 R7 引用处。）
+
+| 编号 | 问题 | 依据 | 建议 | 处置 |
+| :---: | :--- | :--- | :--- | :--- |
+| **R7**（Major，R2 未完全关闭） | ① **`pred3_subst_sound` 与编译器语义冲突**：该定理要求 `.yes ⇒ ∀σ 为真`、`.no ⇒ ∀σ 为假`；但编译器对无约束 `T` 的开类型回答是**逐槽保守方向不同**的：`needsDrop(T) = "yes"`（过近似，而 `needsDrop(i64)` 为假），`send(T)` / `sync(T)` / `arenaStorable(T)` / 所有权三槽 / 两个 `Strict` 槽 = `"no"`（欠近似，而 `T = i64` 时为真），只有少数槽真正 `deferred`。Lean 若满足该定理，开类型格会普遍输出 `deferred`，与编译器逐格不一致，`E42` 永久变红或豁免表爆量；Lean 若照抄编译器，则该定理不成立。② **§3.1.1 `Vec<T>` 示例 15 槽中 7 槽与编译器实测不符**：`isView`、`send`、`sync`、`nonView`、`nonViewStrict`、`boxable`、`boxableStrict`（见上表）。③ §3.1.1 称所有权三槽“对 `T` 答 `no` 而非 `deferred`”是对的，但未推广到 `send` / `sync` / `needsDrop` 等同类保守回答 | 上表实测；[`predicates.ts:695–760`](../../../compiler/src/verify/predicates.ts#L695)（`StorageKind` / `classifyStorage`） | ① 先为 15 槽逐一登记**开类型语义合同**：`must`（`yes` ⇔ ∀σ 真，`no` ⇔ ∃σ 假）、`may`（`no` ⇔ ∀σ 假，`yes` ⇔ ∃σ 真）、`exact3`（`deferred` ⇔ 随 σ 变化）；合同依据规范条文，与编译器不符的格按 §3.3 分诊，**不默认以编译器为准**；② `pred3_subst_sound` 拆成逐槽定理（`must` 槽证 `.yes ⇒ ∀σ`，`may` 槽证 `.no ⇒ ∀σ`，`exact3` 槽两向都证）；③ 示例改用 A0 实测值，A0 交付物中加入“15 槽 × 开类型”对照表 | |
+
+
+#### A.5.1 R7 复现脚本与完整输出（供 `A0` 直接扩展）
+
+脚本放在 `compiler/` 目录下（或任一含 `src` → `compiler/src` 链接的目录）以临时文件运行：`node pred_open_probe.ts`。只调用编译器公开导出，不改仓库文件。
+
+```ts
+import { lex } from "./src/frontend/lexer.ts";
+import { parseTokens } from "./src/frontend/rd_parser.ts";
+import { coreOf } from "./src/core/lower.ts";
+import * as P from "./src/verify/predicates.ts";
+const ix0 = P.baseIndex({ structs: new Map(), enums: new Map(), methods: new Map() } as any);
+const names = ["isView", "treeOnly", "domainBound", "arenaStorable", "mayContainStrongGc", "needsDrop", "send", "sync"];
+for (const ty of ["T", "Vec<T>", "heap T", "(heap i64, T)", "[]T", "gc T", "Vec<i64>"]) {
+  const r = parseTokens(lex(`fn probe<T>(x: ${ty}) -> void { }`, "t.jn").tokens, "t.jn");
+  const f: any = coreOf(r.file).items.find((d: any) => d.kind === "FnDecl");
+  const t = f.params[0].type ?? f.params[0].ty;
+  const ix = P.withTypeParams(ix0, f.typeParams ?? f.generics ?? []);
+  const o: any = {};
+  for (const n of names) o[n] = P.predicate(ix, n as any, t);
+  o.trivialCopy = P.trivialCopyType(ix, t); o.uniqueMove = P.uniqueMoveType(ix, t); o.sharedValue = P.sharedValueType(ix, t);
+  o.nonView = P.nonViewType(ix, t); o.nonViewStrict = P.nonViewType(ix, t, true);
+  o.boxable = P.boxableType(ix, t); o.boxableStrict = P.boxableType(ix, t, true);
+  console.log(ty.padEnd(14), JSON.stringify(o));
+}
+```
+
+`develop` @ `cfb2780c` 实测输出（2026-11-27）：
+
+```text
+T              {"isView":"deferred","treeOnly":"deferred","domainBound":"deferred","arenaStorable":"no","mayContainStrongGc":"deferred","needsDrop":"yes","send":"no","sync":"no","trivialCopy":"no","uniqueMove":"no","sharedValue":"no","nonView":"deferred","nonViewStrict":"no","boxable":"deferred","boxableStrict":"no"}
+Vec<T>         {"isView":"deferred","treeOnly":"deferred","domainBound":"deferred","arenaStorable":"no","mayContainStrongGc":"deferred","needsDrop":"yes","send":"no","sync":"no","trivialCopy":"no","uniqueMove":"yes","sharedValue":"no","nonView":"deferred","nonViewStrict":"no","boxable":"deferred","boxableStrict":"no"}
+heap T         {"isView":"no","treeOnly":"deferred","domainBound":"deferred","arenaStorable":"no","mayContainStrongGc":"deferred","needsDrop":"yes","send":"no","sync":"no","trivialCopy":"no","uniqueMove":"yes","sharedValue":"no","nonView":"yes","nonViewStrict":"yes","boxable":"no","boxableStrict":"no"}
+(heap i64, T)  {"isView":"deferred","treeOnly":"deferred","domainBound":"deferred","arenaStorable":"no","mayContainStrongGc":"deferred","needsDrop":"yes","send":"no","sync":"no","trivialCopy":"no","uniqueMove":"yes","sharedValue":"no","nonView":"deferred","nonViewStrict":"no","boxable":"deferred","boxableStrict":"no"}
+[]T            {"isView":"yes","treeOnly":"deferred","domainBound":"deferred","arenaStorable":"no","mayContainStrongGc":"deferred","needsDrop":"no","send":"no","sync":"no","trivialCopy":"no","uniqueMove":"no","sharedValue":"no","nonView":"no","nonViewStrict":"no","boxable":"no","boxableStrict":"no"}
+gc T           {"isView":"no","treeOnly":"deferred","domainBound":"yes","arenaStorable":"no","mayContainStrongGc":"yes","needsDrop":"yes","send":"no","sync":"no","trivialCopy":"no","uniqueMove":"no","sharedValue":"yes","nonView":"yes","nonViewStrict":"yes","boxable":"no","boxableStrict":"no"}
+Vec<i64>       {"isView":"no","treeOnly":"no","domainBound":"no","arenaStorable":"no","mayContainStrongGc":"no","needsDrop":"yes","send":"yes","sync":"yes","trivialCopy":"no","uniqueMove":"yes","sharedValue":"no","nonView":"yes","nonViewStrict":"yes","boxable":"yes","boxableStrict":"yes"}
+```
+
+读法：`T` 行即“无约束形参”的逐槽保守方向——`needsDrop` 取 `yes`（过近似），`send` / `sync` / `arenaStorable` / 所有权三槽 / 两个 `Strict` 槽取 `no`（欠近似），`isView` / `treeOnly` / `domainBound` / `mayContainStrongGc` / `nonView` / `boxable` 取 `deferred`；`Vec<i64>` 行为闭合类型对照。
+
 ---
 
 ## 修改日志
@@ -421,3 +480,4 @@ node tools/formal_check.ts sync                                                 
 | 2026-11-27 | `1492a7da` | `v2` 修订：逐条落实附录 A 全部 7 条 Major（M1–M7）与 11 条 Minor（N1–N11）并回填处置列：向量改定位为“派生预言机”、增 §3.3 三向分诊协议与双向棘轮豁免表 `formal_diff.gaps.json`、对齐 `predicates.ts` 三态/布尔双签名与桥接可信基说明、增前置探针 `A0`、取消 Python 依赖统一纯 Node 驱动 `X1`–`X6`、`ACCEPTING` 复用 `PREFLIGHT` 报告、重构 `GcCycleAudit.lean` 非同义反复异构图定理、补拍板项 **Q6/Q7** 与任务日志 |
 | 2026-11-27 | `78ab9688` | 追加附录 A.4：claude-code 对 `v2` 定点复核（M4 未关闭，新增 R1–R6；其余评审项确认关闭，不阻塞 Q1–Q7 拍板） |
 | 2026-11-27 | `v3` 收口 | 逐条落实附录 A.4 复核项 R1–R6 并回填处置列：13 项谓词统一三态（含 `strictParams` 共 15 槽）+ Lean 结构化符号求值 `Pred3`/`Storage5` 及已证健全性定理 `pred3_subst_sound`（彻底关闭 M4/R1/R2）；增 `acceptance_sop` §7 波次出口 `formal_lags` 清零门禁（R3）；增 `df987bba` 独立验收前置（R4）；补 `store.ts` 持久化 `lastPreflightFormal` 通道（R5）；改为 A 线与 `B1` 并行推进（R6） |
+| 2026-11-27 | 复核 | 追加附录 A.5：claude-code 对 `v3` 定点复核（附 A.5.1 复现脚本与实测输出；R1、R3–R6 关闭；R2 方向正确但定理形式与编译器逐槽保守语义冲突、`Vec<T>` 示例 7 槽不符，合并为 R7；不阻塞 Q1–Q7 拍板） |
