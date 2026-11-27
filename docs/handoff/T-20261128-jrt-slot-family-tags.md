@@ -115,3 +115,12 @@ B2a 收紧了“同一操作内两个值族不一致”（`eq()` / `binop()` / `
 
 1. 全部改动提交到 `orch/T-20261128-jrt-slot-family-tags`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-jrt-slot-family-tags` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-27）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 元组 coerce 遇到借用位置：gen.ts declParams 对只读非标量形参发射 rt.stabilize(a_i)，普通位置保持借用引用（Loc）。元组槽的 coerce 遇到 Loc 时要解引用后做分量核对，然后原样返回这个 Loc，不要复制也不要重挂标签：只读形参不可写，重挂没有必要，复制还会破坏借用追踪与 STALE_REF 判定。不要按 §0.4.2 表中“Loc→TC”一格误报。请补探针：`fn f(t: (i64, i64)) -> i64` 以 (i32, i32) 绑定传入，应 pass 并返回精确值。
+- 元组重挂快路径与所有权：目标分量标签与 v.fieldTys 已一致时直接返回原 Rec，不分配新对象，以保持对象身份并避免 E23/E41 性能回退。含非平凡分量（如 String）的元组以 own 流入更宽元组槽时，要加探针确认源元组被标为已移动，没有重复析构、泄漏或 STALE_REF。
+- armTail→retValue 修法影响全部 if/match 臂尾的发射。请在撤回变异里加一刀 M8（撤回该修法 → H13 s3d 回到 pass，对应格转红），并在日志里单列 E41 差分与 E23 接受类计数的前后对照，确认没有合法程序的运行结果变化。
+- 元组标签字符串与 TypeDict.name 共用格式：请在 jrt_tests 里加一组断言，锁定 parseTupleSlotTy 对 TypeDict.name 实际产出的拼写（空格、嵌套、可空后缀、isize/usize 别名）都能归一到同一标签，防止两处拼写漂移成为隐性的第二套口径。
