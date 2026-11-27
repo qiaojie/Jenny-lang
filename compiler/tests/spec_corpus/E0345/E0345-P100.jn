@@ -1,0 +1,44 @@
+// case: E0345-P100
+// spec: core/01 §1.4、core/02 §2.4（台账 D299 正例）：可空函数值经 if != null / guard != null / match some 窄化后可正常调用并运行正确
+// expect: -
+// mode: run
+// milestone: M3
+
+struct H { f: heap? fn(i64) -> i64 }
+struct Inner { f: heap? fn(i64) -> i64 }
+struct Outer { b: Inner }
+
+fn mk(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+
+fn call_guard(f: heap? fn(i64) -> i64) -> i64 {
+  guard f != null else { return 0 }
+  return f(4)
+}
+
+fn main() -> i64 {
+  val f: heap? fn(i64) -> i64 = mk(1)
+  var acc: i64 = 0
+  if f != null {
+    acc = acc + f(4) + (f)(5)
+  }
+  val h: H = H { f: mk(2) }
+  if h.f != null {
+    acc = acc + h.f(4)
+  }
+  val o: Outer = Outer { b: Inner { f: mk(3) } }
+  if o.b.f != null {
+    acc = acc + o.b.f(4)
+  }
+  acc = acc + call_guard(mk(4))
+  val m: heap? fn(i64) -> i64 = mk(5)
+  val mv: i64 = match m {
+    some(g) -> g(4)
+    null -> 0
+  }
+  acc = acc + mv
+  // 5 + 6 + 6 + 7 + 8 + 9 = 41
+  assert(acc == 41)
+  return acc
+}

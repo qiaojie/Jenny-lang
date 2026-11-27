@@ -4340,8 +4340,73 @@ test("D291 模块限定被调临时：a.mk(k)() 在多模块包下运行返回�
     const res = spawnSync(process.execPath, [jennyBin, "run", mainPath], { encoding: "utf8" });
     assert.equal(res.status, 0, `a.mk(4)() 应零泄漏通过，实际输出：\n${res.stdout}\n${res.stderr}`);
     assert.match(res.stdout, /通过 1，未通过 0/);
+    // D305 + D299 静态诊断列扩展：模块限定返回闭包多传/少传报 E0346，可空未窄化报 E0345
+    writeFileSync(join(aDir, "pkg.jni"), "```jenny_decl\nmodule a\npub fn mk(k: i64) -> heap fn(i64) -> i64\npub fn mko(k: i64) -> heap? fn(i64) -> i64\n```\n");
+    writeFileSync(join(aDir, "pkg.jn"), "module a\npub fn mk(k: i64) -> heap fn(i64) -> i64 { return new heap fn[copy k](x: i64) -> i64 { return x + k } }\npub fn mko(k: i64) -> heap? fn(i64) -> i64 { return null }\n");
+    for (const [tag, body, expectCode] of [
+      ["few", "return a.mk(1)()", "E0346"],
+      ["many", "return a.mk(1)(1, 2)", "E0346"],
+      ["bad_ty", "return a.mk(1)(true)", "E0345"],
+      ["opt_unnarrow", "return a.mko(1)(1)", "E0345"],
+      ["opt_narrow", "val g: heap? fn(i64) -> i64 = a.mko(1)\n  if g != null { return g(1) }\n  return 0", "ACCEPT"],
+    ] as const) {
+      writeFileSync(mainPath, `import a\nfn chk() -> i64 {\n  ${body}\n}\n`);
+      const ck = spawnSync(process.execPath, [jennyBin, "check", mainPath], { encoding: "utf8" });
+      if (expectCode === "ACCEPT") {
+        assert.equal(ck.status, 0, `a.mk ${tag} 应通过，实际：\n${ck.stdout}\n${ck.stderr}`);
+      } else {
+        assert.notEqual(ck.status, 0, `a.mk ${tag} 应报 ${expectCode}`);
+        assert.match(ck.stdout + ck.stderr, new RegExp(expectCode), `a.mk ${tag} 应含 ${expectCode}`);
+      }
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("D305 + D299 函数值被调形态静态诊断矩阵：8 种单文件形态 × 5 维校验全闭环", () => {
+  const hdr = `
+struct H { f: heap fn(i64) -> i64 }
+struct HO { f: heap? fn(i64) -> i64 }
+struct Inner { f: heap fn(i64) -> i64 }
+struct Outer { b: Inner }
+struct InnerO { f: heap? fn(i64) -> i64 }
+struct OuterO { b: InnerO }
+struct Fac { k: i64 }
+impl Fac {
+  fn get_f(self) -> heap fn(i64) -> i64 { val k: i64 = self.k; return new heap fn[copy k](x: i64) -> i64 { return x + k } }
+  fn get_fo(self) -> heap? fn(i64) -> i64 { return null }
+}
+fn mk(k: i64) -> heap fn(i64) -> i64 { return new heap fn[copy k](x: i64) -> i64 { return x + k } }
+fn mko(k: i64) -> heap? fn(i64) -> i64 { return null }
+`;
+  const forms = [
+    { id: "local", sig: "", optSig: "", ok: (a: string) => `val f: heap fn(i64) -> i64 = mk(1)\n  return f(${a})`, optUn: `val f: heap? fn(i64) -> i64 = null\n  return f(1)`, optNar: `val f: heap? fn(i64) -> i64 = mk(1)\n  if f != null { return f(1) }\n  return 0` },
+    { id: "param", sig: "f: heap fn(i64) -> i64", optSig: "f: heap? fn(i64) -> i64", ok: (a: string) => `return f(${a})`, optUn: `return f(1)`, optNar: `if f != null { return f(1) }\n  return 0` },
+    { id: "field", sig: "", optSig: "", ok: (a: string) => `val h = H { f: mk(1) }\n  return h.f(${a})`, optUn: `val h = HO { f: null }\n  return h.f(1)`, optNar: `val h = HO { f: mk(1) }\n  if h.f != null { return h.f(1) }\n  return 0` },
+    { id: "nested_field", sig: "", optSig: "", ok: (a: string) => `val a = Outer { b: Inner { f: mk(1) } }\n  return a.b.f(${a})`, optUn: `val a = OuterO { b: InnerO { f: null } }\n  return a.b.f(1)`, optNar: `val a = OuterO { b: InnerO { f: mk(1) } }\n  if a.b.f != null { return a.b.f(1) }\n  return 0` },
+    { id: "index", sig: "", optSig: "", ok: (a: string) => `val a: [1]heap fn(i64) -> i64 = [mk(1)]\n  return a[0](${a})`, optUn: `val a: [1]heap? fn(i64) -> i64 = [null]\n  return a[0](1)`, optNar: `val a: [1]heap? fn(i64) -> i64 = [mk(1)]\n  return match a[0] { some(g) -> g(1) null -> 0 }` },
+    { id: "call_res", sig: "", optSig: "", ok: (a: string) => `return mk(1)(${a})`, optUn: `return mko(1)(1)`, optNar: `val g: heap? fn(i64) -> i64 = mko(1)\n  if g != null { return g(1) }\n  return 0` },
+    { id: "paren", sig: "", optSig: "", ok: (a: string) => `val f: heap fn(i64) -> i64 = mk(1)\n  return (f)(${a})`, optUn: `val f: heap? fn(i64) -> i64 = null\n  return (f)(1)`, optNar: `val f: heap? fn(i64) -> i64 = mk(1)\n  if f != null { return (f)(1) }\n  return 0` },
+    { id: "method_ret", sig: "", optSig: "", ok: (a: string) => `val h = Fac { k: 1 }\n  return h.get_f()(${a})`, optUn: `val h = Fac { k: 1 }\n  return h.get_fo()(1)`, optNar: `val h = Fac { k: 1 }\n  val g: heap? fn(i64) -> i64 = h.get_fo()\n  if g != null { return g(1) }\n  return 0` },
+  ];
+  for (const fm of forms) {
+    const checks: [string, string, string][] = [
+      ["few", `${hdr}\nfn t(${fm.sig}) -> i64 {\n  ${fm.ok("")}\n}`, "E0346"],
+      ["many", `${hdr}\nfn t(${fm.sig}) -> i64 {\n  ${fm.ok("1, 2")}\n}`, "E0346"],
+      ["bad_ty", `${hdr}\nfn t(${fm.sig}) -> i64 {\n  ${fm.ok("true")}\n}`, "E0345"],
+      ["opt_unnarrow", `${hdr}\nfn t(${fm.optSig}) -> i64 {\n  ${fm.optUn}\n}`, "E0345"],
+      ["opt_narrow_ok", `${hdr}\nfn t(${fm.optSig}) -> i64 {\n  ${fm.optNar}\n}`, "ACCEPT"],
+    ];
+    for (const [dim, text, expect] of checks) {
+      const cv = checkerVerdict({ id: `d305_${fm.id}_${dim}`, corpus: "seed_10", knownGap: false, files: [{ name: `${fm.id}_${dim}.jn`, text }] });
+      if (expect === "ACCEPT") {
+        assert.equal(cv.verdict, "accepted", `${fm.id}/${dim} 应接受，实际：${cv.codes.join(",")}`);
+      } else {
+        assert.equal(cv.verdict, "rejected", `${fm.id}/${dim} 应拒绝`);
+        assert.ok(cv.codes.some((c) => c.startsWith(expect)), `${fm.id}/${dim} 应含 ${expect}，实际：${cv.codes.join(",")}`);
+      }
+    }
   }
 });
 

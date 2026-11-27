@@ -44,7 +44,7 @@ import {
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
-import { expandTypeAlias, noteCall, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
+import { expandTypeAlias, knownName, noteCall, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { literalCompat } from "./literals.ts";
@@ -98,11 +98,105 @@ export const memCallKind = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr
   return null;
 };
 
-export const fnTypeOfBinding = (dc: DeclCheckCtx, t0: TypeExpr | undefined): Extract<TypeExpr, { kind: "TypeFn" }> | null => {
-  let t = t0 === undefined ? null : expandTypeAlias(dc, t0);
-    if (t?.kind === "TypeNullable") t = t.inner;
-    if (t?.kind === "TypeRef") t = t.inner;
-    return t?.kind === "TypeFn" ? t : null;
+/**
+ * 设计卡 D305 + D299（Q1 选 A）：函数值被调解析的唯一入口。
+ * - `callable`：非空 `TypeFn` 或任意 `TypeRef` 包裹的非空 `TypeFn`（不收窄原 `fnTypeOfBinding` 覆盖的引用构造子集合）；
+ * - `nullable_fn`：未窄化的可空函数值 `TypeNullable(TypeFn)` 或 `TypeNullable(TypeRef(..., TypeFn))`（如 `heap? fn` / `(fn)?`）；
+ * - `not_callable`：确定是非函数类型的值（含普通 `T?`、标量、非函数结构体字段、数组下标元素等）；
+ * - `other`：具名函数 / 方法 / 关联函数 / 模块函数 / 类型名 / 未知或抽象类型（交原有具名函数与方法路径处理）。
+ */
+export type CalleeFnResolution =
+  | { readonly kind: "callable"; readonly fn: Extract<TypeExpr, { kind: "TypeFn" }> }
+  | { readonly kind: "nullable_fn"; readonly ty: Extract<TypeExpr, { kind: "TypeNullable" }>; readonly innerFn: Extract<TypeExpr, { kind: "TypeFn" }> }
+  | { readonly kind: "not_callable"; readonly ty: TypeExpr }
+  | { readonly kind: "other" };
+
+const classifyFnType = (dc: DeclCheckCtx, t0: TypeExpr | null | undefined): CalleeFnResolution => {
+  if (t0 === null || t0 === undefined) return { kind: "other" };
+  const t = expandTypeAlias(dc, t0) ?? t0;
+  if (t.kind === "TypeFn") return { kind: "callable", fn: t };
+  if (t.kind === "TypeRef") {
+    const inner = expandTypeAlias(dc, t.inner) ?? t.inner;
+    if (inner.kind === "TypeFn") return { kind: "callable", fn: inner };
+    return { kind: "not_callable", ty: t };
+  }
+  if (t.kind === "TypeNullable") {
+    const inner0 = expandTypeAlias(dc, t.inner) ?? t.inner;
+    const inner = inner0.kind === "TypeRef" ? (expandTypeAlias(dc, inner0.inner) ?? inner0.inner) : inner0;
+    if (inner.kind === "TypeFn") return { kind: "nullable_fn", ty: t, innerFn: inner };
+    return { kind: "not_callable", ty: t };
+  }
+  if (t.kind === "TypeDyn") return { kind: "other" };
+  if (t.kind === "TypeName") {
+    const n = nomName(t);
+    if (n === "<opaque>" || !knownName(dc, n) || dc.state.ctx.typeParams.has(n)) return { kind: "other" };
+    return { kind: "not_callable", ty: t };
+  }
+  return { kind: "not_callable", ty: t };
+};
+
+/** 仅查询结构体显式声明字段或元组分量（不含内建方法），供 `resolveCalleeFnValue` 与 `memberTyOf` 共用 */
+const fieldDeclTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string): TypeExpr | null => {
+  let bt = expandTypeAlias(dc, bt0);
+  while (bt !== null && bt.kind === "TypeRef") {
+    if (bt.ctor === "handle") return null;
+    bt = expandTypeAlias(dc, bt.inner);
+  }
+  if (bt !== null && bt.kind === "TypeTuple") {
+    const idx = parseTupleFieldIndex(name);
+    return idx !== null && idx < bt.items.length ? expandTypeAlias(dc, bt.items[idx]!) : null;
+  }
+  if (bt === null || bt.kind !== "TypeName" || isConcreteAssocProj(bt) || isAbstractAssocProj(bt)) return null;
+  const tname = nomName(bt);
+  if (dc.state.ctx.typeParams.has(tname)) {
+    const cands = dc.state.ctx.typeParamSets.get(tname);
+    if (cands !== undefined && cands.size > 0) {
+      const res = resolveTypeSetField(dc, cands, bt, name);
+      if (res.kind === "ok") return res.type;
+      return null;
+    }
+  }
+  const st = dc.in.idx.structs.get(tname);
+  const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
+  if (f === undefined || f.kind !== "FieldDecl") return null;
+  const ft = expandTypeAlias(dc, f.type);
+  const targs = bt.segArgs[bt.segArgs.length - 1] ?? [];
+  if (ft !== null && st!.typeParams.length > 0 && targs.length === st!.typeParams.length) {
+    return substTypeParams(ft, st!.typeParams, [...targs], assocTraitLookup(dc.in.idx));
+  }
+  return ft;
+};
+
+/**
+ * 被调表达式函数值类型唯一解析入口（D305 + D299）：
+ * - 标识符：读 `env` 绑定类型（窄化后已是非空）；
+ * - 字段路径：优先读 `env.get(placeKey(c))` 的路径窄化类型（如 `if h.f != null` / `if a.b.f != null`），
+ *   再查显式声明字段类型（不抢占模块函数、静态关联宿主、`handle`/`arena` 内建方法或普通方法）；
+ * - 其余任意表达式（下标 `a[0]`、调用结果 `mk()`、方法返回闭包 `h.get_f()`、去糖后括号等）：经 `synth` 统一按静态类型分类。
+ */
+export const resolveCalleeFnValue = (
+  dc: DeclCheckCtx,
+  c: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+): CalleeFnResolution => {
+  if (c.kind === "IdentExpr") {
+    return env.has(c.name) ? classifyFnType(dc, env.get(c.name)) : { kind: "other" };
+  }
+  if (c.kind === "FieldExpr") {
+    if (modFnOf(dc, c) !== null || typeHostNameOf(dc, c.target, env) !== null) return { kind: "other" };
+    const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
+    if (bt0 === null) return { kind: "other" };
+    if (bt0.kind === "TypeRef" && bt0.ctor === "handle") return { kind: "other" };
+    if (isArenaRef(bt0)) return { kind: "other" };
+    const pk =
+      c.target.kind === "IdentExpr" || c.target.kind === "SelfExpr" || c.target.kind === "FieldExpr"
+        ? placeKey(c)
+        : null;
+    if (pk !== null && env.has(pk)) return classifyFnType(dc, env.get(pk));
+    const ft = fieldDeclTyOf(dc, bt0, c.name);
+    return ft !== null ? classifyFnType(dc, ft) : { kind: "other" };
+  }
+  return classifyFnType(dc, synth(dc, c, env));
 };
 
 /**
@@ -136,9 +230,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
   }
   const c = e.callee; // 模块限定的类型成员（`io.IoError.new()`）与本地 `IoError.new()` 同判：宿主经 hostNameOf 取
   if (c.kind === "IdentExpr") {
-    // S1.6 B2：局部闭包 / fn 形参调用按其函数类型比较实参
-    const localFn = fnTypeOfBinding(dc, env.get(c.name));
-    if (localFn !== null) return { params: localFn.params, ret: fullRet(localFn.ret, e.span) };
+    // S1.6 B2 + D299：局部闭包 / fn 形参调用经唯一入口取非空函数签名（未窄化可空 fn 不返回签名）
+    const localFn = resolveCalleeFnValue(dc, c, env);
+    if (localFn.kind === "callable") return { params: localFn.fn.params, ret: fullRet(localFn.fn.ret, e.span) };
     const d = dc.in.idx.fns.get(identName(c));
     if (d) {
       if (d.typeParams.length > 0) {
@@ -404,9 +498,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       if (c.name === "clone" && satisfiesTrait(dc, bt0, "Clone", dc.state.ctx.typeParams)) {
         return { params: [], ret: bt0 };
       }
-      // S2.1b-3 复验 B5：fn 类型字段被调（`w.hf(n)`）——成员定型为 TypeFn 时取其签名
-      const ft = fnTypeOfBinding(dc, memberTyOf(dc, bt0, c.name) ?? undefined);
-      if (ft !== null) return { params: ft.params, ret: fullRet(ft.ret, e.span) };
+      // S2.1b-3 复验 B5 + D299：fn 类型字段被调（`w.hf(n)` / 窄化后的 `h.f(n)`）经唯一入口取非空函数签名
+      const fieldFn = resolveCalleeFnValue(dc, c, env);
+      if (fieldFn.kind === "callable") return { params: fieldFn.fn.params, ret: fullRet(fieldFn.fn.ret, e.span) };
     }
     // 关联路径调用 E.V(...) / Vec.new() / T.default()：先试变体载荷，再试类型形参关联函数与内建关联函数
     const hostName0 = typeHostNameOf(dc, c.target, env);
@@ -672,9 +766,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       }
     }
   }
-  // S2.1b-3 复验 B5：任意被调（`mkf()(n)`、`(expr)(args)`）——被调定型为 fn 类型时取其签名
-  const ft = fnTypeOfBinding(dc, synth(dc, c, env) ?? undefined);
-  if (ft !== null) return { params: ft.params, ret: fullRet(ft.ret, e.span) };
+  // S2.1b-3 复验 B5 + D305 + D299：任意被调（`a[0](n)`、`mkf()(n)`、`(expr)(args)`）经唯一入口取非空 fn 签名
+  const exprFn = resolveCalleeFnValue(dc, c, env);
+  if (exprFn.kind === "callable") return { params: exprFn.fn.params, ret: fullRet(exprFn.fn.ret, e.span) };
   return null;
 };
 
@@ -682,8 +776,8 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
 export const genericArityOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): number | null => {
   const c = e.callee;
   if (memCallKind(dc, e) !== null) return 0;
+  if (resolveCalleeFnValue(dc, c, env).kind === "callable") return 0;
     if (c.kind === "IdentExpr") {
-    if (fnTypeOfBinding(dc, env.get(c.name)) !== null) return 0;
     const d = dc.in.idx.fns.get(identName(c));
     if (d !== undefined) return d.typeParams.length;
     const b = BUILTIN_FUNCS.get(c.name);
@@ -1403,16 +1497,7 @@ export const memberTyOf = (dc: DeclCheckCtx, bt0: TypeExpr | null, name: string)
   if (bm !== undefined && bm.sig.params.length <= 1 && bm.sig.ret !== null) {
     return coreToTypeExpr(bm.sig.ret, [], [], bt.span);
   }
-  const st = dc.in.idx.structs.get(tname);
-  const f = st?.members.find((m) => m.kind === "FieldDecl" && m.name === name);
-  if (f === undefined || f.kind !== "FieldDecl") return null;
-  const ft = expandTypeAlias(dc, f.type);
-  // S2.1b-3 复验 B6：泛型字段按实参替换（`Gb<bool>.v` → `bool`）
-  const targs = bt.segArgs[bt.segArgs.length - 1] ?? [];
-  if (ft !== null && st!.typeParams.length > 0 && targs.length === st!.typeParams.length) {
-    return substTypeParams(ft, st!.typeParams, [...targs], assocTraitLookup(dc.in.idx));
-  }
-  return ft;
+  return fieldDeclTyOf(dc, bt0, name);
 };
 
 /** 被调名解析为类型名（类型名不在值命名空间，`u64(x)`/`Vec(x)` 不是合法调用形态）——类型构造写 `T { v }`，转换写 `.as<T>()` */
@@ -1422,19 +1507,20 @@ export const typeNameCallee = (dc: DeclCheckCtx, name: string): boolean =>
   dc.in.idx.structs.has(name) || dc.in.idx.enums.has(name) || dc.in.idx.traits.has(name) ||
   dc.in.idx.typeSets.has(name) || dc.in.idx.errors.has(name);
 
-/** 被调者解析到用户声明（个数检查只查用户签名，内建变参由注册表负责）。 */
+/** 被调者解析到用户声明或任意非空函数值（设计卡 D305 + D299：所有非空 TypeFn 被调无论语法形状一律走 E0346 实参个数校验）。 */
 export function userCallee(dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): boolean {
   const c = e.callee;
-    if (c.kind === "IdentExpr") {
-    if (env.has(c.name)) return fnTypeOfBinding(dc, env.get(c.name)) !== null;
+  if (resolveCalleeFnValue(dc, c, env).kind === "callable") return true;
+  if (c.kind === "IdentExpr") {
+    if (env.has(c.name)) return false;
     return dc.in.idx.fns.has(identName(c));
-    }
-    if (c.kind !== "FieldExpr") return false;
+  }
+  if (c.kind !== "FieldExpr") return false;
   // 关联路径：用户类型与内建类型（内建签名来自 next/10 注册表，同样定长）
-    if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) return true;
+  if (c.target.kind === "IdentExpr" && !env.has(c.target.name)) return true;
   let rt = synth(dc, c.target, env);
   if (rt?.kind === "TypeRef") rt = rt.inner;
-    if (rt?.kind === "TypeNullable") rt = rt.inner;
+  if (rt?.kind === "TypeNullable") rt = rt.inner;
   if (rt?.kind === "TypeDyn") return true;
   return rt !== null && rt !== undefined;
 }

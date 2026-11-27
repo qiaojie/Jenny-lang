@@ -1,0 +1,18 @@
+// case: E0346-N18
+// spec: core/01 §1.4（台账 D305）：方法返回闭包 h.get_f()() 少传实参报 E0346
+// expect: E0346
+// mode: run
+// milestone: M3
+
+struct Fac { k: i64 }
+impl Fac {
+  fn get_f(self) -> heap fn(i64) -> i64 {
+    val k: i64 = self.k
+    return new heap fn[copy k](x: i64) -> i64 { return x + k }
+  }
+}
+
+fn bad() -> i64 {
+  val h: Fac = Fac { k: 1 }
+  return h.get_f()()
+}

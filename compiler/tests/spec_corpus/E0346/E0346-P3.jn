@@ -1,0 +1,26 @@
+// case: E0346-P3
+// spec: core/01 §1.4（台账 D305 正例）：下标、调用结果、方法返回闭包与括号函数值实参个数匹配时零诊断且运行正确
+// expect: -
+// mode: run
+// milestone: M3
+
+struct Fac { k: i64 }
+impl Fac {
+  fn get_f(self) -> heap fn(i64) -> i64 {
+    val k: i64 = self.k
+    return new heap fn[copy k](x: i64) -> i64 { return x + k }
+  }
+}
+
+fn mk(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+
+fn main() -> i64 {
+  val a: [1]heap fn(i64) -> i64 = [mk(10)]
+  val h: Fac = Fac { k: 20 }
+  val f: heap fn(i64) -> i64 = mk(30)
+  val r: i64 = a[0](1) + mk(5)(2) + h.get_f()(3) + (f)(4)
+  assert(r == 75)
+  return r
+}

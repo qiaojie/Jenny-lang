@@ -1,0 +1,11 @@
+// case: E0345-N390
+// spec: core/01 §1.4（SOP §4.3 同触点连带修复，p4a）：语句位调用非函数结构体字段 h.x(4) 报 E0345，不得触发 TyCoverageError
+// expect: E0345
+// mode: run
+// milestone: M3
+
+struct H { x: i64 }
+
+fn bad(h: H) -> void {
+  h.x(4)
+}
