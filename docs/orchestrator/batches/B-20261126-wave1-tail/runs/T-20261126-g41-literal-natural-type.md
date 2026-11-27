@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：d197f24a
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：1f60a813
+- 当前阶段：MERGED（已并入 develop）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 3h40m（Agent 2h52m + 测试 47m54s）；消耗：agy 3.26M · claude 34.15M ($17.19)
 
 ## 状态迁移
@@ -35,6 +35,7 @@
 | 2026-11-27 16:58:07 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q5.md |
 | 2026-11-27 17:07:51 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q5：选 A，续跑（→ ACCEPTING）；全部健全性问题已清零，R1为0命中边缘误拒，登记台账后立即收口 |
 | 2026-11-27 17:17:45 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261126-g41-literal-natural-type |
+| 2026-11-27 17:18:17 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
