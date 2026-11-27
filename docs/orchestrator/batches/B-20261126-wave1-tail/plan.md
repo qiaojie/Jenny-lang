@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -42,7 +42,7 @@
 | P17 | T-20261126-g41-literal-natural-type | 定位并证实主控 fuzz 种子 311762008 报出的 2 处内存健全性缺陷（Arena 切片守卫重绑定 DOUBL：主控在验收提交 267bf30a 上用 | 高 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 | P18 | T-20261126-g41-literal-natural-type | 【流程摩擦·claude-acceptance·独立验收与对齐基准】Acceptance prompt, temporary copy for withdraw | 低 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 | P19 | T-20261126-g41-literal-natural-type | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：F1 is a clear root cause inside this task's new | 低 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
-| P20 | T-20261126-g41-literal-natural-type | Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al：Task T-20261126-g41 | 高 | 待处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
+| P20 | T-20261126-g41-literal-natural-type | Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al：Task T-20261126-g41 | 高 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -349,6 +349,12 @@
 - **做了什么**：按你 Q3 选 A 的决定，我先在任务日志写清了来源感知兜底合并和失败报错归责的结构说明，再把 S1、S2 和 C1 一次性从根上修掉了。核心改进是让兜底合并带上每个分量来自字面量还是已定型值的标记，这样已定型的 i64 绝不会被静默并成 f64（S2），同时用同一套机制自然吸收了上一轮的 F1 和 F2；再把比较和容器里绕过兼容检查的壳臂和容器元素统一收口回完整兼容检查，并在合并失败时明确报 E0345（同时关掉 S1 和 C1 崩溃）。新补了 12 条单分支反例并把 H10 到 H12、H06、H07 全部跑通，提交态 41/41 回归、309/309 目录、6 刀撤回变异和 preflight 全绿，现在可以重新交独立验收了。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m31s · 测试耗时 0s · Token 257.5k（in 172.4k / out 85.1k / think 40.0k / cache 12.49M） · 5 轮
 - **相关产出**：提交 `758a7d2a` · [docs/log/tasks/T-20261126-g41-literal-natural-type.md](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [docs/handoff/T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)
+
+#### 步骤 15：主控预检与全量回归（2026-11-27 13:45:55 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-g41-literal-natural-type。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m
+- **相关产出**：提交 `994ac177`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -400,8 +406,8 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h43m（Agent 2h19m + 测试 23m35s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h46m（Agent 2h19m + 测试 26m35s）
 - **累计 Token 与费用**：agy 2.52M · claude 17.64M ($8.73)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
 - **需你留意的任务事项（共 12 项）**：

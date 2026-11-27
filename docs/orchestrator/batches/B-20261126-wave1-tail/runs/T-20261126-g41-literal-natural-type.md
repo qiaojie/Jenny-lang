@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：f9c84d10
-- 当前阶段：PREFLIGHT（主控预检）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h43m（Agent 2h19m + 测试 23m35s）；消耗：agy 2.52M · claude 17.64M ($8.73)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：994ac177
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h46m（Agent 2h19m + 测试 26m35s）；消耗：agy 2.52M · claude 17.64M ($8.73)
 
 ## 状态迁移
 
@@ -27,6 +27,7 @@
 | 2026-11-27 13:05:47 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q3.md |
 | 2026-11-27 13:24:20 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING） |
 | 2026-11-27 13:42:52 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 758a7d2a |
+| 2026-11-27 13:45:55 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-g41-literal-natural-type |
 
 ## 主控实测
 
