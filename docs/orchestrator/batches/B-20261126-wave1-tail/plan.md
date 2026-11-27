@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -38,7 +38,8 @@
 | P13 | T-20261126-g41-literal-natural-type | 第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12 ：G-41 要把字面量统一成“先按约束求 | 中 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 | P14 | T-20261126-g41-literal-natural-type | 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt requires running the related  | 低 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 | P15 | T-20261126-g41-literal-natural-type | 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt says to rerun *-sync for gene | 低 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
-| P16 | T-20261126-g41-literal-natural-type | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 311762008 的差分模糊在导出副本上发现健全性缺陷：内存 2 / 类型 0。请先定 | 高 | 待处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
+| P16 | T-20261126-g41-literal-natural-type | 主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）：主控新种子 311762008 的差分模糊在导出副本上发现健全性缺陷：内存 2 / 类型 0。请先定 | 高 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
+| P17 | T-20261126-g41-literal-natural-type | 定位并证实主控 fuzz 种子 311762008 报出的 2 处内存健全性缺陷（Arena 切片守卫重绑定 DOUBL：主控在验收提交 267bf30a 上用 | 高 | 待处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -55,6 +56,7 @@
 | Q05 | T-20261126-p29-tuple-step1 | 预测外影响：impact_scan 出现预测清单之外的变化 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q4.md](decisions/T-20261126-p29-tuple-step1_Q4.md) |
 | Q06 | T-20261126-p29-tuple-step1 | 返工上限：P-29 第一步核对合格：撤回变异 4 刀全部转红，40 个留出探针全部按预期，主控门禁 41/41，fuzz 0/0。 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q5.md](decisions/T-20261126-p29-tuple-step1_Q5.md) |
 | Q07 | T-20261126-g41-literal-natural-type | 预测外影响：第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12  | 已拍板 | 选 A | [decisions/T-20261126-g41-literal-natural-type_Q1.md](decisions/T-20261126-g41-literal-natural-type_Q1.md) |
+| Q08 | T-20261126-g41-literal-natural-type | 健全性红线：定位并证实主控 fuzz 种子 311762008 报出的 2 处内存健全性缺陷（Arena 切片守卫重绑定 DOUBL | 待拍板 | — | [decisions/T-20261126-g41-literal-natural-type_Q2.md](decisions/T-20261126-g41-literal-natural-type_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -295,6 +297,12 @@
 - **做了什么**：This step only brought in the latest develop and resolved its conflicts. No acceptance verdict was given here. Three of the conflicts were generated grammar files that differed only in the spec fingerprint line; I rebuilt them from the merged spec instead of editing them by hand. The fourth was the spec gap ledger: G-41 keeps this task's "implemented, awaiting acceptance" progress, and G-42 through G-44 take the newer versions from develop, so no numbers collide. All four consistency checks, the type check and the default regression run pass. The full regression, catalog, fuzz and the formal acceptance come next. The user's Q1 ruling (option A: change these spots to follow the spec, accepting that some programs that pass today may change behavior) has been read and will be checked during formal acceptance.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m6s · 测试耗时 0s · Token 622.2k（in 26 / out 4.5k / think 588 / cache 562.5k） · $0.64 · 14 轮
 - **相关产出**：提交 `267bf30a`
+
+#### 步骤 7：返工修改（第 1 轮）（待用户裁定）（2026-11-27 12:04:22 +09:00）
+
+- **做了什么**：主控用新种子 311762008 跑出的 2 个内存健全性缺陷我都已经在原基线 origin/develop 上一模一样复现出来了，和本单 G-41（数值字面量自然型）完全没有关系：一个是 Arena 可写切片守卫在视图重绑定时被 jrt 的 copy 原样浅拷了一份，导致同一守卫被析构两次；另一个是数组下标取出的函数值 a[0]() 少传实参时，检查器里的 userCallee 把非标识符/字段的被调全跳过了，漏报了实参个数错误 E0346。之所以本分支踩到而原基线没踩到，只是因为本单多了 16 条新语料、让同一个随机种子恰好抽中了这两条原本没动过的旧语料。按“不同根因的既有问题不硬打补丁、交用户裁定”的纪律，请你决定是直接另登台账并放行 G-41 验收（推荐 A），还是授权本单顺带一起修（B），或者先暂停等修完基线再续（C）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m51s · 测试耗时 0s · Token 90.4k（in 73.1k / out 17.3k / think 8.8k / cache 2.65M） · 3 轮
+- **相关产出**：[docs/log/tasks/T-20261126-g41-literal-natural-type.md](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [docs/handoff/T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -346,9 +354,9 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h29m（Agent 1h20m + 测试 8m52s）
-- **累计 Token 与费用**：agy 1.98M · claude 1.33M ($1.64)
+- **结论**：当前等待你拍板（健全性红线：定位并证实主控 fuzz 种子 311762008 报出的 2 处内存健全性缺陷（Arena 切片守卫重绑定 DOUBL）。
+- **总耗时拆解**：总 1h34m（Agent 1h25m + 测试 8m52s）
+- **累计 Token 与费用**：agy 2.07M · claude 1.33M ($1.64)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
 - **需你留意的任务事项（共 7 项）**：
   - 全仓 impact_scan 补录 1 支历史探针 docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn（(1, 2).eq((1, 2))，基线报 E0348，按设计卡 §2.2 #5 方法接收者收口至 resolveExprType 后合法接受；第 0 步仅按 E0312/TyCoverageError 筛选未预命中，已补入 impact-predict 并单列告知）。
