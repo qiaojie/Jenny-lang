@@ -1,0 +1,24 @@
+# 形式化验证线已知问题与滞后台账（`formal/`）
+
+> **定位：** 记录 `formal/` 形式化模型缺陷与 `formal_lags` 待追同步项（编号前缀 `FMxx`），由 [`compiler/tools/formal_diff.ts`](../../compiler/tools/formal_diff.ts)（`FC-8`）与 [`tools/preflight.ts`](../../tools/preflight.ts) 第 7 项联合守卫。
+> **治理规则：** 遵循 [`formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md) §3.3 三向分诊协议与 [`docs/ledger/README.md`](./README.md) §2 卡片模式维护铁律（状态轨迹只许追加，波次出口前 `formal_lags` 须清零或逐条经用户批准延期）。
+
+## 总览
+
+| ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
+| :-- | :-- | :-- | :-- | :-: | :-: | :-- |
+| [**FM01**](#fm01) | `handle`/`handle(own)`/`borrow`/`borrow(mut)` 套 `dyn`/`fn` 在 Lean 侧按书面矩阵报 `E0304`，待 `D126` ① 规范回填后同步改为 `E0203` | `A1` 第 0 步核对（`T-20261127-formal-a1-f1-oracle`） | `formal/JennyCore/Predicates.lean` | 🟡 Minor | 开放 | 随 `D126` ① 规范回填单同步 |
+
+## 条目详情
+
+### FM01
+
+> **`handle` / `handle(own)` / `borrow` / `borrow(mut)` 套 `dyn P` / `fn` 在 Lean 侧保持现行书面 `next/00 §1.7.1` 的 `E0304`，与编译器 `E0203` 暂差（关联 `D126` ①）**
+
+- **来源**：`T-20261127-formal-a1-f1-oracle` 第 0 步对账与核对补充第 8 条（2026-11-28）
+- **归属**：`formal/JennyCore/Predicates.lean`（`cell` / `ForbiddenAt` 的 `dyn`/`fn` 行）与 `compiler/tools/formal_diff.gaps.json`
+- **现象**：用户已于 2026-11-17 在 [`compiler.md#d126`](./compiler.md#d126) ① 拍板将 `handle`/`handle(own)`/`borrow`/`borrow(mut)` × `dyn P` / `fn` 的矩阵诊断码由 `E0304` 改为 `E0203`（不改编译器），但 `docs/design/specs/next/00_syntax_and_control_flow.md` §1.7.1 现行书面文本尚未回填。按铁律 1（书面规范仍是真值源），`Predicates.lean` 暂保持与书面文本一致（报 `E0304`），在 `formal_diff.gaps.json` 中以 `direction: "formal_lags"`、`owner: "FM01"` 冻结编译器当前实测 `["E0203"]`。
+- **复现**：`cd compiler && node tools/formal_diff.ts --no-formal-lags`（列出 8 格 `FM01` 条目：`{handle, handle(own), borrow, borrow(mut)} × {dyn P, fn(i64) -> void}`）
+- **修法 / 关闭条件**：`D126` ① 规范回填并 `spec-sync` 之后，同批改 `formal/JennyCore/Predicates.lean`（将上述 8 格由 `E0304` 同步改为 `E0203`）、重新导出 `formal/vectors/f1_predicates.json`，并删掉 `compiler/tools/formal_diff.gaps.json` 中对应的 8 条 `FM01` 豁免。
+- **状态轨迹**：
+  - 开放（2026-11-28，`T-20261127-formal-a1-f1-oracle` 新建；等待 `D126` ① 规范回填后同批同步清零）

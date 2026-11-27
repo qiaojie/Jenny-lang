@@ -1,0 +1,214 @@
+{
+  "gaps": [
+    {
+      "caseId": "mat.opt.gcWeak",
+      "direction": "compiler_lags",
+      "owner": "S2.4",
+      "observed": [],
+      "reason": "S2.4-0 Q5 规定 gc(weak)? T 源码报 E0353，编译器待 S2.4 GC 切片落地"
+    },
+    {
+      "caseId": "mat.alias.opt.gcWeak",
+      "direction": "compiler_lags",
+      "owner": "S2.4",
+      "observed": [],
+      "reason": "S2.4-0 Q5 规定非泛型别名展开后的 gc(weak)? 源码报 E0353，编译器待 S2.4 GC 切片落地"
+    },
+    {
+      "caseId": "mat.gcWeak.dyn",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext gc(weak) dyn P 在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.gcWeak.fn",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext gc(weak) fn 在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.opt.shared.mutex",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext (shared(mutex) T)? 外层可空在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.opt.sharedWeak",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext (shared(weak) T)? 外层可空在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.inst.opt.shared.mutex",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext AliasOpt<shared(mutex) i64> 外层可空代入在 --allow-vnext 下尚未拦截 E0305"
+    },
+    {
+      "caseId": "mat.shared.mutex.vec.borrow",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext shared(mutex) Vec<borrow i64> 跨线程载荷 Send 校验 E0704 随阶段 3 并发切片落地"
+    },
+    {
+      "caseId": "mat.shared.mutex.str",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext shared(mutex) str 视图载荷 E0704 随阶段 3 并发切片落地"
+    },
+    {
+      "caseId": "mat.shared.mutex.dyn",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext shared(mutex) dyn P 在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.shared.mutex.fn",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext shared(mutex) fn 在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.shared.atomic.string",
+      "direction": "compiler_lags",
+      "owner": "D95",
+      "observed": [],
+      "reason": "D95：shared(atomic) 非标量载荷限制（gapAtomicScalar）待阶段 3（next/02）拍板诊断码并实现"
+    },
+    {
+      "caseId": "mat.sharedWeak.str",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext shared(weak) str 视图载荷 E0704 随阶段 3 并发切片落地"
+    },
+    {
+      "caseId": "mat.sharedWeak.dyn",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext shared(weak) dyn P 在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.raw.str",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext raw str 视图内层 E0203 随阶段 4（next/06）落地"
+    },
+    {
+      "caseId": "mat.raw.dyn",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：vNext raw dyn P 在 --allow-vnext 下尚未拦截 E0304"
+    },
+    {
+      "caseId": "mat.raw.fn",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：raw fn（stage4Raw）待阶段 4（next/06）定稿"
+    },
+    {
+      "caseId": "mat.raw.opt.i64",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：raw (i64?)（stage4Raw）待阶段 4（next/06）定稿"
+    },
+    {
+      "caseId": "mat.raw.vec",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：raw Vec<i64>（stage4Raw）待阶段 4（next/06）定稿"
+    },
+    {
+      "caseId": "mat.raw.string",
+      "direction": "compiler_lags",
+      "owner": "D126",
+      "observed": [],
+      "reason": "D126 ②：raw String（stage4Raw）待阶段 4（next/06）定稿"
+    },
+    {
+      "caseId": "mat.handle.dyn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.handle.fn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.handleOwn.dyn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.handleOwn.fn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.handleOwnOpt.dyn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.handleOwnOpt.fn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.borrow.dyn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.borrow.fn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.borrowMut.dyn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    },
+    {
+      "caseId": "mat.borrowMut.fn",
+      "direction": "formal_lags",
+      "owner": "FM01",
+      "observed": ["E0203"],
+      "reason": "FM01：Lean 仍按现行成文 next/00 §1.7.1 报 E0304；待 D126 ① 规范回填为 E0203 并 spec-sync 后同批改 Lean 并删豁免"
+    }
+  ]
+}

@@ -56,7 +56,7 @@ private def checkNeg
                 IO.println s!"[FAIL] {name}: raw Core unexpectedly succeeded without fault!"
                 return false
 
-def main : IO Unit := do
+def runDefaultSuite : IO Unit := do
   IO.println "========================================================================"
   IO.println "  Jenny Core Memory Model — Lean 4 Formal Verification Prototype Suite  "
   IO.println "========================================================================"
@@ -161,3 +161,16 @@ def main : IO Unit := do
   else
     IO.println "VERIFICATION SUITE FAILED!"
     IO.Process.exit 1
+
+def main (args : List String) : IO Unit := do
+  match args with
+  | [] => runDefaultSuite
+  | ["--dump-f1-vectors"] =>
+      match dumpF1VectorsJson with
+      | .ok json => IO.println json
+      | .error msg =>
+          IO.eprintln s!"[jenny_proto] ERROR: {msg}"
+          IO.Process.exit 1
+  | _ =>
+      IO.eprintln s!"[jenny_proto] 用法错误：未知参数 {args}（仅支持无参数或 --dump-f1-vectors）"
+      IO.Process.exit 1

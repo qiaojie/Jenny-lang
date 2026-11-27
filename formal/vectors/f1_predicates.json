@@ -1,0 +1,4353 @@
+{
+  "schemaVersion": 1,
+  "source": "formal/JennyCore/Predicates.lean",
+  "predicateCases": [
+    {
+      "id": "pred.scalar.i64",
+      "sty": "JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)",
+      "jennyType": "i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.scalar.bool",
+      "sty": "JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.bool)",
+      "jennyType": "bool",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.scalar.char",
+      "sty": "JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.char)",
+      "jennyType": "char",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.lit",
+      "sty": "JennyCore.Predicates.STy.lit",
+      "jennyType": "literal",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.unit",
+      "sty": "JennyCore.Predicates.STy.unit",
+      "jennyType": "void",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.str",
+      "sty": "JennyCore.Predicates.STy.str",
+      "jennyType": "str",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.string",
+      "sty": "JennyCore.Predicates.STy.string",
+      "jennyType": "String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.slice.i64",
+      "sty": "JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "[]i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.slice.string",
+      "sty": "JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.string)",
+      "jennyType": "[]String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.slice.borrow",
+      "sty": "JennyCore.Predicates.STy.slice\n  (JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "[](borrow i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.dyn",
+      "sty": "JennyCore.Predicates.STy.dyn",
+      "jennyType": "dyn P",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.fn",
+      "sty": "JennyCore.Predicates.STy.fnTy",
+      "jennyType": "fn(i64) -> i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.fiber",
+      "sty": "JennyCore.Predicates.STy.fiber",
+      "jennyType": "Fiber",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.bumpArena",
+      "sty": "JennyCore.Predicates.STy.bumpArena",
+      "jennyType": "BumpArena",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.arenaStr",
+      "sty": "JennyCore.Predicates.STy.arenaStr",
+      "jennyType": "arena str",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.heap.i64",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "heap i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.heap.string",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.string)",
+      "jennyType": "heap String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.heapOpt.i64",
+      "sty": "JennyCore.Predicates.STy.heapOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "heap? i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.heap.handle",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.struct\n    []\n    (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))))",
+      "jennyType": "heap PlainS<handle i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.heap.gc",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.struct\n    []\n    (JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))))",
+      "jennyType": "heap PlainS<gc i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.heapDyn",
+      "sty": "JennyCore.Predicates.STy.heapDyn",
+      "jennyType": "heap dyn P",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.heapFn",
+      "sty": "JennyCore.Predicates.STy.heapFn",
+      "jennyType": "heap fn(i64) -> i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.gc.i64",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "gc i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.gcOpt.i64",
+      "sty": "JennyCore.Predicates.STy.gcOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "gc? i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.gcWeak.i64",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "gc(weak) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.gcDyn",
+      "sty": "JennyCore.Predicates.STy.gcDyn",
+      "jennyType": "gc dyn P",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.gcFn",
+      "sty": "JennyCore.Predicates.STy.gcFn",
+      "jennyType": "gc fn(i64) -> i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.handle.i64",
+      "sty": "JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "handle i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.handleOwn.i64",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "handle(own) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.handleOwnOpt.i64",
+      "sty": "JennyCore.Predicates.STy.handleOwnOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "handle(own)? i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.handleOwn.string",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.string)",
+      "jennyType": "handle(own) String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.borrow.i64",
+      "sty": "JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "borrow i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.borrowMut.i64",
+      "sty": "JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "borrow(mut) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.arena.i64",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "arena i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.arenaMut.i64",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "arena(mut) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.arena.slice.i64",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena []i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.raw.i64",
+      "sty": "JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "raw i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.shared.readonly.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.readonly)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(readonly) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.shared.rwlock.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.rwlock)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(rwlock) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.shared.mutex.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(mutex) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.shared.atomic.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.atomic)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(atomic) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.shared.atomic.bool",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.atomic)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.bool))",
+      "jennyType": "shared(atomic) bool",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.sharedWeak.readonly.i64",
+      "sty": "JennyCore.Predicates.STy.sharedWeak\n  (JennyCore.Predicates.SharedMode.readonly)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(weak) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.shared.mutex.string",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.mutex) (JennyCore.Predicates.STy.string)",
+      "jennyType": "shared(mutex) String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.vec.i64",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "Vec<i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.vec.string",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.string)",
+      "jennyType": "Vec<String>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.vec.handle",
+      "sty": "JennyCore.Predicates.STy.vec\n  (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "Vec<handle i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.vec.gc",
+      "sty": "JennyCore.Predicates.STy.vec\n  (JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "Vec<gc i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.array.i64",
+      "sty": "JennyCore.Predicates.STy.array (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "[2]i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.array.str",
+      "sty": "JennyCore.Predicates.STy.array (JennyCore.Predicates.STy.str)",
+      "jennyType": "[2]str",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.array.string",
+      "sty": "JennyCore.Predicates.STy.array (JennyCore.Predicates.STy.string)",
+      "jennyType": "[2]String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.array.heap",
+      "sty": "JennyCore.Predicates.STy.array\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "[2](heap i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.opt.i64",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "i64?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.opt.str",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.str)",
+      "jennyType": "str?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.opt.string",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.string)",
+      "jennyType": "String?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.opt.opt.i64",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(i64?)?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.opt.heapDyn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.heapDyn)",
+      "jennyType": "(heap dyn P)?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.opt.gcFn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.gcFn)",
+      "jennyType": "(gc fn(i64) -> i64)?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.prod.i64.bool",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.bool))",
+      "jennyType": "(i64, bool)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.prod.i64.str",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n  (JennyCore.Predicates.STy.str)",
+      "jennyType": "(i64, str)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.prod.string.str",
+      "sty": "JennyCore.Predicates.STy.prod (JennyCore.Predicates.STy.string) (JennyCore.Predicates.STy.str)",
+      "jennyType": "(String, str)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.prod.heap.string",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))\n  (JennyCore.Predicates.STy.string)",
+      "jennyType": "(heap i64, String)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.prod.heap.str",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))\n  (JennyCore.Predicates.STy.str)",
+      "jennyType": "(heap i64, str)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.prod.handle.gcWeak",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))\n  (JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(handle i64, gc(weak) i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.prod.i64.unit",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n  (JennyCore.Predicates.STy.unit)",
+      "jennyType": "(i64, void)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.result.i64.err",
+      "sty": "JennyCore.Predicates.STy.result\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n  (JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "i64 ! Err",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.result.str.err",
+      "sty": "JennyCore.Predicates.STy.result\n  (JennyCore.Predicates.STy.str)\n  (JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "str ! Err",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.result.string.err",
+      "sty": "JennyCore.Predicates.STy.result\n  (JennyCore.Predicates.STy.string)\n  (JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "String ! Err",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.result.heap.err",
+      "sty": "JennyCore.Predicates.STy.result\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))\n  (JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap i64 ! Err",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.struct.plain2",
+      "sty": "JennyCore.Predicates.STy.struct\n  []\n  (JennyCore.Predicates.STy.prod\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.bool)))",
+      "jennyType": "Plain2",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.struct.viewS",
+      "sty": "JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str)",
+      "jennyType": "ViewS",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.struct.plain.handle",
+      "sty": "JennyCore.Predicates.STy.struct\n  []\n  (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "PlainS<handle i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.struct.plain.string",
+      "sty": "JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.string)",
+      "jennyType": "PlainS<String>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.struct.drop.i64",
+      "sty": "JennyCore.Predicates.STy.struct\n  [JennyCore.Predicates.Effect.io]\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "DropS<i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.struct.drop.string",
+      "sty": "JennyCore.Predicates.STy.struct [JennyCore.Predicates.Effect.io] (JennyCore.Predicates.STy.string)",
+      "jennyType": "DropS<String>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.enum.plain.i64",
+      "sty": "JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "PlainE<i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.enum.plain.str",
+      "sty": "JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.str)",
+      "jennyType": "PlainE<str>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.enum.drop.i64",
+      "sty": "JennyCore.Predicates.STy.enum\n  [JennyCore.Predicates.Effect.io]\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "DropE<i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.alias.i64",
+      "sty": "JennyCore.Predicates.STy.alias0 4",
+      "jennyType": "AliasI64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.alias.handle",
+      "sty": "JennyCore.Predicates.STy.alias0 0",
+      "jennyType": "AliasHandle",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.alias.arena",
+      "sty": "JennyCore.Predicates.STy.alias0 2",
+      "jennyType": "AliasArena",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.alias.gcWeak",
+      "sty": "JennyCore.Predicates.STy.alias0 3",
+      "jennyType": "AliasGcWeak",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.alias1.wrap.i64",
+      "sty": "JennyCore.Predicates.STy.alias1 0 (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "AliasWrap<i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.alias1.heap.string",
+      "sty": "JennyCore.Predicates.STy.alias1 1 (JennyCore.Predicates.STy.string)",
+      "jennyType": "AliasHeap<String>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.alias1.opt.i64",
+      "sty": "JennyCore.Predicates.STy.alias1 2 (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "AliasOpt<i64>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.bare",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.nonView",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: NonView"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.boxable",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: Boxable"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.param.trivialCopy",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: TrivialCopy"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.arenaStorable",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: ArenaStorable"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.boxableArena",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: Boxable + ArenaStorable"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.param.sharedValue",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: SharedValue"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.uniqueMove",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: UniqueMove"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.send",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: Send"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.sync",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: Sync"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.param.sendSync",
+      "sty": "JennyCore.Predicates.STy.param 0",
+      "jennyType": "T",
+      "typeParams": ["T: Send + Sync"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.opt.bare",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "T?",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.array.bare",
+      "sty": "JennyCore.Predicates.STy.array (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "[2]T",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.prod.bare.i64",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "(T, i64)",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.prod.bare.str",
+      "sty": "JennyCore.Predicates.STy.prod (JennyCore.Predicates.STy.param 0) (JennyCore.Predicates.STy.str)",
+      "jennyType": "(T, str)",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.prod.bare.heap",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(T, heap i64)",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.prod.bare.string",
+      "sty": "JennyCore.Predicates.STy.prod (JennyCore.Predicates.STy.param 0) (JennyCore.Predicates.STy.string)",
+      "jennyType": "(T, String)",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.prod.nonView.i64",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "(T, i64)",
+      "typeParams": ["T: NonView"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.prod.trivialCopy.i64",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "(T, i64)",
+      "typeParams": ["T: TrivialCopy"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.prod.arenaStorable.i64",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "(T, i64)",
+      "typeParams": ["T: ArenaStorable"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.prod.sharedValue.i64",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "(T, i64)",
+      "typeParams": ["T: SharedValue"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.prod.uniqueMove.i64",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "(T, i64)",
+      "typeParams": ["T: UniqueMove"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.struct.plain.bare",
+      "sty": "JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "PlainS<T>",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.struct.drop.bare",
+      "sty": "JennyCore.Predicates.STy.struct [JennyCore.Predicates.Effect.io] (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "DropS<T>",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.struct.plain.trivialCopy",
+      "sty": "JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "PlainS<T>",
+      "typeParams": ["T: TrivialCopy"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.vec.nonView",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "Vec<T>",
+      "typeParams": ["T: NonView"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.vec.send",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "Vec<T>",
+      "typeParams": ["T: Send"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.heap.boxable",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "heap T",
+      "typeParams": ["T: Boxable"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.heap.send",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "heap T",
+      "typeParams": ["T: Send"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.shared.mutex.send",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.mutex) (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "shared(mutex) T",
+      "typeParams": ["T: Send"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.shared.readonly.sendSync",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.readonly) (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "shared(readonly) T",
+      "typeParams": ["T: Send + Sync"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.result.bare.err",
+      "sty": "JennyCore.Predicates.STy.result\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "T ! Err",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.result.arena.err",
+      "sty": "JennyCore.Predicates.STy.result\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "T ! Err",
+      "typeParams": ["T: ArenaStorable"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "pred.open.twoParams.trivial.shared",
+      "sty": "JennyCore.Predicates.STy.prod (JennyCore.Predicates.STy.param 0) (JennyCore.Predicates.STy.param 1)",
+      "jennyType": "(T, U)",
+      "typeParams": ["T: TrivialCopy", "U: SharedValue"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "pred.open.twoParams.send.sync",
+      "sty": "JennyCore.Predicates.STy.prod (JennyCore.Predicates.STy.param 0) (JennyCore.Predicates.STy.param 1)",
+      "jennyType": "(T, U)",
+      "typeParams": ["T: Send", "U: Sync"],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    }
+  ],
+  "matrixCases": [
+    {
+      "id": "mat.opt.i64",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "i64?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "(dyn P)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302"]
+    },
+    {
+      "id": "mat.opt.opt",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(i64?)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.heap",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(heap i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.heapOpt",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.heapOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(heap? i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.heapDyn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.heapDyn)",
+      "jennyType": "(heap dyn P)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.heapFn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.heapFn)",
+      "jennyType": "(heap fn(i64) -> i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.gc",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(gc i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.gcOpt",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.gcOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(gc? i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.gcDyn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.gcDyn)",
+      "jennyType": "(gc dyn P)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.gcFn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.gcFn)",
+      "jennyType": "(gc fn(i64) -> i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.gcWeak",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(gc(weak) i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0353"]
+    },
+    {
+      "id": "mat.opt.handle",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(handle i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0301"]
+    },
+    {
+      "id": "mat.opt.handleOwn",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(handle(own) i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.handleOwnOpt",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.handleOwnOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(handle(own)? i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.borrow",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(borrow i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.opt.borrowMut",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(borrow(mut) i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.opt.arena",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(arena i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0331"]
+    },
+    {
+      "id": "mat.opt.arenaMut",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(arena(mut) i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0331"]
+    },
+    {
+      "id": "mat.opt.arenaStr",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.arenaStr)",
+      "jennyType": "(arena str)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0331"]
+    },
+    {
+      "id": "mat.opt.raw",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(raw i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.opt.shared.mutex",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.shared\n    (JennyCore.Predicates.SharedMode.mutex)\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(shared(mutex) i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.opt.sharedWeak",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.sharedWeak\n    (JennyCore.Predicates.SharedMode.readonly)\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(shared(weak) i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.alias.opt.handle",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.alias0 0)",
+      "jennyType": "AliasHandle?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0301"]
+    },
+    {
+      "id": "mat.alias.handleOpt.inner",
+      "sty": "JennyCore.Predicates.STy.alias0 1",
+      "jennyType": "AliasHandleOpt",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"],
+      "extraDecl": "pub type AliasHandleOpt = handle i64?"
+    },
+    {
+      "id": "mat.alias.opt.arena",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.alias0 2)",
+      "jennyType": "AliasArena?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0331"]
+    },
+    {
+      "id": "mat.alias.opt.gcWeak",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.alias0 3)",
+      "jennyType": "AliasGcWeak?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0353"]
+    },
+    {
+      "id": "mat.heap.i64",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "heap i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.heap.string",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.string)",
+      "jennyType": "heap String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.heap.vec",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.heap.str",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.str)",
+      "jennyType": "heap str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.heap.slice",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.heap.viewS",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "heap ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.heap.dyn",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "heap dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.heap.fn",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "heap fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.heap.ref.gc",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap (gc i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.heap.opt.i64",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.heap.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "heap ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.heapOpt.i64",
+      "sty": "JennyCore.Predicates.STy.heapOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "heap? i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.heapOpt.str",
+      "sty": "JennyCore.Predicates.STy.heapOpt (JennyCore.Predicates.STy.str)",
+      "jennyType": "heap? str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.heapOpt.ref.heap",
+      "sty": "JennyCore.Predicates.STy.heapOpt\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap? (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.heapOpt.opt.i64",
+      "sty": "JennyCore.Predicates.STy.heapOpt\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap? (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.heapOpt.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.heapOpt (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "heap? ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.gc.i64",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "gc i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gc.string",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.string)",
+      "jennyType": "gc String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gc.vec",
+      "sty": "JennyCore.Predicates.STy.gc\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gc.str",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.str)",
+      "jennyType": "gc str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.gc.dyn",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "gc dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gc.fn",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "gc fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gc.ref.heap",
+      "sty": "JennyCore.Predicates.STy.gc\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.gc.opt.i64",
+      "sty": "JennyCore.Predicates.STy.gc\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.gc.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "gc ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.gcOpt.i64",
+      "sty": "JennyCore.Predicates.STy.gcOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "gc? i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gcOpt.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.gcOpt (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "gc? ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.gcWeak.i64",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "gc(weak) i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gcWeak.string",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.string)",
+      "jennyType": "gc(weak) String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gcWeak.vec",
+      "sty": "JennyCore.Predicates.STy.gcWeak\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc(weak) Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.gcWeak.str",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.str)",
+      "jennyType": "gc(weak) str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.gcWeak.dyn",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "gc(weak) dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.gcWeak.fn",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "gc(weak) fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.gcWeak.ref.heap",
+      "sty": "JennyCore.Predicates.STy.gcWeak\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc(weak) (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.gcWeak.opt.i64",
+      "sty": "JennyCore.Predicates.STy.gcWeak\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc(weak) (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.gcWeak.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "gc(weak) ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.handle.i64",
+      "sty": "JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "handle i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.handle.vec",
+      "sty": "JennyCore.Predicates.STy.handle\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.handle.str",
+      "sty": "JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.str)",
+      "jennyType": "handle str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.handle.dyn",
+      "sty": "JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "handle dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handle.fn",
+      "sty": "JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "handle fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handle.ref.heap",
+      "sty": "JennyCore.Predicates.STy.handle\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handle.opt.i64",
+      "sty": "JennyCore.Predicates.STy.handle\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handle.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "handle ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.handleOwn.i64",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "handle(own) i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.handleOwn.vec",
+      "sty": "JennyCore.Predicates.STy.handleOwn\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle(own) Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.handleOwn.str",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.str)",
+      "jennyType": "handle(own) str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.handleOwn.dyn",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "handle(own) dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handleOwn.fn",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "handle(own) fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handleOwn.ref.heap",
+      "sty": "JennyCore.Predicates.STy.handleOwn\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle(own) (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handleOwn.opt.i64",
+      "sty": "JennyCore.Predicates.STy.handleOwn\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle(own) (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handleOwn.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "handle(own) ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.handleOwnOpt.i64",
+      "sty": "JennyCore.Predicates.STy.handleOwnOpt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "handle(own)? i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.handleOwnOpt.dyn",
+      "sty": "JennyCore.Predicates.STy.handleOwnOpt (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "handle(own)? dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handleOwnOpt.fn",
+      "sty": "JennyCore.Predicates.STy.handleOwnOpt (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "handle(own)? fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.handleOwnOpt.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.handleOwnOpt (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "handle(own)? ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.borrow.i64",
+      "sty": "JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "borrow i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.borrow.str",
+      "sty": "JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.str)",
+      "jennyType": "borrow str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.borrow.dyn",
+      "sty": "JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "borrow dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.borrow.fn",
+      "sty": "JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "borrow fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.borrow.ref.heap",
+      "sty": "JennyCore.Predicates.STy.borrow\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "borrow (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.borrow.opt.i64",
+      "sty": "JennyCore.Predicates.STy.borrow\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "borrow (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.borrow.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "borrow ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.borrowMut.i64",
+      "sty": "JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "borrow(mut) i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.borrowMut.str",
+      "sty": "JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.str)",
+      "jennyType": "borrow(mut) str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.borrowMut.dyn",
+      "sty": "JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "borrow(mut) dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.borrowMut.fn",
+      "sty": "JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "borrow(mut) fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.borrowMut.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "borrow(mut) ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.arena.i64",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "arena i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.arena.plain2",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.struct\n    []\n    (JennyCore.Predicates.STy.prod\n      (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n      (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.bool))))",
+      "jennyType": "arena Plain2",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.arena.str.ok",
+      "sty": "JennyCore.Predicates.STy.arenaStr",
+      "jennyType": "arena str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.arena.slice.i64",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.arena.slice.string",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.string))",
+      "jennyType": "arena []String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arena.slice.viewS",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str)))",
+      "jennyType": "arena []ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arena.viewS",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "arena ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arena.prod.view",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.prod\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n    (JennyCore.Predicates.STy.str))",
+      "jennyType": "arena (i64, str)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arena.string",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.string)",
+      "jennyType": "arena String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arena.vec",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arena.dropS",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.struct\n    [JennyCore.Predicates.Effect.io]\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena DropS<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arena.dyn",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "arena dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.arena.fn",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "arena fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.arena.ref.handle",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena (handle i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.arena.opt.i64",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.arena.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "arena ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302", "E0327"]
+    },
+    {
+      "id": "mat.arenaMut.i64",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "arena(mut) i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.arenaMut.str",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.str)",
+      "jennyType": "arena(mut) str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0323"]
+    },
+    {
+      "id": "mat.arenaMut.slice.i64",
+      "sty": "JennyCore.Predicates.STy.arenaMut\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena(mut) []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.arenaMut.slice.string",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.string))",
+      "jennyType": "arena(mut) []String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arenaMut.slice.viewS",
+      "sty": "JennyCore.Predicates.STy.arenaMut\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str)))",
+      "jennyType": "arena(mut) []ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arenaMut.viewS",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "arena(mut) ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arenaMut.prod.view",
+      "sty": "JennyCore.Predicates.STy.arenaMut\n  (JennyCore.Predicates.STy.prod\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n    (JennyCore.Predicates.STy.str))",
+      "jennyType": "arena(mut) (i64, str)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arenaMut.string",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.string)",
+      "jennyType": "arena(mut) String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arenaMut.vec",
+      "sty": "JennyCore.Predicates.STy.arenaMut\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena(mut) Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.arenaMut.dyn",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "arena(mut) dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.arenaMut.fn",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "arena(mut) fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.arenaMut.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "arena(mut) ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302", "E0327"]
+    },
+    {
+      "id": "mat.shared.mutex.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(mutex) i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.shared.mutex.string",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.mutex) (JennyCore.Predicates.STy.string)",
+      "jennyType": "shared(mutex) String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.shared.mutex.vec.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "shared(mutex) Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.shared.mutex.vec.borrow",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.vec\n    (JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))))",
+      "jennyType": "shared(mutex) Vec<borrow i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0704"]
+    },
+    {
+      "id": "mat.shared.mutex.str",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.mutex) (JennyCore.Predicates.STy.str)",
+      "jennyType": "shared(mutex) str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0704"]
+    },
+    {
+      "id": "mat.shared.mutex.dyn",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.mutex) (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "shared(mutex) dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.shared.mutex.fn",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.mutex) (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "shared(mutex) fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.shared.mutex.ref.heap",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "shared(mutex) (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.shared.mutex.opt.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "shared(mutex) (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.shared.mutex.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.mutex)\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "shared(mutex) ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302"]
+    },
+    {
+      "id": "mat.shared.atomic.i64",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.atomic)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(atomic) i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.shared.atomic.string",
+      "sty": "JennyCore.Predicates.STy.shared (JennyCore.Predicates.SharedMode.atomic) (JennyCore.Predicates.STy.string)",
+      "jennyType": "shared(atomic) String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["gapAtomicScalar"]
+    },
+    {
+      "id": "mat.shared.atomic.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.shared\n  (JennyCore.Predicates.SharedMode.atomic)\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "shared(atomic) ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302"]
+    },
+    {
+      "id": "mat.sharedWeak.i64",
+      "sty": "JennyCore.Predicates.STy.sharedWeak\n  (JennyCore.Predicates.SharedMode.readonly)\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "shared(weak) i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.sharedWeak.str",
+      "sty": "JennyCore.Predicates.STy.sharedWeak (JennyCore.Predicates.SharedMode.readonly) (JennyCore.Predicates.STy.str)",
+      "jennyType": "shared(weak) str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0704"]
+    },
+    {
+      "id": "mat.sharedWeak.dyn",
+      "sty": "JennyCore.Predicates.STy.sharedWeak (JennyCore.Predicates.SharedMode.readonly) (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "shared(weak) dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.sharedWeak.ref.heap",
+      "sty": "JennyCore.Predicates.STy.sharedWeak\n  (JennyCore.Predicates.SharedMode.readonly)\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "shared(weak) (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.sharedWeak.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.sharedWeak\n  (JennyCore.Predicates.SharedMode.readonly)\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "shared(weak) ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302"]
+    },
+    {
+      "id": "mat.raw.i64",
+      "sty": "JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "raw i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.raw.str",
+      "sty": "JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.str)",
+      "jennyType": "raw str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.raw.dyn",
+      "sty": "JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "raw dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.raw.fn",
+      "sty": "JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "raw fn(i64) -> i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["stage4Raw"]
+    },
+    {
+      "id": "mat.raw.ref.heap",
+      "sty": "JennyCore.Predicates.STy.raw\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "raw (heap i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.raw.opt.i64",
+      "sty": "JennyCore.Predicates.STy.raw\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "raw (i64?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["stage4Raw"]
+    },
+    {
+      "id": "mat.raw.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.dyn))",
+      "jennyType": "raw ((dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302"]
+    },
+    {
+      "id": "mat.raw.vec",
+      "sty": "JennyCore.Predicates.STy.raw\n  (JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "raw Vec<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["stage4Raw"]
+    },
+    {
+      "id": "mat.raw.string",
+      "sty": "JennyCore.Predicates.STy.raw (JennyCore.Predicates.STy.string)",
+      "jennyType": "raw String",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["stage4Raw"]
+    },
+    {
+      "id": "mat.inst.opt.dyn",
+      "sty": "JennyCore.Predicates.STy.alias1 2 (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "AliasOpt<dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.handle",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<handle i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.arena",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<arena i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.arenaMut",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<arena(mut) i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.arenaStr",
+      "sty": "JennyCore.Predicates.STy.alias1 2 (JennyCore.Predicates.STy.arenaStr)",
+      "jennyType": "AliasOpt<arena str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.gcWeak",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<gc(weak) i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.borrow",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<borrow i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.borrowMut",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<borrow(mut) i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.shared.mutex",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.shared\n    (JennyCore.Predicates.SharedMode.mutex)\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<shared(mutex) i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.opt.heapDyn",
+      "sty": "JennyCore.Predicates.STy.alias1 2 (JennyCore.Predicates.STy.heapDyn)",
+      "jennyType": "AliasOpt<heap dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.inst.opt.opt",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<i64?>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.inst.heap.str",
+      "sty": "JennyCore.Predicates.STy.alias1 1 (JennyCore.Predicates.STy.str)",
+      "jennyType": "AliasHeap<str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.heap.viewS",
+      "sty": "JennyCore.Predicates.STy.alias1 1 (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasHeap<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.heap.prod.view",
+      "sty": "JennyCore.Predicates.STy.alias1\n  1\n  (JennyCore.Predicates.STy.prod\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n    (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasHeap<(i64, str)>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.heap.slice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  1\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasHeap<[]i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.heap.ref.gc",
+      "sty": "JennyCore.Predicates.STy.alias1\n  1\n  (JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasHeap<gc i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.heap.opt",
+      "sty": "JennyCore.Predicates.STy.alias1\n  1\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasHeap<i64?>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.wrap.str",
+      "sty": "JennyCore.Predicates.STy.alias1 0 (JennyCore.Predicates.STy.str)",
+      "jennyType": "AliasWrap<str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.wrap.viewS",
+      "sty": "JennyCore.Predicates.STy.alias1 0 (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasWrap<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.wrap.ref.heap",
+      "sty": "JennyCore.Predicates.STy.alias1\n  0\n  (JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasWrap<heap i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.wrap.opt",
+      "sty": "JennyCore.Predicates.STy.alias1\n  0\n  (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasWrap<i64?>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arena1.str",
+      "sty": "JennyCore.Predicates.STy.alias1 3 (JennyCore.Predicates.STy.str)",
+      "jennyType": "AliasArena1<str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arena1.viewS",
+      "sty": "JennyCore.Predicates.STy.alias1 3 (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasArena1<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arena1.prod.view",
+      "sty": "JennyCore.Predicates.STy.alias1\n  3\n  (JennyCore.Predicates.STy.prod\n    (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n    (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasArena1<(i64, str)>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arena1.string",
+      "sty": "JennyCore.Predicates.STy.alias1 3 (JennyCore.Predicates.STy.string)",
+      "jennyType": "AliasArena1<String>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.inst.arena1.slice.i64",
+      "sty": "JennyCore.Predicates.STy.alias1\n  3\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasArena1<[]i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.inst.arena1.slice.string",
+      "sty": "JennyCore.Predicates.STy.alias1 3 (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.string))",
+      "jennyType": "AliasArena1<[]String>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.inst.arena1.dyn",
+      "sty": "JennyCore.Predicates.STy.alias1 3 (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "AliasArena1<dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arena1.fn",
+      "sty": "JennyCore.Predicates.STy.alias1 3 (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "AliasArena1<fn(i64) -> i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arenaMut1.str",
+      "sty": "JennyCore.Predicates.STy.alias1 4 (JennyCore.Predicates.STy.str)",
+      "jennyType": "AliasArenaMut1<str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arenaMut1.viewS",
+      "sty": "JennyCore.Predicates.STy.alias1 4 (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasArenaMut1<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.arenaMut1.slice.i64",
+      "sty": "JennyCore.Predicates.STy.alias1\n  4\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasArenaMut1<[]i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.inst.arenaMut1.slice.string",
+      "sty": "JennyCore.Predicates.STy.alias1 4 (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.string))",
+      "jennyType": "AliasArenaMut1<[]String>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.inst.arenaSlice1.i64",
+      "sty": "JennyCore.Predicates.STy.alias1 5 (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "AliasArenaSlice1<i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.inst.arenaSlice1.string",
+      "sty": "JennyCore.Predicates.STy.alias1 5 (JennyCore.Predicates.STy.string)",
+      "jennyType": "AliasArenaSlice1<String>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.inst.arenaSlice1.viewS",
+      "sty": "JennyCore.Predicates.STy.alias1 5 (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasArenaSlice1<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.inst.borrow1.str",
+      "sty": "JennyCore.Predicates.STy.alias1 6 (JennyCore.Predicates.STy.str)",
+      "jennyType": "AliasBorrow1<str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.borrow1.viewS",
+      "sty": "JennyCore.Predicates.STy.alias1 6 (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasBorrow1<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.borrow1.dyn",
+      "sty": "JennyCore.Predicates.STy.alias1 6 (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "AliasBorrow1<dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.borrow1.fn",
+      "sty": "JennyCore.Predicates.STy.alias1 6 (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "AliasBorrow1<fn(i64) -> i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.gcWeak1.str",
+      "sty": "JennyCore.Predicates.STy.alias1 7 (JennyCore.Predicates.STy.str)",
+      "jennyType": "AliasGcWeak1<str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.gcWeak1.viewS",
+      "sty": "JennyCore.Predicates.STy.alias1 7 (JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.str))",
+      "jennyType": "AliasGcWeak1<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.gcWeak1.dyn",
+      "sty": "JennyCore.Predicates.STy.alias1 7 (JennyCore.Predicates.STy.dyn)",
+      "jennyType": "AliasGcWeak1<dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.inst.gcWeak1.fn",
+      "sty": "JennyCore.Predicates.STy.alias1 7 (JennyCore.Predicates.STy.fnTy)",
+      "jennyType": "AliasGcWeak1<fn(i64) -> i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305"]
+    },
+    {
+      "id": "mat.vec.str.e0203",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.str)",
+      "jennyType": "Vec<str>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.vec.slice.e0203",
+      "sty": "JennyCore.Predicates.STy.vec\n  (JennyCore.Predicates.STy.slice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "Vec<[]i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.vec.bareParam.e0515",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "Vec<T>",
+      "typeParams": ["T"],
+      "phase": "source",
+      "expectedDiags": ["E0515"]
+    },
+    {
+      "id": "mat.vec.nonViewParam.ok",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "Vec<T>",
+      "typeParams": ["T: NonView"],
+      "phase": "source",
+      "expectedDiags": []
+    }
+  ]
+}
