@@ -1,0 +1,46 @@
+// case: E0345-P101
+// spec: next/00 §3.2（台账 D306，H14 stmt_1..3 转正例）：顶层表达式语句与块中间语句丢弃位的 if / match / catch / ?? 各臂异型均合法
+// expect: -
+// mode: run
+// milestone: M3
+
+error E { Boom }
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+fn fs() -> String { return "a" }
+fn fallible(ok: bool) -> i64 ! E {
+  if !ok { raise E.Boom }
+  return 7
+}
+
+fn stmt_shells(c: bool, k: i64, x: i64?) -> i64 {
+  if c {
+    fi()
+  } else {
+    fb()
+  }
+  match c {
+    true -> { fi() }
+    false -> { fb() }
+  }
+  match k {
+    0 -> { fi() }
+    _ -> { fs() }
+  }
+  fallible(c) catch _ { fb() }
+  x ?? fb()
+  val r: i64 = if c {
+    if c { fi() } else { fb() }
+    10
+  } else {
+    20
+  }
+  return r
+}
+
+fn main() -> i64 {
+  val a: i64 = stmt_shells(true, 0, null)
+  val b: i64 = stmt_shells(false, 1, 5)
+  assert(a == 10 && b == 20)
+  return a + b
+}

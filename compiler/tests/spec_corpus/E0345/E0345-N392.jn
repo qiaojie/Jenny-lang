@@ -1,0 +1,12 @@
+// case: E0345-N392
+// spec: core/01 §1.1、§1.4（台账 D306 对照反例，S1 保护）：H14 同一 if 异型写法放在无期望值位仍报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+
+fn bad(c: bool) -> bool {
+  return (if c { fi() } else { fb() }) == true
+}

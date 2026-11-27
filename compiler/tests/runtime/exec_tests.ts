@@ -4513,4 +4513,60 @@ fn d304_side_table_still_active() -> i64 ! ArenaError {
   assert.equal(run(ld, "d304_side_table_still_active").kind, "pass");
 });
 
+test("D306 控制流四壳正交核查清单（SOP §5 G2 ④ 32 格 + 异型丢弃/值位 + FC-8 复位边界）", () => {
+  const hdr = `
+error E { Boom }
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+fn fs() -> String { return "a" }
+fn fallible() -> i64 ! E { return 1 }
+`;
+  const shellOfPair = (sh: string, a: string, b: string): string => {
+    if (sh === "if") return `if c { ${a} } else { ${b} }`;
+    if (sh === "match") return `match c { true -> { ${a} } false -> { ${b} } }`;
+    if (sh === "catch") return `fallible() catch _ { ${b} }`;
+    return `x ?? ${b}`;
+  };
+  const posWrap = (pos: string, e: string): string => {
+    if (pos === "exp_val") return `fn t(c: bool, x: i64?) -> i64 {\n  val r: i64 = ${e}\n  return r\n}`;
+    if (pos === "unexp_val") return `fn t(c: bool, x: i64?) -> bool {\n  return (${e}) == 1\n}`;
+    if (pos === "top_discard") return `fn t(c: bool, x: i64?) -> i64 {\n  ${e}\n  return 0\n}`;
+    return `fn t(c: bool, d: bool, x: i64?) -> i64 {\n  if d { ${e} } else {}\n  return 0\n}`;
+  };
+  // 1) SOP §5 G2 ④ 32 格：4 壳 × 4 位置 × 2 来源（字面量异型 1/true vs 已定型异型 fi()/fb()）
+  for (const sh of ["if", "match", "catch", "??"]) {
+    for (const pos of ["exp_val", "unexp_val", "top_discard", "nested_discard"]) {
+      for (const [srcKind, a, b] of [
+        ["lit_mismatch", "1", "true"],
+        ["typed_mismatch", "fi()", "fb()"],
+        ["typed_str_mismatch", "fi()", "fs()"],
+        ["lit_same", "1", "2"],
+        ["typed_same", "fi()", "fi()"],
+      ] as const) {
+        const text = hdr + "\n" + posWrap(pos, shellOfPair(sh, a, b));
+        const cv = checkerVerdict({ id: `d306_${sh}_${pos}_${srcKind}`, corpus: "seed_10", knownGap: false, files: [{ name: "d306.jn", text }] });
+        const isDiscard = pos === "top_discard" || pos === "nested_discard";
+        const isMismatch = srcKind.includes("mismatch");
+        const shouldAccept = isDiscard || !isMismatch;
+        if (shouldAccept) {
+          assert.equal(cv.verdict, "accepted", `${sh}/${pos}/${srcKind} 应接受，实际：${cv.codes.join(",")}`);
+        } else {
+          assert.equal(cv.verdict, "rejected", `${sh}/${pos}/${srcKind} 应拒绝`);
+          assert.ok(cv.codes.some((c) => c.startsWith("E0345")), `${sh}/${pos}/${srcKind} 应报 E0345，实际：${cv.codes.join(",")}`);
+        }
+      }
+    }
+  }
+  // 2) FC-8 复位边界：丢弃位壳的条件 / 被测值 / 守卫内含异型值位壳必报 E0345
+  for (const [id, fnBody] of [
+    ["cond_reset", `fn t(d: bool) -> void { if (if d { fi() } else { fb() }) == 1 { fi() } else { fb() } }`],
+    ["scrutinee_reset", `fn t(d: bool) -> void { match (if d { fi() } else { fb() }) { _ -> { fi() } } }`],
+    ["guard_reset", `fn t(x: i64, d: bool) -> void { match x { _ if (if d { fi() } else { fb() }) == 1 -> { fi() } _ -> { fb() } } }`],
+  ] as const) {
+    const cv = checkerVerdict({ id: `d306_fc8_${id}`, corpus: "seed_10", knownGap: false, files: [{ name: `${id}.jn`, text: hdr + "\n" + fnBody }] });
+    assert.equal(cv.verdict, "rejected", `FC-8 ${id} 应拒绝`);
+    assert.ok(cv.codes.some((c) => c.startsWith("E0345")), `FC-8 ${id} 应报 E0345，实际：${cv.codes.join(",")}`);
+  }
+});
+
 console.log(`\n${passed} passed`);

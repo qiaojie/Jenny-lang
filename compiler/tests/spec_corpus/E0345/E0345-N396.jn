@@ -1,0 +1,15 @@
+// case: E0345-N396
+// spec: core/01 §1.1、§1.4（台账 D306 / FC-8 复位边界 #3）：丢弃位 match 的守卫内含异型值位 if 时 discarded 必复位为 false，仍报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+
+fn bad(x: i64, d: bool) -> void {
+  match x {
+    _ if (if d { fi() } else { fb() }) == 1 -> { fi() }
+    _ -> { fb() }
+  }
+}
