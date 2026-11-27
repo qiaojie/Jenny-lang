@@ -1,0 +1,16 @@
+// 复核轮留出探针 c01_mut_arg_overwrite
+struct W { f: []i64 }
+fn id(x: []i64) -> []i64 { return x }
+fn reset(mut x: []i64, y: []i64) -> void {}
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn drv() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(128)
+  val base: [2]i64 = [42, 43]
+  val s: arena []i64 = a.alloc_slice(base.as_slice())
+  var out: []i64 = s.get()?
+  val v: []i64 = id(out)
+  reset(mut out, base.as_slice())
+  drop a
+  return v[0]
+}

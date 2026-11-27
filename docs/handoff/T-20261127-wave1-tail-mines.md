@@ -186,3 +186,13 @@
   - 撤回变异：返工新增 `M1c`（撤回 `frozenHit` `bind:` 分支，`E0202-N105`/`N106` 归零且 `N105` 跑出 `[UAF]`）与 `M1d`（撤回 `branch`/`??` 域锁，`E0202-N107`/`N108` 归零）均转红；
   - 台账 `docs/ledger/compiler.md` `D304` 状态轨迹末尾已追加返工修复记录。
 - **详细记录：** 见任务日志 [`docs/log/tasks/T-20261127-wave1-tail-mines.md`](../log/tasks/T-20261127-wave1-tail-mines.md)。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** claude-acceptance，2026-11-27；验收对象 `866f96fc`（返工实现 `b0810ede`、`279d3547`）；报告 [`2026-11-27_wave1_tail_mines_acceptance_rework.md`](../tests/2026-11-27_wave1_tail_mines_acceptance_rework.md)。
+- **门禁（主控实测）：** `regress --full --with-cli` 41 / 41，`--catalog` 一致，`patch_census` `S +2` / `R -2`，`impact_scan` 预测外 0，fuzz 种子 `719674003` 健全性缺陷 0 / 0。
+- **首轮缺陷闭环：** `bind:` 守卫宿主令牌已接入唯一冻结入口 `frozenHit`，派生副本存活时覆写守卫宿主一律 `E0202`；`b09` / `b11` 的 UAF 与 `b01` / `b05` 的 KR 提前释放全部封住；`branch` / `??` 域锁传播生效（`a08`、`a12`）。本轮另补 9 个探针（字段与整结构体宿主覆写、循环携带、下标写不误伤等），4 刀撤回变异全部按预期转红。
+- **修法性质：** `D299`、`D304`、`D305`、`D306` 均为根本解决；台账四条已追加“已验收（根本）”。

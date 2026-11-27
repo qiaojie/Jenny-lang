@@ -1,0 +1,13 @@
+// 复核轮留出探针 c06b_array_dead_after_use
+struct W { f: []i64 }
+fn id(x: []i64) -> []i64 { return x }
+fn reset(mut x: []i64, y: []i64) -> void {}
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn drv() -> i64 {
+  var arr: [2]i64 = [1, 2]
+  val v: []i64 = arr.as_slice()
+  val x: i64 = v[0]
+  arr = [3, 4]
+  return x
+}
