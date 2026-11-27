@@ -696,16 +696,16 @@ export function checkIndexExpr(dc: DeclCheckCtx, ix: Expr, env: Map<string, Type
  * 逐点规则检查的入口，本体是 `checkRulesAt`。调用 / 下标 / 可选链节点一定是值（不会是被调者或模块路径宿主），所以不论从哪里
  * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
  */
-export function checkRules(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
+export function checkRules(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>, discarded = false): void {
   if (dc.state.settleCover !== null) {
     settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
-    checkRulesAt(dc, e, expected0, env);
+    checkRulesAt(dc, e, expected0, env, discarded);
     if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(dc, e, env);
     return;
   }
   inSettleExtent(dc, () => {
     settleOptChains(dc, e, env); // D96：规则检查入口（表达式语句等不经 check 的位置从这里进）
-    checkRulesAt(dc, e, expected0, env);
+    checkRulesAt(dc, e, expected0, env, discarded);
     if (e.kind === "CallExpr" || e.kind === "IndexExpr" || e.kind === "OptChainExpr") fillExtOpaque(dc, e, env);
   });
 }
@@ -737,13 +737,13 @@ export function checkArgs(dc: DeclCheckCtx,
   }
 }
 
-export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>): void {
+export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | null, env: Map<string, TypeExpr>, discarded = false): void {
   // S5b3-1：值进 `T ! E` 去向时按 `T` 定型（ResultLift 记在叶子的 coerce 上）
   const expected = okWant(dc, expected0);
-  // S5b3-2：控制流壳经 shellOf 统一处理（规则一侧）：头部（条件、被匹配值、成功侧）按各自的去向，各臂按期望类型
+  // S5b3-2 + D306：控制流壳经 shellOf 统一处理，透传显式丢弃位标志 `discarded`；进入其他值位子表达式时默认复位为 false（FC-8）
   {
     const sh = shellOf(e);
-    if (sh !== null) { checkShellRules(dc, e, sh, expected, env); return; }
+    if (sh !== null) { checkShellRules(dc, e, sh, expected, env, undefined, discarded); return; }
   }
   switch (e.kind) {
     case "TypeQueryExpr": {
@@ -1774,9 +1774,10 @@ export function unwrapCompat(dc: DeclCheckCtx, x: Expr, form: Shell["form"], wan
  * `catch` 的被检式按期望类型定型；`??` 的左侧是“可空的 want”（`null ?? p` 合法），没有 want 时取左侧自身类型。
  * 各臂按臂的作用域（条件窄化、模式绑定、catch 绑定名）检查，块臂的语句在真实作用域里逐条检查。
  */
-export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0: TypeExpr | null, env: Map<string, TypeExpr>, where?: string): void {
+export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0: TypeExpr | null, env: Map<string, TypeExpr>, where?: string, discarded = false): void {
   // S5e（单趟 check）：从 check 进入时带 `where`，`expected0` 是原始去向（可能是 `T ! E`）；规则一侧与 checkRules 入口同口径剥 `! E`。
-  // 是兼容位时各臂走 checkNode（规则 + 兼容一趟完成），缺 else、无尾值块臂、成功侧的兼容判定也在这里（原 assertCompat 的壳分支）
+  // D306：四壳（if / match / catch / ??）统一读显式布尔参数 `discarded`，不再比对 `where` 字符串；
+  // 丢弃位上跳过合流失败关闭与 armWant 下推，并沿壳的块臂尾与表达式臂继续向下传递。
   const want = where !== undefined ? expected0 : null;
   const expected = where !== undefined ? okWant(dc, expected0) : expected0;
   const unified = where !== undefined && compatOn(dc, want, e, env);
@@ -1795,7 +1796,7 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
     if (st0 === null && !literalOnly(sh.scrutinee)) reportUnprovable(dc, null, sh.scrutinee, env, "match 被匹配值");
     st = st0 ?? OPAQUE;
   }
-  if (!unified && expected === null && (sh.form === "if" || sh.form === "match")) {
+  if (!unified && !discarded && expected === null && (sh.form === "if" || sh.form === "match")) {
     const merged = resolveExprTypeFlex(dc, e, env, { allowFallback: true });
     if (merged !== null && !isNeverTy(merged.ty) && !voidOk(merged.ty)) {
       // Q4（S3 根治）：壳已合流出非 void/never 类型时，即使外壳处于无期望位置（如字段访问/下标目标），各值臂也按合流类型下推 checkNode 校验
@@ -1851,8 +1852,8 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
       if (sh.form === "catch") {
         checkRules(dc, a.expr, expected, env);
         if (expected === null) {
-          // Q4（S3 同源）：非语句位（值被使用）的无期望 catch 壳按被检式成功类型校验恢复臂；语句位（值被丢弃）允许 void 恢复块
-          if (where !== "表达式语句") {
+          // D306：非丢弃位（值被使用）的无期望 catch 壳按被检式成功类型校验恢复臂；丢弃位（含顶层语句、函数体尾与嵌套臂尾）跳过下推
+          if (!discarded) {
             const lt = expandTypeAlias(dc, synth(dc, a.expr, env));
             const okTy = lt?.kind === "TypeResult" ? lt.ok : lt?.kind === "TypeNullable" ? lt.inner : lt;
             if (okTy !== null && okTy !== undefined && !isNeverTy(okTy) && !voidOk(okTy)) armWant = okTy;
@@ -1861,14 +1862,14 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
           if (!probing()) commitDiscardedTy(dc, a.expr, env);
         }
       } else {
-        // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
+        // S2.1b-3 复验 + D306：`a ?? b` 的左位是「可空的 want」、右位在值位取 want 或左侧解包型、丢弃位不下推
         const lt = synth(dc, a.expr, env);
         const nullWant: TypeExpr | null =
           expected !== null
             ? ({ kind: "TypeNullable", inner: expected, span: a.expr.span } as TypeExpr)
             : (lt !== null && lt !== undefined ? lt : null);
         checkRules(dc, a.expr, nullWant, env);
-        armWant = expected ?? (lt?.kind === "TypeNullable" ? lt.inner : lt);
+        armWant = discarded ? null : (expected ?? (lt?.kind === "TypeNullable" ? lt.inner : lt));
       }
       continue;
     }
@@ -1906,61 +1907,52 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
       } else checkNode(dc, a.expr, want, useEnv, where!);
       continue;
     }
-    if (!unified && armWant !== null && armWant !== OPAQUE && !voidOk(armWant) && (sh.form === "if" || sh.form === "match" || sh.form === "catch")) {
-      // Q3 / Q4 失败关闭（S1 / S3）：非 unified 路径有明确非 void 合流/期望类型时，对值臂同步跑 checkNode 校验兼容与字面量范围
+    if (!unified && !discarded && armWant !== null && armWant !== OPAQUE && !voidOk(armWant) && (sh.form === "if" || sh.form === "match" || sh.form === "catch")) {
+      // Q3 / Q4 失败关闭（S1 / S3）：非 unified 值位路径有明确非 void 合流/期望类型时，对值臂同步跑 checkNode 校验兼容与字面量范围
       if (a.kind === "block") {
         for (const st of a.block.stmts) stmtCheck(dc, st, useEnv);
         if (a.block.tail !== null) {
           checkNode(dc, a.block.tail, armWant, useEnv, `${sh.form} 分支`);
-          if (expected === null && !probing()) warnDiscardedDeref(dc, a.block.tail);
         }
       } else {
         checkNode(dc, a.expr, armWant, useEnv, `${sh.form} 分支`);
-        if (expected === null && !probing()) warnDiscardedDeref(dc, a.expr);
       }
       continue;
     }
-    if (a.kind === "block") blockLits(dc, a.block, armWant, useEnv);
+    if (a.kind === "block") blockLits(dc, a.block, armWant, useEnv, discarded);
     else {
-      checkRules(dc, a.expr, armWant, useEnv);
-      // S5e（覆盖不变式）：语句位壳的表达式臂（`match x { P -> f(y) }`）值被丢弃，按丢弃位置定型
-      if (armWant === null && !probing()) {
-        commitDiscardedTy(dc, a.expr, useEnv);
-        warnDiscardedDeref(dc, a.expr);
+      checkRules(dc, a.expr, armWant, useEnv, discarded);
+      // S5e（覆盖不变式）+ D306：丢弃位壳的表达式臂（`match x { P -> f(y) }`）与无期望臂定型一致，仅丢弃位发 W0305
+      if (!probing()) {
+        if (discarded || armWant === null) commitDiscardedTy(dc, a.expr, useEnv);
+        if (discarded) warnDiscardedDeref(dc, a.expr);
       }
     }
   }
 }
 
-export const blockLits = (dc: DeclCheckCtx, b: Block, tailExpected: TypeExpr | null, env0: Map<string, TypeExpr>): void => {
+export const blockLits = (dc: DeclCheckCtx, b: Block, tailExpected: TypeExpr | null, env0: Map<string, TypeExpr>, discarded = tailExpected === null): void => {
   // D105：块有自己的作用域，块内绑定写进副本，不写进调用方给的 env（else 块、guard 的 else 块、无绑定名的 catch 体、mask / uncheck 块
   // 此前直接用外层 env）。调用方想让块外可见的绑定（guard 条件的绑定）在块之外自己写
   const env = new Map(env0);
   for (const s of b.stmts) stmtCheck(dc, s, env);
   if (b.tail) {
-    checkRules(dc, b.tail, tailExpected, env);
-    if (tailExpected === null) {
-      commitDiscardedTy(dc, b.tail, env);
-      warnDiscardedDeref(dc, b.tail);
-    }
+    checkRules(dc, b.tail, tailExpected, env, discarded);
+    if (discarded || tailExpected === null) commitDiscardedTy(dc, b.tail, env);
+    if (discarded) warnDiscardedDeref(dc, b.tail);
   }
 };
 
-/**
- * S5b1-3：`check`（S5 设计 §4.1 的 checkExprWithWant）——带期望类型的唯一检查入口。
- * S5e 起是单趟（checkNode）：控制流壳、`own`、同形的元组 / 数组字面量在这里下推，到叶子先兼容判定（leafCompat）、
- * 后规则检查（checkRules）。推不出类型的 E0348 挂起到整趟结束再结算（台账 D17）。
- */
-export function check(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
+function checkWithDiscard(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string, discarded: boolean): void {
   // S5b1-8（台账 D33）：自检模式下，同一趟检查先在探阶段以真实 env 的副本跑一遍，断言零效应
   if (probeInvariantCheck.on && !probing()) {
-    probeGuard(dc, e, () => checkNode(dc, e, want, new Map(env), where));
+    probeGuard(dc, e, () => checkNode(dc, e, want, new Map(env), where, discarded));
   }
   const savedPending = dc.state.pendingUnprovable;
   const pending: { msg: string; span: SourceSpan }[] = [];
   dc.state.pendingUnprovable = pending;
   try {
-    checkNode(dc, e, want, env, where);
+    checkNode(dc, e, want, env, where, discarded);
   } finally {
     dc.state.pendingUnprovable = savedPending;
   }
@@ -1974,6 +1966,15 @@ export function check(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env: Map
   }
 }
 
+/**
+ * S5b1-3：`check`（S5 设计 §4.1 的 checkExprWithWant）——带期望类型的唯一检查入口（对外 5 参签名不变）。
+ * S5e 起是单趟（checkNode）：控制流壳、`own`、同形的元组 / 数组字面量在这里下推，到叶子先兼容判定（leafCompat）、
+ * 后规则检查（checkRules）。推不出类型的 E0348 挂起到整趟结束再结算（台账 D17）。
+ */
+export function check(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
+  checkWithDiscard(dc, e, want, env, where, false);
+}
+
 /** 兼容判定是否适用：有期望类型、不是 OPAQUE，且值里没有 iter fn 调用（E0349 已报，不是值） */
 export function compatOn(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>): want is TypeExpr {
   if (want === null || want === OPAQUE) return false;
@@ -1985,11 +1986,11 @@ export function compatOn(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env: 
  * S5e（S5 设计 §4、§4.1）：单趟检查。结构下推只在这里：控制流壳逐臂（checkShellRules）、`own` 透明、与期望类型同形的
  * 元组 / 数组字面量逐位（可空位剥 `?`，整体记 NullLift）；到叶子先兼容判定、后规则检查。
  */
-export function checkNode(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string): void {
+export function checkNode(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env: Map<string, TypeExpr>, where: string, discarded = false): void {
   const sh = shellOf(e);
-  if (sh !== null) { checkShellRules(dc, e, sh, want, env, where); return; }
+  if (sh !== null) { checkShellRules(dc, e, sh, want, env, where, discarded); return; }
   if (e.kind === "OwnExpr") {
-    checkNode(dc, e.inner, want, env, where);
+    checkNode(dc, e.inner, want, env, where, discarded);
     // `own x` 不改变类型，节点的 `ty` 取内层的（提交阶段）
     effect(() => { const t = e.inner.ty; if (t !== undefined) (e as { ty?: TypeExpr }).ty = t; });
     return;
@@ -2023,7 +2024,7 @@ export function checkNode(dc: DeclCheckCtx, e: Expr, want: TypeExpr | null, env:
   }
   // 叶子：先兼容判定、后规则检查（与原两趟的先后一致——兼容判定的诊断带位置前缀，同位的规则检查不再重复报）
   if (compatOn(dc, want, e, env)) leafCompat(dc, want, e, env, where);
-  checkRules(dc, e, want, env);
+  checkRules(dc, e, want, env, discarded);
 }
 
 export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>): void {
@@ -2322,10 +2323,10 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
     }
     case "DropStmt": check(dc, s.target, null, env, "drop 目标"); return;
     case "ExprStmt": {
-      check(dc, s.expr, null, env, "表达式语句");
+      checkWithDiscard(dc, s.expr, null, env, "表达式语句", true);
       commitDiscardedTy(dc, s.expr, env);
       // P-28 附录 C `R1`：丢弃型 `*e` 报 W0305（语句位 if / match 各臂的块尾由 blockLits 与臂的表达式分支各自判）
-        warnDiscardedDeref(dc, s.expr);
+      warnDiscardedDeref(dc, s.expr);
       return;
     }
     case "GuardStmt":

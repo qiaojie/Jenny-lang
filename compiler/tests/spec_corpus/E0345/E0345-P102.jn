@@ -1,0 +1,56 @@
+// case: E0345-P102
+// spec: next/00 §3.2（台账 D306）：嵌套丢弃位（外壳臂尾的 if / match / catch）与 void 函数体尾、循环体尾丢弃位各臂异型均合法
+// expect: -
+// mode: run
+// milestone: M3
+
+error E { Boom }
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+fn fs() -> String { return "ok" }
+fn fallible(ok: bool) -> i64 ! E {
+  if !ok { raise E.Boom }
+  return 7
+}
+
+fn fn_tail_if(c: bool) -> void {
+  if c { fi() } else { fb() }
+}
+
+fn fn_tail_catch(ok: bool) -> void {
+  fallible(ok) catch _ { fb() }
+}
+
+fn nested_discard(c: bool, d: bool) -> i64 {
+  if c {
+    if d { fi() } else { fb() }
+  } else {
+    match d {
+      true -> { fi() }
+      false -> { fs() }
+    }
+  }
+  if c {
+    fallible(d) catch _ { fb() }
+  } else {}
+  match c {
+    true -> if d { fi() } else { fb() }
+    false -> {}
+  }
+  var i: i64 = 0
+  while i < 1 {
+    i = i + 1
+    if d { fi() } else { fb() }
+  }
+  return 42
+}
+
+fn main() -> i64 {
+  fn_tail_if(true)
+  fn_tail_if(false)
+  fn_tail_catch(true)
+  fn_tail_catch(false)
+  val r: i64 = nested_discard(true, false)
+  assert(r == 42)
+  return r
+}

@@ -1,0 +1,16 @@
+// case: E0345-N394
+// spec: core/01 §1.1、§1.4（台账 D306 / FC-8 复位边界 #1）：丢弃位 if 的条件内含异型值位 if 时 discarded 必复位为 false，仍报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+
+fn bad(d: bool) -> void {
+  if (if d { fi() } else { fb() }) == 1 {
+    fi()
+  } else {
+    fb()
+  }
+}
