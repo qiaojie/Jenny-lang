@@ -1,0 +1,18 @@
+fn mk(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+fn top(x: i64) -> i64 { return x }
+fn bad1(f: gc? fn(i64) -> i64) -> i64 { return f(4) }
+type NF = heap? fn(i64) -> i64
+fn bad2(f: NF) -> i64 { return f(4) }
+fn bad3() -> i64 {
+  val top: heap? fn(i64) -> i64 = null
+  return top(4)
+}
+fn bad4() -> i64 {
+  val top: i64 = 3
+  return top(4)
+}
+fn bad5(f: heap? fn(i64) -> i64) -> void {
+  f(4)
+}

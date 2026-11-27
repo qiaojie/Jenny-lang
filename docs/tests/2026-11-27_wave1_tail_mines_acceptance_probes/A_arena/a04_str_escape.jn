@@ -1,0 +1,14 @@
+struct W { f: []i64 }
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn drv() -> isize ! ArenaError {
+  var a: BumpArena = BumpArena.new(128)
+  val ss: arena str = a.alloc_str("hello")
+  var out: str = "x"
+  if true {
+    val m: str = ss.get()?
+    out = m
+  }
+  drop a
+  return out.len()
+}

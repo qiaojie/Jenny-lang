@@ -1,0 +1,36 @@
+fn ia() -> i64 { return 1 }
+fn sb() -> String { return String.from_str("s") }
+fn ni() -> i64? { return null }
+fn s01_while_tail(c: bool) -> void {
+  var i: i64 = 0
+  while i < 2 {
+    i = i + 1
+    if c { ia() } else { sb() }
+  }
+}
+fn s02_for_tail(c: bool) -> void {
+  for x in 0..3 {
+    match x { 0 -> ia() _ -> sb() }
+  }
+}
+fn s03_closure_tail(c: bool) -> void {
+  val g: fn() -> void = fn[copy c]() -> void { if c { ia() } else { sb() } }
+  g()
+}
+fn s04_coalesce_stmt() -> void {
+  ni() ?? true
+}
+fn s05_nested3(c: bool, d: bool) -> void {
+  if c { match d { true -> { if d { ia() } else { sb() } } false -> sb() } } else { ia() }
+}
+fn drv() -> i64 {
+  s01_while_tail(true)
+  s01_while_tail(false)
+  s02_for_tail(true)
+  s03_closure_tail(false)
+  s04_coalesce_stmt()
+  s05_nested3(true, true)
+  s05_nested3(true, false)
+  s05_nested3(false, true)
+  return 7
+}

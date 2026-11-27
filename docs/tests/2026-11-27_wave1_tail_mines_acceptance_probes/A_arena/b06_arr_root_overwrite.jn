@@ -1,0 +1,8 @@
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn drv() -> i64 {
+  var arr: [2]i64 = [1, 2]
+  val v: []i64 = arr.as_slice()
+  arr = [3, 4]
+  return v[0]
+}

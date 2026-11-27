@@ -1,0 +1,15 @@
+module lib.g
+
+pub type NF = heap? fn(i64) -> i64
+pub type HF = heap fn(i64) -> i64
+pub struct H { pub f: heap? fn(i64) -> i64 }
+pub struct G { pub f: heap fn(i64) -> i64 }
+pub fn mk(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+pub fn mkn(k: i64) -> heap? fn(i64) -> i64 {
+  if k > 0 { return mk(k) }
+  return null
+}
+pub fn ia() -> i64 { return 1 }
+pub fn sb() -> String { return String.from_str("s") }
