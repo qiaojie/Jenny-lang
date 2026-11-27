@@ -96,3 +96,24 @@
 - **选择：** A（定为 E0327（推荐）：源码具体 arena ViewS / arena(mut) ViewS / arena (i64, str) 报 E0327；泛型别名代入（AliasArena1<ViewS>）保持编译器现状 E0305。Predicates.lean 按 F1-B5 修正，新登记一条 G-xx，把 next/00 §1.7.1 第 175 行与第 186 行的措辞留给后续规范同步单修订，带 step0_notes 进入编码。）；动作：resume（→ IMPLEMENTING）
 - **拍板人与时间：** human，2026-11-28 01:11:39 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261127-formal-a1-f1-oracle/decisions/T-20261127-formal-a1-f1-oracle_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 分支：** `agy-code`，分支 `orch/T-20261127-formal-a1-f1-oracle`（基线 `453aec67`）
+- **主要提交：**
+  - `3749b5a1` — `[agy-code] docs(tasks): 登记 T-20261127-formal-a1-f1-oracle 第 0 步基线复核与设计卡`
+  - `388edc48` — `[agy-code] feat(formal): 落地 F1 分极性三态定理、派生向量与 E42 预言机门禁（A1）`
+  - 收口文档提交见任务日志与分支最新提交
+- **交付摘要：**
+  1. `formal/JennyCore/Predicates.lean`：修复 `F1-B1`～`F1-B6`（落实用户裁定 Q1=A 及 `source`/`inst` 非对称），既有 28 条核心定理声明全未改；新增 `Pred3`、`Storage5`、`ParamBound` 与 15 槽分极性三态求值，零 `sorry` 证明 `bare_param_polarity_contract`、`slot3_ground_exact`、`must_slot_subst_sound`、`may_slot_subst_sound`、`exact3_slot_subst_sound` 共 5 条公开定理；新增 `renderJennyType` 与确定性 JSON 导出 `dumpF1VectorsJson`。
+  2. `formal/Main.lean`、`formal/tools/audit_axioms.lean`、`formal/vectors/f1_predicates.json`、`formal/README.md`：支持 `--dump-f1-vectors`（未知参数与渲染失败均非零退出）；全仓 185 条公开定理公理审计仅依赖 `{propext, Classical.choice, Quot.sound}`；冻结导出 120 谓词 + 198 矩阵向量且与 live 导出逐字节一致。
+  3. `compiler/tools/formal_diff.ts`、`compiler/tools/formal_diff.gaps.json`、`compiler/tools/regress.ts`、`docs/design/specs/tests/regression_catalog.md`：纯 Node 预言机差分器接入 `E42`，实现 `FC-1`～`FC-10`、精确码集合相等、对称台账状态核验与 `observed` 冻结双向棘轮；初始豁免 30 条（`compiler_lags` 20：`S2.4` 2 / `D95` 1 / `D126` ② 17；`formal_lags` 10：`FM01` 10；`predicateCases` 0 豁免）。
+  4. `docs/ledger/formal.md`、`docs/ledger/README.md`、`docs/ledger/spec_gap_ledger.md`：新建形式化台账 `formal.md` 并登记 `FM01`；经 `ledger_seq.ts` 官方取号登记 `G-45`（覆盖 `next/00 §1.7.1` L175 与 L186 两处措辞）。
+- **提交态实测（`git archive 388edc48` 导出副本）：**
+  - `cd formal && lake build`：退出码 `0`（21/21，0 warning）；`lake exe jenny_proto`：F0 17/17、F1 103/103、F2 29/29 全过；`lake env lean tools/audit_axioms.lean`：185/185 仅标准公理；`diff -u` 零漂移；
+  - `cd compiler && npm run typecheck`：0 错误；`node tools/formal_diff.ts`：`predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)`；`--no-formal-lags` 退出码 `1` 列出全部 10 条 `FM01`；`regress --only E42` `✅ 1.4s`；`regress --catalog` 309/309 一致；`regress --full --with-cli` **42/42 通过 + `E16x` 2545×6 差异 0**；
+  - 3 刀撤回变异（含 `observed` 漂移共 4 组子变异）全部精准触发 `formal_diff.ts` 与 `E42` 退出码 `1`。
+- **详细日志：** [`docs/log/tasks/T-20261127-formal-a1-f1-oracle.md`](../log/tasks/T-20261127-formal-a1-f1-oracle.md)
