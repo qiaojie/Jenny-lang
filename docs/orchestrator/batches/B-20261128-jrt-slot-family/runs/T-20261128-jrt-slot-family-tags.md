@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-jrt-slot-family-tags.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-jrt-slot-family
-- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：1a463d91
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h27m（Agent 1h21m + 测试 6m27s）；消耗：agy 1.34M · claude 1.61M ($1.83)
+- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：d8a277b6
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h2m（Agent 1h41m + 测试 20m26s）；消耗：agy 1.34M · claude 17.29M ($8.40)
 
 ## 状态迁移
 
@@ -22,10 +22,15 @@
 | 2026-11-28 03:53:38 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-28 04:27:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4277d2aa |
 | 2026-11-28 04:34:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-jrt-slot-family-tags |
+| 2026-11-28 05:08:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 3 个，自主返工） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
+- regress --full --with-cli：42/42
+- patch_census：| 合计 | 54 | 22 | 7 | 283（-2） | 113（+1） | 38 | 9 |
+- impact_scan：可比 6071 个，预测外 0 处
+- fuzz：种子 506477003，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -40,3 +45,4 @@
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 1 项第 3 条拿规范里不存在的“整型之间不隐式转换”当收紧依据，与 core/01 §1 / §1.4 明文的同符号无损拓宽冲突；交接单起草时又规定“写好后不能改”，实施方和验收线只能在设计卡与回执里按铁律 1 以规范为准另行说明。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“## 待裁定项”写了“无阻塞性待裁定项”，下面却列了两条请验收线确认的口径；验收提示词“待裁定项非空一律 NEED_HUMAN”没有区分“交用户裁定”与“请验收线确认”，本轮按内容判断它们不需要用户裁定，在 step0_notes 里直接答复，并要求改写为“无”。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 7 条要求 H13 s3a～s3g 在 --unchecked 下全部报 TypeConfusion，与同单 §3.1“w === null 字面量越界照旧报”（s3c/s3d 因此得 fault）互相矛盾；本轮按 §3.1 这条具体规定答复。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮提示词说用户决策 Q1 详见 docs/orchestrator/batches/B-20261128-jrt-slot-family/decisions/T-20261128-jrt-slot-family-tags_Q1.md，但验收 worktree 里没有 decisions/ 目录，读不到决策原文，按提示词摘要“选 A：继续”执行。
