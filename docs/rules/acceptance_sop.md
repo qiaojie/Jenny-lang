@@ -49,7 +49,7 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
    ```bash
    node tools/fuzz.ts --n 3000 --seed <新种子> --show 0
    ```
-   健全性缺陷（内存 / 类型）必须为 **`0 / 0`**；用过的种子登记进 `fuzz_seeds.json`（手动验收随验收报告一并更新；编排模式下由主控按 `batch_id` 派生的号段分配，登记进本批次 `docs/orchestrator/batches/<batch-id>/fuzz_seeds.json`，不改全局登记表）。
+   健全性缺陷（内存 / 类型）必须为 **`0 / 0`**（编排模式下主控 fuzz 带 `--out` 写出缺陷清单 `defects.json`，有缺陷时先在 merge-base 基线副本与待验副本上逐条重放缺陷程序：全部两侧复现的判为基线既有，不退回返工、不计返工轮次，事实块“主控基线重放”附逐条证据，验收线按 §5 第 4 条查台账登记或引用，不计入 `soundness_defects`；有任一条只在待验侧复现、待验侧不复现或重放失败时，照常按本单缺陷退回或熔断）；用过的种子登记进 `fuzz_seeds.json`（手动验收随验收报告一并更新；编排模式下由主控按 `batch_id` 派生的号段分配，登记进本批次 `docs/orchestrator/batches/<batch-id>/fuzz_seeds.json`，不改全局登记表）。
 
 ---
 

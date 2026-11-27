@@ -413,17 +413,19 @@ interface RunSummaryMeta {
   readonly reworkCount: number;
   readonly preflightRetries: number;
   readonly step0Fixes: number;
+  readonly baselineTriageRounds: number;
 }
 
 /** 解析工作分支 runs/<TaskID>.md 的头部当前阶段与计数（plan_sync.ts 写出） */
-function parseRunSummary(text: string): RunSummaryMeta | null {
-  const m = /^- 当前阶段：([A-Z0-9_]+)（[^）]*）(?:；返工\s+(\d+)\s+次)?(?:；预检重试\s+(\d+)\s+次)?(?:；第 0 步退回\s+(\d+)\s+次)?/m.exec(text);
+export function parseRunSummary(text: string): RunSummaryMeta | null {
+  const m = /^- 当前阶段：([A-Z0-9_]+)（[^）]*）(?:；返工\s+(\d+)\s+次)?(?:；预检重试\s+(\d+)\s+次)?(?:；第 0 步退回\s+(\d+)\s+次)?(?:；基线分流\s+(\d+)\s+次)?/m.exec(text);
   if (m === null || !VALID_STATES.has(m[1]!)) return null;
   return {
     state: m[1]! as TaskState,
     reworkCount: m[2] === undefined ? 0 : Number(m[2]),
     preflightRetries: m[3] === undefined ? 0 : Number(m[3]),
     step0Fixes: m[4] === undefined ? 0 : Number(m[4]),
+    baselineTriageRounds: m[5] === undefined ? 0 : Number(m[5]),
   };
 }
 
@@ -505,6 +507,7 @@ export function rebuildBatchState(root: string, spec: BatchSpec, baseRef: string
           ts.reworkCount = runMeta.reworkCount;
           ts.preflightRetries = runMeta.preflightRetries;
           ts.step0Fixes = runMeta.step0Fixes;
+          if (runMeta.baselineTriageRounds > 0) ts.baselineTriageRounds = runMeta.baselineTriageRounds;
         }
         if (runMeta?.state === "ABORTED") {
           to = "ABORTED";

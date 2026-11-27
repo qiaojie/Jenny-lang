@@ -11,8 +11,12 @@
 // `--legacy-ops` 只用此前的 16 个算子，供同语料对照（此前的“字段路径 own 两次”因 PatternBinding 缺 mode 恒被跳过，已修，该算子现在会产生变异体；
 // 修之前的提交 01ae575 上 `--legacy-ops` 与 9e063f0 逐变异体相同）。
 //
-// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops]
+// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops] [--out 目录]
 // 退出码：健全性缺陷非 0 即为 1。
+// --out <目录>：写出全部健全性缺陷的最小化程序 defect_<n>.jn / type_defect_<n>.jn（不受 --show 限制），并写缺陷清单
+//   defects.json = { schema: 1, seed, defects: [{ id: "defect_<n>" | "type_defect_<n>", kind: "memory" | "type", unit, desc, detail,
+//   main, files: [{ name, text }] }] }——files 是缺陷单元的全部文件（主文件 main 替换为最小化程序），零缺陷时 defects 为空表。
+//   编排器主控据此在 merge-base 基线与待验两棵树上重放判定（tools/orchestrator/fuzz_replay.ts，T-20261127-orch-fuzz-baseline-replay）。
 // ============================================================================
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -1288,9 +1292,10 @@ function main(argv: readonly string[]): number {
     /** 变异后不可达语句变多的变异体（R5b：算子不得在终止语句之后插入变异；应恒为 0） */
     deadIntroduced: 0,
   };
-  const defects: { desc: string; unit: string; detail: string; src: string }[] = [];
+  /** files：缺陷单元的全部文件（主文件替换为最小化程序），供 --out 清单 defects.json 原样重放（同茎 .jni 配对种子不能只重放 .jn） */
+  const defects: { desc: string; unit: string; detail: string; src: string; main: string; files: readonly { name: string; text: string }[] }[] = [];
   /** 类型健全性缺陷（接受 ∧ illtyped），与内存缺陷同规格对待：最小化并逐例归因（验收 M6） */
-  const typeDefects: { desc: string; unit: string; detail: string; src: string }[] = [];
+  const typeDefects: typeof defects = [];
   /** 疑似误拒样本（内存规则拒绝且各组输入均无违例），供人工复核 */
   const samples: { desc: string; unit: string; codes: string; src: string }[] = [];
   const sampleN = arg(argv, "--sample", 0);
@@ -1362,7 +1367,7 @@ function main(argv: readonly string[]): number {
       else if (ev.bad === null && ev.ill === null) stat.acceptedClean += 1;
       else {
         const minimized = minimize(mu, sd.main, parseSource(text, sd.main).inputs[0]?.ast ?? ast);
-        const d = { desc, unit: sd.unit.id, detail: (ev.bad ?? ev.ill)!.detail, src: minimized };
+        const d = { desc, unit: sd.unit.id, detail: (ev.bad ?? ev.ill)!.detail, src: minimized, main: sd.main, files: withMain(mu, sd.main, minimized).files };
         (ev.bad !== null ? defects : typeDefects).push(d);
       }
     } else {
@@ -1409,6 +1414,14 @@ function main(argv: readonly string[]): number {
       writeFileSync(join(outDir, `type_defect_${i + 1}.jn`), `// 种子 ${d.unit}；变异「${d.desc}」\n// ${d.detail}\n${d.src}`);
     }
   });
+  // 缺陷清单（T-20261127-orch-fuzz-baseline-replay）：给了 --out 就写（零缺陷也写空表），编排器据此在基线与待验两棵树上重放判定
+  if (outDir !== null) {
+    mkdirSync(outDir, { recursive: true });
+    const entry = (kind: "memory" | "type", prefix: string) => (d: (typeof defects)[number], i: number) =>
+      ({ id: `${prefix}_${i + 1}`, kind, unit: d.unit, desc: d.desc, detail: d.detail, main: d.main, files: d.files });
+    const manifest = { schema: 1, seed, defects: [...defects.map(entry("memory", "defect")), ...typeDefects.map(entry("type", "type_defect"))] };
+    writeFileSync(join(outDir, "defects.json"), JSON.stringify(manifest, null, 2) + "\n");
+  }
   for (const [i, sm] of samples.entries()) {
     console.log(`◇ 疑似误拒样本 #${i + 1}：种子 ${sm.unit}，变异「${sm.desc}」，拒绝码 ${sm.codes}\n${sm.src}\n`);
   }

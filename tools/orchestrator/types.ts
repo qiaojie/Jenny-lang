@@ -414,6 +414,11 @@ export interface TaskRunState {
   reworkCount: number;
   preflightRetries: number;
   step0Fixes: number;
+  /**
+   * 主控 fuzz 缺陷经基线重放全部判为基线既有、因而未退回返工的次数（A-gate，T-20261127-orch-fuzz-baseline-replay）。
+   * 只增；与 reworkCount 解耦，不参与 decideAutoRework() 额度计算（铁律 7：reworkCount 永不事后减回）
+   */
+  baselineTriageRounds?: number;
   implSessionId?: string;
   reviewSessionId?: string;
   acceptSessionId?: string;
