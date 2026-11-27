@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-jrt-strict-eq-binop.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-jrt-strict
-- 工作分支：orch/T-20261127-jrt-strict-eq-binop；最新提交：e06e92b1
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h20m（Agent 1h17m + 测试 3m7s）；消耗：agy 1.25M · claude 5.23M ($3.27)
+- 工作分支：orch/T-20261127-jrt-strict-eq-binop；最新提交：ea85df05
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h40m（Agent 1h30m + 测试 9m21s）；消耗：agy 1.25M · claude 15.06M ($7.99)
 
 ## 状态迁移
 
@@ -21,10 +21,15 @@
 | 2026-11-28 01:44:26 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-28 02:12:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 85dc3549 |
 | 2026-11-28 02:15:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-jrt-strict-eq-binop |
+| 2026-11-28 02:34:56 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261127-jrt-strict-eq-binop |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 41/41；catalog 一致
+- regress --full --with-cli：41/41
+- patch_census：| 合计 | 54 | 22 | 7 | 285 | 112 | 38 | 9 |
+- impact_scan：可比 5995 个，预测外 0 处
+- fuzz：种子 114320003，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -33,6 +38,11 @@
 - 范围外既有 Minor 台账 D307（for i in 0..n 丢失 u8 位宽）与 D308（类型集泛型体内整数字面量 e.ty=i64）已登记并归入 B2b / 清债输入；B2b 输入已注明 coerce() 浮点分支应复用本单新增的 coerceFloatLitForType。
 - 按 SOP §4.3 纳入 3 项小改动连带修复（gen.ts LiteralExpr 读 e.ty、jrt.ts coerceFloatLitForType 仅转 w=null 无位宽字面量、defaultOfType(tup) 对齐 t:"[]"）；library/std/mem 基线 unrunnable 覆盖面限制已在日志说明。
 - 3 个批次 fuzz 种子（114320000、114320001、114320002，各 n=3000 均 0/0）已新建并登记于 docs/orchestrator/batches/B-20261127-jrt-strict/fuzz_seeds.json，未修改全局 docs/tests/fuzz_seeds.json。
+- 台账 D309（🔴 Major，检查器漏查字面量模式）本单根治并已验收；实施方新登记的范围外 Minor D307（for 区间循环丢失 u8 位宽）与 D308（类型集泛型体内字面量 e.ty 落成 i64）仍开放，作为 B2b 输入。
+- 门禁覆盖面提醒：E28 SH/ 段 80 格的接受格全是 i64/bool，没有浮点族接受格；撤回 gen.ts LiteralExpr 读 e.ty 后，只有 E23 的 E0345-P103（Ev.V(1)）一处变红，SH/ 段和验收留出 H06 都不变红，建议 B2b 往 SH/ 段补浮点族接受格。
+- 本单设计卡内的同源修复：基线 f64.total_cmp(1) 把字面量当 NaN 算错，已修正；dyn 标量向下转型（d is f64(1)、d is u8(_)）基线不支持，已补上并按整数位宽区分；元组 default 标签已统一。
+- 浮点和整数的 min/max/clamp 没有在 library/builtin/scalars.jni 登记，检查器以 E0339 拒绝，所以 jrt 对这几个内建的收紧（FC-7/FC-8）只有 --unchecked 能触达，没有真实入口正例。
+- 顺带观察：结构体 invariant 在 jrt 参考执行中不检查（基线同样），与本单无关，未登记台账。
 
 ## 流程摩擦
 

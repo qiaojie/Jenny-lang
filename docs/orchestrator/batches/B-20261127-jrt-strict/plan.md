@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
+| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -116,6 +116,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261127-jrt-strict-eq-binop。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m7s
 - **相关产出**：提交 `e06e92b1`
+
+#### 步骤 8：验收前自动对齐最新基准（零冲突）（2026-11-28 02:15:26 +09:00）
+
+- **做了什么**：最新基准 origin/develop（fae5badc）已无冲突并入任务分支（8b62f624）。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `8b62f624`
+
+#### 步骤 9：独立验收（PASS_WITH_NOTES）（2026-11-28 02:34:54 +09:00）
+
+- **做了什么**：这一单把参考执行器 jrt 收紧了：整数和布尔、整数和浮点、不同结构体之间互相比较或混算，以前会被悄悄转换后照算，现在一律当类型错误报出来。按你拍板的 Q1 选 A，检查器也补上了 match/is 字面量模式的类型与范围检查：以前 i64 写 true、u8 写 300 都能通过，现在分别报 E0345 和 E0313。我自己写了 62 个对照探针，覆盖本地、跨模块导入、同名不同源、蓝图配对和绕过检查器这几种情况，新代码全部正确，旧代码有 34 处出错。故意把关键修改逐处撤回再跑门禁，都能被抓出来，所以判通过。有一点要提醒：控制流矩阵（E28 SH/ 段）的通过格里没有浮点类型的格子，“整数字面量按浮点输出”这条目前只靠一个语料锁住，建议在 B2b 补上。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m13s · 测试耗时 6m14s · Token 9.83M（in 146 / out 60.0k / think 17.1k / cache 9.57M） · $4.72 · 77 轮
+- **相关产出**：提交 `ea85df05` · [docs/tests/2026-11-27_jrt_strict_eq_binop_acceptance.md](../../../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md) · [docs/tests/2026-11-27_jrt_strict_eq_binop_acceptance_probes/h01_local_pos.jn](../../../tests/2026-11-27_jrt_strict_eq_binop_acceptance_probes/h01_local_pos.jn)（共 67 个探针文件） · [docs/handoff/T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -123,16 +135,21 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-jrt-strict-eq-binop · jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h20m（Agent 1h17m + 测试 3m7s）
-- **累计 Token 与费用**：agy 1.25M · claude 5.23M ($3.27)
+- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261127-jrt-strict-eq-binop` 已推送，待合入 develop。
+- **总耗时拆解**：总 1h40m（Agent 1h30m + 测试 9m21s）
+- **累计 Token 与费用**：agy 1.25M · claude 15.06M ($7.99)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [详细流水](runs/T-20261127-jrt-strict-eq-binop.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 10 项）**：
   - 按用户决策 Q1 选 A 合并修复 🔴 Major 台账 D309（docs/ledger/compiler.md 已更新为“待验收”），同步落实第 0 步核对补充 #1～#4（修正规范引证、dyn 向下转型下传具体类型与 jrt 标量匹配支持、类型别名展开用例、checkPatternShape 剩余 OPAQUE 逐处审计）。
   - jrt.ts valCmp() Rec/EnumV 跨类型检查已与 eq() FC-4 统一收紧为 a.t !== b.t 抛 TypeConfusion；全套实现零临时措施，patch_census 7 列与基线相比全部零净增。
   - 范围外既有 Minor 台账 D307（for i in 0..n 丢失 u8 位宽）与 D308（类型集泛型体内整数字面量 e.ty=i64）已登记并归入 B2b / 清债输入；B2b 输入已注明 coerce() 浮点分支应复用本单新增的 coerceFloatLitForType。
   - 按 SOP §4.3 纳入 3 项小改动连带修复（gen.ts LiteralExpr 读 e.ty、jrt.ts coerceFloatLitForType 仅转 w=null 无位宽字面量、defaultOfType(tup) 对齐 t:"[]"）；library/std/mem 基线 unrunnable 覆盖面限制已在日志说明。
   - 3 个批次 fuzz 种子（114320000、114320001、114320002，各 n=3000 均 0/0）已新建并登记于 docs/orchestrator/batches/B-20261127-jrt-strict/fuzz_seeds.json，未修改全局 docs/tests/fuzz_seeds.json。
+  - 台账 D309（🔴 Major，检查器漏查字面量模式）本单根治并已验收；实施方新登记的范围外 Minor D307（for 区间循环丢失 u8 位宽）与 D308（类型集泛型体内字面量 e.ty 落成 i64）仍开放，作为 B2b 输入。
+  - 门禁覆盖面提醒：E28 SH/ 段 80 格的接受格全是 i64/bool，没有浮点族接受格；撤回 gen.ts LiteralExpr 读 e.ty 后，只有 E23 的 E0345-P103（Ev.V(1)）一处变红，SH/ 段和验收留出 H06 都不变红，建议 B2b 往 SH/ 段补浮点族接受格。
+  - 本单设计卡内的同源修复：基线 f64.total_cmp(1) 把字面量当 NaN 算错，已修正；dyn 标量向下转型（d is f64(1)、d is u8(_)）基线不支持，已补上并按整数位宽区分；元组 default 标签已统一。
+  - 浮点和整数的 min/max/clamp 没有在 library/builtin/scalars.jni 登记，检查器以 E0339 拒绝，所以 jrt 对这几个内建的收紧（FC-7/FC-8）只有 --unchecked 能触达，没有真实入口正例。
+  - 顺带观察：结构体 invariant 在 jrt 参考执行中不检查（基线同样），与本单无关，未登记台账。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 says out-of-scope existing issues found during review should be registered in the ledger and the flow should continue without stopping, but the handoff lists "(b)-class checker defect with a 🔴 Major" as a NEED_HUMAN stop condition. I followed the handoff because it is more specific and stopped, and I asked in human_gate for the ledger entry to be handled by the implementation line, because this read-only review cannot register entries itself.
 <!-- ORCH:END:human_summary -->
