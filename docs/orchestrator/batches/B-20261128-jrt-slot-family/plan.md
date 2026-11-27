@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
+| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 2/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,10 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261128-jrt-slot-family-tags | 交接单不在 origin/develop 里：任务 T-20261128-jrt-slot-family-tags 的交接单 docs/handoff/T-20 | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
+| P02 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 1 项第 3 条拿规范里不存在的“整型之间不隐式转换”当收紧依据，与  | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
+| P03 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“## 待裁定项”写了“无阻塞性待裁定项”，下面却列了两条请验收线确认的口径；验收 | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
+| P04 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 7 条要求 H13 s3a～s3g 在 --unchecked 下全部 | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
+| P05 | T-20261128-jrt-slot-family-tags | 补“元组同符号拓宽流入”触点：core/01 §1.4 第 2 条允许元组逐分量拓宽，而设计卡 §0.4.1 第 2 点的 Rec.fieldTys 只在 rt | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -84,6 +88,12 @@
 - **做了什么**：已完成 B2b 第 0 步设计卡和全仓原型实测：我们清点了全部 36 处变量槽、容器写入与函数返回边界，把运行时类型族检查全部收口到同一套规则里，同时验证了 D307 的 u8 循环边界修法，并确认 D308 不会引起误报、无需改动静态检查器。在临时副本上跑完了全量回归（42 项全过）、基准与标准库以及 3 组共 9000 次随机模糊测试，健全性缺陷均为 0，整体耗时和执行步数都没有明显增加。扫雷顺带查出了运行时两处小问题（移位右操作数被误强转、数组里的动态对象调用少解了一层引用）和两处旧测试夹具笔误，都已归类写进设计卡，现提交第 0 步成果待核对通过后开工编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 33m30s · 测试耗时 0s · Token 648.7k（in 519.6k / out 129.1k / think 50.5k / cache 24.12M） · 1 轮
 - **相关产出**：提交 `3b59a111` · [docs/log/tasks/T-20261128-jrt-slot-family-tags.md](../../../log/tasks/T-20261128-jrt-slot-family-tags.md)
+
+#### 步骤 3：第 0 步独立核对（MINOR_FIX）（2026-11-28 03:43:00 +09:00）
+
+- **做了什么**：实施方的方案是：变量、字段、返回值写入时都交给同一个类型核对函数，把“整数槽收到浮点”“已定宽整数进浮点槽”这类漏洞堵上。整体结构合理，也没有另起一张判定表。实施方指出交接单写的“整型之间不隐式转换”在规范里找不到原文，规范实际写的是“同符号无损拓宽自动完成”。我逐字核对了规范，确认这一点是对的，按规范放行 i8→i64 这类拓宽没问题，不用您拍板。退回的原因是我实测到一个漏洞：规范允许把 (i32, i32) 元组直接赋给 (i64, i64) 变量，检查器也接受；但方案把元组的分量类型记在“构造那一刻”，赋过去后还认为分量是 i32，再往里写一个大数就会把合法程序误判成出错。所以请实施方补上这条路径的处理和对应探针再进编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m16s · 测试耗时 0s · Token 1.11M（in 28 / out 16.9k / think 10.6k / cache 995.9k） · $1.30 · 15 轮
+- **相关产出**：[docs/handoff/T-20261128-jrt-slot-family-tags.md](../../../handoff/T-20261128-jrt-slot-family-tags.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,9 +101,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-jrt-slot-family-tags · jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 33m30s（Agent 33m30s + 测试 0s）
-- **累计 Token 与费用**：agy 648.7k
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：总 36m45s（Agent 36m45s + 测试 0s）
+- **累计 Token 与费用**：agy 648.7k · claude 1.11M ($1.30)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-jrt-slot-family-tags.md) · [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [详细流水](runs/T-20261128-jrt-slot-family-tags.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 3 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 1 项第 3 条拿规范里不存在的“整型之间不隐式转换”当收紧依据，与 core/01 §1 / §1.4 明文的同符号无损拓宽冲突；交接单起草时又规定“写好后不能改”，实施方和验收线只能在设计卡与回执里按铁律 1 以规范为准另行说明。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“## 待裁定项”写了“无阻塞性待裁定项”，下面却列了两条请验收线确认的口径；验收提示词“待裁定项非空一律 NEED_HUMAN”没有区分“交用户裁定”与“请验收线确认”，本轮按内容判断它们不需要用户裁定，在 step0_notes 里直接答复，并要求改写为“无”。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 7 条要求 H13 s3a～s3g 在 --unchecked 下全部报 TypeConfusion，与同单 §3.1“w === null 字面量越界照旧报”（s3c/s3d 因此得 fault）互相矛盾；本轮按 §3.1 这条具体规定答复。
 <!-- ORCH:END:human_summary -->
