@@ -143,6 +143,21 @@ B2a 收紧了“同一操作内两个值族不一致”（`eq()` / `binop()` / `
 
 ---
 
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-11-28（`ACCEPTING` 首轮，待验提交 `0f935080`）
+- **报告：** [`2026-11-27_jrt_slot_family_tags_acceptance.md`](../tests/2026-11-27_jrt_slot_family_tags_acceptance.md)；留出探针 [`2026-11-27_jrt_slot_family_tags_acceptance_probes/`](../tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/)（`bash run.sh <compiler 目录>`，本轮 67 格：符合 49、不符 18；基线符合 41）
+- **合格部分：** 主控事实块 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `506477003` 0/0；`--unchecked` 反例 29 格拦住 28 格（五维全覆盖）；3 刀撤回变异全部转红；`D307`、`D310`～`D312` 修法为根本解。
+- **退回原因（本单引入，3 个根因，含 4 格“检查器接受、`jrt` 报 `illtyped`”的类型健全性缺陷）：**
+  1. F1：`gen.ts` `slotTyCode()` / `structFieldTypeSpec()` 用 `resolveType()`，不展开泛型别名（`type W<T> = T`、`type G<T> = (T, i64)`、`units.G<i64>`），槽位无标签；
+  2. F2：元组 `TypeDict.name` 运行时真实拼写为 `tup<i64,i64>`，`normalizeSlotTy` 不认，`Vec<(i64, i64)>` 等泛型元组位无标签；“拼写锁”测试用的是手写字典，未锁真实产出；
+  3. F3：无标签槽的 `coerceAgainstExisting` 按现值推断位宽、元组整体写入保留源 `fieldTys`，使拓宽后的合法写入被按旧窄宽度判 `INTEGER_OVERFLOW` / `illtyped`。
+- **返工清单：** 见报告 §9 第 1～6 条（含 N1 `resolveRecKey` 改用 `parseTupleFieldIndex`、N2 无消费者的 `NON_SCALAR_KINDS`、把留出探针假报形态固化进 `exec_tests.ts` 或 E28 `SL/`）。
+- **台账：** 本轮不追加“已验收”；验收线新登记 [`D313`](../ledger/compiler.md#d313)（泛型结构体实例 `T` 字段赋浮点字面量误报 `E0313`，基线既有，与本单无关）。
+
+---
+
 ## 完成情况汇总（返工）
 
 - **状态：** 🔎 自检通过，待独立验收
@@ -157,16 +172,3 @@ B2a 收紧了“同一操作内两个值族不一致”（`eq()` / `binop()` / `
 - **返工后全量验证：**
   - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42/42 全通过**，`--catalog` 309/309 一致；E18 `100 passed`；E19 `tsc 0 错误`；E20 `107 passed`；E23 `接受且干净 501 / 接受但未验证 199 / 健全性缺陷 0/0 / 拒绝且 illtyped 324`；E24 `0/0`；E28 `3601 组合异常 0`；E37 `15/15`；E41 `75 例分歧 0`；
   - 导出副本返工 3 刀撤回变异（MF1/MF2/MF3）全部转红；`patch_census` 维持 `S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`；`preflight` 8/8 通过，`docs_audit` 失效链接 0。
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收线 / 日期：** `claude-acceptance`，2026-11-28（`ACCEPTING` 首轮，待验提交 `0f935080`）
-- **报告：** [`2026-11-27_jrt_slot_family_tags_acceptance.md`](../tests/2026-11-27_jrt_slot_family_tags_acceptance.md)；留出探针 [`2026-11-27_jrt_slot_family_tags_acceptance_probes/`](../tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/)（`bash run.sh <compiler 目录>`，本轮 67 格：符合 49、不符 18；基线符合 41）
-- **合格部分：** 主控事实块 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `506477003` 0/0；`--unchecked` 反例 29 格拦住 28 格（五维全覆盖）；3 刀撤回变异全部转红；`D307`、`D310`～`D312` 修法为根本解。
-- **退回原因（本单引入，3 个根因，含 4 格“检查器接受、`jrt` 报 `illtyped`”的类型健全性缺陷）：**
-  1. F1：`gen.ts` `slotTyCode()` / `structFieldTypeSpec()` 用 `resolveType()`，不展开泛型别名（`type W<T> = T`、`type G<T> = (T, i64)`、`units.G<i64>`），槽位无标签；
-  2. F2：元组 `TypeDict.name` 运行时真实拼写为 `tup<i64,i64>`，`normalizeSlotTy` 不认，`Vec<(i64, i64)>` 等泛型元组位无标签；“拼写锁”测试用的是手写字典，未锁真实产出；
-  3. F3：无标签槽的 `coerceAgainstExisting` 按现值推断位宽、元组整体写入保留源 `fieldTys`，使拓宽后的合法写入被按旧窄宽度判 `INTEGER_OVERFLOW` / `illtyped`。
-- **返工清单：** 见报告 §9 第 1～6 条（含 N1 `resolveRecKey` 改用 `parseTupleFieldIndex`、N2 无消费者的 `NON_SCALAR_KINDS`、把留出探针假报形态固化进 `exec_tests.ts` 或 E28 `SL/`）。
-- **台账：** 本轮不追加“已验收”；验收线新登记 [`D313`](../ledger/compiler.md#d313)（泛型结构体实例 `T` 字段赋浮点字面量误报 `E0313`，基线既有，与本单无关）。
