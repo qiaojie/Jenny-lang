@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
+| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -61,7 +61,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-28 01:03:49 +09:00）
+
+- **做了什么**：第 0 步已完成形式化基线复核与完整方案设计，尚未写实现代码。对照现行规范和编译器实测后，查出形式化模型里有 6 处既有偏差（包括 void 可存 Arena、部分复合类型所有权分类、可空堆多态误拒、双重可空无依据报错、含视图结构体进 Arena 的报错码分歧，以及泛型实例化后的统一报错码漏收口），都已明确归入本单实施阶段在 Lean 模型侧一并修齐，不动编译器源码。对于含视图结构体进 Arena 的重点分歧，对照专卷、诊断注册表与已验收实现确认应统一报 E0327，没有规范悬案需要停单。下一步进入第 0 步核对，通过后即可按设计卡落地分极性定理、冻结向量与 E42 门禁。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m27s · 测试耗时 0s · Token 567.5k（in 484.9k / out 82.6k / think 47.4k / cache 8.12M） · 1 轮
+- **相关产出**：提交 `3749b5a1` · [docs/log/tasks/T-20261127-formal-a1-f1-oracle.md](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -69,9 +73,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-a1-f1-oracle · df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 15m27s（Agent 15m27s + 测试 0s）
+- **累计 Token 与费用**：agy 567.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md) · [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [详细流水](runs/T-20261127-formal-a1-f1-oracle.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
