@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -60,7 +60,7 @@
 | Q06 | T-20261126-p29-tuple-step1 | 返工上限：P-29 第一步核对合格：撤回变异 4 刀全部转红，40 个留出探针全部按预期，主控门禁 41/41，fuzz 0/0。 | 已拍板 | 选 A：接受 | [decisions/T-20261126-p29-tuple-step1_Q5.md](decisions/T-20261126-p29-tuple-step1_Q5.md) |
 | Q07 | T-20261126-g41-literal-natural-type | 预测外影响：第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12  | 已拍板 | 选 A | [decisions/T-20261126-g41-literal-natural-type_Q1.md](decisions/T-20261126-g41-literal-natural-type_Q1.md) |
 | Q08 | T-20261126-g41-literal-natural-type | 健全性红线：定位并证实主控 fuzz 种子 311762008 报出的 2 处内存健全性缺陷（Arena 切片守卫重绑定 DOUBL | 已拍板 | 选 A | [decisions/T-20261126-g41-literal-natural-type_Q2.md](decisions/T-20261126-g41-literal-natural-type_Q2.md) |
-| Q09 | T-20261126-g41-literal-natural-type | 健全性红线：Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al | 待拍板 | — | [decisions/T-20261126-g41-literal-natural-type_Q3.md](decisions/T-20261126-g41-literal-natural-type_Q3.md) |
+| Q09 | T-20261126-g41-literal-natural-type | 健全性红线：Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al | 已拍板 | 选 A | [decisions/T-20261126-g41-literal-natural-type_Q3.md](decisions/T-20261126-g41-literal-natural-type_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -337,6 +337,12 @@
 - **做了什么**：Last round's two problems are fixed: an int and a float literal now get the same type in either order, and the missing test is in place. All gates pass and the new fuzz seed is clean. My blind probes found two cases where the checker accepts wrong-typed code, and the gates can't see them because the reference runtime uses loose JavaScript comparison. First, `(if c { 1 } else { true }) == true` is accepted, so an integer is compared as a bool. Second, this round's fix lets a typed i64 value inside a tuple become f64 with no explicit conversion, silently losing precision. There is also a checker crash on `[1, true] == [1, true]`. The first and the crash were already there last round and I missed them; the second came in with this round's fix. Because the rules forbid another automatic rework when a review round still finds soundness defects, especially when a fix broke something new, you need to choose: send it back to the implementer for one more round (recommended), make them write a design for the fallback merge first, or pause.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m17s · 测试耗时 5m52s · Token 5.63M（in 40 / out 30.8k / think 10.0k / cache 5.54M） · $2.22 · 21 轮
 - **相关产出**：提交 `c7d6d3c8` · [docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H10_shell_arm_family/s1a.jn](../../../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H10_shell_arm_family/s1a.jn)（共 11 个探针文件） · [docs/tests/2026-11-27_g41_literal_natural_type_acceptance_rework2.md](../../../tests/2026-11-27_g41_literal_natural_type_acceptance_rework2.md) · [docs/handoff/T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)
+
+#### 步骤 13：人工决策 Q3（选 A）（2026-11-27 13:24:20 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q3.md](decisions/T-20261126-g41-literal-natural-type_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -388,7 +394,7 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：当前等待你拍板（健全性红线：Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2h24m（Agent 2h1m + 测试 23m35s）
 - **累计 Token 与费用**：agy 2.26M · claude 17.64M ($8.73)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)

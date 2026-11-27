@@ -1,15 +1,15 @@
 # T-20261126-g41-literal-natural-type · 决策单 Q3：健全性红线 · Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al
 
 - **卡点类型：** SOUNDNESS_REDLINE（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261126-wave1-tail
 - 任务：T-20261126-g41-literal-natural-type · Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al
-- 当前阶段：ACCEPTING（独立验收与对齐基准）
-- 分支与最新提交：orch/T-20261126-g41-literal-natural-type @ c7d6d3c8
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261126-g41-literal-natural-type @ 3fea16cc
 
 ## 2. 完整背景与具体现象
 
@@ -35,4 +35,6 @@ S1 (type soundness; present since round 1, missed by last round's acceptance): w
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：（无）
+- 拍板人：human，2026-11-27 13:24:20 +09:00

@@ -284,3 +284,11 @@ fn bad(k: i64) -> i64 {
   2. **S2 类型健全性（本轮 F1 修法引入）：** `[(x, 1), (2.5, 2)][0].p0`、`(if c { (x, 1) } else { (2.5, 2) }).p0`（`x: i64`）把已定型 `i64` 值静默并成 `f64`（上一轮 `E0348`，基线 `E0313`）。
   3. **C1 崩溃：** `[1, true] == [1, true]`、`[(1, 2.5), (true, 1)] == …` 检查器抛 `TyCoverageError`（基线报 `E0345` / `E0313`；上一轮已存在）。
 - **为何交用户：** 复核轮仍有本单健全性缺陷（SOP §5 第 4 条硬熔断），且 S2 是上一轮修法新带出的问题（铁律 5“修一处破一处”），需用户决定是再返工一轮还是先写结构方案。
+
+---
+
+## 人工决策记录（Q3：Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al）
+
+- **选择：** A（Send it back to the implementer for one more round to fix S1, S2 and C1 together (recommended)）；动作：resume（→ IMPLEMENTING）
+- **拍板人与时间：** human，2026-11-27 13:24:20 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q3.md`
