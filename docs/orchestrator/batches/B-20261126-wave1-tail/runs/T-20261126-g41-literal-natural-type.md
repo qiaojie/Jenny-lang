@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：f8e7dbd3
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h56m（Agent 1h42m + 测试 14m44s）；消耗：agy 2.07M · claude 12.01M ($6.51)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：c89bb88b
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h9m（Agent 1h54m + 测试 14m44s）；消耗：agy 2.26M · claude 12.01M ($6.51)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-11-27 12:04:22 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q2.md |
 | 2026-11-27 12:15:25 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING） |
 | 2026-11-27 12:37:50 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：F1 is a clear root cause inside this task's new code: the fallback locks the left operand or argument first, in four specific places. F2 only needs two corpus cases. The earlier rework was about fuzz finding pre-existing defects, which is a different root cause, and the rework list can be followed as written.） |
+| 2026-11-27 12:50:33 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 1d08588f |
 
 ## 主控实测
 
@@ -40,6 +41,9 @@
 - The merged next/00 spec hash changed to a6fad5755d62, and the three generated grammar files were regenerated to match.
 - The spec gap ledger now has develop's new G-43 and G-44 (both from S2.4-0 GC spec acceptance), and G-42 is marked accepted; this task's G-41 entry is unchanged.
 - Only compiler tsc and the default regress run were checked after the merge; --full, --with-cli, catalog, fuzz and impact_scan are left for the controller to run.
+- 返工轮 F1 在 compat.ts（第 3 层）新增 joinLitFallbackTy 与 synth.ts 新增 inferCtorFieldArg，零新增上行边、patch_census 相对首轮零增（仍为 S 52(+1)/F 22(+1)/T 7/R 288(-10)/W 112(+1)/K 38/G 9）。
+- F1 同源顺带消除独立 (if c { 1 } else { 2.5 }) == 1 误报 E0313、[1, 2.5] == [2.5, 1] 抛 TyCoverageError（新增 E0339-N191 锁单报 E0339）及 for i in 1..2.5 端点顺序不对称。
+- D304、D305 已由验收线按 Q2 选 A 登记，本轮未重复登记。
 
 ## 流程摩擦
 
