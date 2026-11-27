@@ -1,0 +1,11 @@
+// Step 0 probe: Tuple Default.default() equality against tuple literal.
+// Baseline jrt.ts defaultOfType("tup") returns { k: "rec", t: "()" }, whereas
+// TupleExpr / valCmp / valHash use t: "[]", causing def<(i64, i64)>() == (0, 0)
+// to evaluate to false on baseline (and TypeConfusion once eq() rejects a.t !== b.t).
+
+fn def<T: Default>() -> T { return T.default() }
+
+fn f() -> bool {
+  val a: (i64, i64) = def<(i64, i64)>()
+  return a == (0, 0)
+}

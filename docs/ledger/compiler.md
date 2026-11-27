@@ -102,6 +102,8 @@
 | [**D304**](#d304) | `arena(mut) []T` 等 `arena` 守卫值经视图重绑定（`val v: []i64 = m`）复制时 `Runtime.copy` 直接共享同一 `ArenaGuardV`，内层块退出提前析构，外层再析构报 `DOUBLE_DROP` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | compiler/runtime/jrt.ts `Runtime.copy`（`arena_rt.ts` 守卫值） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines` |
 | [**D305**](#d305) | 被调为非标识符、非字段的函数值表达式（`a[0]()`、`mk()()`）时 `check` 跳过实参个数校验，少传实参零诊断，`jrt` 报 `READ_UNINIT` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | decl_check/call_sig.ts `userCallee`（`E0346` 校验入口） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D299` 同入口并修） |
 | [**D306**](#d306) | 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `i64` / `bool`）时误报 `E0345`“分支类型不兼容” | G-41 复核轮 4 留出探针 H14（决策 Q5 选 A） | decl_check/check.ts `checkShellRules`（无期望位壳合流失败关闭） | 🟡 Minor | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（丢弃位标志下传，含嵌套丢弃位） |
+| [**D307**](#d307) | `gen.ts` `forStmt` 区间循环计数丢失非 `i64` 端点位宽（`for i in 0..n` 中 `n: u8` 第 2 轮起变为 `i64`） | B2a 第 0 步跨符号原型扫雷（`E0312-P9.jn:23`） | backend/js/gen.ts `forStmt` | 🟡 Minor | 开放 | 待排期（B2b 前置 / Minor 清债池） |
+| [**D308**](#d308) | `decl_check` 在 `<T: Numeric>` / `<T: Float>` 类型集泛型体内将整数字面量的 `e.ty` 落成 `i64` 而非 `T` | B2a 第 0 步对抗探针（`edge_probes.jn:28,35`） | decl_check/check.ts（类型集二元/方法字面量定型） | 🟡 Minor | 开放 | 待排期（推导引擎重构 / B2b 输入） |
 
 ## 条目详情
 
@@ -1371,6 +1373,32 @@
   - → 已排单（2026-11-27 用户拍板加固方案 `B-3step`：B1，批次 `B-20261127-wave1-tail-mines` `T-20261127-wave1-tail-mines`；`develop @ f787f818` 实测嵌套丢弃位同样误报，按丢弃位标志下传根治，不按 1 行补丁）
   - → **已修，待独立验收**（2026-11-27 `agy-code`，`T-20261127-wave1-tail-mines` 提交 `ec93e580`：保持导出 `check` 5 参数签名不变，引入显式布尔参数 `discarded` 从 `ExprStmt` 与 `blockLits` 沿 `if`/`match`/`catch`/`??` 四壳块臂尾与表达式臂向下传递，删除 `where !== "表达式语句"` 字符串比对，值位子表达式强制复位 `discarded = false`；`H14` 3 例与 `p5` 均转通过，G-41 `H10`/`H13` 零退化；补语料 `E0345-P101`～`P102`、`E0345-N392`～`N396` 及 `exec_tests.ts` 32 格控制流壳核查矩阵）
   - → **已验收（根本，报告 2026-11-27_wave1_tail_mines_acceptance_rework.md）**（2026-11-27 `claude-acceptance` 返工复核，验收对象 `866f96fc`）
+
+### D307
+
+> **`gen.ts` `forStmt` 区间循环计数丢失非 `i64` 端点位宽（`for i in 0..n` 中 `n: u8` 第 2 轮起变为 `i64`）**
+
+- **来源**：`T-20261127-jrt-strict-eq-binop`（B2a）第 0 步跨符号整数原型扫雷实测（[`E0312-P9.jn`](../../compiler/tests/spec_corpus/E0312/E0312-P9.jn) L23；日志 [`T-20261127-jrt-strict-eq-binop.md`](../log/tasks/T-20261127-jrt-strict-eq-binop.md)）
+- **归属**：后端代码生成（`compiler/src/backend/js/gen.ts` `forStmt` L2503–2531）
+- **运行违例**：否（B2a 暂不拦截跨符号整数比较；但后续 B2b 槽位位宽检查与 `u8.MAX` 边界溢出语义受影响）
+- **现象**：`fn check_order(c: bool, x: u8, n: u8) -> u8` 中 `for i in 0..n { s1 = s1 + i }`，起点 `0` 发射为无位宽 `rt.lit("0")`，第 1 轮回边 `i = rt.binop("+", i, rt.lit("1"), st)` 因两端 `w === null` 默认定宽为 `"i64"`；自第 2 轮起循环变量 `i` 在运行期成为 `IntV(w="i64")`，与 `n: u8` 做 `i64 < u8` 比较并与 `s1: u8` 做 `u8 + i64` 运算
+- **复现**：[`compiler/tests/spec_corpus/E0312/E0312-P9.jn`](../../compiler/tests/spec_corpus/E0312/E0312-P9.jn) L23（在 `jrt.ts` `binop()` 临时开启跨符号拦截时立即报 `i64 < u8`）
+- **修法 / 关闭条件**：`gen.ts` `forStmt` 发射区间循环初值与步进时按 `s.itemType ?? itInner.left.ty ?? itInner.right.ty` 推导端点整型宽度（`rt.coerce` / `rt.binopForType`），保证 `0..n`（`n: u8`）全程以 `u8` 计步并补 `u8.MAX` 边界回归测试
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2a 第 0 步扫描中实测发现并经 `ledger_seq.ts` 领号登记；不属 B2a 跨族范围，列为 B2b 前置 / Minor 清债项）
+
+### D308
+
+> **`decl_check` 在 `<T: Numeric>` / `<T: Float>` 类型集泛型体内将整数字面量的 `e.ty` 落成 `i64` 而非 `T`**
+
+- **来源**：`T-20261127-jrt-strict-eq-binop`（B2a）第 0 步对抗探针实测（[`edge_probes.jn`](../tests/2026-11-28_jrt_strict_eq_binop_step0/edge_probes.jn) L28–37；日志 [`T-20261127-jrt-strict-eq-binop.md`](../log/tasks/T-20261127-jrt-strict-eq-binop.md)）
+- **归属**：类型检查器（`compiler/src/verify/decl_check/check.ts` 类型集二元/方法调用中的字面量 `commitValueTy`）
+- **运行违例**：否（B2a 中 `jrt.ts` `binopForType` / `unopForType` 与浮点 `total_cmp` 对 `w === null` 的无位宽整数字面量按当前分支目标浮点定型，运行期正确执行）
+- **现象**：在 `fn generic_numeric<T: Numeric>(x: T) -> T { val y: T = x + 1; if x == 1 ... }` 与 `fn generic_float<T: Float>(x: T) -> T { ... x.total_cmp(1) }` 中，检查器给整数字面量 `1` 挂载的 `e.ty` 为具体类型 `i64` 而非类型形参 `T`，使下游 `gen.ts` 无法仅凭 `e.ty` 获知该字面量随 `T` 多态定型
+- **复现**：[`docs/tests/2026-11-28_jrt_strict_eq_binop_step0/edge_probes.jn`](../tests/2026-11-28_jrt_strict_eq_binop_step0/edge_probes.jn) L27–40；对 `checkDeclRules` 后的 Core AST 检查 `LiteralExpr("1").ty`，实得 `TypeName("i64")`
+- **修法 / 关闭条件**：在 `decl_check`（或切片 C `D41` 推导引擎重构）中，将受类型集形参 `T` 约束的字面量节点 `e.ty` 正确提交为 `T`，届时 `gen.ts` 可直接经 `emitTypeSetSwitch` 在字面量产生点定型，消除运行期对 `w === null` 浮点定型的依赖
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2a 第 0 步对抗探针中实测发现并经 `ledger_seq.ts` 领号登记；不改检查器以遵守 B2a 范围边界，归入 B2b / `D41` 推导引擎重构输入）
 
 ## 临时措施
 

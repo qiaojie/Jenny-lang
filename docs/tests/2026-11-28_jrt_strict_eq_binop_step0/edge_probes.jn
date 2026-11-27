@@ -1,0 +1,82 @@
+// Step 0 adversarial probe: float-typed integer literals, negative literals,
+// f32/f64 total_cmp, and <T: Numeric> / <T: Float> / <T: SF> type-set generics.
+
+fn neg_f64() -> f64 {
+  val a: f64 = -1
+  val b: f64 = (-1) + 2.5
+  val c: f64 = 1.5 + (-2)
+  assert(-1 < 2.5)
+  assert(a == -1.0)
+  assert(b == 1.5)
+  assert(c == -0.5)
+  return a + b + c
+}
+
+fn f32_ops() -> f32 {
+  val x: f32 = 1.5
+  val y: f32 = x + 2
+  assert(x < 2)
+  assert(y == 3.5)
+  assert(x.total_cmp(1) == Ordering.Greater)
+  return y
+}
+
+fn f64_methods() -> f64 {
+  val x: f64 = 1.5
+  assert(x.total_cmp(1) == Ordering.Greater)
+  return x
+}
+
+fn generic_numeric<T: Numeric>(x: T) -> T {
+  val y: T = x + 1
+  if x == 1 { return y }
+  if x < 2 { return y }
+  return x
+}
+
+fn generic_float<T: Float>(x: T) -> T {
+  val y: T = x + 1
+  if x == 1 { return y }
+  assert(x.total_cmp(1) == Ordering.Greater)
+  return y
+}
+
+fn containers_float() -> bool {
+  val a: [2]f64 = [1, 2.5]
+  assert(a[0] == 1.0)
+  assert(a[1] == 2.5)
+  val t: (f64, i64) = (1, 2)
+  assert(t.p0 == 1.0)
+  assert(t.p1 == 2)
+  return true
+}
+
+fn test_all() -> i64 {
+  val _1: f64 = neg_f64()
+  val _2: f32 = f32_ops()
+  val _3: f64 = f64_methods()
+  assert(generic_numeric(2.5) == 2.5)
+  assert(generic_numeric(1.0) == 2.0)
+  assert(generic_numeric(1) == 2)
+  assert(generic_float(2.5) == 3.5)
+  assert(generic_float(1.0) == 2.0)
+  assert(containers_float())
+  return 42
+}
+
+type SF = i64 | f64
+
+fn generic_numeric_more<T: SF>(x: T, c: bool) -> T {
+  val neg: T = -1
+  val arr: [2]T = [1, x]
+  val sh: T = if c { 1 } else { x }
+  return arr[0] + sh + neg
+}
+
+fn test_more() -> i64 {
+  assert(generic_numeric_more(2.5, false) == 2.5)
+  assert(generic_numeric_more(2.5, true) == 1.0)
+  assert(generic_numeric_more(5, false) == 5)
+  assert(generic_numeric_more(5, true) == 1)
+  return 1
+}
