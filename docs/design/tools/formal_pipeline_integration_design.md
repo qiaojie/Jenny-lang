@@ -313,8 +313,52 @@ node tools/formal_check.ts [选项]
 
 ---
 
+## 附录 A：独立评审意见（2026-11-27，claude-code）
+
+> **评审基线**：`develop` @ `cca79a64`；文中引用的代码、诊断码、计划条目已逐项对照仓库核实。
+> **结论**：**方向认可，修订后再拍板。** 活合同（冻结向量）、Lean / TLA+ 按问题域分工、未触及 `formal/` 时零开销这三点成立；但 M1–M3 三条结构性缺口会改变项目治理口径，M4–M5 两条可行性问题会在 A1 落地时卡住。
+> **处置口径**：本附录不改动正文；作者线按条目修订正文后，在下表“处置”列逐条回填（已修订 / 不采纳 + 理由 / 转拍板项）。
+
+### A.1 Major（拍板前需修订）
+
+| 编号 | 问题 | 依据 | 建议 | 处置 |
+| :---: | :--- | :--- | :--- | :--- |
+| **M1** | **形式化线升为主线硬门禁这一定位变更未列为拍板项。** `E42` 进 `regress` 后，`formal` 事实上成为主线门禁；Q1 只问环境策略，未问定位本身 | [`MEMORY.md`](../../../MEMORY.md) §1 现行口径：“独立验证线，非主线门禁；报出的主线问题由验收线核实后才登记台账” | 新增 **Q6**（formal 定位变更为主线门禁），拍板后同批修订 `MEMORY.md` §1 与 [`formal/README.md`](../../../formal/README.md) | |
+| **M2** | **向量地位错位，且缺 `E42` 变红的分诊规则。** §2.2 把 `formal/vectors/` 定为“单一真值源生成物，地位等同 `index.gen.ts`”，§3.1 称向量“完全源自已证定理”；但 Lean 模型是对规范的一种形式化解读，不是规范。`E42` 变红时可能是 Lean 错、编译器错或规范歧义，正文默认以 Lean 为准 | 铁律 1、2；Lean 侧自身出错的先例：`a002af06`（修正 Lean 侧 `E0323` / `E0302` 码）、`df987bba`（修复规范漂移） | 向量改定位为“派生预言机”，不称真值源；新增 **Q7 / 分诊协议**：三种成因分别登记哪本台账（`docs/ledger/compiler.md` / `spec_gap_ledger.md` / formal 侧）、由谁仲裁，规范歧义一律请用户裁定 | |
+| **M3** | **规范变更与 Lean 强耦合，与原则 3“零拖慢”冲突。** 按 `spec_change_sop` 同批切换规范、编译器、语料后，若 Lean 未同步，`E42` 必红；而 `f1_known_gaps.json` “只减不增”且只豁免“编译器落后于 Lean”一个方向，导致每次触及谓词 / 组合矩阵的规范变更都被迫同批改 Lean，并在有 `lake` 的机器上重新 sync | [`spec_change_sop.md`](../../rules/spec_change_sop.md)、铁律 3；本文 §1.2 原则 3、§3.1.2 第 3 条 | 二选一：① `spec_change_sop` 增加“formal 影响”项并写明承担方与环境；② 允许以台账号登记反方向的“Lean 待追”豁免，同样适用棘轮收紧 | |
+| **M4** | **三态与布尔不对齐。** 编译器谓词返回 `"yes" \| "no" \| "deferred"`，JSON 13 项均为布尔；STy 的 `param`、`alias0` / `alias1` 正是产生 `deferred` 的情形，正文未定义比对规则 | [`predicates.ts:43`](../../../compiler/src/verify/predicates.ts#L43)（`PredAnswer`）；[`run_tests.ts:360`](../../../compiler/tests/predicates/run_tests.ts#L360) 起的 `deferred` 断言 | 向量字段改三态（或增加 `deferred` 字段），并规定 Lean 侧对应语义（如对含形参的类型求“所有代入下一致”或标未定） | |
+| **M5** | **STy → Jenny 类型的转换难度被低估。** ① `Predicates.lean` 目前没有任何 STy → Jenny 表面语法的打印函数，需新写；② `STy.struct (hook : List Effect) (fields : STy)` / `enum` 是匿名抽象结构，喂给编译器须合成带 `drop` 钩子的具名声明，`param` / `alias` 还需泛型与别名声明上下文；③ 打印器与声明合成器不在证明范围内，是新增可信基，“杜绝二次漂移”表述过强；④“经过 `#print axioms` 认证的求值函数”概念不准：`#print axioms` 审计定理的公理依赖，不认证可计算函数，向量可信度来自“与定理共用同一定义”；⑤ 用例生成策略（枚举深度、组合规模）未定，`predicateCases` 规模与耗时预算均无依据 | [`Predicates.lean:37–77`](../../../formal/JennyCore/Predicates.lean#L37)（`STy`）；组合矩阵已有可计算诊断 `PDiag`（`Predicates.lean:694–830`），矩阵导出可行 | A1 前先做小型可行性验证：选 8–10 个类型（含 `struct` / `enum` 带钩子、`param`、`alias`）打通“打印器 + 声明合成 + 三态映射”并实测耗时，再定向量规模与预算；正文改写 ③④ 的表述 | |
+| **M6** | **TLA+ → `jrt` 向量桥（§3.2）只有一句话。** TLC 不直接导出可回放的全量轨迹；轨迹选取策略、抽象状态（`rc` 值、守卫栈）到 `jrt` 操作与观测量的映射均未设计；轨迹回放只能做到“抽样一致”，“严格同构”属过度声称。另：§2.1 图示 `E42` 同时比对 `jrt`，§3.2 又写由 `compiler/tests/runtime/` 读取，归属矛盾 | 本文 §2.1、§3.2 | B1 / B3 交接单前补“轨迹选取 + 状态映射 + 观测量”设计；统一 `jrt` 向量的消费方；删去“严格同构” | |
+| **M7** | **`GcCycleAudit` 定理①有同义反复风险。** 若 `rc` 定义为“全部强入边计数”，则“`rc = inEdges(U, o)` ⇔ 无 U 外强入边”是直接算术结论，正与 §4.4.1 要求验收线防范的“同义反复空定理”同类。且“证明 `S2.6` 审计不误报不漏报”超出单条 Lean 定理的能力（审计实现在 TS，需另建桥） | 本文 §5 表 `GcCycleAudit.lean` 行、§4.4.1 | 目标定理改为有实质内容的命题：跨堆环（`gc ↔ heap/handle(own) ↔ gc`）下“入边”的计法、“闭合垃圾 ⇔ 不可达”；“不误报不漏报”改为“为审计判据提供已证规格”，并说明到 TS 实现的桥（向量或故障注入模板） | |
+
+### A.2 Minor
+
+| 编号 | 问题 | 建议 | 处置 |
+| :---: | :--- | :--- | :--- |
+| **N1** | 未实测数字未标“目标值（待实测）”（铁律 7）：`E42` 在 §1.2 写“< 1 秒”，§4.1 与 A1 写“< 1.5 秒”，自相矛盾；“20–40 秒”“20+ 秒”“~180 行 / 5 刀”等亦无实测（`regress` 1.5～3 分钟有 [`implementation_sop.md`](../../rules/implementation_sop.md) §6 出处，可保留） | 统一一个数，全部标“目标值（待实测）” | |
+| **N2** | 编号撞名：`formal_check` 检查项 F1–F6 与形式化模块 F0 / F1 / F2 同名（“F1 静态洁净度” vs “F1 谓词”），正文已混用（如“`F1` 差分桥”） | 检查项改名（如 `X1`–`X6`），并避开 SOP 已占用的 `FC`（失败关闭清单） | |
+| **N3** | `f1_known_gaps.json` 必须手写，却放在被定为“生成物禁手改”的 `formal/vectors/`；pre-commit“仅改 vectors 即拦截”会误伤它 | 豁免表移出 `formal/vectors/`（如 `compiler/tools/` 或 `formal/gaps/`） | |
+| **N4** | 入口命名不一致：§2.1 图与 §4.3 写 `formal-sync`，§4.2 只有 `--sync`；`--mode vectors` 定义了但无调用方 | 按 `*-sync` / `*-check` 惯例统一入口名，删去或用上 `vectors` 模式 | |
+| **N5** | 原则 4 的“零 `ofReduceBool`”未落到检查项：F1 只扫 `sorry` / `axiom` | 在 F4 公理白名单写明 `Lean.ofReduceBool`（`native_decide` 同理）必须为 0；明确“导出核心定理”清单的维护方 | |
+| **N6** | TLA+ 轨新增 Java + Python（`run_tlc.py`）两个运行时依赖；Q1 只提 Lean / Java，未提 Python；与 `tools/` 零第三方依赖、Windows 编排机的口径不一致 | `run_tlc` 改用 Node 实现并并入 `formal_check.ts`，Q1 补列 Python（若保留） | |
+| **N7** | 现有 [`tools/githooks/pre-commit`](../../../tools/githooks/pre-commit) 只是 `preflight.ts --hook pre-commit` 的壳，规则在 `preflight.ts`；§4.3 第 3 条写成钩子内逻辑。另用户提交不走钩子（`core.hooksPath` 有意缺省） | 新规则写进 `preflight.ts` 的 hook 分支；注明“拦截手改”由 preflight 第 9 项兜底 | |
+| **N8** | §4.4.1 在 `ACCEPTING` 重跑 `formal_check`，而同一提交已在 `PREFLIGHT` 跑过，与 [`acceptance_sop.md`](../../rules/acceptance_sop.md) §2.2“严禁层层加码”冲突 | 复用 `PREFLIGHT` 的 JSON 报告（提交态一致时），或写明在导出副本重跑的必要性 | |
+| **N9** | Q3 推荐方案实际意味着放弃 [`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md) 中的 F4 / F5 与交接单 `T-20261111-formal-f4-f5.md`，正文未明说 | Q3 写明“原 F4 / F5 计划作废”；拍板后在原计划加停止标记（`formal/docs/` 只读口径下以 Q4 的例外处理或在本文登记） | |
+| **N10** | 引用支撑不足：① §1.1 第 3 条引 [Vx 调研](../../research/vx_language_survey.md) §6 证明“百行级 TLA+ 秒级穷举更合适”，但 §6.1 只说 Vx 组合使用 Lean 与 TLA+；② “`F1` 累计 4 处规范漂移”在 `formal/docs/log/tasks/T-20261127-formal-f1-sync.md` 中无数字出处 | 改为有出处的表述，或删去 | |
+| **N11** | 本设计任务 `T-20261127-formal-pipeline-design` 在 `docs/log/tasks/` 与 `formal/docs/log/tasks/` 均无任务日志（铁律 10） | 补任务日志 | |
+
+### A.3 建议修订路径
+
+1. 补拍板项 **Q6**（formal 定位变更为主线门禁）与 **Q7**（`E42` 变红的分诊与仲裁规则），对应 M1、M2。
+2. A1 前做可行性验证：8–10 个类型打通“打印器 + 声明合成 + 三态映射”并实测耗时，再定向量规模与预算，对应 M4、M5、N1。
+3. 在 `spec_change_sop` 加 formal 影响项，或开放反方向“Lean 待追”豁免，对应 M3。
+4. B1 / B3 交接前补轨迹选取与状态映射设计；B2 改写目标定理，对应 M6、M7。
+
+---
+
 ## 修改日志
 
 | 日期 | 提交 | 变更要点 |
 | :--- | :--- | :--- |
 | 2026-11-27 | 首版草案 | 首版起草：确立双轨分层（Lean 4 + TLA+/TLC）、冻结真值向量活合同（`E42`）、四大主线管线触点（`regress`/`preflight`/`githooks`/`orchestrator`）与 Wave 2 GC 实战排期 |
+| 2026-11-27 | 评审 | 追加附录 A：claude-code 独立评审意见（Major 7 条、Minor 11 条与修订路径；正文未改动） |
