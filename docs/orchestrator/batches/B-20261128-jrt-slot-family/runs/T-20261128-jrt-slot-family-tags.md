@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-jrt-slot-family-tags.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-jrt-slot-family
-- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：bd621af0
-- 当前阶段：STEP0_IMPL（第 0 步：写设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 36m45s（Agent 36m45s + 测试 0s）；消耗：agy 648.7k · claude 1.11M ($1.30)
+- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：0ed82e06
+- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 45m51s（Agent 45m51s + 测试 0s）；消耗：agy 841.7k · claude 1.11M ($1.30)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-11-28 03:06:06 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261128-jrt-slot-family-tags 与独立 worktree，先做第 0 步 |
 | 2026-11-28 03:39:41 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 3b59a111 并推送 |
 | 2026-11-28 03:43:00 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
+| 2026-11-28 03:52:11 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 15413861 并推送 |
 
 ## 主控实测
 
