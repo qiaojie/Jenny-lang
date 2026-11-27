@@ -1,0 +1,4 @@
+fn f(x: u8) -> i64 {
+  guard x is 2.5 else { return 0 }
+  return 1
+}

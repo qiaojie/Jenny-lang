@@ -1,0 +1,24 @@
+// H04 dyn 向下转型内层字面量（核对补充 #2）：标量具体类型与结构体具体类型，返回值可区分
+pub trait Sh { fn a(self) -> i64 }
+impl Sh for f64 { fn a(self) -> i64 { return 1 } }
+impl Sh for i64 { fn a(self) -> i64 { return 2 } }
+pub struct Btn { pub w: f64 }
+impl Sh for Btn { fn a(self) -> i64 { return 3 } }
+fn cls(d: dyn Sh) -> i64 {
+  if d is f64(1) { return 10 }
+  if d is f64(2.5) { return 25 }
+  if d is i64(3) { return 30 }
+  if d is Btn(b) { return if b.w == 4 { 40 } else { 41 } }
+  return 0
+}
+pub fn t_dyn() -> i64 {
+  val a: f64 = 1.0
+  val b: f64 = 2.5
+  val c: i64 = 3
+  val e: f64 = 7.0
+  val f: i64 = 1
+  val g: Btn = Btn { w: 4.0 }
+  val s: i64 = cls(a) + cls(b) + cls(c) + cls(e) + cls(f) + cls(g)
+  assert(s == 105)
+  return s
+}

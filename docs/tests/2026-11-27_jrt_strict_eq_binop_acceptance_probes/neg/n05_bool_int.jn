@@ -1,0 +1,1 @@
+fn f(b: bool) -> i64 { return match b { 1 -> { 1 } _ -> { 0 } } }

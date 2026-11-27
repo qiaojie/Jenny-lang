@@ -132,3 +132,16 @@ G-41 返工里，S2（已定型 `i64` 静默宽化 `f64`）、S3（`i64` 装 `2.
   3. 测试与门禁：`compiler/tools/soundness_matrix.ts` E28 `--matrix=type` 新增 80 格 `SH/` 控制流壳矩阵（`if` 20 + `match` 19 + `catch` 19 + `??` 22，全部接受格带 `expectRet`）；新增 `D309` 规范语料 18 份（`E0345-N397`～`N406`、`E0345-P103`～`P104`、`E0313-N26`～`N30`、`E0313-P6`）；`jrt_tests.ts`（99 passed）与 `exec_tests.ts`（105 passed）补齐跨族哨兵、`valCmp`、`FC-11` 7 格、`Ev.V(1)` 构造、`edge_probes`、`Tuple.default()` 与 `--unchecked` S1/S3 `illtyped` 断言。
 - **台账与批次 fuzz 登记：** 新登记范围外既有 Minor [`D307`](../ledger/compiler.md#d307)、[`D308`](../ledger/compiler.md#d308)（已归入 B2b / 清债输入）；登记并本单修复 🔴 Major [`D309`](../ledger/compiler.md#d309)（更新为“待验收”）；新建批次登记表 [`docs/orchestrator/batches/B-20261127-jrt-strict/fuzz_seeds.json`](../orchestrator/batches/B-20261127-jrt-strict/fuzz_seeds.json) 记录 `114320000`、`114320001`、`114320002`（均 0/0）。
 - **验证摘要：** `regress.ts` 41/41 通过、`--catalog` 一致、`npm run typecheck` 0 错误、E23/E24 健全性缺陷 0/0、E28 `3420` 组合 0 异常、E36 `7148` 单元 0 写入冲突、3 批次 fuzz 种子 × `n=3000` 均 0/0、4 项撤回变异全部击杀、`docs_audit` 失效链接 0、`preflight.ts` 退出码 0。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 时间：** `claude-acceptance`，2026-11-28；验收对象 `8b62f624`（已与 `origin/develop` 对齐）
+- **报告：** [`2026-11-27_jrt_strict_eq_binop_acceptance.md`](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)；留出探针 [`2026-11-27_jrt_strict_eq_binop_acceptance_probes/`](../tests/2026-11-27_jrt_strict_eq_binop_acceptance_probes/)
+- **门禁（主控实测）：** `regress --full --with-cli` 41/41，`--catalog` 一致，`impact_scan` 预测外 0 处，fuzz 种子 `114320003` 健全性缺陷 0/0
+- **撤回变异：** 11 刀（M1、M2、M2b、M2c、M3～M9）。M1、M2c、M3～M9 均被现有门禁抓红；M2 和 M2b 是双层防线互为兜底的等价变异，不算漏测
+- **留出探针：** 五维 62 格，候选 0 不符，基线 34 不符（都是本单修复点）
+- **修法性质：** 全部为根本修法，零 `TEMP`；台账 `D309` 已追加“已验收（根本）”
+- **告知：** E28 `SH/` 段的接受格没有浮点族，`gen.ts` 字面量按类型发射目前只靠 E23 的 `E0345-P103` 一处锁住，建议 B2b 补格；`D307`、`D308` 仍开放

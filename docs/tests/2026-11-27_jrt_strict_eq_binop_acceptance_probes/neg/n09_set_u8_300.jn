@@ -1,0 +1,1 @@
+fn f<T: u8 | f64>(x: T) -> i64 { return match x { 300 -> { 1 } _ -> { 0 } } }

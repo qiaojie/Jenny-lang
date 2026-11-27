@@ -1,0 +1,4 @@
+module case
+import case.units
+import case.units.{Meters, Reading, Pt}
+fn f(m: units.Meters) -> i64 { return if m is true { 1 } else { 0 } }

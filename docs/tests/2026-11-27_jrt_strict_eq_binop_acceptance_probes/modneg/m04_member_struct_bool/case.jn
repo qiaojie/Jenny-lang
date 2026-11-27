@@ -1,0 +1,4 @@
+module case
+import case.units
+import case.units.{Meters, Reading, Pt}
+fn f(p: Pt) -> i64 { return match p { Pt { x: true, y: 1 } -> { 1 } _ -> { 0 } } }

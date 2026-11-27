@@ -1,0 +1,1 @@
+fn f(x: i8) -> i64 { return match x { 128 -> { 1 } _ -> { 0 } } }

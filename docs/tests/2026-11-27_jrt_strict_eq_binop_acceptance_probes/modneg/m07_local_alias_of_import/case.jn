@@ -1,0 +1,5 @@
+module case
+import case.units
+import case.units.{Meters, Reading, Pt}
+type M3 = units.Meters
+fn f(m: M3?) -> i64 { return match m { 9007199254740993 -> { 1 } _ -> { 0 } } }

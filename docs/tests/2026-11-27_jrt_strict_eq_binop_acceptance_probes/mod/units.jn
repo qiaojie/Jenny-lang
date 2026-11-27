@@ -1,0 +1,7 @@
+module case.units
+pub type Meters = f64
+pub enum Reading {
+  Dist(f64)
+  Count(i64)
+}
+pub struct Pt { pub x: f64, pub y: i64 }

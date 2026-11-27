@@ -1,0 +1,3 @@
+pub trait Sh { fn a(self) -> i64 }
+impl Sh for f64 { fn a(self) -> i64 { return 1 } }
+fn f(d: dyn Sh) -> i64 { return if d is f64("x") { 1 } else { 0 } }

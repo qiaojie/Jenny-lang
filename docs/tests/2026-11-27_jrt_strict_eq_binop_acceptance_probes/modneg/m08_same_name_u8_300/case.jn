@@ -1,0 +1,4 @@
+module case
+import case.units
+import case.units2
+fn f(r: units2.Reading) -> i64 { return match r { units2.Reading.Dist(300) -> { 1 } _ -> { 0 } } }

@@ -1,0 +1,21 @@
+// H03 对抗：类型集候选为浮点别名 / 字面量在类型集体内
+type Mtr = f64
+fn pk<T: Mtr | i64>(x: T) -> i64 { return match x { 1 -> { 1 } _ -> { 0 } } }
+fn ek<T: Mtr | i64>(x: T) -> i64 { return if x == 1 { 1 } else { 0 } }
+fn ak<T: Mtr | i64>(x: T) -> i64 { return if x + 1 == 2 { 1 } else { 0 } }
+pub fn t_alias_set_pat() -> i64 {
+  val m: Mtr = 1.0
+  val n: i64 = 1
+  assert(pk(m) == 1 && pk(n) == 1)
+  return 1
+}
+pub fn t_alias_set_eq() -> i64 {
+  val m: Mtr = 1.0
+  assert(ek(m) == 1)
+  return 1
+}
+pub fn t_alias_set_add() -> i64 {
+  val m: Mtr = 1.0
+  assert(ak(m) == 1)
+  return 1
+}

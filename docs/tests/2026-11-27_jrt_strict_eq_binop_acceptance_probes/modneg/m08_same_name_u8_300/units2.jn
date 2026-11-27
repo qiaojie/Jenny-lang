@@ -1,0 +1,6 @@
+module case.units2
+pub type Meters = u8
+pub enum Reading {
+  Dist(u8)
+  Count(f64)
+}

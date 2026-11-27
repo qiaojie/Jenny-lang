@@ -1,0 +1,31 @@
+```jenny_decl
+module case
+
+pub type Meters = f64
+pub struct Gauge {
+  pub v: f64
+  invariant self.v != 7
+}
+pub enum Sig {
+  Lvl(f32)
+  Raw(u8)
+}
+pub fn classify(m: Meters) -> i64
+pub fn pick<T: i64 | f64>(x: T) -> i64
+pub fn sig(s: Sig) -> i64
+pub fn gauge_ok(v: f64) -> i64
+pub fn clo(x: f64) -> i64
+```
+
+```jenny_test
+classify(1.0) => 10
+classify(2.5) => 20
+classify(3.0) => 0
+pick(1.0) => 1
+pick(1) => 1
+pick(2) => 0
+sig(Sig.Lvl(1.0)) => 5
+sig(Sig.Raw(1)) => 6
+gauge_ok(1.0) => 1
+clo(3.0) => 3
+```

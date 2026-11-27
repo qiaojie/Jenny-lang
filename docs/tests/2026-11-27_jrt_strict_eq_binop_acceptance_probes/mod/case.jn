@@ -1,0 +1,34 @@
+module case
+import case.units
+import case.units.{Meters, Reading, Pt}
+
+type M2 = Meters
+fn a(m: M2) -> i64 { return match m { 1 -> { 10 } _ -> { 0 } } }
+fn b(r: units.Reading) -> i64 { return match r { units.Reading.Dist(2) -> { 20 } _ -> { 0 } } }
+fn c(r: Reading) -> i64 { return match r { Reading.Dist(3) -> { 30 } Reading.Count(3) -> { 31 } _ -> { 0 } } }
+fn d(m: units.Meters) -> i64 { return if m is 4 { 40 } else { 0 } }
+fn e(p: units.Pt) -> i64 { return match p { units.Pt { x: 5, y: 5 } -> { 50 } _ -> { 0 } } }
+pub fn main() -> i64 {
+  val x: M2 = 1.0
+  val r: Reading = Reading.Dist(2.0)
+  val r3: Reading = units.Reading.Dist(3)
+  val m4: units.Meters = 4.0
+  val p: Pt = Pt { x: 5, y: 5 }
+  val s: i64 = a(x) + b(r) + c(r3) + d(m4) + e(p)
+  assert(s == 150)
+  return s
+}
+
+
+// 维度 4：同名异源——units.Meters = f64，units2.Meters = u8；units.Reading.Dist(f64) 与 units2.Reading.Dist(u8)
+import case.units2
+fn hs_a(m: units.Meters) -> i64 { return match m { 2 -> { 1 } _ -> { 0 } } }
+fn hs_b(m: units2.Meters) -> i64 { return match m { 2 -> { 1 } _ -> { 0 } } }
+fn hs_c(r: units2.Reading) -> i64 { return match r { units2.Reading.Count(3) -> { 3 } units2.Reading.Dist(3) -> { 4 } _ -> { 0 } } }
+pub fn same_name() -> i64 {
+  val ma: units.Meters = 2.0
+  val mb: units2.Meters = 2
+  val s: i64 = hs_a(ma) + hs_b(mb) * 10 + hs_c(units2.Reading.Count(3.0)) * 100 + hs_c(units2.Reading.Dist(3)) * 1000
+  assert(s == 4311)
+  return s
+}

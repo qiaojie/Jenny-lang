@@ -1,0 +1,4 @@
+module case
+import case.units
+import case.units.{Meters, Reading, Pt}
+fn f<U: i32 | i64>(x: U) -> i64 { return match x { 2.5 -> { 1 } _ -> { 0 } } }

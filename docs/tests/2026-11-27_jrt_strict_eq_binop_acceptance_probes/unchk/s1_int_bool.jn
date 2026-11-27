@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  val a: i64 = 1
+  val b: bool = true
+  return if a == b { 1 } else { 0 }
+}

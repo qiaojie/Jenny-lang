@@ -1,0 +1,63 @@
+// H06 控制流壳 × 浮点族：分支内整数字面量与浮点字面量 / 已定型浮点混合（合法），严格 jrt 不得假报，返回值精确
+pub error E1 { X }
+fn ef(fail: bool) -> f64 ! E1 { if fail { raise E1.X }; return 1.5 }
+fn ftup(fail: bool) -> (f64, i64) ! E1 { if fail { raise E1.X }; return (1.5, 2) }
+fn ff() -> f64 { return 0.5 }
+
+pub fn if_noexp() -> i64 {
+  val c: bool = true
+  val r: f64 = (if c { 1 } else { 2.5 }) + 0.5
+  assert(r == 1.5)
+  return 1
+}
+pub fn if_noexp_typed() -> i64 {
+  val c: bool = true
+  val x: f64 = 2.0
+  assert((if c { 1 } else { x }) == 1.0)
+  assert((if c { 3 } else { ff() }) + ff() == 3.5)
+  return 1
+}
+pub fn if_exp() -> i64 {
+  val c: bool = false
+  val r: f64 = if c { 2.5 } else { 1 }
+  assert(r == 1 && r + 1 == 2)
+  return 1
+}
+pub fn match_noexp() -> i64 {
+  val k: i64 = 0
+  val r: f64 = (match k { 0 -> { 1 } _ -> { 2.5 } }) * 2.0
+  assert(r == 2)
+  return 1
+}
+pub fn match_cont() -> i64 {
+  val k: i64 = 0
+  val t: (f64, i64) = match k { 0 -> { (1, 2) } _ -> { (2.5, 3) } }
+  assert(t.p0 == 1 && t.p1 == 2)
+  return 1
+}
+pub fn catch_noexp() -> i64 {
+  assert((ef(true) catch 2) + 0.5 == 2.5)
+  assert((ef(false) catch 2) == 1.5)
+  return 1
+}
+pub fn catch_cont() -> i64 {
+  val t: (f64, i64) = ftup(true) catch (3, 4)
+  assert(t.p0 == 3 && t.p0 + 0.5 == 3.5)
+  assert((ftup(true) catch (3, 4)).p0 == 3.0)
+  return 1
+}
+pub fn coal_noexp() -> i64 {
+  val o: f64? = null
+  assert((o ?? 2) + 0.5 == 2.5)
+  assert((o ?? 2) == 2.0)
+  val p: (f64, i64)? = null
+  assert((p ?? (5, 6)).p0 == 5.0)
+  return 1
+}
+pub fn nested_shell() -> i64 {
+  val o: f64? = null
+  val c: bool = true
+  val r: f64 = (if c { o ?? 4 } else { 1.5 }) + 0.25
+  assert(r == 4.25)
+  return 1
+}

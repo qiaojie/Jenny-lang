@@ -1,0 +1,21 @@
+// H05 dyn 向下转型：整数具体类型须按位宽区分（u8 不得命中 i64 臂），含直接传字面量
+pub trait Sh { fn a(self) -> i64 }
+impl Sh for i64 { fn a(self) -> i64 { return 2 } }
+impl Sh for u8 { fn a(self) -> i64 { return 3 } }
+fn cls(d: dyn Sh) -> i64 {
+  if d is i64(_) { return 64 }
+  if d is u8(_) { return 8 }
+  return 0
+}
+pub fn t_var() -> i64 {
+  val c: u8 = 3
+  val k: i64 = 3
+  val s: i64 = cls(c) * 1000 + cls(k)
+  assert(s == 8064)
+  return s
+}
+pub fn t_lit_arg() -> i64 {
+  val s: i64 = cls(3)
+  assert(s == 64)
+  return s
+}

@@ -104,7 +104,7 @@
 | [**D306**](#d306) | 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `i64` / `bool`）时误报 `E0345`“分支类型不兼容” | G-41 复核轮 4 留出探针 H14（决策 Q5 选 A） | decl_check/check.ts `checkShellRules`（无期望位壳合流失败关闭） | 🟡 Minor | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（丢弃位标志下传，含嵌套丢弃位） |
 | [**D307**](#d307) | `gen.ts` `forStmt` 区间循环计数丢失非 `i64` 端点位宽（`for i in 0..n` 中 `n: u8` 第 2 轮起变为 `i64`） | B2a 第 0 步跨符号原型扫雷（`E0312-P9.jn:23`） | backend/js/gen.ts `forStmt` | 🟡 Minor | 开放 | 待排期（B2b 前置 / Minor 清债池） |
 | [**D308**](#d308) | `decl_check` 在 `<T: Numeric>` / `<T: Float>` 类型集泛型体内将整数字面量的 `e.ty` 落成 `i64` 而非 `T` | B2a 第 0 步对抗探针（`edge_probes.jn:28,35`） | decl_check/check.ts（类型集二元/方法字面量定型） | 🟡 Minor | 开放 | 待排期（推导引擎重构 / B2b 输入） |
-| [**D309**](#d309) | 检查器不对非空字面量模式做类型与范围/精度校验且不回写 `p.ty`（`match x: i64` 写 `true`/`"a"`/`2.5`/`'c'` 与 `match x: u8` 写 `300` 均零诊断） | B2a 第 0 步核对（决策 Q1 选 A） | verify/decl_check/patterns.ts（`checkPatternShape`） | 🔴 Major | 待验收 | B2a（`T-20261127-jrt-strict-eq-binop`，Q1 选 A 本单修复） |
+| [**D309**](#d309) | 检查器不对非空字面量模式做类型与范围/精度校验且不回写 `p.ty`（`match x: i64` 写 `true`/`"a"`/`2.5`/`'c'` 与 `match x: u8` 写 `300` 均零诊断） | B2a 第 0 步核对（决策 Q1 选 A） | verify/decl_check/patterns.ts（`checkPatternShape`） | 🔴 Major | 已验收 | B2a（`T-20261127-jrt-strict-eq-binop`，Q1 选 A 本单修复） |
 
 ## 条目详情
 
@@ -1415,6 +1415,7 @@
   - 开放（🔴 Major；2026-11-28 B2a 第 0 步核对发现，经 `ledger_seq.ts` 领号登记）
   - → 已排单（2026-11-28 用户决策 `Q1` 选 A：纳入 B2a `T-20261127-jrt-strict-eq-binop` 本单修复）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261127-jrt-strict-eq-binop`：`core/ast.ts` `PatternLiteral` 新增 `ty?: TypeExpr`；`verify/decl_check/patterns.ts` `checkPatternShape` 校验非空字面量模式族与范围/精度、将 `dynDowncast` 下传 `dcast.concrete`、`ErrorUnion` 补字面量校验并经 `effect()` 回写 `p.ty`；`gen.ts` `pat()` 读 `p.ty` 发射浮点与类型集字面量；`jrt.ts` `matchAt` 补 `dyn` 标量向下转型与内层模式递归匹配；补语料 `E0345-N397`～`N406`、`E0345-P103`～`P104`、`E0313-N26`～`N30`、`E0313-P6` 与 `exec_tests.ts` `FC-11` 7 格精确值回归）
+  - → **已验收（根本，报告 2026-11-27_jrt_strict_eq_binop_acceptance.md）**（2026-11-28 `claude-acceptance`，验收对象 `8b62f624`；五维留出探针 62 格全部符合、撤回变异 M3/M4/M8 转红）
 
 ## 临时措施
 

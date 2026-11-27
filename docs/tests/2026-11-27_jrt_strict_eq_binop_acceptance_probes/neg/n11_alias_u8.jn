@@ -1,0 +1,2 @@
+type Small = u8
+fn f(x: Small?) -> i64 { return match x { 256 -> { 1 } _ -> { 0 } } }

@@ -1,0 +1,4 @@
+module case
+import case.units
+import case.units.{Meters, Reading, Pt}
+fn f(r: Reading) -> i64 { return match r { Reading.Count(2.5) -> { 1 } _ -> { 0 } } }

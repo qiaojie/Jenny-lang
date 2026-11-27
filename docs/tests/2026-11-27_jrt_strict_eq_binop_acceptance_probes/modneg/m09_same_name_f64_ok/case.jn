@@ -1,0 +1,4 @@
+module case
+import case.units
+import case.units2
+fn f(m: units.Meters) -> i64 { return match m { 2.5 -> { 1 } 300 -> { 2 } _ -> { 0 } } }

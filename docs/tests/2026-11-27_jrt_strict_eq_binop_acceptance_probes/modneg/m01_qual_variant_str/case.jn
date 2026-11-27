@@ -1,0 +1,4 @@
+module case
+import case.units
+import case.units.{Meters, Reading, Pt}
+fn f(r: units.Reading) -> i64 { return match r { units.Reading.Dist("a") -> { 1 } _ -> { 0 } } }

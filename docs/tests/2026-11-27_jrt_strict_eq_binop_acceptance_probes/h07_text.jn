@@ -1,0 +1,10 @@
+// H07 文本族字面量模式：String / str? 位置（合法），返回值可区分
+fn ms(s: String) -> i64 { return match s { "hi" -> { 1 } "yo" -> { 2 } _ -> { 0 } } }
+fn mo(s: str?) -> i64 { return match s { "a" -> { 3 } null -> { 4 } _ -> { 0 } } }
+fn mc(c: char?) -> i64 { return if c is 'z' { 5 } else { 0 } }
+pub fn t_text() -> i64 {
+  val a: String = String.from_str("yo")
+  val r: i64 = ms(a) + mo("a") * 10 + mo(null) * 100 + mc('z') * 1000 + mc('y')
+  assert(r == 5432)
+  return r
+}
