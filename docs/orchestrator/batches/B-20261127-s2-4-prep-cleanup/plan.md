@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
+| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261127-s2-4-prep-cleanup | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单完成标准 #3 与提示词 4b 要求从本批次 docs/orchestrator/batches/B- | 低 | 已处理 | [issues/T-20261127-s2-4-prep-cleanup.md](issues/T-20261127-s2-4-prep-cleanup.md) | — |
-| P02 | T-20261127-s2-4-prep-cleanup | 完成 D127+D232 与 D289+D291 两组根本修复、39 条规范语料、运行级回归、台账 D301-D303 ：两组实现（D127+D232 提交 c | 高 | 待处理 | [issues/T-20261127-s2-4-prep-cleanup.md](issues/T-20261127-s2-4-prep-cleanup.md) | — |
+| P02 | T-20261127-s2-4-prep-cleanup | 完成 D127+D232 与 D289+D291 两组根本修复、39 条规范语料、运行级回归、台账 D301-D303 ：两组实现（D127+D232 提交 c | 高 | 已处理 | [issues/T-20261127-s2-4-prep-cleanup.md](issues/T-20261127-s2-4-prep-cleanup.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -98,6 +98,12 @@
 - **做了什么**：已按你的决策 Q1 选 A 将 5 处历史反例探针补入预测清单并重跑全部预检：四大真值源、三件套闭环、台账只追加、补丁计数（R 净减 1）与全仓 5732 文件影响面比对全部绿灯通过（preflight 退出码 0）。此前提交的 D127+D232（泛型实例化后复查唯一入口，含函数体与外层 T?）和 D289+D291（jrt 字段闭包分派与右值被调临时槽）两组修复已通过 41/41 全量回归、3000 次新种子 fuzz（0/0 健全性缺陷）和 4 刀撤回变异，工作区干净，现已准备好进入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m9s · 测试耗时 0s · Token 23.1k（in 16.7k / out 6.3k / think 1.3k / cache 937.4k） · 3 轮
 - **相关产出**：提交 `683464ba` · [docs/log/tasks/T-20261127-s2-4-prep-cleanup.md](../../../log/tasks/T-20261127-s2-4-prep-cleanup.md) · [docs/handoff/T-20261127-s2-4-prep-cleanup.md](../../../handoff/T-20261127-s2-4-prep-cleanup.md)
+
+#### 步骤 6：主控预检与全量回归（2026-11-27 12:26:00 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261127-s2-4-prep-cleanup。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m10s
+- **相关产出**：提交 `9272f5c1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -105,8 +111,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-s2-4-prep-cleanup · S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h3m（Agent 1h3m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h9m（Agent 1h3m + 测试 6m10s）
 - **累计 Token 与费用**：agy 1.17M · claude 4.41M ($2.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-s2-4-prep-cleanup.md) · [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [详细流水](runs/T-20261127-s2-4-prep-cleanup.md)
 - **需你留意的任务事项（共 5 项）**：

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-s2-4-prep-cleanup.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-s2-4-prep-cleanup
-- 工作分支：orch/T-20261127-s2-4-prep-cleanup；最新提交：dac8acce
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h3m（Agent 1h3m + 测试 0s）；消耗：agy 1.17M · claude 4.41M ($2.63)
+- 工作分支：orch/T-20261127-s2-4-prep-cleanup；最新提交：9272f5c1
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h9m（Agent 1h3m + 测试 6m10s）；消耗：agy 1.17M · claude 4.41M ($2.63)
 
 ## 状态迁移
 
@@ -19,10 +19,11 @@
 | 2026-11-27 12:04:26 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（UNEXPECTED_IMPACT）；决策单 docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/decisions/T-20261127-s2-4-prep-cleanup_Q1.md |
 | 2026-11-27 12:16:35 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING） |
 | 2026-11-27 12:19:47 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 683464ba |
+| 2026-11-27 12:26:00 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-s2-4-prep-cleanup |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 41/41；catalog 一致
 
 ## 任务告知与需留意事项
 
