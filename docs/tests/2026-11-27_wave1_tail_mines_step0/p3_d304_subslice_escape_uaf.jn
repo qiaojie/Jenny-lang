@@ -1,0 +1,15 @@
+// Step 0 探针 P3（D304 子切片逃逸实测）：内层块 val m = s.get_mut()? 经子切片 m[0..2] 赋给外层 var out，随后 drop a 再读 out[0]。
+// 即使对 ArenaGuardV 加引用计数（候选 b），m[0..2] 产出裸 View 不持守卫，仍触发 [UAF]。
+// 基线 origin/develop (cafdf7d6)：jenny check 零诊断通过；jenny run 报 [UAF]。
+fn main() -> i64 ! ArenaError {
+    var a: BumpArena = BumpArena.new(128)
+    val s: arena(mut) []i64 = a.alloc_slice_fill(4, 42)
+    val base: [2]i64 = [1, 2]
+    var out: []i64 = base.as_slice()
+    if true {
+        val m: []i64 = s.get_mut()?
+        out = m[0..2]
+    }
+    drop a
+    return out[0]
+}

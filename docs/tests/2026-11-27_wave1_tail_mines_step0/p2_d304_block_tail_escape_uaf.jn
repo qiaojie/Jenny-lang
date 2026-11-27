@@ -1,0 +1,15 @@
+// Step 0 探针 P2（D304 检查器块尾逃逸实测）：if 块内 val m = s.get_mut()? 经块尾流出给外层 out，随后 drop a 再读 out[0]。
+// 基线 origin/develop (cafdf7d6)：jenny check 零诊断通过；jenny run 报 [UAF] Arena 切片视图所属底层块 #1 已释放。
+fn main() -> i64 ! ArenaError {
+    var a: BumpArena = BumpArena.new(128)
+    val s: arena(mut) []i64 = a.alloc_slice_fill(2, 42)
+    val base: [2]i64 = [1, 2]
+    val out: []i64 = if true {
+        val m: []i64 = s.get_mut()?
+        m
+    } else {
+        base.as_slice()
+    }
+    drop a
+    return out[0]
+}
