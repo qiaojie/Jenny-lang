@@ -308,3 +308,14 @@ fn bad(k: i64) -> i64 {
   - `cd compiler && node tools/regress.ts`：**41 / 41 通过**（E16 2461 条 run 2432/2432；E19 `tsc` 0 错；E23/E24 健全性缺陷 0/0；E28 3340 格 0 异常；E34 2545 单元 0 capability 跳过；E36 7046 单元 622,925 次求值 0 冲突；E37 15/15；E39 73/73）；`--catalog` **309 / 309 一致**。
   - H10（5 支）、H11（3 支）、H12（2 支）全部单报 `E0345`；H06（12 支）与 H07 全部 `accepted []`；6 刀撤回变异 `Q3-M1`～`Q3-M6` 全部验证有效。
 - **详细记录：** 见任务日志 [`docs/log/tasks/T-20261126-g41-literal-natural-type.md`](../log/tasks/T-20261126-g41-literal-natural-type.md) §6。
+
+---
+
+## 复核结论
+
+- **结论：** 不通过（待用户裁定）
+- **Agent 和时间：** claude-acceptance，2026-11-27（返工复核轮 3）
+- **验收对象：** `0283d1a7`（含基准 `827ffb44` 合并；merge-base `827ffb44`）；报告 [`2026-11-27_g41_literal_natural_type_acceptance_rework3.md`](../tests/2026-11-27_g41_literal_natural_type_acceptance_rework3.md)
+- **已修好：** 复核轮 2 的 S1、S2、C1 均按期望被拒（H10、H11、H12）；`FlexMask` 来源感知合并判为根本，撤一层仍有第二层拦住；门禁全绿，新种子 `311762011` 0 / 0；`D304`、`D305` 仍开放（Q2 选 A，不计入本单）。
+- **新发现（本单引入，S3 类型健全性）：** `if` / `match` 一臂是已定型元组 / 数组、另一臂是字面量元组 / 数组，壳作字段访问或下标的目标时，字面量臂的分量不按合流类型校验：`(if c { t } else { (1, 2) }).p1`（`t: (i64, bool)`）零诊断，`jrt` 报 `illtyped`；`(if c { t } else { (2.5, 2) }).p0`（`t: (i64, i64)`）零诊断，`i64` 变量运行时等于 `2.5`；`(if c { a } else { [300, 2] })[0]`（`a: [2]u8`）零诊断，到运行期才 `INTEGER_OVERFLOW`。基线 `827ffb44` 全部拒绝；上一轮 `4cca4d69` 已存在。探针 `H13_shell_container_arm/`。
+- **为何交用户：** 复核轮仍有本单健全性缺陷（SOP §5 第 4 条硬熔断）；S3 与 S1 同根因（壳里延后定型的字面量臂没有按合流类型完整复核），属铁律 5“同类问题连续复发”。
