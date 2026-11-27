@@ -1,0 +1,10 @@
+name = "jenny_formal_proto"
+version = "0.1.0"
+defaultTargets = ["JennyCore", "jenny_proto"]
+
+[[lean_lib]]
+name = "JennyCore"
+
+[[lean_exe]]
+name = "jenny_proto"
+root = "Main"
