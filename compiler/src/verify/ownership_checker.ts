@@ -505,7 +505,7 @@ class Checker {
       case "unwrap":
         return this.arenaDomainLocksOfExpr(e.inner, allowSingleObjGet);
       case "coalesce":
-        return this.arenaDomainLocksOfExpr(e.left, allowSingleObjGet);
+        return this.arenaDomainLocksOfExpr(e.left, false);
       case "deref": {
         const it = this.tyOf(e.inner);
         if (it !== null && it.kind === "name" && (it.name === ARENA_STR || it.name === ARENA_SLICE || it.name === ARENA_MUT_SLICE)) {
@@ -527,8 +527,7 @@ class Checker {
       case "seq": {
         if (e.op !== undefined && e.op !== "??") return [];
         const out: { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] = [];
-        const subAllow = e.op === "??" ? allowSingleObjGet : false;
-        for (const it of e.exprs) out.push(...this.arenaDomainLocksOfExpr(it, subAllow));
+        for (const it of e.exprs) out.push(...this.arenaDomainLocksOfExpr(it, false));
         return dedup(out);
       }
       case "branch": {
@@ -536,11 +535,11 @@ class Checker {
         for (const arm of e.arms) {
           const tail = armTailExpr(arm);
           if (tail !== null) {
-            out.push(...this.arenaDomainLocksOfExpr(tail, allowSingleObjGet));
+            out.push(...this.arenaDomainLocksOfExpr(tail, false));
           }
         }
         if (e.fallthrough) {
-          out.push(...this.arenaDomainLocksOfExpr(e.cond, allowSingleObjGet));
+          out.push(...this.arenaDomainLocksOfExpr(e.cond, false));
         }
         return dedup(out);
       }
