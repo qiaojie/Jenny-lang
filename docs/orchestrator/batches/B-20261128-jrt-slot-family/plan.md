@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
+| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P02 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 1 项第 3 条拿规范里不存在的“整型之间不隐式转换”当收紧依据，与  | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
 | P03 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“## 待裁定项”写了“无阻塞性待裁定项”，下面却列了两条请验收线确认的口径；验收 | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
 | P04 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 7 条要求 H13 s3a～s3g 在 --unchecked 下全部 | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
-| P05 | T-20261128-jrt-slot-family-tags | 补“元组同符号拓宽流入”触点：core/01 §1.4 第 2 条允许元组逐分量拓宽，而设计卡 §0.4.1 第 2 点的 Rec.fieldTys 只在 rt | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
+| P05 | T-20261128-jrt-slot-family-tags | 补“元组同符号拓宽流入”触点：core/01 §1.4 第 2 条允许元组逐分量拓宽，而设计卡 §0.4.1 第 2 点的 Rec.fieldTys 只在 rt | 低 | 待处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -100,6 +100,12 @@
 - **做了什么**：已按第 0 步核对意见补全设计卡和探针：现在把元组同符号拓宽（比如 (i32, i32) 赋给 (i64, i64) 后再写大数）统一收进同一个类型核对函数里，入槽时会复制并更新分量标签而不污染原元组，同时补齐了 6 个典型场景的探针和对应的撤回验证计划。另外查明了 H13 的 s3d 案例没触发溢出是因为控制流分支尾值误把外层函数的返回类型往下传了，已归类纳入小改动连带修复，并把区间循环的 5 种写法和运行时全部内部写点逐一核对闭合。目前没有待您拍板的事项，等待第 0 步复核通过后即可进入正式编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m6s · 测试耗时 0s · Token 192.9k（in 132.9k / out 60.0k / think 12.9k / cache 2.65M） · 2 轮
 - **相关产出**：提交 `15413861` · [docs/log/tasks/T-20261128-jrt-slot-family-tags.md](../../../log/tasks/T-20261128-jrt-slot-family-tags.md)
+
+#### 步骤 5：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-28 03:53:38 +09:00）
+
+- **做了什么**：上轮退回时指出的漏洞是：(i32, i32) 元组赋给 (i64, i64) 变量后再写大数，会被误判出错。实施方这次把它纳入了唯一那个类型核对函数：元组进入更宽的槽位时，会复制一份并按目标类型重新记分量类型，还补了 6 种场景的探针和对应的撤回检验。其余几项也都改到位了：顺手修的 if 分支类型传错归了类，区间循环 D307 的取型更稳，几处不核对的内部写点明确列了出来，待裁定项也改成了“无”。整体可以进入编码。另外提醒实施方 4 个细节：只读形参拿到的是借用不是副本，不能乱复制；类型已经对上时不要白复制；新的分支修法要补一刀撤回检验；含字符串的元组要验证不会重复释放。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m24s · 测试耗时 0s · Token 506.4k（in 8 / out 6.8k / think 1.9k / cache 461.9k） · $0.53 · 5 轮
+- **相关产出**：提交 `864fe952` · [docs/handoff/T-20261128-jrt-slot-family-tags.md](../../../handoff/T-20261128-jrt-slot-family-tags.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,9 +113,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-jrt-slot-family-tags · jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 45m51s（Agent 45m51s + 测试 0s）
-- **累计 Token 与费用**：agy 841.7k · claude 1.11M ($1.30)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 47m15s（Agent 47m15s + 测试 0s）
+- **累计 Token 与费用**：agy 841.7k · claude 1.61M ($1.83)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-jrt-slot-family-tags.md) · [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [详细流水](runs/T-20261128-jrt-slot-family-tags.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 3 项）**：
