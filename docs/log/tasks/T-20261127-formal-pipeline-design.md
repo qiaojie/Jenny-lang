@@ -1,9 +1,9 @@
-# T-20261127-formal-pipeline-design：形式化验证线与主线开发管线协同整体设计（起草与 `v2`/`v3`/`v4` 三轮评审收口）
+# T-20261127-formal-pipeline-design：形式化验证线与主线开发管线协同整体设计（起草、三轮评审收口与 `Q1`–`Q7` 拍板）
 
 - **Agent：** agy-design
-- **状态：** 🔎 `v4` 全部评审项收口完成，待用户拍板 `Q1`–`Q7`
-- **来源：** 用户指令（`formal` 分支合并入 `develop` 后，设计形式化验证线融入主线开发管线的整体方案，并按三轮独立评审/复核意见修订收口）
-- **分支和起点：** `develop`，`03545198`（`v2` 起点 `90396617`，`v3` 起点 `78ab9688`，`v4` 起点 `4eff98c5`）
+- **状态：** ✅ 已完成（`v4` 复核收敛通过，用户拍板 `Q1`–`Q7` 落锤）
+- **来源：** 用户指令（`formal` 分支合并入 `develop` 后，设计形式化验证线融入主线开发管线的整体方案，经三轮独立评审/复核收敛后拍板）
+- **分支和起点：** `develop`，`03545198`（拍板定稿起点 `6e49ff42`）
 
 ## 做了什么
 
@@ -23,6 +23,9 @@
    - 在 §3.1.1 建立 **15 槽开类型极性合同表**（`must` 8 槽、`may` 1 槽、`exact3` 6 槽，按规范职责定极性，并记录 A.5.1 照出的 `Vec<T>` `isView` 差异归 `A0` 走 §3.3 分诊）；
    - 将代入健全性定理按极性拆为 `slot3_ground_exact` + `must_slot_subst_sound` / `may_slot_subst_sound` / `exact3_slot_subst_sound`；
    - JSON 示例替换为 A.5.1 已实测一致的 `heap T`，把“15 槽 × 开类型极性合同与编译器实测对账表”纳入 `A0` 首要交付物，并原文保留附录 A.5 回填 `R7` 处置列。
+5. **附录 A.6 定点复核通过（`6e49ff42`）与用户拍板 `Q1`–`Q7` 定稿**：
+   - 用户确认 `Q1`–`Q7` 全部落锤：其中 `Q1`/`Q3` 采用免 JVM 原生二进制 `tlc`（远端 Linux 主机）与本地 `java -cp tla2tools.jar`（本地开发机）双后端自动探测，`Q5` 明确在 `S2.4` 开工前先行实测跑通形式化全流程；
+   - 回填附录 A.6 的 `R8` 处置列（`predicateCases` 仅收良构类型，不良构形态归 `matrixCases`），将设计文档状态升格为 `✅ 已拍板`。
 
 ## 提交
 
@@ -30,14 +33,15 @@
 - `1492a7da`：`[agy-design] docs(plan): 修订形式化与主线管线协同设计 v2——落实附录 A 全部 M1–M7 / N1–N11 评审意见（派生预言机定位、三向分诊与双向豁免、三态对齐与 A0 探针、纯 Node X1–X6、异构图定理重构，Q1–Q7 待拍板）`
 - `3944ad29`：`[agy-design] docs(plan): 修订形式化与主线管线协同设计 v3——落实附录 A.4 复核项 R1–R6（15 三态槽与结构化 Pred3/Storage5 定理、波次出口 formal_lags 门禁、df987bba 独立验收前置、store 持久化复用、A 线与 B1 并行）`
 - `3a6fa229`：`[agy-design] docs(plan): 修订形式化与主线管线协同设计 v4——落实附录 A.5 复核项 R7（15 槽开类型极性合同 must/may/exact3、分极性代入健全性定理、heap T 实测示例与 Vec<T> 分诊入 A0）`
+- `6e181e53`：`[agy-design] docs(plan): 形式化与主线管线协同设计 Q1–Q7 拍板定稿——确立 TLC 双后端自动探测与 S2.4 前形式化先行跑通全流程；回填 R8 处置列`
 
 ## 验证
 
-- 全文相对链接静态核验：`formal_pipeline_integration_design.md` 与本任务日志全部相对链接目标文件均存在（`missing=[]`）。
-- 附录 A 原文完整性核验：除“处置”列回填外，评审标题、引言、M1–M7 与 N1–N11 问题描述/依据/建议及 A.3 原文零改动。
+- 全文相对链接静态核验：`formal_pipeline_integration_design.md`（67 处链接）与本任务日志全部相对链接目标文件均存在（`missing=[]`）。
+- 附录 A～A.6 原文完整性核验：除“处置”列回填外，全部评审/复核原文零改动。
+- 只读 `A0` 可行性与耗时预验证实测（`develop` @ `6e49ff42`）：进程内 420 行谓词（6,300 次槽查询）耗时 `31.7 ms`；260 次内存态 `checkModule(..., allowVnext=true)` 耗时 `285.6 ms`；确认良构 `<T: NonView> Vec<T>` 15 槽与 `Predicates.lean` 100% 吻合（`R8` 闭合），并照出 `arena(mut) V`（`V` 含视图字段）在编译器报 `E0327` vs `Predicates.lean` 判 `E0203` 供 `df987bba` 验收 / `A1` 按 §3.3 分诊。
 - 钩子校验：`node tools/preflight.ts --hook pre-commit` 与 `--hook commit-msg` 退出码 `0`。
 
 ## 没做 / 交接
 
-- 当前为纯设计修订阶段，尚未创建 `compiler/tools/formal_diff.ts`、`tools/formal_check.ts` 或 `docs/ledger/formal.md`。
-- 下一步：可交独立评审线做 `v2` 定点复核，或由用户直接审阅拍板 [`formal_pipeline_integration_design.md`](../../design/tools/formal_pipeline_integration_design.md) §7 的 **Q1–Q7** 后启动 **`A0` 可行性验证探针**。
+- 设计已拍板闭环；具体工具与模型实现（`df987bba` 独立验收、`A1`、`A2`、`B1` `GcRcGuard.tla`）按拍板结论在 `S2.4` 开工前拆单落地。
