@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
+| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,7 +74,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-28 01:14:32 +09:00）
+
+- **做了什么**：第 0 步已经把参考执行里整数与浮点、布尔、字符、句柄、Arena 指针等跨族强转与混算的位置全量盘清，并在临时副本里试跑了 41 项回归、全部语料/基准/标准库与 3 组 3000 次模糊测试。实测没有暴露新的检查器漏洞，只查出代码生成和运行时内部 3 处很小的同源缺口（总计不到 30 行），按规则放进本单一起根治，另将扫描顺带看到的 2 个无关旧问题登记成 D307 和 D308。新增的 80 格控制流壳矩阵与 28 条对抗探针已先在基线核对全过，无待裁定事项，设计卡已提交等待独立核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 23m25s · 测试耗时 0s · Token 622.7k（in 520.5k / out 102.3k / think 44.5k / cache 18.59M） · 1 轮
+- **相关产出**：提交 `1b980860` · [docs/log/tasks/T-20261127-jrt-strict-eq-binop.md](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -82,9 +86,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-jrt-strict-eq-binop · jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 23m25s（Agent 23m25s + 测试 0s）
+- **累计 Token 与费用**：agy 622.7k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [详细流水](runs/T-20261127-jrt-strict-eq-binop.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
