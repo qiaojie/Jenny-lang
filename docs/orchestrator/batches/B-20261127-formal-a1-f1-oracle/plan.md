@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
+| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261127-formal-a1-f1-oracle | 规范裁定：第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi | 待拍板 | — | [decisions/T-20261127-formal-a1-f1-oracle_Q1.md](decisions/T-20261127-formal-a1-f1-oracle_Q1.md) |
+| Q01 | T-20261127-formal-a1-f1-oracle | 规范裁定：第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi | 已拍板 | 选 A | [decisions/T-20261127-formal-a1-f1-oracle_Q1.md](decisions/T-20261127-formal-a1-f1-oracle_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -73,6 +73,12 @@
 - **做了什么**：实施方这一步只交了方案，还没写代码。方案整体是对的：要改的文件都列全了，没有另起一套平行的规则表，失败关闭的防线也齐全。问题出在交接单点名要分诊的那一项：结构体里含视图字段时（如 struct ViewS { s: str }），写成 arena ViewS 应报哪个错误码，现行规范两处说法不一致。语法卷的构造器矩阵有两处写 E0203，arena 专卷和诊断登记表写 E0327。实施方把语法卷这边当成一句漏改的旧措辞，自己选了 E0327。我复查发现语法卷其实有两处，而且泛型别名代入同一个类型时编译器报 E0305，走的是“视图”分支，可见两种读法都说得通。按铁律，规范之间打架要请您拍板，所以先停在这里。我建议按专卷和编译器现状定为 E0327，并登记一条规范措辞待清理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m42s · 测试耗时 0s · Token 1.63M（in 38 / out 24.3k / think 15.0k / cache 1.49M） · $1.71 · 21 轮
 - **相关产出**：[docs/handoff/T-20261127-formal-a1-f1-oracle.md](../../../handoff/T-20261127-formal-a1-f1-oracle.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-11-28 01:11:39 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261127-formal-a1-f1-oracle/decisions/T-20261127-formal-a1-f1-oracle_Q1.md](decisions/T-20261127-formal-a1-f1-oracle_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,7 +86,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-a1-f1-oracle · df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1）
 
-- **结论**：当前等待你拍板（规范裁定：第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 20m8s（Agent 20m8s + 测试 0s）
 - **累计 Token 与费用**：agy 567.5k · claude 1.63M ($1.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md) · [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [详细流水](runs/T-20261127-formal-a1-f1-oracle.md)
