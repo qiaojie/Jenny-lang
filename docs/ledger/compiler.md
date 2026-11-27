@@ -1336,6 +1336,7 @@
   - 开放（🔴 Major；基线既有、与 `G-41` 根因独立，2026-11-27 用户决策 `Q2` 选 A：另登台账分单修复，验收线登记）
   - → 已排单（2026-11-27 用户拍板加固方案 `B-3step`：B1，批次 `B-20261127-wave1-tail-mines` `T-20261127-wave1-tail-mines`，第 0 步先定“派生视图只借用 / 引用计数”修法）
   - → **已修，待独立验收**（2026-11-27 `agy-code`，`T-20261127-wave1-tail-mines` 提交 `98d24041`：按 Q1 选 A 采用 `jrt.ts` `Runtime.copy` 候选 (a) 非拥有派生视图复制 + 扩修 `ownership_checker` 局部守卫来源根 `fresh:` → `bind:<name>@<seq>|<tag>` 盖戳与直入构造式/元组 `arenaDomainLocksOfExpr` 域锁传播；补语料 `E0325-P3`、`E0202-N102`～`N104`、`E0203-N47`～`N49` 及 `exec_tests.ts` 回归；矩阵 1 75 格 + 6 格直入构造式/元组全通过）
+  - → **返工已修，待独立验收**（2026-11-27 `agy-code`，`T-20261127-wave1-tail-mines` 返工提交 `b0810ede`、`279d3547`：将 `bind:<name>@<seq>` 守卫根接入 `ownership_checker.ts` `frozenHit`/`frozenPlace` 根冻结判定，封闭守卫宿主覆写致 `b01`/`b05`/`b09`/`b11` UAF 与提前释放 KR，保持 `a06`/`a10`/`E0325-P3` 合法放行；同步修正 `arenaDomainLocksOfExpr` `branch`（改用 `armTailExpr` + `fallthrough`）与 `seq`（放开 `op === "??"`）两处递归且嵌套传 `allowSingleObjGet = false` 保持单对象复制位不挂域锁，使 `a08`/`a12` 报 `E0202` 且 E18/E29 全绿；补语料 `E0202-N105`～`N108`、`E0202-P29`，`run_probes.sh` 25/25 符合预期）
 
 ### D305
 

@@ -3,8 +3,8 @@
 - **任务：** Wave 1 尾部基线地雷清障——`D304` Arena 守卫复制二次析构、`D305` + `D299` 函数值调用检查收成一个入口、`D306` 丢弃位标志下传
 - **批次：** `B-20261127-wave1-tail-mines`（加固方案 B1）
 - **交接单：** [`docs/handoff/T-20261127-wave1-tail-mines.md`](../../handoff/T-20261127-wave1-tail-mines.md)
-- **分支与基准：** `orch/T-20261127-wave1-tail-mines`；对照基准 `merge-base(origin/develop, HEAD)` = `cafdf7d6`；实现最终提交 `aea075bf`
-- **阶段状态：** 🔎 自检通过，待独立验收（第 0 步设计卡经 Q1 选 A 与核对补充 `PASS_WITH_NOTES` 放行，三组修复及 G4 门禁全部在导出副本上实测通过）
+- **分支与基准：** `orch/T-20261127-wave1-tail-mines`；对照基准 `merge-base(origin/develop, HEAD)` = `90396617`；实现最终提交 `279d3547`（首轮实现 `98d24041`/`2d399b61`/`ec93e580`/`aea075bf`，返工实现 `b0810ede`/`279d3547`）
+- **阶段状态：** 🔎 自检通过，待独立验收（返工完成：首轮验收退回的 `D304` 守卫根覆写冻结与 `branch`/`??` 域锁传播均已根治并补语料/变异，全量 G4 门禁与 25 条验收留出探针实测通过）
 - **用户决策记录（Q1，2026-11-27）：** 选 **A**——扩单同修 `ownership_checker` Arena 局部守卫来源根（`next/04 §4.1` `Origin = {b}`）+ `jrt.ts` 候选 **(a)**（派生视图非拥有复制），并确认 `D299` 调用未窄化可空函数值与非函数值统一报 **`E0345`**（本单不改规范）。
 
 ---
@@ -309,7 +309,7 @@
 
 | 改动项 | 修法性质（SOP §4.1） | 理由 |
 | :--- | :--- | :--- |
-| `D304` `jrt.ts` `Runtime.copy` 候选 (a) + `ownership_checker` 局部守卫来源根与域锁传播 | **根本解决** | 从根上落实 `next/04 §4.1` `Origin = {b}` 与 P-35 唯一守卫释放不变量，`Runtime.copy` 一处统一覆盖全族 `ArenaGuardV`，`ownership_checker` 静态封闭所有派生逃逸与直入构造式悬垂路径，零临时豁免。 |
+| `D304` `jrt.ts` `Runtime.copy` 候选 (a) + `ownership_checker` 局部守卫来源根、根覆写冻结与域锁传播 | **根本解决**（返工补齐完整前提后成立） | 首轮验收指出 `98d24041` 存在两处缺口：① `bind:` 令牌未接入 `frozenHit` 根冻结，叠加重赋值清锁致 `b09`/`b11` UAF 与 `b01`/`b05` 提前释 KR；② `arenaDomainLocksOfExpr` 的 `branch` 未用 `armTailExpr`、`seq` 未放开 `op === "??"` 致 `a08`/`a12` 未生效。返工提交 `b0810ede`、`279d3547` 将 `bind:` 令牌直接接入既有唯一根冻结入口 `frozenHit`（非下标覆写/整变量 `mut`/`own`/`drop` 报 `E0202`，与普通局部根同口径），并修通 `branch`/`??` 递归且嵌套传 `allowSingleObjGet = false` 保持单对象复制位不误挂锁；候选 (a) 的“派生视图活不过原守卫”静态前提自此闭环，零补丁豁免。 |
 | `D305` + `D299` `call_sig.ts` `resolveCalleeFnValue` 唯一入口 + `p4` 语句位非函数调用修复 | **根本解决** | 删除 6 处分散路径与 `fnTypeOfBinding` 盲剥 `TypeNullable`，收口为单一类型分类入口，不按语法形态补分支；同步消除 `p4` `TyCoverageError` 内部崩溃，无新增 `TEMP`。 |
 | `D306` `check.ts` `discarded` 显式布尔参数沿四壳与块尾下传 | **根本解决** | 彻底删除脆弱的 `where !== "表达式语句"` 字符串比对，保持导出 `check` 5 参数签名不变，四壳统一读结构性丢弃标志且在值位子表达式强制复位，零平行状态。 |
 
@@ -327,7 +327,7 @@
 | :--- | :--- | :--- |
 | **FC-1** | `compiler/runtime/jrt.ts:2166-2172` | `case "guard"` 仅对 `v.chan === "arena"` 产出非拥有视图/内层拷贝；非 Arena guard 维持原样，E18/E21/E22/E23/E24 全绿，撤回 `M1a` 转红。 |
 | **FC-2** | `compiler/runtime/jrt.ts:1345-1373`、`compiler/runtime/arena_rt.ts:1262-1295` | 既有 `KR` 与侧表断言完整保留；`E0325-P3`、`H08` 与矩阵 1 全部 81 格零违例。 |
-| **FC-3** | `compiler/src/verify/arena/arena_ownership.ts:35-84`、`compiler/src/verify/ownership_checker.ts:466-540,1082-1097,1413-1415,1464-1484,1671-1683,1873-1890,2684-2690` | `p1`/`p3`/`E0203-N49` 报 `E0203`、`p2`/`E0202-N103`/`E0202-N104` 报 `E0202`；撤回 `M1b` 使 `E0202-N102`、`E0203-N47`、`E0203-N48` 归零；E41 75/75 全绿。 |
+| **FC-3** | `compiler/src/verify/arena/arena_ownership.ts:35-84`、`compiler/src/verify/ownership_checker.ts:466-548,1082-1097,1413-1415,1464-1484,1621,1671-1683,1873-1890,2465-2500,2684-2690,2753-2756,3254` | `p1`/`p3`/`E0203-N49` 报 `E0203`、`p2`/`E0202-N103`/`E0202-N104` 报 `E0202`；返工接入 `frozenHit` 根冻结后 `b01`/`b05`/`b09`/`b11`/`E0202-N105`～`N106` 均报 `E0202` 且 `a06`/`a10`/`E0202-P29`/`E0325-P3` 合法放行；修正 `arenaDomainLocksOfExpr` `branch`（`armTailExpr` + `fallthrough`）与 `seq`（`op === "??"`）且嵌套传 `allowSingleObjGet = false` 后 `a08`/`a12`/`E0202-N107`～`N108` 报 `E0202` 且 `AL/copy/coalesce_get_drop`（E18/E29）不误锁；撤回 `M1b`、`M1c`、`M1d` 全部转红；E41 75/75 全绿。 |
 | **FC-4** | `compiler/src/verify/decl_check/call_sig.ts:114-136,177-224`、`compiler/src/verify/decl_check/check.ts:1286-1297` | 全部 9 种形态未窄化 `heap? fn` / `(fn)?` 均报 `E0345`；`E0345-N384`～`N389` 通过；撤回 `M2b` 使 `E0345-N384`～`N387` 归零。 |
 | **FC-5** | `compiler/src/verify/decl_check/call_sig.ts:185-210` | `FieldExpr` 先读 `env.get(placeKey(c))` 再查 `fieldDeclTyOf`，放行 `if h.f != null { h.f(4) }` 与 `if a.b.f != null { a.b.f(4) }`（`E0345-P100`）；`handle`/`arena` 闭集与 `TypeTuple`（`D300`）不受干扰。 |
 | **FC-6** | `compiler/src/verify/decl_check/call_sig.ts:230-241,1470-1495` | `userCallee` 对任意 `resolveCalleeFnValue(...).kind === "callable"` 返回 `true`；`H09` 与 `E0346-N14`～`N19` 均报 `E0346`；撤回 `M2a` 使 `E0346-N14` 归零。 |
@@ -388,6 +388,34 @@
    - **`--allow-vnext` 模式**：可比 `5915` 个；相同 `5911`，新增拒绝 **`1`**（`H09`），新增接受 **`3`**（`H14/stmt_1..3`），其他诊断变化 **`0`**，**预测外变化 `0`**。
    - `library/` 与 `benchmarks/` 在两种模式下均 **`0` 变化**。
 4. **台账更新：** [`docs/ledger/compiler.md`](../../ledger/compiler.md) 已将 `D299`、`D304`、`D305`、`D306` 总览状态更新为“待验收”，并在对应详情卡片 `- **状态轨迹**：` 末尾追加 `→ **已修，待独立验收**`。
+
+---
+
+---
+
+## 返工轮修复记录与提交态复测（2026-11-27，提交 `b0810ede`、`279d3547`）
+
+### 返工修复表（实施 SOP §4）
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增语料与结论 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 首轮验收 §4.1：`b09`/`b11` 重赋值清锁放行 `drop a` 报 `[UAF]`，`b01`/`b05` 提前析构守卫释放 KR | `D304` 守卫宿主根未接入冻结判定（`bind:` 仅接入块出口/吸收/同根写回，缺根冻结） | 所有可能覆写/销毁局部 arena 守卫宿主槽的操作：`checkAssign` 整变量/字段覆写（`!st.indexed`）、`checkFrozen` 整变量 `mut` 出借（`!path.indexed`）、`consumeMove` 整变量 `own`/`drop`（`!path.indexed`）；同时排除单元素下标 `m[0] = v` / `mut m[0]`（不覆写守卫槽本身，交 `next/04 §4.2` 运行期检查点）与宿主自身（`cand !== b`） | 在唯一冻结判定入口 `ownership_checker.ts:2465` `frozenHit(b, path, indexed)` 接入 `parseArenaGuardBind(t)`（`!indexed && cand !== b && cand.state === "alive"` 命中即返 `cand.name` 报 `E0202`），三处调用方传入 `indexed` | **根本**（规则唯一定义处 `frozenHit`，零新增平行表或按写法特判） | `E0202-N105`（`b09` 形态）、`E0202-N106`（`b05` 形态）、`E0202-P29`（`a06` 正例，`mode: run`）；**已关闭** |
+| 首轮验收 §4.2：`a08`（分支块尾构造式）与 `a12`（`s.get_opt() ?? base.as_slice()`）域锁递归未生效 | `arenaDomainLocksOfExpr` 未对齐 BorrowCfg 表示（块臂包在 `block` 里须走 `armTailExpr`，非发散 `??` 降为 `seq { op: "??" }`）；且嵌套递归不得传 `allowSingleObjGet = true` 误伤单对象复制位 `opt ?? p.get()?` | `if`/`match` 块臂与表达式臂、`catch`（`fallthrough` 走 `e.cond`）、发散 `??`（`coalesce`）与非发散 `??`（`seq` `op === "??"`）；单对象 `p.get()?` 复制位统一传 `allowSingleObjGet = false`（`next/04 §4.2` 附录 F E-m1，`s.get_opt()` 在 `next/04 §4.2` L367/L393 明确入 `active_slice_reads` + 持 `KR` 且同函数禁 `drop` 报 `E0202`，无需另登缺口台账） | `ownership_checker.ts:507-548`：`branch` 改调 `armTailExpr(arm)` + `if (e.fallthrough)` 查 `e.cond`；`seq` 放开 `e.op === "??"`；`coalesce`/`seq`/`branch` 递归均传 `allowSingleObjGet = false` | **根本**（对齐 `originOf` 的唯一 BorrowCfg 遍历口径，E18/E29 零误锁） | `E0202-N107`（`a08` 形态）、`E0202-N108`（`a12` 形态）；**已关闭** |
+
+### 返工新增撤回变异（基于导出副本 `HEAD = 279d3547`，2 / 2 转红）
+
+| 编号 | 撤回操作 | 目标语料 | 实测结果 |
+| :--- | :--- | :--- | :--- |
+| **M1c** | 撤回 `ownership_checker.ts:2474` `frozenHit` 的 `bind:` 根冻结分支（置 `false &&`） | `E0202-N105.jn`（`check` 与 `run --fn bad`）、`E0202-N106.jn` | **转红**：`N105` 与 `N106` 均退回零诊断（`rc=0, codes=[]`），`N105 --fn bad` 运行报 `violation [UAF] Arena 切片视图所属底层块 #1 已释放` |
+| **M1d** | 撤回 `ownership_checker.ts:528-542` `arenaDomainLocksOfExpr` 的 `op === "??"` 与 `armTailExpr` | `E0202-N107.jn`（`a08`）、`E0202-N108.jn`（`a12`） | **转红**：`N107` 与 `N108` 均退回零诊断（`rc=0, codes=[]`） |
+
+### 返工提交态实测汇总（`HEAD = 279d3547`，导出副本执行）
+
+- **`run_probes.sh`（25 条独立验收留出探针）：** **25 / 25 全部符合预期**——`a06` 零诊断且 `✓ drv：pass`、`a08` `E0202×1`、`a10` 零诊断且 `✓ drv：pass`、`a12` `E0202×1`、`b01` `E0202×1 W0306×1`、`b05` `E0202×1`、`b06` `E0202×1`、`b09` `E0202×2`、`b11` `E0202×2`；`F_fnval` 与 `S_discard` 全部维持预期。
+- **`regress.ts` + `regress.ts --catalog`：** **41 / 41 项通过**（总耗时 201.2s），`--catalog` **309 / 309 一致**；其中 E16 规范语料 **2545 条（`run 2516/2516 通过`）**，E18 参考执行运行时 **`97 passed`**，E19 类型检查 **`tsc 0 错误`**，E20 参考执行 **`104 passed`**，E23 差分（接受且干净 `499`）与 E24 差分模糊（接受 `110`）**健全性缺陷均为 `0（内存）/ 0（类型）`**，E29 规则矩阵 **960 组合 0 异常**（含 `AL/copy/coalesce_get_drop`、`AL/copy/get_opt_drop`），E41 Arena 检查消除差分 **75 例分歧 0**。
+- **返工新种子 `fuzz --n 3000 --seed 719674002`：** 已追加登记至本批次 [`fuzz_seeds.json`](../../orchestrator/batches/B-20261127-wave1-tail-mines/fuzz_seeds.json)（`phase: "IMPLEMENTING"`，未改全局表）；实测语料种子 `2255`，变异体 `2074`（跳过 `926`），累计 `485553` 步，不可达语句变多 `0`，接受 `327`（干净 `232`、未验证 `95`），**健全性缺陷 `0（内存）/ 0（类型）`**，拒绝 `1747`（疑似误拒率 `47.8%`）。
+- **`patch_census.py`（`279d3547` 对照 `merge-base = 90396617`）：** 合计 `S: 54 (+2)`（`ownership_checker.ts 16 (+2)`）、`R: 285 (-2)`、`F/T/W/K/G` 全 `0` 增减（返工相对首轮 **零净增**）。
+- **`impact_scan.ts`（默认与 `--allow-vnext` 两遍，对照 `merge-base = 90396617`）：** 可比 `5915` 个文件，相同 `5911`，新增拒绝 `1`（`H09`），新增接受 `3`（`H14/stmt_1..3`），其他变化 `0`，**预测外变化 `0`**。
 
 ---
 
