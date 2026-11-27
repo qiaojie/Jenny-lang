@@ -29,7 +29,9 @@
    - 第 5 条：“`jrt`（JavaScript 参考执行）是参考执行的裁判，不是检查器漏报的运行期兜底：检查器接受的程序 `jrt` 可证其运行时形态”。
 5. **[`surface/03 §6.1`](../../design/specs/surface/03_std_library.md)（`std.mem` 原语）**：`swap<T>(mut a: T, mut b: T)`、`replace<T>(mut dest: T, own src: T) -> T`、`take<T>(mut dest: T?) -> T?` 均为同类型槽位写入（不析构旧值直接交回）。
 
-> **规范与交接单措辞核对（重要）**：交接单前言与 §3 第 1 项第 3 条简写为“按‘整型之间不隐式转换’收紧”，但现行规范 [`core/01 §1`](../../design/specs/core/01_types.md) 与 [`§1.4`](../../design/specs/core/01_types.md) 第 2 条明确规定**同符号无损拓宽自动完成**（`i8→i16→i32→i64/isize`、`u8→u16→u32→u64/usize`），仅禁止**窄化**（如 `i64→i32`/`u64→u8`）与**跨符号**（如 `i64→u8`/`u8→i64`/`i8→u16`）。第 0 步导出副本实测（见 §0.5）证实：若禁止同符号拓宽（策略 E），`E0345-P1.jn`、`E0345-P74.jn` 与 `B05_order_pipeline` 3 处合法规范语料/基准直接误报 `illtyped`；按现行规范放行同符号无损拓宽并拦截窄化与跨符号（策略 W），全仓 0 误报，且交接单所举 `IntV(w="i64") → u8` 与 `D307` 均 100% 拦为 `TypeConfusion`。按 `AGENTS.md` 铁律 1 与 `agent_collaboration.md` §4，设计严格遵循现行规范（策略 W）。
+> **规范与交接单口径核对（已由第 0 步核对线确认，无需用户裁定）**：
+> 1. **策略 W（定宽整数同符号无损拓宽）**：交接单前言与 §3 第 1 项第 3 条简写为“按‘整型之间不隐式转换’收紧”，但现行规范 [`core/01 §1`](../../design/specs/core/01_types.md) 转换铁律第 1 条（“同符号无损拓宽自动完成：`u8→u16→…`、`i8→…→i64`、`f32→f64`”）、[`§1.4`](../../design/specs/core/01_types.md) 第 2 条（“转换铁律（§1）的同符号无损拓宽”）与第 5 条（“检查器接受的程序 `jrt` 可证其运行时形态”）并无“整型之间不隐式转换”原文，仅禁止**窄化**（如 `i64→i32`/`u64→u8`）与**跨符号**（如 `i64→u8`/`u8→i64`/`i8→u16`）。第 0 步导出副本实测（见 §0.5.2）证实策略 E 会误拒 `E0345-P1.jn`、`E0345-P74.jn` 与 `B05_order_pipeline` 3 处合法程序；第 0 步核对线已逐字核对规范并确认采用**策略 W**（同符号无损拓宽放行并定宽，窄化与跨符号抛 `TypeConfusion`）。同时按 [`core/01 §1.4`](../../design/specs/core/01_types.md) 第 2 条，**元组支持逐分量同符号无损拓宽**（见 §0.4.1 元组 `coerce()` 重挂标签设计），而**定长数组元素不按拓宽转换**（`[N]T` 的 `elemTy` 保持精确类型）。
+> 2. **`H13` `s3c`/`s3d` 在 `--unchecked` 下的精确预期**：两例均为无位宽整数字面量 `300` 进 `u8` 越界，第 0 步核对线已按交接单 §3.1“`w === null` 字面量仍按目标宽度 `fit`（越界照旧报）”确认其应报 **`Fault("INTEGER_OVERFLOW")`**（`kind === "fault"` 且 `fault === "INTEGER_OVERFLOW"`，测试断言须精确锁定这两项，不写成笼统的“非 `pass`”）；其余 8 例（`H11` `s2a`～`s2c`、`H13` `s3a`/`s3b`/`s3e`/`s3f`/`s3g`）全部报 **`TypeConfusion`（`kind === "illtyped"`）**。
 
 ---
 
@@ -47,8 +49,8 @@
 
 **检索口径（供验收线同口径复核）：**
 - 检索目录：`compiler/runtime/`（`jrt.ts`、`arena_rt.ts`）、`compiler/src/backend/js/`（`gen.ts`、`run.ts`、`corpus.ts`）
-- 检索命令 1（`Cell` 构造与直接 `.value =` 写点）：
-  `grep -nE '\.value\s*=|checkScalarWrite|new Cell\(' compiler/runtime/jrt.ts compiler/runtime/arena_rt.ts`
+- 检索命令 1（`Cell` 构造与全部直接 `.value =` / `.f[...] =` 写点）：
+  `grep -nE '\.value\s*=|\.f\[[^]]+\]\s*=|checkScalarWrite|new Cell\(' compiler/runtime/jrt.ts compiler/runtime/arena_rt.ts`
 - 检索命令 2（`gen.ts` 全部边界发射点）：
   `grep -nE 'rt\.(decl|assign|lwrite|lwriteDyn|store|coerce|retOk|retBinding|swapWriteLoc|memSwap|memReplace|memTake|bindPayload|envCell|rec|arr|enumv|box|newHandle|allocStack|arenaAllocObj|indexSet|compoundAssign|ok|err|propagate)\(' compiler/src/backend/js/gen.ts`
 - 检索命令 3（`NON_SCALAR_KINDS`、`Value` 与 `TypeDict`）：
@@ -68,30 +70,35 @@
 | 4 | 模式解构绑定（`val`/`match`/`if is`/`guard is`/`while is`/`for`） | `gen.ts:2061,2441,2558,2591,2646,2676,2701–2716,2760–2792` | `jrt.ts:5166` `bindPayload` → `decl` | **否** | `patNames(p, hostTy)`（补齐 `PatternVariant` 位置载荷 `v.tupleTypes` 及泛型实参代换） | `bindPayload(..., slotTy)` 透传 `decl` 核对并记 `Cell.ty` |
 | 5 | 函数 / 闭包形参（只读 / `mut` / `own` / `self`） | `gen.ts:1602–1644` | `jrt.ts:1424` `decl` | 仅只读标量、类型集全标量、`borrow` | `p.isSelf ? this.implSelf : p.type`（含泛型 `__tdN.name`） | 全部形参 `decl(..., slotTy)`；`own` 标量与只读泛型标量入槽即 `coerce`；`mut`/`self` 保持 `Loc` 但先校验所指现值 |
 | 6 | `const` 泛型形参 | `gen.ts:1545–1553` | `jrt.ts:1424` `decl` | 是 | `tp.constType ?? "isize"` | `decl(..., JSON.stringify(s))` |
-| 7 | `for` 区间循环项（**`D307`**） | `gen.ts:2503–2531` | `jrt.ts:1424` `decl` | 仅带 `s.itemType` 时 | `s.itemType ?? tyOf(left) ?? tyOf(right)` | 初值/上界 `coerce` 定宽、步进经 `binopForType`、`decl(..., rangeSlot)` |
+| 7 | `for` 区间循环项（**`D307`**） | `gen.ts:2503–2531` | `jrt.ts:1424` `decl` | 仅带 `s.itemType` 时 | `s.itemType ?? s.itemTy ?? nonLitEndTy ?? tyOf(left) ?? tyOf(right)`（优先非字面量端点，见 §0.5.3 5 种写法实测） | 初值/上界 `coerce` 定宽、步进经 `binopForType`、`decl(..., rangeSlot)` |
 | 8 | `for` 借用 / `enumerate` / `for own` 项 | `gen.ts:2560–2605,2649–2653` | `bindPayload` / `decl` | **否** | `s.itemType ?? s.itemTy`、`s.secondType ?? s.secondTy`、枚举索引 `"isize"` | 全部传 `slotTy` 入 `bindPayload`/`decl` |
 | 9 | 闭包捕获（栈 `copy` / `heap fn` `envCell` / 借用） | `gen.ts:1803,1812,1827,1868` | `jrt.ts:1785` `envCell`、`decl` | **否** | `capTypes.get(c.name)` | `envCell(..., slotTy)` 与 `decl(..., slotTy)` 均传族标签 |
 | 10 | `catch` 绑定 / `old` / `result` / 内部临时 | `gen.ts:1903,1929,3161,2544,2631,4674` | `decl` | 否 | 内部槽或 `error`（非标量） | 非标量或内部句柄槽，标签 `null`（见 §0.4.3） |
 
-#### B. 槽位与路径写入入口（`assign` / `store` / `lwrite` / `swapWriteLoc` / `arena`）
+#### B. 槽位与路径写入入口（`assign` / `store` / `lwrite` / `swapWriteLoc` / `arena` 及全量直接写点审计）
 
 | # | 位置 / 语义 | `gen.ts` 发射点（基线行号） | 运行时入口（基线行号） | 现行是否核对 | 目标类型来源 | B2b 方案 |
 | :-: | :--- | :--- | :--- | :-: | :--- | :--- |
-| 11 | 顶层变量赋值 `x = e` | `gen.ts:2382–2391` | `jrt.ts:5115` `store` → `assign`/`lwrite` | **否** | 宿主 `Cell.ty`（兜底：现值标量族） | `assign` 调 `coerceCellWrite(c, v, site)` → 统一 `coerce` |
-| 12 | 顶层位置写（`mut` 形参、`*p = v`、`vec[i] = v`、`stack[i] = v`） | `gen.ts:2400,2409,4777,4780` | `jrt.ts:1588` `lwrite`（`path.length === 0`） | **否** | `l.cell.ty`（兜底：现值标量族） | `lwrite` `path.length === 0` 调 `coerceCellWrite` → 统一 `coerce` |
-| 13 | 字段 / 元组分量 / 定长数组元素写（`s.f = v`、`t.p0 = v`、`a[i] = v`） | `gen.ts:2400,2409,4777,4780` | `jrt.ts:1588` `lwrite`（`path.length > 0`） | 旧 `checkScalarWrite`（混整型/浮点，漏 `char`、漏可空） | `resolveRecFieldTy(r, key)`（`TypeDesc.fieldTypes` + 泛型 `r.dicts` / `Rec.elemTy` / `Rec.fieldTys`，兜底现值） | 删除 `checkScalarWrite`；统一调 `coerceFieldWrite` → `coerce` |
-| 14 | 复合赋值 `lv op= rhs` | `gen.ts:2412–2423,4785` | `jrt.ts:3584` `compoundAssign` → `store`/`lwrite` | 间接经 `store`/`lwrite` | 同 #11–#13 | 经统一后的 `store`/`lwrite` 自动核对 |
-| 15 | `std.mem.swap` / `replace` / `take` | `gen.ts:4044–4066` | `jrt.ts:1632` `swapWriteLoc` | 仅做 `w===null` 整数 `fit` | `l.cell.ty` / `resolveRecFieldTy`（兜底现值） | 统一改调 `coerceCellWrite` / `coerceFieldWrite` → `coerce` |
-| 16 | `@safe` Arena 单次写（`p.set(v)`、`*p = v`、`p.f = v`、`s[i] = v`） | `gen.ts:4802–4836` | `arena_rt.ts:1166–1189` `write_single` | `fp.length === 0` **无核对**；`fp.length > 0` 走旧 `checkScalarWrite` | `cell.ty` / `resolveRecFieldTy`（兜底现值） | 统一改调 `host.coerceCellWrite` / `host.coerceFieldWrite` → `coerce` |
+| 11 | 顶层变量赋值 `x = e` | `gen.ts:2382–2391` | `jrt.ts:5115` `store` → `assign`（`1546`）/`lwrite` | **否** | 宿主 `Cell.ty`（兜底：现值标量族） | `assign` 调 `coerceCellWrite(c, v, site)` → 统一 `coerce`（含元组重挂标签） |
+| 12 | 顶层位置写（`mut` 形参、`*p = v`、`vec[i] = v`、`stack[i] = v`） | `gen.ts:2400,2409,4777,4780` | `jrt.ts:1588` `lwrite`（`path=[]`：`1594`） | **否** | `l.cell.ty`（兜底：现值标量族） | `lwrite` `path.length === 0` 调 `coerceCellWrite` → 统一 `coerce`（含元组重挂标签） |
+| 13 | 字段 / 元组分量 / 定长数组元素写（`s.f = v`、`t.p0 = v`、`a[i] = v`） | `gen.ts:2400,2409,4777,4780` | `jrt.ts:1588` `lwrite`（`path≠[]`：`1604`） | 旧 `checkScalarWrite`（混整型/浮点，漏 `char`、漏可空） | `resolveRecFieldTy(r, key)`（`TypeDesc.fieldTypes` + 泛型 `r.dicts` / `Rec.elemTy` / `Rec.fieldTys`，兜底现值） | 删除 `checkScalarWrite`；统一调 `coerceFieldWrite` → 统一 `coerce`（含结构体元组字段重挂标签） |
+| 14 | 复合赋值 `lv op= rhs`（标量路径） | `gen.ts:2412–2423,4785` | `jrt.ts:3584` `compoundAssign` → `store`/`lwrite` | 间接经 `store`/`lwrite` | 同 #11–#13 | 经统一后的 `store`/`lwrite` 自动核对 |
+| 15 | `std.mem.swap` / `replace` / `take` | `gen.ts:4044–4066` | `jrt.ts:1632` `swapWriteLoc`（`1643`/`1656`） | 仅做 `w===null` 整数 `fit` | `l.cell.ty` / `resolveRecFieldTy`（兜底现值） | 统一改调 `coerceCellWrite` / `coerceFieldWrite` → `coerce` |
+| 16 | `@safe` Arena 单次写（`p.set(v)`、`*p = v`、`p.f = v`、`s[i] = v`） | `gen.ts:4802–4836` | `arena_rt.ts:1166–1189` `write_single`（`1179`/`1186`） | `fp.length === 0` **无核对**；`fp.length > 0` 走旧 `checkScalarWrite` | `cell.ty` / `resolveRecFieldTy`（兜底现值） | 统一改调 `host.coerceCellWrite` / `host.coerceFieldWrite` → `coerce` |
+| 16a | 内部非标量写：弱柄悬空归零（C15） | 运行时内部调用 | `jrt.ts:978,986` `normalizeWeakSlot` | 不核对（非标量） | 宿主恒为 `HandleV`（`weak` 句柄） | **显式列明不核对**：C15 死弱柄内部回写 `null`（不改可观测语义、不递增 `gen`），见 §0.4.3 #8 |
+| 16b | 内部非标量写：静态字符串视图归一化 | 运行时内部调用 | `jrt.ts:2898` `dynOf`（`staticStrView`） | 不核对（非标量） | 宿主恒为静态 `string` 文本 | **显式列明不核对**：栈 `dyn` 借用时将命名槽内静态串原地归一化为 `View`，见 §0.4.3 #8 |
+| 16c | 内部非标量写：`@operator(own self)` 复合赋值回写 | `gen.ts:2412–2423` | `jrt.ts:3608,3622` `compoundAssign` | 不核对（非标量） | 前置守卫 `(base.k === "rec" \|\| base.k === "enum") && base.t !== "[]"` | **显式列明不核对**：宿主恒为用户自定义名义 `struct`/`enum`（非元组/非标量），属 §0.4.3 #1 |
+
+> **全量直接写点审计闭合（FC-12）**：检索命令 1 命中 `compiler/runtime/jrt.ts` 与 `arena_rt.ts` 全部 **13 处**直接写点（8 处 `.value =`：`jrt.ts:169,978,1546,1594,1643,2898,3608`、`arena_rt.ts:1179`；5 处 `.f[...] =`：`jrt.ts:986,1604,1656,3622`、`arena_rt.ts:1186`）。其中 8 处全部收口进 `coerce`（含 `Cell` 构造调用方），其余 5 处（#16a/#16b/#16c）全为非标量内部写点并已显式登记，零隐式放行。
 
 #### C. 复合构造、容器写入与载荷边界
 
 | # | 位置 / 语义 | `gen.ts` 发射点（基线行号） | 运行时入口（基线行号） | 现行是否经 `coerce` | 目标类型来源 | B2b 方案 |
 | :-: | :--- | :--- | :--- | :-: | :--- | :--- |
-| 17 | 元组分量 `(e0, e1, ...)` | `gen.ts:3296–3301` | `jrt.ts:3443` `arr` | **否** | `want ?? this.tyOf(e)`（含控制流壳下推 `want`） | 逐分量 `coerce` 并给 `rt.arr(items, { fieldTys })` 挂分量标签 |
-| 18 | 数组字面量 `[e0, e1, ...]` | `gen.ts:3296–3301` | `jrt.ts:3443` `arr` | 仅外层 `val` 注解有 `mapArr` | `want ?? this.tyOf(e)` | 逐元素 `coerce` 并挂 `{ elemTy }` |
-| 19 | 数组构造 `[N]T { ... }` / `{ fill: v }` | `gen.ts:4476–4494` | `jrt.ts:3443` `arr` / `run.ts:55` `fillArr` | 是（标量与裸 `T`） | `h.elem` | 统一经 `slotTyCode(h.elem)` 覆盖可空标量/类型集，并挂 `{ elemTy }` |
-| 20 | 结构体构造 `S { f: v }` & 省略默认值 | `gen.ts:4514–4548` | `jrt.ts:1685` `rec` | 是（非泛型字段） | `fd.type`（补齐泛型实参 `e.inst.ctor` 代换） | 补齐泛型实参代换；`emitType` 同步发 `fieldTypes`（含泛型形参下标） |
+| 17 | 元组分量 `(e0, e1, ...)` | `gen.ts:3296–3301` | `jrt.ts:3443` `arr` | **否** | `want(TypeTuple) ?? this.tyOf(e)`（并修 `armTail` 不泄漏外层函数 `fn.ret`） | 逐分量 `coerce` 并挂 `{ fieldTys }`；流向更宽元组目标位时由统一 `coerce()` 复制并重挂 `fieldTys`（见 §0.4.1） |
+| 18 | 数组字面量 `[e0, e1, ...]` | `gen.ts:3296–3301` | `jrt.ts:3443` `arr` | 仅外层 `val` 注解有 `mapArr` | `want(TypeArray) ?? this.tyOf(e)` | 逐元素 `coerce` 并挂精确 `{ elemTy }`（`core/01 §1.4` 定长数组元素不做拓宽转换） |
+| 19 | 数组构造 `[N]T { ... }` / `{ fill: v }` | `gen.ts:4476–4494` | `jrt.ts:3443` `arr` / `run.ts:55` `fillArr` | 是（标量与裸 `T`） | `h.elem` | 统一经 `slotTyCode(h.elem)` 覆盖可空标量/元组/类型集，并挂精确 `{ elemTy }` |
+| 20 | 结构体构造 `S { f: v }` & 省略默认值 | `gen.ts:4514–4548` | `jrt.ts:1685` `rec` | 是（非泛型字段） | `fd.type`（补齐泛型实参 `e.inst.ctor` 代换） | 补齐泛型实参代换并支持元组字段 `coerce` 重挂标签；`emitType` 同步发标量/可空/元组/泛型 `fieldTypes` |
 | 21 | 枚举位置变体构造 `E.V(a, b)` | `gen.ts:4074–4080` | `jrt.ts:1691` `enumv` | **否**（`argOwned` 漏 `coerce`） | `v.tupleTypes[i]`（补齐泛型实参 `e.inst.ctor` 代换） | `argOwned` 补 `this.coerce(..., pt, span)` |
 | 22 | 枚举记录变体构造 `E.V { f: v }` & 省略默认值 | `gen.ts:4497–4513` | `jrt.ts:1691` `enumv` | **否**（L4505 漏 `coerce`；仅省略默认值经 `fillOmitted`） | `v.recordTypes`（补齐泛型实参代换） | 书写字段补 `this.coerce(..., ft, f.span)` |
 | 23 | `Vec` 元素写（`push` / `insert`） | `gen.ts:4287` | `jrt.ts:2384` `push`、`2461` `insertVec` | **否** | `v.dicts?.[0]`（`TypeDict.name`） | 入槽前 `coerce(val, elemTy)` 且新元素 `Cell` 继承 `elemTy`（`reserveVec` 同步保留 `c.ty`） |
@@ -126,12 +133,21 @@
    - 布尔与字符：`"bool" | "char"`
    - 守卫：`"guard"`（`borrow T` / `borrow(mut) T`，维持原有前置分支）
    - 可空标量：上述 14 种标量 + `"?"`（如 `"i64?"`、`"u8?"`、`"f64?"`、`"f32?"`、`"bool?"`、`"char?"`）
+   - **递归元组族标签（与现有 `TypeDict.name` 元组格式完全一致）**：`"(T0, T1, ...)"` 与可空元组 `"(T0, T1, ...)?"`（支持任意层嵌套，如 `"(i64, i64)"`、`"((i64, u16), i64)"`、`"(i64, _)"`、`"(i64, i64)?"`；非标量/不核对分量占位 `"_"`，全 `"_"` 元组归一为 `null`）。因为 `TypeDict.name` 现已将元组类型表示为 `"(i64, i64)"`，泛型形参 `T` 实例化为元组时无需额外机制即可直通同一路径。
    - 其余类型名（结构体、枚举、容器、字符串、泛型擦除不可知位等）一律归一为 `null`，热路径只需一次 `c.ty !== null` 判空。
 2. **元数据附着在现有运行期对象上（零平行表）**：
-   - `Cell.readonly ty: string | null`（由 `decl`/`envCell`/`bindPayload`/`box`/`newHandle`/`allocStack`/`arenaAllocObj`/`push`/`insertVec`/`slotPut` 传入）；
-   - `TypeDesc.fieldTypes?: Readonly<Record<string, string | number | { readonly tp: number; readonly nullable: true }>>`（由 `emitType` 一次性登记，泛型字段记形参下标 `tp`，运行期从 `r.dicts?.[tp]` 取 `.name`）；
-   - `Rec.fieldTys?: readonly (string | null)[]` / `Rec.elemTy?: string | null`（仅 `t === "[]"` 元组/数组在含标量分量/元素时由 `rt.arr` / `J.fillArr` 挂上）。
-3. **删除 `checkScalarWrite`，全运行时只保留 `coerce()` 一张判定表**：
+   - `Cell.readonly ty: string | null`（由 `decl`/`envCell`/`bindPayload`/`box`/`newHandle`/`allocStack`/`arenaAllocObj`/`push`/`insertVec`/`slotPut` 传入，含标量、可空标量、元组及可空元组）；
+   - `TypeDesc.fieldTypes?: Readonly<Record<string, string | number | { readonly tp: number; readonly nullable: true }>>`（由 `emitType` 一次性登记，含标量、可空标量、**元组字段如 `t: "(i64, i64)"`** 及泛型形参下标 `tp`，运行期从 `r.dicts?.[tp]` 取 `.name`）；
+   - `Rec.fieldTys?: readonly (string | null)[]` / `Rec.elemTy?: string | null`（仅 `t === "[]"` 元组/数组在含可核对分量/元素时由 `rt.arr` / `J.fillArr` 挂上；**定长数组 `elemTy` 保持精确类型**，因 `core/01 §1.4` 第 2 条规定定长数组元素不按拓宽转换）。
+3. **元组同符号拓宽流入重挂标签（统一纳入单一 `coerce()` 口径）**：
+   - 触发场景：`core/01 §1.4` 第 2 条允许元组逐分量同符号无损拓宽（如 `val a: (i32, i32) = (1, 2); var t: (i64, i64) = a; t.p0 = 5000000000`）。若仅在 `rt.arr` 构造时挂一次 `Rec.fieldTys`，则 `t` 仍带 `["i32", "i32"]`，后续写入 `5000000000` 将被误报 `INTEGER_OVERFLOW`。
+   - 统一方案：在 `coerce(v, ty, site)` 中识别元组标签 `parseTupleSlotTy(base)`（按平衡括号拆分顶级逗号分量 `parts`，长度 ≥ 2）：
+     1. 校验 `v` 必须是 `Rec` 且 `v.t === "[]"` 且 `v.f.length === parts.length`（否则抛 `TypeConfusion`；可空元组 `"(...)?"` 允许 `v === null` 原样返回）；
+     2. 对每个分量 `i`：若 `parts[i] !== "_"`，递归调用 `coerce(v.f[i], parts[i], site)`（自动完成同符号无损拓宽定宽、嵌套元组递归重挂，并在窄化/跨符号/跨族时抛 `TypeConfusion`）；若 `parts[i] === "_"`，原样保留该分量；
+     3. **复制生成新 `Rec`**（`{ ...v, f: nextFields, fieldTys: nextFieldTys }`，其中 `nextFieldTys[i] = parts[i] === "_" ? (v.fieldTys?.[i] ?? null) : parts[i]`），不原地改写源元组 `a` 的 `Rec.fieldTys`（保证源绑定 `a: (i32, i32)` 若可写或再读仍维持 `["i32", "i32"]`，且浅移非平凡分量不触发额外析构或所有权重复）。
+   - `gen.ts` 配合：`slotTyCode(t)` 支持递归编码 `TypeTuple` 与 `TypeNullable(TypeTuple)`（含分量中的裸泛型形参 `T` → `__tdN?.name ?? "_"`，全 `"_"` 返回 `null`），`emitType` 对结构体元组字段发射对应 `fieldTypes` 字符串。
+   - **6 类目标位全覆盖**：带注解 `decl`、`assign`/`lwrite`、形参（含只读/`own`）、`return`、结构体字段（构造 + 重赋值）、泛型 `T` 实例化为元组（经 `__tdN.name`）全部经同一 `coerce()` 入口自动完成校验与重挂标签。
+4. **删除 `checkScalarWrite`，全运行时只保留 `coerce()` 一张判定表**：
    - `assign()`、顶层 `lwrite()`、`swapWriteLoc()`、`arena_rt.ts` `write_single(fp=[])` 统一调 `coerceCellWrite(cell, v, site)` → 调 `coerce()`；
    - 字段/元组/数组 `lwrite()`、`swapWriteLoc()`、`arena_rt.ts` `write_single(fp≠[])` 统一调 `coerceFieldWrite(rec, key, v, site)` → 调 `coerce()`；
    - 当手调 4 参数 `rt.decl` 或无标签容器槽的 `ty === null` 时，兜底函数 `coerceAgainstExisting(old, v, site)` 仅根据 `old` 推导标量族后**仍调用同一个 `coerce()`**（对 `v === null` 保守放行防误杀未标注可空槽）；
@@ -140,32 +156,37 @@
 
 #### 0.4.2 收紧后的单一判定表（`coerce(v, ty, site)`：槽位族 × 值族）
 
-| 目标槽位族 `ty` \ 输入值 `v` | `IntV(w=null)` 无位宽字面量 | `IntV(w≠null)` 同符号且 `bits(w)≤bits(ty)` | `IntV(w≠null)` 窄化或跨符号 | `number` (`f32`/`f64`) | `boolean` | `CharV` | `null` | `undefined`（非外部桩 / 调过外部桩 `D103`） | `GuardV` | 其他非标量对象 / `function` / `Loc` |
-| :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| **整数槽 `i8..usize`** | `fit` 定宽（越界报 `Fault(INTEGER_OVERFLOW)`） | 放行并定宽为 `ty`（`core/01 §1`） | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
-| **浮点槽 `f32`/`f64`** | 复用 `coerceFloatLitForType` 转为 `number`（`f32` `fround`） | **TC** | **TC** | 放行（`f32` `fround`） | **TC** | **TC** | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
-| **`bool` 槽** | **TC** | **TC** | **TC** | **TC** | 放行 | **TC** | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
-| **`char` 槽** | **TC** | **TC** | **TC** | **TC** | **TC** | 放行 | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
-| **可空标量 `"T?"`** | 同 `T` | 同 `T` | **TC** | 同 `T` | 同 `T` | 同 `T` | **放行** | **TC** / 透传 `D103` | **TC** | **TC** |
-| **`"guard"` (`borrow`)** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | 放行 | `Loc→GuardV` 放行，余 **TC** |
-| **`null` / 非标量名** | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 |
+| 目标槽位族 `ty` \ 输入值 `v` | `IntV(w=null)` 无位宽字面量 | `IntV(w≠null)` 同符号且 `bits(w)≤bits(ty)` | `IntV(w≠null)` 窄化或跨符号 | `number` (`f32`/`f64`) | `boolean` | `CharV` | `Rec(t="[]")` 元组 | `null` | `undefined`（非外部桩 / 调过外部桩 `D103`） | `GuardV` | 其他非标量对象 / `function` / `Loc` |
+| :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| **整数槽 `i8..usize`** | `fit` 定宽（越界报 `Fault(INTEGER_OVERFLOW)`） | 放行并定宽为 `ty`（`core/01 §1`） | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
+| **浮点槽 `f32`/`f64`** | 复用 `coerceFloatLitForType` 转为 `number`（`f32` `fround`） | **TC** | **TC** | 放行（`f32` `fround`） | **TC** | **TC** | **TC** | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
+| **`bool` 槽** | **TC** | **TC** | **TC** | **TC** | 放行 | **TC** | **TC** | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
+| **`char` 槽** | **TC** | **TC** | **TC** | **TC** | **TC** | 放行 | **TC** | **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
+| **可空标量 `"T?"`** | 同 `T` | 同 `T` | **TC** | 同 `T` | 同 `T` | 同 `T` | **TC** | **放行** | **TC** / 透传 `D103` | **TC** | **TC** |
+| **元组槽 `"(T0, ...)"` / 可空 `"(...)?"`** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | 校验元数相等 → 逐分量递归 `coerce` → 返回重挂 `fieldTys` 的新 `Rec`（任一分量非法或元数不符 **TC**） | 仅 `"(...)?"` **放行**，余 **TC** | **TC** / 透传 `D103` | **TC** | **TC** |
+| **`"guard"` (`borrow`)** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | **TC** | 放行 | `Loc→GuardV` 放行，余 **TC** |
+| **`null` / 其余非标量名（非元组、非 `guard`）** | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 | 原样返回 |
 
-> 注：表中 **TC** = `throw new TypeConfusion(...)`（`corpus.ts` `unitOutcome` 计为类型健全性缺陷 `illtyped`）；`isize`/`usize` 按 `core/01 §1.5` 64 位模型分别等价 `i64`/`u64`；`f32` 与 `f64` 在 JS 抽象机中同以 `number` 表示（`f32` 写入经 `Math.fround` 截断单精度），抽象机不单独区分 `f64` 值进入 `f32` 槽的 JS 载体族（该检查由静态 `E0345` 承担，见下方“不核对”清单）。
+> 注：表中 **TC** = `throw new TypeConfusion(...)`（`corpus.ts` `unitOutcome` 计为类型健全性缺陷 `illtyped`）；`isize`/`usize` 按 `core/01 §1.5` 64 位模型分别等价 `i64`/`u64`；`f32` 与 `f64` 在 JS 抽象机中同以 `number` 表示（`f32` 写入经 `Math.fround` 截断单精度），抽象机不单独区分 `f64` 值进入 `f32` 槽的 JS 载体族（该检查由静态 `E0345` 承担，见下方“不核对”清单）；定长数组 `[N]T` 不走元组拓宽分支，其 `elemTy` 保持精确类型。
 
 #### 0.4.3 泛型擦除策略与“不核对”位置逐处清单
 
 - **泛型有字典位（全部核对）**：
-  - 泛型函数/方法裸形参 `T`、`T?` 及类型集形参 `<T: Numeric>` / `<T: Float>` / `<T: A | B>`：均有前导字典 `__tdN`，`slotTyCode` 直接发射 `(__tdN?.name ?? null)` 或 `(__tdN?.name ? __tdN.name + "?" : null)`，运行期若实例化为标量即自动核对，实例化为结构体/非标量则 `normalizeSlotTy` 归 `null` 不误报；
-  - 泛型结构体字段 `struct S<T> { x: T }`、`Vec<T>`、`SlotBuf<T>`：`r.dicts` / `v.dicts` 保存实例实参字典，写入时按 `dictSlotTy` 实时取标量族核对；
+  - 泛型函数/方法裸形参 `T`、`T?`、含 `T` 的元组（如 `(T, i64)`）及类型集形参 `<T: Numeric>` / `<T: Float>` / `<T: A | B>`：均有前导字典 `__tdN`，`slotTyCode` 直接发射 `(__tdN?.name ?? null)`、`(__tdN?.name ? __tdN.name + "?" : null)` 或元组拼接表达式；运行期实例化为标量或含标量元组（`TypeDict.name === "(i64, i64)"`）即自动经 `coerce()` 核对并重挂标签，实例化为非标量结构体则 `normalizeSlotTy` 归 `null` 不误报；
+  - 泛型结构体字段 `struct S<T> { x: T }`、`Vec<T>`、`SlotBuf<T>`：`r.dicts` / `v.dicts` 保存实例实参字典，写入时按 `dictSlotTy` 实时取标量/元组族核对；
   - 泛型结构体/枚举构造式 `S<f64> { x: ... }`、`E.V(...)`：从 `e.inst.ctor` 代换具体实参后在构造边界即核对。
-- **逐处显式列明“不核对”位置与原因（不静默放行未列出的位置）**：
-  1. **非标量名义/结构槽**（`struct`/`enum`/`String`/`str`/`literal`/`Vec`/`[]T`/`heap T`/`handle T`/`arena T`/`fn`）：本单聚焦标量族与 `borrow` 守卫边界，名义记录与枚举跨类型比较已由 B2a `eq()`/`valCmp()` 覆盖，方法/字段/句柄/arena 访问已有各自 `recOf`/`vecOf`/`handlePointee`/表项 `typeId` 运行期校验；
+- **逐处显式列明“不核对”位置与原因（不静默放行未列出的位置，满足 FC-12）**：
+  1. **非标量名义/容器槽**（`struct`/`enum`/`String`/`str`/`literal`/`Vec`/`[]T`/`heap T`/`handle T`/`arena T`/`fn`，不含已纳入 `coerce()` 的标量分量元组与 `guard`）：本单聚焦标量族、元组标量分量与 `borrow` 守卫边界，名义记录与枚举跨类型比较已由 B2a `eq()`/`valCmp()` 覆盖，方法/字段/句柄/arena 访问已有各自 `recOf`/`vecOf`/`handlePointee`/表项 `typeId` 运行期校验；
   2. **栈 `dyn Trait` / `heap dyn Trait` 槽**：值类型在静态处被擦除为 Trait 对象（槽内为 `Loc` 胖指针或 `Box`），动态类型核对在方法分派 `recvNode` 与向下转型 `matchAt`/`dynCast` 处完成；
-  3. **泛型复合嵌套内层**（如 `struct S<T> { pair: (T, i64) }` 的深层嵌套无现成扁平 `tp` 下标，或未传 `dicts` 的 `Vec.new()` 外部构造）：仅 `T` / `T?` 顶层字段记下标，其余嵌套位写 `fieldTypes` 跳过并依赖现值兜底 `coerceAgainstExisting`；
+  3. **泛型结构体字段的深层含参嵌套**（如 `struct S<T> { pair: (T, i64) }` 的 `fieldTypes` 未展开含参复合字段，或未传 `dicts` 的 `Vec.new()` 外部构造）：结构体 `fieldTypes` 覆盖具体标量/可空标量/具体元组字段以及裸 `T`/`T?` 泛型字段；其余深层含参嵌套字段在构造时经 `e.inst.ctor` 代换核对，后续字段写入依赖现值兜底 `coerceAgainstExisting`；
   4. **外部函数桩 `rt.extern(...)` 返回 `undefined`（`this.externCalls > 0`）**：依据台账 `D103`，外部桩返回 `undefined` 不是抽象机真实值，须透传给 `decl` 标 `uninit` 并在读取时走 `READ_UNINIT (viaExtern)` 归入 `unverified`，避免误计健全性缺陷；
   5. **`f64` 值进入 `f32` 槽的窄化区分**：`jrt` 将 `f32` 与 `f64` 统一表示为 JS `number`（无装箱标签，避免浮点算术性能回归），`coerce(v, "f32")` 仅做 `Math.fround`，`f64 → f32` 窄化仍由检查器 `E0345` 拦截；
   6. **未经过检查器的无注解 `val x = e` 且初值为 `null` / 不可知动态值**：`s.typeAnn` 与 `tyOf(s.value)` 均为 `null` 且初值无标量信息时，`Cell.ty = null` 不核对；
-  7. **`--unchecked` 绕过检查器时省略 `e.ret` 的闭包与未单态化函数**：若 `e.ret === null` 且 `e.ty` 缺失，返回边界目标类型为 `null`，不核对。
+  7. **`--unchecked` 绕过检查器时省略 `e.ret` 的闭包与未单态化函数**：若 `e.ret === null` 且 `e.ty` 缺失，返回边界目标类型为 `null`，不核对；
+  8. **运行时 3 处非标量内部直接写点（对应 §0.3 B #16a～#16c，共 5 行）**：
+     - `jrt.ts:978,986` `normalizeWeakSlot`：C15 死弱柄内部写 `null`（宿主恒为非标量 `HandleV`）；
+     - `jrt.ts:2898` `dynOf`（`staticStrView`）：栈 `dyn` 借用时命名槽静态串原地转为 `View`（宿主恒为非标量文本）；
+     - `jrt.ts:3608,3622` `compoundAssign` `@operator(own self)` 写回：受 `(base.k === "rec" || base.k === "enum") && base.t !== "[]"` 守卫，宿主恒为用户自定义名义 `struct`/`enum`（属第 1 类非标量名义类型）。
 
 #### 0.4.4 `D308` 实测结论（交接单 §3 第 6 条）
 
@@ -201,7 +222,9 @@
 | `benchmarks/seed_10`（10 项全量） | **19 / 19 tests `pass`**，`0 illtyped`、`0 violation` | 入口：B01～B10 全部 `.jni`+`.jn` 配对，参考执行总步数 **344 步** |
 | `library/std/`（7 个模块） | **6 / 6 非 `mem` 模块 `pass`**，`0 illtyped`、`0 violation` | 覆盖 `env`/`fs`/`io`/`math`/`net`/`process`（各 1 test 均 `pass`）；`mem` 仍为基线既有 `unrunnable`（泛型 `swap` 缺检查器实例化注解） |
 | 批次号段 3 种子 × `fuzz --n 3000` | **全部 `0（内存）/ 0（类型）` 健全性缺陷** | `506477000`：变异 2041、接受 324（干净 228）、`0/0`、R5b=0；`506477001`：变异 2045、接受 318（干净 225）、`0/0`、R5b=0；`506477002`：变异 2049、接受 319（干净 232）、`0/0`、R5b=0 |
-| `H11` / `H13` `--unchecked`（坏分支实参） | 跨族 8 例全部 **`illtyped`**；越界 `s3c` 报 **`fault (INTEGER_OVERFLOW)`** | 详见下表（实施期将在 `if`/`match` 壳出口补合流 `want` 下推以使 `s3d` 同样触发 `INTEGER_OVERFLOW`） |
+| `H11` / `H13` `--unchecked`（坏分支实参） | 跨族 8 例全部 **`illtyped`**；越界 `s3c` 报 **`fault (INTEGER_OVERFLOW)`** | 详见下表（已定位 `s3d` 为 `(a)` 类 `gen.ts` `armTail`→`retValue` 泄漏外层 `fn.ret` bug，纳入 §0.5.4 #4 修复后 `s3d` 精确触发 `fault: INTEGER_OVERFLOW`） |
+| `D307` 区间 5 种写法端点 `e.ty` 核对（[`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §2） | **5/5 写法端点与 `itemTy` 均为 `u8`** | 实测 `0..n`、`n..10`、`0..=u8.MAX`、`0..=hi`、`for i: u8 in 0..10` 全部 `check diags: []`、`itemTy=u8`、`left.ty=u8`、`right.ty=u8`；仍采用 `s.itemType ?? s.itemTy ?? nonLitEndTy ?? tyOf(left) ?? tyOf(right)` 兜底防泛型区间退化 |
+| 元组同符号拓宽 6 场景探针（[`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) §4） | 检查器 **全部 `accepted []`** | 覆盖 `decl`、`struct` 字段构造+重赋值、`return`、形参、泛型 `id<(i64, i64)>`、嵌套元组 `((i32, u8), i8)→((i64, u16), i64)` 后写入超 `i32` 大数，实施期经 `coerce()` 重挂 `fieldTys` 全绿 |
 
 **H11 / H13 `--unchecked` 基线 vs 原型对照实测（显式传坏分支实参）：**
 
@@ -212,8 +235,8 @@
 | `H11/s2c` | `s2c(1_i64)` | `illtyped`（误读 `undefined cmp number`） | **`illtyped`**（`跨族运算 int > number`） | 元组 `p0` 读出真实 `i64` 后命中 B2a 跨族比较 |
 | `H13/s3a` | `s3a(false, (0, 0))` | `pass`（`drv` 延迟在 `r > 2` 才报） | **`illtyped`**（`number 不能定型为 i64`） | 在 `s3a` 返回边界即拦截 |
 | `H13/s3b` | `s3b(false, (0, true))` | `illtyped`（`int 不能定型为 bool`） | **`illtyped`**（`int 不能定型为 bool`） | 返回边界拦截 |
-| `H13/s3c` | `s3c(false, [1, 2])` | `fault`（`INTEGER_OVERFLOW: 300 超出 u8`） | **`fault`**（`INTEGER_OVERFLOW: 300 超出 u8`） | `w===null` 字面量越界按 §3.1 走 `fit`，报故障而非 `TC` |
-| `H13/s3d` | `s3d(false, (1, 2))` | `pass` | `pass`（实施期补壳下推 `want` 后为 `fault: INTEGER_OVERFLOW`） | 返回 `bool`，坏臂 `(300, 2)` 须经 `if` 壳合流类型下推给 `TupleExpr` |
+| `H13/s3c` | `s3c(false, [1, 2])` | `fault`（`INTEGER_OVERFLOW: 300 超出 u8`） | **`fault`**（`INTEGER_OVERFLOW: 300 超出 u8`） | `w===null` 字面量越界按 §3.1 走 `fit`，精确锁定 `kind=fault` + `INTEGER_OVERFLOW` |
+| `H13/s3d` | `s3d(false, (1, 2))` | `pass` | `pass`（纳入 §0.5.4 #4 修复后精确为 **`fault: INTEGER_OVERFLOW`**） | 根因已定位：`gen.ts:3423` `armTail` 调 `retValue(e)` 把外层 `fn.ret.type`（`bool`）错当 `want` 传给 `(300, 2)`，掩盖了 `TupleExpr.ty = (u8, u8)` |
 | `H13/s3e` | `s3e(false, (0, 0))` | `pass` | **`illtyped`**（`number 不能定型为 i64`） | 返回边界拦截（注意 `--all` 默认对 `bool` 只传 `true`，单测须显式传 `false`） |
 | `H13/s3f` | `s3f(true, (0, 0))` | `pass` | **`illtyped`**（`number 不能定型为 i64`） | 返回边界拦截（`--all` 亦可直接命中） |
 | `H13/s3g` | `s3g(false, [0, 0])` | `pass` | **`illtyped`**（`number 不能定型为 i64`） | 返回边界拦截（同 `s3e`，须显式传 `false`） |
@@ -225,7 +248,8 @@
 | 1 | **(c) 运行时内部** | `jrt.ts` `binopForType()`（L3179–3185）：`E0339-P20.jn:20`（`a << s`，`s: u32`）与 `E0339-P26.jn:16`（`a >> m`，`m: usize`）报 `u32/usize 不能隐式进入 i64` | `binopForType` 对移位运算 `<<`/`>>` 的右操作数也做了 `coerce(b0, typeName)`，违背 `core/01 §1.4` 第 1 条“移位量除外”；改为 `isShift && !(isInt(bv0) && bv0.w === null)` 时保持右操作数原样交给 `binop` 校验 | **根本** | **全满足（纳入本单连带修复）**：① 同文件 `jrt.ts` 同入口；② `core/01 §1.4` 明文；③ ~6 行；④ 边界完全可控、0 静态影响 |
 | 2 | **(c) 运行时内部** | `jrt.ts` `call()`（L4245）：E28 6 格 `r15s0/sib/sdyn/arr/*` 报 `loc 不能定型为 i64` | `g: [2]dyn Tq` 上调 `g[1].q()` 时 `recv` 为两层 `Loc`（外层指向数组元素，内层为 `dyn` 胖指针），`call()` 此前只解 `Box`/`Guard` 未解内层 `Loc`，导致 `impl Tq for i64` 的 `self` 拿到 `Loc`；改为循环解开多层 `Loc` 链至宿主位置 | **根本** | **全满足（纳入本单连带修复）**：① 同文件 `jrt.ts`；② `next/01 §2.1` 明文；③ ~8 行；④ 边界可控、0 静态影响 |
 | 3 | **(d) 测试自身假设** | `exec_tests.ts` L1046（J1 `keep`/`viaParam`/`viaField`）与 L1087（J2 `f`/`caller`）报 `u8 不能隐式进入 i64` | 两处旧单测绕过检查器（用 `compile()`），把 `[]u8` 下标元素（`u8`）直接返回给 `-> i64`（检查器本应报 `E0345`）；返回类型改为 `-> u8`（保持原 `as_slice`/`stabilize` 存活性验证语义不变） | **根本** | 属本单范围测试夹具修正（不改语言/检查器） |
-| — | **(a) `gen.ts` / (b) 检查器** | **除既定 `D307` 外，0 条新发现** | 全仓 `spec_corpus`、`seed_10`、`library/std` 与 3×3000 fuzz 零新增 `(a)`/`(b)` 缺陷 | — | — |
+| 4 | **(a) `gen.ts` 发射** | `gen.ts` `armTail`（L3423）→ `retValue`（L3350–3357）& `TupleExpr`/`ArrayLitExpr`（L3296–3301）：`H13/s3d` 在 `--unchecked` 下未按合流类型 `(u8, u8)` 对 `(300, 2)` 触发 `INTEGER_OVERFLOW` | AST 实测确认 `IfExpr.ty = (u8, u8)`、`else` 臂 `TupleExpr.ty = (u8, u8)`，但 `armTail(e)` 误调 `retValue(e)` 把外层函数返回类型 `this.fn.ret.type`（`s3d` 为 `bool`）错当 `want` 传给 `gv(e, rt0)`，覆盖了 `TupleExpr` 自身的 `(u8, u8)`；改为 `retValue(e, want = null)` 仅在 `emitReturn` 传 `fn.ret.type`、`armTail` 传壳合流 `want`（或 `null`），且 `TupleExpr`/`ArrayLitExpr` 仅接受同构容器 `want`、其余回退 `this.tyOf(e)` | **根本** | **全满足（纳入本单连带修复）**：① 同文件 `gen.ts` 同入口（`TupleExpr`/`ArrayLitExpr` 发射）；② `core/01 §1.1` 第 6/10 条明文；③ ~8 行；④ 边界可控、0 静态影响（且使 `s3d` 精确命中 `kind=fault, INTEGER_OVERFLOW`） |
+| — | **(b) 检查器** | **0 条新发现** | 全仓 `spec_corpus`、`seed_10`、`library/std` 与 3×3000 fuzz 零新增 `(b)` 缺陷（`D308` 实测零误报，保持开放） | — | — |
 
 ---
 
@@ -255,17 +279,18 @@
    - 维度：**9 位置** `{带注解 decl, 无注解 decl, assign, 字段写, 元组分量, 数组元素, 枚举载荷, 形参, 返回}` × **6 槽位族** `{i64, u8, f64, f32, bool, char}` × **3 来源** `{同族字面量, 同族已定型, 异族}` = **162 格**：
      - 其中 `无注解 decl` × `{u8, f32}` × `同族字面量` 共 2 格、`无注解 decl` × 6 槽 × `异族` 共 6 格（无声明注解的绑定其类型直接由右值决定，规范上不存在“无注解声明自身发生异族写入”或无标注定型为 `u8`/`f32`）：**显式标记为跳过并写明原因**（其余 `无注解 decl` 的 `异族` 检验集中在先声明无注解 `var` 再经 `assign` 写入异族的格子里覆盖）；
      - 全部接受格均用 `expectRet` 断言精确返回值（区分 `i64`/`u8`/`f64`/`f32`/`bool`/`char` 结果），全部异族拒绝格锁定 `E0313` / `E0345`；
-     - 同步补充同符号无损拓宽（`i8→i64`、`u8→u64`）接受格与窄化/跨符号（`i64→u8`、`i64→i32`、`u8→i64`）拒绝格。
+     - 同步补充同符号无损拓宽（`i8→i64`、`u8→u64`）接受格、**元组同符号拓宽流入后写分量接受格**（至少覆盖：`val a: (i32, i32) = (1, 2); var t: (i64, i64) = a; t.p0 = 5000000000` 精确返回 `5000000000`、`struct` 字段 `(i64, i64)` 用 `(i32, i32)` 构造与重赋值后再写分量、返回 `(i64, i64)` 的函数 `return` `(i32, i32)` 绑定后再写分量、嵌套元组 `((i32, u8), i8) → ((i64, u16), i64)` 再写各分量，全部用 `expectRet` 锁精确返回值）以及窄化/跨符号（`i64→u8`、`i64→i32`、`u8→i64` 与元组窄化/跨符号）拒绝格。
 3. **运行时独立兜底测试（`jrt_tests.ts`、`exec_tests.ts` 与 `jenny run --unchecked`）**：
-   - `jrt_tests.ts`：覆盖 `coerce()` 判定表全格（整数拒 JS `number`、浮点拒已定宽 `IntV` / 放行 `w===null`、窄化与跨符号拒 / 同符号拓宽放行、`char` 槽、`bool` 槽、可空标量 `"i64?"`/`"f64?"`、补齐后的 `NON_SCALAR_KINDS` 全部 15 类）；`decl`/`assign`/`lwrite`（顶层 + 字段 + 元组 + 数组）/`swapWriteLoc`/`Vec.push`/`allocStack`/`retOk` 槽位族核对；
-   - `exec_tests.ts` & `jenny run --unchecked`：断言 H11 `s2a`/`s2b`（及 `s2c`）、H13 `s3a`/`s3b`/`s3e`/`s3f`/`s3g` 在 `--unchecked` 下各自报 `illtyped`（`s3e`/`s3g` 显式传 `c=false` 触发坏臂），`s3c`/`s3d` 报 `fault: INTEGER_OVERFLOW`；补泛型 `__td` 位的正反格（含 `T` 与 `T?`、结构体泛型字段）；补 `D307` `for i in 0..n` 与 `0..=u8.MAX`（256 轮精确计数与 `u8` 位宽断言）。
-4. **6 刀撤回变异规划（交接单完成标准 2，实施期在导出副本上逐刀实测）**：
+   - `jrt_tests.ts`：覆盖 `coerce()` 判定表全格（整数拒 JS `number`、浮点拒已定宽 `IntV` / 放行 `w===null`、窄化与跨符号拒 / 同符号拓宽放行、`char` 槽、`bool` 槽、可空标量 `"i64?"`/`"f64?"`、**元组标签 `"(i64, i64)"` / `"((i64, u16), i64)"` / `"(i64, i64)?"` 重挂 `fieldTys` 且不污染源元组 `a` 及窄化/跨符号/元数不符抛 `TypeConfusion`**、补齐后的 `NON_SCALAR_KINDS` 全部 15 类）；`decl`/`assign`/`lwrite`（顶层 + 字段 + 元组 + 数组）/`swapWriteLoc`/`Vec.push`/`allocStack`/`retOk` 槽位族核对；
+   - `exec_tests.ts` & `jenny run --unchecked`：断言 H11 `s2a`/`s2b`（及 `s2c`）、H13 `s3a`/`s3b`/`s3e`/`s3f`/`s3g` 在 `--unchecked` 下各自报 `kind === "illtyped"`（`s3e`/`s3g` 显式传 `c=false` 触发坏臂），`s3c` 与 `s3d` 精确锁定 **`kind === "fault"` 且 `fault === "INTEGER_OVERFLOW"`**（不写笼统的“非 `pass`”）；补泛型 `__td` 位的正反格（含 `T`、`T?`、**泛型 `T` 实例化为 `(i64, i64)` 拓宽流入后写分量**、结构体泛型字段）；补元组拓宽 6 场景全链路精确返回值断言；补 `D307` 5 种写法（`0..n`、`n..10`、`0..=u8.MAX`、`0..=hi`、`for i: u8 in 0..10`）256 轮精确计数与 `u8` 位宽断言。
+4. **7 刀撤回变异规划（交接单完成标准 2 + 第 0 步核对补充，实施期在导出副本上逐刀实测）**：
    - M1：撤回 `coerce()` 整数槽拒收 JS `number` → H13 `s3e` 格转红；
    - M2：撤回 `coerce()` 浮点槽拒收已定宽 `IntV` → H11 `s2a` 格转红；
    - M3：撤回 `assign()` / 顶层 `lwrite()` 的 `coerceCellWrite` 核对 → `jrt_tests`/`exec_tests` 槽位写入格转红；
    - M4：撤回字段写入 `coerceFieldWrite` 整型/浮点分族 → `jrt_tests` 字段写入格转红；
    - M5：撤回 `emitReturnCode` 某条返回路径（如非可失败或 `retOk`）的核对 → 返回边界格转红；
-   - M6：撤回 `D307` `forStmt` 端点定宽与步进修法 → `u8.MAX` 与 `for i in 0..n` 边界格转红。
+   - M6：撤回 `D307` `forStmt` 端点定宽与步进修法 → `u8.MAX` 与 `for i in 0..n` 边界格转红；
+   - M7：撤回 `coerce()` 的元组分量标签重挂（复制并更新 `fieldTys`）→ `SL/` 与 `exec_tests` 的元组同符号拓宽写入格（`var t: (i64, i64) = a; t.p0 = 5000000000`、结构体元组字段、`return` 元组、嵌套元组）转红。
 
 ---
 
@@ -280,11 +305,12 @@
 | **FC-5** | `jrt.ts` `assign()` / `lwrite(path=[])` / `swapWriteLoc(path=[])` / `arena_rt.ts` `write_single(fp=[])` | 全部顶层槽位写入统一经 `coerceCellWrite` → `coerce()`，禁止绕过核对直接覆盖 `cell.value` |
 | **FC-6** | `jrt.ts` `lwrite(path≠[])` / `swapWriteLoc(path≠[])` / `arena_rt.ts` `write_single(fp≠[])` | 删除旧 `checkScalarWrite`；全部字段/元组分量/数组元素写统一经 `coerceFieldWrite`（查 `TypeDesc.fieldTypes` + 泛型 `dicts` / `Rec.elemTy` / `Rec.fieldTys` / 现值兜底）→ `coerce()` |
 | **FC-7** | `jrt.ts` 容器写入（`Vec.push`/`insertVec`、`SlotBuf.put`、`allocStack`、`box`、`newHandle`、`arenaAllocObj`） | 带元素/内层 `slotTy`（或 `dicts[0]`）时入槽即 `coerce` 并写入 `Cell.ty`，后续下标/解引用写入自动受护 |
-| **FC-8** | `gen.ts` 复合构造（`TupleExpr`、`ArrayLitExpr`、`ConstructExpr` 数组/结构体/记录变体、`call` 位置变体） | 补齐位置变体与记录变体漏掉的 `coerce`；结构体/枚举泛型构造经 `e.inst.ctor` 代换后 `coerce`；元组/数组向 `rt.arr`/`J.fillArr` 传入 `fieldTys`/`elemTy`；`if`/`match` 壳将合流 `e.ty` 下推给臂尾以覆盖 `s3d` |
+| **FC-8** | `gen.ts` 复合构造（`TupleExpr`、`ArrayLitExpr`、`ConstructExpr` 数组/结构体/记录变体、`call` 位置变体）与 `armTail`→`retValue` | 补齐位置变体与记录变体漏掉的 `coerce`；结构体/枚举泛型构造经 `e.inst.ctor` 代换后 `coerce`；元组/数组向 `rt.arr`/`J.fillArr` 传入 `fieldTys`/精确 `elemTy`；修 `armTail`→`retValue` 不再把外层 `fn.ret.type` 错当 `want` 传给内部 `if`/`match` 臂尾，使 `s3d` 精确触发 `kind=fault, INTEGER_OVERFLOW` |
 | **FC-9** | `gen.ts` `emitReturnCode` & `jrt.ts` `retOk` & `closure` & `viaDefault` | 非可失败经 `coerce`，可失败经 `rt.retOk(code, retSlot, st)` 拆箱 `ResV(ok=true)` 后核对；闭包省略 `e.ret` 从 `e.ty` 补齐；`slotTyCode` 先调 `substSelfTy` 展开 trait 默认方法的 `Self` |
-| **FC-10** | `gen.ts` `forStmt` 区间循环（**`D307`**） | 按 `s.itemType ?? tyOf(left) ?? tyOf(right)` 定宽初值与上界并经 `binopForType` 计步，`..=` 先判出口防 `u8.MAX` 溢出，循环变量槽记录 `rangeSlot` |
+| **FC-10** | `gen.ts` `forStmt` 区间循环（**`D307`**） | 按 `s.itemType ?? s.itemTy ?? nonLitEndTy ?? tyOf(left) ?? tyOf(right)`（优先非字面量端点，防泛型区间字面量退化为 `i64`）定宽初值与上界并经 `binopForType` 计步，`..=` 先判出口防 `u8.MAX` 溢出，循环变量槽记录 `rangeSlot` |
 | **FC-11** | `jrt.ts` `binopForType` 移位右操作数 & `call()` 多层 `Loc` 解引（§4.3 连带修复） | 移位 `<<`/`>>` 已定宽右操作数不被强转成左操作数宽度（`core/01 §1.4`）；`call()` 解开 `dyn` 数组/字段元素的多层 `Loc` 链再传 `self` |
-| **FC-12** | `D103` 外部桩保护与未列泛型擦除位审计 | 仅 `v === undefined && this.externCalls > 0` 透传 `undefined`；所有“不核对”位置限于 §0.4.3 明确列出的 7 类，不得隐式放行未列出的标量位 |
+| **FC-12** | `D103` 外部桩保护与全量未核对位置/直接写点闭合审计 | 仅 `v === undefined && this.externCalls > 0` 透传 `undefined`；所有“不核对”位置限于 §0.4.3 明确列出的 8 类（含全部 3 处 / 5 行非标量内部直接写点 `jrt.ts:978,986,2898,3608,3622`），不得隐式放行未列出的标量位或直接写点 |
+| **FC-13** | `jrt.ts` `coerce()` 元组同符号无损拓宽重挂 `fieldTys` 与定长数组精确 `elemTy` | 元组目标位（带注解 `decl`、`assign`/`lwrite`、结构体字段构造与重赋值、形参、`return`、泛型 `T` 经 `__tdN.name` 实例化为元组、嵌套元组）入槽均经同一 `coerce()` 逐分量递归核对并**复制返回重挂 `fieldTys` 的新 `Rec`**（不污染源元组 `Rec.fieldTys`）；窄化/跨符号/元数不符/非元组均抛 `TypeConfusion`；定长数组 `[N]T` 不按拓宽转换，`elemTy` 保持精确类型 |
 
 ---
 
@@ -296,10 +322,7 @@
 
 ## 待裁定项
 
-无阻塞性待裁定项（规范明文已覆盖，且全部实测均符合门槛）。以下两项口径核对请第 0 步核对线复核确认：
-
-1. **定宽整数进入不同宽度整数槽遵循现行规范 `core/01 §1` 与 `§1.4`（策略 W）**：同符号无损拓宽（`i8→…→i64/isize`、`u8→…→u64/usize`）放行并定宽为目标宽度，窄化（`i64→i32`/`u64→u8`）与跨符号（`i64→u8`/`u8→i64`）一律抛 `TypeConfusion`（注：交接单 §3.1 简写为“整型之间不隐式转换”，但 §0.5.2 实测证实策略 E 会误拒 3 处现行合法规范语料/基准；按 `AGENTS.md` 铁律 1 以现行规范为准）。
-2. **`H13` `s3c`/`s3d` 在 `--unchecked` 下的预期归类**：`s3c`（`[300, 2]` 进 `u8`）与 `s3d`（`(300, 2)` 进 `u8`，实施期补壳下推 `want` 后触发）属无位宽整数字面量（`w === null`）越界，按交接单 §3.1“`w === null` 字面量仍按目标宽度 `fit`（越界照旧报）”抛 **`Fault("INTEGER_OVERFLOW")`**（`kind: "fault"`），而非 `TypeConfusion`（`kind: "illtyped"`）；其余 8 例（`H11` `s2a`～`s2c`、`H13` `s3a`/`s3b`/`s3e`/`s3f`/`s3g`）全部报 **`TypeConfusion`（`illtyped`）**，其中无 `drv()` 的 `s3e`/`s3g` 须显式传入 `c = false` 触发坏臂。
+无
 
 ---
 
@@ -319,7 +342,8 @@
 
 ## 做了什么
 
-- 完成第 0 步触点扫描、全部槽位写入与函数返回边界点清点、结构设计卡（含单一 `coerce()` 判定表与泛型擦除清单）、导出副本全仓原型扫雷与性能对比实测，以及探针脚本 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) 提交。
+- 完成第 0 步触点扫描、全部槽位写入与函数返回边界点清点（含全量 13 处 `.value =` / `.f[...] =` 直接写点审计闭合）、结构设计卡（含单一 `coerce()` 判定表、元组同符号拓宽重挂 `fieldTys` 口径与泛型擦除清单）、导出副本全仓原型扫雷与性能对比实测，以及探针脚本 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts)（含 `D307` 5 种写法端点 `e.ty` 核对与元组拓宽 6 场景探针）提交。
+- 按第 0 步核对退回意见（`MINOR_FIX`）补全全部 8 项：元组同符号拓宽重挂 `fieldTys` 并纳入单一 `coerce()`、补充对应测试格 / **FC-13** / 撤回变异 **M7**、归类表 §0.5.4 补入 `(a)` 类 `gen.ts` `armTail`→`retValue` 连带修复、`## 待裁定项` 改写为 `无` 并将已确认口径迁至 §0.1 与需留意事项、补齐 `D307` 5 种写法端点 `e.ty` 实测与优先非字面量端点策略、在 §0.3 B 与 §0.4.3 显式列出 3 处（5 行）非标量内部直接写点闭合 FC-12。
 
 ## 提交
 
@@ -333,18 +357,21 @@
   - `library/std/`：6/6 非 `mem` 模块 `pass`（`mem` 为基线既有 `unrunnable`）；
   - 批次号段 3 种子 × `fuzz --n 3000`（`506477000`～`506477002`）：健全性缺陷全部 **0 / 0**，R5b=0；
   - `patch_census` 预览：合计 `S=54 F=22 T=7 R=284(-1) W=112 K=38 G=9`（7 列零净增）。
-- 本提交工作区基线自检：`docs_audit` 与 `run_step0_probes.ts` 在提交前实测确认。
+- 本轮修订补充探针实测（基线工作区运行 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts)）：
+  - `D307` 5 种写法（`0..n`、`n..10`、`0..=u8.MAX`、`0..=hi`、`for i: u8 in 0..10`）：全部 `check diags: []`、`itemTy=u8`、`left.ty=u8`、`right.ty=u8`；
+  - 元组同符号拓宽 6 场景探针：`check: accepted []`，`run: pass`；
+  - `docs_audit` 零断链确认。
 
 ## 没做 / 交接
 
-- 当前为第 0 步（`STEP0_IMPL`），未提交编译器源码修改；待第 0 步核对通过后进入实施阶段（`IMPLEMENTING`）按本设计卡落地代码、矩阵、撤回变异与批次 `fuzz_seeds.json` 登记。
+- 当前为第 0 步（`STEP0_IMPL`），未提交编译器源码修改；待第 0 步核对通过后进入实施阶段（`IMPLEMENTING`）按本设计卡落地代码、矩阵、7 刀撤回变异与批次 `fuzz_seeds.json` 登记。
 
 ## 需留意事项（告知）
 
-- **规范与交接单措辞差异核对（策略 W）**：现行规范 `core/01 §1` 与 `§1.4` 允许同符号无损拓宽（`i8→i64`、`u8→u64` 等）、禁止窄化与跨符号；原型实测证实若按交接单简写禁止同符号拓宽（策略 E），会误拒 `E0345-P1`、`E0345-P74`、`B05_order_pipeline` 3 处合法程序；设计卡按规范采用策略 W。
-- **两项 SOP §4.3 连带修复与两处旧测试夹具修正**：扫雷发现 `jrt.ts` `binopForType` 误对移位量强转（违反 `core/01 §1.4`）与 `call()` 漏解 `dyn` 数组元素多层 `Loc`，均满足 §4.3 四项门槛并纳入设计卡；`exec_tests.ts` L1046/L1087 两处绕过检查器的旧单测非法返回 `u8` 给 `-> i64`，将在实施期修正为 `-> u8`。
+- **已确认口径 1（策略 W 与元组/定长数组拓宽边界）**：第 0 步核对线已逐字核对 `core/01 §1` 与 `§1.4` 第 2/5 条，确认采用策略 W（同符号无损拓宽放行并定宽，窄化与跨符号报 `TypeConfusion`，无需用户裁定）；按 `core/01 §1.4` 第 2 条，元组支持逐分量同符号无损拓宽（本设计已将元组重挂 `fieldTys` 纳入单一 `coerce()`），定长数组元素不按拓宽转换（`elemTy` 保持精确类型）。
+- **已确认口径 2（`H13` `s3c`/`s3d` 精确预期与 `s3e`/`s3g` 驱动）**：第 0 步核对线已按交接单 §3.1 确认 `s3c`/`s3d`（无位宽字面量 `300` 进 `u8` 越界）须精确锁定 **`kind === "fault"` 与 `fault === "INTEGER_OVERFLOW"`**，其余 8 例锁定 `kind === "illtyped"`（`s3e`/`s3g` 须显式传 `c = false` 触发坏臂）。
+- **三项 SOP §4.3 连带修复与两处旧测试夹具修正**：扫雷与精修共识别 3 项满足 §4.3 四项门槛的连带修复并纳入本单——① `jrt.ts` `binopForType` 移位右操作数不再强转（`core/01 §1.4`）、② `jrt.ts` `call()` 解开 `dyn` 数组元素多层 `Loc`、③ `gen.ts` `armTail`→`retValue` 不再把外层 `fn.ret.type` 泄漏给内部 `if`/`match` 臂尾（使 `H13/s3d` 精确触发 `fault: INTEGER_OVERFLOW`）；另修正 `exec_tests.ts` L1046/L1087 两处绕过检查器的非法 `u8 → i64` 旧夹具。
 - **`D308` 实测零误报，不改检查器**：类型集泛型体内整数字面量经 `rt.lit` 无位宽路径在槽位与返回边界均能按 `__tdN.name` 正确定型，`D308` 保持开放。
-- **`H13` `s3c`/`s3d` 归类与 `s3e`/`s3g` 驱动说明**：`s3c`/`s3d` 为无位宽字面量 `300` 进 `u8` 越界，按 `fit` 规则报 `Fault("INTEGER_OVERFLOW")` 而非 `TypeConfusion`；`s3e`/`s3g` 无 `drv()` 且 `--all` 默认对 `bool` 只传 `true`，单测须显式传 `c = false` 触发坏臂；实施期将在 `if`/`match` 壳下推合流类型以使 `s3d` 同步触发 `INTEGER_OVERFLOW`。
 
 ## 流程摩擦
 
