@@ -78,3 +78,15 @@
 - **实测：** tools `tsc --noEmit` 0 错；`orchestrator_v1_1_test` 163/163（新增 case22 7 条，旧代码上 6 条 FAIL）；`orchestrator_v1_test` 187/187；`orchestrator.ts status`、`validate B-20261127-wave1-tail-mines` 退出码 0；`docs_audit` 失效链接 0。
 - **合入时机：** 自检时所有未结束批次都显示“未运行”；合入后要等下次 `run` / `watch` 重启才生效。A-gate 从本单合入后的 `develop` 开工。
 - **没做：** 状态机、门禁、`reworkCount` 未动（A-gate 范围）；不动 `compiler/`、规范、AGENTS.md。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-11-27；对象 `21fad264`
+- **报告：** [`docs/tests/2026-11-27_orch_prompt_friction_acceptance.md`](../tests/2026-11-27_orch_prompt_friction_acceptance.md)
+- **实测（导出副本）：** tools `tsc --noEmit` 0 错；`orchestrator_v1_test` 187/187、`orchestrator_v1_1_test` 163/163；`docs_audit` 失效链接 0；`regress --full --with-cli` 41/41、`--catalog` 309/309 一致。
+- **撤回变异：** 7 刀（保留 docs/、号段注入、号段端点、刹车条件、刹车 NEED_HUMAN、plan.md 并集、tools tsc 命令）全部精准变红。
+- **真实入口与钩子：** 临时克隆里 `orchestrator.ts status` / `validate B-20261127-wave1-tail-mines` 退出码 0；pre-commit 拦下 `seed_range.ts` 类型错误，commit-msg 拦下缺尾标，合规提交放行。
+- **修法性质：** 四项均为根本（提示词唯一出处；号段仍只有 `seed_range.ts` 一处定义，`store.ts` 再导出，8 个既有批次号段逐一不变；`prompts.ts` 的导入闭包不含 `store` / `preflight` / `tickets`）。
+- **告知（非阻断）：** 返工刹车“与此前任一轮属同一根因类”比 SOP“连续两轮复发”略宽，建议 A-gate 顺手对齐；验收时 4 个未结束批次都未运行，现在合入不影响在跑批次。
+- **下一步：** 用户合入 `develop` 后开 A-gate（`T-20261127-orch-fuzz-baseline-replay`）。
