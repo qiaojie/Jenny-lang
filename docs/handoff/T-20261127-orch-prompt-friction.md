@@ -65,3 +65,16 @@
 
 1. 提交到 `T-20261127-orch-prompt-friction` 分支（主题带 `[<Agent 标识>]`，结尾带 `Agent:`、`Task: T-20261127-orch-prompt-friction`、`Co-Authored-By`），不推送。
 2. 告诉用户结果；交 `claude-acceptance` 轻量独立验收（核对提示词 diff、单测与真实入口），通过后由用户合入 `develop`，再开 A-gate。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收（`claude-code`，2026-11-27）
+- **分支：** `T-20261127-orch-prompt-friction`（基于 `develop` @ `93516ff2`，未推送）；任务日志 [`docs/log/tasks/T-20261127-orch-prompt-friction.md`](../log/tasks/T-20261127-orch-prompt-friction.md)
+- **四项全部做完：**
+  1. `acceptWorktreeNote()`：撤回变异临时副本只排除 `.git` 与 `node_modules` 软链，保留 `docs/`，并写明 `spec_corpus`、E28/E32/E33/E36 要读规范与探针；
+  2. `promptStep0Impl()` 4b 与 `promptImplementing()` 收尾第 4 条直接写出本批次 `[起, 止)` 号段、登记表格式与去重口径。`batchSeedRange` 及常量挪到零依赖叶模块 `tools/orchestrator/seed_range.ts`，`store.ts` 原样再导出，对外接口不变（查过导入图：直接导入 `store.ts` 当前并不成环，挪出是为了让提示词模块保持无依赖）；
+  3. `promptAcceptMergeConflict()`：生成物先清冲突标记再重跑 `*-sync`、`plan.md` 冲突取任务行并集由 `plan_sync` 重写、`tools/` 类型检查命令；
+  4. `implementation_sop.md` §5 G2 新增 ④ 控制流壳正交核查清单（四壳 × 四位置 × 双来源），§4 第 2 条加指针（落点理由见任务日志 §1）；`promptImplementing()` 只引用清单，返工轮新增铁律 5 刹车段（返回 `NEED_HUMAN`，`gate_type REWORK_LIMIT`），编码轮没有。
+- **实测：** tools `tsc --noEmit` 0 错；`orchestrator_v1_1_test` 163/163（新增 case22 7 条，旧代码上 6 条 FAIL）；`orchestrator_v1_test` 187/187；`orchestrator.ts status`、`validate B-20261127-wave1-tail-mines` 退出码 0；`docs_audit` 失效链接 0。
+- **合入时机：** 自检时所有未结束批次都显示“未运行”；合入后要等下次 `run` / `watch` 重启才生效。A-gate 从本单合入后的 `develop` 开工。
+- **没做：** 状态机、门禁、`reworkCount` 未动（A-gate 范围）；不动 `compiler/`、规范、AGENTS.md。

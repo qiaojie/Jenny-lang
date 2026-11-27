@@ -27,14 +27,14 @@ import {
 } from "../orchestrator/notifier_lark.ts";
 import { formatLocalTime, summarizeTestLinks, syncPlan } from "../orchestrator/plan_sync.ts";
 import { extractFuzzDefects, parseRegressSuites, renderFacts } from "../orchestrator/gates.ts";
-import { promptAccepting, promptAcceptWriteFix, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
+import { promptAcceptMergeConflict, promptAccepting, promptAcceptWriteFix, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { ACCEPT_WRITE_RULES, checkAcceptanceChange, renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { hookPreCommit } from "../preflight.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
   applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch,
 } from "../orchestrator/state_machine.ts";
-import { detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
+import { batchSeedRange, detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
 import { deriveTicketState, isImplCommit } from "../tickets.ts";
 import {
   AGENT_RECEIPT_SCHEMA, formatModelSpec, newTaskState, normalizeReceipt, resolveModelEffort, validateBatchSpec,
@@ -2389,7 +2389,7 @@ function case21(): void {
     s0i.includes("## 待裁定项") && s0i.includes("开跑前") && s0i.includes("原型") && s0i.includes("_step0/"), s0i);
   expect("第 0 步核对：允许在 /tmp 自建临时目录写探针抽样实测（导出副本仍只读），待裁定项非空一律 NEED_HUMAN 汇总",
     s0r.includes("/tmp") && s0r.includes("临时探针") && s0r.includes("待裁定项") && /待裁定项[^。]*NEED_HUMAN/.test(s0r) && s0r.includes("不要求复现实施方"), s0r);
-  expect("验收撤回变异副本：在 /tmp 复制整个验收 worktree（含 library/，仅排除 docs/、.git 与 node_modules），不在验收 worktree 里改 compiler/",
+  expect("验收撤回变异副本：在 /tmp 复制整个验收 worktree（含 library/ 与 docs/，仅排除 .git 与 node_modules），不在验收 worktree 里改 compiler/",
     acc.includes("复制整个验收 worktree") && acc.includes("library/"), acc.slice(0, 200));
   expect("第 0 步连带修复分流：实施与核对提示词同步 4 项门槛（同触点、规范明文、小改动、边界可控）",
     s0i.includes("implementation_sop.md §4.3") && s0i.includes("连带修复项") && s0r.includes("implementation_sop.md §4.3") && s0r.includes("连带修复项"),
@@ -2443,6 +2443,53 @@ function case21(): void {
     JSON.stringify(ds));
 }
 
+// ---------------------------------------------------------------------------
+// case22：编排器提示词四处摩擦清障（T-20261127-orch-prompt-friction）
+//   ① 撤回变异临时副本保留 docs/；② 实施提示词直接给出本批次 fuzz 号段与登记表格式；
+//   ③ 合并解冲突提示词补 tools/ 类型检查命令、生成物先清冲突标记再 *-sync、plan.md 取并集；
+//   ④ 实施提示词引用 SOP 控制流壳正交核查清单，返工轮写明铁律 5 刹车（非返工轮不含）
+function case22(): void {
+  console.log("\ncase22 提示词摩擦清障（A-fast）");
+  const bid = "B-20261127-wave1-tail-mines";
+  const pCtx = {
+    batchId: bid, task: { id: "T-20261127-pf", title: "pf", handoff_path: "docs/handoff/T-20261127-pf.md", step0_required: true, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261127-pf.md", logPath: "docs/log/tasks/T-20261127-pf.md", branch: "orch/T-20261127-pf", baseRef: "origin/develop", agentId: "agy-code",
+  };
+  const [lo, hi] = batchSeedRange(bid);
+  const acc = promptAccepting({ ...pCtx, agentId: "claude-acceptance" }, { workDir: "/tmp/acc", accBranch: "orch/T-20261127-pf-acc", accTip: "abc", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "r.md" });
+  expect("① 撤回变异临时副本：不再“排除 docs/”，明确“保留 docs/”并点名 spec_corpus 与 E28/E32/E33/E36",
+    !acc.includes("排除 docs/") && acc.includes("保留 docs/") && acc.includes("spec_corpus") && ["E28", "E32", "E33", "E36"].every((e) => acc.includes(e)) && acc.includes("只排除 .git 与 node_modules"),
+    acc.slice(acc.indexOf("撤回变异"), acc.indexOf("撤回变异") + 400));
+  const s0i = promptStep0Impl(pCtx);
+  const imp = promptImplementing(pCtx, { rework: false });
+  const rew = promptImplementing(pCtx, { rework: true });
+  const seedOk = (p: string): boolean =>
+    p.includes("[" + lo + ", " + hi + ")") && p.includes("schema_version") && p.includes("seed_range") && p.includes("allocated_at") &&
+    p.includes("historical_used_seeds") && p.includes("docs/tests/fuzz_seeds.json") && p.includes('"batch_id": "' + bid + '"');
+  expect("② 第 0 步与编码 / 返工提示词直接给出本批次 batchSeedRange 号段两端数字、登记表格式与去重口径",
+    seedOk(s0i) && seedOk(imp) && seedOk(rew) && String(lo).length === 9,
+    JSON.stringify({ lo, hi, s0i: seedOk(s0i), imp: seedOk(imp), rew: seedOk(rew) }));
+  const other = promptStep0Impl({ ...pCtx, batchId: "B-20261121-other" });
+  const [lo2, hi2] = batchSeedRange("B-20261121-other");
+  expect("② 号段随批次变化（不是写死的数字）", other.includes("[" + lo2 + ", " + hi2 + ")") && !other.includes("[" + lo + ", " + hi + ")"), String(lo2));
+  const mc = promptAcceptMergeConflict({ ...pCtx, agentId: "claude-acceptance" }, {
+    workDir: "/tmp/acc", accBranch: "orch/T-20261127-pf-acc", accTip: "abc", baseRef: "origin/develop", mergeTarget: "0123456789", conflictFiles: ["tools/orchestrator/prompts.ts", "docs/orchestrator/batches/" + bid + "/plan.md"],
+  });
+  expect("③ 合并解冲突：给出 tools/ 类型检查命令、生成物先清冲突标记再重跑 *-sync、plan.md 冲突取任务行并集由 plan_sync 重写",
+    mc.includes("node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit") &&
+    mc.includes("先清冲突标记") && mc.includes("再重跑") && mc.includes("git checkout --theirs") &&
+    mc.includes("plan.md") && mc.includes("并集") && mc.includes("plan_sync"),
+    mc.slice(mc.indexOf("逐个解决"), mc.indexOf("逐个解决") + 900));
+  expect("④ 编码与返工提示词都只引用实施 SOP 的控制流壳正交核查清单（不在提示词里展开四壳四位置）",
+    imp.includes("控制流壳正交核查清单") && rew.includes("控制流壳正交核查清单") && imp.includes("implementation_sop.md") && !imp.includes("嵌套丢弃位"),
+    JSON.stringify({ imp: imp.includes("控制流壳正交核查清单"), rew: rew.includes("控制流壳正交核查清单") }));
+  expect("④ 返工轮写明铁律 5 刹车：同类连续两轮复发或修一破一 → 停止改代码、任务日志写真值表 / 结构方案、返回 NEED_HUMAN",
+    rew.includes("铁律 5 刹车") && rew.includes("连续两轮复发") && rew.includes("修一破一") && rew.includes("停止改代码") && rew.includes("真值表") && rew.includes("结构方案") &&
+    /铁律 5 刹车[^\n]*NEED_HUMAN/.test(rew),
+    rew.slice(0, 1500));
+  expect("④ 非返工轮不含铁律 5 刹车段", !imp.includes("铁律 5 刹车") && !s0i.includes("铁律 5 刹车"), "");
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2466,6 +2513,7 @@ async function main(): Promise<void> {
   await case19();
   case20();
   case21();
+  case22();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
+import { batchSeedRange } from "./seed_range.ts";
 import {
   AGENT_RECEIPT_SCHEMA, newTaskState, validateBatchSpec,
   type BatchSpec, type BatchState, type GateType, type TaskRunState, type TaskState, type TimeoutControlAction,
@@ -584,21 +585,8 @@ function parseRegistry(text: string | null): SeedRegistry | null {
 
 interface LocalSeeds { next_seed?: number; allocated: { seed: number; task_id: string; phase: string; allocated_at: string; batch_id?: string }[] }
 
-/** 编排器批次种子号段：起点 1e8（避开 docs/tests/fuzz_seeds.json 里的历史 / 手工种子），每段 1000 个，共 100 万段（最大约 1.1e9，< 2^31） */
-export const BATCH_SEED_BASE = 100_000_000;
-export const BATCH_SEED_BLOCK = 1000;
-export const BATCH_SEED_SLOTS = 1_000_000;
-
-/** 本批次的种子号段 [起, 止)：由 batch_id 的 FNV-1a 32 位哈希确定，同一批次恒定，与机器、分支无关 */
-export function batchSeedRange(batchId: string): [number, number] {
-  let h = 0x811c9dc5;
-  for (const b of new TextEncoder().encode(batchId)) {
-    h ^= b;
-    h = Math.imul(h, 0x01000193) >>> 0;
-  }
-  const start = BATCH_SEED_BASE + (h % BATCH_SEED_SLOTS) * BATCH_SEED_BLOCK;
-  return [start, start + BATCH_SEED_BLOCK];
-}
+/** 批次种子号段的常量与 batchSeedRange 定义在零依赖叶模块 seed_range.ts（prompts.ts 也要用，避免把 store 的依赖带进提示词模块），此处原样再导出 */
+export { BATCH_SEED_BASE, BATCH_SEED_BLOCK, BATCH_SEED_SLOTS, batchSeedRange } from "./seed_range.ts";
 
 /** 本批次的种子登记表（只由本批次写，并行批次互不改同一文件，合并不冲突） */
 export function batchSeedsRel(batchId: string): string {
