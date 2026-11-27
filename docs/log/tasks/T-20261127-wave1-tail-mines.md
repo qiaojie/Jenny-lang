@@ -3,8 +3,9 @@
 - **任务：** Wave 1 尾部基线地雷清障——`D304` Arena 守卫复制二次析构、`D305` + `D299` 函数值调用检查收成一个入口、`D306` 丢弃位标志下传
 - **批次：** `B-20261127-wave1-tail-mines`（加固方案 B1）
 - **交接单：** [`docs/handoff/T-20261127-wave1-tail-mines.md`](../../handoff/T-20261127-wave1-tail-mines.md)
-- **分支与基准：** `orch/T-20261127-wave1-tail-mines`；第 0 步基准 `HEAD` = `ddc5803e`（对照 `origin/develop` = `cafdf7d6`）
-- **阶段状态：** `STEP0_IMPL`（发现交接单明确规定的 `NEED_HUMAN` 触发条件，已补齐完整设计卡、三张基线实测矩阵、`impact-predict` 与待裁定项，挂起待用户拍板）
+- **分支与基准：** `orch/T-20261127-wave1-tail-mines`；第 0 步基准 `HEAD` = `b7bef2c3`（对照 `origin/develop` = `cafdf7d6`）
+- **阶段状态：** `STEP0_IMPL` 完成（已吸收用户决策 Q1 选 A，设计卡定稿，待第 0 步核对）
+- **用户决策记录（Q1，2026-11-27）：** 选 **A**——扩单同修 `ownership_checker` Arena 局部守卫来源根（`next/04 §4.1` `Origin = {b}`）+ `jrt.ts` 候选 **(a)**（派生视图非拥有复制），并确认 `D299` 调用未窄化可空函数值与非函数值统一报 **`E0345`**（本单不改规范）。
 
 ---
 
@@ -18,7 +19,7 @@
 | :--- | :--- | :--- |
 | 1. 前端解析与门禁（`rd_parser.ts`、`feature_gate.ts`、`syntax_checker.ts`） | **不改**。文法、属性、诊断码、内建零变更。 | 无新增表 |
 | 2. Core 去糖与名字解析（`core/lower.ts`、`resolve/resolver.ts`、`resolve/module_paths.ts`） | **不改**。`GroupExpr` 已在 `core/lower.ts` 透明剥离，`e.callee` 直接暴露内层节点。 | 无新增表 |
-| 3. 语义类型与所有权检查（`verify/decl_check/*.ts`、`verify/ownership_checker.ts`） | - **`D305` + `D299`**：[`compiler/src/verify/decl_check/call_sig.ts`](../../../compiler/src/verify/decl_check/call_sig.ts)（`fnTypeOfBinding`、`sigOf`、`genericArityOf`、`userCallee`）与 [`compiler/src/verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts)（`checkRulesAt` `CallExpr`、`leafCompat` 非函数调用分支）。<br>- **`D306`**：[`compiler/src/verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts)（`checkShellRules`、`blockLits`、`checkRules`、`checkRulesAt`、`checkNode`、`stmtCheck` `ExprStmt`）。<br>- **`D304` 边界核查**：[`compiler/src/verify/ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts)（`originOf` `:2129-2141`、`tokInfo` `:2319-2360`、`blockExit` `:1033-1055`、`absorbDest` `:1809-1824`、`arenaDomainLockOfExpr` `:462-505`）——**实测存在 Arena 切片守卫逃出内层块漏检漏洞**（见 §0.2 与 `## 待裁定项`）。 | 零新增平行状态表；`DeclCheckCtx.state` 维持 28 个叶字段不增；`D306` 删除 `where !== "表达式语句"` 改由显式 `discarded` 布尔参数唯一承载，不与 `where` 平行；`D299`+`D305` 收拢多处被调类型提取到唯一入口，不按裸名建表。 |
+| 3. 语义类型与所有权检查（`verify/decl_check/*.ts`、`verify/ownership_checker.ts`、`verify/arena/arena_ownership.ts`） | - **`D305` + `D299`**：[`compiler/src/verify/decl_check/call_sig.ts`](../../../compiler/src/verify/decl_check/call_sig.ts)（`fnTypeOfBinding`、`sigOf`、`genericArityOf`、`userCallee`）与 [`compiler/src/verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts)（`checkRulesAt` `CallExpr`、`leafCompat` 非函数调用分支）。<br>- **`D306`**：[`compiler/src/verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts)（`checkShellRules`、`blockLits`、`checkRules`、`checkRulesAt`、`checkNode`、`stmtCheck` `ExprStmt`）。<br>- **`D304` 扩单同修（Q1 选 A）**：[`compiler/src/verify/arena/arena_ownership.ts`](../../../compiler/src/verify/arena/arena_ownership.ts)（`fresh:` / `bind:<name>@<seq>|<tag>` 令牌辅助）与 [`compiler/src/verify/ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts)（`originOf` `:2054-2063/:2129-2166`、`checkBind` `:1369-1386/:1433-1460`、`checkAssign` `:1613-1632`、`blockExit` `:1033-1055`、`absorbDest` `:1809-1824`、`rejectSameRootValue` `:2617-2628`、`arenaDomainLockOfExpr` `:462-505`）。 | 零新增平行状态表；`DeclCheckCtx.state` 维持 28 个叶字段不增；`D306` 删除 `where !== "表达式语句"` 改由显式 `discarded` 布尔参数唯一承载，不与 `where` 平行；`D299`+`D305` 收拢多处被调类型提取到唯一入口，不按裸名建表；`D304` 复用既有 `ARENA_TOK_PREFIX`/`ARENA_MSLICE_PREFIX`，不新增第二套来源表。 |
 | 4. 参考后端与运行时（`backend/js/gen.ts`、`runtime/jrt.ts`、`runtime/arena_rt.ts`） | - **`D304`**：[`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts)（`Runtime.copy` `:2156-2171`；并核查 `retBinding` `:2828-2835`、`place` `:5044-5049`、`bindPayload` `:5103-5111`、`dropGuard` `:1345-1373`）与 [`compiler/runtime/arena_rt.ts`](../../../compiler/runtime/arena_rt.ts)（`ArenaGuardV` `:117-131`、`dropArenaGuard` `:1262-1295`）。<br>- `gen.ts` 不改（`T-20261127-s2-4-prep-cleanup` 已将 `fnCalleeType` 与右值临时槽收口）。 | 零新增模块级状态（过 E37）；`Runtime.copy` 一处统一处理全族 `ArenaGuardV`。 |
 | 生成物 / 库 / 语料 / 基准 | - 生成物：不触及四真值源，零生成物变化。<br>- `library/`、`benchmarks/`：经 `grep` 全仓检索 `heap? fn` / `(fn(`（目录：`library/`、`benchmarks/`、`compiler/tests/spec_corpus/`、`docs/tests/`；正则：`heap\?\s*fn|\)\?\s*fn|\(\s*fn\s*\(`），`library/` 与 `benchmarks/` 零命中。<br>- 语料与测试：新增 `D304`/`D305`/`D299`/`D306` 正反例语料及扩展 [`compiler/tests/runtime/exec_tests.ts`](../../../compiler/tests/runtime/exec_tests.ts) `:4180` “D289 + D291 闭包调用代码生成”矩阵加静态诊断列。 | 无 |
 
@@ -54,19 +55,32 @@
 - 但 `ownership_checker.ts:2129-2141` 给 `s.get()?` / `s.get_mut()?` 写入的是 `arena_tok:${rb.name}@${rb.seq}`（指向外层胖指针 `s`，而非局部守卫绑定 `m`），且 `tokInfo`（`:2319-2360`）对 `arena_tok:` 返回 `null`；因此 `blockExit`（`:1039-1055`，只检 `inf.kind === "local" && inf.seq >= armStart`）和 `absorbDest`（`:1818-1823`，只检 `inf.kind === "local" && inf.seq > b.seq`）**均跳过 `arena_tok:`**。
 - 同时 `m` 的 `arenaDomainLock`（`:1458`）仅挂在 `m` 绑定上，内层块弹出后即消失，`checkAssign` 不把域锁传给 `out`，于是 `drop a` 也不触发 `E0202`。
 
-#### 候选修法对比（对照 P-35 `active_reads` / `active_muts` / `KR` 释放时机）
+#### 定型方案（Q1 已拍板选 A：`ownership_checker` 局部守卫来源根 + `jrt` 候选 (a)）
 
-| 维度 | 方案 A（推荐）：修 `ownership_checker` `Origin = {b}` + `jrt` 候选 (a) | 方案 B：仅 `jrt` 候选 (a) + 逃逸漏检另登 🔴 Major 台账 | 方案 C：仅 `jrt` 候选 (b) 守卫引用计数 + 逃逸漏检另登台账 |
-| :--- | :--- | :--- | :--- |
-| **`KR` / 侧表释放时机** | 100% 忠实 P-35：守卫仅由原绑定 `m` 持有，在 `m` 词法作用域出口精确释放一次（先摘 `active_reads`/`active_slice_reads`/`active_muts`，再 `KR--`，归零且 `pending` 释块） | 同方案 A（对合法在作用域内派生视图 100% 忠实 P-35） | **偏离 P-35**：`KR` 与 `active_slice_reads` 随最后一个视图副本释放，超出原守卫词法区间 |
-| **`DOUBLE_DROP` 清零** | 全族 4 类守卫统一在 `Runtime.copy` 一处解决（`v.k === "guard" && v.chan === "arena"` → `v.view !== null ? v.view : this.copy(this.deref(v, ...))`） | 同方案 A | 需改 `ArenaGuardV` 增共享计数槽，并在 `dropGuard` 判减至 0 才释放 |
-| **P1 / P2 / P3 逃逸 UAF** | **全部静态拦截**（P1/P3 报 `E0203`，P2 报 `E0202`，与普通局部数组视图完全同规），零 UAF | 留给后续 🔴 Major 独立单修（本单范围内不碰 `ownership_checker`） | P1 可借延迟释放避 UAF，但 **P2（`retBinding` 剥守卫）与 P3（`m[0..2]` 产出裸 `View`）仍触发 UAF** |
-| **是否需要扩单** | **需要**（扩至 `ownership_checker.ts` 约 30–50 行 + 正反例语料） | 不扩单（仅改 `jrt.ts`），新增 1 条 🔴 Major 台账 | 不扩单（改 `jrt.ts` + `arena_rt.ts`），新增 1 条 🔴 Major 台账 |
+**第一部分：`ownership_checker` 补齐 `next/04 §4.1` `Origin = {b}` 局部守卫来源根**
+1. **区分“新铸守卫右值”与“已入绑定的守卫宿主”**（唯一定义于 [`compiler/src/verify/arena/arena_ownership.ts`](../../../compiler/src/verify/arena/arena_ownership.ts)）：
+   - `originOf`（`ownership_checker.ts:2054-2063`、`2129-2142`、`2144-2166`）对新鲜产出的 Arena 视图借用（`s.get()?`、`s.get_opt()`、`s.get_mut()?`、`*s`、`p.get()?.m()`）生成 `arena_tok:fresh:${tag}`（可写切片同步生成 `arena_mslice:fresh:${tag}`）；
+   - 新增单一归属盖戳函数 `stampArenaGuardOrigin(origin, ownerName, ownerSeq)` 与解析函数 `parseArenaGuardBind(tok)`：
+     - 将 `arena_tok:fresh:${tag}` 改写为 `arena_tok:bind:${ownerName}@${ownerSeq}|${tag}`（同步改写配对的 `arena_mslice:fresh:${tag}` → `arena_mslice:bind:${ownerName}@${ownerSeq}|${tag}`，保留末尾 `!ro`）。
+     - 保留 `|${tag}` 后缀确保多 Arena 分支合流（S5，如 `if c { s1.get_mut()? } else { s2.get()? }`）在 `checkOriginWritable`（`:3278-3282`）中的 `arena_tok` / `arena_mslice` 逐源配对不被误合并。
+     - 对已带 `bind:` 前缀的令牌（如 `val v = m` 从已有守卫绑定 `m` 复制）**不重盖戳**，`v` 继续指向真正的守卫宿主 `m@seq`。
+2. **三处守卫落地盖戳点**：
+   - `checkBind` 模式绑定分支（`:1369-1386`，覆盖 `if s.get_opt() is some(m)` / `match s.get_opt() { some(m) -> ... }`）；
+   - `checkBind` 常规 `val`/`var` 分支（`:1433-1460`，覆盖 `val m = s.get_mut()?`、`val m = s.get()?`、`@safe val m = *s`、`val out = if true { s.get_mut()? } else { bv }`）；
+   - `checkAssign`（`:1613-1632`，覆盖 `out = s.get_mut()?` 直接将新鲜守卫移入 `out`，同时将 `arenaDomainLockOfExpr(st.value, ...)` 写入 `out.arenaDomainLock`，并在 `arenaDomainLockOfExpr` 补 `branch` 递归以覆盖 `val out = if true { s.get_mut()? } else { bv }` 后的 `drop a`）。
+3. **三处逃逸与同根覆写拦截消费点**：
+   - `blockExit`（`:1033-1055`）：经 `parseArenaGuardBind(t)` 检出 `seq >= armStart` 的块内守卫令牌，报 **`E0202`**（拦截 `p2` 块尾 `m` 及 `if s.get_opt() is some(m) { m }`；`val out = if true { s.get_mut()? } else { bv }` 此时仍为 `fresh:`，不误拒，交由 `out` 接管守卫）；
+   - `absorbDest`（`:1809-1824`）：经 `parseArenaGuardBind(t)` 检出 `seq > b.seq` 的更短命守卫令牌，报 **`E0203`**（拦截 `p1` `out = m`、`p3` `out = m[0..2]` 与 `x3` `if s.get_opt() is some(m) { out = m }`；而同层先声明 `m` 后声明 `v` 再 `v = m` 因 `m.seq < v.seq` 合法放行）；
+   - `rejectSameRootValue`（`:2617-2628`）：整变量覆写 `var m = s.get_mut()?; m = m[0..1]` 时，右值含 `arena_tok:bind:m@<m.seq>`（覆写旧 `m` 会先析构守卫并释放 `KR`），报 **`E0202`**（单元素写 `m[0] = 99` 的右值为非视图，不受影响）。
+   - 既有 `E0328`（`isArenaTokOrigin`）、`E0325`（`isArenaMutSliceOrigin`）、`E0106`（`checkOriginWritable`）与 `frozenPlace`（同作用域 `val v = m; m[0] = 1` 不误拒）全部无缝保持。
 
-**`Runtime.copy` 一处实现落点（若采方案 A 或 B）：**
+**第二部分：`jrt.ts` 候选 (a) —— `Runtime.copy` 一处统一处理全族 `ArenaGuardV`**
 - 在 `compiler/runtime/jrt.ts` `Runtime.copy(v)` 增加单一分支 `case "guard":`：
-  - 若 `v.chan === "arena"`：若 `v.view !== null`（`slice_read` / `slice_mut` / `arena str`）返回 `{ ...v.view }`（非拥有 `View` 副本，`dropValue` 为空操作，但仍保留 `arenaChunk` / `arenaSliceMut` 存活与写检查点）；若 `v.view === null`（`obj_read` / `obj_mut`）返回 `this.copy(this.deref(v, "<copy>"))`（复制平凡内层值，不复制守卫本身）。
+  - 若 `v.chan === "arena"`：
+    - `v.view !== null`（`slice_read` / `slice_mut` / `arena str`）：返回非拥有 `View` 副本 `{ ...v.view }`（`dropValue` 为空操作，不释放 `res`、`activeSliceReads` 或 `KR`，但保留 `arenaChunk` / `arenaSliceMut` 存活检查与元素写检查点）；
+    - `v.view === null`（`obj_read` / `obj_mut`）：返回 `this.copy(this.deref(v, "<copy>"))`（复制平凡内层值，不复制守卫本身）。
   - 若 `v.chan !== "arena"`（`handle` / `fence` guard 属 `UniqueMove`，检查器已拒复制）：保持原行为返回 `v`，使非法复制触发 `DOUBLE_DROP` 健全性报警（不静默吞掉）。
+- **借用登记释放时机（100% 忠实 P-35）**：`active_reads` / `active_slice_reads` / `active_muts` 与 `KR` 仅由唯一原守卫绑定 `m` 在其词法作用域出口经 `dropGuard` → `dropArenaGuard` 严格逆序释放一次；检查器已静态保证任何派生视图均活不过 `m`。
 
 ---
 
@@ -99,7 +113,7 @@
    - **删除 `fnTypeOfBinding` 剥 `TypeNullable` 的逻辑**（由 `resolveCalleeFnValue` 的 `kind === "callable"` 唯一取代，`sigOf` 的 `IdentExpr` / `FieldExpr` / 兜底三处与 `genericArityOf` 统一消费 `kind === "callable"`）；
    - **`userCallee` 根治 `D305`**：对任意被调表达式，只要 `resolveCalleeFnValue(dc, c, env).kind === "callable"` 即返回 `true`（不再按 `IndexExpr`/`CallExpr` 形状特判！），`check.ts:1324` 对所有非空 `TypeFn` 被调一律执行 `E0346` 个数校验与 `checkArgs` 实参类型校验；
    - **`checkRulesAt` `CallExpr` 唯一报码点（根治 `D299` + 连带修复 P4 `TyCoverageError`）**：
-     - 当 `res.kind === "nullable_fn"` 时，报 `E0345`（提示先窄化：`if f != null` / `match` / `??`，**报码待用户确认见 `## 待裁定项`**）；
+     - 当 `res.kind === "nullable_fn"` 时，按 Q1 裁定统一报 **`E0345`**（提示先窄化：`if f != null` / `match` / `??`）；
      - 当 `res.kind === "not_callable"` 时（且未已由 `E0339`/`E0347`/`E0351` 报错），报 `E0345`（`值不可调用`），覆盖 `IdentExpr`、结构体非函数字段 `h.x(4)`、下标 `a[0](4)`、调用结果 `mk_i64()(4)` 的值位与语句位；同步删去 `leafCompat`（`check.ts:383-404`）中的重复非函数调用判定与 `check.ts:1305-1314` 的局部特判。
    - **注意连带修复符合 SOP §4.3 四项门槛**：同文件同入口（`call_sig.ts` + `check.ts` `CallExpr`）、规范与语料已有明文（`E0345-N5`）、代码量净减（删两处重复分支合为一处）、边界可控（消除 P4 编译器崩溃）。
    - **明确不碰 `D300`**：`member_access.ts:181-186` 的 `TypeTuple` 分支不改，元组分量 `t.p0()` 仍记“既有，`D300`”。
@@ -111,7 +125,7 @@
 - **`core/02 §2.3.1`（L114）**：对未窄化 `T?` 解引用 `*e` 报 **`E0345`**；
 - **`next/04 §4.2`（L368）**：不可窄化路径“**按未窄化 `T?` 报 `E0345`**”；
 - **`compiler/tests/spec_corpus/E0345/E0345-N5.jn`**：标注 `core/01 §1.4 第 1、3 条（……非函数不可调用）`，且现行编译器 `check.ts:401` 与 `:1312` 对不可调用值（含 `TypeNullable`）已统一发射 **`E0345`**；
-- **缺失文字**：`core/01 §1.4` 第 1 条“检查位置”列表与 `next/08` `E0345` 卡片正文**没有显式点名“调用位置 / 未窄化可空函数值调用”**。按交接单 §3 第 3 项与 `NEED_HUMAN` 停单条款，写入 `## 待裁定项` 请用户确认沿用 `E0345`（本单不改规范）。
+- **缺失文字与 Q1 裁定**：`core/01 §1.4` 第 1 条“检查位置”列表与 `next/08` `E0345` 卡片正文未显式点名“调用位置 / 未窄化可空函数值调用”；**用户 2026-11-27 决策 Q1 选 A 已明确确认**：本单对未窄化可空函数值（`heap? fn` / `(fn)?`）及所有非函数值的调用位置统一报 **`E0345`**，本单不改规范。
 
 ---
 
@@ -153,7 +167,7 @@
 | :--- | :--- | :--- | :--- |
 | **FC-1** | `D304` | `jrt.ts` `Runtime.copy`（`val` 重绑 / 只读实参 / 结构体字段 / 元组元素 / `match` 绑定 / 赋值） | 遇到 `v.k === "guard" && v.chan === "arena"` 一律返回非拥有视图（`view !== null`）或复制平凡内层值（`view === null`），绝不返回持同一 `res` 的 `ArenaGuardV`；非 Arena guard（`handle`/`fence`）维持原样以保非法复制触发 `DOUBLE_DROP`。 |
 | **FC-2** | `D304` | `jrt.ts` `dropGuard` / `arena_rt.ts` `dropArenaGuard` | 每个 `ArenaGuardV` 生命周期内 `release(g.res)`、侧表摘除（`activeReads`/`activeMuts`/`activeSliceReads`）与 `KR--` 恰好执行一次；侧表未命中或 `KR <= 0` 必抛内部断言（已有 FC-2/FC-3 保持不削弱）。 |
-| **FC-3** | `D304` | （若采方案 A）`ownership_checker.ts` `originOf` / `blockExit` / `absorbDest` / `checkAssign` | `s.get()?`、`s.get_mut()?`、`*s` 产出的局部借用绑定自身作局部来源根：块尾流出报 `E0202`，赋给比守卫长寿的目标（含子切片 `m[0..2]`）报 `E0203`，向函数外 `return` / `mut` 形参逃出仍报 `E0328`，同函数 `drop a` 仍报 `E0202`。 |
+| **FC-3** | `D304`（Q1 选 A） | `arena_ownership.ts` + `ownership_checker.ts` `originOf` / `checkBind` / `checkAssign` / `blockExit` / `absorbDest` / `rejectSameRootValue` / `arenaDomainLockOfExpr` | `s.get()?`、`s.get_opt()`、`s.get_mut()?`、`*s` 经 `fresh:` → `bind:<name>@<seq>\|<tag>` 盖戳为守卫宿主绑定：块尾流出报 `E0202`，赋给比守卫长寿的目标（含子切片 `m[0..2]` 与 `if is` 模式绑定）报 `E0203`，整变量同根覆写 `m = m[0..1]` 报 `E0202`，向函数外 `return`/`mut` 形参逃出仍报 `E0328`，同函数 `drop a` 仍报 `E0202`；多 Arena 合流（S5）保留逐源 `\|<tag>` 配对不误放写权限。 |
 | **FC-4** | `D299` | `call_sig.ts` `resolveCalleeFnValue`（覆盖 `IdentExpr`、`FieldExpr`、`IndexExpr`、`CallExpr`、括号剥离后任意表达式、别名展开） | 绝不静默剥离外层 `TypeNullable`；未窄化的 `heap? fn` / `(fn)?`（含别名展开与嵌套字段 `a.b.f`）统一归 `nullable_fn` 并在 `checkRulesAt` `CallExpr` 报 `E0345`（值位与语句位同判），绝不放行至 `jrt` 触发 `illtyped`。 |
 | **FC-5** | `D299` | `call_sig.ts` `resolveCalleeFnValue` 的 `FieldExpr` 窄化路径 | `if h.f != null` / `if a.b.f != null` / `guard f != null else` / `if o is some(g)` 窄化后，先读 `env.get(placeKey(c))` 得到非空 `TypeFn` 放行；不跳过 `handle`/`arena` 闭集方法分派；不碰 `TypeTuple`（`D300`）。 |
 | **FC-6** | `D305` | `call_sig.ts` `userCallee` + `check.ts` `CallExpr` `E0346` 与 `checkArgs` | 任意被调表达式经 `resolveCalleeFnValue` 判为 `callable`（不论语法形状：`IdentExpr`/`FieldExpr`/`IndexExpr`/`CallExpr`/模块限定调用返回闭包/方法返回闭包/括号），`userCallee` 恒返回 `true`，一律走 `E0346` 实参个数校验与 `checkArgs` 逐参类型校验；绝不静默跳过致 `jrt` `READ_UNINIT`。 |
@@ -243,7 +257,7 @@
 
 - 新增拒绝（1 条）：仅 `docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H09_d305_fnvalue_call_arity.jn`（`D305` 基线漏报收口，`ACCEPT → E0346`）。
 - 新增接受（3 条）：仅 `docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H14_stmt_shell_discard/stmt_1..3.jn`（`D306` 基线保守误拒收口，`E0345 → ACCEPT`）。
-- `library/`、`benchmarks/`、`compiler/tests/spec_corpus/`：预测 0 变化（若用户拍板方案 A 扩修 `ownership_checker`，实施前再复核 `spec_corpus/E0202/`、`E0203/`、`E0325/`、`E0328/` 并视需要更新本表）。
+- `library/`、`benchmarks/`、`compiler/tests/spec_corpus/`：预测 0 变化（已逐一复核 `E0202`、`E0203`、`E0325`、`E0328`、`W0306` 及 `docs/tests/` 中全部 Arena 守卫用例，无跨块逃逸误伤）。
 - 本批次 fuzz 种子规划：号段 `[719674000, 719675000)` 已与全局 [`docs/tests/fuzz_seeds.json`](../../tests/fuzz_seeds.json) 去重，无冲突；计划在 `IMPLEMENTING` 阶段按 `store.ts` schema 新建 `docs/orchestrator/batches/B-20261127-wave1-tail-mines/fuzz_seeds.json`，取首号 `719674000`（`phase: "IMPLEMENTING"`），绝不修改全局表。
 
 ```json impact-predict
@@ -264,20 +278,17 @@
 
 ## 待裁定项
 
-1. **`D304` 修法选型与范围（命中交接单明确 `NEED_HUMAN` 条件 #1）**：
-   - 实测证实 `ownership_checker` 目前**不能保证** `s.get()?` / `s.get_mut()?` 派生的视图不比原守卫长寿（`p1` 外层 `var` 赋值、`p2` 块尾、`p3` 子切片 `m[0..2]` 后 `drop a` 均零诊断并在 `jrt` 报 `[UAF]`）。
-   - 建议拍板**方案 A**：扩单同步修复 `ownership_checker.ts` 让局部 Arena 借用绑定作为自身局部来源根 `Origin = {b}`（按 `next/04 §4.1` 现行条文，块尾流出报 `E0202`、长寿目标赋值报 `E0203`）+ `jrt.ts` 按候选 **(a)**（`Runtime.copy` 产出非拥有视图/值，100% 忠实 P-35 词法析构释放时机）；备选为方案 B（仅改 `jrt.ts` 候选 (a)，将 `ownership_checker` 逃逸漏检另登 🔴 Major 台账）或方案 C（仅改 `jrt.ts` 候选 (b) 守卫引用计数，仍留子切片 UAF 且偏离 P-35 词法释放时机，并另登台账）。
-2. **`D299` 调用未窄化可空函数值报码口径确认（命中交接单 §3 第 3 项与 `NEED_HUMAN` 条件 #2）**：
-   - `core/01 §1.4` 第 2 条与 `core/02 §2.4` 明文要求 `T?` 须先窄化，`core/02 §2.3.1` 与 `next/04 §4.2` 对未窄化 `T?` 使用统一报 `E0345`，且编译器 `check.ts:401/:1312` 与语料 `E0345-N5.jn` 已对不可调用值报 `E0345`；但 `core/01 §1.4` 第 1 条“检查位置”与 `next/08` `E0345` 正文未显式写出“函数值调用位置”。
-   - 建议确认：本单对未窄化可空函数值（`heap? fn` / `(fn)?`）及所有非函数值的调用位置统一报 **`E0345`**，本单不改规范（规范文字回填另案或随后续规范维护补记）。
+无（2026-11-27 用户决策 Q1 已拍板选 A：扩单同修 `ownership_checker` Arena 局部守卫来源根 + `jrt.ts` 候选 (a)，并确认 `D299` 统一报 `E0345` 且本单不改规范；见决策单 [`T-20261127-wave1-tail-mines_Q1.md`](../../orchestrator/batches/B-20261127-wave1-tail-mines/decisions/T-20261127-wave1-tail-mines_Q1.md)）。
 
 ---
 
 ## 需留意事项（告知）
 
-1. **新照出 `ownership_checker` Arena 守卫跨块逃逸 UAF 漏洞（🔴 Major，基线既有）**：`p1`/`p2`/`p3` 在 `origin/develop`（`cafdf7d6`）上均零诊断通过并在 `jrt` 报 `[UAF]`；待用户在上述待裁定项第 1 条拍板方案 A（扩单同修）或方案 B/C（经 `ledger_seq.ts alloc` 领号另登 🔴 Major 台账）。
-2. **SOP §4.3 同触点连带修复项（语句位非函数调用崩溃 `p4`）**：基线在语句位调用非函数字段 `h.x(4)` 或非函数下标 `a[0](4)` 时抛 `TyCoverageError` 内部崩溃；收口函数值调用检查唯一入口后自然在 `checkRulesAt` 报 `E0345`（代码量净减，零规范争议，随本单关闭）。
-3. **既有 `D300` 确认未碰**：矩阵 2 参照行 `t.p0(...)` 实测全部命中既有 `E0339`（`D300`），按交接单明确范围不修。
+1. **Q1 扩单同修 `ownership_checker` Arena 守卫跨块逃逸 UAF（🔴 Major，基线既有）**：实测探针 `p1`/`p2`/`p3` 及 `if s.get_opt() is some(m)` 在 `origin/develop`（`cafdf7d6`）均零诊断并在 `jrt` 报 `[UAF]`；按 Q1 选 A 已并入本单与 `D304` 一次根治，无需另登延迟台账。
+2. **D299 报码口径补记**：按 Q1 选 A 确认未窄化可空函数值与非函数值调用统一报 `E0345`（本单不改规范，`core/01 §1.4` 第 1 条与 `next/08` `E0345` 卡片正文可留待后续常规规范维护补写“调用位置”字样）。
+3. **SOP §4.3 同触点连带修复项（语句位非函数调用崩溃 `p4`）**：基线在语句位调用非函数字段 `h.x(4)` 或非函数下标 `a[0](4)` 时抛 `TyCoverageError` 内部崩溃；收口函数值调用检查唯一入口后自然在 `checkRulesAt` 报 `E0345`（代码量净减，零规范争议，随本单关闭）。
+4. **既有 `D300` 确认未碰**：矩阵 2 参照行 `t.p0(...)` 实测 5/5 格命中既有 `E0339`（`D300`），按交接单范围不修。
+5. **D306 矩阵另照出 `void` 函数体尾 `if`/`catch` 误报 `E0345`（`p5`）**：丢弃位显式布尔参数方案一并覆盖全部 10 类语句块尾且不改导出 `check` 签名。
 
 ---
 
