@@ -475,6 +475,15 @@ Vec<i64>       {"isView":"no","treeOnly":"no","domainBound":"no","arenaStorable"
 
 读法：`T` 行即“无约束形参”的逐槽保守方向——`needsDrop` 取 `yes`（过近似），`send` / `sync` / `arenaStorable` / 所有权三槽 / 两个 `Strict` 槽取 `no`（欠近似），`isView` / `treeOnly` / `domainBound` / `mayContainStrongGc` / `nonView` / `boxable` 取 `deferred`；`Vec<i64>` 行为闭合类型对照。
 
+
+### A.6 `v4` 定点复核（2026-11-27，claude-code，基线 `develop` @ `ddc68f42`）
+
+> **结论**：**R7 已关闭，评审收敛，可进入用户拍板 Q1–Q7。** 15 槽极性分类与 A.5.1 实测逐槽吻合（`must` 8 槽对无约束 `T` 均答 `no`、`may` 槽 `needsDrop` 答 `yes`、`exact3` 6 槽答 `deferred`）；分极性定理形式与编译器保守方向一致；§3.1.1 `heap T` 示例 15 槽与实测逐格一致。补充抽查闭合实例（`heap i64`、`heap String`、`gc i64`、`gc String`、`(i64, T)`、`[]i64`）未发现与极性合同矛盾的格（如 `exact3` 槽 `boxable(heap T) = "no"` 与 `heap i64` / `heap String` 均为 `no` 一致）。仅余 1 条 Minor，可在 `A0` 交接单中落实。
+
+| 编号 | 问题 | 依据 | 建议 | 处置 |
+| :---: | :--- | :--- | :--- | :--- |
+| **R8**（Minor） | §3.1.1 把 `Vec<T>` 的 `isView` 差异描述为开类型问题（编译器 `deferred` vs Lean `false`），但差异在**闭合类型上同样存在**：编译器对 `Vec<[]i64>` / `Vec<str>` 答 `isView = "yes"`（`WHITE_BOX` 按实参传染，[`predicates.ts:429`](../../../compiler/src/verify/predicates.ts#L429)），Lean `isView (.vec _) = false`（[`Predicates.lean:86–90`](../../../formal/JennyCore/Predicates.lean#L86)）。这属于 `slot3_ground_exact` 层面的差异，与极性合同无关；若规范规定 `Vec` 元素须 `NonView`，这类类型本应是组合矩阵的拒绝格而非谓词格 | 本轮实测：`Vec<[]i64>`、`Vec<str>` 两行 | `A0` 对账表同时列闭合实例；先对照规范定 `Vec<视图>` 是否良构：不良构则移入 `matrixCases`（期望诊断码），并约定 `predicateCases` 只收良构类型；良构则按 §3.3 分诊定哪一侧改 | |
+
 ---
 
 ## 修改日志
@@ -488,3 +497,4 @@ Vec<i64>       {"isView":"no","treeOnly":"no","domainBound":"no","arenaStorable"
 | 2026-11-27 | `3944ad29` | `v3` 收口：逐条落实附录 A.4 复核项 R1–R6 并回填处置列（15 槽三态、波次出口 `formal_lags` 门禁、`df987bba` 独立验收前置、`store.ts` 持久化复用、A 线与 `B1` 并行） |
 | 2026-11-27 | `4eff98c5` | 追加附录 A.5（含 A.5.1 15 槽开类型实测复现脚本）：claude-code 对 `v3` 定点复核（R1、R3–R6 关闭；合并提出 R7，不阻塞 Q1–Q7 拍板） |
 | 2026-11-27 | `v4` 收口 | 落实附录 A.5 复核项 R7 并回填处置列：在 §3.1.1 建立 15 槽开类型极性合同表（`must` 8 槽 / `may` 1 槽 / `exact3` 6 槽，点明 `Vec<T>` 差异走 §3.3 分诊），将健全性定理按极性拆为 `must/may/exact3_slot_subst_sound`，示例改用 A.5.1 实测一致的 `heap T`，将“15 槽 × 开类型对账表”纳入 `A0` 交付物 |
+| 2026-11-27 | 复核 | 追加附录 A.6：claude-code 对 `v4` 定点复核（R7 关闭，评审收敛可进入 Q1–Q7 拍板；余 Minor R8：`Vec<视图>` 的 `isView` 差异在闭合类型上同样存在，归 `A0` 定良构性） |
