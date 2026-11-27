@@ -1,7 +1,7 @@
 # Jenny 形式化验证线与主线开发管线协同设计
 
-> **状态**：📝 **草案 `v4`（已按附录 A / A.4 / A.5 三轮评审复核全部收口，待用户拍板 Q1–Q7）**（2026-11-27 起草 → `v2` → `v3` → `v4` 收口）
-> **基线**：`develop` @ `4eff98c5`（`formal` 分支已完成 `F3 ArenaBrand` 废弃与 `F1 Predicates` 规范对齐并合入 `develop`；`S2.4-0`、`S2.4` 前清障单、`G-41` 均已合入）
+> **状态**：✅ **已拍板（2026-11-27，Q1–Q7 全部落锤；在 `S2.4` 开工前先行实测跑通形式化全流程）**（拍板结论见 [§7](#7-拍板结论q1q72026-11-27-用户定)）
+> **基线**：`develop` @ `6e49ff42`（`formal` 分支已完成 `F3 ArenaBrand` 废弃与 `F1 Predicates` 规范对齐并合入 `develop`；`S2.4-0`、`S2.4` 前清障单、`G-41` 均已合入）
 > **同级设计**：[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)（主线编排器与流程工具现行设计）
 > **遵循的现行规则**：[`AGENTS.md`](../../../AGENTS.md)、[`implementation_sop.md`](../../rules/implementation_sop.md)、[`acceptance_sop.md`](../../rules/acceptance_sop.md)、[`spec_change_sop.md`](../../rules/spec_change_sop.md)、[`agent_collaboration.md`](../../rules/agent_collaboration.md)、[`git_commit.md`](../../rules/git_commit.md)
 > **参考背景**：[`formal/README.md`](../../../formal/README.md)、[`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md)、[`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md)、[`vx_language_survey.md`](../../research/vx_language_survey.md) §6
@@ -29,9 +29,9 @@
 3. **零拖慢日常主线切片，规范变更双向解耦**：
    - 严格遵守 [`implementation_sop.md`](../../rules/implementation_sop.md) §6 与 [`acceptance_sop.md`](../../rules/acceptance_sop.md) §2.2 的门禁分档原则——日常不触及 `formal/` 的编译器切片**不运行 `lake build` 或 TLC（0 秒额外开销）**，只通过纯 Node 的 `E42`（目标耗时 < 1.5s，待 `A0`/`A1` 实测）比对冻结向量与编译器实现；
    - 通过 **双向棘轮豁免表**（`compiler/tools/formal_diff.gaps.json`，支持 `compiler_lags` 与 `formal_lags` 两个方向），保证按 [`spec_change_sop.md`](../../rules/spec_change_sop.md) 推进的规范+编译器同批切换在无 `lake` 机器或不改 Lean 的单内可登记 `formal_lags` 放行，波次出口统一清收，不强绑每次规范改动同批重编译 Lean。
-4. **失败关闭与跨机环境清晰边界**：
-   - 主线日常门禁 `E42` **零 Lean / Java 外部依赖**，仅用仓库既有 Node v24+ 原生运行；TLA+ 调度与变异注入同样采用纯 Node TypeScript 实现（不引入额外 Python 脚本依赖）；
-   - 一旦改动触及 `formal/` 源码，必须走 `formal_check.ts` 验证（零 `sorry`、零自定义 `axiom`、零 `Lean.ofReduceBool` / `native_decide`、向量零漂移、TLC 与变异全绿）；若执行机缺少 `lake`（Lean 轨）或 `java` + `tla2tools.jar`（TLA+ 轨），**失败关闭报错**，严禁静默跳过放行。
+4. **失败关闭与跨机环境清晰边界（TLC 双后端自动探测）**：
+   - 主线日常门禁 `E42` **零 Lean / Java / 原生二进制外部依赖**，仅用仓库既有 Node v24+ 原生运行；TLA+ 调度与变异注入同样采用纯 Node TypeScript 实现（不引入额外 Python 脚本依赖）；
+   - 一旦改动触及 `formal/` 源码，必须走 `formal_check.ts` 验证（零 `sorry`、零自定义 `axiom`、零 `Lean.ofReduceBool` / `native_decide`、向量零漂移、TLC 与变异全绿）；其中 TLA+ 轨支持**双后端自动探测**——优先使用免 JVM 原生单文件 `tlc`（如远端 Linux 主机放置 `tlc-static`），回退至本地 `java -cp <tla2tools.jar> tlc2.TLC`（如已装 JVM 的本地开发机）；若两端均缺失则**失败关闭报错**，严禁静默跳过放行。
 5. **禁止凑证明改语义（铁律 1）**：形式化验证过程中发现现行规范或提案存在缺口、边界模糊或矛盾时，**绝不在模型内篡改语义凑证明**；统一登记至 [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) 或经编排器 `NEED_HUMAN` 决策门呈报用户裁定。
 
 ---
@@ -92,7 +92,7 @@ flowchart TB
 | :--- | :--- |
 | `formal/JennyCore/` | Lean 4 源码（`F0`/`F1`/`F2` 与后续精简数学定理如 `GcCycleAudit.lean`）；硬红线：0 warning、0 `sorry`、0 自定义 `axiom`、0 `Lean.ofReduceBool` / `native_decide` |
 | `formal/tools/audit_axioms.lean`（新增） | 入库固化的导出定理公理审计入口；由 `formal_check.ts` 自动核对 `formal/JennyCore/*.lean` 全部非 `private` `theorem` 零遗漏登记 |
-| `formal/tla/`（新增） | TLA+ 协议模型（`*.tla` / `*.cfg`）与变异描述清单；由纯 Node 的 `tools/formal_check.ts` 驱动 `java -cp <tla2tools.jar> tlc2.TLC`，`tla2tools.jar` 从 `TLA2TOOLS_JAR` 或本地忽略目录 `formal/.tools-cache/` 读取，**二进制 jar 不入库** |
+| `formal/tla/`（新增） | TLA+ 协议模型（`*.tla` / `*.cfg`）与变异描述清单；由纯 Node 的 `tools/formal_check.ts` 双后端自动驱动（优先探测免 JVM 静态二进制 `TLC_BIN` / `formal/.tools-cache/tlc[.exe]` / `PATH` `tlc`，回退 `java -cp <tla2tools.jar> tlc2.TLC`），**二进制与 jar 均不入库** |
 | `formal/vectors/`（新增） | 由 `node tools/formal_check.ts sync` 导出的**派生预言机冻结向量**（如 `f1_predicates.json`、`gc_rc_guard_traces.json`、`gc_cycle_audit_cases.json`、`gc_teardown_k7_vectors.json`）；**纯导出产物，禁止手改**（手改豁免不放此处） |
 | `compiler/tools/formal_diff.gaps.json`（新增） | **人工维护的双向棘轮豁免表**（与同目录 [`skip_gate.known.json`](../../../compiler/tools/skip_gate.known.json)、[`soundness_matrix.known.json`](../../../compiler/tools/soundness_matrix.known.json) 同构）：显式记录 `compiler_lags` 或 `formal_lags` 差异项及绑定的台账号/切片号 |
 | `docs/ledger/formal.md`（新增） | 形式化模块台账（编号前缀 `FMxx`，在 [`docs/ledger/README.md`](../../ledger/README.md) §1 登记，自动纳入 `preflight` 第 7 项只追加守卫）：记录 `formal/` 模型缺陷与 `formal_lags` 待追同步项 |
@@ -263,9 +263,10 @@ node tools/formal_check.ts sync                                                 
 | **`X5`** | **派生向量零漂移** | `lean` / `all` | 实时运行 `lake exe jenny_proto --dump-f1-vectors` 并与入库 `formal/vectors/f1_predicates.json` 逐字节比对，不一致即失败（提示执行 `node tools/formal_check.ts sync`） |
 | **`X6`** | **TLA+ 穷举与撤回变异杀伤**（存在 `formal/tla/*.tla` 时运行） | `tla` / `all` | 由 Node 在临时目录驱动 `tlc2.TLC`：① 全部基准模型退出码 0、0 不变量/死锁违例；② 逐一对临时副本注入内置撤回变异体，**必须 100% 触发预期不变量违例**（任一变异体存活即判不变量空洞，整体失败） |
 
-**环境探查与失败关闭规则**：
-- `lean` 模式探查 `lake`（`PATH` 或 `~/.elan/bin`）；`tla` 模式探查 `java` 与 `TLA2TOOLS_JAR`（环境变量或 `formal/.tools-cache/tla2tools.jar`）；
-- 当对应模式被触发而工具缺失时，退出码返回 `1` 并打印清晰缺失诊断，**绝不静默跳过返回 0**。
+**环境探查与失败关闭规则（含 TLC 双后端自动选择，2026-11-27 用户拍板）**：
+- `lean` 模式探查 `lake`（`PATH` 或 `~/.elan/bin`）；
+- `tla` 模式按序自动探查双后端（命令行参数完全兼容）：① 原生单文件可执行程序 `tlc`（环境变量 `TLC_BIN` → `formal/.tools-cache/tlc[.exe]` → `PATH` 中的 `tlc`，供远端 Linux 编排机使用 `tlc-static` 免装 JVM）；② 本地 JVM + 官方 jar（`java` + 环境变量 `TLA2TOOLS_JAR` 或 `formal/.tools-cache/tla2tools.jar`，供已装 JVM 的本地开发机直接使用）；
+- 当对应模式被触发而可用后端缺失时，退出码返回 `1` 并打印两条配置路径说明，**绝不静默跳过返回 0**。
 
 ### 4.3 触点 3：`tools/preflight.ts`（含 `hookPreCommit` 分支）与 `spec_change_sop.md`
 
@@ -323,41 +324,41 @@ node tools/formal_check.ts sync                                                 
 
 ---
 
-## 6. 分阶段实施计划（A 线与 B1 并行推进）
+## 6. 分阶段实施计划（在 `S2.4` 开工前先行实测跑通全流程）
 
 > **基线独立验收前置（关闭 `R4`，遵守铁律 6）**：[`T-20261127-formal-f1-sync`](../../../formal/docs/log/tasks/T-20261127-formal-f1-sync.md)（`df987bba`）当前状态为“🔎 自检通过，待独立验收”。在 `A1` 将 `F1` 导出向量正式接入主线 `regress.ts` `E42` 合入 `develop` 前，**必须先完成对 `df987bba` 的独立验收**（可单独派一轮轻量独立验收，或作为 `A1` 独立验收的显式前置核查项一并出验收结论，严禁未经独立核实的自检模型直接升为主线门禁）。
 
-### 阶段 A：可行性探针、主线管线融合与 `F1` 活合同闭环（与 `B1` 零文件重叠，并行启动）
+### 阶段 A：可行性探针、主线管线融合与 `F1` 活合同闭环（`S2.4` 开工前跑通）
 
 | 子切片 | 改动范围 | 核心交付与验证红线 |
 | :---: | :--- | :--- |
-| **`A0`：桥接可行性与开类型合同对账探针**（A1 编码前必做预验证） | 基于附录 A.5.1 复现脚本扩展至 10+ 代表性 `STy`（标量、视图、带 `drop` 钩子 `struct`/`enum`、无约束 `param`、`alias0`/`alias1`、`T ! E`、`arena []T`、`gc(weak)? T`、`Vec<T>`），实测结果写入 A1 计划 | ① 交付**“15 槽 × 开类型极性合同与编译器实测对账表”**，对不一致格（如 `Vec<T>` 的 `isView`）对照规范按 §3.3 分诊定案；<br>② 跑通 `renderJennyType` + 固定夹具声明合成零歧义；<br>③ 实测百格解析/检查耗时，锁定 A1 枚举规模与 `E42` 耗时阈值 |
+| **`A0`：桥接可行性与良构/开类型合同对账探针**（A1 编码前必做预验证） | 基于附录 A.5.1 复现脚本扩展至代表性闭合与开类型 `STy`（含 `Vec<[]i64>` / `Vec<T>` 良构边界核查，落实 `R8`），实测结果写入 A1 计划 | ① 先对照规范界定良构边界（`predicateCases` 仅收良构类型，不良构形态归 `matrixCases`），交付**“15 槽 × 闭合/开类型极性合同与编译器实测对账表”**并按 §3.3 分诊；<br>② 跑通 `renderJennyType` + 固定夹具声明合成零歧义；<br>③ 实测百格进程内解析/检查耗时，锁定 A1 枚举规模与 `E42` 耗时阈值 |
 | **`A1`：`F1` 分极性三态定理 + 派生向量 + `E42` 门禁**（前置：`df987bba` 独立验收通过 + `A0`） | `formal/Main.lean`、`formal/JennyCore/Predicates.lean`（增 `Pred3`/`Storage5`、`slot3_ground_exact`、`must/may/exact3_slot_subst_sound` 与导出打印）、`formal/tools/audit_axioms.lean`、`formal/vectors/f1_predicates.json`、`compiler/tools/formal_diff.ts`、`compiler/tools/formal_diff.gaps.json`、`compiler/tools/regress.ts`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/formal.md`、`docs/ledger/README.md` | ① 四组新定理通过零非标公理审计，导出输出与入库 JSON 逐字节一致；<br>② 全量 `regress.ts` 含 `E42` 全绿（打印 `compiler_lags` / `formal_lags` 计数），记录提交态实测格数与秒数；<br>③ 3 刀撤回变异（篡改 `predicates.ts`、篡改 `f1_predicates.json`、保留已消解豁免项）`E42` 均精准变红 |
-| **`A2`：`formal_check.ts` 接入 `preflight` / `gates` / `store` 与治理文档收口** | `tools/formal_check.ts`、`tools/preflight.ts`（第 9 项 + `hookPreCommit`）、`tools/orchestrator/{gates,store,state_machine,types,prompts}.ts`、`tools/tests/` 单测、`MEMORY.md` §1、`AGENTS.md` §2、`docs/rules/{spec_change_sop,acceptance_sop}.md`（含 §7 波次出口 `formal_lags` 清零门槛）、`formal/README.md`、旧 `F4`/`F5` 停止标记、`docs/design/tools/agent_orchestrator_design.md` | ① 经真实 CLI 入口与真实壳脚本 `git commit` 实测钩子（协作规范 §4 第 5 条）；<br>② 验证未触及 `formal/` 时 0 秒跳过、`store.ts` 跨重启持久化 `lastPreflightFormal` 在 `ACCEPTING` 快进态零重复构建、缺环境时失败关闭；<br>③ `npm --prefix tools run typecheck` + `tools/tests/` 全绿 |
+| **`A2`：`formal_check.ts` 接入 `preflight` / `gates` / `store` 与治理文档收口** | `tools/formal_check.ts`（含 TLC 双后端探测）、`tools/preflight.ts`（第 9 项 + `hookPreCommit`）、`tools/orchestrator/{gates,store,state_machine,types,prompts}.ts`、`tools/tests/` 单测、`MEMORY.md` §1、`AGENTS.md` §2、`docs/rules/{spec_change_sop,acceptance_sop}.md`（含 §7 波次出口 `formal_lags` 清零门槛）、`formal/README.md`、旧 `F4`/`F5` 停止标记、`docs/design/tools/agent_orchestrator_design.md` | ① 经真实 CLI 入口与真实壳脚本 `git commit` 实测钩子（协作规范 §4 第 5 条）；<br>② 验证未触及 `formal/` 时 0 秒跳过、`store.ts` 跨重启持久化 `lastPreflightFormal` 在 `ACCEPTING` 快进态零重复构建、缺环境时失败关闭；<br>③ `npm --prefix tools run typecheck` + `tools/tests/` 全绿 |
 
-### 阶段 B：Wave 2 GC 实战形式化（`B1` 与阶段 A 并行，抢在 `S2.5` 前兑现“先行半步”）
+### 阶段 B：Wave 2 GC 实战形式化（`B1` 在 `S2.4` 开工前先行实测跑通）
 
-| 子切片 | 时机（相对主线，关闭 `R6`） | 核心交付 |
+| 子切片 | 时机（相对主线，2026-11-27 用户拍板） | 核心交付 |
 | :---: | :--- | :--- |
-| **`B1`：`formal/tla/GcRcGuard.tla`** | **与阶段 A 立即并行启动**（与 `A0`–`A2` 零文件重叠），确保赶在 `S2.5`（及 `S2.4` 核心守卫衔接）第 0 步前产出不变量清单；导出向量待 `A2` 合入后挂入 `E18` / `X6` | 第 0 步先定轨迹选取与动作映射表；TLC 穷举 0 违例 + 撤回变异 100% 杀伤 + 导出 `gc_rc_guard_traces.json` |
+| **`B1`：`formal/tla/GcRcGuard.tla`** | **在 `S2.4` 开工前与阶段 A 一并先行实测跑通**，提前对 `S2.4`（统一 `rc`、`REFCOUNT_OVERFLOW`、C15 弱表）与 `S2.5`（`KA`/`KB` 冲突回滚）兑现形式化先行验证并跑顺端到端管线 | 第 0 步先定轨迹选取与动作映射表；TLC 穷举 0 违例 + 撤回变异 100% 杀伤 + 导出 `gc_rc_guard_traces.json` |
 | **`B2`：`formal/JennyCore/GcCycleAudit.lean`** | 在 `S2.6` 结构设计卡评审前落地 | 异构图步进守恒、跨堆环充要判据与“先析构后摘根”定理零 `sorry` 通过 `X1`–`X5`，导出 `gc_cycle_audit_cases.json` |
 | **`B3`：`formal/tla/GcTeardownK7.tla`** | 在 `S2.7` 开工前落地；第 0 步先定故障注入动作映射表 | TLC 穷举 0 违例 + 撤回变异 100% 杀伤 + 导出 `gc_teardown_k7_vectors.json` 对齐 `M5` 8 条 |
 
 ---
 
-## 7. 待用户拍板清单（Q1–Q7）
+## 7. 拍板结论（Q1–Q7，2026-11-27 用户定）
 
-以下 **7 项**设计决策请一次确认（已吸收附录 A 与 A.4 两轮评审复核意见全部收口），拍板后即按双线并行启动：
+2026-11-27 用户审阅确认，**Q1–Q7 全部拍板落锤**（其中 Q1/Q3 明确采用免 JVM 静态 `tlc` 与本地 JVM 双后端兼容方案，Q5 明确在 `S2.4` 前先行实测跑通形式化流程）：
 
-| 编号 | 决策项 | 推荐方案 | 备选方案与取舍 |
+| 编号 | 决策项 | 已拍板现行结论（2026-11-27） | 原备选方案（未采纳） |
 | :---: | :--- | :--- | :--- |
-| **Q1** | **日常门禁与跨机工具链策略** | **`E42`（纯 Node 消费冻结向量）全环境必跑 + 改 `formal/` 时由纯 Node 的 `formal_check.ts` 驱动 `lake`（Lean 轨）/ `java`（TLA+ 轨，不引入 Python 脚本），缺工具则失败关闭** | 备选：所有切片都跑 `lake build`。缺点：日常无关切片耗时显著增加，且强制所有远端编排机预装 `elan`/Java |
-| **Q2** | **`pre-commit` 钩子粒度与验收持久化复用** | **在 `preflight.ts` `hookPreCommit` 中，触及 `formal/` 仅跑秒级 `--mode static`，完整 `X1`–`X6` 由 `preflight` 第 9 项执行并经 `store.ts` 持久化提交号与摘要，`ACCEPTING` 核对提交号一致时直接复用不重跑** | 备选：`pre-commit` 直接跑完整 `lake build` + TLC，或 `ACCEPTING` 无条件重跑第二遍。缺点：本地小步提交卡顿、验收重复消耗算力 |
-| **Q3** | **Wave 2 双轨建模边界与旧 `F4`/`F5` 处置** | **采用 TLA+/TLC（`GcRcGuard` / `GcTeardownK7` 状态机协议）+ Lean 4（异构图精简定理 `GcCycleAudit` + `F1` 代数）双轨方案；正式作废原 [`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md) §3.4 `F4` / §3.5 `F5` 全栈 Lean 解释器计划及未开工单 `T-20261111-formal-f4-f5`** | 备选：按旧计划全用 Lean 4 写 `F4`/`F5` 整机操作语义。缺点：工程量数千行，抗规范微调脆弱（前车之鉴：`ArenaBrand.lean`） |
-| **Q4** | **`formal/docs/` 目录收口与只读例外** | **既有 `formal/docs/` 原样只读保留作历史存档（唯一受控例外：在旧计划与 `T-20261111-formal-f4-f5.md` 卷首加一行作废指引）；新任务统一走顶层 `docs/handoff/`、`docs/log/tasks/`、`docs/tests/`、`docs/ledger/`（含新建 `docs/ledger/formal.md`）** | 备选：继续在 `formal/docs/` 维护第二套任务目录。缺点：`tickets.ts` 与 `preflight.ts` 需维护双路径，增加流程摩擦 |
-| **Q5** | **推进顺序、基线独立验收与 `B1` 并行** | **双线并行：① A 线先完成 `df987bba`（`F1` 规范同步）独立验收与 `A0` 探针 → `A1`（结构化三态定理 + `E42`）→ `A2`（管线接入与文档收口）；② 同时并行启动 `B1`（`GcRcGuard.tla`，零文件重叠），确保先于 `S2.5` 第 0 步交付不变量与轨迹** | 备选：全串行 `A0 → A1 → A2 → B1`。缺点：`S2.4-0` 与前置清障已合入，全串行会使 `B1` 错过 Wave 2 前半程窗口 |
-| **Q6** | **`formal` 线的项目治理定位变更**（对应评审 M1） | **将 `formal` 由原“独立验证线，非主线门禁”正式升格为“主线派生预言机（Derived Oracle）与高风险协议前置验证线”（通过 `E42` 与双向豁免表进入主线门禁），拍板后在 `A2` 同批更新 `MEMORY.md` §1 与 `formal/README.md`** | 备选：维持“非主线门禁”，`formal_diff.ts` 只作人工按需运行脚本不进 `regress.ts`。缺点：失去自动防漂移能力，必重演静默脱节 |
-| **Q7** | **`E42` 变红三向分诊、双向豁免与波次出口清收**（对应评审 M2、M3、R3） | **采纳 §3.3 三向分诊规则：规范为唯一真值源；编译器滞后绑 `Dxxx`/切片号记 `compiler_lags`，`formal` 滞后绑 `FMxx` 记 `formal_lags`（允许常规规范+编译器单不改 Lean 先行合入），规范歧义绑 `G-xx` 停单 `NEED_HUMAN`；双向棘轮收紧，且波次出口核对（`acceptance_sop` §7）要求 `formal_lags` 清零或经用户批准延期** | 备选：单向豁免强制每次改规范同批改 Lean，或无出口清收任由 `formal_lags` 累积。缺点：前者阻塞日常开发，后者使预言机空心化 |
+| **Q1** | **日常门禁与跨机工具链策略** | ✅ **`E42`（纯 Node 消费冻结向量）全环境必跑 + 改 `formal/` 时由纯 Node 的 `formal_check.ts` 驱动 `lake`（Lean 轨）与双后端 TLC（优先查免 JVM 静态二进制 `tlc`，远端 Linux 主机直接放二进制免装 JVM；回退查本地 `java -cp tla2tools.jar`，本机已装 JVM 直接用），缺工具则失败关闭** | 所有切片都跑 `lake build`，或强制远端编排机安装 JVM |
+| **Q2** | **`pre-commit` 钩子粒度与验收持久化复用** | ✅ **在 `preflight.ts` `hookPreCommit` 中，触及 `formal/` 仅跑秒级 `--mode static`，完整 `X1`–`X6` 由 `preflight` 第 9 项执行并经 `store.ts` 持久化提交号与摘要，`ACCEPTING` 核对提交号一致时直接复用不重跑** | `pre-commit` 直接跑完整 `lake build` + TLC，或 `ACCEPTING` 无条件重跑第二遍 |
+| **Q3** | **Wave 2 双轨建模边界与旧 `F4`/`F5` 处置** | ✅ **采用 TLA+/TLC（`GcRcGuard` / `GcTeardownK7` 状态机协议，双后端免强绑 JVM）+ Lean 4（异构图精简定理 `GcCycleAudit` + `F1` 代数）双轨方案；正式作废原 [`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md) §3.4 `F4` / §3.5 `F5` 全栈 Lean 解释器计划及未开工单 `T-20261111-formal-f4-f5`** | 按旧计划全用 Lean 4 写 `F4`/`F5` 整机操作语义 |
+| **Q4** | **`formal/docs/` 目录收口与只读例外** | ✅ **既有 `formal/docs/` 原样只读保留作历史存档（唯一受控例外：在旧计划与 `T-20261111-formal-f4-f5.md` 卷首加一行作废指引）；新任务统一走顶层 `docs/handoff/`、`docs/log/tasks/`、`docs/tests/`、`docs/ledger/`（含新建 `docs/ledger/formal.md`）** | 继续在 `formal/docs/` 维护第二套任务目录 |
+| **Q5** | **推进顺序：`S2.4` 前形式化先行跑通全流程** | ✅ **趁 `S2.4` 开工前先行实测，把阶段 A（`df987bba` 独立验收 + `A0` → `A1` → `A2`）与 `B1`（`GcRcGuard.tla`）整条形式化管线和首个 GC 协议模型先跑通，让形式化真正领先于 `S2.4` / `S2.5` 编码** | 等 `S2.4` 启动后再串行补建形式化管线 |
+| **Q6** | **`formal` 线的项目治理定位变更** | ✅ **将 `formal` 由原“独立验证线，非主线门禁”正式升格为“主线派生预言机（Derived Oracle）与高风险协议前置验证线”（通过 `E42` 与双向豁免表进入主线门禁），在 `A2` 同批更新 `MEMORY.md` §1 与 `formal/README.md`** | 维持“非主线门禁”，脚本只作人工按需运行 |
+| **Q7** | **`E42` 变红三向分诊、双向豁免与波次出口清收** | ✅ **采纳 §3.3 三向分诊规则：规范为唯一真值源；编译器滞后绑 `Dxxx`/切片号记 `compiler_lags`，`formal` 滞后绑 `FMxx` 记 `formal_lags`（允许常规规范+编译器单不改 Lean 先行合入），规范歧义绑 `G-xx` 停单 `NEED_HUMAN`；双向棘轮收紧，且波次出口核对（`acceptance_sop` §7）要求 `formal_lags` 清零或经用户批准延期** | 单向豁免强制每次改规范同批改 Lean，或无出口清收任由 `formal_lags` 累积 |
 
 ---
 
@@ -482,7 +483,7 @@ Vec<i64>       {"isView":"no","treeOnly":"no","domainBound":"no","arenaStorable"
 
 | 编号 | 问题 | 依据 | 建议 | 处置 |
 | :---: | :--- | :--- | :--- | :--- |
-| **R8**（Minor） | §3.1.1 把 `Vec<T>` 的 `isView` 差异描述为开类型问题（编译器 `deferred` vs Lean `false`），但差异在**闭合类型上同样存在**：编译器对 `Vec<[]i64>` / `Vec<str>` 答 `isView = "yes"`（`WHITE_BOX` 按实参传染，[`predicates.ts:429`](../../../compiler/src/verify/predicates.ts#L429)），Lean `isView (.vec _) = false`（[`Predicates.lean:86–90`](../../../formal/JennyCore/Predicates.lean#L86)）。这属于 `slot3_ground_exact` 层面的差异，与极性合同无关；若规范规定 `Vec` 元素须 `NonView`，这类类型本应是组合矩阵的拒绝格而非谓词格 | 本轮实测：`Vec<[]i64>`、`Vec<str>` 两行 | `A0` 对账表同时列闭合实例；先对照规范定 `Vec<视图>` 是否良构：不良构则移入 `matrixCases`（期望诊断码），并约定 `predicateCases` 只收良构类型；良构则按 §3.3 分诊定哪一侧改 | |
+| **R8**（Minor） | §3.1.1 把 `Vec<T>` 的 `isView` 差异描述为开类型问题（编译器 `deferred` vs Lean `false`），但差异在**闭合类型上同样存在**：编译器对 `Vec<[]i64>` / `Vec<str>` 答 `isView = "yes"`（`WHITE_BOX` 按实参传染，[`predicates.ts:429`](../../../compiler/src/verify/predicates.ts#L429)），Lean `isView (.vec _) = false`（[`Predicates.lean:86–90`](../../../formal/JennyCore/Predicates.lean#L86)）。这属于 `slot3_ground_exact` 层面的差异，与极性合同无关；若规范规定 `Vec` 元素须 `NonView`，这类类型本应是组合矩阵的拒绝格而非谓词格 | 本轮实测：`Vec<[]i64>`、`Vec<str>` 两行 | `A0` 对账表同时列闭合实例；先对照规范定 `Vec<视图>` 是否良构：不良构则移入 `matrixCases`（期望诊断码），并约定 `predicateCases` 只收良构类型；良构则按 §3.3 分诊定哪一侧改 | **已纳入 §6 `A0` 交付红线**：`A0` 先核定良构边界，`predicateCases` 仅收良构类型，不良构形态（如 `Vec<[]i64>` 触发 `E0515`）归 `matrixCases`；闭合与开类型差异一并入对账表走 §3.3 分诊 |
 
 ---
 
@@ -496,5 +497,6 @@ Vec<i64>       {"isView":"no","treeOnly":"no","domainBound":"no","arenaStorable"
 | 2026-11-27 | `78ab9688` | 追加附录 A.4：claude-code 对 `v2` 定点复核（M4 未关闭，新增 R1–R6；其余评审项确认关闭，不阻塞 Q1–Q7 拍板） |
 | 2026-11-27 | `3944ad29` | `v3` 收口：逐条落实附录 A.4 复核项 R1–R6 并回填处置列（15 槽三态、波次出口 `formal_lags` 门禁、`df987bba` 独立验收前置、`store.ts` 持久化复用、A 线与 `B1` 并行） |
 | 2026-11-27 | `4eff98c5` | 追加附录 A.5（含 A.5.1 15 槽开类型实测复现脚本）：claude-code 对 `v3` 定点复核（R1、R3–R6 关闭；合并提出 R7，不阻塞 Q1–Q7 拍板） |
-| 2026-11-27 | `v4` 收口 | 落实附录 A.5 复核项 R7 并回填处置列：在 §3.1.1 建立 15 槽开类型极性合同表（`must` 8 槽 / `may` 1 槽 / `exact3` 6 槽，点明 `Vec<T>` 差异走 §3.3 分诊），将健全性定理按极性拆为 `must/may/exact3_slot_subst_sound`，示例改用 A.5.1 实测一致的 `heap T`，将“15 槽 × 开类型对账表”纳入 `A0` 交付物 |
-| 2026-11-27 | 复核 | 追加附录 A.6：claude-code 对 `v4` 定点复核（R7 关闭，评审收敛可进入 Q1–Q7 拍板；余 Minor R8：`Vec<视图>` 的 `isView` 差异在闭合类型上同样存在，归 `A0` 定良构性） |
+| 2026-11-27 | `3a6fa229` | `v4` 收口：落实附录 A.5 复核项 R7 并回填处置列（15 槽开类型极性合同表、分极性代入健全性定理、`heap T` 示例与 `Vec<T>` 分诊入 `A0`） |
+| 2026-11-27 | `6e49ff42` | 追加附录 A.6：claude-code 对 `v4` 定点复核（R7 关闭，评审收敛可进入拍板；余 Minor R8 归 `A0`） |
+| 2026-11-27 | 拍板定稿 | 用户拍板 **Q1–Q7**：确立 TLC 双后端自动探测（远端 Linux 免 JVM 静态 `tlc` / 本地 JVM `tla2tools.jar`）与 `S2.4` 开工前形式化先行实测跑通全流程；回填 R8 处置列，文档状态升为 `✅ 已拍板` |
