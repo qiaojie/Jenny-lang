@@ -139,3 +139,22 @@
 - 【D299 入口分类口径】resolveCalleeFnValue 的 nullable_fn 必须明确覆盖 `TypeNullable(TypeRef(heap/gc/…, TypeFn))`，即 `heap? fn` 的实际 AST 形状，不只是 `TypeNullable(TypeFn)`。callable 一类的 TypeRef 构造子集合不得窄于现行 fnTypeOfBinding（现行剥掉任意 TypeRef）：设计卡写的 {heap, gc, borrow} 以外的构造子（如 shared 等）包着 fn 时，要么保持 callable，要么归入 other，不得归入 not_callable 而新增 E0345；否则就是扩大报错范围，须另行请用户拍板。
 - 【D299/D305 语料与预测】p4 两种写法（语句位调非函数字段 `h.x(4)`、调非函数下标 `a[0](4)`）各补一条 E0345 反例；impact-predict 说明里补一句：not_callable 新增的 E0345 只来自基线崩溃格或值位已报 E0345 的格；PREFLIGHT 时若 impact_scan 出现别的新增 E0345，按预测外影响停单。
 - 【D306】FC-8 的复位边界要落成矩阵 3 的格子：至少补“丢弃位 if 的条件内含异型 if 值位”和“丢弃位 match 的守卫或被测值内含异型壳”两种嵌套值位反例，应仍报 E0345，以证明 discarded 进入值位子表达式时确实复位为 false。
+
+---
+
+## 完成情况汇总
+
+- **完成状态：** 🔎 自检通过，待独立验收
+- **实施与验证提交：**
+  - `98d24041`（第一组 `D304`）：`jrt.ts` `Runtime.copy` 候选 (a) 非拥有派生视图复制 + `arena_ownership.ts` / `ownership_checker.ts` 局部守卫来源根 `fresh:` → `bind:<name>@<seq>|<tag>` 盖戳与直入构造式/元组 `arenaDomainLocksOfExpr` 域锁传播；新增语料 `E0202-N102`～`N104`、`E0203-N47`～`N49`、`E0325-P3` 及 `exec_tests.ts` 回归。
+  - `2d399b61` + `aea075bf`（第二组 `D305` + `D299`）：`call_sig.ts` 唯一入口 `resolveCalleeFnValue`（覆盖 `TypeNullable(TypeRef(..., TypeFn))` 与 `TypeNullable(TypeFn)`，字段路径先查 `env.get(placeKey(c))` 窄化，不收窄 `TypeRef` 构造子集合），`userCallee` / `sigOf` / `genericArityOf` / `checkRulesAt` 全面收口（仅 `sig === null` 时判非函数/可空调用，避免误伤 `@builtin` 同名字段与方法），连带修复语句位非函数调用崩溃 `p4`；新增语料 `E0346-N14`～`N19`、`E0346-P3`、`E0345-N384`～`N391`、`E0345-P100` 及 `exec_tests.ts` 8 形态 × 5 维静态诊断矩阵与跨模块 `a.mk(1)()` 校验。
+  - `ec93e580`（第三组 `D306`）：保持导出 `check` 5 参数签名不变，引入显式布尔参数 `discarded` 从 `ExprStmt` 与 `blockLits` 沿 `if` / `match` / `catch` / `??` 四壳向下传递，彻底删除 `where !== "表达式语句"` 字符串比对，值位子表达式强制复位 `discarded = false`；新增语料 `E0345-P101`～`P102`、`E0345-N392`～`N396` 及 `exec_tests.ts` 32 格 SOP §5 G2 ④ 核查清单 + FC-8 复位边界测试。
+- **第 0 步核对补充 5 条落地：** 全部 5 条均已落实到代码、语料、矩阵与变异自验（详见任务日志）。
+- **门禁实测（基于导出副本 `aea075bf`）：**
+  - `regress.ts`：**41 / 41** 通过（E1/E2/E3/E26 四个 `*-check` 通过；E16 规范语料 `2540` 条 `run 2511/2511`；E19 `tsc 0` 错误；E20 参考执行 `104 passed`；E23 / E24 健全性缺陷 `0 / 0`；E36/E37/E38/E39/E40/E41 全绿）；`--catalog` **309 / 309** 一致；
+  - `fuzz.ts --n 3000 --seed 719674000`（已按 `store.ts` schema 建本批次 `docs/orchestrator/batches/B-20261127-wave1-tail-mines/fuzz_seeds.json` 登记，未改全局表）：变异体 `2070`（跳过 `930`），`191008` 步，不可达变多 `0`，健全性缺陷 **`0（内存）/ 0（类型）`**；
+  - `impact_scan.ts`（默认与 `--allow-vnext` 两遍，对照 `merge-base = cafdf7d6`，可比 `5915` 个文件）：均仅新增拒绝 `1`（`H09`）、新增接受 `3`（`H14/stmt_1..3`）、其他变化 `0`、预测外变化 **`0`**（`library/`、`benchmarks/` 0 变化）；
+  - `patch_census.py`：`S: 54 (+2)`（`ownership_checker.ts` 局部守卫与直入构造式域锁）、`R: 285 (-2)`（`call_sig.ts -1`、`check.ts -1`），其余 `F/T/W/K/G` 均 `0` 增减；
+  - 撤回变异：**6 / 6 全部转红**（`M1a` `DOUBLE_DROP`、`M1b` 归零、`M2a` 归零、`M2b` 归零、`M3a` 正例误报 `E0345`、`M3b` 归零）；
+  - 台账 `docs/ledger/compiler.md`：`D299`、`D304`、`D305`、`D306` 总览表更新为“待验收”，卡片状态轨迹末尾追加 `→ **已修，待独立验收**`。
+- **详细记录：** 见任务日志 [`docs/log/tasks/T-20261127-wave1-tail-mines.md`](../log/tasks/T-20261127-wave1-tail-mines.md)。
