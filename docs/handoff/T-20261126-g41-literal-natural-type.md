@@ -327,3 +327,18 @@ fn bad(k: i64) -> i64 {
 - **选择：** A（One more targeted round with a fixed fix direction (recommended): once an if/match has a merged type, check every branch against it with checkRules wherever the expression sits, and lock the 7 H13 forms as paired negative corpus cases）；动作：resume（→ IMPLEMENTING）
 - **拍板人与时间：** human，2026-11-27 16:29:15 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q4.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **返工 3 提交（Q4 = A）：** `5da4e6c5`（S3 根治与 `catch` 同源补齐 + 10 条语料 `E0313-N19`～`N25`/`P5`、`E0345-N382`～`N383` + `regression_catalog.md`）及本轮返工文档提交
+- **返工内容（全部根本解决，零临时补丁，未重复登记 `D304` / `D305`）：**
+  1. **S3 根治（`check.ts` `checkShellRules`）：** 按 Q4 选 A 方向，当 `!unified && expected === null` 的 `if` / `match` 壳经 `resolveExprTypeFlex(..., { allowFallback: true })` 合流出非 `void`/`never` 类型 `merged.ty` 时，直接将 `armWant = merged.ty`，并经统一的非 unified `checkNode` 路径对全部值臂递归校验元组/数组/嵌套字面量分量的类型族（`E0345`）与范围（`E0313`）；仅当 `merged === null` 时走既有臂不兼容报 `E0345` 分支；保留 `W0305` 丢弃型 `*e` 告警口径。
+  2. **同源排查与补齐（`catch` / `??`）：** `??` 已有 `armWant` 下推且实测全部拒绝；无期望非语句位（`where !== "表达式语句"`）的 `catch` 壳存在同源漏检，已在 `checkShellRules` 按被检式成功类型 `okTy` 置 `armWant` 并纳入 `checkNode` 下推（语句位保持丢弃语义，守住 `E0345-P29`）。
+  3. **语料锁死：** 一分支一文件新增 10 条语料：`E0313-N19`～`N24` 与 `E0345-N382` 覆盖全部 7 支 H13 形态（`s3a`～`s3g`），`E0313-N25` 与 `E0345-N383` 覆盖 `catch` 同源形态，`E0313-P5` 为成对 `jrt` 断言对照正例。
+- **实测验证（提交态 `5da4e6c5`）：**
+  - `cd compiler && node tools/regress.ts`：**41 / 41 通过**（E16 2510 条 run 2481/2481；E19 `tsc` 0 错；E20 101 passed；E23/E24 健全性缺陷 0/0；E34 2594 单元 0 capability 跳过；E36 7095 单元 623,696 次求值 0 冲突；E37 15/15；E39 73/73）；`--catalog` **309 / 309 一致**。
+  - 留出探针 `run_probes.sh`：**H13 全部 7 支（`s3a`–`s3g`）精准单报 `E0313` / `E0345`**，H01–H07、H10–H12 全绿；`Q4-M1a` / `Q4-M1b` 撤回变异分别令 7/7 条 H13 反例与 2/2 条 `catch` 反例全部转红。
+- **详细记录：** 见任务日志 [`docs/log/tasks/T-20261126-g41-literal-natural-type.md`](../log/tasks/T-20261126-g41-literal-natural-type.md) §7。
