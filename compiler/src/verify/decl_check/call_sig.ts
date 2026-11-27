@@ -230,9 +230,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
   }
   const c = e.callee; // 模块限定的类型成员（`io.IoError.new()`）与本地 `IoError.new()` 同判：宿主经 hostNameOf 取
   if (c.kind === "IdentExpr") {
-    // S1.6 B2 + D299：局部闭包 / fn 形参调用经唯一入口取非空函数签名（未窄化可空 fn 不返回签名）
-    const localFn = resolveCalleeFnValue(dc, c, env);
-    if (localFn.kind === "callable") return { params: localFn.fn.params, ret: fullRet(localFn.fn.ret, e.span) };
+    // S1.6 B2 + D299：局部闭包 / fn 形参调用经唯一入口取非空函数签名（未窄化可空 fn 或非函数局部绑定不落入顶层同名函数）
+    if (env.has(c.name)) {
+      const localFn = resolveCalleeFnValue(dc, c, env);
+      return localFn.kind === "callable" ? { params: localFn.fn.params, ret: fullRet(localFn.fn.ret, e.span) } : null;
+    }
     const d = dc.in.idx.fns.get(identName(c));
     if (d) {
       if (d.typeParams.length > 0) {

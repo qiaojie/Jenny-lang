@@ -1283,8 +1283,9 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
             `若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``, e.span);
         }
       }
-      // 设计卡 D299 + D305（Q1 选 A）：函数值可调用性唯一入口——未窄化可空函数值与确定非函数值在值位与语句位统一报 E0345
-      const calleeFn = resolveCalleeFnValue(dc, e.callee, env);
+      // 设计卡 D299 + D305（Q1 选 A）：函数值可调用性唯一入口——仅当调用未解析为合法函数/方法签名（sig === null）时，
+      // 对未窄化可空函数值与确定非函数值在值位与语句位统一报 E0345（避免抢占 @builtin 蓝图同时含字段与同名方法的 self.len()）
+      const calleeFn = sig === null ? resolveCalleeFnValue(dc, e.callee, env) : { kind: "other" as const };
       if (calleeFn.kind === "nullable_fn" && !errReportedAt(dc, e.span)) {
         diag(
           dc,
