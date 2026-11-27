@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
+| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,7 +27,7 @@
 | P04 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 7 条要求 H13 s3a～s3g 在 --unchecked 下全部 | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
 | P05 | T-20261128-jrt-slot-family-tags | 补“元组同符号拓宽流入”触点：core/01 §1.4 第 2 条允许元组逐分量拓宽，而设计卡 §0.4.1 第 2 点的 Rec.fieldTys 只在 rt | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
 | P06 | T-20261128-jrt-slot-family-tags | 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮提示词说用户决策 Q1 详见 docs/orchestrator/batches/B-2 | 低 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
-| P07 | T-20261128-jrt-slot-family-tags | 验收线退回（含健全性缺陷 3 个，自主返工）：F1：gen.ts slotTyCode() 与 structFieldTypeSpec() 改用已有的 reso | 高 | 待处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
+| P07 | T-20261128-jrt-slot-family-tags | 验收线退回（含健全性缺陷 3 个，自主返工）：F1：gen.ts slotTyCode() 与 structFieldTypeSpec() 改用已有的 reso | 高 | 已处理 | [issues/T-20261128-jrt-slot-family-tags.md](issues/T-20261128-jrt-slot-family-tags.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -132,6 +132,12 @@
 - **做了什么**：已完成验收报告中全部 3 项阻断（F1 泛型别名展开、F2 运行期元组 TypeDict 真实拼写解析、F3 无标签槽仅核对标量族且剥离陈旧源元组标签）与 2 项非阻断（N1 泛型元组别名字段键 D314 与 parseTupleFieldIndex 复用、N2 清理死代码 NON_SCALAR_KINDS）的根本修复，并把留出探针全部固化进了测试套件。实测验收 67 格探针全部通过（67/67）、全量回归 42/42 与 --catalog 309/309 通过、3 刀返工撤回变异全部转红、preflight 8/8 与文档外链核查零错误。工作区干净，已提交至本单分支，等待复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 23m11s · 测试耗时 0s · Token 230.5k（in 168.9k / out 61.6k / think 15.9k / cache 14.04M） · 4 轮
 - **相关产出**：提交 `4acdd0d9` · [docs/log/tasks/T-20261128-jrt-slot-family-tags.md](../../../log/tasks/T-20261128-jrt-slot-family-tags.md) · [docs/handoff/T-20261128-jrt-slot-family-tags.md](../../../handoff/T-20261128-jrt-slot-family-tags.md)
+
+#### 步骤 10：主控预检与全量回归（2026-11-28 05:38:42 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-jrt-slot-family-tags。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m24s
+- **相关产出**：提交 `c544dc89`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -139,8 +145,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-jrt-slot-family-tags · jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h25m（Agent 2h5m + 测试 20m26s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h31m（Agent 2h5m + 测试 26m50s）
 - **累计 Token 与费用**：agy 1.57M · claude 17.29M ($8.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-jrt-slot-family-tags.md) · [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [详细流水](runs/T-20261128-jrt-slot-family-tags.md)
 - **需你留意的任务事项（共 8 项）**：
