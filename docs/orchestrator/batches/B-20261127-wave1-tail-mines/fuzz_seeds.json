@@ -23,6 +23,12 @@
       "task_id": "T-20261127-wave1-tail-mines",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-27T13:00:52Z"
+    },
+    {
+      "seed": 719674003,
+      "task_id": "T-20261127-wave1-tail-mines",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-27T13:23:06.119Z"
     }
   ]
 }
