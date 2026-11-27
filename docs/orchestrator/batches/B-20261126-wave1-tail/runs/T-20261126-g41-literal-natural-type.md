@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：31f275a8
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h12m（Agent 1h54m + 测试 17m43s）；消耗：agy 2.26M · claude 12.01M ($6.51)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：c7d6d3c8
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h24m（Agent 2h1m + 测试 23m35s）；消耗：agy 2.26M · claude 17.64M ($8.73)
 
 ## 状态迁移
 
@@ -24,6 +24,7 @@
 | 2026-11-27 12:37:50 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：F1 is a clear root cause inside this task's new code: the fallback locks the left operand or argument first, in four specific places. F2 only needs two corpus cases. The earlier rework was about fuzz finding pre-existing defects, which is a different root cause, and the rework list can be followed as written.） |
 | 2026-11-27 12:50:33 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 1d08588f |
 | 2026-11-27 12:53:35 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-g41-literal-natural-type |
+| 2026-11-27 13:05:47 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q3.md |
 
 ## 主控实测
 
@@ -31,7 +32,7 @@
 - regress --full --with-cli：41/41
 - patch_census：| 合计 | 52（+1） | 22（+1） | 7 | 288（-10） | 112（+1） | 38 | 9 |
 - impact_scan：可比 5727 个，预测外 0 处
-- fuzz：种子 311762009，健全性缺陷 0/0
+- fuzz：种子 311762010，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
