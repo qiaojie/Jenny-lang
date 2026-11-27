@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
+| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -79,6 +79,12 @@
 - **做了什么**：用户拍板选择 A（resume）。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261127-formal-a1-f1-oracle/decisions/T-20261127-formal-a1-f1-oracle_Q1.md](decisions/T-20261127-formal-a1-f1-oracle_Q1.md)
+
+#### 步骤 4：编码与自检（2026-11-28 02:01:45 +09:00）
+
+- **做了什么**：A1（F1 分极性三态定理 + 派生预言机向量 + E42 门禁）已完成编码与提交态自检，等待独立验收。全部 9 条第 0 步核对补充项与 Q1=A 裁定均已落实：Lean 侧修复 F1-B1～F1-B6 且保留全部 28 条既有核心定理声明不变，零 sorry 证明 5 条公开分极性定理，全仓 185 条公开定理公理审计仅依赖标准基础公理；导出 120 谓词 + 198 矩阵向量零漂移；纯 Node 门禁 E42（1.4s）零谓词豁免、矩阵 20 条 compiler_lags + 10 条 formal_lags（FM01），全量 regress --full --with-cli 42/42（含 2545×6 交叉校验差异 0）、3 刀（4 子变异）撤回变异与 preflight 8/8 全部通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 50m3s · 测试耗时 0s · Token 569.6k（in 424.1k / out 145.5k / think 39.2k / cache 12.95M） · 2 轮
+- **相关产出**：提交 `ecacd494` · [docs/log/tasks/T-20261127-formal-a1-f1-oracle.md](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md) · [docs/handoff/T-20261127-formal-a1-f1-oracle.md](../../../handoff/T-20261127-formal-a1-f1-oracle.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,11 +92,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-a1-f1-oracle · df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 20m8s（Agent 20m8s + 测试 0s）
-- **累计 Token 与费用**：agy 567.5k · claude 1.63M ($1.71)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h10m（Agent 1h10m + 测试 0s）
+- **累计 Token 与费用**：agy 1.14M · claude 1.63M ($1.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md) · [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [详细流水](runs/T-20261127-formal-a1-f1-oracle.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 新登记官方台账 G-45（docs/ledger/spec_gap_ledger.md），记录用户裁定 Q1=A 后 next/00 §1.7.1 L175 与 L186 两处待后续规范同步单清理的历史措辞残留。
+  - 新建形式化台账 docs/ledger/formal.md 并登记 FM01（formal_lags，10 格 {handle, handle(own), handle(own)?, borrow, borrow(mut)} × {dyn P, fn}，observed=["E0203"]）；按核对补充项 8，Lean 维持对齐现行书面 next/00 §1.7.1（E0304），待 D126 ① 规范回填并 spec-sync 后同批改 Lean 并删掉豁免。
+  - matrixCases 已按核对补充项 2 与 7 双侧锁定 source/inst 非对称（arena ViewS 报 E0327 vs AliasArena1<ViewS> 报 E0305）及 <ctor> ((dyn P)?) 合法双码级联（["E0203","E0302"] / ["E0302","E0327"]），严格使用排序去重精确集合相等比对。
+  - formal/tools/audit_axioms.lean 已一次性覆盖 formal/JennyCore/*.lean 全部 185 条公开定理（formal/README.md §3 既有 28 条核心定理声明全部未改 + A1 新增 5 条分极性定理），可供后续切片 A2 X4 直接复用。
+  - 因本单修改 compiler/tools/regress.ts 接入 E42，已按实施 SOP §5 在提交态导出副本补跑 regress --full --with-cli（42/42 + E16x 2545×6 差异 0）；未触及 compiler/src/ 故按交接单免跑新种子 fuzz。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2 把 arena ViewS 的分诊交给实施方，在“Predicates 对齐、编译器差异登记、NEED_HUMAN”三者中任选一个；但 MEMORY.md §2 第 31 行同时写了“专卷 > 总纲卷”和“规范之间矛盾登记后请用户裁定”，没说哪条优先，next/00 算不算“总纲卷”也没有定义，于是实施方自己按优先级择一。验收线按 AGENTS.md 铁律 1 从严，改发 NEED_HUMAN。
 <!-- ORCH:END:human_summary -->
