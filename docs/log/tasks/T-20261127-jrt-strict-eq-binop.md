@@ -267,7 +267,12 @@
   - **M2（恢复 `jrt.ts` `binop()` `IntV` × `number` 混算）**：`jrt_tests` 与 `exec_tests`（`--unchecked` S3）均立即转红（KILLED）；
   - **M3（撤回 `gen.ts` `LiteralExpr` 传 `e.ty`）**：`E23` `ref_exec` 在 `E0345/E0345-P103.jn:50:10`（`Ev.V(1)` 浮点载荷表达式构造）立即报 `illtyped: jrt：跨族比较 int == number`（KILLED）；
   - **M4（撤回 `gen.ts` `pat()` `PatternLiteral` 传 `p.ty`）**：全部 **7 / 7** `FC-11` 格（`match_f64`、`is_f64`、`tup_f64`、`opt_f64`、`ev_f64`、`dyn_f64`、`alias_f64`）全部立即转红为 `illtyped: jrt：跨族比较 number == int`（KILLED）。
-- **`docs_audit` 与 `preflight`**：见提交后 `preflight.ts` 实测（含 `impact_scan` 与 `patch_census` 自动实跑）。
+- **`docs_audit` 与 `preflight`（提交态实测）**：
+  - `node compiler/tools/docs_audit.ts`：**失效链接 0 个**（164 个文件）；
+  - `node tools/preflight.ts --task T-20261127-jrt-strict-eq-binop --base origin/develop`：**退出码 0，8 / 8 全部 PASS**：
+    - 第 6 项 `impact_scan`：可比文件 **5995** 个，诊断变化均在 `impact-predict` 内（新增拒绝 0、新增接受 0、其他变化 0）；
+    - 第 7 项台账只追加：3 份台账 314 条校验通过；
+    - 第 8 项 `patch_census`：合计 `S=54 F=22 T=7 R=285 W=112 K=38 G=9`（与基线对照 **7 列全部零净增**：`jrt.ts` `0/0/0/65/1/6/0`、`gen.ts` `9/4/0/54/13/10/1`、`patterns.ts` `0/0/0/3/3/0/0`，未新增任何裸 `R<数字>` 标记、模块级状态或临时绕过）。
 
 ## 没做 / 交接
 
