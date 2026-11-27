@@ -1,7 +1,10 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261128-jrt-slot-family",
-  "seed_range": [506477000, 506478000],
+  "seed_range": [
+    506477000,
+    506478000
+  ],
   "allocations": [
     {
       "seed": 506477000,
@@ -20,6 +23,12 @@
       "task_id": "T-20261128-jrt-slot-family-tags",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-28T04:15:00+09:00"
+    },
+    {
+      "seed": 506477003,
+      "task_id": "T-20261128-jrt-slot-family-tags",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-27T19:47:57.313Z"
     }
   ]
 }
