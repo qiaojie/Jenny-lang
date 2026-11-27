@@ -1,0 +1,27 @@
+// Step 0 probe 07: next/01 §1.2 & core/01 §6 gc / gc(weak) traits (Eq, Hash, Default, Clone) (Q5, Q6)
+// Expect: jenny parse --allow-vnext -> 0 errors.
+
+pub struct Item {
+    pub id: i64,
+}
+
+fn check_eq_hash<T: Eq + Hash>(a: T, b: T) -> bool {
+    return a == b && a.hash() == b.hash()
+}
+
+fn make_default_weak<T: Default + Clone + Eq>() -> bool {
+    val d1: T = T.default()
+    val d2: T = d1.clone()
+    return d1 == d2
+}
+
+pub fn probe_traits() -> bool {
+    val a: gc Item = new gc Item { id: 1 }
+    val b: gc Item = a.clone()
+    val w1: gc(weak) Item = a.weak()
+    val w2: gc(weak) Item = null
+    return check_eq_hash<gc Item>(a, b) &&
+        make_default_weak<gc(weak) Item>() &&
+        w1 != w2 &&
+        w2 == null
+}

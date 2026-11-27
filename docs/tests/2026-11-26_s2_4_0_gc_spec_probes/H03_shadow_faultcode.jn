@@ -1,0 +1,12 @@
+fn fail() {
+  val a: [1]i64 = [0]
+  val i: isize = 5
+  val _boom: i64 = a[i]
+}
+enum MyFault { GcCycleLeakDetected, Other }
+fn pick(GcCycleLeakDetected: i64) -> i64 { return GcCycleLeakDetected + 2 }
+test "same_name_variant_and_param_shadow" {
+  val m: MyFault = MyFault.GcCycleLeakDetected
+  val r: i64 = match m { MyFault.GcCycleLeakDetected -> 40  MyFault.Other -> 0 }
+  if pick(r) != 42 { fail() }
+}

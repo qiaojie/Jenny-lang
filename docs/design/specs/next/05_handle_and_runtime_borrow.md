@@ -236,6 +236,7 @@ fn release_current(mut s: Slot) -> void {
 6. **两阶段**（2026-10-28 落地，M-K7-03）：工作集清空后表进入 `Drained`，此后一切句柄操作（`get` / `get_mut` / `==` / `is_borrowed` / `.weak()`）安全返回结果，不访问已释放的存储：`get` / `get_mut` 返回 `HandleError.Invalid`，`==` 把全部弱柄视为相等（弱柄 `Eq`，§1.2 第 8 条），`is_borrowed` 返回 `false`，`.weak()` 只复制 `{ idx, gen }`；没有被跳过的表项时，**表头保留到域结束第 7 步**才释放（[next/03 §12](./03_gc_and_managed_heap.md)）；有被跳过的表项时，表与这些对象一起保留到进程结束。处理按表项与当前对象字段两级续点推进（next/03 §12 三层续点）。
 
 每个对象至多被析构一次，未被析构的必有诊断事件；句柄表只在没有存活 guard 时释放，guard 解锁经 `idx` 访问的始终是有效内存（[阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md) B3 不会出现）。代价是内存泄漏，按 [core/04 §7](../core/04_errors_and_effects.md) 属轻微级：只损失内存，不影响任何存活值的语义。
+**`gc ↔ handle(own)` 跨界强环的域结束兜底与泄漏边界（2026-11-27 `P-04 §3.3.3` / 附录 C `Q8` 落卷）**：当 `gc` 对象持有主柄 `handle(own) T`、而句柄载荷 `T` 反向持有该 `gc` 对象的强引用（`gc O → handle(own) T → T → gc O`）时，在**域存续期间**因整张句柄表作为复合根（next/03 §3.2 第 5 类），无论 `gc_policy = "cyclic"` 还是 `"rc_only"`，后备追踪均视 `T` 为根而无法打破该环，导致环对象在域存续期持续泄漏；直至本节域结束第 2.1 步句柄表进入 `Destroying` 析构 `T` 并释放其 `gc` 强边，该环才被动解开（且因第 2.1 步已解开，`rc_only` Debug 第 5 步不会捕获该环）。因此编译期强引用类型图 $G_S$ 已将 `handle(own) U` / `handle(own)? U` 纳入强拥有穿透边 $E_{\text{own}}$，在**全部 `gc_policy` 档位**均提前报 **`W0308_GC_POTENTIAL_STRONG_CYCLE`**（详见 [next/03 §13.3](./03_gc_and_managed_heap.md) 与 §5.3）。
 > 演进：2026-10-25 原文为“跳过并泄漏对象、照常释放表”（B3 由此产生）；2026-10-26 D-3 改为 abort；同日按故障分级改为本条。2026-10-26 起 §5.3 的非树存储禁令使计数非零在合法程序中不可达，本条降为防御分支（附录 A 风险项 RISK-1 已关闭）。2026-11-12 P-20 并入：`Deferred` 表项计入工作集、`invalidate` 相关条文随之删除。
 
 **`drop w` 与 `drop h`**：弱柄 `w: handle T` 是 `TrivialCopy ∧ ¬NeedsDrop`，对它写 `drop w` 报 `E0221`，诊断提示销毁对应的主柄 `drop owner`（core/02 §3.4 第 6 条）；对主柄 `drop owner` **合法**，立即执行本节第 1 / 2 条的析构（有存活 guard 时延迟）。已不存在 `invalidate()` 这一写法。
@@ -457,7 +458,7 @@ fn checkout_bad(h: handle Session) -> borrow Session ! HandleError {
 
 **仍然允许**：返回值、帧内局部、帧所拥有的独占 `heap` 树、栈闭包捕获、跨 `.await`（留在帧内）——C17 的其余表达力不变。需要长期持有时，存 `handle T` 本身，用时再 `get()`（与 next/04 对长期持有 `arena T` 的建议相同）。
 
-**结果**：域结束时（next/03 §12 第 2 步）句柄表项的计数必为 0。§2.2.1 第 2 条的“计数非零”分支改为防御性分支；无环顺序依赖泄漏（27/D-1）与 `gc ↔ handle` 跨存储环（独立推演 W7 S6）都在构造点被截断。
+**结果**：域结束时（next/03 §12 第 2 步）句柄表项的计数必为 0。§2.2.1 第 2 条的“计数非零”分支改为防御性分支；无环顺序依赖泄漏（27/D-1）与 `gc ↔ borrow` 跨存储借用环（独立推演 W7 S6）都在构造点被截断。另需注意：`handle(own) T` 不属 `TreeOnly`，因此 `gc O → handle(own) T → T → gc O` 属于合法但会在域存续期持续泄漏的跨界强环（后备追踪无法打断，仅在域结束第 2.1 步句柄表销毁时顺手解开，见 §2.2.1）；编译期在**全部 `gc_policy` 档位**均报 **`W0308_GC_POTENTIAL_STRONG_CYCLE`** 提示改用 `gc(weak)` 或弱柄 `handle T`（`P-04 §3.3.3` / `Q8`，[next/03 §13.3](./03_gc_and_managed_heap.md)）。
 
 **`@safe` 文字接入诊断**（A-10，2026-10-25）：写入诊断事件（§3.2）与审计报告的 guard 条目——“最近关联的 `@safe` 申明”一栏，使失败现场直接呈现“谁承诺了什么、哪条被打破”。
 

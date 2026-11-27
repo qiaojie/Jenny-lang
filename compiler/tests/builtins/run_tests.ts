@@ -767,8 +767,8 @@ pub fn entry() -> isize {
   assert.equal((v as { v: bigint }).v, 40n);
 });
 
-// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、15 变体 .name()、Eq/Hash 与 match 穷尽检查（2026-11-26 G-37：两项长度故障并入 BadLength）
-test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、15 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
+// 16. P17-5 内建运行期故障码枚举 FaultCode 布局、16 变体 .name()、Eq/Hash 与 match 穷尽检查（2026-11-27 S2.4-0：增 GcCycleLeakDetected；2026-11-26 G-37：两项长度故障并入 BadLength）
+test("T16 P17-5 FaultCode 内建运行期故障码枚举 1B 布局、16 变体 .name()、Eq/Hash 与 E0337 穷尽性", () => {
   const src = `
 fn describe_fault(code: FaultCode) -> str {
   return code.name()
@@ -791,11 +791,13 @@ fn check_fault_code() -> isize {
   val n3: str = FaultCode.HandleDestroyWithLiveGuard.name()
   val n4: str = FaultCode.BadLength.name()
   val n5: str = FaultCode.ArenaStaleAccess.name()
+  val n6: str = FaultCode.GcCycleLeakDetected.name()
   if n1 != "DIVIDE_BY_ZERO" { return -5 }
   if n2 != "DOMAIN_SEALED_ACCESS" { return -6 }
   if n3 != "HANDLE_DESTROY_WITH_LIVE_GUARD" { return -7 }
   if n4 != "BAD_LENGTH" { return -8 }
   if n5 != "ARENA_STALE_ACCESS" { return -9 }
+  if n6 != "GC_CYCLE_LEAK_DETECTED" { return -10 }
 
   val tag: isize = match c1 {
     FaultCode.IntegerOverflow -> 0
@@ -813,6 +815,7 @@ fn check_fault_code() -> isize {
     FaultCode.FaultDuringTeardown -> 12
     FaultCode.DomainSealedAccess -> 13
     FaultCode.ArenaStaleAccess -> 14
+    FaultCode.GcCycleLeakDetected -> 15
   }
   return tag + 100
 }
@@ -1558,10 +1561,11 @@ test("P32-1 T29（9A 来源别名消息锁定）：E0515 与 E0339 诊断消息�
 // T30：S2.3-1d 单一真值源防漂移锁定（FaultCode 变体数 / ArenaError 变体清单由 builtins.gen.ts 驱动）
 // ============================================================================
 test("S2.3-1d T30：FaultCode 变体布局与 gen.ts 内建错误表全部由 builtins.gen.ts 驱动，ArenaError.Borrowed 端到端可用", () => {
-  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出（2026-11-26 G-37 合并两项长度故障为 BadLength，共 15 项）
-  assert.equal(FAULT_CODE_VARIANTS.length, 15);
+  // 1) FaultCode 变体清单与 ArenaError 变体清单均由 builtins.gen.ts 导出（2026-11-27 S2.4-0 新增 GcCycleLeakDetected，共 16 项；2026-11-26 G-37 合并两项长度故障为 BadLength）
+  assert.equal(FAULT_CODE_VARIANTS.length, 16);
   assert.ok(FAULT_CODE_VARIANTS.includes("BadLength"));
   assert.ok(FAULT_CODE_VARIANTS.includes("ArenaStaleAccess"));
+  assert.ok(FAULT_CODE_VARIANTS.includes("GcCycleLeakDetected"));
   const ae = BUILTIN_ERRORS_ALL.find((e) => e.name === "ArenaError");
   assert.ok(ae !== undefined);
   assert.deepEqual([...ae.variants], ["Invalid", "Borrowed"]);

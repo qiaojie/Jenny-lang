@@ -1,0 +1,24 @@
+fn fail() {
+  val a: [1]i64 = [0]
+  val i: isize = 5
+  val _boom: i64 = a[i]
+}
+fn tag(c: FaultCode) -> i64 {
+  return match c {
+    FaultCode.GcCycleLeakDetected -> 40
+    _ -> 1
+  }
+}
+test "gc_cycle_fault_code_name_eq_hash_match" {
+  val n: str = FaultCode.GcCycleLeakDetected.name()
+  if n != "GC_CYCLE_LEAK_DETECTED" { fail() }
+  val c: FaultCode = FaultCode.GcCycleLeakDetected
+  if c == FaultCode.DomainSealedAccess { fail() }
+  if c != FaultCode.GcCycleLeakDetected { fail() }
+  if c.hash() != FaultCode.GcCycleLeakDetected.hash() { fail() }
+  if tag(c) != 40 { fail() }
+  if tag(FaultCode.DomainSealedAccess) != 1 { fail() }
+}
+test "negative_control_must_fail" {
+  if FaultCode.GcCycleLeakDetected.name() == "GC_CYCLE_LEAK_DETECTED" { fail() }
+}

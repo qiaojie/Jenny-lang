@@ -99,7 +99,7 @@
 
 ### 4.3 `Tapestry.toml` 清单规范与能力授予边界
 - **永久禁绝图灵完备构建脚本**（`build.rs` / `postinstall` 类）；代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`。
-- **每个包（含根包与依赖包）的 `Tapestry.toml` 均可声明 `[package]`、`[modules]`、`[dependencies]` 与 `[ffi]`**：
+- **每个包（含根包与依赖包）的 `Tapestry.toml` 均可声明 `[package]`、`[modules]`、`[dependencies]`、`[ffi]` 与可选的 `[build]`（2026-11-27 `P-04` 落卷）**：
 
 ```toml
 [package]
@@ -119,6 +119,12 @@ std = { path = "../std", allow_effects = ["IO"] }
 [ffi]
 # 源码 import c "<header>" as <alias> 必须在此显式登记 headers 与 effects（否则报 E0505）
 libm = { headers = ["math.h"], effects = [] }
+
+[build]
+# 托管堆收集策略：缺省 "cyclic"；合法取值封闭为 "cyclic" | "rc_only" | "forbid"（P-04 §3.1）
+gc_policy = "cyclic"
+# rc_only 下是否输出级别 2 同构自递归提示：缺省 true（P-04 Q4-A）
+warn_gc_self_cycles = true
 ```
 
 - **包唯一标识（`pkg_id`）与可见性隔离**：
@@ -132,7 +138,11 @@ libm = { headers = ["math.h"], effects = [] }
 - **全包能力上限、跨包双重门禁与 `[ffi]` 强制登记（`E0204` / `E0505` / `E0514`，2026-10-31 `S1.4b-4` 回填）**：
   1. **全包 `[package] allow_effects`**：所有包（应用根包与库包）均通过 `[package] allow_effects` 声明自身能力上限（缺省 `[]`），库包可独立执行 `jenny check`；
   2. **跨包双重门禁**：包 `P` 调用直接依赖包 `D`（含 `std`）的函数时，触及的能力标签既须 $\subseteq P.\text{dependencies}[D].\text{allow\_effects}$（门禁 1），又传递并入 `P` 的调用函数推导集并须 $\subseteq P.\text{package}.\text{allow\_effects}$（门禁 2），任一违反均报 **`E0204_EFFECT_GRANT_VIOLATION`**；传递依赖 `A → B → C` 中 `A` 仅需声明直接依赖 `B`，高阶回调闭包的能力归属闭包构造点所在包；
-  3. **`[ffi]` 强制显式登记（`E0505_UNDECLARED_FFI_IMPORT`）**：源码中每条 `import c "<header>" as <alias>` 必须在所属包 `Tapestry.toml` 的 `[ffi]` 表中存在同名 `<alias>` 条目且 `"<header>"` 精确包含于 `[ffi].<alias>.headers`（无 `Tapestry.toml` 的单文件模式、未登记 `<alias>` 或 `"<header>"` 不匹配一律报 **`E0505_UNDECLARED_FFI_IMPORT`**）；`[ffi].<alias>.effects` 注入调用函数推导集且**不可被 `mask [Unsafe]` 消解**；`[ffi]` 表含非法字段、非法效果名、重复别名或未被本包源码 `import c` 使用的悬空别名时报 **`E0514_INVALID_PACKAGE_MANIFEST`**。
+  3. **`[ffi]` 强制显式登记（`E0505_UNDECLARED_FFI_IMPORT`）**：源码中每条 `import c "<header>" as <alias>` 必须在所属包 `Tapestry.toml` 的 `[ffi]` 表中存在同名 `<alias>` 条目且 `"<header>"` 精确包含于 `[ffi].<alias>.headers`（无 `Tapestry.toml` 的单文件模式、未登记 `<alias>` 或 `"<header>"` 不匹配一律报 **`E0505_UNDECLARED_FFI_IMPORT`**）；`[ffi].<alias>.effects` 注入调用函数推导集且**不可被 `mask [Unsafe]` 消解**；`[ffi]` 表含非法字段、非法效果名、重复别名或未被本包源码 `import c` 使用的悬空别名时报 **`E0514_INVALID_PACKAGE_MANIFEST`**；
+  4. **`[build]` 表 Schema 与 `gc_policy` 生效规则（2026-11-27 `P-04` 附录 C 落卷，对应 [next/03 §13](../next/03_gc_and_managed_heap.md)）**：
+     - **封闭键集**：`[build]` 仅允许 `gc_policy`（字符串，封闭取值 `"cyclic" | "rc_only" | "forbid"`，缺省 `"cyclic"`）与 `warn_gc_self_cycles`（布尔值，缺省 `true`，仅控制 `rc_only` 下 `W0308` 级别 2 同构自递归提示）；出现未知键、重复键、非法类型或非法取值（如历史名 `"tracing"` / `"acyclic"`）一律报 **`E0514_INVALID_PACKAGE_MANIFEST`**；
+     - **CLI 覆盖**：命令行 `--gc-policy=<mode>` 覆盖根包 `[build].gc_policy`，`--allow-gc-self-cycles` 等价于 `warn_gc_self_cycles = false`；无 `Tapestry.toml` 的单文件模式缺省采用 `"cyclic"` 且同样接受 CLI 覆盖；
+     - **跨包有效策略与缓存键**：整次目标构建以根包（经 CLI 覆盖后）的有效 `gc_policy` 统一编译根包与全部传递依赖包（`forbid` 全目标传染，违者报 `E0520`；依赖包自身声明 `forbid` 时其源码亦不得使用 `gc`）；`(gc_policy, build_profile)` 强制纳入编译缓存、单态化缓存、`.jnsum` 与目标码 ABI 指纹，严禁跨策略混链。
 
 ### 4.4 三平面契约（`.jni` + `.jn` + `.jnsum`）与发布产物
 - **三平面职责正交**：
@@ -258,7 +268,7 @@ test "fifo_and_full_guard" {
 | `E0502` | 模块依赖环 | §4 |
 | `E0504` | 导入未导出的内部模块或私有/`pkg` 成员 | §4 |
 | `E0505` | `import c "<header>" as <alias>` 缺少 `Tapestry.toml`、`[ffi].<alias>` 未登记或 `<header>` 不在 `headers` 中 | §4.3、core/04 §5.2 |
-| `E0514` | `Tapestry.toml` 包清单格式、路径映射、`[modules]` 或 `[ffi]` 配置非法 | §4 |
+| `E0514` | `Tapestry.toml` 包清单格式、路径映射、`[modules]`、`[ffi]` 或 `[build]`（`gc_policy` / `warn_gc_self_cycles`）配置非法 | §4 |
 | `E0519` | 访问、修改、构造、解构指名、调用、类型集投影或委托不可见的 `struct` 字段 | §1.1 |
 | `E0204` | 能力越界（合并旧 `E0503`） | core/04 §5.1 |
 | `E0110` | 使用已删除的 `::` 路径分隔符 | §7 |

@@ -20,7 +20,7 @@ Jenny 的全部数据居住在**九类存储**中（§10.1“存储类别”）�
 | **栈**（Stack） | `val`/`var` 绑定、函数帧；栈动态分配 `new stack [n]T { fill: v }` → `[]T`（vNext：alloca 替代物，返回 `Origin = {LocalFrame}` 栈视图——**零新类型构造器**，单对象用 `var`，动态尺寸用切片） | 进入词法作用域 | **词法出口**（LIFO 级联析构；动态分配帧返回时 `restore` 批量回拨） | σ 状态机（编译期，零运行期成本） | 帧私有，天然 `!Send`（借用可跨线程传址，受 Send 规则约束） | 【MVP】；栈动态分配【vNext】（专卷草案 next/07） |
 | **原生独占堆**（Native Heap） | `heap T`、`heap? T` | `new heap T { … }`（`jn_alloc_box`） | **唯一所有者死亡**（出口析构 / `own` 消费 / `drop p`） | σ 状态机 + 位置级立法（core/02 §3.3） | 随所有者；`Send` 按结构归纳 | 【MVP】 |
 | **Arena**（显式，`BumpArena`） | `arena T` / `arena(mut) T`（**16B 胖指针** `{idx, gen, obj}`）、`arena str` / `arena []T` / `arena(mut) []T`（**24B 胖指针** `{idx, gen, ptr, len}`；`P-07 §3.3`，2026-11-22 合入） | 显式 `BumpArena` 分配（`new arena(a) T{...}`、`a.alloc_str`、`a.alloc_slice*`、`a.empty_slice`） | **域销毁**：`BumpArena` 值析构（`reset()` 已移除，复用 = 销毁 + 重绑定新值）；先 `gen++`，读者计数为 0 即释放全部块，否则延迟到最后一个读者释放（2026-10-26）；不执行任何析构（对象类型须 `ArenaStorable`，裁撤冻结 `Vec` 后恒满足 `TrivialCopy ∧ ¬IsView`，2026-11-22）；对象无个体析构权 | **单所有者 + 批量借用，运行期校验**：元数据在首块头部（含按条目删除的活跃 `mut` 根对象首地址小多重集），表项存于全局分段 `ArenaTable`（`P-21 乙`，2026-11-22 合入，S2 单线程下 `owner_domain == current_domain` 恒成立）；全部 `arena` 族胖指针均内建可空，访问前 `get()`/`get_mut()` 比较归属域与代际号，失效返回 `ArenaError.Invalid`（`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除品牌系统）；单对象与单切片元素 `mut` 借用走首块头部活跃 `mut` 集合写独占（冲突报 `RUNTIME_BORROW_VIOLATION`），整段可写切片禁 `mut` 交出（`E0325`）；指针逃逸当前报 `W0204`、可写切片窄化/取视图报 `W0306`，均可用 `@safe` 消除；L0 静态分析只用于检查消除 | 域私有 `!Send`（S2 规范层不变，跨线程 `Send` 留 S3.x `P-21 丙`）；全局表按 `owner_domain` 绑定当前载体 | 【vNext】（候选卷 next/04） |
-| **托管堆**（Managed Heap） | `gc T`、`gc? T`、`gc(weak) T` | `new gc T{...}` 分配于 `JnGcHeapDomain` 域（非移动；分配器为实现候选） | 统一引用计数：**最后一个强引用消失即析构**；不可达的环由后备追踪回收（2026-10-26） | 对象头 `rc` + 影子帧根枚举 + 五类复合根登记（next/03 §3.2）；`weak` 侧表 ABA | **域 `!Send`**——对象与引用不得跨线程 | 【vNext】 |
+| **托管堆**（Managed Heap） | `gc T`、`gc? T`、`gc(weak) T` | `new gc T{...}` 分配于 `JnGcHeapDomain` 域（非移动；分配器为实现候选） | 统一引用计数：**最后一个强引用消失即析构**；`cyclic`（默认）下不可达环由后备追踪回收；`rc_only` 下域结束跳过第 2.2 步（Debug 第 5 步报 `GC_CYCLE_LEAK_DETECTED`，Release 第 5 步空操作，A10 受控例外，next/03 §13；2026-11-27 `P-04` 落卷） | 对象头 `rc` + 影子帧根枚举 + 五类复合根登记（`rc_only` Release 裁剪后备追踪，next/03 §3.2、§13）；`weak` 侧表 ABA | **域 `!Send`**——对象与引用不得跨线程 | 【vNext】 |
 | **外来内存**（Foreign / FFI） | `raw T`（C 裸指针；定名已拍板——命名统一提案；🔬 可空表示待拍板） | 外部（C `malloc` / 第三方库 / OS API） | **外部约定**（Jenny 从不自动释放外来内存） | 无——用户担保区（§2.3） | 外部约定 | 【deferred】（白盒桥接 `E0505`/`E0510` 条文骨架见 surface/02；`CStr` 溯源见 core/03 附录 A；细则随 FFI 专章回归，附录 B 第 5 条） |
 | **静态区**（Static） | `static`、`@tls static` | 程序启动 | 进程终止（`@tls static`：域终止） | 编译期常量 / `shared(mode) T` 自身机制 / `@tls` 槽位 | `static` 全局共享（限常量或 `shared(mode) T`）；`@tls static` 域私有（随 Strand 迁移，`E0704` 强制分流） | `static` 常量【MVP】；`shared(mode) T`/`@tls`【vNext】 |
 | **池化子结构** | `SlotBuf<T>`（MVP）/ `handle(own) T` 主柄 + `handle T` 弱柄，句柄表（vNext） | `SlotBuf`：用户显式创建（`SlotBuf.new(cap)`，堆上定容量 + 占用位图）；句柄：每域一张统一句柄表，表项 `{cell, gen, type_id, borrow_rc, state}` 间接指向单独分配的对象（2026-10-25）；`new handle T { ... }` 返回唯一所有权主柄 `handle(own) T`，弱柄 `handle T` 只经 `owner.weak()` 派生（P-20 附录 F，2026-11-11 拍板） | `take` 腾空；**主柄析构**（出作用域、覆写、移出容器、`drop h`）使表项逻辑失效（`gen++`）：无存活 guard 时**即时回收对象**，否则延迟到最后一个 guard 归还（`Deferred`，轻微级诊断 `HANDLE_DESTROY_WITH_LIVE_GUARD`，next/05 §2.2）；弱柄无销毁权 | `SlotBuf`：占用位图；句柄：表项的 gen、`type_id` 校验与借用计数 | `SlotBuf`：无线程亲和特判（按结构归纳）；主柄与弱柄均 `¬Send ∧ ¬Sync`，句柄表随域 `!Send` | `SlotBuf`【MVP】；`handle(own) T` / `handle T`【vNext】 |
@@ -49,7 +49,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 ### 2.2 死亡与析构【MVP + vNext】
 
-- **析构两阶段**（core/02 §3.2）：先跑用户 `drop` 体，再按声明逆序自动析构残余字段；`heap T` 追加"释放堆壳"；Arena 对象类型不需要析构（`ArenaStorable`，2026-10-25），域销毁只释放块；`gc T` 对象在最后一个强引用消失时立即析构，不可达的环由后备追踪回收（next/03 §4、§6）；`handle(own) T` 是 `NeedsDrop` 成员，随持有者的合成析构触发表项失效并回收对象（存活 guard 时延迟到最后一个 guard 归还，P-20 §3.2），弱柄 `handle T` 无析构动作；满足 `MayContainStrongGc` 或 `TreeOnly` 的类型不得定义用户 `drop` 钩子（`E0213`，A12），满足 `IsView` 的类型同样不得定义（`E0226`，A6）；钩子禁令的谓词见原生堆：独占卡片 core/05 §4 第 13 行。
+- **析构两阶段**（core/02 §3.2）：先跑用户 `drop` 体，再按声明逆序自动析构残余字段；`heap T` 追加"释放堆壳"；Arena 对象类型不需要析构（`ArenaStorable`，2026-10-25），域销毁只释放块；`gc T` 对象在最后一个强引用消失时立即析构，`cyclic` 模式下不可达的环由后备追踪回收（`rc_only` 模式下跳过域结束第 2.2 步，Debug 第 5 步检出并拆边清理、Release 第 5 步置空为 A10 受控例外，next/03 §4、§6、§12、§13；`P-04` 落卷）；`handle(own) T` 是 `NeedsDrop` 成员，随持有者的合成析构触发表项失效并回收对象（存活 guard 时延迟到最后一个 guard 归还，P-20 §3.2），弱柄 `handle T` 无析构动作；满足 `MayContainStrongGc` 或 `TreeOnly` 的类型不得定义用户 `drop` 钩子（`E0213`，A12），满足 `IsView` 的类型同样不得定义（`E0226`，A6）；钩子禁令的谓词见原生堆：独占卡片 core/05 §4 第 13 行。
 - **两段死亡**（§1 裁决要点 2、A11）：逻辑死亡与回收分离；回收不早于最后一个见证释放；计数与代际号都不回绕。
 - **死槽纪律**（core/02 §2.2，F8）：`Moved` 死槽在**移交点**置 NULL——这是 vNext 影子帧正确性的前提（旧槽残留指针会被 GC 追踪，而新主可能已释放对象）；`Alive` 绑定无置 NULL。
 - **分支汇合零成本**：条件移出经 φ-Join 静态补齐 `drop`（core/02 §3.1.6），不要运行期 drop flag。
@@ -189,12 +189,12 @@ Jenny 内存模型的一条根本分界：**「能不能这么写」全静态（
 | `gc U`（vNext） | `0x0` = `null` | 8B（零膨胀） | 【vNext】 |
 | `bool` / 有限 `enum` | 非法位模式 | 与原类型等大 | 【MVP】 |
 | `String` / `i64` 等满位宽值 | `{ tag: u8, val: T }` 宽带标签 | 按对齐拓宽 | 【MVP】 |
-| `gc(weak) U`（vNext） | `upgrade() -> gc? U` 代际失配得 `null`；`gc(weak)? U` 以保留 `entry_idx` 编码 `null`（具体编码属实现，约束为零位宽膨胀，next/03 §5.1） | 8B | 【vNext】 |
+| `gc(weak) U`（vNext） | **内建 `null`**：`entry_idx = u32::MAX`（`Default = null`）；`upgrade() -> gc? U` 空值或代际失配得 `null`，观测发现失效时按 C15 规范化当前槽位为 `null`；空值与失效值对用户不可区分（2026-11-27 Wave 2 `Q5`，next/03 §5.1） | 8B（零膨胀；`gc(weak)? U` 冗余，`E0353`） | 【vNext】 |
 | 弱柄 `handle T`（vNext） | **内建 null**：`idx = u32::MAX`；gen 失效是未规范化中间态，观测发现失效时将当前槽位规范化为 null；空值与失效值对用户不可区分 | 8B（零膨胀；`handle? T` 冗余，`E0301`） | 【vNext】 |
 | 主柄 `handle(own) T`（vNext） | 本身非空；可空写 `handle(own)? T`，以 `idx = u32::MAX` 表示 `null`（与 `heap? T` 同构：`null` 的析构、`drop`、覆写旧值、`.take()` 留下的空槽均为空操作；P20-R3） | 8B（零膨胀） | 【vNext】 |
 | `arena T` / `arena(mut) T` / `arena str` / `arena []T` / `arena(mut) []T`（vNext） | **内建 null**：`idx = u32::MAX`；null 与域已销毁对用户不可区分，访问前 `get()` / `get_opt()`；`arena? T` / `arena(mut)? T` 冗余（`E0331`）（`P-35`，2026-11-24 拍板，`S2.3-1b` 移除品牌形态 `arena('a)? T`） | 16B / 24B | 【vNext】 |
 
-空位语义铁律（core/02 §2.4）：除 **弱柄 `handle T` 与 `arena` 族胖指针（`arena T` / `arena(mut) T` / `arena str` / `arena []T` / `arena(mut) []T`）内建可空**这两个显式例外（next/05 §1.2、next/04 §4.1），不带 `?` 的类型编译期强制非空；访问 `T?` 必须窄化（`if p != null` / `guard ... else` / `?.` / `??`）；弱柄的空值比较（`w != null` / `w == null`，仅为普通布尔判等，不改变静态类型、不加窄化锁，P20-R10）先执行观测规范化，普通拷贝、赋值、传参和存储不要求立即规范化；窄化区域锁被窄化位置（F8 窄化锁）。弱柄的失效规范化是内建内部可变性，不改变 `val` 语义，也不向用户暴露 `unsafe`。
+空位语义铁律（core/02 §2.4）：除 **弱柄 `handle T`、`gc(weak) T` 与 `arena` 族胖指针（`arena T` / `arena(mut) T` / `arena str` / `arena []T` / `arena(mut) []T`）内建可空**这三个显式例外（next/05 §1.2、next/03 §5.1、next/04 §4.1；2026-11-27 Wave 2 `Q5`），不带 `?` 的类型编译期强制非空；访问 `T?` 必须窄化（`if p != null` / `guard ... else` / `?.` / `??`）；内建可空弱引用（`handle T` / `gc(weak) T`）的空值比较（`w != null` / `w == null`，仅为普通布尔判等，不改变静态类型、不加窄化锁，P20-R10；`is null` 报 `E0345`，`G-40`）先执行观测规范化，普通拷贝、赋值、传参和存储不要求立即规范化；窄化区域锁被窄化位置（F8 窄化锁）。弱柄与托管弱引用的失效规范化是内建内部可变性，不改变 `val` 语义，也不向用户暴露 `unsafe`。
 
 ## 9. 分层合规与引用关系
 
@@ -433,7 +433,8 @@ core/00（本卷：内存模型总纲）
 - **承接**：各卡片第 11 行列出本类别是否为非树宿主；`TreeOnly` 值不得进入非树宿主（`E0335`）。
 - **推论**：guard 全出口解锁；计数共享状态中不会滞留 guard；域结束时句柄表项计数必为 0（K3-T1）。
 - **P-20 纸面推演（2026-11-12 落卷）**：guard 仍是 `UniqueMove ∧ NeedsDrop` 的树形持有者，各出口恰好释放一次，主柄的引入不改变持有者与释放点；主柄析构遇存活 guard 时对象延迟到最后一个 guard 归还，即“保证 A9 的见证终会释放”的下游效应，由 A11 的“回收不早于最后一个见证释放”承接。可空 guard `borrow? T` 一律不合法（`E0304` / `E0305`，P20-R6）：持有者要么存在要么不存在，不引入条件持锁的 σ 状态。结论：公理文字不改。
-- **规范落点与执行**：core/02 §3.2；next/05 §4.2、§5.3；静态 + 代码生成；`E0335`。
+- **P-04 受控例外（2026-11-02 裁定 4；2026-11-27 `S2.4-0` 落卷）**：在 `gc_policy = "rc_only"` 的发布构建中，因关闭后备追踪与域结束第 2.2 / 5 步清扫，存活至域结束的不可达强引用环对象（及其内部持有的 `heap` / `Vec` / `String` 计数份额 / `handle(own)` / `BumpArena` 与非 `gc` 钩子）永不进入析构出口，登记为本公理的显式受控例外；按 `A12` / `E0335`，`TreeOnly` 显式 guard 与冷 `Fiber` 仍被静态禁止进入非树存储，`KA` / `KB` 隐式守卫仍于第 1 步全部释放，绝不滞留活跃借用锁或造成悬垂见证，核心内存安全 $\Omega_1 \sim \Omega_4$ 守恒（详见 next/03 §13.5、core/05 §7 第 17 行）。
+- **规范落点与执行**：core/02 §3.2；next/03 §13.5；next/05 §4.2、§5.3；静态 + 代码生成；`E0335`。
 
 #### A11　两段死亡与失效检出
 
@@ -456,8 +457,8 @@ core/00（本卷：内存模型总纲）
 
 - **服务**：$\Omega_1$；$C = N$。
 - **承接**：托管堆卡片第 6、10 行；原生堆：计数卡片第 10 行；`FiberLocal` 槽卡片第 10 行（纤程局部区复合根）。
-- **推论**：类型驱动的 `retain` / `release` 织入、`own` 零计数易主、精确根枚举与复合根、`trace_fn` / `detach_fn` 描述符完整性。
-- **规范落点与执行**：next/03 §2.2、§3、§7；代码生成 + 运行时 + 描述符。
+- **推论**：类型驱动的 `retain` / `release` 织入、`own` 零计数易主、精确根枚举与复合根、`trace_fn` / `detach_fn` 描述符完整性；在 `gc_policy = "rc_only"` 发布构建中关闭后备追踪后，不再需要影子帧与复合根枚举义务，不可达强环对象永不拆边、其 `rc > 0` 维持不变，不破坏任何存活对象的等式（P-04 落卷，next/03 §13.5）。
+- **规范落点与执行**：next/03 §2.2、§3、§7、§13；代码生成 + 运行时 + 描述符。
 
 ### 11.3 边界层
 
@@ -489,8 +490,8 @@ core/00（本卷：内存模型总纲）
 
 - **服务**：$\Omega_{\text{preserve}}$ + $\Omega_1$。
 - **承接**：各卡片第 14 行；K7 三层续点（阶段 → 工作项 → 字段展开）。
-- **推论**：取消即隐式 `return`；冷帧丢弃只析构帧拥有的实参；首次可恢复故障完成当前项后继续其余项，再故障即 `FAULT_DURING_TEARDOWN`；后备追踪逐对象提交。已提交的清理项不重做；致命终止时，未完成的项按 K7 确定保留并记录诊断，不承诺所有值都完成语义清理，也不承诺内存全部归还——被保留的值按生命期未结束处理，不伪称已清理。
-- **规范落点与执行**：core/02 §3.2、§3.4 第 7 条；next/02 §1.4、§11.3；next/03 §12；代码生成 + 运行时协议；`E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS`。
+- **推论**：取消即隐式 `return`；冷帧丢弃只析构帧拥有的实参；首次可恢复故障完成当前项后继续其余项，再故障即 `FAULT_DURING_TEARDOWN`；后备追踪逐对象提交。已提交的清理项不重做；致命终止时，未完成的项按 K7 确定保留并记录诊断，不承诺所有值都完成语义清理，也不承诺内存全部归还——被保留的值按生命期未结束处理，不伪称已清理。在 `gc_policy = "rc_only"` 下域结束跳过第 2.2 步，Debug 第 5 步报 `GC_CYCLE_LEAK_DETECTED` 后拆边清理，Release 第 5 步置为空操作、残余强环按生命期未结束保留（P-04 落卷，next/03 §12、§13）。
+- **规范落点与执行**：core/02 §3.2、§3.4 第 7 条；next/02 §1.4、§11.3；next/03 §12、§13；代码生成 + 运行时协议；`E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS`、`GC_CYCLE_LEAK_DETECTED`。
 
 #### A14　域隔离
 
@@ -562,7 +563,7 @@ core/00（本卷：内存模型总纲）
 | `E0223` | 重复 `own` | 策略（文法） |
 | `E0224` | `spawn_local` 须闭包字面量 | A12 |
 | `E0225` | `copy` 捕获不可复制 | A1 |
-| `E0301`、`E0302`、`E0331` | 冗余可空、可空 `dyn` | 策略（表示） |
+| `E0301`、`E0302`、`E0331`、`E0353` | 冗余可空（`handle?` / `arena?` / `gc(weak)?`）、可空 `dyn` | 策略（表示） |
 | ~~`E0303`、`E0321`、`E0332`–`E0334`~~ | 品牌规则（已随 `P-35` 2026-11-24 拍板、`S2.3-1b` 退役） | — |
 | `E0304`、`E0305` | 引用构造器嵌套 | A12 + 策略 |
 | `E0306` | 重复装盒 | 策略 |
@@ -585,6 +586,8 @@ core/00（本卷：内存模型总纲）
 | `E0714` | `FiberLocal` / `ThreadLocal` 同键重入（可判即拒） | A9 + A15 |
 | `W0201` | 显式 guard 逃逸警告 | A10 |
 | `W0202` | 上游 `FlowImpl` 扩大告警 | A4 |
+| `E0520` | `gc_policy = "forbid"` 禁止托管堆 | 策略（构建策略） |
+| `W0308` | 强引用类型图 $G_S$ 潜在强环警告（含 `gc ↔ handle(own)` 跨界环） | A10 / 策略（`P-04`） |
 
 ### 12.2 运行期故障与错误
 
@@ -597,6 +600,7 @@ core/00（本卷：内存模型总纲）
 | `INDEX_OUT_OF_BOUNDS` | A8 |
 | `REFCOUNT_OVERFLOW`（原 `REFCOUNT_SATURATED`，由轻微级改为可恢复级，M-V4-01） | A16 + A11 |
 | `FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | A13 |
+| `GC_CYCLE_LEAK_DETECTED`（轻微级，P-04） | A13 / A10 策略：`rc_only` Debug/Test 域结束第 5 步残余强环检出 |
 | `ArenaError`、`HandleError` | A11 |
 | `OUT_OF_MEMORY`、`STACK_OVERFLOW`、`BAD_LENGTH`、`INTEGER_OVERFLOW`、`DIVIDE_BY_ZERO`、`CONTRACT_VIOLATION` | 不属本体系 |
 

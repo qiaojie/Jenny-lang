@@ -1,5 +1,6 @@
 # `gc` 纯引用计数编译选项（`gc_policy = "rc_only"`）提案：编译期成环警告 + 调试期域退出环检出 + 发布期关闭后备追踪
 
+> **状态（2026-11-27 实施完成）**：**第 1 步规范已落卷（`S2.4-0`），实现随 `S2.4`**（实施单 `T-20261127-s2-4-0-gc-spec` 自检通过，待独立验收）。下一行是此前的状态记录。 → **已验收（报告 2026-11-26_s2_4_0_gc_spec_acceptance.md）**
 > **状态（2026-11-23 已拍板）**：**已拍板（见[附录 C](#附录-c拍板结论)：Q1～Q7 按推荐，Q8 取“所有档位对 `gc ↔ handle(own)` 跨界环报警告”）**，待随 Wave 2 `S2.4` 开实施单；落地时须按附录 C 两项补写正文。下一行是此前的状态记录。
 > **状态（2026-11-23 独立复审通过）**：**`v4` 独立复审通过（[附录 B](#附录-bv4-独立复审claude-acceptance2026-11-23)），待用户拍板 §5.2 Q1～Q7 及附录 B.3 建议新增的 Q8**；通过后作为 Wave 2 `S2.4` 前置，第 1 步随 `S2.4`、第 2 步随 `S2.7`、第 3 步随 `M0.2.3`。下一行是此前的状态记录。
 > **状态（2026-11-23 `v4` 修订）**：**`v4` 修订完成，待独立复审（`claude-acceptance`）与用户拍板**。已按[阶段 2 评审](../../../tests/2026-11-02_stage2_proposals_review.md) §2（X1、X3、X6）、§3.4（B1、M1～M3、Minor ①②）及新基线 `develop` `d77dd415` 完成修订与现状实测核对（逐项对账见[附录 A](#附录-av4-修订对账表)）。2026-11-02 裁定 4（`rc_only` 发布版强环泄漏登记为 `core/00` A10 受控例外）与裁定 8 / X1（提案不预占具体码号）已定；§5.2 所列待裁定项待复审通过后交用户拍板。归批次 2C：第 1 步随 `S2.4`、第 2 步随 `S2.7`、第 3 步随 `M0.2.3`（`C99-1` / `C99-3`）。
@@ -103,9 +104,9 @@
 
 | 策略档位 | 编译期静态行为 | 调试版运行期（Debug / `spindle test`） | 发布版运行期（Release） | 对标场景 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`cyclic`**（默认） | 常规 `next/03` 检查 | `rc == 0` 立释 + 后备追踪回收环（按 `next/03 §6` / `§12`） | `rc == 0` 立释 + 影子栈/复合根 + 后备追踪自动回收环 | Go / 业务应用 / 复杂图快速开发 |
-| **`rc_only`** | **开启 §3.3 强引用类型图 $G_S$ 静态检查，对潜在成环写法报非阻断警告 `W_GC_POTENTIAL_STRONG_CYCLE`** | `rc == 0` 立释 + **关闭第 2.2 步与运行期后备追踪** + **域结束第 5 步环检出，报轻微级运行期诊断事件 `GC_CYCLE_LEAK_DETECTED`（§3.4）** | **完全关闭成环检测与后备追踪（0 Tracing GC）**：裁除影子栈、复合根、`trace_fn`/`detach_fn`、标记-清扫器与 `debug_live_list`；第 2.2 步与第 5 步为空操作（§3.5，登记为 `A10` 受控例外） | Swift ARC / Rust `Rc` / 游戏与系统开发 |
-| **`forbid`** | **任何 `gc` 构造器类型（`gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn`）或 `new gc` 表达式直接报编译错误 `E_GC_FORBIDDEN_BY_POLICY`** | 无 `gc` 运行时 | **0 Managed Heap**：裁除全部 `gc` 运行时（含 `rc`、弱表、`KA`/`KB`） | Rust `no_std` / 硬实时 / 内核模块 |
+| **`cyclic`**（默认） | 常规 `next/03` 检查；**对 `gc ↔ handle(own)` 跨界强环仍报 `W0308_GC_POTENTIAL_STRONG_CYCLE`**（附录 C Q8 拍板补正） | `rc == 0` 立释 + 后备追踪回收环（按 `next/03 §6` / `§12`） | `rc == 0` 立释 + 影子栈/复合根 + 后备追踪自动回收环 | Go / 业务应用 / 复杂图快速开发 |
+| **`rc_only`** | **开启 §3.3 强引用类型图 $G_S$ 静态检查，对纯 `gc` 强环与跨界强环均报非阻断警告 `W0308_GC_POTENTIAL_STRONG_CYCLE`**（级别 2 同构自递归可用 `warn_gc_self_cycles = false` 静默） | `rc == 0` 立释 + **关闭第 2.2 步与运行期后备追踪** + **域结束第 5 步环检出，报轻微级运行期诊断事件 `GC_CYCLE_LEAK_DETECTED`（§3.4）** | **完全关闭成环检测与后备追踪（0 Tracing GC）**：裁除影子栈、复合根、`trace_fn`/`detach_fn`、标记-清扫器与 `debug_live_list`；第 2.2 步与第 5 步为空操作（§3.5，登记为 `A10` 受控例外） | Swift ARC / Rust `Rc` / 游戏与系统开发 |
+| **`forbid`** | **任何 `gc` 构造器类型（`gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn`）或 `new gc` 表达式直接报编译错误 `E0520_GC_FORBIDDEN_BY_POLICY`** | 无 `gc` 运行时 | **0 Managed Heap**：裁除全部 `gc` 运行时（含 `rc`、弱表、`KA`/`KB`） | Rust `no_std` / 硬实时 / 内核模块 |
 
 > **术语与生命周期边界说明**：
 > 1. **`rc_only` 发布版是“0 Tracing GC”，而非“0 GC 域运行时开销”**：`rc_only` 发布版仍保留 `gc T` 的引用计数 `rc`、按需弱引用侧表（`JnGcWeakTable`）以及经 `gc` 路径借用时的隐式守卫 `KA`/`KB`（[`next/03 §8.6`](../next/03_gc_and_managed_heap.md)）；若需将上述开销全部清零，须使用 `forbid`；
@@ -158,7 +159,7 @@ gc_policy = "rc_only"
 > **为什么不能复用 `MayContainStrongGc(T)` 代替 $G_S$ 建边？**
 > 按已落地的 `P-20`（`next/03 §3.2` 第 5 类与 `compiler/src/verify/predicates.ts:443` 实测），整张句柄表是域级复合根，因此 `MayContainStrongGc(handle(own) U) = false`（`trace_fn` 不穿透主柄）。但主柄 `handle(own) U` 仍是 `UniqueMove ∧ NeedsDrop` 的**唯一所有权强边**——只有主柄析构时，`U` 才被销毁并释放其持有的 `gc` 强引用。因此 `gc O → handle(own) T → T → gc O` 是真实的运行期强引用环（详见 §3.3.3），必须纳入 $G_S$ 的强边集！
 
-当有效策略为 `rc_only` 时，编译器在单态化后构造有向图 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$：
+编译器在单态化后构造有向图 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$（注：按附录 C Q8 拍板，含 `gc ↔ handle(own)` 跨界强环的检查在**全部 `gc_policy` 档位**均执行，纯 `gc` 强环检查在有效策略为 `rc_only` 时执行）：
 
 - **顶点集 $V$**：
   - 全部具名复合类型实例（单态化后的 `struct`、`enum`）；
@@ -172,7 +173,7 @@ gc_policy = "rc_only"
      - 若类型 $T$ 经内联结构体/枚举载荷、元组、`[N]X`、`X?`、`X ! E`、`heap U` / `heap? U`、**主柄 `handle(own) U` / `handle(own)? U`（X3 补齐）**、或白盒容器（`Vec`/`SlotBuf`/`VecDeque`/`HashMap`/`LruCache`）持有 $U$，添加边 $T \xrightarrow{\text{own}} U$；
      - 对 `heap fn(Sig)` / `heap dyn Trait`：若 $T$ 持有它们则添加 $T \xrightarrow{\text{own}} \text{Carrier}$；在捕获点/擦除点同样添加从载体到具体捕获/被擦除类型的边。
 - **明确不进入 $E$ 的非强边**：
-  - **`gc(weak) U` / `gc(weak)? U`**（弱引用不计 `rc`，不阻碍析构）；
+  - **`gc(weak) U`**（弱引用不计 `rc`，不阻碍析构；2026-11-27 Wave 2 `Q5` 拍板已内建 `null`、禁写 `gc(weak)? U`）；
   - **弱柄 `handle U`**（`TrivialCopy`，无销毁权，不控制对象寿命）；
   - **`arena U` / `arena(mut) U` / `arena str` / `arena []U` / `BumpArena`**（`ArenaStorable` 禁止含 `gc` 与 `NeedsDrop`，arena 与 gc 完全解耦）；
   - **`raw U`**（外源裸指针，无所有权）；
@@ -180,7 +181,7 @@ gc_policy = "rc_only"
 
 #### 3.3.2 Tarjan SCC 判定条件与两级诊断提示
 
-编译器在 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$ 上运行 Tarjan 强连通分量（SCC）算法。**仅当一个强连通分量 $C$（或单节点自环 $T \to T$）内部包含至少一条强托管边 $e \in E_{\text{gc}}$ 时**，发出编译期非阻断警告 **`W_GC_POTENTIAL_STRONG_CYCLE`**（码号不预占，在 `S2.4` 合入 `next/08` 时由 `W03xx` 下一空号分配，**绝不复用已退役的 `W0301`**）。
+编译器在 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$ 上运行 Tarjan 强连通分量（SCC）算法。**仅当一个强连通分量 $C$（或单节点自环 $T \to T$）内部包含至少一条强托管边 $e \in E_{\text{gc}}$ 时**，发出编译期非阻断警告 **`W0308_GC_POTENTIAL_STRONG_CYCLE`**（2026-11-27 `S2.4-0` 于 `next/08` 按 `W03xx` 下一空号分配，**未复用已退役的 `W0301`**；按附录 C Q8：含 `handle(own)` 边的跨界强环在全部 `gc_policy` 档位均报，纯 `gc` 强环仅在 `rc_only` 档位报）。
 
 > **为什么要求环内至少含一条 $E_{\text{gc}}$ 边？**
 > 仅由 $E_{\text{own}}$ 构成的递归类型（如 `struct Tree { left: heap? Tree }` 或 `struct HNode { next: handle(own)? HNode }`）完全不涉及托管堆 `rc`，由词法所有权或句柄表第 2.1 步处理，不应被 `rc_only` 误报。
@@ -188,12 +189,12 @@ gc_policy = "rc_only"
 命中后按形态分为两级提示文案（均归属同一警告码 `W_GC_POTENTIAL_STRONG_CYCLE`）：
 
 1. **级别 1（高置信度强环：跨类型环 / 闭包强捕获宿主环 / `gc ↔ handle(own)` 跨界环）**：
-   - **情形 A（闭包强捕获宿主）**：如 `Controller` 持有 `on_event: gc? fn() -> void`，且某处 `new gc fn[c]() -> void { ... }` 强捕获了 `c: gc Controller`（环路 `Controller --gc--> gc fn() -> void --gc--> Controller`）；
+   - **情形 A（闭包强捕获宿主）**：如 `Controller` 持有 `on_event: gc? fn() -> void`，且某处 `new gc fn[copy c]() -> void { ... }` 强捕获了 `c: gc Controller`（环路 `Controller --gc--> gc fn() -> void --gc--> Controller`；按 Wave 2 Q10 显式写 `copy c`）；
    - **情形 B（异构父子互持强引用）**：如 `Document` 持有 `Vec<gc Page>`，而 `Page` 持有强引用 `doc: gc Document`；
-   - **情形 C（`gc ↔ handle(own)` 跨界强环，X3 新增）**：如 `gc Node` 持有 `handle(own) Boxed`，而 `Boxed` 持有 `gc? Node`（环路 `Node --own(handle(own))--> Boxed --gc--> Node`）；
+   - **情形 C（`gc ↔ handle(own)` 跨界强环，X3 新增；Q8 全档位均报）**：如 `gc Node` 持有 `handle(own) Boxed`，而 `Boxed` 持有 `gc? Node`（环路 `Node --own(handle(own))--> Boxed --gc--> Node`）；
    - **文案与修复建议**：打印最短代表性环路链条及每条边的字段/捕获点位置，提示将回边改为 `gc(weak)`（或句柄侧改为弱柄 `handle` / 显式置 `null` 拆边）。
-2. **级别 2（同构自递归注意提示：仅由单节点自环 $T \xrightarrow{\text{gc}} T$ 构成，且 $T$ 不属于任何含其他顶点的 SCC）**：
-   - **情形 D（同构自递归类型）**：如 `ListNode { prev: gc(weak)? ListNode, next: gc? ListNode }`、`SceneNode { parent: gc(weak)? SceneNode, children: Vec<gc SceneNode> }`、`ExprAst { left: gc? ExprAst, right: gc? ExprAst }`；
+2. **级别 2（同构自递归注意提示：仅由单节点自环 $T \xrightarrow{\text{gc}} T$ 构成，且 $T$ 不属于任何含其他顶点的 SCC；仅 `rc_only` 报）**：
+   - **情形 D（同构自递归类型）**：如 `ListNode { prev: gc(weak) ListNode, next: gc? ListNode }`、`SceneNode { parent: gc(weak) SceneNode, children: Vec<gc SceneNode> }`、`ExprAst { left: gc? ExprAst, right: gc? ExprAst }`（按 Wave 2 Q5，`gc(weak)` 已内建 `null`）；
    - **文案定位**：提示该类型存在自递归强 `gc` 边（若运行期将父/祖先节点写入子孙字段将形成强引用环），调试版将在域结束第 5 步自动检出存活残余环。
 
 #### 3.3.3 示例与 `gc ↔ handle(own)` 跨界泄漏边界（关闭评审 X3）
@@ -209,8 +210,8 @@ pub fn bind_leaky(c: gc Controller) -> void {
     // ⚠️ 编译期警告 W_GC_POTENTIAL_STRONG_CYCLE（级别 1）：
     // 闭包 `gc fn() -> void` 强捕获了 `c: gc Controller`，与 `Controller.on_event` 构成潜在强引用环：
     //   Controller --(on_event: gc?)--> gc fn() -> void --(capture c: gc)--> Controller
-    // 建议：改为 `val weak_c: gc(weak) Controller = c.weak()` 再以 `new gc fn[weak_c]() { ... }` 捕获。
-    c.on_event = new gc fn[c]() -> void {
+    // 建议：改为 `val weak_c: gc(weak) Controller = c.weak()` 再以 `new gc fn[copy weak_c]() -> void { ... }` 捕获（Wave 2 Q10）。
+    c.on_event = new gc fn[copy c]() -> void {
         return
     }
 }
@@ -230,7 +231,7 @@ pub struct Node {
 pub fn make_cross_domain_cycle() -> void ! HandleError {
     // ⚠️ 编译期警告 W_GC_POTENTIAL_STRONG_CYCLE（级别 1）：
     //   Node --(owned: handle(own)?)--> Boxed --(back: gc?)--> Node
-    // 建议：将 `Boxed.back` 改为 `gc(weak)? Node`，或将 `Node.owned` 改为弱柄 `handle Boxed`（主柄留在外部容器）。
+    // 建议：将 `Boxed.back` 改为 `gc(weak) Node`（内建 null，Q5），或将 `Node.owned` 改为弱柄 `handle Boxed`（主柄留在外部容器）。
     val n: gc Node = new gc Node { owned: null }
     val h: handle(own) Boxed = new handle Boxed { back: n }
     n.owned = own h
@@ -358,10 +359,10 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 | 1 | `Tapestry.toml` 写 `[build]` + `gc_policy = "rc_only"` | **实测（P1）**：检查器报 `E0514_INVALID_PACKAGE_MANIFEST`（未知表 `[build]`） | 检查器接受并启用 `rc_only` 策略 | `S2.4` |
 | 2 | `Tapestry.toml` 写 `[build]` + `gc_policy = "tracing"` 或未知键 | **实测（P1）**：报 `E0514`（未知表 `[build]`） | 检查器报 `E0514_INVALID_PACKAGE_MANIFEST`（非法取值或未知键） | `S2.4` |
 | 3 | `gc_policy = "forbid"` 下源码出现 `gc T` / `gc(weak) T` / `new gc`（含可达依赖包） | **实测（P3a）**：当前被 `E0109` 门禁拦截；`jrt` 不适用 | 检查器报 **`E_GC_FORBIDDEN_BY_POLICY`**；Release 零 GC 运行时 | `S2.4` / `C99-1` |
-| 4 | `rc_only` 下 `Controller` 持 `gc? fn() -> void` 且闭包 `new gc fn[c]()` 强捕获 `c` | **实测（P3a）**：当前 `E0109` 拦截；`jrt` 未建模 | 检查器报非阻断警告 **`W_GC_POTENTIAL_STRONG_CYCLE`**（级别 1）；`jrt` 调试域退出第 5 步报 **`GC_CYCLE_LEAK_DETECTED`** | `S2.4` / `S2.7` |
-| 5 | `rc_only` 下 `gc Node` 持 `handle(own)? Boxed` 且 `Boxed` 持 `gc? Node`（X3） | **实测（P8）**：`handle(own)` 已放开、`gc?` 报 `E0109`；`jrt` 未建模（推导） | 检查器报 **`W_GC_POTENTIAL_STRONG_CYCLE`**（级别 1，点出 `handle(own)` 强边）；`jrt` 验证域存续期持续占用、第 2.1 步句柄表销毁时连带释放 | `S2.4` / `S2.7` |
-| 6 | `rc_only` 下纯非托管自递归 `struct Tree { left: heap? Tree }` 或 `struct H { next: handle(own)? H }` | 合法代码零诊断（`heap` 与 `handle(own)` 均已放开，推导） | **正例（零误报）**：SCC 不含 $E_{\text{gc}}$ 边，不触发 `W_GC_POTENTIAL_STRONG_CYCLE` | `S2.4` |
-| 7 | `rc_only` 下 `DomNode { parent: gc(weak)? DomNode, children: Vec<gc DomNode> }` 仅构造单向父子无环树 | **推导**：当前 `gc` 报 `E0109` | 编译期报级别 2 自递归提示（可按 Q4 方案静默）；`jrt` 运行时 `rc == 0` 立即析构，域结束第 5 步 `debug_live_list` 为空，零 `GC_CYCLE_LEAK_DETECTED` | `S2.4` / `S2.7` |
+| 4 | `rc_only` 下 `Controller` 持 `gc? fn() -> void` 且闭包 `new gc fn[copy c]()` 强捕获 `c`（Wave 2 Q10） | **实测（P3a）**：当前 `E0109` 拦截；`jrt` 未建模 | 检查器报非阻断警告 **`W0308_GC_POTENTIAL_STRONG_CYCLE`**（级别 1）；`jrt` 调试域退出第 5 步报 **`GC_CYCLE_LEAK_DETECTED`** | `S2.4` / `S2.7` |
+| 5 | **任意 `gc_policy` 档位（Q8）**下 `gc Node` 持 `handle(own)? Boxed` 且 `Boxed` 持 `gc? Node`（X3） | **实测（P8）**：`handle(own)` 已放开、`gc?` 报 `E0109`；`jrt` 未建模（推导） | 检查器在全部策略档位均报 **`W0308_GC_POTENTIAL_STRONG_CYCLE`**（级别 1，点出 `handle(own)` 强边）；`jrt` 验证域存续期持续占用、第 2.1 步句柄表销毁时连带释放 | `S2.4` / `S2.7` |
+| 6 | `rc_only` 下纯非托管自递归 `struct Tree { left: heap? Tree }` 或 `struct H { next: handle(own)? H }` | 合法代码零诊断（`heap` 与 `handle(own)` 均已放开，推导） | **正例（零误报）**：SCC 不含 $E_{\text{gc}}$ 边，不触发 `W0308_GC_POTENTIAL_STRONG_CYCLE` | `S2.4` |
+| 7 | `rc_only` 下 `DomNode { parent: gc(weak) DomNode, children: Vec<gc DomNode> }` 仅构造单向父子无环树（Q5） | **推导**：当前 `gc` 报 `E0109` | 编译期报级别 2 自递归提示（可按 Q4-A 方案静默）；`jrt` 运行时 `rc == 0` 立即析构，域结束第 5 步 `debug_live_list` 为空，零 `GC_CYCLE_LEAK_DETECTED` | `S2.4` / `S2.7` |
 | 8 | `rc_only` 下同构 `SceneNode` 运行期误将 `root` 赋入 `child.children` 形成真环 | **推导**：当前 `gc` 报 `E0109` | `jrt` 调试版第 5 步报 **`GC_CYCLE_LEAK_DETECTED`**（列环链与源码行号）；开启 `--strict-gc-cycles` 退出码非零；C99 Release 第 5 步空操作（环对象永不析构，A10 受控例外） | `S2.7` / `C99-1` |
 | 9 | `rc_only` 调试版残余环对象持非 `gc` 带 `drop` 钩子字段 vs Release 版 | **推导**：当前未实现 | Debug 第 5 步报 `GC_CYCLE_LEAK_DETECTED` 后执行拆边并运行钩子；Release 钩子永不运行（§3.5.2 显式契约） | `S2.7` / `C99-3` |
 | 10 | `StructDecl` 标注 `@safe("...")` 或裸写 `gc.debug_check_cycles()` | **实测（P6、P4）**：分别报 `E0112_UNKNOWN_ATTRIBUTE` 与 `E0347_UNDECLARED_NAME` | 按推荐方案 Q4-A / Q6-A 维持现状（均继续报错，不引入属性与裸关键字接收者污染） | `S2.4` |
@@ -370,9 +371,9 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 
 | 临时符号名 | 种类 / 级别 | 建议归属码族 / 登记表 | 触发条件 | 分配时机 |
 | :--- | :---: | :--- | :--- | :---: |
-| **`E_GC_FORBIDDEN_BY_POLICY`** | 编译期错误（`E`） | `next/08 §2`（`E03xx` 或 `E05xx` 下一空号） | 有效策略为 `forbid`（或依赖包自身声明 `forbid`）的范围内出现任何 `gc` 构造器类型或 `new gc` 表达式 | `S2.4` |
-| **`W_GC_POTENTIAL_STRONG_CYCLE`** | 编译期警告（`W`） | `next/08 §2`（`W03xx` 下一空号；**严禁复用已退役的 `W0301`**） | 有效策略为 `rc_only` 时，单态化强引用类型图 $G_S$ 中存在包含至少一条 $E_{\text{gc}}$ 边的强连通分量（含经 `handle(own)` 与擦除载体穿透的环）；不可用 `@safe` 消警（若采纳 Q4-A） | `S2.4` |
-| **`GC_CYCLE_LEAK_DETECTED`** | 运行期故障 / 诊断事件（`轻微`） | `next/08 §4`（与 `library/builtin/marker.jni` `FaultCode.GcCycleLeakDetected`，按 Q5-A） | `rc_only` Debug / 测试运行期，域结束第 5 步（跳过第 2.2 步且排除防御分支保留闭包后）检测到残余 $\neg\texttt{DEAD}(o) \land \text{rc}(o) > 0$ 对象；严格模式 `--strict-gc-cycles` 按可恢复级 / 测试失败处置 | `S2.7` |
+| **`E0520_GC_FORBIDDEN_BY_POLICY`**（提案暂定名 `E_GC_FORBIDDEN_BY_POLICY`） | 编译期错误（`E`） | `next/08 §2`（`S2.4-0` 已分配 `E0520`，状态 `已分配`） | 有效策略为 `forbid`（全目标传染，含可达依赖模块，Q7；或依赖包自身声明 `forbid`）的范围内出现任何 `gc` 构造器类型或 `new gc` 表达式 | `S2.4-0` 登记 / `S2.4` 落地 |
+| **`W0308_GC_POTENTIAL_STRONG_CYCLE`**（提案暂定名 `W_GC_POTENTIAL_STRONG_CYCLE`） | 编译期警告（`W`） | `next/08 §2`（`S2.4-0` 已分配 `W0308`，状态 `已分配`；**未复用退役 `W0301`**） | 单态化强引用类型图 $G_S$ 中存在包含至少一条 $E_{\text{gc}}$ 边的强连通分量：`gc ↔ handle(own)` 跨界强环在**全部 `gc_policy` 档位**均触发（Q8），纯 `gc` 强环仅在 `rc_only` 下触发；不可用 `@safe` 消警（Q4-A） | `S2.4-0` 登记 / `S2.4` 落地 |
+| **`GC_CYCLE_LEAK_DETECTED`** | 运行期故障 / 诊断事件（`轻微`） | `next/08 §4`（与 `library/builtin/marker.jni` `FaultCode.GcCycleLeakDetected`，Q5-A，`S2.4-0` 已登记） | `rc_only` Debug / 测试运行期，域结束第 5 步（跳过第 2.2 步且排除防御分支保留闭包后）检测到残余 $\neg\texttt{DEAD}(o) \land \text{rc}(o) > 0$ 对象；严格模式 `--strict-gc-cycles` 按可恢复级 / 测试失败处置 | `S2.4-0` 登记 / `S2.7` 落地 |
 
 ### 4.3 实施拆分（对齐 [`next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) §4）
 
@@ -438,6 +439,7 @@ pub fn make_cross_domain_cycle() -> void ! HandleError {
 
 ## 6. 历史独立评审与演进记录（2026-10-30）
 
+> **历史记录注记（2026-11-27 `W2-11` 补注）**：本节为历史记录，其中“零侵入”“100% 捕获”等早期口径已由正文 §2.2（`core/00` A10 受控例外）与 §3.4.1（域结束无假阳性前提与三类盲区）取代。
 > 本节保留首轮对 v1 初稿的独立评审记录及 v1 $\to$ v2 $\to$ v3 的演进脉络以备溯源。
 
 ### 6.1 演进轨迹总结

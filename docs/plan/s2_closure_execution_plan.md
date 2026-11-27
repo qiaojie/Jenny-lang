@@ -97,10 +97,12 @@ Wave 0 分**编码线**与**文档线**两条互不冲突的轨道并行推进�
 
 | 切片 | 核心范围 | 关键护栏 |
 | :--- | :--- | :--- |
-| **`S2.4` GC 统一 RC、弱引用与 `gc_policy`** | 合入 `P-04 v4` 批次 2C 第 1 步；放开 `gc T` / `gc(weak) T` / `new gc`；`Tapestry.toml` `gc_policy`（`forbid` 门禁、`rc_only` 类型图强环警告含 `handle(own)` 边）；`jrt` `JnGcHeapDomain` 强边独立计数与 `REFCOUNT_OVERFLOW`、`WeakTable` | 35 号 `A11-N1`/`A11-P1`/`A16-P1`/`A16-N1` 转 `run` |
-| **`S2.5` GC 隐式守卫 `KA` / `KB`** | 经 `gc` 共享路径借用的 `KA`/`KB` 守卫边界与 `jrt` 动态守卫栈（严守 G2 拍板：**首版不做 `E-2`/`E-3` 静态消除**） | 绕检撤回守卫须稳定触发 `UAF` |
-| **`S2.6` 共用降级层 `backend/lower/` 与独立审计** | **结构设计卡先行**；抽出 `compiler/src/backend/lower/`（`gc_roots` 影子帧安全点布局 + `gc_typeinfo` 六类复合根 `trace_fn`/`detach_fn` 描述符）；冻结标准黄金事件流格式；`jrt` 独立真值四项审计（漏根/悬根/漏追踪/漏拆边 = 0） | **常驻导入方向守卫**：`backend/lower/` 禁止 import `verify/` 与 `backend/js/` |
-| **`S2.7` 后备追踪、同步域结束与 `rc_only`** | 批次 2C 第 2 步；确定性非移动 mark-sweep 后备追踪器与两遍清扫；同步域结束第 2–7 步续点状态机；`rc_only` 调试期第 5 步精确环检测 | 35 号 `A13-R` 同步第 2–7 步全转 `run` |
+| **`S2.4-0` GC 规范与真值源前置**（2026-11-27 排雷 §9.3） | 纯规范与真值源（不放开 `E0109`）：落实两批排雷（`W2-1`～`W2-11`、`Q1`～`Q6`/`Q10`/`Q11`）与 `P-04` 第 1 步规范落卷，`domains.jni`/`marker.jni`/`next/08` 登记（`E0353`/`E0520`/`W0308`/`GC_CYCLE_LEAK_DETECTED`），`runtime/04` 同步关 `G-42` | 四个 `*-check` 零漂移；`impact_scan` 门禁与 `--allow-vnext` 零意外变化 |
+| **`S2.4` 前置编译器清障小单**（`Q8`） | 单立轻量清障单关闭 `D127` + `D232`（泛型函数体实例化复查）+ `D289` + `D291`（结构体字段闭包调用与返回闭包临时析构），与 `S2.4` 解耦 | 四项台账正反例全转 `run` |
+| **`S2.4` GC 统一 RC、弱引用与 `gc_policy`** | 放开 `gc T` / `gc(weak) T` / `new gc`（拆出 `verify/gc/` + `runtime/gc_rt.ts`，`Q9`）；落地 `Q1`～`Q6`/`Q10`/`Q11`、`E0208`/`E0213`/`E0215`/`E0353`、关闭 `D297`、`§8.4` 复制元素 `for` 脱糖（`Q7`）；`Tapestry.toml [build]` 与 `gc_policy`（`forbid` 全目标 `E0520`、强环图 $G_S$ 跨界环全档位 `W0308` / 纯 `gc` 环仅 `rc_only` `W0308`）；`jrt` `JnGcHeapDomain` 统一 `rc` 与 `REFCOUNT_OVERFLOW`、C15 弱表、`gc fn`/`gc dyn` | 35 号 `A9-N1`/`A10-N1`/`A16-P1`/`A16-N1` 转 `run` |
+| **`S2.5` GC 隐式守卫 `KA` / `KB`** | 经 `gc` 共享路径借用与可空窄化（`M-K3-06`）的 `KA`（保活 `rc`）/`KB`（访问登记）守卫与 `jrt` 动态守卫栈（`W2-2`：**`v0.2` 不做 `E-2`/`E-3` 静态消除**）+ `§8.4` `UniqueMove` 元素 `for` 遍历 `KB` 读登记（`Q7`） | **两条独立撤回变异（`Q9`）**：撤回 `KA` 触发 UAF；撤回 `KB` 漏报 `RUNTIME_BORROW_VIOLATION` |
+| **`S2.6` 共用降级层 `backend/lower/` 与独立审计** | **结构设计卡先行**；抽出 `compiler/src/backend/lower/`（`gc_roots` 影子帧全量进槽与安全点死槽置 `NULL`，`W2-4` + `gc_typeinfo` 五类复合根 `trace_fn`/`detach_fn` 描述符）；冻结标准黄金事件流格式；`jrt` 独立真值四项审计（漏根/悬根/漏追踪/漏拆边 = 0） | **常驻导入方向守卫**：`backend/lower/` 禁止 import `verify/` 与 `backend/js/` |
+| **`S2.7` 后备追踪、同步域结束与 `rc_only`** | 批次 2C 第 2 步；确定性非移动 mark-sweep 后备追踪器与两遍清扫；同步域结束第 2–7 步续点状态机（`main` 正常/错误返回与故障拆除、`jrt` per-test 域，`W2-1`）；`rc_only` 调试期跳过第 2.2 步、第 5 步精确环检测报 `GC_CYCLE_LEAK_DETECTED`（`--strict-gc-cycles`） | 35 号 `A13-R` 精确锁定 `M5` 8 条（`R2, R3, R5, R6, R7, R9, R10, R11`）故障注入单测全绿（`Q9`） |
 
 ---
 

@@ -1,0 +1,6 @@
+struct Node { v: isize }
+type W = gc(weak) Node
+fn a(x: gc(weak)? Node) -> isize { return 0 }
+fn b(x: W?) -> isize { return 0 }
+fn c(x: gc(weak) dyn Eq) -> isize { return 0 }
+fn main() -> isize { return 0 }

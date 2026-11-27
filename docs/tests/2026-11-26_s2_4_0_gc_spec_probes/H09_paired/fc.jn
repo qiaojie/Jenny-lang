@@ -1,0 +1,7 @@
+module fc
+pub fn fault_tag(c: FaultCode) -> i64 {
+  return match c {
+    FaultCode.GcCycleLeakDetected -> 40
+    _ -> 1
+  }
+}

@@ -2,7 +2,7 @@
 # Built-in Blueprint: Storage Domain Handles, Guards & Domain Errors (`domains.jni`)
 
 > **Layer**: `builtin` (Language Built-in Prelude — belongs to no package, no `import` required)
-> **Spec Reference**: `next/04 §4.1`, `next/05 §1–§4`, `P-20`, `next/10_builtins_registry.md`
+> **Spec Reference**: `next/03 §1–§5`, `next/04 §4.1`, `next/05 §1–§4`, `P-20`, `next/10_builtins_registry.md`
 
 ## 1. 类型文档表
 
@@ -12,6 +12,8 @@
 | `handle T`, `WeakHandle<T>` | `现行` | 阶段 2 (`S2.2`, `P-20`) | 默认弱柄，经 `owner.weak()` 派生（无隐式退化，`E0345`）；内建 `null`（`idx = u32::MAX`）与 C15 观测规范化；实现 C15 规范化 `Eq`（不实现 `Ord` / `Hash`）；`ArenaStorable`、`¬Send ∧ ¬Sync`、入 `DomainBound`；`handle? T` 报 `E0301`、`handle T?` 报 `E0304`、`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `next/05 §1–§2`, `P-20` |
 | `borrow T`, `BorrowGuard<T>` | `现行` | 阶段 2 (`S2.2`) | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `next/05 §4`, `P-20` |
 | `borrow(mut) T`, `BorrowMutGuard<T>` | `现行` | 阶段 2 (`S2.2`) | 运行期读 / 写借用守卫（guard），析构时自动解锁表项或根对象借用计数；经 `get()` / `get_mut()` 或 `rcheck` 围栏产生；透明投射成员，`own self` 消费方法报 `E0211`；`borrow? T` / `borrow(mut)? T` 报 `E0304`；`mut g: borrow T` 形参报 `E0106`；`¬ArenaStorable`；不得作 `impl` 目标（`E0516`） | `next/05 §4`, `P-20` |
+| `gc T`, `GcRef<T>` | `vnext` | 阶段 2 (`S2.4`) | 托管堆强引用（1P `ptr<T>`；`gc dyn` 2P、`gc fn` 3P；`SharedValue ∧ NeedsDrop`、`DomainBound`、`¬Send ∧ ¬Sync`、`¬ArenaStorable`、`MayContainStrongGc`）；无 `Boxable` 约束以兼容 `gc dyn` / `gc fn`（具体类型路径仍受 `E0304` 禁直接嵌套/可空内层）；可空写 `gc? T`（`0x0` 空位）；透明单层穿透读写并编织隐式 `KA`/`KB`（`own self` 报 `E0211`）；内建方法闭集 `{ weak, clone, eq, hash }` 遮蔽内层同名方法（冲突提示 `(*g).m(...)`）；`==`/`!=` 按指针身份比较，`Hash` 按指针地址散列（禁 `Ord`）；不得作 `impl` 目标（`E0516`） | `next/03 §1–§4`, `core/02 §2.3.1`, `core/02 §2.5`, `core/02 §3.5` |
+| `gc(weak) T`, `GcWeak<T>` | `vnext` | 阶段 2 (`S2.4`) | 托管堆弱引用（8B `{ entry_idx, gen }`；`TrivialCopy`、`ArenaStorable`、`DomainBound`、`¬Send ∧ ¬Sync`）；只经 `g.weak()` 派生（`new gc(weak)` 报 `E0307`），要求 `T: Boxable`（禁 `gc(weak) dyn` / `gc(weak) fn`，`E0304`）；内建 `null`（`entry_idx = u32::MAX`，`Default = null`）与 C15 观测规范化，`gc(weak)? T` 报 `E0353`、`gc(weak) T?` 报 `E0304`；实现 C15 规范化 `Eq`（禁 `Hash`/`Ord`）；`drop w` 报 `E0221`；不得作 `impl` 目标（`E0516`） | `next/03 §5`, `core/00 §8` |
 
 ## 2. 错误文档表
 
@@ -32,6 +34,13 @@
 | `handle T.get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `next/05 §2.3` |
 | `handle T.is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | — | `next/05 §2.2` |
 | `handle T.eq` | `现行` | 阶段 2 (`S2.2`, `P-20`) | *(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)* | `next/05 §1.2`, `next/01 §1.2` |
+| `gc T.weak` | `vnext` | 阶段 2 (`S2.4`) | *(派生 `gc(weak) T`，首次派生时懒分配弱表项并置 `HAS_WEAK`；仅支持满足 `Boxable` 的具体 `T`，`gc dyn`/`gc fn` 不可派生弱引用)* | `next/03 §5.1`, `next/03 §5.2` |
+| `gc T.clone` | `vnext` | 阶段 2 (`S2.4`) | *(递增对象头强引用计数 `rc++` 返回同对象 `gc T`；溢出报可恢复级 `REFCOUNT_OVERFLOW`)* | `next/03 §2.2`, `next/01 §1.2` |
+| `gc T.eq` | `vnext` | 阶段 2 (`S2.4`) | *(按 8B 托管对象指针身份比较，不解引用内容；按值比较写 `*a == *b`)* | `next/03 §1`, `next/01 §1.2` |
+| `gc T.hash` | `vnext` | 阶段 2 (`S2.4`) | *(按托管对象地址身份散列，与 `gc T.eq` 一致；地址终身恒定)* | `next/03 §1`, `next/01 §1.2` |
+| `gc(weak) T.upgrade` | `vnext` | 阶段 2 (`S2.4`) | *(先判 `entry_idx == u32::MAX`，再查弱表项 `gen` 与 `DEAD` 标志；存活则 `rc++` 返回 `gc T`，失效按 C15 规范化槽位并返回 `null`；计数溢出报 `REFCOUNT_OVERFLOW`)* | `next/03 §5.2` |
+| `gc(weak) T.is_alive` | `vnext` | 阶段 2 (`S2.4`) | *(只读探测目标对象是否仍存活且未标 `DEAD`；空或失效按 C15 规范化为 `null` 并返回 `false`)* | `next/03 §5.2` |
+| `gc(weak) T.eq` | `vnext` | 阶段 2 (`S2.4`) | *(按 C15 规范化后比较 `{ entry_idx, gen }`；空与失效恒相等)* | `next/03 §5.1`, `next/01 §1.2` |
 
 ## 4. 声明蓝图
 
@@ -87,4 +96,36 @@ pub error HandleError {
 }
 
 impl Clone for HandleError { pub fn clone(self) -> HandleError }
+
+@builtin(ref_ctor, syntax = "gc T", ownership = "SharedValue", drop = "NeedsDrop", layout = "fields", stage = "vnext")
+struct GcRef<T> {
+  ptr: ptr<T>,
+}
+
+impl<T> GcRef<T> {
+  pub fn weak(self) -> gc(weak) T
+  pub fn clone(self) -> gc T
+  pub fn eq(self, other: gc T) -> bool
+  pub fn hash(self) -> u64
+}
+
+impl<T> Eq for GcRef<T> { pub fn eq(self, other: gc T) -> bool }
+impl<T> Hash for GcRef<T> { pub fn hash(self) -> u64 }
+impl<T> Clone for GcRef<T> { pub fn clone(self) -> gc T }
+
+@builtin(ref_ctor, syntax = "gc(weak) T", ownership = "TrivialCopy", layout = "fields", stage = "vnext")
+struct GcWeak<T: Boxable> {
+  entry_idx: u32,
+  gen: u32,
+}
+
+impl<T: Boxable> GcWeak<T> {
+  pub fn upgrade(self) -> gc? T
+  pub fn is_alive(self) -> bool
+  pub fn eq(self, other: gc(weak) T) -> bool
+}
+
+impl<T: Boxable> Eq for GcWeak<T> { pub fn eq(self, other: gc(weak) T) -> bool }
+impl<T: Boxable> Default for GcWeak<T> { pub fn default() -> gc(weak) T }
+impl<T: Boxable> Clone for GcWeak<T> { pub fn clone(self) -> gc(weak) T }
 ```

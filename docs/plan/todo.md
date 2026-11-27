@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-27（Wave 2 GC 开工前排雷两批拍板收口；起草 `S2.4-0` 规范前置单与 S2.4 前编译器清障单；新登 `D297`、`G-42`）
+> **最后更新：** 2026-11-27（`P-29` 第一步验收合入，`T12` 退役，新登 `D298`；`S2.4-0` 独立验收通过待合入 `develop`，新登 `G-43` / `G-44`；`G-41` 第 0 步完成待拍板 Q1；S2.4 前清障单依赖已就绪）
 
 ---
 
@@ -46,16 +46,16 @@
 - [x] 内建尺寸 / 下标统一故障规则 [`T-20261126-builtin-size-index-faults`](../handoff/T-20261126-builtin-size-index-faults.md)（`G-37` 用户 2026-11-26 裁定：尺寸报统一 `BAD_LENGTH`、下标报 `INDEX_OUT_OF_BOUNDS`、始终检查；关 `D278`、`D279`，退役 `T14`；`S2.3-3` 与回填小单已合入，本单与 `P-26` 都改 next/08，后合入的一方解冲突）：`agy-code` 实施） ✅ 2026-11-26 · `4b866685` · [返工复核报告](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework.md)、[`D283` 定点复核报告](../tests/2026-11-26_builtin_size_index_faults_acceptance_rework2.md)（关 `D278`、`D279`、`D283`，退役 `T14`，`G-37` 已验收；新登 `D282`、`D287`）
 - [x] `P-26` 结构体字段可见性：批次 [`B-20261126-p26-field-visibility`](../orchestrator/batches/B-20261126-p26-field-visibility/plan.md)（2026-11-26 按新基线核对交接单、建批次；用户定与 `S2.3-3` 后半段并行，配对 `struct` 以现行 surface/02 §1 的 `E0114` / `E0115` 为准、`D77` ① 对全部顶层声明检查）→ ~~推送派单提交~~（`5e2b2abb` 已在 `origin/develop`）→ `node tools/orchestrator.ts run B-20261126-p26-field-visibility`（第一张走“验收线自己提交”新流程的单） ✅ 2026-11-26 · `c8fd8ac8` · [验收报告](../tests/2026-11-26_p26_field_visibility_acceptance.md)（关 `D61`、`D77`；新登 `D284`）
 - [x] `D287` 健全性小单（🔴 Major，同单带 P-29 前置 `D164`：字面量元组作比较操作数崩溃 / 误报）：`drop` 掉 `heap fn` 闭包后再调用，检查器漏报、运行期 `READ_MOVED`（基线既有，fuzz `20280030`）。改 `ownership_checker`，与 `P-29` 同区，排在 `P-29` 实施之前：[交接单](../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)，批次 [`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 第 1 单（2026-11-26 起草；用户定 `D164`（字面量元组比较崩溃 / 误报，P-29 前置）并入本单） ✅ 2026-11-26 · 快进合入 `95b071e2` · [验收报告](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md)（关 `D287`、`D164`；用户决策 Q1 选 B：无约束字面量元组比较按自然型定型，规范回填登记 `G-41`；新登 `D288`、`D289`、`D291`、`D292`）
-- [ ] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：[交接单](../handoff/T-20261126-p29-tuple-step1.md)，批次 [`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 第 2 单，依赖第 1 单合入（2026-11-26 起草）；关闭 `D134`、`D153`、`D165`（2026-11-26 并入 `D276`：静态被测值同一漏报）、`D167`（及 `D147` `val` 解构），退役 `T12`。**依赖第 1 单已合入（2026-11-26），可开工**：编排器当前没有后台进程，需重新运行 `node tools/orchestrator.ts run B-20261126-wave1-tail`（新进程会加载 `T-20261126-orch-accept-merge-develop` 的新流程）
+- [x] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：[交接单](../handoff/T-20261126-p29-tuple-step1.md)，批次 [`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 第 2 单，依赖第 1 单合入（2026-11-26 起草）；关闭 `D134`、`D153`、`D165`（2026-11-26 并入 `D276`：静态被测值同一漏报）、`D167`（及 `D147` `val` 解构），退役 `T12`。**依赖第 1 单已合入（2026-11-26），可开工**：编排器当前没有后台进程，需重新运行 `node tools/orchestrator.ts run B-20261126-wave1-tail`（新进程会加载 `T-20261126-orch-accept-merge-develop` 的新流程） ✅ 2026-11-27 · 快进合入 `580e16bc` · [复核报告](../tests/2026-11-26_p29_tuple_step1_acceptance_rework.md)、[第二次复核报告](../tests/2026-11-26_p29_tuple_step1_acceptance_rework2.md)（关 `D134`、`D153`、`D165` + `D276`、`D167`、`G-33`，`T12` 转正退役，`D147` 的 `val` 解构部分已验收；决策 Q1 选 B：`val` 与 `match` / `is` / `guard` / `while` 同口径收紧报 `E0201`；Q3 选 B：本单扩修主控 fuzz 撞出的 `D296`（类型集方法调用只取首个候选签名，Major）；Q5 选 A：接受 `D296` 修法的严格口径，比 next/01 §3.3 更严的部分登记 `D298`）
 - [x] 配对比较收口单（`P-26` 已合入，现在可开工，可与 `D287` / `P-29` 并行）：`D263`（`impl` 形参约束）、`D264`（用户 2026-11-26 裁定：`.jn` 重述 `.jni` 已声明的 `const` / `static` 报 `E0317`）、`D265` + `D266`（具体关联投影归一与歧义），都在 `blueprint_signature.ts`；同单带 `D271`（以 `.jn` 为入口时不检查配对 `.jni` 的测试区）：[交接单](../handoff/T-20261126-paired-sig-closeout.md)，批次 [`B-20261126-paired-sig-closeout`](../orchestrator/batches/B-20261126-paired-sig-closeout/plan.md)（2026-11-26 起草） ✅ 2026-11-26 · `64567fbc` · [验收报告](../tests/2026-11-26_paired_sig_closeout_acceptance.md)（关 `D263`～`D266`、`D271`；新登 `D290`、`D293`、`D294`；合入时与 `D164` 语料撞号，配对单的 `E0345-N350` / `N351` 改为 `N356` / `N357`）
-- [ ] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿
+- [ ] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿。**`P-29` 已合入，现在可以做**（`T12` 退役后在用临时措施应已清零，核对时一并确认；`S2.4-0` 合入后顺带把回测清单 E2 / E11 同步到 144 码 / 26 故障名）
 
 ## 3. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层（前置：Wave 1 出口；P-04 `v4` 已拍板）
 
 - [x] 开工前排雷：[GC 现状与开工前排雷](./2026-11-26_wave2_gc_readiness.md)（缺口 W2-1～W2-19；用户 2026-11-27 两批拍板，§6、§9.2） ✅ 2026-11-27 · `7c7ea194`
-- [ ] `S2.4-0` GC 规范与真值源前置（落实两批拍板与 P-04 第 1 步落卷，`gc` 内建登记与新诊断登记，runtime/04 同步、关 `G-42`；不放开门禁）：[交接单](../handoff/T-20261127-s2-4-0-gc-spec.md)，批次 [`B-20261127-s2-4-0-gc-spec`](../orchestrator/batches/B-20261127-s2-4-0-gc-spec/plan.md)（2026-11-27 起草；纯文档，可与 `P-29` / `G-41` 并行，现在可开跑）
-- [ ] S2.4 前编译器清障：`D127` + `D232`（泛型实例化后复查含函数体）、`D289` + `D291`（`jrt` 闭包调用）：[交接单](../handoff/T-20261127-s2-4-prep-cleanup.md)，批次 [`B-20261127-s2-4-prep-cleanup`](../orchestrator/batches/B-20261127-s2-4-prep-cleanup/plan.md)（2026-11-27 起草；**`P-29` 合入后开跑**）
-- [ ] `S2.4` GC 统一 RC、弱引用与 `gc_policy`（随 P-04 `v4` 第 1 步）（同批修 `D297`：`gc` 接收者方法零检查）
+- [ ] `S2.4-0` GC 规范与真值源前置（落实两批拍板与 P-04 第 1 步落卷，`gc` 内建登记与新诊断登记，runtime/04 同步、关 `G-42`；不放开门禁）：[交接单](../handoff/T-20261127-s2-4-0-gc-spec.md)，批次 [`B-20261127-s2-4-0-gc-spec`](../orchestrator/batches/B-20261127-s2-4-0-gc-spec/plan.md)（2026-11-27 起草；纯文档，可与 `P-29` / `G-41` 并行）。**独立验收通过（`PASS_WITH_NOTES`，`READY_TO_MERGE`）**：分支 `orch/T-20261127-s2-4-0-gc-spec`（`eefa87ab`，验收提交 `6bd85d6e`）已推，待合入本地 `develop`（关 `G-42`，P-04 标已验收；新登 `G-43` 待 `S2.4` 前裁定、`G-44` 留待 `S2.4` 落地；主工作区干净后即可合入）
+- [ ] S2.4 前编译器清障：`D127` + `D232`（泛型实例化后复查含函数体）、`D289` + `D291`（`jrt` 闭包调用）：[交接单](../handoff/T-20261127-s2-4-prep-cleanup.md)，批次 [`B-20261127-s2-4-prep-cleanup`](../orchestrator/batches/B-20261127-s2-4-prep-cleanup/plan.md)（2026-11-27 起草；`P-29` 已合入，**现在可开跑**）
+- [ ] `S2.4` GC 统一 RC、弱引用与 `gc_policy`（随 P-04 `v4` 第 1 步）（同批修 `D297`：`gc` 接收者方法零检查；落地 `G-44`：`gc T.weak()` 的 `T: Boxable` 约束；`E0215` 落地前先裁定 `G-43`：`gc` 字段位置能否擦除为栈 `dyn`）
 - [ ] `S2.5` GC 隐式守卫 `KA` / `KB`
 - [ ] `S2.6` 共用降级层 `backend/lower/` 与四项独立审计（需结构设计卡，带导入方向守卫）
 - [ ] `S2.7` 后备追踪、同步域结束与 `rc_only`
@@ -71,11 +71,11 @@
 - [ ] C99 后端开工前清障窗：`D170`（`jrt` UTF-8 字节）、`D143`（`Hash` 评估）、`D79`（`gen` 结构体记录模式）
 - [ ] `D241`：语句位 `@spin` 让 `check` 抛内部异常，随 `D166`（`@spin` 门禁）处理
 - [ ] 既有 Minor：`D249`（泛型 trait 形参同名误报 `E0345`）、`D250`（显式类型实参 `typeid` 漏报 `E0340`）、`D251`（`jrt` `\u{…}` 转义取值错误）、`D252`（蓝图测试段 `typeid` 不一致）（`D245` ②③ 已并入批次 `B-20261125-s2-wave1b` 第 3 单）；2026-11-26 新增：`D275`（`@tls static` 漏报 `E0335`）、`D277`（`fn[own x = 位置]` 已修，缺非静态语料锁定）、`D282`（`new heap Vec.new()` 检查器崩溃）、`D284`（`impl` 内 `other: Self` 读字段报 `E0348`，能力缺口；修时同批补 P-26 `Self` 宿主可见性反例）
-- [ ] `G-41` 字面量定型统一（用户 2026-11-26 定“其他字面量一并处理”）：约束求解后仍无约束的数值字面量取自然型 `i64` / `f64`，标量、元组、数组与嵌套同一规则，规范（core/01 §1.1、next/00 §2.1、next/08 `E0312`）与编译器同批；同关 `D288`、`D295`（起草实测新登：`[(1, 2)] == [(1, 2)]`、`match (1, 2)`、`[] == []` 崩溃）。[交接单](../handoff/T-20261126-g41-literal-natural-type.md)，批次 [`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 第 3 单，依赖 `P-29` 合入；用户 2026-11-26 定口径 (a) 全部统一、不另写提案
+- [ ] `G-41` 字面量定型统一（用户 2026-11-26 定“其他字面量一并处理”）：约束求解后仍无约束的数值字面量取自然型 `i64` / `f64`，标量、元组、数组与嵌套同一规则，规范（core/01 §1.1、next/00 §2.1、next/08 `E0312`）与编译器同批；同关 `D288`、`D295`（起草实测新登：`[(1, 2)] == [(1, 2)]`、`match (1, 2)`、`[] == []` 崩溃）。[交接单](../handoff/T-20261126-g41-literal-natural-type.md)，批次 [`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 第 3 单，依赖 `P-29` 合入；用户 2026-11-26 定口径 (a) 全部统一、不另写提案。**已开跑并完成第 0 步，当前 `BLOCKED_HUMAN`（待拍板 Q1，分支 `origin/orch/T-20261126-g41-literal-natural-type` @ `febb42b6`）**：分支合流与方法泛型按 core/01 §1.1 收口到已定型对侧类型会改变少数既有程序位宽，验收线推荐选 A 接受并进入编码（决策单 `decisions/T-20261126-g41-literal-natural-type_Q1.md`）
 - [ ] 2026-11-26 新登 Minor（`D287` / `D164` 与配对收口两单验收）：`jrt` 代码生成——`D289`、`D291` 已移入 S2.4 前清障单（2026-11-27 用户拍板 Q8），剩 `D292` / `D294`（模块限定常量 `a.K` 报未定义名字，**两条疑似重复**，修时合并）；检查器两项——`D290`（配对 `.jn` 调 `.jni` 无 `self` 关联函数 `TyCoverageError` 崩溃）、`D293`（泛型实参位具体关联投影误报 `E0347`）。建议 `P-29` 合入后与 `D282`、`D284` 一起开一个 Minor 清理批（都碰 `gen.ts` / `decl_check`，与 `P-29` 同区）
+- [ ] 2026-11-27 新登：`D298`（`D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，`i64` / `i32` 收字面量或 `self` / `mut self` 模态不同的合法程序报 `E0345`；Minor，用户 Q5 接受严格口径后登记）。先定口径：改规范写明“签名一致”并定码，或改编译器逐候选判定
 - [ ] `D269`：`.jn` 里未声明用户 `assert` 时仍暂放行裸 `assert(c)`（用户 Q1 选 A 的过渡），随测试迁移按 surface/02 §2 收紧
 - [ ] `S2.3-3` 复核留下的两条非阻塞小问题（未登记台账，见[返工复核报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)）：`exactGatedOwnerOfTypeExpr` 的宿主名单未复用 `DEFERRED_HOSTS`（只影响 `gated` 归属标签）；E27～E29 “拒绝但码不符”只输出文字、不影响退出码
-- [ ] `D127` 剩余部分（`TreeOnly`、`DomainBound`、`E0213`、`typeid<T>`、外层 `T?`）与 `D232`
 - [ ] 文档线：P-30 `v2`；next/02～05 全卷复审（[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)）
 
 ---
