@@ -4094,4 +4094,172 @@ fn bad_tuple_reuse() -> i64 {
   assert.match(r2.detail, /READ_MOVED/);
 });
 
+test("D289 + D291 闭包调用代码生成：字段闭包各形态、同名内建方法字段、右值结构体单求值与右值闭包语句临时零泄漏", () => {
+  const src = `
+error CbErr { Boom }
+struct Holder { f: heap fn(i64) -> i64 }
+struct StackHolder { f: fn(i64) -> i64, tag: String }
+struct OptHolder { f: heap? fn(i64) -> i64 }
+struct Inner { f: heap fn(i64) -> i64 }
+struct Outer { b: Inner }
+type Cb = heap fn(i64) -> i64
+struct AliasHolder { f: Cb }
+struct GenBox<T> { f: T }
+struct Custom { len: heap fn(i64) -> i64, get: heap fn() -> i64 }
+struct FallibleHolder { f: heap fn(bool) -> i64 ! CbErr }
+struct ChainHolder { f: heap fn(i64) -> heap fn(i64) -> i64 }
+struct RvalHolder { f: heap fn(i64) -> i64, tag: String }
+struct Factory { k: i64 }
+impl Factory {
+  fn get_f(self) -> heap fn(i64) -> i64 {
+    val k: i64 = self.k
+    return new heap fn[copy k](x: i64) -> i64 { return x + k }
+  }
+}
+
+fn add1(x: i64) -> i64 { return x + 1 }
+fn double_it(x: i64) -> i64 { return x * 2 }
+fn mk_stack_holder(mut cnt: i64) -> StackHolder {
+  cnt = cnt + 1
+  return StackHolder { f: add1, tag: "ok" }
+}
+fn mk_rval_holder() -> RvalHolder {
+  return RvalHolder { f: new heap fn(x: i64) -> i64 { return x + 10 }, tag: "ok" }
+}
+fn mk_fn(k: i64) -> heap fn() -> i64 {
+  return new heap fn[copy k]() -> i64 { return k + 1 }
+}
+fn mk_fn1(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+fn mk_curried(k: i64) -> heap fn(i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](a: i64) -> heap fn(i64) -> i64 {
+    val s: i64 = k + a
+    return new heap fn[copy s](b: i64) -> i64 { return s + b }
+  }
+}
+fn mk_fallible(ok: bool) -> heap fn() -> i64 ! CbErr {
+  return new heap fn[copy ok]() -> i64 ! CbErr {
+    if !ok { raise CbErr.Boom }
+    return 42
+  }
+}
+
+fn d289_direct() -> i64 {
+  val h = Holder { f: new heap fn(x: i64) -> i64 { return x + 1 } }
+  return h.f(4)
+}
+fn d289_stack_single_eval() -> i64 {
+  var cnt: i64 = 0
+  val r: i64 = mk_stack_holder(mut cnt).f(5)
+  assert(cnt == 1)
+  return r
+}
+fn d289_rval_holder() -> i64 {
+  return mk_rval_holder().f(5)
+}
+fn d289_opt_narrow() -> i64 {
+  val h = OptHolder { f: new heap fn(x: i64) -> i64 { return x + 2 } }
+  if h.f != null { return h.f(4) }
+  return 0
+}
+fn d289_nested_heap_borrow_alias_gen() -> i64 {
+  val o = Outer { b: Inner { f: new heap fn(x: i64) -> i64 { return x + 1 } } }
+  val hp = new heap Holder { f: new heap fn(x: i64) -> i64 { return x + 2 } }
+  val ho = new handle Holder { f: new heap fn(x: i64) -> i64 { return x + 3 } }
+  val ah = AliasHolder { f: new heap fn(x: i64) -> i64 { return x + 4 } }
+  val gb = GenBox<heap fn(i64) -> i64> { f: new heap fn(x: i64) -> i64 { return x + 5 } }
+  val g_res: i64 = (ho.get() catch _ { return 0 }).f(10)
+  return o.b.f(10) + hp.f(10) + g_res + ah.f(10) + gb.f(10)
+}
+fn d289_builtin_name_collision() -> i64 {
+  val f1: heap fn(i64) -> i64 = new heap fn(x: i64) -> i64 { return x * 3 }
+  val f2: heap fn() -> i64 = new heap fn() -> i64 { return 42 }
+  val c = Custom { len: own f1, get: own f2 }
+  val f3: heap fn(i64) -> i64 = new heap fn(x: i64) -> i64 { return x + 1 }
+  val f4: heap fn() -> i64 = new heap fn() -> i64 { return 100 }
+  val ho = new handle Custom { len: own f3, get: own f4 }
+  // ho.get() 必须走句柄观测方法，取出的 borrow Custom 再调 .get() 走字段闭包
+  val from_handle: i64 = (ho.get() catch _ { return 0 }).get()
+  return c.len(4) + c.get() + from_handle
+}
+fn d289_arg_fallible_chain() -> i64 {
+  val h = Holder { f: new heap fn(x: i64) -> i64 { return x + 3 } }
+  val a: i64 = double_it(h.f(4))
+  val fh = FallibleHolder { f: new heap fn(ok: bool) -> i64 ! CbErr {
+    if !ok { raise CbErr.Boom }
+    return 7
+  } }
+  val ok_v: i64 = fh.f(true) catch _ { 0 }
+  val err_v: i64 = fh.f(false) catch _ { 99 }
+  val ch = ChainHolder { f: new heap fn(x: i64) -> heap fn(i64) -> i64 {
+    return new heap fn[copy x](y: i64) -> i64 { return x + y }
+  } }
+  return a + ok_v + err_v + ch.f(10)(20)
+}
+fn d291_return_temp() -> i64 { return mk_fn(4)() }
+fn d291_arg_method_chain() -> i64 {
+  val fac = Factory { k: 10 }
+  val a: i64 = double_it(mk_fn1(5)(10))
+  val b: i64 = fac.get_f()(5)
+  val c: i64 = mk_curried(1)(2)(3)
+  return a + b + c
+}
+fn d291_fallible_ok() -> i64 ! CbErr { return mk_fallible(true)()? }
+fn d291_fallible_err() -> i64 ! CbErr { return mk_fallible(false)()? }
+fn d291_fallible_entry() -> i64 {
+  val a: i64 = d291_fallible_ok() catch _ { 0 }
+  val b: i64 = d291_fallible_err() catch _ { 99 }
+  return a + b
+}
+`;
+  const cv = checkerVerdict({ id: "d289_d291_closures", corpus: "seed_10", knownGap: false, files: [{ name: "d289_d291.jn", text: src }] });
+  assert.equal(cv.verdict, "accepted", `d289_d291.jn 应通过静态检查，实际：${cv.codes.join(", ")}`);
+  const ld = compile(src, "d289_d291.jn");
+  assert.equal(call(ld, "d289_direct"), 5n);
+  assert.equal(run(ld, "d289_direct").kind, "pass");
+  assert.equal(call(ld, "d289_stack_single_eval"), 6n);
+  assert.equal(run(ld, "d289_stack_single_eval").kind, "pass");
+  assert.equal(call(ld, "d289_rval_holder"), 15n);
+  assert.equal(run(ld, "d289_rval_holder").kind, "pass");
+  assert.equal(call(ld, "d289_opt_narrow"), 6n);
+  assert.equal(run(ld, "d289_opt_narrow").kind, "pass");
+  // 11 + 12 + 13 + 14 + 15 = 65
+  assert.equal(call(ld, "d289_nested_heap_borrow_alias_gen"), 65n);
+  assert.equal(run(ld, "d289_nested_heap_borrow_alias_gen").kind, "pass");
+  // 12 + 42 + 100 = 154
+  assert.equal(call(ld, "d289_builtin_name_collision"), 154n);
+  assert.equal(run(ld, "d289_builtin_name_collision").kind, "pass");
+  // 14 + 7 + 99 + 30 = 150
+  assert.equal(call(ld, "d289_arg_fallible_chain"), 150n);
+  assert.equal(run(ld, "d289_arg_fallible_chain").kind, "pass");
+  assert.equal(call(ld, "d291_return_temp"), 5n);
+  assert.equal(run(ld, "d291_return_temp").kind, "pass");
+  // 30 + 15 + 6 = 51
+  assert.equal(call(ld, "d291_arg_method_chain"), 51n);
+  assert.equal(run(ld, "d291_arg_method_chain").kind, "pass");
+  // 42 + 99 = 141
+  assert.equal(call(ld, "d291_fallible_entry"), 141n);
+  assert.equal(run(ld, "d291_fallible_entry").kind, "pass");
+});
+
+test("D291 模块限定被调临时：a.mk(k)() 在多模块包下运行返回值正确且零泄漏", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-d291-mod-"));
+  try {
+    const aDir = join(dir, "a");
+    spawnSync("mkdir", ["-p", aDir]);
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "app"\n\n[dependencies]\na = { path = "a" }\n`);
+    writeFileSync(join(aDir, "pkg.jni"), "```jenny_decl\nmodule a\npub fn mk(k: i64) -> heap fn() -> i64\n```\n");
+    writeFileSync(join(aDir, "pkg.jn"), "module a\npub fn mk(k: i64) -> heap fn() -> i64 {\n  return new heap fn[copy k]() -> i64 { return k + 1 }\n}\n");
+    const mainPath = join(dir, "main.jn");
+    writeFileSync(mainPath, "import a\nfn run_mod(k: i64) -> i64 { return a.mk(k)() }\ntest \"mod temp callee\" { assert(run_mod(4) == 5) }\n");
+    const jennyBin = join(dirname(fileURLToPath(import.meta.url)), "../../src/jenny.ts");
+    const res = spawnSync(process.execPath, [jennyBin, "run", mainPath], { encoding: "utf8" });
+    assert.equal(res.status, 0, `a.mk(4)() 应零泄漏通过，实际输出：\n${res.stdout}\n${res.stderr}`);
+    assert.match(res.stdout, /通过 1，未通过 0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} passed`);
