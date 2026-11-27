@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 2/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
+| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -92,6 +92,12 @@
 - **做了什么**：用户拍板选择 A（resume）。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261127-jrt-strict/decisions/T-20261127-jrt-strict-eq-binop_Q1.md](decisions/T-20261127-jrt-strict-eq-binop_Q1.md)
+
+#### 步骤 4：第 0 步：触点扫描与设计卡（2026-11-28 01:42:26 +09:00）
+
+- **做了什么**：已完成 B2a 第 0 步设计卡修订并按用户裁定 Q1=选 A 合入字面量模式漏检修复（领号登记 D309、补齐 PatternLiteral 触点 / FC-11 / 撤回变异 4 与 E0345/E0313 正反语料规划），同时统一收紧 valCmp 跨类型检查、对账 SH/ 80 格（+ 28 格 ADV/ 对抗探针）、补充 Ev.V(1) 构造回归格与 B2b 复用 coerceFloatLitForType 建议。导出副本实测全仓 impact_scan（5997 文件默认与 --allow-vnext 均 0 变化）、tsc 0 错误、E16/E18/E20/E23/E24/E27/E28/E29/E32/E33/E34/E36/E39/E41 全过及 FC-11 撤回变异 5/5 必红，零待裁定项。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m5s · 测试耗时 0s · Token 361.7k（in 260.2k / out 101.6k / think 16.4k / cache 6.21M） · 2 轮
+- **相关产出**：提交 `7e1ca91f` · [docs/log/tasks/T-20261127-jrt-strict-eq-binop.md](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -99,9 +105,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-jrt-strict-eq-binop · jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 27m55s（Agent 27m55s + 测试 0s）
-- **累计 Token 与费用**：agy 622.7k · claude 2.98M ($2.10)
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 48m（Agent 48m + 测试 0s）
+- **累计 Token 与费用**：agy 984.5k · claude 2.98M ($2.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [详细流水](runs/T-20261127-jrt-strict-eq-binop.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：
