@@ -255,3 +255,18 @@ fn bad(k: i64) -> i64 {
   2. 把留出探针 `H06_mixed_int_float_order/` 的 6 对写法改写为成对语料（`jrt` 真跑并断言值）。
   3. **F2（漏测）：** 把 `H07_generic_partial_tuple_order.jn`（`eqq((2, 3), (1, x))` 与 `eqq((1, x), (2, 3))`）改写为成对正例，确认撤回 `instantiateSig` 第 3b 步的 `argLitOnly` 分轮后会转红。
   4. 重跑 `regress`、`--catalog`、`preflight`，在任务日志补 F1 / F2 的修法性质与撤回变异结果。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **返工提交：** `02d8fdfa`（F1 根治 + F1/F2 语料 + `regression_catalog.md`）及本轮返工文档提交
+- **返工内容（全部根本解决，零临时补丁，未重复登记 `D304` / `D305`）：**
+  1. **F1 根治：** 在 `verify/decl_check/compat.ts`（第 3 层，零新增上行边）提取对称兜底合并入口 `joinCompatTy` 与 `joinLitFallbackTy`（无约束 `i64` 与 `f64` 自然型混合按 `core/01 §1.1` 第 2、4 条收口为 `f64`，元组/数组递归）；统一改造 `check.ts` `resolveBinaryOperands`、`synth.ts` `resolveExprTypeInner`（算术/位/区间/`if` Pass 2/`ArrayLitExpr` Pass 2）、`check.ts` `BinaryExpr`/`ForStmt` 区间端点、`operators.ts` `instantiateSig` 第 3b 步以及 `synth.ts` `inferCtorFieldArg`（结构体/记录变体构造与 `check.ts` `ctorArgs` 共用），全部改为收集候选后统一合并，消除自左向右先锁左侧的顺序依赖。
+  2. **F1 语料：** 将 `H06_mixed_int_float_order/` 6 对改写为 `jrt` 真跑断言正例 `E0312-P10.jn`（`cmp`/`ar`/`nest`/`if` 及独立 `if == 1`）与 `E0312-P11.jn`（`gen`/`con`/混合数组泛型），另补反例 `E0339-N191.jn`（`[1, 2.5] == [2.5, 1]` 单报 `E0339` 不崩溃）。
+  3. **F2 语料：** 将 `H07_generic_partial_tuple_order.jn` 改写为成对真跑正例 `E0312-P12.jn`（`eqq((2, 3), (1, x))` 与 `eqq((1, x), (2, 3))`，`x: u8`），锁定 `instantiateSig` 第 3b 步 `argLitOnly` 分轮。
+- **实测验证（提交态 `02d8fdfa`）：**
+  - `cd compiler && node tools/regress.ts`：**41 / 41 通过**（E16 2449 条 run 2420/2420；E19 `tsc` 0 错；E23/E24 健全性缺陷 0/0；E28 3340 格 0 异常；E34 2533 单元 0 capability 跳过；E36 7034 单元 622,577 次求值 0 冲突；E37 15/15；E39 73/73）；`--catalog` **309 / 309 一致**。
+  - 导出副本 5 刀撤回变异（`F1-M1`～`F1-M4`、`F2-M1`）**全部各自转红**（其中 `F2-M1` 撤回 `argLitOnly` 分轮后 `E0312-P12` 报 `E0345` 转红）；`H06` 12 支与 `H07` 全部 `accepted []`；127 格矩阵保持全过。
+- **详细记录：** 见任务日志 [`docs/log/tasks/T-20261126-g41-literal-natural-type.md`](../log/tasks/T-20261126-g41-literal-natural-type.md) §5。

@@ -460,15 +460,53 @@
 
 ---
 
+## 返工轮记录（验收发现 F1 / F2，提交 `02d8fdfa`）
+
+- **背景：** 独立验收报告 [`docs/tests/2026-11-27_g41_literal_natural_type_acceptance_rework.md`](../../tests/2026-11-27_g41_literal_natural_type_acceptance_rework.md) 确认 `G-41` / `D288` / `D295` 主体修法为根本、Q1 选 A 已落实、H01–H05 全过、新种子 `311762009` 健全性缺陷 0/0（Q2 选 A 的基线既有缺陷已由验收线登记为 `D304` / `D305`，本轮未重复登记）；提出两项范围内返工：**F1**（无约束整数与浮点字面量混合时顺序相关）与 **F2**（`instantiateSig` 第 3b 步 `argLitOnly` 分轮漏测）。
+
+### 5.1 做了什么与修法性质
+
+| 项 | 修法性质 | 改动位置与根治说明 |
+| :-: | :-: | :--- |
+| **F1** | **根本解决** | 在 `compiler/src/verify/decl_check/compat.ts`（第 3 层 `MODULE_LAYER[8]`，零新增上行边）提取对称合并入口 `joinCompatTy` 与 `joinLitFallbackTy`：常规无损拓宽优先；两个无约束自然型兜底候选为 `i64` 与 `f64` 混合时按 `core/01 §1.1` 第 2、4 条统一收口为 `f64`（元组、定长数组逐分量/逐元素递归）。同步收口全部候选收集位：① 比较与二元运算 `check.ts` `resolveBinaryOperands`（双侧无约束时独立求解再经 `joinLitFallbackTy` 合并，消除先锁左侧）；② 算术/位/区间 `synth.ts` `resolveExprTypeInner`（含 `if`/`match` Pass 2、`ArrayLitExpr` Pass 2、`BinaryExpr`、`..`/`..=`）及 `check.ts` `BinaryExpr`/`ForStmt` 区间端点；③ 泛型实参回退 `operators.ts` `instantiateSig` 第 3b 步（去掉命中首实参 `break`，同轮收集全部候选合并）；④ 泛型结构体与记录变体构造字段回退收口为 `synth.ts` 唯一辅助 `inferCtorFieldArg`（由 `synthRaw` 与 `check.ts` `ctorArgs` 共用，先全量合并约束字段，再分轮收集兜底字段合并）。同时顺带消除 `[1, 2.5] == [2.5, 1]` 的 `TyCoverageError` 与 `(if c { 1 } else { 2.5 }) == 1` 的误报 `E0313`。有硬约束 `x: i64` 时仍在约束阶段锁定 `i64`、不触及 `joinLitFallbackTy`，`x < 2.5` / `2.5 > x` 两序均照旧报 `E0313`。 |
+| **F1 语料** | **语料补齐** | 改写 `H06_mixed_int_float_order/` 全部 6 对写法为 `jrt` 真跑断言正例：[`E0312-P10.jn`](../../../compiler/tests/spec_corpus/E0312/E0312-P10.jn)（`cmp`、`ar`、`nest`、`if` 及 `(if c { 1 } else { 2.5 }) == 1` 反向对，无豁免纯 `run`）与 [`E0312-P11.jn`](../../../compiler/tests/spec_corpus/E0312/E0312-P11.jn)（`gen`、`con` 及 `id2([1, 2.5], [2.5, 1])`）；补反例 [`E0339-N191.jn`](../../../compiler/tests/spec_corpus/E0339/E0339-N191.jn)（`[1, 2.5] == [2.5, 1]` 单报 `E0339` 不崩溃）。 |
+| **F2 语料** | **漏测补锁** | 改写 `H07_generic_partial_tuple_order.jn` 为成对真跑正例 [`E0312-P12.jn`](../../../compiler/tests/spec_corpus/E0312/E0312-P12.jn)（`eqq((2, 3), (1, x))` 与 `eqq((1, x), (2, 3))` 及其真/假返回值断言，`x: u8`），锁住 `instantiateSig` 3b 的 `argLitOnly` 分轮。 |
+
+### 5.2 先红后绿（G2 跑红实测）
+
+在 `02d8fdfa` 实现前先跑 4 条新语料：`E0312-P10` 报 `E0313` 失败，`E0312-P11` 报 `E0345, E0313` 失败，`E0339-N191` 抛 `TyCoverageError` 崩溃失败；`E0312-P12` 为 F2 漏测锁（下表 `F2-M1` 证实撤回即红）。
+
+### 5.3 返工提交态实测（`02d8fdfa`）
+
+- **`cd compiler && node tools/regress.ts`：41 / 41 项通过**（耗时 123.4s）：
+  - E1–E3、E26 四套 `*-check` 零漂移（E2 144 码 / 28 别名 / 26 panic 名）；
+  - **E16 2449 条（run 2420/2420 通过、gap 25、known 4，覆盖 125/125 码）**；E19 `tsc` 0 错；E20 99 passed；
+  - E23 接受干净 492 / 未验证 196 / **健全性缺陷 0（内存）/ 0（类型）**；E24 接受 114 / **健全性缺陷 0 / 0**；
+  - E28 3340 格 0 异常；E34 2533 单元 0 capability 跳过；E36 7034 单元 622,577 次求值 **0 冲突**；E37 15/15；E39 73/73；E40 0 绕过；E41 74/74。
+- **`node tools/regress.ts --catalog`**：出处 **309** 个 ID，清单 **309** 个 ID，**一致**。
+- **`H06_mixed_int_float_order/` 12 支与 `H07` 实测**：12 / 12 全部 `accepted []`；`E0312-P10`/`P11`/`P12` 全部非泛型函数在 `jrt` 下 `pass`；`run_matrix.mjs` 127 / 127 保持全过；边界对称核验 `x < 2.5` / `2.5 > x`、`id2(x, 2.5)` / `id2(2.5, x)`、`P { a: x, b: 2.5 }` / 反序、`9007199254740993 < 2.5` / 反序（均 `E0313`）、`1 & 2.5` / `2.5 & 1`（均 `E0339`）、`null == 1` / `1 == null`（均 `E0345`）、`E.R { a: 1, b: 2.5 }` / 反序（均接受）全部对称。
+
+### 5.4 F1 / F2 撤回变异（导出副本 `/tmp/jenny_rework_mut`，逐刀单独验证）
+
+| 变异 | 撤回内容 | 实测转红结果 |
+| :-: | :--- | :--- |
+| **F1-M1** | 禁用 `compat.ts` `joinLitFallbackTy` 中的 `i64 + f64 → f64` 规则 | `E0312-P10` 红（多 `E0313`）、`E0312-P11` 红（多 `E0345, E0313`）、`E0339-N191` 红（抛 `TyCoverageError`） |
+| **F1-M2** | `check.ts` `resolveBinaryOperands` 恢复左优先回退 | `E0312-P10` 红（多 `E0313`） |
+| **F1-M3** | `operators.ts` `instantiateSig` 第 3b 步恢复命中首实参 `break` | `E0312-P11` 红（多 `E0313`） |
+| **F1-M4** | `synth.ts` `inferCtorFieldArg` 恢复命中首字段 `break` | `E0312-P11` 红（多 `E0345, E0313`） |
+| **F2-M1** | `operators.ts` `instantiateSig` 第 3b 步撤回 `argLitOnly` 分轮（单轮无先后） | `E0312-P12` 红（多 `E0345`） |
+
+---
+
 ## 需留意事项（告知）
 
 1. **`impact_scan` 补录 1 支历史探针 `docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn`**：该探针仅含 `fn f() -> bool { return (1, 2).eq((1, 2)) }`，基线因方法接收者 `bt0` 只认裸标量而报 `E0348`；本单按设计卡 §2.2 #5 将方法接收者统一收口到 `resolveExprType` 后按目标规则接受。第 0 步扫描全仓仅按 `E0312` / `TyCoverageError` 过滤未预先命中该 `E0348` 文件，实施期已补录入 `impact-predict` `expected_new_accept` 并在此单列告知。
-2. **唯一入口 `resolveExprType` 落位调整至 `synth.ts`（第 4 层）**：第 0 步初稿拟放第 3 层 `literals.ts`，实施时严格遵守 `decl_split_manifest.ts` 分层 DAG 规则（第 3 层不可上行依赖第 4 层 `synth`/`commonType`）将其落位到 `synth.ts:303`，零新增上行边，`literals.ts` 保持纯叶工具。
+2. **唯一入口 `resolveExprType` 落位调整至 `synth.ts`（第 4 层）、`joinLitFallbackTy` 落位 `compat.ts`（第 3 层）**：均严格遵守 `decl_split_manifest.ts` 分层 DAG 规则（零新增上行边），`literals.ts` 保持纯叶工具。
 3. **Q1 补充 #1（既有合法程序窄整型定型收口）与 #4（`jrt` 全仓 0 分歧）**：5 类基线抢先默认 `i64` 的位置现已统一改为“约束优先、自然型兜底”（详见“待裁定项”盘点表与 `exec_tests.ts` #99）；对全仓 688 个双接受单元 / 7,097 次 `jrt` 执行对比结果为 **0 分歧**。
 4. **`val (a, b) = (1, 2)` 保持 `E0311`（与 P-29 `E0311-N21` 对齐）**：`synth` 保持纯约束合成、不做自然型兜底，无标注绑定与解构（规则一）零放宽。
-5. **同根因顺带清障（5 类）**：`for i in 0..n`（`n: u8`）、`if c { 1 } else { x }`（`x: u8`）、`[1, x]`（`x: u8`）、方法泛型 `s.eqq(1, x)`/`eqq(-1, -1)` 及裸 `null` 在无约束位置的零诊断漏报，均已由唯一入口 `resolveExprType` 一次根治。
+5. **同根因顺带清障**：首轮清障 5 类（`0..n`、`if c { 1 } else { x }`、`[1, x]`、方法泛型 `s.eqq(1, x)`/`eqq(-1, -1)` 及裸 `null` 漏报）；返工轮 F1 同源修复了独立 `(if c { 1 } else { 2.5 }) == 1` 误报 `E0313`、`[1, 2.5] == [2.5, 1]` 崩溃 `TyCoverageError` 及 `for i in 1..2.5` 区间端点顺序不对称。
 6. **`slice_cmp` 与 `vec_cmp` 无规范缺口**、`library/archive/v2.0_std/` 24 个既有报错只读归档仅消除 `E0312`（仍保持拒绝）。
-7. **台账同步**：[`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-41` 已追加“已落地，待独立验收”；[`docs/ledger/compiler.md`](../../ledger/compiler.md) `D288` 与 `D295` 已更新总览状态为“待验收”并在状态轨迹末尾追加“已修，待独立验收”。
+7. **台账状态**：[`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-41` 已追加“已落地，待独立验收”；[`docs/ledger/compiler.md`](../../ledger/compiler.md) `D288` 与 `D295` 已更新总览状态为“待验收”并追加状态轨迹；基线既有缺陷 `D304`、`D305` 已由验收线按 Q2 选 A 登记，本轮未重复登记。
 
 ---
 
@@ -480,9 +518,8 @@
 
 ## 没做 / 交接
 
-- 交接单范围内所有项目与 Q1 = A 四项补充要求均已全部落地并通过实施期自检；无遗留未完成项。
-- 交接验收线（`claude-acceptance`）重点复核建议：
-  1. 独立核验 `resolveExprType` 唯一入口（`synth.ts:303`）与 `literals.ts` / `check.ts` 散落默认清理是否彻底；
-  2. 独立跑全仓 `impact_scan`（默认与 `--allow-vnext`）复核 `newReject 0 / newAccept 10 / otherChange 38`（含 `d03_methods.jn`）；
-  3. 独立核验 Q1 补充 #1–#4（尤其 `exec_tests.ts` #99 的成对 `i32` 溢出与 `jrt` 0/7097 差分）及撤回变异 M1–M5；
-  4. 核验 `G-41`、`D288`、`D295` 独立验收通过后的状态收口。
+- 交接单范围、Q1 = A 四项补充要求及验收复核轮必改清单（F1、F1 语料、F2 语料、撤回变异与门禁重验）均已全部落地并通过实施期自检；无遗留未完成项。
+- 交接验收线（`claude-acceptance`）复核建议：
+  1. 重跑 `H06_mixed_int_float_order/` 12 支与 `H07_generic_partial_tuple_order.jn`，核验 F1 四类触点及 `if`/数组混合路径对称性；
+  2. 复核 `F1-M1`～`F1-M4`、`F2-M1` 撤回变异（特别确认撤回 `argLitOnly` 分轮后 `E0312-P12` 转红）；
+  3. 核验 `G-41`、`D288`、`D295` 独立验收通过后的状态收口。
