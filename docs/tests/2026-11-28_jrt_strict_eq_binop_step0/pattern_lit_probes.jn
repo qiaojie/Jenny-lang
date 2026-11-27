@@ -1,0 +1,79 @@
+// Step 0 Option A (Q1=A) positive probe:
+// 1) FC-11 (5 required float literal pattern cells + <T: Float> generic pattern)
+// 2) Ev.V(1) f64 payload expression construction cell (FC-10)
+
+pub enum Ev {
+  V(f64)
+  W(i64)
+}
+
+fn m_f64(x: f64) -> i64 {
+  return match x {
+    1 -> { 10 }
+    2.5 -> { 20 }
+    _ -> { 0 }
+  }
+}
+
+fn is_f64(x: f64) -> i64 {
+  return if x is 1 { 11 } else { 0 }
+}
+
+fn m_tup(t: (f64, i64)) -> i64 {
+  return match t {
+    (1, 2) -> { 12 }
+    _ -> { 0 }
+  }
+}
+
+fn m_opt(x: f64?) -> i64 {
+  return match x {
+    2 -> { 13 }
+    null -> { 14 }
+    _ -> { 0 }
+  }
+}
+
+fn m_ev(e: Ev) -> i64 {
+  return match e {
+    Ev.V(1) -> { 15 }
+    Ev.W(1) -> { 16 }
+    _ -> { 0 }
+  }
+}
+
+fn m_flt_gen<T: Float>(x: T) -> i64 {
+  return match x {
+    1 -> { 17 }
+    _ -> { 0 }
+  }
+}
+
+fn test_ev_ctor() -> i64 {
+  val e: Ev = Ev.V(1)
+  return match e {
+    Ev.V(x) -> { if x == 1.0 { 42 } else { 0 } }
+    Ev.W(_) -> { 0 }
+  }
+}
+
+fn test_fc11_all() -> i64 {
+  val e1: Ev = Ev.V(1)
+  val e2: Ev = Ev.V(1.0)
+  val a: i64 = m_f64(1.0)
+  val b: i64 = is_f64(1.0)
+  val c: i64 = m_tup((1.0, 2))
+  val d: i64 = m_opt(2.0)
+  val e: i64 = m_opt(null)
+  val f: i64 = m_ev(e1)
+  val g: i64 = m_ev(e2)
+  val x64: f64 = 1.0
+  val x32: f32 = 1.0
+  val h: i64 = m_flt_gen(x64)
+  val i: i64 = m_flt_gen(x32)
+  val j: i64 = test_ev_ctor()
+  if a == 10 && b == 11 && c == 12 && d == 13 && e == 14 && f == 15 && g == 15 && h == 17 && i == 17 && j == 42 {
+    return 100
+  }
+  return 0
+}

@@ -104,6 +104,7 @@
 | [**D306**](#d306) | 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `i64` / `bool`）时误报 `E0345`“分支类型不兼容” | G-41 复核轮 4 留出探针 H14（决策 Q5 选 A） | decl_check/check.ts `checkShellRules`（无期望位壳合流失败关闭） | 🟡 Minor | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（丢弃位标志下传，含嵌套丢弃位） |
 | [**D307**](#d307) | `gen.ts` `forStmt` 区间循环计数丢失非 `i64` 端点位宽（`for i in 0..n` 中 `n: u8` 第 2 轮起变为 `i64`） | B2a 第 0 步跨符号原型扫雷（`E0312-P9.jn:23`） | backend/js/gen.ts `forStmt` | 🟡 Minor | 开放 | 待排期（B2b 前置 / Minor 清债池） |
 | [**D308**](#d308) | `decl_check` 在 `<T: Numeric>` / `<T: Float>` 类型集泛型体内将整数字面量的 `e.ty` 落成 `i64` 而非 `T` | B2a 第 0 步对抗探针（`edge_probes.jn:28,35`） | decl_check/check.ts（类型集二元/方法字面量定型） | 🟡 Minor | 开放 | 待排期（推导引擎重构 / B2b 输入） |
+| [**D309**](#d309) | 检查器不对非空字面量模式做类型与范围/精度校验且不回写 `p.ty`（`match x: i64` 写 `true`/`"a"`/`2.5`/`'c'` 与 `match x: u8` 写 `300` 均零诊断） | B2a 第 0 步核对（决策 Q1 选 A） | verify/decl_check/patterns.ts（`checkPatternShape`） | 🔴 Major | 已排单 | B2a（`T-20261127-jrt-strict-eq-binop`，Q1 选 A 本单修复） |
 
 ## 条目详情
 
@@ -1399,6 +1400,20 @@
 - **修法 / 关闭条件**：在 `decl_check`（或切片 C `D41` 推导引擎重构）中，将受类型集形参 `T` 约束的字面量节点 `e.ty` 正确提交为 `T`，届时 `gen.ts` 可直接经 `emitTypeSetSwitch` 在字面量产生点定型，消除运行期对 `w === null` 浮点定型的依赖
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2a 第 0 步对抗探针中实测发现并经 `ledger_seq.ts` 领号登记；不改检查器以遵守 B2a 范围边界，归入 B2b / `D41` 推导引擎重构输入）
+
+### D309
+
+> **检查器不对非空字面量模式做类型与范围/精度校验且不回写 `p.ty`（`match x: i64` 写 `true`/`"a"`/`2.5`/`'c'` 与 `match x: u8` 写 `300` 均零诊断）**
+
+- **来源**：`T-20261127-jrt-strict-eq-binop`（B2a）第 0 步核对发现，用户决策 `Q1` 选 A（本单合并修复；日志 [`T-20261127-jrt-strict-eq-binop.md`](../log/tasks/T-20261127-jrt-strict-eq-binop.md)）
+- **归属**：类型检查器（`compiler/src/verify/decl_check/patterns.ts` `checkPatternShape` `PatternLiteral` 分支；联动 `core/ast.ts` `PatternLiteral.ty` 与 `backend/js/gen.ts` `pat()` `PatternLiteral`）
+- **运行违例**：是（健全性缺陷：严格 `jrt` 下，异族字面量模式经 `matchAt` `lit` → `eq()` 直接触发跨族 `TypeConfusion`；且 `f64` 位置写整数字面量模式 `1` 因无 `p.ty` 发射为 `IntV`，与 `number` 比较触发 `illtyped`）
+- **现象**：`checkPatternShape` 的 `PatternLiteral` 分支仅在 `p.litKind === "null"` 时调用 `needNullable("null")`，对其余字面量模式（`int` / `float` / `string` / `char` / `bool`）直接 `return`，既不校验字面量族与被匹配值类型是否相容（`E0345`），也不做数值范围与浮点精度校验（`E0313`），更不在 AST 上记录定型后的 `p.ty` 供后端读取
+- **复现**：`match x { true -> { 1 } _ -> { 0 } }` / `match x { "a" -> { 1 } _ -> { 0 } }` / `match x { 2.5 -> { 1 } _ -> { 0 } }` / `match x { 'c' -> { 1 } _ -> { 0 } }`（`x: i64`），以及 `match x { 300 -> { 1 } _ -> { 0 } }`（`x: u8`）在基线均零诊断通过；完整探针见 [`docs/tests/2026-11-28_jrt_strict_eq_binop_step0/run_pattern_lit_probe.ts`](../tests/2026-11-28_jrt_strict_eq_binop_step0/run_pattern_lit_probe.ts)
+- **修法 / 关闭条件**：① `core/ast.ts` 为 `PatternLiteral` 新增 `readonly ty?: TypeExpr`（`"ty"` 已在 `NON_CHILD_KEYS`）；② `checkPatternShape` `PatternLiteral` 分支对非空字面量模式复用 `literalCompatCo`（拒绝 `TypeResult` / `TypeDyn` / `TypeSlice` 及异族报 `E0345`，可空位剥一次 `TypeNullable`）与 `litRangeCheck`（浮点进整数位 / 越界 / 浮点精度丢失报 `E0313`），并通过 `effect()` 回写 `p.ty`（类型集形参保留 `T`，具体标量经 `literalTyOf` 定型）；③ `gen.ts` `pat()` `PatternLiteral` 读取 `p.ty` 发射浮点与类型集字面量（`FC-11`）；④ 补齐 `E0345` / `E0313` 正反语料与 `FC-11` 5 格正例 + 撤回变异验证
+- **状态轨迹**：
+  - 开放（🔴 Major；2026-11-28 B2a 第 0 步核对发现，经 `ledger_seq.ts` 领号登记）
+  - → 已排单（2026-11-28 用户决策 `Q1` 选 A：纳入 B2a `T-20261127-jrt-strict-eq-binop` 本单修复）
 
 ## 临时措施
 
