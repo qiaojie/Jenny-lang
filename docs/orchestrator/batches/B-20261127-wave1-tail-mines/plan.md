@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -122,6 +122,12 @@
 - **做了什么**：Two of the three groups are fine: the check on calls through function values (D305+D299) and the discarded-position flag (D306) both passed the five-dimension holdout probes and every withdrawal mutation. The arena guard group (D304) fixes the original double free, but the checker change has a new hole. If a variable holding a guard is reassigned while a copy made through a function call is still alive, the arena can still be dropped, and the reference executor then reports a use-after-free. The pre-change code rejected this. Since this is a memory-safety defect the task introduced, I sent it back. The rework is clear: reassigning the guard's root variable must be rejected while views derived from it are alive, the same way ordinary local variables are already handled.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m26s · 测试耗时 6m8s · Token 6.20M（in 86 / out 57.1k / think 24.2k / cache 5.94M） · $3.94 · 46 轮
 - **相关产出**：提交 `6369ba69` · [docs/tests/2026-11-27_wave1_tail_mines_acceptance.md](../../../tests/2026-11-27_wave1_tail_mines_acceptance.md) · [docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/A_arena/a01_ret_local_guard.jn](../../../tests/2026-11-27_wave1_tail_mines_acceptance_probes/A_arena/a01_ret_local_guard.jn)（共 36 个探针文件） · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
+
+#### 步骤 9：返工修改（第 1 轮）（2026-11-27 22:13:54 +09:00）
+
+- **做了什么**：已按首轮验收退回清单把 D304 守卫根覆写漏洞和两条失效的域锁递归全部根治：现在把局部 Arena 守卫宿主接进了既有的根冻结检查，只要还有派生视图存活就禁止覆写、整变量可变借出或销毁该守卫变量（彻底堵住 b01/b05/b09/b11 的 UAF 与提前释锁，同时不影响无派生时的 a06 和单元素写入 a10），并修通了分支与空值合并下的切片域锁且不误伤单对象复制位。返工后 25 条验收留出探针全部符合预期、全量回归 41/41 通过、新种子 fuzz（719674002）零健全性缺陷、新增撤回变异全部转红，preflight 8/8 通过，可进入复核验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m43s · 测试耗时 0s · Token 242.7k（in 188.3k / out 54.3k / think 28.2k / cache 10.77M） · 4 轮
+- **相关产出**：提交 `3f63932e` · [docs/log/tasks/T-20261127-wave1-tail-mines.md](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -129,14 +135,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h9m（Agent 1h0m + 测试 9m15s）
-- **累计 Token 与费用**：agy 942.3k · claude 7.61M ($5.23)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h30m（Agent 1h21m + 测试 9m15s）
+- **累计 Token 与费用**：agy 1.18M · claude 7.61M ($5.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - Q1 选 A 扩单同修 ownership_checker Arena 局部守卫跨块逃逸 UAF（p1/p2/p3 及 if is 模式绑定）与第 0 步核对补充 #2 的直入构造式/元组域锁（W { f: s.get()? }; drop a / (s.get()?, 1); drop a），patch_census 因此在 ownership_checker.ts 净增 S +2（全仓 R 净减 -2）。
   - D299 按 Q1 选 A 确认对未窄化可空函数值与非函数值调用统一报 E0345，本单不改规范；core/01 §1.4 第 1 条与 next/08 E0345 卡片正文留待后续常规规范维护补写“调用位置”字样。
   - 按实施 SOP §4.3 连带修复语句位非函数调用（h.x(4) / a[0](4)）在基线抛 TyCoverageError 崩溃的问题（p4），收口后统一报 E0345；另通过 sig === null 守卫避免误伤 @builtin 蓝图同时含字段与同名方法（如 ArenaSlice.len / SlotBuf.cap）。
   - 既有 D300（元组分量闭包调用 t.p0(...) 报 E0339）按交接单范围未碰，矩阵 2 参照行 5/5 格保持既有结论。
   - D306 显式丢弃位标志下传同时关闭了基线 void 函数体/多行闭包体/循环体尾部的无分号异型 if/match/catch 误报（p5），且保持导出 check 5 参数签名不变。
+  - 首轮验收提到的 a06（无派生存活时守卫宿主重赋值后放行 drop a）已由新增正例语料 E0202-P29（mode: run）锁死，b09/b05/a08/a12 均已由独立反例语料 E0202-N105..N108 锁死。
+  - a12（s.get_opt() ?? base.as_slice()）依据 next/04 §4.2（L367/L393：get_opt() 成功时入 active_slice_reads 并持 KR，同函数派生借用存活期间禁 drop 所属 BumpArena 报 E0202）直接生效，同时通过嵌套传 allowSingleObjGet=false 保护了单对象复制位 opt ?? p.get()?（E18/E29 AL/copy/coalesce_get_drop 零误锁），无需另登规范缺口台账。
 <!-- ORCH:END:human_summary -->

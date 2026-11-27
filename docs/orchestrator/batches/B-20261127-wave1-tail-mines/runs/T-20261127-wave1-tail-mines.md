@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-wave1-tail-mines.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-wave1-tail-mines
-- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：6369ba69
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h9m（Agent 1h0m + 测试 9m15s）；消耗：agy 942.3k · claude 7.61M ($5.23)
+- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：fa6ace16
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h30m（Agent 1h21m + 测试 9m15s）；消耗：agy 1.18M · claude 7.61M ($5.23)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-27 21:33:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d7ba7e24 |
 | 2026-11-27 21:36:32 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-wave1-tail-mines |
 | 2026-11-27 21:53:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-11-27 22:13:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3f63932e |
 
 ## 主控实测
 
@@ -37,3 +38,5 @@
 - 按实施 SOP §4.3 连带修复语句位非函数调用（h.x(4) / a[0](4)）在基线抛 TyCoverageError 崩溃的问题（p4），收口后统一报 E0345；另通过 sig === null 守卫避免误伤 @builtin 蓝图同时含字段与同名方法（如 ArenaSlice.len / SlotBuf.cap）。
 - 既有 D300（元组分量闭包调用 t.p0(...) 报 E0339）按交接单范围未碰，矩阵 2 参照行 5/5 格保持既有结论。
 - D306 显式丢弃位标志下传同时关闭了基线 void 函数体/多行闭包体/循环体尾部的无分号异型 if/match/catch 误报（p5），且保持导出 check 5 参数签名不变。
+- 首轮验收提到的 a06（无派生存活时守卫宿主重赋值后放行 drop a）已由新增正例语料 E0202-P29（mode: run）锁死，b09/b05/a08/a12 均已由独立反例语料 E0202-N105..N108 锁死。
+- a12（s.get_opt() ?? base.as_slice()）依据 next/04 §4.2（L367/L393：get_opt() 成功时入 active_slice_reads 并持 KR，同函数派生借用存活期间禁 drop 所属 BumpArena 报 E0202）直接生效，同时通过嵌套传 allowSingleObjGet=false 保护了单对象复制位 opt ?? p.get()?（E18/E29 AL/copy/coalesce_get_drop 零误锁），无需另登规范缺口台账。
