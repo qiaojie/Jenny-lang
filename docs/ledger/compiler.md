@@ -94,14 +94,14 @@
 | [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 已验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
 | [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 开放 | 随 S2.4 放开门禁同批修 |
 | [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 开放 | 待排期（先定口径：改规范写明签名一致并定码，或改编译器逐候选判定） |
-| [**D299**](#d299) | 未窄化的可空函数值（`f: heap? fn(...)` / `h.f`）可直接调用且 `check` 零诊断，`jrt` 运行时为 `null` 报 `illtyped` | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/call_sig.ts（`fnTypeOfBinding` 无条件剥 `TypeNullable`） | 🔴 Major | 开放 | 高优单开清障单（独立于 D289/D291） |
+| [**D299**](#d299) | 未窄化的可空函数值（`f: heap? fn(...)` / `h.f`）可直接调用且 `check` 零诊断，`jrt` 运行时为 `null` 报 `illtyped` | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/call_sig.ts（`fnTypeOfBinding` 无条件剥 `TypeNullable`） | 🔴 Major | 开放 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D305` 同入口并修） |
 | [**D300**](#d300) | 元组分量上的闭包调用 `t.p0(...)` 被 `member_access.ts` 报 `E0339`“没有方法 `p0`”（未查函数类型分量） | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/member_access.ts（`TypeTuple` 分支） | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
 | [**D301**](#d301) | 规范与编译器/语料口径不一致：具体非泛型 `handle(own) TreeOnly` / `ThreadLocal<DomainBound>` 零诊断 vs 泛型实例化后报 `E0335` / `E0713` | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #1 | 规范 next/05 §5.3、next/02 §7.2 + decl_check | 🟡 Minor | 开放 | 待用户裁定（类型位置还是只管构造点） |
 | [**D302**](#d302) | 多态递归泛型实例化超过深度上限 `POST_INST_MAX_DEPTH = 16` 时截断（不崩溃不死循环，深层违例漏报） | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #3 | decl_check/post_inst.ts（多态递归截断） | ⚪ 已知漏报 | 开放 | 长期已知边界（待单态化/多态递归规范定界） |
 | [**D303**](#d303) | 仅含 `.jni` 蓝图、无 `.jn` 实现体的外部依赖泛型函数无法在导入侧复查函数体内类型（签名已覆盖） | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #4 | decl_check/post_inst.ts + 模块加载架构 | ⚪ 能力缺口 | 开放 | 待跨模块泛型体摘要/单态化阶段 |
-| [**D304**](#d304) | `arena(mut) []T` 等 `arena` 守卫值经视图重绑定（`val v: []i64 = m`）复制时 `Runtime.copy` 直接共享同一 `ArenaGuardV`，内层块退出提前析构，外层再析构报 `DOUBLE_DROP` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | compiler/runtime/jrt.ts `Runtime.copy`（`arena_rt.ts` 守卫值） | 🔴 Major | 开放 | 待排期 |
-| [**D305**](#d305) | 被调为非标识符、非字段的函数值表达式（`a[0]()`、`mk()()`）时 `check` 跳过实参个数校验，少传实参零诊断，`jrt` 报 `READ_UNINIT` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | decl_check/call_sig.ts `userCallee`（`E0346` 校验入口） | 🔴 Major | 开放 | 待排期 |
-| [**D306**](#d306) | 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `i64` / `bool`）时误报 `E0345`“分支类型不兼容” | G-41 复核轮 4 留出探针 H14（决策 Q5 选 A） | decl_check/check.ts `checkShellRules`（无期望位壳合流失败关闭） | 🟡 Minor | 开放 | 待排期 |
+| [**D304**](#d304) | `arena(mut) []T` 等 `arena` 守卫值经视图重绑定（`val v: []i64 = m`）复制时 `Runtime.copy` 直接共享同一 `ArenaGuardV`，内层块退出提前析构，外层再析构报 `DOUBLE_DROP` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | compiler/runtime/jrt.ts `Runtime.copy`（`arena_rt.ts` 守卫值） | 🔴 Major | 开放 | 已排单：B1 `T-20261127-wave1-tail-mines` |
+| [**D305**](#d305) | 被调为非标识符、非字段的函数值表达式（`a[0]()`、`mk()()`）时 `check` 跳过实参个数校验，少传实参零诊断，`jrt` 报 `READ_UNINIT` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | decl_check/call_sig.ts `userCallee`（`E0346` 校验入口） | 🔴 Major | 开放 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D299` 同入口并修） |
+| [**D306**](#d306) | 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `i64` / `bool`）时误报 `E0345`“分支类型不兼容” | G-41 复核轮 4 留出探针 H14（决策 Q5 选 A） | decl_check/check.ts `checkShellRules`（无期望位壳合流失败关闭） | 🟡 Minor | 开放 | 已排单：B1 `T-20261127-wave1-tail-mines`（丢弃位标志下传，含嵌套丢弃位） |
 
 ## 条目详情
 
@@ -1268,6 +1268,7 @@
 - **修法 / 关闭条件**：`fnTypeOfBinding` 不再无条件剥离外层 `TypeNullable`（窄化后 `env` 中类型已是 `heap fn` / `fn`），未窄化的可空函数值在调用点报 `E0345`；补局部与字段两类正反例语料（窄化后可调、未窄化拒）
 - **状态轨迹**：
   - 开放（🔴 Major，基线既有类型健全性缺陷；2026-11-27 `agy-code` 于 `T-20261127-s2-4-prep-cleanup` 第 0 步扫描发现并领号登记，根因与 `D289`/`D291` 独立，呈报高优排期）
+  - → 已排单（2026-11-27 用户拍板：并入加固方案 B1，批次 `B-20261127-wave1-tail-mines` `T-20261127-wave1-tail-mines`，与 `D305` 收成一个函数值调用检查入口；报码依据第 0 步逐字核对）
 
 ### D300
 
@@ -1332,6 +1333,7 @@
 - **修法 / 关闭条件**：`Runtime.copy` 对守卫值按“派生视图不拥有守卫”语义处理（复制出的视图只借用、不析构，或引用计数），补成对语料（重绑定视图在内层块 / 外层使用各一）并 `jrt` 真跑断言无违例；与 G-41 根因无关
 - **状态轨迹**：
   - 开放（🔴 Major；基线既有、与 `G-41` 根因独立，2026-11-27 用户决策 `Q2` 选 A：另登台账分单修复，验收线登记）
+  - → 已排单（2026-11-27 用户拍板加固方案 `B-3step`：B1，批次 `B-20261127-wave1-tail-mines` `T-20261127-wave1-tail-mines`，第 0 步先定“派生视图只借用 / 引用计数”修法）
 
 ### D305
 
@@ -1345,6 +1347,7 @@
 - **修法 / 关闭条件**：被调表达式静态类型为 `TypeFn`（含下标、调用结果、括号表达式等）时一律走 `E0346` 实参个数与类型校验；补反例语料（`a[0]()`、`mk()()` 少传 / 多传实参报 `E0346`）与正例；与 G-41 根因无关
 - **状态轨迹**：
   - 开放（🔴 Major；基线既有、与 `G-41` 根因独立，2026-11-27 用户决策 `Q2` 选 A：另登台账分单修复，验收线登记）
+  - → 已排单（2026-11-27 用户拍板加固方案 `B-3step`：B1，批次 `B-20261127-wave1-tail-mines` `T-20261127-wave1-tail-mines`，同批并入 `D299`）
 
 ### D306
 
@@ -1358,6 +1361,7 @@
 - **修法 / 关闭条件**：`checkShellRules` 的无期望位合流失败关闭排除语句位（与 `catch` 一支同口径）；把 H14 三个写法改写为正例语料，并补“同一写法处于值位置仍报 `E0345`”的对照反例
 - **状态轨迹**：
   - 开放（🟡 Minor；`G-41` 返工引入的保守误拒，2026-11-27 用户决策 `Q5` 选 A：登记台账后本单收尾，留后续单修；验收线登记）
+  - → 已排单（2026-11-27 用户拍板加固方案 `B-3step`：B1，批次 `B-20261127-wave1-tail-mines` `T-20261127-wave1-tail-mines`；`develop @ f787f818` 实测嵌套丢弃位同样误报，按丢弃位标志下传根治，不按 1 行补丁）
 
 ## 临时措施
 

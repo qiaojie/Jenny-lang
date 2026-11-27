@@ -224,3 +224,20 @@
 | **A.4.3** 代码行号链接 | **全盘采纳** | 正文所有 `#Lxxxx` 链接统一替换为“文件 + 函数名”引用 |
 | **A.4.4** 切片 C 语义基线与准入 | **全盘采纳** | 明确为不改语义的重构（以 `G-41` 后 `core/01 §1.1` 为准）、准入条件为 B2a `SH/` 矩阵全绿，并附记 `MEMORY.md` §3.6 过时表述待另行刷新 |
 | **A.5** §3 拍板项调整 | **全盘采纳并同步现状** | 结合 A.2–A.4 与 `prep-cleanup` 已合入现状重写 §3 三项拍板选项 |
+
+---
+
+## 附录 C：交接单起草记录（2026-11-27，claude-code）
+
+> 起草时用户追加两项裁定（2026-11-27）：**`D299` 并入 B1**（与 `D305` 同在 `call_sig.ts` 函数值调用检查入口，台账原注“高优单开”）；**B2b 交接单等 B2a 合入后再起草**（B2b 设计依赖 B2a 扫雷结果，交接单写好后不能改）。`D300`（元组分量闭包调用误报 `E0339`）不并入。
+
+| 子切片 | 任务 ID | 执行方式 | 交接单 | 开工条件 |
+| :--- | :--- | :--- | :--- | :--- |
+| A-fast | `T-20261127-orch-prompt-friction` | 手动单（不走编排），轻量独立验收 | [交接单](../handoff/T-20261127-orch-prompt-friction.md) | 现在 |
+| A-gate | `T-20261127-orch-fuzz-baseline-replay` | 手动单（不走编排），独立验收；合入后重启编排器 | [交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md) | A-fast 合入（同改 `prompts.ts`） |
+| B1 | `T-20261127-wave1-tail-mines`（`D304` + `D305` + `D299` + `D306`） | 编排批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md)，带第 0 步 | [交接单](../handoff/T-20261127-wave1-tail-mines.md) | 现在（与 A-gate 零文件重叠） |
+| B2a | `T-20261127-jrt-strict-eq-binop` | 编排批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md)，带第 0 步 | [交接单](../handoff/T-20261127-jrt-strict-eq-binop.md) | A-gate 合入并重启编排器 + B1 合入 |
+| B2b | 待定 | 编排批次，带完整第 0 步 | B2a 合入后起草 | B2a 合入 |
+
+- 两个编排批次的 `batch.json` 与 `plan.md` 已通过 `node tools/orchestrator.ts validate`。
+- 台账 `D299` / `D304` / `D305` / `D306` 总览排期改为“已排单：B1”，卡片状态轨迹已追加排单记录；`todo.md` §2 已登记本组待办。
