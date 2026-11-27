@@ -319,3 +319,11 @@ fn bad(k: i64) -> i64 {
 - **已修好：** 复核轮 2 的 S1、S2、C1 均按期望被拒（H10、H11、H12）；`FlexMask` 来源感知合并判为根本，撤一层仍有第二层拦住；门禁全绿，新种子 `311762011` 0 / 0；`D304`、`D305` 仍开放（Q2 选 A，不计入本单）。
 - **新发现（本单引入，S3 类型健全性）：** `if` / `match` 一臂是已定型元组 / 数组、另一臂是字面量元组 / 数组，壳作字段访问或下标的目标时，字面量臂的分量不按合流类型校验：`(if c { t } else { (1, 2) }).p1`（`t: (i64, bool)`）零诊断，`jrt` 报 `illtyped`；`(if c { t } else { (2.5, 2) }).p0`（`t: (i64, i64)`）零诊断，`i64` 变量运行时等于 `2.5`；`(if c { a } else { [300, 2] })[0]`（`a: [2]u8`）零诊断，到运行期才 `INTEGER_OVERFLOW`。基线 `827ffb44` 全部拒绝；上一轮 `4cca4d69` 已存在。探针 `H13_shell_container_arm/`。
 - **为何交用户：** 复核轮仍有本单健全性缺陷（SOP §5 第 4 条硬熔断）；S3 与 S1 同根因（壳里延后定型的字面量臂没有按合流类型完整复核），属铁律 5“同类问题连续复发”。
+
+---
+
+## 人工决策记录（Q4：Rework review 3 of G-41 at merge commit 0283d1a7: S1, S2 and）
+
+- **选择：** A（One more targeted round with a fixed fix direction (recommended): once an if/match has a merged type, check every branch against it with checkRules wherever the expression sits, and lock the 7 H13 forms as paired negative corpus cases）；动作：resume（→ IMPLEMENTING）
+- **拍板人与时间：** human，2026-11-27 16:29:15 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q4.md`
