@@ -1,0 +1,799 @@
+{
+  "schemaVersion": 1,
+  "source": "holdout",
+  "predicateCases": [
+    {
+      "id": "H.p.plainS.prod.string_str",
+      "sty": "H.p.plainS.prod.string_str",
+      "jennyType": "PlainS<(String, str)>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.array.heap",
+      "sty": "H.p.array.heap",
+      "jennyType": "[2](heap i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "H.p.plainE.str",
+      "sty": "H.p.plainE.str",
+      "jennyType": "PlainE<str>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.dropE.string",
+      "sty": "H.p.dropE.string",
+      "jennyType": "DropE<String>",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "H.p.prod.T_string.send",
+      "sty": "H.p.prod.T_string.send",
+      "jennyType": "(T, String)",
+      "typeParams": [
+        "T: Send"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "H.p.plainS.T.sync",
+      "sty": "H.p.plainS.T.sync",
+      "jennyType": "PlainS<T>",
+      "typeParams": [
+        "T: Sync"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "H.p.prod.TU.tc_sv",
+      "sty": "H.p.prod.TU.tc_sv",
+      "jennyType": "(T, U)",
+      "typeParams": [
+        "T: TrivialCopy",
+        "U: SharedValue"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "H.p.prod.TU.um_tc",
+      "sty": "H.p.prod.TU.um_tc",
+      "jennyType": "(T, U)",
+      "typeParams": [
+        "T: UniqueMove",
+        "U: TrivialCopy"
+      ],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.array.T.arenaStorable",
+      "sty": "H.p.array.T.arenaStorable",
+      "jennyType": "[2]T",
+      "typeParams": [
+        "T: ArenaStorable"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "yes",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "yes",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "H.p.opt.T.boxable",
+      "sty": "H.p.opt.T.boxable",
+      "jennyType": "T?",
+      "typeParams": [
+        "T: Boxable"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.plainE.T.uniqueMove",
+      "sty": "H.p.plainE.T.uniqueMove",
+      "jennyType": "PlainE<T>",
+      "typeParams": [
+        "T: UniqueMove"
+      ],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.prod.T_str.nonView",
+      "sty": "H.p.prod.T_str.nonView",
+      "jennyType": "(T, str)",
+      "typeParams": [
+        "T: NonView"
+      ],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.prod.T_U.sendSync_bare",
+      "sty": "H.p.prod.T_U.sendSync_bare",
+      "jennyType": "(T, U)",
+      "typeParams": [
+        "T: Send + Sync",
+        "U"
+      ],
+      "predicates": {
+        "isView": "deferred",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "deferred",
+        "nonViewStrict": "no",
+        "boxable": "deferred",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.vec.T.send",
+      "sty": "H.p.vec.T.send",
+      "jennyType": "Vec<T>",
+      "typeParams": [
+        "T: Send"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "yes",
+        "boxableStrict": "yes"
+      }
+    },
+    {
+      "id": "H.p.heap.T.boxableArena",
+      "sty": "H.p.heap.T.boxableArena",
+      "jennyType": "heap T",
+      "typeParams": [
+        "T: Boxable + ArenaStorable"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.gc.prod",
+      "sty": "H.p.gc.prod",
+      "jennyType": "gc (i64, String)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.shared.rwlock.string",
+      "sty": "H.p.shared.rwlock.string",
+      "jennyType": "shared(rwlock) String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.sharedWeak.readonly.i64",
+      "sty": "H.p.sharedWeak.readonly.i64",
+      "jennyType": "shared(weak) i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "yes",
+        "sync": "yes",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.prod.fiber_i64",
+      "sty": "H.p.prod.fiber_i64",
+      "jennyType": "(Fiber, i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "yes",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    },
+    {
+      "id": "H.p.opt.T.sv",
+      "sty": "H.p.opt.T.sv",
+      "jennyType": "T?",
+      "typeParams": [
+        "T: SharedValue"
+      ],
+      "predicates": {
+        "isView": "no",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "yes",
+        "nonView": "yes",
+        "nonViewStrict": "yes",
+        "boxable": "no",
+        "boxableStrict": "no"
+      }
+    }
+  ],
+  "matrixCases": [
+    {
+      "id": "H.arena.prod.str_i64",
+      "sty": "H.arena.prod.str_i64",
+      "jennyType": "arena (str, i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arena.array.str",
+      "sty": "H.arena.array.str",
+      "jennyType": "arena [2]str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arena.plainS.str",
+      "sty": "H.arena.plainS.str",
+      "jennyType": "arena ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arenaMut.plainE.str",
+      "sty": "H.arenaMut.plainE.str",
+      "jennyType": "arena(mut) PlainE<str>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arena.plainS.string",
+      "sty": "H.arena.plainS.string",
+      "jennyType": "arena PlainS<String>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arena.prod.i64_string",
+      "sty": "H.arena.prod.i64_string",
+      "jennyType": "arena (i64, String)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arena.array.i64",
+      "sty": "H.arena.array.i64",
+      "jennyType": "arena [2]i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "H.arena.plainE.i64",
+      "sty": "H.arena.plainE.i64",
+      "jennyType": "arena PlainE<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "H.arenaMut.dropS.i64",
+      "sty": "H.arenaMut.dropS.i64",
+      "jennyType": "arena(mut) DropS<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arena.slice.prodView",
+      "sty": "H.arena.slice.prodView",
+      "jennyType": "arena [](i64, str)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arenaMut.slice.plainS.str",
+      "sty": "H.arenaMut.slice.plainS.str",
+      "jennyType": "arena(mut) []ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.arena.slice.dropS",
+      "sty": "H.arena.slice.dropS",
+      "jennyType": "arena []DropS<i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.heap.plainS.str",
+      "sty": "H.heap.plainS.str",
+      "jennyType": "heap ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.heap.prod.str_i64",
+      "sty": "H.heap.prod.str_i64",
+      "jennyType": "heap (str, i64)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.gcWeak.plainS.str",
+      "sty": "H.gcWeak.plainS.str",
+      "jennyType": "gc(weak) ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.handle.array.str",
+      "sty": "H.handle.array.str",
+      "jennyType": "handle [2]str",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.borrow.prod.i64_str",
+      "sty": "H.borrow.prod.i64_str",
+      "jennyType": "borrow (i64, str)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.handleOwn.viewS",
+      "sty": "H.handleOwn.viewS",
+      "jennyType": "handle(own) ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.heapOpt.viewS",
+      "sty": "H.heapOpt.viewS",
+      "jennyType": "heap? ViewS",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.gc.prod.view",
+      "sty": "H.gc.prod.view",
+      "jennyType": "gc (i64, str)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0203"
+      ]
+    },
+    {
+      "id": "H.arena.unit",
+      "sty": "H.arena.unit",
+      "jennyType": "arena void",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.inst.arena1.plainS.str",
+      "sty": "H.inst.arena1.plainS.str",
+      "jennyType": "AliasArena1<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0305"
+      ]
+    },
+    {
+      "id": "H.inst.arena1.array.str",
+      "sty": "H.inst.arena1.array.str",
+      "jennyType": "AliasArena1<[2]str>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0305"
+      ]
+    },
+    {
+      "id": "H.inst.arenaMut1.prod.view",
+      "sty": "H.inst.arenaMut1.prod.view",
+      "jennyType": "AliasArenaMut1<(i64, str)>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0305"
+      ]
+    },
+    {
+      "id": "H.inst.arenaSlice1.prod.view",
+      "sty": "H.inst.arenaSlice1.prod.view",
+      "jennyType": "AliasArenaSlice1<(i64, str)>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.inst.heap.plainS.str",
+      "sty": "H.inst.heap.plainS.str",
+      "jennyType": "AliasHeap<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0305"
+      ]
+    },
+    {
+      "id": "H.inst.arena1.plain2",
+      "sty": "H.inst.arena1.plain2",
+      "jennyType": "AliasArena1<Plain2>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": []
+    },
+    {
+      "id": "H.inst.arena1.dropS",
+      "sty": "H.inst.arena1.dropS",
+      "jennyType": "AliasArena1<DropS<i64>>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.inst.arenaMut1.string",
+      "sty": "H.inst.arenaMut1.string",
+      "jennyType": "AliasArenaMut1<String>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0327"
+      ]
+    },
+    {
+      "id": "H.inst.wrap.prod.view",
+      "sty": "H.inst.wrap.prod.view",
+      "jennyType": "AliasWrap<(i64, str)>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0305"
+      ]
+    },
+    {
+      "id": "H.inst.gcWeak1.plainS.str",
+      "sty": "H.inst.gcWeak1.plainS.str",
+      "jennyType": "AliasGcWeak1<ViewS>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": [
+        "E0305"
+      ]
+    }
+  ]
+}

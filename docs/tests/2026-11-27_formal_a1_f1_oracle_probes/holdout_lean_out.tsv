@@ -1,0 +1,51 @@
+M	H.arena.prod.str_i64	arena (str, i64)	E0327
+M	H.arena.array.str	arena [2]str	E0327
+M	H.arena.plainS.str	arena ViewS	E0327
+M	H.arenaMut.plainE.str	arena(mut) PlainE<str>	E0327
+M	H.arena.plainS.string	arena PlainS<String>	E0327
+M	H.arena.prod.i64_string	arena (i64, String)	E0327
+M	H.arena.array.i64	arena [2]i64	
+M	H.arena.plainE.i64	arena PlainE<i64>	
+M	H.arenaMut.dropS.i64	arena(mut) DropS<i64>	E0327
+M	H.arena.slice.prodView	arena [](i64, str)	E0327
+M	H.arenaMut.slice.plainS.str	arena(mut) []ViewS	E0327
+M	H.arena.slice.dropS	arena []DropS<i64>	E0327
+M	H.heap.plainS.str	heap ViewS	E0203
+M	H.heap.prod.str_i64	heap (str, i64)	E0203
+M	H.gcWeak.plainS.str	gc(weak) ViewS	E0203
+M	H.handle.array.str	handle [2]str	E0203
+M	H.borrow.prod.i64_str	borrow (i64, str)	E0203
+M	H.handleOwn.viewS	handle(own) ViewS	E0203
+M	H.heapOpt.viewS	heap? ViewS	E0203
+M	H.gc.prod.view	gc (i64, str)	E0203
+M	H.arena.unit	arena void	E0327
+M	H.inst.arena1.plainS.str	AliasArena1<ViewS>	E0305
+M	H.inst.arena1.array.str	AliasArena1<[2]str>	E0305
+M	H.inst.arenaMut1.prod.view	AliasArenaMut1<(i64, str)>	E0305
+M	H.inst.arenaSlice1.prod.view	AliasArenaSlice1<(i64, str)>	E0327
+M	H.inst.heap.plainS.str	AliasHeap<ViewS>	E0305
+M	H.inst.arena1.plain2	AliasArena1<Plain2>	
+M	H.inst.arena1.dropS	AliasArena1<DropS<i64>>	E0327
+M	H.inst.arenaMut1.string	AliasArenaMut1<String>	E0327
+M	H.inst.wrap.prod.view	AliasWrap<(i64, str)>	E0305
+M	H.inst.gcWeak1.plainS.str	AliasGcWeak1<ViewS>	E0305
+P	H.p.plainS.prod.string_str	PlainS<(String, str)>		isView=yes,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=no,nonView=no,nonViewStrict=no,boxable=no,boxableStrict=no
+P	H.p.array.heap	[2](heap i64)		isView=no,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=yes,sync=yes,trivialCopy=no,uniqueMove=yes,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=yes,boxableStrict=yes
+P	H.p.plainE.str	PlainE<str>		isView=yes,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=no,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=no,nonView=no,nonViewStrict=no,boxable=no,boxableStrict=no
+P	H.p.dropE.string	DropE<String>		isView=no,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=yes,sync=yes,trivialCopy=no,uniqueMove=yes,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=yes,boxableStrict=yes
+P	H.p.prod.T_string.send	(T, String)	T: Send	isView=no,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=yes,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=yes,boxableStrict=yes
+P	H.p.plainS.T.sync	PlainS<T>	T: Sync	isView=no,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=no,sync=yes,trivialCopy=no,uniqueMove=no,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=yes,boxableStrict=yes
+P	H.p.prod.TU.tc_sv	(T, U)	T: TrivialCopy, U: SharedValue	isView=no,treeOnly=deferred,domainBound=deferred,arenaStorable=no,mayContainStrongGc=deferred,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=yes,nonView=yes,nonViewStrict=yes,boxable=yes,boxableStrict=yes
+P	H.p.prod.TU.um_tc	(T, U)	T: UniqueMove, U: TrivialCopy	isView=deferred,treeOnly=deferred,domainBound=deferred,arenaStorable=no,mayContainStrongGc=deferred,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=yes,sharedValue=no,nonView=deferred,nonViewStrict=no,boxable=deferred,boxableStrict=no
+P	H.p.array.T.arenaStorable	[2]T	T: ArenaStorable	isView=no,treeOnly=no,domainBound=deferred,arenaStorable=yes,mayContainStrongGc=no,needsDrop=no,send=no,sync=no,trivialCopy=yes,uniqueMove=no,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=yes,boxableStrict=yes
+P	H.p.opt.T.boxable	T?	T: Boxable	isView=no,treeOnly=deferred,domainBound=deferred,arenaStorable=no,mayContainStrongGc=deferred,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=no,boxableStrict=no
+P	H.p.plainE.T.uniqueMove	PlainE<T>	T: UniqueMove	isView=deferred,treeOnly=deferred,domainBound=deferred,arenaStorable=no,mayContainStrongGc=deferred,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=yes,sharedValue=no,nonView=deferred,nonViewStrict=no,boxable=deferred,boxableStrict=no
+P	H.p.prod.T_str.nonView	(T, str)	T: NonView	isView=yes,treeOnly=deferred,domainBound=deferred,arenaStorable=no,mayContainStrongGc=deferred,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=no,nonView=no,nonViewStrict=no,boxable=no,boxableStrict=no
+P	H.p.prod.T_U.sendSync_bare	(T, U)	T: Send + Sync, U	isView=deferred,treeOnly=deferred,domainBound=deferred,arenaStorable=no,mayContainStrongGc=deferred,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=no,nonView=deferred,nonViewStrict=no,boxable=deferred,boxableStrict=no
+P	H.p.vec.T.send	Vec<T>	T: Send	isView=no,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=yes,sync=no,trivialCopy=no,uniqueMove=yes,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=yes,boxableStrict=yes
+P	H.p.heap.T.boxableArena	heap T	T: Boxable + ArenaStorable	isView=no,treeOnly=no,domainBound=deferred,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=yes,sharedValue=no,nonView=yes,nonViewStrict=yes,boxable=no,boxableStrict=no
+P	H.p.gc.prod	gc (i64, String)		isView=no,treeOnly=no,domainBound=yes,arenaStorable=no,mayContainStrongGc=yes,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=yes,nonView=yes,nonViewStrict=yes,boxable=no,boxableStrict=no
+P	H.p.shared.rwlock.string	shared(rwlock) String		isView=no,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=yes,sync=yes,trivialCopy=no,uniqueMove=no,sharedValue=yes,nonView=yes,nonViewStrict=yes,boxable=no,boxableStrict=no
+P	H.p.sharedWeak.readonly.i64	shared(weak) i64		isView=no,treeOnly=no,domainBound=no,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=yes,sync=yes,trivialCopy=no,uniqueMove=no,sharedValue=yes,nonView=yes,nonViewStrict=yes,boxable=no,boxableStrict=no
+P	H.p.prod.fiber_i64	(Fiber, i64)		isView=yes,treeOnly=yes,domainBound=yes,arenaStorable=no,mayContainStrongGc=no,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=yes,sharedValue=no,nonView=no,nonViewStrict=no,boxable=no,boxableStrict=no
+P	H.p.opt.T.sv	T?	T: SharedValue	isView=no,treeOnly=deferred,domainBound=deferred,arenaStorable=no,mayContainStrongGc=deferred,needsDrop=yes,send=no,sync=no,trivialCopy=no,uniqueMove=no,sharedValue=yes,nonView=yes,nonViewStrict=yes,boxable=no,boxableStrict=no

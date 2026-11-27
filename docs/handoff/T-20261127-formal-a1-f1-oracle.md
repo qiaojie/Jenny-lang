@@ -117,3 +117,18 @@
   - `cd compiler && npm run typecheck`：0 错误；`node tools/formal_diff.ts`：`predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)`；`--no-formal-lags` 退出码 `1` 列出全部 10 条 `FM01`；`regress --only E42` `✅ 1.4s`；`regress --catalog` 309/309 一致；`regress --full --with-cli` **42/42 通过 + `E16x` 2545×6 差异 0**；
   - 3 刀撤回变异（含 `observed` 漂移共 4 组子变异）全部精准触发 `formal_diff.ts` 与 `E42` 退出码 `1`。
 - **详细日志：** [`docs/log/tasks/T-20261127-formal-a1-f1-oracle.md`](../log/tasks/T-20261127-formal-a1-f1-oracle.md)
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 时间：** `claude-acceptance`，2026-11-28；验收对象 `1146c963`（merge-base `fae5badc`）
+- **报告：** [`docs/tests/2026-11-27_formal_a1_f1_oracle_acceptance.md`](../tests/2026-11-27_formal_a1_f1_oracle_acceptance.md)；留出探针 `docs/tests/2026-11-27_formal_a1_f1_oracle_probes/`
+- **门禁（主控事实块）：** `regress --full --with-cli` 42/42（`E42` `predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)`）、`--catalog` 一致、`impact_scan` 预测外变化 0；未触及 `compiler/src`，免跑 fuzz
+- **Lean 侧（验收副本实测）：** `lake build` 21/21、0 warning；`jenny_proto` F0 17/17、F1 103/103、F2 29/29；`audit_axioms.lean` 185/185 只依赖标准公理；`--dump-f1-vectors` 与冻结向量逐字节一致
+- **对抗：** 撤回变异 7 刀（编译器谓词分支、Q1=A 的 `E0327` 发码点、向量篡改、已关闭台账 owner、`FM01` 关闭、删豁免、Lean `needsDrop3` 不健全化）全部精准变红；失败关闭边界探针 26 项全部符合；向量集之外 51 格（20 谓词 + 31 矩阵）Lean 模型与编译器零失配
+- **对 `df987bba` 的独立复核：** 四项同步方向正确，有三处漏同步（`F1-B1` `void` 的 ArenaStorable、`F1-B5` arena 复合视图码、`F1-B6` 实例化期 `E0305` 收口），本单均已修正并锁入向量；没有同义反复的空定理（详见报告 §5）
+- **修法性质：** Lean 定义修正、分极性定理、`formal_diff.ts` / `E42` 均为根本解决；`matrixExpectedDiags` 的 `dynOptCascade` 是设计卡已公开的手写形状表（12 格级联双码），列为告知
+- **台账：** 无新登记缺陷；`FM01` 状态轨迹补记实际 10 格；`FM01`、`G-45` 仍开放
+- **需留意（摘要）：** ① `FM01` 卡片正文写的是 8 格，实际 10 格；② 级联双码靠手写形状表、定理不覆盖；③ 谓词侧豁免没有 `observed` 冻结；④ E42 不检查 Lean 与冻结向量是否同步（归 A2）；⑤ `SatBound` 多带 `treeOnly = false` 前提；⑥ E42 冷启动 2.0～3.8 秒，超过 `< 1.5s` 预期值；⑦ `G-45` 待规范同步单
