@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-wave1-tail-mines.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-wave1-tail-mines
-- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：7e8d7b22
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：510fb922
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 1h44m（Agent 1h25m + 测试 18m31s）；消耗：agy 1.18M · claude 11.88M ($6.84)
 
 ## 状态迁移
@@ -24,6 +24,7 @@
 | 2026-11-27 22:13:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3f63932e |
 | 2026-11-27 22:17:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-wave1-tail-mines |
 | 2026-11-27 22:27:47 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS），终态已推送 orch/T-20261127-wave1-tail-mines |
+| 2026-11-28 00:23:47 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
