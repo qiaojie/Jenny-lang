@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261127-wave1-tail-mines | 完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605：本单 T-20261127-wave1 | 中 | 已处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
+| P02 | T-20261127-wave1-tail-mines | 验收线退回（含健全性缺陷 1 个，自主返工）：In ownership_checker, make `bind:<name>@<seq>` tokens par | 高 | 待处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -109,6 +110,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261127-wave1-tail-mines。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m7s
 - **相关产出**：提交 `3d151e64`
+
+#### 步骤 7：验收前自动对齐最新基准（零冲突）（2026-11-27 21:36:34 +09:00）
+
+- **做了什么**：最新基准 origin/develop（90396617）已无冲突并入任务分支（c3989f57）。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `c3989f57`
+
+#### 步骤 8：独立验收（REWORK）（2026-11-27 21:53:10 +09:00）
+
+- **做了什么**：Two of the three groups are fine: the check on calls through function values (D305+D299) and the discarded-position flag (D306) both passed the five-dimension holdout probes and every withdrawal mutation. The arena guard group (D304) fixes the original double free, but the checker change has a new hole. If a variable holding a guard is reassigned while a copy made through a function call is still alive, the arena can still be dropped, and the reference executor then reports a use-after-free. The pre-change code rejected this. Since this is a memory-safety defect the task introduced, I sent it back. The rework is clear: reassigning the guard's root variable must be rejected while views derived from it are alive, the same way ordinary local variables are already handled.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m26s · 测试耗时 6m8s · Token 6.20M（in 86 / out 57.1k / think 24.2k / cache 5.94M） · $3.94 · 46 轮
+- **相关产出**：提交 `6369ba69` · [docs/tests/2026-11-27_wave1_tail_mines_acceptance.md](../../../tests/2026-11-27_wave1_tail_mines_acceptance.md) · [docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/A_arena/a01_ret_local_guard.jn](../../../tests/2026-11-27_wave1_tail_mines_acceptance_probes/A_arena/a01_ret_local_guard.jn)（共 36 个探针文件） · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -116,9 +129,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 53m8s（Agent 50m1s + 测试 3m7s）
-- **累计 Token 与费用**：agy 942.3k · claude 1.41M ($1.29)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h9m（Agent 1h0m + 测试 9m15s）
+- **累计 Token 与费用**：agy 942.3k · claude 7.61M ($5.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
 - **需你留意的任务事项（共 5 项）**：
   - Q1 选 A 扩单同修 ownership_checker Arena 局部守卫跨块逃逸 UAF（p1/p2/p3 及 if is 模式绑定）与第 0 步核对补充 #2 的直入构造式/元组域锁（W { f: s.get()? }; drop a / (s.get()?, 1); drop a），patch_census 因此在 ownership_checker.ts 净增 S +2（全仓 R 净减 -2）。

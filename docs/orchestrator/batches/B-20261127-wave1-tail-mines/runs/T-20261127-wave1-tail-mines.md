@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-wave1-tail-mines.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-wave1-tail-mines
-- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：3d151e64
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 53m8s（Agent 50m1s + 测试 3m7s）；消耗：agy 942.3k · claude 1.41M ($1.29)
+- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：6369ba69
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h9m（Agent 1h0m + 测试 9m15s）；消耗：agy 942.3k · claude 7.61M ($5.23)
 
 ## 状态迁移
 
@@ -20,10 +20,15 @@
 | 2026-11-27 21:05:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-27 21:33:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d7ba7e24 |
 | 2026-11-27 21:36:32 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-wave1-tail-mines |
+| 2026-11-27 21:53:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 1 个，自主返工） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 41/41；catalog 一致
+- regress --full --with-cli：41/41
+- patch_census：| 合计 | 54（+2） | 22 | 7 | 285（-2） | 112 | 38 | 9 |
+- impact_scan：可比 5915 个，预测外 0 处
+- fuzz：种子 719674001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
