@@ -65,6 +65,12 @@
       "task_id": "T-20261126-g41-literal-natural-type",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-27T03:21:10.912Z"
+    },
+    {
+      "seed": 311762010,
+      "task_id": "T-20261126-g41-literal-natural-type",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-27T03:59:19.861Z"
     }
   ]
 }
