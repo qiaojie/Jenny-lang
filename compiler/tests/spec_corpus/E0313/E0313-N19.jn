@@ -1,0 +1,9 @@
+// case: E0313-N19
+// spec: core/01 §1.1 第 ⑩ 条、§1.4（G-41 Q4 S3 / H13 s3a）：无期望位置的 if 壳合流为 (i64, i64) 后，字面量元组臂中浮点分量 2.5 进入 i64 报 E0313
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(c: bool, t: (i64, i64)) -> i64 {
+  return (if c { t } else { (2.5, 2) }).p0
+}

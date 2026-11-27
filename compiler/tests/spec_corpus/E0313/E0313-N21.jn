@@ -1,0 +1,9 @@
+// case: E0313-N21
+// spec: core/01 §1.1 第 ⑩ 条、§1.4（G-41 Q4 S3 / H13 s3d）：无期望位置的 if 壳合流为 (u8, u8) 后，字面量元组臂中超界整数 300 进入 u8 报 E0313
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(c: bool, t: (u8, u8)) -> bool {
+  return (if c { t } else { (300, 2) }).p0 == 1
+}

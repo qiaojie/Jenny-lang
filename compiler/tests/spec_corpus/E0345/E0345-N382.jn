@@ -1,0 +1,9 @@
+// case: E0345-N382
+// spec: core/01 §1.1 第 ⑩ 条、§1.4（G-41 Q4 S3 / H13 s3b）：无期望位置的 if 壳合流为 (i64, bool) 后，字面量元组臂中整数分量 2 进入 bool 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(c: bool, t: (i64, bool)) -> bool {
+  return (if c { t } else { (1, 2) }).p1
+}

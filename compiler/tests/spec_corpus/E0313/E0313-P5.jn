@@ -1,0 +1,36 @@
+// case: E0313-P5
+// spec: core/01 §1.1 第 ⑩ 条、§1.4（G-41 Q4 S3 / H13 对照正例）：无期望位置的 if / match / catch 壳按合流容器类型下推校验合法字面量容器臂，范围与族均相容时零诊断且运行值精确
+// expect: -
+// mode: run
+// milestone: M5
+
+fn mk_pair(fail: bool) -> (i64, bool) ! i64 {
+  if fail { raise 1 }
+  return (10, true)
+}
+
+fn mk_arr(fail: bool) -> [2]u8 ! i64 {
+  if fail { raise 1 }
+  return [10, 20]
+}
+
+fn good() {
+  val t1: (i64, i64) = (10, 20)
+  val t2: (i64, bool) = (10, true)
+  val a1: [2]u8 = [10, 20]
+  val t3: (u8, u8) = (10, 20)
+  val n1: ([2]u8, bool) = ([1, 2], true)
+
+  assert((if false { t1 } else { (2, 3) }).p0 == 2)
+  assert((if true { t1 } else { (2, 3) }).p0 == 10)
+  assert((if false { (4, 5) } else { t1 }).p0 == 10)
+  assert((if true { (4, 5) } else { t1 }).p0 == 4)
+  assert((if false { t2 } else { (1, false) }).p1 == false)
+  assert((if false { a1 } else { [200, 2] })[0] == 200)
+  assert((if false { t3 } else { (1, 2) }).p0 == 1)
+  assert((match false { true -> { t1 } false -> { (7, 8) } }).p0 == 7)
+  assert((if false { n1 } else { ([250, 5], false) }).p0[0] == 250)
+  assert((mk_pair(true) catch { (9, false) }).p1 == false)
+  assert((mk_pair(false) catch { (9, false) }).p0 == 10)
+  assert((mk_arr(true) catch [255, 1])[0] == 255)
+}

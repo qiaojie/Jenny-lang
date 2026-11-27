@@ -82,6 +82,7 @@ import {
   siteOf,
   lastSeg,
   I64,
+  isNeverTy,
 } from "./type_utils.ts";
 import { assocTraitLookup } from "./decl_index.ts";
 import {
@@ -1808,41 +1809,47 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
     if (st0 === null && !literalOnly(sh.scrutinee)) reportUnprovable(dc, null, sh.scrutinee, env, "match 被匹配值");
     st = st0 ?? OPAQUE;
   }
-  if (!unified && expected === null && (sh.form === "if" || sh.form === "match") && sh.arms.length > 1 && sh.arms.every((a) => a.kind !== "missing") && resolveExprTypeFlex(dc, e, env, { allowFallback: true }) === null && !errReportedAt(dc, e.span)) {
-    // Q3 失败关闭（S2 / S1 无期望值壳）：全部非发散臂均为值表达式且各自可定型但合并失败时，在此报 E0345
-    const armRes: FlexType[] = [];
-    let allVal = true;
-    for (const a of sh.arms) {
-      if (a.kind !== "block" && a.kind !== "expr") { allVal = false; break; }
-      const aenv = new Map(env);
-      if (a.scope.kind === "cond") bindCond(dc, a.scope.cond, aenv);
-      else if (a.scope.kind === "pattern") bindPattern(dc, a.scope.pattern, st, aenv);
-      const uenv = a.scope.kind === "outer" ? env : aenv;
-      if (a.kind === "block") {
-        if (a.block.tail !== null) {
-          const r = resolveExprTypeFlex(dc, a.block.tail, uenv, { allowFallback: true });
+  if (!unified && expected === null && (sh.form === "if" || sh.form === "match")) {
+    const merged = resolveExprTypeFlex(dc, e, env, { allowFallback: true });
+    if (merged !== null && !isNeverTy(merged.ty) && !voidOk(merged.ty)) {
+      // Q4（S3 根治）：壳已合流出非 void/never 类型时，即使外壳处于无期望位置（如字段访问/下标目标），各值臂也按合流类型下推 checkNode 校验
+      armWant = merged.ty;
+    } else if (merged === null && sh.arms.length > 1 && sh.arms.every((a) => a.kind !== "missing") && !errReportedAt(dc, e.span)) {
+      // Q3 失败关闭（S2 / S1 无期望值壳）：全部非发散臂均为值表达式且各自可定型但合并失败时，在此报 E0345
+      const armRes: FlexType[] = [];
+      let allVal = true;
+      for (const a of sh.arms) {
+        if (a.kind !== "block" && a.kind !== "expr") { allVal = false; break; }
+        const aenv = new Map(env);
+        if (a.scope.kind === "cond") bindCond(dc, a.scope.cond, aenv);
+        else if (a.scope.kind === "pattern") bindPattern(dc, a.scope.pattern, st, aenv);
+        const uenv = a.scope.kind === "outer" ? env : aenv;
+        if (a.kind === "block") {
+          if (a.block.tail !== null) {
+            const r = resolveExprTypeFlex(dc, a.block.tail, uenv, { allowFallback: true });
+            if (r === null) { allVal = false; break; }
+            armRes.push(r);
+          } else if (!blockDiverges(dc, a.block, uenv)) {
+            allVal = false;
+            break;
+          }
+        } else {
+          const r = resolveExprTypeFlex(dc, a.expr, uenv, { allowFallback: true });
           if (r === null) { allVal = false; break; }
           armRes.push(r);
-        } else if (!blockDiverges(dc, a.block, uenv)) {
-          allVal = false;
-          break;
         }
-      } else {
-        const r = resolveExprTypeFlex(dc, a.expr, uenv, { allowFallback: true });
-        if (r === null) { allVal = false; break; }
-        armRes.push(r);
       }
-    }
-    if (allVal && armRes.length > 1) {
-      let acc = armRes[0]!;
-      for (let i = 1; i < armRes.length; i++) {
-        const cur = armRes[i]!;
-        const j = joinFlexFallbackTy(dc, acc, cur);
-        if (j === null) {
-          diag(dc, E0345, `${sh.form} 分支类型不兼容：\`${showType(dc, acc.ty)}\` 与 \`${showType(dc, cur.ty)}\` 没有公共类型`, e.span);
-          break;
+      if (allVal && armRes.length > 1) {
+        let acc = armRes[0]!;
+        for (let i = 1; i < armRes.length; i++) {
+          const cur = armRes[i]!;
+          const j = joinFlexFallbackTy(dc, acc, cur);
+          if (j === null) {
+            diag(dc, E0345, `${sh.form} 分支类型不兼容：\`${showType(dc, acc.ty)}\` 与 \`${showType(dc, cur.ty)}\` 没有公共类型`, e.span);
+            break;
+          }
+          acc = j;
         }
-        acc = j;
       }
     }
   }
@@ -1857,8 +1864,16 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
       if (unified) unwrapCompat(dc, a.expr, sh.form, want!, env, where!);
       if (sh.form === "catch") {
         checkRules(dc, a.expr, expected, env);
-        // S5e（覆盖不变式）：值被丢弃的 catch（语句位）——被检式按值被丢弃的位置定型
-        if (expected === null && !probing()) commitDiscardedTy(dc, a.expr, env);
+        if (expected === null) {
+          // Q4（S3 同源）：非语句位（值被使用）的无期望 catch 壳按被检式成功类型校验恢复臂；语句位（值被丢弃）允许 void 恢复块
+          if (where !== "表达式语句") {
+            const lt = expandTypeAlias(dc, synth(dc, a.expr, env));
+            const okTy = lt?.kind === "TypeResult" ? lt.ok : lt?.kind === "TypeNullable" ? lt.inner : lt;
+            if (okTy !== null && okTy !== undefined && !isNeverTy(okTy) && !voidOk(okTy)) armWant = okTy;
+          }
+          // S5e（覆盖不变式）：值被丢弃的 catch（语句位）——被检式按值被丢弃的位置定型
+          if (!probing()) commitDiscardedTy(dc, a.expr, env);
+        }
       } else {
         // S2.1b-3 复验：`a ?? b` 的左位是「可空的 want」、右位是 want——左操作数不能直接吃 want（`null ?? p` 合法）
         const lt = synth(dc, a.expr, env);
@@ -1905,13 +1920,17 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
       } else checkNode(dc, a.expr, want, useEnv, where!);
       continue;
     }
-    if (!unified && armWant !== null && armWant !== OPAQUE && !voidOk(armWant) && (sh.form === "if" || sh.form === "match")) {
-      // Q3 失败关闭（S1）：非 unified 路径（如比较/算术/容器内壳）有明确非 void 期望类型时，对值臂同步跑 checkNode 校验兼容
+    if (!unified && armWant !== null && armWant !== OPAQUE && !voidOk(armWant) && (sh.form === "if" || sh.form === "match" || sh.form === "catch")) {
+      // Q3 / Q4 失败关闭（S1 / S3）：非 unified 路径有明确非 void 合流/期望类型时，对值臂同步跑 checkNode 校验兼容与字面量范围
       if (a.kind === "block") {
         for (const st of a.block.stmts) stmtCheck(dc, st, useEnv);
-        if (a.block.tail !== null) checkNode(dc, a.block.tail, armWant, useEnv, `${sh.form} 分支`);
+        if (a.block.tail !== null) {
+          checkNode(dc, a.block.tail, armWant, useEnv, `${sh.form} 分支`);
+          if (expected === null && !probing()) warnDiscardedDeref(dc, a.block.tail);
+        }
       } else {
         checkNode(dc, a.expr, armWant, useEnv, `${sh.form} 分支`);
+        if (expected === null && !probing()) warnDiscardedDeref(dc, a.expr);
       }
       continue;
     }
