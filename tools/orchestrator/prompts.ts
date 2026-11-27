@@ -7,6 +7,7 @@
 
 import type { TaskSpec } from "./types.ts";
 import { renderAcceptWriteRules } from "./accept_rules.ts";
+import { batchSeedRange } from "./seed_range.ts";
 
 export interface PromptCtx {
   batchId: string;
@@ -67,9 +68,23 @@ function acceptWorktreeNote(c: PromptCtx, o: { workDir: string; accBranch: strin
     "验收线可写范围（pre-commit 钩子与编排器收单都按这份规则检查，越界的提交会被当场拒绝；收单时仍不合规会续接本会话要求你追加修正提交，再不合规则整单熔断交用户）：",
     renderAcceptWriteRules(c.handoffPath),
     "编排模式下，docs/rules/acceptance_sop.md §2.1（导出待验与基线副本）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑。",
-    "审阅改动可直接用 `diff -ru <baseDir>/compiler/src ./compiler/src` 等命令对照只读基线副本；做 §4 撤回变异或批量跑探针时，在 /tmp 建临时副本操作（复制整个验收 worktree，只排除 docs/、.git 与 node_modules 软链——compiler/ 依赖 library/ 等同级目录，只复制 compiler/ 会让 spec_corpus 误报；再把 compiler/node_modules 软链进临时副本，测完删除临时目录；单个变异可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 加速定位），不要在验收 worktree 里改 compiler/。",
+    "审阅改动可直接用 `diff -ru <baseDir>/compiler/src ./compiler/src` 等命令对照只读基线副本；做 §4 撤回变异或批量跑探针时，在 /tmp 建临时副本操作（复制整个验收 worktree，只排除 .git 与 node_modules 软链，保留 docs/——spec_corpus 与 regress 的 E28、E32、E33、E36 要读 docs/design/ 规范与 docs/tests/ 探针，去掉 docs/ 会 ENOENT；compiler/ 依赖 library/ 等同级目录，只复制 compiler/ 会让 spec_corpus 误报；再把 compiler/node_modules 软链进临时副本，测完删除临时目录；单个变异可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 加速定位），不要在验收 worktree 里改 compiler/。",
   ].join("\n");
 }
+
+/** 本批次 fuzz 号段与登记表格式：号段数字由 batchSeedRange 算出直接写进提示词，实施方不必反查 store.ts（T-20261127-orch-prompt-friction） */
+function seedRangeNote(c: PromptCtx): string {
+  const [lo, hi] = batchSeedRange(c.batchId);
+  return "本批次 fuzz 号段为 [" + lo + ", " + hi + ")（store.ts batchSeedRange 按批次 ID 算出，同批恒定），从 " + lo + " 起顺序取第一个未用的号，不许越段；" +
+    "取号前与全局 docs/tests/fuzz_seeds.json 的 historical_used_seeds、allocations 以及本批次表已有 allocations 去重。" +
+    "本批次登记表格式：{\"schema_version\": 1, \"batch_id\": \"" + c.batchId + "\", \"seed_range\": [" + lo + ", " + hi + "], \"allocations\": [{\"seed\": <号>, \"task_id\": \"" + c.task.id + "\", \"phase\": \"IMPLEMENTING\", \"allocated_at\": \"<ISO 8601 时间>\"}]}；" +
+    "表不存在时按此格式新建，已存在时只往 allocations 末尾追加；";
+}
+
+/** 返工轮铁律 5 刹车（AGENTS.md §3 铁律 5、implementation_sop.md §4 第 4 条；T-20261127-orch-prompt-friction） */
+const REWORK_BRAKE = (c: PromptCtx): string =>
+  "铁律 5 刹车（AGENTS.md §3 铁律 5、docs/rules/implementation_sop.md §4 第 4 条）：本轮返工的问题与此前任一轮属同一根因类、同类问题连续两轮复发，或上一轮修复引入了新缺陷（修一破一）时，立即停止改代码，不得继续打补丁；" +
+  "在任务日志 " + c.logPath + " 写出完整真值表 / 结构方案（结构方案按 implementation_sop.md §4.1 第 7 条与 §4.2 结构设计卡），提交后返回 verdict = \"NEED_HUMAN\"（gate_type REWORK_LIMIT）并附完整 human_gate，等用户确认后再动手。";
 
 const head = (c: PromptCtx, role: string): string =>
   ["你是 " + c.agentId + "（" + role + "），正在执行编排批次 " + c.batchId + " 里的任务 " + c.task.id + "：" + c.task.title + "。",
@@ -102,7 +117,7 @@ export function promptStep0Impl(c: PromptCtx): string {
     "3b. 设计卡必须有“## 待裁定项”一节：列出需要用户拍板的规范口径、范围取舍，以及交接单要求开跑前由用户确认、但交接单里还没有记录确认结果的事项；没有就写“无”；",
     "3c. 若在导出副本上做过原型或探针实测，把探针源文件提交到 docs/tests/<日期>_<任务短名>_step0/，并在设计卡里写原型改动摘要（改了哪些文件、函数，各自改什么），供核对线复核；原型代码本身不提交；",
     "4. 减少不必要停单与连带修复分流（见 docs/rules/implementation_sop.md §4.3）：扫描中发现基线既有的小问题时，若同时满足【同触点（同文件/同入口）、规范明文（零待裁定）、小改动（约 ≤ 30 行 + 2～3 条正反例）、边界可控（可写进 impact-predict 与 FC 清单）】4 项门槛，可在设计卡“改什么”单列为连带修复项一并纳入，不必为此发 NEED_HUMAN 停单；不满足门槛且属不同根因的既有问题，直接登记台账（新增 D/T/G 编号统一先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁凭本地最大号手编防撞号）、在设计卡“不改什么”和回执 unexpected_notes 中写明后继续提交（仅在是否同根因存疑、超出 4 项门槛需扩大范围、规范未决或出现预期外误拒时停下问用户）；",
-    "4b. 若交接单要求实施方自跑新种子 fuzz，编排模式下须从本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json 的号段顺序取未用种子并规划追加进该表 allocations（phase: \"IMPLEMENTING\"），严禁修改全局 docs/tests/fuzz_seeds.json（避免并行批次合并冲突与主控撞号）；",
+    "4b. 若交接单要求实施方自跑新种子 fuzz，编排模式下须从本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json 的号段顺序取未用种子并规划追加进该表 allocations（phase: \"IMPLEMENTING\"），严禁修改全局 docs/tests/fuzz_seeds.json（避免并行批次合并冲突与主控撞号）；" + seedRangeNote(c),
     "5. 提交（含任务日志）。", notes(c), RECEIPT,
   ].join("\n");
 }
@@ -128,12 +143,14 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
   return [
     head(c, o.rework ? "实施线，返工" : "实施线，编码"), "", COMMON_RULES, "",
     o.rework ? "这是返工轮：先处理下面的返工清单，再按原交接单收尾。若返工清单或主控 fuzz 报告的问题根因清晰且属本单范围可修，直接修复并自检提交；若排查后确认属规范空白/矛盾、既有缺陷或需改动架构，不要硬打补丁，直接返回 NEED_HUMAN 并附完整 human_gate 交用户裁定。" : "按交接单实现，流程 plan → log → tests：先写用例跑红，再实现。",
+    ...(o.rework ? [REWORK_BRAKE(c)] : []),
+    "改动涉及控制流壳或类型推导（如字面量定型、期望类型下推）时，按 docs/rules/implementation_sop.md §5 G2 ④ 的控制流壳正交核查清单逐格核对并落成矩阵或语料，不只测出问题的那一格。",
     "收尾必做：",
     "1. 任务日志 " + c.logPath + " 写全（做了什么、提交、验证、没做 / 交接；日志只写提交态实测数字）；新增反例语料一个分支一个文件（spec_corpus 按文件比较诊断码集合，合写会让撤回变异查不出漏测）；代码注释引用设计卡条款号写成“设计卡 R3”，不要写裸 R3（patch_census 会把裸 R<数字> 计为轮次补丁标记）；",
     "2. 在交接单 " + c.handoffPath + " 末尾追加“" + (o.rework ? "## 完成情况汇总（返工）" : "## 完成情况汇总") + "”，状态只写到“🔎 自检通过，待独立验收”；",
     "3. 交接单点名了台账编号时更新对应台账（卡片式台账如 compiler.md：在总览表更新短状态/排期，并在详情卡片的“- **状态轨迹**：”末尾追加新子项，不删改既有轨迹；表格台账：状态列只追加；新增 D/T/G 条目须先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁手编防撞号；返工拆语料时可同步更新本单新增条目的用例说明），否则在任务日志里写“无需更新台账”；",
     "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；默认只改状态、不改提案正文；仅当交接单或用户决策明确要求在指定条款补充修订/更正注记时，在对应位置追加注记并保留原拍板原句；",
-    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full / --with-cli，除非改动触及 state_reset.ts / spec_corpus.ts / regress.ts / state_scan/guard.ts 或新增模块级可变状态等例外），确认通过再提交；若本单自跑新种子 fuzz，种子须取自并追加登记到本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json（phase: \"IMPLEMENTING\"），不得改写全局 docs/tests/fuzz_seeds.json；",
+    "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full / --with-cli，除非改动触及 state_reset.ts / spec_corpus.ts / regress.ts / state_scan/guard.ts 或新增模块级可变状态等例外），确认通过再提交；若本单自跑新种子 fuzz，种子须取自并追加登记到本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json（phase: \"IMPLEMENTING\"），不得改写全局 docs/tests/fuzz_seeds.json；" + seedRangeNote(c),
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
   ].join("\n");
 }
@@ -152,10 +169,11 @@ export function promptAcceptMergeConflict(
     "本步只做合并解冲突（先不写验收报告、不写验收结论；解完合并提交后，主控会在合并后的提交上实测 regress --full --with-cli / --catalog / patch_census / impact_scan / fuzz，再续接本会话由你完成正式独立验收）：",
     "1. 在当前目录执行 `git merge --no-ff " + o.mergeTarget + "`（不要 rebase、不要 reset、不要 push，不要碰主工作区）；",
     "2. 逐个解决上述全部冲突：",
-    "   - 生成物（`*.gen.ts`、`GRAMMAR_CHECKLIST.md`、`next/10_builtins_registry.md` 等）按真值源重跑对应 `*-sync` 生成，禁止手改；",
+    "   - 生成物（`*.gen.ts`、`GRAMMAR_CHECKLIST.md`、`next/10_builtins_registry.md` 等）按真值源重跑对应 `*-sync` 生成，禁止手改；带冲突标记的文件会让 `*-sync` 直接 SyntaxError，所以先清冲突标记（生成物用 `git checkout --theirs <生成物>` 取基准版本，或手工删掉 <<<<<<< / ======= / >>>>>>> 标记段；真值源本身冲突时先按代码冲突规则合好真值源），再重跑对应 `*-sync` 并 git add 生成结果，不要带着冲突标记直接跑；",
+    "   - 本批次 `plan.md`（docs/orchestrator/batches/" + c.batchId + "/plan.md）冲突：保留双方任务行的并集即可，ORCH 锚点块（<!-- ORCH:BEGIN:… --> … <!-- ORCH:END:… -->）之内由编排器 plan_sync 重写，不必逐字调和；",
     "   - 台账/语料/种子编号撞号时，保留基准条目并把本单新增条目顺延或用 `node tools/ledger_seq.ts alloc` 领新号；",
     "   - 代码或规范冲突时，合并保留双方语义；若存在无法自行取舍的规范矛盾或实质范围冲突，执行 `git merge --abort` 保持工作树干净并返回 `verdict = \"NEED_HUMAN\"` + 完整 `human_gate` 交用户裁定；",
-    "3. 解完后运行相关 `*-check` 与类型检查 / 关键测试确认无破坏，将所有解冲突结果提交为**唯一一笔 Merge commit**（pre-commit 钩子已对本笔授权合并放行文件范围，但仍拦截禁改路径、密钥、真值源漂移与 tools 类型错误；提交主题写 `[" + c.agentId + "] Merge " + o.baseRef + " into " + c.branch + "` 或以 `Merge ` 开头，带 `Agent:` / `Task:` 尾标）；",
+    "3. 解完后运行相关 `*-check` 与类型检查 / 关键测试确认无破坏（冲突涉及 tools/ 时，类型检查用 `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`——worktree 里 tools/ 没有自己的 node_modules，只能借 compiler/node_modules 的 tsc），将所有解冲突结果提交为**唯一一笔 Merge commit**（pre-commit 钩子已对本笔授权合并放行文件范围，但仍拦截禁改路径、密钥、真值源漂移与 tools 类型错误；提交主题写 `[" + c.agentId + "] Merge " + o.baseRef + " into " + c.branch + "` 或以 `Merge ` 开头，带 `Agent:` / `Task:` 尾标）；",
     "4. 提交后确认工作树干净，返回 `verdict = \"PASS\"`，`commit` 填该 Merge commit 短哈希，在 `summary` 与 `human_note` 简述每个冲突文件的取舍（主控会传入正式验收步，供你在验收报告单列 `## 合并解冲突清单`）。",
     notes(c), RECEIPT,
   ].join("\n");
