@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261127-wave1-tail-mines | 完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605：本单 T-20261127-wave1 | 中 | 已处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
-| P02 | T-20261127-wave1-tail-mines | 验收线退回（含健全性缺陷 1 个，自主返工）：In ownership_checker, make `bind:<name>@<seq>` tokens par | 高 | 待处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
+| P02 | T-20261127-wave1-tail-mines | 验收线退回（含健全性缺陷 1 个，自主返工）：In ownership_checker, make `bind:<name>@<seq>` tokens par | 高 | 已处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -128,6 +128,12 @@
 - **做了什么**：已按首轮验收退回清单把 D304 守卫根覆写漏洞和两条失效的域锁递归全部根治：现在把局部 Arena 守卫宿主接进了既有的根冻结检查，只要还有派生视图存活就禁止覆写、整变量可变借出或销毁该守卫变量（彻底堵住 b01/b05/b09/b11 的 UAF 与提前释锁，同时不影响无派生时的 a06 和单元素写入 a10），并修通了分支与空值合并下的切片域锁且不误伤单对象复制位。返工后 25 条验收留出探针全部符合预期、全量回归 41/41 通过、新种子 fuzz（719674002）零健全性缺陷、新增撤回变异全部转红，preflight 8/8 通过，可进入复核验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m43s · 测试耗时 0s · Token 242.7k（in 188.3k / out 54.3k / think 28.2k / cache 10.77M） · 4 轮
 - **相关产出**：提交 `3f63932e` · [docs/log/tasks/T-20261127-wave1-tail-mines.md](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
+
+#### 步骤 10：主控预检与全量回归（2026-11-27 22:17:05 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261127-wave1-tail-mines。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m7s
+- **相关产出**：提交 `915eee66`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -135,8 +141,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h30m（Agent 1h21m + 测试 9m15s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h33m（Agent 1h21m + 测试 12m23s）
 - **累计 Token 与费用**：agy 1.18M · claude 7.61M ($5.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
 - **需你留意的任务事项（共 7 项）**：
