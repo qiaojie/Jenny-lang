@@ -1,0 +1,22 @@
+struct W { f: []i64 }
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn drv() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(128)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 7)
+  val m: []i64 = s.get_mut()?
+  var out: []i64 = m
+  var acc: i64 = 0
+  var i: i64 = 0
+  while i < 3 {
+    val v: []i64 = m
+    val w: W = W { f: v }
+    val t: (W, i64) = (w, 1)
+    acc = acc + t.p0.f[0]
+    bump(mut m[0])
+    out = m
+    i = i + 1
+  }
+  assert(acc == 7 + 8 + 9 && out[0] == 10)
+  return acc
+}

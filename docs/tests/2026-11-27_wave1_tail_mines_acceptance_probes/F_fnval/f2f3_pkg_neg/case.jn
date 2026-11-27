@@ -1,0 +1,38 @@
+module case
+import lib
+import lib.{mk, mkn, H, G, NF, HF}
+type HH = H
+type GG = G
+type HF2 = HF
+
+fn d2a() -> i64 { return mk(1)() }
+fn d2b() -> i64 { return mk(1)(1, 2) }
+fn d2c() -> i64 { return mkn(1)(4) }
+fn d2d(h: HH) -> i64 { return h.f(4) }
+fn d2e(f: NF) -> i64 { return f(4) }
+fn d2f(a: [1]HF2) -> i64 { return a[0]() }
+fn d2g(g: GG) -> i64 { return g.f(1, 2) }
+fn d3a() -> i64 { return lib.mk(1)() }
+fn d3b() -> i64 { return lib.mkn(1)(4) }
+fn d3c(h: lib.H) -> i64 { return h.f(4) }
+fn d3d(f: lib.NF) -> i64 { return f(4) }
+fn d3e(g: lib.G) -> i64 { return g.f(true) }
+fn d3f(h: lib.H) -> void { h.f(4) }
+fn ok2(h: HH, f: NF, g: GG) -> i64 {
+  var acc: i64 = mk(1)(1) + lib.mk(2)(1) + g.f(1)
+  if h.f != null { acc = acc + h.f(4) }
+  if f != null { acc = acc + f(4) }
+  val q: heap? fn(i64) -> i64 = lib.mkn(3)
+  acc = acc + match q { some(z) -> z(1) null -> 0 }
+  return acc
+}
+fn s2a(c: bool) -> void {
+  if c { lib.ia() } else { lib.sb() }
+}
+fn s2b(c: bool) -> void {
+  if c { if !c { lib.ia() } else { lib.sb() } } else { mk(1) }
+}
+fn s2n(c: bool) -> i64 {
+  val v: i64 = if c { if !c { lib.ia() } else { lib.sb() } } else { 2 }
+  return v
+}

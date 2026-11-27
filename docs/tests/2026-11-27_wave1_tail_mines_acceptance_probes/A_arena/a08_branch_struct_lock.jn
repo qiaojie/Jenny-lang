@@ -1,0 +1,9 @@
+struct W { f: []i64 }
+fn drv(c: bool) -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(128)
+  val base: [2]i64 = [42, 43]
+  val s: arena []i64 = a.alloc_slice(base.as_slice())
+  val v: W = if c { W { f: s.get()? } } else { W { f: base.as_slice() } }
+  drop a
+  return v.f[0]
+}

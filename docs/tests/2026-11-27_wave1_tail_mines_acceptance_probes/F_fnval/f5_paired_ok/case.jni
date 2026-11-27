@@ -1,0 +1,17 @@
+```jenny_decl
+module case
+
+pub struct H {
+  pub f: heap? fn(i64) -> i64
+  pub g: heap fn(i64) -> i64
+}
+impl H {
+  pub fn get_f(self) -> heap fn(i64) -> i64
+  pub fn raw(self) -> i64
+  pub fn raw2(self) -> i64
+  pub fn ok(self) -> i64
+  pub fn tailv(self, c: bool) -> void
+}
+pub fn mk(k: i64) -> heap fn(i64) -> i64
+pub fn drv() -> i64
+```

@@ -1,0 +1,43 @@
+fn mk(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+fn mkn(k: i64) -> heap? fn(i64) -> i64 {
+  if k > 0 { return mk(k) }
+  return null
+}
+struct H { f: heap? fn(i64) -> i64 }
+impl H {
+  fn get_f(self) -> heap fn(i64) -> i64 { return mk(1) }
+  fn get_n(self) -> heap? fn(i64) -> i64 { return mkn(1) }
+  fn raw(self) -> i64 { return self.f(4) }
+  fn ok(self) -> i64 {
+    if self.f != null { return self.f(4) }
+    return 0
+  }
+}
+fn c1(h: H) -> i64 { return h.get_n()(4) }
+fn c2(h: H) -> i64 { return mkn(1)(4) }
+fn c3(h: H) -> i64 { return h.get_f()(true) }
+fn c4(h: H) -> i64 { return (h.f)(4) }
+fn c5(a: [2]heap? fn(i64) -> i64) -> i64 { return a[0](4) }
+fn c6(t: (heap? fn(i64) -> i64, i64)) -> i64 { return t.p0(4) }
+fn c7(f0: heap? fn(i64) -> i64) -> i64 {
+  var f: heap? fn(i64) -> i64 = f0
+  if f != null {
+    f = null
+    return f(4)
+  }
+  return 0
+}
+fn c8(x0: String?) -> isize {
+  var x: String? = x0
+  if x != null {
+    x = null
+    return x.len()
+  }
+  return 0
+}
+fn c9(f: heap? fn(i64) -> i64) -> i64 {
+  val g: heap fn(i64) -> i64 = f ?? mk(7)
+  return g(1) + (f ?? mk(8))(1)
+}

@@ -1,0 +1,24 @@
+module case
+
+impl H {
+  pub fn get_f(self) -> heap fn(i64) -> i64 { return mk(1) }
+  pub fn raw(self) -> i64 { return 0 }
+  pub fn raw2(self) -> i64 { return 0 }
+  pub fn ok(self) -> i64 {
+    var acc: i64 = self.get_f()(1) + self.g(1)
+    if self.f != null { acc = acc + self.f(4) }
+    val clo: heap fn(i64) -> i64 = new heap fn[copy acc](x: i64) -> i64 { return x + acc }
+    return acc + clo(1)
+  }
+  pub fn tailv(self, c: bool) -> void {
+    if c { if !c { self.g(1) } else { String.from_str("x") } } else { true }
+  }
+}
+pub fn mk(k: i64) -> heap fn(i64) -> i64 {
+  return new heap fn[copy k](x: i64) -> i64 { return x + k }
+}
+pub fn drv() -> i64 {
+  val h: H = H { f: mk(10), g: mk(20) }
+  h.tailv(true)
+  return h.ok()
+}

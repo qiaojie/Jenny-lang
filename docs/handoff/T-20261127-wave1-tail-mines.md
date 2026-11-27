@@ -158,3 +158,14 @@
   - 撤回变异：**6 / 6 全部转红**（`M1a` `DOUBLE_DROP`、`M1b` 归零、`M2a` 归零、`M2b` 归零、`M3a` 正例误报 `E0345`、`M3b` 归零）；
   - 台账 `docs/ledger/compiler.md`：`D299`、`D304`、`D305`、`D306` 总览表更新为“待验收”，卡片状态轨迹末尾追加 `→ **已修，待独立验收**`。
 - **详细记录：** 见任务日志 [`docs/log/tasks/T-20261127-wave1-tail-mines.md`](../log/tasks/T-20261127-wave1-tail-mines.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** claude-acceptance，2026-11-27；验收对象 `c3989f57`；报告 [`2026-11-27_wave1_tail_mines_acceptance.md`](../tests/2026-11-27_wave1_tail_mines_acceptance.md)，留出探针 [`2026-11-27_wave1_tail_mines_acceptance_probes/`](../tests/2026-11-27_wave1_tail_mines_acceptance_probes/)。
+- **门禁（主控实测）：** `regress --full --with-cli` 41 / 41，`--catalog` 一致，`patch_census` `S +2` / `R -2`，`impact_scan` 预测外 0，fuzz 种子 `719674001` 健全性缺陷 0 / 0。
+- **合格：** `D305` + `D299`（唯一入口 `resolveCalleeFnValue`）、`D306`（`discarded` 标志下传）五维探针与撤回变异全部符合，修法为根本解决；`D304` 运行期 `Runtime.copy` 候选 (a) 消除全族 `DOUBLE_DROP`。
+- **退回原因（本单引入的健全性缺陷 1 个）：** `ownership_checker` 在守卫宿主 `var` 重赋值时清掉域锁，而覆写守卫根时又不检查派生绑定是否存活；经函数调用派生的副本（`val v = id(out)`）存活时 `out = …; drop a` 被放行，`jrt` 报 `[UAF]`（探针 `b09`、`b11`；基线报 `E0202`）。同根还导致 `b01` / `b05` 覆写守卫根后 KR 与读侧表提前注销。另：声称补齐的 `branch` / `coalesce` 域锁传播实测未生效（`a08`、`a12`）。
+- **必改：** 见报告 §6（接上 `bind:` 令牌的根覆写冻结报 `E0202`，不得只靠“重赋值不清锁”收口；补 `b09` / `b05` 反例、`a06` 正例与撤回变异；处理 `a08` / `a12`）。

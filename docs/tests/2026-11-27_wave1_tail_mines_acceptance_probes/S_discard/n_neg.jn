@@ -1,0 +1,27 @@
+fn ia() -> i64 { return 1 }
+fn sb() -> String { return String.from_str("s") }
+fn ni() -> i64? { return null }
+fn eat(x: i64) -> void {}
+fn n01_binop_operand(c: bool) -> void {
+  (if c { ia() } else { sb() }) == 1
+}
+fn n02_coalesce_val() -> i64 {
+  val y: i64 = ni() ?? true
+  return y
+}
+fn n03_arg_in_discarded(c: bool, d: bool) -> void {
+  if d { eat(if c { ia() } else { sb() }) } else { ia() }
+}
+fn n04_while_cond(c: bool) -> void {
+  while (if c { true } else { 1 }) { ia() }
+}
+fn n05_val_nested(c: bool, d: bool) -> i64 {
+  val v: i64 = if c { if d { ia() } else { sb() } } else { 2 }
+  return v
+}
+fn n06_ret_noexp(c: bool) -> isize {
+  return (if c { sb() } else { ia() }).len()
+}
+fn n07_field_target_in_discard(c: bool, d: bool) -> void {
+  if d { (if c { sb() } else { ia() }).len() } else { ia() }
+}
