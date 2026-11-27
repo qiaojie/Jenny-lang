@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261127-wave1-tail-mines | 完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605：本单 T-20261127-wave1 | 中 | 已处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
+| P01 | T-20261127-wave1-tail-mines | 完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605：本单 T-20261127-wave1 | 中 | 待处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -91,6 +91,12 @@
 - **做了什么**：已经按你拍板的 Q1 方案 A 定稿并提交了第 0 步完整设计卡。第一组 D304 方案已写死为“所有权检查器给局部 Arena 借用绑定盖上自身来源根（拦住跨块赋值、块尾传出、子切片逃逸和同根覆写）+ 运行时复制统一返回非拥有视图/值”，既彻底堵住 3 类 UAF 又完全忠实 P-35 的词法释放时机。第二组 D305+D299 收成唯一函数值调用入口并按确认沿用 E0345（顺带修掉语句位调用非函数字段/下标导致的内部崩溃），第三组 D306 用显式布尔参数下传丢弃位且不动 check 对外签名。待裁定项已清零，文档断链 0 个，现已准备好交独立核对线评审。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m · 测试耗时 0s · Token 68.6k（in 48.1k / out 20.5k / think 10.3k / cache 3.25M） · 2 轮
 - **相关产出**：提交 `4a25416d` · [docs/log/tasks/T-20261127-wave1-tail-mines.md](../../../log/tasks/T-20261127-wave1-tail-mines.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-27 21:05:31 +09:00）
+
+- **做了什么**：这一步只看实施方的修复方案，没有动代码。三组问题的修法各自只落在一处，没有另建一套状态：Arena 守卫复制后被析构两次；函数值调用漏查实参个数、可空函数值没判空就能调用；丢弃位置误报类型错误。上一轮停单你拍板的两件事，即顺带补上所有权检查漏掉的守卫逃逸、未判空调用统一报 E0345，都已写进方案，已经没有要你再定的事项，可以直接开始编码。我抽查时补测到一个漏洞：把守卫直接放进结构体字面量后再释放 Arena，现在检查器一条诊断都不报，和方案里“释放 Arena 仍会报错”的说法对不上。这一条连同补语料、补撤回变异、别新增误报这几点，都写成补充要求交给实施方。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m46s · 测试耗时 0s · Token 1.41M（in 36 / out 13.9k / think 7.6k / cache 1.30M） · $1.29 · 20 轮
+- **相关产出**：提交 `d955a523` · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -98,9 +104,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 19m25s（Agent 19m25s + 测试 0s）
-- **累计 Token 与费用**：agy 522.7k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 22m11s（Agent 22m11s + 测试 0s）
+- **累计 Token 与费用**：agy 522.7k · claude 1.41M ($1.29)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
