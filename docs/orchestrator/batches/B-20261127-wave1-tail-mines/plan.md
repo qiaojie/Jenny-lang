@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261127-wave1-tail-mines | 完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605：本单 T-20261127-wave1 | 中 | 待处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
+| P01 | T-20261127-wave1-tail-mines | 完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605：本单 T-20261127-wave1 | 中 | 已处理 | [issues/T-20261127-wave1-tail-mines.md](issues/T-20261127-wave1-tail-mines.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261127-wave1-tail-mines | 范围变更：完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605 | 待拍板 | — | [decisions/T-20261127-wave1-tail-mines_Q1.md](decisions/T-20261127-wave1-tail-mines_Q1.md) |
+| Q01 | T-20261127-wave1-tail-mines | 范围变更：完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605 | 已拍板 | 选 A：好的 | [decisions/T-20261127-wave1-tail-mines_Q1.md](decisions/T-20261127-wave1-tail-mines_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -79,6 +79,12 @@
 - **做了什么**：第 0 步已经把三组问题的设计方案、完整基线摸底和影响面预测都做好并落盘了，但查出两个必须先由你拍板才能开工的卡点。第一个最关键：交接单要求先确认检查器能挡住 Arena 切片视图活得比守卫长，我们实测发现检查器目前挡不住——在内层块取出的切片视图赋给外层变量、作为块尾传出或取子切片传出，再销毁 Arena 后都会零报错通过并触发释放后使用（UAF），光改运行时复制要么留下 UAF、要么偏离 P-35 的词法释放模型。第二个是 D299 调未判空函数值的报错码：现行规范说了可空值要先窄化、编译器和既有语料对不可调用值都报 E0345，但规范清单没明写调用位置，按交接单要求一起请你确认沿用 E0345。两个问题已合并进决策项，推荐选 A（扩单同修检查器来源根 + 运行时非拥有复制 + 沿用 E0345），拍板后第 0 步即可收口送审。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m25s · 测试耗时 0s · Token 454.2k（in 378.5k / out 75.6k / think 36.1k / cache 5.97M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261127-wave1-tail-mines.md](../../../log/tasks/T-20261127-wave1-tail-mines.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-11-27 20:58:39 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：好的。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261127-wave1-tail-mines/decisions/T-20261127-wave1-tail-mines_Q1.md](decisions/T-20261127-wave1-tail-mines_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,7 +92,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：当前等待你拍板（范围变更：完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 15m25s（Agent 15m25s + 测试 0s）
 - **累计 Token 与费用**：agy 454.2k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
