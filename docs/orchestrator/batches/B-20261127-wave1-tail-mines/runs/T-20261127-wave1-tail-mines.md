@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-wave1-tail-mines.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-wave1-tail-mines
-- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：140bd9e5
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 50m1s（Agent 50m1s + 测试 0s）；消耗：agy 942.3k · claude 1.41M ($1.29)
+- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：3d151e64
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 53m8s（Agent 50m1s + 测试 3m7s）；消耗：agy 942.3k · claude 1.41M ($1.29)
 
 ## 状态迁移
 
@@ -19,10 +19,11 @@
 | 2026-11-27 21:02:44 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4a25416d 并推送 |
 | 2026-11-27 21:05:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-27 21:33:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d7ba7e24 |
+| 2026-11-27 21:36:32 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-wave1-tail-mines |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 41/41；catalog 一致
 
 ## 任务告知与需留意事项
 
