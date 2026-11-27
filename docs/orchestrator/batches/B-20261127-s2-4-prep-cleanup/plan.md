@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 3/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
+| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -92,6 +92,12 @@
 - **做了什么**：用户拍板选择 A（resume）。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/decisions/T-20261127-s2-4-prep-cleanup_Q1.md](decisions/T-20261127-s2-4-prep-cleanup_Q1.md)
+
+#### 步骤 5：编码与自检（2026-11-27 12:19:47 +09:00）
+
+- **做了什么**：已按你的决策 Q1 选 A 将 5 处历史反例探针补入预测清单并重跑全部预检：四大真值源、三件套闭环、台账只追加、补丁计数（R 净减 1）与全仓 5732 文件影响面比对全部绿灯通过（preflight 退出码 0）。此前提交的 D127+D232（泛型实例化后复查唯一入口，含函数体与外层 T?）和 D289+D291（jrt 字段闭包分派与右值被调临时槽）两组修复已通过 41/41 全量回归、3000 次新种子 fuzz（0/0 健全性缺陷）和 4 刀撤回变异，工作区干净，现已准备好进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 3m9s · 测试耗时 0s · Token 23.1k（in 16.7k / out 6.3k / think 1.3k / cache 937.4k） · 3 轮
+- **相关产出**：提交 `683464ba` · [docs/log/tasks/T-20261127-s2-4-prep-cleanup.md](../../../log/tasks/T-20261127-s2-4-prep-cleanup.md) · [docs/handoff/T-20261127-s2-4-prep-cleanup.md](../../../handoff/T-20261127-s2-4-prep-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -99,11 +105,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-s2-4-prep-cleanup · S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h0m（Agent 1h0m + 测试 0s）
-- **累计 Token 与费用**：agy 1.15M · claude 4.41M ($2.63)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h3m（Agent 1h3m + 测试 0s）
+- **累计 Token 与费用**：agy 1.17M · claude 4.41M ($2.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-s2-4-prep-cleanup.md) · [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [详细流水](runs/T-20261127-s2-4-prep-cleanup.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按第 0 步核对补充 #1/#3/#4 经 ledger_seq.ts alloc 新登记台账：D301（规范与编译器/语料口径不一致：具体非泛型 handle(own) TreeOnly / ThreadLocal<DomainBound> 零诊断 vs 泛型实例化后报 E0335/E0713，待用户裁定）、D302（多态递归深度上限 POST_INST_MAX_DEPTH=16 截断已知漏报）、D303（外部依赖仅提供 .jni 无 .jn 实现体时无法复查泛型函数体，已知缺口）。
+  - 第 0 步已登记的两项基线独立缺陷保持开放：D299（🔴 Major，call_sig.ts fnTypeOfBinding 无条件剥离 TypeNullable 致未窄化可空函数调用运行期 illtyped，建议高优单开清障单）与 D300（🟡 Minor，member_access.ts 元组分量闭包调用 t.p0(...) 误报 E0339）。
+  - D289 改造将函数类型字段分派前移至 FieldExpr 最前方（Arena 内建与 HANDLE_OBSERVERS 之前）并删除旧 4248-4253 分支，同源消除了右值结构体栈 fn 字段 mk_stack_holder(mut cnt).f(5) 的双求值缺陷，同时显式保护 handle/gc(weak) 与 arena 内建方法不被宿主同名字段劫持。
+  - 本单不改规范，仅更新编译器 codes.ts FIX[E0305] 文案；next/08 中 E0305 对 handle?/dyn? 的说明文字留待后续文档单（如 S2.4-0）同步回填。
+  - 按用户决策 Q1 选 A 已将 5 处 docs/tests/ 历史反例探针变化（h13b_shadow_generic_renamed.jn、h13a_shadow_generic_named_document.jn、a8_local.jn、h28.jn、p02_boxed_body_leak.jn，均属 D127 漏报收口）纳入 impact-predict 清单，preflight 预测比对 0 处预测外通过。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单完成标准 #3 与提示词 4b 要求从本批次 docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json 取未用种子，但该批次目录派发时未预建该文件；已核对 tools/orchestrator/store.ts 的 batchSeedRange 确定本批次号段为 [228163000, 228164000)，并规划在 IMPLEMENTING 阶段按同 schema 初始化该批次表登记首号 228163000，不改全局 fuzz_seeds.json。
 <!-- ORCH:END:human_summary -->
