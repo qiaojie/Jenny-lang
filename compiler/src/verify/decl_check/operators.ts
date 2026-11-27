@@ -27,6 +27,7 @@ import { type ImplProvider, patVarsOf, implIdOf, type OpResolution, recvBucketOf
 import { assocTraitLookup, implInstOf, pickProvider } from "./decl_index.ts";
 import { expandTypeAlias, diag, knownName, effect, noteCall, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
+import { joinLitFallbackTy } from "./compat.ts";
 import {
   abstractBoundsOf,
   extractCandidateSets,
@@ -200,7 +201,7 @@ export const instantiateSig = (dc: DeclCheckCtx,
     }
   }
   // 3b) G-41（设计卡 §3.1）：全部约束来源求解完毕后，仍未绑定的形参才取无约束字面量的自然型回退；
-  // 局部含约束的容器（如 `(1, x)`）优先于纯字面量实参（如 `(2, 3)`），保持参数顺序无关
+  // 局部含约束的容器（如 `(1, x)`）优先于纯字面量实参（如 `(2, 3)`），同轮收集全部候选统一合并，保持参数顺序无关
   if (fallbackArgTys !== undefined) {
     for (let i = 0; i < typeParams.length; i++) {
       if (out[i] !== undefined) continue;
@@ -212,7 +213,13 @@ export const instantiateSig = (dc: DeclCheckCtx,
           const pt = paramPats[pi], at = fallbackArgTys[pi];
           if (pt === null || pt === undefined || at === null || at === undefined) continue;
           const f = unifyForParam(dc, pt, at, tp, span);
-          if (f !== null) { chosen = f; break; }
+          if (f === null) continue;
+          if (chosen === null) {
+            chosen = f;
+          } else {
+            const joined = joinLitFallbackTy(dc, chosen, f);
+            if (joined !== null) chosen = joined;
+          }
         }
         if (chosen !== null) break;
       }

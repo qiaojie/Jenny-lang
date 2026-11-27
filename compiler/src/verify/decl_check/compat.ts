@@ -4,7 +4,7 @@ import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
 import { displayName, nomName } from "../type_names.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { E0345, E0216 } from "./codes.ts";
-import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS } from "./type_utils.ts";
+import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS, scalarOf } from "./type_utils.ts";
 import {
   isRigidAssocProj,
   isUnresolvedImplSelfProj,
@@ -42,6 +42,49 @@ export function heapUnboxSite(dc: DeclCheckCtx, want0: TypeExpr, act0: TypeExpr)
   const act = peel(act0);
   if (act.kind !== "TypeRef" || (act.ctor !== "heap" && act.ctor !== "arena") || want.kind === "TypeRef" || want.kind === "TypeDyn") return false;
   return !unknownTypeName(dc, want);
+}
+
+/** 公共无损拓宽合并：相容时取更宽一侧，不相容返回 null */
+export function joinCompatTy(dc: DeclCheckCtx, a: TypeExpr, b: TypeExpr): TypeExpr | null {
+  if (compat(dc, a, b)) return a;
+  if (compat(dc, b, a)) return b;
+  return null;
+}
+
+/**
+ * G-41（core/01 §1.1 第 2、4 条）：合并两个无约束字面量自然型兜底候选（严格对称、顺序无关）。
+ * - 常规公共无损拓宽（joinCompatTy）优先；
+ * - 无约束整数字面量自然型 `i64` 与无约束浮点字面量自然型 `f64` 混合时，按第 4 条（浮点只能定浮点、整数可定浮点）统一收口为 `f64`；
+ * - 元组与同长定长数组逐分量/逐元素递归合并。
+ */
+export function joinLitFallbackTy(dc: DeclCheckCtx, a: TypeExpr, b: TypeExpr): TypeExpr | null {
+  const direct = joinCompatTy(dc, a, b);
+  if (direct !== null) return direct;
+  const ae = expandTypeAlias(dc, a) ?? a;
+  const be = expandTypeAlias(dc, b) ?? b;
+  const sa = scalarOf(ae);
+  const sb = scalarOf(be);
+  if ((sa === "i64" && sb === "f64") || (sa === "f64" && sb === "i64")) {
+    return sa === "f64" ? ae : be;
+  }
+  if (ae.kind === "TypeTuple" && be.kind === "TypeTuple" && ae.items.length === be.items.length) {
+    const items: TypeExpr[] = [];
+    for (let i = 0; i < ae.items.length; i++) {
+      const j = joinLitFallbackTy(dc, ae.items[i]!, be.items[i]!);
+      if (j === null) return null;
+      items.push(j);
+    }
+    return { kind: "TypeTuple", items, span: ae.span } as TypeExpr;
+  }
+  if (ae.kind === "TypeArray" && be.kind === "TypeArray") {
+    const la = lenValOf(dc, ae);
+    const lb = lenValOf(dc, be);
+    if (la !== null && lb !== null && la !== lb) return null;
+    const elem = joinLitFallbackTy(dc, ae.elem, be.elem);
+    if (elem === null) return null;
+    return { kind: "TypeArray", len: ae.len || be.len, elem, span: ae.span } as TypeExpr;
+  }
+  return null;
 }
 
 /** 兼容判定（布尔视图）：`compatCo` 不为 null 即兼容。 */

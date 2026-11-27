@@ -1,0 +1,25 @@
+// case: E0312-P12
+// spec: core/01 §1.1 第 2 条（G-41 F2）：泛型实参自然型兜底阶段，局部含约束的容器实参 (1, x) 须优先于纯字面量实参 (2, 3)，两序均定型为 (i64, u8)
+// expect: -
+// mode: run
+// exec: driver 含泛型辅助函数 eqq（good 及 drv_l/drv_r 已真执行断言）
+// milestone: M5
+
+fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+
+fn tup_l(x: u8) -> bool { return eqq((2, 3), (1, x)) }
+fn tup_r(x: u8) -> bool { return eqq((1, x), (2, 3)) }
+
+fn tup_eq_l(x: u8) -> bool { return eqq((1, 3), (1, x)) }
+fn tup_eq_r(x: u8) -> bool { return eqq((1, x), (1, 3)) }
+
+fn good() -> i64 {
+  val u: u8 = 3
+  assert(!tup_l(u))
+  assert(!tup_r(u))
+  assert(tup_eq_l(u))
+  assert(tup_eq_r(u))
+  assert(!tup_eq_l(u8 { 4 }))
+  assert(!tup_eq_r(u8 { 4 }))
+  return 1
+}

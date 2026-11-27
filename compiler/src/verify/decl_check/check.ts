@@ -137,6 +137,7 @@ import {
   nullableRetOf,
   checkErrorChannel,
   raiseSourceNames,
+  joinLitFallbackTy,
 } from "./compat.ts";
 import { instantiateSig, unaryOp, opCallOf, missingOpMsg, candOk } from "./operators.ts";
 import {
@@ -159,6 +160,7 @@ import {
 import {
   synth,
   resolveExprType,
+  inferCtorFieldArg,
   inSettleExtent,
   settleOptChains,
   bindCond,
@@ -463,8 +465,26 @@ function resolveBinaryOperands(
   const rtC = rt0 ?? resolveExprType(dc, e.right, env, { allowFallback: false });
   const ltP = ltC ?? resolveExprType(dc, e.left, env, { hint: isShiftOp ? expHint : (rtC ?? expHint), peer: isShiftOp ? null : e.right, allowFallback: false });
   const rtP = rtC ?? resolveExprType(dc, e.right, env, { hint: ltP ?? expHint, peer: isShiftOp ? null : e.left, allowFallback: false });
-  const lt1 = ltP ?? resolveExprType(dc, e.left, env, { hint: isShiftOp ? expHint : (rtP ?? expHint), peer: isShiftOp ? null : e.right, allowFallback: true });
-  const rt1 = rtP ?? resolveExprType(dc, e.right, env, { hint: lt1 ?? expHint, peer: isShiftOp ? null : e.left, allowFallback: true });
+  let lt1 = ltP;
+  let rt1 = rtP;
+  if (isShiftOp) {
+    lt1 = ltP ?? resolveExprType(dc, e.left, env, { hint: expHint, allowFallback: true });
+    rt1 = rtP ?? resolveExprType(dc, e.right, env, { hint: lt1 ?? expHint, allowFallback: true });
+  } else if (ltP === null && rtP === null) {
+    const lFb = resolveExprType(dc, e.left, env, { hint: expHint, peer: e.right, allowFallback: true });
+    const rFb = resolveExprType(dc, e.right, env, { hint: expHint, peer: e.left, allowFallback: true });
+    const common = lFb !== null && rFb !== null ? joinLitFallbackTy(dc, lFb, rFb) : null;
+    if (common !== null) {
+      lt1 = common;
+      rt1 = common;
+    } else {
+      lt1 = lFb ?? (rFb !== null ? resolveExprType(dc, e.left, env, { hint: rFb, peer: e.right, allowFallback: true }) : null);
+      rt1 = rFb ?? (lFb !== null ? resolveExprType(dc, e.right, env, { hint: lFb, peer: e.left, allowFallback: true }) : null);
+    }
+  } else {
+    lt1 = ltP ?? resolveExprType(dc, e.left, env, { hint: rtP ?? expHint, peer: e.right, allowFallback: true });
+    rt1 = rtP ?? resolveExprType(dc, e.right, env, { hint: lt1 ?? expHint, peer: e.left, allowFallback: true });
+  }
   return { lt0, ltC, rtC, lt1, rt1 };
 }
 
@@ -877,13 +897,17 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           : expected;
         const l0 = synth(dc, e.left, env);
         const r0 = synth(dc, e.right, env);
-        const epWant =
+        const epC =
           l0 ?? r0 ??
           resolveExprType(dc, e.left, env, { allowFallback: false }) ??
           resolveExprType(dc, e.right, env, { allowFallback: false }) ??
-          elemExpected ??
-          resolveExprType(dc, e.left, env, { allowFallback: true }) ??
-          resolveExprType(dc, e.right, env, { allowFallback: true });
+          elemExpected;
+        let epWant = epC;
+        if (epWant === null) {
+          const lFb = resolveExprType(dc, e.left, env, { allowFallback: true });
+          const rFb = resolveExprType(dc, e.right, env, { allowFallback: true });
+          epWant = lFb !== null && rFb !== null ? (joinLitFallbackTy(dc, lFb, rFb) ?? lFb) : (lFb ?? rFb);
+        }
         if (epWant !== null) {
           commitTy(dc, e, { kind: "TypeName", path: [e.op === "..=" ? "RangeInclusive" : "Range"], segArgs: [[epWant]], span: e.span } as TypeExpr);
         }
@@ -1321,32 +1345,11 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
             : [];
             const out: (TypeExpr | undefined)[] = st.typeParams.map((_, i) => headArgs[i] ?? expArgs[i]);
           if (e.init.kind !== "FieldInits") return out;
+          const stFields = st.members.filter((m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl");
           for (let ti = 0; ti < st.typeParams.length; ti++) {
             if (out[ti] !== undefined) continue;
-            const tp = st.typeParams[ti]!;
-            for (const fb of [false, true]) {
-              for (const fi of e.init.items) {
-                if (!fi.value) continue;
-                  const rf = st.members.find((m) => m.kind === "FieldDecl" && m.name === fi.name);
-                const rfTy = rf?.kind === "FieldDecl" ? rf.type : null;
-                if (rfTy === null) continue;
-                  const vt = expandTypeAlias(dc, resolveExprType(dc, fi.value, env, { allowFallback: fb }));
-                if (rfTy.kind === "TypeName" && rfTy.path.length === 1 && rfTy.path[0] === tp.name && vt !== null) {
-                  out[ti] = vt;
-                  break;
-                }
-                if (tp.isConst && rfTy.kind === "TypeArray" && rfTy.lenExpr?.kind === "IdentExpr"
-                  && rfTy.lenExpr.name === tp.name && vt?.kind === "TypeArray") {
-                  const lenE = vt.lenExpr
-                    ?? (vt.len !== "" ? ({ kind: "LiteralExpr", litKind: "int", value: vt.len, span: fi.value.span } as unknown as Expr) : null);
-                  if (lenE !== null) {
-                    out[ti] = { kind: "TypeConstArg", expr: lenE, span: fi.value.span } as TypeExpr;
-                    break;
-                  }
-                }
-              }
-              if (out[ti] !== undefined) break;
-            }
+            const inferred = inferCtorFieldArg(dc, stFields, e.init.items, st.typeParams[ti]!, env);
+            if (inferred !== null) out[ti] = inferred;
           }
           return out;
         })();
@@ -2260,12 +2263,16 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         // G-41：先取两端点中的已约束类型（顺序无关：`0..n` 与 `n..5` 同定型为 n 的类型），全无约束时再回退自然型 i64
         const l0 = synth(dc, iter.left, env);
         const r0 = synth(dc, iter.right, env);
-        const other =
+        const otherC =
           l0 ?? r0 ??
           resolveExprType(dc, iter.left, env, { allowFallback: false }) ??
-          resolveExprType(dc, iter.right, env, { allowFallback: false }) ??
-          resolveExprType(dc, iter.left, env, { allowFallback: true }) ??
-          resolveExprType(dc, iter.right, env, { allowFallback: true });
+          resolveExprType(dc, iter.right, env, { allowFallback: false });
+        let other = otherC;
+        if (other === null) {
+          const lFb = resolveExprType(dc, iter.left, env, { allowFallback: true });
+          const rFb = resolveExprType(dc, iter.right, env, { allowFallback: true });
+          other = lFb !== null && rFb !== null ? (joinLitFallbackTy(dc, lFb, rFb) ?? lFb) : (lFb ?? rFb);
+        }
         // 双绑定时 s.itemType 注解的是下标分量，不驱动端点推导
         const want = (s.second === null ? s.itemType : null) ?? other;
         // S5b1-6：for 区间端点走 check——现行无 compat（gate=false，Int 约束由下方 P-23 判）

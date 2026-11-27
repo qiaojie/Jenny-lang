@@ -8,6 +8,7 @@ import {
   type Stmt,
   type TypeExpr,
   type TypeName,
+  type TypeParam,
   NON_CHILD_KEYS,
   shellOf,
   type Shell,
@@ -45,7 +46,7 @@ import { assocTraitLookup } from "./decl_index.ts";
 import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily, scalarLiteralOnly, inferLiteralTargetType } from "./literals.ts";
-import { compat, derefOf } from "./compat.ts";
+import { compat, derefOf, joinCompatTy, joinLitFallbackTy } from "./compat.ts";
 import { unaryOp, opCallOf, unifyForParam } from "./operators.ts";
 import { candConstDecl, memberTyOf, sigOf, elemOf } from "./call_sig.ts";
 import { hasArenaPrefixInExpr, isArenaRef } from "../arena/index.ts";
@@ -268,12 +269,66 @@ export interface ResolveExprOpts {
   readonly depth?: number;
 }
 
-/** 公共无损拓宽合并：相容时取更宽一侧，不相容返回 null */
-const joinCompatTy = (dc: DeclCheckCtx, a: TypeExpr, b: TypeExpr): TypeExpr | null => {
-  if (compat(dc, a, b)) return a;
-  if (compat(dc, b, a)) return b;
+/**
+ * G-41（core/01 §1.1 第 2、4 条）：泛型构造（结构体 / 记录变体）字段形参两阶段合一。
+ * 先收集全部有约束字段（allowFallback=false）按 joinCompatTy 合并；
+ * 仍未定时再做兜底轮（先局部含约束容器 literalOnly=false，再纯字面量 literalOnly=true），
+ * 收集同轮全部候选按 joinLitFallbackTy 合并，消除自左向右先锁左侧的顺序依赖。
+ */
+export function inferCtorFieldArg(
+  dc: DeclCheckCtx,
+  fields: readonly { readonly name: string; readonly type: TypeExpr }[],
+  inits: readonly { readonly name: string; readonly value: Expr | null }[],
+  tp: TypeParam,
+  env: ReadonlyMap<string, TypeExpr>,
+): TypeExpr | null {
+  const matchField = (fTy: TypeExpr, valExpr: Expr, vt: TypeExpr | null): TypeExpr | null => {
+    if (vt === null) return null;
+    const u = unifyForParam(dc, fTy, vt, tp, valExpr.span);
+    if (u !== null) return u;
+    if (tp.isConst && fTy.kind === "TypeArray" && fTy.lenExpr?.kind === "IdentExpr" && fTy.lenExpr.name === tp.name && vt.kind === "TypeArray") {
+      const lenE = vt.lenExpr
+        ?? (vt.len !== "" ? ({ kind: "LiteralExpr", litKind: "int", value: vt.len, span: valExpr.span } as unknown as Expr) : null);
+      if (lenE !== null) return { kind: "TypeConstArg", expr: lenE, span: valExpr.span } as TypeExpr;
+    }
+    return null;
+  };
+  let constrained: TypeExpr | null = null;
+  for (const f of fields) {
+    const fi = inits.find((x) => x.name === f.name);
+    if (!fi?.value) continue;
+    const vt = expandTypeAlias(dc, resolveExprType(dc, fi.value, env, { allowFallback: false }));
+    const m = matchField(f.type, fi.value, vt);
+    if (m === null) continue;
+    if (constrained === null) {
+      constrained = m;
+    } else {
+      const joined = joinCompatTy(dc, constrained, m);
+      if (joined !== null) constrained = joined;
+    }
+  }
+  if (constrained !== null) return constrained;
+  for (const litPass of [false, true]) {
+    let chosen: TypeExpr | null = null;
+    for (const f of fields) {
+      const fi = inits.find((x) => x.name === f.name);
+      if (!fi?.value) continue;
+      const innerVal = fi.value.kind === "OwnExpr" ? fi.value.inner : fi.value;
+      if (literalOnly(innerVal) !== litPass) continue;
+      const vt = expandTypeAlias(dc, resolveExprType(dc, fi.value, env, { allowFallback: true }));
+      const m = matchField(f.type, fi.value, vt);
+      if (m === null) continue;
+      if (chosen === null) {
+        chosen = m;
+      } else {
+        const joined = joinLitFallbackTy(dc, chosen, m);
+        if (joined !== null) chosen = joined;
+      }
+    }
+    if (chosen !== null) return chosen;
+  }
   return null;
-};
+}
 
 /** 表达式是否可作为未约束字面量延迟到对侧/回退定型（排除未声明名、坏字段访问等不可证非字面量） */
 const isDeferrableLitExpr = (e: Expr, d = 0): boolean => {
@@ -420,7 +475,7 @@ function resolveExprTypeInner(
       if (isNeverTy(t)) continue;
       if (t === null) return null;
       if (fbTy === null) { fbTy = t; continue; }
-      const joined = joinCompatTy(dc, fbTy, t);
+      const joined = joinLitFallbackTy(dc, fbTy, t);
       if (joined === null) return null;
       fbTy = joined;
     }
@@ -458,14 +513,16 @@ function resolveExprTypeInner(
           hintNoNull !== null && hintNoNull.kind === "TypeName" && (nomName(hintNoNull) === "Range" || nomName(hintNoNull) === "RangeInclusive")
             ? (hintNoNull.segArgs[hintNoNull.segArgs.length - 1]?.[0] ?? null)
             : null;
-        const ep =
+        const epC =
           resolveExprTypeInner(dc, e.left, env, { allowFallback: false }, depth + 1) ??
           resolveExprTypeInner(dc, e.right, env, { allowFallback: false }, depth + 1) ??
-          epHint ??
-          (allowFallback
-            ? (resolveExprTypeInner(dc, e.left, env, { allowFallback: true }, depth + 1) ??
-              resolveExprTypeInner(dc, e.right, env, { allowFallback: true }, depth + 1))
-            : null);
+          epHint;
+        let ep = epC;
+        if (ep === null && allowFallback) {
+          const lFb = resolveExprTypeInner(dc, e.left, env, { allowFallback: true }, depth + 1);
+          const rFb = resolveExprTypeInner(dc, e.right, env, { allowFallback: true }, depth + 1);
+          ep = lFb !== null && rFb !== null ? (joinLitFallbackTy(dc, lFb, rFb) ?? lFb) : (lFb ?? rFb);
+        }
         if (ep === null) return null;
         return {
           kind: "TypeName",
@@ -482,8 +539,20 @@ function resolveExprTypeInner(
         const rC = resolveExprTypeInner(dc, e.right, env, { allowFallback: false }, depth + 1);
         const l0 = lC ?? resolveExprTypeInner(dc, e.left, env, { hint: rC ?? opts.hint, allowFallback: false }, depth + 1);
         const r0 = rC ?? resolveExprTypeInner(dc, e.right, env, { hint: l0 ?? opts.hint, allowFallback: false }, depth + 1);
-        const l = l0 ?? (allowFallback ? resolveExprTypeInner(dc, e.left, env, { hint: r0 ?? opts.hint, allowFallback: true }, depth + 1) : null);
-        const r = r0 ?? (allowFallback ? resolveExprTypeInner(dc, e.right, env, { hint: l ?? opts.hint, allowFallback: true }, depth + 1) : null);
+        let l = l0;
+        let r = r0;
+        if (allowFallback) {
+          if (l0 === null && r0 === null) {
+            const lFb = resolveExprTypeInner(dc, e.left, env, { hint: opts.hint, allowFallback: true }, depth + 1);
+            const rFb = resolveExprTypeInner(dc, e.right, env, { hint: opts.hint, allowFallback: true }, depth + 1);
+            const common = lFb !== null && rFb !== null ? joinLitFallbackTy(dc, lFb, rFb) : null;
+            l = common ?? lFb;
+            r = common ?? rFb;
+          } else {
+            l = l0 ?? resolveExprTypeInner(dc, e.left, env, { hint: r0 ?? opts.hint, allowFallback: true }, depth + 1);
+            r = r0 ?? resolveExprTypeInner(dc, e.right, env, { hint: l ?? opts.hint, allowFallback: true }, depth + 1);
+          }
+        }
         if (l === null || r === null) {
           // 约束侧存在但另一侧是 null 等无自然型字面量时不伪造结果型
           if (lC === null && rC === null) return null;
@@ -562,7 +631,7 @@ function resolveExprTypeInner(
         const t = resolveExprTypeInner(dc, it, env, { allowFallback: true }, depth + 1);
         if (t === null) return null;
         if (fbElem === null) { fbElem = t; continue; }
-        const joined = joinCompatTy(dc, fbElem, t);
+        const joined = joinLitFallbackTy(dc, fbElem, t);
         if (joined === null) return null;
         fbElem = joined;
       }
@@ -931,17 +1000,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           if (oTps.length > 0 && e.init.kind === "FieldInits") {
             const inferred: TypeExpr[] = [];
             for (const tp of oTps) {
-              let found: TypeExpr | null = null;
-              for (const fb of [false, true]) {
-                for (const f of rp) {
-                  const fi = e.init.items.find((x) => x.name === f.name);
-                  if (!fi?.value) continue;
-                  const vt = resolveExprType(dc, fi.value, env, { allowFallback: fb });
-                  found = unifyForParam(dc, f.type, vt, tp, fi.value.span);
-                  if (found !== null) break;
-                }
-                if (found !== null) break;
-              }
+              const found = inferCtorFieldArg(dc, rp, e.init.items, tp, env);
               if (found === null) { inferred.length = 0; break; }
               inferred.push(found);
             }
@@ -957,20 +1016,10 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         const curArgs = headTy.segArgs[headTy.segArgs.length - 1] ?? [];
         if (st !== undefined && st.typeParams.length > 0 && curArgs.length === 0 && e.init.kind === "FieldInits") {
           // 构造结果实参两阶段合一：先消费全部有约束字段，未定形参再回退字面量自然型（顺序无关）
+          const stFields = st.members.filter((m): m is Extract<typeof m, { kind: "FieldDecl" }> => m.kind === "FieldDecl");
           const inferred: TypeExpr[] = [];
           for (const tp of st.typeParams) {
-            let found: TypeExpr | null = null;
-            for (const fb of [false, true]) {
-              for (const m of st.members) {
-                if (m.kind !== "FieldDecl") continue;
-                const fi = e.init.items.find((x) => x.name === m.name);
-                if (!fi?.value) continue;
-                const vt = resolveExprType(dc, fi.value, env, { allowFallback: fb });
-                found = unifyForParam(dc, m.type, vt, tp, fi.value.span);
-                if (found !== null) break;
-              }
-              if (found !== null) break;
-            }
+            const found = inferCtorFieldArg(dc, stFields, e.init.items, tp, env);
             if (found !== null) inferred.push(found);
           }
           if (inferred.length === st.typeParams.length) {

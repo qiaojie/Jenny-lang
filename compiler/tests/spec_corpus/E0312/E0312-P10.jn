@@ -1,0 +1,48 @@
+// case: E0312-P10
+// spec: core/01 §1.1 第 2、4 条（G-41 F1）：无约束整数字面量与浮点字面量在比较、算术、嵌套算术与 if 合流中混合时顺序无关，统一取浮点自然型 f64
+// expect: -
+// mode: run
+// milestone: M5
+
+fn cmp_l() -> bool { return 1 < 2.5 }
+fn cmp_r() -> bool { return 2.5 > 1 }
+
+fn ar_l() -> f64 { return 1 * 2.5 }
+fn ar_r() -> f64 { return 2.5 * 1 }
+
+fn nest_l() -> f64 { return (1 + 2) * 2.5 }
+fn nest_r() -> f64 { return 2.5 * (1 + 2) }
+
+fn if_l(c: bool) -> bool { return (if c { 1 } else { 2.5 }) == 1.0 }
+fn if_r(c: bool) -> bool { return (if c { 2.5 } else { 1 }) == 2.5 }
+
+fn if_eq_int_l(c: bool) -> bool { return (if c { 1 } else { 2.5 }) == 1 }
+fn if_eq_int_r(c: bool) -> bool { return 1 == (if c { 2.5 } else { 1 }) }
+
+fn good() -> i64 {
+  assert(cmp_l())
+  assert(cmp_r())
+  assert(!(1 > 2.5))
+  assert(!(2.5 < 1))
+
+  assert(ar_l() == 2.5)
+  assert(ar_r() == 2.5)
+  assert(1 * 2.5 > 2.0)
+  assert(2.5 * 1 > 2.0)
+
+  assert(nest_l() == 7.5)
+  assert(nest_r() == 7.5)
+  assert((1 + 2) * 2.5 > 7.0)
+  assert(2.5 * (1 + 2) > 7.0)
+
+  assert(if_l(true))
+  assert(!if_l(false))
+  assert(if_r(true))
+  assert(!if_r(false))
+
+  assert(if_eq_int_l(true))
+  assert(!if_eq_int_l(false))
+  assert(!if_eq_int_r(true))
+  assert(if_eq_int_r(false))
+  return 1
+}

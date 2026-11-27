@@ -1,0 +1,9 @@
+// case: E0339-N191
+// spec: next/01 §1.2 + core/01 §1.1 第 2、4 条（G-41 F1）：无约束整数字面量与浮点字面量混合数组定型为 [2]f64 后因 f64 不满足 Eq 报 E0339（两序对称，不崩溃）
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return [1, 2.5] == [2.5, 1]
+}
