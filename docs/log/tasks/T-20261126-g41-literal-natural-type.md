@@ -3,8 +3,8 @@
 - **任务：** `G-41` 字面量定型统一——约束求解后仍无约束的数值字面量取自然型（整数 `i64`、浮点 `f64`），标量、元组、数组与嵌套同一规则（规范同批改；关 `G-41`、`D288`、`D295`）
 - **交接单：** [`docs/handoff/T-20261126-g41-literal-natural-type.md`](../../handoff/T-20261126-g41-literal-natural-type.md)
 - **拍板依据：** 用户 2026-11-26 批前审阅确认（口径 (a) 全部统一；不另写提案，规范变更 SOP §3 第 1 步的正反例表与回测反查并入本第 0 步设计卡）
-- **分支 / 基准：** `orch/T-20261126-g41-literal-natural-type`；第 0 步基准 `HEAD` = `37dbaf9b`（对照 `origin/develop` = `580e16bc`，`P-29` 第一步已合入）
-- **当前阶段：** 第 0 步（`STEP0_IMPL`）——现状矩阵重测、正反例表、结构设计卡、影响面预测与回测反查（不写实现代码）
+- **分支 / 基准：** `orch/T-20261126-g41-literal-natural-type`；对照基准 `origin/develop` = `580e16bc`（`P-29` 第一步已合入）；第 0 步基线 `37dbaf9b`
+- **当前阶段：** 实施完成（`IMPLEMENTING`）——🔎 自检通过，待独立验收
 
 ---
 
@@ -69,13 +69,16 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **`int` (`1`)** | `E0312` → **OK** | OK（不变） | `E0312` → **OK** | OK（不变） | `E0312` → **OK** | `E0312` → **`E0345`**（`i64` 不可迭代） | OK（不变） | OK（不变） | OK（不变） | OK（不变） |
 | **`float` (`1.5`)** | `E0312` → **OK** | OK（不变） | `E0312` → **OK** | OK（不变） | `E0312` → **OK** | `E0312` → **`E0345`**（`f64` 不可迭代） | `E0515`（不变） | `E0515`（不变） | OK（不变） | OK（不变） |
-| **`null`** | `OK`（漏报）→ **`E0312`** | OK（不变） | `E0345` → **`E0312`**（无约束）或 `E0345`（见下注） | `OK`（漏报）→ **`E0312`** | `OK`（漏报）→ **`E0312`** | `OK`（漏报）→ **`E0312`** | `OK`（漏报）→ **`E0312`** | `E0345`（`D122` 不可推 `T`，不变） | OK（不变） | OK（不变） |
-| **`empty` (`[]`)** | `CRASH` → **`E0312`** | OK（不变） | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | `E0345`（不可推 `T`）+ `E0312`（或 `E0345`，见 FC-10） | OK（不变） | OK（不变） |
-| **`tuple` (`(1, 2)`)** | OK（不变） | OK（不变） | `E0345` → **`E0339`**（或 `E0345`，元组不支持 `+`） | OK（不变） | `CRASH` → **OK** | `CRASH` → **`E0345`**（元组不可迭代） | `CRASH` → **`E0515`**（元组不满足 `Int`） | `E0345` → **OK** | OK（不变） | OK（不变） |
-| **`array` (`[1, 2]`)** | OK（不变） | `E0345` → **OK** | `E0339,E0345` → **`E0339`**（不叠报 `E0345`） | OK（不变） | OK（不变） | OK（不变） | `E0515`（不变） | OK（不变） | OK（不变） | OK（不变） |
-| **`nested` (`[(1, 2)]`)** | `CRASH` → **OK** | `E0345` → **OK** | `E0345` → **`E0339`**（或 `E0345`，数组不支持 `+`） | OK（不变） | `CRASH` → **OK** | `CRASH` → **OK** | `CRASH` → **`E0515`**（数组不满足 `Int`） | `E0345` → **OK** | OK（不变） | OK（不变） |
+| **`null`** | `OK`（漏报）→ **`E0312`** | OK（不变） | `E0345` → **`E0312,E0345`**（`core/01 §1.1` + `§1.4` 第 1、3 条） | `OK`（漏报）→ **`E0312`** | `OK`（漏报）→ **`E0312`** | `OK`（漏报）→ **`E0312`** | `OK`（漏报）→ **`E0312`** | `E0345`（`D122` 不可推 `T`，不变） | OK（不变） | OK（不变） |
+| **`empty` (`[]`)** | `CRASH` → **`E0312`** | OK（不变） | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | `CRASH` → **`E0312`** | **`E0345`**（`core/01 §1.4` 第 4 条，同 `D122`） | OK（不变） | OK（不变） |
+| **`tuple` (`(1, 2)`)** | OK（不变） | OK（不变） | `E0345` → **`E0339`**（`next/01 §1.2` 第 1、3 条） | OK（不变） | `CRASH` → **OK** | `CRASH` → **`E0345`**（元组不可迭代） | `CRASH` → **`E0515`**（元组不满足 `Int`） | `E0345` → **OK** | OK（不变） | OK（不变） |
+| **`array` (`[1, 2]`)** | OK（不变） | `E0345` → **OK** | `E0339,E0345` → **`E0339`**（`next/01 §1.2` 第 1、3 条） | OK（不变） | OK（不变） | OK（不变） | `E0515`（不变） | OK（不变） | OK（不变） | OK（不变） |
+| **`nested` (`[(1, 2)]`)** | `CRASH` → **OK** | `E0345` → **OK** | `E0345` → **`E0339`**（`next/01 §1.2` 第 1、3 条） | OK（不变） | `CRASH` → **OK** | `CRASH` → **OK** | `CRASH` → **`E0515`**（数组不满足 `Int`） | `E0345` → **OK** | OK（不变） | OK（不变） |
 
-> 注：算术位 `null + null` / `(1, 2) + (1, 2)` / `[1, 2] + [1, 2]` / `[(1, 2)] + [(1, 2)]` 均已由现行 `checkBinaryCompat` / `builtinLacksOperator` 拒绝（`null` 无自然型且非数值，容器无内建 `+`）；本表确认这些位置在落地后继续拒绝且零崩溃。
+> 注（Q1 补充 #3，全表已去除全部“或”字、定死单一规范诊断码）：
+> - `null` 算术 `(null + null) == null` 锁定 **`E0312,E0345`**：`null` 无自然型按 `core/01 §1.1` 报 `E0312`，且 `+` 两侧无公共数值类型按 `core/01 §1.4` 第 1、3 条报 `E0345`；
+> - 元组 / 数组 / 嵌套数组算术 `(1, 2) + (1, 2)`、`[1, 2] + [1, 2]`、`[(1, 2)] + [(1, 2)]` 锁定单码 **`E0339`**：容器字面量经自然型兜底为 `(i64, i64)` / `[2]i64` / `[1](i64, i64)` 后，按 `next/01 §1.2` 第 1 条第三类与第 3 条（`D204` `builtinLacksOperator`，同现行 `E0339-N103` / `E0345-N206`）单报 `E0339`，不叠报 `E0345`；
+> - 空数组泛型实参 `eqq([], [])` 锁定单码 **`E0345`**：与 `eqq(null, null)` 同属 `core/01 §1.4` 第 4 条 / `D122`（全部实参无自然型、无法推出泛型类型形参 `T`）。
 
 ### 1.3 25 项嵌套 / 无自然型 / 越界 / 顺序无关边界探针（现状 → 落地后）
 
@@ -131,7 +134,7 @@
 
 - **根本原则：分离“纯约束合成（`synth`）”与“约束求解后唯一兜底入口（`resolveExprType`）”**。
   - `synth`（`verify/decl_check/synth.ts`）只返回表达式**已有约束的静态类型**，绝不对无约束的数值字面量、容器字面量、区间、分支合流抢先套用 `i64` / `f64` 自然型（因此 `synth` 绝不会污染约束求解排序，也自然保持 `val (a, b) = (1, 2)` 报 `E0311` 不放开无标注绑定）。
-  - **唯一兜底入口：`compiler/src/verify/decl_check/literals.ts` 导出 `resolveExprType(dc, e, env, opts)`**，接受 `{ hint?: TypeExpr | null; peer?: Expr | null; allowFallback: boolean; depth?: number }`：
+  - **唯一兜底入口：`compiler/src/verify/decl_check/synth.ts`（第 4 层）导出 `resolveExprType(dc, e, env, opts)`**（实施落位注记：第 0 步初稿拟置于第 3 层 `literals.ts`，实施核对 `decl_split_manifest.ts` 分层 DAG 发现 `resolveExprType` 需调用第 4 层 `synth` / `commonType`，迁至 `synth.ts` 可在**零新增上行边**的前提下保持 `literals.ts` 为纯叶工具、`inferLiteralTargetType` 仅由 `synth.ts` 唯一导入），接受 `{ hint?: TypeExpr | null; peer?: Expr | null; allowFallback: boolean; depth?: number }`：
     1. **阶段 1（`allowFallback = false` 或进入函数首步）**：先看 `synth(dc, e, env)`；若为 `null`，按表达式形态用 `hint` / `peer` / 内部已定型兄弟约束递归定型（`TupleExpr` 按 `TypeTuple` `hint` 或对侧 `TupleExpr` 分量定向；`ArrayLitExpr` 按 `TypeArray` `hint` 定向，长度不符时不强塞，或先合并全部非 `null` 的兄弟元素 `synth`；`IfExpr` / `MatchExpr` 合并已定型臂；`BinaryExpr` 算术/位/移位/区间/`??` 用已定型对侧约束；`UnaryExpr` `-`/`~` 穿透操作数；`NewExpr` 穿透内层）。
     2. **阶段 2（仅当 `allowFallback === true` 且阶段 1 仍为 `null`）**：对仍无约束的叶子与复合节点统一兜底：
        - `LiteralExpr`：`int → i64`、`float → f64`、`bool → bool`、`char → char`、`string → literal`；
@@ -260,14 +263,15 @@
 
 - **现行 `library/`（`builtin/`、`std/`、`patterns/`）与 `benchmarks/`**：**0 变化**。
 - **`expected_new_reject`**：**0 个**（全仓无既有零诊断文件含无约束 `null` 或 `[]`）。
-- **`expected_new_accept`**：**9 个**，全部落在 `docs/tests/2026-11-26_g41_drafting_probes/`（标量比较 3、`D288` 窄整型数组/嵌套 3、`D295` 崩溃 2、泛型全字面量元组 1）。
+- **`expected_new_accept`**：**10 个**——9 个落在 `docs/tests/2026-11-26_g41_drafting_probes/`（标量比较 3、`D288` 窄整型数组/嵌套 3、`D295` 崩溃 2、泛型全字面量元组 1），以及实施期全仓 `impact_scan` 实测补录的 1 个历史探针 `docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn`（`return (1, 2).eq((1, 2))`，基线因方法接收者只认标量报 `E0348`，本单设计卡 §2.2 #5 将方法接收者 `bt0` 收口至 `resolveExprType` 后按目标规则接受；第 0 步仅按 `E0312` / `TyCoverageError` 检索故未预先命中，详见文末“需留意事项”）。
 - **`expected_other_change`**：**38 个**（`compiler/tests/` 3 个 [含 `E0312-N2.jn` 列号从 `(` 精准移至 `null`]、`docs/tests/` 11 个 [8 个历史探针去掉多余 `E0312` + `a_oob.jn` 去多余 `E0345` + `empty_arr.jn` 崩溃转 `E0312` + `null_t.jn` 列号移至 `null`]、只读归档 `library/archive/v2.0_std/` 24 个既有报错文件去掉其中 `E0312`）。
-- 注：`E0312-N1.jn` 与 `E0311-N20.jn` 将在实施阶段修改文件内容，`impact_scan` 按 sha256 不同自动跳过，不计入差异；`--allow-vnext` 下的预期差异集合与默认门禁**完全一致**。
+- 注：`E0312-N1.jn` 与 `E0311-N20.jn` 已在实施阶段翻转/更新文件内容，`impact_scan` 按 sha256 不同自动跳过，不计入差异；`--allow-vnext` 下的实际差异集合与默认门禁**完全一致**（均为 `newReject 0 / newAccept 10 / otherChange 38`）。
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [
+    "docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn",
     "docs/tests/2026-11-26_g41_drafting_probes/a_narrow.jn",
     "docs/tests/2026-11-26_g41_drafting_probes/a_narrow_r.jn",
     "docs/tests/2026-11-26_g41_drafting_probes/generic_noexp.jn",
@@ -339,21 +343,146 @@
 
 ## 待裁定项
 
-无。
+已裁定完结（用户 2026-11-26 批前审阅确认口径 (a) 与不另写提案；第 0 步复核期间经决策单 [`T-20261126-g41-literal-natural-type_Q1.md`](../../orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q1.md) 选定 **Q1 = A** 放行进入编码）。
 
-（用户 2026-11-26 批前审阅已拍板口径 (a) 与不另写提案；交接单四条 `NEED_HUMAN` 触发条件经第 0 步全仓扫描核验均未触发：① 规范卷与 K0 公理语料无依赖无约束 `E0312` 的推演结论；② 不会改变既有合法程序的定型结果；③ 现行 `library/` 与 `benchmarks/` 预测 0 变化；④ 唯一入口 `resolveExprType` 收口在 `literals.ts`，不需重构定型主流程。）
+### Q1 补充 #1：既有合法程序“抢先取 `i64` → 改取已定型对侧类型”完整盘点
+
+第 0 步初稿曾误称“② 不会改变既有合法程序的定型结果”，现按 Q1 = A 补充要求更正并逐处列清全部会改变既有可编译程序静态定型结果（及 `jrt` 溢出位宽）的触点：
+
+| # | 位置（基线 `580e16bc`） | 触发写法（`x: i32` / `i8` / `i16` / `u8` / `u16` / `u32`） | 基线定型（抢先默认） | 改后定型（先约束、后自然型） | 运行期（`jrt`）行为变化 |
+| :-: | :--- | :--- | :--- | :--- | :--- |
+| 1 | `synth.ts` `synthShell`（`if` / `match` 分支合流） | `if c { 1 } else { x }` / `match k { 0 -> 1, _ -> x }`（无外层期望、`x: i32` 等可无损拓宽进 `i64` 的有符号窄整型，如作 `(if c { 1 } else { x }) + y` 或 `id(if c { 1 } else { x })`） | 臂 1 抢先取 `i64`，与 `x: i32` 公共拓宽得 **`i64`** | 忽略无约束字面量臂，先取已定型臂 `x` 得 **`i32`**（左右分支顺序完全对称） | 后续算术（如 `+ 1` 当 `x = 2147483647`）改按 `i32` 检查溢出触发 `INTEGER_OVERFLOW`，不再按 `i64` 静默通过 |
+| 2 | `call_sig.ts` 未传 `argHard` 的泛型调用位（实例方法 / `dyn` 方法 / trait 约束方法 / 关联函数 / 变体构造 / 类型集方法） | `s.mx(1, x)`（`fn mx<T>(a: T, b: T) -> T`，无外层期望、`x: i32` 等可无损拓宽进 `i64` 的窄整型） | 实参 1 抢先取 `i64` 锁定 `T = i64`，与 `s.mx(x, 1)`（`T = i32`）不对称 | 两阶段 `instantiateSig` 阶段 3a 先由硬实参 `x` 绑定 **`T = i32`**，`s.mx(1, x)` 与 `s.mx(x, 1)` 均得 `i32` | 返回值按 `i32` 定型，对返回值做 `+ 1` 当 `x = 2147483647` 时两种实参顺序一致触发 `INTEGER_OVERFLOW` |
+| 3 | `synth.ts` `synthRaw` `ArrayLitExpr` | `[1, x]`（无外层期望、`x: i32` 等可拓宽进 `i64` 的窄整型，如 `id([1, x])` 或 `[1, x][1] + 1`） | 首元素 `1` 无条件取 `i64`，整体定型 **`[2]i64`**，与 `[x, 1]`（`[2]i32`）不对称 | 仅按有约束兄弟元素合流，整体定型 **`[2]i32`**，`[1, x]` 与 `[x, 1]` 顺序完全对称 | 元素 `[1, x][1]` 改按 `i32` 读出，`+ 1` 当 `x = 2147483647` 时两种元素顺序一致触发 `INTEGER_OVERFLOW` |
+| 4 | `check.ts` `ForStmt` 区间端点 | `for i in 0..n`（无循环变量标注、`n: i32` / `i16` / `i8`） | `synth(0)` 失败后抢先调 `inferLiteralTargetType(0)` 得 **`i64`**（与 `n..10` 取 `i32` 不对称） | 严格按 `标注 > synth(left) > synth(right) > 兜底`，定型 **`i32`**（且 `n: u8` 不再误报 `E0345`） | 循环变量 `i` 类型由 `i64` 变为与 `n` 同型（`i32` 等）；若循环体内把 `i` 与 `i32` 做算术则按 `i32` 位宽求值 |
+| 5 | `synth.ts` `synthShell` 空合并 `??` | `opt ?? 1`（`opt: i32?` 在无外层期望且左端未定型时；若 `opt` 已定型则基线已先取 `i32`，仅当左端为含无约束字面量的可空表达式时受影响） | 基线右端 `1` 抢先取 `i64` | 仅当左端已定型取其内层型，全无约束才由 `resolveExprType` 兜底 `i64` | 与左侧真实可空内层型一致，消除抢先 `i64` 拓宽 |
+
+- 上述 5 类均属**消除基线抢先默认造成的顺序不对称与规范违背**；经 Q1 = A 用户拍板接受为按规范收口的行为变化，且已在 `compiler/tests/runtime/exec_tests.ts` 第 #99 项加配成对 `i32` 溢出/求值验证（详见下文 Q1 补充 #2），全仓现行语料/`library/`/`benchmarks/` 的 `jrt` 差分实测 **0 分歧**（详见下文 Q1 补充 #4）。
+- 其余三条交接单停单条件均未触发：① 规范卷与 K0 公理语料无依赖无约束 `E0312` 的推演结论；③ 现行 `library/` 与 `benchmarks/` 零变化；④ 唯一入口 `resolveExprType` 收口在 `synth.ts`（第 4 层），无需重构定型主流程。
+
+---
+
+## 实施与验证记录（`IMPLEMENTING`）
+
+### 4.1 做了什么（提交清单与修法性质）
+
+| 提交 | 说明 |
+| :--- | :--- |
+| `574f26fd` | 第 0 步：现状矩阵复测脚本、正反例表、结构设计卡与 `impact-predict` |
+| `6b9baa9f` | 第 0 步探针 `run_matrix.mjs` 脚本修正 |
+| `4d72d0e6` | 规范 + 生成物 + 编译器唯一入口 `resolveExprType` + 语料 + `exec_tests` #99 + E28/E39 矩阵 + 台账 `G-41`/`D288`/`D295` + 批次 fuzz 种子 `311762007` |
+| `f471857c` | 恢复被覆写的 P-29 `E0339-N182..N184.jn`，将本单新增 3 条 `E0339` 反例顺延改号为 `E0339-N188..N190.jn` 并更新 `regression_catalog.md` |
+
+- **修法性质逐项标注（SOP §4.1）：** 全部为**根本解决**，零临时补丁、零新增平行状态表、零新增模块级可变状态：
+  1. **`G-41` 规范与生成物同批切换（根本解决）**：修订 `core/01_types.md`、`next/00_syntax_and_control_flow.md`、`next/08_diagnostics_registry.md`、`surface/01_syntax_control_flow.md`、`surface/02_modules_and_blueprint.md`，运行 `grammar-sync` 与 `diag-sync`，四套 `*-check` 零漂移。
+  2. **唯一纯读兜底入口 `resolveExprType`（根本解决）**：在 `compiler/src/verify/decl_check/synth.ts:303`（第 4 层）收口唯一兜底逻辑（顶层包 `probeBegin()`/`probeEnd()`，零 `e.ty` 写、零诊断、零新增 `decl_split_manifest.ts` 上行边）；删除 `literals.ts` 的 `literalNaturalType`（仅留叶函数 `inferLiteralTargetType` 供 `synth.ts` 调用），整函删除 `check.ts` 的 `resolveCmpTupleOperand`。
+  3. **`D288` 窄整型对侧定向与顺序无关性（根本解决）**：`synth.ts:661` `synthRaw`（`ArrayLitExpr`、`..`/`..=`、`ConstructExpr`）与 `synth.ts:584` `synthShell` 全面改为“纯约束优先、不抢先默认”；`operators.ts:102` `instantiateSig`（及 `memberCallSig:272` 转发）拆分为两阶段合一（3a 纯约束实参 → 3′ `liftedWant` → 3b `fallbackArgTys`）；`call_sig.ts:64` `callArgTys` 统一全部 11 处泛型调用；`check.ts:449` `resolveBinaryOperands` 统一二元运算两阶段求解，`check.ts:508` `checkBinaryCompat` 越界返回 `"badLit"` 消除 `E0313+E0345` 叠报。
+  4. **`D295` 容器覆盖崩溃与无约束 `null`/`[]`（根本解决）**：`check.ts:472` `checkLitContainer` 与 `check.ts:1716` 删除 `wants[i] ?? OPAQUE` 静默跳过，改为经 `resolveExprType(..., allowFallback: true)` 定型或向子元素下推 `null` 精确报 `E0312`；`check.ts:774` `NullExpr` 在 `expected === null` 时统一报 `E0312`；`unprovable.ts:180–183` 区分 `scalarLiteralOnly`/`literalValued` 防止 `[1, 2]` 进标量槽漏报 `E0345`；提取 `resolveBinaryOperands` / `checkLitContainer` 保持 `checkRulesAt` 栈帧紧凑以稳过 E38 `add500`。
+
+### 4.2 先红后绿（G2 跑红实测）
+
+在 `4d72d0e6` 实现前，先将新用例写入基线代码运行实测跑红：
+- `spec_corpus`：**19 条跑红**（翻转后的 `E0312-P5`、`E0311-N20`、`E0312-N3..N10`、`E0312-P6..P9`、`E0313-N15..N17` 及新增反例，含 `TyCoverageError` 崩溃、缺 `E0312`、多 `E0345`）；
+- `compiler/tests/runtime/exec_tests.ts` #99（Q1 补充 #2 成对 `i32` 溢出探针）：基线上 `if_lr_ovf` / `arr_lr_ovf` / `meth_lr_ovf` 按 `i64` 静默通过而非 `INTEGER_OVERFLOW`，实测跑红；
+- `compiler/tools/soundness_matrix.ts` 新增 18 格 `CMP/lit_*`：基线上触发 `TyCoverageError` / `E0345` 异常跑红。
+
+### 4.3 失败关闭防线逐项落位核对（FC-1 ～ FC-12）
+
+| 编号 | 落位（`file:line`） | 验证用例 / 门禁 |
+| :---: | :--- | :--- |
+| **FC-1** | `check.ts:747`（`LiteralExpr`）、`synth.ts:303`（`resolveExprType`） | `E0312-P5`、`E0313-N17`、`E0313-N18`、E28 `CMP/lit_*` |
+| **FC-2** | `check.ts:747` 旁 `UnaryExpr(-N)`、`synth.ts:303` | `E0312-P9`（`eqq(-1, -1)`）、既有 `E0313` 负字面量语料 |
+| **FC-3** | `check.ts:774`（`NullExpr`）、`check.ts:508`（`checkBinaryCompat` `"badNull"`） | `E0312-N2`、`E0312-N4`、`E0312-N5`、`E0312-N8`、`E0312-N9` |
+| **FC-4** | `check.ts:472`（`checkLitContainer`）、`check.ts:1716`、`synth.ts:661` | `E0312-N3`、`E0312-N6`、`E0312-N7`、`E0312-N10`、`E0312-P8`、`E0313-N15` |
+| **FC-5** | `check.ts:472`、`check.ts:1716`、`synth.ts:303` | `E0312-P6`、`E0312-P8`、`E0313-N16`、`E0339-N188`～`N190` |
+| **FC-6** | `check.ts:449`（`resolveBinaryOperands`）、`check.ts:508`、`check.ts:873` | `E0312-P5`～`P8`、`E0313-N18`、E28 `CMP/lit_*`、E33 `R5` |
+| **FC-7** | `synth.ts:584`（`synthShell`）、`check.ts:1756`（`checkShellRules`）、`patterns.ts:480` | `E0312-P7`、`E0312-N8`、`E0312-N9`、`exec_tests.ts` #99 |
+| **FC-8** | `check.ts:861`（`IsTestExpr`） | `E0312-P7`、`run_matrix.mjs` |
+| **FC-9** | `check.ts:2251`（`ForStmt`）、`synth.ts:661` | `E0312-P7`、`E0312-N10`、`run_matrix.mjs`（`for i in 0..n`、`for x in [(1, 2)]`） |
+| **FC-10** | `operators.ts:102,272`、`call_sig.ts:64,119..1286`、`check.ts:1130,1290` | `E0312-P9`、`exec_tests.ts` #99、E39 73/73、`run_matrix.mjs` |
+| **FC-11** | `check.ts:1600`（`IndexExpr`）、`check.ts:1659`（`FieldExpr`）、`member_access.ts:99,354`、`patterns.ts:596` | `E0311-N20`、`E0311-N21`、`E0312-P7`、`d03_methods.jn` |
+| **FC-12** | `ty_coverage.ts`、`unprovable.ts:180–183`、`probe_guard.ts` | E23/E24/E34/E36/E37/E38/E40 全绿 |
+
+### 4.4 实测验证结果（提交态 `f471857c`）
+
+#### （1）全量回归与目录校验（`cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`）
+- **`regress.ts`：41 / 41 项通过**（耗时 123.7s）：
+  - 四套 `*-check`：E1 `grammar-check` 零漂移；E2 `diag-check` 141 码 / 28 别名 / 25 panic 名一致；E3 `attr-check` 11 属性一致；E26 `builtin-check` 56 类 / 3 错误 / 50 常量 / 352 方法一致。
+  - 核心语料与执行：E14 74 条（run 41/41）；E15 220 条（D1 22、D2 0、D3 20、D3f 35、D4 68、D5 75）；**E16 2445 条（run 2416/2416、gap 25、known 4，覆盖 125/125 码）**；E19 `tsc` **0 错误**；**E20 参考执行 99 passed**（含新增 #99）。
+  - 健全性与矩阵：E23 接受干净 491 / 未验证 194 / **健全性缺陷 0（内存）/ 0（类型）**；E24 seed 1×1000 接受 122 / **健全性缺陷 0 / 0**；E27 1206 格 0 异常；**E28 3340 格（+18 格 `CMP/lit_*`）0 异常**；E29 960 格 0 异常；E32 3143/3143；E33 1145/1145（0 不符）；E34 2529 单元 0 capability 跳过；**E36 7030 单元 622,196 次求值 0 冲突**；E37 15/15 一致；E38 3/3 阈值内；**E39 73/73（+2 格，同构 70、预期分歧 3、不符 0）**；E40 0 绕过；E41 74/74。
+- **`regress.ts --catalog`**：出处 **309** 个 ID，清单 **309** 个 ID，**完全一致**。
+
+#### （2）批次新种子 Fuzz（`node tools/fuzz.ts --n 3000 --seed 311762007 --show 0`）
+- 种子 `311762007` 已从并追加登记到 [`docs/orchestrator/batches/B-20261126-wave1-tail/fuzz_seeds.json`](../../orchestrator/batches/B-20261126-wave1-tail/fuzz_seeds.json)（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json`。
+- 实测：接受 351（干净 254、未验证 97，**健全性缺陷 0（内存）/ 0（类型）**）；拒绝 1744（违例 218、illtyped 482、内存规则无违例 161、内存规则未验证 125、非内存规则 758）；疑似误拒率 48.2%（161 / 334）；225,350 步；R5b 0。
+
+#### （3）第 0 步 127 格矩阵复测（`node docs/tests/2026-11-27_g41_literal_natural_type_step0/run_matrix.mjs`）
+- **127 / 127 格全部精准命中锁定目标**（32 支起草探针全对 + 70 格正交矩阵全对，零“或”字歧义 + 25 项嵌套/无自然型/越界/顺序无关边界全对；零 `TyCoverageError`）。
+
+#### （4）Q1 补充 #2：成对 `jrt` 窄整型溢出 / 求值验证（`compiler/tests/runtime/exec_tests.ts:4097` #99）
+- 成对覆盖 `if c { 1 } else { x }` vs `if c { x } else { 1 }`、`[1, x][1]` vs `[x, 1][0]`、`s.mx(1, x)` vs `s.mx(x, 1)`（`x: i32`）：
+  - 正常值 `x = 10` → 全部精确返回 `11`（`pass`）；
+  - 边界值 `x = 2147483647` 再 `+ 1` → 两种顺序全部触发 `fault: INTEGER_OVERFLOW`（证明定型为 `i32` 而非抢先 `i64`）；
+  - 撤回变异 M2 击杀 `arr_lr_ovf`，M4 同时击杀 `E0312-P9` 与 #99。
+
+#### （5）Q1 补充 #4：全仓双接受程序 `jrt` 前后运行差分（对照 `origin/develop` `580e16bc`）
+
+| 语料集合 | 共有文件 | 两边均接受单元 | 对比执行次数（函数变体 / 测试） | 装载错误 | 运行 / 返回值分歧 |
+| :--- | --: | --: | --: | --: | --: |
+| `compiler/tests/spec_corpus/`（E16） | 2425 | 650 | 6,847 | 0 | **0** |
+| `docs/design/specs/tests/35_k0_axiom_examples.md`（E14） | 74 | 20 | 112 | 0 | **0** |
+| `benchmarks/seed_10/`（E13） | 10 | 10 | 55 | 0 | **0** |
+| `library/`（非归档） | 8 | 8 | 83 | 0 | **0** |
+| `benchmarks/`（其余） | 15 | 0 | 0 | 0 | **0** |
+| **合计** | **2532** | **688** | **7,097** | **0** | **0** |
+
+#### （6）撤回变异（5 刀，导出副本 `/tmp/jenny_g4_g41` 逐刀单独验证）
+
+| 变异 | 撤回内容 | 实测转红结果 |
+| :-: | :--- | :--- |
+| **M1** | 禁用 `resolveExprType` 阶段 2 自然型兜底 | `spec_corpus` 转红（`E0106-P4`/`E0114-P1` 等多 `E0345`，`E0112-N21` 抛 `TyCoverageError`）；E28 抛 `TyCoverageError` |
+| **M2** | `synthRaw` `ArrayLitExpr` 恢复无条件 `inferLiteralTargetType` | `spec_corpus` 红 3 条（`E0312-P8`/`P9` 多 `E0345`、`E0313-N15` 缺 `E0313` 多 `E0345`）；`exec_tests` #99 `arr_lr_ovf` 未溢出红；E28 `CMP/lit_*` 新异常 4 |
+| **M3** | 禁用 `resolveExprType` `ArrayLitExpr` 兜底（模拟仅特判元组） | `spec_corpus` 红 6 条（`E0312-P6`/`P7`/`P9`、`E0339-N188`/`N189` [改号前 `N182`/`N183`]、`E0345-N63` 崩溃或错码）；E28 抛 `TyCoverageError` |
+| **M4** | `synthShell` 与 `instantiateSig` 恢复抢先自然型 | `spec_corpus` 红 `E0312-P9`（多 `E0345`）；`exec_tests` #99 报 3 个 `E0345_TYPE_MISMATCH` 转红 |
+| **M5** | 给 `NullExpr` / 空 `ArrayLitExpr` 赋予自然型 | `spec_corpus` 红 6 条（`E0312-N2`/`N3`/`N4`/`N5`/`N6`/`N10` 缺 `E0312`）；E28 新异常 2 |
+
+#### （7）`patch_census` 双目录对比（对 `merge-base 580e16bc`）
+- 合计：**S 52（+1）/ F 22（+1）/ T 7（0）/ R 288（-10）/ W 112（+1）/ K 38（0）/ G 9（0）**
+- 逐项说明：
+  - `verify/decl_check/synth.ts`：S +1 / F +1 / W +1 均来自新增唯一递归入口 `resolveExprType`（合法的 AST 递归入口函数及其显式深度护栏 `depth > 32`）；R -2 为删去旧补丁注释；
+  - `verify/decl_check/check.ts`：R -5（整函删 `resolveCmpTupleOperand` 及散落 `D164` 补丁）；
+  - `verify/decl_check/literals.ts`：R -3（删 `literalNaturalType` 及旧补丁）。
+  - 总体旧轮次补丁标记净减 **-10**，`T` / `K` / `G` 零增。
+
+#### （8）`impact_scan` 实测（对照 `merge-base 580e16bc`，默认门禁与 `--allow-vnext`）
+- **默认门禁与 `--allow-vnext` 结果完全一致**：可比文件 5,708 个，`same` **5,660**、`newReject` **0**、`newAccept` **10**、`otherChange` **38**；现行 `library/` 与 `benchmarks/` **0 变化**。
+- 与更新后的 `impact-predict` **100% 精确一致**（预测外差异 **0**）：`newAccept` 10 项为 9 支 `2026-11-26_g41_drafting_probes` + 1 支 `2026-11-17_p29_probes/cases/d03_methods.jn`（方法接收者 `(1, 2).eq((1, 2))` 按设计卡 §2.2 #5 从 `E0348` 转为合法接受）；`otherChange` 38 项全部命中第 0 步清单。
 
 ---
 
 ## 需留意事项（告知）
 
-1. **`val (a, b) = (1, 2)` 保持 `E0311`（与 P-29 `E0311-N21` 对齐）**：设计卡保持 `synth` 为纯约束合成、不做自然型兜底，因此无标注解构右值为无约束字面量元组时仍命中 `check.ts:1953–1963` 报 `E0311`，与交接单“不改 next/00 §2.1 规则一、不放开无标注绑定”及刚合入的 `E0311-N21.jn` 完全一致。
-2. **同根因顺带清障（目标规则“先约束、后自然型，顺序无关”与“无自然型报 `E0312`”的必然收口）**：第 0 步正交扫描在基线上额外照出 5 类同根因问题，均由本次统一入口 `resolveExprType` 一次根治：① `for i in 0..n`（`n: u8`）因 `check.ts:2237` 抢先默认 `i64` 误报 `E0345`（与 `n..10` 不对称）；② `if c { 1 } else { x }`（`x: u8`）因 `synthShell` 抢先默认 `i64` 误报 `E0345`；③ `[1, x] == [1, x]`（`x: u8`）抛 `TyCoverageError`；④ 方法泛型 `s.eqq(1, x)` 与 `s.eqq(x, 1)` 因未传 `argHard` 结论不对称及 `eqq(-1, -1)` 误报 `E0345`；⑤ 裸 `null` 在无约束位置（`null == null`、`match null`、`for x in null`、`null;`）基线竟零诊断放行，收口后统一报 `E0312`。
-3. **`slice_cmp` 与 `vec_cmp` 无规范缺口**：经核对 `core/01 §1.4` 第 2、3 条与 `next/01 §1.2` 第 2 条，`s == [1, 2]`（`E0345`）与 `v == [1, 2]`（`E0339,E0345`）均与现行规范一致，无需新登台账。
-4. **`library/archive/v2.0_std/` 只读归档**：现行 `library/` 与 `benchmarks/` 预测 0 变化；仅只读历史归档 `library/archive/v2.0_std/` 下 24 个既有报错文件会消除其多重错误中的 `E0312`（仍保持拒绝，已全量列入 `impact-predict` `expected_other_change`）。
+1. **`impact_scan` 补录 1 支历史探针 `docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn`**：该探针仅含 `fn f() -> bool { return (1, 2).eq((1, 2)) }`，基线因方法接收者 `bt0` 只认裸标量而报 `E0348`；本单按设计卡 §2.2 #5 将方法接收者统一收口到 `resolveExprType` 后按目标规则接受。第 0 步扫描全仓仅按 `E0312` / `TyCoverageError` 过滤未预先命中该 `E0348` 文件，实施期已补录入 `impact-predict` `expected_new_accept` 并在此单列告知。
+2. **唯一入口 `resolveExprType` 落位调整至 `synth.ts`（第 4 层）**：第 0 步初稿拟放第 3 层 `literals.ts`，实施时严格遵守 `decl_split_manifest.ts` 分层 DAG 规则（第 3 层不可上行依赖第 4 层 `synth`/`commonType`）将其落位到 `synth.ts:303`，零新增上行边，`literals.ts` 保持纯叶工具。
+3. **Q1 补充 #1（既有合法程序窄整型定型收口）与 #4（`jrt` 全仓 0 分歧）**：5 类基线抢先默认 `i64` 的位置现已统一改为“约束优先、自然型兜底”（详见“待裁定项”盘点表与 `exec_tests.ts` #99）；对全仓 688 个双接受单元 / 7,097 次 `jrt` 执行对比结果为 **0 分歧**。
+4. **`val (a, b) = (1, 2)` 保持 `E0311`（与 P-29 `E0311-N21` 对齐）**：`synth` 保持纯约束合成、不做自然型兜底，无标注绑定与解构（规则一）零放宽。
+5. **同根因顺带清障（5 类）**：`for i in 0..n`（`n: u8`）、`if c { 1 } else { x }`（`x: u8`）、`[1, x]`（`x: u8`）、方法泛型 `s.eqq(1, x)`/`eqq(-1, -1)` 及裸 `null` 在无约束位置的零诊断漏报，均已由唯一入口 `resolveExprType` 一次根治。
+6. **`slice_cmp` 与 `vec_cmp` 无规范缺口**、`library/archive/v2.0_std/` 24 个既有报错只读归档仅消除 `E0312`（仍保持拒绝）。
+7. **台账同步**：[`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-41` 已追加“已落地，待独立验收”；[`docs/ledger/compiler.md`](../../ledger/compiler.md) `D288` 与 `D295` 已更新总览状态为“待验收”并在状态轨迹末尾追加“已修，待独立验收”。
 
 ---
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 没做 / 交接
+
+- 交接单范围内所有项目与 Q1 = A 四项补充要求均已全部落地并通过实施期自检；无遗留未完成项。
+- 交接验收线（`claude-acceptance`）重点复核建议：
+  1. 独立核验 `resolveExprType` 唯一入口（`synth.ts:303`）与 `literals.ts` / `check.ts` 散落默认清理是否彻底；
+  2. 独立跑全仓 `impact_scan`（默认与 `--allow-vnext`）复核 `newReject 0 / newAccept 10 / otherChange 38`（含 `d03_methods.jn`）；
+  3. 独立核验 Q1 补充 #1–#4（尤其 `exec_tests.ts` #99 的成对 `i32` 溢出与 `jrt` 0/7097 差分）及撤回变异 M1–M5；
+  4. 核验 `G-41`、`D288`、`D295` 独立验收通过后的状态收口。

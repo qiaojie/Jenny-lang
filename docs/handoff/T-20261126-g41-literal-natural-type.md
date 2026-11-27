@@ -129,3 +129,20 @@
 - **选择：** A（接受按规范收口：上述位置改成取已定型对侧的类型（i32 等），承认这是今天能通过的程序的行为变化，带着补充要求直接进入编码）；动作：resume（→ IMPLEMENTING）
 - **拍板人与时间：** human，2026-11-27 10:49:47 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **分支与提交：** `orch/T-20261126-g41-literal-natural-type`（第 0 步 `574f26fd`、`6b9baa9f`；规范+编译器+语料+台账落地 `4d72d0e6`；`E0339` 语料防撞号顺延 `f471857c`；文档收口提交）
+- **核心改动：**
+  - **规范与生成物（同批切换）：** 修订 `core/01_types.md`（§1.1、§1.4 第 3 条）、`next/00_syntax_and_control_flow.md`（§2.1 规则二）、`next/08_diagnostics_registry.md`（`E0312`）、`surface/01_syntax_control_flow.md`、`surface/02_modules_and_blueprint.md` 并同步生成物（`grammar-sync`、`diag-sync`）；四套 `*-check` 零漂移。规则一（`E0311`）、`[]T`/`Vec<T>` 兼容与浮点 `Eq`/`Ord` 均保持不变。
+  - **编译器唯一入口（根治 `G-41`、`D288`、`D295`）：** 在 `verify/decl_check/synth.ts`（第 4 层，零新增上行边、零新增状态表）新增纯读唯一兜底入口 `resolveExprType`；删 `resolveCmpTupleOperand`、`literalNaturalType` 与 11 处散落默认；`operators.ts` `instantiateSig` 升级为两阶段合一（纯约束优先、自然型兜底其次），`call_sig.ts` 收口为 `callArgTys`；`check.ts` 统一 `LiteralExpr` / `NullExpr` / `UnaryExpr` / `IsTestExpr` / `BinaryExpr` / `CallExpr` / `ConstructExpr` / `IndexExpr` / `FieldExpr` / `TupleExpr` / `ArrayLitExpr` / `checkShellRules` / `ForStmt`，并修齐无约束 `null` / `[]` 报 `E0312` 与越界单报 `E0313`。
+  - **语料、矩阵与 Q1 补充项：** 翻转 `E0312-N1` → `E0312-P5`，更新 `E0311-N20`，补齐单分支反例 `E0312-N3..N10`、`E0313-N15..N18`、`E0339-N188..N190` 及 `jrt` 真跑正例 `E0312-P6..P9`；新增 `exec_tests.ts` #99（Q1 补充 #2 成对 `i32` 溢出/求值验证）；扩充 E28 `CMP/lit_*`（+18 → 3340 格）与 E39（+2 → 73 格）；同步 `regression_catalog.md`、台账 `G-41` / `D288` / `D295` 与批次 fuzz 种子 `311762007`。
+- **实测验证（提交态 `f471857c`）：**
+  - `cd compiler && node tools/regress.ts`：**41 / 41 通过**（E1–E41 全绿；E16 2445 条 run 2416/2416；E19 `tsc` 0 错；E20 99；E23/E24 健全性缺陷 0/0；E28 3340 格 0 异常；E33 1145/1145；E34 2529 单元 0 capability 跳过；E36 7030 单元 0 冲突；E37 15/15；E39 73/73）；`--catalog` **309 / 309 一致**。
+  - `node tools/fuzz.ts --n 3000 --seed 311762007 --show 0`：接受 351（干净 254、未验证 97），**健全性缺陷 0 / 0**。
+  - 第 0 步 127 格矩阵（`run_matrix.mjs`）：**127 / 127** 全部符合锁定目标；撤回变异 **M1–M5 全部各自转红**（M4 同时击中 `E0312-P9` 与 `exec_tests.ts` #99）。
+  - Q1 补充 #4 `jrt` 前后差分：全仓 688 个双接受单元 / 7,097 次执行对比，**0 分歧**。
+- **详细记录：** 见任务日志 [`docs/log/tasks/T-20261126-g41-literal-natural-type.md`](../log/tasks/T-20261126-g41-literal-natural-type.md)（含 Q1 四项补充核验、FC-1..FC-12 落位表、M1–M5 变异记录、`patch_census`、`impact_scan`、需留意事项与流程摩擦）。
