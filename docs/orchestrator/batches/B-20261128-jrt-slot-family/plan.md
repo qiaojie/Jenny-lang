@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
+| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -78,6 +78,12 @@
 - **做了什么**：用户拍板选择 A（resume）：继续。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261128-jrt-slot-family/decisions/T-20261128-jrt-slot-family-tags_Q1.md](decisions/T-20261128-jrt-slot-family-tags_Q1.md)
+
+#### 步骤 2：第 0 步：触点扫描与设计卡（2026-11-28 03:39:39 +09:00）
+
+- **做了什么**：已完成 B2b 第 0 步设计卡和全仓原型实测：我们清点了全部 36 处变量槽、容器写入与函数返回边界，把运行时类型族检查全部收口到同一套规则里，同时验证了 D307 的 u8 循环边界修法，并确认 D308 不会引起误报、无需改动静态检查器。在临时副本上跑完了全量回归（42 项全过）、基准与标准库以及 3 组共 9000 次随机模糊测试，健全性缺陷均为 0，整体耗时和执行步数都没有明显增加。扫雷顺带查出了运行时两处小问题（移位右操作数被误强转、数组里的动态对象调用少解了一层引用）和两处旧测试夹具笔误，都已归类写进设计卡，现提交第 0 步成果待核对通过后开工编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 33m30s · 测试耗时 0s · Token 648.7k（in 519.6k / out 129.1k / think 50.5k / cache 24.12M） · 1 轮
+- **相关产出**：提交 `3b59a111` · [docs/log/tasks/T-20261128-jrt-slot-family-tags.md](../../../log/tasks/T-20261128-jrt-slot-family-tags.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -85,9 +91,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-jrt-slot-family-tags · jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 33m30s（Agent 33m30s + 测试 0s）
+- **累计 Token 与费用**：agy 648.7k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-jrt-slot-family-tags.md) · [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [详细流水](runs/T-20261128-jrt-slot-family-tags.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
