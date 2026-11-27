@@ -94,6 +94,8 @@
 | [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 已验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
 | [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 开放 | 随 S2.4 放开门禁同批修 |
 | [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 开放 | 待排期（先定口径：改规范写明签名一致并定码，或改编译器逐候选判定） |
+| [**D299**](#d299) | 未窄化的可空函数值（`f: heap? fn(...)` / `h.f`）可直接调用且 `check` 零诊断，`jrt` 运行时为 `null` 报 `illtyped` | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/call_sig.ts（`fnTypeOfBinding` 无条件剥 `TypeNullable`） | 🔴 Major | 开放 | 高优单开清障单（独立于 D289/D291） |
+| [**D300**](#d300) | 元组分量上的闭包调用 `t.p0(...)` 被 `member_access.ts` 报 `E0339`“没有方法 `p0`”（未查函数类型分量） | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/member_access.ts（`TypeTuple` 分支） | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
 
 ## 条目详情
 
@@ -1235,6 +1237,32 @@
 - **修法 / 关闭条件**：先请用户定口径，二选一：① 改规范，写明类型集候选同名方法签名（形参类型、三态、`self` 模态）须一致，并指定诊断码（现实现用 `E0345`），把 H07f / H07e 转成规范反例；② 改编译器，按条文在调用点逐候选检查实参（类型与所有权），只在影响所有权的位置（`self` 模态、形参三态）要求一致，H07f 转成正例。无论哪种，补对应语料
 - **状态轨迹**：
   - 开放（🟡 Minor；本单 `D296` 扩单修复引入的保守误拒，2026-11-27 用户 `Q5` 选 A：登记后留后续单）
+
+### D299
+
+> **未窄化的可空函数值（`f: heap? fn(...)` 或结构体字段 `h.f`）可直接调用且 `check` 零诊断，`jrt` 运行时若为 `null` 报 `illtyped`**
+
+- **来源**：`T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描（2026-11-27，`agy-code`，基线 `70900f3d`；经 `ledger_seq.ts alloc` 领号，与 `D289`/`D291` 的 `gen.ts` 代码生成根因独立）
+- **归属**：编译器（`verify/decl_check/call_sig.ts:88-93` `fnTypeOfBinding` 无条件剥离 `TypeNullable`）
+- **运行违例**：是（类型健全性缺陷：`check` 零诊断放行，`jrt` 运行报 `illtyped: jrt：被调值不是函数，得到 null`）
+- **现象**：`fn bad(f: heap? fn(i64) -> i64) -> i64 { return f(4) }` 与 `struct H { f: heap? fn(i64) -> i64 }; fn bad(h: H) -> i64 { return h.f(4) }` 均未先判空窄化（`if f != null` / `if h.f != null`），但 `jenny check` 零诊断通过；传入 `null` 运行 `jenny run` 报 `illtyped  jrt：被调值不是函数，得到 null`
+- **复现**：`fn bad(f: heap? fn(i64) -> i64) -> i64 { return f(4) }` 配 `val f: heap? fn(i64) -> i64 = null; bad(f)`
+- **修法 / 关闭条件**：`fnTypeOfBinding` 不再无条件剥离外层 `TypeNullable`（窄化后 `env` 中类型已是 `heap fn` / `fn`），未窄化的可空函数值在调用点报 `E0345`；补局部与字段两类正反例语料（窄化后可调、未窄化拒）
+- **状态轨迹**：
+  - 开放（🔴 Major，基线既有类型健全性缺陷；2026-11-27 `agy-code` 于 `T-20261127-s2-4-prep-cleanup` 第 0 步扫描发现并领号登记，根因与 `D289`/`D291` 独立，呈报高优排期）
+
+### D300
+
+> **元组分量上的闭包调用 `t.p0(...)` 被 `member_access.ts` 误报 `E0339`“没有方法 `p0`”**
+
+- **来源**：`T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描（2026-11-27，`agy-code`，基线 `70900f3d`；经 `ledger_seq.ts alloc` 领号，与 `D289`/`D291` 根因独立）
+- **归属**：编译器（`verify/decl_check/member_access.ts:182-187` `checkMethodOrAssocCall` 的 `TypeTuple` 分支未查 `parseTupleFieldIndex` 分量是否为函数类型）
+- **运行违例**：否（保守误拒）
+- **现象**：`fn apply(t: (heap fn(i64) -> i64, i64)) -> i64 { return t.p0(t.p1) }` 中，`call_sig.ts:387` 经 `memberTyOf` 已支持元组分量函数签名，但 `member_access.ts:182-187` 对 `TypeTuple` 只查 `isTraitValueMethodAllowed`，直接报 `E0339: 类型 (heap fn(i64) -> i64, i64) 没有方法 p0`
+- **复现**：`fn apply(t: (heap fn(i64) -> i64, i64)) -> i64 { return t.p0(t.p1) }`
+- **修法 / 关闭条件**：`member_access.ts` 的 `TypeTuple` 分支核对 `parseTupleFieldIndex(c.name)` 指向的分量是否为合法元组索引及函数类型，与结构体字段函数调用一致放行并补 `jrt` 正例
+- **状态轨迹**：
+  - 开放（🟡 Minor，基线既有保守误拒；2026-11-27 `agy-code` 于 `T-20261127-s2-4-prep-cleanup` 第 0 步扫描发现并领号登记，根因与 `D289`/`D291` 独立）
 
 ## 临时措施
 
