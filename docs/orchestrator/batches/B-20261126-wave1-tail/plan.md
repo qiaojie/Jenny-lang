@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 暂停 | 独立验收与对齐基准（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 5/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -401,6 +401,12 @@
 - **做了什么**：用户拍板选择 A（resume）：全部健全性问题已清零，R1为0命中边缘误拒，登记台账后立即收口。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q5.md](decisions/T-20261126-g41-literal-natural-type_Q5.md)
+
+#### 步骤 23：独立返工复核（PASS_WITH_NOTES）（2026-11-27 17:17:43 +09:00）
+
+- **做了什么**：The task is accepted. Literals with no type constraint now get one consistent default type (i64 or f64) everywhere: scalars, tuples, arrays and nested forms. The spec and compiler were changed together. Every soundness problem found during the reviews is fixed and locked by test cases. Following your decision, the one remaining small issue, a statement-position if/match being rejected when its branches end in different types, is filed as D306 for a later task, and nothing in the repo hits it. The two older memory-safety defects already in develop (D304, D305) are also still open.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m36s · 测试耗时 6m13s · Token 4.82M（in 22 / out 11.7k / think 1.4k / cache 4.78M） · $1.46 · 12 轮
+- **相关产出**：提交 `d197f24a` · [docs/tests/2026-11-27_g41_literal_natural_type_acceptance_rework5.md](../../../tests/2026-11-27_g41_literal_natural_type_acceptance_rework5.md) · [docs/handoff/T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -452,11 +458,11 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h30m（Agent 2h48m + 测试 41m40s）
-- **累计 Token 与费用**：agy 3.26M · claude 29.33M ($15.73)
+- **结论**：独立验收与全量门禁全部通过（自动返工 4 次），分支 `orch/T-20261126-g41-literal-natural-type` 已推送，待合入 develop。
+- **总耗时拆解**：总 3h40m（Agent 2h52m + 测试 47m54s）
+- **累计 Token 与费用**：agy 3.26M · claude 34.15M ($17.19)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
-- **需你留意的任务事项（共 16 项）**：
+- **需你留意的任务事项（共 20 项）**：
   - 全仓 impact_scan 补录 1 支历史探针 docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn（(1, 2).eq((1, 2))，基线报 E0348，按设计卡 §2.2 #5 方法接收者收口至 resolveExprType 后合法接受；第 0 步仅按 E0312/TyCoverageError 筛选未预命中，已补入 impact-predict 并单列告知）。
   - 唯一入口 resolveExprType 实施时由初稿第 3 层 literals.ts 调整至第 4 层 synth.ts:303，以遵守 decl_split_manifest.ts 分层 DAG（零新增上行边、literals.ts 保持纯叶工具）。
   - Q1 补充 #1 已完整盘点 5 类由“抢先取 i64”改回“取已定型窄整型对侧”的合法程序触点，并配齐 exec_tests #99 成对 i32 溢出验证（补充 #2）；Q1 补充 #4 全仓双接受单元 jrt 差分（688 单元 / 7,097 次执行）结果 0 分歧。
@@ -473,6 +479,10 @@
   - Only the default regress tier, exec_tests and compiler tsc were run after the merge; --full, --with-cli, catalog, fuzz and impact_scan are left for the controller.
   - 同源清障：排查同族控制流壳时发现 ??（coalesce）已有 armWant 下推并已拒全部 S3 同构形态，而无期望非语句位（where !== "表达式语句"）catch 壳存在与 S3 同源的容器字面量臂漏检，已同处补齐按被检式成功类型设 armWant 并纳入 checkNode 校验，新增 E0313-N25 与 E0345-N383 锁死（语句位保留丢弃语义，守住 E0345-P29）。
   - 基线既有缺陷 D304 / D305 已由验收线按 Q2 选 A 登记，本轮未重复登记。
+  - New ledger entry D306 (🟡 Minor, open): a statement-position if/match whose branch tails have different types is wrongly rejected with E0345. It was introduced by this task's Q3 rework; the spec does not require it, the baseline accepts it, and impact_scan finds no affected file in the repo. Left for a follow-up task per Q5 option A.
+  - D304 and D305 (🔴 Major, from Q2 option A) are pre-existing memory-safety defects already on develop; they still reproduce and remain open.
+  - Behaviour change already approved in Q1 option A: forms that used to be computed as i64, such as `if c { 1 } else { x }`, `[1, x]` and `s.mx(1, x)`, now use x's narrower type and can end in INTEGER_OVERFLOW; impact_scan compares diagnostics only, so it cannot see this.
+  - Gate coverage reminder: fuzz, E23 and E24 don't exercise the literal-container forms inside if/match, and the reference runtime can't tell numbers and bools apart, so some type holes are invisible at runtime; this task locks them with corpus cases E0313-N19–N25, E0345-N370–N383 and E0312-P5–P12 plus probes H01–H14.
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt requires running the related type checks. In this worktree, `npx tsc -p .` under tools/ fails because tools/node_modules has no typescript, so I checked only the compiler's tsc and left the tools type errors to the pre-commit hook, which let the commit through.
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt says to rerun *-sync for generated files. With conflict markers still in jenny_grammar.spec.ts and index.gen.ts, grammar-sync fails to load (ERR_INVALID_TYPESCRIPT_SYNTAX). I first took develop's version of those files with `git checkout --theirs` to clear the markers, then reran grammar-sync.

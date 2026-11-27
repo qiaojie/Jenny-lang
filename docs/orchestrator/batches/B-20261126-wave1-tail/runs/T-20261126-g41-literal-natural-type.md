@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：1111d831
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h30m（Agent 2h48m + 测试 41m40s）；消耗：agy 3.26M · claude 29.33M ($15.73)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：d197f24a
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h40m（Agent 2h52m + 测试 47m54s）；消耗：agy 3.26M · claude 34.15M ($17.19)
 
 ## 状态迁移
 
@@ -34,6 +34,7 @@
 | 2026-11-27 16:47:35 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-g41-literal-natural-type |
 | 2026-11-27 16:58:07 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q5.md |
 | 2026-11-27 17:07:51 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q5：选 A，续跑（→ ACCEPTING）；全部健全性问题已清零，R1为0命中边缘误拒，登记台账后立即收口 |
+| 2026-11-27 17:17:45 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261126-g41-literal-natural-type |
 
 ## 主控实测
 
@@ -41,7 +42,7 @@
 - regress --full --with-cli：41/41
 - patch_census：| 合计 | 52（+1） | 22（+1） | 7 | 287（-10） | 112（+1） | 38 | 9 |
 - impact_scan：可比 5817 个，预测外 0 处
-- fuzz：种子 311762012，健全性缺陷 0/0
+- fuzz：种子 311762013，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -61,6 +62,10 @@
 - Only the default regress tier, exec_tests and compiler tsc were run after the merge; --full, --with-cli, catalog, fuzz and impact_scan are left for the controller.
 - 同源清障：排查同族控制流壳时发现 ??（coalesce）已有 armWant 下推并已拒全部 S3 同构形态，而无期望非语句位（where !== "表达式语句"）catch 壳存在与 S3 同源的容器字面量臂漏检，已同处补齐按被检式成功类型设 armWant 并纳入 checkNode 校验，新增 E0313-N25 与 E0345-N383 锁死（语句位保留丢弃语义，守住 E0345-P29）。
 - 基线既有缺陷 D304 / D305 已由验收线按 Q2 选 A 登记，本轮未重复登记。
+- New ledger entry D306 (🟡 Minor, open): a statement-position if/match whose branch tails have different types is wrongly rejected with E0345. It was introduced by this task's Q3 rework; the spec does not require it, the baseline accepts it, and impact_scan finds no affected file in the repo. Left for a follow-up task per Q5 option A.
+- D304 and D305 (🔴 Major, from Q2 option A) are pre-existing memory-safety defects already on develop; they still reproduce and remain open.
+- Behaviour change already approved in Q1 option A: forms that used to be computed as i64, such as `if c { 1 } else { x }`, `[1, x]` and `s.mx(1, x)`, now use x's narrower type and can end in INTEGER_OVERFLOW; impact_scan compares diagnostics only, so it cannot see this.
+- Gate coverage reminder: fuzz, E23 and E24 don't exercise the literal-container forms inside if/match, and the reference runtime can't tell numbers and bools apart, so some type holes are invisible at runtime; this task locks them with corpus cases E0313-N19–N25, E0345-N370–N383 and E0312-P5–P12 plus probes H01–H14.
 
 ## 流程摩擦
 
