@@ -1,0 +1,16 @@
+// case: E0202-N102
+// spec: next/04 §4.1、core/03 §3.2（台账 D304 / Q1 选 A）：if 块内局部守卫 val m = s.get_mut()? 经块尾流出块报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val base: [2]i64 = [1, 2]
+  val out: []i64 = if true {
+    val m: []i64 = s.get_mut()?
+    m
+  } else {
+    base.as_slice()
+  }
+  return out[0]
+}

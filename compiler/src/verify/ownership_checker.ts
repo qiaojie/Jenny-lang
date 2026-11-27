@@ -93,7 +93,11 @@ import {
   isArenaMutSliceOrigin,
   isArenaPtrType,
   isArenaTokOrigin,
+  makeFreshArenaMutSliceTok,
+  makeFreshArenaTok,
+  parseArenaGuardBind,
   r4LocalSourcesOfExpr,
+  stampArenaGuardOrigin,
   type ArenaDomainSource,
   type R4LocalArena,
 } from "./arena/index.ts";
@@ -243,8 +247,8 @@ interface Binding {
   movedFields?: Set<string>;
   /** S2.3-1a/1d：该 arena 指针所属的同函数 `BumpArena` 路径（E0202 域锁 + R4 封闭局部来源） */
   arenaDomainSrc?: ArenaDomainSource;
-  /** S2.3-1a：该派生借用绑定持有的同函数局部 `BumpArena` 域锁路径（存活期间禁 drop / own / 覆写域所有者或其任意持有前缀，E0202） */
-  arenaDomainLock?: { readonly name: string; readonly seq: number; readonly fields: readonly string[] };
+  /** S2.3-1a：该派生借用绑定持有的同函数局部 `BumpArena` 域锁路径集（存活期间禁 drop / own / 覆写域所有者或其任意持有前缀，E0202） */
+  arenaDomainLocks?: readonly { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[];
   /** S2.3-1a：经 `arena(mut) T.get_mut()?` 产出的局部可写对象借用（允许 `val g` 写字段，禁取内联数组视图报 E0325） */
   arenaMutObj?: boolean;
 }
@@ -458,11 +462,11 @@ class Checker {
     }
   }
 
-  /** S2.3-1a/1d：求派生借用表达式所持有的同函数 `BumpArena` 域锁路径（Q12：单对象直接局部绑定 `val r = p.get()?` 持锁；`*s` 同构持锁） */
-  private arenaDomainLockOfExpr(
+  /** S2.3-1a/1d + 设计卡 D304：求派生借用表达式所持有的同函数 `BumpArena` 域锁路径集（含直接入结构体/元组/数组/分支的新铸守卫） */
+  private arenaDomainLocksOfExpr(
     e: BcExpr,
     allowSingleObjGet = false,
-  ): { readonly name: string; readonly seq: number; readonly fields: readonly string[] } | null {
+  ): readonly { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] {
     const ab = this.arenaBorrowCall(e);
     if (ab !== null) {
       const holdsLock =
@@ -473,34 +477,71 @@ class Checker {
         (allowSingleObjGet && ab.method === "get" && (ab.recvTy.name === ARENA_READ || ab.recvTy.name === ARENA_MUT));
       if (holdsLock) {
         const dom = this.arenaDomainOfExpr(ab.recv);
-        return dom !== null && dom.seq >= 0 ? { name: dom.name, seq: dom.seq, fields: dom.fields } : null;
+        return dom !== null && dom.seq >= 0 ? [{ name: dom.name, seq: dom.seq, fields: dom.fields }] : [];
       }
-      return null;
+      return [];
     }
+    const dedup = (
+      items: readonly { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[],
+    ): readonly { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] => {
+      if (items.length <= 1) return items;
+      const seen = new Set<string>();
+      const out: { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] = [];
+      for (const it of items) {
+        const k = `${it.name}@${it.seq}:${it.fields.join(".")}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        out.push(it);
+      }
+      return out;
+    };
     switch (e.kind) {
       case "ident":
       case "self": {
         const b = this.lookup(e.kind === "self" ? "self" : e.name);
-        return b?.arenaDomainLock ?? null;
+        return b?.arenaDomainLocks ?? [];
       }
       case "own":
       case "unwrap":
-        return this.arenaDomainLockOfExpr(e.inner, allowSingleObjGet);
+        return this.arenaDomainLocksOfExpr(e.inner, allowSingleObjGet);
+      case "coalesce":
+        return this.arenaDomainLocksOfExpr(e.left, allowSingleObjGet);
       case "deref": {
         const it = this.tyOf(e.inner);
         if (it !== null && it.kind === "name" && (it.name === ARENA_STR || it.name === ARENA_SLICE || it.name === ARENA_MUT_SLICE)) {
           const dom = this.arenaDomainOfExpr(e.inner);
-          return dom !== null && dom.seq >= 0 ? { name: dom.name, seq: dom.seq, fields: dom.fields } : null;
+          return dom !== null && dom.seq >= 0 ? [{ name: dom.name, seq: dom.seq, fields: dom.fields }] : [];
         }
-        return this.arenaDomainLockOfExpr(e.inner, allowSingleObjGet);
+        return this.arenaDomainLocksOfExpr(e.inner, allowSingleObjGet);
       }
       case "field":
       case "index":
-        return this.arenaDomainLockOfExpr(e.target);
+        return this.arenaDomainLocksOfExpr(e.target);
       case "call":
-        return e.callee.kind === "field" && this.isViewTy(this.tyOf(e)) ? this.arenaDomainLockOfExpr(e.callee.target, true) : null;
+        return e.callee.kind === "field" && this.isViewTy(this.tyOf(e)) ? this.arenaDomainLocksOfExpr(e.callee.target, true) : [];
+      case "struct": {
+        const out: { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] = [];
+        for (const f of e.fields) out.push(...this.arenaDomainLocksOfExpr(f, false));
+        return dedup(out);
+      }
+      case "seq": {
+        if (e.op !== undefined) return [];
+        const out: { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] = [];
+        for (const it of e.exprs) out.push(...this.arenaDomainLocksOfExpr(it, false));
+        return dedup(out);
+      }
+      case "branch": {
+        const out: { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] = [];
+        for (const arm of e.arms) {
+          const last = arm[arm.length - 1];
+          if (last !== undefined && last.kind === "expr") {
+            out.push(...this.arenaDomainLocksOfExpr(last.expr, allowSingleObjGet));
+          }
+        }
+        return dedup(out);
+      }
       default:
-        return null;
+        return [];
     }
   }
 
@@ -508,10 +549,11 @@ class Checker {
   private arenaDomainLockHit(b: Binding, fields: readonly string[]): string | null {
     for (const frame of this.stack) {
       for (const cand of frame) {
-        if (cand.state !== "alive" || cand.arenaDomainLock === undefined) continue;
-        const lock = cand.arenaDomainLock;
-        if (lock.name !== b.name || lock.seq !== b.seq) continue;
-        if (fields.every((f, i) => lock.fields[i] === f)) return cand.name;
+        if (cand.state !== "alive" || cand.arenaDomainLocks === undefined) continue;
+        for (const lock of cand.arenaDomainLocks) {
+          if (lock.name !== b.name || lock.seq !== b.seq) continue;
+          if (fields.every((f, i) => lock.fields[i] === f)) return cand.name;
+        }
       }
     }
     return null;
@@ -1037,6 +1079,8 @@ class Checker {
     const org = this.armOrg.get(tail)?.org;
     if (org === undefined) return;
     const dead = [...org].filter((t) => {
+      const ab = parseArenaGuardBind(t);
+      if (ab !== null) return ab.seq >= armStart;
       const inf = this.tokInfo(t);
       // core/03 §3.2 块出口款（台账 D39，2026-11-09 用户裁定）：Locals(B) 只计入块内拥有存储的局部绑定（val / var、
       // own 与值拷贝模式绑定）；只借宿主载荷的借用模式绑定（core/02 §4.3，`owned = false`）不拥有存储，来源归属被匹配
@@ -1049,7 +1093,7 @@ class Checker {
       return b === null || b.owned || b.lockSrc.size === 0;
     });
     if (dead.length === 0) return;
-    const names = [...new Set(dead.map((t) => this.tokInfo(t)!.name))];
+    const names = [...new Set(dead.map((t) => parseArenaGuardBind(t)?.name ?? this.tokInfo(t)!.name))];
     this.err(E0202, tail.span, `块尾视图的来源 ${names.join("、")} 是块内局部，块出口即死亡，视图不能流出块（core/03 §3.2）`);
     for (const t of dead) org.delete(t);
   }
@@ -1366,7 +1410,9 @@ class Checker {
       if (st.borrow === "borrow" && firstSel === "elem" && this.isFromArenaTrivialObj(st.host)) {
         emitArenaTrivialBorrowForbidden(this.arenaEmit, st.span, "的内联数组做 `for` 借用迭代");
       }
-      const borrowArenaLock = this.arenaDomainLockOfExpr(st.host);
+      const borrowArenaLocks = this.arenaDomainLocksOfExpr(st.host);
+      const seq = this.seqCounter++;
+      stampArenaGuardOrigin(origin, st.name, seq);
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",
@@ -1378,10 +1424,10 @@ class Checker {
         lockSrc: needLock ? this.hostLockTokens(st.host) : new Set(),
         isParam: false,
         mode: null,
-        seq: this.seqCounter++,
+        seq,
         ...(st.deferredOwn === true ? { deferredOwn: true } : {}),
         ...(hostSrcs.length > 0 || containsGuard(this.model, ty) ? { guardSrc: dedupGuardSrc(hostSrcs) } : {}),
-        ...(borrowArenaLock !== null ? { arenaDomainLock: borrowArenaLock } : {}),
+        ...(borrowArenaLocks.length > 0 ? { arenaDomainLocks: borrowArenaLocks } : {}),
       });
       return;
     }
@@ -1415,7 +1461,7 @@ class Checker {
       }
       allowSingleObjGetLock = true;
     }
-    const initArenaLock = this.arenaDomainLockOfExpr(peeled.expr, allowSingleObjGetLock);
+    const initArenaLocks = this.arenaDomainLocksOfExpr(peeled.expr, allowSingleObjGetLock);
     const initAb = this.arenaBorrowCall(peeled.expr);
     const initArenaMutObj = initAb !== null && initAb.method === "get_mut" && initAb.recvTy.name === ARENA_MUT;
     if (ty !== null && ty.kind === "unknown") {
@@ -1430,10 +1476,12 @@ class Checker {
     }
     if (ty === null && st.ty === null) { this.unknownSites++; skip("bind-type", "capability", `${st.name}@${st.span.startLine}`); }
     const origin = new Set<string>();
+    const seq = this.seqCounter++;
     if (this.isViewTy(ty)) {
       const { org, via } = this.originSet(st.init, false);
       const ro = this.isCompositeViewHolder(ty);
       for (const t of org) origin.add(ro ? this.markRo(t) : t);
+      stampArenaGuardOrigin(origin, st.name, seq);
       // 语句级临时值不得越过本语句进入绑定（core/03 §3.4；令牌经 stripRo 统一比对）
       if ([...origin].some((t) => this.stripRo(t) === "temp")) {
         const note = [...via].some((t) => this.stripRo(t) === "temp") ? "；此处使用签名契约" : "";
@@ -1452,10 +1500,10 @@ class Checker {
       lockSrc: new Set(),
       isParam: false,
       mode: null,
-      seq: this.seqCounter++,
+      seq,
       ...(initSrcs.length > 0 || containsGuard(this.model, ty) ? { guardSrc: dedupGuardSrc(initSrcs) } : {}),
       ...(initArenaDom !== null ? { arenaDomainSrc: initArenaDom } : {}),
-      ...(initArenaLock !== null ? { arenaDomainLock: initArenaLock } : {}),
+      ...(initArenaLocks.length > 0 ? { arenaDomainLocks: initArenaLocks } : {}),
       ...(initArenaMutObj ? { arenaMutObj: true } : {}),
     });
   }
@@ -1616,10 +1664,13 @@ class Checker {
       // 进入前已 Moved、右值又撞上它并新报了错的，不复活。
       if (before === "moved" && b.state === "moved" && this.diagnostics.length > n0) return;
       b.state = "alive";
-      // P-35 R4：局部 var 绑定重赋值同步传播 R4 局部来源
+      // P-35 R4：局部 var 绑定重赋值同步传播 R4 局部来源与 Arena 域锁
       const newDom = this.arenaDomainOfExpr(this.peelOwn(st.value).expr);
       if (newDom !== null) b.arenaDomainSrc = newDom;
       else delete b.arenaDomainSrc;
+      const newLocks = this.arenaDomainLocksOfExpr(this.peelOwn(st.value).expr, false);
+      if (newLocks.length > 0) b.arenaDomainLocks = newLocks;
+      else delete b.arenaDomainLocks;
       this.absorbAssign(b, st);
       this.noteAssignGuard(b, st);
       return;
@@ -1627,6 +1678,10 @@ class Checker {
     if (b.state === "moved") {
       this.err(E0201, st.span, `绑定 ${st.base} 已移交，不能再写它的字段`);
       return;
+    }
+    const fieldLocks = this.arenaDomainLocksOfExpr(this.peelOwn(st.value).expr, false);
+    if (fieldLocks.length > 0) {
+      b.arenaDomainLocks = [...(b.arenaDomainLocks ?? []), ...fieldLocks];
     }
     this.absorbAssign(b, st);
     this.noteAssignGuard(b, st);
@@ -1815,6 +1870,13 @@ class Checker {
           this.err(E0203, span, `视图来源 ${b.name} 先于其源绑定死亡：目标比来源更长寿${contractNote([t])}`);
           continue;
         }
+        const ab = parseArenaGuardBind(t);
+        if (ab !== null) {
+          if (ab.seq > b.seq) {
+            this.err(E0203, span, `视图来源 ${b.name} 先于其源绑定死亡：目标比来源更长寿${contractNote([t])}`);
+          }
+          continue;
+        }
         const inf = this.tokInfo(t);
         if (inf === null || inf.kind !== "local") continue;
         if (inf.seq > b.seq) {
@@ -1823,7 +1885,9 @@ class Checker {
       }
     }
     const ro = this.isCompositeViewHolder(b.ty);
-    for (const t of org) b.origin.add(ro ? this.markRo(t) : t);
+    const stamped = new Set<string>(org);
+    if (!b.isParam) stampArenaGuardOrigin(stamped, b.name, b.seq);
+    for (const t of stamped) b.origin.add(ro ? this.markRo(t) : t);
   }
 
   /**
@@ -2057,8 +2121,8 @@ class Checker {
           const rp = this.rootPath(e.inner);
           const rb = rp !== null ? this.lookup(rp.name) : null;
           const tag = rb !== null ? `${rb.name}@${rb.seq}` : "tmp";
-          out.add(`${ARENA_TOK_PREFIX}${tag}`);
-          if (it.name === ARENA_MUT_SLICE) out.add(`${ARENA_MSLICE_PREFIX}${tag}`);
+          out.add(makeFreshArenaTok(tag));
+          if (it.name === ARENA_MUT_SLICE) out.add(makeFreshArenaMutSliceTok(tag));
           return;
         }
         // P-28：`*e` 的来源就是 `e` 的来源（PlaceRoot(*e) = PlaceRoot(e)，提案 §3.4）
@@ -2134,9 +2198,9 @@ class Checker {
           const rp = this.rootPath(ab.recv);
           const rb = rp !== null ? this.lookup(rp.name) : null;
           const tag = rb !== null ? `${rb.name}@${rb.seq}` : "tmp";
-          out.add(`${ARENA_TOK_PREFIX}${tag}`);
+          out.add(makeFreshArenaTok(tag));
           if (ab.recvTy.name === ARENA_MUT_SLICE && ab.method === "get_mut") {
-            out.add(`${ARENA_MSLICE_PREFIX}${tag}`);
+            out.add(makeFreshArenaMutSliceTok(tag));
           }
           return;
         }
@@ -2160,7 +2224,7 @@ class Checker {
             const rp = this.rootPath(recvAb.recv);
             const rb = rp !== null ? this.lookup(rp.name) : null;
             const tag = rb !== null ? `${rb.name}@${rb.seq}` : "tmp";
-            out.add(`${ARENA_TOK_PREFIX}${tag}`);
+            out.add(makeFreshArenaTok(tag));
             return;
           }
         }
@@ -2617,6 +2681,11 @@ class Checker {
   private rejectSameRootValue(dest: Binding, value: BcExpr, span: SourceSpan): boolean {
     if (this.provenNonViewExpr(value)) return false;
     for (const t of this.originSet(value, true).org) {
+      const ab = parseArenaGuardBind(t);
+      if (ab !== null && ab.name === dest.name && ab.seq === dest.seq) {
+        this.err(E0202, span, `不能把根 \`${dest.name}\` 的视图写回同一绑定（core/02 §3.4 第 9 条）`);
+        return true;
+      }
       if (!this.tokenHitsBinding(t, dest)) continue;
       const inf = this.tokInfo(t);
       if (inf !== null && inf.path.length > 0 && this.originIsViewHandoff(t, dest)) continue;
@@ -4098,8 +4167,8 @@ class Checker {
       // 句柄临时 guard（`o.get_mut()?.m(...)` / `o.get()?.m(...)`）按 next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条不加静态主柄位置锁，冲突走运行期 Deferred。
       let pushedTempRecvLock = false;
       if (selfParam !== null && target !== null && this.rootPath(target) === null) {
-        const tempArenaLock = this.arenaDomainLockOfExpr(target, true);
-        if (tempArenaLock !== null) {
+        const tempArenaLocks = this.arenaDomainLocksOfExpr(target, true);
+        if (tempArenaLocks.length > 0) {
           this.stack.push([
             {
               name: "<temp_recv>",
@@ -4113,7 +4182,7 @@ class Checker {
               state: "alive",
               origin: new Set(),
               lockSrc: new Set(),
-              arenaDomainLock: tempArenaLock,
+              arenaDomainLocks: tempArenaLocks,
             },
           ]);
           pushedTempRecvLock = true;

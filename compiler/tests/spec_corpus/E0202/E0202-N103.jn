@@ -1,0 +1,11 @@
+// case: E0202-N103
+// spec: next/04 §4.1、core/02 §3.4 第 9 条（台账 D304 / Q1 选 A）：整变量覆写 var m = s.get_mut()?; m = m[0..1] 会先析构守卫再保留其派生视图，报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad(s: arena(mut) []i64) -> i64 ! ArenaError {
+  var m: []i64 = s.get_mut()?
+  m = m[0..1]
+  return m[0]
+}

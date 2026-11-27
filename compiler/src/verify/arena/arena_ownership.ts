@@ -30,6 +30,59 @@ export const ARENA_TOK_PREFIX = "arena_tok:";
 /** 局部可写 arena 切片绑定 `val m = s.get_mut()?` 派生来源前缀（Origin = {m}，禁整段 `mut` 交出报 E0325） */
 export const ARENA_MSLICE_PREFIX = "arena_mslice:";
 
+const ARENA_FRESH_TAG = "fresh:";
+const ARENA_BIND_TAG = "bind:";
+
+/** 构造新鲜产出的局部 arena 借用令牌（尚未归属到具体绑定前，供 checkBind / checkAssign 盖戳） */
+export function makeFreshArenaTok(tag: string): string {
+  return `${ARENA_TOK_PREFIX}${ARENA_FRESH_TAG}${tag}`;
+}
+
+/** 构造新鲜产出的局部可写 arena 切片令牌（与 makeFreshArenaTok 逐源配对） */
+export function makeFreshArenaMutSliceTok(tag: string): string {
+  return `${ARENA_MSLICE_PREFIX}${ARENA_FRESH_TAG}${tag}`;
+}
+
+/**
+ * 将新鲜 arena 守卫令牌盖戳为归属局部绑定 `ownerName@ownerSeq`（保留 `|<tag>` 供多 Arena 合流 S5 逐源配对，保留尾部 `!ro`）；
+ * 已经带 `bind:` 前缀的令牌（从外层已有守卫派生）保持原宿主不变（设计卡 D304 / Q1 选 A）。
+ */
+export function stampArenaGuardOrigin(origin: Set<string>, ownerName: string, ownerSeq: number): void {
+  const rewrites: [string, string][] = [];
+  for (const tok of origin) {
+    const ro = tok.endsWith("!ro");
+    const bare = ro ? tok.slice(0, -3) : tok;
+    const suffix = ro ? "!ro" : "";
+    if (bare.startsWith(`${ARENA_TOK_PREFIX}${ARENA_FRESH_TAG}`)) {
+      const tag = bare.slice(ARENA_TOK_PREFIX.length + ARENA_FRESH_TAG.length);
+      rewrites.push([tok, `${ARENA_TOK_PREFIX}${ARENA_BIND_TAG}${ownerName}@${ownerSeq}|${tag}${suffix}`]);
+    } else if (bare.startsWith(`${ARENA_MSLICE_PREFIX}${ARENA_FRESH_TAG}`)) {
+      const tag = bare.slice(ARENA_MSLICE_PREFIX.length + ARENA_FRESH_TAG.length);
+      rewrites.push([tok, `${ARENA_MSLICE_PREFIX}${ARENA_BIND_TAG}${ownerName}@${ownerSeq}|${tag}${suffix}`]);
+    }
+  }
+  for (const [oldTok, newTok] of rewrites) {
+    origin.delete(oldTok);
+    origin.add(newTok);
+  }
+}
+
+/** 解析已归属到具体局部守卫绑定的 arena 令牌 `arena_tok:bind:<name>@<seq>|<tag>[!ro]`；新鲜或非 arena 令牌返回 null */
+export function parseArenaGuardBind(tok: string): { readonly name: string; readonly seq: number; readonly ro: boolean } | null {
+  const ro = tok.endsWith("!ro");
+  const bare = ro ? tok.slice(0, -3) : tok;
+  const prefix = `${ARENA_TOK_PREFIX}${ARENA_BIND_TAG}`;
+  if (!bare.startsWith(prefix)) return null;
+  const rest = bare.slice(prefix.length);
+  const bar = rest.indexOf("|");
+  const head = bar < 0 ? rest : rest.slice(0, bar);
+  const at = head.lastIndexOf("@");
+  if (at < 0) return null;
+  const seq = Number(head.slice(at + 1));
+  if (!Number.isFinite(seq)) return null;
+  return { name: head.slice(0, at), seq, ro };
+}
+
 export function isArenaTokOrigin(tok: string): boolean {
   const bare = tok.endsWith("!ro") ? tok.slice(0, -3) : tok;
   return bare.startsWith(ARENA_TOK_PREFIX);
