@@ -353,3 +353,12 @@ fn bad(k: i64) -> i64 {
 - **已修好：** 复核轮 3 的 S3 已修好（H13 七个写法全部被拒；撤回修法后 `E0313-N19`～`N24`、`E0345-N382` 转红）；S1、S2、C1、F1、F2 仍成立；门禁全绿，新种子 `311762012` 0 / 0；**本单健全性缺陷 0**。`D304`、`D305` 仍开放（Q2 选 A，不计入本单）。
 - **剩余问题 R1（本单引入，保守误拒，非健全性）：** 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `if c { fi() } else { fb() }`，`i64` / `bool`）报 `E0345`；基线零诊断，next/00 §3.2 也没有这条限制。来自 Q3 返工的失败关闭没排除语句位。仓内无受影响文件。探针 `H14_stmt_shell_discard/`。
 - **为何交用户：** 本单返工已 4 轮，超过默认上限 3 轮；R1 是登记台账后本单收尾（选项 A），还是再改一小轮（选项 B），由用户决定。
+
+---
+
+## 人工决策记录（Q5：Rework review 4 of G-41 at a02ba412. S3 is fixed and locked:）
+
+- **选择：** A（File R1 as a new D entry in the compiler ledger and close this task as accepted (G-41, D288 and D295 close; R1 goes to a follow-up task)）；动作：resume（→ ACCEPTING）
+- **说明：** 全部健全性问题已清零，R1为0命中边缘误拒，登记台账后立即收口
+- **拍板人与时间：** human，2026-11-27 17:07:51 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q5.md`

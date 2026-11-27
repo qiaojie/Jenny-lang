@@ -1,7 +1,7 @@
 # T-20261126-g41-literal-natural-type · 决策单 Q5：返工上限 · Rework review 4 of G-41 at a02ba412. S3 is fixed and locked:
 
 - **卡点类型：** REWORK_LIMIT（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261126-wave1-tail
 - 任务：T-20261126-g41-literal-natural-type · Rework review 4 of G-41 at a02ba412. S3 is fixed and locked:
 - 当前阶段：ACCEPTING（独立验收与对齐基准）
-- 分支与最新提交：orch/T-20261126-g41-literal-natural-type @ ff087543
+- 分支与最新提交：orch/T-20261126-g41-literal-natural-type @ 1111d831
 
 ## 2. 完整背景与具体现象
 
@@ -35,4 +35,6 @@ R1 (probes docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H14_
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：全部健全性问题已清零，R1为0命中边缘误拒，登记台账后立即收口
+- 拍板人：human，2026-11-27 17:07:51 +09:00
