@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-27（Wave 1 尾部加固方案拍板并起草 A-fast / A-gate / B1 / B2a 四张交接单；`P-29` 第一步验收合入，`T12` 退役，新登 `D298`；`S2.4-0` 独立验收通过待合入 `develop`，新登 `G-43` / `G-44`；`G-41` 第 0 步完成待拍板 Q1；S2.4 前清障单依赖已就绪）
+> **最后更新：** 2026-11-27（A-fast、A-gate 已验收合入本地 `develop`；Wave 1 尾部加固方案拍板并起草 A-fast / A-gate / B1 / B2a 四张交接单；`P-29` 第一步验收合入，`T12` 退役，新登 `D298`；`S2.4-0` 独立验收通过待合入 `develop`，新登 `G-43` / `G-44`；`G-41` 第 0 步完成待拍板 Q1；S2.4 前清障单依赖已就绪）
 
 ---
 
@@ -50,10 +50,10 @@
 - [x] 配对比较收口单（`P-26` 已合入，现在可开工，可与 `D287` / `P-29` 并行）：`D263`（`impl` 形参约束）、`D264`（用户 2026-11-26 裁定：`.jn` 重述 `.jni` 已声明的 `const` / `static` 报 `E0317`）、`D265` + `D266`（具体关联投影归一与歧义），都在 `blueprint_signature.ts`；同单带 `D271`（以 `.jn` 为入口时不检查配对 `.jni` 的测试区）：[交接单](../handoff/T-20261126-paired-sig-closeout.md)，批次 [`B-20261126-paired-sig-closeout`](../orchestrator/batches/B-20261126-paired-sig-closeout/plan.md)（2026-11-26 起草） ✅ 2026-11-26 · `64567fbc` · [验收报告](../tests/2026-11-26_paired_sig_closeout_acceptance.md)（关 `D263`～`D266`、`D271`；新登 `D290`、`D293`、`D294`；合入时与 `D164` 语料撞号，配对单的 `E0345-N350` / `N351` 改为 `N356` / `N357`）
 - [ ] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿。**`P-29` 已合入，现在可以做**（`T12` 退役后在用临时措施应已清零，核对时一并确认；`S2.4-0` 合入后顺带把回测清单 E2 / E11 同步到 144 码 / 26 故障名）
 - [ ] **Wave 1 尾部加固**（[加固方案](./2026-11-27_wave1_tail_hardening_plan.md)，用户 2026-11-27 拍板 `A-split` + `B-3step` + `顺序 1`；交接单 2026-11-27 起草）：
-  - [ ] A-fast 编排器提示词与 SOP 四处摩擦清障（副本保留 `docs/`、注入 fuzz 号段、解冲突提示、控制流壳核查清单与铁律 5 刹车）：[交接单](../handoff/T-20261127-orch-prompt-friction.md)，手动单，**现在可开工**
-  - [ ] A-gate 主控 fuzz 缺陷先在基线上自动重放，基线既有缺陷不触发返工、`reworkCount` 保真：[交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md)，手动单，A-fast 合入后开工；合入时不能有批次停在 `ACCEPTING`，合入后重启编排器
-  - [ ] B1 基线地雷清障 `D304` + `D305` + `D299` + `D306`：[交接单](../handoff/T-20261127-wave1-tail-mines.md)，批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md)，**现在可开跑**（与 A-gate 零文件重叠）
-  - [ ] B2a `jrt` 比较 / 算术跨族收紧 + E28 `SH/` 矩阵 + 严格 `jrt` 全仓扫雷：[交接单](../handoff/T-20261127-jrt-strict-eq-binop.md)，批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md)，**等 A-gate 合入并重启编排器、B1 合入后开跑**
+  - [x] A-fast 编排器提示词与 SOP 四处摩擦清障（副本保留 `docs/`、注入 fuzz 号段、解冲突提示、控制流壳核查清单与铁律 5 刹车）：[交接单](../handoff/T-20261127-orch-prompt-friction.md)，手动单 ✅ 2026-11-27 · 已验收，合入 `develop` @ `ea969db0`
+  - [x] A-gate 主控 fuzz 缺陷先在基线上自动重放，基线既有缺陷不触发返工、`reworkCount` 保真：[交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md)，手动单 ✅ 2026-11-27 · 已验收（[报告](../tests/2026-11-27_orch_fuzz_baseline_replay_acceptance.md)），合入本地 `develop` @ `58328f44`（未推送；合入时无批次在跑，下次 `run` 即加载新代码）
+    - [ ] 后续小修：用例 11(e) 断言 `includes("不稳定")` 会被计数行“不稳定 0”满足，改为断言 `cls === "unstable"`（验收 F1，轻微，搭下一张编排器单）  - [ ] B1 基线地雷清障 `D304` + `D305` + `D299` + `D306`：[交接单](../handoff/T-20261127-wave1-tail-mines.md)，批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md)，**现在可开跑**（与 A-gate 零文件重叠）
+  - [ ] B2a `jrt` 比较 / 算术跨族收紧 + E28 `SH/` 矩阵 + 严格 `jrt` 全仓扫雷：[交接单](../handoff/T-20261127-jrt-strict-eq-binop.md)，批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md)，**等 B1 合入后开跑**（A-gate 已合入）
   - [ ] B2b 槽位写入与函数返回边界动态族标签：B2a 合入后按其任务日志“B2b 输入”起草交接单（用户 2026-11-27 定不提前起草）
   - [ ] 切片 C `D41` 局部双向约束求解器重构：Wave 2 阶段性稳定后、C99 后端前单独立项（准入：B2a `SH/` 矩阵全绿）
 
