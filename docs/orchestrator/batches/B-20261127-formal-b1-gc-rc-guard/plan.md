@@ -1,0 +1,67 @@
+# 批次 `B-20261127-formal-b1-gc-rc-guard` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+> 本附录专门给项目负责人阅读。**附 1** 用人话讲清本批次的目标与方案；**附 2** 由编排器在每完成一步后自动追加人话过程、本地时间与耗时/Token 账单；**附 3** 汇总最终结果与需你留意的事。
+
+### 附 1. 任务目标、背景与实施方案
+
+本批次是 [形式化验证线与主线开发管线协同设计](../../../design/tools/formal_pipeline_integration_design.md) 阶段 B 第一单 **`B1`**（你 2026-11-27 拍板 Q5：在 `S2.4` 开工前先让形式化跑通实战）。与 `A1`、`A2` 零文件重叠，可立即并行开跑。
+
+**环境前置：** 远端 Linux 编排机放置免 JVM 单文件 `tlc`（`tlc-static`）到 `formal/.tools-cache/tlc` 或 `PATH`；若在本机（Windows 已装好 Java）执行，放置 `tla2tools.jar` 到 `formal/.tools-cache/tla2tools.jar` 即可。
+
+#### 任务：`T-20261127-formal-b1-gc-rc-guard` —— 在写 `S2.4`/`S2.5` 代码前先把 GC 引用计数与 `KA`/`KB` 守卫状态机跑透
+
+- **要解决什么问题？** `S2.4`（统一引用计数、`RC_MAX` 溢出回滚、C15 弱引用表）与 `S2.5`（经共享路径定位最后 `gc` 对象 $O$ 的 `KA` 保活与 `KB` 读写冲突回滚）交错边界极易出现“溢出/冲突抛错后残留半途计数”或“别名覆写导致悬垂”返工。
+- **打算怎么改？**
+  1. 用百余行 `GcRcGuard.tla` 建立有限状态机模型，TLC 100% 穷举所有交错状态；
+  2. 内置 5 刀撤回变异（漏 `KA`、漏 `KB`、漏冲突回滚、漏溢出回滚、漏弱表代际推进），确认每一刀都能被不变量当场抓红；
+  3. 导出代表见证与故障边界序列 `formal/vectors/gc_rc_guard_traces.json`，并整理一份直接给 `S2.4`/`S2.5` 第 0 步设计卡对账用的必做防线清单。
+
+#### 详细文档链接
+- 交接单：[T-20261127-formal-b1-gc-rc-guard.md](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md)
+- 总体设计：[formal_pipeline_integration_design.md](../../../design/tools/formal_pipeline_integration_design.md)
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+<!-- ORCH:END:human_summary -->
