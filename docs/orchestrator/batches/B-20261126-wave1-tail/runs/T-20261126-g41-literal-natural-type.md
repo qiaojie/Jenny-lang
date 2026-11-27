@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：78d1fc96
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h1m（Agent 2h29m + 测试 32m36s）；消耗：agy 2.52M · claude 24.90M ($11.28)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：760a3411
+- 当前阶段：PREFLIGHT（主控预检）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h16m（Agent 2h44m + 测试 32m36s）；消耗：agy 3.26M · claude 24.90M ($11.28)
 
 ## 状态迁移
 
@@ -30,6 +30,7 @@
 | 2026-11-27 13:45:55 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-g41-literal-natural-type |
 | 2026-11-27 14:01:16 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q4.md |
 | 2026-11-27 16:29:15 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING） |
+| 2026-11-27 16:44:29 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a08687a1 |
 
 ## 主控实测
 
@@ -55,6 +56,8 @@
 - S2 具备双层纵深防线：第 1 层 FlexMask 在兜底合并期阻止 fixed i64 与 flexFloat 合并，第 2 层 checkLitContainer/checkShellRules 的 checkNode 即使第 1 层被撤回仍拦截 i64 进入 f64 位，同时顺带关闭了 a == [1, 2]（[2]bool）、t == (1, true) 及浮点进字符串臂等孪生缺口。
 - After the merge the compiler ledger also contains develop's new D299–D303 (from the S2.4 pre-cleanup task) next to this task's D304/D305; D289 and D291 are now marked accepted on develop.
 - Only the default regress tier, exec_tests and compiler tsc were run after the merge; --full, --with-cli, catalog, fuzz and impact_scan are left for the controller.
+- 同源清障：排查同族控制流壳时发现 ??（coalesce）已有 armWant 下推并已拒全部 S3 同构形态，而无期望非语句位（where !== "表达式语句"）catch 壳存在与 S3 同源的容器字面量臂漏检，已同处补齐按被检式成功类型设 armWant 并纳入 checkNode 校验，新增 E0313-N25 与 E0345-N383 锁死（语句位保留丢弃语义，守住 E0345-P29）。
+- 基线既有缺陷 D304 / D305 已由验收线按 Q2 选 A 登记，本轮未重复登记。
 
 ## 流程摩擦
 
