@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 301,
+    "D": 303,
     "T": 14,
     "G": 44
   },
@@ -207,6 +207,15 @@
       "task": "T-20261127-s2-4-prep-cleanup",
       "at": "2026-11-27T02:29:02.014Z",
       "note": "规范与编译器/语料口径不一致：非泛型具体类型位置 handle(own) TreeOnly 与 ThreadLocal<DomainBound> 零诊断而泛型实例化后报 E0335/E0713"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D302",
+        "D303"
+      ],
+      "task": "T-20261127-s2-4-prep-cleanup",
+      "at": "2026-11-27T02:41:44.760Z"
     }
   ]
 }
