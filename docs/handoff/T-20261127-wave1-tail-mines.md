@@ -120,3 +120,12 @@
 
 1. 全部改动提交到 `orch/T-20261127-wave1-tail-mines`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261127-wave1-tail-mines` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成第 0 步结构设计卡、三张基线扫描矩阵（75+50+80 格）与 impact-predict（提交 d639605）
+
+- **选择：** A（（推荐）扩单同修 ownership_checker Arena 局部守卫来源根 + jrt 候选 (a)，并确认 D299 统一报 E0345（不改规范））；动作：resume（→ STEP0_IMPL）
+- **说明：** 好的
+- **拍板人与时间：** human，2026-11-27 20:58:39 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261127-wave1-tail-mines/decisions/T-20261127-wave1-tail-mines_Q1.md`
