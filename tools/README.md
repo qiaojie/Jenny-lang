@@ -18,6 +18,8 @@
 | [`orchestrator/`](./orchestrator/) | TS 模块库 | 编排器核心实现（状态机、门禁、本地执行器、后台看门狗、飞书通知、`plan.md` 同步等） |
 | [`tests/`](./tests/) | Node/TS 单测 | `preflight` / `githooks` / `tickets` 与 `orchestrator`（V1 / V1.1）的自动化单测 |
 | [`vscode-jenny/`](./vscode-jenny/) | VS Code 扩展 + LSP | `.jni` 文学化蓝图与 `.jn` 源码的语法高亮、实时诊断、蓝图预览与 Python LSP 服务 |
+| [`setup_lean.sh`](./setup_lean.sh) | Bash 安装脚本 | 形式化验证线 Lean 4 轨环境：elan（固定版本，校验 sha256）+ `formal/lean-toolchain` 指定工具链，可选 `--build` 跑 `lake build` 与 `jenny_proto` 探针 |
+| [`setup_tla.sh`](./setup_tla.sh) | Bash 安装脚本 | 形式化验证线 TLA+ 轨环境：Java 11+（包管理器或 Temurin JRE 压缩包）+ `tla2tools.jar`（校验 sha256），写 `TLA2TOOLS_JAR`，含 TLC 正反自检 |
 | [`v9_corpus_scan.py`](./v9_corpus_scan.py) | Python 3 脚本 | V-9 专项语料静态候选扫描（`S-1`～`S-14`），需人工复判 |
 | [`package.json`](./package.json) / [`tsconfig.json`](./tsconfig.json) | 配置文件 | 复用 `compiler/node_modules` 执行 `tools/` TypeScript 严格类型检查 |
 
