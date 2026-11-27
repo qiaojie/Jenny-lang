@@ -525,18 +525,22 @@ class Checker {
         return dedup(out);
       }
       case "seq": {
-        if (e.op !== undefined) return [];
+        if (e.op !== undefined && e.op !== "??") return [];
         const out: { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] = [];
-        for (const it of e.exprs) out.push(...this.arenaDomainLocksOfExpr(it, false));
+        const subAllow = e.op === "??" ? allowSingleObjGet : false;
+        for (const it of e.exprs) out.push(...this.arenaDomainLocksOfExpr(it, subAllow));
         return dedup(out);
       }
       case "branch": {
         const out: { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[] = [];
         for (const arm of e.arms) {
-          const last = arm[arm.length - 1];
-          if (last !== undefined && last.kind === "expr") {
-            out.push(...this.arenaDomainLocksOfExpr(last.expr, allowSingleObjGet));
+          const tail = armTailExpr(arm);
+          if (tail !== null) {
+            out.push(...this.arenaDomainLocksOfExpr(tail, allowSingleObjGet));
           }
+        }
+        if (e.fallthrough) {
+          out.push(...this.arenaDomainLocksOfExpr(e.cond, allowSingleObjGet));
         }
         return dedup(out);
       }
@@ -1614,8 +1618,8 @@ class Checker {
     }
     // 位置可写性唯一入口（core/02 §3.5、next/05 §4.1、台账 D233 / FC-8）：统一查根绑定可变性、只读 guard、复合值视图字段只读（S4a）与顶层视图 Origin 根可写性
     if (!this.checkPlaceWritable({ kind: "assign", stmt: st }, st.span)) return;
-    // C3.3：存活视图 / 借用绑定冻结其源位置（下标写入按根级保守判定）
-    if (this.frozenPlace(st.base, st.fields, st.span, "赋值")) return;
+    // C3.3：存活视图 / 借用绑定冻结其源位置（下标写入按根级保守判定；arena 守卫宿主仅在非下标槽覆写时按 bind: 冻结）
+    if (this.frozenPlace(st.base, st.fields, st.span, "赋值", st.indexed)) return;
     // 主柄位置锁（next/05 §3.5 第 3 条）：覆写被 guard 锁着的路径或它的持有前缀
     {
       const lockedBy = this.guardLockHit(b, st.fields, false, st.indexed);
@@ -2459,11 +2463,18 @@ class Checker {
    * 冻结命中：对绑定 b 的 path 处写 / mut / own，若任一存活绑定的
    * origin / lockSrc 含同根且路径互为前缀的令牌，返回该冻结绑定的名字。
    */
-  private frozenHit(b: Binding, path: readonly string[]): string | null {
+  private frozenHit(b: Binding, path: readonly string[], indexed = false): string | null {
     for (const frame of this.stack) {
       for (const cand of frame) {
         for (const set of [cand.origin, cand.lockSrc]) {
           for (const t of set) {
+            // 设计卡 D304（next/04 §4.1 Origin = {b}）：局部 arena 守卫宿主被其他存活绑定的 `bind:<name>@<seq>` 令牌借用时，
+            // 整变量/字段覆写、整变量 mut 出借与 own/drop 须触发同口径根冻结（E0202），防止守卫提前析构释放 KR 与侧表；
+            // 单元素下标访问（indexed === true，如 m[0] = v / mut m[0]）不覆写守卫槽本身，交 next/04 §4.2 运行期检查点把关。
+            if (!indexed && cand !== b && cand.state === "alive") {
+              const ab = parseArenaGuardBind(t);
+              if (ab !== null && ab.name === b.name && ab.seq === b.seq) return cand.name;
+            }
             const inf = this.tokInfo(t);
             if (inf === null || (inf.kind !== "local" && inf.kind !== "place")) continue;
             if (inf.name !== b.name) continue;
@@ -2480,10 +2491,10 @@ class Checker {
   }
 
   /** 对位置路径的冻结断言：命中即在 span 处报 E0202 */
-  private frozenPlace(name: string, fields: readonly string[], span: SourceSpan, what: string): boolean {
+  private frozenPlace(name: string, fields: readonly string[], span: SourceSpan, what: string, indexed = false): boolean {
     const b = this.lookup(name);
     if (b === null) return false;
-    const hit = this.frozenHit(b, fields);
+    const hit = this.frozenHit(b, fields, indexed);
     if (hit !== null) {
       this.err(E0202, span, `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}`);
       return true;
@@ -2743,7 +2754,7 @@ class Checker {
   private checkFrozen(e: BcExpr, span: SourceSpan, what: string): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
-    if (this.frozenPlace(path.name, path.fields, span, what)) return true;
+    if (this.frozenPlace(path.name, path.fields, span, what, path.indexed)) return true;
     // 围栏 guard 存活期内对清单根对象的 `mut` 出借（含 `mut self` 方法，如 `v.clear()`、`v.push(…)`）：E0202
     const b = this.lookup(path.name);
     const lockedBy = b === null ? null : this.guardLockHit(b, path.fields, true);
@@ -3241,7 +3252,7 @@ class Checker {
       return;
     }
     // C3.3：冻结位置禁 own（core/03 §3.2、core/02 §4.1）
-    if (this.frozenHit(b, path.fields) !== null || this.stmtHookBlocks(b)) {
+    if (this.frozenHit(b, path.fields, path.indexed) !== null || this.stmtHookBlocks(b)) {
       this.err(E0202, cur.span, `位置 ${path.name} 被冻结，冻结期禁 own`);
       return;
     }

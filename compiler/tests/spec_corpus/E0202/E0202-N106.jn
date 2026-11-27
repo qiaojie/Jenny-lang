@@ -1,0 +1,20 @@
+// case: E0202-N106
+// spec: next/04 §4.1、core/03 §3.2（台账 D304 返工）：可写切片守卫宿主 var out 仍有派生视图 v 存活时，覆写 out 提前释放 KR，须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn bad() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(128)
+  val base: [2]i64 = [42, 43]
+  val sm: arena(mut) []i64 = a.alloc_slice_fill(2, 7)
+  var out: []i64 = sm.get_mut()?
+  val v: []i64 = out
+  out = base.as_slice()
+  val w: []i64 = sm.get_mut()?
+  bump(mut w[0])
+  bump(mut v[0])
+  return v[0] + w[0]
+}
