@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：3d5ffcf8
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h19m（Agent 2h44m + 测试 35m40s）；消耗：agy 3.26M · claude 24.90M ($11.28)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：ff087543
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 4 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h30m（Agent 2h48m + 测试 41m40s）；消耗：agy 3.26M · claude 29.33M ($15.73)
 
 ## 状态迁移
 
@@ -32,6 +32,7 @@
 | 2026-11-27 16:29:15 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q4：选 A，续跑（→ IMPLEMENTING） |
 | 2026-11-27 16:44:29 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a08687a1 |
 | 2026-11-27 16:47:35 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-g41-literal-natural-type |
+| 2026-11-27 16:58:07 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（REWORK_LIMIT）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q5.md |
 
 ## 主控实测
 
@@ -39,7 +40,7 @@
 - regress --full --with-cli：41/41
 - patch_census：| 合计 | 52（+1） | 22（+1） | 7 | 287（-10） | 112（+1） | 38 | 9 |
 - impact_scan：可比 5817 个，预测外 0 处
-- fuzz：种子 311762011，健全性缺陷 0/0
+- fuzz：种子 311762012，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
