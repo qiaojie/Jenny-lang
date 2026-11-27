@@ -1,8 +1,8 @@
 # T-20261127-formal-a1-f1-oracle：`df987bba` 基线复核 + `F1` 分极性三态定理 + 派生向量 `f1_predicates.json` + `E42` 预言机门禁与双向豁免表（A1）
 
 - **Agent：** agy-code
-- **状态：** 🚧 进行中（第 0 步设计卡待核对）
-- **来源：** [`docs/handoff/T-20261127-formal-a1-f1-oracle.md`](../../handoff/T-20261127-formal-a1-f1-oracle.md)、[`docs/design/tools/formal_pipeline_integration_design.md`](../../design/tools/formal_pipeline_integration_design.md) §3.1、§3.3、§4.1、§6 切片 `A1`（Q1–Q7 已拍板）
+- **状态：** 🔎 自检通过，待独立验收
+- **来源：** [`docs/handoff/T-20261127-formal-a1-f1-oracle.md`](../../handoff/T-20261127-formal-a1-f1-oracle.md)、[`docs/design/tools/formal_pipeline_integration_design.md`](../../design/tools/formal_pipeline_integration_design.md) §3.1、§3.3、§4.1、§6 切片 `A1`（Q1–Q7 与编码前用户裁定 Q1=A 已拍板）
 - **分支和起点：** `orch/T-20261127-formal-a1-f1-oracle`，基准 `HEAD` = `453aec67`（对照基准 `develop`）
 
 ---
@@ -64,8 +64,11 @@
   2. **诊断真值源 `next/08`**（L108 与 L89）：`E0327` 明文覆盖“具体类型作为 arena 对象或其切片元素不满足 `ArenaStorable`（需要析构、含 `gc` 内容或视图）”；`E0203` 仅列堆/容器/句柄与 guard，不列 `arena`。
   3. **`next/00 §1.7.1`**（L176 与 L186）：`arena(mut)` 行第 1 列白纸黑字写 `✅ 须 ArenaStorable（即 TrivialCopy ∧ ¬IsView，否则 E0327）`，其第 3 列未出现 `E0203`；第 3 条 L186 写 `arena T / arena []T 具体非 ArenaStorable 报 E0327`。
   4. **`P-33 §9.3`**（2026-11-23 拍板，`S2.3-1a` 独立验收落地）：具体类型维持 `E0327`，`arena []str` 报 `E0327` 不报 `E0203`；`bounds.ts:436-481` + `arena_typing.ts:174` 实测对 `arena ViewS`、`arena (i64, str)`、`arena(mut) ViewS` 均唯一报 `E0327_ARENA_TYPE_NOT_STORABLE`（而 `heap ViewS` 确报 `E0203`）。
-  5. **唯一文字偏差**：`next/00 §1.7.1` L175 `arena` 行第 3 列（视图 `str` / `[]T` 列）尾部残留 `；其余 ❌ E0203`（系 `P-07 §3.3` 增补 `arena []T` 与 `P-33 §9` 统一 `ArenaStorable` 之前的历史措辞残留，与 `G-36` 同类）。
-- **§3.3 分诊判定**：按 `MEMORY.md §2`“专卷 > 总纲卷”及 4 处现行/真值源条款的一致口径，**规范语义明确无歧义：源码具体 `arena ViewS` / `arena(mut) ViewS` 应报 `E0327`**（`arena(mut) str` 维持 `E0323`，泛型别名展开 `AliasArena1<str>` 按 `P-33 Q4-A1` 报 `E0305`）。**归属 `Predicates.lean` 对齐修正（在 `A1` 同批修复）**，不构成 `NEED_HUMAN` 停单；同时在 `## 需留意事项（告知）` 记录 `next/00 §1.7.1` L175 残留措辞待后续文档单清理。
+  5. **两处文字偏差（核对补充项 1，已登记 `G-45`）**：`next/00 §1.7.1` **L175** `arena` 行第 3 列（视图 `str` / `[]T` 列）尾部残留 `；其余 ❌ E0203`，且 **L186** 第 3 条正文仍写“非视图值类型 `arena T` 须 `ArenaStorable`”，两处均系 `P-07 §3.3` 与 `P-33 §9` 统一 `ArenaStorable` 之前的历史措辞残留。
+- **§3.3 分诊与用户裁定 Q1=A（2026-11-28）**：
+  - 用户正式拍板 **Q1 = A**：源码具体 `arena ViewS` / `arena(mut) ViewS` / `arena (i64, str)` / `arena(mut) (i64, str)` 报 **`E0327`**（`arena(mut) str` 维持 `E0323`，`arena []T`/`arena(mut) []T` 切片元素非 `ArenaStorable` 报 `E0327`）；无约束泛型别名代入（`AliasArena1<ViewS>`、`AliasArena1<(i64, str)>`、`AliasArena1<str>`、`AliasArenaMut1<ViewS>`、`AliasArenaMut1<str>`）维持编译器现状 **`E0305`**（`P-33 Q4-A1`）。
+  - **已登记官方台账 `G-45`**（经 `node tools/ledger_seq.ts alloc G 1 --task T-20261127-formal-a1-f1-oracle` 取号，登记于 [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)），覆盖 `next/00 §1.7.1` **L175 与 L186 两处**残留措辞，待后续规范同步单修订。
+  - **`source` vs `inst` 非对称说明（核对补充项 2）**：源码具体写 `arena ViewS` 走 `ArenaStorable` 专用码 `E0327`，而泛型别名实例化 `AliasArena1<ViewS>` 走 `P-33 Q4-A1` 泛型构造器边界码 `E0305`；`Predicates.lean` 中 `cell .inst` 的视图分支已同时覆盖单视图 `str` 与复合视图 `ViewS` / `(i64, str)`，并在 `matrixCases` 中双侧锁定（`mat.arena.viewS` / `mat.arena.prod.view` / `mat.arenaMut.viewS` / `mat.arenaMut.prod.view` 为 `["E0327"]`，`mat.inst.arena1.str` / `mat.inst.arena1.viewS` / `mat.inst.arena1.prod.view` / `mat.inst.arenaMut1.str` / `mat.inst.arenaMut1.viewS` 为 `["E0305"]`）。
 
 #### 0.2.3 全部 `Predicates.lean` 基线偏差清单（`F1-B1`～`F1-B7`）
 
@@ -312,9 +315,10 @@
   - 每次检查前调用 `resetCompilerState()`；
   - 构造 `${PRELUDE}\npub struct Probe<typeParams> { x: <jennyType> }\n`（若用例带 `extraDecl` 则附于 `Probe` 之前）；
   - 调用 `lex` + `parseTokens`（要求 0 解析诊断）+ `checkModule(r.file, [], null, null, true)`；过滤 `isWarningCode` 警告后取错误码短前缀集合 `actualCodes`（取 `_` 之前如 `E0304`）；
-  - 判定规则：
-    - `expectedDiag === null`：必须 `actualCodes.size === 0`；
-    - `expectedDiag !== null`：必须 `actualCodes.has(expectedDiag)`（`stage4Raw` / `gapAtomicScalar` 哨兵码不会出现在编译器输出中，故必须由合法 `gaps.json` 条目显式认领，否则必红）。
+  - 判定规则（按核对补充项 7 升级为精确码集合相等）：
+    - `expectedDiags: string[]`（经去重排序）与 `actualCodes: string[]`（经去重排序）做**精确集合相等**比对（不用 `.has()` 宽容匹配）；
+    - 对合法级联双码（`<ctor> ((dyn P)?)`：非 `arena`/`shared`/`raw` 构造器在 `source` 期同时触发视图逃逸 `E0203` 与可空 `dyn` `E0302` → `["E0203", "E0302"]`；`arena`/`arena(mut)` 同时触发 `E0327` 与 `E0302` → `["E0302", "E0327"]`；`shared`/`raw` 为单码 `["E0302"]`）由 Lean `matrixExpectedDiags` 精确导出双码集合，严禁靠宽容匹配掩盖多报/漏报；
+    - 哨兵码 `stage4Raw` / `gapAtomicScalar` 不会出现在编译器实测码中，必须由 `gaps.json` 合法条目认领，并受 `FC-9` `observed` 冻结校验约束。
 - **CLI 参数与输出**：
   - 支持 `--no-formal-lags`（发现任何 `formal_lags` 豁免时非零退出，供波次出口门禁复用）；未知参数返回退出码 `2`；
   - 末尾固定打印摘要行：`predicate X/X, matrix Y/Y (compiler_lags=M, formal_lags=N)`。
@@ -332,8 +336,8 @@
 | **FC-5** | 固定夹具头（Fixture Prelude）自身解析或 `checkModule(..., allowVnext = true)` 产出任意错误诊断 | 启动期立即中止并退出码 `1`（防止夹具污染掩盖真实诊断，如第 0 步探针已实测验证的 `AliasHandleOpt` 污染） |
 | **FC-6** | 单条 `predicateCases` 或 `matrixCases` 源码解析诊断非空（`parseTokens.diagnostics.length > 0`）或未找到目标 `FnDecl`/`StructDecl` 节点 | 判该格失败并退出码 `1`（严禁将解析失败当作语义诊断放行） |
 | **FC-7** | `compiler/tools/formal_diff.gaps.json` 缺失、JSON 语法错、重复 `caseId` 或引用向量中不存在的悬空 `caseId` | 立即退出码 `1`（防僵尸豁免） |
-| **FC-8** | `gaps.json` 条目 `direction` 非 `"compiler_lags" \| "formal_lags"`，`reason` 为空，或 `owner` 格式不匹配方向要求（`compiler_lags` 须 `^(D\d+\|S\d+(\.\d+)*)$`；`formal_lags` 须 `^FM\d+$` 且编号须真实存在于 `docs/ledger/formal.md`） | 立即退出码 `1`（强绑定台账，禁止无主豁免） |
-| **FC-9** | **双向棘轮**：`gaps.json` 中任一条目对应的用例在当前编译器与冻结向量上实测已经一致 | 立即退出码 `1` 并点名过期 `caseId` 要求删除豁免 |
+| **FC-8** | `gaps.json` 条目 `direction` 非 `"compiler_lags" \| "formal_lags"`，`reason` 为空，或对称台账校验失败（核对补充项 6：`compiler_lags` 须 `^(D\d+\|S\d+(\.\d+)*)$`，且 `Dxxx` 须存在于 `docs/ledger/compiler.md` 总览表且状态不为 `已关闭`/`已验收`；`formal_lags` 须 `^FM\d+$` 且存在于 `docs/ledger/formal.md` 总览表且状态不为 `已关闭`/`已验收`） | 立即退出码 `1`（双向对称强绑定台账，禁止无主或已关闭台账挂豁免） |
+| **FC-9** | **双向棘轮 + `observed` 实测冻结（核对补充项 5）**：`gaps.json` 每条须声明 `observed: string[]`（`^E\d{4}$` 数组）；若该格两边实测已一致（棘轮过期），或编译器实测码集合 ≠ 冻结 `observed`（棘轮漂移，含新级联码/哨兵变化） | 立即退出码 `1` 并点名 `caseId` 与精确差异，要求删除或核实更新豁免 |
 | **FC-10** | `--no-formal-lags` 开启时存在任何 `direction === "formal_lags"` 条目，或传入未知 CLI 参数 | `--no-formal-lags` 违规退出码 `1`，未知参数退出码 `2` |
 | **FC-11** | `formal/Main.lean` 收到未知命令行参数，或 `renderJennyType` 对枚举列表中的任一 `STy` 返回 `none` | `Main.lean` 打印错误至 stderr 并以退出码 `1` 退出（禁止静默丢弃用例或回退无参模式） |
 | **FC-12** | `formal/tools/audit_axioms.lean` 校验全部非 `private` `theorem`：任一定理依赖 `sorryAx`、`Lean.ofReduceBool`、`Lean.trustCompiler` 或任何自定义公理 | 公理审计判定失败（G4 逐行核对输出仅含标准三公理 `{propext, Classical.choice, Quot.sound}`） |
@@ -380,30 +384,110 @@
 
 ## 做了什么
 
-- 完成第 0 步基线复核、全量 15 槽与组合矩阵实测对账、`df987bba` 逐条自查与结构设计卡落盘（尚未编写实现代码）。
+1. **台账建制与官方取号（根本解决）**：
+   - 经 `node tools/ledger_seq.ts alloc G 1 --task T-20261127-formal-a1-f1-oracle` 官方取号 `G-45`，在 [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) 登记 `G-45`（记录用户裁定 Q1=A 及 `next/00 §1.7.1` L175 与 L186 两处待同步措辞）。
+   - 按 [`docs/ledger/README.md`](../../ledger/README.md) §2 新建卡片式形式化台账 [`docs/ledger/formal.md`](../../ledger/formal.md)，登记 `FM01`（关联 `D126` ①，保留 Lean 对齐现行书面 `next/00 §1.7.1` `E0304`，关闭条件明确为“`D126` ① 规范回填并 `spec-sync` 之后，同批改 Lean 并删掉豁免”），并在 `docs/ledger/README.md` §1 补索引行。
+2. **Lean 4 基线修复 + 分极性三态定理 + 确定性 JSON 导出（根本解决）**：
+   - [`formal/JennyCore/Predicates.lean`](../../../formal/JennyCore/Predicates.lean)：
+     - 修复 `F1-B1`～`F1-B6`（`arenaStorable .unit = false`、`Storage5` 格统一所有权三槽、`optOuter` 放行 `heapDyn`/`heapFn`/`gcDyn`/`gcFn` 与 `(T?)?`、`arena`/`arenaMut` 非切片复合视图载荷在 `source` 期报 `E0327`、在 `inst` 期统一按 `P-33 Q4-A1` 报 `E0305`）。
+     - 新增 `Pred3`、`ParamBound`（11 构造子，对齐 `library/builtin/marker.jni` 超特征层次）、`Storage5`、`SlotName`（15 槽）、`SlotPolarity`（`must`/`may`/`exact3`）、`evalSlotGround`、`evalSlot3`、`SatBound`、`GroundSubst`，零 `sorry`、零 `native_decide`、零自定义 `axiom` 证明 **5 条公开核心定理**：
+       1. `bare_param_polarity_contract`（`Predicates.lean:3252`，核对补充项 4 锚定定理）；
+       2. `slot3_ground_exact`（`Predicates.lean:3836`）；
+       3. `must_slot_subst_sound`（`Predicates.lean:4210`）；
+       4. `may_slot_subst_sound`（`Predicates.lean:4246`）；
+       5. `exact3_slot_subst_sound`（`Predicates.lean:4257`）。
+     - 新增 `renderJennyType`（非白名单返 `none` 失败关闭 `FC-11`）、`f1PredicateSpecs`（120 格良构闭合/开类型与别名）、`f1MatrixSpecs`（198 格组合矩阵，覆盖外层 `?`、13 构造器 × 7 内层、`source` vs `inst`、`<ctor> ((dyn P)?)` 级联双码及 R8 `Vec<T: NonView>` 边界）与 `dumpF1VectorsJson`。
+   - [`formal/Main.lean`](../../../formal/Main.lean)：无参保持 F0/F1/F2 全量探针；`--dump-f1-vectors` 输出 JSON 至 stdout；未知参数或导出失败向 stderr 报错并以退出码 `1` 退出（`FC-11`）。
+   - [`formal/tools/audit_axioms.lean`](../../../formal/tools/audit_axioms.lean)：遍历 `formal/JennyCore/*.lean` 全部 **185 条**非 `private` `theorem`（既有 180 条 + 本单新增 5 条），逐条执行 `#print axioms`。
+   - [`formal/vectors/f1_predicates.json`](../../../formal/vectors/f1_predicates.json)：由 `lake exe jenny_proto --dump-f1-vectors` 直接生成（120 谓词 + 198 矩阵）。
+   - [`formal/README.md`](../../../formal/README.md)：同步模块表、构建/审计命令与探针/定理实测数。
+3. **纯 Node 预言机差分器 + 双向棘轮豁免表 + `E42` 门禁（根本解决）**：
+   - [`compiler/tools/formal_diff.ts`](../../../compiler/tools/formal_diff.ts)：进程内调用 `predicates.ts` 与内存态 `checkModule(..., allowVnext = true)` + `resetCompilerState()`，落实 `FC-1`～`FC-10`、精确码集合相等、对称台账状态核验与 `observed` 冻结双向棘轮。
+   - [`compiler/tools/formal_diff.gaps.json`](../../../compiler/tools/formal_diff.gaps.json)：登记 30 条真实滞后项（`compiler_lags` 20 条：`S2.4` 2、`D95` 1、`D126` ② 17；`formal_lags` 10 条：`FM01` 10；`predicateCases` 0 豁免），每条冻结 `observed` 实测码集合。
+   - [`compiler/tools/regress.ts`](../../../compiler/tools/regress.ts) 与 [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)：追加 `E42`（`形式化预言机差分`）并登记基线。
+4. **未改动 `compiler/src/`**：本单无任何临时补丁，无需退役登记。
+
+### Lean 侧变动清单（核对补充项 3）
+
+- **`formal/README.md` §3 既有 28 条核心定理声明**：**28 条声明全未改**（仅其中部分定理的内部证明脚本随 `F1-B1`～`F1-B6` 定义修正同步更新，声明类型与原文件完全一致）。
+- **既有定理受 `F1-B1`～`F1-B6` 影响明细（仅改证明脚本，声明全未变）**：
+  1. `arena_not_gc`（`Predicates.lean:522`）：`.unit` 分支随 `F1-B1` 由 `intro _; rfl` 改为 `intro h; simp [arenaStorable] at h`；
+  2. `arenaStorable_implies_trivialCopy`（`Predicates.lean:714`）：随 `F1-B2` 改由 `private arenaStorable_implies_storage5_trivial` 证明；
+  3. `ownership_disjoint`（`Predicates.lean:763`）：随 `F1-B2` 改为按 `storage5 (fun _ => .bare) τ` 枚举 5 态；
+  4. `forbiddenAt_phase_transfer`（`Predicates.lean:1522`）：随 `F1-B3`/`F1-B4` 移除已删的 8 个 `ForbiddenAt` 构造子分支；
+  5. `checkNF_complete_no_forbidden`（`Predicates.lean:1621`）、`checkNF_diag_exact`（`Predicates.lean:1755`）、`checkNF_some_has_forbidden`（`Predicates.lean:1828`）：随 `F1-B3`/`F1-B4`/`F1-B5`/`F1-B6` 同步移除 8 个已删分支、更新 `optOuter`/`cell` 阶段码归约；`checkNF_eq_none_iff_no_forbidden`（`Predicates.lean:2212`）与 `needsDrop_not_arena` 声明及证明均未改；
+  6. `requiredF1_present`（`Predicates.lean:3016`）、`f1Probes_ok`（`Predicates.lean:3019`）：声明未改，因 F1 探针扩至 103 条追加 `set_option maxRecDepth 4096 in` 保持纯内核 `rfl`。
+- **F1 探针与 `requiredF1` 变动明细（`86 → 103`，净增 `+17`）**：
+  - 删除 4 条已废止探针（并从 `requiredF1` 移除）：`opt opt = E0302`、`opt heapOpt = E0302`、`opt gcOpt = E0302`、`opt handleOwnOpt = E0302`（`F1-B4`）；
+  - 改名 1 条探针（同步更新 `requiredF1`）：`arena(mut) struct view = E0203` → `arena(mut) struct view = E0327`（`F1-B5` / Q1=A）；
+  - 新增 21 条 `F1-B1`～`F1-B6` 正反探针（其中 8 条纳入 `requiredF1`：`F1-B1 unit not arenaStorable`、`F1-B2 heap String isUniqueMove`、`F1-B3 opt heapDyn ok`、`F1-B4 opt opt ok`、`F1-B4 opt heapOpt ok`、`F1-B5 arena struct view = E0327`、`F1-B6 inst arena struct view = E0305`、`F1-B6 inst opt handle = E0305`）。
+
+### 失败关闭清单（`FC-1`～`FC-12`）实落代码行号对账表
+
+| 编号 | 落点（`file:line`） | 自检 / 变异覆盖 |
+| :---: | :--- | :--- |
+| **FC-1** | `compiler/tools/formal_diff.ts:238-249` | G2 跑红（缺失向量文件退出码 1） |
+| **FC-2** | `compiler/tools/formal_diff.ts:250-255, 266, 306` | 非空数组与全局 `allCaseIds` 判重 |
+| **FC-3** | `compiler/tools/formal_diff.ts:259-296` | 15 槽全键与 `yes/no/deferred` 严格枚举 |
+| **FC-4** | `compiler/tools/formal_diff.ts:299-336` | `phase` 与 `expectedDiags` 严格校验 |
+| **FC-5** | `compiler/tools/formal_diff.ts:431-461` | 每次启动解析并 `checkModule` 自检 `FIXTURE_PRELUDE`（0 错误） |
+| **FC-6** | `compiler/tools/formal_diff.ts:482-501, 523-536` | 解析诊断非空 / 缺目标声明 / 无码诊断立即失败 |
+| **FC-7** | `compiler/tools/formal_diff.ts:349-377` | `gaps.json` 结构、判重与悬空 `caseId` 拦截 |
+| **FC-8** | `compiler/tools/formal_diff.ts:193-223, 378-416` | 对称校验 `compiler.md`（`Dxxx`）与 `formal.md`（`FMxx`）存在且未关闭 |
+| **FC-9** | `compiler/tools/formal_diff.ts:387-389, 560-607` | 变异 3a（棘轮过期）+ 变异 3b（`observed` 漂移）双实测必红 |
+| **FC-10** | `compiler/tools/formal_diff.ts:169-189, 610-616` | `--no-formal-lags` 实测退出码 1 列出全部 10 条 `FM01` |
+| **FC-11** | `formal/JennyCore/Predicates.lean:4329, 4937, 4974`、`formal/Main.lean:167-177` | `lake exe jenny_proto --bad-flag` 实测退出码 1 |
+| **FC-12** | `formal/tools/audit_axioms.lean:1-201` | `lake env lean tools/audit_axioms.lean` 实测 185 条全为标准基础公理，0 违规 |
 
 ## 提交
 
-- 待第 0 步提交后补记短哈希。
+- 第 0 步设计卡：`3749b5a1` — `[agy-code] docs(tasks): 登记 T-20261127-formal-a1-f1-oracle 第 0 步基线复核与设计卡`
+- 实现提交：`388edc48` — `[agy-code] feat(formal): 落地 F1 分极性三态定理、派生向量与 E42 预言机门禁（A1）`
+- 收口文档提交：见本分支最新提交（日志实测与交接单完成汇总）
 
 ## 验证
 
-- 第 0 步只读探针实测（`HEAD` = `453aec67`）：
-  - `cd formal && lake build`：退出码 `0`（21/21 作业，0 warning）；
-  - `cd formal && lake exe jenny_proto`：退出码 `0`（F0 17/17、F1 86/86、F2 29/29 通过）；
-  - 进程内 `predicates.ts` 15 槽探针（89 组闭合/开类型）与 `checkModule(..., allowVnext = true)` 组合矩阵探针（150+ 组 `fn` vs `struct` 对照，固定夹具头 `PRELUDE_DIAGS = []`）完成全量对账，结果见 §0.2～§0.4。
+### G2 编码前跑红（`formal_diff.ts` 落地后、向量导出前）
+
+- `cd compiler && npm run typecheck`：退出码 `0`（0 错误）。
+- `cd compiler && node tools/formal_diff.ts`：退出码 `1`，报错 `[formal_diff] FAIL: FC-1: 文件不存在：.../formal/vectors/f1_predicates.json`。
+
+### G4 提交态全量实测（基于 `git archive 388edc48` 导出副本）
+
+1. **Lean 证明、探针、公理审计与向量零漂移**：
+   - `cd formal && lake build`：退出码 `0`（21/21 作业，**0 warning**）；
+   - `cd formal && lake exe jenny_proto`：退出码 `0`（**F0 17/17、F1 103/103、F2 29/29** 全部通过）；
+   - `cd formal && lake env lean tools/audit_axioms.lean`：退出码 `0`（审计全仓 **185** 条公开 `theorem`，仅依赖 `{propext, Classical.choice, Quot.sound}` 子集，**0 `sorryAx`、0 `Lean.ofReduceBool`、0 `Lean.trustCompiler`、0 自定义公理、0 warning**）；
+   - `cd formal && diff -u <(lake exe jenny_proto --dump-f1-vectors) vectors/f1_predicates.json`：退出码 `0`（逐字节 0 差异）；
+   - `cd formal && lake exe jenny_proto --bad-flag`：退出码 `1`（`FC-11` 生效）。
+2. **真实 CLI 入口与回归门禁**：
+   - `cd compiler && npm run typecheck`：退出码 `0`（`tsc` 0 错误）；
+   - `cd compiler && node tools/formal_diff.ts`：退出码 `0`，输出 `predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)`；
+   - `cd compiler && node tools/formal_diff.ts --no-formal-lags`：退出码 `1`，精确报 `FC-10` 并列出全部 10 条 `FM01` 条目；
+   - `cd compiler && node tools/regress.ts --only E42`：退出码 `0`，`✅ 1.4s`（全量 `regress` 热编译缓存下 `1.0s`）；
+   - `cd compiler && node tools/regress.ts --catalog`：退出码 `0`（出处 309 个 ID、清单 309 个 ID，一致）；
+   - `cd compiler && node tools/regress.ts --full --with-cli`（因改动 `regress.ts` 按实施 SOP §5 执行全量 + CLI 交叉校验）：退出码 `0`，**42 / 42 项通过**，`E16` 规范语料 `2545 条：run 2516/2516、gap 25、known 4`，`E16x` 语料交叉校验 `2545 条 × 6 遍 差异 0`（总耗时 `834.7s`）；
+   - 未触及 `compiler/src/`，按交接单 §5.2 免跑新种子 `fuzz.ts`。
+3. **3 刀撤回变异（基于 `git archive 388edc48` 导出副本，实测均精准变红）**：
+   - **变异 1（翻转 `compiler/src/verify/predicates.ts` `arenaStorable` 的 `void` 分支返回 `YES`）**：`formal_diff.ts` 退出码 `1`（精准捕获 `pred.unit` 与 `pred.prod.i64.unit` 失配 `arenaStorable: expected=no, actual=yes`，`predicate 118/120`）；`regress.ts --only E42` 退出码 `1`；
+   - **变异 2（篡改 `formal/vectors/f1_predicates.json` 首条 `pred.scalar.i64.isView` 为 `"yes"`）**：`formal_diff.ts` 退出码 `1`（精准捕获 `isView: expected=yes, actual=no`，`predicate 119/120`）；`regress.ts --only E42` 退出码 `1`；
+   - **变异 3a（向 `formal_diff.gaps.json` 加入已一致假豁免 `mat.heap.i64`）**：`formal_diff.ts` 退出码 `1`（精准触发 `FC-9 棘轮过期（matrix mat.heap.i64，heap i64）：两边已精确一致 []`，`matrix 197/198`）；`regress.ts --only E42` 退出码 `1`；
+   - **变异 3b（篡改 `formal_diff.gaps.json` 中 `mat.handle.dyn` 的冻结 `observed` 为 `["E0301"]`，验证核对补充项 5）**：`formal_diff.ts` 退出码 `1`（精准触发 `FC-9 棘轮漂移：实测码集合 ["E0203"] ≠ 冻结 observed ["E0301"]`）；`regress.ts --only E42` 退出码 `1`。
+4. **Preflight 门禁**：收口提交后运行 `node tools/preflight.ts --task T-20261127-formal-a1-f1-oracle --base develop`，预期退出码 `0`（以最终提交后实测为准）。
 
 ## 没做 / 交接
 
-- 第 0 步仅交付设计卡与对账结论，不写实现代码；待 `STEP0_REVIEW` 核对通过后进入 `IMPLEMENTING`。
+- 按交接单“不做什么”边界，未编写 `tools/formal_check.ts`、未改动 `tools/preflight.ts` 与 `tools/orchestrator/`（全部移交后续切片 `A2`），未改动 `compiler/src/` 与 `formal/docs/`。
+- `formal_diff.gaps.json` 中 20 条 `compiler_lags` 分别归属 `S2.4`（2 条）、`D95`（1 条）、`D126` ②（17 条），10 条 `formal_lags` 归属 `FM01`（待 `D126` ① 规范回填并 `spec-sync` 后同批改 Lean 并清零）；`G-45` 归后续规范同步单清理 `next/00 §1.7.1` L175 与 L186 措辞。
+- 现交由 `claude-acceptance`（独立验收线）执行 G5 独立验收与对 `df987bba` 基线同步的独立复核。
 
 ## 需留意事项（告知）
 
-1. **`df987bba` 基线复核共照出 6 项 `Predicates.lean` 与现行规范的偏差（`F1-B1`～`F1-B6`）**：含 `arenaStorable .unit`、`Storage5` 组合（`heap String`/`Vec<String>`/`(heap i64, String)`/`(String, str)`/`Fiber`）、`.opt .heapDyn`/`.gcDyn` 误报 `E0304`、`(T?)?` 无据报 `E0302`、`arena ViewS`/`arena(mut) ViewS` 应报 `E0327` 及 `inst` 阶段未收口 `P-33 Q4-A1` `E0305`，均已纳入本单 `A1` 在 `Predicates.lean` 同步根治，不改动 `compiler/src/`。
-2. **`next/00 §1.7.1` L175 残留措辞提醒**：`arena` 行第 3 列尾部的“；其余 ❌ `E0203`”五字与专卷 `next/04 §6.2`（L516/L522）、诊断真值源 `next/08` `E0327`（L108）、同行 `arena(mut)` 第 1 列（L176）及 `P-33 §9.3` 冲突，属与 `G-36` 同类的历史措辞残留，建议后续规范同步单顺手清理。
-3. **`FM01`（关联 `D126` ①）处理策略**：`handle`/`handle(own)`/`borrow`/`borrow(mut)` × `dyn`/`fn` 已被用户于 2026-11-17 拍板改为 `E0203` 但 `next/00 §1.7.1` 尚未回填，本设计卡暂令 `Predicates.lean` 保持与现行书面矩阵一致（`E0304`），并在新建的 `docs/ledger/formal.md` 登记 `FM01`、于 `formal_diff.gaps.json` 记为 `formal_lags`（`D126` ① 回填规范后同批清零）；若核对线更倾向本单直接按拍板结论在 `Predicates.lean` 改为 `E0203`，可在核对结论中加注。
-4. **`audit_axioms.lean` 范围提前对齐 `A2` `X4`**：拟一次性覆盖 `formal/JennyCore/*.lean` 全部非 `private` `theorem`（当前 180 条 + 本单新增 4 组核心定理），避免 `A2` 接入 `X4` 时二次补登。
-5. **G4 回归门禁升级提醒**：因本单在 `compiler/tools/regress.ts` 追加 `E42`，按 `implementation_sop.md` §5 例外规则，实施完成后 G4 将补跑 `node tools/regress.ts --full --with-cli`（未触及 `compiler/src/` 故免跑新种子 fuzz）。
+1. **`G-45` 新登记台账（用户裁定 Q1=A 后续留痕）**：已在 [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) 官方取号登记 `G-45`，记录 `next/00 §1.7.1` L175（`arena` 行视图列尾部 `；其余 ❌ E0203`）与 L186（第 3 条“非视图值类型”）两处待修订措辞。
+2. **`docs/ledger/formal.md` 与 `FM01` 建账（关联 `D126` ①）**：按核对补充项 8，Lean 保持与当前成文 `next/00 §1.7.1` 一致（`E0304`），`FM01` 覆盖 10 个 `{handle, handle(own), handle(own)?, borrow, borrow(mut)} × {dyn P, fn}` 矩阵格（`observed: ["E0203"]`），待 `D126` ① 规范回填并 `spec-sync` 后同批改 Lean 并删掉豁免。
+3. **`source` vs `inst` 非对称与 `<ctor> ((dyn P)?)` 双码级联**：`arena ViewS`（`source` 期 `E0327`）与 `AliasArena1<ViewS>`（`inst` 期 `E0305`）双侧均已锁定在 `matrixCases`；`<ctor> ((dyn P)?)` 在 `source` 期按精确 2 码集合（`["E0203", "E0302"]` 或 `["E0302", "E0327"]`）比对，无 `.has()` 宽容匹配。
+4. **`formal/tools/audit_axioms.lean` 覆盖面**：已一次性覆盖 `formal/JennyCore/*.lean` 全部 **185** 条公开定理（含既有 28 条核心定理，其声明全部未改，及 A1 新增 5 条分极性定理），`A2` 接入 `X4` 时可直接复用无需二次补登。
+5. **`formal/README.md` 同步与 `compiler/tools/regress.ts` 回归提醒**：已同步 `formal/README.md` 探针数（`103/103`）与新命令，且因改动 `regress.ts`，G4 已按实施 SOP §5 补跑 `regress --full --with-cli`（42/42 + `E16x` 2545×6 差异 0）。
 
 ## 流程摩擦
 
