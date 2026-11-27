@@ -391,6 +391,20 @@ node tools/formal_check.ts sync                                                 
 3. 在 `spec_change_sop` 加 formal 影响项，或开放反方向“Lean 待追”豁免，对应 M3。
 4. B1 / B3 交接前补轨迹选取与状态映射设计；B2 改写目标定理，对应 M6、M7。
 
+
+### A.4 `v2` 定点复核（2026-11-27，claude-code，基线 `develop` @ `19c386ce`）
+
+> **结论**：**M1、M2、M3、M5、M6、M7 与 N1–N11 已关闭**（处置列与正文一致；附录 A 原文核对为除“处置”列外零改动；新引用 `hookPreCommit`（[`preflight.ts:802`](../../../tools/preflight.ts#L802)）、`skip_gate.known.json` / `soundness_matrix.known.json`、`E18` = `tests/runtime/jrt_tests.ts`、三条已证定理名、`acceptance_sop` §5 第 4 条均已核实存在）。**M4 未关闭**，另有 5 条新问题；R1、R2 需在 `A0` 前修正，其余可在 A1 / A2 交接单中落实，**不阻塞 Q1–Q7 拍板**。
+
+| 编号 | 问题 | 依据 | 建议 | 处置 |
+| :---: | :--- | :--- | :--- | :--- |
+| **R1**（Major，M4 未关闭） | §3.1.1 称 `trivialCopyType` / `uniqueMoveType` / `sharedValueType` / `nonViewType` / `boxableType` 五项“返回 `boolean`”，据此拆出 `boolPredicates`。**与代码不符**：五项均返回 `PredAnswer`（`"yes" \| "no" \| "deferred"`），`nonViewType` / `boxableType` 还带 `strictParams` 参数改变开类型结果 | [`predicates.ts:778–832`](../../../compiler/src/verify/predicates.ts#L778) | 13 项统一三态，删去 `boolPredicates` 分栏与“按保守语义对齐”的含糊表述；`nonView` / `boxable` 写明比对时 `strictParams` 取值 | |
+| **R2**（Major） | `evalTri` 用有限代表基例集 $B$ 判定开类型：$B$ 上恒真即输出 `"yes"`。① 有限采样不蕴含“对所有 `T` 成立”，$B$ 漏掉区分性实参时会给出错误的 `"yes"` / `"no"`；② 其语义（“采样下取值是否变化”）与编译器 `deferred`（“结构上依赖未定形参”）不是同一概念，二者不一致时 `E42` 误红且分诊无依据；③ `evalTri` 未列入 Bridge TCB 说明 | 本文 §3.1.1 第 1 条、第 2 条“诚实可信基说明” | 二选一：① `evalTri` 按 `.param` 做结构化符号求值，并补一条已证定理（`evalTri P t = yes → ∀ σ, P (subst σ t) = true`，`no` 同理）；② 保留采样实现但列入 Bridge TCB，并在 A0 逐条核对开类型格与编译器 `deferred` 的对应 | |
+| **R3** | `formal_lags` 的“波次出口统一清收”无任何门禁落点：`formal_diff.ts` 只在两边一致时报过期，`formal_lags` 条目可无限累积，预言机逐步失效而 `E42` 一直是绿的 | 本文 §1.2 原则 3、§3.1.2、§3.3 第 2 行；[`acceptance_sop.md`](../../rules/acceptance_sop.md) §7 波次出口核对 | A2 同批在 `acceptance_sop` §7 加一项“`formal_lags` 清零或逐条经用户延期”；`E42` 输出 `formal_lags` 计数供出口核对引用 | |
+| **R4** | 预言机基线本身未验收：`F1` 对齐单 [`T-20261127-formal-f1-sync`](../../../formal/docs/log/tasks/T-20261127-formal-f1-sync.md)（`df987bba`）状态仍为“自检通过，待独立验收”，A1 即从该模型导出冻结向量并接入主线门禁（铁律 6） | 该任务日志卷首状态行 | 把“`df987bba` 独立验收通过”列为 `A0` / `A1` 前置条件，写入 §6 与 Q5 | |
+| **R5** | §4.4.1 `ACCEPTING` 复用“`PREFLIGHT` 阶段缓存的 `formal` 实测摘要”，但现行 `runPreflightGate` 把报告写在 `mkdtemp` 临时目录，`PreflightGateResult` 不含 formal 字段，两阶段之间（含守护进程重启）没有持久化通道 | [`gates.ts:50–75`](../../../tools/orchestrator/gates.ts#L58)；本文 §6 `A2` 改动范围 | `A2` 改动范围补 `tools/orchestrator/store.ts`（或任务状态文件），`PreflightGateResult` 增 `formal` 摘要与实测提交号；复用前核对提交号一致 | |
+| **R6**（排期建议） | `S2.4-0` 与 `S2.4` 前清障单已合入，`S2.4` 即将启动；按 Q5 串行（A0 → A1 → A2 → B1），`GcRcGuard.tla` 大概率赶不上 `S2.4` / `S2.5` 第 0 步，“先行半步”落空。B1 与 A0–A2 无文件重叠 | 本文 §6 阶段 B `B1` 时机列、Q5；[`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §5 | Q5 改为 A 线（A0 → A1 → A2）与 B1 并行，B1 只要求先于 `S2.5` 第 0 步落地；B1 的向量接入 `E18` 可等 A2 | |
+
 ---
 
 ## 修改日志
@@ -400,3 +414,4 @@ node tools/formal_check.ts sync                                                 
 | 2026-11-27 | `cca79a64` | 首版起草：确立双轨分层（Lean 4 + TLA+/TLC）、冻结真值向量活合同（`E42`）、四大主线管线触点（`regress`/`preflight`/`githooks`/`orchestrator`）与 Wave 2 GC 实战排期 |
 | 2026-11-27 | `a18ab0ab` | 追加附录 A：claude-code 独立评审意见（Major 7 条、Minor 11 条与修订路径；正文未改动） |
 | 2026-11-27 | `v2` 修订 | 逐条落实附录 A 全部 7 条 Major（M1–M7）与 11 条 Minor（N1–N11）并回填处置列：向量改定位为“派生预言机”、增 §3.3 三向分诊协议与双向棘轮豁免表 `formal_diff.gaps.json`、对齐 `predicates.ts` 三态/布尔双签名与桥接可信基说明、增前置探针 `A0`、取消 Python 依赖统一纯 Node 驱动 `X1`–`X6`、`ACCEPTING` 复用 `PREFLIGHT` 报告、重构 `GcCycleAudit.lean` 非同义反复异构图定理、补拍板项 **Q6/Q7** 与任务日志 |
+| 2026-11-27 | 复核 | 追加附录 A.4：claude-code 对 `v2` 定点复核（M4 未关闭，新增 R1–R6；其余评审项确认关闭，不阻塞 Q1–Q7 拍板） |
