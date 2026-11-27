@@ -116,3 +116,11 @@
   - 撤回变异 4 刀（导出副本）：4/4 全部转红；
   - `patch_census.py`：`R: 297 (-1)`、`W: 111 (+1/-1 = 0)`，其余指标全 0 变化；
   - `impact_scan`（默认与 `--allow-vnext` 一致）：可比 `5732` 个，新增拒绝 `4`、新增接受 `0`、其他变化 `10`（`library/`、`benchmarks/`、`spec_corpus/` 均为 `0` 变化）；其中 5 个 `docs/tests/` 历史反例探针未在原第 0 步 `impact-predict` 内，详见[任务日志](../log/tasks/T-20261127-s2-4-prep-cleanup.md)。
+
+---
+
+## 人工决策记录（Q1：完成 D127+D232 与 D289+D291 两组根本修复、39 条规范语料、运行级回归、台账 D301-D303 ）
+
+- **选择：** A（A（推荐）：接受这 5 处 docs/tests/ 历史反例探针变化，授权更新 impact-predict 清单后重跑 preflight 进入独立验收）；动作：resume（→ IMPLEMENTING）
+- **拍板人与时间：** human，2026-11-27 12:16:35 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/decisions/T-20261127-s2-4-prep-cleanup_Q1.md`
