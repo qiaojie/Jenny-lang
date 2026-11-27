@@ -11,10 +11,13 @@
 | [`JennyCore/Static.lean`](./JennyCore/Static.lean) | [`core/02`](../docs/design/specs/core/02_ownership_and_borrowing.md)、[`core/03`](../docs/design/specs/core/03_views_and_origin.md) | 诊断码 `DiagCode`、`σ` 五态自动机、`OriginToken` 演算、核验证器 `verifyCoreFn`、前端自动织入器 `compileFn`（`ReservedMut`、覆写三步、`φ-Join` 补齐 `dropSlot`、LIFO 两阶段出口） |
 | [`JennyCore/Soundness.lean`](./JennyCore/Soundness.lean) | $\Omega_1 \land \Omega_2 \land \Omega_3$ | 全局存储不变式 `StoreInv`、9 步微转移守恒引理、`verifyExpr_sound`、`verifyStmt_sound`、`verifyCoreFn_sound`、`compileFn_sound` 与无参推论 `closed_compileFn_sound` |
 | [`JennyCore/Examples.lean`](./JennyCore/Examples.lean) | 正反例语料对照 | 8 组正例（`VerifiedFn` + 安全定理实例化 + 堆快照零泄漏验证）与 9 组反例（静态诊断拦截 + 绕过检查器的裸 Core 故障对照） |
-| [`JennyCore/Predicates.lean`](./JennyCore/Predicates.lean) | [`next/00`](../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7.1、[`next/02`](../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1、P-20 §3.4 / 附录 F | 阶段 2 类型构造器（含 `T ! E`）、K-2 八谓词、独立规约谓词 `ForbiddenAt`/`Forbidden` 与组合矩阵完备性/诊断精确性、擦除载体与六类受控出口值级 `DropEff`、投影权限与嵌套可空 `E0302`；定理 `k2_implications_sound`、`alias_subst_commutes_combination_check`、`checkNF_complete_no_forbidden`、`check_subst_unfold_complete`、`checkNF_diag_exact`、`val_dropEff_sound`、`ctrl_exit_dropEff_sound`、`dropEff_monotone_sound`、`erased_construct_dropEff_sound`、`erased_construct_uncharged_unsound` |
-| [`JennyCore/HandleBorrow.lean`](./JennyCore/HandleBorrow.lean) | [`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md)、P-20 附录 F | 两槽句柄表 `Free`/`Live`/`Deferred`/`Retired`、`(idx, gen, tyTag)`、代际饱和退役、C15 只写回当前 `idx`、词法路径锁、`rcheck` 围栏、`?`/`raise` 解锁；定理 `handle_guard_never_dangles`、`handle_payload_dropped_at_most_once`、`handle_aba_generation_safe`、`handle_closed_run_exact_once_drop`、`c15_writeback_observational_equiv`、`owner_path_lock_eliminates_deferred` |
-| [`JennyCore/ArenaBrand.lean`](./JennyCore/ArenaBrand.lean) | [`next/04`](../docs/design/specs/next/04_arena.md)、P-07 §3.3（待合入） | 两槽 `ArenaTable`（`Active`/`DeferredFree`/`Freed`/`Retired` 与 `birthGen`）、`Option SlotId` 胖指针、逐指针 `(slot, birthGen)` `KR` 绑定与 `ptrAccessAuth`、`Fault.staleAccess` / `Fault.typeConfusion` 可达裸故障出口、`arenaAccessAllowed` / `wfOps` 先按位复制表层判定、品牌 `(mintSite, ssaVersion)` 与 `brandTarget`；定理 `brand_check_elision_sound`、`arena_kr_deferred_free_sound`、`arena_mut_alias_type_safe`、`ptrAccessAuth_implies_domMatch`、`raw_stale_alias_write_run_fault`、`surface_stale_alias_write_rejected`、`raw_opt_in_place_run_type_confusion`、`raw_sum_in_place_run_type_confusion`、`unfiltered_ops_not_type_safe`、`arenaStorableP07_implies_trivialCopy`、`join_unequal_clears_elision`、`loop_back_clears_elision` |
-| [`Main.lean`](./Main.lean) | CLI 验证入口 | 执行 F0 的 17 项正反检查，再执行 F1 76 条、F2 29 条与 F3 74 条可执行探针 |
+| [`JennyCore/Predicates.lean`](./JennyCore/Predicates.lean) | [`next/00`](../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7～§1.7.1、[`next/02`](../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1、[`next/04`](../docs/design/specs/next/04_arena.md) §6.2、P-07 §3.3 / P-20 / P-33 / S2.4-0 Q5 | 阶段 2 类型构造器（含 `T ! E`）、K-2 八谓词 + `P-33` 标记 trait（`NonView` / `Boxable`）、`arena []T` / `arena(mut) []T` 与 `E0327`/`E0323`/`E0353` 完整矩阵、独立规约谓词 `ForbiddenAt`/`Forbidden` 与组合矩阵完备性/诊断精确性、擦除载体与六类受控出口值级 `DropEff`、投影权限与嵌套可空 `E0302`；定理 `k2_implications_sound`、`needsDrop_not_arena`、`arenaStorable_implies_trivialCopy`、`boxable_implies_nonView`、`alias_subst_commutes_combination_check`、`checkNF_complete_no_forbidden`、`check_subst_unfold_complete`、`checkNF_diag_exact`、`val_dropEff_sound`、`ctrl_exit_dropEff_sound`、`dropEff_monotone_sound`、`erased_construct_dropEff_sound`、`erased_construct_uncharged_unsound` |
+| [`JennyCore/HandleBorrow.lean`](./JennyCore/HandleBorrow.lean) | [`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md)、P-20 附录 F（注：目前对应 11-12 词法锁原版模型，`f2-layered` 细化待跟进） | 两槽句柄表 `Free`/`Live`/`Deferred`/`Retired`、`(idx, gen, tyTag)`、代际饱和退役、C15 只写回当前 `idx`、词法路径锁、`rcheck` 围栏、`?`/`raise` 解锁；定理 `handle_guard_never_dangles`、`handle_payload_dropped_at_most_once`、`handle_aba_generation_safe`、`handle_closed_run_exact_once_drop`、`c15_writeback_observational_equiv`、`owner_path_lock_eliminates_deferred` |
+| [`Main.lean`](./Main.lean) | CLI 验证入口 | 执行 F0 的 17 项正反检查，再执行 F1 86 条与 F2 29 条可执行探针 |
+
+> **规范同步与废弃记录（2026-11-27）**：
+> - 原 `F3`（`JennyCore/ArenaBrand.lean`）及 `Predicates.lean` 中的 `STy.arenaBrand` 分支已随主线规范 `P-35`（废除 Arena 品牌参数）整体废弃移除；历史任务日志与评审记录仍保留在 `formal/docs/` 作为证据存档。
+> - `F1`（`Predicates.lean`）已对齐至 `2026-11-27` 现行规范：废除 Arena 内冻结 `Vec`（`P-07 §3.3.3` / `next/04 §6.2`），升级 `needsDrop_not_arena` 与 `arenaStorable_implies_trivialCopy`；补齐 `arena []T` / `arena(mut) []T` 及 `arena(mut)` 非法载荷诊断码 `E0327`（`P-07 §3.3` / `next/00 §1.7.1`）；新增 `gc(weak)? T` 源码期专属诊断码 `E0353`（`S2.4-0 Q5`）；补充 `P-33` 标记 trait（`NonView` / `Boxable` / `E0515` 及 `boxable_implies_nonView`）。
 
 ## 2. 构建与验证命令
 
@@ -24,11 +27,11 @@
 cd formal
 
 # 1. 全量机器检查编译（验证全部定理 0 sorry）
-#    2026-11-13 F1 诊断码修正自检：退出码 0；23 个作业；日志无 warning 行
+#    2026-11-27 F1 规范对齐自检：退出码 0；21 个作业；日志无 warning 行
 lake build
 
 # 2. 运行正反双向可执行验证套件
-#    2026-11-13 F1 诊断码修正自检：退出码 0；F0 17/17，F1 76/76，F2 29/29，F3 74/74
+#    2026-11-27 F1 规范对齐自检：退出码 0；F0 17/17，F1 86/86，F2 29/29
 lake exe jenny_proto
 ```
 
@@ -45,6 +48,9 @@ import JennyCore
 #print axioms JennyCore.compileFn_sound
 #print axioms JennyCore.closed_compileFn_sound
 #print axioms JennyCore.Predicates.k2_implications_sound
+#print axioms JennyCore.Predicates.needsDrop_not_arena
+#print axioms JennyCore.Predicates.arenaStorable_implies_trivialCopy
+#print axioms JennyCore.Predicates.boxable_implies_nonView
 #print axioms JennyCore.Predicates.alias_subst_commutes_combination_check
 #print axioms JennyCore.Predicates.checkNF_complete_no_forbidden
 #print axioms JennyCore.Predicates.check_subst_unfold_complete
@@ -63,23 +69,9 @@ import JennyCore
 #print axioms JennyCore.HandleBorrow.c15_writeback_observational_equiv
 #print axioms JennyCore.HandleBorrow.owner_path_lock_eliminates_deferred
 #print axioms JennyCore.HandleBorrow.f2Probes_ok
-#print axioms JennyCore.ArenaBrand.brand_check_elision_sound
-#print axioms JennyCore.ArenaBrand.arena_kr_deferred_free_sound
-#print axioms JennyCore.ArenaBrand.arena_mut_alias_type_safe
-#print axioms JennyCore.ArenaBrand.ptrAccessAuth_implies_domMatch
-#print axioms JennyCore.ArenaBrand.raw_stale_alias_write_run_fault
-#print axioms JennyCore.ArenaBrand.surface_stale_alias_write_rejected
-#print axioms JennyCore.ArenaBrand.raw_opt_in_place_run_type_confusion
-#print axioms JennyCore.ArenaBrand.raw_sum_in_place_run_type_confusion
-#print axioms JennyCore.ArenaBrand.unfiltered_ops_not_type_safe
-#print axioms JennyCore.ArenaBrand.unfiltered_raw_write_not_safe
-#print axioms JennyCore.ArenaBrand.arenaStorableP07_implies_trivialCopy
-#print axioms JennyCore.ArenaBrand.join_unequal_clears_elision
-#print axioms JennyCore.ArenaBrand.loop_back_clears_elision
-#print axioms JennyCore.ArenaBrand.f3Probes_ok
 ```
 
-2026-11-13 F1 二次补强自检：`Predicates` 全部 43 条公开 `theorem` 的公理集合均落在标准基础公理 `{propext, Classical.choice, Quot.sound}` 之内（无 `sorryAx`、无 `ofReduceBool`）；`ArenaBrand` 全部 190 条显式 `theorem` 的公理集合只有 `propext` 与 `Quot.sound`。
+2026-11-27 规范对齐自检：以上 28 条导出核心定理（涵盖 `F0`、`F1`、`F2`）的公理集合均落在标准基础公理 `{propext, Classical.choice, Quot.sound}` 之内（无 `sorryAx`、无 `ofReduceBool`、无自定义公理）。
 
 ## 4. 伴随计划与任务交接（物理隔离约定）
 
@@ -88,5 +80,5 @@ import JennyCore
 - **总体计划（`F1` ～ `F5`，服务阶段 2 `handle` / `borrow` / `arena` / `gc`）**：[`docs/plan/formal_spec_verification_plan.md`](./docs/plan/formal_spec_verification_plan.md)
 - **任务交接索引**：[`docs/handoff/README.md`](./docs/handoff/README.md)
   - [`T-20261111-formal-f1-f2.md`](./docs/handoff/T-20261111-formal-f1-f2.md)、[`T-20261112-formal-f1-f2-fix.md`](./docs/handoff/T-20261112-formal-f1-f2-fix.md)、[`T-20261112-formal-f1-fix2.md`](./docs/handoff/T-20261112-formal-f1-fix2.md)（✅ 已验收）与诊断码修正 [`T-20261112-formal-f1-fix3.md`](./docs/handoff/T-20261112-formal-f1-fix3.md)（🔎 自检通过，待独立验收；`F2` 后续分层对齐见 [`T-20261112-formal-f2-layered.md`](./docs/handoff/T-20261112-formal-f2-layered.md)）
-  - [`T-20261111-formal-f3.md`](./docs/handoff/T-20261111-formal-f3.md)、[`T-20261112-formal-f3-fix.md`](./docs/handoff/T-20261112-formal-f3-fix.md) 与二次返工 [`T-20261112-formal-f3-fix2.md`](./docs/handoff/T-20261112-formal-f3-fix2.md)（`F3` Blocker 修复 ✅ 已验收；后续分层对齐见 [`T-20261112-formal-f3-layered.md`](./docs/handoff/T-20261112-formal-f3-layered.md)）
+  - 原 `F3`（`ArenaBrand.lean`）相关交接单（`T-20261111-formal-f3` / `f3-fix` / `f3-fix2` / `f3-layered`）已随 `P-35` 整体废弃归档
   - [`T-20261111-formal-f4-f5.md`](./docs/handoff/T-20261111-formal-f4-f5.md)（`F4` + `F5`：助攻 `S2.4`～`S2.7` GC 引用计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`）

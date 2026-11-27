@@ -1,8 +1,8 @@
 /-
   JennyCore/Predicates.lean — F1
 
-  阶段 2 类型构造、K-2 六谓词、Send/Sync、next/00 §1.7.1 组合矩阵
-  （含 P20-R1 / R2 / R6 / R11）与 P-20 §3.4 `DropEff`。
+  阶段 2 类型构造、K-2 谓词（含 P-33 `NonView`/`Boxable`/`ArenaStorable`）、Send/Sync、
+  next/00 §1.7–§1.7.1 组合矩阵（含 P-07 §3.3、P-20、P-35、S2.4-0 Q5 `E0353`）与 P-20 §3.4 `DropEff`。
 
   谓词闭合与 `predicates.ts` 对过账：`handle(own)` 行按已拍板的 P-20 §4，
   不沿用编译器里尚未拆分的单一 `handle` 行。差异见任务日志预警。
@@ -57,7 +57,6 @@ inductive STy where
   | borrowMut (t : STy)
   | arena (t : STy)
   | arenaMut (t : STy)
-  | arenaBrand (t : STy)
   | arenaStr
   | bumpArena
   | gc (t : STy)
@@ -100,7 +99,7 @@ def treeOnly : STy → Bool
   | .prod a b | .result a b => treeOnly a || treeOnly b
   | .struct _ f | .enum _ f => treeOnly f
   | .opt t | .array t | .vec t | .heap t | .heapOpt t | .slice t
-  | .gc t | .gcOpt t | .gcWeak t | .arena t | .arenaMut t | .arenaBrand t
+  | .gc t | .gcOpt t | .gcWeak t | .arena t | .arenaMut t
   | .raw t | .shared _ t | .sharedWeak _ t => treeOnly t
   | _ => false
 
@@ -110,7 +109,7 @@ def domainBound : STy → Bool
   | .gc _ | .gcOpt _ | .gcWeak _ | .gcDyn | .gcFn => true
   | .handle _ | .handleOwn _ | .handleOwnOpt _ => true
   | .borrow _ | .borrowMut _ => true
-  | .arena _ | .arenaMut _ | .arenaBrand _ | .arenaStr | .bumpArena => true
+  | .arena _ | .arenaMut _ | .arenaStr | .bumpArena => true
   | .fiber | .dyn | .fnTy | .heapDyn | .heapFn => true
   | .heap t | .heapOpt t | .vec t | .array t | .opt t | .slice t => domainBound t
   | .prod a b | .result a b => domainBound a || domainBound b
@@ -122,7 +121,7 @@ def domainBound : STy → Bool
 def mayContainStrongGc : STy → Bool
   | .gc _ | .gcOpt _ | .gcDyn | .gcFn | .heapDyn | .heapFn | .dyn | .fnTy => true
   | .gcWeak _ | .handle _ | .handleOwn _ | .handleOwnOpt _
-  | .arena _ | .arenaMut _ | .arenaBrand _ | .arenaStr | .borrow _ | .borrowMut _
+  | .arena _ | .arenaMut _ | .arenaStr | .borrow _ | .borrowMut _
   | .raw _ | .bumpArena | .fiber => false
   | .heap t | .heapOpt t | .vec t | .array t | .opt t | .slice t => mayContainStrongGc t
   | .prod a b | .result a b => mayContainStrongGc a || mayContainStrongGc b
@@ -175,22 +174,14 @@ def isSharedValue (t : STy) : Bool :=
 def isTrivialCopy (t : STy) : Bool :=
   !needsDrop t && !isView t
 
+/-- next/04 §6.2（P-07 §3.3.3 裁撤冻结 `Vec` 后）：`ArenaStorable(T) ⟹ TrivialCopy(T) ∧ ¬IsView(T)`。 -/
 def arenaStorable : STy → Bool
   | .scalar _ | .lit | .unit => true
-  | .arena _ | .arenaMut _ | .arenaBrand _ | .arenaStr => true
+  | .arena _ | .arenaMut _ | .arenaStr => true
   | .handle _ | .gcWeak _ => true
   | .prod a b | .result a b => arenaStorable a && arenaStorable b
   | .struct hook f | .enum hook f => hook.isEmpty && arenaStorable f
   | .opt t | .array t => arenaStorable t
-  | .vec t => arenaStorable t
-  | _ => false
-
-/-- 冻结 `Vec` 及其聚合。next/04 C-31：这一支 `NeedsDrop` 与 `ArenaStorable` 可以同时成立。 -/
-def inFrozenFragment : STy → Bool
-  | .vec t => arenaStorable t
-  | .prod a b | .result a b => inFrozenFragment a || inFrozenFragment b
-  | .struct hook f | .enum hook f => hook.isEmpty && inFrozenFragment f
-  | .opt t | .array t => inFrozenFragment t
   | _ => false
 
 mutual
@@ -200,7 +191,7 @@ def send : STy → Bool
   | .handle _ | .handleOwn _ | .handleOwnOpt _ => false
   | .borrow _ | .borrowMut _ => false
   | .gc _ | .gcOpt _ | .gcWeak _ | .gcDyn | .gcFn => false
-  | .arena _ | .arenaMut _ | .arenaBrand _ | .arenaStr | .bumpArena | .raw _ => false
+  | .arena _ | .arenaMut _ | .arenaStr | .bumpArena | .raw _ => false
   | .heapDyn | .heapFn => false
   | .param _ | .alias0 _ | .alias1 _ _ => false
   | .heap t | .heapOpt t | .vec t | .array t | .opt t => send t
@@ -217,7 +208,7 @@ def sync : STy → Bool
   | .handle _ | .handleOwn _ | .handleOwnOpt _ => false
   | .borrow _ | .borrowMut _ => false
   | .gc _ | .gcOpt _ | .gcWeak _ | .gcDyn | .gcFn => false
-  | .arena _ | .arenaMut _ | .arenaBrand _ | .arenaStr | .bumpArena | .raw _ => false
+  | .arena _ | .arenaMut _ | .arenaStr | .bumpArena | .raw _ => false
   | .heapDyn | .heapFn => false
   | .param _ | .alias0 _ | .alias1 _ _ => false
   | .heap t | .heapOpt t | .vec t | .array t | .opt t => sync t
@@ -235,7 +226,7 @@ def aliasFree : STy → Bool
   | .struct _ f | .enum _ f => aliasFree f
   | .slice t | .opt t | .array t | .vec t | .heap t | .heapOpt t
   | .handleOwn t | .handleOwnOpt t | .handle t | .borrow t | .borrowMut t
-  | .arena t | .arenaMut t | .arenaBrand t | .gc t | .gcOpt t | .gcWeak t
+  | .arena t | .arenaMut t | .gc t | .gcOpt t | .gcWeak t
   | .raw t | .shared _ t | .sharedWeak _ t => aliasFree t
   | _ => true
 
@@ -245,7 +236,7 @@ def paramFree : STy → Bool
   | .struct _ f | .enum _ f => paramFree f
   | .slice t | .opt t | .array t | .vec t | .heap t | .heapOpt t
   | .handleOwn t | .handleOwnOpt t | .handle t | .borrow t | .borrowMut t
-  | .arena t | .arenaMut t | .arenaBrand t | .gc t | .gcOpt t | .gcWeak t
+  | .arena t | .arenaMut t | .gc t | .gcOpt t | .gcWeak t
   | .raw t | .shared _ t | .sharedWeak _ t | .alias1 _ t => paramFree t
   | _ => true
 
@@ -256,7 +247,7 @@ def onlyParam0 : STy → Bool
   | .struct _ f | .enum _ f => onlyParam0 f
   | .slice t | .opt t | .array t | .vec t | .heap t | .heapOpt t
   | .handleOwn t | .handleOwnOpt t | .handle t | .borrow t | .borrowMut t
-  | .arena t | .arenaMut t | .arenaBrand t | .gc t | .gcOpt t | .gcWeak t
+  | .arena t | .arenaMut t | .gc t | .gcOpt t | .gcWeak t
   | .raw t | .shared _ t | .sharedWeak _ t | .alias1 _ t => onlyParam0 t
   | _ => true
 
@@ -311,7 +302,6 @@ theorem view_not_arena (τ : STy) : isView τ = true → arenaStorable τ = fals
   | borrowMut _ => intro h; simp [isView] at h
   | arena _ => intro h; simp [isView] at h
   | arenaMut _ => intro h; simp [isView] at h
-  | arenaBrand _ => intro h; simp [isView] at h
   | arenaStr => intro h; simp [isView] at h
   | bumpArena => intro h; simp [isView] at h
   | gc _ => intro h; simp [isView] at h
@@ -365,7 +355,6 @@ theorem tree_not_send (τ : STy) : treeOnly τ = true → send τ = false := by
   | gcWeak t ih => intro h; simp only [treeOnly] at h; simp [send]
   | arena t ih => intro h; simp only [treeOnly] at h; simp [send]
   | arenaMut t ih => intro h; simp only [treeOnly] at h; simp [send]
-  | arenaBrand t ih => intro h; simp only [treeOnly] at h; simp [send]
   | raw t ih => intro h; simp only [treeOnly] at h; simp [send]
   | shared m t ih =>
       intro h
@@ -426,13 +415,12 @@ theorem arena_not_gc (τ : STy) : arenaStorable τ = true → mayContainStrongGc
       simp [ih h.2]
   | opt t ih => intro h; simp only [arenaStorable] at h; simp [mayContainStrongGc, ih h]
   | array t ih => intro h; simp only [arenaStorable] at h; simp [mayContainStrongGc, ih h]
-  | vec t ih => intro h; simp only [arenaStorable] at h; simp [mayContainStrongGc, ih h]
+  | vec _ => intro h; simp [arenaStorable] at h
   | scalar _ => intro _; rfl
   | lit => intro _; rfl
   | unit => intro _; rfl
   | arena _ => intro _; rfl
   | arenaMut _ => intro _; rfl
-  | arenaBrand _ => intro _; rfl
   | arenaStr => intro _; rfl
   | handle _ => intro _; rfl
   | gcWeak _ => intro _; rfl
@@ -496,7 +484,6 @@ theorem domain_not_send (τ : STy) : domainBound τ = true → send τ = false :
   | borrowMut _ => intro _; rfl
   | arena _ => intro _; rfl
   | arenaMut _ => intro _; rfl
-  | arenaBrand _ => intro _; rfl
   | arenaStr => intro _; rfl
   | bumpArena => intro _; rfl
   | fiber => intro _; rfl
@@ -516,107 +503,67 @@ theorem domain_not_send (τ : STy) : domainBound τ = true → send τ = false :
   | alias0 _ => intro h; simp [domainBound] at h
   | alias1 _ _ => intro h; simp [domainBound] at h
 
-theorem needs_arena_or_frozen (τ : STy) :
-    needsDrop τ = true → arenaStorable τ = false ∨ inFrozenFragment τ = true := by
+/-- P-07 §3.3.3 裁撤冻结 `Vec` 后，`NeedsDrop → ¬ArenaStorable` 无例外成立。 -/
+theorem needsDrop_not_arena (τ : STy) :
+    needsDrop τ = true → arenaStorable τ = false := by
   induction τ with
-  | vec t _ih =>
-      intro _
-      by_cases h : arenaStorable t = true
-      · exact Or.inr (by simp [inFrozenFragment, h])
-      · have hn : arenaStorable t = false := by cases ht : arenaStorable t <;> simp_all
-        exact Or.inl (by simp [arenaStorable, hn])
+  | vec _ => intro _; rfl
   | prod a b iha ihb =>
       intro h
       simp only [needsDrop, Bool.or_eq_true] at h
       cases h with
-      | inl ha =>
-          cases iha ha with
-          | inl hna => exact Or.inl (by simp [arenaStorable, hna])
-          | inr hf => exact Or.inr (by simp [inFrozenFragment, hf])
-      | inr hb =>
-          cases ihb hb with
-          | inl hnb => exact Or.inl (by simp [arenaStorable, hnb])
-          | inr hf => exact Or.inr (by simp [inFrozenFragment, hf])
+      | inl ha => simp [arenaStorable, iha ha]
+      | inr hb => simp [arenaStorable, ihb hb]
   | result a b iha ihb =>
       intro h
       simp only [needsDrop, Bool.or_eq_true] at h
       cases h with
-      | inl ha =>
-          cases iha ha with
-          | inl hna => exact Or.inl (by simp [arenaStorable, hna])
-          | inr hf => exact Or.inr (by simp [inFrozenFragment, hf])
-      | inr hb =>
-          cases ihb hb with
-          | inl hnb => exact Or.inl (by simp [arenaStorable, hnb])
-          | inr hf => exact Or.inr (by simp [inFrozenFragment, hf])
+      | inl ha => simp [arenaStorable, iha ha]
+      | inr hb => simp [arenaStorable, ihb hb]
   | struct hook f ih =>
       intro h
       cases he : hook.isEmpty with
-      | false => exact Or.inl (by simp [arenaStorable, he])
+      | false => simp [arenaStorable, he]
       | true =>
           cases hd : needsDrop f with
           | false => simp [needsDrop, he, hd] at h
-          | true =>
-              cases ih hd with
-              | inl hna => exact Or.inl (by simp [arenaStorable, he, hna])
-              | inr hfr => exact Or.inr (by simp [inFrozenFragment, he, hfr])
+          | true => simp [arenaStorable, he, ih hd]
   | enum hook f ih =>
       intro h
       cases he : hook.isEmpty with
-      | false => exact Or.inl (by simp [arenaStorable, he])
+      | false => simp [arenaStorable, he]
       | true =>
           cases hd : needsDrop f with
           | false => simp [needsDrop, he, hd] at h
-          | true =>
-              cases ih hd with
-              | inl hna => exact Or.inl (by simp [arenaStorable, he, hna])
-              | inr hfr => exact Or.inr (by simp [inFrozenFragment, he, hfr])
+          | true => simp [arenaStorable, he, ih hd]
   | opt t ih =>
       intro h
       simp only [needsDrop] at h
-      cases ih h with
-      | inl hn => exact Or.inl (by simp [arenaStorable, hn])
-      | inr hf => exact Or.inr (by simp [inFrozenFragment, hf])
+      simp [arenaStorable, ih h]
   | array t ih =>
       intro h
       simp only [needsDrop] at h
-      cases ih h with
-      | inl hn => exact Or.inl (by simp [arenaStorable, hn])
-      | inr hf => exact Or.inr (by simp [inFrozenFragment, hf])
-  | heap _ => intro _; exact Or.inl rfl
-  | heapOpt _ => intro _; exact Or.inl rfl
-  | handleOwn _ => intro _; exact Or.inl rfl
-  | handleOwnOpt _ => intro _; exact Or.inl rfl
-  | borrow _ => intro _; exact Or.inl rfl
-  | borrowMut _ => intro _; exact Or.inl rfl
-  | bumpArena => intro _; exact Or.inl rfl
-  | fiber => intro _; exact Or.inl rfl
-  | heapDyn => intro _; exact Or.inl rfl
-  | heapFn => intro _; exact Or.inl rfl
-  | string => intro _; exact Or.inl rfl
-  | gc _ => intro _; exact Or.inl rfl
-  | gcOpt _ => intro _; exact Or.inl rfl
-  | gcDyn => intro _; exact Or.inl rfl
-  | gcFn => intro _; exact Or.inl rfl
-  | shared _ _ => intro _; exact Or.inl rfl
-  | sharedWeak _ _ => intro _; exact Or.inl rfl
-  | fnTy => intro _; exact Or.inl rfl
-  | param _ => intro _; exact Or.inl rfl
-  | scalar _ => intro h; simp [needsDrop] at h
-  | lit => intro h; simp [needsDrop] at h
-  | unit => intro h; simp [needsDrop] at h
-  | str => intro h; simp [needsDrop] at h
-  | slice _ => intro h; simp [needsDrop] at h
-  | handle _ => intro h; simp [needsDrop] at h
-  | arena _ => intro h; simp [needsDrop] at h
-  | arenaMut _ => intro h; simp [needsDrop] at h
-  | arenaBrand _ => intro h; simp [needsDrop] at h
-  | arenaStr => intro h; simp [needsDrop] at h
-  | gcWeak _ => intro h; simp [needsDrop] at h
-  | dyn => intro h; simp [needsDrop] at h
-  | raw _ => intro h; simp [needsDrop] at h
-  | alias0 _ => intro h; simp [needsDrop] at h
-  | alias1 _ _ => intro h; simp [needsDrop] at h
+      simp [arenaStorable, ih h]
+  | heap _ | heapOpt _ | handleOwn _ | handleOwnOpt _ | borrow _ | borrowMut _
+  | bumpArena | fiber | heapDyn | heapFn | string | gc _ | gcOpt _ | gcDyn | gcFn
+  | shared _ _ | sharedWeak _ _ | fnTy | param _ => intro _; rfl
+  | scalar _ | lit | unit | str | slice _ | handle _ | arena _ | arenaMut _
+  | arenaStr | gcWeak _ | dyn | raw _ | alias0 _ | alias1 _ _ =>
+      intro h; simp [needsDrop] at h
+
+/-- next/04 §6.2 第 39 条：`ArenaStorable(T) ⟹ TrivialCopy(T) ∧ ¬IsView(T)`。 -/
+theorem arenaStorable_implies_trivialCopy (τ : STy) :
+    arenaStorable τ = true → isTrivialCopy τ = true := by
+  intro ha
+  have hnd : needsDrop τ = false := by
+    cases h : needsDrop τ with
+    | false => rfl
+    | true => rw [needsDrop_not_arena τ h] at ha; cases ha
+  have hnv : isView τ = false := by
+    cases h : isView τ with
+    | false => rfl
+    | true => rw [view_not_arena τ h] at ha; cases ha
+  simp [isTrivialCopy, hnd, hnv]
 
 theorem handleOwn_row (t : STy) :
     isUniqueMove (.handleOwn t) = true ∧ needsDrop (.handleOwn t) = true ∧
@@ -634,21 +581,21 @@ theorem handle_row (t : STy) :
     sync (.handle t) = false := by
   refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-/-- 计划 §3.1 的全称 `NeedsDrop → ¬ArenaStorable` 与 next/04 C-31 不一致。
-    这里证明规范侧实际成立的五条蕴涵，并附上 `handle(own)` / `handle` 两行。 -/
+/-- 现行规范（含 P-07 §3.3.3 裁撤冻结 `Vec`）K-2 六条蕴涵与 `handle(own)` / `handle` 两行。 -/
 theorem k2_implications_sound (τ : STy) :
     (isView τ = true → arenaStorable τ = false) ∧
     (treeOnly τ = true → send τ = false) ∧
     (arenaStorable τ = true → mayContainStrongGc τ = false) ∧
     (domainBound τ = true → send τ = false) ∧
-    (needsDrop τ = true → arenaStorable τ = false ∨ inFrozenFragment τ = true) ∧
+    (needsDrop τ = true → arenaStorable τ = false) ∧
+    (arenaStorable τ = true → isTrivialCopy τ = true) ∧
     (∀ t, τ = .handleOwn t →
       isUniqueMove τ = true ∧ needsDrop τ = true ∧ treeOnly τ = false ∧
       arenaStorable τ = false) ∧
     (∀ t, τ = .handle t →
       isTrivialCopy τ = true ∧ needsDrop τ = false ∧ arenaStorable τ = true) := by
   refine ⟨view_not_arena τ, tree_not_send τ, arena_not_gc τ, domain_not_send τ,
-    needs_arena_or_frozen τ, ?_, ?_⟩
+    needsDrop_not_arena τ, arenaStorable_implies_trivialCopy τ, ?_, ?_⟩
   · intro t h
     subst h
     exact ⟨(handleOwn_row t).1, (handleOwn_row t).2.1, (handleOwn_row t).2.2.2.1,
@@ -657,9 +604,9 @@ theorem k2_implications_sound (τ : STy) :
     subst h
     exact ⟨(handle_row t).1, (handle_row t).2.1, (handle_row t).2.2.2.2.2.1⟩
 
-theorem vec_i64_needsDrop_and_arena :
+theorem vec_i64_not_arenaStorable :
     needsDrop (.vec (.scalar .i64)) = true ∧
-    arenaStorable (.vec (.scalar .i64)) = true :=
+    arenaStorable (.vec (.scalar .i64)) = false :=
   ⟨rfl, rfl⟩
 
 theorem ownership_disjoint (τ : STy) :
@@ -690,7 +637,6 @@ def subst (σ : Nat → STy) : STy → STy
   | .borrowMut t => .borrowMut (subst σ t)
   | .arena t => .arena (subst σ t)
   | .arenaMut t => .arenaMut (subst σ t)
-  | .arenaBrand t => .arenaBrand (subst σ t)
   | .gc t => .gc (subst σ t)
   | .gcOpt t => .gcOpt (subst σ t)
   | .gcWeak t => .gcWeak (subst σ t)
@@ -737,7 +683,6 @@ def unfold (env : AliasEnv) : STy → STy
   | .borrowMut t => .borrowMut (unfold env t)
   | .arena t => .arena (unfold env t)
   | .arenaMut t => .arenaMut (unfold env t)
-  | .arenaBrand t => .arenaBrand (unfold env t)
   | .gc t => .gc (unfold env t)
   | .gcOpt t => .gcOpt (unfold env t)
   | .gcWeak t => .gcWeak (unfold env t)
@@ -748,7 +693,8 @@ def unfold (env : AliasEnv) : STy → STy
 
 inductive PDiag where
   | E0202 | E0203 | E0211 | E0221 | E0227 | E0106
-  | E0301 | E0302 | E0304 | E0305 | E0323 | E0326 | E0327 | E0331 | E0335 | E0339 | E0516 | E0704
+  | E0301 | E0302 | E0304 | E0305 | E0323 | E0326 | E0327 | E0331 | E0335 | E0339 | E0353
+  | E0515 | E0516 | E0704
   | stage4Raw
   | gapAtomicScalar
   deriving DecidableEq, Repr, Inhabited
@@ -762,8 +708,17 @@ def nestDiag : CheckPhase → PDiag
   | .source => .E0304
   | .inst => .E0305
 
+/-- S2.4-0 Q5：`gc(weak)? T` 源码与非泛型别名展开报 `E0353`，无约束泛型外层 `T?` 代入报 `E0305`。 -/
+def gcWeakOptDiag : CheckPhase → PDiag
+  | .source => .E0353
+  | .inst => .E0305
+
 def isPlainOpt : STy → Bool
   | .opt _ => true
+  | _ => false
+
+def isResult : STy → Bool
+  | .result _ _ => true
   | _ => false
 
 def isOptDyn : STy → Bool
@@ -772,10 +727,21 @@ def isOptDyn : STy → Bool
 
 def isRefCtor : STy → Bool
   | .heap _ | .heapOpt _ | .gc _ | .gcOpt _ | .gcWeak _ | .gcDyn | .gcFn
-  | .heapDyn | .heapFn | .raw _ | .arena _ | .arenaMut _ | .arenaBrand _ | .arenaStr
+  | .heapDyn | .heapFn | .raw _ | .arena _ | .arenaMut _ | .arenaStr
   | .handle _ | .handleOwn _ | .handleOwnOpt _ | .borrow _ | .borrowMut _
   | .shared _ _ | .sharedWeak _ _ => true
   | _ => false
+
+/-- P-33 内建自动标记特征：`NonView`（¬IsView）与 `Boxable: NonView`（¬IsView ∧ ¬IsRefCtor ∧ ¬IsNullable ∧ ¬Result）。 -/
+def nonView (t : STy) : Bool := !isView t
+
+def boxable (t : STy) : Bool :=
+  !isView t && !isRefCtor t && !isPlainOpt t && !isResult t
+
+theorem boxable_implies_nonView (τ : STy) : boxable τ = true → nonView τ = true := by
+  intro h
+  simp only [boxable, nonView, Bool.and_eq_true] at h ⊢
+  exact h.1.1.1
 
 def isContainer : STy → Bool
   | .vec _ | .string => true
@@ -816,7 +782,15 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
   match innerKind inner with
   | .view =>
       if ctor == "shared" || ctor == "sharedWeak" then some .E0704
-      else if ctor == "arenaMut" then some .E0323
+      else if ctor == "arena" then
+        match inner with
+        | .slice u => if arenaStorable u then none else some .E0327
+        | _ => some .E0203
+      else if ctor == "arenaMut" then
+        match inner with
+        | .slice u => if arenaStorable u then none else some .E0327
+        | .str => some .E0323
+        | _ => some .E0203
       else some .E0203
   | .dyn =>
       if allowsDynFn ctor then none else some nest
@@ -830,12 +804,7 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
       else if ctor == "raw" then some .stage4Raw
       else some nest
   | .container =>
-      if ctor == "arena" || ctor == "arenaBrand" then
-        match inner with
-        | .vec u => if arenaStorable u then none else some .E0327
-        | .string => some .E0327
-        | _ => some .E0327
-      else if ctor == "arenaMut" then some .E0323
+      if ctor == "arena" || ctor == "arenaMut" then some .E0327
       else if ctor == "raw" then some .stage4Raw
       else if ctor == "shared" || ctor == "sharedWeak" then
         match inner with
@@ -847,21 +816,20 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
         | _ => some .E0704
       else none
   | .value =>
-      if ctor == "arena" || ctor == "arenaBrand" then
+      if ctor == "arena" || ctor == "arenaMut" then
         if arenaStorable inner then none else some .E0327
-      else if ctor == "arenaMut" then
-        if isTrivialCopy inner && arenaStorable inner then none else some .E0323
       else if ctor == "shared" || ctor == "sharedWeak" then sharedHere
       else none
 
-/-- 外层 `?`。合法：`heap`、`gc`、`arena('a)`、`handle(own)`、`raw`（P20-R6）。
+/-- 外层 `?`。合法：`heap`、`gc`、`handle(own)`、`raw`（P20-R6、P-35、S2.4-0 Q5）。
     `dyn P?`（next/00 §1.7 `E0302`）与可空再套可空（`T?`、`heap?`、`gc?`、`handle(own)?`）报 `E0302`，
-    先于引用嵌套 `E0304`。 -/
+    先于引用嵌套 `E0304`。`gc(weak)? T` 源码报 `E0353`、泛型代入报 `E0305`（Q5）。 -/
 def optOuter (phase : CheckPhase) (inner : STy) : Option PDiag :=
   match inner with
   | .dyn | .opt _ | .heapOpt _ | .gcOpt _ | .handleOwnOpt _ => some .E0302
-  | .heap _ | .gc _ | .arenaBrand _ | .handleOwn _ | .raw _ => none
+  | .heap _ | .gc _ | .handleOwn _ | .raw _ => none
   | .handle _ => some .E0301
+  | .gcWeak _ => some (gcWeakOptDiag phase)
   | .arena _ | .arenaMut _ | .arenaStr => some .E0331
   | .borrow _ | .borrowMut _ => some (nestDiag phase)
   | t => if isRefCtor t then some (nestDiag phase) else none
@@ -876,7 +844,6 @@ def checkNF (phase : CheckPhase) : STy → Option PDiag
   | .raw t => cell phase "raw" t <|> checkNF phase t
   | .arena t => cell phase "arena" t <|> checkNF phase t
   | .arenaMut t => cell phase "arenaMut" t <|> checkNF phase t
-  | .arenaBrand t => cell phase "arenaBrand" t <|> checkNF phase t
   | .handle t => cell phase "handle" t <|> checkNF phase t
   | .handleOwn t => cell phase "handleOwn" t <|> checkNF phase t
   | .handleOwnOpt t => cell phase "handleOwn" t <|> checkNF phase t
@@ -940,7 +907,6 @@ theorem subst_subst_closed (body : STy) (hf : aliasFree body = true)
   | borrowMut t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | arena t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | arenaMut t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
-  | arenaBrand t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | gc t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | gcOpt t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
   | gcWeak t ih => simp only [aliasFree] at hf; simp [subst, ih hf]
@@ -1002,7 +968,6 @@ theorem subst_agree (body : STy) (h0 : onlyParam0 body = true)
   | borrowMut t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | arena t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | arenaMut t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
-  | arenaBrand t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | gc t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | gcOpt t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
   | gcWeak t ih => simp only [onlyParam0] at h0; simp [subst, ih h0]
@@ -1077,7 +1042,6 @@ theorem unfold_subst_comm (env : AliasEnv) (hEnv : envOk env)
   | borrowMut t ih => simp [subst, unfold, ih]
   | arena t ih => simp [subst, unfold, ih]
   | arenaMut t ih => simp [subst, unfold, ih]
-  | arenaBrand t ih => simp [subst, unfold, ih]
   | gc t ih => simp [subst, unfold, ih]
   | gcOpt t ih => simp [subst, unfold, ih]
   | gcWeak t ih => simp [subst, unfold, ih]
@@ -1142,7 +1106,6 @@ inductive Subterm : STy → STy → Prop where
   | borrowMut {s t : STy} : Subterm s t → Subterm s (.borrowMut t)
   | arena {s t : STy} : Subterm s t → Subterm s (.arena t)
   | arenaMut {s t : STy} : Subterm s t → Subterm s (.arenaMut t)
-  | arenaBrand {s t : STy} : Subterm s t → Subterm s (.arenaBrand t)
   | gc {s t : STy} : Subterm s t → Subterm s (.gc t)
   | gcOpt {s t : STy} : Subterm s t → Subterm s (.gcOpt t)
   | gcWeak {s t : STy} : Subterm s t → Subterm s (.gcWeak t)
@@ -1165,7 +1128,6 @@ inductive RefCtorTy : STy → Prop where
   | raw (t : STy) : RefCtorTy (.raw t)
   | arena (t : STy) : RefCtorTy (.arena t)
   | arenaMut (t : STy) : RefCtorTy (.arenaMut t)
-  | arenaBrand (t : STy) : RefCtorTy (.arenaBrand t)
   | arenaStr : RefCtorTy .arenaStr
   | handle (t : STy) : RefCtorTy (.handle t)
   | handleOwn (t : STy) : RefCtorTy (.handleOwn t)
@@ -1212,9 +1174,9 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
       ForbiddenAt phase (.opt (.borrow u)) (nestDiag phase)
   | opt_borrowMut (u : STy) :
       ForbiddenAt phase (.opt (.borrowMut u)) (nestDiag phase)
-  -- [6] P20-R6：引用构造器外层 `?` 仅限 `heap`/`gc`/`arena('a)`/`handle(own)`/`raw`，其余报 E0304/E0305
+  -- [6] P20-R6、S2.4-0 Q5：引用构造器外层 `?` 仅限 `heap`/`gc`/`handle(own)`/`raw`；`gc(weak)? T` 报 `E0353`/`E0305`，其余报 `E0304`/`E0305`
   | opt_gcWeak (u : STy) :
-      ForbiddenAt phase (.opt (.gcWeak u)) (nestDiag phase)
+      ForbiddenAt phase (.opt (.gcWeak u)) (gcWeakOptDiag phase)
   | opt_heapDyn :
       ForbiddenAt phase (.opt .heapDyn) (nestDiag phase)
   | opt_heapFn :
@@ -1227,16 +1189,18 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
       ForbiddenAt phase (.opt (.shared m u)) (nestDiag phase)
   | opt_sharedWeak (m : SharedMode) (u : STy) :
       ForbiddenAt phase (.opt (.sharedWeak m u)) (nestDiag phase)
-  -- [7] core/03 E0203、next/00 §1.7.1 第 3 列、P20-R2：引用构造器直接内层为视图（`arena(mut)` 专码 E0323，其余非 `shared` 报 E0203）
+  -- [7] core/03 E0203、next/00 §1.7.1 第 3 列、P-07 §3.3：`arena []T`/`arena(mut) []T` 合法（元素非 `ArenaStorable` 报 `E0327`），`arena(mut) str` 报 `E0323`，其余非 `shared` 视图内层报 `E0203`
   | view_in_heap {u : STy} : ViewPayload u → ForbiddenAt phase (.heap u) .E0203
   | view_in_heapOpt {u : STy} : ViewPayload u → ForbiddenAt phase (.heapOpt u) .E0203
   | view_in_gc {u : STy} : ViewPayload u → ForbiddenAt phase (.gc u) .E0203
   | view_in_gcOpt {u : STy} : ViewPayload u → ForbiddenAt phase (.gcOpt u) .E0203
   | view_in_gcWeak {u : STy} : ViewPayload u → ForbiddenAt phase (.gcWeak u) .E0203
   | view_in_raw {u : STy} : ViewPayload u → ForbiddenAt phase (.raw u) .E0203
-  | view_in_arena {u : STy} : ViewPayload u → ForbiddenAt phase (.arena u) .E0203
-  | view_in_arenaMut {u : STy} : ViewPayload u → ForbiddenAt phase (.arenaMut u) .E0323
-  | view_in_arenaBrand {u : STy} : ViewPayload u → ForbiddenAt phase (.arenaBrand u) .E0203
+  | view_in_arena {u : STy} : ViewPayload u → (∀ w, u ≠ .slice w) → ForbiddenAt phase (.arena u) .E0203
+  | arena_slice_not_storable {u : STy} : arenaStorable u = false → ForbiddenAt phase (.arena (.slice u)) .E0327
+  | view_in_arenaMut {u : STy} : ViewPayload u → (∀ w, u ≠ .slice w) → u ≠ .str → ForbiddenAt phase (.arenaMut u) .E0203
+  | arenaMut_slice_not_storable {u : STy} : arenaStorable u = false → ForbiddenAt phase (.arenaMut (.slice u)) .E0327
+  | arenaMut_str : ForbiddenAt phase (.arenaMut .str) .E0323
   | view_in_handle {u : STy} : ViewPayload u → ForbiddenAt phase (.handle u) .E0203
   | view_in_handleOwn {u : STy} : ViewPayload u → ForbiddenAt phase (.handleOwn u) .E0203
   | view_in_handleOwnOpt {u : STy} : ViewPayload u → ForbiddenAt phase (.handleOwnOpt u) .E0203
@@ -1247,7 +1211,6 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | dyn_in_raw : ForbiddenAt phase (.raw .dyn) (nestDiag phase)
   | dyn_in_arena : ForbiddenAt phase (.arena .dyn) (nestDiag phase)
   | dyn_in_arenaMut : ForbiddenAt phase (.arenaMut .dyn) (nestDiag phase)
-  | dyn_in_arenaBrand : ForbiddenAt phase (.arenaBrand .dyn) (nestDiag phase)
   | dyn_in_handle : ForbiddenAt phase (.handle .dyn) (nestDiag phase)
   | dyn_in_handleOwn : ForbiddenAt phase (.handleOwn .dyn) (nestDiag phase)
   | dyn_in_handleOwnOpt : ForbiddenAt phase (.handleOwnOpt .dyn) (nestDiag phase)
@@ -1260,7 +1223,6 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | fn_in_gcWeak : ForbiddenAt phase (.gcWeak .fnTy) (nestDiag phase)
   | fn_in_arena : ForbiddenAt phase (.arena .fnTy) (nestDiag phase)
   | fn_in_arenaMut : ForbiddenAt phase (.arenaMut .fnTy) (nestDiag phase)
-  | fn_in_arenaBrand : ForbiddenAt phase (.arenaBrand .fnTy) (nestDiag phase)
   | fn_in_handle : ForbiddenAt phase (.handle .fnTy) (nestDiag phase)
   | fn_in_handleOwn : ForbiddenAt phase (.handleOwn .fnTy) (nestDiag phase)
   | fn_in_handleOwnOpt : ForbiddenAt phase (.handleOwnOpt .fnTy) (nestDiag phase)
@@ -1277,7 +1239,6 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | ref_in_raw {u : STy} : RefCtorTy u → ForbiddenAt phase (.raw u) (nestDiag phase)
   | ref_in_arena {u : STy} : RefCtorTy u → ForbiddenAt phase (.arena u) (nestDiag phase)
   | ref_in_arenaMut {u : STy} : RefCtorTy u → ForbiddenAt phase (.arenaMut u) (nestDiag phase)
-  | ref_in_arenaBrand {u : STy} : RefCtorTy u → ForbiddenAt phase (.arenaBrand u) (nestDiag phase)
   | ref_in_handle {u : STy} : RefCtorTy u → ForbiddenAt phase (.handle u) (nestDiag phase)
   | ref_in_handleOwn {u : STy} : RefCtorTy u → ForbiddenAt phase (.handleOwn u) (nestDiag phase)
   | ref_in_handleOwnOpt {u : STy} : RefCtorTy u → ForbiddenAt phase (.handleOwnOpt u) (nestDiag phase)
@@ -1297,31 +1258,23 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | opt_in_gcWeak {u : STy} : u ≠ .dyn → ForbiddenAt phase (.gcWeak (.opt u)) (nestDiag phase)
   | opt_in_arena {u : STy} : u ≠ .dyn → ForbiddenAt phase (.arena (.opt u)) (nestDiag phase)
   | opt_in_arenaMut {u : STy} : u ≠ .dyn → ForbiddenAt phase (.arenaMut (.opt u)) (nestDiag phase)
-  | opt_in_arenaBrand {u : STy} : u ≠ .dyn → ForbiddenAt phase (.arenaBrand (.opt u)) (nestDiag phase)
   | opt_in_handle {u : STy} : u ≠ .dyn → ForbiddenAt phase (.handle (.opt u)) (nestDiag phase)
   | opt_in_handleOwn {u : STy} : u ≠ .dyn → ForbiddenAt phase (.handleOwn (.opt u)) (nestDiag phase)
   | opt_in_handleOwnOpt {u : STy} : u ≠ .dyn → ForbiddenAt phase (.handleOwnOpt (.opt u)) (nestDiag phase)
   | opt_in_borrow {u : STy} : u ≠ .dyn → ForbiddenAt phase (.borrow (.opt u)) (nestDiag phase)
   | opt_in_borrowMut {u : STy} : u ≠ .dyn → ForbiddenAt phase (.borrowMut (.opt u)) (nestDiag phase)
-  -- [12] next/00 §1.7.1 第 2 列、next/04 §4.2 / §6.2 / §8.2：容器内层规则
+  -- [12] next/00 §1.7.1 第 2 列、P-07 §3.3.3：容器内层规则（`Vec` 冻结已裁撤，`arena`/`arena(mut)` 均报 `E0327`）
   | raw_vec (u : STy) : ForbiddenAt phase (.raw (.vec u)) .stage4Raw
   | raw_string : ForbiddenAt phase (.raw .string) .stage4Raw
   | arena_string : ForbiddenAt phase (.arena .string) .E0327
-  | arenaBrand_string : ForbiddenAt phase (.arenaBrand .string) .E0327
-  | arena_vec_not_storable {u : STy} :
-      arenaStorable u = false → ForbiddenAt phase (.arena (.vec u)) .E0327
-  | arenaBrand_vec_not_storable {u : STy} :
-      arenaStorable u = false → ForbiddenAt phase (.arenaBrand (.vec u)) .E0327
-  | arenaMut_vec (u : STy) : ForbiddenAt phase (.arenaMut (.vec u)) .E0323
-  | arenaMut_string : ForbiddenAt phase (.arenaMut .string) .E0323
-  -- [13] next/04 §6.2 与 §4.2：`arena` 值内层须 ArenaStorable（E0327）；`arena(mut)` 须 TrivialCopy ∧ ArenaStorable（E0323）
+  | arena_vec (u : STy) : ForbiddenAt phase (.arena (.vec u)) .E0327
+  | arenaMut_vec (u : STy) : ForbiddenAt phase (.arenaMut (.vec u)) .E0327
+  | arenaMut_string : ForbiddenAt phase (.arenaMut .string) .E0327
+  -- [13] next/04 §6.2 与 §4.2：P-07 §3.3.3 起 `arena` 与 `arena(mut)` 值内层统一须 `ArenaStorable`（否则 `E0327`）
   | arena_value_not_storable {u : STy} :
       ValuePayload u → arenaStorable u = false → ForbiddenAt phase (.arena u) .E0327
-  | arenaBrand_value_not_storable {u : STy} :
-      ValuePayload u → arenaStorable u = false → ForbiddenAt phase (.arenaBrand u) .E0327
-  | arenaMut_value_non_trivial {u : STy} :
-      ValuePayload u → (isTrivialCopy u && arenaStorable u) = false →
-      ForbiddenAt phase (.arenaMut u) .E0323
+  | arenaMut_value_not_storable {u : STy} :
+      ValuePayload u → arenaStorable u = false → ForbiddenAt phase (.arenaMut u) .E0327
   -- [14] next/00 §1.7.1 `shared` 行、next/02 §5.1：`shared(atomic)` 非标量待裁定缺口（gapAtomicScalar；`dyn P?` 归 [1] E0302），其余校验视图与 Send/Sync（E0704）
   | shared_atomic_non_scalar {u : STy} :
       u ≠ .opt .dyn → isScalar u = false → ForbiddenAt phase (.shared .atomic u) .gapAtomicScalar
@@ -1430,9 +1383,11 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | view_in_gcOpt h => exact ⟨_, .view_in_gcOpt h⟩
   | view_in_gcWeak h => exact ⟨_, .view_in_gcWeak h⟩
   | view_in_raw h => exact ⟨_, .view_in_raw h⟩
-  | view_in_arena h => exact ⟨_, .view_in_arena h⟩
-  | view_in_arenaMut h => exact ⟨_, .view_in_arenaMut h⟩
-  | view_in_arenaBrand h => exact ⟨_, .view_in_arenaBrand h⟩
+  | view_in_arena h hns => exact ⟨_, .view_in_arena h hns⟩
+  | arena_slice_not_storable h => exact ⟨_, .arena_slice_not_storable h⟩
+  | view_in_arenaMut h hns hstr => exact ⟨_, .view_in_arenaMut h hns hstr⟩
+  | arenaMut_slice_not_storable h => exact ⟨_, .arenaMut_slice_not_storable h⟩
+  | arenaMut_str => exact ⟨_, .arenaMut_str⟩
   | view_in_handle h => exact ⟨_, .view_in_handle h⟩
   | view_in_handleOwn h => exact ⟨_, .view_in_handleOwn h⟩
   | view_in_handleOwnOpt h => exact ⟨_, .view_in_handleOwnOpt h⟩
@@ -1442,7 +1397,6 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | dyn_in_raw => exact ⟨_, .dyn_in_raw⟩
   | dyn_in_arena => exact ⟨_, .dyn_in_arena⟩
   | dyn_in_arenaMut => exact ⟨_, .dyn_in_arenaMut⟩
-  | dyn_in_arenaBrand => exact ⟨_, .dyn_in_arenaBrand⟩
   | dyn_in_handle => exact ⟨_, .dyn_in_handle⟩
   | dyn_in_handleOwn => exact ⟨_, .dyn_in_handleOwn⟩
   | dyn_in_handleOwnOpt => exact ⟨_, .dyn_in_handleOwnOpt⟩
@@ -1454,7 +1408,6 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | fn_in_gcWeak => exact ⟨_, .fn_in_gcWeak⟩
   | fn_in_arena => exact ⟨_, .fn_in_arena⟩
   | fn_in_arenaMut => exact ⟨_, .fn_in_arenaMut⟩
-  | fn_in_arenaBrand => exact ⟨_, .fn_in_arenaBrand⟩
   | fn_in_handle => exact ⟨_, .fn_in_handle⟩
   | fn_in_handleOwn => exact ⟨_, .fn_in_handleOwn⟩
   | fn_in_handleOwnOpt => exact ⟨_, .fn_in_handleOwnOpt⟩
@@ -1470,7 +1423,6 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | ref_in_raw h => exact ⟨_, .ref_in_raw h⟩
   | ref_in_arena h => exact ⟨_, .ref_in_arena h⟩
   | ref_in_arenaMut h => exact ⟨_, .ref_in_arenaMut h⟩
-  | ref_in_arenaBrand h => exact ⟨_, .ref_in_arenaBrand h⟩
   | ref_in_handle h => exact ⟨_, .ref_in_handle h⟩
   | ref_in_handleOwn h => exact ⟨_, .ref_in_handleOwn h⟩
   | ref_in_handleOwnOpt h => exact ⟨_, .ref_in_handleOwnOpt h⟩
@@ -1486,7 +1438,6 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | opt_in_gcWeak u => exact ⟨_, .opt_in_gcWeak u⟩
   | opt_in_arena u => exact ⟨_, .opt_in_arena u⟩
   | opt_in_arenaMut u => exact ⟨_, .opt_in_arenaMut u⟩
-  | opt_in_arenaBrand u => exact ⟨_, .opt_in_arenaBrand u⟩
   | opt_in_handle u => exact ⟨_, .opt_in_handle u⟩
   | opt_in_handleOwn u => exact ⟨_, .opt_in_handleOwn u⟩
   | opt_in_handleOwnOpt u => exact ⟨_, .opt_in_handleOwnOpt u⟩
@@ -1495,14 +1446,11 @@ theorem forbiddenAt_phase_transfer {p1 p2 : CheckPhase} {t : STy} {d : PDiag}
   | raw_vec u => exact ⟨_, .raw_vec u⟩
   | raw_string => exact ⟨_, .raw_string⟩
   | arena_string => exact ⟨_, .arena_string⟩
-  | arenaBrand_string => exact ⟨_, .arenaBrand_string⟩
-  | arena_vec_not_storable h => exact ⟨_, .arena_vec_not_storable h⟩
-  | arenaBrand_vec_not_storable h => exact ⟨_, .arenaBrand_vec_not_storable h⟩
+  | arena_vec u => exact ⟨_, .arena_vec u⟩
   | arenaMut_vec u => exact ⟨_, .arenaMut_vec u⟩
   | arenaMut_string => exact ⟨_, .arenaMut_string⟩
   | arena_value_not_storable hv ha => exact ⟨_, .arena_value_not_storable hv ha⟩
-  | arenaBrand_value_not_storable hv ha => exact ⟨_, .arenaBrand_value_not_storable hv ha⟩
-  | arenaMut_value_non_trivial hv ha => exact ⟨_, .arenaMut_value_non_trivial hv ha⟩
+  | arenaMut_value_not_storable hv ha => exact ⟨_, .arenaMut_value_not_storable hv ha⟩
   | shared_atomic_non_scalar hu hs => exact ⟨_, .shared_atomic_non_scalar hu hs⟩
   | sharedWeak_atomic_non_scalar hu hs => exact ⟨_, .sharedWeak_atomic_non_scalar hu hs⟩
   | view_in_shared hm hv => exact ⟨_, .view_in_shared hm hv⟩
@@ -1525,24 +1473,37 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
     | opt_redundant_arenaMut _ | opt_redundant_arenaStr | opt_borrow _ | opt_borrowMut _
     | opt_gcWeak _ | opt_heapDyn | opt_heapFn | opt_gcDyn | opt_gcFn
     | opt_shared _ _ | opt_sharedWeak _ _
-    | dyn_in_gcWeak | dyn_in_raw | dyn_in_arena | dyn_in_arenaMut | dyn_in_arenaBrand
+    | dyn_in_gcWeak | dyn_in_raw | dyn_in_arena | dyn_in_arenaMut
     | dyn_in_handle | dyn_in_handleOwn | dyn_in_handleOwnOpt | dyn_in_borrow | dyn_in_borrowMut
-    | fn_in_raw | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut | fn_in_arenaBrand
+    | fn_in_raw | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut
     | fn_in_handle | fn_in_handleOwn | fn_in_handleOwnOpt | fn_in_borrow | fn_in_borrowMut
-    | raw_vec _ | raw_string | arena_string | arenaBrand_string
-    | arenaMut_vec _ | arenaMut_string => rfl
+    | raw_vec _ | raw_string | arena_string | arena_vec _
+    | arenaMut_vec _ | arenaMut_string | arenaMut_str => rfl
+    | arena_slice_not_storable ha | arenaMut_slice_not_storable ha =>
+        simp [checkNF, cell, innerKind, ha]
     | opt_in_raw hu | opt_in_heap hu | opt_in_heapOpt hu | opt_in_gc hu | opt_in_gcOpt hu
-    | opt_in_gcWeak hu | opt_in_arena hu | opt_in_arenaMut hu | opt_in_arenaBrand hu
+    | opt_in_gcWeak hu | opt_in_arena hu | opt_in_arenaMut hu
     | opt_in_handle hu | opt_in_handleOwn hu | opt_in_handleOwnOpt hu
     | opt_in_borrow hu | opt_in_borrowMut hu =>
         have hod := isOptDyn_opt_eq_false hu
         simp [checkNF, cell, innerKind, isRefCtor, isPlainOpt, hod]
     | view_in_heap hv | view_in_heapOpt hv | view_in_gc hv | view_in_gcOpt hv
-    | view_in_gcWeak hv | view_in_raw hv | view_in_arena hv | view_in_arenaMut hv
-    | view_in_arenaBrand hv | view_in_handle hv | view_in_handleOwn hv
+    | view_in_gcWeak hv | view_in_raw hv
+    | view_in_handle hv | view_in_handleOwn hv
     | view_in_handleOwnOpt hv | view_in_borrow hv | view_in_borrowMut hv =>
         have hik : innerKind _ = .view := (innerKind_eq_view_iff _).mpr hv
         simp [checkNF, cell, hik]
+    | @view_in_arena u hv hns =>
+        have hik : innerKind u = .view := (innerKind_eq_view_iff u).mpr hv
+        cases u with
+        | slice w => exact absurd rfl (hns w)
+        | _ => simp [checkNF, cell, hik]
+    | @view_in_arenaMut u hv hns hstr =>
+        have hik : innerKind u = .view := (innerKind_eq_view_iff u).mpr hv
+        cases u with
+        | slice w => exact absurd rfl (hns w)
+        | str => exact absurd rfl hstr
+        | _ => simp [checkNF, cell, hik]
     | dyn_in_shared hm | dyn_in_sharedWeak hm =>
         have hmb := mode_ne_atomic_beq hm
         simp [checkNF, hmb, cell, innerKind, allowsDynFn]
@@ -1551,7 +1512,7 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
         simp [checkNF, hmb, cell, innerKind, allowsDynFn]
     | ref_in_heap hr | ref_in_heapOpt hr | ref_in_gc hr | ref_in_gcOpt hr
     | ref_in_gcWeak hr | ref_in_raw hr | ref_in_arena hr | ref_in_arenaMut hr
-    | ref_in_arenaBrand hr | ref_in_handle hr | ref_in_handleOwn hr
+    | ref_in_handle hr | ref_in_handleOwn hr
     | ref_in_handleOwnOpt hr | ref_in_borrow hr | ref_in_borrowMut hr =>
         have hik : innerKind _ = .ref := (innerKind_eq_ref_iff _).mpr hr
         simp [checkNF, cell, hik]
@@ -1559,15 +1520,9 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
         have hmb := mode_ne_atomic_beq hm
         have hik : innerKind _ = .ref := (innerKind_eq_ref_iff _).mpr hr
         simp [checkNF, hmb, cell, hik]
-    | arena_vec_not_storable ha | arenaBrand_vec_not_storable ha =>
-        simp [checkNF, cell, innerKind, ha]
-    | arena_value_not_storable hval ha | arenaBrand_value_not_storable hval ha =>
+    | arena_value_not_storable hval ha | arenaMut_value_not_storable hval ha =>
         have hik : innerKind _ = .value := (innerKind_eq_value_iff _).mpr hval
         simp [checkNF, cell, hik, ha]
-    | arenaMut_value_non_trivial hval ha =>
-        have hik : innerKind _ = .value := (innerKind_eq_value_iff _).mpr hval
-        simp only [Bool.and_eq_false_iff] at ha
-        rcases ha with h | h <;> simp [checkNF, cell, hik, h]
     | shared_atomic_non_scalar hu hs | sharedWeak_atomic_non_scalar hu hs =>
         have hod := isOptDyn_eq_false hu
         simp [checkNF, hs, hod]
@@ -1606,7 +1561,6 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
     | borrowMut _ ih => exact ih (orElse_eq_none hok).2
     | arena _ ih => exact ih (orElse_eq_none hok).2
     | arenaMut _ ih => exact ih (orElse_eq_none hok).2
-    | arenaBrand _ ih => exact ih (orElse_eq_none hok).2
     | gc _ ih => exact ih (orElse_eq_none hok).2
     | gcOpt _ ih => exact ih (orElse_eq_none hok).2
     | gcWeak _ ih => exact ih (orElse_eq_none hok).2
@@ -1653,24 +1607,37 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
   | opt_redundant_arenaMut _ | opt_redundant_arenaStr | opt_borrow _ | opt_borrowMut _
   | opt_gcWeak _ | opt_heapDyn | opt_heapFn | opt_gcDyn | opt_gcFn
   | opt_shared _ _ | opt_sharedWeak _ _
-  | dyn_in_gcWeak | dyn_in_raw | dyn_in_arena | dyn_in_arenaMut | dyn_in_arenaBrand
+  | dyn_in_gcWeak | dyn_in_raw | dyn_in_arena | dyn_in_arenaMut
   | dyn_in_handle | dyn_in_handleOwn | dyn_in_handleOwnOpt | dyn_in_borrow | dyn_in_borrowMut
-  | fn_in_raw | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut | fn_in_arenaBrand
+  | fn_in_raw | fn_in_gcWeak | fn_in_arena | fn_in_arenaMut
   | fn_in_handle | fn_in_handleOwn | fn_in_handleOwnOpt | fn_in_borrow | fn_in_borrowMut
-  | raw_vec _ | raw_string | arena_string | arenaBrand_string
-  | arenaMut_vec _ | arenaMut_string => rfl
+  | raw_vec _ | raw_string | arena_string | arena_vec _
+  | arenaMut_vec _ | arenaMut_string | arenaMut_str => rfl
+  | arena_slice_not_storable ha | arenaMut_slice_not_storable ha =>
+      simp [checkNF, cell, innerKind, ha]
   | opt_in_raw hu | opt_in_heap hu | opt_in_heapOpt hu | opt_in_gc hu | opt_in_gcOpt hu
-  | opt_in_gcWeak hu | opt_in_arena hu | opt_in_arenaMut hu | opt_in_arenaBrand hu
+  | opt_in_gcWeak hu | opt_in_arena hu | opt_in_arenaMut hu
   | opt_in_handle hu | opt_in_handleOwn hu | opt_in_handleOwnOpt hu
   | opt_in_borrow hu | opt_in_borrowMut hu =>
       have hod := isOptDyn_opt_eq_false hu
       simp [checkNF, cell, innerKind, isRefCtor, isPlainOpt, hod]
   | view_in_heap hv | view_in_heapOpt hv | view_in_gc hv | view_in_gcOpt hv
-  | view_in_gcWeak hv | view_in_raw hv | view_in_arena hv | view_in_arenaMut hv
-  | view_in_arenaBrand hv | view_in_handle hv | view_in_handleOwn hv
+  | view_in_gcWeak hv | view_in_raw hv
+  | view_in_handle hv | view_in_handleOwn hv
   | view_in_handleOwnOpt hv | view_in_borrow hv | view_in_borrowMut hv =>
       have hik : innerKind _ = .view := (innerKind_eq_view_iff _).mpr hv
       simp [checkNF, cell, hik]
+  | @view_in_arena u hv hns =>
+      have hik : innerKind u = .view := (innerKind_eq_view_iff u).mpr hv
+      cases u with
+      | slice w => exact absurd rfl (hns w)
+      | _ => simp [checkNF, cell, hik]
+  | @view_in_arenaMut u hv hns hstr =>
+      have hik : innerKind u = .view := (innerKind_eq_view_iff u).mpr hv
+      cases u with
+      | slice w => exact absurd rfl (hns w)
+      | str => exact absurd rfl hstr
+      | _ => simp [checkNF, cell, hik]
   | dyn_in_shared hm | dyn_in_sharedWeak hm =>
       have hmb := mode_ne_atomic_beq hm
       simp [checkNF, hmb, cell, innerKind, allowsDynFn]
@@ -1679,7 +1646,7 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
       simp [checkNF, hmb, cell, innerKind, allowsDynFn]
   | ref_in_heap hr | ref_in_heapOpt hr | ref_in_gc hr | ref_in_gcOpt hr
   | ref_in_gcWeak hr | ref_in_raw hr | ref_in_arena hr | ref_in_arenaMut hr
-  | ref_in_arenaBrand hr | ref_in_handle hr | ref_in_handleOwn hr
+  | ref_in_handle hr | ref_in_handleOwn hr
   | ref_in_handleOwnOpt hr | ref_in_borrow hr | ref_in_borrowMut hr =>
       have hik : innerKind _ = .ref := (innerKind_eq_ref_iff _).mpr hr
       simp [checkNF, cell, hik]
@@ -1687,15 +1654,9 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
       have hmb := mode_ne_atomic_beq hm
       have hik : innerKind _ = .ref := (innerKind_eq_ref_iff _).mpr hr
       simp [checkNF, hmb, cell, hik]
-  | arena_vec_not_storable ha | arenaBrand_vec_not_storable ha =>
-      simp [checkNF, cell, innerKind, ha]
-  | arena_value_not_storable hval ha | arenaBrand_value_not_storable hval ha =>
+  | arena_value_not_storable hval ha | arenaMut_value_not_storable hval ha =>
       have hik : innerKind _ = .value := (innerKind_eq_value_iff _).mpr hval
       simp [checkNF, cell, hik, ha]
-  | arenaMut_value_non_trivial hval ha =>
-      have hik : innerKind _ = .value := (innerKind_eq_value_iff _).mpr hval
-      simp only [Bool.and_eq_false_iff] at ha
-      rcases ha with h | h <;> simp [checkNF, cell, hik, h]
   | shared_atomic_non_scalar hu hs | sharedWeak_atomic_non_scalar hu hs =>
       have hod := isOptDyn_eq_false hu
       simp [checkNF, hs, hod]
@@ -1872,7 +1833,17 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       rcases orElse_eq_some herr with hroot | ⟨_, hchild⟩
       · simp only [cell] at hroot
         cases hik : innerKind u with
-        | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_arena ((innerKind_eq_view_iff u).mp hik)⟩
+        | view =>
+            rw [hik] at hroot
+            have hvp := (innerKind_eq_view_iff u).mp hik
+            cases u with
+            | slice w =>
+                cases ha : arenaStorable w with
+                | true => simp [ha] at hroot
+                | false => simp [ha] at hroot; subst hroot; exact ⟨_, .refl _, .arena_slice_not_storable ha⟩
+            | _ =>
+                simp at hroot; subst hroot
+                exact ⟨_, .refl _, .view_in_arena hvp (fun _ h => by cases h)⟩
         | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_arena⟩
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arena⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arena ((innerKind_eq_ref_iff u).mp hik)⟩
@@ -1884,12 +1855,10 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
             · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
               exact ⟨_, .refl _, .opt_in_arena hw⟩
         | container =>
-            rw [hik] at hroot
+            rw [hik] at hroot; simp at hroot; subst hroot
             rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
-            · cases ha : arenaStorable w with
-              | true => simp [ha] at hroot
-              | false => simp [ha] at hroot; subst hroot; exact ⟨_, .refl _, .arena_vec_not_storable ha⟩
-            · simp at hroot; subst hroot; exact ⟨_, .refl _, .arena_string⟩
+            · exact ⟨_, .refl _, .arena_vec w⟩
+            · exact ⟨_, .refl _, .arena_string⟩
         | value =>
             rw [hik] at hroot
             cases ha : arenaStorable u with
@@ -1898,41 +1867,24 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
                 simp [ha] at hroot; subst hroot
                 exact ⟨_, .refl _, .arena_value_not_storable ((innerKind_eq_value_iff u).mp hik) ha⟩
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .arena hs, hf⟩
-  | arenaBrand u ih =>
-      rcases orElse_eq_some herr with hroot | ⟨_, hchild⟩
-      · simp only [cell] at hroot
-        cases hik : innerKind u with
-        | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_arenaBrand ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_arenaBrand⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arenaBrand⟩
-        | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arenaBrand ((innerKind_eq_ref_iff u).mp hik)⟩
-        | nullable =>
-            rw [hik] at hroot
-            rcases (innerKind_eq_nullable_iff u).mp hik with ⟨w, rfl⟩
-            by_cases hw : w = .dyn
-            · subst hw; simp [isOptDyn] at hroot
-            · simp [isOptDyn_opt_eq_false hw] at hroot; subst hroot
-              exact ⟨_, .refl _, .opt_in_arenaBrand hw⟩
-        | container =>
-            rw [hik] at hroot
-            rcases (innerKind_eq_container_iff u).mp hik with ⟨w, rfl⟩ | rfl
-            · cases ha : arenaStorable w with
-              | true => simp [ha] at hroot
-              | false => simp [ha] at hroot; subst hroot; exact ⟨_, .refl _, .arenaBrand_vec_not_storable ha⟩
-            · simp at hroot; subst hroot; exact ⟨_, .refl _, .arenaBrand_string⟩
-        | value =>
-            rw [hik] at hroot
-            cases ha : arenaStorable u with
-            | true => simp [ha] at hroot
-            | false =>
-                simp [ha] at hroot; subst hroot
-                exact ⟨_, .refl _, .arenaBrand_value_not_storable ((innerKind_eq_value_iff u).mp hik) ha⟩
-      · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .arenaBrand hs, hf⟩
   | arenaMut u ih =>
       rcases orElse_eq_some herr with hroot | ⟨_, hchild⟩
       · simp only [cell] at hroot
         cases hik : innerKind u with
-        | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_arenaMut ((innerKind_eq_view_iff u).mp hik)⟩
+        | view =>
+            rw [hik] at hroot
+            have hvp := (innerKind_eq_view_iff u).mp hik
+            cases u with
+            | slice w =>
+                cases ha : arenaStorable w with
+                | true => simp [ha] at hroot
+                | false => simp [ha] at hroot; subst hroot; exact ⟨_, .refl _, .arenaMut_slice_not_storable ha⟩
+            | str =>
+                simp at hroot; subst hroot
+                exact ⟨_, .refl _, .arenaMut_str⟩
+            | _ =>
+                simp at hroot; subst hroot
+                exact ⟨_, .refl _, .view_in_arenaMut hvp (fun _ h => by cases h) (by intro h; cases h)⟩
         | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_arenaMut⟩
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arenaMut⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arenaMut ((innerKind_eq_ref_iff u).mp hik)⟩
@@ -1950,15 +1902,11 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
             · exact ⟨_, .refl _, .arenaMut_string⟩
         | value =>
             rw [hik] at hroot
-            cases ha : (isTrivialCopy u && arenaStorable u) with
-            | true =>
-                have ha' := Bool.and_eq_true _ _ |>.mp ha
-                simp [ha'.1, ha'.2] at hroot
+            cases ha : arenaStorable u with
+            | true => simp [ha] at hroot
             | false =>
-                have hnot : ¬(isTrivialCopy u = true ∧ arenaStorable u = true) := by
-                  intro hc; simp [hc.1, hc.2] at ha
-                simp [hnot] at hroot; subst hroot
-                exact ⟨_, .refl _, .arenaMut_value_non_trivial ((innerKind_eq_value_iff u).mp hik) ha⟩
+                simp [ha] at hroot; subst hroot
+                exact ⟨_, .refl _, .arenaMut_value_not_storable ((innerKind_eq_value_iff u).mp hik) ha⟩
       · rcases ih hchild with ⟨s, hs, hf⟩; exact ⟨s, .arenaMut hs, hf⟩
   | handle u ih =>
       rcases orElse_eq_some herr with hroot | ⟨_, hchild⟩
@@ -2221,7 +2169,6 @@ inductive ValTyped : DVal → STy → Prop where
   | borrowMut (t : STy) : ValTyped .triv (.borrowMut t)
   | arena (t : STy) : ValTyped .triv (.arena t)
   | arenaMut (t : STy) : ValTyped .triv (.arenaMut t)
-  | arenaBrand (t : STy) : ValTyped .triv (.arenaBrand t)
   | arenaStr : ValTyped .triv .arenaStr
   | bumpArena : ValTyped .triv .bumpArena
   | gcWeak (t : STy) : ValTyped .triv (.gcWeak t)
@@ -2277,7 +2224,7 @@ theorem val_dropEff_sound {v : DVal} {τ : STy} (ht : ValTyped v τ) :
     ∀ e, e ∈ execValDrop v → e ∈ dropEff τ := by
   induction ht with
   | moved _ | scalar _ | lit | unit | str | string | slice _ | handle _
-  | borrow _ | borrowMut _ | arena _ | arenaMut _ | arenaBrand _ | arenaStr | bumpArena
+  | borrow _ | borrowMut _ | arena _ | arenaMut _ | arenaStr | bumpArena
   | gcWeak _ | sharedWeak _ _ | raw _ | dyn | fnTy | fiber
   | optNone _ | heapOptNone _ | handleOwnOptNone _ | gcOptNone _
   | seqNil_array _ | seqNil_vec _
@@ -2636,6 +2583,10 @@ def envArena : AliasEnv :=
   { nullary := fun id => if id = 2 then some (.arena (.scalar .i64)) else none
     unary := fun _ => none }
 
+def envGcWeak : AliasEnv :=
+  { nullary := fun id => if id = 3 then some (.gcWeak (.scalar .i64)) else none
+    unary := fun _ => none }
+
 def envAlias1 : AliasEnv :=
   { nullary := fun _ => none
     unary := fun id => if id = 0 then some (.handle (.param 0)) else none }
@@ -2670,22 +2621,42 @@ def f1Probes : List (String × Bool) := [
     checkNF .inst (.opt (.borrowMut (.scalar .i64))) == some .E0305),
   ("P20-R6 arena? = E0331",
     checkNF .source (.opt (.arena (.scalar .i64))) == some .E0331),
-  ("P20-R6 arena('a)? ok",
-    checkNF .source (.opt (.arenaBrand (.scalar .i64))) == none),
   ("P20-R6 raw? ok",
     checkNF .source (.opt (.raw (.scalar .i64))) == none),
   ("nest heap gc = E0304",
     checkNF .source (.heap (.gc (.scalar .i64))) == some .E0304),
   ("heap dyn ok", checkNF .source (.heap .dyn) == none),
   ("heap fn ok", checkNF .source (.heap .fnTy) == none),
-  ("arena vec i64 ok",
-    checkNF .source (.arena (.vec (.scalar .i64))) == none),
+  ("arena vec i64 = E0327",
+    checkNF .source (.arena (.vec (.scalar .i64))) == some .E0327),
   ("arena string = E0327",
     checkNF .source (.arena .string) == some .E0327),
+  ("arena []i64 ok",
+    checkNF .source (.arena (.slice (.scalar .i64))) == none),
+  ("arena []String = E0327",
+    checkNF .source (.arena (.slice .string)) == some .E0327),
+  ("arena? []i64 = E0331",
+    checkNF .source (.opt (.arena (.slice (.scalar .i64)))) == some .E0331),
   ("arena(mut) i64 ok",
     checkNF .source (.arenaMut (.scalar .i64)) == none),
-  ("arena(mut) string = E0323",
-    checkNF .source (.arenaMut .string) == some .E0323),
+  ("arena(mut) string = E0327",
+    checkNF .source (.arenaMut .string) == some .E0327),
+  ("arena(mut) vec i64 = E0327",
+    checkNF .source (.arenaMut (.vec (.scalar .i64))) == some .E0327),
+  ("arena(mut) []i64 ok",
+    checkNF .source (.arenaMut (.slice (.scalar .i64))) == none),
+  ("arena(mut) []String = E0327",
+    checkNF .source (.arenaMut (.slice .string)) == some .E0327),
+  ("arena(mut)? []i64 = E0331",
+    checkNF .source (.opt (.arenaMut (.slice (.scalar .i64)))) == some .E0331),
+  ("Q5 gc(weak)? source = E0353",
+    checkNF .source (.opt (.gcWeak (.scalar .i64))) == some .E0353),
+  ("Q5 gc(weak)? inst = E0305",
+    checkNF .inst (.opt (.gcWeak (.scalar .i64))) == some .E0305),
+  ("Q5 alias gc(weak)? = E0353",
+    check .source envGcWeak (.opt (.alias0 3)) == some .E0353),
+  ("P-33 boxable i64 and nonView",
+    boxable (.scalar .i64) && nonView (.scalar .i64) && !boxable (.heap (.scalar .i64)) && !boxable (.opt (.scalar .i64)) && !boxable .str),
   ("arena handle direct = E0304",
     checkNF .source (.arena (.handle (.scalar .i64))) == some .E0304),
   ("handle field is ArenaStorable",
@@ -2754,8 +2725,8 @@ def f1Probes : List (String × Bool) := [
     check .source envAlias1 (.opt (.alias1 0 (.scalar .i64))) == some .E0301),
   ("E0335 new handle of borrow",
     newHandle (.borrow (.scalar .i64)) == some .E0335),
-  ("vec i64 needsDrop and arena",
-    needsDrop (.vec (.scalar .i64)) && arenaStorable (.vec (.scalar .i64))),
+  ("vec i64 needsDrop and not arenaStorable",
+    needsDrop (.vec (.scalar .i64)) && !arenaStorable (.vec (.scalar .i64))),
   ("result T ! E predicates OR/AND",
     isView (.result .str (.scalar .i64)) &&
       needsDrop (.result (.scalar .i64) .string) &&
@@ -2811,8 +2782,8 @@ def f1Probes : List (String × Bool) := [
       execValDrop .optNone == []),
   ("arena(mut) str = E0323",
     checkNF .source (.arenaMut .str) == some .E0323),
-  ("arena(mut) []i64 = E0323",
-    checkNF .source (.arenaMut (.slice (.scalar .i64))) == some .E0323),
+  ("arena(mut) struct view = E0203",
+    checkNF .source (.arenaMut (.struct [] .str)) == some .E0203),
   ("heap dyn? = E0302",
     checkNF .source (.heap (.opt .dyn)) == some .E0302),
   ("gc dyn? = E0302",
@@ -2823,7 +2794,6 @@ def f1Probes : List (String × Bool) := [
       checkNF .source (.gcWeak (.opt .dyn)) == some .E0302 &&
       checkNF .source (.arena (.opt .dyn)) == some .E0302 &&
       checkNF .source (.arenaMut (.opt .dyn)) == some .E0302 &&
-      checkNF .source (.arenaBrand (.opt .dyn)) == some .E0302 &&
       checkNF .source (.handle (.opt .dyn)) == some .E0302 &&
       checkNF .source (.handleOwn (.opt .dyn)) == some .E0302 &&
       checkNF .source (.handleOwnOpt (.opt .dyn)) == some .E0302 &&
@@ -2844,7 +2814,14 @@ def requiredF1 : List String := [
   "opt handleOwnOpt = E0302",
   "sharedWeak construct charges nothing",
   "arena(mut) str = E0323",
-  "arena(mut) []i64 = E0323",
+  "arena(mut) struct view = E0203",
+  "arena vec i64 = E0327",
+  "arena []i64 ok",
+  "arena(mut) []i64 ok",
+  "arena(mut) []String = E0327",
+  "Q5 gc(weak)? source = E0353",
+  "Q5 gc(weak)? inst = E0305",
+  "Q5 alias gc(weak)? = E0353",
   "heap dyn? = E0302",
   "gc dyn? = E0302"
 ]
