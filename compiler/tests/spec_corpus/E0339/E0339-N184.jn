@@ -1,9 +1,9 @@
 // case: E0339-N184
-// spec: next/01 §1.2 第 1 条第三类与第 3 条（G-41 矩阵定死，同 E0339-N103）：元组字面量定型为 (i64, i64) 后不支持 +，单报 E0339
+// spec: core/01 §7（P-29 语义 §4.3）：元组非法字段名 t.foo 报 E0339
 // expect: E0339
 // mode: run
 // milestone: M5
 
-fn bad() -> bool {
-  return ((1, 2) + (1, 2)) == (1, 2)
+fn bad(t: (i64, bool)) -> i64 {
+  return t.foo
 }

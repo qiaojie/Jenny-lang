@@ -1,0 +1,9 @@
+// case: E0339-N189
+// spec: next/01 §1.2（G-41 目标规则 #7）：数组套浮点元组取 [1](f64, i64) 后不满足 Eq 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return [(1.0, 2)] == [(1.0, 2)]
+}
