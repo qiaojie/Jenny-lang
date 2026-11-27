@@ -4,7 +4,7 @@ import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
 import { displayName, nomName } from "../type_names.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { E0345, E0216 } from "./codes.ts";
-import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS, scalarOf } from "./type_utils.ts";
+import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS, scalarOf, INT_RANGES, FLOATS } from "./type_utils.ts";
 import {
   isRigidAssocProj,
   isUnresolvedImplSelfProj,
@@ -52,39 +52,80 @@ export function joinCompatTy(dc: DeclCheckCtx, a: TypeExpr, b: TypeExpr): TypeEx
 }
 
 /**
- * G-41（core/01 §1.1 第 2、4 条）：合并两个无约束字面量自然型兜底候选（严格对称、顺序无关）。
- * - 常规公共无损拓宽（joinCompatTy）优先；
- * - 无约束整数字面量自然型 `i64` 与无约束浮点字面量自然型 `f64` 混合时，按第 4 条（浮点只能定浮点、整数可定浮点）统一收口为 `f64`；
- * - 元组与同长定长数组逐分量/逐元素递归合并。
+ * G-41（Q3 结构方案）：字面量兜底来源掩码——区分无约束数值字面量自然型与已定型值类型，
+ * 递归对应标量 / 元组 / 定长数组结构，杜绝已定型 i64 分量在容器兜底合并中被静默并成 f64（S2）。
  */
-export function joinLitFallbackTy(dc: DeclCheckCtx, a: TypeExpr, b: TypeExpr): TypeExpr | null {
-  const direct = joinCompatTy(dc, a, b);
-  if (direct !== null) return direct;
-  const ae = expandTypeAlias(dc, a) ?? a;
-  const be = expandTypeAlias(dc, b) ?? b;
-  const sa = scalarOf(ae);
-  const sb = scalarOf(be);
-  if ((sa === "i64" && sb === "f64") || (sa === "f64" && sb === "i64")) {
-    return sa === "f64" ? ae : be;
+export type FlexMask =
+  | "flexInt"
+  | "flexFloat"
+  | "fixed"
+  | { readonly kind: "tuple"; readonly items: readonly FlexMask[] }
+  | { readonly kind: "array"; readonly elem: FlexMask };
+
+export interface FlexType {
+  readonly ty: TypeExpr;
+  readonly mask: FlexMask;
+}
+
+export const fixedFlex = (ty: TypeExpr): FlexType => ({ ty, mask: "fixed" });
+
+/**
+ * G-41（core/01 §1.1 第 2、4 条，Q3 结构方案）：来源感知对称兜底合并（严格交换律、结合律）。
+ * - `"flexInt"` 可适配任意数值标量（整型或浮点型）；
+ * - `"flexFloat"` 仅可适配浮点标量（绝不与 `"fixed"` 整型合并，杜绝 S2）；
+ * - 同长元组 / 同长定长数组逐位递归合并；
+ * - 双侧均为 `"fixed"` 或其余类型仅走常规无损拓宽 `joinCompatTy`。
+ */
+export function joinFlexFallbackTy(dc: DeclCheckCtx, a: FlexType, b: FlexType): FlexType | null {
+  if (a.mask === "flexInt") {
+    if (b.mask === "flexInt") return a;
+    const sb = scalarOf(expandTypeAlias(dc, b.ty) ?? b.ty);
+    if (sb !== null && (sb in INT_RANGES || FLOATS.has(sb))) return b;
+    return null;
   }
+  if (b.mask === "flexInt") {
+    const sa = scalarOf(expandTypeAlias(dc, a.ty) ?? a.ty);
+    if (sa !== null && (sa in INT_RANGES || FLOATS.has(sa))) return a;
+    return null;
+  }
+  if (a.mask === "flexFloat") {
+    if (b.mask === "flexFloat") return a;
+    const sb = scalarOf(expandTypeAlias(dc, b.ty) ?? b.ty);
+    if (sb !== null && FLOATS.has(sb)) return b;
+    return null;
+  }
+  if (b.mask === "flexFloat") {
+    const sa = scalarOf(expandTypeAlias(dc, a.ty) ?? a.ty);
+    if (sa !== null && FLOATS.has(sa)) return a;
+    return null;
+  }
+  const ae = expandTypeAlias(dc, a.ty) ?? a.ty;
+  const be = expandTypeAlias(dc, b.ty) ?? b.ty;
   if (ae.kind === "TypeTuple" && be.kind === "TypeTuple" && ae.items.length === be.items.length) {
     const items: TypeExpr[] = [];
+    const masks: FlexMask[] = [];
     for (let i = 0; i < ae.items.length; i++) {
-      const j = joinLitFallbackTy(dc, ae.items[i]!, be.items[i]!);
+      const ma: FlexMask = typeof a.mask === "object" && a.mask.kind === "tuple" ? (a.mask.items[i] ?? "fixed") : "fixed";
+      const mb: FlexMask = typeof b.mask === "object" && b.mask.kind === "tuple" ? (b.mask.items[i] ?? "fixed") : "fixed";
+      const j = joinFlexFallbackTy(dc, { ty: ae.items[i]!, mask: ma }, { ty: be.items[i]!, mask: mb });
       if (j === null) return null;
-      items.push(j);
+      items.push(j.ty);
+      masks.push(j.mask);
     }
-    return { kind: "TypeTuple", items, span: ae.span } as TypeExpr;
+    return { ty: { kind: "TypeTuple", items, span: ae.span } as TypeExpr, mask: { kind: "tuple", items: masks } };
   }
   if (ae.kind === "TypeArray" && be.kind === "TypeArray") {
     const la = lenValOf(dc, ae);
     const lb = lenValOf(dc, be);
     if (la !== null && lb !== null && la !== lb) return null;
-    const elem = joinLitFallbackTy(dc, ae.elem, be.elem);
+    const ma: FlexMask = typeof a.mask === "object" && a.mask.kind === "array" ? a.mask.elem : "fixed";
+    const mb: FlexMask = typeof b.mask === "object" && b.mask.kind === "array" ? b.mask.elem : "fixed";
+    const elem = joinFlexFallbackTy(dc, { ty: ae.elem, mask: ma }, { ty: be.elem, mask: mb });
     if (elem === null) return null;
-    return { kind: "TypeArray", len: ae.len || be.len, elem, span: ae.span } as TypeExpr;
+    return { ty: { kind: "TypeArray", len: ae.len || be.len, elem: elem.ty, span: ae.span } as TypeExpr, mask: { kind: "array", elem: elem.mask } };
   }
-  return null;
+  const direct = joinCompatTy(dc, a.ty, b.ty);
+  return direct !== null ? { ty: direct, mask: "fixed" } : null;
 }
 
 /** 兼容判定（布尔视图）：`compatCo` 不为 null 即兼容。 */

@@ -1,0 +1,9 @@
+// case: E0345-N370
+// spec: core/01 §1.1 第 2 条、§1.4 第 3 条（G-41 Q3 S1）：比较操作数里的 if 壳，整数字面量臂与 bool 臂不同族必报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(c: bool) -> bool {
+  return (if c { 1 } else { true }) == true
+}

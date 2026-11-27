@@ -1,0 +1,9 @@
+// case: E0345-N372
+// spec: core/01 §1.1 第 2 条、§1.4 第 3 条（G-41 Q3 S1）：bool 变量在左、异族字面量 if 壳在右的比较仍报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(c: bool, b: bool) -> bool {
+  return b == (if c { 1 } else { true })
+}

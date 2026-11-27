@@ -137,7 +137,8 @@ import {
   nullableRetOf,
   checkErrorChannel,
   raiseSourceNames,
-  joinLitFallbackTy,
+  joinFlexFallbackTy,
+  type FlexType,
 } from "./compat.ts";
 import { instantiateSig, unaryOp, opCallOf, missingOpMsg, candOk } from "./operators.ts";
 import {
@@ -160,6 +161,7 @@ import {
 import {
   synth,
   resolveExprType,
+  resolveExprTypeFlex,
   inferCtorFieldArg,
   inSettleExtent,
   settleOptChains,
@@ -471,15 +473,15 @@ function resolveBinaryOperands(
     lt1 = ltP ?? resolveExprType(dc, e.left, env, { hint: expHint, allowFallback: true });
     rt1 = rtP ?? resolveExprType(dc, e.right, env, { hint: lt1 ?? expHint, allowFallback: true });
   } else if (ltP === null && rtP === null) {
-    const lFb = resolveExprType(dc, e.left, env, { hint: expHint, peer: e.right, allowFallback: true });
-    const rFb = resolveExprType(dc, e.right, env, { hint: expHint, peer: e.left, allowFallback: true });
-    const common = lFb !== null && rFb !== null ? joinLitFallbackTy(dc, lFb, rFb) : null;
+    const lFb = resolveExprTypeFlex(dc, e.left, env, { hint: expHint, peer: e.right, allowFallback: true });
+    const rFb = resolveExprTypeFlex(dc, e.right, env, { hint: expHint, peer: e.left, allowFallback: true });
+    const common = lFb !== null && rFb !== null ? joinFlexFallbackTy(dc, lFb, rFb) : null;
     if (common !== null) {
-      lt1 = common;
-      rt1 = common;
+      lt1 = common.ty;
+      rt1 = common.ty;
     } else {
-      lt1 = lFb ?? (rFb !== null ? resolveExprType(dc, e.left, env, { hint: rFb, peer: e.right, allowFallback: true }) : null);
-      rt1 = rFb ?? (lFb !== null ? resolveExprType(dc, e.right, env, { hint: lFb, peer: e.left, allowFallback: true }) : null);
+      lt1 = lFb?.ty ?? (rFb !== null ? resolveExprType(dc, e.left, env, { hint: rFb.ty, peer: e.right, allowFallback: true }) : null);
+      rt1 = rFb?.ty ?? (lFb !== null ? resolveExprType(dc, e.right, env, { hint: lFb.ty, peer: e.left, allowFallback: true }) : null);
     }
   } else {
     lt1 = ltP ?? resolveExprType(dc, e.left, env, { hint: rtP ?? expHint, peer: e.right, allowFallback: true });
@@ -488,7 +490,20 @@ function resolveBinaryOperands(
   return { lt0, ltC, rtC, lt1, rt1 };
 }
 
-/** G-41（设计卡 §3.1）：元组 / 数组字面量规则检查（独立成函，保持 checkRulesAt 栈帧紧凑） */
+/** G-41（Q3 结构方案）：判断同一精确 span 上是否已有非警告级错误，避免重复叠报 */
+function errAtExactSpan(dc: DeclCheckCtx, span: SourceSpan): boolean {
+  return dc.ledger.out.some(
+    (d) =>
+      !d.code.startsWith("W") &&
+      d.span.file === span.file &&
+      d.span.startLine === span.startLine &&
+      d.span.startCol === span.startCol &&
+      d.span.endLine === span.endLine &&
+      d.span.endCol === span.endCol,
+  );
+}
+
+/** G-41（设计卡 §3.1 + Q3 失败关闭归责 C1/S2）：元组 / 数组字面量规则检查（独立成函，保持 checkRulesAt 栈帧紧凑） */
 function checkLitContainer(
   dc: DeclCheckCtx,
   e: Extract<Expr, { kind: "TupleExpr" | "ArrayLitExpr" }>,
@@ -509,6 +524,34 @@ function checkLitContainer(
   }
   const eff = shaped ? expected : resolveExprType(dc, e, env, { hint: expected, allowFallback: true });
   commitValueTy(dc, e, eff, env);
+  if (e.kind === "ArrayLitExpr" && eff === null) {
+    // Q3 失败关闭（C1 / S2）：若所有元素均可独立定型而合并失败，说明元素间类型不兼容（如 [1, true]、[(x, 1), (2.5, 2)]），在此报 E0345
+    const itemRes = e.items.map((it) => resolveExprTypeFlex(dc, it, env, { allowFallback: true }));
+    if (itemRes.every((r): r is FlexType => r !== null)) {
+      let acc: FlexType = itemRes[0]!;
+      for (let i = 1; i < itemRes.length; i++) {
+        const cur = itemRes[i]!;
+        const j = joinFlexFallbackTy(dc, acc, cur);
+        if (j === null) {
+          if (!errAtExactSpan(dc, e.items[i]!.span)) {
+            diag(dc, E0345, `数组字面量元素类型不兼容：\`${showType(dc, acc.ty)}\` 与 \`${showType(dc, cur.ty)}\` 没有公共类型`, e.items[i]!.span);
+          }
+          break;
+        }
+        acc = j;
+      }
+    }
+  } else if (
+    expected !== null &&
+    expected !== OPAQUE &&
+    !(expected.kind === "TypeName" && nomName(expected) === "<opaque>") &&
+    eff !== null &&
+    !shaped &&
+    !compat(dc, expected, eff) &&
+    !errAtExactSpan(dc, e.span)
+  ) {
+    diag(dc, E0345, `\`${showType(dc, eff)}\` 不能进入 \`${showType(dc, expected)}\` 位置`, e.span);
+  }
   const wants: readonly (TypeExpr | null)[] = eff !== null
     ? (eff.kind === "TypeTuple" ? eff.items.map((t) => t as TypeExpr | null) : e.items.map(() => elemOf(dc, eff)))
     : expected === null
@@ -518,7 +561,11 @@ function checkLitContainer(
         : e.items.map(() => elemOf(dc, expected) ?? OPAQUE);
   for (const [i, it] of e.items.entries()) {
     const w = expected === null ? (wants[i] ?? null) : (wants[i] ?? OPAQUE);
-    checkRules(dc, it, w, env);
+    if (w !== null && w !== OPAQUE && !(w.kind === "TypeName" && nomName(w) === "<opaque>")) {
+      checkNode(dc, it, w, env, e.kind === "TupleExpr" ? "元组分量" : "数组元素");
+    } else {
+      checkRules(dc, it, w, env);
+    }
     if (!probing() && it.ty === undefined) fillExtOpaque(dc, it, env);
   }
 }
@@ -768,29 +815,18 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       // G-41（core/01 §1.1 / §1.4 第 3 条）：无约束的数值字面量最后回退自然型 i64 / f64 并校验范围（E0313）
       const eff = expected ?? (e.litKind === "int" || e.litKind === "float" ? resolveExprType(dc, e, env, { allowFallback: true }) : null);
       commitTy(dc, e, literalTyOf(dc, e, eff, e.span));
-        if (e.litKind !== "int" && e.litKind !== "float") {
+      if (e.litKind !== "int" && e.litKind !== "float") {
         // S2.1b-3 复验 B6：非数值字面量也须合位置族（箭头体 / 参数位等 assertCompat 不到的落点）；
         // 与 assertCompat 已报同 span 的不重复报
-        if (
-          expected !== null &&
-          !literalCompat(dc, expected, e.litKind) &&
-          !dc.ledger.out.some(
-            (d) =>
-              !d.code.startsWith("W") &&
-              d.span.file === e.span.file &&
-              d.span.startLine === e.span.startLine &&
-              d.span.startCol === e.span.startCol &&
-              d.span.endLine === e.span.endLine &&
-              d.span.endCol === e.span.endCol,
-          )
-        ) {
-            diag(dc, E0345, `\`${e.litKind === "bool" ? "bool" : e.litKind === "string" ? "str" : e.litKind} 字面量\` 不能进入 \`${showType(dc, expected)}\` 位置`, e.span);
+        if (expected !== null && !literalCompat(dc, expected, e.litKind) && !errAtExactSpan(dc, e.span)) {
+          diag(dc, E0345, `\`${e.litKind === "bool" ? "bool" : e.litKind === "string" ? "str" : e.litKind} 字面量\` 不能进入 \`${showType(dc, expected)}\` 位置`, e.span);
         }
         return;
       }
+      if (expected !== null && !literalCompat(dc, expected, e.litKind)) return;
       if (eff !== null) litRangeCheck(dc, e, eff);
       return;
-      }
+    }
     case "NullExpr": {
       commitTy(dc, e, nameTy("null", e.span));
       // G-41（core/01 §1.4 第 3 条）：null 无自然型，无上下文约束时报 E0312
@@ -824,6 +860,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           commitTy(dc, e.operand, lt);
           commitTy(dc, e, lt);
         }
+        if (expected !== null && !literalCompat(dc, expected, "int")) return;
         if (eff !== null) negLitRangeCheck(dc, e, e.operand.value, eff);
         return;
       }
@@ -904,9 +941,9 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           elemExpected;
         let epWant = epC;
         if (epWant === null) {
-          const lFb = resolveExprType(dc, e.left, env, { allowFallback: true });
-          const rFb = resolveExprType(dc, e.right, env, { allowFallback: true });
-          epWant = lFb !== null && rFb !== null ? (joinLitFallbackTy(dc, lFb, rFb) ?? lFb) : (lFb ?? rFb);
+          const lFb = resolveExprTypeFlex(dc, e.left, env, { allowFallback: true });
+          const rFb = resolveExprTypeFlex(dc, e.right, env, { allowFallback: true });
+          epWant = lFb !== null && rFb !== null ? (joinFlexFallbackTy(dc, lFb, rFb)?.ty ?? lFb.ty) : (lFb?.ty ?? rFb?.ty ?? null);
         }
         if (epWant !== null) {
           commitTy(dc, e, { kind: "TypeName", path: [e.op === "..=" ? "RangeInclusive" : "Range"], segArgs: [[epWant]], span: e.span } as TypeExpr);
@@ -1376,10 +1413,11 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
               : null),
             ownerPat, expected,
             undefined, undefined,
-            fieldExprs.map((fi) => fi.value !== null
-              ? (expandTypeAlias(dc, resolveExprType(dc, fi.value!, env, { allowFallback: true })) ?? null)
-              : null),
-            fieldExprs.map((fi) => fi.value !== null && literalOnly(fi.value.kind === "OwnExpr" ? fi.value.inner : fi.value)),
+            fieldExprs.map((fi) => {
+              if (fi.value === null) return null;
+              const rf = resolveExprTypeFlex(dc, fi.value, env, { allowFallback: true });
+              return rf === null ? null : { ty: expandTypeAlias(dc, rf.ty) ?? rf.ty, mask: rf.mask };
+            }),
           );
         })();
         // R7-B2：泛型构造的属主实参 → 值的实例字典（rt.rec/rt.enumv）
@@ -1777,6 +1815,44 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
     if (st0 === null && !literalOnly(sh.scrutinee)) reportUnprovable(dc, null, sh.scrutinee, env, "match 被匹配值");
     st = st0 ?? OPAQUE;
   }
+  if (!unified && expected === null && (sh.form === "if" || sh.form === "match") && sh.arms.length > 1 && sh.arms.every((a) => a.kind !== "missing") && resolveExprTypeFlex(dc, e, env, { allowFallback: true }) === null && !errReportedAt(dc, e.span)) {
+    // Q3 失败关闭（S2 / S1 无期望值壳）：全部非发散臂均为值表达式且各自可定型但合并失败时，在此报 E0345
+    const armRes: FlexType[] = [];
+    let allVal = true;
+    for (const a of sh.arms) {
+      if (a.kind !== "block" && a.kind !== "expr") { allVal = false; break; }
+      const aenv = new Map(env);
+      if (a.scope.kind === "cond") bindCond(dc, a.scope.cond, aenv);
+      else if (a.scope.kind === "pattern") bindPattern(dc, a.scope.pattern, st, aenv);
+      const uenv = a.scope.kind === "outer" ? env : aenv;
+      if (a.kind === "block") {
+        if (a.block.tail !== null) {
+          const r = resolveExprTypeFlex(dc, a.block.tail, uenv, { allowFallback: true });
+          if (r === null) { allVal = false; break; }
+          armRes.push(r);
+        } else if (!blockDiverges(dc, a.block, uenv)) {
+          allVal = false;
+          break;
+        }
+      } else {
+        const r = resolveExprTypeFlex(dc, a.expr, uenv, { allowFallback: true });
+        if (r === null) { allVal = false; break; }
+        armRes.push(r);
+      }
+    }
+    if (allVal && armRes.length > 1) {
+      let acc = armRes[0]!;
+      for (let i = 1; i < armRes.length; i++) {
+        const cur = armRes[i]!;
+        const j = joinFlexFallbackTy(dc, acc, cur);
+        if (j === null) {
+          diag(dc, E0345, `${sh.form} 分支类型不兼容：\`${showType(dc, acc.ty)}\` 与 \`${showType(dc, cur.ty)}\` 没有公共类型`, e.span);
+          break;
+        }
+        acc = j;
+      }
+    }
+  }
   for (const a of sh.arms) {
     if (a.kind === "missing") {
       if (unified && !voidOk(want)) {
@@ -1834,6 +1910,16 @@ export function checkShellRules(dc: DeclCheckCtx, e: Expr, sh: Shell, expected0:
             diag(dc, E0345, `${where}：分支块没有尾值，void 不能进入 \`${showType(dc, want!)}\` 位置`, a.block.span);
         }
       } else checkNode(dc, a.expr, want, useEnv, where!);
+      continue;
+    }
+    if (!unified && armWant !== null && armWant !== OPAQUE && !voidOk(armWant) && (sh.form === "if" || sh.form === "match")) {
+      // Q3 失败关闭（S1）：非 unified 路径（如比较/算术/容器内壳）有明确非 void 期望类型时，对值臂同步跑 checkNode 校验兼容
+      if (a.kind === "block") {
+        for (const st of a.block.stmts) stmtCheck(dc, st, useEnv);
+        if (a.block.tail !== null) checkNode(dc, a.block.tail, armWant, useEnv, `${sh.form} 分支`);
+      } else {
+        checkNode(dc, a.expr, armWant, useEnv, `${sh.form} 分支`);
+      }
       continue;
     }
     if (a.kind === "block") blockLits(dc, a.block, armWant, useEnv);
@@ -2269,9 +2355,9 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           resolveExprType(dc, iter.right, env, { allowFallback: false });
         let other = otherC;
         if (other === null) {
-          const lFb = resolveExprType(dc, iter.left, env, { allowFallback: true });
-          const rFb = resolveExprType(dc, iter.right, env, { allowFallback: true });
-          other = lFb !== null && rFb !== null ? (joinLitFallbackTy(dc, lFb, rFb) ?? lFb) : (lFb ?? rFb);
+          const lFb = resolveExprTypeFlex(dc, iter.left, env, { allowFallback: true });
+          const rFb = resolveExprTypeFlex(dc, iter.right, env, { allowFallback: true });
+          other = lFb !== null && rFb !== null ? (joinFlexFallbackTy(dc, lFb, rFb)?.ty ?? lFb.ty) : (lFb?.ty ?? rFb?.ty ?? null);
         }
         // 双绑定时 s.itemType 注解的是下标分量，不驱动端点推导
         const want = (s.second === null ? s.itemType : null) ?? other;

@@ -1,0 +1,9 @@
+// case: E0345-N377
+// spec: core/01 §1 转换铁律（G-41 Q3 S2 反序）：数组字面量中浮点字面量元组在左、已定型 i64 元组在右同样报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad(x: i64) -> f64 {
+  return [(2.5, 2), (x, 1)][0].p0
+}

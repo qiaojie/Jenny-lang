@@ -46,8 +46,8 @@ import { assocTraitLookup } from "./decl_index.ts";
 import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
 import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
 import { literalOnly, literalCompat, literalFamily, scalarLiteralOnly, inferLiteralTargetType } from "./literals.ts";
-import { compat, derefOf, joinCompatTy, joinLitFallbackTy } from "./compat.ts";
-import { unaryOp, opCallOf, unifyForParam } from "./operators.ts";
+import { compat, derefOf, type FlexMask, type FlexType, fixedFlex, joinCompatTy, joinFlexFallbackTy } from "./compat.ts";
+import { unaryOp, opCallOf, unifyForParam, unifyFlexForParam } from "./operators.ts";
 import { candConstDecl, memberTyOf, sigOf, elemOf } from "./call_sig.ts";
 import { hasArenaPrefixInExpr, isArenaRef } from "../arena/index.ts";
 
@@ -270,10 +270,10 @@ export interface ResolveExprOpts {
 }
 
 /**
- * G-41（core/01 §1.1 第 2、4 条）：泛型构造（结构体 / 记录变体）字段形参两阶段合一。
+ * G-41（core/01 §1.1 第 2、4 条，Q3 来源感知格）：泛型构造（结构体 / 记录变体）字段形参两阶段合一。
  * 先收集全部有约束字段（allowFallback=false）按 joinCompatTy 合并；
- * 仍未定时再做兜底轮（先局部含约束容器 literalOnly=false，再纯字面量 literalOnly=true），
- * 收集同轮全部候选按 joinLitFallbackTy 合并，消除自左向右先锁左侧的顺序依赖。
+ * 仍未定时再按带来源掩码的 resolveExprTypeFlex 统一收集兜底候选并经 joinFlexFallbackTy 合并，
+ * 既保持字段顺序无关，又阻止已定型 i64 字段被静默并入 f64。
  */
 export function inferCtorFieldArg(
   dc: DeclCheckCtx,
@@ -282,10 +282,7 @@ export function inferCtorFieldArg(
   tp: TypeParam,
   env: ReadonlyMap<string, TypeExpr>,
 ): TypeExpr | null {
-  const matchField = (fTy: TypeExpr, valExpr: Expr, vt: TypeExpr | null): TypeExpr | null => {
-    if (vt === null) return null;
-    const u = unifyForParam(dc, fTy, vt, tp, valExpr.span);
-    if (u !== null) return u;
+  const matchConstArr = (fTy: TypeExpr, valExpr: Expr, vt: TypeExpr): TypeExpr | null => {
     if (tp.isConst && fTy.kind === "TypeArray" && fTy.lenExpr?.kind === "IdentExpr" && fTy.lenExpr.name === tp.name && vt.kind === "TypeArray") {
       const lenE = vt.lenExpr
         ?? (vt.len !== "" ? ({ kind: "LiteralExpr", litKind: "int", value: vt.len, span: valExpr.span } as unknown as Expr) : null);
@@ -298,7 +295,8 @@ export function inferCtorFieldArg(
     const fi = inits.find((x) => x.name === f.name);
     if (!fi?.value) continue;
     const vt = expandTypeAlias(dc, resolveExprType(dc, fi.value, env, { allowFallback: false }));
-    const m = matchField(f.type, fi.value, vt);
+    if (vt === null) continue;
+    const m = unifyForParam(dc, f.type, vt, tp, fi.value.span) ?? matchConstArr(f.type, fi.value, vt);
     if (m === null) continue;
     if (constrained === null) {
       constrained = m;
@@ -308,26 +306,25 @@ export function inferCtorFieldArg(
     }
   }
   if (constrained !== null) return constrained;
-  for (const litPass of [false, true]) {
-    let chosen: TypeExpr | null = null;
-    for (const f of fields) {
-      const fi = inits.find((x) => x.name === f.name);
-      if (!fi?.value) continue;
-      const innerVal = fi.value.kind === "OwnExpr" ? fi.value.inner : fi.value;
-      if (literalOnly(innerVal) !== litPass) continue;
-      const vt = expandTypeAlias(dc, resolveExprType(dc, fi.value, env, { allowFallback: true }));
-      const m = matchField(f.type, fi.value, vt);
-      if (m === null) continue;
-      if (chosen === null) {
-        chosen = m;
-      } else {
-        const joined = joinLitFallbackTy(dc, chosen, m);
-        if (joined !== null) chosen = joined;
-      }
+  let chosen: FlexType | null = null;
+  for (const f of fields) {
+    const fi = inits.find((x) => x.name === f.name);
+    if (!fi?.value) continue;
+    const vf = resolveExprTypeFlex(dc, fi.value, env, { allowFallback: true });
+    if (vf === null) continue;
+    const vt = expandTypeAlias(dc, vf.ty) ?? vf.ty;
+    const af: FlexType = { ty: vt, mask: vf.mask };
+    const m = unifyFlexForParam(dc, f.type, af, tp, fi.value.span)
+      ?? (() => { const ca = matchConstArr(f.type, fi.value, vt); return ca !== null ? fixedFlex(ca) : null; })();
+    if (m === null) continue;
+    if (chosen === null) {
+      chosen = m;
+    } else {
+      const joined = joinFlexFallbackTy(dc, chosen, m);
+      if (joined !== null) chosen = joined;
     }
-    if (chosen !== null) return chosen;
   }
-  return null;
+  return chosen?.ty ?? null;
 }
 
 /** 表达式是否可作为未约束字面量延迟到对侧/回退定型（排除未声明名、坏字段访问等不可证非字面量） */
@@ -349,42 +346,49 @@ const isDeferrableLitExpr = (e: Expr, d = 0): boolean => {
 };
 
 /**
- * G-41（core/01 §1.1 / §1.4，设计卡 §3.1）：唯一字面量/表达式定型与自然型回退入口。
+ * G-41（core/01 §1.1 / §1.4，设计卡 §3.1 + Q3 来源感知格）：唯一字面量/表达式定型与自然型回退入口。
  * 纯只读（顶层入口包在 probeBegin/probeEnd 内，不写 ty、不报诊断、不改 ledger）。
- * - allowFallback=false：仅按约束来源（synth、hint、peer、同层已约束兄弟）定型，绝不回退自然型；
- * - allowFallback=true：约束先解、仍无约束的数值字面量取自然型 i64 / f64（标量、元组、数组、嵌套、控制流壳同一规则）；
- *   null 与空数组 [] 无自然型，无约束时恒返回 null（由调用方报 E0312 或 E0345）。
+ * `resolveExprTypeFlex` 同步返回类型与递归来源掩码 `FlexMask`；`resolveExprType` 为其薄包装。
  */
+export function resolveExprTypeFlex(
+  dc: DeclCheckCtx,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  opts: ResolveExprOpts,
+): FlexType | null {
+  const depth = opts.depth ?? 0;
+  if (depth === 0 && !probing()) {
+    probeBegin();
+    try {
+      return resolveExprTypeFlexInner(dc, e, env, opts, 0);
+    } finally {
+      probeEnd();
+    }
+  }
+  return resolveExprTypeFlexInner(dc, e, env, opts, depth);
+}
+
 export function resolveExprType(
   dc: DeclCheckCtx,
   e: Expr,
   env: ReadonlyMap<string, TypeExpr>,
   opts: ResolveExprOpts,
 ): TypeExpr | null {
-  const depth = opts.depth ?? 0;
-  if (depth === 0 && !probing()) {
-    probeBegin();
-    try {
-      return resolveExprTypeInner(dc, e, env, opts, 0);
-    } finally {
-      probeEnd();
-    }
-  }
-  return resolveExprTypeInner(dc, e, env, opts, depth);
+  return resolveExprTypeFlex(dc, e, env, opts)?.ty ?? null;
 }
 
-function resolveExprTypeInner(
+function resolveExprTypeFlexInner(
   dc: DeclCheckCtx,
   e: Expr,
   env: ReadonlyMap<string, TypeExpr>,
   opts: ResolveExprOpts,
   depth: number,
-): TypeExpr | null {
+): FlexType | null {
   if (depth > 24) return null;
-  if (e.kind === "OwnExpr") return resolveExprTypeInner(dc, e.inner, env, opts, depth + 1);
-  // 1) 已有约束静态类型（synth 严格不含数值自然型回退），始终优先于 hint / peer / 回退
+  if (e.kind === "OwnExpr") return resolveExprTypeFlexInner(dc, e.inner, env, opts, depth + 1);
+  // 1) 已有约束静态类型（synth 严格不含数值自然型回退），始终优先于 hint / peer / 回退且来源为 fixed
   const syn = synth(dc, e, env);
-  if (syn !== null) return syn;
+  if (syn !== null) return fixedFlex(syn);
 
   const { allowFallback } = opts;
   const rawHint = opts.hint !== undefined && opts.hint !== null ? (expandTypeAlias(dc, opts.hint) ?? opts.hint) : null;
@@ -405,9 +409,10 @@ function resolveExprTypeInner(
       t === null || t === undefined ? null : t.kind === "TypeResult" ? t.ok : t.kind === "TypeNullable" ? t.inner : t;
     if (sh.form === "catch") {
       const inner = sh.arms[0]!;
-      return inner.kind === "unwrap"
-        ? okOf(resolveExprTypeInner(dc, inner.expr, env, { hint: opts.hint, allowFallback }, depth + 1))
+      const r = inner.kind === "unwrap"
+        ? okOf(resolveExprTypeFlexInner(dc, inner.expr, env, { hint: opts.hint, allowFallback }, depth + 1)?.ty)
         : null;
+      return r !== null ? fixedFlex(r) : null;
     }
     if (sh.form === "coalesce") {
       const left = (sh.arms[0] as Extract<ShellArm, { kind: "unwrap" }>).expr;
@@ -415,12 +420,12 @@ function resolveExprTypeInner(
       const lt0 = synth(dc, left, env);
       const lt2 = expandTypeAlias(dc, lt0);
       const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
-      if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
+      if (unwrapped !== null && unwrapped !== undefined) return fixedFlex(unwrapped);
       if (lt0 === null && !literalOnly(left)) return null;
-      return resolveExprTypeInner(dc, right, env, { hint: opts.hint, allowFallback }, depth + 1);
+      return resolveExprTypeFlexInner(dc, right, env, { hint: opts.hint, allowFallback }, depth + 1);
     }
     // if / match：match 的被匹配式无外层期望，始终按自身（含自然型回退）定型
-    if (sh.scrutinee !== null && resolveExprTypeInner(dc, sh.scrutinee, env, { allowFallback: true }, depth + 1) === null) return null;
+    if (sh.scrutinee !== null && resolveExprTypeFlexInner(dc, sh.scrutinee, env, { allowFallback: true }, depth + 1) === null) return null;
     // 先尝试各臂约束合流（或按 hint 定向）
     const armExprs: { expr: Expr | null; aenv: ReadonlyMap<string, TypeExpr>; fixed: TypeExpr | null }[] = [];
     for (const a of sh.arms) {
@@ -442,7 +447,7 @@ function resolveExprTypeInner(
     let hasUnconstrained = false;
     for (const arm of armExprs) {
       const t = arm.expr !== null
-        ? resolveExprTypeInner(dc, arm.expr, arm.aenv, { hint: opts.hint, allowFallback: false }, depth + 1)
+        ? (resolveExprTypeFlexInner(dc, arm.expr, arm.aenv, { hint: opts.hint, allowFallback: false }, depth + 1)?.ty ?? null)
         : arm.fixed;
       if (isNeverTy(t)) continue;
       if (t === null) {
@@ -458,52 +463,59 @@ function resolveExprTypeInner(
       if (hasUnconstrained) {
         for (const arm of armExprs) {
           if (arm.expr === null) continue;
-          const t = resolveExprTypeInner(dc, arm.expr, arm.aenv, { hint: ty, allowFallback: false }, depth + 1);
+          const t = resolveExprTypeFlexInner(dc, arm.expr, arm.aenv, { hint: ty, allowFallback: false }, depth + 1);
           if (t === null && !isNeverTy(t)) return null;
         }
       }
-      return ty;
+      return fixedFlex(ty);
     }
-    if (!hasUnconstrained) return NEVERTY;
+    if (!hasUnconstrained) return fixedFlex(NEVERTY);
     if (!allowFallback) return null;
-    // Pass 2：无任何约束臂时才回退自然型；任一臂无自然型（如 null / []）→ 整体返回 null（E0312）
-    let fbTy: TypeExpr | null = null;
+    // Pass 2：无任何约束臂时才回退自然型；按来源感知格 joinFlexFallbackTy 合并，任一臂无自然型或不相容 → 返回 null
+    let fbTy: FlexType | null = null;
     for (const arm of armExprs) {
-      const t = arm.expr !== null
-        ? resolveExprTypeInner(dc, arm.expr, arm.aenv, { hint: opts.hint, allowFallback: true }, depth + 1)
-        : arm.fixed;
-      if (isNeverTy(t)) continue;
-      if (t === null) return null;
-      if (fbTy === null) { fbTy = t; continue; }
-      const joined = joinLitFallbackTy(dc, fbTy, t);
+      const r = arm.expr !== null
+        ? resolveExprTypeFlexInner(dc, arm.expr, arm.aenv, { hint: opts.hint, allowFallback: true }, depth + 1)
+        : (arm.fixed !== null ? fixedFlex(arm.fixed) : null);
+      if (r !== null && isNeverTy(r.ty)) continue;
+      if (r === null) return null;
+      if (fbTy === null) { fbTy = r; continue; }
+      const joined = joinFlexFallbackTy(dc, fbTy, r);
       if (joined === null) return null;
       fbTy = joined;
     }
-    return fbTy ?? NEVERTY;
+    return fbTy ?? fixedFlex(NEVERTY);
   }
 
   switch (e.kind) {
     case "LiteralExpr": {
       if (hintNoNull !== null) {
         const sn = scalarOf(hintNoNull);
-        if (e.litKind === "int" && sn !== null && (sn in INT_RANGES || FLOATS.has(sn))) return nameTy(sn, e.span);
-        if (e.litKind === "float" && sn !== null && (FLOATS.has(sn) || sn in INT_RANGES)) return nameTy(sn, e.span);
-        if (e.litKind === "bool" && sn === "bool") return nameTy("bool", e.span);
-        if (e.litKind === "char" && sn === "char") return nameTy("char", e.span);
-        if (e.litKind === "string" && hintNoNull.kind === "TypeName" && STR_NAMES.has(nomName(hintNoNull))) return hintNoNull;
+        if (e.litKind === "int" && sn !== null && (sn in INT_RANGES || FLOATS.has(sn))) return fixedFlex(nameTy(sn, e.span));
+        if (e.litKind === "float" && sn !== null && (FLOATS.has(sn) || sn in INT_RANGES)) return fixedFlex(nameTy(sn, e.span));
+        if (e.litKind === "bool" && sn === "bool") return fixedFlex(nameTy("bool", e.span));
+        if (e.litKind === "char" && sn === "char") return fixedFlex(nameTy("char", e.span));
+        if (e.litKind === "string" && hintNoNull.kind === "TypeName" && STR_NAMES.has(nomName(hintNoNull))) return fixedFlex(hintNoNull);
       }
       if (!allowFallback) return null;
-      return inferLiteralTargetType(e);
+      const nat = inferLiteralTargetType(e);
+      if (nat === null) return null;
+      const mask: FlexMask = e.litKind === "int" ? "flexInt" : e.litKind === "float" ? "flexFloat" : "fixed";
+      return { ty: nat, mask };
     }
     case "NullExpr": {
-      if (unwrappedHint !== null && literalCompat(dc, unwrappedHint, "null")) return unwrappedHint;
+      if (unwrappedHint !== null && literalCompat(dc, unwrappedHint, "null")) return fixedFlex(unwrappedHint);
       // null 无自然型（core/01 §1.4 第 3 条）
       return null;
     }
     case "UnaryExpr": {
-      if (e.op === "!") return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
-      if (e.op === "-" || e.op === "~") {
-        return resolveExprTypeInner(dc, e.operand, env, { hint: opts.hint, allowFallback }, depth + 1);
+      if (e.op === "!") return fixedFlex({ kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName);
+      if (e.op === "-") {
+        return resolveExprTypeFlexInner(dc, e.operand, env, { hint: opts.hint, allowFallback }, depth + 1);
+      }
+      if (e.op === "~") {
+        const opR = resolveExprTypeFlexInner(dc, e.operand, env, { hint: opts.hint, allowFallback }, depth + 1);
+        return opR !== null ? fixedFlex(opR.ty) : null;
       }
       return null;
     }
@@ -514,61 +526,71 @@ function resolveExprTypeInner(
             ? (hintNoNull.segArgs[hintNoNull.segArgs.length - 1]?.[0] ?? null)
             : null;
         const epC =
-          resolveExprTypeInner(dc, e.left, env, { allowFallback: false }, depth + 1) ??
-          resolveExprTypeInner(dc, e.right, env, { allowFallback: false }, depth + 1) ??
+          (resolveExprTypeFlexInner(dc, e.left, env, { allowFallback: false }, depth + 1)?.ty ?? null) ??
+          (resolveExprTypeFlexInner(dc, e.right, env, { allowFallback: false }, depth + 1)?.ty ?? null) ??
           epHint;
         let ep = epC;
         if (ep === null && allowFallback) {
-          const lFb = resolveExprTypeInner(dc, e.left, env, { allowFallback: true }, depth + 1);
-          const rFb = resolveExprTypeInner(dc, e.right, env, { allowFallback: true }, depth + 1);
-          ep = lFb !== null && rFb !== null ? (joinLitFallbackTy(dc, lFb, rFb) ?? lFb) : (lFb ?? rFb);
+          const lFb = resolveExprTypeFlexInner(dc, e.left, env, { allowFallback: true }, depth + 1);
+          const rFb = resolveExprTypeFlexInner(dc, e.right, env, { allowFallback: true }, depth + 1);
+          ep = lFb !== null && rFb !== null ? (joinFlexFallbackTy(dc, lFb, rFb)?.ty ?? lFb.ty) : (lFb?.ty ?? rFb?.ty ?? null);
         }
         if (ep === null) return null;
-        return {
+        return fixedFlex({
           kind: "TypeName",
           path: [e.op === "..=" ? "RangeInclusive" : "Range"],
           segArgs: [[ep]],
           span: e.span,
-        } as TypeName;
+        } as TypeName);
       }
       if (e.op === "<<" || e.op === ">>") {
-        return resolveExprTypeInner(dc, e.left, env, { hint: opts.hint, allowFallback }, depth + 1);
+        const r = resolveExprTypeFlexInner(dc, e.left, env, { hint: opts.hint, allowFallback }, depth + 1);
+        return r !== null ? fixedFlex(r.ty) : null;
       }
       if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
-        const lC = resolveExprTypeInner(dc, e.left, env, { allowFallback: false }, depth + 1);
-        const rC = resolveExprTypeInner(dc, e.right, env, { allowFallback: false }, depth + 1);
-        const l0 = lC ?? resolveExprTypeInner(dc, e.left, env, { hint: rC ?? opts.hint, allowFallback: false }, depth + 1);
-        const r0 = rC ?? resolveExprTypeInner(dc, e.right, env, { hint: l0 ?? opts.hint, allowFallback: false }, depth + 1);
-        let l = l0;
-        let r = r0;
+        const isBitOp = e.op === "&" || e.op === "|" || e.op === "^";
+        const lC = resolveExprTypeFlexInner(dc, e.left, env, { allowFallback: false }, depth + 1)?.ty ?? null;
+        const rC = resolveExprTypeFlexInner(dc, e.right, env, { allowFallback: false }, depth + 1)?.ty ?? null;
+        const l0 = lC ?? (resolveExprTypeFlexInner(dc, e.left, env, { hint: rC ?? opts.hint, allowFallback: false }, depth + 1)?.ty ?? null);
+        const r0 = rC ?? (resolveExprTypeFlexInner(dc, e.right, env, { hint: l0 ?? opts.hint, allowFallback: false }, depth + 1)?.ty ?? null);
+        let l: TypeExpr | null = l0;
+        let r: TypeExpr | null = r0;
+        let resMask: FlexMask = "fixed";
         if (allowFallback) {
           if (l0 === null && r0 === null) {
-            const lFb = resolveExprTypeInner(dc, e.left, env, { hint: opts.hint, allowFallback: true }, depth + 1);
-            const rFb = resolveExprTypeInner(dc, e.right, env, { hint: opts.hint, allowFallback: true }, depth + 1);
-            const common = lFb !== null && rFb !== null ? joinLitFallbackTy(dc, lFb, rFb) : null;
-            l = common ?? lFb;
-            r = common ?? rFb;
+            const lFb = resolveExprTypeFlexInner(dc, e.left, env, { hint: opts.hint, allowFallback: true }, depth + 1);
+            const rFb = resolveExprTypeFlexInner(dc, e.right, env, { hint: opts.hint, allowFallback: true }, depth + 1);
+            const common = lFb !== null && rFb !== null ? joinFlexFallbackTy(dc, lFb, rFb) : null;
+            if (common !== null) {
+              l = common.ty;
+              r = common.ty;
+              resMask = isBitOp ? "fixed" : common.mask;
+            } else {
+              l = lFb?.ty ?? null;
+              r = rFb?.ty ?? null;
+            }
           } else {
-            l = l0 ?? resolveExprTypeInner(dc, e.left, env, { hint: r0 ?? opts.hint, allowFallback: true }, depth + 1);
-            r = r0 ?? resolveExprTypeInner(dc, e.right, env, { hint: l ?? opts.hint, allowFallback: true }, depth + 1);
+            l = l0 ?? (resolveExprTypeFlexInner(dc, e.left, env, { hint: r0 ?? opts.hint, allowFallback: true }, depth + 1)?.ty ?? null);
+            r = r0 ?? (resolveExprTypeFlexInner(dc, e.right, env, { hint: l ?? opts.hint, allowFallback: true }, depth + 1)?.ty ?? null);
           }
         }
         if (l === null || r === null) {
           // 约束侧存在但另一侧是 null 等无自然型字面量时不伪造结果型
           if (lC === null && rC === null) return null;
           if (e.left.kind === "NullExpr" || e.right.kind === "NullExpr") return null;
-          return l ?? r;
+          const one = l ?? r;
+          return one !== null ? fixedFlex(one) : null;
         }
         const lx = expandTypeAlias(dc, l) ?? l;
         // D204：容器等内建不支持该算符时失败关闭返回 OPAQUE，避免外层比较叠报 E0345/E0312
-        if (BINARY_ARITH_BIT_OPS.has(e.op) && builtinLacksOperator(lx, e.op)) return OPAQUE;
+        if (BINARY_ARITH_BIT_OPS.has(e.op) && builtinLacksOperator(lx, e.op)) return fixedFlex(OPAQUE);
         const joined = joinCompatTy(dc, l, r);
-        if (joined !== null) return joined;
+        if (joined !== null) return { ty: joined, mask: resMask };
         if (literalOnly(e.left) && scalarLiteralOnly(e.left)) {
           const fam = literalFamily(e.left);
-          if (fam !== null && literalCompat(dc, r, fam)) return r;
+          if (fam !== null && literalCompat(dc, r, fam)) return fixedFlex(r);
         }
-        return l;
+        return { ty: l, mask: resMask };
       }
       return null;
     }
@@ -576,19 +598,21 @@ function resolveExprTypeInner(
       const hintTuple = hintNoNull?.kind === "TypeTuple" && hintNoNull.items.length === e.items.length ? hintNoNull : null;
       const peerTuple = peer?.kind === "TupleExpr" && peer.items.length === e.items.length ? peer : null;
       const items: TypeExpr[] = [];
+      const masks: FlexMask[] = [];
       for (let i = 0; i < e.items.length; i++) {
         const it = e.items[i]!;
         const pHint = hintTuple !== null ? hintTuple.items[i]! : null;
         const pPeer = peerTuple !== null ? peerTuple.items[i]! : null;
-        const pPeerTy = pHint ?? (pPeer !== null ? resolveExprTypeInner(dc, pPeer, env, { allowFallback: false }, depth + 1) : null);
-        let t = resolveExprTypeInner(dc, it, env, { hint: pPeerTy, peer: pPeer, allowFallback: false }, depth + 1);
-        if (t === null && allowFallback) {
-          t = resolveExprTypeInner(dc, it, env, { hint: pPeerTy, peer: pPeer, allowFallback: true }, depth + 1);
+        const pPeerTy = pHint ?? (pPeer !== null ? (resolveExprTypeFlexInner(dc, pPeer, env, { allowFallback: false }, depth + 1)?.ty ?? null) : null);
+        let r = resolveExprTypeFlexInner(dc, it, env, { hint: pPeerTy, peer: pPeer, allowFallback: false }, depth + 1);
+        if (r === null && allowFallback) {
+          r = resolveExprTypeFlexInner(dc, it, env, { hint: pPeerTy, peer: pPeer, allowFallback: true }, depth + 1);
         }
-        if (t === null) return null;
-        items.push(t);
+        if (r === null) return null;
+        items.push(r.ty);
+        masks.push(r.mask);
       }
-      return { kind: "TypeTuple", items, span: e.span } as TypeExpr;
+      return { ty: { kind: "TypeTuple", items, span: e.span } as TypeExpr, mask: { kind: "tuple", items: masks } };
     }
     case "ArrayLitExpr": {
       let hintElem: TypeExpr | null = null;
@@ -598,12 +622,12 @@ function resolveExprTypeInner(
       }
       if (e.items.length === 0) {
         // 空数组 [] 无自然型，仅在有定长 [0]T 上下文时定型（P-25：不隐式兼容 []T）
-        return hintElem !== null ? ({ kind: "TypeArray", len: "0", elem: hintElem, span: e.span } as TypeExpr) : null;
+        return hintElem !== null ? fixedFlex({ kind: "TypeArray", len: "0", elem: hintElem, span: e.span } as TypeExpr) : null;
       }
       // Pass 1：先从同数组内已约束元素合并元素类型（顺序无关）
       let elem: TypeExpr | null = null;
       for (const it of e.items) {
-        const t = resolveExprTypeInner(dc, it, env, { allowFallback: false }, depth + 1);
+        const t = resolveExprTypeFlexInner(dc, it, env, { allowFallback: false }, depth + 1)?.ty ?? null;
         if (t === null) continue;
         if (elem === null) { elem = t; continue; }
         const joined = joinCompatTy(dc, elem, t);
@@ -611,36 +635,40 @@ function resolveExprTypeInner(
         elem = joined;
       }
       if (elem !== null) {
-        return { kind: "TypeArray", len: String(e.items.length), elem, span: e.span } as TypeExpr;
+        return fixedFlex({ kind: "TypeArray", len: String(e.items.length), elem, span: e.span } as TypeExpr);
       }
       // Pass 1.5：无已约束元素时按对侧 / 期望 hint 定向（D288：`a == [1, 2]`、`a == [(1, 2)]`）
       if (hintElem !== null) {
-        return { kind: "TypeArray", len: String(e.items.length), elem: hintElem, span: e.span } as TypeExpr;
+        return fixedFlex({ kind: "TypeArray", len: String(e.items.length), elem: hintElem, span: e.span } as TypeExpr);
       }
       // Pass 1.6：若对侧是同形数组字面量，先探对侧约束元素
       if (peer?.kind === "ArrayLitExpr" && peer.items.length === e.items.length) {
-        const pt = resolveExprTypeInner(dc, peer, env, { allowFallback: false }, depth + 1);
+        const pt = resolveExprTypeFlexInner(dc, peer, env, { allowFallback: false }, depth + 1)?.ty ?? null;
         if (pt?.kind === "TypeArray") {
-          return { kind: "TypeArray", len: String(e.items.length), elem: pt.elem, span: e.span } as TypeExpr;
+          return fixedFlex({ kind: "TypeArray", len: String(e.items.length), elem: pt.elem, span: e.span } as TypeExpr);
         }
       }
       if (!allowFallback) return null;
-      // Pass 2：无任何约束时对各元素递归回退自然型；任一元素无自然型（如 [null] / [[]]）→ 整体返回 null（E0312）
-      let fbElem: TypeExpr | null = null;
+      // Pass 2：无任何约束时按来源感知格 joinFlexFallbackTy 递归合并元素；任一元素无自然型或不相容 → 返回 null
+      let fbElem: FlexType | null = null;
       for (const it of e.items) {
-        const t = resolveExprTypeInner(dc, it, env, { allowFallback: true }, depth + 1);
-        if (t === null) return null;
-        if (fbElem === null) { fbElem = t; continue; }
-        const joined = joinLitFallbackTy(dc, fbElem, t);
+        const r = resolveExprTypeFlexInner(dc, it, env, { allowFallback: true }, depth + 1);
+        if (r === null) return null;
+        if (fbElem === null) { fbElem = r; continue; }
+        const joined = joinFlexFallbackTy(dc, fbElem, r);
         if (joined === null) return null;
         fbElem = joined;
       }
-      return fbElem !== null ? ({ kind: "TypeArray", len: String(e.items.length), elem: fbElem, span: e.span } as TypeExpr) : null;
+      return fbElem !== null
+        ? { ty: { kind: "TypeArray", len: String(e.items.length), elem: fbElem.ty, span: e.span } as TypeExpr, mask: { kind: "array", elem: fbElem.mask } }
+        : null;
     }
-    case "CastExpr":
-      return e.checked
+    case "CastExpr": {
+      const ct = e.checked
         ? wrapBuiltinRet(expandTypeAlias(dc, e.toType) ?? e.toType, "CastError", e.span)
         : (expandTypeAlias(dc, e.toType) ?? e.toType);
+      return ct !== null ? fixedFlex(ct) : null;
+    }
     default:
       return null;
   }

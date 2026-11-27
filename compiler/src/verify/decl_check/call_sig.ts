@@ -47,10 +47,10 @@ import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
 import { expandTypeAlias, noteCall, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
-import { literalCompat, literalOnly } from "./literals.ts";
-import { checkErrorChannel, derefOf, errorSpecSame, typeSame } from "./compat.ts";
+import { literalCompat } from "./literals.ts";
+import { checkErrorChannel, derefOf, errorSpecSame, typeSame, type FlexType } from "./compat.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
-import { synth, resolveExprType, shellArmEnv } from "./synth.ts";
+import { synth, resolveExprType, resolveExprTypeFlex, shellArmEnv } from "./synth.ts";
 import {
   arenaBuiltinMethodSig,
   arenaPlaceCallType,
@@ -60,15 +60,17 @@ import {
   lookupBumpArenaMethod,
 } from "../arena/index.ts";
 
-/** G-41（设计卡 §3.1）：泛型调用实参两阶段类型——constrained 仅含约束实参，fallback 供无约束形参最后回退自然型 */
+/** G-41（设计卡 §3.1 + Q3 来源感知格）：泛型调用实参两阶段类型——constrained 仅含约束实参，fallback 携带来源掩码供无约束形参最后合并 */
 const callArgTys = (
   dc: DeclCheckCtx,
   args: readonly { readonly value: Expr }[],
   env: ReadonlyMap<string, TypeExpr>,
-): { constrained: (TypeExpr | null)[]; fallback: (TypeExpr | null)[]; litOnly: boolean[] } => ({
+): { constrained: (TypeExpr | null)[]; fallback: (FlexType | null)[] } => ({
   constrained: args.map((a) => expandTypeAlias(dc, resolveExprType(dc, a.value, env, { allowFallback: false })) ?? null),
-  fallback: args.map((a) => expandTypeAlias(dc, resolveExprType(dc, a.value, env, { allowFallback: true })) ?? null),
-  litOnly: args.map((a) => literalOnly(a.value.kind === "OwnExpr" ? a.value.inner : a.value)),
+  fallback: args.map((a) => {
+    const r = resolveExprTypeFlex(dc, a.value, env, { allowFallback: true });
+    return r === null ? null : { ty: expandTypeAlias(dc, r.ty) ?? r.ty, mask: r.mask };
+  }),
 });
 
 export const memCallKind = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>): "swap" | "replace" | "take" | null => {
@@ -153,7 +155,6 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             return v.kind === "CallExpr";
           }),
           argInfo.fallback,
-          argInfo.litOnly,
         );
         noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
         const projLookup = assocTraitLookup(dc.in.idx);
@@ -199,7 +200,6 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             return v.kind === "CallExpr";
           }),
           argInfo.fallback,
-          argInfo.litOnly,
         );
         noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
         const projLookup = assocTraitLookup(dc.in.idx);
@@ -248,7 +248,6 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             undefined,
             undefined,
             argInfo.fallback,
-            argInfo.litOnly,
           );
           if (mArgs.length > 0 && mArgs[0] !== undefined) {
             checkArenaStorableArg(
@@ -299,7 +298,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           const mArgs = instantiateSig(dc, e.span, `dyn ${dynTrait}.${c.name}`, tm.typeParams, e.typeArgs,
             subbedP,
             argInfo.constrained,
-            subbedR, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
+            subbedR, expected, undefined, undefined, argInfo.fallback);
           noteCall(dc, e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
@@ -328,7 +327,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           const mArgs = instantiateSig(dc, e.span, `${recvLabel}.${c.name}`, tm.typeParams, e.typeArgs,
             subbedP,
             argInfo.constrained,
-            okRet, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
+            okRet, expected, undefined, undefined, argInfo.fallback);
           noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
@@ -367,7 +366,6 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             typeArgs: e.typeArgs,
             argTys: () => callArgTys(dc, e.args, env).constrained,
             fallbackArgTys: () => callArgTys(dc, e.args, env).fallback,
-            argLitOnly: () => callArgTys(dc, e.args, env).litOnly,
             expected,
           },
           e.span, true)!;
@@ -431,7 +429,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                   e.span, `${host}.${c.name}`, tm.typeParams, e.typeArgs,
                   patParams,
                   argInfo.constrained,
-                  retPat, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
+                  retPat, expected, undefined, undefined, argInfo.fallback);
               })()
             : [];
           noteCall(dc, e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true }, mArgs.length > 0 ? [...dc.ledger.instUndet] : [], expected);
@@ -475,7 +473,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             e.span, `${v.ownerName}.${c.name}`, ownerTps, e.typeArgs,
             payload,
             argInfo.constrained,
-            ownerPat, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly,
+            ownerPat, expected, undefined, undefined, argInfo.fallback,
           );
         // R7-B2：元组变体构造的属主实参 → EnumV 实例字典
         noteCtor(dc, e, resolved, [...dc.ledger.instUndet], expected);
@@ -578,7 +576,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                     e.span, `${host}.${c.name}`, am.typeParams, e.typeArgs,
                     patParams.map(subI),
                     argInfo.constrained,
-                    subI(retPat), expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
+                    subI(retPat), expected, undefined, undefined, argInfo.fallback);
                 })()
               : [];
             noteCall(dc, e, {
@@ -607,7 +605,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
               e.span, `${host}.${c.name}`, combined, e.typeArgs,
               patParams,
               argInfo.constrained,
-              retPat, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly,
+              retPat, expected, undefined, undefined, argInfo.fallback,
             );
             // R7-B2：关联函数的 combined 序是 [方法形参, impl 形参]——注解按 __td 序重排为 impl 在前
             const phC = [...dc.ledger.instUndet];
@@ -1286,7 +1284,7 @@ function typeSetMethodSig(
     const mArgs = instantiateSig(dc, e.span, `${head0}.${methodName}`, m0.typeParams, e.typeArgs,
       subbedP,
       argInfo.constrained,
-      okRet, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
+      okRet, expected, undefined, undefined, argInfo.fallback);
     noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
     return {
       hit: true,

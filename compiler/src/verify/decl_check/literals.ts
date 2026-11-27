@@ -190,7 +190,7 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
   const isFloat = FLOATS.has(n);
   switch (fam) {
     case "int": return yes(isInt || isFloat);
-    case "float": return OK; // 浮点进整数归 E0313
+    case "float": return yes(isInt || isFloat); // 浮点进整数归 E0313，进 bool / char / str / String / 结构体归 E0345
     case "bool": return yes(n === "bool");
     case "char": return yes(n === "char");
     case "string": return STR_NAMES.has(n) ? (n === "str" || n === "String" ? [{ kind: "LitWiden", to: want }] : OK) : null;
