@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -43,6 +43,7 @@
 | P18 | T-20261126-g41-literal-natural-type | 【流程摩擦·claude-acceptance·独立验收与对齐基准】Acceptance prompt, temporary copy for withdraw | 低 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 | P19 | T-20261126-g41-literal-natural-type | 验收线退回（验收线判定可自动返工（local_fix，非同根因）：F1 is a clear root cause inside this task's new | 低 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 | P20 | T-20261126-g41-literal-natural-type | Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al：Task T-20261126-g41 | 高 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
+| P21 | T-20261126-g41-literal-natural-type | Rework review 3 of G-41 at merge commit 0283d1a7: S1, S2 and：Task T-20261126-g41 | 高 | 待处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -61,6 +62,7 @@
 | Q07 | T-20261126-g41-literal-natural-type | 预测外影响：第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12  | 已拍板 | 选 A | [decisions/T-20261126-g41-literal-natural-type_Q1.md](decisions/T-20261126-g41-literal-natural-type_Q1.md) |
 | Q08 | T-20261126-g41-literal-natural-type | 健全性红线：定位并证实主控 fuzz 种子 311762008 报出的 2 处内存健全性缺陷（Arena 切片守卫重绑定 DOUBL | 已拍板 | 选 A | [decisions/T-20261126-g41-literal-natural-type_Q2.md](decisions/T-20261126-g41-literal-natural-type_Q2.md) |
 | Q09 | T-20261126-g41-literal-natural-type | 健全性红线：Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al | 已拍板 | 选 A | [decisions/T-20261126-g41-literal-natural-type_Q3.md](decisions/T-20261126-g41-literal-natural-type_Q3.md) |
+| Q10 | T-20261126-g41-literal-natural-type | 健全性红线：Rework review 3 of G-41 at merge commit 0283d1a7: S1, S2 and | 待拍板 | — | [decisions/T-20261126-g41-literal-natural-type_Q4.md](decisions/T-20261126-g41-literal-natural-type_Q4.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -355,6 +357,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-g41-literal-natural-type。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m
 - **相关产出**：提交 `994ac177`
+
+#### 步骤 16：验收前合并基准并解冲突（2 个文件）（2026-11-27 13:49:01 +09:00）
+
+- **做了什么**：This step only brought in the latest develop and resolved two conflicts; no acceptance verdict was given here. In the runtime test file, both sides had added a new test at the same spot, so I kept both. In the compiler issue ledger, both sides had added entries and updated statuses: I kept every new entry from both, in numeric order, took this task's status for D288 and develop's 'accepted' for D289. No numbers collide and no existing entry text was changed. All consistency checks, the type check, the runtime tests and the default regression run pass. Your Q3 ruling (send it back for one more round) has been read; the implementer's fixes for S1, S2 and C1 will be checked in the formal acceptance.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m4s · 测试耗时 0s · Token 2.25M（in 14 / out 4.0k / think 467 / cache 2.22M） · $0.73 · 9 轮
+- **相关产出**：提交 `0283d1a7`
+
+#### 步骤 17：独立验收（健全性缺陷待用户裁定）（2026-11-27 14:01:16 +09:00）
+
+- **做了什么**：Last round's three problems are fixed: an integer is no longer accepted as a bool in comparisons, a typed i64 inside a tuple is no longer silently turned into f64, and the checker no longer crashes on mixed literal arrays. All gates pass and the new fuzz seed is clean. One related hole remains, and it is serious. If one branch of an if/match is a typed tuple or array and the other is a literal one, and you then read a field or index from the result, the literal values are never checked: an i64 variable ended up holding 2.5, the runtime reported an integer being used as a bool, and 300 got into a byte. This has the same root cause as the bug fixed last round, and the rules forbid another automatic rework on a review round that still finds a soundness defect, so you need to decide. I recommend one more targeted round with a fixed fix direction: once an if/match has a merged type, check every branch against it, wherever the expression sits.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m13s · 测试耗时 6m1s · Token 5.02M（in 28 / out 23.7k / think 4.9k / cache 4.95M） · $1.83 · 15 轮
+- **相关产出**：提交 `7eb76ac0` · [docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H13_shell_container_arm/s3a_tuple_float_into_i64.jn](../../../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H13_shell_container_arm/s3a_tuple_float_into_i64.jn)（共 8 个探针文件） · [docs/tests/2026-11-27_g41_literal_natural_type_acceptance_rework3.md](../../../tests/2026-11-27_g41_literal_natural_type_acceptance_rework3.md) · [docs/handoff/T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -406,11 +420,11 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h46m（Agent 2h19m + 测试 26m35s）
-- **累计 Token 与费用**：agy 2.52M · claude 17.64M ($8.73)
+- **结论**：当前等待你拍板（健全性红线：Rework review 3 of G-41 at merge commit 0283d1a7: S1, S2 and）。
+- **总耗时拆解**：总 3h1m（Agent 2h29m + 测试 32m36s）
+- **累计 Token 与费用**：agy 2.52M · claude 24.90M ($11.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
-- **需你留意的任务事项（共 12 项）**：
+- **需你留意的任务事项（共 14 项）**：
   - 全仓 impact_scan 补录 1 支历史探针 docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn（(1, 2).eq((1, 2))，基线报 E0348，按设计卡 §2.2 #5 方法接收者收口至 resolveExprType 后合法接受；第 0 步仅按 E0312/TyCoverageError 筛选未预命中，已补入 impact-predict 并单列告知）。
   - 唯一入口 resolveExprType 实施时由初稿第 3 层 literals.ts 调整至第 4 层 synth.ts:303，以遵守 decl_split_manifest.ts 分层 DAG（零新增上行边、literals.ts 保持纯叶工具）。
   - Q1 补充 #1 已完整盘点 5 类由“抢先取 i64”改回“取已定型窄整型对侧”的合法程序触点，并配齐 exec_tests #99 成对 i32 溢出验证（补充 #2）；Q1 补充 #4 全仓双接受单元 jrt 差分（688 单元 / 7,097 次执行）结果 0 分歧。
@@ -423,6 +437,8 @@
   - D304、D305 已由验收线按 Q2 选 A 登记，本轮未重复登记。
   - 以统一的来源感知兜底格 FlexMask（compat.ts 第 3 层）取代了 instantiateSig 3b 原有的 argLitOnly 双轮，patch_census 零增（仍为 S 52(+1)/F 22(+1)/T 7/R 288(-10)/W 112(+1)/K 38/G 9）。
   - S2 具备双层纵深防线：第 1 层 FlexMask 在兜底合并期阻止 fixed i64 与 flexFloat 合并，第 2 层 checkLitContainer/checkShellRules 的 checkNode 即使第 1 层被撤回仍拦截 i64 进入 f64 位，同时顺带关闭了 a == [1, 2]（[2]bool）、t == (1, true) 及浮点进字符串臂等孪生缺口。
+  - After the merge the compiler ledger also contains develop's new D299–D303 (from the S2.4 pre-cleanup task) next to this task's D304/D305; D289 and D291 are now marked accepted on develop.
+  - Only the default regress tier, exec_tests and compiler tsc were run after the merge; --full, --with-cli, catalog, fuzz and impact_scan are left for the controller.
 - **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt requires running the related type checks. In this worktree, `npx tsc -p .` under tools/ fails because tools/node_modules has no typescript, so I checked only the compiler's tsc and left the tools type errors to the pre-commit hook, which let the commit through.
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt says to rerun *-sync for generated files. With conflict markers still in jenny_grammar.spec.ts and index.gen.ts, grammar-sync fails to load (ERR_INVALID_TYPESCRIPT_SYNTAX). I first took develop's version of those files with `git checkout --theirs` to clear the markers, then reran grammar-sync.

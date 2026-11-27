@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：994ac177
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h46m（Agent 2h19m + 测试 26m35s）；消耗：agy 2.52M · claude 17.64M ($8.73)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：7eb76ac0
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 3 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h1m（Agent 2h29m + 测试 32m36s）；消耗：agy 2.52M · claude 24.90M ($11.28)
 
 ## 状态迁移
 
@@ -28,14 +28,15 @@
 | 2026-11-27 13:24:20 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING） |
 | 2026-11-27 13:42:52 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 758a7d2a |
 | 2026-11-27 13:45:55 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-g41-literal-natural-type |
+| 2026-11-27 14:01:16 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q4.md |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 41/41；catalog 一致
 - regress --full --with-cli：41/41
-- patch_census：| 合计 | 52（+1） | 22（+1） | 7 | 288（-10） | 112（+1） | 38 | 9 |
-- impact_scan：可比 5727 个，预测外 0 处
-- fuzz：种子 311762010，健全性缺陷 0/0
+- patch_census：| 合计 | 52（+1） | 22（+1） | 7 | 287（-10） | 112（+1） | 38 | 9 |
+- impact_scan：可比 5817 个，预测外 0 处
+- fuzz：种子 311762011，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -51,6 +52,8 @@
 - D304、D305 已由验收线按 Q2 选 A 登记，本轮未重复登记。
 - 以统一的来源感知兜底格 FlexMask（compat.ts 第 3 层）取代了 instantiateSig 3b 原有的 argLitOnly 双轮，patch_census 零增（仍为 S 52(+1)/F 22(+1)/T 7/R 288(-10)/W 112(+1)/K 38/G 9）。
 - S2 具备双层纵深防线：第 1 层 FlexMask 在兜底合并期阻止 fixed i64 与 flexFloat 合并，第 2 层 checkLitContainer/checkShellRules 的 checkNode 即使第 1 层被撤回仍拦截 i64 进入 f64 位，同时顺带关闭了 a == [1, 2]（[2]bool）、t == (1, true) 及浮点进字符串臂等孪生缺口。
+- After the merge the compiler ledger also contains develop's new D299–D303 (from the S2.4 pre-cleanup task) next to this task's D304/D305; D289 and D291 are now marked accepted on develop.
+- Only the default regress tier, exec_tests and compiler tsc were run after the merge; --full, --with-cli, catalog, fuzz and impact_scan are left for the controller.
 
 ## 流程摩擦
 

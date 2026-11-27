@@ -120,3 +120,8 @@
 - 发现于：ACCEPTING，2026-11-27 13:05:47 +09:00
 - 现象：Rework review 2 of G-41 at 4cca4d69: F1 and F2 are fixed, al：Task T-20261126-g41-literal-natural-type (G-41: literals with no type constraint fall back to i64 / f64; also closes D28
 
+## P9：健全性红线
+
+- 发现于：ACCEPTING，2026-11-27 14:01:16 +09:00
+- 现象：Rework review 3 of G-41 at merge commit 0283d1a7: S1, S2 and：Task T-20261126-g41-literal-natural-type (G-41: literals with no type constraint fall back to i64 / f64; also closes D28
+
