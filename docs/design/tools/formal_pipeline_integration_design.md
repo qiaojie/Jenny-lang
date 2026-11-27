@@ -1,7 +1,7 @@
 # Jenny 形式化验证线与主线开发管线协同设计
 
-> **状态**：📝 **草案 `v3`（已按附录 A / A.4 两轮评审与复核收口，待用户拍板 Q1–Q7）**（2026-11-27 起草 → `v2` 评审修订 → `v3` 复核收口）
-> **基线**：`develop` @ `78ab9688`（`formal` 分支已完成 `F3 ArenaBrand` 废弃与 `F1 Predicates` 规范对齐并合入 `develop`；`S2.4-0`、`S2.4` 前清障单、`G-41` 均已合入）
+> **状态**：📝 **草案 `v4`（已按附录 A / A.4 / A.5 三轮评审复核全部收口，待用户拍板 Q1–Q7）**（2026-11-27 起草 → `v2` → `v3` → `v4` 收口）
+> **基线**：`develop` @ `4eff98c5`（`formal` 分支已完成 `F3 ArenaBrand` 废弃与 `F1 Predicates` 规范对齐并合入 `develop`；`S2.4-0`、`S2.4` 前清障单、`G-41` 均已合入）
 > **同级设计**：[`agent_orchestrator_design.md`](./agent_orchestrator_design.md)（主线编排器与流程工具现行设计）
 > **遵循的现行规则**：[`AGENTS.md`](../../../AGENTS.md)、[`implementation_sop.md`](../../rules/implementation_sop.md)、[`acceptance_sop.md`](../../rules/acceptance_sop.md)、[`spec_change_sop.md`](../../rules/spec_change_sop.md)、[`agent_collaboration.md`](../../rules/agent_collaboration.md)、[`git_commit.md`](../../rules/git_commit.md)
 > **参考背景**：[`formal/README.md`](../../../formal/README.md)、[`formal_spec_verification_plan.md`](../../../formal/docs/plan/formal_spec_verification_plan.md)、[`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md)、[`vx_language_survey.md`](../../research/vx_language_survey.md) §6
@@ -109,24 +109,30 @@ flowchart TB
 
 #### 3.1.1 生成端、三态对齐与桥接可信基（Bridge TCB）边界
 
-1. **全 13 项统一三态对齐 + Lean 结构化符号求值（关闭 `M4` / `R1` / `R2`）**：
-   核查 [`predicates.ts:776–831`](../../../compiler/src/verify/predicates.ts#L776-L831)，编译器侧**全部 13 项查询函数均返回三态 `PredAnswer`（`"yes" | "no" | "deferred"`）**：
-   - 8 项 `PredName`：`predicate(ix, pred, ty)`（`isView`、`treeOnly`、`domainBound`、`arenaStorable`、`mayContainStrongGc`、`needsDrop`、`send`、`sync`）；
-   - 3 项所有权分类：`trivialCopyType(ix, ty)`、`uniqueMoveType(ix, ty)`、`sharedValueType(ix, ty)`（底层共用 6 态格 `StorageKind`：`deferred > unique > param_unknown > view > shared > trivial`，无约束形参 `T` 取 `param_unknown`，对三项均答 `"no"` 而非 `"deferred"`，但若外层含具体 `unique` 字段如 `(heap i64, T)` 则整体确定为 `uniqueMove = "yes"`）；
-   - 2 项 `P-33` 标记特征：`nonViewType(ix, ty, strictParams)`、`boxableType(ix, ty, strictParams)`（`strictParams = false` 用于类型层一般查询，无约束 `T` 答 `"deferred"`；`strictParams = true` 用于 `<T: NonView / Boxable>` 约束满足性判定，无排除视图/`Boxable` 约束的 `T` 答 `"no"`）。
-   对应地，放弃有限基例采样（避免采样遗漏与语义错位），在 `Predicates.lean`（`A1`）中直接定义**结构化 Kleene 三态求值与 5 态存储格**（纳入证明核心，不进未验证 Bridge TCB）：
-   - 定义 `inductive Pred3 | yes | no | deferred`（Kleene `or3` / `and3`）与 `Storage5`（含 `.paramUnknown`），将 13 项三态函数（加测 `nonViewStrict` / `boxableStrict` 共 15 个确定性三态槽，统一置于单一字段 `predicates` 下，不再拆错误的 `boolPredicates`）直接定义为 `STy` 上的结构递归；
-   - **补证两条桥接健全性定理**（纳入 `X4` 公理审计）：
-     1. `pred3_ground_exact`：对任意不含 `.param` 的闭合类型 `t`，三态求值退化为二值定义 `(if P t then .yes else .no)`；
-     2. `pred3_subst_sound`：若三态求值对含 `.param` 的开类型 `t` 给出 `.yes`（或 `.no`），则对**任意**闭合类型代入 $\sigma : \text{Nat} \to \text{STy}$，二值谓词 $P(t[\sigma])$ 恒为 `true`（或恒为 `false`）。
+1. **全 15 槽统一三态 + 逐槽开类型极性合同与分极性健全性定理（关闭 `M4` / `R1` / `R2` / `R7`）**：
+   核查 [`predicates.ts:776–831`](../../../compiler/src/verify/predicates.ts#L776-L831) 与附录 A.5.1 实测，编译器全部 13 个查询函数（将 `nonViewType` / `boxableType` 的 `strictParams = false | true` 显式展开后共 **15 个三态槽**）均返回 `PredAnswer`（`"yes" | "no" | "deferred"`），且在含无约束形参 `T` 的开类型上**按规范职责分属三种不同极性**（非一刀切双向精确 Kleene）：
+
+   | 极性分类 | 归属槽位（共 15 槽） | 无约束 `T` 基准值 | 开类型语义与规范依据 |
+   | :---: | :--- | :---: | :--- |
+   | **`must`**（欠近似 / 许可型，8 槽） | `arenaStorable`、`send`、`sync`、`trivialCopy`、`uniqueMove`、`sharedValue`、`nonViewStrict`、`boxableStrict` | `"no"` | 只有对**一切**合法实例都成立才能授予能力许可；未知 `T` 不能静态证真故答 `"no"`（答 `"no"` 仅表示“未能证真”，不蕴含 $\forall \sigma$ 为假；若外层已有具体唯一字段如 `(heap i64, T)`，`StorageKind` 格 `unique > param_unknown` 使 `uniqueMove` 确定答 `"yes"`） |
+   | **`may`**（过近似 / 义务型，1 槽） | `needsDrop` | `"yes"` | 只要**可能存在**实例带析构义务就必须保守织入析构；仅当对一切实例都确定无义务（如 `[]T`、`gc(weak) T`、`handle T`）时答 `"no"` |
+   | **`exact3`**（精确三态，6 槽） | `isView`、`treeOnly`、`domainBound`、`mayContainStrongGc`、`nonView`、`boxable` | `"deferred"` | 一般查询层如实保留未知性 `"deferred"`，把单边保守裁决留给具体消费点（如 `<U: NonView>` 调 `nonViewStrict`） |
+
+   > **规范优先分诊纪律（附录 A.5.1 已验证有效）**：A.5.1 基线探针已提前照出一处真实差异——`Vec<T>` 在编译器 [`predicates.ts:429`](../../../compiler/src/verify/predicates.ts#L429) 因 `WHITE_BOX` 按实参归纳答 `isView = "deferred"`，而 `Predicates.lean` 答 `false`（`Vec` 为堆缓冲容器且受 `T: NonView` 约束）。此类差异在 **`A0`** 中统一对照 `core/01`、`next/01` §4.3 与 `P-33` 规范条文定夺合同并按 §3.3 分诊，**绝不默认照抄编译器来迁就定理**。
+
+   对应地，在 `Predicates.lean`（`A1`）按上述三类极性定义结构化三态求值器，并**按极性拆分机器证明的代入健全性定理**（全部纳入 `X4` 公理审计）：
+   - `slot3_ground_exact`：对任意不含 `.param` 的闭合类型 `t`，全部 15 槽退化为二值定义 `(if P t then .yes else .no)`；
+   - `must_slot_subst_sound`（8 个 `must` 槽）：`evalSlot t = .yes → ∀ σ (ground), P (substAll σ t) = true`（单向证真健全）；
+   - `may_slot_subst_sound`（1 个 `may` 槽 `needsDrop`）：`evalSlot t = .no → ∀ σ (ground), needsDrop (substAll σ t) = false`（单向免析构健全）；
+   - `exact3_slot_subst_sound`（6 个 `exact3` 槽）：`(.yes → ∀ σ (ground), P (substAll σ t) = true) ∧ (.no → ∀ σ (ground), P (substAll σ t) = false)`（双向健全）。
 2. **`STy → Jenny` 打印器与固定夹具合成器（显式界定可信基）**：
    - [`Predicates.lean:37–78`](../../../formal/JennyCore/Predicates.lean#L37-L78) 的 `STy` 中，`.struct hook fields` / `.enum hook payload` 是按析构效果抽象的匿名节点，`.param` / `.alias0` / `.alias1` 依赖上下文声明。
    - 因此需在 Lean 侧编写确定性打印函数 `renderJennyType : STy → Option String`，并在 `formal_diff.ts` 预置一份**固定夹具头（Fixture Prelude）**：包含无钩子 `struct PlainS<T> { v: T }`、带 `own self` 钩子的 `struct DropS<T> { v: T }`、对应 `enum PlainE<T>` / `DropE<T>`、空特征 `trait P {}`、平凡错误 `error Err { Bad }` 以及固定别名 `type AliasI64 = ...` / `type AliasWrap<T> = ...`；含 `param 0` 的开类型统一放在泛型探针壳 `fn probe<T>(x: <jennyType>) -> void { }` 中解析与查询。
-   - **诚实可信基说明**：15 个三态槽的求值逻辑本身位于 Lean 4 证明核内并由 `pred3_ground_exact` / `pred3_subst_sound` 约束（注：`#print axioms` 审计的是定理对公理的依赖，而非认证可计算函数本身）；唯有 **`renderJennyType` 字符串打印器与 TS 侧固定夹具头属于未进入定理证明的轻型桥接可信基（Bridge TCB）**，靠 A0 小样本逐条核对 + A1 撤回变异守卫受控。
+   - **诚实可信基说明**：15 个三态槽的求值逻辑本身位于 Lean 4 证明核内并由 `slot3_ground_exact` 及 `must/may/exact3_slot_subst_sound` 约束（注：`#print axioms` 审计的是定理对公理的依赖，而非认证可计算函数本身）；唯有 **`renderJennyType` 字符串打印器与 TS 侧固定夹具头属于未进入定理证明的轻型桥接可信基（Bridge TCB）**，靠 A0 小样本逐条核对 + A1 撤回变异守卫受控。
 3. **分层有界枚举策略（防组合爆炸）**：
    - 不做深层盲目全排列，按三层确定性生成：① 原子基例与固定夹具实例；② 单层构造器全覆盖（覆盖全部 `STy` 构造分支，含开类型 `param 0`）；③ 双层关键组合网格（引用构造器 × 引用构造器 / 可空 / 切片 / 视图 / `dyn` / `fn` / `T ! E`，含 `phase: "source"` 与 `phase: "inst"`），规模控制在数百格量级（精确格数与耗时在 **A0** 实测后锁定）。
 
-`formal/vectors/f1_predicates.json` 结构示例（统一三态 `predicates`）：
+`formal/vectors/f1_predicates.json` 结构示例（采用附录 A.5.1 已实测核实的开类型 `heap T`）：
 
 ```json
 {
@@ -135,8 +141,8 @@ flowchart TB
   "predicateCases": [
     {
       "id": "F1-P-001",
-      "sty": "vec(param(0))",
-      "jennyType": "Vec<T>",
+      "sty": "heap(param(0))",
+      "jennyType": "heap T",
       "typeParams": ["T"],
       "predicates": {
         "isView": "no",
@@ -145,15 +151,15 @@ flowchart TB
         "arenaStorable": "no",
         "mayContainStrongGc": "deferred",
         "needsDrop": "yes",
-        "send": "deferred",
-        "sync": "deferred",
+        "send": "no",
+        "sync": "no",
         "trivialCopy": "no",
         "uniqueMove": "yes",
         "sharedValue": "no",
         "nonView": "yes",
         "nonViewStrict": "yes",
-        "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxable": "no",
+        "boxableStrict": "no"
       }
     }
   ],
@@ -325,8 +331,8 @@ node tools/formal_check.ts sync                                                 
 
 | 子切片 | 改动范围 | 核心交付与验证红线 |
 | :---: | :--- | :--- |
-| **`A0`：桥接可行性与耗时实测探针**（A1 编码前必做预验证） | 在临时原型打通 10 个代表性 `STy`（标量、视图、带 `drop` 钩子 `struct`/`enum`、无约束 `param`、`alias0`/`alias1`、`T ! E`、`arena []T`、`gc(weak)? T`），实测数据写入 A1 计划 | ① 跑通 `renderJennyType` + 固定夹具声明合成 + 15 个统一三态槽映射零歧义；<br>② 实测单格与百格解析/检查真实耗时，锁定 A1 枚举规模与 `E42` 实测耗时阈值 |
-| **`A1`：`F1` 结构化三态定理 + 派生向量 + `E42` 门禁**（前置：`df987bba` 独立验收通过 + `A0`） | `formal/Main.lean`、`formal/JennyCore/Predicates.lean`（增 `Pred3`/`Storage5`、`pred3_ground_exact`/`pred3_subst_sound` 与导出打印）、`formal/tools/audit_axioms.lean`、`formal/vectors/f1_predicates.json`、`compiler/tools/formal_diff.ts`、`compiler/tools/formal_diff.gaps.json`、`compiler/tools/regress.ts`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/formal.md`、`docs/ledger/README.md` | ① 新定理通过零非标公理审计，导出输出与入库 JSON 逐字节一致；<br>② 全量 `regress.ts` 含 `E42` 全绿（打印 `compiler_lags` / `formal_lags` 计数），记录提交态实测格数与秒数；<br>③ 3 刀撤回变异（篡改 `predicates.ts`、篡改 `f1_predicates.json`、保留已消解豁免项）`E42` 均精准变红 |
+| **`A0`：桥接可行性与开类型合同对账探针**（A1 编码前必做预验证） | 基于附录 A.5.1 复现脚本扩展至 10+ 代表性 `STy`（标量、视图、带 `drop` 钩子 `struct`/`enum`、无约束 `param`、`alias0`/`alias1`、`T ! E`、`arena []T`、`gc(weak)? T`、`Vec<T>`），实测结果写入 A1 计划 | ① 交付**“15 槽 × 开类型极性合同与编译器实测对账表”**，对不一致格（如 `Vec<T>` 的 `isView`）对照规范按 §3.3 分诊定案；<br>② 跑通 `renderJennyType` + 固定夹具声明合成零歧义；<br>③ 实测百格解析/检查耗时，锁定 A1 枚举规模与 `E42` 耗时阈值 |
+| **`A1`：`F1` 分极性三态定理 + 派生向量 + `E42` 门禁**（前置：`df987bba` 独立验收通过 + `A0`） | `formal/Main.lean`、`formal/JennyCore/Predicates.lean`（增 `Pred3`/`Storage5`、`slot3_ground_exact`、`must/may/exact3_slot_subst_sound` 与导出打印）、`formal/tools/audit_axioms.lean`、`formal/vectors/f1_predicates.json`、`compiler/tools/formal_diff.ts`、`compiler/tools/formal_diff.gaps.json`、`compiler/tools/regress.ts`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/formal.md`、`docs/ledger/README.md` | ① 四组新定理通过零非标公理审计，导出输出与入库 JSON 逐字节一致；<br>② 全量 `regress.ts` 含 `E42` 全绿（打印 `compiler_lags` / `formal_lags` 计数），记录提交态实测格数与秒数；<br>③ 3 刀撤回变异（篡改 `predicates.ts`、篡改 `f1_predicates.json`、保留已消解豁免项）`E42` 均精准变红 |
 | **`A2`：`formal_check.ts` 接入 `preflight` / `gates` / `store` 与治理文档收口** | `tools/formal_check.ts`、`tools/preflight.ts`（第 9 项 + `hookPreCommit`）、`tools/orchestrator/{gates,store,state_machine,types,prompts}.ts`、`tools/tests/` 单测、`MEMORY.md` §1、`AGENTS.md` §2、`docs/rules/{spec_change_sop,acceptance_sop}.md`（含 §7 波次出口 `formal_lags` 清零门槛）、`formal/README.md`、旧 `F4`/`F5` 停止标记、`docs/design/tools/agent_orchestrator_design.md` | ① 经真实 CLI 入口与真实壳脚本 `git commit` 实测钩子（协作规范 §4 第 5 条）；<br>② 验证未触及 `formal/` 时 0 秒跳过、`store.ts` 跨重启持久化 `lastPreflightFormal` 在 `ACCEPTING` 快进态零重复构建、缺环境时失败关闭；<br>③ `npm --prefix tools run typecheck` + `tools/tests/` 全绿 |
 
 ### 阶段 B：Wave 2 GC 实战形式化（`B1` 与阶段 A 并行，抢在 `S2.5` 前兑现“先行半步”）
@@ -427,7 +433,7 @@ node tools/formal_check.ts sync                                                 
 
 | 编号 | 问题 | 依据 | 建议 | 处置 |
 | :---: | :--- | :--- | :--- | :--- |
-| **R7**（Major，R2 未完全关闭） | ① **`pred3_subst_sound` 与编译器语义冲突**：该定理要求 `.yes ⇒ ∀σ 为真`、`.no ⇒ ∀σ 为假`；但编译器对无约束 `T` 的开类型回答是**逐槽保守方向不同**的：`needsDrop(T) = "yes"`（过近似，而 `needsDrop(i64)` 为假），`send(T)` / `sync(T)` / `arenaStorable(T)` / 所有权三槽 / 两个 `Strict` 槽 = `"no"`（欠近似，而 `T = i64` 时为真），只有少数槽真正 `deferred`。Lean 若满足该定理，开类型格会普遍输出 `deferred`，与编译器逐格不一致，`E42` 永久变红或豁免表爆量；Lean 若照抄编译器，则该定理不成立。② **§3.1.1 `Vec<T>` 示例 15 槽中 7 槽与编译器实测不符**：`isView`、`send`、`sync`、`nonView`、`nonViewStrict`、`boxable`、`boxableStrict`（见上表）。③ §3.1.1 称所有权三槽“对 `T` 答 `no` 而非 `deferred`”是对的，但未推广到 `send` / `sync` / `needsDrop` 等同类保守回答 | 上表实测；[`predicates.ts:695–760`](../../../compiler/src/verify/predicates.ts#L695)（`StorageKind` / `classifyStorage`） | ① 先为 15 槽逐一登记**开类型语义合同**：`must`（`yes` ⇔ ∀σ 真，`no` ⇔ ∃σ 假）、`may`（`no` ⇔ ∀σ 假，`yes` ⇔ ∃σ 真）、`exact3`（`deferred` ⇔ 随 σ 变化）；合同依据规范条文，与编译器不符的格按 §3.3 分诊，**不默认以编译器为准**；② `pred3_subst_sound` 拆成逐槽定理（`must` 槽证 `.yes ⇒ ∀σ`，`may` 槽证 `.no ⇒ ∀σ`，`exact3` 槽两向都证）；③ 示例改用 A0 实测值，A0 交付物中加入“15 槽 × 开类型”对照表 | |
+| **R7**（Major，R2 未完全关闭） | ① **`pred3_subst_sound` 与编译器语义冲突**：该定理要求 `.yes ⇒ ∀σ 为真`、`.no ⇒ ∀σ 为假`；但编译器对无约束 `T` 的开类型回答是**逐槽保守方向不同**的：`needsDrop(T) = "yes"`（过近似，而 `needsDrop(i64)` 为假），`send(T)` / `sync(T)` / `arenaStorable(T)` / 所有权三槽 / 两个 `Strict` 槽 = `"no"`（欠近似，而 `T = i64` 时为真），只有少数槽真正 `deferred`。Lean 若满足该定理，开类型格会普遍输出 `deferred`，与编译器逐格不一致，`E42` 永久变红或豁免表爆量；Lean 若照抄编译器，则该定理不成立。② **§3.1.1 `Vec<T>` 示例 15 槽中 7 槽与编译器实测不符**：`isView`、`send`、`sync`、`nonView`、`nonViewStrict`、`boxable`、`boxableStrict`（见上表）。③ §3.1.1 称所有权三槽“对 `T` 答 `no` 而非 `deferred`”是对的，但未推广到 `send` / `sync` / `needsDrop` 等同类保守回答 | 上表实测；[`predicates.ts:695–760`](../../../compiler/src/verify/predicates.ts#L695)（`StorageKind` / `classifyStorage`） | ① 先为 15 槽逐一登记**开类型语义合同**：`must`（`yes` ⇔ ∀σ 真，`no` ⇔ ∃σ 假）、`may`（`no` ⇔ ∀σ 假，`yes` ⇔ ∃σ 真）、`exact3`（`deferred` ⇔ 随 σ 变化）；合同依据规范条文，与编译器不符的格按 §3.3 分诊，**不默认以编译器为准**；② `pred3_subst_sound` 拆成逐槽定理（`must` 槽证 `.yes ⇒ ∀σ`，`may` 槽证 `.no ⇒ ∀σ`，`exact3` 槽两向都证）；③ 示例改用 A0 实测值，A0 交付物中加入“15 槽 × 开类型”对照表 | **已修订**：① 在 §3.1.1 新增 **15 槽开类型极性合同表**（`must` 8 槽、`may` 1 槽、`exact3` 6 槽，依据规范职责定极性，点明 `Vec<T>` 的 `isView` 差异归 `A0` 按 §3.3 分诊而非盲从编译器）；② 将定理拆为 `slot3_ground_exact` + `must_slot_subst_sound` / `may_slot_subst_sound` / `exact3_slot_subst_sound`；③ §3.1.1 JSON 示例改用 A.5.1 已实测一致的 `heap T`，并将“15 槽 × 开类型对账表”列为 `A0` 首要交付物 |
 
 
 #### A.5.1 R7 复现脚本与完整输出（供 `A0` 直接扩展）
@@ -479,5 +485,6 @@ Vec<i64>       {"isView":"no","treeOnly":"no","domainBound":"no","arenaStorable"
 | 2026-11-27 | `a18ab0ab` | 追加附录 A：claude-code 独立评审意见（Major 7 条、Minor 11 条与修订路径；正文未改动） |
 | 2026-11-27 | `1492a7da` | `v2` 修订：逐条落实附录 A 全部 7 条 Major（M1–M7）与 11 条 Minor（N1–N11）并回填处置列：向量改定位为“派生预言机”、增 §3.3 三向分诊协议与双向棘轮豁免表 `formal_diff.gaps.json`、对齐 `predicates.ts` 三态/布尔双签名与桥接可信基说明、增前置探针 `A0`、取消 Python 依赖统一纯 Node 驱动 `X1`–`X6`、`ACCEPTING` 复用 `PREFLIGHT` 报告、重构 `GcCycleAudit.lean` 非同义反复异构图定理、补拍板项 **Q6/Q7** 与任务日志 |
 | 2026-11-27 | `78ab9688` | 追加附录 A.4：claude-code 对 `v2` 定点复核（M4 未关闭，新增 R1–R6；其余评审项确认关闭，不阻塞 Q1–Q7 拍板） |
-| 2026-11-27 | `v3` 收口 | 逐条落实附录 A.4 复核项 R1–R6 并回填处置列：13 项谓词统一三态（含 `strictParams` 共 15 槽）+ Lean 结构化符号求值 `Pred3`/`Storage5` 及已证健全性定理 `pred3_subst_sound`（彻底关闭 M4/R1/R2）；增 `acceptance_sop` §7 波次出口 `formal_lags` 清零门禁（R3）；增 `df987bba` 独立验收前置（R4）；补 `store.ts` 持久化 `lastPreflightFormal` 通道（R5）；改为 A 线与 `B1` 并行推进（R6） |
-| 2026-11-27 | 复核 | 追加附录 A.5：claude-code 对 `v3` 定点复核（附 A.5.1 复现脚本与实测输出；R1、R3–R6 关闭；R2 方向正确但定理形式与编译器逐槽保守语义冲突、`Vec<T>` 示例 7 槽不符，合并为 R7；不阻塞 Q1–Q7 拍板） |
+| 2026-11-27 | `3944ad29` | `v3` 收口：逐条落实附录 A.4 复核项 R1–R6 并回填处置列（15 槽三态、波次出口 `formal_lags` 门禁、`df987bba` 独立验收前置、`store.ts` 持久化复用、A 线与 `B1` 并行） |
+| 2026-11-27 | `4eff98c5` | 追加附录 A.5（含 A.5.1 15 槽开类型实测复现脚本）：claude-code 对 `v3` 定点复核（R1、R3–R6 关闭；合并提出 R7，不阻塞 Q1–Q7 拍板） |
+| 2026-11-27 | `v4` 收口 | 落实附录 A.5 复核项 R7 并回填处置列：在 §3.1.1 建立 15 槽开类型极性合同表（`must` 8 槽 / `may` 1 槽 / `exact3` 6 槽，点明 `Vec<T>` 差异走 §3.3 分诊），将健全性定理按极性拆为 `must/may/exact3_slot_subst_sound`，示例改用 A.5.1 实测一致的 `heap T`，将“15 槽 × 开类型对账表”纳入 `A0` 交付物 |
