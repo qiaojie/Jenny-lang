@@ -129,3 +129,13 @@
 - **说明：** 好的
 - **拍板人与时间：** human，2026-11-27 20:58:39 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261127-wave1-tail-mines/decisions/T-20261127-wave1-tail-mines_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-27）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【D304 所有权部分·语料与变异】Q1 扩单改了 ownership_checker，要补 spec_corpus 正反例：p1 `out = m`（E0203）、p2 块尾流出 m（E0202）、p3 `out = m[0..2]`（E0203）、`if s.get_opt() is some(m) { out = m }`（E0203）、整变量覆写 `m = m[0..1]`（E0202），以及同层先声明 m 再 `v = m` 的正例；另补 1 刀撤回变异：撤回 checkBind / checkAssign 的 bind: 盖戳，p1 / p2 / p3 应回到零诊断。
+- 【D304 矩阵 1 补维度】复制途径加一列：新铸守卫不经中间绑定，直接进构造式或元组，如 `val w: W = W { f: s.get()? }`、`(s.get()?, 1)`；每格都要测“随后 drop a”。验收线已在基线实测：`W { f: s.get()? }` 之后 drop a 再读 `w.f[0]`，检查零诊断、run 通过，与 FC-3“同函数 drop a 仍报 E0202”不符（next/04 §4.2 明文要求派生借用存活期间禁 drop）。如果补洞落点就在 arenaDomainLockOfExpr，且满足 SOP §4.3 四项门槛，可以顺带补上并写进 impact-predict；否则用 ledger_seq 领号登记台账，写进“不改什么”，不得默认略过。同时确认 jrt 走右值路径时守卫是移入而非复制，修法 (a) 不会让 KR 或侧表提前释放。
+- 【D299 入口分类口径】resolveCalleeFnValue 的 nullable_fn 必须明确覆盖 `TypeNullable(TypeRef(heap/gc/…, TypeFn))`，即 `heap? fn` 的实际 AST 形状，不只是 `TypeNullable(TypeFn)`。callable 一类的 TypeRef 构造子集合不得窄于现行 fnTypeOfBinding（现行剥掉任意 TypeRef）：设计卡写的 {heap, gc, borrow} 以外的构造子（如 shared 等）包着 fn 时，要么保持 callable，要么归入 other，不得归入 not_callable 而新增 E0345；否则就是扩大报错范围，须另行请用户拍板。
+- 【D299/D305 语料与预测】p4 两种写法（语句位调非函数字段 `h.x(4)`、调非函数下标 `a[0](4)`）各补一条 E0345 反例；impact-predict 说明里补一句：not_callable 新增的 E0345 只来自基线崩溃格或值位已报 E0345 的格；PREFLIGHT 时若 impact_scan 出现别的新增 E0345，按预测外影响停单。
+- 【D306】FC-8 的复位边界要落成矩阵 3 的格子：至少补“丢弃位 if 的条件内含异型 if 值位”和“丢弃位 match 的守卫或被测值内含异型壳”两种嵌套值位反例，应仍报 E0345，以证明 discarded 进入值位子表达式时确实复位为 false。
