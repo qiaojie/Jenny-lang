@@ -292,3 +292,19 @@ fn bad(k: i64) -> i64 {
 - **选择：** A（Send it back to the implementer for one more round to fix S1, S2 and C1 together (recommended)）；动作：resume（→ IMPLEMENTING）
 - **拍板人与时间：** human，2026-11-27 13:24:20 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q3.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **返工 2 提交（Q3 = A）：** `b13d56a8`（来源感知格 `FlexMask` + 壳与容器失败关闭 + 12 条单分支反例 `E0345-N370`～`N381` + `regression_catalog.md`）及本轮返工文档提交
+- **返工内容（全部根本解决，先写一页结构说明后编码，未重复登记 `D304` / `D305`）：**
+  1. **S2 根治（来源感知兜底格）：** 在 `compat.ts`（第 3 层，零上行边）定义 `FlexMask`（`flexInt` / `flexFloat` / `fixed` / `tuple` / `array`）与对称合并 `joinFlexFallbackTy`，在 `synth.ts` 提供 `resolveExprTypeFlex` 同步产出类型与递归来源掩码（`resolveExprType` 为单行薄包装）；`flexFloat` 绝不与 `fixed` 整型合并，从根上杜绝已定型 `i64` 分量被静默并入 `f64`，并以同一机制吸收 F1/F2 取代 `instantiateSig` 3b 原有的冗余 `argLitOnly` 双轮。
+  2. **S1 根治（壳与容器兼容闭合）：** 收紧 `literals.ts` `literalCompatCo` 中 `float` 仅兼容数值标量；`checkShellRules` 非 unified 路径在有明确期望时对值臂改走 `checkNode`，`checkLitContainer` 对容器元素在有明确目标时改走 `checkNode`，关闭比较位异族字面量/复合臂/容器臂逃检（含 `a == [1, 2]`、`t == (1, true)` 与 S2 纵深防线）。
+  3. **C1 根治（兜底失败归责）：** `checkLitContainer` 与 `checkShellRules` 在元素/臂各自可定型但合并失败时直接报 `E0345`，彻底消除异族数组比较的 `TyCoverageError` 崩溃。
+  4. **单分支反例补齐：** 新增 12 条单分支反例 `E0345-N370`～`N381` 覆盖 H10、H11（含反序）、H12 及孪生/复合臂形态。
+- **实测验证（提交态 `b13d56a8`）：**
+  - `cd compiler && node tools/regress.ts`：**41 / 41 通过**（E16 2461 条 run 2432/2432；E19 `tsc` 0 错；E23/E24 健全性缺陷 0/0；E28 3340 格 0 异常；E34 2545 单元 0 capability 跳过；E36 7046 单元 622,925 次求值 0 冲突；E37 15/15；E39 73/73）；`--catalog` **309 / 309 一致**。
+  - H10（5 支）、H11（3 支）、H12（2 支）全部单报 `E0345`；H06（12 支）与 H07 全部 `accepted []`；6 刀撤回变异 `Q3-M1`～`Q3-M6` 全部验证有效。
+- **详细记录：** 见任务日志 [`docs/log/tasks/T-20261126-g41-literal-natural-type.md`](../log/tasks/T-20261126-g41-literal-natural-type.md) §6。

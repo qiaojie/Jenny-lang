@@ -498,6 +498,51 @@
 
 ---
 
+## 返工轮 2 结构说明与记录（Q3 = A：根治 S1、S2、C1）
+
+### 6.1 一页结构说明（先设计后编码，回应 Q3 选 A 必核三问）
+
+针对复核轮 2 暴露的 S1（`if` 异族字面量臂在比较操作数里逃过校验）、S2（`joinLitFallbackTy` 按类型名把已定型 `i64` 元组分量静默并成 `f64`）与 C1（异族数组字面量兜底失败后无人报错致 `TyCoverageError`），本轮将“兜底合并”升级为**来源感知的代数格**，并收口全部失败关闭归责点：
+
+1. **兜底合并的输入（`FlexType = { ty: TypeExpr; mask: FlexMask }`，落位 `compat.ts` 第 3 层，零上行边）**：
+   - 取消仅凭 `TypeExpr` 名字猜测来源的做法，改为 `resolveExprTypeFlex(dc, e, env, opts): FlexType | null` 在一次遍历里同步产出类型与递归来源掩码 `FlexMask`（`resolveExprType` 退化为 `resolveExprTypeFlex(...)?.ty ?? null` 单行薄包装，不增平行状态表、不增 AST 字段）：
+     - `"flexInt"`：整棵子表达式由无约束整数字面量决定（标量整数字面量、直接一元 `-`、全无约束整数算术 `+ - * / %`、全 `flexInt` 臂的 `if`/`match`），按 `core/01 §1.1` 第 4 条可适配任意整型或浮点型；
+     - `"flexFloat"`：整棵子表达式由无约束浮点字面量决定（标量浮点字面量、直接一元 `-`、含 `flexFloat` 的无约束算术/分支），只可适配浮点型（`f32` / `f64`），**绝不**适配任何整型；
+     - `"fixed"`：所有经 `synth` 得出的已定型表达式（变量 `x: i64`、调用、构造、字段/下标）、`bool`/`char`/`string` 字面量、按 `hint` 已定向的字面量、以及按位运算结果；
+     - `{ kind: "tuple", items: FlexMask[] }` / `{ kind: "array", elem: FlexMask }`：逐分量 / 逐元素保留每个子位的精确来源（如 `(x, 1)` 产出 `((i64, i64), tuple ["fixed", "flexInt"])`，`(2.5, 2)` 产出 `((f64, i64), tuple ["flexFloat", "flexInt"])`）。
+2. **来源感知对称合并规则（`joinFlexFallbackTy(dc, a, b): FlexType | null`，严格交换律、结合律）**：
+   - `flexInt` + 另一侧为数值标量（`INT_RANGES` 或 `FLOATS`）→ 取另一侧类型与掩码（`flexInt + flexFloat(f64) → (f64, flexFloat)` 守住 F1；`flexInt + fixed(u8) → (u8, fixed)` 统一吸收 F2 并取代 `instantiateSig` 的冗余 `argLitOnly` 双轮；`flexInt + fixed(bool/literal/struct) → null`）；
+   - `flexFloat` + 另一侧为浮点标量（`FLOATS`）→ 取另一侧类型与掩码；**`flexFloat` + `fixed(i64)` → `null`**（从根上消灭 S2，绝不把已定型 `i64` 并入 `f64`）；
+   - 同长 `TypeTuple` / 同长 `TypeArray`：逐分量 / 逐元素递归调用 `joinFlexFallbackTy`，任一位返回 `null` 则整体返回 `null`；
+   - 双侧均 `"fixed"` 或其余名义/引用/可空类型：仅走 `joinCompatTy`（常规无损拓宽）。
+   - 全部 5 处兜底合并消费点（`check.ts` `resolveBinaryOperands`、`synth.ts` `resolveExprTypeInner` [壳 Pass 2 / `BinaryExpr` / `ArrayLitExpr` Pass 2 / `..`]、`check.ts` `ForStmt`、`operators.ts` `instantiateSig` 3b、`synth.ts` `inferCtorFieldArg`）统一消费 `FlexType` 与 `joinFlexFallbackTy`。
+3. **兜底失败时的明确报错归责（失败关闭契约，根治 S1 + S2 报错 + C1）**：
+   - **叶子字面量（关闭 S1 与浮点→非数值孪生洞）**：`literals.ts:193` `literalCompatCo` 将 `case "float"` 从无条件 `OK` 收紧为 `yes(isInt || isFloat)`（浮点进整型仍报 `E0313`，进 `bool`/`char`/`str`/`String`/结构体报 `E0345`）；`check.ts` `checkRulesAt` 的 `LiteralExpr`（含 `int`/`float`）与 `UnaryExpr(-N)` 统一在 `expected !== null && !literalCompat(dc, expected, fam)` 时报 `E0345`（同 span 去重）。
+   - **控制流壳（关闭 S1 全臂形态 + S2 `if` 分支报错）**：`checkShellRules` 在 `!unified` 时分两类闭合——① 若有非空非 `OPAQUE` 非 `void` 的 `armWant`（如比较操作数传下来的 `bool`），对值臂改走 `checkNode(dc, armExpr, armWant, useEnv, ...)` 同步校验臂兼容（覆盖 `1`、`1 + 2`、`(1, 2)` 等全部臂形态）；② 若 `expected === null` 且 `if`/`match` 全部非发散臂均为值表达式但 `resolveExprTypeFlex(..., allowFallback: true) === null`，逐臂检查：若每臂均可独立定型则说明臂间类型不兼容（如 `if c { (x, 1) } else { (2.5, 2) }`、`(if c { 1 } else { true }) == (if c { 1 } else { true })`），由 `checkShellRules` 在壳上直接报 **`E0345`**；若有臂自身定不出（如 `null` / `[]`），下推 `null` 由子叶报 `E0312`。
+   - **数组与元组容器（关闭 C1 + S2 数组报错）**：`checkLitContainer` 在三类失败点闭合——① 非空 `ArrayLitExpr` 当 `eff === null` 时，若所有元素各自经 `resolveExprTypeFlex(..., allowFallback: true)` 均有解，说明元素间类型不兼容（如 `[1, true]`、`[(1, 2.5), (true, 1)]`、`[(x, 1), (2.5, 2)]`），由 `checkLitContainer` 在首个冲突元素上报 **`E0345`**（不再无报错留空 `e.ty` 触发 `TyCoverageError`）；若有元素自身定不出（如 `[null]`、`[[]]`），下推 `null` 由子叶报 `E0312`；② 当 `expected !== null && expected !== OPAQUE && eff !== null && !shaped` 且 `!compat(dc, expected, eff)` 时报 `E0345`；③ 元素存在非空非 `OPAQUE` 目标 `w` 时改走 `checkNode(dc, it, w, env, ...)`，既关闭 `a == [1, 2]`（`a: [2]bool`）与 `t == (1, true)`（`t: (bool, bool)`），又为 S2 提供第二层防线。
+
+### 6.2 做了什么、先红后绿与提交态实测（提交 `b13d56a8`）
+
+- **修法性质：** 全部为**根本解决**（零临时补丁、零新增状态表、零新增上行边），用单一的来源感知格 `FlexMask` + `joinFlexFallbackTy` 同时根治 S2、保持 F1 并取代 `instantiateSig` 3b 原有的冗余 `argLitOnly` 双轮；用 `checkShellRules` / `checkLitContainer` 的 `checkNode` 与合并失败报错根治 S1 与 C1。
+- **G2 先红后绿（实施前实测）：** 12 条新增单分支反例 [`E0345-N370`～`N381`](../../../compiler/tests/spec_corpus/E0345/) 在实施前 **0 / 12 通过**（S1 `N370..N373, N375` 零诊断漏放、`N374` 错报 `E0313`；S2 `N376..N379` 零诊断漏放；C1 `N380..N381` 抛 `TyCoverageError` 崩溃）。
+- **提交态全量验证（`b13d56a8`）：**
+  - `cd compiler && node tools/regress.ts`：**41 / 41 项通过**（耗时 124.1s；E1–E3/E26 零漂移；**E16 2461 条 run 2432/2432 通过**、gap 25、known 4，125/125 码；E19 `tsc` 0 错；E20 99 passed；E23 接受干净 492 / 未验证 196 / **健全性缺陷 0/0**；E24 **健全性缺陷 0/0**；E28 3340 格 0 异常；E34 2545 单元 0 capability 跳过；E36 7046 单元 622,925 次求值 **0 冲突**；E37 15/15；E39 73/73；E40 0 绕过；E41 74/74）。
+  - `node tools/regress.ts --catalog`：出处 **309** 个 ID，清单 **309** 个 ID，**一致**。
+  - 验收留出探针复跑：**H10（`s1a`–`s1e`）、H11（`s2a`–`s2c`）、H12（`c1a`–`c1b`）全部单报 `E0345_TYPE_MISMATCH`**（零崩溃、零放行）；**H06（12 支）与 H07 全部 `accepted []`**；额外对抗 `a == [1, 2]`（`[2]bool`）、`t == (1, true)`、`if c { (1, 2) } else { true } == true`、`if c { -1 } else { true } == true`、`[[(x, 1)], [(2.5, 2)]][0][0].p0`、`id2((x, 1), (2.5, 2))` / 反序、`P { a: (x, 1), b: (2.5, 2) }` / 反序全部拒绝。
+
+### 6.3 Q3 撤回变异（导出副本逐刀单独验证）
+
+| 变异 | 撤回内容 | 实测转红结果 |
+| :-: | :--- | :--- |
+| **Q3-M1** | `check.ts` `checkShellRules` 禁掉非 unified 路径 `checkNode` | `E0345-N370`/`N371`/`N372`/`N373`/`N375` 共 5 条全红（缺 `E0345`，零诊断放行） |
+| **Q3-M2** | `literals.ts` `literalCompatCo` 浮点恢复无条件 `OK` | `E0345-N374` 红（缺 `E0345`、多 `E0313`） |
+| **Q3-M3** | 撤回 S2 两层防线（`compat.ts` `joinFlexFallbackTy` 放行 `fixed i64 + flexFloat → f64` + `checkLitContainer` 退回 `checkRules`） | 仅撤回第 1 层时第 2 层 `checkNode` 仍拦住 `i64` 进 `f64` 报 `E0345`（双层纵深）；两层同撤时 `E0345-N376`/`N377` 零诊断放行转红 |
+| **Q3-M4** | `check.ts` `checkShellRules` 禁掉 `expected === null` 臂不兼容报 `E0345` | `E0345-N378`/`N379` 转红（缺 `E0345`、多 `E0348`） |
+| **Q3-M5** | `check.ts` `checkLitContainer` 禁掉 `eff === null` 元素不兼容报 `E0345` | `E0345-N380`/`N381` 转红（抛 `TyCoverageError` 内部错误） |
+| **Q3-M6** | `compat.ts` `joinFlexFallbackTy` 禁掉 `flexInt` 适配 `INT_RANGES`（F2） | `E0312-P12` 红（多 `E0345`） |
+
+---
+
 ## 需留意事项（告知）
 
 1. **`impact_scan` 补录 1 支历史探针 `docs/tests/2026-11-17_p29_probes/cases/d03_methods.jn`**：该探针仅含 `fn f() -> bool { return (1, 2).eq((1, 2)) }`，基线因方法接收者 `bt0` 只认裸标量而报 `E0348`；本单按设计卡 §2.2 #5 将方法接收者统一收口到 `resolveExprType` 后按目标规则接受。第 0 步扫描全仓仅按 `E0312` / `TyCoverageError` 过滤未预先命中该 `E0348` 文件，实施期已补录入 `impact-predict` `expected_new_accept` 并在此单列告知。
