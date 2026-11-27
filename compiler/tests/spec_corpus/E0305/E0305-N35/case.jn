@@ -1,0 +1,9 @@
+// case: E0305-N35
+// spec: next/00 §1.7.1 第 3 条、台账 D232（设计卡 FC-2 配对 .jni 查表）：配对 .jni 声明 pub struct N<T> { pub x: T? } 在 .jn 中实例化为 N<handle S> 报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+// exec: skip 报 E0305 的反例，不执行
+
+module case
+pub fn bad(n: N<handle S>) -> i64 { return 0 }

@@ -155,7 +155,7 @@ export const FIX = {
   [E0211]: "所有权转移须显式标注 own；复合赋值 op= 的关联 @operator(op) 接收者须为只读 self。",
   [E0301]: "弱柄 handle T 已内建 null（idx = u32::MAX），去掉 ?：写 handle T；可空主柄写 handle(own)? T。",
   [E0304]: "引用构造器不能源码直接嵌套，直接内层也不能是 T?：想要二级指针或可空值写命名字段包装（如 struct Cell { inner: heap T }）；可空指针写 heap? T。",
-  [E0305]: "该泛型实参让被实例化类型出现引用构造器直接嵌套或直接内层为 T?；换用命名字段包装类型。",
+  [E0305]: "该泛型实参让被实例化类型出现引用构造器直接嵌套、直接内层为 T?，或外层 `?` 撞上禁止外层可空的类型（borrow / 弱柄 handle / arena / gc(weak) / 裸 dyn）；换用命名字段包装、去掉外层 `?` 或改用 heap? dyn / handle(own)?。",
   [E0306]: "p 已是 heap T，直接写 own p 即可，不必再包 new heap。",
   [E0307]: "new 只接受可构造头；weak/borrow/raw 请从已有引用派生，不能用 new。",
   [E0308]: "new(...) 选项按类型头白名单：当前只有 shared 头接受 level: u16（next/02 §6.4）；其他头删去选项括号。",

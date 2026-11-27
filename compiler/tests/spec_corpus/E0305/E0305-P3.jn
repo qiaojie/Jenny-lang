@@ -1,0 +1,56 @@
+// case: E0305-P3
+// spec: next/00 §1.7.1、next/01 §4.1 第 4 条（台账 D127 + D232 正例对照）：合法 T?（i64/String/handle(own)/heap dyn/i64?）、泛型元组（P-29 交叉）、自引用泛型结构体 List<T> 与多态递归均不误报不死循环
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型正例与自引用/多态递归，入口为 main_check()
+
+struct S { id: i64 }
+trait Sh { fn show(self) -> i64 }
+struct N<T> { x: T? }
+struct W<T> { v: T }
+struct List<T: NonView> {
+  v: T,
+  next: heap? List<T>,
+}
+
+fn opt_body<T>(own x: T) -> i64 {
+  val y: T? = null
+  return 1
+}
+
+fn mk_tup<T>(own x: T) -> (T, i64) {
+  return (own x, 10)
+}
+
+fn poly_rec<T>(n: i64, own x: T) -> i64 {
+  if n <= 0 { return 0 }
+  val w: W<T> = W<T> { v: own x }
+  return 1 + poly_rec<W<T>>(n - 1, own w)
+}
+
+fn sig_ok(
+  a: N<i64>,
+  b: N<String>,
+  c: N<handle(own) S>,
+  d: N<heap dyn Sh>,
+  e: N<i64?>,
+  xs: List<i64>
+) -> i64 {
+  return xs.v
+}
+
+fn main_check() -> i64 {
+  val a: i64 = opt_body<i64>(5)
+  val b: i64 = opt_body<String>("ok")
+  val t: (i64, i64) = mk_tup(7)
+  val r: i64 = poly_rec<i64>(2, 1)
+  val xs: List<i64> = List<i64> { v: 3, next: null }
+  assert(a == 1)
+  assert(b == 1)
+  assert(t.p0 == 7)
+  assert(t.p1 == 10)
+  assert(r == 2)
+  assert(xs.v == 3)
+  return a + b + t.p0 + t.p1 + r + xs.v
+}

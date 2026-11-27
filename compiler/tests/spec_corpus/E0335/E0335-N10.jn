@@ -1,0 +1,17 @@
+// case: E0335-N10
+// spec: next/01 §4.1 第 4 条、next/05 §5.3（台账 D127）：泛型函数体内闭包体中的 handle(own) T 以 TreeOnly 类型 G 实例化报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct G { g: borrow S }
+fn mkh<T: Boxable>(own x: T) -> i64 {
+  val c: fn(own T) -> i64 = fn(own y: T) -> i64 {
+    val h: handle(own) T = new handle own y
+    return 0
+  }
+  return c(own x)
+}
+@safe("test")
+fn f(own g: G) -> i64 { return mkh(own g) }

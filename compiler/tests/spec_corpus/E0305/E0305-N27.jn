@@ -1,0 +1,15 @@
+// case: E0305-N27
+// spec: next/01 §4.1 第 4 条（台账 D127 + D232）：impl 泛型方法体中的 val y: T? = null 以 dyn Sh 实例化报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+
+trait Sh { fn show(self) -> i64 }
+struct C { k: i64 }
+impl C {
+  fn bad<T>(self) -> i64 {
+    val y: T? = null
+    return 0
+  }
+}
+fn f(c: C) -> i64 { return c.bad<dyn Sh>() }

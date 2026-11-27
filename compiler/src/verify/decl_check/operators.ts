@@ -6,9 +6,8 @@ import { expandTypeParamConstraints, type ResolvedTraitBound } from "../bound_al
 import { uniqueMoveType } from "../predicates.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOperator } from "../../sema/builtin_index.ts";
-import { E0345, E0515, E0305, E0112, E0317 } from "./codes.ts";
+import { E0345, E0515, E0112, E0317 } from "./codes.ts";
 import {
-  nestedRefAfterSubst,
   recvKeyOf,
   substTypeParams,
   substSelf,
@@ -204,7 +203,6 @@ export const instantiateSig = (dc: DeclCheckCtx,
     const exp = expandTypeParamConstraints(tp, dc.in.idx.boundAliasCtx);
     if (exp.traits.length > 0) boundsMap.set(tp.name, exp.traits);
   }
-  const failedBoxableParams = new Set<string>();
   for (let i = 0; i < typeParams.length; i++) {
     const a = out[i];
     if (a === undefined || a.kind === "TypeConstArg") continue;
@@ -216,24 +214,9 @@ export const instantiateSig = (dc: DeclCheckCtx,
     }
     for (const tr of boundsMap.get(typeParams[i]!.name) ?? []) {
       if (!satisfiesTrait(dc, aE, tr.key, dc.state.ctx.typeParams)) {
-        if (tr.key === "Boxable") failedBoxableParams.add(typeParams[i]!.name);
         const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
         diag(dc, E0515, `\`${label}\` 的泛型实参 \`${showType(dc, aE)}\` 不满足形参 \`${typeParams[i]!.name}: ${tr.displayName}\` 约束${srcNote}`, span);
       }
-    }
-  }
-  // 台账 D88 + P-33：函数 / 方法的类型实参（显式给出的与推断出的）代入形参 / 返回类型后同样查引用构造器直接嵌套与可空 guard（E0305）；
-  // 已由 Boxable 约束在上面报过 E0515 的形参不再叠报 E0305
-  {
-    const substMap = new Map<string, TypeExpr>();
-    typeParams.forEach((tp, i) => {
-      const a = out[i];
-      if (a !== undefined && a.kind !== "TypeConstArg" && !failedBoxableParams.has(tp.name)) {
-        substMap.set(tp.name, expandTypeAlias(dc, a) ?? a);
-      }
-    });
-    if (substMap.size > 0 && [...paramPats, retPat].some((pt) => pt !== null && pt !== undefined && nestedRefAfterSubst(pt, substMap))) {
-        diag(dc, E0305, `\`${label}\` 的类型实参代入后出现引用构造器直接嵌套或可空 guard（实例化点）`, span);
     }
   }
   effect(() => { dc.ledger.instUndet = out.map((a) => a === undefined); });

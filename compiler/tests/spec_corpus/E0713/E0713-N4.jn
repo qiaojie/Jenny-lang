@@ -1,0 +1,10 @@
+// case: E0713-N4
+// spec: next/01 §4.1 第 4 条、next/02 §7.2（台账 D127）：vNext 下泛型结构体字段 ThreadLocal<T> 代入 DomainBound 类型 handle S 报 E0713
+// expect: E0713
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct S { id: i64 }
+struct W<T> { tl: ThreadLocal<T> }
+fn f(x: W<handle S>) -> i64 { return 0 }

@@ -1,0 +1,22 @@
+// case: E0340-P5
+// spec: next/01 §2.2 第 1 条（第 0 步核对补充正例）：泛型体内 sizeof<T>() 与 alignof<T>() 以定长类型 i64 / S 实例化合法
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型 sizeof/alignof 正例，入口为 main_check()
+
+struct S { a: i64, b: i64 }
+fn sz<T>() -> usize { return sizeof<T>() }
+fn al<T>() -> usize { return alignof<T>() }
+
+fn main_check() -> usize {
+  val s1: usize = sz<i64>()
+  val a1: usize = al<i64>()
+  val s2: usize = sz<S>()
+  val a2: usize = al<S>()
+  assert(s1 == 8)
+  assert(a1 == 8)
+  assert(s2 == 16)
+  assert(a2 == 8)
+  return s1 + a1 + s2 + a2
+}
