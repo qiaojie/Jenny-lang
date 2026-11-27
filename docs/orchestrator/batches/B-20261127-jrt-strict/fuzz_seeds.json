@@ -1,7 +1,10 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261127-jrt-strict",
-  "seed_range": [114320000, 114321000],
+  "seed_range": [
+    114320000,
+    114321000
+  ],
   "allocations": [
     {
       "seed": 114320000,
@@ -20,6 +23,12 @@
       "task_id": "T-20261127-jrt-strict-eq-binop",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-28T02:02:00+09:00"
+    },
+    {
+      "seed": 114320003,
+      "task_id": "T-20261127-jrt-strict-eq-binop",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-27T17:21:30.928Z"
     }
   ]
 }
