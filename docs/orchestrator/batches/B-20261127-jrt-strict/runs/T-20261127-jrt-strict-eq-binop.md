@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-jrt-strict-eq-binop.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-jrt-strict
-- 工作分支：orch/T-20261127-jrt-strict-eq-binop；最新提交：e373e6c7
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h17m（Agent 1h17m + 测试 0s）；消耗：agy 1.25M · claude 5.23M ($3.27)
+- 工作分支：orch/T-20261127-jrt-strict-eq-binop；最新提交：e06e92b1
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h20m（Agent 1h17m + 测试 3m7s）；消耗：agy 1.25M · claude 5.23M ($3.27)
 
 ## 状态迁移
 
@@ -20,10 +20,11 @@
 | 2026-11-28 01:42:28 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 7e1ca91f 并推送 |
 | 2026-11-28 01:44:26 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-28 02:12:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 85dc3549 |
+| 2026-11-28 02:15:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-jrt-strict-eq-binop |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 41/41；catalog 一致
 
 ## 任务告知与需留意事项
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
+| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261127-jrt-strict-eq-binop | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 says out-of-scope exi | 低 | 已处理 | [issues/T-20261127-jrt-strict-eq-binop.md](issues/T-20261127-jrt-strict-eq-binop.md) | — |
-| P02 | T-20261127-jrt-strict-eq-binop | The B2a design card is sound for expression-level eq/binop, ：B2a (T-20261127-jrt | 低 | 待处理 | [issues/T-20261127-jrt-strict-eq-binop.md](issues/T-20261127-jrt-strict-eq-binop.md) | — |
+| P02 | T-20261127-jrt-strict-eq-binop | The B2a design card is sound for expression-level eq/binop, ：B2a (T-20261127-jrt | 低 | 已处理 | [issues/T-20261127-jrt-strict-eq-binop.md](issues/T-20261127-jrt-strict-eq-binop.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -110,6 +110,12 @@
 - **做了什么**：已完成 B2a 全部实现与自检：参考执行运行时彻底去掉了比较、算术、全序比较和标量内建里的跨族静默强转，任何跨族或跨具名类型操作都会直接报类型混淆；同时按拍板方案一并修好了字面量模式漏检与向下转型浮点匹配，补进了 80 格控制流壳类型矩阵和 18 条规范语料。全套 41 项回归、类型检查、预检、全仓影响面扫描、3 组新种子 3000 次模糊测试以及 4 项撤回变异全部通过，已提交等待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m47s · 测试耗时 0s · Token 262.3k（in 177.7k / out 84.6k / think 20.0k / cache 10.66M） · 3 轮
 - **相关产出**：提交 `85dc3549` · [docs/log/tasks/T-20261127-jrt-strict-eq-binop.md](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [docs/handoff/T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
+
+#### 步骤 7：主控预检与全量回归（2026-11-28 02:15:24 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261127-jrt-strict-eq-binop。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m7s
+- **相关产出**：提交 `e06e92b1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -117,8 +123,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-jrt-strict-eq-binop · jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h17m（Agent 1h17m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h20m（Agent 1h17m + 测试 3m7s）
 - **累计 Token 与费用**：agy 1.25M · claude 5.23M ($3.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [详细流水](runs/T-20261127-jrt-strict-eq-binop.md)
 - **需你留意的任务事项（共 5 项）**：
