@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-wave1-tail-mines.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-wave1-tail-mines
-- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：d955a523
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 22m11s（Agent 22m11s + 测试 0s）；消耗：agy 522.7k · claude 1.41M ($1.29)
+- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：140bd9e5
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 50m1s（Agent 50m1s + 测试 0s）；消耗：agy 942.3k · claude 1.41M ($1.29)
 
 ## 状态迁移
 
@@ -18,7 +18,16 @@
 | 2026-11-27 20:58:39 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；好的 |
 | 2026-11-27 21:02:44 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 4a25416d 并推送 |
 | 2026-11-27 21:05:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-27 21:33:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d7ba7e24 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- Q1 选 A 扩单同修 ownership_checker Arena 局部守卫跨块逃逸 UAF（p1/p2/p3 及 if is 模式绑定）与第 0 步核对补充 #2 的直入构造式/元组域锁（W { f: s.get()? }; drop a / (s.get()?, 1); drop a），patch_census 因此在 ownership_checker.ts 净增 S +2（全仓 R 净减 -2）。
+- D299 按 Q1 选 A 确认对未窄化可空函数值与非函数值调用统一报 E0345，本单不改规范；core/01 §1.4 第 1 条与 next/08 E0345 卡片正文留待后续常规规范维护补写“调用位置”字样。
+- 按实施 SOP §4.3 连带修复语句位非函数调用（h.x(4) / a[0](4)）在基线抛 TyCoverageError 崩溃的问题（p4），收口后统一报 E0345；另通过 sig === null 守卫避免误伤 @builtin 蓝图同时含字段与同名方法（如 ArenaSlice.len / SlotBuf.cap）。
+- 既有 D300（元组分量闭包调用 t.p0(...) 报 E0339）按交接单范围未碰，矩阵 2 参照行 5/5 格保持既有结论。
+- D306 显式丢弃位标志下传同时关闭了基线 void 函数体/多行闭包体/循环体尾部的无分号异型 if/match/catch 误报（p5），且保持导出 check 5 参数签名不变。

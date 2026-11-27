@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -97,6 +97,12 @@
 - **做了什么**：这一步只看实施方的修复方案，没有动代码。三组问题的修法各自只落在一处，没有另建一套状态：Arena 守卫复制后被析构两次；函数值调用漏查实参个数、可空函数值没判空就能调用；丢弃位置误报类型错误。上一轮停单你拍板的两件事，即顺带补上所有权检查漏掉的守卫逃逸、未判空调用统一报 E0345，都已写进方案，已经没有要你再定的事项，可以直接开始编码。我抽查时补测到一个漏洞：把守卫直接放进结构体字面量后再释放 Arena，现在检查器一条诊断都不报，和方案里“释放 Arena 仍会报错”的说法对不上。这一条连同补语料、补撤回变异、别新增误报这几点，都写成补充要求交给实施方。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m46s · 测试耗时 0s · Token 1.41M（in 36 / out 13.9k / think 7.6k / cache 1.30M） · $1.29 · 20 轮
 - **相关产出**：提交 `d955a523` · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
+
+#### 步骤 5：编码与自检（2026-11-27 21:33:23 +09:00）
+
+- **做了什么**：三组 Wave 1 尾部基线地雷（D304 Arena 守卫复制与局部来源根逃逸、D305+D299 函数值调用检查收口与语句位崩溃、D306 控制流四壳丢弃位下传）已全部根治并完成自检。导出副本上全量回归 41/41 通过、--catalog 309/309 一致、本批次 fuzz 种子 719674000（3000 轮）零健全性缺陷、impact_scan 默认与 --allow-vnext 预测外变化均为 0、6 刀撤回变异全部转红，preflight 与 docs_audit 均零错误通过，现可进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m50s · 测试耗时 0s · Token 419.6k（in 303.4k / out 116.2k / think 29.3k / cache 16.61M） · 3 轮
+- **相关产出**：提交 `d7ba7e24` · [docs/log/tasks/T-20261127-wave1-tail-mines.md](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -104,9 +110,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 22m11s（Agent 22m11s + 测试 0s）
-- **累计 Token 与费用**：agy 522.7k · claude 1.41M ($1.29)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 50m1s（Agent 50m1s + 测试 0s）
+- **累计 Token 与费用**：agy 942.3k · claude 1.41M ($1.29)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - Q1 选 A 扩单同修 ownership_checker Arena 局部守卫跨块逃逸 UAF（p1/p2/p3 及 if is 模式绑定）与第 0 步核对补充 #2 的直入构造式/元组域锁（W { f: s.get()? }; drop a / (s.get()?, 1); drop a），patch_census 因此在 ownership_checker.ts 净增 S +2（全仓 R 净减 -2）。
+  - D299 按 Q1 选 A 确认对未窄化可空函数值与非函数值调用统一报 E0345，本单不改规范；core/01 §1.4 第 1 条与 next/08 E0345 卡片正文留待后续常规规范维护补写“调用位置”字样。
+  - 按实施 SOP §4.3 连带修复语句位非函数调用（h.x(4) / a[0](4)）在基线抛 TyCoverageError 崩溃的问题（p4），收口后统一报 E0345；另通过 sig === null 守卫避免误伤 @builtin 蓝图同时含字段与同名方法（如 ArenaSlice.len / SlotBuf.cap）。
+  - 既有 D300（元组分量闭包调用 t.p0(...) 报 E0339）按交接单范围未碰，矩阵 2 参照行 5/5 格保持既有结论。
+  - D306 显式丢弃位标志下传同时关闭了基线 void 函数体/多行闭包体/循环体尾部的无分号异型 if/match/catch 误报（p5），且保持导出 check 5 参数签名不变。
 <!-- ORCH:END:human_summary -->
