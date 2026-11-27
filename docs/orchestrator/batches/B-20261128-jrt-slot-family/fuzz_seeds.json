@@ -29,6 +29,12 @@
       "task_id": "T-20261128-jrt-slot-family-tags",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-27T19:47:57.313Z"
+    },
+    {
+      "seed": 506477004,
+      "task_id": "T-20261128-jrt-slot-family-tags",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-27T20:54:21.465Z"
     }
   ]
 }
