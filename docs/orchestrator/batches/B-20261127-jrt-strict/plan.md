@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
+| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261127-jrt-strict-eq-binop | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 says out-of-scope exi | 低 | 已处理 | [issues/T-20261127-jrt-strict-eq-binop.md](issues/T-20261127-jrt-strict-eq-binop.md) | — |
+| P02 | T-20261127-jrt-strict-eq-binop | The B2a design card is sound for expression-level eq/binop, ：B2a (T-20261127-jrt | 低 | 待处理 | [issues/T-20261127-jrt-strict-eq-binop.md](issues/T-20261127-jrt-strict-eq-binop.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261127-jrt-strict-eq-binop | 范围变更：The B2a design card is sound for expression-level eq/binop,  | 待拍板 | — | [decisions/T-20261127-jrt-strict-eq-binop_Q1.md](decisions/T-20261127-jrt-strict-eq-binop_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -79,6 +80,12 @@
 - **做了什么**：第 0 步已经把参考执行里整数与浮点、布尔、字符、句柄、Arena 指针等跨族强转与混算的位置全量盘清，并在临时副本里试跑了 41 项回归、全部语料/基准/标准库与 3 组 3000 次模糊测试。实测没有暴露新的检查器漏洞，只查出代码生成和运行时内部 3 处很小的同源缺口（总计不到 30 行），按规则放进本单一起根治，另将扫描顺带看到的 2 个无关旧问题登记成 D307 和 D308。新增的 80 格控制流壳矩阵与 28 条对抗探针已先在基线核对全过，无待裁定事项，设计卡已提交等待独立核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 23m25s · 测试耗时 0s · Token 622.7k（in 520.5k / out 102.3k / think 44.5k / cache 18.59M） · 1 轮
 - **相关产出**：提交 `1b980860` · [docs/log/tasks/T-20261127-jrt-strict-eq-binop.md](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-11-28 01:19:06 +09:00）
+
+- **做了什么**：The plan to make the reference runtime (jrt) stop silently mixing integers with floats or booleans is right in direction, and the integer-literal emission fix in gen.ts holds up in my sampling. But it misses one path: literal patterns in match and if-is also go through eq(). After tightening, perfectly legal code like "match on a float with the literal 1" fails as a type error. I confirmed this with a temporary patch: three legal programs flipped from pass to failure. The probes also showed the checker never checks literal-pattern types at all: matching an i64 against true, a string, 2.5 or a char passes, and so does a u8 against 300. On today's baseline, x == 1 even silently matches the true arm. That is a soundness hole that is not in the ledger. The handoff says to stop when a major checker defect turns up, so you need to decide: fix the checker inside this task (recommended), split it out first, or handle it some other way.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m30s · 测试耗时 0s · Token 2.98M（in 62 / out 26.3k / think 14.2k / cache 2.82M） · $2.10 · 34 轮
+- **相关产出**：[docs/handoff/T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,9 +93,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-jrt-strict-eq-binop · jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 23m25s（Agent 23m25s + 测试 0s）
-- **累计 Token 与费用**：agy 622.7k
+- **结论**：当前等待你拍板（范围变更：The B2a design card is sound for expression-level eq/binop, ）。
+- **总耗时拆解**：总 27m55s（Agent 27m55s + 测试 0s）
+- **累计 Token 与费用**：agy 622.7k · claude 2.98M ($2.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [详细流水](runs/T-20261127-jrt-strict-eq-binop.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 says out-of-scope existing issues found during review should be registered in the ledger and the flow should continue without stopping, but the handoff lists "(b)-class checker defect with a 🔴 Major" as a NEED_HUMAN stop condition. I followed the handoff because it is more specific and stopped, and I asked in human_gate for the ledger entry to be handled by the implementation line, because this read-only review cannot register entries itself.
 <!-- ORCH:END:human_summary -->

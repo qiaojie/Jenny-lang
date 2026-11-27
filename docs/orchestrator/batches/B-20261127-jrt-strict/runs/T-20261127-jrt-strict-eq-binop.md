@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-jrt-strict-eq-binop.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-jrt-strict
-- 工作分支：orch/T-20261127-jrt-strict-eq-binop；最新提交：2f71b4fc
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 23m25s（Agent 23m25s + 测试 0s）；消耗：agy 622.7k
+- 工作分支：orch/T-20261127-jrt-strict-eq-binop；最新提交：3d14db38
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 27m55s（Agent 27m55s + 测试 0s）；消耗：agy 622.7k · claude 2.98M ($2.10)
 
 ## 状态迁移
 
@@ -15,7 +15,12 @@
 | 2026-11-28 00:51:05 +09:00 | PENDING | PREPARE | 依赖已进入 origin/develop，交接单就位 |
 | 2026-11-28 00:51:06 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261127-jrt-strict-eq-binop 与独立 worktree，先做第 0 步 |
 | 2026-11-28 01:14:35 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 1b980860 并推送 |
+| 2026-11-28 01:19:06 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SCOPE_CHANGE）；决策单 docs/orchestrator/batches/B-20261127-jrt-strict/decisions/T-20261127-jrt-strict-eq-binop_Q1.md |
 
 ## 主控实测
 
 （暂无）
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 says out-of-scope existing issues found during review should be registered in the ledger and the flow should continue without stopping, but the handoff lists "(b)-class checker defect with a 🔴 Major" as a NEED_HUMAN stop condition. I followed the handoff because it is more specific and stopped, and I asked in human_gate for the ledger entry to be handled by the implementation line, because this read-only review cannot register entries itself.
