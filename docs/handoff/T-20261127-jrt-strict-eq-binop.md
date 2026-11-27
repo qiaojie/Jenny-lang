@@ -101,3 +101,11 @@ G-41 返工里，S2（已定型 `i64` 静默宽化 `f64`）、S3（`i64` 装 `2.
 
 1. 全部改动提交到 `orch/T-20261127-jrt-strict-eq-binop`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261127-jrt-strict-eq-binop` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：The B2a design card is sound for expression-level eq/binop, ）
+
+- **选择：** A（(Recommended) Fix it in this task: the checker checks literal-pattern type and range against the matched value (wrong family → E0345, float literal in an integer position / out of range → E0313) and records the pattern literal's type; gen.ts pat() only reads that recorded type to emit floats; the implementer adds FC-11, an impact-predict with new rejections, and corpus cases）；动作：resume（→ STEP0_IMPL）
+- **拍板人与时间：** human，2026-11-28 01:22:19 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261127-jrt-strict/decisions/T-20261127-jrt-strict-eq-binop_Q1.md`
