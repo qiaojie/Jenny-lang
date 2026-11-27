@@ -109,6 +109,7 @@
 | [**D311**](#d311) | `jrt.ts` `call()` / `callForType()` 未循环解开多层 `Loc` 链（`[2]dyn Tq` 数组元素外层 `Loc` 指向内层 `dyn` 胖指针 `Loc`），致方法 `self` 拿到 `Loc` | B2b 第 0 步全仓原型扫雷（E28 `r15s0/sib/sdyn/arr/*` 6 格） | runtime/jrt.ts `call` / `callForType` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D312**](#d312) | `gen.ts` `armTail` 调 `retValue(e)` 将外层函数返回类型 `fn.ret.type` 泄漏为内部 `if`/`match` 臂尾 `want`，掩盖容器臂 `TupleExpr`/`ArrayLitExpr` 自身类型（致 `H13/s3d` 未报溢出） | B2b 第 0 步 H13/s3d 探针定位 | backend/js/gen.ts `armTail` / `retValue` / `ifExpr` / `matchExpr` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D313**](#d313) | 泛型结构体实例（`Bx<f32>`）的 `T` 字段赋浮点字面量 `b.v = 2.5` 误报 `E0313`“不能定型为 `T`”（字段类型未按实例实参代换） | B2b 验收留出探针（`2026-11-27_jrt_slot_family_tags_acceptance.md`，`x_e0313_generic_field.jn`） | verify/decl_check（字段赋值的字面量定型） | 🟡 Minor | 开放 | 待排期 |
+| [**D314**](#d314) | `gen.ts` `fieldKeyFor` / `memberTy` 用 `resolveType` 未展开泛型元组别名（`type G<T> = (T, i64)`），致 `t.p0 = v` 写进键 `"p0"` 而非 `"0"`（基线 `pair/case.jn:galias` 断言失败） | B2b 独立验收 N1 与留出探针 `pair/case.jn:galias`（`2026-11-27_jrt_slot_family_tags_acceptance.md` §6） | backend/js/gen.ts `fieldKeyFor`/`memberTy` + runtime/jrt.ts `resolveRecKey` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags` 返工，N1 同源根治） |
 
 ## 条目详情
 
@@ -1478,6 +1479,20 @@
 - **修法 / 关闭条件**：赋值目标为泛型结构体实例字段时，字面量定型的期望类型取按实例实参代换后的字段类型（与构造式字段同口径）；补 `b.v = 2.5`（`Bx<f32>` 接受）与 `Bx<i64>` 下 `b.v = 2.5` 报 `E0313` 成对语料
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `claude-acceptance` 在 B2b 验收留出探针中发现，经 `ledger_seq.ts` 领号登记；基线既有、与本单根因独立，不计入本单）
+
+### D314
+
+> **`gen.ts` `fieldKeyFor` / `memberTy` 用 `resolveType` 未展开泛型元组别名（`type G<T> = (T, i64)`），致 `t.p0 = v` 写进键 `"p0"` 而非 `"0"`**
+
+- **来源**：`T-20261128-jrt-slot-family-tags`（B2b）独立验收报告 [`2026-11-27_jrt_slot_family_tags_acceptance.md`](../tests/2026-11-27_jrt_slot_family_tags_acceptance.md) §4 & §6 N1（配对留出探针 [`pair/case.jn`](../tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/pair/case.jn) `galias` 在基线断言失败）
+- **归属**：后端代码生成（`compiler/src/backend/js/gen.ts` `fieldKeyFor`/`memberTy`）+ 运行时兜底归一（`compiler/runtime/jrt.ts` `resolveRecKey`）
+- **运行违例**：否（合法程序逻辑错写：写入落入 `"p0"`，读取读出原 `"0"`，致 `assert` 失败）
+- **现象**：对泛型元组别名绑定 `var t: G<i64> = ...` 执行 `t.p0 = 5000000000` 时，`fieldKeyFor` 调用仅展无参别名的 `resolveType` 识别不出 `TypeTuple`，发射了 `rt.subLoc(t, "p0")` 而非 `"0"`
+- **复现**：merge-base `b05bf27a` 基线运行 `node compiler/src/jenny.ts run docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/pair/case.jni`，`galias` 测试断言失败
+- **修法 / 关闭条件**：`gen.ts` `fieldKeyFor`/`memberTy` 改用 `resolveTypeFull()` 展开泛型别名以在代码生成期发射规范键 `"0"`；`jrt.ts` `resolveRecKey` 复用全仓唯一解析函数 `core/ast.ts` `parseTupleFieldIndex`（拒前导零 `p00`/`p01`），消除第二份正则；固化 `pair/case.jni` 与 `resolveRecKey` 单测
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `agy-code` 按 B2b 独立验收 N1 要求经 `ledger_seq.ts` 领号登记）
+  - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags` 返工：`gen.ts` `fieldKeyFor`/`memberTy` 改用 `resolveTypeFull()`，`jrt.ts` `resolveRecKey` 复用 `core/ast.ts` `parseTupleFieldIndex`；`pair/case.jni` 7/7 通过，`jrt_tests.ts` 锁定 `p0`/`p00`/`p01`）
 
 ## 临时措施
 

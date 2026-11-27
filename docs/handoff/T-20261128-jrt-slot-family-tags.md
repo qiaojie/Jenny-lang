@@ -141,6 +141,23 @@ B2a 收紧了“同一操作内两个值族不一致”（`eq()` / `binop()` / `
   - `benchmarks/seed_10` 独立 3 轮中位 **206.1 ms**（344 步 +0.0%，19/19 `pass`）；`library/std/*` 6/6 非 `mem` 模块 `pass`；
   - 导出副本 8 刀撤回变异（M1～M8）全部转红；`patch_census` 合计 `S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`；`preflight` 退出码 `0`，`docs_audit` 失效链接 `0`。
 
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 分支：** `agy-code`，分支 `orch/T-20261128-jrt-slot-family-tags`
+- **返工修复清单（逐条响应验收报告 F1 / F2 / F3 / N1 / N2）：**
+  1. **F1（根本）**：`gen.ts` `slotTyCode()`、`structFieldTypeSpec()`、`coerce()` 与 `TupleExpr`/`ArrayLitExpr` 改用 `resolveTypeFull()` 展开泛型别名（含模块限定 `units.G<i64>`），`W<i64>`、`O<i64>`、`G<i64>`、`[N]W<i64>` 等位置全部拿到声明族标签。
+  2. **F2（根本）**：`jrt.ts` `parseTupleSlotTy()`、`normalizeSlotTy()` 与 `dictSlotTy()` 统一支持运行期 `dictOfInst("tup"/"T?", ...)` 真实产出的 `tup<...>` / `T?<...>` 及 `instanceDicts` 递归构标；`jrt_tests.ts` 拼写锁改为直接对 `rt.dictOfInst("tup"/"T?", ...)` 真实产出断言；补齐 `Vec<(i64, i64)>` / `SlotBuf<(i64, i64)>` / `Bx<(i64, i64)>` 拓宽写入正例与 `Vec<(u8, u8)>` 推入 `(i64, i64)` 的 `--unchecked` 反例（`u23`）。
+  3. **F3（根本）**：`jrt.ts` `coerceAgainstExisting()` 收窄为仅核对标量族（整数/浮点/`bool`/`char`/非标量），绝不按现值猜测位宽或符号；新增 `stripTupleFieldTys()` 在元组整体写入无标签位及 `coerceTupleRec()` 的 `"_"` 未核对分量位剥离源 `fieldTys`（不再继承 `prevTys[i]` 窄标签），同步修订任务日志 §0.4.3 “不核对”口径。
+  4. **N1（根本，台账 [`D314`](../ledger/compiler.md#d314)）**：`gen.ts` `fieldKeyFor()`/`memberTy()` 改用 `resolveTypeFull()` 在代码生成期发射规范键 `"0"`，`jrt.ts` `resolveRecKey()` 复用全仓唯一 `core/ast.ts` `parseTupleFieldIndex`（拒前导零 `p00`/`p01`），领号登记并更新 `D314` 为 `已修，待独立验收`。
+  5. **N2（根本）**：删除已无消费者的死代码 `NON_SCALAR_KINDS`（`coerce()` 肯定式白名单已完整取代黑名单）。
+  6. **留出探针固化与实测**：将 `h02`～`h07`、`mod/case.jn:qualified_generic_alias`、`pair/case.jni`（7/7）与 `unchk/u23` 全部固化进 `exec_tests.ts`（107 passed）与 `jrt_tests.ts`（100 passed）；实跑 `bash docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/run.sh compiler`：**合计 67 格，不符 0（67/67）**。
+- **返工后全量验证：**
+  - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42/42 全通过**，`--catalog` 309/309 一致；E18 `100 passed`；E19 `tsc 0 错误`；E20 `107 passed`；E23 `接受且干净 501 / 接受但未验证 199 / 健全性缺陷 0/0 / 拒绝且 illtyped 324`；E24 `0/0`；E28 `3601 组合异常 0`；E37 `15/15`；E41 `75 例分歧 0`；
+  - 导出副本返工 3 刀撤回变异（MF1/MF2/MF3）全部转红；`patch_census` 维持 `S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`；`preflight` 8/8 通过，`docs_audit` 失效链接 0。
+
 ## 验收结论
 
 - **结论：** 退回返工

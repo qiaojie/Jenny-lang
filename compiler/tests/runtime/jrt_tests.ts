@@ -15,6 +15,8 @@ import {
   type Rec,
   builtinHostOf,
   checkBuiltinPreconditions,
+  normalizeSlotTy,
+  resolveRecKey,
   wrap,
 } from "../../runtime/jrt.ts";
 import {
@@ -2897,17 +2899,72 @@ test("B2b：coerce 统一判定表、槽位族标签、元组重挂与 TypeDict.
   expectTC(() => rt.coerce(wideTup, "(i32, i32)", S), "tuple (i64,i64) -> (i32,i32) 窄化");
   expectTC(() => rt.coerce(srcTup, "(u64, u64)", S), "tuple (i32,i32) -> (u64,u64) 跨符号");
   expectTC(() => rt.coerce(srcTup, "(i64, i64, i64)", S), "tuple arity mismatch");
-  // TypeDict.name 拼写归一锁定（空格、嵌套、可空后缀、isize/usize 别名）
+  // TypeDict.name 真实产出拼写归一锁定（F2：直接取 rt.dictOfInst("tup"/"T?", ...) 的运行期产出，绝不用手写字典）
+  const tdI64 = rt.dictOfType("i64", S);
+  const tdU8 = rt.dictOfType("u8", S);
+  const tdU16 = rt.dictOfType("u16", S);
+  const tdI32 = rt.dictOfType("i32", S);
+  const tdStr = rt.dictOfType("String", S);
+  const tdTup2 = rt.dictOfInst("tup", [tdI64, tdI64], S);
+  const tdNested = rt.dictOfInst("tup", [rt.dictOfInst("tup", [tdI64, tdU16], S), tdI64], S);
+  const tdNulTup = rt.dictOfInst("T?", [tdTup2], S);
+  const tdNulI64 = rt.dictOfInst("T?", [tdI64], S);
+  const tdMix = rt.dictOfInst("tup", [tdI64, tdStr], S);
+  const tdOpaque = rt.dictOfInst("tup", [tdStr, tdStr], S);
+  const tdNestedI32 = rt.dictOfInst("tup", [tdI64, rt.dictOfInst("tup", [tdU8, tdI32], S)], S);
+  assert.equal(tdTup2.name, "tup<i64,i64>");
+  assert.equal(tdNested.name, "tup<tup<i64,u16>,i64>");
+  assert.equal(tdNestedI32.name, "tup<i64,tup<u8,i32>>");
+  assert.equal(tdNulTup.name, "T?<tup<i64,i64>>");
+  assert.equal(normalizeSlotTy(tdTup2.name), "(i64, i64)");
+  assert.equal(normalizeSlotTy(tdNested.name), "((i64, u16), i64)");
+  assert.equal(normalizeSlotTy(tdNestedI32.name), "(i64, (u8, i32))");
+  assert.equal(normalizeSlotTy(tdNulTup.name), "(i64, i64)?");
+  assert.equal(normalizeSlotTy(tdNulI64.name), "i64?");
+  assert.equal(normalizeSlotTy(tdMix.name), "(i64, _)");
+  assert.equal(normalizeSlotTy(tdOpaque.name), null);
+
   const nestedSrc = (rt.arr as (...a: unknown[]) => Rec)([
     (rt.arr as (...a: unknown[]) => Rec)([rt.int(1n, "i32"), rt.int(2n, "u8")], { fieldTys: ["i32", "u8"] }),
     rt.int(3n, "i8"),
   ], { fieldTys: ["(i32, u8)", "i8"] });
-  for (const spelling of ["((i64, u16), i64)", "((i64,u16),i64)", "( ( i64 , u16 ) , isize )", "((i64, usize), isize)?"]) {
+  for (const spelling of [tdNested.name!, "((i64, u16), i64)", "((i64,u16),i64)", "( ( i64 , u16 ) , isize )", "((i64, usize), isize)?"]) {
     const out = rt.coerce(nestedSrc, spelling, S) as Rec;
     assert.equal((out.f["1"] as { w: string | null }).w, spelling.includes("isize") ? "isize" : "i64", `拼写 ${spelling} 归一`);
   }
+  assert.equal(rt.coerce(null, tdNulTup.name!, S), null);
   assert.equal(rt.coerce(null, "((i64, u16), i64)?", S), null);
-  expectTC(() => rt.coerce(null, "((i64, u16), i64)", S), "null -> non-nullable nested tuple");
+  expectTC(() => rt.coerce(null, tdNested.name!, S), "null -> non-nullable nested tuple (real TypeDict)");
+
+  // Vec<(i64, i64)> 真实字典推入拓宽后写大数；Vec<(u8, u8)> 推入窄化必抛 TC（返工 F2）
+  const vecWide = rt.vec("tup<i64,i64>", S, [tdTup2]);
+  rt.push(vecWide, srcTup, S);
+  const elem0 = vecWide.buf.cells[0]!;
+  assert.equal(elem0.ty, "(i64, i64)");
+  assert.deepEqual((elem0.value as Rec).fieldTys, ["i64", "i64"]);
+  const vecU8Tup = rt.vec("tup<u8,u8>", S, [rt.dictOfInst("tup", [tdU8, tdU8], S)]);
+  expectTC(() => rt.push(vecU8Tup, wideTup, S), "Vec<(u8, u8)> push (i64, i64)");
+  rt.dropValue(vecWide, S);
+  rt.dropValue(vecU8Tup, S);
+
+  // 6) 无标签槽 F3：只核对标量族不猜位宽；写入无标签位剥离元组源 fieldTys
+  const untagged = rt.decl("ut", rt.int(3n, "i32"), true, S);
+  rt.assign(untagged, rt.int(5000000000n, "i64"), S);
+  rt.assign(untagged, rt.lit("5000000000"), S);
+  expectTC(() => rt.assign(untagged, 2.5, S), "untagged int cell rejects float");
+  expectTC(() => rt.assign(untagged, true, S), "untagged int cell rejects bool");
+  const untaggedRec = rt.decl("utr", rt.arr([rt.int(0n, "i64"), rt.int(0n, "i64")]), true, S);
+  rt.assign(untaggedRec, srcTup, S);
+  assert.equal((untaggedRec.value as Rec).fieldTys, undefined, "元组进无标签槽须剥离源 fieldTys");
+  // "_" 未核对分量不继承源 prevTys[i] 窄标签
+  const partialWide = rt.coerce(srcTup, "(_, i64)", S) as Rec;
+  assert.deepEqual(partialWide.fieldTys, [null, "i64"]);
+
+  // 7) resolveRecKey 复用 core/ast.ts parseTupleFieldIndex（N1：拒前导零 p00/p01）
+  assert.equal(resolveRecKey(srcTup, "p0"), "0");
+  assert.equal(resolveRecKey(srcTup, "p1"), "1");
+  assert.equal(resolveRecKey(srcTup, "p00"), "p00");
+  assert.equal(resolveRecKey(srcTup, "p01"), "p01");
 
   rt.exit(S);
 });

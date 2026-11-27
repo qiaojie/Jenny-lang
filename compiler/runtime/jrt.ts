@@ -14,6 +14,7 @@
 
 import { BUILTIN_ERRORS_ALL, BUILTIN_PRECONDITIONS, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
 import type { ArenaOpKind } from "../src/core/arena_access.ts";
+import { parseTupleFieldIndex } from "../src/core/ast.ts";
 import { BUILTIN_PRECOND_HOST, type BuiltinPrecondHost } from "../src/core/builtin_precond_hosts.ts";
 import {
   GlobalArenaTable,
@@ -1645,8 +1646,18 @@ export class Runtime {
   }
 
   private dictSlotTy(d: Value | undefined): string | null {
-    if (d !== null && d !== undefined && typeof d === "object" && "k" in d && d.k === "tdict" && typeof d.name === "string") {
-      return normalizeSlotTy(d.name);
+    if (d !== null && d !== undefined && typeof d === "object" && "k" in d && d.k === "tdict") {
+      // 运行期 dictOfInst("tup", [...]) 产出 head="tup" + instanceDicts / name="tup<...>"；优先由结构递归生成规范标签（返工 F2）
+      if (d.head === "tup" && d.instanceDicts !== undefined && d.instanceDicts.length >= 2) {
+        const parts = d.instanceDicts.map((x) => this.dictSlotTy(x) ?? "_");
+        if (parts.every((p) => p === "_")) return null;
+        return normalizeSlotTy(`(${parts.join(", ")})`);
+      }
+      if ((d.head === "T?" || d.head === "nul") && d.instanceDicts?.[0] !== undefined) {
+        const inner = this.dictSlotTy(d.instanceDicts[0]);
+        return inner !== null ? normalizeSlotTy(`${inner}?`) : null;
+      }
+      if (typeof d.name === "string") return normalizeSlotTy(d.name);
     }
     return null;
   }
@@ -1668,21 +1679,57 @@ export class Runtime {
     return inner !== null ? normalizeSlotTy(`${inner}?`) : null;
   }
 
-  /** 无声明标签槽（如 4 参数手调 rt.decl 或未标注容器）按现值标量族兜底，仍经唯一 coerce() */
+  /** 元组写入无声明标签位置（设计卡 §0.4.3 “不核对”位）时剥离源 fieldTys，避免源窄分量标签被当作目标声明继续核对（返工 F3） */
+  private stripTupleFieldTys(v: Value): Value {
+    if (v === null || typeof v !== "object" || !("k" in v) || v.k !== "rec" || v.t !== "[]") return v;
+    if (v.elemTy !== undefined && v.elemTy !== null) return v;
+    let changed = v.fieldTys !== undefined;
+    const nextF: Record<string, Value> = {};
+    for (const [k, fv] of Object.entries(v.f)) {
+      const stripped = this.stripTupleFieldTys(fv);
+      if (stripped !== fv) changed = true;
+      nextF[k] = stripped;
+    }
+    if (!changed) return v;
+    return {
+      k: "rec",
+      t: "[]",
+      f: nextF,
+      res: v.res,
+      mv: new Set(v.mv),
+      ...(v.dicts !== undefined ? { dicts: v.dicts } : {}),
+    };
+  }
+
+  /** 无声明标签槽（设计卡 §0.4.3 “不核对”位或 4 参数手调 rt.decl）兜底：
+   *  仅核对标量族（整数 / 浮点 / bool / char / 非标量），绝不按现值推断位宽或符号（返工 F3） */
   private coerceAgainstExisting(old: Value, v: Value, site: string): Value {
     if (v === null) return v;
-    if (isInt(old) && old.w !== null) return this.coerce(v, old.w, site);
-    if (typeof old === "number") return this.coerce(v, "f64", site);
-    if (typeof old === "boolean") return this.coerce(v, "bool", site);
-    if (isChar(old)) return this.coerce(v, "char", site);
-    return v;
+    if (isInt(old)) {
+      if (isInt(v)) return v;
+      throw new TypeConfusion(`jrt：${describe(v)} 不能写入整数槽（现值 ${describe(old)}）@${site}`);
+    }
+    if (typeof old === "number") {
+      if (typeof v === "number") return v;
+      if (isInt(v) && v.w === null) return this.coerceFloatLitForType("f64", v);
+      throw new TypeConfusion(`jrt：${describe(v)} 不能写入浮点槽（现值 ${describe(old)}）@${site}`);
+    }
+    if (typeof old === "boolean") {
+      if (typeof v === "boolean") return v;
+      throw new TypeConfusion(`jrt：${describe(v)} 不能写入 bool 槽（现值 ${describe(old)}）@${site}`);
+    }
+    if (isChar(old)) {
+      if (isChar(v)) return v;
+      throw new TypeConfusion(`jrt：${describe(v)} 不能写入 char 槽（现值 ${describe(old)}）@${site}`);
+    }
+    return this.stripTupleFieldTys(v);
   }
 
   /** 顶层槽位写入统一入口（assign / 顶层 lwrite / swapWriteLoc / arena write_single 共用，设计卡 FC-5） */
   coerceCellWrite(c: Cell, v: Value, site: string): Value {
     if (c.ty !== null) return this.coerce(v, c.ty, site);
     if (c.state === "alive") return this.coerceAgainstExisting(c.value, v, site);
-    return v;
+    return this.stripTupleFieldTys(v);
   }
 
   /** 记录/元组/定长数组字段写入统一入口（lwrite / swapWriteLoc / arena write_single 共用，设计卡 FC-6） */
@@ -3138,11 +3185,12 @@ export class Runtime {
       const k = String(i);
       const orig = v.f[k];
       const wantPart = parts[i]!;
-      const coerced = wantPart === "_" ? orig : this.coerce(orig, wantPart, site);
+      // "_" 表示该分量在目标位未核对（如泛型结构体字段 (T, i64) 的 T 位）：不得继承源 prevTys[i] 窄标签，并剥离嵌套源 fieldTys（返工 F3）
+      const coerced = wantPart === "_" ? this.stripTupleFieldTys(orig) : this.coerce(orig, wantPart, site);
       if (!checkOnly) {
         if (coerced !== orig) changedVal = true;
         nextF![k] = coerced;
-        const tag = wantPart === "_" ? (prevTys?.[i] ?? null) : wantPart;
+        const tag = wantPart === "_" ? null : wantPart;
         nextTys!.push(tag);
         if (!changedTag && (prevTys?.[i] ?? null) !== tag) changedTag = true;
       }
@@ -5700,39 +5748,71 @@ function isView(v: Value): v is View {
   return v !== null && typeof v === "object" && "k" in v && v.k === "view";
 }
 
-/** 解析顶层元组族标签 `"(T0, T1, ...)"`（与 TypeDict.name 拼写同源，支持嵌套括号，设计卡 FC-13） */
+/** 解析顶层元组族标签：同时识别 `"(T0, T1, ...)"` 与运行期 `dictOfInst("tup", ...)` 真实产出的 `"tup<T0,T1,...>"`（支持任意嵌套，设计卡 FC-13 / 返工 F2） */
 export function parseTupleSlotTy(s: string): readonly string[] | null {
   const t = s.trim();
-  if (t.length < 4 || !t.startsWith("(") || !t.endsWith(")")) return null;
+  let openCh: "(" | "<";
+  let closeCh: ")" | ">";
+  let bodyStart: number;
+  if (t.length >= 4 && t.startsWith("(") && t.endsWith(")")) {
+    openCh = "(";
+    closeCh = ")";
+    bodyStart = 1;
+  } else if (t.length >= 6 && t.startsWith("tup<") && t.endsWith(">")) {
+    openCh = "<";
+    closeCh = ">";
+    bodyStart = 4;
+  } else {
+    return null;
+  }
   const parts: string[] = [];
-  let depth = 0;
-  let start = 1;
-  for (let i = 0; i < t.length; i++) {
+  let paren = 0;
+  let angle = 0;
+  let start = bodyStart;
+  for (let i = bodyStart - 1; i < t.length; i++) {
     const ch = t[i]!;
-    if (ch === "(") {
-      depth++;
-    } else if (ch === ")") {
-      depth--;
-      if (depth === 0 && i < t.length - 1) return null;
-      if (depth < 0) return null;
-    } else if (ch === "," && depth === 1) {
+    if (ch === "(") paren++;
+    else if (ch === ")") paren--;
+    else if (ch === "<") angle++;
+    else if (ch === ">") angle--;
+    if (paren < 0 || angle < 0) return null;
+    const outerDepth = openCh === "(" ? paren : angle;
+    const otherDepth = openCh === "(" ? angle : paren;
+    if (outerDepth === 0 && otherDepth === 0 && i < t.length - 1) return null;
+    if (ch === "," && outerDepth === 1 && otherDepth === 0) {
       parts.push(t.slice(start, i).trim());
       start = i + 1;
     }
   }
-  if (depth !== 0) return null;
+  if (paren !== 0 || angle !== 0 || t[t.length - 1] !== closeCh) return null;
   parts.push(t.slice(start, t.length - 1).trim());
   return parts.length >= 2 && parts.every((p) => p.length > 0) ? parts : null;
 }
 
-/** 将类型名或 TypeDict.name 归一为唯一槽位族标签闭集（设计卡 §0.4.1）；不可核对非标量归 null */
+/** 剥除运行期 `dictOfInst("T?", [inner])` / `nul<inner>` 产出的单层可空包装（确保括号平衡） */
+function unwrapDictNullable(s: string): string | null {
+  const prefixLen = s.startsWith("T?<") ? 3 : s.startsWith("nul<") ? 4 : 0;
+  if (prefixLen === 0 || !s.endsWith(">")) return null;
+  let depth = 0;
+  for (let i = prefixLen - 1; i < s.length; i++) {
+    const ch = s[i]!;
+    if (ch === "<") depth++;
+    else if (ch === ">") depth--;
+    if (depth < 0) return null;
+    if (depth === 0 && i < s.length - 1) return null;
+  }
+  return depth === 0 ? s.slice(prefixLen, -1).trim() : null;
+}
+
+/** 将类型名或 TypeDict.name 归一为唯一槽位族标签闭集（设计卡 §0.4.1 / 返工 F2）；不可核对非标量归 null */
 export function normalizeSlotTy(ty: string | null | undefined): string | null {
   if (ty === null || ty === undefined) return null;
   const s = ty.trim();
   if (s.length === 0) return null;
   if (s === "guard") return "guard";
-  const nullable = s.endsWith("?");
-  const base = nullable ? s.slice(0, -1).trim() : s;
+  const dictNul = unwrapDictNullable(s);
+  const nullable = dictNul !== null || s.endsWith("?");
+  const base = dictNul !== null ? dictNul : nullable ? s.slice(0, -1).trim() : s;
   if (isIntTy(base) || base === "f32" || base === "f64" || base === "bool" || base === "char") {
     return nullable ? `${base}?` : base;
   }
@@ -5753,29 +5833,14 @@ function canWidenInt(from: IntTy, to: IntTy): boolean {
   return a.signed === b.signed && a.bits <= b.bits;
 }
 
-/** 统一元组 `.pN` 与数组 `"N"` 字段键名 */
+/** 统一元组 `.pN` 与数组 `"N"` 字段键名（复用全仓唯一解析函数 core/ast.ts parseTupleFieldIndex，返工 N1） */
 export function resolveRecKey(r: Rec, key: string): string {
-  return r.t === "[]" && /^p\d+$/.test(key) && !(key in r.f) ? key.slice(1) : key;
+  if (r.t === "[]" && !(key in r.f)) {
+    const idx = parseTupleFieldIndex(key);
+    if (idx !== null) return String(idx);
+  }
+  return key;
 }
-
-/** 全部非标量对象种类（补齐 char / handle / guard / hfn / res / tdict，设计卡 FC-3） */
-export const NON_SCALAR_KINDS = new Set([
-  "str",
-  "rec",
-  "enum",
-  "box",
-  "vec",
-  "slotbuf",
-  "view",
-  "arena",
-  "arena_ptr",
-  "char",
-  "handle",
-  "guard",
-  "hfn",
-  "res",
-  "tdict",
-]);
 
 function describe(v: Value): string {
   if (v === null) return "null";

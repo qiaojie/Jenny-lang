@@ -4896,4 +4896,166 @@ fn test_gen() -> i64 {
   }
 });
 
+test("B2b 返工（F1/F2/F3/N1）：泛型别名、Vec/SlotBuf/Bx<元组> 拓宽与反例、深层含参重赋值与跨模块/配对", () => {
+  const compileChecked = (id: string, text: string): Loaded => {
+    const cv = checkerVerdict({ id, corpus: "spec_corpus", knownGap: false, files: [{ name: `${id}.jn`, text }] });
+    assert.equal(cv.verdict, "accepted", `${id} 应通过检查，实际：${cv.codes.join(",")}`);
+    const ld = load(cv.asts.map((ast) => ({ file: ast.span.file, ast })));
+    assert.deepEqual(ld.unsupported, [], `${id} 不应含不支持的构造`);
+    return ld;
+  };
+
+  // 1) F1：泛型别名 W<T>/O<T>/G<T>/GV<T> 局部/赋值/结构体字段/数组元素/Vec/闭包形参/函数形参/返回（固化 h02/h03/h04）
+  const ldF1 = compileChecked(
+    "b2b_rework_f1_alias",
+    `
+type W<T> = T
+type O<T> = T?
+type G<T> = (T, i64)
+type GV<T> = Vec<T>
+struct HS { w: W<i64>, g: G<i64> }
+fn take_g(t: G<i64>) -> i64 {
+  var u: G<i64> = t
+  u.p0 = 5000000000
+  return u.p0
+}
+fn mk_g() -> G<i64> {
+  val a: (i32, i32) = (1, 2)
+  return a
+}
+fn wp(mut x: W<i64>) -> void { x = 5000000000 }
+fn test_f1() -> i64 {
+  val a: i32 = 3
+  val big: i64 = 5000000000
+  val sm: (i32, i32) = (1, 2)
+  var x: W<i64> = a
+  x = 5000000000
+  x = big
+  var ox: O<i64> = a
+  ox = 5000000000
+  var t: G<i64> = sm
+  t.p0 = 5000000000
+  t.p0 = big
+  var hs: HS = HS { w: a, g: sm }
+  hs.w = 5000000000
+  hs.g.p0 = 6000000000
+  var arr: [2]W<i64> = [a, a]
+  arr[0] = 5000000000
+  var gv: GV<i64> = Vec.new()
+  gv.push(a)
+  gv[0] = 5000000000
+  var v2: Vec<W<i64>> = Vec.new()
+  v2.push(a)
+  v2[0] = 5000000000
+  var y: i64 = a
+  wp(mut y)
+  val cl = fn(p: W<i64>) -> i64 {
+    var z: i64 = p
+    z = 5000000000
+    return z
+  }
+  var r: G<i64> = mk_g()
+  r.p0 = 5000000000
+  assert(x == 5000000000 && (ox ?? 0) == 5000000000 && t.p0 == 5000000000)
+  assert(hs.w == 5000000000 && hs.g.p0 == 6000000000 && arr[0] == 5000000000)
+  assert(gv[0] == 5000000000 && v2[0] == 5000000000 && y == 5000000000)
+  assert(cl(a) == 5000000000 && take_g(sm) == 5000000000 && r.p0 == 5000000000)
+  return 1
+}
+`,
+  );
+  assert.equal(call(ldF1, "test_f1"), 1n);
+
+  // 2) F2 & F3：Vec<(i64, i64)> / SlotBuf<(i64, i64)> / Bx<(i64, i64)> 拓宽写入，与 Deep<T>/Wrap<T> 深层含参重赋值（固化 h05/h06/h07）
+  const ldF23 = compileChecked(
+    "b2b_rework_f2_f3",
+    `
+struct Bx<T> { v: T, o: T? }
+impl<T> Bx<T> {
+  fn put(mut self, own x: T) -> void { self.v = own x }
+}
+struct Deep<T> { pair: (T, i64), v: T }
+struct Wrap<T> { inner: (T, (T, i64)) }
+fn test_f2_f3() -> i64 {
+  val a: i32 = 3
+  val big: i64 = 5000000000
+  val sm: (i32, i32) = (1, 2)
+  val sm2: (i32, i32) = (3, 4)
+
+  // Vec<(i64, i64)> 真实 tup<i64,i64> 字典拓宽推入 + 重赋值 + 写大数与已定宽 i64
+  var vt: Vec<(i64, i64)> = Vec.new()
+  vt.push(sm)
+  vt[0].p0 = 5000000000
+  vt[0].p0 = big
+  vt[0] = sm2
+  vt[0].p1 = 6000000000
+  assert(vt[0].p0 == 3 && vt[0].p1 == 6000000000)
+
+  // SlotBuf<(i64, i64)> 拓宽 put 后 take 再写分量
+  var sb: SlotBuf<(i64, i64)> = SlotBuf.new(2)
+  sb.put(sm)
+  val taken: (i64, i64)? = sb.take(0)
+  var tp: (i64, i64) = taken ?? (0, 0)
+  tp.p0 = 5000000001
+  assert(tp.p0 == 5000000001 && tp.p1 == 2)
+
+  // Bx<(i64, i64)> 泛型结构体实例字段拓宽与重赋值
+  var bt: Bx<(i64, i64)> = Bx<(i64, i64)> { v: sm, o: null }
+  var bt1: (i64, i64) = bt.v
+  bt1.p0 = 5000000002
+  bt.put(sm2)
+  var bt2: (i64, i64) = bt.v
+  bt2.p0 = big
+  assert(bt1.p0 == 5000000002 && bt2.p0 == 5000000000 && bt2.p1 == 4)
+
+  // Bx<T> 推断构造 & Bx<f32>
+  var bi: Bx<i64> = Bx { v: a, o: a }
+  bi.v = 5000000000
+  bi.o = 6000000000
+  var bf: Bx<f32> = Bx { v: 1, o: null }
+  val f32v: f32 = 2.5
+  bf.v = f32v
+  bf.o = 3
+  assert(bi.v == 5000000000 && (bi.o ?? 0) == 6000000000 && bf.v == 2.5 && (bf.o ?? 0.0) == 3.0)
+
+  // F3：Deep<T> / Wrap<T> 深层含参字段整体重赋值后再写字面量大数与已定宽 i64
+  var d: Deep<i64> = Deep<i64> { pair: sm, v: a }
+  d.pair = sm2
+  d.pair.p0 = 5000000000
+  d.pair.p0 = big
+  assert(d.pair.p0 == 5000000000 && d.pair.p1 == 4)
+  val nsm: (i32, (i32, i32)) = (1, (2, 3))
+  var w: Wrap<i64> = Wrap<i64> { inner: nsm }
+  w.inner.p1 = sm2
+  w.inner.p1.p0 = 5000000003
+  assert(w.inner.p1.p0 == 5000000003)
+  return 1
+}
+`,
+  );
+  assert.equal(call(ldF23, "test_f2_f3"), 1n);
+
+  // 3) F2 --unchecked 反例：Vec<(u8, u8)> 推入 (i64, i64) 必报 illtyped（固化 unchk/u23）
+  const ldU23 = compile(
+    `
+fn main() -> i64 {
+  val big: (i64, i64) = (5, 6)
+  var v: Vec<(u8, u8)> = Vec.new()
+  v.push(big)
+  return 1
+}
+`,
+    "u23_vec_tuple_narrow.jn",
+  );
+  const oU23 = run(ldU23, "main");
+  assert.equal(oU23.kind, "illtyped", `Vec<(u8, u8)> 推入 (i64, i64) 必报 illtyped，实际 ${oU23.kind}: ${oU23.detail}`);
+
+  // 4) 跨模块限定泛型别名（mod/case.jn:qualified_generic_alias）与配对 .jni/.jn（pair/，含 D314 galias）
+  const accBase = resolve(import.meta.dirname, "../../../docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes");
+  const modRun = spawnSync(process.execPath, [join(compilerDir, "src/jenny.ts"), "run", join(accBase, "mod/case.jn"), "--fn", "qualified_generic_alias"], { encoding: "utf8" });
+  assert.equal(modRun.status, 0, `mod/case.jn:qualified_generic_alias 应 pass：${modRun.stdout}\n${modRun.stderr}`);
+  const pairRun = spawnSync(process.execPath, [join(compilerDir, "src/jenny.ts"), "run", join(accBase, "pair/case.jni")], { encoding: "utf8" });
+  assert.equal(pairRun.status, 0, `pair/case.jni 7/7 应全 pass：${pairRun.stdout}\n${pairRun.stderr}`);
+});
+
 console.log(`\n${passed} passed`);

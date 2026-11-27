@@ -918,12 +918,11 @@ export class JsGen {
     return null;
   }
 
-  /** 将类型表达式编码为运行期 SlotTy 表达式（设计卡 §0.4.1 / FC-1..FC-13）：
-   *  先展开 trait 默认方法的 Self；覆盖标量、guard、可空标量/元组、递归元组、裸泛型/类型集形参（经 __tdN.name） */
+  /** 将类型表达式编码为运行期 SlotTy 表达式（设计卡 §0.4.1 / FC-1..FC-13 / 返工 F1）：
+   *  经 resolveTypeFull 展开 Self、普通别名与泛型别名（含模块限定别名）；覆盖标量、guard、可空标量/元组、递归元组、裸泛型/类型集形参（经 __tdN.name） */
   private slotTyCode(t: TypeExpr | null): string | null {
     if (t === null) return null;
-    const rt = this.resolveType(this.substSelfTy(t));
-    if (rt === null) return null;
+    const rt = this.resolveTypeFull(t);
     if (rt.kind === "TypeRef") {
       return rt.ctor === "borrow" ? '"guard"' : null;
     }
@@ -950,17 +949,16 @@ export class JsGen {
     return null;
   }
 
-  /** 结构体字段声明在 emitType 中的静态族规格编码（标量/可空/元组串，或结构体泛型形参下标） */
+  /** 结构体字段声明在 emitType 中的静态族规格编码（先经 resolveTypeFull 展开泛型别名，返工 F1） */
   private structFieldTypeSpec(fdType: TypeExpr, structTps: readonly string[]): string | null {
-    const rt = this.resolveType(fdType);
-    if (rt === null) return null;
+    const rt = this.resolveTypeFull(fdType);
     if (rt.kind === "TypeName" && rt.path.length === 1 && (rt.segArgs[0]?.length ?? 0) === 0) {
       const tp = structTps.indexOf(rt.path[0] ?? "");
       if (tp >= 0) return String(tp);
     }
     if (rt.kind === "TypeNullable") {
-      const inner = this.resolveType(rt.inner);
-      if (inner !== null && inner.kind === "TypeName" && inner.path.length === 1 && (inner.segArgs[0]?.length ?? 0) === 0) {
+      const inner = this.resolveTypeFull(rt.inner);
+      if (inner.kind === "TypeName" && inner.path.length === 1 && (inner.segArgs[0]?.length ?? 0) === 0) {
         const tp = structTps.indexOf(inner.path[0] ?? "");
         if (tp >= 0) return `{ tp: ${tp}, nullable: true }`;
       }
@@ -1005,8 +1003,8 @@ export class JsGen {
     if (t === null) return v;
     const slot = this.slotTyCode(t);
     if (slot !== null) return `rt.coerce(${v}, ${slot}, ${this.site(span)})`;
-    const rt = this.resolveType(this.substSelfTy(t));
-    if (rt !== null && rt.kind === "TypeArray") {
+    const rt = this.resolveTypeFull(t);
+    if (rt.kind === "TypeArray") {
       const elemSlot = this.slotTyCode(rt.elem);
       if (elemSlot !== null) {
         return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, ${elemSlot}, ${this.site(span)}), ${elemSlot})`;
@@ -1733,11 +1731,11 @@ export class JsGen {
     return own ?? this.implTps.find((tp) => tp.name === name && !tp.isConst) ?? null;
   }
 
-  /** 元组分量名 `.pN` → jrt rec 字段键 `"N"` 的全仓唯一映射函数（P-29 附录 E #9 / FC-16） */
+  /** 元组分量名 `.pN` → jrt rec 字段键 `"N"` 的全仓唯一映射函数（P-29 附录 E #9 / FC-16 / 台账 D314：经 resolveTypeFull 展开泛型别名） */
   private fieldKeyFor(hostTy: TypeExpr | null, name: string): string {
-    let t = this.resolveType(hostTy);
+    let t = hostTy !== null ? this.resolveTypeFull(hostTy) : null;
     while (t !== null && (t.kind === "TypeRef" || t.kind === "TypeNullable")) {
-      t = this.resolveType(t.inner);
+      t = this.resolveTypeFull(t.inner);
     }
     if (t !== null && t.kind === "TypeTuple") {
       const idx = parseTupleFieldIndex(name);
@@ -1748,8 +1746,8 @@ export class JsGen {
 
   /** 宿主类型上名为 name 的字段声明类型（顶层形参按宿主实参代换；元组经 parseTupleFieldIndex 取第 N 分量） */
   private memberTy(host: TypeExpr, name: string): TypeExpr | null {
-    let t = this.resolveType(host) ?? host;
-    if (t.kind === "TypeRef" || t.kind === "TypeNullable") t = this.resolveType(t.inner) ?? t.inner;
+    let t = this.resolveTypeFull(host);
+    if (t.kind === "TypeRef" || t.kind === "TypeNullable") t = this.resolveTypeFull(t.inner);
     if (t.kind === "TypeTuple") {
       const idx = parseTupleFieldIndex(name);
       return idx !== null ? (t.items[idx] ?? null) : null;
@@ -3433,10 +3431,11 @@ export class JsGen {
         return { code: this.closure(e, false).fn, isPlace: false };
       case "ArrayLitExpr":
       case "TupleExpr": {
-        // 元素位按去向类型取值并定型（仅接受同构容器 want，其余回退自身 e.ty，设计卡 FC-8 / FC-13）
+        // 元素位按去向类型取值并定型（先经 resolveTypeFull 展开泛型别名；仅接受同构容器 want，其余回退自身 e.ty，设计卡 FC-8 / FC-13 / 返工 F1）
         const isTup = e.kind === "TupleExpr";
-        const wantR = this.resolveType(want);
-        const selfR = this.resolveType(this.tyOf(e));
+        const wantR = want !== null ? this.resolveTypeFull(want) : null;
+        const selfTy = this.tyOf(e);
+        const selfR = selfTy !== null ? this.resolveTypeFull(selfTy) : null;
         const contTy =
           wantR !== null && ((isTup && wantR.kind === "TypeTuple") || (!isTup && wantR.kind === "TypeArray"))
             ? wantR

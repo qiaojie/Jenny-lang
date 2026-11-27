@@ -150,9 +150,9 @@
 4. **删除 `checkScalarWrite`，全运行时只保留 `coerce()` 一张判定表**：
    - `assign()`、顶层 `lwrite()`、`swapWriteLoc()`、`arena_rt.ts` `write_single(fp=[])` 统一调 `coerceCellWrite(cell, v, site)` → 调 `coerce()`；
    - 字段/元组/数组 `lwrite()`、`swapWriteLoc()`、`arena_rt.ts` `write_single(fp≠[])` 统一调 `coerceFieldWrite(rec, key, v, site)` → 调 `coerce()`；
-   - 当手调 4 参数 `rt.decl` 或无标签容器槽的 `ty === null` 时，兜底函数 `coerceAgainstExisting(old, v, site)` 仅根据 `old` 推导标量族后**仍调用同一个 `coerce()`**（对 `v === null` 保守放行防误杀未标注可空槽）；
+   - 当手调 4 参数 `rt.decl` 或无标签容器槽的 `ty === null` 时，兜底函数 `coerceAgainstExisting(old, v, site)` **仅核对标量族（整数/浮点/`bool`/`char`/非标量），绝不按现值推断位宽与符号**；元组整体写进无标签位或 `coerceTupleRec` 的 `"_"` 未核对分量位时，剥离源 `fieldTys`（不将源窄标签当作目标声明继续核对，返工 F3）；
    - `coerce()` 浮点分支**直接复用 B2a 唯一的 `coerceFloatLitForType(base, v)`**，全运行时只保留这一份“仅转 `w === null` 无位宽整数字面量”的规则；
-   - `NON_SCALAR_KINDS` 按交接单补齐 `"char"`、`"handle"`、`"guard"`、`"hfn"`、`"res"`（及 `"tdict"`）；同时 `coerce()` 采用**肯定式白名单判定**，确保任何非目标族的值（含 `function`、非桩 `undefined`、`null`、`Loc` 等）均 fail-closed 抛 `TypeConfusion`。
+   - `coerce()` 采用**肯定式白名单判定**，确保任何非目标族的值（含全部 15 类对象、JS `number`、`boolean`、`function`、非桩 `undefined`、`null`、`Loc` 等）均 fail-closed 抛 `TypeConfusion`；原 `NON_SCALAR_KINDS` 黑名单已无消费者，返工 N2 已彻底删除。
 
 #### 0.4.2 收紧后的单一判定表（`coerce(v, ty, site)`：槽位族 × 值族）
 
@@ -175,7 +175,7 @@
   - 泛型函数/方法裸形参 `T`、`T?`、含 `T` 的元组（如 `(T, i64)`）及类型集形参 `<T: Numeric>` / `<T: Float>` / `<T: A | B>`：均有前导字典 `__tdN`，`slotTyCode` 直接发射 `(__tdN?.name ?? null)`、`(__tdN?.name ? __tdN.name + "?" : null)` 或元组拼接表达式；运行期实例化为标量或含标量元组（`TypeDict.name === "(i64, i64)"`）即自动经 `coerce()` 核对并重挂标签，实例化为非标量结构体则 `normalizeSlotTy` 归 `null` 不误报；
   - 泛型结构体字段 `struct S<T> { x: T }`、`Vec<T>`、`SlotBuf<T>`：`r.dicts` / `v.dicts` 保存实例实参字典，写入时按 `dictSlotTy` 实时取标量/元组族核对；
   - 泛型结构体/枚举构造式 `S<f64> { x: ... }`、`E.V(...)`：从 `e.inst.ctor` 代换具体实参后在构造边界即核对。
-- **逐处显式列明“不核对”位置与原因（不静默放行未列出的位置，满足 FC-12）**：
+- **逐处显式列明“不核对”位置与原因（不静默放行未列出的位置，满足 FC-12；“不核对”指不核对声明位宽与符号——`coerceAgainstExisting` 仅拦跨标量族写入，且元组写入无标签位时剥离源 `fieldTys`，绝不按现值猜测窄位宽）**：
   1. **非标量名义/容器槽**（`struct`/`enum`/`String`/`str`/`literal`/`Vec`/`[]T`/`heap T`/`handle T`/`arena T`/`fn`，不含已纳入 `coerce()` 的标量分量元组与 `guard`）：本单聚焦标量族、元组标量分量与 `borrow` 守卫边界，名义记录与枚举跨类型比较已由 B2a `eq()`/`valCmp()` 覆盖，方法/字段/句柄/arena 访问已有各自 `recOf`/`vecOf`/`handlePointee`/表项 `typeId` 运行期校验；
   2. **栈 `dyn Trait` / `heap dyn Trait` 槽**：值类型在静态处被擦除为 Trait 对象（槽内为 `Loc` 胖指针或 `Box`），动态类型核对在方法分派 `recvNode` 与向下转型 `matchAt`/`dynCast` 处完成；
   3. **泛型结构体字段的深层含参嵌套**（如 `struct S<T> { pair: (T, i64) }` 的 `fieldTypes` 未展开含参复合字段，或未传 `dicts` 的 `Vec.new()` 外部构造）：结构体 `fieldTypes` 覆盖具体标量/可空标量/具体元组字段以及裸 `T`/`T?` 泛型字段；其余深层含参嵌套字段在构造时经 `e.inst.ctor` 代换核对，后续字段写入依赖现值兜底 `coerceAgainstExisting`；
@@ -404,18 +404,65 @@
 - **台账编号清单（[`docs/ledger/compiler.md`](../../ledger/compiler.md)）**：
   - [`D307`](../../ledger/compiler.md#d307)：同批修复，状态更新为 `已修，待独立验收`；
   - [`D308`](../../ledger/compiler.md#d308)：B2b 实测零误报，维持开放（留切片 C `D41` 推导引擎重构）；
-  - 新领号登记（`node tools/ledger_seq.ts alloc D 3 --task T-20261128-jrt-slot-family-tags`）并同批连带修复为 `已修，待独立验收`：[`D310`](../../ledger/compiler.md#d310)（`binopForType` 移位量强转）、[`D311`](../../ledger/compiler.md#d311)（`call()`/`callForType()` 多层 `Loc` 解引）、[`D312`](../../ledger/compiler.md#d312)（`gen.ts` `armTail`→`retValue` 泄漏 `fn.ret.type`）。
+  - 新领号登记（`node tools/ledger_seq.ts alloc D 3 --task T-20261128-jrt-slot-family-tags`）并同批连带修复为 `已修，待独立验收`：[`D310`](../../ledger/compiler.md#d310)（`binopForType` 移位量强转）、[`D311`](../../ledger/compiler.md#d311)（`call()`/`callForType()` 多层 `Loc` 解引）、[`D312`](../../ledger/compiler.md#d312)（`gen.ts` `armTail`→`retValue` 泄漏 `fn.ret.type`）；
+  - 返工轮新领号登记（`node tools/ledger_seq.ts alloc D 1 --task T-20261128-jrt-slot-family-tags`）并同批根本修复为 `已修，待独立验收`：[`D314`](../../ledger/compiler.md#d314)（`gen.ts` `fieldKeyFor()` / `memberTy()` 未展开泛型元组别名导致 `.p0`/`.p1` 生成字面键 `"p0"`，连带统一 `jrt.ts` `resolveRecKey()` 复用 `core/ast.ts` `parseTupleFieldIndex`）。
+
+---
+
+## 2. 返工轮改动与提交态实测（响应验收报告 F1 / F2 / F3 / N1 / N2）
+
+对照独立验收报告 [`2026-11-27_jrt_slot_family_tags_acceptance.md`](../../tests/2026-11-27_jrt_slot_family_tags_acceptance.md) 中的 3 项阻断（F1、F2、F3）、2 项非阻断（N1、N2）与留出探针固化要求，逐项根本修复如下（全部先跑留出探针与新增测试红灯，再修复转绿）：
+
+### 2.1 返工修复明细
+
+| 编号 | 文件 | 改动说明 | 根本 / 临时 | 关联探针 / 台账 |
+| :-: | :--- | :--- | :-: | :--- |
+| **F1** | `compiler/src/backend/js/gen.ts` | `slotTyCode()`、`structFieldTypeSpec()`、`coerce()`、`TupleExpr`/`ArrayLitExpr` 将 `resolveType()` 切为 `resolveTypeFull()`，彻底展开含参泛型别名（含跨模块限定 `units.G<i64>`） | **根本** | 留出探针 `h02`/`h03`/`h04`、`mod/case.jn:qualified_generic_alias` |
+| **F2** | `compiler/runtime/jrt.ts`、`compiler/tests/runtime/jrt_tests.ts`、`compiler/tests/runtime/exec_tests.ts` | `parseTupleSlotTy()` / `normalizeSlotTy()` / `dictSlotTy()` / `unwrapDictNullable()` 识别真实运行期 `dictOfInst("tup"/"T?"/"nul", ...)` 拼写（`tup<i64,i64>`、`tup<i64,tup<u8,i32>>`、`T?<tup<i64,i64>>`）并递归支持 `instanceDicts`；`jrt_tests.ts` 拼写锁改用真实 `rt.dictOfInst(...)` 断言；`exec_tests.ts` 固化 `Vec<(i64, i64)>` / `SlotBuf<(i64, i64)>` / `Bx<(i64, i64)>` 拓宽与 `Vec<(u8, u8)>` 推 `(i64, i64)` `--unchecked` 负例（`u23`） | **根本** | 留出探针 `h05`、`unchk/u23` |
+| **F3** | `compiler/runtime/jrt.ts`、`docs/log/tasks/T-20261128-jrt-slot-family-tags.md` | 无标签槽位（`ty === null`）不再用旧值猜位宽/符号：`coerceAgainstExisting()` 仅核对标量族（`int`/`float`/`bool`/`char`/非标量）；新增 `stripTupleFieldTys()`，写入无标签槽位或 `coerceTupleRec()` 遇 `"_"` 未声明分量时剥离陈旧 `fieldTys`（`tag = null`）而非继承源值旧标签；任务日志 §0.4.3 补注明“无标签槽仅不核对位宽/符号，仍保留族核对” | **根本** | 留出探针 `h06`/`h07` |
+| **N1** | `compiler/src/backend/js/gen.ts`、`compiler/runtime/jrt.ts`、`docs/ledger/compiler.md` | `fieldKeyFor()` / `memberTy()` 改用 `resolveTypeFull()`，泛型元组别名 `.p0`/`.p1` 在代码生成期稳定产出 `"0"`/`"1"`；`jrt.ts` `resolveRecKey()` 复用 `core/ast.ts` `parseTupleFieldIndex()`（与前后端同源、拒绝前导零 `p00`/`p01`）；领号登记 [`D314`](../../ledger/compiler.md#d314)（`已修，待独立验收`） | **根本** | 留出探针 `pair/case.jni`（7/7）、[`D314`](../../ledger/compiler.md#d314) |
+| **N2** | `compiler/runtime/jrt.ts`、`docs/log/tasks/T-20261128-jrt-slot-family-tags.md` | 删除 0 处引用的死代码 `export const NON_SCALAR_KINDS`；同步 §0.4.1 说明以 `coerce()` 正向白名单为单一真值源 | **根本** | 验收报告 N2 |
+
+### 2.2 验收留出探针与返工 3 刀撤回变异实测
+
+- **验收留出探针回归**（`bash docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/run.sh compiler`）：
+  - 返工前：`合计 67 格，不符 18`；
+  - 返工后：**`合计 67 格，不符 0`（67 / 67 全通过）**，其中 `h02`–`h07`、`mod/case.jn`、`pair/case.jni`（7/7）、`unchk/u23` 全部固化进 `compiler/tests/runtime/exec_tests.ts`（第 107 项测试 `B2b 返工（F1/F2/F3/N1）`）与 `compiler/tests/runtime/jrt_tests.ts`。
+- **返工 3 刀撤回变异（导出副本 `/tmp/jenny_b2b_rwmut`，已清理）**：
+
+| 编号 | 撤回内容 | 命中固化测试与实测转红现象 | 结果 |
+| :-: | :--- | :--- | :-: |
+| **MF1** | `slotTyCode()` 撤回为 `resolveType()`（不展开泛型别名） | `exec_tests.ts`：`b2b_rework_f1_alias` 抛 `Fault: INTEGER_OVERFLOW: 5000000000 超出 i32 @b2b_rework_f1_alias.jn:27:3`（退出码 1） | ✅ 转红 |
+| **MF2** | `parseTupleSlotTy()` 撤回对 `tup<...>` 拼写的识别 | `exec_tests.ts`：`b2b_rework_f2_f3` 抛 `Fault: INTEGER_OVERFLOW: 5000000000 超出 i32 @b2b_rework_f2_f3.jn:17:3`（退出码 1） | ✅ 转红 |
+| **MF3** | `coerceCellWrite()` 无标签槽位撤回 `stripTupleFieldTys` | `exec_tests.ts`：`b2b_rework_f2_f3` 抛 `Fault: INTEGER_OVERFLOW: 5000000000 超出 i32 @b2b_rework_f2_f3.jn:53:3`（退出码 1） | ✅ 转红 |
+
+### 2.3 返工提交态全量回归与补丁指标实测
+
+- `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全通过**（总耗时 `296.5s`），`--catalog` **309 / 309 一致**：
+  - E18 `jrt_tests`：`100 passed`（`1.6s`）
+  - E19 `tsc`：`0 错误`（`13.5s`）
+  - E20 `exec_tests`：`107 passed`（`9.1s`）
+  - E23 `ref_exec`：`接受且干净 501；接受但未验证 199；健全性缺陷 0（内存）/ 0（类型）；拒绝且 illtyped 324`（`17.8s`，较一轮 `323` 多拦截 1 例非法类型且合法程序零变化）
+  - E24 `fuzz`：`0/0`（`12.6s`）
+  - E28 `soundness_matrix --matrix=type`：`3601 组合（接受 1666、拒绝但码不符 0、显式跳过 1），异常 0`（`19.3s`）
+  - E37：`15/15`（`7.6s`）
+  - E41：`75 例分歧 0`（`3.7s`）
+- `patch_census.py compiler`：**`S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`**（返工轮全项净增 0）。
 
 ---
 
 ## 做了什么
 
 - 第 0 步：完成触点扫描、全量 13 处 `.value =`/`.f[...] =` 直接写点审计闭合、单一 `coerce()` 判定表与元组同符号拓宽重挂 `fieldTys` 设计卡，以及探针脚本 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) 提交并通过第 0 步独立核对（`PASS_WITH_NOTES`）。
-- 实施阶段（先写红灯用例再实现）：
+- 一轮实施（先写红灯用例再实现）：
   - 在 `jrt.ts` / `arena_rt.ts` 实现统一 `coerce()` 判定、槽位/字段/容器/返回边界族标签、递归元组重挂（含快路径与借用 `Loc` 保护）并删除 `checkScalarWrite`；
   - 在 `gen.ts` / `run.ts` 接入 `slotTyCode()`、结构体 `fieldTypes`、泛型构造实参代换、修 `D307` 及 3 项 §4.3 连带修复（`D310`～`D312`）；
   - 在 `soundness_matrix.ts` 补 `SH/` 8 格浮点接受格与 `SL/` 173 格槽位写入矩阵，在 `jrt_tests.ts`/`exec_tests.ts` 补全运行时兜底断言与 `TypeDict.name` 拼写锁；
-  - 完成 8 刀撤回变异实测、3 组批次 fuzz（各 n=3000）、台账更新、交接单收尾汇总与 `preflight` 预检。
+  - 完成 8 刀撤回变异实测、3 组批次 fuzz（各 n=3000）与台账更新。
+- 返工轮（响应独立验收 F1 / F2 / F3 / N1 / N2）：
+  - `gen.ts` `slotTyCode()` / `structFieldTypeSpec()` / `coerce()` / `TupleExpr` / `ArrayLitExpr` / `fieldKeyFor()` / `memberTy()` 统一改用 `resolveTypeFull()`，根治泛型元组别名（含跨模块限定）槽位标签与 `.p0`/`.p1` 字段键缺失（F1、N1 / [`D314`](../../ledger/compiler.md#d314)）；
+  - `jrt.ts` 支持真实 `dictOfInst("tup"/"T?"/"nul", ...)` 拼写与 `instanceDicts` 递归（F2）；`coerceAgainstExisting()` 收窄为仅核对标量族并用 `stripTupleFieldTys()` 在无标签槽位 / `"_"` 分量剥离陈旧源标签（F3）；`resolveRecKey()` 复用 `core/ast.ts` `parseTupleFieldIndex()`（N1）；删除死代码 `NON_SCALAR_KINDS`（N2）；
+  - 在 `jrt_tests.ts` 改用真实 `rt.dictOfInst(...)` 锁定拼写，在 `exec_tests.ts` 固化验收留出探针 `h02`–`h07`、`mod/case.jn`、`pair/case.jni` 与 `unchk/u23`，完成返工 3 刀撤回变异与全量回归自检。
 
 ## 提交
 
@@ -423,26 +470,30 @@
 
 ## 验证
 
-- `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全通过**，`--catalog` 309 / 309 一致；四个 `*-check` 全过；`npm run typecheck`（E19）0 错误；
-- E18 `jrt_tests`：`100 passed`；E20 `exec_tests`：`106 passed`；E23 `ref_exec`：`接受且干净 501 / 接受但未验证 199 / 健全性缺陷 0/0 / 拒绝且 illtyped 323`；E24 `fuzz`：`0/0`；E28 类型矩阵：`3601 组合（接受 1666、拒绝但码不符 0、显式跳过 1），异常 0`；E37：`15/15`；E41：`75 例分歧 0`；
-- CLI `jenny run --unchecked` 抽查：`H11/s2a` 与 `H13/s3f` 均输出 `"kind": "illtyped"`；
+- 验收留出探针 `bash docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/run.sh compiler`：**67 / 67（不符 0）**；
+- `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全通过**（`296.5s`），`--catalog` **309 / 309 一致**；四个 `*-check` 全过；`npm run typecheck`（E19）0 错误；
+- E18 `jrt_tests`：`100 passed`；E20 `exec_tests`：`107 passed`；E23 `ref_exec`：`接受且干净 501 / 接受但未验证 199 / 健全性缺陷 0/0 / 拒绝且 illtyped 324`；E24 `fuzz`：`0/0`；E28 类型矩阵：`3601 组合（接受 1666、拒绝但码不符 0、显式跳过 1），异常 0`；E37：`15/15`；E41：`75 例分歧 0`；
+- CLI `jenny run --unchecked` 抽查：`H11/s2a`、`H13/s3f` 与 `unchk/u23` 均输出 `"kind": "illtyped"`；
 - `benchmarks/seed_10` 独立 3 轮中位 **206.1 ms**（344 步，19/19 `pass`）；`library/std/` 6/6 非 `mem` 模块 `pass`（`mem` 为基线既有 `unrunnable`）；
 - 批次号段 3 种子 × `fuzz --n 3000`（`506477000`～`506477002`）：健全性缺陷全部 **0 / 0**，R5b=0；
-- 导出副本 8 刀撤回变异（M1～M8）：**8 / 8 全部转红**；
+- 导出副本撤回变异：一轮 8 刀（M1～M8）**8 / 8 转红**，返工轮 3 刀（MF1～MF3）**3 / 3 转红**；
+- `patch_census.py compiler`：`S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`（返工轮净增 0）；
 - `node tools/preflight.ts --task T-20261128-jrt-slot-family-tags --base origin/develop` 退出码 `0`；`node compiler/tools/docs_audit.ts` 失效链接 `0`。
 
 ## 没做 / 交接
 
 - `D308` 经严格原型与提交态实测零误报，按交接单 §3 第 6 条保持开放，不改检查器，留切片 C `D41` 推导引擎重构根治；
-- 已完成编码与全部自检，状态为 **🔎 自检通过，待独立验收**，交由 `claude-acceptance` 独立验收。
+- 验收报告顺带登记的基线既有缺陷 `D313`（泛型数组元素 `[T; N]` 单字面量推为 `i32` 漏判宽化）属独立基线问题，不属本单范围，保持开放；
+- 返工轮全部修复与自检已完成，状态为 **🔎 自检通过，待独立验收**，交由 `claude-acceptance` 复验。
 
 ## 需留意事项（告知）
 
 - **已确认口径 1（策略 W 与元组/定长数组拓宽边界）**：第 0 步核对线已按 `core/01 §1` 与 `§1.4` 第 2/5 条确认采用策略 W（同符号无损拓宽放行并定宽，窄化与跨符号报 `TypeConfusion`，无需用户裁定）；元组支持逐分量同符号无损拓宽（纳入单一 `coerce()` 重挂 `fieldTys`，已匹配走快路径不分配，借用 `Loc` 校验后原样返回），定长数组 `elemTy` 保持精确不拓宽。
 - **已确认口径 2（`H13` `s3c`/`s3d` 精确预期与 `s3e`/`s3g` 驱动）**：第 0 步核对线已按交接单 §3.1 确认 `s3c`/`s3d` 精确锁定 `kind === "fault"` 与 `fault === "INTEGER_OVERFLOW"`，其余 8 例锁定 `kind === "illtyped"`（`s3e`/`s3g` 须显式传 `c = false` 触发坏臂）。
-- **新登记并同批修复的 3 项台账（`D310`～`D312`）与 `D307` 关闭待验**：经 `ledger_seq.ts` 领号登记 [`D310`](../../ledger/compiler.md#d310)（`binopForType` 移位右操作数免强转）、[`D311`](../../ledger/compiler.md#d311)（`call()`/`callForType()` 解多层 `Loc` 链）与 [`D312`](../../ledger/compiler.md#d312)（`gen.ts` `armTail`→`retValue` 不泄漏 `fn.ret.type`，使 `H13/s3d` 触发 `INTEGER_OVERFLOW`），连同 [`D307`](../../ledger/compiler.md#d307) 全部根本修复待验收；另修正 `exec_tests.ts` L1046/L1087 两处绕过检查器的非法 `u8 → i64` 旧夹具。
+- **新登记并同批修复的 4 项台账（`D310`～`D312`、`D314`）与 `D307` 关闭待验**：经 `ledger_seq.ts` 领号登记 [`D310`](../../ledger/compiler.md#d310)（`binopForType` 移位右操作数免强转）、[`D311`](../../ledger/compiler.md#d311)（`call()`/`callForType()` 解多层 `Loc` 链）、[`D312`](../../ledger/compiler.md#d312)（`gen.ts` `armTail`→`retValue` 不泄漏 `fn.ret.type`）与返工轮新登记的 [`D314`](../../ledger/compiler.md#d314)（`gen.ts` `fieldKeyFor()` / `memberTy()` 未展开泛型元组别名导致 `.p0`/`.p1` 产出字面键 `"p0"`，连带统一 `jrt.ts` `resolveRecKey()` 复用 `core/ast.ts` `parseTupleFieldIndex()`），连同 [`D307`](../../ledger/compiler.md#d307) 全部根本修复待验收；另修正 `exec_tests.ts` L1046/L1087 两处绕过检查器的非法 `u8 → i64` 旧夹具。
 - **`D308` 实测零误报，不改检查器**：类型集泛型体内整数字面量经 `rt.lit` 无位宽路径在槽位与返回边界均能按 `__tdN.name` 正确定型，`D308` 保持开放。
 - **`SL/` 矩阵按 `E0311` 可见类型规则实现 162/162 全格可执行（0 跳过）**：`unann_decl` 改用合法的无注解显式类型头写法（`val x = T { lit }`、`val x = T { v }`、`var x = T { init }; x = bad`），比设计卡初稿的 8 格跳过覆盖更全且无 `E0311` 干扰。
+- **无标签槽位（`ty === null`）语义澄清**：无标签槽仅不核对位宽/符号（不再用旧值 `old.w` 猜声明宽，并剥离写入元组的陈旧源 `fieldTys`），但仍经 `coerceAgainstExisting()` 守住标量族边界（拦截跨族如 `int` ↔ `float` ↔ `bool` ↔ `char` ↔ 非标量）。
 
 ## 流程摩擦
 
