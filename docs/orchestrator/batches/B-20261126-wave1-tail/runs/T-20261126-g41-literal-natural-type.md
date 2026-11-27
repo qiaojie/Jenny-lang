@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：d4c26766
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h34m（Agent 1h25m + 测试 8m52s）；消耗：agy 2.07M · claude 1.33M ($1.64)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：f8e7dbd3
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h56m（Agent 1h42m + 测试 14m44s）；消耗：agy 2.07M · claude 12.01M ($6.51)
 
 ## 状态迁移
 
@@ -21,6 +21,7 @@
 | 2026-11-27 11:59:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断） |
 | 2026-11-27 12:04:22 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q2.md |
 | 2026-11-27 12:15:25 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q2：选 A，续跑（→ ACCEPTING） |
+| 2026-11-27 12:37:50 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮）：验收线退回（验收线判定可自动返工（local_fix，非同根因）：F1 is a clear root cause inside this task's new code: the fallback locks the left operand or argument first, in four specific places. F2 only needs two corpus cases. The earlier rework was about fuzz finding pre-existing defects, which is a different root cause, and the rework list can be followed as written.） |
 
 ## 主控实测
 
@@ -28,7 +29,7 @@
 - regress --full --with-cli：41/41
 - patch_census：| 合计 | 52（+1） | 22（+1） | 7 | 288（-10） | 112（+1） | 38 | 9 |
 - impact_scan：可比 5727 个，预测外 0 处
-- fuzz：种子 311762008，健全性缺陷 2/0
+- fuzz：种子 311762009，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -44,3 +45,4 @@
 
 - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt requires running the related type checks. In this worktree, `npx tsc -p .` under tools/ fails because tools/node_modules has no typescript, so I checked only the compiler's tsc and left the tools type errors to the pre-commit hook, which let the commit through.
 - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt says to rerun *-sync for generated files. With conflict markers still in jenny_grammar.spec.ts and index.gen.ts, grammar-sync fails to load (ERR_INVALID_TYPESCRIPT_SYNTAX). I first took develop's version of those files with `git checkout --theirs` to clear the markers, then reran grammar-sync.
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】Acceptance prompt, temporary copy for withdrawal mutations: it says to copy the worktree excluding only docs/, .git and node_modules, but regress gates E28, E32, E33 and E36 read scripts and cases under docs/tests and docs/design, so those four gates failed with missing files on the literal copy; I copied docs/tests and docs/design into the copy and re-ran to get valid results.

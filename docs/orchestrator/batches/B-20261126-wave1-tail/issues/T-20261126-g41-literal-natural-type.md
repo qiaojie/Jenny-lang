@@ -105,3 +105,13 @@
 - 发现于：IMPLEMENTING，2026-11-27 12:04:22 +09:00
 - 现象：定位并证实主控 fuzz 种子 311762008 报出的 2 处内存健全性缺陷（Arena 切片守卫重绑定 DOUBL：主控在验收提交 267bf30a 上用新种子 311762008 跑差分模糊（3000 轮），报出 2 处内存健全性缺陷（类型 0）。经在导出基线 origin/develop（merge-base ec2eff7e）与当前分支双侧实测复现
 
+## P6：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-27 12:37:50 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】Acceptance prompt, temporary copy for withdrawal mutations: it says to copy the worktree excluding only docs/, .git and node_modules, but regress gates E28, E32, E33 and E36 read scripts and cases under docs/tests and docs/design, so those four gates failed with missing files on the literal copy; I copied docs/tests and docs/design into the copy and re-ran to get valid results.
+
+## P7：验收返工
+
+- 发现于：ACCEPTING，2026-11-27 12:37:50 +09:00
+- 现象：验收线退回（验收线判定可自动返工（local_fix，非同根因）：F1 is a clear root cause inside this task's new code: the fallback locks the left operand or argument first, in four specific places. F2 only needs two corpus cases. The earlier rework was about fuzz finding pre-existing defects, which is a different root cause, and the rework list can be followed as written.）：F1: In the comparison path (`check.ts` `resolveBinaryOperands`), the arithmetic/bitwise branch of `synth.ts` `resolveExprType`, the generic-argument fallback (`operators.ts` `instantiateSig` step 3b) and the generic-construction field fallback (the construct branch of `synthRaw`), make an unconstrained int literal mixed with an unconstrained float literal resolve the same way in either order. Collect all candidates and solve them together instead of locking the left side first. Align with the existing if-merge and array paths (float family, f64) per core/01 §1.1 rules 2 and 4. If you believe the spec does not settle this, return NEED_HUMAN instead of choosing.；F1 corpus: rewrite the six pairs in probe directory `H06_mixed_int_float_order/` (cmp, ar, nest, gen, con, if) as paired corpus cases that the reference runtime actually runs with value assertions.；F2: rewrite `H07_generic_partial_tuple_order.jn` (`eqq((2, 3), (1, x))` and `eqq((1, x), (2, 3))`, x: u8) as paired positive corpus cases, and confirm they turn red when the argLitOnly ordering pass in instantiateSig step 3b is withdrawn.；Re-run regress, --catalog and preflight, and record in the task log the fix nature and withdrawal-mutation results for F1 and F2. D304 and D305 are already in the ledger; do not register them again.
+
