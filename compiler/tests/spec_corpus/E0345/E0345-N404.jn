@@ -1,0 +1,12 @@
+// case: E0345-N404
+// spec: core/01 §1.1 约束来源 ⑦、§1.4 第 3 条（台账 D309 / B2a Q1=A）：切片类型 []u8 不允许用字符串字面量模式 "abc" 匹配，报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(s: []u8) -> i64 {
+  return match s {
+    "abc" -> { 1 }
+    _ -> { 0 }
+  }
+}

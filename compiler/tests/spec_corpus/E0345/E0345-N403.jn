@@ -1,0 +1,16 @@
+// case: E0345-N403
+// spec: core/01 §1.1 约束来源 ⑦、§1.4 第 3 条（台账 D309 / B2a Q1=A）：枚举载荷位置模式 Ev.V("a") 与声明载荷 f64 异族报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+enum Ev {
+  V(f64)
+}
+
+fn bad(e: Ev) -> i64 {
+  return match e {
+    Ev.V("a") -> { 1 }
+    _ -> { 0 }
+  }
+}

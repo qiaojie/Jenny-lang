@@ -6,7 +6,7 @@ import { skip } from "../skip_audit.ts";
 import { evalConstTypeQuery } from "../../sema/type_id.ts";
 import { trivialCopyBlame, trivialCopyType } from "../predicates.ts";
 import { BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
-import { E0319, E0345, E0216, E0339, E0337, E0315, E0314, E0340, E0344, E0352, E0348, E0519 } from "./codes.ts";
+import { E0313, E0319, E0345, E0216, E0339, E0337, E0315, E0314, E0340, E0344, E0352, E0348, E0519 } from "./codes.ts";
 import {
   lastSeg,
   OPAQUE,
@@ -33,11 +33,12 @@ import {
   resolveNominalHost,
   checkFieldVisible,
   isFieldVisible,
+  effect,
   type DeclCheckCtx,
 } from "./context.ts";
 import { showType, evalConstVal } from "./ctfe.ts";
 import { satisfiesTrait } from "./bounds.ts";
-import { literalOnly } from "./literals.ts";
+import { literalOnly, literalCompatCo, litRangeCheck, literalTyOf, badLitCandidate } from "./literals.ts";
 import { typeSame } from "./compat.ts";
 import { synth, resolveExprType } from "./synth.ts";
 import { reportUnprovable } from "./unprovable.ts";
@@ -176,7 +177,7 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
     if (dynTy.kind === "TypeDyn" && !dc.state.ctx.typeParams.has(cn) && resolveTypeName(dc, cn) === "declared" && !satisfiesTrait(dc, dcast.concrete as TypeExpr, nomName(dynTy.target), dc.state.ctx.typeParams)) {
         diag(dc, E0345, `向下转型的具体类型 \`${showType(dc, dcast.concrete as TypeExpr)}\` 没有实现 \`${showType(dc, dynTy.target as TypeExpr)}\`，这个 \`dyn\` 里永远装不到它`, p.span);
     }
-    checkPatternShape(dc, dcast.inner, OPAQUE, depth + 1);
+    checkPatternShape(dc, dcast.inner, dcast.concrete as TypeExpr, depth + 1);
     return;
   }
   // P-28 附录 C `R2`（台账 D100、D242，用户 2026-11-26 Q4 拍板）：被测值是 heap / borrow 壳（含嵌套位置，取消 depth === 0 限制）时，
@@ -262,9 +263,49 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
     }
   }
   switch (p.kind) {
-    case "PatternLiteral":
-        if (p.litKind === "null") needNullable("null");
+    case "PatternLiteral": {
+      if (p.litKind === "null") {
+        needNullable("null");
         return;
+      }
+      // 台账 D309（设计卡 FC-11）：非空字面量模式按被匹配位置类型做家族（E0345）与范围/精度（E0313）校验，并经 effect 回写 p.ty 供后端读
+      if (ty.kind === "TypeName" && (nomName(ty) === "<opaque>" || nomName(ty) === "<ext_opaque>" || nomName(ty) === "never")) {
+        return;
+      }
+      if (ty.kind === "TypeResult") {
+        diag(dc, E0345, `字面量模式 \`${p.value}\` 不能直接匹配 \`${showType(dc, ty)}\`（请改用 \`ok(...)\` / \`err(...)\`）`, p.span);
+        return;
+      }
+      const target = ty.kind === "TypeNullable" ? (expandTypeAlias(dc, ty.inner) ?? ty.inner) : ty;
+      if (target.kind === "TypeName" && (nomName(target) === "<opaque>" || nomName(target) === "<ext_opaque>" || nomName(target) === "never")) {
+        return;
+      }
+      if (target.kind === "TypeResult" || target.kind === "TypeDyn" || target.kind === "TypeSlice") {
+        diag(dc, E0345, `字面量模式 \`${p.value}\` 与被匹配类型 \`${showType(dc, ty)}\` 不相容`, p.span);
+        return;
+      }
+      if (literalCompatCo(dc, target, p.litKind) === null) {
+        const bad = badLitCandidate(dc, target, p.litKind);
+        const via = bad !== null ? `（类型集约束 \`${showType(dc, target)}\` 的候选 \`${bad}\`）` : "";
+        diag(dc, E0345, `字面量模式 \`${p.value}\` 与被匹配类型 \`${showType(dc, ty)}\` 不相容${via}`, p.span);
+        return;
+      }
+      const fakeLit = { kind: "LiteralExpr", litKind: p.litKind, value: p.value, span: p.span } as Extract<Expr, { kind: "LiteralExpr" }>;
+      if (p.litKind === "int" || p.litKind === "float") {
+        litRangeCheck(dc, fakeLit, target);
+      }
+      const isTypeSetParam =
+        target.kind === "TypeName" &&
+        dc.state.ctx.typeParams.has(nomName(target)) &&
+        (dc.state.ctx.typeParamSets.get(nomName(target))?.size ?? 0) > 0;
+      const resolved = isTypeSetParam ? target : literalTyOf(dc, fakeLit, target, p.span);
+      if (resolved !== null) {
+        effect(() => {
+          (p as { ty?: TypeExpr }).ty = resolved;
+        });
+      }
+      return;
+    }
     case "PatternSome":
         if (ty.kind === "TypeNullable") { checkPatternShape(dc, p.inner, ty.inner, depth + 1); return; }
       needNullable("some");
@@ -318,6 +359,18 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
             }
           } else if (p.inner.kind === "PatternSome" || p.inner.kind === "PatternOk" || p.inner.kind === "PatternErr") {
             diag(dc, E0345, `模式与错误联合 \`${showType(dc, ty)}\` 不相容`, p.inner.span);
+            return;
+          } else if (p.inner.kind === "PatternLiteral") {
+            const litKind = p.inner.litKind;
+            const compatTarget = litKind === "null" ? undefined : ty.error.targets.find((et) => {
+              const ex = expandTypeAlias(dc, et as unknown as TypeExpr) ?? (et as unknown as TypeExpr);
+              return literalCompatCo(dc, ex, litKind) !== null;
+            });
+            if (compatTarget === undefined) {
+              diag(dc, E0345, `字面量模式 \`${p.inner.value}\` 与错误联合 \`${showType(dc, ty)}\` 不相容`, p.inner.span);
+              return;
+            }
+            checkPatternShape(dc, p.inner, compatTarget as unknown as TypeExpr, depth + 1);
             return;
           }
           checkPatternShape(dc, p.inner, OPAQUE, depth + 1);

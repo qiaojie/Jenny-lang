@@ -118,3 +118,17 @@ G-41 返工里，S2（已定型 `i64` 静默宽化 `f64`）、S3（`i64` 装 `2.
 - Add a nested position to FC-11: for a dyn downcast, the inner pattern `Concrete(p)` currently gets OPAQUE in checkPatternShape (patterns.ts, line 179). Change it to pass in the dcast.concrete type, so that `if d is f64(1)` (d: dyn Shape, f64 implements Shape) writes p.ty = f64 and is emitted as a float, and `d is f64(true)` is rejected with E0345. Add a positive cell with an exact return value and a negative corpus case, and include it in reverse mutation 4.
 - Add alias cells to FC-11: `type Meters = f64; match m: Meters { 1 -> }` and `if m is 1` must pass with exact return values, and `match k: Small { 300 -> }` with `type Small = u8` must give E0313. This confirms that both p.ty write-back and gen.ts scalarOf expand aliases.
 - In the FC-11 log, list each remaining place where checkPatternShape still passes OPAQUE down (error-union / err payload fallbacks at lines 310/323/326, and missing variant / struct field types at lines 430/441) and say how each is handled: either a concrete type is now passed, or why no literal pattern of a float family can reach that position. Do not leave an unexamined path where a legal program gets a false TypeConfusion.
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与分支：** `agy-code`，分支 `orch/T-20261127-jrt-strict-eq-binop`
+- **任务日志：** [`docs/log/tasks/T-20261127-jrt-strict-eq-binop.md`](../log/tasks/T-20261127-jrt-strict-eq-binop.md)
+- **核心改动（全部“根本”修法，零 `TEMP`）：**
+  1. `compiler/runtime/jrt.ts`：收紧 `eq()` / `binop()` / `valCmp()` / `HandleV` / `ArenaPtrV`（含 `builtin("eq")`）/ 浮点与整数内建 / `from_bits` / `cast(-> f32/f64)` 跨族与跨类型哨兵；新增 `coerceFloatLitForType` / `litForType`（仅无位宽 `w === null` 字面量定型为浮点，已定宽 `IntV` 仍抛 `TypeConfusion`）；修正 `defaultOfType("tup")` 为 `this.arr(items)`；补齐 `matchAt` `dyn` 标量向下转型与内层模式递归匹配（支撑 `if d is f64(1)`）。
+  2. `compiler/src/core/ast.ts`、`compiler/src/verify/decl_check/patterns.ts`、`compiler/src/backend/js/gen.ts`（Q1 选 A / 台账 `D309` + 核对补充 #2/#3/#4）：`PatternLiteral` 新增 `ty?: TypeExpr`；`checkPatternShape` 校验非空字面量模式族（`E0345`）与范围/精度（`E0313`）、`dynDowncast` 下传 `dcast.concrete`、`ErrorUnion` 补字面量检查、经 `effect()` 回写 `p.ty`；`gen.ts` `LiteralExpr` 与 `pat()` `PatternLiteral` 均仅读取前端 `ty` 发射浮点及类型集字面量。
+  3. 测试与门禁：`compiler/tools/soundness_matrix.ts` E28 `--matrix=type` 新增 80 格 `SH/` 控制流壳矩阵（`if` 20 + `match` 19 + `catch` 19 + `??` 22，全部接受格带 `expectRet`）；新增 `D309` 规范语料 18 份（`E0345-N397`～`N406`、`E0345-P103`～`P104`、`E0313-N26`～`N30`、`E0313-P6`）；`jrt_tests.ts`（99 passed）与 `exec_tests.ts`（105 passed）补齐跨族哨兵、`valCmp`、`FC-11` 7 格、`Ev.V(1)` 构造、`edge_probes`、`Tuple.default()` 与 `--unchecked` S1/S3 `illtyped` 断言。
+- **台账与批次 fuzz 登记：** 新登记范围外既有 Minor [`D307`](../ledger/compiler.md#d307)、[`D308`](../ledger/compiler.md#d308)（已归入 B2b / 清债输入）；登记并本单修复 🔴 Major [`D309`](../ledger/compiler.md#d309)（更新为“待验收”）；新建批次登记表 [`docs/orchestrator/batches/B-20261127-jrt-strict/fuzz_seeds.json`](../orchestrator/batches/B-20261127-jrt-strict/fuzz_seeds.json) 记录 `114320000`、`114320001`、`114320002`（均 0/0）。
+- **验证摘要：** `regress.ts` 41/41 通过、`--catalog` 一致、`npm run typecheck` 0 错误、E23/E24 健全性缺陷 0/0、E28 `3420` 组合 0 异常、E36 `7148` 单元 0 写入冲突、3 批次 fuzz 种子 × `n=3000` 均 0/0、4 项撤回变异全部击杀、`docs_audit` 失效链接 0、`preflight.ts` 退出码 0。

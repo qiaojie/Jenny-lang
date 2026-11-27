@@ -625,6 +625,7 @@ export interface PatternLiteral extends Node {
   readonly kind: "PatternLiteral"; // Literal | "null"
   readonly litKind: "int" | "float" | "string" | "char" | "bool" | "null";
   readonly value: string;
+  readonly ty?: TypeExpr;
 }
 export interface PatternBinding extends Node {
   readonly kind: "PatternBinding"; // [val|own] Ident

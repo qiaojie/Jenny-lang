@@ -1,0 +1,18 @@
+// case: E0345-N406
+// spec: core/01 §1.1 约束来源 ⑦、§1.4 第 3 条、next/01 §2.3（台账 D309 / FC-11 嵌套 dyn 向下转型）：dyn Shape 上写 f64(true) 内层字面量模式异族报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+pub trait Shape {
+  fn area(self) -> f64
+}
+
+impl Shape for f64 {
+  fn area(self) -> f64 { return self }
+}
+
+fn bad(d: dyn Shape) -> i64 {
+  if d is f64(true) { return 1 }
+  return 0
+}

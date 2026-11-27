@@ -2679,4 +2679,121 @@ test("P-29 jrt：Pat tuple / record 匹配、失败关闭与 consumeMatchHost（
   assert.deepEqual(rt.leaks(), [], "consumeMatchHost 应释放全部未移出字段且零双析构");
 });
 
+function expectTypeConfusion(fn: () => void, label: string): void {
+  try {
+    fn();
+  } catch (e) {
+    if (e instanceof TypeConfusion) return;
+    throw e;
+  }
+  assert.fail(`应报 TypeConfusion（${label}），实际未抛`);
+}
+
+test("B2a 严格跨族哨兵：eq() 禁止 Int/number/bool/char/text/Rec/Enum/Handle/Arena 跨族强转与兜底", () => {
+  const rt = new Runtime();
+  rt.enter();
+  const i1 = rt.int(1n, "i64");
+  const i0 = rt.int(0n, "i64");
+  const s1 = rt.literal("1");
+  const c1 = rt.char("1");
+  const rA = rt.rec("A", { x: i1 }, S);
+  const rB = rt.rec("B", { x: i1 }, S);
+  const eA = rt.enumv("EA", "V", [i1]);
+  const eB = rt.enumv("EB", "V", [i1]);
+  const h = rt.newHandle("A", rt.rec("A", { x: i1 }, S), S);
+  const ar = rt.arenaNew(rt.int(64n, "isize"), S);
+  const ap = rt.arenaAllocObj(ar, "A", rt.rec("A", { x: i1 }, S), S);
+
+  // 同族正常判等
+  assert.equal(rt.eq(i1, rt.int(1n, "i64"), S), true);
+  assert.equal(rt.eq(1.0, 1.0, S), true);
+  assert.equal(rt.eq(true, true, S), true);
+  assert.equal(rt.eq(c1, rt.char("1"), S), true);
+  assert.equal(rt.eq(s1, rt.literal("1"), S), true);
+  assert.equal(rt.eq(rA, rt.rec("A", { x: i1 }, S), S), true);
+  assert.equal(rt.eq(eA, rt.enumv("EA", "V", [i1]), S), true);
+  assert.equal(rt.eq(h, null, S), false);
+  assert.equal(rt.eq(ap, null, S), false);
+  assert.equal(rt.eq(null, i1, S), false);
+  assert.equal(rt.eq(null, null, S), true);
+
+  // 跨族 / 跨类型全部必抛 TypeConfusion（设计卡 FC-1 / FC-2 / FC-3 / FC-4）
+  expectTypeConfusion(() => rt.eq(i1, true, S), "Int == bool");
+  expectTypeConfusion(() => rt.eq(true, i1, S), "bool == Int");
+  expectTypeConfusion(() => rt.eq(i1, 1.0, S), "Int == number");
+  expectTypeConfusion(() => rt.eq(1.0, i1, S), "number == Int");
+  expectTypeConfusion(() => rt.eq(i1, s1, S), "Int == str");
+  expectTypeConfusion(() => rt.eq(i1, c1, S), "Int == char");
+  expectTypeConfusion(() => rt.eq(i0, false, S), "0 == false");
+  expectTypeConfusion(() => rt.eq(1.0, true, S), "number == bool");
+  expectTypeConfusion(() => rt.eq(true, s1, S), "bool == str");
+  expectTypeConfusion(() => rt.eq(c1, s1, S), "char == str");
+  expectTypeConfusion(() => rt.eq(rA, rB, S), "Rec(A) == Rec(B)");
+  expectTypeConfusion(() => rt.eq(eA, eB, S), "Enum(EA) == Enum(EB)");
+  expectTypeConfusion(() => rt.eq(rA, eA, S), "Rec == Enum");
+  expectTypeConfusion(() => rt.eq(h, i1, S), "Handle == Int");
+  expectTypeConfusion(() => rt.eq(h, undefined, S), "Handle == undefined");
+  expectTypeConfusion(() => rt.eq(ap, i1, S), "ArenaPtr == Int");
+  expectTypeConfusion(() => rt.eq(ap, undefined, S), "ArenaPtr == undefined");
+  expectTypeConfusion(() => rt.call(ap, "eq", [i1], S), "arena_ptr.eq(Int)");
+
+  rt.dropValue(h, S);
+  rt.dropValue(ar, S);
+  rt.exit(S);
+});
+
+test("B2a 严格跨族哨兵：binop() / valCmp() / 内建方法 / cast 与 defaultOfType(tup)", () => {
+  const rt = new Runtime();
+  const i1 = rt.int(1n, "i64");
+  const lit1 = rt.lit("1");
+
+  // binop 跨族必抛 TypeConfusion（设计卡 FC-5）
+  for (const op of ["+", "-", "*", "/", "%", "<", "<=", ">", ">=", "&", "|", "^", "<<", ">>"]) {
+    expectTypeConfusion(() => rt.binop(op, i1, 2.5, S), `Int ${op} number`);
+    expectTypeConfusion(() => rt.binop(op, 2.5, i1, S), `number ${op} Int`);
+  }
+  expectTypeConfusion(() => rt.binop("+", i1, true, S), "Int + bool");
+  expectTypeConfusion(() => rt.binop("<", rt.char("a"), i1, S), "char < Int");
+
+  // binopForType / coerceFloatLitForType：仅无位宽 w===null 字面量定型为浮点，已定宽 IntV 必抛（设计卡 FC-6）
+  assert.equal(rt.binopForType("f64", "+", 2.5, lit1, S), 3.5);
+  assert.equal(rt.binopForType("f64", "==", 1.0, lit1, S), true);
+  assert.equal(rt.unopForType("f64", "-", lit1, S), -1);
+  expectTypeConfusion(() => rt.binopForType("f64", "+", 2.5, i1, S), "f64 + fixed i64");
+  expectTypeConfusion(() => rt.binopForType("f64", "==", 1.0, i1, S), "f64 == fixed i64");
+
+  // valCmp 跨类型 Rec / Enum / Ordering 必抛 TypeConfusion（设计卡 FC-4）
+  const rA = rt.rec("A", {}, S);
+  const rB = rt.rec("B", {}, S);
+  const eA = rt.enumv("EA", "X", []);
+  const eB = rt.enumv("EB", "X", []);
+  const ordLess = rt.enumv("Ordering", "Less", []);
+  expectTypeConfusion(() => rt.valCmp(rA, rB, S), "valCmp Rec(A) vs Rec(B)");
+  expectTypeConfusion(() => rt.valCmp(eA, eB, S), "valCmp Enum(EA) vs Enum(EB)");
+  expectTypeConfusion(() => rt.valCmp(ordLess, eB, S), "valCmp Ordering vs Enum(EB)");
+  assert.equal(rt.valCmp(ordLess, rt.enumv("Ordering", "Greater", []), S), "Less");
+
+  // 浮点/整数内建与 from_bits / cast 严格校验（设计卡 FC-7 / FC-8 / FC-9）
+  expectTypeConfusion(() => rt.call(1.5, "min", [true], S), "f64.min(bool)");
+  expectTypeConfusion(() => rt.call(1.5, "max", [i1], S), "f64.max(i64)");
+  expectTypeConfusion(() => rt.call(1.5, "clamp", [i1, 2.0], S), "f64.clamp(i64, f64)");
+  expectTypeConfusion(() => rt.call(1.5, "total_cmp", [i1], S), "f64.total_cmp(fixed i64)");
+  assert.equal((rt.call(1.5, "total_cmp", [lit1], S) as { v: string }).v, "Greater");
+  expectTypeConfusion(() => rt.call(i1, "min", [1.5], S), "i64.min(f64)");
+  expectTypeConfusion(() => rt.call(i1, "clamp", [i1, true], S), "i64.clamp(i64, bool)");
+  expectTypeConfusion(() => rt.callStatic("f64", "from_bits", [true], S), "f64.from_bits(bool)");
+  expectTypeConfusion(() => rt.cast(true, "f64", false, S), "cast(bool -> f64)");
+  expectTypeConfusion(() => rt.cast(rt.literal("1"), "f64", false, S), "cast(str -> f64)");
+
+  // defaultOfType("tup") 返回 t:"[]" 与 TupleExpr 对齐
+  const dI64 = { k: "tdict" as const, name: "i64", head: "i64", id: 1n, size: 8n, align: 8n, trivialCopy: true, needsDrop: false, allowedMethods: null };
+  const defTup = rt.callStatic(
+    { k: "tdict", name: "(i64, i64)", head: "tup", id: 2n, size: 16n, align: 8n, trivialCopy: true, needsDrop: false, allowedMethods: null, instanceDicts: [dI64, dI64] },
+    "default",
+    [],
+    S,
+  );
+  assert.equal(rt.eq(defTup, rt.arr([rt.int(0n, "i64"), rt.int(0n, "i64")]), S), true);
+});
+
 console.log(`\n${passed} passed`);

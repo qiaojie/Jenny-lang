@@ -4569,4 +4569,132 @@ fn fallible() -> i64 ! E { return 1 }
   }
 });
 
+test("B2a 严格 jrt + Q1=A（设计卡 FC-10 / FC-11）：浮点字面量模式 7 格、Ev.V(1) 构造、类型集泛型、元组默认与 --unchecked 跨族必报 illtyped", () => {
+  const compileChecked = (id: string, text: string): Loaded => {
+    const cv = checkerVerdict({ id, corpus: "spec_corpus", knownGap: false, files: [{ name: `${id}.jn`, text }] });
+    assert.equal(cv.verdict, "accepted", `${id} 应通过检查，实际：${cv.codes.join(",")}`);
+    const ld = load(cv.asts.map((ast) => ({ file: ast.span.file, ast })));
+    assert.deepEqual(ld.unsupported, [], `${id} 不应含不支持的构造`);
+    return ld;
+  };
+
+  // 1) 设计卡 FC-11 全部 7 格正例（5 必做格 + dyn 向下转型 + 类型别名）+ <T: Float> + Ev.V(1) 表达式构造（设计卡 FC-10）
+  const ldFc11 = compileChecked(
+    "b2a_fc11",
+    `
+pub type Meters = f64
+pub enum Ev {
+  V(f64)
+  W(i64)
+}
+pub trait Shape {
+  fn area(self) -> f64
+}
+impl Shape for f64 {
+  fn area(self) -> f64 { return self }
+}
+fn m_f64() -> i64 {
+  val x: f64 = 1.0
+  return match x { 1 -> { 10 } 2.5 -> { 20 } _ -> { 0 } }
+}
+fn is_f64() -> i64 {
+  val x: f64 = 1.0
+  return if x is 1 { 11 } else { 0 }
+}
+fn m_tup() -> i64 {
+  val t: (f64, i64) = (1.0, 2)
+  return match t { (1, 2) -> { 12 } _ -> { 0 } }
+}
+fn m_opt() -> i64 {
+  val x: f64? = 2.0
+  val y: f64? = null
+  val a: i64 = match x { 2 -> { 13 } null -> { 0 } _ -> { 0 } }
+  val b: i64 = match y { 2 -> { 0 } null -> { 14 } _ -> { 0 } }
+  return a + b
+}
+fn m_ev() -> i64 {
+  val e: Ev = Ev.V(1.0)
+  return match e { Ev.V(1) -> { 15 } Ev.W(1) -> { 16 } _ -> { 0 } }
+}
+fn m_ev_ctor() -> i64 {
+  val e: Ev = Ev.V(1)
+  return match e { Ev.V(x) -> { if x == 1.0 { 42 } else { 0 } } Ev.W(_) -> { 0 } }
+}
+fn m_flt_gen_inner<T: Float>(x: T) -> i64 {
+  return match x { 1 -> { 17 } _ -> { 0 } }
+}
+fn m_flt_gen() -> i64 {
+  val a: f64 = 1.0
+  val b: f32 = 1.0
+  return m_flt_gen_inner(a) + m_flt_gen_inner(b)
+}
+fn m_dyn() -> i64 {
+  val x: f64 = 1.0
+  val d: dyn Shape = x
+  if d is f64(1) { return 18 }
+  return 0
+}
+fn m_alias() -> i64 {
+  val m: Meters = 1.0
+  val a: i64 = match m { 1 -> { 19 } _ -> { 0 } }
+  val b: i64 = if m is 1 { 20 } else { 0 }
+  return a + b
+}
+`,
+  );
+  assert.equal(call(ldFc11, "m_f64"), 10n);
+  assert.equal(call(ldFc11, "is_f64"), 11n);
+  assert.equal(call(ldFc11, "m_tup"), 12n);
+  assert.equal(call(ldFc11, "m_opt"), 27n);
+  assert.equal(call(ldFc11, "m_ev"), 15n);
+  assert.equal(call(ldFc11, "m_ev_ctor"), 42n);
+  assert.equal(call(ldFc11, "m_flt_gen"), 34n);
+  assert.equal(call(ldFc11, "m_dyn"), 18n);
+  assert.equal(call(ldFc11, "m_alias"), 39n);
+
+  // 2) <T: Numeric> / <T: Float> / 负整数字面量进浮点 / 元组 Default 判等
+  const ldEdge = compileChecked(
+    "b2a_edge",
+    `
+fn generic_numeric<T: Numeric>(x: T) -> T {
+  val y: T = x + 1
+  if x == 1 { return y }
+  if x < 2 { return y }
+  return x
+}
+fn generic_float<T: Float>(x: T) -> T {
+  val y: T = x + 1
+  if x == 1 { return y }
+  if x.total_cmp(1) == Ordering.Greater { return y }
+  return x
+}
+fn def<T: Default>() -> T { return T.default() }
+fn test_edge() -> i64 {
+  val a: f64 = -1
+  val b: f64 = (-1) + 2.5
+  val ok1: bool = a == -1.0 && b == 1.5 && (-1 < 2.5)
+  val ok2: bool = generic_numeric(2.5) == 2.5 && generic_numeric(1.0) == 2.0 && generic_numeric(1) == 2
+  val ok3: bool = generic_float(2.5) == 3.5 && generic_float(1.0) == 2.0
+  val t0: (i64, i64) = def<(i64, i64)>()
+  val ok4: bool = t0 == (0, 0)
+  return if ok1 && ok2 && ok3 && ok4 { 1 } else { 0 }
+}
+`,
+  );
+  assert.equal(call(ldEdge, "test_edge"), 1n);
+
+  // 3) --unchecked 下 S1 / S3 跨族比较与混算必在 jrt 捕为 illtyped（设计卡 FC-1 / FC-5）
+  for (const [id, src] of [
+    ["s1_int_bool", `fn f() -> i64 { val x: i64 = 1\nreturn if x == true { 1 } else { 0 } }`],
+    ["s1_int_str", `fn f() -> i64 { val x: i64 = 1\nreturn if x == "1" { 1 } else { 0 } }`],
+    ["s1_int_flt", `fn f() -> i64 { val x: i64 = 1\nval y: f64 = 1.0\nreturn if x == y { 1 } else { 0 } }`],
+    ["s3_int_add_flt", `fn f() -> f64 { val x: i64 = 1\nval y: f64 = 2.5\nreturn x + y }`],
+    ["s3_int_lt_flt", `fn f() -> i64 { val x: i64 = 1\nval y: f64 = 2.5\nreturn if x < y { 1 } else { 0 } }`],
+  ] as const) {
+    const ld = compile(src, `${id}.jn`);
+    const out = run(ld, "f");
+    assert.equal(out.kind, "illtyped", `--unchecked ${id} 必报 illtyped，实际 ${out.kind}: ${out.detail}`);
+  }
+});
+
 console.log(`\n${passed} passed`);

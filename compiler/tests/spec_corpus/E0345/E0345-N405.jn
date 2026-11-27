@@ -1,0 +1,12 @@
+// case: E0345-N405
+// spec: core/01 §1.1 约束来源 ⑦、§1.4 第 3 条（台账 D309 / B2a Q1=A）：可空 f64? 上写异族字面量模式 true 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(x: f64?) -> i64 {
+  return match x {
+    true -> { 1 }
+    _ -> { 0 }
+  }
+}

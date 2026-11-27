@@ -1,0 +1,12 @@
+// case: E0345-N398
+// spec: core/01 §1.1 约束来源 ⑦、§1.4 第 3 条（台账 D309 / B2a Q1=A）：i64 被匹配值上写字符串字面量模式 "a" 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(x: i64) -> i64 {
+  return match x {
+    "a" -> { 1 }
+    _ -> { 0 }
+  }
+}

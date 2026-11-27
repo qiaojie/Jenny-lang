@@ -2945,6 +2945,19 @@ export class Runtime {
     return { k: "int", w: null, v: BigInt(raw.replaceAll("_", "")) };
   }
 
+  /** 设计卡 FC-6：仅将无位宽整数字面量（w === null）按目标浮点定型；已定宽 IntV 绝不转换 */
+  coerceFloatLitForType(typeName: string, v: Value): Value {
+    if ((typeName === "f32" || typeName === "f64") && isInt(v) && v.w === null) {
+      const n = Number(v.v);
+      return typeName === "f32" ? Math.fround(n) : n;
+    }
+    return v;
+  }
+
+  litForType(typeName: string, raw: string): Value {
+    return this.coerceFloatLitForType(typeName, this.lit(raw));
+  }
+
   char(c: string): CharV {
     return { k: "char", c };
   }
@@ -3067,9 +3080,13 @@ export class Runtime {
           return a.v >= b.v;
       }
     }
-    if ((typeof a === "number" || isInt(a)) && (typeof b === "number" || isInt(b))) {
-      const x = typeof a === "number" ? a : Number(a.v);
-      const y = typeof b === "number" ? b : Number(b.v);
+    // 设计卡 FC-5：严格跨族哨兵，整数与浮点不得混算或混比
+    if ((isInt(a) && typeof b === "number") || (typeof a === "number" && isInt(b))) {
+      throw new TypeConfusion(`jrt：跨族运算 ${describe(a)} ${op} ${describe(b)} @${site}`);
+    }
+    if (typeof a === "number" && typeof b === "number") {
+      const x = a;
+      const y = b;
       switch (op) {
         case "+":
           return x + y;
@@ -3143,8 +3160,13 @@ export class Runtime {
 
   /** 按指定候选类型 `typeName` 执行二元运算（供类型集 `switch (__ts_T)` 分派，P-17 §2.4 规则 4） */
   binopForType(typeName: string, op: string, a0: Value, b0: Value, site: string): Value {
-    if (op === "==") return this.eq(a0, b0, site);
-    if (op === "!=") return !this.eq(a0, b0, site);
+    const isFlt = typeName === "f32" || typeName === "f64";
+    if (op === "==" || op === "!=") {
+      const av = isFlt ? this.coerceFloatLitForType(typeName, this.val(a0, site)) : a0;
+      const bv = isFlt ? this.coerceFloatLitForType(typeName, this.val(b0, site)) : b0;
+      const r = this.eq(av, bv, site);
+      return op === "==" ? r : !r;
+    }
     const aD = this.deref(this.val(a0, site), site);
     const opSel = this.selectDef(this.operators.get(typeName)?.get(`${op}#2`), this.recvNode(aD));
     if (opSel !== null) {
@@ -3157,8 +3179,8 @@ export class Runtime {
     const pre = isIntTy(typeName);
     const res = this.binop(
       op,
-      pre ? this.coerce(this.val(a0, site), typeName, site) : a0,
-      pre ? this.coerce(this.val(b0, site), typeName, site) : b0,
+      pre ? this.coerce(this.val(a0, site), typeName, site) : isFlt ? this.coerceFloatLitForType(typeName, this.val(a0, site)) : a0,
+      pre ? this.coerce(this.val(b0, site), typeName, site) : isFlt ? this.coerceFloatLitForType(typeName, this.val(b0, site)) : b0,
       site,
     );
     if (isIntTy(typeName) && isInt(res)) {
@@ -3177,7 +3199,8 @@ export class Runtime {
     if (opSel !== null) {
       return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), this.prepOpSelf(opSel.m, a0, site));
     }
-    const res = this.unop(op, a0, site);
+    const isFlt = typeName === "f32" || typeName === "f64";
+    const res = this.unop(op, isFlt ? this.coerceFloatLitForType(typeName, this.val(a0, site)) : a0, site);
     if (isIntTy(typeName) && isInt(res)) {
       return this.int(this.fit(res.v, typeName, site), typeName);
     }
@@ -3193,14 +3216,31 @@ export class Runtime {
     const b = this.val(b0, site);
     // Result 不能直接参与比较：须先 ? / catch 解包（core/04 §4）
     if (isRes(a) || isRes(b)) throw new TypeConfusion(`jrt：Result 未解包就参与比较 @${site}`);
-    // 弱柄判等：失效按空，再比 { idx, gen }
-    if (isHandleV(a) || isHandleV(b)) return this.handleEq(a, b);
-    // Arena 胖指针判等（C15）：规范化胖指针身份，不读块内存
-    if (isArenaPtr(a) || isArenaPtr(b)) return arenaPtrEq(this.atab, a, b);
+    // 弱柄判等（设计卡 FC-3）：只允许与弱柄或 null 比较，跨族报 TypeConfusion
+    if (isHandleV(a) || isHandleV(b)) {
+      const other = isHandleV(a) ? b : a;
+      if (!isHandleV(other) && other !== null) {
+        throw new TypeConfusion(`jrt：跨族比较 ${describe(a)} == ${describe(b)} @${site}`);
+      }
+      return this.handleEq(a, b);
+    }
+    // Arena 胖指针判等（C15 / 设计卡 FC-3）：只允许与 arena 指针或 null 比较，跨族报 TypeConfusion
+    if (isArenaPtr(a) || isArenaPtr(b)) {
+      const other = isArenaPtr(a) ? b : a;
+      if (!isArenaPtr(other) && other !== null) {
+        throw new TypeConfusion(`jrt：跨族比较 ${describe(a)} == ${describe(b)} @${site}`);
+      }
+      return arenaPtrEq(this.atab, a, b);
+    }
     if (a === null || b === null || a === undefined || b === undefined) return a === b;
+    // 设计卡 FC-1 / FC-2：按同族显式分派，禁止跨族 Number() 强转与 return a === b 静默兜底
     if (isInt(a) && isInt(b)) return a.v === b.v;
-    if (isInt(a) || isInt(b)) return Number(isInt(a) ? a.v : a) === Number(isInt(b) ? b.v : b);
-    if (typeof a !== "object" || typeof b !== "object") return a === b;
+    if (typeof a === "number" && typeof b === "number") return a === b;
+    if (typeof a === "boolean" && typeof b === "boolean") return a === b;
+    if (typeof a === "bigint" && typeof b === "bigint") return a === b;
+    if (typeof a !== "object" || typeof b !== "object") {
+      throw new TypeConfusion(`jrt：跨族比较 ${describe(a)} == ${describe(b)} @${site}`);
+    }
     if (isChar(a) && isChar(b)) return a.c === b.c;
     if (isText(a) && isText(b)) return this.text(a, site) === this.text(b, site);
     if (isView(a) && isView(b) && a.sb === null && b.sb === null) {
@@ -3215,7 +3255,8 @@ export class Runtime {
       return true;
     }
     if ((a.k === "enum" && b.k === "enum") || (a.k === "rec" && b.k === "rec")) {
-      if (a.t !== b.t) return false;
+      // 设计卡 FC-4：不同具名 struct / enum 类型间比较抛 TypeConfusion
+      if (a.t !== b.t) throw new TypeConfusion(`jrt：跨类型比较 ${a.t} == ${b.t} @${site}`);
       if (a.t !== "[]") {
         const aNode = this.recvNode(a);
         const opSel = this.selectDef(this.operators.get(a.t)?.get("==#2"), aNode);
@@ -3239,7 +3280,7 @@ export class Runtime {
         return order.every((n) => this.eq(a.f[n], b.f[n], site));
       }
     }
-    return a === b;
+    throw new TypeConfusion(`jrt：跨族比较 ${describe(a)} == ${describe(b)} @${site}`);
   }
 
   /** Ord 全序比较（next/01 §1.2）：支持标量、字符串、切片、定长数组、元组、Ordering 与用户 impl Ord */
@@ -3280,6 +3321,8 @@ export class Runtime {
     }
     if (a !== null && b !== null && typeof a === "object" && typeof b === "object" && "k" in a && "k" in b) {
       if ((a.k === "rec" && b.k === "rec") || (a.k === "enum" && b.k === "enum")) {
+        // 设计卡 FC-4：与 eq() 统一口径，不同具名 struct / enum 类型间全序比较抛 TypeConfusion
+        if (a.t !== b.t) throw new TypeConfusion(`jrt：跨类型全序比较 ${a.t} cmp ${b.t} @${site}`);
         if (a.t !== "[]") {
           const mCmp = (this.methods.get(a.t)?.get("cmp")?.length ?? 0) > 0;
           if (mCmp) {
@@ -4025,7 +4068,8 @@ export class Runtime {
     if (t === "f32" || t === "f64") {
       if (name === "from_bits") {
         const bv = this.val(args[0], site);
-        const u = isInt(bv) ? bv.v : 0n;
+        if (!isInt(bv)) throw new TypeConfusion(`jrt：${t}.from_bits 期望整数，得到 ${describe(bv)} @${site}`);
+        const u = bv.v;
         const buf = new ArrayBuffer(8);
         const dv = new DataView(buf);
         if (t === "f32") {
@@ -4257,9 +4301,7 @@ export class Runtime {
     }
     if (head === "tup" && td?.instanceDicts !== undefined) {
       const items = td.instanceDicts.map((d) => this.callStatic(d as TypeDict, "default", [], site));
-      const f: Record<string, Value> = {};
-      items.forEach((v, i) => (f[String(i)] = v));
-      return { k: "rec", t: "()", f, res: null, mv: new Set() };
+      return this.arr(items);
     }
     throw new TypeConfusion(`jrt：类型 ${td?.name ?? head} 未实现 Default.default() @${site}`);
   }
@@ -4433,8 +4475,13 @@ export class Runtime {
           return arenaPtrLen(this.arenaHost, recv, site);
         case "at":
           return arenaPtrAt(this.arenaHost, recv, a0, site);
-        case "eq":
-          return arenaPtrEq(this.atab, base, this.val(a0, site));
+        case "eq": {
+          const rhs = this.val(a0, site);
+          if (!isArenaPtr(rhs) && rhs !== null) {
+            throw new TypeConfusion(`jrt：跨族比较 ${describe(base)} == ${describe(rhs)} @${site}`);
+          }
+          return arenaPtrEq(this.atab, base, rhs);
+        }
         case "clone":
           return { ...base };
         case "get":
@@ -4735,6 +4782,12 @@ export class Runtime {
     }
     if (typeof base === "number") {
       const isF32 = scalarHint === "f32";
+      // 设计卡 FC-7：浮点方法拒绝非 number 跨族实参（total_cmp 仅放行无位宽 w===null 字面量）
+      const expectFlt = (x: Value, allowUntypedInt = false): number => {
+        if (typeof x === "number") return x;
+        if (allowUntypedInt && isInt(x) && x.w === null) return Number(x.v);
+        throw new TypeConfusion(`jrt：浮点方法 ${name} 期望浮点，得到 ${describe(x)} @${site}`);
+      };
       switch (name) {
         case "is_nan": return Number.isNaN(base);
         case "is_infinite": return !Number.isFinite(base) && !Number.isNaN(base);
@@ -4746,16 +4799,16 @@ export class Runtime {
         case "trunc": return Math.trunc(base);
         case "sqrt": return Math.sqrt(base);
         case "min": {
-          const b = Number(this.val(a0, site));
+          const b = expectFlt(this.val(a0, site));
           return Math.min(base, b);
         }
         case "max": {
-          const b = Number(this.val(a0, site));
+          const b = expectFlt(this.val(a0, site));
           return Math.max(base, b);
         }
         case "clamp": {
-          const lo = Number(this.val(a0, site));
-          const hi = Number(this.val(args[1], site));
+          const lo = expectFlt(this.val(a0, site));
+          const hi = expectFlt(this.val(args[1], site));
           if (lo > hi) throw new Fault("CONTRACT_VIOLATION", "clamp min > max", site);
           return Math.min(Math.max(base, lo), hi);
         }
@@ -4781,7 +4834,7 @@ export class Runtime {
           return this.arr(Array.from(u8, (b) => this.int(BigInt(b), "u8")));
         }
         case "total_cmp": {
-          const b = Number(this.val(a0, site));
+          const b = expectFlt(this.val(a0, site), true);
           if (isF32) {
             const ka = floatTotalKey32(base);
             const kb = floatTotalKey32(b);
@@ -4797,9 +4850,11 @@ export class Runtime {
       const w = base.w ?? "i64";
       const { bits, signed } = bitsOf(w);
       const { min, max } = intRange(w);
+      // 设计卡 FC-8：整数方法禁止非 IntV 静默兜底 0n
       const bVal = (): bigint => {
         const x = this.val(a0, site);
-        return isInt(x) ? x.v : 0n;
+        if (!isInt(x)) throw new TypeConfusion(`jrt：整数方法 ${name} 期望整数，得到 ${describe(x)} @${site}`);
+        return x.v;
       };
       switch (name) {
         case "abs":
@@ -4815,7 +4870,8 @@ export class Runtime {
         case "clamp": {
           const lo = bVal();
           const hiv = this.val(args[1], site);
-          const hi = isInt(hiv) ? hiv.v : 0n;
+          if (!isInt(hiv)) throw new TypeConfusion(`jrt：整数 clamp 期望整数，得到 ${describe(hiv)} @${site}`);
+          const hi = hiv.v;
           if (lo > hi) throw new Fault("CONTRACT_VIOLATION", "clamp min > max", site);
           return this.int(base.v < lo ? lo : base.v > hi ? hi : base.v, w);
         }
@@ -5155,14 +5211,25 @@ export class Runtime {
         if (isArenaPtr(v)) return false;
         const tp = p;
         const e = this.deref(v, site);
-        // dyn / heap dyn 向下转型（next/01 §2.3）：`x is Button(b)` 命中 rec —— b 借用同一位置
-        // （heap dyn 的 own 绑定经 take 复用原堆壳，对应 spec 的消费型窄化）
-        if (pat.t === null && e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === pat.v) {
+        // dyn / heap dyn 向下转型（next/01 §2.3 / 设计卡 FC-11）：支持结构体与标量具体类型，并递归匹配内层模式（如 f64(1)）
+        const dynConcreteMatch =
+          pat.t === null &&
+          ((e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === pat.v) ||
+            (typeof e === "number" && (pat.v === "f32" || pat.v === "f64")) ||
+            (typeof e === "boolean" && pat.v === "bool") ||
+            (isChar(e) && pat.v === "char") ||
+            (isInt(e) && isIntTy(pat.v) && (e.w === null || e.w === pat.v)) ||
+            (isText(e) && (pat.v === "String" || pat.v === "str")));
+        if (dynConcreteMatch) {
           if (pat.ps.length === 0) return true;
-          if (pat.ps.length === 1 && pat.ps[0]?.k === "bind") {
-            const b = pat.ps[0] as Extract<Pat, { k: "bind" }>;
-            out.push({ name: b.name, place: tp, own: b.own });
-            return true;
+          if (pat.ps.length === 1) {
+            const subPat = pat.ps[0]!;
+            if (subPat.k === "bind") {
+              out.push({ name: subPat.name, place: tp, own: subPat.own });
+              return true;
+            }
+            const subPlace = v !== null && typeof v === "object" && "k" in v && v.k === "box" ? this.boxLoc(v, site) : tp;
+            return this.matchAt(subPlace, subPat, out, site);
           }
           return false;
         }
@@ -5279,7 +5346,9 @@ export class Runtime {
       }
     }
     if (ty === "f32" || ty === "f64") {
-      const x = isInt(v) ? Number(v.v) : typeof v === "number" ? v : NaN;
+      // 设计卡 FC-9：禁止非数值静默产出 NaN
+      if (!isInt(v) && typeof v !== "number") throw new TypeConfusion(`jrt：无法将 ${describe(v)} 转为 ${ty} @${site}`);
+      const x = isInt(v) ? Number(v.v) : v;
       const y = ty === "f32" ? Math.fround(x) : x;
       return checked ? this.ok(y) : y;
     }

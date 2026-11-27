@@ -2800,7 +2800,7 @@ export class JsGen {
         return `{ k: "bind", name: ${JSON.stringify(p.name)}, own: ${p.mode === "own" || inheritOwn} }`;
       case "PatternLiteral":
         if (p.litKind === "null") return `{ k: "null" }`;
-        return `{ k: "lit", v: ${this.literal(p.litKind, p.value)} }`;
+        return `{ k: "lit", v: ${this.literal(p.litKind, p.value, p.ty)} }`;
       case "PatternSome":
         return `{ k: "some", p: ${this.pat(p.inner)} }`;
       case "PatternOk":
@@ -2990,7 +2990,7 @@ export class JsGen {
     const st = this.site(e.span);
     switch (e.kind) {
       case "LiteralExpr":
-        return { code: this.tmp(this.literal(e.litKind, e.value)), isPlace: false };
+        return { code: this.tmp(this.literal(e.litKind, e.value, e.ty)), isPlace: false };
       case "NullExpr":
         return { code: "null", isPlace: false };
       case "IdentExpr": {
@@ -3493,10 +3493,20 @@ export class JsGen {
     return t;
   }
 
-  private literal(kind: string, raw: string): string {
+  private literal(kind: string, raw: string, ty?: TypeExpr): string {
     switch (kind) {
-      case "int":
+      case "int": {
+        const sc = ty !== undefined ? this.scalarOf(ty) : null;
+        if (sc === "f32" || sc === "f64") {
+          const n = Number(BigInt(raw.replaceAll("_", "")));
+          return sc === "f32" ? `Math.fround(${n})` : String(n);
+        }
+        if (ty !== undefined) {
+          const tpIdx = this.bareTypeParamIdx(ty);
+          if (tpIdx >= 0) return `rt.litForType(__td${tpIdx}.name, ${JSON.stringify(raw)})`;
+        }
         return `rt.lit(${JSON.stringify(raw)})`;
+      }
       case "float":
         return String(Number(raw.replaceAll("_", "")));
       case "string":

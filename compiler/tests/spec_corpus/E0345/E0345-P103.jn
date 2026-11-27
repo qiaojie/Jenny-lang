@@ -1,0 +1,69 @@
+// case: E0345-P103
+// spec: core/01 §1.1 约束来源 ⑦ 与第 4 条、§1.4 第 3 条、next/01 §2.3（台账 D309 / FC-11 正例）：f64 / (f64,i64) / f64? / Ev.V(f64) / dyn Shape f64(1) / type Meters = f64 整数字面量模式与 Ev.V(1) 构造均合法且严格 jrt 精确执行
+// expect: -
+// mode: run
+// milestone: M3
+
+pub type Meters = f64
+
+pub enum Ev {
+  V(f64)
+  W(i64)
+}
+
+pub trait Shape {
+  fn area(self) -> f64
+}
+
+impl Shape for f64 {
+  fn area(self) -> f64 { return self }
+}
+
+fn m_f64(x: f64) -> i64 {
+  return match x {
+    1 -> { 10 }
+    2.5 -> { 20 }
+    _ -> { 0 }
+  }
+}
+
+fn is_f64(x: f64) -> i64 {
+  return if x is 1 { 11 } else { 0 }
+}
+
+fn m_tup(t: (f64, i64)) -> i64 {
+  return match t {
+    (1, 2) -> { 12 }
+    _ -> { 0 }
+  }
+}
+
+fn m_opt(x: f64?) -> i64 {
+  return match x {
+    2 -> { 13 }
+    null -> { 14 }
+    _ -> { 0 }
+  }
+}
+
+fn m_ev(e: Ev) -> i64 {
+  return match e {
+    Ev.V(1) -> { 15 }
+    Ev.W(1) -> { 16 }
+    _ -> { 0 }
+  }
+}
+
+fn check_dyn_and_alias() -> i64 {
+  val e1: Ev = Ev.V(1)
+  val x: f64 = 1.0
+  val d: dyn Shape = x
+  val a: i64 = if d is f64(1) { 18 } else { 0 }
+  val m: Meters = 1.0
+  val b: i64 = match m {
+    1 -> { 19 }
+    _ -> { 0 }
+  }
+  val c: i64 = if m is 1 { 20 } else { 0 }
+  return m_f64(1.0) + is_f64(1.0) + m_tup((1.0, 2)) + m_opt(2.0) + m_opt(null) + m_ev(e1) + a + b + c
+}

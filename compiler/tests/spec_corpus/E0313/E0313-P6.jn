@@ -1,0 +1,30 @@
+// case: E0313-P6
+// spec: core/01 §1.1 约束来源 ⑦ 与第 4 条（台账 D309 / FC-11 范围精度边界正例）：u8 / f32 / f64 / 别名 Small 边界内整数字面量模式合法
+// expect: -
+// mode: run
+// milestone: M5
+
+type Small = u8
+
+fn ok_u8(x: u8) -> i64 {
+  return match x {
+    0 -> { 1 }
+    255 -> { 2 }
+    _ -> { 0 }
+  }
+}
+
+fn ok_f32(x: f32) -> i64 {
+  return match x {
+    16777216 -> { 3 }
+    _ -> { 0 }
+  }
+}
+
+fn ok_small() -> i64 {
+  val k: Small = 255
+  return match k {
+    255 -> { 4 }
+    _ -> { 0 }
+  }
+}

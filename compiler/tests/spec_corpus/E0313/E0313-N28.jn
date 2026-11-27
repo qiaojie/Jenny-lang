@@ -1,0 +1,12 @@
+// case: E0313-N28
+// spec: core/01 §1.1 约束来源 ⑦ 与第 4 条（台账 D309 / B2a Q1=A）：f32 被匹配值上写不能精确表示的整数字面量模式 16777217 报 E0313
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(x: f32) -> i64 {
+  return match x {
+    16777217 -> { 1 }
+    _ -> { 0 }
+  }
+}

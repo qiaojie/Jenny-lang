@@ -1,0 +1,15 @@
+// case: E0345-N401
+// spec: core/01 §1.1 约束来源 ⑦、§1.4 第 3 条（台账 D309 / B2a Q1=A）：Result 类型 i64 ! E 不能用裸字面量模式 1 直接匹配，须写 ok(1)
+// expect: E0345
+// mode: run
+// milestone: M3
+
+pub error E { A }
+fn mk() -> i64 ! E { return 1 }
+
+fn bad() -> i64 {
+  return match mk() {
+    1 -> { 1 }
+    _ -> { 0 }
+  }
+}
