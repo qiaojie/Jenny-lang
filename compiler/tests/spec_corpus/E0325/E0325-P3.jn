@@ -1,0 +1,45 @@
+// case: E0325-P3
+// spec: next/04 §4.1、§4.2、§6.6（台账 D304 正例）：arena 切片与字符串守卫在内层块/同层/循环内重绑定、作只读实参、入结构体与元组、同层先声明 m 后 v = m 均合法且运行期无 DOUBLE_DROP
+// expect: -
+// mode: run
+// milestone: M5
+
+struct W { f: []i64 }
+struct Ws { f: str }
+
+fn read_first(xs: []i64) -> i64 { return xs[0] }
+fn str_len(s: str) -> isize { return s.len() }
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn main() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val base: [2]i64 = [20, 21]
+  val sm: arena(mut) []i64 = a.alloc_slice_fill(2, 10)
+  val sr: arena []i64 = a.alloc_slice(base.as_slice())
+  val ss: arena str = a.alloc_str("hello")
+
+  val m: []i64 = sm.get_mut()?
+  if true {
+    val v: []i64 = m
+    val w: W = W { f: m }
+    val t: ([]i64, i64) = (m, 1)
+    assert(v[0] == 10 && w.f[0] == 10 && t.p0[0] == 10)
+  }
+  var v_later: []i64 = base.as_slice()
+  v_later = m
+  bump(mut m[0])
+  assert(v_later[0] == 11)
+
+  val r: []i64 = sr.get()?
+  val r_arg: i64 = read_first(r)
+  assert(r_arg == 20 && r[0] == 20)
+
+  val st: str = ss.get()?
+  if true {
+    val sv: str = st
+    val sw: Ws = Ws { f: st }
+    assert(str_len(sv) == 5 && sw.f.len() == 5)
+  }
+  assert(st.len() == 5)
+  return m[0] + r[0] + st.len().as<i64>()
+}

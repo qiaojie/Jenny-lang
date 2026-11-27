@@ -1,0 +1,15 @@
+// case: E0203-N48
+// spec: next/04 §4.1、core/03 §3.2（台账 D304 / Q1 选 A）：内层块 val m = s.get_mut()? 派生的子切片 m[0..2] 赋给外层更长寿的 var out 报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn bad(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val base: [2]i64 = [1, 2]
+  var out: []i64 = base.as_slice()
+  if true {
+    val m: []i64 = s.get_mut()?
+    out = m[0..2]
+  }
+  return out[0]
+}

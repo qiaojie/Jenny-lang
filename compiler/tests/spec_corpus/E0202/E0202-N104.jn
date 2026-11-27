@@ -1,0 +1,16 @@
+// case: E0202-N104
+// spec: next/04 §4.2（台账 D304 / 第 0 步核对补充 #2）：新铸守卫直接入构造式或元组 W { f: s.get()? } 存活期间 drop 所属 BumpArena 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct W { f: []i64 }
+
+fn bad() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(128)
+  val base: [2]i64 = [42, 43]
+  val s: arena []i64 = a.alloc_slice(base.as_slice())
+  val w: W = W { f: s.get()? }
+  drop a
+  return w.f[0]
+}

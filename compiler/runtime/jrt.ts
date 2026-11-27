@@ -2163,6 +2163,13 @@ export class Runtime {
       case "str":
         if (v.sb.res !== null) v.sb.res.rc++;
         return { k: "str", sb: v.sb };
+      case "guard":
+        // 设计卡 D304（候选 a）：Arena 守卫派生复制产出非拥有视图/内层值，原守卫绑定在词法出口释放一次 KR 与侧表；
+        // 非 Arena 守卫（handle / fence）属 UniqueMove，保持原样使非法复制触发 DOUBLE_DROP
+        if (v.chan === "arena") {
+          return v.view !== null ? { ...v.view } : this.copy(this.deref(v, "<copy>"));
+        }
+        return v;
       default:
         // 视图、位置引用按位复制；Box / Vec 为 UniqueMove，复制即句柄重复（检查器拒绝的写法，
         // 参考执行照做，后续双重析构即 V1；R0 §2）

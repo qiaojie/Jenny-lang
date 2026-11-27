@@ -4345,4 +4345,107 @@ test("D291 模块限定被调临时：a.mk(k)() 在多模块包下运行返回�
   }
 });
 
+test("D304 Arena 守卫派生复制无 DOUBLE_DROP 且新铸守卫直入构造式/元组零提前释放", () => {
+  const src = `
+struct Pt { x: i64 }
+struct W { f: []i64 }
+struct Ws { f: str }
+fn read_first(xs: []i64) -> i64 { return xs[0] }
+fn str_len(s: str) -> isize { return s.len() }
+fn bump(mut x: i64) -> void { x = x + 1 }
+
+fn d304_h08_and_matrix() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(512)
+  val base: [2]i64 = [20, 21]
+  val sm: arena(mut) []i64 = a.alloc_slice_fill(2, 10)
+  val sr: arena []i64 = a.alloc_slice(base.as_slice())
+  val ss: arena str = a.alloc_str("hello")
+  val pm: arena(mut) Pt = new arena(a) Pt { x: 7 }
+  val pr: arena Pt = new arena(a) Pt { x: 8 }
+
+  // arena_slice_mut：内层块重绑 + 实参 + 结构体/元组 + match + 循环体 + 同层 v = m
+  val m: []i64 = sm.get_mut()?
+  var acc: i64 = 0
+  if true {
+    val v: []i64 = m
+    val w: W = W { f: m }
+    val t: ([]i64, i64) = (m, 1)
+    acc = acc + v[0] + w.f[0] + t.p0[0]
+  }
+  match m { mv -> { acc = acc + mv[0] } }
+  var i: i64 = 0
+  while i < 2 {
+    val lv: []i64 = m
+    acc = acc + lv[0]
+    i = i + 1
+  }
+  var v_later: []i64 = base.as_slice()
+  v_later = m
+  bump(mut m[0])
+  acc = acc + v_later[0]
+
+  // arena_slice_read：重绑 + 实参 + 结构体/元组 + match + 循环
+  val r: []i64 = sr.get()?
+  if true {
+    val rv: []i64 = r
+    val rw: W = W { f: r }
+    acc = acc + rv[0] + rw.f[0] + read_first(r)
+  }
+  match r { rv2 -> { acc = acc + rv2[0] } }
+
+  // arena_str：重绑 + 实参 + 结构体/元组
+  val st: str = ss.get()?
+  if true {
+    val sv: str = st
+    val sw: Ws = Ws { f: st }
+    val stt: (str, i64) = (st, 1)
+    acc = acc + str_len(sv).as<i64>() + sw.f.len().as<i64>() + stt.p0.len().as<i64>()
+  }
+
+  // arena_obj（obj_mut / obj_read）：重绑 + 结构体/元组 + 写入
+  val gm: Pt = pm.get_mut()?
+  val gr: Pt = pr.get()?
+  if true {
+    val gmv: Pt = gm
+    val grv: Pt = gr
+    acc = acc + gmv.x + grv.x
+  }
+  acc = acc + gm.x + gr.x
+
+  // 新铸守卫直接入构造式与元组（右值移入，KR/侧表由 w2/t2 持有至作用域出口）
+  val w2: W = W { f: sr.get()? }
+  val t2: ([]i64, i64) = (sr.get()?, 2)
+  val ws2: Ws = Ws { f: ss.get()? }
+  acc = acc + w2.f[0] + t2.p0[0] + ws2.f.len().as<i64>()
+
+  return acc
+}
+
+fn d304_side_table_still_active() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(128)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 42)
+  @safe("测试只读借用复制后原守卫仍持有 active_slice_reads")
+  val r: []i64 = s.get()?
+  if true {
+    val v: []i64 = r
+    assert(v[0] == 42)
+  }
+  // v 已退出内层块，但原守卫 r 仍存活，active_slice_reads 不得被提前释放，故 s.get_mut() 必返 Borrowed
+  val blocked: i64 = (s.get_mut() catch e {
+    if e is ArenaError.Borrowed { return 77 }
+    return -1
+  })[0]
+  return blocked + r[0]
+}
+`;
+  const cv = checkerVerdict({ id: "d304_arena_guard_copy", corpus: "seed_10", knownGap: false, files: [{ name: "d304.jn", text: src }] });
+  assert.equal(cv.verdict, "accepted", `d304.jn 应通过静态检查，实际：${cv.codes.join(", ")}`);
+  const ld = compile(src, "d304.jn");
+  // acc = 30+10+20+11 + 60+20 + 15 + 15+15 + 20+20+5 = 241
+  assert.equal(call(ld, "d304_h08_and_matrix"), 241n);
+  assert.equal(run(ld, "d304_h08_and_matrix").kind, "pass");
+  assert.equal(call(ld, "d304_side_table_still_active"), 77n);
+  assert.equal(run(ld, "d304_side_table_still_active").kind, "pass");
+});
+
 console.log(`\n${passed} passed`);
