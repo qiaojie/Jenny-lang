@@ -1,0 +1,18 @@
+// 留出探针 R08（D289 + D291 交叉）：右值结构体字段返回 heap fn 再调用 mkh().g(2)(3)，以及方法返回结构体再取字段闭包 fac.mk().f(4)
+struct CH { g: heap fn(i64) -> heap fn(i64) -> i64 }
+struct Holder { f: heap fn(i64) -> i64 }
+struct Fac { k: i64 }
+impl Fac {
+  fn mk(self) -> Holder {
+    val k: i64 = self.k
+    return Holder { f: new heap fn[copy k](x: i64) -> i64 { return x + k } }
+  }
+}
+fn mkh() -> CH {
+  return CH { g: new heap fn(a: i64) -> heap fn(i64) -> i64 { return new heap fn[copy a](b: i64) -> i64 { return a * b } } }
+}
+fn run() -> i64 {
+  val fac = Fac { k: 10 }
+  return mkh().g(2)(3) + fac.mk().f(4)
+}
+test "rvalue field chain" { assert(run() == 20) }

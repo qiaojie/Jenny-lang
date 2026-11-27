@@ -1,0 +1,3 @@
+// 留出探针 R04（D289·arena 接收者字段闭包）：fn 类型不满足 ArenaStorable，且检查器对 arena H 的 n.f(4) 报 E0339，现态与基线同口径（arena 路径由检查器关闭，gen 不可达）
+struct H { f: fn(i64) -> i64 }
+fn use_arena(n: arena H) -> i64 { return n.f(4) }

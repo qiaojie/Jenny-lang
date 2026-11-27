@@ -1,0 +1,4 @@
+// 留出探针 H01（本地·枚举变体载荷）：enum E<T> { A(T?) } 以弱柄 handle S 实例化，期望 E0305
+struct S { id: i64 }
+enum E<T> { A(T?), B }
+fn f(e: E<handle S>) -> i64 { return 0 }

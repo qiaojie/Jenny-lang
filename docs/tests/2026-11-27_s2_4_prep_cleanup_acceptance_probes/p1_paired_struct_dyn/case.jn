@@ -1,0 +1,7 @@
+// 留出探针 P1（配对 .jni/.jn）：蓝图声明 struct N<T> { x: T? }，实现文件体内 val n: N<dyn Sh>? = null 期望 E0305
+module case
+
+pub fn bad() -> i64 {
+  val n: N<dyn Sh>? = null
+  return 0
+}

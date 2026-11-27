@@ -1,0 +1,14 @@
+// 留出探针 P2（配对 .jni/.jn·impl 方法体）：.jn 的 impl<T> W<T> 方法体内 T?，以 W<handle S> 接收者调用，期望 E0305
+module case
+
+impl<T> W<T> {
+  pub fn m(self) -> i64 {
+    val y: T? = null
+    return 0
+  }
+}
+
+pub fn bad(h: handle S) -> i64 {
+  val w = W<handle S> { v: h }
+  return w.m()
+}

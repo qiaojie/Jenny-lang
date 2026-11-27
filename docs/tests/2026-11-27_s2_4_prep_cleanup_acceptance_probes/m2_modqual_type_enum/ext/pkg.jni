@@ -1,0 +1,5 @@
+```jenny_decl
+module ext
+
+pub enum E<T> { A(T?), B }
+```

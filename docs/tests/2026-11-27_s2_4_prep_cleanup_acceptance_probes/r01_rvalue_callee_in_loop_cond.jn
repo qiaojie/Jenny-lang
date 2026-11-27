@@ -1,0 +1,20 @@
+// 留出探针 R01（D291·循环条件内右值被调）：while mk(k)() < 3 每轮一个语句级临时，期望 pass、零泄漏、零双析构
+fn mk(k: i64) -> heap fn() -> i64 { return new heap fn[copy k]() -> i64 { return k } }
+fn f() -> i64 {
+  var i: i64 = 0
+  while mk(i)() < 3 { i = i + 1 }
+  return i
+}
+fn g() -> i64 {
+  if mk(5)() == 5 { return 1 }
+  return 0
+}
+fn h() -> i64 {
+  return match mk(2)() {
+    2 -> 10
+    _ -> 20
+  }
+}
+test "loop cond" { assert(f() == 3) }
+test "if cond" { assert(g() == 1) }
+test "match scrutinee" { assert(h() == 10) }

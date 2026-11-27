@@ -1,0 +1,10 @@
+// 留出探针 R06（D289·字段与方法同名）：struct H { f: heap fn() -> i64 } 与 impl H { fn f(self) }；检查器若接受，gen 须与检查器选同一目标
+struct H { f: heap fn() -> i64 }
+impl H {
+  fn f(self) -> i64 { return 100 }
+}
+fn run() -> i64 {
+  val h = H { f: new heap fn() -> i64 { return 1 } }
+  return h.f()
+}
+test "same name" { assert(run() == 1 || run() == 100) }

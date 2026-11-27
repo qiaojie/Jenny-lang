@@ -1,0 +1,8 @@
+// 留出探针 M4（同名异源·反例）：本地 N/g 合法，但模块限定 ext.g<handle S>(h) 体内 T? 期望 E0305（仅 1 处，第 8 行）
+module case
+import ext
+struct S { id: i64 }
+struct N<T> { x: T }
+fn g<T>(x: T) -> i64 { return 0 }
+fn ok(n: N<handle S>, h: handle S) -> i64 { return g(h) }
+fn bad(h: handle S) -> i64 { return ext.g<handle S>(h) }

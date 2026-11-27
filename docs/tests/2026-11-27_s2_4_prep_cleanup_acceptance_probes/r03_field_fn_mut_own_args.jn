@@ -1,0 +1,32 @@
+// 留出探针 R03（D289 + 实参改走 argByParam）：字段闭包与局部闭包带 mut / own 实参，期望 mut 回写可见、own 不双析构不泄漏
+struct Holder { f: heap fn(mut i64) -> void, g: heap fn(own String) -> isize }
+fn mkh() -> Holder {
+  return Holder {
+    f: new heap fn(mut x: i64) -> void { x = x + 10 },
+    g: new heap fn(own s: String) -> isize { return s.len() }
+  }
+}
+fn field_mut() -> i64 {
+  val h: Holder = mkh()
+  var n: i64 = 1
+  h.f(mut n)
+  return n
+}
+fn field_own() -> isize {
+  val h: Holder = mkh()
+  val s: String = "abc"
+  return h.g(own s)
+}
+fn local_mut_own() -> i64 {
+  val f: heap fn(mut i64) -> void = new heap fn(mut x: i64) -> void { x = x * 2 }
+  val g: heap fn(own String) -> isize = new heap fn(own s: String) -> isize { return s.len() }
+  var n: i64 = 4
+  f(mut n)
+  val s: String = "hello"
+  val k: isize = g(own s)
+  if k == 5 { return n + 5 }
+  return 0
+}
+test "field mut" { assert(field_mut() == 11) }
+test "field own" { assert(field_own() == 3) }
+test "local mut own" { assert(local_mut_own() == 13) }

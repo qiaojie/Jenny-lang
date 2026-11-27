@@ -1,0 +1,16 @@
+// 留出探针 R09（函数值调用实参改走 argByParam 的回归）：闭包形参为 dyn Sh / heap dyn Sh，局部与字段两条路径传具体类型，期望 pass、零泄漏
+trait Sh { fn area(self) -> i64 }
+struct Sq { s: i64 }
+impl Sh for Sq { fn area(self) -> i64 { return self.s * self.s } }
+struct Holder { f: heap fn(dyn Sh) -> i64, g: heap fn(own heap dyn Sh) -> i64 }
+fn run() -> i64 {
+  val f: heap fn(dyn Sh) -> i64 = new heap fn(x: dyn Sh) -> i64 { return x.area() }
+  val h = Holder {
+    f: new heap fn(x: dyn Sh) -> i64 { return x.area() + 1 },
+    g: new heap fn(own x: heap dyn Sh) -> i64 { return x.area() + 2 }
+  }
+  val q = Sq { s: 3 }
+  val p: heap Sq = new heap Sq { s: 2 }
+  return f(q) + h.f(q) + h.g(own p)
+}
+test "dyn param" { assert(run() == 25) }

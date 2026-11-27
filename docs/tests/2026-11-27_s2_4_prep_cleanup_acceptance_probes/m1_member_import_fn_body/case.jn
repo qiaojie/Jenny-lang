@@ -1,0 +1,5 @@
+// 留出探针 M1（成员导入）：import ext.{mk_opt}，裸名调用 mk_opt(h) 以 handle S 推断实例化，ext 体内嵌套块 T?，期望 E0305
+module case
+import ext.{mk_opt}
+struct S { id: i64 }
+fn bad(h: handle S) -> i64 { return mk_opt(h) }

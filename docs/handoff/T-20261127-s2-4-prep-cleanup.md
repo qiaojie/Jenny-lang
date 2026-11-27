@@ -124,3 +124,15 @@
 - **选择：** A（A（推荐）：接受这 5 处 docs/tests/ 历史反例探针变化，授权更新 impact-predict 清单后重跑 preflight 进入独立验收）；动作：resume（→ IMPLEMENTING）
 - **拍板人与时间：** human，2026-11-27 12:16:35 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/decisions/T-20261127-s2-4-prep-cleanup_Q1.md`
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-11-27；验收对象 `4306b5eb`，基线 merge-base `ec2eff7e`
+- **报告：** [`2026-11-27_s2_4_prep_cleanup_acceptance.md`](../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md)；留出探针 [`2026-11-27_s2_4_prep_cleanup_acceptance_probes/`](../tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/)
+- **要点：**
+  1. 门禁按主控实测：regress 41/41、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `228163001` 健全性缺陷 0/0；`patch_census` `R -1`、`W` 净 0。
+  2. 修法性质：`D127` + `D232`、`D289`、`D291` 三项都判为**根本**。
+  3. 留出探针：第一组 22 条（本地 / 成员导入 / 模块限定 / 同名异源 / 配对 `.jni`+`.jn`）、第二组运行级 9 条，结果全部符合期望；撤回变异 6 刀（实施方 4 刀加验收线 2 刀）都转红。
+  4. 台账：`D127` / `D232` / `D289` / `D291` 追加“已验收（根本）”，总览状态改为“已验收”；本轮没有新登台账。
+- **告知：** `D299`（🔴 基线既有，可空函数值没判空就调用）建议高优排单；`decl_index` 方法表守卫目前没有语料锁住，原因是锁它的探针 P3 被既有缺陷 `D290` 崩溃挡住，`D290` 关闭时请把 P3 转成语料；H12 这类情形同一违例会报两条 `E0305`（小毛病）。

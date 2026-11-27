@@ -1,0 +1,7 @@
+// 留出探针 M3（同名异源·正例）：本地 struct N<T> { x: T } 与本地 fn g<T> 体内无 T?，与 ext.N / ext.g 同名；本地实例化 N<handle S>、g(h) 期望 0 诊断
+module case
+import ext
+struct S { id: i64 }
+struct N<T> { x: T }
+fn g<T>(x: T) -> i64 { return 0 }
+fn ok(n: N<handle S>, h: handle S) -> i64 { return g(h) }
