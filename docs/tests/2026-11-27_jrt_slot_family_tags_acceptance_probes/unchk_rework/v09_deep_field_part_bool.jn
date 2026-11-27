@@ -1,0 +1,6 @@
+pub struct Deep<T> { pub pair: (T, i64), pub n: T }
+pub fn main() -> i64 {
+  var d: Deep<i64> = Deep<i64> { pair: (0, 0), n: 1 }
+  d.pair.p1 = true
+  return 1
+}

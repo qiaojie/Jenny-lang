@@ -28,6 +28,9 @@ n=$((n+1)); out=$(cd "$C" && node src/jenny.ts run "$H/pair/case.jn" 2>&1 | tail
 if [[ "$out" == *"7 项，通过 7"* ]]; then echo "符合 pair → 7/7"; else echo "不符 pair：$out"; bad=$((bad+1)); fi
 # 维度 1 · --unchecked 反例：槽位 / 字段 / 元组 / 数组 / 载荷 / 返回 / 闭包 / 泛型 / 容器 / char / 跨符号 / 可失败 / 可空 / mut 形参 / swap / trait 默认 Self / heap / for 项
 for f in "$H"/unchk/*.jn; do run_fn "$f" main illtyped --unchecked; done
+# 复核轮（2026-11-28）新增：返工新路径（元组 / 可空字典标签、无标签剥离、别名嵌套）正例 9 格 + --unchecked 反例 10 格
+for f in $(fns "$H/r01_rework_pos.jn"); do run_fn "$H/r01_rework_pos.jn" "$f" pass; done
+for f in "$H"/unchk_rework/*.jn; do run_fn "$f" main illtyped --unchecked; done
 echo "合计 $n 格，不符 $bad"
 # 附：x_e0313_generic_field.jn 为范围外基线既有检查器误拒（台账 D313），不计入上面合计
 [[ $bad -eq 0 ]]

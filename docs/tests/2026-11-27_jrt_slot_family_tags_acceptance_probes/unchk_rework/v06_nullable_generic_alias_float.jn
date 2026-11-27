@@ -1,0 +1,6 @@
+type N<T> = (T, T)?
+pub fn main() -> i64 {
+  var t: N<i64> = null
+  t = (2.5, 1)
+  return 1
+}

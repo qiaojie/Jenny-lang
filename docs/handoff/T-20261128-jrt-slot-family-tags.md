@@ -172,3 +172,12 @@ B2a 收紧了“同一操作内两个值族不一致”（`eq()` / `binop()` / `
 - **返工后全量验证：**
   - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42/42 全通过**，`--catalog` 309/309 一致；E18 `100 passed`；E19 `tsc 0 错误`；E20 `107 passed`；E23 `接受且干净 501 / 接受但未验证 199 / 健全性缺陷 0/0 / 拒绝且 illtyped 324`；E24 `0/0`；E28 `3601 组合异常 0`；E37 `15/15`；E41 `75 例分歧 0`；
   - 导出副本返工 3 刀撤回变异（MF1/MF2/MF3）全部转红；`patch_census` 维持 `S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`；`preflight` 8/8 通过，`docs_audit` 失效链接 0。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-11-28（返工复核轮，待验提交 `0c8a3c6c`）
+- **报告：** [`2026-11-27_jrt_slot_family_tags_acceptance_rework.md`](../tests/2026-11-27_jrt_slot_family_tags_acceptance_rework.md)；留出探针 `run.sh` 86/86 符合（首轮 67 格 + 复核轮新增 19 格）
+- **返工核对：** F1（泛型别名经 `resolveTypeFull` 展开）、F2（元组 / 可空字典标签由 `instanceDicts` 递归生成并认真实拼写）、F3（无标签槽只核对族、剥离旧元组标签）、N1（复用 `parseTupleFieldIndex`，登记 `D314`）、N2（删除死代码）均为根本修复；撤回变异 MR1 / MR2b / MR3 / MR4 转红，MR2a 因 F2 两条识别路径互为兜底不红（冗余，非漏测）。
+- **门禁（主控实测）：** `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `506477004` 健全性缺陷 0/0；本单范围内健全性缺陷 0。
+- **台账：** `D307`、`D310`、`D311`、`D312`、`D314` 追加“已验收（根本）”；`D308` 维持开放（第 0 步实测零误报）；`D313`（检查器基线既有误拒）仍开放。

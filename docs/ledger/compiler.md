@@ -102,14 +102,14 @@
 | [**D304**](#d304) | `arena(mut) []T` 等 `arena` 守卫值经视图重绑定（`val v: []i64 = m`）复制时 `Runtime.copy` 直接共享同一 `ArenaGuardV`，内层块退出提前析构，外层再析构报 `DOUBLE_DROP` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | compiler/runtime/jrt.ts `Runtime.copy`（`arena_rt.ts` 守卫值） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines` |
 | [**D305**](#d305) | 被调为非标识符、非字段的函数值表达式（`a[0]()`、`mk()()`）时 `check` 跳过实参个数校验，少传实参零诊断，`jrt` 报 `READ_UNINIT` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | decl_check/call_sig.ts `userCallee`（`E0346` 校验入口） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D299` 同入口并修） |
 | [**D306**](#d306) | 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `i64` / `bool`）时误报 `E0345`“分支类型不兼容” | G-41 复核轮 4 留出探针 H14（决策 Q5 选 A） | decl_check/check.ts `checkShellRules`（无期望位壳合流失败关闭） | 🟡 Minor | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（丢弃位标志下传，含嵌套丢弃位） |
-| [**D307**](#d307) | `gen.ts` `forStmt` 区间循环计数丢失非 `i64` 端点位宽（`for i in 0..n` 中 `n: u8` 第 2 轮起变为 `i64`） | B2a 第 0 步跨符号原型扫雷（`E0312-P9.jn:23`） | backend/js/gen.ts `forStmt` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`） |
+| [**D307**](#d307) | `gen.ts` `forStmt` 区间循环计数丢失非 `i64` 端点位宽（`for i in 0..n` 中 `n: u8` 第 2 轮起变为 `i64`） | B2a 第 0 步跨符号原型扫雷（`E0312-P9.jn:23`） | backend/js/gen.ts `forStmt` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`） |
 | [**D308**](#d308) | `decl_check` 在 `<T: Numeric>` / `<T: Float>` 类型集泛型体内将整数字面量的 `e.ty` 落成 `i64` 而非 `T` | B2a 第 0 步对抗探针（`edge_probes.jn:28,35`） | decl_check/check.ts（类型集二元/方法字面量定型） | 🟡 Minor | 开放 | 待排期（推导引擎重构；B2b 实测零误报） |
 | [**D309**](#d309) | 检查器不对非空字面量模式做类型与范围/精度校验且不回写 `p.ty`（`match x: i64` 写 `true`/`"a"`/`2.5`/`'c'` 与 `match x: u8` 写 `300` 均零诊断） | B2a 第 0 步核对（决策 Q1 选 A） | verify/decl_check/patterns.ts（`checkPatternShape`） | 🔴 Major | 已验收 | B2a（`T-20261127-jrt-strict-eq-binop`，Q1 选 A 本单修复） |
-| [**D310**](#d310) | `jrt.ts` `binopForType` 对移位运算 `<<`/`>>` 右操作数误按左操作数位宽强转（违反 `core/01 §1.4` 移位量除外） | B2b 第 0 步全仓原型扫雷（`E0339-P20.jn:20`、`E0339-P26.jn:16`） | runtime/jrt.ts `binopForType` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
-| [**D311**](#d311) | `jrt.ts` `call()` / `callForType()` 未循环解开多层 `Loc` 链（`[2]dyn Tq` 数组元素外层 `Loc` 指向内层 `dyn` 胖指针 `Loc`），致方法 `self` 拿到 `Loc` | B2b 第 0 步全仓原型扫雷（E28 `r15s0/sib/sdyn/arr/*` 6 格） | runtime/jrt.ts `call` / `callForType` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
-| [**D312**](#d312) | `gen.ts` `armTail` 调 `retValue(e)` 将外层函数返回类型 `fn.ret.type` 泄漏为内部 `if`/`match` 臂尾 `want`，掩盖容器臂 `TupleExpr`/`ArrayLitExpr` 自身类型（致 `H13/s3d` 未报溢出） | B2b 第 0 步 H13/s3d 探针定位 | backend/js/gen.ts `armTail` / `retValue` / `ifExpr` / `matchExpr` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
+| [**D310**](#d310) | `jrt.ts` `binopForType` 对移位运算 `<<`/`>>` 右操作数误按左操作数位宽强转（违反 `core/01 §1.4` 移位量除外） | B2b 第 0 步全仓原型扫雷（`E0339-P20.jn:20`、`E0339-P26.jn:16`） | runtime/jrt.ts `binopForType` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
+| [**D311**](#d311) | `jrt.ts` `call()` / `callForType()` 未循环解开多层 `Loc` 链（`[2]dyn Tq` 数组元素外层 `Loc` 指向内层 `dyn` 胖指针 `Loc`），致方法 `self` 拿到 `Loc` | B2b 第 0 步全仓原型扫雷（E28 `r15s0/sib/sdyn/arr/*` 6 格） | runtime/jrt.ts `call` / `callForType` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
+| [**D312**](#d312) | `gen.ts` `armTail` 调 `retValue(e)` 将外层函数返回类型 `fn.ret.type` 泄漏为内部 `if`/`match` 臂尾 `want`，掩盖容器臂 `TupleExpr`/`ArrayLitExpr` 自身类型（致 `H13/s3d` 未报溢出） | B2b 第 0 步 H13/s3d 探针定位 | backend/js/gen.ts `armTail` / `retValue` / `ifExpr` / `matchExpr` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D313**](#d313) | 泛型结构体实例（`Bx<f32>`）的 `T` 字段赋浮点字面量 `b.v = 2.5` 误报 `E0313`“不能定型为 `T`”（字段类型未按实例实参代换） | B2b 验收留出探针（`2026-11-27_jrt_slot_family_tags_acceptance.md`，`x_e0313_generic_field.jn`） | verify/decl_check（字段赋值的字面量定型） | 🟡 Minor | 开放 | 待排期 |
-| [**D314**](#d314) | `gen.ts` `fieldKeyFor` / `memberTy` 用 `resolveType` 未展开泛型元组别名（`type G<T> = (T, i64)`），致 `t.p0 = v` 写进键 `"p0"` 而非 `"0"`（基线 `pair/case.jn:galias` 断言失败） | B2b 独立验收 N1 与留出探针 `pair/case.jn:galias`（`2026-11-27_jrt_slot_family_tags_acceptance.md` §6） | backend/js/gen.ts `fieldKeyFor`/`memberTy` + runtime/jrt.ts `resolveRecKey` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags` 返工，N1 同源根治） |
+| [**D314**](#d314) | `gen.ts` `fieldKeyFor` / `memberTy` 用 `resolveType` 未展开泛型元组别名（`type G<T> = (T, i64)`），致 `t.p0 = v` 写进键 `"p0"` 而非 `"0"`（基线 `pair/case.jn:galias` 断言失败） | B2b 独立验收 N1 与留出探针 `pair/case.jn:galias`（`2026-11-27_jrt_slot_family_tags_acceptance.md` §6） | backend/js/gen.ts `fieldKeyFor`/`memberTy` + runtime/jrt.ts `resolveRecKey` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags` 返工，N1 同源根治） |
 
 ## 条目详情
 
@@ -1394,6 +1394,7 @@
   - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2a 第 0 步扫描中实测发现并经 `ledger_seq.ts` 领号登记；不属 B2a 跨族范围，列为 B2b 前置 / Minor 清债项）
   - → 已排单（2026-11-28 `claude-code` 起草 B2b [`T-20261128-jrt-slot-family-tags`](../handoff/T-20261128-jrt-slot-family-tags.md)，同触点 `gen.ts` `forStmt` 同批修）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags`：`gen.ts` `forStmt` 按 `s.itemType ?? s.itemTy ?? nonLitEndTy ?? tyOf(left) ?? tyOf(right)` 推导区间整型宽度，初值/上界经 `coerce` 定宽、步进经 `rt.binopForType` 计步、循环槽记 `rangeSlot`，`..=` 先判出口防 `u8.MAX` 溢出；补 `exec_tests.ts` 5 种写法 `0..n`、`n..10`、`0..=u8.MAX`、`0..=hi`、`for i: u8 in 0..10` 256 轮精确计数与撤回变异 M6 转红验证）
+  - → **已验收（根本，报告 2026-11-27_jrt_slot_family_tags_acceptance_rework.md）**
 
 ### D308
 
@@ -1438,6 +1439,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2b 第 0 步扫雷发现，满足实施 SOP §4.3 四项门槛，经 `ledger_seq.ts` 领号登记并纳入 B2b 连带修复）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags`：`jrt.ts` `binopForType` 移位右操作数已定宽整数免强转，`E0339-P20`/`P26` 与 E23 全量零误报）
+  - → **已验收（根本，报告 2026-11-27_jrt_slot_family_tags_acceptance_rework.md）**
 
 ### D311
 
@@ -1452,6 +1454,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2b 第 0 步扫雷发现，满足实施 SOP §4.3 四项门槛，经 `ledger_seq.ts` 领号登记并纳入 B2b 连带修复）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags`：`jrt.ts` `call()` / `callForType()` 循环解开多层 `Loc` 链，E28 3601 格异常 0）
+  - → **已验收（根本，报告 2026-11-27_jrt_slot_family_tags_acceptance_rework.md）**
 
 ### D312
 
@@ -1466,6 +1469,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2b 第 0 步精修定位，满足实施 SOP §4.3 四项门槛，经 `ledger_seq.ts` 领号登记并纳入 B2b 连带修复）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags`：`gen.ts` 修 `retValue`/`armTail`/`ifExpr`/`matchExpr`/`TupleExpr`，`H13/s3d` 精确锁定 `kind=fault, INTEGER_OVERFLOW`，撤回变异 M8 转红，E23 接受计数与 E41 差分零变化）
+  - → **已验收（根本，报告 2026-11-27_jrt_slot_family_tags_acceptance_rework.md）**
 
 ### D313
 
@@ -1493,6 +1497,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 按 B2b 独立验收 N1 要求经 `ledger_seq.ts` 领号登记）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags` 返工：`gen.ts` `fieldKeyFor`/`memberTy` 改用 `resolveTypeFull()`，`jrt.ts` `resolveRecKey` 复用 `core/ast.ts` `parseTupleFieldIndex`；`pair/case.jni` 7/7 通过，`jrt_tests.ts` 锁定 `p0`/`p00`/`p01`）
+  - → **已验收（根本，报告 2026-11-27_jrt_slot_family_tags_acceptance_rework.md）**
 
 ## 临时措施
 

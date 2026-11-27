@@ -1,0 +1,6 @@
+pub struct Bx<T> { pub v: T }
+pub fn main() -> i64 {
+  var b: Bx<(i64, i64)> = Bx<(i64, i64)> { v: (0, 0) }
+  b.v = (true, 1)
+  return 1
+}

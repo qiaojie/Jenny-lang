@@ -1,0 +1,7 @@
+type W<T> = T
+pub struct HS { pub w: W<u8> }
+pub fn main() -> i64 {
+  var h: HS = HS { w: 1 }
+  h.w = 2.5
+  return 1
+}

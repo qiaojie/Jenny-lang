@@ -1,0 +1,9 @@
+fn pass_t<T>(own x: T) -> T {
+  var y: T = own x
+  return own y
+}
+pub fn main() -> i64 {
+  val big: (i64, i64) = (5, 6)
+  val r: (u8, u8) = pass_t<(u8, u8)>(big)
+  return 1
+}

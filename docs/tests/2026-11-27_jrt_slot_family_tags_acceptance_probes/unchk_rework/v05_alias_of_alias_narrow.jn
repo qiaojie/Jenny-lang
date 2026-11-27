@@ -1,0 +1,7 @@
+type G<T> = (T, i64)
+type A<T> = G<T>
+pub fn main() -> i64 {
+  val big: (i64, i64) = (5, 6)
+  var t: A<u8> = big
+  return 1
+}
