@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
+| T-20261128-jrt-slot-family-tags | jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-jrt-slot-family-tags | [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [流水](runs/T-20261128-jrt-slot-family-tags.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -126,6 +126,12 @@
 - **做了什么**：这一单让参考执行在变量赋值、字段写入和函数返回时自己核对数值类型。拦截坏程序这一侧做得不错：29 个故意写错的程序拦住了 28 个。问题出在放行合法程序这一侧：用了泛型类型别名（比如 type W<T> = T）、往 Vec<(i64, i64)> 里放较窄的元组、给泛型结构体的元组字段整体重新赋值，这三种写法下，原本能正常运行的合法程序现在会报假的溢出或类型错误，其中 4 例按项目口径就是类型健全性缺陷。三个原因都清楚，修法也是局部的几处，所以退回实施线修，不需要你拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 20m40s · 测试耗时 14m · Token 15.68M（in 176 / out 75.8k / think 21.5k / cache 15.35M） · $6.57 · 91 轮
 - **相关产出**：提交 `d8a277b6` · [docs/tests/2026-11-27_jrt_slot_family_tags_acceptance.md](../../../tests/2026-11-27_jrt_slot_family_tags_acceptance.md) · [docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/h01_local_pos.jn](../../../tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/h01_local_pos.jn)（共 39 个探针文件） · [docs/handoff/T-20261128-jrt-slot-family-tags.md](../../../handoff/T-20261128-jrt-slot-family-tags.md)
+
+#### 步骤 9：返工修改（第 1 轮）（2026-11-28 05:32:14 +09:00）
+
+- **做了什么**：已完成验收报告中全部 3 项阻断（F1 泛型别名展开、F2 运行期元组 TypeDict 真实拼写解析、F3 无标签槽仅核对标量族且剥离陈旧源元组标签）与 2 项非阻断（N1 泛型元组别名字段键 D314 与 parseTupleFieldIndex 复用、N2 清理死代码 NON_SCALAR_KINDS）的根本修复，并把留出探针全部固化进了测试套件。实测验收 67 格探针全部通过（67/67）、全量回归 42/42 与 --catalog 309/309 通过、3 刀返工撤回变异全部转红、preflight 8/8 与文档外链核查零错误。工作区干净，已提交至本单分支，等待复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 23m11s · 测试耗时 0s · Token 230.5k（in 168.9k / out 61.6k / think 15.9k / cache 14.04M） · 4 轮
+- **相关产出**：提交 `4acdd0d9` · [docs/log/tasks/T-20261128-jrt-slot-family-tags.md](../../../log/tasks/T-20261128-jrt-slot-family-tags.md) · [docs/handoff/T-20261128-jrt-slot-family-tags.md](../../../handoff/T-20261128-jrt-slot-family-tags.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -133,16 +139,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-jrt-slot-family-tags · jrt 槽位写入与函数返回边界类型族核对 + coerce 规则统一 + D307（B2b）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h2m（Agent 1h41m + 测试 20m26s）
-- **累计 Token 与费用**：agy 1.34M · claude 17.29M ($8.40)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h25m（Agent 2h5m + 测试 20m26s）
+- **累计 Token 与费用**：agy 1.57M · claude 17.29M ($8.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-jrt-slot-family-tags.md) · [交接单](../../../handoff/T-20261128-jrt-slot-family-tags.md) · [详细流水](runs/T-20261128-jrt-slot-family-tags.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 已确认口径 1（策略 W 与元组/定长数组拓宽边界）：按第 0 步核对确认与 core/01 §1/§1.4 采用策略 W（同符号无损拓宽放行并定宽，窄化与跨符号报 TypeConfusion）；元组支持逐分量拓宽并经单一 coerce() 重挂 fieldTys（已匹配走快路径不分配，借用 Loc 校验后原样返回），定长数组 elemTy 保持精确不拓宽。
   - 已确认口径 2（H13 s3c/s3d 精确预期）：s3c/s3d 精确锁定 kind===fault 与 fault===INTEGER_OVERFLOW，其余 8 例（H11 s2a~s2c、H13 s3a/s3b/s3e/s3f/s3g）全部锁定 kind===illtyped。
   - 新领号登记并同批根本修复 D310（jrt.ts binopForType 移位右操作数免强转）、D311（jrt.ts call/callForType 多层 Loc 链解引）、D312（gen.ts armTail→retValue 不泄漏外层 fn.ret.type），连同 D307 均已更新台账为“已修，待独立验收”；另修正 exec_tests.ts L1046/L1087 两处绕过检查器的非法 u8→i64 旧夹具。
   - D308 实测零误报维持开放：类型集泛型体内整数字面量在严格槽位与返回边界下均经 rt.lit 无位宽路径按 __tdN.name 正确定型，不改检查器，留切片 C D41 推导引擎重构根治。
   - SL/ 槽位写入矩阵按 E0311 可见类型规则将 unann_decl 写为合法显式类型头形式（val x = T { ... }），实现 9×6×3=162 全格可执行（0 跳过），叠加 5 格整型拓宽/窄化/跨符号与 6 格元组拓宽/窄化/跨符号共 173 格。
+  - 返工轮经 ledger_seq.ts 新领号登记并同批根本修复 D314（gen.ts fieldKeyFor/memberTy 未展开泛型元组别名导致 .p0/.p1 生成字面键 "p0"，连带统一 jrt.ts resolveRecKey 复用 core/ast.ts parseTupleFieldIndex，状态为已修待独立验收）。
+  - 无标签槽位（ty === null）口径在任务日志 §0.4.3 补注明：不核对位宽与符号（不以旧值猜测声明宽度，写入元组剥离陈旧 fieldTys），仍经 coerceAgainstExisting 守住标量族边界（int/float/bool/char/非标量）。
+  - D308（实测零误报）与验收线顺带登记的基线既有缺陷 D313 均保持开放，不改检查器。
 - **流程摩擦（供后续优化流程，共 4 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §3 第 1 项第 3 条拿规范里不存在的“整型之间不隐式转换”当收紧依据，与 core/01 §1 / §1.4 明文的同符号无损拓宽冲突；交接单起草时又规定“写好后不能改”，实施方和验收线只能在设计卡与回执里按铁律 1 以规范为准另行说明。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“## 待裁定项”写了“无阻塞性待裁定项”，下面却列了两条请验收线确认的口径；验收提示词“待裁定项非空一律 NEED_HUMAN”没有区分“交用户裁定”与“请验收线确认”，本轮按内容判断它们不需要用户裁定，在 step0_notes 里直接答复，并要求改写为“无”。

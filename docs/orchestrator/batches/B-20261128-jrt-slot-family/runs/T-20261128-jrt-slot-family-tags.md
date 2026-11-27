@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-jrt-slot-family-tags.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-jrt-slot-family
-- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：d8a277b6
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h2m（Agent 1h41m + 测试 20m26s）；消耗：agy 1.34M · claude 17.29M ($8.40)
+- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：f129a3e6
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h25m（Agent 2h5m + 测试 20m26s）；消耗：agy 1.57M · claude 17.29M ($8.40)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-11-28 04:27:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4277d2aa |
 | 2026-11-28 04:34:14 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-jrt-slot-family-tags |
 | 2026-11-28 05:08:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 3 个，自主返工） |
+| 2026-11-28 05:32:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4acdd0d9 |
 
 ## 主控实测
 
@@ -39,6 +40,9 @@
 - 新领号登记并同批根本修复 D310（jrt.ts binopForType 移位右操作数免强转）、D311（jrt.ts call/callForType 多层 Loc 链解引）、D312（gen.ts armTail→retValue 不泄漏外层 fn.ret.type），连同 D307 均已更新台账为“已修，待独立验收”；另修正 exec_tests.ts L1046/L1087 两处绕过检查器的非法 u8→i64 旧夹具。
 - D308 实测零误报维持开放：类型集泛型体内整数字面量在严格槽位与返回边界下均经 rt.lit 无位宽路径按 __tdN.name 正确定型，不改检查器，留切片 C D41 推导引擎重构根治。
 - SL/ 槽位写入矩阵按 E0311 可见类型规则将 unann_decl 写为合法显式类型头形式（val x = T { ... }），实现 9×6×3=162 全格可执行（0 跳过），叠加 5 格整型拓宽/窄化/跨符号与 6 格元组拓宽/窄化/跨符号共 173 格。
+- 返工轮经 ledger_seq.ts 新领号登记并同批根本修复 D314（gen.ts fieldKeyFor/memberTy 未展开泛型元组别名导致 .p0/.p1 生成字面键 "p0"，连带统一 jrt.ts resolveRecKey 复用 core/ast.ts parseTupleFieldIndex，状态为已修待独立验收）。
+- 无标签槽位（ty === null）口径在任务日志 §0.4.3 补注明：不核对位宽与符号（不以旧值猜测声明宽度，写入元组剥离陈旧 fieldTys），仍经 coerceAgainstExisting 守住标量族边界（int/float/bool/char/非标量）。
+- D308（实测零误报）与验收线顺带登记的基线既有缺陷 D313 均保持开放，不改检查器。
 
 ## 流程摩擦
 
