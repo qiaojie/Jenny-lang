@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-wave1-tail-mines.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-wave1-tail-mines
-- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：915eee66
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h33m（Agent 1h21m + 测试 12m23s）；消耗：agy 1.18M · claude 7.61M ($5.23)
+- 工作分支：orch/T-20261127-wave1-tail-mines；最新提交：7e8d7b22
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h44m（Agent 1h25m + 测试 18m31s）；消耗：agy 1.18M · claude 11.88M ($6.84)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-11-27 21:53:10 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-11-27 22:13:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 3f63932e |
 | 2026-11-27 22:17:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-wave1-tail-mines |
+| 2026-11-27 22:27:47 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS），终态已推送 orch/T-20261127-wave1-tail-mines |
 
 ## 主控实测
 
@@ -30,7 +31,7 @@
 - regress --full --with-cli：41/41
 - patch_census：| 合计 | 54（+2） | 22 | 7 | 285（-2） | 112 | 38 | 9 |
 - impact_scan：可比 5915 个，预测外 0 处
-- fuzz：种子 719674001，健全性缺陷 0/0
+- fuzz：种子 719674003，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -41,3 +42,8 @@
 - D306 显式丢弃位标志下传同时关闭了基线 void 函数体/多行闭包体/循环体尾部的无分号异型 if/match/catch 误报（p5），且保持导出 check 5 参数签名不变。
 - 首轮验收提到的 a06（无派生存活时守卫宿主重赋值后放行 drop a）已由新增正例语料 E0202-P29（mode: run）锁死，b09/b05/a08/a12 均已由独立反例语料 E0202-N105..N108 锁死。
 - a12（s.get_opt() ?? base.as_slice()）依据 next/04 §4.2（L367/L393：get_opt() 成功时入 active_slice_reads 并持 KR，同函数派生借用存活期间禁 drop 所属 BumpArena 报 E0202）直接生效，同时通过嵌套传 allowSingleObjGet=false 保护了单对象复制位 opt ?? p.get()?（E18/E29 AL/copy/coalesce_get_drop 零误锁），无需另登规范缺口台账。
+- Overwriting a guard holder while a derived copy is alive (whole variable, field, whole struct, own/drop) is now uniformly E0202. Single-element index writes are not frozen and are left to the next/04 §4.2 runtime checkpoint.
+- New acceptance: reassigning a guard holder and then dropping its Arena is allowed when no derived binding is alive (E0202-P29, probes a06/c08); the baseline rejected this conservatively.
+- New rejection: dropping the Arena while a guard carried through an if-arm constructor or `get_opt() ?? …` is alive is now E0202 (E0202-N107/N108). The latter matches the baseline, which already reports E0202 when `get_opt()` is bound directly.
+- Gate coverage: impact_scan only scans in-repo corpus files, and none of the new acceptances or rejections above had corpus coverage before the rework, so 0 out-of-prediction changes only shows that existing corpus results did not change.
+- D300 (tuple-component closure call `t.p0()` wrongly reports E0339) is outside this task's scope and remains open.

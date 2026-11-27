@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -134,6 +134,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261127-wave1-tail-mines。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m7s
 - **相关产出**：提交 `915eee66`
+
+#### 步骤 11：验收前自动对齐最新基准（零冲突）（2026-11-27 22:17:06 +09:00）
+
+- **做了什么**：最新基准 origin/develop（cfb2780c）已无冲突并入任务分支（866f96fc）。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `866f96fc`
+
+#### 步骤 12：独立返工复核（PASS）（2026-11-27 22:27:45 +09:00）
+
+- **做了什么**：The first round found that reassigning a variable that holds an arena guard could free arena memory while a copy was still in use. In the rework the checker now rejects any overwrite of the guard holder while a copy of it is alive, the same rule ordinary local variables already follow. That closes the use-after-free and the early release of the read lock, and two lock paths that previously did nothing (if-branches and the `??` operator) now work. I re-ran all the earlier probes plus 9 new ones, and each of the 4 code withdrawals made the tests fail the way it should, so the fix is properly locked in by tests. All four ledger items are now accepted as root fixes.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m29s · 测试耗时 6m9s · Token 4.27M（in 36 / out 17.4k / think 3.6k / cache 4.20M） · $1.61 · 19 轮
+- **相关产出**：提交 `7e8d7b22` · [docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/C_rework/c01_mut_arg_overwrite.jn](../../../tests/2026-11-27_wave1_tail_mines_acceptance_probes/C_rework/c01_mut_arg_overwrite.jn)（共 10 个探针文件） · [docs/tests/2026-11-27_wave1_tail_mines_acceptance_rework.md](../../../tests/2026-11-27_wave1_tail_mines_acceptance_rework.md) · [docs/handoff/T-20261127-wave1-tail-mines.md](../../../handoff/T-20261127-wave1-tail-mines.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -141,11 +153,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h33m（Agent 1h21m + 测试 12m23s）
-- **累计 Token 与费用**：agy 1.18M · claude 7.61M ($5.23)
+- **结论**：独立验收与全量门禁全部通过（自动返工 1 次），分支 `orch/T-20261127-wave1-tail-mines` 已推送，待合入 develop。
+- **总耗时拆解**：总 1h44m（Agent 1h25m + 测试 18m31s）
+- **累计 Token 与费用**：agy 1.18M · claude 11.88M ($6.84)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - Q1 选 A 扩单同修 ownership_checker Arena 局部守卫跨块逃逸 UAF（p1/p2/p3 及 if is 模式绑定）与第 0 步核对补充 #2 的直入构造式/元组域锁（W { f: s.get()? }; drop a / (s.get()?, 1); drop a），patch_census 因此在 ownership_checker.ts 净增 S +2（全仓 R 净减 -2）。
   - D299 按 Q1 选 A 确认对未窄化可空函数值与非函数值调用统一报 E0345，本单不改规范；core/01 §1.4 第 1 条与 next/08 E0345 卡片正文留待后续常规规范维护补写“调用位置”字样。
   - 按实施 SOP §4.3 连带修复语句位非函数调用（h.x(4) / a[0](4)）在基线抛 TyCoverageError 崩溃的问题（p4），收口后统一报 E0345；另通过 sig === null 守卫避免误伤 @builtin 蓝图同时含字段与同名方法（如 ArenaSlice.len / SlotBuf.cap）。
@@ -153,4 +165,9 @@
   - D306 显式丢弃位标志下传同时关闭了基线 void 函数体/多行闭包体/循环体尾部的无分号异型 if/match/catch 误报（p5），且保持导出 check 5 参数签名不变。
   - 首轮验收提到的 a06（无派生存活时守卫宿主重赋值后放行 drop a）已由新增正例语料 E0202-P29（mode: run）锁死，b09/b05/a08/a12 均已由独立反例语料 E0202-N105..N108 锁死。
   - a12（s.get_opt() ?? base.as_slice()）依据 next/04 §4.2（L367/L393：get_opt() 成功时入 active_slice_reads 并持 KR，同函数派生借用存活期间禁 drop 所属 BumpArena 报 E0202）直接生效，同时通过嵌套传 allowSingleObjGet=false 保护了单对象复制位 opt ?? p.get()?（E18/E29 AL/copy/coalesce_get_drop 零误锁），无需另登规范缺口台账。
+  - Overwriting a guard holder while a derived copy is alive (whole variable, field, whole struct, own/drop) is now uniformly E0202. Single-element index writes are not frozen and are left to the next/04 §4.2 runtime checkpoint.
+  - New acceptance: reassigning a guard holder and then dropping its Arena is allowed when no derived binding is alive (E0202-P29, probes a06/c08); the baseline rejected this conservatively.
+  - New rejection: dropping the Arena while a guard carried through an if-arm constructor or `get_opt() ?? …` is alive is now E0202 (E0202-N107/N108). The latter matches the baseline, which already reports E0202 when `get_opt()` is bound directly.
+  - Gate coverage: impact_scan only scans in-repo corpus files, and none of the new acceptances or rejections above had corpus coverage before the rework, so 0 out-of-prediction changes only shows that existing corpus results did not change.
+  - D300 (tuple-component closure call `t.p0()` wrongly reports E0339) is outside this task's scope and remains open.
 <!-- ORCH:END:human_summary -->
