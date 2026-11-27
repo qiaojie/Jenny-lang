@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
+| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261127-formal-a1-f1-oracle | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2 把 arena ViewS 的分诊交给实施方，在“Predicates 对 | 低 | 已处理 | [issues/T-20261127-formal-a1-f1-oracle.md](issues/T-20261127-formal-a1-f1-oracle.md) | — |
-| P02 | T-20261127-formal-a1-f1-oracle | 第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi：A1 第 0 步要对 Predicat | 中 | 待处理 | [issues/T-20261127-formal-a1-f1-oracle.md](issues/T-20261127-formal-a1-f1-oracle.md) | — |
+| P02 | T-20261127-formal-a1-f1-oracle | 第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi：A1 第 0 步要对 Predicat | 中 | 已处理 | [issues/T-20261127-formal-a1-f1-oracle.md](issues/T-20261127-formal-a1-f1-oracle.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -85,6 +85,12 @@
 - **做了什么**：A1（F1 分极性三态定理 + 派生预言机向量 + E42 门禁）已完成编码与提交态自检，等待独立验收。全部 9 条第 0 步核对补充项与 Q1=A 裁定均已落实：Lean 侧修复 F1-B1～F1-B6 且保留全部 28 条既有核心定理声明不变，零 sorry 证明 5 条公开分极性定理，全仓 185 条公开定理公理审计仅依赖标准基础公理；导出 120 谓词 + 198 矩阵向量零漂移；纯 Node 门禁 E42（1.4s）零谓词豁免、矩阵 20 条 compiler_lags + 10 条 formal_lags（FM01），全量 regress --full --with-cli 42/42（含 2545×6 交叉校验差异 0）、3 刀（4 子变异）撤回变异与 preflight 8/8 全部通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 50m3s · 测试耗时 0s · Token 569.6k（in 424.1k / out 145.5k / think 39.2k / cache 12.95M） · 2 轮
 - **相关产出**：提交 `ecacd494` · [docs/log/tasks/T-20261127-formal-a1-f1-oracle.md](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md) · [docs/handoff/T-20261127-formal-a1-f1-oracle.md](../../../handoff/T-20261127-formal-a1-f1-oracle.md)
+
+#### 步骤 5：主控预检与全量回归（2026-11-28 02:09:33 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261127-formal-a1-f1-oracle。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m43s
+- **相关产出**：提交 `b79e345a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,8 +98,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-a1-f1-oracle · df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h10m（Agent 1h10m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h17m（Agent 1h10m + 测试 7m43s）
 - **累计 Token 与费用**：agy 1.14M · claude 1.63M ($1.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md) · [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [详细流水](runs/T-20261127-formal-a1-f1-oracle.md)
 - **需你留意的任务事项（共 5 项）**：

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261127-formal-a1-f1-oracle.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261127-formal-a1-f1-oracle
-- 工作分支：orch/T-20261127-formal-a1-f1-oracle；最新提交：18182db1
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h10m（Agent 1h10m + 测试 0s）；消耗：agy 1.14M · claude 1.63M ($1.71)
+- 工作分支：orch/T-20261127-formal-a1-f1-oracle；最新提交：b79e345a
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h17m（Agent 1h10m + 测试 7m43s）；消耗：agy 1.14M · claude 1.63M ($1.71)
 
 ## 状态迁移
 
@@ -18,10 +18,11 @@
 | 2026-11-28 01:08:36 +09:00 | STEP0_REVIEW | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261127-formal-a1-f1-oracle/decisions/T-20261127-formal-a1-f1-oracle_Q1.md |
 | 2026-11-28 01:11:39 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING） |
 | 2026-11-28 02:01:45 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ecacd494 |
+| 2026-11-28 02:09:33 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261127-formal-a1-f1-oracle |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 42/42；catalog 一致
 
 ## 任务告知与需留意事项
 
