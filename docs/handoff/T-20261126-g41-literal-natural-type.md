@@ -362,3 +362,14 @@ fn bad(k: i64) -> i64 {
 - **说明：** 全部健全性问题已清零，R1为0命中边缘误拒，登记台账后立即收口
 - **拍板人与时间：** human，2026-11-27 17:07:51 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q5.md`
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** claude-acceptance，2026-11-27（返工复核轮 5，收尾）
+- **验收对象：** `ba85bf72`（merge-base `827ffb44`；相对上一轮 `a02ba412` 编译器、语料、库、规范零改动）；报告 [`2026-11-27_g41_literal_natural_type_acceptance_rework5.md`](../tests/2026-11-27_g41_literal_natural_type_acceptance_rework5.md)
+- **门禁：** `regress --full --with-cli` 41 / 41、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `311762013` 健全性缺陷 0 / 0；留出探针 H01～H13 全部符合期望。
+- **修法性质：** `G-41`、`D288`、`D295` 及返工中的 F1、F2、S1、S2、S3、C1 均为根本解决；无 `TEMP`、无平行状态表。
+- **台账：** `D288`、`D295`、`G-41` 追加“已验收（根本，报告 2026-11-27_g41_literal_natural_type_acceptance_rework5.md）”；按用户 `Q5` 选 A 新登记 `D306`（语句位 `if` / `match` 各臂块尾异型误报 `E0345`，开放，留后续单）；`D304`、`D305`（Q2）仍开放。
