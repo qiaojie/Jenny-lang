@@ -1,0 +1,4 @@
+module case.units2
+pub type Meters = u8
+pub struct Pt { pub x: f64, pub y: u8 }
+pub fn mk(a: u8) -> Meters { return a }

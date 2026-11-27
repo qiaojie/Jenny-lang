@@ -1,0 +1,26 @@
+// H05 泛型结构体 / impl 层泛型 · 正例
+pub struct Bx<T> { pub v: T, pub o: T? }
+impl<T> Bx<T> {
+  fn put(mut self, own x: T) -> void { self.v = own x }
+}
+pub fn t_infer_ctor() -> i64 {
+  val a: i32 = 3
+  var b: Bx<i64> = Bx { v: a, o: a }
+  b.v = 5000000000
+  b.o = 6000000000
+  return if b.v == 5000000000 && (b.o ?? 0) == 6000000000 { 1 } else { 0 }
+}
+pub fn t_impl_put() -> i64 {
+  val a: i32 = 3
+  val big: i64 = 5000000000
+  var b: Bx<i64> = Bx<i64> { v: a, o: null }
+  b.put(big)
+  return if b.v == 5000000000 { 1 } else { 0 }
+}
+pub fn t_float_field() -> i64 {
+  var b: Bx<f32> = Bx { v: 1, o: null }
+  val f: f32 = 2.5
+  b.v = f
+  b.o = 3
+  return if b.v == 2.5 && (b.o ?? 0.0) == 3.0 { 1 } else { 0 }
+}

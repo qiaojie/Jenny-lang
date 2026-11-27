@@ -1,0 +1,6 @@
+pub fn main() -> i64 {
+  var a: u8 = 1
+  var b: f64 = 2.5
+  std.mem.swap(mut a, mut b)
+  return 1
+}

@@ -1,0 +1,4 @@
+pub fn main() -> i64 {
+  var c: char = 0x61
+  return 1
+}

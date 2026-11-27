@@ -1,0 +1,36 @@
+// H03 泛型别名 · 标量与可空：同符号拓宽流入泛型别名槽后再写，不得假报
+type W<T> = T
+type O<T> = T?
+pub struct HS { pub w: W<i64> }
+pub fn t_w_local() -> i64 {
+  val a: i32 = 3
+  var x: W<i64> = a
+  x = 5000000000
+  return if x == 5000000000 { 1 } else { 0 }
+}
+pub fn t_w_assign() -> i64 {
+  val a: i32 = 3
+  var x: W<i64> = 0
+  x = a
+  x = 5000000000
+  return if x == 5000000000 { 1 } else { 0 }
+}
+pub fn t_o_local() -> i64 {
+  val a: i32 = 3
+  var x: O<i64> = a
+  x = 5000000000
+  return if (x ?? 0) == 5000000000 { 1 } else { 0 }
+}
+pub fn t_w_field() -> i64 {
+  val a: i32 = 3
+  var h: HS = HS { w: a }
+  h.w = 5000000000
+  return if h.w == 5000000000 { 1 } else { 0 }
+}
+fn wp(mut x: W<i64>) -> void { x = 5000000000 }
+pub fn t_w_mut_param() -> i64 {
+  val a: i32 = 3
+  var y: i64 = a
+  wp(mut y)
+  return if y == 5000000000 { 1 } else { 0 }
+}

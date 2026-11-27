@@ -1,0 +1,9 @@
+trait Mk {
+  fn mk(self) -> Self { return 2.5 }
+}
+impl Mk for i64 {}
+pub fn main() -> i64 {
+  val a: i64 = 1
+  val b: i64 = a.mk()
+  return 1
+}

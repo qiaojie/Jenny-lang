@@ -1,0 +1,6 @@
+pub fn main() -> i64 {
+  val big: i64 = 5
+  var t: (u8, u8) = (1, 2)
+  t.p0 = big
+  return 1
+}

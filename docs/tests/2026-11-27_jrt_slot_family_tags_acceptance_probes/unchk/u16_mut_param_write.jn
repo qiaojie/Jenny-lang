@@ -1,0 +1,6 @@
+fn set(mut x: u8) -> void { x = 2.5 }
+pub fn main() -> i64 {
+  var a: u8 = 1
+  set(mut a)
+  return 1
+}

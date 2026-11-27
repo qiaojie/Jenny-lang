@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  val g = fn(x: i64) -> bool { return x }
+  val b: bool = g(1)
+  return 1
+}

@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(2.5)
+  return 1
+}

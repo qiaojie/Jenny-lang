@@ -1,0 +1,4 @@
+pub fn main() -> i64 {
+  val h: heap i64 = new heap i64 { 2.5 }
+  return 1
+}

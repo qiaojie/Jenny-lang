@@ -1,0 +1,44 @@
+module case
+
+pub type G<T> = (T, i64)
+pub struct Gauge {
+  pub v: u8
+  pub t: (i64, u16)
+  invariant self.v != 7
+}
+trait Twice {
+  fn twice(self) -> Self
+}
+impl Twice for u16 {
+  fn twice(self) -> u16 { return self * 2 }
+}
+pub fn grow<T: i32 | i64>(x: T) -> T {
+  var y: T = x
+  y = y + 1
+  return y
+}
+pub fn gauge(a: u8) -> u64 {
+  val sm: (i32, u8) = (1, 2)
+  var g: Gauge = Gauge { v: a, t: sm }
+  g.v = g.v + 3
+  g.t.p0 = 5000000000
+  g.t.p1 = 65535
+  val r: u64 = g.v
+  return r
+}
+pub fn tw(x: u16) -> u32 { return x.twice() }
+pub fn clo(x: i32) -> i64 {
+  val f = fn(y: i32) -> i64 { return y }
+  return f(x) + 5000000000
+}
+pub fn wide_t(a: i32) -> i64 {
+  var t: (i64, i64) = (a, a)
+  t.p0 = 5000000000
+  return t.p0 + t.p1
+}
+pub fn galias(a: i32) -> i64 {
+  val sm: (i32, i32) = (a, a)
+  var t: G<i64> = sm
+  t.p0 = 5000000000
+  return t.p0 + t.p1
+}

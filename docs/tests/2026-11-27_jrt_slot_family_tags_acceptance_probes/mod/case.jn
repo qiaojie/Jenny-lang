@@ -1,0 +1,48 @@
+module case
+import case.units
+import case.units2
+import case.units.{Meters, Pt}
+
+type M2 = units.Meters
+// 维度 2 成员导入：Meters / Pt 经 import 成员进入
+pub fn member() -> i64 {
+  val a: i32 = 3
+  var m: Meters = a
+  m = 5000000000
+  val sm: (i32, u8) = (1, 2)
+  var p: Pt = Pt { x: 200, y: 1, t: sm }
+  p.x = 255
+  p.y = 2.5
+  p.t.p0 = 6000000000
+  p.t.p1 = 65535
+  return if m == 5000000000 && p.x == 255 && p.y == 2.5 && p.t.p0 == 6000000000 && p.t.p1 == 65535 { 1 } else { 0 }
+}
+// 维度 3 模块限定路径：units.Meters / units.mk / units.Pt
+pub fn qualified() -> i64 {
+  val a: i32 = 4
+  var m: units.Meters = units.mk(a)
+  m = 5000000000
+  val w: u64 = units.widen(65535)
+  var x: M2 = a
+  x = 7000000000
+  return if m == 5000000000 && w == 65535 && x == 7000000000 { 1 } else { 0 }
+}
+// 维度 3 + 泛型别名：模块限定 units.G<i64>（预期与本地泛型别名同口径）
+pub fn qualified_generic_alias() -> i64 {
+  val a: (i32, i32) = (1, 2)
+  var t: units.G<i64> = units.mkg(a)
+  t.p0 = 5000000000
+  return if t.p0 == 5000000000 { 1 } else { 0 }
+}
+// 维度 4 同名异源：units.Meters = i64 与 units2.Meters = u8，units.Pt 与 units2.Pt 字段族互换
+pub fn same_name() -> i64 {
+  val a: i32 = 5
+  var m1: units.Meters = a
+  m1 = 5000000000
+  var m2: units2.Meters = units2.mk(250)
+  m2 = 255
+  var q: units2.Pt = units2.Pt { x: 1, y: 2 }
+  q.x = 2.5
+  q.y = 255
+  return if m1 == 5000000000 && m2 == 255 && q.x == 2.5 && q.y == 255 { 1 } else { 0 }
+}

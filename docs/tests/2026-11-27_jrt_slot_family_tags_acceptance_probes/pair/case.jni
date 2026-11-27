@@ -1,0 +1,26 @@
+```jenny_decl
+module case
+
+pub type G<T> = (T, i64)
+pub struct Gauge {
+  pub v: u8
+  pub t: (i64, u16)
+  invariant self.v != 7
+}
+pub fn grow<T: i32 | i64>(x: T) -> T
+pub fn gauge(a: u8) -> u64
+pub fn tw(x: u16) -> u32
+pub fn clo(x: i32) -> i64
+pub fn wide_t(a: i32) -> i64
+pub fn galias(a: i32) -> i64
+```
+
+```jenny_test
+grow(1) => 2
+grow(4999999999) => 5000000000
+gauge(250) => 253
+tw(30000) => 60000
+clo(3) => 5000000003
+wide_t(2) => 5000000002
+galias(2) => 5000000002
+```

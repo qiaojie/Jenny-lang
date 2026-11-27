@@ -1,0 +1,5 @@
+pub fn main() -> i64 {
+  var o: i64? = null
+  o = 2.5
+  return 1
+}

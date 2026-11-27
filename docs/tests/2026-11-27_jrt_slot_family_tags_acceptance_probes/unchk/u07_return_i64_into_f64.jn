@@ -1,0 +1,5 @@
+fn f(x: i64) -> f64 { return x }
+pub fn main() -> i64 {
+  val y: f64 = f(3)
+  return 1
+}

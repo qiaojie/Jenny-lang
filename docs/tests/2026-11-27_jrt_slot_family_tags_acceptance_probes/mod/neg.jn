@@ -1,0 +1,43 @@
+module case.neg
+import case.units
+import case.units2
+import case.units.{Meters, Pt}
+type M2 = units.Meters
+// --unchecked 反例：每个函数单独驱动，期望 illtyped
+pub fn n_member_slot() -> i64 {
+  var m: Meters = 1
+  m = 2.5
+  return 1
+}
+pub fn n_member_field() -> i64 {
+  val sm: (i64, u16) = (1, 2)
+  var p: Pt = Pt { x: 1, y: 1.0, t: sm }
+  p.x = 2.5
+  return 1
+}
+pub fn n_qual_slot() -> i64 {
+  val b: bool = true
+  var m: units.Meters = b
+  return 1
+}
+pub fn n_qual_ret() -> i64 {
+  val f: f64 = 2.5
+  val m: i64 = units.mk(f)
+  return 1
+}
+pub fn n_alias_of_import() -> i64 {
+  var x: M2 = 1
+  x = 2.5
+  return 1
+}
+pub fn n_same_name_u8() -> i64 {
+  val big: i64 = 7
+  var m: units2.Meters = 1
+  m = big
+  return 1
+}
+pub fn n_same_name_field() -> i64 {
+  var q: units2.Pt = units2.Pt { x: 1.0, y: 2 }
+  q.y = 2.5
+  return 1
+}

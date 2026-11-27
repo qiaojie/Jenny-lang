@@ -108,6 +108,7 @@
 | [**D310**](#d310) | `jrt.ts` `binopForType` 对移位运算 `<<`/`>>` 右操作数误按左操作数位宽强转（违反 `core/01 §1.4` 移位量除外） | B2b 第 0 步全仓原型扫雷（`E0339-P20.jn:20`、`E0339-P26.jn:16`） | runtime/jrt.ts `binopForType` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D311**](#d311) | `jrt.ts` `call()` / `callForType()` 未循环解开多层 `Loc` 链（`[2]dyn Tq` 数组元素外层 `Loc` 指向内层 `dyn` 胖指针 `Loc`），致方法 `self` 拿到 `Loc` | B2b 第 0 步全仓原型扫雷（E28 `r15s0/sib/sdyn/arr/*` 6 格） | runtime/jrt.ts `call` / `callForType` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D312**](#d312) | `gen.ts` `armTail` 调 `retValue(e)` 将外层函数返回类型 `fn.ret.type` 泄漏为内部 `if`/`match` 臂尾 `want`，掩盖容器臂 `TupleExpr`/`ArrayLitExpr` 自身类型（致 `H13/s3d` 未报溢出） | B2b 第 0 步 H13/s3d 探针定位 | backend/js/gen.ts `armTail` / `retValue` / `ifExpr` / `matchExpr` | 🟡 Minor | 已修，待独立验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
+| [**D313**](#d313) | 泛型结构体实例（`Bx<f32>`）的 `T` 字段赋浮点字面量 `b.v = 2.5` 误报 `E0313`“不能定型为 `T`”（字段类型未按实例实参代换） | B2b 验收留出探针（`2026-11-27_jrt_slot_family_tags_acceptance.md`，`x_e0313_generic_field.jn`） | verify/decl_check（字段赋值的字面量定型） | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -1464,6 +1465,19 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 在 B2b 第 0 步精修定位，满足实施 SOP §4.3 四项门槛，经 `ledger_seq.ts` 领号登记并纳入 B2b 连带修复）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-jrt-slot-family-tags`：`gen.ts` 修 `retValue`/`armTail`/`ifExpr`/`matchExpr`/`TupleExpr`，`H13/s3d` 精确锁定 `kind=fault, INTEGER_OVERFLOW`，撤回变异 M8 转红，E23 接受计数与 E41 差分零变化）
+
+### D313
+
+> **泛型结构体实例的类型形参字段赋浮点字面量误报 `E0313`（字段类型未按实例实参代换）**
+
+- **来源**：`T-20261128-jrt-slot-family-tags`（B2b）独立验收留出探针（[验收报告](../tests/2026-11-27_jrt_slot_family_tags_acceptance.md) §5；探针 [`x_e0313_generic_field.jn`](../tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/x_e0313_generic_field.jn)）
+- **归属**：类型检查器（`compiler/src/verify/decl_check/` 赋值目标为泛型结构体字段时的字面量定型）
+- **运行违例**：否（合法程序被误拒，非健全性问题）
+- **现象**：`pub struct Bx<T> { pub v: T }`，`var b: Bx<f32> = Bx { v: 1 }; b.v = 2.5` 报 `E0313_LITERAL_OUT_OF_RANGE`“浮点字面量 `2.5` 不能定型为 `T`”；构造式 `Bx { v: 1 }` 与先绑定 `val f: f32 = 2.5; b.v = f` 均正常
+- **复现**：merge-base `b05bf27a` 基线副本与本单待验提交 `0f935080` 上 `jenny check` 结果相同（基线既有，本单未改检查器）
+- **修法 / 关闭条件**：赋值目标为泛型结构体实例字段时，字面量定型的期望类型取按实例实参代换后的字段类型（与构造式字段同口径）；补 `b.v = 2.5`（`Bx<f32>` 接受）与 `Bx<i64>` 下 `b.v = 2.5` 报 `E0313` 成对语料
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `claude-acceptance` 在 B2b 验收留出探针中发现，经 `ledger_seq.ts` 领号登记；基线既有、与本单根因独立，不计入本单）
 
 ## 临时措施
 

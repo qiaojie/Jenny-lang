@@ -1,0 +1,19 @@
+// H07 泛型 T 实例化为元组（TypeDict.name 实际为 tup<…>）与深层含参字段：已定宽值写入，差分口径为 illtyped
+pub struct Bx<T> { pub v: T }
+pub struct Deep<T> { pub pair: (T, i64) }
+pub fn t_vec_tuple_typed() -> i64 {
+  val sm: (i32, i32) = (1, 2)
+  val big: i64 = 5000000000
+  var v: Vec<(i64, i64)> = Vec.new()
+  v.push(sm)
+  v[0].p0 = big
+  return if v[0].p0 == 5000000000 { 1 } else { 0 }
+}
+pub fn t_deep_field_typed() -> i64 {
+  val sm: (i32, i32) = (1, 2)
+  val big: i64 = 5000000000
+  var d: Deep<i64> = Deep<i64> { pair: (0, 0) }
+  d.pair = sm
+  d.pair.p0 = big
+  return if d.pair.p0 == 5000000000 { 1 } else { 0 }
+}

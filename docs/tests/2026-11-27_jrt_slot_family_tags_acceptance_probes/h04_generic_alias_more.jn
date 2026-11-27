@@ -1,0 +1,39 @@
+// H04 泛型别名 · 已定宽值写入（差分口径为 illtyped）与数组 / Vec / 闭包形参位置
+type W<T> = T
+type G<T> = (T, i64)
+pub fn t_w_typed_write() -> i64 {
+  val a: i32 = 3
+  val big: i64 = 5000000000
+  var x: W<i64> = a
+  x = big
+  return if x == 5000000000 { 1 } else { 0 }
+}
+pub fn t_g_typed_write() -> i64 {
+  val a: (i32, i32) = (1, 2)
+  val big: i64 = 5000000000
+  var t: G<i64> = a
+  t.p0 = big
+  return if t.p0 == 5000000000 { 1 } else { 0 }
+}
+pub fn t_arr_alias_elem() -> i64 {
+  val a: i32 = 3
+  var arr: [2]W<i64> = [a, a]
+  arr[0] = 5000000000
+  return if arr[0] == 5000000000 { 1 } else { 0 }
+}
+pub fn t_vec_alias_elem() -> i64 {
+  val a: i32 = 3
+  var v: Vec<W<i64>> = Vec.new()
+  v.push(a)
+  v[0] = 5000000000
+  return if v[0] == 5000000000 { 1 } else { 0 }
+}
+pub fn t_closure_alias_param() -> i64 {
+  val a: i32 = 3
+  val f = fn(x: W<i64>) -> i64 {
+    var y: i64 = x
+    y = 5000000000
+    return y
+  }
+  return if f(a) == 5000000000 { 1 } else { 0 }
+}

@@ -1,0 +1,11 @@
+pub error Er {
+  Bad
+}
+fn f() -> u8 ! Er {
+  val n: i64 = 7
+  return n
+}
+pub fn main() -> i64 {
+  val r: u8 = f() catch { return 0 }
+  return 1
+}

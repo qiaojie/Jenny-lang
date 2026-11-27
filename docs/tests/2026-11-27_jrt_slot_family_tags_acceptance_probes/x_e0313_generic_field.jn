@@ -1,0 +1,6 @@
+pub struct Bx<T> { pub v: T }
+pub fn main() -> i64 {
+  var b: Bx<f32> = Bx { v: 1 }
+  b.v = 2.5
+  return 1
+}

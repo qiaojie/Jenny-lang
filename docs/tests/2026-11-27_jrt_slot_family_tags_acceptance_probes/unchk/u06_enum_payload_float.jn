@@ -1,0 +1,7 @@
+pub enum E {
+  V(i64)
+}
+pub fn main() -> i64 {
+  val e: E = E.V(2.5)
+  return 1
+}

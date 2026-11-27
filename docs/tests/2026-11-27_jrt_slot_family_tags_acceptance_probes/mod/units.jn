@@ -1,0 +1,7 @@
+module case.units
+pub type Meters = i64
+pub type G<T> = (T, i64)
+pub struct Pt { pub x: u8, pub y: f64, pub t: (i64, u16) }
+pub fn mk(a: i32) -> Meters { return a }
+pub fn widen(a: u16) -> u64 { return a }
+pub fn mkg(a: (i32, i32)) -> G<i64> { return a }

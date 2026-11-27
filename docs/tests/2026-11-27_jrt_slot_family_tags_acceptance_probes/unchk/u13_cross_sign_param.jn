@@ -1,0 +1,6 @@
+fn f(x: u64) -> u64 { return x }
+pub fn main() -> i64 {
+  val a: i64 = 3
+  val r: u64 = f(a)
+  return 1
+}

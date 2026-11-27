@@ -1,0 +1,137 @@
+// H01 本地直接声明 · 正例：合法的同符号拓宽、可空、元组、泛型、容器、闭包等槽位写入不得出现假 TypeConfusion，返回值可区分对错
+pub struct S { pub a: i64, pub b: f32, pub c: u8, pub t: (i64, u16), pub o: i64? }
+pub enum Ev {
+  P((i64, i64))
+  N(u8)
+}
+fn widen_ret(x: i16) -> i64 { return x }
+fn widen_param(x: i64) -> i64 { return x * 2 }
+fn tup_ret(a: i32) -> (i64, i64) {
+  val t: (i32, i32) = (a, a)
+  return t
+}
+fn id<T>(x: T) -> T { return x }
+fn pair<T>(own x: T, own y: T) -> (T, T) { return (own x, own y) }
+
+pub fn t_scalar() -> i64 {
+  val a: i32 = 7
+  val b: i64 = a
+  var c: i64 = 0
+  c = a
+  c = 5000000000
+  val u: u8 = 200
+  var w: u64 = u
+  w += 1
+  val f: f32 = 1.5
+  val g: f64 = f
+  var h: f64 = 0.0
+  h = 2
+  val o: i64? = a
+  var o2: i64? = null
+  o2 = a
+  o2 = null
+  o2 = 9
+  val ch: char = 'z'
+  var ch2: char = 'a'
+  ch2 = ch
+  val i: isize = 3
+  val j: i64 = i
+  val k: isize = j
+  assert(b == 7 && c == 5000000000 && w == 201 && g == 1.5 && h == 2.0)
+  assert((o ?? 0) == 7 && (o2 ?? 0) == 9 && ch2 == 'z' && k == 3)
+  assert(widen_ret(-3) == -3 && widen_param(a) == 14)
+  return 1
+}
+
+pub fn t_tuple() -> i64 {
+  val a: (i32, u8) = (1, 2)
+  var t: (i64, u16) = a
+  t.p0 = 5000000000
+  t.p1 = 60000
+  var r: (i64, i64) = tup_ret(3)
+  r.p1 = 6000000000
+  val n: ((i32, u8), i8) = ((1, 2), 3)
+  var m: ((i64, u16), i64) = n
+  m.p0.p0 = 7000000000
+  m.p0.p1 = 65000
+  m.p1 = 8000000000
+  val ot: (i64, i64)? = (a.p0, a.p0)
+  assert(t.p0 == 5000000000 && t.p1 == 60000 && r.p0 == 3 && r.p1 == 6000000000)
+  assert(m.p0.p0 == 7000000000 && m.p0.p1 == 65000 && m.p1 == 8000000000 && a.p0 == 1)
+  assert(ot != null)
+  return 1
+}
+
+pub fn t_struct_enum() -> i64 {
+  val a: i32 = 4
+  val small: (i32, u8) = (1, 1)
+  var s: S = S { a: a, b: 2, c: 3, t: small, o: null }
+  s.a = 5000000000
+  s.b = 2.5
+  s.c = 255
+  s.t.p0 = 9000000000
+  s.t.p1 = 65535
+  s.o = a
+  val e: Ev = Ev.P((small.p0, small.p0))
+  val v: i64 = match e { Ev.P(p) -> { p.p0 + 10 } Ev.N(x) -> { val xx: i64 = x.as<i64>()
+ xx } }
+  val e2: Ev = Ev.N(250)
+  val v2: i64 = match e2 { Ev.P(_) -> { 0 } Ev.N(x) -> { val xx: i64 = x.as<i64>()
+ xx } }
+  assert(s.a == 5000000000 && s.b == 2.5 && s.c == 255 && s.t.p0 == 9000000000 && s.t.p1 == 65535 && (s.o ?? 0) == 4)
+  assert(v == 11 && v2 == 250)
+  return 1
+}
+
+pub fn t_generic_container() -> i64 {
+  val u: u8 = 7
+  val x: u8 = id(u)
+  val y: f32 = id(1.25)
+  val pt: (i64, i64) = pair(1, 2)
+  var v: Vec<i64> = Vec.new()
+  val small: i32 = 5
+  v.push(small)
+  v.push(6000000000)
+  v[0] = 7000000000
+  var vu: Vec<u8> = Vec.new()
+  vu.push(u)
+  vu[0] = 255
+  var arr: [3]u8 = [1, 2, 3]
+  arr[1] = u
+  arr[2] += 250
+  var sum: u64 = 0
+  for it in vu { val q: u64 = it
+ sum = sum + q }
+  for i in 0..arr.len() { val q: u64 = arr[i]
+ sum = sum + q }
+  assert(x == 7 && y == 1.25 && pt.p1 == 2 && v[0] == 7000000000 && v[1] == 6000000000)
+  assert(vu[0] == 255 && arr[1] == 7 && arr[2] == 253 && sum == 255 + 1 + 7 + 253)
+  return 1
+}
+
+pub fn t_closure() -> i64 {
+  var n: u8 = 1
+  val inc = fn[mut n]() -> void { n += 1 }
+  inc()
+  inc()
+  val k: u16 = 40000
+  val cap = fn[k](x: u16) -> u32 { return x + k }
+  val widen = fn(x: i32) -> i64 { return x }
+  val mul = fn(x: f32) -> f32 { return x * 2 }
+  val r: i64 = widen(-5)
+  assert(cap(1) == 40001 && n == 3 && r == -5 && mul(1.5) == 3.0)
+  return 1
+}
+
+pub fn t_builtin_ret() -> i64 {
+  val a: u8 = 250
+  val b: u8? = a.checked_add(10)
+  val c: u8? = a.checked_add(5)
+  val bits: u32 = (1.0).as<f32>().to_bits()
+  val sb: u16 = (0x0102).as<u16>().swap_bytes()
+  val len: isize = "abc".len()
+  val h: u64 = (3).as<i64>().hash()
+  val m: i32 = (-7).as<i32>().wrapping_neg()
+  assert(b == null && (c ?? 0) == 255 && bits == 0x3f800000 && sb == 0x0201 && len == 3 && m == 7)
+  return 1
+}

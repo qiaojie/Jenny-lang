@@ -1,0 +1,74 @@
+// H02 别名与无标签槽边界 · 正例：类型别名、泛型别名、泛型结构体深层字段经同符号拓宽流入后再写，不得假报
+type M = i64
+type P2 = (i64, i64)
+type G<T> = (T, i64)
+type GV<T> = Vec<T>
+pub struct Deep<T> { pub pair: (T, i64), pub v: T }
+pub struct HasAlias { pub m: M, pub g: G<i64> }
+
+pub fn t_alias_scalar() -> i64 {
+  val a: i32 = 3
+  var x: M = a
+  x = 5000000000
+  return if x == 5000000000 { 1 } else { 0 }
+}
+pub fn t_alias_tuple() -> i64 {
+  val a: (i32, i32) = (1, 2)
+  var t: P2 = a
+  t.p0 = 5000000000
+  return if t.p0 == 5000000000 { 1 } else { 0 }
+}
+pub fn t_generic_alias_tuple() -> i64 {
+  val a: i32 = 1
+  var t: G<i64> = (a, 2)
+  t.p0 = 5000000000
+  return if t.p0 == 5000000000 { 1 } else { 0 }
+}
+pub fn t_generic_alias_tuple2() -> i64 {
+  val a: (i32, i32) = (1, 2)
+  var t: G<i64> = a
+  t.p0 = 5000000000
+  return if t.p0 == 5000000000 { 1 } else { 0 }
+}
+pub fn t_generic_alias_vec() -> i64 {
+  val a: i32 = 1
+  var v: GV<i64> = Vec.new()
+  v.push(a)
+  v[0] = 5000000000
+  return if v[0] == 5000000000 { 1 } else { 0 }
+}
+pub fn t_struct_alias_field() -> i64 {
+  val a: i32 = 1
+  val sm: (i32, i32) = (1, 2)
+  var h: HasAlias = HasAlias { m: a, g: sm }
+  h.m = 5000000000
+  h.g.p0 = 6000000000
+  return if h.m == 5000000000 && h.g.p0 == 6000000000 { 1 } else { 0 }
+}
+pub fn t_deep_generic_field() -> i64 {
+  val a: i32 = 1
+  val sm: (i32, i32) = (1, 2)
+  var d: Deep<i64> = Deep<i64> { pair: sm, v: a }
+  d.pair.p0 = 5000000000
+  d.pair.p1 = 6000000000
+  d.v = 7000000000
+  return if d.pair.p0 == 5000000000 && d.v == 7000000000 { 1 } else { 0 }
+}
+pub fn t_untagged_param_widen() -> i64 {
+  val a: (i32, i32) = (1, 2)
+  return take_g(a)
+}
+fn take_g(t: G<i64>) -> i64 {
+  var u: G<i64> = t
+  u.p0 = 5000000000
+  return if u.p0 == 5000000000 { 1 } else { 0 }
+}
+pub fn t_ret_generic_alias() -> i64 {
+  var t: G<i64> = mk_g()
+  t.p0 = 5000000000
+  return if t.p0 == 5000000000 { 1 } else { 0 }
+}
+fn mk_g() -> G<i64> {
+  val a: (i32, i32) = (1, 2)
+  return a
+}

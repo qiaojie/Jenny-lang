@@ -1,0 +1,8 @@
+fn f() -> (u8, u8) {
+  val t: (i64, i64) = (1, 2)
+  return t
+}
+pub fn main() -> i64 {
+  val r: (u8, u8) = f()
+  return 1
+}

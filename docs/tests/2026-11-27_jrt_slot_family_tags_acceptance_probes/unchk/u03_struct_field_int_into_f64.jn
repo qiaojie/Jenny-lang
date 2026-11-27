@@ -1,0 +1,7 @@
+pub struct S { pub f: f64 }
+pub fn main() -> i64 {
+  val n: i64 = 3
+  var s: S = S { f: 1.0 }
+  s.f = n
+  return 1
+}

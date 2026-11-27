@@ -1,0 +1,30 @@
+// H06 设计卡 §0.4.3 第 3 类“深层含参字段”（不核对位）：整体重赋值经同符号拓宽的元组后再写分量，不得假报
+pub struct Deep<T> { pub pair: (T, i64), pub v: T }
+pub struct Wrap<T> { pub inner: (T, (T, i64)) }
+pub fn t_deep_reassign() -> i64 {
+  val a: i32 = 1
+  val sm: (i32, i32) = (1, 2)
+  var d: Deep<i64> = Deep<i64> { pair: sm, v: a }
+  val sm2: (i32, i32) = (3, 4)
+  d.pair = sm2
+  d.pair.p0 = 5000000000
+  return if d.pair.p0 == 5000000000 && d.pair.p1 == 4 { 1 } else { 0 }
+}
+pub fn t_nested_reassign() -> i64 {
+  val sm: (i32, (i32, i32)) = (1, (2, 3))
+  var w: Wrap<i64> = Wrap<i64> { inner: sm }
+  val sm2: (i32, i32) = (5, 6)
+  w.inner.p1 = sm2
+  w.inner.p1.p0 = 5000000000
+  return if w.inner.p1.p0 == 5000000000 { 1 } else { 0 }
+}
+pub fn t_vec_tuple_generic() -> i64 {
+  val sm: (i32, i32) = (1, 2)
+  var v: Vec<(i64, i64)> = Vec.new()
+  v.push(sm)
+  v[0].p0 = 5000000000
+  val sm2: (i32, i32) = (3, 4)
+  v[0] = sm2
+  v[0].p1 = 6000000000
+  return if v[0].p0 == 3 && v[0].p1 == 6000000000 { 1 } else { 0 }
+}
