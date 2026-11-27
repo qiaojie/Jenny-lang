@@ -240,3 +240,18 @@ fn bad(k: i64) -> i64 {
 - **选择：** A（（推荐）确认两条为 origin/develop 既有缺陷，另登台账分单修复，直接放行本单进入独立验收）；动作：resume（→ ACCEPTING）
 - **拍板人与时间：** human，2026-11-27 12:15:25 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q2.md`
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-11-27
+- **验收对象：** `77716d88`（merge-base `ec2eff7e`）；报告 [`2026-11-27_g41_literal_natural_type_acceptance_rework.md`](../tests/2026-11-27_g41_literal_natural_type_acceptance_rework.md)
+- **合格部分：** 门禁全绿（`regress --full --with-cli` 41 / 41、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `311762009` 健全性缺陷 0 / 0）；唯一入口 `resolveExprType`、`D288`、`D295` 的修法判为根本；Q1 选 A 已落实；五个维度的留出探针 H01–H05 全部符合期望；撤回变异 A、B、D 转红。
+- **Q2 落实：** 两处基线既有缺陷已由验收线登记为 `D304`、`D305`（开放），不计入本单；返工时**不要重复登记**。
+- **必改清单：**
+  1. **F1（本单引入，顺序相关定型）：** 整数字面量与浮点字面量都无约束时，比较（`1 < 2.5` 报 `E0313`，`2.5 > 1` 接受）、算术（`1 * 2.5` 与 `2.5 * 1`、`(1 + 2) * 2.5` 与 `2.5 * (1 + 2)`）、泛型实参（`id2(1, 2.5)` 与 `id2(2.5, 1)`）、泛型构造字段（`P { a: 1, b: 2.5 }` 与反序）的结论随顺序变化，违反 core/01 §1.1 第 2 条末款。四处都要改为收集候选后统一求解，并按 core/01 §1.1 第 2、4 条与已有的 `if` 合流 / 数组路径对齐（浮点族取 `f64`）；若认为规范未定此口径，返回 `NEED_HUMAN`，不要自行择一。
+  2. 把留出探针 `H06_mixed_int_float_order/` 的 6 对写法改写为成对语料（`jrt` 真跑并断言值）。
+  3. **F2（漏测）：** 把 `H07_generic_partial_tuple_order.jn`（`eqq((2, 3), (1, x))` 与 `eqq((1, x), (2, 3))`）改写为成对正例，确认撤回 `instantiateSig` 第 3b 步的 `argLitOnly` 分轮后会转红。
+  4. 重跑 `regress`、`--catalog`、`preflight`，在任务日志补 F1 / F2 的修法性质与撤回变异结果。

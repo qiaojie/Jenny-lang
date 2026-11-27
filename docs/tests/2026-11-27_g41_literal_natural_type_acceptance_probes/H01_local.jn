@@ -1,0 +1,52 @@
+// H01 第 1 维：本作用域直接声明。全无约束字面量取自然型、对侧定向、壳合流与顺序无关；good() 断言可区分对错的值
+fn mx<T: Ord>(a: T, b: T) -> T {
+  if a < b { return b }
+  return a
+}
+fn pick<T>(c: bool, a: T, b: T) -> T {
+  if c { return a }
+  return b
+}
+
+fn good() -> i64 {
+  // 标量 / 元组 / 数组 / 嵌套比较
+  assert(1 < 2)
+  assert(!(2 < 1))
+  assert((1, 2) < (1, 3))
+  assert([1, 2] == [1, 2])
+  assert([(1, 2), (3, 4)] != [(1, 2), (3, 5)])
+  assert(([1, 2], (3, 4)) == ([1, 2], (3, 4)))
+  // 自然型 i64：超过 i32 范围的算术不溢出
+  assert(2147483647 + 1 == 2147483648)
+  assert(mx(2147483647, 1) + 1 == 2147483648)
+  assert(pick(false, 1, 4294967296) == 4294967296)
+  // for / match / 区间
+  var s: i64 = 0
+  for x in [10, 20, 30] { s = s + x }
+  for i in 0..4 { s = s + i }
+  for j in 1..=3 { s = s + j }
+  match (1, 2) {
+    (1, y) -> { s = s + y * 100 }
+    _ -> { s = s - 1 }
+  }
+  // 下标目标
+  s = s + [5, 6, 7][2] * 1000
+  assert(s == 7272)
+  return s
+}
+
+// 对侧定向：u8 对侧，字面量取 u8（不越界）
+fn peer_u8(a: [2]u8, t: (u8, i16)) -> bool {
+  return a == [1, 255] && t == (255, -300) && [(1, 2)] != [(t.p0, t.p1)]
+}
+
+// 顺序无关：[x, 1] 与 [1, x] 都取 i32，加 i32::MAX 一样溢出（Q1 选 A）
+fn ord_a(x: i32) -> bool { return ([1, x][0] + 2147483647) > 0 }
+fn ord_b(x: i32) -> bool { return ([x, 1][1] + 2147483647) > 0 }
+fn ord_c(c: bool, x: i32) -> bool { return ((if c { 1 } else { x }) + 2147483647) > 0 }
+fn ord_d(c: bool, x: i32) -> bool { return ((if c { x } else { 1 }) + 2147483647) > 0 }
+fn drv_a() -> bool { return ord_a(i32 { 5 }) }
+fn drv_b() -> bool { return ord_b(i32 { 5 }) }
+fn drv_c() -> bool { return ord_c(true, i32 { 5 }) }
+fn drv_d() -> bool { return ord_d(false, i32 { 5 }) }
+fn drv_peer() -> bool { return peer_u8([1, 255], (255, -300)) }

@@ -94,6 +94,8 @@
 | [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 已验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
 | [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 开放 | 随 S2.4 放开门禁同批修 |
 | [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 开放 | 待排期（先定口径：改规范写明签名一致并定码，或改编译器逐候选判定） |
+| [**D304**](#d304) | `arena(mut) []T` 等 `arena` 守卫值经视图重绑定（`val v: []i64 = m`）复制时 `Runtime.copy` 直接共享同一 `ArenaGuardV`，内层块退出提前析构，外层再析构报 `DOUBLE_DROP` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | compiler/runtime/jrt.ts `Runtime.copy`（`arena_rt.ts` 守卫值） | 🔴 Major | 开放 | 待排期 |
+| [**D305**](#d305) | 被调为非标识符、非字段的函数值表达式（`a[0]()`、`mk()()`）时 `check` 跳过实参个数校验，少传实参零诊断，`jrt` 报 `READ_UNINIT` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | decl_check/call_sig.ts `userCallee`（`E0346` 校验入口） | 🔴 Major | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -1237,6 +1239,33 @@
 - **修法 / 关闭条件**：先请用户定口径，二选一：① 改规范，写明类型集候选同名方法签名（形参类型、三态、`self` 模态）须一致，并指定诊断码（现实现用 `E0345`），把 H07f / H07e 转成规范反例；② 改编译器，按条文在调用点逐候选检查实参（类型与所有权），只在影响所有权的位置（`self` 模态、形参三态）要求一致，H07f 转成正例。无论哪种，补对应语料
 - **状态轨迹**：
   - 开放（🟡 Minor；本单 `D296` 扩单修复引入的保守误拒，2026-11-27 用户 `Q5` 选 A：登记后留后续单）
+
+
+### D304
+
+> **`arena` 守卫值经视图重绑定复制后被提前析构，函数退出时二次析构（`DOUBLE_DROP`）**
+
+- **来源**：`T-20261126-g41-literal-natural-type` 主控 fuzz 种子 `311762008`（种子语料 `E0325/E0325-P2.jn`，变异“分支内新绑定（只在分支内用）”）；实施线定位与用户决策 [`Q2`](../orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q2.md) 选 A（另登台账分单修复）；独立验收复现见报告 [`2026-11-27_g41_literal_natural_type_acceptance_rework.md`](../tests/2026-11-27_g41_literal_natural_type_acceptance_rework.md) 与探针 [`H08_d304_arena_guard_rebind.jn`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H08_d304_arena_guard_rebind.jn)
+- **归属**：参考执行运行时（`compiler/runtime/jrt.ts` `Runtime.copy` 未处理守卫值；守卫由 `compiler/runtime/arena_rt.ts` 构造）
+- **运行违例**：是（内存健全性：`[DOUBLE_DROP] guard（arena_slice_mut）被重复析构`）
+- **现象**：`fn good(s: arena(mut) []i64) -> void ! ArenaError` 中 `val m: []i64 = s.get_mut()?`，再在 `if true { val v: []i64 = m }` 内重绑定视图，之后 `bump(mut m[0])`。检查器零诊断接受（next/04 §4.1 / §4.2 允许派生重绑定）；`jrt` 执行时 `Runtime.copy` 对守卫值落入默认分支直接返回同一对象，内层块退出时析构守卫并释放写借用登记，函数退出析构 `m` 时对同一资源二次释放。同一机制可能波及 `arena_slice_read` / `arena_str` / `arena_obj` 守卫
+- **复现**：探针 `H08_d304_arena_guard_rebind.jn`，`node compiler/src/jenny.ts run <探针> --fn good`；2026-11-27 验收线在本单待验提交与 merge-base `ec2eff7e` 基线副本上实测结果相同（`check` 通过，`run` 报 `DOUBLE_DROP`）
+- **修法 / 关闭条件**：`Runtime.copy` 对守卫值按“派生视图不拥有守卫”语义处理（复制出的视图只借用、不析构，或引用计数），补成对语料（重绑定视图在内层块 / 外层使用各一）并 `jrt` 真跑断言无违例；与 G-41 根因无关
+- **状态轨迹**：
+  - 开放（🔴 Major；基线既有、与 `G-41` 根因独立，2026-11-27 用户决策 `Q2` 选 A：另登台账分单修复，验收线登记）
+
+### D305
+
+> **函数值表达式被调（`a[0]()`、`mk()()`）时跳过实参个数校验，少传实参零诊断，运行期读未初始化槽**
+
+- **来源**：`T-20261126-g41-literal-natural-type` 主控 fuzz 种子 `311762008`（种子语料 `E0201/E0201-N72.jn`，变异“删除实参”）；实施线定位与用户决策 [`Q2`](../orchestrator/batches/B-20261126-wave1-tail/decisions/T-20261126-g41-literal-natural-type_Q2.md) 选 A（另登台账分单修复）；独立验收复现见报告 [`2026-11-27_g41_literal_natural_type_acceptance_rework.md`](../tests/2026-11-27_g41_literal_natural_type_acceptance_rework.md) 与探针 [`H09_d305_fnvalue_call_arity.jn`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H09_d305_fnvalue_call_arity.jn)
+- **归属**：编译器（`verify/decl_check/call_sig.ts` `userCallee` 对非 `IdentExpr` / 非 `FieldExpr` 被调一律返回 false，致 `check.ts` 的 `E0346` 实参个数校验被跳过；`sigOf` 已能为任意 `TypeFn` 被调给出签名）
+- **运行违例**：是（内存健全性：`[READ_UNINIT] 槽 x 未初始化`）
+- **现象**：`val a: [1]heap fn(i64) -> i64 = [new heap fn[copy k](x: i64) -> i64 { return x + k }]` 后 `return a[0]()`（少传 1 个实参），检查器零诊断，`jrt` 执行时形参槽未初始化
+- **复现**：探针 `H09_d305_fnvalue_call_arity.jn`，`node compiler/src/jenny.ts run <探针> --fn bad`；2026-11-27 验收线在本单待验提交与 merge-base `ec2eff7e` 基线副本上实测结果相同（`check` 通过，`run` 报 `READ_UNINIT`）
+- **修法 / 关闭条件**：被调表达式静态类型为 `TypeFn`（含下标、调用结果、括号表达式等）时一律走 `E0346` 实参个数与类型校验；补反例语料（`a[0]()`、`mk()()` 少传 / 多传实参报 `E0346`）与正例；与 G-41 根因无关
+- **状态轨迹**：
+  - 开放（🔴 Major；基线既有、与 `G-41` 根因独立，2026-11-27 用户决策 `Q2` 选 A：另登台账分单修复，验收线登记）
 
 ## 临时措施
 

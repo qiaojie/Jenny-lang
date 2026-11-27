@@ -1,0 +1,6 @@
+// H05n 第 5 维反例：invariant 里的对侧越界报 E0313；闭包体内 null == null 报 E0312
+module case
+pub fn n1() -> bool {
+  val f: fn() -> bool = fn[]() -> bool { return null == null }
+  return f()
+}

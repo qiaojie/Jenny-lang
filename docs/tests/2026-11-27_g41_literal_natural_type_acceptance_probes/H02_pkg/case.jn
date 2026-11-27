@@ -1,0 +1,45 @@
+// H02 第 2 维（成员导入 + 类型别名）与 H03 第 3 维（模块限定路径）
+module case
+import lib
+import lib.{mx, eqq, Cell, LIM8, Small}
+
+type Pr = (u8, i8)
+
+// 第 2 维：成员导入的泛型函数，全字面量实参取自然型 i64
+fn imp_nat() -> bool {
+  assert(mx(2147483647, 1) + 1 == 2147483648)
+  assert(eqq((1, 2), (1, 2)))
+  assert(eqq([(1, 2)], [(1, 2)]))
+  return true
+}
+// 第 2 维：成员导入 + 已定型实参，顺序无关取 u8（溢出）
+fn imp_ord_a(x: u8) -> u8 { return mx(1, x) + 255 }
+fn imp_ord_b(x: u8) -> u8 { return mx(x, 1) + 255 }
+fn drv_imp_a() -> u8 { return imp_ord_a(u8 { 3 }) }
+fn drv_imp_b() -> u8 { return imp_ord_b(u8 { 3 }) }
+// 第 2 维：类型别名对侧定向
+fn alias_peer(p: Pr, s: Small) -> bool { return p == (255, -128) && s < (1, 127) }
+fn drv_alias() -> bool { return alias_peer((255, -128), (0, 0)) }
+// 第 2 维：导入常量作对侧
+fn const_peer() -> bool { return LIM8 < 255 && [LIM8, 1] == [200, 1] }
+
+// 第 3 维：模块限定调用
+fn qual_nat() -> bool {
+  assert(lib.mx(4294967296, 1) == 4294967296)
+  assert(lib.eqq([1, 2], [1, 2]))
+  return true
+}
+fn qual_ord(x: u8) -> u8 { return lib.mx(1, x) + 255 }
+fn drv_qual() -> u8 { return qual_ord(u8 { 3 }) }
+// 第 3 维：模块限定泛型类型的关联函数 + 方法
+fn qual_method() -> bool {
+  val c: lib.Cell<i64> = lib.Cell.mk(i64 { 3 })
+  assert(c.big(9) == 9)
+  val d: Cell<u8> = Cell.mk(u8 { 250 })
+  assert(d.big(1) == 250)
+  return true
+}
+fn qual_method_ovf(d: Cell<u8>) -> u8 { return d.big(1) + 10 }
+fn drv_qual_m() -> u8 { return qual_method_ovf(Cell.mk(u8 { 250 })) }
+// 第 3 维：模块限定常量作对侧（只 check：jrt 不支持 a.K，既有 D292 / D294）
+fn qual_const() -> bool { return lib.LIM8 == 200 && (lib.LIM8, 1) < (255, 0) }

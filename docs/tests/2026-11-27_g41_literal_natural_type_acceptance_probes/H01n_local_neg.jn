@@ -1,0 +1,7 @@
+// H01n 第 1 维反例：每个函数单独一条诊断（期望见 run_probes.sh）
+fn n1(a: [2]u8) -> bool { return a == [1, 256] }
+fn n2() -> bool { return null == null }
+fn n3() -> bool { return [] == [] }
+fn n4() -> bool { return ([null], 1) == ([null], 1) }
+fn n5() -> bool { return (1.0, 2.0) == (1.0, 2.0) }
+fn n6(t: (u8, i8)) -> bool { return t < (1, 128) }

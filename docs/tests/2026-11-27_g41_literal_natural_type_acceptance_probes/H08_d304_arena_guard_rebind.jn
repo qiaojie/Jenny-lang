@@ -1,0 +1,10 @@
+// H08（Q2 既有缺陷 D304 复现，基线同样）：arena(mut) []T 守卫经视图重绑定复制后被内层块提前析构，函数退出二次析构 → DOUBLE_DROP。期望修复后 run 为 pass
+fn bump(mut x: i64) -> void {}
+
+fn good(s: arena(mut) []i64) -> void ! ArenaError {
+    val m: []i64 = s.get_mut()?
+    if true {
+        val __bv822431: []i64 = m
+    }
+    bump(mut m[0])
+}

@@ -1,0 +1,59 @@
+// H04 第 4 维：同名异源与局部遮蔽，成对同构（遮蔽版 *_s 与改名版 *_r 结论必须一致）
+fn mx<T: Ord>(a: T, b: T) -> T {
+  if a < b { return b }
+  return a
+}
+fn my<U: Ord>(a: U, b: U) -> U {
+  if a < b { return b }
+  return a
+}
+
+// 内层块遮蔽形参：内层 x 是 u8，字面量按 u8 定型 → 溢出
+fn blk_s(x: i64) -> u8 {
+  if true {
+    val x: u8 = 3
+    return mx(1, x) + 255
+  }
+  return 0
+}
+fn blk_r(x: i64) -> u8 {
+  if true {
+    val y: u8 = 3
+    return mx(1, y) + 255
+  }
+  return 0
+}
+fn drv_blk_s() -> u8 { return blk_s(7) }
+fn drv_blk_r() -> u8 { return blk_r(7) }
+
+// 泛型形参改名：T / U 结论一致（全字面量取 i64，不溢出）
+fn gp_s() -> bool { return mx(2147483647, 1) + 1 == 2147483648 }
+fn gp_r() -> bool { return my(2147483647, 1) + 1 == 2147483648 }
+
+// match 臂绑定遮蔽外层 u8 形参：臂内 x 取被匹配值自然型 i64
+fn arm_s(x: u8) -> bool {
+  match (4294967296, 2) {
+    (x, _) -> { return x + 1 == 4294967297 }
+  }
+}
+fn arm_r(w: u8) -> bool {
+  match (4294967296, 2) {
+    (x, _) -> { return x + 1 == 4294967297 }
+  }
+}
+fn drv_arm_s() -> bool { return arm_s(1) }
+fn drv_arm_r() -> bool { return arm_r(1) }
+
+// for 变量遮蔽外层 u8：for 源是全字面量数组 → i64
+fn for_s(x: u8) -> i64 {
+  var s: i64 = 0
+  for x in [2147483647, 2147483647] { s = s + x }
+  return s
+}
+fn for_r(w: u8) -> i64 {
+  var s: i64 = 0
+  for v in [2147483647, 2147483647] { s = s + v }
+  return s
+}
+fn drv_for_s() -> bool { return for_s(1) == 4294967294 }
+fn drv_for_r() -> bool { return for_r(1) == 4294967294 }

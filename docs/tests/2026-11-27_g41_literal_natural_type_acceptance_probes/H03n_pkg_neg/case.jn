@@ -1,0 +1,11 @@
+// H03n 第 2/3 维反例：每个函数一条诊断
+module case
+import lib
+import lib.{eqq, Small}
+type Pr = (u8, i8)
+fn n1(p: Pr) -> bool { return p == (256, 0) }
+fn n2(s: Small) -> bool { return s < (0, 128) }
+fn n3(s: lib.Small) -> bool { return s == (-1, 0) }
+fn n4() -> bool { return lib.eqq(null, null) }
+fn n5() -> bool { return eqq([], []) }
+fn n6() -> bool { return lib.LIM8 == 256 }

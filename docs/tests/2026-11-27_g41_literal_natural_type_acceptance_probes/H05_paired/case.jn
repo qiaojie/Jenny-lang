@@ -1,0 +1,34 @@
+// H05 第 5 维：.jni 蓝图 + .jn 配对边界（impl 方法、invariant、闭包体、泛型约束）
+module case
+
+impl Win {
+  pub fn span<T: Ord>(self, a: T, b: T) -> T {
+    if a < b { return b }
+    return a
+  }
+  pub fn widen(self, d: u8) -> u8 { return self.hi - self.lo + d }
+}
+pub fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+
+pub fn good() -> bool {
+  val w: Win = Win { lo: 1, hi: 200 }
+  // 配对方法：全字面量实参取 i64
+  assert(w.span(2147483647, 1) + 1 == 2147483648)
+  assert(eqq([(1, 2)], [(1, 2)]))
+  // 闭包体内的字面量定型
+  val f: fn() -> bool = fn[]() -> bool { return (1, 2) < (1, 3) && [1, 2] != [2, 1] }
+  assert(f())
+  val g: fn(u8) -> bool = fn[](z: u8) -> bool { return [z, 1] == [255, 1] }
+  assert(g(255))
+  return w.widen(5) == 204
+}
+// 配对方法：已定型实参顺序无关取 u8（溢出）
+pub fn ovf_m(x: u8) -> u8 {
+  val w: Win = Win { lo: 1, hi: 2 }
+  return w.span(1, x) + 255
+}
+// 闭包体：if 合流取 u8（溢出）
+pub fn ovf_clo(x: u8) -> u8 {
+  val h: fn(u8) -> u8 = fn[](z: u8) -> u8 { return (if true { 1 } else { z }) + 255 }
+  return h(x)
+}

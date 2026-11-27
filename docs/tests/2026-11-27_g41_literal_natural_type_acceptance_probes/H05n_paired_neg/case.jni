@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub struct Win {
+  pub lo: u8
+  invariant (self.lo, 0) < (256, 1)
+}
+pub fn n1() -> bool
+```

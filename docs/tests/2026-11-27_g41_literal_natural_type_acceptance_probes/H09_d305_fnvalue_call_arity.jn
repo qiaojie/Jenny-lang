@@ -1,0 +1,11 @@
+// H09（Q2 既有缺陷 D305 复现，基线同样）：被调为下标表达式的函数值 a[0]() 少传实参，check 未报 E0346 → jrt READ_UNINIT。期望修复后 check 报 E0346
+fn eat(own a: [1]heap fn(i64) -> i64) -> i64 {
+    return 1
+}
+
+fn bad(k: i64) -> i64 {
+    val a: [1]heap fn(i64) -> i64 = [new heap fn[copy k](x: i64) -> i64 {
+        return x + k
+    }]
+    return a[0]()
+}

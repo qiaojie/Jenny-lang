@@ -1,0 +1,7 @@
+// H07 撤回变异 C 的漏测锁：泛型实参自然型兜底阶段，局部含约束的容器实参 `(1, x)` 须优先于纯字面量实参 `(2, 3)`，两序结论一致
+// 期望：两函数均零诊断，T = (i64, u8)；drv_* 运行 pass。撤回 operators.ts instantiateSig 3b 的 argLitOnly 分轮后 tup_l 报 E0345，而全部 41 项门禁仍绿
+fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn tup_l(x: u8) -> bool { return eqq((2, 3), (1, x)) }
+fn tup_r(x: u8) -> bool { return eqq((1, x), (2, 3)) }
+fn drv_l() -> bool { return !tup_l(u8 { 3 }) }
+fn drv_r() -> bool { return !tup_r(u8 { 3 }) }

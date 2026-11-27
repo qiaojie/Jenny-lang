@@ -1,0 +1,17 @@
+```jenny_decl
+module case
+
+pub struct Win {
+  pub lo: u8
+  pub hi: u8
+  invariant (self.lo, 0) < (self.hi, 1)
+}
+impl Win {
+  pub fn span<T: Ord>(self, a: T, b: T) -> T
+  pub fn widen(self, d: u8) -> u8
+}
+pub fn eqq<T: Eq>(a: T, b: T) -> bool
+pub fn good() -> bool
+pub fn ovf_m(x: u8) -> u8
+pub fn ovf_clo(x: u8) -> u8
+```

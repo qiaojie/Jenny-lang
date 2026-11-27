@@ -1,0 +1,19 @@
+module lib.g
+
+pub const LIM8: u8 = 200
+pub type Small = (u8, i8)
+
+pub fn mx<T: Ord>(a: T, b: T) -> T {
+  if a < b { return b }
+  return a
+}
+pub fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+
+pub struct Cell<T> { pub v: T }
+impl<T: Ord> Cell<T> {
+  pub fn big(self, a: T) -> T {
+    if self.v < a { return a }
+    return self.v
+  }
+  pub fn mk(v: T) -> Cell<T> { return Cell { v: v } }
+}
