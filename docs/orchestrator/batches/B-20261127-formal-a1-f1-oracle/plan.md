@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
+| T-20261127-formal-a1-f1-oracle | df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261127-formal-a1-f1-oracle | [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [流水](runs/T-20261127-formal-a1-f1-oracle.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261127-formal-a1-f1-oracle | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2 把 arena ViewS 的分诊交给实施方，在“Predicates 对 | 低 | 已处理 | [issues/T-20261127-formal-a1-f1-oracle.md](issues/T-20261127-formal-a1-f1-oracle.md) | — |
+| P02 | T-20261127-formal-a1-f1-oracle | 第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi：A1 第 0 步要对 Predicat | 中 | 待处理 | [issues/T-20261127-formal-a1-f1-oracle.md](issues/T-20261127-formal-a1-f1-oracle.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261127-formal-a1-f1-oracle | 规范裁定：第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi | 待拍板 | — | [decisions/T-20261127-formal-a1-f1-oracle_Q1.md](decisions/T-20261127-formal-a1-f1-oracle_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -66,6 +67,12 @@
 - **做了什么**：第 0 步已完成形式化基线复核与完整方案设计，尚未写实现代码。对照现行规范和编译器实测后，查出形式化模型里有 6 处既有偏差（包括 void 可存 Arena、部分复合类型所有权分类、可空堆多态误拒、双重可空无依据报错、含视图结构体进 Arena 的报错码分歧，以及泛型实例化后的统一报错码漏收口），都已明确归入本单实施阶段在 Lean 模型侧一并修齐，不动编译器源码。对于含视图结构体进 Arena 的重点分歧，对照专卷、诊断注册表与已验收实现确认应统一报 E0327，没有规范悬案需要停单。下一步进入第 0 步核对，通过后即可按设计卡落地分极性定理、冻结向量与 E42 门禁。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m27s · 测试耗时 0s · Token 567.5k（in 484.9k / out 82.6k / think 47.4k / cache 8.12M） · 1 轮
 - **相关产出**：提交 `3749b5a1` · [docs/log/tasks/T-20261127-formal-a1-f1-oracle.md](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-11-28 01:08:36 +09:00）
+
+- **做了什么**：实施方这一步只交了方案，还没写代码。方案整体是对的：要改的文件都列全了，没有另起一套平行的规则表，失败关闭的防线也齐全。问题出在交接单点名要分诊的那一项：结构体里含视图字段时（如 struct ViewS { s: str }），写成 arena ViewS 应报哪个错误码，现行规范两处说法不一致。语法卷的构造器矩阵有两处写 E0203，arena 专卷和诊断登记表写 E0327。实施方把语法卷这边当成一句漏改的旧措辞，自己选了 E0327。我复查发现语法卷其实有两处，而且泛型别名代入同一个类型时编译器报 E0305，走的是“视图”分支，可见两种读法都说得通。按铁律，规范之间打架要请您拍板，所以先停在这里。我建议按专卷和编译器现状定为 E0327，并登记一条规范措辞待清理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m42s · 测试耗时 0s · Token 1.63M（in 38 / out 24.3k / think 15.0k / cache 1.49M） · $1.71 · 21 轮
+- **相关产出**：[docs/handoff/T-20261127-formal-a1-f1-oracle.md](../../../handoff/T-20261127-formal-a1-f1-oracle.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -73,9 +80,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-a1-f1-oracle · df987bba 基线复核 + F1 分极性三态定理 + f1_predicates.json 导出 + E42 预言机门禁（A1）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 15m27s（Agent 15m27s + 测试 0s）
-- **累计 Token 与费用**：agy 567.5k
+- **结论**：当前等待你拍板（规范裁定：第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi）。
+- **总耗时拆解**：总 20m8s（Agent 20m8s + 测试 0s）
+- **累计 Token 与费用**：agy 567.5k · claude 1.63M ($1.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-a1-f1-oracle.md) · [交接单](../../../handoff/T-20261127-formal-a1-f1-oracle.md) · [详细流水](runs/T-20261127-formal-a1-f1-oracle.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §2 把 arena ViewS 的分诊交给实施方，在“Predicates 对齐、编译器差异登记、NEED_HUMAN”三者中任选一个；但 MEMORY.md §2 第 31 行同时写了“专卷 > 总纲卷”和“规范之间矛盾登记后请用户裁定”，没说哪条优先，next/00 算不算“总纲卷”也没有定义，于是实施方自己按优先级择一。验收线按 AGENTS.md 铁律 1 从严，改发 NEED_HUMAN。
 <!-- ORCH:END:human_summary -->
