@@ -83,3 +83,17 @@
 
 1. 全部改动提交到 `orch/T-20261127-s2-4-prep-cleanup`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261127-s2-4-prep-cleanup` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-27）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【登记口径不一致】用 node tools/ledger_seq.ts alloc 领号登记一条“规范与编译器 / 语料口径不一致”。内容：next/05 §5.3 非树宿主里的“句柄载荷（new handle T 的 T）”，现行编译器只拦构造点；具体类型位置 handle / handle(own) 装 TreeOnly（如 struct H2 { h: handle(own) G }、fn f(x: handle G)）零诊断，语料 E0106-N63、E0227-N35～N37 依赖这一点；本单按 P-33 与交接单对实例化后的 H<G>（r12）报 E0335，两边不一致。vNext 下具体结构体字段 ThreadLocal<handle S> 零诊断、本单实例化后报 E0713，同样不一致，一并写进这条。写明待用户裁定“类型位置还是只管构造点”；本单不改具体类型行为，写进“需留意事项（告知）”。
+- 【sizeof / alignof 判据收窄】POST_INST_EXPR_RULES 的 row_type_query 里，sizeof / alignof 分支的判据须逐字对齐 next/01 §2.2 第 1 条与 next/08 E0340 的封闭列表（void / never / 裸 dyn Trait / mut dyn Trait），不得用“evalLayout === null”作判据，以免扩大报错范围。另外，next/01 §4.1 第 4 条的两阶段名单只点名了 typeid；如果认为 sizeof / alignof 实例化后需要更宽的拦截，停下发 NEED_HUMAN。两类各补一个正例与一个反例探针。
+- 【深度上限要失败关闭】PostInstState 深度上限 16 与 visited 判重触顶时，不得静默当作通过；在设计卡写明触顶行为。补多态递归探针（如 fn f<T>(own x: T) 体内调 f<W<T>>）与自引用泛型结构体探针（struct List<T> { next: heap? List<T> }），实测不崩溃、不死循环。若确实会触顶，记进日志并登记台账作为已知漏报；不得自造新诊断码。
+- 【补跨模块格】FC-2 声称按 DeclKey 跨模块 / 配对 .jni 查表，但矩阵 A 没有对应格。补这几格：泛型结构体 / 泛型函数定义在另一模块（包目录），以及配对 .jni 声明，在导入模块里实例化，覆盖 T? ← handle S 与函数体局部绑定。并写明被调泛型函数只有 .jni、没有实现体时，函数体复查怎么处理：按已知缺口登记，不得默认宣称已覆盖。
+- 【补齐正交矩阵】按交接单 §2 第 3 项一格一个文件补齐：嵌套引用构造器 heap heap 这一行 × 函数体局部绑定 / new 结果 / 闭包体 / impl 方法体 / 泛型别名 / 经另一泛型函数转手；TreeOnly 进 handle × 闭包体 / impl 方法体 / 别名；arena 族与 gc(weak) 外层 ? × 函数体与别名；设计卡遍历清单列了但矩阵没有格的位置（CastExpr 的 as 目标、PatternVariant 类型路径、typeid 在闭包体内）。每格记“起点漏报 / 正确报错 / 误报”。
+- 【工具残留与守卫】compiler/tools/decl_split_manifest.ts（第 148、466 行）与 compiler/tools/decl_split.ts（第 425 行）还引用要删除的 nestedRefAfterSubst / fnTypeidParams，要纳入触点表并作统一处理（同步删除，或明确标注为历史 codemod 清单），保证 npm run typecheck 通过。新建的 post_inst.ts 读取类型形参约束必须经 expandTypeParamConstraints（E40 bound_entry_guard），不得有模块级可变状态（E37）。同步更新 context.ts 文件头的叶字段计数注释。
+- 【影响面口径】E0305 / E0340 的检查从 operators.ts instantiateSig、check.ts 移到结算阶段的唯一入口后，现有 E0305-N*、E0340-N* 语料的报错位置或顺序可能变化。要确认 regress --catalog 一致，impact_scan 出现位置变化的逐条说明。顺手修正设计卡两处笔误：“3 件 a8_body_*”实为 a8_body_only / a8_body_opt / a8_boxed；FC-9 写的 isFnFieldCallee 与 §0.3 写的 fnCalleeType 名字不一致。
+- 【D289 落点】fnCalleeType 分流必须放在 FieldExpr 分支里所有方法分派之前，包括 Arena 内建方法分派与 HANDLE_OBSERVERS 分支；否则要说明为什么不会撞上。补一个探针：结构体的 fn 类型字段与内建方法同名（如字段名 len / get），确认走字段闭包调用而不是方法分派。
+- 【fuzz 种子登记】手工新建本批次 docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json 时按 tools/orchestrator/store.ts 的登记表 schema 写，并对全局 docs/tests/fuzz_seeds.json 的 historical_used_seeds 与 allocations 去重。核对时 228163000 未被占用，可以使用。
