@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261126-d287-d164-call-moved-tuple-cmp | 修复 D287（drop 或移交 heap fn 闭包后再调用漏报 E0201，健全性 Major）+ D164（字面量元组作比较操作数：== 检查器崩溃、< 误报 E0345） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261126-d287-d164-call-moved-tuple-cmp | [交接单](../../../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md) · [流水](runs/T-20261126-d287-d164-call-moved-tuple-cmp.md) |
 | T-20261126-p29-tuple-step1 | P-29 第一步：元组声明 Tuple<...T>、分量访问 t.pN、元组模式、E0116/E0117、() 报错、去掉 8 元上限；val 解构所有权修复（关 D134、D153、D165+D276、D167、G-33，T12 转正，D147 val 解构部分） | T-20261126-d287-d164-call-moved-tuple-cmp | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261126-p29-tuple-step1 | [交接单](../../../handoff/T-20261126-p29-tuple-step1.md) · [流水](runs/T-20261126-p29-tuple-step1.md) |
-| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
+| T-20261126-g41-literal-natural-type | G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295） | T-20261126-p29-tuple-step1 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261126-g41-literal-natural-type | [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [流水](runs/T-20261126-g41-literal-natural-type.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -35,7 +35,7 @@
 | P10 | T-20261126-p29-tuple-step1 | impact_scan 出现预测清单之外的变化：preflight 退出码 2：全仓 impact_scan 里出现了第 0 步 impact-predict  | 中 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 | P11 | T-20261126-p29-tuple-step1 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求做撤回变异时复制 worktree 并排除 docs/，但 spec_corp | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
 | P12 | T-20261126-p29-tuple-step1 | P-29 第一步核对合格：撤回变异 4 刀全部转红，40 个留出探针全部按预期，主控门禁 41/41，fuzz 0/0。：本单是 P-29 第一步，你在 Q3  | 低 | 已处理 | [issues/T-20261126-p29-tuple-step1.md](issues/T-20261126-p29-tuple-step1.md) | — |
-| P13 | T-20261126-g41-literal-natural-type | 第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12 ：G-41 要把字面量统一成“先按约束求 | 中 | 待处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
+| P13 | T-20261126-g41-literal-natural-type | 第 0 步设计卡的结构基本到位：只有一个入口 resolveExprType，11 处分散的默认值都列了删除方案，12 ：G-41 要把字面量统一成“先按约束求 | 中 | 已处理 | [issues/T-20261126-g41-literal-natural-type.md](issues/T-20261126-g41-literal-natural-type.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -280,6 +280,12 @@
 - **做了什么**：G-41（字面量定型统一，同时关 D288、D295）和你在 Q1 拍板附加的四项要求都已全部落地并自检通过，现待独立验收。核心变化是把原来散落在数组、元组比较、泛型调用、分支合流和区间里的 11 处“默认取 i64”全部清掉，收口成 synth.ts 里的唯一纯读兜底入口 resolveExprType：先严格按上下文和已有类型约束求解，求解结束后仍无约束的数值字面量才取自然型 i64 / f64；null、空数组 [] 及含此类无约束元素的容器照旧报 E0312；声明处规则一（val t = (1, 2) 报 E0311）、[]T/Vec<T> 兼容与浮点 Eq/Ord 都没动。全仓 41/41 回归、309/309 目录、新种子 311762007 三千轮模糊测试（0 健全性缺陷）、5 刀撤回变异、127 格矩阵、preflight 全部通过；对全仓 688 个双接受单元做了 7,097 次 jrt 前后运行差分，结果为 0 分歧。另外全仓 impact_scan 多出 1 个历史探针 d03_methods.jn（(1, 2).eq((1, 2)) 从 E0348 变为合法接受），符合方法接收者收口规则，已补进清单并在日志里单独说明。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 57m37s · 测试耗时 0s · Token 1.42M（in 1.20M / out 222.9k / think 89.5k / cache 31.27M） · 2 轮
 - **相关产出**：提交 `2a348441` · [docs/log/tasks/T-20261126-g41-literal-natural-type.md](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [docs/handoff/T-20261126-g41-literal-natural-type.md](../../../handoff/T-20261126-g41-literal-natural-type.md)
+
+#### 步骤 5：主控预检与全量回归（2026-11-27 11:50:28 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261126-g41-literal-natural-type。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 2m59s
+- **相关产出**：提交 `dcf47f4b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -331,8 +337,8 @@
 
 #### T-20261126-g41-literal-natural-type · G-41 字面量定型统一：约束求解后仍无约束的数值字面量取自然型 i64 / f64，标量、元组、数组与嵌套同一规则（规范同批改；关 G-41、D288、D295）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h17m（Agent 1h17m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h20m（Agent 1h17m + 测试 2m59s）
 - **累计 Token 与费用**：agy 1.98M · claude 702.8k ($1.00)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261126-g41-literal-natural-type.md) · [交接单](../../../handoff/T-20261126-g41-literal-natural-type.md) · [详细流水](runs/T-20261126-g41-literal-natural-type.md)
 - **需你留意的任务事项（共 4 项）**：
