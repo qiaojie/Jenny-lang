@@ -15,6 +15,7 @@
 //   7 MERGE_GATE 预演合并冲突熔断
 //   7b 冲突后用户已手动合入：status / retry / MERGE_GATE 直接收口   8 plan_sync 与 tickets.ts 零偏差
 //   9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名   10 分支推送守卫与 fuzz 种子单调分配
+//   11 A-gate：主控 fuzz 缺陷基线重放分流（基线既有不返工、失败关闭、reworkCount 不减、fuzz_replay.ts 真实脚本）
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
@@ -28,9 +29,9 @@ import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.t
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
-import { factsVerdict, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { factsVerdict, renderFacts, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
-import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, validateBatchDir } from "../orchestrator/store.ts";
+import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
@@ -128,6 +129,12 @@ interface Scn {
   /** 实施线写 lib/shared.txt（制造合并冲突用） */
   shared: boolean;
   onAgent?: (stage: TaskState, task: string) => void;
+  /** A-gate：每次主控 fuzz 调用依次取一个，按 --out 目录写缺陷清单（不给则不写，模拟旧版 fuzz） */
+  fuzzOut?: (((outDir: string) => void) | null)[];
+  /** A-gate：重放脚本桩（side 按导出树里有没有本单实现文件区分待验 / 基线），返回命令结果并可写 --json 结果文件 */
+  replay?: (side: "candidate" | "base", tree: string, out: string) => CmdItem;
+  /** A-gate：重放命令记录（side:tree） */
+  replays?: string[];
 }
 
 interface Call { stage: TaskState; task: string; cli: string; sessionId: string | undefined; cwd: string; prompt: string; env?: Record<string, string> }
@@ -244,6 +251,20 @@ class MockRunner extends LocalRunner {
       const m = /--json '([^']+)'/.exec(cmd);
       if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
       return { code: 0, stdout: "impact_scan 完成\n", stderr: "" };
+    }
+    if (cmd.includes("fuzz_replay.ts") && this.scn.replay !== undefined) {
+      const tree = /--tree '([^']+)'/.exec(cmd)?.[1] ?? "";
+      const out = /--json '([^']+)'/.exec(cmd)?.[1] ?? "";
+      const src = join(tree, "compiler/src");
+      const side = existsSync(src) && readdirSync(src).some((f) => f.startsWith("zz_")) ? "candidate" : "base";
+      (this.scn.replays ??= []).push(side);
+      const r = this.scn.replay(side, tree, out);
+      return { code: r.code, stdout: r.stdout, stderr: r.stderr ?? "" };
+    }
+    if (cmd.includes("tools/fuzz.ts")) {
+      const outDir = /--out '([^']+)'/.exec(cmd)?.[1];
+      const w = this.scn.fuzzOut?.shift();
+      if (outDir !== undefined && w !== undefined && w !== null) w(outDir);
     }
     if (cmd.includes("tools/fuzz.ts")) { this.fuzzCmds.push(cmd); this.cmds.push("fuzz:" + (/--seed (\d+)/.exec(cmd)?.[1] ?? "?")); return take(this.scn.fuzz, { code: 0, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n" }); }
     return super.runCommand(cwd, cmd, timeoutSec);
@@ -1453,6 +1474,227 @@ async function case10(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// 11 A-gate：主控 fuzz 缺陷先在基线上重放，基线既有缺陷不触发返工（T-20261127-orch-fuzz-baseline-replay）
+// ---------------------------------------------------------------------------
+
+type RSide = { verdict: "reproduced" | "not_reproduced" | "error"; cls?: "memory" | "type" };
+const REP: RSide = { verdict: "reproduced", cls: "memory" };
+const REPT: RSide = { verdict: "reproduced", cls: "type" };
+const NOREP: RSide = { verdict: "not_reproduced" };
+
+/** fuzz 桩输出：m 个内存 + t 个类型健全性缺陷（含 --show 最小化程序），可带 R5b */
+const defOut = (m: number, t: number, r5b = 0): CmdItem => ({
+  code: 1,
+  stdout: "❌ 内存健全性缺陷 #1：种子 E0106/E0106-P9.jn，变异「形参模态 → mut」：[LEAK] buf\n--- 最小化后 ---\nfn take(mut v: Vec<i64>) -> i64 { return v[0] }\n\n差分：接受 10（干净 9，未验证 0，健全性缺陷 " + m + "（内存）/ " + t + "（类型））\n" + (r5b > 0 ? "变异后不可达语句变多的变异体 " + r5b + "（R5b，须为 0）。\n" : ""),
+});
+
+/** 缺陷清单写入器 */
+const manifestOf = (entries: [string, "memory" | "type"][]) => (outDir: string): void => {
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, "defects.json"), JSON.stringify({ schema: 1, seed: 1, defects: entries.map(([id, kind]) => ({ id, kind, unit: "E0106/E0106-P9.jn", desc: "形参模态 → mut", detail: "[LEAK] buf", main: "case.jn", files: [{ name: "case.jn", text: "fn take_" + id + "(mut v: Vec<i64>) -> i64 { return v[0] }" }] })) }));
+};
+
+/** 重放桩：两侧各给逐条结论，或 "fail"（脚本报接口不符，非零退出）/ "timeout"（超时，无结果文件） */
+const replayBy = (cand: Record<string, RSide> | "fail" | "timeout", base: Record<string, RSide> | "fail" | "timeout") => (side: "candidate" | "base", tree: string, out: string): CmdItem => {
+  const s = side === "candidate" ? cand : base;
+  if (s === "timeout") return { code: 124, stdout: "", stderr: "命令超时（模拟）" };
+  if (s === "fail") { writeFileSync(out, JSON.stringify({ ok: false, tree, reason: "树的判定接口与 fuzz 口径不符，缺少导出：unitOutcome", results: [] })); return { code: 2, stdout: "重放失败" }; }
+  writeFileSync(out, JSON.stringify({ ok: true, tree, results: Object.entries(s).map(([id, v]) => ({ id, kind: "memory", verdict: v.verdict, cls: v.cls ?? null, outcome: v.verdict === "reproduced" ? "accepted/" + (v.cls === "type" ? "illtyped" : "bad") : "rejected", detail: "模拟 " + side })) }));
+  return { code: 0, stdout: "ok" };
+};
+
+function agateEnv(o: { fuzz: CmdItem[]; fuzzOut: (((d: string) => void) | null)[]; replay?: Scn["replay"]; accept?: QueueItem[] }): Env {
+  const e = makeEnv();
+  e.scn.touchSrc.add(TA);
+  e.scn.fuzz = o.fuzz;
+  e.scn.fuzzOut = o.fuzzOut;
+  if (o.replay !== undefined) e.scn.replay = o.replay;
+  if (o.accept !== undefined) e.scn.queues.ACCEPTING = o.accept;
+  return e;
+}
+
+const implPrompts = (e: Env): string[] => e.runner.calls.filter((x) => x.stage === "IMPLEMENTING").map((x) => x.prompt);
+const accCalls = (e: Env): Call[] => e.runner.calls.filter((x) => x.stage === "ACCEPTING");
+
+async function case11(): Promise<void> {
+  console.log("\n[11] A-gate：主控 fuzz 缺陷基线重放分流");
+  // (a) 全部缺陷两侧都复现 → 基线既有：不返工、reworkCount 不变、进验收线，事实块含逐条重放证据
+  const a = agateEnv({ fuzz: [defOut(1, 1)], fuzzOut: [manifestOf([["defect_1", "memory"], ["type_defect_1", "type"]])], replay: replayBy({ defect_1: REP, type_defect_1: REPT }, { defect_1: REP, type_defect_1: REPT }) });
+  let ctx = a.ctx();
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  const accPrompt = accCalls(a)[0]?.prompt ?? "";
+  expect("A-gate (a) 全部基线复现：不返工（reworkCount 0、只实施 1 次）、基线分流计 1 次，进入验收线并走到 READY_TO_MERGE",
+    ta.reworkCount === 0 && ta.baselineTriageRounds === 1 && implPrompts(a).length === 1 && accCalls(a).length === 1 && ta.state === "READY_TO_MERGE", states(ctx) + " " + JSON.stringify(ta.issues.map((x) => x.text)));
+  expect("A-gate (a) 主控 fuzz 带 --out 跑出缺陷清单，并在待验与基线两侧各重放一次",
+    a.runner.fuzzCmds.every((c) => /--out '[^']+'/.test(c)) && JSON.stringify(a.scn.replays) === JSON.stringify(["candidate", "base"]), JSON.stringify([a.runner.fuzzCmds, a.scn.replays]));
+  expect("A-gate (a) 验收提示词事实块含“主控基线重放”、逐条两侧结论与最小化程序、台账口径（不计入 soundness_defects、ledger_seq 领号、轻量 NEED_HUMAN）",
+    accPrompt.includes("主控基线重放") && accPrompt.includes("全部为基线既有") && accPrompt.includes("defect_1") && accPrompt.includes("type_defect_1") && accPrompt.includes("待验侧 复现") && accPrompt.includes("基线侧 复现") && accPrompt.includes("fn take_defect_1") && accPrompt.includes("不计入 metrics.soundness_defects") && accPrompt.includes("ledger_seq.ts alloc") && accPrompt.includes("NEED_HUMAN"), accPrompt.slice(0, 1500));
+  expect("A-gate (a) 记一条“主控 fuzz 基线分流” issue 与流水步骤，fuzz 实测摘要写明基线既有 2",
+    ta.issues.some((x) => x.kind === "主控 fuzz 基线分流" && x.text.includes("未计返工轮次")) && (ta.stepLogs ?? []).some((x) => x.title.includes("基线分流")) && (ta.measurements["fuzz"] ?? "").includes("基线既有 2"), JSON.stringify([ta.issues, ta.measurements]));
+  const wtA = ta.worktreePath ?? "";
+  const runsA = wtA !== "" && existsSync(join(wtA, BATCH_REL + "/runs/" + TA + ".md")) ? get(wtA, BATCH_REL + "/runs/" + TA + ".md") : "";
+  const metaA = parseRunSummary(runsA);
+  expect("A-gate (a) runs/ 当前阶段行显示“基线分流 1 次”，状态缓存重建（parseRunSummary）原样读回，返工计数仍为 0",
+    runsA.includes("；基线分流 1 次") && metaA?.baselineTriageRounds === 1 && metaA?.reworkCount === 0 && formatStatus(ctx).includes("基线分流 1"), runsA.split("\n").find((l) => l.includes("当前阶段")) ?? "(无 runs)");
+
+  // (b) 全部新引入 → 第 1 轮返工、reworkCount +1
+  const b = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: NOREP }) });
+  ctx = b.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (b) 全部新引入：第 1 轮退回返工（reworkCount 1、未调验收线于首轮），返工说明写“本单新引入”，基线分流不计数",
+    ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 && implPrompts(b).length === 2 && (implPrompts(b)[1] ?? "").includes("本单新引入 1 个") && ta.state === "READY_TO_MERGE", states(ctx) + " " + (implPrompts(b)[1] ?? "").slice(0, 600));
+
+  // (c) 混合：返工，说明里区分基线既有（无需本单处理）与新引入
+  const c = agateEnv({ fuzz: [defOut(2, 0)], fuzzOut: [manifestOf([["defect_1", "memory"], ["defect_2", "memory"]])], replay: replayBy({ defect_1: REP, defect_2: REP }, { defect_1: REP, defect_2: NOREP }) });
+  ctx = c.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const pc = implPrompts(c)[1] ?? "";
+  expect("A-gate (c) 混合：返工（reworkCount 1），返工说明点名 defect_1 为基线既有、无需本单处理，defect_2 为本单新引入",
+    ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 && pc.includes("defect_1 为基线既有，无需本单处理") && pc.includes("本单新引入 1 个（defect_2）"), pc.slice(0, 1200));
+
+  // (d) 基线侧重放失败 / 超时 → 按新引入处理并写明原因
+  const d1 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, "fail") });
+  ctx = d1.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const pd1 = implPrompts(d1)[1] ?? "";
+  expect("A-gate (d1) 基线侧重放失败（接口不符、非零退出）：按新引入返工，说明含“基线侧重放失败”与原因",
+    ta.reworkCount === 1 && pd1.includes("基线侧重放失败") && pd1.includes("缺少导出：unitOutcome"), pd1.slice(0, 900));
+  const d2 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, "timeout") });
+  ctx = d2.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const pd2 = implPrompts(d2)[1] ?? "";
+  expect("A-gate (d2) 基线侧重放超时：按新引入返工，说明含退出码 124",
+    ta.reworkCount === 1 && pd2.includes("基线侧重放失败") && pd2.includes("退出码 124"), pd2.slice(0, 900));
+
+  // (e) 待验侧不复现（不稳定）→ 按新引入处理
+  const e5 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: NOREP }, { defect_1: REP }) });
+  ctx = e5.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (e) 待验侧不复现：判“不稳定”，按新引入返工",
+    ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 && (implPrompts(e5)[1] ?? "").includes("不稳定"), (implPrompts(e5)[1] ?? "").slice(0, 800));
+  // (e2) 类不同：待验侧内存、基线侧只有类型 → 不判基线既有
+  const e6 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REPT }) });
+  ctx = e6.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (e2) 两侧都复现但类不同（待验内存 / 基线类型）：按新引入返工，说明写明类不同",
+    ta.reworkCount === 1 && (implPrompts(e6)[1] ?? "").includes("类与待验侧（memory）不同"), (implPrompts(e6)[1] ?? "").slice(0, 900));
+
+  // (f) 第 2 轮（已用满基础自动额度）：全部基线复现 → 不熔断，进验收线；新引入 → 照旧 SOUNDNESS_REDLINE
+  const rework1: QueueItem = { receipt: { verdict: "REWORK", summary: "补探针", rework_items: ["补一条留出探针"] } };
+  const f1 = agateEnv({ fuzz: [{ code: 0, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n" }, defOut(1, 0)], fuzzOut: [null, manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }), accept: [rework1, {}] });
+  ctx = f1.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (f1) 复核轮全部基线复现：不进 SOUNDNESS_REDLINE，reworkCount 保持 1、基线分流 1，第 2 次验收线照常调用并走到 READY_TO_MERGE",
+    ta.state === "READY_TO_MERGE" && ta.reworkCount === 1 && ta.baselineTriageRounds === 1 && accCalls(f1).length === 2 && (accCalls(f1)[1]?.prompt ?? "").includes("主控基线重放"), states(ctx) + " " + JSON.stringify(ta.block));
+  const f2 = agateEnv({ fuzz: [{ code: 0, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n" }, defOut(1, 0)], fuzzOut: [null, manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: NOREP }), accept: [rework1, {}] });
+  ctx = f2.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (f2) 复核轮新引入：照旧 🔴 SOUNDNESS_REDLINE，reworkCount 仍为 1（不减），熔断背景含分流结论",
+    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE" && ta.reworkCount === 1 && (ta.block?.background ?? "").includes("本单新引入 1 个"), states(ctx) + " " + JSON.stringify(ta.block?.background));
+
+  // (g) 失败关闭与 R5b：清单缺失 / 条数不符 → 按新引入；分流放行但 R5b > 0 → 返工
+  const g1 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [null], replay: replayBy({ defect_1: REP }, { defect_1: REP }) });
+  ctx = g1.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (g1) fuzz 没写缺陷清单（旧版 fuzz）：不重放、按新引入返工，说明写明原因",
+    ta.reworkCount === 1 && (g1.scn.replays ?? []).length === 0 && (implPrompts(g1)[1] ?? "").includes("没有写出缺陷清单"), (implPrompts(g1)[1] ?? "").slice(0, 600));
+  const g2 = agateEnv({ fuzz: [defOut(2, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }) });
+  ctx = g2.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (g2) 清单条数与 fuzz 汇总不符：不重放、按新引入返工",
+    ta.reworkCount === 1 && (g2.scn.replays ?? []).length === 0 && (implPrompts(g2)[1] ?? "").includes("不符"), (implPrompts(g2)[1] ?? "").slice(0, 600));
+  const g3 = agateEnv({ fuzz: [defOut(1, 0, 2)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }) });
+  ctx = g3.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("A-gate (g3) 缺陷全部基线既有但 R5b = 2：基线分流计 1 次，仍因 R5b 退回返工（首轮不调验收线），reworkCount 1",
+    ta.baselineTriageRounds === 1 && ta.reworkCount === 1 && ta.issues.some((x) => x.text.includes("R5b 未通过")) && ta.state === "READY_TO_MERGE" && accCalls(g3).length === 1, states(ctx) + " " + JSON.stringify(ta.issues.map((x) => x.text)));
+
+  // (h) triageFuzzDefects 直测：runner 抛异常也不外抛；factsVerdict 的 R5b 项；renderFacts 带分流段
+  const tdir = mkdtempSync(join(tmp, "agate_"));
+  manifestOf([["defect_1", "memory"]])(tdir);
+  const boom = { runCommand: async () => { throw new Error("runner 炸了"); } } as unknown as Parameters<typeof triageFuzzDefects>[0]["runner"];
+  const tr = await triageFuzzDefects({ runner: boom, repoRoot: tmp }, { exportDir: tdir, baseDir: tdir, defectsDir: tdir, expected: { memory: 1, type: 0 }, timeoutSec: 5 });
+  expect("A-gate (h1) triageFuzzDefects 遇 runner 抛异常不外抛，按“意外出错”失败关闭", tr.outcome === "not_all_baseline" && tr.reason.includes("意外出错"), JSON.stringify(tr));
+  const tr2 = await triageFuzzDefects({ runner: boom, repoRoot: tmp }, { exportDir: tdir, baseDir: "", defectsDir: tdir, expected: { memory: 1, type: 0 }, timeoutSec: 5 });
+  expect("A-gate (h2) 没有基线副本：不重放、失败关闭", tr2.outcome === "not_all_baseline" && tr2.reason.includes("没有 merge-base 基线副本"), JSON.stringify(tr2));
+  const tr3 = await triageFuzzDefects({ runner: boom, repoRoot: tmp }, { exportDir: tdir, baseDir: tdir, defectsDir: tdir, expected: { memory: 0, type: 1 }, timeoutSec: 5 });
+  expect("A-gate (h3) 清单按内存 / 类型分别核对条数（总数相同但类别不同也判不符）", tr3.outcome === "not_all_baseline" && tr3.reason.includes("不符"), JSON.stringify(tr3));
+  const ff: AcceptanceFacts = { tip: "abc", mergeBase: "def", changedFiles: [], exportDir: "x", regressFull: { code: 0, summary: "40/40" }, catalog: { code: 0 }, census: { ran: false }, impact: { ran: false, unexpected: [] }, fuzz: { ran: true, seed: 7, code: 1, memoryDefects: 1, typeDefects: 0, deadIntroduced: 3 }, probes: { ran: false }, notes: [] };
+  expect("A-gate (h4) factsVerdict：有健全性缺陷且 R5b > 0 时也推 R5b 返工项（分流放行后不漏）", factsVerdict(ff).reworkItems.some((x) => x.includes("R5b") && x.includes("3")) && factsVerdict(ff).soundness === 1);
+  rmSync(tdir, { recursive: true, force: true });
+
+  // (i) fuzz_replay.ts 真实脚本：桩树验证判定逻辑（早停、分类、类不符照记 cls），真实源码树验证干净 / 拒绝两种未复现，坏树失败关闭
+  const stub = mkdtempSync(join(tmp, "replay_stub_"));
+  put(stub, "compiler/src/backend/js/corpus.ts", [
+    "export function checkerVerdict(u: { files: { text: string }[] }) { const t = u.files.map((f) => f.text).join(\"\\n\"); if (t.includes(\"REJECT\")) return { verdict: \"rejected\", codes: [\"E0201-x\"], asts: [] }; if (t.includes(\"THROW\")) throw new Error(\"checker boom\"); return { verdict: \"accepted\", codes: [], asts: [{ span: { file: \"case.jn\" }, text: t }] }; }",
+    "export function isBad(o: { kind: string }) { return o.kind === \"violation\" || o.kind === \"leak\"; }",
+    "export function unitOutcome(os: { kind: string }[]) { if (os.some(isBad)) return \"bad\"; if (os.some((o) => o.kind === \"illtyped\")) return \"illtyped\"; return os.length === 0 ? \"unverified\" : \"clean\"; }",
+  ].join("\n"));
+  put(stub, "compiler/src/backend/js/run.ts", [
+    "export const VARIANTS = 4;",
+    "export function load(inputs: { ast: { text: string } }[]) { return { text: inputs.map((i) => i.ast.text).join(\"\\n\"), tests: [] }; }",
+    "export function collectDecls() { return { fns: new Map([[\"f\", {}]]) }; }",
+    "export function drive(ld: { text: string }, _d: unknown, _x: unknown, k: number) { if (ld.text.includes(\"LEAK\") && k === 1) return { name: \"f\", kind: \"leak\", detail: \"[LEAK] x\" }; if (ld.text.includes(\"ILL\")) return { name: \"f\", kind: \"illtyped\", detail: \"类型混淆\" }; return { name: \"f\", kind: \"pass\", detail: \"\" }; }",
+    "export function runOne() { return { name: \"t\", kind: \"pass\", detail: \"\" }; }",
+  ].join("\n"));
+  const man = join(stub, "defects.json");
+  writeFileSync(man, JSON.stringify({ schema: 1, defects: [
+    { id: "d_leak", kind: "memory", files: [{ name: "case.jn", text: "LEAK" }] },
+    { id: "d_ill", kind: "memory", files: [{ name: "case.jn", text: "ILL" }] },
+    { id: "d_rej", kind: "memory", files: [{ name: "case.jn", text: "REJECT" }] },
+    { id: "d_clean", kind: "type", files: [{ name: "case.jn", text: "ok" }] },
+    { id: "d_throw", kind: "memory", files: [{ name: "case.jn", text: "THROW" }] },
+  ] }));
+  const outJ = join(stub, "out.json");
+  const rs = spawnSync(process.execPath, [REPLAY_SCRIPT, "--tree", stub, "--manifest", man, "--json", outJ], { encoding: "utf8" });
+  const rep = existsSync(outJ) ? JSON.parse(readFileSync(outJ, "utf8")) as { ok: boolean; results: { id: string; verdict: string; cls: string | null; outcome: string; detail: string }[] } : null;
+  const byId = (id: string) => rep?.results.find((x) => x.id === id);
+  expect("A-gate (i1) fuzz_replay 桩树：LEAK 复现为 memory（detail 带违例），ILL 复现为 type（清单记 memory 也照记实测类），REJECT / 干净未复现，抛异常记 error，退出码 0",
+    rs.status === 0 && rep?.ok === true && byId("d_leak")?.verdict === "reproduced" && byId("d_leak")?.cls === "memory" && (byId("d_leak")?.detail ?? "").includes("[LEAK]") &&
+    byId("d_ill")?.verdict === "reproduced" && byId("d_ill")?.cls === "type" && (byId("d_ill")?.detail ?? "").includes("最小化后实测 type") &&
+    byId("d_rej")?.verdict === "not_reproduced" && byId("d_rej")?.outcome === "rejected" && byId("d_clean")?.verdict === "not_reproduced" && byId("d_throw")?.verdict === "error",
+    (rs.stdout ?? "") + (rs.stderr ?? "") + JSON.stringify(rep));
+  const badTree = join(stub, "nope");
+  const outB = join(stub, "outB.json");
+  const rb = spawnSync(process.execPath, [REPLAY_SCRIPT, "--tree", badTree, "--manifest", man, "--json", outB], { encoding: "utf8" });
+  const repB = existsSync(outB) ? JSON.parse(readFileSync(outB, "utf8")) as { ok: boolean; reason?: string } : null;
+  expect("A-gate (i2) fuzz_replay 树里没有判定接口：写 { ok: false, reason } 并以 2 退出", rb.status === 2 && repB?.ok === false && (repB?.reason ?? "").includes("corpus.ts"), (rb.stdout ?? "") + JSON.stringify(repB));
+  put(stub, "half/compiler/src/backend/js/corpus.ts", "export function checkerVerdict() { return { verdict: \"rejected\", codes: [], asts: [] }; }\n");
+  put(stub, "half/compiler/src/backend/js/run.ts", "export const VARIANTS = 4;\n");
+  const outH = join(stub, "outH.json");
+  const rh = spawnSync(process.execPath, [REPLAY_SCRIPT, "--tree", join(stub, "half"), "--manifest", man, "--json", outH], { encoding: "utf8" });
+  const repH = existsSync(outH) ? JSON.parse(readFileSync(outH, "utf8")) as { ok: boolean; reason?: string } : null;
+  expect("A-gate (i3) fuzz_replay 树的导出不全（缺 unitOutcome / isBad / load 等）：整体失败关闭并点名缺的导出", rh.status === 2 && repH?.ok === false && (repH?.reason ?? "").includes("unitOutcome") && (repH?.reason ?? "").includes("load"), JSON.stringify(repH));
+  const srcDir = mkdtempSync(join(tmp, "replay_real_"));
+  writeFileSync(join(srcDir, "clean.jn"), "fn add(a: i64, b: i64) -> i64 {\n    return a + b\n}\n");
+  writeFileSync(join(srcDir, "reject.jn"), "fn f() -> i64 {\n    return undefined_name\n}\n");
+  const outR = join(srcDir, "out.json");
+  const rr = spawnSync(process.execPath, [REPLAY_SCRIPT, "--tree", srcRoot!, "--file", join(srcDir, "clean.jn"), "--file", join(srcDir, "reject.jn"), "--json", outR], { encoding: "utf8" });
+  const repR = existsSync(outR) ? JSON.parse(readFileSync(outR, "utf8")) as { ok: boolean; results: { id: string; verdict: string; outcome: string }[] } : null;
+  expect("A-gate (i4) fuzz_replay 真实源码树：干净程序“检查器接受、参考执行 clean”未复现，未定义名被检查器拒绝未复现",
+    rr.status === 0 && repR?.ok === true && repR.results.find((x) => x.id === "clean.jn")?.outcome === "accepted/clean" && repR.results.find((x) => x.id === "clean.jn")?.verdict === "not_reproduced" && repR.results.find((x) => x.id === "reject.jn")?.outcome === "rejected",
+    (rr.stdout ?? "") + (rr.stderr ?? "") + JSON.stringify(repR));
+  // renderFacts：分流段与口径
+  const withTri: AcceptanceFacts = { ...ff, fuzz: { ...ff.fuzz, deadIntroduced: 0, triage: { outcome: "all_baseline", reason: "", items: [{ id: "defect_1", kind: "memory", unit: "U", desc: "d", program: "fn p() {}", candidate: "复现（accepted/bad）", base: "复现（accepted/bad）", cls: "baseline" }] } } };
+  const rf = renderFacts(withTri);
+  expect("A-gate (i5) renderFacts 带“主控基线重放”段：逐条两侧结论、程序全文与不计入 soundness_defects 的口径", rf.includes("主控基线重放") && rf.includes("defect_1") && rf.includes("**基线既有**") && rf.includes("fn p() {}") && rf.includes("不计入 metrics.soundness_defects"), rf);
+  rmSync(stub, { recursive: true, force: true });
+  rmSync(srcDir, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
 
@@ -1473,6 +1715,7 @@ async function main(): Promise<void> {
   await case8();
   await case9();
   await case10();
+  await case11();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(0) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

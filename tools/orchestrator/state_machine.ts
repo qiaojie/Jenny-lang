@@ -23,7 +23,7 @@ import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, renderAcce
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
-import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runPreflightGate, type GateEnv } from "./gates.ts";
+import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runPreflightGate, triageCounts, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
@@ -1548,7 +1548,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     } else if (canReuseFacts) {
       const mb = git(wt, ["merge-base", effBase, tip]).out.trim();
       if (mb !== "") baseDir = await ctx.runner.exportArchive(wt, mb);
-      factsText = delta!.summaryLine + "，直接复用上一轮已全绿的主控实测事实：\n" + t.lastAcceptanceFactsText!;
+      factsText = delta!.summaryLine + "，直接复用上一轮" + (t.lastAcceptanceFactsText!.includes("主控基线重放") ? "已通过（fuzz 缺陷经主控基线重放全部判为基线既有，见下文）" : "已全绿") + "的主控实测事实：\n" + t.lastAcceptanceFactsText!;
     } else {
       const tFacts0 = nowOf(ctx).getTime();
       const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec });
@@ -1560,17 +1560,33 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       t.measurements["regress --full --with-cli"] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
       if (facts.census.total !== undefined) t.measurements["patch_census"] = facts.census.total;
       if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";
-      if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0);
+      if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0) + (facts.fuzz.triage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.triage) + "）");
       save(ctx, t);
       if (facts.fuzz.seed !== undefined) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + facts.fuzz.seed, [seedRel]);
       const fv = factsVerdict(facts);
       const baseFactsText = renderFacts(facts);
-      if (fv.soundness > 0) {
-        const fuzzDetail = "主控新种子 " + facts.fuzz.seed + " 的差分模糊在导出副本上发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。请先定位根因并自主判断：根因清晰且属本单可修就直接修复并自检重验；若属规范空白、既有缺陷或需调整架构，请返回 NEED_HUMAN 并附完整 human_gate 交用户裁定。\n" + baseFactsText;
+      const triage = facts.fuzz.triage;
+      if (fv.soundness > 0 && triage?.outcome === "all_baseline") {
+        // A-gate：全部缺陷经主控在 merge-base 基线副本上重放确认既有 → 不调 handleRework、不进 IMPLEMENTING、不动 reworkCount，
+        // 继续走事实返工项检查与正式验收（第 1 轮与复核轮同一入口，在返工 / SOUNDNESS_REDLINE 判定之前）。计数只增，与 reworkCount 解耦
+        t.baselineTriageRounds = (t.baselineTriageRounds ?? 0) + 1;
+        const ids = triage.items.map((x) => x.id + "（" + x.unit + "）").join("、");
+        addIssue(ctx, t, "主控 fuzz 基线分流", "种子 " + facts.fuzz.seed + " 的健全性缺陷 内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + " 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 " + t.baselineTriageRounds + " 次基线分流），交验收线查台账登记：" + ids);
+        addStepLog(t, {
+          at: iso(ctx), stage: "ACCEPTING", title: "主控 fuzz 缺陷基线分流（全部基线既有，不返工）", actor: "orchestrator", agentMs: 0, testMs: 0,
+          humanNote: "新种子 " + facts.fuzz.seed + " 报出的 " + triage.items.length + " 个健全性缺陷在 merge-base 基线上同样复现，属基线既有，不占本单返工额度；已把逐条重放证据交给验收线查台账、登记或引用。",
+          links: [],
+        });
+        log(ctx, t.id + " 主控 fuzz 缺陷全部为基线既有（" + ids + "），不返工，进入验收线");
+        save(ctx, t);
+      } else if (fv.soundness > 0) {
+        const baseIds = triage === undefined ? [] : triage.items.filter((x) => x.cls === "baseline").map((x) => x.id);
+        const triNote = triage === undefined ? "" : "主控已在 merge-base 基线副本上逐条重放（" + triageCounts(triage) + "）：" + (baseIds.length > 0 ? baseIds.join("、") + " 为基线既有，无需本单处理（由验收线登记台账），请只处理其余缺陷；" : "") + "不能全部确认为基线既有的原因：" + triage.reason + "。";
+        const fuzzDetail = "主控新种子 " + facts.fuzz.seed + " 的差分模糊在导出副本上发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。" + triNote + "请先定位根因并自主判断：根因清晰且属本单可修就直接修复并自检重验；若属规范空白、既有缺陷或需调整架构，请返回 NEED_HUMAN 并附完整 human_gate 交用户裁定。\n" + baseFactsText;
         if (t.reworkCount < d.max_auto_rework) {
           return await handleRework(ctx, t, [fuzzDetail], "主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）", { conclusionWord: "退回返工", ensure: { before: concBefore }, soundnessDefects: fv.soundness });
         }
-        await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）", resume: "IMPLEMENTING", background: "已返工 " + t.reworkCount + " 轮，新种子 " + facts.fuzz.seed + " 的差分模糊仍发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。第 2 轮未清零强制红色熔断，交用户裁定。", evidence: baseFactsText, note: "健全性缺陷熔断" });
+        await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）", resume: "IMPLEMENTING", background: "已返工 " + t.reworkCount + " 轮，新种子 " + facts.fuzz.seed + " 的差分模糊仍发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。" + triNote + "第 2 轮未清零强制红色熔断，交用户裁定。", evidence: baseFactsText, note: "健全性缺陷熔断" });
         return "stop";
       }
       if (fv.reworkItems.length > 0) return await handleRework(ctx, t, fv.reworkItems, "主控实测事实不达标", { conclusionWord: "退回返工", ensure: { before: concBefore } });
@@ -2236,7 +2252,7 @@ function formatTaskStatusLine(t: TaskRunState, nowMs: number): string {
   const usageStr = formatTaskUsageTotals(t);
   let spot = "—";
   if (t.block !== null) spot = GATE_LABEL[t.block.gate_type] + "：" + t.block.title + (t.block.decision !== undefined ? "（已记录决策 " + t.block.decision.choice + "，保持暂停）" : "；待 decide，决策单 " + t.block.decisionFile);
-  return t.id + "  " + t.state + "（" + STAGE_LABEL[t.state] + "）  " + durStr + (usageStr === "" ? "" : "  消耗 " + usageStr) + "  返工 " + t.reworkCount + "  预检重试 " + t.preflightRetries + "  卡点 " + spot;
+  return t.id + "  " + t.state + "（" + STAGE_LABEL[t.state] + "）  " + durStr + (usageStr === "" ? "" : "  消耗 " + usageStr) + "  返工 " + t.reworkCount + ((t.baselineTriageRounds ?? 0) > 0 ? "  基线分流 " + t.baselineTriageRounds : "") + "  预检重试 " + t.preflightRetries + "  卡点 " + spot;
 }
 
 function formatTaskStepLines(spec: BatchSpec, ts: TaskSpec, t: TaskRunState, nowMs: number, indent: string): string[] {

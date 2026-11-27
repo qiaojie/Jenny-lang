@@ -10,6 +10,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { git, parsePredict, type Predict } from "../preflight.ts";
 import type { TaskSpec, WorkerRunner } from "./types.ts";
 
@@ -113,10 +114,161 @@ export interface AcceptanceFacts {
   catalog: { code: number };
   census: { ran: boolean; code?: number; total?: string };
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
-  fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number; /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */ deadIntroduced?: number; /** 有健全性缺陷时的缺陷行与最小化程序（fuzz --show 输出，截掉统计尾部） */ defects?: string };
+  fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number; /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */ deadIntroduced?: number; /** 有健全性缺陷时的缺陷行与最小化程序（fuzz --show 输出，截掉统计尾部） */ defects?: string; /** 有健全性缺陷时主控在基线与待验两侧重放缺陷程序的分流结论（A-gate） */ triage?: FuzzTriage };
   probes: { ran: boolean; script?: string; code?: number; tail?: string };
   /** 工具自身的问题（命令失败、输出无法解析） */
   notes: string[];
+}
+
+// ---------------------------------------------------------------------------
+// 主控 fuzz 缺陷基线重放（T-20261127-orch-fuzz-baseline-replay，A-gate）
+// ---------------------------------------------------------------------------
+
+/** 重放脚本随编排器走：基线导出树里不一定有它；判定用 --tree 那棵树自己的检查器与参考执行 */
+export const REPLAY_SCRIPT = fileURLToPath(new URL("./fuzz_replay.ts", import.meta.url));
+
+/** baseline 基线既有（两侧都复现）；new 只在待验侧复现；unstable 待验侧不复现；error 重放失败（加载 / 抛异常 / 超时 / 缺结果） */
+export type TriageClass = "baseline" | "new" | "unstable" | "error";
+
+export interface FuzzTriageItem {
+  id: string;
+  kind: string;
+  unit: string;
+  desc: string;
+  /** 最小化程序（清单里主文件的文本） */
+  program: string;
+  candidate: string;
+  base: string;
+  cls: TriageClass;
+}
+
+export interface FuzzTriage {
+  /** all_baseline：全部缺陷两侧都复现（不返工，进验收线）；其余一律按“本单新引入”处理（失败关闭） */
+  outcome: "all_baseline" | "not_all_baseline";
+  items: FuzzTriageItem[];
+  /** 不是 all_baseline 的原因（含重放失败原因）；all_baseline 时为空串 */
+  reason: string;
+}
+
+export const TRIAGE_LABEL: Readonly<Record<TriageClass, string>> = { baseline: "基线既有", new: "本单新引入", unstable: "不稳定（待验侧不复现）", error: "重放失败" };
+
+interface ReplayRow { id: string; verdict: string; cls: string | null; outcome: string; detail: string }
+interface ReplaySide { ok: boolean; reason: string; rows: Map<string, ReplayRow> }
+
+async function runReplay(env: GateEnv, tree: string, manifest: string, out: string, timeoutSec: number): Promise<ReplaySide> {
+  const r = await env.runner.runCommand(tree, "node " + shq(REPLAY_SCRIPT) + " --tree " + shq(tree) + " --manifest " + shq(manifest) + " --json " + shq(out), timeoutSec);
+  const readRep = (): { ok?: unknown; reason?: unknown; results?: unknown } | null => {
+    if (!existsSync(out)) return null;
+    try { return JSON.parse(readFileSync(out, "utf8")) as { ok?: unknown; reason?: unknown; results?: unknown }; } catch { return null; }
+  };
+  const rep = readRep();
+  if (r.code !== 0 || rep === null || rep.ok !== true || !Array.isArray(rep.results)) {
+    const why = rep !== null && typeof rep.reason === "string" ? rep.reason : tail(r.stdout + "\n" + r.stderr, 3) || "无输出";
+    return { ok: false, reason: "退出码 " + r.code + "：" + why, rows: new Map() };
+  }
+  const rows = new Map<string, ReplayRow>();
+  for (const x of rep.results as ReplayRow[]) if (typeof x?.id === "string") rows.set(x.id, { id: x.id, verdict: String(x.verdict), cls: typeof x.cls === "string" ? x.cls : null, outcome: String(x.outcome), detail: String(x.detail) });
+  return { ok: true, reason: "", rows };
+}
+
+const sideText = (s: ReplaySide, id: string): { verdict: string; cls: string | null; text: string } => {
+  if (!s.ok) return { verdict: "error", cls: null, text: "重放失败（" + s.reason + "）" };
+  const r = s.rows.get(id);
+  if (r === undefined) return { verdict: "error", cls: null, text: "重放结果里没有这一条" };
+  const word = r.verdict === "reproduced" ? "复现" : r.verdict === "not_reproduced" ? "未复现" : "出错";
+  const d = r.detail.length > 240 ? r.detail.slice(0, 240) + "…" : r.detail;
+  return { verdict: r.verdict, cls: r.cls, text: word + "（" + r.outcome + (d === "" ? "" : " · " + d) + "）" };
+};
+
+/**
+ * 主控 fuzz 报健全性缺陷后，逐条在待验导出副本与 merge-base 基线副本上重放缺陷程序（不是同种子重跑：种子池随本单语料变化），
+ * 判它们是否基线既有。失败关闭：清单缺失 / 条数不符 / 没有基线副本 / 任一侧重放失败或不稳定，都不给 all_baseline。
+ * 本函数绝不抛异常（否则会中断整轮验收事实计算），意外异常一律按重放失败处理。
+ */
+export async function triageFuzzDefects(
+  env: GateEnv,
+  o: { exportDir: string; baseDir: string; defectsDir: string; expected: { memory: number; type: number }; timeoutSec: number },
+): Promise<FuzzTriage> {
+  try {
+    return await triageInner(env, o);
+  } catch (e) {
+    return { outcome: "not_all_baseline", items: [], reason: "基线重放意外出错（" + String((e as Error)?.message ?? e).split("\n")[0] + "），按本单新引入处理" };
+  }
+}
+
+async function triageInner(
+  env: GateEnv,
+  o: { exportDir: string; baseDir: string; defectsDir: string; expected: { memory: number; type: number }; timeoutSec: number },
+): Promise<FuzzTriage> {
+  const manifest = join(o.defectsDir, "defects.json");
+  const notAll = (items: FuzzTriageItem[], reason: string): FuzzTriage => ({ outcome: "not_all_baseline", items, reason });
+  if (!existsSync(manifest)) return notAll([], "fuzz 没有写出缺陷清单 defects.json（导出副本的 fuzz.ts 不支持 --out 清单），无法重放，按本单新引入处理");
+  let entries: { id: string; kind: string; unit: string; desc: string; main: string; files: { name: string; text: string }[] }[];
+  try {
+    const m = JSON.parse(readFileSync(manifest, "utf8")) as { defects?: unknown };
+    if (!Array.isArray(m.defects)) throw new Error("缺 defects 数组");
+    entries = (m.defects as Record<string, unknown>[]).map((x) => ({
+      id: String(x["id"]), kind: String(x["kind"]), unit: String(x["unit"] ?? "?"), desc: String(x["desc"] ?? ""), main: String(x["main"] ?? ""),
+      files: Array.isArray(x["files"]) ? (x["files"] as { name: string; text: string }[]) : [],
+    }));
+  } catch (e) {
+    return notAll([], "缺陷清单 defects.json 无法解析（" + String((e as Error).message) + "），按本单新引入处理");
+  }
+  // 缺陷程序全文（多文件单元附兄弟文件），供验收线登记台账时直接引用（临时目录随后删除）
+  const programOf = (e: (typeof entries)[number]): string => {
+    const main = e.files.find((f) => f.name === e.main);
+    const rest = e.files.filter((f) => f.name !== e.main);
+    return (main?.text ?? "") + rest.map((f) => "\n// ---- 同单元文件 " + f.name + " ----\n" + f.text).join("");
+  };
+  const blank = (cls: TriageClass, cand: string, base: string) => entries.map((e) => ({
+    id: e.id, kind: e.kind, unit: e.unit, desc: e.desc, program: programOf(e), candidate: cand, base, cls,
+  }));
+  const nMem = entries.filter((e) => e.kind === "memory").length;
+  const nType = entries.filter((e) => e.kind === "type").length;
+  if (nMem !== o.expected.memory || nType !== o.expected.type || nMem + nType !== entries.length) {
+    return notAll(blank("error", "未重放", "未重放"), "缺陷清单（内存 " + nMem + " / 类型 " + nType + "，共 " + entries.length + " 条）与 fuzz 汇总的健全性缺陷（内存 " + o.expected.memory + " / 类型 " + o.expected.type + "）不符，按本单新引入处理");
+  }
+  if (o.baseDir === "") return notAll(blank("error", "未重放", "未重放"), "没有 merge-base 基线副本，无法对照，按本单新引入处理");
+  const t = Math.min(o.timeoutSec, 900);
+  const cand = await runReplay(env, o.exportDir, manifest, join(o.defectsDir, "replay_candidate.json"), t);
+  const base = await runReplay(env, o.baseDir, manifest, join(o.defectsDir, "replay_base.json"), t);
+  const items: FuzzTriageItem[] = entries.map((e) => {
+    const c = sideText(cand, e.id);
+    const b = sideText(base, e.id);
+    // 基线侧要与待验侧实测的类一致才算基线既有（类不同按本单新引入，偏保守）
+    const cls: TriageClass = c.verdict === "error" ? "error" : c.verdict !== "reproduced" || c.cls === null ? "unstable" : b.verdict === "error" ? "error" : b.verdict === "reproduced" && b.cls === c.cls ? "baseline" : "new";
+    const bText = b.verdict === "reproduced" && b.cls !== c.cls && c.verdict === "reproduced" ? b.text + "，类与待验侧（" + c.cls + "）不同" : b.text;
+    return { id: e.id, kind: e.kind, unit: e.unit, desc: e.desc, program: programOf(e), candidate: c.text, base: bText, cls };
+  });
+  if (items.length > 0 && items.every((x) => x.cls === "baseline")) return { outcome: "all_baseline", items, reason: "" };
+  const why: string[] = [];
+  if (!cand.ok) why.push("待验侧重放失败（" + cand.reason + "）");
+  if (!base.ok) why.push("基线侧重放失败（" + base.reason + "）");
+  for (const k of ["new", "unstable", "error"] as const) {
+    const ids = items.filter((x) => x.cls === k).map((x) => x.id);
+    if (ids.length > 0) why.push(TRIAGE_LABEL[k] + " " + ids.length + " 个（" + ids.join("、") + "）");
+  }
+  return notAll(items, why.join("；") + "，按本单新引入处理");
+}
+
+/** 分流结论的计数行：基线既有 a / 本单新引入 b / 不稳定 c / 重放失败 d */
+export function triageCounts(tr: FuzzTriage): string {
+  const n = (k: TriageClass): number => tr.items.filter((x) => x.cls === k).length;
+  return "基线既有 " + n("baseline") + " / 本单新引入 " + n("new") + " / 不稳定 " + n("unstable") + " / 重放失败 " + n("error");
+}
+
+/** 逐条分流证据（事实块、返工说明、熔断证据共用） */
+export function renderTriage(tr: FuzzTriage, o: { programs?: boolean } = {}): string {
+  const L: string[] = [];
+  L.push("主控基线重放（A-gate，逐条重放 fuzz 缺陷程序，两侧各用自己树的检查器与参考执行，判定口径同 fuzz）：" + (tr.outcome === "all_baseline" ? "全部为基线既有" : "不能确认全部为基线既有——" + tr.reason) + "；" + triageCounts(tr));
+  for (const x of tr.items) {
+    L.push("  · " + x.id + "（" + (x.kind === "memory" ? "内存" : x.kind === "type" ? "类型" : x.kind) + "，种子单元 " + x.unit + (x.desc === "" ? "" : "，变异「" + x.desc + "」") + "）：待验侧 " + x.candidate + "；基线侧 " + x.base + " → **" + TRIAGE_LABEL[x.cls] + "**");
+    if (o.programs === true && x.program !== "") {
+      const p = x.program.length > 6000 ? x.program.slice(0, 6000) + "\n…（已截断）" : x.program;
+      L.push("    ```\n" + p.split("\n").map((l) => "    " + l).join("\n") + "\n    ```");
+    }
+  }
+  return L.join("\n");
 }
 
 function linkNodeModules(repoRoot: string, dir: string): void {
@@ -198,20 +350,29 @@ export async function computeAcceptanceFacts(
     // 3 新种子 fuzz（改动触及检查器 / 运行时 / 库）
     if (changed.some((f) => FUZZ_DIRS.some((d) => f.startsWith(d)))) {
       const seed = o.allocateSeed();
-      const f = await env.runner.runCommand(compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 3", t);
-      const m = /健全性缺陷\s*(\d+)（内存）\s*\/\s*(\d+)（类型）/.exec(f.stdout);
-      const r5b = /变异后不可达语句变多的变异体\s*(\d+)/.exec(f.stdout);
-      facts.fuzz = { ran: true, seed, code: f.code };
-      if (r5b !== null) facts.fuzz.deadIntroduced = Number(r5b[1]);
-      if (m !== null) {
-        facts.fuzz.memoryDefects = Number(m[1]);
-        facts.fuzz.typeDefects = Number(m[2]);
-        if (Number(m[1]) + Number(m[2]) > 0) { const det = extractFuzzDefects(f.stdout); if (det !== "") facts.fuzz.defects = det; }
-        // 健全性缺陷是 0 / 0 但 fuzz 非零退出（如 R5b 不可达语句增加）：不当成通过，factsVerdict 会判不达标
-        if (f.code !== 0 && Number(m[1]) + Number(m[2]) === 0) notes.push("fuzz 退出码 " + f.code + "，健全性缺陷 0 / 0，但 R5b（变异后不可达语句变多）= " + (r5b === null ? "未解析到" : r5b[1]) + "：" + tail(f.stdout + f.stderr, 3));
-      }
-      else if (f.code !== 0) { facts.fuzz.memoryDefects = 1; facts.fuzz.typeDefects = 0; notes.push("fuzz 退出码 " + f.code + " 且无法解析缺陷数，按健全性缺陷 ≥ 1 处理：" + tail(f.stdout + f.stderr, 4)); }
-      else { facts.fuzz.memoryDefects = 0; facts.fuzz.typeDefects = 0; }
+      // --out：fuzz 写出全部缺陷的最小化程序与清单 defects.json，有健全性缺陷时据此在两侧重放（A-gate）
+      const defectsDir = mkdtempSync(join(tmpdir(), "jenny_orch_fuzzout_"));
+      try {
+        const f = await env.runner.runCommand(compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 3 --out " + shq(defectsDir), t);
+        const m = /健全性缺陷\s*(\d+)（内存）\s*\/\s*(\d+)（类型）/.exec(f.stdout);
+        const r5b = /变异后不可达语句变多的变异体\s*(\d+)/.exec(f.stdout);
+        facts.fuzz = { ran: true, seed, code: f.code };
+        if (r5b !== null) facts.fuzz.deadIntroduced = Number(r5b[1]);
+        if (m !== null) {
+          facts.fuzz.memoryDefects = Number(m[1]);
+          facts.fuzz.typeDefects = Number(m[2]);
+          if (Number(m[1]) + Number(m[2]) > 0) { const det = extractFuzzDefects(f.stdout); if (det !== "") facts.fuzz.defects = det; }
+          // 健全性缺陷是 0 / 0 但 fuzz 非零退出（如 R5b 不可达语句增加）：不当成通过，factsVerdict 会判不达标
+          if (f.code !== 0 && Number(m[1]) + Number(m[2]) === 0) notes.push("fuzz 退出码 " + f.code + "，健全性缺陷 0 / 0，但 R5b（变异后不可达语句变多）= " + (r5b === null ? "未解析到" : r5b[1]) + "：" + tail(f.stdout + f.stderr, 3));
+        }
+        else if (f.code !== 0) { facts.fuzz.memoryDefects = 1; facts.fuzz.typeDefects = 0; notes.push("fuzz 退出码 " + f.code + " 且无法解析缺陷数，按健全性缺陷 ≥ 1 处理：" + tail(f.stdout + f.stderr, 4)); }
+        else { facts.fuzz.memoryDefects = 0; facts.fuzz.typeDefects = 0; }
+        const sound = (facts.fuzz.memoryDefects ?? 0) + (facts.fuzz.typeDefects ?? 0);
+        if (sound > 0) {
+          linkNodeModules(env.repoRoot, exportDir);
+          facts.fuzz.triage = await triageFuzzDefects(env, { exportDir, baseDir, defectsDir, expected: { memory: facts.fuzz.memoryDefects ?? 0, type: facts.fuzz.typeDefects ?? 0 }, timeoutSec: t });
+        }
+      } finally { rmSync(defectsDir, { recursive: true, force: true }); }
     }
     // 4 probes_script：在导出副本里跑，带 GIT_DIR 指向主仓 .git（导出副本没有 .git）
     if (o.task.probes_script !== undefined) {
@@ -238,6 +399,10 @@ export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; sound
   if (f.fuzz.ran && f.fuzz.code !== 0 && soundness === 0) {
     items.push("新种子 fuzz 未通过（种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 0 / 0，R5b 变异后不可达语句变多的变异体 " + (f.fuzz.deadIntroduced ?? "未解析到") + "，须为 0）");
   }
+  // 健全性缺陷经基线分流放行（A-gate）后不能漏掉 R5b：有缺陷且不可达语句变多同样推返工项（无分流时有缺陷必走熔断 / 返工，用不到此项）
+  if (f.fuzz.ran && soundness > 0 && (f.fuzz.deadIntroduced ?? 0) > 0) {
+    items.push("新种子 fuzz R5b 未通过（种子 " + f.fuzz.seed + "，变异后不可达语句变多的变异体 " + f.fuzz.deadIntroduced + "，须为 0）");
+  }
   return { reworkItems: items, soundness };
 }
 
@@ -252,6 +417,10 @@ export function renderFacts(f: AcceptanceFacts): string {
   L.push("- 新种子 fuzz：" + (f.fuzz.ran ? "种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 " + (f.fuzz.memoryDefects ?? 0) + "（内存）/ " + (f.fuzz.typeDefects ?? 0) + "（类型）" + (f.fuzz.deadIntroduced === undefined ? "" : "，R5b 不可达语句变多 " + f.fuzz.deadIntroduced) : "未跑（改动未触及 compiler/src、compiler/runtime、library）"));
   L.push("- probes_script：" + (f.probes.ran ? f.probes.script + " 退出码 " + f.probes.code : "无"));
   if (f.fuzz.defects !== undefined && f.fuzz.defects !== "") L.push("- fuzz 缺陷详情（种子 " + f.fuzz.seed + "，--show 3，含最小化程序）：\n```\n" + f.fuzz.defects + "\n```");
+  if (f.fuzz.triage !== undefined) {
+    L.push("- " + renderTriage(f.fuzz.triage, { programs: true }));
+    if (f.fuzz.triage.outcome === "all_baseline") L.push("  （以上缺陷经主控重放确认基线既有，主控未退回返工、未计返工轮次。验收线按既有口径处理：不计入 metrics.soundness_defects；先查台账是否已登记同一缺陷，已登记的只在报告引用，未登记的用 node tools/ledger_seq.ts alloc 领号登记；无法判断是否与本单同根因时发轻量 NEED_HUMAN。不必重跑 fuzz 复现。）");
+  }
   if (f.regressFull.suites !== undefined && f.regressFull.suites.length > 0) {
     L.push("- regress --full --with-cli 分项（主控实测，核对实施方单项数字时直接采用）：");
     for (const s of f.regressFull.suites) L.push("  · " + s.id + " " + s.name + " " + (s.ok ? "✅" : "❌") + " " + (s.detail.length > 160 ? s.detail.slice(0, 160) + "…" : s.detail));

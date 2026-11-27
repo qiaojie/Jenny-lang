@@ -295,7 +295,7 @@ function renderRuns(spec: BatchSpec, state: BatchState): string {
   const L = ["> 副本。过程与实测数字以任务日志（docs/log/tasks/）和验收报告（docs/tests/）为准；详情见 runs/。", ""];
   for (const t of spec.tasks) {
     const ts = state.tasks[t.id]!;
-    L.push("- **" + t.id + "**：" + STAGE_LABEL[ts.state] + "；返工 " + ts.reworkCount + " 次，预检重试 " + ts.preflightRetries + " 次 · [流水](runs/" + t.id + ".md) · [任务日志](" + rel(batchDirRel(spec.batch_id), "docs/log/tasks/" + t.id + ".md") + ")");
+    L.push("- **" + t.id + "**：" + STAGE_LABEL[ts.state] + "；返工 " + ts.reworkCount + " 次" + ((ts.baselineTriageRounds ?? 0) > 0 ? "，基线分流 " + ts.baselineTriageRounds + " 次" : "") + "，预检重试 " + ts.preflightRetries + " 次 · [流水](runs/" + t.id + ".md) · [任务日志](" + rel(batchDirRel(spec.batch_id), "docs/log/tasks/" + t.id + ".md") + ")");
   }
   const recent = spec.tasks.flatMap((t) => state.tasks[t.id]!.history.map((h) => ({ t: t.id, h }))).sort((a, b) => a.h.at.localeCompare(b.h.at)).slice(-30);
   if (recent.length > 0) L.push("", "最近的状态推进（最多 30 条）：", "");
@@ -513,7 +513,7 @@ function renderHumanSummary(spec: BatchSpec, state: BatchState): string {
     const verdict = ts.state === "MERGED"
       ? "已完成并合入 " + spec.base_branch + "。"
       : ts.state === "READY_TO_MERGE"
-        ? "独立验收与全量门禁全部通过" + (ts.reworkCount > 0 ? "（自动返工 " + ts.reworkCount + " 次）" : "") + "，分支 `" + (ts.branch ?? "orch/" + t.id) + "` 已推送，待合入 develop。"
+        ? "独立验收与全量门禁全部通过" + (ts.reworkCount > 0 ? "（自动返工 " + ts.reworkCount + " 次）" : "") + ((ts.baselineTriageRounds ?? 0) > 0 ? "（主控 fuzz 缺陷基线分流 " + ts.baselineTriageRounds + " 次，未计返工）" : "") + "，分支 `" + (ts.branch ?? "orch/" + t.id) + "` 已推送，待合入 develop。"
         : ts.state === "BLOCKED_HUMAN"
           ? "当前等待你拍板（" + (ts.block === null ? "见决策单" : GATE_LABEL[ts.block.gate_type] + "：" + ts.block.title) + "）。"
           : ts.state === "ABORTED"
@@ -552,7 +552,7 @@ function renderRunsDoc(spec: BatchSpec, t: TaskSpec, ts: TaskRunState): string {
     "> 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/" + t.id + ".md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。", "",
     "- 批次：" + spec.batch_id,
     "- 工作分支：" + (ts.branch ?? "—") + "；最新提交：" + (ts.lastCommit ?? "—"),
-    "- 当前阶段：" + ts.state + "（" + STAGE_LABEL[ts.state] + "）；返工 " + ts.reworkCount + " 次；预检重试 " + ts.preflightRetries + " 次；第 0 步退回 " + ts.step0Fixes + " 次",
+    "- 当前阶段：" + ts.state + "（" + STAGE_LABEL[ts.state] + "）；返工 " + ts.reworkCount + " 次；预检重试 " + ts.preflightRetries + " 次；第 0 步退回 " + ts.step0Fixes + " 次" + ((ts.baselineTriageRounds ?? 0) > 0 ? "；基线分流 " + ts.baselineTriageRounds + " 次" : ""),
     "- 耗时拆解：" + formatTaskDurationSummary(ts) + (formatTaskUsageTotals(ts) === "" ? "" : "；消耗：" + formatTaskUsageTotals(ts)), "",
     "## 状态迁移", "", "| 时间 | 从 | 到 | 说明 |", "| :-- | :-- | :-- | :-- |",
   ];

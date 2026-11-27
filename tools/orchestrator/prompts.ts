@@ -217,6 +217,7 @@ export function promptAccepting(
     "  · 绝不允许带本单健全性缺陷给 PASS / PASS_WITH_NOTES（若 soundness_defects > 0 仍给 PASS，编排器会强制红色熔断）；",
     "  · 首轮发现本单引入、根因清晰的局部漏路径/健全性缺陷：可自主给 REWORK 并写明 rework_items（同时照实填 soundness_defects 留档），编排器自动退回实施线修复（第 2 轮仍未清零才会强制熔断）；",
     "  · 经基线对照确认属基线既有、与本单根因独立且不在本单范围内的缺陷：新增台账条目 + 在报告与 unexpected_notes 醒目列出，不计入 soundness_defects；若本单自身修复合格，直接给 PASS_WITH_NOTES 放行，不必停单；",
+    "  · 事实块里“主控基线重放”判为基线既有的 fuzz 缺陷：这就是主控在 merge-base 基线副本上实测的基线证据（逐条缺陷程序在两侧各用自己树的检查器与参考执行重放、判定口径同 fuzz），主控因此未退回返工、未计返工轮次；按上一条处理——先查台账是否已登记同一缺陷（已登记只在报告引用、不重复登记），未登记的领号登记，与本单是否同根因存疑时发轻量 NEED_HUMAN；不必重跑 fuzz 复现；",
     "  · 若属规范空白/矛盾、需变更范围/方案、结构性补丁，或无法确认是否本单引入/是否同根因存疑需用户定夺：给 NEED_HUMAN 并附完整 human_gate，且为每个选项标明 next_stage（如“本单直接收尾”填 ACCEPTING、“退回修改”填 IMPLEMENTING、“暂停”填 HOLD）。",
     "- 退回（REWORK / MINOR_FIX）时必须填 rework_assessment，判断这次返工能否不经用户、由编排器直接交回实施线：",
     "  · kind：test_gap（只缺测试锁 / 探针，实现已核对正确）| doc_fix（文档、台账、提案状态等文字修正）| local_fix（根因清晰、在本单范围内的局部实现修复）| structural（要改结构 / 架构，或修法是平行表、按语法形状特判这类补丁）| spec_gap（规范空白或矛盾）| scope_change（要扩大或缩小已确认范围）；",

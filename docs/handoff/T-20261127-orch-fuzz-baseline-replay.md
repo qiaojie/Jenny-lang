@@ -75,3 +75,12 @@
 
 1. 提交到 `T-20261127-orch-fuzz-baseline-replay` 分支（带 `Agent:`、`Task:`、`Co-Authored-By`），不推送。
 2. 告诉用户结果；交 `claude-acceptance` 独立验收。通过后由用户在无批次处于 `ACCEPTING` 时合入 `develop` 并重启编排器，之后才能开 B2a 批次 `B-20261127-jrt-strict`。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收（`claude-code`，2026-11-27；用户要求按编排流程做完：设计卡经只读子代理第 0 步核对 PASS_WITH_NOTES，10 条补充全部采纳）
+- **分支：** `T-20261127-orch-fuzz-baseline-replay`（基于 `develop` @ `ea969db0`），未推送
+- **做了什么：** 主控 fuzz 带 `--out` 写出缺陷清单 `defects.json`（`fuzz.ts` 只读辅助输出）；新增随编排器走的重放脚本 `tools/orchestrator/fuzz_replay.ts`，在待验与 merge-base 基线两棵树上各用该树自己的检查器与参考执行逐条重放（口径同 fuzz `evaluate()`）；`doAccepting` 在返工 / `SOUNDNESS_REDLINE` 判定之前分流——全部基线既有则不返工、不动 `reworkCount`、只增 `baselineTriageRounds` 并把逐条证据交验收线，其余（含重放失败、不稳定、类不一致、清单缺失）失败关闭照旧。不新增状态、不改迁移表。
+- **实测：** tools tsc 0 错误；v1 单测 212/212（新增 25 条，旧代码加垫片 21 FAIL）；v1.1 单测 163/163；`regress` 41/41；`docs_audit` 失效链接 0；`status` / `validate B-20261127-jrt-strict` 退出码 0。真实演示：D304 / D305 探针两侧都复现 → 基线既有；人为放行 E0201 的待验副本真跑 fuzz 报 9 条 → 全部本单新引入。
+- **详情：** [任务日志](../log/tasks/T-20261127-orch-fuzz-baseline-replay.md)（设计卡、第 0 步核对落实表、需留意事项、流程摩擦）
+- **合入提醒：** 合入时不能有批次停在 `ACCEPTING`（自检时无批次在跑）；合入后重启编排器，B2a `B-20261127-jrt-strict` 之后才能开跑。
