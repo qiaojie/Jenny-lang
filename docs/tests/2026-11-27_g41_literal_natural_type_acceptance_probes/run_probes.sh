@@ -42,6 +42,8 @@ for f in s1a s1b s1c s1d s1e; do row H10 "$D/H10_shell_arm_family/$f.jn" $f chec
 for f in s2a s2b s2c; do row H11 "$D/H11_tuple_i64_to_f64/$f.jn" $f check-failed; done
 # 复核轮 3 新增：H13 期望被拒（check-failed）。s3a～s3c 附运行驱动 drv 展示放行后的后果；s3d～s3g 只看下方诊断码（应非空）
 for f in s3a_tuple_float_into_i64 s3b_tuple_int_into_bool s3c_array_300_into_u8; do row H13 "$D/H13_shell_container_arm/$f.jn" drv check-failed; done
+# 复核轮 4 新增：H14 语句位 if / match 各臂块尾异型（值被丢弃），期望零诊断、运行通过
+for n in 1 2 3; do row H14 "$D/H14_stmt_shell_discard/stmt_$n.jn" f pass; done
 echo
 echo "反例诊断码（待验 / 基线）："
 for F in H01n_local_neg.jn H03n_pkg_neg/case.jn H05n_paired_neg/case.jn H10_shell_arm_family/s1a.jn H11_tuple_i64_to_f64/s2a.jn H12_mixed_family_array_crash/c1a.jn H12_mixed_family_array_crash/c1b.jn H13_shell_container_arm/s3a_tuple_float_into_i64.jn H13_shell_container_arm/s3b_tuple_int_into_bool.jn H13_shell_container_arm/s3c_array_300_into_u8.jn H13_shell_container_arm/s3d_tuple_300_into_u8.jn H13_shell_container_arm/s3e_match_float_into_i64.jn H13_shell_container_arm/s3f_reversed_arms.jn H13_shell_container_arm/s3g_array_float_into_i64.jn; do

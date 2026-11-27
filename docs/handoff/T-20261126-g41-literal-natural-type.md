@@ -342,3 +342,14 @@ fn bad(k: i64) -> i64 {
   - `cd compiler && node tools/regress.ts`：**41 / 41 通过**（E16 2510 条 run 2481/2481；E19 `tsc` 0 错；E20 101 passed；E23/E24 健全性缺陷 0/0；E34 2594 单元 0 capability 跳过；E36 7095 单元 623,696 次求值 0 冲突；E37 15/15；E39 73/73）；`--catalog` **309 / 309 一致**。
   - 留出探针 `run_probes.sh`：**H13 全部 7 支（`s3a`–`s3g`）精准单报 `E0313` / `E0345`**，H01–H07、H10–H12 全绿；`Q4-M1a` / `Q4-M1b` 撤回变异分别令 7/7 条 H13 反例与 2/2 条 `catch` 反例全部转红。
 - **详细记录：** 见任务日志 [`docs/log/tasks/T-20261126-g41-literal-natural-type.md`](../log/tasks/T-20261126-g41-literal-natural-type.md) §7。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **Agent 和时间：** claude-acceptance，2026-11-27（返工复核轮 4）
+- **验收对象：** `a02ba412`（merge-base `827ffb44`）；报告 [`2026-11-27_g41_literal_natural_type_acceptance_rework4.md`](../tests/2026-11-27_g41_literal_natural_type_acceptance_rework4.md)
+- **已修好：** 复核轮 3 的 S3 已修好（H13 七个写法全部被拒；撤回修法后 `E0313-N19`～`N24`、`E0345-N382` 转红）；S1、S2、C1、F1、F2 仍成立；门禁全绿，新种子 `311762012` 0 / 0；**本单健全性缺陷 0**。`D304`、`D305` 仍开放（Q2 选 A，不计入本单）。
+- **剩余问题 R1（本单引入，保守误拒，非健全性）：** 语句位（值被丢弃）的 `if` / `match` 各臂块尾类型不同（如 `if c { fi() } else { fb() }`，`i64` / `bool`）报 `E0345`；基线零诊断，next/00 §3.2 也没有这条限制。来自 Q3 返工的失败关闭没排除语句位。仓内无受影响文件。探针 `H14_stmt_shell_discard/`。
+- **为何交用户：** 本单返工已 4 轮，超过默认上限 3 轮；R1 是登记台账后本单收尾（选项 A），还是再改一小轮（选项 B），由用户决定。

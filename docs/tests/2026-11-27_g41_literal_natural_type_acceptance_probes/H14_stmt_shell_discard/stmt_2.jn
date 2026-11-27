@@ -1,0 +1,10 @@
+// H14（复核轮 4，R1 保守误拒，非健全性）：语句位（值被丢弃）的 if / match，各臂块尾是不同返回类型的调用。next/00 §3.2 规定块尾值只在值位置有意义，规范未要求语句位各臂同型；基线 827ffb44 零诊断，本单自 Q3 返工（b13d56a8）起报 E0345“分支类型不兼容”。期望零诊断
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+fn f(c: bool) -> i64 {
+  match c {
+    true -> { fi() }
+    false -> { fb() }
+  }
+  return 0
+}
