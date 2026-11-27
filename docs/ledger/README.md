@@ -9,6 +9,7 @@
 | **编译器（现行）** | [`compiler.md`](./compiler.md) | `Dxxx`（缺陷/遗留）、`Txx`（临时措施） | 前端、去糖、名字解析、语义与借用检查、参考后端 `jrt`、编译器工具链。只放还要处理的条目与在用临时措施，新登记写这里 |
 | **编译器（归档）** | [`compiler_archive.md`](./compiler_archive.md) | 同上，与现行统一连号 | 已关闭条目、已退役临时措施、2026-11-26 拆分前的变更记录（含 R15 历史） |
 | **语言规范缺口** | [`spec_gap_ledger.md`](./spec_gap_ledger.md) | `G-xx` | 实施与验收期间暴露的语言规范缺口、跨卷冲突与论证状态索引 |
+| **形式化验证线** | [`formal.md`](./formal.md) | `FMxx` | `formal/` 形式化模型缺陷与 `formal_lags` 待追同步项（与 `formal_diff.gaps.json` 双向绑定，波次出口前清零） |
 | **其他模块（按需新建）** | 如 `library.md`、`runtime.md`、`tools.md` | 建议 `Lxx` / `RTxx` / `TLxx`（临时措施统一 `Txx`） | 标准库、C99 运行时、编排与研发工具等 |
 
 ## 2. 台账维护铁律（由 `tools/preflight.ts` 自动守卫）

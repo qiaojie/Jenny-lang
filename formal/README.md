@@ -11,9 +11,10 @@
 | [`JennyCore/Static.lean`](./JennyCore/Static.lean) | [`core/02`](../docs/design/specs/core/02_ownership_and_borrowing.md)、[`core/03`](../docs/design/specs/core/03_views_and_origin.md) | 诊断码 `DiagCode`、`σ` 五态自动机、`OriginToken` 演算、核验证器 `verifyCoreFn`、前端自动织入器 `compileFn`（`ReservedMut`、覆写三步、`φ-Join` 补齐 `dropSlot`、LIFO 两阶段出口） |
 | [`JennyCore/Soundness.lean`](./JennyCore/Soundness.lean) | $\Omega_1 \land \Omega_2 \land \Omega_3$ | 全局存储不变式 `StoreInv`、9 步微转移守恒引理、`verifyExpr_sound`、`verifyStmt_sound`、`verifyCoreFn_sound`、`compileFn_sound` 与无参推论 `closed_compileFn_sound` |
 | [`JennyCore/Examples.lean`](./JennyCore/Examples.lean) | 正反例语料对照 | 8 组正例（`VerifiedFn` + 安全定理实例化 + 堆快照零泄漏验证）与 9 组反例（静态诊断拦截 + 绕过检查器的裸 Core 故障对照） |
-| [`JennyCore/Predicates.lean`](./JennyCore/Predicates.lean) | [`next/00`](../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7～§1.7.1、[`next/02`](../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1、[`next/04`](../docs/design/specs/next/04_arena.md) §6.2、P-07 §3.3 / P-20 / P-33 / S2.4-0 Q5 | 阶段 2 类型构造器（含 `T ! E`）、K-2 八谓词 + `P-33` 标记 trait（`NonView` / `Boxable`）、`arena []T` / `arena(mut) []T` 与 `E0327`/`E0323`/`E0353` 完整矩阵、独立规约谓词 `ForbiddenAt`/`Forbidden` 与组合矩阵完备性/诊断精确性、擦除载体与六类受控出口值级 `DropEff`、投影权限与嵌套可空 `E0302`；定理 `k2_implications_sound`、`needsDrop_not_arena`、`arenaStorable_implies_trivialCopy`、`boxable_implies_nonView`、`alias_subst_commutes_combination_check`、`checkNF_complete_no_forbidden`、`check_subst_unfold_complete`、`checkNF_diag_exact`、`val_dropEff_sound`、`ctrl_exit_dropEff_sound`、`dropEff_monotone_sound`、`erased_construct_dropEff_sound`、`erased_construct_uncharged_unsound` |
+| [`JennyCore/Predicates.lean`](./JennyCore/Predicates.lean) | [`next/00`](../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7～§1.7.1、[`next/02`](../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1、[`next/04`](../docs/design/specs/next/04_arena.md) §6.2、P-07 §3.3 / P-20 / P-33 / S2.4-0 Q5 | 阶段 2 类型构造器（含 `T ! E`）、K-2 八谓词 + `P-33` 标记 trait（`NonView` / `Boxable`）+ 五态存储格 `Storage5`、15 槽分极性三态求值 `Pred3`/`evalSlot3`、派生预言机向量导出 `dumpF1VectorsJson`、`arena []T` / `arena(mut) []T` 与 `E0327`/`E0323`/`E0353`/`E0305` 完整矩阵、独立规约谓词 `ForbiddenAt`/`Forbidden` 与组合矩阵完备性/诊断精确性、擦除载体与六类受控出口值级 `DropEff`、投影权限；定理 `k2_implications_sound`、`needsDrop_not_arena`、`arenaStorable_implies_trivialCopy`、`boxable_implies_nonView`、`alias_subst_commutes_combination_check`、`checkNF_complete_no_forbidden`、`check_subst_unfold_complete`、`checkNF_diag_exact`、`val_dropEff_sound`、`ctrl_exit_dropEff_sound`、`dropEff_monotone_sound`、`erased_construct_dropEff_sound`、`erased_construct_uncharged_unsound`、`bare_param_polarity_contract`、`slot3_ground_exact`、`must_slot_subst_sound`、`may_slot_subst_sound`、`exact3_slot_subst_sound` |
 | [`JennyCore/HandleBorrow.lean`](./JennyCore/HandleBorrow.lean) | [`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md)、P-20 附录 F（注：目前对应 11-12 词法锁原版模型，`f2-layered` 细化待跟进） | 两槽句柄表 `Free`/`Live`/`Deferred`/`Retired`、`(idx, gen, tyTag)`、代际饱和退役、C15 只写回当前 `idx`、词法路径锁、`rcheck` 围栏、`?`/`raise` 解锁；定理 `handle_guard_never_dangles`、`handle_payload_dropped_at_most_once`、`handle_aba_generation_safe`、`handle_closed_run_exact_once_drop`、`c15_writeback_observational_equiv`、`owner_path_lock_eliminates_deferred` |
-| [`Main.lean`](./Main.lean) | CLI 验证入口 | 执行 F0 的 17 项正反检查，再执行 F1 86 条与 F2 29 条可执行探针 |
+| [`Main.lean`](./Main.lean) | CLI 验证与向量导出入口 | 无参数执行 F0 17 项、F1 103 条与 F2 29 条可执行探针；`--dump-f1-vectors` 输出派生预言机 JSON（[`vectors/f1_predicates.json`](./vectors/f1_predicates.json)） |
+| [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) | 全量公理审计脚本 | 遍历 `formal/JennyCore/*.lean` 全部 185 条公开 `theorem`（含既有 28 条核心定理与 A1 新增 5 条分极性定理），核验仅依赖 `{propext, Classical.choice, Quot.sound}` |
 
 > **规范同步与废弃记录（2026-11-27）**：
 > - 原 `F3`（`JennyCore/ArenaBrand.lean`）及 `Predicates.lean` 中的 `STy.arenaBrand` 分支已随主线规范 `P-35`（废除 Arena 品牌参数）整体废弃移除；历史任务日志与评审记录仍保留在 `formal/docs/` 作为证据存档。
@@ -27,12 +28,18 @@
 cd formal
 
 # 1. 全量机器检查编译（验证全部定理 0 sorry）
-#    2026-11-27 F1 规范对齐自检：退出码 0；21 个作业；日志无 warning 行
+#    2026-11-28 A1（T-20261127-formal-a1-f1-oracle）自检：退出码 0；21 个作业；日志无 warning 行
 lake build
 
 # 2. 运行正反双向可执行验证套件
-#    2026-11-27 F1 规范对齐自检：退出码 0；F0 17/17，F1 86/86，F2 29/29
+#    2026-11-28 A1 自检：退出码 0；F0 17/17，F1 103/103，F2 29/29
 lake exe jenny_proto
+
+# 3. 核验全量公开定理公理依赖（185 条，含既有 28 条核心定理 + A1 新增 5 条分极性定理）
+lake env lean tools/audit_axioms.lean
+
+# 4. 校验派生预言机向量零漂移
+diff -u <(lake exe jenny_proto --dump-f1-vectors) vectors/f1_predicates.json
 ```
 
 ## 3. 公理依赖审计
@@ -71,7 +78,7 @@ import JennyCore
 #print axioms JennyCore.HandleBorrow.f2Probes_ok
 ```
 
-2026-11-27 规范对齐自检：以上 28 条导出核心定理（涵盖 `F0`、`F1`、`F2`）的公理集合均落在标准基础公理 `{propext, Classical.choice, Quot.sound}` 之内（无 `sorryAx`、无 `ofReduceBool`、无自定义公理）。
+2026-11-28 A1（`T-20261127-formal-a1-f1-oracle`）自检：以上 28 条既有核心定理声明全部未改，连同本单新增 5 条分极性定理（`bare_param_polarity_contract`、`slot3_ground_exact`、`must_slot_subst_sound`、`may_slot_subst_sound`、`exact3_slot_subst_sound`）在内全仓库 185 条公开定理已由 [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) 全量审计，公理集合均落在标准基础公理 `{propext, Classical.choice, Quot.sound}` 之内（无 `sorryAx`、无 `ofReduceBool`、无自定义公理）。
 
 ## 4. 伴随计划与任务交接（物理隔离约定）
 
