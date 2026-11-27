@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
+| T-20261127-wave1-tail-mines | Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-wave1-tail-mines | [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [流水](runs/T-20261127-wave1-tail-mines.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -85,6 +85,12 @@
 - **做了什么**：用户拍板选择 A（resume）：好的。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261127-wave1-tail-mines/decisions/T-20261127-wave1-tail-mines_Q1.md](decisions/T-20261127-wave1-tail-mines_Q1.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-11-27 21:02:42 +09:00）
+
+- **做了什么**：已经按你拍板的 Q1 方案 A 定稿并提交了第 0 步完整设计卡。第一组 D304 方案已写死为“所有权检查器给局部 Arena 借用绑定盖上自身来源根（拦住跨块赋值、块尾传出、子切片逃逸和同根覆写）+ 运行时复制统一返回非拥有视图/值”，既彻底堵住 3 类 UAF 又完全忠实 P-35 的词法释放时机。第二组 D305+D299 收成唯一函数值调用入口并按确认沿用 E0345（顺带修掉语句位调用非函数字段/下标导致的内部崩溃），第三组 D306 用显式布尔参数下传丢弃位且不动 check 对外签名。待裁定项已清零，文档断链 0 个，现已准备好交独立核对线评审。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m · 测试耗时 0s · Token 68.6k（in 48.1k / out 20.5k / think 10.3k / cache 3.25M） · 2 轮
+- **相关产出**：提交 `4a25416d` · [docs/log/tasks/T-20261127-wave1-tail-mines.md](../../../log/tasks/T-20261127-wave1-tail-mines.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,9 +98,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-wave1-tail-mines · Wave 1 尾部基线地雷清障：D304 Arena 守卫复制二次析构、D305 + D299 函数值调用检查收成一个入口、D306 丢弃位标志下传
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 15m25s（Agent 15m25s + 测试 0s）
-- **累计 Token 与费用**：agy 454.2k
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 19m25s（Agent 19m25s + 测试 0s）
+- **累计 Token 与费用**：agy 522.7k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-wave1-tail-mines.md) · [交接单](../../../handoff/T-20261127-wave1-tail-mines.md) · [详细流水](runs/T-20261127-wave1-tail-mines.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
