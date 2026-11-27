@@ -1,0 +1,11 @@
+struct Node { v: isize, parent: gc(weak) Node = null }
+fn up(w: gc(weak) Node) -> isize {
+  if w == null { return 0 }
+  if w.is_alive() { return 1 }
+  val s: gc? Node = w.upgrade()
+  if s != null { return 2 }
+  return 3
+}
+fn mk(g: gc Node) -> gc(weak) Node { return g.weak() }
+fn ident(g: gc Node) -> bool { val h: gc Node = g.clone()  return g == h }
+fn main() -> isize { return 0 }

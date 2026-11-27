@@ -1,0 +1,7 @@
+// Step 0 probe 08: core/04 §7.5 & marker.jni FaultCode.GcCycleLeakDetected
+// Expect: jenny parse -> 0 errors (FaultCode is MVP; check needs prototype FaultCode update).
+
+pub fn check_fault_code() -> str {
+    val c: FaultCode = FaultCode.GcCycleLeakDetected
+    return c.name()
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261127-s2-4-0-gc-spec",
+  "seed_range": [
+    158392000,
+    158393000
+  ],
+  "allocations": [
+    {
+      "seed": 158392000,
+      "task_id": "T-20261127-s2-4-0-gc-spec",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-26T17:43:16.510Z"
+    }
+  ]
+}

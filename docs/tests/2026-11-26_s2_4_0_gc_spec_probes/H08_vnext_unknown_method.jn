@@ -1,0 +1,7 @@
+struct Node { v: isize }
+fn f(g: gc Node, w: gc(weak) Node) -> isize {
+  g.nonexistent(1, 2)
+  w.nonexistent()
+  return 0
+}
+fn main() -> isize { return 0 }

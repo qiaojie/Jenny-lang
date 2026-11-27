@@ -1,91 +1,96 @@
-# 运行期设计 · 04：双模式托管堆 GC 引擎（`tracing` vs `rc_only`）运行时
+# 运行期设计 · 04：双模式托管堆 GC 引擎（`cyclic` vs `rc_only`）运行时
 
 > **所属分卷**：`RT-Vol.4`（覆盖 `RT-08` 托管堆 GC 引擎）
-> **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §8、[`../proposal/gc_acyclic_compile_option_proposal.md`](../proposal/gc_acyclic_compile_option_proposal.md)（P-04）
+> **状态**：草案 v2（2026-11-27 随 `S2.4-0` / `G-42` 对齐 `next/03`、`core/05 §7` 与 `P-04` 拍板修订）
+> **关联语言规范**：[`../next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §7、[`../proposal/gc_acyclic_compile_option_proposal.md`](../proposal/gc_acyclic_compile_option_proposal.md)（P-04）
 
 ---
 
 ## 1. 设计总览与编译期双策略切换
 
-托管堆 `gc T` 属于**执行域局部（Domain-Local，`!Send`）**存储。根据 [`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) 的语义 D（D-a 首版实现：统一引用计数 + 后备追踪）与提案 P-04（`gc_policy = "rc_only"`），运行期 `RT-08` 支持通过编译宏 `JENNY_GC_POLICY_RC_ONLY` 在两种模式间切换：
+托管堆 `gc T` 属于**执行域局部（Domain-Local，`!Send`）**存储。根据 [`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) 的语义 D（D-a 首版实现：统一引用计数 + 后备追踪）与提案 P-04（`gc_policy = "cyclic" | "rc_only" | "forbid"`，见 `next/03 §13`），运行期 `RT-08` 支持通过编译宏 `JENNY_GC_POLICY_RC_ONLY` 在 `cyclic` 与 `rc_only` 两种运行期模式间切换（`forbid` 下整体裁除 `RT-08`）：
 
-| 运行期子机制 | `gc_policy = "tracing"`（默认） | `gc_policy = "rc_only"`（Debug/Test） | `gc_policy = "rc_only"`（Release） |
+| 运行期子机制 | `gc_policy = "cyclic"`（默认） | `gc_policy = "rc_only"`（Debug/Test） | `gc_policy = "rc_only"`（Release） |
 | :--- | :---: | :---: | :---: |
-| **`strong_rc` 即时递减与级联释放** | ✅ 启用 | ✅ 启用 | ✅ 启用 |
-| **`gc(weak)` 弱引用与墓碑控制** | ✅ 启用 | ✅ 启用 | ✅ 启用 |
-| **隐式守卫 `KA`（访问锁）/ `KB`（借用保活）** | ✅ 启用 | ✅ 启用 | ✅ 启用 |
-| **域内活跃对象侵入式双向链表** | ✅ 启用 | ✅ 启用（仅供第 5 步查环） | ❌ **物理裁剪（0 字节）** |
-| **影子栈 (`ShadowFrame`) 与 `composite_roots`** | ✅ 启用 | ❌ 裁剪 | ❌ **物理裁剪** |
-| **后备标记-两遍清扫收集器 (`trace_fn`/`detach_fn`)** | ✅ 启用 | ❌ 裁剪（仅域退出第 5 步查 `rc > 0`） | ❌ **物理裁剪** |
+| **`rc` 即时递减与级联释放** | ✅ 启用 | ✅ 启用 | ✅ 启用 |
+| **`gc(weak)` 按需弱侧表与 ABA 代际退役** | ✅ 启用 | ✅ 启用 | ✅ 启用 |
+| **隐式守卫 `KA`（借用保活 `rc`）/ `KB`（访问登记与写检查点）** | ✅ 启用 | ✅ 启用 | ✅ 启用 |
+| **域内活跃对象调试链表（`debug_live_list`）** | 按需（或由堆页遍历） | ✅ 启用（仅供第 5 步查环与源码点位报告） | ❌ **物理裁剪（0 字节）** |
+| **影子栈 (`JnGcShadowFrame`) 与五类 `composite_roots`** | ✅ 启用 | ❌ 裁剪 | ❌ **物理裁剪** |
+| **后备标记-两遍清扫收集器 (`trace_fn`/`detach_fn`)** | ✅ 启用 | ❌ 裁剪（仅保留只读 `trace_fn`/`detach_fn` 供第 5 步报环后清理） | ❌ **物理裁剪** |
 
 ---
 
-## 2. `gc T` 对象头布局与对象状态机
+## 2. `gc T` 对象头布局与即时回收路径
 
-### 2.1 对象头物理结构
+### 2.1 对象头逻辑与物理结构（对齐 `next/03 §2.1`）
 
 ```c
-typedef enum jn_gc_obj_state {
-    JN_GC_LIVE         = 0, // 正常存活
-    JN_GC_DEAD         = 1, // 清扫第一遍：逻辑已死（不可经 weak 升级，等待摘除子边）
-    JN_GC_PENDING_FREE = 2  // 清扫第二遍：子边已摘除，等待物理释放（或 weak_rc 归零）
-} jn_gc_obj_state_t;
+/* 对象头标志位（对齐 next/03 §2.1） */
+enum {
+    JN_GC_FLAG_MARKED   = 1u << 0, // 后备追踪可达标记位（仅 cyclic 模式使用）
+    JN_GC_FLAG_HAS_WEAK = 1u << 1, // 已分配按需弱侧表项（JnGcWeakTable）
+    JN_GC_FLAG_DEAD     = 1u << 2, // 已进入析构/白集合冻结：退出追踪与计数，弱引用立即失效
+    JN_GC_FLAG_ACCESSED = 1u << 3, // KB 访问登记快路径标志位（未置位时写检查点仅一次位读）
+};
 
 typedef struct jn_gc_hdr {
-    uint32_t strong_rc;              // 强引用计数（含变量持有 + KB 借用保活计数）
-    uint32_t weak_rc;                // 弱引用计数（+1 表示本体存活对内存块的保活票）
-    uint16_t ka_active_borrows;      // KA 动态独占访问守卫计数（防重入写冲突）
-    uint8_t  state;                  // jn_gc_obj_state_t
-    uint8_t  mark_bit;               // 后备追踪颜色位（仅 tracing 模式使用）
-    const jn_type_desc_t* desc;      // 类型描述符（含 drop_fn / trace_fn / detach_fn）
+    uint32_t rc;                     // 统一强引用计数（含所有强持有位置 + KA 借用保活计数；溢出报 REFCOUNT_OVERFLOW）
+    uint16_t type_idx;               // 域类型表下标（指向 jn_type_desc_t：drop_fn / trace_fn / detach_fn）
+    uint8_t  alloc_info;             // 分配器元信息（如 LOS / 尺寸分级）
+    uint8_t  flags;                  // JN_GC_FLAG_{MARKED, HAS_WEAK, DEAD, ACCESSED}
+    /* KB 访问登记计数可内嵌或挂域侧访问表（由 JN_GC_FLAG_ACCESSED 快路径门控，对齐 core/05 §7 第 7 行） */
 #if !defined(JENNY_GC_POLICY_RC_ONLY) || !defined(NDEBUG)
-    struct jn_gc_hdr* prev;          // 域内所有托管对象双向链表（Release rc_only 下裁剪）
-    struct jn_gc_hdr* next;
+    struct jn_gc_hdr* debug_prev;    // 域内活跃对象链表（rc_only Release 下物理裁剪）
+    struct jn_gc_hdr* debug_next;
 #endif
 } jn_gc_hdr_t;
 ```
 
-### 2.2 无环对象的确定性即时回收路径（`strong_rc` 归零）
+> **口径对齐（`G-42` / `W2-8`）**：① **`KA`** 负责借用期**保活**（计入对象头 `rc`；v0.2 一律执行 `retain` / `release`，不做 `E-3` 静态消除）；**`KB`** 负责借用期**访问登记与内容稳定**（读共享、写独占，经 `JN_GC_FLAG_ACCESSED` 快路径与写检查点 E-1 检出 `RUNTIME_BORROW_VIOLATION`），与 [`core/05 §7`](../core/05_storage_classes.md) 第 6、7 行一致；② 弱引用采用按需侧表 `JnGcWeakTable`（[`next/03 §5`](../next/03_gc_and_managed_heap.md)），不占用未调 `.weak()` 对象的头空间，代际号 `gen` 饱和即永久退役。
 
-由于含 `gc` 的类型禁止定义用户自定义 `drop` 钩子（`E0213`），当 `strong_rc` 在运行期递减至 `0` 时：
-1. 若 `hdr->ka_active_borrows != 0`，立即触发动态借用冲突故障 `RUNTIME_BORROW_VIOLATION`；
-2. 将 `hdr->state` 置为 `JN_GC_DEAD`（使一切指向该对象的 `gc(weak) T` 的 `.upgrade()` 立即返回 `null`）；
-3. 沿 `desc->drop_fn`（编译器合成的字段级释放函数）释放对象内部持有的非托管资源（如 `String`、`Vec`、`heap` 字段），并对内部 `gc` 子字段递减 `strong_rc`（采用显式工作栈迭代释放，防止超长链表递归爆栈！）；
-4. 从域对象链表摘除该节点，递减 `weak_rc` 的本体保活票；若 `weak_rc == 0` 则立即调用 `__jn_free` 归还内存，否则置为 `JN_GC_PENDING_FREE` 待最后一个 `gc(weak)` 消失时释放头块。
+### 2.2 无环对象的确定性即时回收路径（`rc` 归零）
+
+由于满足 `MayContainStrongGc` 的类型禁止定义用户自定义 `drop` 钩子（`E0213`），当 `rc` 在运行期递减至 `0` 时（[`next/03 §4.2`](../next/03_gc_and_managed_heap.md)）：
+1. 若对象存在活跃 `KB` 访问登记（`JN_GC_FLAG_ACCESSED` 置位且访问侧表非空），触发可恢复故障 `RUNTIME_BORROW_VIOLATION`；
+2. 置 `hdr->flags |= JN_GC_FLAG_DEAD`；若 `JN_GC_FLAG_HAS_WEAK` 置位，立即对弱侧表项执行 `entry->gen++`、`entry->obj_ptr = NULL`（饱和则永久退役，使一切 `gc(weak) T` 的 `.upgrade()` / `.is_alive()` 立即按 C15 规范化失效）；
+3. 推入域析构队列 `destroy_queue`，由外层迭代循环沿 `desc->drop_fn` 释放内部非托管资源（`String`、`Vec`、`heap`、`handle(own)`、`BumpArena` 等）并对内部强 `gc` 子字段递减 `rc`（显式队列迭代，防止超长链表递归爆栈）；
+4. 从 `debug_live_list`（若有）摘除，移交至待归还队列 `pending_free`（尸体的唯一所有者；分配失败前与域结束第 6 步必排空归还）。
 
 ---
 
-## 3. `tracing` 模式：影子栈、六类复合根与两遍清扫（Two-Pass Sweep）
+## 3. `cyclic` 模式：影子栈、五类复合根与两遍清扫
 
-### 3.1 根枚举体系（对应 [`next/03`](../next/03_gc_and_managed_heap.md) 06 号推演 R1–R7）
+### 3.1 根枚举体系（对应 [`next/03 §3`](../next/03_gc_and_managed_heap.md) 与 06 号推演 R1–R7）
 
-每个包含 `gc` 堆域的执行上下文（主线程或 `SyncContext`）维护 `jn_gc_domain_t`：
-1. **影子栈（Shadow Stack）**：每个持有 `gc` 局部变量的栈帧将 `jn_shadow_frame_t { prev, num_roots, void** roots }` 链入域顶；
-2. **六类复合根注册表（`composite_roots`）**：当 `Vec<gc T>`、`HashMap<K, gc T>`、`HandleTable`、冷纤程帧（Cold Fiber Frame）、栈闭包环境或 `FiberLocal` 槽位持有强 `gc` 引用时，注册至域复合根表；
-3. **写屏障与分配阈值**：当累计分配字节超过阈值时，在安全点触发后备标记-清扫。
+每个包含 `gc` 堆域的执行上下文（`ThreadPinned` 线程或 `StrandSerial` 串行域；`v0.2` 为单线程主域或 `jrt` 单测试域）维护 `JnGcHeapDomain`：
+1. **影子栈（`JnGcShadowFrame`）**：每个持有 `gc` 局部变量的栈帧将 `{ prev, count, slots[] }` 链入域顶 `shadow_top`；`Moved` 死槽与离开词法生命期的槽位不晚于其后首个分配安全点置 `NULL`，`v0.2`（`S2.6` 首版）借用形参一律入本帧影子槽（`W2-4`）；
+2. **五类复合根双链表（`composite_roots`）**：栈复合变量（含栈闭包环境与无名复合值）、异步帧、`@tls static`、句柄表（`HandleTable`）、纤程局部区（`FiberLocal`）中满足 `GcTrace` 的宿主注册至域复合根链表（`BumpArena` 不含 `gc`，不是复合根）；
+3. **分配安全点收集**：分配器无可用空间或达到收集触发条件时，在分配安全点同步执行后备标记-清扫（`in_finalizer` 置位期间分配不触发收集）。
 
-### 3.2 两遍清扫协议（彻底阻断终结期复活与悬垂访问）
+### 3.2 标记、白集合冻结与拆边清扫（阻断终结期复活与悬垂访问）
 
-在标记阶段从影子栈与 `composite_roots` 出发，通过 `desc->trace_fn` 标记所有可达对象后，对全部不可达（`mark_bit == 0`）的成环孤岛对象执行严格的**两遍清扫**：
-* **第一遍（批量标记 `JN_GC_DEAD` + 释放非 GC 资源 + 摘除环内边）**：
-  1. 将本轮所有不可达对象统一置为 `state = JN_GC_DEAD`（保证同轮死亡对象之间的任何弱引用升级均看到 `null`）；
-  2. 对每个死亡对象调用非 GC 字段清理，并调用 `desc->detach_fn` 仅将环内子引用置空（不触发级联 RC 递减，避免重复访问同轮白对象）；
-  3. 将状态推进为 `JN_GC_PENDING_FREE`。
-* **第二遍（物理回收）**：
-  遍历本轮 `JN_GC_PENDING_FREE` 列表，递减本体保活票；`weak_rc == 0` 者立即物理 `free`。
+在标记阶段从影子栈与五类 `composite_roots` 出发，通过 `desc->trace_fn` 置位所有可达对象的 `JN_GC_FLAG_MARKED` 后，对全部不可达且未 `DEAD` 的成环孤岛对象构成白集合 `W` 执行清扫（[`next/03 §6.4`](../next/03_gc_and_managed_heap.md)）：
+* **第 1 阶段（批量冻结与弱项失效）**：将 `W` 中全部对象统一置 `JN_GC_FLAG_DEAD` 并立即失效其弱侧表项（保证同轮死亡对象之间的任何弱引用升级均看到 `null`）；
+* **第 2 阶段（拆边与非 GC 清理）**：逐对象执行 `desc->detach_fn` 仅将指向 `W` 内其他白对象的强 `gc` 槽置空（不维护 `W` 内部计数；指向存活对象的边正常 `release`），并运行不含 `gc` 的字段析构与原生资源释放，随后推入 `pending_free`；
+* **第 3 阶段（复位与排空）**：复位存活对象的 `JN_GC_FLAG_MARKED` 与域 `in_finalizer`，按回收策略排空 `pending_free` 归还物理内存。
 
 ---
 
 ## 4. 域退出 7 步协议与 `rc_only` 第 5 步精确环检测
 
-当 `SyncContext` 或主程序执行域结束时，按 [`next/03`](../next/03_gc_and_managed_heap.md) §12 执行 7 步协议：
-1. **第 1 步（封闭入口）**：置 `domain->sealed = true`（此后任何新分配或访问触发 `DOMAIN_SEALED_ACCESS`）；
-2. **第 2 步（等待子纤程）**：等待域内所有子纤程终止并析构其帧；
-3. **第 3 步（清理 `FiberLocal`）**：按逆序析构所有域局部槽位；
-4. **第 4 步（清理 `HandleTable` 内容）**：销毁句柄表中残余对象的强引用（保留表头至第 7 步）；
-5. **第 5 步（清扫残余 `gc` 对象）**：
-   * **`tracing` 模式**：执行最终一轮根清零后的两遍清扫，回收所有残余强引用环；
-   * **`rc_only` Debug/Test 模式**：由于第 1–4 步已释放全部外部根且所有无环对象均已随 `strong_rc == 0` 级联释放并摘出链表，**此时域链表若非空，链表上剩余的每一个对象 100% 属于未解开的强引用环（0 误报）**！运行时遍历残余链表，聚合各类型的残留实例数与字节数，向诊断通道输出 `W_RT_GC_CYCLE` 报告；
-   * **`rc_only` Release 模式**：无操作（0 指令开销）。
-6. **第 6–7 步**：释放句柄表表头、Arena 表与域控制块内存。
+当执行域结束（含 `v0.2` 单线程下 `main` 正常/错误返回、顶层未捕获故障拆除与 `jrt` per-test 域销毁，见 `next/03 §12` `W2-1`）时，**严格按 [`next/03 §12`](../next/03_gc_and_managed_heap.md) 7 步顺序与三层续点执行**：
+
+1. **第 1 步（终止纤程与 `FiberLocal`）**：按结构化父子次序 LIFO 析构全部纤程帧局部与 `FiberLocal`（逐项封闭；`v0.2` 单线程退化为主帧 LIFO 析构）。完成后本域全部运行期借用计数（`KA`/`KB`、句柄表项计数、arena 读者计数、`rcheck`）归零；
+2. **第 2 步（析构域局部存储，三小步依次执行）**：
+   - **2.1 句柄表**：进入 `Destroying`，按表项序号升序析构（含 `Deferred` 项），完成后进入 `Drained` 并**保留表头至第 7 步**；
+   - **2.2 封闭前后备追踪**：`cyclic` 模式下执行一次常规后备追踪回收此时已不可达的环（含因句柄表销毁释放的环）；**`rc_only`（Debug 与 Release 均）跳过本小步**；
+   - **2.3 析构 `@tls static`**：按初始化逆序逐项封闭并析构（此后访问或首次懒初始化报致命级 `DOMAIN_SEALED_ACCESS`）；
+3. **第 3 步（撤销根登记）**：撤销全部影子帧与复合根登记（仅保留防御分支中计数非零被保留句柄表的复合根）；
+4. **第 4 步（封闭域入口）**：此后句柄操作返回 `HandleError.Invalid`（`new handle` 报 `HANDLE_POOL_DESTROYING`），访问 `@tls static` / `FiberLocal` 触发致命级 `DOMAIN_SEALED_ACCESS`；
+5. **第 5 步（最终清扫 / `rc_only` 环检出）**：
+   - **`cyclic` 模式**：从第 3 步保留复合根（合法程序为空）标记后，对未标记且未 `DEAD` 的残余对象执行 §3.2 拆边清扫；
+   - **`rc_only` Debug/Test 模式**：排除第 3 步防御分支保留闭包后，因第 1–4 步已释放全部外部根且跳过第 2.2 步，`debug_live_list` 上剩余对象 100% 属于存活至域结束的强引用环或其强引用下游（在完整走完第 1–4 步前提下无假阳性；边界见 `next/03 §13.4`）。运行时在残余子图上运行 Tarjan SCC，向诊断通道输出轻微级故障 **`GC_CYCLE_LEAK_DETECTED`**（逻辑源码点位，传 `--strict-gc-cycles` 时由测试运行器按失败拦截），报告后执行拆边与原生 teardown 保证进程干净退出；
+   - **`rc_only` Release 模式**：**置为空操作（0 指令开销）**，残余强环对象永不析构（登记为 `core/00` `A10` 受控例外，见 `next/03 §13.5`）；
+6. **第 6 步（排空 `pending_free`）**：归还待归还队列中全部尸体内存；
+7. **第 7 步（清空元数据）**：释放工作栈、弱侧表、页元数据、**句柄表表头**（第 2.1 步保留至此）与本域 **arena 表**（若防御分支保留句柄表则连同可达 arena 表保留至进程结束）。此后不得再访问该域。

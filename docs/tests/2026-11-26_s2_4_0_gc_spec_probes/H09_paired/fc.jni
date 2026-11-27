@@ -1,0 +1,9 @@
+```jenny_decl
+module fc
+pub fn fault_tag(c: FaultCode) -> i64
+```
+
+```jenny_test
+fault_tag(FaultCode.GcCycleLeakDetected) => 40
+fault_tag(FaultCode.BadLength) => 1
+```

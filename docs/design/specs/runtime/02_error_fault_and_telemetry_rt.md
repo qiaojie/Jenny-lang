@@ -52,7 +52,7 @@ typedef struct jn_error_variant_desc {
 | :--- | :--- | :--- | :--- |
 | **致命级 (Fatal)** | `OUT_OF_MEMORY`, `STACK_ALLOC_FAILED`, `CORRUPTED_STATE`, `FFI_BOUNDARY_FAULT` | 输出结构化诊断 → 立即 `abort()` | 输出结构化诊断 → 立即 `abort()`（进程状态已不可信，不可包含） |
 | **可恢复级 (Recoverable)** | `INDEX_OUT_OF_BOUNDS`, `INTEGER_OVERFLOW`, `DIVIDE_BY_ZERO`, `REFCOUNT_OVERFLOW`, `DEADLOCK_DETECTED`, `CONTRACT_VIOLATION` | 输出结构化诊断 → 立即 `abort()` | 若在根域主线程：终止进程；<br>若在子纤程 / `SyncContext` / `WorkPool` 任务：**启动隔离单元拆除（Teardown）**，向父级汇交 `TaskError.Faulted` |
-| **轻微级 (Minor)** | 诊断事件、Debug 模式下的 `W_RT_GC_CYCLE` | 写诊断日志/回调，**继续执行** | 写诊断日志/回调，**继续执行** |
+| **轻微级 (Minor)** | 诊断事件、Debug 模式下的 `GC_CYCLE_LEAK_DETECTED` | 写诊断日志/回调，**继续执行** | 写诊断日志/回调，**继续执行** |
 
 ### 2.2 `panic = contain` 隔离单元拆栈协议（Unwind / Teardown State Machine）
 
@@ -78,8 +78,8 @@ typedef struct jn_type_desc {
     void      (*drop_fn)(void* self);
     bool      (*eq_fn)(const void* a, const void* b);
     uint64_t  (*hash_fn)(const void* self);
-    void      (*trace_fn)(void* self, void (*visit)(void* gc_ptr));   // 仅 tracing 模式生成
-    void      (*detach_fn)(void* self, void (*detach)(void* gc_ptr)); // 仅 tracing 模式生成
+    void      (*trace_fn)(void* self, void (*visit)(void* gc_ptr));   // 仅 cyclic（及 rc_only Debug）模式生成
+    void      (*detach_fn)(void* self, void (*detach)(void* gc_ptr)); // 仅 cyclic（及 rc_only Debug）模式生成
 } jn_type_desc_t;
 ```
 

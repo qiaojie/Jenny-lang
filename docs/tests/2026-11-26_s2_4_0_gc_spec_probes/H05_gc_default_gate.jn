@@ -1,0 +1,3 @@
+struct Node { v: isize }
+fn f(g: gc Node) -> gc(weak) Node { return g.weak() }
+fn main() -> isize { return 0 }

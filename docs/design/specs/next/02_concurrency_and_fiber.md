@@ -410,7 +410,7 @@ pub struct AppConfig {
 
 pub fn demo_read_only() -> i64 {
     var raw = new heap AppConfig { host: "0.0.0.0", port: 9000, max_workers: 8 }
-    val cfg: shared AppConfig = new shared own raw   // own 消费独占指针，单向冻结
+    val cfg: shared AppConfig = new shared own *raw  // own *raw 显式拆盒消费独占指针，单向冻结（Q11）
     val worker_cfg: shared AppConfig = cfg                               // SharedValue：自动 retain
     if worker_cfg.port > 0 { return worker_cfg.port }
     // ❌ E0106：只读 shared T 严禁改字段或调 mut self 方法
