@@ -100,12 +100,12 @@
 
 ## 完成情况汇总
 
-- **状态：** 🔎 自检通过，待独立验收（全仓 `impact_scan` 检出 5 个未列入第 0 步 `impact-predict` 的 `docs/tests/` 历史反例探针，均为预期内漏报收口，按规则先停单报 `UNEXPECTED_IMPACT` 请用户拍板更新预测清单后再放行）
+- **状态：** 🔎 自检通过，待独立验收
 - **执行者 / 日期：** `agy-code`，2026-11-27
 - **实施提交：**
   - 第一组（`D127` + `D232`）：`cb917c15`（`[agy-code] fix(compiler): D127 + D232 泛型实例化后复查收口为唯一入口（含函数体与外层 T?）`）
   - 第二组（`D289` + `D291`）：`409e64c9`（`[agy-code] fix(compiler): D289 + D291 jrt 闭包字段调用分派与右值被调临时槽`）
-  - 文档 / 台账 / 批次种子收口：见本分支最新提交
+  - 文档 / 台账 / 批次种子与 Q1 选 A 清单更新：`13c9ee84` 及本分支最新提交
 - **主要产出与第 0 步核对补充落实：**
   1. 新建唯一入口 `compiler/src/verify/decl_check/post_inst.ts`（三张只读规则表 `POST_INST_TYPE_RULES` / `POST_INST_EXPR_RULES` / `POST_INST_DECL_RULES`，S2.4 只需增行不改入口；零模块级状态过 E37；约束展开走 `expandTypeParamConstraints` 过 E40；`sizeof`/`alignof` 判据收窄至 `void`/`never`/裸 `dyn` 闭集；`POST_INST_MAX_DEPTH = 16` 失败关闭）；删除 `bounds.ts` 局部 `generics`、`operators.ts` / `type_utils.ts` `nestedRefAfterSubst`、`context.ts` / `check.ts` `fnTypeidParams` 与 `decl_split*` 残留；修复 `decl_index.ts` 配对 `.jni` 覆盖 `.jn` 函数体的问题；新增 39 条 `E0305`/`E0335`/`E0340`/`E0713` 语料（含配对 `.jni` 与跨模块包）。
   2. `compiler/src/backend/js/gen.ts` 新增单一入口 `fnCalleeType` 置于 `FieldExpr` 方法分派最前方（Arena 内建与 `HANDLE_OBSERVERS` 之前），保护 `handle`/`gc(weak)` 与 `arena` 内建方法，删除旧 4248–4253 行分支并消除右值接收者双求值；函数值调用改用 `this.gplace(c)` + `argByParam` 接入语句级临时槽；`exec_tests.ts` 新增正交矩阵与多模块 `a.mk(k)()` 运行级回归（100/100 通过）。
@@ -115,7 +115,7 @@
   - `fuzz --n 3000 --seed 228163000 --show 0`：变异体 `2052`，执行 `181832` 步，不可达变多 `0`，健全性缺陷 **`0（内存）/ 0（类型）`**；
   - 撤回变异 4 刀（导出副本）：4/4 全部转红；
   - `patch_census.py`：`R: 297 (-1)`、`W: 111 (+1/-1 = 0)`，其余指标全 0 变化；
-  - `impact_scan`（默认与 `--allow-vnext` 一致）：可比 `5732` 个，新增拒绝 `4`、新增接受 `0`、其他变化 `10`（`library/`、`benchmarks/`、`spec_corpus/` 均为 `0` 变化）；其中 5 个 `docs/tests/` 历史反例探针未在原第 0 步 `impact-predict` 内，详见[任务日志](../log/tasks/T-20261127-s2-4-prep-cleanup.md)。
+  - `impact_scan`（默认与 `--allow-vnext` 一致）：可比 `5732` 个，新增拒绝 `4`、新增接受 `0`、其他变化 `10`（`library/`、`benchmarks/`、`spec_corpus/` 均为 `0` 变化）；其中 5 个 `docs/tests/` 历史反例探针已按用户决策 Q1 选 A 补入 `impact-predict`，`node tools/preflight.ts --task T-20261127-s2-4-prep-cleanup --base origin/develop` 全部 8 项通过（退出码 `0`），详见[任务日志](../log/tasks/T-20261127-s2-4-prep-cleanup.md)。
 
 ---
 

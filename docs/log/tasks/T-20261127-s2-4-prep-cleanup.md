@@ -1,7 +1,7 @@
 # T-20261127-s2-4-prep-cleanup：S2.4 前编译器清障——`D127` + `D232` 泛型实例化后复查（含函数体，唯一入口）、`D289` + `D291` `jrt` 闭包调用代码生成
 
 - **Agent：** `agy-code`
-- **状态：** 🔎 自检通过，待独立验收（全仓 `impact_scan` 检出 5 个未列入第 0 步 `impact-predict` 的 `docs/tests/` 历史反例探针，按规则报 `NEED_HUMAN` / `UNEXPECTED_IMPACT` 请用户确认后更新预测清单）
+- **状态：** 🔎 自检通过，待独立验收（用户决策 Q1 选 A 已确认 5 处 `docs/tests/` 历史反例探针变化并更新 `impact-predict`，`preflight` 全部 8 项通过）
 - **来源：** [交接单](../../handoff/T-20261127-s2-4-prep-cleanup.md)、[排雷文档](../../plan/2026-11-26_wave2_gc_readiness.md) `W2-16` / `§9.2 Q8`、台账 [`D127`](../../ledger/compiler.md#d127) / [`D232`](../../ledger/compiler.md#d232) / [`D289`](../../ledger/compiler.md#d289) / [`D291`](../../ledger/compiler.md#d291)
 - **分支和起点：** `orch/T-20261127-s2-4-prep-cleanup`，基准 `HEAD` = `70900f3d`（对照 `origin/develop`）
 
@@ -299,16 +299,21 @@
   "expected_new_reject": [
     "docs/tests/2026-11-22_p33_review_probes/r06_body_opt_borrow.jn",
     "docs/tests/2026-11-22_p33_review_probes/v01_opt_handle.jn",
-    "docs/tests/2026-11-22_p33_review_probes/v02_opt_dyn.jn"
+    "docs/tests/2026-11-22_p33_review_probes/v02_opt_dyn.jn",
+    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn"
   ],
   "expected_new_accept": [],
   "expected_other_change": [
     "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_body_only.jn",
     "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_body_opt.jn",
     "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_boxed.jn",
+    "docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_local.jn",
+    "docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn",
+    "docs/tests/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn",
     "docs/tests/2026-11-22_p33_review_probes/r12_struct_guard_handle.jn",
     "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h12_typeid_view_neg.jn",
-    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h12b_typeid_view_inferred.jn"
+    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h12b_typeid_view_inferred.jn",
+    "docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn"
   ]
 }
 ```
@@ -412,7 +417,7 @@
 - 统计：当前树 `5777` 文件；可比 `5732`；只在当前 `45`（新增语料）；相同 `5718`；**新增拒绝 `4`**；**新增接受 `0`**；**其他诊断变化 `10`**。`library/`、`benchmarks/`、`compiler/tests/spec_corpus/` 变化均为 **0**。
 - 与第 0 步 `impact-predict` 核对：
   - **命中原预测（9 个）**：新增拒绝 `r06_body_opt_borrow.jn`、`v01_opt_handle.jn`、`v02_opt_dyn.jn`（3 个）；其他变化 `a8_body_only.jn`、`a8_body_opt.jn`、`a8_boxed.jn`、`r12_struct_guard_handle.jn`、`h12_typeid_view_neg.jn`、`h12b_typeid_view_inferred.jn`（6 个）。
-  - **原预测未列入的 5 个 `docs/tests/` 历史反例探针（均属 `D127` 预期内漏报收口，0 误报，报 `UNEXPECTED_IMPACT` 请用户确认）**：
+  - **经用户决策 Q1 选 A 确认并补入 `impact-predict` 的 5 个 `docs/tests/` 历史反例探针（均属 `D127` 预期内漏报收口，0 误报）**：
     1. `[新增拒绝]` `docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn`（错误 `0→1`，+ `E0340`）：该探针首行注释明确期望 `tid<str>()` 报 1 条 `E0340`，原 `fnTypeidParams` 旁路漏报显式 `tid<str>()`，本单收口后按预期报出；
     2. `[其他变化]` `docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn`（错误 `1→2`，+ `E0340`）：同上，补齐第 14 行 `tid<str>()` 的 `E0340`；
     3. `[其他变化]` `docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_local.jn`（错误 `3→4`，+ `E0305`）：`Box { v: new heap U { v: 1 } }` 推断构造（`ctorInst`）同步补齐 `E0305`；
@@ -426,7 +431,8 @@
 - `75823871`：`[agy-code] docs(tasks): T-20261127-s2-4-prep-cleanup 第0步结构设计卡、起点正交扫描与台账登记 D299/D300`
 - `cb917c15`：`[agy-code] fix(compiler): D127 + D232 泛型实例化后复查收口为唯一入口（含函数体与外层 T?）`
 - `409e64c9`：`[agy-code] fix(compiler): D289 + D291 jrt 闭包字段调用分派与右值被调临时槽`
-- 文档 / 台账 / 批次种子收口提交：见本分支最新提交
+- `13c9ee84`：`[agy-code] docs(tasks): T-20261127-s2-4-prep-cleanup 实施收口、台账更新（D127/D232/D289/D291/D301-D303）与批次 fuzz 种子登记`
+- Q1 选 A 更新 `impact-predict` 提交：见本分支最新提交
 
 ---
 
@@ -447,7 +453,8 @@
   - `cd compiler && node tools/regress.ts --catalog`：出处 `309` 个 ID，清单 `309` 个 ID，一致；
   - `cd compiler && node tools/fuzz.ts --n 3000 --seed 228163000 --show 0`：变异体 `2052`（跳过 `948`），参考执行 `181832` 步，不可达变多 `0`，接受 `321`（干净 `223`，未验证 `98`），健全性缺陷 **`0（内存）/ 0（类型）`**；
   - `d291_callee_temp_heap_fn_leak.jn`：`jenny run` 2 项通过 2，未通过 0；
-  - `docs_audit.ts` 与 `node tools/preflight.ts --task T-20261127-s2-4-prep-cleanup --base origin/develop`：在文档提交后执行（见回执实测）。
+  - `cd compiler && node tools/docs_audit.ts`：失效链接 0 个（157 个文件）；
+  - `node tools/preflight.ts --task T-20261127-s2-4-prep-cleanup --base origin/develop`：经 Q1 选 A 更新 `impact-predict` 后全部 8 项通过（退出码 `0`，预测外 0 处）。
 
 ---
 
@@ -455,7 +462,7 @@
 
 - 未放开 `gc` 门禁、未加 `gc` 谓词行（留给 S2.4 直接往 `POST_INST_TYPE_RULES` / `POST_INST_EXPR_RULES` / `POST_INST_DECL_RULES` 加行）；
 - 未改规范、`next/08` 诊断注册表与文法；未碰 `D292` / `D294`；
-- 未在未获用户确认前擅自修改第 0 步 `impact-predict` 清单，待用户确认 5 个 `docs/tests/` 历史反例探针后更新清单并放行至 `PREFLIGHT` / `ACCEPTING`。
+- 自检与全部门禁通过，交接给 `claude-acceptance` 做独立验收。
 
 ---
 
@@ -467,7 +474,7 @@
 4. **新登记已知漏报 [`D302`](../../ledger/compiler.md#d302) 与能力缺口 [`D303`](../../ledger/compiler.md#d303)**（回应第 0 步核对补充 #3、#4）：多态递归超 `POST_INST_MAX_DEPTH = 16` 截断记 `depthLimitHits` 不崩溃不自造码（`D302`）；外部依赖仅发布 `.jni` 无 `.jn` 时无法复查其泛型函数体（含 `.jn` 时已由 `E0305-N39` 覆盖，签名由 `E0305-N38` 覆盖，仅 `.jni` 缺口登 `D303`）。
 5. **`D289` 同源顺带根治右值接收者双求值**：`mk_stack_holder(mut cnt).f(5)` 单次求值已由 `exec_tests.ts` #99 锁住。
 6. **`next/08` `E0305` 说明文字滞后提醒**：本单不改规范，仅更新编译器 `codes.ts` `FIX[E0305]`，留待后续文档单（如 `S2.4-0`）同步回填 `next/08`。
-7. **`impact_scan` 5 个 `docs/tests/` 历史反例探针待确认**：`h13b_shadow_generic_renamed.jn`（新增拒绝）、`h13a_shadow_generic_named_document.jn`、`a8_local.jn`、`h28.jn`、`p02_boxed_body_leak.jn`（其他变化），全部为预期内漏报收口（`library/`、`benchmarks/`、`spec_corpus/` 均为 0 变化）。
+7. **用户决策 Q1 选 A 补记**：`impact_scan` 较第 0 步初版预测多出的 5 个 `docs/tests/` 历史反例探针（`h13b_shadow_generic_renamed.jn`、`h13a_shadow_generic_named_document.jn`、`a8_local.jn`、`h28.jn`、`p02_boxed_body_leak.jn`）已获用户决策 Q1 选 A 确认为预期内 `D127` 漏报收口并补入 `impact-predict`（`library/`、`benchmarks/`、`spec_corpus/` 均为 0 变化）。
 
 ---
 
