@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261126-g41-literal-natural-type.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261126-wave1-tail
-- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：dcf47f4b
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h20m（Agent 1h17m + 测试 2m59s）；消耗：agy 1.98M · claude 702.8k ($1.00)
+- 工作分支：orch/T-20261126-g41-literal-natural-type；最新提交：f1eaf6b3
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h29m（Agent 1h20m + 测试 8m52s）；消耗：agy 1.98M · claude 1.33M ($1.64)
 
 ## 状态迁移
 
@@ -18,10 +18,15 @@
 | 2026-11-27 10:49:47 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING） |
 | 2026-11-27 11:47:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2a348441 |
 | 2026-11-27 11:50:28 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261126-g41-literal-natural-type |
+| 2026-11-27 11:59:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 41/41；catalog 一致
+- regress --full --with-cli：41/41
+- patch_census：| 合计 | 52（+1） | 22（+1） | 7 | 288（-10） | 112（+1） | 38 | 9 |
+- impact_scan：可比 5727 个，预测外 0 处
+- fuzz：种子 311762008，健全性缺陷 2/0
 
 ## 任务告知与需留意事项
 
@@ -29,3 +34,11 @@
 - 唯一入口 resolveExprType 实施时由初稿第 3 层 literals.ts 调整至第 4 层 synth.ts:303，以遵守 decl_split_manifest.ts 分层 DAG（零新增上行边、literals.ts 保持纯叶工具）。
 - Q1 补充 #1 已完整盘点 5 类由“抢先取 i64”改回“取已定型窄整型对侧”的合法程序触点，并配齐 exec_tests #99 成对 i32 溢出验证（补充 #2）；Q1 补充 #4 全仓双接受单元 jrt 差分（688 单元 / 7,097 次执行）结果 0 分歧。
 - val (a, b) = (1, 2) 与 val t = (1, 2) 保持 E0311（规则一零放宽）；同根因顺带清障 5 类顺序不对称及裸 null 零诊断漏报；台账 G-41、D288、D295 已追加待独立验收状态。
+- The merged next/00 spec hash changed to a6fad5755d62, and the three generated grammar files were regenerated to match.
+- The spec gap ledger now has develop's new G-43 and G-44 (both from S2.4-0 GC spec acceptance), and G-42 is marked accepted; this task's G-41 entry is unchanged.
+- Only compiler tsc and the default regress run were checked after the merge; --full, --with-cli, catalog, fuzz and impact_scan are left for the controller to run.
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt requires running the related type checks. In this worktree, `npx tsc -p .` under tools/ fails because tools/node_modules has no typescript, so I checked only the compiler's tsc and left the tools type errors to the pre-commit hook, which let the commit through.
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge prompt says to rerun *-sync for generated files. With conflict markers still in jenny_grammar.spec.ts and index.gen.ts, grammar-sync fails to load (ERR_INVALID_TYPESCRIPT_SYNTAX). I first took develop's version of those files with `git checkout --theirs` to clear the markers, then reran grammar-sync.
