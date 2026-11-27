@@ -151,7 +151,7 @@ import {
   errorCmpHint,
   memCallKind,
   genericArityOf,
-  fnTypeOfBinding,
+  resolveCalleeFnValue,
   typeNameCallee,
   userCallee,
   elemOf,
@@ -379,29 +379,10 @@ export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env
   }
   // S2.1b-3：推不出默认拒绝（E0348）；外部成员归 external、门禁内归 gated、有真实错误诊断归 reported
   if (act === null) {
-    // S2.1b-3 复验 B6：被调者可证为非函数（已知名义/切片/数组/元组/可空）→ 类型错误 E0345，不是能力缺口
+    // 设计卡 D299 + D305：不可调用与未窄化可空函数值统一由 checkRulesAt CallExpr 唯一入口报 E0345，此处不再重复判定或级联 E0348
     if (e.kind === "CallExpr") {
-      const ct =
-        e.callee.kind === "IdentExpr"
-          ? (env.get(e.callee.name) ?? null)
-          : e.callee.kind === "FieldExpr"
-            ? memberTyOf(dc, synth(dc, e.callee.target, env), e.callee.name)
-            : synth(dc, e.callee, env);
-      const ctE = expandTypeAlias(dc, ct);
-      if (ctE !== null && ctE !== undefined) {
-        const callable =
-          ctE.kind === "TypeFn" || ctE.kind === "TypeDyn" ||
-          (ctE.kind === "TypeRef" && ctE.inner.kind === "TypeFn") ||
-          (ctE.kind === "TypeName" &&
-            (nomName(ctE) === "<opaque>" || !knownName(dc, nomName(ctE)) || dc.state.ctx.typeParams.has(nomName(ctE))));
-        if (!callable) {
-          const parenHint = (e.typeArgs?.length ?? 0) > 0
-              ? `；若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``
-            : "";
-            diag(dc, E0345, `${where}：\`${showType(dc, ctE)}\` 值不可调用${parenHint}`, e.callee.span);
-          return;
-        }
-      }
+      const cf = resolveCalleeFnValue(dc, e.callee, env);
+      if (cf.kind === "nullable_fn" || cf.kind === "not_callable") return;
       // P-23：iter fn 调用作被调宿主——E0349 已报，整链不再级联 E0348
       if (e.callee.kind === "FieldExpr" && iterCallInfo(dc, e.callee.target, env) !== null) return;
     }
@@ -1302,22 +1283,27 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
             `若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``, e.span);
         }
       }
-      if (e.callee.kind === "IdentExpr" && env.has(e.callee.name) && fnTypeOfBinding(dc, env.get(e.callee.name)) === null) {
-        const lt = expandTypeAlias(dc, env.get(e.callee.name) ?? null);
-          // 局部绑定确知不是函数（类型形参与未知名字不报）
-        if (lt !== null && (lt.kind !== "TypeName" || knownName(dc, nomName(lt))) && lt.kind !== "TypeDyn") {
-          const parenHint = (e.typeArgs?.length ?? 0) > 0
-              ? `；若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``
-            : "";
-          diag(dc, E0345, `\`${e.callee.name}\` 的类型是 \`${showType(dc, lt)}\`，不能调用${parenHint}`, e.span);
-        }
+      // 设计卡 D299 + D305（Q1 选 A）：函数值可调用性唯一入口——未窄化可空函数值与确定非函数值在值位与语句位统一报 E0345
+      const calleeFn = resolveCalleeFnValue(dc, e.callee, env);
+      if (calleeFn.kind === "nullable_fn" && !errReportedAt(dc, e.span)) {
+        diag(
+          dc,
+          E0345,
+          `可空函数值 \`${showType(dc, calleeFn.ty)}\` 未窄化，不能直接调用：请先经 \`if ... != null\` / \`guard ... != null else\` / \`match\` / \`??\` 窄化`,
+          e.callee.span,
+        );
+      } else if (calleeFn.kind === "not_callable" && !errReportedAt(dc, e.span)) {
+        const parenHint = (e.typeArgs?.length ?? 0) > 0
+          ? `；若本意是两个比较，给任一个比较加括号：\`t((a < b), c > (d))\``
+          : "";
+        diag(dc, E0345, `\`${showType(dc, calleeFn.ty)}\` 值不可调用${parenHint}`, e.callee.span);
       } else if (
         e.callee.kind === "IdentExpr" && !env.has(e.callee.name) && !dc.in.idx.fns.has(identName(e.callee)) &&
         !BUILTIN_FUNCS.has(e.callee.name) && typeNameCallee(dc, e.callee.name) && !errReportedAt(dc, e.span)
-        ) {
-          // 二次复验：语句位调用类型名（`u64(x);`）同样判类型错误——类型不在值命名空间
+      ) {
+        // 二次复验：语句位调用类型名（`u64(x);`）同样判类型错误——类型不在值命名空间
         diag(dc, E0345, `\`${e.callee.name}\` 是类型名不是函数，类型构造写 \`${e.callee.name} { … }\`、标量转换写 \`.as<${e.callee.name}>()\``, e.span);
-        }
+      }
       // P-35 Q13（用户 Q1 裁定 A）：检测 `p.m(...)` 命中 arena 内建闭集且目标类型 T 存在同名方法，供 E0346 / E0345 附 (*p).m(...) 提示
       const arenaShadowHint = arenaShadowHintOfCall(dc, e, env);
       // 未解析被调：实参位置有形式类型约束（不可见），不报 E0312

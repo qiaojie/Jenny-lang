@@ -1,0 +1,9 @@
+// case: E0345-N384
+// spec: core/01 §1.4、core/02 §2.4（台账 D299，Q1 选 A）：未窄化的局部/形参可空函数值 heap? fn 直接调用报 E0345
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(f: heap? fn(i64) -> i64) -> i64 {
+  return f(4)
+}

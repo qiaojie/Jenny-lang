@@ -1,0 +1,9 @@
+// case: E0345-N391
+// spec: core/01 §1.4（SOP §4.3 同触点连带修复，p4b）：语句位调用非函数下标 a[0](4) 报 E0345，不得触发 TyCoverageError
+// expect: E0345
+// mode: run
+// milestone: M3
+
+fn bad(a: [1]i64) -> void {
+  a[0](4)
+}

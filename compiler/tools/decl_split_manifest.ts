@@ -334,7 +334,7 @@ export const ASSIGN: Readonly<Record<string, string>> = {
   "validateOperatorMethod": "decl_check/operators.ts",
   // decl_check/call_sig.ts（20）
   "memCallKind": "decl_check/call_sig.ts",
-  "fnTypeOfBinding": "decl_check/call_sig.ts",
+  "resolveCalleeFnValue": "decl_check/call_sig.ts",
   "errorSynthMethod": "decl_check/call_sig.ts",
   "sigOf": "decl_check/call_sig.ts",
   "genericArityOf": "decl_check/call_sig.ts",

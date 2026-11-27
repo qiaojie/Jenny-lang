@@ -1,0 +1,12 @@
+// case: E0346-N15
+// spec: core/01 §1.4（台账 D305）：下标表达式函数值 a[0](1, 2) 多传实参报 E0346
+// expect: E0346
+// mode: run
+// milestone: M3
+
+fn bad(k: i64) -> i64 {
+  val a: [1]heap fn(i64) -> i64 = [new heap fn[copy k](x: i64) -> i64 {
+    return x + k
+  }]
+  return a[0](1, 2)
+}
