@@ -1,7 +1,7 @@
 # T-20261127-s2-4-prep-cleanup：S2.4 前编译器清障——`D127` + `D232` 泛型实例化后复查（含函数体，唯一入口）、`D289` + `D291` `jrt` 闭包调用代码生成
 
 - **Agent：** `agy-code`
-- **状态：** 🚧 进行中（第 0 步：结构设计卡与起点实测完成，待核对）
+- **状态：** 🔎 自检通过，待独立验收（全仓 `impact_scan` 检出 5 个未列入第 0 步 `impact-predict` 的 `docs/tests/` 历史反例探针，按规则报 `NEED_HUMAN` / `UNEXPECTED_IMPACT` 请用户确认后更新预测清单）
 - **来源：** [交接单](../../handoff/T-20261127-s2-4-prep-cleanup.md)、[排雷文档](../../plan/2026-11-26_wave2_gc_readiness.md) `W2-16` / `§9.2 Q8`、台账 [`D127`](../../ledger/compiler.md#d127) / [`D232`](../../ledger/compiler.md#d232) / [`D289`](../../ledger/compiler.md#d289) / [`D291`](../../ledger/compiler.md#d291)
 - **分支和起点：** `orch/T-20261127-s2-4-prep-cleanup`，基准 `HEAD` = `70900f3d`（对照 `origin/develop`）
 
@@ -60,7 +60,7 @@
 | :--- | :--- | :-: | :--- |
 | 1. 前端与门禁 | `lexer.ts` / `rd_parser.ts` / `feature_gate.ts` / `syntax_checker.ts` | 否 | 无文法与门禁变更 |
 | 2. Core 去糖与解析 | `core/ast.ts` / `core/lower.ts` / `resolve/resolver.ts` / `module_paths.ts` | 否 | **0 新增 AST 节点或字段**（因此 0 AST 构造/浅拷贝触点扩散） |
-| 3. 类型良构与检查 | `verify/decl_check/post_inst.ts`（新建）、`bounds.ts`、`operators.ts`、`decl_rules.ts`、`check.ts`、`context.ts`、`type_utils.ts`、`codes.ts` | **是** | **净减 2 张旁注/局部表**：删除 `bounds.ts:968` 按裸名查找的局部 `generics` 表与 `context.ts:50` 的 `fnTypeidParams` 侧信道表（`DeclCheckCtx` 叶字段 29 → 28）；`post_inst.ts` 无模块级可变状态（过 E37），不新建平行索引表，直接消费 `dc.in.idx`（`DeclKey` 唯一名）与 `dc.ledger.callInst` / `dc.ledger.ctorInst` |
+| 3. 类型良构与检查 | `verify/decl_check/post_inst.ts`（新建）、`bounds.ts`、`operators.ts`、`decl_rules.ts`、`decl_index.ts`、`check.ts`、`context.ts`、`type_utils.ts`、`codes.ts`；同步清理 `compiler/tools/decl_split.ts`、`decl_split_manifest.ts` | **是** | **净减 2 张旁注/局部表**：删除 `bounds.ts:968` 按裸名查找的局部 `generics` 表与 `context.ts:50` 的 `fnTypeidParams` 侧信道表（`DeclCheckCtx` 叶字段 29 → 28）；`post_inst.ts` 无模块级可变状态（过 E37），约束展开经 `expandTypeParamConstraints`（过 E40），不新建平行索引表，直接消费 `dc.in.idx`（`DeclKey` 唯一名）与 `dc.ledger.callInst` / `dc.ledger.ctorInst` |
 | 3b. 所有权 / 边界 / 效果 | `borrow_cfg/`、`ownership_checker.ts`、`bounds_prover.ts`、`effect_inferencer.ts` | 否 | 仅消费既有 `e.ty` / `e.inst`，无影响 |
 | 4. 参考后端 | `backend/js/gen.ts`（`call` 与轻量辅助） | **是** | 无新增表/侧信道；删除 `gen.ts:4249-4253` 残缺特判，字段闭包与右值闭包合流到 `gplace(c)` + `rt.callFn` 单一路径；`runtime/jrt.ts` 无需改动 |
 | 5. 生成物与库 | `grammar/`、`diagnostics/registry.gen.ts`、`sema/builtins*.gen.ts`、`library/`、`benchmarks/` | 否 | 四个 `*-check` 零漂移；`Tuple<...T>`（`library/builtin/scalars.jni:1070`）通过参数包守卫不崩溃不误报 |
@@ -112,7 +112,7 @@
      2. **`POST_INST_EXPR_RULES: readonly PostInstExprRule[]`**（作用于泛型函数 / 方法 / 闭包体中每个被遍历的 `Expr` 节点）：
         - `row_type_query`（`E0340`，取代 `fnTypeidParams` 旁路）：`TypeQueryExpr`：
           - `op === "typeid"`：代入 `targetType` 后若为 `void` / `never` 或 `isViewType(predIx, substTarget) === "yes"` → 报 `E0340`；
-          - `op === "sizeof" | "alignof"`：代入 `targetType` 后若无编译期静态定长布局（`evalLayout(substTarget, ...) === null` 且不含未定外层形参）→ 报 `E0340`。
+          - `op === "sizeof" | "alignof"`：按第 0 步核对补充 #2 判据严格收窄为 next/01 §2.2 第 1 条与 next/08 `E0340` 封闭列表（`void` / `never` / 裸 `dyn Trait` / `mut dyn Trait`），不以 `evalLayout === null` 扩报。
         - `row_new_expr`（`E0305` / `E0335`）：无显式类型标注的 `NewExpr`（从 `e.operand.ty` / `e.ty` 取得未代入类型再做代入）：
           - `head.ctor === "handle"` 且 `e.operand.kind !== "ClosureExpr"`：代入内层类型为 `TreeOnly` → 报 `E0335`；
           - `head.ctor === "heap"` 且 `e.operand.kind !== "ClosureExpr"`：代入内层类型为 `TypeRef` / `nullableInner` → 报 `E0305`；
@@ -180,7 +180,7 @@
 | **FC-6** | `Boxable` 失败不叠报 `E0305`，`TreeOnly` 照报 `E0335` | `StructDecl` / `EnumDecl` / `FnDecl` / `ImplDecl` 实例化 | 已声明 `: Boxable` 且实参不满足 `Boxable`（已报 `E0515`）的形参从 `E0305` 代入表剔除，避免同处叠报 `E0305`；但满足 `Boxable` 的 `TreeOnly` 实参（如 `G`）仍过 `row_handle_tree_only` 报 `E0335` |
 | **FC-7** | 未定/抽象外层形参不误报、`Tuple<...T>` 参数包不崩溃 | 泛型体内部未闭合形参、内建 `@builtin struct Tuple<...T>` | 仍含外层自由类型形参的实参按抽象保留（`satisfiesTrait` / `predicates` 返 `unknown` 不误报）；遇 `tp.isPack === true` 跳过位置参数映射，不抛越界异常；`TypeTuple.items` 正常递归检查 |
 | **FC-8** | 泛型算符与无方法级形参的泛型 `impl` 方法不漏检 | `impl<T> W<T> { fn m(self) … }`、`impl<T> W<T> { @operator("…") … }`、`impl<T> W<T> { fn mk() … }` | 结算阶段从 `callInst.implId` + `recvTy` 经 `matchPat` 恢复 `impl` 的 `theta` 实参，即使 `m.typeParams.length === 0` 也进入 `checkPostInstantiation`；`opCallOf` 命中泛型 `impl` 算符同样走唯一入口 |
-| **FC-9** | `D289` 单点判定、不劫持静态路径、不双求值 | `gen.ts` `call()` `FieldExpr` 分支 | `isFnFieldCallee` 仅在 `staticOwner === null` 之后生效，不干扰 `E.V()`、`T.assoc()`、`mod.fn()`；命中即直接跳过方法分派（消除 `recv` 与 `gp(c)` 二次求值）；非函数字段与方法走原方法分派不变 |
+| **FC-9** | `D289` 单点判定、不劫持静态路径、不双求值 | `gen.ts` `call()` `FieldExpr` 分支 | `fnCalleeType` 仅在 `staticOwner === null` 之后且在所有方法分派（含 Arena 内建方法与 `HANDLE_OBSERVERS`）最前方生效，不干扰 `E.V()`、`T.assoc()`、`mod.fn()`、`handle`/`gc(weak)` 与 `arena` 内建方法；命中即直接跳过方法分派（消除 `recv` 与 `gp(c)` 二次求值）；非函数字段与方法走原方法分派不变 |
 | **FC-10** | `D291` 右值被调确定性析构、左值零重复析构 | `gen.ts` `call()` 函数值调用分支 | 统一经 `const fv = this.gplace(c)`：右值入 `rt.tmp` 随 `rt.tend` / `rt.unwindTo` 逆序析构（含正常返回、错误 `?`、链式 `mk(1)(2)(3)`、作实参），左值保持原 `Loc` 由 `rt.callFn` 只读不移出（防 `DOUBLE_DROP`） |
 
 ---
@@ -271,7 +271,7 @@
 1. **撤回变异（4 刀，实施后在导出副本实测）**：
    - 第一组第 1 刀：撤回 `post_inst.ts` 对函数体/方法体遍历 → `a8_body_*` / `r06` 同构反例转红；
    - 第一组第 2 刀：撤回 `post_inst.ts` `row_outer_nullable` 中 `handle`/`dyn`/`arena` 分支 → `v01` / `v02` 同构反例转红；
-   - 第二组第 1 刀：撤回 `gen.ts` `call()` 对 `isFnFieldCallee(c)` 的函数字段分流 → 字段闭包正例回到 `未定义的方法 rec.f`；
+   - 第二组第 1 刀：撤回 `gen.ts` `call()` 对 `fnCalleeType(c, e.inst?.call?.recvTy)` 的函数字段分流 → 字段闭包正例回到 `未定义的方法 rec.f`；
    - 第二组第 2 刀：撤回 `gen.ts` `call()` 函数值调用 `this.gplace(c)` 改回 `this.gp(c).code` → `mk(k)()` 正例回到 `[LEAK] box fn`。
 2. **Fuzz 种子规划**：
    - 经查 `docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/` 在派发起点未预建 `fuzz_seeds.json`（见下方“流程摩擦”）；
@@ -292,7 +292,7 @@
 预期结果：
 - **新增拒绝（3 文件）**：全部来自 `D127` / `D232` 的历史漏报复现探针（`r06_body_opt_borrow.jn`、`v01_opt_handle.jn`、`v02_opt_dyn.jn`）；`library/`、`benchmarks/`、`compiler/tests/spec_corpus/` 新增拒绝均为 **0**；
 - **新增接受（0 文件）**：无；
-- **其他诊断变化（6 文件）**：3 件 `a8_body_*` 复现探针在既有定义处 `E0515` 之外补齐调用点 `E0305`；`r12_struct_guard_handle.jn` 在既有定义处 `E0515` 之外补齐实例化点 `E0335`；`h12_typeid_view_neg.jn` 补齐显式 `tid<str>()` / `tid<[]i64>()` 的 2 条 `E0340`（2 → 4）；`h12b_typeid_view_inferred.jn` 的 `E0340` 落点由实参 `s`/`xs` 统一收敛到实例化调用点 `tidv(s)`/`tidv(xs)`。`--allow-vnext` 预期与默认口径一致（无额外 `gc(weak)` / `ThreadLocal<T>` 泛型探针文件存在）。
+- **其他诊断变化（6 文件）**：`a8_body_only` / `a8_body_opt` / `a8_boxed` 3 件复现探针在既有定义处 `E0515` 之外补齐调用点 `E0305`；`r12_struct_guard_handle.jn` 在既有定义处 `E0515` 之外补齐实例化点 `E0335`；`h12_typeid_view_neg.jn` 补齐显式 `tid<str>()` / `tid<[]i64>()` 的 2 条 `E0340`（2 → 4）；`h12b_typeid_view_inferred.jn` 的 `E0340` 落点由实参 `s`/`xs` 统一收敛到实例化调用点 `tidv(s)`/`tidv(xs)`。`--allow-vnext` 预期与默认口径一致（无额外 `gc(weak)` / `ThreadLocal<T>` 泛型探针文件存在）。
 
 ```json impact-predict
 {
@@ -323,29 +323,154 @@
 
 ## 做了什么
 
-- 第 0 步：完成 `D127` / `D232` 与 `D289` / `D291` 源码根因定位、全仓影响面扫描、37+ 格 Group 1 与 17 格 Group 2 起点实测、结构设计卡与 `impact-predict` 编写；
-- 经 `node tools/ledger_seq.ts alloc D 2 --task T-20261127-s2-4-prep-cleanup` 领号登记两项扫描发现的基线独立缺陷 [`D299`](../../ledger/compiler.md#d299)（🔴 Major）与 [`D300`](../../ledger/compiler.md#d300)（🟡 Minor）。
+### 第一组：`D127` + `D232`（提交 `cb917c15`，修法性质：**根本解法**）
+1. **新建唯一入口 [`compiler/src/verify/decl_check/post_inst.ts`](../../../compiler/src/verify/decl_check/post_inst.ts)**：
+   - 对外唯一入口 `checkPostInstantiation`（`:669`）与模块结算入口 `settlePostInstantiations`（`:798`）；
+   - 三张只读规则表：`POST_INST_TYPE_RULES`（`ref_ctor_matrix` / `outer_nullable` / `handle_tree_only` / `thread_local_domain_bound`）、`POST_INST_EXPR_RULES`（`type_query` / `new_expr_handle_tree_only` / `new_expr_heap_nested` / `new_heap_fn_capture_tree_only`）、`POST_INST_DECL_RULES`（当前空表，为 S2.4 `E0213` 留钩子）；S2.4 接入 `gc` 规则只需往表里加行，不改入口与遍历器；
+   - `isForbiddenOuterNullable`（`:113`）按 P-33 Q4-A1 统一覆盖 `borrow` / `borrow(mut)` / 弱 `handle` / `arena` 族 / `gc(weak)` / 裸 `TypeDyn` → `E0305`，放行 `handle(own)?` / `heap? dyn` / `heap? fn` / 强 `gc?` / `raw?` / 普通值；
+   - `type_query`（`:253`）按第 0 步核对补充 #2 将 `sizeof` / `alignof` 判据严格收窄至 next/01 §2.2 与 next/08 `E0340` 封闭列表（`void` / `never` / 裸 `TypeDyn`）；
+   - `POST_INST_MAX_DEPTH = 16`（`:35`, `:687`）：有限自引用（`List<T>`）由 `visited` 一次闭环，多态递归超 16 层记入 `state.depthLimitHits` 并终止（不崩溃、不死循环、不自造新码，已知边界另登 `D302`）；
+   - 零模块级可变状态（过 E37），约束展开经 `expandTypeParamConstraints`（过 E40），跳过 `tp.isPack === true` 与 `m.isPack === true`（P-29 `Tuple<...T>` 安全）。
+2. **清除分散旁路并收口入口**：
+   - `bounds.ts`：删局部 `generics` 表与内联 `nestedRefAfterSubst`，改调 `checkPostInstantiation`；
+   - `decl_rules.ts`：`settleModuleChecks` 末尾调 `settlePostInstantiations` 统一覆盖自由函数、模块限定函数、泛型函数作值、`impl` 方法（含 `m.typeParams.length === 0`）、关联函数、推断实参构造与泛型算符；
+   - `decl_index.ts`（`:225`, `:244`）：防止配对 `.jni` 无函数体蓝图桩覆盖已索引的 `.jn` 函数/方法实现体（补上配对 `.jni`+`.jn` 函数体复查）；
+   - `operators.ts` / `type_utils.ts`：删旧 `nestedRefAfterSubst`；`context.ts` / `check.ts`：删 `fnTypeidParams` / `scanTypeidParams` 旁路并更新 `context.ts` 文件头叶字段计数注释（29 → 28）；`codes.ts`：更新 `FIX[E0305]` 文案；
+   - 同步清理 `compiler/tools/decl_split.ts` 与 `compiler/tools/decl_split_manifest.ts` 的 `nestedRefAfterSubst` / `fnTypeidParams` 残留（第 0 步核对补充 #6）。
+3. **新增 39 条规范语料**（一格一文件）：
+   - `E0305-N17`～`N39`（23 条反例，含 `N34`/`N38`/`N39` 跨模块包、`N35`/`N37` 配对 `.jni`+`.jn`、`N36` `CastExpr` 目标）+ `E0305-P3`（合法对照含 `Tuple` / `List<i64>` / `handle(own)?` / `heap? dyn`）；
+   - `E0335-N7`～`N13`（7 条反例，覆盖 `r12`、`new handle`、泛型转手、闭包体、`impl` 方法体、泛型别名、堆闭包捕获 `TreeOnly`）；
+   - `E0340-N3`～`N8`（6 条反例，覆盖显式 `typeid<str>()`、`impl` 方法、泛型转手、闭包体内 `typeid`、`sizeof`/`alignof` 裸 `dyn`/`void`）+ `E0340-P5`（合法 `sizeof`/`alignof`/`typeid` 对照）；
+   - `E0713-N4`（`ThreadLocal<T>` 实例化为 `handle S`）。
+
+### 第二组：`D289` + `D291`（提交 `409e64c9`，修法性质：**根本解法**）
+1. **`compiler/src/backend/js/gen.ts`**：
+   - 新增单一入口 `fnCalleeType(c, recvFallback)`（`:4305`），置于 `c.kind === "FieldExpr"` 方法分派最前方（`:4133`，在 Arena 内建方法与 `HANDLE_OBSERVERS` 之前）；同时显式保护 `handle` / `gc(weak)` 与 `arena` 闭集内建方法不被宿主同名字段（如 `Custom.get` / `Custom.len`）劫持；
+   - 删除原 `gen.ts:4248-4253` 残缺分支（只认裸 `TypeFn` 漏掉 `heap fn` / `gc fn` / 别名 / 泛型 / 窄化字段，且二次求值右值接收者），同源消除 `mk_h(mut c).f(5)` 双求值；
+   - 函数值调用统一出口（`:4292-4302`）改用 `const fv = this.gplace(c)` + `argByParam`，右值被调者（`mk(k)()`、`a.mk(k)()`、`fac.get_f()()`、链式 `mk(1)(2)(3)`、`mk(ok)()?`）入 `rt.tmp` 语句级临时槽随语句出口 / `unwindTo` 确定性析构；左值与字段保持 `Loc` 零重复析构。
+2. **新增运行级回归（[`compiler/tests/runtime/exec_tests.ts`](../../../compiler/tests/runtime/exec_tests.ts) #99、#100）**：
+   - 覆盖 `D289` 全部字段形态（`heap fn` / 栈 `fn` / 右值结构体单求值 / 窄化可空 / 嵌套 / `heap` / `handle` `borrow` / 别名 / 泛型 / 同名 `len` & `get` + `handle Custom` `ho.get()` 对照 / 作实参 / 可失败 `?` / 链式）与 `D291` 全部右值形态（含多模块包 `a.mk(k)()`），通过 `checkerVerdict === "accepted"` 零诊断守门并断言返回值、零泄漏、零双析构。
+
+### 第 0 步核对补充与台账 / 种子收口
+- 经 `node tools/ledger_seq.ts alloc D` 领号新增台账 [`D301`](../../ledger/compiler.md#d301)（口径不一致）、[`D302`](../../ledger/compiler.md#d302)（多态递归深度上限 16 已知漏报）、[`D303`](../../ledger/compiler.md#d303)（仅 `.jni` 跨模块泛型函数体已知缺口）；
+- 更新 [`D127`](../../ledger/compiler.md#d127) / [`D232`](../../ledger/compiler.md#d232) / [`D289`](../../ledger/compiler.md#d289) / [`D291`](../../ledger/compiler.md#d291) 总览为 `待验收` 并只追加状态轨迹；
+- 新建本批次 [`docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json`](../../orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json)（号段 `[228163000, 228164000)`，分配 `228163000`，`phase: "IMPLEMENTING"`），未改全局 `docs/tests/fuzz_seeds.json`。
+
+---
+
+## 补充正交扫描矩阵实测（回应第 0 步核对补充 #2、#3、#4、#5、#8）
+
+| 序号 | 探针格 | 起点实测（`bfcf0e93`） | 现态实测（`409e64c9`） | 对应语料 / 结论 |
+| :-: | :--- | :--- | :--- | :--- |
+| S01 | `heap heap` × 局部绑定 / `new` / 闭包 / `impl` / 别名 / 转手 | 5 格仅 `E0515`（漏 `E0305`）；别名 `E0305` | 全部报 `E0305`（`a8_body_only`/`a8_body_opt`/`a8_boxed` 均 `E0515,E0305`） | `E0305-N29`～`N32` 等覆盖 |
+| S02 | `TreeOnly` 进 `handle` × 闭包体 / `impl` 方法体 / 泛型别名 | 3 格均 `OK(0)`（起点漏报） | 3 格均 `E0335` | `E0335-N10`/`N11`/`N12`/`N13` |
+| S03 | `arena` 族 & `gc(weak)` 外层 `?` × 函数体 / 别名 | 4 格均 `OK(0)`（起点漏报） | 4 格均 `E0305` | `E0305-N20`/`N21`/`N24`/`N33` |
+| S04 | `CastExpr` `as` 目标 / `PatternVariant` / 闭包内 `typeid` | 均 `OK(0)`（起点漏报） | 均按规则报 `E0305` / `E0340` | `E0305-N36`、`E0340-N6` |
+| S05 | `sizeof`/`alignof` 反例（裸 `dyn`/`void`）与正例（`i64`/`heap dyn`） | 反例 `OK(0)`（起点漏报）；正例 `OK(0)` | 反例 `E0340`；正例 `OK(0)` | `E0340-N7`/`N8`、`E0340-P5` |
+| S06 | 多态递归 `poly_rec<W<T>>` & 自引用 `struct List<T: NonView>` | 均 `OK(0)` | 均 `OK(0)`，不崩溃不死循环（超 16 层记 `depthLimitHits` 登 `D302`） | `E0305-P3` + 台账 `D302` |
+| S07 | 跨模块包（结构体 / 函数签名 / 含 `.jn` 函数体 / 仅 `.jni`）& 配对 `.jni`+`.jn`（结构体 / 函数体） | 起点均漏报 | 结构体/签名/配对函数体/含 `.jn` 跨模块函数体均报 `E0305`；仅 `.jni` 无 `.jn` 体按缺口登 `D303` | `E0305-N34`/`N35`/`N37`/`N38`/`N39` + `D303` |
+| S08 | `D289` 字段名与内建方法冲突（`Custom.len` / `Custom.get` + `handle Custom` `ho.get()`） | `check` 0、`run` `未定义的方法 rec.len` | `check` 0、`run` `pass`（`154n`，`ho.get()` 仍走句柄观测方法） | `exec_tests.ts` #99 |
+| S09 | `D291` 多模块 `a.mk(4)()` | `check` 0、`run` `[LEAK] box fn` | `check` 0、`run` `pass`（0 泄漏） | `exec_tests.ts` #100 |
+
+---
+
+## 失败关闭防线逐条落点核对（FC-1～FC-10）
+
+- **FC-1**：`compiler/src/verify/decl_check/post_inst.ts:669`（`checkPostInstantiation`）、`:798`（`settlePostInstantiations`）；旧 `generics` / `nestedRefAfterSubst` / `fnTypeidParams` 已全部删除。
+- **FC-2**：`post_inst.ts:699-703`（`nomName(t)` 查 `dc.in.idx`）、`:448-558`（`identName`/`modFnOf`/`implIdOf`）；`decl_index.ts:225,244`（保留带 `body` 实现体）。
+- **FC-3**：`post_inst.ts:113-122`（`isForbiddenOuterNullable`）、`:203-217`（`outer_nullable`）。
+- **FC-4**：`post_inst.ts:561-648`（`checkAstSubtree` 跳过 `NON_CHILD_KEYS`）、`:726-792`。
+- **FC-5**：`post_inst.ts:35`（`POST_INST_MAX_DEPTH = 16`）、`:426-428`、`:625-637`、`:687-692`、`:710-712`、`:762-765`。
+- **FC-6**：`post_inst.ts:345-374`（`buildSubstMaps` 分离 `substMap` 与 `e0305SubstMap`，约束展开经 `expandTypeParamConstraints`）。
+- **FC-7**：`post_inst.ts:353`（`tp.isPack === true`）、`:729`（`m.isPack === true`）。
+- **FC-8**：`post_inst.ts:464-556`（`implId` + `matchPat` 恢复 `impl` 形参）、`:815-865`（泛型算符 `BinaryExpr`/`UnaryExpr`/`IndexExpr`）。
+- **FC-9**：`compiler/src/backend/js/gen.ts:4133`（`fnCalleeType` 置于 `FieldExpr` 方法分派最前方）、`:4305-4331`（保护 `handle`/`gc(weak)` 与 `arena` 内建方法）。
+- **FC-10**：`compiler/src/backend/js/gen.ts:4294-4302`（`this.gplace(c)` + `argByParam` + `rt.callFn`）。
+
+---
+
+## 撤回变异实测（导出副本 `git archive 409e64c9`，4/4 全红）
+
+| 刀次 | 撤回目标 | 对应探针 / 用例 | 撤回后实测结果 |
+| :-: | :--- | :--- | :--- |
+| M1 | 撤回 `post_inst.ts:789` `fn.body` 遍历 | `E0305-N22`（`r06` 同构）、`a8_body_only.jn` | `E0305-N22` `exit=1`（缺 `E0305`）；`a8_body_only` 退回仅 `E0515` |
+| M2 | 撤回 `post_inst.ts:114,117` `isForbiddenOuterNullable` 的 `TypeDyn`/`handle` 分支 | `E0305-N17`（`v01` 同构）、`E0305-N18`（`v02` 同构） | `run 0/2 通过`（均缺 `E0305`） |
+| M3 | 撤回 `gen.ts:4133` `fnCalleeType` 分流 | `exec_tests.ts` #99（`d289_direct` 等） | `exec_tests.ts` `exit=1`（回到 `未定义的方法 rec.f`） |
+| M4 | 撤回 `gen.ts:4294` `this.gplace(c)` → `this.gp(c).code` | `d291_callee_temp_heap_fn_leak.jn` | `exit=1`（`✗ temp callee leaks：leak [LEAK] box fn 结束时仍存活`） |
+
+---
+
+## `patch_census` 与 `impact_scan` 实测（对照 `origin/develop`）
+
+### `patch_census.py`
+- 汇总：`S=51 (0)`、`F=21 (0)`、`T=7 (0)`、**`R=297 (-1)`**、**`W=111 (0)`**（`post_inst.ts +1` / `type_utils.ts -1`）、`K=38 (0)`、`G=9 (0)`。
+- 逐文件变化说明：
+  - `backend/js/gen.ts`：`R: 54 (-1)`（删除旧残缺 `TypeFn` 分支及对应补丁注释）；
+  - `verify/decl_check/post_inst.ts`：`W: 1 (+1)` 与 `type_utils.ts`：`W: 5 (-1)`（`nestedRefAfterSubst` 统一收口迁入 `post_inst.ts` 唯一入口，净增量 0）。
+
+### `impact_scan`（默认与 `--allow-vnext` 结果完全一致）
+- 统计：当前树 `5777` 文件；可比 `5732`；只在当前 `45`（新增语料）；相同 `5718`；**新增拒绝 `4`**；**新增接受 `0`**；**其他诊断变化 `10`**。`library/`、`benchmarks/`、`compiler/tests/spec_corpus/` 变化均为 **0**。
+- 与第 0 步 `impact-predict` 核对：
+  - **命中原预测（9 个）**：新增拒绝 `r06_body_opt_borrow.jn`、`v01_opt_handle.jn`、`v02_opt_dyn.jn`（3 个）；其他变化 `a8_body_only.jn`、`a8_body_opt.jn`、`a8_boxed.jn`、`r12_struct_guard_handle.jn`、`h12_typeid_view_neg.jn`、`h12b_typeid_view_inferred.jn`（6 个）。
+  - **原预测未列入的 5 个 `docs/tests/` 历史反例探针（均属 `D127` 预期内漏报收口，0 误报，报 `UNEXPECTED_IMPACT` 请用户确认）**：
+    1. `[新增拒绝]` `docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13b_shadow_generic_renamed.jn`（错误 `0→1`，+ `E0340`）：该探针首行注释明确期望 `tid<str>()` 报 1 条 `E0340`，原 `fnTypeidParams` 旁路漏报显式 `tid<str>()`，本单收口后按预期报出；
+    2. `[其他变化]` `docs/tests/2026-11-24_s2_3_1b_brandless_cleanup_acceptance_probes/h13a_shadow_generic_named_document.jn`（错误 `1→2`，+ `E0340`）：同上，补齐第 14 行 `tid<str>()` 的 `E0340`；
+    3. `[其他变化]` `docs/tests/2026-11-15_spec_pending_markers_census_probes/a8_local.jn`（错误 `3→4`，+ `E0305`）：`Box { v: new heap U { v: 1 } }` 推断构造（`ctorInst`）同步补齐 `E0305`；
+    4. `[其他变化]` `docs/tests/2026-11-22_p33_nonview_boxable_acceptance_probes/cases/h28.jn`（错误 `1→2`，+ `E0305`）：传递泛型别名 `HB2<str>` → `HB<str>` → `heap str` 补齐 `E0305`；
+    5. `[其他变化]` `docs/tests/2026-11-22_p33_owned_boxable_probes/p02_boxed_body_leak.jn`（错误 `2→3`，+ `E0305`）：原名即 `p02_boxed_body_leak`，补齐调用点 `f(own u)` 的 `E0305`。
+
+---
 
 ## 提交
 
-- 第 0 步提交：见本分支最新提交（`docs(tasks): T-20261127-s2-4-prep-cleanup 第0步结构设计卡、起点正交扫描与台账登记 D299/D300`）。
+- `75823871`：`[agy-code] docs(tasks): T-20261127-s2-4-prep-cleanup 第0步结构设计卡、起点正交扫描与台账登记 D299/D300`
+- `cb917c15`：`[agy-code] fix(compiler): D127 + D232 泛型实例化后复查收口为唯一入口（含函数体与外层 T?）`
+- `409e64c9`：`[agy-code] fix(compiler): D289 + D291 jrt 闭包字段调用分派与右值被调临时槽`
+- 文档 / 台账 / 批次种子收口提交：见本分支最新提交
+
+---
 
 ## 验证
 
-- 第 0 步仅含文档与台账登记，未改 `compiler/src/` 代码；起点复现件与正交扫描全部在临时目录实测于基线 `70900f3d`。
+- **G2（编码前红灯）**：新增 34 条 Group 1 反例语料基线全红（`run 27/62`）；`exec_tests.ts` Group 2 测试基线红灯（`未定义的方法 rec.f`）。
+- **G4（提交态全量回归）**：
+  - `cd compiler && node tools/regress.ts`：**41 / 41 项通过**（总耗时 272.6s）：
+    - 四大真值源（E1～E4、E26）：全部一致（`builtin-check`: 56 类 / 3 错误 / 50 常量 / 352 方法）；
+    - E16 规范语料：`共 2465 条：run 2436/2436 通过；gap 25 条；known 4 条（未修 4，已修 0）`；
+    - E19 类型检查：`tsc 0 错误`；
+    - E20 参考执行：`100 passed`（含 `D289` + `D291` 全部正交格与多模块 `a.mk(k)()`）；
+    - E23 参考执行·差分：健全性缺陷 **`0（内存）/ 0（类型）`**；
+    - E24 差分模糊：健全性缺陷 **`0（内存）/ 0（类型）`**；
+    - E36 `typeOf` 写入冲突：7050 单元，冲突 **`0`**；
+    - E37 模块级状态守卫：15/15 一致；
+    - E40 约束展开唯一入口守卫：47 文件，0 绕过；
+  - `cd compiler && node tools/regress.ts --catalog`：出处 `309` 个 ID，清单 `309` 个 ID，一致；
+  - `cd compiler && node tools/fuzz.ts --n 3000 --seed 228163000 --show 0`：变异体 `2052`（跳过 `948`），参考执行 `181832` 步，不可达变多 `0`，接受 `321`（干净 `223`，未验证 `98`），健全性缺陷 **`0（内存）/ 0（类型）`**；
+  - `d291_callee_temp_heap_fn_leak.jn`：`jenny run` 2 项通过 2，未通过 0；
+  - `docs_audit.ts` 与 `node tools/preflight.ts --task T-20261127-s2-4-prep-cleanup --base origin/develop`：在文档提交后执行（见回执实测）。
+
+---
 
 ## 没做 / 交接
 
-- 第 0 步未写实现代码，等待核对通过后进入 `IMPLEMENTING` 按设计卡分两笔 `feat(compiler)` 提交实施并完成全部门禁、撤回变异与新种子 fuzz。
+- 未放开 `gc` 门禁、未加 `gc` 谓词行（留给 S2.4 直接往 `POST_INST_TYPE_RULES` / `POST_INST_EXPR_RULES` / `POST_INST_DECL_RULES` 加行）；
+- 未改规范、`next/08` 诊断注册表与文法；未碰 `D292` / `D294`；
+- 未在未获用户确认前擅自修改第 0 步 `impact-predict` 清单，待用户确认 5 个 `docs/tests/` 历史反例探针后更新清单并放行至 `PREFLIGHT` / `ACCEPTING`。
+
+---
 
 ## 需留意事项（告知）
 
-1. **新登记基线 🔴 Major 缺陷 [`D299`](../../ledger/compiler.md#d299)**：扫描中发现 `decl_check/call_sig.ts:88` `fnTypeOfBinding` 无条件剥离外层 `TypeNullable`，导致未窄化的 `f: heap? fn(...)` 局部或字段可直接调用且 `check` 零诊断，传入 `null` 运行 `jrt` 报 `illtyped`；与 `D289`/`D291` 根因独立，未顺手修，建议高优单开清障单。
-2. **新登记基线 🟡 Minor 缺陷 [`D300`](../../ledger/compiler.md#d300)**：`decl_check/member_access.ts:182` 对元组分量上的闭包调用 `t.p0(...)` 误报 `E0339`（`call_sig.ts` 已支持），与 `D289`/`D291` 根因独立，已入 Minor 清债池。
-3. **`D289` 同源顺带根治右值接收者双求值**：`gen.ts:4211` 与 `4251` 现行实现会导致 `mk_h(mut c).f(5)`（栈 `fn` 字段在右值结构体上）被求值两次；本单设计将函数类型字段在方法分派前直接合流至 `gplace(c)` + `rt.callFn`，同源消除该双求值。
-4. **非泛型 `handle(own) Hold`（`TreeOnly`）刻意保持现状**：现行 `spec_corpus` 中 `E0106-N63`、`E0227-N35/N36/N37` 以具体非泛型 `handle Holder` / `handle(own) Hold` 作为形参夹具且仅期望 `E0106`/`E0227`，因此本单 `E0335` 仅在泛型实例化代入发生时触发，不动具体非泛型形参位。
-5. **`next/08` `E0305` 说明文字滞后提醒**：P-33 附录 E.2 第 2 条与附录 F Q4 曾注记 `D232` 落地时同步补充 `next/08` 中 `E0305` 对 `handle?`/`dyn?` 的说明；本单交接单明确“不改规范、诊断码与文法”，因此本单只更新编译器 `codes.ts` 的 `FIX[E0305]`，留待后续规范/文档单（如 `S2.4-0`）同步回填 `next/08` 说明列。
+1. **新登记基线 🔴 Major 缺陷 [`D299`](../../ledger/compiler.md#d299)**：`decl_check/call_sig.ts:88` `fnTypeOfBinding` 无条件剥离外层 `TypeNullable`，未窄化 `heap? fn(...)` 可直调且 `null` 时运行时报 `illtyped`；根因独立，建议高优单开清障单。
+2. **新登记基线 🟡 Minor 缺陷 [`D300`](../../ledger/compiler.md#d300)**：`decl_check/member_access.ts:182` 对元组分量闭包调用 `t.p0(...)` 误报 `E0339`；根因独立，已入 Minor 清债池。
+3. **新登记口径不一致 [`D301`](../../ledger/compiler.md#d301)**（回应第 0 步核对补充 #1）：非泛型具体类型位置 `handle(own) TreeOnly`（`E0106-N63`、`E0227-N35`～`N37` 依赖）与 `ThreadLocal<DomainBound>` 零诊断，而泛型实例化后按 P-33 / 两阶段谓词报 `E0335` / `E0713`；本单不改具体类型位置行为，待用户裁定“类型位置统一拦还是仅构造点拦”。
+4. **新登记已知漏报 [`D302`](../../ledger/compiler.md#d302) 与能力缺口 [`D303`](../../ledger/compiler.md#d303)**（回应第 0 步核对补充 #3、#4）：多态递归超 `POST_INST_MAX_DEPTH = 16` 截断记 `depthLimitHits` 不崩溃不自造码（`D302`）；外部依赖仅发布 `.jni` 无 `.jn` 时无法复查其泛型函数体（含 `.jn` 时已由 `E0305-N39` 覆盖，签名由 `E0305-N38` 覆盖，仅 `.jni` 缺口登 `D303`）。
+5. **`D289` 同源顺带根治右值接收者双求值**：`mk_stack_holder(mut cnt).f(5)` 单次求值已由 `exec_tests.ts` #99 锁住。
+6. **`next/08` `E0305` 说明文字滞后提醒**：本单不改规范，仅更新编译器 `codes.ts` `FIX[E0305]`，留待后续文档单（如 `S2.4-0`）同步回填 `next/08`。
+7. **`impact_scan` 5 个 `docs/tests/` 历史反例探针待确认**：`h13b_shadow_generic_renamed.jn`（新增拒绝）、`h13a_shadow_generic_named_document.jn`、`a8_local.jn`、`h28.jn`、`p02_boxed_body_leak.jn`（其他变化），全部为预期内漏报收口（`library/`、`benchmarks/`、`spec_corpus/` 均为 0 变化）。
+
+---
 
 ## 流程摩擦
 
-1. **交接单与提示词 4b 要求从本批次 `fuzz_seeds.json` 取号，但批次目录启动时未预建该文件**：交接单完成标准 #3 与编排提示词 4b 要求实施方从 `docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json` 顺序取未用种子并追加，而实际 `B-20261127-s2-4-prep-cleanup/` 仅含 `batch.json`/`plan.md`/`issues`/`runs`，尚无 `fuzz_seeds.json`；本轮查阅 `tools/orchestrator/store.ts:593` `batchSeedRange` 确认确定性号段为 `[228163000, 228164000)`，将在 `IMPLEMENTING` 阶段按该 schema 初始化该文件并登记首号 `228163000`，未改全局 `docs/tests/fuzz_seeds.json`。
+- 第 0 步已报 `B-20261127-s2-4-prep-cleanup/fuzz_seeds.json` 缺预建；本编码阶段无新增流程摩擦。
