@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-jrt-slot-family-tags.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-jrt-slot-family
-- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：c544dc89
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h31m（Agent 2h5m + 测试 26m50s）；消耗：agy 1.57M · claude 17.29M ($8.40)
+- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：20d3dad6
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 3h7m（Agent 2h24m + 测试 42m51s）；消耗：agy 1.57M · claude 23.66M ($10.59)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-11-28 05:08:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 3 个，自主返工） |
 | 2026-11-28 05:32:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4acdd0d9 |
 | 2026-11-28 05:38:42 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-jrt-slot-family-tags |
+| 2026-11-28 06:14:14 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261128-jrt-slot-family-tags |
 
 ## 主控实测
 
@@ -32,7 +33,7 @@
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 54 | 22 | 7 | 283（-2） | 113（+1） | 38 | 9 |
 - impact_scan：可比 6071 个，预测外 0 处
-- fuzz：种子 506477003，健全性缺陷 0/0
+- fuzz：种子 506477004，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -44,6 +45,11 @@
 - 返工轮经 ledger_seq.ts 新领号登记并同批根本修复 D314（gen.ts fieldKeyFor/memberTy 未展开泛型元组别名导致 .p0/.p1 生成字面键 "p0"，连带统一 jrt.ts resolveRecKey 复用 core/ast.ts parseTupleFieldIndex，状态为已修待独立验收）。
 - 无标签槽位（ty === null）口径在任务日志 §0.4.3 补注明：不核对位宽与符号（不以旧值猜测声明宽度，写入元组剥离陈旧 fieldTys），仍经 coerceAgainstExisting 守住标量族边界（int/float/bool/char/非标量）。
 - D308（实测零误报）与验收线顺带登记的基线既有缺陷 D313 均保持开放，不改检查器。
+- D313（泛型结构体实例的 T 字段赋浮点字面量时误报 E0313，检查器基线既有）仍开放，留待后续排期。
+- 返工中新登记并已验收 D314：泛型元组别名的分量被写进 "p0" 键而不是 "0" 键，这是基线既有的错值缺陷，本单顺带根治。
+- F2 的元组 / 可空字典标签有两条互为兜底的识别路径：一条按 instanceDicts 结构递归，一条解析 tup<…> 拼写。单撤其中任一条门禁仍全绿，后续整理时可合并为一条，减少拼写口径漂移。
+- 设计卡里列为“不核对”的无标签槽（如深层含参字段、未传字典的容器）现在只做族级核对，同族跨位宽或跨符号的写入在这些位置不报，属已知放行面。
+- 门禁覆盖面提醒：E23、E24 和 fuzz 生成器仍不会生成泛型别名槽、Vec<元组> 拓宽推入、深层含参字段重赋值这几类写法；本单已把它们固化进 exec_tests.ts，但差分语料和 fuzz 生成器本身没有扩展。
 
 ## 流程摩擦
 
