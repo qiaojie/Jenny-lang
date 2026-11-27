@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
+| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -117,7 +117,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-s2-4-prep-cleanup · S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成
 
-- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261127-s2-4-prep-cleanup` 已推送，待合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 1h34m（Agent 1h14m + 测试 19m50s）
 - **累计 Token 与费用**：agy 1.17M · claude 10.90M ($6.38)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-s2-4-prep-cleanup.md) · [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [详细流水](runs/T-20261127-s2-4-prep-cleanup.md)
