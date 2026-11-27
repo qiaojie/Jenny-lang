@@ -1,0 +1,10 @@
+// case: E0312-N6
+// spec: core/01 §1.1（G-41 FC-4/FC-9）：空数组字面量作 for 迭代源无约束，报 E0312，不崩溃
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  for x in [] { return 1 }
+  return 0
+}

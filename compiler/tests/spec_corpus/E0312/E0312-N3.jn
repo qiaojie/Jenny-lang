@@ -1,0 +1,9 @@
+// case: E0312-N3
+// spec: core/01 §1.1（G-41 / D295）：空数组字面量没有自然型，两侧无约束比较报 E0312，不崩溃
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return [] == []
+}

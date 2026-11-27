@@ -1,0 +1,9 @@
+// case: E0312-N9
+// spec: core/01 §1.1（G-41 FC-5）：元组含无约束空数组分量报 E0312，不崩溃
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return ([], 1) == ([], 1)
+}

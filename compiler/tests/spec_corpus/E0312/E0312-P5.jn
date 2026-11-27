@@ -1,0 +1,18 @@
+// case: E0312-P5
+// spec: core/01 §1.1；next/00 §2.1 规则二（G-41，由原反例 E0312-N1 `1 > 2` 翻转）：约束求解后仍无约束的数值标量字面量取自然型 i64 / f64
+// expect: -
+// mode: run
+// milestone: M3
+
+fn good() -> i64 {
+  assert(!(1 > 2))
+  assert(1 < 2)
+  assert(!(1 == 2))
+  assert(1 == 1)
+  assert(1.5 < 2.5)
+  assert(!(1.0 == 2.0))
+  assert((1 + 2) == 3)
+  assert(-1 == -1)
+  assert((1 << 2) == 4)
+  return 1
+}

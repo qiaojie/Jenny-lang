@@ -1,0 +1,9 @@
+// case: E0313-N18
+// spec: core/01 §1.1（G-41 FC-6）：无约束移位取自然型 i64 后仍校验移位量范围，超 64 位宽报 E0313
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return (1 << 64) == 0
+}

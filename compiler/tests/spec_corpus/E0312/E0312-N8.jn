@@ -1,0 +1,9 @@
+// case: E0312-N8
+// spec: core/01 §1.1（G-41 FC-4）：嵌套空数组字面量比较报 E0312，不崩溃
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return [[]] == [[]]
+}

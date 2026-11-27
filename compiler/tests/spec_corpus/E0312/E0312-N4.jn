@@ -1,0 +1,9 @@
+// case: E0312-N4
+// spec: core/01 §1.1（G-41 FC-3）：裸 null 没有自然型，两侧无约束比较报 E0312
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad() -> bool {
+  return null == null
+}

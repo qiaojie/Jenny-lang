@@ -4094,4 +4094,87 @@ fn bad_tuple_reuse() -> i64 {
   assert.match(r2.detail, /READ_MOVED/);
 });
 
+test("G-41 约束优先于自然型（Q1 补充 #2）：if 分支、数组兄弟元素与方法泛型取已定型 i32，两种顺序溢出一致", () => {
+  const src = `
+struct S {}
+impl S {
+  fn mx<T: Ord>(self, a: T, b: T) -> T {
+    if a < b { return b }
+    return a
+  }
+}
+
+fn if_lr_ovf() -> bool {
+  val c: bool = false
+  val x: i32 = 1
+  return ((if c { 1 } else { x }) + 2147483647) > 0
+}
+fn if_rl_ovf() -> bool {
+  val c: bool = true
+  val x: i32 = 1
+  return ((if c { x } else { 1 }) + 2147483647) > 0
+}
+fn if_lr_ok() -> i32 {
+  val c: bool = false
+  val x: i32 = 0
+  return (if c { 1 } else { x }) + 2147483647
+}
+fn if_rl_ok() -> i32 {
+  val c: bool = true
+  val x: i32 = 0
+  return (if c { x } else { 1 }) + 2147483647
+}
+
+fn meth_lr_ovf() -> bool {
+  val s: S = S {}
+  val x: i32 = 1
+  return (s.mx(1, x) + 2147483647) > 0
+}
+fn meth_rl_ovf() -> bool {
+  val s: S = S {}
+  val x: i32 = 1
+  return (s.mx(x, 1) + 2147483647) > 0
+}
+fn meth_lr_ok() -> i32 {
+  val s: S = S {}
+  val x: i32 = 0
+  return s.mx(0, x) + 2147483647
+}
+fn meth_rl_ok() -> i32 {
+  val s: S = S {}
+  val x: i32 = 0
+  return s.mx(x, 0) + 2147483647
+}
+
+fn arr_lr_ovf() -> bool {
+  val x: i32 = 1
+  return ([1, x][0] + 2147483647) > 0
+}
+fn arr_rl_ovf() -> bool {
+  val x: i32 = 1
+  return ([x, 1][0] + 2147483647) > 0
+}
+`;
+  const tmp = mkdtempSync(join(tmpdir(), "g41-q1-"));
+  try {
+    const f = join(tmp, "q1_order.jn");
+    writeFileSync(f, src);
+    const r = checkFile(f, false);
+    const errs = r.current.segs.flatMap((s) => s.diagnostics).filter((d) => d.code !== null && !d.code.startsWith("W"));
+    assert.deepEqual(errs, [], `jenny check 必须零诊断，实得 ${errs.map((d) => d.code).join(",")}`);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+  const ld = compile(src, "g41_q1_order.jn");
+  for (const fnName of ["if_lr_ovf", "if_rl_ovf", "meth_lr_ovf", "meth_rl_ovf", "arr_lr_ovf", "arr_rl_ovf"]) {
+    const res = run(ld, fnName);
+    assert.equal(res.kind, "fault", `${fnName} 应按 i32 触发 INTEGER_OVERFLOW，实得 ${res.kind}: ${res.detail}`);
+    assert.match(res.detail, /INTEGER_OVERFLOW/, `${fnName} 故障码应为 INTEGER_OVERFLOW`);
+  }
+  assert.equal(call(ld, "if_lr_ok"), 2147483647n);
+  assert.equal(call(ld, "if_rl_ok"), 2147483647n);
+  assert.equal(call(ld, "meth_lr_ok"), 2147483647n);
+  assert.equal(call(ld, "meth_rl_ok"), 2147483647n);
+});
+
 console.log(`\n${passed} passed`);

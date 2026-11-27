@@ -1,0 +1,9 @@
+// case: E0312-N5
+// spec: core/01 §1.1（G-41 FC-3）：裸 null 作 match 被匹配值无任何约束，报 E0312
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  match null { _ -> { return 0 } }
+}

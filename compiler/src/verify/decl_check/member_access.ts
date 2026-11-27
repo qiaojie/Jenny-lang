@@ -17,9 +17,8 @@ import {
   findTraitBoundMethod,
   checkBuiltinTraitImplBounds,
 } from "./bounds.ts";
-import { inferLiteralTargetType } from "./literals.ts";
 import { iterCallInfo, isTraitValueMethodAllowed, candidateSupportsMethod, errorSynthMethod, candConstDecl, resolveTypeSetField } from "./call_sig.ts";
-import { synth } from "./synth.ts";
+import { resolveExprType, synth } from "./synth.ts";
 import { unresolvedHost } from "./unprovable.ts";
 import {
   checkArenaMethodCall,
@@ -97,7 +96,7 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
     }
     return;
   }
-  const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
+  const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
   // 接收者类型推不出：归因（外部 / 门禁内 / 已报）或 E0348，不再以能力缺口放行
   if (bt0 === null) { unresolvedHost(dc, c.target, env, c.span, "方法接收者"); return; }
   if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {
@@ -352,7 +351,7 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
     }
   }
   // D50：`p?.zz` 的成员存在性与 `p.zz` 同判——可空接收者先剥掉 `?`（`T?` 是接收者的可空包，成员属于 `T`）
-  const bt00 = expandTypeAlias(dc, synth(dc, e.target, env));
+  const bt00 = expandTypeAlias(dc, synth(dc, e.target, env) ?? resolveExprType(dc, e.target, env, { allowFallback: true }));
     const bt0 = e.kind === "OptChainExpr" && bt00?.kind === "TypeNullable" ? expandTypeAlias(dc, bt00.inner) : bt00;
   if (bt0 === null) { unresolvedHost(dc, e.target, env, e.span, "字段访问接收者"); return; }
   if (bt0.kind === "TypeRef" && bt0.ctor === "handle") {

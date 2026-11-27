@@ -1,0 +1,9 @@
+// case: E0312-N10
+// spec: core/01 §1.1（G-41 FC-7）：全无约束 null 分支合流无上下文约束，报 E0312
+// expect: E0312
+// mode: run
+// milestone: M5
+
+fn bad(c: bool) -> bool {
+  return (if c { null } else { null }) == null
+}

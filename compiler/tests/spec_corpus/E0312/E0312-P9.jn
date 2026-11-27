@@ -1,0 +1,50 @@
+// case: E0312-P9
+// spec: core/01 §1.1（G-41）：泛型全字面量实参（标量/负数/元组/数组/嵌套）取自然型；混合实参与分支/区间约束顺序无关
+// expect: -
+// mode: run
+// exec: driver 含泛型辅助函数（good 与 check_order 已真执行）
+// milestone: M5
+
+struct S {}
+impl S {
+  fn eqq<T: Eq>(self, a: T, b: T) -> bool { return a == b }
+}
+
+fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn mx<T: Ord>(a: T, b: T) -> T {
+  if a < b { return b }
+  return a
+}
+
+fn check_order(c: bool, x: u8, n: u8) -> u8 {
+  assert((if c { 1 } else { x }) == (if c { 1 } else { x }))
+  assert((if c { x } else { 1 }) == (if c { x } else { 1 }))
+  var s1: u8 = 0
+  for i in 0..n { s1 = s1 + i }
+  var s2: u8 = 0
+  for j in n..5 { s2 = s2 + j }
+  return s1 + s2
+}
+
+fn good() -> i64 {
+  assert(!eqq(1, 2))
+  assert(eqq(-1, -1))
+  assert(mx(3, 5) == 5)
+  assert(mx(i64 { 3 }, 5) == 5)
+  assert(mx(3, i64 { 5 }) == 5)
+  assert(eqq((1, 2), (1, 2)))
+  assert(eqq([1, 2], [1, 2]))
+  assert(eqq([(1, 2)], [(1, 2)]))
+  assert(eqq(([1, 2], 3), ([1, 2], 3)))
+
+  val a: [2]u8 = [1, 2]
+  assert(eqq([1, 2], a))
+  assert(eqq(a, [1, 2]))
+
+  val s: S = S {}
+  val u: u8 = 1
+  assert(s.eqq(1, u))
+  assert(s.eqq(u, 1))
+  assert(check_order(true, u, 3) == 10)
+  return 1
+}

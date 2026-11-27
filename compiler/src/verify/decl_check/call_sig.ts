@@ -47,10 +47,10 @@ import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
 import { expandTypeAlias, noteCall, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
-import { inferLiteralTargetType, literalCompat } from "./literals.ts";
+import { literalCompat, literalOnly } from "./literals.ts";
 import { checkErrorChannel, derefOf, errorSpecSame, typeSame } from "./compat.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
-import { synth, shellArmEnv } from "./synth.ts";
+import { synth, resolveExprType, shellArmEnv } from "./synth.ts";
 import {
   arenaBuiltinMethodSig,
   arenaPlaceCallType,
@@ -59,6 +59,17 @@ import {
   isArenaRef,
   lookupBumpArenaMethod,
 } from "../arena/index.ts";
+
+/** G-41（设计卡 §3.1）：泛型调用实参两阶段类型——constrained 仅含约束实参，fallback 供无约束形参最后回退自然型 */
+const callArgTys = (
+  dc: DeclCheckCtx,
+  args: readonly { readonly value: Expr }[],
+  env: ReadonlyMap<string, TypeExpr>,
+): { constrained: (TypeExpr | null)[]; fallback: (TypeExpr | null)[]; litOnly: boolean[] } => ({
+  constrained: args.map((a) => expandTypeAlias(dc, resolveExprType(dc, a.value, env, { allowFallback: false })) ?? null),
+  fallback: args.map((a) => expandTypeAlias(dc, resolveExprType(dc, a.value, env, { allowFallback: true })) ?? null),
+  litOnly: args.map((a) => literalOnly(a.value.kind === "OwnExpr" ? a.value.inner : a.value)),
+});
 
 export const memCallKind = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>): "swap" | "replace" | "take" | null => {
   const c = e.callee;
@@ -129,21 +140,20 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     const d = dc.in.idx.fns.get(identName(c));
     if (d) {
       if (d.typeParams.length > 0) {
-        // §10.7 第 2 项：统一实例化——显式实参 > 期望类型 > 实参合一；个数不符在调用点经 genericArityOf 报 E0346
+        // §10.7 第 2 项 + G-41：两阶段统一实例化——显式实参 > 期望类型 > 约束实参合一 > D116 可空回退 > 自然型回退
+        const argInfo = callArgTys(dc, e.args, env);
         const inferredArgs = instantiateSig(dc, 
           e.span, c.name, d.typeParams, e.typeArgs,
           d.params.map((p) => p.type),
-          e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
+          argInfo.constrained,
           d.ret?.type ?? null, expected,
-          e.args.map((a) => {
-            const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
-              if (v.kind === "LiteralExpr" || v.kind === "UnaryExpr") return false;
-            return synth(dc, a.value, env) !== null;
-          }),
+          argInfo.constrained.map((t) => t !== null),
           e.args.map((a) => {
               const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
             return v.kind === "CallExpr";
           }),
+          argInfo.fallback,
+          argInfo.litOnly,
         );
         noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
         const projLookup = assocTraitLookup(dc.in.idx);
@@ -177,20 +187,19 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     const mf = modFnOf(dc, c);
     if (mf !== null) {
       if (mf.typeParams.length > 0) {
+        const argInfo = callArgTys(dc, e.args, env);
         const inferredArgs = instantiateSig(dc, 
           e.span, c.name, mf.typeParams, e.typeArgs,
           mf.params.map((p) => p.type),
-          e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
+          argInfo.constrained,
           mf.ret?.type ?? null, expected,
-          e.args.map((a) => {
-              const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
-            if (v.kind === "LiteralExpr" || v.kind === "UnaryExpr") return false;
-            return synth(dc, a.value, env) !== null;
-          }),
+          argInfo.constrained.map((t) => t !== null),
           e.args.map((a) => {
             const v = a.value.kind === "OwnExpr" ? a.value.inner : a.value;
             return v.kind === "CallExpr";
           }),
+          argInfo.fallback,
+          argInfo.litOnly,
         );
         noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: inferredArgs, recvDicts: false }, [...dc.ledger.instUndet], expected);
         const projLookup = assocTraitLookup(dc.in.idx);
@@ -202,7 +211,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       return { params: mf.params.map((p) => p.type), ret: fullRet(mf.ret, e.span) };
     }
     // 二次复验 R-M4：字面量接收者按自然型取宿主（`"abc".len()` → literal）
-    const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
+    const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
     // 句柄不脱壳：只有闭集内建方法；`borrow T`（guard）透明投射到 `T`（next/05 §4.1，P-20 裁定 4）
     if (bt0?.kind === "TypeRef" && bt0.ctor === "handle") return handleMethodSig(bt0, c.name, e.span);
     // S2.3-1a/1b/1d：arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（内建闭集优先；非内建方法在下方剥壳解析 T 签名）
@@ -225,6 +234,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         if (bm.typeParams.length > 0) {
           // 去重口径（P-33 §9.3 / §9.6 #6）：先不带约束合一出 T，再用 checkArenaStorableArg 区分具体 E0327（同行不双报）与泛型 E0515
           const unBoundedTps = bm.typeParams.map((tp) => ({ ...tp, bounds: null, unionBounds: null }));
+          const argInfo = callArgTys(dc, e.args, env);
           const mArgs = instantiateSig(
             dc,
             e.span,
@@ -232,9 +242,13 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             unBoundedTps,
             e.typeArgs,
             rawParams,
-            e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
+            argInfo.constrained,
             rawRet,
             expected,
+            undefined,
+            undefined,
+            argInfo.fallback,
+            argInfo.litOnly,
           );
           if (mArgs.length > 0 && mArgs[0] !== undefined) {
             checkArenaStorableArg(
@@ -281,10 +295,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         if (tm.typeParams.length > 0) {
           const subbedP = tm.params.filter((p) => !p.isSelf).map((p) => p.type);
           const subbedR = tm.ret?.type ?? null;
-            const mArgs = instantiateSig(dc, e.span, `dyn ${dynTrait}.${c.name}`, tm.typeParams, e.typeArgs,
+          const argInfo = callArgTys(dc, e.args, env);
+          const mArgs = instantiateSig(dc, e.span, `dyn ${dynTrait}.${c.name}`, tm.typeParams, e.typeArgs,
             subbedP,
-            e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-            subbedR, expected);
+            argInfo.constrained,
+            subbedR, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
           noteCall(dc, e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
@@ -309,10 +324,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         const recvLabel = showType(dc, bt);
         // R7-B2：bound 接收者的泛型方法统一实例化并记注解（impl 字典取自接收者值）
         if (tm.typeParams.length > 0) {
+          const argInfo = callArgTys(dc, e.args, env);
           const mArgs = instantiateSig(dc, e.span, `${recvLabel}.${c.name}`, tm.typeParams, e.typeArgs,
             subbedP,
-            e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-            okRet, expected);
+            argInfo.constrained,
+            okRet, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
           noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
@@ -346,7 +362,14 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       if (sel !== null && m !== null) {
         // 设计卡 §3.4：选中提供者之后的成员调用签名只有一处（方法调用与用户算符共用）
         return memberCallSig(dc, sel, { ty: bt, noteTy: bt0 },
-          { node: e, typeArgs: e.typeArgs, argTys: () => e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null), expected },
+          {
+            node: e,
+            typeArgs: e.typeArgs,
+            argTys: () => callArgTys(dc, e.args, env).constrained,
+            fallbackArgTys: () => callArgTys(dc, e.args, env).fallback,
+            argLitOnly: () => callArgTys(dc, e.args, env).litOnly,
+            expected,
+          },
           e.span, true)!;
       }
       if (sel === null && recvTySel !== null && recvTySel !== undefined) {
@@ -402,11 +425,14 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           const patParams = tm.params.map((p) => substSelf(p.type, tpTy, tmHit.traitKey));
           const retPat = substSelf(tm.ret?.type ?? null, tpTy, tmHit.traitKey);
           const mArgs = tm.typeParams.length > 0
-            ? instantiateSig(dc, 
-                e.span, `${host}.${c.name}`, tm.typeParams, e.typeArgs,
-                patParams,
-                e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-                retPat, expected)
+            ? (() => {
+                const argInfo = callArgTys(dc, e.args, env);
+                return instantiateSig(dc, 
+                  e.span, `${host}.${c.name}`, tm.typeParams, e.typeArgs,
+                  patParams,
+                  argInfo.constrained,
+                  retPat, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
+              })()
             : [];
           noteCall(dc, e, { recvTy: tpTy, implArgs: [], dictArgs: mArgs, recvDicts: true }, mArgs.length > 0 ? [...dc.ledger.instUndet] : [], expected);
           const okRet0 = retPat !== null ? substTypeParams(retPat, tm.typeParams, mArgs, projLookup) : null;
@@ -444,12 +470,13 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           segArgs: [ownerTps.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: e.span } as TypeExpr))],
           span: e.span,
         } as TypeExpr;
+          const argInfo = callArgTys(dc, e.args, env);
           const resolved = instantiateSig(dc, 
-          e.span, `${v.ownerName}.${c.name}`, ownerTps, e.typeArgs,
-          payload,
-          e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-          ownerPat, expected,
-        );
+            e.span, `${v.ownerName}.${c.name}`, ownerTps, e.typeArgs,
+            payload,
+            argInfo.constrained,
+            ownerPat, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly,
+          );
         // R7-B2：元组变体构造的属主实参 → EnumV 实例字典
         noteCtor(dc, e, resolved, [...dc.ledger.instUndet], expected);
         const projLookup = assocTraitLookup(dc.in.idx);
@@ -545,11 +572,14 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             const subI = (pt: TypeExpr | null): TypeExpr | null =>
               pt !== null ? substTypeParams(pt, eTps, iArgs, projLookup) : pt;
             const mArgs = am.typeParams.length > 0
-              ? instantiateSig(dc, 
-                  e.span, `${host}.${c.name}`, am.typeParams, e.typeArgs,
-                  patParams.map(subI),
-                  e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-                  subI(retPat), expected)
+              ? (() => {
+                  const argInfo = callArgTys(dc, e.args, env);
+                  return instantiateSig(dc, 
+                    e.span, `${host}.${c.name}`, am.typeParams, e.typeArgs,
+                    patParams.map(subI),
+                    argInfo.constrained,
+                    subI(retPat), expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
+                })()
               : [];
             noteCall(dc, e, {
               recvTy: null, implArgs: iArgs, dictArgs: mArgs, recvDicts: false, implId: implIdOf(entity),
@@ -572,11 +602,12 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             };
           }
           if (combined.length > 0) {
+            const argInfo = callArgTys(dc, e.args, env);
             const resolved = instantiateSig(dc, 
               e.span, `${host}.${c.name}`, combined, e.typeArgs,
               patParams,
-              e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-              retPat, expected,
+              argInfo.constrained,
+              retPat, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly,
             );
             // R7-B2：关联函数的 combined 序是 [方法形参, impl 形参]——注解按 __td 序重排为 impl 在前
             const phC = [...dc.ledger.instUndet];
@@ -673,7 +704,7 @@ export const genericArityOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallE
       if (bf !== undefined) return bf.sig.typeParams.length;
       return null;
     }
-    const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
+    const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
       const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
     if (bt?.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(bt))) return null;
       const recvKey = bt?.kind === "TypeName" ? nomName(bt)
@@ -722,7 +753,7 @@ export const calleeDeclOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExp
     if (hostName2 !== null) {
       return dc.in.idx.methods.get(`${resolveNominalHost(dc, hostName2)}.${c.name}`) ?? null;
     }
-    const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
+    const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
       const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
       if (bt?.kind !== "TypeName" || dc.state.ctx.typeParams.has(nomName(bt))) return null;
     return dc.in.idx.methods.get(`${nomName(bt)}.${c.name}`) ?? null;
@@ -929,7 +960,7 @@ export const iterCallInfo = (dc: DeclCheckCtx,
 ): { payloadTy: TypeExpr | null; binary: boolean; hostKey: string } | null => {
     if (e.kind !== "CallExpr" || e.callee.kind !== "FieldExpr" || e.args.length !== 0) return null;
   const c = e.callee;
-  const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? inferLiteralTargetType(c.target));
+  const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
   const bt = bt0?.kind === "TypeRef" ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
   let key: string | null = null;
   let targs: readonly TypeExpr[] = [];
@@ -1251,10 +1282,11 @@ function typeSetMethodSig(
   const okRet = uRet.mode === "self" ? substCand(dc, rawRet0, cand0, bt0) : substSelf(rawRet0, cand0);
   // 泛型方法同样实例化记注解（impl 字典取自接收者值）
   if (m0.typeParams.length > 0) {
+    const argInfo = callArgTys(dc, e.args, env);
     const mArgs = instantiateSig(dc, e.span, `${head0}.${methodName}`, m0.typeParams, e.typeArgs,
       subbedP,
-      e.args.map((a) => expandTypeAlias(dc, synth(dc, a.value, env) ?? inferLiteralTargetType(a.value)) ?? null),
-      okRet, expected);
+      argInfo.constrained,
+      okRet, expected, undefined, undefined, argInfo.fallback, argInfo.litOnly);
     noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: mArgs, recvDicts: true }, [...dc.ledger.instUndet], expected);
     return {
       hit: true,

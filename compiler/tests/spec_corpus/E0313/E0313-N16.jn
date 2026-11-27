@@ -1,0 +1,9 @@
+// case: E0313-N16
+// spec: core/01 §1.1（G-41 / D288）：嵌套窄整型数组套元组对侧定向越界只报 E0313，不叠报 E0345
+// expect: E0313
+// mode: run
+// milestone: M5
+
+fn bad(a: [1](u8, i16)) -> bool {
+  return a == [(300, 1)]
+}

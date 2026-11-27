@@ -110,6 +110,8 @@ export const instantiateSig = (dc: DeclCheckCtx,
   expected: TypeExpr | null,
   argHard?: readonly boolean[],
   argFromCall?: readonly boolean[],
+  fallbackArgTys?: readonly (TypeExpr | null)[],
+  argLitOnly?: readonly boolean[],
 ): readonly TypeExpr[] => {
   const out: (TypeExpr | undefined)[] = new Array<TypeExpr | undefined>(typeParams.length).fill(undefined);
   /** 显式给出的类型实参位：已定，不再与实参推断合一（D81）；实参按兼容判定进代换后的形参位置（含可空提升） */
@@ -197,6 +199,26 @@ export const instantiateSig = (dc: DeclCheckCtx,
       if (f !== null) out[i] = f;
     }
   }
+  // 3b) G-41（设计卡 §3.1）：全部约束来源求解完毕后，仍未绑定的形参才取无约束字面量的自然型回退；
+  // 局部含约束的容器（如 `(1, x)`）优先于纯字面量实参（如 `(2, 3)`），保持参数顺序无关
+  if (fallbackArgTys !== undefined) {
+    for (let i = 0; i < typeParams.length; i++) {
+      if (out[i] !== undefined) continue;
+      const tp = typeParams[i]!;
+      let chosen: TypeExpr | null = null;
+      for (const pass of [false, true]) {
+        for (let pi = 0; pi < paramPats.length; pi++) {
+          if (argLitOnly !== undefined && (argLitOnly[pi] === true) !== pass) continue;
+          const pt = paramPats[pi], at = fallbackArgTys[pi];
+          if (pt === null || pt === undefined || at === null || at === undefined) continue;
+          const f = unifyForParam(dc, pt, at, tp, span);
+          if (f !== null) { chosen = f; break; }
+        }
+        if (chosen !== null) break;
+      }
+      if (chosen !== null) out[i] = chosen;
+    }
+  }
   // 4) 约束校验：代入实参须满足形参 bound / 类型集（含显式实参——`g<i64>` 对 `T: Tr` 也拒）
   const candSets = extractCandidateSets(dc, typeParams, undefined, false);
   const boundsMap = new Map<string, readonly ResolvedTraitBound[]>();
@@ -254,6 +276,8 @@ export const memberCallSig = (dc: DeclCheckCtx,
     node: Expr | null;
     typeArgs: readonly TypeExpr[] | undefined;
     argTys: () => readonly (TypeExpr | null)[];
+    fallbackArgTys?: () => readonly (TypeExpr | null)[];
+    argLitOnly?: () => readonly boolean[];
     expected: TypeExpr | null;
   },
   span: SourceSpan,
@@ -291,7 +315,10 @@ export const memberCallSig = (dc: DeclCheckCtx,
     const mArgs = instantiateSig(dc, span, `${label}.${m.name}`, m.typeParams, call.typeArgs,
       subbedParams,
       call.argTys(),
-      subbedRet, call.expected);
+      subbedRet, call.expected,
+      undefined, undefined,
+      call.fallbackArgTys?.(),
+      call.argLitOnly?.());
     // R7-B2：静态可解的方法调用——impl 层实参与方法层实参都记入注解（__td 序）
     // impl 层未定判定：形参是目标模式变量且 theta 未绑定才记占位（`W.az()` 的 T 无来源）；
     // `impl W<i32>` 派生名不在模式中，走 tpPos 回退不记

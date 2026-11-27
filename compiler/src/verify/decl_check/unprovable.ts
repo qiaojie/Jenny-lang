@@ -30,12 +30,12 @@ import {
   type DeclCheckCtx,
 } from "./context.ts";
 import { showType, commitTy } from "./ctfe.ts";
-import { literalOnly, literalNaturalType } from "./literals.ts";
+import { literalOnly, scalarLiteralOnly, literalValued } from "./literals.ts";
 import { compat } from "./compat.ts";
 import { instantiateSig } from "./operators.ts";
 import { typeNameCallee, sigOf } from "./call_sig.ts";
 import { abstractBoundsOf } from "./bounds.ts";
-import { synth, closureBodyEnv, shellArmEnv, blockDiverges } from "./synth.ts";
+import { synth, resolveExprType, closureBodyEnv, shellArmEnv, blockDiverges } from "./synth.ts";
 
 /**
  * S2.1b-4 第 3 步：成员访问 / 调用的宿主（接收者）解析不出时的归因——外部成员（surface/02 §7 第 7 条）、门禁内、
@@ -177,14 +177,14 @@ export const reportUnprovable = (dc: DeclCheckCtx, want: TypeExpr | null, e: Exp
   if (errReportedAt(dc, e.span)) { skip("E0348", "reported", siteOf(e.span)); return; }
   // R9-M1：多候选关联函数调用点的 E0518 在结算时报（或被另一趟按期望类型消解），不级联 E0348
   if (dc.ledger.assocAmbig.has(e)) { skip("E0348", "reported", siteOf(e.span)); return; }
-  if (literalOnly(e)) {
+  if (literalOnly(e) || literalValued(e)) {
     const w = okWant(dc, want); // D106：目的地是 `T ! E` 时数值位按 `T` 判（`return 1 + 1` 进 `u8 ! E`）
-    // 纯字面量 + 数值位：checkRules 是宽度/范围的权威，已报或合法，不重复判
-    if (w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(nomName(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
+    // 纯标量/字面量值表达式 + 数值位：checkRules 是宽度/范围的权威，已报或合法，不重复判；容器字面量（[1,2]、(1,2)）不得进标量数值位
+    if ((scalarLiteralOnly(e) || literalValued(e)) && w !== null && w.kind === "TypeName" && NUMERIC_WANTS.has(nomName(w))) { skip("E0345", "reported", siteOf(e.span)); return; }
     // 纯字面量 + 非数值位：按自然型判（`1 + 1` → i64，进 str/bool 位即 E0345）；
     // 无自然型的字面量形态（`null`、未覆盖复合式）由 checkRules/literalCompat 在位置类型上判，不重复
-    const nt = literalNaturalType(dc, e);
-    if (nt !== null && !compat(dc, want, nt)) {
+    const nt = resolveExprType(dc, e, env, { allowFallback: true });
+    if (nt !== null && want !== null && !compat(dc, want, nt)) {
         diag(dc, E0345, `${where}：\`${showType(dc, nt)}\` 不能进入 \`${showType(dc, want)}\` 位置`, e.span);
     }
     return;
@@ -266,7 +266,7 @@ export const assertProvableOperand = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMa
   // S5b2：分支形经通用壳拆解——逐臂判（无尾值臂 E0345、缺 else E0345、臂尾递归、成功侧须可证）
   const sh = shellOf(x);
   if (sh !== null) {
-    if (sh.scrutinee !== null && synth(dc, sh.scrutinee, env) === null) reportUnprovable(dc, null, sh.scrutinee, env, where);
+    if (sh.scrutinee !== null && resolveExprType(dc, sh.scrutinee, env, { allowFallback: true }) === null && !literalOnly(sh.scrutinee)) reportUnprovable(dc, null, sh.scrutinee, env, where);
     for (const a of sh.arms) {
       switch (a.kind) {
         case "missing":
@@ -288,7 +288,7 @@ export const assertProvableOperand = (dc: DeclCheckCtx, x: Expr, env: ReadonlyMa
     }
     return;
   }
-  const t = synth(dc, x, env) ?? (literalOnly(x) ? literalNaturalType(dc, x) : null);
+  const t = resolveExprType(dc, x, env, { allowFallback: true });
   if (t === null) reportUnprovable(dc, null, x, env, where);
 };
 

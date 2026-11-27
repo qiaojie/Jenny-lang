@@ -1,0 +1,23 @@
+// case: E0312-P6
+// spec: core/01 §1.1（G-41 / D295）：标量、元组、数组、嵌套容器及全字面量分支合流统一走自然型兜底
+// expect: -
+// mode: run
+// milestone: M5
+
+fn pick(c: bool) -> bool {
+  return (if c { 1 } else { 2 }) == 2
+}
+
+fn good() -> i64 {
+  assert((1, 2) == (1, 2))
+  assert((1, 2) < (1, 3))
+  assert([1, 2] == [1, 2])
+  assert([1, 2] < [1, 3])
+  assert([(1, 2)] == [(1, 2)])
+  assert([(1, 2)] < [(1, 3)])
+  assert(([1, 2], 3) == ([1, 2], 3))
+  assert(([1, 2], 3) < ([1, 2], 4))
+  assert(!pick(true))
+  assert(pick(false))
+  return 1
+}

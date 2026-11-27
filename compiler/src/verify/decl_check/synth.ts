@@ -36,12 +36,15 @@ import {
   BINARY_ARITH_BIT_OPS,
   builtinLacksOperator,
   BUILTIN_HOSTS,
+  INT_RANGES,
+  FLOATS,
+  STR_NAMES,
 } from "./type_utils.ts";
 import { normHead, implIdOf } from "./impl_pat.ts";
 import { assocTraitLookup } from "./decl_index.ts";
 import { expandTypeAlias, effect, diag, typeHostNameOf, resolveNominalHost, noteCall, variantOf, patHeadName, type DeclCheckCtx } from "./context.ts";
-import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr } from "./ctfe.ts";
-import { literalOnly, literalNaturalType, inferLiteralTargetType } from "./literals.ts";
+import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValOf } from "./ctfe.ts";
+import { literalOnly, literalCompat, literalFamily, scalarLiteralOnly, inferLiteralTargetType } from "./literals.ts";
 import { compat, derefOf } from "./compat.ts";
 import { unaryOp, opCallOf, unifyForParam } from "./operators.ts";
 import { candConstDecl, memberTyOf, sigOf, elemOf } from "./call_sig.ts";
@@ -84,7 +87,7 @@ export const armScopeEnv = (dc: DeclCheckCtx, sc: ShellScope, env: ReadonlyMap<s
   switch (sc.kind) {
     case "outer": return env;
     case "cond": return bindCondEnv(dc, sc.cond, env);
-    case "pattern": return bindPatternEnv(dc, sc.pattern, synth(dc, sc.scrutinee, env), env);
+    case "pattern": return bindPatternEnv(dc, sc.pattern, synth(dc, sc.scrutinee, env) ?? resolveExprType(dc, sc.scrutinee, env, { allowFallback: true }), env);
     case "catch": return sc.binder === null ? env : new Map(env).set(sc.binder, catchBinderTy(dc, sc.inner, env, span));
   }
 };
@@ -258,19 +261,329 @@ export function probeType(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Ty
   }
 }
 
+export interface ResolveExprOpts {
+  readonly hint?: TypeExpr | null;
+  readonly peer?: Expr | null;
+  readonly allowFallback: boolean;
+  readonly depth?: number;
+}
+
+/** 公共无损拓宽合并：相容时取更宽一侧，不相容返回 null */
+const joinCompatTy = (dc: DeclCheckCtx, a: TypeExpr, b: TypeExpr): TypeExpr | null => {
+  if (compat(dc, a, b)) return a;
+  if (compat(dc, b, a)) return b;
+  return null;
+};
+
+/** 表达式是否可作为未约束字面量延迟到对侧/回退定型（排除未声明名、坏字段访问等不可证非字面量） */
+const isDeferrableLitExpr = (e: Expr, d = 0): boolean => {
+  if (d > 24) return false;
+  if (e.kind === "OwnExpr") return isDeferrableLitExpr(e.inner, d + 1);
+  if (literalOnly(e)) return true;
+  if (e.kind === "TupleExpr") return e.items.some((x) => isDeferrableLitExpr(x, d + 1));
+  if (e.kind === "ArrayLitExpr") return e.items.length === 0 || e.items.some((x) => isDeferrableLitExpr(x, d + 1));
+  const sh = shellOf(e);
+  if (sh !== null) {
+    return sh.arms.some((a) =>
+      a.kind === "block" ? (a.block.tail !== null && isDeferrableLitExpr(a.block.tail, d + 1))
+      : a.kind === "expr" ? isDeferrableLitExpr(a.expr, d + 1)
+      : false,
+    );
+  }
+  return false;
+};
+
 /**
- * S5b2-2：壳的定型——各臂经 `shellOf` 合流：`never` 臂不约束结果，任一非 `never` 臂推不出则失败，
- * 臂尾为纯字面量时按自然型计入（宽度 / 收窄归 checkRules）。各形态沿用原 `synth` 的口径（零差异）：
- * - `if`、`match`：臂值合流；无尾值的块臂发散则不约束，否则 `match` 按 `void` 计入、`if` 推不出；`if` 两臂互不兼容报 E0345；
- *   `match` 的被匹配值推不出则失败；全部臂发散定为 `never`；
- * - `catch`：取被检式剥掉 `! E` / `?` 之后的类型（处理臂由 `check` 校验兼容）；
- * - `??`：取左侧剥空后的类型，与右侧互不兼容报 E0345；左侧是字面量推不出时取右侧。
+ * G-41（core/01 §1.1 / §1.4，设计卡 §3.1）：唯一字面量/表达式定型与自然型回退入口。
+ * 纯只读（顶层入口包在 probeBegin/probeEnd 内，不写 ty、不报诊断、不改 ledger）。
+ * - allowFallback=false：仅按约束来源（synth、hint、peer、同层已约束兄弟）定型，绝不回退自然型；
+ * - allowFallback=true：约束先解、仍无约束的数值字面量取自然型 i64 / f64（标量、元组、数组、嵌套、控制流壳同一规则）；
+ *   null 与空数组 [] 无自然型，无约束时恒返回 null（由调用方报 E0312 或 E0345）。
+ */
+export function resolveExprType(
+  dc: DeclCheckCtx,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  opts: ResolveExprOpts,
+): TypeExpr | null {
+  const depth = opts.depth ?? 0;
+  if (depth === 0 && !probing()) {
+    probeBegin();
+    try {
+      return resolveExprTypeInner(dc, e, env, opts, 0);
+    } finally {
+      probeEnd();
+    }
+  }
+  return resolveExprTypeInner(dc, e, env, opts, depth);
+}
+
+function resolveExprTypeInner(
+  dc: DeclCheckCtx,
+  e: Expr,
+  env: ReadonlyMap<string, TypeExpr>,
+  opts: ResolveExprOpts,
+  depth: number,
+): TypeExpr | null {
+  if (depth > 24) return null;
+  if (e.kind === "OwnExpr") return resolveExprTypeInner(dc, e.inner, env, opts, depth + 1);
+  // 1) 已有约束静态类型（synth 严格不含数值自然型回退），始终优先于 hint / peer / 回退
+  const syn = synth(dc, e, env);
+  if (syn !== null) return syn;
+
+  const { allowFallback } = opts;
+  const rawHint = opts.hint !== undefined && opts.hint !== null ? (expandTypeAlias(dc, opts.hint) ?? opts.hint) : null;
+  const unwrappedHint =
+    rawHint?.kind === "TypeResult" ? (expandTypeAlias(dc, rawHint.ok) ?? rawHint.ok)
+    : rawHint;
+  const hintNoNull =
+    unwrappedHint?.kind === "TypeNullable" ? (expandTypeAlias(dc, unwrappedHint.inner) ?? unwrappedHint.inner)
+    : unwrappedHint;
+  const peer = opts.peer ?? null;
+
+  // 2) 控制流壳（if / match / catch / ??）
+  const sh = shellOf(e);
+  if (sh !== null) {
+    const NEVERTY: TypeExpr = { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
+    const VOIDTY: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeName;
+    const okOf = (t: TypeExpr | null | undefined): TypeExpr | null =>
+      t === null || t === undefined ? null : t.kind === "TypeResult" ? t.ok : t.kind === "TypeNullable" ? t.inner : t;
+    if (sh.form === "catch") {
+      const inner = sh.arms[0]!;
+      return inner.kind === "unwrap"
+        ? okOf(resolveExprTypeInner(dc, inner.expr, env, { hint: opts.hint, allowFallback }, depth + 1))
+        : null;
+    }
+    if (sh.form === "coalesce") {
+      const left = (sh.arms[0] as Extract<ShellArm, { kind: "unwrap" }>).expr;
+      const right = (sh.arms[1] as Extract<ShellArm, { kind: "expr" }>).expr;
+      const lt0 = synth(dc, left, env);
+      const lt2 = expandTypeAlias(dc, lt0);
+      const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
+      if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
+      if (lt0 === null && !literalOnly(left)) return null;
+      return resolveExprTypeInner(dc, right, env, { hint: opts.hint, allowFallback }, depth + 1);
+    }
+    // if / match：match 的被匹配式无外层期望，始终按自身（含自然型回退）定型
+    if (sh.scrutinee !== null && resolveExprTypeInner(dc, sh.scrutinee, env, { allowFallback: true }, depth + 1) === null) return null;
+    // 先尝试各臂约束合流（或按 hint 定向）
+    const armExprs: { expr: Expr | null; aenv: ReadonlyMap<string, TypeExpr>; fixed: TypeExpr | null }[] = [];
+    for (const a of sh.arms) {
+      if (a.kind === "missing") return null;
+      if (a.kind === "block") {
+        const benv = shellArmEnv(dc, a, env, e.span);
+        if (a.block.tail !== null) armExprs.push({ expr: a.block.tail, aenv: benv, fixed: null });
+        else if (blockDiverges(dc, a.block, benv)) armExprs.push({ expr: null, aenv: benv, fixed: NEVERTY });
+        else if (sh.form === "match") armExprs.push({ expr: null, aenv: benv, fixed: VOIDTY });
+        else return null;
+      } else if (a.kind === "expr") {
+        armExprs.push({ expr: a.expr, aenv: shellArmEnv(dc, a, env, e.span), fixed: null });
+      } else {
+        return null;
+      }
+    }
+    // Pass 1：仅合并已约束臂（或带 hint 时的定向臂）
+    let ty: TypeExpr | null = null;
+    let hasUnconstrained = false;
+    for (const arm of armExprs) {
+      const t = arm.expr !== null
+        ? resolveExprTypeInner(dc, arm.expr, arm.aenv, { hint: opts.hint, allowFallback: false }, depth + 1)
+        : arm.fixed;
+      if (isNeverTy(t)) continue;
+      if (t === null) {
+        if (arm.expr !== null && isDeferrableLitExpr(arm.expr)) { hasUnconstrained = true; continue; }
+        return null;
+      }
+      if (ty === null) { ty = t; continue; }
+      const joined = joinCompatTy(dc, ty, t);
+      if (joined === null) return null;
+      ty = joined;
+    }
+    if (ty !== null) {
+      if (hasUnconstrained) {
+        for (const arm of armExprs) {
+          if (arm.expr === null) continue;
+          const t = resolveExprTypeInner(dc, arm.expr, arm.aenv, { hint: ty, allowFallback: false }, depth + 1);
+          if (t === null && !isNeverTy(t)) return null;
+        }
+      }
+      return ty;
+    }
+    if (!hasUnconstrained) return NEVERTY;
+    if (!allowFallback) return null;
+    // Pass 2：无任何约束臂时才回退自然型；任一臂无自然型（如 null / []）→ 整体返回 null（E0312）
+    let fbTy: TypeExpr | null = null;
+    for (const arm of armExprs) {
+      const t = arm.expr !== null
+        ? resolveExprTypeInner(dc, arm.expr, arm.aenv, { hint: opts.hint, allowFallback: true }, depth + 1)
+        : arm.fixed;
+      if (isNeverTy(t)) continue;
+      if (t === null) return null;
+      if (fbTy === null) { fbTy = t; continue; }
+      const joined = joinCompatTy(dc, fbTy, t);
+      if (joined === null) return null;
+      fbTy = joined;
+    }
+    return fbTy ?? NEVERTY;
+  }
+
+  switch (e.kind) {
+    case "LiteralExpr": {
+      if (hintNoNull !== null) {
+        const sn = scalarOf(hintNoNull);
+        if (e.litKind === "int" && sn !== null && (sn in INT_RANGES || FLOATS.has(sn))) return nameTy(sn, e.span);
+        if (e.litKind === "float" && sn !== null && (FLOATS.has(sn) || sn in INT_RANGES)) return nameTy(sn, e.span);
+        if (e.litKind === "bool" && sn === "bool") return nameTy("bool", e.span);
+        if (e.litKind === "char" && sn === "char") return nameTy("char", e.span);
+        if (e.litKind === "string" && hintNoNull.kind === "TypeName" && STR_NAMES.has(nomName(hintNoNull))) return hintNoNull;
+      }
+      if (!allowFallback) return null;
+      return inferLiteralTargetType(e);
+    }
+    case "NullExpr": {
+      if (unwrappedHint !== null && literalCompat(dc, unwrappedHint, "null")) return unwrappedHint;
+      // null 无自然型（core/01 §1.4 第 3 条）
+      return null;
+    }
+    case "UnaryExpr": {
+      if (e.op === "!") return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
+      if (e.op === "-" || e.op === "~") {
+        return resolveExprTypeInner(dc, e.operand, env, { hint: opts.hint, allowFallback }, depth + 1);
+      }
+      return null;
+    }
+    case "BinaryExpr": {
+      if (e.op === ".." || e.op === "..=") {
+        const epHint =
+          hintNoNull !== null && hintNoNull.kind === "TypeName" && (nomName(hintNoNull) === "Range" || nomName(hintNoNull) === "RangeInclusive")
+            ? (hintNoNull.segArgs[hintNoNull.segArgs.length - 1]?.[0] ?? null)
+            : null;
+        const ep =
+          resolveExprTypeInner(dc, e.left, env, { allowFallback: false }, depth + 1) ??
+          resolveExprTypeInner(dc, e.right, env, { allowFallback: false }, depth + 1) ??
+          epHint ??
+          (allowFallback
+            ? (resolveExprTypeInner(dc, e.left, env, { allowFallback: true }, depth + 1) ??
+              resolveExprTypeInner(dc, e.right, env, { allowFallback: true }, depth + 1))
+            : null);
+        if (ep === null) return null;
+        return {
+          kind: "TypeName",
+          path: [e.op === "..=" ? "RangeInclusive" : "Range"],
+          segArgs: [[ep]],
+          span: e.span,
+        } as TypeName;
+      }
+      if (e.op === "<<" || e.op === ">>") {
+        return resolveExprTypeInner(dc, e.left, env, { hint: opts.hint, allowFallback }, depth + 1);
+      }
+      if (e.op === "+" || e.op === "-" || e.op === "*" || e.op === "/" || e.op === "%" || e.op === "&" || e.op === "|" || e.op === "^") {
+        const lC = resolveExprTypeInner(dc, e.left, env, { allowFallback: false }, depth + 1);
+        const rC = resolveExprTypeInner(dc, e.right, env, { allowFallback: false }, depth + 1);
+        const l0 = lC ?? resolveExprTypeInner(dc, e.left, env, { hint: rC ?? opts.hint, allowFallback: false }, depth + 1);
+        const r0 = rC ?? resolveExprTypeInner(dc, e.right, env, { hint: l0 ?? opts.hint, allowFallback: false }, depth + 1);
+        const l = l0 ?? (allowFallback ? resolveExprTypeInner(dc, e.left, env, { hint: r0 ?? opts.hint, allowFallback: true }, depth + 1) : null);
+        const r = r0 ?? (allowFallback ? resolveExprTypeInner(dc, e.right, env, { hint: l ?? opts.hint, allowFallback: true }, depth + 1) : null);
+        if (l === null || r === null) {
+          // 约束侧存在但另一侧是 null 等无自然型字面量时不伪造结果型
+          if (lC === null && rC === null) return null;
+          if (e.left.kind === "NullExpr" || e.right.kind === "NullExpr") return null;
+          return l ?? r;
+        }
+        const lx = expandTypeAlias(dc, l) ?? l;
+        // D204：容器等内建不支持该算符时失败关闭返回 OPAQUE，避免外层比较叠报 E0345/E0312
+        if (BINARY_ARITH_BIT_OPS.has(e.op) && builtinLacksOperator(lx, e.op)) return OPAQUE;
+        const joined = joinCompatTy(dc, l, r);
+        if (joined !== null) return joined;
+        if (literalOnly(e.left) && scalarLiteralOnly(e.left)) {
+          const fam = literalFamily(e.left);
+          if (fam !== null && literalCompat(dc, r, fam)) return r;
+        }
+        return l;
+      }
+      return null;
+    }
+    case "TupleExpr": {
+      const hintTuple = hintNoNull?.kind === "TypeTuple" && hintNoNull.items.length === e.items.length ? hintNoNull : null;
+      const peerTuple = peer?.kind === "TupleExpr" && peer.items.length === e.items.length ? peer : null;
+      const items: TypeExpr[] = [];
+      for (let i = 0; i < e.items.length; i++) {
+        const it = e.items[i]!;
+        const pHint = hintTuple !== null ? hintTuple.items[i]! : null;
+        const pPeer = peerTuple !== null ? peerTuple.items[i]! : null;
+        const pPeerTy = pHint ?? (pPeer !== null ? resolveExprTypeInner(dc, pPeer, env, { allowFallback: false }, depth + 1) : null);
+        let t = resolveExprTypeInner(dc, it, env, { hint: pPeerTy, peer: pPeer, allowFallback: false }, depth + 1);
+        if (t === null && allowFallback) {
+          t = resolveExprTypeInner(dc, it, env, { hint: pPeerTy, peer: pPeer, allowFallback: true }, depth + 1);
+        }
+        if (t === null) return null;
+        items.push(t);
+      }
+      return { kind: "TypeTuple", items, span: e.span } as TypeExpr;
+    }
+    case "ArrayLitExpr": {
+      let hintElem: TypeExpr | null = null;
+      if (hintNoNull?.kind === "TypeArray") {
+        const hLen = lenValOf(dc, hintNoNull);
+        if (hLen === null || hLen === BigInt(e.items.length)) hintElem = hintNoNull.elem;
+      }
+      if (e.items.length === 0) {
+        // 空数组 [] 无自然型，仅在有定长 [0]T 上下文时定型（P-25：不隐式兼容 []T）
+        return hintElem !== null ? ({ kind: "TypeArray", len: "0", elem: hintElem, span: e.span } as TypeExpr) : null;
+      }
+      // Pass 1：先从同数组内已约束元素合并元素类型（顺序无关）
+      let elem: TypeExpr | null = null;
+      for (const it of e.items) {
+        const t = resolveExprTypeInner(dc, it, env, { allowFallback: false }, depth + 1);
+        if (t === null) continue;
+        if (elem === null) { elem = t; continue; }
+        const joined = joinCompatTy(dc, elem, t);
+        if (joined === null) return null;
+        elem = joined;
+      }
+      if (elem !== null) {
+        return { kind: "TypeArray", len: String(e.items.length), elem, span: e.span } as TypeExpr;
+      }
+      // Pass 1.5：无已约束元素时按对侧 / 期望 hint 定向（D288：`a == [1, 2]`、`a == [(1, 2)]`）
+      if (hintElem !== null) {
+        return { kind: "TypeArray", len: String(e.items.length), elem: hintElem, span: e.span } as TypeExpr;
+      }
+      // Pass 1.6：若对侧是同形数组字面量，先探对侧约束元素
+      if (peer?.kind === "ArrayLitExpr" && peer.items.length === e.items.length) {
+        const pt = resolveExprTypeInner(dc, peer, env, { allowFallback: false }, depth + 1);
+        if (pt?.kind === "TypeArray") {
+          return { kind: "TypeArray", len: String(e.items.length), elem: pt.elem, span: e.span } as TypeExpr;
+        }
+      }
+      if (!allowFallback) return null;
+      // Pass 2：无任何约束时对各元素递归回退自然型；任一元素无自然型（如 [null] / [[]]）→ 整体返回 null（E0312）
+      let fbElem: TypeExpr | null = null;
+      for (const it of e.items) {
+        const t = resolveExprTypeInner(dc, it, env, { allowFallback: true }, depth + 1);
+        if (t === null) return null;
+        if (fbElem === null) { fbElem = t; continue; }
+        const joined = joinCompatTy(dc, fbElem, t);
+        if (joined === null) return null;
+        fbElem = joined;
+      }
+      return fbElem !== null ? ({ kind: "TypeArray", len: String(e.items.length), elem: fbElem, span: e.span } as TypeExpr) : null;
+    }
+    case "CastExpr":
+      return e.checked
+        ? wrapBuiltinRet(expandTypeAlias(dc, e.toType) ?? e.toType, "CastError", e.span)
+        : (expandTypeAlias(dc, e.toType) ?? e.toType);
+    default:
+      return null;
+  }
+}
+
+/**
+ * S5b2-2 + G-41：壳的约束定型——仅合并有约束的臂，不抢先对无约束字面量取自然型 i64 / f64
+ * （`if c { 1 } else { x }` 在 `x: i32` 时定为 `i32` 而非 `i64`；全无约束字面量臂返回 null，交外层或 resolveExprType 回退）。
  */
 export function synthShell(dc: DeclCheckCtx, e: Expr, sh: Shell, env: ReadonlyMap<string, TypeExpr>): TypeExpr | null {
   const NEVERTY: TypeExpr = { kind: "TypeName", path: ["never"], segArgs: [[]], span: e.span } as TypeName;
   const VOIDTY: TypeExpr = { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeName;
-  const litTy = (x: Expr, aenv: ReadonlyMap<string, TypeExpr>): TypeExpr | null =>
-    synth(dc, x, aenv) ?? (literalOnly(x) ? literalNaturalType(dc, x) : null);
   const okOf = (t: TypeExpr | null | undefined): TypeExpr | null =>
     t === null || t === undefined ? null : t.kind === "TypeResult" ? t.ok : t.kind === "TypeNullable" ? t.inner : t;
   if (sh.form === "catch") {
@@ -283,41 +596,65 @@ export function synthShell(dc: DeclCheckCtx, e: Expr, sh: Shell, env: ReadonlyMa
     const lt0 = synth(dc, left, env);
     const lt2 = expandTypeAlias(dc, lt0);
     const unwrapped = lt2?.kind === "TypeNullable" ? lt2.inner : lt2;
-    const rtJoin = synth(dc, right, env) ?? inferLiteralTargetType(right);
-    if (
-      unwrapped !== null && unwrapped !== undefined && rtJoin !== null && rtJoin !== undefined &&
-      !compat(dc, unwrapped, rtJoin) && !compat(dc, rtJoin, unwrapped)
-      ) {
-        diag(dc, E0345, `?? 两侧类型 \`${showType(dc, unwrapped)}\` 与 \`${showType(dc, rtJoin)}\` 不相同`, e.span);
-      return null;
+    const rt = synth(dc, right, env);
+    if (unwrapped !== null && unwrapped !== undefined) {
+      if (rt !== null && rt !== undefined && !compat(dc, unwrapped, rt) && !compat(dc, rt, unwrapped)) {
+        diag(dc, E0345, `?? 两侧类型 \`${showType(dc, unwrapped)}\` 与 \`${showType(dc, rt)}\` 不相同`, e.span);
+        return null;
+      }
+      if (rt === null && right.kind === "LiteralExpr" && !literalCompat(dc, unwrapped, right.litKind)) {
+        diag(dc, E0345, `?? 两侧类型 \`${showType(dc, unwrapped)}\` 与 \`${right.litKind} 字面量\` 不相同`, e.span);
+        return null;
+      }
+      return unwrapped;
     }
-    if (unwrapped !== null && unwrapped !== undefined) return unwrapped;
     // S2.1b-3 复验 B1：左侧是非字面量且推不出 → null 收口（`v.foo ?? n` 不能白拿右侧类型）
     if (lt0 === null && !literalOnly(left)) return null;
-    return synth(dc, right, env) ?? inferLiteralTargetType(right);
+    return rt;
   }
   // if / match
-  if (sh.scrutinee !== null && synth(dc, sh.scrutinee, env) === null) return null;
+  if (sh.scrutinee !== null && resolveExprType(dc, sh.scrutinee, env, { allowFallback: true }) === null) return null;
   let ty: TypeExpr | null = null;
+  const deferred: Expr[] = [];
   for (const a of sh.arms) {
     let t: TypeExpr | null;
+    let armExpr: Expr | null = null;
     if (a.kind === "missing") t = null;
     else if (a.kind === "block") {
       const benv = shellArmEnv(dc, a, env, e.span);
-      t = a.block.tail !== null ? litTy(a.block.tail, benv)
-        : blockDiverges(dc, a.block, benv) ? NEVERTY
-        : sh.form === "match" ? VOIDTY : null;
-    } else if (a.kind === "expr") t = litTy(a.expr, shellArmEnv(dc, a, env, e.span));
-    else t = null;
+      if (a.block.tail !== null) {
+        armExpr = a.block.tail;
+        t = synth(dc, a.block.tail, benv);
+      } else {
+        t = blockDiverges(dc, a.block, benv) ? NEVERTY : sh.form === "match" ? VOIDTY : null;
+      }
+    } else if (a.kind === "expr") {
+      armExpr = a.expr;
+      t = synth(dc, a.expr, shellArmEnv(dc, a, env, e.span));
+    } else t = null;
     if (isNeverTy(t)) continue;
-    if (t === null) return null;
+    if (t === null) {
+      if (armExpr !== null && isDeferrableLitExpr(armExpr)) {
+        deferred.push(armExpr);
+        continue;
+      }
+      return null;
+    }
     if (ty === null) { ty = t; continue; }
     if (compat(dc, ty, t)) continue;
     if (compat(dc, t, ty)) { ty = t; continue; }
       if (sh.form === "if") diag(dc, E0345, `if 两臂类型 \`${showType(dc, ty)}\` 与 \`${showType(dc, t)}\` 不相同`, e.span);
     return null;
   }
-  return ty ?? NEVERTY;
+  if (ty === null) return deferred.length > 0 ? null : NEVERTY;
+  for (const d of deferred) {
+    const fam = literalFamily(d);
+    if (fam !== null && !literalCompat(dc, ty, fam)) {
+      if (sh.form === "if") diag(dc, E0345, `if 两臂类型 \`${showType(dc, ty)}\` 与 \`${fam === "null" ? "null" : `${fam} 字面量`}\` 不相同`, e.span);
+      return null;
+    }
+  }
+  return ty;
 }
 
 /** 轻量类型推导（只覆盖约束来源需要的形态；推不出 → null） */
@@ -383,8 +720,8 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
     }
       case "BinaryExpr": {
       if (e.op === ".." || e.op === "..=") {
-        // S2.1b-3：区间端点两侧皆字面量时用字面量自然型兜底（`1..5` → Range<i64>）
-        const ep = synth(dc, e.left, env) ?? synth(dc, e.right, env) ?? inferLiteralTargetType(e.left) ?? inferLiteralTargetType(e.right);
+        // G-41：区间端点只从已约束端点推导；全字面量区间留由期望类型或 resolveExprType 自然型回退
+        const ep = synth(dc, e.left, env) ?? synth(dc, e.right, env);
         if (ep === null) return null;
         return {
           kind: "TypeName",
@@ -499,7 +836,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           return { kind: "TypeName", path: [vi.ownerName], segArgs: [[]], span: e.span } as TypeName;
         }
       }
-      const bt = expandTypeAlias(dc, synth(dc, e.target, env));
+      const bt = expandTypeAlias(dc, synth(dc, e.target, env) ?? resolveExprType(dc, e.target, env, { allowFallback: true }));
       if (isArenaRef(bt)) {
         return memberTyOf(dc, expandTypeAlias(dc, bt.inner) ?? bt.inner, e.name);
       }
@@ -519,8 +856,8 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       return m.kind === "TypeNullable" ? m : ({ kind: "TypeNullable", inner: m, span: e.span } as TypeExpr);
     }
     case "IndexExpr": {
-      // S2.1b-3：字面量目标按自然型（`"abcdef"[0..1]` → str）
-      const bt0 = synth(dc, e.target, env) ?? inferLiteralTargetType(e.target);
+      // G-41：下标目标经统一入口定型（`"abcdef"[0..1]`、`[(1, 2)][0]`、`([1, x])[0]`）
+      const bt0 = synth(dc, e.target, env) ?? resolveExprType(dc, e.target, env, { allowFallback: true });
       const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
       if (bt?.kind === "TypeName") {
         // 设计卡 §3.5：用户 `[]` 经唯一入口 opCallOf
@@ -595,11 +932,14 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
             const inferred: TypeExpr[] = [];
             for (const tp of oTps) {
               let found: TypeExpr | null = null;
-              for (const f of rp) {
-                const fi = e.init.items.find((x) => x.name === f.name);
-                if (!fi?.value) continue;
-                const vt = synth(dc, fi.value, env) ?? inferLiteralTargetType(fi.value);
-                found = unifyForParam(dc, f.type, vt, tp, fi.value.span);
+              for (const fb of [false, true]) {
+                for (const f of rp) {
+                  const fi = e.init.items.find((x) => x.name === f.name);
+                  if (!fi?.value) continue;
+                  const vt = resolveExprType(dc, fi.value, env, { allowFallback: fb });
+                  found = unifyForParam(dc, f.type, vt, tp, fi.value.span);
+                  if (found !== null) break;
+                }
                 if (found !== null) break;
               }
               if (found === null) { inferred.length = 0; break; }
@@ -616,16 +956,19 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         const st = dc.in.idx.structs.get(nomName(headTy));
         const curArgs = headTy.segArgs[headTy.segArgs.length - 1] ?? [];
         if (st !== undefined && st.typeParams.length > 0 && curArgs.length === 0 && e.init.kind === "FieldInits") {
-          // R3-B2：构造结果实参按字段声明类型与初值类型结构合一（`A { d: b }` → `A<3>`，含 `[N]u8` 长度位）
+          // 构造结果实参两阶段合一：先消费全部有约束字段，未定形参再回退字面量自然型（顺序无关）
           const inferred: TypeExpr[] = [];
           for (const tp of st.typeParams) {
-              let found: TypeExpr | null = null;
-            for (const m of st.members) {
-              if (m.kind !== "FieldDecl") continue;
-              const fi = e.init.items.find((x) => x.name === m.name);
-              if (!fi?.value) continue;
-              const vt = synth(dc, fi.value, env) ?? inferLiteralTargetType(fi.value);
-              found = unifyForParam(dc, m.type, vt, tp, fi.value.span);
+            let found: TypeExpr | null = null;
+            for (const fb of [false, true]) {
+              for (const m of st.members) {
+                if (m.kind !== "FieldDecl") continue;
+                const fi = e.init.items.find((x) => x.name === m.name);
+                if (!fi?.value) continue;
+                const vt = resolveExprType(dc, fi.value, env, { allowFallback: fb });
+                found = unifyForParam(dc, m.type, vt, tp, fi.value.span);
+                if (found !== null) break;
+              }
               if (found !== null) break;
             }
             if (found !== null) inferred.push(found);
@@ -665,11 +1008,19 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       } as TypeExpr;
     }
     case "ArrayLitExpr": {
-      // S2.1b-3：位置数组字面量定型为 [N]T（E28 arr_lit）
-      const el = e.items.length > 0 ? (synth(dc, e.items[0]!, env) ?? inferLiteralTargetType(e.items[0]!)) : null;
-      if (el === null) return null;
-      // S2.1b-3 复验 B3：位置字面量的长度就是元素个数
-      return { kind: "TypeArray", len: String(e.items.length), elem: el, span: e.span } as TypeExpr;
+      // G-41 / D288：仅合并已约束元素（顺序无关），不对全无约束字面量抢先定型为 i64
+      if (e.items.length === 0) return null;
+      let elem: TypeExpr | null = null;
+      for (const it of e.items) {
+        const t = synth(dc, it, env);
+        if (t === null) continue;
+        if (elem === null) { elem = t; continue; }
+        const joined = joinCompatTy(dc, elem, t);
+        if (joined === null) return null;
+        elem = joined;
+      }
+      if (elem === null) return null;
+      return { kind: "TypeArray", len: String(e.items.length), elem, span: e.span } as TypeExpr;
     }
     case "IsTestExpr": return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeName;
     // S2.1b-3 复验 M4：以下形态刻意不定型——LiteralExpr 由 checkRules 上下文定向；
@@ -745,7 +1096,7 @@ export const bindPattern = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, env: Ma
 
 /** `&&` 链上的 is 测试绑定入 env：if/while/guard 条件成立位可见（`||` 不保证成立不绑） */
 export const bindCond = (dc: DeclCheckCtx, e: Expr, env: Map<string, TypeExpr>): void => {
-    if (e.kind === "IsTestExpr") bindPattern(dc, e.pattern, synth(dc, e.target, env) ?? OPAQUE, env);
+    if (e.kind === "IsTestExpr") bindPattern(dc, e.pattern, resolveExprType(dc, e.target, env, { allowFallback: true }) ?? OPAQUE, env);
     else if (e.kind === "BinaryExpr" && e.op === "&&") { bindCond(dc, e.left, env); bindCond(dc, e.right, env); }
   else if (e.kind === "BinaryExpr" && e.op === "!=" && (e.right.kind === "NullExpr" || (e.right.kind === "LiteralExpr" && (e.right.litKind as string) === "null"))) {
     // S1.6 B2：可空窄化（core/02 §2.2、§4.3）：`p != null` 成立的区域内 p 取非空类型；next/04 §4.2：经 arena 胖指针字段路径不窄化
@@ -762,7 +1113,7 @@ export const bindCond = (dc: DeclCheckCtx, e: Expr, env: Map<string, TypeExpr>):
 export const matchExhaustive = (dc: DeclCheckCtx, m: MatchExpr, env: ReadonlyMap<string, TypeExpr>): boolean => {
   if (m.arms.some((a) => a.guard === null &&
     (a.pattern.kind === "PatternWildcard" || a.pattern.kind === "PatternBinding"))) return true;
-  const st = synth(dc, m.scrutinee, env);
+  const st = synth(dc, m.scrutinee, env) ?? resolveExprType(dc, m.scrutinee, env, { allowFallback: true });
   if (st === null) return false;
     if (st.kind === "TypeNullable") {
     return m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternSome") &&

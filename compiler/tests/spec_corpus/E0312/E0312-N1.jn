@@ -1,9 +1,0 @@
-// case: E0312-N1
-// spec: core/01 §1.1；next/00 §2.1 规则二
-// expect: E0312
-// mode: run
-// milestone: M3
-
-fn bad() -> bool {
-  return 1 > 2
-}

@@ -83,14 +83,14 @@
 | [**D283**](#d283) | 内建前置条件表的宿主名与 `jrt` 分派宿主名有 5 类对不上（`[N]T`、`arena T`、`arena(mut) T`、`arena str`、`literal`），这几类加 `requires` 不会自动生效 | builtin-size-index-faults 返工复核变异 M8 | sema/builtin_sync.ts + runtime/jrt.ts | 🟡 Minor | 已验收 | T-20261126-builtin-size-index-faults（合入前追加） |
 | [**D284**](#d284) | `impl` 内 `other: Self` 形参读字段推不出类型（`E0348`），换写 `other: S` 即通过 | P-26 字段可见性验收留出探针 | decl_check 成员访问定型 | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已验收 | B-20261126-wave1-tail #1 |
-| [**D288**](#d288) | 数组字面量 `[1, 2]` 无条件默认 `[2]i64`，`a: [2]u8` 与 `[1, 2]` 比较误报 `E0345` | D164 正交扫描（`T-20261126-d287-d164-call-moved-tuple-cmp`） | decl_check/synth.ts `ArrayLitExpr` | 🟡 Minor | 已排单 | B-20261126-wave1-tail #3（G-41） |
+| [**D288**](#d288) | 数组字面量 `[1, 2]` 无条件默认 `[2]i64`，`a: [2]u8` 与 `[1, 2]` 比较误报 `E0345` | D164 正交扫描（`T-20261126-d287-d164-call-moved-tuple-cmp`） | decl_check/synth.ts `ArrayLitExpr` | 🟡 Minor | 待验收 | B-20261126-wave1-tail #3（G-41） |
 | [**D289**](#d289) | 结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f` | D287 正例验证（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成 | 🟡 Minor | 已排单 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D290**](#d290) | 配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（`Lim.get()`）时 `check` 抛 `TyCoverageError` 崩溃 | paired-sig-closeout 第 0 步核对补充 #7 | decl_check / sema `CallExpr` 定型 | 🟡 Minor | 开放 | 待排期 |
 | [**D291**](#d291) | 被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时 `jrt` 不析构，报 `[LEAK]` | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成（初判） | 🟡 Minor | 已排单 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D292**](#d292) | 模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a” | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 名字解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D293**](#d293) | 泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347` | paired-sig-closeout 验收探针 | resolve/resolver.ts 类型实参解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D294**](#d294) | `jrt` 不支持模块限定的跨模块常量 `a.K`（同包 `import case.a`），报 `unrunnable`“未定义的名字 `a`” | paired-sig-closeout 验收探针 | backend/js（jrt 代码生成） | ⚪ 能力缺口 | 开放 | 待排期 |
-| [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 已排单 | B-20261126-wave1-tail #3（G-41） |
+| [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 待验收 | B-20261126-wave1-tail #3（G-41） |
 | [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 已验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
 | [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 开放 | 随 S2.4 放开门禁同批修 |
 | [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 开放 | 待排期（先定口径：改规范写明签名一致并定码，或改编译器逐候选判定） |
@@ -1104,6 +1104,7 @@
 - **状态轨迹**：
   - 开放（Minor；2026-11-26 `T-20261126-d287-d164-call-moved-tuple-cmp` 扫描登记，基线既有，与 `D164` 元组范围独立）
   - → 已排单（2026-11-26，随 `G-41`：批次 `B-20261126-wave1-tail` 第 3 单 `T-20261126-g41-literal-natural-type`）；起草实测补充：嵌套写法 `a == [(1, 2)]`（`a: [1](u8, i16)`）同样误报 `E0345`，越界 `a == [1, 300]`（`a: [2]u8`）在 `E0313` 之外多报一条 `E0345`（[探针](../tests/2026-11-26_g41_drafting_probes/README.md)）
+  - → **已修，待独立验收**（2026-11-27 `agy-code`，`T-20261126-g41-literal-natural-type`：`synthRaw` `ArrayLitExpr` 删除无条件 `inferLiteralTargetType`，仅合并已约束兄弟元素；无约束数组/嵌套字面量经统一入口 `resolveExprType` 先按对侧 `hint`/`peer` 定向、无约束时才回退自然型；`a == [1, 2]`、`[1, 2] == a`、`a == [(1, 2)]`、`p == ([1, 2], 3)` 零诊断且 `jrt` 跑通，越界 `a == [1, 300]` 与 `a == [(300, 1)]` 单报 `E0313`；新增 `E0312-P8`、`E0313-N15`/`N16`、E28 `CMP/lit_arr/*` 与 `CMP/lit_nest/*`）
 
 ### D289
 
@@ -1196,6 +1197,7 @@
 - **状态轨迹**：
   - 开放（Minor，内部崩溃；基线既有）
   - → 已排单（2026-11-26，随 `G-41`：批次 `B-20261126-wave1-tail` 第 3 单 `T-20261126-g41-literal-natural-type`）
+  - → **已修，待独立验收**（2026-11-27 `agy-code`，`T-20261126-g41-literal-natural-type`：整函删除 `resolveCmpTupleOperand` 及 `checkRulesAt` `wants[i] ?? OPAQUE` 静默吞空，由唯一入口 `resolveExprType` 统一处理标量/元组/数组/嵌套、`match`/`is`/`for` 被匹配/迭代源及空数组 `[]`；`[(1, 2)] == [(1, 2)]`、`match (1, 2)`、`for p in [(1, 2), (3, 4)]` 零诊断且通过 `assertTyCoverage` 与 `jrt` 真跑，`[] == []` / `[null] == [null]` / `[[]] == [[]]` 稳定报 `E0312` 零崩溃；新增 `E0312-N3`～`N10`、`E0312-P6`/`P7` 与 E28 `CMP/lit_*`）
 
 ### D296
 

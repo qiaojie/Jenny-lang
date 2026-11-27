@@ -3764,6 +3764,39 @@ function cmpTypeCells(): { cell: Cell; unit: Unit }[] {
     const text = [...prelude, `fn f(${c.sig}) -> bool {`, `  return ${c.expr}`, `}`].join("\n");
     out.push({ cell: { id, source: text, expect: "reject", expectCode: c.code }, unit: unitOf(`type/${id}`, text) });
   }
+  // G-41 / D288 / D295（core/01 §1.1、next/01 §1.2）：标量、数组、嵌套字面量比较与无自然型拒绝
+  const litUnifiedAccept: { id: string; body: string[]; ret: string }[] = [
+    { id: "scalar/int_eq", body: [`if 1 == 2 { return 1 }`, `return 2`], ret: "2" },
+    { id: "scalar/int_lt", body: [`if 1 < 2 { return 1 }`, `return 2`], ret: "1" },
+    { id: "scalar/flt_eq", body: [`if 1.0 == 2.0 { return 1 }`, `return 2`], ret: "2" },
+    { id: "scalar/flt_lt", body: [`if 1.5 < 2.5 { return 1 }`, `return 2`], ret: "1" },
+    { id: "arr/both_int_eq", body: [`if [1, 2] == [1, 2] { return 1 }`, `return 2`], ret: "1" },
+    { id: "arr/both_int_lt", body: [`if [1, 2] < [1, 3] { return 1 }`, `return 2`], ret: "1" },
+    { id: "arr/typed_u8_eq", body: [`val a: [2]u8 = [1, 2]`, `if a == [1, 2] { return 1 }`, `return 2`], ret: "1" },
+    { id: "arr/typed_u8_rev_eq", body: [`val a: [2]u8 = [1, 2]`, `if [1, 2] == a { return 1 }`, `return 2`], ret: "1" },
+    { id: "nest/at_eq", body: [`if [(1, 2)] == [(1, 2)] { return 1 }`, `return 2`], ret: "1" },
+    { id: "nest/ta_eq", body: [`if ([1, 2], 3) == ([1, 2], 3) { return 1 }`, `return 2`], ret: "1" },
+    { id: "nest/typed_at_eq", body: [`val a: [1](u8, i16) = [(1, 2)]`, `if a == [(1, 2)] { return 1 }`, `return 2`], ret: "1" },
+    { id: "nest/typed_ta_eq", body: [`val a: ([2]u8, i16) = ([1, 2], 3)`, `if ([1, 2], 3) == a { return 1 }`, `return 2`], ret: "1" },
+  ];
+  for (const c of litUnifiedAccept) {
+    const id = `CMP/lit_${c.id}`;
+    const text = [...prelude, `fn f() -> i64 {`, ...c.body.map((l) => `  ${l}`), `}`].join("\n");
+    out.push({ cell: { id, source: text, expect: "accept", expectRet: c.ret, forbid: ["E0312", "E0339", "E0345", "E0348", "E0347"] }, unit: unitOf(`type/${id}`, text) });
+  }
+  const litUnifiedReject: { id: string; code: string; sig: string; expr: string; forbid?: string[] }[] = [
+    { id: "arr/float_eq", code: "E0339", sig: ``, expr: `[1.0, 2.0] == [1.0, 2.0]` },
+    { id: "nest/at_flt_eq", code: "E0339", sig: ``, expr: `[(1.0, 2)] == [(1.0, 2)]` },
+    { id: "arr/empty_eq", code: "E0312", sig: ``, expr: `[] == []` },
+    { id: "null/both_eq", code: "E0312", sig: ``, expr: `null == null` },
+    { id: "arr/oob_u8", code: "E0313", sig: `a: [2]u8`, expr: `a == [1, 300]`, forbid: ["E0345"] },
+    { id: "nest/oob_u8", code: "E0313", sig: `a: [1](u8, i16)`, expr: `a == [(300, 1)]`, forbid: ["E0345"] },
+  ];
+  for (const c of litUnifiedReject) {
+    const id = `CMP/lit_${c.id}`;
+    const text = [...prelude, `fn f(${c.sig}) -> bool {`, `  return ${c.expr}`, `}`].join("\n");
+    out.push({ cell: { id, source: text, expect: "reject", expectCode: c.code, forbid: c.forbid }, unit: unitOf(`type/${id}`, text) });
+  }
   return out;
 }
 

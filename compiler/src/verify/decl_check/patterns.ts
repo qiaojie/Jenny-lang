@@ -37,9 +37,9 @@ import {
 } from "./context.ts";
 import { showType, evalConstVal } from "./ctfe.ts";
 import { satisfiesTrait } from "./bounds.ts";
-import { inferLiteralTargetType } from "./literals.ts";
+import { literalOnly } from "./literals.ts";
 import { typeSame } from "./compat.ts";
-import { synth, probeType } from "./synth.ts";
+import { synth, resolveExprType } from "./synth.ts";
 import { reportUnprovable } from "./unprovable.ts";
 
 // --- E0319 形状 ---
@@ -477,9 +477,9 @@ export const checkExhaustive = (dc: DeclCheckCtx, m: MatchExpr, env: ReadonlyMap
   const catchAll = m.arms.some((a) => a.guard === null &&
     (a.pattern.kind === "PatternWildcard" || a.pattern.kind === "PatternBinding"));
   if (catchAll) return;
-  const st = synth(dc, m.scrutinee, env);
+  const st = synth(dc, m.scrutinee, env) ?? resolveExprType(dc, m.scrutinee, env, { allowFallback: true });
   // 被匹配类型推不出：归因（外部 / 门禁内 / 已报）或 E0348（core/01 §1.4 第 5 条），不再放行（S2.1b-4 第 5 步）
-  if (st === null) { reportUnprovable(dc, null, m.scrutinee, env, "match 被匹配值"); return; }
+  if (st === null) { if (!literalOnly(m.scrutinee)) reportUnprovable(dc, null, m.scrutinee, env, "match 被匹配值"); return; }
     if (st.kind === "TypeNullable") {
     const some = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternSome");
     const nul = m.arms.some((a) => a.guard === null && a.pattern.kind === "PatternLiteral" && a.pattern.litKind === "null");
@@ -593,7 +593,7 @@ export const checkConstruct = (dc: DeclCheckCtx, e: ConstructExpr, env: Readonly
       // 填充值的静态类型是 `literal`（静态文本、不带计数，`literal <: String`，core/01 §3）时，按位复制进 `String`
       // 元素是独立的零成本值——按值的类型判，不按表达式形状判（台账 D136，用户 2026-11-16 裁定 A；
       // E29 矩阵 SC/body_for 的 `fill: "a"`、`fill: ("a")`、`fill: if c { "a" } else { "b" }`、`fill: l` 同理）
-      const fv = probeType(dc, e.init.value, env) ?? inferLiteralTargetType(e.init.value); // 裸字面量 synth 不定型（由上下文定向），取其自然型
+      const fv = resolveExprType(dc, e.init.value, env, { allowFallback: true });
       const litFill = fv !== null && fv.kind === "TypeName" && nomName(fv) === "literal";
       const b = litFill ? null : trivialCopyBlame(pix, h.elem, true);
       if (b !== null) {

@@ -167,6 +167,18 @@ const PAIRS: readonly Pair[] = [
     meth: `struct W<T> { v: T }\nimpl W<i64> { pub fn m(self, o: W<i64>) -> bool { return true } }\nfn cell(a: W<bool>, b: W<bool>) -> bool { return a.m(b) }\nfn main() {}\n`,
     exp: "E0339",
   },
+  {
+    name: "G-41 窄整型数组字面量实参对侧定向",
+    op: `struct V { x: i64 }\nimpl V { @operator("+") pub fn add(self, o: [2]u8) -> i64 { return self.x } }\nfn cell(a: V) -> i64 { return a + [1, 2] }\nfn main() {}\n`,
+    meth: `struct V { x: i64 }\nimpl V { pub fn m(self, o: [2]u8) -> i64 { return self.x } }\nfn cell(a: V) -> i64 { return a.m([1, 2]) }\nfn main() {}\n`,
+    exp: "-",
+  },
+  {
+    name: "G-41 窄整型数组字面量越界只报 E0313",
+    op: `struct V { x: i64 }\nimpl V { @operator("+") pub fn add(self, o: [2]u8) -> i64 { return self.x } }\nfn cell(a: V) -> i64 { return a + [1, 300] }\nfn main() {}\n`,
+    meth: `struct V { x: i64 }\nimpl V { pub fn m(self, o: [2]u8) -> i64 { return self.x } }\nfn cell(a: V) -> i64 { return a.m([1, 300]) }\nfn main() {}\n`,
+    exp: "E0313",
+  },
 ];
 
 /** 预期分歧表：规范规定算符与方法写法结论不同（断言“不同”，并断言各自的码） */

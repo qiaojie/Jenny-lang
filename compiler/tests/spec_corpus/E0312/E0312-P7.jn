@@ -1,0 +1,29 @@
+// case: E0312-P7
+// spec: core/01 §1.1（G-41 / D295）：match 被匹配值、for 迭代源（含纯字面量区间不标注、嵌套数组）与宿主成员/下标访问统一取自然型
+// expect: -
+// mode: run
+// milestone: M5
+
+fn good() -> i64 {
+  val m: i64 = match (10, 20) {
+    (a, b) -> { a + b }
+  }
+  assert(m == 30)
+
+  var sum_arr: i64 = 0
+  for x in [1, 2, 3] { sum_arr = sum_arr + x }
+  assert(sum_arr == 6)
+
+  var sum_nest: i64 = 0
+  for p in [(1, 2), (3, 4)] { sum_nest = sum_nest + p.p0 + p.p1 }
+  assert(sum_nest == 10)
+
+  var sum_rng: i64 = 0
+  for i in 0..5 { sum_rng = sum_rng + i }
+  assert(sum_rng == 10)
+
+  assert((7, 8).p0 == 7)
+  assert([(4, 5)][0].p1 == 5)
+  assert((1, 2) is (1, 2))
+  return m + sum_arr + sum_nest + sum_rng
+}

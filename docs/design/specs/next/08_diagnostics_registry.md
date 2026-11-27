@@ -90,7 +90,7 @@
 | `E0309` | `E0309_NEW_STACK_REQUIRES_FILL_ARRAY` | E | 现行 | next/07 §2 第 5 条 | `new stack` 操作数不是 `[n]T { fill: v }`（S2.1 落地） |
 | `E0310` | `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` | E | 现行 | next/07 §2 第 5 条 | `new stack` 元素需要析构或含视图（S2.1 落地） |
 | `E0311` | `E0311_DECL_TYPE_NOT_VISIBLE` | E | 现行 | next/00 §2.1 | 声明的结果类型不在本行可见（已实现） |
-| `E0312` | `E0312_LITERAL_TYPE_UNDETERMINED` | E | 现行 | core/01 §1.1 | 字面量无任何类型约束（已实现） |
+| `E0312` | `E0312_LITERAL_TYPE_UNDETERMINED` | E | 现行 | core/01 §1.1 | 没有自然型的字面量（`null`、空数组字面量 `[]` 及含此类无约束元素的容器等）无任何类型约束（已实现；`G-41` 2026-11-26 裁定：无约束数值字面量取自然型 `i64` / `f64`） |
 | `E0313` | `E0313_LITERAL_OUT_OF_RANGE` | E | 现行 | core/01 §1.1 第 3–4 条 | 字面量超出目标类型范围或不能精确表示（规范已落地，编译器待补，台账 `D129`）；类型集约束形参 `T` 上的字面量对每个候选逐个判，越界报本码并点名候选（2026-11-16 台账 `D86`，next/01 §2.4） |
 | `E0314` | `E0314_CONSTRUCT_INIT_MISMATCH` | E | 现行 | core/01 §2.1 | 构造初始化项与构造头种类不符（规范已落地，编译器待补，台账 `D123`） |
 | `E0315` | `E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE` | E | 现行 | core/01 §1.2 | 构造头不可构造（`str` / `void` 等）（规范已落地，编译器待补，台账 `D123`） |

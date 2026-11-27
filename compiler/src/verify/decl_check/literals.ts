@@ -1,5 +1,5 @@
 // decl_check/literals.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type Expr, type TypeExpr, type TypeName, type Coercion, armValue, shellOf } from "../../core/ast.ts";
+import { type Expr, type TypeExpr, type Coercion, armValue, shellOf } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../type_names.ts";
 import { E0313 } from "./codes.ts";
@@ -226,37 +226,6 @@ export const literalValued = (x: Expr, d = 0): boolean => {
       return sh.arms.every((a) => { const v = armValue(a); return v !== null && literalValued(v, d + 1); });
     }
   }
-};
-
-/** 纯字面量表达式的自然型：标量取字面量叶子的自然型；数组/元组字面量保结构型（`[1,2]` → `[2]i64`，checkRules 负责元素宽度） */
-export const literalNaturalType = (dc: DeclCheckCtx, x: Expr, d = 0): TypeExpr | null => {
-  if (d > 24) return null;
-    if (x.kind === "LiteralExpr") return inferLiteralTargetType(x);
-    if (x.kind === "UnaryExpr") {
-    // 二次复验 R-B3：`!` 的自然型是 bool，不是操作数型（`true && true`/`!1` 不能按 i64 混进数值位）
-    if (x.op === "!") return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: x.span } as TypeName;
-    return literalNaturalType(dc, x.operand, d + 1);
-    }
-    if (x.kind === "BinaryExpr" && (x.op === ".." || x.op === "..=")) {
-    // 区间字面量的自然型是 Range，不是左端点（`val x: isize = 1..3` 须按 Range 判）
-      return { kind: "TypeName", path: ["Range"], segArgs: [[]], span: x.span } as TypeName;
-    }
-    if (x.kind === "BinaryExpr" && (x.op === "==" || x.op === "!=" || x.op === "<" || x.op === "<=" || x.op === ">" || x.op === ">=" || x.op === "&&" || x.op === "||")) {
-    // 二次复验 R-B3：比较/逻辑运算的自然型是 bool，不是左操作数型（`a[1 < 2]` 拒）
-      return { kind: "TypeName", path: ["bool"], segArgs: [[]], span: x.span } as TypeName;
-    }
-    if (x.kind === "BinaryExpr") return literalNaturalType(dc, x.left, d + 1) ?? literalNaturalType(dc, x.right, d + 1);
-  if (x.kind === "CastExpr") return expandTypeAlias(dc, x.toType) ?? x.toType;
-  if (x.kind === "ArrayLitExpr") {
-    // 复验：数组字面量的自然型是数组，不是首个元素——`[1,2] & 3` 须按 `[2]i64` 判
-    const el = x.items.length > 0 ? literalNaturalType(dc, x.items[0], d + 1) : null;
-    return el === null ? null : ({ kind: "TypeArray", len: String(x.items.length), elem: el, span: x.span } as TypeExpr);
-  }
-  if (x.kind === "TupleExpr") {
-    const items = x.items.map((i) => literalNaturalType(dc, i, d + 1));
-    return items.some((t) => t === null) ? null : ({ kind: "TypeTuple", items: items as TypeExpr[], span: x.span } as TypeExpr);
-  }
-  return null;
 };
 
 /** 标量字面量态：与 literalOnly 同构但不含容器字面量——`[1,2]` 不能定向为 isize/u8 等标量位 */
