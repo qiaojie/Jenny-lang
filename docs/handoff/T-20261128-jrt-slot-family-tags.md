@@ -1,0 +1,117 @@
+# T-20261128-jrt-slot-family-tags：`jrt` 槽位写入与函数返回边界的类型族核对（B2b）
+
+- **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261128-jrt-slot-family`，一单。
+- **所属计划：** [Wave 1 尾部复盘与系统性加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2 切片 B 的 **B2b**（用户 2026-11-27 拍板 `B-3step`；“B2b 交接单等 B2a 合入后再起草”）。
+- **开跑前置：** B2a [`T-20261127-jrt-strict-eq-binop`](./T-20261127-jrt-strict-eq-binop.md) 已合入 `develop`（2026-11-28，收口 `54ec38fb`），已满足。A-gate（主控 fuzz 缺陷基线重放）已合入，编排器新进程会加载。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261128-jrt-slot-family-tags`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §2。计划要求“完整第 0 步结构设计卡（含泛型擦除处理与性能 / 语料回归实测）并通过确认后再实施”。
+- **规范变更级别：** 不改规范。依据 core/01 §1.1（字面量定型，G-41 后）、§1.3 / §1.4 与“整型与浮点不隐式转换、整型之间不隐式转换”的现行条款（第 0 步逐字列出条款位置，不得把推论写成引文）。
+- **结构设计卡：** 必需（运行时核对规则统一 + `gen.ts` 多个发射点 + 泛型擦除策略）。
+- **落地的提案：** 无。
+- **台账：** 同批关闭 [`D307`](../ledger/compiler.md#d307)（`for i in 0..n` 丢失 `u8` 位宽，同触点 `gen.ts` `forStmt`，本单收紧后必然暴露）；[`D308`](../ledger/compiler.md#d308)（类型集泛型体内整数字面量 `e.ty` 落成 `i64`）按 §3 第 6 条由第 0 步实测决定。
+
+## 1. 为什么做
+
+B2a 收紧了“同一操作内两个值族不一致”（`eq()` / `binop()` / `valCmp()`），但值在**进入槽位、跨过函数返回边界**时仍然不核对类型族。B2a 日志“## B2b 输入”与 `--unchecked` 实测确认了三处盲区：
+
+1. **`jrt.ts` `coerce(v, ty, site)`**（类型边界定型的唯一入口，`gen.ts` 在带注解的 `val` / `var`、形参、返回值、结构体字段、`for` 项、泛型 `__td` 位都经它定型）：
+   - 整数槽收到 JS `number`（如 `2.5`）直接 `return v`——复现 [`H13/s3e`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H13_shell_container_arm/s3e_match_float_into_i64.jn)、[`s3f`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H13_shell_container_arm/s3f_reversed_arms.jn)、[`s3g`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H13_shell_container_arm/s3g_array_float_into_i64.jn)；
+   - 浮点槽把**已定宽** `IntV`（`w !== null`）静默转浮点——复现 [`H11/s2a`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2a.jn)、[`s2b`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/s2b.jn)。B2a 新增的 `coerceFloatLitForType` 只定型 `w === null` 的字面量，与 `coerce()` 浮点分支是两套口径；
+   - `NON_SCALAR_KINDS` 漏列 `char` / `handle` / `guard` / `hfn` / `res`，且没有 `char` 槽分支。
+2. **`checkScalarWrite(old, v, what, site)`**：把 `IntV` 与 `number` 并成同一标志 `oldNum`（整数字段写浮点不报），且只覆盖 `lwrite` 的字段路径（`path.length > 0`），不覆盖 `assign()`、顶层 `lwrite`、`decl()`。
+3. **槽位没有类型族：** `decl(name, value, owned, site)` 不带类型信息；不带注解的 `val x = e`、`assign()` 赋值、元组分量 / 数组元素 / 枚举载荷写入都没有边界核对。
+
+这类错误只在检查器漏判或代码生成发错族时出现。参考执行不报，回归和差分就全绿，只能靠验收线盲测（G-41 返工 S2 / S3 就是这样剥出来的）。本单让参考执行在**槽位与返回边界**独立兜底。
+
+## 2. 第 0 步（`STEP0_IMPL`）要交的东西
+
+1. **边界点完整清单：** 逐处列出值进入槽位或跨过返回边界的全部运行时入口与 `gen.ts` 发射点，每处写明：当前是否经 `coerce()`、目标类型从哪里来（显式注解 / 检查器 `typeOf` / 泛型 `__td` 字典 / 不可知）。至少覆盖：
+   - `decl()`（带注解、不带注解、模式解构绑定、`for` 项、闭包捕获）、`assign()`、`lwrite()`（顶层与字段路径）、`swapWriteLoc()` 等 `std.mem` 白盒写；
+   - 元组分量、结构体字段、数组 / `Vec` 元素、枚举载荷、`T?` 的 `some`、`T ! E` 的 `ok` / `err` 载荷；
+   - 返回：`return`、块尾值、`?` 传播、闭包与 `heap fn`、trait 默认方法、泛型函数（含类型集形参）返回、`retBinding()`。
+2. **槽位族标签的表示与来源（结构设计）：** 选定方案并说明理由，例如 `Cell` 携带声明族（`decl` 时由 `gen.ts` 传入），`assign()` / 顶层 `lwrite()` 按它核对。要求：
+   - **单一判定规则：** 槽位核对、返回核对、字段核对都复用 `coerce()` 的族判定，不另立第二张判定表；`checkScalarWrite` 要么改为调用同一判定，要么说明为何保留并消除口径差；
+   - **泛型擦除策略：** 类型形参位从 `__td` 字典取运行期具体类型；拿不到具体类型的位置（擦除、`dyn`、外部桩、未单态化）**逐处列为“不核对”并写明原因**，不得静默放行未列出的位置；
+   - 说明对 `D308` 的影响（见 §3 第 6 条）。
+3. **原型实测（导出副本上）：** 在副本里按 §3 收紧，跑：
+   - `cd compiler && node tools/regress.ts` 全部项（重点 E18、E20～E24、E28、E41）；
+   - `spec_corpus` 全量；
+   - `benchmarks/seed_10` 及 `library/` 中能经 `jenny run` / 蓝图测试执行的部分（列出入口与覆盖数）；
+   - 本批次号段 3 个种子 × `fuzz --n 3000`。
+
+   每一次新出现的 `TypeConfusion` / `illtyped` 逐条归类：(a) `gen.ts` 发射缺陷；(b) 检查器健全性缺陷；(c) 运行时内部（内建返回值族不对等）；(d) 测试 / 工具自身的假设。
+4. **性能实测：** 收紧前后各跑一次，报 `regress` 总耗时、E23 / E24 / E41 分项耗时、`seed_10` 墙钟与参考执行步数。任一项增幅超过 15% 时，设计卡给出优化方案（如只在标签与值族不一致时走慢路径）或停下问。
+5. **结构设计卡**还要包括：收紧后的判定表（槽位族 × 值族 → 放行 / `TypeConfusion`，含定宽整数跨宽、`w === null` 字面量、`char`、`bool`、非标量对象）；(a)(c) 类修法与落点及 §4.3 四项门槛判断；新增矩阵格子清单（§3 第 7 条）；必做防线（FC）清单。
+6. **影响面预测**（`impact-predict` 代码块）。本单原则上不改检查器，静态诊断预期零变化；若按 §3 第 6 条改了检查器，逐条预测。
+7. **“## 待裁定项”：** 规范对某类槽位写入是否合法有疑义的列出并给推荐；没有写“无”。
+
+## 3. 要做什么
+
+1. **`coerce()` 统一：**
+   - 整数槽（`isIntTy(ty)`）收到 JS `number` → `TypeConfusion`；
+   - 浮点分支直接复用 `coerceFloatLitForType`：只定型 `w === null` 的字面量；已定宽 `IntV` 进浮点槽 → `TypeConfusion`。全运行时只保留这一份字面量定型规则；
+   - 定宽整数进不同宽度的整数槽（如 `IntV(w = "i64")` 进 `u8`）：按“整型之间不隐式转换”收紧为 `TypeConfusion`；`w === null` 字面量仍按目标宽度 `fit`（越界照旧报）。第 0 步扫雷若因此暴露的 (a) 类发射缺陷超出 §4.3 门槛，停下问；
+   - `NON_SCALAR_KINDS` 补齐 `char` / `handle` / `guard` / `hfn` / `res`（逐个核对现行 `Value` 种类；`borrow` 位置收 `guard` 的前置分支保持不变），补 `char` 槽分支（只收 `CharV`）。
+2. **`checkScalarWrite` 收紧：** 整数族与浮点族分开（整数字段写浮点、浮点字段写已定宽整数都报），并按 §2 第 2 项与 `coerce()` 统一口径。
+3. **槽位族标签：** 按第 0 步选定方案实现。`decl()` 记录声明族，`assign()`、顶层 `lwrite()` 写入时核对；元组分量、数组元素、枚举载荷等复合位置按设计卡清单覆盖。
+4. **返回边界：** §2 第 1 项列出的每条返回路径都经声明返回类型核对（已有 `coerce` 的确认覆盖，缺的补上）。
+5. **`D307` 同批修：** `gen.ts` `forStmt` 区间循环的初值与步进按端点整型宽度发射（台账 D307 修法），补 `u8.MAX` 边界回归测试。
+6. **`D308` 由第 0 步实测决定：** 若收紧后类型集泛型体内的整数字面量（`e.ty = i64`）在合法程序上误报 `TypeConfusion`，必须在本单内消除误报——优先用运行时 / 发射侧已有的 `w === null` 字面量定型路径解决；只有改 `decl_check` 才能解决且满足 §4.3 四项门槛时才同批改检查器（并补 `impact-predict`），否则停下问。若不误报，`D308` 保持开放，日志写明实测结论。
+7. **矩阵与回归：**
+   - E28 `SH/` 段补**浮点族接受格**（B2a 验收告知：目前 `gen.ts` 字面量按类型发射只靠 E23 的 `E0345-P103` 一处锁住），接受格用 `expectRet` 断言精确值；
+   - 新增“槽位写入”格子（并入 `--matrix=type`，段名由设计卡定）：`{带注解 decl, 无注解 decl, assign, 字段写, 元组分量, 数组元素, 枚举载荷, 形参, 返回}` × `{i64, u8, f64, f32, bool, char}` 槽 × `{同族字面量, 同族已定型, 异族}`。检查器能拒绝的异族格锁定拒绝码；接受格断言精确返回值；规范上不可表达的格显式跳过并写明原因；
+   - 运行时兜底另用 `jrt_tests.ts` / `exec_tests.ts` 与 `jenny run --unchecked` 断言：H11 `s2a` / `s2b`、H13 `s3a`～`s3g` 在 `--unchecked` 下各自报 `TypeConfusion`（`illtyped`），并补泛型（`__td`）位的正反格；
+   - 不得把新发现的漏报写进 `soundness_matrix.known.json` 了事。
+8. **扫雷准出：** 严格槽位核对下 §2 第 3 项的全部入口复跑。新暴露的基线缺陷**收口前全部登记台账**，按严重度当单修或建卡；(b) 类检查器缺陷原则上只登记。
+
+## 必读
+
+- 计划 §2 B2a / B2b；B2a 任务日志 [`T-20261127-jrt-strict-eq-binop.md`](../log/tasks/T-20261127-jrt-strict-eq-binop.md) 的“## B2b 输入”“## 需留意事项（告知）”；B2a [验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)（告知：`SH/` 缺浮点族接受格）；
+- G-41 验收探针 [`H11_tuple_i64_to_f64/`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H11_tuple_i64_to_f64/)、[`H13_shell_container_arm/`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/H13_shell_container_arm/) 与 [`run_probes.sh`](../tests/2026-11-27_g41_literal_natural_type_acceptance_probes/run_probes.sh)；
+- core/01 §1.1、§1.3、§1.4；`TypeConfusion` 在 `compiler/src/backend/js/corpus.ts` `unitOutcome` 中按 `illtyped` 计为类型健全性缺陷；
+- 现有断言 `compiler/tests/runtime/jrt_tests.ts` “R15 D35：标量位只收标量值”（第 724 行起）与 B2a 新增的 `coerceFloatLitForType` 用例（第 2758 行起）；
+- [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5（含 A-fast 写入的控制流壳正交核查清单）。
+
+## 不做什么
+
+- 不改规范、诊断码与文法；不新增诊断码。
+- 原则上不改检查器（(b) 类只登记）；唯一例外是 §3 第 6 条满足门槛的 `D308`。
+- 不做 `D41` 局部双向约束求解器重构（切片 C，另行立项）。
+- 不为让门禁变绿而放宽收紧口径；确需放行的写进待裁定项。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- (a)(c) 类修正面超出 §4.3 门槛（如 `gen.ts` 大面积改发射），需要拆单；
+- 泛型擦除位置不改检查器就无法避免误报；
+- 定宽整数跨宽收紧在全仓暴露大量既有程序，需要决定是否分步；
+- 性能增幅超过 15% 且没有可行优化；
+- (b) 类检查器缺陷中有 🔴 Major，需要决定是否当单修；
+- `impact_scan` 出现预测之外的差异。
+
+## 完成标准
+
+1. 第 0 步清单、设计卡、原型实测、归类表与性能对比写进日志；新增矩阵格子完整，接受格精确值断言全部通过。
+2. 撤回变异（结果写进日志），每刀至少一格转红：
+   - 撤回“整数槽拒收 JS `number`” → H13 `s3e` 类格；
+   - 撤回“已定宽 `IntV` 不进浮点槽” → H11 `s2a` 类格；
+   - 撤回 `assign()` / 顶层 `lwrite()` 的槽位族核对；
+   - 撤回 `checkScalarWrite` 整数 / 浮点分族；
+   - 撤回某条返回路径的核对；
+   - 撤回 `D307` 修法 → `u8.MAX` 边界测试。
+3. 门禁：
+   - 四个 `*-check` 通过；
+   - `cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致（E23 / E24 健全性缺陷 0）；
+   - `npm run typecheck` 0 错误；
+   - `node tools/preflight.ts --task T-20261128-jrt-slot-family-tags --base origin/develop` 退出码 `0`；
+   - `docs_audit` 失效链接 0；
+   - 从本批次 `docs/orchestrator/batches/B-20261128-jrt-slot-family/fuzz_seeds.json` 号段 `[506477000, 506478000)` 取**至少 3 个**未用种子各跑 `fuzz --n 3000`，健全性缺陷均 0 / 0，并逐个追加进该表 `allocations`（`phase: "IMPLEMENTING"`）。表不存在时按 `tools/orchestrator/store.ts` 的登记表格式新建，并与全局 `docs/tests/fuzz_seeds.json` 去重；不改全局表。
+4. 修法性质逐项标注；`patch_census` 增减逐项说明；`impact_scan` 符合预测。
+5. 台账：`D307` 追加修复轨迹；`D308` 按 §3 第 6 条写明结论；扫雷新发现全部经 `node tools/ledger_seq.ts alloc` 领号登记，日志列出编号清单。
+6. 文档闭环：任务日志 `docs/log/tasks/T-20261128-jrt-slot-family-tags.md` 含“## 需留意事项（告知）”与“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261128-jrt-slot-family-tags`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-jrt-slot-family-tags` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。

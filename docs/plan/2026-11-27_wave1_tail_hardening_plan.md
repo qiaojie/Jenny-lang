@@ -237,7 +237,7 @@
 | A-gate | `T-20261127-orch-fuzz-baseline-replay` | 手动单（不走编排），独立验收；合入后重启编排器 | [交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md) | A-fast 合入（同改 `prompts.ts`） |
 | B1 | `T-20261127-wave1-tail-mines`（`D304` + `D305` + `D299` + `D306`） | 编排批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md)，带第 0 步 | [交接单](../handoff/T-20261127-wave1-tail-mines.md) | 现在（与 A-gate 零文件重叠） |
 | B2a | `T-20261127-jrt-strict-eq-binop` | 编排批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md)，带第 0 步 | [交接单](../handoff/T-20261127-jrt-strict-eq-binop.md) | A-gate 合入并重启编排器 + B1 合入 |
-| B2b | 待定 | 编排批次，带完整第 0 步 | B2a 合入后起草 | B2a 合入 |
+| B2b | `T-20261128-jrt-slot-family-tags`（同批关 `D307`） | 编排批次 [`B-20261128-jrt-slot-family`](../orchestrator/batches/B-20261128-jrt-slot-family/plan.md)，带完整第 0 步 | [交接单](../handoff/T-20261128-jrt-slot-family-tags.md)（2026-11-28 起草） | B2a 合入（已满足） |
 
 - 两个编排批次的 `batch.json` 与 `plan.md` 已通过 `node tools/orchestrator.ts validate`。
 - 台账 `D299` / `D304` / `D305` / `D306` 总览排期改为“已排单：B1”，卡片状态轨迹已追加排单记录；`todo.md` §2 已登记本组待办。

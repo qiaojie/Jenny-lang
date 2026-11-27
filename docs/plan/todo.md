@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-27（形式化与主线协同设计 `Q1`–`Q7` 拍板定稿并起草 `S2.4` 前形式化先行三张交接单 `formal-a1` / `formal-a2` / `formal-b1`；Wave 1 尾部 `B1` 地雷单已验收合入 `db589847`，只剩 `B2a` 与出口核对；`S2.4-0`、S2.4 前清障单、`G-41` 均已合入并验收）
+> **最后更新：** 2026-11-28（B1、B2a 已验收合入；B2b 交接单与批次起草完成待派单）
 
 ---
 
@@ -53,9 +53,9 @@
   - [x] A-fast 编排器提示词与 SOP 四处摩擦清障（副本保留 `docs/`、注入 fuzz 号段、解冲突提示、控制流壳核查清单与铁律 5 刹车）：[交接单](../handoff/T-20261127-orch-prompt-friction.md)，手动单 ✅ 2026-11-27 · 已验收，合入 `develop` @ `ea969db0`
   - [x] A-gate 主控 fuzz 缺陷先在基线上自动重放，基线既有缺陷不触发返工、`reworkCount` 保真：[交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md)，手动单 ✅ 2026-11-27 · 已验收（[报告](../tests/2026-11-27_orch_fuzz_baseline_replay_acceptance.md)），合入本地 `develop` @ `58328f44`（未推送；合入时无批次在跑，下次 `run` 即加载新代码）
     - [ ] 后续小修：用例 11(e) 断言 `includes("不稳定")` 会被计数行“不稳定 0”满足，改为断言 `cls === "unstable"`（验收 F1，轻微，搭下一张编排器单）
-  - [ ] B1 基线地雷清障 `D304` + `D305` + `D299` + `D306`：[交接单](../handoff/T-20261127-wave1-tail-mines.md)，批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md)，**现在可开跑**（与 A-gate 零文件重叠）
-  - [ ] B2a `jrt` 比较 / 算术跨族收紧 + E28 `SH/` 矩阵 + 严格 `jrt` 全仓扫雷：[交接单](../handoff/T-20261127-jrt-strict-eq-binop.md)，批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md)，**等 B1 合入后开跑**（A-gate 已合入）
-  - [ ] B2b 槽位写入与函数返回边界动态族标签：B2a 合入后按其任务日志“B2b 输入”起草交接单（用户 2026-11-27 定不提前起草）
+  - [x] B1 基线地雷清障 `D304` + `D305` + `D299` + `D306`：[交接单](../handoff/T-20261127-wave1-tail-mines.md)，批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md) ✅ 2026-11-27 · `db589847` · [返工复核报告](../tests/2026-11-27_wave1_tail_mines_acceptance_rework.md)
+  - [x] B2a `jrt` 比较 / 算术跨族收紧 + E28 `SH/` 矩阵 + 严格 `jrt` 全仓扫雷：[交接单](../handoff/T-20261127-jrt-strict-eq-binop.md)，批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md) ✅ 2026-11-28 · 收口 `54ec38fb` · [验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)（关 `D309`；新登 `D307`、`D308`）
+  - [ ] B2b 槽位写入与函数返回边界类型族核对（`coerce` 规则统一、槽位族标签、返回路径全覆盖，同批关 `D307`，`D308` 由第 0 步实测定）：[交接单](../handoff/T-20261128-jrt-slot-family-tags.md)，批次 [`B-20261128-jrt-slot-family`](../orchestrator/batches/B-20261128-jrt-slot-family/plan.md)（2026-11-28 起草，带完整第 0 步），**派单提交推送后可开跑**
   - [ ] 切片 C `D41` 局部双向约束求解器重构：Wave 2 阶段性稳定后、C99 后端前单独立项（准入：B2a `SH/` 矩阵全绿）
 
 ## 3. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层（前置：Wave 1 出口；P-04 `v4` 已拍板）
