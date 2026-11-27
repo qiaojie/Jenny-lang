@@ -19,7 +19,9 @@ import {
   Violation,
   isInt,
   isLoc,
+  resolveRecKey,
   type Loc,
+  type Rec,
   type ResV,
   type StrBuf,
   type Value,
@@ -184,8 +186,10 @@ export interface ArenaHost {
   binop(op: string, a: Value, b: Value, site: string): Value;
   viewCellsOf(v: Value, site: string): readonly Cell[];
   checkStrBoundary(txt: string, lo: number, hi: number, site: string): void;
-  checkScalarWriteField(old: Value, v: Value, what: string, site: string): void;
-  recOfVal(v: Value, site: string): { readonly t: string; readonly f: Record<string, Value>; readonly mv: Set<string> };
+  coerceSlot(v: Value, ty: string | null, site: string): Value;
+  coerceCellWrite(c: Cell, v: Value, site: string): Value;
+  coerceFieldWrite(r: Rec, key: string, v: Value, site: string): Value;
+  recOfVal(v: Value, site: string): Rec;
 }
 
 // 单次分配安全上限与前置条件校验统一复用 `./jrt.ts` 的 `BUILTIN_ALLOC_CAP` 与 `checkBuiltinPreconditions`（G-37 / D278）
@@ -495,12 +499,14 @@ export function arenaAllocObj(
   typeName: string,
   val: Value,
   site: string,
+  innerTy: string | null = null,
 ): ArenaPtrV {
   const arena = liveArenaOf(host, aVal, site);
   chargeAlloc(host.atab, 1, site);
   const chunk = currentChunk(arena, site);
   const slot = chunk.cells.length;
-  const cell = new Cell(host.nextCellId(), `arena<${typeName}>#${slot}`, val, "alive", false, site);
+  const coerced = innerTy !== null ? host.coerceSlot(val, innerTy, site) : val;
+  const cell = new Cell(host.nextCellId(), `arena<${typeName}>#${slot}`, coerced, "alive", false, site, innerTy);
   chunk.cells.push(cell);
   return {
     k: "arena_ptr",
@@ -1176,14 +1182,14 @@ export function arenaAccess(
         rhs = host.binop(opts.compoundOp, curVal, rhs, site);
       }
       if (fp.length === 0) {
-        cell.value = rhs;
+        cell.value = host.coerceCellWrite(cell, rhs, site);
       } else {
         let curHost: Value = cell.value;
         for (let i = 0; i < fp.length - 1; i++) curHost = host.field(curHost, fp[i]!, site);
         const last = fp[fp.length - 1]!;
         const rec = host.recOfVal(host.deref(curHost, site), site);
-        host.checkScalarWriteField(rec.f[last], rhs, `${rec.t}.${last}`, site);
-        rec.f[last] = rhs;
+        const rk = resolveRecKey(rec, last);
+        rec.f[rk] = host.coerceFieldWrite(rec, rk, rhs, site);
       }
       return track === "default_err" ? host.ok(undefined) : undefined;
     }

@@ -163,13 +163,20 @@ export class Cell {
    * 围栏内取 guard 加一、guard 析构减一；非 0 期间根对象的析构、`own` 移交、`mut` 改写经 `writeGate` 报 `RUNTIME_BORROW_VIOLATION`
    */
   rbc = 0;
-  constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string) {
+  /**
+   * 槽位声明族标签（B2b，设计卡 §0.4.1）：经 `normalizeSlotTy` 归一后的轻量标签
+   * （10 整型 / f32 / f64 / bool / char / guard / 可空标量 `"T?"` / 递归元组 `"(T0, ...)"` / 可空元组 `"(...)?"`），
+   * 其余非标量槽为 `null`，热路径只需判空。
+   */
+  readonly ty: string | null;
+  constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null) {
     this.id = id;
     this.name = name;
     this.value = value;
     this.state = state;
     this.owned = owned;
     this.site = site;
+    this.ty = normalizeSlotTy(ty);
   }
 }
 
@@ -188,6 +195,10 @@ export interface Rec {
   /** R7-B2：泛型实例的 impl 层字典（`W<i32>` → [i32 的 TypeDict]；常量位存 IntV）——
       动态/bound 分派时由 rt.call 前插进方法调用，不参与 ==/移动/复制的值语义 */
   readonly dicts?: readonly Value[];
+  /** B2b：元组各分量的声明族标签（仅 `t === "[]"` 元组挂上，供 `lwrite` / `coerce` 重挂核对） */
+  readonly fieldTys?: readonly (string | null)[];
+  /** B2b：定长数组 `[N]T` 的精确元素族标签（`core/01 §1.4` 定长数组元素不按拓宽转换） */
+  readonly elemTy?: string | null;
 }
 export interface EnumV {
   readonly k: "enum";
@@ -485,10 +496,14 @@ export interface TypeLayoutMeta {
   readonly variants?: readonly string[];
 }
 
+/** 结构体字段声明族规格：具体标签串（标量/可空/元组）或泛型形参下标（含可空包装） */
+export type TypeFieldSpec = string | number | { readonly tp: number; readonly nullable: true };
+
 /** 类型描述：codegen 为每个用户类型登记（字段按声明顺序；hook 为用户 drop 钩子） */
 export interface TypeDesc extends TypeLayoutMeta {
   readonly fields: readonly string[];
   readonly hook: ((self: Value) => void) | null;
+  readonly fieldTypes?: Readonly<Record<string, TypeFieldSpec>>;
 }
 
 /** 错误变体描述：声明文案与记录字段名（合成方法与 parent 链的元数据，core/04 §2.3–2.4） */
@@ -808,7 +823,9 @@ export class Runtime {
         throw new TypeConfusion(`jrt：alloc_slice 期望切片视图 []T，得到 ${describe(d)} @${site}`);
       },
       checkStrBoundary: (txt, lo, hi, site) => self.checkStrSliceBoundary(txt, lo, hi, site),
-      checkScalarWriteField: (old, v, what, site) => self.checkScalarWrite(old, v, what, site),
+      coerceSlot: (v, ty, site) => self.coerce(v, ty, site),
+      coerceCellWrite: (c, v, site) => self.coerceCellWrite(c, v, site),
+      coerceFieldWrite: (r, key, v, site) => self.coerceFieldWrite(r, key, v, site),
       recOfVal: (v, site) => self.recOf(v, site),
     };
     this.errors.set("HandleError", {
@@ -915,10 +932,12 @@ export class Runtime {
   }
 
   /** `new handle T { … }`：取空闲表项（序号升序），装入对象，返回主柄 */
-  newHandle(typeName: string, v: Value, site: string): HandleV {
+  newHandle(typeName: string, v: Value, site: string, innerTy: string | null = null): HandleV {
     const t = this.htab;
     // FC-8（S-18 第 1 条）：域销毁中（Destroying）与销毁完（Drained）的 `new handle` 是致命级故障——`new` 不可失败，只会发生在销毁中运行的析构钩子里
     if (t.state !== "Open") throw new Fault("HANDLE_POOL_DESTROYING", `句柄表已进入销毁（${t.state}），不能再 new handle`, site);
+    const norm = normalizeSlotTy(innerTy);
+    const val = norm !== null ? this.coerce(v, norm, site) : v;
     const tid = this.typeId(typeName);
     let idx: number;
     let e: HandleEntry;
@@ -931,7 +950,7 @@ export class Runtime {
       e = { cell: null, obj: null, gen: 0, typeId: tid, typeName, borrow: 0, state: "Free", lockSites: [] };
       t.entries.push(e);
     }
-    e.cell = new Cell(this.nextId++, `handle ${typeName}[${idx}]`, v, "alive", true, site);
+    e.cell = new Cell(this.nextId++, `handle ${typeName}[${idx}]`, val, "alive", true, site, norm);
     e.obj = this.newRes("hobj", typeName, site);
     e.typeId = tid;
     e.typeName = typeName;
@@ -1156,8 +1175,8 @@ export class Runtime {
     return this.callStatic("BumpArena", "new", [cap], site) as BumpArenaV;
   }
 
-  arenaAllocObj(a: Value, typeName: string, val: Value, site: string): ArenaPtrV {
-    return arenaAllocObj(this.arenaHost, a, typeName, val, site);
+  arenaAllocObj(a: Value, typeName: string, val: Value, site: string, innerTy: string | null = null): ArenaPtrV {
+    return arenaAllocObj(this.arenaHost, a, typeName, val, site, innerTy);
   }
 
   arenaAccess(op: ArenaOpKind, track: ArenaTrack, ptr: Value, opts: ArenaAccessOpts, site: string): Value {
@@ -1420,9 +1439,24 @@ export class Runtime {
     this.scopes.push({ cells: [], tmp0: this.temps.length });
   }
 
-  /** 新建槽。owned=false 用于只读 / mut 形参与借用绑定（出口不析构） */
-  decl(name: string, value: Value, owned: boolean, site: string): Cell {
-    const c = new Cell(this.nextId++, name, value, value === undefined ? "uninit" : "alive", owned, site);
+  /** 新建槽。owned=false 用于只读 / mut 形参与借用绑定（出口不析构）；ty 为声明族标签（B2b，设计卡 FC-4） */
+  decl(name: string, value: Value, owned: boolean, site: string, ty: string | null = null): Cell {
+    const norm = normalizeSlotTy(ty);
+    let v = value;
+    if (norm !== null) {
+      if (isLoc(v)) {
+        const base = norm.endsWith("?") ? norm.slice(0, -1) : norm;
+        if (norm === "guard" || parseTupleSlotTy(base) !== null) {
+          v = this.coerce(v, norm, site);
+        } else {
+          // 借用形参（mut / self / 泛型只读 T 经 stabilize 保留的 Loc）：核对所指现值族，保持 Loc 不破坏借用追踪
+          this.coerce(this.lread(v, site), norm, site);
+        }
+      } else if (v !== undefined) {
+        v = this.coerce(v, norm, site);
+      }
+    }
+    const c = new Cell(this.nextId++, name, v, v === undefined ? "uninit" : "alive", owned, site, norm);
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：decl 前须 enter");
     top.cells.push(c);
@@ -1476,13 +1510,15 @@ export class Runtime {
    * 长度须为 isize：非整数按类型混淆判（验收 B1）；`n < 0` 或超过单次分配上限经单一入口
    * `checkBuiltinSize` 报统一可恢复级故障 `BAD_LENGTH`（next/07 §2 第 4 条，G-37）。
    */
-  allocStack(nv: Value, fill: Value, site: string): View {
+  allocStack(nv: Value, fill: Value, site: string, elemTy: string | null = null): View {
     const n = this.val(nv, site);
     const len = checkBuiltinSize(n, "`new stack`", site, { maxCap: BigInt(BUILTIN_ALLOC_CAP) });
     const count = Number(len);
+    const norm = normalizeSlotTy(elemTy);
+    const fval = norm !== null ? this.coerce(fill, norm, site) : fill;
     const buf: Buf = { res: this.newRes("stackbuf", "stack[]", site), cells: [] };
     for (let i = 0; i < count; i++) {
-      buf.cells.push(new Cell(this.nextId++, `<stack[${i}]>`, this.copy(fill), "alive", true, site));
+      buf.cells.push(new Cell(this.nextId++, `<stack[${i}]>`, this.copy(fval), "alive", true, site, norm));
     }
     this.stackAllocs.push(buf);
     return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count };
@@ -1537,13 +1573,14 @@ export class Runtime {
     c.gen++;
   }
 
-  /** 覆写三步（core/02 §3.1 第 7 条）：先写入新值，再析构旧值 */
+  /** 覆写三步（core/02 §3.1 第 7 条）：先写入新值，再析构旧值；写入前经统一 coerce 核对槽位族（设计卡 FC-5） */
   assign(c: Cell, v: Value, site: string): void {
     if (c.dead) throw new Violation("UAF", `槽 ${c.name} 的存储已释放`, site);
     this.writeGate(c, "write", site);
+    const next = this.coerceCellWrite(c, v, site);
     const old = c.state === "alive" ? c.value : undefined;
     const hadOld = c.state === "alive";
-    c.value = v;
+    c.value = next;
     c.state = "alive";
     c.gen++;
     if (hadOld && c.owned) this.dropValue(old, site);
@@ -1584,14 +1621,15 @@ export class Runtime {
     return v;
   }
 
-  /** 经位置引用写（覆写三步，作用于路径末端；R4 遇 arenaSliceElem 先过单元素写检查点） */
+  /** 经位置引用写（覆写三步，作用于路径末端；R4 遇 arenaSliceElem 先过单元素写检查点；统一经 coerce 核对，设计卡 FC-5/FC-6） */
   lwrite(l: Loc, v: Value, site: string): void {
     this.checkLoc(l, site);
     if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
     this.writeGate(l, "write", site);
     if (l.path.length === 0) {
+      const next = this.coerceCellWrite(l.cell, v, site);
       const old = l.cell.value;
-      l.cell.value = v;
+      l.cell.value = next;
       this.dropValue(old, site);
       return;
     }
@@ -1599,23 +1637,60 @@ export class Runtime {
     for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
     const last = l.path[l.path.length - 1] ?? "";
     const r = this.recOf(this.deref(host, site), site);
-    const old = r.f[last];
-    this.checkScalarWrite(old, v, `${r.t}.${last}`, site);
-    r.f[last] = v;
+    const rk = resolveRecKey(r, last);
+    const old = r.f[rk];
+    const next = this.coerceFieldWrite(r, rk, v, site);
+    r.f[rk] = next;
     this.dropValue(old, site);
   }
 
-  /**
-   * 台账 D35：字段写入核对抽象机类型。字段现值是标量（带位宽的整数、浮点、bool）时，写入值不能是非标量对象，
-   * bool 与数值也不能互写（整数字面量进浮点字段是定型，不算）。现值不是标量（未初始化、可空、对象）不核对。
-   */
-  private checkScalarWrite(old: Value, v: Value, what: string, site: string): void {
-    const oldNum = (isInt(old) && old.w !== null) || typeof old === "number" || typeof old === "bigint";
-    const oldBool = typeof old === "boolean";
-    if (!oldNum && !oldBool) return;
-    if (isNonScalar(v) || (oldNum && typeof v === "boolean") || (oldBool && (isInt(v) || typeof v === "number"))) {
-      throw new TypeConfusion(`jrt：${describe(v)} 不能写入标量字段 ${what}（现值 ${describe(old)}）@${site}`);
+  private dictSlotTy(d: Value | undefined): string | null {
+    if (d !== null && d !== undefined && typeof d === "object" && "k" in d && d.k === "tdict" && typeof d.name === "string") {
+      return normalizeSlotTy(d.name);
     }
+    return null;
+  }
+
+  private resolveRecFieldTy(r: Rec, key: string): string | null {
+    if (r.t === "[]") {
+      if (r.elemTy !== undefined && r.elemTy !== null) return r.elemTy;
+      const idx = Number(key);
+      if (Number.isInteger(idx) && r.fieldTys !== undefined && idx >= 0 && idx < r.fieldTys.length) {
+        return r.fieldTys[idx] ?? null;
+      }
+      return null;
+    }
+    const spec = this.types.get(r.t)?.fieldTypes?.[key];
+    if (spec === undefined) return null;
+    if (typeof spec === "string") return normalizeSlotTy(spec);
+    if (typeof spec === "number") return this.dictSlotTy(r.dicts?.[spec]);
+    const inner = this.dictSlotTy(r.dicts?.[spec.tp]);
+    return inner !== null ? normalizeSlotTy(`${inner}?`) : null;
+  }
+
+  /** 无声明标签槽（如 4 参数手调 rt.decl 或未标注容器）按现值标量族兜底，仍经唯一 coerce() */
+  private coerceAgainstExisting(old: Value, v: Value, site: string): Value {
+    if (v === null) return v;
+    if (isInt(old) && old.w !== null) return this.coerce(v, old.w, site);
+    if (typeof old === "number") return this.coerce(v, "f64", site);
+    if (typeof old === "boolean") return this.coerce(v, "bool", site);
+    if (isChar(old)) return this.coerce(v, "char", site);
+    return v;
+  }
+
+  /** 顶层槽位写入统一入口（assign / 顶层 lwrite / swapWriteLoc / arena write_single 共用，设计卡 FC-5） */
+  coerceCellWrite(c: Cell, v: Value, site: string): Value {
+    if (c.ty !== null) return this.coerce(v, c.ty, site);
+    if (c.state === "alive") return this.coerceAgainstExisting(c.value, v, site);
+    return v;
+  }
+
+  /** 记录/元组/定长数组字段写入统一入口（lwrite / swapWriteLoc / arena write_single 共用，设计卡 FC-6） */
+  coerceFieldWrite(r: Rec, key: string, v: Value, site: string): Value {
+    const rk = resolveRecKey(r, key);
+    const ty = this.resolveRecFieldTy(r, rk);
+    if (ty !== null) return this.coerce(v, ty, site);
+    return this.coerceAgainstExisting(r.f[rk], v, site);
   }
 
   private resolveTargetLoc(v: Value, site: string): Loc {
@@ -1628,18 +1703,15 @@ export class Runtime {
     return cur;
   }
 
-  /** std.mem 白盒位置替换写：不析构旧值，直接交回旧值（surface/03 §6.1 单次析构保证） */
-  private swapWriteLoc(l0: Value, v: Value, site: string): Value {
+  /** std.mem 白盒位置替换写：不析构旧值，直接交回旧值（surface/03 §6.1 单次析构保证；统一经 coerce 核对） */
+  swapWriteLoc(l0: Value, v: Value, site: string): Value {
     const l = this.resolveTargetLoc(l0, site);
     this.checkLoc(l, site);
     if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
     this.writeGate(l, "write", site);
     if (l.path.length === 0) {
       const old = l.cell.value;
-      const next =
-        isInt(old) && old.w !== null && isInt(v) && v.w === null
-          ? this.int(this.fit(v.v, old.w, site), old.w)
-          : v;
+      const next = this.coerceCellWrite(l.cell, v, site);
       l.cell.value = next;
       return old;
     }
@@ -1647,13 +1719,11 @@ export class Runtime {
     for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
     const last = l.path[l.path.length - 1] ?? "";
     const r = this.recOf(this.deref(host, site), site);
-    if (r.mv.has(last)) throw new Violation("READ_MOVED", `字段 ${r.t}.${last} 已移出`, site);
-    const old = r.f[last];
-    const next =
-      isInt(old) && old.w !== null && isInt(v) && v.w === null
-        ? this.int(this.fit(v.v, old.w, site), old.w)
-        : v;
-    r.f[last] = next;
+    const rk = resolveRecKey(r, last);
+    if (r.mv.has(rk)) throw new Violation("READ_MOVED", `字段 ${r.t}.${rk} 已移出`, site);
+    const old = r.f[rk];
+    const next = this.coerceFieldWrite(r, rk, v, site);
+    r.f[rk] = next;
     return old;
   }
 
@@ -1716,8 +1786,9 @@ export class Runtime {
       return base.p[Number(name)];
     }
     const r = this.recOf(base, site);
-    if (r.mv.has(name)) throw new Violation("READ_MOVED", `字段 ${r.t}.${name} 已移出`, site);
-    return r.f[name];
+    const rk = resolveRecKey(r, name);
+    if (r.mv.has(rk)) throw new Violation("READ_MOVED", `字段 ${r.t}.${rk} 已移出`, site);
+    return r.f[rk];
   }
 
   /** 钩子体内 own self.f（core/02 §3.4 第 5 条）：第 2 阶段跳过该字段 */
@@ -1736,15 +1807,18 @@ export class Runtime {
       return host.p[Number(name)];
     }
     const r = this.recOf(host, site);
-    if (r.mv.has(name)) throw new Violation("READ_MOVED", `字段 ${r.t}.${name} 已移出`, site);
-    r.mv.add(name);
-    return r.f[name];
+    const rk = resolveRecKey(r, name);
+    if (r.mv.has(rk)) throw new Violation("READ_MOVED", `字段 ${r.t}.${rk} 已移出`, site);
+    r.mv.add(rk);
+    return r.f[rk];
   }
 
   /** new heap：操作数已求值完成后分配堆块（core/02 §2.2.1、§3.2 第 3 条） */
-  box(t: string, v: Value, site: string): Box {
+  box(t: string, v: Value, site: string, innerTy: string | null = null): Box {
+    const norm = normalizeSlotTy(innerTy);
+    const val = norm !== null ? this.coerce(v, norm, site) : v;
     const res = this.newRes("box", t, site);
-    const cell = new Cell(this.nextId++, `heap ${t}`, v, "alive", true, site);
+    const cell = new Cell(this.nextId++, `heap ${t}`, val, "alive", true, site, norm);
     return { k: "box", res, cell };
   }
 
@@ -1782,8 +1856,19 @@ export class Runtime {
    * `new heap fn[…]`：环境盒单元（own/copy 捕获的拥有值、借用捕获的位置引用），
    * 随堆块释放逐个析构（S1.3 jrt 侧；next/01 §2.2 环境盒）
    */
-  envCell(name: string, v: Value, owned: boolean, site: string): Cell {
-    return new Cell(this.nextId++, `fn env ${name}`, v, "alive", owned, site);
+  envCell(name: string, v: Value, owned: boolean, site: string, ty: string | null = null): Cell {
+    const norm = normalizeSlotTy(ty);
+    let val = v;
+    if (norm !== null) {
+      if (isLoc(val)) {
+        const base = norm.endsWith("?") ? norm.slice(0, -1) : norm;
+        if (norm === "guard" || parseTupleSlotTy(base) !== null) val = this.coerce(val, norm, site);
+        else this.coerce(this.lread(val, site), norm, site);
+      } else if (val !== undefined) {
+        val = this.coerce(val, norm, site);
+      }
+    }
+    return new Cell(this.nextId++, `fn env ${name}`, val, "alive", owned, site, norm);
   }
 
   /** 堆闭包装箱：环境盒挂进堆块值，dropValue 经 hfn 析构环境 */
@@ -2157,7 +2242,16 @@ export class Runtime {
     if (v === null || typeof v !== "object") return v;
     switch (v.k) {
       case "rec":
-        return { k: "rec", t: v.t, f: Object.fromEntries(Object.entries(v.f).map(([n, x]) => [n, this.copy(x)])), res: v.res, mv: new Set(v.mv), dicts: v.dicts };
+        return {
+          k: "rec",
+          t: v.t,
+          f: Object.fromEntries(Object.entries(v.f).map(([n, x]) => [n, this.copy(x)])),
+          res: v.res,
+          mv: new Set(v.mv),
+          dicts: v.dicts,
+          ...(v.fieldTys !== undefined ? { fieldTys: v.fieldTys } : {}),
+          ...(v.elemTy !== undefined ? { elemTy: v.elemTy } : {}),
+        };
       case "enum":
         return { k: "enum", t: v.t, v: v.v, p: v.p.map((x) => this.copy(x)), dicts: v.dicts, ...(v.mv !== undefined ? { mv: new Set(v.mv) } : {}) };
       case "str":
@@ -2384,9 +2478,12 @@ export class Runtime {
   push(target: Value, item: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
+    const elemTy = this.dictSlotTy(v.dicts?.[0]);
+    const rawVal = this.use(this.ownArg(item, site), site);
+    const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
     const old = v.buf;
-    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
-    cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, this.use(this.ownArg(item, site), site), "alive", true, site));
+    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
+    cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, val, "alive", true, site, elemTy));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
@@ -2431,7 +2528,7 @@ export class Runtime {
     const needCap = v.buf.cells.length + (isInt(add) ? Number(add.v) : 0);
     if (needCap > v.cap) v.cap = needCap;
     const old = v.buf;
-    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
+    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
@@ -2461,11 +2558,14 @@ export class Runtime {
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
+    const elemTy = this.dictSlotTy(v.dicts?.[0]);
+    const rawVal = this.use(this.ownArg(item, site), site);
+    const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
     const idx = this.val(idx0, site);
     const idxNum = isInt(idx) ? Number(idx.v) : 0;
     const old = v.buf;
-    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site));
-    cells.splice(idxNum, 0, new Cell(this.nextId++, `${v.t}[${idxNum}]`, this.use(this.ownArg(item, site), site), "alive", true, site));
+    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
+    cells.splice(idxNum, 0, new Cell(this.nextId++, `${v.t}[${idxNum}]`, val, "alive", true, site, elemTy));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
@@ -2962,27 +3062,102 @@ export class Runtime {
     return { k: "char", c };
   }
 
-  /** 类型边界定型：字面量取声明位宽并检查范围；整数到浮点按值转换 */
+  /**
+   * 类型边界唯一判定入口（B2b，设计卡 §0.4.2 / FC-1..FC-3 / FC-13）：
+   * - 整数槽：无位宽字面量按目标宽度 fit（越界报 INTEGER_OVERFLOW）；同符号无损拓宽放行并定宽（core/01 §1）；窄化、跨符号及非整数一律 TypeConfusion；
+   * - 浮点槽：复用唯一 coerceFloatLitForType（仅 number 与无位宽 w===null 整数字面量放行），已定宽 IntV 必 TypeConfusion；
+   * - bool / char / guard / 可空标量 `"T?"`：肯定式白名单；
+   * - 元组槽 `"(T0, ...)"` / 可空 `"(...)?"`：递归核对分量并复制返回重挂 fieldTys 的新 Rec（已匹配时快路径不分配，借用 Loc 解引用校验后原样返回）。
+   */
   coerce(v: Value, ty: string | null, site: string): Value {
-    if (ty === null) return v;
-    // FC-9：声明为 `borrow T` / `borrow(mut) T` 的绑定与形参只收 guard（`E0326` 绕过、gen 漏处理 `RcheckGuard` 时的失败关闭）
-    if (ty === "guard") {
+    const norm = normalizeSlotTy(ty);
+    if (norm === null) return v;
+    // borrow T / borrow(mut) T 前置分支保持不变
+    if (norm === "guard") {
       const x = isLoc(v) ? this.lread(v, site) : v;
       if (!isGuard(x)) throw new TypeConfusion(`jrt：borrow 位置收到 ${describe(x)}，不是 guard @${site}`);
       return v;
     }
-    if (isIntTy(ty) && isInt(v)) return this.int(this.fit(v.v, ty, site), ty);
-    if ((ty === "f32" || ty === "f64") && isInt(v)) return ty === "f32" ? Math.fround(Number(v.v)) : Number(v.v);
-    // S1.6 B2：标量边界独立定型（不依赖检查器）：bool 与数值互不相容
-    // 台账 D35：标量位只收标量值，String、记录、枚举、容器、视图等非标量对象进标量位同样是类型混淆
-    const isNum = isIntTy(ty) || ty === "f32" || ty === "f64";
-    if ((isNum || ty === "bool") && isNonScalar(v)) {
-      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 ${ty} @${site}`);
+    // 台账 D103：外部函数桩返回的 undefined 须透传给 decl 标 uninit
+    if (v === undefined && this.externCalls > 0) return v;
+    const nullable = norm.endsWith("?");
+    const base = nullable ? norm.slice(0, -1) : norm;
+    if (v === null) {
+      if (nullable) return null;
+      throw new TypeConfusion(`jrt：null 不能定型为 ${base} @${site}`);
     }
-    if ((isNum && typeof v === "boolean") || (ty === "bool" && (isInt(v) || typeof v === "number"))) {
-      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 ${ty} @${site}`);
+    if (isIntTy(base)) {
+      if (isInt(v)) {
+        if (v.w === null) return this.int(this.fit(v.v, base, site), base);
+        if (canWidenInt(v.w, base)) return v.w === base ? v : this.int(this.fit(v.v, base, site), base);
+        throw new TypeConfusion(`jrt：整数 ${v.w} 不能隐式进入 ${base} @${site}`);
+      }
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 ${base} @${site}`);
     }
-    return v;
+    if (base === "f32" || base === "f64") {
+      if (typeof v === "number") return base === "f32" ? Math.fround(v) : v;
+      if (isInt(v) && v.w === null) return this.coerceFloatLitForType(base, v);
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 ${base} @${site}`);
+    }
+    if (base === "bool") {
+      if (typeof v === "boolean") return v;
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 bool @${site}`);
+    }
+    if (base === "char") {
+      if (isChar(v)) return v;
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 char @${site}`);
+    }
+    const parts = parseTupleSlotTy(base);
+    if (parts !== null) {
+      // 只读元组形参的借用 Loc（rt.stabilize 保留）：解引用校验分量后原样返回同一 Loc，不复制、不破借用追踪
+      if (isLoc(v)) {
+        const inner = this.lread(v, site);
+        if (inner === null && nullable) return v;
+        this.coerceTupleRec(inner, parts, base, site, true);
+        return v;
+      }
+      return this.coerceTupleRec(v, parts, base, site, false);
+    }
+    throw new TypeConfusion(`jrt：${describe(v)} 不能定型为 ${base} @${site}`);
+  }
+
+  private coerceTupleRec(v: Value, parts: readonly string[], base: string, site: string, checkOnly: boolean): Value {
+    if (v === null || typeof v !== "object" || !("k" in v) || v.k !== "rec" || v.t !== "[]") {
+      throw new TypeConfusion(`jrt：${describe(v)} 不能定型为元组 ${base} @${site}`);
+    }
+    const arity = Object.keys(v.f).length;
+    if (arity !== parts.length) {
+      throw new TypeConfusion(`jrt：${arity} 元组不能定型为 ${base} @${site}`);
+    }
+    const prevTys = v.fieldTys;
+    let changedVal = false;
+    let changedTag = !checkOnly && (prevTys === undefined || prevTys.length !== parts.length);
+    const nextF: Record<string, Value> | null = checkOnly ? null : {};
+    const nextTys: (string | null)[] | null = checkOnly ? null : [];
+    for (let i = 0; i < parts.length; i++) {
+      const k = String(i);
+      const orig = v.f[k];
+      const wantPart = parts[i]!;
+      const coerced = wantPart === "_" ? orig : this.coerce(orig, wantPart, site);
+      if (!checkOnly) {
+        if (coerced !== orig) changedVal = true;
+        nextF![k] = coerced;
+        const tag = wantPart === "_" ? (prevTys?.[i] ?? null) : wantPart;
+        nextTys!.push(tag);
+        if (!changedTag && (prevTys?.[i] ?? null) !== tag) changedTag = true;
+      }
+    }
+    // 快路径：值与分量标签均已一致时直接返回原 Rec，避免多余分配并保持对象身份
+    if (checkOnly || (!changedVal && !changedTag)) return v;
+    return {
+      k: "rec",
+      t: "[]",
+      f: nextF!,
+      res: v.res,
+      mv: new Set(v.mv),
+      ...(v.dicts !== undefined ? { dicts: v.dicts } : {}),
+      fieldTys: nextTys!,
+    };
   }
 
   /** S1.6 B2：调用实参个数与形参个数不符（不依赖检查器；字典与候选序号形参计入 expected） */
@@ -3174,15 +3349,18 @@ export class Runtime {
       const rhsArg = this.prepOpArg(opSel.m.argModes[0], b0, site);
       return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), selfArg, rhsArg);
     }
-    // B-α：整数注解宽先 coerce 两个操作数再算——`a(i8) + 200` 在 i16 位按 i16 运算，
-    // 否则值标签定宽让 i8 操作数在 binop 内提前溢出（E0345-P1 wrong-code）
+    // B-α：整数注解宽先 coerce 操作数再算；移位运算右操作数（移位量）按 core/01 §1.4 除外，不强转成左操作数宽度（设计卡 FC-11）
     const pre = isIntTy(typeName);
-    const res = this.binop(
-      op,
-      pre ? this.coerce(this.val(a0, site), typeName, site) : isFlt ? this.coerceFloatLitForType(typeName, this.val(a0, site)) : a0,
-      pre ? this.coerce(this.val(b0, site), typeName, site) : isFlt ? this.coerceFloatLitForType(typeName, this.val(b0, site)) : b0,
-      site,
-    );
+    const isShift = op === "<<" || op === ">>";
+    const av0 = pre || isFlt ? this.val(a0, site) : a0;
+    const bv0 = pre || isFlt ? this.val(b0, site) : b0;
+    const lhsArg = pre ? this.coerce(av0, typeName, site) : isFlt ? this.coerceFloatLitForType(typeName, av0) : a0;
+    const rhsArg = pre
+      ? (isShift && !(isInt(bv0) && bv0.w === null) ? bv0 : this.coerce(bv0, typeName, site))
+      : isFlt
+        ? this.coerceFloatLitForType(typeName, bv0)
+        : b0;
+    const res = this.binop(op, lhsArg, rhsArg, site);
     if (isIntTy(typeName) && isInt(res)) {
       return this.int(this.fit(res.v, typeName, site), typeName);
     }
@@ -3432,18 +3610,37 @@ export class Runtime {
   }
 
   /**
-   * 可失败函数的 `return v`：`v` 已经是 Result（转发 `return g()`、返回 `T ! E` 的绑定、壳臂里的转发）时原样返回，
-   * 否则装 ok。Result 不是一等值（只出现在返回与绑定的 `T ! E` 位置），所以不会和「值恰好是 Result」混淆（core/04 §4，D91）
+   * 可失败函数的 `return v`：`v` 已经是 Result（转发 `return g()`、返回 `T ! E` 的绑定、壳臂里的转发）时，
+   * 若带声明 ok 类型标签 `retTy` 则对 ok 载荷经同一 coerce() 核对（设计卡 FC-9），否则装 ok。
    */
-  retOk(v: Value): ResV {
-    return isRes(v) ? v : this.ok(v);
+  retOk(v: Value, retTy: string | null = null, site = "<retOk>"): ResV {
+    const norm = normalizeSlotTy(retTy);
+    if (isRes(v)) {
+      if (v.ok && norm !== null) return this.ok(this.coerce(v.v, norm, site));
+      return v;
+    }
+    return this.ok(norm !== null ? this.coerce(v, norm, site) : v);
   }
 
-  /** 定长数组 [N]T：字段名 "0".."N-1" 的记录 */
-  arr(items: readonly Value[]): Rec {
+  /** 定长数组 [N]T 与元组：字段名 "0".."N-1" 的记录，可选附带分量/元素族标签（设计卡 §0.4.1） */
+  arr(
+    items: readonly Value[],
+    meta?: { readonly fieldTys?: readonly (string | null)[]; readonly elemTy?: string | null },
+  ): Rec {
     const f: Record<string, Value> = {};
     items.forEach((v, i) => (f[String(i)] = v));
-    return { k: "rec", t: "[]", f, res: null, mv: new Set() };
+    const elemTy = meta?.elemTy !== undefined ? normalizeSlotTy(meta.elemTy) : undefined;
+    const fieldTys =
+      meta?.fieldTys !== undefined ? meta.fieldTys.map((t) => normalizeSlotTy(t)) : undefined;
+    return {
+      k: "rec",
+      t: "[]",
+      f,
+      res: null,
+      mv: new Set(),
+      ...(elemTy !== undefined && elemTy !== null ? { elemTy } : {}),
+      ...(fieldTys !== undefined && fieldTys.some((t) => t !== null) ? { fieldTys } : {}),
+    };
   }
 
   /** 下标位置或切片/自定义索引结果：越界为故障，先于访问（core/01 §2；next/01 §1.7 @operator("[]")） */
@@ -4110,8 +4307,15 @@ export class Runtime {
     if (sel !== null) {
       const m = sel.m;
       const lead = this.leadOf(m, sel.env, mdicts, sel.node);
+      // 先循环解开多层 Loc 链（如 `[2]dyn Tq` 数组元素外层 Loc 指向内层 dyn 胖指针 Loc，设计卡 FC-11）
+      let recvPlace: Value = recv;
+      while (isLoc(recvPlace)) {
+        const inner = this.lread(recvPlace, site);
+        if (!isLoc(inner)) break;
+        recvPlace = inner;
+      }
       // heap T 接收者自动脱壳一层：位置改指堆块内容；guard 接收者同处取 `g.at`（经 guard 的透明投射，§2.2）
-      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recv) : isGuard(v0) ? v0.at : recv;
+      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recvPlace) : isGuard(v0) ? v0.at : recvPlace;
       if (m.self === "own") {
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
         return m.fn(...lead, this.take(recv, site), ...args);
@@ -4180,7 +4384,13 @@ export class Runtime {
     if (sel !== null) {
       const m = sel.m;
       const lead = this.leadOf(m, sel.env, mdicts, sel.node);
-      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recv) : recv;
+      let recvPlace: Value = recv;
+      while (isLoc(recvPlace)) {
+        const inner = this.lread(recvPlace, site);
+        if (!isLoc(inner)) break;
+        recvPlace = inner;
+      }
+      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recvPlace) : isGuard(v0) ? v0.at : recvPlace;
       if (m.self === "own") {
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
         return m.fn(...lead, this.take(recv, site), ...args);
@@ -4245,14 +4455,16 @@ export class Runtime {
     return this.valCmp(a0, b0, site) === "Less";
   }
 
-  /** `SlotBuf.put`（改写存储：过写入关口，设计卡 §2.7.2） */
+  /** `SlotBuf.put`（改写存储：过写入关口，设计卡 §2.7.2；入槽经 coerce 核对并记录元素族标签，设计卡 FC-7） */
   private slotPut(recv: Value, base: SlotBufV, a0: Value, site: string): Value {
     this.writeGate(recv, "write", site);
+    const elemTy = this.dictSlotTy(base.dicts?.[0]);
     // own 形参：调用点对 TrivialCopy / 临时值不写 own（D114），实参以位置引用到达；入槽前归一成值（与 push 同口径）
-    const item = this.use(this.ownArg(a0, site), site);
+    const rawItem = this.use(this.ownArg(a0, site), site);
+    const item = elemTy !== null ? this.coerce(rawItem, elemTy, site) : rawItem;
     const idx = base.cells.findIndex((c) => c === null);
     if (idx < 0) return this.enumv("SlotPut", "Full", [item]);
-    base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site);
+    base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site, elemTy);
     return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
   }
 
@@ -5163,14 +5375,14 @@ export class Runtime {
    * TrivialCopy 复制、SharedValue 计数加一（拥有，出口析构）。consume = own 模式。
    * S2.3-2：若 `place` 是语句临时槽且值为 `ArenaGuardV`，移交所有权入绑定槽，避免 `rt.tend` 提前解锁 `KR`。
    */
-  bindPayload(name: string, place: Loc, consume: boolean, site: string): Cell {
-    if (consume) return this.decl(name, this.take(place, site), true, site);
+  bindPayload(name: string, place: Loc, consume: boolean, site: string, ty: string | null = null): Cell {
+    if (consume) return this.decl(name, this.take(place, site), true, site, ty);
     const v = this.lread(place, site);
     if (place.cell.stmtTemp && isArenaGuard(v)) {
-      return this.decl(name, this.take(place, site), true, site);
+      return this.decl(name, this.take(place, site), true, site, ty);
     }
-    if (this.storage(v) === "unique") return this.decl(name, place, false, site);
-    return this.decl(name, this.copy(v), true, site);
+    if (this.storage(v) === "unique") return this.decl(name, place, false, site, ty);
+    return this.decl(name, this.copy(v), true, site, ty);
   }
 
   /**
@@ -5488,11 +5700,82 @@ function isView(v: Value): v is View {
   return v !== null && typeof v === "object" && "k" in v && v.k === "view";
 }
 
-/** 非标量对象：String、记录、枚举、堆块、容器、视图（台账 D35 的类型核对用） */
-const NON_SCALAR_KINDS = new Set(["str", "rec", "enum", "box", "vec", "slotbuf", "view", "arena", "arena_ptr"]);
-function isNonScalar(v: Value): boolean {
-  return v !== null && typeof v === "object" && "k" in v && NON_SCALAR_KINDS.has(v.k);
+/** 解析顶层元组族标签 `"(T0, T1, ...)"`（与 TypeDict.name 拼写同源，支持嵌套括号，设计卡 FC-13） */
+export function parseTupleSlotTy(s: string): readonly string[] | null {
+  const t = s.trim();
+  if (t.length < 4 || !t.startsWith("(") || !t.endsWith(")")) return null;
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 1;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i]!;
+    if (ch === "(") {
+      depth++;
+    } else if (ch === ")") {
+      depth--;
+      if (depth === 0 && i < t.length - 1) return null;
+      if (depth < 0) return null;
+    } else if (ch === "," && depth === 1) {
+      parts.push(t.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  if (depth !== 0) return null;
+  parts.push(t.slice(start, t.length - 1).trim());
+  return parts.length >= 2 && parts.every((p) => p.length > 0) ? parts : null;
 }
+
+/** 将类型名或 TypeDict.name 归一为唯一槽位族标签闭集（设计卡 §0.4.1）；不可核对非标量归 null */
+export function normalizeSlotTy(ty: string | null | undefined): string | null {
+  if (ty === null || ty === undefined) return null;
+  const s = ty.trim();
+  if (s.length === 0) return null;
+  if (s === "guard") return "guard";
+  const nullable = s.endsWith("?");
+  const base = nullable ? s.slice(0, -1).trim() : s;
+  if (isIntTy(base) || base === "f32" || base === "f64" || base === "bool" || base === "char") {
+    return nullable ? `${base}?` : base;
+  }
+  const parts = parseTupleSlotTy(base);
+  if (parts !== null) {
+    const normParts = parts.map((p) => (p === "_" ? "_" : (normalizeSlotTy(p) ?? "_")));
+    if (normParts.every((p) => p === "_")) return null;
+    const out = `(${normParts.join(", ")})`;
+    return nullable ? `${out}?` : out;
+  }
+  return null;
+}
+
+/** core/01 §1 同符号无损拓宽判定（策略 W：同符号且源位宽 ≤ 目标位宽；isize=i64 / usize=u64） */
+function canWidenInt(from: IntTy, to: IntTy): boolean {
+  const a = bitsOf(from);
+  const b = bitsOf(to);
+  return a.signed === b.signed && a.bits <= b.bits;
+}
+
+/** 统一元组 `.pN` 与数组 `"N"` 字段键名 */
+export function resolveRecKey(r: Rec, key: string): string {
+  return r.t === "[]" && /^p\d+$/.test(key) && !(key in r.f) ? key.slice(1) : key;
+}
+
+/** 全部非标量对象种类（补齐 char / handle / guard / hfn / res / tdict，设计卡 FC-3） */
+export const NON_SCALAR_KINDS = new Set([
+  "str",
+  "rec",
+  "enum",
+  "box",
+  "vec",
+  "slotbuf",
+  "view",
+  "arena",
+  "arena_ptr",
+  "char",
+  "handle",
+  "guard",
+  "hfn",
+  "res",
+  "tdict",
+]);
 
 function describe(v: Value): string {
   if (v === null) return "null";

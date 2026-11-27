@@ -124,3 +124,19 @@ B2a 收紧了“同一操作内两个值族不一致”（`eq()` / `binop()` / `
 - 元组重挂快路径与所有权：目标分量标签与 v.fieldTys 已一致时直接返回原 Rec，不分配新对象，以保持对象身份并避免 E23/E41 性能回退。含非平凡分量（如 String）的元组以 own 流入更宽元组槽时，要加探针确认源元组被标为已移动，没有重复析构、泄漏或 STALE_REF。
 - armTail→retValue 修法影响全部 if/match 臂尾的发射。请在撤回变异里加一刀 M8（撤回该修法 → H13 s3d 回到 pass，对应格转红），并在日志里单列 E41 差分与 E23 接受类计数的前后对照，确认没有合法程序的运行结果变化。
 - 元组标签字符串与 TypeDict.name 共用格式：请在 jrt_tests 里加一组断言，锁定 parseTupleSlotTy 对 TypeDict.name 实际产出的拼写（空格、嵌套、可空后缀、isize/usize 别名）都能归一到同一标签，防止两处拼写漂移成为隐性的第二套口径。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 分支：** `agy-code`，分支 `orch/T-20261128-jrt-slot-family-tags`
+- **关键改动与交付：**
+  1. **单一 `coerce()` 判定与槽位族标签（`compiler/runtime/jrt.ts`、`arena_rt.ts`）**：删除 `checkScalarWrite`，全运行时统一收口至唯一 `coerce()`（整数槽拒 JS `number` 与窄化/跨符号、按 `core/01 §1` 放行同符号无损拓宽、浮点槽唯一复用 `coerceFloatLitForType` 拒已定宽 `IntV`、补齐 `char` 槽与 `NON_SCALAR_KINDS` 全部 15 类、支持可空标量 `"T?"` 与递归元组 `"(T0, ...)"` 重挂 `fieldTys` 及快路径不分配/借用 `Loc` 原样返回）；`Cell.ty`、`TypeDesc.fieldTypes`、`Rec.fieldTys`/`elemTy` 挂载在现有运行期对象上（零新增平行表，E37 15/15 不变）；覆盖全部 `decl`/`assign`/`lwrite`/`swapWriteLoc`/`arena write_single`/`envCell`/`bindPayload`/`Vec`/`SlotBuf`/`box`/`newHandle`/`allocStack`/`retOk` 入口。
+  2. **代码生成边界、`D307` 与 3 项 SOP §4.3 连带修复（`compiler/src/backend/js/gen.ts`、`run.ts`）**：新增 `slotTyCode()`（先调 `substSelfTy`）统一服务声明/构造/返回/泛型 `__td` 边界；修 [`D307`](../ledger/compiler.md#d307)（`forStmt` 优先 `s.itemType ?? s.itemTy ?? nonLitEndTy ?? tyOf(left) ?? tyOf(right)` 经 `coerce` 与 `binopForType` 计步，5 种写法端点 `e.ty` 均为 `u8`，`0..=u8.MAX` 256 轮精确通过）；连带根本修复 [`D310`](../ledger/compiler.md#d310)（移位右操作数免强转）、[`D311`](../ledger/compiler.md#d311)（`call()`/`callForType()` 解多层 `Loc` 链）与 [`D312`](../ledger/compiler.md#d312)（`armTail`→`retValue` 不泄漏外层 `fn.ret.type`，使 `H13/s3d` 精确触发 `fault: INTEGER_OVERFLOW`）；`D308` 实测零误报，不改检查器并维持开放。
+  3. **矩阵与测试（`soundness_matrix.ts`、`jrt_tests.ts`、`exec_tests.ts`）**：E28 `SH/` 补 8 格浮点族接受格（80→88），新增 `SL/` 槽位写入段 173 格（9×6×3=162 全格可执行零跳过 + 5 整型拓宽/窄化/跨符号 + 6 元组拓宽/窄化/跨符号），E28 类型矩阵共 3601 组合异常 0；`jrt_tests.ts`（100 passed）与 `exec_tests.ts`（106 passed）补齐 `coerce()` 全表、`TypeDict.name` 拼写归一锁、H11/H13 10 例 `--unchecked` 精确断言（`s3c`/`s3d` 锁定 `kind=fault, INTEGER_OVERFLOW`）、`D307` 5 写法、元组拓宽 6 场景 + 只读借用形参 + `own (i32, String)` 所有权与泛型 `__td` 正反格。
+- **实测验证（详情见[任务日志](../log/tasks/T-20261128-jrt-slot-family-tags.md)）：**
+  - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42/42 全通过**，`--catalog` 309/309 一致；`npm run typecheck` 0 错误；E23 `接受且干净 501 / 接受但未验证 199 / 健全性缺陷 0/0 / 拒绝且 illtyped 323 (+39)`；E24 `0/0`；E41 `75 例分歧 0`；
+  - 批次号段 3 种子 × `fuzz --n 3000`（`506477000`～`506477002`，已登记至批次 `fuzz_seeds.json`）：健全性缺陷全部 **0/0**，R5b=0；
+  - `benchmarks/seed_10` 独立 3 轮中位 **206.1 ms**（344 步 +0.0%，19/19 `pass`）；`library/std/*` 6/6 非 `mem` 模块 `pass`；
+  - 导出副本 8 刀撤回变异（M1～M8）全部转红；`patch_census` 合计 `S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`；`preflight` 退出码 `0`，`docs_audit` 失效链接 `0`。

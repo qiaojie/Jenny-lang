@@ -12,6 +12,7 @@ import {
   TypeConfusion,
   Violation,
   type ViolationKind,
+  type Rec,
   builtinHostOf,
   checkBuiltinPreconditions,
   wrap,
@@ -2794,6 +2795,121 @@ test("B2a 严格跨族哨兵：binop() / valCmp() / 内建方法 / cast 与 defa
     S,
   );
   assert.equal(rt.eq(defTup, rt.arr([rt.int(0n, "i64"), rt.int(0n, "i64")]), S), true);
+});
+
+test("B2b：coerce 统一判定表、槽位族标签、元组重挂与 TypeDict.name 拼写锁定", () => {
+  const rt = new Runtime();
+  rt.defineType("Pt", { fields: ["x", "f", "c", "t"], hook: null, fieldTypes: { x: "i64", f: "f64", c: "char", t: "(i64, i64)" } } as Parameters<Runtime["defineType"]>[1]);
+  rt.enter();
+  const i8v = rt.int(5n, "i8");
+  const i32v = rt.int(5n, "i32");
+  const i64v = rt.int(5n, "i64");
+  const u8v = rt.int(5n, "u8");
+  const u64v = rt.int(5n, "u64");
+  const lit7 = rt.lit("7");
+  const chA = rt.char("a");
+  const expectTC = (fn: () => unknown, label: string): void => {
+    assert.throws(fn, TypeConfusion, `${label} 必抛 TypeConfusion`);
+  };
+
+  // 1) 整数槽：拒 JS number / bool / char / null / 非标量；同符号无损拓宽放行定宽，窄化与跨符号 TC（设计卡 FC-1）
+  expectTC(() => rt.coerce(2.5, "i64", S), "number -> i64");
+  expectTC(() => rt.coerce(2.5, "u8", S), "number -> u8");
+  expectTC(() => rt.coerce(true, "i64", S), "bool -> i64");
+  expectTC(() => rt.coerce(chA, "i64", S), "char -> i64");
+  expectTC(() => rt.coerce(null, "i64", S), "null -> i64");
+  expectTC(() => rt.coerce(rt.rec("Pt", {}, S), "i64", S), "rec -> i64");
+  expectTC(() => rt.coerce(rt.ok(i64v), "i64", S), "res -> i64");
+  expectTC(() => rt.coerce(i64v, "i32", S), "i64 -> i32 窄化");
+  expectTC(() => rt.coerce(i64v, "u8", S), "i64 -> u8 跨符号");
+  expectTC(() => rt.coerce(u8v, "i64", S), "u8 -> i64 跨符号");
+  expectTC(() => rt.coerce(i8v, "u16", S), "i8 -> u16 跨符号");
+  const wI64 = rt.coerce(i8v, "i64", S) as { w: string | null; v: bigint };
+  assert.equal(wI64.w, "i64");
+  assert.equal(wI64.v, 5n);
+  const wU64 = rt.coerce(u8v, "u64", S) as { w: string | null; v: bigint };
+  assert.equal(wU64.w, "u64");
+  assert.equal(wU64.v, 5n);
+  assert.equal((rt.coerce(i32v, "isize", S) as { w: string | null }).w, "isize");
+  assert.equal((rt.coerce(u8v, "usize", S) as { w: string | null }).w, "usize");
+  assert.equal((rt.coerce(lit7, "u8", S) as { w: string | null }).w, "u8");
+  assert.throws(() => rt.coerce(rt.lit("300"), "u8", S), Fault, "w===null 越界报 INTEGER_OVERFLOW");
+
+  // 2) 浮点槽：复用 coerceFloatLitForType，仅放行 number 与 w===null，已定宽 IntV 必 TC（设计卡 FC-2）
+  assert.equal(rt.coerce(lit7, "f64", S), 7);
+  assert.equal(rt.coerce(lit7, "f32", S), 7);
+  assert.equal(rt.coerce(1.5, "f64", S), 1.5);
+  expectTC(() => rt.coerce(i64v, "f64", S), "fixed i64 -> f64");
+  expectTC(() => rt.coerce(u8v, "f32", S), "fixed u8 -> f32");
+  expectTC(() => rt.coerce(true, "f64", S), "bool -> f64");
+  expectTC(() => rt.coerce(chA, "f64", S), "char -> f64");
+
+  // 3) char / bool / 可空标量 "T?"（设计卡 FC-3）
+  assert.equal(rt.coerce(chA, "char", S), chA);
+  expectTC(() => rt.coerce(i64v, "char", S), "i64 -> char");
+  expectTC(() => rt.coerce(1.5, "char", S), "f64 -> char");
+  expectTC(() => rt.coerce(true, "char", S), "bool -> char");
+  assert.equal(rt.coerce(null, "i64?", S), null);
+  assert.equal(rt.coerce(null, "f64?", S), null);
+  assert.equal(rt.coerce(null, "char?", S), null);
+  expectTC(() => rt.coerce(2.5, "i64?", S), "number -> i64?");
+  expectTC(() => rt.coerce(i64v, "f64?", S), "fixed i64 -> f64?");
+  expectTC(() => rt.coerce(i64v, "char?", S), "i64 -> char?");
+
+  // 4) 槽位声明与写入（decl / assign / lwrite 顶层与字段 / swapWriteLoc / Vec.push / retOk）（设计卡 FC-4..FC-7, FC-9）
+  const cInt = (rt.decl as (...a: unknown[]) => Cell)("xi", i64v, true, S, "i64");
+  expectTC(() => rt.assign(cInt, 2.5, S), "assign number -> i64 cell");
+  expectTC(() => rt.assign(cInt, u8v, S), "assign u8 -> i64 cell");
+  rt.assign(cInt, i32v, S); // 同符号拓宽合法
+  assert.equal((cInt.value as { w: string | null }).w, "i64");
+  const cFlt = (rt.decl as (...a: unknown[]) => Cell)("xf", 1.5, true, S, "f64");
+  expectTC(() => rt.lwrite(rt.loc(cFlt, [], S), i64v, S), "top lwrite fixed i64 -> f64 cell");
+  rt.lwrite(rt.loc(cFlt, [], S), lit7, S);
+  assert.equal(cFlt.value, 7);
+  expectTC(() => rt.swapWriteLoc(rt.loc(cInt, [], S), 2.5, S), "swapWriteLoc number -> i64");
+
+  const pt = rt.decl("pt", rt.rec("Pt", { x: i64v, f: 1.5, c: chA, t: rt.arr([i64v, i64v]) }, S), true, S);
+  expectTC(() => rt.lwrite(rt.subLoc(rt.loc(pt, [], S), "x"), 2.5, S), "field write number -> i64");
+  expectTC(() => rt.lwrite(rt.subLoc(rt.loc(pt, [], S), "f"), i64v, S), "field write fixed i64 -> f64");
+  expectTC(() => rt.lwrite(rt.subLoc(rt.loc(pt, [], S), "c"), i64v, S), "field write i64 -> char");
+
+  // retOk 拆箱 ResV(ok=true) 后按声明返回类型核对
+  expectTC(() => (rt.retOk as (...a: unknown[]) => unknown)(rt.ok(2.5), "i64", S), "retOk(ok(2.5), i64)");
+  expectTC(() => (rt.retOk as (...a: unknown[]) => unknown)(rt.ok(i64v), "f64", S), "retOk(ok(i64), f64)");
+  const okW = (rt.retOk as (...a: unknown[]) => ResV)(rt.ok(i8v), "i64", S);
+  assert.equal(okW.ok, true);
+  assert.equal((okW.v as { w: string | null }).w, "i64");
+
+  // 5) 元组同符号拓宽重挂 fieldTys、快路径不分配、源元组不污染、借用 Loc 原样返回与 TypeDict.name 拼写一致（设计卡 FC-13）
+  const srcTup = (rt.arr as (...a: unknown[]) => Rec)([rt.int(1n, "i32"), rt.int(2n, "i32")], { fieldTys: ["i32", "i32"] });
+  const wideTup = rt.coerce(srcTup, "(i64, i64)", S) as Rec;
+  assert.notEqual(wideTup, srcTup, "拓宽重挂必须复制新 Rec，不原地改写源元组");
+  assert.equal((wideTup.f["0"] as { w: string | null }).w, "i64");
+  assert.equal((srcTup.f["0"] as { w: string | null }).w, "i32", "源元组分量与标签不受污染");
+  // 快路径：标签与分量已匹配时返回同一 Rec
+  assert.equal(rt.coerce(wideTup, "(i64, i64)", S), wideTup, "元组标签已一致时走快路径直接返回原 Rec");
+  // 借用 Loc 进只读元组形参：解引用核对后原样返回同一 Loc
+  const cSrcTup = (rt.decl as (...a: unknown[]) => Cell)("srcTup", srcTup, true, S, "(i32, i32)");
+  const srcLoc = rt.loc(cSrcTup, [], S);
+  assert.equal(rt.coerce(srcLoc, "(i64, i64)", S), srcLoc, "只读借用 Loc 核对后原样返回");
+  expectTC(() => rt.coerce(srcLoc, "(u8, u8)", S), "借用 Loc 跨符号元组仍抛 TC");
+  // 窄化、跨符号、元数不符均 TC
+  expectTC(() => rt.coerce(wideTup, "(i32, i32)", S), "tuple (i64,i64) -> (i32,i32) 窄化");
+  expectTC(() => rt.coerce(srcTup, "(u64, u64)", S), "tuple (i32,i32) -> (u64,u64) 跨符号");
+  expectTC(() => rt.coerce(srcTup, "(i64, i64, i64)", S), "tuple arity mismatch");
+  // TypeDict.name 拼写归一锁定（空格、嵌套、可空后缀、isize/usize 别名）
+  const nestedSrc = (rt.arr as (...a: unknown[]) => Rec)([
+    (rt.arr as (...a: unknown[]) => Rec)([rt.int(1n, "i32"), rt.int(2n, "u8")], { fieldTys: ["i32", "u8"] }),
+    rt.int(3n, "i8"),
+  ], { fieldTys: ["(i32, u8)", "i8"] });
+  for (const spelling of ["((i64, u16), i64)", "((i64,u16),i64)", "( ( i64 , u16 ) , isize )", "((i64, usize), isize)?"]) {
+    const out = rt.coerce(nestedSrc, spelling, S) as Rec;
+    assert.equal((out.f["1"] as { w: string | null }).w, spelling.includes("isize") ? "isize" : "i64", `拼写 ${spelling} 归一`);
+  }
+  assert.equal(rt.coerce(null, "((i64, u16), i64)?", S), null);
+  expectTC(() => rt.coerce(null, "((i64, u16), i64)", S), "null -> non-nullable nested tuple");
+
+  rt.exit(S);
 });
 
 console.log(`\n${passed} passed`);

@@ -1,7 +1,7 @@
 # T-20261128-jrt-slot-family-tags：`jrt` 槽位写入与函数返回边界类型族核对 + `coerce` 规则统一 + `D307`（B2b）
 
 - **Agent：** agy-code
-- **状态：** 🚧 进行中（第 0 步结构设计卡待核对）
+- **状态：** 🔎 自检通过，待独立验收
 - **来源：** [交接单](../../handoff/T-20261128-jrt-slot-family-tags.md) · [Wave 1 尾部加固方案 §2 B2b](../../plan/2026-11-27_wave1_tail_hardening_plan.md) · [批次计划](../../orchestrator/batches/B-20261128-jrt-slot-family/plan.md) · [B2a 日志](./T-20261127-jrt-strict-eq-binop.md)
 - **分支和起点：** `orch/T-20261128-jrt-slot-family-tags`，基准 `HEAD` `38319040`（`origin/develop` `b05bf27a`）
 
@@ -340,10 +340,82 @@
 
 ---
 
+## 1. 实施落地与提交态实测
+
+### 1.1 改动文件与修法性质逐项标注（零临时补丁）
+
+| 文件 | 改动摘要 | 修法性质 | 备注 / 对应台账 |
+| :--- | :--- | :-: | :--- |
+| `compiler/runtime/jrt.ts` | 新增 `parseTupleSlotTy`/`normalizeSlotTy`/`canWidenInt`/`resolveRecKey`；`Cell` 增 `ty`、`Rec` 增 `fieldTys`/`elemTy`、`TypeDesc` 增 `fieldTypes`；重写唯一 `coerce()`（含元组重挂 `fieldTys`、已匹配快路径不分配、借用 `Loc` 原样返回、复用 `coerceFloatLitForType`、`D103` 外部桩保护、`char` 与可空标量）；补齐 `NON_SCALAR_KINDS` 15 类；删除 `checkScalarWrite` 并以 `coerceCellWrite`/`coerceFieldWrite` 收口全部写入与容器/返回入口；连带修 `binopForType` 移位右操作数与 `call`/`callForType` 多层 `Loc` 链 | **根本** | 关闭 [`D310`](../../ledger/compiler.md#d310)、[`D311`](../../ledger/compiler.md#d311)（待独立验收） |
+| `compiler/runtime/arena_rt.ts` | `ArenaHost` 以 `coerceSlot`/`coerceCellWrite`/`coerceFieldWrite` 替换 `checkScalarWriteField`；`arenaAllocObj` 与 `write_single`（`fp=[]` 与 `fp≠[]`）全部经统一 `coerce` 核对 | **根本** | 设计卡 FC-5/FC-6/FC-7 |
+| `compiler/src/backend/js/gen.ts` | 新增 `slotTyCode()`（先调 `substSelfTy`）、`structFieldTypeSpec()`、`substTypeParams()` 与 `shellContainerWant()`；`emitType`/`declParams`/`ValStmt`/`VarStmt`/`forStmt`/`declareMatches`/`patNames`/`closure`/`emitReturnCode`/`TupleExpr`/`ArrayLitExpr`/`NewExpr`/`call`（位置变体）/`construct` 全部接入；修 `D307` `forStmt` 区间定宽与步进；连带修 `D312` `armTail`→`retValue` 泄漏外层 `fn.ret.type` | **根本** | 关闭 [`D307`](../../ledger/compiler.md#d307)、[`D312`](../../ledger/compiler.md#d312)（待独立验收） |
+| `compiler/src/backend/js/run.ts` | `J.fillArr`/`J.mapArr` 透传并保留精确 `elemTy` | **根本** | 设计卡 FC-8/FC-13 |
+| `compiler/tools/soundness_matrix.ts` | E28 `SH/` 补 8 格浮点族接受格（80→88）；新增 `SL/` 槽位写入段 173 格（9×6×3=162 全格可执行零跳过 + 5 整型拓宽/窄化/跨符号 + 6 元组拓宽/窄化/跨符号），接入 `--matrix=type` 与 `--show=` | **根本** | 响应 B2a 验收告知与交接单 §3 第 7 条 |
+| `compiler/tests/runtime/jrt_tests.ts` | 新增 B2b 单元测试（100 passed）：`coerce()` 全表、槽位声明与写入、`retOk`、元组重挂/快路径/源不污染/借用 `Loc` 及 `TypeDict.name` 拼写归一锁 | **根本** | 第 0 步核对补充 #1/#2/#4 |
+| `compiler/tests/runtime/exec_tests.ts` | 修正 L1046/L1087 两处绕过检查器的非法 `u8→i64` 旧夹具；新增 B2b 端到端测试（106 passed）：H11/H13 10 例 `--unchecked` 精确断言（`s3c`/`s3d` 锁定 `kind=fault, INTEGER_OVERFLOW`）、`D307` 5 写法、元组拓宽 6 场景 + 只读借用形参 + `own (i32, String)` 非平凡分量所有权、泛型 `__td` 正反格与 9 例 `--unchecked` 槽位/返回负例 | **根本** | 交接单 §3 第 5/7 条与第 0 步核对补充 #1/#2 |
+
+### 1.2 E23 接受类计数 & E41 差分前后对照（核验 `D312` `armTail`→`retValue` 零合法程序行为变化）
+
+| 门禁指标 | 改动前（基线 `38319040`） | 改动后（提交态实测） | 变化说明 |
+| :--- | --: | --: | :--- |
+| E23 接受且干净 | `501` | **`501`** | **+0（零变化）** |
+| E23 接受但未验证 | `199` | **`199`** | **+0（零变化）** |
+| E23 健全性缺陷（内存 / 类型） | `0 / 0` | **`0 / 0`** | 零缺陷 |
+| E23 拒绝且 `illtyped`（类型层） | `284` | **`323`** | **+39 条**（更早/更多拦截反例） |
+| E41 对抗 + 正例总数 / 分歧数 | `75 / 0` | **`75 / 0`** | **分歧 0**（访问点 144，消除 ① 31 / ② 12，站点碰撞 0） |
+
+### 1.3 提交态性能与补丁指标实测
+
+| 指标 | 基线（`38319040`） | 提交态实测 | 变化幅度 | 是否超过 15% 阈值 |
+| :--- | --: | --: | --: | :-: |
+| E18 `jrt_tests` | 1.5s（99 passed） | **1.6s**（100 passed） | +6.7% | 否 |
+| E20 `exec_tests` | 8.1s（105 passed） | **8.9s**（106 passed） | +9.9% | 否 |
+| E23 `ref_exec` | 18.2s | **19.6s** | +7.7% | 否 |
+| E24 `fuzz`（seed 1, n=1000） | 12.5s | **12.6s** | +0.8% | 否 |
+| E28 `soundness_matrix --matrix=type` | 20.0s（3420 格） | **19.2s**（3601 格，+181 格） | -4.0% | 否 |
+| E41 Arena 检查消除差分 | 4.1s | **3.7s** | -9.8% | 否 |
+| `benchmarks/seed_10` 独立 3 轮中位墙钟 | 292.6 ms | **206.1 ms**（203.0 / 206.1 / 219.5） | -29.6% | 否 |
+| `benchmarks/seed_10` 参考执行步数 | 344 步 | **344 步** | **+0.0%** | 否 |
+
+- **`patch_census.py` 提交态实测**：合计 **`S=54 F=22 T=7 R=283(-2) W=113(+1) K=38 G=9`**（基线 `S=54 F=22 T=7 R=285 W=112 K=38 G=9`）：
+  - `R -2`：清理 `jrt.ts` 旧补丁注释；
+  - `W +1`：仅 `gen.ts` 新增纯结构类型形参代换辅助函数 `substTypeParams` 中的 1 处 `switch (x.kind)`（用于泛型结构体/枚举构造式实参代换）；
+  - `S / F / T / K / G` 全部 **+0**（零新增语法形状分派、零新增旁注表、零新增可变成员字段）。
+
+### 1.4 8 刀撤回变异实测（导出副本 `/tmp/jenny_b2b_mut`，已清理）
+
+| 编号 | 撤回内容 | 命中测试与实测转红现象 | 结果 |
+| :-: | :--- | :--- | :-: |
+| **M1** | 撤回 `coerce()` 整数槽拒收 JS `number` | `exec_tests.ts`：`s3a 期望 illtyped，实际 pass`（退出码 1） | ✅ 转红 |
+| **M2** | 撤回 `coerce()` 浮点槽拒收已定宽 `IntV` | `exec_tests.ts`：`s2a 期望 illtyped，实际 pass`（退出码 1） | ✅ 转红 |
+| **M3** | 撤回 `assign()` / 顶层 `lwrite()` `coerceCellWrite` 核对 | `jrt_tests.ts`：`Missing expected exception (TypeConfusion): assign number -> i64 cell`（退出码 1） | ✅ 转红 |
+| **M4** | 撤回字段写入 `coerceFieldWrite` 核对 | `jrt_tests.ts`：`Missing expected exception (TypeConfusion): String 写进整数字段`（退出码 1） | ✅ 转红 |
+| **M5** | 撤回 `emitReturnCode` 非可失败返回 `coerce` | `exec_tests.ts`：`ret_bool` 失败（退出码 1） | ✅ 转红 |
+| **M6** | 撤回 `D307` `forStmt` 区间端点定宽与步进 | `exec_tests.ts`：`b2b_d307` 抛 `TypeConfusion: 整数 i64 不能隐式进入 u8 @b2b_d307.jn:5:5`（退出码 1） | ✅ 转红 |
+| **M7** | 撤回 `coerce()` 元组分量标签重挂 | `exec_tests.ts`：`b2b_tuple_widen` 抛 `Fault: INTEGER_OVERFLOW: 5000000000 超出 i32 @b2b_tuple_widen.jn:21:3`（退出码 1） | ✅ 转红 |
+| **M8** | 撤回 `D312` `armTail`→`retValue` 及容器 `want` 过滤修法 | `exec_tests.ts`：`s3d 期望 fault，实际 pass`（退出码 1） | ✅ 转红 |
+
+### 1.5 批次号段 fuzz 实测与台账清单
+
+- **批次 `fuzz_seeds.json`（`docs/orchestrator/batches/B-20261128-jrt-slot-family/fuzz_seeds.json`，`phase: "IMPLEMENTING"`，未改全局表）**：
+  - 种子 `506477000`（n=3000）：变异体 2041，接受 324（干净 228、未验证 96），健全性缺陷 **0（内存）/ 0（类型）**，R5b=0；拒绝 1717（违例 245，illtyped 552）。
+  - 种子 `506477001`（n=3000）：变异体 2045，接受 318（干净 225、未验证 93），健全性缺陷 **0（内存）/ 0（类型）**，R5b=0；拒绝 1727（违例 213，illtyped 533）。
+  - 种子 `506477002`（n=3000）：变异体 2049，接受 319（干净 232、未验证 87），健全性缺陷 **0（内存）/ 0（类型）**，R5b=0；拒绝 1730（违例 245，illtyped 538）。
+- **台账编号清单（[`docs/ledger/compiler.md`](../../ledger/compiler.md)）**：
+  - [`D307`](../../ledger/compiler.md#d307)：同批修复，状态更新为 `已修，待独立验收`；
+  - [`D308`](../../ledger/compiler.md#d308)：B2b 实测零误报，维持开放（留切片 C `D41` 推导引擎重构）；
+  - 新领号登记（`node tools/ledger_seq.ts alloc D 3 --task T-20261128-jrt-slot-family-tags`）并同批连带修复为 `已修，待独立验收`：[`D310`](../../ledger/compiler.md#d310)（`binopForType` 移位量强转）、[`D311`](../../ledger/compiler.md#d311)（`call()`/`callForType()` 多层 `Loc` 解引）、[`D312`](../../ledger/compiler.md#d312)（`gen.ts` `armTail`→`retValue` 泄漏 `fn.ret.type`）。
+
+---
+
 ## 做了什么
 
-- 完成第 0 步触点扫描、全部槽位写入与函数返回边界点清点（含全量 13 处 `.value =` / `.f[...] =` 直接写点审计闭合）、结构设计卡（含单一 `coerce()` 判定表、元组同符号拓宽重挂 `fieldTys` 口径与泛型擦除清单）、导出副本全仓原型扫雷与性能对比实测，以及探针脚本 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts)（含 `D307` 5 种写法端点 `e.ty` 核对与元组拓宽 6 场景探针）提交。
-- 按第 0 步核对退回意见（`MINOR_FIX`）补全全部 8 项：元组同符号拓宽重挂 `fieldTys` 并纳入单一 `coerce()`、补充对应测试格 / **FC-13** / 撤回变异 **M7**、归类表 §0.5.4 补入 `(a)` 类 `gen.ts` `armTail`→`retValue` 连带修复、`## 待裁定项` 改写为 `无` 并将已确认口径迁至 §0.1 与需留意事项、补齐 `D307` 5 种写法端点 `e.ty` 实测与优先非字面量端点策略、在 §0.3 B 与 §0.4.3 显式列出 3 处（5 行）非标量内部直接写点闭合 FC-12。
+- 第 0 步：完成触点扫描、全量 13 处 `.value =`/`.f[...] =` 直接写点审计闭合、单一 `coerce()` 判定表与元组同符号拓宽重挂 `fieldTys` 设计卡，以及探针脚本 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts) 提交并通过第 0 步独立核对（`PASS_WITH_NOTES`）。
+- 实施阶段（先写红灯用例再实现）：
+  - 在 `jrt.ts` / `arena_rt.ts` 实现统一 `coerce()` 判定、槽位/字段/容器/返回边界族标签、递归元组重挂（含快路径与借用 `Loc` 保护）并删除 `checkScalarWrite`；
+  - 在 `gen.ts` / `run.ts` 接入 `slotTyCode()`、结构体 `fieldTypes`、泛型构造实参代换、修 `D307` 及 3 项 §4.3 连带修复（`D310`～`D312`）；
+  - 在 `soundness_matrix.ts` 补 `SH/` 8 格浮点接受格与 `SL/` 173 格槽位写入矩阵，在 `jrt_tests.ts`/`exec_tests.ts` 补全运行时兜底断言与 `TypeDict.name` 拼写锁；
+  - 完成 8 刀撤回变异实测、3 组批次 fuzz（各 n=3000）、台账更新、交接单收尾汇总与 `preflight` 预检。
 
 ## 提交
 
@@ -351,27 +423,26 @@
 
 ## 验证
 
-- 第 0 步导出副本原型实测（详情见 §0.5、§0.6）：
-  - `node tools/regress.ts`：**42 / 42 通过**，总耗时 **272.8s**（基线 277.2s，-1.6%）；E23 `0/0`（`拒绝且 illtyped 284→321`）、E24 `0/0`（`拒绝且 illtyped 163→184`）、E28 异常 `0`、E41 75 例分歧 `0`；
-  - `benchmarks/seed_10`：**19 / 19 `pass`**，3 轮中位墙钟 **306.0 ms**（基线 292.6 ms，+4.6%），参考执行 **344 步**（基线 344 步，+0.0%）；
-  - `library/std/`：6/6 非 `mem` 模块 `pass`（`mem` 为基线既有 `unrunnable`）；
-  - 批次号段 3 种子 × `fuzz --n 3000`（`506477000`～`506477002`）：健全性缺陷全部 **0 / 0**，R5b=0；
-  - `patch_census` 预览：合计 `S=54 F=22 T=7 R=284(-1) W=112 K=38 G=9`（7 列零净增）。
-- 本轮修订补充探针实测（基线工作区运行 [`run_step0_probes.ts`](../../tests/2026-11-28_jrt_slot_family_tags_step0/run_step0_probes.ts)）：
-  - `D307` 5 种写法（`0..n`、`n..10`、`0..=u8.MAX`、`0..=hi`、`for i: u8 in 0..10`）：全部 `check diags: []`、`itemTy=u8`、`left.ty=u8`、`right.ty=u8`；
-  - 元组同符号拓宽 6 场景探针：`check: accepted []`，`run: pass`；
-  - `docs_audit` 零断链确认。
+- `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全通过**，`--catalog` 309 / 309 一致；四个 `*-check` 全过；`npm run typecheck`（E19）0 错误；
+- E18 `jrt_tests`：`100 passed`；E20 `exec_tests`：`106 passed`；E23 `ref_exec`：`接受且干净 501 / 接受但未验证 199 / 健全性缺陷 0/0 / 拒绝且 illtyped 323`；E24 `fuzz`：`0/0`；E28 类型矩阵：`3601 组合（接受 1666、拒绝但码不符 0、显式跳过 1），异常 0`；E37：`15/15`；E41：`75 例分歧 0`；
+- CLI `jenny run --unchecked` 抽查：`H11/s2a` 与 `H13/s3f` 均输出 `"kind": "illtyped"`；
+- `benchmarks/seed_10` 独立 3 轮中位 **206.1 ms**（344 步，19/19 `pass`）；`library/std/` 6/6 非 `mem` 模块 `pass`（`mem` 为基线既有 `unrunnable`）；
+- 批次号段 3 种子 × `fuzz --n 3000`（`506477000`～`506477002`）：健全性缺陷全部 **0 / 0**，R5b=0；
+- 导出副本 8 刀撤回变异（M1～M8）：**8 / 8 全部转红**；
+- `node tools/preflight.ts --task T-20261128-jrt-slot-family-tags --base origin/develop` 退出码 `0`；`node compiler/tools/docs_audit.ts` 失效链接 `0`。
 
 ## 没做 / 交接
 
-- 当前为第 0 步（`STEP0_IMPL`），未提交编译器源码修改；待第 0 步核对通过后进入实施阶段（`IMPLEMENTING`）按本设计卡落地代码、矩阵、7 刀撤回变异与批次 `fuzz_seeds.json` 登记。
+- `D308` 经严格原型与提交态实测零误报，按交接单 §3 第 6 条保持开放，不改检查器，留切片 C `D41` 推导引擎重构根治；
+- 已完成编码与全部自检，状态为 **🔎 自检通过，待独立验收**，交由 `claude-acceptance` 独立验收。
 
 ## 需留意事项（告知）
 
-- **已确认口径 1（策略 W 与元组/定长数组拓宽边界）**：第 0 步核对线已逐字核对 `core/01 §1` 与 `§1.4` 第 2/5 条，确认采用策略 W（同符号无损拓宽放行并定宽，窄化与跨符号报 `TypeConfusion`，无需用户裁定）；按 `core/01 §1.4` 第 2 条，元组支持逐分量同符号无损拓宽（本设计已将元组重挂 `fieldTys` 纳入单一 `coerce()`），定长数组元素不按拓宽转换（`elemTy` 保持精确类型）。
-- **已确认口径 2（`H13` `s3c`/`s3d` 精确预期与 `s3e`/`s3g` 驱动）**：第 0 步核对线已按交接单 §3.1 确认 `s3c`/`s3d`（无位宽字面量 `300` 进 `u8` 越界）须精确锁定 **`kind === "fault"` 与 `fault === "INTEGER_OVERFLOW"`**，其余 8 例锁定 `kind === "illtyped"`（`s3e`/`s3g` 须显式传 `c = false` 触发坏臂）。
-- **三项 SOP §4.3 连带修复与两处旧测试夹具修正**：扫雷与精修共识别 3 项满足 §4.3 四项门槛的连带修复并纳入本单——① `jrt.ts` `binopForType` 移位右操作数不再强转（`core/01 §1.4`）、② `jrt.ts` `call()` 解开 `dyn` 数组元素多层 `Loc`、③ `gen.ts` `armTail`→`retValue` 不再把外层 `fn.ret.type` 泄漏给内部 `if`/`match` 臂尾（使 `H13/s3d` 精确触发 `fault: INTEGER_OVERFLOW`）；另修正 `exec_tests.ts` L1046/L1087 两处绕过检查器的非法 `u8 → i64` 旧夹具。
+- **已确认口径 1（策略 W 与元组/定长数组拓宽边界）**：第 0 步核对线已按 `core/01 §1` 与 `§1.4` 第 2/5 条确认采用策略 W（同符号无损拓宽放行并定宽，窄化与跨符号报 `TypeConfusion`，无需用户裁定）；元组支持逐分量同符号无损拓宽（纳入单一 `coerce()` 重挂 `fieldTys`，已匹配走快路径不分配，借用 `Loc` 校验后原样返回），定长数组 `elemTy` 保持精确不拓宽。
+- **已确认口径 2（`H13` `s3c`/`s3d` 精确预期与 `s3e`/`s3g` 驱动）**：第 0 步核对线已按交接单 §3.1 确认 `s3c`/`s3d` 精确锁定 `kind === "fault"` 与 `fault === "INTEGER_OVERFLOW"`，其余 8 例锁定 `kind === "illtyped"`（`s3e`/`s3g` 须显式传 `c = false` 触发坏臂）。
+- **新登记并同批修复的 3 项台账（`D310`～`D312`）与 `D307` 关闭待验**：经 `ledger_seq.ts` 领号登记 [`D310`](../../ledger/compiler.md#d310)（`binopForType` 移位右操作数免强转）、[`D311`](../../ledger/compiler.md#d311)（`call()`/`callForType()` 解多层 `Loc` 链）与 [`D312`](../../ledger/compiler.md#d312)（`gen.ts` `armTail`→`retValue` 不泄漏 `fn.ret.type`，使 `H13/s3d` 触发 `INTEGER_OVERFLOW`），连同 [`D307`](../../ledger/compiler.md#d307) 全部根本修复待验收；另修正 `exec_tests.ts` L1046/L1087 两处绕过检查器的非法 `u8 → i64` 旧夹具。
 - **`D308` 实测零误报，不改检查器**：类型集泛型体内整数字面量经 `rt.lit` 无位宽路径在槽位与返回边界均能按 `__tdN.name` 正确定型，`D308` 保持开放。
+- **`SL/` 矩阵按 `E0311` 可见类型规则实现 162/162 全格可执行（0 跳过）**：`unann_decl` 改用合法的无注解显式类型头写法（`val x = T { lit }`、`val x = T { v }`、`var x = T { init }; x = bad`），比设计卡初稿的 8 格跳过覆盖更全且无 `E0311` 干扰。
 
 ## 流程摩擦
 

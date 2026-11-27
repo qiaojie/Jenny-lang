@@ -5443,6 +5443,7 @@ function shellTypeCells(): { cell: Cell; unit: Unit }[] {
   const pre = [
     `pub error E1 { X }`,
     `fn ei64(fail: bool) -> i64 ! E1 { if fail { raise E1.X }; return 10 }`,
+    `fn ef64(fail: bool) -> f64 ! E1 { if fail { raise E1.X }; return 1.5 }`,
     `fn etup(fail: bool) -> (i64, i64) ! E1 { if fail { raise E1.X }; return (10, 20) }`,
     `fn eu8t(fail: bool) -> (u8, u8) ! E1 { if fail { raise E1.X }; return (10, 20) }`,
     `fn fi() -> i64 { return 1 }`,
@@ -5454,6 +5455,7 @@ function shellTypeCells(): { cell: Cell; unit: Unit }[] {
     readonly expect: "accept" | "reject";
     readonly code?: string;
     readonly ret?: string;
+    readonly retTy?: string;
   }
   const cases: readonly ShCase[] = [
     // if (20 格：exp 6 + noexp 6 + top_disc 4 + nest_disc 4)
@@ -5543,15 +5545,162 @@ function shellTypeCells(): { cell: Cell; unit: Unit }[] {
     { id: "SH/coal/nest_disc/typed", body: `val o: i64? = null\nif true { o ?? fi() } else { }\nreturn 82`, expect: "accept", ret: "82" },
     { id: "SH/coal/nest_disc/mix_cont", body: `val o: (i64, i64)? = null\nif true { o ?? (3, 4) } else { }\nreturn 83`, expect: "accept", ret: "83" },
     { id: "SH/coal/nest_disc/cross_fam", body: `val o: i64? = null\nif true { o ?? fb() } else { }\nreturn 84`, expect: "accept", ret: "84" },
+
+    // B2b 浮点族接受格（4 壳 × {exp, noexp} = 8 格，回应 B2a 验收告知）
+    { id: "SH/if/exp/flt_mix", body: `val r: f64 = if false { 2.5 } else { 3 }\nreturn r + 0.5`, expect: "accept", ret: "3.5", retTy: "f64" },
+    { id: "SH/if/noexp/flt_mix", body: `val a: f64 = 1.5\nreturn (if false { a } else { 3 }) + 0.5`, expect: "accept", ret: "3.5", retTy: "f64" },
+    { id: "SH/match/exp/flt_mix", body: `val k: i64 = 1\nval r: f64 = match k { 0 -> { 2.5 } _ -> { 4 } }\nreturn r + 0.5`, expect: "accept", ret: "4.5", retTy: "f64" },
+    { id: "SH/match/noexp/flt_mix", body: `val k: i64 = 1\nval a: f64 = 1.5\nreturn (match k { 0 -> { a } _ -> { 4 } }) + 0.5`, expect: "accept", ret: "4.5", retTy: "f64" },
+    { id: "SH/catch/exp/flt_mix", body: `val r: f64 = ef64(true) catch 5\nreturn r + 0.5`, expect: "accept", ret: "5.5", retTy: "f64" },
+    { id: "SH/catch/noexp/flt_mix", body: `return (ef64(true) catch 5) + 0.5`, expect: "accept", ret: "5.5", retTy: "f64" },
+    { id: "SH/coal/exp/flt_mix", body: `val o: f64? = null\nval r: f64 = o ?? 6\nreturn r + 0.5`, expect: "accept", ret: "6.5", retTy: "f64" },
+    { id: "SH/coal/noexp/flt_mix", body: `val o: f64? = null\nreturn (o ?? 6) + 0.5`, expect: "accept", ret: "6.5", retTy: "f64" },
   ];
   return cases.map((c) => {
-    const text = `${pre}\nfn f() -> i64 {\n${c.body}\n}\n`;
+    const text = `${pre}\nfn f() -> ${c.retTy ?? "i64"} {\n${c.body}\n}\n`;
     const cell: Cell =
       c.expect === "reject"
         ? { id: c.id, source: text, expect: "reject", expectCode: c.code }
         : { id: c.id, source: text, expect: "accept", expectRet: c.ret, forbid: ["E0313", "E0345", "E0348"] };
     return { cell, unit: unitOf(`type/${c.id}`, text) };
   });
+}
+
+// ============================================================================
+// B2b 槽位写入与返回边界类型族矩阵（SL/ 段，设计卡 §0.7）
+// 9 位置 × 6 槽位族 {i64, u8, f64, f32, bool, char} × 3 来源 {lit, typed, cross} = 162 全格可执行（0 跳过）：
+//   - unann_decl 按 E0311 可见类型规则：lit 用显式类型头 `T { lit }`，typed 用 `T { v }`，
+//     cross 用无注解 `var x = T { init }` 后再向 `x` 写入异族值 `bad`（同时验证无注解 `var` 槽位族记录，无 E0311 干扰）。
+//   - 另补 5 格整型拓宽/窄化/跨符号 + 6 格元组同符号拓宽/窄化/跨符号（含 FC-13 与撤回变异 M7 目标格），共 173 格。
+// ============================================================================
+function slotWriteTypeCells(): { cell: Cell; unit: Unit }[] {
+  interface FamSpec {
+    readonly ty: string;
+    readonly lit: string;
+    readonly init: string;
+    readonly retExpr: (v: string) => string;
+    readonly retTy: string;
+    readonly expectRet: string;
+    readonly crossDecl: string;
+  }
+  const fams: readonly FamSpec[] = [
+    { ty: "i64", lit: "7", init: "1", retExpr: (v) => v, retTy: "i64", expectRet: "7", crossDecl: "val bad: f64 = 2.5" },
+    { ty: "u8", lit: "9", init: "1", retExpr: (v) => v, retTy: "u8", expectRet: "9", crossDecl: "val bad: f64 = 2.5" },
+    { ty: "f64", lit: "2.5", init: "1.0", retExpr: (v) => v, retTy: "f64", expectRet: "2.5", crossDecl: "val bad: i64 = 2" },
+    { ty: "f32", lit: "1.5", init: "1.0", retExpr: (v) => v, retTy: "f32", expectRet: "1.5", crossDecl: "val bad: i64 = 2" },
+    { ty: "bool", lit: "true", init: "false", retExpr: (v) => v, retTy: "bool", expectRet: "true", crossDecl: "val bad: i64 = 1" },
+    { ty: "char", lit: "'a'", init: "'b'", retExpr: (v) => `${v}.as<i64>()`, retTy: "i64", expectRet: "97", crossDecl: "val bad: i64 = 97" },
+  ];
+  type Pos = "ann_decl" | "unann_decl" | "assign" | "field" | "tuple" | "array" | "enum" | "param" | "ret";
+  const positions: readonly Pos[] = ["ann_decl", "unann_decl", "assign", "field", "tuple", "array", "enum", "param", "ret"];
+  type Src = "lit" | "typed" | "cross";
+  const sources: readonly Src[] = ["lit", "typed", "cross"];
+  const out: { cell: Cell; unit: Unit }[] = [];
+  const push = (id: string, source: string, expect: "accept" | "reject", opts: { code?: string; ret?: string } = {}): void => {
+    const cell: Cell =
+      expect === "reject"
+        ? { id, source, expect: "reject", expectCode: opts.code }
+        : { id, source, expect: "accept", expectRet: opts.ret, forbid: ["E0313", "E0345", "E0348"] };
+    out.push({ cell, unit: unitOf(`type/${id}`, source) });
+  };
+
+  for (const pos of positions) {
+    for (const fam of fams) {
+      for (const src of sources) {
+        const id = `SL/${pos}/${fam.ty}/${src}`;
+        const srcSetup = src === "typed" ? `val v: ${fam.ty} = ${fam.lit}\n` : src === "cross" ? `${fam.crossDecl}\n` : "";
+        const rhs = src === "lit" ? fam.lit : src === "typed" ? "v" : "bad";
+        let code = "";
+        switch (pos) {
+          case "ann_decl":
+            code = `fn f() -> ${fam.retTy} {\n${srcSetup}val x: ${fam.ty} = ${rhs}\nreturn ${fam.retExpr("x")}\n}\n`;
+            break;
+          case "unann_decl":
+            if (src === "lit") {
+              code = `fn f() -> ${fam.retTy} {\nval x = ${fam.ty} { ${fam.lit} }\nreturn ${fam.retExpr("x")}\n}\n`;
+            } else if (src === "typed") {
+              code = `fn f() -> ${fam.retTy} {\nval v: ${fam.ty} = ${fam.lit}\nval x = ${fam.ty} { v }\nreturn ${fam.retExpr("x")}\n}\n`;
+            } else {
+              code = `fn f() -> ${fam.retTy} {\n${fam.crossDecl}\nvar x = ${fam.ty} { ${fam.init} }\nx = bad\nreturn ${fam.retExpr("x")}\n}\n`;
+            }
+            break;
+          case "assign":
+            code = `fn f() -> ${fam.retTy} {\n${srcSetup}var x: ${fam.ty} = ${fam.init}\nx = ${rhs}\nreturn ${fam.retExpr("x")}\n}\n`;
+            break;
+          case "field":
+            code = `struct S { x: ${fam.ty} }\nfn f() -> ${fam.retTy} {\n${srcSetup}var s: S = S { x: ${fam.init} }\ns.x = ${rhs}\nreturn ${fam.retExpr("s.x")}\n}\n`;
+            break;
+          case "tuple":
+            code = `fn f() -> ${fam.retTy} {\n${srcSetup}var t: (${fam.ty}, i64) = (${fam.init}, 0)\nt.p0 = ${rhs}\nreturn ${fam.retExpr("t.p0")}\n}\n`;
+            break;
+          case "array":
+            code = `fn f() -> ${fam.retTy} {\n${srcSetup}var a: [2]${fam.ty} = [${fam.init}, ${fam.init}]\na[0] = ${rhs}\nreturn ${fam.retExpr("a[0]")}\n}\n`;
+            break;
+          case "enum":
+            code = `enum E { V(${fam.ty}) }\nfn f() -> ${fam.retTy} {\n${srcSetup}val e: E = E.V(${rhs})\nreturn match e { E.V(x) -> { ${fam.retExpr("x")} } }\n}\n`;
+            break;
+          case "param":
+            code = `fn take_p(x: ${fam.ty}) -> ${fam.retTy} { return ${fam.retExpr("x")} }\nfn f() -> ${fam.retTy} {\n${srcSetup}return take_p(${rhs})\n}\n`;
+            break;
+          case "ret":
+            code = `fn give() -> ${fam.ty} {\n${srcSetup}return ${rhs}\n}\nfn f() -> ${fam.retTy} { return ${fam.retExpr("give()")} }\n`;
+            break;
+        }
+        if (src === "cross") {
+          push(id, code, "reject", { code: "E0345" });
+        } else {
+          push(id, code, "accept", { ret: fam.expectRet });
+        }
+      }
+    }
+  }
+
+  // 整型同符号无损拓宽（策略 W，core/01 §1）与窄化/跨符号拒绝格（5 格）
+  push("SL/widen/i8_to_i64", `fn f() -> i64 {\nval a: i8 = 7\nvar b: i64 = a\nreturn b\n}\n`, "accept", { ret: "7" });
+  push("SL/widen/u8_to_u64", `fn f() -> u64 {\nval a: u8 = 9\nvar b: u64 = a\nreturn b\n}\n`, "accept", { ret: "9" });
+  push("SL/narrow/i64_to_i32", `fn f() -> i32 {\nval a: i64 = 7\nval b: i32 = a\nreturn b\n}\n`, "reject", { code: "E0345" });
+  push("SL/narrow/i64_to_u8", `fn f() -> u8 {\nval a: i64 = 7\nval b: u8 = a\nreturn b\n}\n`, "reject", { code: "E0345" });
+  push("SL/xsign/u8_to_i64", `fn f() -> i64 {\nval a: u8 = 7\nval b: i64 = a\nreturn b\n}\n`, "reject", { code: "E0345" });
+
+  // 元组同符号拓宽重挂标签接受格与窄化/跨符号拒绝格（6 格，设计卡 FC-13 / M7）
+  push(
+    "SL/tup_widen/decl",
+    `fn f() -> i64 {\nval a: (i32, i32) = (1, 2)\nvar t: (i64, i64) = a\nt.p0 = 5000000000\nreturn t.p0\n}\n`,
+    "accept",
+    { ret: "5000000000" },
+  );
+  push(
+    "SL/tup_widen/struct_field",
+    `struct Hold { t: (i64, i64) }\nfn f() -> i64 {\nval a: (i32, i32) = (1, 2)\nvar h: Hold = Hold { t: a }\nh.t.p0 = 5000000001\nh.t = a\nh.t.p1 = 5000000002\nreturn h.t.p1\n}\n`,
+    "accept",
+    { ret: "5000000002" },
+  );
+  push(
+    "SL/tup_widen/return",
+    `fn widen_ret(a: (i32, i32)) -> (i64, i64) { return a }\nfn f() -> i64 {\nval a: (i32, i32) = (1, 2)\nvar r: (i64, i64) = widen_ret(a)\nr.p0 = 5000000003\nreturn r.p0\n}\n`,
+    "accept",
+    { ret: "5000000003" },
+  );
+  push(
+    "SL/tup_widen/nested",
+    `fn f() -> i64 {\nval na: ((i32, u8), i8) = ((1, 2), 3)\nvar nt: ((i64, u16), i64) = na\nnt.p0.p0 = 5000000005\nnt.p0.p1 = 300\nnt.p1 = 1000\nreturn nt.p0.p0\n}\n`,
+    "accept",
+    { ret: "5000000005" },
+  );
+  push(
+    "SL/tup_widen/narrow_reject",
+    `fn f() -> i32 {\nval a: (i64, i64) = (1, 2)\nval t: (i32, i32) = a\nreturn t.p0\n}\n`,
+    "reject",
+    { code: "E0345" },
+  );
+  push(
+    "SL/tup_widen/xsign_reject",
+    `fn f() -> i64 {\nval a: (u8, u8) = (1, 2)\nval t: (i64, i64) = a\nreturn t.p0\n}\n`,
+    "reject",
+    { code: "E0345" },
+  );
+
+  return out;
 }
 
 function main(argv: readonly string[]): number {
@@ -5572,7 +5721,7 @@ function main(argv: readonly string[]): number {
   // --show=<格 id 子串>：打印命中格的源码与检查器结论（调试生成器用）
   const showId = argv.find((a) => a.startsWith("--show="))?.slice("--show=".length);
   if (showId !== undefined) {
-    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...handleTypeCells(), ...cmpTypeCells(), ...shellTypeCells(), ...handleMoveViewCells(), ...handleViewCells(), ...arenaViewCells(), ...arenaTypeCells(), ...arenaRuleCells(), ...tupleRuleCells()]) {
+    for (const { cell, unit } of [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...handleTypeCells(), ...cmpTypeCells(), ...shellTypeCells(), ...slotWriteTypeCells(), ...handleMoveViewCells(), ...handleViewCells(), ...arenaViewCells(), ...arenaTypeCells(), ...arenaRuleCells(), ...tupleRuleCells()]) {
       if (!cell.id.includes(showId)) continue;
       const { verdict, codes } = checkerVerdict(unit);
       console.log(`== ${cell.id}（期望 ${cell.expect}${cell.expectCode !== undefined ? " " + cell.expectCode : ""}${cell.expectRet !== undefined ? " ret=" + cell.expectRet : ""}）→ ${verdict} ${codes.join(",")}\n${cell.source}`);
@@ -5582,7 +5731,7 @@ function main(argv: readonly string[]): number {
   const only = argv.find((a) => a.startsWith("--matrix="))?.slice("--matrix=".length);
   const view = only === undefined || only === "view" ? runCells("view", [...viewMatrixCells(), ...handleViewCells(), ...arenaViewCells()], verbose) : empty;
   const type = only === undefined || only === "type"
-    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells(), ...shellTypeCells(), ...handleMoveViewCells(), ...arenaTypeCells()], verbose)
+    ? runCells("type", [...typeMatrixCells(), ...positiveCells(), ...extraCells(), ...xtypeCells(), ...gencallMatrixCells(), ...g2MatrixCells(), ...r8MatrixCells(), ...handleTypeCells(), ...cmpTypeCells(), ...shellTypeCells(), ...slotWriteTypeCells(), ...handleMoveViewCells(), ...arenaTypeCells()], verbose)
     : empty;
   const rule = only === undefined || only === "rule" ? runCells("rule", [...ruleCells(), ...optChainCells(), ...scopeCells(), ...fenceCells(), ...handleRuleCells(), ...handleFenceRuleCells(), ...handleWarnCells(), ...handleArgModeCells(), ...handleErasureCells(), ...arenaRuleCells(), ...tupleRuleCells()], verbose) : empty;
   // R15 S4 零差异比对（tools/zero_diff.ts）：逐格写出状态、码、细节，一行一格

@@ -6,9 +6,9 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome, Unrunnable } from "../../src/backend/js/run.ts";
 import { checkFile } from "../../src/check_file.ts";
@@ -1047,17 +1047,17 @@ test("J1：宿主存活期间 as_slice 视图正常——mut 形参数组、绑�
   const ld = compile(`
 struct Bx { f: []u8 }
 fn id(mut a: [3]u8) -> []u8 { return a.as_slice() }
-fn keep() -> i64 {
+fn keep() -> u8 {
   var a: [3]u8 = [3]u8 { fill: 5 }
   var s: []u8 = a.as_slice()
   return s[0] + a[2]
 }
-fn viaParam() -> i64 {
+fn viaParam() -> u8 {
   var a: [3]u8 = [3]u8 { fill: 9 }
   var s = id(mut a)
   return s[1]
 }
-fn viaField() -> i64 {
+fn viaField() -> u8 {
   var a: [3]u8 = [3]u8 { fill: 4 }
   var b = Bx { f: a.as_slice() }
   return b.f[2]
@@ -1070,7 +1070,7 @@ fn viaField() -> i64 {
 
 test("J1/J2 反例不松动：宿主被覆写后 as_slice 视图访问仍报 STALE_REF", () => {
   const ld = compile(`
-fn bad() -> i64 {
+fn bad() -> u8 {
   var a: [3]u8 = [3]u8 { fill: 7 }
   var s: []u8 = a.as_slice()
   a = [3]u8 { fill: 0 }
@@ -1086,12 +1086,12 @@ fn bad() -> i64 {
 
 test("J2：右值切片实参物化入形参槽——被调内重复读取与覆写不误报 STALE_REF", () => {
   const ld = compile(`
-fn f(p: []u8) -> i64 {
+fn f(p: []u8) -> u8 {
   var h = p
   h = p
   return h[0]
 }
-fn caller() -> i64 {
+fn caller() -> u8 {
   var b: [4]u8 = [4]u8 { fill: 3 }
   return f(b[0..3])
 }
@@ -4693,6 +4693,205 @@ fn test_edge() -> i64 {
   ] as const) {
     const ld = compile(src, `${id}.jn`);
     const out = run(ld, "f");
+    assert.equal(out.kind, "illtyped", `--unchecked ${id} 必报 illtyped，实际 ${out.kind}: ${out.detail}`);
+  }
+});
+
+test("B2b：H11/H13 --unchecked 兜底、D307 区间 5 写法、元组拓宽 6 场景与泛型 __td", () => {
+  const compileChecked = (id: string, text: string): Loaded => {
+    const cv = checkerVerdict({ id, corpus: "spec_corpus", knownGap: false, files: [{ name: `${id}.jn`, text }] });
+    assert.equal(cv.verdict, "accepted", `${id} 应通过检查，实际：${cv.codes.join(",")}`);
+    const ld = load(cv.asts.map((ast) => ({ file: ast.span.file, ast })));
+    assert.deepEqual(ld.unsupported, [], `${id} 不应含不支持的构造`);
+    return ld;
+  };
+  // 1) H11 (s2a~s2c) & H13 (s3a~s3g) --unchecked 坏分支实测（设计卡 FC-1 / FC-2 / FC-8 / FC-9）
+  const probeBase = resolve(import.meta.dirname, "../../../docs/tests/2026-11-27_g41_literal_natural_type_acceptance_probes");
+  const probeCases: readonly [string, string, (rt: Runtime) => Value[], "illtyped" | "fault", string?][] = [
+    ["H11_tuple_i64_to_f64/s2a.jn", "s2a", (rt) => [rt.int(1n, "i64")], "illtyped"],
+    ["H11_tuple_i64_to_f64/s2b.jn", "s2b", (rt) => [true, rt.int(1n, "i64")], "illtyped"],
+    ["H11_tuple_i64_to_f64/s2c.jn", "s2c", (rt) => [rt.int(1n, "i64")], "illtyped"],
+    ["H13_shell_container_arm/s3a_tuple_float_into_i64.jn", "s3a", (rt) => [false, rt.arr([rt.int(0n, "i64"), rt.int(0n, "i64")])], "illtyped"],
+    ["H13_shell_container_arm/s3b_tuple_int_into_bool.jn", "s3b", (rt) => [false, rt.arr([rt.int(0n, "i64"), true])], "illtyped"],
+    ["H13_shell_container_arm/s3c_array_300_into_u8.jn", "s3c", (rt) => [false, rt.arr([rt.int(1n, "u8"), rt.int(2n, "u8")])], "fault", "INTEGER_OVERFLOW"],
+    ["H13_shell_container_arm/s3d_tuple_300_into_u8.jn", "s3d", (rt) => [false, rt.arr([rt.int(1n, "u8"), rt.int(2n, "u8")])], "fault", "INTEGER_OVERFLOW"],
+    ["H13_shell_container_arm/s3e_match_float_into_i64.jn", "s3e", (rt) => [false, rt.arr([rt.int(0n, "i64"), rt.int(0n, "i64")])], "illtyped"],
+    ["H13_shell_container_arm/s3f_reversed_arms.jn", "s3f", (rt) => [true, rt.arr([rt.int(0n, "i64"), rt.int(0n, "i64")])], "illtyped"],
+    ["H13_shell_container_arm/s3g_array_float_into_i64.jn", "s3g", (rt) => [false, rt.arr([rt.int(0n, "i64"), rt.int(0n, "i64")])], "illtyped"],
+  ];
+  for (const [rel, fnName, mkArgs, wantKind, wantFault] of probeCases) {
+    const file = join(probeBase, rel);
+    const ld = compile(readFileSync(file, "utf8"), file);
+    const out = runOne(ld, fnName, () => ld.fns[fnName]!(...mkArgs(ld.rt)));
+    assert.equal(out.kind, wantKind, `${fnName} 期望 ${wantKind}，实际 ${out.kind}: ${out.detail}`);
+    if (wantFault !== undefined) {
+      assert.equal(out.fault, wantFault, `${fnName} 期望 fault=${wantFault}，实际 ${out.fault}`);
+    }
+  }
+
+  // 2) D307：for 区间 5 种写法（u8.MAX 256 轮精确计数 + u8 槽位宽严格保持）（设计卡 FC-10）
+  const ldD307 = compileChecked(
+    "b2b_d307",
+    `
+fn sum_excl(n: u8) -> u16 {
+  var acc: u16 = 0
+  for i in 0..n {
+    val x: u8 = i
+    acc = acc + x
+  }
+  return acc
+}
+fn sum_from(n: u8) -> u16 {
+  var acc: u16 = 0
+  for i in n..10 {
+    val x: u8 = i
+    acc = acc + x
+  }
+  return acc
+}
+fn count_max_const() -> u16 {
+  var cnt: u16 = 0
+  for i in 0..=u8.MAX {
+    val x: u8 = i
+    cnt = cnt + 1
+  }
+  return cnt
+}
+fn count_max_var() -> u16 {
+  var cnt: u16 = 0
+  val hi: u8 = u8.MAX
+  for i in 0..=hi {
+    val x: u8 = i
+    cnt = cnt + 1
+  }
+  return cnt
+}
+fn sum_ann() -> u16 {
+  var acc: u16 = 0
+  for i: u8 in 0..10 {
+    val x: u8 = i
+    acc = acc + x
+  }
+  return acc
+}
+fn test_d307() -> i64 {
+  assert(sum_excl(10) == 45)
+  assert(sum_from(5) == 35)
+  assert(count_max_const() == 256)
+  assert(count_max_var() == 256)
+  assert(sum_ann() == 45)
+  return 256
+}
+`,
+  );
+  assert.equal(call(ldD307, "test_d307"), 256n);
+
+  // 3) 元组同符号拓宽 6 场景 + 只读借用形参 + 含非平凡分量 String 的 own 拓宽（设计卡 FC-13）
+  const ldTup = compileChecked(
+    "b2b_tuple_widen",
+    `
+struct Hold { t: (i64, i64) }
+fn widen_ret(a: (i32, i32)) -> (i64, i64) { return a }
+fn read_param(t: (i64, i64)) -> i64 { return t.p0 + t.p1 }
+fn widen_param(x: (i64, i64)) -> i64 {
+  var t: (i64, i64) = x
+  t.p0 = 5000000000
+  return t.p0 + t.p1
+}
+fn id<T>(x: T) -> T { return x }
+fn own_nontrivial() -> i64 {
+  val a: (i32, String) = (1, String.from_str("hi"))
+  var t: (i64, String) = own a
+  t.p0 = 5000000000
+  return t.p0 + t.p1.len()
+}
+fn test_tuple_widen() -> i64 {
+  val a: (i32, i32) = (1, 2)
+  // decl 拓宽
+  var t: (i64, i64) = a
+  t.p0 = 5000000000
+  assert(t.p0 == 5000000000 && t.p1 == 2)
+  // struct 字段构造与重赋值
+  var h: Hold = Hold { t: a }
+  h.t.p0 = 5000000001
+  assert(h.t.p0 == 5000000001)
+  h.t = a
+  h.t.p1 = 5000000002
+  assert(h.t.p1 == 5000000002)
+  // return 拓宽
+  var r: (i64, i64) = widen_ret(a)
+  r.p0 = 5000000003
+  assert(r.p0 == 5000000003)
+  // 只读形参借用传入 & 拓宽复制
+  assert(read_param(a) == 3)
+  assert(widen_param(a) == 5000000002)
+  // 泛型 T 实例化为 (i64, i64)
+  var g: (i64, i64) = id<(i64, i64)>(a)
+  g.p0 = 5000000004
+  assert(g.p0 == 5000000004)
+  // 嵌套元组拓宽
+  val na: ((i32, u8), i8) = ((1, 2), 3)
+  var nt: ((i64, u16), i64) = na
+  nt.p0.p0 = 5000000005
+  nt.p0.p1 = 300
+  nt.p1 = 1000
+  assert(nt.p0.p0 == 5000000005 && nt.p0.p1 == 300 && nt.p1 == 1000)
+  // 含 String 非平凡分量的 own 拓宽（无重复析构、泄漏或 STALE_REF）
+  assert(own_nontrivial() == 5000000002)
+  return t.p0
+}
+`,
+  );
+  assert.equal(call(ldTup, "test_tuple_widen"), 5000000000n);
+  assert.equal(run(ldTup, "test_tuple_widen").kind, "pass");
+
+  // 4) 泛型 __td 正反格与 --unchecked 槽位写入/返回负例（设计卡 FC-4..FC-9）
+  const ldGenOk = compileChecked(
+    "b2b_gen_td_ok",
+    `
+struct BoxG<T> { v: T }
+fn keep<T>(own x: T) -> T {
+  var y: T = own x
+  return own y
+}
+fn keep_num<T: Numeric>(x: T) -> T {
+  var y: T = x
+  y = x
+  return y
+}
+fn keep_opt<T>(own x: T?) -> T? {
+  var y: T? = null
+  y = own x
+  return own y
+}
+fn test_gen() -> i64 {
+  val a: i64 = keep<i64>(7)
+  val b: f64 = keep_num<f64>(2.5)
+  val c: char = keep<char>('z')
+  val d: i64? = keep_opt<i64>(9)
+  var bg: BoxG<i64> = BoxG<i64> { v: 1 }
+  bg.v = 4
+  assert(a == 7 && b == 2.5 && c == 'z' && (d ?? 0) == 9 && bg.v == 4)
+  return 1
+}
+`,
+  );
+  assert.equal(call(ldGenOk, "test_gen"), 1n);
+
+  for (const [id, src] of [
+    ["slot_assign_flt_to_int", `fn f() -> i64 { var x: i64 = 1\nx = 2.5\nreturn x }`],
+    ["slot_assign_int_to_flt", `fn f() -> f64 { var x: f64 = 1.0\nval y: i64 = 2\nx = y\nreturn x }`],
+    ["slot_unann_assign_flt_to_int", `fn f() -> i64 { var x = 1\nx = 2.5\nreturn x }`],
+    ["slot_ret_int_to_flt", `fn f(x: i64) -> f64 { return x }\nfn main() -> f64 { return f(1) }`],
+    ["slot_ret_flt_to_int", `fn f() -> i64 { return 2.5 }`],
+    ["slot_ret_u8_to_i64", `fn f(x: u8) -> i64 { return x }\nfn main() -> i64 { return f(1) }`],
+    ["slot_ret_ok_flt_to_int", `pub error E { X }\nfn f() -> i64 ! E { return 2.5 }\nfn main() -> i64 { return f() catch 0 }`],
+    ["slot_field_flt_to_int", `struct S { x: i64 }\nfn f() -> i64 { var s: S = S { x: 1 }\ns.x = 2.5\nreturn s.x }`],
+    ["slot_gen_td_bad", `fn g<T>(x: T) -> T { var y: T = x\ny = 2.5\nreturn y }\nfn f() -> i64 { return g<i64>(1) }`],
+  ] as const) {
+    const ld = compile(src, `${id}.jn`);
+    const entry = ld.fns.main !== undefined ? "main" : "f";
+    const out = run(ld, entry);
     assert.equal(out.kind, "illtyped", `--unchecked ${id} 必报 illtyped，实际 ${out.kind}: ${out.detail}`);
   }
 });

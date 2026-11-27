@@ -46,16 +46,17 @@ const J = {
   errType(v: Value): string | null {
     return v !== null && typeof v === "object" && "k" in v && v.k === "enum" ? v.t : null;
   },
-  mapArr(rt: Runtime, v: Value, f: (x: Value) => Value): Value {
+  mapArr(rt: Runtime, v: Value, f: (x: Value) => Value, elemTy: string | null = null): Value {
     if (v !== null && typeof v === "object" && "k" in v && v.k === "rec" && v.t === "[]") {
-      return rt.arr(Object.keys(v.f).map((k) => f(v.f[k])));
+      const et = elemTy ?? v.elemTy ?? null;
+      return rt.arr(Object.keys(v.f).map((k) => f(v.f[k])), et !== null ? { elemTy: et } : undefined);
     }
     return v;
   },
-  fillArr(rt: Runtime, n: Value, v: Value, site: string): Value {
+  fillArr(rt: Runtime, n: Value, v: Value, site: string, elemTy: string | null = null): Value {
     const len = rt.val(n, site);
     if (!isInt(len) || len.v < 0n) throw new Fault("INDEX_OUT_OF_BOUNDS", "数组长度为负", site);
-    return rt.arr(Array.from({ length: Number(len.v) }, () => rt.copy(v)));
+    return rt.arr(Array.from({ length: Number(len.v) }, () => rt.copy(v)), elemTy !== null ? { elemTy } : undefined);
   },
   /** for 遍历：Vec 取切片视图（元素位置随视图失效）、str/String 取 str 视图；定长数组与视图原样 */
   iterView(rt: Runtime, place: Value, site: string): Value {
