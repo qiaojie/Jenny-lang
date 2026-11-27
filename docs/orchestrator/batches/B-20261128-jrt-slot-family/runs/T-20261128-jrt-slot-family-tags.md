@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-jrt-slot-family-tags.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-jrt-slot-family
-- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：864fe952
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 47m15s（Agent 47m15s + 测试 0s）；消耗：agy 841.7k · claude 1.61M ($1.83)
+- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：f83ec01b
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h21m（Agent 1h21m + 测试 0s）；消耗：agy 1.34M · claude 1.61M ($1.83)
 
 ## 状态迁移
 
@@ -20,10 +20,19 @@
 | 2026-11-28 03:43:00 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-11-28 03:52:11 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 15413861 并推送 |
 | 2026-11-28 03:53:38 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-28 04:27:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4277d2aa |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 已确认口径 1（策略 W 与元组/定长数组拓宽边界）：按第 0 步核对确认与 core/01 §1/§1.4 采用策略 W（同符号无损拓宽放行并定宽，窄化与跨符号报 TypeConfusion）；元组支持逐分量拓宽并经单一 coerce() 重挂 fieldTys（已匹配走快路径不分配，借用 Loc 校验后原样返回），定长数组 elemTy 保持精确不拓宽。
+- 已确认口径 2（H13 s3c/s3d 精确预期）：s3c/s3d 精确锁定 kind===fault 与 fault===INTEGER_OVERFLOW，其余 8 例（H11 s2a~s2c、H13 s3a/s3b/s3e/s3f/s3g）全部锁定 kind===illtyped。
+- 新领号登记并同批根本修复 D310（jrt.ts binopForType 移位右操作数免强转）、D311（jrt.ts call/callForType 多层 Loc 链解引）、D312（gen.ts armTail→retValue 不泄漏外层 fn.ret.type），连同 D307 均已更新台账为“已修，待独立验收”；另修正 exec_tests.ts L1046/L1087 两处绕过检查器的非法 u8→i64 旧夹具。
+- D308 实测零误报维持开放：类型集泛型体内整数字面量在严格槽位与返回边界下均经 rt.lit 无位宽路径按 __tdN.name 正确定型，不改检查器，留切片 C D41 推导引擎重构根治。
+- SL/ 槽位写入矩阵按 E0311 可见类型规则将 unann_decl 写为合法显式类型头形式（val x = T { ... }），实现 9×6×3=162 全格可执行（0 跳过），叠加 5 格整型拓宽/窄化/跨符号与 6 格元组拓宽/窄化/跨符号共 173 格。
 
 ## 流程摩擦
 
