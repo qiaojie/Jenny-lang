@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
+| T-20261127-jrt-strict-eq-binop | jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261127-jrt-strict-eq-binop | [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [流水](runs/T-20261127-jrt-strict-eq-binop.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -104,6 +104,12 @@
 - **做了什么**：The implementer fixed both problems sent back last round: the checker will now check literal patterns in match, and code generation reads the checked type to emit floats. They also closed a similar gap in sorting comparisons, and the cell counts now add up. I'm letting it into coding, with two required add-ons. First, one "verbatim" quote in the design card is not in the spec. That rule is actually derived from several existing clauses plus your decision, so the citation has to be corrected. Second, one nested position is missed: when a dyn value is downcast to a float (`d is f64(1)`), the literal inside has no type, and after tightening this legal program would wrongly fail at runtime. It only needs the concrete downcast type passed in, plus probe cells.
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m56s · 测试耗时 0s · Token 2.25M（in 26 / out 11.8k / think 7.0k / cache 2.18M） · $1.18 · 15 轮
 - **相关产出**：提交 `670916b1` · [docs/handoff/T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
+
+#### 步骤 6：编码与自检（2026-11-28 02:12:14 +09:00）
+
+- **做了什么**：已完成 B2a 全部实现与自检：参考执行运行时彻底去掉了比较、算术、全序比较和标量内建里的跨族静默强转，任何跨族或跨具名类型操作都会直接报类型混淆；同时按拍板方案一并修好了字面量模式漏检与向下转型浮点匹配，补进了 80 格控制流壳类型矩阵和 18 条规范语料。全套 41 项回归、类型检查、预检、全仓影响面扫描、3 组新种子 3000 次模糊测试以及 4 项撤回变异全部通过，已提交等待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m47s · 测试耗时 0s · Token 262.3k（in 177.7k / out 84.6k / think 20.0k / cache 10.66M） · 3 轮
+- **相关产出**：提交 `85dc3549` · [docs/log/tasks/T-20261127-jrt-strict-eq-binop.md](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [docs/handoff/T-20261127-jrt-strict-eq-binop.md](../../../handoff/T-20261127-jrt-strict-eq-binop.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,11 +117,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-jrt-strict-eq-binop · jrt 比较 / 算术跨族哨兵收紧 + E28 控制流壳 SH/ 矩阵 + 严格 jrt 全仓扫雷（B2a）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 49m56s（Agent 49m56s + 测试 0s）
-- **累计 Token 与费用**：agy 984.5k · claude 5.23M ($3.27)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h17m（Agent 1h17m + 测试 0s）
+- **累计 Token 与费用**：agy 1.25M · claude 5.23M ($3.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-jrt-strict-eq-binop.md) · [交接单](../../../handoff/T-20261127-jrt-strict-eq-binop.md) · [详细流水](runs/T-20261127-jrt-strict-eq-binop.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按用户决策 Q1 选 A 合并修复 🔴 Major 台账 D309（docs/ledger/compiler.md 已更新为“待验收”），同步落实第 0 步核对补充 #1～#4（修正规范引证、dyn 向下转型下传具体类型与 jrt 标量匹配支持、类型别名展开用例、checkPatternShape 剩余 OPAQUE 逐处审计）。
+  - jrt.ts valCmp() Rec/EnumV 跨类型检查已与 eq() FC-4 统一收紧为 a.t !== b.t 抛 TypeConfusion；全套实现零临时措施，patch_census 7 列与基线相比全部零净增。
+  - 范围外既有 Minor 台账 D307（for i in 0..n 丢失 u8 位宽）与 D308（类型集泛型体内整数字面量 e.ty=i64）已登记并归入 B2b / 清债输入；B2b 输入已注明 coerce() 浮点分支应复用本单新增的 coerceFloatLitForType。
+  - 按 SOP §4.3 纳入 3 项小改动连带修复（gen.ts LiteralExpr 读 e.ty、jrt.ts coerceFloatLitForType 仅转 w=null 无位宽字面量、defaultOfType(tup) 对齐 t:"[]"）；library/std/mem 基线 unrunnable 覆盖面限制已在日志说明。
+  - 3 个批次 fuzz 种子（114320000、114320001、114320002，各 n=3000 均 0/0）已新建并登记于 docs/orchestrator/batches/B-20261127-jrt-strict/fuzz_seeds.json，未修改全局 docs/tests/fuzz_seeds.json。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】acceptance_sop.md §6.1 says out-of-scope existing issues found during review should be registered in the ledger and the flow should continue without stopping, but the handoff lists "(b)-class checker defect with a 🔴 Major" as a NEED_HUMAN stop condition. I followed the handoff because it is more specific and stopped, and I asked in human_gate for the ledger entry to be handled by the implementation line, because this read-only review cannot register entries itself.
 <!-- ORCH:END:human_summary -->
