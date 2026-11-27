@@ -10,7 +10,7 @@ B="${1:-}"
 runone() { # compiler file fn
   node "$1" run "$2" --fn "$3" --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);const o=(j.outcomes||[])[0]||{};console.log(j.check==="failed"?"check-failed":(o.kind+(o.fault?":"+o.fault:"")+(o.kind==="violation"?":"+(o.detail||"").slice(1,13):"")))}catch(e){console.log("check-failed")}})'
 }
-codes() { node "$1" check "$2" 2>&1 | grep -oE '\[E[0-9]{4}' | tr -d '[' | sort | uniq -c | awk '{printf "%s×%s ",$2,$1}'; echo; }
+codes() { node "$1" check "$2" 2>&1 | grep -oE '\[E[0-9]{4}|内部错误' | tr -d '[' | sort | uniq -c | awk '{printf "%s×%s ",$2,$1}'; echo; }
 row() { # id file fn expect
   local cur base="-"; cur=$(runone "$J" "$2" "$3"); [ -n "$B" ] && base=$(runone "$B" "$2" "$3")
   local mark="✅"; [ "$cur" = "$4" ] || mark="❌"
@@ -37,9 +37,12 @@ F="$D/H07_generic_partial_tuple_order.jn"
 for f in drv_l drv_r; do row H07 "$F" $f pass; done
 row H08 "$D/H08_d304_arena_guard_rebind.jn" good pass
 row H09 "$D/H09_d305_fnvalue_call_arity.jn" bad check-failed
+# 复核轮 2 新增：H10 / H11 期望被拒（check-failed，且应为 E0345）；H12 期望被拒且无内部错误
+for f in s1a s1b s1c s1d s1e; do row H10 "$D/H10_shell_arm_family/$f.jn" $f check-failed; done
+for f in s2a s2b s2c; do row H11 "$D/H11_tuple_i64_to_f64/$f.jn" $f check-failed; done
 echo
 echo "反例诊断码（待验 / 基线）："
-for F in H01n_local_neg.jn H03n_pkg_neg/case.jn H05n_paired_neg/case.jn; do
+for F in H01n_local_neg.jn H03n_pkg_neg/case.jn H05n_paired_neg/case.jn H10_shell_arm_family/s1a.jn H11_tuple_i64_to_f64/s2a.jn H12_mixed_family_array_crash/c1a.jn H12_mixed_family_array_crash/c1b.jn; do
   printf -- "- %s 待验：%s" "$F" "$(codes "$J" "$D/$F")"
   [ -n "$B" ] && printf -- "  基线：%s" "$(codes "$B" "$D/$F")"
   echo
