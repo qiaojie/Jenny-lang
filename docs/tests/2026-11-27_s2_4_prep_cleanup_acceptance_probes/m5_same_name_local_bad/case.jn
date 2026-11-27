@@ -1,0 +1,7 @@
+// 留出探针 M5（同名异源·反向）：ext.N<T>{x:T} 合法、本地 N<T>{x:T?} 违例；ext.N<handle S> 0 诊断，本地 N<handle S> 期望 E0305（仅第 7 行）
+module case
+import ext
+struct S { id: i64 }
+struct N<T> { x: T? }
+fn ok(a: ext.N<handle S>) -> i64 { return 0 }
+fn bad(b: N<handle S>) -> i64 { return 0 }

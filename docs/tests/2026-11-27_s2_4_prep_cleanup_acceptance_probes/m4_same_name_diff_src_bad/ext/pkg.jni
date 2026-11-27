@@ -1,0 +1,6 @@
+```jenny_decl
+module ext
+
+pub struct N<T> { pub x: T? }
+pub fn g<T>(x: T) -> i64
+```

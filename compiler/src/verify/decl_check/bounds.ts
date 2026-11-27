@@ -45,7 +45,8 @@ import {
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
-import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0345, E0304, E0340, E0339, E0305 } from "./codes.ts";
+import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0345, E0304, E0340, E0339 } from "./codes.ts";
+import { checkPostInstantiation } from "./post_inst.ts";
 import {
   INT_BYTES,
   intLitValue,
@@ -64,7 +65,6 @@ import {
   nullableInner,
   ISIZE,
   OPAQUE_SPAN,
-  nestedRefAfterSubst,
   isAbstractAssocProj,
   isConcreteAssocProj,
   isUnresolvedConcreteProj,
@@ -964,25 +964,10 @@ export const substCand = (dc: DeclCheckCtx, t: TypeExpr | null, cand: TypeExpr, 
 };
 
 export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
-  // --- 声明级检查：错误载荷 + 泛型声明收集（E0305 用） ---
-  const generics = new Map<string, { readonly params: readonly string[]; readonly types: readonly TypeExpr[] }>();
-
+  // --- 声明级检查：错误载荷 ---
   for (const d of dc.in.file.items) {
-    if (d.kind === "StructDecl") {
-      const fields = d.members.filter((m) => m.kind === "FieldDecl");
-      if (d.typeParams.length) generics.set(uOf(dc, d.name), { params: d.typeParams.map((p) => p.name), types: fields.map((f) => (f as { type: TypeExpr }).type) });
-    } else if (d.kind === "EnumDecl") {
-      if (d.typeParams.length) {
-        generics.set(uOf(dc, d.name), {
-          params: d.typeParams.map((p) => p.name),
-          types: d.variants.flatMap((v) => [...(v.tuplePayload ?? []), ...(v.recordPayload ?? []).map((f) => f.type)]),
-        });
-      }
-    } else if (d.kind === "ErrorDecl") {
+    if (d.kind === "ErrorDecl") {
       checkErrorDecl(d, dc.in.idx, (code, msg, span, fix?: string) => diag(dc, code, msg, span, fix));
-    } else if (d.kind === "TypeAliasDecl" && d.typeParams.length > 0 && d.targets.length === 1) {
-      // 台账 D88：泛型别名也是实例化路径——`type Opt<T> = T?` 后 `Opt<borrow S>`、`type HB<T> = heap T` 后 `HB<S?>` 在使用处报 E0305
-      generics.set(uOf(dc, d.name), { params: d.typeParams.map((p) => p.name), types: [d.targets[0]!] });
     }
   }
 
@@ -1287,29 +1272,16 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             }
           });
         }
-        const g = generics.get(head);
         const isGenericValueAlias = decl !== undefined && decl.kind === "TypeAliasDecl" && decl.typeParams.length > 0;
-        let reportedE0305 = false;
-        if (g && args.length === g.params.length && args.length > 0) {
-          const subst = new Map<string, TypeExpr>();
-          g.params.forEach((p, i) => {
-            if (!failedBoxableParams.has(p)) {
-              subst.set(p, expandTypeAlias(dc, args[i]) ?? args[i]);
-            }
-          });
-          if (subst.size > 0) {
-            const viewCheck = isGenericValueAlias
-              ? (ty: TypeExpr): boolean => isViewType(dc.in.predIx, ty) === "yes"
-              : undefined;
-            for (const ft of g.types) {
-              if (nestedRefAfterSubst(ft, subst, 0, viewCheck)) {
-                diag(dc, E0305, `\`${t.path.join(".")}<…>\` 实例化后出现引用构造器直接嵌套`, tSpan);
-                reportedE0305 = true;
-                break;
-              }
-            }
-          }
-        }
+        const reportedE0305 = args.length > 0
+          ? checkPostInstantiation(
+              dc,
+              { kind: "type", type: t, failedBoxableParams },
+              tSpan,
+              undefined,
+              (ty) => satisfiesTrait(dc, ty, "Boxable", curBounds, curSets),
+            )
+          : false;
         // P-33 §3.4 #4（第 0 步核对补充 #7）：泛型值类型别名在使用点复用 expandTypeAlias 展开后复走 walkTypes 全检
         if (!inGenericAliasBody && !reportedE0305 && isGenericValueAlias && args.length === decl.typeParams.length) {
           const expanded = expandTypeAlias(dc, t);

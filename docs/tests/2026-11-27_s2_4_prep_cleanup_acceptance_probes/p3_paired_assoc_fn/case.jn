@@ -1,0 +1,11 @@
+// 留出探针 P3（配对 .jni/.jn·关联函数体）：本意锁 decl_index 方法表“不以蓝图桩覆盖 .jn 实现体”守卫；实测现态与基线同样抛 TyCoverageError 崩溃，即既有台账 D290（配对 .jn 调 .jni 声明的无 self 关联函数），不是本单引入，留作 D290 关闭后的回归件
+module case
+
+impl W {
+  pub fn mk<T>(x: T) -> i64 {
+    val y: T? = null
+    return 0
+  }
+}
+
+pub fn bad(h: handle S) -> i64 { return W.mk(h) }

@@ -63,6 +63,7 @@ import { validateOperatorMethod } from "./operators.ts";
 import { checkReturnExits, synth, probeType } from "./synth.ts";
 import { probeInvariantCheck, probeSelfCheck } from "./probe_guard.ts";
 import { checkGuardParamModes, check, blockLits } from "./check.ts";
+import { settlePostInstantiations } from "./post_inst.ts";
 
 /** 无实参的单段类型名；`W<T>` 与 `Self.X` 都不是。 */
 export function bareTypeName(t: TypeExpr): string | null {
@@ -878,6 +879,9 @@ export function settleModuleChecks(dc: DeclCheckCtx): void {
   for (const [e, n] of dc.ledger.callInst) reportUndet(e, n.ph);
 
   for (const [e, n] of dc.ledger.ctorInst) reportUndet(e, n.ph);
+
+  // 台账 D127 + D232（设计卡 FC-1）：全部调用、构造、泛型函数作值与泛型算符的实例化后复查统一收口到唯一入口
+  settlePostInstantiations(dc, (ty) => satisfiesTrait(dc, ty, "Boxable", new Map(), new Map()));
 
   for (const [e, msg] of dc.ledger.assocAmbig) {
     if (dc.ledger.assocOverlap.has(e)) continue;

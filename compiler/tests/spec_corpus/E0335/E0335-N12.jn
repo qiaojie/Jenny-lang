@@ -1,0 +1,10 @@
+// case: E0335-N12
+// spec: next/01 §4.1 第 4 条、next/05 §5.3（台账 D127）：泛型别名 type HO<T> = handle(own) T 以 TreeOnly 类型 G 实例化报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct G { g: borrow S }
+type HO<T> = handle(own) T
+fn f(x: HO<G>) -> i64 { return 0 }

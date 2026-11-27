@@ -30,7 +30,7 @@ import { type VariantInfo, buildIndex, resolveAssocChain, type DeclIndex } from 
 import { canSeeInModule, type DeclRef } from "../../resolve/module_paths.ts";
 
 /**
- * 检查上下文（设计卡 §2.2）：按生命周期与写权限分四个只读子对象，叶字段共 29 个（上限 32，FC-4）。
+ * 检查上下文（设计卡 §2.2）：按生命周期与写权限分四个只读子对象，叶字段共 28 个（上限 32，FC-4；T-20261127-s2-4-prep-cleanup 移除 fnTypeidParams 旁路，29 → 28）。
  * 每个共享绑定只在这里出现一次，不在闭包里留镜像变量（FC-2）。
  */
 export interface DeclCheckInputs {
@@ -47,7 +47,6 @@ export interface DeclCheckInputs {
   readonly importCAliases: ReadonlySet<string>;
   readonly moduleGated: boolean;
   readonly allowVnext: boolean;
-  readonly fnTypeidParams: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /** 效应账本：只经 effect(dc, …) 写入；每一项都受 probeGuard 监控 */
@@ -130,17 +129,6 @@ const constValCache = new Map<string, ConstVal | null>();
 const reportedConstCycles = new Set<string>();
 
 const typeIdEntries: TypeIdEntry[] = [];
-
-const fnTypeidParams = new Map<string, ReadonlySet<string>>();
-
-for (const [fnName, fnDecl] of idx.fns) {
-  if (fnDecl.typeParams.length > 0 && fnDecl.body !== null) {
-    const tpNames = new Set(fnDecl.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name));
-    const acc = new Set<string>();
-    scanTypeidParams(fnDecl.body, tpNames, acc);
-    if (acc.size > 0) fnTypeidParams.set(fnName, acc);
-  }
-}
 
 const ctx: FnCtx = { ret: null, typeParams: new Map(), typeParamSets: new Map(), constParams: new Map() };
 
@@ -254,7 +242,6 @@ const newStackOperand: Expr | null = null;
       importCAliases,
       moduleGated,
       allowVnext,
-      fnTypeidParams,
     },
     ledger: {
       out,
@@ -463,24 +450,6 @@ export type ConstVal =
   | { readonly kind: "str"; readonly v: string }
   | { readonly kind: "arr"; readonly items: readonly ConstVal[] }
   | { readonly kind: "abstract"; readonly ty: string | null };
-
-export const scanTypeidParams = (node: unknown, tpNames: ReadonlySet<string>, acc: Set<string>): void => {
-  if (node === null || typeof node !== "object") return;
-  if (Array.isArray(node)) {
-    for (const item of node) scanTypeidParams(item, tpNames, acc);
-    return;
-  }
-  const r = node as Record<string, unknown>;
-  if (r.kind === "TypeQueryExpr" && r.op === "typeid") {
-    const target = r.targetType as TypeExpr;
-    if (target.kind === "TypeName" && target.path.length === 1 && (target.segArgs[0]?.length ?? 0) === 0) {
-      if (tpNames.has(target.path[0])) acc.add(target.path[0]);
-    }
-  }
-  for (const [k, val] of Object.entries(r)) {
-    if (!NON_CHILD_KEYS.has(k)) scanTypeidParams(val, tpNames, acc);
-  }
-};
 
 // ================= 语句/表达式遍历 =================
 

@@ -1,0 +1,10 @@
+// 留出探针 H09（本地·实例化点在 impl 方法体，宿主非泛型）：impl Q 方法体调 g<dyn Sh>() 期望 E0305
+trait Sh { fn area(self) -> i64 }
+struct Q { a: i64 }
+fn g<T>() -> i64 {
+  val y: T? = null
+  return 0
+}
+impl Q {
+  fn m(self) -> i64 { return g<dyn Sh>() + self.a }
+}

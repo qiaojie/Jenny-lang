@@ -1,0 +1,10 @@
+// case: E0335-N7
+// spec: next/01 §4.1 第 4 条、next/05 §5.3（台账 D127，r12 带 Boxable 同构）：struct H<T: Boxable> { h: handle(own) T } 以 TreeOnly 类型 G 实例化报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct G { g: borrow S }
+struct H<T: Boxable> { h: handle(own) T }
+fn f(x: H<G>) -> i64 { return 0 }

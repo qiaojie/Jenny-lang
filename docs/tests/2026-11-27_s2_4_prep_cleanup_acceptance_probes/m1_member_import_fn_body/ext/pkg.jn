@@ -1,0 +1,8 @@
+module ext
+
+pub fn mk_opt<T>(x: T) -> i64 {
+  if true {
+    val y: T? = null
+  }
+  return 0
+}

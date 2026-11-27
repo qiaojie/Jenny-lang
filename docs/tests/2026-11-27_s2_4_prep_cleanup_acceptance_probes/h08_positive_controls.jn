@@ -1,0 +1,19 @@
+// 留出探针 H08（正例对照）：合法实例化不得误报，期望 0 诊断
+struct S { id: i64 }
+trait Sh { fn area(self) -> i64 }
+struct N<T> { x: T? }
+enum E<T> { A(T?), B }
+type Opt<T> = T?
+fn g<T>(own x: T) -> i64 {
+  val y: T? = null
+  val z: Opt<T> = null
+  return 0
+}
+fn ok1(a: N<i64>, b: N<String>, c: N<handle(own) S>, d: N<heap dyn Sh>, e: E<heap S>) -> i64 { return 0 }
+fn ok2(own h: handle(own) S, own p: heap S) -> i64 {
+  val a: i64 = g(own 1)
+  val b: i64 = g<String>(own "x")
+  val c: i64 = g(own h)
+  val d: i64 = g(own p)
+  return a + b + c + d
+}

@@ -1,0 +1,10 @@
+// 留出探针 H04（本地·实例化点在非泛型函数的闭包体内）：闭包体内 g<handle S>() 期望 E0305
+struct S { id: i64 }
+fn g<T>() -> i64 {
+  val y: T? = null
+  return 0
+}
+fn f() -> i64 {
+  val c: fn() -> i64 = fn() -> i64 { return g<handle S>() }
+  return c()
+}

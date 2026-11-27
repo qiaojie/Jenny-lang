@@ -1,0 +1,10 @@
+// case: E0305-N33
+// spec: next/00 §1.7、§1.7.1 第 3 条（Wave 2 Q5 / 台账 D232）：vNext 下泛型结构体字段 T? 代入 gc(weak) S 报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+// vnext: true
+
+struct S { id: i64 }
+struct N<T> { x: T? }
+fn f(n: N<gc(weak) S>) -> i64 { return 0 }

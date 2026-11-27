@@ -1,0 +1,9 @@
+// case: E0340-N4
+// spec: next/01 §2.2、§4.1 第 4 条（台账 D127）：impl 泛型方法 c.tid<str>() 触发体内 typeid<T>() 视图拦截报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+struct C { k: i64 }
+impl C { fn tid<T>(self) -> u64 { return typeid<T>() } }
+fn f(c: C) -> u64 { return c.tid<str>() }

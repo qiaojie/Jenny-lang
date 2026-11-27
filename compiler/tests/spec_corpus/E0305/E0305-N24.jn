@@ -1,0 +1,12 @@
+// case: E0305-N24
+// spec: next/01 §3.1 第 4 条、§4.1 第 4 条（台账 D127 + D232）：实参推断触发函数体局部绑定 T? ← dyn Sh 报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+
+trait Sh { fn show(self) -> i64 }
+fn g<T>(x: T) -> i64 {
+  val y: T? = null
+  return 0
+}
+fn f(d: dyn Sh) -> i64 { return g(d) }

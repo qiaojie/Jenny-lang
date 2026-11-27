@@ -222,7 +222,12 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
       } else if (d.kind === "TraitDecl") {
         idx.traits.set(U(f, d.name), d);
       } else if (d.kind === "FnDecl") {
-        idx.fns.set(U(f, d.name), d);
+        // 配对 .jni 蓝图在 files 中位于 .jn 之后：不要用无函数体的蓝图桩覆盖已登记的 .jn 实现体（台账 D127）
+        const fnKey = U(f, d.name);
+        const prevFn = idx.fns.get(fnKey);
+        if (prevFn === undefined || d.body !== null || prevFn.body === null) {
+          idx.fns.set(fnKey, d);
+        }
       } else if (d.kind === "TypeAliasDecl") {
         idx.rawTypeAliases.set(U(f, d.name), d);
       } else if (d.kind === "ConstDecl") {
@@ -237,8 +242,12 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
           if (m.kind === "ConstDecl") {
             idx.constDecls.set(`${owner}.${m.name}`, m);
           } else if (m.kind === "FnDecl") {
-            idx.methods.set(`${owner}.${m.name}`, m);
-            idx.methodImpls.set(`${owner}.${m.name}`, d);
+            const mk = `${owner}.${m.name}`;
+            const prevM = idx.methods.get(mk);
+            if (prevM === undefined || m.body !== null || prevM.body === null) {
+              idx.methods.set(mk, m);
+              idx.methodImpls.set(mk, d);
+            }
             if (isDropHook(m, hostOfImpl(d))) idx.customDrops.add(owner);
           }
         }

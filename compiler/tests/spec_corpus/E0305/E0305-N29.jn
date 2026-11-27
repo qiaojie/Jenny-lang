@@ -1,0 +1,9 @@
+// case: E0305-N29
+// spec: next/00 §1.7.1 第 3 条（台账 D232）：泛型类型别名 type Opt<T> = T? 代入 dyn Sh 报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+
+trait Sh { fn show(self) -> i64 }
+type Opt<T> = T?
+fn f(x: Opt<dyn Sh>) -> i64 { return 0 }

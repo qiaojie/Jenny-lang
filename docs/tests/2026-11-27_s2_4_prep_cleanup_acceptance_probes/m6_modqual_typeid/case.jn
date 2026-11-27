@@ -1,0 +1,4 @@
+// 留出探针 M6（模块限定·E0340）：ext.tid<str>()，ext 体内 typeid<T>()，期望 E0340
+module case
+import ext
+fn bad() -> u64 { return ext.tid<str>() }

@@ -1,0 +1,6 @@
+module ext
+
+pub fn g<T>(x: T) -> i64 {
+  val y: T? = null
+  return 0
+}

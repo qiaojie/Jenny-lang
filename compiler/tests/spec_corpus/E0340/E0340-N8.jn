@@ -1,0 +1,8 @@
+// case: E0340-N8
+// spec: next/01 §2.2 第 1 条、next/08 E0340（第 0 步核对补充）：泛型体内 alignof<T>() 代入 void 报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+fn al<T>() -> usize { return alignof<T>() }
+fn main() -> usize { return al<void>() }

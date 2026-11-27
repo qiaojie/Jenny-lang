@@ -1,0 +1,7 @@
+// 留出探针 R02（D291·同一语句两个右值被调 + 嵌套作实参）：mk(1)() + mk(2)(); mk(3)()(作 mk 实参)，期望 pass、零泄漏
+fn mk(k: i64) -> heap fn() -> i64 { return new heap fn[copy k]() -> i64 { return k } }
+fn mk1(k: i64) -> heap fn(i64) -> i64 { return new heap fn[copy k](x: i64) -> i64 { return x + k } }
+fn f() -> i64 { return mk(1)() + mk(2)() }
+fn g() -> i64 { return mk1(mk(3)())(mk(4)()) }
+test "two temps" { assert(f() == 3) }
+test "nested temps" { assert(g() == 7) }

@@ -1,0 +1,4 @@
+// 留出探针 H11（自引用泛型结构体·反例）：struct L<T> { v: T?, next: heap? L<T> } 以 L<handle S> 实例化，期望 E0305 且不死循环
+struct S { id: i64 }
+struct L<T> { v: T?, next: heap? L<T> }
+fn f(l: L<handle S>) -> i64 { return 0 }

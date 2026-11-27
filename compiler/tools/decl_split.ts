@@ -422,7 +422,6 @@ export interface DeclCheckInputs {
   readonly importPathSegs: ReadonlySet<string>;
   readonly importCAliases: ReadonlySet<string>;
   readonly moduleGated: boolean;
-  readonly fnTypeidParams: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /** 效应账本：只经 effect(dc, …) 写入；每一项都受 probeGuard 监控 */

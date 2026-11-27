@@ -1259,7 +1259,6 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
             if (exp.traits.length > 0) tpBoundsMap.set(tp.name, exp.traits);
           }
           const tpCandSets = extractCandidateSets(dc, fnDecl.typeParams, undefined, false);
-          const tidParams = dc.in.fnTypeidParams.get(e.callee.name);
           for (const [i, a] of e.args.entries()) {
             const pt = fnDecl.params[i]?.type ?? null;
             if (pt?.kind === "TypeName" && pt.path.length === 1) {
@@ -1287,12 +1286,6 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
                       }
                     }
                   }
-                }
-              }
-              if (tidParams?.has(tpName)) {
-                const at = synth(dc, a.value, env);
-                if (at !== null && isViewType(dc.in.predIx, at) === "yes") {
-                    diag(dc, E0340, `泛型函数 \`${e.callee.name}\` 内含 \`typeid<${tpName}>()\`，禁止以视图类型 \`${showType(dc, at)}\` 实例化`, a.value.span);
                 }
               }
             }

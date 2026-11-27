@@ -1,0 +1,11 @@
+// 留出探针 H10（本地·泛型 impl 算符体，FC-8）：impl<T> W<T> 的 @operator("+") 体内 T?，W<handle S> 相加，期望 E0305
+struct S { id: i64 }
+struct W<T> { v: T, n: i64 }
+impl<T> W<T> {
+  @operator("+")
+  fn add(self, o: W<T>) -> i64 {
+    val y: T? = null
+    return self.n + o.n
+  }
+}
+fn f(a: W<handle S>, b: W<handle S>) -> i64 { return a + b }

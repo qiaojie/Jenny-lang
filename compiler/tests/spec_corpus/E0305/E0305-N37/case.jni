@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+pub struct S { pub id: i64 }
+pub fn mk_opt<T>(x: T) -> i64
+pub fn bad(h: handle S) -> i64
+```

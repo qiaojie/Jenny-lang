@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+pub trait Sh { fn area(self) -> i64 }
+pub struct N<T> { pub x: T? }
+pub fn bad() -> i64
+```

@@ -1,0 +1,13 @@
+// case: E0305-N30
+// spec: next/01 §4.1 第 4 条（台账 D127）：经另一泛型函数转手（outer<T> 调 inner<T>）触发体内 T? ← handle S 报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+fn inner<U>() -> i64 {
+  val y: U? = null
+  return 0
+}
+fn outer<T>() -> i64 { return inner<T>() }
+fn f() -> i64 { return outer<handle S>() }

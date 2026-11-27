@@ -1,0 +1,14 @@
+// 留出探针 H07（本地·泛型 trait impl 方法体）：impl<T> Tr for W<T> 方法体内 T? 以 handle S 接收者推断实例化，期望 E0305
+struct S { id: i64 }
+struct W<T> { v: T }
+trait Tr { fn m(self) -> i64 }
+impl<T> Tr for W<T> {
+  fn m(self) -> i64 {
+    val y: T? = null
+    return 0
+  }
+}
+fn f(h: handle S) -> i64 {
+  val w = W<handle S> { v: h }
+  return w.m()
+}

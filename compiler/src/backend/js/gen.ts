@@ -4130,7 +4130,7 @@ export class JsGen {
         return this.externResult(this.tmp(`rt.extern(${JSON.stringify(`${rawOwner}.${c.name}`)}, [${args.join(", ")}], ${st})`));
       }
     }
-    if (c.kind === "FieldExpr") {
+    if (c.kind === "FieldExpr" && this.fnCalleeType(c, e.inst?.call?.recvTy) === null) {
       // S2.3-2 Arena 胖指针闭集内建方法分派（get / get_opt / get_mut / set / len / at / eq / clone，单一真值源 sema/builtin_index.ts）
       const arenaRecvTy = this.resolveExprArenaTy(c.target);
       if (arenaRecvTy !== null && isArenaRef(arenaRecvTy) && isArenaBuiltinMethodName(arenaRecvTy, c.name, this.expandAliasFn)) {
@@ -4245,13 +4245,8 @@ export class JsGen {
         const scFull = dd !== null ? (scArg !== "" ? scArg : `, undefined`) : scArg;
         return this.wrapCallWithGuards(`rt.callBound(__td${recvTpIdx}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${scFull}${dd !== null ? `, ${dd}` : ""})`, guardVars, dynVar, st);
       }
-      // fn 类型字段（`w.hf(n)` 的 hf: fn(isize) -> i64）是字段中的函数值调用，不走方法分派（S2.1b-3 复验）
-      const recvDeclTy = this.tyOf(c.target) ?? e.inst?.call?.recvTy ?? null;
-      if (recvDeclTy !== null && this.memberTy(recvDeclTy, c.name)?.kind === "TypeFn") {
-        const fv = this.tmp(this.gp(c).code);
-        return this.wrapCallWithGuards(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`, guardVars, dynVar, st);
-      }
       // 台账 D119：句柄观测方法在接收者静态类型是 `handle T` / `handle(own) T` 时，把 `T` 的类型名带给 jrt 校验 type_id
+      const recvDeclTy = this.tyOf(c.target) ?? e.inst?.call?.recvTy ?? null;
       const hp = HANDLE_OBSERVERS.has(c.name) ? this.handlePointee(recvDeclTy) : null;
       if (hp !== null) return this.wrapCallWithGuards(`rt.callHandle(${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}, ${JSON.stringify(hp)})`, guardVars, dynVar, st);
       // R7-B2：静态可解析的泛型方法直接调 M_ 发射体（注解建字典）
@@ -4294,13 +4289,46 @@ export class JsGen {
       const args = e.args.map((a) => this.arg(a));
       return this.externResult(this.tmp(`rt.extern(${JSON.stringify(c.name)}, [${args.join(", ")}], ${st})`));
     }
-    // 经函数值调用：形参、闭包值、函数名之外的被调表达式
-    const fv = this.gp(c).code;
+    // 经函数值调用：形参、闭包值、结构体 fn/heap fn/gc fn 字段（D289）与右值被调表达式（D291）统一入口；
+    // 右值被调者经 gplace 进语句级临时槽（core/03 §3.4），语句出口 / unwind 时析构，左值/字段走 Loc 不重复析构
+    const fv = this.gplace(c);
+    if (this.externTmps.has(fv)) return this.extValueUse();
+    const fnTy = this.fnCalleeType(c, e.inst?.call?.recvTy);
     const fnGuardVars: string[] = [];
     const fnDynVar = e.args.some((a) => a.mode === "mut") ? `$cg${this.tmpN++}` : null;
     if (fnDynVar !== null) this.emit(`const ${fnDynVar} = [];`);
-    const args = e.args.map((a) => this.arg(a, fnGuardVars, fnDynVar));
+    const args = e.args.map((a, i) => this.tmp(this.argByParam(a, fnTy?.params[i] ?? null, fnGuardVars, fnDynVar)));
     return this.wrapCallWithGuards(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`, fnGuardVars, fnDynVar, st);
+  }
+
+  /** 台账 D289：单一入口识别被调表达式是否为函数类型值（含 fn / heap fn / gc fn / 别名 / 泛型字段 / 窄化可空字段） */
+  private fnCalleeType(c: Expr, recvFallback?: TypeExpr | null): Extract<TypeExpr, { kind: "TypeFn" }> | null {
+    const unwrapFn = (t0: TypeExpr | null | undefined): Extract<TypeExpr, { kind: "TypeFn" }> | null => {
+      if (t0 === null || t0 === undefined) return null;
+      let t = this.resolveType(t0) ?? t0;
+      if (t.kind === "TypeNullable") t = this.resolveType(t.inner) ?? t.inner;
+      if (t.kind === "TypeRef" && (t.ctor === "heap" || t.ctor === "gc")) {
+        t = this.resolveType(t.inner) ?? t.inner;
+      }
+      return t.kind === "TypeFn" ? t : null;
+    };
+    const direct = unwrapFn(this.tyOf(c));
+    if (direct !== null) return direct;
+    if (c.kind === "FieldExpr") {
+      const rt0 = this.tyOf(c.target) ?? recvFallback ?? null;
+      const rt = rt0 !== null ? (this.resolveType(rt0) ?? rt0) : null;
+      if (rt === null) return null;
+      // handle / gc(weak) 不自动解引用字段，其观测方法（如 .get()）须走句柄方法分派
+      if (rt.kind === "TypeRef" && (rt.ctor === "handle" || (rt.ctor === "gc" && rt.params.includes("weak")))) {
+        return null;
+      }
+      // arena 胖指针的闭集内建方法不与宿主字段混淆
+      if (isArenaRef(rt) && isArenaBuiltinMethodName(rt, c.name, this.expandAliasFn)) {
+        return null;
+      }
+      return unwrapFn(this.memberTy(rt, c.name));
+    }
+    return null;
   }
 
   /** 解析方法/关联函数第 i 个实参对应的形参声明类型（供 dyn 形参擦除；解析不出返回 null） */

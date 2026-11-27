@@ -1,0 +1,7 @@
+// 留出探针 R05（D289·handle 接收者直接取字段调用）：h: handle(own) Holder，h.f(4)；以检查器判定为准——检查器接受则 jrt 须能跑通
+struct Holder { f: heap fn(i64) -> i64 }
+fn run_h() -> i64 {
+  val h = new handle Holder { f: new heap fn(x: i64) -> i64 { return x + 1 } }
+  return h.f(4)
+}
+test "handle fn field" { assert(run_h() == 5) }

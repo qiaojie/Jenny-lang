@@ -1,0 +1,9 @@
+// case: E0340-N7
+// spec: next/01 §2.2 第 1 条、next/08 E0340（第 0 步核对补充）：泛型体内 sizeof<T>() 代入不定长裸 dyn Sh 报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+trait Sh { fn show(self) -> i64 }
+fn sz<T>() -> usize { return sizeof<T>() }
+fn main() -> usize { return sz<dyn Sh>() }

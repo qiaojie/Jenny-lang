@@ -1,0 +1,15 @@
+// case: E0335-N9
+// spec: next/01 §4.1 第 4 条、next/05 §5.3（台账 D127）：经另一泛型函数转手触发体内 new handle own x（TreeOnly）报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct G { g: borrow S }
+fn inner<U: Boxable>(own x: U) -> i64 {
+  val h: handle(own) U = new handle own x
+  return 0
+}
+fn outer<T: Boxable>(own x: T) -> i64 { return inner(own x) }
+@safe("test")
+fn f(own g: G) -> i64 { return outer(own g) }

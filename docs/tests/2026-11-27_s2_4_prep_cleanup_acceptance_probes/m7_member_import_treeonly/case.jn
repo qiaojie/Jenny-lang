@@ -1,0 +1,6 @@
+// 留出探针 M7（成员导入·E0335）：import ext.{H}，H<G>（G 含 borrow 为 TreeOnly），期望 E0335
+module case
+import ext.{H}
+struct S { id: i64 }
+struct G { g: borrow S }
+fn bad(x: H<G>) -> i64 { return 0 }

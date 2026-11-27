@@ -1,0 +1,8 @@
+// 留出探针 H12（多态递归·D302 已知漏报边界）：f<T> 体内调 f<W<T>>，不崩溃不死循环；W<T> 内 T? 在入口处代入 handle S 期望 E0305
+struct S { id: i64 }
+struct W<T> { v: T? }
+fn f<T>(n: i64) -> i64 {
+  if n == 0 { return 0 }
+  return f<W<T>>(n - 1)
+}
+fn g() -> i64 { return f<W<handle S>>(3) }

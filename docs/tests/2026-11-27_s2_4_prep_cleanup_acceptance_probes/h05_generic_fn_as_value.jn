@@ -1,0 +1,10 @@
+// 留出探针 H05（本地·泛型函数名作值，按期望 fn 类型绑定类型实参，next/01 §3.4）：val p: fn(handle S) -> i64 = g，体内 T?，期望 E0305
+struct S { id: i64 }
+fn g<T>(x: T) -> i64 {
+  val y: T? = null
+  return 0
+}
+fn f(h: handle S) -> i64 {
+  val p: fn(handle S) -> i64 = g
+  return p(h)
+}

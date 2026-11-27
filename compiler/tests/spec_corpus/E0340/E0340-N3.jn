@@ -1,0 +1,8 @@
+// case: E0340-N3
+// spec: next/01 §2.2、§4.1 第 4 条（台账 D127）：无实参显式类型实参 tid<str>() 触发泛型体内 typeid<T>() 视图拦截报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+fn tid<T>() -> u64 { return typeid<T>() }
+fn f() -> u64 { return tid<str>() }

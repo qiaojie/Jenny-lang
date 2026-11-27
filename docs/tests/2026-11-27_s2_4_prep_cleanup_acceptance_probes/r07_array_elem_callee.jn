@@ -1,0 +1,6 @@
+// 留出探针 R07（D291 回归·左值被调不移出）：数组元素闭包 arr[0](3) 连调两次，期望 pass、零 READ_MOVED、零双析构
+fn run() -> i64 {
+  val arr: [2]heap fn(i64) -> i64 = [new heap fn(x: i64) -> i64 { return x + 1 }, new heap fn(x: i64) -> i64 { return x * 2 }]
+  return arr[0](3) + arr[0](3) + arr[1](5)
+}
+test "array callee" { assert(run() == 18) }

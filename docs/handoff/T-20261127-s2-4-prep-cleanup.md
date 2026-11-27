@@ -83,3 +83,56 @@
 
 1. 全部改动提交到 `orch/T-20261127-s2-4-prep-cleanup`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261127-s2-4-prep-cleanup` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-27）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【登记口径不一致】用 node tools/ledger_seq.ts alloc 领号登记一条“规范与编译器 / 语料口径不一致”。内容：next/05 §5.3 非树宿主里的“句柄载荷（new handle T 的 T）”，现行编译器只拦构造点；具体类型位置 handle / handle(own) 装 TreeOnly（如 struct H2 { h: handle(own) G }、fn f(x: handle G)）零诊断，语料 E0106-N63、E0227-N35～N37 依赖这一点；本单按 P-33 与交接单对实例化后的 H<G>（r12）报 E0335，两边不一致。vNext 下具体结构体字段 ThreadLocal<handle S> 零诊断、本单实例化后报 E0713，同样不一致，一并写进这条。写明待用户裁定“类型位置还是只管构造点”；本单不改具体类型行为，写进“需留意事项（告知）”。
+- 【sizeof / alignof 判据收窄】POST_INST_EXPR_RULES 的 row_type_query 里，sizeof / alignof 分支的判据须逐字对齐 next/01 §2.2 第 1 条与 next/08 E0340 的封闭列表（void / never / 裸 dyn Trait / mut dyn Trait），不得用“evalLayout === null”作判据，以免扩大报错范围。另外，next/01 §4.1 第 4 条的两阶段名单只点名了 typeid；如果认为 sizeof / alignof 实例化后需要更宽的拦截，停下发 NEED_HUMAN。两类各补一个正例与一个反例探针。
+- 【深度上限要失败关闭】PostInstState 深度上限 16 与 visited 判重触顶时，不得静默当作通过；在设计卡写明触顶行为。补多态递归探针（如 fn f<T>(own x: T) 体内调 f<W<T>>）与自引用泛型结构体探针（struct List<T> { next: heap? List<T> }），实测不崩溃、不死循环。若确实会触顶，记进日志并登记台账作为已知漏报；不得自造新诊断码。
+- 【补跨模块格】FC-2 声称按 DeclKey 跨模块 / 配对 .jni 查表，但矩阵 A 没有对应格。补这几格：泛型结构体 / 泛型函数定义在另一模块（包目录），以及配对 .jni 声明，在导入模块里实例化，覆盖 T? ← handle S 与函数体局部绑定。并写明被调泛型函数只有 .jni、没有实现体时，函数体复查怎么处理：按已知缺口登记，不得默认宣称已覆盖。
+- 【补齐正交矩阵】按交接单 §2 第 3 项一格一个文件补齐：嵌套引用构造器 heap heap 这一行 × 函数体局部绑定 / new 结果 / 闭包体 / impl 方法体 / 泛型别名 / 经另一泛型函数转手；TreeOnly 进 handle × 闭包体 / impl 方法体 / 别名；arena 族与 gc(weak) 外层 ? × 函数体与别名；设计卡遍历清单列了但矩阵没有格的位置（CastExpr 的 as 目标、PatternVariant 类型路径、typeid 在闭包体内）。每格记“起点漏报 / 正确报错 / 误报”。
+- 【工具残留与守卫】compiler/tools/decl_split_manifest.ts（第 148、466 行）与 compiler/tools/decl_split.ts（第 425 行）还引用要删除的 nestedRefAfterSubst / fnTypeidParams，要纳入触点表并作统一处理（同步删除，或明确标注为历史 codemod 清单），保证 npm run typecheck 通过。新建的 post_inst.ts 读取类型形参约束必须经 expandTypeParamConstraints（E40 bound_entry_guard），不得有模块级可变状态（E37）。同步更新 context.ts 文件头的叶字段计数注释。
+- 【影响面口径】E0305 / E0340 的检查从 operators.ts instantiateSig、check.ts 移到结算阶段的唯一入口后，现有 E0305-N*、E0340-N* 语料的报错位置或顺序可能变化。要确认 regress --catalog 一致，impact_scan 出现位置变化的逐条说明。顺手修正设计卡两处笔误：“3 件 a8_body_*”实为 a8_body_only / a8_body_opt / a8_boxed；FC-9 写的 isFnFieldCallee 与 §0.3 写的 fnCalleeType 名字不一致。
+- 【D289 落点】fnCalleeType 分流必须放在 FieldExpr 分支里所有方法分派之前，包括 Arena 内建方法分派与 HANDLE_OBSERVERS 分支；否则要说明为什么不会撞上。补一个探针：结构体的 fn 类型字段与内建方法同名（如字段名 len / get），确认走字段闭包调用而不是方法分派。
+- 【fuzz 种子登记】手工新建本批次 docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json 时按 tools/orchestrator/store.ts 的登记表 schema 写，并对全局 docs/tests/fuzz_seeds.json 的 historical_used_seeds 与 allocations 去重。核对时 228163000 未被占用，可以使用。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行者 / 日期：** `agy-code`，2026-11-27
+- **实施提交：**
+  - 第一组（`D127` + `D232`）：`cb917c15`（`[agy-code] fix(compiler): D127 + D232 泛型实例化后复查收口为唯一入口（含函数体与外层 T?）`）
+  - 第二组（`D289` + `D291`）：`409e64c9`（`[agy-code] fix(compiler): D289 + D291 jrt 闭包字段调用分派与右值被调临时槽`）
+  - 文档 / 台账 / 批次种子与 Q1 选 A 清单更新：`13c9ee84` 及本分支最新提交
+- **主要产出与第 0 步核对补充落实：**
+  1. 新建唯一入口 `compiler/src/verify/decl_check/post_inst.ts`（三张只读规则表 `POST_INST_TYPE_RULES` / `POST_INST_EXPR_RULES` / `POST_INST_DECL_RULES`，S2.4 只需增行不改入口；零模块级状态过 E37；约束展开走 `expandTypeParamConstraints` 过 E40；`sizeof`/`alignof` 判据收窄至 `void`/`never`/裸 `dyn` 闭集；`POST_INST_MAX_DEPTH = 16` 失败关闭）；删除 `bounds.ts` 局部 `generics`、`operators.ts` / `type_utils.ts` `nestedRefAfterSubst`、`context.ts` / `check.ts` `fnTypeidParams` 与 `decl_split*` 残留；修复 `decl_index.ts` 配对 `.jni` 覆盖 `.jn` 函数体的问题；新增 39 条 `E0305`/`E0335`/`E0340`/`E0713` 语料（含配对 `.jni` 与跨模块包）。
+  2. `compiler/src/backend/js/gen.ts` 新增单一入口 `fnCalleeType` 置于 `FieldExpr` 方法分派最前方（Arena 内建与 `HANDLE_OBSERVERS` 之前），保护 `handle`/`gc(weak)` 与 `arena` 内建方法，删除旧 4248–4253 行分支并消除右值接收者双求值；函数值调用改用 `this.gplace(c)` + `argByParam` 接入语句级临时槽；`exec_tests.ts` 新增正交矩阵与多模块 `a.mk(k)()` 运行级回归（100/100 通过）。
+  3. 台账更新：`D127`/`D232`/`D289`/`D291` 总览改 `待验收` 并只追加状态轨迹；按第 0 步核对补充 #1/#3/#4 经 `ledger_seq.ts alloc` 领号登记 `D301`（规范与语料口径不一致）、`D302`（多态递归深度 16 已知漏报）、`D303`（仅 `.jni` 跨模块泛型函数体已知缺口）；新建本批次 `docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json` 登记首号 `228163000`（未改全局 `docs/tests/fuzz_seeds.json`）。
+- **验证实测：**
+  - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**41 / 41 全部通过**（E16 `2436/2436`、E19 `tsc 0 错误`、E20 `100 passed`、E23/E24 健全性缺陷 `0 / 0`、E26 四大真值源一致、E36 冲突 `0`、E37 `15/15`、E40 `0` 绕过；`--catalog` `309/309` 一致）；
+  - `fuzz --n 3000 --seed 228163000 --show 0`：变异体 `2052`，执行 `181832` 步，不可达变多 `0`，健全性缺陷 **`0（内存）/ 0（类型）`**；
+  - 撤回变异 4 刀（导出副本）：4/4 全部转红；
+  - `patch_census.py`：`R: 297 (-1)`、`W: 111 (+1/-1 = 0)`，其余指标全 0 变化；
+  - `impact_scan`（默认与 `--allow-vnext` 一致）：可比 `5732` 个，新增拒绝 `4`、新增接受 `0`、其他变化 `10`（`library/`、`benchmarks/`、`spec_corpus/` 均为 `0` 变化）；其中 5 个 `docs/tests/` 历史反例探针已按用户决策 Q1 选 A 补入 `impact-predict`，`node tools/preflight.ts --task T-20261127-s2-4-prep-cleanup --base origin/develop` 全部 8 项通过（退出码 `0`），详见[任务日志](../log/tasks/T-20261127-s2-4-prep-cleanup.md)。
+
+---
+
+## 人工决策记录（Q1：完成 D127+D232 与 D289+D291 两组根本修复、39 条规范语料、运行级回归、台账 D301-D303 ）
+
+- **选择：** A（A（推荐）：接受这 5 处 docs/tests/ 历史反例探针变化，授权更新 impact-predict 清单后重跑 preflight 进入独立验收）；动作：resume（→ IMPLEMENTING）
+- **拍板人与时间：** human，2026-11-27 12:16:35 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/decisions/T-20261127-s2-4-prep-cleanup_Q1.md`
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-11-27；验收对象 `4306b5eb`，基线 merge-base `ec2eff7e`
+- **报告：** [`2026-11-27_s2_4_prep_cleanup_acceptance.md`](../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md)；留出探针 [`2026-11-27_s2_4_prep_cleanup_acceptance_probes/`](../tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/)
+- **要点：**
+  1. 门禁按主控实测：regress 41/41、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `228163001` 健全性缺陷 0/0；`patch_census` `R -1`、`W` 净 0。
+  2. 修法性质：`D127` + `D232`、`D289`、`D291` 三项都判为**根本**。
+  3. 留出探针：第一组 22 条（本地 / 成员导入 / 模块限定 / 同名异源 / 配对 `.jni`+`.jn`）、第二组运行级 9 条，结果全部符合期望；撤回变异 6 刀（实施方 4 刀加验收线 2 刀）都转红。
+  4. 台账：`D127` / `D232` / `D289` / `D291` 追加“已验收（根本）”，总览状态改为“已验收”；本轮没有新登台账。
+- **告知：** `D299`（🔴 基线既有，可空函数值没判空就调用）建议高优排单；`decl_index` 方法表守卫目前没有语料锁住，原因是锁它的探针 P3 被既有缺陷 `D290` 崩溃挡住，`D290` 关闭时请把 P3 转成语料；H12 这类情形同一违例会报两条 `E0305`（小毛病）。
