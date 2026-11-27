@@ -1,0 +1,26 @@
+PASS	B01_baseline	exit=0(want 0)	predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)
+PASS	B02_vectors_missing	exit=1(want 1)	FC-1
+PASS	B03_vectors_badjson	exit=1(want 1)	FC-1
+PASS	B04_schema2	exit=1(want 1)	FC-1
+PASS	B05_empty_matrix	exit=1(want 1)	FC-2
+PASS	B06_dup_id_cross_section	exit=1(want 1)	FC-2
+PASS	B07_missing_slot	exit=1(want 1)	FC-3
+PASS	B08_slot_renamed_same_count	exit=1(want 1)	FC-3
+PASS	B09_bad_tristate	exit=1(want 1)	FC-3
+PASS	B10_bad_phase	exit=1(want 1)	FC-4
+PASS	B11_bad_diag_format	exit=1(want 1)	FC-4
+PASS	B12_parse_error_case	exit=1(want 1)	FC-6
+PASS	B13_bad_typeparams	exit=1(want 1)	FC-6
+PASS	B14_dangling_gap	exit=1(want 1)	FC-7
+PASS	B15_dup_gap	exit=1(want 1)	FC-7
+PASS	B16_owner_format	exit=1(want 1)	FC-8
+PASS	B17_owner_missing_ledger	exit=1(want 1)	FC-8
+PASS	B18_direction_owner_cross	exit=1(want 1)	FC-8
+PASS	B19_observed_sentinel	exit=1(want 1)	FC-9
+PASS	B20_observed_missing	exit=1(want 1)	FC-9
+PASS	B21_reason_blank	exit=1(want 1)	FC-8
+PASS	B22_pred_gap_expired	exit=1(want 1)	FC-9
+PASS	B23_matrix_fake_formal_gap	exit=1(want 1)	FC-9
+PASS	B24_vectors_no_value	exit=2(want 2)	用法
+PASS	B25_unknown_flag	exit=2(want 2)	未知参数
+PASS	B26_run_from_repo_root	predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)

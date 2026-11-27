@@ -22,3 +22,4 @@
 - **修法 / 关闭条件**：`D126` ① 规范回填并 `spec-sync` 之后，同批改 `formal/JennyCore/Predicates.lean`（将上述 8 格由 `E0304` 同步改为 `E0203`）、重新导出 `formal/vectors/f1_predicates.json`，并删掉 `compiler/tools/formal_diff.gaps.json` 中对应的 8 条 `FM01` 豁免。
 - **状态轨迹**：
   - 开放（2026-11-28，`T-20261127-formal-a1-f1-oracle` 新建；等待 `D126` ① 规范回填后同批同步清零）
+  - → 验收补记（2026-11-28，`claude-acceptance`，报告 2026-11-27_formal_a1_f1_oracle_acceptance.md）：`formal_diff.gaps.json` 实际挂 **10 格** `FM01` 豁免（上文“8 格”漏了 `handle(own)? × {dyn P, fn}` 两格，`--no-formal-lags` 实测列出 10 条）；关闭时按 10 格同步清零。仍开放
