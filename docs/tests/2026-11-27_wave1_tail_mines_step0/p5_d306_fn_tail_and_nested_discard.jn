@@ -1,0 +1,22 @@
+// Step 0 探针 P5（D306 丢弃位函数体尾与嵌套丢弃实测）：
+// 基线 origin/develop (cafdf7d6)：void 函数体尾 if/catch 与外壳臂尾嵌套 if/catch 均因 where !== "表达式语句" 误报 E0345。
+error E { Boom }
+fn fi() -> i64 { return 1 }
+fn fb() -> bool { return true }
+fn fallible() -> i64 ! E { return 1 }
+
+fn fn_tail_if(c: bool) -> void {
+    if c { fi() } else { fb() }
+}
+
+fn fn_tail_catch() -> void {
+    fallible() catch _ { fb() }
+}
+
+fn nested_discard(c: bool, d: bool) -> void {
+    if c {
+        if d { fi() } else { fb() }
+    } else {
+        fallible() catch _ { fb() }
+    }
+}

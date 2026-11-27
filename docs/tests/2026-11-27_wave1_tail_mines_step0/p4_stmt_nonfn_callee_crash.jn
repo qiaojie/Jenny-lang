@@ -1,0 +1,6 @@
+// Step 0 探针 P4（D299/D305 同触点连带发现）：语句位调用非函数字段 h.x(4) 与非函数下标 a[0](4)。
+// 基线 origin/develop (cafdf7d6)：jenny check 抛 TyCoverageError 内部崩溃（CallExpr 未定型且未报诊断）；
+// 统一函数值调用检查入口后自然在 checkRulesAt 报 E0345，消除崩溃。
+struct H { x: i64 }
+fn f1(h: H) -> void { h.x(4) }
+fn f2(a: [1]i64) -> void { a[0](4) }
