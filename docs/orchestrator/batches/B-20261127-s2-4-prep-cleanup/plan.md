@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
+| T-20261127-s2-4-prep-cleanup | S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261127-s2-4-prep-cleanup | [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [流水](runs/T-20261127-s2-4-prep-cleanup.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -104,6 +104,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（41/41），已推送工作分支 orch/T-20261127-s2-4-prep-cleanup。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m10s
 - **相关产出**：提交 `9272f5c1`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-11-27 12:50:23 +09:00）
+
+- **做了什么**：这一单修了两件事。第一件，泛型代码里一些写法本该报错，以前只在函数签名和字段上查，函数体里不查，现在函数体里也查了，所有检查都收进一个入口。第二件，结构体字段里存的闭包以前一调用就崩，函数直接返回的闭包调用后会泄漏内存，这两个问题都修好了。我另外写了 31 个测试：改动前它们全部漏报、泄漏或崩溃，改动后全部正确，合法写法也没有被误拦，所以判定通过。另外提醒两点：一是实施方登记的 D299（可空的闭包没判空就能直接调用，运行时会出错）是改动前就有的严重问题，建议尽快单独排一单；二是有一处小防护目前没有测试锁住，因为能锁它的那条测试被已知的崩溃问题 D290 挡住了，等 D290 修好后要补上。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 10m36s · 测试耗时 13m41s · Token 6.49M（in 94 / out 46.1k / think 10.4k / cache 6.25M） · $3.75 · 50 轮
+- **相关产出**：提交 `2f56a189` · [docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance.md](../../../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md) · [docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/h01_enum_payload_opt_handle.jn](../../../tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/h01_enum_payload_opt_handle.jn)（共 60 个探针文件） · [docs/handoff/T-20261127-s2-4-prep-cleanup.md](../../../handoff/T-20261127-s2-4-prep-cleanup.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,16 +117,22 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-s2-4-prep-cleanup · S2.4 前编译器清障：D127 + D232 泛型实例化后复查（含函数体，唯一入口）、D289 + D291 jrt 闭包调用代码生成
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h9m（Agent 1h3m + 测试 6m10s）
-- **累计 Token 与费用**：agy 1.17M · claude 4.41M ($2.63)
+- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261127-s2-4-prep-cleanup` 已推送，待合入 develop。
+- **总耗时拆解**：总 1h34m（Agent 1h14m + 测试 19m50s）
+- **累计 Token 与费用**：agy 1.17M · claude 10.90M ($6.38)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-s2-4-prep-cleanup.md) · [交接单](../../../handoff/T-20261127-s2-4-prep-cleanup.md) · [详细流水](runs/T-20261127-s2-4-prep-cleanup.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - 按第 0 步核对补充 #1/#3/#4 经 ledger_seq.ts alloc 新登记台账：D301（规范与编译器/语料口径不一致：具体非泛型 handle(own) TreeOnly / ThreadLocal<DomainBound> 零诊断 vs 泛型实例化后报 E0335/E0713，待用户裁定）、D302（多态递归深度上限 POST_INST_MAX_DEPTH=16 截断已知漏报）、D303（外部依赖仅提供 .jni 无 .jn 实现体时无法复查泛型函数体，已知缺口）。
   - 第 0 步已登记的两项基线独立缺陷保持开放：D299（🔴 Major，call_sig.ts fnTypeOfBinding 无条件剥离 TypeNullable 致未窄化可空函数调用运行期 illtyped，建议高优单开清障单）与 D300（🟡 Minor，member_access.ts 元组分量闭包调用 t.p0(...) 误报 E0339）。
   - D289 改造将函数类型字段分派前移至 FieldExpr 最前方（Arena 内建与 HANDLE_OBSERVERS 之前）并删除旧 4248-4253 分支，同源消除了右值结构体栈 fn 字段 mk_stack_holder(mut cnt).f(5) 的双求值缺陷，同时显式保护 handle/gc(weak) 与 arena 内建方法不被宿主同名字段劫持。
   - 本单不改规范，仅更新编译器 codes.ts FIX[E0305] 文案；next/08 中 E0305 对 handle?/dyn? 的说明文字留待后续文档单（如 S2.4-0）同步回填。
   - 按用户决策 Q1 选 A 已将 5 处 docs/tests/ 历史反例探针变化（h13b_shadow_generic_renamed.jn、h13a_shadow_generic_named_document.jn、a8_local.jn、h28.jn、p02_boxed_body_leak.jn，均属 D127 漏报收口）纳入 impact-predict 清单，preflight 预测比对 0 处预测外通过。
+  - 实施方登记的 D299（🔴 Major，基线既有：可空函数值没判空就调用，check 放行，jrt 遇到 null 报 illtyped）验收线已在基线复现，根因独立，建议高优排单；D300（元组分量闭包调用被误拒 E0339）同属基线既有。
+  - 已知边界已登记、本单不宣称覆盖：D301（具体类型位置与泛型实例化后对 TreeOnly/DomainBound 口径不一致，待用户裁定）、D302（多态递归超 16 层截断，只记账不出诊断）、D303（外部包只有 .jni 时复查不到泛型函数体）。
+  - 覆盖面提醒：decl_index.ts 方法表那一半“不以蓝图桩覆盖 .jn 实现体”的守卫目前没有语料锁住；锁它的留出探针 P3 被既有缺陷 D290（TyCoverageError 崩溃）挡住，D290 关闭时请把 P3 转成语料。
+  - 小毛病：显式类型实参本身是泛型实例、函数体又递归到同一违例时（探针 H12），同一违例会在类型实参位和调用点各报一条 E0305，码正确但重复。
+  - 规范文字滞后：编译器 FIX[E0305] 文案已覆盖“外层 ? 撞上禁止外层可空的类型”，next/08 的 E0305 说明还没同步，留给后续文档单。
+  - 本轮验收线没有新登台账；D127/D232/D289/D291 已追加“已验收（根本）”，总览状态改为“已验收”。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单完成标准 #3 与提示词 4b 要求从本批次 docs/orchestrator/batches/B-20261127-s2-4-prep-cleanup/fuzz_seeds.json 取未用种子，但该批次目录派发时未预建该文件；已核对 tools/orchestrator/store.ts 的 batchSeedRange 确定本批次号段为 [228163000, 228164000)，并规划在 IMPLEMENTING 阶段按同 schema 初始化该批次表登记首号 228163000，不改全局 fuzz_seeds.json。
 <!-- ORCH:END:human_summary -->
