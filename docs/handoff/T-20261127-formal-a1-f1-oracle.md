@@ -88,3 +88,11 @@
 
 1. 补全任务日志 `docs/log/tasks/T-20261127-formal-a1-f1-oracle.md`（含设计卡 `FC` 行号对账、3 刀变异实测、`impact-predict`、“需留意事项”与“流程摩擦”），在本交接单末尾追加 `## 完成情况汇总`（状态写 `🔎 自检通过，待独立验收`），连同代码提交到工作分支（带 `[agy-code]` 前缀与 `Agent:`、`Task:` 尾标；编排模式下不要手动 `git push`）。
 2. 编排模式下输出合法 `AgentReceipt` JSON 回执；手动模式下告知用户结果并移交 `claude-acceptance` 独立验收。
+
+---
+
+## 人工决策记录（Q1：第 0 步设计卡结构基本合格：触点齐全，没有平行状态表，FC-1～FC-12 失败关闭清单完整，impact-predi）
+
+- **选择：** A（定为 E0327（推荐）：源码具体 arena ViewS / arena(mut) ViewS / arena (i64, str) 报 E0327；泛型别名代入（AliasArena1<ViewS>）保持编译器现状 E0305。Predicates.lean 按 F1-B5 修正，新登记一条 G-xx，把 next/00 §1.7.1 第 175 行与第 186 行的措辞留给后续规范同步单修订，带 step0_notes 进入编码。）；动作：resume（→ IMPLEMENTING）
+- **拍板人与时间：** human，2026-11-28 01:11:39 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261127-formal-a1-f1-oracle/decisions/T-20261127-formal-a1-f1-oracle_Q1.md`
