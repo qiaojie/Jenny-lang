@@ -161,6 +161,17 @@
 
 ---
 
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** claude-acceptance，2026-11-27；验收对象 `c3989f57`；报告 [`2026-11-27_wave1_tail_mines_acceptance.md`](../tests/2026-11-27_wave1_tail_mines_acceptance.md)，留出探针 [`2026-11-27_wave1_tail_mines_acceptance_probes/`](../tests/2026-11-27_wave1_tail_mines_acceptance_probes/)。
+- **门禁（主控实测）：** `regress --full --with-cli` 41 / 41，`--catalog` 一致，`patch_census` `S +2` / `R -2`，`impact_scan` 预测外 0，fuzz 种子 `719674001` 健全性缺陷 0 / 0。
+- **合格：** `D305` + `D299`（唯一入口 `resolveCalleeFnValue`）、`D306`（`discarded` 标志下传）五维探针与撤回变异全部符合，修法为根本解决；`D304` 运行期 `Runtime.copy` 候选 (a) 消除全族 `DOUBLE_DROP`。
+- **退回原因（本单引入的健全性缺陷 1 个）：** `ownership_checker` 在守卫宿主 `var` 重赋值时清掉域锁，而覆写守卫根时又不检查派生绑定是否存活；经函数调用派生的副本（`val v = id(out)`）存活时 `out = …; drop a` 被放行，`jrt` 报 `[UAF]`（探针 `b09`、`b11`；基线报 `E0202`）。同根还导致 `b01` / `b05` 覆写守卫根后 KR 与读侧表提前注销。另：声称补齐的 `branch` / `coalesce` 域锁传播实测未生效（`a08`、`a12`）。
+- **必改：** 见报告 §6（接上 `bind:` 令牌的根覆写冻结报 `E0202`，不得只靠“重赋值不清锁”收口；补 `b09` / `b05` 反例、`a06` 正例与撤回变异；处理 `a08` / `a12`）。
+
+---
+
 ## 完成情况汇总（返工）
 
 - **完成状态：** 🔎 自检通过，待独立验收
@@ -175,14 +186,3 @@
   - 撤回变异：返工新增 `M1c`（撤回 `frozenHit` `bind:` 分支，`E0202-N105`/`N106` 归零且 `N105` 跑出 `[UAF]`）与 `M1d`（撤回 `branch`/`??` 域锁，`E0202-N107`/`N108` 归零）均转红；
   - 台账 `docs/ledger/compiler.md` `D304` 状态轨迹末尾已追加返工修复记录。
 - **详细记录：** 见任务日志 [`docs/log/tasks/T-20261127-wave1-tail-mines.md`](../log/tasks/T-20261127-wave1-tail-mines.md)。
-
----
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收线 / 日期：** claude-acceptance，2026-11-27；验收对象 `c3989f57`；报告 [`2026-11-27_wave1_tail_mines_acceptance.md`](../tests/2026-11-27_wave1_tail_mines_acceptance.md)，留出探针 [`2026-11-27_wave1_tail_mines_acceptance_probes/`](../tests/2026-11-27_wave1_tail_mines_acceptance_probes/)。
-- **门禁（主控实测）：** `regress --full --with-cli` 41 / 41，`--catalog` 一致，`patch_census` `S +2` / `R -2`，`impact_scan` 预测外 0，fuzz 种子 `719674001` 健全性缺陷 0 / 0。
-- **合格：** `D305` + `D299`（唯一入口 `resolveCalleeFnValue`）、`D306`（`discarded` 标志下传）五维探针与撤回变异全部符合，修法为根本解决；`D304` 运行期 `Runtime.copy` 候选 (a) 消除全族 `DOUBLE_DROP`。
-- **退回原因（本单引入的健全性缺陷 1 个）：** `ownership_checker` 在守卫宿主 `var` 重赋值时清掉域锁，而覆写守卫根时又不检查派生绑定是否存活；经函数调用派生的副本（`val v = id(out)`）存活时 `out = …; drop a` 被放行，`jrt` 报 `[UAF]`（探针 `b09`、`b11`；基线报 `E0202`）。同根还导致 `b01` / `b05` 覆写守卫根后 KR 与读侧表提前注销。另：声称补齐的 `branch` / `coalesce` 域锁传播实测未生效（`a08`、`a12`）。
-- **必改：** 见报告 §6（接上 `bind:` 令牌的根覆写冻结报 `E0202`，不得只靠“重赋值不清锁”收口；补 `b09` / `b05` 反例、`a06` 正例与撤回变异；处理 `a08` / `a12`）。
