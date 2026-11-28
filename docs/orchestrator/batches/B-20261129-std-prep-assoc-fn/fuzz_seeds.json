@@ -17,6 +17,12 @@
       "task_id": "T-20261129-std-prep-assoc-fn",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-28T19:21:07.275Z"
+    },
+    {
+      "seed": 825644002,
+      "task_id": "T-20261129-std-prep-assoc-fn",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T19:57:15.243Z"
     }
   ]
 }
