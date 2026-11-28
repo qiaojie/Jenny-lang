@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
+| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -66,7 +66,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：编码与自检（2026-11-28 19:38:22 +09:00）
+
+- **做了什么**：按用户拍板的 D298 方案 ①，已在 next/01 §3.3 与 next/08 补齐类型集候选同名方法与关联函数签名须逐位一致的规范条款及一正一反完整示例，未改动编译器代码。同时增补了 9 条独立语料覆盖字面量实参、self 模态、形参三态、错误通道、具体实参、关联函数、泛型形参及正例运行断言，全量回归 42/42、影响面两遍 6394/6394 零变化、预检全过。核对过程中发现两点后续需关注的事并已领号登记：类型集字段访问与类型一致规则尚未写入规范（G-46），以及编译器对类型集上用户 impl 关联函数的调用尚未接入（D318）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m55s · 测试耗时 0s · Token 348.3k（in 297.4k / out 50.9k / think 19.9k / cache 8.66M） · 1 轮
+- **相关产出**：提交 `6a9a7779` · [docs/log/tasks/T-20261128-d298-typeset-sig-spec.md](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +78,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d298-typeset-sig-spec · 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 16m55s（Agent 16m55s + 测试 0s）
+- **累计 Token 与费用**：agy 348.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [详细流水](runs/T-20261128-d298-typeset-sig-spec.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - 新登记规范缺口 G-46：核对确认现行规范仅在 surface/02 §1.1 FV-6 提及类型集字段可见性（E0519），next/01 §3.3 未明文规定类型集字段访问存在性（E0339）与跨候选字段类型一致（E0345），按交接单 §3 只登记不补写。
+  - 新登记基线既有缺陷 D318：实测确认 call_sig.ts 的 typeSetAssocFuncSig 仅查内建关联函数，未接入用户 impl 关联函数，致值位调用 T.mk(...) 无论签名是否一致均报 E0348、语句位触发 TyCoverageError 崩溃；本单不改编译器，§4 关联函数正反例经内建 T.from_le_bytes 锁定。
 <!-- ORCH:END:human_summary -->

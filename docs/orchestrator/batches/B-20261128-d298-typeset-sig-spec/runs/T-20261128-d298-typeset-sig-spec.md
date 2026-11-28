@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-d298-typeset-sig-spec.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-d298-typeset-sig-spec
-- 工作分支：orch/T-20261128-d298-typeset-sig-spec；最新提交：cdf38623
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：0s
+- 工作分支：orch/T-20261128-d298-typeset-sig-spec；最新提交：71bfb5b2
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 16m55s（Agent 16m55s + 测试 0s）；消耗：agy 348.3k
 
 ## 状态迁移
 
@@ -14,7 +14,13 @@
 | 2026-11-28 19:21:22 +09:00 | — | PENDING | 从 plan.md 执行状态重建：待开工（开工前由脚本+异常智能体检核对） |
 | 2026-11-28 19:21:24 +09:00 | PENDING | PREPARE | 依赖已进入 origin/develop，交接单就位 |
 | 2026-11-28 19:21:25 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261128-d298-typeset-sig-spec 与独立 worktree，本单不需要第 0 步 |
+| 2026-11-28 19:38:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6a9a7779 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 新登记规范缺口 G-46：核对确认现行规范仅在 surface/02 §1.1 FV-6 提及类型集字段可见性（E0519），next/01 §3.3 未明文规定类型集字段访问存在性（E0339）与跨候选字段类型一致（E0345），按交接单 §3 只登记不补写。
+- 新登记基线既有缺陷 D318：实测确认 call_sig.ts 的 typeSetAssocFuncSig 仅查内建关联函数，未接入用户 impl 关联函数，致值位调用 T.mk(...) 无论签名是否一致均报 E0348、语句位触发 TyCoverageError 崩溃；本单不改编译器，§4 关联函数正反例经内建 T.from_le_bytes 锁定。
