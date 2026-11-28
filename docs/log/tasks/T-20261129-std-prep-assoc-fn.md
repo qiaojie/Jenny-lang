@@ -3,7 +3,8 @@
 - **任务**：无 `self` 关联函数调用的定型与实例化注解——`D290` + `D320`（`D318` 第 0 步定是否并入）
 - **批次 / 分支**：`B-20261129-std-prep-assoc-fn` / `orch/T-20261129-std-prep-assoc-fn`
 - **基线 `HEAD`**：`1e2af0e9`（对照基准 `origin/develop` @ `395aa38a`）
-- **执行方**：`agy-code`（实施线；当前阶段：`STEP0_IMPL` 第 0 步设计卡）
+- **执行方**：`agy-code`（实施线；当前状态：🔎 自检通过，待独立验收）
+- **实施提交**：`5044797a`（`feat(compiler)`）
 - **交接单**：[`T-20261129-std-prep-assoc-fn.md`](../../handoff/T-20261129-std-prep-assoc-fn.md)
 - **关联台账**：[`D290`](../../ledger/compiler.md#d290)、[`D320`](../../ledger/compiler.md#d320)、[`D318`](../../ledger/compiler.md#d318)（第 0 步定不同根，不并入）
 
@@ -200,8 +201,80 @@
 
 - 导出副本原型全仓 `impact_scan` 实测确认，修复 `D290` + `D320` 后，历史留出探针 [`docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn`](../../tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn)（原注“留作 `D290` 关闭后的回归件”）不再触发 `TyCoverageError` 崩溃，转为正确检出 `E0305_NESTED_REF_CTOR_IN_INSTANTIATION`，已列入 `impact-predict.expected_other_change`。
 - 配对模块下“无期望类型推不出 `T` 的 `val b = Boxy.new()`”在基线因撞上配对双实体缺陷而报 `E0311 + E0348`（级联），修复后与单文件 `.jn`、跨模块及 `jenny_test` 统一对齐为 `E0311 + E0345`（非崩溃、非放行，属同一根因自然收敛）。
-- `D318` 已确认与 `D290`/`D320` 不同根（单文件 `typeSetAssocFuncSig` 缺用户 `impl` 提供者分支），按交接单 §1 第 2 条不并入本单，台账 `D318` 保持开放待后续排期。
+- `D318` 已确认与 `D290`/`D320` 不同根（单文件 `typeSetAssocFuncSig` 缺用户 `impl` 提供者分支），按交接单 §1 第 2 条与第 0 步核对答复不并入本单，台账 `D318` 保持开放待后续排期。
+- 按第 0 步核对补充落实两项结构收敛：① 复用既有唯一键函数 `surface_ast.implEntityKey`（`impl_pat.ts` 未改，未新建第二份键函数）；② 抽取 `decl_index.ts:findImplEntityForMethod` 供 `post_inst.ts` 与同源触点 `gc_cycle_graph.ts` 共用（避免 `.jni` 在前时 GC 强环闭包静默漏报）。
 
 ## 流程摩擦
 
-无。
+- `compiler/tools/docs_audit.ts` / 交接单自动追加 `step0_notes` 要求零失效链接且交接单前文不改写，但 `80d8d60b` 追加的第 0 步核对补充原文含未加反引号的 Jenny 切片类型 `[](u8?)`，被 `docs_audit.ts` 误匹配为 Markdown 失效链接 `u8?` 致退出码 1；处理方式为仅给该处类型记号补反引号（不改原文一字语义）后 `docs_audit.ts` 恢复 0 失效链接通过。
+
+---
+
+## 2. 实施与提交态自检（`IMPLEMENTING`）
+
+### 2.1 G2 先写用例跑红（基线 `e250a254` 实测）
+
+在改动任何编译器源码前，先落盘全部 14 条独立单分支语料、`exec_tests.ts` #124 与 `gc_policy_tests.ts` `GC-P11`，实测跑红：
+- `spec_corpus --strict --only <14 条新语料>`：**8 / 14 红**（6 条单文件/跨模块/守卫对照绿；8 条配对用例全红——`E0345-P109`/`P110`/`P114`/`P115`/`P116` 抛 `TyCoverageError`，`E0345-P111` 误报 `E0348`，`E0345-N425` 误报 `E0311, E0348` 缺 `E0345`，`E0518-P2` 误报 `E0518`）；
+- `gc_policy_tests.ts`：**`GC-P11` 红**（`.jni` 在前时 `post_inst` 漏报 `E0305`，实得 `[]`）；
+- `exec_tests.ts`：**#124 红**（`E0345-P109/case.jn` 在内置 `checkFile` 抛 `TyCoverageError`）。
+
+### 2.2 实施改动与第 0 步核对补充落实（提交 `5044797a`）
+
+| 文件 | 改动内容 | 修法性质 |
+| :--- | :--- | :--- |
+| [`compiler/src/verify/decl_check/decl_index.ts`](../../../compiler/src/verify/decl_check/decl_index.ts#L371-L452) | `buildIndex` 直接复用 [`surface_ast.ts:58`](../../../compiler/src/frontend/surface_ast.ts#L58) 唯一键函数 `implEntityKey`（`impl_pat.ts` 未改），按 `(modKey, implEntityKey)` 收集 `.jn` 实现体 `jnImplKeys` / `jnImplFns` 与 `.jni` 蓝图桩 `bpStubFns`；跳过已有 `.jn` 实现体的 `.jni` 无体桩与重复 `viaDefault` 织入；`opOfProv` 在 `.jn` 省略 `@operator` 时沿用配对 `.jni` 桩上的 `@operator`（U1）；`ConstDecl` 与 `AssocTypeBinding` 维持既有逻辑 | **根本解决**（规则唯一生产者处收敛，零平行表、零特判、零临时措施） |
+| [`compiler/src/verify/decl_check/decl_index.ts`](../../../compiler/src/verify/decl_check/decl_index.ts#L692-L707) | 新增并导出单源函数 `findImplEntityForMethod(idx, implId, methodName)`：按 `implId` 与成员名检索 `idx.implEntities`，优先返回 `fn.body !== null` 的实现实体，无有体实体时回退任意匹配实体 | **根本解决**（消除 `post_inst` / `gc_cycle_graph` 两处重复查找与 `.jni` 在前静默漏检） |
+| [`compiler/src/verify/decl_check/post_inst.ts`](../../../compiler/src/verify/decl_check/post_inst.ts#L596-L598) | `resolveCallTargetForInst` 改调 `findImplEntityForMethod(dc.in.idx, note.implId, c.name)` | **根本解决**（共用唯一入口） |
+| [`compiler/src/verify/gc/gc_cycle_graph.ts`](../../../compiler/src/verify/gc/gc_cycle_graph.ts#L700-L702) | 泛型调用体展开改调 `findImplEntityForMethod(idx, note.implId, c.name)`（落实第 0 步核对补充 #2） | **根本解决**（共用唯一入口，消除 `.jni` 在前失败开放） |
+
+### 2.3 必做失败关闭防线逐号落点（提交 `5044797a`）
+
+| 编号 | 落点（`文件:行号`） | 核对结果 |
+| :--- | :--- | :--- |
+| **FC-1** | `decl_index.ts:375-395, 410-418`（`isJniEnt` + `pairKeyOf` + `m.body === null && jnImplFns.has(...)`） | 已落实；同 `.jn` 重复 `impl`（`E0317-N28`）与跨模块重叠（`E0317-N29`）仍报 `E0317` |
+| **FC-2** | `decl_index.ts:376` 复用 `surface_ast.ts:58-98` `implEntityKey`（含位置归一 `?0, ?1, ...` 与 `D94` `?(inner)` 前缀包裹） | 已落实；`E0345-P114` 改名 `T -> U` 通过且 `b1/a/m.jn`（`([]u8)?` vs `[](u8?)`）零变化 |
+| **FC-3** | `decl_index.ts:398-405`（`opOfProv` 沿用 `bpStubFns` `@operator`）、`decl_index.ts:434-445`（保留 `ConstDecl` 与 `AssocTypeBinding` 原登记） | 已落实；`E0345-P115`（`const` + U1 `@operator("==")`）通过，`E0114-N35` 零漂移（`E0114, E0345`） |
+| **FC-4** | `decl_index.ts:410-452` 唯一生产 → `call_sig.ts:598-731` / `synth.ts:945` / `gen.ts` 零特判消费 | 已落实；`gen.ts` 零改动，全矩阵 `E0345-P108`～`P116`、`E0518-P2` 及 `exec_tests` #124 全通 |
+| **FC-5** | `decl_index.ts:418` + `call_sig.ts:602-728` + `decl_rules.ts:863-883` | 已落实；`E0518-P2` 唯一选定通过，`E0345-N424`/`N425` 统一报 `E0311, E0345` |
+| **FC-6** | `decl_index.ts:692-707` `findImplEntityForMethod` → `post_inst.ts:596` 与 `gc_cycle_graph.ts:700` | 已落实；`GC-P11` 锁 `.jni` 在前时 `E0305` 与 `W0308` 双检出 |
+| **FC-7** | `decl_index.ts:421`（`!(isBp && jnImplKeys.has(pk))` 跳过配对 `.jni` 重复 `viaDefault`） | 已落实 |
+| **FC-8** | 零新增模块级可变状态、零绕过 `expandTypeParamConstraints` | 已落实；`E34` capability 0、`E36` 冲突 0、`E37` 15/15、`E40` 0 绕过 |
+
+### 2.4 三刀单点撤回变异实测（`5044797a` 导出副本）
+
+每刀仅改 1 处并立即恢复原文件，均在 `git archive 5044797a` 临时副本上实测：
+
+| 刀次 | 单点撤回位置 | 实测变红用例与输出 |
+| :---: | :--- | :--- |
+| **变异 1** | `decl_index.ts:418` 撤回 `if (isBp && m.body === null && jnImplFns.has(...)) continue;` | `spec_corpus --only E0345-P109,E0345-P110` **0/2 失败**（均抛 `TyCoverageError`）；`jenny run E0345-P110/case.jni` **0/3 失败**（3 项全报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`） |
+| **变异 2** | `decl_index.ts:703-704` 撤回 `findImplEntityForMethod` 优先 `fn.body !== null`（退回直接 `return { entity, fn }` 取首匹配） | `gc_policy_tests.ts` **`GC-P11` 失败**（`post_inst` 漏报 `E0305`，实得 `[]`）；独立直调 `checkGcStrongCycles` 对同一 `GC-P11` 样本实测 **`W0308 count: 0`**（`gc_cycle_graph` 同步漏报） |
+| **变异 3** | `decl_index.ts:376` 将 `pairKeyOf` 从 `implEntityKey(...)` 退回不做形参位置归一的 `implIdOf(ent)` | `spec_corpus --only E0345-P114`（`T -> U` 改名正例）**0/1 失败**（抛 `TyCoverageError`）；`jenny run E0345-P114/case.jni` **0/2 失败**（2 项全报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`） |
+
+### 2.5 提交态门禁、跨模块核对、`patch_census` 与 Fuzz 实测（提交 `5044797a`）
+
+- **`npm run typecheck`**：`tsc 0 错误`；
+- **G4 导出副本 `regress.ts` + `regress.ts --catalog`**：**42 / 42 通过**，`--catalog` 309 / 309 一致：
+  - `E16 规范语料`：2794 条，`run 2772/2772`，`gap 18`，`known 4`（128 / 128 码）；
+  - `E20 参考执行`：**124 / 124** 通过（含 #124 覆盖全部 10 组正例的 `checkFile` + `jenny run` `.jn`/`.jni`）；
+  - `E23 参考执行·差分`：接受且干净 543（+10）、未验证 225、**健全性缺陷 0（内存）/ 0（类型）**、拒绝且违例 282、illtyped 327、疑似误拒 186、非内存拒绝 1054（+4）；
+  - `E24 差分模糊`（默认种子 1 × 1000）：接受 120（干净 91 / 未验证 29），**健全性缺陷 0 / 0**；
+  - `E34 能力缺口门禁`：2878 单元，接受 768，capability 跳过 **0**；
+  - `E36 typeOf 写入冲突`：7379 单元，冲突 **0**；`E37` 15/15；`E38` 3/3；`E40` 52 文件 0 绕过；`E42` `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；
+- **`gc_policy_tests.ts`**：**11 / 11** 通过（含 `GC-P11`）；
+- **第 0 步核对补充点名核对（`E0114-N35` 与跨模块 `E0317` 零漂移）**：
+  - `spec_corpus --strict --only E0317-N6,E0317-N19,E0317-N20,E0317-N21,E0317-N22,E0317-N23,E0317-N24,E0317-N25,E0317-N26,E0317-N28,E0317-N29,E0317-P3,E0317-P7,E0114-N35`：**14 / 14 通过**（`E0114-N35` 仍精确报 `E0114, E0345`；既有跨模块重叠 `E0317-N6` 与新增配对+跨模块重叠 `E0317-N29` 均精确报 `E0317`）；
+- **批次新种子 Fuzz**（[`docs/orchestrator/batches/B-20261129-std-prep-assoc-fn/fuzz_seeds.json`](../../orchestrator/batches/B-20261129-std-prep-assoc-fn/fuzz_seeds.json)，种子 `825644000`，`phase: "IMPLEMENTING"`，未改全局表）：
+  - `node tools/fuzz.ts --n 3000 --seed 825644000 --show 0`：语料种子 2487，变异体 1995（跳过 1005），累计 283,987 步，接受 301（干净 212 / 未验证 89），拒绝 1694，**健全性缺陷 0（内存）/ 0（类型）**，R5b **0**；
+- **`patch_census.py`（对照 `origin/develop`）**：`S: 57 (+0)`、`F: 23 (+0)`、`T: 7 (+0)`、`R: 280 (-1)`（`decl_index.ts` 原注释净减 1 条轮次标记）、`W: 114 (+0)`、`K: 39 (+0)`、`G: 9 (+0)`——全部补丁指标零净增；
+- **`impact_scan`（对照 `origin/develop`，经 `preflight.ts` 验证）**：`新增拒绝 0`、`新增接受 0`、`其他诊断变化 1`（完全命中 `impact-predict.expected_other_change` 中的 `p3_paired_assoc_fn/case.jn`，`library/` 与 `benchmarks/` 零变化）。
+
+---
+
+## 3. 没做 / 交接（G5）
+
+- **实现提交**：`5044797a`（`feat(compiler)`）；文档与台账收口提交见本分支末次 `docs(tasks)` 提交。
+- **声称关闭条目**：台账 [`D290`](../../ledger/compiler.md#d290)、[`D320`](../../ledger/compiler.md#d320)（状态均标“已修复，待独立验收”）；交接单 §1、§2、第 0 步核对补充 6 项全部达成。
+- **G2 红格与 G4 结果**：G2 先红 `spec_corpus` 8/14 红、`GC-P11` 红、`exec_tests` #124 红；G4 导出副本 `regress` 42/42、`--catalog` 309/309、`gc_policy_tests` 11/11、3 刀单点撤回变异全红、fuzz `825644000` 缺陷 0/0、`preflight.ts` 退出码 0、`docs_audit` 失效链接 0。
+- **修法性质汇总**：根本解决 2 项（`buildIndex` 配对提供者收敛；`findImplEntityForMethod` 共用有体实体选取），补丁 0 项，临时措施 0 项（新登记 0、退役 0）；`patch_census` 各项 `+0`（`R -1`）。
+- **已知未做**：[`D318`](../../ledger/compiler.md#d318) 经第 0 步实测与核对确认不同根，本单不修、台账维持开放待后续类型集专项单处理。

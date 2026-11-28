@@ -89,9 +89,27 @@ AI 编码先导盲测里，模型给自定义泛型容器写 `val q: RingBuf<i64
 
 以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
 
-- 【复用单一键函数，不新增 canonImplIdOf】compiler/src/frontend/surface_ast.ts:58 已有 implEntityKey(d: ImplDecl)，按位置把 impl 形参归一为 ?i，package.ts:mergePairedAst（L650/669/699）和 syntax_checker.ts:41 都用它判定“配对 .jni/.jn 是同一个 impl”。设计卡在 impl_pat.ts 新增的 serPatCanon / canonImplIdOf 自己也写明“与 implEntityKey 同口径”，等于给同一个判定造了第二份真值。buildIndex 的配对收敛应直接用 implEntityKey(e.decl) 加 modKey 作键；如果实测 implEntityKey 在 D94 可空包裹（[]u8)? 和 [](u8?) 或引用构造器上确有碰撞，就在 surface_ast.ts 原处修（依赖模块合并路径同样受益），并补一条碰撞探针，不另起一个函数。impl_pat.ts 因此可以退出改动清单。
+- 【复用单一键函数，不新增 canonImplIdOf】compiler/src/frontend/surface_ast.ts:58 已有 implEntityKey(d: ImplDecl)，按位置把 impl 形参归一为 ?i，package.ts:mergePairedAst（L650/669/699）和 syntax_checker.ts:41 都用它判定“配对 .jni/.jn 是同一个 impl”。设计卡在 impl_pat.ts 新增的 serPatCanon / canonImplIdOf 自己也写明“与 implEntityKey 同口径”，等于给同一个判定造了第二份真值。buildIndex 的配对收敛应直接用 implEntityKey(e.decl) 加 modKey 作键；如果实测 implEntityKey 在 D94 可空包裹 `([]u8)?` 和 `[](u8?)` 或引用构造器上确有碰撞，就在 surface_ast.ts 原处修（依赖模块合并路径同样受益），并补一条碰撞探针，不另起一个函数。impl_pat.ts 因此可以退出改动清单。
 - 【同源触点补齐：gc_cycle_graph.ts】compiler/src/verify/gc/gc_cycle_graph.ts:699 和 post_inst.ts:596 是同一种写法：idx.implEntities.find(implIdOf===note.implId) 后按名取成员；而 enqueueFn 在 L492 遇到 fn.body===null 时静默返回。只要 .jni 桩排在前面，GC 强环实例化检查就会悄悄漏掉（失败开放）。按 implementation_sop §4.3 同触点处理：两处统一调用同一个“优先取有体实现实体”的选取函数（建议放在 impl_pat.ts 或 decl_index.ts，只写一份，不在两处各写各的），并给 gc 这一处补一刀撤回变异，或给出 files 顺序在该路径上必定 .jn 在前的实测证明，写进日志。
 - 【撤回变异拆成单点】设计卡 §1.8 变异 2 写的是“撤回 post_inst 优先有体实体（或撤回 canonImplIdOf 位置归一）”，变异 3 写的是“模拟撤回 noteCall”，都不是确定的单处改动。按交接单完成标准第 3 条，改成逐刀单点：① 撤回 buildIndex 跳过 .jni 无体桩登记；② 撤回 post_inst / gc 优先有体实体的选取；③ 让配对收敛键退回不做形参归一的 implIdOf（应使形参改名 T->U 正例变红）。每刀写明会变红的具体用例。
 - 【请验收线确认项 1 答复】同意 D318 不同根、不并入：已核实 call_sig.ts:1429 的 typeSetAssocFuncSig 只查 BUILTIN_FUNCS.get(`${typeHeadName(cand)}.${funcName}`)，与 buildIndex 重复登记提供者无关，单文件也能复现。台账 D318 不动，任务日志写明理由即可。
 - 【请验收线确认项 2 答复】同意：p3_paired_assoc_fn/case.jn 列入 expected_other_change（从 TyCoverageError 变为 E0305，正是该探针预留的回归意图）；AssocTypeBinding 维持 resolveAssocBindingResult 按绑定值去重、不在 buildIndex 按名抑制。IMPLEMENTING 阶段须在日志里实测记录 compiler/tests/spec_corpus/E0114/E0114-N35/case.jn 诊断零漂移（仍是 E0114, E0345）。
 - 【跨模块重叠检查回归核对】decl_check.ts:51 的 checkPackageImplOverlap 会自己调用 buildIndex 并遍历 memberAll / opCands，本次收敛会改变它看到的提供者集合。impact_scan 之外，在日志里点名核对跨模块 E0317 既有语料零漂移，并补一条“配对模块 + 另一模块重叠 impl 仍报 E0317”的反例探针。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-11-29）
+- **实现提交**：`5044797a`（`feat(compiler)`，工作分支 `orch/T-20261129-std-prep-assoc-fn`）
+- **任务日志**：[`docs/log/tasks/T-20261129-std-prep-assoc-fn.md`](../log/tasks/T-20261129-std-prep-assoc-fn.md)
+- **核心改动（根本解决，零临时措施）**：
+  1. [`compiler/src/verify/decl_check/decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts)：在 `buildIndex` 唯一提供者生产处复用既有 `surface_ast.implEntityKey`（未新增第二份键函数，`impl_pat.ts` 未改）按 `(modKey, implEntityKey)` 收敛同模块配对 `.jni` 无体桩与 `.jn` 实现体的方法提供者及 `viaDefault` 织入，并在 `opOfProv` 为省略 `@operator` 的 `.jn` 实现沿用配对 `.jni` 蓝图桩上的 `@operator`（U1）；保持 `ConstDecl` 与 `AssocTypeBinding` 原登记逻辑（保住 `D264` 与 `D258`/`E0114-N35`）；
+  2. 抽取并导出单源辅助函数 `findImplEntityForMethod`，由 [`post_inst.ts`](../../compiler/src/verify/decl_check/post_inst.ts) 与 [`gc_cycle_graph.ts`](../../compiler/src/verify/gc/gc_cycle_graph.ts) 共用，在配对 `.jni` 排在 `.jn` 前时优先返回含函数体（`body !== null`）的实现实体；
+  3. 未改 `backend/js/gen.ts` 消费端、未改规范；`D318` 经第 0 步确认不同根（核对线已确认），本单不并入，台账 `D318` 保持不动。
+- **语料与验证（提交态 `5044797a` 导出副本实测）**：
+  - 新增 14 条独立单分支规范语料（`E0345-P108`～`P116`、`E0518-P2`、`E0345-N424`/`N425`、`E0317-N28`/`N29`），`exec_tests.ts` #124（全部 10 组正例内置 `checkFile` 零错误校验 + `jenny run` 真跑断言 `sizeof<T>()`），`gc_policy_tests.ts` `GC-P11`（`.jni` 在前时 `post_inst` `E0305` 与 `gc_cycle_graph` `W0308` 双锁）；
+  - 3 刀单点撤回变异全部变红（变异 1：`E0345-P109`/`P110` 崩 `TyCoverageError` 且 `P110` `jenny_test` `unrunnable`；变异 2：`GC-P11` `post_inst` 与 `gc_cycle_graph` 均漏报；变异 3：`E0345-P114` `T -> U` 改名正例崩 `TyCoverageError` 且 `jenny_test` `unrunnable`）；
+  - `npm run typecheck` 0 错误；`regress.ts` **42/42** 通过（E16 2794 条 `run 2772/2772`，E20 124/124，E23 缺陷 `0/0`，E24 默认 0/0，E34 capability 0，E36 冲突 0，E37/E40/E42 全绿），`regress.ts --catalog` 309/309 一致；`gc_policy_tests.ts` 11/11 通过；
+  - 批次新种子 fuzz `825644000`（`n = 3000`，已追加登记至 [`docs/orchestrator/batches/B-20261129-std-prep-assoc-fn/fuzz_seeds.json`](../orchestrator/batches/B-20261129-std-prep-assoc-fn/fuzz_seeds.json)，未动全局表）：1995 变异体、283,987 步，健全性缺陷 `0 / 0`，R5b `0`；
+  - `patch_census.py`（对照 `origin/develop`）：S/F/T/W/K/G 全项 `+0`，R `-1`（281 → 280）；`E0114-N35` 与全部跨模块 `E0317` 语料零漂移；
+  - 台账 `D290`、`D320` 已标“已修复，待独立验收”；`preflight.ts --task T-20261129-std-prep-assoc-fn --base origin/develop` 与 `docs_audit.ts --all` 均在终态复核通过。
