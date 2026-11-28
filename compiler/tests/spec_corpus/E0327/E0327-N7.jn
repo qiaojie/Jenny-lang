@@ -1,0 +1,9 @@
+// case: E0327-N7
+// spec: next/00 §1.7.1 第 3 条、P-33 §9.3、next/08 E0327（台账 G-45 返工）：无约束泛型切片别名 `AS<str>` 元素位代入视图仍报 E0327
+// expect: E0327
+// mode: run
+// milestone: M5
+
+type AS<T> = arena []T
+
+fn bad(s: AS<str>) -> void { }
