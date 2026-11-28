@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：19b984e4
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h22m（Agent 2h8m + 测试 14m2s）；消耗：agy 2.85M · claude 25.00M ($11.37)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：0ec65959
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h31m（Agent 2h10m + 测试 20m30s）；消耗：agy 2.85M · claude 32.39M ($13.37)
 
 ## 状态迁移
 
@@ -27,6 +27,7 @@
 | 2026-11-28 17:42:42 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-28 17:50:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 16aeed0b |
 | 2026-11-28 17:54:00 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
+| 2026-11-28 18:03:06 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工熔断（验收线回执没有给出可否自动续返工的判断（rework_assessment））；决策单 docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md |
 
 ## 主控实测
 
@@ -34,8 +35,8 @@
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 54 | 22 | 7 | 282（-1） | 113 | 39（+1） | 9 |
-- impact_scan：可比 6095 个，预测外 0 处
-- fuzz：种子 420293001，健全性缺陷 0/0
+- impact_scan：可比 6136 个，预测外 1 处
+- fuzz：种子 420293002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -53,6 +54,8 @@
 - 连带根本修复补登与补锁（R2 选 a / D316）：保留 compat.ts typeSame 对 handle(own)/arena(mut)/borrow(mut) 的嵌套区分，已按一分支一文件补 E0345-N411～N415 锁死并将 D316 推进至待验收。
 - 连带根本修复补登与补锁（R3 / Q11 arena 头）：确认 checkNewRefOwnPayloadBoxable 同步修正基线 new arena(a) own p 放行，已补 E0515-N71 锁死。
 - 上游 merge 带入的 MEMORY.md §1 刚好 8.0 KB 导致 docs_audit 体积项提示（本单未改动 MEMORY.md，核心文档失效链接 0/168）。
+- 基准的 T-20261128-next00-matrix-sync 也新建了 E0305-N40，与本单用例撞号；本单 gc(weak) 泛型别名用例已顺延为 E0305-N41，本单文档中没有引用旧编号。
+- 合并后实测：规范语料 2692 条，run 2670/2670、gap 18、known 4；E42 compiler_lags=16、formal_lags=0（本单删去 4 条 compiler_lags，基准把 FM01 清零，两者叠加）；已写进回测清单 E16 / E42。
 
 ## 流程摩擦
 

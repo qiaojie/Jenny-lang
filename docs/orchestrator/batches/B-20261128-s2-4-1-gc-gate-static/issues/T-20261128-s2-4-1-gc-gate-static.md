@@ -32,3 +32,8 @@
 - 发现于：ACCEPTING，2026-11-28 17:42:42 +09:00
 - 现象：验收线退回：R1（D315）：按实施 SOP §4.3 在任务日志设计卡和修法性质表补登 ownership_checker.ts 返回值检查里对 deref 的分流改动（core/02 §2.3.1 第 4 条明文，标根本）；补 heap 语料：只读 heap i64 / heap String 形参上 return *p 零诊断，own p: heap U（UniqueMove）上 return *p 报 E0211（可直接用验收探针 H51 / H52）；在 D315 状态轨迹追加“已修，待独立验收”并改总览。；R2（D316）：二选一并写进日志。(a) 声明为连带修复，补语料锁死：Vec<handle(own) N> 与 Vec<handle N> 双向互进都报 E0345，arena(mut) / arena 嵌套位置至少一格；在 D316 追加“已修，待独立验收”。(b) 撤回 compat.ts typeSame 中 handle / borrow / arena 两行，只保留 gc(weak) 区分，D316 留后续单。；R3：补 new arena(a) own p（p: heap T）报 E0515 的语料（可用验收探针 H48），在日志 Q11 / 连带修复处写明 arena 头同样由本单修正（基线放行）。；R4：同步任务日志修法性质表、impact-predict 说明与回测清单，返工后重跑 regress 与 --catalog。
 
+## P7：返工上限
+
+- 发现于：ACCEPTING，2026-11-28 18:03:06 +09:00
+- 现象：第 2 轮验收仍要求返工，未满足自动续返工条件：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍要求返工：主控实测事实不达标。未自动续返工的原因：验收线回执没有给出可否自动续返工的判断（rework_assessment）。
+
