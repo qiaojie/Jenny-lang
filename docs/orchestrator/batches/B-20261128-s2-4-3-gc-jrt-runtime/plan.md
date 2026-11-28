@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
+| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,6 +74,12 @@
 - **做了什么**：已完成托管堆参考执行运行时的第 0 步结构设计与全链路摸底，确认计数可以按类型统一生成、零平行状态表，也不需要改语言规范或拆单。设计里把托管堆状态和原语收拢到独立模块，补齐了向下转型、擦除、溢出回滚和线性容器免视图遍历等关键细节，并逐条核对了 24 个既有跳过语料和 10 条形式化回放轨迹。没有需要停下请示的新规范争议，另有 4 项工程口径细节已整理给验收线核对确认，核对通过后即可进入编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m34s · 测试耗时 0s · Token 484.4k（in 423.8k / out 60.5k / think 28.6k / cache 7.42M） · 1 轮
 - **相关产出**：提交 `5b403fda` · [docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-28 21:13:16 +09:00）
+
+- **做了什么**：这一步只审实施方的施工图，没改代码。整体方向是对的：托管堆状态全部集中在新文件 gc_rt.ts 里，计数按值的类型统一处理，没有按语法点逐条手写。10 条形式化轨迹的动作和观测项、弱表代际退役的口径，都与冻结向量和 TLA 模型逐条对上了。放行时补了 9 条施工要求，主要是：判断“经 gc 路径”要复用检查器已有的判定函数，不再另写一份；UniqueMove 元素的 for 和 String 的 for 要写清具体做法；计数少算导致的重复释放要报成违例，不能让运行时直接崩掉。另外，这次改动会顺带改变 String 传给 own 形参时的运行行为，要补回归探针，并在影响面说明里交代清楚。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m41s · 测试耗时 0s · Token 3.62M（in 56 / out 27.4k / think 18.0k / cache 3.42M） · $2.59 · 33 轮
+- **相关产出**：提交 `b8c6ce13` · [docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,9 +87,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-3-gc-jrt-runtime · S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 11m34s（Agent 11m34s + 测试 0s）
-- **累计 Token 与费用**：agy 484.4k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 16m15s（Agent 16m15s + 测试 0s）
+- **累计 Token 与费用**：agy 484.4k · claude 3.62M ($2.59)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [详细流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
