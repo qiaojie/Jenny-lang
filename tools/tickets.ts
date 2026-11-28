@@ -67,8 +67,8 @@ interface TaskGit {
 }
 
 const BATCH_PLAN_RE = /^docs\/orchestrator\/batches\/[^/]+\/(?:batch\.json|plan\.md)$/;
-/** 明确属于实施产出的路径（代码、库、工具、基准、正式规范卷、编排运行期产物 runs/issues/decisions）；与本单任务日志一起构成正向实施证据 */
-const IMPL_ARTIFACT_RE = /^(?:compiler\/|library\/|tools\/|benchmarks\/|docs\/design\/specs\/(?:core|surface|next)\/|docs\/orchestrator\/batches\/[^/]+\/(?:runs|issues|decisions)\/)/;
+/** 明确属于实施产出的路径（代码、库、工具、基准、formal/（formal/docs/ 与 formal/README.md 除外）、正式规范卷、编排运行期产物 runs/issues/decisions）；与本单任务日志一起构成正向实施证据 */
+const IMPL_ARTIFACT_RE = /^(?:compiler\/|library\/|tools\/|benchmarks\/|formal\/(?!docs\/|README\.md$)|docs\/design\/specs\/(?:core|surface|next)\/|docs\/orchestrator\/batches\/[^/]+\/(?:runs|issues|decisions)\/)/;
 
 /**
  * 判断提交里的某个文件路径是否属于“实施产出”（而非批前规划脚手架）。

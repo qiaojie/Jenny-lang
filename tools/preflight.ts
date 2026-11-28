@@ -13,18 +13,24 @@
 //     --skip-impact   跳过第 6 项（impact_scan 预测比对）
 //     --skip-census   跳过第 8 项（patch_census）
 //     --impact-filter 透传给 impact_scan 的 --filter（可重复）；只用于缩小比对范围加快试跑，正式验收不要用
-//     --json          把每项结果、impact_scan 差异与 patch_census 实测输出写成 JSON 报告
+//     --json          把每项结果、impact_scan 差异与 patch_census 实测输出写成 JSON 报告；顶层 head（提交号）与 formal（第 9 项摘要，
+//                     PreflightFormalReport）供编排器持久化为 lastPreflightFormal，ACCEPTING 同提交时直接复用
 //
-// 8 项检查（序号与设计 §3.1 一致）：
+// 9 项检查（序号与设计 §3.1 一致）：
 //   1 四大真值源零漂移（grammar/diag/attr/builtin-check；改动触及 tools/**/*.ts 时另跑 tools 类型检查）   2 三件套闭环（任务日志、交接单汇总、台账点名）
 //   3 工作区洁净与防越界（禁改文件、疑似密钥）            4 临时措施标记登记（须为 T 号且已登记在台账）
 //   5 提交标记格式（[<已登记 Agent>] 前缀与 Agent:、Task: 尾标）
 //   6 impact_scan 预测比对（预测外变化 → 退出码 2）        7 台账状态列只追加（全部台账按编号跨文件核对，允许整行归档）
 //   8 patch_census 双目录实跑（第 1 个参数是当前树，第 2 个是基准树；与 impact_scan 相反）
+//   9 形式化证明与向量同步门禁：改动未触及 FORMAL_LEAN_PATHS / FORMAL_TLA_PATHS / FORMAL_VECTOR_PATHS 时 SKIP（不起子进程）；
+//     否则按命中路径起子进程 node tools/formal_check.ts check --mode lean|tla|all（Lean 源与 f1_ 等向量 → lean，
+//     formal/tla/ 与 gc_*.json → tla，两边都有 → all），需要 lake / TLC；formal/README.md、formal/docs/、docs/ledger/formal.md、
+//     compiler/tools/formal_diff.gaps.json 不触发（设计：docs/design/tools/formal_pipeline_integration_design.md §4.3）
 //
 // 开始前要求：已追踪文件无未提交改动（测的是提交态）；jenny.code-workspace、.orchestrator/ 的改动不计入。
 //
-// 退出码：0 全过；1 第 1～5、7 项有失败，或第 8 项工具自身失败，或参数 / 环境错误；
+// 退出码：0 全过；1 第 1～5、7、9 项有失败（第 9 项含 formal_check 退出码非 0、缺 lake / TLC、报告缺失或无法解析），
+//         或第 8 项工具自身失败，或参数 / 环境错误；
 //         2 只有第 6 项发现预测清单之外的变化（编排器据此直接进人类决策门，不当普通重试）。
 //         两类同时出现时返回 1：先把机械问题修掉，修完再看 2。
 //
@@ -45,6 +51,7 @@ import { checkPlanConsistency } from "./tickets.ts";
 import { git, repoRootOf, showAt, type GitResult } from "./lib/git_exec.ts";
 import { FENCE_RE, checkLedgerAppendOnly, checkLedgerSetAppendOnly, checkLedgerStructure, normStatus, parseLedgerRows, splitRow, type LedgerRow, type LedgerSetCheck } from "./lib/ledger_rules.ts";
 import { acceptanceStagedViolations, readAcceptContext, renderAcceptWriteRules } from "./orchestrator/accept_rules.ts";
+import type { FormalCheckReport } from "./formal_check.ts";
 
 // 叶子模块原样再导出（旧调用方继续从 preflight.ts 导入）
 export { git, repoRootOf, showAt, type GitResult };
@@ -410,6 +417,122 @@ export function checkTempMarkers(added: readonly AddedLine[], registered: Readon
 }
 
 // ---------------------------------------------------------------------------
+// 第 9 项与 pre-commit 的 formal 规则：触发路径分类与 formal_check 子进程
+// （设计：docs/design/tools/formal_pipeline_integration_design.md §4.3；
+//  formal_check.ts 是叶子模块，本入口只起子进程、只导入类型，不在运行期 import 它）
+// ---------------------------------------------------------------------------
+
+/** Lean 轨生成源与构建配置；此外 formal/ 下任意 .lean（formal/docs/ 除外）兜底归 Lean */
+export const FORMAL_LEAN_PATHS: readonly string[] = ["formal/JennyCore/", "formal/Main.lean", "formal/JennyCore.lean", "formal/lakefile.", "formal/lean-toolchain", "formal/lake-manifest.json", "formal/tools/"];
+/** TLA+ 轨（其下 .md 不触发） */
+export const FORMAL_TLA_PATHS: readonly string[] = ["formal/tla/"];
+/** 派生向量：gc_ 开头归 TLA 轨，其余归 Lean 轨 */
+export const FORMAL_VECTOR_PATHS: readonly string[] = ["formal/vectors/"];
+export const FORMAL_CHECK_REL = "tools/formal_check.ts";
+
+export type FormalTrigger = "skip" | "lean" | "tla" | "all";
+
+/** 按触发路径把文件分成四组；formal/README.md、formal/docs/**、formal/.gitignore、formal/tla/*.md、docs/ledger/formal.md、compiler/tools/formal_diff.gaps.json 都不进任何组 */
+export function classifyFormalPaths(files: readonly string[]): { leanSrc: string[]; tlaSrc: string[]; leanVec: string[]; tlaVec: string[] } {
+  const leanSrc: string[] = [];
+  const tlaSrc: string[] = [];
+  const leanVec: string[] = [];
+  const tlaVec: string[] = [];
+  for (const f of files) {
+    if (FORMAL_LEAN_PATHS.some((p) => f.startsWith(p)) || (f.startsWith("formal/") && f.endsWith(".lean") && !f.startsWith("formal/docs/"))) leanSrc.push(f);
+    if (FORMAL_TLA_PATHS.some((p) => f.startsWith(p)) && !f.endsWith(".md")) tlaSrc.push(f);
+    if (FORMAL_VECTOR_PATHS.some((p) => f.startsWith(p))) (f.slice(f.lastIndexOf("/") + 1).startsWith("gc_") ? tlaVec : leanVec).push(f);
+  }
+  return { leanSrc, tlaSrc, leanVec, tlaVec };
+}
+
+/** 第 9 项的 formal_check 模式：Lean 源或 Lean 向量 → lean；TLA 源或 gc_ 向量 → tla；都有 → all；都没有 → skip */
+export function formalModeFor(files: readonly string[]): FormalTrigger {
+  const c = classifyFormalPaths(files);
+  const lean = c.leanSrc.length > 0 || c.leanVec.length > 0;
+  const tla = c.tlaSrc.length > 0 || c.tlaVec.length > 0;
+  return lean && tla ? "all" : lean ? "lean" : tla ? "tla" : "skip";
+}
+
+/** pre-commit 的 formal 规则：暂存了 Lean 源就跑 --mode static；暂存了派生向量却没有同批暂存任何生成源（Lean / TLA）就拒绝 */
+export function formalPreCommitPlan(staged: readonly string[]): { staticCheck: boolean; handEditedVectors: string[] } {
+  const c = classifyFormalPaths(staged);
+  const noSrc = c.leanSrc.length === 0 && c.tlaSrc.length === 0;
+  return { staticCheck: c.leanSrc.length > 0, handEditedVectors: noSrc ? [...c.leanVec, ...c.tlaVec] : [] };
+}
+
+/** preflight --json 报告顶层的 formal 字段（编排器 gates.readPreflightFormal 读它与顶层 head） */
+export interface PreflightFormalReport {
+  mode: FormalTrigger;
+  status: "pass" | "fail" | "skip";
+  triggeredBy: string[];
+  exitCode: number | null;
+  checks: { id: string; status: "pass" | "fail" | "skip" }[];
+  envMissing: string[];
+  durationMs: number;
+}
+
+export const FORMAL_SKIP_LINE = "未触及 formal/ 触发路径（FORMAL_LEAN_PATHS / FORMAL_TLA_PATHS / FORMAL_VECTOR_PATHS）：跳过";
+
+export interface FormalCheckProc {
+  /** 子进程退出码（起不来为 -1） */
+  readonly code: number;
+  /** stdout + stderr */
+  readonly out: string;
+  /** 校验通过的 --json 报告；缺失或不可采信时为 null（FC11：判失败） */
+  readonly report: FormalCheckReport | null;
+  readonly reportError: string;
+  readonly durationMs: number;
+}
+
+const FORMAL_ITEM_STATUSES: readonly string[] = ["pass", "fail", "skip"];
+
+/** 校验 formal_check --json 报告的最小形状；不合格返回原因字符串（失败关闭，不猜） */
+export function parseFormalCheckReport(text: string, mode: string): FormalCheckReport | string {
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch (e) { return "报告不是合法 JSON：" + String((e as Error).message).slice(0, 120); }
+  if (typeof raw !== "object" || raw === null) return "报告不是 JSON 对象";
+  const o = raw as Record<string, unknown>;
+  if (o["tool"] !== "formal_check") return "报告 tool 字段不是 formal_check";
+  if (o["mode"] !== mode) return "报告 mode 为 " + String(o["mode"]) + "，与请求的 --mode " + mode + " 不一致";
+  if (o["exitCode"] !== 0 && o["exitCode"] !== 1) return "报告 exitCode 不是 0 或 1";
+  const checks = o["checks"];
+  if (!Array.isArray(checks) || !checks.every((c) => typeof c === "object" && c !== null && typeof (c as Record<string, unknown>)["id"] === "string" && FORMAL_ITEM_STATUSES.includes(String((c as Record<string, unknown>)["status"])))) return "报告 checks 缺失或格式不对";
+  const env = o["envMissing"];
+  if (!Array.isArray(env) || !env.every((x) => typeof x === "string")) return "报告 envMissing 缺失或格式不对";
+  return raw as FormalCheckReport;
+}
+
+/** 起子进程跑 node tools/formal_check.ts check --mode <m> --json <临时文件>（cwd = 仓库根），读回报告后删掉临时目录 */
+export async function runFormalCheckProc(root: string, mode: "lean" | "tla" | "all" | "static"): Promise<FormalCheckProc> {
+  const tmp = mkdtempSync(join(tmpdir(), "jenny_pf_formal_"));
+  const out = join(tmp, "formal.json");
+  const t0 = Date.now();
+  try {
+    const run = await runAsync(process.execPath, [join(root, FORMAL_CHECK_REL), "check", "--mode", mode, "--json", out], root);
+    let report: FormalCheckReport | null = null;
+    let reportError = "";
+    if (!existsSync(out)) reportError = "formal_check 没有写出 --json 报告";
+    else {
+      const p = parseFormalCheckReport(readFileSync(out, "utf8"), mode);
+      if (typeof p === "string") reportError = p;
+      else report = p;
+    }
+    return { code: run.code, out: run.out, report, reportError, durationMs: Date.now() - t0 };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** formal_check 输出里从第一条 [PASS|FAIL|SKIP] Xn 行起原样截取（含末行结论）；没有这样的行（如工具自身崩溃）就取末尾 20 行 */
+export function formalOutputLines(out: string): string[] {
+  const lines = out.replace(/\s+$/, "").split("\n");
+  const i = lines.findIndex((l) => /^\[(PASS|FAIL|SKIP)\] X\d/.test(l));
+  const picked = i >= 0 ? lines.slice(i) : lines.filter((l) => l.trim() !== "").slice(-20);
+  return picked.length === 0 ? ["（formal_check 没有输出）"] : picked;
+}
+
+// ---------------------------------------------------------------------------
 // 第 6、8 项用到的导出副本
 // ---------------------------------------------------------------------------
 
@@ -768,6 +891,37 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
     if (t !== null) rmSync(t.tmp, { recursive: true, force: true });
   }
 
+  // 9 形式化证明与向量同步门禁（未触及 formal/ 触发路径时零开销跳过，不起子进程）
+  let formalRep: PreflightFormalReport = { mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 };
+  {
+    const r = mk(9, "形式化证明与向量同步门禁");
+    const mode = formalModeFor(files);
+    if (mode === "skip") { r.status = "skip"; r.lines.push(FORMAL_SKIP_LINE); }
+    else {
+      const c = classifyFormalPaths(files);
+      const hits = [...new Set([...c.leanSrc, ...c.leanVec, ...c.tlaSrc, ...c.tlaVec])];
+      r.lines.push(`模式 --mode ${mode}（命中：${hits.slice(0, 5).join("、")}${hits.length > 5 ? ` 等 ${hits.length} 个` : ""}）`);
+      log(`  运行 formal_check --mode ${mode}…`);
+      const fc = await runFormalCheckProc(root, mode);
+      r.lines.push(...formalOutputLines(fc.out));
+      const rp = fc.report;
+      if (fc.code !== 0) r.lines.push(`formal_check 退出码 ${fc.code}（非 0 判失败；修复后重跑 node tools/formal_check.ts check --mode ${mode}）`);
+      if (rp === null) r.lines.push(`formal_check 报告无法采信（FC11，判失败）：${fc.reportError}`);
+      else if (fc.code === 0 && (rp.exitCode !== 0 || rp.ok !== true)) r.lines.push(`formal_check 退出码 0 但报告写的是 exitCode ${String(rp.exitCode)}、ok ${String(rp.ok)}（不一致，判失败）`);
+      const ok = fc.code === 0 && rp !== null && rp.exitCode === 0 && rp.ok === true;
+      if (!ok) r.status = "fail";
+      formalRep = {
+        mode,
+        status: ok ? "pass" : "fail",
+        triggeredBy: hits,
+        exitCode: fc.code,
+        checks: rp === null ? [] : rp.checks.map((x) => ({ id: x.id, status: x.status })),
+        envMissing: rp === null ? [] : [...rp.envMissing],
+        durationMs: fc.durationMs,
+      };
+    }
+  }
+
   // 汇总输出
   log("");
   const label: Record<CheckStatus, string> = { pass: "PASS", fail: "FAIL", skip: "SKIP", unexpected: "EXIT2" };
@@ -790,7 +944,7 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
   log("");
   log(`preflight 结果：${code === 0 ? "全部通过" : code === 2 ? "退出码 2：impact_scan 出现预测清单之外的变化，需要人类决策" : "退出码 1：有未通过项"}`);
   if (o.json !== null) {
-    writeFileSync(resolve(o.json), JSON.stringify({ task: o.task, base: o.base, mergeBase: mb, head, exitCode: code, checks: results.map((r) => ({ id: r.id, name: r.name, status: r.status, lines: r.lines })), ...rep }, null, 2) + "\n");
+    writeFileSync(resolve(o.json), JSON.stringify({ task: o.task, base: o.base, mergeBase: mb, head, exitCode: code, checks: results.map((r) => ({ id: r.id, name: r.name, status: r.status, lines: r.lines })), ...rep, formal: formalRep }, null, 2) + "\n");
   }
   return code;
 }
@@ -821,6 +975,20 @@ export async function hookPreCommit(root: string): Promise<number> {
   if (!accRejected && staged.some(isToolsTs)) {
     const tc = await runToolsTypecheck(root);
     if (!tc.skipped && !tc.ok) errs.push(`tools 类型检查失败；修复：cd tools && npm run typecheck\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`);
+  }
+  // formal：派生向量禁止手改；暂存了 Lean 源就跑秒级 --mode static（X1）。未启用钩子时由 preflight 第 9 项兜底
+  if (!accRejected) {
+    const fp = formalPreCommitPlan(staged);
+    if (fp.handEditedVectors.length > 0) errs.push(`派生向量禁止直接手改：${fp.handEditedVectors.join("、")}；若是登记差异豁免请改 compiler/tools/formal_diff.gaps.json；若已改生成源请运行 node tools/formal_check.ts sync 并与生成源同批暂存`);
+    if (fp.staticCheck) {
+      const fc = await runFormalCheckProc(root, "static");
+      if (fc.code !== 0 || fc.report === null || fc.report.exitCode !== 0) {
+        const x1 = fc.report?.checks.find((c) => c.id === "X1");
+        const detail = x1 !== undefined && x1.lines.length > 0 ? [...x1.lines] : formalOutputLines(fc.out);
+        if (fc.report === null) detail.push(`formal_check 报告无法采信：${fc.reportError}`);
+        errs.push(`formal_check --mode static 失败（X1）；复现：node tools/formal_check.ts check --mode static\n${detail.map((l) => "      " + l).join("\n")}`);
+      }
+    }
   }
   if (errs.length > 0) {
     console.error("[pre-commit] 拒绝提交：\n" + errs.map((e) => "  - " + e).join("\n") +
