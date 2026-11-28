@@ -6378,7 +6378,7 @@ fn p_forown_continue_guard() -> i64 {
   return s + h.n
 }
 
-// @safe arena 切片 for 内 guard 窄化 + 多次 continue，循环后写入 h.n 必须放行
+// @safe arena 切片 for 内 guard 窄化 + continue，循环后写入 h.n 与 sl[0].kind 必须均放行（外围 <for arena> 与内层守卫均不得残留）
 @safe("S25-D2")
 fn p_arena_for_continue_guard() -> i64 {
   val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
@@ -6390,8 +6390,9 @@ fn p_arena_for_continue_guard() -> i64 {
     guard h.opt != null else { return -1 }
     s = s + h.opt.v + x.kind
     idx = idx + 1
-    if idx <= 2 { continue }
+    if idx == 1 { continue }
   }
+  sl[0].kind = 9
   h.n = 9
   return s + h.n
 }
