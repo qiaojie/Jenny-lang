@@ -70,3 +70,12 @@
   - 同提交复用判定落为 `gates.formalCacheUsable`：`headCommit === tip`，或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交且无合并提交（严格相等在编排器下永不命中）；新合并提交仍按触点重跑。理由见任务日志 §1.2 第 1 条，请验收线审。
   - 连带根本修复 A1 既有缺陷 C2：`audit_axioms.lean` 漏登 8 条公开定理、误登结构名 `Slot` 两次。
 - **遗留：** X6 待 B1 合入后在真实 `GcRcGuard.tla` 上复跑；`formal/.gitignore` 的 `.tools-cache/` 归 B1；ACCEPTING 导出副本无 `.lake` 需从头构建；其余见任务日志 §3。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 对象：** `claude-acceptance` 第 1 轮，验收提交 `07fc41b2`；报告 [`docs/tests/2026-11-28_formal_a2_pipeline_gates_acceptance.md`](../tests/2026-11-28_formal_a2_pipeline_gates_acceptance.md)。
+- **阻塞项（major）：** X4 “公开定理 100% 登记”核对用正则识别 `theorem`，漏掉 `open … in theorem`（及 `omit/include/variable … in`）同行写法；实测一条依赖自定义公理、证明 `False` 的未登记公开定理让 `check --mode lean` X1–X5 全过、退出码 0。须改为由 Lean 环境列举公开定理并补测试锁。
+- **其他（minor）：** pre-commit 的 X1 不扫 `sorryAx`（第 9 项 X2 兜底）；`formal/README.md` 仍写“185 条”；同提交复用口径放宽未经用户确认，设计 §4.4.1 / Q2 正文未改，须登记待裁定项。
+- **合格项：** typecheck 0 错，单测 103 / 157 / 238 / 163 / 14 全过，`regress` 42/42、`--catalog` 309/309，四个 `*-check` 通过，preflight（`--base origin/develop`）退出码 0；X1–X3、X5、X6、缺工具失败关闭、TLC 探测顺序、第 9 项路由与 SKIP、真实钩子拒 / 放路径、编排器复用判定均经撤回变异核对合格。
+- **必改清单：** 见报告 §6（返工评估：`local_fix`，非同根因，可自动返工 1 轮）。
