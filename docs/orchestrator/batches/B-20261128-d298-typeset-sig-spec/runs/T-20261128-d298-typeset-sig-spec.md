@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-d298-typeset-sig-spec.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-d298-typeset-sig-spec
-- 工作分支：orch/T-20261128-d298-typeset-sig-spec；最新提交：6061fc27
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261128-d298-typeset-sig-spec；最新提交：b802dc15
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 56m25s（Agent 32m40s + 测试 23m45s）；消耗：agy 414.3k · claude 6.71M ($3.63)
 
 ## 状态迁移
@@ -20,6 +20,7 @@
 | 2026-11-28 20:02:33 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 dcf8395b |
 | 2026-11-28 20:07:16 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-d298-typeset-sig-spec |
 | 2026-11-28 20:18:08 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261128-d298-typeset-sig-spec |
+| 2026-11-28 20:21:27 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
