@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
+| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -113,6 +113,12 @@
 - **做了什么**：这一单给 gc 对象加了运行期借用守卫（保活计数和访问登记），整体结构合格：门禁 42/42 全过，撤回保活、撤回写检查点、撤回 guard 窄化守卫后都会变红。不过验收另写的探针查出一个内存安全问题：写成 `for x in o.child.items` 遍历，循环里经别名把 `o.child` 换掉，下一轮就访问已释放的对象。元素是整数时，改动前这段能正常跑（结果 221），所以是这次改出来的回归。另外，区间 for 循环里 `continue` 不释放守卫，循环结束后合法的写入会被误报冲突；实施方顺手修的同类问题也没有用例锁住。三处根因都清楚，属本单范围，退回实施线修复后再验。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m45s · 测试耗时 6m52s · Token 11.46M（in 132 / out 46.6k / think 17.1k / cache 11.18M） · $5.01 · 69 轮
 - **相关产出**：提交 `b5783706` · [docs/tests/2026-11-28_s2_5_gc_ka_kb_guards_acceptance.md](../../../tests/2026-11-28_s2_5_gc_ka_kb_guards_acceptance.md) · [docs/tests/2026-11-28_s2_5_gc_ka_kb_guards_probes/README.md](../../../tests/2026-11-28_s2_5_gc_ka_kb_guards_probes/README.md)（共 9 个探针文件） · [docs/handoff/T-20261128-s2-5-gc-ka-kb-guards.md](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-11-29 02:38:17 +09:00）
+
+- **做了什么**：S2.5 返工轮 1 自检通过，待独立验收：已完成 D-1（gc for 按 next/03 §8.4 脱糖改为外围单求值稳定根与静态下标、每轮重走 gc 边路径重锚定 O 与容器位置并挂当轮 UniqueMove 读守卫，H14/H15 全 pass 且 s == 221）、D-2（区间 for、@safe arena 切片 for 与 forOwn 的 continue 深度统一改为 lp.outer，H01 pass）与 T-1（exec_tests 新增 #122/#123 锁定 H01/H06/H14/H15 及非位置根单求值，/tmp 导出副本 G4 通过且 M-D1 / M-D2-range / M-D2-arena / M-T1[A-4] 四刀撤回变异全红）。提交态实测：npm run typecheck 0 错误、regress.ts 42/42（E18 107 / E20 123 / E23 0/0 / E24 0/0）、--catalog 309/309 一致、验收留出探针 18/18 符合期望、批次新种子 fuzz 343377002 × 3000 缺陷 0/0（R5b 0）、patch_census R -1、tools/preflight.ts 8/8 PASS。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m55s · 测试耗时 0s · Token 360.3k（in 281.9k / out 78.4k / think 34.9k / cache 8.58M） · 4 轮
+- **相关产出**：提交 `ec1ab21d` · [docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md](../../../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) · [docs/handoff/T-20261128-s2-5-gc-ka-kb-guards.md](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -120,13 +126,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-5-gc-ka-kb-guards · S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h34m（Agent 1h24m + 测试 10m14s）
-- **累计 Token 与费用**：agy 1.49M · claude 16.41M ($8.29)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h56m（Agent 1h46m + 测试 10m14s）
+- **累计 Token 与费用**：agy 1.85M · claude 16.41M ($8.29)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) · [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [详细流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 用户可见整对象粒度行为（已配反例锁死）：① 经 gc 路径可空窄化后写同对象他字段（if g.opt != null { g.n = 1 }）报 RUNTIME_BORROW_VIOLATION；② 同一 gc 对象在一次调用借两字段（同绑定名 mem.swap(mut g.a, mut g.b) / f(mut g.a, g.b) 由静态 E0106 拦截，经别名 g1/g2 过检后由运行期报 RUNTIME_BORROW_VIOLATION）；③ 默认只读标量实参同样登记读守卫，别名写法 g1.set_val(g2.x) 报 RUNTIME_BORROW_VIOLATION。
   - 顺手同源修复：gen.ts 常规 forStmt 原把 lp.inner 设为 lp.outer + 1，导致循环体 continue 时 rt.unwindTo 未退出本轮 rt.enter() 作用域；本单改为 lp.outer，确保 continue 正确释放本轮绑定与 <gc for guard>。
   - next/08 BORROW_COUNT_OVERFLOW 行按用户选 A 补 next/03 §8.6 与 gc 访问侧表措辞后，diag-sync 输出幂等（registry.gen.ts 无需写入），四个 *-check 零漂移。
   - 范围边界：fuzz.ts 暂不加 gc 算子；T17 留待 S2.7 退役未动；docs_audit 失效链接 0，退出码 1 仅因基线既有 MEMORY.md §1 8.2 KB > 8.0 KB（本单未改动 MEMORY.md）。
+  - D-1 行为口径：经 gc 路径的 for 遍历按 next/03 §8.4 脱糖每轮从稳定根重新走过 gc 边路径并重锚定当轮 O 与容器位置（非位置根与静态下标仅在循环外求值一次）；循环体替换上游 gc 边后，当轮 UniqueMove 旧宿主凭当轮 KA 保活至轮末析构，后续各轮遍历新容器（复制型 H15 s == 221 与基线一致）。
+  - D-2 & T-1 完整收口：除区间 for 与 @safe arena 切片 for 外，同步将 forOwn 的 continue 内层深度改为 lp.outer（gen.ts 清零 outer + 1）；gc 借用 for 简单位置根免外围空作用域，确保验收变异 A-4 在单次 continue（H06 p_gcfor_continue）即变红。
+  - 首轮告知项续记：用户可见整对象粒度冲突（窄化他字段、同对象多字段别名借用、默认只读标量实参）、next/08 措辞同步幂等、T17 留待 S2.7、fuzz.ts 暂未加 gc 算子。
 <!-- ORCH:END:human_summary -->
