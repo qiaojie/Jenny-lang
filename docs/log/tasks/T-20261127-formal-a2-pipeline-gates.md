@@ -231,7 +231,9 @@ FORMAL_VECTOR_PATHS = ["formal/vectors/"]
 
 ## 待裁定项
 
-无。没有命中交接单“需要停下来问”的两条：`AGENTS.md` 加一行后约 5400 字节，低于 8192；`tools/tests/` 里没有写死“共 8 项”的断言，写死“8 项”的地方都在文档里，本单同批更新。
+1. **（返工 1 登记，待用户确认）编排器同提交复用口径放宽**（验收报告 §3.4）：用户拍板的 Q2 与设计 §4.4.1 写的是 `lastPreflightFormal.headCommit === tip` 才复用；实现 `tools/orchestrator/gates.ts` `formalCacheUsable` 放宽为“相等，或 `headCommit` 是 `tip` 的祖先、其间没有合并提交、改动全在 `docs/orchestrator/` 下”。理由：编排器在 `PREFLIGHT` 之后会往任务分支提交只改 `docs/orchestrator/` 的 `plan.md` 同步，严格相等在编排模式下永不命中，Q2“零重复构建”的目的落空；验收 V19 实测放宽后无误复用（合并提交、其他路径、`docs/orchestrator_evil/` 前缀冒充均不复用）。**本条改写了已拍板结论，实施线与验收线都不能代为批准**：设计修改日志 ④ 已标“待用户确认”，`acceptance_sop.md`、编排设计 §4.2、`tools/README.md`、`formal/README.md` 的对应句子都加了“待用户确认”。用户确认后同步设计 §4.4.1 正文与 Q2 措辞；否决则把 `formalCacheUsable` 退回严格相等（届时编排模式下 ACCEPTING 会对触及 `formal/` 的单子在导出副本补跑一次 `formal_check`）。
+
+第 1 轮原记“无”，原文如下（保留）：没有命中交接单“需要停下来问”的两条：`AGENTS.md` 加一行后约 5400 字节，低于 8192；`tools/tests/` 里没有写死“共 8 项”的断言，写死“8 项”的地方都在文档里，本单同批更新。
 
 ---
 
@@ -351,3 +353,69 @@ FORMAL_VECTOR_PATHS = ["formal/vectors/"]
 6. **X1 字符串插值的已知限制**：只识别 `ident!"…"` 形式；普通字符串里的 `{…}` 当作字符串内容。X4 的白名单（`sorryAx`）兜底。
 7. **MEMORY.md §1 余量约 0.6 KB**，下次往 §1 加条目前可能要按 archive_sop 先归档。
 8. **合入时机**：合入 `develop` 时确认没有编排批次停在 ACCEPTING；后台编排进程重启后才加载新代码。
+
+---
+
+## 4. 返工 1（2026-11-28，验收报告 [`2026-11-28_formal_a2_pipeline_gates_acceptance.md`](../../tests/2026-11-28_formal_a2_pipeline_gates_acceptance.md) 退回）
+
+### 4.1 必修项与处置
+
+| # | 验收项 | 处置 | 修法性质 |
+| :-- | :-- | :-- | :-- |
+| 1 | （major）X4 公开定理列举用正则（`CMD_RE` / `listPublicTheorems`），认不出 `open / omit / include / variable … in theorem` 同行写法；未登记的定理不进 `#print axioms`，一条依赖注入公理、证明 `False` 的定理可让 X1–X5 全过（V8） | 新增 `formal/tools/env_audit.lean`：`import Lean` + `import JennyCore` 后遍历环境里模块名以 `JennyCore` 开头的全部常量（实测 6510 个），输出 `JENNY_X4 MOD / THM / AXIOM / DEP / END` 行。`tools/formal_check.ts` 新增 `parseEnvAudit` / `checkEnvAudit` / `checkModuleCoverage`，`runX4` 改为：① 公开定理全集取环境列举（`thmInfo`、非 `private`、非内部名、非结构投影、有声明位置；实测恰为 191 条，与登记表一一对应）；② `JennyCore.*` 中任何 `axiomInfo` 常量（含 `run_cmd` / `addDecl` 注入）即失败；③ 全部常量（不论种类、是否 `private`、是否登记）的 `collectAxioms` 闭包按白名单判定；④ 缺 `END` 行、THM 行数与 END 计数不符、常量 0 个、lean 报 `error:` 都判失败；⑤ `formal/JennyCore/` 下未被 `JennyCore.lean` 导入的 `.lean` 判失败（不在构建与审计范围）；⑥ 原 `#print axioms` 逐条复核保留。`listPublicTheorems` 保留导出（接口契约）但注明只作诊断，X4 不再使用 | **根本解决**：定理与公理的全集由 Lean 环境给出，不再从源码形状猜声明；正则未扩展，无临时措施，不需退役计划。安全保证不依赖“有声明位置”这一筛选——没有位置的常量（如元编程直接 `addDecl` 的定理）不要求登记，但它的公理闭包照样按白名单判定，引用的注入公理本身也会作为 `axiomInfo` 被拦下 |
+| 2 | （major 的测试锁）补 `<命令> in theorem` 漏登与“同行 in + 自定义公理”端到端用例，撤回修复须变红 | `formal_check_test` 新增：纯函数 9 条（`parseEnvAudit` / `checkEnvAudit`：缺 END、计数不符、0 常量、公理常量、白名单外依赖含 `private`、`native_decide` 公理、`error`）；假 lake 命令行路径 5 条（环境列出的定理未登记、公理常量、输出截断、未导入的 `.lean`、缺 `env_audit.lean`）；**真实 Lean 端到端 4 条**（复制 `formal/` 含 `.lake` 到临时目录，新增 `JennyCore/ZzHidden.lean` 并在 `JennyCore.lean` 导入）：a. `open Nat in`、`omit [Inhabited α] in`、`include h in`、`variable (n : Nat) in` 四种同行写法不登记 → X4 FAIL 并逐条点名，X1–X3、X5 照常 PASS；b. 四条补登后 X1–X5 全过（列举不误报）；c. 验收 V8 原样复现（`run_cmd liftCoreM <\| addDecl (.axiomDecl …)` 注入 `accJudgeAx` + `open Nat in theorem acc_judge_hidden : False := accJudgeAx` 不登记）→ X4 FAIL，未登记、公理常量、白名单外依赖三处都点名，退出码 1；d. 同一定理登记后仍 FAIL（注入公理不靠登记表兜底）；另加 X1 `sorryAx` 1 条 | 测试锁 |
+| 3 | （minor）`formal/README.md` 第 21、42 行仍写“185 条”；第 85 行 A1 自检段与实测矛盾 | 第 21 行改为“2026-11-28 A2 实测 191 条；条数以 X4 实测为准”，并新增 `tools/env_audit.lean` 一行；第 42 行同改，并补 `lake env lean tools/env_audit.lean` 命令；第 85 行 A1 原文保留，后面追加“更正（2026-11-28，A2）”一段，指向本日志 §0.1（A1 漏登 8 条、误登 `Slot` 两次）。X4 / X1 判定表同步新口径 | 根本解决（文档） |
+| 4 | （minor，交用户确认）`formalCacheUsable` 放宽复用条件，改写了已拍板 Q2 / §4.4.1 | 设计修改日志 ④ 标“待用户确认”；本日志“待裁定项”登记第 1 条；`acceptance_sop.md`、编排设计 §4.2、`tools/README.md`、`formal/README.md` 对应句子加“待用户确认”。代码未改（验收线判定技术上成立，V19 无误复用），等用户裁定 | 待裁定，不自行择一 |
+| 5 | （minor，建议）pre-commit 只跑 X1，直接写 `sorryAx False` 能过钩子 | `SORRY_RE` 增 `sorryAx`，命中写“sorry（sorryAx）”；单测 1 条，真实钩子实测被拒（§4.4） | 根本解决（钩子层快速拦截；第 9 项 X2 / X4 仍兜底） |
+
+同类问题复发判定：本轮是 X4 首次退回，非同根因第二次复发，未触发铁律 5 的停工条件。设计 §4.2 X4 ① 原文“自动扫描非 `private` `theorem` 标识符”落为“由 Lean 环境列举”，记在形式化设计修改日志“A2 返工 1”行（正文不改）。
+
+### 4.2 先红后绿与撤回变异
+
+- **复现（改动前，旧代码 `f8bd85ad`）**：在 scratchpad 副本的 `formal/` 里加 `ZzHidden.lean`（四种 in 写法 + 注入公理 + `acc_judge_hidden : False`），`node tools/formal_check.ts check --mode lean --root <副本>`：退出码 0，X1–X5 全 PASS，X4 报“公开定理 191 条，审计登记 191 条，一一对应”。与验收 V8 一致。
+- **用例先行**：先改 `formal_check_test.ts`，首跑因 `parseEnvAudit` / `checkEnvAudit` 未导出报 `SyntaxError`，退出码 1（红）。
+- **实现后**：`formal_check_test` 122 通过、0 失败。
+- **撤回修复（导出副本）**：把 `tools/`、`formal/` 复制到 scratchpad，只把副本里的 `runX4` 换回 `f8bd85ad` 的正则版本，跑副本里的 `formal_check_test`：**113 通过、9 失败**。变红的有：真实 Lean a（四种 in 写法漏登）、b、c（V8 复现），假 lake 的环境列举未登记、公理常量、输出截断、未导入 `.lean`、缺 `env_audit.lean`，以及调用记录断言。d 在撤回后仍通过（登记后旧 `#print axioms` 本来就能拦），符合预期。副本测完已删。
+
+### 4.3 提交
+
+| 提交 | 内容 |
+| :-- | :-- |
+| `782d827b` | `feat(formal)`：`formal/tools/env_audit.lean`（新增）、`tools/formal_check.ts`、`tools/tests/formal_check_test.ts` |
+| `49449340` | `docs(rules)`：`formal/README.md`、`tools/README.md`、`docs/rules/acceptance_sop.md`、`docs/design/tools/agent_orchestrator_design.md`、`docs/design/tools/formal_pipeline_integration_design.md` |
+| 本提交 | `docs(tasks)`：本日志 §4 与待裁定项、交接单“完成情况汇总（返工 1）” |
+
+### 4.4 提交态实测（代码 HEAD = `49449340`，2026-11-28）
+
+| 命令 | 结果 |
+| :-- | :-- |
+| `npm --prefix tools run typecheck` | 退出码 0 |
+| `node tools/tests/formal_check_test.ts` | 122 通过，0 失败（第 1 轮 103 条；本轮新增 19 条，含真实 Lean 端到端 4 条、X1 `sorryAx` 1 条；本机有 lake、`formal/.lake` 已构建、有 java + `tla2tools.jar`，无 SKIP） |
+| `node tools/tests/preflight_hooks_tickets_test.ts` | 157 条全过，280 秒 |
+| `node tools/tests/orchestrator_v1_test.ts` | 238 条全过，258 秒 |
+| `node tools/tests/orchestrator_v1_1_test.ts` | 163 条全过，32.6 秒 |
+| `node tools/tests/ledger_seq_test.ts` | 14 条全过 |
+| `node tools/formal_check.ts check --mode lean --json …` | 退出码 0：X1 扫 11 个 `.lean` 0 命中；X2 `Build completed successfully (21 jobs).`；X3 `F0 17/17 AND F1 103/103 F2 29/29 PROBES PASSED`；X4 “Lean 环境列举 JennyCore.*：模块 8 个、常量 6510 个，源码公开定理 191 条，审计登记 191 条，一一对应；无公理常量”；X5 137937 字节一致 |
+| `node tools/formal_check.ts check --mode static` | 退出码 0，X1 PASS |
+| 真实钩子 | `mktemp -d` 临时仓库（`/tmp/tmp.DMQj1E0krg`，测完删除），复制本 worktree 的 `tools/`、`formal/`（不含 `.lake`）与 `docs/rules/agent_collaboration.md`，`git config core.hooksPath <仓库>/tools/githooks`，初始提交放行；真实 `git commit`：① `Types.lean` 末尾加 `by sorry` 并暂存 → 退出码 1，`formal_check --mode static 失败（X1）… Types.lean:136  sorry`；①′ 改为 `sorryAx False` → 退出码 1，`Types.lean:136  sorry（sorryAx）`；② 只暂存手改（末尾加空格）的 `f1_predicates.json` → 退出码 1，“派生向量禁止直接手改：…”；③ `Types.lean` 末尾加含“sorry”字样的注释 → 退出码 0，提交成功 |
+| `cd compiler && node src/jenny.ts grammar-check / diag-check / attr-check / builtin-check` | 四项退出码 0（diag 144 码 / 28 别名 / 26 panic 名；attr 11 个；builtin 56 类 / 3 错误 / 50 常量 / 352 方法） |
+| `cd compiler && node tools/regress.ts` | 42 / 42 通过，退出码 0，347.4 秒（与单测并行跑，较第 1 轮慢）；E42 `predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)` |
+| `node tools/regress.ts --catalog` | 出处 309 个 ID，清单 309 个 ID，一致，退出码 0 |
+| `wc -c AGENTS.md` | 5400 字节（本轮未改） |
+| 文档相对链接 | 本轮新增行中的 13 条相对链接逐条 `test -e`，0 条失效；`node compiler/tools/docs_audit.ts --all` 全仓失效链接 174 个，与第 1 轮 / `origin/develop` 相同，无新增 |
+
+### 4.5 本单 preflight
+
+- 在 `49449340` 上跑 `node tools/preflight.ts --task T-20261127-formal-a2-pipeline-gates --base origin/develop --json …`：退出码 1，改动 27 个文件；第 2 项“三件套闭环”FAIL，原因是交接单在“验收结论”之后还没有“完成情况汇总（返工）”（本提交补上）；其余第 1、3、4、5 项 PASS，6～8 项 SKIP，**第 9 项 PASS**：`--mode lean`（命中 `formal/tools/audit_axioms.lean`、`formal/tools/env_audit.lean`），X1–X5 全过。
+- 本提交之后的复跑结果回填在 §4.6。`--base origin/develop` 的原因同卷首（本地 `develop` 不含 A1）。
+
+### 4.6 收口复跑
+
+（待本提交后实跑回填。）
+
+### 4.7 遗留
+
+1. **复用口径待用户裁定**：见“待裁定项”第 1 条。
+2. **X4 耗时**：环境列举对 6510 个常量逐个 `collectAxioms`，暖缓存时 X4 约 1～2 秒，机器繁忙时实测 46 秒（与 regress、三份单测并行）。ACCEPTING 导出副本从零构建时另计。
+3. 第 1 轮遗留（X6 待 B1、`.tools-cache/` 归 B1、导出副本无 `.lake` 等）不变，见 §3。
+

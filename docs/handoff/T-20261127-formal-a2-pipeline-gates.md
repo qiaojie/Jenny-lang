@@ -79,3 +79,18 @@
 - **其他（minor）：** pre-commit 的 X1 不扫 `sorryAx`（第 9 项 X2 兜底）；`formal/README.md` 仍写“185 条”；同提交复用口径放宽未经用户确认，设计 §4.4.1 / Q2 正文未改，须登记待裁定项。
 - **合格项：** typecheck 0 错，单测 103 / 157 / 238 / 163 / 14 全过，`regress` 42/42、`--catalog` 309/309，四个 `*-check` 通过，preflight（`--base origin/develop`）退出码 0；X1–X3、X5、X6、缺工具失败关闭、TLC 探测顺序、第 9 项路由与 SKIP、真实钩子拒 / 放路径、编排器复用判定均经撤回变异核对合格。
 - **必改清单：** 见报告 §6（返工评估：`local_fix`，非同根因，可自动返工 1 轮）。
+
+## 完成情况汇总（返工 1）
+
+- **结论：** 🔎 自检通过，待独立验收（`claude-code` 实施，交 `claude-acceptance` 第 2 轮）。
+- **提交：** `782d827b` X4 改由 Lean 环境列举（新增 `formal/tools/env_audit.lean`）与测试锁；`49449340` 文档同步；随后 `docs(tasks)` 提交任务日志 §4 与本汇总。分支未推送。
+- **必修项处置（详见[任务日志](../log/tasks/T-20261127-formal-a2-pipeline-gates.md) §4.1）：**
+  1. （major）**根本解决**：X4 的公开定理全集改由 Lean 环境列举（`thmInfo`、非 `private`、非内部名、非结构投影、有声明位置，实测 191 条），`JennyCore.*` 中出现公理常量即失败，全部 6510 个常量的公理闭包按白名单判定，输出缺 `END` 或有未导入的 `.lean` 都判失败。没有扩正则，无临时措施。
+  2. （测试锁）`formal_check_test` 新增 19 条，其中真实 Lean 端到端 4 条：`open / omit / include / variable … in theorem` 漏登 → X4 FAIL 并逐条点名；补登后全过；验收 V8 原样复现（注入公理 + `open Nat in theorem acc_judge_hidden : False`）→ X4 FAIL、退出码 1；登记后仍 FAIL。撤回修复（导出副本里把 `runX4` 换回正则版）后 9 条变红。
+  3. （minor）`formal/README.md` 条数改为 191（并注明以 X4 实测为准），A1 自检段保留原文并追加更正，指向任务日志 §0.1。
+  4. （minor）复用口径放宽：设计修改日志 ④ 标“待用户确认”，任务日志“待裁定项”第 1 条登记；代码未改，等用户裁定。
+  5. （建议项）X1 增扫 `sorryAx`，真实钩子实测被拒。
+- **提交态实测（代码 HEAD `49449340`）：** typecheck 退出码 0；`formal_check_test` 122/122、`preflight_hooks_tickets_test` 157/157、`orchestrator_v1_test` 238/238、`orchestrator_v1_1_test` 163/163、`ledger_seq_test` 14/14；`check --mode lean` 退出码 0（X4 191/191，常量 6510，无公理常量；X5 137937 字节一致），`--mode static` 退出码 0；真实钩子：`sorry`、`sorryAx`、只手改向量三条被拒，合法注释改动放行；四个 `*-check` 退出码 0；`regress` 42/42、`--catalog` 309/309；`AGENTS.md` 5400 字节；新增 13 条相对链接 0 失效。
+- **preflight：** `--base origin/develop`（本地 `develop` 不含 A1）。收口复跑结果见任务日志 §4.6。
+- **待用户裁定：** 编排器同提交复用口径放宽（任务日志“待裁定项”第 1 条）。
+
