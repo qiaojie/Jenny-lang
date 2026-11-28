@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-3-gc-jrt-runtime
-- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：774c121b
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h52m（Agent 1h39m + 测试 13m18s）；消耗：agy 1.45M · claude 21.53M ($9.62)
+- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：51dd1d4f
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h0m（Agent 1h40m + 测试 20m3s）；消耗：agy 1.45M · claude 24.20M ($10.60)
 
 ## 状态迁移
 
@@ -21,15 +21,16 @@
 | 2026-11-28 22:38:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-28 22:46:27 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a5e3f807 |
 | 2026-11-28 22:49:50 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-3-gc-jrt-runtime |
+| 2026-11-28 22:58:18 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261128-s2-4-3-gc-jrt-runtime |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 54 | 22 | 7 | 282 | 113 | 39 | 9 |
-- impact_scan：可比 6503 个，预测外 0 处
-- fuzz：种子 103122001，健全性缺陷 0/0
+- impact_scan：可比 6498 个，预测外 0 处
+- fuzz：种子 103122002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -42,6 +43,10 @@
 - The catalog E16 row now reads 2750 cases, run 2728/2728, gap 18, known 4, 128/128 codes covered (I ran spec_corpus --strict after the merge). This task added no corpus cases; the 48 new ones come from the base's S2.4-2, and none of the case IDs overlap.
 - jrt_tests #106 已锁死 FC-10（ownArg 对 shared String 与 gc 具名位置均断言非 Loc、计数 1->2、被调重赋不改写调用方），/tmp 副本撤回 FC-10 变异实测即红（M8/X1）。
 - 合并 S2.4-2 带入的 5 条过期 S2.4-3 exec: skip 已清零：W0308-P2/P4 与 E0520-P2 去 skip 真跑通过，W0308-P5 补无副作用非泛型入口 ok() 真跑通过，W0308-P3（闭包捕获强环正例）理由改指 T17 / S2.7，已同步回测清单 E16/E18 行。
+- D319（🟡 Minor，基线既有、范围外，首轮已登记）仍开放：本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 不命中，栈 dyn / heap dyn / gc dyn 三族都受影响，留后续单处理。
+- W0308-P3 正例本身构造闭包捕获强环，仍保留 exec: skip（理由已改指 T17 / S2.7），等后备追踪落地、退役 T17 时再转真跑。
+- 台账收尾：T15 追加“已验收（退役）”，T16 / T17 追加“已验收（临时措施）”，报告均为 2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_rework.md。
+- fuzz 生成器仍没有 gc 算子（交接单“不做什么”），差分模糊对托管堆运行时的覆盖只来自语料与 35 号公理里的 gc 程序。
 
 ## 流程摩擦
 

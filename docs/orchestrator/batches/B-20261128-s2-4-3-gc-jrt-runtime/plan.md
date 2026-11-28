@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
+| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -117,6 +117,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-3-gc-jrt-runtime。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m19s
 - **相关产出**：提交 `774c121b`
+
+#### 步骤 9：独立返工复核（PASS_WITH_NOTES）（2026-11-28 22:58:16 +09:00）
+
+- **做了什么**：这轮复核通过，本单可以收尾。上次退回的那处测试，实施线已补上能分辨“修没修”的断言：我把那处修复撤掉，测试马上报错，说明真的锁住了。5 条“等本单再跑”的旧跳过标注也已处理好：4 条改成真跑，1 条因为本身会造出循环引用，改成标明等后备回收落地再跑。上次发现的老问题（同名类型时按模块限定的类型转换匹配不上）不是本单引入的，仍挂在台账 D319 上，留给后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m39s · 测试耗时 6m45s · Token 2.67M（in 18 / out 8.2k / think 728 / cache 2.62M） · $0.98 · 11 轮
+- **相关产出**：提交 `51dd1d4f` · [docs/tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_rework.md](../../../tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_rework.md) · [docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -124,11 +130,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-3-gc-jrt-runtime · S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h52m（Agent 1h39m + 测试 13m18s）
-- **累计 Token 与费用**：agy 1.45M · claude 21.53M ($9.62)
+- **结论**：独立验收与全量门禁全部通过（自动返工 1 次），分支 `orch/T-20261128-s2-4-3-gc-jrt-runtime` 已推送，待合入 develop。
+- **总耗时拆解**：总 2h0m（Agent 1h40m + 测试 20m3s）
+- **累计 Token 与费用**：agy 1.45M · claude 24.20M ($10.60)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [详细流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - 已退役临时措施 T15（删 verify/gc/gc_runtime_guard.ts 与 gen.ts TEMP(T15)，gen.ts K 回落 -1），并经 ledger_seq.ts 新登记两条过渡窗口临时措施：T16（KA/KB 隐式守卫窗口，归 S2.5 退役）与 T17（域结束残余强环归 fail 窗口，归 S2.7 退役）。
   - 35 号语料 A16-N1 原写 keep.push(n) 在 S2.4-1 Q2 后触发 E0211，参照 A11-P1 先例迁写为 keep.push(n.clone()) 后静态零诊断并在注入 gcRcMax=8 下实测触发 REFCOUNT_OVERFLOW（rc === 8）。
   - 纳入两项 SOP §4.3 连带根本修复：① jrt.ts ownArg 对 storage === "shared" 具名位置按值 copy（补 String 单测与端到端回归，零泄漏零双释）；② jrt.ts Vec.push/reserveVec/insertVec 重分配按 old.cells.length 计步（tick(cost)），根治 A16-N1 无限 push 循环在 ref_exec 中 O(N^2) 挂死问题。
@@ -138,6 +144,10 @@
   - The catalog E16 row now reads 2750 cases, run 2728/2728, gap 18, known 4, 128/128 codes covered (I ran spec_corpus --strict after the merge). This task added no corpus cases; the 48 new ones come from the base's S2.4-2, and none of the case IDs overlap.
   - jrt_tests #106 已锁死 FC-10（ownArg 对 shared String 与 gc 具名位置均断言非 Loc、计数 1->2、被调重赋不改写调用方），/tmp 副本撤回 FC-10 变异实测即红（M8/X1）。
   - 合并 S2.4-2 带入的 5 条过期 S2.4-3 exec: skip 已清零：W0308-P2/P4 与 E0520-P2 去 skip 真跑通过，W0308-P5 补无副作用非泛型入口 ok() 真跑通过，W0308-P3（闭包捕获强环正例）理由改指 T17 / S2.7，已同步回测清单 E16/E18 行。
+  - D319（🟡 Minor，基线既有、范围外，首轮已登记）仍开放：本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 不命中，栈 dyn / heap dyn / gc dyn 三族都受影响，留后续单处理。
+  - W0308-P3 正例本身构造闭包捕获强环，仍保留 exec: skip（理由已改指 T17 / S2.7），等后备追踪落地、退役 T17 时再转真跑。
+  - 台账收尾：T15 追加“已验收（退役）”，T16 / T17 追加“已验收（临时措施）”，报告均为 2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_rework.md。
+  - fuzz 生成器仍没有 gc 算子（交接单“不做什么”），差分模糊对托管堆运行时的覆盖只来自语料与 35 号公理里的 gc 程序。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge-step prompt says to run the relevant `*-check` commands, but it doesn't say where they live: there are none in tools/ or in any package.json. I found them in spec_change_sop.md (`node src/jenny.ts grammar-check` and the rest), and spec_corpus.ts is under compiler/tools/, not the top-level tools/ path the catalog row suggests. It took some searching, but every check ran.
 <!-- ORCH:END:human_summary -->
