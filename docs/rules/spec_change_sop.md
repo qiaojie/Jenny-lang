@@ -68,6 +68,11 @@
 2. **先改真值源，再 sync，再改编译器，最后改语料和文案。**
 3. **分步实施时，** 只有提案明确划到后续步骤的触点可以留下，其余都属于当前步骤。
 4. **规范示例要能被现行编译器解析**（[`lessons.md`](./lessons.md) 第 9 条）。
+5. **形式化预言机联动（`E42`）：** 规范变更触及类型谓词或引用组合矩阵时，`regress` 的 `E42` 会显出编译器与派生向量 `formal/vectors/f1_predicates.json` 的差异。向量是派生预言机、不是真值源，处理方式二选一：
+   - **有 `lake` 时同批改 `formal/`：** 改 Lean 模型后运行 `node tools/formal_check.ts sync` 重新导出向量，与生成源同批提交；`preflight` 第 9 项会按 `--mode lean` 跑 `X1`–`X5` 核验。
+   - **先行合入（登记 `formal_lags`）：** 本单不改 `formal/`，或执行机没有形式化工具链时，在 [`docs/ledger/formal.md`](../ledger/formal.md) 登记一条 `FMxx`，并在 `compiler/tools/formal_diff.gaps.json` 加一条 `direction: "formal_lags"`、`owner: "FMxx"` 的豁免后先行合入，不阻塞规范与编译器的同批切换；波次出口前须清零或逐条经用户批准延期（[`acceptance_sop.md`](./acceptance_sop.md) §7）。
+
+   `formal/vectors/*.json` 禁止手改（`pre-commit` 钩子会拒绝只暂存向量的提交）。差异若是编译器偏离规范，按 `compiler_lags` 或本单修复处理；若是规范空白或矛盾，停下请用户裁定。分诊规则的权威来源是 [`formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md) §3.3 与 §7 Q7。
 
 ### 第 4 步：验收
 
@@ -98,3 +103,4 @@
 | 把语言规则写进流程文档 | v2.0 方法论分卷规定“静默补全 `own`” | 语言规则只写在规范卷 |
 | 改完没有反查 | 补一处、破三处 | 第 4 步按清单反查；连环补丁就停（`lessons.md` 第 7 条） |
 | 全局保留字误伤 | `weak` 曾使 `.weak()` 无法解析 | 新关键字优先上下文化（`lessons.md` 第 11 条） |
+| 手改派生向量迁就编译器 | 规范改了谓词，直接改 `f1_predicates.json` 让 `E42` 变绿 | 第 3 步第 5 条：同批改 `formal/` 并 `sync`，或登记 `formal_lags` 先行合入 |

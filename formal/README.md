@@ -2,6 +2,10 @@
 
 本目录是 Jenny 语言核心内存安全公理（[`core/00`](../docs/design/specs/core/00_memory_model.md) ～ [`core/03`](../docs/design/specs/core/03_views_and_origin.md)）的 **Lean 4（`v4.35.0`）机器检查健全性证明与可执行测试原型**，遵循**零 `sorry`、零自定义 `axiom`** 铁律。
 
+> **定位（2026-11-27 Q6 拍板）**：主线派生预言机与高风险协议前置验证线（`E42` + 按触点 `X1`–`X6`，[`tools/formal_check.ts`](../tools/formal_check.ts)，`preflight` 第 9 项）。规范仍是唯一真值源；本目录的模型与 [`vectors/`](./vectors/) 下的导出向量是对规范的机器检查解读（派生预言机），不是真值源，与编译器不一致时按设计 §3.3 三向分诊。
+> **权威设计**：[`formal_pipeline_integration_design.md`](../docs/design/tools/formal_pipeline_integration_design.md)（§4.2～§4.4 管线触点、§7 Q1–Q7 拍板结论）；本 README 是使用说明，与设计或 [`tools/README.md`](../tools/README.md) 冲突时以设计和实现为准。
+> **任务入口**：新任务一律走顶层 [`docs/handoff/`](../docs/handoff/)、[`docs/log/tasks/`](../docs/log/tasks/)、[`docs/tests/`](../docs/tests/)、[`docs/ledger/`](../docs/ledger/README.md)（模型缺陷与 `formal_lags` 记在 [`docs/ledger/formal.md`](../docs/ledger/formal.md)，编号 `FMxx`）；[`formal/docs/`](./docs/) 是 2026-11-11～11-27 独立分支期的只读存档（见 §5）。
+
 ## 1. 模块布局
 
 | 文件 | 对应规范 | 内容摘要 |
@@ -80,7 +84,108 @@ import JennyCore
 
 2026-11-28 A1（`T-20261127-formal-a1-f1-oracle`）自检：以上 28 条既有核心定理声明全部未改，连同本单新增 5 条分极性定理（`bare_param_polarity_contract`、`slot3_ground_exact`、`must_slot_subst_sound`、`may_slot_subst_sound`、`exact3_slot_subst_sound`）在内全仓库 185 条公开定理已由 [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) 全量审计，公理集合均落在标准基础公理 `{propext, Classical.choice, Quot.sound}` 之内（无 `sorryAx`、无 `ofReduceBool`、无自定义公理）。
 
-## 4. 伴随计划与任务交接（物理隔离约定）
+## 4. 运行与门禁（`tools/formal_check.ts`）
+
+[`tools/formal_check.ts`](../tools/formal_check.ts) 是形式化线的统一入口（纯 Node，零第三方依赖，不用 Python），`preflight` 第 9 项、`pre-commit` 钩子与编排器都调用它。上面 §2 的手工命令仍可单独使用，判定口径以本节为准。
+
+### 4.1 用法
+
+```bash
+# 检查（默认子命令 check、默认 --mode all），在仓库根运行
+node tools/formal_check.ts [check] [--mode all|lean|tla|static] [--json <out>] [--root <dir>] [--tlc-timeout <sec>]
+
+# 重新导出全部派生向量（Lean 向量与 formal/tla/mutations.json 中 vectorExports 登记的向量）
+node tools/formal_check.ts sync [--root <dir>]
+```
+
+- `--root` 默认为脚本所在仓库根，没有 `.git` 的导出副本里也能用。
+- **退出码只有 `0` 和 `1`**：`0` = 全部通过或按规则跳过；`1` = 有失败、缺工具或用法错误（含未知模式）。**不存在“缺工具时返回 0”的路径。**
+- 输出：每项一行 `[PASS|FAIL|SKIP] X<n> <名称>`，明细缩进 6 个空格；末行是 `formal_check 结果：全部通过` 或 `formal_check 结果：退出码 1：<摘要>`。
+- `--json <out>` 写出报告（`schemaVersion: 1`、`mode`、`exitCode`、`ok`、`envMissing`、`backends`、按模式顺序排列的 `checks` 及各项耗时）。
+- `sync` 只在导出命令退出码为 `0` 时写文件；缺工具时退出码 `1`。
+
+### 4.2 六项检查 `X1`–`X6`（全部失败关闭）
+
+| 模式 | 执行项 |
+| :---: | :--- |
+| `static` | `X1` |
+| `lean` | `X1`–`X5` |
+| `tla` | `X6` |
+| `all` | `X1`–`X6` |
+
+| 编号 | 检查项 | 判定 |
+| :---: | :--- | :--- |
+| `X1` | Lean 静态洁净度 | 剥除注释与字符串后扫描 `formal/**/*.lean`：`sorry`、`axiom` 声明、`native_decide` 都判失败并给出行号；块注释未闭合也判失败；`#print axioms` 不算违规 |
+| `X2` | Lean 全量构建 | `cd formal && lake build` 退出码 `0` 且日志无 `warning:` |
+| `X3` | Lean 可执行探针 | `lake exe jenny_proto` 退出码 `0` 且输出含 `PROBES PASSED` |
+| `X4` | 导出定理完备公理审计 | ① `formal/JennyCore/*.lean` 的全部非 `private` `theorem` 都登记在 [`tools/audit_axioms.lean`](./tools/audit_axioms.lean)（漏登、重复登记、登记了非定理名都判失败）；② `lake env lean tools/audit_axioms.lean` 中每条登记定理都有公理行，且公理只许出现白名单 `propext`、`Classical.choice`、`Quot.sound`（白名单判定：`sorryAx`、`Lean.ofReduceBool`、`Lean.trustCompiler`、自定义公理，以及 Lean 4.35 下 `native_decide` 产生的 `<decl>._native.native_decide.ax_*` 都会被拦下） |
+| `X5` | 派生向量零漂移 | 逐项运行登记的导出命令（现为 `lake exe jenny_proto --dump-f1-vectors` → [`vectors/f1_predicates.json`](./vectors/f1_predicates.json)），与入库文件逐字节比对；`formal/vectors/` 下有未登记（来源不明）的文件也判失败 |
+| `X6` | TLA+ 穷举与撤回变异杀伤 | 有 `formal/tla/*.tla` 时才运行（没有时记 `SKIP`，也不探测后端）：按 `formal/tla/mutations.json` 在临时副本里跑每个基准模型（退出码 `0` 且输出含 `No error has been found`），再逐个注入变异体（输出须匹配 `Invariant <名> is violated`，`<名>` 取 `expectInvariant` 中任一个）；任一变异体存活、锚点不存在、基准模型违例、缺清单、`.cfg` 未登记都判失败；`vectorExports` 登记的 TLA+ 向量同样逐字节比对 |
+
+`X2` 失败时 `X3`–`X5` 一律记失败，原因写“前置 X2 未通过，未执行”。
+
+### 4.3 环境探测与缺工具提示
+
+- **`lake`（`lean` / `all` 模式）**：先查 `PATH`，再查 `~/.elan/bin`。缺失时退出码 `1`、`envMissing` 含 `lake`，提示“已查 PATH 与 ~/.elan/bin”，并给出 `bash tools/setup_lean.sh` 或 `export PATH=$HOME/.elan/bin:$PATH`。
+- **TLC 双后端（`tla` / `all` 模式，且存在 `formal/tla/*.tla`）**，按序探测：
+  1. 环境变量 `TLC_BIN`；
+  2. `formal/.tools-cache/tlc`（Windows 下为 `tlc.exe`）；
+  3. `PATH` 里的 `tlc`；
+  4. `java`（先查 `PATH`，再查 `$JAVA_HOME/bin/java`）加 jar（先查 `TLA2TOOLS_JAR`，再查 `formal/.tools-cache/tla2tools.jar`）。
+
+  显式设置的 `TLC_BIN` 或 `TLA2TOOLS_JAR` 指向无效路径时直接报错，不往后找；只有 jar 没有 `java` 算缺失。两个后端都缺时退出码 `1`、`envMissing` 含 `tlc`，提示同时给出两条配置路径：`TLC_BIN` / `formal/.tools-cache/tlc` / `PATH` 里的 `tlc`，或 `java` 加 `TLA2TOOLS_JAR` / `formal/.tools-cache/tla2tools.jar`（`bash tools/setup_tla.sh`）。
+- **调用方式**：原生 `<bin> -workers 1 -metadir <tmp>/meta_<id> -config <cfg> <spec>`（cwd 为临时副本）；JVM `java -Xmx<xmx> -XX:+UseParallelGC -cp <jar> tlc2.TLC <同一组参数>`，`<xmx>` 取 `JENNY_TLC_XMX`（默认 `1g`）。TLC 二进制与 jar 都不入库。
+
+### 4.4 `formal/tla/mutations.json`（v1 格式）
+
+```json
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "spec": "GcRcGuard.tla",
+      "cfg": "GcRcGuard.cfg",
+      "mutations": [
+        {
+          "id": "M1",
+          "file": "GcRcGuard.tla",
+          "find": "<精确文本，在目标文件中恰好出现 1 次>",
+          "replace": "<替换文本>",
+          "expectInvariant": "Inv_X",
+          "note": "可选"
+        }
+      ]
+    }
+  ],
+  "auxiliary": [
+    { "cfg": "GcRcGuardTrace.cfg", "reason": "轨迹诱捕配置，不作基准运行" }
+  ],
+  "vectorExports": [
+    { "vector": "gc_rc_guard_traces.json", "argv": ["node", "formal/tla/export_traces.ts"] }
+  ]
+}
+```
+
+- `file` 可省略，默认等于该模型的 `spec`；`expectInvariant` 可写一个名字或名字数组；`auxiliary`、`vectorExports` 可省略。
+- 路径都相对 `formal/tla/`；`vectorExports` 的 `argv` 从仓库根运行（`argv[0]` 为 `"node"` 时换成当前 Node），stdout 与 `formal/vectors/<vector>` 逐字节比对。
+- 校验：每个 `*.cfg` 必须是某个模型的 `cfg` 或登记在 `auxiliary`；每个模型至少 1 个变异体；变异 `id` 全文件唯一；`expectInvariant` 必须以独立单词出现在该模型的 `cfg` 里；`formal/vectors/` 下每个文件都必须登记（Lean 向量在 `formal_check.ts` 的 `LEAN_VECTOR_EXPORTS`，TLA+ 向量在 `vectorExports`）。
+
+### 4.5 主线门禁接入
+
+- **`preflight` 第 9 项**（`merge-base..HEAD` 的改动文件）：
+  - Lean 触发路径：`formal/JennyCore/`、`formal/Main.lean`、`formal/JennyCore.lean`、`formal/lakefile.*`、`formal/lean-toolchain`、`formal/lake-manifest.json`、`formal/tools/`，以及 `formal/` 下其他 `.lean`（`formal/docs/` 除外）；TLA+ 触发路径：`formal/tla/` 下非 `.md` 文件；向量：`formal/vectors/gc_*` 归 TLA+，其余归 Lean。
+  - 只命中 Lean 侧跑 `--mode lean`，只命中 TLA+ 侧跑 `--mode tla`，两侧都命中跑 `--mode all`；都没命中 `SKIP`（不起子进程，0 秒）。
+  - 不触发：本 README、`formal/docs/**`、`formal/.gitignore`、`formal/tla/*.md`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json`。
+- **`pre-commit` 钩子**（`git config core.hooksPath tools/githooks` 启用）：暂存了 Lean 源时只跑秒级 `--mode static`（`X1`）；暂存了 `formal/vectors/` 下的向量、却没有同批暂存任何 Lean / TLA+ 生成源时当场拒绝。没启用钩子时，同样的问题由 `preflight` 第 9 项兜底拦下。
+- **编排器**：`PREFLIGHT` 把第 9 项结果连同实测提交号持久化；`ACCEPTING` 时待验提交不变（其后只有编排器 `plan.md` 同步提交也算不变）就直接复用，对齐产生新合并提交且触及 `formal/` 时才在导出副本补跑一次（[编排设计](../docs/design/tools/agent_orchestrator_design.md) §4.2）。
+
+### 4.6 派生向量禁止手改
+
+`formal/vectors/*.json` 只由 `node tools/formal_check.ts sync` 生成，并与生成源（Lean / TLA+ 模型）同批提交。编译器与向量不一致又暂时不改 `formal/` 时，不要改向量，而是在 [`compiler/tools/formal_diff.gaps.json`](../compiler/tools/formal_diff.gaps.json) 登记豁免（`formal_lags` 绑 `FMxx`，`compiler_lags` 绑 `Dxxx` 或切片号；规则见 [`spec_change_sop.md`](../docs/rules/spec_change_sop.md) §3 第 3 步第 5 条）。
+
+## 5. 历史存档：伴随计划与任务交接（只读）
+
+> **2026-11-27 Q4 起本节所列文档只读保留**：新任务不再写入 `formal/docs/`，统一走顶层 `docs/`（见卷首“任务入口”）。原 `F4` / `F5` 全栈 Lean 解释器方案已按 Q3 作废，由 [`formal_pipeline_integration_design.md`](../docs/design/tools/formal_pipeline_integration_design.md) §5 的 TLA+ / Lean 双轨方案取代。下文保留独立分支期的原始说明。
 
 为避免与主线分支顶层 `docs/` 发生合并冲突，`formal` 分支上的形式化规划、交接文档与任务日志统一存放在 [`formal/docs/`](./docs/handoff/README.md) 下：
 
@@ -88,4 +193,4 @@ import JennyCore
 - **任务交接索引**：[`docs/handoff/README.md`](./docs/handoff/README.md)
   - [`T-20261111-formal-f1-f2.md`](./docs/handoff/T-20261111-formal-f1-f2.md)、[`T-20261112-formal-f1-f2-fix.md`](./docs/handoff/T-20261112-formal-f1-f2-fix.md)、[`T-20261112-formal-f1-fix2.md`](./docs/handoff/T-20261112-formal-f1-fix2.md)（✅ 已验收）与诊断码修正 [`T-20261112-formal-f1-fix3.md`](./docs/handoff/T-20261112-formal-f1-fix3.md)（🔎 自检通过，待独立验收；`F2` 后续分层对齐见 [`T-20261112-formal-f2-layered.md`](./docs/handoff/T-20261112-formal-f2-layered.md)）
   - 原 `F3`（`ArenaBrand.lean`）相关交接单（`T-20261111-formal-f3` / `f3-fix` / `f3-fix2` / `f3-layered`）已随 `P-35` 整体废弃归档
-  - [`T-20261111-formal-f4-f5.md`](./docs/handoff/T-20261111-formal-f4-f5.md)（`F4` + `F5`：助攻 `S2.4`～`S2.7` GC 引用计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`）
+  - [`T-20261111-formal-f4-f5.md`](./docs/handoff/T-20261111-formal-f4-f5.md)（⛔ 已停止，2026-11-27 Q3；原 `F4` + `F5`：助攻 `S2.4`～`S2.7` GC 引用计数 / `KA`·`KB` / 根枚举 / 环回收 / `K7`）

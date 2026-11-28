@@ -21,7 +21,7 @@
 
 按 [编排系统设计 v2](../design/tools/agent_orchestrator_design.md) §1.2 第 2～3 条与 [`implementation_sop.md`](./implementation_sop.md) §5 分档，机械事实优先由确定性脚本产出，验收线聚焦语义判断与对抗盲测：
 
-> **编排模式提示**：在编排器 `ACCEPTING` 阶段，主控先将任务分支与最新基准对齐（无冲突自动 `git merge --no-ff`，有冲突则交由验收线在验收 worktree `orch/<TaskID>-acc` 中以单独一笔 Merge commit 解完全部冲突；pre-commit 钩子对该笔授权合并放行文件白名单，仍拦截禁改路径、密钥、真值源漂移与 `tools` 类型错误，验收报告须单列 `## 合并解冲突清单`）。对齐后再由主控在导出副本上代跑唯一一次 `regress --full --with-cli`、`--catalog`、`patch_census`、`impact_scan`、新种子 `fuzz` 并以事实块注入提示词。常规验收提交的可写范围仍以 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 为准，验收通过且主工作区干净处于本地 `develop` 时由编排器自动合入本地 `develop` 并提交 `plan.md` 关闭任务（只合入不推送）。审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
+> **编排模式提示**：在编排器 `ACCEPTING` 阶段，主控先将任务分支与最新基准对齐（无冲突自动 `git merge --no-ff`，有冲突则交由验收线在验收 worktree `orch/<TaskID>-acc` 中以单独一笔 Merge commit 解完全部冲突；pre-commit 钩子对该笔授权合并放行文件白名单，仍拦截禁改路径、密钥、真值源漂移与 `tools` 类型错误，验收报告须单列 `## 合并解冲突清单`）。对齐后再由主控在导出副本上代跑唯一一次 `regress --full --with-cli`、`--catalog`、`patch_census`、`impact_scan`、新种子 `fuzz` 并以事实块注入提示词；**形式化门禁事实（`formal_check` `X1`–`X6`）由主控复用或代跑**：`PREFLIGHT` 实测提交与待验提交相同（或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交）时直接复用 `PREFLIGHT` 第 9 项结果（不重跑 `lake build` / TLC），对齐产生新合并提交且改动触及 `formal/` 触发路径时主控在导出副本代跑一次，未触及时记“未跑”，验收线不再自行重跑（规则见 [编排设计](../design/tools/agent_orchestrator_design.md) §4.2）。常规验收提交的可写范围仍以 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 为准，验收通过且主工作区干净处于本地 `develop` 时由编排器自动合入本地 `develop` 并提交 `plan.md` 关闭任务（只合入不推送）。审阅改动可直接 `diff -ru <基线副本> .`，撤回变异请在 `/tmp` 复制临时副本（跳过 `node_modules` 软链并补链 `compiler/node_modules`，可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 精准加速），测完删除临时目录。
 
 ### 2.1 干净导出副本与 `GIT_DIR`
 
@@ -42,7 +42,7 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 
 ### 2.3 四项确定性事实指标（触及 `compiler/src/`、`library/` 或规范时必核）
 
-1. **提交前查漏**：`node tools/preflight.ts --task <TaskID> --base develop`（核验 8 项：四大 `*-check`、三件套闭环、防越界与历史提交密钥扫描、`TEMP(` 登记、提交尾标、`impact_scan` 预测比对、R15 台账只追加、`patch_census` 双目录实跑）。
+1. **提交前查漏**：`node tools/preflight.ts --task <TaskID> --base develop`（核验 9 项：四大 `*-check`、三件套闭环、防越界与历史提交密钥扫描、`TEMP(` 登记、提交尾标、`impact_scan` 预测比对、R15 台账只追加、`patch_census` 双目录实跑、**形式化门禁**）。第 9 项形式化门禁：改动未触及 `formal/` 触发路径时 `SKIP`；触及时按命中路径跑 `node tools/formal_check.ts check --mode lean|tla|all`（Lean 轨 `X1`–`X5` 需 `lake`，TLA+ 轨 `X6` 需 TLC，缺工具判失败，不静默放行）。手动验收在导出副本上跑同一条命令；编排模式下这项事实由主控复用 `PREFLIGHT` 同提交结果或代跑（见上方编排模式提示）。`formal/README.md`、`formal/docs/`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json` 等纯文档或豁免表改动不触发。
 2. **补丁普查（`patch_census`）**：必须传入**两个解压目录** `python3 docs/tests/patch_census.py <当前副本>/compiler <基准副本>/compiler`（严禁误传 git 提交区间导致 7 列假 `0`），核对 `S / F / T / R / W / K / G` 增减是否与实施日志一致。
 3. **全仓诊断影响面（`impact_scan`）**：`node compiler/tools/impact_scan.ts <基准副本> <当前副本>`，与任务日志 ` ```json impact-predict ` 清单逐项核对；`library/`、`benchmarks/` 与既有规范语料出现任何未预测变化时立即拦截。
 4. **新种子差分模糊（`fuzz`）**：改动检查器或 `jrt` 时，从 [`docs/tests/fuzz_seeds.json`](../tests/fuzz_seeds.json) 取**从未使用过的新种子**（单调递增 `next_seed` 并跳过 `historical_used_seeds`），在导出副本跑：
@@ -132,3 +132,4 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 3. **提案状态：** 本波次落地的提案，卷首状态与提案总表都已是“已落地 / 已验收”；仍写“待开实施单”“待合入”的改正。
 4. **汇总文档：** 更新 `MEMORY.md` §1（当前状态、下一步、开放项）与执行计划的波次状态。
 5. **流程摩擦：** 汇总本波次各批次 `plan.md` 问题索引里的“流程摩擦”条目，整理成一张清单交用户，决定改哪些规则。
+6. **形式化滞后清收（硬门槛）：** `compiler/tools/formal_diff.gaps.json` 里 `direction: "formal_lags"` 的条目必须清零（`cd compiler && node tools/formal_diff.ts` 摘要行打印 `formal_lags=N`，`--no-formal-lags` 可逐条列出）；确需跨波次延期的，逐条经用户批准，并在 [`docs/ledger/formal.md`](../ledger/formal.md) 对应 `FMxx` 的状态轨迹追加批准日期与目标波次。不满足这一条，不得宣布波次出口。权威来源：[`formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md) §7 Q7。
