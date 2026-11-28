@@ -254,3 +254,13 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 - **说明：** 确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核
 - **拍板人与时间：** human，2026-11-28 18:12:55 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md`
+
+---
+
+## 完成情况汇总（返工 2）
+
+- **状态**：🔎 自检通过，待独立验收（2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
+- **返工处置（按用户决策 Q3 选 A，零编译器源码改动）**：
+  1. 将并行单 `next00-matrix-sync` 新合入探针 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 补入任务日志 §7 `impact-predict` 的 `expected_other_change`（25 → 26）；
+  2. 在任务日志 §9.1 / §10 / 需留意事项补记 `post_inst.ts` `handle_tree_only` 跳过 `TypeDyn`/`TypeFn` 去除与 `E0305` 叠报冗余 `E0335` 的同源去重说明；
+  3. 同步提交并重跑 `preflight.ts`（预期全 8 项 PASS、预测外影响 0）与全量 `regress.ts` + `--catalog` 复核。

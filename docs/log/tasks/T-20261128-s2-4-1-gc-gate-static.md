@@ -322,10 +322,10 @@
    - `compiler/tests/spec_corpus/E0207/E0207-N65.jn`（`gc i64 → shared i64` 并更新注释）
    - `compiler/tests/spec_corpus/E0208/{E0208-N1.jn,E0208-P1.jn}`、`E0213/{E0213-N1.jn,E0213-P1.jn}`、`E0215/{E0215-N1.jn,E0215-P1.jn}`、`E0335/E0335-N6.jn`（去 `vnext: true`、切 `mode: run`）
    - `compiler/tests/spec_corpus/E0305/E0305-N33.jn`、`E0307/E0307-P1.jn`（去 `vnext: true`）
-2. **默认门禁模式（`impact_scan.ts` 默认口径）未改动文件的预期变化**（2026-11-28 用户决策 Q2 选 A 修订分桶：将 `01_gc_weak_dom_node.jn` 与 `03_a16_dom_node.jn` 由 `expected_new_accept` 移入 `expected_other_change`，因其第 12 行 `parent.children.push(child)` 按 `core/02 §2.1` 合法报 `E0211`）：
+2. **默认门禁模式（`impact_scan.ts` 默认口径）未改动文件的预期变化**（2026-11-28 用户决策 Q2 选 A 修订分桶：将 `01_gc_weak_dom_node.jn` 与 `03_a16_dom_node.jn` 由 `expected_new_accept` 移入 `expected_other_change`，因其第 12 行 `parent.children.push(child)` 按 `core/02 §2.1` 合法报 `E0211`；2026-11-28 用户决策 Q3 选 A 追加并行单 `next00-matrix-sync` 新合入探针 `l10_generic_alias_inst.jn` 至 `expected_other_change`，因 `post_inst.ts` `handle_tree_only` 去除与 `E0305` 叠报的冗余 `E0335` 符合预期）：
    - `expected_new_reject`：**空数组 `[]`**（零误拒）。
    - `expected_new_accept`（11 个既有探针文件）：基线仅因 `gc` 门禁 `E0109`（及未建模引发的次生错）报错，放开门禁并补全静态规则后转为 `0` 错误。
-   - `expected_other_change`（25 个既有语料/探针文件）：基线报错数 > 0，改动后仍 > 0，但 `E0109` 消除或转为真实静态诊断码。
+   - `expected_other_change`（26 个既有语料/探针文件）：基线报错数 > 0，改动后仍 > 0，但 `E0109` 消除、转为真实静态诊断码或去除冗余叠报。
 3. **`--allow-vnext` 模式附加预测（供验收线 `impact_scan --allow-vnext` 复核）**：
    - 上述 11 个 `expected_new_accept` 中 8 个已在 `--allow-vnext` 零报错（`p8.jn`、`H05`、`H06`、`gc_new`、`gc_run`、`gc_sig`、`gc_weak`、`06_gc_fn_capture.jn`）无变化，其余 3 个（`ex2.jn`、`02`、`07`）由报错转零报错（`new_accept`）；`01_gc_weak_dom_node.jn` 与 `03_a16_dom_node.jn` 经 Q2 选 A 归入 `other_change`（1 错 `E0211@12:26`）；
    - 6 个在基线 `--allow-vnext` 下因漏报而零报错的反例探针将转为正确报错（`--allow-vnext` 下 `new_reject`，均为预期负例）：`a1_new_unwrap_gc.jn`、`a1_unwrap_run.jn`、`ex1.jn`、`H07_vnext_redundant_nullable.jn`、`H08_vnext_unknown_method.jn`、`gc_bogus.jn`。
@@ -371,7 +371,8 @@
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/03_a16_dom_node.jn",
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/04_new_own_deref.jn",
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/05_gc_deref_and_methods.jn",
-    "docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f4_shadow_alias.jn"
+    "docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f4_shadow_alias.jn",
+    "docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn"
   ]
 }
 ```
@@ -412,7 +413,7 @@
 | :--- | :--- | :-: | :--- |
 | 放开 `gc` 整族门禁并重生成 `GRAMMAR_CHECKLIST.md` | `syntax/types/index.ts`、`syntax/new_expr/index.ts`、`verify/skip_audit.ts`、`verify/decl_check/context.ts`、`GRAMMAR_CHECKLIST.md` | **根本** | 放开 `gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn` / `new gc` / `new gc fn`，保留 `new gc(weak)` `NewHeadRecovery` 拦截，跑 `grammar-sync` 零漂移 |
 | 新建 `verify/gc/` 独立子模块（843 行，零平行表，零模块级可变状态，零 `backend/` 导入） | `verify/gc/{gc_typing.ts,gc_ownership.ts,gc_runtime_guard.ts,index.ts}` | **根本** | 集中承载 `gc` 定型/内建方法/比较/解引用/`new gc`/捕获、所有权穿透与 `gc` 边追踪、运行期 `gc` 扫描；全部内建方法与 trait impl 经 `BASE_BUILTIN_INDEX` 消费 `domains.jni` |
-| `gc` 定型、正相容表、良构性与 `post_inst` 规则表 | `sema/builtin_index.ts`、`verify/type_wellformed.ts`、`verify/decl_check/{codes,bounds,compat,literals,member_access,call_sig,patterns,synth,check,decl_rules,post_inst,unprovable}.ts` | **根本** | 补全 Q2–Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 与 `new arena(a) own p` 遗漏 `E0515`，对应 `E0515-N71.jn`）、`E0213`（具体 + `post_inst`）、`E0335`（裁定 A 与 `handle` 对齐，且 `gc_tree_only` 豁免 `TypeDyn`/`TypeFn` 保全 `AliasGc<dyn/fn>` 与 `E42`）、`E0353`、`D297`、`G-44`；`check.ts` 抽离 `checkNewExprRules` 保持 `checkRulesAt` 栈帧精简（守护 `E38 add500`） |
+| `gc` 定型、正相容表、良构性与 `post_inst` 规则表 | `sema/builtin_index.ts`、`verify/type_wellformed.ts`、`verify/decl_check/{codes,bounds,compat,literals,member_access,call_sig,patterns,synth,check,decl_rules,post_inst,unprovable}.ts` | **根本** | 补全 Q2–Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 与 `new arena(a) own p` 遗漏 `E0515`，对应 `E0515-N71.jn`）、`E0213`（具体 + `post_inst`）、`E0335`（裁定 A 与 `handle` 对齐，且 `gc_tree_only` 与 `handle_tree_only` 均跳过 `TypeDyn`/`TypeFn`——前者保全 `AliasGc<dyn/fn>` 与 `E42`，后者去除与 `E0305` 叠报的冗余 `E0335`）、`E0353`、`D297`、`G-44`；`check.ts` 抽离 `checkNewExprRules` 保持 `checkRulesAt` 栈帧精简（守护 `E38 add500`） |
 | 连带修复 `D316`：`typeSame` `TypeRef` 参数区分（SOP §4.3，返工 R2 选 (a)） | `verify/decl_check/compat.ts` `typeSame`（`TypeRef` 分支） | **根本** | 在 `typeSame` 新增 `gc(weak)` 区分的同时，同触点补齐 `handle(own)`/`handle` 与 `borrow(mut)`/`arena(mut)` 区分（符合 P-20 / `next/04 §2` / `next/05 §2.1,§4.1`）；返工补 `E0345-N411.jn`～`N415.jn` 逐格锁死 |
 | `gc` 所有权、穿透可写、拆盒/视图拦截（`Q1` / `E0208` / `E0215` / `G-43`） | `core/types.ts`、`verify/borrow_cfg/{types,build}.ts`、`verify/ownership_checker.ts` | **根本** | `GC_REF`/`GC_WEAK`/`GC_DYN`/`GC_FN` 进 CoreType；Q1 跨 `gc` 边豁免 `!b.mutable`（含 `@tls static` 与 `__narrow_` 窄化穿透）；Q2 `*g` 按存储类分流（`TrivialCopy`/`SharedValue` 合法、`UniqueMove` / `own *g` / `own g.f` 报 `E0208` 且 `redundantOwn` 不降级 `W0203`）；`E0215` 三检查点 + `G-43`（含 `mut dyn` 实参位、区间切片、模式借用绑定、`async` 跳过） |
 | 连带修复 `D315`：`return *p` 对 `deref` 的右值读出分流（SOP §4.3，返工 R1） | `verify/ownership_checker.ts` 返回值检查（`isWhole(path) && value.kind !== "deref"` + 投影分支 `|| value.kind === "deref"`，约 6 行） | **根本** | `core/02 §2.3.1` 第 4 条明文：一般右值位置 `return *e` 中 `TrivialCopy` 按位复制、`SharedValue` retain、`UniqueMove` 报 `E0211`（`heap`）/ `E0208`（`gc`）；同触点顺带修正基线 `heap` 误拒（只读 `heap i64`/`heap String`）与 `[UAF]` 误放（`own p: heap U`），返工补 `E0211-P17.jn` 与 `E0211-N94.jn` 锁死 |
@@ -483,8 +484,16 @@
 
 ---
 
+## 11. 返工 2 记录（2026-11-28，按用户决策 Q3 选 A 收口并行单新探针）
+
+- **背景**：并行单 `next00-matrix-sync` 新合入 `origin/develop` 并新增探针 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn`，其泛型别名实例化产生 `handle(own) dyn`/`handle fn`；本单在 `compiler/src/verify/decl_check/post_inst.ts` 的 `handle_tree_only` 行与 `gc_tree_only` 同构跳过 `inner.kind === "TypeDyn" || inner.kind === "TypeFn"`，去除与 `E0305_ILLEGAL_INSTANTIATION` 叠报的冗余 `E0335_TREE_ONLY_IN_HEAP`（拒绝结论不变，不放宽语义），故该新探针在主控 `impact_scan` 中落入 `otherChange`。
+- **处置（零编译器源码改动）**：按用户决策 Q3 选 A，已将 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 补入 §7 `impact-predict` 的 `expected_other_change`（25 → 26），并在 §9.1 修法性质表与下方需留意事项补记 `handle_tree_only` 去冗余叠报说明，重跑 `preflight.ts` 验证全项通过。
+
+---
+
 ## 需留意事项（告知）
 
+- **业务裁定补记（用户决策 Q3 选 A）**：确认并行单 `next00-matrix-sync` 新合入探针 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 落入 `otherChange` 是因为 `post_inst.ts` `handle_tree_only` 跳过 `TypeDyn`/`TypeFn` 去除了与 `E0305` 叠报的冗余 `E0335`（仍保持 `E0305` 拒绝），符合预期，已补入 `impact-predict` 的 `expected_other_change` 并在日志补记。
 - **业务裁定补记（用户决策 Q2 选 A）**：确认 `S2.4-0` 两份仅解析探针 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 第 12 行 `parent.children.push(child)` 报 `E0211` 符合 `core/02 §2.1` 与 `next/03 §5.4`，已按授权在 `impact-predict` 中将二者由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
 - **业务裁定补记（用户决策 Q1 / `D301` 选 A）**：`E0335` 在 `gc` 宿主上的检查粒度与现行 `handle` 严格对齐——构造/擦除/捕获位（具体 + 泛型）与泛型实例化类型位（`gc_tree_only`）均报 `E0335`；具体非泛型类型标注位暂不拦，统一留待 `D301` 收口。
 - **连带根本修复同源问题汇总（SOP §4.3，已补语料锁死与台账推进）**：
