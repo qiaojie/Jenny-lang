@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-3-gc-jrt-runtime
-- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：2a3348a5
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h41m（Agent 1h31m + 测试 9m59s）；消耗：agy 1.35M · claude 21.53M ($9.62)
+- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：582789dd
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h49m（Agent 1h39m + 测试 9m59s）；消耗：agy 1.45M · claude 21.53M ($9.62)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-11-28 22:07:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 88430498 |
 | 2026-11-28 22:10:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-3-gc-jrt-runtime |
 | 2026-11-28 22:38:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-28 22:46:27 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a5e3f807 |
 
 ## 主控实测
 
@@ -38,6 +39,8 @@
 - 本单未在 fuzz.ts 中新增 gc 算子（仅以批次新种子 103122000 回归既有模糊测试 0/0 缺陷）；§8.4 免视图 for 脱糖覆盖全部线性容器（Vec/[N]T/String UTF-8），关联容器 HashMap 待 v0.3 标准库落地时沿同入口接入；与 S2.4-2 并行合入仅在 compiler.md 与 regression_catalog.md 存在常规文档合并点。
 - The base brings 5 new corpus cases (W0308-P2–P5 and E0520-P2) whose `exec: skip` reason says the runtime assertions come with S2.4-3. So after the merge, this task's claim that it cleared every gc exec skip pointing at S2.4-3 no longer holds: the formal acceptance step must decide whether these 5 count as unfinished work for this task.
 - The catalog E16 row now reads 2750 cases, run 2728/2728, gap 18, known 4, 128/128 codes covered (I ran spec_corpus --strict after the merge). This task added no corpus cases; the 48 new ones come from the base's S2.4-2, and none of the case IDs overlap.
+- jrt_tests #106 已锁死 FC-10（ownArg 对 shared String 与 gc 具名位置均断言非 Loc、计数 1->2、被调重赋不改写调用方），/tmp 副本撤回 FC-10 变异实测即红（M8/X1）。
+- 合并 S2.4-2 带入的 5 条过期 S2.4-3 exec: skip 已清零：W0308-P2/P4 与 E0520-P2 去 skip 真跑通过，W0308-P5 补无副作用非泛型入口 ok() 真跑通过，W0308-P3（闭包捕获强环正例）理由改指 T17 / S2.7，已同步回测清单 E16/E18 行。
 
 ## 流程摩擦
 
