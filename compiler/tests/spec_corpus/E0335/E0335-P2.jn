@@ -3,12 +3,13 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
 
 trait Show { fn show(self) -> i64 }
 struct Node { v: i64 }
+impl Show for Node { fn show(self) -> i64 { return self.v } }
 struct Holder { w: gc(weak) Node }
 type G<T> = gc T
 fn good(w: gc(weak) Node, d: G<dyn Show>) -> gc Holder {
+  val _: i64 = d.show()
   return new gc Holder { w: w }
 }

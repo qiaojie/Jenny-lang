@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip 运行期断言随 S2.4-3
 
 struct Node { id: i64 }
 fn good() -> bool {

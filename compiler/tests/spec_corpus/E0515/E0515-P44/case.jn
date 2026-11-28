@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip 带依赖包的单元且 S2.4-1 仅静态
 
 module case
 import lib.a

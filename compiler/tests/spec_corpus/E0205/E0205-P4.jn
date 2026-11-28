@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
 
 struct Counter { count: i64 }
 fn good(g: gc Counter, w: gc(weak) Counter, own s: String) -> gc fn() -> i64 {
@@ -12,6 +11,11 @@ fn good(g: gc Counter, w: gc(weak) Counter, own s: String) -> gc fn() -> i64 {
   }
   val cb2: gc fn() -> bool = new gc fn[copy w]() -> bool {
     return w.is_alive()
+  }
+  cb1()
+  val ok: bool = cb2()
+  if ok {
+    return new gc fn[own s]() -> i64 => s.len()
   }
   return new gc fn[own s]() -> i64 => s.len()
 }

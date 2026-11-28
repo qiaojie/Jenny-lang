@@ -159,13 +159,17 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
   const rt = ld.rt;
   const mark = rt.mark();
   const externBefore = rt.externCalls;
+  rt.beginGcDomain();
   try {
     const r = fn();
     if (r !== null && typeof r === "object" && "k" in r && r.k === "res" && !r.ok) {
+      rt.closeGcDomain();
       return { name, kind: "fail", detail: "? 传出错误值" };
     }
     rt.discard(r, "<驱动>");
   } catch (e) {
+    // 异常出口一律关闭当前托管堆域，确保跨 test / 驱动调用访问残留 gc 引用必报 UAF
+    rt.closeGcDomain();
     if (e instanceof Violation) {
       const viaExtern = e.kind === "READ_UNINIT" && rt.externCalls > externBefore;
       return viaExtern ? { name, kind: "violation", detail: e.message, viaExtern: true } : { name, kind: "violation", detail: e.message };
@@ -188,6 +192,16 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     if (e instanceof Unrunnable || (e instanceof Error && e.constructor.name === "Unrunnable")) return { name, kind: "unrunnable", detail: e.message };
     throw e;
   }
+  // TEMP(T17): 正常出口结束当前托管堆域；若仍有残余存活 gc 对象（多为强引用环，后备追踪随 S2.7 落地），显式归 fail（不归 leak）
+  const { residual } = rt.endGcDomain();
+  if (residual.length > 0) {
+    const ids = residual.map((o) => `#${o.id}:${o.typeName}(rc=${o.rc})`).join(", ");
+    return {
+      name,
+      kind: "fail",
+      detail: `域结束时存在 ${residual.length} 个残余 gc 对象（可能来自强引用环，后备追踪随 S2.7）：${ids}`,
+    };
+  }
   const leaks = rt.leaks(mark);
   if (leaks.length > 0) return { name, kind: "leak", detail: leaks.map((l) => l.message).join("; ") };
   return { name, kind: "pass", detail: "" };
@@ -208,6 +222,8 @@ export interface Decls {
   readonly structs: Map<string, StructDecl>;
   readonly enums: Map<string, EnumDecl | ErrorDecl>;
   readonly aliases?: Map<string, TypeAliasDecl>;
+  /** `impl Trait for Concrete` 登记表（Trait 名 → 具体类型唯一名列表），供 `gc dyn Trait` 自动驱动造样本 */
+  readonly traitImpls?: Map<string, string[]>;
 }
 
 /**
@@ -220,7 +236,7 @@ function driverTypeName(t: TypeName): string {
 }
 
 export function collectDecls(asts: readonly ModuleFile[]): Decls {
-  const d: Decls = { fns: new Map(), structs: new Map(), enums: new Map(), aliases: new Map() };
+  const d: Decls = { fns: new Map(), structs: new Map(), enums: new Map(), aliases: new Map(), traitImpls: new Map() };
   const cores = asts.map((a) => coreOf(a));
   const headKey = cores[0] !== undefined ? moduleKeyOf(cores[0]) : "<main>";
   for (const [i, ast] of asts.entries()) {
@@ -233,6 +249,16 @@ export function collectDecls(asts: readonly ModuleFile[]): Decls {
       if (it.kind === "TypeAliasDecl" && it.targets.length === 1) {
         d.aliases!.set(un(it.name), it);
         if (!d.aliases!.has(it.name)) d.aliases!.set(it.name, it);
+      }
+      if (it.kind === "ImplDecl" && it.forType !== null && it.forType.kind === "TypeName") {
+        const concrete = driverTypeName(it.forType);
+        const traitKeys = new Set([driverTypeName(it.target), it.target.path[it.target.path.length - 1] ?? ""]);
+        for (const tk of traitKeys) {
+          if (tk === "") continue;
+          const list = d.traitImpls!.get(tk) ?? [];
+          if (!list.includes(concrete)) list.push(concrete);
+          d.traitImpls!.set(tk, list);
+        }
       }
     }
   }
@@ -272,7 +298,10 @@ function sampleDict(rt: Runtime, t: TypeExpr, d: Decls): Value {
     case "TypeSlice": return rt.dictOfInst("[]", [sampleDict(rt, t.elem, d)], DS, null, null, dictTmpl(lowerType(t), null));
     case "TypeTuple": return rt.dictOfInst("tup", t.items.map((i) => sampleDict(rt, i, d)), DS, null, null, dictTmpl(lowerType(t), null));
     case "TypeNullable": return rt.dictOfInst("T?", [sampleDict(rt, t.inner, d)], DS, null, null, dictTmpl(lowerType(t), null));
-    case "TypeRef": return rt.dictOfInst(t.ctor, [sampleDict(rt, t.inner, d)], DS, null, null, dictTmpl(lowerType(t), null));
+    case "TypeRef": {
+      const head = t.ctor === "heap" ? "heap" : t.params.length > 0 ? `${t.ctor}(${t.params.join(",")})` : t.ctor;
+      return rt.dictOfInst(head, [sampleDict(rt, t.inner, d)], DS, null, null, dictTmpl(lowerType(t), null));
+    }
     default: return rt.dictOfType("?", DS);
   }
 }
@@ -400,6 +429,88 @@ function sampleArenaLike(
   return mut ? ptr : { ...ptr, mut: false };
 }
 
+/** 判断一个类型别名最终是否指向 gc 引用族（仅在此情况下驱动展开单目标别名，不改变非 gc/arena 既有语料） */
+function isGcTargetType(t: TypeExpr, d: Decls, seen: ReadonlySet<string> = new Set()): boolean {
+  if (t.kind === "TypeRef") return t.ctor === "gc";
+  if (t.kind === "TypeNullable") return isGcTargetType(t.inner, d, seen);
+  if (t.kind === "TypeName") {
+    const n = driverTypeName(t);
+    if (seen.has(n)) return false;
+    const alias = d.aliases?.get(n);
+    if (alias !== undefined && alias.targets.length === 1) {
+      const next = new Set(seen);
+      next.add(n);
+      return isGcTargetType(alias.targets[0]!, d, next);
+    }
+  }
+  return false;
+}
+
+/** 合并当前模块与依赖模块的声明表（供 arena / gc 跨模块样本构造） */
+function mergeDriverDecls(d: Decls, extraDecls?: Decls): Decls {
+  if (extraDecls === undefined) return d;
+  const traitImpls = new Map<string, string[]>();
+  for (const [k, vs] of extraDecls.traitImpls ?? []) traitImpls.set(k, [...vs]);
+  for (const [k, vs] of d.traitImpls ?? []) {
+    const cur = traitImpls.get(k) ?? [];
+    for (const v of vs) if (!cur.includes(v)) cur.push(v);
+    traitImpls.set(k, cur);
+  }
+  return {
+    fns: d.fns,
+    structs: new Map([...extraDecls.structs, ...d.structs]),
+    enums: new Map([...extraDecls.enums, ...d.enums]),
+    aliases: new Map([...(extraDecls.aliases ?? []), ...(d.aliases ?? [])]),
+    traitImpls,
+  };
+}
+
+/** `gc T` / `gc(weak) T` / `gc fn(...)` / `gc dyn Trait` 的样本值（含递归防环封口） */
+function sampleGcLike(
+  rt: Runtime,
+  t: Extract<TypeExpr, { kind: "TypeRef" }>,
+  d: Decls,
+  depth: number,
+  variant: number,
+  visiting: ReadonlyMap<string, number>,
+  extraDecls?: Decls,
+): Value {
+  const mergedD = mergeDriverDecls(d, extraDecls);
+  if (t.params.includes("weak")) {
+    // 组 1 覆盖空弱引用（null）；其余组由驱动作用域持有强引用宿主并返回 `.weak()`，退出时宿主正常释放无强环
+    if (variant % VARIANTS === 1) return null;
+    const strongTy: Extract<TypeExpr, { kind: "TypeRef" }> = { ...t, params: [] };
+    const host = sampleGcLike(rt, strongTy, mergedD, depth, variant, visiting, extraDecls);
+    rt.decl("<gc 弱引用宿主>", host, true, DS);
+    return rt.gcWeakCreate(host, DS);
+  }
+  let inner: TypeExpr = t.inner;
+  if (inner.kind === "TypeName") {
+    const alias = mergedD.aliases?.get(driverTypeName(inner)) ?? mergedD.aliases?.get(inner.path[inner.path.length - 1] ?? "");
+    if (alias !== undefined && alias.targets.length === 1) inner = alias.targets[0]!;
+  }
+  if (inner.kind === "TypeFn") {
+    const f = sampleValue(rt, inner, mergedD, depth + 1, variant, visiting, false, extraDecls, true) as (...args: Value[]) => Value;
+    return rt.gcFn(f, [], DS);
+  }
+  if (inner.kind === "TypeDyn") {
+    const traitKey = driverTypeName(inner.target);
+    const shortKey = inner.target.path[inner.target.path.length - 1] ?? "";
+    const impls = mergedD.traitImpls?.get(traitKey) ?? mergedD.traitImpls?.get(shortKey) ?? [];
+    const concrete = impls.find((nm) => mergedD.structs.has(nm) || mergedD.enums.has(nm));
+    if (concrete === undefined) throw new NoDriver(`gc dyn ${shortKey} 缺少可构造的具体实现`);
+    const synthTy: TypeName = { kind: "TypeName", path: [concrete], segArgs: [[]], span: inner.span };
+    const concreteVal = sampleValue(rt, synthTy, mergedD, depth + 1, variant, visiting, false, extraDecls, true);
+    return rt.gcAlloc(concrete, concreteVal, DS);
+  }
+  const innerName = inner.kind === "TypeName" ? driverTypeName(inner) : null;
+  if (innerName !== null && (visiting.get(innerName) ?? 0) >= 2) {
+    throw new NoDriver(`gc ${innerName} 递归过深`);
+  }
+  const elemVal = sampleValue(rt, inner, mergedD, depth + 1, variant, visiting, false, extraDecls, true);
+  return rt.gcAlloc(innerName ?? "?", elemVal, DS);
+}
+
 export function sampleValue(
   rt: Runtime,
   t: TypeExpr | null,
@@ -409,13 +520,15 @@ export function sampleValue(
   visiting: ReadonlyMap<string, number> = new Map(),
   inArena = false,
   extraDecls?: Decls,
+  inGc = false,
 ): Value {
   if (t === null) throw new NoDriver("形参无类型");
   if (depth > 8) throw new NoDriver("类型嵌套过深（可能递归）");
+  const allowExtra = inArena || inGc;
   switch (t.kind) {
     case "TypeName": {
       const coreNode = lowerType(t) as { declKey?: string };
-      if (t.path.length !== 1 && (!inArena || coreNode.declKey === undefined)) throw new NoDriver(`路径类型 ${t.path.join(".")}`);
+      if (t.path.length !== 1 && (!allowExtra || coreNode.declKey === undefined)) throw new NoDriver(`路径类型 ${t.path.join(".")}`);
       const n = driverTypeName(t);
       const args = t.segArgs[t.segArgs.length - 1] ?? [];
       const k = variant % VARIANTS;
@@ -435,66 +548,74 @@ export function sampleValue(
         // 句柄 / guard 元素的容器至少一个元素：空容器上 `hs[k].get()?` 之类的下标取元素只会越界，观察不到句柄通道的任何后果（S2.2-3 §8 `E0345-P61`）
         const handleElem = args[0]?.kind === "TypeRef" && (args[0].ctor === "handle" || args[0].ctor === "borrow");
         const len = Math.max([2, 0, 3, 1][variant % VARIANTS] ?? 2, handleElem ? 1 : 0);
-        for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, args[0] ?? null, d, depth + 1, variant, visiting, inArena, extraDecls), DS);
+        for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, args[0] ?? null, d, depth + 1, variant, visiting, inArena, extraDecls, inGc), DS);
         return v;
       }
-      const alias = d.aliases?.get(n) ?? (inArena ? extraDecls?.aliases?.get(n) : undefined);
-      if (alias !== undefined && alias.targets.length === 1 && (inArena || isArenaTargetType(alias.targets[0]!, d))) {
+      const alias = d.aliases?.get(n) ?? (allowExtra ? extraDecls?.aliases?.get(n) : undefined);
+      if (alias !== undefined && alias.targets.length === 1 && (allowExtra || isArenaTargetType(alias.targets[0]!, d) || isGcTargetType(alias.targets[0]!, d))) {
         const env = new Map(alias.typeParams.map((tp, i) => [tp.name, args[i]] as const).filter((x): x is [string, TypeExpr] => x[1] !== undefined));
-        return sampleValue(rt, substTy(alias.targets[0]!, env), d, depth + 1, variant, visiting, inArena, extraDecls);
+        return sampleValue(rt, substTy(alias.targets[0]!, env), d, depth + 1, variant, visiting, inArena, extraDecls, inGc);
       }
-      const st = d.structs.get(n) ?? (inArena ? extraDecls?.structs.get(n) : undefined);
+      const st = d.structs.get(n) ?? (allowExtra ? extraDecls?.structs.get(n) : undefined);
       if (st !== undefined) {
         const nextVisiting = new Map(visiting);
         nextVisiting.set(n, (visiting.get(n) ?? 0) + 1);
         const dicts = st.typeParams.length > 0 ? args.map((a) => sampleDict(rt, a, d)) : undefined;
         const env = new Map(st.typeParams.map((tp, i) => [tp.name, args[i]] as const).filter((x): x is [string, TypeExpr] => x[1] !== undefined));
         const f: Record<string, Value> = {};
-        for (const m of st.members) if (m.kind === "FieldDecl") f[m.name] = sampleValue(rt, substTy(m.type, env), d, depth + 1, variant, nextVisiting, inArena, extraDecls);
+        for (const m of st.members) if (m.kind === "FieldDecl") f[m.name] = sampleValue(rt, substTy(m.type, env), d, depth + 1, variant, nextVisiting, inArena, extraDecls, inGc);
         return rt.rec(n, f, DS, dicts);
       }
-      const en = d.enums.get(n) ?? (inArena ? extraDecls?.enums.get(n) : undefined);
+      const en = d.enums.get(n) ?? (allowExtra ? extraDecls?.enums.get(n) : undefined);
       if (en !== undefined) {
         const v = en.variants[variant % en.variants.length];
         if (v === undefined) throw new NoDriver(`空枚举 ${n}`);
         const dicts = en.kind === "EnumDecl" && en.typeParams.length > 0 ? args.map((a) => sampleDict(rt, a, d)) : undefined;
         const env = en.kind === "EnumDecl" ? new Map(en.typeParams.map((tp, i) => [tp.name, args[i]] as const).filter((x): x is [string, TypeExpr] => x[1] !== undefined)) : new Map<string, TypeExpr>();
         const ps = v.tuplePayload ?? v.recordPayload?.map((f) => f.type) ?? [];
-        return rt.enumv(n, v.name, ps.map((p) => sampleValue(rt, substTy(p, env), d, depth + 1, variant, visiting, inArena, extraDecls)), dicts);
+        return rt.enumv(n, v.name, ps.map((p) => sampleValue(rt, substTy(p, env), d, depth + 1, variant, visiting, inArena, extraDecls, inGc)), dicts);
       }
       throw new NoDriver(`未知类型 ${n}`);
     }
-    case "TypeNullable":
-      return variant % VARIANTS === 1 ? null : sampleValue(rt, t.inner, d, depth + 1, variant, visiting, inArena, extraDecls);
+    case "TypeNullable": {
+      if (variant % VARIANTS === 1) return null;
+      // 自引用 gc? Node / arena? Node 等在已访问过同类宿主时直接封口返回 null，避免无限递归或深链
+      if (t.inner.kind === "TypeRef" && t.inner.ctor === "gc" && t.inner.inner.kind === "TypeName") {
+        const nm = driverTypeName(t.inner.inner);
+        if ((visiting.get(nm) ?? 0) >= 1) return null;
+      }
+      return sampleValue(rt, t.inner, d, depth + 1, variant, visiting, inArena, extraDecls, inGc);
+    }
     case "TypeRef":
       // 句柄与 guard（next/05，S2.2-3 §2.10）：驱动在自己的作用域里建样本对象，持有主柄；弱柄传 `.weak()`，guard 取自主柄。
       // 驱动作用域退出时逆序析构（guard 先、主柄后），泄漏检查照常覆盖
       if (t.ctor === "handle" || t.ctor === "borrow") return sampleHandleLike(rt, t, d, depth, variant);
       if (t.ctor === "arena") return sampleArenaLike(rt, t, d, depth, variant, visiting, extraDecls);
+      if (t.ctor === "gc") return sampleGcLike(rt, t, d, depth, variant, visiting, extraDecls);
       if (t.ctor !== "heap") throw new NoDriver(`${t.ctor} 类型（vnext）`);
       if (t.inner.kind === "TypeFn") {
-        const f = sampleValue(rt, t.inner, d, depth + 1, variant, visiting, inArena, extraDecls) as (...args: Value[]) => Value;
+        const f = sampleValue(rt, t.inner, d, depth + 1, variant, visiting, inArena, extraDecls, inGc) as (...args: Value[]) => Value;
         return rt.boxFn(f, [], DS);
       }
-      return rt.box("?", sampleValue(rt, t.inner, d, depth + 1, variant, visiting, inArena, extraDecls), DS);
+      return rt.box("?", sampleValue(rt, t.inner, d, depth + 1, variant, visiting, inArena, extraDecls, inGc), DS);
     case "TypeArray": {
       const n = t.len !== "" ? Number(t.len) : 1;
-      return rt.arr(Array.from({ length: n }, () => sampleValue(rt, t.elem, d, depth + 1, variant, visiting, inArena, extraDecls)));
+      return rt.arr(Array.from({ length: n }, () => sampleValue(rt, t.elem, d, depth + 1, variant, visiting, inArena, extraDecls, inGc)));
     }
     case "TypeSlice": {
       const v = rt.vec("?", DS);
       const len = [2, 0, 3, 1][variant % VARIANTS] ?? 2;
-      for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, t.elem, d, depth + 1, variant, visiting, inArena, extraDecls), DS);
+      for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, t.elem, d, depth + 1, variant, visiting, inArena, extraDecls, inGc), DS);
       // 切片视图的底层 Vec 由驱动作用域持有，调用结束后析构
       rt.decl("<切片底层>", v, true, DS);
       return rt.asSlice(v, DS);
     }
     case "TypeTuple":
-      return rt.arr(t.items.map((x) => sampleValue(rt, x, d, depth + 1, variant, visiting, inArena, extraDecls)));
+      return rt.arr(t.items.map((x) => sampleValue(rt, x, d, depth + 1, variant, visiting, inArena, extraDecls, inGc)));
     case "TypeFn": {
       const ret = t.ret.type;
       const isVoid = ret.kind === "TypeName" && ret.path.length === 1 && ret.path[0] === "void";
-      return (() => (isVoid ? undefined : sampleValue(rt, ret, d, depth + 1, variant, visiting, inArena, extraDecls))) as unknown as Value;
+      return (() => (isVoid ? undefined : sampleValue(rt, ret, d, depth + 1, variant, visiting, inArena, extraDecls, inGc))) as unknown as Value;
     }
     default:
       throw new NoDriver(`类型 ${t.kind}`);

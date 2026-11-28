@@ -48,8 +48,48 @@ import {
   type ArenaTrack,
   type BumpArenaV,
 } from "./arena_rt.ts";
+import {
+  JN_GC_FLAG_ACCESSED,
+  JN_GC_FLAG_DEAD,
+  JN_GC_FLAG_HAS_WEAK,
+  JN_GC_FLAG_MARKED,
+  JN_GC_WEAK_NULL_IDX,
+  closeGcDomain,
+  createGcDomain,
+  endGcDomain,
+  gcAlloc,
+  gcCheckAlive,
+  gcDerefVal,
+  gcDomainSnapshot,
+  gcOverwriteInPlace,
+  gcPlaceLoc,
+  gcRefEq,
+  gcRefHash,
+  gcRelease,
+  gcRetain,
+  gcWeakCreate,
+  gcWeakEq,
+  gcWeakIsAlive,
+  gcWeakIsLiveReadOnly,
+  gcWeakUpgrade,
+  type GcDomainOptions,
+  type GcDomainSnapshot,
+  type GcHost,
+  type GcObj,
+  type GcOverflowSnapshot,
+  type GcRefV,
+  type GcWeakV,
+  type JnGcHeapDomain,
+} from "./gc_rt.ts";
 
 export {
+  JN_GC_FLAG_ACCESSED,
+  JN_GC_FLAG_DEAD,
+  JN_GC_FLAG_HAS_WEAK,
+  JN_GC_FLAG_MARKED,
+  JN_GC_WEAK_NULL_IDX,
+  gcDomainSnapshot,
+  gcWeakIsLiveReadOnly,
   isArenaGuard,
   isArenaPtr,
   isBumpArena,
@@ -59,6 +99,13 @@ export {
   type ArenaStaleEvent,
   type ArenaTrack,
   type BumpArenaV,
+  type GcDomainOptions,
+  type GcDomainSnapshot,
+  type GcObj,
+  type GcOverflowSnapshot,
+  type GcRefV,
+  type GcWeakV,
+  type JnGcHeapDomain,
 };
 
 // ---------------------------------------------------------------------------
@@ -385,6 +432,8 @@ export type Value =
   | GuardV
   | BumpArenaV
   | ArenaPtrV
+  | GcRefV
+  | GcWeakV
   | TypeDict
   | ((...args: never[]) => unknown);
 
@@ -707,6 +756,8 @@ export interface RuntimeOptions {
   readonly arenaGenCap?: number;
   readonly arenaBorrowCap?: number;
   readonly arenaAllocCap?: number;
+  readonly gcRcMax?: number;
+  readonly gcGenMax?: number;
 }
 
 /** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD`）：点位用逻辑位置，不用地址（C9） */
@@ -786,6 +837,11 @@ export class Runtime {
   private dropValueCallsCount = 0;
   private userDropHookCallsCount = 0;
   private readonly arenaHost: ArenaHost;
+  /** 托管堆域（next/03 §2.4，每 test 独立实例 W2-1；核心状态机在 gc_rt.ts，jrt.ts 仅薄胶水） */
+  private readonly gcOpts: GcDomainOptions;
+  private nextGcDomainId = 1;
+  gcDomain: JnGcHeapDomain;
+  private readonly gcHost: GcHost;
   /** 轻微级诊断事件（core/04 §7.2：记录、继续执行）；不改变驱动结果的 pass 判定（J2） */
   readonly minorEvents: MinorEvent[] = [];
 
@@ -795,7 +851,22 @@ export class Runtime {
     this.genCap = opts.genCap ?? 0xffff_ffff;
     this.borrowCap = opts.borrowCap ?? 0xffff_fffe;
     this.atab = new GlobalArenaTable(opts);
+    this.gcOpts = {
+      ...(opts.gcRcMax !== undefined ? { gcRcMax: opts.gcRcMax } : {}),
+      ...(opts.gcGenMax !== undefined ? { gcGenMax: opts.gcGenMax } : {}),
+    };
+    this.gcDomain = createGcDomain(this.nextGcDomainId++, this.gcOpts);
     const self = this;
+    this.gcHost = {
+      nextCellId: () => self.nextId++,
+      dropValue: (v, site) => self.dropValue(v, site),
+      coerceSlot: (v, ty, site) => self.coerce(v, ty, site),
+      coerceCellWrite: (c, v, site) => self.coerceCellWrite(c, v, site),
+      recordDropEvent: (typeName, site) => {
+        self.events.push({ what: "gc", type: typeName, site });
+      },
+      assertion: (msg) => self.assertion(msg),
+    };
     this.arenaHost = {
       atab: this.atab,
       arenaFaultEvents: this.arenaFaultEvents,
@@ -916,8 +987,8 @@ export class Runtime {
     else list.push(def);
   }
 
-  tick(): void {
-    this.steps += 1;
+  tick(cost = 1): void {
+    this.steps += cost;
     if (this.steps > this.budget) throw new StepLimit(`超出计步预算 ${this.budget}`);
   }
 
@@ -1222,6 +1293,100 @@ export class Runtime {
     const d = this.val(g, site);
     if (isArenaGuard(d)) return d.view !== null ? d.view : d.at;
     return g;
+  }
+
+  /** GC 托管堆公开运行期原语（核心状态机全部在 gc_rt.ts 中，jrt.ts 仅薄胶水） */
+  get gcLastOverflow(): GcOverflowSnapshot | null {
+    return this.gcDomain.lastOverflow;
+  }
+
+  /** 只读观测快照（供轨迹回放与 A16-P1 逐步 rc 守恒断言使用，不改变任何状态） */
+  gcSnapshot(): GcDomainSnapshot {
+    return gcDomainSnapshot(this.gcDomain);
+  }
+
+  /** 只读查询弱引用存活状态（不触发 C15 写回，供轨迹回放观测） */
+  gcWeakLiveReadOnly(w: GcWeakV | null): boolean {
+    return gcWeakIsLiveReadOnly(w);
+  }
+
+  /** 测试观测入口：返回当前托管堆域（不改业务路径） */
+  getGcDomainForTest(): JnGcHeapDomain {
+    return this.gcDomain;
+  }
+
+  /** 为新 test / 驱动调用开启独立的 JnGcHeapDomain（W2-1） */
+  beginGcDomain(): JnGcHeapDomain {
+    if (!this.gcDomain.closed) closeGcDomain(this.gcDomain);
+    this.gcDomain = createGcDomain(this.nextGcDomainId++, this.gcOpts);
+    return this.gcDomain;
+  }
+
+  /** 异常出口关闭当前托管堆域（不作残余判错，确保跨 test 访问残留引用报 UAF） */
+  closeGcDomain(): void {
+    closeGcDomain(this.gcDomain);
+  }
+
+  /** 正常出口结束当前托管堆域：排空待归还队列、返回残余强环对象列表并关闭域（TEMP(T17)） */
+  endGcDomain(): { readonly residual: readonly GcObj[] } {
+    return endGcDomain(this.gcDomain);
+  }
+
+  gcAlloc(typeName: string, v: Value, site: string, innerTy: string | null = null): GcRefV {
+    const norm = normalizeSlotTy(innerTy);
+    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false);
+  }
+
+  gcFn(fn: (...args: Value[]) => Value, env: Cell[], site: string): GcRefV {
+    return gcAlloc(this.gcHost, this.gcDomain, "fn", { k: "hfn", fn, env }, site, null, true);
+  }
+
+  gcRetain(v: Value, site: string): GcRefV {
+    const d = this.val(v, site);
+    if (!isGcRef(d)) throw new TypeConfusion(`jrt：gcRetain 期望 gc 引用，得到 ${describe(d)} @${site}`);
+    return gcRetain(d, site);
+  }
+
+  gcRelease(v: Value, site: string): void {
+    const d = this.val(v, site);
+    if (d === null) return;
+    if (!isGcRef(d)) throw new TypeConfusion(`jrt：gcRelease 期望 gc 引用，得到 ${describe(d)} @${site}`);
+    gcRelease(this.gcHost, d, site);
+  }
+
+  gcWeakCreate(v: Value, site: string): GcWeakV {
+    const d = this.val(v, site);
+    if (!isGcRef(d)) throw new TypeConfusion(`jrt：weak() 期望 gc 引用，得到 ${describe(d)} @${site}`);
+    return gcWeakCreate(this.gcHost, d, site);
+  }
+
+  gcWeakUpgrade(v: Value, site: string): GcRefV | null {
+    const d = this.val(v, site);
+    if (d === null) return null;
+    if (!isGcWeak(d)) throw new TypeConfusion(`jrt：upgrade() 期望 gc(weak) 引用，得到 ${describe(d)} @${site}`);
+    return gcWeakUpgrade(d, this.gcDomain, site);
+  }
+
+  gcWeakIsAlive(v: Value, site: string): boolean {
+    const d = this.val(v, site);
+    if (d === null) return false;
+    if (!isGcWeak(d)) throw new TypeConfusion(`jrt：is_alive() 期望 gc(weak) 引用，得到 ${describe(d)} @${site}`);
+    return gcWeakIsAlive(d, this.gcDomain, site);
+  }
+
+  gcWeakEq(a: Value, b: Value, site: string): boolean {
+    const va = this.val(a, site);
+    const vb = this.val(b, site);
+    if ((va !== null && !isGcWeak(va)) || (vb !== null && !isGcWeak(vb))) {
+      throw new TypeConfusion(`jrt：gcWeakEq 期望 gc(weak) 或 null，得到 ${describe(va)} 与 ${describe(vb)} @${site}`);
+    }
+    return gcWeakEq(va, vb, this.gcDomain, site);
+  }
+
+  gcOverwriteInPlace(v: Value, newVal: Value, site: string): void {
+    const d = this.val(v, site);
+    if (!isGcRef(d)) throw new TypeConfusion(`jrt：gcOverwriteInPlace 期望 gc 引用，得到 ${describe(d)} @${site}`);
+    gcOverwriteInPlace(this.gcHost, d, newVal, site);
   }
 
   /** 调用级借用守卫立即释放（正常返回立刻解锁；若中途异常未执行到此处，由 tend 兜底释放，绝不双解） */
@@ -1876,6 +2041,7 @@ export class Runtime {
         if (!v.res.live) throw new Violation("UAF", `堆块 ${v.res.type}（分配于 ${v.res.site}）已释放`, site);
         return v.cell.value;
       }
+      if (v.k === "gc") return gcDerefVal(v, site);
       if (v.k === "loc") return this.deref(this.lread(v, site), site);
       // guard 透明投射（§2.2）：Arena 切片/串守卫直出视图（并检块存活），其余穿过 guard 落在被借对象上
       if (v.k === "guard") {
@@ -2205,7 +2371,8 @@ export class Runtime {
     ) {
       return "trivial";
     }
-    if (name === "String") return "shared";
+    if (name === "String" || name.startsWith("gc ") || name.startsWith("gc<")) return "shared";
+    if (name.startsWith("gc(weak)")) return "trivial";
     if (name.startsWith("Vec<") || name.startsWith("SlotBuf<") || name.startsWith("heap ") || name === "AnyError") {
       return "unique";
     }
@@ -2252,7 +2419,10 @@ export class Runtime {
 
   /** 值存储类的最小判定（字典谓词位用）：trivial=按位可复制；shared=计数；unique=移动 */
   private valueStorage(v: Value, site: string): "trivial" | "shared" | "unique" {
-    const d = this.deref(this.val(v, site), site);
+    const raw = this.val(v, site);
+    if (isGcRef(raw)) return "shared";
+    if (isGcWeak(raw)) return "trivial";
+    const d = this.deref(raw, site);
     if (d === null || d === undefined || typeof d !== "object" || !("k" in d)) return "trivial";
     switch (d.k) {
       case "int":
@@ -2280,35 +2450,64 @@ export class Runtime {
     const hit = e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === name;
     if (!hit) return this.err(this.enumv("CastError", "OutOfRange", []));
     if (isBox(v)) return this.ok(this.boxLoc(v, site, place));
+    if (isGcRef(v)) return this.ok(gcRetain(v, site));
     return this.ok(isLoc(place) ? place : this.tmpBorrow(e, site));
   }
 
-  // ---- 复制（R0 §1：TrivialCopy 按值，SharedValue 计数加一） -------------------
+  // ---- 复制（R0 §1：TrivialCopy 按值，SharedValue 计数加一；复合值中途溢出原子回滚） ---
 
-  copy(v: Value): Value {
+  copy(v: Value, site = "<copy>"): Value {
     if (v === null || typeof v !== "object") return v;
     switch (v.k) {
-      case "rec":
+      case "rec": {
+        const entries = Object.entries(v.f);
+        const copied: [string, Value][] = [];
+        try {
+          for (const [n, x] of entries) {
+            copied.push([n, this.copy(x, site)]);
+          }
+        } catch (err) {
+          // GC-D2 / FC-2：复合值复制中途触发 REFCOUNT_OVERFLOW 时回滚前序已 retain 的字段，零幽灵计数
+          for (let i = copied.length - 1; i >= 0; i--) {
+            this.dropValue(copied[i]![1], site);
+          }
+          throw err;
+        }
         return {
           k: "rec",
           t: v.t,
-          f: Object.fromEntries(Object.entries(v.f).map(([n, x]) => [n, this.copy(x)])),
+          f: Object.fromEntries(copied),
           res: v.res,
           mv: new Set(v.mv),
           dicts: v.dicts,
           ...(v.fieldTys !== undefined ? { fieldTys: v.fieldTys } : {}),
           ...(v.elemTy !== undefined ? { elemTy: v.elemTy } : {}),
         };
-      case "enum":
-        return { k: "enum", t: v.t, v: v.v, p: v.p.map((x) => this.copy(x)), dicts: v.dicts, ...(v.mv !== undefined ? { mv: new Set(v.mv) } : {}) };
+      }
+      case "enum": {
+        const copied: Value[] = [];
+        try {
+          for (const x of v.p) copied.push(this.copy(x, site));
+        } catch (err) {
+          for (let i = copied.length - 1; i >= 0; i--) {
+            this.dropValue(copied[i], site);
+          }
+          throw err;
+        }
+        return { k: "enum", t: v.t, v: v.v, p: copied, dicts: v.dicts, ...(v.mv !== undefined ? { mv: new Set(v.mv) } : {}) };
+      }
       case "str":
         if (v.sb.res !== null) v.sb.res.rc++;
         return { k: "str", sb: v.sb };
+      case "gc":
+        return gcRetain(v, site);
+      case "gc_weak":
+        return { k: "gc_weak", entryIdx: v.entryIdx, gen: v.gen, domain: v.domain };
       case "guard":
         // 设计卡 D304（候选 a）：Arena 守卫派生复制产出非拥有视图/内层值，原守卫绑定在词法出口释放一次 KR 与侧表；
         // 非 Arena 守卫（handle / fence）属 UniqueMove，保持原样使非法复制触发 DOUBLE_DROP
         if (v.chan === "arena") {
-          return v.view !== null ? { ...v.view } : this.copy(this.deref(v, "<copy>"));
+          return v.view !== null ? { ...v.view } : this.copy(this.deref(v, site), site);
         }
         return v;
       default:
@@ -2325,6 +2524,8 @@ export class Runtime {
     if (v === null || v === undefined || typeof v !== "object") return;
     switch (v.k) {
       case "rec": {
+        let fieldFault: Fault | null = null;
+        let escalated: Fault | null = null;
         if (v.res !== null) {
           // 带钩子的实例：先判重复，再运行钩子（第 1 阶段）
           if (!v.res.live) throw new Violation("DOUBLE_DROP", `${v.t}（分配于 ${v.res.site}）被重复析构`, site);
@@ -2333,21 +2534,44 @@ export class Runtime {
           }
           const desc = this.types.get(v.t);
           v.res.dropping = true;
-          if (desc?.hook !== null && desc?.hook !== undefined) {
-            this.userDropHookCallsCount++;
-            desc.hook(v);
+          try {
+            if (desc?.hook !== null && desc?.hook !== undefined) {
+              this.userDropHookCallsCount++;
+              desc.hook(v);
+            }
+          } catch (err) {
+            if (err instanceof Fault && this.gcDomain.inFinalizer) {
+              fieldFault = err;
+            } else {
+              v.res.dropping = false;
+              this.release(v.res, "inst", site);
+              throw err;
+            }
           }
           v.res.dropping = false;
           this.release(v.res, "inst", site);
         }
-        // 第 2 阶段：仍在的字段按声明逆序析构
+        // 第 2 阶段：仍在的字段按声明逆序析构；析构期字段钩子故障按 core/04 §7.6 / next/03 §4.2 继续完成剩余字段
         const order = this.types.get(v.t)?.fields ?? Object.keys(v.f);
         for (let i = order.length - 1; i >= 0; i--) {
           const name = order[i] ?? "";
           if (v.mv.has(name)) continue;
-          this.dropValue(v.f[name], site);
           v.mv.add(name);
+          try {
+            this.dropValue(v.f[name], site);
+          } catch (err) {
+            if (err instanceof Fault && this.gcDomain.inFinalizer) {
+              if (fieldFault === null) fieldFault = err;
+              else if (escalated === null) {
+                escalated = new Fault("FAULT_DURING_TEARDOWN", `字段析构故障拆除期间再次触发故障：${err.message}`, site);
+              }
+            } else {
+              throw err;
+            }
+          }
         }
+        if (escalated !== null) throw escalated;
+        if (fieldFault !== null) throw fieldFault;
         return;
       }
       case "enum": {
@@ -2429,13 +2653,17 @@ export class Runtime {
       case "guard":
         this.dropGuard(v, site);
         return;
+      case "gc":
+        gcRelease(this.gcHost, v, site);
+        return;
+      case "gc_weak":
       case "arena_ptr":
       case "view":
       case "loc":
       case "int":
       case "char":
       case "tdict":
-        return; // Arena 胖指针、视图、位置引用、整数、字符、类型字典：不拥有
+        return; // gc(weak)、Arena 胖指针、视图、位置引用、整数、字符、类型字典：不拥有
       default:
         // FC-2：认不出的值种类不静默吞掉（现状的 default: return 会让新种类漏析构）
         return this.assertion(`dropValue 遇到未知值种类 ${describe(v)} @${site}`);
@@ -2529,6 +2757,8 @@ export class Runtime {
     const rawVal = this.use(this.ownArg(item, site), site);
     const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
     const old = v.buf;
+    // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
+    if (old.cells.length > 0) this.tick(old.cells.length);
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
     cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, val, "alive", true, site, elemTy));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
@@ -2575,6 +2805,8 @@ export class Runtime {
     const needCap = v.buf.cells.length + (isInt(add) ? Number(add.v) : 0);
     if (needCap > v.cap) v.cap = needCap;
     const old = v.buf;
+    // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
+    if (old.cells.length > 0) this.tick(old.cells.length);
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     if (cells.length > v.cap) v.cap = cells.length;
@@ -2611,6 +2843,8 @@ export class Runtime {
     const idx = this.val(idx0, site);
     const idxNum = isInt(idx) ? Number(idx.v) : 0;
     const old = v.buf;
+    // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
+    if (old.cells.length > 0) this.tick(old.cells.length);
     const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
     cells.splice(idxNum, 0, new Cell(this.nextId++, `${v.t}[${idxNum}]`, val, "alive", true, site, elemTy));
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
@@ -2709,7 +2943,11 @@ export class Runtime {
     if (a.path.length === 0 && a.cell.stmtTemp) return this.take(a, site);
     if (a.path.length === 0 && a.cell.rval) return this.use(a, site);
     this.checkLoc(a, site);
-    if (this.storage(this.lread(a, site)) === "trivial") return this.copy(this.lread(a, site));
+    const v = this.lread(a, site);
+    const st = this.storage(v);
+    // 设计卡 FC-10（SOP §4.3 根本连带修复）：TrivialCopy 与 SharedValue（gc / String 等）具名位置不写 own 传入 own 形参时
+    // 按类型统一复制/retain 为独立拥有值，绝不把 Loc 存入 owned=true 槽
+    if (st === "trivial" || st === "shared") return this.copy(v, site);
     return a;
   }
 
@@ -2943,7 +3181,7 @@ export class Runtime {
       p.cell.gen++;
       return v;
     }
-    return isLoc(p) ? this.copy(this.lread(p, site)) : p;
+    return isLoc(p) ? this.copy(this.lread(p, site), site) : p;
   }
 
   /** 读值不复制（运算、判断、比较用） */
@@ -2985,7 +3223,7 @@ export class Runtime {
     // FC-18：绝不把 ArenaGuardV 移出函数（按值复制内层，守卫留在槽内由出口解锁）
     if (isArenaGuard(v)) return this.copy(this.deref(v, site));
     if (c.owned && this.storage(v) !== "trivial") return this.move(c, site);
-    return this.copy(v);
+    return this.copy(v, site);
   }
 
   /** 被丢弃的右值立即析构（表达式语句） */
@@ -3221,8 +3459,13 @@ export class Runtime {
 
   private prepOpSelf(opDef: OperatorDef, recv: Value, site: string): Value {
     const v0 = this.val(recv, site);
-    const place: Value = isBox(v0) ? this.boxLoc(v0, site, recv) : recv;
+    const place: Value = isBox(v0)
+      ? this.boxLoc(v0, site, recv)
+      : isGcRef(v0)
+        ? gcPlaceLoc(v0, site, this.gateRoot(recv))
+        : recv;
     if (opDef.self === "own") {
+      if (isGcRef(v0)) throw new TypeConfusion(`jrt：gc 对象禁止经 own self 消费 @${site}`);
       if (isBox(v0)) return this.unbox(this.take(recv, site), site);
       return this.take(recv, site);
     }
@@ -3458,6 +3701,22 @@ export class Runtime {
       }
       return arenaPtrEq(this.atab, a, b);
     }
+    // 托管堆强引用判等（FC-8 / 核对补充 8）：先检存活，只允许与 gc 或 null 比较，按对象身份不解引用内容
+    if (isGcRef(a) || isGcRef(b)) {
+      const other = isGcRef(a) ? b : a;
+      if (!isGcRef(other) && other !== null) {
+        throw new TypeConfusion(`jrt：跨族比较 ${describe(a)} == ${describe(b)} @${site}`);
+      }
+      return gcRefEq(a as GcRefV | null, b as GcRefV | null, site);
+    }
+    // 托管堆弱引用判等（C15 / FC-8）：只允许与 gc(weak) 或 null 比较，失效与 null 互判相等
+    if (isGcWeak(a) || isGcWeak(b)) {
+      const other = isGcWeak(a) ? b : a;
+      if (!isGcWeak(other) && other !== null) {
+        throw new TypeConfusion(`jrt：跨族比较 ${describe(a)} == ${describe(b)} @${site}`);
+      }
+      return gcWeakEq(a as GcWeakV | null, b as GcWeakV | null, this.gcDomain, site);
+    }
     if (a === null || b === null || a === undefined || b === undefined) return a === b;
     // 设计卡 FC-1 / FC-2：按同族显式分派，禁止跨族 Number() 强转与 return a === b 静默兜底
     if (isInt(a) && isInt(b)) return a.v === b.v;
@@ -3511,8 +3770,13 @@ export class Runtime {
 
   /** Ord 全序比较（next/01 §1.2）：支持标量、字符串、切片、定长数组、元组、Ordering 与用户 impl Ord */
   valCmp(a0: Value, b0: Value, site: string): "Less" | "Equal" | "Greater" {
-    const a = this.deref(this.val(a0, site), site);
-    const b = this.deref(this.val(b0, site), site);
+    const rawA = this.val(a0, site);
+    const rawB = this.val(b0, site);
+    if (isGcRef(rawA) || isGcRef(rawB) || isGcWeak(rawA) || isGcWeak(rawB)) {
+      throw new TypeConfusion(`jrt：gc / gc(weak) 不支持全序比较 ${describe(rawA)} cmp ${describe(rawB)} @${site}`);
+    }
+    const a = this.deref(rawA, site);
+    const b = this.deref(rawB, site);
     if (a === null && b === null) return "Equal";
     if (a === null) return "Less";
     if (b === null) return "Greater";
@@ -3583,7 +3847,11 @@ export class Runtime {
 
   /** Hash 哈希计算（next/01 §1.2；core/01 §3.1/§3.2）：支持标量、字符串非零 FNV-1a、数组/切片/元组、合成 struct/enum 与用户 impl Hash */
   valHash(v0: Value, site: string): bigint {
-    const v = this.deref(this.val(v0, site), site);
+    const rawV = this.val(v0, site);
+    // FC-8（next/01 §1.2 / Q4）：gc T 按指针身份散列，不经 deref 脱壳内层；gc(weak) T 禁 Hash
+    if (isGcRef(rawV)) return gcRefHash(rawV, site);
+    if (isGcWeak(rawV)) throw new TypeConfusion(`jrt：gc(weak) 不支持 Hash.hash() @${site}`);
+    const v = this.deref(rawV, site);
     // 台账 D142（next/01 §1.2 第 2 条，用户 2026-11-16 裁定）：可空类型 `T?` 的 `null` 哈希恒为 `0xffffffff`（现行 `u64` 签名下即 `0x00000000ffffffff`）；
     // 非空值直接取内层 `T.hash()`、不混标签——下面各分支对非空值本来就是内层的哈希。区分：`null`（可空类型的空值）在 jrt 里是 JS `null`，
     // `void`（单元值）是 `undefined`（`decl` 以 `undefined` 表示未初始化 / 无值），两者不混——`void` 保持原基值
@@ -4346,6 +4614,20 @@ export class Runtime {
       const innerClone = this.call(this.boxLoc(v0, site, recv), "clone", [], site);
       return this.box(v0.res.type, innerClone, site);
     }
+    // Q6 / FC-7：gc T / gc dyn / gc fn 优先匹配 GcRef 内建闭集 { weak, clone, eq, hash }
+    if (isGcRef(v0)) {
+      if (name === "weak" && args.length === 0) return gcWeakCreate(this.gcHost, v0, site);
+      if (name === "clone" && args.length === 0) return gcRetain(v0, site);
+      if (name === "eq" && args.length === 1) return this.eq(recv, args[0], site);
+      if (name === "hash" && args.length === 0) return this.int(gcRefHash(v0, site), "u64");
+      if (v0.obj.isFn) {
+        throw new TypeConfusion(`jrt：gc fn 上没有内建方法 ${name} @${site}`);
+      }
+    }
+    // Q6 / FC-7：gc(weak) T 只查内建闭集 { upgrade, is_alive, eq, clone }，不自动解引用
+    if (isGcWeak(v0)) {
+      return this.builtin(recv, v0, name, args, site, scalarHint);
+    }
     const base = this.deref(v0, site);
     const node = this.recvNode(base);
     // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
@@ -4362,9 +4644,16 @@ export class Runtime {
         if (!isLoc(inner)) break;
         recvPlace = inner;
       }
-      // heap T 接收者自动脱壳一层：位置改指堆块内容；guard 接收者同处取 `g.at`（经 guard 的透明投射，§2.2）
-      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recvPlace) : isGuard(v0) ? v0.at : recvPlace;
+      // heap T / gc T 接收者自动脱壳一层；guard 接收者同处取 `g.at`（经 guard 的透明投射，§2.2）
+      const place: Value = isBox(v0)
+        ? this.boxLoc(v0, site, recvPlace)
+        : isGcRef(v0)
+          ? gcPlaceLoc(v0, site, this.gateRoot(recvPlace))
+          : isGuard(v0)
+            ? v0.at
+            : recvPlace;
       if (m.self === "own") {
+        if (isGcRef(v0)) throw new TypeConfusion(`jrt：gc 对象禁止调用 own self 方法 ${name} @${site}`);
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
         return m.fn(...lead, this.take(recv, site), ...args);
       }
@@ -4424,6 +4713,18 @@ export class Runtime {
       R8：分派以接收者的具体字典树为准（typeName 仅作 format 覆写屏蔽与标量提示） */
   callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string, mdicts?: readonly Value[]): Value {
     const v0 = this.val(recv, site);
+    if (isGcRef(v0)) {
+      if (name === "weak" && args.length === 0) return gcWeakCreate(this.gcHost, v0, site);
+      if (name === "clone" && args.length === 0) return gcRetain(v0, site);
+      if (name === "eq" && args.length === 1) return this.eq(recv, args[0], site);
+      if (name === "hash" && args.length === 0) return this.int(gcRefHash(v0, site), "u64");
+      if (v0.obj.isFn) {
+        throw new TypeConfusion(`jrt：gc fn 上没有内建方法 ${name} @${site}`);
+      }
+    }
+    if (isGcWeak(v0)) {
+      return this.builtin(recv, v0, name, args, site, typeName === "f32" ? "f32" : undefined);
+    }
     const base0 = this.deref(v0, site);
     const node = this.recvNode(base0);
     const sel = node !== null && !(name === "format" && this.errors.has(typeName))
@@ -4438,8 +4739,15 @@ export class Runtime {
         if (!isLoc(inner)) break;
         recvPlace = inner;
       }
-      const place: Value = isBox(v0) ? this.boxLoc(v0, site, recvPlace) : isGuard(v0) ? v0.at : recvPlace;
+      const place: Value = isBox(v0)
+        ? this.boxLoc(v0, site, recvPlace)
+        : isGcRef(v0)
+          ? gcPlaceLoc(v0, site, this.gateRoot(recvPlace))
+          : isGuard(v0)
+            ? v0.at
+            : recvPlace;
       if (m.self === "own") {
+        if (isGcRef(v0)) throw new TypeConfusion(`jrt：gc 对象禁止调用 own self 方法 ${name} @${site}`);
         if (isBox(v0)) return m.fn(...lead, this.unbox(this.take(recv, site), site), ...args);
         return m.fn(...lead, this.take(recv, site), ...args);
       }
@@ -4469,8 +4777,9 @@ export class Runtime {
   derefPlace(p: Value, site: string): Loc {
     const v = isLoc(p) ? this.lread(p, site) : p;
     if (isBox(v)) return this.boxLoc(v, site, p);
+    if (isGcRef(v)) return gcPlaceLoc(v, site, this.gateRoot(p));
     if (isGuard(v)) return v.at;
-    throw new TypeConfusion(`jrt：解引用的操作数不是堆盒或 guard，得到 ${describe(v)} @${site}`);
+    throw new TypeConfusion(`jrt：解引用的操作数不是堆盒、gc 引用或 guard，得到 ${describe(v)} @${site}`);
   }
 
   /**
@@ -4552,6 +4861,7 @@ export class Runtime {
     }
     if (head === "nul" || head === "T?" || (td?.name?.endsWith("?") ?? false) || (td?.name?.startsWith("T?<") ?? false)) return null;
     if (head === "handle" || head.startsWith("handle ") || (td?.name?.startsWith("handle ") ?? false) || (td?.name?.startsWith("handle<") ?? false)) return null;
+    if (head === "gc(weak)" || head.startsWith("gc(weak)") || (td?.name?.startsWith("gc(weak)") ?? false)) return null;
     if (head === "arr" && td?.arrLen !== undefined && td.instanceDicts?.[0] !== undefined) {
       const elemTd = td.instanceDicts[0] as TypeDict;
       const n = Number(td.arrLen);
@@ -4638,6 +4948,10 @@ export class Runtime {
           return { ...d };
         case "arena_ptr":
           return { ...d };
+        case "gc":
+          return gcRetain(d, site);
+        case "gc_weak":
+          return { k: "gc_weak", entryIdx: d.entryIdx, gen: d.gen, domain: d.domain };
         case "arena":
           throw new TypeConfusion(`jrt：BumpArena 是 UniqueMove，不支持 Clone.clone() @${site}`);
         default:
@@ -4785,6 +5099,25 @@ export class Runtime {
     // 直接按类型混淆失败关闭（台账 D120 ①，设计卡 FC-6 “不允许落进通用 builtin 兜底”）
     if (isHandleV(base) && name !== "eq" && name !== "take" && !(name === "clone" && !base.own)) {
       throw new TypeConfusion(`jrt：句柄值上没有方法 ${name} @${site}`);
+    }
+    // 托管堆弱引用闭集分派（next/03 §5.2；FC-7）：GcWeakV 或空弱引用 null 的 upgrade / is_alive
+    if (isGcWeak(base) || (base === null && (name === "upgrade" || name === "is_alive"))) {
+      switch (name) {
+        case "upgrade":
+          if (args.length !== 0) throw new TypeConfusion(`jrt：gc(weak).upgrade 不接受实参 @${site}`);
+          return gcWeakUpgrade(base, this.gcDomain, site);
+        case "is_alive":
+          if (args.length !== 0) throw new TypeConfusion(`jrt：gc(weak).is_alive 不接受实参 @${site}`);
+          return gcWeakIsAlive(base, this.gcDomain, site);
+        case "eq":
+          if (args.length !== 1) throw new TypeConfusion(`jrt：gc(weak).eq 需要 1 个实参 @${site}`);
+          return this.eq(recv, a0, site);
+        case "clone":
+          if (args.length !== 0) throw new TypeConfusion(`jrt：gc(weak).clone 不接受实参 @${site}`);
+          return base === null ? null : { k: "gc_weak", entryIdx: base.entryIdx, gen: base.gen, domain: base.domain };
+        default:
+          throw new TypeConfusion(`jrt：gc(weak) 上没有内建方法 ${name} @${site}`);
+      }
     }
     // Eq.eq / Ord.cmp / Hash.hash / Clone.clone 内建与合成方法分派（next/01 §1.2，P-31）
     if (name === "eq" && args.length === 1) {
@@ -5384,6 +5717,8 @@ export class Runtime {
     switch (v.k) {
       case "str":
         return v.sb.res === null ? "trivial" : "shared";
+      case "gc":
+        return "shared";
       case "box":
       case "vec":
       case "slotbuf":
@@ -5403,6 +5738,7 @@ export class Runtime {
         if (this.errors.has(v.t) && c !== "trivial") return "unique";
         return c;
       }
+      case "gc_weak":
       case "arena_ptr":
       case "view":
       case "loc":
@@ -5430,7 +5766,7 @@ export class Runtime {
       return this.decl(name, this.take(place, site), true, site, ty);
     }
     if (this.storage(v) === "unique") return this.decl(name, place, false, site, ty);
-    return this.decl(name, this.copy(v), true, site, ty);
+    return this.decl(name, this.copy(v, site), true, site, ty);
   }
 
   /**
@@ -5454,10 +5790,20 @@ export class Runtime {
       case "lit":
         return this.eq(v, pat.v, site);
       case "null":
-        // C15：已失效的 arena 胖指针按 null 匹配
-        return v === null || (isArenaPtr(v) && !isArenaPtrLive(this.atab, v));
+        // C15：已失效的 arena 胖指针与 gc(weak) 按 null 匹配
+        return (
+          v === null ||
+          (isArenaPtr(v) && !isArenaPtrLive(this.atab, v)) ||
+          (isGcWeak(v) && !gcWeakIsAlive(v, this.gcDomain, site))
+        );
       case "some":
-        return v !== null && v !== undefined && !(isArenaPtr(v) && !isArenaPtrLive(this.atab, v)) && this.matchAt(p, pat.p, out, site);
+        return (
+          v !== null &&
+          v !== undefined &&
+          !(isArenaPtr(v) && !isArenaPtrLive(this.atab, v)) &&
+          !(isGcWeak(v) && !gcWeakIsAlive(v, this.gcDomain, site)) &&
+          this.matchAt(p, pat.p, out, site)
+        );
       case "ok":
       case "err": {
         if (v === null || typeof v !== "object" || !("k" in v) || v.k !== "res") return false;
@@ -5467,11 +5813,11 @@ export class Runtime {
       case "variant": {
         // Result 上只能用 ok(p) / err(p)（next/00 §5.1）；裸变体模式作用于 Result 是类型错误
         if (isRes(v)) throw new TypeConfusion(`jrt：变体模式 ${pat.v} 直接作用于 Result，应写 err(…) / ok(…) @${site}`);
-        // FC-17：严禁对 ArenaPtrV 自动脱壳匹配
-        if (isArenaPtr(v)) return false;
+        // FC-17 / FC-9：严禁对 ArenaPtrV 或 GcWeakV 自动脱壳匹配
+        if (isArenaPtr(v) || isGcWeak(v)) return false;
         const tp = p;
         const e = this.deref(v, site);
-        // dyn / heap dyn 向下转型（next/01 §2.3 / 设计卡 FC-11）：支持结构体与标量具体类型，并递归匹配内层模式（如 f64(1)）
+        // dyn / heap dyn / gc dyn 向下转型（next/01 §2.3 / 设计卡 FC-9、FC-11）：支持结构体与标量具体类型，并递归匹配内层模式
         const dynConcreteMatch =
           pat.t === null &&
           ((e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === pat.v) ||
@@ -5488,11 +5834,13 @@ export class Runtime {
               out.push({ name: subPat.name, place: tp, own: subPat.own });
               return true;
             }
-            const subPlace = v !== null && typeof v === "object" && "k" in v && v.k === "box" ? this.boxLoc(v, site) : tp;
+            const subPlace = isBox(v) ? this.boxLoc(v, site) : isGcRef(v) ? gcPlaceLoc(v, site) : tp;
             return this.matchAt(subPlace, subPat, out, site);
           }
           return false;
         }
+        // FC-9：非 dyn 向下转型时禁止对 GcRefV 隐式脱壳匹配枚举变体（须显式写 *g）
+        if (isGcRef(v)) return false;
         if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "enum") return false;
         if (e.v !== pat.v || (pat.t !== null && e.t !== pat.t)) return false;
         for (let i = 0; i < pat.ps.length; i++) {
@@ -5503,7 +5851,7 @@ export class Runtime {
       }
       case "tuple": {
         if (isRes(v)) throw new TypeConfusion(`jrt：元组模式直接作用于 Result，应写 ok(…) / err(…) @${site}`);
-        if (isArenaPtr(v)) return false;
+        if (isArenaPtr(v) || isGcRef(v) || isGcWeak(v)) return false;
         const e = this.deref(v, site);
         if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "rec") return false;
         if (Object.keys(e.f).length !== pat.ps.length) return false;
@@ -5515,7 +5863,7 @@ export class Runtime {
       }
       case "record": {
         if (isRes(v)) throw new TypeConfusion(`jrt：结构体模式 ${pat.t} 直接作用于 Result，应写 ok(…) / err(…) @${site}`);
-        if (isArenaPtr(v)) return false;
+        if (isArenaPtr(v) || isGcRef(v) || isGcWeak(v)) return false;
         const e = this.deref(v, site);
         if (e === null || typeof e !== "object" || !("k" in e) || e.k !== "rec" || e.t !== pat.t) return false;
         for (const f of pat.fields) {
@@ -5637,6 +5985,10 @@ export class Runtime {
         return;
       case "box":
         return this.probe(this.deref(v0, site), site, seen);
+      case "gc":
+        return this.probe(gcDerefVal(v0, site), site, seen);
+      case "gc_weak":
+        return;
       case "str":
         this.liveText(v0.sb, site);
         return;
@@ -5663,14 +6015,14 @@ export class Runtime {
   /** 经函数值调用（栈闭包、函数名、fn 形参、heap fn 装箱闭包） */
   callFn(f0: Value, args: readonly Value[], site: string): Value {
     const f = this.val(f0, site);
-    // heap fn：调用经堆块读载荷（不消费堆壳——env 盒随壳存活到 drop）
-    if (isBox(f)) {
+    // heap fn / gc fn：调用经堆块或托管对象读载荷（不消费外壳——env 随对象存活到销毁）
+    if (isBox(f) || isGcRef(f)) {
       const inner = this.deref(f, site);
       if (inner !== null && typeof inner === "object" && "k" in inner && inner.k === "hfn") {
         return inner.fn(...args);
       }
       if (typeof inner === "function") return (inner as (...a: Value[]) => Value)(...args);
-      throw new TypeConfusion(`jrt：堆块不是 heap fn，得到 ${describe(inner)} @${site}`);
+      throw new TypeConfusion(`jrt：${isGcRef(f) ? "gc" : "堆块"}不是闭包函数，得到 ${describe(inner)} @${site}`);
     }
     if (f !== null && typeof f === "object" && "k" in f && f.k === "hfn") return f.fn(...args);
     if (typeof f !== "function") throw new TypeConfusion(`jrt：被调值不是函数，得到 ${describe(f)} @${site}`);
@@ -5727,6 +6079,14 @@ function isGuard(v: Value): v is GuardV {
 
 function isBox(v: Value): v is Box {
   return v !== null && typeof v === "object" && "k" in v && v.k === "box";
+}
+
+export function isGcRef(v: Value): v is GcRefV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "gc";
+}
+
+export function isGcWeak(v: Value): v is GcWeakV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "gc_weak";
 }
 
 /** 可作文本的值：String / literal / str 视图 */

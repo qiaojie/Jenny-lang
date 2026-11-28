@@ -63,7 +63,7 @@ import {
   type ArenaOpKind,
   type ArenaRefType,
 } from "../../core/arena_access.ts";
-import { collectGcNominalDecls, findRuntimeGcUsage } from "../../verify/gc/gc_runtime_guard.ts";
+import { isStrongGc } from "../../verify/gc/gc_typing.ts";
 import {
   ArenaEmitter,
   NO_ELIDE_POLICY,
@@ -284,6 +284,11 @@ const SCALARS = new Set([
   "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize", "f32", "f64", "bool", "char",
 ]);
 
+/** GcRef 内建闭集（Q6 / FC-7）：命中时不脱壳内层类型 */
+function isGcRefBuiltinMethod(name: string): boolean {
+  return name === "weak" || name === "clone" || name === "eq" || name === "hash";
+}
+
 /**
  * 合法 JS 标识符片段，逐字符可逆（单射）：字母数字原样，`_` 写成 `__`，其余每个 UTF-16 码元写成 `_x<4 位十六进制>_`。
  * 两种转义的第二个字符（`_` 与 `x`）互斥，从左到右能唯一还原原串，所以不同的唯一名不会得到同一个 JS 标识符
@@ -406,7 +411,6 @@ export class JsGen {
   private readonly bindConcreteTypes = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
-  private gcNominalDecls: ReadonlySet<string> = new Set();
   private readonly arenaEmit: ArenaEmitter;
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
 
@@ -472,8 +476,6 @@ export class JsGen {
       }
     }
     this.arenaEmit.preparePolicy(genFiles, this.expandAliasFn);
-    // TEMP(T15): S2.4-1 运行时 fail-closed 守卫（覆盖全部 inputs 含 dependencyInputs，豁免 TypeQueryExpr；随 S2.4-3 退役）
-    this.gcNominalDecls = collectGcNominalDecls(inputs.map((inp) => inp.ast));
     this.emit(`"use strict";`, 0);
     this.emit(`return function install(rt, J) {`, 0);
     for (const s of this.structs.values()) this.emitType(s);
@@ -1251,9 +1253,6 @@ export class JsGen {
       const savedImplTps = this.implTps;
       this.implTps = tps;
       try {
-        // TEMP(T15): S2.4-3 前对含 gc 的关联常量经既有 Unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
-        const gcHit = findRuntimeGcUsage(d, this.gcNominalDecls);
-        if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
         const v = this.coerce(this.gv(d.value, d.type), d.type, d.span);
         this.emit(`return ${v};`);
       } finally {
@@ -1279,9 +1278,6 @@ export class JsGen {
     const mark = this.lines.length;
     const savedIndent = this.indent;
     try {
-      // TEMP(T15): S2.4-3 前对含 gc 的常量经既有 Unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
-      const gcHit = findRuntimeGcUsage(d, this.gcNominalDecls);
-      if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
       this.open(`function ${js}()`);
       this.emit(`if (${cache} !== undefined) return ${cache};`);
       const m = `$m${this.tmpN++}`;
@@ -1591,9 +1587,6 @@ export class JsGen {
     const mark = this.lines.length;
     const savedIndent = this.indent;
     try {
-      // TEMP(T15): S2.4-3 前对真正进入运行时的 gc 函数经既有 Unsupported / this.unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
-      const gcHit = findRuntimeGcUsage(d, this.gcNominalDecls);
-      if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
       this.open(`function ${info.js}(${[...dicts, ...tsParams, ...args].join(", ")})`);
       this.emit(`rt.checkArity(arguments.length, ${dicts.length + tsParams.length + args.length}, ${this.site(d.span)});`);
       const d0 = `$d${this.tmpN++}`;
@@ -2074,9 +2067,6 @@ export class JsGen {
       emittedTsMaps: new Map(),
     };
     try {
-      // TEMP(T15): S2.4-3 前对含 gc 的蓝图断言经既有 Unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
-      const gcHit = findRuntimeGcUsage(a, this.gcNominalDecls);
-      if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
       const got = this.gp(a.expr).code;
       if (a.errorType !== null) {
         const want = JSON.stringify(nomName(a.errorType));
@@ -2685,10 +2675,13 @@ export class JsGen {
       this.emit(`rt.exit(${st});`);
       return;
     }
-    // 借用遍历（core/02 §4.3、§4.4）：循环开始时取遍历视图，元素位置来自视图——
-    // 循环中容器重新分配时，下一次经视图访问即报失效（R0 §2）
+    // 借用遍历（core/02 §4.3、§4.4）：
+    // - 经 gc 路径到达的线性容器（next/03 §8.4，覆盖 Vec<T> / [N]T / String 及 .iterate() / .enumerate() 解包后）：
+    //   去视图按槽位下标循环（每次迭代读当前 len 与第 i 槽，不建 J.iterView，允许循环体内经别名增删而不误报 STALE_REF；
+    //   UniqueMove 元素槽位借用不挂 KB，随 S2.5 补全，TEMP(T16)）。
+    // - 非 gc 路径：循环开始时取遍历视图，元素位置来自视图——循环中容器重新分配时下一次经视图访问即报失效（R0 §2）。
     const src = this.gplace(it);
-    const view = this.tmp(`J.iterView(rt, ${src}, ${st})`);
+    const view = this.isGcPathExpr(it) ? src : this.tmp(`J.iterView(rt, ${src}, ${st})`);
     const i = `$i${this.tmpN++}`;
     this.emit(`let ${i} = 0n;`);
     this.open(`${lp.js}: for (;;)`);
@@ -2910,7 +2903,11 @@ export class JsGen {
             ? this.substTypeParams(t, enumDecl.typeParams, enumArgs)
             : t;
         (p.tuple ?? []).forEach((t, i) => {
-          const pt = sub(vInfo?.tupleTypes?.[i] ?? null);
+          let pt = sub(vInfo?.tupleTypes?.[i] ?? null);
+          if (pt === null && vInfo === undefined && rty !== null && isStrongGc(rty) && rty.inner.kind === "TypeDyn") {
+            // next/01 §2.3：gc dyn 向下转型 Concrete(b) 绑定的类型为 gc Concrete
+            pt = { kind: "TypeRef", ctor: "gc", params: [], inner: p.type, span: p.span } as unknown as TypeExpr;
+          }
           out.push(...this.patNames(t, pt));
         });
         for (const f of p.record ?? []) {
@@ -3505,11 +3502,14 @@ export class JsGen {
             : `J.typeName(${v})`;
           return { code: this.tmp(`rt.arenaAllocObj(${aLoc}, ${tn}, ${v}, ${st}${innerSlotArg})`), isPlace: false };
         }
-        if (e.head.ctor !== "heap" && e.head.ctor !== "handle") throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
-        // `new heap fn[…]`：闭包 + 环境盒装箱（next/01 §2.2）
-        if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr") {
+        if (e.head.ctor !== "heap" && e.head.ctor !== "handle" && e.head.ctor !== "gc") {
+          throw new Unsupported(`new ${e.head.ctor}（vnext）`, e.span);
+        }
+        // `new heap fn[…]` / `new gc fn[…]`：闭包 + 环境盒装箱（next/01 §2.2、next/03 §4.1）
+        if ((e.head.ctor === "heap" || e.head.ctor === "gc") && e.operand.kind === "ClosureExpr") {
           const cl = this.closure(e.operand, true);
-          return { code: this.tmp(`rt.boxFn(${cl.fn}, ${cl.env ?? "[]"}, ${st})`), isPlace: false };
+          const ctorCall = e.head.ctor === "gc" ? "rt.gcFn" : "rt.boxFn";
+          return { code: this.tmp(`${ctorCall}(${cl.fn}, ${cl.env ?? "[]"}, ${st})`), isPlace: false };
         }
         const v = this.gv(e.operand, newInnerTy);
         // 堆块类型名：构造式写出的类型头优先，其余按值推断（仅用于诊断与事件记录）
@@ -3520,6 +3520,8 @@ export class JsGen {
           : `J.typeName(${v})`;
         // `new handle T { … }`：句柄表里分配对象，结果是主柄 `handle(own) T`（next/05 §2.1；运行期状态全在 jrt 的句柄表里）
         if (e.head.ctor === "handle") return { code: this.tmp(`rt.newHandle(${tn}, ${v}, ${st}${innerSlotArg})`), isPlace: false };
+        // `new gc T { … }`：托管堆域中分配对象，rc = 1（next/03 §4.1）
+        if (e.head.ctor === "gc") return { code: this.tmp(`rt.gcAlloc(${tn}, ${v}, ${st}${innerSlotArg})`), isPlace: false };
         return { code: this.tmp(`rt.box(${tn}, ${v}, ${st}${innerSlotArg})`), isPlace: false };
       }
       default:
@@ -3546,11 +3548,11 @@ export class JsGen {
     return `rt.take(${loc}, ${this.site(span)})`;
   }
 
-  /** S5c-1：检查器写在叶子上的栈 dyn 擦除（`coerce` 里的 ToDyn，S5 设计 §5.4） */
+  /** S5c-1：检查器写在叶子上的栈 dyn 擦除（`coerce` 里的 ToDyn 且目标为栈 TypeDyn，不含 `gc T -> gc dyn`） */
   private leafDyn(e: Expr): Extract<Coercion, { kind: "ToDyn" }> | null {
     // `own x` 对兼容判定透明（检查器把转换记在 `x` 上）
     if (e.kind === "OwnExpr") return this.leafDyn(e.inner);
-    const c = e.coerce?.find((x) => x.kind === "ToDyn");
+    const c = e.coerce?.find((x) => x.kind === "ToDyn" && x.to.kind === "TypeDyn");
     return c !== undefined && c.kind === "ToDyn" ? c : null;
   }
 
@@ -4032,9 +4034,9 @@ export class JsGen {
       case "TypeDyn":
         return `rt.dictOfType(${JSON.stringify(`dyn ${nomName(r.target)}`)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, null))})`;
       case "TypeRef": {
-        // `heap T` 之外：句柄与 guard（S2.2-3）。字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)`），
+        // `heap T` 之外：句柄、guard（S2.2-3）与托管堆引用（S2.4-3）。字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)` / `gc` / `gc(weak)`），
         // 类型指纹与布局由模板经 typeQuery 求（求不出时读取处报不可执行，不给兜底值）
-        if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow") return null;
+        if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow" && r.ctor !== "gc") return null;
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
         const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;
@@ -4137,8 +4139,10 @@ export class JsGen {
     let key: string | null = staticOwner;
     const note = e.inst?.call ?? null;
     if (key === null) {
-      let recvTy = note?.recvTy ?? this.tyOf(c.target);
-      if (recvTy?.kind === "TypeRef" && recvTy.ctor === "heap") recvTy = recvTy.inner;
+      let recvTy = this.resolveType(note?.recvTy ?? this.tyOf(c.target));
+      if (recvTy?.kind === "TypeRef" && (recvTy.ctor === "heap" || (isStrongGc(recvTy) && !isGcRefBuiltinMethod(c.name)))) {
+        recvTy = this.resolveType(recvTy.inner);
+      }
       key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(nomName(recvTy)) : null;
     }
     if (key === null) return null;
@@ -4534,7 +4538,12 @@ export class JsGen {
     let key: string | null = staticOwner;
     if (key === null) {
       let recvTy = this.resolveType(this.tyOf(c.target));
-      if (recvTy?.kind === "TypeRef" && (recvTy.ctor === "heap" || recvTy.ctor === "arena")) recvTy = this.resolveType(recvTy.inner);
+      if (
+        recvTy?.kind === "TypeRef" &&
+        (recvTy.ctor === "heap" || recvTy.ctor === "arena" || (isStrongGc(recvTy) && !isGcRefBuiltinMethod(c.name)))
+      ) {
+        recvTy = this.resolveType(recvTy.inner);
+      }
       key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(nomName(recvTy)) : null;
     }
     if (key === null) return null;
@@ -4559,8 +4568,9 @@ export class JsGen {
       return this.arg(a, guardVars, dynVar);
     }
     if (this.isDynValue(a.value)) return this.gv(a.value); // S5c-5：栈 dyn 实参按 coerce / ty 判定
-    // `heap dyn` 形参：检查器的 compat 对 `heap X → heap dyn` 不产生转换链（ToHeapDyn 没有产生路径），仍按形参类型借堆壳
-    if (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn") return this.tmp(this.dynOfExpr(a.value, this.site(a.value.span)));
+    // `heap dyn` 形参：检查器的 compat 对 `heap X → heap dyn` 不产生转换链（ToHeapDyn 没有产生路径），仍按形参类型借堆壳；
+    // `gc dyn` 形参不走栈 `dynOf`，保持 `GcRefV` 原值经 `arg` 传入（retain / 借用按普通参数走）
+    if (w?.kind === "TypeRef" && w.ctor === "heap" && w.inner.kind === "TypeDyn") return this.tmp(this.dynOfExpr(a.value, this.site(a.value.span)));
     return this.arg(a, guardVars, dynVar);
   }
 
@@ -4753,6 +4763,23 @@ export class JsGen {
   }
 
   // ---- S2.3-2 Arena 代码生成辅助（全部静态 arena 访问经 arenaEmit.emitAccess 单一出口） ----
+
+  /**
+   * 判定迭代源表达式路径是否经过强 `gc` 间接（next/03 §8.4；由 `verify/gc/gc_typing.ts` 的 `isStrongGc` 单一真值源判定）：
+   * 命中时 `forStmt` 发射去视图按槽位下标循环，允许循环体内经别名增删而不误报 STALE_REF。
+   */
+  private isGcPathExpr(e: Expr): boolean {
+    let cur: Expr | null = e;
+    while (cur !== null) {
+      const ty = this.resolveExprArenaTy(cur);
+      if (ty !== null && isStrongGc(ty)) return true;
+      if (cur.kind === "FieldExpr") cur = cur.target;
+      else if (cur.kind === "IndexExpr") cur = cur.target;
+      else if (cur.kind === "UnaryExpr" && cur.op === "*") cur = cur.operand;
+      else break;
+    }
+    return false;
+  }
 
   private isRangeExpr(e: Expr): boolean {
     return e.kind === "BinaryExpr" && (e.op === ".." || e.op === "..=");

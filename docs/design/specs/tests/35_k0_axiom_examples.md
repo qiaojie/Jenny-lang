@@ -1084,7 +1084,7 @@ fn coherence(v: Vec<Session>, i: i64) -> void {
 
 依据：A16；托管堆卡片第 6、10 行；原生堆：计数卡片第 10 行。
 
-```jenny k0 A16-P1 mode=parse expect=-
+```jenny k0 A16-P1 mode=run expect=- rt=A16-P1
 pub struct DomNode {
   pub id: i64
   pub parent: gc(weak) DomNode = null
@@ -1099,19 +1099,19 @@ pub fn build_and_drop_dom() -> i64 {
 }
 ```
 
-next/03 示例：`own` 移交零计数易主（`child` 的 rc 保持 1）；弱回指不计数；出口 `root` 归零即析构，级联释放 `child`。期望静态零诊断；运行级断言每一步计数等于活着的强持有位置数，出口后两对象各析构 1 次。◐ 待 M5（K-5 + K-6）。
+next/03 示例：`own` 移交零计数易主（`child` 的 rc 保持 1）；弱回指不计数；出口 `root` 归零即析构，级联释放 `child`。期望静态零诊断；运行级断言每一步计数等于活着的强持有位置数，出口后两对象各析构 1 次。✅ S2.4-3 实跑（`rt=A16-P1`；每步 `rc` 守恒由 `jrt_tests` 分步快照断言锁定）。
 
-```jenny k0 A16-N1 mode=parse expect=REFCOUNT_OVERFLOW
+```jenny k0 A16-N1 mode=run expect=REFCOUNT_OVERFLOW rt=A16-N1
 struct Node { v: i64 }
 fn many(n: gc Node) -> void {
   var keep: Vec<gc Node> = Vec.new()
   while true {
-    keep.push(n)
+    keep.push(n.clone())
   }
 }
 ```
 
-计数越过上限：撤回本次递增，报可恢复故障（`REFCOUNT_OVERFLOW`，由 `REFCOUNT_SATURATED` 改名改级，已登记），新持有位置不产生、计数不回绕。期望运行期 `REFCOUNT_OVERFLOW`（运行级断言：故障后计数仍为上限，不归零）。◐ 待 M5（K-5 + K-6）。
+计数越过上限：撤回本次递增，报可恢复故障（`REFCOUNT_OVERFLOW`，由 `REFCOUNT_SATURATED` 改名改级，已登记），新持有位置不产生、计数不回绕（按 `core/02 §2.1` 与 `S2.4-1` Q2 裁定，`Vec.push` 的 `own` 形参对具名 `SharedValue ∧ NeedsDrop` 绑定须显式 `.clone()` 或 `own`，此处改写为 `keep.push(n.clone())`）。期望运行期 `REFCOUNT_OVERFLOW`（运行级断言：故障后计数仍为上限，不归零）。✅ S2.4-3 实跑（`rt=A16-N1`，测试域注入 `gcRcMax=8` 验证故障后 `rc === 8`）。
 
 ---
 
@@ -1136,7 +1136,7 @@ fn many(n: gc Node) -> void {
 | A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
 | A14 | 3 | 2 | 4 | `E0704`（含域绑定槽变体）、`E0713` | ◐ 待 M6 | K-7（M6） |
 | A15 | 3 | 1 | 1 | `E0322`；`RUNTIME_BORROW_VIOLATION` 等 | ✅ 实跑 2/2（A15-P1 S2.2-4；A15-N1 S2.3-3） | K-4、K-6（M5）；元规则由全部检查器分工体现 |
-| A16 | 3 | 1 | 1 | `REFCOUNT_OVERFLOW` | ◐ 待 M5 | K-5、K-6（M5） |
+| A16 | 3 | 1 | 1 | `REFCOUNT_OVERFLOW` | ✅ 实跑 2/2（S2.4-3，`rt=A16-P1` / `rt=A16-N1` 含运行级断言） | K-5、K-6（M5） |
 | Ω 层 | — | 不适用 | 不适用 | 元规则，由各码体现 | — | — |
 
 A13-R1 至 A13-R13 见 §4 A13-R 表。
@@ -1237,16 +1237,16 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A14-P2 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A15-N1 | run | E0322 | E0322 | ✅ 通过（S2.3-3） |
 | A15-P1 | run | - | - | ✅ 通过（S2.2-4：静态零诊断；运行级围栏内合法下标干净通过，驱动合成的越界下标得 `INDEX_OUT_OF_BOUNDS`，是边界检查，不是借用违例） |
-| A16-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
-| A16-N1 | parse | REFCOUNT_OVERFLOW | E0109 | 解析通过（门禁 E0109） |
+| A16-P1 | run | - | - | ✅ 通过（S2.4-3：`rt=A16-P1` 实跑返回 `1` 且 `DomNode` 精确析构 2 次；分步 `rc` 守恒由 `jrt_tests` 锁定） |
+| A16-N1 | run | REFCOUNT_OVERFLOW | - | ✅ 通过（S2.4-3：按 `core/02 §2.1` + `S2.4-1` Q2 迁 `keep.push(n.clone())`；`rt=A16-N1` 注入 `gcRcMax=8` 触发 `REFCOUNT_OVERFLOW` 且故障瞬间 `rc === 8`） |
 
 ### 6.2 汇总
 
-共 74 条：run 43/43 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 28 条（解析通过 28）（2026-11-28 `S2.4-1` 重跑）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
+共 74 条：run 45/45 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 26 条（解析通过 26）（2026-11-28 `S2.4-3` 重跑）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
-- **`run`**：43/43 通过。其中 2026-11-28 `S2.4-1` 将 2 条纯静态 `gc` 条目（`A9-N1`、`A10-N1`）由 `parse` 翻为 `run` 并实跑通过；2026-11-26 `S2.3-3` 将全部 4 条 Arena 条目（`A11-N1`、`A11-P1`、`A12-N1`、`A15-N1`）由 `parse` 翻为 `run`（`A11-P1` 按 `E0311` 补全 `: Node` 注解并附 `rt=A11-P1` 运行级断言有效节点读取与 `drop a` 后 `ArenaError.Invalid`）；2026-11-17 `S2.2-4` 将句柄 / `rcheck` 的 5 条（A9-P1、A10-P1、A10-N2、A11-N2、A15-P1）翻为 `run`；仍留在 `parse` 的 M5 条目仅余 2 条运行时 `gc`（A16-P1、A16-N1），归 `S2.4-3`（`A14-N3`/`A14-N4` 涉并发归 M6）。早先 29 条构成——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
+- **`run`**：45/45 通过。其中 2026-11-28 `S2.4-3` 将 M5 最后 2 条运行时 `gc` 条目（`A16-P1`、`A16-N1`）由 `parse` 翻为 `run` 并实跑通过（`A16-N1` 按 `core/02 §2.1` + `S2.4-1` Q2 改写 `keep.push(n.clone())`，`rt=A16-N1` 注入 `gcRcMax=8` 实测 `REFCOUNT_OVERFLOW` 且故障后 `rc === 8`；`A16-P1` `rt=A16-P1` 实测 `DomNode` 精确析构 2 次，逐步 `rc` 守恒由 `jrt_tests` 锁定），M5 全部 14 条 K0 公理语料已 100% 转正实跑；2026-11-28 `S2.4-1` 将 2 条纯静态 `gc` 条目（`A9-N1`、`A10-N1`）由 `parse` 翻为 `run` 并实跑通过；2026-11-26 `S2.3-3` 将全部 4 条 Arena 条目（`A11-N1`、`A11-P1`、`A12-N1`、`A15-N1`）由 `parse` 翻为 `run`（`A11-P1` 按 `E0311` 补全 `: Node` 注解并附 `rt=A11-P1` 运行级断言有效节点读取与 `drop a` 后 `ArenaError.Invalid`）；2026-11-17 `S2.2-4` 将句柄 / `rcheck` 的 5 条（A9-P1、A10-P1、A10-N2、A11-N2、A15-P1）翻为 `run`。早先 29 条构成——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
 - **`gap`**：3 条——A2-P3 待 C3b 后端（M2b）；A4-P3、A4-N4 为构建级用例（两次构建比对摘要），由 C3.5 `flow_summary_tests` 承接验证，单文件实跑不构成验证。（A8-P1/N1/P2 于 S1.4 随 BoundsProver 转正。）
-- **`parse`**：28 条全部可解析，其中 M5 仅余 2 条运行时 `gc`（A16-P1、A16-N1，归 `S2.4-3`），其余 26 条归 M6 并发（`S3.x`）；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1 均已于 `S2.3-3` 翻为 `run` 并实跑通过。
+- **`parse`**：26 条全部可解析，全部归 M6 并发（`S3.x`；M5 已清零）；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1 均已于 `S2.3-3` 翻为 `run` 并实跑通过。
 
 ### 6.3 编写中发现的问题
 

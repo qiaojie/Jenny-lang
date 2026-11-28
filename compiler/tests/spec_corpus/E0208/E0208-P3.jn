@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
 
 fn good(g: gc String) -> String {
   val s: String = *g

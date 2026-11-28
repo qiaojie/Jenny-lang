@@ -23,7 +23,8 @@ import { lex } from "../src/frontend/lexer.ts";
 import { parseTokens } from "../src/frontend/rd_parser.ts";
 import { blocksSema, checkModule } from "../src/sema/check.ts";
 import { checkerVerdict, corpus35, type Unit } from "../src/backend/js/corpus.ts";
-import { collectDecls, driveRet, load } from "../src/backend/js/run.ts";
+import { collectDecls, driveRet, load, type Loaded } from "../src/backend/js/run.ts";
+import type { RuntimeOptions } from "../runtime/jrt.ts";
 
 type Mode = "run" | "gap" | "parse";
 
@@ -93,9 +94,18 @@ function codesOf(src: string): { parse: string[]; sema: string[] } {
 // 驱动函数自己造主柄 / 弱柄、调示例里的函数，再用“能否取到写 guard”观察表项计数——`get_mut()` 在计数非 0 时得 `HandleError.Borrowed`，
 // 取到即计数为 0（next/05 §2.2）。驱动里的 `catch` 返回负数码表示驱动自己的前置失败，期望值里不会出现。
 
+interface HarnessRun {
+  readonly fn: string;
+  readonly value?: string;
+  readonly expectFault?: string;
+  readonly why: string;
+  readonly postCheck?: (ld: Loaded) => string | null;
+}
+
 interface Harness {
   readonly src: string;
-  readonly runs: readonly { readonly fn: string; readonly value: string; readonly why: string }[];
+  readonly opts?: RuntimeOptions;
+  readonly runs: readonly HarnessRun[];
 }
 
 const HARNESS: Readonly<Record<string, Harness>> = {
@@ -224,6 +234,49 @@ fn __rt_a15_in_range() -> i64 {
 `,
     runs: [{ fn: "__rt_a15_in_range", value: "1", why: "围栏出口 guard 级联析构，随后 v.clear() 不冲突" }],
   },
+  // A16-P1：own 移交零计数易主、弱回指不计数，出口后两 DomNode 对象各析构 1 次且域内零残余
+  "A16-P1": {
+    src: `
+fn __rt_a16_p1() -> i64 {
+  return build_and_drop_dom()
+}
+`,
+    runs: [
+      {
+        fn: "__rt_a16_p1",
+        value: "1",
+        why: "build_and_drop_dom 返回 1，出口后两 DomNode 对象各精确析构 1 次且零残余",
+        postCheck: (ld) => {
+          const drops = ld.rt.events.filter((e) => e.what === "gc" && e.type === "DomNode");
+          if (drops.length !== 2) return `期望 DomNode 精确析构 2 次，实得 ${drops.length} 次`;
+          return null;
+        },
+      },
+    ],
+  },
+  // A16-N1：测试域注入 gcRcMax = 8，无限 push 触达上限撤回递增并报 REFCOUNT_OVERFLOW，故障瞬间 rc 仍为上限 8
+  "A16-N1": {
+    src: `
+fn __rt_a16_n1() -> void {
+  val n: gc Node = new gc Node { v: 7 }
+  many(n)
+}
+`,
+    opts: { gcRcMax: 8 },
+    runs: [
+      {
+        fn: "__rt_a16_n1",
+        expectFault: "REFCOUNT_OVERFLOW",
+        why: "计数触达注入上限 8 撤回递增报 REFCOUNT_OVERFLOW，故障后 rc 仍为 8（不回绕、不归零）",
+        postCheck: (ld) => {
+          const snap = ld.rt.gcLastOverflow;
+          if (snap === null) return "缺少溢出瞬间观测快照 gcLastOverflow";
+          if (snap.rc !== 8 || snap.rcMax !== 8) return `故障瞬间期望 rc === 8 (rcMax=8)，实得 rc=${snap.rc} rcMax=${snap.rcMax}`;
+          return null;
+        },
+      },
+    ],
+  },
 };
 
 /** 运行级断言：返回失败说明；通过返回 null */
@@ -233,14 +286,24 @@ function runHarness(ex: Example): string | null {
   const unit: Unit = { id: `${ex.id}.rt`, corpus: "35 号", files: [{ name: `${ex.id}.rt.jn`, text: ex.code + h.src }], knownGap: false };
   const v = checkerVerdict(unit);
   if (v.verdict !== "accepted") return `示例加驱动未被检查器接受（${v.verdict} ${v.codes.join(",")}）`;
-  const ld = load(v.asts.map((a) => ({ file: a.span.file, ast: a })), 50_000);
+  const ld = load(v.asts.map((a) => ({ file: a.span.file, ast: a })), 50_000, null, h.opts ?? {});
   const d = collectDecls(v.asts);
   for (const r of h.runs) {
     const decl = d.fns.get(r.fn);
     if (decl === undefined) return `驱动函数 ${r.fn} 不存在`;
     const o = driveRet(ld, decl, d, 0);
-    if (o.outcome.kind !== "pass") return `${r.fn} 未跑到 pass（${o.outcome.kind} ${o.outcome.detail}）`;
-    if (o.value !== r.value) return `${r.fn} 返回 ${o.value}，期望 ${r.value}（${r.why}）`;
+    if (r.expectFault !== undefined) {
+      if (o.outcome.kind !== "fault" || o.outcome.fault !== r.expectFault) {
+        return `${r.fn} 期望故障 ${r.expectFault}，实得 ${o.outcome.kind} ${o.outcome.fault ?? ""} ${o.outcome.detail}`;
+      }
+    } else {
+      if (o.outcome.kind !== "pass") return `${r.fn} 未跑到 pass（${o.outcome.kind} ${o.outcome.detail}）`;
+      if (r.value !== undefined && o.value !== r.value) return `${r.fn} 返回 ${o.value}，期望 ${r.value}（${r.why}）`;
+    }
+    if (r.postCheck !== undefined) {
+      const err = r.postCheck(ld);
+      if (err !== null) return `${r.fn} 观测断言失败：${err}`;
+    }
   }
   return null;
 }

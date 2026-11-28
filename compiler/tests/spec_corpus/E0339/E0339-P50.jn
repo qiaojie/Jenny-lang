@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
 
 struct Node { x: i64 }
 impl Node {
@@ -15,7 +14,11 @@ fn good(g: gc Node, xs: gc Vec<i64>) -> i64 {
   val c: gc Node = g.clone()
   val alive: bool = w.is_alive()
   val up: gc? Node = w.upgrade()
-  xs[0] = 7
-  val v: i64 = xs[0]
-  return c.read() + (*g).weak(1) + v
+  var v: i64 = 0
+  if xs.len() > 0 {
+    xs[0] = 7
+    v = xs[0]
+  }
+  val bonus: i64 = if alive && up != null { 1 } else { 0 }
+  return c.read() + (*g).weak(1) + v + bonus
 }

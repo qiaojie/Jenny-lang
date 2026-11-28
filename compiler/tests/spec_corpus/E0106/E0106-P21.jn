@@ -3,12 +3,12 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
 
 struct Node { x: i64 }
 type G = gc Node
-fn good(g: G) {
+fn good(g: G) -> i64 {
   val h: G = new gc Node { x: 0 }
   g.x = 1
   h.x = 2
+  return g.x + h.x
 }

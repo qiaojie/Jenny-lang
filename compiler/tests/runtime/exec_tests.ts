@@ -5058,40 +5058,317 @@ fn main() -> i64 {
   assert.equal(pairRun.status, 0, `pair/case.jni 7/7 应全 pass：${pairRun.stdout}\n${pairRun.stderr}`);
 });
 
-// ---- S2.4-1 TEMP(T15)：gc 运行期失败关闭锁死测试（S2.4-3 实现 GC 运行时后退役） ----
-test("S2.4-1 TEMP(T15)：gc 构造与含 gc 声明进入运行期统一报 unrunnable（随 S2.4-3 落地），sizeof<gc fn> 编译期豁免", () => {
-  const pNew = parseSource(`
+// ---- S2.4-3 T15 退役回归与 GC 托管堆端到端测试 --------------------------------------
+
+function compileChecked(src: string, file: string): Loaded {
+  const verdict = checkerVerdict({
+    id: file,
+    corpus: "spec_corpus",
+    files: [{ name: file, text: src }],
+    knownGap: false,
+  });
+  assert.equal(
+    verdict.verdict,
+    "accepted",
+    `${file} 须被静态检查器零诊断接受，实得 ${verdict.verdict} [${verdict.codes.join(", ")}]`,
+  );
+  const ld = load(verdict.asts.map((ast) => ({ file: ast.span.file, ast })));
+  assert.deepEqual(ld.unsupported, [], `${file} 不应含 unsupported：${ld.unsupported.join("; ")}`);
+  return ld;
+}
+
+/** 在 runOne 托管域内运行零参函数，断言 pass 并返回其整数结果 */
+function runInt(ld: Loaded, name: string): bigint {
+  const f = ld.fns[name];
+  assert.ok(f !== undefined, `找不到函数 ${name}`);
+  let ret: bigint | undefined;
+  const o = runOne(ld, name, () => {
+    const v = f();
+    ret = intOf(v);
+    return v;
+  });
+  assert.equal(o.kind, "pass", `${name} 须正常运行通过，实得 ${o.kind}: ${o.detail}`);
+  return ret!;
+}
+
+test("S2.4-3 T15 退役回归：new gc、含 gc 名义型与 sizeof<gc fn> 均正常执行通过", () => {
+  const ldNew = compileChecked(`
 struct Node { x: i64 }
 fn main() -> i64 {
   val g: gc Node = new gc Node { x: 1 }
   return g.x
 }
-`, "t15_new_gc.jn");
-  assert.deepEqual(pNew.parseErrors, []);
-  const ldNew = load(pNew.inputs);
-  assert.ok(ldNew.unsupported.some((u) => u.includes("S2.4-3")), `new gc 须记入 unsupported：${ldNew.unsupported.join("; ")}`);
-  const outNew = run(ldNew, "main");
-  assert.equal(outNew.kind, "unrunnable", `new gc 运行须返回 unrunnable，实得 ${outNew.kind}: ${outNew.detail}`);
+`, "t15_retired_new_gc.jn");
+  assert.equal(runInt(ldNew, "main"), 1n);
 
-  const pParam = parseSource(`
+  const ldParam = compileChecked(`
 struct Node { x: i64 }
-struct Box { g: gc Node }
-fn touch(b: Box) -> i64 { return b.g.x }
-`, "t15_gc_nominal.jn");
-  assert.deepEqual(pParam.parseErrors, []);
-  const ldParam = load(pParam.inputs);
-  assert.ok(ldParam.unsupported.some((u) => u.includes("S2.4-3")), `含 gc 名义型声明须记入 unsupported：${ldParam.unsupported.join("; ")}`);
-  const outParam = run(ldParam, "touch");
-  assert.equal(outParam.kind, "unrunnable", `含 gc 名义型调用须返回 unrunnable，实得 ${outParam.kind}: ${outParam.detail}`);
+struct Holder { g: gc Node }
+fn touch(h: Holder) -> i64 { return h.g.x }
+fn main() -> i64 {
+  val h: Holder = Holder { g: new gc Node { x: 42 } }
+  return touch(h)
+}
+`, "t15_retired_gc_nominal.jn");
+  assert.equal(runInt(ldParam, "main"), 42n);
 
-  const ldSizeof = compile(`
+  const ldSizeof = compileChecked(`
 fn main() -> usize {
   return sizeof<gc fn(i64) -> i64>()
 }
-`, "t15_sizeof_gc_fn.jn");
-  assert.deepEqual(ldSizeof.unsupported, [], `sizeof<gc fn> 不得被 TEMP(T15) 误拦：${ldSizeof.unsupported.join("; ")}`);
+`, "t15_retired_sizeof_gc_fn.jn");
   const outSizeof = run(ldSizeof, "main");
   assert.equal(outSizeof.kind, "pass", `sizeof<gc fn> 须正常运行通过，实得 ${outSizeof.kind}: ${outSizeof.detail}`);
+});
+
+test("S2.4-3 原位覆写 *g = rhs / *g op= rhs 保持身份与弱引用有效 + gc 判等/哈希/clone/weak C15", () => {
+  const ld = compileChecked(`
+struct Cell { v: i64 }
+fn test_overwrite_and_identity() -> i64 {
+  val g1: gc Cell = new gc Cell { v: 10 }
+  val g2: gc Cell = g1
+  val g3: gc Cell = g1.clone()
+  val w: gc(weak) Cell = g1.weak()
+  *g1 = Cell { v: 99 }
+  val same_id: bool = (g1 == g2) && (g2 == g3) && (g1.hash() == g3.hash())
+  val alive_after: bool = w.is_alive()
+  val up_v: i64 = match w.upgrade() {
+    some(u) -> u.v
+    null -> -1
+  }
+  val n: gc i64 = new gc i64 { 5 }
+  val wn: gc(weak) i64 = n.weak()
+  *n += 7
+  val num_ok: bool = (*n == 12) && wn.is_alive()
+  if !same_id || !alive_after || !num_ok { return -100 }
+  return up_v + *n
+}
+
+fn make_dead_weak() -> gc(weak) Cell {
+  val tmp: gc Cell = new gc Cell { v: 7 }
+  return tmp.weak()
+}
+
+fn test_weak_c15_dead() -> i64 {
+  val w: gc(weak) Cell = make_dead_weak()
+  val alive: bool = w.is_alive()
+  val eq_null: bool = (w == null)
+  val up_null: bool = match w.upgrade() {
+    some(_) -> false
+    null -> true
+  }
+  if !alive && eq_null && up_null { return 1 }
+  return 0
+}
+`, "gc_overwrite_weak_c15.jn");
+  assert.equal(runInt(ld, "test_overwrite_and_identity"), 111n);
+  assert.equal(runInt(ld, "test_weak_c15_dead"), 1n);
+});
+
+test("S2.4-3 gc fn 捕获（copy gc / own String）与 gc dyn 擦除/虚派发/dyn_type_id/向下转型", () => {
+  const ld = compileChecked(`
+trait Show {
+  fn show(self) -> i64
+}
+struct Btn { v: i64 }
+struct Txt { v: i64 }
+impl Show for Btn {
+  fn show(self) -> i64 { return self.v }
+}
+impl Show for Txt {
+  fn show(self) -> i64 { return self.v * 10 }
+}
+
+fn call_dyn(d: gc dyn Show) -> i64 {
+  return d.show()
+}
+
+fn test_gc_fn_and_dyn() -> i64 {
+  val b: gc Btn = new gc Btn { v: 41 }
+  val tag: String = String.from_str("abc")
+  val cb1: gc fn(i64) -> i64 = new gc fn[copy b, own tag](k: i64) -> i64 {
+    return b.v + k + tag.len().as<i64>()
+  }
+  val cb2: gc fn(i64) -> i64 = cb1
+  val r1: i64 = cb1(1)
+  drop cb1
+  val r2: i64 = cb2(2)
+
+  val d: gc dyn Show = b
+  val via_fn: i64 = call_dyn(d)
+  val via_coerce: i64 = call_dyn(b)
+  val tid_ok: bool = (d.dyn_type_id() == typeid<Btn>()) && (d.dyn_type_id() != typeid<Txt>())
+  val dc_v: i64 = if d is Btn(btn) {
+    btn.v
+  } else {
+    -1
+  }
+  val dc_miss: bool = if d is Txt(_) { false } else { true }
+  if !tid_ok || !dc_miss { return -1 }
+  return r1 + r2 + via_fn + via_coerce + dc_v
+}
+`, "gc_fn_and_dyn.jn");
+  // r1 = 41+1+3 = 45, r2 = 41+2+3 = 46, via_fn = 41, via_coerce = 41, dc_v = 41 => 214
+  assert.equal(runInt(ld, "test_gc_fn_and_dyn"), 214n);
+});
+
+test("S2.4-3 next/03 §8.4 经 gc 路径线性容器复制型 for 脱糖（Vec / [N]T / String UTF-8 / .iterate() / .enumerate() + realloc 不误报 STALE_REF）", () => {
+  const ld = compileChecked(`
+struct Node { v: i64 }
+struct Holder {
+  nums: Vec<i64>
+  nodes: Vec<gc Node>
+  arr: [3]i64
+  text: String
+}
+
+fn test_gc_for_desugar() -> i64 {
+  var ns: Vec<i64> = Vec.new()
+  ns.push(1)
+  ns.push(2)
+  var nds: Vec<gc Node> = Vec.new()
+  nds.push(new gc Node { v: 10 })
+  nds.push(new gc Node { v: 20 })
+  val h1: gc Holder = new gc Holder { nums: own ns, nodes: own nds, arr: [3]i64 { 3, 4, 5 }, text: String.from_str("a中b") }
+  val h2: gc Holder = h1
+
+  // 1) Vec<i64> 经 gc 路径：循环体内经别名 push 多次触发 realloc，不得误报 STALE_REF
+  var sum_direct: i64 = 0
+  for x in h1.nums {
+    if x == 1 {
+      h2.nums.push(10)
+      h2.nums.push(20)
+      h2.nums.push(30)
+      h2.nums.push(40)
+    }
+    sum_direct += x
+  }
+  // 1 + 2 + 10 + 20 + 30 + 40 = 103
+
+  // 2) .iterate() 与 .enumerate() 解包后走同一 §8.4 无视图路径
+  var sum_iter: i64 = 0
+  for x in h1.nums.iterate() {
+    if x == 1 { h2.nums.push(5) }
+    sum_iter += x
+  }
+  // 103 + 5 = 108
+
+  var sum_enum: i64 = 0
+  for i, x in h1.nums.enumerate() {
+    if i == 0 { h2.nums.push(7) }
+    sum_enum += i.as<i64>() + x
+  }
+  // len=8, sum(x)=108+7=115, sum(i)=0+1+2+3+4+5+6+7=28 => 143
+
+  // 3) Vec<gc Node> 经 gc 路径：循环体经别名清空容器，当前元素 n 经 retain 存活，下一轮自然退出
+  var sum_nodes: i64 = 0
+  for n in h1.nodes {
+    h2.nodes.clear()
+    sum_nodes += n.v
+  }
+  // 只访问首元素 10，清空后第 2 轮 1 >= 0 退出
+
+  // 4) [3]i64 经 gc 路径
+  var sum_arr: i64 = 0
+  for a in h1.arr {
+    sum_arr += a
+  }
+  // 3 + 4 + 5 = 12
+
+  // 5) String UTF-8 经 gc 路径：按 Unicode 标量 char 计数并精确解出多字节字符 '中'（非 UTF-8 字节或 UTF-16 码元）
+  var char_cnt: i64 = 0
+  var has_mid: i64 = 0
+  for ch in h1.text {
+    if ch == '中' { has_mid = 1 }
+    char_cnt += 1
+  }
+  // char_cnt = 3, has_mid = 1
+
+  if sum_direct != 103 || sum_iter != 108 || sum_enum != 143 || sum_nodes != 10 || sum_arr != 12 || char_cnt != 3 || has_mid != 1 {
+    return -1
+  }
+  return sum_direct + sum_iter + sum_enum + sum_nodes + sum_arr + char_cnt + has_mid
+}
+`, "gc_for_desugar.jn");
+  assert.equal(runInt(ld, "test_gc_for_desugar"), 380n);
+});
+
+test("S2.4-3 过渡窗口锁死探针：TEMP(T16) 双用例（核对补充 #6/#7）与 TEMP(T17) 强环域结束 fail（核对补充 #4）", () => {
+  // 1) Window 1a (TEMP(T16), 核对补充 #7)：两份 gc Holder 别名，经 h1.child 借用，回调里 h2.child = null 清除，随后读 self.v 必报 UAF
+  const ldW1a = compileChecked(`
+struct Child { v: i64 }
+struct Holder { child: heap? Child }
+impl Child {
+  fn read_after(self, killer: fn() -> void) -> i64 {
+    killer()
+    return self.v
+  }
+}
+fn probe_t16_alias_clear() -> i64 {
+  val h1: gc Holder = new gc Holder { child: new heap Child { v: 77 } }
+  val h2: gc Holder = h1
+  val kill = fn[copy h2]() -> void {
+    h2.child = null
+  }
+  if h1.child is some(c) {
+    return c.read_after(kill)
+  }
+  return 0
+}
+`, "t16_window1a_alias_clear.jn");
+  const oW1a = run(ldW1a, "probe_t16_alias_clear");
+  assert.equal(oW1a.kind, "violation", `T16 窗口 1a 清除借用目标后再读须报 violation(UAF)，实得 ${oW1a.kind}: ${oW1a.detail}`);
+  assert.match(oW1a.detail, /UAF/);
+
+  // 2) Window 1b (TEMP(T16), 核对补充 #6)：gc 路径 for 遍历 UniqueMove 元素（含 heap 字段），循环体内别名清空容器后再读元素必报 UAF / STALE_REF
+  const ldW1b = compileChecked(`
+struct Item { v: i64, p: heap i64 }
+struct Bag { items: Vec<Item> }
+fn probe_t16_for_unique_clear() -> i64 {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 11, p: new heap i64 { 1 } })
+  val b1: gc Bag = new gc Bag { items: own xs }
+  val b2: gc Bag = b1
+  for x in b1.items {
+    b2.items.clear()
+    return x.v
+  }
+  return 0
+}
+`, "t16_window1b_for_unique_clear.jn");
+  const oW1b = run(ldW1b, "probe_t16_for_unique_clear");
+  assert.equal(oW1b.kind, "violation", `T16 窗口 1b UniqueMove for 别名清空后再读须报 violation(UAF/STALE_REF)，实得 ${oW1b.kind}: ${oW1b.detail}`);
+  assert.match(oW1b.detail, /UAF|STALE_REF/);
+
+  // 3) Window 2 (TEMP(T17), 核对补充 #4)：2 节点强环正常返回时，域结束显式归 fail（不归 leak），提示残余与 S2.7
+  const ldW2 = compileChecked(`
+struct Ring { next: gc? Ring }
+fn make_cycle() -> i64 {
+  val a: gc Ring = new gc Ring { next: null }
+  val b: gc Ring = new gc Ring { next: a }
+  a.next = b
+  return 1
+}
+`, "t17_window2_cycle.jn");
+  const oW2 = run(ldW2, "make_cycle");
+  assert.equal(oW2.kind, "fail", `T17 强环域结束须显式归 fail（而非 leak/pass），实得 ${oW2.kind}: ${oW2.detail}`);
+  assert.match(oW2.detail, /残余/);
+  assert.match(oW2.detail, /S2\.7/);
+});
+
+test("S2.4-3 ownArg shared 值（String）端到端回归（核对补充 #10，SOP §4.3）", () => {
+  const ld = compileChecked(`
+fn consume_str(own s: String) -> isize {
+  return s.len()
+}
+fn main() -> i64 {
+  val s: String = String.from_str("jenny")
+  val a: isize = consume_str(own s.clone())
+  val b: isize = s.len()
+  return (a + b).as<i64>()
+}
+`, "own_arg_shared_string.jn");
+  assert.equal(runInt(ld, "main"), 10n);
 });
 
 console.log(`\n${passed} passed`);

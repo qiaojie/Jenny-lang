@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M5
 // vnext: true
-// exec: skip S2.4-1 仅落地 gc 静态规则，async 执行归 M6
+// exec: skip async 执行归 M6
 
 struct Doc { items: Vec<i64> }
 async fn walk(xs: Vec<i64>) -> i64 { return xs.len() }

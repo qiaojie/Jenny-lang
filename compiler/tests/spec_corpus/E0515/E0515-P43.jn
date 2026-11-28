@@ -3,7 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+// exec: driver 含泛型辅助函数（good 已真执行）
 
 struct Item { x: i64 }
 type G = gc Item

@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M5
 // vnext: true
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+// exec: skip jrt 未实现 StaticDecl 代码生成（台账 D274）
 
 struct Node { x: i64 }
 @tls static G: gc Node = new gc Node { x: 0 }

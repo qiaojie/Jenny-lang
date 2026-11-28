@@ -1,4 +1,4 @@
-// verify/gc/index.ts —— S2.4-1 GC 族静态检查与运行时守卫统一导出
+// verify/gc/index.ts —— S2.4-1 GC 族静态检查统一导出
 
 export {
   checkDropHookGcOrTreeOnly,
@@ -37,8 +37,3 @@ export {
   pathCrossesGcEdge,
   type GcBindingView,
 } from "./gc_ownership.ts";
-
-export {
-  collectGcNominalDecls,
-  findRuntimeGcUsage,
-} from "./gc_runtime_guard.ts";

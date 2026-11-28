@@ -13,6 +13,9 @@ import {
   Violation,
   type ViolationKind,
   type Rec,
+  type GcRefV,
+  type GcWeakV,
+  JN_GC_FLAG_DEAD,
   builtinHostOf,
   checkBuiltinPreconditions,
   normalizeSlotTy,
@@ -1920,6 +1923,7 @@ test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 b
   }
   const rtAndBackend = [
     "runtime/arena_rt.ts",
+    "runtime/gc_rt.ts",
     "runtime/jrt.ts",
     "src/backend/js/arena_emit.ts",
     "src/backend/js/arena_elide.ts",
@@ -1933,12 +1937,16 @@ test("Arena 架构独立性导入守卫：core/ 零 sema/verify、runtime/ 与 b
         !imp.includes("verify/safe_attr") &&
           !imp.includes("verify/arena") &&
           !imp.includes("verify/ownership_checker") &&
-          !imp.includes("verify/borrow_cfg"),
-        `${rel} 禁止导入检查器内部模块：${imp}`,
+          !imp.includes("verify/borrow_cfg") &&
+          !imp.includes("verify/gc/gc_runtime_guard"),
+        `${rel} 禁止导入检查器内部模块或已退役的 T15 守卫：${imp}`,
       );
-      if (rel === "src/backend/js/arena_elide.ts") {
+      if (rel === "src/backend/js/arena_elide.ts" || rel === "runtime/gc_rt.ts") {
         assert.ok(!imp.includes("verify/"), `${rel} 禁止导入 verify/：${imp}`);
         assert.ok(!imp.includes("sema/"), `${rel} 禁止导入 sema/：${imp}`);
+      }
+      if (rel === "runtime/gc_rt.ts") {
+        assert.ok(!imp.includes("backend/"), `${rel} 禁止导入 backend/：${imp}`);
       }
     }
   }
@@ -2967,6 +2975,488 @@ test("B2b：coerce 统一判定表、槽位族标签、元组重挂与 TypeDict.
   assert.equal(resolveRecKey(srcTup, "p01"), "p01");
 
   rt.exit(S);
+});
+
+// ============================================================================
+// S2.4-3：GC 托管堆运行时单元测试与 10 条形式化轨迹回放
+// ============================================================================
+
+test("S2.4-3 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全部 10 条 S2.4 轨迹逐拍核对（显式跳过 10 条 S2.5 轨迹）", () => {
+  interface TraceStep {
+    readonly step: number;
+    readonly action: string;
+    readonly args: Record<string, number>;
+    readonly expectOutcome: string;
+    readonly expectReturn: Record<string, unknown>;
+    readonly expectObserve: {
+      readonly aliveObjs: number[];
+      readonly deadObjs: number[];
+      readonly weakAlive: Record<string, boolean>;
+      readonly weakIsNull: Record<string, boolean>;
+      readonly activeGuardCount: number;
+    };
+  }
+  interface TraceFile {
+    readonly smallWorld: {
+      readonly objIds: number[];
+      readonly slots: number[];
+      readonly weakEntries: number[];
+      readonly weakSlots: number[];
+      readonly genMax: number;
+      readonly rcMax: number;
+    };
+    readonly traces: {
+      readonly id: string;
+      readonly targetSlice: string;
+      readonly description: string;
+      readonly steps: TraceStep[];
+    }[];
+  }
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  const vecPath = join(repoRoot, "formal", "vectors", "gc_rc_guard_traces.json");
+  const vec = JSON.parse(readFileSync(vecPath, "utf8")) as TraceFile;
+
+  let replayed = 0;
+  let skippedS25 = 0;
+  for (const tr of vec.traces) {
+    if (tr.targetSlice === "S2.5") {
+      skippedS25 += 1;
+      continue;
+    }
+    assert.equal(tr.targetSlice, "S2.4", `未知 targetSlice：${tr.id} -> ${tr.targetSlice}`);
+    replayed += 1;
+
+    const rt = new Runtime(100_000, {
+      gcRcMax: vec.smallWorld.rcMax,
+      gcGenMax: vec.smallWorld.genMax,
+    });
+    rt.enter();
+    const strongSlots = new Map<number, GcRefV | null>();
+    for (const s of vec.smallWorld.slots) strongSlots.set(s, null);
+    const weakSlots = new Map<number, GcWeakV | null>();
+    for (const ws of vec.smallWorld.weakSlots) weakSlots.set(ws, null);
+
+    const releaseStrongSlot = (slot: number, site: string): void => {
+      const old = strongSlots.get(slot) ?? null;
+      strongSlots.set(slot, null);
+      if (old !== null) rt.gcRelease(old, site);
+    };
+
+    for (const st of tr.steps) {
+      const site = `${tr.id}#${st.step}`;
+      assert.equal(st.expectOutcome, "OK", `${site}: S2.4 轨迹均期望 OK`);
+      const ret: Record<string, unknown> = {};
+      switch (st.action) {
+        case "Alloc": {
+          const slot = st.args.slot!;
+          const initVal = st.args.initVal!;
+          const rec = rt.rec("Node", { val: rt.int(BigInt(initVal), "i64"), child: null }, site);
+          const g = rt.gcAlloc("Node", rec, site);
+          releaseStrongSlot(slot, site);
+          strongSlots.set(slot, g);
+          ret.obj = g.obj.id;
+          break;
+        }
+        case "ReleaseSlot": {
+          releaseStrongSlot(st.args.slot!, site);
+          break;
+        }
+        case "Retain": {
+          const src = strongSlots.get(st.args.srcSlot!) ?? null;
+          assert.ok(src !== null, `${site}: Retain srcSlot 为空`);
+          const dup = rt.gcRetain(src, site);
+          releaseStrongSlot(st.args.dstSlot!, site);
+          strongSlots.set(st.args.dstSlot!, dup);
+          break;
+        }
+        case "MoveOwn": {
+          const srcSlot = st.args.srcSlot!;
+          const dstSlot = st.args.dstSlot!;
+          const src = strongSlots.get(srcSlot) ?? null;
+          assert.ok(src !== null, `${site}: MoveOwn srcSlot 为空`);
+          strongSlots.set(srcSlot, null);
+          releaseStrongSlot(dstSlot, site);
+          strongSlots.set(dstSlot, src);
+          break;
+        }
+        case "OverwriteChild": {
+          const owner = strongSlots.get(st.args.ownerSlot!) ?? null;
+          const src = strongSlots.get(st.args.srcSlot!) ?? null;
+          assert.ok(owner !== null && src !== null, `${site}: OverwriteChild 槽位为空`);
+          // 覆写三步：先 retain 新子边，再写入 child 字段并释放旧子边
+          const dup = rt.gcRetain(src, site);
+          const rec = owner.obj.cell.value as Rec;
+          const oldChild = rec.f.child;
+          rec.f.child = dup;
+          if (oldChild !== null && oldChild !== undefined) rt.dropValue(oldChild, site);
+          break;
+        }
+        case "WeakCreate": {
+          const src = strongSlots.get(st.args.srcSlot!) ?? null;
+          assert.ok(src !== null, `${site}: WeakCreate srcSlot 为空`);
+          weakSlots.set(st.args.wSlot!, rt.gcWeakCreate(src, site));
+          break;
+        }
+        case "WeakUpgrade": {
+          const wSlot = st.args.wSlot!;
+          const dstSlot = st.args.dstSlot!;
+          const w = weakSlots.get(wSlot) ?? null;
+          const up = rt.gcWeakUpgrade(w, site);
+          if (up === null) {
+            weakSlots.set(wSlot, null); // C15 规范化回写 null
+            ret.obj = null;
+          } else {
+            releaseStrongSlot(dstSlot, site);
+            strongSlots.set(dstSlot, up);
+            ret.obj = up.obj.id;
+          }
+          break;
+        }
+        case "WeakIsAlive": {
+          const wSlot = st.args.wSlot!;
+          const w = weakSlots.get(wSlot) ?? null;
+          const alive = rt.gcWeakIsAlive(w, site);
+          if (!alive) weakSlots.set(wSlot, null); // C15 规范化回写 null
+          ret.alive = alive;
+          break;
+        }
+        case "WeakEq": {
+          const ws1 = st.args.wSlot1!;
+          const ws2 = st.args.wSlot2!;
+          const w1 = weakSlots.get(ws1) ?? null;
+          const w2 = weakSlots.get(ws2) ?? null;
+          const eq = rt.gcWeakEq(w1, w2, site);
+          if (w1 !== null && !rt.gcWeakLiveReadOnly(w1)) weakSlots.set(ws1, null);
+          if (w2 !== null && !rt.gcWeakLiveReadOnly(w2)) weakSlots.set(ws2, null);
+          ret.equal = eq;
+          break;
+        }
+        case "WriteInPlace": {
+          const owner = strongSlots.get(st.args.ownerSlot!) ?? null;
+          assert.ok(owner !== null, `${site}: WriteInPlace ownerSlot 为空`);
+          const newVal = st.args.newVal!;
+          const oldRec = owner.obj.cell.value as Rec;
+          const keepChild = oldRec.f.child !== null && oldRec.f.child !== undefined ? rt.copy(oldRec.f.child, site) : null;
+          const nextRec = rt.rec("Node", { val: rt.int(BigInt(newVal), "i64"), child: keepChild }, site);
+          rt.gcOverwriteInPlace(owner, nextRec, site);
+          ret.newVal = newVal;
+          break;
+        }
+        default:
+          assert.fail(`${site}: 未注册的轨迹动作 ${st.action}`);
+      }
+
+      assert.deepEqual(ret, st.expectReturn, `${site} (${st.action}) 返回值不符`);
+      const snap = rt.gcSnapshot();
+      assert.deepEqual(snap.aliveIds, st.expectObserve.aliveObjs, `${site} aliveObjs 不符`);
+      assert.deepEqual(snap.deadIds, st.expectObserve.deadObjs, `${site} deadObjs 不符`);
+      assert.equal(0, st.expectObserve.activeGuardCount, `${site} activeGuardCount 不符`);
+      for (const ws of vec.smallWorld.weakSlots) {
+        const k = String(ws);
+        const w = weakSlots.get(ws) ?? null;
+        const live = rt.gcWeakLiveReadOnly(w);
+        assert.equal(live, st.expectObserve.weakAlive[k], `${site} weakAlive[${k}] 不符`);
+        assert.equal(!live, st.expectObserve.weakIsNull[k], `${site} weakIsNull[${k}] 不符`);
+      }
+
+      // T12 额外断言：步骤 5 复用槽位 0（gen===2），步骤 7 触顶 GenMax=2 永久退役
+      if (tr.id === "T12" && st.step === 5) {
+        const w2 = weakSlots.get(2)!;
+        assert.equal(w2.entryIdx, 0, "T12 步骤 5 应复用空闲弱项槽位 0");
+        assert.equal(w2.gen, 2, "T12 步骤 5 复用后代际号应推进为 2");
+      }
+      if (tr.id === "T12" && st.step === 7) {
+        const dom = rt.getGcDomainForTest();
+        assert.equal(dom.weakTable.entries[0]!.retired, true, "T12 步骤 7 触顶 GenMax=2 须永久退役");
+        assert.equal(dom.weakTable.free.length, 0, "退役槽位不得再放回 free 列表");
+        // 再分配第 3 个对象并建弱引用，须申请新槽位 1 而非退役槽位 0
+        const g3 = rt.gcAlloc("Node", rt.int(3n, "i64"), "T12#extra");
+        const w3 = rt.gcWeakCreate(g3, "T12#extra");
+        assert.equal(w3.entryIdx, 1, "退役后新弱项须分配新槽位 1");
+        rt.gcRelease(g3, "T12#extra");
+      }
+    }
+
+    // 清理残余强槽后验证零泄漏
+    for (const s of vec.smallWorld.slots) releaseStrongSlot(s, `${tr.id}#cleanup`);
+    const { residual } = rt.endGcDomain();
+    assert.equal(residual.length, 0, `${tr.id} 清理后不得有残余对象`);
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), [], `${tr.id} 清理后不得有资源泄漏`);
+  }
+  assert.equal(replayed, 10, "必须精确回放 10 条 S2.4 轨迹");
+  assert.equal(skippedS25, 10, "必须显式跳过 10 条 S2.5 轨迹");
+});
+
+test("S2.4-3 无守卫 REFCOUNT_OVERFLOW（retain / upgrade / overwrite 三路 + 复合结构体中途溢出原子回滚）", () => {
+  // 1) retain 触顶撤回
+  {
+    const rt = new Runtime(50_000, { gcRcMax: 3 });
+    rt.enter();
+    const g1 = rt.gcAlloc("Node", rt.int(1n, "i64"), S);
+    const g2 = rt.gcRetain(g1, S); // rc=2
+    const g3 = rt.gcRetain(g1, S); // rc=3 == rcMax
+    assert.equal(g1.obj.rc, 3);
+    expectFault("REFCOUNT_OVERFLOW", () => rt.gcRetain(g1, S));
+    assert.equal(g1.obj.rc, 3, "retain 溢出后 rc 须保持上限 3");
+    assert.equal(rt.gcLastOverflow?.rc, 3);
+    assert.equal(rt.gcLastOverflow?.rcMax, 3);
+    rt.gcRelease(g3, S);
+    rt.gcRelease(g2, S);
+    rt.gcRelease(g1, S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+  // 2) weak.upgrade 触顶撤回（弱引用本身仍有效，目标对象不受损）
+  {
+    const rt = new Runtime(50_000, { gcRcMax: 2 });
+    rt.enter();
+    const g1 = rt.gcAlloc("Node", rt.int(2n, "i64"), S);
+    const w = rt.gcWeakCreate(g1, S);
+    const g2 = rt.gcRetain(g1, S); // rc=2 == rcMax
+    expectFault("REFCOUNT_OVERFLOW", () => rt.gcWeakUpgrade(w, S));
+    assert.equal(g1.obj.rc, 2, "upgrade 溢出后 rc 须保持上限 2");
+    assert.equal(rt.gcWeakIsAlive(w, S), true, "upgrade 溢出后弱引用仍有效");
+    rt.gcRelease(g2, S);
+    rt.gcRelease(g1, S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+  // 3) overwrite 第 1 步 retain 触顶：旧目标槽保持原值不被释放
+  {
+    const rt = new Runtime(50_000, { gcRcMax: 2 });
+    rt.enter();
+    const oldG = rt.gcAlloc("Node", rt.int(10n, "i64"), S);
+    const hotG = rt.gcAlloc("Node", rt.int(20n, "i64"), S);
+    const hotDup = rt.gcRetain(hotG, S); // hotG.rc == 2 == rcMax
+    const dst = rt.decl("dst", oldG, true, S);
+    const src = rt.decl("src", hotG, true, S);
+    expectFault("REFCOUNT_OVERFLOW", () => rt.store(dst, rt.use(rt.place(src, S), S), S));
+    assert.equal((rt.val(rt.place(dst, S), S) as GcRefV).obj.id, oldG.obj.id, "覆写第 1 步溢出后目标槽须保持原对象");
+    assert.equal((oldG.obj.flags & JN_GC_FLAG_DEAD) === 0, true, "旧目标对象不得提前释放");
+    assert.equal(hotG.obj.rc, 2, "源对象 rc 须保持上限 2");
+    rt.gcRelease(hotDup, S);
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+  }
+  // 4) 复合结构体中途拷贝溢出原子回滚：Pair { a: gc Node, b: gc Node } 拷 a 成功、拷 b 溢出 → 回滚 a.rc 归位
+  {
+    const rt = new Runtime(50_000, { gcRcMax: 2 });
+    rt.enter();
+    const a = rt.gcAlloc("Node", rt.int(1n, "i64"), S); // rc=1
+    const b = rt.gcAlloc("Node", rt.int(2n, "i64"), S); // rc=1
+    const bExtra = rt.gcRetain(b, S); // b.rc=2 == rcMax
+    const pair = rt.rec("Pair", { a, b }, S);
+    assert.equal(a.obj.rc, 1);
+    assert.equal(b.obj.rc, 2);
+    expectFault("REFCOUNT_OVERFLOW", () => rt.copy(pair, S));
+    assert.equal(a.obj.rc, 1, "复合结构体中途溢出必须回滚已递增的 a.rc，不得残留幽灵计数");
+    assert.equal(b.obj.rc, 2, "b.rc 保持上限 2");
+    rt.dropValue(pair, S);
+    rt.gcRelease(bExtra, S);
+    assert.equal((a.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    assert.equal((b.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+});
+
+test("S2.4-3 按需弱侧表、1:1 复用、C15 规范化与 DEAD 对象护栏（DOUBLE_DROP / UAF）", () => {
+  const rt = new Runtime(50_000);
+  rt.enter();
+  const g1 = rt.gcAlloc("Node", rt.int(1n, "i64"), S);
+  const g2 = rt.gcAlloc("Node", rt.int(2n, "i64"), S);
+  // 按需创建：未调 weak() 前无弱侧表项
+  assert.equal(g1.obj.weakEntryIdx, -1, "新建 gc 对象不得预分配弱项");
+  assert.equal(rt.getGcDomainForTest().weakTable.entries.length, 0);
+  // 1:1 复用
+  const w1a = rt.gcWeakCreate(g1, S);
+  const w1b = rt.gcWeakCreate(g1, S);
+  assert.equal(w1a.entryIdx, w1b.entryIdx);
+  assert.equal(w1a.gen, w1b.gen);
+  assert.equal(rt.getGcDomainForTest().weakTable.entries.length, 1);
+  // gc fn 禁止 weak()
+  const gf = rt.gcFn(() => rt.int(1n, "i64"), [], S);
+  assert.throws(() => rt.gcWeakCreate(gf, S), TypeConfusion);
+  rt.gcRelease(gf, S);
+  // 存活期 C15 判等
+  const w2 = rt.gcWeakCreate(g2, S);
+  assert.equal(rt.gcWeakEq(w1a, w1b, S), true);
+  assert.equal(rt.gcWeakEq(w1a, w2, S), false);
+  assert.equal(rt.gcWeakEq(w1a, null, S), false);
+  assert.equal(rt.gcWeakEq(null, null, S), true);
+  // g1 死亡后：C15 规范化 + DEAD 护栏
+  rt.gcRelease(g1, S);
+  assert.equal(rt.gcWeakIsAlive(w1a, S), false);
+  assert.equal(rt.gcWeakEq(w1a, null, S), true);
+  assert.equal(rt.gcWeakEq(null, w1b, S), true);
+  assert.equal(rt.gcWeakEq(w1a, w1b, S), true);
+  assert.equal(rt.gcWeakEq(w1a, w2, S), false);
+  // 核对补充 #8：DEAD 对象 gcRefEq 报 UAF，重复 gcRelease 报 DOUBLE_DROP
+  expectViolation("UAF", () => rt.eq(g1, g2, S));
+  expectViolation("DOUBLE_DROP", () => rt.gcRelease(g1, S));
+  rt.gcRelease(g2, S);
+  assert.equal(rt.endGcDomain().residual.length, 0);
+  rt.exit(S);
+});
+
+test("S2.4-3 迭代式级联销毁（万级深链零栈溢出）、钩子前弱项失效与 4 步故障清理/二次故障升级", () => {
+  // 1) 10,000 层深链零栈溢出
+  {
+    const rt = new Runtime(5_000_000);
+    rt.enter();
+    let cur: GcRefV | null = null;
+    const N = 10_000;
+    for (let i = 0; i < N; i++) {
+      const rec = rt.rec("Link", { v: rt.int(BigInt(i), "i64"), next: cur }, S);
+      cur = rt.gcAlloc("Link", rec, S);
+    }
+    const beforeEv = rt.events.length;
+    rt.gcRelease(cur!, S);
+    const gcDrops = rt.events.slice(beforeEv).filter((e) => e.what === "gc" && e.type === "Link");
+    assert.equal(gcDrops.length, N, `10,000 节点深链须精确析构 ${N} 次`);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+  // 2) @drop 钩子中弱引用必须已经失效（先失效后跑钩子），钩子返回后子边照常释放
+  {
+    const rt = new Runtime(100_000);
+    rt.enter();
+    let weakRefForHook: GcWeakV | null = null;
+    let weakIdxForHook = -1;
+    let upgradeInHook: unknown = "unset";
+    let aliveInHook: boolean | null = null;
+    let entryObjInHook: unknown = "unset";
+    let parentWeakIdxInHook = 999;
+    let parentRef: GcRefV | null = null;
+    rt.defineType("HookParent", {
+      fields: ["c"],
+      hook: () => {
+        const dom = rt.getGcDomainForTest();
+        entryObjInHook = dom.weakTable.entries[weakIdxForHook]?.obj ?? null;
+        parentWeakIdxInHook = parentRef!.obj.weakEntryIdx;
+        aliveInHook = rt.gcWeakIsAlive(weakRefForHook, S);
+        upgradeInHook = rt.gcWeakUpgrade(weakRefForHook, S);
+      },
+    });
+    const child = rt.gcAlloc("Child", rt.int(9n, "i64"), S);
+    const parent = rt.gcAlloc("HookParent", rt.rec("HookParent", { c: child }, S), S);
+    parentRef = parent;
+    weakRefForHook = rt.gcWeakCreate(parent, S);
+    weakIdxForHook = weakRefForHook.entryIdx;
+    rt.gcRelease(parent, S);
+    assert.equal(entryObjInHook, null, "钩子运行前弱侧表项 entry.obj 必须已清空并完成失效");
+    assert.equal(parentWeakIdxInHook, -1, "钩子运行前对象 weakEntryIdx 必须已清为 -1");
+    assert.equal(aliveInHook, false, "钩子运行前弱引用必须已失效");
+    assert.equal(upgradeInHook, null, "钩子内 upgrade() 必须返回 null，严禁复活");
+    assert.equal((child.obj.flags & JN_GC_FLAG_DEAD) !== 0, true, "钩子返回后子边须照常级联释放");
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+  // 3) 4 步钩子故障清理：主故障保留且子边仍被释放（零级联泄漏）
+  {
+    const rt = new Runtime(100_000);
+    rt.enter();
+    rt.defineType("BoomParent", {
+      fields: ["c"],
+      hook: () => {
+        throw new Fault("HOOK_BOOM", "模拟析构钩子故障", S);
+      },
+    });
+    const child = rt.gcAlloc("SafeChild", rt.int(42n, "i64"), S);
+    const parent = rt.gcAlloc("BoomParent", rt.rec("BoomParent", { c: child }, S), S);
+    const wParent = rt.gcWeakCreate(parent, S);
+    const wParentIdx = wParent.entryIdx;
+    expectFault("HOOK_BOOM", () => rt.gcRelease(parent, S));
+    assert.equal(rt.getGcDomainForTest().weakTable.entries[wParentIdx]!.obj, null, "钩子故障后弱侧表项 entry.obj 必须已清空");
+    assert.equal(rt.gcWeakIsAlive(wParent, S), false, "故障对象弱项已失效");
+    assert.equal((child.obj.flags & JN_GC_FLAG_DEAD) !== 0, true, "父钩子抛故障后子边仍须完成释放");
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+  // 4) 清理中二次钩子故障 → 升级 FAULT_DURING_TEARDOWN 且残余对象全部收尾
+  {
+    const rt = new Runtime(100_000);
+    rt.enter();
+    rt.defineType("BoomA", {
+      fields: ["b"],
+      hook: () => {
+        throw new Fault("FIRST_FAULT", "首故障", S);
+      },
+    });
+    rt.defineType("BoomB", {
+      fields: ["leaf"],
+      hook: () => {
+        throw new Fault("SECOND_FAULT", "清理期次故障", S);
+      },
+    });
+    const leaf = rt.gcAlloc("Leaf", rt.int(7n, "i64"), S);
+    const b = rt.gcAlloc("BoomB", rt.rec("BoomB", { leaf }, S), S);
+    const a = rt.gcAlloc("BoomA", rt.rec("BoomA", { b }, S), S);
+    expectFault("FAULT_DURING_TEARDOWN", () => rt.gcRelease(a, S));
+    assert.equal((a.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    assert.equal((b.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    assert.equal((leaf.obj.flags & JN_GC_FLAG_DEAD) !== 0, true, "二次故障升级后仍须把剩余队列与子边排空释放");
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+});
+
+test("S2.4-3 A16-P1 逐步 rc 守恒快照（核对补充 #9）+ 域结束强环残余/异常关域跨 test UAF（核对补充 #4）", () => {
+  // 1) A16-P1 逐步 rc 守恒
+  {
+    const rt = new Runtime(50_000);
+    rt.enter();
+    const a = rt.gcAlloc("DomNode", rt.rec("DomNode", { tag: rt.int(1n, "i64"), next: null }, S), S);
+    assert.equal(rt.gcSnapshot().rcById[a.obj.id], 1, "分配后 rc=1");
+    const b = rt.gcRetain(a, S);
+    assert.equal(rt.gcSnapshot().rcById[a.obj.id], 2, "复制强引用后 rc=2");
+    const w = rt.gcWeakCreate(a, S);
+    assert.equal(rt.gcSnapshot().rcById[a.obj.id], 2, "派生弱引用不改强计数 rc=2");
+    rt.gcRelease(b, S);
+    assert.equal(rt.gcSnapshot().rcById[a.obj.id], 1, "释放副本后 rc=1");
+    assert.equal(rt.gcWeakIsAlive(w, S), true);
+    rt.gcRelease(a, S);
+    assert.deepEqual(rt.gcSnapshot().aliveIds, []);
+    assert.deepEqual(rt.gcSnapshot().deadIds, [a.obj.id]);
+    assert.equal(rt.gcWeakIsAlive(w, S), false);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+  // 2) 强环残余检测 + 关域后跨 test UAF
+  {
+    const rt = new Runtime(50_000);
+    rt.enter();
+    const a = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S);
+    const b = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S);
+    (a.obj.cell.value as Rec).f.next = rt.gcRetain(b, S);
+    (b.obj.cell.value as Rec).f.next = rt.gcRetain(a, S);
+    rt.gcRelease(a, S);
+    rt.gcRelease(b, S);
+    const { residual } = rt.endGcDomain();
+    assert.equal(residual.length, 2, "2 节点强环在域结束时须检出 2 个残余对象");
+    // 域已关闭：再访问残余引用必须报 UAF
+    expectViolation("UAF", () => rt.deref(a, S));
+    // 开启新域模拟下一个 test，旧域残留引用访问仍必报 UAF
+    rt.beginGcDomain();
+    expectViolation("UAF", () => rt.gcRetain(b, S));
+    rt.closeGcDomain();
+    rt.exit(S);
+  }
+});
+
+test("S2.4-3 ownArg 对 shared 值（String）连带根本修复回归（核对补充 #10，SOP §4.3）", () => {
+  const rt = new Runtime(50_000);
+  rt.enter();
+  const s = rt.decl("s", rt.string("hello", S), true, S);
+  const ownedCopy = rt.ownArg(rt.place(s, S), S);
+  // 调用方原绑定依然可读、未被置 Moved
+  assert.equal(rt.val(rt.place(s, S), S) !== null, true);
+  // 被调方副本独立释放一次，不触发 DOUBLE_DROP
+  rt.dropValue(ownedCopy, S);
+  // 调用方作用域正常退出，原绑定释放一次，零泄漏
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
 });
 
 console.log(`\n${passed} passed`);

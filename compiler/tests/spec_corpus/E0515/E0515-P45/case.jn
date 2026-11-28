@@ -3,10 +3,16 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+// exec: driver 含泛型辅助函数 mk（run_mk 已真执行）
 
 module case
 
 pub fn mk<T: Boxable>(g: gc T) -> gc(weak) T {
   return g.weak()
+}
+
+pub fn run_mk() -> bool {
+  val n: gc Node = new gc Node { v: 7 }
+  val w: gc(weak) Node = mk<Node>(n)
+  return w.is_alive()
 }
