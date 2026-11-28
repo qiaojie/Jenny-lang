@@ -1,0 +1,10 @@
+// case: E0713-N11
+// spec: next/02 §7.2（D301 ②，第 0 步核对补充 #2）：`--allow-vnext` 下经本文件别名 `type TL = ThreadLocal<handle S>` 写的 `static X: TL` 在别名定义处报 E0713
+// expect: E0713
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct S { v: i64 }
+type TL = ThreadLocal<handle S>
+static X: TL = ThreadLocal.define(fn() -> handle S { return null })

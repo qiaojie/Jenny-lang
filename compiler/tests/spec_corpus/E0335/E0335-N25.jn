@@ -1,0 +1,9 @@
+// case: E0335-N25
+// spec: next/05 §5.3（D301 裁定 A）：类型实参位 `Vec<handle(own) G>` 内层句柄载荷含 `TreeOnly` 报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct G { g: borrow S }
+fn bad(xs: Vec<handle(own) G>) -> i64 { return 0 }

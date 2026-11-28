@@ -1,0 +1,30 @@
+// case: E0335-P3
+// spec: next/05 §5.3（D301 裁定 A 对照正例）：载荷不含 guard 的 `handle` / `handle(own)` / `handle(own)?` / `gc` / `gc?` / `gc(weak)` / `Vec<gc S>` 及合法擦除载体 `gc dyn` / `gc fn` 全位置零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct S { v: i64 }
+impl Show for S {
+  fn show(self) -> i64 { return self.v }
+}
+
+struct OkHost {
+  h: handle S,
+  ho: handle(own) S,
+  hoq: handle(own)? S,
+  g: gc S,
+  gq: gc? S,
+  gw: gc(weak) S,
+  gd: gc dyn Show,
+  gf: gc fn() -> i64,
+  xs: Vec<gc S>,
+}
+
+type OkAlias = gc S
+fn ok_fn(x: OkAlias, y: gc(weak) S, z: handle(own)? S) -> i64 {
+  val local_g: gc? S = null
+  val local_h: handle S = null
+  return 0
+}

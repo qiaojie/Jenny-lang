@@ -1,0 +1,9 @@
+// case: E0335-N27
+// spec: next/05 §5.3（D301 裁定 A）：结构体字段具体类型 `gc? G`（可空托管对象载 `TreeOnly`）按类型位置报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct G { g: borrow S }
+struct C2 { c: gc? G }

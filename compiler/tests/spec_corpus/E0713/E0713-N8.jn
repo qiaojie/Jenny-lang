@@ -1,0 +1,11 @@
+// case: E0713-N8
+// spec: next/02 §7.2（D301 ②）：`--allow-vnext` 下函数返回类型 `ThreadLocal<gc S>` 按类型位置报 E0713
+// expect: E0713
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct S { v: i64 }
+fn bad() -> ThreadLocal<gc S> {
+  return ThreadLocal.define(fn() -> gc S { return new gc S { v: 0 } })
+}

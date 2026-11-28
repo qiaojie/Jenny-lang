@@ -2,6 +2,7 @@
 import { BUILTIN_FUNCS, BUILTIN_METHODS, BUILTIN_TYPE_SET_ALIASES } from "../../sema/builtins.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOp } from "../../sema/builtin_index.ts";
 import { pickProvider } from "./decl_index.ts";
+import { hasDiagAt } from "./post_inst.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../bound_alias.ts";
 import {
   type Block,
@@ -757,11 +758,11 @@ function checkNewExprRules(
       }
     }
   }
-  // next/05 §5.3（非树宿主）：句柄载荷（`new handle T` 的 `T`）须 ¬TreeOnly——含 guard 的类型不能进句柄表，报 E0335（`@safe` 不豁免）
+  // next/05 §5.3（非树宿主）：句柄载荷（`handle T` / `handle(own) T` 与 `new handle T` 的 `T`）须 ¬TreeOnly，报 E0335（`@safe` 不豁免；同行标注已报则去重，设计卡 FC-7）
   if (e.head.ctor === "handle") {
     const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
     const pt = synth(dc, opnd, env);
-    if (pt !== null && treeOnlyType(dc.in.predIx, pt) === "yes") {
+    if (pt !== null && treeOnlyType(dc.in.predIx, pt) === "yes" && !hasDiagAt(dc, E0335, e.span, true)) {
       diag(dc, E0335, `\`${showType(dc, pt)}\` 含 \`TreeOnly\` 值（guard 等），不能作句柄载荷（句柄表不是树形存储，next/05 §5.3）`, e.span);
     }
   }

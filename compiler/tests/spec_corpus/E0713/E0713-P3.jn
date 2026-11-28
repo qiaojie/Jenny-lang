@@ -1,0 +1,9 @@
+// case: E0713-P3
+// spec: next/02 §7.2（D301 ②，第 0 步核对补充 #5）：用户自定义同名 `struct ThreadLocal<T>` 遮蔽内建名，经 `TypeName.declKey` 区分不误报 E0713 也不触发 E0109
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct ThreadLocal<T> { val_inner: T }
+fn good(x: ThreadLocal<handle S>) -> i64 { return 0 }

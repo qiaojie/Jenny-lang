@@ -1,0 +1,11 @@
+// case: E0335-N37
+// spec: next/05 §5.3（D301 裁定 A，设计卡 FC-4）：`impl G` 内 `gc? Self`（`Self` 展开为 `TreeOnly` 宿主 `G`）按类型位置报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct G { g: borrow S }
+impl G {
+  fn bad_self(self) -> gc? Self { return null }
+}

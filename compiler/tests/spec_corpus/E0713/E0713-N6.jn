@@ -1,0 +1,9 @@
+// case: E0713-N6
+// spec: next/02 §7.2（D301 ②）：`--allow-vnext` 下具体结构体字段 `ThreadLocal<gc S>` 按类型位置报 E0713
+// expect: E0713
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct S { v: i64 }
+struct W { t: ThreadLocal<gc S> }

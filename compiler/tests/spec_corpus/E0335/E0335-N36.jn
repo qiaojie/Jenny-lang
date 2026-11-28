@@ -1,0 +1,15 @@
+// case: E0335-N36
+// spec: next/01 §4.1 第 4 条、next/05 §5.3（D301 第 0 步核对补充 #4）：泛型函数体无显式标注的 `new gc own x` 以 `TreeOnly` 类型 `G` 实例化独立触发 `post_inst` `new_expr_gc_tree_only` 报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct G { g: borrow S }
+fn drop_any<A>(own a: A) -> void {}
+fn mkg<T: Boxable>(own x: T) -> i64 {
+  drop_any(new gc own x)
+  return 0
+}
+@safe("test")
+fn f(own g: G) -> i64 { return mkg(own g) }

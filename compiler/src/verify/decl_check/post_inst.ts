@@ -19,6 +19,7 @@ import {
   type TypeParam,
   NON_CHILD_KEYS,
   lastTypeArgs,
+  typeChildren,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { identName, nomName } from "../type_names.ts";
@@ -152,6 +153,75 @@ function resolveTypeResolved(dc: DeclCheckCtx, t: TypeExpr): TypeExpr {
   return expandTypeAlias(dc, t) ?? t;
 }
 
+/** 是否为内建延迟属主 `ThreadLocal`：优先凭 resolver 写入的 `TypeName.declKey` 区分内建与用户同名声明（设计卡 FC-6） */
+function isBuiltinThreadLocalTypeName(t: TypeExpr): t is TypeName {
+  return t.kind === "TypeName" && t.declKey === undefined && t.path.length === 1 && t.path[0] === "ThreadLocal";
+}
+
+/**
+ * D301 单源判定入口（设计卡 FC-5）：检查 `handle` / `handle(own)` / `gc` / `gc(weak)` 载荷是否满足 `TreeOnly`（`E0335`）。
+ * 具体类型位置（`bounds.ts:walkTypes`）与泛型实例化后（`POST_INST_TYPE_RULES`）共用本函数。
+ */
+export function checkRefCtorTreeOnlyHost(
+  dc: DeclCheckCtx,
+  t: TypeExpr,
+  instLabel?: string,
+): string | null {
+  if (!isRefCtor(t)) return null;
+  if (t.ctor !== "handle" && t.ctor !== "gc") return null;
+  const inner = resolveTypeResolved(dc, t.inner);
+  // 强 gc dyn / gc fn 是合法擦除载体；gc(weak) dyn/fn、handle dyn/fn、嵌套引用构造器及直接内层 T?（含 (dyn P)?）均已由 E0304/E0305/E0302/E0203 拦下，不叠报 E0335
+  if (inner.kind === "TypeDyn" || inner.kind === "TypeFn") return null;
+  if (isRefCtor(inner) || inner.kind === "TypeNullable") return null;
+  if (treeOnlyType(dc.in.predIx, inner) !== "yes") return null;
+  const hostDesc = t.ctor === "handle" ? "非树形句柄表" : "托管堆";
+  const prefix = instLabel !== undefined ? `\`${instLabel}\` 实例化后 ` : "";
+  return `${prefix}\`${t.ctor}\` 载荷 \`${showType(dc, inner)}\` 含 \`TreeOnly\` 值（guard 等），不能存入${hostDesc}（next/05 §5.3）`;
+}
+
+/**
+ * D301 单源判定入口（设计卡 FC-5）：检查内建 `ThreadLocal<T>` 载荷是否满足 `DomainBound`（`E0713`）。
+ * 具体类型位置（`bounds.ts:walkTypes`，含 `static` 与全部声明/表达式位）与泛型实例化后（`POST_INST_TYPE_RULES`）共用本函数。
+ */
+export function checkThreadLocalDomainBound(
+  dc: DeclCheckCtx,
+  t: TypeExpr,
+  instLabel?: string,
+): string | null {
+  if (!isBuiltinThreadLocalTypeName(t)) return null;
+  const arg = lastTypeArgs(t)[0];
+  if (arg === undefined) return null;
+  const argRes = resolveTypeResolved(dc, arg);
+  if (domainBoundType(dc.in.predIx, argRes) !== "yes") return null;
+  const prefix = instLabel !== undefined ? `\`${instLabel}\` 实例化后 ` : "";
+  return `${prefix}\`ThreadLocal\` 载荷 \`${showType(dc, argRes)}\` 含 \`DomainBound\` 域绑定类型，禁止存入线程局部存储（next/02 §7.2）`;
+}
+
+/** 同位 / 同行诊断去重辅助（设计卡 FC-7） */
+export function hasDiagAt(
+  dc: DeclCheckCtx,
+  code: FixCode,
+  span: SourceSpan,
+  sameLineOnly = false,
+): boolean {
+  return dc.ledger.out.some(
+    (d) =>
+      d.code === code &&
+      d.span.file === span.file &&
+      d.span.startLine === span.startLine &&
+      (sameLineOnly || d.span.startCol === span.startCol),
+  );
+}
+
+/** 递归检查跨模块展开后的类型树是否命中 D301 宿主禁令（设计卡 FC-4；独立函数防 E40 误判 walkTypes 嵌套边界） */
+export function checkExpandedHostTree(dc: DeclCheckCtx, node: TypeExpr, span: SourceSpan): void {
+  const m1 = checkRefCtorTreeOnlyHost(dc, node);
+  if (m1 !== null && !hasDiagAt(dc, E0335, span)) diag(dc, E0335, m1, span);
+  const m2 = checkThreadLocalDomainBound(dc, node);
+  if (m2 !== null && !hasDiagAt(dc, E0713, span)) diag(dc, E0713, m2, span);
+  for (const ch of typeChildren(node)) checkExpandedHostTree(dc, ch, span);
+}
+
 // ---------------------------------------------------------------------------
 // 三张只读谓词登记表（S2.4 只需往表里加行，不改入口）
 // ---------------------------------------------------------------------------
@@ -220,16 +290,9 @@ export const POST_INST_TYPE_RULES: readonly PostInstTypeRule[] = [
     code: E0335,
     check: ({ dc, orig, subst, label }) => {
       if (!isRefCtor(orig) || orig.ctor !== "handle") return null;
-      if (!isRefCtor(subst)) return null;
-      // 仅在泛型代入改变了内层时触发，不改动具体非泛型形参位既有行为（台账 D301）
-      if (subst.inner === orig.inner) return null;
-      const inner = resolveTypeResolved(dc, subst.inner);
-      // handle dyn / fn 已由上方 ref_ctor_matrix 报 E0305，不叠报 E0335
-      if (inner.kind === "TypeDyn" || inner.kind === "TypeFn") return null;
-      if (treeOnlyType(dc.in.predIx, inner) === "yes") {
-        return `\`${label}\` 实例化后 \`handle\` 载荷 \`${showType(dc, inner)}\` 含 \`TreeOnly\` 值（guard 等），不能存入非树形句柄表（next/05 §5.3）`;
-      }
-      return null;
+      if (!isRefCtor(subst) || subst.inner === orig.inner) return null;
+      if (checkRefCtorTreeOnlyHost(dc, orig) !== null) return null;
+      return checkRefCtorTreeOnlyHost(dc, subst, label);
     },
   },
   {
@@ -237,32 +300,21 @@ export const POST_INST_TYPE_RULES: readonly PostInstTypeRule[] = [
     code: E0335,
     check: ({ dc, orig, subst, label }) => {
       if (!isRefCtor(orig) || orig.ctor !== "gc") return null;
-      if (!isRefCtor(subst)) return null;
-      // 用户 2026-11-28 裁定 A：gc 与现行 handle 严格对齐，仅泛型实例化改变了内层时触发，具体非泛型类型标注位留待 D301 统一收口
-      if (subst.inner === orig.inner) return null;
-      const inner = resolveTypeResolved(dc, subst.inner);
-      // 强 gc dyn / gc fn 是合法擦除载体；gc(weak) dyn / fn 已由上方 ref_ctor_matrix 报 E0305，均不再叠报 E0335
-      if (inner.kind === "TypeDyn" || inner.kind === "TypeFn") return null;
-      if (treeOnlyType(dc.in.predIx, inner) === "yes") {
-        return `\`${label}\` 实例化后 \`gc\` 载荷 \`${showType(dc, inner)}\` 含 \`TreeOnly\` 值（guard 等），不能存入托管堆（next/05 §5.3）`;
-      }
-      return null;
+      if (!isRefCtor(subst) || subst.inner === orig.inner) return null;
+      if (checkRefCtorTreeOnlyHost(dc, orig) !== null) return null;
+      return checkRefCtorTreeOnlyHost(dc, subst, label);
     },
   },
   {
     id: "thread_local_domain_bound",
     code: E0713,
     check: ({ dc, orig, subst, label }) => {
-      if (orig.kind !== "TypeName" || nomName(orig) !== "ThreadLocal") return null;
-      if (subst.kind !== "TypeName") return null;
+      if (!isBuiltinThreadLocalTypeName(orig) || subst.kind !== "TypeName") return null;
       const origArg = lastTypeArgs(orig)[0];
       const substArg = lastTypeArgs(subst)[0];
       if (origArg === undefined || substArg === undefined || substArg === origArg) return null;
-      const argRes = resolveTypeResolved(dc, substArg);
-      if (domainBoundType(dc.in.predIx, argRes) === "yes") {
-        return `\`${label}\` 实例化后 \`ThreadLocal\` 载荷 \`${showType(dc, argRes)}\` 含 \`DomainBound\` 域绑定类型，禁止存入线程局部存储（next/02 §7.2）`;
-      }
-      return null;
+      if (checkThreadLocalDomainBound(dc, orig) !== null) return null;
+      return checkThreadLocalDomainBound(dc, subst, label);
     },
   },
 ];

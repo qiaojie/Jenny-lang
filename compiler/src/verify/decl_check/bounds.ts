@@ -46,8 +46,8 @@ import {
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
-import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0345, E0304, E0340, E0339 } from "./codes.ts";
-import { checkPostInstantiation } from "./post_inst.ts";
+import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E0512, E0344, E0343, E0345, E0304, E0340, E0339, E0713 } from "./codes.ts";
+import { checkExpandedHostTree, checkPostInstantiation, checkRefCtorTreeOnlyHost, checkThreadLocalDomainBound, hasDiagAt } from "./post_inst.ts";
 import {
   INT_BYTES,
   intLitValue,
@@ -1110,6 +1110,11 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (!inGenericAliasBody) {
           checkRefCtorInnerBoxable(dc, t.ctor, resolveSelfIn(nextSelfType, t.inner), tSpan, curBounds, curSets, inFnWithBody);
         }
+        // D301（设计卡 FC-1/FC-3/FC-4/FC-5）：handle / handle(own) / gc / gc(weak) 按类型位置统一判 TreeOnly，与 post_inst 共用单源入口
+        const treeOnlyMsg = checkRefCtorTreeOnlyHost(dc, resolveSelfIn(nextSelfType, t));
+        if (treeOnlyMsg !== null && !hasDiagAt(dc, E0335, tSpan)) {
+          diag(dc, E0335, treeOnlyMsg, tSpan);
+        }
       }
       if (t.kind === "TypeNullable") {
         // 裁定 P-20 第 6 项（附录 F；P-35 移除 arena('a)）：引用构造器外层 `?` 仅对 heap / gc / handle(own) / raw 合法；
@@ -1130,6 +1135,21 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       if (t.kind === "TypeArray") {
         if (t.lenExpr !== undefined) {
           if (t.lenExpr.kind === "TypeQueryExpr") {
+            // D301（设计卡 FC-2）：定长数组长度表达式内 `sizeof<...>` / `alignof<...>` / `typeid<...>` 的目标类型同样走 walkTypes
+            walkTypes(
+              t.lenExpr.targetType,
+              curBounds,
+              curSets,
+              curConstParams,
+              inBoundOrAliasDef,
+              inTraitPos,
+              inImplTraitTarget,
+              inDynTarget,
+              inGenericAliasBody,
+              inFnWithBody,
+              nextSelfType,
+              spanOverride,
+            );
             if (evalArrayLen(t, dc.in.idx.typeQueryContext, new Set(curBounds.keys())) === null) {
               diag(dc, E0340, `定长数组长度 \`${t.len}\` 的目标类型无编译期静态定长布局（禁止 void/never/dyn 或开放泛型类型形参）`, t.lenExpr.span);
             }
@@ -1226,6 +1246,11 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
             );
           }
         }
+        // D301（设计卡 FC-1/FC-4/FC-5）：ThreadLocal<T> 具体类型位置统一判 DomainBound，与 post_inst 共用单源入口
+        const tlMsg = checkThreadLocalDomainBound(dc, resolveSelfIn(nextSelfType, t));
+        if (tlMsg !== null && !hasDiagAt(dc, E0713, tSpan)) {
+          diag(dc, E0713, tlMsg, tSpan);
+        }
         const declKey = nomName(t);
         const decl =
           dc.in.idx.structs.get(declKey) ??
@@ -1289,6 +1314,19 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
               (ty) => satisfiesTrait(dc, ty, "Boxable", curBounds, curSets),
             )
           : false;
+        // D301（设计卡 FC-4）：跨模块导入的非泛型值类型别名未在当前文件走过其定义处 walkTypes，展开后补查宿主谓词
+        if (
+          decl !== undefined &&
+          decl.kind === "TypeAliasDecl" &&
+          decl.typeParams.length === 0 &&
+          decl.targets.length === 1 &&
+          decl.span.file !== t.span.file
+        ) {
+          const expExt = expandTypeAlias(dc, t);
+          if (expExt !== null && expExt !== t) {
+            checkExpandedHostTree(dc, expExt, tSpan);
+          }
+        }
         // P-33 §3.4 #4（第 0 步核对补充 #7）：泛型值类型别名在使用点复用 expandTypeAlias 展开后复走 walkTypes 全检
         if (!inGenericAliasBody && !reportedE0305 && isGenericValueAlias && args.length === decl.typeParams.length) {
           const expanded = expandTypeAlias(dc, t);

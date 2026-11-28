@@ -1,0 +1,9 @@
+// case: E0335-N38
+// spec: next/05 §5.3（D301 裁定 A，设计卡 FC-2）：定长数组长度表达式 `[sizeof<gc G>()]u8` 中的类型查询位按类型位置报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct G { g: borrow S }
+fn bad(a: [sizeof<gc G>()]u8) -> i64 { return 0 }

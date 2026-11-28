@@ -1,0 +1,10 @@
+// case: E0335-N39
+// spec: next/05 §5.3（D301 裁定 A，设计卡 FC-4）：跨模块导入的非泛型别名 `pub type AG = gc G` 在使用点展开报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a.{AG}
+fn bad(x: AG) -> i64 { return 0 }

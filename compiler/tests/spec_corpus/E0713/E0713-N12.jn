@@ -1,0 +1,10 @@
+// case: E0713-N12
+// spec: next/02 §7.2（D301 ②）：`--allow-vnext` 下非泛型别名 `type ATL = ThreadLocal<handle S>` 在无 `static` 声明时同样在定义处报 E0713
+// expect: E0713
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct S { v: i64 }
+type ATL = ThreadLocal<handle S>
+fn bad(x: ATL) -> i64 { return 0 }

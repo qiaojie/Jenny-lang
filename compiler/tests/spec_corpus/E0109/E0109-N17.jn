@@ -1,0 +1,7 @@
+// case: E0109-N17
+// spec: next/00 §1.7、next/02 §7.2（D301 Q1 选 A 对照）：未传 `--allow-vnext` 时写非 `DomainBound` 载荷的 `ThreadLocal<i64>` 仅报门禁码 E0109，不误报 E0713
+// expect: E0109
+// mode: run
+// milestone: M5
+
+struct W { t: ThreadLocal<i64> }

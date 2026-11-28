@@ -27,6 +27,7 @@ import {
   E0515,
 } from "../decl_check/codes.ts";
 import { diag, expandTypeAlias, type DeclCheckCtx } from "../decl_check/context.ts";
+import { hasDiagAt } from "../decl_check/post_inst.ts";
 import { showType } from "../decl_check/ctfe.ts";
 import {
   OPAQUE,
@@ -392,7 +393,7 @@ export function checkGcNewExpr(
     }
     return;
   }
-  if (payloadTy !== null && treeOnlyType(dc.in.predIx, payloadTy) === "yes") {
+  if (payloadTy !== null && treeOnlyType(dc.in.predIx, payloadTy) === "yes" && !hasDiagAt(dc, E0335, e.span, true)) {
     diag(
       dc,
       E0335,

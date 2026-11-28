@@ -18,7 +18,7 @@ import { canonicalTypeParts, detectTypeIdCollisions, UnresolvedConstArgError } f
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
-import { domainBoundType, sendType } from "../predicates.ts";
+import { sendType } from "../predicates.ts";
 import { checkDropHookGcOrTreeOnly } from "../gc/index.ts";
 import {
   type FixCode,
@@ -37,7 +37,6 @@ import {
   E0516,
   E0517,
   E0704,
-  E0713,
   E0341,
   E0348,
   E0339,
@@ -760,17 +759,7 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
           d.span,
         );
       }
-      // 台账 D245 ② B2（next/02 §7.2、next/04 §6.1，设计卡 FC-8）：E0713 仅约束 ThreadLocal<T>，@tls static 为堆域局部允许持域绑定值
-      if (isThreadLocal) {
-        const innerTy = stTy.segArgs[stTy.segArgs.length - 1]?.[0] ?? null;
-        if (innerTy !== null && domainBoundType(dc.in.predIx, innerTy) === "yes") {
-          diag(dc, 
-            E0713,
-            `\`ThreadLocal\` 静态项 \`${d.name}\` 的载荷类型 \`${showType(dc, innerTy)}\` 含 \`DomainBound\` 域绑定类型，禁止存入线程局部存储`,
-            d.span,
-          );
-        }
-      }
+      // D301（设计卡 FC-5/FC-7）：ThreadLocal<T> 的 E0713 已统一收口至 walkTypes（checkThreadLocalDomainBound），覆盖 static 与全部类型位置；@tls static 允许持域绑定值（台账 D245 ② B2）
       // S5b1-6（第 2 类值位置）：static 初值走 check——按声明类型兼容
       check(dc, d.value, d.type, new Map(), "static 初值");
     } else if (d.kind === "BlueprintAssert") {

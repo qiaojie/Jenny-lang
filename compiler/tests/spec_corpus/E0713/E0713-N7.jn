@@ -1,0 +1,9 @@
+// case: E0713-N7
+// spec: next/02 §7.2（D301 ②）：`--allow-vnext` 下函数形参 `ThreadLocal<handle S>` 按类型位置报 E0713
+// expect: E0713
+// mode: run
+// milestone: M6
+// vnext: true
+
+struct S { v: i64 }
+fn bad(x: ThreadLocal<handle S>) -> i64 { return 0 }

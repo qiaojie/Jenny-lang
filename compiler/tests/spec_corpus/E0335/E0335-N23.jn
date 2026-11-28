@@ -1,0 +1,9 @@
+// case: E0335-N23
+// spec: next/05 §5.3（D301 裁定 A）：函数返回类型 `handle(own)? G`（可空主柄载 `TreeOnly`）按类型位置报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct G { g: borrow S }
+fn bad() -> handle(own)? G { return null }

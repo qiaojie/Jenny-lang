@@ -1,0 +1,10 @@
+// case: E0335-N32
+// spec: next/05 §5.3（D301 裁定 A）：非泛型别名 `type AG = gc G` 在定义处按类型位置报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+struct G { g: borrow S }
+type AG = gc G
+fn bad(x: AG) -> i64 { return 0 }

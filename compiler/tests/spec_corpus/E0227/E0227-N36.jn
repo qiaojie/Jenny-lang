@@ -1,14 +1,14 @@
 // case: E0227-N36
-// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——同上加 `@safe`（探针 k4_safe_inside）
+// spec: next/05 §5.2（`rcheck` guard 被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数，报 E0227，`@safe` 不豁免）；台账 D108 结构方案阶段 B——同上加 `@safe`（2026-11-28 D301 裁定 A 改由 `own g: borrow(mut) Hold` 传入以保住原检验目标）
 // expect: E0227, W0307
 // mode: run
 // milestone: M5
 
 struct T { v: i64 }
 struct Hold { slot: borrow T }
-@safe("probe") fn f(v: Vec<T>, i: i64, mut hh: handle(own) Hold) -> void ! HandleError {
+@safe("probe") fn f(v: Vec<T>, i: i64, own g: borrow(mut) Hold) -> void {
   rcheck(v) {
-    var r: borrow(mut) Hold = hh.get_mut()?
+    var r: borrow(mut) Hold = own g
     r.slot = v[i]
   }
 }

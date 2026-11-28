@@ -446,13 +446,15 @@ fn checkout_bad(h: handle Session) -> borrow Session ! HandleError {
 
 **非树宿主**（以 [core/00](../core/00_memory_model.md) A12 受限宿主表与 §10.1“树形存储”定义为准，M-K5-03）：以下位置的完整类型须满足 $\neg\text{TreeOnly}$，违者报 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`，`@safe` 不豁免：
 
-- 句柄载荷（`new handle T` 的 `T`）；
-- `gc` 对象类型（`new gc T` 的 `T`）；
+- 句柄载荷（`handle T` / `handle(own) T` 的 `T`，含 `new handle T`）；
+- `gc` 对象类型（`gc T` / `gc(weak) T` 的 `T`，含 `new gc T`）；
 - `shared` 载荷——本已被 `Send` 排除，这里只是重申；
 - `@tls static` 的类型；
 - `LocalChannel<T>` 的 `T`、`CompletionFuture<T, E>` / `CompletionSender<T, E>` 的 `T`、`E`（计数共享状态，next/02 §3、§7.1，M-K4-05）。
 
-**实现归属（S2.2-2 第 6 项核对，2026-11-14）**：句柄载荷已实现（`S2.2-1`，`E0335-N1`）；其余宿主都在门禁之内，随各自特性放开时补判定、不在 `S2.2`：`gc` 对象类型（`S2.4`，语料 `E0335-N6` 为 gap）、`shared` 载荷（`S3.3`，本已被 `Send` 排除）、`@tls static`（`@tls` 属性仍是 vnext，随 `S3.4`；今天含 guard 的载荷先被 `E0713` 拦下）、`LocalChannel<T>` / `CompletionFuture` / `CompletionSender`（`std.sync` 尚无，`S3.3`）。
+句柄载荷与 `gc` 对象类型这两类宿主按类型位置判，字段、形参、返回、局部、类型实参、别名展开与构造点同一口径，具体类型与泛型实例化一致（`D301`，用户 2026-11-28）。
+
+**实现归属（2026-11-28 `D301` 收口刷新）**：句柄载荷（`S2.2-1` 起，`E0335-N1`）与 `gc` 对象类型（`S2.4-1` 起，`E0335-N6`）均已实现，并随 `D301` 统一按类型位置（含 `handle` / `handle(own)` / `gc` / `gc(weak)` 及可空形态）与泛型实例化同源检查；其余宿主仍在门禁之内，随各自特性放开时补判定：`shared` 载荷（`S3.3`，本已被 `Send` 排除）、`@tls static`（`@tls` 属性仍是 vnext，随 `S3.4`）、`LocalChannel<T>` / `CompletionFuture` / `CompletionSender`（`std.sync` 尚无，`S3.3`）。
 
 全局 `static` 与 arena 对象本已禁止（`E0704`、`E0327`）。`FiberLocal` 不在其中：它在域结束第 1 步随纤程析构，早于句柄表（next/03 §12）。
 
