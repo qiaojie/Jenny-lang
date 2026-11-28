@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
+| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -71,6 +71,12 @@
 - **做了什么**：第 0 步设计已就绪：把句柄与托管堆对象的 TreeOnly 检查，以及 ThreadLocal 的域绑定检查，都收口到类型检查的唯一入口，与泛型实例化共用同一判定并去掉 static 上的重复分支。已在导出副本原型上跑完 6538 个文件的全仓影响面对比，标准库与基准零受影响，唯一的 1 个新增拒绝是此前锁定旧行为的历史探针，另 4 条受影响的既有语料已实测验证改写方案能完整保住原测试目标。本单无新增待用户裁定项，请进入第 0 步核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m38s · 测试耗时 0s · Token 418.5k（in 335.8k / out 82.8k / think 47.9k / cache 8.71M） · 1 轮
 - **相关产出**：提交 `34a3df1e` · [docs/log/tasks/T-20261128-d301-tree-only-type-position.md](../../../log/tasks/T-20261128-d301-tree-only-type-position.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-28 23:50:09 +09:00）
+
+- **做了什么**：这一步只审实施方的改造方案，还没写正式代码。方案是：编译器在每个写出类型的地方，只要看到 handle、gc 或 gc(weak) 里装着含 guard 的类型就报 E0335；ThreadLocal 装着域绑定类型就报 E0713。具体类型和泛型展开后的类型走同一个判定函数，原来 static 声明上单独的那份 ThreadLocal 检查也合并掉了，不会留下两套口径。预测影响面只涉及语料和历史探针，标准库和基准没有变化。我补了几条工程要求：保住构造点检查的隔离用例、加两刀撤回变异、用声明身份识别内建 ThreadLocal 等，然后放行进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m16s · 测试耗时 0s · Token 528.1k（in 18 / out 6.7k / think 3.2k / cache 450.9k） · $0.79 · 10 轮
+- **相关产出**：提交 `7316a7ee` · [docs/handoff/T-20261128-d301-tree-only-type-position.md](../../../handoff/T-20261128-d301-tree-only-type-position.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -78,9 +84,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d301-tree-only-type-position · D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 16m38s（Agent 16m38s + 测试 0s）
-- **累计 Token 与费用**：agy 418.5k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 17m55s（Agent 17m55s + 测试 0s）
+- **累计 Token 与费用**：agy 418.5k · claude 528.1k ($0.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d301-tree-only-type-position.md) · [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [详细流水](runs/T-20261128-d301-tree-only-type-position.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
