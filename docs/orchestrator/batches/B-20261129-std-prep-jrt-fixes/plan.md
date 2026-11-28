@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
+| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -63,7 +63,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-29 03:37:30 +09:00）
+
+- **做了什么**：这一步把三处运行期缺口的来龙去脉和基线现状全部实测摸清了，没有写实现代码，设计卡已落盘提交。第一处查实 arena 字符串和只读/可写切片读出视图做判等时因未解开隐式读守卫被误判跨族，且确认解包须放在独立入口以免误伤借用传递和既有跨族防线；第二处确认只有 arena 族漏了泛型字典放行，句柄和托管堆对照格已全部通过；第三处意外查出单行错误断言对用户自定义错误会误放行错误变体、对带字符串载荷的错误还会报内存泄漏，已按同触点小改动口径一并纳入方案，并把操作数静态校验空白登记为新规范缺口 G-47。三处都有现行规范依据、无待用户拍板事项，可直接进入核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m51s · 测试耗时 0s · Token 463.9k（in 384.0k / out 79.9k / think 43.5k / cache 8.34M） · 1 轮
+- **相关产出**：提交 `d52a1dd0` · [docs/log/tasks/T-20261129-std-prep-jrt-fixes.md](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -71,9 +75,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-jrt-fixes · jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 14m51s（Agent 14m51s + 测试 0s）
+- **累计 Token 与费用**：agy 463.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [详细流水](runs/T-20261129-std-prep-jrt-fixes.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
