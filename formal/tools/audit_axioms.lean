@@ -4,6 +4,10 @@
   遍历 `formal/JennyCore/*.lean` 中全部非 `private` `theorem`，逐条执行 `#print axioms`。
   准出红线：每条定理的公理依赖集合必须为 `{propext, Classical.choice, Quot.sound}` 的子集
   （严禁 `sorryAx`、`Lean.ofReduceBool`、`Lean.trustCompiler` 或任何自定义 `axiom`）。
+
+  门禁：`node tools/formal_check.ts check --mode lean` 的 X4 先核对本表与 `formal/JennyCore/*.lean` 全部非 `private`
+  `theorem` 一一对应（漏登、重复、登记非定理名都判失败），再按白名单判定本文件的 `#print axioms` 输出。
+  新增或改名公开定理时同批更新本表（按所在文件分组，组注释写条数）。
 -/
 import JennyCore
 
@@ -37,8 +41,8 @@ import JennyCore
 #print axioms JennyCore.HandleBorrow.and3_true
 #print axioms JennyCore.HandleBorrow.or3_false
 #print axioms JennyCore.HandleBorrow.or2_false
-#print axioms JennyCore.HandleBorrow.Slot
-#print axioms JennyCore.HandleBorrow.Slot
+#print axioms JennyCore.HandleBorrow.Slot.eq_of_beq
+#print axioms JennyCore.HandleBorrow.Slot.beq_of_eq
 #print axioms JennyCore.HandleBorrow.slot_eq_of_ne_false
 #print axioms JennyCore.HandleBorrow.nat_eq_of_beq
 #print axioms JennyCore.HandleBorrow.nat_pos_of_beq_false
@@ -150,6 +154,12 @@ import JennyCore
 #print axioms JennyCore.Predicates.may_slot_subst_sound
 #print axioms JennyCore.Predicates.exact3_slot_subst_sound
 
+-- Runtime.lean (4 theorems)
+#print axioms JennyCore.setHeap_eq
+#print axioms JennyCore.setHeap_ne
+#print axioms JennyCore.setSlot_eq
+#print axioms JennyCore.setSlot_ne
+
 -- Soundness.lean (44 theorems)
 #print axioms JennyCore.countShared_pos_of_holder
 #print axioms JennyCore.countShared_congr
@@ -195,6 +205,10 @@ import JennyCore
 #print axioms JennyCore.compileFn_sound
 #print axioms JennyCore.empty_state_satisfies_init
 #print axioms JennyCore.closed_compileFn_sound
+
+-- Static.lean (2 theorems)
+#print axioms JennyCore.setCtx_eq
+#print axioms JennyCore.setCtx_ne
 
 -- Types.lean (4 theorems)
 #print axioms JennyCore.uniqueMove_disjoint_sharedValue
