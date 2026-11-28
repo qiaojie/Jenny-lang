@@ -2084,16 +2084,36 @@ export class JsGen {
       emittedTsMaps: new Map(),
     };
     try {
-      const got = this.gp(a.expr).code;
+      const got = this.gplace(a.expr);
       if (a.errorType !== null) {
-        const want = JSON.stringify(nomName(a.errorType));
-        this.emit(`const $ok = rt.isFail(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
+        const extraSegs =
+          a.errorType.declSegs !== undefined
+            ? a.errorType.path.length > a.errorType.declSegs + 1
+            : a.errorType.path.length > 2;
+        if (extraSegs) {
+          this.emit(`const $ok = false;`);
+        } else {
+          const pv = variantPathOf(a.errorType);
+          if (pv.owner !== null) {
+            const errPat: Pattern = {
+              kind: "PatternErr",
+              inner: { kind: "PatternVariant", type: a.errorType, tuple: null, record: null, span: a.errorType.span },
+              span: a.errorType.span,
+            };
+            this.emit(`const $ok = rt.match(${got}, ${this.pat(errPat)}, ${this.site(span)}) !== null;`);
+          } else {
+            const want = JSON.stringify(this.resolveOwnerName(nomName(a.errorType)));
+            this.emit(`const $ok = rt.isFail(${got}, ${this.site(span)}) && J.errType(rt.unwrap(${got}, ${this.site(span)})) === ${want};`);
+          }
+        }
       } else if (a.expected !== null) {
-        const exp = this.gp(a.expected).code;
+        const exp = this.gplace(a.expected);
         this.emit(`const $ok = rt.eq(rt.isFail(${got}, ${this.site(span)}) ? undefined : rt.unwrap(${got}, ${this.site(span)}), ${exp}, ${this.site(span)});`);
       } else {
         this.emit(`const $ok = rt.truth(${got}, ${this.site(span)});`);
       }
+      this.emit(`rt.unwindTo(${d0}, ${this.site(span)});`);
+      this.emit(`rt.stackRestore(${smark}, ${this.site(span)});`);
       this.emit(`if (!$ok) throw new J.TestFail("蓝图断言不成立 @" + ${this.site(span)});`);
     } catch (e) {
       if (!(e instanceof Unsupported)) throw e;
@@ -2101,8 +2121,6 @@ export class JsGen {
     }
     void body;
     this.popScope();
-    this.emit(`rt.unwindTo(${d0}, ${this.site(span)});`);
-    this.emit(`rt.stackRestore(${smark}, ${this.site(span)});`);
     this.emit(`return rt.ok(undefined);`);
     this.close();
     this.fn = null;
@@ -4305,9 +4323,10 @@ export class JsGen {
       case "TypeDyn":
         return `rt.dictOfType(${JSON.stringify(`dyn ${nomName(r.target)}`)}, ${st}${al}, ${JSON.stringify(dictTmpl(r, null))})`;
       case "TypeRef": {
-        // `heap T` 之外：句柄、guard（S2.2-3）与托管堆引用（S2.4-3）。字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)` / `gc` / `gc(weak)`），
+        // `heap T` 之外：句柄、guard（S2.2-3）、托管堆引用（S2.4-3）与 Arena 胖指针（D322）。
+        // 字典头按构造器与修饰区分（`handle` / `handle(own)` / `borrow` / `borrow(mut)` / `gc` / `gc(weak)` / `arena` / `arena(mut)`），
         // 类型指纹与布局由模板经 typeQuery 求（求不出时读取处报不可执行，不给兜底值）
-        if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow" && r.ctor !== "gc") return null;
+        if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow" && r.ctor !== "gc" && r.ctor !== "arena") return null;
         const inn = this.dictCode(r.inner, null, st);
         if (inn === null) return null;
         const head = r.ctor === "heap" ? "heap" : r.params.length > 0 ? `${r.ctor}(${r.params.join(",")})` : r.ctor;

@@ -3661,4 +3661,96 @@ test("S2.5 gc_rt 隐式守卫原语单测（KA/KB/Reserve+gcUpgradeGuard/LIFO/�
   }
 });
 
+test("D321：ArenaGuardV 唯一解包入口（存活校验、KR 持有/释放、延迟释放与非 Arena 守卫隔离）", () => {
+  const rt = new Runtime(50_000);
+  rt.enter();
+
+  const a = rt.arenaNew(rt.int(128n, "isize"), S);
+  const aCell = rt.decl("a", a, true, S);
+  const aLoc = rt.loc(aCell, [], S);
+  const sStr = rt.call(aLoc, "alloc_str", [rt.literal("item")], S) as ArenaPtrV;
+  const sStrCell = rt.decl("s", sStr, true, S);
+  const sStrLoc = rt.loc(sStrCell, [], S);
+
+  // 内层作用域持 arena str 读守卫
+  rt.enter();
+  const gStr = arenaOkVal(rt.arenaAccess("borrow_read_slice", "default_err", sStrLoc, {}, S)) as ArenaGuardV;
+  const gCell = rt.decl("g", gStr, true, S);
+  const gLoc = rt.loc(gCell, [], S);
+
+  // 1) 同族判等：arena str 读守卫解包为 str 视图并判等
+  assert.equal(rt.eq(gLoc, rt.literal("item"), S), true, "arena str 读守卫应等于同名字符串字面量");
+  assert.equal(rt.eq(gLoc, rt.literal("other"), S), false, "arena str 读守卫应不等于异名字符串字面量");
+  assert.equal(rt.eq(gLoc, gLoc, S), true, "双侧 arena str 读守卫判等应为 true");
+
+  // 2) 判等后 KR 与 active_slice_reads 仍保持持有（未提前释放）
+  const entry = atabOf(rt).entries[sStr.idx]!;
+  assert.equal(entry.borrow, 1, "eq 之后 KR 必须仍为 1");
+  assert.equal(gStr.header.activeSliceReads.length, 1, "eq 之后 active_slice_reads 必须仍为 1");
+
+  // 3) FC-1：跨族比较与非 Arena 守卫（HandleGuardV）严禁放行
+  assert.throws(() => rt.eq(gLoc, rt.int(1n, "i64"), S), TypeConfusion, "arena str 读守卫与 i64 比较仍须报 TypeConfusion");
+  const arrCell = rt.decl("arr", rt.arr([rt.int(1n, "i64")]), true, S);
+  const sliceView = rt.demote(rt.loc(arrCell, [], S), S);
+  assert.throws(() => rt.eq(gLoc, sliceView, S), TypeConfusion, "arena str 读守卫与 []i64 视图比较仍须报 TypeConfusion");
+  const hOwn = rt.newHandle("Node", mkNodeVal(rt, 1n), S);
+  const hOwnCell = rt.decl("ho", hOwn, true, S);
+  const hWeak = rt.call(rt.loc(hOwnCell, [], S), "weak", [], S);
+  const hWeakCell = rt.decl("hw", hWeak, true, S);
+  const hGuardRes = rt.call(rt.loc(hWeakCell, [], S), "get", [], S);
+  assert.ok(hGuardRes !== null && typeof hGuardRes === "object" && "k" in hGuardRes && hGuardRes.k === "res" && hGuardRes.ok);
+  const hGuardCell = rt.decl("hg", hGuardRes.v, true, S);
+  assert.throws(() => rt.eq(rt.loc(hGuardCell, [], S), mkNodeVal(rt, 1n), S), TypeConfusion, "HandleGuardV 不得经 unwrapArenaGuard 隐式解包");
+
+  // 4) 延迟释放与退出作用域释放 KR + 守卫释放后再读触发 UAF（FC-2 / FC-3）
+  rt.dropCell(aCell, S);
+  assert.equal(entry.pending, true, "有存活读者时 drop arena 应进入 pending 延迟释放");
+  assert.equal(rt.eq(gLoc, rt.literal("item"), S), true, "pendingFree 期间存活守卫仍可正常判等");
+
+  rt.exit(S); // 释放 gCell（以及 hGuardCell、hOwnCell、arrCell）
+  assert.equal(entry.borrow, 0, "作用域退出后 KR 必须归 0");
+  assert.equal(gStr.header.activeSliceReads.length, 0, "作用域退出后 active_slice_reads 必须清空");
+  assert.equal(gStr.res.live, false, "作用域退出后守卫资源应释放");
+  expectViolation("UAF", () => rt.eq(gStr, rt.literal("item"), S));
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), [], "退出后零资源泄漏");
+});
+
+test("D322：arena 族字典无 typeQuery 兜底布局与存储类（与 type_id.ts 对齐，绝不误当拥有者）", () => {
+  const rt = new Runtime(50_000);
+  rt.enter();
+
+  const dNode = rt.dictOfType("Node", S);
+  const dI64 = rt.dictOfType("i64", S);
+  const dStr = rt.dictOfType("str", S);
+  const dSlice = rt.dictOfInst("[]", [dI64], S);
+
+  const cases = [
+    { d: rt.dictOfInst("arena", [dNode], S), name: "arena<Node>", size: 16n },
+    { d: rt.dictOfInst("arena(mut)", [dNode], S), name: "arena(mut)<Node>", size: 16n },
+    { d: rt.dictOfInst("arena", [dStr], S), name: "arena<str>", size: 24n },
+    { d: rt.dictOfInst("arena", [dSlice], S), name: "arena<[]<i64>>", size: 24n },
+    { d: rt.dictOfInst("arena(mut)", [dSlice], S), name: "arena(mut)<[]<i64>>", size: 24n },
+  ];
+  for (const c of cases) {
+    assert.equal(c.d.name, c.name);
+    assert.equal(c.d.size, c.size, `${c.name} 兜底 size 须与 evalLayout 一致`);
+    assert.equal(c.d.align, 8n, `${c.name} 兜底 align 须为 8`);
+    assert.equal(c.d.trivialCopy, true, `${c.name} 须为 trivialCopy`);
+    assert.equal(c.d.needsDrop, false, `${c.name} 须为 !needsDrop`);
+  }
+
+  // valueStorage 路径：从 ArenaPtrV 实例构造字典亦须 trivialCopy=true, needsDrop=false
+  const a = rt.arenaNew(rt.int(128n, "isize"), S);
+  const aCell = rt.decl("a", a, true, S);
+  const p = rt.arenaAllocObj(rt.loc(aCell, [], S), "Node", mkNodeVal(rt, 7n), S);
+  const dv = rt.dictOf(p, S, null, "arena<Node>");
+  assert.equal(dv.trivialCopy, true, "ArenaPtrV 值字典须为 trivialCopy");
+  assert.equal(dv.needsDrop, false, "ArenaPtrV 值字典须为 !needsDrop");
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), []);
+});
+
 console.log(`\n${passed} passed`);
