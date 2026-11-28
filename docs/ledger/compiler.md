@@ -116,9 +116,9 @@
 | [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 条件排单：`T-20261129-std-prep-assoc-fn` 第 0 步定是否同根并入 |
 | [**D319**](#d319) | 本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 对实际为 `m.Btn` 的 `dyn` / `heap dyn` / `gc dyn` 值不命中（`jrt` 静默走 else 分支） | `T-20261128-s2-4-3-gc-jrt-runtime` 独立验收（2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md §5，探针 `mod_same/case.jn` `h04b_*`；merge-base 基线栈 / `heap` 两族同样复现） | backend/js/gen.ts `pat()` `PatternVariant` 分支（模块限定具体类型路径的下转型模式）+ runtime/jrt.ts 下转型匹配 | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
 | [**D320**](#d320) | 用户泛型 `struct` 零参关联函数（`Boxy.new()`）：配对 `.jn` 抛 `TyCoverageError`（同 `D290`），`jenny_test`/单文件过检但 `jrt` 报 `缺检查器实例化注解` | AI 编码先导盲测 `B2`（`T-20261128-ai-coding-skill-v1`） | decl_check 关联调用实例化注解 + backend/js/gen.ts | 🟡 Minor | 开放 | 已排单：`T-20261129-std-prep-assoc-fn`（与 `D290` 同单） |
-| [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 已修复，待独立验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
-| [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 已修复，待独立验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
-| [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 已修复，待独立验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本；含操作数静态校验缺口 `G-47`） |
+| [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
+| [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
+| [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本；含操作数静态校验缺口 `G-47`） |
 | [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 开放 | 待排期（`D271` 的反方向） |
 
 ## 条目详情
@@ -1620,6 +1620,7 @@
   - → 已排单（2026-11-29 `claude-acceptance` 起草 Phase 1.0 `std` 清障单 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)，批次 `B-20261129-std-prep-jrt-fixes`；起草复测 `9aed548e` 现象仍在）
   - → 已修复，待独立验收（2026-11-29 `agy-code`，[`T-20261129-std-prep-jrt-fixes`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)，提交 `6132f759`，根本：在 `jrt.ts` 新增唯一私有解包入口 `unwrapArenaGuard`，`deref`/`eq`/`ltVal`/`truth`/`cast`/`valClone`/`binopForType`/`unopForType`/`builtin(isArenaPtr.eq)` 共用；保留 `!v.res.live` 与 `arenaChunk.freed` UAF 校验、`KR` 持有与作用域退出释放及 B2a/B2b 跨族防线；新增 `jrt_tests.ts` #108 与 `exec_tests.ts` #124）
   - → 返工补锁测试，待独立验收（2026-11-29 `agy-code`，提交 `44d9f4b6`：新增 `jrt_tests.ts` #109 在 arena 保持存活、仅释放守卫场景下独立锁死 `unwrapArenaGuard` `!v.res.live` 防线——视图守卫与单对象守卫各一条，断言 `Violation("UAF")` 且消息含“读/写守卫”，撤回 `!v.res.live` 变异 M6 两路均变红）
+  - → **已验收（根本，报告 2026-11-28_std_prep_jrt_fixes_acceptance_rework.md）**
 
 ### D322
 
@@ -1635,6 +1636,7 @@
   - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
   - → 已排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)，批次 `B-20261129-std-prep-jrt-fixes`；起草复测 `9aed548e` 现象仍在）
   - → 已修复，待独立验收（2026-11-29 `agy-code`，[`T-20261129-std-prep-jrt-fixes`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)，提交 `6132f759`，根本：`gen.ts` `dictCode` `TypeRef` 分支放行 `r.ctor === "arena"`，对齐 `jrt.ts` `valueStorage`/`nameStorage`/`layoutOfName`/`typeId` 兜底与 `sema/type_id.ts` 唯一真值；新增 `jrt_tests.ts` #109、`exec_tests.ts` `tsDictKeyOf` 5 形态同构断言与 #125）
+  - → **已验收（根本，报告 2026-11-28_std_prep_jrt_fixes_acceptance_rework.md）**
 
 ### D323
 
@@ -1652,6 +1654,7 @@
   - → 已排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)，批次 `B-20261129-std-prep-jrt-fixes`：按 surface/02 §2 `=> err(E.Variant)` 与 `is err(E.Variant)` 同口径修复）
   - → 已修复，待独立验收（2026-11-29 `agy-code`，[`T-20261129-std-prep-jrt-fixes`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)，提交 `6132f759`，根本：`gen.ts` `emitAssert` 经 `variantPathOf` 拆分，对 `=> err(E.Variant)` 构造 `PatternErr(PatternVariant)` 直接复用 `pat()` + `rt.match()`（一并根治用户错误变体假阳性与内建错误变体假阴性），对 `=> err(E)` 保留最外层类型判定并经 `resolveOwnerName` 展开别名，多余路径段失败关闭（FC-8），连带将 `gp` 改 `gplace` 并将 `unwindTo`/`stackRestore` 移至 `TestFail` 之前消除拥有错误载荷 `LEAK`；`err(...)` 操作数静态校验缺口已登记 [`G-47`](./spec_gap_ledger.md)；新增 `exec_tests.ts` #126）
   - → 返工补锁测试，待独立验收（2026-11-29 `agy-code`，提交 `44d9f4b6`：`exec_tests.ts` #126 跨模块段在 `checkFile(mainJni)` 之外补齐 `checkFile(mainJn)` 与 `checkFile(subJn)` 零诊断前置校验，覆盖 `.jn` 实现体）
+  - → **已验收（根本，报告 2026-11-28_std_prep_jrt_fixes_acceptance_rework.md）**
 
 ### D324
 

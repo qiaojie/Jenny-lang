@@ -153,3 +153,12 @@ AI 编码先导盲测里，三种合法写法都能过 `check`，但参考执行
   - `cd compiler && node tools/regress.ts`：**42 / 42 通过**（`E18` **110 passed**、`E20` **126 passed**、`E23` 健全性缺陷 0/0、`E24` 健全性缺陷 0/0、`E28` 通过、`E37` 15/15、`E41` 75 例 0 分歧、`E42` predicate 120/120 matrix 198/198 formal_lags=0）；
   - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**；
   - `docs_audit` 失效链接 0，`preflight` 全部通过（见任务日志 [`docs/log/tasks/T-20261129-std-prep-jrt-fixes.md`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-11-29），对象 `74c1f149`，报告 [`2026-11-28_std_prep_jrt_fixes_acceptance_rework.md`](../tests/2026-11-28_std_prep_jrt_fixes_acceptance_rework.md)
+- **门禁（主控实测）：** `regress --full --with-cli` 42/42（`E18` 110、`E20` 126）、`--catalog` 一致、`impact_scan` 预测外 0、`patch_census` 净 0、新种子 `1018516002` 健全性缺陷 0/0
+- **返工核实：** 编译器源码零改动；新增 `jrt_tests` #109 在 arena 存活、仅释放守卫的场景下锁住 `!v.res.live → UAF`（视图 / 单对象各一条），撤回该防线后精准变红；`D323` 跨模块夹具补齐 `.jn` 前置校验；首轮留出探针 H01～H06 复跑全部符合预期
+- **修法性质：** `D321`、`D322`、`D323` 均为根本；台账已追加“已验收”
+- **仍开放（范围外）：** [`D324`](../ledger/compiler.md#d324)（`.jni` 入口不检查配对 `.jn` 函数体，基线既有）、[`G-47`](../ledger/spec_gap_ledger.md)
