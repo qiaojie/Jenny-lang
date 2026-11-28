@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
+| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -67,6 +67,12 @@
 - **做了什么**：已查清这批问题的唯一根因：当蓝图和实现文件配对出现时，编译器把同一个实现块重复登记了两遍，导致检查器把原本唯一的关联函数调用误判成多候选冲突并吞掉了类型和实例化信息，而单文件和跨模块里只有一份登记所以没事。同时也核实了类型集关联函数的问题（D318）是单文件里缺用户实现分支，与这次的配对重复登记不是同一个原因，按交接单约定不并入本单。导出副本上做了最小原型并扫过全仓六千多份用例，没有新增任何误拒，唯一变化是之前留作 D290 回归件的一条探针从崩溃转为正确报错，设计卡和探针都已提交待核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m12s · 测试耗时 0s · Token 475.5k（in 383.1k / out 92.3k / think 44.5k / cache 14.16M） · 1 轮
 - **相关产出**：提交 `47da6305` · [docs/log/tasks/T-20261129-std-prep-assoc-fn.md](../../../log/tasks/T-20261129-std-prep-assoc-fn.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-29 03:42:39 +09:00）
+
+- **做了什么**：实施方查清了崩溃原因：一个 impl 在 .jni 里声明、在 .jn 里实现时，检查器把它当成两份实现登记，于是认为调用有歧义，直接放弃定型，而且一句报错都没有，后面就崩了或跑不起来。修法是在登记那一步把重复的去掉，不在下游打补丁，方向是对的；D318 是另一处缺口，这次不并入，我也核实同意。补了两点要求：一是比对 impl 用现成的 implEntityKey 函数，不要再写一个一样功能的；二是 GC 环检查里还有一处同样会挑中没有函数体的那一份，要一起修。整体放行，进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m18s · 测试耗时 0s · Token 555.6k（in 18 / out 7.1k / think 3.3k / cache 488.2k） · $0.72 · 11 轮
+- **相关产出**：提交 `80d8d60b` · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +80,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-assoc-fn · 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 19m12s（Agent 19m12s + 测试 0s）
-- **累计 Token 与费用**：agy 475.5k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 20m30s（Agent 20m30s + 测试 0s）
+- **累计 Token 与费用**：agy 475.5k · claude 555.6k ($0.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [详细流水](runs/T-20261129-std-prep-assoc-fn.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
