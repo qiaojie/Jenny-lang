@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
+| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -94,6 +94,12 @@
 - **做了什么**：实施方按上轮意见把设计卡改好了。最要紧的安全问题已经修正：守卫改成"参数一算完就挂上"，要改写的参数先占位、调用开始时再升级为独占，和规范一致。漏掉的写法也都补上了：`?.` 链、match 分支条件、现有正例清单。这次放行进入编码，只附几条小补充。其中一条需要注意：我用探针实测确认 `if g.opt?.f != null` 在静态检查里并不会把任何东西窄化，所以运行期不应该在这里挂守卫，否则分支里正常写同一对象的其他字段会被误判为冲突。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m58s · 测试耗时 0s · Token 2.03M（in 22 / out 10.2k / think 3.4k / cache 1.96M） · $1.07 · 12 轮
 - **相关产出**：提交 `5c369ae8` · [docs/handoff/T-20261128-s2-5-gc-ka-kb-guards.md](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md)
+
+#### 步骤 5：编码与自检（2026-11-29 01:56:17 +09:00）
+
+- **做了什么**：已完成 S2.5 gc 隐式守卫 KA/KB 全量实现并退役 T16（实现提交 7be2dd26，文档与日志提交 b27ed7fe）。托管堆访问侧表与守卫原语落在 gc_rt.ts，jrt.ts 薄接线，gen.ts 经引理 W 统一 O 定位织入 7 类借用（求值即入 Read/Reserve、调用入口升级 Write、全 6 条调用路径、模式臂守卫与 && 先退守卫再走 else、可空窄化对齐 decl_check placeKey 排除 OptChainExpr、栈闭包借用捕获、for §8.4 UniqueMove 读登记）与 5 类写检查点；20/20 形式化轨迹全回放（0 跳过），regress 42/42、preflight 全绿、impact_scan 6606/6606 零意外变化、批次 fuzz 种子 343377000×3000 缺陷 0/0，导出副本 G4 与 M1～M8 8 刀独立撤回变异全部变红。状态为“自检通过，待独立验收”。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 43m11s · 测试耗时 0s · Token 832.4k（in 658.2k / out 174.2k / think 47.1k / cache 38.94M） · 3 轮
+- **相关产出**：提交 `b27ed7fe` · [docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md](../../../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) · [docs/handoff/T-20261128-s2-5-gc-ka-kb-guards.md](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,9 +107,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-5-gc-ka-kb-guards · S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 31m16s（Agent 31m16s + 测试 0s）
-- **累计 Token 与费用**：agy 658.3k · claude 4.95M ($3.28)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h14m（Agent 1h14m + 测试 0s）
+- **累计 Token 与费用**：agy 1.49M · claude 4.95M ($3.28)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) · [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [详细流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 用户可见整对象粒度行为（已配反例锁死）：① 经 gc 路径可空窄化后写同对象他字段（if g.opt != null { g.n = 1 }）报 RUNTIME_BORROW_VIOLATION；② 同一 gc 对象在一次调用借两字段（同绑定名 mem.swap(mut g.a, mut g.b) / f(mut g.a, g.b) 由静态 E0106 拦截，经别名 g1/g2 过检后由运行期报 RUNTIME_BORROW_VIOLATION）；③ 默认只读标量实参同样登记读守卫，别名写法 g1.set_val(g2.x) 报 RUNTIME_BORROW_VIOLATION。
+  - 顺手同源修复：gen.ts 常规 forStmt 原把 lp.inner 设为 lp.outer + 1，导致循环体 continue 时 rt.unwindTo 未退出本轮 rt.enter() 作用域；本单改为 lp.outer，确保 continue 正确释放本轮绑定与 <gc for guard>。
+  - next/08 BORROW_COUNT_OVERFLOW 行按用户选 A 补 next/03 §8.6 与 gc 访问侧表措辞后，diag-sync 输出幂等（registry.gen.ts 无需写入），四个 *-check 零漂移。
+  - 范围边界：fuzz.ts 暂不加 gc 算子；T17 留待 S2.7 退役未动；docs_audit 失效链接 0，退出码 1 仅因基线既有 MEMORY.md §1 8.2 KB > 8.0 KB（本单未改动 MEMORY.md）。
 <!-- ORCH:END:human_summary -->

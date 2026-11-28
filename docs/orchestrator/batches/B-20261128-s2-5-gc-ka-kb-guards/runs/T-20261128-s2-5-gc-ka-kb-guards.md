@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-5-gc-ka-kb-guards
-- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：5c369ae8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 31m16s（Agent 31m16s + 测试 0s）；消耗：agy 658.3k · claude 4.95M ($3.28)
+- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：ef251ef0
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h14m（Agent 1h14m + 测试 0s）；消耗：agy 1.49M · claude 4.95M ($3.28)
 
 ## 状态迁移
 
@@ -18,7 +18,15 @@
 | 2026-11-29 01:05:34 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-11-29 01:11:04 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 faa18cd0 并推送 |
 | 2026-11-29 01:13:03 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-29 01:56:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b27ed7fe |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 用户可见整对象粒度行为（已配反例锁死）：① 经 gc 路径可空窄化后写同对象他字段（if g.opt != null { g.n = 1 }）报 RUNTIME_BORROW_VIOLATION；② 同一 gc 对象在一次调用借两字段（同绑定名 mem.swap(mut g.a, mut g.b) / f(mut g.a, g.b) 由静态 E0106 拦截，经别名 g1/g2 过检后由运行期报 RUNTIME_BORROW_VIOLATION）；③ 默认只读标量实参同样登记读守卫，别名写法 g1.set_val(g2.x) 报 RUNTIME_BORROW_VIOLATION。
+- 顺手同源修复：gen.ts 常规 forStmt 原把 lp.inner 设为 lp.outer + 1，导致循环体 continue 时 rt.unwindTo 未退出本轮 rt.enter() 作用域；本单改为 lp.outer，确保 continue 正确释放本轮绑定与 <gc for guard>。
+- next/08 BORROW_COUNT_OVERFLOW 行按用户选 A 补 next/03 §8.6 与 gc 访问侧表措辞后，diag-sync 输出幂等（registry.gen.ts 无需写入），四个 *-check 零漂移。
+- 范围边界：fuzz.ts 暂不加 gc 算子；T17 留待 S2.7 退役未动；docs_audit 失效链接 0，退出码 1 仅因基线既有 MEMORY.md §1 8.2 KB > 8.0 KB（本单未改动 MEMORY.md）。
