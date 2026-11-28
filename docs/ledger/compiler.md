@@ -115,6 +115,10 @@
 | [**D317**](#d317) | 引用壳内建闭集与内层同名方法冲突时，`(*p).m(...)` 提示只附在实参个数 / 实参类型不符的 `E0346` / `E0345` 上；冲突表现为返回值进错位置的 `E0345`（如 `val i: i64 = g.weak()`、`val i: i64 = p.get()`）不附提示 | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H54`、`pkg/K07`；merge-base 基线 `arena` 同样） | verify/decl_check/check.ts `arenaShadowHintOfCall` 注入点（`arena` 与 `gc` 共用） | ⚪ 诊断提示 | 开放 | 待排期（Minor 清债池；不影响判定，只缺提示文案） |
 | [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 待排期（Minor 清债池；本单不改编译器） |
 | [**D319**](#d319) | 本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 对实际为 `m.Btn` 的 `dyn` / `heap dyn` / `gc dyn` 值不命中（`jrt` 静默走 else 分支） | `T-20261128-s2-4-3-gc-jrt-runtime` 独立验收（2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md §5，探针 `mod_same/case.jn` `h04b_*`；merge-base 基线栈 / `heap` 两族同样复现） | backend/js/gen.ts `pat()` `PatternVariant` 分支（模块限定具体类型路径的下转型模式）+ runtime/jrt.ts 下转型匹配 | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
+| [**D320**](#d320) | 用户泛型 `struct` 零参关联函数（`Boxy.new()`）：配对 `.jn` 抛 `TyCoverageError`（同 `D290`），`jenny_test`/单文件过检但 `jrt` 报 `缺检查器实例化注解` | AI 编码先导盲测 `B2`（`T-20261128-ai-coding-skill-v1`） | decl_check 关联调用实例化注解 + backend/js/gen.ts | 🟡 Minor | 开放 | Phase 1.0 `std` 清障（与 `D290` 同单） |
+| [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 开放 | Phase 1.0 `std` 清障 |
+| [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 开放 | Phase 1.0 `std` 清障 |
+| [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 开放 | Phase 1.0 `std` 清障 |
 
 ## 条目详情
 
@@ -1163,6 +1167,7 @@
 - **修法 / 关闭条件**：查清配对模式下无 `self` 关联函数调用 `Lim.get()` 的 `CallExpr` 定型为何未回写 `ty` 并修复；补配对正例（`check` 零诊断且 `jrt` 跑通）
 - **状态轨迹**：
   - 开放（Minor，内部崩溃；2026-11-26 `T-20261126-paired-sig-closeout` 范围外登记，待排期）
+  - → 2026-11-28 补充互链（`agy-code`，`T-20261128-ai-std-orch-plans`）：同场景若换为用户泛型 `struct` 的无 `self` 关联函数（如 `val b: Boxy<i64> = Boxy.new()`），除配对 `.jn` 同样抛 `TyCoverageError` 外，`jenny_test` 段虽零诊断过 `check` 却在 `jrt` 报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`；泛型实例化注解与 `jrt` 字典传递缺口已登记为 [`D320`](#d320)，建议与本条同单并修
 
 ### D291
 
@@ -1582,6 +1587,58 @@
 - **修法 / 关闭条件**：下转型模式的具体类型按决议后的符号（`DefId` / 规范全名）比对，不按裸名；补“本地同名 + 模块限定下转型”三族（栈 / `heap` / `gc`）命中与不命中的成对运行期语料
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `claude-acceptance` 在 `S2.4-3` 独立验收留出探针中发现，经 `ledger_seq.ts` 领号登记；基线既有、与本单根因独立）
+
+### D320
+
+> **用户泛型 `struct` 零参关联函数（`Boxy.new()`）：配对 `.jn` 抛 `TyCoverageError`，`jenny_test` 过检但 `jrt` 报 `缺检查器实例化注解`**
+
+- **来源**：`T-20261128-ai-coding-skill-v1` 干净沙箱盲测 `B2`（[自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) §6 第 1 项；2026-11-28 `agy-code` 于 `T-20261128-ai-std-orch-plans` 经 `ledger_seq.ts alloc` 领号登记，基线 `318dcbd3` 既有）
+- **归属**：`compiler/src/verify/decl_check`（用户泛型类型关联函数按期望类型绑定并回写实例化注解）+ `compiler/src/backend/js/gen.ts`（与 [`D290`](#d290) 关联）
+- **运行违例**：否（配对 `.jn` 内部崩溃失败关闭，`jenny_test` 返回 `unrunnable`）
+- **现象**：为用户泛型结构体 `pub struct Boxy<T: NonView> { pub x: i64 }` 定义无 `self` 关联函数 `impl<T: NonView> Boxy<T> { pub fn new() -> Boxy<T> }` 后，按绑定期望类型调用 `val b: Boxy<i64> = Boxy.new()`（next/01 §10 第 9 项合法写法，表达式位不写类型实参）：① 在配对 `.jn` 函数体内调用时，`jenny check` 抛 `TyCoverageError`（`CallExpr` 缺类型，与非泛型 `D290` 同形）；② 在配对 `.jni` 的 `jenny_test` 段内调用时，`jenny check` 零诊断通过，但 `jenny run` 报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`（内建 `Vec.new()` 有特判通道，用户泛型关联函数未接通实例化注解与字典发射）
+- **复现**：配对 `p1.jni`（声明 `pub struct Boxy<T: NonView> { pub x: i64 }` 与 `impl<T: NonView> Boxy<T> { pub fn new() -> Boxy<T> }`，`jenny_test` 写 `val b: Boxy<i64> = Boxy.new()`）与 `p1.jn`（实现 `new`）：运行 `node compiler/src/jenny.ts run p1.jni` 报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`；在 `p1.jn` 另加函数调 `val b: Boxy<i64> = Boxy.new()` 则 `jenny check p1.jn` 抛 `TyCoverageError`
+- **修法 / 关闭条件**：与 [`D290`](#d290) 同单排查配对 `.jn` 及单模块下无 `self` 关联函数调用定型与实例化注解落盘，打通 `gen.ts` 对用户泛型关联函数的类型实参字典传递；补单文件与配对 `.jni + .jn` 正例（`check` 零诊断且 `jrt` 跑通）
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
+
+### D321
+
+> **`arena str` 借出的 `str`（`s.get()?`）或 `@safe *s` 与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str`**
+
+- **来源**：`T-20261128-ai-coding-skill-v1` 干净沙箱盲测前置探针（[自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) §6 第 2 项；2026-11-28 `agy-code` 于 `T-20261128-ai-std-orch-plans` 经 `ledger_seq.ts alloc` 领号登记，基线 `318dcbd3` 既有）
+- **归属**：`compiler/runtime/jrt.ts`（`eq` / 槽位族标签对持 `KR` 读者计数的 `ArenaStr` 派生 `str` 守卫值解包）
+- **运行违例**：否（静态语义合法、`check` 零诊断通过，属参考执行侧过严误报 `illtyped`；但若被 `fuzz.ts` 生成命中会在 E23 / E24 计入 `typeDefects`）
+- **现象**：`val a: BumpArena = BumpArena.new(256); val s: arena str = a.alloc_str("item"); val g: str = s.get()?; return g == "item"`（以及 `@safe` 下 `*s == "item"`）静态 `jenny check` 零诊断通过，但 `jenny run` 报 `illtyped: jrt：跨族比较 guard == str`（`B2a` / `B2b` 收紧 `jrt` 跨族比较后，未将 `arena str` 读出的带 `KR` 守卫包装 `str` 视图在判等/比较入口归入 `str` 值族解包）
+- **复现**：单文件 `p2.jn` 写 `pub fn check_arena_str() -> bool ! ArenaError { val a: BumpArena = BumpArena.new(256); val s: arena str = a.alloc_str("item"); val g: str = s.get()?; return g == "item" }`，执行 `node compiler/src/jenny.ts run p2.jn --fn check_arena_str`
+- **修法 / 关闭条件**：在 `jrt.ts` 比较与字符串视图读取入口统一解包 `arena str` 派生的读守卫包装（确保判等期间守卫存活校验照常生效且作用域退出正常释放 `KR`）；补 `s.get()? == "..."`、`!=`、`<` 及 `@safe *s == "..."` 的 `jrt` 执行正例
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
+
+### D322
+
+> **`Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典`**
+
+- **来源**：`T-20261128-ai-coding-skill-v1` 干净沙箱盲测 `B4`（[自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) §6 第 3 项；2026-11-28 `agy-code` 于 `T-20261128-ai-std-orch-plans` 经 `ledger_seq.ts alloc` 领号登记，基线 `318dcbd3` 既有）
+- **归属**：`compiler/src/backend/js/gen.ts`（泛型构造实例化类型实参为 `arena T` / `arena(mut) T` / `arena str` / `arena []T` 时的运行时字典发射）
+- **运行违例**：否（返回 `unrunnable`）
+- **现象**：`arena Node`（`Node` 满足 `Boxable + ArenaStorable`）静态满足 `NonView`，因此 `var v: Vec<arena Node> = Vec.new()` 经 `jenny check` 零诊断通过；但执行 `jenny run` 时报 `unrunnable: 泛型构造注解实参无法发射字典`
+- **复现**：`pub struct Node { pub x: i64 }; pub fn f() -> isize { val a: BumpArena = BumpArena.new(256); var v: Vec<arena Node> = Vec.new(); val n: arena Node = new arena(a) Node { x: 42 }; v.push(n); return v.len() }`，执行 `node compiler/src/jenny.ts run p3.jn --fn f`
+- **修法 / 关闭条件**：补齐 `gen.ts` 字典发射器对 `arena` 引用族类型实参（`arena T`、`arena(mut) T`、`arena str`、`arena []T`）的描述生成，覆盖 `Vec<arena T>` / `SlotBuf<arena T>` 正例并在 `jrt` 实跑通过
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
+
+### D323
+
+> **`jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 | E2)` 时 `jrt` 误判断言不成立**
+
+- **来源**：`T-20261128-ai-coding-skill-v1` 干净沙箱盲测 `R3`（[自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) §6 第 4 项；2026-11-28 `agy-code` 于 `T-20261128-ai-std-orch-plans` 经 `ledger_seq.ts alloc` 领号登记，基线 `318dcbd3` 既有）
+- **归属**：`compiler/src/backend/js/run.ts` / `compiler/runtime/jrt.ts`（蓝图测试单行 `=>` 断言对并集错误值与具体错误变体构造值的判等逻辑）
+- **运行违例**：否（测试断言误判 `fail`）
+- **现象**：函数签名为 `pub fn fail_arena() -> i64 ! (MyErr | ArenaError)` 且函数体内 `raise ArenaError.Invalid` 时，在 `test` 块中写 `assert(fail_arena() is err(ArenaError.Invalid))` 运行通过，但在配对 `.jni` 的 `jenny_test` 段写单行断言 `fail_arena() => err(ArenaError.Invalid)` 时，`jenny run` 报 `fail: 蓝图断言不成立`（单错误类型 `i64 ! ArenaError` 下同名断言通过）
+- **复现**：配对 `p4.jni`（`jenny_decl` 声明 `pub error MyErr { Bad }` 与 `pub fn fail_arena() -> i64 ! (MyErr | ArenaError)`；`jenny_test` 写 `fail_arena() => err(ArenaError.Invalid)`）与 `p4.jn`（实现 `raise ArenaError.Invalid`），执行 `node compiler/src/jenny.ts run p4.jni`
+- **修法 / 关闭条件**：对齐 `=>` 单行测试断言的 `err(...)` 比较逻辑与 Tier-2 / Tier-3 错误并集运行时表示（与 `is err(...)` 模式匹配语义保持一致）；补 Tier-1 / Tier-2 / Tier-3 下 `=> ok(...)` 与 `=> err(...)` 回归用例
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
 
 ## 临时措施
 

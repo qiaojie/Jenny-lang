@@ -40,12 +40,12 @@
 
 在先导盲测 [`T-20261128-ai-coding-skill-v1`](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) 中，模型盲写泛型容器与 `BumpArena` 代码时暴露了 **4 项编译器/`jrt` 既有实现阻塞项**。若不先清理，廉价模型在 Wave 1A 编写泛型数据结构与 `arena str` 扫描器时会把合法 Jenny 代码误判为自身语法错误而陷入死循环。因此，Wave 1A 大规模铺开前，先立 1～2 张编译器清障小单解决以下问题：
 
-| 序号 | 阻塞现象（均已在先导盲测复现） | 影响的标准库子域 | 处置路径 |
-| :-: | :--- | :--- | :--- |
-| **B-1** | 用户自定义泛型 `struct` 的零参关联函数（如 `val q: RingBuf<i64> = RingBuf.new()`）在 `.jn` 触发检查器 `TyCoverageError`，在 `jenny_test` 触发 `jrt` `unrunnable: 缺检查器实例化注解` | 所有泛型容器（`RingBuf<T>`、`LinearMap<K, V>`、`LruCache<K, V>`）的 `.new()` / `.with_capacity()` 构造 | 按 `compiler.md` 领 `Dxxx` 定位关联路径期望类型实例化注解落盘与 `jrt` 字典传递，补 `spec_corpus` 正例 |
-| **B-2** | 从 `arena str` 借用出的 `str`（或 `@safe *a_str`）与普通 `str` 字面量判等（`==`），`check` 通过但 `jrt` 报 `illtyped: 跨族比较 guard == str` | `std.codec` 零拷贝文本/CSV/KV 扫描器（`BumpArena` + `arena str`） | 修复 `jrt` 运行时对携带读者守卫包装的 `str` 视图在 `Eq`/`Ord`/切片索引时的解包语义 |
-| **B-3** | `Vec<arena T>` 调用 `Vec.new()` 时 `check` 通过，但 `jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | Arena 节点图、AST/JSON 树容器 | 补齐 `jrt` 对 `arena T` 作为泛型类型实参时的运行时类型描述发射 |
-| **B-4** | `jenny_test` 单行断言语法 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 | E2)` 时 `jrt` 判等失配（改写为块内 `assert(expr is err(...))` 可过） | 多错误源组合模块的蓝图测试可读性 | 对齐 `jrt` `=>` 测试断言执行器对并集错误包装节点的解包判等逻辑 |
+| 序号 | 台账编号 | 阻塞现象（均已在先导盲测复现） | 影响的标准库子域 | 处置路径 |
+| :-: | :-: | :--- | :--- | :--- |
+| **B-1** | [`D320`](../ledger/compiler.md#d320)（并 [`D290`](../ledger/compiler.md#d290)） | 用户自定义泛型 `struct` 的零参关联函数（如 `val q: RingBuf<i64> = RingBuf.new()`）在配对 `.jn` 触发检查器 `TyCoverageError`，在 `jenny_test` 触发 `jrt` `unrunnable: 缺检查器实例化注解` | 所有泛型容器（`RingBuf<T>`、`FlatMap<K, V>`、`HandleLru<K, V>`）的 `.new()` / `.with_capacity()` 构造 | 与 `D290` 同单定位无 `self` 关联函数定型、期望类型实例化注解落盘与 `jrt` 字典传递，补配对与单文件正例 |
+| **B-2** | [`D321`](../ledger/compiler.md#d321) | 从 `arena str` 借用出的 `str`（`s.get()?` 或 `@safe *s`）与普通 `str` 字面量判等（`==`），`check` 通过但 `jrt` 报 `illtyped: 跨族比较 guard == str` | `std.codec` 零拷贝文本/CSV/KV 扫描器（`BumpArena` + `arena str`） | 修复 `jrt` 运行时对携带 `KR` 读者守卫包装的 `str` 视图在 `Eq`/`Ord` 比较入口的解包语义 |
+| **B-3** | [`D322`](../ledger/compiler.md#d322) | `Vec<arena T>` 调用 `Vec.new()` 时 `check` 通过，但 `jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | Arena 节点图、AST/JSON 树容器 | 补齐 `gen.ts` 对 `arena` 引用族作为泛型类型实参时的运行时类型字典发射 |
+| **B-4** | [`D323`](../ledger/compiler.md#d323) | `jenny_test` 单行断言语法 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 判等失配（改写为块内 `assert(expr is err(...))` 可过） | 多错误源组合模块的蓝图测试可读性 | 对齐 `jrt` `=>` 测试断言执行器对并集错误值的判等逻辑（与 `is err(...)` 一致） |
 
 **同批顺手优化的诊断人机工程项（不改语言语法）**：
 - `ConstructExpr` 结构体构造字段尾逗号（`Point { x: 1, y: 2, }`）：现行解析器将 `,` 后误入循环标签分支报 `E0105: 期望循环标签名`，对快模型极具误导性；在不改语法的前提下先优化解析器前瞻诊断提示（直接提示“结构体构造字面量不支持字段尾逗号，请移除末尾 `,`”），若 Wave 1A 统计复发率仍高，再提微提案评估放开尾逗号。
@@ -95,7 +95,7 @@ Wave 1A 规划为 **6 个递进批次（共 20 个模块任务单元）**，难�
 | `library/std/codec/hex.jni` + `.jn` | `encode(src: []u8) -> String`、`encode_upper`、`decode(s: str) -> Vec<u8> ! HexError`、`decode_into(s: str, out: mut []u8) -> usize ! HexError` | `Vec<u8>` 与 `mut []u8` 双形态无分配接口、精确错误变体诊断 |
 | `library/std/codec/base64.jni` + `.jn` | 标准与 URL-Safe Base64 编解码（支持有/无 `=` 填充配置结构体 `Base64Config`） | 查表常量数组 `[N]u8` + `.as_slice()`（`P-25`）、四字节块边界状态机 |
 | `library/std/codec/varint.jni` + `.jn` | 无符号 LEB128 与有符号 ZigZag 变长整数编解码（`encode_u64`、`decode_u64(buf: []u8) -> (u64, usize) ! VarintError`） | 元组解构 `val (v, consumed) = ...`、位移截断与超长编码拒绝 |
-| `library/std/codec/arena_kv.jni` + `.jn` | 基于 `BumpArena` 的零拷贝行式 `key=value` / CSV 记录批量解析器：输入原始 `str` 与 `mut BumpArena`，输出 `arena []KvPair`（含 `arena str` 键值） | **深度锤炼 `P-35` 无品牌 `BumpArena`、`new (arena = a) str`、`arena []T` 冻结切片、`@safe` 逃逸与 `ArenaStorable` 约束** |
+| `library/std/codec/arena_kv.jni` + `.jn` | 基于 `BumpArena` 的零拷贝行式 `key=value` / CSV 记录批量解析器：输入原始 `str` 与 `BumpArena`，输出 `arena []KvPair`（含 `arena str` 键值） | **深度锤炼 `P-35` 无品牌 `BumpArena`、`a.alloc_str(...)` / `new arena(a) T`、`arena []T` 冻结切片、`@safe` 直访与 `ArenaStorable` 约束** |
 
 ### Batch 1A-6：纯 Jenny 安全容器先行集（`SlotBuf` / `handle(own)` / `heap` 语料批，4 单）
 
