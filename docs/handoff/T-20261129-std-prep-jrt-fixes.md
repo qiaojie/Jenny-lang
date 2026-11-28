@@ -94,3 +94,15 @@ AI 编码先导盲测里，三种合法写法都能过 `check`，但参考执行
 
 1. 全部改动提交到 `orch/T-20261129-std-prep-jrt-fixes`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261129-std-prep-jrt-fixes` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 答复确认项 1（同意）：D321 解包统一收口到 Runtime.unwrapArenaGuard，不改 val()。要求：deref 原有的内联 arena 视图分支（jrt.ts:2299–2307）必须整段换成调用这个方法，不得留两份判定；新加的 !v.res.live → UAF 是新增失败关闭路径，全量回测里若有既有用例因此变红，按交接单停单条件处理，不得放宽这道校验。
+- 答复确认项 2（同意）：valueStorage 补 isArenaPtr → trivial，nameStorage 显式列 arena 族，属与 jrt 字典消费方对齐，在交接单 §2 范围内。要求：layoutOfName / typeId 的 arena 兜底只在没有 typeQuery 时生效，数值必须与 sema/type_id.ts evalLayout（16B / 24B、对齐 8）一致；在任务日志写明这是兜底分支、以 type_id.ts 为唯一真值，sizeof<arena 5 形态> 的用例要能锁住兜底与真值不分叉。
+- 答复确认项 3（同意，按 SOP §4.3 连带修复放行）：emitAssert 的 gp→gplace 与 FC-8 多余路径段失败关闭。要求：① 因 => <expected> 分支也改成 gplace，补一条带拥有值的 => <expected> 正例并确认零 LEAK，同时确认既有 BlueprintTest 回测（parser coverage_table、sample.jni 等）不变；② FC-8 只在运行期判 fail，不加任何静态诊断（属 G-47 范围）。
+- D323 的 err(E)（只写类型）分支从 nomName 改成 resolveOwnerName(nomName(...))，必须保住 D56 既有用例全绿：tests/sema/type_identity_tests.ts:125 及 tests/sema/fixtures/d56_err_label、spec_corpus/E0348/E0348-P3（都是 => err(Msg)）；另补一条跨模块 => err(mod.E.Variant) 命中 / 不命中探针，验证 variantPathOf 带 declSegs 的路径。
+- D323 带载荷变体（元组 MyErr.Code(99)、记录 MyErr.Msg{text}）用空子模式（ps: []）匹配时，要在用例里明确断言载荷不参与比较、匹配不移走错误值（之后 rt.unwindTo 照常析构、零 LEAK），并与同写法的 assert(expr is err(E.Variant)) 并排对照，结果必须一致。
+- 撤回变异 M2 的落点要写死成一处（推荐：在 unwrapArenaGuard 里提前调 dropGuard / 释放 KR），对应用例同时断言判等后 get_mut() 返回 ArenaError.Borrowed，以及退出作用域后 KR=0、leaks()=[]；M1～M5 每刀只动一处，变红输出照实记录。
+- 批次 fuzz：批次目录 docs/orchestrator/batches/B-20261129-std-prep-jrt-fixes/ 现在还没有 fuzz_seeds.json，按设计卡新建，取 1018516000，只写批次表，不碰全局 docs/tests/fuzz_seeds.json。
