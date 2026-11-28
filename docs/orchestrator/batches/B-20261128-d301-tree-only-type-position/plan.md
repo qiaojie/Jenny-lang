@@ -49,15 +49,13 @@
 - **会有什么影响？** 只多报错、不放宽；受影响的语料以 `impact_scan` 实测为准。不碰运行时。
 - **不做什么？** 其他非树宿主（`shared`、`@tls static`、通道）、擦除点规则、谓词定义本身。
 
-#### 开跑前需要你确认
+#### 开跑前确认（已完成）
 
-交接单“开跑前待用户确认”有一项：
-
-1. **`gc(weak) T` 是否同判**：裁定原文没点名弱引用。推荐同判 `E0335`：弱引用只能由 `gc G` 派生，而 `gc G` 本身造不出来；备选维持零诊断。
+用户 2026-11-28 按推荐确认：**`gc(weak) T` 同判 `E0335`**（弱引用只能由 `gc G` 派生，而 `gc G` 本身造不出来）。
 
 #### 开跑
 
-确认并推送后，运行 `node tools/orchestrator.ts run B-20261128-d301-tree-only-type-position`。
+推送后运行 `node tools/orchestrator.ts run B-20261128-d301-tree-only-type-position`。
 
 #### 详细文档链接
 - 交接单：[T-20261128-d301-tree-only-type-position.md](../../../handoff/T-20261128-d301-tree-only-type-position.md)
