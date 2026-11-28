@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：e8ad0fbe
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h11m（Agent 2h0m + 测试 10m48s）；消耗：agy 2.76M · claude 25.00M ($11.37)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：7a4dd80c
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h19m（Agent 2h8m + 测试 10m48s）；消耗：agy 2.85M · claude 25.00M ($11.37)
 
 ## 状态迁移
 
@@ -25,6 +25,7 @@
 | 2026-11-28 17:12:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f3e1e722 |
 | 2026-11-28 17:17:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
 | 2026-11-28 17:42:42 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-28 17:50:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 16aeed0b |
 
 ## 主控实测
 
@@ -47,6 +48,10 @@
 - 既有占位语料与 type_identity_tests.ts T4-M4 已将占位 gc 迁至 shared 并更新头注释。
 - 合并带入的基准交接单勘误要求：gc 宿主在具体类型位置（如 struct 字段 gc Cache）本单不报 E0335；如果写了锁现状的零诊断正例，语料头要注明“随 D301 收口单改为 E0335”，任务日志“需留意事项”也要列出。正式验收时需核对本单语料与日志是否满足这条。
 - 基准把 docs/ledger/compiler.md 里的 D301 更新为“已裁定 A，收口单排在 S2.4-1 合入后”，与本单 T15/D297/D126 条目不冲突，无撞号。
+- 连带根本修复补登与补锁（R1 / D315）：ownership_checker.ts 返回值检查对 deref 改走 copyPlace 同步修掉基线 heap 误拒与 [UAF]，已补 E0211-P17/N94 锁死并将 D315 推进至待验收。
+- 连带根本修复补登与补锁（R2 选 a / D316）：保留 compat.ts typeSame 对 handle(own)/arena(mut)/borrow(mut) 的嵌套区分，已按一分支一文件补 E0345-N411～N415 锁死并将 D316 推进至待验收。
+- 连带根本修复补登与补锁（R3 / Q11 arena 头）：确认 checkNewRefOwnPayloadBoxable 同步修正基线 new arena(a) own p 放行，已补 E0515-N71 锁死。
+- 上游 merge 带入的 MEMORY.md §1 刚好 8.0 KB 导致 docs_audit 体积项提示（本单未改动 MEMORY.md，核心文档失效链接 0/168）。
 
 ## 流程摩擦
 

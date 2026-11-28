@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -144,6 +144,12 @@
 - **做了什么**：gc 这部分本身做得扎实：我写了 70 多个实施方没见过的刁钻用例，gc 相关的全部报对；运行期在 gc 运行时落地前也确实拦住了，没有程序会被悄悄执行。退回是因为实施方顺手改了三处跟 gc 无关的老规则，改得都对，其中一处还修好了一个会导致内存释放后再使用的老漏洞，但日志里没写，也没加测试锁住：我把这几处改回去，测试照样全绿，将来有人重构就可能悄悄回退。这次返工只需要补测试用例和日志说明，不用改代码，编排器可以直接交回实施线。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 17m52s · 测试耗时 6m35s · Token 19.16M（in 178 / out 82.1k / think 25.4k / cache 18.83M） · $7.37 · 95 轮
 - **相关产出**：提交 `e8ad0fbe` · [docs/tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md](../../../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md) · [docs/tests/2026-11-28_s2_4_1_gc_gate_static_probes/check/H01_g43_vec_elem_field.jn](../../../tests/2026-11-28_s2_4_1_gc_gate_static_probes/check/H01_g43_vec_elem_field.jn)（共 115 个探针文件） · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
+
+#### 步骤 13：返工修改（第 1 轮）（2026-11-28 17:50:43 +09:00）
+
+- **做了什么**：本轮返工零编译器源码改动，逐项收口了验收报告 R1～R4：补登并按一分支一文件锁死了三项同触点连带根本修复——D315（heap 上 return *p 读出口径）、D316（选方案 a，保留并锁死 typeSame 对 handle(own)/arena(mut)/borrow(mut) 的嵌套区分）和 Q11 的 arena 头检查，新增 8 条规范语料、4 刀撤回变异全红，推进了 D315/D316 台账并同步了日志、回测清单与返工汇总。复跑全量回归 42/42（语料 2676 条 run 2654/2654）、--catalog 309/309 与 preflight 全 8 项全部通过，现可进入返工复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m59s · 测试耗时 0s · Token 90.9k（in 66.1k / out 24.8k / think 6.4k / cache 3.22M） · 6 轮
+- **相关产出**：提交 `16aeed0b` · [docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -151,11 +157,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h11m（Agent 2h0m + 测试 10m48s）
-- **累计 Token 与费用**：agy 2.76M · claude 25.00M ($11.37)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h19m（Agent 2h8m + 测试 10m48s）
+- **累计 Token 与费用**：agy 2.85M · claude 25.00M ($11.37)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)
-- **需你留意的任务事项（共 10 项）**：
+- **需你留意的任务事项（共 14 项）**：
   - 业务裁定补记（用户决策 Q1 / D301 选 A）：E0335 在 gc 宿主上的检查粒度与现行 handle 严格对齐，具体非泛型类型标注位统一留待 D301 收口。
   - 业务裁定补记（用户决策 Q2 选 A）：确认 S2.4-0 两份仅解析探针（01_gc_weak_dom_node.jn、03_a16_dom_node.jn）第 12 行 parent.children.push(child) 报 E0211 符合 core/02 §2.1，已在 impact-predict 移至 expected_other_change（不改历史探针与编译器行为）。
   - 连带根本修复同源小漏洞（SOP §4.3）：new handle own p（p: heap T）遗漏 E0515 已随 Q11 在同入口一并根本修复并提示改写 own *p。
@@ -166,6 +172,10 @@
   - 既有占位语料与 type_identity_tests.ts T4-M4 已将占位 gc 迁至 shared 并更新头注释。
   - 合并带入的基准交接单勘误要求：gc 宿主在具体类型位置（如 struct 字段 gc Cache）本单不报 E0335；如果写了锁现状的零诊断正例，语料头要注明“随 D301 收口单改为 E0335”，任务日志“需留意事项”也要列出。正式验收时需核对本单语料与日志是否满足这条。
   - 基准把 docs/ledger/compiler.md 里的 D301 更新为“已裁定 A，收口单排在 S2.4-1 合入后”，与本单 T15/D297/D126 条目不冲突，无撞号。
+  - 连带根本修复补登与补锁（R1 / D315）：ownership_checker.ts 返回值检查对 deref 改走 copyPlace 同步修掉基线 heap 误拒与 [UAF]，已补 E0211-P17/N94 锁死并将 D315 推进至待验收。
+  - 连带根本修复补登与补锁（R2 选 a / D316）：保留 compat.ts typeSame 对 handle(own)/arena(mut)/borrow(mut) 的嵌套区分，已按一分支一文件补 E0345-N411～N415 锁死并将 D316 推进至待验收。
+  - 连带根本修复补登与补锁（R3 / Q11 arena 头）：确认 checkNewRefOwnPayloadBoxable 同步修正基线 new arena(a) own p 放行，已补 E0515-N71 锁死。
+  - 上游 merge 带入的 MEMORY.md §1 刚好 8.0 KB 导致 docs_audit 体积项提示（本单未改动 MEMORY.md，核心文档失效链接 0/168）。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“需要停下来问”写着“impact_scan 门禁一遍出现任何变化”就停单，而本单的目标正是放开 gc 门禁，默认模式下用到 gc 的文件诊断必然改变（交接单 §4 第 6 条本身也要求逐个预测这些变化），两条要求互相矛盾；本轮按更具体的 §4 第 6 条裁断为“出现预测之外的变化才停单”，并写进 step0_notes。建议交接单模板对放开门禁类任务改用这一措辞。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控提示要求解冲突后“运行相关 *-check”，但没给入口：compiler/package.json 只有 typecheck 脚本，根目录也没有 package.json；最后从 spec_change_sop.md 查到要用 node src/jenny.ts <name>-check 在 compiler/ 下运行，才跑成 grammar/diag/attr/builtin 四项检查。
