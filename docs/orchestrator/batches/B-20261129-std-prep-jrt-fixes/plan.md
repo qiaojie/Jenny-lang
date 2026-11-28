@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
+| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,6 +74,12 @@
 - **做了什么**：实施方要修参考执行器的三个毛病：从 arena 字符串读出来的值不能跟普通字符串比较；arena 指针放进 Vec 这类泛型容器时跑不起来；蓝图测试写 err(某错误.某变体) 时判错。我对照现行代码核过，方案都落在已有入口上，没有另起一套逻辑，也没有放松跨族比较的检查。实施方还额外查出 D323 的一个反向毛病：用户自定义错误写错变体名，现在会被误判通过；另外顺手修了单行断言里带 String 载荷的错误值会泄漏的问题。这两处都在同一个函数里，改动很小，符合连带修复的条件。全仓现有语料里没有会因此改变结果的断言，所以放行进入编码，只补了几条验证要求。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m32s · 测试耗时 0s · Token 780.2k（in 24 / out 7.9k / think 3.7k / cache 693.6k） · $0.93 · 14 轮
 - **相关产出**：提交 `201cc864` · [docs/handoff/T-20261129-std-prep-jrt-fixes.md](../../../handoff/T-20261129-std-prep-jrt-fixes.md)
+
+#### 步骤 3：编码与自检（2026-11-29 04:01:02 +09:00）
+
+- **做了什么**：jrt 和 JS 代码生成的三处缺口已全部根本修复并通过自检，正待独立验收。现在从 arena 读出的字符串和切片可以正常判等且仍按规范保持借用计数、不放松跨族检查；arena 族指针和切片可以正常放进 Vec、SlotBuf 以及各类泛型结构体和泛型函数里使用；蓝图测试里的 => err(E.Variant) 也会精确核对最外层错误类型和变体，不再把内建错误误判失败或把错的用户变体误判通过，同时顺手修掉了带字符串载荷的错误断言泄漏问题。全量 42 项回归、3000 轮新种子模糊测试、全仓 6617 个文件的影响面扫描和 5 刀撤回变异全部过关，静态检查结果零变动。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m54s · 测试耗时 0s · Token 336.4k（in 264.1k / out 72.4k / think 14.2k / cache 18.81M） · 2 轮
+- **相关产出**：提交 `6b39af75` · [docs/log/tasks/T-20261129-std-prep-jrt-fixes.md](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [docs/handoff/T-20261129-std-prep-jrt-fixes.md](../../../handoff/T-20261129-std-prep-jrt-fixes.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,9 +87,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-jrt-fixes · jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m23s（Agent 16m23s + 测试 0s）
-- **累计 Token 与费用**：agy 463.9k · claude 780.2k ($0.93)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 38m17s（Agent 38m17s + 测试 0s）
+- **累计 Token 与费用**：agy 800.3k · claude 780.2k ($0.93)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [详细流水](runs/T-20261129-std-prep-jrt-fixes.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 新登记规范缺口台账 G-47（.jni jenny_test 单行断言 => err(...) 操作数的静态校验规则与诊断码未定，本单不新增静态诊断，仅对多余路径段在运行期失败关闭判 fail）
+  - D323 实测补充并根治了基线的用户错误变体假阳性（如 => err(MyErr.Other) / => err(MyErr.Nope) 此前因 nomName 丢弃变体名被误放行，修复后均正确判 fail）
+  - D323 同触点连带修复（SOP §4.3，第 0 步核对已同意）：emitAssert 改用 gplace 并将 unwindTo/stackRestore 提前至 TestFail 抛出之前，消除含拥有载荷错误与拥有期望值在通过和失败两条路径上的 LEAK
+  - D322 对照确认 handle 族与 gc 族 10 格全部已 pass、无遗留字典缺陷；jrt.ts 中 layoutOfName/typeId 的 arena 分支仅为无 typeQuery 时的兜底，以 sema/type_id.ts 为唯一真值
 <!-- ORCH:END:human_summary -->
