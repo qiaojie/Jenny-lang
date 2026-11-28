@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-std-prep-assoc-fn.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-std-prep-assoc-fn
-- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：050a3f15
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h20m（Agent 1h2m + 测试 17m24s）；消耗：agy 1.01M · claude 4.27M ($3.11)
+- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：13fafe6e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h27m（Agent 1h2m + 测试 24m13s）；消耗：agy 1.01M · claude 4.27M ($3.11)
 
 ## 状态迁移
 
@@ -20,11 +20,12 @@
 | 2026-11-29 04:09:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-assoc-fn |
 | 2026-11-29 04:27:23 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-29 04:42:36 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d0a2c1e4 |
+| 2026-11-29 04:49:28 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-assoc-fn |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 57 | 23 | 7 | 280（-1） | 114 | 39 | 9 |
 - impact_scan：可比 6617 个，预测外 0 处
