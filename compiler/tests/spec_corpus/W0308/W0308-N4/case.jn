@@ -1,0 +1,9 @@
+// case: W0308-N4
+// spec: next/03 §13.3（级别 1 白盒容器穿透）：Document { Vec<gc Page> } <-> Page { gc Document } 报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct Document { pages: Vec<gc Page> }
+struct Page { doc: gc Document }

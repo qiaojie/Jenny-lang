@@ -121,10 +121,10 @@ const SCALARS = new Set([
   "i8", "u8", "bool", "i16", "u16", "i32", "u32", "f32", "char",
   "i64", "u64", "f64", "isize", "usize", "Ordering", "FaultCode",
 ]);
-/** next/02 §5.1 第 8 行：白盒容器，Send / Sync 按类型实参，缓冲指针不参与 */
-const WHITE_BOX = new Set(["Vec", "SlotBuf", "VecDeque", "HashMap", "LruCache"]);
-/** 结构化复合内建类型（Structural(T)）：所有权与 NeedsDrop 按类型实参递归归纳 */
-const STRUCTURAL_BUILTIN = new Set(["Option", "Result", "SlotPut", "Range", "RangeInclusive"]);
+/** next/02 §5.1 第 8 行：白盒容器，Send / Sync 与 G_S 边穿透按类型实参，缓冲指针不参与 */
+export const WHITE_BOX: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "VecDeque", "HashMap", "LruCache"]);
+/** 结构化复合内建类型（Structural(T)）：所有权、NeedsDrop 与 G_S 边穿透按类型实参递归归纳 */
+export const STRUCTURAL_BUILTIN: ReadonlySet<string> = new Set(["Option", "Result", "SlotPut", "Range", "RangeInclusive"]);
 /** 第 16‴ 行：锁守卫族（运行期守卫值；TreeOnly 基例只含 borrow / 冷 Fiber） */
 const LOCK_GUARDS = new Set([
   "AsyncMutexGuard", "SpinLockGuard", "OsMutexGuard", "OsRwLockReadGuard", "OsRwLockWriteGuard",

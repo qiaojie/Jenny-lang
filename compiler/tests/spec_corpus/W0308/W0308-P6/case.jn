@@ -1,0 +1,12 @@
+// case: W0308-P6
+// spec: next/03 §13.3（泛型无环正例）：struct N<T: NonView> { c: Vec<T> } 仅实例化 N<i64> 零误报
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+struct N<T: NonView> { c: Vec<T> }
+pub fn ok() -> i64 {
+  val n: N<i64> = N<i64> { c: Vec.new() }
+  return n.c.len()
+}

@@ -1,0 +1,13 @@
+// case: W0308-N12
+// spec: next/03 §13.3（五维 ⑤ .jni / .jn 配对）：.jni 声明类型与 .jn 闭包捕获协作构成环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+pub struct Ctrl {
+  pub cb: gc? fn() -> void,
+}
+pub fn wire(c: gc Ctrl) -> void {
+  c.cb = new gc fn[copy c]() -> void { return }
+}

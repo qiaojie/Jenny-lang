@@ -17,9 +17,11 @@ import { featureGate } from "./frontend/feature_gate.ts";
 import { type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, checkPrivateInBlueprint, isWarningCode, moduleGateDiags } from "./sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions } from "./sema/check.ts";
 import { importedParseDiagnostics, loadPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
+
+export type { GcPolicyOptions };
 
 export interface CliDiagnostic {
   readonly message: string;
@@ -136,7 +138,12 @@ function fileClean(loaded: LoadedFile): boolean {
 }
 
 /** 原 cmdFrontend 检查内核：runSema=false 等价 parse 子命令，true 等价 check。 */
-export function frontendRun(file: string, runSema: boolean, allowVnext: boolean): FrontendResult {
+export function frontendRun(
+  file: string,
+  runSema: boolean,
+  allowVnext: boolean,
+  gcOpts?: GcPolicyOptions,
+): FrontendResult {
   // 每次检查开头统一复位模块级状态：进程内连续检查与逐条起新进程等价（登记表与守卫见 state_reset.ts、tools/state_guard.ts）
   resetCompilerState();
   const current = loadFile(file, allowVnext);
@@ -181,7 +188,7 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
         if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
         const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
-        for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
+        for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext, gcOpts)) {
           const key = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
           if (seen.has(key)) continue;
           seen.add(key);
@@ -215,7 +222,7 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
         for (const seg of jniSide.segs) {
           if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
           const segBps = segBlueprints(jniSide.file, jniSegInputs, seg.ast, jniBlueprintAsts);
-          for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
+          for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext, gcOpts)) {
             const rawKey = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
             if (seen.has(rawKey)) continue;
             const isJniFile = resolve(s.span.file) === resolve(jniSide.file);
@@ -339,21 +346,26 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
 }
 
 /** 与 `node src/jenny.ts check <file>` 等价的进程内入口（工具用）。 */
-export function checkFile(file: string, allowVnext: boolean): FrontendResult {
-  return frontendRun(file, true, allowVnext);
+export function checkFile(file: string, allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult {
+  return frontendRun(file, true, allowVnext, gcOpts);
 }
 
 /**
  * 批量前端检查（台账 D212 去重）：一次检查同时覆盖 `.jni` 与 `.jn`（或多文件 / 目录）时，
  * 按 `(code, resolve(file), startLine, startCol, message)` 去重，保证配对透传的同一条解析期或配对诊断只报一次。
  */
-export function frontendRunAll(files: readonly string[], runSema: boolean, allowVnext: boolean): FrontendResult[] {
+export function frontendRunAll(
+  files: readonly string[],
+  runSema: boolean,
+  allowVnext: boolean,
+  gcOpts?: GcPolicyOptions,
+): FrontendResult[] {
   const seen = new Set<string>();
   // 归一化解析器文案末尾的段内/文件行号后缀（loadFile 传段内行号、package.ts 传文件行号，span 已统一为文件行号）
   const keyOf = (code: string | null, span: SourceSpan, message: string): string =>
     `${code ?? ""}@${resolve(span.file)}:${span.startLine}:${span.startCol}:${message.replace(/，\d+:\d+）$/, "）")}`;
   return files.map((file) => {
-    const r = frontendRun(file, runSema, allowVnext);
+    const r = frontendRun(file, runSema, allowVnext, gcOpts);
     const fenceDiags = r.current.fenceDiags.filter((fd) => {
       const k = keyOf(parseErrorCode(file), makeSpan(fd.file, fd.line, 1, fd.line, 1), `[围栏] ${fd.message}`);
       if (seen.has(k)) return false;
@@ -391,6 +403,6 @@ export function frontendRunAll(files: readonly string[], runSema: boolean, allow
   });
 }
 
-export function checkFiles(files: readonly string[], allowVnext: boolean): FrontendResult[] {
-  return frontendRunAll(files, true, allowVnext);
+export function checkFiles(files: readonly string[], allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult[] {
+  return frontendRunAll(files, true, allowVnext, gcOpts);
 }

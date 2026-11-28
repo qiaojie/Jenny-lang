@@ -1,0 +1,9 @@
+// case: W0308-N3
+// spec: next/03 §13.3（P-04 Q4-A / Q8）：warn_gc_self_cycles = false 不得静默 gc <-> handle(own) 跨界强环
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct Boxed { back: gc? Node }
+struct Node { owned: handle(own)? Boxed = null }

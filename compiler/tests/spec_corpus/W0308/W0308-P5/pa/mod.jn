@@ -1,0 +1,2 @@
+module pa
+pub struct Node { pub x: i64 }

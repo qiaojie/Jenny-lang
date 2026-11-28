@@ -1,0 +1,11 @@
+// case: W0308-N8
+// spec: next/03 §13.3（P-04 §4.1 #7 级别 2 同构自递归）：rc_only 下 DomNode 报级别 2 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct DomNode {
+  parent: gc(weak) DomNode,
+  children: Vec<gc DomNode>,
+}

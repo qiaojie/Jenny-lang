@@ -1,0 +1,6 @@
+```jenny_decl
+module lib
+pub struct Inner { pub back: gc? Outer }
+pub struct Outer { pub inner: Inner }
+pub type GInner = gc Inner
+```

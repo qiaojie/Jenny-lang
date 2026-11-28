@@ -1,0 +1,12 @@
+// case: W0308-N15
+// spec: next/03 §13.3、next/08 W0308（P-04 §4.1 #10）：@safe 不可消除 W0308（同时因未消可消警告报 W0307）
+// expect: W0308, W0307
+// mode: run
+// milestone: M5
+
+module case
+struct Controller { on_event: gc? fn() -> void = null }
+@safe("attempt suppress W0308")
+fn bind_leaky(c: gc Controller) -> void {
+  c.on_event = new gc fn[copy c]() -> void { return }
+}

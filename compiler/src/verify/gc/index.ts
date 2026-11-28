@@ -42,3 +42,20 @@ export {
   collectGcNominalDecls,
   findRuntimeGcUsage,
 } from "./gc_runtime_guard.ts";
+
+export {
+  checkGcForbidPolicy,
+  isValidGcPolicy,
+  resolveEffectiveGcPolicy,
+  type GcPolicy,
+  type GcPolicyOptions,
+  type PkgBuildConfig,
+  type ResolvedGcPolicy,
+} from "./gc_policy.ts";
+
+export {
+  checkGcStrongCycles,
+  type GcCycleCheckInput,
+  type GcCycleCheckResult,
+  type VertexId,
+} from "./gc_cycle_graph.ts";

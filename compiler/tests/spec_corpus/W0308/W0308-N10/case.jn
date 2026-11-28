@@ -1,0 +1,9 @@
+// case: W0308-N10
+// spec: next/03 §13.3（五维 ③ 模块限定路径与跨包泛型）：app(rc_only) 经 lib.Wrap<gc Node> 跨包成环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+import lib
+struct Node { w: lib.Wrap<gc Node> }

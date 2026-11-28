@@ -1,0 +1,5 @@
+[package]
+name = "case"
+
+[build]
+foo = true

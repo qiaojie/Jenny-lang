@@ -1,0 +1,8 @@
+// case: E0514-N11
+// spec: surface/02 §4.3 第 4 条（P-04 §4.1 #2）：[build] 重复键 gc_policy 报 E0514
+// expect: E0514
+// mode: run
+// milestone: M5
+
+module case
+pub fn ok() -> i64 { return 0 }

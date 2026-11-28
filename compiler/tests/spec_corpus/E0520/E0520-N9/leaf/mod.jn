@@ -1,0 +1,6 @@
+module leaf
+struct N { v: i64 }
+pub fn make() -> i64 {
+  val g: gc N = new gc N { v: 9 }
+  return g.v
+}

@@ -1726,6 +1726,39 @@ fn ok() -> i64 {
 `);
 });
 
+// S2.4-2（next/03 §13.2 第 2 条）：.jnsum 缓存键纳入 (gcPolicy, buildProfile)，旧文件缺省补齐，跨策略差分按换键重推不误报 W0202
+test("T61 .jnsum 缓存键纳入 (gcPolicy, buildProfile) 与跨策略差分零误报", () => {
+  const b1 = build(A4_P3);
+  const b2 = build(A4_N4);
+  const fDef = buildSummaries(b1.model, b1.impls).file;
+  assert.equal(fDef.gcPolicy, "cyclic");
+  assert.equal(fDef.buildProfile, "debug");
+  assert.ok(fDef.fns["pick"]!.key.startsWith("[cyclic/debug]"));
+
+  const fRcRel = buildSummaries(b1.model, b1.impls, { gcPolicy: "rc_only", buildProfile: "release" }).file;
+  assert.equal(fRcRel.gcPolicy, "rc_only");
+  assert.equal(fRcRel.buildProfile, "release");
+  assert.ok(fRcRel.fns["pick"]!.key.startsWith("[rc_only/release]"));
+  assert.notEqual(fDef.fns["pick"]!.key, fRcRel.fns["pick"]!.key);
+  assert.deepEqual(parseSummaries(serializeSummaries(fRcRel)), fRcRel);
+
+  // 旧格式 JSON 缺 gcPolicy / buildProfile 时按 cyclic / debug 补齐
+  const legacyJson = JSON.stringify({ version: 1, fns: fDef.fns });
+  const parsedLegacy = parseSummaries(legacyJson);
+  assert.equal(parsedLegacy.gcPolicy, "cyclic");
+  assert.equal(parsedLegacy.buildProfile, "debug");
+  assert.deepEqual(parseSummaries(serializeSummaries(parsedLegacy)), parsedLegacy);
+
+  // 不同 gcPolicy 或不同 buildProfile 之间 diffSummaries 按换键重推处理，不得跨策略误报 W0202
+  const fN4Rc = buildSummaries(b2.model, b2.impls, { gcPolicy: "rc_only", buildProfile: "debug" }).file;
+  const fN4Rel = buildSummaries(b2.model, b2.impls, { gcPolicy: "cyclic", buildProfile: "release" }).file;
+  assert.equal(diffSummaries(fDef, fN4Rc).length, 0);
+  assert.equal(diffSummaries(fDef, fN4Rel).length, 0);
+  // 同策略同档位仍照常检出 W0202
+  const fN4Same = buildSummaries(b2.model, b2.impls, { gcPolicy: "cyclic", buildProfile: "debug" }).file;
+  assert.equal(diffSummaries(fDef, fN4Same).length, 1);
+});
+
 
 
 

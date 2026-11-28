@@ -1,0 +1,6 @@
+[package]
+name = "case"
+
+[build]
+gc_policy = "cyclic"
+gc_policy = "rc_only"

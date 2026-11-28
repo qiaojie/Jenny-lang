@@ -8,9 +8,23 @@
 // ============================================================================
 
 import type { FnSig } from "../core/types.ts";
+import type { GcPolicy } from "../module/package.ts";
 import type { BcModule } from "../verify/borrow_cfg/ir.ts";
 import { flowContractEdges } from "./borrow_cfg/types.ts";
 import type { FlowImpl, SemaDiagnostic } from "./ownership_checker.ts";
+
+/** 构建档位（next/03 §13.2 第 2 条：(gc_policy, build_profile) 纳入 .jnsum 缓存键） */
+export type BuildProfile = "debug" | "release";
+
+export interface FlowSummaryBuildKey {
+  readonly gcPolicy: GcPolicy;
+  readonly buildProfile: BuildProfile;
+}
+
+export const DEFAULT_FLOW_SUMMARY_BUILD_KEY: FlowSummaryBuildKey = {
+  gcPolicy: "cyclic",
+  buildProfile: "debug",
+};
 
 /** 产物文件中的单函数摘要（数组形式，键序稳定） */
 export interface FlowImplData {
@@ -19,13 +33,15 @@ export interface FlowImplData {
 }
 
 export interface FlowSummaryEntry {
-  /** 缓存依赖键：该函数签名（模式 / 类型 / 返回）的规范化文本 */
+  /** 缓存依赖键：`(gc_policy, build_profile)` + 该函数签名（模式 / 类型 / 返回）的规范化文本 */
   readonly key: string;
   readonly impl: FlowImplData;
 }
 
 export interface FlowSummaryFile {
   readonly version: 1;
+  readonly gcPolicy: GcPolicy;
+  readonly buildProfile: BuildProfile;
   readonly fns: Readonly<Record<string, FlowSummaryEntry>>;
 }
 
@@ -63,17 +79,23 @@ export function implWithinContract(
   return bad;
 }
 
-/** 签名规范化文本作缓存依赖键：模式 + 类型形状 + 返回类型，形参名不计（实现细节） */
-export function sigKey(sig: FnSig): string {
+/** 签名规范化文本作缓存依赖键：`(gc_policy, build_profile)` + 模式 + 类型形状 + 返回类型，形参名不计（next/03 §13.2 第 2 条） */
+export function sigKey(sig: FnSig, buildKey: FlowSummaryBuildKey = DEFAULT_FLOW_SUMMARY_BUILD_KEY): string {
   const tyText = (t: FnSig["params"][number]["ty"]): string => (t === null ? "?" : JSON.stringify(t));
   const parts = sig.params.map((p) => `${p.mode ?? "ro"}:${tyText(p.ty)}`);
-  return `(${parts.join(",")})->${tyText(sig.ret)}`;
+  return `[${buildKey.gcPolicy}/${buildKey.buildProfile}](${parts.join(",")})->${tyText(sig.ret)}`;
+}
+
+/** 校验两份摘要的 `(gcPolicy, buildProfile)` 缓存键是否一致 */
+export function summaryBuildKeyMatches(prev: FlowSummaryFile, next: FlowSummaryFile): boolean {
+  return prev.gcPolicy === next.gcPolicy && prev.buildProfile === next.buildProfile;
 }
 
 /** 由检查器产物建摘要表：实现摘要经 implWithinContract 自检，越界项列 violation 键 */
 export function buildSummaries(
   model: BcModule,
   impls: ReadonlyMap<string, FlowImpl>,
+  buildKey: FlowSummaryBuildKey = DEFAULT_FLOW_SUMMARY_BUILD_KEY,
 ): { file: FlowSummaryFile; violations: string[] } {
   const fns: Record<string, FlowSummaryEntry> = {};
   const violations: string[] = [];
@@ -82,7 +104,7 @@ export function buildSummaries(
     if (sig === undefined) continue;
     for (const v of implWithinContract(model, impl, sig)) violations.push(`${name}: ${v}`);
     fns[name] = {
-      key: sigKey(sig),
+      key: sigKey(sig, buildKey),
       impl: {
         ret: [...impl.ret].sort(),
         dests: Object.fromEntries(
@@ -91,7 +113,7 @@ export function buildSummaries(
       },
     };
   }
-  return { file: { version: 1, fns }, violations };
+  return { file: { version: 1, gcPolicy: buildKey.gcPolicy, buildProfile: buildKey.buildProfile, fns }, violations };
 }
 
 export function serializeSummaries(file: FlowSummaryFile): string {
@@ -99,15 +121,18 @@ export function serializeSummaries(file: FlowSummaryFile): string {
 }
 
 export function parseSummaries(json: string): FlowSummaryFile {
-  const obj = JSON.parse(json) as FlowSummaryFile;
-  return { version: 1, fns: obj.fns ?? {} };
+  const obj = JSON.parse(json) as Partial<FlowSummaryFile>;
+  const gcPolicy: GcPolicy = obj.gcPolicy === "rc_only" || obj.gcPolicy === "forbid" ? obj.gcPolicy : "cyclic";
+  const buildProfile: BuildProfile = obj.buildProfile === "release" ? "release" : "debug";
+  return { version: 1, gcPolicy, buildProfile, fns: obj.fns ?? {} };
 }
 
 /**
- * 相邻构建差分（K1 §7 第 8 条）：同一函数的 FlowImpl 边集扩大即 W0202。
- * 缓存依赖键不同步（被调签名变化）不算扩大——那类失效由换键重推保证。
+ * 相邻构建差分（K1 §7 第 8 条；next/03 §13.2 第 2 条）：同一函数的 FlowImpl 边集扩大即 W0202。
+ * `(gc_policy, build_profile)` 不同或缓存依赖键不同步时按“换键重推”处理，不做跨策略差分以免误报 W0202。
  */
 export function diffSummaries(prev: FlowSummaryFile, next: FlowSummaryFile): SemaDiagnostic[] {
+  if (!summaryBuildKeyMatches(prev, next)) return [];
   const out: SemaDiagnostic[] = [];
   const span = { file: "<flow-summary-diff>", startLine: 0, startCol: 0, endLine: 0, endCol: 0 };
   for (const [name, e2] of Object.entries(next.fns)) {

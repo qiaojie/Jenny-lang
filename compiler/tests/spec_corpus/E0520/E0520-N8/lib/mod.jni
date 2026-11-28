@@ -1,0 +1,4 @@
+```jenny_decl
+module lib
+pub fn bad() -> i64
+```

@@ -1,0 +1,16 @@
+// case: W0308-N1
+// spec: next/03 §13.3（P-04 §4.1 #4 级别 1）：rc_only 下闭包强捕获宿主构成强引用环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct Controller {
+  count: i64,
+  on_event: gc? fn() -> void = null,
+}
+fn bind_leaky(c: gc Controller) -> void {
+  c.on_event = new gc fn[copy c]() -> void {
+    c.count += 1
+  }
+}

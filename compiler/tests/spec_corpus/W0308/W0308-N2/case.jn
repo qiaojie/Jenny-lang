@@ -1,0 +1,9 @@
+// case: W0308-N2
+// spec: next/03 §13.3、next/05 §5.3（P-04 §4.1 #5 / Q8）：默认 cyclic 档下 gc <-> handle(own) 跨界强环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct Boxed { back: gc? Node }
+struct Node { owned: handle(own)? Boxed = null }

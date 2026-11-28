@@ -1,0 +1,4 @@
+```jenny_decl
+module lib
+pub fn pure_add(a: i64, b: i64) -> i64
+```

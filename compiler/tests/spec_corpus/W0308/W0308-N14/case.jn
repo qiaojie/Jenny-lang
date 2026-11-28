@@ -1,0 +1,10 @@
+// case: W0308-N14
+// spec: next/03 §13.3（五维 ⑤ 泛型实例化跨界强环，默认 cyclic）：HBox<Boxed> 穿透 handle(own) 成跨界强环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct HBox<T: Boxable> { h: handle(own)? T = null }
+struct Boxed { back: gc? Node = null }
+struct Node { box_: HBox<Boxed> }

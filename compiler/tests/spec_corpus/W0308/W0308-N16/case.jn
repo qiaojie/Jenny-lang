@@ -1,0 +1,14 @@
+// case: W0308-N16
+// spec: next/03 §13.3（泛型函数单态化闭包捕获成环）：泛型函数 wrap<T> 构造 new gc fn[copy c] 经实例化后成环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct Ctrl { on_ev: gc? fn() -> void = null }
+fn make_cb<T: SharedValue>(c: T) -> gc fn() -> void {
+  return new gc fn[copy c]() -> void { return }
+}
+fn wire(c: gc Ctrl) -> void {
+  c.on_ev = make_cb(c)
+}

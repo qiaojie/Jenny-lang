@@ -1,0 +1,9 @@
+// case: E0520-N8
+// spec: next/03 §13.2 第 1 条（情形 B）：根包 cyclic，但依赖包自身声明 forbid 且源码用 gc 报 E0520
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+import lib.{bad}
+pub fn main_fn() -> i64 { return bad() }

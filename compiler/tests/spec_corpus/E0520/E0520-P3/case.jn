@@ -1,0 +1,9 @@
+// case: E0520-P3
+// spec: next/03 §13.1（对照 N7）：根包 forbid 仅检查可达依赖模块，未导入的兄弟模块含 gc 不误报
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{pure_add}
+pub fn ok() -> i64 { return pure_add(2, 3) }

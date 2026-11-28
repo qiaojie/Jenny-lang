@@ -1,0 +1,3 @@
+module mid
+import leaf.{make}
+pub fn call_leaf() -> i64 { return make() }
