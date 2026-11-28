@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：a37b54a1
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 30m22s（Agent 30m22s + 测试 0s）；消耗：agy 974.6k · claude 4.11M ($2.65)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：efc7dc61
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 31m15s（Agent 31m15s + 测试 0s）；消耗：agy 974.6k · claude 5.17M ($3.49)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-11-28 15:49:34 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8e38880f 并推送 |
 | 2026-11-28 15:53:50 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
 | 2026-11-28 15:59:06 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 a6d91b5c 并推送 |
+| 2026-11-28 16:00:01 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
