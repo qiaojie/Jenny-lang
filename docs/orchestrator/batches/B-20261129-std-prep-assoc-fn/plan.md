@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
+| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261129-std-prep-assoc-fn | 【流程摩擦·agy-code·编码与自检】docs_audit.ts 链接检查将前序第 0 步核对补充（80d8d60b）中未加反引号的 Jenny 类型写法  | 低 | 已处理 | [issues/T-20261129-std-prep-assoc-fn.md](issues/T-20261129-std-prep-assoc-fn.md) | — |
+| P02 | T-20261129-std-prep-assoc-fn | 验收线退回：新增一条一分支一文件的配对语料：.jni 写非 == 的 @operator（如 "+"），.jn 省略属性，在 .jn 函数体和 jenny_te | 低 | 待处理 | [issues/T-20261129-std-prep-assoc-fn.md](issues/T-20261129-std-prep-assoc-fn.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -85,6 +86,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261129-std-prep-assoc-fn。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m21s
 - **相关产出**：提交 `fe474c1e`
+
+#### 步骤 5：独立验收（REWORK）（2026-11-29 04:27:23 +09:00）
+
+- **做了什么**：这一单修好了“.jni 声明、.jn 实现”时调用 Boxy.new()、Lim.get() 这类无 self 关联函数会崩溃、跑不起来的问题。修法放在正确的位置，属根本修复，门禁全过；我另写的 14 个刁钻用例也都对，包括本模块和依赖模块的同名类型、各种位置的写法。退回的原因只有一个：修复里有一段“.jn 省略算符标注时沿用 .jni 上的 @operator”的配套逻辑，误删它就会把 a + b 这类合法写法误判为错误，但实施方现有测试锁不住它（他们只测了 ==，而 == 本身有兜底）；另有一个防御性分支同样没有测试锁。需要补两条测试，不涉及实现方向。
+- **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 6m4s · 测试耗时 12m3s · Token 3.71M（in 68 / out 31.0k / think 8.9k / cache 3.55M） · $2.39 · 35 轮
+- **相关产出**：提交 `ee9b0160` · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance.md) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md)（共 31 个探针文件） · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,9 +99,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-assoc-fn · 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 46m58s（Agent 41m37s + 测试 5m21s）
-- **累计 Token 与费用**：agy 796.6k · claude 555.6k ($0.72)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h5m（Agent 47m41s + 测试 17m24s）
+- **累计 Token 与费用**：agy 796.6k · claude 4.27M ($3.11)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [详细流水](runs/T-20261129-std-prep-assoc-fn.md)
 - **需你留意的任务事项（共 4 项）**：
   - 既有探针 docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn 由崩溃 TyCoverageError 转为正常报 E0305（与设计卡 impact-predict 一致，library/ 与 benchmarks/ 零变化）。

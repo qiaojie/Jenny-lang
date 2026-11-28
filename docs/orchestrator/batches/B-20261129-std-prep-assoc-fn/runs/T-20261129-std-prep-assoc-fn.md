@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-std-prep-assoc-fn.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-std-prep-assoc-fn
-- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：fe474c1e
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 46m58s（Agent 41m37s + 测试 5m21s）；消耗：agy 796.6k · claude 555.6k ($0.72)
+- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：ee9b0160
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h5m（Agent 47m41s + 测试 17m24s）；消耗：agy 796.6k · claude 4.27M ($3.11)
 
 ## 状态迁移
 
@@ -18,11 +18,16 @@
 | 2026-11-29 03:42:39 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-29 04:03:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c7b18ef8 |
 | 2026-11-29 04:09:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-assoc-fn |
+| 2026-11-29 04:27:23 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- regress --full --with-cli：42/42
+- patch_census：| 合计 | 57 | 23 | 7 | 280（-1） | 114 | 39 | 9 |
+- impact_scan：可比 6617 个，预测外 0 处
+- fuzz：种子 825644001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
