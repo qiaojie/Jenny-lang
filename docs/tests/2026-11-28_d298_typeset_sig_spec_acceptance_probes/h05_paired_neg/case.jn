@@ -1,0 +1,17 @@
+// H05b 维度 5 反例：.jni 蓝图声明候选方法签名不一致（形参 i64 / i32；self 模态 own / 只读），.jn 实现经 T 调用 → 各报 E0345
+module case
+
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+  pub fn f(own self) -> i64 { return self.x }
+}
+impl B {
+  pub fn m(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+  pub fn f(self) -> i64 { return self.x }
+}
+pub fn g<T: A | B>(a: T) -> i64 {
+  return a.m(1)
+}
+pub fn h<T: A | B>(own a: T) -> i64 {
+  return (own a).f()
+}

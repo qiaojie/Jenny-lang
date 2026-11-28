@@ -1,0 +1,17 @@
+// H05 维度 5 正例：.jni 蓝图声明候选方法（形参为候选自身类型）与类型集泛型函数，.jn 实现 → 零诊断；good 断言
+module case
+
+impl A {
+  pub fn m(self, o: A) -> i64 { return self.x + o.x }
+}
+impl B {
+  pub fn m(self, o: B) -> i64 { return self.x * o.x }
+}
+pub fn g<T: A | B>(a: T, b: T) -> i64 {
+  return a.m(b)
+}
+pub fn good() -> i64 {
+  assert(g(A { x: 3 }, A { x: 4 }) == 7)
+  assert(g(B { x: 3 }, B { x: 4 }) == 12)
+  return 1
+}

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
+| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,6 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261128-d298-typeset-sig-spec | 验收线退回：补一条只在泛型形参声明上不同的 E0345 反例语料（建议 E0345-N423，与留出探针 h06_generic_decl_isolated.j | 低 | 已处理 | [issues/T-20261128-d298-typeset-sig-spec.md](issues/T-20261128-d298-typeset-sig-spec.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,6 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -64,9 +66,64 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 步骤 1：编码与自检（2026-11-28 19:38:22 +09:00）
+
+- **做了什么**：按用户拍板的 D298 方案 ①，已在 next/01 §3.3 与 next/08 补齐类型集候选同名方法与关联函数签名须逐位一致的规范条款及一正一反完整示例，未改动编译器代码。同时增补了 9 条独立语料覆盖字面量实参、self 模态、形参三态、错误通道、具体实参、关联函数、泛型形参及正例运行断言，全量回归 42/42、影响面两遍 6394/6394 零变化、预检全过。核对过程中发现两点后续需关注的事并已领号登记：类型集字段访问与类型一致规则尚未写入规范（G-46），以及编译器对类型集上用户 impl 关联函数的调用尚未接入（D318）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m55s · 测试耗时 0s · Token 348.3k（in 297.4k / out 50.9k / think 19.9k / cache 8.66M） · 1 轮
+- **相关产出**：提交 `6a9a7779` · [docs/log/tasks/T-20261128-d298-typeset-sig-spec.md](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
+
+#### 步骤 2：主控预检与全量回归（2026-11-28 19:41:45 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-d298-typeset-sig-spec。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m20s
+- **相关产出**：提交 `41333336`
+
+#### 步骤 3：验收前自动对齐最新基准（零冲突）（2026-11-28 19:41:46 +09:00）
+
+- **做了什么**：最新基准 origin/develop（240061e6）已无冲突并入任务分支（a79e2c8b）。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `a79e2c8b`
+
+#### 步骤 4：独立验收（REWORK）（2026-11-28 19:55:34 +09:00）
+
+- **做了什么**：这一单只改规范：把“类型集各候选的同名方法签名必须完全一致”写进 next/01，并补了 9 条语料，编译器没动。规范措辞、示例、诊断登记和台账都核对过，跨模块、蓝图配对、同名等 16 组新探针也都和规范一致。问题出在一条语料上：规范列的七项比较里有“泛型形参声明”一项，但实测把编译器这道检查整条关掉后，所有语料仍然通过，说明这一项实际没有语料锁住。所以退回补一条只在泛型形参上不同的反例，属于小修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m20s · 测试耗时 6m27s · Token 5.18M（in 102 / out 38.8k / think 11.4k / cache 5.00M） · $2.93 · 53 轮
+- **相关产出**：提交 `038a276e` · [docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance.md](../../../tests/2026-11-28_d298_typeset_sig_spec_acceptance.md) · [docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md](../../../tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/README.md)（共 28 个探针文件） · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
+
+#### 步骤 5：返工修改（第 1 轮）（2026-11-28 20:02:33 +09:00）
+
+- **做了什么**：按验收退回清单完成了返工：新增了只在泛型形参声明上不同的反例语料 E0345-N423，并在独立的临时副本里撤回泛型形参声明比较分支做了变异验证，确认撤回后该条语料单独变红、恢复后全绿，同时在任务日志里注明了原先的 N422 会被形参类型比较兜住、不是独立锁。回测清单与文档数字已同步到最新实测（总语料 2702 条、全量回归 42/42、预检与链接审计全过），全程未改编译器代码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m57s · 测试耗时 0s · Token 66.0k（in 52.7k / out 13.4k / think 3.1k / cache 4.12M） · 2 轮
+- **相关产出**：提交 `dcf8395b` · [docs/log/tasks/T-20261128-d298-typeset-sig-spec.md](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
+
+#### 步骤 6：主控预检与全量回归（2026-11-28 20:07:16 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-d298-typeset-sig-spec。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m40s
+- **相关产出**：提交 `8763f367`
+
+#### 步骤 7：独立返工复核（PASS_WITH_NOTES）（2026-11-28 20:18:06 +09:00）
+
+- **做了什么**：上一轮发现规范里“泛型形参声明要一致”这一项没有任何测试锁住；这轮实施方补了一条专门的反例。我在临时副本里把编译器这道检查关掉后，正好只有这条新例子报错，说明现在确实锁住了。规范、其余语料和首轮那批探针都没变化，结论一致，这单按“已验收”收尾，台账 D298 已标记。另有两项既有问题留给后续单：D318 是编译器在用户自定义关联函数上的毛病，G-46 是字段规则还没写进规范。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m28s · 测试耗时 9m18s · Token 1.53M（in 18 / out 7.6k / think 561 / cache 1.49M） · $0.70 · 10 轮
+- **相关产出**：提交 `6061fc27` · [docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_rework.md](../../../tests/2026-11-28_d298_typeset_sig_spec_acceptance_rework.md) · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
+#### T-20261128-d298-typeset-sig-spec · 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改
+
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 56m25s（Agent 32m40s + 测试 23m45s）
+- **累计 Token 与费用**：agy 414.3k · claude 6.71M ($3.63)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [详细流水](runs/T-20261128-d298-typeset-sig-spec.md)
+- **需你留意的任务事项（共 7 项）**：
+  - 新登记规范缺口 G-46：核对确认现行规范仅在 surface/02 §1.1 FV-6 提及类型集字段可见性（E0519），next/01 §3.3 未明文规定类型集字段访问存在性（E0339）与跨候选字段类型一致（E0345），按交接单 §3 只登记不补写。
+  - 新登记基线既有缺陷 D318：实测确认 call_sig.ts 的 typeSetAssocFuncSig 仅查内建关联函数，未接入用户 impl 关联函数，致值位调用 T.mk(...) 无论签名是否一致均报 E0348、语句位触发 TyCoverageError 崩溃；本单不改编译器，§4 关联函数正反例经内建 T.from_le_bytes 锁定。
+  - 既有台账告知延续（首轮已登）：规范缺口 G-46（类型集字段访问与跨候选字段类型一致未写入 next/01 §3.3）与基线缺陷 D318（类型集用户 impl 关联函数未接入 call_sig.ts）均留待后续单处理；返工轮未新增台账条目。
+  - D318 仍开放（基线既有）：类型集上用户 impl 关联函数 T.f(...) 在值位报 E0348，在语句位让 check 抛 TyCoverageError；修好前，规范“用户 impl 与内建同规则”在这条路径上与编译器不符。不计入本单健全性缺陷。
+  - G-46 仍待裁定：类型集字段访问与跨候选字段类型一致的规则，还没写进 next/01 §3.3。
+  - P-17 提案规则 3 的原文仍比现行规范宽；提案是已合入的历史文本，以 next/01 §3.3 为准。
+  - 形参个数和返回类型这两项比较由既有 D296 语料 N364、N367 覆盖，本单没有对这两处做撤回变异。
 <!-- ORCH:END:human_summary -->

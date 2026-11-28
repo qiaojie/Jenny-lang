@@ -1,0 +1,20 @@
+```jenny_decl
+module case
+
+pub struct A {
+  pub x: i64
+}
+pub struct B {
+  pub x: i64
+}
+impl A {
+  pub fn m(self, o: i64) -> i64
+  pub fn f(own self) -> i64
+}
+impl B {
+  pub fn m(self, o: i32) -> i64
+  pub fn f(self) -> i64
+}
+pub fn g<T: A | B>(a: T) -> i64
+pub fn h<T: A | B>(own a: T) -> i64
+```

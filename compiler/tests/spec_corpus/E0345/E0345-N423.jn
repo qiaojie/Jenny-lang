@@ -1,0 +1,20 @@
+// case: E0345-N423
+// spec: next/01 §3.3（台账 D298，与 H06 同构）：类型集候选方法仅泛型形参声明不同（A.m<const N: i64> vs B.m<U>），无非 self 形参、返回类型与错误通道全同，调用点报 E0345（隔离锁住泛型形参声明比较分支）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+impl A {
+  pub fn m<const N: i64>(self) -> i64 { return self.x + N }
+}
+
+impl B {
+  pub fn m<U>(self) -> i64 { return self.x }
+}
+
+fn g<T: A | B>(a: T) -> i64 {
+  return a.m<3>()
+}

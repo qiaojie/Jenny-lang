@@ -1,0 +1,13 @@
+// H01a 维度 1：经类型集别名 `type AB = A | B` 约束，候选形参类型 i64 / i32，字面量实参 → E0345
+struct A { x: i64 }
+struct B { x: i64 }
+type AB = A | B
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+}
+impl B {
+  pub fn m(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+}
+fn g<T: AB>(a: T) -> i64 {
+  return a.m(1)
+}

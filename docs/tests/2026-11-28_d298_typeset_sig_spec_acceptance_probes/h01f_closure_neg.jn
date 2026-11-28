@@ -1,0 +1,13 @@
+// H01f 维度 5 多入口：闭包体内（闭包形参类型为 T）经 T 调用签名不一致的候选方法 → E0345
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+}
+impl B {
+  pub fn m(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+}
+fn g<T: A | B>(a: T) -> i64 {
+  val f: heap fn(T) -> i64 = new heap fn(t: T) -> i64 { return t.m(1) }
+  return f(a)
+}

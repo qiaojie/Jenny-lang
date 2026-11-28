@@ -1,0 +1,18 @@
+// H01c 维度 1：三候选，A / C 一致、B 的错误通道不同（! E1 vs ! E2）→ E0345
+error E1 { Fail }
+error E2 { Fail }
+struct A { x: i64 }
+struct B { x: i64 }
+struct C { x: i64 }
+impl A {
+  pub fn m(self) -> i64 ! E1 { return self.x }
+}
+impl B {
+  pub fn m(self) -> i64 ! E2 { return self.x }
+}
+impl C {
+  pub fn m(self) -> i64 ! E1 { return self.x }
+}
+fn g<T: A | B | C>(a: T) -> i64 ! E1 {
+  return a.m()?
+}

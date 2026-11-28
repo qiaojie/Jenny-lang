@@ -1,0 +1,12 @@
+// H02 维度 2 正例：成员导入 + 本地别名（语言无 `as` 重命名）组成候选，签名一致 → 零诊断；good 断言
+module case
+import pkga.{A, B}
+type AA = A
+fn g<T: AA | B>(a: T) -> i64 {
+  return a.m(3)
+}
+pub fn good() -> i64 {
+  assert(g(A { x: 4 }) == 7)
+  assert(g(B { x: 4 }) == 12)
+  return 1
+}

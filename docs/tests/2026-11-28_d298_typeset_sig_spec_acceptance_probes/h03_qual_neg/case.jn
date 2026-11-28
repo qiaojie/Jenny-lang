@@ -1,0 +1,9 @@
+// H03b 维度 3 反例：模块限定候选，n 形参 i64 / i32（字面量实参）→ E0345；f 的 self 模态不同 → E0345
+module case
+import pkga
+fn g<T: pkga.A | pkga.B>(a: T) -> i64 {
+  return a.n(1)
+}
+fn h<T: pkga.A | pkga.B>(mut a: T) -> i64 {
+  return a.f()
+}

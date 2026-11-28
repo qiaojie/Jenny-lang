@@ -454,6 +454,45 @@ S2 推演证明（S2-GAP-6）：若 Debug 字典模式的描述符不同时携�
 3. **泛型类型并集约束 `<T: A | B>` 与类型集别名（2026-11-01 `P-17 v9` §2.4 落地）**：
    - **递归分类与位置门禁**：顶层 `type` 声明展开后含 `|`（或间接引用类型集别名如 `SignedInt`、`UnsignedInt`、`Int`、`Float`、`Numeric`）归类为 `TypeSetAlias`，仅允许出现在泛型类型形参约束位置 `<T: ...>` 或另一 `type` 右侧；用于变量、参数、返回值、字段等值类型位置报 **`E0343_TYPE_SET_IN_VALUE_POSITION`**；直接或间接循环引用报 **`E0342_CYCLIC_TYPE_OR_CONST`**；
    - **候选集规范化与定义处一致性**：将 `<T: ...>` 展开为按 `(PkgModKey, CanonicalTypeKey)` 字典序去重排序的确定性序列 $S = [\tau_0, \dots, \tau_{n-1}]$（交集为空集报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）；函数体内对 `T` 的算符、字面量、方法调用与关联常量须对每个 $\tau_i \in S$ 均合法且将 $\tau_i$ 还原为 `T` 后的返回类型与错误通道 `! E` 100% 精确相等；
+   - **候选同名方法 / 关联函数签名一致（2026-11-28 用户裁定，台账 `D298`）**：经 `T` 调用的实例方法 `x.m(...)` 与关联函数 `T.f(...)`，各候选提供者（用户 `impl` 与内建方法同规则）的签名须逐位一致：形参个数、形参类型（候选类型自身按 `T` 还原后比较）、形参三态、`self` 有无与模态、泛型形参声明、错误通道与返回类型。任一不一致在调用点报 **`E0345_TYPE_MISMATCH`**，消息点名两个候选与不一致的位置。字面量实参不例外：`A.m(self, o: i64)` 与 `B.m(self, o: i32)` 上调用 `a.m(1)` 报 `E0345`；`A.m(mut self)` 与 `B.m(self)` 同报。需要时把各候选的签名写成一致。
+
+```jenny
+// ✅ 正例：各候选同名方法将候选类型自身还原为 T 后签名逐位一致
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  pub fn add(self, o: A) -> i64 { return self.x + o.x }
+}
+impl B {
+  pub fn add(self, o: B) -> i64 { return self.x + o.x }
+}
+fn sum_pair<T: A | B>(a: T, b: T) -> i64 {
+  return a.add(b)                 // 合法：还原为 T 后两候选签名均为 (self, o: T) -> i64
+}
+```
+
+```jenny
+// ❌ 反例：候选方法形参类型或 self 模态不一致，调用点报 E0345（字面量实参不例外）
+struct A { x: i64 }
+struct B { x: i64 }
+impl A {
+  fn step(self, o: i64) -> i64 { return self.x + o }
+  fn bump(mut self) -> i64 {
+    self.x = self.x + 1
+    return self.x
+  }
+}
+impl B {
+  fn step(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+  fn bump(self) -> i64 { return self.x }
+}
+fn bad_param<T: A | B>(a: T) -> i64 {
+  return a.step(1)                // 拒（E0345）：第 1 个形参类型不一致（i64 vs i32）
+}
+fn bad_self<T: A | B>(mut a: T) -> i64 {
+  return a.bump()                 // 拒（E0345）：self 模态不一致（mut vs self）
+}
+```
    - **类型集约束形参上的字面量逐候选判（2026-11-16 台账 `D86`，用户裁定 ①）**：字面量进入类型集约束的形参 `T`（`return 1`、`val x: T = 1`、实参、二元运算、比较、取负）时，在每个候选 $\tau_i$ 下各按 [core/01 §1.1](../core/01_types.md) 的普通字面量定型规则判一次，**全部成立才接受**；有一个不成立就报该候选下本来的码（整数越界、浮点进整数是 `E0313`，种类不容是 `E0345`），消息点名候选。`fn f<T: i64 | i32>(x: T) -> T { return 1 }` 接受；`fn g<T: i64 | u8>(x: T) -> T { return 300 }` 报 `E0313`（点名 `u8`）；`<T: i64 | f64>` 上整数字面量 `1` 在两个候选下都合法，`1.5` 在 `i64` 下不成立。内建类型集别名（`SignedInt` 等）同理逐候选。
    - **字典传递 ABI（`__ts_<Param>: u32`）与 `EffectSummary.setCalls`**：在 Debug 字典传递模式下，不改动 `JnTypeDict` 槽位，而是按 `.jni` 签名唯一决定的候选序列 $S_j$ 传入候选序号见证参数 **`uint32_t __ts_Tj`**（取值 $k \in [0, |S_j|)$），被调函数体内按 `switch (__ts_Tj)` $O(1)$ 分派；编译期效果推导在 `EffectSummary` 中记录参数化依赖 **`setCalls: [(T_j, op)]`**（见 [core/04 §5.1](../core/04_errors_and_effects.md)）。
 4. **受控常量泛型参数 `<T, const N: IntType>`（2026-11-01 `P-17 v9` §2.5 落地）**：
