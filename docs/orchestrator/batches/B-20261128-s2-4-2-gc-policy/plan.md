@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
+| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -83,6 +83,12 @@
 - **做了什么**：已经完成 gc_policy 三档策略的完整前端与静态检查实现：清单 [build] 节和命令行覆盖均按规范校验并生效，forbid 档支持根包全目标传染与依赖包自身保护，强引用类型图支持跨模块和泛型实例化后的确定性环检测与跨界强环全档位警告。现存视图流摘要设施也已纳入策略与构建档位键，避免跨策略误报。导出副本全量回归、回测清单核对、8 刀撤回变异、全仓两遍影响面扫描、3000 变体批次模糊测试与 preflight 门禁均已通过，待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 33m47s · 测试耗时 0s · Token 428.8k（in 326.7k / out 102.2k / think 18.6k / cache 22.41M） · 2 轮
 - **相关产出**：提交 `3dcab50a` · [docs/log/tasks/T-20261128-s2-4-2-gc-policy.md](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-28 20:25:42 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-2-gc-policy。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m20s
+- **相关产出**：提交 `f58d68d5`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -90,8 +96,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-2-gc-policy · S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 51m33s（Agent 51m33s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 54m53s（Agent 51m33s + 测试 3m20s）
 - **累计 Token 与费用**：agy 890.8k · claude 3.12M ($2.32)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [详细流水](runs/T-20261128-s2-4-2-gc-policy.md)
 - **需你留意的任务事项（共 6 项）**：
