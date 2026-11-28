@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：7a4dd80c
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h19m（Agent 2h8m + 测试 10m48s）；消耗：agy 2.85M · claude 25.00M ($11.37)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：19b984e4
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h22m（Agent 2h8m + 测试 14m2s）；消耗：agy 2.85M · claude 25.00M ($11.37)
 
 ## 状态迁移
 
@@ -26,6 +26,7 @@
 | 2026-11-28 17:17:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
 | 2026-11-28 17:42:42 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-28 17:50:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 16aeed0b |
+| 2026-11-28 17:54:00 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
 
 ## 主控实测
 
