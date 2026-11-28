@@ -315,8 +315,8 @@ python3 -I tools/v9_corpus_scan.py [--item S-4] [--context 3]
 改动本目录下的 TypeScript 工具后，须执行类型检查与对应单测（这些测试刻意不并入 `compiler/tools/regress.ts`，避免 `compiler/` 反向耦合顶层 `tools/`）：
 
 ```bash
-# 1. 类型检查（需先确保 compiler/ 已安装开发依赖：cd compiler && npm ci）
-cd tools && npm run typecheck
+# 1. 类型检查（在仓库根执行；需先确保 compiler/ 已安装开发依赖：cd compiler && npm ci；worktree 里 tools/ 没有自己的 node_modules）
+node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit
 
 # 2. preflight / githooks / tickets 自动化造错单测（约 2～4 分钟；JENNY_PHT_KEEP=1 保留临时目录）
 node tools/tests/preflight_hooks_tickets_test.ts

@@ -1,7 +1,7 @@
 {
   // 研发流程与编排工具（preflight / tickets / orchestrator 与它们的单测）的类型检查配置。
   // 继承 compiler/tsconfig.json（strict、noEmit、erasableSyntaxOnly、allowImportingTsExtensions 等），不在 tools/ 下装包：
-  // 类型与 tsc 都复用 ../compiler/node_modules。检查入口：cd tools && npm run typecheck
+  // 类型与 tsc 都复用 ../compiler/node_modules。检查入口（仓库根）：node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit
   // 自动守卫在 tools/preflight.ts 与 tools/githooks/pre-commit（改动 / 暂存触及 tools/**/*.ts 时执行），不放进 compiler/tools/regress.ts。
   "extends": "../compiler/tsconfig.json",
   "compilerOptions": {

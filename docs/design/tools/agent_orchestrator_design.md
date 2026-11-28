@@ -405,7 +405,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 ### 6.2 自动化单测与类型检查
 
 改动 `tools/` 下代码后必须全绿（刻意独立于 `compiler/tools/regress.ts`，避免编译器反向耦合流程工具）：
-- `cd tools && npm run typecheck`（0 错误）
+- `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`（0 错误，在仓库根执行；与 `preflight` / `pre-commit` 的修复提示同一写法）
 - `node tools/tests/preflight_hooks_tickets_test.ts`（地基 9 项门禁造错、形式化触发路径分类、真实壳脚本 `git commit` 钩子与 `tickets.ts` 单测）
 - `node tools/tests/formal_check_test.ts`（`formal_check.ts`：`X1` 静态扫描、TLC 双后端探测优先级、`X4` 漏登与公理白名单（含真实 Lean 端到端：`open/omit/include/variable … in theorem` 漏登、`run_cmd addDecl` 注入公理）、`X6` 基准与变异杀伤（JVM / 原生两条路，无 `java` 时醒目 `SKIP`）、命令行与缺工具失败关闭；夹具在临时目录现场生成）
 - `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，2026-11-28 实测 238 条断言）
