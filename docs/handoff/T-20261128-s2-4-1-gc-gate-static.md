@@ -264,3 +264,12 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
   1. 将并行单 `next00-matrix-sync` 新合入探针 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 补入任务日志 §7 `impact-predict` 的 `expected_other_change`（25 → 26）；
   2. 在任务日志 §9.1 / §10 / 需留意事项补记 `post_inst.ts` `handle_tree_only` 跳过 `TypeDyn`/`TypeFn` 去除与 `E0305` 叠报冗余 `E0335` 的同源去重说明；
   3. 同步提交并重跑 `preflight.ts`（预期全 8 项 PASS、预测外影响 0）与全量 `regress.ts` + `--catalog` 复核。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与对象：** `claude-acceptance`，2026-11-28；`261e110d`（已合入 `origin/develop` `1b2269c1`，合并提交 `8775b838`），报告 [`2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md`](../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md)
+- **依据：** 主控 `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `420293003` 健全性缺陷 0 / 0；编译器实现与首轮验收对象逐字节一致；首轮必改 R1～R4 全部落实，新增 8 条锁死语料在基线上全红、本树全绿，撤回变异 4/4 抓红；首轮留出探针 71 项在合并后本树重放失败 0 项；用户决策 Q3 的补登已落实。
+- **台账收尾：** `D297`、`D315`、`D316` 已验收（根本）；`D126` ② 中 `gc(weak) dyn` / `fn` 两格已验收；`T15` 已验收（临时措施，随 `S2.4-3` 退役）；`G-43`、`G-44` 已验收。`D317` 仍开放，不属本单。

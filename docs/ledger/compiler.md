@@ -92,7 +92,7 @@
 | [**D294**](#d294) | `jrt` 不支持模块限定的跨模块常量 `a.K`（同包 `import case.a`），报 `unrunnable`“未定义的名字 `a`” | paired-sig-closeout 验收探针 | backend/js（jrt 代码生成） | ⚪ 能力缺口 | 开放 | 待排期 |
 | [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 已验收 | B-20261126-wave1-tail #3（G-41） |
 | [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 已验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
-| [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 待验收 | 随 S2.4 放开门禁同批修 |
+| [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 已验收 | 随 S2.4 放开门禁同批修 |
 | [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 开放 | 待排期（先定口径：改规范写明签名一致并定码，或改编译器逐候选判定） |
 | [**D299**](#d299) | 未窄化的可空函数值（`f: heap? fn(...)` / `h.f`）可直接调用且 `check` 零诊断，`jrt` 运行时为 `null` 报 `illtyped` | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/call_sig.ts（`fnTypeOfBinding` 无条件剥 `TypeNullable`） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D305` 同入口并修） |
 | [**D300**](#d300) | 元组分量上的闭包调用 `t.p0(...)` 被 `member_access.ts` 报 `E0339`“没有方法 `p0`”（未查函数类型分量） | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/member_access.ts（`TypeTuple` 分支） | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
@@ -110,8 +110,8 @@
 | [**D312**](#d312) | `gen.ts` `armTail` 调 `retValue(e)` 将外层函数返回类型 `fn.ret.type` 泄漏为内部 `if`/`match` 臂尾 `want`，掩盖容器臂 `TupleExpr`/`ArrayLitExpr` 自身类型（致 `H13/s3d` 未报溢出） | B2b 第 0 步 H13/s3d 探针定位 | backend/js/gen.ts `armTail` / `retValue` / `ifExpr` / `matchExpr` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D313**](#d313) | 泛型结构体实例（`Bx<f32>`）的 `T` 字段赋浮点字面量 `b.v = 2.5` 误报 `E0313`“不能定型为 `T`”（字段类型未按实例实参代换） | B2b 验收留出探针（`2026-11-27_jrt_slot_family_tags_acceptance.md`，`x_e0313_generic_field.jn`） | verify/decl_check（字段赋值的字面量定型） | 🟡 Minor | 开放 | 待排期 |
 | [**D314**](#d314) | `gen.ts` `fieldKeyFor` / `memberTy` 用 `resolveType` 未展开泛型元组别名（`type G<T> = (T, i64)`），致 `t.p0 = v` 写进键 `"p0"` 而非 `"0"`（基线 `pair/case.jn:galias` 断言失败） | B2b 独立验收 N1 与留出探针 `pair/case.jn:galias`（`2026-11-27_jrt_slot_family_tags_acceptance.md` §6） | backend/js/gen.ts `fieldKeyFor`/`memberTy` + runtime/jrt.ts `resolveRecKey` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags` 返工，N1 同源根治） |
-| [**D315**](#d315) | `return *p`（`p: heap T`）一般右值读出走了“返回整绑定”分支：只读形参 `heap i64` / `heap String` 上 `return *p` 误报 `E0211`；`own p: heap U`（`U` 为 `UniqueMove`）上 `return *p` 被放行，`jrt` 报 `[UAF]` | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H51` / `H52` / `run/R5_baseline_uaf.jn`） | verify/ownership_checker.ts `returnValue`（整绑定分支与投影分支对 `deref` 的分流） | 🔴 Major | 待验收 | `S2.4-1` 返工 R1 补登连带修复并落 `E0211-P17` / `E0211-N94` 锁死，待独立验收 |
-| [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 待验收 | `S2.4-1` 返工 R2(a) 补登连带修复并落 `E0345-N411`～`N415` 锁死，待独立验收 |
+| [**D315**](#d315) | `return *p`（`p: heap T`）一般右值读出走了“返回整绑定”分支：只读形参 `heap i64` / `heap String` 上 `return *p` 误报 `E0211`；`own p: heap U`（`U` 为 `UniqueMove`）上 `return *p` 被放行，`jrt` 报 `[UAF]` | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H51` / `H52` / `run/R5_baseline_uaf.jn`） | verify/ownership_checker.ts `returnValue`（整绑定分支与投影分支对 `deref` 的分流） | 🔴 Major | 已验收 | `S2.4-1` 返工 R1 补登连带修复并落 `E0211-P17` / `E0211-N94` 锁死，待独立验收 |
+| [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 已验收 | `S2.4-1` 返工 R2(a) 补登连带修复并落 `E0345-N411`～`N415` 锁死，待独立验收 |
 | [**D317**](#d317) | 引用壳内建闭集与内层同名方法冲突时，`(*p).m(...)` 提示只附在实参个数 / 实参类型不符的 `E0346` / `E0345` 上；冲突表现为返回值进错位置的 `E0345`（如 `val i: i64 = g.weak()`、`val i: i64 = p.get()`）不附提示 | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H54`、`pkg/K07`；merge-base 基线 `arena` 同样） | verify/decl_check/check.ts `arenaShadowHintOfCall` 注入点（`arena` 与 `gc` 共用） | ⚪ 诊断提示 | 开放 | 待排期（Minor 清债池；不影响判定，只缺提示文案） |
 
 ## 条目详情
@@ -254,6 +254,7 @@
   - → ① 已回填规范与语料，待独立验收（`T-20261128-next00-matrix-sync`；② 仍开放）
   - → ① **已验收（根本，报告 2026-11-28_next00_matrix_sync_acceptance_rework.md）**；② 仍开放
   - → 2026-11-28 `T-20261128-s2-4-1-gc-gate-static` 推进：② 中 `gc(weak) dyn` / `gc(weak) fn` 两格已按 `E0304` 落地并从 `formal_diff.gaps.json` 删去对应 `compiler_lags`（`mat.gcWeak.dyn`、`mat.gcWeak.fn`），补 `E0304-N12`/`N13`，自检通过待独立验收；其余 `shared`/`raw` 行与 ① 继续开放
+  - → ② 中 `gc(weak) dyn` / `gc(weak) fn` 两格 **已验收（根本，报告 2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md）**；② 其余（`shared` / `raw` 等 vNext 行）仍开放
 
 ### D127
 
@@ -1258,6 +1259,7 @@
 - **状态轨迹**：
   - 开放（Minor；基线既有，门禁内不可达；随 S2.4）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-s2-4-1-gc-gate-static`：`verify/gc/gc_typing.ts` + `member_access.ts` + `call_sig.ts` 统一经 `BASE_BUILTIN_INDEX` 查 `GcRef`/`GcWeak` 内建闭集，`gc T`/`gc dyn` 未命中再自动脱壳一层，`gc(weak)`/`gc fn` 只查闭集不脱壳，未知方法与弱引用成员访问均报 `E0339`，同名遮蔽冲突报 `E0345`/`E0346` 并附 `(*g).m(...)` 提示；补 `E0339-N193`～`N195`、`E0339-P50`、`E0346-N20`）
+  - → **已验收（根本，报告 2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md）**
 
 ### D298
 
@@ -1520,6 +1522,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major；2026-11-28 `claude-acceptance` 按 `S2.4-1` 独立验收经 `ledger_seq.ts` 领号登记，基线既有；本单分支已改对但未声明、未锁死，随本单返工补锁）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-s2-4-1-gc-gate-static` 返工 R1：按 SOP §4.3 补登为 `ownership_checker.ts` 返回值检查同触点根本连带修复，新增 `E0211-P17.jn`（`heap i64`/`heap String` 实跑断言返回值）与 `E0211-N94.jn`（`own p: heap U` 报 `E0211`）锁死；撤回 `deref` 分流两条均变红）
+  - → **已验收（根本，报告 2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md）**
 
 ### D316
 
@@ -1533,6 +1536,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `claude-acceptance` 按 `S2.4-1` 独立验收经 `ledger_seq.ts` 领号登记，基线既有；本单分支已改对但未声明、未锁死）
   - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-s2-4-1-gc-gate-static` 返工 R2(a)：按 SOP §4.3 补登为 `compat.ts` `typeSame` 同触点根本连带修复，新增 `E0345-N411.jn`～`N415.jn` 逐格锁死 `Vec<handle(own) N>` ↔ `Vec<handle N>`、`Vec<arena(mut) N>` ↔ `Vec<arena N>` 与 `fn(borrow(mut) N)` → `fn(borrow N)`；撤回对应分支均变红）
+  - → **已验收（根本，报告 2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md）**
 
 ### D317
 
@@ -1552,7 +1556,7 @@
 
 | 编号 | 来源 | 位置 | 做了什么 | 为什么是临时的 | 由谁替换 | 用例 | 状态 |
 | :-- | :-- | :-- | :-- | :-- | :-: | :-- | :-- |
-| **T15** | `T-20261128-s2-4-1-gc-gate-static`（交接单 §2.7 失败关闭） | `compiler/src/backend/js/gen.ts`（`collectGcNominalDecls` / `findRuntimeGcUsage`，代码标 `// TEMP(T15)`） | 放开 `gc` 静态门禁后，JS 后端生成期遇到运行期 `gc` 构造、类型标注或含 `gc` 字段的名义型声明（含 `dependencyInputs`）经既有 `Unsupported` 通道产出 `J.Unrunnable("gc 托管堆运行时未实现，随 S2.4-3 落地")`，同时豁免编译期 `TypeQueryExpr`（如 `sizeof<gc fn()>`） | `S2.4-1` 仅落地 `gc` 静态定型与静态规则，托管堆 `jrt` 运行时与 `KA/KB` 守卫分属 `S2.4-3` / `S2.5`，中间态须阻止 `gc` 程序静默按普通对象执行 | `S2.4-3` 落地 `gc` 托管堆运行时与代码生成后移除 `// TEMP(T15)` 守卫并切换正例执行 | `compiler/tests/runtime/exec_tests.ts`（`S2.4-1 TEMP(T15)` 锁死用例，断言 `new gc` 与含 `gc` 名义型均返回 `unrunnable` 且 `sizeof<gc fn>` 正常通过） | 在用（2026-11-28 `T-20261128-s2-4-1-gc-gate-static` 已落地于 `compiler/src/backend/js/gen.ts`，自检通过待独立验收；计划随 `S2.4-3` 退役） |
+| **T15** | `T-20261128-s2-4-1-gc-gate-static`（交接单 §2.7 失败关闭） | `compiler/src/backend/js/gen.ts`（`collectGcNominalDecls` / `findRuntimeGcUsage`，代码标 `// TEMP(T15)`） | 放开 `gc` 静态门禁后，JS 后端生成期遇到运行期 `gc` 构造、类型标注或含 `gc` 字段的名义型声明（含 `dependencyInputs`）经既有 `Unsupported` 通道产出 `J.Unrunnable("gc 托管堆运行时未实现，随 S2.4-3 落地")`，同时豁免编译期 `TypeQueryExpr`（如 `sizeof<gc fn()>`） | `S2.4-1` 仅落地 `gc` 静态定型与静态规则，托管堆 `jrt` 运行时与 `KA/KB` 守卫分属 `S2.4-3` / `S2.5`，中间态须阻止 `gc` 程序静默按普通对象执行 | `S2.4-3` 落地 `gc` 托管堆运行时与代码生成后移除 `// TEMP(T15)` 守卫并切换正例执行 | `compiler/tests/runtime/exec_tests.ts`（`S2.4-1 TEMP(T15)` 锁死用例，断言 `new gc` 与含 `gc` 名义型均返回 `unrunnable` 且 `sizeof<gc fn>` 正常通过） | 在用（2026-11-28 `T-20261128-s2-4-1-gc-gate-static` 已落地于 `compiler/src/backend/js/gen.ts`，自检通过待独立验收；计划随 `S2.4-3` 退役） → **已验收（临时措施，报告 2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md）** |
 | **T12** | `T-20261119-p31-2`（`31f9f3b6`） | `decl_check/bounds.ts` `satisfiesTrait` 中的 `TypeTuple` 分支（代码标 `// TEMP(T12)`） | 匿名元组 `(T1, ..., Tn)` 按分量递归判 `Eq`/`Ord`/`Hash`/`Default`/`Clone` | 匿名元组是可变参数构造器，当前 `scalars.jni` 尚无 `Tuple<...T>` 声明，暂无法走 `BASE_BUILTIN_INDEX.traitImpls` | `P-29` 将 `Tuple<...T>` 的 5 个 `impl` 块并入 `scalars.jni` 后删除本分支 | 既有元组 `Eq`/`Ord`/`Hash` 语料与 `T25` | 在用（2026-11-19 验收线核对属实：`bounds.ts` 标 `TEMP(T12)`；随 `P-29` 退役） → 2026-11-23 用户裁定：转为正式规则（元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone`，写进 next/01 §1.2），随 P-29 第一步去掉 `TEMP(T12)` 标记并退役本条（P-29 附录 E 第 3 项） → **已转正退役（本单，`T-20261126-p29-tuple-step1`；按分量归纳写入 `next/01 §1.2`，已删 `bounds.ts` `// TEMP(T12)` 标记与 8 元上限，补 `E0515-P41`，待独立验收）** → **已验收（转正退役，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）** |
 | **T14** | `T-20261125-s2-3-2a-arena-jrt-runtime`（第 0 步返工预登记，决策 Q1 A5(ii)） | `compiler/runtime/arena_rt.ts` `arenaNew` 的 `cap < 0` 分支（代码标 `// TEMP(T14)`） | `BumpArena.new(cap: isize)` 传入 `cap < 0` 时先按失败关闭抛 `Fault("OUT_OF_MEMORY")`，不静默吞负值 | 对应规范缺口 [`G-37`](./spec_gap_ledger.md)（`next/04 §3.4` 与 `arena.jni` 未定义负 `cap` 处置），用户尚未裁定，验收线与实施方均不得代为定规 | 用户裁定 `G-37` 后按拍板结果（定故障码 / 钳位 / 改签名为 `usize`）同步规范与 `arena_rt.ts`，并删除 `// TEMP(T14)` | 仅 `jrt_tests.ts` 内部临时失败关闭自检（**不写任何把负 `cap` 行为锁死为规范的语料**） | 预登记（2026-11-25 `S2.3-2a` 第 0 步返工，决策 Q1 批准按失败关闭临时措施落地；随 `G-37` 裁定退役） → 在用（2026-11-25 `T-20261125-s2-3-2a-arena-jrt-runtime` 已落地于 `compiler/runtime/arena_rt.ts:324`，仅 `jrt_tests.ts` 内部自检覆盖，未写规范语料，自检通过待独立验收） → **已验收（临时措施，报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）** → 2026-11-26 `G-37` 已拍板（负 `cap` 报统一故障 `BAD_LENGTH`），随 `T-20261126-builtin-size-index-faults` 退役 → **已退役（本单，`T-20261126-builtin-size-index-faults`；已删 `arena_rt.ts` `// TEMP(T14)`，统一经 `checkBuiltinPreconditions` 报 `BAD_LENGTH`，待独立验收）** → **已验收（退役，报告 2026-11-26_builtin_size_index_faults_acceptance_rework.md）** |
 
