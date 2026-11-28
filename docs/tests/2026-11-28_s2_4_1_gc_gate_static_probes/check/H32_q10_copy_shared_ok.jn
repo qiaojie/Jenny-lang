@@ -1,0 +1,5 @@
+// expect: -  [copy s] String（SharedValue）、[copy g] gc、[own v] Vec 合法
+struct Node { x: i64 }
+fn ok(s: String, g: gc Node, own v: Vec<i64>) {
+  val f: gc fn() -> i64 = new gc fn[copy s, copy g, own v]() -> i64 => s.len() + g.x + v.len()
+}

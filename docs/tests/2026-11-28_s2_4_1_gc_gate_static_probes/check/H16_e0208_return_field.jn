@@ -1,0 +1,4 @@
+// expect: E0208  return 经 gc 字段的 UniqueMove 值（隐式按值读出）
+struct Unique { p: heap i64 }
+struct Node { u: Unique }
+fn bad(g: gc Node) -> Unique { return g.u }

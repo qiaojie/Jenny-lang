@@ -211,3 +211,14 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 - **说明：** 确认两处 E0211 符合规范
 - **拍板人与时间：** human，2026-11-28 17:08:40 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md`
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与对象：** `claude-acceptance`，2026-11-28；`1b202661`（已合入 `origin/develop` `324684f8`），报告 [`2026-11-28_s2_4_1_gc_gate_static_acceptance.md`](../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md)
+- **`gc` 主体合格：** 主控 `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `420293001` 健全性缺陷 0 / 0；验收线五维留出探针 `check` / `pkg` 66/66、运行期 5/5 全部符合（基线 49/66 不符），另做 6 刀撤回变异全杀；`T15` 失败关闭经间接调用、trait 默认方法、闭包包裹、依赖包四条绕路实测都挡住。
+- **退回原因：** 三处超出 `gc` 范围的非 `gc` 行为改动未在日志声明、撤回后没有测试变红——`return *p` 在 `heap` 上的读出口径（顺带修掉基线 `[UAF]`，新登记 `D315`）、`typeSame` 区分 `handle(own)` / `borrow(mut)` / `arena(mut)`（新登记 `D316`）、Q11 对 `arena` 头的 `E0515`。改动方向都符合规范，**返工只需补语料锁死与日志声明，不需要改实现**。
+- **必改清单：** 见报告 §8（R1～R4）。
+- **另登记：** `D317`（`(*p).m(...)` 同名提示只覆盖实参不符，`arena` 基线既有），不阻塞本单。

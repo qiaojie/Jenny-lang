@@ -1,0 +1,4 @@
+// expect: E0225  [copy v] v: Vec<i64>（UniqueMove）
+fn bad(v: Vec<i64>) {
+  val f: gc fn() -> i64 = new gc fn[copy v]() -> i64 => v.len()
+}

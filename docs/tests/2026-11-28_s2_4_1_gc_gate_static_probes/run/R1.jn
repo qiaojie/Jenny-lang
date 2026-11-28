@@ -1,0 +1,8 @@
+struct Node { x: i64 }
+fn helper() -> i64 {
+  val g: gc Node = new gc Node { x: 41 }
+  g.x += 1
+  return g.x
+}
+fn entry() -> i64 { return helper() }
+fn size_ok() -> usize { return sizeof<gc fn(i64) -> i64>() }

@@ -1,0 +1,5 @@
+// expect: E0205  new gc fn[mut x] 是借用捕获
+fn bad() {
+  var n: i64 = 0
+  val f: gc fn() -> i64 = new gc fn[mut n]() -> i64 => n
+}

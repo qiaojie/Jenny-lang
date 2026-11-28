@@ -1,0 +1,8 @@
+// expect: E0215  维⑥：普通结构体字段里装 gc，路径中段跨 gc 边 o.g.btn
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+struct Outer { g: gc Holder }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(o: Outer) -> i64 { return use_dyn(o.g.btn) }

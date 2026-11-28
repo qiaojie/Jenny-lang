@@ -1,0 +1,5 @@
+module case
+import lib.a
+pub fn entry() -> i64 {
+  return a.read(a.make())
+}

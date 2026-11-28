@@ -1,0 +1,9 @@
+// expect: -  gc 判等 / Hash 约束 / weak 判空 / gc dyn 判等
+trait Show { fn show(self) -> i64 }
+struct Node { x: i64 }
+fn need_hash<T: Eq + Hash>(a: T) {}
+fn ok(a: gc Node, b: gc Node, w: gc(weak) Node, d1: gc dyn Show, d2: gc dyn Show) -> bool {
+  need_hash(a)
+  need_hash(d1)
+  return a == b && w != null && d1 == d2
+}

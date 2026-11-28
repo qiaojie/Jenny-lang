@@ -1,0 +1,11 @@
+module lib.a
+pub trait Widget { fn id(self) -> i64 }
+pub struct Btn { pub x: i64 }
+impl Widget for Btn { fn id(self) -> i64 { return self.x } }
+pub struct Holder { pub btn: Btn }
+pub struct Node { pub x: i64 }
+impl Node { pub fn weak(self) -> i64 { return self.x } }
+pub struct Pair { pub u: heap i64 }
+pub struct Doc { pub name: String }
+pub fn view(d: Doc) -> str { return d.name.as_str() }
+pub fn size(d: Doc) -> i64 { return d.name.len() }

@@ -1,0 +1,6 @@
+// expect: E0215  检查点①：经 gc 的 Vec 区间切片
+struct Doc { xs: Vec<i64> }
+fn bad(g: gc Doc) -> i64 {
+  val v: []i64 = g.xs[0..1]
+  return v.len()
+}

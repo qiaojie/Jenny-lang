@@ -1,0 +1,3 @@
+// expect: -  D315 锁死候选（本单分支已修，基线误拒 E0211）：core/02 §2.3.1 第 4 条 return *p，TrivialCopy 按位复制、SharedValue retain
+fn a(p: heap i64) -> i64 { return *p }
+fn b(p: heap String) -> String { return *p }

@@ -1,0 +1,8 @@
+// D315 基线证据：merge-base 上 check 放行、jrt 报 [UAF]；本单分支 check 报 E0211 拒绝执行
+struct U { p: heap i64 }
+fn d(own p: heap U) -> U { return *p }
+fn entry() -> i64 {
+  val b: heap U = new heap U { p: new heap 5 }
+  val u: U = d(own b)
+  return *u.p
+}

@@ -1,0 +1,4 @@
+// expect: E0339  gc(weak) 不脱壳：内层有方法也报 E0339（D297）
+struct Node { x: i64 }
+impl Node { fn get(self) -> i64 { return self.x } }
+fn bad(w: gc(weak) Node) -> i64 { return w.get() }

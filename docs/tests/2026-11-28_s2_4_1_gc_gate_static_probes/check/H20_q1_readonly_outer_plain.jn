@@ -1,0 +1,4 @@
+// expect: E0106  Q1 对照：只读外层结构体的普通字段写仍报 E0106（gc 豁免不外溢）
+struct Node { x: i64 }
+struct Outer { g: gc Node, n: i64 }
+fn bad(o: Outer) { o.n = 1 }

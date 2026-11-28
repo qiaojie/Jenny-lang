@@ -1,0 +1,13 @@
+struct Node { x: i64 }
+struct S { n: i64 }
+trait Mk {
+  fn mk(self) -> i64 {
+    val g: gc Node = new gc Node { x: 41 }
+    return g.x + 1
+  }
+}
+impl Mk for S {}
+fn entry() -> i64 {
+  val s: S = S { n: 0 }
+  return s.mk()
+}

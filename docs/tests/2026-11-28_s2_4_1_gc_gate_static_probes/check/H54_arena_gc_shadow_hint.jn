@@ -1,0 +1,4 @@
+// expect: E0345  D317 现象（基线 arena 同样）：同名冲突经返回值类型不符报 E0345 时不附 (*p).m(...) 提示（只在实参不符时附）
+struct Node { x: i64 }
+impl Node { fn weak(self) -> i64 { return self.x } }
+fn bad(g: gc Node) { val i: i64 = g.weak() }

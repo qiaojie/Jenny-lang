@@ -1,0 +1,8 @@
+// expect: E0215  维⑥：调用返回的 gc 临时值取字段擦除
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+fn get(g: gc Holder) -> gc Holder { return g }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(g: gc Holder) -> i64 { return use_dyn(get(g).btn) }

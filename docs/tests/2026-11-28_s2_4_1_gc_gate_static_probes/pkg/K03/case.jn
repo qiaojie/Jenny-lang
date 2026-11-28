@@ -1,0 +1,5 @@
+// expect: E0213  维③：模块限定 gc a.Btn 字段 + drop
+module case
+import lib.a
+struct H { f: gc a.Btn }
+impl H { fn drop(own self) {} }

@@ -1,0 +1,4 @@
+// expect: E0106  Q1：bar(mut g) 对只读 gc 绑定仍报 E0106
+struct Node { x: i64 }
+fn bar(mut g: gc Node) {}
+fn bad(g: gc Node) { bar(mut g) }

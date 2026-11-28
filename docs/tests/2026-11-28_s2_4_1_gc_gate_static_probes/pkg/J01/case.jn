@@ -1,0 +1,6 @@
+// expect: E0106  维⑤：.jni 声明只读 gc 形参；.jn 写字段合法、重指向报 E0106（仅 1 处）
+module case
+pub fn set(g: gc Node, g2: gc Node) {
+  g.x = 1
+  g = g2
+}

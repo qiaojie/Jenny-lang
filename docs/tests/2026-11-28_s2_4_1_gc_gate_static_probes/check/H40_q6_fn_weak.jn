@@ -1,0 +1,2 @@
+// expect: E0515  gc fn .weak()（G-44）
+fn bad(f: gc fn() -> i64) { val w = f.weak() }

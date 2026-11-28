@@ -1,0 +1,5 @@
+module lib.a
+pub struct Node { pub x: i64 }
+pub struct Box2 { pub g: gc Node }
+pub fn make() -> Box2 { return Box2 { g: new gc Node { x: 3 } } }
+pub fn read(b: Box2) -> i64 { return b.g.x }

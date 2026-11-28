@@ -1,0 +1,3 @@
+// expect: E0211  经 gc dyn 调 own self
+trait Eat { fn eat(own self) }
+fn bad(d: gc dyn Eat) { d.eat() }

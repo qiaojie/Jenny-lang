@@ -1,0 +1,4 @@
+// expect: E0345  维④同名：内层 a.Node 有方法 weak(self)->i64，g.weak() 命中内建闭集返回 gc(weak)，赋 i64 报 E0345 并附 (*g) 提示
+module case
+import lib.a
+fn bad(g: gc a.Node) { val i: i64 = g.weak() }

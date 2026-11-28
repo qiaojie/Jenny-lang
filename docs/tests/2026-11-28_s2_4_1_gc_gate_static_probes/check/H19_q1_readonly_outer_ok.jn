@@ -1,0 +1,7 @@
+// expect: -  Q1：只读外层结构体穿过 gc 写对象字段合法
+struct Node { x: i64 }
+struct Outer { g: gc Node }
+fn ok(o: Outer, xs: Vec<gc Node>) {
+  o.g.x = 1
+  xs[0].x = 2
+}

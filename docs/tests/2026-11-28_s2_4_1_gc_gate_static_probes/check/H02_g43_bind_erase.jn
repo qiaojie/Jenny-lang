@@ -1,0 +1,9 @@
+// expect: E0215  维①：绑定位（非实参位）擦除 g.btn 为栈 dyn
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+fn bad(g: gc Holder) -> i64 {
+  val d: dyn Show = g.btn
+  return d.show()
+}

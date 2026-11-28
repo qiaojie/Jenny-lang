@@ -1,0 +1,7 @@
+// expect: E0339 E0515  维③：gc a.Holder 未知方法 E0339；gc dyn a.Widget .weak() E0515
+module case
+import lib.a
+fn bad(g: gc a.Holder, d: gc dyn a.Widget) {
+  g.nope()
+  val w: gc(weak) a.Holder = d.weak()
+}

@@ -1,0 +1,10 @@
+// expect: E0215  维⑥：栈闭包体内经 copy 捕获的 gc 取字段擦除
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(g: gc Holder) -> i64 {
+  val f = fn[copy g]() -> i64 => use_dyn(g.btn)
+  return f()
+}

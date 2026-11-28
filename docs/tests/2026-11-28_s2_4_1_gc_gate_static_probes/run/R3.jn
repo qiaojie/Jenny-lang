@@ -1,0 +1,13 @@
+struct Node { x: i64 }
+struct S { n: i64 }
+impl S {
+  fn mk(self) -> i64 {
+    val f: gc fn() -> i64 = new gc fn() -> i64 => 5
+    return f()
+  }
+}
+fn entry() -> i64 {
+  val s: S = S { n: 0 }
+  val c = fn[s]() -> i64 => s.mk()
+  return c()
+}

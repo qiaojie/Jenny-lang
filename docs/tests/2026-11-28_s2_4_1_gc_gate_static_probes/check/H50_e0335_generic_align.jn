@@ -1,0 +1,5 @@
+// expect: E0335  裁定 A：泛型实例化后 gc / handle 载 TreeOnly 同报（2 处）
+struct Node { x: i64 }
+struct Cache { b: borrow Node }
+struct W<T> { g: gc T, h: handle T }
+fn bad(w: W<Cache>) {}
