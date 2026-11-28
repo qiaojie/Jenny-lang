@@ -15,9 +15,12 @@
 //      拦截 sorry（含 admit）、axiom 声明、native_decide（含 decide +native）；注释或字符串未闭合判失败
 //   X2 lake build（lean/all）：退出码 0 且输出无 "warning:"；X2 失败时 X3–X5 记 fail（前置 X2 未通过，未执行）
 //   X3 lake exe jenny_proto（lean/all）：退出码 0 且含 "PROBES PASSED"
-//   X4 定理公理审计（lean/all）：formal/JennyCore 下全部非 private theorem 与 formal/tools/audit_axioms.lean 一一对应
-//      （漏登、重复、登记非定理名都失败），再跑 lake env lean tools/audit_axioms.lean，公理按白名单
-//      {propext, Classical.choice, Quot.sound} 判定（Lean 4.35 下 native_decide 产生 <decl>._native.native_decide.ax_*，黑名单查不到）
+//   X4 定理公理审计（lean/all）：由 Lean 环境本身列举（lake env lean tools/env_audit.lean，返工 1 起不再用正则猜声明）——
+//      ① JennyCore.* 中源码声明的全部公开定理（thmInfo、非 private、非内部名、非结构投影、有声明位置）与
+//         formal/tools/audit_axioms.lean 一一对应（漏登、重复、登记非定理名都失败），formal/JennyCore 下每个 .lean 都须被导入；
+//      ② JennyCore.* 中出现任何公理常量（含 run_cmd / addDecl 注入）即失败；全部常量（含 private、未登记）的公理闭包
+//         与 audit_axioms.lean 的 #print axioms 输出都按白名单 {propext, Classical.choice, Quot.sound} 判定
+//         （Lean 4.35 下 native_decide 产生 <decl>._native.native_decide.ax_*，黑名单查不到）
 //   X5 Lean 派生向量零漂移（lean/all）：LEAN_VECTOR_EXPORTS 逐项导出并与 formal/vectors/<vector> 逐字节比对；
 //      formal/vectors 下未登记来源的文件判失败
 //   X6 TLA+ 穷举与撤回变异杀伤（tla/all；formal/tla/*.tla 不存在时 SKIP，且不探测后端）：按 formal/tla/mutations.json（v1）
@@ -62,7 +65,7 @@ export const CHECK_NAMES: Readonly<Record<FormalCheckId, string>> = {
   X1: "Lean 静态洁净度（sorry / axiom 声明 / native_decide）",
   X2: "Lean 全量构建（lake build）",
   X3: "Lean 可执行探针（lake exe jenny_proto）",
-  X4: "定理公理审计（formal/tools/audit_axioms.lean）",
+  X4: "定理公理审计（Lean 环境列举 + formal/tools/audit_axioms.lean）",
   X5: "Lean 派生向量零漂移（formal/vectors）",
   X6: "TLA+ 穷举与撤回变异杀伤（formal/tla）",
 };
@@ -125,6 +128,7 @@ const FORMAL = "formal";
 const TLA_REL = "formal/tla";
 const VECTORS_REL = "formal/vectors";
 const AUDIT_REL = "formal/tools/audit_axioms.lean";
+const ENV_AUDIT_REL = "formal/tools/env_audit.lean";
 const MANIFEST_REL = "formal/tla/mutations.json";
 const LAKE_TIMEOUT_MS = 60 * 60 * 1000;
 const EXPORT_TIMEOUT_MS = 10 * 60 * 1000;
@@ -374,7 +378,7 @@ export function stripLeanComments(src: string): { text: string; error?: string }
   return r.error === undefined ? { text: r.text } : { text: r.text, error: r.error };
 }
 
-const SORRY_RE = /(?<![\p{L}\p{N}_'!?.])(sorry|admit)(?![\p{L}\p{N}_'!?])/u;
+const SORRY_RE = /(?<![\p{L}\p{N}_'!?.])(sorryAx|sorry|admit)(?![\p{L}\p{N}_'!?])/u;
 const AXIOM_DECL_RE = /^\s*(?:@\[[^\]]*\]\s*)*(?:(?:private|protected|noncomputable|unsafe|partial|public|nonrec)\s+)*axiom(?=\s|$)/u;
 const NATIVE_RE = /(?<![\p{L}\p{N}_'!?.])native_decide(?![\p{L}\p{N}_'!?])|(?<![\p{L}\p{N}_'!?.])decide\s*\+\s*native(?![\p{L}\p{N}_'!?])/u;
 
@@ -387,7 +391,7 @@ export function scanLeanStatic(relPath: string, src: string): string[] {
     const ln = lines[k]!;
     const at = relPath + ":" + (k + 1) + "  ";
     const sm = SORRY_RE.exec(ln);
-    if (sm !== null) hits.push(at + (sm[1] === "admit" ? "sorry（admit）" : "sorry"));
+    if (sm !== null) hits.push(at + (sm[1] === "admit" ? "sorry（admit）" : sm[1] === "sorryAx" ? "sorry（sorryAx）" : "sorry"));
     if (AXIOM_DECL_RE.test(ln)) hits.push(at + "axiom 声明");
     if (NATIVE_RE.test(ln)) hits.push(at + "native_decide");
   }
@@ -413,7 +417,11 @@ const CMD_RE = new RegExp(
   "gmu",
 );
 
-/** 列出全部非 private theorem 的全名（命名空间栈：namespace / section / mutual / end；支持 @[..]、_root_、带点的名字） */
+/**
+ * 源码粗扫：列出非 private theorem 的全名（命名空间栈：namespace / section / mutual / end；支持 @[..]、_root_、带点的名字）。
+ * 仅作诊断辅助，X4 门禁不以它为准：正则认不出 `open … in theorem` 等 `<命令> in <声明>` 组合与宏生成的声明
+ * （验收 2026-11-28 §3.1）。X4 用 formal/tools/env_audit.lean 由 Lean 环境列举，见 parseEnvAudit / checkEnvAudit。
+ */
 export function listPublicTheorems(src: string): string[] {
   const text = stripImpl(src).text;
   const stack: { kind: "ns" | "section" | "mutual"; parts: string[] }[] = [];
@@ -461,6 +469,68 @@ export function checkAuditCompleteness(publicTheorems: readonly string[], reg: {
 }
 
 const unquoteName = (s: string): string => s.replace(/[«»]/g, "");
+
+/** formal/tools/env_audit.lean 的输出（JENNY_X4 MOD / THM / AXIOM / DEP / END 行），见该文件卷首 */
+export interface EnvAudit {
+  modules: string[];
+  theorems: string[];
+  axioms: { name: string; module: string }[];
+  deps: { name: string; axioms: string[] }[];
+  end: { total: number; thms: number } | null;
+  errors: string[];
+}
+
+export function parseEnvAudit(out: string): EnvAudit {
+  const a: EnvAudit = { modules: [], theorems: [], axioms: [], deps: [], end: null, errors: [] };
+  for (const raw of out.split("\n")) {
+    const ln = raw.replace(/\r$/, "");
+    if (/(^|[\s:])error:/.test(ln)) { a.errors.push(ln.trim()); continue; }
+    let m = /^JENNY_X4 MOD (\S+)$/.exec(ln);
+    if (m !== null) { a.modules.push(unquoteName(m[1]!)); continue; }
+    m = /^JENNY_X4 THM (.+)$/.exec(ln);
+    if (m !== null) { a.theorems.push(unquoteName(m[1]!)); continue; }
+    m = /^JENNY_X4 AXIOM ([^\t]+)\t(.*)$/.exec(ln);
+    if (m !== null) { a.axioms.push({ name: unquoteName(m[1]!), module: unquoteName(m[2]!) }); continue; }
+    m = /^JENNY_X4 DEP ([^\t]+)\t(.*)$/.exec(ln);
+    if (m !== null) { a.deps.push({ name: unquoteName(m[1]!), axioms: m[2]!.split(",").map((x) => unquoteName(x.trim())).filter((x) => x !== "") }); continue; }
+    m = /^JENNY_X4 END total=(\d+) thms=(\d+)$/.exec(ln);
+    if (m !== null) a.end = { total: Number(m[1]), thms: Number(m[2]) };
+  }
+  return a;
+}
+
+/** X4③：Lean 环境全量审计——无公理常量、全部常量公理闭包在白名单内、输出完整；返回错误行，空数组 = 通过 */
+export function checkEnvAudit(a: EnvAudit): string[] {
+  const errs: string[] = [];
+  for (const e of a.errors) errs.push("lean 报错（" + ENV_AUDIT_REL + "）：" + e);
+  if (a.end === null) errs.push(ENV_AUDIT_REL + " 输出缺 JENNY_X4 END 行（脚本未跑完或输出被截断），不能证明全量审计已完成");
+  else {
+    if (a.end.total === 0) errs.push("Lean 环境里 JennyCore.* 常量 0 个（导入失败或模块前缀不符）");
+    if (a.end.thms !== a.theorems.length) errs.push("JENNY_X4 THM 行数 " + a.theorems.length + " 与 END thms=" + a.end.thms + " 不符（输出不完整）");
+  }
+  for (const x of a.axioms) {
+    errs.push("公理常量 " + x.name + "（模块 " + x.module + "）：JennyCore.* 内严禁任何公理（含 axiom 声明、run_cmd / addDecl 等元编程注入、native_decide 生成的 *._native.native_decide.ax_*）");
+  }
+  const allowed = new Set(ALLOWED_AXIOMS);
+  for (const d of a.deps) {
+    for (const ax of d.axioms) {
+      if (allowed.has(ax) || ax === d.name) continue;
+      errs.push(d.name + " 依赖白名单外公理 " + ax + "（只允许 " + ALLOWED_AXIOMS.join(", ") + "；检查对象是 JennyCore.* 全部常量，含 private 与未登记者）");
+    }
+  }
+  return errs;
+}
+
+/** X4①补充：formal/JennyCore.lean 与 formal/JennyCore/**.lean 必须都是已导入的 JennyCore.* 模块（未导入的文件不在构建与审计范围内） */
+export function checkModuleCoverage(relLeanFiles: readonly string[], modules: readonly string[]): string[] {
+  const have = new Set(modules);
+  const errs: string[] = [];
+  for (const f of relLeanFiles) {
+    const mod = f.replace(/^formal\//, "").replace(/\.lean$/, "").split("/").join(".");
+    if (!have.has(mod)) errs.push(f + "：模块 " + mod + " 未被 formal/JennyCore.lean 导入（不在 lake build 与 X4 审计范围内），请在 JennyCore.lean 里 import 或移出 formal/JennyCore/");
+  }
+  return errs;
+}
 
 /** X4②：解析 lake env lean tools/audit_axioms.lean 的输出，按白名单判定；返回错误行，空数组 = 通过 */
 export function checkAxiomAudit(leanOutput: string, registered: readonly string[]): string[] {
@@ -740,20 +810,32 @@ async function runX3(c: LakeCtx): Promise<ItemResult> {
 async function runX4(root: string, c: LakeCtx): Promise<ItemResult> {
   const lines: string[] = [];
   let bad = false;
-  const coreFiles = walk(join(root, FORMAL, "JennyCore"), (r) => r.endsWith(".lean"), skipDotAndBuild);
-  const thms: string[] = [];
-  for (const f of coreFiles) thms.push(...listPublicTheorems(readFileSync(join(root, FORMAL, "JennyCore", f), "utf8")));
   const auditAbs = join(root, AUDIT_REL);
   if (!existsSync(auditAbs)) return { status: "fail", lines: [AUDIT_REL + " 不存在"] };
+  if (!existsSync(join(root, ENV_AUDIT_REL))) return { status: "fail", lines: [ENV_AUDIT_REL + " 不存在（X4 由它从 Lean 环境列举公开定理与公理常量）"] };
   const reg = parseAuditRegistry(readFileSync(auditAbs, "utf8"));
-  const comp = checkAuditCompleteness(thms, reg);
-  if (comp.length > 0) { bad = true; lines.push("登记完备性：" + comp.length + " 处问题", ...capList(comp)); }
+  // ③ Lean 环境全量列举：定理集合以环境为准（源码正则认不出 `<命令> in theorem` 与宏生成的声明）
+  const er = await runProc(c.lake, ["env", "lean", "tools/env_audit.lean"], { cwd: c.cwd, env: c.env, timeoutMs: LAKE_TIMEOUT_MS });
+  if (procBad(er)) { bad = true; lines.push(...procFail("lake env lean tools/env_audit.lean", er, LAKE_TIMEOUT_MS)); }
+  const ea = parseEnvAudit(er.all);
+  const envErrs = checkEnvAudit(ea);
+  if (envErrs.length > 0) { bad = true; lines.push("Lean 环境全量审计：" + envErrs.length + " 处问题", ...capList(envErrs)); }
+  if (ea.end !== null) {
+    const coreFiles = walk(join(root, FORMAL, "JennyCore"), (r) => r.endsWith(".lean"), skipDotAndBuild).map((f) => FORMAL + "/JennyCore/" + f);
+    if (existsSync(join(root, FORMAL, "JennyCore.lean"))) coreFiles.unshift(FORMAL + "/JennyCore.lean");
+    const cov = checkModuleCoverage(coreFiles, ea.modules);
+    const comp = checkAuditCompleteness(ea.theorems, reg);
+    if (cov.length + comp.length > 0) { bad = true; lines.push("登记完备性：" + (cov.length + comp.length) + " 处问题", ...capList([...cov, ...comp])); }
+  } else {
+    lines.push("登记完备性：未核对（" + ENV_AUDIT_REL + " 未完整输出，无法得到公开定理全集）");
+  }
+  // ④ 登记表逐条 #print axioms 复核
   const r = await runProc(c.lake, ["env", "lean", "tools/audit_axioms.lean"], { cwd: c.cwd, env: c.env, timeoutMs: LAKE_TIMEOUT_MS });
   if (procBad(r)) { bad = true; lines.push(...procFail("lake env lean tools/audit_axioms.lean", r, LAKE_TIMEOUT_MS)); }
   const ax = checkAxiomAudit(r.all, reg.names);
-  if (ax.length > 0) { bad = true; lines.push("公理白名单：" + ax.length + " 处问题", ...capList(ax)); }
+  if (ax.length > 0) { bad = true; lines.push("公理白名单（#print axioms）：" + ax.length + " 处问题", ...capList(ax)); }
   if (!bad) {
-    lines.push("formal/JennyCore 公开定理 " + thms.length + " 条，审计登记 " + reg.names.length + " 条，一一对应；公理依赖均在白名单 {" + ALLOWED_AXIOMS.join(", ") + "} 内（" + secs(r.ms) + "）");
+    lines.push("Lean 环境列举 JennyCore.*：模块 " + ea.modules.length + " 个、常量 " + (ea.end?.total ?? 0) + " 个，源码公开定理 " + ea.theorems.length + " 条，审计登记 " + reg.names.length + " 条，一一对应；无公理常量，全部常量公理闭包与 #print axioms 复核均在白名单 {" + ALLOWED_AXIOMS.join(", ") + "} 内（" + secs(er.ms + r.ms) + "）");
   }
   return { status: bad ? "fail" : "pass", lines };
 }

@@ -5,13 +5,13 @@
 // 夹具全部在 os.tmpdir() 里现场生成；不往仓库里放 .tla / .lean 夹具。
 // 覆盖（T-20261127-formal-a2-pipeline-gates 日志 §0.8）：
 //   T-F1 X1 剥注释静态扫描          T-F2 TLC 双后端与 lake 探测优先级（纯函数 + 假 ProbeEnv）
-//   T-F3 X4 定理登记完备与公理白名单  T-F4 X6 TLC 夹具（JVM 后端真跑；缺 java / jar 时醒目 SKIP）
+//   T-F3 X4 定理登记完备与公理白名单（返工 1：Lean 环境列举 env_audit.lean，封闭 `<命令> in theorem` 漏登与注入公理）  T-F4 X6 TLC 夹具（JVM 后端真跑；缺 java / jar 时醒目 SKIP）
 //   T-F5 命令行（模式路由、缺工具失败关闭、--json 字段、sync、假 lake 走通 X2–X5）
 // 本机有 lake 且 worktree 已构建时，另真跑一次 native_decide 公理名与 check --mode lean。
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
@@ -20,9 +20,11 @@ import {
   MODE_CHECKS,
   checkAuditCompleteness,
   checkAxiomAudit,
+  checkEnvAudit,
   detectLake,
   detectTlcBackend,
   listPublicTheorems,
+  parseEnvAudit,
   parseAuditRegistry,
   parseTlaManifest,
   realProbeEnv,
@@ -186,6 +188,7 @@ async function main(): Promise<void> {
       "theorem m : True := by admit", // 6
       "noncomputable axiom bad3 : Nat", // 7
       "theorem d : 2 = 2 := by decide +native", // 8
+      "theorem p : False := sorryAx False", // 9
     ].join("\n");
     const dh = scanLeanStatic("formal/B.lean", dirty);
     expect("X1：代码里的 sorry 报行号", dh.some((h) => h.startsWith("formal/B.lean:2") && h.includes("sorry")), JSON.stringify(dh));
@@ -195,6 +198,7 @@ async function main(): Promise<void> {
     expect("X1：native_decide 与 decide +native 报行号",
       dh.some((h) => h.startsWith("formal/B.lean:5 ") && h.includes("native_decide")) && dh.some((h) => h.startsWith("formal/B.lean:8 ") && h.includes("native_decide")), JSON.stringify(dh));
     expect("X1：admit（sorry 同义战术）报行号", dh.some((h) => h.startsWith("formal/B.lean:6 ") && h.includes("sorry")), JSON.stringify(dh));
+    expect("X1：直接引用 sorryAx 报行号（验收 3.2，钩子层快速拦截）", dh.some((h) => h.startsWith("formal/B.lean:9 ") && h.includes("sorryAx")), JSON.stringify(dh));
     expect("X1：命中行格式 <rel>:<行>  <类别>", dh.every((h) => /^formal\/B\.lean:\d+  \S/.test(h)), JSON.stringify(dh));
     const unclosed = scanLeanStatic("formal/C.lean", "theorem a : True := trivial\n/- 未闭合\nsorry\n");
     expect("X1：块注释未闭合判失败（无法判定）", unclosed.length === 1 && unclosed[0]!.startsWith("formal/C.lean:2") && unclosed[0]!.includes("注释未闭合"), JSON.stringify(unclosed));
@@ -319,6 +323,34 @@ async function main(): Promise<void> {
     expect("checkAxiomAudit：登记项在输出里缺行判失败", miss.some((x) => x.includes("c") && x.includes("缺")), JSON.stringify(miss));
     const errOut = checkAxiomAudit("tools/audit_axioms.lean:3:15: error: unknown constant 'zz'\n'a.b' depends on axioms: [propext]\n", ["a.b"]);
     expect("checkAxiomAudit：输出含 error 判失败", errOut.some((x) => x.includes("error")), JSON.stringify(errOut));
+
+    // 返工 1（验收 3.1）：X4 以 Lean 环境列举为准（formal/tools/env_audit.lean 输出 JENNY_X4 THM / AXIOM / DEP / END 行）
+    const envOk = [
+      "JENNY_X4 THM A.t1",
+      "JENNY_X4 THM «A».t2",
+      "JENNY_X4 DEP A.t1\tpropext, Quot.sound",
+      "JENNY_X4 DEP _private.A.0.A.p\tClassical.choice",
+      "JENNY_X4 END total=7 thms=2",
+    ].join("\n") + "\n";
+    const pe = parseEnvAudit(envOk);
+    expect("parseEnvAudit：列出源码公开定理（«» 去引号）、公理常量、依赖与 END 计数",
+      JSON.stringify(pe.theorems) === '["A.t1","A.t2"]' && pe.axioms.length === 0 && pe.deps.length === 2 && pe.end !== null && pe.end.total === 7 && pe.end.thms === 2, JSON.stringify(pe));
+    expect("checkEnvAudit：白名单内、END 计数一致时通过", checkEnvAudit(pe).length === 0, JSON.stringify(checkEnvAudit(pe)));
+    const noEnd = checkEnvAudit(parseEnvAudit("JENNY_X4 THM A.t1\n"));
+    expect("checkEnvAudit：缺 END 行（脚本中途报错 / 输出被截断）判失败", noEnd.some((x) => x.includes("END")), JSON.stringify(noEnd));
+    const zero = checkEnvAudit(parseEnvAudit("JENNY_X4 END total=0 thms=0\n"));
+    expect("checkEnvAudit：JennyCore.* 常量 0 个（环境不对）判失败", zero.length > 0, JSON.stringify(zero));
+    const cnt = checkEnvAudit(parseEnvAudit("JENNY_X4 THM A.t1\nJENNY_X4 END total=3 thms=2\n"));
+    expect("checkEnvAudit：THM 行数与 END 计数不符判失败", cnt.some((x) => x.includes("thms")), JSON.stringify(cnt));
+    const axe = checkEnvAudit(parseEnvAudit("JENNY_X4 AXIOM JennyCore.Z.accJudgeAx\tJennyCore.Z\nJENNY_X4 THM JennyCore.Z.h\nJENNY_X4 DEP JennyCore.Z.h\tJennyCore.Z.accJudgeAx\nJENNY_X4 DEP JennyCore.Z.accJudgeAx\tJennyCore.Z.accJudgeAx\nJENNY_X4 END total=2 thms=1\n"));
+    expect("checkEnvAudit：JennyCore.* 中的公理常量（含元编程注入）判失败并点名模块",
+      axe.some((x) => x.includes("JennyCore.Z.accJudgeAx") && x.includes("公理常量") && x.includes("JennyCore.Z")), JSON.stringify(axe));
+    expect("checkEnvAudit：任一常量（不论是否登记、是否 private）依赖白名单外公理判失败并点名",
+      axe.some((x) => x.includes("JennyCore.Z.h") && x.includes("白名单外公理")), JSON.stringify(axe));
+    const nat = checkEnvAudit(parseEnvAudit("JENNY_X4 DEP _private.A.0.A.p\tpropext, A.p._native.native_decide.ax_1_1\nJENNY_X4 END total=1 thms=0\n"));
+    expect("checkEnvAudit：private 常量依赖 native_decide 公理也判失败", nat.some((x) => x.includes("_native")), JSON.stringify(nat));
+    const envErr = checkEnvAudit(parseEnvAudit("tools/env_audit.lean:9:2: error: unknown constant\nJENNY_X4 END total=1 thms=0\n"));
+    expect("checkEnvAudit：输出含 error 判失败", envErr.some((x) => x.includes("error")), JSON.stringify(envErr));
 
     const realLake = detectLake(realProbeEnv()).lake;
     const formalBuilt = existsSync(join(REPO, "formal", ".lake", "build"));
@@ -499,13 +531,15 @@ async function main(): Promise<void> {
       "#!/bin/sh\nkey=$(echo \"$*\" | tr ' /' '__')\necho \"$PWD $*\" >> \"$FAKE_LAKE/calls.log\"\ncat \"$FAKE_LAKE/$key.out\" 2>/dev/null\nif [ -f \"$FAKE_LAKE/$key.code\" ]; then exit $(cat \"$FAKE_LAKE/$key.code\"); fi\nexit 0\n");
     chmodSync(join(fakeBin, "lake"), 0o755);
     const VEC = '{"v":1}\n';
-    const setFake = (o: { build?: string; buildCode?: number; probes?: string; audit?: string; vec?: string; vecCode?: number }) => {
+    const ENV_OK = "JENNY_X4 MOD JennyCore.A\nJENNY_X4 THM A.t1\nJENNY_X4 THM A.t2\nJENNY_X4 DEP A.t1\tpropext\nJENNY_X4 END total=3 thms=2\n";
+    const setFake = (o: { build?: string; buildCode?: number; probes?: string; audit?: string; env?: string; vec?: string; vecCode?: number }) => {
       rmSync(fakeDir, { recursive: true, force: true });
       mkdirSync(fakeDir, { recursive: true });
       writeFileSync(join(fakeDir, "build.out"), o.build ?? "Build completed successfully (3 jobs).\n");
       writeFileSync(join(fakeDir, "build.code"), String(o.buildCode ?? 0));
       writeFileSync(join(fakeDir, "exe_jenny_proto.out"), o.probes ?? "F0 17/17 PROBES PASSED\n");
       writeFileSync(join(fakeDir, "env_lean_tools_audit_axioms.lean.out"), o.audit ?? "'A.t1' depends on axioms: [propext]\n'A.t2' does not depend on any axioms\n");
+      writeFileSync(join(fakeDir, "env_lean_tools_env_audit.lean.out"), o.env ?? ENV_OK);
       writeFileSync(join(fakeDir, "exe_jenny_proto_--dump-f1-vectors.out"), o.vec ?? VEC);
       writeFileSync(join(fakeDir, "exe_jenny_proto_--dump-f1-vectors.code"), String(o.vecCode ?? 0));
     };
@@ -513,6 +547,7 @@ async function main(): Promise<void> {
       const root = join(tmp, name);
       put(root, "formal/JennyCore/A.lean", "namespace A\ntheorem t1 : True := trivial\n@[simp] theorem t2 : True := trivial\nprivate theorem p : True := trivial\nend A\n");
       put(root, "formal/tools/audit_axioms.lean", o.audit ?? "import JennyCore\n#print axioms A.t1\n#print axioms A.t2\n");
+      put(root, "formal/tools/env_audit.lean", "import Lean\nimport JennyCore\n");
       put(root, "formal/vectors/f1_predicates.json", o.vec ?? VEC);
       if (o.extraVec) put(root, "formal/vectors/stray.json", "[]\n");
       return root;
@@ -528,8 +563,8 @@ async function main(): Promise<void> {
     expect("假 lake：X1–X5 全过，退出码 0，backends.lake 为假 lake 路径",
       lr.st === "X1:pass,X2:pass,X3:pass,X4:pass,X5:pass" && lr.r.exitCode === 0 && lr.r.backends.lake === join(fakeBin, "lake"), lr.txt);
     const calls = readFileSync(join(fakeDir, "calls.log"), "utf8");
-    expect("假 lake：X2–X5 都在 <root>/formal 下调用（build / exe jenny_proto / env lean tools/audit_axioms.lean / --dump-f1-vectors）",
-      calls.includes(join(tmp, "lean_ok", "formal") + " build") && calls.includes("exe jenny_proto --dump-f1-vectors") && calls.includes("env lean tools/audit_axioms.lean"), calls);
+    expect("假 lake：X2–X5 都在 <root>/formal 下调用（build / exe jenny_proto / env lean tools/audit_axioms.lean / env lean tools/env_audit.lean / --dump-f1-vectors）",
+      calls.includes(join(tmp, "lean_ok", "formal") + " build") && calls.includes("exe jenny_proto --dump-f1-vectors") && calls.includes("env lean tools/audit_axioms.lean") && calls.includes("env lean tools/env_audit.lean"), calls);
     setFake({ build: "warning: unused variable\nBuild completed successfully.\n" });
     lr = await runLean(leanRoot("lean_warn"));
     expect("X2：lake build 输出含 warning: → FAIL；X3–X5 记 fail（前置 X2 未通过，未执行）",
@@ -549,6 +584,31 @@ async function main(): Promise<void> {
     setFake({ audit: "'A.t1' depends on axioms: [sorryAx]\n'A.t2' does not depend on any axioms\n" });
     lr = await runLean(leanRoot("lean_sorryax"));
     expect("X4②（命令行路径）：sorryAx → FAIL", lr.r.checks[3]!.status === "fail" && lr.txt.includes("sorryAx"), lr.txt);
+    setFake({ env: "JENNY_X4 MOD JennyCore.A\nJENNY_X4 THM A.t1\nJENNY_X4 THM A.t2\nJENNY_X4 THM A.hidden_open\nJENNY_X4 END total=4 thms=3\n" });
+    lr = await runLean(leanRoot("lean_env_hidden"));
+    expect("X4①（命令行路径）：Lean 环境列出、源码正则看不到的定理（如 open … in theorem）未登记 → FAIL 并点名",
+      lr.st === "X1:pass,X2:pass,X3:pass,X4:fail,X5:pass" && lr.txt.includes("A.hidden_open") && lr.txt.includes("未登记"), lr.txt);
+    setFake({ env: "JENNY_X4 MOD JennyCore.A\nJENNY_X4 AXIOM A.ax\tA\nJENNY_X4 THM A.t1\nJENNY_X4 THM A.t2\nJENNY_X4 DEP A.t1\tA.ax\nJENNY_X4 END total=4 thms=2\n" });
+    lr = await runLean(leanRoot("lean_env_axiom"));
+    expect("X4③（命令行路径）：环境里有公理常量 / 登记定理之外的依赖白名单外公理 → FAIL",
+      lr.r.checks[3]!.status === "fail" && lr.txt.includes("A.ax") && lr.txt.includes("公理常量"), lr.txt);
+    setFake({ env: "JENNY_X4 MOD JennyCore.A\nJENNY_X4 THM A.t1\nJENNY_X4 THM A.t2\n" });
+    lr = await runLean(leanRoot("lean_env_trunc"));
+    expect("X4③（命令行路径）：env_audit 输出缺 END（截断 / 中途报错）→ FAIL", lr.r.checks[3]!.status === "fail" && lr.txt.includes("END"), lr.txt);
+    {
+      const root = leanRoot("lean_env_orphan");
+      put(root, "formal/JennyCore/Orphan.lean", "theorem orphan : True := trivial\n");
+      setFake({});
+      lr = await runLean(root);
+      expect("X4①（命令行路径）：formal/JennyCore 下未被导入的 .lean（不在构建与审计范围）→ FAIL 并点名", lr.r.checks[3]!.status === "fail" && lr.txt.includes("JennyCore.Orphan") && lr.txt.includes("未被"), lr.txt);
+    }
+    {
+      const root = leanRoot("lean_env_nofile");
+      rmSync(join(root, "formal/tools/env_audit.lean"));
+      setFake({});
+      lr = await runLean(root);
+      expect("X4③（命令行路径）：formal/tools/env_audit.lean 不存在 → FAIL", lr.r.checks[3]!.status === "fail" && lr.txt.includes("env_audit.lean"), lr.txt);
+    }
     setFake({ vec: '{"v":2}\n' });
     lr = await runLean(leanRoot("lean_vec"));
     expect("X5：导出与入库向量字节不一致 → FAIL，提示 sync", lr.st === "X1:pass,X2:pass,X3:pass,X4:pass,X5:fail" && lr.txt.includes("node tools/formal_check.ts sync"), lr.txt);
@@ -570,6 +630,67 @@ async function main(): Promise<void> {
     setFake({ vec: "garbage", vecCode: 1 });
     const sc2 = await runFormalSync({ root: syncRoot, probe: fakeProbeLake, log: () => {} });
     expect("sync：导出命令失败时不写文件，返回 1", sc2 === 1 && readFileSync(join(syncRoot, "formal/vectors/f1_predicates.json"), "utf8") === '{"v":3}\n');
+
+    // 返工 1（验收 3.1 / V8）：真实 Lean 端到端——`<命令> in theorem` 同行写法漏登、元编程注入自定义公理，X4 必须失败
+    if (realLake !== null && formalBuilt) {
+      const hidRoot = join(tmp, "hidden_e2e");
+      mkdirSync(hidRoot, { recursive: true });
+      cpSync(join(REPO, "formal"), join(hidRoot, "formal"), { recursive: true });
+      const realProbe = realProbeEnv();
+      const runReal = async () => {
+        const logs: string[] = [];
+        const r = await runFormalCheck({ root: hidRoot, mode: "lean", probe: realProbe, log: (s) => logs.push(s) });
+        const x4 = r.checks.find((x) => x.id === "X4");
+        return { r, txt: logs.join("\n"), x4txt: (x4?.lines ?? []).join("\n"), st: r.checks.map((x) => x.id + ":" + x.status).join() };
+      };
+      const inForms = [
+        "namespace JennyCore.ZzHidden",
+        "open Nat in theorem hid_open : True := trivial",
+        "section",
+        "variable {α : Type} [Inhabited α]",
+        "omit [Inhabited α] in theorem hid_omit (a : α) : a = a := rfl",
+        "end",
+        "section",
+        "variable (h : 1 = 1)",
+        "include h in theorem hid_include : 1 = 1 := h",
+        "end",
+        "variable (n : Nat) in theorem hid_variable : n = n := rfl",
+        "end JennyCore.ZzHidden",
+        "",
+      ].join("\n");
+      writeFileSync(join(hidRoot, "formal/JennyCore.lean"), readFileSync(join(REPO, "formal/JennyCore.lean"), "utf8") + "import JennyCore.ZzHidden\n");
+      writeFileSync(join(hidRoot, "formal/JennyCore/ZzHidden.lean"), inForms);
+      const hidNames = ["hid_open", "hid_omit", "hid_include", "hid_variable"].map((x) => "JennyCore.ZzHidden." + x);
+      let hr = await runReal();
+      expect("真实 Lean：open / omit / include / variable … in theorem 同行写法漏登 → X4 FAIL 并逐条点名未登记（X1–X3、X5 照常通过）",
+        hr.st === "X1:pass,X2:pass,X3:pass,X4:fail,X5:pass" && hr.r.exitCode === 1 && hidNames.every((n) => hr.x4txt.includes("定理 " + n + " 未登记")), hr.txt);
+      const auditPath = join(hidRoot, "formal/tools/audit_axioms.lean");
+      const auditOrig = readFileSync(auditPath, "utf8");
+      writeFileSync(auditPath, auditOrig + hidNames.map((n) => "#print axioms " + n + "\n").join(""));
+      hr = await runReal();
+      expect("真实 Lean：同一批 in 写法定理补登后 X1–X5 全过（列举不误报）", hr.st === "X1:pass,X2:pass,X3:pass,X4:pass,X5:pass" && hr.r.exitCode === 0, hr.txt);
+      writeFileSync(join(hidRoot, "formal/JennyCore/ZzHidden.lean"), [
+        "import Lean",
+        "namespace JennyCore.ZzHidden",
+        "open Lean Elab Command in",
+        "run_cmd liftCoreM <| addDecl (.axiomDecl { name := `JennyCore.ZzHidden.accJudgeAx, levelParams := [], type := mkConst ``False, isUnsafe := false })",
+        "open Nat in theorem acc_judge_hidden : False := accJudgeAx",
+        "end JennyCore.ZzHidden",
+        "",
+      ].join("\n") + inForms);
+      hr = await runReal();
+      expect("真实 Lean（验收 V8 复现）：run_cmd addDecl 注入公理 + open Nat in theorem acc_judge_hidden : False 不登记 → X4 FAIL（未登记、公理常量、白名单外依赖三处都点名），退出码 1",
+        hr.st === "X1:pass,X2:pass,X3:pass,X4:fail,X5:pass" && hr.r.exitCode === 1 &&
+        hr.x4txt.includes("定理 JennyCore.ZzHidden.acc_judge_hidden 未登记") &&
+        /公理常量 JennyCore\.ZzHidden\.accJudgeAx/.test(hr.x4txt) &&
+        /JennyCore\.ZzHidden\.acc_judge_hidden 依赖白名单外公理 JennyCore\.ZzHidden\.accJudgeAx/.test(hr.x4txt), hr.txt);
+      writeFileSync(auditPath, auditOrig + [...hidNames, "JennyCore.ZzHidden.acc_judge_hidden"].map((n) => "#print axioms " + n + "\n").join(""));
+      hr = await runReal();
+      expect("真实 Lean：同一定理登记后 X4 仍 FAIL（注入公理不靠登记表兜底）",
+        hr.r.checks[3]!.status === "fail" && hr.r.exitCode === 1 && hr.x4txt.includes("accJudgeAx") && !hr.x4txt.includes("未登记到"), hr.txt);
+    } else {
+      console.log("  SKIP  [返工 1 真实 Lean 端到端：in 写法漏登 / 注入公理] 本机没有 lake 或 formal/.lake 未构建");
+    }
 
     // 真实 worktree：check --mode lean（需要 lake 且已构建；C2 补齐审计登记表后应全过）
     if (realLake !== null && formalBuilt) {
