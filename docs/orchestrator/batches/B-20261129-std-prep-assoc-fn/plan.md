@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
+| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261129-std-prep-assoc-fn | 【流程摩擦·agy-code·编码与自检】docs_audit.ts 链接检查将前序第 0 步核对补充（80d8d60b）中未加反引号的 Jenny 类型写法  | 低 | 待处理 | [issues/T-20261129-std-prep-assoc-fn.md](issues/T-20261129-std-prep-assoc-fn.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -73,6 +73,12 @@
 - **做了什么**：实施方查清了崩溃原因：一个 impl 在 .jni 里声明、在 .jn 里实现时，检查器把它当成两份实现登记，于是认为调用有歧义，直接放弃定型，而且一句报错都没有，后面就崩了或跑不起来。修法是在登记那一步把重复的去掉，不在下游打补丁，方向是对的；D318 是另一处缺口，这次不并入，我也核实同意。补了两点要求：一是比对 impl 用现成的 implEntityKey 函数，不要再写一个一样功能的；二是 GC 环检查里还有一处同样会挑中没有函数体的那一份，要一起修。整体放行，进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m18s · 测试耗时 0s · Token 555.6k（in 18 / out 7.1k / think 3.3k / cache 488.2k） · $0.72 · 11 轮
 - **相关产出**：提交 `80d8d60b` · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
+
+#### 步骤 3：编码与自检（2026-11-29 04:03:49 +09:00）
+
+- **做了什么**：D290 和 D320 已同根根本修复：问题在于配对的 `.jni` 蓝图与 `.jn` 实现块在索引层被重复塞入同一方法候选表，导致调用解析误判二义并跳过定型与泛型实例化注解回写。本次直接复用了现成的规范键收敛同模块配对提供者，并让后端零特判直接消费，同时补齐了单分支语料、运行断言和配对 GC 回归锁。全量回归 42/42、目录一致、3 刀单点撤回变异全红、新种子 fuzz 零健全性缺陷且 preflight 全部通过，现转交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m8s · 测试耗时 0s · Token 321.2k（in 260.2k / out 60.9k / think 17.7k / cache 24.28M） · 2 轮
+- **相关产出**：提交 `c7b18ef8` · [docs/log/tasks/T-20261129-std-prep-assoc-fn.md](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,9 +86,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-assoc-fn · 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 20m30s（Agent 20m30s + 测试 0s）
-- **累计 Token 与费用**：agy 475.5k · claude 555.6k ($0.72)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 41m37s（Agent 41m37s + 测试 0s）
+- **累计 Token 与费用**：agy 796.6k · claude 555.6k ($0.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [详细流水](runs/T-20261129-std-prep-assoc-fn.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 既有探针 docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn 由崩溃 TyCoverageError 转为正常报 E0305（与设计卡 impact-predict 一致，library/ 与 benchmarks/ 零变化）。
+  - 配对 .jn 中 `val b = Boxy.new()`（省略目标类型标注）由旧的 E0311+E0348 正常收敛为与单文件 .jn 一致的 E0311+E0345（已落单分支反例 E0345-N425）。
+  - D318 经第 0 步实测与核对确认属不同根因（泛型类型集实例化，与无 self 关联函数配对无关），本单未并入且未改动 D318 台账，留待后续类型集专项单处理。
+  - 已全面落实第 0 步核对补充建议：复用前端唯一真值键 surface_ast.implEntityKey（未改 impl_pat.ts），并抽取共享辅助 findImplEntityForMethod 供 post_inst.ts 与 gc_cycle_graph.ts 共用。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】docs_audit.ts 链接检查将前序第 0 步核对补充（80d8d60b）中未加反引号的 Jenny 类型写法 `[](u8?)` 误判为失效 Markdown 链接 `u8?`；本次仅为其补齐行内代码反引号，未改任何原文语义。
 <!-- ORCH:END:human_summary -->
