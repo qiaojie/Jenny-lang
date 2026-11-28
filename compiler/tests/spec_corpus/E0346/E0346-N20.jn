@@ -1,0 +1,11 @@
+// case: E0346-N20
+// spec: core/02 §2.5（S2.4-1 Q6 维 ④ 同名遮蔽）：`gc N` 先命中内建 `weak()`，内层同名 `weak(self, k: i64)` 冲突报 E0346 并提示 `(*g).weak(...)`
+// expect: E0346
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+impl Node { fn weak(self, k: i64) -> i64 { return self.x + k } }
+fn bad(g: gc Node) {
+  g.weak(1)
+}

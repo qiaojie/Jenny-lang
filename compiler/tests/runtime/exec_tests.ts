@@ -5058,4 +5058,40 @@ fn main() -> i64 {
   assert.equal(pairRun.status, 0, `pair/case.jni 7/7 应全 pass：${pairRun.stdout}\n${pairRun.stderr}`);
 });
 
+// ---- S2.4-1 TEMP(T15)：gc 运行期失败关闭锁死测试（S2.4-3 实现 GC 运行时后退役） ----
+test("S2.4-1 TEMP(T15)：gc 构造与含 gc 声明进入运行期统一报 unrunnable（随 S2.4-3 落地），sizeof<gc fn> 编译期豁免", () => {
+  const pNew = parseSource(`
+struct Node { x: i64 }
+fn main() -> i64 {
+  val g: gc Node = new gc Node { x: 1 }
+  return g.x
+}
+`, "t15_new_gc.jn");
+  assert.deepEqual(pNew.parseErrors, []);
+  const ldNew = load(pNew.inputs);
+  assert.ok(ldNew.unsupported.some((u) => u.includes("S2.4-3")), `new gc 须记入 unsupported：${ldNew.unsupported.join("; ")}`);
+  const outNew = run(ldNew, "main");
+  assert.equal(outNew.kind, "unrunnable", `new gc 运行须返回 unrunnable，实得 ${outNew.kind}: ${outNew.detail}`);
+
+  const pParam = parseSource(`
+struct Node { x: i64 }
+struct Box { g: gc Node }
+fn touch(b: Box) -> i64 { return b.g.x }
+`, "t15_gc_nominal.jn");
+  assert.deepEqual(pParam.parseErrors, []);
+  const ldParam = load(pParam.inputs);
+  assert.ok(ldParam.unsupported.some((u) => u.includes("S2.4-3")), `含 gc 名义型声明须记入 unsupported：${ldParam.unsupported.join("; ")}`);
+  const outParam = run(ldParam, "touch");
+  assert.equal(outParam.kind, "unrunnable", `含 gc 名义型调用须返回 unrunnable，实得 ${outParam.kind}: ${outParam.detail}`);
+
+  const ldSizeof = compile(`
+fn main() -> usize {
+  return sizeof<gc fn(i64) -> i64>()
+}
+`, "t15_sizeof_gc_fn.jn");
+  assert.deepEqual(ldSizeof.unsupported, [], `sizeof<gc fn> 不得被 TEMP(T15) 误拦：${ldSizeof.unsupported.join("; ")}`);
+  const outSizeof = run(ldSizeof, "main");
+  assert.equal(outSizeof.kind, "pass", `sizeof<gc fn> 须正常运行通过，实得 ${outSizeof.kind}: ${outSizeof.detail}`);
+});
+
 console.log(`\n${passed} passed`);

@@ -1,0 +1,12 @@
+// case: E0515-P46
+// spec: core/02 §2.2.1 第 3 条（S2.4-1 Q11 正例）：显式解引用 `new gc own *p` 与 `new handle own *p` 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Item { s: String }
+fn good(own p1: heap Item, own p2: heap Item) {
+  val g: gc Item = new gc own *p1
+  val h: handle(own) Item = new handle own *p2
+}

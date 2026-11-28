@@ -1,0 +1,15 @@
+// case: E0335-N17
+// spec: next/05 §5.3（S2.4-1 E0335 维 ③④ 同名异源成对）：本地非 TreeOnly `Cache` 进 `new gc` 合法，跨包 `a.Cache`（TreeOnly）进 `new gc` 报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a
+struct Cache { id: i64 }
+fn ok() -> gc Cache { return new gc Cache { id: 1 } }
+fn bad(h: handle a.S) -> gc a.Cache ! HandleError {
+  val g: borrow a.S = h.get()?
+  return new gc a.Cache { g: own g }
+}

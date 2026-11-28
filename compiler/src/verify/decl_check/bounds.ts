@@ -29,6 +29,7 @@ import {
   type PredIndex,
 } from "../predicates.ts";
 import { checkArenaStorableArg, isAbstractTypeForArena } from "../arena/index.ts";
+import { checkGcNullableAlias, checkGcWeakInner, isStrongGc } from "../gc/index.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import {
   BASE_BUILTIN_INDEX,
@@ -180,11 +181,11 @@ export const DISCRETE_CONST_SCALARS: ReadonlySet<string> = new Set([
     "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "isize", "usize", "bool", "char",
 ]);
 
-/** 擦除去向：剥掉 `T ! E`、`T?` 后的 `dyn` / `heap dyn` / `heap fn` 位。 */
+/** 擦除去向：剥掉 `T ! E`、`T?` 后的 `dyn` / `heap dyn` / `heap fn` / `gc dyn` / `gc fn` 位。 */
 export const erasureWant = (want: TypeExpr): { wantU: TypeExpr; heapWrap: boolean; dynWant: TypeDyn | null; heapFnWant: boolean } | null => {
   let wantU = want.kind === "TypeResult" ? want.ok : want;
   if (wantU.kind === "TypeNullable") wantU = wantU.inner;
-  const ref = wantU.kind === "TypeRef" && wantU.ctor === "heap" ? wantU : null;
+  const ref = wantU.kind === "TypeRef" && (wantU.ctor === "heap" || isStrongGc(wantU)) ? wantU : null;
   const heapWrap = ref !== null;
   const dynWant: TypeDyn | null = wantU.kind === "TypeDyn" ? wantU
     : ref !== null && ref.inner.kind === "TypeDyn" ? ref.inner : null;
@@ -217,15 +218,18 @@ export const checkErasureLeaf = (dc: DeclCheckCtx, want: TypeExpr, leaf: Expr, a
       if (src.kind === "TypeFn") return false;
     return isViewType(dc.in.predIx, src) === "yes";
   };
+  const wrapCtor = wantU.kind === "TypeRef" ? wantU.ctor : "heap";
   if (heapWrap && rejectHeapViewErasure(act)) {
-      diag(dc, E0203, `视图值不得擦除进 \`heap ${heapFnWant ? "fn" : "dyn"}\`（视图借用在装箱后失效）`, leaf.span);
+      diag(dc, E0203, `视图值不得擦除进 \`${wrapCtor} ${heapFnWant ? "fn" : "dyn"}\`（视图借用在装箱后失效）`, leaf.span);
     return;
   }
   if (dynWant === null) return;
-  // next/05 §5.3（旁路清单：持有 guard 的类型擦除为 `heap dyn`）：`TreeOnly` 值（guard、冷 Fiber 及含它们的类型）在擦除点报 E0335，`@safe` 不豁免；
+  // S2.4-1 Q3（next/01 §2.1）：强 gc / gc dyn 严禁擦除为栈 dyn，由所有权检查器统一报 E0215，此处不叠报 E0512/E0515
+  if (!heapWrap && isStrongGc(act)) return;
+  // next/05 §5.3（旁路清单：持有 guard 的类型擦除为 `heap dyn` / `gc dyn`）：`TreeOnly` 值（guard、冷 Fiber 及含它们的类型）在擦除点报 E0335，`@safe` 不豁免；
   // 于是四种擦除类型的 TreeOnly 恒为假。已经是 dyn 的值续传不是擦除
     if (heapWrap && act.kind !== "TypeDyn" && treeOnlyType(dc.in.predIx, act) === "yes") {
-      diag(dc, E0335, `\`${showType(dc, act)}\` 含 \`TreeOnly\` 值（guard 等），不能擦除进 \`heap dyn\`（next/05 §5.3，\`@safe\` 不豁免）`, leaf.span);
+      diag(dc, E0335, `\`${showType(dc, act)}\` 含 \`TreeOnly\` 值（guard 等），不能擦除进 \`${wrapCtor} dyn\`（next/05 §5.3，\`@safe\` 不豁免）`, leaf.span);
     return;
   }
   const traitName0 = nomName(dynWant.target);
@@ -237,9 +241,9 @@ export const checkErasureLeaf = (dc: DeclCheckCtx, want: TypeExpr, leaf: Expr, a
     // IT-2 第 5、6 条：目标模式能匹配而约束不满足报 E0515（与方法调用、`<T: Tr>` 实参同码）；目标都不匹配报 E0512
     const byPattern = traitImplMatch(dc.in.idx, traitName0, eraseTy, null);
       if (byPattern !== null) {
-        diag(dc, E0515, `\`${showType(dc, eraseTy)}\` 匹配 \`impl ${traitName0} for ${showType(dc, byPattern.forType)}\` 的目标，但不满足该 impl 的形参约束，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, leaf.span);
+        diag(dc, E0515, `\`${showType(dc, eraseTy)}\` 匹配 \`impl ${traitName0} for ${showType(dc, byPattern.forType)}\` 的目标，但不满足该 impl 的形参约束，不能擦除为 \`${wantU.kind === "TypeRef" ? `${wrapCtor} ` : ""}dyn ${traitName0}\``, leaf.span);
       } else {
-        diag(dc, E0512, `\`${showType(dc, eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? "heap " : ""}dyn ${traitName0}\``, leaf.span);
+        diag(dc, E0512, `\`${showType(dc, eraseTy)}\` 未实现 trait \`${traitName0}\`，不能擦除为 \`${wantU.kind === "TypeRef" ? `${wrapCtor} ` : ""}dyn ${traitName0}\``, leaf.span);
     }
   }
 };
@@ -1082,14 +1086,16 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (isRefCtor(innerResolved)) {
           diag(dc, E0304, `引用构造器 \`${t.ctor}\` 直接嵌套了引用构造器 \`${innerResolved.ctor}\``, tSpan);
         } else if (nullableInner(t.ctor, innerResolved)) {
-          // 台账 D202 / P-35：arena / handle 自身已内建 null，其余引用构造器可空写 `<ctor>? T`
+          // 台账 D202 / P-35 / Wave 2 Q5：arena / 弱柄 handle / gc(weak) 自身已内建 null，其余引用构造器可空写 `<ctor>? T`
           const tip =
-            t.ctor === "arena" || (t.ctor === "handle" && !t.params.includes("own"))
-              ? `\`${t.ctor}\` 已内建可空，直接写 \`${t.ctor} T\`，要装可空值经具名 struct 字段`
+            t.ctor === "arena" || (t.ctor === "handle" && !t.params.includes("own")) || (t.ctor === "gc" && t.params.includes("weak"))
+              ? `\`${t.ctor}${t.params.includes("weak") ? "(weak)" : ""}\` 已内建可空，直接写 \`${t.ctor}${t.params.includes("weak") ? "(weak)" : ""} T\`，要装可空值经具名 struct 字段`
               : `可空指针写 \`${t.ctor}? T\`，要装可空值经具名 struct 字段`;
           diag(dc, E0304, `引用构造器 \`${t.ctor}\` 的直接内层不得为 \`T?\`（含分组 \`(T?)\`）：${tip}`, tSpan);
         } else if (t.ctor === "arena" && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) {
           diag(dc, E0304, `引用构造器 \`arena\` 的直接内层不得为 \`${innerResolved.kind === "TypeDyn" ? "dyn" : "fn"}\`（next/00 §1.7.1）`, tSpan);
+        } else if (checkGcWeakInner(dc, t, innerResolved, tSpan)) {
+          // Q5：gc(weak) dyn / gc(weak) fn 报 E0304
         } else if (
           t.ctor === "arena" &&
           t.params.includes("mut") &&
@@ -1116,6 +1122,7 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         if (t.inner.kind !== "TypeRef" && isRefCtor(innerResolved) && innerResolved.ctor === "arena") {
           diag(dc, E0331, "arena 指针已内建 null，再叠加 `?` 冗余（类型别名展开后同样检查，next/04 §4.1）", t.span);
         }
+        checkGcNullableAlias(dc, t, innerResolved);
         if (isRefCtor(innerResolved) && innerResolved.ctor === "borrow") {
           diag(dc, E0304, `引用构造器 \`borrow\` 不能有外层 \`?\`：guard 是栈帧内的借用锁，没有“空位”（引用构造器外层 \`?\` 仅对 heap / gc / handle(own) / raw 合法）`, t.span);
         }

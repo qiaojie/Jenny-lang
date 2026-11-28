@@ -1,0 +1,12 @@
+// case: E0215-N12
+// spec: core/03 §3.7、next/03 §8.1（S2.4-1 E0215 检查点 ③）：同步调用摘要含 `Place(p) -> ret` 边时传 `d.title` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+struct Doc { title: String }
+fn view_of(s: String) -> str { return s.as_str() }
+fn bad(d: gc Doc) -> i64 {
+  val v: str = view_of(d.title)
+  return v.len()
+}

@@ -407,6 +407,9 @@ export function builtinHostKeyAndArgs(t: TypeExpr): { readonly host: string; rea
         }
         return { host: isMut ? "arena(mut) T" : "arena T", args: [t.inner] };
       }
+      if (t.ctor === "gc") {
+        return { host: t.params.includes("weak") ? "gc(weak) T" : "gc T", args: [t.inner] };
+      }
       return null;
     }
     case "TypeDyn":

@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+
+pub struct S { pub id: i64 }
+pub struct Box<T> { pub x: T }
+impl<T> Box<T> {
+  fn drop(own self) -> void
+}
+pub fn bad(own b: Box<gc S>) -> void
+```

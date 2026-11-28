@@ -1,0 +1,17 @@
+// case: E0215-N17
+// spec: core/02 §2.3.1 第 4 条、G-43（S2.4-1 E0215 维 ⑥）：`if *g is Holder { btn: b }` 产生的借用绑定 `b` 擦除为栈 `dyn` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Btn { p: heap i64 }
+impl Show for Btn { fn show(self) -> i64 { return *self.p } }
+struct Holder { btn: Btn }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(g: gc Holder) -> i64 {
+  if *g is Holder { btn: b } {
+    return use_dyn(b)
+  }
+  return 0
+}

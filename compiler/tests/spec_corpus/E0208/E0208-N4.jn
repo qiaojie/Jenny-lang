@@ -1,0 +1,9 @@
+// case: E0208-N4
+// spec: core/02 §2.3.1 第 3 条（S2.4-1 Q2 维 ①）：`for own x in own *g` 消费式迭代拆盒共享容器报 E0208
+// expect: E0208
+// mode: run
+// milestone: M5
+
+fn bad(g: gc Vec<String>) {
+  for own s in own *g {}
+}

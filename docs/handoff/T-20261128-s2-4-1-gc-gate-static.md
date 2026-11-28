@@ -175,3 +175,22 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 - Q2 补正例，防 E0208 报宽：经 *g 按值读出时，TrivialCopy 内层（如 g: gc i64 上 val n = *g）按位复制，SharedValue 内层（如 g: gc String 上 val s = *g）retain，两者都应零诊断；普通字段读 val x = g.n（TrivialCopy）也应零诊断（core/02 §2.3.1 第 4 条）。每种内层类别一个文件，并把“撤回 UniqueMove 判定分支”列为 E0208 的撤回变异点之一。
 - 五维矩阵 Q4 第 ④ 格的“自定义局部 trait Eq 遮蔽内建 Eq”：先用现行编译器确认用户能否声明与内建 trait 同名的 trait。若这本身就报错，改用合法的成对同构探针（如局部类型名与模块内 Item 同名，对照改名版），并在日志写明替换理由。
 - 矩阵注释称“10 行 × 5 维全部适用，无 N/A 格”。实施中若发现某格的构造在现行文法下不合法或与另一格等价，改标 N/A 并写明理由，不要为凑格子写度量不到东西的语料。E0215 第 ③ 检查点的 async 跳过分支要留一个正例格，锁住 async 调用不误报。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收（2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
+- **核心交付**：
+  1. **门禁放开与真值源同步**：整族放开 `gc` / `gc?` / `gc(weak)` / `gc dyn` / `gc fn` / `new gc` / `new gc fn`（保留 `new gc(weak)` `NewHeadRecovery` 拦截）；按 `G-44` 拆分 `library/builtin/domains.jni` 中 `impl<T: Boxable> GcRef<T> { weak }` 与 `impl<T> GcRef<T> { clone, eq, hash }`；按 `G-43` 方案 A 回填 `next/03 §8.6`、`next/01 §2.1`、`next/08`（`E0353` 转 `vnext`，`E0208`/`E0213`/`E0215`/`E0335` 标已实现）；四个 `*-sync` / `*-check` 全部零漂移。
+  2. **独立模块与全套静态规则**：新建 `compiler/src/verify/gc/`（4 文件 843 行，零平行表、零模块级可变状态、零 `backend/` 导入），落地 Q1～Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 报 `E0515`）、`E0208`、`E0213`（具体 + `post_inst`）、`E0215` 三检查点 + `G-43`（含 `mut dyn` 实参、区间切片、模式借用绑定、`async` 跳过）、`E0335`（遵循用户 Q1 裁定 A 与 `handle` 对齐）、`E0353`、`D297`、`G-44`；`formal_diff.gaps.json` 删去 4 条 `compiler_lags`（`S2.4` 2 条 + `D126` 2 条），`E42` 保持 `120/120` 谓词、`198/198` 矩阵全绿。
+  3. **§2.7 失败关闭临时措施**：`compiler/src/backend/js/gen.ts` 接入 `// TEMP(T15)` 复用既有 `Unsupported` 通道拦截运行期 `gc` 用法（含跨模块 `dependencyInputs`），显式豁免编译期 `TypeQueryExpr`（`sizeof<gc fn>`）；已于 `docs/ledger/compiler.md` 登记 `T15`（随 `S2.4-3` 退役），由 `compiler/tests/runtime/exec_tests.ts` #108 锁死。
+  4. **语料、台账与文档闭环**：新增 74 条五维规则与控制流壳语料（含 11 个跨包/配对 `.jni` 目录用例），7 条既有 `gap` 升 `run`，7 条门禁/未知占位用例及 `type_identity_tests.ts` `T4-M4` 迁 `shared`，35 号 `A9-N1`/`A10-N1` 翻 `run`；已更新 `spec_gap_ledger.md`（`G-43`/`G-44`）、`compiler.md`（`D297`/`D126`/`T15`）、`regression_catalog.md` 与任务日志。
+- **实测证据**：
+  - `npm run typecheck`：0 错误；四个 `*-check` 全部通过。
+  - `node tools/regress.ts`：42 / 42 全部通过（`E16` `run 2646/2646`、`E14` `run 43/43`、`E20` `108 passed`、`E23`/`E24` 健全性缺陷 `0/0`、`E36` 冲突 `0`、`E37` `15/15`、`E38` `3/3`、`E40` 绕过 `0`、`E42` `120/120, 198/198 (compiler_lags=16)`）；`--catalog` `309/309` 一致。
+  - 撤回变异（`/tmp` 导出副本）：9 / 9 必红全杀（`M1`～`M8`，含 `M4b` `UniqueMove` 分支）。
+  - 批次模糊测试（种子 `420293000`，`n=3000`）：健全性缺陷 `0/0`，`R5b 0`，已登记至批次 `fuzz_seeds.json`。
+  - `impact_scan`（vs `origin/develop`）：默认模式可比 6095 项（新增拒绝 0、新增接受 11、其他变化 25），`--allow-vnext` 可比 6095 项（新增拒绝 7、新增接受 3、其他变化 6），**预测外影响 0**。
+  - `patch_census.py compiler`：`S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`；`docs_audit` 失效链接 0。
+- **留给后续切片**：`gc_policy` / `E0520` / `W0308` 归 `S2.4-2`；`jrt` 托管堆运行时、`T15` 退役与 35 号 `A16-P1`/`A16-N1` 归 `S2.4-3`；`KA/KB` 守卫织入归 `S2.5`；具体非泛型类型标注位 `E0335` 统一留待 `D301`。

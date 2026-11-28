@@ -1,0 +1,16 @@
+// case: E0515-P43
+// spec: next/01 §1.2（S2.4-1 Q4 维 ② 别名正例）：`type G = gc Item` 满足 `Eq + Hash + Clone`、`type W = gc(weak) Item` 满足 `Eq + Default + Clone`
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Item { x: i64 }
+type G = gc Item
+type W = gc(weak) Item
+fn req_g<T: Eq + Hash + Clone>(a: T) {}
+fn req_w<T: Eq + Default + Clone>(a: T) {}
+fn good(g: G, w: W) {
+  req_g(g)
+  req_w(w)
+}

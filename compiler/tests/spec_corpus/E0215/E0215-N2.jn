@@ -1,0 +1,11 @@
+// case: E0215-N2
+// spec: next/03 §8.1（S2.4-1 E0215 检查点 ①）：`g.items.as_slice()` 从托管对象取切片视图报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+struct Doc { items: Vec<i64> }
+fn bad(d: gc Doc) -> i64 {
+  val v: []i64 = d.items.as_slice()
+  return v.len()
+}

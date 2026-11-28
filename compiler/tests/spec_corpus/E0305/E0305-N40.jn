@@ -1,0 +1,9 @@
+// case: E0305-N40
+// spec: next/00 §1.7.1（S2.4-1 Q5 维 ⑤）：泛型别名 `type Opt<T> = T?` 代入 `gc(weak) S` 报 E0305
+// expect: E0305
+// mode: run
+// milestone: M5
+
+struct S { x: i64 }
+type Opt<T> = T?
+fn bad(x: Opt<gc(weak) S>) {}

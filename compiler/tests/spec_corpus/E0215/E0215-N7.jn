@@ -1,0 +1,10 @@
+// case: E0215-N7
+// spec: core/02 §2.3.1、next/00 §6.3（S2.4-1 Q3 检查点 ②）：`*gc_fn` 解引用借出栈闭包视图报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+fn call_it(f: fn(i64) -> i64) -> i64 { return f(1) }
+fn bad(cb: gc fn(i64) -> i64) -> i64 {
+  return call_it(*cb)
+}

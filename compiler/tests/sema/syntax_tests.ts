@@ -199,7 +199,8 @@ impl Counter {
 expectCodes("反例：&T", "fn good(x: &i64) {}\n", [E0101]);
 expectCodes("反例：&mut T", "fn good(x: &mut i64) {}\n", [E0101]);
 expectCodes("反例：&heap T", "fn good(x: &heap Node) {}\n", [E0101]);
-expectCodes("反例：&gc T 同时留着 deferred 门禁", "fn good(x: &gc Node) {}\n", [E0101, E0109]);
+expectCodes("反例：&gc T（2026-11-28 S2.4-1 放开 gc 后不再叠报 E0109）", "fn good(x: &gc Node) {}\n", [E0101]);
+expectCodes("反例：&shared T 同时留着 deferred 门禁", "fn good(x: &shared Node) {}\n", [E0101, E0109]);
 expectCodes("反例：&self", "fn good(&self) {}\n", [E0101]);
 expectCodes("反例：&mut self", "fn good(&mut self) {}\n", [E0101]);
 expectCodes(

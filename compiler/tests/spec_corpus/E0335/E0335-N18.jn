@@ -1,0 +1,10 @@
+// case: E0335-N18
+// spec: next/05 §5.3（S2.4-1 E0335 维 ⑤ `POST_INST_TYPE_RULES` `gc_tree_only`）：泛型别名 `type G<T> = gc T` 实例化 `TreeOnly` 报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct Cache { g: borrow S }
+type G<T> = gc T
+fn bad(x: G<Cache>) {}

@@ -1,0 +1,3 @@
+module lib.a
+pub struct Node { pub v: i64 }
+pub struct Pair { pub u: heap Node, pub b: i64 }

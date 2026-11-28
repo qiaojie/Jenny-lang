@@ -1,0 +1,12 @@
+// case: E0211-N91
+// spec: core/02 §3.1 第 4 条（S2.4-1 Q2 维 ⑥）：`if *g is Node { p: b }` 产生的借用绑定在体内写 `own b` 沿用既有 E0211（非 E0208）
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Node { p: heap i64 }
+fn bad(g: gc Node) {
+  if *g is Node { p: b } {
+    val x: heap i64 = own b
+  }
+}

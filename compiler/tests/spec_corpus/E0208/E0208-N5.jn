@@ -1,0 +1,10 @@
+// case: E0208-N5
+// spec: core/02 §2.3.1 第 4 条（S2.4-1 Q2 维 ①）：`if *g is Node { p: own b }` 对 `*g` 模式载荷标 `own` 报 E0208
+// expect: E0208
+// mode: run
+// milestone: M5
+
+struct Node { p: heap i64 }
+fn bad(g: gc Node) {
+  if *g is Node { p: own b } {}
+}

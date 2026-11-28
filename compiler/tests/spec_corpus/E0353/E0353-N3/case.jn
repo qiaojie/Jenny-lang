@@ -1,0 +1,10 @@
+// case: E0353-N3
+// spec: next/03 §5.1、next/08 E0353（S2.4-1 Q5 维 ③ 模块限定路径）：依赖包别名 `a.W = gc(weak) S` 经 `a.W?` 展开报 E0353
+// expect: E0353
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a
+fn bad(x: a.W?) {}

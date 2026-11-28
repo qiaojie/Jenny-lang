@@ -151,11 +151,11 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
   if (fam === "null") {
     // null 只进可空位（`T?`、`heap? T` 都是 TypeNullable）；类型形参与未知名字不比较
       if (want.kind === "TypeNullable") return [{ kind: "NullLift", to: want }];
-    // vnext 引用（arena / gc …）的可空规则归各卷，S2 放开门禁时再比较；此处 E0109 已拦
-    // 弱柄内建 null（C15）；主柄只有 `handle(own)? T` 可空，guard 没有空位（P-20 裁定 6）
+    // 弱柄与 gc(weak) 与 arena 内建 null（C15）；主柄只有 `handle(own)? T` 可空，强 gc 只有 `gc? T` 可空，guard 没有空位
       if (want.kind === "TypeRef") {
         if (want.ctor === "handle") return yes(!want.params.includes("own"));
         if (want.ctor === "arena") return yes(true);
+        if (want.ctor === "gc") return yes(want.params.includes("weak"));
         return yes(want.ctor !== "heap" && want.ctor !== "borrow");
       }
       if (want.kind !== "TypeName") return null;

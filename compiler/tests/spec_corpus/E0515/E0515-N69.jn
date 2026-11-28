@@ -1,0 +1,11 @@
+// case: E0515-N69
+// spec: core/02 §2.2.1 第 3 条（S2.4-1 Q11 维 ② 别名）：经 `type HI = heap Item` 写 `new gc own p` 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Item { s: String }
+type HI = heap Item
+fn bad(own p: HI) -> gc Item {
+  return new gc own p
+}

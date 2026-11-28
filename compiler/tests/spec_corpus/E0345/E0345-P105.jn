@@ -1,0 +1,17 @@
+// case: E0345-P105
+// spec: next/03 §5.1、实施 SOP §5 G2 ④ 控制流壳（S2.4-1 Q5 正例）：`gc(weak)` 与 `gc?` 在 `if`/默认字段/实参/`??` 壳中接收 `null` 与 `drop g` 均零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Node { x: i64, parent: gc(weak) Node = null }
+fn take_w(w: gc(weak) Node) {}
+fn good(own g: gc Node, opt: gc? Node, flag: bool) -> gc Node {
+  val w: gc(weak) Node = if flag { null } else { g.weak() }
+  val o: gc? Node = if flag { null } else { own g }
+  take_w(null)
+  val local: gc Node = new gc Node { x: 1 }
+  drop local
+  return opt ?? new gc Node { x: 0 }
+}

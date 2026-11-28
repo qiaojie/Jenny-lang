@@ -50,6 +50,7 @@ import { compat, derefOf, type FlexMask, type FlexType, fixedFlex, joinCompatTy,
 import { unaryOp, opCallOf, unifyForParam, unifyFlexForParam } from "./operators.ts";
 import { candConstDecl, memberTyOf, sigOf, elemOf } from "./call_sig.ts";
 import { hasArenaPrefixInExpr, isArenaRef } from "../arena/index.ts";
+import { isStrongGc } from "../gc/index.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `synth` 求值后回调（含推不出的 `null`），
@@ -934,7 +935,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         }
       }
       const bt = expandTypeAlias(dc, synth(dc, e.target, env) ?? resolveExprType(dc, e.target, env, { allowFallback: true }));
-      if (isArenaRef(bt)) {
+      if (isArenaRef(bt) || isStrongGc(bt)) {
         return memberTyOf(dc, expandTypeAlias(dc, bt.inner) ?? bt.inner, e.name);
       }
       return memberTyOf(dc, bt, e.name);
@@ -947,7 +948,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       // 三次复验 R3-B4：成员本身可空时压平——`a?.b`（`b: B?`）是 `B?` 不是 `B??`（core/01 `p == null` 整体 null）
       const t0 = expandTypeAlias(dc, synth(dc, e.target, env));
       const inn = t0?.kind === "TypeNullable" ? t0.inner : t0;
-      const bt0 = inn?.kind === "TypeRef" && inn.ctor === "heap" ? inn.inner : inn;
+      const bt0 = inn?.kind === "TypeRef" && (inn.ctor === "heap" || isStrongGc(inn)) ? inn.inner : inn;
       const m = memberTyOf(dc, bt0 ?? null, e.name);
         if (m === null) return null;
       return m.kind === "TypeNullable" ? m : ({ kind: "TypeNullable", inner: m, span: e.span } as TypeExpr);
@@ -955,7 +956,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
     case "IndexExpr": {
       // G-41：下标目标经统一入口定型（`"abcdef"[0..1]`、`[(1, 2)][0]`、`([1, x])[0]`）
       const bt0 = synth(dc, e.target, env) ?? resolveExprType(dc, e.target, env, { allowFallback: true });
-      const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
+      const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
       if (bt?.kind === "TypeName") {
         // 设计卡 §3.5：用户 `[]` 经唯一入口 opCallOf
         const r = opCallOf(dc, bt, "[]", 2, e.span);

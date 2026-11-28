@@ -13,6 +13,7 @@ import { matchCorePattern } from "../../core/types.ts";
 import { armTailExpr } from "./ir.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "../../sema/builtins.ts";
 import { boundsExcludeView } from "../predicates.ts";
+import { GC_DYN, GC_FN, GC_REF, GC_WEAK, gcBuiltinCoreSig, isGcSentinel, isStrongGcSentinel } from "../gc/gc_ownership.ts";
 
 export type Storage = "trivial" | "unique" | "shared";
 
@@ -35,6 +36,8 @@ export function autoDeref(ty: CoreType): CoreType {
   // `borrow T` / `borrow(mut) T`（guard）透明投射：成员与方法落到 `T`（next/05 §4.1）；句柄 `handle T` 不脱壳（P-20 裁定 4）
   if (t.kind === "name" && (t.name === GUARD_READ || t.name === GUARD_MUT) && t.args[0] !== undefined) return peelNullable(t.args[0]);
   if (t.kind === "name" && (t.name === ARENA_READ || t.name === ARENA_MUT) && t.args[0] !== undefined) return peelNullable(t.args[0]);
+  // S2.4-1（core/02 §2.5、next/01 §2.1）：强 gc T 与 gc dyn 透明脱壳一层（gc(weak) 与 gc fn 不脱壳）
+  if (t.kind === "name" && (t.name === GC_REF || t.name === GC_DYN) && t.args[0] !== undefined) return peelNullable(t.args[0]);
   return t;
 }
 
@@ -315,7 +318,7 @@ export function isArenaSentinel(name: string): boolean {
   return name === ARENA_READ || name === ARENA_MUT || name === ARENA_STR || name === ARENA_SLICE || name === ARENA_MUT_SLICE;
 }
 export function isRefSentinel(name: string): boolean {
-  return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT || isArenaSentinel(name);
+  return name === HANDLE_OWN || name === HANDLE_WEAK || name === GUARD_READ || name === GUARD_MUT || isArenaSentinel(name) || isGcSentinel(name);
 }
 
 /** 存储归类：UniqueMove / SharedValue / TrivialCopy（原 ownership_checker classify，统一覆盖裸形参、Self、抽象关联类型投影及复合包装） */
@@ -363,7 +366,8 @@ export function storageClass(
       }
       if (SCALARS.has(ty.name) || ty.name === "str" || ty.name === "literal" || ty.name === "ArenaError") return "trivial";
       if (ty.name === HANDLE_OWN || ty.name === GUARD_READ || ty.name === GUARD_MUT) return "unique";
-      if (ty.name === HANDLE_WEAK || isArenaSentinel(ty.name)) return "trivial";
+      if (ty.name === HANDLE_WEAK || isArenaSentinel(ty.name) || ty.name === GC_WEAK) return "trivial";
+      if (isStrongGcSentinel(ty.name)) return "shared";
       // 自定义 drop 优先于 String / 字段归类，避免复制后双析构。
       if (hasCustomDrop(model, ty)) return "unique";
       if (ty.name === "String") return "shared";
@@ -1256,6 +1260,11 @@ export function builtinSig(
       const bi = BUILTIN_METHODS.get("T?.take");
       if (bi !== undefined) return { sig: bi.sig, builtin: bi, substEnv: argMap(bi.sig.typeParams, [rt.inner]) };
     }
+    // S2.4-1 Q6：在 autoDeref 与 selectMethodSig 之前优先匹配 gc / gc(weak) 封闭内建方法（防止 g.clone() 误落 T.clone(own self) 报 E0211）
+    const gcHit = gcBuiltinCoreSig(rt, c.name);
+    if (gcHit !== null) return { sig: gcHit.sig, builtin: gcHit.builtin, substEnv: gcHit.substEnv };
+    const peeledRt = peelNullable(rt);
+    if (peeledRt.kind === "name" && (peeledRt.name === GC_WEAK || peeledRt.name === GC_FN)) return null;
     const dynSig = dynMethodSig(model, rt, c.name);
     if (dynSig !== null) {
       const envMap = new Map<string, CoreType>([["Self", rt]]);

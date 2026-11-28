@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub struct Node { pub x: i64 }
+pub struct Box<T: Boxable> { pub val_field: T }
+pub fn set_x(g: gc Node, v: i64) -> void
+pub fn set_box<T: Boxable>(g: gc Box<T>, own v: T) -> void
+pub fn use_all(g: gc Node, b: gc Box<String>, own s: String) -> void
+```

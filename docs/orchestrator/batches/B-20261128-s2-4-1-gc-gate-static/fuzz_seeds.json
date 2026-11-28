@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261128-s2-4-1-gc-gate-static",
+  "seed_range": [
+    420293000,
+    420294000
+  ],
+  "allocations": [
+    {
+      "seed": 420293000,
+      "task_id": "T-20261128-s2-4-1-gc-gate-static",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-28T07:48:49.000Z"
+    }
+  ]
+}

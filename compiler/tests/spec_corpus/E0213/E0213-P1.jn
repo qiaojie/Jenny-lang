@@ -1,9 +1,9 @@
 // case: E0213-P1
 // spec: next/03 §11 第 2 条
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
+// exec: skip 仅含 drop 钩子声明的正例，无顶层入口函数
 
 struct Node { v: i64 }
 struct Holder { n: heap Node }

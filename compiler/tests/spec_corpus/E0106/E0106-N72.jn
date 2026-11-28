@@ -1,0 +1,11 @@
+// case: E0106-N72
+// spec: core/02 §2.3.1 第 3 条（S2.4-1 Q2）：同一调用内静态同根 `f(mut *g, *g)` 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn pair(mut a: Node, b: Node) {}
+fn bad(g: gc Node) {
+  pair(mut *g, *g)
+}

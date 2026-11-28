@@ -1,0 +1,12 @@
+// case: E0208-N6
+// spec: next/03 §9 第 5 条（S2.4-1 Q2 维 ② 别名）：经 `type G = gc Pair` 别名执行 `own g.a` 报 E0208
+// expect: E0208
+// mode: run
+// milestone: M5
+
+struct Node { v: i64 }
+struct Pair { a: heap Node, b: i64 }
+type G = gc Pair
+fn bad(g: G) {
+  val x: heap Node = own g.a
+}

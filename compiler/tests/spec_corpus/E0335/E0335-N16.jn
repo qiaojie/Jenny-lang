@@ -1,0 +1,13 @@
+// case: E0335-N16
+// spec: next/05 §5.3（S2.4-1 E0335 维 ② 别名）：经 `type C = Cache` 别名构造 `new gc C` 含 `TreeOnly` 报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct Cache { g: borrow S }
+type C = Cache
+fn bad(h: handle S) -> gc C ! HandleError {
+  val g: borrow S = h.get()?
+  return new gc C { g: own g }
+}

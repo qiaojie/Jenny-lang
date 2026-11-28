@@ -1,0 +1,11 @@
+// case: E0339-N194
+// spec: core/02 §2.5、next/03 §5.2、台账 D297（S2.4-1 Q6 维 ①）：`gc(weak) N` 只查内建闭集，调内层方法 `w.read()` 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+impl Node { fn read(self) -> i64 { return self.x } }
+fn bad(w: gc(weak) Node) -> i64 {
+  return w.read()
+}

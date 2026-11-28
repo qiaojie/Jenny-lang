@@ -1,0 +1,21 @@
+// case: E0339-P50
+// spec: core/02 §2.5、§3.5、next/03 §5.2（S2.4-1 Q6 正例）：`gc` 内建闭集（`weak`/`clone`/`upgrade`/`is_alive`）、一层自动脱壳方法与下标、`(*g).weak(1)` 穿透同名遮蔽均零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Node { x: i64 }
+impl Node {
+  fn read(self) -> i64 { return self.x }
+  fn weak(self, k: i64) -> i64 { return self.x + k }
+}
+fn good(g: gc Node, xs: gc Vec<i64>) -> i64 {
+  val w: gc(weak) Node = g.weak()
+  val c: gc Node = g.clone()
+  val alive: bool = w.is_alive()
+  val up: gc? Node = w.upgrade()
+  xs[0] = 7
+  val v: i64 = xs[0]
+  return c.read() + (*g).weak(1) + v
+}

@@ -1,0 +1,10 @@
+// case: E0339-N192
+// spec: next/01 §1.2、next/03 §1（S2.4-1 Q4 维 ①）：`gc N` 不实现 `Ord`，有序比较 `a < b` 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(a: gc Node, b: gc Node) -> bool {
+  return a < b
+}

@@ -1,0 +1,23 @@
+// case: E0215-P5
+// spec: next/01 §2.1、G-43 对照正例（S2.4-1）：同形 `heap H` 字段擦除为栈 `dyn` 与 `mut dyn` 仍零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 仅静态对照用例，无主入口
+
+trait Show {
+  fn show(self) -> i64
+  fn bump(mut self) -> void
+}
+struct Btn { x: i64 }
+impl Show for Btn {
+  fn show(self) -> i64 { return self.x }
+  fn bump(mut self) -> void { self.x += 1 }
+}
+struct Holder { btn: Btn }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn use_mut_dyn(d: mut dyn Show) { d.bump() }
+fn good(mut h: heap Holder) -> i64 {
+  use_mut_dyn(mut h.btn)
+  return use_dyn(h.btn)
+}

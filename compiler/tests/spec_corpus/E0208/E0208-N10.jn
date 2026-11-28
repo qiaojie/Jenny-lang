@@ -1,0 +1,11 @@
+// case: E0208-N10
+// spec: core/02 §2.3.1 第 4 条（S2.4-1 Q2 维 ①）：经 `gc` 路径读取 `UniqueMove` 字段 `val x = g.u` 报 E0208
+// expect: E0208
+// mode: run
+// milestone: M5
+
+struct Unique { p: heap i64 }
+struct Holder { u: Unique }
+fn bad(g: gc Holder) {
+  val x: Unique = g.u
+}

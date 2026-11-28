@@ -1,0 +1,10 @@
+// case: E0515-N67
+// spec: core/02 §2.2.1 第 3 条（S2.4-1 Q11 维 ①）：`new gc own p`（`p: heap Item`）不隐式解壳，按 Boxable 报 E0515 并提示 `own *p`
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Item { s: String }
+fn bad(own p: heap Item) -> gc Item {
+  return new gc own p
+}

@@ -1,0 +1,12 @@
+// case: E0213-N9
+// spec: next/03 §11 第 2 条（S2.4-1 E0213 维 ⑤ 泛型实例化）：泛型 `Box<T>` 定义 `drop` 实例化 `Box<heap dyn Show>` 报 E0213
+// expect: E0213
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Box<T> { x: T }
+impl<T> Box<T> {
+  fn drop(own self) {}
+}
+fn bad(own b: Box<heap dyn Show>) {}

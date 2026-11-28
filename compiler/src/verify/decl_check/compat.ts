@@ -3,7 +3,7 @@ import { type ErrorSpec, type Expr, type TypeDyn, type TypeExpr, type Coercion, 
 import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
 import { displayName, nomName } from "../type_names.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { E0345, E0216 } from "./codes.ts";
+import { E0345, E0215, E0216 } from "./codes.ts";
 import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS, scalarOf, INT_RANGES, FLOATS } from "./type_utils.ts";
 import {
   isRigidAssocProj,
@@ -20,6 +20,7 @@ import {
 } from "./context.ts";
 import { normalizeTy, showType, lenValOf, evalArrayLenExpr } from "./ctfe.ts";
 import { isArenaMut, isArenaRef, noteArenaCompat, reportArenaDirectDeref } from "../arena/index.ts";
+import { derefGcRef, isGcFn, isGcRef, isGcWeak, isStrongGc } from "../gc/index.ts";
 
 // --- S1.6 B2：类型兼容（core/01 §1.4）。只在两侧都确知时报，未知不报（Q4） ---
 export const WIDEN: Readonly<Record<string, readonly string[]>> = {
@@ -40,7 +41,7 @@ export function heapUnboxSite(dc: DeclCheckCtx, want0: TypeExpr, act0: TypeExpr)
   const peel = (t: TypeExpr): TypeExpr => (t.kind === "TypeNullable" ? peel(t.inner) : t);
   const want = peel(want0);
   const act = peel(act0);
-  if (act.kind !== "TypeRef" || (act.ctor !== "heap" && act.ctor !== "arena") || want.kind === "TypeRef" || want.kind === "TypeDyn") return false;
+  if (act.kind !== "TypeRef" || (act.ctor !== "heap" && act.ctor !== "arena" && !isStrongGc(act)) || want.kind === "TypeRef" || want.kind === "TypeDyn") return false;
   return !unknownTypeName(dc, want);
 }
 
@@ -187,18 +188,26 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
         if (want.params.includes("mut") && !act.params.includes("mut")) return null;
         return OK;
       }
-      if (want.ctor !== act.ctor) return OK; // 其余未放开存储域（gc/raw/shared）归各卷规则
+      // S2.4-1（next/03 §1/§5、next/01 §2.1）：gc 族肯定式兼容——跨构造器（heap↔gc / gc↔gc(weak)）一律 E0345；
+      // 强 gc T 可向上擦除为 gc dyn Trait；gc dyn 之间按同一 trait 判定
+      if (isGcRef(want) || isGcRef(act)) {
+        if (want.ctor !== act.ctor) return null;
+        if (isGcWeak(want) !== isGcWeak(act)) return null;
+        if (isStrongGc(want) && want.inner.kind === "TypeDyn") {
+          if (act.inner.kind === "TypeDyn") return yes(dynTraitSame(dc, want.inner, act.inner));
+          return [{ kind: "ToDyn", trait: want.inner.target, mut: want.inner.mode === "mut", eraseTy: act, to: want }];
+        }
+        return yes(compat(dc, want.inner, act.inner));
+      }
+      if (want.ctor !== act.ctor) return OK; // 其余未放开存储域（raw/shared）归各卷规则
       return yes(compat(dc, want.inner, act.inner));
     }
-    // P-22 §4 第 12 项（已裁定）：裸值 T 进 `heap U` 位一律拒；未知名按能力域放行；
-    // 其他存储类别的 `T → ref T`（borrow 借用、gc/arena/handle/raw 门禁内域）归各卷规则，能力域放行
-    // 延迟域构造器位（gc / raw / arena / handle / borrow / shared）：特性门禁（E0109）已拦，由对应切片放开并补兼容规则
-    // 裸值进句柄 / guard 位置不成立（句柄只经 `new handle`、`.weak()`，guard 只经 `get()` / `get_mut()` 取得）；未知名按能力域放行
-    if (want.ctor === "handle" || want.ctor === "borrow" || isArenaRef(want)) {
+    // 裸值进句柄 / guard / arena / gc 位置不成立；未知名按能力域放行
+    if (want.ctor === "handle" || want.ctor === "borrow" || isArenaRef(want) || isGcRef(want)) {
       if (unknownTypeName(dc, act)) { skip("compat/ref", unkCat(dc, want, act), `${showType(dc, act)}→${want.ctor}`); return OK; }
       return null;
     }
-    if (want.ctor !== "heap") { skip("compat/ref", "gated", `${showType(dc, act)}→${want.ctor} [${GATED_CTOR_OWNER[want.ctor] ?? "S2.4–S4.1"}]`); return OK; }
+    if (want.ctor !== "heap") { skip("compat/ref", "gated", `${showType(dc, act)}→${want.ctor} [${GATED_CTOR_OWNER[want.ctor] ?? "S3.3–S4.1"}]`); return OK; }
       if (unknownTypeName(dc, act)) { skip("compat/ref", unkCat(dc, want, act), `${showType(dc, act)}→heap`); return OK; }
       return null;
   }
@@ -217,7 +226,19 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
       const inner = compatCo(dc, want, act.inner);
       return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];
     }
-    // 其余存储域（gc / raw / shared）：门禁内域，兼容规则随各域放开
+    // S2.4-1（next/03 §1/§9、next/01 §2.1）：gc 族进入非引用位：
+    // - 强 gc T / gc dyn 进栈 dyn 位打 ToDyn（由所有权检查器报 E0215，不叠 E0345）；
+    // - gc fn 进栈 fn 位返回 null（由 noteCompat 专报 E0215）；
+    // - gc(weak) 不脱壳（返回 null 报 E0345）；强 gc T 进兼容的 T 位打 HeapUnbox 报 E0216
+    if (isGcRef(act)) {
+      if (want.kind === "TypeDyn") return [{ kind: "ToDyn", trait: want.target, mut: want.mode === "mut", eraseTy: act, to: want }];
+      if (want.kind === "TypeFn" && isGcFn(dc, act)) return null;
+      if (unknownTypeName(dc, want)) { skip("compat/ref", unkCat(dc, want, act), `gc→${showType(dc, want)}`); return OK; }
+      if (isGcWeak(act)) return null;
+      const inner = compatCo(dc, want, act.inner);
+      return inner === null ? null : [{ kind: "HeapUnbox", to: act.inner }, ...inner];
+    }
+    // 其余存储域（raw / shared）：门禁内域，兼容规则随各域放开
     if (act.ctor !== "heap") return OK;
     // D97（core/02 §2.3）：`heap T → T` 位不脱壳。dyn 位（栈 dyn 擦除、`heap dyn → dyn`）是现行擦除入口，维持现状；
     // 未知名 / 类型形参位（被调泛型函数的形参）按能力域放行；其余先问内层 `T` 能否进这个位置——不相容是类型不符（E0345），
@@ -448,7 +469,11 @@ export function typeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | n
     }
     case "TypeRef": {
       const aa = a as Extract<TypeExpr, { kind: "TypeRef" }>;
-      return w.ctor === aa.ctor && typeSame(dc, w.inner, aa.inner);
+      if (w.ctor !== aa.ctor) return false;
+      if (w.ctor === "gc" && w.params.includes("weak") !== aa.params.includes("weak")) return false;
+      if (w.ctor === "handle" && w.params.includes("own") !== aa.params.includes("own")) return false;
+      if ((w.ctor === "borrow" || w.ctor === "arena") && w.params.includes("mut") !== aa.params.includes("mut")) return false;
+      return typeSame(dc, w.inner, aa.inner);
     }
     case "TypeFn": {
       const aa = a as Extract<TypeExpr, { kind: "TypeFn" }>;
@@ -553,9 +578,13 @@ export function noteCompat(dc: DeclCheckCtx, cs: readonly Coercion[] | null, e: 
     return false;
   }
   if (cs === null) {
-      diag(dc, E0345, `${where}：\`${showType(dc, act)}\` 不能进入 \`${showType(dc, want)}\` 位置`, e.span);
-    // 内层不相容的隐式脱壳：类型错已报，同样打上 HeapUnbox 标记，让所有权检查器不再追加 E0211 / E0216（一个错一条诊断）
     const wn = normalizeTy(dc, want), an = normalizeTy(dc, act);
+    if (wn !== null && an !== null && wn.kind === "TypeFn" && isGcFn(dc, an)) {
+      diag(dc, E0215, `${where}：不能将托管闭包 \`${showType(dc, act)}\` 转为栈闭包视图 \`${showType(dc, want)}\`（禁止跨 \`gc\` 产出栈视图载体，next/00 §6.3）`, e.span);
+      return false;
+    }
+    diag(dc, E0345, `${where}：\`${showType(dc, act)}\` 不能进入 \`${showType(dc, want)}\` 位置`, e.span);
+    // 内层不相容的隐式脱壳：类型错已报，同样打上 HeapUnbox 标记，让所有权检查器不再追加 E0211 / E0216（一个错一条诊断）
     if (wn !== null && an !== null && heapUnboxSite(dc, wn, an)) effect(() => { (e as { coerce?: readonly Coercion[] }).coerce = [{ kind: "HeapUnbox", to: wn }]; });
     return false;
   }
@@ -602,7 +631,7 @@ export function valueOperand(dc: DeclCheckCtx, x: Expr, t0: TypeExpr | null, whe
  * 弱引用、`heap dyn P`、非指针类型）→ `E0345`，按操作数种类给定制修复提示（`report` 为假时只取类型，synth 用），返回 null。
  * 类型推不出（OPAQUE / null）不报：由调用处按“推不出”的通用路径处理。
  */
-export function derefOf(dc: DeclCheckCtx, t0: TypeExpr | null, span: SourceSpan, report: boolean): { inner: TypeExpr; ctor: "heap" | "borrow" | "arena"; mut: boolean } | null {
+export function derefOf(dc: DeclCheckCtx, t0: TypeExpr | null, span: SourceSpan, report: boolean): { inner: TypeExpr; ctor: "heap" | "borrow" | "arena" | "gc"; mut: boolean } | null {
   if (t0 === null) return null;
   const t = expandTypeAlias(dc, t0) ?? t0;
   const bad = (msg: string): null => {
@@ -621,6 +650,7 @@ export function derefOf(dc: DeclCheckCtx, t0: TypeExpr | null, span: SourceSpan,
         if (report) reportArenaDirectDeref(dc, t, span);
         return { inner, ctor: "arena", mut: isArenaMut(t) };
       }
+      if (isGcRef(t)) return derefGcRef(dc, t, span, report);
       if (t.ctor === "handle") return bad(`句柄不直接指向内存槽，不能写 \`*h\`；请先取借用卫兵写 \`*(h.get()?)\` 或 \`*(h.get_mut()?)\``);
       if (t.ctor === "shared") return bad(`并发共享容器 \`${showType(dc, t)}\` 不能直接解引用；请通过 s.lock(fn(x) { … }) 访问`);
       return bad(`\`${showType(dc, t)}\` 不是可解引用的堆盒或借用卫兵，不能使用前缀 \`*\``);

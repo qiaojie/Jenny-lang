@@ -18,6 +18,7 @@ export const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
 export const E0302 = "E0302_NULLABLE_DYN";
 export const E0323 = "E0323_ARENA_MUT_NON_TRIVIAL";
 export const E0331 = "E0331_REDUNDANT_ARENA_NULLABLE";
+export const E0353 = "E0353_REDUNDANT_GC_WEAK_NULLABLE";
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 export const W0302 = "W0302_NONCANONICAL_SHARED";
 
@@ -28,6 +29,7 @@ const FIX = {
   [E0302]: "trait 对象不定长，不能放进 Option。可空的堆上多态写 heap? dyn P（或 gc? dyn P）。",
   [E0323]: "arena str 恒为只读（next/04 §6.5）：去掉 mut 写 arena str；需要可变文本请用外部 String 或重新分配。",
   [E0331]: "arena 指针（arena T / arena(mut) T / arena []T / arena(mut) []T / arena str）已内建 null（next/04 §4.1），请去掉 ?。",
+  [E0353]: "gc(weak) T 已内建 null（entry_idx = u32::MAX，Default = null），请去掉外层 `?` 直接写 `gc(weak) T`（next/03 §5.1）。",
   [W0302]: "写规范形：shared(readonly) T 写成 shared T，shared Atomic<T> 写成 shared(atomic) T。",
 } as const satisfies Record<string, string>;
 
@@ -57,6 +59,10 @@ function checkType(t: TypeExpr, out: SemaDiagnostic[], localTypes: ReadonlySet<s
       // next/04 §4.1（S2.3-1a/1b，P-35）：全部 `arena? T` / `arena(mut)? T` / `arena? []T` / `arena(mut)? []T` / `arena? str` 冗余，报 E0331
       if (t.inner.kind === "TypeRef" && t.inner.ctor === "arena") {
         diag(out, E0331, "arena 指针已内建 null，再叠加 `?` 冗余（next/04 §4.1）", t.span);
+      }
+      // next/03 §5.1（S2.4-1，Wave 2 Q5）：`gc(weak)? T` 冗余可空，报 E0353（`gc? T` 是合法可空强托管引用）
+      if (t.inner.kind === "TypeRef" && t.inner.ctor === "gc" && t.inner.params.includes("weak")) {
+        diag(out, E0353, "gc(weak)? T 叠加了冗余的可空：gc(weak) T 已内建 null（next/03 §5.1）", t.span);
       }
       if (t.inner.kind === "TypeDyn") diag(out, E0302, "dyn 对象不能作 Option 载荷", t.span);
       checkType(t.inner, out, localTypes);

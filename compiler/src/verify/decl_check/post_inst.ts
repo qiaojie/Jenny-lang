@@ -22,14 +22,14 @@ import {
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { identName, nomName } from "../type_names.ts";
-import { domainBoundType, isViewType, treeOnlyType } from "../predicates.ts";
+import { domainBoundType, isViewType, mayContainStrongGcType, treeOnlyType } from "../predicates.ts";
 import { expandTypeParamConstraints } from "../bound_alias.ts";
 import { ALLOWED_OPERATORS, OPAQUE_SPAN, TYPE_KINDS, isRefCtor, keyOf, nullableInner, scalarOf, substSelf, substTypeParams } from "./type_utils.ts";
 import { implIdOf, matchPat } from "./impl_pat.ts";
-import { assocTraitLookup, pickProvider } from "./decl_index.ts";
+import { assocTraitLookup, dropProviderFor, pickProvider } from "./decl_index.ts";
 import { diag, expandTypeAlias, hostNameOf, modFnOf, resolveNominalHost, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { E0305, E0335, E0340, E0713, type FixCode } from "./codes.ts";
+import { E0213, E0305, E0335, E0340, E0713, type FixCode } from "./codes.ts";
 
 /** 多态递归深度上限（设计卡 FC-5；触顶时记录于 state.depthLimitHits 而不无限递归，亦不自造新诊断码） */
 export const POST_INST_MAX_DEPTH = 16;
@@ -224,8 +224,27 @@ export const POST_INST_TYPE_RULES: readonly PostInstTypeRule[] = [
       // 仅在泛型代入改变了内层时触发，不改动具体非泛型形参位既有行为（台账 D301）
       if (subst.inner === orig.inner) return null;
       const inner = resolveTypeResolved(dc, subst.inner);
+      // handle dyn / fn 已由上方 ref_ctor_matrix 报 E0305，不叠报 E0335
+      if (inner.kind === "TypeDyn" || inner.kind === "TypeFn") return null;
       if (treeOnlyType(dc.in.predIx, inner) === "yes") {
         return `\`${label}\` 实例化后 \`handle\` 载荷 \`${showType(dc, inner)}\` 含 \`TreeOnly\` 值（guard 等），不能存入非树形句柄表（next/05 §5.3）`;
+      }
+      return null;
+    },
+  },
+  {
+    id: "gc_tree_only",
+    code: E0335,
+    check: ({ dc, orig, subst, label }) => {
+      if (!isRefCtor(orig) || orig.ctor !== "gc") return null;
+      if (!isRefCtor(subst)) return null;
+      // 用户 2026-11-28 裁定 A：gc 与现行 handle 严格对齐，仅泛型实例化改变了内层时触发，具体非泛型类型标注位留待 D301 统一收口
+      if (subst.inner === orig.inner) return null;
+      const inner = resolveTypeResolved(dc, subst.inner);
+      // 强 gc dyn / gc fn 是合法擦除载体；gc(weak) dyn / fn 已由上方 ref_ctor_matrix 报 E0305，均不再叠报 E0335
+      if (inner.kind === "TypeDyn" || inner.kind === "TypeFn") return null;
+      if (treeOnlyType(dc.in.predIx, inner) === "yes") {
+        return `\`${label}\` 实例化后 \`gc\` 载荷 \`${showType(dc, inner)}\` 含 \`TreeOnly\` 值（guard 等），不能存入托管堆（next/05 §5.3）`;
       }
       return null;
     },
@@ -324,10 +343,70 @@ export const POST_INST_EXPR_RULES: readonly PostInstExprRule[] = [
       return null;
     },
   },
+  {
+    id: "new_expr_gc_tree_only",
+    code: E0335,
+    check: ({ dc, expr, substType, label }) => {
+      if (expr.kind !== "NewExpr" || expr.head.ctor !== "gc" || expr.operand.kind === "ClosureExpr") return null;
+      const opnd = expr.operand.kind === "OwnExpr" ? expr.operand.inner : expr.operand;
+      const rawTy = opnd.ty ?? (expr.ty?.kind === "TypeRef" ? expr.ty.inner : undefined);
+      if (rawTy === undefined) return null;
+      const sub = substType(rawTy);
+      if (sub === rawTy) return null;
+      const st = resolveTypeResolved(dc, sub);
+      if (treeOnlyType(dc.in.predIx, st) === "yes") {
+        return `泛型 \`${label}\` 实例化后体内 \`new gc\` 载荷 \`${showType(dc, st)}\` 含 \`TreeOnly\` 值（guard 等），不能存入托管堆（next/05 §5.3）`;
+      }
+      return null;
+    },
+  },
+  {
+    id: "new_gc_fn_capture_tree_only",
+    code: E0335,
+    check: ({ dc, expr, substType, envTypes, label }) => {
+      if (expr.kind !== "NewExpr" || expr.head.ctor !== "gc" || expr.operand.kind !== "ClosureExpr") return null;
+      for (const cap of expr.operand.captures) {
+        const capTy = cap.init?.ty ?? envTypes.get(cap.name);
+        if (capTy === undefined) continue;
+        const sub = substType(capTy);
+        if (sub === capTy) continue;
+        const st = resolveTypeResolved(dc, sub);
+        if (treeOnlyType(dc.in.predIx, st) === "yes") {
+          return `泛型 \`${label}\` 实例化后体内 \`new gc fn\` 捕获 \`${cap.name}: ${showType(dc, st)}\` 含 \`TreeOnly\` 值，禁止擦除进托管闭包（next/01 §4.3、next/05 §5.3）`;
+        }
+      }
+      return null;
+    },
+  },
 ];
 
-/** 声明级实例化后规则表（S2.4 将在此追加 `E0213`：带 `drop` 钩子的泛型类型实例化后满足 `MayContainStrongGc`） */
-export const POST_INST_DECL_RULES: readonly PostInstDeclRule[] = [];
+/** 声明级实例化后规则表（S2.4-1 接入 E0213：带 drop 钩子的泛型类型实例化后满足 MayContainStrongGc ∨ TreeOnly） */
+export const POST_INST_DECL_RULES: readonly PostInstDeclRule[] = [
+  {
+    id: "drop_hook_gc_or_tree_only",
+    code: E0213,
+    check: ({ dc, decl, instType, label }) => {
+      if (dropProviderFor(dc.in.idx, instType) === null) return null;
+      // 若原泛型声明本身已因具体字段满足谓词，定义处 decl_rules 已报 E0213，不重复报
+      const uninst: TypeName = {
+        kind: "TypeName",
+        path: [decl.name],
+        segArgs: [decl.typeParams.map((tp) => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr))],
+        span: OPAQUE_SPAN,
+      };
+      if (mayContainStrongGcType(dc.in.predIx, uninst) === "yes" || treeOnlyType(dc.in.predIx, uninst) === "yes") {
+        return null;
+      }
+      if (mayContainStrongGcType(dc.in.predIx, instType) === "yes") {
+        return `泛型 \`${label}\` 实例化为 \`${showType(dc, instType)}\` 后满足 \`MayContainStrongGc\`，不能持有用户 \`drop\` 钩子（next/03 §11 第 2、3 条）`;
+      }
+      if (treeOnlyType(dc.in.predIx, instType) === "yes") {
+        return `泛型 \`${label}\` 实例化为 \`${showType(dc, instType)}\` 后满足 \`TreeOnly\`，不能持有用户 \`drop\` 钩子（next/03 §11 第 2、3 条）`;
+      }
+      return null;
+    },
+  },
+];
 
 // ---------------------------------------------------------------------------
 // 核心入口与递归复查

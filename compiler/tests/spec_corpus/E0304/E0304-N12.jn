@@ -1,0 +1,8 @@
+// case: E0304-N12
+// spec: next/00 §1.7.1（S2.4-1 Q5 / D126 ②）：`gc(weak) dyn Trait` 源码位报 E0304
+// expect: E0304
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+fn bad(w: gc(weak) dyn Show) {}

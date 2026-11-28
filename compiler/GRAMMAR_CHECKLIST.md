@@ -205,9 +205,9 @@
 - `Attribute`（部分）：该属性随 vNext 特性回归（状态见 next/09 属性登记表）
 - `DelegateClause`（整个）：`delegate T to self.x` 委托 deferred（随 next/01 卷回归，附录 B.3）
 - `FnHeader`（部分）：`iter fn` 生成器为 vNext deferred（next/00 §7，S1-PATCH-10）；`async fn` 为 vNext deferred（next/02 §1.1）
-- `RefCtor`（部分）：`gc` / `raw` / `shared` 存储/引用构造器 deferred（随 next/02–03、06 卷回归）
+- `RefCtor`（部分）：`raw` / `shared` 存储/引用构造器 deferred（随 next/02、06 卷回归）
 - `YieldStmt`（整个）：`yield` 仅 `iter fn` 体内合法，`iter fn` 为 vNext deferred（next/00 §7）
-- `NewHead`（部分）：`new` 的 gc / shared 类型头 deferred（随对应 vNext 卷回归）
+- `NewHead`（部分）：`new` 的 shared 类型头 deferred（随 next/02 卷回归）
 - `NewHeadRecovery`（整个）：弱引用 / guard / 外来指针不能经 new 创建（new 提案 §2.3）
 - `PostfixOp`（部分）：`.await` 后缀 deferred（随 next/02 并发卷回归）
 

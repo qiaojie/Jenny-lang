@@ -1,0 +1,11 @@
+// case: E0515-N61
+// spec: next/01 §1.2（S2.4-1 Q4 维 ①）：`gc(weak) U` 不满足 `Hash` 约束，实例化 `<K: Hash>` 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Item { x: i64 }
+fn need_hash<K: Hash>(a: K) {}
+fn bad(w: gc(weak) Item) {
+  need_hash(w)
+}

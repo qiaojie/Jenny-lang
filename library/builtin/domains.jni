@@ -102,8 +102,11 @@ struct GcRef<T> {
   ptr: ptr<T>,
 }
 
-impl<T> GcRef<T> {
+impl<T: Boxable> GcRef<T> {
   pub fn weak(self) -> gc(weak) T
+}
+
+impl<T> GcRef<T> {
   pub fn clone(self) -> gc T
   pub fn eq(self, other: gc T) -> bool
   pub fn hash(self) -> u64

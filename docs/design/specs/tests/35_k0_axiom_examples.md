@@ -653,7 +653,7 @@ async fn bad_stack_across_await(n: i64) -> void ! AnyError {
 
 依据：A9；托管堆卡片第 6–8 行与 §5；句柄卡片第 6–8 行；`FiberLocal` 槽卡片第 6–8 行；访问 API §9.3。
 
-```jenny k0 A9-N1 mode=parse expect=E0215
+```jenny k0 A9-N1 mode=run expect=E0215
 struct Doc { title: String }
 fn bad(d: gc Doc) -> i64 {
   val t: str = d.title.as_str()
@@ -661,7 +661,7 @@ fn bad(d: gc Doc) -> i64 {
 }
 ```
 
-托管对象不派生视图（托管堆卡片第 2 行）。期望 `E0215`。◐ 待 M5（K-4）。
+托管对象不派生视图（托管堆卡片第 2 行）。期望 `E0215`。✅ S2.4-1 实跑。
 
 ```jenny k0 A9-P1 mode=run expect=- rt=A9-P1
 struct Session { user_id: i64 }
@@ -787,7 +787,7 @@ fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
 
 guard 由 σ 跟踪的局部持有，每个出口恰好解锁一次，`own` 易主后解锁义务随 `g2`。`h` 是弱柄 `handle Session`（`P-20`：弱柄 `get()` 不经主柄位置锁，`next/05` §3.1 第 5 条“经弱柄取的 guard”走运行期协议；经主柄取 guard 的同形程序受主柄位置锁约束，见 `next/05` §3.5）。期望零诊断；运行级断言：`catch` 返回、`flag` 分支返回、`own` 易主后返回三个出口上表项计数均为 0。承担：C2 σ 自动机给出 guard 的析构点（`return`、`?`、`raise`、分支汇合、`own` 易主，同 NeedsDrop 局部）；K-4 在这些析构点织入解锁；K-6 维护表项计数。✅ S2.2-4 实跑（`rt=A10-P1`）。
 
-```jenny k0 A10-N1 mode=parse expect=E0335
+```jenny k0 A10-N1 mode=run expect=E0335
 struct Session { user_id: i64 }
 struct Cache { g: borrow Session }
 fn bad(h: handle Session) -> gc Cache ! HandleError {
@@ -796,7 +796,7 @@ fn bad(h: handle Session) -> gc Cache ! HandleError {
 }
 ```
 
-guard 进入 `gc` 对象（非树宿主）。期望 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`（2026-10-28 B6c 改名）。◐ 待 M5（K-2）。
+guard 进入 `gc` 对象（非树宿主）。期望 `E0335_TREE_ONLY_IN_NON_TREE_STORAGE`（2026-10-28 B6c 改名）。✅ S2.4-1 实跑。
 
 ```jenny k0 A10-N2 mode=run expect=E0227,W0307
 struct Session { user_id: i64 }
@@ -1129,8 +1129,8 @@ fn many(n: gc Node) -> void {
 | A6 | 2 | 1 | 3 | `E0203`、`E0205`、`E0226` | ✅ 实跑 4/4（A6-N3 的 `E0226` 随 C3.5 提前落地） | C3 |
 | A7 | 3 | 4 | 2 | `E0202`、`E0203`（`E0712` 随 2026-10-30 M-S1 退役：A7-N1 / N2 翻转为 A7-P2 / P3，新增 A7-P4、A7-N3 / N4） | ◐ 待 M6 | K-3（M6） |
 | A8 | 1 | 2 | 1 | `E0711`；`INDEX_OUT_OF_BOUNDS` | ✅ run（S1.4 C4 BoundsProver 落地） | — |
-| A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | A9-P1 ✅ 实跑（S2.2-4，句柄 + 运行级）；A9-N1（`gc`）◐ 待 S2.3；其余 ◐ 待 M6 | K-4、K-6（M5）；K-7（M6） |
-| A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | A10-P1、A10-N2 ✅ 实跑（S2.2-4）；A10-N1（`gc Cache`）◐ 待 S2.3（句柄形态见 `E0335-N1`） | C2（σ 析构点）；K-2、K-4、K-6（M5） |
+| A9 | 3 | 3 | 5 | `E0215`、`E0207`、`E0203`、`E0714`；`RUNTIME_BORROW_VIOLATION` | A9-P1 ✅ 实跑（S2.2-4，句柄 + 运行级）；A9-N1 ✅ 实跑（S2.4-1，`gc`）；其余 ◐ 待 M6 | K-4、K-6（M5）；K-7（M6） |
+| A10 | 3 | 1 | 2 | `E0335`（B6c 改名）、`E0227` | ✅ 实跑 3/3（A10-P1、A10-N2 S2.2-4；A10-N1 S2.4-1，`gc Cache`） | C2（σ 析构点）；K-2、K-4、K-6（M5） |
 | A11 | 3 | 1 | 2 | `E0322`；`ArenaError.Invalid`；`HandleError.Invalid` | ✅ 实跑 3/3（A11-N2 S2.2-4；A11-N1、A11-P1 S2.3-3，含 `rt=A11-P1` 运行级） | K-4、K-6（M5） |
 | A12 | 3 | 1 | 2 | `E0327`、`E0224` | A12-N1 ✅ 实跑（S2.3-3）；其余 ◐ 待 M6 | K-2（M5）；K-3（M6） |
 | A13 | 3 | 1 | 1 + R13 | `E0222`；`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS` | ◐ 待 M6 / M5 | K-3（M6）；K-6（M5） |
@@ -1210,7 +1210,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A7-P1 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A7-N3 | parse | E0202 | E0109, E0202 | 解析通过（门禁 E0109；M2 冻结检查已命中 E0202） |
 | A7-N4 | parse | E0203 | E0109 | 解析通过（门禁 E0109） |
-| A9-N1 | parse | E0215 | E0109 | 解析通过（门禁 E0109） |
+| A9-N1 | run | E0215 | E0215 | ✅ 通过（S2.4-1） |
 | A9-P1 | run | - | - | ✅ 通过（S2.2-4：含运行级 2 项——返回后表项读计数归零、g 存活期间 `get_mut()` 得 `HandleError.Borrowed`） |
 | A9-N2 | parse | E0714 | - | 解析通过 |
 | A9-P2 | parse | - | - | 解析通过 |
@@ -1219,7 +1219,7 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A9-N5 | parse | E0203 | E0109 | 解析通过（门禁 E0109） |
 | A9-P3 | parse | - | E0109 | 解析通过（门禁 E0109） |
 | A10-P1 | run | - | - | ✅ 通过（S2.2-4：含运行级 3 项——flag 分支、`own` 易主后、`catch` 三个出口计数均为 0） |
-| A10-N1 | parse | E0335 | E0109 | 解析通过（门禁 E0109） |
+| A10-N1 | run | E0335 | E0335 | ✅ 通过（S2.4-1） |
 | A10-N2 | run | E0227,W0307 | E0227,W0307 | ✅ 通过（S2.2-4；S2.3-1a 补齐 W0307 闲置 `@safe`） |
 | A11-N1 | run | E0322 | E0322 | ✅ 通过（S2.3-3） |
 | A11-P1 | run | - | - | ✅ 通过（S2.3-3：按 E0311 迁 `: Node`；含运行级 2 项——有效节点链返回 427、`drop a` 后陈旧引用得 `ArenaError.Invalid`） |
@@ -1242,11 +1242,11 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 
 ### 6.2 汇总
 
-共 74 条：run 41/41 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 30 条（解析通过 30）（2026-11-26 `S2.3-3` 重跑）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
+共 74 条：run 43/43 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 28 条（解析通过 28）（2026-11-28 `S2.4-1` 重跑）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑。
 
-- **`run`**：41/41 通过。其中 2026-11-26 `S2.3-3` 将全部 4 条 Arena 条目（`A11-N1`、`A11-P1`、`A12-N1`、`A15-N1`）由 `parse` 翻为 `run`（`A11-P1` 按 `E0311` 补全 `: Node` 注解并附 `rt=A11-P1` 运行级断言有效节点读取与 `drop a` 后 `ArenaError.Invalid`）；2026-11-17 `S2.2-4` 将句柄 / `rcheck` 的 5 条（A9-P1、A10-P1、A10-N2、A11-N2、A15-P1）翻为 `run`；仍留在 `parse` 的 M5 条目仅余 4 条 `gc`（A9-N1、A10-N1、A16-P1、A16-N1），归 `S2.4`（`A14-N3`/`A14-N4` 涉并发归 M6）。早先 29 条构成——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
+- **`run`**：43/43 通过。其中 2026-11-28 `S2.4-1` 将 2 条纯静态 `gc` 条目（`A9-N1`、`A10-N1`）由 `parse` 翻为 `run` 并实跑通过；2026-11-26 `S2.3-3` 将全部 4 条 Arena 条目（`A11-N1`、`A11-P1`、`A12-N1`、`A15-N1`）由 `parse` 翻为 `run`（`A11-P1` 按 `E0311` 补全 `: Node` 注解并附 `rt=A11-P1` 运行级断言有效节点读取与 `drop a` 后 `ArenaError.Invalid`）；2026-11-17 `S2.2-4` 将句柄 / `rcheck` 的 5 条（A9-P1、A10-P1、A10-N2、A11-N2、A15-P1）翻为 `run`；仍留在 `parse` 的 M5 条目仅余 2 条运行时 `gc`（A16-P1、A16-N1），归 `S2.4-3`（`A14-N3`/`A14-N4` 涉并发归 M6）。早先 29 条构成——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
 - **`gap`**：3 条——A2-P3 待 C3b 后端（M2b）；A4-P3、A4-N4 为构建级用例（两次构建比对摘要），由 C3.5 `flow_summary_tests` 承接验证，单文件实跑不构成验证。（A8-P1/N1/P2 于 S1.4 随 BoundsProver 转正。）
-- **`parse`**：30 条全部可解析，其中 M5 仅余 4 条 `gc`（归 `S2.4`），其余 26 条归 M6 并发（`S3.x`）；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1 均已于 `S2.3-3` 翻为 `run` 并实跑通过。
+- **`parse`**：28 条全部可解析，其中 M5 仅余 2 条运行时 `gc`（A16-P1、A16-N1，归 `S2.4-3`），其余 26 条归 M6 并发（`S3.x`）；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1 均已于 `S2.3-3` 翻为 `run` 并实跑通过。
 
 ### 6.3 编写中发现的问题
 

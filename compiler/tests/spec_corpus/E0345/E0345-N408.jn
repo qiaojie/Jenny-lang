@@ -1,0 +1,10 @@
+// case: E0345-N408
+// spec: next/03 §1、§5.1（S2.4-1 Q4 / Q5）：非空强引用 `gc Node == null` 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(g: gc Node) -> bool {
+  return g == null
+}

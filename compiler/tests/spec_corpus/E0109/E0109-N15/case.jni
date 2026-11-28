@@ -2,6 +2,6 @@
 module case
 
 pub struct S { x: i64 }
-pub type HS = gc S
+pub type HS = shared S
 pub fn f(h: HS?) -> i64
 ```

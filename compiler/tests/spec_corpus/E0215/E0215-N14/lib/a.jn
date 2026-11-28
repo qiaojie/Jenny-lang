@@ -1,0 +1,5 @@
+module lib.a
+pub trait Widget { fn id(self) -> i64 }
+pub struct Btn { pub x: i64 }
+impl Widget for Btn { fn id(self) -> i64 { return self.x } }
+pub struct Holder { pub btn: Btn }

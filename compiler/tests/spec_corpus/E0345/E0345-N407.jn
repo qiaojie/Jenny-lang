@@ -1,0 +1,10 @@
+// case: E0345-N407
+// spec: next/01 §1.2（S2.4-1 Q4）：`gc Node == Node` 混写比较报 E0345（提示 `*a == *b`）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(g: gc Node, n: Node) -> bool {
+  return g == n
+}

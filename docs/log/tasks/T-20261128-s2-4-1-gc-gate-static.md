@@ -397,14 +397,73 @@
 
 ---
 
+## 9. 实施阶段记录（`IMPLEMENTING`，2026-11-28）
+
+### 9.1 实施顺序与先红记录（TDD，遵循实施 SOP §5 G2）
+
+1. **先改真值源与规范回填并跑 `*-sync`**（铁律 2）：
+   - `library/builtin/domains.jni`：拆分 `impl<T: Boxable> GcRef<T> { pub fn weak(self) -> gc(weak) T }` 与 `impl<T> GcRef<T> { clone, eq, hash }`（`G-44`，零平行表）；运行 `node compiler/src/jenny.ts builtin-sync` 同步 `builtins.gen.ts`、`builtins_ast.gen.ts` 与 `docs/design/specs/next/10_builtins_registry.md`。
+   - `docs/design/specs/next/03_gc_and_managed_heap.md` §8.6、`docs/design/specs/next/01_traits_and_generics.md` §2.1、`docs/design/specs/next/08_diagnostics_registry.md`：按 `G-43` 方案 A 删除 §8.6「擦除为栈 `dyn`」并补字段位置 `E0215` 条款；`E0353` 状态由 `已分配` 转 `vnext`，`E0208`/`E0213`/`E0215`/`E0335` 标「已实现」；运行 `node compiler/src/jenny.ts diag-sync` 同步 `registry.gen.ts`。
+2. **先红记录（未改任何编译器实现代码前）**：
+   - 新增 `E0353-N1.jn` / `E0353-P1.jn`，将既有 `E0208-N1.jn`、`E0213-N1.jn`、`E0215-N1.jn`、`E0335-N6.jn` 切为 `mode: run` 后实测：**6/6 全红**（默认模式下全被 `E0109` 拦截；`--allow-vnext` 下既有 4 条 `gap` 返回 `OK(0)`）。
+3. **代码实现与修法性质分级（遵循实施 SOP §4.1）**：
+
+| 改动点 | 文件 | 修法性质 | 说明 |
+| :--- | :--- | :-: | :--- |
+| 放开 `gc` 整族门禁并重生成 `GRAMMAR_CHECKLIST.md` | `syntax/types/index.ts`、`syntax/new_expr/index.ts`、`verify/skip_audit.ts`、`verify/decl_check/context.ts`、`GRAMMAR_CHECKLIST.md` | **根本** | 放开 `gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn` / `new gc` / `new gc fn`，保留 `new gc(weak)` `NewHeadRecovery` 拦截，跑 `grammar-sync` 零漂移 |
+| 新建 `verify/gc/` 独立子模块（843 行，零平行表，零模块级可变状态，零 `backend/` 导入） | `verify/gc/{gc_typing.ts,gc_ownership.ts,gc_runtime_guard.ts,index.ts}` | **根本** | 集中承载 `gc` 定型/内建方法/比较/解引用/`new gc`/捕获、所有权穿透与 `gc` 边追踪、运行期 `gc` 扫描；全部内建方法与 trait impl 经 `BASE_BUILTIN_INDEX` 消费 `domains.jni` |
+| `gc` 定型、正相容表、良构性与 `post_inst` 规则表 | `sema/builtin_index.ts`、`verify/type_wellformed.ts`、`verify/decl_check/{codes,bounds,compat,literals,member_access,call_sig,patterns,synth,check,decl_rules,post_inst,unprovable}.ts` | **根本** | 补全 Q2–Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 遗漏 `E0515`）、`E0213`（具体 + `post_inst`）、`E0335`（裁定 A 与 `handle` 对齐，且 `gc_tree_only` 豁免 `TypeDyn`/`TypeFn` 保全 `AliasGc<dyn/fn>` 与 `E42`）、`E0353`、`D297`、`G-44`；`check.ts` 抽离 `checkNewExprRules` 保持 `checkRulesAt` 栈帧精简（守护 `E38 add500`） |
+| `gc` 所有权、穿透可写、拆盒/视图拦截（`Q1` / `E0208` / `E0215` / `G-43`） | `core/types.ts`、`verify/borrow_cfg/{types,build}.ts`、`verify/ownership_checker.ts` | **根本** | `GC_REF`/`GC_WEAK`/`GC_DYN`/`GC_FN` 进 CoreType；Q1 跨 `gc` 边豁免 `!b.mutable`（含 `@tls static` 与 `__narrow_` 窄化穿透）；Q2 `*g` 按存储类分流（`TrivialCopy`/`SharedValue` 合法、`UniqueMove` / `own *g` / `own g.f` 报 `E0208` 且 `redundantOwn` 不降级 `W0203`）；`E0215` 三检查点 + `G-43`（含 `mut dyn` 实参位、区间切片、模式借用绑定、`async` 跳过） |
+| §2.7 运行期失败关闭守卫 | `backend/js/gen.ts`（`// TEMP(T15)`） | **临时措施（T15）** | 复用既有 `Unsupported` 通道，在 `emitFn`/`emitConst`/`emitImplConst`/`emitAssert` 扫描运行期 `gc` 用法与跨模块含 `gc` 名义型声明（覆盖 `dependencyInputs`）并豁免 `TypeQueryExpr`（`sizeof<gc fn>`）；已登记 `docs/ledger/compiler.md` `T15`，由 `exec_tests.ts` #108 锁死，计划随 `S2.4-3` 退役 |
+
+### 9.2 核对补充落位与语料矩阵实测
+
+- **五维矩阵与控制流壳语料**：新增 74 条规范语料（含 11 个跨包/配对 `.jni` 目录用例），将 7 条既有 `gap` 升 `run`，迁 7 条门禁/未知占位用例 `gc → shared`（含 `tests/sema/type_identity_tests.ts` `T4-M4`），35 号 `A9-N1` / `A10-N1` 翻 `run`。
+- **第 0 步核对补充 3 项逐条落地**：
+  1. **Q2 防 `E0208` 报宽**：已分别落独立文件 `E0208-P2.jn`（`gc i64` `TrivialCopy`）、`E0208-P3.jn`（`gc String` `SharedValue`）、`E0208-P4.jn`（`val x: i64 = g.n`）；并将撤回 `UniqueMove` 分支列入下方撤回变异 `M4b`。
+  2. **Q4 维 ④ 替换说明**：经现行编译器实测，用户声明局部 `trait Eq` 本身直接触发 `E0317_DUPLICATE_NAME`（内建 trait 禁止重定义）；按核对补充约定，改为合法成对同构探针 `E0515-P44`（本地 `struct Item` vs 跨包 `a.Item` 同名异源，均通过 `gc` 满足 `Eq + Hash`）。
+  3. **E0215 第 ③ 检查点 `async` 正例**：落独立文件 `E0215-P3.jn`（`vnext: true`），锁住同步调用 `async fn` 传入 `d.items` 不误报 `E0215`；矩阵 10×5 全部适用格均已落独立文件（无空壳格）。
+- **控制流壳正交核查（SOP §5 G2 ④）**：`if`/`??`/默认字段/实参位中 `gc(weak)` 与 `gc?` 接收 `null`、非空 `gc` 拒 `null` 分别落入 `E0345-P105.jn` 与 `E0345-N410.jn`，另已探针验证 `gc dyn` / `gc?` 在 `if` 壳合流零诊断。
+
+### 9.3 撤回变异实测（在 `/tmp` 导出副本上执行，9/9 全杀）
+
+| 编号 | 撤回点 | 靶标用例 | 撤回前 | 撤回后 | 结果 |
+| :--- | :--- | :--- | :--- | :--- | :-: |
+| `M1` | `ownership_checker.ts` `G-43` 栈 `dyn` 检查 | `E0215-N8.jn` | `E0215` | 零诊断 | ✅ 变红 |
+| `M2` | `member_access.ts` `checkGcMethodCall`（`D297`） | `E0339-N195.jn` | `E0339` | 无 `E0339` | ✅ 变红 |
+| `M3` | `ownership_checker.ts` `pathCrossesGcEdge`（Q1） | `E0106-P19.jn` | 零诊断 | `E0106` | ✅ 变红 |
+| `M4a` | `ownership_checker.ts` `ownPlace` 经 `gc` 投影 | `E0208-N1.jn` | `E0208` | `E0214` | ✅ 变红 |
+| `M4b` | `ownership_checker.ts` `copyPlace` `UniqueMove` 分支 | `E0208-N3.jn` | `E0208` | `E0211` | ✅ 变红 |
+| `M5` | `post_inst.ts` `drop_hook_gc_or_tree_only`（`E0213`） | `E0213-N9.jn` | `E0213` | 零诊断 | ✅ 变红 |
+| `M6` | `type_wellformed.ts` `E0353` 分流 | `E0353-N1.jn` | `E0353` | `E0304` | ✅ 变红 |
+| `M7` | `gc_typing.ts` `new gc fn` 裸捕获 `E0205`（Q10） | `E0205-N7.jn` | `E0205` | 零诊断 | ✅ 变红 |
+| `M8` | `gen.ts` `TEMP(T15)` `Unsupported` 守卫（§2.7） | `TEMP(T15)` 探针 | `unsupported` 含 `S2.4-3` | 空（静默执行） | ✅ 变红 |
+
+### 9.4 门禁、影响面、补丁结构与模糊测试实测
+
+1. **四个 `*-check` + `typecheck`**：`grammar-check`、`diag-check`、`attr-check`、`builtin-check`、`tsc -p .` 全部 0 错误 / 零漂移。
+2. **`formal_diff`（`E42`）**：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)`（删除 `S2.4` 2 条 + `D126` 2 条共 4 条 `compiler_lags`，未改动任何向量文件）。
+3. **批次模糊测试（种子 `420293000`，`n=3000`）**：`语料种子 2376；变异体 2081（跳过 919）；参考执行累计 188285 步；R5b 不可达语句变多 0；接受 321（干净 228，未验证 93），健全性缺陷 0（内存）/ 0（类型）`。已登记于 `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/fuzz_seeds.json`（未碰全局 `docs/tests/fuzz_seeds.json`）。
+4. **`impact_scan`（对比 `origin/develop`）**：
+   - **默认模式**：可比 `6095` 个文件 → `相同 6059；新增拒绝 0；新增接受 11；其他诊断变化 25`，全部命中第 0 步预测，**预测外影响 0**。
+   - **`--allow-vnext` 模式**：可比 `6095` 个文件 → `相同 6079；新增拒绝 7；新增接受 3；其他诊断变化 6`，全部命中第 0 步预测（`a1_*` Q11 `E0515` / `E0345`、`H07` `E0353`/`E0304`、`H08`/`gc_bogus` `D297` `E0339`、`ex2`/`02_gc_policy_cycles`/`07_gc_traits_and_eq` Q1+Q4 放行），**预测外影响 0**。
+5. **`patch_census.py compiler`**：起点 `S=54 / F=22 / T=7 / R=283 / W=113 / K=38 / G=9` → 终态 `S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`（`S/F/T/W/G` 零增；`R` 净减 1；`K` 增 1 为 `ownership_checker.ts` `gcViewReported` 去重集合）。
+6. **`skip_gate --census` & 关键文件行数**：`2752` 单元（`724` 接受），`reported 136 (6 acc)`、`gated 31 (0 acc)`、`external 130 (79 acc)`、`capability 125 (0 acc)`；行数 `ownership_checker.ts` `4652 → 4753 (+101)`、`gen.ts` `5026 → 5042 (+16)`、`decl_check/check.ts` `2601 → 2634 (+33)`、`borrow_cfg/build.ts` `1668 → 1684 (+16)`，新增 `verify/gc/` 4 文件共 `843` 行。
+7. **`docs_audit`**：核心文档失效链接 `0` 个（167 个文件）。
+8. **全量回归 `regress.ts` + `--catalog`**：实测 `42 / 42` 项全部通过（总耗时 168.4s；`E16` `2668` 条 `run 2646/2646`、`E14` `run 43/43`、`E20` `108 passed`、`E23` 接受且干净 `501` / 缺陷 `0/0`、`E24` 种子 1 接受 `113` / 缺陷 `0/0`、`E36` 冲突 `0`、`E37` `15/15`、`E38` `3/3`、`E40` 绕过 `0`、`E42` `120/120, 198/198 (compiler_lags=16, formal_lags=10)`）；`--catalog` 出处 `309` 个 ID、清单 `309` 个 ID 一致。
+
+---
+
 ## 需留意事项（告知）
 
 - **业务裁定补记（用户决策 Q1 / `D301` 选 A）**：`E0335` 在 `gc` 宿主上的检查粒度与现行 `handle` 严格对齐——构造/擦除/捕获位（具体 + 泛型）与泛型实例化类型位（`gc_tree_only`）均报 `E0335`；具体非泛型类型标注位暂不拦，统一留待 `D301` 收口。
-- **连带根本修复同源小漏洞（SOP §4.3，已获验收线确认）**：基线 `new handle own p`（`p: heap T`）遗漏 `E0515`，与本单 Q11 同源且同入口（`check.ts:1556`），`IMPLEMENTING` 一并根本修复为报 `E0515` 并提示 `own *p`。
-- **形式化差距表 `compiler_lags` 预计净减 4 条（已获验收线确认）**：除 2 条 `S2.4`（`E0353`）外，Q5 还会同步清零 `D126` 的 `mat.gcWeak.dyn`、`mat.gcWeak.fn` 两格（保持 `E42` 全绿且不改向量，并在 `D126` 卡片状态轨迹补记）。
+- **连带根本修复同源小漏洞（SOP §4.3，已获验收线确认）**：基线 `new handle own p`（`p: heap T`）遗漏 `E0515`，与本单 Q11 同源且同入口（`check.ts` `checkNewExprRules`），本单已一并根本修复为报 `E0515` 并提示 `own *p`。
+- **形式化差距表 `compiler_lags` 净减 4 条（已获验收线确认）**：已删去 `S2.4` 2 条（`mat.opt.gcWeak`、`mat.alias.opt.gcWeak`）与 `D126` 2 条（`mat.gcWeak.dyn`、`mat.gcWeak.fn`），`E42` 实测 `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)`，未改任何向量，已在 `D126` 卡片状态轨迹补记。
+- **新登记临时措施 `T15`（§2.7 失败关闭防线）**：`compiler/src/backend/js/gen.ts` 接入 `// TEMP(T15)` 复用 `Unsupported` 通道拦截运行期 `gc` 用法（含跨模块 `dependencyInputs`，显式豁免编译期 `TypeQueryExpr`），已在 `docs/ledger/compiler.md` 登记退役计划（随 `S2.4-3` 退役），由 `exec_tests.ts` #108 锁死。
 - **`next/08` `E0213` 判定列口径漏写 `TreeOnly` 提醒**：`docs/design/specs/next/08_diagnostics_registry.md` L66 仅写了 `MayContainStrongGc(T)`，遗漏了 `next/03 §11` 第 2 条规定的 `TreeOnly(T)`；本单实现严格以 `next/03 §11` 第 2 条（`MayContainStrongGc ∨ TreeOnly`）为准，记录备查。
-- **既有占位语料与头注释同步更新**：`E0207-N65` 与 `E0109-N1/N4/N5/N6/N15/P3` 将占位 `gc` 切为 `shared` 并更新头注释，同时刷新 `E0301-N3/N4` 头注释里的过时历史说明；`gen.ts` §2.7 运行时守卫复用 `Unsupported` 通道、覆盖 `dependencyInputs` 且显式豁免编译期 `TypeQueryExpr`。
-- **运行期 `KA/KB` 与后续切片边界提醒**：§4.2 列出的 8 类经 `gc` 借用与写检查点在 `S2.4-3`/`S2.5` 之前由 `gen.ts` 守卫挡住执行，`KA/KB` 织入归 `S2.5`，`W0308`/`E0520` 循环策略归 `S2.4-2`，`jrt` 托管堆运行时归 `S2.4-3`。
+- **Q4 维 ④ 语料替换说明**：经现行编译器实测，局部声明 `trait Eq` 触发 `E0317_DUPLICATE_NAME`（内建 trait 禁止重定义），按第 0 步核对补充改落合法成对同构探针 `E0515-P44`（本地 `struct Item` vs 跨包 `a.Item`）。
+- **既有占位语料与头注释同步更新**：`E0207-N65`、`E0109-N1/N4/N5/N6/N15/P3` 与 `tests/sema/type_identity_tests.ts` `T4-M4` 将占位 `gc` 切为 `shared` 并更新头注释，同时刷新 `E0301-N3/N4` 头注释里的过时历史说明。
+- **运行期 `KA/KB` 与后续切片边界提醒**：§4.2 列出的 8 类经 `gc` 借用与写检查点在 `S2.4-3`/`S2.5` 之前由 `gen.ts` `T15` 守卫挡住执行，`KA/KB` 织入归 `S2.5`，`W0308`/`E0520` 循环策略归 `S2.4-2`，`jrt` 托管堆运行时与 35 号 `A16-P1`/`A16-N1` 归 `S2.4-3`。
 
 ---
 

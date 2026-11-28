@@ -1,0 +1,12 @@
+// case: E0515-N62
+// spec: next/01 §1.2（S2.4-1 Q4 维 ③ 模块限定路径）：`gc a.Item` 传给 `a.need_ord`（`<K: Ord>`）报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a
+fn bad(g: gc a.Item) {
+  a.need_ord(g)
+}

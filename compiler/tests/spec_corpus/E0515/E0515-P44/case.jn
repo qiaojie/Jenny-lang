@@ -1,0 +1,14 @@
+// case: E0515-P44
+// spec: next/01 §1.2（S2.4-1 Q4 维 ④ 成对同构；因内建 trait Eq 禁止重定义 E0317，改用本地 Item 与跨包 a.Item 同名异源成对校验）：`gc Item` 与 `gc a.Item` 均不依赖内层实现满足 Eq + Hash
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的单元且 S2.4-1 仅静态
+
+module case
+import lib.a
+struct Item { x: i64 }
+fn good(local_g: gc Item, pkg_g: gc a.Item) {
+  a.need_eq_hash(local_g)
+  a.need_eq_hash(pkg_g)
+}

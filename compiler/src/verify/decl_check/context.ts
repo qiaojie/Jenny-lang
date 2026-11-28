@@ -584,7 +584,7 @@ export const unknownTypeName = (dc: DeclCheckCtx, t: TypeExpr): boolean =>
  * - null：本地可证但检查器能力缺口 → assertCompat 报 E0348。
  */
 // S2.2-1（2026-11-12）：`handle` / `borrow` 放开；S2.3-1a/1d：`arena` 放开
-export const DEFERRED_CTORS: ReadonlySet<string> = new Set(["gc", "raw", "shared"]);
+export const DEFERRED_CTORS: ReadonlySet<string> = new Set(["raw", "shared"]);
 
 /**
  * S5e：外部不透明节点的来源——根名是 `import c` 别名（`import_c`），否则是导入的包成员（`package`：根名是导入名，或根是

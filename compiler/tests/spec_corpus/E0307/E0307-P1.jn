@@ -3,8 +3,7 @@
 // expect: -
 // mode: run
 // milestone: M5
-// vnext: true
-// exec: skip vnext 构造体 new gc 体内，jrt 未实现
+// exec: skip S2.4-1 仅落地 gc 静态规则，执行期见 S2.4-3
 
 struct Node { v: i64 }
 fn good() {

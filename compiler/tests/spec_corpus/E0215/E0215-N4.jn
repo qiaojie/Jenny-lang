@@ -1,0 +1,13 @@
+// case: E0215-N4
+// spec: next/01 §2.1（S2.4-1 Q3 检查点 ②）：`gc B` 擦除为栈 `dyn Show` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(g: gc Btn) -> i64 {
+  return use_dyn(g)
+}

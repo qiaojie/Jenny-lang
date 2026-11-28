@@ -1,9 +1,9 @@
 // case: E0215-N1
 // spec: next/03 §8
 // expect: E0215
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
+// exec: skip 反例不执行
 
 struct Doc { title: String }
 fn show(s: str) {}

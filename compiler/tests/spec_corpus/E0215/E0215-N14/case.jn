@@ -1,0 +1,13 @@
+// case: E0215-N14
+// spec: next/01 §2.1、G-43（S2.4-1 E0215 维 ③ 模块限定路径）：经 `gc a.Holder` 字段擦除为 `dyn a.Widget` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a
+fn use_w(w: dyn a.Widget) -> i64 { return w.id() }
+fn bad(g: gc a.Holder) -> i64 {
+  return use_w(g.btn)
+}

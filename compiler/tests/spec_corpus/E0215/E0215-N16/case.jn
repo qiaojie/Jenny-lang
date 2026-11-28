@@ -1,0 +1,17 @@
+// case: E0215-N16
+// spec: core/03 §3.7、next/03 §8.1（S2.4-1 E0215 维 ⑤ `.jni` 配对契约）：`.jni` 暴露 `pub fn view(s: String) -> str`，调用 `view(d.title)` 经契约 `Place -> ret` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+
+pub fn view(s: String) -> str {
+  return s.as_str()
+}
+
+pub fn bad(d: gc Doc) -> i64 {
+  val v: str = view(d.title)
+  return v.len()
+}

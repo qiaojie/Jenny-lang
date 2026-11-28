@@ -580,17 +580,18 @@ fn f(v: Vec<heap Node>) {
   assert.deepEqual(diagnostics.map((d) => d.code), ["E0211_IMPLICIT_MOVE_FORBIDDEN"]);
 });
 
-test("T23 new 非 heap 类型头的结果类型为未知：不按操作数的值类型要求 var（m-1）", () => {
+test("T23 new 非 heap 类型头：已放开的 gc 得 <gc><Doc>，仍 deferred 的 shared 得未知（m-1；2026-11-28 S2.4-1 放开 gc）", () => {
   const m = modelOf(`
 struct Doc { n: i64 }
 fn f() {
   val g = new gc Doc { n: 1 }
+  val s = new shared Doc { n: 1 }
   val h = new heap Doc { n: 1 }
 }
 `);
   const ts = bindTypes(m, "f");
-  // S5e：节点 `ty` 是 `gc Doc`，deferred 构造器派生为 CoreType 的 unknown（原表达式推导给 null，同为“未知”）
-  assert.equal(tyStr(ts.get("g") ?? null), "<?>");
+  assert.equal(tyStr(ts.get("g") ?? null), "<gc><Doc>");
+  assert.equal(tyStr(ts.get("s") ?? null), "<?>");
   assert.equal(tyStr(ts.get("h") ?? null), "heap Doc");
 });
 

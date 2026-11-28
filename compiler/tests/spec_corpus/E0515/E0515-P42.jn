@@ -1,0 +1,23 @@
+// case: E0515-P42
+// spec: next/01 §1.2（S2.4-1 Q4 维 ① 正例）：`gc U`/`gc? U`/`gc dyn`/`gc fn` 满足 `Eq + Hash + Clone`（不要求 `U` 实现），`gc(weak) U` 满足 `Eq + Default + Clone`，指针身份判等与 `HashMap<gc U, i64>` 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+trait Show { fn show(self) -> i64 }
+struct Unbound { x: i64 }
+fn need_eq_hash_clone<T: Eq + Hash + Clone>(a: T) {}
+fn need_weak_traits<T: Eq + Default + Clone>(a: T) {}
+
+struct Keyed<K: Eq + Hash, V> { k: K, v: V }
+
+fn good(a: gc Unbound, b: gc? Unbound, w1: gc(weak) Unbound, w2: gc(weak) Unbound, d: gc dyn Show, cb: gc fn() -> i64) -> bool {
+  need_eq_hash_clone(a)
+  need_eq_hash_clone(b)
+  need_eq_hash_clone(d)
+  need_eq_hash_clone(cb)
+  need_weak_traits(w1)
+  val m: Keyed<gc Unbound, i64> = Keyed<gc Unbound, i64> { k: a, v: 1 }
+  return (a == b) && (b == null) && (w1 == w2) && (w1 == null) && (m.v == 1)
+}

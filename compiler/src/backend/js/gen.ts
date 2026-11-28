@@ -63,6 +63,7 @@ import {
   type ArenaOpKind,
   type ArenaRefType,
 } from "../../core/arena_access.ts";
+import { collectGcNominalDecls, findRuntimeGcUsage } from "../../verify/gc/gc_runtime_guard.ts";
 import {
   ArenaEmitter,
   NO_ELIDE_POLICY,
@@ -405,6 +406,7 @@ export class JsGen {
   private readonly bindConcreteTypes = new Map<string, string>();
   private readonly uncheckSeqs = new Set<string>(); // uncheck 列出序列名（下标走 rt.uindex）
   private readonly unsupported: string[] = [];
+  private gcNominalDecls: ReadonlySet<string> = new Set();
   private readonly arenaEmit: ArenaEmitter;
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
 
@@ -470,6 +472,8 @@ export class JsGen {
       }
     }
     this.arenaEmit.preparePolicy(genFiles, this.expandAliasFn);
+    // TEMP(T15): S2.4-1 运行时 fail-closed 守卫（覆盖全部 inputs 含 dependencyInputs，豁免 TypeQueryExpr；随 S2.4-3 退役）
+    this.gcNominalDecls = collectGcNominalDecls(inputs.map((inp) => inp.ast));
     this.emit(`"use strict";`, 0);
     this.emit(`return function install(rt, J) {`, 0);
     for (const s of this.structs.values()) this.emitType(s);
@@ -1247,6 +1251,9 @@ export class JsGen {
       const savedImplTps = this.implTps;
       this.implTps = tps;
       try {
+        // TEMP(T15): S2.4-3 前对含 gc 的关联常量经既有 Unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
+        const gcHit = findRuntimeGcUsage(d, this.gcNominalDecls);
+        if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
         const v = this.coerce(this.gv(d.value, d.type), d.type, d.span);
         this.emit(`return ${v};`);
       } finally {
@@ -1272,6 +1279,9 @@ export class JsGen {
     const mark = this.lines.length;
     const savedIndent = this.indent;
     try {
+      // TEMP(T15): S2.4-3 前对含 gc 的常量经既有 Unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
+      const gcHit = findRuntimeGcUsage(d, this.gcNominalDecls);
+      if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
       this.open(`function ${js}()`);
       this.emit(`if (${cache} !== undefined) return ${cache};`);
       const m = `$m${this.tmpN++}`;
@@ -1581,6 +1591,9 @@ export class JsGen {
     const mark = this.lines.length;
     const savedIndent = this.indent;
     try {
+      // TEMP(T15): S2.4-3 前对真正进入运行时的 gc 函数经既有 Unsupported / this.unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
+      const gcHit = findRuntimeGcUsage(d, this.gcNominalDecls);
+      if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
       this.open(`function ${info.js}(${[...dicts, ...tsParams, ...args].join(", ")})`);
       this.emit(`rt.checkArity(arguments.length, ${dicts.length + tsParams.length + args.length}, ${this.site(d.span)});`);
       const d0 = `$d${this.tmpN++}`;
@@ -2061,6 +2074,9 @@ export class JsGen {
       emittedTsMaps: new Map(),
     };
     try {
+      // TEMP(T15): S2.4-3 前对含 gc 的蓝图断言经既有 Unsupported 通道显式失败关闭（跳过 TypeQueryExpr）
+      const gcHit = findRuntimeGcUsage(a, this.gcNominalDecls);
+      if (gcHit !== null) throw new Unsupported("gc 托管堆运行时未实现，随 S2.4-3 落地", gcHit);
       const got = this.gp(a.expr).code;
       if (a.errorType !== null) {
         const want = JSON.stringify(nomName(a.errorType));

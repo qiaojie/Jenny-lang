@@ -123,9 +123,10 @@ export const feature: SyntaxFeature = {
         (n as { ctor: string }).ctor !== "heap" &&
         (n as { ctor: string }).ctor !== "stack" &&
         (n as { ctor: string }).ctor !== "handle" && // S2.2-1（2026-11-12）：`new handle T { … }` 放开
-        (n as { ctor: string }).ctor !== "arena", // S2.3-1a/1b：`new arena(a) T { … }` 已全部放开（P-35 已移除品牌）
+        (n as { ctor: string }).ctor !== "arena" && // S2.3-1a/1b：`new arena(a) T { … }` 已全部放开（P-35 已移除品牌）
+        (n as { ctor: string }).ctor !== "gc", // S2.4-1（2026-11-28）：`new gc …` / `new gc fn[…]` 全族放开
       production: "NewHead",
-      reason: "`new` 的 gc / shared 类型头 deferred（随对应 vNext 卷回归）",
+      reason: "`new` 的 shared 类型头 deferred（随 next/02 卷回归）",
       fixRecipe: "MVP 替代：`new heap T { ... }` 原生独占堆；帧栈动态分配写 `new stack [n]T { fill: v }`",
     },
     // S1.3：`new heap fn[...]` 放开（堆闭包装箱，own 捕获随 CaptureItem 放开）
