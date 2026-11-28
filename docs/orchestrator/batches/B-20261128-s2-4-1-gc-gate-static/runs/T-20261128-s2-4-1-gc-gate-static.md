@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：837128bf
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h45m（Agent 1h41m + 测试 4m13s）；消耗：agy 2.76M · claude 5.17M ($3.49)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：e8ad0fbe
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h11m（Agent 2h0m + 测试 10m48s）；消耗：agy 2.76M · claude 25.00M ($11.37)
 
 ## 状态迁移
 
@@ -24,11 +24,16 @@
 | 2026-11-28 17:08:40 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；确认两处 E0211 符合规范 |
 | 2026-11-28 17:12:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f3e1e722 |
 | 2026-11-28 17:17:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
+| 2026-11-28 17:42:42 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- regress --full --with-cli：42/42
+- patch_census：| 合计 | 54 | 22 | 7 | 282（-1） | 113 | 39（+1） | 9 |
+- impact_scan：可比 6095 个，预测外 0 处
+- fuzz：种子 420293001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -40,7 +45,10 @@
 - next/08 E0213 判定列口径漏写 TreeOnly 提醒：本单严格以 next/03 §11 第 2 条（MayContainStrongGc ∨ TreeOnly）为准实现。
 - Q4 维 ④ 语料替换说明：局部声明 trait Eq 触发 E0317（内建 trait 禁止重定义），按第 0 步核对补充改落合法成对同构探针 E0515-P44（本地 struct Item vs 跨包 a.Item）。
 - 既有占位语料与 type_identity_tests.ts T4-M4 已将占位 gc 迁至 shared 并更新头注释。
+- 合并带入的基准交接单勘误要求：gc 宿主在具体类型位置（如 struct 字段 gc Cache）本单不报 E0335；如果写了锁现状的零诊断正例，语料头要注明“随 D301 收口单改为 E0335”，任务日志“需留意事项”也要列出。正式验收时需核对本单语料与日志是否满足这条。
+- 基准把 docs/ledger/compiler.md 里的 D301 更新为“已裁定 A，收口单排在 S2.4-1 合入后”，与本单 T15/D297/D126 条目不冲突，无撞号。
 
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“需要停下来问”写着“impact_scan 门禁一遍出现任何变化”就停单，而本单的目标正是放开 gc 门禁，默认模式下用到 gc 的文件诊断必然改变（交接单 §4 第 6 条本身也要求逐个预测这些变化），两条要求互相矛盾；本轮按更具体的 §4 第 6 条裁断为“出现预测之外的变化才停单”，并写进 step0_notes。建议交接单模板对放开门禁类任务改用这一措辞。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控提示要求解冲突后“运行相关 *-check”，但没给入口：compiler/package.json 只有 typecheck 脚本，根目录也没有 package.json；最后从 spec_change_sop.md 查到要用 node src/jenny.ts <name>-check 在 compiler/ 下运行，才跑成 grammar/diag/attr/builtin 四项检查。

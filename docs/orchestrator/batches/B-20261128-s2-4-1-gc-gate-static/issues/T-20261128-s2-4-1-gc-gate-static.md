@@ -22,3 +22,13 @@
 - 发现于：IMPLEMENTING，2026-11-28 17:06:09 +09:00
 - 现象：已完成 S2.4-1 全部代码、真值源同步（G-43/G-44/E0353）、verify/gc/ 独立模块、§2.7 ：S2.4-1（T-20261128-s2-4-1-gc-gate-static）全部代码实现、真值源同步、语料矩阵、9/9 撤回变异、批次 fuzz（seed=420293000，缺陷 0/0）与全量回归 regress.ts（42/42，
 
+## P5：流程摩擦
+
+- 发现于：ACCEPTING，2026-11-28 17:18:13 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】主控提示要求解冲突后“运行相关 *-check”，但没给入口：compiler/package.json 只有 typecheck 脚本，根目录也没有 package.json；最后从 spec_change_sop.md 查到要用 node src/jenny.ts <name>-check 在 compiler/ 下运行，才跑成 grammar/diag/attr/builtin 四项检查。
+
+## P6：验收返工
+
+- 发现于：ACCEPTING，2026-11-28 17:42:42 +09:00
+- 现象：验收线退回：R1（D315）：按实施 SOP §4.3 在任务日志设计卡和修法性质表补登 ownership_checker.ts 返回值检查里对 deref 的分流改动（core/02 §2.3.1 第 4 条明文，标根本）；补 heap 语料：只读 heap i64 / heap String 形参上 return *p 零诊断，own p: heap U（UniqueMove）上 return *p 报 E0211（可直接用验收探针 H51 / H52）；在 D315 状态轨迹追加“已修，待独立验收”并改总览。；R2（D316）：二选一并写进日志。(a) 声明为连带修复，补语料锁死：Vec<handle(own) N> 与 Vec<handle N> 双向互进都报 E0345，arena(mut) / arena 嵌套位置至少一格；在 D316 追加“已修，待独立验收”。(b) 撤回 compat.ts typeSame 中 handle / borrow / arena 两行，只保留 gc(weak) 区分，D316 留后续单。；R3：补 new arena(a) own p（p: heap T）报 E0515 的语料（可用验收探针 H48），在日志 Q11 / 连带修复处写明 arena 头同样由本单修正（基线放行）。；R4：同步任务日志修法性质表、impact-predict 说明与回测清单，返工后重跑 regress 与 --catalog。
+
