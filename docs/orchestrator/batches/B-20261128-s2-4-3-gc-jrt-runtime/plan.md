@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
+| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -86,6 +86,12 @@
 - **做了什么**：本单完成了 S2.4-3 的 jrt 托管堆运行时：把强引用计数、溢出撤回（REFCOUNT_OVERFLOW）、按需弱侧表与防 ABA 退役、万级深链迭代销毁与钩子故障拆除、gc fn / gc dyn、原位覆写和 §8.4 复制型 for 脱糖全部接通，并退役了 S2.4-1 的临时拦阻措施 T15。同时把 10 条形式化轨迹回放、35 号 A16-P1/A16-N1 以及 22 条 S2.4-1 的 gc 正例都跑通了，7 刀撤回变异全抓，全量 42 项回归、preflight 和批次 3000 轮模糊测试全部零缺陷通过。过渡期两个已知窗口已登记为 T16（随 S2.5 补 KA/KB 守卫退役）和 T17（随 S2.7 补环回收退役），工作树干净，请转入独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 54m25s · 测试耗时 0s · Token 866.9k（in 683.0k / out 183.9k / think 49.8k / cache 42.84M） · 2 轮
 - **相关产出**：提交 `88430498` · [docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-28 22:10:57 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-3-gc-jrt-runtime。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m12s
+- **相关产出**：提交 `35c512ca`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -93,8 +99,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-3-gc-jrt-runtime · S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h10m（Agent 1h10m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h13m（Agent 1h10m + 测试 3m12s）
 - **累计 Token 与费用**：agy 1.35M · claude 3.62M ($2.59)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [详细流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md)
 - **需你留意的任务事项（共 5 项）**：

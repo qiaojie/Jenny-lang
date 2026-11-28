@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-3-gc-jrt-runtime
-- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：eef09603
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h10m（Agent 1h10m + 测试 0s）；消耗：agy 1.35M · claude 3.62M ($2.59)
+- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：35c512ca
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h13m（Agent 1h10m + 测试 3m12s）；消耗：agy 1.35M · claude 3.62M ($2.59)
 
 ## 状态迁移
 
@@ -17,10 +17,12 @@
 | 2026-11-28 21:08:33 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 5b403fda 并推送 |
 | 2026-11-28 21:13:16 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-28 22:07:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 88430498 |
+| 2026-11-28 22:10:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-3-gc-jrt-runtime |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 42/42；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
