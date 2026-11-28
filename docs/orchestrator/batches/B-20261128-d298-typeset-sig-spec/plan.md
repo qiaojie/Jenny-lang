@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
+| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261128-d298-typeset-sig-spec | 验收线退回：补一条只在泛型形参声明上不同的 E0345 反例语料（建议 E0345-N423，与留出探针 h06_generic_decl_isolated.j | 低 | 待处理 | [issues/T-20261128-d298-typeset-sig-spec.md](issues/T-20261128-d298-typeset-sig-spec.md) | — |
+| P01 | T-20261128-d298-typeset-sig-spec | 验收线退回：补一条只在泛型形参声明上不同的 E0345 反例语料（建议 E0345-N423，与留出探针 h06_generic_decl_isolated.j | 低 | 已处理 | [issues/T-20261128-d298-typeset-sig-spec.md](issues/T-20261128-d298-typeset-sig-spec.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -95,6 +95,12 @@
 - **做了什么**：按验收退回清单完成了返工：新增了只在泛型形参声明上不同的反例语料 E0345-N423，并在独立的临时副本里撤回泛型形参声明比较分支做了变异验证，确认撤回后该条语料单独变红、恢复后全绿，同时在任务日志里注明了原先的 N422 会被形参类型比较兜住、不是独立锁。回测清单与文档数字已同步到最新实测（总语料 2702 条、全量回归 42/42、预检与链接审计全过），全程未改编译器代码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 6m57s · 测试耗时 0s · Token 66.0k（in 52.7k / out 13.4k / think 3.1k / cache 4.12M） · 2 轮
 - **相关产出**：提交 `dcf8395b` · [docs/log/tasks/T-20261128-d298-typeset-sig-spec.md](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
+
+#### 步骤 6：主控预检与全量回归（2026-11-28 20:07:16 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-d298-typeset-sig-spec。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m40s
+- **相关产出**：提交 `8763f367`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -102,8 +108,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d298-typeset-sig-spec · 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 40m59s（Agent 31m12s + 测试 9m47s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 45m39s（Agent 31m12s + 测试 14m27s）
 - **累计 Token 与费用**：agy 414.3k · claude 5.18M ($2.93)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [详细流水](runs/T-20261128-d298-typeset-sig-spec.md)
 - **需你留意的任务事项（共 3 项）**：
