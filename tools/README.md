@@ -99,10 +99,10 @@ node tools/formal_check.ts sync [--root <dir>]
 
 | 编号 | 检查项 | 判定 |
 | :---: | :--- | :--- |
-| `X1` | Lean 静态洁净度 | 剥注释（保留换行）后扫描 `formal/**/*.lean`：`sorry`、`axiom` 声明、`native_decide` 判失败并给行号；块注释未闭合判失败 |
+| `X1` | Lean 静态洁净度 | 剥注释（保留换行）后扫描 `formal/**/*.lean`：`sorry`（含 `admit`、直接引用 `sorryAx`）、`axiom` 声明、`native_decide` 判失败并给行号；块注释未闭合判失败 |
 | `X2` | Lean 全量构建 | `lake build` 退出码 `0` 且日志无 `warning:` |
 | `X3` | Lean 可执行探针 | `lake exe jenny_proto` 退出码 `0` 且含 `PROBES PASSED` |
-| `X4` | 公理审计 | `formal/JennyCore/*.lean` 全部非 `private` 定理都登记在 `formal/tools/audit_axioms.lean`（漏登、重复、非定理名都判失败）；`lake env lean tools/audit_axioms.lean` 输出中每条登记定理的公理都在白名单 `propext` / `Classical.choice` / `Quot.sound` 内（白名单判定，能拦住 Lean 4.35 下 `native_decide` 产生的 `<decl>._native.native_decide.ax_*`） |
+| `X4` | 公理审计 | 由 Lean 环境列举（`lake env lean tools/env_audit.lean`，输出 `JENNY_X4 MOD/THM/AXIOM/DEP/END` 行，缺 `END` 判失败）：`JennyCore.*` 源码公开定理（`thmInfo`、非 `private`、非内部名、非结构投影、有声明位置）与 `formal/tools/audit_axioms.lean` 一一对应（漏登、重复、非定理名都判失败；正则认不出的 `open … in theorem` 等写法也覆盖），`formal/JennyCore/` 下每个 `.lean` 都须被导入；`JennyCore.*` 出现公理常量（含 `run_cmd` / `addDecl` 注入）即失败，全部常量（含 `private`、未登记者）的公理闭包须在白名单内；`lake env lean tools/audit_axioms.lean` 输出中每条登记定理的公理都在白名单 `propext` / `Classical.choice` / `Quot.sound` 内（白名单判定，能拦住 Lean 4.35 下 `native_decide` 产生的 `<decl>._native.native_decide.ax_*`） |
 | `X5` | 派生向量零漂移 | `LEAN_VECTOR_EXPORTS` 登记的导出（现为 `lake exe jenny_proto --dump-f1-vectors` → `formal/vectors/f1_predicates.json`）与入库文件逐字节一致；`formal/vectors/` 下有未登记文件判失败 |
 | `X6` | TLA+ 穷举与撤回变异杀伤 | 有 `formal/tla/*.tla` 时运行（否则 `SKIP`，不探测后端）：基准模型退出码 `0` 且含 `No error has been found`；每个变异体输出须匹配 `Invariant <名> is violated`，任一存活即失败 |
 
@@ -250,7 +250,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 - **分支与合并红线（代码层强约束）**：
   - 只允许推送匹配 `/^orch\/T-\d{8}-[a-z0-9-]+$/` 的工作分支，禁止 `--force`；
   - `batch.json` 中 `auto_merge_develop` 与 `auto_push_develop` 在类型层与运行时均强制锁定为 `false`，`develop` / `master` 的合并与推送永远由用户执行。
-- **形式化事实复用**：`PREFLIGHT` 把 `preflight` 第 9 项结果连同实测提交号存入 `TaskRunState.lastPreflightFormal`（跨守护进程重启保留）；`ACCEPTING` 时提交号等于待验 `tip`（或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交、没有合并提交，见 `gates.formalCacheUsable`）就直接复用，不重跑 `lake build` / TLC；对齐产生新合并提交且改动触及 `formal/` 时才在导出副本补跑一次，未触及记“未跑”。
+- **形式化事实复用**：`PREFLIGHT` 把 `preflight` 第 9 项结果连同实测提交号存入 `TaskRunState.lastPreflightFormal`（跨守护进程重启保留）；`ACCEPTING` 时提交号等于待验 `tip`（或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交、没有合并提交，见 `gates.formalCacheUsable`；这一放宽**待用户确认**，见[形式化设计修改日志](../docs/design/tools/formal_pipeline_integration_design.md#修改日志) ④）就直接复用，不重跑 `lake build` / TLC；对齐产生新合并提交且改动触及 `formal/` 时才在导出副本补跑一次，未触及记“未跑”。
 - **不盲信 LLM 回执**：`PREFLIGHT`、`ACCEPTING` 实测事实（`regress --full`、`--catalog`、`patch_census`、`impact_scan`、新种子 `fuzz`、`probes_script`）与 `MERGE_GATE`（`--no-ff` 预演合并后跑 `regress --full --with-cli`）均由主控直接执行并读退出码。
 - **熔断与退回规则**：`PREFLIGHT` 退出码 `2`（预测外影响）直接进决策门；健全性缺陷与返工超限直接 🔴 熔断；超时先进入宽限期发预警等待 `timeout --extend` / `--kill`，超时未操作再保留现场熔断。
 - **模型与推理强度**：`batch.json` 的 `defaults` 与任务级 `override` 支持 `impl_model` / `impl_effort` / `accept_model` / `accept_effort`，同时支持合写自动拆参（如 `gemini-4-neon-high`、`opus-high`、`opus-5.5-high`）。
@@ -327,7 +327,7 @@ node tools/tests/orchestrator_v1_test.ts
 # 4. 编排器 V1.1 能力自动化单测（后台运行、watch、全局 status、模型/effort、Token 去重、两段式 plan.md 等）
 node tools/tests/orchestrator_v1_1_test.ts
 
-# 5. formal_check 单测（X1 静态扫描、TLC 双后端探测、X4 公理审计、X6 变异杀伤、命令行；夹具在临时目录现场生成。
+# 5. formal_check 单测（X1 静态扫描、TLC 双后端探测、X4 公理审计（含真实 Lean 端到端：<命令> in theorem 漏登、注入公理）、X6 变异杀伤、命令行；夹具在临时目录现场生成。
 #    本机有 lake 时真跑 Lean；没有 java 或 tla2tools.jar 时 X6 组打印 SKIP 与原因）
 node tools/tests/formal_check_test.ts
 ```

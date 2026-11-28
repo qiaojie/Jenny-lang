@@ -18,7 +18,8 @@
 | [`JennyCore/Predicates.lean`](./JennyCore/Predicates.lean) | [`next/00`](../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7～§1.7.1、[`next/02`](../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1、[`next/04`](../docs/design/specs/next/04_arena.md) §6.2、P-07 §3.3 / P-20 / P-33 / S2.4-0 Q5 | 阶段 2 类型构造器（含 `T ! E`）、K-2 八谓词 + `P-33` 标记 trait（`NonView` / `Boxable`）+ 五态存储格 `Storage5`、15 槽分极性三态求值 `Pred3`/`evalSlot3`、派生预言机向量导出 `dumpF1VectorsJson`、`arena []T` / `arena(mut) []T` 与 `E0327`/`E0323`/`E0353`/`E0305` 完整矩阵、独立规约谓词 `ForbiddenAt`/`Forbidden` 与组合矩阵完备性/诊断精确性、擦除载体与六类受控出口值级 `DropEff`、投影权限；定理 `k2_implications_sound`、`needsDrop_not_arena`、`arenaStorable_implies_trivialCopy`、`boxable_implies_nonView`、`alias_subst_commutes_combination_check`、`checkNF_complete_no_forbidden`、`check_subst_unfold_complete`、`checkNF_diag_exact`、`val_dropEff_sound`、`ctrl_exit_dropEff_sound`、`dropEff_monotone_sound`、`erased_construct_dropEff_sound`、`erased_construct_uncharged_unsound`、`bare_param_polarity_contract`、`slot3_ground_exact`、`must_slot_subst_sound`、`may_slot_subst_sound`、`exact3_slot_subst_sound` |
 | [`JennyCore/HandleBorrow.lean`](./JennyCore/HandleBorrow.lean) | [`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md)、P-20 附录 F（注：目前对应 11-12 词法锁原版模型，`f2-layered` 细化待跟进） | 两槽句柄表 `Free`/`Live`/`Deferred`/`Retired`、`(idx, gen, tyTag)`、代际饱和退役、C15 只写回当前 `idx`、词法路径锁、`rcheck` 围栏、`?`/`raise` 解锁；定理 `handle_guard_never_dangles`、`handle_payload_dropped_at_most_once`、`handle_aba_generation_safe`、`handle_closed_run_exact_once_drop`、`c15_writeback_observational_equiv`、`owner_path_lock_eliminates_deferred` |
 | [`Main.lean`](./Main.lean) | CLI 验证与向量导出入口 | 无参数执行 F0 17 项、F1 103 条与 F2 29 条可执行探针；`--dump-f1-vectors` 输出派生预言机 JSON（[`vectors/f1_predicates.json`](./vectors/f1_predicates.json)） |
-| [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) | 全量公理审计脚本 | 遍历 `formal/JennyCore/*.lean` 全部 185 条公开 `theorem`（含既有 28 条核心定理与 A1 新增 5 条分极性定理），核验仅依赖 `{propext, Classical.choice, Quot.sound}` |
+| [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) | 全量公理审计脚本 | 登记 `formal/JennyCore/*.lean` 全部源码公开 `theorem`（2026-11-28 A2 实测 191 条；条数以 `X4` 实测为准，含既有 28 条核心定理与 A1 新增 5 条分极性定理），逐条 `#print axioms` 核验仅依赖 `{propext, Classical.choice, Quot.sound}` |
+| [`tools/env_audit.lean`](./tools/env_audit.lean) | `X4` Lean 环境全量列举 | 由 Lean 环境（而非源码正则）列举 `JennyCore.*` 全部常量：源码公开定理（须与 `audit_axioms.lean` 一一对应）、公理常量（出现即失败，含 `run_cmd` / `addDecl` 注入）、每个常量的公理闭包（含 `private` 与未登记者，须在白名单内）；只列举不判定，判定在 `tools/formal_check.ts` |
 
 > **规范同步与废弃记录（2026-11-27）**：
 > - 原 `F3`（`JennyCore/ArenaBrand.lean`）及 `Predicates.lean` 中的 `STy.arenaBrand` 分支已随主线规范 `P-35`（废除 Arena 品牌参数）整体废弃移除；历史任务日志与评审记录仍保留在 `formal/docs/` 作为证据存档。
@@ -39,8 +40,10 @@ lake build
 #    2026-11-28 A1 自检：退出码 0；F0 17/17，F1 103/103，F2 29/29
 lake exe jenny_proto
 
-# 3. 核验全量公开定理公理依赖（185 条，含既有 28 条核心定理 + A1 新增 5 条分极性定理）
+# 3. 核验全量公开定理公理依赖（A2 实测 191 条，条数以 X4 实测为准；含既有 28 条核心定理 + A1 新增 5 条分极性定理）
 lake env lean tools/audit_axioms.lean
+#    由 Lean 环境全量列举公开定理、公理常量与全部常量的公理闭包（X4 据此核对登记表）
+lake env lean tools/env_audit.lean
 
 # 4. 校验派生预言机向量零漂移
 diff -u <(lake exe jenny_proto --dump-f1-vectors) vectors/f1_predicates.json
@@ -84,6 +87,8 @@ import JennyCore
 
 2026-11-28 A1（`T-20261127-formal-a1-f1-oracle`）自检：以上 28 条既有核心定理声明全部未改，连同本单新增 5 条分极性定理（`bare_param_polarity_contract`、`slot3_ground_exact`、`must_slot_subst_sound`、`may_slot_subst_sound`、`exact3_slot_subst_sound`）在内全仓库 185 条公开定理已由 [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) 全量审计，公理集合均落在标准基础公理 `{propext, Classical.choice, Quot.sound}` 之内（无 `sorryAx`、无 `ofReduceBool`、无自定义公理）。
 
+> **更正（2026-11-28，A2）**：上段“185 条公开定理已全量审计”与实测不符——A1 的 `audit_axioms.lean` 漏登 8 条公开定理、把结构名 `Slot` 误登两次（`Slot.eq_of_beq`、`Slot.beq_of_eq` 被截成了 `Slot`）。A2 已补齐为 191 条，并由 `X4` 用 Lean 环境列举自动核对，详见 [A2 任务日志](../docs/log/tasks/T-20261127-formal-a2-pipeline-gates.md) §0.1。上段保留 A1 原文作历史记录。
+
 ## 4. 运行与门禁（`tools/formal_check.ts`）
 
 [`tools/formal_check.ts`](../tools/formal_check.ts) 是形式化线的统一入口（纯 Node，零第三方依赖，不用 Python），`preflight` 第 9 项、`pre-commit` 钩子与编排器都调用它。上面 §2 的手工命令仍可单独使用，判定口径以本节为准。
@@ -115,10 +120,10 @@ node tools/formal_check.ts sync [--root <dir>]
 
 | 编号 | 检查项 | 判定 |
 | :---: | :--- | :--- |
-| `X1` | Lean 静态洁净度 | 剥除注释与字符串后扫描 `formal/**/*.lean`：`sorry`、`axiom` 声明、`native_decide` 都判失败并给出行号；块注释未闭合也判失败；`#print axioms` 不算违规 |
+| `X1` | Lean 静态洁净度 | 剥除注释与字符串后扫描 `formal/**/*.lean`：`sorry`（含 `admit` 与直接引用 `sorryAx`）、`axiom` 声明、`native_decide` 都判失败并给出行号；块注释未闭合也判失败；`#print axioms` 不算违规 |
 | `X2` | Lean 全量构建 | `cd formal && lake build` 退出码 `0` 且日志无 `warning:` |
 | `X3` | Lean 可执行探针 | `lake exe jenny_proto` 退出码 `0` 且输出含 `PROBES PASSED` |
-| `X4` | 导出定理完备公理审计 | ① `formal/JennyCore/*.lean` 的全部非 `private` `theorem` 都登记在 [`tools/audit_axioms.lean`](./tools/audit_axioms.lean)（漏登、重复登记、登记了非定理名都判失败）；② `lake env lean tools/audit_axioms.lean` 中每条登记定理都有公理行，且公理只许出现白名单 `propext`、`Classical.choice`、`Quot.sound`（白名单判定：`sorryAx`、`Lean.ofReduceBool`、`Lean.trustCompiler`、自定义公理，以及 Lean 4.35 下 `native_decide` 产生的 `<decl>._native.native_decide.ax_*` 都会被拦下） |
+| `X4` | 导出定理完备公理审计 | ① 由 Lean 环境列举（`lake env lean tools/env_audit.lean`，不再用正则猜声明，`open … in theorem` 等 `<命令> in <声明>` 写法也逃不掉）`JennyCore.*` 中源码声明的全部公开定理（`thmInfo`、非 `private`、非内部名、非结构投影、有声明位置），与 [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) 一一对应（漏登、重复登记、登记了非定理名都判失败），`formal/JennyCore/` 下每个 `.lean` 都须被 `JennyCore.lean` 导入；② `JennyCore.*` 中出现任何公理常量（含 `run_cmd` / `addDecl` 注入）即失败，全部常量（含 `private`、未登记者）的公理闭包都须在白名单内；③ `lake env lean tools/audit_axioms.lean` 中每条登记定理都有公理行，且公理只许出现白名单 `propext`、`Classical.choice`、`Quot.sound`（白名单判定：`sorryAx`、`Lean.ofReduceBool`、`Lean.trustCompiler`、自定义公理，以及 Lean 4.35 下 `native_decide` 产生的 `<decl>._native.native_decide.ax_*` 都会被拦下） |
 | `X5` | 派生向量零漂移 | 逐项运行登记的导出命令（现为 `lake exe jenny_proto --dump-f1-vectors` → [`vectors/f1_predicates.json`](./vectors/f1_predicates.json)），与入库文件逐字节比对；`formal/vectors/` 下有未登记（来源不明）的文件也判失败 |
 | `X6` | TLA+ 穷举与撤回变异杀伤 | 有 `formal/tla/*.tla` 时才运行（没有时记 `SKIP`，也不探测后端）：按 `formal/tla/mutations.json` 在临时副本里跑每个基准模型（退出码 `0` 且输出含 `No error has been found`），再逐个注入变异体（输出须匹配 `Invariant <名> is violated`，`<名>` 取 `expectInvariant` 中任一个）；任一变异体存活、锚点不存在、基准模型违例、缺清单、`.cfg` 未登记都判失败；`vectorExports` 登记的 TLA+ 向量同样逐字节比对 |
 
@@ -177,7 +182,7 @@ node tools/formal_check.ts sync [--root <dir>]
   - 只命中 Lean 侧跑 `--mode lean`，只命中 TLA+ 侧跑 `--mode tla`，两侧都命中跑 `--mode all`；都没命中 `SKIP`（不起子进程，0 秒）。
   - 不触发：本 README、`formal/docs/**`、`formal/.gitignore`、`formal/tla/*.md`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json`。
 - **`pre-commit` 钩子**（`git config core.hooksPath tools/githooks` 启用）：暂存了 Lean 源时只跑秒级 `--mode static`（`X1`）；暂存了 `formal/vectors/` 下的向量、却没有同批暂存任何 Lean / TLA+ 生成源时当场拒绝。没启用钩子时，同样的问题由 `preflight` 第 9 项兜底拦下。
-- **编排器**：`PREFLIGHT` 把第 9 项结果连同实测提交号持久化；`ACCEPTING` 时待验提交不变（其后只有编排器 `plan.md` 同步提交也算不变）就直接复用，对齐产生新合并提交且触及 `formal/` 时才在导出副本补跑一次（[编排设计](../docs/design/tools/agent_orchestrator_design.md) §4.2）。
+- **编排器**：`PREFLIGHT` 把第 9 项结果连同实测提交号持久化；`ACCEPTING` 时待验提交不变（其后只有编排器 `plan.md` 同步提交也算不变——这一放宽**待用户确认**，见[形式化设计修改日志](../docs/design/tools/formal_pipeline_integration_design.md#修改日志) ④）就直接复用，对齐产生新合并提交且触及 `formal/` 时才在导出副本补跑一次（[编排设计](../docs/design/tools/agent_orchestrator_design.md) §4.2）。
 
 ### 4.6 派生向量禁止手改
 
