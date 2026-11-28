@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-jrt-slot-family-tags.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-jrt-slot-family
-- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：20d3dad6
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 工作分支：orch/T-20261128-jrt-slot-family-tags；最新提交：9455274e
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
 - 耗时拆解：总 3h7m（Agent 2h24m + 测试 42m51s）；消耗：agy 1.57M · claude 23.66M ($10.59)
 
 ## 状态迁移
@@ -26,6 +26,7 @@
 | 2026-11-28 05:32:14 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4acdd0d9 |
 | 2026-11-28 05:38:42 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-jrt-slot-family-tags |
 | 2026-11-28 06:14:14 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261128-jrt-slot-family-tags |
+| 2026-11-28 09:05:15 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
