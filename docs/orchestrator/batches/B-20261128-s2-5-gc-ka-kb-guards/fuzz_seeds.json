@@ -23,6 +23,12 @@
       "task_id": "T-20261128-s2-5-gc-ka-kb-guards",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-29T02:26:20+09:00"
+    },
+    {
+      "seed": 343377003,
+      "task_id": "T-20261128-s2-5-gc-ka-kb-guards",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T17:48:27.650Z"
     }
   ]
 }
