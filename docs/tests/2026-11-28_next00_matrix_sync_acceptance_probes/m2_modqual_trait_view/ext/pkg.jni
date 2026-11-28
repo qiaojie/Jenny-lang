@@ -1,0 +1,6 @@
+```jenny_decl
+module ext
+
+pub trait P { fn id(self) -> i64 }
+pub struct ViewS { pub s: str }
+```

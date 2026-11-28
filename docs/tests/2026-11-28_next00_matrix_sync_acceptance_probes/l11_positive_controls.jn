@@ -1,0 +1,4 @@
+// 留出探针 L11（正例对照）：`heap dyn P`、`heap fn(i64) -> void`、`handle S`、`arena S`、`arena str`、`arena []S`，期望 0 诊断
+trait P { fn id(self) -> i64 }
+struct S { n: i64 }
+fn f(a: heap dyn P, b: heap fn(i64) -> void, c: handle S, d: arena S, e: arena str, g: arena []S) -> void { }

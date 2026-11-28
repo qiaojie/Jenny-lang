@@ -1,0 +1,3 @@
+// 留出探针 L08（本地·实施方新增 arena(mut) 行 T? 列注）：`arena(mut)? i64`、`arena(mut)? []i64`，期望 E0331
+fn f(x: arena(mut)? i64) -> void { }
+fn g(y: arena(mut)? []i64) -> void { }

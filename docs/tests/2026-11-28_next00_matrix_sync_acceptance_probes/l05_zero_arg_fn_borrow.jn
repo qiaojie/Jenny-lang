@@ -1,0 +1,3 @@
+// 留出探针 L05（本地·零参 fn 类型）：`borrow fn() -> i64`、`handle(own)? fn() -> void`，期望 E0203
+fn f(x: borrow fn() -> i64) -> void { }
+fn g(x: handle(own)? fn() -> void) -> void { }

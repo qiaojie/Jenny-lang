@@ -1,0 +1,3 @@
+// 留出探针 L03（本地·分组形式）：`borrow (dyn P)`，分组透明，期望 E0203
+trait P { fn id(self) -> i64 }
+fn f(x: borrow (dyn P)) -> void { }

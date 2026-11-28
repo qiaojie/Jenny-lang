@@ -1,0 +1,5 @@
+// 留出探针 M2（模块限定）：`borrow(mut) dyn ext.P` 期望 E0203、`arena(mut) ext.ViewS` 期望 E0327
+module case
+import ext
+fn f(x: borrow(mut) dyn ext.P) -> void { }
+fn g(y: arena(mut) ext.ViewS) -> void { }

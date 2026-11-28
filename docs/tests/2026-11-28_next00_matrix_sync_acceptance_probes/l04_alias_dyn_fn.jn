@@ -1,0 +1,6 @@
+// 留出探针 L04（本地·单目标非泛型别名展开）：`type D = dyn P` 后 `handle D`、`type F = fn(i64) -> void` 后 `borrow(mut) F`，期望 E0203×2
+trait P { fn id(self) -> i64 }
+type D = dyn P
+type F = fn(i64) -> void
+fn f(x: handle D) -> void { }
+fn g(y: borrow(mut) F) -> void { }

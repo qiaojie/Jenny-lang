@@ -1,0 +1,2 @@
+// 留出探针 P1（配对 .jni/.jn）：蓝图 struct 字段 `handle(own) fn(i64) -> void` 期望 E0203、`arena ViewS` 期望 E0327
+module case

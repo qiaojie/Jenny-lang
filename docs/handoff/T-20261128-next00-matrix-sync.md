@@ -106,3 +106,15 @@
   - G4 导出副本 `regress` **42/42 通过**（`E16` 2577 条 run 2548/2548，`E42` `formal_lags=0`）、`--catalog` **309/309 一致**；
   - `impact_scan` 默认门禁与 `--allow-vnext` 两遍均 **6118 可比文件零变化**（仅当前多 14 条新增语料）；`docs_audit` 核心文档 168 文件失效链接 **0**；
   - 导出副本撤回变异：① 改回 `Predicates.lean` `handle × {dyn, fn}` 为 `E0304` 并重导向量，`E42` 退出码 1（2 格失配）；② 恢复 `mat.handle.dyn` 豁免，`E42` 退出码 1（报 `FC-9 棘轮过期`）。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** `claude-acceptance`（2026-11-28），验收对象 `c93285cf`；报告 [`2026-11-28_next00_matrix_sync_acceptance.md`](../tests/2026-11-28_next00_matrix_sync_acceptance.md)
+- **主体合格：** next/00 §1.7.1 的 10 格 `E0203`、`G-45` 两行视图列与第 3 条、next/08 `E0203`、`Predicates.lean`（定理陈述零改动）与向量、`FM01` 豁免清零均核对无误；17 个五维留出探针基线与待验两侧逐字相同且全部符合规范；4 刀撤回变异全部变红；门禁 42/42、`formal_lags=0`、`impact_scan` 0 变化。本单健全性缺陷 0。
+- **退回原因（小修，文字口径）：** next/08 `E0327` 判定新措辞把 `G-45` 对 `arena T` 对象位的 `E0305` 例外推广到了 `arena []T` / `arena(mut) []T` 元素位，并给泛型别名子类加了“非视图”限定，与 next/00 §1.7.1 第 3 条点名的 `AS<str>` → `E0327`、`P-33 §9.3` 及编译器现行行为（`AS<str>` / `AS<ViewS>` / `AM<ViewS>` 均报 `E0327`）不一致。
+- **必改清单：**
+  1. 改写 next/08 `E0327` 判定：`E0305` 例外只限无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型（如 `AP<str>`、`AliasArena1<ViewS>`）；写明 `arena []T` / `arena(mut) []T` 元素位代入（如 `AS<str>`、`AS<ViewS>`）仍报 `E0327`；去掉或改写“非视图”限定。跑 `diag-sync`，四个 `*-check` 零漂移。
+  2. 补语料（一例一文件，只锁现行行为）：`type AS<T> = arena []T` 配 `AS<str>`、配 `AS<ViewS>` 均期望 `E0327`；同步 `regression_catalog.md` E16 条数。
+  3. 任务日志 §4 `preflight` 行改为实测结论或删去（现为“将于日志提交后执行”，非实测）。
+- **台账：** 本轮不追加“已验收”。

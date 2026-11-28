@@ -1,0 +1,3 @@
+// 留出探针 L02（本地·返回类型位置）：`-> handle(own) dyn P`，期望 E0203
+trait P { fn id(self) -> i64 }
+fn f() -> handle(own) dyn P { return null }

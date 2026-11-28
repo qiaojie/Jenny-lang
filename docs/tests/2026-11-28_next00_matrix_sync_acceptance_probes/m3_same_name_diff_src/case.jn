@@ -1,0 +1,6 @@
+// 留出探针 M3（同名异源）：本地 ViewS 无视图字段（ArenaStorable），ext.ViewS 含 str；`arena ViewS` 期望 0 诊断，`arena ext.ViewS` 期望 E0327
+module case
+import ext
+struct ViewS { n: i64 }
+fn ok(x: arena ViewS) -> void { }
+fn bad(y: arena ext.ViewS) -> void { }

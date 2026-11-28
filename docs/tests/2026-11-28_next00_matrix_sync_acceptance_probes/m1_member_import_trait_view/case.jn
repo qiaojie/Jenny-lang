@@ -1,0 +1,5 @@
+// 留出探针 M1（成员导入）：import ext.{P, ViewS}，`handle dyn P` 期望 E0203、`arena ViewS` 期望 E0327
+module case
+import ext.{P, ViewS}
+fn f(x: handle dyn P) -> void { }
+fn g(y: arena ViewS) -> void { }
