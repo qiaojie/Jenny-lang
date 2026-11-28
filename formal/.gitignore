@@ -1,1 +1,7 @@
 /.lake/
+/.tools-cache/
+**/states/
+**/*_TTrace_*.tla
+**/*_TTrace_*.bin
+**/*.old
+

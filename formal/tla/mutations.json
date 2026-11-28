@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {
+      "spec": "GcRcGuard.tla",
+      "cfg": "GcRcGuard.cfg",
+      "mutations": [
+        {
+          "id": "M1",
+          "file": "GcRcGuard.tla",
+          "find": "USE_KA_RETAIN == TRUE",
+          "replace": "USE_KA_RETAIN == FALSE",
+          "expectInvariant": "Inv_GuardNeverDangles",
+          "note": "撤回 EnterGuard 的 KA 保活增计 → 别名覆写断边后守卫目标死亡，触发悬垂访问"
+        },
+        {
+          "id": "M2",
+          "file": "GcRcGuard.tla",
+          "find": "KbWriteAllowed(o) == ~kbWriter[o] /\\ kbReaders[o] = 0",
+          "replace": "KbWriteAllowed(o) == TRUE",
+          "expectInvariant": "Inv_ReadWriteExclusion",
+          "note": "撤回写路径 KB 冲突检查 → 读守卫期间别名写入或写守卫入栈成功，破坏读写互斥"
+        },
+        {
+          "id": "M3",
+          "file": "GcRcGuard.tla",
+          "find": "RollbackKaOnKbFail(rcAfterKa, o) == [rcAfterKa EXCEPT ![o] = @ - 1]",
+          "replace": "RollbackKaOnKbFail(rcAfterKa, o) == rcAfterKa",
+          "expectInvariant": ["Inv_RcConservation", "Inv_RollbackClean"],
+          "note": "撤回 KB 冲突时已增 KA 的回滚 → 抛 RUNTIME_BORROW_VIOLATION 后遗留幽灵 rc"
+        },
+        {
+          "id": "M4",
+          "file": "GcRcGuard.tla",
+          "find": "CanRetain(o) == rc[o] < RC_MAX",
+          "replace": "CanRetain(o) == TRUE",
+          "expectInvariant": ["Inv_RcBounded", "Inv_RcConservation"],
+          "note": "撤回 Retain / 升级 / KA 触顶 RC_MAX 的上限检查 → rc 越界"
+        },
+        {
+          "id": "M5",
+          "file": "GcRcGuard.tla",
+          "find": "NextWeakGen(g) == IF g < GenMax THEN [gen |-> g + 1, retired |-> FALSE] ELSE [gen |-> g, retired |-> TRUE]",
+          "replace": "NextWeakGen(g) == [gen |-> g, retired |-> FALSE]",
+          "expectInvariant": "Inv_WeakUpgradeSafe",
+          "note": "撤回对象销毁时的弱表代际推进/退役 → 新对象复用槽位后旧弱引用发生 ABA 误升级"
+        }
+      ]
+    }
+  ],
+  "auxiliary": [
+    {
+      "cfg": "GcRcGuardTrace.cfg",
+      "reason": "见证与故障回滚轨迹诱捕配置，由 formal/tla/export_traces.ts 驱动，不作基准全状态运行"
+    }
+  ],
+  "vectorExports": [
+    {
+      "vector": "gc_rc_guard_traces.json",
+      "argv": ["node", "formal/tla/export_traces.ts"]
+    }
+  ]
+}

@@ -1,0 +1,2789 @@
+{
+  "schemaVersion": 1,
+  "model": "formal/tla/GcRcGuard.tla",
+  "specRefs": [
+    "docs/design/specs/next/03_gc_and_managed_heap.md",
+    "docs/design/specs/core/02_ownership_and_borrowing.md#2.3.1",
+    "docs/design/specs/core/05_storage_classes.md#7",
+    "docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md"
+  ],
+  "smallWorld": {
+    "objIds": [
+      1,
+      2
+    ],
+    "slots": [
+      1,
+      2
+    ],
+    "weakEntries": [
+      1
+    ],
+    "weakSlots": [
+      1,
+      2
+    ],
+    "genMax": 2,
+    "maxGuards": 2,
+    "rcMax": 4,
+    "kbReadMax": 2
+  },
+  "traces": [
+    {
+      "id": "T01",
+      "category": "rc_lifecycle",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T01_AllocRelease",
+      "specClause": "next/03 §4.1–§4.2",
+      "description": "分配托管对象后释放唯一强槽立即归零销毁",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T02",
+      "category": "rc_lifecycle",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T02_RetainRelease",
+      "specClause": "next/03 §2.2 #1/#2",
+      "description": "复制强引用后释放首槽对象保持存活，释放末槽后立即销毁",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Retain",
+          "args": {
+            "dstSlot": 2,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T03",
+      "category": "rc_lifecycle",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T03_MoveOwnZeroRc",
+      "specClause": "next/03 §1.2 / §4.1",
+      "description": "own 零计数移交清空源槽并保持对象存活，经新槽释放后销毁",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "MoveOwn",
+          "args": {
+            "dstSlot": 2,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T04",
+      "category": "rc_lifecycle",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T04_CascadeDestroy",
+      "specClause": "next/03 §4.2",
+      "description": "强子边链在父对象归零时触发级联销毁（父子同步死亡）",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 5,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1,
+              2
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T05",
+      "category": "rc_overflow",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T05_RetainOverflow",
+      "specClause": "next/03 §2.2 #5 (M-V4-01)",
+      "description": "Retain 触顶 RC_MAX 原子回滚报 REFCOUNT_OVERFLOW，目标槽维持空（2 槽小世界借 KA 累加至 RC_MAX=4）",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 4,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 2
+          }
+        },
+        {
+          "step": 5,
+          "action": "Retain",
+          "args": {
+            "dstSlot": 2,
+            "srcSlot": 1
+          },
+          "expectOutcome": "REFCOUNT_OVERFLOW",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "T06",
+      "category": "rc_overflow",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T06_WeakUpgradeOverflow",
+      "specClause": "next/03 §2.2 #5 / §5.2",
+      "description": "WeakUpgrade 触顶 RC_MAX 原子回滚报 REFCOUNT_OVERFLOW，弱引用仍有效（2 槽小世界借 KA 累加至 RC_MAX=4）",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 5,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 2
+          }
+        },
+        {
+          "step": 6,
+          "action": "WeakUpgrade",
+          "args": {
+            "dstSlot": 2,
+            "wSlot": 1
+          },
+          "expectOutcome": "REFCOUNT_OVERFLOW",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "T07",
+      "category": "rc_overflow",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T07_OverwriteChildOverflow",
+      "specClause": "core/02 §3.1 #7",
+      "description": "OverwriteChild 右值 retain 触顶 RC_MAX 原子回滚报 REFCOUNT_OVERFLOW（2 槽小世界借 KA 累加至 RC_MAX=4）",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Retain",
+          "args": {
+            "dstSlot": 2,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 5,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 1
+          },
+          "expectOutcome": "REFCOUNT_OVERFLOW",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "T08",
+      "category": "weak_c15",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T08_WeakReuseAndUpgrade",
+      "specClause": "next/03 §5.2–§5.3",
+      "description": "同对象多次派生弱引用满足 1:1 复用且 upgrade 正常返回强引用",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": true
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": false
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "WeakUpgrade",
+          "args": {
+            "dstSlot": 2,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": true
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": false
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T09",
+      "category": "weak_c15",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T09_WeakInvalidateUpgradeNull",
+      "specClause": "next/03 §4.2 / §5.2",
+      "description": "对象归零销毁后弱项即时失效，upgrade 返回 null 并 C15 规范化",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "WeakUpgrade",
+          "args": {
+            "dstSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": null
+          },
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T10",
+      "category": "weak_c15",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T10_WeakIsAliveC15",
+      "specClause": "next/03 §5.2",
+      "description": "WeakIsAlive 在存活期返回 true，销毁后返回 false 并 C15 规范化",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "WeakIsAlive",
+          "args": {
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "alive": true
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 5,
+          "action": "WeakIsAlive",
+          "args": {
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "alive": false
+          },
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T11",
+      "category": "weak_c15",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T11_WeakEqDeadWithNull",
+      "specClause": "next/03 §5.1 (Q4-A2 / Q5)",
+      "description": "已失效弱引用与内建 null 经 C15 规范化判等返回 true 并写回 null",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "WeakEq",
+          "args": {
+            "wSlot1": 1,
+            "wSlot2": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "equal": true
+          },
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T12",
+      "category": "weak_c15",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T12_WeakAbaAndRetire",
+      "specClause": "next/03 §5.3 (M-V4-02)",
+      "description": "代际推进阻止陈旧弱引用误升级到新对象（防 ABA），触顶 GenMax 永久退役",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              2
+            ],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 5,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 2,
+            "wSlot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              2
+            ],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": true
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": false
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 6,
+          "action": "WeakUpgrade",
+          "args": {
+            "dstSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": null
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              2
+            ],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": true
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": false
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 7,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1,
+              2
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T13",
+      "category": "guard_ka",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T13_LemmaWKaSurvivesOverwrite",
+      "specClause": "next/03 §8.6 #1 (引理 W)",
+      "description": "两跳共享路径在末个 gc 对象加 KA+KB，别名断中间边后凭 KA 保活至守卫退出再销毁",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 5,
+          "action": "EnterGuardViaChild",
+          "args": {
+            "mode": "Read",
+            "ownerSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 6,
+          "action": "OverwriteChildNull",
+          "args": {
+            "ownerSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 7,
+          "action": "ExitGuard",
+          "args": {},
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 0
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [
+              2
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T14",
+      "category": "guard_ka",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T14_EnterGuardKaOverflow",
+      "specClause": "next/03 §8.6 #1 / §2.2 #5",
+      "description": "EnterGuard 首步 KA 触顶 RC_MAX 原子回滚报 REFCOUNT_OVERFLOW 且不登记 KB",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Retain",
+          "args": {
+            "dstSlot": 2,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 5,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "REFCOUNT_OVERFLOW",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "T15",
+      "category": "overwrite_inplace",
+      "targetSlice": "S2.4",
+      "witnessPredicate": "Witness_T15_WriteInPlacePreservesIdentity",
+      "specClause": "core/02 §2.3.1 (Q2)",
+      "description": "无守卫时 *g = rhs 原位覆写保持托管对象身份与弱引用有效",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "WeakCreate",
+          "args": {
+            "srcSlot": 1,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "WriteInPlace",
+          "args": {
+            "newVal": 0,
+            "ownerSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "newVal": 0
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "WeakUpgrade",
+          "args": {
+            "dstSlot": 2,
+            "wSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": true,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": false,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T16",
+      "category": "guard_kb",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T16_KbReadStackAndOverflow",
+      "specClause": "next/03 §8.6 #2",
+      "description": "KB 双读叠加共享成功，触顶 KB_READ_MAX 报 BORROW_COUNT_OVERFLOW 并回滚 KA",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 3,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 2
+          }
+        },
+        {
+          "step": 4,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "BORROW_COUNT_OVERFLOW",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "T17",
+      "category": "guard_kb",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T17_KbConflictRollbackClean",
+      "specClause": "next/03 §8.6 #1/#2",
+      "description": "读守卫期间请求写守卫报 RUNTIME_BORROW_VIOLATION 并回滚 KA，退出后释放零幽灵计数",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 3,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Write",
+            "slot": 1
+          },
+          "expectOutcome": "RUNTIME_BORROW_VIOLATION",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 4,
+          "action": "ExitGuard",
+          "args": {},
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 0
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 5,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [],
+            "deadObjs": [
+              1
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T18",
+      "category": "guard_kb",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T18_OverwriteChildKbConflictRollback",
+      "specClause": "core/02 §3.1 #7 / next/03 §8.6 #2",
+      "description": "读守卫期间别名 OverwriteChild 报 RUNTIME_BORROW_VIOLATION 且右值临时 retain 同步回滚",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 4,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 2
+          },
+          "expectOutcome": "RUNTIME_BORROW_VIOLATION",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 5,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [
+              2
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "T19",
+      "category": "guard_kb",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T19_WriteGuardSelfWriteAndExclusion",
+      "specClause": "next/03 §8.6 #2",
+      "description": "持写守卫自身写入放行、别名读守卫报 RUNTIME_BORROW_VIOLATION，出栈后恢复可写",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Write",
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 3,
+          "action": "WriteThroughMutGuard",
+          "args": {
+            "guardIdx": 1,
+            "newVal": 0
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "newVal": 0
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 4,
+          "action": "EnterGuardFromSlot",
+          "args": {
+            "mode": "Read",
+            "slot": 1
+          },
+          "expectOutcome": "RUNTIME_BORROW_VIOLATION",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 5,
+          "action": "ExitGuard",
+          "args": {},
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 0
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 6,
+          "action": "WriteInPlace",
+          "args": {
+            "newVal": 1,
+            "ownerSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "newVal": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "T20",
+      "category": "narrow_w",
+      "targetSlice": "S2.5",
+      "witnessPredicate": "Witness_T20_NarrowGuardBlocksAliasAndKaSurvives",
+      "specClause": "next/03 §8.6 #1 (M-K3-06 / W2-3)",
+      "description": "经子边可空窄化持 KA+KB(Read)：别名写空报 RUNTIME_BORROW_VIOLATION，断中间边仍凭 KA 保活至退出",
+      "steps": [
+        {
+          "step": 1,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 2,
+          "action": "Alloc",
+          "args": {
+            "initVal": 1,
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "obj": 2
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 3,
+          "action": "OverwriteChild",
+          "args": {
+            "ownerSlot": 1,
+            "srcSlot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        },
+        {
+          "step": 4,
+          "action": "EnterGuardViaChild",
+          "args": {
+            "mode": "Narrow",
+            "ownerSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 1
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 5,
+          "action": "WriteInPlace",
+          "args": {
+            "newVal": 0,
+            "ownerSlot": 2
+          },
+          "expectOutcome": "RUNTIME_BORROW_VIOLATION",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 6,
+          "action": "ReleaseSlot",
+          "args": {
+            "slot": 2
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 7,
+          "action": "OverwriteChildNull",
+          "args": {
+            "ownerSlot": 1
+          },
+          "expectOutcome": "OK",
+          "expectReturn": {},
+          "expectObserve": {
+            "aliveObjs": [
+              1,
+              2
+            ],
+            "deadObjs": [],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 1
+          }
+        },
+        {
+          "step": 8,
+          "action": "ExitGuard",
+          "args": {},
+          "expectOutcome": "OK",
+          "expectReturn": {
+            "guardDepth": 0
+          },
+          "expectObserve": {
+            "aliveObjs": [
+              1
+            ],
+            "deadObjs": [
+              2
+            ],
+            "weakAlive": {
+              "1": false,
+              "2": false
+            },
+            "weakIsNull": {
+              "1": true,
+              "2": true
+            },
+            "activeGuardCount": 0
+          }
+        }
+      ]
+    }
+  ]
+}
