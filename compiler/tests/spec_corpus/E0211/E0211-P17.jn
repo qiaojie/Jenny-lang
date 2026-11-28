@@ -1,0 +1,18 @@
+// case: E0211-P17
+// spec: core/02 §2.3.1 第 4 条（S2.4-1 返工 R1 / 台账 D315 正例）：只读 `heap i64`（TrivialCopy）与 `heap String`（SharedValue）形参上 `return *p` 按位复制 / retain，零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+fn read_int(p: heap i64) -> i64 { return *p }
+fn read_str(p: heap String) -> String { return *p }
+
+fn entry() -> i64 {
+  val a: heap i64 = new heap 41
+  val b: heap String = new heap "abc"
+  val n: i64 = read_int(a)
+  val s: String = read_str(b)
+  assert(n == 41)
+  assert(s.len() == 3)
+  return n + s.len()
+}

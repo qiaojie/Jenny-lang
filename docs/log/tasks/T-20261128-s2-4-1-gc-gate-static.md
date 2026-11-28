@@ -412,8 +412,10 @@
 | :--- | :--- | :-: | :--- |
 | 放开 `gc` 整族门禁并重生成 `GRAMMAR_CHECKLIST.md` | `syntax/types/index.ts`、`syntax/new_expr/index.ts`、`verify/skip_audit.ts`、`verify/decl_check/context.ts`、`GRAMMAR_CHECKLIST.md` | **根本** | 放开 `gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn` / `new gc` / `new gc fn`，保留 `new gc(weak)` `NewHeadRecovery` 拦截，跑 `grammar-sync` 零漂移 |
 | 新建 `verify/gc/` 独立子模块（843 行，零平行表，零模块级可变状态，零 `backend/` 导入） | `verify/gc/{gc_typing.ts,gc_ownership.ts,gc_runtime_guard.ts,index.ts}` | **根本** | 集中承载 `gc` 定型/内建方法/比较/解引用/`new gc`/捕获、所有权穿透与 `gc` 边追踪、运行期 `gc` 扫描；全部内建方法与 trait impl 经 `BASE_BUILTIN_INDEX` 消费 `domains.jni` |
-| `gc` 定型、正相容表、良构性与 `post_inst` 规则表 | `sema/builtin_index.ts`、`verify/type_wellformed.ts`、`verify/decl_check/{codes,bounds,compat,literals,member_access,call_sig,patterns,synth,check,decl_rules,post_inst,unprovable}.ts` | **根本** | 补全 Q2–Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 遗漏 `E0515`）、`E0213`（具体 + `post_inst`）、`E0335`（裁定 A 与 `handle` 对齐，且 `gc_tree_only` 豁免 `TypeDyn`/`TypeFn` 保全 `AliasGc<dyn/fn>` 与 `E42`）、`E0353`、`D297`、`G-44`；`check.ts` 抽离 `checkNewExprRules` 保持 `checkRulesAt` 栈帧精简（守护 `E38 add500`） |
+| `gc` 定型、正相容表、良构性与 `post_inst` 规则表 | `sema/builtin_index.ts`、`verify/type_wellformed.ts`、`verify/decl_check/{codes,bounds,compat,literals,member_access,call_sig,patterns,synth,check,decl_rules,post_inst,unprovable}.ts` | **根本** | 补全 Q2–Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 与 `new arena(a) own p` 遗漏 `E0515`，对应 `E0515-N71.jn`）、`E0213`（具体 + `post_inst`）、`E0335`（裁定 A 与 `handle` 对齐，且 `gc_tree_only` 豁免 `TypeDyn`/`TypeFn` 保全 `AliasGc<dyn/fn>` 与 `E42`）、`E0353`、`D297`、`G-44`；`check.ts` 抽离 `checkNewExprRules` 保持 `checkRulesAt` 栈帧精简（守护 `E38 add500`） |
+| 连带修复 `D316`：`typeSame` `TypeRef` 参数区分（SOP §4.3，返工 R2 选 (a)） | `verify/decl_check/compat.ts` `typeSame`（`TypeRef` 分支） | **根本** | 在 `typeSame` 新增 `gc(weak)` 区分的同时，同触点补齐 `handle(own)`/`handle` 与 `borrow(mut)`/`arena(mut)` 区分（符合 P-20 / `next/04 §2` / `next/05 §2.1,§4.1`）；返工补 `E0345-N411.jn`～`N415.jn` 逐格锁死 |
 | `gc` 所有权、穿透可写、拆盒/视图拦截（`Q1` / `E0208` / `E0215` / `G-43`） | `core/types.ts`、`verify/borrow_cfg/{types,build}.ts`、`verify/ownership_checker.ts` | **根本** | `GC_REF`/`GC_WEAK`/`GC_DYN`/`GC_FN` 进 CoreType；Q1 跨 `gc` 边豁免 `!b.mutable`（含 `@tls static` 与 `__narrow_` 窄化穿透）；Q2 `*g` 按存储类分流（`TrivialCopy`/`SharedValue` 合法、`UniqueMove` / `own *g` / `own g.f` 报 `E0208` 且 `redundantOwn` 不降级 `W0203`）；`E0215` 三检查点 + `G-43`（含 `mut dyn` 实参位、区间切片、模式借用绑定、`async` 跳过） |
+| 连带修复 `D315`：`return *p` 对 `deref` 的右值读出分流（SOP §4.3，返工 R1） | `verify/ownership_checker.ts` 返回值检查（`isWhole(path) && value.kind !== "deref"` + 投影分支 `|| value.kind === "deref"`，约 6 行） | **根本** | `core/02 §2.3.1` 第 4 条明文：一般右值位置 `return *e` 中 `TrivialCopy` 按位复制、`SharedValue` retain、`UniqueMove` 报 `E0211`（`heap`）/ `E0208`（`gc`）；同触点顺带修正基线 `heap` 误拒（只读 `heap i64`/`heap String`）与 `[UAF]` 误放（`own p: heap U`），返工补 `E0211-P17.jn` 与 `E0211-N94.jn` 锁死 |
 | §2.7 运行期失败关闭守卫 | `backend/js/gen.ts`（`// TEMP(T15)`） | **临时措施（T15）** | 复用既有 `Unsupported` 通道，在 `emitFn`/`emitConst`/`emitImplConst`/`emitAssert` 扫描运行期 `gc` 用法与跨模块含 `gc` 名义型声明（覆盖 `dependencyInputs`）并豁免 `TypeQueryExpr`（`sizeof<gc fn>`）；已登记 `docs/ledger/compiler.md` `T15`，由 `exec_tests.ts` #108 锁死，计划随 `S2.4-3` 退役 |
 
 ### 9.2 核对补充落位与语料矩阵实测
@@ -455,11 +457,40 @@
 
 ---
 
+## 10. 返工轮记录（2026-11-28，应对验收报告 R1～R4）
+
+本轮返工**零编译器源码改动**（`gc` 主体与三项连带根本修复均已在首轮实现并经独立验收 66/66 + 5/5 + 6 刀撤回变异验证），逐项收口验收报告 §8 必改清单 R1～R4：
+
+1. **R1（`D315`，SOP §4.3 根本连带修复补登与补锁）**：
+   - 在上方 §9.1 修法性质表补登 `ownership_checker.ts` 返回值检查对 `deref` 的分流改动（`isWhole(path) && value.kind !== "deref"` 与投影分支 `|| value.kind === "deref"`，约 6 行，依据 `core/02 §2.3.1` 第 4 条明文，标**根本**）；
+   - 新增独立语料锁死 `heap` 半边：正例 `compiler/tests/spec_corpus/E0211/E0211-P17.jn`（只读 `heap i64` / `heap String` 形参 `return *p` 零诊断，`jrt` 实跑断言 `n == 41` 与 `s.len() == 3`）、反例 `compiler/tests/spec_corpus/E0211/E0211-N94.jn`（`own p: heap U` `return *p` 报 `E0211`）；
+   - 在 `docs/ledger/compiler.md` `D315` 总览改「待验收」并在状态轨迹末尾追加「`→ 已修，待独立验收`」。
+2. **R2（`D316`，选择方案 (a)——SOP §4.3 根本连带修复补登与逐格补锁）**：
+   - 明确选择 **(a)** 保留 `compat.ts` `typeSame` `TypeRef` 分支对 `handle(own)`/`handle` 与 `borrow(mut)`/`arena(mut)` 的参数区分（同触点 2 行，符合 P-20 / `next/04 §2` / `next/05 §2.1,§4.1`，标**根本**）；
+   - 按“一分支一文件”新增 5 条独立反例语料：`E0345-N411.jn`（`Vec<handle(own) Node>` → `Vec<handle Node>`）、`E0345-N412.jn`（`Vec<handle Node>` → `Vec<handle(own) Node>`）、`E0345-N413.jn`（`Vec<arena(mut) Node>` → `Vec<arena Node>`）、`E0345-N414.jn`（`Vec<arena Node>` → `Vec<arena(mut) Node>`）、`E0345-N415.jn`（`fn(borrow(mut) Node) -> i64` 传给 `fn(borrow Node) -> i64`）；
+   - 在 `docs/ledger/compiler.md` `D316` 总览改「待验收」并在状态轨迹末尾追加「`→ 已修，待独立验收`」。
+3. **R3（Q11 `arena` 头补登与补锁）**：
+   - 在 §9.1 与下方告知节补记 `checkNewRefOwnPayloadBoxable` 对 `core/02 §2.2.1` 第 3 条全部非 `heap` 头（`gc` / `handle` / `arena`）统一生效，同步修正基线 `new arena(a) own p` 放行；
+   - 新增 `compiler/tests/spec_corpus/E0515/E0515-N71.jn`（`new arena(a) own p`，`p: heap Node`，报 `E0515`）锁死。
+4. **R4（`impact-predict` 说明、回测清单与全量回归实测）**：
+   - **`impact-predict` 说明**：返工轮零编译器源码改动，仅新增 8 条独立语料文件（非既有文件修改），对 `origin/develop` 全仓既有文件的 `impact_scan` 结果无任何新增变化（仍保持可比 6095 项、预测外影响 0）；
+   - **返工 4 刀撤回变异实测（`/tmp` 副本，4/4 全杀）**：
+     - `M-R1`（撤回 `ownership_checker.ts` 返回值 `deref` 分流）：`E0211-N94` 缺 `E0211`、`E0211-P17` 多 `E0211`（2/2 变红 ✅）；
+     - `M-R2a`（撤回 `compat.ts` `typeSame` `handle` `own` 行）：`E0345-N411`、`E0345-N412` 缺 `E0345`（2/2 变红 ✅）；
+     - `M-R2b`（撤回 `compat.ts` `typeSame` `borrow`/`arena` `mut` 行）：`E0345-N413`、`E0345-N414`、`E0345-N415` 缺 `E0345`（3/3 变红 ✅）；
+     - `M-R3`（撤回 `gc_typing.ts` `arena` 头分支）：`E0515-N71` 缺 `E0515`（1/1 变红 ✅）。
+   - **回测清单与全量回归实测**：已同步 `docs/design/specs/tests/regression_catalog.md` `E16` 行；实测 `regress.ts` **`42 / 42` 全部通过**（耗时 134.7s；`E16` `2676` 条 `run 2654/2654`、`E23` 接受且干净 `502` / 缺陷 `0/0`、`E24` 种子 1 接受 `113` / 缺陷 `0/0`、`E34` `2760` 单元 `capability 0`、`E36` 冲突 `0`、`E42` `120/120, 198/198 (compiler_lags=16)`），`--catalog` 出处 `309` 个 ID、清单 `309` 个 ID 一致。
+
+---
+
 ## 需留意事项（告知）
 
 - **业务裁定补记（用户决策 Q2 选 A）**：确认 `S2.4-0` 两份仅解析探针 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 第 12 行 `parent.children.push(child)` 报 `E0211` 符合 `core/02 §2.1` 与 `next/03 §5.4`，已按授权在 `impact-predict` 中将二者由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
 - **业务裁定补记（用户决策 Q1 / `D301` 选 A）**：`E0335` 在 `gc` 宿主上的检查粒度与现行 `handle` 严格对齐——构造/擦除/捕获位（具体 + 泛型）与泛型实例化类型位（`gc_tree_only`）均报 `E0335`；具体非泛型类型标注位暂不拦，统一留待 `D301` 收口。
-- **连带根本修复同源小漏洞（SOP §4.3，已获验收线确认）**：基线 `new handle own p`（`p: heap T`）遗漏 `E0515`，与本单 Q11 同源且同入口（`check.ts` `checkNewExprRules`），本单已一并根本修复为报 `E0515` 并提示 `own *p`。
+- **连带根本修复同源问题汇总（SOP §4.3，已补语料锁死与台账推进）**：
+  1. **`D315`（🔴 Major，基线 `heap` `return *p` 误拒/误放 `[UAF]`）**：`ownership_checker.ts` 返回值检查对 `deref` 改走 `copyPlace`（`core/02 §2.3.1` 第 4 条），已落 `E0211-P17` / `E0211-N94` 锁死并推进 `D315` 至「待验收」；
+  2. **`D316`（🟡 Minor，基线 `typeSame` 引用构造器参数混同，返工 R2 选 (a)）**：`compat.ts` `typeSame` `TypeRef` 区分 `handle(own)`/`handle`、`borrow(mut)`/`borrow`、`arena(mut)`/`arena`，已落 `E0345-N411`～`N415` 逐格锁死并推进 `D316` 至「待验收」；
+  3. **Q11 非 `heap` 头（`handle` 与 `arena`）**：基线 `new handle own p` 与 `new arena(a) own p`（`p: heap T`）遗漏 `E0515`，同入口一并根本修复并提示 `own *p`，已落 `E0515-N70`（`handle`）与 `E0515-N71`（`arena`）锁死。
 - **形式化差距表 `compiler_lags` 净减 4 条（已获验收线确认）**：已删去 `S2.4` 2 条（`mat.opt.gcWeak`、`mat.alias.opt.gcWeak`）与 `D126` 2 条（`mat.gcWeak.dyn`、`mat.gcWeak.fn`），`E42` 实测 `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)`，未改任何向量，已在 `D126` 卡片状态轨迹补记。
 - **新登记临时措施 `T15`（§2.7 失败关闭防线）**：`compiler/src/backend/js/gen.ts` 接入 `// TEMP(T15)` 复用 `Unsupported` 通道拦截运行期 `gc` 用法（含跨模块 `dependencyInputs`，显式豁免编译期 `TypeQueryExpr`），已在 `docs/ledger/compiler.md` 登记退役计划（随 `S2.4-3` 退役），由 `exec_tests.ts` #108 锁死。
 - **`next/08` `E0213` 判定列口径漏写 `TreeOnly` 提醒**：`docs/design/specs/next/08_diagnostics_registry.md` L66 仅写了 `MayContainStrongGc(T)`，遗漏了 `next/03 §11` 第 2 条规定的 `TreeOnly(T)`；本单实现严格以 `next/03 §11` 第 2 条（`MayContainStrongGc ∨ TreeOnly`）为准，记录备查。

@@ -110,8 +110,8 @@
 | [**D312**](#d312) | `gen.ts` `armTail` 调 `retValue(e)` 将外层函数返回类型 `fn.ret.type` 泄漏为内部 `if`/`match` 臂尾 `want`，掩盖容器臂 `TupleExpr`/`ArrayLitExpr` 自身类型（致 `H13/s3d` 未报溢出） | B2b 第 0 步 H13/s3d 探针定位 | backend/js/gen.ts `armTail` / `retValue` / `ifExpr` / `matchExpr` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags`，§4.3 连带修复） |
 | [**D313**](#d313) | 泛型结构体实例（`Bx<f32>`）的 `T` 字段赋浮点字面量 `b.v = 2.5` 误报 `E0313`“不能定型为 `T`”（字段类型未按实例实参代换） | B2b 验收留出探针（`2026-11-27_jrt_slot_family_tags_acceptance.md`，`x_e0313_generic_field.jn`） | verify/decl_check（字段赋值的字面量定型） | 🟡 Minor | 开放 | 待排期 |
 | [**D314**](#d314) | `gen.ts` `fieldKeyFor` / `memberTy` 用 `resolveType` 未展开泛型元组别名（`type G<T> = (T, i64)`），致 `t.p0 = v` 写进键 `"p0"` 而非 `"0"`（基线 `pair/case.jn:galias` 断言失败） | B2b 独立验收 N1 与留出探针 `pair/case.jn:galias`（`2026-11-27_jrt_slot_family_tags_acceptance.md` §6） | backend/js/gen.ts `fieldKeyFor`/`memberTy` + runtime/jrt.ts `resolveRecKey` | 🟡 Minor | 已验收 | B2b（`T-20261128-jrt-slot-family-tags` 返工，N1 同源根治） |
-| [**D315**](#d315) | `return *p`（`p: heap T`）一般右值读出走了“返回整绑定”分支：只读形参 `heap i64` / `heap String` 上 `return *p` 误报 `E0211`；`own p: heap U`（`U` 为 `UniqueMove`）上 `return *p` 被放行，`jrt` 报 `[UAF]` | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H51` / `H52` / `run/R5_baseline_uaf.jn`） | verify/ownership_checker.ts `returnValue`（整绑定分支与投影分支对 `deref` 的分流） | 🔴 Major | 开放 | 本单分支已顺带改对但未声明、未锁死，随 `S2.4-1` 返工补锁（见报告必改清单 R1） |
-| [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 开放 | 本单分支已顺带改对但未声明、未锁死，随 `S2.4-1` 返工补锁或撤回（见报告必改清单 R2） |
+| [**D315**](#d315) | `return *p`（`p: heap T`）一般右值读出走了“返回整绑定”分支：只读形参 `heap i64` / `heap String` 上 `return *p` 误报 `E0211`；`own p: heap U`（`U` 为 `UniqueMove`）上 `return *p` 被放行，`jrt` 报 `[UAF]` | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H51` / `H52` / `run/R5_baseline_uaf.jn`） | verify/ownership_checker.ts `returnValue`（整绑定分支与投影分支对 `deref` 的分流） | 🔴 Major | 待验收 | `S2.4-1` 返工 R1 补登连带修复并落 `E0211-P17` / `E0211-N94` 锁死，待独立验收 |
+| [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 待验收 | `S2.4-1` 返工 R2(a) 补登连带修复并落 `E0345-N411`～`N415` 锁死，待独立验收 |
 | [**D317**](#d317) | 引用壳内建闭集与内层同名方法冲突时，`(*p).m(...)` 提示只附在实参个数 / 实参类型不符的 `E0346` / `E0345` 上；冲突表现为返回值进错位置的 `E0345`（如 `val i: i64 = g.weak()`、`val i: i64 = p.get()`）不附提示 | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H54`、`pkg/K07`；merge-base 基线 `arena` 同样） | verify/decl_check/check.ts `arenaShadowHintOfCall` 注入点（`arena` 与 `gc` 共用） | ⚪ 诊断提示 | 开放 | 待排期（Minor 清债池；不影响判定，只缺提示文案） |
 
 ## 条目详情
@@ -1517,6 +1517,7 @@
 - **修法 / 关闭条件**：`orch/T-20261128-s2-4-1-gc-gate-static` 分支已为 `gc` 的 `return *g` 把 `deref` 从整绑定分支剔出、改走 `copyPlace`（同时修正 `heap`），实测 `H51` 零诊断、`H52` 报 `E0211`；但未在任务日志声明为连带修复，且撤回后只有 `gc` 语料 `E0208-P3` 变红，`heap` 半边无语料锁。关闭条件：补 `heap` 正反例语料锁死并在任务日志登记修法性质后经独立验收
 - **状态轨迹**：
   - 开放（🔴 Major；2026-11-28 `claude-acceptance` 按 `S2.4-1` 独立验收经 `ledger_seq.ts` 领号登记，基线既有；本单分支已改对但未声明、未锁死，随本单返工补锁）
+  - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-s2-4-1-gc-gate-static` 返工 R1：按 SOP §4.3 补登为 `ownership_checker.ts` 返回值检查同触点根本连带修复，新增 `E0211-P17.jn`（`heap i64`/`heap String` 实跑断言返回值）与 `E0211-N94.jn`（`own p: heap U` 报 `E0211`）锁死；撤回 `deref` 分流两条均变红）
 
 ### D316
 
@@ -1529,6 +1530,7 @@
 - **修法 / 关闭条件**：`orch/T-20261128-s2-4-1-gc-gate-static` 分支在加 `gc` / `gc(weak)` 区分时顺带加了 `handle` 的 `own`、`borrow` / `arena` 的 `mut` 区分，实测 `H53` 报 `E0345`；未声明，撤回这两行后全量语料仍 2646/2646 全绿。关闭条件：补语料锁死并登记修法性质（或撤回、留后续单）后经独立验收
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `claude-acceptance` 按 `S2.4-1` 独立验收经 `ledger_seq.ts` 领号登记，基线既有；本单分支已改对但未声明、未锁死）
+  - → **已修，待独立验收**（2026-11-28 `agy-code`，`T-20261128-s2-4-1-gc-gate-static` 返工 R2(a)：按 SOP §4.3 补登为 `compat.ts` `typeSame` 同触点根本连带修复，新增 `E0345-N411.jn`～`N415.jn` 逐格锁死 `Vec<handle(own) N>` ↔ `Vec<handle N>`、`Vec<arena(mut) N>` ↔ `Vec<arena N>` 与 `fn(borrow(mut) N)` → `fn(borrow N)`；撤回对应分支均变红）
 
 ### D317
 

@@ -222,3 +222,18 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 - **退回原因：** 三处超出 `gc` 范围的非 `gc` 行为改动未在日志声明、撤回后没有测试变红——`return *p` 在 `heap` 上的读出口径（顺带修掉基线 `[UAF]`，新登记 `D315`）、`typeSame` 区分 `handle(own)` / `borrow(mut)` / `arena(mut)`（新登记 `D316`）、Q11 对 `arena` 头的 `E0515`。改动方向都符合规范，**返工只需补语料锁死与日志声明，不需要改实现**。
 - **必改清单：** 见报告 §8（R1～R4）。
 - **另登记：** `D317`（`(*p).m(...)` 同名提示只覆盖实参不符，`arena` 基线既有），不阻塞本单。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收（2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
+- **返工处置（零编译器源码改动，逐项收口 R1～R4）**：
+  1. **R1（`D315`）**：在任务日志 §9.1 / §10 按实施 SOP §4.3 补登 `ownership_checker.ts` 返回值检查对 `deref` 的分流改动（`core/02 §2.3.1` 第 4 条，标**根本**）；新增 `E0211-P17.jn`（只读 `heap i64` / `heap String` 形参 `return *p` 零诊断且 `jrt` 断言实值）与 `E0211-N94.jn`（`own p: heap U` `return *p` 报 `E0211`）锁死；`docs/ledger/compiler.md` `D315` 总览改「待验收」并追加轨迹「`→ 已修，待独立验收`」。
+  2. **R2（`D316`，选择方案 (a)）**：按 SOP §4.3 补登 `compat.ts` `typeSame` `TypeRef` 分支对 `handle(own)`/`handle` 与 `borrow(mut)`/`arena(mut)` 的参数区分（标**根本**）；按一分支一文件新增 5 条独立语料 `E0345-N411.jn`～`N415.jn` 逐格锁死；`docs/ledger/compiler.md` `D316` 总览改「待验收」并追加轨迹「`→ 已修，待独立验收`」。
+  3. **R3（Q11 `arena` 头）**：在任务日志补记 `checkNewRefOwnPayloadBoxable` 同步修正基线 `new arena(a) own p` 放行，新增 `E0515-N71.jn` 锁死 `new arena(a) own p`（`p: heap Node`）报 `E0515`。
+  4. **R4（日志、回测清单与回归复核）**：已同步任务日志 §9.1/§10/`impact-predict` 说明与 `regression_catalog.md` `E16` 行（`2676` 条，`run 2654/2654`）。
+- **返工实测证据**：
+  - 撤回变异（`/tmp` 副本）：4 / 4 必红全杀（`M-R1` 杀 `E0211-P17`/`N94`，`M-R2a` 杀 `E0345-N411`/`N412`，`M-R2b` 杀 `E0345-N413`/`N414`/`N415`，`M-R3` 杀 `E0515-N71`）。
+  - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全部通过**（`E16` `run 2654/2654`、`E23` 接受且干净 `502` / 缺陷 `0/0`、`E24` 种子 1 缺陷 `0/0`、`E34` `capability 0`、`E36` 冲突 `0`、`E42` `120/120, 198/198 (compiler_lags=16)`）；`--catalog` `309/309` 一致。
+  - `node tools/preflight.ts --task T-20261128-s2-4-1-gc-gate-static --base origin/develop`：见提交后实跑校验。
