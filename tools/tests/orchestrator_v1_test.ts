@@ -1627,8 +1627,11 @@ async function case11(): Promise<void> {
   ctx = e5.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("A-gate (e) 待验侧不复现：判“不稳定”，按新引入返工",
-    ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 && (implPrompts(e5)[1] ?? "").includes("不稳定"), (implPrompts(e5)[1] ?? "").slice(0, 800));
+  const pe = implPrompts(e5)[1] ?? "";
+  // 断言逐条归类与计数值：计数行固定含“不稳定 N”，只断言“不稳定”三个字时归成别的类也能过
+  expect("A-gate (e) 待验侧不复现：defect_1 逐条归类为“不稳定”且计数为 1，按新引入返工",
+    ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 &&
+    /defect_1（[^\n]*→ \*\*不稳定（待验侧不复现）\*\*/.test(pe) && pe.includes("本单新引入 0 / 不稳定 1 / 重放失败 0"), pe.slice(0, 1600));
   // (e2) 类不同：待验侧内存、基线侧只有类型 → 不判基线既有
   const e6 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REPT }) });
   ctx = e6.ctx();

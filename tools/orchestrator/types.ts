@@ -337,6 +337,8 @@ export interface BlockInfo {
   decision?: DecisionRecord;
   /** 挂起时所处阶段（决定拍板续跑是否算新的一轮返工；旧缓存缺省时按 history 回推） */
   raisedIn?: TaskState;
+  /** 回到 PENDING 时不视为“用户已放行开工”（不置 prestartApproved），二级分支预检照常执行 */
+  keepPrestartChecks?: boolean;
 }
 
 export interface IssueRecord {
@@ -353,6 +355,8 @@ export interface DecisionLogEntry {
   readonly file: string;
   status: "待拍板" | "已拍板";
   choice?: string;
+  /** 所选选项的标签（applyDecision 写入；旧状态缓存与 retry / 自动作结没有该字段） */
+  choiceLabel?: string;
   note?: string;
 }
 

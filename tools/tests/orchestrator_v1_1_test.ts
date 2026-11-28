@@ -11,6 +11,8 @@
 //   6 两段式 plan.md（附 1 永不覆盖、附 2 按步人话+账单、附 3 汇总、tickets.ts 与 validate 零警告、V1 平滑升级）
 //   7 飞书卡片（🔵 开工卡、🟢 完成卡无预期外省略“需留意”、sanitizeLarkMd 泛型保护与无双句号、隐私脱敏与去源码/diff）
 //   8 accept_rules：checkAcceptanceChange 单元（缓存与源码越界、台账只追加、交接单只许追加、提案状态行）、验收分支 pre-commit 钩子当场拒绝、提示词与规则一致
+//   23～26 Wave 1 出口流程摩擦（T-20261128-orch-wave1-friction）：开跑前待确认标记与 validate / doPending 拦截、PENDING 决策单同步进 worktree 与 choiceLabel、
+//          设计卡两节提示词与铁律 5 刹车、patch_census R 列设计卡条款号列表
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
@@ -32,8 +34,9 @@ import { ACCEPT_WRITE_RULES, checkAcceptanceChange, renderAcceptWriteRules } fro
 import { hookPreCommit } from "../preflight.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import {
-  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, runBatch,
+  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
 } from "../orchestrator/state_machine.ts";
+import * as storeNs from "../orchestrator/store.ts";
 import { batchSeedRange, detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
 import { deriveTicketState, isImplCommit } from "../tickets.ts";
 import {
@@ -2385,10 +2388,10 @@ function case21(): void {
   const s0i = promptStep0Impl({ ...pCtx, agentId: "agy-code" });
   const s0r = promptStep0Review(pCtx, { exportDir: "/tmp/exp" });
   const acc = promptAccepting(pCtx, { workDir: "/tmp/acc", accBranch: "orch/T-20261125-fr-acc", accTip: "abc", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "r.md" });
-  expect("第 0 步写卡：设计卡须有“## 待裁定项”（含交接单要求开跑前确认而未记录的口径），原型探针 / 改动摘要须提交供核对",
-    s0i.includes("## 待裁定项") && s0i.includes("开跑前") && s0i.includes("原型") && s0i.includes("_step0/"), s0i);
-  expect("第 0 步核对：允许在 /tmp 自建临时目录写探针抽样实测（导出副本仍只读），待裁定项非空一律 NEED_HUMAN 汇总",
-    s0r.includes("/tmp") && s0r.includes("临时探针") && s0r.includes("待裁定项") && /待裁定项[^。]*NEED_HUMAN/.test(s0r) && s0r.includes("不要求复现实施方"), s0r);
+  expect("第 0 步写卡：设计卡须有“## 待用户裁定项”（含交接单要求开跑前确认而未记录的口径），原型探针 / 改动摘要须提交供核对",
+    s0i.includes("## 待用户裁定项") && s0i.includes("开跑前") && s0i.includes("原型") && s0i.includes("_step0/"), s0i);
+  expect("第 0 步核对：允许在 /tmp 自建临时目录写探针抽样实测（导出副本仍只读），待用户裁定项非空一律 NEED_HUMAN 汇总",
+    s0r.includes("/tmp") && s0r.includes("临时探针") && s0r.includes("待用户裁定项") && /待用户裁定项[^。]*NEED_HUMAN/.test(s0r) && s0r.includes("不要求复现实施方"), s0r);
   expect("验收撤回变异副本：在 /tmp 复制整个验收 worktree（含 library/ 与 docs/，仅排除 .git 与 node_modules），不在验收 worktree 里改 compiler/",
     acc.includes("复制整个验收 worktree") && acc.includes("library/"), acc.slice(0, 200));
   expect("第 0 步连带修复分流：实施与核对提示词同步 4 项门槛（同触点、规范明文、小改动、边界可控）",
@@ -2490,6 +2493,270 @@ function case22(): void {
   expect("④ 非返工轮不含铁律 5 刹车段", !imp.includes("铁律 5 刹车") && !s0i.includes("铁律 5 刹车"), "");
 }
 
+
+// ---------------------------------------------------------------------------
+// case23～case26：Wave 1 出口流程摩擦收口（T-20261128-orch-wave1-friction）
+// ---------------------------------------------------------------------------
+
+type FindMarkers = (text: string) => string[];
+/** 实现前该导出不存在：按“什么都查不到”处理，让相关断言逐条变红，而不是整份测试在 import 处崩掉 */
+const findMarkers: FindMarkers = (storeNs as unknown as { findUnconfirmedPreRunMarkers?: FindMarkers }).findUnconfirmedPreRunMarkers ?? ((): string[] => []);
+
+const F3 = "\x60\x60\x60";
+
+function case23(): void {
+  console.log("\n[23] 开跑前待用户确认标记：findUnconfirmedPreRunMarkers 与 validate");
+  const hit = (name: string, lines: string[], n: number, has: string[] = []): void => {
+    const r = findMarkers(lines.join("\n"));
+    expect(name, r.length === n && has.every((h) => r.some((x) => x.includes(h))), JSON.stringify(r));
+  };
+  hit("独立注释标记命中（含行号）", ["# T", "", "<!-- NEED_USER_CONFIRM -->", "", "正文"], 1, ["NEED_USER_CONFIRM", "3"]);
+  hit("注释标记跟在正文行尾、无内部空格也命中", ["- 口径甲 <!--NEED_USER_CONFIRM-->"], 1);
+  hit("## 开跑前待用户确认 下未勾选项逐条命中", ["## 开跑前待用户确认", "", "- [ ] 口径一", "- [ ] 口径二"], 2, ["口径一", "口径二"]);
+  hit("### 待用户确认（带括注）下的 * 与数字列表也命中", ["### 待用户确认（两项）", "* [ ] 星号项", "1. [ ] 数字项"], 2, ["星号项", "数字项"]);
+  hit("## 节内的 ### 子节仍属本节；到下一个同级标题为止", ["## 待用户确认", "### 子节", "- [ ] 子节项", "## 要做什么", "- [ ] 节外项"], 1, ["子节项"]);
+  hit("### 节到同级或更高级标题为止", ["### 开跑前待用户确认：口径", "- [ ] 内", "### 另一节", "- [ ] 外一", "## 高级节", "- [ ] 外二"], 1, ["内"]);
+  hit("已勾选 [x] / [X] 不报", ["## 开跑前待用户确认", "- [x] 已定一", "- [X] 已定二"], 0);
+  hit("普通节与 ## 用户已定 里的未勾选项不报", ["## 用户已定", "- [ ] 与确认无关", "## 完成标准", "- [ ] 待办"], 0);
+  hit("标题只是提到“待用户确认”的其他节不算（如“## 配对现状（实测，待用户确认口径）”）", ["## 配对现状（实测，待用户确认口径）", "- [ ] 现状项", "## 待用户确认事项的历史", "- [ ] 历史项"], 0);
+  hit("围栏代码块里的示例不报（\x60\x60\x60 与 ~~~）", [F3 + "markdown", "<!-- NEED_USER_CONFIRM -->", "## 开跑前待用户确认", "- [ ] 示例", F3, "~~~", "<!-- NEED_USER_CONFIRM -->", "~~~"], 0);
+  hit("节内围栏代码块里的 - [ ] 与“## ”行不影响节边界与结果", ["## 开跑前待用户确认", F3, "## 假标题", "- [ ] 示例", F3, "- [ ] 真项"], 1, ["真项"]);
+  hit("更长围栏嵌套短围栏时整体仍是代码", ["\x60" + F3, F3, "<!-- NEED_USER_CONFIRM -->", F3, "\x60" + F3], 0);
+  hit("行内代码里引用标记不报", ["写入标记（\x60<!-- NEED_USER_CONFIRM -->\x60 或 \x60## 待用户确认\x60 节）"], 0);
+  hit("未闭合的围栏按普通文本处理（失败关闭）", [F3, "<!-- NEED_USER_CONFIRM -->"], 1);
+  hit("CRLF 换行同样命中", ["## 开跑前待用户确认\r", "- [ ] 项\r"], 1);
+
+  const real = readFileSync(join(srcRoot!, "docs/handoff/T-20261128-orch-wave1-friction.md"), "utf8");
+  expect("本单交接单（行内引用了两种标记）0 误报", findMarkers(real).length === 0, JSON.stringify(findMarkers(real)));
+  // 历史兼容：仓内全部批次现存交接单 0 误报
+  const batchesDir = join(srcRoot!, "docs/orchestrator/batches");
+  let checked = 0;
+  const falseHits: string[] = [];
+  for (const b of readdirSync(batchesDir)) {
+    const bj = join(batchesDir, b, "batch.json");
+    if (!existsSync(bj)) continue;
+    const j = JSON.parse(readFileSync(bj, "utf8")) as { tasks?: { handoff_path?: string }[] };
+    for (const t of j.tasks ?? []) {
+      const p = join(srcRoot!, t.handoff_path ?? "");
+      if ((t.handoff_path ?? "") === "" || !existsSync(p)) continue;
+      checked++;
+      const r = findMarkers(readFileSync(p, "utf8"));
+      if (r.length > 0) falseHits.push(t.handoff_path + "：" + r.join("；"));
+    }
+  }
+  expect("历史兼容：仓内既有批次的现存交接单（" + checked + " 份）0 误报", checked > 20 && falseHits.length === 0, falseHits.join("\n"));
+
+  const root = join(tmp, "c23_validate");
+  const BID = "B-20261128-c23", ID1 = "T-20261128-c23";
+  put(root, "docs/orchestrator/batches/" + BID + "/batch.json", JSON.stringify({
+    batch_id: BID, base_branch: "origin/develop", mode: "serial", auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 1, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: ID1, title: "c23", handoff_path: "docs/handoff/" + ID1 + ".md", step0_required: false, depends_on: [] }],
+  }));
+  put(root, "docs/orchestrator/batches/" + BID + "/plan.md", "# 批次\n\n## 2. 任务总表\n\n| " + ID1 + " | c23 | 待指派 |\n");
+  put(root, "docs/handoff/" + ID1 + ".md", "# " + ID1 + "\n\n## 开跑前待用户确认\n\n- [ ] 是否扩范围\n");
+  const errs = validateBatchDir(root, BID);
+  expect("validateBatchDir：未确认标记进错误列表，写明交接单路径与命中项", errs.length === 1 && errs[0]!.includes("docs/handoff/" + ID1 + ".md") && errs[0]!.includes("是否扩范围"), JSON.stringify(errs));
+  const cliRun = spawnSync("git", ["init", "-q", "-b", "develop", root], { encoding: "utf8" });
+  const v = spawnSync(process.execPath, [join(srcRoot!, "tools/orchestrator.ts"), "validate", BID], { cwd: root, encoding: "utf8" });
+  expect("真实 CLI validate：未确认时退出码 1 并点名", cliRun.status === 0 && v.status === 1 && (v.stdout ?? "").includes("是否扩范围"), (v.stdout ?? "") + (v.stderr ?? ""));
+  put(root, "docs/handoff/" + ID1 + ".md", "# " + ID1 + "\n\n## 开跑前待用户确认\n\n- [x] 是否扩范围\n");
+  expect("勾选后 validateBatchDir 零错误", validateBatchDir(root, BID).length === 0, JSON.stringify(validateBatchDir(root, BID)));
+}
+
+/** case24 用的最小环境：单任务批次 + bare origin + 脚本化 runner（门禁全绿） */
+function frictionEnv(name: string, handoffBody: string): { repo: string; tid: string; hp: string; ctx: () => ReturnType<typeof createContext>; prompts: { stage: string; prompt: string }[]; notifier: MemoryNotifier; commitHandoff: (body: string) => void } {
+  const base = join(tmp, name);
+  const repo = join(base, "repo");
+  const bare = join(base, "bare.git");
+  const wtsRoot = join(base, "wts");
+  mkdirSync(repo, { recursive: true });
+  G(repo, ["init", "-q", "-b", "develop"]);
+  G(repo, ["config", "user.name", "t"]);
+  G(repo, ["config", "user.email", "t@x.invalid"]);
+  const BID = "B-20261128-" + name.replace(/_/g, "-"), tid = "T-20261128-" + name.replace(/_/g, "-");
+  const hp = "docs/handoff/" + tid + ".md";
+  put(repo, ".gitignore", ".orchestrator/\n");
+  put(repo, "compiler/src/f.ts", "export const x = 1;\n");
+  put(repo, "docs/tests/fuzz_seeds.json", JSON.stringify({ next_seed: 20290001, historical_used_seeds: [], allocations: [] }, null, 2));
+  put(repo, hp, "# " + tid + "：任务\n\n" + handoffBody);
+  put(repo, "docs/orchestrator/batches/" + BID + "/batch.json", JSON.stringify({
+    batch_id: BID, base_branch: "origin/develop", mode: "serial", auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false,
+    defaults: { impl_cli: "agy", impl_agent_id: "agy-code", accept_cli: "claude", accept_agent_id: "claude-acceptance", max_preflight_retries: 1, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60 },
+    tasks: [{ id: tid, title: name, handoff_path: hp, step0_required: false, depends_on: [] }],
+  }, null, 2));
+  put(repo, "docs/orchestrator/batches/" + BID + "/plan.md", ["# 批次 " + BID, "", "<!-- ORCH:BEGIN:tasks -->", "| 任务 ID | 目标 | 执行状态 | 当前状态 |", "| :-- | :-- | :-- | :-- |", "| " + tid + " | " + name + " | 待开工 | 待指派 |", "<!-- ORCH:END:tasks -->"].join("\n"));
+  G(repo, ["add", "-A"]);
+  G(repo, ["commit", "-q", "-m", "[human] init"]);
+  G(tmp, ["init", "-q", "--bare", bare]);
+  G(repo, ["remote", "add", "origin", bare]);
+  G(repo, ["push", "-q", "-u", "origin", "develop"]);
+  const local = new LocalRunner({ repoRoot: repo, worktreesRoot: wtsRoot });
+  let wtPath = "";
+  const prompts: { stage: string; prompt: string }[] = [];
+  const runner = {
+    name: "mock-" + name,
+    async prepareWorkspace(taskId: string, baseRef: string, opts?: { resume?: boolean; batchId?: string }) {
+      const r = await local.prepareWorkspace(taskId, baseRef, opts);
+      wtPath = r.worktreePath;
+      return r;
+    },
+    async pushWorkBranch(): Promise<void> { /* 本用例不关心推送 */ },
+    async exportArchive(wt: string, ref: string) { return local.exportArchive(wt, ref); },
+    async cleanupWorkspace(): Promise<void> { /* 保留现场 */ },
+    async runCommand(_cwd: string, cmd: string) {
+      if (cmd.includes("regress.ts")) return { code: 0, stdout: "40 / 40 项通过\n", stderr: "" };
+      if (cmd.includes("patch_census.py")) return { code: 0, stdout: "| **合计** | 0 | 0 | 0 | 0 | 0 | 0 | 0 |\n", stderr: "" };
+      if (cmd.includes("impact_scan.ts")) {
+        const m = /--json\s+'([^']+)'/.exec(cmd);
+        if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
+        return { code: 0, stdout: "ok\n", stderr: "" };
+      }
+      if (cmd.includes("fuzz.ts")) return { code: 0, stdout: "健全性缺陷 0（内存）/ 0（类型）\n变异后不可达语句变多的变异体 0\n", stderr: "" };
+      return { code: 0, stdout: "", stderr: "" };
+    },
+    async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+      const stage = opts.tag?.stage ?? "UNKNOWN";
+      prompts.push({ stage, prompt: opts.prompt });
+      if (stage === "IMPLEMENTING") {
+        put(wtPath, "compiler/src/f.ts", "export const x = 2;\n");
+        const sha = commitIn(wtPath, "agy-code", tid, "feat: fix");
+        return { code: 0, sessionId: "s-i", rawLogPath: "i.log", receipt: { verdict: "PASS", commit: sha, summary: "impl ok", human_note: "编码完成。", unexpected_notes: [] } };
+      }
+      if (stage === "ACCEPTING") {
+        put(opts.cwd, "docs/tests/2026-11-28_" + name + "_acceptance.md", "# 报告\n");
+        put(opts.cwd, hp, get(opts.cwd, hp) + "\n## 验收结论\n\n- **结论：** 已验收\n");
+        commitAcc(opts.cwd, tid);
+        return { code: 0, sessionId: "s-a", rawLogPath: "a.log", receipt: { verdict: "PASS", commit: null, summary: "ok", human_note: "通过。", unexpected_notes: [] } };
+      }
+      return { code: 0, sessionId: "s", rawLogPath: "x.log", receipt: { verdict: "PASS", commit: null, summary: "ok", unexpected_notes: [] } };
+    },
+  };
+  const notifier = new MemoryNotifier();
+  return {
+    repo, tid, hp, prompts, notifier,
+    ctx: () => createContext({ root: repo, batchId: BID, runner, notifier, worktreesRoot: wtsRoot }),
+    commitHandoff: (body: string): void => {
+      put(repo, hp, "# " + tid + "：任务\n\n" + body);
+      G(repo, ["add", "-A"]);
+      G(repo, ["commit", "-q", "-m", "[human] 交接单确认"]);
+      G(repo, ["push", "-q", "origin", "develop"]);
+    },
+  };
+}
+
+async function case24(): Promise<void> {
+  console.log("\n[24] doPending 拦截未确认标记；PENDING 阶段决策单同步进任务 worktree；验收提示带 choiceLabel");
+  const unconfirmed = "## 开跑前待用户确认\n\n- [ ] 是否扩范围\n";
+  const e = frictionEnv("c24_sync", unconfirmed);
+  let ctx = e.ctx();
+  await runBatch(ctx);
+  let t = ctx.state.tasks[e.tid]!;
+  expect("doPending：未确认标记 → SPEC_RULING 拦截（resume PENDING），不建分支与 worktree、不调任何 Agent",
+    t.state === "BLOCKED_HUMAN" && t.block?.gate_type === "SPEC_RULING" && t.block.resume === "PENDING" && t.worktreePath === null && t.branch === null && e.prompts.length === 0 &&
+    (t.block.background + t.block.evidence).includes("是否扩范围") && (t.block.background + t.block.evidence).includes(e.hp),
+    t.state + " " + JSON.stringify(t.block));
+  const q1 = t.decisionLog[0]?.file ?? "";
+  expect("拦截的决策单写在 .orchestrator/pending/ 下", q1 !== "" && existsSync(join(e.repo, ".orchestrator/pending", q1)), q1);
+
+  // 拍板续跑但标记还在 → 重新检查，再次拦截（不因拍板放行）
+  const d1 = await decideTask(ctx, e.tid, { choice: "A", actor: "human" }, { run: true });
+  t = ctx.state.tasks[e.tid]!;
+  expect("选 A 续跑但标记仍在：再次拦截为 Q2，仍不调 Agent", d1.ok && t.state === "BLOCKED_HUMAN" && t.block?.question === 2 && e.prompts.length === 0, t.state + " " + d1.message + " Q" + t.block?.question);
+  expect("确认标记的拍板不顺带跳过分支预检（prestartApproved 未置位）", t.prestartApproved !== true, String(t.prestartApproved));
+  const label1 = t.decisionLog[0]?.choiceLabel ?? "";
+  expect("applyDecision 把所选选项标签写进 DecisionLogEntry.choiceLabel", label1.startsWith("A（推荐）"), JSON.stringify(t.decisionLog[0]));
+
+  e.commitHandoff("## 开跑前待用户确认\n\n- [x] 是否扩范围\n\n## 用户已定\n\n- 不扩范围。\n");
+  ctx = e.ctx();
+  const d2 = await decideTask(ctx, e.tid, { choice: "A", note: "已勾选", actor: "human" }, { run: true });
+  t = ctx.state.tasks[e.tid]!;
+  const wt = t.worktreePath ?? "";
+  const files = t.decisionLog.map((x) => x.file);
+  expect("确认落盘后续跑：通过 PENDING / PREPARE 进入实施并走完验收", d2.ok && e.prompts.some((p) => p.stage === "IMPLEMENTING") && e.prompts.some((p) => p.stage === "ACCEPTING"), t.state + " " + d2.message + " " + t.history.map((h) => h.to).join(">"));
+  const f0 = files[0] ?? "（无决策单）";
+  const tracked = wt === "" || files.length === 0 ? "" : G(wt, ["ls-files", "--", ...files]);
+  expect("doPrepare：两张决策单复制进任务 worktree 并提交（git 跟踪）", files.length === 2 && wt !== "" && files.every((f) => existsSync(join(wt, f)) && tracked.includes(f)), JSON.stringify({ files, tracked }));
+  const prepCommit = wt === "" ? "" : G(wt, ["log", "--format=%H", "--diff-filter=A", "--", f0]).trim().split("\n").pop() ?? "";
+  const prepMsg = prepCommit === "" ? "" : G(wt, ["log", "-1", "--format=%s", prepCommit]);
+  expect("决策单随 PREPARE 迁出那次状态提交入库", prepMsg.includes("PREPARE → IMPLEMENTING"), prepMsg);
+  expect("同步进来的决策单带拍板结果（取 pending 里回写后的版本）", wt !== "" && existsSync(join(wt, f0)) && get(wt, f0).includes("已拍板"), wt !== "" && existsSync(join(wt, f0)) ? get(wt, f0).slice(0, 600) : "文件不存在：" + f0);
+  const accP = e.prompts.find((p) => p.stage === "ACCEPTING")?.prompt ?? "";
+  expect("验收提示带选项标签与存在的决策单路径",
+    label1 !== "" && files.length === 2 && accP.includes("选 A——" + label1) && accP.includes("详见 " + files[0]) && accP.includes("详见 " + files[1]) && !accP.includes("决策单未在工作树内"),
+    accP.slice(accP.indexOf("用户已拍板"), accP.indexOf("用户已拍板") + 900));
+
+  // 决策单原文丢失（pending 目录被清）：不得给出指向不存在路径的“详见”
+  const m = frictionEnv("c24_missing", unconfirmed);
+  ctx = m.ctx();
+  await runBatch(ctx);
+  m.commitHandoff("## 开跑前待用户确认\n\n- [x] 是否扩范围\n");
+  ctx = m.ctx();
+  const mf = ctx.state.tasks[m.tid]!.decisionLog[0]?.file ?? "";
+  await decideTask(ctx, m.tid, { choice: "A", actor: "human" }, { run: false });
+  rmSync(join(m.repo, ".orchestrator/pending"), { recursive: true, force: true });
+  await runBatch(ctx);
+  const accM = m.prompts.find((p) => p.stage === "ACCEPTING")?.prompt ?? "";
+  expect("决策单不在工作树内：内联结论并注明，不输出“详见 <路径>”",
+    mf !== "" && accM.includes("决策单未在工作树内，以上已内联选项结论") && accM.includes("选 A——A（推荐）") && !accM.includes("详见 " + mf),
+    accM.slice(accM.indexOf("用户已拍板"), accM.indexOf("用户已拍板") + 600));
+
+  // retry 不沿用 hold 时记下的标签
+  const r = frictionEnv("c24_retry", unconfirmed);
+  ctx = r.ctx();
+  await runBatch(ctx);
+  await decideTask(ctx, r.tid, { choice: "C", actor: "human" }, { run: false });
+  const held = ctx.state.tasks[r.tid]!.decisionLog[0]?.choiceLabel ?? "";
+  await retryTask(ctx, r.tid, { run: false });
+  const after = ctx.state.tasks[r.tid]!.decisionLog[0]!;
+  expect("hold 记下标签，随后 retry 清掉（choice = retry，无残留 choiceLabel）", held.startsWith("C") && after.choice === "retry" && after.choiceLabel === undefined, JSON.stringify({ held, after }));
+  await runBatch(ctx);
+  expect("retry 后标记仍在：照样拦截", ctx.state.tasks[r.tid]!.state === "BLOCKED_HUMAN" && r.prompts.length === 0, ctx.state.tasks[r.tid]!.state);
+}
+
+function case25(): void {
+  console.log("\n[25] 提示词：设计卡两节分法、交接单错漏裁断、铁律 5 刹车收紧");
+  const pCtx = {
+    batchId: "B-20261128-p", task: { id: "T-20261128-p", title: "p", handoff_path: "docs/handoff/T-20261128-p.md", step0_required: true, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261128-p.md", logPath: "docs/log/tasks/T-20261128-p.md", branch: "orch/T-20261128-p", baseRef: "origin/develop", agentId: "agy-code",
+  };
+  const s0i = promptStep0Impl(pCtx);
+  const s0r = promptStep0Review({ ...pCtx, agentId: "claude-acceptance" }, { exportDir: "/tmp/exp" });
+  const rew = promptImplementing(pCtx, { rework: true });
+  expect("第 0 步写卡：两节分写——“## 待用户裁定项”（无则写“无”）与“## 请验收线确认项”",
+    s0i.includes("## 待用户裁定项") && s0i.includes("## 请验收线确认项") && /待用户裁定项[^\n]*写“无”/.test(s0i) && !s0i.includes("## 待裁定项"), s0i);
+  expect("第 0 步核对：仅“待用户裁定项”非空或开跑前未确认才一律 NEED_HUMAN；“请验收线确认项”在 step0_notes 直接答复放行",
+    /仅[^\n]*## 待用户裁定项[^\n]*NEED_HUMAN/.test(s0r) && /## 请验收线确认项[^\n]*step0_notes[^\n]*放行/.test(s0r) && s0r.includes("缺“## 待用户裁定项”") && !s0r.includes("## 待裁定项"), s0r);
+  expect("第 0 步核对：交接单错漏按“铁律 1（现行规范） > 更具体条文 > 泛泛概括”裁断，保留 step0_notes 红线",
+    s0r.includes("铁律 1（现行规范） > 更具体条文 > 泛泛概括") && s0r.includes("严禁借 step0_notes 新增规范未明写的语言语义"), s0r);
+  expect("铁律 5 刹车收紧为“同一根因类连续两轮复发，或上一轮修复引入了新缺陷（修一破一）”",
+    rew.includes("同一根因类连续两轮复发，或上一轮修复引入了新缺陷（修一破一）") && !rew.includes("与此前任一轮属同一根因类") && !rew.includes("同类问题连续两轮复发"), rew.slice(0, 1500));
+}
+
+function case26(): void {
+  console.log("\n[26] patch_census R 列：设计卡条款号列表不计，轮次标记照计");
+  const countR = (name: string, line: string): number => {
+    const root = join(tmp, "c26_" + name);
+    put(root, "src/verify/decl_check.ts", line + "\n");
+    const r = spawnSync("python3", ["-I", join(srcRoot!, "docs/tests/patch_census.py"), root], { encoding: "utf8" });
+    const row = (r.stdout ?? "").split("\n").find((l) => l.startsWith("| **合计**")) ?? "";
+    const cells = row.split("|").map((c) => c.trim());
+    return r.status === 0 && cells.length > 5 ? Number(cells[5]) : -1;
+  };
+  const excluded = [
+    "// 设计卡 R3 一致性守卫", "// 设计卡R3", "// 见设计卡 §5.1、R3", "// 设计卡 R1～R5", "// 设计卡 R1~R5", "// 设计卡（R1、R2）", "// 设计卡(R1, R2)",
+    "// 设计卡 §4.1 R1/R2", "// 设计卡 §5.1（R3）", "// 设计卡 R1，R2、R3", "// 设计卡（§4.1 R1/R2）、R4", "/* 设计卡 §5.1、R3 */", "// 设计卡 FC-5、R6", "// 设计卡 R1–R3",
+  ];
+  const counted = [
+    "// R3: 补丁", "// R15-B4 返工", "// 复验", "// 验收 B2", "// 验收修复", "/* R7 */",
+    "// 设计卡 R3：R7 返工补丁", "// 设计卡 §2.7.2；R4 动态检查", "// （设计卡 R1）R7 返工", "// R4 遇到的情形，见设计卡", "// 设计卡 R3 之后的 R7 返工", "// 设计卡 R3 R7 返工", "// 设计卡 R3，复验",
+  ];
+  const bad = excluded.map((l, i) => [l, countR("ex" + i, l)] as const).filter(([, n]) => n !== 0);
+  expect("设计卡条款号（顿号 / 逗号 / 括号 / 波浪号 / 节号列表）" + excluded.length + " 例均不计", bad.length === 0, JSON.stringify(bad));
+  const miss = counted.map((l, i) => [l, countR("in" + i, l)] as const).filter(([, n]) => n !== 1);
+  expect("真正的轮次标记与列表之外的编号 " + counted.length + " 例均计 1", miss.length === 0, JSON.stringify(miss));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2514,6 +2781,10 @@ async function main(): Promise<void> {
   case20();
   case21();
   case22();
+  case23();
+  await case24();
+  case25();
+  case26();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

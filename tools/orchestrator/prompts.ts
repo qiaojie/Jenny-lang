@@ -83,7 +83,7 @@ function seedRangeNote(c: PromptCtx): string {
 
 /** 返工轮铁律 5 刹车（AGENTS.md §3 铁律 5、implementation_sop.md §4 第 4 条；T-20261127-orch-prompt-friction） */
 const REWORK_BRAKE = (c: PromptCtx): string =>
-  "铁律 5 刹车（AGENTS.md §3 铁律 5、docs/rules/implementation_sop.md §4 第 4 条）：本轮返工的问题与此前任一轮属同一根因类、同类问题连续两轮复发，或上一轮修复引入了新缺陷（修一破一）时，立即停止改代码，不得继续打补丁；" +
+  "铁律 5 刹车（AGENTS.md §3 铁律 5、docs/rules/implementation_sop.md §4 第 4 条）：同一根因类连续两轮复发，或上一轮修复引入了新缺陷（修一破一）时，立即停止改代码，不得继续打补丁；" +
   "在任务日志 " + c.logPath + " 写出完整真值表 / 结构方案（结构方案按 implementation_sop.md §4.1 第 7 条与 §4.2 结构设计卡），提交后返回 verdict = \"NEED_HUMAN\"（gate_type REWORK_LIMIT）并附完整 human_gate，等用户确认后再动手。";
 
 const head = (c: PromptCtx, role: string): string =>
@@ -114,7 +114,7 @@ export function promptStep0Impl(c: PromptCtx): string {
     "1. 扫描本单的触点（涉及的规范条款、编译器模块、生成物、语料、库），确认没有需要新增的平行状态表；凡涉及“逐文件清理清单”，须写明实际检索目录与关键词/正则，方便验收线同口径复核；",
     "2. 在任务日志 " + c.logPath + " 里写设计卡（改什么、不改什么、失败关闭防线、探针维度；若交接单另指定共用设计卡路径如 docs/plan/*.md，则将完整设计卡写到指定路径，并在任务日志保留核心摘要、双向链接与 impact-predict）；失败关闭（FC）清单须按 AST 消费点系统清点（例如所有消费该类型/值的表达式、语句、模式解构与下游分析），不只按表面写法枚举；",
     "3. 同一份任务日志里写 ```json impact-predict 代码块，字段 expected_new_reject / expected_new_accept / expected_other_change（文件路径数组，默认都是空数组），列出你预期会变化的语料文件；",
-    "3b. 设计卡必须有“## 待裁定项”一节：列出需要用户拍板的规范口径、范围取舍，以及交接单要求开跑前由用户确认、但交接单里还没有记录确认结果的事项；没有就写“无”；",
+    "3b. 设计卡里需要确认的事项分两节写（docs/rules/implementation_sop.md §4.2）：① “## 待用户裁定项”（必写，没有就写“无”）：只放规范空白 / 矛盾、范围或方案取舍、交接单要求开跑前由用户确认但交接单里还没有记录确认结果的事项，非空一律停单交用户；② “## 请验收线确认项”（可选）：现行规范或交接单已有明确依据、仅请核对线确认理解或工程口径的事项，逐条写明依据，由核对线直接答复，不为此停单；拿不准归哪一节的放“## 待用户裁定项”；",
     "3c. 若在导出副本上做过原型或探针实测，把探针源文件提交到 docs/tests/<日期>_<任务短名>_step0/，并在设计卡里写原型改动摘要（改了哪些文件、函数，各自改什么），供核对线复核；原型代码本身不提交；",
     "4. 减少不必要停单与连带修复分流（见 docs/rules/implementation_sop.md §4.3）：扫描中发现基线既有的小问题时，若同时满足【同触点（同文件/同入口）、规范明文（零待裁定）、小改动（约 ≤ 30 行 + 2～3 条正反例）、边界可控（可写进 impact-predict 与 FC 清单）】4 项门槛，可在设计卡“改什么”单列为连带修复项一并纳入，不必为此发 NEED_HUMAN 停单；不满足门槛且属不同根因的既有问题，直接登记台账（新增 D/T/G 编号统一先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁凭本地最大号手编防撞号）、在设计卡“不改什么”和回执 unexpected_notes 中写明后继续提交（仅在是否同根因存疑、超出 4 项门槛需扩大范围、规范未决或出现预期外误拒时停下问用户）；",
     "4b. 若交接单要求实施方自跑新种子 fuzz，编排模式下须从本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json 的号段顺序取未用种子并规划追加进该表 allocations（phase: \"IMPLEMENTING\"），严禁修改全局 docs/tests/fuzz_seeds.json（避免并行批次合并冲突与主控撞号）；" + seedRangeNote(c),
@@ -133,8 +133,10 @@ export function promptStep0Review(c: PromptCtx, o: { exportDir: string }): strin
     "- PASS_WITH_NOTES：方向与结构正确，仅有少量明确补充点——把补充点写进 step0_notes（编排器会追加进交接单并直接进入编码）；step0_notes 仅限工程/验证/流程类补充（如补探针维度、补撤回变异点、对齐已有规范条款、修种子登记位置），严禁借 step0_notes 新增规范未明写的语言语义或扩大报错范围——凡拟要求新增静态报错/限制的，须先逐字核对现行规范与基线，规范未写明或存疑的一律改给 NEED_HUMAN 交用户拍板；",
     "- MINOR_FIX：缺关键触点或预测清单格式有误——把必改条目写进 rework_items（只允许退回重写 1 次）；若同时需要答复实施方提出的口径问题，可一并填进 step0_notes，编排器会合并传回实施方；",
     "- NEED_HUMAN：方案实质为平行表补丁、触及规范未决问题或范围存疑——附 human_gate（各选项标明 next_stage）；",
-    "- 设计卡“## 待裁定项”非空（或交接单要求开跑前确认、确认结果没有记录），不论结构是否合格，一律给 NEED_HUMAN，把全部待裁定项汇总进同一张 human_gate（每项写清选项与推荐），结构上的补充点一并写进 rework_items / step0_notes，避免进入编码后再停单；",
-    "- 设计卡缺“## 待裁定项”一节时按 MINOR_FIX 退回补写。", notes(c), RECEIPT,
+    "- 两类确认项分开处理（docs/rules/acceptance_sop.md §6.1）：仅“## 待用户裁定项”非空（或交接单要求开跑前确认、确认结果没有记录）时，不论结构是否合格，一律给 NEED_HUMAN，把全部待用户裁定项汇总进同一张 human_gate（每项写清选项与推荐），结构上的补充点一并写进 rework_items / step0_notes，避免进入编码后再停单；",
+    "- “## 请验收线确认项”（可选节）里的事项，直接在 step0_notes 逐条答复放行（verdict 用 PASS_WITH_NOTES），不为此给 NEED_HUMAN；若判断某项实际涉及规范未决、范围取舍或扩大报错范围，仍转 NEED_HUMAN；",
+    "- 发现交接单引用规范有误或内部条款自相矛盾时，按“铁律 1（现行规范） > 更具体条文 > 泛泛概括”裁断，把裁断写进 step0_notes 落盘并放行；仅涉及规范空白 / 新语义或需改动范围时才给 NEED_HUMAN（规范卷之间、规范与编译器的矛盾不属交接单错漏，仍按铁律 1 交用户裁定）；",
+    "- 设计卡缺“## 待用户裁定项”一节时按 MINOR_FIX 退回补写（“## 请验收线确认项”可省略）。", notes(c), RECEIPT,
   ].join("\n");
 }
 

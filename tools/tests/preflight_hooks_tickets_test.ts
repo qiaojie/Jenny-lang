@@ -799,6 +799,8 @@ function case10(): void {
 }
 
 
+const TSC_FIX = "修复：node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit";
+
 /** 单 2b：tools 目录下 .ts 的类型检查守卫（preflight 第 1 项与 pre-commit 钩子）；需要 compiler/node_modules，没有时只验证“跳过不失败” */
 function case11(): void {
   console.log("\n[11] tools 类型检查守卫（改动 / 暂存触及 tools/**/*.ts）");
@@ -815,10 +817,12 @@ function case11(): void {
   let r = pf(t);
   if (hasTsc) {
     expect("tools/**/*.ts 里有类型错误 → preflight 第 1 项失败（退出码 1），点名“tools 类型检查失败”与错误位置", r.code === 1 && checkLine(r.out, 1, "FAIL") && r.out.includes("tools 类型检查失败") && r.out.includes("zz_typeerr.ts"), r.out);
+    expect("preflight 修复提示直接调 compiler/node_modules 的 tsc，不再要求 cd tools && npm run typecheck", r.out.includes(TSC_FIX) && !r.out.includes("npm run typecheck"), r.out);
     put("tools/zz_typeerr2.ts", "export const m: number = \"又一个\";\n");
     G(["add", "tools/zz_typeerr2.ts"]);
     const hk = run("bash", ["tools/githooks/pre-commit"], repo);
     expect("pre-commit 钩子：暂存区触及 tools/**/*.ts 且有类型错误 → 拒绝（退出码 1）", hk.code === 1 && hk.out.includes("tools 类型检查失败"), hk.out);
+    expect("pre-commit 修复提示与 preflight 同一写法", hk.out.includes(TSC_FIX) && !hk.out.includes("npm run typecheck"), hk.out);
     G(["reset", "-q"]);
     rmSync(join(repo, "tools/zz_typeerr2.ts"));
     put("tools/zz_typeerr.ts", "export const n: number = 1;\n");

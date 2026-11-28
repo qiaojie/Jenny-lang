@@ -248,8 +248,8 @@ export interface BatchSpec {
 
 | 状态 | 执行者 | 正常出口 | 异常 / 卡点出口 |
 | :--- | :--- | :--- | :--- |
-| `PENDING` | 主控（+ 可选只读体检） | ① `git fetch` 确认全部 `depends_on` 已进入基准、交接单在基准分支存在；<br>② **一级预检**：若 `plan.md` 执行状态为 `已完成`，直接转 `MERGED`；<br>③ **二级预检**：脚本快速查分支/提交异常（0 Token），无异常直接进 `PREPARE`；有疑点且未人工放行时，交给只读 `claude` 智能体检，放行后置 `prestartApproved = true` 进 `PREPARE`。 | 交接单缺失、或智能体检返回 `NEED_HUMAN` → `BLOCKED_HUMAN`。 |
-| `PREPARE` | 主控 | 校验排他锁与同任务分支冲突 → `git worktree add --no-track -b orch/<TaskID>`（并防御性解绑误追踪上游）→ 软链 `compiler/node_modules`（登记 `.git/info/exclude`）→ 写排他锁、发 🔵 开工卡 → 按 `step0_required` 进 `STEP0_IMPL` 或 `IMPLEMENTING`。 | 同任务已有其他分支或活跃锁 → `BLOCKED_HUMAN`（`WorkspaceConflict`）。 |
+| `PENDING` | 主控（+ 可选只读体检） | ① `git fetch` 确认全部 `depends_on` 已进入基准、交接单在基准分支存在；<br>② **一级预检**：若 `plan.md` 执行状态为 `已完成`，直接转 `MERGED`；<br>②b **开跑前确认检查**：基准上的交接单有未确认标记（`findUnconfirmedPreRunMarkers`）→ `BLOCKED_HUMAN`（`SPEC_RULING`，续跑回 `PENDING` 重新检查，不置 `prestartApproved`）；<br>③ **二级预检**：脚本快速查分支/提交异常（0 Token），无异常直接进 `PREPARE`；有疑点且未人工放行时，交给只读 `claude` 智能体检，放行后置 `prestartApproved = true` 进 `PREPARE`。 | 交接单缺失、或智能体检返回 `NEED_HUMAN` → `BLOCKED_HUMAN`。 |
+| `PREPARE` | 主控 | 校验排他锁与同任务分支冲突 → `git worktree add --no-track -b orch/<TaskID>`（并防御性解绑误追踪上游）→ 软链 `compiler/node_modules`（登记 `.git/info/exclude`）→ 把 `PENDING` / `PREPARE` 阶段写在 `.orchestrator/pending/` 下的决策单补进 worktree 并随本步状态提交 → 写排他锁、发 🔵 开工卡 → 按 `step0_required` 进 `STEP0_IMPL` 或 `IMPLEMENTING`。 | 同任务已有其他分支或活跃锁 → `BLOCKED_HUMAN`（`WorkspaceConflict`）。 |
 | `STEP0_IMPL` | `agy -p` | 扫描触点、写设计卡与 `impact-predict`、提交并推送 `orch/<TaskID>` → `STEP0_REVIEW`。记录 `stageStartHead` 供超时续跑防误判。 | 超时 / 回执非法 / 主动 `NEED_HUMAN` → `BLOCKED_HUMAN`（保留现场、会话与 `stepLogs`）。 |
 | `STEP0_REVIEW` | `claude -p`（只读导出副本） | `PASS` → `IMPLEMENTING`；`PASS_WITH_NOTES` → 主控把 `step0_notes` 追加进交接单并提交后直进 `IMPLEMENTING`。 | `MINOR_FIX`（≤1 次）→ 合并 `rework_items` 与 `step0_notes` 回 `STEP0_IMPL`；`NEED_HUMAN` 或第 2 次未过 → `BLOCKED_HUMAN`（**`blockFromReceipt` 同时保留 `NEED_HUMAN` 随附的 `rework_items` / `step0_notes` 进 `pendingNotes`**）。 |
 | `IMPLEMENTING` | `agy -p` | 按交接单或返工清单实现、更新任务日志/交接汇总/台账/落地提案状态并提交 → `PREFLIGHT`。 | 主动 `NEED_HUMAN` / 超时 / 无新提交（对照 `stageStartHead`）→ `BLOCKED_HUMAN`。 |
@@ -259,6 +259,7 @@ export interface BatchSpec {
 
 **关键状态机保障**：
 - **选项级路由（`HumanGate.options[].next_stage`）**：支持 `STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT`，允许同一决策单的不同选项路由到不同阶段（例如验收挂起后“确认放行”直达 `ACCEPTING` 复用全绿事实收尾，而非误打回 `IMPLEMENTING`）。
+- **决策原文与确认项口径**：已拍板决策记 `DecisionLogEntry.choiceLabel`（所选选项标签），验收提示内联该标签，只在决策单确实在任务工作树内时给“详见”路径；第 0 步设计卡分“待用户裁定项”（非空即 `NEED_HUMAN`）与“请验收线确认项”（核对线在 `step0_notes` 答复放行）两节。
 - **`plan.md` 同步提交归属**：状态迁移时自动生成的 `docs(orchestrator): 同步 plan.md` 提交，归属迁出态 `from` 的执行方，保证提交历史角色准确。
 - **验收线写入规则（唯一定义：`tools/orchestrator/accept_rules.ts` 的 `ACCEPT_WRITE_RULES` / `checkAcceptanceChange`）**：pre-commit 钩子、编排器收单、验收提示词（`renderAcceptWriteRules` 生成）三处共用，单测断言提示词与规则逐条一致。
   1. `docs/tests/**`（报告与留出探针）：可新建、修改、删除；
@@ -362,7 +363,7 @@ export interface AgentReceipt {
 ### 5.3 终端控制命令集（`tools/orchestrator.ts`）
 
 ```bash
-# 1. 静态校验批次目录（batch.json、依赖无环、plan.md 一致、交接单就位；对交接单完成标准未注明例外却写 regress --full / --with-cli 输出 [WARN] 预警）
+# 1. 静态校验批次目录（batch.json、依赖无环、plan.md 一致、交接单就位且没有开跑前未确认标记；对交接单完成标准未注明例外却写 regress --full / --with-cli 输出 [WARN] 预警）
 node tools/orchestrator.ts validate <batch-id>
 
 # 2. 启动或断点续跑（默认脱离终端后台运行；--fg 切前台）
@@ -515,6 +516,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-28 | Wave 1 出口流程摩擦收口（`T-20261128-orch-wave1-friction`） | `claude-code` | ① `findUnconfirmedPreRunMarkers`：`validate` 与 `doPending` 拦截交接单里的开跑前未确认标记；② `doPrepare` 把 `.orchestrator/pending/` 里的决策单补进任务 worktree 并提交，`DecisionLogEntry.choiceLabel`；③ 提示词：设计卡确认项分两节、交接单错漏裁断次序、铁律 5 刹车与铁律原句对齐；④ `preflight` 的 `tools` 类型检查修复提示改直接调 `tsc`；⑤ `patch_census` `R` 列不计“设计卡”后的条款号列表。 |
 | 2026-11-28 | 形式化门禁接入（`T-20261127-formal-a2-pipeline-gates`，`A2`） | `claude-code` | 依据 [`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md) §4.2～§4.4 与 Q1/Q2：① 新增叶子模块 `tools/formal_check.ts`（`X1`–`X6`、TLC 原生 / JVM 双后端、`sync`，退出码只有 0 / 1）；② `preflight.ts` 新增第 9 项与 `--json` 顶层 `formal`，导出 `FORMAL_*_PATHS` / `classifyFormalPaths` / `formalModeFor`；`hookPreCommit` 加 `--mode static` 与“派生向量禁止手改”两条；③ `tickets.ts` 的 `IMPL_ARTIFACT_RE` 识别 `formal/`（排除 `formal/docs/`、`formal/README.md`）；④ 编排器：`TaskRunState.lastPreflightFormal`（`PREFLIGHT` 持久化、`store.ts` 加载校验）、`AcceptanceFacts.formal`（同提交复用 / 新合并提交且触及 `formal/` 时导出副本补跑 / 未触及记未跑）、`factsVerdict` 返工项、事实块一行、`ACCEPT_RETEST_PREFIXES` 加 `formal/`、提示词补形式化说明；⑤ 单测新增 `formal_check_test.ts`，三份既有单测各增用例组。正文 §2.2、§3.1～§3.3、§4.2、§6.2 同步。 |
 | 2026-11-27 | 主控 fuzz 缺陷基线自动重放（`T-20261127-orch-fuzz-baseline-replay`，A-gate） | `claude-code` | 起因：`B-20261126-wave1-tail` 中 P-29 撞基线既有 `D296`、G-41 撞 `D304` / `D305`，`doAccepting` 不对照基线直接返工，白跑整轮实施并占返工额度。① `compiler/tools/fuzz.ts` 的 `--out` 额外写缺陷清单 `defects.json`（含缺陷单元全部文件，主文件为最小化程序）；② 新增 `fuzz_replay.ts`，主控 fuzz 改带 `--out`，报健全性缺陷时 `triageFuzzDefects` 在 `exportDir` / `baseDir` 两侧逐条重放（不是同种子重跑）；③ `doAccepting` 在返工 / `SOUNDNESS_REDLINE` 判定之前分流：全部基线既有 → 不返工、不动 `reworkCount`、只增 `baselineTriageRounds`、证据进事实块交验收线登记台账；其余（含重放失败、不稳定、类不一致、清单缺失）失败关闭照旧返工 / 熔断；④ `factsVerdict` 在分流放行时不漏 R5b；⑤ `plan.md` / `runs/` / `status` 显示“基线分流 N 次”，`parseRunSummary` 重建时读回。不新增状态、不改迁移表、`decideAutoRework` 不动。 |
 | 2026-11-26 | 占位号只认新增行（`T-20261126-orch-placeholder-scope`） | `claude-code` | 起因：`S2.3-3` 收单时（`a9994a59`）验收线没有新登记任何条目，兜底扫描却把 `compiler.md` 卷首规则说明里的 `D_NEW_1` / `D_NEW_2` 当成新登记，向发号器白领 `D280`、`D281` 并把卷首改成正式号。① `ledger_seq.ts` 新增 `addedLineMask` / `addedLinesText` / `applyPlaceholderMapToAdded`（逐行多重集合对消，新文件整篇算新增）；② 收单兜底改为对每个改动文件取 `<tip>` 版本，只扫、只替换新增行；③ `accept_rules.ts` 的台账干跑替换同样只动新增行（原先既有轨迹里写着 `D_NEW_1` 字样会被误判为改写）；④ 单测：ledger_seq 2 条、V1 用例 6(k) 2 条（卷首说明 + 新登记只领 1 号、只追加轨迹不领号）、V1.1 用例 8 1 条；三条在旧代码上均变红。 |

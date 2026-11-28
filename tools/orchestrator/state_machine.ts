@@ -16,12 +16,12 @@
 //   · 每次状态迁移：先落盘状态缓存（原子写），再同步 plan.md 与外挂详情并随工作分支（或合入后本地 develop）提交
 // ============================================================================
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { addedLinesText, allocLedgerIds, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, renderAcceptWriteRules } from "./accept_rules.ts";
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
-import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
+import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, runPreflightGate, triageCounts, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
@@ -346,6 +346,7 @@ interface BlockOpts {
   options?: DecisionOption[];
   resume: TaskState;
   note?: string;
+  keepPrestartChecks?: boolean;
 }
 
 function defaultOptions(gate: GateType): DecisionOption[] {
@@ -377,7 +378,7 @@ async function block(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promise<v
   mkdirSync(dirname(join(docRoot, decisionPath)), { recursive: true });
   const docText = renderDecisionDoc(input);
   writeFileSync(join(docRoot, decisionPath), docText);
-  t.block = { gate_type: o.gate, red, title: o.title, background: o.background, evidence: o.evidence, options, resume: o.resume, question, decisionFile: decisionPath, raisedIn: prev };
+  t.block = { gate_type: o.gate, red, title: o.title, background: o.background, evidence: o.evidence, options, resume: o.resume, question, decisionFile: decisionPath, raisedIn: prev, ...(o.keepPrestartChecks === true ? { keepPrestartChecks: true } : {}) };
   t.decisionLog.push({ question, gate_type: o.gate, title: o.title, file: decisionPath, status: "待拍板" });
   addIssue(ctx, t, GATE_LABEL[o.gate], o.title + "：" + o.background.split("\n")[0]!.slice(0, 120));
   const extra = docRoot === t.worktreePath ? [decisionPath] : [];
@@ -891,6 +892,22 @@ async function doPending(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
     transition(ctx, t, "MERGED", "plan.md 执行状态为“已完成”，跳过开工");
     return "merged";
   }
+  // 开跑前确认：以基准上的交接单为准，标记没消除就停下；拍板续跑后重新检查，不因拍板放行
+  const unconfirmed = findUnconfirmedPreRunMarkers(git(ctx.root, ["show", effBase + ":" + ts.handoff_path]).out);
+  if (unconfirmed.length > 0) {
+    await blockSafe(ctx, t, {
+      gate: "SPEC_RULING", title: "交接单有开跑前待用户确认项", resume: "PENDING", keepPrestartChecks: true,
+      background: "任务 " + t.id + " 的交接单 " + ts.handoff_path + "（" + effBase + "）里还有开跑前待用户确认的标记。请先拍板，在交接单移除注释标记或把对应项勾选为 [x]、结论写进“## 用户已定”，并提交到 " + effBase + "。",
+      evidence: unconfirmed.join("\n"),
+      options: [
+        { key: "A", label: "A（推荐）：确认结果已写进交接单并进入基准，续跑", pros_cons: "编排器回到 PENDING 重新检查交接单；标记仍在时会再次停下。", action: "resume" },
+        { key: "B", label: "B：终止本单", pros_cons: "任务置为终止，不建分支与 worktree。", action: "abort" },
+        { key: "C", label: "C：暂停，等你人工处理", pros_cons: "不改变任何内容，任务保持暂停；处理完用 retry 续跑。", action: "hold" },
+      ],
+      note: "开跑前确认未记录",
+    });
+    return "stop";
+  }
   // 二级预检：脚本快速分支/提交检查（0 Token）；仅当存在疑点且未经用户拍板放行时，交给只读 Agent 智能体检
   if (t.prestartApproved !== true) {
     const anomalies = detectPrestartAnomalies(ctx.root, t.id, effBase, ts.handoff_path, ctx.spec.batch_id);
@@ -959,6 +976,27 @@ async function doPending(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
   return "continue";
 }
 
+/**
+ * PENDING / PREPARE 阶段挂起时还没有任务 worktree，决策单落在 .orchestrator/pending/ 下（block / recordDecisionFiles）。
+ * 建好 worktree 后补进去，返回要随本步状态提交入任务分支的路径，让任务分支与验收 worktree 都能读到决策原文。
+ * 已在 worktree 里的不覆盖（任务分支上的版本为准），仍列入返回值：上次中断在提交前时由本次补提交。
+ */
+function adoptPendingDecisions(ctx: OrchContext, t: TaskRunState): string[] {
+  const wt = wtOf(t);
+  const out: string[] = [];
+  for (const d of t.decisionLog) {
+    const src = join(orchDir(ctx.root), "pending", d.file);
+    if (!existsSync(src)) continue;
+    const dst = join(wt, d.file);
+    if (!existsSync(dst)) {
+      mkdirSync(dirname(dst), { recursive: true });
+      copyFileSync(src, dst);
+    }
+    out.push(d.file);
+  }
+  return out;
+}
+
 async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const ts = taskSpec(ctx, t.id);
   const d = defaultsOf(ctx, t.id);
@@ -985,9 +1023,10 @@ async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
     return "stop";
   }
   const next: TaskState = ts.step0_required ? "STEP0_IMPL" : "IMPLEMENTING";
+  const decisions = adoptPendingDecisions(ctx, t);
   let stop: StopSignal | null = null;
   try {
-    transition(ctx, t, next, "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步"));
+    transition(ctx, t, next, "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步"), decisions);
   } catch (e) {
     if (e instanceof StopSignal) stop = e; else throw e;
   }
@@ -1303,10 +1342,13 @@ async function handleRework(
   return "continue";
 }
 
-function decidedNotesForAccept(t: TaskRunState): string[] {
+/** 给验收线的已拍板决策摘要：内联所选选项标签；只在决策单确实在工作树里时给路径 */
+function decidedNotesForAccept(t: TaskRunState, wt: string | null): string[] {
   return t.decisionLog
     .filter((x) => x.status === "已拍板")
-    .map((x) => "用户已拍板决策 Q" + x.question + "（" + GATE_LABEL[x.gate_type] + " · " + x.title + "）：选 " + (x.choice ?? "—") + (x.note !== undefined && x.note !== "" ? "，说明：" + x.note : "") + "；详见 " + x.file);
+    .map((x) => "用户已拍板决策 Q" + x.question + "（" + GATE_LABEL[x.gate_type] + " · " + x.title + "）：选 " + (x.choice ?? "—") +
+      (x.choiceLabel === undefined ? "" : "——" + x.choiceLabel) + (x.note !== undefined && x.note !== "" ? "，说明：" + x.note : "") +
+      (wt !== null && existsSync(join(wt, x.file)) ? "；详见 " + x.file : "（决策单未在工作树内，以上已内联选项结论）"));
 }
 
 function nextAcceptanceReportName(wt: string, date: string, taskId: string, isRework: boolean): string {
@@ -1405,7 +1447,7 @@ async function alignBaseBeforeAccept(ctx: OrchContext, t: TaskRunState, effBase:
   // 有合并冲突：交由验收线在 orch/<TaskID>-acc 上解冲突并做成单独一笔 Merge commit
   const run = await prepareAcceptWorktree(ctx, t, resumeMergeRun ? t.accRun!.tip : headOf(wt), { target: targetSha, conflictFiles });
   if (run === null) return "stop";
-  const pctx = promptCtx(ctx, t, d.accept_agent_id, decidedNotesForAccept(t));
+  const pctx = promptCtx(ctx, t, d.accept_agent_id, decidedNotesForAccept(t, wt));
   const accOpts = {
     cli: d.accept_cli, cwd: run.path, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId" as const, resume: "ACCEPTING" as TaskState,
     ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
@@ -1606,7 +1648,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     }
     const isRework = t.reworkCount > 0 || concBefore > 0;
     const reportName = nextAcceptanceReportName(wt, dateOf(ctx), t.id, isRework);
-    const decisionNotes = decidedNotesForAccept(t);
+    const decisionNotes = decidedNotesForAccept(t, wt);
     const pctx = promptCtx(ctx, t, d.accept_agent_id, decisionNotes);
     // 验收 worktree：起点取登记 fuzz 种子并提交之后的任务分支提交（中断恢复时沿用 accRun 记录的起点）
     const run = await prepareAcceptWorktree(ctx, t, resumeRun ? t.accRun!.tip : headOf(wt));
@@ -2057,7 +2099,7 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
   const actor = d.actor ?? "human";
   t.block.decision = { choice: opt.key, note, actor, at: nowIso, action };
   const entry = t.decisionLog.find((x) => x.question === t.block!.question);
-  if (entry !== undefined) { entry.status = "已拍板"; entry.choice = opt.key; entry.note = note; }
+  if (entry !== undefined) { entry.status = "已拍板"; entry.choice = opt.key; entry.choiceLabel = opt.label; entry.note = note; }
   if (action === "hold") {
     t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: "BLOCKED_HUMAN", note: "决策 Q" + t.block.question + "：选 " + opt.key + "（保持暂停）" + (note === "" ? "" : "；" + note) });
   } else if (action === "abort") {
@@ -2066,7 +2108,7 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
   } else {
     t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note));
     const resume = opt.resume ?? t.block.resume;
-    if (resume === "PENDING") t.prestartApproved = true;
+    if (resume === "PENDING" && t.block.keepPrestartChecks !== true) t.prestartApproved = true;
     // 验收阶段挂起后由人工决策退回实施（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）。
     // 只认“挂起时正处于 ACCEPTING”：返工轮内实施线上抛 NEED_HUMAN 后续跑仍是同一轮，不得再记一轮
     if (resume === "IMPLEMENTING" && (t.block.raisedIn ?? blockedFrom(t)) === "ACCEPTING") {
@@ -2173,7 +2215,7 @@ export async function retryTask(ctx: OrchContext, taskId: string, o: { run: bool
     fetchBase(ctx);
     const effBase = effectiveBaseRef(ctx);
     if (isMergedIntoBase(ctx.root, t.id, ctx.baseRef, taskSpec(ctx, t.id).handoff_path, ctx.spec.auto_merge_develop)) {
-      if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; entry.note = "人工 retry：任务分支已合入 " + effBase + "，直接收口"; }
+      if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; delete entry.choiceLabel; entry.note = "人工 retry：任务分支已合入 " + effBase + "，直接收口"; }
       t.history.push({ at: iso(ctx), from: "BLOCKED_HUMAN", to: "READY_TO_MERGE", note: "retry：任务分支已合入 " + effBase + "，直接收口（不追加决策提交）" });
       addStepLog(t, {
         at: iso(ctx), stage: "RETRY", title: "人工重试（已合入，直接收口）", actor: "human",
@@ -2189,7 +2231,7 @@ export async function retryTask(ctx: OrchContext, taskId: string, o: { run: bool
       return { ok: true, message: msg + " 并续跑", summary: await runBatch(ctx) };
     }
   }
-  if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; entry.note = "人工 retry"; }
+  if (entry !== undefined) { entry.status = "已拍板"; entry.choice = "retry"; delete entry.choiceLabel; entry.note = "人工 retry"; }
   t.pendingNotes.push("人工 retry：回到 " + b.resume + " 重试（决策单 Q" + b.question + " 未选方案）。");
   t.history.push({ at: iso(ctx), from: "BLOCKED_HUMAN", to: b.resume, note: "retry：从最近干净状态回到 " + b.resume + "（保留 sessionId 与现场）" });
   addStepLog(t, {

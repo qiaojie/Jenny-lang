@@ -246,7 +246,58 @@ export function parsePlanExecStatuses(planText: string): Map<string, PlanExecSta
   return out;
 }
 
-/** validate 子命令：batch.json 合法、plan.md 与 batch.json 任务一致、交接单都在 */
+// ---------------------------------------------------------------------------
+// 开跑前“待用户确认”标记（协作规范 §4“开跑前待用户确认标记”）：validate 与 doPending 共用这一处判定
+// ---------------------------------------------------------------------------
+
+const CONFIRM_COMMENT_RE = /<!--\s*NEED_USER_CONFIRM\s*-->/;
+const CONFIRM_HEADING_RE = /^#{2,3}\s+(?:开跑前待用户确认|待用户确认)\s*(?:[（(：:].*)?$/;
+const UNCHECKED_ITEM_RE = /^\s*(?:[-*+]|\d+[.)])\s+\[\s*\]/;
+const HEADING_RE = /^(#{1,6})\s/;
+/** 行内代码段：开闭反引号串等长 */
+const INLINE_CODE_RE = /(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)/g;
+
+/** 围栏代码块（含首尾围栏行）占用的行号；没有配对闭合行的围栏按普通文本处理（失败关闭） */
+function fencedLines(lines: readonly string[]): Set<number> {
+  const out = new Set<number>();
+  for (let i = 0; i < lines.length; i++) {
+    const open = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(lines[i]!)?.[1];
+    if (open === undefined) continue;
+    const close = new RegExp("^\\s*" + open[0] + "{" + open.length + ",}\\s*$");
+    const end = lines.findIndex((l, k) => k > i && close.test(l));
+    if (end < 0) continue;
+    for (let k = i; k <= end; k++) out.add(k);
+    i = end;
+  }
+  return out;
+}
+
+/**
+ * 交接单里尚未消除的开跑前确认标记（每项带行号与原文；空数组 = 可以开跑）。忽略围栏代码块与行内代码里的示例。两类：
+ *   1. 注释标记 <!-- NEED_USER_CONFIRM -->；
+ *   2. “开跑前待用户确认” / “待用户确认”节（## 或 ###，到下一个同级或更高级标题为止）里未勾选的 “- [ ]” 项。
+ */
+export function findUnconfirmedPreRunMarkers(handoffText: string): string[] {
+  const lines = handoffText.split(/\r?\n/);
+  const code = fencedLines(lines);
+  const out: string[] = [];
+  let section: { level: number; title: string } | null = null;
+  for (let i = 0; i < lines.length; i++) {
+    if (code.has(i)) continue;
+    const line = lines[i]!;
+    const heading = HEADING_RE.exec(line);
+    if (heading !== null) {
+      const level = heading[1]!.length;
+      if (section !== null && level <= section.level) section = null;
+      if (section === null && CONFIRM_HEADING_RE.test(line.trimEnd())) section = { level, title: line.trim() };
+    }
+    if (section !== null && UNCHECKED_ITEM_RE.test(line)) out.push("第 " + (i + 1) + " 行（" + section.title + "）：" + line.trim());
+    else if (CONFIRM_COMMENT_RE.test(line.replace(INLINE_CODE_RE, ""))) out.push("第 " + (i + 1) + " 行：" + line.trim());
+  }
+  return out;
+}
+
+/** validate 子命令：batch.json 合法、plan.md 与 batch.json 任务一致、交接单都在且没有开跑前未确认标记 */
 export function validateBatchDir(root: string, batchId: string): string[] {
   const { spec, errors } = loadBatch(root, batchId);
   if (spec === undefined) return errors;
@@ -263,7 +314,11 @@ export function validateBatchDir(root: string, batchId: string): string[] {
     for (const id of inPlan) if (!inBatch.has(id)) out.push("plan.md 任务总表里有任务 " + id + "，batch.json 里没有");
   }
   for (const t of spec.tasks) {
-    if (t.handoff_path !== "" && !existsSync(join(root, t.handoff_path))) out.push(t.id + "：交接单 " + t.handoff_path + " 不存在（V1 要求先有交接单再启动）");
+    if (t.handoff_path === "") continue;
+    const p = join(root, t.handoff_path);
+    if (!existsSync(p)) { out.push(t.id + "：交接单 " + t.handoff_path + " 不存在（V1 要求先有交接单再启动）"); continue; }
+    const marks = findUnconfirmedPreRunMarkers(readFileSync(p, "utf8"));
+    if (marks.length > 0) out.push(t.id + "：交接单 " + t.handoff_path + " 有开跑前待用户确认的标记（用户拍板后移除标记或勾选 [x]，并在“## 用户已定”落盘）：" + marks.join("；"));
   }
   return out;
 }

@@ -249,6 +249,8 @@ export function isToolsTs(f: string): boolean {
 }
 
 export const TOOLS_TSC_REL = "compiler/node_modules/typescript/bin/tsc";
+/** 类型检查失败时给出的复现命令（在仓库根执行；worktree 里 tools/ 没有自己的 node_modules） */
+export const TOOLS_TSC_FIX = "node " + TOOLS_TSC_REL + " -p tools/tsconfig.json --noEmit";
 
 export interface ToolsTypecheck {
   /** 没有 compiler/node_modules/typescript（或没有 tools/tsconfig.json）：跳过，不算失败 */
@@ -660,7 +662,7 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
     if (files.some(isToolsTs)) {
       const tc = await runToolsTypecheck(root);
       if (tc.skipped) r.lines.push("[提示] 改动触及 tools/**/*.ts，但没有 compiler/node_modules/typescript（或 tools/tsconfig.json），跳过 tools 类型检查；先在 compiler/ 里 npm install");
-      else if (!tc.ok) { r.status = "fail"; r.lines.push(`tools 类型检查失败；修复：cd tools && npm run typecheck\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`); }
+      else if (!tc.ok) { r.status = "fail"; r.lines.push(`tools 类型检查失败；修复：${TOOLS_TSC_FIX}\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`); }
       else r.lines.push("tools 类型检查通过（tsc -p tools/tsconfig.json）");
     }
   }
@@ -974,7 +976,7 @@ export async function hookPreCommit(root: string): Promise<number> {
   }
   if (!accRejected && staged.some(isToolsTs)) {
     const tc = await runToolsTypecheck(root);
-    if (!tc.skipped && !tc.ok) errs.push(`tools 类型检查失败；修复：cd tools && npm run typecheck\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`);
+    if (!tc.skipped && !tc.ok) errs.push(`tools 类型检查失败；修复：${TOOLS_TSC_FIX}\n${tc.out.split("\n").map((l) => "      " + l).join("\n")}`);
   }
   // formal：派生向量禁止手改；暂存了 Lean 源就跑秒级 --mode static（X1）。未启用钩子时由 preflight 第 9 项兜底
   if (!accRejected) {
