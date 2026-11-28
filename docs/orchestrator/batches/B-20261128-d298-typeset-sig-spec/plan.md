@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
+| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 4/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -101,6 +101,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-d298-typeset-sig-spec。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m40s
 - **相关产出**：提交 `8763f367`
+
+#### 步骤 7：独立返工复核（PASS_WITH_NOTES）（2026-11-28 20:18:06 +09:00）
+
+- **做了什么**：上一轮发现规范里“泛型形参声明要一致”这一项没有任何测试锁住；这轮实施方补了一条专门的反例。我在临时副本里把编译器这道检查关掉后，正好只有这条新例子报错，说明现在确实锁住了。规范、其余语料和首轮那批探针都没变化，结论一致，这单按“已验收”收尾，台账 D298 已标记。另有两项既有问题留给后续单：D318 是编译器在用户自定义关联函数上的毛病，G-46 是字段规则还没写进规范。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m28s · 测试耗时 9m18s · Token 1.53M（in 18 / out 7.6k / think 561 / cache 1.49M） · $0.70 · 10 轮
+- **相关产出**：提交 `6061fc27` · [docs/tests/2026-11-28_d298_typeset_sig_spec_acceptance_rework.md](../../../tests/2026-11-28_d298_typeset_sig_spec_acceptance_rework.md) · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -108,12 +114,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d298-typeset-sig-spec · 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 45m39s（Agent 31m12s + 测试 14m27s）
-- **累计 Token 与费用**：agy 414.3k · claude 5.18M ($2.93)
+- **结论**：独立验收与全量门禁全部通过（自动返工 1 次），分支 `orch/T-20261128-d298-typeset-sig-spec` 已推送，待合入 develop。
+- **总耗时拆解**：总 56m25s（Agent 32m40s + 测试 23m45s）
+- **累计 Token 与费用**：agy 414.3k · claude 6.71M ($3.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [详细流水](runs/T-20261128-d298-typeset-sig-spec.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 新登记规范缺口 G-46：核对确认现行规范仅在 surface/02 §1.1 FV-6 提及类型集字段可见性（E0519），next/01 §3.3 未明文规定类型集字段访问存在性（E0339）与跨候选字段类型一致（E0345），按交接单 §3 只登记不补写。
   - 新登记基线既有缺陷 D318：实测确认 call_sig.ts 的 typeSetAssocFuncSig 仅查内建关联函数，未接入用户 impl 关联函数，致值位调用 T.mk(...) 无论签名是否一致均报 E0348、语句位触发 TyCoverageError 崩溃；本单不改编译器，§4 关联函数正反例经内建 T.from_le_bytes 锁定。
   - 既有台账告知延续（首轮已登）：规范缺口 G-46（类型集字段访问与跨候选字段类型一致未写入 next/01 §3.3）与基线缺陷 D318（类型集用户 impl 关联函数未接入 call_sig.ts）均留待后续单处理；返工轮未新增台账条目。
+  - D318 仍开放（基线既有）：类型集上用户 impl 关联函数 T.f(...) 在值位报 E0348，在语句位让 check 抛 TyCoverageError；修好前，规范“用户 impl 与内建同规则”在这条路径上与编译器不符。不计入本单健全性缺陷。
+  - G-46 仍待裁定：类型集字段访问与跨候选字段类型一致的规则，还没写进 next/01 §3.3。
+  - P-17 提案规则 3 的原文仍比现行规范宽；提案是已合入的历史文本，以 next/01 §3.3 为准。
+  - 形参个数和返回类型这两项比较由既有 D296 语料 N364、N367 覆盖，本单没有对这两处做撤回变异。
 <!-- ORCH:END:human_summary -->
