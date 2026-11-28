@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261129-std-prep-assoc-fn",
-  "seed_range": [825644000, 825645000],
+  "seed_range": [
+    825644000,
+    825645000
+  ],
   "allocations": [
     {
       "seed": 825644000,
       "task_id": "T-20261129-std-prep-assoc-fn",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-29T03:51:00+09:00"
+    },
+    {
+      "seed": 825644001,
+      "task_id": "T-20261129-std-prep-assoc-fn",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T19:21:07.275Z"
     }
   ]
 }
