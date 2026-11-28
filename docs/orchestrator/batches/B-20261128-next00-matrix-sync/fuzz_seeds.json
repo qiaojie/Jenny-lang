@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261128-next00-matrix-sync",
+  "seed_range": [
+    484658000,
+    484659000
+  ],
+  "allocations": [
+    {
+      "seed": 484658000,
+      "task_id": "T-20261128-next00-matrix-sync",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T07:48:11.862Z"
+    }
+  ]
+}
