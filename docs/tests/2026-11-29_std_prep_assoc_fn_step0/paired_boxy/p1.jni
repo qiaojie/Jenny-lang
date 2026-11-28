@@ -1,0 +1,34 @@
+# D320 配对泛型关联函数探针
+
+```jenny_decl
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+  pub fn with_val(v: T) -> Boxy<T>
+}
+
+pub fn mk_i32() -> i32
+pub fn use_new_i32() -> usize
+pub fn use_new_i64() -> usize
+pub fn use_with_i32() -> usize
+```
+
+```jenny_test
+use_new_i32() => 4
+use_new_i64() => 8
+use_with_i32() => 4
+Boxy.with_val(mk_i32()).sz => 4
+
+test "boxy block" {
+  val b1: Boxy<i32> = Boxy.new()
+  val b2: Boxy<i64> = Boxy.new()
+  val x: i32 = 7
+  val b3: Boxy<i32> = Boxy.with_val(x)
+  assert(b1.sz == 4)
+  assert(b2.sz == 8)
+  assert(b3.sz == 4)
+}
+```

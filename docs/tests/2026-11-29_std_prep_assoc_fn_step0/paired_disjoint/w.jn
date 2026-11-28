@@ -1,0 +1,21 @@
+impl W<i32> {
+  pub fn mk() -> W<i32> {
+    return W<i32> { x: 32 }
+  }
+}
+
+impl W<u8> {
+  pub fn mk() -> W<u8> {
+    return W<u8> { x: 8 }
+  }
+}
+
+pub fn use_i32() -> i64 {
+  val a: W<i32> = W.mk()
+  return a.x
+}
+
+pub fn use_u8() -> i64 {
+  val b: W<u8> = W.mk()
+  return b.x
+}

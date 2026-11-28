@@ -1,0 +1,21 @@
+# 配对 impl 含 const + 蓝图 @operator("==") + .jn 私有方法探针
+
+```jenny_decl
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub const K: i64 = 10
+  pub fn get() -> i64
+  @operator("==")
+  pub fn eq(self, o: Lim) -> bool
+}
+
+pub fn check_eq() -> bool
+```
+
+```jenny_test
+Lim.get() => 10
+check_eq() => true
+```

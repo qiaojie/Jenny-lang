@@ -1,0 +1,17 @@
+impl Lim {
+  pub fn get() -> i64 {
+    return Lim.K
+  }
+  pub fn eq(self, o: Lim) -> bool {
+    return self.x == o.x
+  }
+  fn secret() -> i64 {
+    return Lim.K
+  }
+}
+
+pub fn check_eq() -> bool {
+  val a = Lim { x: Lim.get() }
+  val b = Lim { x: Lim.secret() }
+  return a == b
+}

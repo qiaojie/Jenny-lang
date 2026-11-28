@@ -1,0 +1,11 @@
+# 同 .jn 重复 impl 守卫探针（必须仍报 E0317）
+
+```jenny_decl
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64
+}
+```

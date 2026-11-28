@@ -1,0 +1,6 @@
+struct A { x: i64 }
+struct B { x: i64 }
+impl A { pub fn mk(v: i64) -> i64 { return v + 1 } }
+impl B { pub fn mk(v: i64) -> i64 { return v + 2 } }
+fn g<T: A | B>(v: i64) -> i64 { return T.mk(v) }
+pub fn run_a() -> i64 { return g<A>(10) }

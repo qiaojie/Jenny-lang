@@ -1,0 +1,11 @@
+impl Lim {
+  pub fn get() -> i64 {
+    return 1
+  }
+}
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 2
+  }
+}

@@ -1,0 +1,18 @@
+module demo.use_qual
+
+import demo.m
+
+pub fn f_lim() -> i64 {
+  return m.Lim.get()
+}
+
+pub fn f_new() -> usize {
+  val b: m.Boxy<i32> = m.Boxy.new()
+  return b.sz
+}
+
+pub fn f_with() -> usize {
+  val x: i32 = 1
+  val b: m.Boxy<i32> = m.Boxy.with_val(x)
+  return b.sz
+}

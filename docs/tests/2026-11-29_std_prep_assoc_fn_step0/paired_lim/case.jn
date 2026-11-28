@@ -1,0 +1,9 @@
+impl Lim {
+  pub fn get() -> i64 {
+    return 42
+  }
+}
+
+pub fn good() -> i64 {
+  return Lim.get()
+}

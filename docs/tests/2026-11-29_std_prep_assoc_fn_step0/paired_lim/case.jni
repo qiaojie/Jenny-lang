@@ -1,0 +1,23 @@
+# D290 配对非泛型关联函数探针
+
+```jenny_decl
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64
+}
+
+pub fn good() -> i64
+```
+
+```jenny_test
+Lim.get() => 42
+good() => 42
+
+test "lim block" {
+  val v: i64 = Lim.get()
+  assert(v == 42)
+}
+```

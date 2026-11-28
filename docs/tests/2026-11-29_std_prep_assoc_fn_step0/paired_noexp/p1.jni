@@ -1,0 +1,13 @@
+# 配对对照：无期望类型推不出 T
+
+```jenny_decl
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+}
+
+pub fn bad() -> usize
+```

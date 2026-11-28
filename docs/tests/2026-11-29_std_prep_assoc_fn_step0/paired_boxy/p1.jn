@@ -1,0 +1,28 @@
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+  pub fn with_val(v: T) -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn mk_i32() -> i32 {
+  return 7
+}
+
+pub fn use_new_i32() -> usize {
+  val b: Boxy<i32> = Boxy.new()
+  return b.sz
+}
+
+pub fn use_new_i64() -> usize {
+  val b: Boxy<i64> = Boxy.new()
+  return b.sz
+}
+
+pub fn use_with_i32() -> usize {
+  val x: i32 = 1
+  val b: Boxy<i32> = Boxy.with_val(x)
+  return b.sz
+}

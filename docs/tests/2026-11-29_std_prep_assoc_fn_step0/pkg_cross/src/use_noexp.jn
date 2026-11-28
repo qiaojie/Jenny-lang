@@ -1,0 +1,8 @@
+module demo.use_noexp
+
+import demo.m.{Boxy}
+
+pub fn bad() -> usize {
+  val b = Boxy.new()
+  return b.sz
+}

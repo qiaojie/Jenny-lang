@@ -1,0 +1,10 @@
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn bad() -> usize {
+  val b = Boxy.new()
+  return b.sz
+}

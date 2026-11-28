@@ -1,0 +1,10 @@
+impl Mk for Lim {
+  fn mk() -> Lim {
+    return Lim { x: 9 }
+  }
+}
+
+pub fn f() -> i64 {
+  val a: Lim = Lim.mk()
+  return a.x
+}

@@ -1,0 +1,22 @@
+# 配对泛型 impl 形参改名（T -> U）关联函数探针
+
+```jenny_decl
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+}
+
+pub fn f() -> usize
+```
+
+```jenny_test
+f() => 4
+
+test "renamed" {
+  val b: Boxy<i32> = Boxy.new()
+  assert(b.sz == 4)
+}
+```

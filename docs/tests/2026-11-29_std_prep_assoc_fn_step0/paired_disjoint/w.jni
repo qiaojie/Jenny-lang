@@ -1,0 +1,30 @@
+# 配对不相交特化 impl 关联函数探针
+
+```jenny_decl
+pub struct W<T> {
+  pub x: i64
+}
+
+impl W<i32> {
+  pub fn mk() -> W<i32>
+}
+
+impl W<u8> {
+  pub fn mk() -> W<u8>
+}
+
+pub fn use_i32() -> i64
+pub fn use_u8() -> i64
+```
+
+```jenny_test
+use_i32() => 32
+use_u8() => 8
+
+test "disjoint in test" {
+  val a: W<i32> = W.mk()
+  val b: W<u8> = W.mk()
+  assert(a.x == 32)
+  assert(b.x == 8)
+}
+```
