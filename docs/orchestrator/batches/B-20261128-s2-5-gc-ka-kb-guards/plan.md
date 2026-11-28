@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
+| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261128-s2-5-gc-ka-kb-guards | 【必改·规范明文】调用级守卫的获取时机改为符合 core/02 §2.1 第 2、3 条和 §4.7 借用区间表：①只读接收者、默认只读实参（含只读 self） | 中 | 已处理 | [issues/T-20261128-s2-5-gc-ka-kb-guards.md](issues/T-20261128-s2-5-gc-ka-kb-guards.md) | — |
-| P02 | T-20261128-s2-5-gc-ka-kb-guards | 验收线退回（含健全性缺陷 1 个，自主返工）：D-1（健全性，必修）：gen.ts forStmt 的 gc 借用遍历分支改为按 next/03 §8.4 脱糖 | 高 | 待处理 | [issues/T-20261128-s2-5-gc-ka-kb-guards.md](issues/T-20261128-s2-5-gc-ka-kb-guards.md) | — |
+| P02 | T-20261128-s2-5-gc-ka-kb-guards | 验收线退回（含健全性缺陷 1 个，自主返工）：D-1（健全性，必修）：gen.ts forStmt 的 gc 借用遍历分支改为按 next/03 §8.4 脱糖 | 高 | 已处理 | [issues/T-20261128-s2-5-gc-ka-kb-guards.md](issues/T-20261128-s2-5-gc-ka-kb-guards.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -119,6 +119,12 @@
 - **做了什么**：S2.5 返工轮 1 自检通过，待独立验收：已完成 D-1（gc for 按 next/03 §8.4 脱糖改为外围单求值稳定根与静态下标、每轮重走 gc 边路径重锚定 O 与容器位置并挂当轮 UniqueMove 读守卫，H14/H15 全 pass 且 s == 221）、D-2（区间 for、@safe arena 切片 for 与 forOwn 的 continue 深度统一改为 lp.outer，H01 pass）与 T-1（exec_tests 新增 #122/#123 锁定 H01/H06/H14/H15 及非位置根单求值，/tmp 导出副本 G4 通过且 M-D1 / M-D2-range / M-D2-arena / M-T1[A-4] 四刀撤回变异全红）。提交态实测：npm run typecheck 0 错误、regress.ts 42/42（E18 107 / E20 123 / E23 0/0 / E24 0/0）、--catalog 309/309 一致、验收留出探针 18/18 符合期望、批次新种子 fuzz 343377002 × 3000 缺陷 0/0（R5b 0）、patch_census R -1、tools/preflight.ts 8/8 PASS。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m55s · 测试耗时 0s · Token 360.3k（in 281.9k / out 78.4k / think 34.9k / cache 8.58M） · 4 轮
 - **相关产出**：提交 `ec1ab21d` · [docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md](../../../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) · [docs/handoff/T-20261128-s2-5-gc-ka-kb-guards.md](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md)
+
+#### 步骤 9：主控预检与全量回归（2026-11-29 02:41:42 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-5-gc-ka-kb-guards。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m21s
+- **相关产出**：提交 `4a624171`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -126,8 +132,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-5-gc-ka-kb-guards · S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h56m（Agent 1h46m + 测试 10m14s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h59m（Agent 1h46m + 测试 13m35s）
 - **累计 Token 与费用**：agy 1.85M · claude 16.41M ($8.29)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) · [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [详细流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md)
 - **需你留意的任务事项（共 7 项）**：

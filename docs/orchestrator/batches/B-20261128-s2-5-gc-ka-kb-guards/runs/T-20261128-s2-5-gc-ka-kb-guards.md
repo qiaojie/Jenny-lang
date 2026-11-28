@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-5-gc-ka-kb-guards
-- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：bb823e64
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h56m（Agent 1h46m + 测试 10m14s）；消耗：agy 1.85M · claude 16.41M ($8.29)
+- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：4a624171
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h59m（Agent 1h46m + 测试 13m35s）；消耗：agy 1.85M · claude 16.41M ($8.29)
 
 ## 状态迁移
 
@@ -22,11 +22,12 @@
 | 2026-11-29 01:59:42 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-5-gc-ka-kb-guards |
 | 2026-11-29 02:16:21 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 1 个，自主返工） |
 | 2026-11-29 02:38:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ec1ab21d |
+| 2026-11-29 02:41:42 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-5-gc-ka-kb-guards |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 57（+3） | 23（+1） | 7 | 282 | 114（+1） | 39 | 9 |
 - impact_scan：可比 6606 个，预测外 0 处
