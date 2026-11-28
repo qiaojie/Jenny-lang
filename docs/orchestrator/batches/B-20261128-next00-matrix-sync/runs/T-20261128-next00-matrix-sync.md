@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-next00-matrix-sync.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-next00-matrix-sync
-- 工作分支：orch/T-20261128-next00-matrix-sync；最新提交：324684f8
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：0s
+- 工作分支：orch/T-20261128-next00-matrix-sync；最新提交：d01c9892
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 22m44s（Agent 22m44s + 测试 0s）；消耗：agy 375.4k
 
 ## 状态迁移
 
@@ -14,7 +14,17 @@
 | 2026-11-28 16:15:00 +09:00 | — | PENDING | 从 plan.md 执行状态重建：待开工（开工前由脚本+异常智能体检核对） |
 | 2026-11-28 16:15:02 +09:00 | PENDING | PREPARE | 依赖已进入 origin/develop，交接单就位 |
 | 2026-11-28 16:15:02 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261128-next00-matrix-sync 与独立 worktree，本单不需要第 0 步 |
+| 2026-11-28 16:37:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e39f192c |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 核对 next/00 §1.7.1 的 arena(mut) 行与 next/04 §6.2/§6.5/§6.6 一致性时，顺手在 arena(mut) 视图列补齐其余含视图具体值报 E0327（G-45），并在 T? 列补注 arena(mut)? T / arena(mut)? []T 报 E0331。
+- docs_audit 核验核心文档 168 文件失效链接为 0，另提示基线既有 MEMORY.md §1 达 8.0 KB 上限（本单未改动 MEMORY.md，留归后续归档清理）。
+
+## 流程摩擦
+
+- 【流程摩擦·agy-code·编码与自检】tools/formal_check.ts sync 子命令未支持 --mode lean 参数，在仅装 Lean 未装 TLC 的执行机上写出 formal/vectors/f1_predicates.json（137937 字节）后会继续跑 formal/tla/export_traces.ts 并因缺 TLC 退出码 1；本单通过先用 sync 导出 Lean 向量再跑 formal_check.ts check --mode lean（X5 逐字节核验一致）绕过完成。

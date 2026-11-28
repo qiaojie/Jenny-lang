@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-next00-matrix-sync | next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261128-next00-matrix-sync | [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [流水](runs/T-20261128-next00-matrix-sync.md) |
+| T-20261128-next00-matrix-sync | next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261128-next00-matrix-sync | [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [流水](runs/T-20261128-next00-matrix-sync.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261128-next00-matrix-sync | 【流程摩擦·agy-code·编码与自检】tools/formal_check.ts sync 子命令未支持 --mode lean 参数，在仅装 Lean 未 | 低 | 待处理 | [issues/T-20261128-next00-matrix-sync.md](issues/T-20261128-next00-matrix-sync.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -66,7 +66,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：编码与自检（2026-11-28 16:37:49 +09:00）
+
+- **做了什么**：已按拍板结论补齐构造器组合矩阵规范和诊断说明，把句柄与守卫套 dyn/fn 统一写明源码期按视图报 E0203，把 arena 下含视图字段的具体值类型统一写明报 E0327。形式化模型已同步修改并重新导出向量，原有 10 条形式化滞后豁免全部清零，全部 191 条定理声明未改且零警告通过。同时补齐了 14 条对应反例语料并更新了三处台账，导出副本全量回归、两遍影响面扫查、两刀撤回变异和提交前检查全部通过，编译器本身零逻辑改动，现可进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 22m44s · 测试耗时 0s · Token 375.4k（in 316.9k / out 58.5k / think 21.0k / cache 7.51M） · 1 轮
+- **相关产出**：提交 `e39f192c` · [docs/log/tasks/T-20261128-next00-matrix-sync.md](../../../log/tasks/T-20261128-next00-matrix-sync.md) · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +78,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-next00-matrix-sync · next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 22m44s（Agent 22m44s + 测试 0s）
+- **累计 Token 与费用**：agy 375.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-next00-matrix-sync.md) · [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [详细流水](runs/T-20261128-next00-matrix-sync.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 2 项）**：
+  - 核对 next/00 §1.7.1 的 arena(mut) 行与 next/04 §6.2/§6.5/§6.6 一致性时，顺手在 arena(mut) 视图列补齐其余含视图具体值报 E0327（G-45），并在 T? 列补注 arena(mut)? T / arena(mut)? []T 报 E0331。
+  - docs_audit 核验核心文档 168 文件失效链接为 0，另提示基线既有 MEMORY.md §1 达 8.0 KB 上限（本单未改动 MEMORY.md，留归后续归档清理）。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·编码与自检】tools/formal_check.ts sync 子命令未支持 --mode lean 参数，在仅装 Lean 未装 TLC 的执行机上写出 formal/vectors/f1_predicates.json（137937 字节）后会继续跑 formal/tla/export_traces.ts 并因缺 TLC 退出码 1；本单通过先用 sync 导出 Lean 向量再跑 formal_check.ts check --mode lean（X5 逐字节核验一致）绕过完成。
 <!-- ORCH:END:human_summary -->
