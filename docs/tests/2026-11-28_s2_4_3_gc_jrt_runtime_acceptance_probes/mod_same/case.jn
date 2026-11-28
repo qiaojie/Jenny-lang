@@ -1,0 +1,44 @@
+module case
+import case.m
+
+// 维度 4 同名异源：本模块也声明 Node / Btn（字段不同），与 m.Node / m.Btn 同名
+pub struct Node { pub w: i64, pub extra: i64 }
+pub struct Btn { pub v: i64 }
+
+// H04 维度 4 同名异源与局部遮蔽：本地 Node 与 m.Node 同名；局部变量名与内建方法同名；用户方法 get 经 gc 自动脱壳
+pub fn h04_same_name() -> i64 {
+  val local: gc Node = new gc Node { w: 2, extra: 3 }
+  val other: gc m.Node = m.mk(9)
+  val weak: gc(weak) Node = local.weak()
+  val clone: gc m.Node = other.clone()
+  val hash: u64 = other.hash()
+  assert(hash == clone.hash())
+  assert(other.get() == 9)
+  assert(local.w + local.extra == 5)
+  drop local
+  assert(!weak.is_alive())
+  val bl: gc Btn = new gc Btn { v: 1 }
+  val bm: gc m.Btn = new gc m.Btn { v: 1 }
+  val d: gc dyn m.Show = bm
+  assert(d.show() == 3)
+  assert(d.dyn_type_id() == typeid<m.Btn>())
+  assert(bl.v == 1)
+  return 1
+}
+
+// H04b 同名异源下的模块限定向下转型：正确行为是命中 m.Btn。
+// 实测 heap dyn / 栈 dyn / gc dyn 三族同样不命中（merge-base 基线 heap / 栈两族同样复现），属基线既有、与本单根因独立，见验收报告新登台账
+pub fn h04b_same_name_downcast() -> i64 {
+  val d: gc dyn m.Show = new gc m.Btn { v: 1 }
+  var hit: i64 = 0
+  if d is m.Btn(x) { hit = x.show() }
+  assert(hit == 3)
+  return 1
+}
+pub fn h04b_same_name_downcast_heap() -> i64 {
+  val d: heap dyn m.Show = new heap m.Btn { v: 1 }
+  var hit: i64 = 0
+  if d is m.Btn(x) { hit = x.show() }
+  assert(hit == 3)
+  return 1
+}

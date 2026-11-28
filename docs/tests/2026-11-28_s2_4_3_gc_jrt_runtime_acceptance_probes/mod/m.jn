@@ -1,0 +1,31 @@
+module case.m
+pub struct Node { pub v: i64 }
+pub struct Bag { pub items: Vec<gc Node>, pub head: gc? Node }
+pub trait Show {
+  fn show(self) -> i64
+}
+pub struct Btn { pub v: i64 }
+impl Show for Btn {
+  fn show(self) -> i64 { return self.v * 3 }
+}
+impl Node {
+  // 与 GcRef 内建闭集同名的用户方法：gc Node 上 `weak` / `clone` / `hash` 须命中内建闭集（Q6），`get` 自动脱壳到用户方法
+  pub fn get(self) -> i64 { return self.v }
+}
+pub fn mk(v: i64) -> gc Node { return new gc Node { v: v } }
+pub fn mk_bag() -> gc Bag {
+  var xs: Vec<gc Node> = Vec.new()
+  xs.push(mk(1))
+  xs.push(mk(2))
+  return new gc Bag { items: own xs, head: null }
+}
+pub fn sum_bag(b: gc Bag) -> i64 {
+  var s: i64 = 0
+  for n in b.items { s += n.v }
+  return s
+}
+pub fn weak_of(g: gc Node) -> gc(weak) Node { return g.weak() }
+pub fn as_show(b: gc Btn) -> gc dyn Show { return b }
+pub fn adder(g: gc Node) -> gc fn(i64) -> i64 {
+  return new gc fn[copy g](k: i64) -> i64 { return g.v + k }
+}

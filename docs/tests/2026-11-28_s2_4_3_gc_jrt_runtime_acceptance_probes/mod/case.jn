@@ -1,0 +1,50 @@
+module case
+import case.m
+import case.m.{Bag, Show, mk}
+
+type MNode = m.Node
+type GN = gc m.Node
+
+// 本包只放维度 2 / 3；维度 4 同名异源见 ../mod_same/
+
+// H02 维度 2 成员导入与别名：import 成员 Bag / Show / mk，类型别名 MNode / GN = gc m.Node
+pub fn h02_member_import() -> i64 {
+  val a: gc MNode = mk(10)
+  val w: gc(weak) MNode = a.weak()
+  val b: GN = a
+  drop a
+  assert(w.is_alive())
+  val bag: gc Bag = m.mk_bag()
+  bag.items.push(b.clone())
+  drop b
+  assert(w.is_alive())
+  assert(m.sum_bag(bag) == 13)
+  bag.items.clear()
+  assert(!w.is_alive())
+  val d: gc dyn Show = m.as_show(new gc m.Btn { v: 5 })
+  assert(d.show() == 15)
+  return 1
+}
+
+// H03 维度 3 模块限定：gc m.Node / m.mk / gc dyn m.Show / is m.Btn(b) / gc fn 跨模块
+pub fn h03_qualified() -> i64 {
+  val a: gc m.Node = m.mk(4)
+  val w: gc(weak) m.Node = m.weak_of(a)
+  val f: gc fn(i64) -> i64 = m.adder(a)
+  drop a
+  assert(w.is_alive())
+  assert(f(6) == 10)
+  drop f
+  assert(!w.is_alive())
+  val btn: gc m.Btn = new gc m.Btn { v: 7 }
+  val wb: gc(weak) m.Btn = btn.weak()
+  val d: gc dyn m.Show = btn
+  drop btn
+  var got: i64 = 0
+  if d is m.Btn(b) { got = b.v + b.show() }
+  assert(got == 28)
+  drop d
+  assert(!wb.is_alive())
+  return 1
+}
+

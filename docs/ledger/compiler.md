@@ -114,6 +114,7 @@
 | [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 已验收 | `S2.4-1` 返工 R2(a) 补登连带修复并落 `E0345-N411`～`N415` 锁死，待独立验收 |
 | [**D317**](#d317) | 引用壳内建闭集与内层同名方法冲突时，`(*p).m(...)` 提示只附在实参个数 / 实参类型不符的 `E0346` / `E0345` 上；冲突表现为返回值进错位置的 `E0345`（如 `val i: i64 = g.weak()`、`val i: i64 = p.get()`）不附提示 | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H54`、`pkg/K07`；merge-base 基线 `arena` 同样） | verify/decl_check/check.ts `arenaShadowHintOfCall` 注入点（`arena` 与 `gc` 共用） | ⚪ 诊断提示 | 开放 | 待排期（Minor 清债池；不影响判定，只缺提示文案） |
 | [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 待排期（Minor 清债池；本单不改编译器） |
+| [**D319**](#d319) | 本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 对实际为 `m.Btn` 的 `dyn` / `heap dyn` / `gc dyn` 值不命中（`jrt` 静默走 else 分支） | `T-20261128-s2-4-3-gc-jrt-runtime` 独立验收（2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md §5，探针 `mod_same/case.jn` `h04b_*`；merge-base 基线栈 / `heap` 两族同样复现） | backend/js/gen.ts `pat()` `PatternVariant` 分支（模块限定具体类型路径的下转型模式）+ runtime/jrt.ts 下转型匹配 | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
 
 ## 条目详情
 
@@ -1566,6 +1567,19 @@
 - **修法 / 关闭条件**：在 `call_sig.ts` `typeSetAssocFuncSig` 中参照 `typeSetMethodSig` 补齐用户 `impl` 提供者分支（`pickProvider` 筛选无 `self` 关联函数，逐位校验泛型形参声明、形参个数/模态/类型（按 `T` 还原）、错误通道与返回类型，不一致报 `E0345`），补齐用户 `impl` 类型集关联函数的正反例语料（含语句位与 `jrt` 运行断言）
 - **状态轨迹**：
   - 开放（🟡 Minor，基线既有能力缺口 + 语句位内部崩溃；2026-11-28 `agy-code` 于 `T-20261128-d298-typeset-sig-spec` §4 核查时发现并经 `ledger_seq.ts alloc` 领号登记；本单不改编译器，留待后续单修）
+
+### D319
+
+> **本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 不命中实际为 `m.Btn` 的 `dyn` 值**
+
+- **来源**：`T-20261128-s2-4-3-gc-jrt-runtime` 独立验收报告 [`2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md`](../tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md) §5（五维留出探针维度 4，[`mod_same/case.jn`](../tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes/mod_same/case.jn) `h04b_same_name_downcast` / `h04b_same_name_downcast_heap`）
+- **归属**：后端代码生成 `compiler/src/backend/js/gen.ts` `pat()` 的 `PatternVariant` 分支（`variantPathOf` 把 `m.Btn` 拆成 owner / member 后按名决议）与 `compiler/runtime/jrt.ts` 下转型匹配（疑似位置，待修复单定位）
+- **运行违例**：否（未见内存违例或类型混淆；反向写法——实际值是本地 `Btn`、模式写 `m.Btn`——正确地不命中）；表现为合法程序静默走错分支
+- **现象**：包 `case` 内模块 `case` 声明 `pub struct Btn`，同包子模块 `case.m` 也声明 `pub struct Btn` 并 `impl Show for Btn`；`val d: heap dyn m.Show = new heap m.Btn { v: 7 }; if d is m.Btn(b) { return b.v }` 不命中、返回 else 分支值。栈 `dyn m.Show`、`gc dyn m.Show` 同样不命中；删掉本模块的同名 `Btn` 后三族全部正确命中；`d.dyn_type_id() == typeid<m.Btn>()` 判定正确
+- **复现**：merge-base `0df61da3` 基线副本上栈 / `heap` 两族同样复现（基线 `gc` 运行时未落地无法对照 `gc dyn`）；本单待验提交 `7ff8d329` 上三族均复现。基线既有、与本单托管堆运行时根因独立，不计入本单 `soundness_defects`
+- **修法 / 关闭条件**：下转型模式的具体类型按决议后的符号（`DefId` / 规范全名）比对，不按裸名；补“本地同名 + 模块限定下转型”三族（栈 / `heap` / `gc`）命中与不命中的成对运行期语料
+- **状态轨迹**：
+  - 开放（🟡 Minor；2026-11-28 `claude-acceptance` 在 `S2.4-3` 独立验收留出探针中发现，经 `ledger_seq.ts` 领号登记；基线既有、与本单根因独立）
 
 ## 临时措施
 

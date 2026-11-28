@@ -1,0 +1,14 @@
+// X1 撤回变异判别程序（FC-10：jrt ownArg 对 SharedValue 具名位置复制）：只能经 --unchecked 到达
+// （检查器对省略 own 的具名 NeedsDrop 实参报 E0211）。正确行为：被调方重赋自己的 own 形参不得改写调用方的 t。
+// 实测：本单待验提交 pass；merge-base 基线与“撤回 FC-10”变异体均 assert 失败（第 8 行）——现有 jrt #106 / exec #113 不能区分。
+fn f(own s: String) -> isize {
+  s = String.from_str("zz")
+  return s.len()
+}
+pub fn main() -> i64 {
+  val t: String = String.from_str("hello")
+  val n: isize = f(t)
+  assert(t.len() == 5)
+  assert(n == 2)
+  return 1
+}

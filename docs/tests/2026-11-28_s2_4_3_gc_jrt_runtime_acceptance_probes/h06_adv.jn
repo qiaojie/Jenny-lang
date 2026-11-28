@@ -1,0 +1,129 @@
+// H06 对抗探针：析构钩子内 upgrade 自身弱引用、早退出循环计数、? 传播、heap / 数组 / 元组嵌套 gc、(*g).m 内层方法
+pub struct Node { pub v: i64 }
+impl Node {
+  pub fn clone(self) -> Node { return Node { v: self.v + 100 } }
+}
+pub struct Bag { pub items: Vec<gc Node> }
+
+// H06-1 钩子运行时，对象自身的弱表项已失效：upgrade 必须得 null（不得复活）。
+// 含强 gc 的类型禁钩子（E0213），故 Me 只含自身弱引用，断言写在钩子里（失败即 fail）
+pub struct Me { pub me: gc(weak) Me, pub tag: i64 }
+impl Me {
+  pub fn drop(own self) {
+    assert(self.me.upgrade() == null)
+    assert(!self.me.is_alive())
+  }
+}
+pub fn h06_hook_upgrade_null() -> i64 {
+  val m: gc Me = new gc Me { me: null, tag: 1 }
+  m.me = m.weak()
+  val w: gc(weak) Me = m.me
+  drop m
+  assert(!w.is_alive())
+  return 1
+}
+
+// H06-2 循环早退出（break / continue / return）时轮内 retain 的元素在出口释放
+fn first_big(b: gc Bag) -> i64 {
+  for n in b.items {
+    if n.v > 1 { return n.v }
+  }
+  return -1
+}
+pub fn h06_loop_exits() -> i64 {
+  var xs: Vec<gc Node> = Vec.new()
+  xs.push(new gc Node { v: 1 })
+  xs.push(new gc Node { v: 2 })
+  xs.push(new gc Node { v: 3 })
+  val b: gc Bag = new gc Bag { items: own xs }
+  val w2: gc(weak) Node = b.items[1].weak()
+  var s: i64 = 0
+  for n in b.items {
+    if n.v == 1 { continue }
+    if n.v == 3 { break }
+    s += n.v
+  }
+  assert(s == 2)
+  assert(first_big(b) == 2)
+  b.items.clear()
+  assert(!w2.is_alive())
+  return 1
+}
+
+// H06-3 ? 传播：错误路径上的局部 gc 正确释放（残余对象会被域结束判 fail）
+error PErr { Neg }
+fn maybe(v: i64) -> i64 ! PErr {
+  val g: gc Node = new gc Node { v: v }
+  if v < 0 { raise PErr.Neg }
+  return g.v
+}
+fn chain(v: i64) -> i64 ! PErr {
+  val keep: gc Node = new gc Node { v: 1 }
+  val r: i64 = maybe(v)?
+  return r + keep.v
+}
+pub fn h06_try_propagation() -> i64 {
+  val ok: i64 = chain(5) catch { -1 }
+  val bad: i64 = chain(-1) catch { -7 }
+  assert(ok == 6 && bad == -7)
+  return 1
+}
+
+// H06-4 heap 盒 / 定长数组 / 元组里的 gc：复制 retain、析构 release
+pub struct HBox { pub g: gc Node }
+pub fn h06_nested_containers() -> i64 {
+  val a: gc Node = new gc Node { v: 8 }
+  val w: gc(weak) Node = a.weak()
+  val hb: heap HBox = new heap HBox { g: a }
+  val arr: [2]gc Node = [2]gc Node { a, a }
+  val arr2: [2]gc Node = arr
+  val tup: (gc Node, i64) = (a, 1)
+  drop a
+  drop hb
+  drop arr
+  assert(w.is_alive())
+  drop arr2
+  assert(w.is_alive())
+  drop tup
+  assert(!w.is_alive())
+  return 1
+}
+
+// H06-5 (*g).clone() 走内层用户方法；g.clone() 走 GcRef 内建闭集（身份复制）
+pub fn h06_inner_method_vs_builtin() -> i64 {
+  val g: gc Node = new gc Node { v: 1 }
+  val same: gc Node = g.clone()
+  val inner: Node = (*g).clone()
+  assert(same == g)
+  assert(inner.v == 101)
+  return 1
+}
+
+// H06-6 栈闭包 fn[copy g] 捕获 gc：retain，闭包销毁时 release
+fn use_closure(g: gc Node) -> i64 {
+  val f = fn[copy g](k: i64) -> i64 { return g.v * k }
+  return f(3)
+}
+pub fn h06_stack_closure_capture() -> i64 {
+  val g: gc Node = new gc Node { v: 2 }
+  val w: gc(weak) Node = g.weak()
+  assert(use_closure(g) == 6)
+  drop g
+  assert(!w.is_alive())
+  return 1
+}
+
+// H06-7 *g = rhs，rhs 是别名对象内容的复制（含 gc 子边）：子对象 retain，旧子边 release
+pub struct Pair { pub a: gc Node, pub b: gc Node }
+pub fn h06_overwrite_with_alias_copy() -> i64 {
+  val n1: gc Node = new gc Node { v: 1 }
+  val n2: gc Node = new gc Node { v: 2 }
+  val w1: gc(weak) Node = n1.weak()
+  val p: gc Pair = new gc Pair { a: n1, b: n2 }
+  val q: gc Pair = new gc Pair { a: n2, b: n2 }
+  drop n1
+  *p = *q
+  assert(!w1.is_alive())
+  assert(p.a.v == 2 && p.b == q.b)
+  return 1
+}

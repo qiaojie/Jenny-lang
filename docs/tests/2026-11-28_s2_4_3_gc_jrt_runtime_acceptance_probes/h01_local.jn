@@ -1,0 +1,267 @@
+// H01 本地直接声明 · 正例：rc 计数、弱引用 C15、原位覆写、gc dyn / gc fn、§8.4 for 脱糖的可区分观测
+// 每个 pub fn 以 assert 锁死期望值；残余强引用会被 T17 域结束判 fail，计数多一会被判 fail、少一会报 UAF / DOUBLE_DROP
+pub struct Node { pub v: i64 }
+pub struct Holder { pub child: gc Node, pub items: Vec<gc Node>, pub nums: Vec<i64>, pub text: String }
+pub enum Slot {
+  Full(gc Node)
+  Empty
+}
+trait Show {
+  fn show(self) -> i64
+}
+pub struct Btn { pub v: i64 }
+pub struct Lbl { pub v: i64 }
+impl Show for Btn {
+  fn show(self) -> i64 { return self.v + 1 }
+}
+impl Show for Lbl {
+  fn show(self) -> i64 { return self.v + 2 }
+}
+
+fn mk(v: i64) -> gc Node { return new gc Node { v: v } }
+fn take_own(own g: gc Node) -> i64 { return g.v }
+fn read_only(g: gc Node) -> i64 { return g.v }
+
+// H01-1 别名复制 + drop：每丢一个强持有位置弱引用仍活，最后一个丢掉才失效
+pub fn h01_alias_drop() -> i64 {
+  val a: gc Node = mk(5)
+  val w: gc(weak) Node = a.weak()
+  val b: gc Node = a
+  val c: gc Node = b.clone()
+  drop a
+  assert(w.is_alive())
+  drop b
+  assert(w.is_alive())
+  drop c
+  assert(!w.is_alive())
+  assert(w == null)
+  return 1
+}
+
+// H01-2 省略 own 传给 own 形参（复制 retain）与显式 own 移交（零计数）
+pub fn h01_own_param() -> i64 {
+  val a: gc Node = mk(7)
+  val w: gc(weak) Node = a.weak()
+  val r1: i64 = take_own(a.clone())
+  assert(w.is_alive())
+  val r2: i64 = read_only(a)
+  val r3: i64 = take_own(own a)
+  assert(!w.is_alive())
+  assert(r1 + r2 + r3 == 21)
+  return 1
+}
+
+// H01-3 字段覆写：旧子对象恰好析构一次，新子对象存活
+pub fn h01_field_overwrite() -> i64 {
+  var xs: Vec<gc Node> = Vec.new()
+  var ns: Vec<i64> = Vec.new()
+  val h: gc Holder = new gc Holder { child: mk(1), items: own xs, nums: own ns, text: String.from_str("") }
+  val w_old: gc(weak) Node = h.child.weak()
+  h.child = mk(2)
+  assert(!w_old.is_alive())
+  val w_new: gc(weak) Node = h.child.weak()
+  assert(w_new.is_alive())
+  // 自覆写安全：retain 新值 → 写入 → release 旧值
+  h.child = h.child
+  assert(w_new.is_alive())
+  assert(h.child.v == 2)
+  drop h
+  assert(!w_new.is_alive())
+  return 1
+}
+
+// H01-4 容器元素：push clone / pop / clear 计数守恒
+pub fn h01_vec_elems() -> i64 {
+  val a: gc Node = mk(3)
+  val w: gc(weak) Node = a.weak()
+  var xs: Vec<gc Node> = Vec.new()
+  xs.push(a.clone())
+  xs.push(a.clone())
+  drop a
+  assert(w.is_alive())
+  xs.clear()
+  assert(!w.is_alive())
+  return 1
+}
+
+// H01-5 枚举载荷 + match 复制绑定 retain
+pub fn h01_enum_payload() -> i64 {
+  val s: Slot = Slot.Full(mk(9))
+  var got: i64 = 0
+  var wk: gc(weak) Node = null
+  match s {
+    Slot.Full(n) -> {
+      got = n.v
+      wk = n.weak()
+    }
+    Slot.Empty -> {}
+  }
+  assert(wk.is_alive())
+  drop s
+  assert(!wk.is_alive())
+  assert(got == 9)
+  return 1
+}
+
+// H01-6 原位覆写 *g = rhs 保身份、弱引用仍指向同一对象
+pub fn h01_overwrite_in_place() -> i64 {
+  val g: gc Node = mk(10)
+  val alias: gc Node = g
+  val w: gc(weak) Node = g.weak()
+  *g = Node { v: 33 }
+  assert(alias.v == 33)
+  assert(w.is_alive())
+  val up: gc? Node = w.upgrade()
+  val same: bool = match up {
+    some(u) -> u == alias
+    null -> false
+  }
+  assert(same)
+  return 1
+}
+
+// H01-7 弱引用 C15：两个失效弱引用互判相等、与 null 相等；同对象两次 weak() 相等
+pub fn h01_weak_c15() -> i64 {
+  val a: gc Node = mk(1)
+  val b: gc Node = mk(2)
+  val wa1: gc(weak) Node = a.weak()
+  val wa2: gc(weak) Node = a.weak()
+  val wb: gc(weak) Node = b.weak()
+  assert(wa1 == wa2)
+  assert(wa1 != wb)
+  drop a
+  drop b
+  assert(wa1 == wb)
+  assert(wa1 == null)
+  var d: gc(weak) Node = wa1
+  d = null
+  assert(d == wb)
+  return 1
+}
+
+// H01-8 gc dyn 擦除与向下转型：b 是 retain 出的独立 gc Btn
+pub fn h01_dyn_downcast() -> i64 {
+  val btn: gc Btn = new gc Btn { v: 40 }
+  val wb: gc(weak) Btn = btn.weak()
+  val d: gc dyn Show = btn
+  drop btn
+  assert(wb.is_alive())
+  var got: i64 = 0
+  var keep: gc? Btn = null
+  if d is Btn(b) {
+    got = b.v + b.show()
+    keep = b
+  }
+  drop d
+  assert(wb.is_alive())
+  keep = null
+  assert(!wb.is_alive())
+  assert(got == 81)
+  return 1
+}
+
+// H01-9 gc fn [copy g] 捕获 retain，环境销毁 release
+pub fn h01_gc_fn_capture() -> i64 {
+  val g: gc Node = mk(4)
+  val w: gc(weak) Node = g.weak()
+  val f: gc fn(i64) -> i64 = new gc fn[copy g](k: i64) -> i64 { return g.v * k }
+  drop g
+  assert(w.is_alive())
+  val f2: gc fn(i64) -> i64 = f
+  drop f
+  val r: i64 = f2(5)
+  assert(w.is_alive())
+  drop f2
+  assert(!w.is_alive())
+  assert(r == 20)
+  return 1
+}
+
+// H01-10 §8.4 for 复制型 gc 元素：循环体内经别名清空容器，当前元素经 retain 存活；计数轮末释放
+pub fn h01_for_gc_elem_retain() -> i64 {
+  var xs: Vec<gc Node> = Vec.new()
+  xs.push(mk(11))
+  xs.push(mk(12))
+  var ns: Vec<i64> = Vec.new()
+  val h1: gc Holder = new gc Holder { child: mk(0), items: own xs, nums: own ns, text: String.from_str("") }
+  val h2: gc Holder = h1
+  val w0: gc(weak) Node = h1.items[0].weak()
+  var seen: i64 = 0
+  for n in h1.items {
+    h2.items.clear()
+    assert(w0.is_alive())
+    seen += n.v
+  }
+  assert(!w0.is_alive())
+  assert(seen == 11)
+  return 1
+}
+
+// H01-11 §8.4 每轮重读 len：循环体内经别名 push，新元素也被遍历；String 按 char
+pub fn h01_for_reread_len() -> i64 {
+  var xs: Vec<gc Node> = Vec.new()
+  var ns: Vec<i64> = Vec.new()
+  ns.push(1)
+  val h1: gc Holder = new gc Holder { child: mk(0), items: own xs, nums: own ns, text: String.from_str("hé中!") }
+  val h2: gc Holder = h1
+  var sum: i64 = 0
+  for x in h1.nums {
+    if x < 4 { h2.nums.push(x + 1) }
+    sum += x
+  }
+  assert(sum == 10)
+  var cnt: i64 = 0
+  for ch in h2.text {
+    if ch == 'é' || ch == '中' { cnt += 10 }
+    cnt += 1
+  }
+  assert(cnt == 24)
+  return 1
+}
+
+// H01-12 嵌套投影：gc 路径穿过非 gc 结构体字段与下标
+pub struct Inner { pub vals: Vec<i64> }
+pub struct Outer { pub inner: Inner }
+pub fn h01_for_nested_projection() -> i64 {
+  var vs: Vec<i64> = Vec.new()
+  vs.push(2)
+  val o1: gc Outer = new gc Outer { inner: Inner { vals: own vs } }
+  val o2: gc Outer = o1
+  var arr: Vec<gc Outer> = Vec.new()
+  arr.push(o1.clone())
+  var s: i64 = 0
+  for x in arr[0].inner.vals {
+    if x < 5 { o2.inner.vals.push(x + 1) }
+    s += x
+  }
+  assert(s == 14)
+  return 1
+}
+
+// H01-13 gc? 可空置 null 释放；身份判等与哈希
+pub fn h01_nullable_identity() -> i64 {
+  val a: gc Node = mk(1)
+  val w: gc(weak) Node = a.weak()
+  var o: gc? Node = a.clone()
+  val b: gc Node = mk(1)
+  assert(a != b)
+  assert(a.hash() != b.hash() || a != b)
+  drop a
+  assert(w.is_alive())
+  o = null
+  assert(!w.is_alive())
+  return 1
+}
+
+// H01-14 深链迭代析构（2000 节点）不爆栈
+pub struct Link { pub next: gc? Link, pub v: i64 }
+pub fn h01_deep_chain() -> i64 {
+  var head: gc? Link = null
+  var i: i64 = 0
+  while i < 2000 {
+    head = new gc Link { next: head, v: i }
+    i += 1
+  }
+  head = null
+  return 1
+}

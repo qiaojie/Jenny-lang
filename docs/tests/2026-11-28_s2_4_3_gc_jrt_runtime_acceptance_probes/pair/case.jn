@@ -1,0 +1,76 @@
+module case
+
+pub struct Node { pub v: i64 }
+pub struct Tree {
+  pub kids: Vec<gc Node>
+  pub parent: gc(weak) Node
+  invariant self.kids.len() < 100
+}
+pub trait Shape {
+  fn area(self) -> i64
+}
+pub struct Sq { pub s: i64 }
+impl Shape for Sq {
+  fn area(self) -> i64 { return self.s * self.s }
+}
+
+pub fn build(n: i64) -> gc Tree {
+  var ks: Vec<gc Node> = Vec.new()
+  var i: i64 = 1
+  while i <= n {
+    ks.push(new gc Node { v: i })
+    i += 1
+  }
+  val p: gc Node = new gc Node { v: 0 }
+  val t: gc Tree = new gc Tree { kids: own ks, parent: p.weak() }
+  return t
+}
+
+pub fn total(t: gc Tree) -> i64 {
+  var s: i64 = 0
+  for k in t.kids { s += k.v }
+  // parent 的强持有者在 build 返回时已析构：弱引用按 C15 为 null
+  if t.parent != null { return -1 }
+  return s
+}
+
+pub fn weak_alive_after_drop(v: i64) -> bool {
+  val g: gc Node = new gc Node { v: v }
+  val w: gc(weak) Node = g.weak()
+  drop g
+  return w.is_alive()
+}
+
+pub fn overwrite_keeps_weak(v: i64) -> i64 {
+  val g: gc Node = new gc Node { v: v }
+  val w: gc(weak) Node = g.weak()
+  *g = Node { v: v * 3 }
+  return match w.upgrade() {
+    some(u) -> u.v
+    null -> -1
+  }
+}
+
+pub fn dyn_area(s: i64) -> i64 {
+  val d: gc dyn Shape = new gc Sq { s: s }
+  if d is Sq(q) { return q.area() }
+  return -1
+}
+
+pub fn closure_sum(a: i64, b: i64) -> i64 {
+  val n: gc Node = new gc Node { v: a }
+  val f: gc fn(i64) -> i64 = new gc fn[copy n](k: i64) -> i64 { return n.v + k }
+  drop n
+  return f(b)
+}
+
+pub fn for_grow(n: i64) -> i64 {
+  val t: gc Tree = build(n)
+  val t2: gc Tree = t
+  var s: i64 = 0
+  for k in t.kids {
+    if k.v <= n { t2.kids.push(new gc Node { v: k.v + n }) }
+    s += k.v
+  }
+  return s
+}

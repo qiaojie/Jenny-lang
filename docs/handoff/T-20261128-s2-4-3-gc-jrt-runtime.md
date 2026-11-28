@@ -154,3 +154,15 @@
   - 批次 fuzz 种子 `103122000`（`--n 3000`，登记于批次 `fuzz_seeds.json`）：2022 变异体、285,873 步，**健全性缺陷 0（内存）/ 0（类型）**；
   - `impact_scan`：6,400 可比文件 **0 个预测外变化**；`patch_census`：`S=54 / F=22 / T=7 / R=282 / W=113 / K=39 / G=9`（`gen.ts` `K -1`，`jrt.ts` `K +1`）；`docs_audit` 失效链接 0。
 - **未做 / 交接**：`KA`/`KB` 隐式守卫与 10 条 `S2.5` 轨迹归 `S2.5`（退役 `T16`）；影子帧/追踪与完整域结束归 `S2.6`/`S2.7`（退役 `T17`）；`gc_policy` 归 `S2.4-2`；`fuzz.ts` 暂不新增 `gc` 算子。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线**：`claude-acceptance`（2026-11-28），验收对象 `74ffd23d`（已合入 `origin/develop` `0df61da3`，合并解冲突清单见报告 §2）
+- **报告**：[`2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md`](../tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md)；留出探针 [`2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes/`](../tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes/README.md)（32 格不符 0，另 2 格为基线既有 D319）
+- **门禁**：`regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `103122001` fuzz 健全性缺陷 0 / 0；未发现本单健全性缺陷
+- **退回原因**：撤回变异 X1（撤回 FC-10，`ownArg` 不再复制 SharedValue 具名位置）后全部测试仍绿，核对补充 #10 要求的 `String` 回归锁不住改动（SOP §4 第 3 条，漏测）
+- **必改**：
+  1. 补一条撤回 FC-10 即变红的断言（`jrt_tests` #106 断言 `ownArg` 返回值不是 `Loc` 且 `String` 计数加一；或 `exec_tests` 加 `--unchecked` 端到端用例并在豁免表写理由，写法可参考探针 `x1_fc10_unchecked.jn`），在 `/tmp` 副本做撤回变异确认变红并写进任务日志；
+  2. 合并带入的 5 条 `exec: skip`（`W0308-P2` / `P3` / `P4` / `P5`、`E0520-P2`，理由写“随 S2.4-3”）按报告 §7 第 2 条刷新：`P2` / `P4` / `E0520-P2` 去掉 skip 真跑，`W0308-P3` 理由改指 `T17` / `S2.7`，`W0308-P5` 写明无入口原因或补入口；同步回测清单 `E16` 行。
+- **新登台账**：D319（范围外基线既有，🟡 Minor，不阻塞本单）

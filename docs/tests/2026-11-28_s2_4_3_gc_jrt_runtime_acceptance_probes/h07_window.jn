@@ -1,0 +1,42 @@
+// H07 过渡窗口（T16 / T17）与抽象机检出：期望值写“本窗口内的正确行为”
+pub struct Child { pub v: i64 }
+pub struct Holder { pub child: gc Child }
+impl Child {
+  pub fn read_after(self, killer: fn() -> void) -> i64 {
+    killer()
+    return self.v
+  }
+}
+// H07-1 T16：借用源是 gc 投影 h1.child（目标本身是 gc 对象），回调经别名 h2 覆写 child 使其 rc 归零；
+// 再读 self.v 必须报 violation(UAF)，不得静默读到旧值（S2.5 KA 落地后改为保活或 RUNTIME_BORROW_VIOLATION）
+pub fn h07_t16_gc_target_uaf() -> i64 {
+  val h1: gc Holder = new gc Holder { child: new gc Child { v: 77 } }
+  val h2: gc Holder = h1
+  val kill = fn[copy h2]() -> void {
+    h2.child = new gc Child { v: 0 }
+  }
+  return h1.child.read_after(kill)
+}
+// H07-2 T17：三节点强环，正常返回时域结束判 fail（含“残余”与 S2.7）
+pub struct Ring { pub next: gc? Ring }
+pub fn h07_t17_three_cycle() -> i64 {
+  val a: gc Ring = new gc Ring { next: null }
+  val b: gc Ring = new gc Ring { next: a }
+  val c: gc Ring = new gc Ring { next: b }
+  a.next = c
+  return 1
+}
+// H07-3 T17 对照：环在返回前被打断，必须 pass（不得误报残余）
+pub fn h07_t17_cycle_broken() -> i64 {
+  val a: gc Ring = new gc Ring { next: null }
+  val b: gc Ring = new gc Ring { next: a }
+  a.next = b
+  a.next = null
+  return 1
+}
+// H07-4 自环（单节点）同样判残余 fail
+pub fn h07_t17_self_cycle() -> i64 {
+  val a: gc Ring = new gc Ring { next: null }
+  a.next = a
+  return 1
+}

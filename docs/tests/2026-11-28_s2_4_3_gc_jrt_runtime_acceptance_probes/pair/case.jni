@@ -1,0 +1,30 @@
+```jenny_decl
+module case
+
+pub struct Node { pub v: i64 }
+pub struct Tree {
+  pub kids: Vec<gc Node>
+  pub parent: gc(weak) Node
+  invariant self.kids.len() < 100
+}
+pub trait Shape {
+  fn area(self) -> i64
+}
+pub struct Sq { pub s: i64 }
+pub fn build(n: i64) -> gc Tree
+pub fn total(t: gc Tree) -> i64
+pub fn weak_alive_after_drop(v: i64) -> bool
+pub fn overwrite_keeps_weak(v: i64) -> i64
+pub fn dyn_area(s: i64) -> i64
+pub fn closure_sum(a: i64, b: i64) -> i64
+pub fn for_grow(n: i64) -> i64
+```
+
+```jenny_test
+total(build(3)) => 6
+weak_alive_after_drop(1) => false
+overwrite_keeps_weak(5) => 15
+dyn_area(4) => 16
+closure_sum(2, 3) => 5
+for_grow(3) => 21
+```
