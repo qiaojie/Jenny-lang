@@ -50,4 +50,6 @@
 - **没做 / 遗留：** 无（纯规划文档单，按约定未改动编译器、标准库或编排器源码）。
 - **下一步：** 请用户审阅三份计划并拍板末尾待确认项；确认后可并行启动 Phase 1.0 编译器 4 项清障单与编排器扩展切片 `Orch-Std-1`～`Orch-Std-4`。
 - **任务日志：** [`docs/log/tasks/T-20261128-ai-std-orch-plans.md`](../log/tasks/T-20261128-ai-std-orch-plans.md)
+- **补充登记（2026-11-28 用户确认追加）：** 已通过 `ledger_seq.ts alloc` 领出 `D320`～`D323` 将先导盲测暴露的 4 项编译器/`jrt` 缺口正式登记入 [`docs/ledger/compiler.md`](../ledger/compiler.md)（并在 `D290` 追加互链），同步回填第一阶段 `std` 打造计划 §3 清障表且通过 `preflight.ts` 台账只追加校验。
+
 

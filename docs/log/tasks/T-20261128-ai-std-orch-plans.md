@@ -22,11 +22,14 @@
 
 - `d246a16e`：`[agy-code] docs(handoff): 起草T-20261128-ai-std-orch-plans分阶段模型训练与std及编排器扩展计划交接单`
 - `839bc960`：`[agy-code] docs(plan): 制定分阶段AI模型训练总计划与第一阶段std库打造及编排器三线盲测扩展计划`
+- `0cf74521`：`[agy-code] docs(tasks): 落盘T-20261128-ai-std-orch-plans任务日志与交接完成情况汇总`
+- 本轮追加：经用户确认，调用 `node tools/ledger_seq.ts alloc D 4 --task T-20261128-ai-std-orch-plans --remote github` 领出正式号 `D320`～`D323`（远端 `meta/ledger-seq` @ `7b0121d8`），将先导盲测暴露的 4 项编译器/`jrt` 既有实现缺口写入 [`docs/ledger/compiler.md`](../../ledger/compiler.md)（并在 `D290` 追加互链轨迹），同步回填 [`2026-11-28_phase1_std_construction_plan.md`](../../plan/2026-11-28_phase1_std_construction_plan.md) §3 清障表。
 
 ## 验证
 
+- 4 项编译器/`jrt` 缺陷最小复现均在当前工作树 `HEAD` 经 `node compiler/src/jenny.ts check / run` 逐一实跑复验确认；
 - 仓库相对链接与无本机路径扫描：扫描本单全部新增/修改 `.md` 文档，悬空相对链接 `0` 处，`file:` 本机协议链接 `0` 处；
-- 门禁预检：`node tools/preflight.ts --task T-20261128-ai-std-orch-plans --base ai-skill-v1 --skip-impact --skip-census` 退出码 `0`（提交态实测）。
+- 门禁预检（含第 7 项台账总览/详情一一对应与状态轨迹只追加校验）：`node tools/preflight.ts --task T-20261128-ai-std-orch-plans --base ai-skill-v1 --skip-impact --skip-census` 退出码 `0`（提交态实测）。
 
 ## 没做 / 交接
 
