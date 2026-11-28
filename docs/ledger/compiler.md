@@ -85,7 +85,7 @@
 | [**D287**](#d287) | `drop` 掉 `heap fn` 闭包绑定后再调用（`cb()` / `cb()?`）检查器漏报，运行期 `READ_MOVED` | builtin-size-index-faults 定点复核 fuzz `20280030` | ownership_checker（调用被调表达式的移交状态） | 🔴 Major | 已验收 | B-20261126-wave1-tail #1 |
 | [**D288**](#d288) | 数组字面量 `[1, 2]` 无条件默认 `[2]i64`，`a: [2]u8` 与 `[1, 2]` 比较误报 `E0345` | D164 正交扫描（`T-20261126-d287-d164-call-moved-tuple-cmp`） | decl_check/synth.ts `ArrayLitExpr` | 🟡 Minor | 已验收 | B-20261126-wave1-tail #3（G-41） |
 | [**D289**](#d289) | 结构体字段上的闭包调用 `h.f(...)` 在 `jrt` 被按方法生成报 `未定义的方法 rec.f` | D287 正例验证（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成 | 🟡 Minor | 已验收 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
-| [**D290**](#d290) | 配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（`Lim.get()`）时 `check` 抛 `TyCoverageError` 崩溃 | paired-sig-closeout 第 0 步核对补充 #7 | decl_check / sema `CallExpr` 定型 | 🟡 Minor | 开放 | 待排期 |
+| [**D290**](#d290) | 配对 `.jn` 调用 `.jni` 声明的无 `self` 关联函数（`Lim.get()`）时 `check` 抛 `TyCoverageError` 崩溃 | paired-sig-closeout 第 0 步核对补充 #7 | decl_check / sema `CallExpr` 定型 | 🟡 Minor | 开放 | 已排单：`T-20261129-std-prep-assoc-fn`（与 `D320` 同单） |
 | [**D291**](#d291) | 被调表达式是函数返回的 `heap fn` 临时值（`mk(k)()`）时 `jrt` 不析构，报 `[LEAK]` | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 调用代码生成（初判） | 🟡 Minor | 已验收 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D292**](#d292) | 模块限定常量 `a.K` 在 `jrt` 报 unrunnable“未定义的名字 a” | D287/D164 验收探针（`T-20261126-d287-d164-call-moved-tuple-cmp`） | backend/js/gen.ts 名字解析 | 🟡 Minor | 开放 | 待排期 |
 | [**D293**](#d293) | 泛型类型实参位的具体关联投影（`Bx<Holder.Item>`）即使唯一绑定也误报 `E0347` | paired-sig-closeout 验收探针 | resolve/resolver.ts 类型实参解析 | 🟡 Minor | 开放 | 待排期 |
@@ -113,12 +113,12 @@
 | [**D315**](#d315) | `return *p`（`p: heap T`）一般右值读出走了“返回整绑定”分支：只读形参 `heap i64` / `heap String` 上 `return *p` 误报 `E0211`；`own p: heap U`（`U` 为 `UniqueMove`）上 `return *p` 被放行，`jrt` 报 `[UAF]` | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H51` / `H52` / `run/R5_baseline_uaf.jn`） | verify/ownership_checker.ts `returnValue`（整绑定分支与投影分支对 `deref` 的分流） | 🔴 Major | 已验收 | `S2.4-1` 返工 R1 补登连带修复并落 `E0211-P17` / `E0211-N94` 锁死，待独立验收 |
 | [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 已验收 | `S2.4-1` 返工 R2(a) 补登连带修复并落 `E0345-N411`～`N415` 锁死，待独立验收 |
 | [**D317**](#d317) | 引用壳内建闭集与内层同名方法冲突时，`(*p).m(...)` 提示只附在实参个数 / 实参类型不符的 `E0346` / `E0345` 上；冲突表现为返回值进错位置的 `E0345`（如 `val i: i64 = g.weak()`、`val i: i64 = p.get()`）不附提示 | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H54`、`pkg/K07`；merge-base 基线 `arena` 同样） | verify/decl_check/check.ts `arenaShadowHintOfCall` 注入点（`arena` 与 `gc` 共用） | ⚪ 诊断提示 | 开放 | 待排期（Minor 清债池；不影响判定，只缺提示文案） |
-| [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 待排期（Minor 清债池；本单不改编译器） |
+| [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 条件排单：`T-20261129-std-prep-assoc-fn` 第 0 步定是否同根并入 |
 | [**D319**](#d319) | 本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 对实际为 `m.Btn` 的 `dyn` / `heap dyn` / `gc dyn` 值不命中（`jrt` 静默走 else 分支） | `T-20261128-s2-4-3-gc-jrt-runtime` 独立验收（2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md §5，探针 `mod_same/case.jn` `h04b_*`；merge-base 基线栈 / `heap` 两族同样复现） | backend/js/gen.ts `pat()` `PatternVariant` 分支（模块限定具体类型路径的下转型模式）+ runtime/jrt.ts 下转型匹配 | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
-| [**D320**](#d320) | 用户泛型 `struct` 零参关联函数（`Boxy.new()`）：配对 `.jn` 抛 `TyCoverageError`（同 `D290`），`jenny_test`/单文件过检但 `jrt` 报 `缺检查器实例化注解` | AI 编码先导盲测 `B2`（`T-20261128-ai-coding-skill-v1`） | decl_check 关联调用实例化注解 + backend/js/gen.ts | 🟡 Minor | 开放 | Phase 1.0 `std` 清障（与 `D290` 同单） |
-| [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 开放 | Phase 1.0 `std` 清障 |
-| [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 开放 | Phase 1.0 `std` 清障 |
-| [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 开放 | Phase 1.0 `std` 清障 |
+| [**D320**](#d320) | 用户泛型 `struct` 零参关联函数（`Boxy.new()`）：配对 `.jn` 抛 `TyCoverageError`（同 `D290`），`jenny_test`/单文件过检但 `jrt` 报 `缺检查器实例化注解` | AI 编码先导盲测 `B2`（`T-20261128-ai-coding-skill-v1`） | decl_check 关联调用实例化注解 + backend/js/gen.ts | 🟡 Minor | 开放 | 已排单：`T-20261129-std-prep-assoc-fn`（与 `D290` 同单） |
+| [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 开放 | 已排单：`T-20261129-std-prep-jrt-fixes` |
+| [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 开放 | 已排单：`T-20261129-std-prep-jrt-fixes` |
+| [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 开放 | 已排单：`T-20261129-std-prep-jrt-fixes`（现象已更正：与并集无关，见状态轨迹） |
 
 ## 条目详情
 
@@ -1168,6 +1168,7 @@
 - **状态轨迹**：
   - 开放（Minor，内部崩溃；2026-11-26 `T-20261126-paired-sig-closeout` 范围外登记，待排期）
   - → 2026-11-28 补充互链（`agy-code`，`T-20261128-ai-std-orch-plans`）：同场景若换为用户泛型 `struct` 的无 `self` 关联函数（如 `val b: Boxy<i64> = Boxy.new()`），除配对 `.jn` 同样抛 `TyCoverageError` 外，`jenny_test` 段虽零诊断过 `check` 却在 `jrt` 报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`；泛型实例化注解与 `jrt` 字典传递缺口已登记为 [`D320`](#d320)，建议与本条同单并修
+  - → 已排单（2026-11-29 `claude-acceptance` 起草 Phase 1.0 `std` 清障单 [`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)，批次 `B-20261129-std-prep-assoc-fn`，与 `D320` 同单；起草复测 `develop` @ `9aed548e` 现象仍在）
 
 ### D291
 
@@ -1574,6 +1575,7 @@
 - **修法 / 关闭条件**：在 `call_sig.ts` `typeSetAssocFuncSig` 中参照 `typeSetMethodSig` 补齐用户 `impl` 提供者分支（`pickProvider` 筛选无 `self` 关联函数，逐位校验泛型形参声明、形参个数/模态/类型（按 `T` 还原）、错误通道与返回类型，不一致报 `E0345`），补齐用户 `impl` 类型集关联函数的正反例语料（含语句位与 `jrt` 运行断言）
 - **状态轨迹**：
   - 开放（🟡 Minor，基线既有能力缺口 + 语句位内部崩溃；2026-11-28 `agy-code` 于 `T-20261128-d298-typeset-sig-spec` §4 核查时发现并经 `ledger_seq.ts alloc` 领号登记；本单不改编译器，留待后续单修）
+  - → 条件排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)：第 0 步核对与 `D290` / `D320` 是否同根，同根并入该单修复，不同根维持待排期；起草复测 `9aed548e` 语句位 `TyCoverageError` 仍在）
 
 ### D319
 
@@ -1600,6 +1602,7 @@
 - **修法 / 关闭条件**：与 [`D290`](#d290) 同单排查配对 `.jn` 及单模块下无 `self` 关联函数调用定型与实例化注解落盘，打通 `gen.ts` 对用户泛型关联函数的类型实参字典传递；补单文件与配对 `.jni + .jn` 正例（`check` 零诊断且 `jrt` 跑通）
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
+  - → 已排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)，批次 `B-20261129-std-prep-assoc-fn`，与 `D290` 同单；起草复测 `9aed548e`：配对 `.jn` `TyCoverageError`、配对 `.jni` `jenny_test` `unrunnable` 仍在，单文件 `.jn` 同写法 pass）
 
 ### D321
 
@@ -1613,6 +1616,7 @@
 - **修法 / 关闭条件**：在 `jrt.ts` 比较与字符串视图读取入口统一解包 `arena str` 派生的读守卫包装（确保判等期间守卫存活校验照常生效且作用域退出正常释放 `KR`）；补 `s.get()? == "..."`、`!=`、`<` 及 `@safe *s == "..."` 的 `jrt` 执行正例
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
+  - → 已排单（2026-11-29 `claude-acceptance` 起草 Phase 1.0 `std` 清障单 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)，批次 `B-20261129-std-prep-jrt-fixes`；起草复测 `9aed548e` 现象仍在）
 
 ### D322
 
@@ -1626,6 +1630,7 @@
 - **修法 / 关闭条件**：补齐 `gen.ts` 字典发射器对 `arena` 引用族类型实参（`arena T`、`arena(mut) T`、`arena str`、`arena []T`）的描述生成，覆盖 `Vec<arena T>` / `SlotBuf<arena T>` 正例并在 `jrt` 实跑通过
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
+  - → 已排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)，批次 `B-20261129-std-prep-jrt-fixes`；起草复测 `9aed548e` 现象仍在）
 
 ### D323
 
@@ -1639,6 +1644,8 @@
 - **修法 / 关闭条件**：对齐 `=>` 单行测试断言的 `err(...)` 比较逻辑与 Tier-2 / Tier-3 错误并集运行时表示（与 `is err(...)` 模式匹配语义保持一致）；补 Tier-1 / Tier-2 / Tier-3 下 `=> ok(...)` 与 `=> err(...)` 回归用例
 - **状态轨迹**：
   - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
+  - → 现象更正（2026-11-29 `claude-acceptance` 起草复测，`develop` @ `9aed548e`）：与是否错误并集无关——单错误类型 `i64 ! ArenaError` 下 `fail_arena() => err(ArenaError.Invalid)` 同样报 `fail: 蓝图断言不成立`；只写类型 `=> err(ArenaError)` 在单错误类型与并集下都 pass。根因是 `backend/js/gen.ts` `emitAssert`（约 2088～2091 行）只比错误值类型名（`J.errType(...) === nomName(errorType)`），`err(E.Variant)` 拿 `"E.Variant"` 比类型名恒不成立。另：`err(...)` 中不存在的变体或函数不会抛的类型，`check` 均零诊断（规范未定诊断码，交由修复单另登规范缺口）
+  - → 已排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)，批次 `B-20261129-std-prep-jrt-fixes`：按 surface/02 §2 `=> err(E.Variant)` 与 `is err(E.Variant)` 同口径修复）
 
 ## 临时措施
 

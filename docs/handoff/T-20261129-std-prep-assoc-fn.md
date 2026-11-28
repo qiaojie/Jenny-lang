@@ -1,0 +1,86 @@
+# T-20261129-std-prep-assoc-fn：无 `self` 关联函数调用的定型与实例化注解——`D290` + `D320`（`D318` 第 0 步定是否并入）
+
+- **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-medium`）
+- **执行模式：** 自动编排，批次 `B-20261129-std-prep-assoc-fn`，一单。属 Phase 1.0 `std` 前置清障（[`std` 第一阶段计划](../plan/2026-11-28_phase1_std_construction_plan.md) §3 B-1）。可与 `T-20261129-std-prep-jrt-fixes`（批次 `B-20261129-std-prep-jrt-fixes`）、`T-20261129-s2-6-lower-design` 并行：本单主要改 `verify/decl_check`（含 `call_sig.ts`）与 `backend/js/gen.ts` 关联函数调用发射段；jrt 单改 `compiler/runtime/jrt.ts`、`gen.ts` 的 `emitAssert` / `dictCode` 段。两单都可能动 `gen.ts`、回测清单与台账，后合入的一方解冲突。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261129-std-prep-assoc-fn`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
+- **结构设计卡：** 不适用（在既有调用定型与实例化注解通道上补缺口，不新增模块、不改索引键结构）。
+- **规范变更级别：** 无（编译器缺口，规范已允许这些写法；不改规范）。
+- **落地的提案：** 无。
+
+## 背景
+
+AI 编码先导盲测里，模型给自定义泛型容器写 `val q: RingBuf<i64> = RingBuf.new()` 这种标准写法（next/01 §10 第 9 项：表达式位不写类型实参，靠期望类型推出），配对 `.jn` 里检查器内部崩溃，`jenny_test` 里能过 `check` 但 `jrt` 跑不起来。所有泛型容器的 `.new()` / `.with_capacity()` 都会撞上。非泛型的 `Lim.get()` 在配对 `.jn` 里同样崩溃（`D290`）。单文件 `.jn` 里同样的代码是好的，所以问题出在“`impl` 在 `.jni` 里声明、在 `.jn` 里实现”的配对路径上。
+
+## 起草实测（`develop` @ `9aed548e`）
+
+| 场景 | 写法 | 现在 |
+| :-- | :-- | :-- |
+| `D290` 配对 `.jn`，非泛型 | `.jni` 声明 `pub struct Lim { pub x: i64 }`、`impl Lim { pub fn get() -> i64 }`；`.jn` 实现并 `pub fn good() -> i64 { return Lim.get() }` | `check case.jn` 抛 `TyCoverageError`（`CallExpr` 无类型） |
+| `D320` 配对 `.jn`，泛型 + 期望类型 | `.jni` 声明 `pub struct Boxy<T: NonView> { pub x: i64 }`、`impl<T: NonView> Boxy<T> { pub fn new() -> Boxy<T> }`；`.jn` 里 `val b: Boxy<i64> = Boxy.new()` | `check p1.jn` 抛 `TyCoverageError` |
+| `D320` 配对 `.jni` 的 `jenny_test` | 同上声明，`test` 块里 `val b: Boxy<i64> = Boxy.new()` | `check` 零诊断；`run p1.jni` 报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`（`gen.ts:4633`） |
+| 对照：单文件 `.jn` | 同样的 `struct` + `impl` + `val b: Boxy<i64> = Boxy.new()` 写在一个 `.jn` 里 | `run --fn use_it` **pass** |
+| `D318` 类型集形参，语句位 | `impl A { pub fn mk(v: i64) -> void {} }`、`impl B { pub fn mk(v: i32) -> void {} }`、`fn g<T: A \| B>() -> void { T.mk(1) }` | `check` 抛 `TyCoverageError`；值位置版本报 `E0348`（台账原文） |
+
+## 要做什么
+
+### 1. 编译器
+
+1. **`D290` + `D320`**：查清配对模式下“`.jni` 声明、`.jn` 实现”的 `impl` 无 `self` 关联函数调用为什么拿不到定型结果和实例化注解，修到唯一的生产者处（检查器回写 `ty` 与 `inst.call`），不在 `gen.ts` 消费端补特判（[架构指南](../rules/compiler_architecture_guide.md) §5 坑 2、坑 4、坑 7）。修完后配对 `.jn`、配对 `.jni` `jenny_test`、单文件三处同一写法同一结果。
+2. **`D318`（第 0 步定是否并入）**：台账已给出根因（`call_sig.ts` `typeSetAssocFuncSig` 只查 `BUILTIN_FUNCS`，没走用户 `impl` 提供者）。第 0 步核对它与 `D290` / `D320` 是否同一缺口（同一个“关联函数调用定型入口没覆盖用户 `impl`”）：
+   - **同根**：并入本单，按台账修法补用户 `impl` 提供者分支，签名逐位核对、不一致报 `E0345`（next/01 §3.3 现行口径，`D298` 已回填“签名一致”），语句位不再崩溃；
+   - **不同根**：本单不修，任务日志写明理由，台账 `D318` 不动。
+3. 修法性质：预期根本解决，不留临时措施；如确需临时措施，按[实施 SOP](../rules/implementation_sop.md) §4.1 登记并停下问（见 `NEED_HUMAN`）。
+
+### 2. 语料
+
+1. 覆盖下面矩阵，正例 `check` 零诊断且 `jrt` 真跑通过；正例断言能区分对错的结果（如关联函数返回值依赖实例化的 `T`：`sizeof<T>()`、`typeid<T>()` 比较等，由实施方选），不只断言“跑通”：
+   - **写法维度**：非泛型 `Lim.get()`；泛型零参 `Boxy.new()` 靠绑定期望类型；泛型带参 `Boxy.with(v)`（实参决定 `T`）；
+   - **位置维度**：单文件 `.jn`；配对 `.jn` 函数体；配对 `.jni` `jenny_test`（单行断言与 `test` 块各一）；另一模块成员导入后调用；模块限定 `m.Boxy.new()`；
+   - **对照**：没有期望类型、推不出 `T` 的 `val b = Boxy.new()` 按现行规范报错——第 0 步实测现在报什么码并写进日志，本单不改这一行为（若现在也崩溃，见 `NEED_HUMAN`）。
+2. 一个分支一个文件（[实施 SOP](../rules/implementation_sop.md) §5 G2 第 ②、③ 条）。
+3. `D318` 若并入：签名一致正例、形参类型不一致反例（`E0345`）、语句位正例各一条，含 `jrt` 运行断言。
+
+## 4. 第 0 步（`STEP0_IMPL`）要交的东西
+
+在任务日志 `docs/log/tasks/T-20261129-std-prep-assoc-fn.md` 交：
+
+1. **根因定位**：配对路径上关联函数调用定型 / 实例化注解在哪一步丢失（文件、函数、行号），为什么单文件路径没事；附实测输出。
+2. **`D318` 是否同根**的结论与依据（§1 第 2 条）。
+3. **矩阵现状实测**：§2 第 1 条矩阵逐格列出现在的结果与预期。
+4. **`impact-predict`**：预计哪些语料的诊断会变（预期只有新增接受 / 崩溃消失，不应出现新增拒绝）；`library/`、`benchmarks/` 是否受影响。
+5. **确认项分两节写**：`## 待用户裁定项`（必写，没有写“无”）与 `## 请验收线确认项`（可选）。
+
+## 必读
+
+- 台账 [`D290`](../ledger/compiler.md#d290)、[`D320`](../ledger/compiler.md#d320)、[`D318`](../ledger/compiler.md#d318)；先导盲测[自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) §6；
+- next/01 §10 第 9 项（关联函数调用与期望类型）、§3.3（类型集，含 `D298` 回填的“签名一致”）；surface/02 §1（配对 `.jni` / `.jn`）；
+- [编译器架构指南](../rules/compiler_architecture_guide.md) §1、§2.4、§2.6、§5；
+- [实施 SOP](../rules/implementation_sop.md) §4.1、§4.3、§5。
+
+## 不做什么
+
+- 不改规范；不改关联函数的可见性、重载或类型推导规则本身；
+- 不修 `D290` / `D320` / `D318` 以外的台账条目（扫描发现的同源问题按 SOP §4.3 分流，新问题另登）；
+- 不碰 jrt 单的范围（`D321`～`D323`）。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 修法需要改规范，或要放宽 / 收紧现有规则（出现新增拒绝）；
+- “推不出 `T`”的对照写法现在也崩溃或零诊断放行，修它会扩大范围；
+- `impact_scan` 出现第 0 步预测之外的变化，或 `library/`、`benchmarks/` 有变化。
+
+## 完成标准
+
+1. `npm run typecheck` 0 错误。
+2. 起草实测表前三行全部变为零诊断且 `jrt` 通过；§2 矩阵全部达成；`D318` 按第 0 步结论处理。
+3. 撤回变异（每刀只动一处，必须变红）：撤回配对路径的定型回写（`D290` 正例变红或崩溃）；撤回实例化注解回写（`D320` `jenny_test` 正例变回 `unrunnable`）；`D318` 并入时再加一刀撤回用户 `impl` 提供者分支。
+4. 门禁：`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致（`E23` / `E24` 健全性缺陷 0）；`node tools/preflight.ts --task T-20261129-std-prep-assoc-fn --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0；从本批次 `docs/orchestrator/batches/B-20261129-std-prep-assoc-fn/fuzz_seeds.json` 号段取一个未用种子跑 `node tools/fuzz.ts --n 3000 --seed <种子> --show 0`，健全性缺陷 0 / 0，追加进该表 `allocations`（`phase: "IMPLEMENTING"`）。
+5. `impact_scan` 符合第 0 步预测，逐条说明；`patch_census` 增减逐项说明；修法性质逐项标注。
+6. 台账：`D290`、`D320`（及并入时的 `D318`）按格式标“已修复，待独立验收”；新发现另登。回测清单相关行按提交态实测更新；任务日志含“## 需留意事项（告知）”与“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261129-std-prep-assoc-fn`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261129-std-prep-assoc-fn` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
