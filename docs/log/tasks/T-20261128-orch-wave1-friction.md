@@ -126,7 +126,11 @@
 
 ### 仓库门禁
 
-`preflight --task … --base develop` 与 `docs_audit` 在本提交之后跑，结果见下一节“收口复跑”。
+### 收口复跑（`2c71c4b7`）
+
+- `node tools/preflight.ts --task T-20261128-orch-wave1-friction --base develop`：退出码 0（第 1～5 项 PASS，第 6～9 项按触点 SKIP）；4 条 `[WARN]` 是历史批次 `plan.md` 状态与权威来源不一致，与本单无关。
+- `node compiler/tools/docs_audit.ts`：失效链接 0 个（166 个文件）。
+- `2c71c4b7` 相对代码终态 tree 只多本任务日志与交接单汇总两个文件。
 
 ## 没做 / 交接
 
