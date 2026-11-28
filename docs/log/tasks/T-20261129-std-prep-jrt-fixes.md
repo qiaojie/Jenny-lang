@@ -3,7 +3,7 @@
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
 - **来源：** [交接单](../../handoff/T-20261129-std-prep-jrt-fixes.md) · [Phase 1.0 `std` 计划 §3 B-2～B-4](../../plan/2026-11-28_phase1_std_construction_plan.md) · [台账 `D321`](../../ledger/compiler.md#d321) / [`D322`](../../ledger/compiler.md#d322) / [`D323`](../../ledger/compiler.md#d323)
-- **分支和起点：** `orch/T-20261129-std-prep-jrt-fixes`，基准 `HEAD` `4c5bf11b`（`origin/develop` `395aa38a`）；代码提交 `6132f759`
+- **分支和起点：** `orch/T-20261129-std-prep-jrt-fixes`，基准 `HEAD` `4c5bf11b`（`origin/develop` `395aa38a`）；首轮代码提交 `6132f759`，返工测试补锁提交 `44d9f4b6`
 
 ---
 
@@ -290,7 +290,7 @@
 | 项 | 对应台账 | 触点文件与函数（提交 `6132f759` 行号） | 根因与修法摘要 | 修法性质 | 临时补丁退役计划 |
 | :-: | :-: | :--- | :--- | :-: | :--- |
 | 1 | `D321` | `compiler/runtime/jrt.ts` `unwrapArenaGuard`（`:2290`）、`deref`（`:2317`）、`truth`（`:3739`）、`binopForType`（`:3915–3916,3930–3931`）、`unopForType`（`:3956`）、`eq`（`:3968–3969`）、`ltVal`（`:5093–5094`）、`valClone`（`:5165`）、`builtin(isArenaPtr.eq)`（`:5337`）、`cast`（`:6211`） | 新增唯一私有解包入口 `unwrapArenaGuard(v, site)`（只匹配 `isArenaGuard(v)`，校验 `!v.res.live` 与 `v.view.arenaChunk?.freed` 抛 `Violation("UAF")`，不修改槽位、不释放 `KR` / 侧表，不解包 `HandleGuardV`/`FenceGuardV`/`ArenaPtrV`/`Box`/`GcRefV`/`GcWeakV`）；替换 `deref` 内联 arena 分支并收口其余消费点；`val()` 原样保留供 `arenaGuardAt`/`call`/`callForType` 提取 `v.at` | **根本** | 不适用 |
-| 2 | `D322` | `compiler/src/backend/js/gen.ts` `dictCode` `case "TypeRef"`（`:4329`）；`compiler/runtime/jrt.ts` `typeId`（`:2383`）、`layoutOfName`（`:2426–2430`）、`nameStorage`（`:2650`）、`valueStorage`（`:2699`） | `dictCode` 白名单放行 `r.ctor === "arena"`；`jrt.ts` `valueStorage` 补 `isArenaPtr(raw) -> "trivial"`，`nameStorage` 显式判 `arena` 族 `"trivial"`；`typeId` / `layoutOfName` 仅在无 `typeQuery` 时提供与 [`sema/type_id.ts`](../../../compiler/src/sema/type_id.ts) `evalLayout`（单对象 16B/对齐 8，`arena str` / `arena []T` / `arena(mut) []T` 24B/对齐 8）同口径的**兜底分支**（以 `sema/type_id.ts` 为唯一真值，由 `jrt_tests.ts` #109 与 `exec_tests.ts` #125 双向锁死不分叉） | **根本** | 不适用 |
+| 2 | `D322` | `compiler/src/backend/js/gen.ts` `dictCode` `case "TypeRef"`（`:4329`）；`compiler/runtime/jrt.ts` `typeId`（`:2383`）、`layoutOfName`（`:2426–2430`）、`nameStorage`（`:2650`）、`valueStorage`（`:2699`） | `dictCode` 白名单放行 `r.ctor === "arena"`；`jrt.ts` `valueStorage` 补 `isArenaPtr(raw) -> "trivial"`，`nameStorage` 显式判 `arena` 族 `"trivial"`；`typeId` / `layoutOfName` 仅在无 `typeQuery` 时提供与 [`sema/type_id.ts`](../../../compiler/src/sema/type_id.ts) `evalLayout`（单对象 16B/对齐 8，`arena str` / `arena []T` / `arena(mut) []T` 24B/对齐 8）同口径的**兜底分支**（以 `sema/type_id.ts` 为唯一真值，由 `jrt_tests.ts` #110 与 `exec_tests.ts` #125 双向锁死不分叉） | **根本** | 不适用 |
 | 3 | `D323` | `compiler/src/backend/js/gen.ts` `emitAssert`（`:2088–2108`） | 先检查多余路径段失败关闭（FC-8：`const $ok = false;`）；再经唯一路径拆分函数 `variantPathOf(a.errorType)` 分流：`pv.owner !== null`（`=> err(E.Variant)` / `=> err(mod.E.Variant)` / `=> err(Alias.Variant)`）构造 `PatternErr(PatternVariant(a.errorType))` 直接复用 `this.pat(...)` + `rt.match(...) !== null`（与 `is err(E.Variant)` 完全同源，一并根治用户错误假阳性与内建错误假阴性）；`pv.owner === null`（`=> err(E)` / `=> err(mod.E)` / `=> err(Alias)`）经 `this.resolveOwnerName(nomName(a.errorType))` 判定最外层错误类型 | **根本** | 不适用 |
 | 4 | `D323` 连带（SOP §4.3） | `compiler/src/backend/js/gen.ts` `emitAssert`（`:2087,2110,2115–2117`） | 将 `a.expr` 与 `a.expected` 从 `this.gp(...).code` 改为 `this.gplace(...)` 使右值入 `rt.tmp`，并将 `rt.unwindTo(d0)` / `rt.stackRestore(smark)` 提前至 `if (!$ok) throw new J.TestFail(...)` 之前，确保带 `String` / 拥有载荷或 `parent` 链的错误值与拥有期望值在单行断言通过**与失败**两条路径上均零 `LEAK` | **根本** | 不适用 |
 
@@ -309,12 +309,12 @@
 | 编号 | 落点（提交 `6132f759`） | 验证覆盖（全部正例前置 `checkFile(p, false).totalDiags === 0`） |
 | :-: | :--- | :--- |
 | **FC-1** | `jrt.ts:2290–2298` `unwrapArenaGuard` 仅判 `isArenaGuard(v)`；非 arena 守卫与指针原样返回至 `eq`（`:3968–4053`）跨族抛 `TypeConfusion` | `jrt_tests.ts` #108（`HandleGuardV` 与 `str`/`i64` 跨族拒）；`exec_tests.ts` #124 `--unchecked` 4 条反例（`g == 42`、`sl_g == "item"`、`s == "item"`、`borrow Node == Node` 均报 `illtyped`） |
-| **FC-2** | `jrt.ts:2292–2297` `!v.res.live` 与 `v.view.arenaChunk?.freed` 必抛 `Violation("UAF")`；单对象走 `lread(v.at, site)` | `jrt_tests.ts` #108：已析构守卫调 `rt.eq` 抛 `Violation("UAF")`；全量 `regress` 42/42 无任何既有正例被误杀 |
+| **FC-2** | `jrt.ts:2292–2297` `!v.res.live` 与 `v.view.arenaChunk?.freed` 必抛 `Violation("UAF")`；单对象走 `lread(v.at, site)` | `jrt_tests.ts` #108 覆盖底层块已释放（`dropCell(aCell)` 后守卫退出触发 `arenaChunk.freed` 路径）；返工新增 **`jrt_tests.ts` #109**（提交 `44d9f4b6`）在 **arena 与底层块均保持存活、仅让守卫退出作用域**的场景下锁死 `!v.res.live` 路径（视图守卫 `arena str` 与单对象守卫 `arena Node` [`view === null`] 各一条，断言 `rt.eq` 抛 `Violation("UAF")` 且消息含“读/写守卫”，撤回 `!v.res.live` 即红，见 M6）；全量 `regress` 42/42 无既有正例误杀 |
 | **FC-3** | `jrt.ts:2290–2298` 只读不移交、不释放 `KR` / 侧表；退出作用域走 `dropGuard` → `dropArenaGuard` | `jrt_tests.ts` #108（判等后 `borrow===1` & `activeSliceReads.length===1`，延迟释放 `pending===true`，退出后 `borrow===0` & `activeSliceReads.length===0` & `leaks()===[]`）；`exec_tests.ts` #124（`arena(mut) []i64` 判等后 `try_get_mut_i64` 返回 `ArenaError.Borrowed`，离开作用域后 `get_mut()` 成功写入且零泄漏） |
 | **FC-4** | `jrt.ts` `val()` 未改；`arenaGuardAt` / `call` / `callForType` 照常读取 `ArenaGuardV.at` | 既有 `jrt_tests.ts`、`exec_tests.ts` 与 `E41`（75 例 0 分歧）全绿 |
 | **FC-5** | `gen.ts:4329` 仅放行 `heap` / `handle` / `borrow` / `gc` / `arena`；其余返回 `null` 由调用方报 `Unrunnable` | `dictCode` 静态分支审查 + 既有 `E20` 126 项全绿 |
-| **FC-6** | `gen.ts:4329–4333`、`jrt.ts:2383,2426–2430,2650,2699` | `jrt_tests.ts` #109（无 `typeQuery` 兜底 `layoutOfName` 16B/24B、`typeId` `builtin`、`nameStorage`/`valueStorage` `"trivial"`）；`exec_tests.ts:2519` `tsDictKeyOf` 5 形态同构锁定 + #125（`Vec` 5 形态、`SlotBuf`、`W<T>`、`Opt<T>`、`id`/`same`/`sizeof`(16/16/24/24/24)/`typeid`(5 形态两两不等)） |
-| **FC-7** | `gen.ts:2096–2107` 经 `variantPathOf` 复用 `this.pat(PatternErr(PatternVariant))` + `rt.match`；`=> err(E)` 经 `resolveOwnerName(nomName(...))` | `exec_tests.ts` #126（35 条单模块断言：4 种签名 `i64 ! MyErr` / `i64 ! (MyErr \| ArenaError)` / `i64 ! (MyErr \| AnyError)` / `i64!` × 命中/错变体/不存在变体/`ok`/元组载荷/`String` 记录载荷/`parent` 链/错误别名 + 与 `is err(...)` 同构对照 + 跨模块 `Tapestry.toml` 包 `=> err(sub.SubErr)` / `err(sub.SubErr.Oops)` / `err(sub.SubErr.Other)`）；`tests/sema/type_identity_tests.ts`（`D56` `=> err(Msg)`）全绿 |
+| **FC-6** | `gen.ts:4329–4333`、`jrt.ts:2383,2426–2430,2650,2699` | `jrt_tests.ts` #110（无 `typeQuery` 兜底 `layoutOfName` 16B/24B、`typeId` `builtin`、`nameStorage`/`valueStorage` `"trivial"`）；`exec_tests.ts:2519` `tsDictKeyOf` 5 形态同构锁定 + #125（`Vec` 5 形态、`SlotBuf`、`W<T>`、`Opt<T>`、`id`/`same`/`sizeof`(16/16/24/24/24)/`typeid`(5 形态两两不等)） |
+| **FC-7** | `gen.ts:2096–2107` 经 `variantPathOf` 复用 `this.pat(PatternErr(PatternVariant))` + `rt.match`；`=> err(E)` 经 `resolveOwnerName(nomName(...))` | `exec_tests.ts` #126（35 条单模块断言：4 种签名 `i64 ! MyErr` / `i64 ! (MyErr \| ArenaError)` / `i64 ! (MyErr \| AnyError)` / `i64!` × 命中/错变体/不存在变体/`ok`/元组载荷/`String` 记录载荷/`parent` 链/错误别名 + 与 `is err(...)` 同构对照 + 跨模块 `Tapestry.toml` 包 `=> err(sub.SubErr)` / `err(sub.SubErr.Oops)` / `err(sub.SubErr.Other)`，返工 `44d9f4b6` 补齐 `checkFile(mainJn)` 与 `checkFile(subJn)` 零诊断前置校验覆盖 `.jn` 实现体）；`tests/sema/type_identity_tests.ts`（`D56` `=> err(Msg)`）全绿 |
 | **FC-8** | `gen.ts:2089–2094` `declSegs !== undefined ? path.length > declSegs + 1 : path.length > 2` 发射 `const $ok = false;` | `exec_tests.ts` #126：`=> err(MyErr.Bad.Extra)` 与 `=> err(ArenaError.Invalid.Extra)` 均 `check` 零诊断、运行期判 `fail` |
 | **FC-9** | `gen.ts:2087,2110,2115–2117` `gplace` + 先 `unwindTo`/`stackRestore` 后抛 `TestFail` | `exec_tests.ts` #126：`MyErr.Msg { text: String.from_str("boom") }` 在 `=> err(MyErr)`（`pass`）、`=> err(MyErr.Msg)`（`pass`）、`=> err(MyErr.Other)`（`fail`）下均零 `LEAK`；带拥有 `String` 的 `ret_owned_str() => String.from_str("hello")`（`pass`）与 `=> String.from_str("world")`（`fail`）均零 `LEAK` |
 
@@ -322,17 +322,17 @@
 
 ## 3. 提交态实测、批次 Fuzz 与撤回变异
 
-所有数字均在提交 `6132f759` 对应的代码上实测（其中 G4 回归在 `git archive 6132f759` 干净导出副本上执行）：
+所有数字均在提交态代码上实测（首轮代码 `6132f759`，返工补锁测试 `44d9f4b6`，其中 G4 回归均在 `git archive` 干净导出副本上执行）：
 
 1. **G2 先写用例跑红（修改实现前实测）**：
-   - `jrt_tests.ts` #108 红：`TypeConfusion: jrt：跨族比较 guard == str @t`；#109 红：`AssertionError [ERR_ASSERTION]: 24n !== 8n`；
+   - `jrt_tests.ts` #108 红：`TypeConfusion: jrt：跨族比较 guard == str @t`；#110（首轮 #109）红：`AssertionError [ERR_ASSERTION]: 24n !== 8n`；
    - `exec_tests.ts` #124 红：`illtyped: jrt：跨族比较 guard == str`；#125 红：`unrunnable: 泛型构造注解实参无法发射字典`；#126 红：第 3 条断言 `=> err(MyErr.Other)` 期望 `fail` 实得 `pass`（假阳性）、第 6 条 `MyErr.Msg{String}` 报 `leak`、第 11 条 `=> err(ArenaError.Invalid)` 期望 `pass` 实得 `fail`（假阴性）。
-2. **G4 导出副本提交态全量回归（`git archive 6132f759`）**：
+2. **G4 导出副本提交态全量回归（返工最新 `git archive 44d9f4b6`）**：
    - `npm run typecheck`：`tsc 0 错误`；
-   - `node tools/regress.ts`：**42 / 42 项通过**（总耗时 186.4s）：
-     - `E18`（参考执行运行时）：**109 passed**（基准 107 → +2）；
+   - `node tools/regress.ts`：**42 / 42 项通过**（总耗时 145.8s；首轮 `6132f759` 实测同为 42/42，`E18` 109、`E20` 126）：
+     - `E18`（参考执行运行时）：**110 passed**（基准 107 → 首轮 109 → 返工 110，+3）；
      - `E19`（类型检查）：`tsc 0 错误`；
-     - `E20`（参考执行）：**126 passed**（基准 123 → +3）；
+     - `E20`（参考执行）：**126 passed**（基准 123 → +3，#126 跨模块段补 `checkFile(mainJn)` 与 `checkFile(subJn)` 均零诊断）；
      - `E23`（参考执行·差分）：`接受且干净 533；接受但未验证 225；健全性缺陷 0（内存）/ 0（类型）；已知缺口 0`；
      - `E24`（差分模糊）：`接受 106（干净 76，未验证 30，健全性缺陷 0（内存）/ 0（类型））`；
      - `E28`（健全性矩阵·类型）：通过；
@@ -342,8 +342,8 @@
    - `node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**；
    - `node --experimental-strip-types tests/sema/type_identity_tests.ts`：全部通过（含 `D56` `=> err(Msg)`）。
 3. **批次新种子差分模糊（`node tools/fuzz.ts --n 3000 --seed 1018516000 --show 0`）**：
-   - 号段 `[1018516000, 1018517000)`，取首号 **`1018516000`**，已追加登记至批次表 [`docs/orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json`](../../orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json)（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json`；
-   - 实测结果：`变异体 2027，接受 304（干净 215，未验证 89），健全性缺陷 0（内存）/ 0（类型），R5b 0，拒绝 1723`。
+   - 号段 `[1018516000, 1018517000)`，实施线取首号 **`1018516000`**，已登记至批次表 [`docs/orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json`](../../orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json)（`phase: "IMPLEMENTING"`），未触碰全局 `docs/tests/fuzz_seeds.json`；
+   - 实测结果：`变异体 2027，接受 304（干净 215，未验证 89），健全性缺陷 0（内存）/ 0（类型），R5b 0，拒绝 1723`（首轮验收主控另跑 `1018516001` 亦 0/0；返工轮未改动编译器实现代码）。
 4. **影响面扫描（`node tools/impact_scan.ts` 对照 `origin/develop` `395aa38a`）**：
    - `共对比 6617 / 6617 个可比文件，完全一致；新增拒绝 0，新增接受 0，其他诊断变化 0`（与 `impact-predict` 完全吻合，`library/` 与 `benchmarks/` 零变化）。
 5. **撤回变异自验（在 `/tmp` 独立导出副本上逐刀验证，每刀仅改一处，全部变红，均已清理临时目录）**：
@@ -353,7 +353,10 @@
      - `exec_tests.ts` 退出码 `1`，报错 `Violation: [UAF] Arena 读/写守卫（分配于 p35_suite.jn:42:11）已释放 @p35_suite.jn:43:3`；
    - **M3（撤回 `D322` `dictCode` `arena` 分支）**：`exec_tests.ts` 退出码 `1`，报错 `AssertionError: 形态 arena S：发射侧运行应 pass，实际 unrunnable: 泛型函数 probe 的第 1 个泛型实参无法发射字典`；
    - **M4（撤回 `D323` `emitAssert` `pv.owner !== null` 变体判定）**：`exec_tests.ts` 退出码 `1`，报错 `AssertionError: 断言 #3（case.jni:24）期望 fail，实得 pass`；
-   - **M5（撤回 `D323` `emitAssert` `gplace` → `gp`）**：`exec_tests.ts` 退出码 `1`，报错 `AssertionError: 断言 #6（case.jni:27）期望 pass，实得 leak: [LEAK] strbuf String（分配于 case.jn:8:42）结束时仍存活`。
+   - **M5（撤回 `D323` `emitAssert` `gplace` → `gp`）**：`exec_tests.ts` 退出码 `1`，报错 `AssertionError: 断言 #6（case.jni:27）期望 pass，实得 leak: [LEAK] strbuf String（分配于 case.jn:8:42）结束时仍存活`；
+   - **M6（返工新增，撤回 `D321` `unwrapArenaGuard` 中 `!v.res.live` 防线：`if (!v.res.live)` → `if (false)`，`git archive 44d9f4b6` 实测）**：
+     - 全撤回：`jrt_tests.ts` 退出码 `1`，#109 视图守卫分支变红：`AssertionError [ERR_ASSERTION]: Missing expected exception: 视图守卫释放后调 rt.eq 须由 !v.res.live 抛 Violation(UAF) 且消息含“读/写守卫”`；
+     - 仅撤回单对象子分支（`if (!v.res.live && v.view !== null)`）：`jrt_tests.ts` #109 单对象守卫分支独立变红：`AssertionError [ERR_ASSERTION]: Missing expected exception: 单对象守卫释放后调 rt.eq 须由 !v.res.live 抛 Violation(UAF) 且消息含“读/写守卫”`。
 
 ---
 
@@ -362,16 +365,18 @@
 - **未做（按交接单范围有意留空）**：
   - 未新增 `=> err(...)` 操作数的静态校验或诊断码（规范缺口已登记 [`G-47`](../../ledger/spec_gap_ledger.md)）；
   - 未修改 `handle` / `gc` 字典发射（第 0 步实测 10/10 已全绿）；
-  - 未触碰关联函数单范围（`D290`、`D320`、`D318`）与全局 `docs/tests/fuzz_seeds.json`。
+  - 未触碰关联函数单范围（`D290`、`D320`、`D318`）、首轮验收范围外新登 [`D324`](../../ledger/compiler.md#d324) 与全局 `docs/tests/fuzz_seeds.json`。
 - **台账与清单状态**：
-  - [`docs/ledger/compiler.md`](../../ledger/compiler.md)：`D321`、`D322`、`D323` 标为 `已修复，待独立验收`（保留全部既有轨迹，末尾追加本单提交 `6132f759`、修法“根本”与验证条目）；
+  - [`docs/ledger/compiler.md`](../../ledger/compiler.md)：`D321`、`D322`、`D323` 标为 `已修复，待独立验收`（保留全部既有轨迹，末尾追加首轮 `6132f759` 与返工补锁 `44d9f4b6` 记录）；
   - [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)：已登记 [`G-47`](../../ledger/spec_gap_ledger.md)（提交 `d52a1dd0`）；
-  - [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)：已按 `6132f759` 提交态实测更新 `E18`（`109 passed`）与 `E20`（`126 passed`）；
-  - [`docs/orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json`](../../orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json)：已新建并登记 `1018516000`（`phase: "IMPLEMENTING"`）。
+  - [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)：已按 `44d9f4b6` 提交态实测更新 `E18`（`110 passed`）与 `E20`（`126 passed`）；
+  - [`docs/orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json`](../../orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json)：已登记 `1018516000`（实施线）与 `1018516001`（首轮验收主控）。
 - **提交记录**：
   - `d52a1dd0`：第 0 步设计卡与 `G-47` 登记；
-  - `6132f759`：代码与运行期测试实现（`jrt.ts`、`gen.ts`、`jrt_tests.ts`、`exec_tests.ts`）；
-  - 本次文档收口提交（任务日志、交接汇总、台账、回测清单、批次 fuzz 种子表）。
+  - `6132f759`：首轮代码与运行期测试实现（`jrt.ts`、`gen.ts`、`jrt_tests.ts`、`exec_tests.ts`）；
+  - `6b39af75`：首轮文档收口提交；
+  - `44d9f4b6`：返工测试补锁（`jrt_tests.ts` #109 FC-2 视图/单对象守卫 UAF + `exec_tests.ts` #126 `main.jn`/`sub.jn` 前置校验）；
+  - 本次返工文档收口提交（任务日志、交接汇总、台账、回测清单）。
 
 ---
 

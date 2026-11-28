@@ -138,3 +138,18 @@ AI 编码先导盲测里，三种合法写法都能过 `check`，但参考执行
   2. `exec_tests.ts` `D323` 跨模块段补 `checkFile(mainJn)` 前置校验；
   3. 任务日志更正 FC-2 覆盖描述，按提交态实测重报 `E18` / `E20`。
 - **范围外新登：** [`D324`](../ledger/compiler.md#d324)（`.jni` 入口不检查配对 `.jn` 函数体，基线既有，不计本单）
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方：** `agy-code`（2026-11-29）
+- **返工提交：** `44d9f4b6`（测试补锁；未修改编译器实现代码 `6132f759`）
+- **返工清单逐项落实：**
+  1. **补锁 FC-2（`jrt_tests.ts` #109）**：构造 arena 与底层块均保持存活、仅让守卫退出作用域的场景，覆盖视图守卫（`arena str`，`view !== null`）与单对象守卫（`arena Node`，`view === null`）各一条，断言释放后 `rt.eq` 抛 `Violation("UAF")` 且消息含“读/写守卫”；在独立导出副本上实测撤回 `unwrapArenaGuard` 中 `!v.res.live` 分支（**M6**）两路均精准变红，已记入任务日志撤回变异表。
+  2. **跨模块夹具前置校验补齐（`exec_tests.ts` #126）**：在 `checkFile(mainJni, false)` 之外补齐 `checkFile(mainJn, false)` 与 `checkFile(subJn, false)` 零诊断前置校验，确保 `.jn` 实现体纳入静态前置检查。
+  3. **任务日志与清单更新**：更正任务日志 FC-2 行覆盖描述（区分 #108 底层块已释放路径与 #109 `!v.res.live` 路径），同步更新 [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) 与 [`docs/ledger/compiler.md`](../ledger/compiler.md)（只追加轨迹）。
+- **返工提交态验证实测（`git archive 44d9f4b6` 导出副本）：**
+  - `npm run typecheck`：`tsc 0 错误`；
+  - `cd compiler && node tools/regress.ts`：**42 / 42 通过**（`E18` **110 passed**、`E20` **126 passed**、`E23` 健全性缺陷 0/0、`E24` 健全性缺陷 0/0、`E28` 通过、`E37` 15/15、`E41` 75 例 0 分歧、`E42` predicate 120/120 matrix 198/198 formal_lags=0）；
+  - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `docs_audit` 失效链接 0，`preflight` 全部通过（见任务日志 [`docs/log/tasks/T-20261129-std-prep-jrt-fixes.md`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)）。
