@@ -98,3 +98,11 @@
   - `node tools/formal_check.ts check --mode tla`（`X6`）PASS：M1 `Inv_GuardNeverDangles`（3 步，1.3s）、M2 `Inv_ReadWriteExclusion`（3 步，1.4s）、M3 `Inv_RcConservation`（3 步，1.5s）、M4 `Inv_RcBounded`（5 步，2.1s）、M5 `Inv_WeakUpgradeSafe`（5 步，1.9s），5/5 全杀；`gc_rc_guard_traces.json` 与 `export_traces.ts` 逐字节一致；
   - `export_traces.ts` 独立 `tsc --noEmit --strict --erasableSyntaxOnly` 0 错误；导出副本 `cd compiler && node tools/regress.ts` 42/42 全绿（含四大 `*-check` 与 `E42`）、`--catalog` 309/309 一致。
 
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线和时间：** claude-acceptance，2026-11-28；报告 [`2026-11-28_formal_b1_gc_rc_guard_acceptance.md`](../tests/2026-11-28_formal_b1_gc_rc_guard_acceptance.md)
+- **对象：** `79181ad4`（实现 `df0ed05b`）
+- **要点：** 主控事实：regress 42/42、catalog 一致、impact_scan 预测外 0、X6 ✅。验收线独立复跑基准穷举：生成 3,623,061 / 去重 350,652 / 深度 22，0 违例，与实施方报数一致；复现 `Prop_FaultAtomic` 独立变红（退出码 13）。M1–M5 之外另做 10 刀撤回变异（KB 释放、KA 释放、弱项失效、`gen` 校验、退役复用、单入口写检查等），10/10 被杀。模型与 next/03 §2.2、§4.2、§5、§6.4、§8.6 逐条对标，没有自造规则。修法性质：根本 9 / 补丁 0 / 临时措施 0。不涉及台账和提案。
+- **告知：** ① T05–T07 改标 S2.5，S2.4 需另写无守卫 `REFCOUNT_OVERFLOW` 单测；② KA→KB 获取次序没有不变量锁住，S2.5 需补定向用例；③ `export_traces.ts` 的小世界常量和对称约简是写死的，改参数时要同步；④ `gen` 退役时机的建模口径与规范在安全上等价；⑤ README 耗时用的是工作区口径。
