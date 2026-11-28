@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -78,6 +78,12 @@
 - **做了什么**：用户拍板选择 A（resume）：gc 与现行 handle 严格对齐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-11-28 15:49:32 +09:00）
+
+- **做了什么**：已按您的裁定把托管堆的 TreeOnly 检查口径与现行句柄完全对齐并写进设计卡，所有待裁定项现已清零。第 0 步全链路摸底、模块拆分、失败关闭防线和影响面预测都已收口提交，本阶段未改动任何代码。现在可以交给独立验收线做第 0 步复核，复核通过后即可启动实现。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m17s · 测试耗时 0s · Token 21.6k（in 15.4k / out 6.2k / think 1.2k / cache 352.2k） · 2 轮
+- **相关产出**：提交 `8e38880f` · [docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -85,9 +91,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 19m39s（Agent 19m39s + 测试 0s）
-- **累计 Token 与费用**：agy 713.1k
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 20m55s（Agent 20m55s + 测试 0s）
+- **累计 Token 与费用**：agy 734.6k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
