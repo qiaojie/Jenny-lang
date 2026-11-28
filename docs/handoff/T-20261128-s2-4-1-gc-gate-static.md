@@ -158,3 +158,11 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 
 1. 全部改动提交到 `orch/T-20261128-s2-4-1-gc-gate-static`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-s2-4-1-gc-gate-static` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 交接单勘误（2026-11-28）
+
+用户 2026-11-28 裁定 `D301` 方案 A（[裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)），并定本单范围：
+
+- **`E0335` 的 `gc` 宿主与现行 `handle` 严格对齐**：具体类型只在 `new gc T` 构造点（含 `new gc fn[own v]` 捕获）报 `E0335`；泛型实例化后按现行 `handle` 的同一规则处理（`post_inst` 规则表照 `handle` 行加 `gc` 行）。具体类型位置（如 `struct S { c: gc Cache }`）**本单不报**，统一留给 `D301` 收口单与 `handle` 一并改。
+- 据此，“需要停下来问”里“`E0335` 在 `gc` 宿主上撞到 `D301`”一条撤销，不再停单；第 0 步若已就此提问，按本勘误答复。
+- 语料：`gc` 宿主类型位置的 `E0335` 反例本单不加；如需锁住现状，写成零诊断正例并在语料头注明“随 `D301` 收口单改为 `E0335`”，同时在任务日志“需留意事项”列出。
