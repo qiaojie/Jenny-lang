@@ -74,3 +74,15 @@
    - 按 [`T-20261128-orch-wave1-friction`](./T-20261128-orch-wave1-friction.md) 新规，第 0 步设计卡 §2.4 原“## 待裁定项”改为 **`## 待用户裁定项`**（无则写“无”，非空必 `NEED_HUMAN`）与可选 **`## 请验收线确认项`** 两节；任务日志末尾按模板保留 `## 需留意事项（告知）` 与 `## 流程摩擦`；
    - 规范对标直接以 `S2.4-0`（`af98bc8b`）落卷后的现行 `next/03`、`core/02 §2.3.1`（含 `*g = rhs` 原位整值覆写保地址/`rc`/弱表项 + `KB` 写检查点）、`next/03 §5`（`gc(weak) T` 内建 `null` 与 C15 规范化判空）及已修正 `KA`/`KB` 笔误的 `runtime/04` 为准；
    - 本单保持纯 `formal/` 边界，不触碰 `tools/formal_check.ts`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行 FallbackCollectCycles】同意保留它只做模型闭环，不进 T01–T20。编码要求：① 严格按 next/03 §6.4 的次序，先失效白集合 W 的全部弱项（同时把对应弱槽的 ghostAlive 置 FALSE），再拆边、置 Dead；② W 指向 W 外存活对象的边按 §6.4 第 4 条真实 rc-- 恰好一次。当前小世界里每个对象只有 1 个 child 字段，这种边构造不出来，可以按通用写法实现，也可以加断言说明它不可达，但不能写成无条件“rc 置 0、清边”而不处理外部目标；③ 观测动作始终可执行，死锁检查实际是空检查，README 不要写“需要 Fallback 才能避免死锁”，写真实理由（防对象池被不可达环占满、缩小可达覆盖）；④ export_traces.ts 解析到的见证轨迹里如果出现 FallbackCollectCycles，要失败关闭。
+- 【确认项 2 答复：放行 hasKa 加 USE_KA_RETAIN 单点开关】同意。要求 ExitGuard 是否释放 KA 只看 g.hasKa，不另读 USE_KA_RETAIN，保证 M1 是真正的单锚点撤回。基准模型下 hasKa 恒为 TRUE，README 要说明它对应 W2-2“v0.2 一律执行 KA”。
+- 【确认项 3 答复：放行小世界参数】同意 ObjIds={1,2}、Slots={1,2}、WeakEntries={1}、WeakSlots={1,2}、GenMax=2、MaxGuards=2、RC_MAX=4、KB_READ_MAX=2。如果要做状态压缩，前提是 RC_MAX 溢出、KB 读满、GenMax 退役、同 ID 复用 ABA 都仍然可达；改了参数要同步更新向量 smallWorld 和 README，提交态数字（distinct states、深度、耗时）只写实测值。
+- 【补强 Inv_RollbackClean，验证类】现在的定义是“lastFault≠NONE 就推出其他四条不变量”，而那四条本来就单独在检查，所以这一条没有任何独立检出能力，算不上“非同义反复”。要求：每个故障分支都写成协议变量 UNCHANGED、只改 lastFault，并在 GcRcGuard.cfg 加一条 PROPERTY 动作性质，比如 Prop_FaultAtomic == [][lastFault' /= "NONE" => UNCHANGED <<rc, child, optVal, slots, weakTable, weakSlots, guards, kbReaders, kbWriter>>]_vars。基准模型要跑通它；README 要记录一次临时实测：撤回某个故障分支的回滚后，这条性质会变红。Inv_RollbackClean 可以保留给 M3 当 expectInvariant 备选，但要在 README 如实标成“汇总性不变量”。
+- 【cfg 中不变量的排列顺序】X6 固定用 -workers 1，TLC 在第一个违例状态只报 cfg 里排在最前面的那条违例不变量。所以：M1 要求 Inv_GuardNeverDangles 排在 Inv_NarrowedStillSome 和 Inv_RollbackClean 前面；M2 要求 Inv_ReadWriteExclusion 排在 Inv_NarrowedStillSome 前面（窄化守卫下 WriteInPlace(0) 会同时违反这两条）；M3、M4 两个候选都留在 expectInvariant 数组里。日志记录每刀实际被哪条不变量击中，以及反例步数。
+- 【幽灵字段语义】weakSlots 的 ghostAlive 只能由本弱槽的 WeakCreate 置为 TRUE；复用 ID 的 Alloc 不能“复活”旧弱槽的 ghost。对象经 CascadeRelease 或 Fallback 死亡时，所有 ghostObj 等于该对象的弱槽都要置 ghostAlive=FALSE；C15 写回 NULL_WEAK 时 ghost 字段一并清零。否则 M5 的同 ID 复用 ABA 会被掩盖。
+- 【轨迹导出与 jrt 契约】① GcRcGuardTrace.tla 不能另外手写一份动作析取列表、导致和 Next 脱节。推荐写成 TraceNext == Next /\ lastStep' = …，或者由 export_traces.ts 根据 TLC 轨迹里的动作标签加前后状态差推出动作和参数；如果确实要手写列表，就要证明它与 Next 完全等价。② §0.4.1 正文写 destroyedObjs，样例写 deadObjs，统一成一个字段名。③ 对象 ID 是按分配次序命名的模型逻辑名，不是地址。向量里不能把弱表项下标复用、对象 ID 复用、DrainPendingFree 的时机当成公开观测量来断言：next/03 §4.3 第 3 条写明归还时机不承诺，§5.3 写明反向定位属实现。DrainPendingFree 和 FallbackCollectCycles 标成模型内部动作，不列为 jrt 必须提供的原语。④ README 要写明一个有意放宽：模型允许在 FromSlot 守卫存活期间 ReleaseSlot 源槽，语言层其实会静态冻结源槽，放宽后模型反而更严。
