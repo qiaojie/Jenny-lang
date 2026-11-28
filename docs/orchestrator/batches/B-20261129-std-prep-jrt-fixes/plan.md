@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
+| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -92,6 +92,12 @@
 - **做了什么**：这单修的三个参考执行毛病（arena 字符串读出来比较报错、Vec<arena 节点> 跑不起来、蓝图测试 => err(错误.变体) 判错）都修对了，我另写的跨模块、导入、别名、同名错误类型等探针也全部得到正确结果，基线上这些探针有 5～8 处是错的。退回的原因只有一个：实施方新加了一道“守卫已经释放就报错”的保护，但现有测试没真正锁住它——我把这行删掉，测试依然全绿，而实际效果是对已释放的守卫判等会悄悄返回 true。所以要实施方补一两条测试把它锁死，代码本身不用改。另外顺带发现一个老问题（不是这单引入的）：从 .jni 入口做检查时不会检查配对 .jn 的函数体，已登记为 D324 待排期。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 6m56s · 测试耗时 12m3s · Token 5.91M（in 102 / out 34.4k / think 8.6k / cache 5.72M） · $3.11 · 55 轮
 - **相关产出**：提交 `0ea0db87` · [docs/tests/2026-11-28_std_prep_jrt_fixes_acceptance.md](../../../tests/2026-11-28_std_prep_jrt_fixes_acceptance.md) · [docs/tests/2026-11-28_std_prep_jrt_fixes_probes/h01_local/h01.jn](../../../tests/2026-11-28_std_prep_jrt_fixes_probes/h01_local/h01.jn)（共 13 个探针文件） · [docs/handoff/T-20261129-std-prep-jrt-fixes.md](../../../handoff/T-20261129-std-prep-jrt-fixes.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-11-29 04:35:01 +09:00）
+
+- **做了什么**：首轮验收提出的三项返工已全部补齐并通过自检。首先在运行时测试里单独补上了 arena 保持存活、只释放守卫的场景，分别锁定了视图守卫和单对象守卫在失效后再判等必须报 UAF，并实测撤回守卫存活校验后这两条都会精准变红；其次给蓝图测试的跨模块夹具补上了对实现文件的零诊断前置检查；最后更正了任务日志和回测清单中的覆盖说明与实测数字。全量 42 项回归、目录一致性检查和 preflight 门禁全部一次通过，静待独立复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 8m48s · 测试耗时 0s · Token 132.6k（in 111.7k / out 20.9k / think 4.9k / cache 2.37M） · 3 轮
+- **相关产出**：提交 `30fb1d90` · [docs/log/tasks/T-20261129-std-prep-jrt-fixes.md](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [docs/handoff/T-20261129-std-prep-jrt-fixes.md](../../../handoff/T-20261129-std-prep-jrt-fixes.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -99,9 +105,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-jrt-fixes · jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h3m（Agent 45m13s + 测试 18m5s）
-- **累计 Token 与费用**：agy 800.3k · claude 6.69M ($4.03)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h12m（Agent 54m1s + 测试 18m5s）
+- **累计 Token 与费用**：agy 932.9k · claude 6.69M ($4.03)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [详细流水](runs/T-20261129-std-prep-jrt-fixes.md)
 - **需你留意的任务事项（共 4 项）**：
   - 新登记规范缺口台账 G-47（.jni jenny_test 单行断言 => err(...) 操作数的静态校验规则与诊断码未定，本单不新增静态诊断，仅对多余路径段在运行期失败关闭判 fail）

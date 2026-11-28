@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-std-prep-jrt-fixes.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-std-prep-jrt-fixes
-- 工作分支：orch/T-20261129-std-prep-jrt-fixes；最新提交：0ea0db87
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h3m（Agent 45m13s + 测试 18m5s）；消耗：agy 800.3k · claude 6.69M ($4.03)
+- 工作分支：orch/T-20261129-std-prep-jrt-fixes；最新提交：e455bc10
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h12m（Agent 54m1s + 测试 18m5s）；消耗：agy 932.9k · claude 6.69M ($4.03)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-11-29 04:01:02 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6b39af75 |
 | 2026-11-29 04:07:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-jrt-fixes |
 | 2026-11-29 04:26:11 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-29 04:35:01 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 30fb1d90 |
 
 ## 主控实测
 
