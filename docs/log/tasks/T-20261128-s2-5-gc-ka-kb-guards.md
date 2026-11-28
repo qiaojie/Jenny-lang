@@ -4,7 +4,8 @@
 - **交接单：** [`docs/handoff/T-20261128-s2-5-gc-ka-kb-guards.md`](../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md)
 - **工作分支：** `orch/T-20261128-s2-5-gc-ka-kb-guards`
 - **基准 `HEAD`：** `a75afd9d`（基于 `origin/develop`，含 `S2.4` 三单收口）
-- **当前阶段：** 第 0 步（`STEP0_IMPL` 修订版 v2——已逐条落实验收线复核意见 #1～#12，未写实现代码）
+- **当前阶段：** 实施完成（`IMPLEMENTING` —— 🔎 自检通过，待独立验收）
+- **实现提交：** `7be2dd26`（`[agy-code] feat(compiler): S2.5 gc 隐式守卫 KA / KB、全写路径检查点、§8.4 UniqueMove for 读登记与 20/20 轨迹回放（退役 T16）`）
 - **执行方：** `agy-code`（2026-11-29）
 
 ---
@@ -477,12 +478,86 @@ export interface GcGuardV {
 
 ---
 
+## 9. 实施落地记录、核对补充落实与全量实测（提交 `7be2dd26`）
+
+### 9.1 第 0 步核对补充逐条落实
+
+1. **窄化守卫范围对齐 `decl_check` `placeKey`**：`gen.ts` `isNarrowPlacePath` 仅接受 `IdentExpr` / `SelfExpr` / `FieldExpr` 链，排除 `OptChainExpr`；`if g.opt?.f != null { g.n = 2 }` 实测为普通判空读取不挂窄化守卫、写入 `g.n = 2` 通过；`foo(g.opt?.f)` 与 `foo(p?.f)` 作为借用实参正反例各 2 条均通过。
+2. **`T?.take()` 统一走 `Reserve → Write`**：`resolveMethodSelfMode` 对 `TypeNullable` 的 `.take()` 返回 `"Reserve"`，经 `gcUpgradeGuards` 在调用入口升级为 `"Write"`；直接写登记只用于栈闭包 `fn[mut x = g.f]` 与轨迹 `EnterGuardFromSlot(Write)`。
+3. **用户可见整对象粒度与只读标量实参反例补锁**：`exec_tests.ts` #114 已锁定 `mem.swap(mut g1.a, mut g2.b)`、`take_mut_and_ro(mut g1.a, g2.b)` 与 `g1.set_val(g2.x)` 三条零诊断反例均报 `RUNTIME_BORROW_VIOLATION`（静态检查器对同绑定名 `g` 的前两例已直接报 `E0106`，经别名 `g1`/`g2` 过检后由运行期 `KB` 兜底拦截），并写入下方 `## 需留意事项（告知）`。
+
+### 9.2 实施改动与修法性质清单
+
+| 模块 / 文件 | 改动摘要 | 对应防线 / 行号 | 修法性质 |
+| :--- | :--- | :--- | :--- |
+| `compiler/runtime/gc_rt.ts` | 新增 `JN_GC_KB_READ_DEFAULT_MAX`（`0xffff_fffe`）、`GcGuardMode`、`GcAccessEntry`、`GcGuardV`、`JnGcHeapDomain.{kbReadMax,accessTable,activeGuards}`、`GcDomainEndReport`；实现 `gcEnterGuard`（`:431`）、`gcUpgradeGuard`（`:494`）、`gcExitGuard`（`:526`）、`gcWriteCheck`（`:573`）；`gcOverwriteInPlace`（`:605`）接入 `gcWriteCheck`；`endGcDomain`（`:242`）快照 `leakedGuards` 与 `residualAccessCount`；删除 `gcPlaceLoc` 的 `// TEMP(T16)` | `GC-D5`～`GC-D9`、`FC-1`、`FC-2`、`FC-4`、`FC-12` | **根本解决**（退役 `T16`；零 `verify/`/`sema/`/`backend/` 依赖、零模块级可变状态） |
+| `compiler/runtime/jrt.ts` | 新增 `gcKbReadMax` 透传、`gcRefVal` / `gcPlaceLoc` / `gcEnterGuard` / `gcUpgradeGuard` / `gcUpgradeGuards` / `gcExitGuard` / `gcEnterMethodGuard` / `gcWriteCheck` / `gcAssignWrite` / `gcAssignInPlace` / `gcIndexSet` / `gcCompoundAssign` / `isUniqueAt` / `stackFn` 薄接线；`gc_guard` 接入 `dropValue` / `storage` / `copy`；`HfnV(stackGuard)` 在 `copy` / `retBinding` 剥离 `env` | `FC-3`、`FC-5`、`FC-7`、`FC-10`、`FC-16`（零新增直接写存储） | **根本解决**（单一 RAII 通道，零平行释放表） |
+| `compiler/src/backend/js/gen.ts` | 统一引理 W O 定位 `peelLastGcEdge`（`:5128`）、`peelGcForIter`、`peelLastGcEdgeInLValue`、`emitGcSuffixFromObj`、`resolveMethodSelfMode`（`:5294`）、`tryEmitGcDirectAssign`（`:5502`）、`extractGcNarrowTarget`（`:5566`）、`emitGcPatGuardIfBorrowed`（`:5597`）；接入全 6 条调用路径 + `Reserve → Write` 升级 + 模式臂守卫/`&&` 先退守卫再走 `else` + 栈闭包借用捕获 + `forStmt` §8.4 `UniqueMove` 每轮读登记；删除 `isGcPathExpr` 与 `// TEMP(T16)`；**顺手同源修复**：`forStmt` `continue` 内层深度 `lp.outer + 1 → lp.outer` 使 `continue` 正确退出每轮 `rt.enter()` 作用域 | `GC-D5`～`GC-D9`、`FC-5`～`FC-11`、`FC-13` | **根本解决**（退役 `T16`；`forStmt` `continue` 深度为同源根本修复） |
+| `compiler/src/backend/js/run.ts` | `runOneInner` 正常出口断言 `leakedGuards.length === 0 && residualAccessCount === 0`，否则判 `fail` 并报告残留守卫明细 | `FC-12` | **根本解决**（`T17` 保留不动） |
+| `docs/design/specs/next/08_diagnostics_registry.md` | 按用户选 A 在 `BORROW_COUNT_OVERFLOW` 行（`:233`）补 `next/03 §8.6` 与「`gc` 访问侧表同普通对象通道」措辞；`diag-sync` 幂等，四 `*-check` 零漂移 | 用户裁定选 A | **根本解决** |
+| `compiler/tests/runtime/{jrt_tests,exec_tests}.ts` | `jrt_tests.ts` 放开 20/20 轨迹全回放（0 跳过）+ 新增 #107 守卫原语单测；`exec_tests.ts` #112 切换 `T16` 双探针为 `RUNTIME_BORROW_VIOLATION` + 新增 #114～#121 共 8 组零诊断端到端矩阵 | `GC-D10` | **测试补齐** |
+| `docs/ledger/compiler.md`、`docs/design/specs/tests/regression_catalog.md`、`docs/orchestrator/batches/B-20261128-s2-5-gc-ka-kb-guards/fuzz_seeds.json` | 退役 `T16`（不动 `T17`）；更新 `E2`/`E18`/`E20`/`E23`/`E24` 实测基线；登记批次 fuzz 种子 `343377000` | 收口纪律 | **台账与清单同步** |
+
+### 9.3 先红验证（G2）与全量提交态验证（G4）
+
+- **批 1 先红（实现前）**：
+  - `jrt_tests.ts`：红于 `T01#1 activeGuardCount`（`undefined !== 0`）及缺失守卫原语；
+  - `exec_tests.ts`：红于 `probe_t16_alias_clear`（实得 `violation(UAF)` 而非 `fault(RUNTIME_BORROW_VIOLATION)`）。
+- **提交态全量实测（`HEAD = 7be2dd26`）**：
+  - `npm run typecheck`：**0 错误**；
+  - 四个 `*-check`（`grammar-check` / `diag-check` / `attr-check` / `builtin-check`）：**全部通过，零漂移**（`diag-sync` 幂等）；
+  - `cd compiler && node tools/regress.ts`：**42 / 42 项全部通过**（总耗时 207.5s）：
+    - `E14`（35 号）：74 条，run `45/45`（含 `A16-P1` / `A16-N1`）；
+    - `E16`（规范语料）：2780 条，run `2758/2758`（28 条含 `gc` 真执行正例全绿）；
+    - `E18`（`jrt_tests.ts`）：**107 passed**（20/20 形式化轨迹全回放 0 跳过、`FC-16` 源码扫描通过、架构导入守卫通过）；
+    - `E20`（`exec_tests.ts`）：**121 passed**（`T16` 双探针转 `RUNTIME_BORROW_VIOLATION` + 8 组 S2.5 端到端矩阵）；
+    - `E23`（差分）：接受且干净 533 / 接受但未验证 225 / 健全性缺陷 **0（内存）/ 0（类型）** / 已知缺口 0；
+    - `E24`（默认 fuzz `seed=1, n=1000`）：接受 106 / 健全性缺陷 **0 / 0**；
+    - `E37`（模块级状态守卫）：15/15 一致（零新增模块级可变状态）；
+    - `E42`（形式化预言机差分）：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；
+  - `node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**；
+  - **批次独立 Fuzz**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 343377000 --show 0` → 2044 变异体、188,405 步、接受 322（干净 224 / 未验证 98）、拒绝 1722、R5b 0、健全性缺陷 **0（内存）/ 0（类型）**；
+  - **影响面扫描（`impact_scan.ts`）**：`origin/develop` 对 `7be2dd26` → **可比 6606 / 6606 相同，新增拒绝 0，新增接受 0，其他变化 0**（完全命中第 0 步 `impact-predict`，`library/` 与 `benchmarks/` 零改动）；
+  - **`docs_audit.ts`**：**失效链接 0 个（173 个文件）**（注：退出码 1 仅因基线既有 `MEMORY.md §1` 为 8.2 KB > 8.0 KB，本单未改 `MEMORY.md`）；
+  - **G4 导出副本验证**：`git archive HEAD` 导出至 `/tmp` 独立目录跑 `jrt_tests.ts`（107 passed）与 `exec_tests.ts`（121 passed）全通过。
+
+### 9.4 8 刀独立撤回变异实测（全在 `/tmp` `git archive HEAD` 导出副本执行）
+
+| 变异 | 撤回内容（每刀只动一处） | 实测结果（必须变红） |
+| :-: | :--- | :--- |
+| **M1** | 撤回 `gcEnterGuard` 内 `KA`（跳过 `gcRetain` 与 `hasKa=false`，保留 `KB`） | **变红**：`jrt_tests.ts` `T05#5 (Retain) 故障名不符`；`exec_tests.ts` `pos_two_hop_ka_t13` 报 `violation: [UAF] 位置 gc Child#1 的存储已释放 @s25_timing_and_two_hop.jn:9:12` |
+| **M2** | 撤回 `gc_rt.ts` `KB` 检查（`gcWriteCheck` / `gcEnterGuard` / `gcUpgradeGuard` 冲突短路，保留 `KA`） | **变红**：`jrt_tests.ts` `T17#3 (EnterGuardFromSlot) 故障名不符`；`exec_tests.ts` `probe_t16_alias_clear` 期望 `fault(RUNTIME_BORROW_VIOLATION)` 实得 `violation(UAF)` |
+| **M3** | 撤回 `gcEnterGuard` 内 `KB` 失败时的 `KA` 回滚（移除 `obj.rc -= 1`） | **变红**：`jrt_tests.ts` `T16 清理后不得有残余对象` |
+| **M4** | 撤回 `*g = rhs` 的写检查点（`gcOverwriteInPlace` 退回 `gcCheckAlive`、`gcAssignInPlace` 跳过 `gcWriteCheck`） | **变红**：`jrt_tests.ts` `T20#5 (WriteInPlace) 故障名不符`；`exec_tests.ts` `neg_deref_overwrite` 期望 `fault(RUNTIME_BORROW_VIOLATION)` 实得 `pass` |
+| **M5** | 撤回可空窄化守卫（`gen.ts` `extractGcNarrowTarget` 恒返回 `null`） | **变红**：`exec_tests.ts` `neg_narrow_alias_null` 期望 `fault(RUNTIME_BORROW_VIOLATION)` 实得 `illtyped: null 不能定型为 i64` |
+| **M6** | 撤回 `forStmt` §8.4 `UniqueMove` 读登记（注释 `<gc for guard>` 声明） | **变红**：`exec_tests.ts` `probe_t16_for_unique_clear` 期望 `fault(RUNTIME_BORROW_VIOLATION)` 实得 `violation(UAF)` |
+| **M7** | 撤回非正常出口 `break` 的作用域展开（`BreakStmt` 跳过 `rt.unwindTo`） | **变红**：`exec_tests.ts` `test_all_non_normal_exits` 报 `fault: RUNTIME_BORROW_VIOLATION`（残留读守卫阻断后续 `h.opt = null`；另 #121 单独验证域结束残留守卫判 `fail`） |
+| **M8** | 撤回 `mut` 接收者/实参的求值期 `Reserve`（跳过预订期 `KA`/`KB`，拖到 `gcUpgradeGuard` 调用入口才登记 `Write`） | **变红**：`exec_tests.ts` `pos_later_arg_severs_upstream` 报 `violation: [UAF] 位置 gc Child#4 的存储已释放 @s25_timing_and_two_hop.jn:98:3` |
+
+### 9.5 `patch_census` 增减逐项说明
+
+- 基线（`a75afd9d`）：`S=54 / F=22 / T=7 / R=282 / W=113 / K=39 / G=9`
+- 本单（`7be2dd26`）：`S=57 / F=23 / T=7 / R=282 / W=114 / K=39 / G=9`
+- 变化逐项说明：
+  - **`T +0`、`R +0`、`K +0`、`G +0`**：零新增 AST 旁注表、零验收轮次补丁标记、零类级可变状态字段、零语法糖标记读取；代码内 `// TEMP(T16)` 已清零退役（`T17` 留待 `S2.7`）。
+  - **`gen.ts` `W +1`（14→15）、`S +3`（9→12）、`F +1`（4→5）**：全部来自 `peelLastGcEdge` 内按 `FC-13` 失败关闭要求写的单处穷尽 `switch (cur.kind)`（其中显式列出 `case "IfExpr": case "MatchExpr": case "CatchExpr":` 返回 `null`、`default` 抛 `Unsupported`），并非按语法形状打散的补丁分派。
+
+### 9.6 没做 / 交接
+
+- 按交接单“不做什么”：`E-2`/`E-3` 静态消除与零计数借用优化（v0.3）、影子帧根布局 / `trace_fn` / `detach_fn` / 守卫点位调试审计报告（`S2.6`）、后备追踪 / 同步域结束第 2～7 步 / 退役 `T17`（`S2.7`）、`fuzz.ts` `gc` 算子均留待对应切片，本单未做。
+
+---
+
 ## 需留意事项（告知）
 
-- **整对象粒度窄化冲突行为**：`if g.opt != null { g.n = 1 }` 按 `core/05 §7` 第 7 行整对象粒度，窄化分支在 `g` 上持 `KB(Read)`，写同一对象其他字段 `g.n = 1` 将触发 `RUNTIME_BORROW_VIOLATION`；实施阶段将补一条反例锁住这一用户可见行为。
+- **用户可见整对象粒度冲突行为（已配反例锁死）**：
+  1. 经 `gc` 路径可空窄化后写同一对象的其他字段（`if g.opt != null { g.n = 1 }`）按 `core/05 §7` 第 7 行整对象粒度报 `RUNTIME_BORROW_VIOLATION`（`exec_tests.ts` #116 `neg_narrow_same_obj_other_field`）；
+  2. 访问登记按整个托管对象计，同一 `gc` 对象在一次调用里借两个不同字段（同绑定名 `mem.swap(mut g.a, mut g.b)` / `f(mut g.a, g.b)` 由静态 `E0106` 直接拦截，经别名 `mem.swap(mut g1.a, mut g2.b)` / `take_mut_and_ro(mut g1.a, g2.b)` 由运行期报 `RUNTIME_BORROW_VIOLATION`，`exec_tests.ts` #114）；
+  3. 默认只读标量实参同样登记读守卫（不做 `TrivialCopy` 例外），别名写法 `g1.set_val(g2.x)` 在调用入口升级 `mut self` 预订时报 `RUNTIME_BORROW_VIOLATION`（`exec_tests.ts` #114 `neg_ro_scalar_arg_conflict`）。
+- **顺手同源修复（`gen.ts` `forStmt` `continue` 内层深度）**：常规 `forStmt` 原把 `lp.inner` 设为 `${lp.outer} + 1`，导致循环体 `continue` 时 `rt.unwindTo` 未退出本轮 `rt.enter()` 作用域；本单顺手改为 `lp.outer`，确保 `continue` 按 LIFO 正确析构本轮绑定与 `<gc for guard>`（`exec_tests.ts` #117 / #121 实测覆盖）。
 - **`S2.4-1` 任务日志 §4.2 笔误厘清**：`S2.4-1` 任务日志 §4.2 第 5 类曾把栈局部 `if p != null { p.x = 1 }` 列为窄化守卫写法，已按 `next/03 §8.6` 引理 W 与现行正例 `E0106-P19.jn` 厘清栈局部窄化不织守卫，只对分支内 `p.x = 1` 走写检查点。
-- **`next/08` 改写触发 `registry.gen.ts` 同步**：`registry_sync.ts` 解析 §4 故障表文本，按用户拍板选 A 在 `next/08` 补一句措辞时须同批执行 `diag-sync` 刷新 `compiler/src/diagnostics/registry.gen.ts`。
-- **范围边界**：`fuzz.ts` 生成器暂不加 `gc` 算子（交接单“不做什么”）；`T17` 过渡窗口留待 `S2.7` 退役，本单不动。
+- **`next/08` 措辞同步说明**：按用户拍板选 A 在 `docs/design/specs/next/08_diagnostics_registry.md:233` `BORROW_COUNT_OVERFLOW` 行补 `next/03 §8.6` 与「`gc` 访问侧表同普通对象通道」；经实跑 `diag-sync` 输出幂等（`registry.gen.ts` 无需改动，四个 `*-check` 全部零漂移）。
+- **范围边界**：`fuzz.ts` 生成器暂未加 `gc` 算子（后续排期）；`T17` 过渡窗口留待 `S2.7` 退役，本单未动；`MEMORY.md §1` 体积 8.2 KB 为基线既有状态，本单未触碰 `MEMORY.md`。
 
 ---
 

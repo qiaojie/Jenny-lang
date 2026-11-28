@@ -162,3 +162,16 @@ next/03 §12 第 1 步要求域结束后全部运行期借用计数为零。每�
 - 【口径统一·take】算法 2 写的是 `T?.take()` "模式固定 Write"，而 gcEnterGuard 的说明里也把 `T?.take()` 列为直接写登记；但 §4.2 第 9 例写的是 Reserve → Write。take 是 mut self 接收者，按 core/02 §2.1 第 2、3 条统一走"先预订、入口升级"。直接写登记只用于没有预订阶段的 `fn[mut x = g.f]` 闭包捕获和轨迹回放的 `EnterGuardFromSlot(Write)`。
 - 【需留意事项补记】任务日志的"需留意事项（告知）"补两条用户可见行为，并各配一条反例锁住：①访问登记按整个对象计，同一 gc 对象在一次调用里借两个字段（`mem.swap(mut g.a, mut g.b)`、`f(mut g.a, g.b)`）会报 RUNTIME_BORROW_VIOLATION；②默认只读标量实参也登记，别名写法 `g1.set_val(g2.x)` 会报 RUNTIME_BORROW_VIOLATION。
 - 【请验收线确认项复核】第 1、3、4、5、6 项维持上轮"同意"。第 2 项修订后的时序（只读求值即进入 Read；mut 在位置形成时进入 Reserve，按读登记；入口由 gcUpgradeGuard 在 reads === 1 且无写登记时原地升级；升级失败不动状态，由 finally 按 LIFO 释放）符合 core/02 §2.1 第 2、3 条与 §4.7，放行。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方：** `agy-code`（2026-11-29）
+- **实现提交：** `7be2dd26`（分支 `orch/T-20261128-s2-5-gc-ka-kb-guards`，未推送）
+- **任务日志：** [`docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md`](../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md)
+- **完成项：**
+  1. **托管堆守卫运行时（`gc_rt.ts` / `jrt.ts` / `run.ts`）**：落地稀疏访问侧表 `accessTable`（`JN_GC_FLAG_ACCESSED` 快路径）、活跃守卫 LIFO 栈 `activeGuards`、`gcEnterGuard` / `gcUpgradeGuard` / `gcExitGuard` / `gcWriteCheck` 原语、`gcKbReadMax` 测试注入（默认 `0xffff_fffe`）与 `runOneInner` 域结束残留守卫/侧表 `fail` 断言；`gc_rt.ts` 零 `verify/`/`sema/`/`backend/` 依赖、零模块级可变状态，`jrt.ts` `FC-16` 源码扫描通过。
+  2. **代码生成守卫织入（`gen.ts`）**：统一引理 W O 定位（`peelLastGcEdge` / `peelLastGcEdgeInLValue` / `emitGcSuffixFromObj`）与 `resolveMethodSelfMode`；覆盖全部 7 类借用（求值即入 `Read`/`Reserve` + 入口升级 `Write`、全 6 条调用路径、`T?.take()` 统一 `Reserve → Write`、模式臂守卫与 `&&` 链先退守卫再走 `else`、可空窄化对齐 `decl_check placeKey` 排除 `OptChainExpr`、栈闭包借用捕获、`for` §8.4 `UniqueMove` 每轮读登记并顺修 `forStmt` `continue` 内层深度）与 5 类写检查点（含 `GC-D5` 右值临时回滚与 `*g = rhs`）。
+  3. **退役 `T16` 与 `next/08` 措辞同步**：删除 `gc_rt.ts` 与 `gen.ts` 全部 `// TEMP(T16)`，切换 `T16` 双探针为断言 `RUNTIME_BORROW_VIOLATION`，更新 `docs/ledger/compiler.md` `T16` 为已退役（不动 `T17`）；`next/08` `BORROW_COUNT_OVERFLOW` 行按用户选 A 补 `next/03 §8.6` 与 `gc` 访问侧表措辞，`diag-sync` 幂等、四 `*-check` 零漂移。
+  4. **验证与 8 刀撤回变异**：`npm run typecheck` 0 错误；`regress.ts` **42 / 42 通过**（`E18` 107 通过、20/20 形式化轨迹全回放 0 跳过；`E20` 121 通过；`E23` 健全性缺陷 0/0；`E24` 默认 0/0）；`--catalog` 309/309 一致；批次 fuzz 种子 `343377000` × 3000 缺陷 **0 / 0**（已记入批次 `fuzz_seeds.json`）；`impact_scan.ts` 6606/6606 相同（0 新增拒绝 / 0 新增接受 / 0 其他变化）；`/tmp` 导出副本 G4 通过且 M1～M8 全部变红。
+- **待确认 / 留意事项：** 详见任务日志 `## 需留意事项（告知）`（整对象粒度窄化与多字段冲突、默认只读标量实参冲突、`forStmt` `continue` 同源修复、`T17` 留待 `S2.7`）。
