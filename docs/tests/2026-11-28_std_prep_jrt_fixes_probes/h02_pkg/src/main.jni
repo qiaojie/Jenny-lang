@@ -1,0 +1,29 @@
+```jenny_decl
+module main
+import sub
+import sub.{SubErr}
+pub type SE = sub.SubErr
+pub fn c(m: i64) -> i64 ! sub.SubErr
+pub fn ci(m: i64) -> i64 ! (sub.Invalid | ArenaError)
+pub fn vq() -> i64 ! ArenaError
+```
+
+```jenny_test
+c(1) => err(SubErr.Oops)
+c(1) => err(SubErr.Other)
+c(1) => err(SubErr)
+c(2) => err(SE.Code)
+c(2) => err(SE.Oops)
+c(2) => err(sub.SubErr.Code)
+c(0) => err(SubErr.Oops)
+c(0) => 3
+ci(1) => err(sub.Invalid.Borrowed)
+ci(1) => err(ArenaError.Borrowed)
+ci(2) => err(ArenaError.Borrowed)
+ci(2) => err(sub.Invalid.Borrowed)
+ci(3) => err(sub.Invalid.Invalid)
+ci(3) => err(ArenaError.Invalid)
+ci(3) => err(sub.Invalid)
+ci(2) => err(sub.Invalid)
+vq() => 15
+```

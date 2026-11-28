@@ -1,0 +1,8 @@
+```jenny_decl
+module sub
+pub struct Node { pub x: i64 }
+pub error SubErr { Oops, Other, Code(i64) }
+pub error Invalid { Invalid, Borrowed }
+pub fn boom(m: i64) -> i64 ! SubErr
+pub fn inv(m: i64) -> i64 ! (Invalid | ArenaError)
+```

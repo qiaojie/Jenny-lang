@@ -125,3 +125,16 @@ AI 编码先导盲测里，三种合法写法都能过 `check`，但参考执行
   - `impact_scan`（对照 `origin/develop`）：`6617 / 6617` 可比文件完全一致，新增拒绝 0、新增接受 0、其他诊断变化 0；
   - 撤回变异 M1～M5（独立导出副本，每刀一处）：全部变红（详见任务日志 §3）；
   - 台账与文档：`D321` / `D322` / `D323` 已在 [`docs/ledger/compiler.md`](../ledger/compiler.md) 标为“已修复，待独立验收”；`err(...)` 操作数静态校验缺口已登记 [`G-47`](../ledger/spec_gap_ledger.md)；[`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) 已同步 `E18` / `E20`；详细记录见任务日志 [`docs/log/tasks/T-20261129-std-prep-jrt-fixes.md`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** `claude-acceptance`（2026-11-29），对象 `3b80b5bd`，报告 [`2026-11-28_std_prep_jrt_fixes_acceptance.md`](../tests/2026-11-28_std_prep_jrt_fixes_acceptance.md)
+- **门禁（主控实测）：** `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、`patch_census` 7 项净 0、新种子 `1018516001` 健全性缺陷 0/0
+- **已核实：** 三处修法均为根本；撤回变异 MA（`eq` 解包）、MC（`arena` 字典）、MD（变体判定）、ME（`valueStorage`）、MF（FC-8）均精准变红；五维留出探针 H01～H03 全部符合预期（基线均错）
+- **退回原因：** MB——撤回 `unwrapArenaGuard` 中 `!v.res.live → UAF` 后 `jrt_tests` / `exec_tests` 全绿；#108 的 UAF 断言实际由“底层块已释放”校验触发，这道新防线未被锁住（留出探针 H06：撤回后对已释放守卫判等静默返回 `true`）
+- **返工清单：**
+  1. `jrt_tests.ts` 补“arena 存活、只释放守卫”场景，断言 `rt.eq(<已释放守卫>, …)` 抛 `Violation("UAF")`（视图守卫与单对象守卫各一条），实测撤回 `!v.res.live` 分支后变红并记入任务日志撤回变异表；
+  2. `exec_tests.ts` `D323` 跨模块段补 `checkFile(mainJn)` 前置校验；
+  3. 任务日志更正 FC-2 覆盖描述，按提交态实测重报 `E18` / `E20`。
+- **范围外新登：** [`D324`](../ledger/compiler.md#d324)（`.jni` 入口不检查配对 `.jn` 函数体，基线既有，不计本单）

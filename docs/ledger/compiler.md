@@ -119,6 +119,7 @@
 | [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 已修复，待独立验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
 | [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 已修复，待独立验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
 | [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 已修复，待独立验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本；含操作数静态校验缺口 `G-47`） |
+| [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 开放 | 待排期（`D271` 的反方向） |
 
 ## 条目详情
 
@@ -1649,6 +1650,19 @@
   - → 现象更正（2026-11-29 `claude-acceptance` 起草复测，`develop` @ `9aed548e`）：与是否错误并集无关——单错误类型 `i64 ! ArenaError` 下 `fail_arena() => err(ArenaError.Invalid)` 同样报 `fail: 蓝图断言不成立`；只写类型 `=> err(ArenaError)` 在单错误类型与并集下都 pass。根因是 `backend/js/gen.ts` `emitAssert`（约 2088～2091 行）只比错误值类型名（`J.errType(...) === nomName(errorType)`），`err(E.Variant)` 拿 `"E.Variant"` 比类型名恒不成立。另：`err(...)` 中不存在的变体或函数不会抛的类型，`check` 均零诊断（规范未定诊断码，交由修复单另登规范缺口）
   - → 已排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)，批次 `B-20261129-std-prep-jrt-fixes`：按 surface/02 §2 `=> err(E.Variant)` 与 `is err(E.Variant)` 同口径修复）
   - → 已修复，待独立验收（2026-11-29 `agy-code`，[`T-20261129-std-prep-jrt-fixes`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)，提交 `6132f759`，根本：`gen.ts` `emitAssert` 经 `variantPathOf` 拆分，对 `=> err(E.Variant)` 构造 `PatternErr(PatternVariant)` 直接复用 `pat()` + `rt.match()`（一并根治用户错误变体假阳性与内建错误变体假阴性），对 `=> err(E)` 保留最外层类型判定并经 `resolveOwnerName` 展开别名，多余路径段失败关闭（FC-8），连带将 `gp` 改 `gplace` 并将 `unwindTo`/`stackRestore` 移至 `TestFail` 之前消除拥有错误载荷 `LEAK`；`err(...)` 操作数静态校验缺口已登记 [`G-47`](./spec_gap_ledger.md)；新增 `exec_tests.ts` #126）
+
+### D324
+
+> **以 `.jni` 为入口的 `jenny check` / `jenny run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt`**
+
+- **来源**：`T-20261129-std-prep-jrt-fixes` 独立验收留出探针（2026-11-29，`claude-acceptance`，报告 [`2026-11-28_std_prep_jrt_fixes_acceptance.md`](../tests/2026-11-28_std_prep_jrt_fixes_acceptance.md)，探针 `H07`：[`docs/tests/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/`](../tests/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/)；merge-base `395aa38a` 基线副本实测同样存在，与 `D321`～`D323` 根因独立）
+- **归属**：编译器（`compiler/src/check_file.ts` `frontendRun`：`D271` 只补了 `.jn` 入口检查配对 `.jni` 测试区，`.jni` 入口没有对称地检查配对 `.jn` 的实现段）
+- **运行违例**：是（内存 / 类型层：检查放行后 `jrt` 报 `violation` / `unrunnable`；`run` 说明里“先跑 check，有错误即拒绝执行”的承诺在 `.jni` 入口失效）
+- **现象**：`mv.jni` 声明 `pub fn f() -> i64` 并写 `f() => 1`，配对 `mv.jn` 的 `f` 里对同一 `String` 连续两次 `own s`。`jenny check mv.jn` 报 `E0201_USE_AFTER_OWN`，但 `jenny check mv.jni` 零诊断通过，`jenny run mv.jni` 照样执行并报 `violation [READ_MOVED]`。`.jn` 里引用未声明名字（如 `HashMap`）时同样：`check mv.jn` 报 `E0347`，`check *.jni` 零诊断，`run *.jni` 报 `unrunnable`
+- **复现**：本条来源栏探针目录，分别跑 `check mv.jn`、`check mv.jni`、`run mv.jni`（待验 `3b80b5bd` 与基线 `395aa38a` 结论相同）
+- **修法 / 关闭条件**：以 `.jni` 为入口时，在 `check` / `run` 共用的唯一入口对配对 `.jn` 做与 `check x.jn` 同口径的检查，两个入口对同一程序结论一致；补 CLI 入口反例（`.jn` 侧所有权错误、未声明名字）。另请复核依赖 `checkFile(<x>.jni)` 做“零诊断前置校验”的既有测试夹具（如 `exec_tests.ts` `D323` 跨模块段只检了 `main.jni`），它们实际没覆盖 `.jn` 实现体
+- **状态轨迹**：
+  - 开放（🔴 Major，基线既有，与 `D321`～`D323` 根因独立，`T-20261129-std-prep-jrt-fixes` 不修，待排期）
 
 ## 临时措施
 
