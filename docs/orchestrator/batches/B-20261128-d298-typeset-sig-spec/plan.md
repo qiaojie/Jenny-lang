@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
+| T-20261128-d298-typeset-sig-spec | 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261128-d298-typeset-sig-spec | [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [流水](runs/T-20261128-d298-typeset-sig-spec.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -71,6 +71,12 @@
 - **做了什么**：按用户拍板的 D298 方案 ①，已在 next/01 §3.3 与 next/08 补齐类型集候选同名方法与关联函数签名须逐位一致的规范条款及一正一反完整示例，未改动编译器代码。同时增补了 9 条独立语料覆盖字面量实参、self 模态、形参三态、错误通道、具体实参、关联函数、泛型形参及正例运行断言，全量回归 42/42、影响面两遍 6394/6394 零变化、预检全过。核对过程中发现两点后续需关注的事并已领号登记：类型集字段访问与类型一致规则尚未写入规范（G-46），以及编译器对类型集上用户 impl 关联函数的调用尚未接入（D318）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m55s · 测试耗时 0s · Token 348.3k（in 297.4k / out 50.9k / think 19.9k / cache 8.66M） · 1 轮
 - **相关产出**：提交 `6a9a7779` · [docs/log/tasks/T-20261128-d298-typeset-sig-spec.md](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [docs/handoff/T-20261128-d298-typeset-sig-spec.md](../../../handoff/T-20261128-d298-typeset-sig-spec.md)
+
+#### 步骤 2：主控预检与全量回归（2026-11-28 19:41:45 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-d298-typeset-sig-spec。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m20s
+- **相关产出**：提交 `41333336`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -78,8 +84,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d298-typeset-sig-spec · 类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 16m55s（Agent 16m55s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 20m15s（Agent 16m55s + 测试 3m20s）
 - **累计 Token 与费用**：agy 348.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d298-typeset-sig-spec.md) · [交接单](../../../handoff/T-20261128-d298-typeset-sig-spec.md) · [详细流水](runs/T-20261128-d298-typeset-sig-spec.md)
 - **需你留意的任务事项（共 2 项）**：
