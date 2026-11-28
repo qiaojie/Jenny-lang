@@ -1,0 +1,4 @@
+// H04a（五维④同名异源）：本包 Peer 持 lib.Node，lib.Node 持 gc? lib.Peer（异源同名）；无真环，rc_only 期望零 W0308（与 H04b 同构）
+module case
+import lib
+struct Peer { n: lib.Node }

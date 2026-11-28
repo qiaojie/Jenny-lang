@@ -1,0 +1,6 @@
+[package]
+name = "case" # 包名注释
+
+[build]
+gc_policy = "rc_only" # 行尾注释
+warn_gc_self_cycles = false # 行尾注释

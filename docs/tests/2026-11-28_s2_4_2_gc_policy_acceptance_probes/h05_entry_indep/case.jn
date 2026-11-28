@@ -1,0 +1,4 @@
+// H05（五维⑤配对 .jni/.jn + 入口无关）：跨界环声明在依赖包 lib 的配对 .jni/.jn 中；分别以 case.jn、lib/mod.jn、lib/mod.jni 为入口检查，W0308 须各报一次且落点与环链文本一致
+module case
+import lib.{touch}
+fn main_fn() -> i64 { return touch() }

@@ -1,0 +1,6 @@
+```jenny_decl
+module lib
+pub struct Boxed { pub back: gc? Node = null }
+pub struct Node { pub owned: handle(own)? Boxed = null }
+pub fn touch() -> i64
+```

@@ -1,0 +1,4 @@
+// H06（五维⑤配对 .jni/.jn，forbid）：gc 只出现在 .jni 蓝图签名第 4 行；以 .jn 与 .jni 为入口，E0520 落点都应是 m.jni:4
+module m
+pub struct S { pub x: i64 }
+pub fn g(s: gc S) -> i64 { return s.x }

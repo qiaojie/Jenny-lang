@@ -1,0 +1,2 @@
+module lib
+pub enum Slot<T> { Full(T), Empty }

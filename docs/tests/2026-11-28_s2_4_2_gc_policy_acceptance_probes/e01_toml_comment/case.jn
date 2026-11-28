@@ -1,0 +1,3 @@
+// E01（TOML 行尾注释）：[build] 键值带行尾 # 注释；合法 TOML，期望不报 E0514，且 rc_only 与静默开关生效（DomNode 自环零 W0308）
+module case
+struct DomNode { kids: Vec<gc DomNode> }

@@ -1,0 +1,8 @@
+// H01（五维①本地 + 泛型函数单态化）：Cell<T> 只在泛型函数体内以 gc Cell<T> 出现，经 mk(5) 实例化为 Cell<i64> 后自环；rc_only 期望 W0308（级别 2）
+module case
+struct Cell<T: Boxable> { x: T, next: gc? Cell<T> = null }
+fn mk<T: Boxable>(own x: T) -> i64 {
+  val c: gc Cell<T> = new gc Cell<T> { x: own x }
+  return 1
+}
+fn main_fn() -> i64 { return mk(5) }

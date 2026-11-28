@@ -1,0 +1,7 @@
+[package]
+name = "case"
+
+[build]
+gc_policy = "rc_only"
+[dependencies]
+lib = { path = "lib" }

@@ -1,0 +1,4 @@
+// E02（CLI 覆盖）：清单 cyclic；--gc-policy=forbid 期望 E0520；--gc-policy rc_only（空格形式）期望级别 1 W0308；不带参数零诊断
+module case
+struct A { b: gc? B = null }
+struct B { a: A }
