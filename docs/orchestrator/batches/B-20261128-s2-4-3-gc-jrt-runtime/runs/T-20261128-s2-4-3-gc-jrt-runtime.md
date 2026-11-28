@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-3-gc-jrt-runtime
-- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：582789dd
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h49m（Agent 1h39m + 测试 9m59s）；消耗：agy 1.45M · claude 21.53M ($9.62)
+- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：774c121b
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h52m（Agent 1h39m + 测试 13m18s）；消耗：agy 1.45M · claude 21.53M ($9.62)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-11-28 22:10:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-3-gc-jrt-runtime |
 | 2026-11-28 22:38:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-28 22:46:27 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a5e3f807 |
+| 2026-11-28 22:49:50 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-3-gc-jrt-runtime |
 
 ## 主控实测
 

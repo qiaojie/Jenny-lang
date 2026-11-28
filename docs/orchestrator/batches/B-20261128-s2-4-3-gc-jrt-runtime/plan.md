@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
+| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261128-s2-4-3-gc-jrt-runtime | 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge-step prompt says to run the relevant | 低 | 已处理 | [issues/T-20261128-s2-4-3-gc-jrt-runtime.md](issues/T-20261128-s2-4-3-gc-jrt-runtime.md) | — |
-| P02 | T-20261128-s2-4-3-gc-jrt-runtime | 验收线退回：锁住 FC-10：补一条撤回 FC-10（jrt.ts ownArg 去掉 st === "shared" 分支）就会变红的断言。二选一：（a）改  | 低 | 待处理 | [issues/T-20261128-s2-4-3-gc-jrt-runtime.md](issues/T-20261128-s2-4-3-gc-jrt-runtime.md) | — |
+| P02 | T-20261128-s2-4-3-gc-jrt-runtime | 验收线退回：锁住 FC-10：补一条撤回 FC-10（jrt.ts ownArg 去掉 st === "shared" 分支）就会变红的断言。二选一：（a）改  | 低 | 已处理 | [issues/T-20261128-s2-4-3-gc-jrt-runtime.md](issues/T-20261128-s2-4-3-gc-jrt-runtime.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -111,6 +111,12 @@
 - **做了什么**：本轮返工完成了验收指出的两项必改：一是收紧 jrt_tests #106，直接断言 ownArg 对 String 和 gc 具名位置返回独立副本而非 Loc、底层计数加一且被调重赋不改写调用方，在 /tmp 副本撤回 FC-10 后新断言立刻变红；二是把合并 S2.4-2 带入的 5 条过期 S2.4-3 exec: skip 全部清理干净（4 条转真跑通过，W0308-P3 强环正例理由改指 T17 / S2.7）。返工后完整 42 项回归、--catalog 与 preflight 全部通过，工作树干净，请复核验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m57s · 测试耗时 0s · Token 95.0k（in 79.5k / out 15.5k / think 4.6k / cache 7.65M） · 3 轮
 - **相关产出**：提交 `a5e3f807` · [docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)
+
+#### 步骤 8：主控预检与全量回归（2026-11-28 22:49:50 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-3-gc-jrt-runtime。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m19s
+- **相关产出**：提交 `774c121b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -118,8 +124,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-3-gc-jrt-runtime · S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h49m（Agent 1h39m + 测试 9m59s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h52m（Agent 1h39m + 测试 13m18s）
 - **累计 Token 与费用**：agy 1.45M · claude 21.53M ($9.62)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [详细流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md)
 - **需你留意的任务事项（共 9 项）**：
