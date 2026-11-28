@@ -17,6 +17,12 @@
       "task_id": "T-20261128-s2-4-1-gc-gate-static",
       "phase": "ACCEPTING",
       "allocated_at": "2026-11-28T08:24:38.511Z"
+    },
+    {
+      "seed": 420293002,
+      "task_id": "T-20261128-s2-4-1-gc-gate-static",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T09:02:57.169Z"
     }
   ]
 }
