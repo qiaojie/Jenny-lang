@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261128-s2-4-2-gc-policy",
-  "seed_range": [395464000, 395465000],
+  "seed_range": [
+    395464000,
+    395465000
+  ],
   "allocations": [
     {
       "seed": 395464000,
       "task_id": "T-20261128-s2-4-2-gc-policy",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-28T20:03:00+09:00"
+    },
+    {
+      "seed": 395464001,
+      "task_id": "T-20261128-s2-4-2-gc-policy",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T11:33:39.499Z"
     }
   ]
 }
