@@ -1,0 +1,108 @@
+struct Item { v: i64, p: heap i64 }
+struct Bag { items: Vec<Item>, n: i64 }
+struct NBag { items: Vec<i64> }
+struct Owner { child: gc Bag, nchild: gc NBag }
+struct Top { mid: gc Owner }
+error QE { Bad }
+
+fn mk_bag(k: i64) -> gc Bag {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: k, p: new heap i64 { 1 } })
+  xs.push(Item { v: k * 10, p: new heap i64 { 2 } })
+  xs.push(Item { v: k * 100, p: new heap i64 { 3 } })
+  return new gc Bag { items: own xs, n: 0 }
+}
+fn mk_nbag(k: i64) -> gc NBag {
+  var xs: Vec<i64> = Vec.new()
+  xs.push(k)
+  xs.push(k * 10)
+  xs.push(k * 100)
+  return new gc NBag { items: own xs }
+}
+fn mk_owner(k: i64) -> gc Owner {
+  return new gc Owner { child: mk_bag(k), nchild: mk_nbag(k) }
+}
+
+// 根为调用结果（非位置根）：复制型元素
+fn r_call_root_copy() -> i64 {
+  var s: i64 = 0
+  for x in mk_owner(1).nchild.items { s = s + x }
+  assert(s == 111)
+  return s
+}
+// 根为调用结果：UniqueMove 元素 + 带标号 break / continue 指向本循环
+fn r_call_root_labeled() -> i64 {
+  var s: i64 = 0
+  :L for x in mk_owner(1).child.items {
+    if x.v == 1 { continue :L }
+    s = s + x.v
+    if x.v == 10 { break :L }
+  }
+  assert(s == 10)
+  return s
+}
+// 下标前缀：os[0].child.items，循环体经别名替换 os[0].child
+fn r_index_prefix() -> i64 {
+  var os: Vec<gc Owner> = Vec.new()
+  os.push(mk_owner(1))
+  val alias: gc Owner = os[0]
+  var s: i64 = 0
+  for x in os[0].nchild.items {
+    alias.nchild = mk_nbag(2)
+    s = s + x
+  }
+  assert(s == 221)
+  return s
+}
+// 三跳：t.mid.child.items，循环体替换中间边 t.mid
+fn r_three_hop() -> i64 {
+  val t1: gc Top = new gc Top { mid: mk_owner(1) }
+  val t2: gc Top = t1
+  var s: i64 = 0
+  for x in t1.mid.child.items {
+    t2.mid = mk_owner(2)
+    s = s + x.v
+  }
+  assert(s == 221)
+  return s
+}
+fn may_fail(v: i64) -> i64 ! QE {
+  if v == 10 { raise QE.Bad }
+  return v
+}
+fn helper_q() -> i64 ! QE {
+  var s: i64 = 0
+  for x in mk_owner(1).child.items { s = s + may_fail(x.v)? }
+  return s
+}
+// ? 穿出非位置根 gc for（外围作用域 + 当轮守卫），随后正常结束，域结束断言不得报残留
+fn r_question_call_root() -> i64 {
+  val r: i64 = helper_q() catch e { 5 }
+  val b: gc Bag = mk_bag(3)
+  for x in b.items { if x.v == 30 { return r } }
+  return r
+}
+// 下标前缀 + UniqueMove + continue，循环后写入
+fn r_index_prefix_unique_continue() -> i64 {
+  var os: Vec<gc Owner> = Vec.new()
+  os.push(mk_owner(1))
+  var s: i64 = 0
+  for x in os[0].child.items {
+    if x.v == 1 { continue }
+    s = s + x.v
+  }
+  os[0].child.n = 4
+  return s + os[0].child.n
+}
+// for own + continue：本轮元素在 continue 时析构
+fn r_for_own_continue() -> i64 {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 1, p: new heap i64 { 1 } })
+  xs.push(Item { v: 2, p: new heap i64 { 2 } })
+  var s: i64 = 0
+  for own x in own xs {
+    if x.v == 1 { continue }
+    s = s + x.v
+  }
+  return s
+}

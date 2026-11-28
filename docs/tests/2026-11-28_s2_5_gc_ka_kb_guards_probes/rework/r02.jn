@@ -1,0 +1,48 @@
+struct NBag { items: Vec<i64> }
+struct Item { v: i64, p: heap i64 }
+struct Bag { items: Vec<Item> }
+struct Owner { nchild: gc NBag, child: gc Bag }
+fn mk_nbag(k: i64) -> gc NBag {
+  var xs: Vec<i64> = Vec.new()
+  xs.push(k)
+  xs.push(k * 10)
+  xs.push(k * 100)
+  return new gc NBag { items: own xs }
+}
+fn mk_bag(k: i64) -> gc Bag {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: k, p: new heap i64 { 1 } })
+  xs.push(Item { v: k * 10, p: new heap i64 { 2 } })
+  return new gc Bag { items: own xs }
+}
+impl Owner {
+  fn sum_with(self, other: gc Owner) -> i64 {
+    var s: i64 = 0
+    for x in self.nchild.items {
+      other.nchild = mk_nbag(2)
+      s = s + x
+    }
+    return s
+  }
+  fn sum_unique(self, other: gc Owner) -> i64 {
+    var s: i64 = 0
+    for x in self.child.items {
+      other.child = mk_bag(2)
+      s = s + x.v
+    }
+    return s
+  }
+}
+// self 根（方法接收者 self 是 gc Owner 的 pointee）：接收者守卫在 Owner 上，循环体经别名写 Owner 字段应报 RBV
+fn n_self_root() -> i64 {
+  val o: gc Owner = new gc Owner { nchild: mk_nbag(1), child: mk_bag(1) }
+  return o.sum_with(o)
+}
+// 栈上 Owner 值作 self：不经 gc 路径进方法，循环体替换 other.nchild（同一 gc NBag 的上游边在栈值里，不受影响）
+fn p_stack_self() -> i64 {
+  val o: gc Owner = new gc Owner { nchild: mk_nbag(1), child: mk_bag(1) }
+  val st: Owner = Owner { nchild: o.nchild, child: o.child }
+  val r: i64 = st.sum_unique(o)
+  assert(r == 11)
+  return r
+}

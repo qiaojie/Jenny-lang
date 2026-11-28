@@ -201,3 +201,12 @@ next/03 §12 第 1 步要求域结束后全部运行期借用计数为零。每�
   3. **T-1（锁测）**：留出探针 H06（`p_gcfor_continue`）转入 `exec_tests.ts` #123，彻底锁死验收变异 A-4。
   4. **全量验证与 4 刀撤回变异**：`npm run typecheck` 0 错误；`regress.ts` **42 / 42 通过**（`E18` 107、`E20` **123**、`E23` 0/0、`E24` 默认 0/0）；`--catalog` **309/309 一致**；批次新种子 `fuzz` `343377002` × 3000 缺陷 **0 / 0**（`R5b = 0`，已记入批次 `fuzz_seeds.json`）；`patch_census` `R 282 → 281`（其余不变）；`/tmp` 导出副本 G4 全绿且 M-D1 / M-D2-range / M-D2-arena / M-T1（A-4）四刀全部变红。
 - **需留意事项：** 详见任务日志 `## 需留意事项（告知）`（已补写 D-1 每轮重读路径行为口径）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-11-29，返工复核轮 1，验收对象 `4a301605`）
+- **报告：** [`2026-11-28_s2_5_gc_ka_kb_guards_acceptance_rework.md`](../tests/2026-11-28_s2_5_gc_ka_kb_guards_acceptance_rework.md)
+- **门禁（主控实测）：** `regress --full --with-cli` 42/42（`E20` 123）、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `343377003` 缺陷 0 / 0。
+- **返工项：** D-1（gc `for` 改为按 next/03 §8.4 每轮从稳定根重读路径）、D-2（区间 / arena 切片 `for` 的 `continue` 释放本轮守卫）、T-1（gc `for` `continue` 锁测）全部关闭，修法均为根本；首轮 18 组探针加本轮 9 组新探针符合期望；本轮撤回变异 5 刀，4 刀变红，`for own` `continue` 一致化那一刀全绿（这处改动没有可观察效果，属非阻塞提醒）。
+- **台账：** `T16` 状态列追加“已验收（根本，报告 2026-11-28_s2_5_gc_ka_kb_guards_acceptance_rework.md）”。

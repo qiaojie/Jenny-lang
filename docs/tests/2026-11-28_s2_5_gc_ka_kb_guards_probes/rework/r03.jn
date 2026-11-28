@@ -1,0 +1,17 @@
+struct Item { v: i64, p: heap i64 }
+struct Box2 { v: i64 }
+struct Holder { opt: gc? Box2, n: i64 }
+fn p_for_own_continue_guard() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 1, p: new heap i64 { 1 } })
+  xs.push(Item { v: 2, p: new heap i64 { 2 } })
+  var s: i64 = 0
+  for own x in own xs {
+    guard h.opt != null else { return -1 }
+    if x.v == 1 { continue }
+    s = s + x.v + h.opt.v
+  }
+  h.n = 9
+  return s + h.n
+}

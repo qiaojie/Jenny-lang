@@ -24,3 +24,8 @@
 | H16 | `h03.jn` `n_while_and_narrow` / `n_if_and_narrow` | 借用 5 类（`&&` 复合条件窄化） | fault `RUNTIME_BORROW_VIOLATION` | ✓ / ✓ | — |
 | H17 | `h06.jn` `n_shadow` / `n_noshadow` | 维 4（局部遮蔽成对同构） | 两者一致：fault `RUNTIME_BORROW_VIOLATION` | ✓ 一致 | — |
 | H18 | `pair/pm.jn` `n_pair_read_alias_write` / `n_pair_mut_alias_read` / `p_pair_ok` | 维 5（`.jni` 蓝图 + `.jn` 实现的方法） | fault / fault / pass | ✓ / ✓ / ✓ | — |
+
+## 返工复核轮（2026-11-29，验收对象 `4a301605`）
+
+- 首轮 18 组复跑全部符合期望（H01、H06、H14、H15 由失败转为 pass）。
+- 新增 `rework/r01.jn`～`r03.jn`（R01～R09）：调用结果作根、带标号 `break` / `continue`、下标前缀、三跳、`?` 穿出、`self` 根、`for own` + `continue`，全部符合期望。详表见 [`2026-11-28_s2_5_gc_ka_kb_guards_acceptance_rework.md`](../2026-11-28_s2_5_gc_ka_kb_guards_acceptance_rework.md) 第 3 节。
