@@ -18,5 +18,9 @@
 | `e03_manifestless` | CLI / 单文件 | 无清单；`--gc-policy=forbid`、`=tracing`、缺取值 | `E0520` ×2；非法取值和缺取值都退出码 1 |
 | `e04_forbid_positions` | `forbid` 类型位置 | `enum` 载荷、元组字段、`static`、`impl` 方法返回、闭包形参、泛型实参 | `E0520` ×6（`E0704` 是 `static` 的既有规则，与本单无关） |
 | `e05_forbid_crossdomain` | `forbid` 不叠报 | 跨界环在 `forbid` 下 / `--gc-policy=cyclic` 下 | 只报 `E0520` / 只报 `W0308` |
+| `r01_multiseg_forbid` | ⑤ 多段 `.jni`（复核轮新增） | `forbid` 下 `gc` 分别在第二个 `jenny_decl` 段（`m.jni:11:13`）与 `jenny_test` 段（`m.jni:16:10`） | `.jn`、`.jni`、联合三种入口各报一次，落点一致 |
+| `r02_multiseg_nongc` | ⑤ 多段 `.jni`，非 gc 码对照（复核轮新增） | `jenny_test` 段里有未声明名字（`E0347`，`m.jni:16:16`） | 三种入口落点一致，与基线相同 |
 
 首轮实测（待验提交 `9d3db401`）：共 25 格，22 格 PASS，3 格 FAIL（`H05-jn`、`H05-both`、`H06-jn`）。3 格同一根因，见报告 F1。
+
+复核轮实测（待验提交 `d299cebf`，等同主控实测的 `22efcfd2`）：共 31 格（首轮 25 格 + 复核新增 R01 / R02 共 6 格），31 格全部 PASS。

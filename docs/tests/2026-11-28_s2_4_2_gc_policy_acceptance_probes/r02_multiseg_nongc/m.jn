@@ -1,0 +1,4 @@
+// R02（复核：多段 .jni，非 gc 码回归对照）：jenny_test 段里有未声明名字 nope（m.jni:16）；与基线对照，各入口落点应一致且不重复
+module m
+pub struct S { pub x: i64 }
+pub fn g(s: S) -> i64 { return s.x }

@@ -1,0 +1,18 @@
+# 说明文字
+
+```jenny_decl
+module m
+pub struct S { pub x: i64 }
+```
+
+中间说明
+
+```jenny_decl
+pub fn g(s: S) -> i64
+```
+
+```jenny_test
+test "t" {
+  val h: i64 = nope
+}
+```
