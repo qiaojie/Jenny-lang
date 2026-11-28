@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
+| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,7 @@
 | P01 | T-20261128-s2-4-2-gc-policy | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
 | P02 | T-20261128-s2-4-2-gc-policy | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器/运行时：本单首次正式验收会话没有产出可解析的回执，挂起为决策 Q1；用户选 A 续跑 | 低 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
 | P03 | T-20261128-s2-4-2-gc-policy | 验收线退回：修 F1（根本修法）：以 .jn 为入口时，凡落在配对 .jni 蓝图段 AST（段内坐标）上的诊断（目前是 E0520 与 W0308），先按所属 | 低 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
-| P04 | T-20261128-s2-4-2-gc-policy | 返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC：本轮返工按验收报告 F1 要求在 co | 中 | 待处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
+| P04 | T-20261128-s2-4-2-gc-policy | 返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC：本轮返工按验收报告 F1 要求在 co | 中 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -134,6 +134,12 @@
 - **做了什么**：已按根本修法解决 F1，把前端语义检查两轮统一到物理文件坐标系，彻底消除了从实现文件入口检查配对蓝图时的行号偏差和去重遗漏。新增的三组精确行列与联合去重测试锁、撤回变异、全部 25 格验收留出探针以及导出副本全量回归（42/42）均已通过，顺手修正的既有语料行号偏移也已按你的 Q2 决策纳入预测清单，preflight 全项通过，待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m36s · 测试耗时 0s · Token 270.0k（in 264.1k / out 5.9k / think 1.2k / cache 1.27M） · 4 轮
 - **相关产出**：提交 `f9365381` · [docs/log/tasks/T-20261128-s2-4-2-gc-policy.md](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
+
+#### 步骤 12：主控预检与全量回归（2026-11-28 21:09:17 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-2-gc-policy。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m23s
+- **相关产出**：提交 `90e67b96`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -141,8 +147,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-2-gc-policy · S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h27m（Agent 1h16m + 测试 10m10s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h30m（Agent 1h16m + 测试 13m32s）
 - **累计 Token 与费用**：agy 1.35M · claude 10.91M ($6.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [详细流水](runs/T-20261128-s2-4-2-gc-policy.md)
 - **需你留意的任务事项（共 11 项）**：
