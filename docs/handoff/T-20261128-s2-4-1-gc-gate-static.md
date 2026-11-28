@@ -167,3 +167,11 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 - **说明：** gc 与现行 handle 严格对齐
 - **拍板人与时间：** human，2026-11-28 15:48:13 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- Q2 补正例，防 E0208 报宽：经 *g 按值读出时，TrivialCopy 内层（如 g: gc i64 上 val n = *g）按位复制，SharedValue 内层（如 g: gc String 上 val s = *g）retain，两者都应零诊断；普通字段读 val x = g.n（TrivialCopy）也应零诊断（core/02 §2.3.1 第 4 条）。每种内层类别一个文件，并把“撤回 UniqueMove 判定分支”列为 E0208 的撤回变异点之一。
+- 五维矩阵 Q4 第 ④ 格的“自定义局部 trait Eq 遮蔽内建 Eq”：先用现行编译器确认用户能否声明与内建 trait 同名的 trait。若这本身就报错，改用合法的成对同构探针（如局部类型名与模块内 Item 同名，对照改名版），并在日志写明替换理由。
+- 矩阵注释称“10 行 × 5 维全部适用，无 N/A 格”。实施中若发现某格的构造在现行文法下不合法或与另一格等价，改标 N/A 并写明理由，不要为凑格子写度量不到东西的语料。E0215 第 ③ 检查点的 async 跳过分支要留一个正例格，锁住 async 调用不误报。
