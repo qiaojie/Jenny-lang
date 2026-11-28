@@ -15,6 +15,8 @@ import {
   type Rec,
   type GcRefV,
   type GcWeakV,
+  type GcGuardV,
+  JN_GC_FLAG_ACCESSED,
   JN_GC_FLAG_DEAD,
   builtinHostOf,
   checkBuiltinPreconditions,
@@ -2981,11 +2983,11 @@ test("B2b：coerce 统一判定表、槽位族标签、元组重挂与 TypeDict.
 // S2.4-3：GC 托管堆运行时单元测试与 10 条形式化轨迹回放
 // ============================================================================
 
-test("S2.4-3 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全部 10 条 S2.4 轨迹逐拍核对（显式跳过 10 条 S2.5 轨迹）", () => {
+test("S2.5 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全部 20 条轨迹（S2.4 + S2.5）逐拍核对（0 跳过）", () => {
   interface TraceStep {
     readonly step: number;
     readonly action: string;
-    readonly args: Record<string, number>;
+    readonly args: Record<string, number | string>;
     readonly expectOutcome: string;
     readonly expectReturn: Record<string, unknown>;
     readonly expectObserve: {
@@ -3003,7 +3005,9 @@ test("S2.4-3 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全�
       readonly weakEntries: number[];
       readonly weakSlots: number[];
       readonly genMax: number;
+      readonly maxGuards: number;
       readonly rcMax: number;
+      readonly kbReadMax: number;
     };
     readonly traces: {
       readonly id: string;
@@ -3017,24 +3021,25 @@ test("S2.4-3 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全�
   const vec = JSON.parse(readFileSync(vecPath, "utf8")) as TraceFile;
 
   let replayed = 0;
-  let skippedS25 = 0;
+  let replayedS24 = 0;
+  let replayedS25 = 0;
   for (const tr of vec.traces) {
-    if (tr.targetSlice === "S2.5") {
-      skippedS25 += 1;
-      continue;
-    }
-    assert.equal(tr.targetSlice, "S2.4", `未知 targetSlice：${tr.id} -> ${tr.targetSlice}`);
+    assert.ok(tr.targetSlice === "S2.4" || tr.targetSlice === "S2.5", `未知 targetSlice：${tr.id} -> ${tr.targetSlice}`);
     replayed += 1;
+    if (tr.targetSlice === "S2.4") replayedS24 += 1;
+    else replayedS25 += 1;
 
     const rt = new Runtime(100_000, {
       gcRcMax: vec.smallWorld.rcMax,
       gcGenMax: vec.smallWorld.genMax,
+      gcKbReadMax: vec.smallWorld.kbReadMax,
     });
     rt.enter();
     const strongSlots = new Map<number, GcRefV | null>();
     for (const s of vec.smallWorld.slots) strongSlots.set(s, null);
     const weakSlots = new Map<number, GcWeakV | null>();
     for (const ws of vec.smallWorld.weakSlots) weakSlots.set(ws, null);
+    const guardStack: GcGuardV[] = [];
 
     const releaseStrongSlot = (slot: number, site: string): void => {
       const old = strongSlots.get(slot) ?? null;
@@ -3044,113 +3049,189 @@ test("S2.4-3 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全�
 
     for (const st of tr.steps) {
       const site = `${tr.id}#${st.step}`;
-      assert.equal(st.expectOutcome, "OK", `${site}: S2.4 轨迹均期望 OK`);
       const ret: Record<string, unknown> = {};
-      switch (st.action) {
-        case "Alloc": {
-          const slot = st.args.slot!;
-          const initVal = st.args.initVal!;
-          const rec = rt.rec("Node", { val: rt.int(BigInt(initVal), "i64"), child: null }, site);
-          const g = rt.gcAlloc("Node", rec, site);
-          releaseStrongSlot(slot, site);
-          strongSlots.set(slot, g);
-          ret.obj = g.obj.id;
-          break;
-        }
-        case "ReleaseSlot": {
-          releaseStrongSlot(st.args.slot!, site);
-          break;
-        }
-        case "Retain": {
-          const src = strongSlots.get(st.args.srcSlot!) ?? null;
-          assert.ok(src !== null, `${site}: Retain srcSlot 为空`);
-          const dup = rt.gcRetain(src, site);
-          releaseStrongSlot(st.args.dstSlot!, site);
-          strongSlots.set(st.args.dstSlot!, dup);
-          break;
-        }
-        case "MoveOwn": {
-          const srcSlot = st.args.srcSlot!;
-          const dstSlot = st.args.dstSlot!;
-          const src = strongSlots.get(srcSlot) ?? null;
-          assert.ok(src !== null, `${site}: MoveOwn srcSlot 为空`);
-          strongSlots.set(srcSlot, null);
-          releaseStrongSlot(dstSlot, site);
-          strongSlots.set(dstSlot, src);
-          break;
-        }
-        case "OverwriteChild": {
-          const owner = strongSlots.get(st.args.ownerSlot!) ?? null;
-          const src = strongSlots.get(st.args.srcSlot!) ?? null;
-          assert.ok(owner !== null && src !== null, `${site}: OverwriteChild 槽位为空`);
-          // 覆写三步：先 retain 新子边，再写入 child 字段并释放旧子边
-          const dup = rt.gcRetain(src, site);
-          const rec = owner.obj.cell.value as Rec;
-          const oldChild = rec.f.child;
-          rec.f.child = dup;
-          if (oldChild !== null && oldChild !== undefined) rt.dropValue(oldChild, site);
-          break;
-        }
-        case "WeakCreate": {
-          const src = strongSlots.get(st.args.srcSlot!) ?? null;
-          assert.ok(src !== null, `${site}: WeakCreate srcSlot 为空`);
-          weakSlots.set(st.args.wSlot!, rt.gcWeakCreate(src, site));
-          break;
-        }
-        case "WeakUpgrade": {
-          const wSlot = st.args.wSlot!;
-          const dstSlot = st.args.dstSlot!;
-          const w = weakSlots.get(wSlot) ?? null;
-          const up = rt.gcWeakUpgrade(w, site);
-          if (up === null) {
-            weakSlots.set(wSlot, null); // C15 规范化回写 null
-            ret.obj = null;
-          } else {
-            releaseStrongSlot(dstSlot, site);
-            strongSlots.set(dstSlot, up);
-            ret.obj = up.obj.id;
+      let caughtFault: string | null = null;
+      try {
+        switch (st.action) {
+          case "Alloc": {
+            const slot = st.args.slot as number;
+            const initVal = st.args.initVal as number;
+            const rec = rt.rec("Node", { val: rt.int(BigInt(initVal), "i64"), child: null }, site);
+            const g = rt.gcAlloc("Node", rec, site);
+            releaseStrongSlot(slot, site);
+            strongSlots.set(slot, g);
+            ret.obj = g.obj.id;
+            break;
           }
-          break;
+          case "ReleaseSlot": {
+            releaseStrongSlot(st.args.slot as number, site);
+            break;
+          }
+          case "Retain": {
+            const src = strongSlots.get(st.args.srcSlot as number) ?? null;
+            assert.ok(src !== null, `${site}: Retain srcSlot 为空`);
+            const dup = rt.gcRetain(src, site);
+            releaseStrongSlot(st.args.dstSlot as number, site);
+            strongSlots.set(st.args.dstSlot as number, dup);
+            break;
+          }
+          case "MoveOwn": {
+            const srcSlot = st.args.srcSlot as number;
+            const dstSlot = st.args.dstSlot as number;
+            const src = strongSlots.get(srcSlot) ?? null;
+            assert.ok(src !== null, `${site}: MoveOwn srcSlot 为空`);
+            strongSlots.set(srcSlot, null);
+            releaseStrongSlot(dstSlot, site);
+            strongSlots.set(dstSlot, src);
+            break;
+          }
+          case "OverwriteChild": {
+            const owner = strongSlots.get(st.args.ownerSlot as number) ?? null;
+            const src = strongSlots.get(st.args.srcSlot as number) ?? null;
+            assert.ok(owner !== null && src !== null, `${site}: OverwriteChild 槽位为空`);
+            // GC-D5：① retain 新子边 → ①′ 宿主 KB 写检查点（失败则同步回滚第 ① 步）→ ② 写入 → ③ release 旧子边
+            const dup = rt.gcRetain(src, site);
+            try {
+              rt.gcWriteCheck(owner, site);
+            } catch (err) {
+              rt.gcRelease(dup, site);
+              throw err;
+            }
+            const rec = owner.obj.cell.value as Rec;
+            const oldChild = rec.f.child;
+            rec.f.child = dup;
+            if (oldChild !== null && oldChild !== undefined) rt.dropValue(oldChild, site);
+            break;
+          }
+          case "OverwriteChildNull": {
+            const owner = strongSlots.get(st.args.ownerSlot as number) ?? null;
+            assert.ok(owner !== null, `${site}: OverwriteChildNull 槽位为空`);
+            rt.gcWriteCheck(owner, site);
+            const rec = owner.obj.cell.value as Rec;
+            const oldChild = rec.f.child;
+            rec.f.child = null;
+            if (oldChild !== null && oldChild !== undefined) rt.dropValue(oldChild, site);
+            break;
+          }
+          case "WeakCreate": {
+            const src = strongSlots.get(st.args.srcSlot as number) ?? null;
+            assert.ok(src !== null, `${site}: WeakCreate srcSlot 为空`);
+            weakSlots.set(st.args.wSlot as number, rt.gcWeakCreate(src, site));
+            break;
+          }
+          case "WeakUpgrade": {
+            const wSlot = st.args.wSlot as number;
+            const dstSlot = st.args.dstSlot as number;
+            const w = weakSlots.get(wSlot) ?? null;
+            const up = rt.gcWeakUpgrade(w, site);
+            if (up === null) {
+              weakSlots.set(wSlot, null); // C15 规范化回写 null
+              ret.obj = null;
+            } else {
+              releaseStrongSlot(dstSlot, site);
+              strongSlots.set(dstSlot, up);
+              ret.obj = up.obj.id;
+            }
+            break;
+          }
+          case "WeakIsAlive": {
+            const wSlot = st.args.wSlot as number;
+            const w = weakSlots.get(wSlot) ?? null;
+            const alive = rt.gcWeakIsAlive(w, site);
+            if (!alive) weakSlots.set(wSlot, null); // C15 规范化回写 null
+            ret.alive = alive;
+            break;
+          }
+          case "WeakEq": {
+            const ws1 = st.args.wSlot1 as number;
+            const ws2 = st.args.wSlot2 as number;
+            const w1 = weakSlots.get(ws1) ?? null;
+            const w2 = weakSlots.get(ws2) ?? null;
+            const eq = rt.gcWeakEq(w1, w2, site);
+            if (w1 !== null && !rt.gcWeakLiveReadOnly(w1)) weakSlots.set(ws1, null);
+            if (w2 !== null && !rt.gcWeakLiveReadOnly(w2)) weakSlots.set(ws2, null);
+            ret.equal = eq;
+            break;
+          }
+          case "WriteInPlace": {
+            const owner = strongSlots.get(st.args.ownerSlot as number) ?? null;
+            assert.ok(owner !== null, `${site}: WriteInPlace ownerSlot 为空`);
+            const newVal = st.args.newVal as number;
+            const oldRec = owner.obj.cell.value as Rec;
+            const keepChild = oldRec.f.child !== null && oldRec.f.child !== undefined ? rt.copy(oldRec.f.child, site) : null;
+            const nextRec = rt.rec("Node", { val: rt.int(BigInt(newVal), "i64"), child: keepChild }, site);
+            try {
+              rt.gcOverwriteInPlace(owner, nextRec, site);
+            } catch (err) {
+              rt.dropValue(nextRec, site);
+              throw err;
+            }
+            ret.newVal = newVal;
+            break;
+          }
+          case "EnterGuardFromSlot": {
+            const src = strongSlots.get(st.args.slot as number) ?? null;
+            assert.ok(src !== null, `${site}: EnterGuardFromSlot slot 为空`);
+            const mode = st.args.mode === "Write" ? "Write" : "Read";
+            const g = rt.gcEnterGuard(src, mode, site);
+            guardStack.push(g);
+            ret.guardDepth = guardStack.length;
+            break;
+          }
+          case "EnterGuardViaChild": {
+            const owner = strongSlots.get(st.args.ownerSlot as number) ?? null;
+            assert.ok(owner !== null, `${site}: EnterGuardViaChild ownerSlot 为空`);
+            const rec = owner.obj.cell.value as Rec;
+            const child = rec.f.child as GcRefV | null;
+            assert.ok(child !== null, `${site}: EnterGuardViaChild child 为空`);
+            // Narrow 映射到 Read（next/03 §8.6 #1，M-K3-06 / W2-3）
+            const mode = st.args.mode === "Write" ? "Write" : "Read";
+            const g = rt.gcEnterGuard(child, mode, site);
+            guardStack.push(g);
+            ret.guardDepth = guardStack.length;
+            break;
+          }
+          case "ExitGuard": {
+            const top = guardStack.pop();
+            assert.ok(top !== undefined, `${site}: ExitGuard 守卫栈为空`);
+            rt.gcExitGuard(top, site);
+            ret.guardDepth = guardStack.length;
+            break;
+          }
+          case "WriteThroughMutGuard": {
+            const gIdx = st.args.guardIdx as number;
+            const newVal = st.args.newVal as number;
+            const g = guardStack[gIdx - 1];
+            assert.ok(g !== undefined && g.mode === "Write" && !g.released, `${site}: WriteThroughMutGuard 需有效 Write 守卫`);
+            // 持写守卫自身写入不经过 gcWriteCheck（T19 / next/03 §8.6 #2）
+            const rec = g.obj.cell.value as Rec;
+            rec.f.val = rt.int(BigInt(newVal), "i64");
+            ret.newVal = newVal;
+            break;
+          }
+          default:
+            assert.fail(`${site}: 未注册的轨迹动作 ${st.action}`);
         }
-        case "WeakIsAlive": {
-          const wSlot = st.args.wSlot!;
-          const w = weakSlots.get(wSlot) ?? null;
-          const alive = rt.gcWeakIsAlive(w, site);
-          if (!alive) weakSlots.set(wSlot, null); // C15 规范化回写 null
-          ret.alive = alive;
-          break;
+      } catch (err) {
+        if (err instanceof Fault) {
+          caughtFault = err.fault;
+        } else {
+          throw err;
         }
-        case "WeakEq": {
-          const ws1 = st.args.wSlot1!;
-          const ws2 = st.args.wSlot2!;
-          const w1 = weakSlots.get(ws1) ?? null;
-          const w2 = weakSlots.get(ws2) ?? null;
-          const eq = rt.gcWeakEq(w1, w2, site);
-          if (w1 !== null && !rt.gcWeakLiveReadOnly(w1)) weakSlots.set(ws1, null);
-          if (w2 !== null && !rt.gcWeakLiveReadOnly(w2)) weakSlots.set(ws2, null);
-          ret.equal = eq;
-          break;
-        }
-        case "WriteInPlace": {
-          const owner = strongSlots.get(st.args.ownerSlot!) ?? null;
-          assert.ok(owner !== null, `${site}: WriteInPlace ownerSlot 为空`);
-          const newVal = st.args.newVal!;
-          const oldRec = owner.obj.cell.value as Rec;
-          const keepChild = oldRec.f.child !== null && oldRec.f.child !== undefined ? rt.copy(oldRec.f.child, site) : null;
-          const nextRec = rt.rec("Node", { val: rt.int(BigInt(newVal), "i64"), child: keepChild }, site);
-          rt.gcOverwriteInPlace(owner, nextRec, site);
-          ret.newVal = newVal;
-          break;
-        }
-        default:
-          assert.fail(`${site}: 未注册的轨迹动作 ${st.action}`);
+      }
+
+      if (st.expectOutcome === "OK") {
+        assert.equal(caughtFault, null, `${site} (${st.action}) 期望 OK，实得故障 ${caughtFault}`);
+      } else {
+        assert.equal(caughtFault, st.expectOutcome, `${site} (${st.action}) 故障名不符`);
       }
 
       assert.deepEqual(ret, st.expectReturn, `${site} (${st.action}) 返回值不符`);
       const snap = rt.gcSnapshot();
       assert.deepEqual(snap.aliveIds, st.expectObserve.aliveObjs, `${site} aliveObjs 不符`);
       assert.deepEqual(snap.deadIds, st.expectObserve.deadObjs, `${site} deadObjs 不符`);
-      assert.equal(0, st.expectObserve.activeGuardCount, `${site} activeGuardCount 不符`);
+      assert.equal(snap.activeGuardCount, st.expectObserve.activeGuardCount, `${site} activeGuardCount 不符`);
+      assert.ok(snap.activeGuardCount <= vec.smallWorld.maxGuards, `${site} activeGuardCount 超过模型边界`);
       for (const ws of vec.smallWorld.weakSlots) {
         const k = String(ws);
         const w = weakSlots.get(ws) ?? null;
@@ -3169,7 +3250,6 @@ test("S2.4-3 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全�
         const dom = rt.getGcDomainForTest();
         assert.equal(dom.weakTable.entries[0]!.retired, true, "T12 步骤 7 触顶 GenMax=2 须永久退役");
         assert.equal(dom.weakTable.free.length, 0, "退役槽位不得再放回 free 列表");
-        // 再分配第 3 个对象并建弱引用，须申请新槽位 1 而非退役槽位 0
         const g3 = rt.gcAlloc("Node", rt.int(3n, "i64"), "T12#extra");
         const w3 = rt.gcWeakCreate(g3, "T12#extra");
         assert.equal(w3.entryIdx, 1, "退役后新弱项须分配新槽位 1");
@@ -3177,15 +3257,32 @@ test("S2.4-3 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全�
       }
     }
 
-    // 清理残余强槽后验证零泄漏
+    // 按 LIFO 清理残余守卫 → 拆自环 child（T05/T06/T07/T14）→ 释放残余强槽 → 验证零残留/零泄漏
+    while (guardStack.length > 0) {
+      rt.gcExitGuard(guardStack.pop()!, `${tr.id}#cleanup_guard`);
+    }
+    for (const s of vec.smallWorld.slots) {
+      const cur = strongSlots.get(s) ?? null;
+      if (cur !== null && (cur.obj.flags & JN_GC_FLAG_DEAD) === 0) {
+        const rec = cur.obj.cell.value as Rec;
+        const oldChild = rec.f.child;
+        if (oldChild !== null && oldChild !== undefined) {
+          rec.f.child = null;
+          rt.dropValue(oldChild, `${tr.id}#cleanup_cycle`);
+        }
+      }
+    }
     for (const s of vec.smallWorld.slots) releaseStrongSlot(s, `${tr.id}#cleanup`);
-    const { residual } = rt.endGcDomain();
-    assert.equal(residual.length, 0, `${tr.id} 清理后不得有残余对象`);
+    const endRep = rt.endGcDomain();
+    assert.equal(endRep.leakedGuards.length, 0, `${tr.id} 清理后不得有残留守卫`);
+    assert.equal(endRep.residualAccessCount, 0, `${tr.id} 清理后不得有残留访问登记`);
+    assert.equal(endRep.residual.length, 0, `${tr.id} 清理后不得有残余对象`);
     rt.exit(S);
     assert.deepEqual(rt.leaks(), [], `${tr.id} 清理后不得有资源泄漏`);
   }
-  assert.equal(replayed, 10, "必须精确回放 10 条 S2.4 轨迹");
-  assert.equal(skippedS25, 10, "必须显式跳过 10 条 S2.5 轨迹");
+  assert.equal(replayed, 20, "必须精确回放全部 20 条轨迹");
+  assert.equal(replayedS24, 10, "必须包含 10 条 S2.4 轨迹");
+  assert.equal(replayedS25, 10, "必须包含 10 条 S2.5 轨迹");
 });
 
 test("S2.4-3 无守卫 REFCOUNT_OVERFLOW（retain / upgrade / overwrite 三路 + 复合结构体中途溢出原子回滚）", () => {
@@ -3485,6 +3582,82 @@ test("S2.4-3 ownArg 对 shared 值（String / gc）连带根本修复回归（FC
     rt.exit(S);
     assert.equal(rt.endGcDomain().residual.length, 0);
     assert.deepEqual(rt.leaks(), []);
+  }
+});
+
+test("S2.5 gc_rt 隐式守卫原语单测（KA/KB/Reserve+gcUpgradeGuard/LIFO/回滚/gcKbReadMax/域结束残留断言）", () => {
+  // 1) Reserve → gcUpgradeGuard 成功（单预订升级为独占写）与冲突（双读/预订升级失败不动状态、LIFO 释放零残留）
+  {
+    const rt = new Runtime(50_000, { gcKbReadMax: 2 });
+    rt.enter();
+    const g = rt.gcAlloc("Box", rt.int(1n, "i64"), S);
+    assert.equal((g.obj.flags & JN_GC_FLAG_ACCESSED) !== 0, false);
+
+    // 单 Reserve：允许内层 Read（对应 g.items.push(g.items.len())），禁止内层 Write/写检查点
+    const rsv = rt.gcEnterGuard(g, "Reserve", "rsv@1");
+    assert.equal(g.obj.rc, 2);
+    assert.equal((g.obj.flags & JN_GC_FLAG_ACCESSED) !== 0, true);
+    assert.equal(rt.gcSnapshot().activeGuardCount, 1);
+    assert.equal(rt.gcSnapshot().accessTableSize, 1);
+    expectFault("RUNTIME_BORROW_VIOLATION", () => rt.gcWriteCheck(g, "w@1"));
+
+    // 内层 Read 叠加并释放
+    const innerR = rt.gcEnterGuard(g, "Read", "r@2");
+    assert.equal(g.obj.rc, 3);
+    assert.equal(rt.gcSnapshot().activeGuardCount, 2);
+    // 此时 reads === 2，升级 Reserve 必报 RUNTIME_BORROW_VIOLATION 且不改状态
+    const rsvLoc = rt.tmp(rsv, "rsvLoc");
+    expectFault("RUNTIME_BORROW_VIOLATION", () => rt.gcUpgradeGuard(rsvLoc, "up_fail@2"));
+    assert.equal(rsv.mode, "Reserve", "升级失败不得改写 guard.mode");
+    assert.equal(g.obj.rc, 3, "升级失败不得改写 obj.rc");
+
+    // 触顶 gcKbReadMax=2：第 3 个读守卫报 BORROW_COUNT_OVERFLOW 且回滚 KA
+    expectFault("BORROW_COUNT_OVERFLOW", () => rt.gcEnterGuard(g, "Read", "r_ov@3"));
+    assert.equal(g.obj.rc, 3, "BORROW_COUNT_OVERFLOW 必须同步回滚 KA");
+
+    // 退出内层 Read → reads 回到 1 → 升级 Reserve 为 Write 成功
+    rt.gcExitGuard(innerR, "r_exit@2");
+    assert.equal(g.obj.rc, 2);
+    rt.gcUpgradeGuard(rsvLoc, "up_ok@3");
+    assert.equal(rsv.mode, "Write");
+    expectFault("RUNTIME_BORROW_VIOLATION", () => rt.gcEnterGuard(g, "Read", "r_after_w"));
+    assert.equal(g.obj.rc, 2, "写期间读冲突须同步回滚 KA");
+
+    // 经 dropTempCell 释放 rsvLoc → 自动调用 gcExitGuard
+    rt.dropTempCell(rsvLoc, "rsv_exit");
+    assert.equal(rsv.released, true);
+    assert.equal(g.obj.rc, 1);
+    assert.equal((g.obj.flags & JN_GC_FLAG_ACCESSED) !== 0, false);
+    assert.equal(rt.gcSnapshot().activeGuardCount, 0);
+    assert.equal(rt.gcSnapshot().accessTableSize, 0);
+
+    rt.gcRelease(g, S);
+    const rep = rt.endGcDomain();
+    assert.equal(rep.leakedGuards.length, 0);
+    assert.equal(rep.residualAccessCount, 0);
+    assert.equal(rep.residual.length, 0);
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // 2) Fail-Closed：非 LIFO 释放触发内部断言、重复释放报 DOUBLE_DROP、复制 gc_guard 触发内部断言、域结束残留守卫检出
+  {
+    const rt = new Runtime(50_000);
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(9n, "i64"), S);
+    const g1 = rt.gcEnterGuard(g, "Read", "g1");
+    const g2 = rt.gcEnterGuard(g, "Read", "g2");
+    assert.throws(() => rt.copy(g1, S), /隐式 gc 守卫不可复制/);
+    assert.throws(() => rt.gcExitGuard(g1, "bad_order"), /LIFO/);
+    rt.gcExitGuard(g2, "ok_g2");
+    expectViolation("DOUBLE_DROP", () => rt.gcExitGuard(g2, "double_g2"));
+    // 故意留 g1 不释放，验证 endGcDomain 检出 leakedGuards 与 residualAccessCount 且 closeGcDomain 清位
+    const rep = rt.endGcDomain();
+    assert.equal(rep.leakedGuards.length, 1, "域结束须报告 1 个未释放守卫");
+    assert.equal(rep.residualAccessCount, 1, "域结束须报告 1 条残留访问登记");
+    assert.equal((g.obj.flags & JN_GC_FLAG_ACCESSED) !== 0, false, "closeGcDomain 后须清除 ACCESSED 位");
+    expectViolation("UAF", () => rt.gcExitGuard(g1, "after_close"));
+    rt.exit(S);
   }
 });
 

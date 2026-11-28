@@ -13,6 +13,7 @@
 // ============================================================================
 
 import { BUILTIN_ERRORS_ALL, BUILTIN_PRECONDITIONS, FAULT_CODE_NAME_MAP, FAULT_CODE_VARIANTS } from "../src/sema/builtins.gen.ts";
+import { lookupBuiltinMethod } from "../src/sema/builtin_index.ts";
 import type { ArenaOpKind } from "../src/core/arena_access.ts";
 import { parseTupleFieldIndex } from "../src/core/ast.ts";
 import { BUILTIN_PRECOND_HOST, type BuiltinPrecondHost } from "../src/core/builtin_precond_hosts.ts";
@@ -53,6 +54,7 @@ import {
   JN_GC_FLAG_DEAD,
   JN_GC_FLAG_HAS_WEAK,
   JN_GC_FLAG_MARKED,
+  JN_GC_KB_READ_DEFAULT_MAX,
   JN_GC_WEAK_NULL_IDX,
   closeGcDomain,
   createGcDomain,
@@ -61,19 +63,26 @@ import {
   gcCheckAlive,
   gcDerefVal,
   gcDomainSnapshot,
+  gcEnterGuard,
+  gcExitGuard,
   gcOverwriteInPlace,
   gcPlaceLoc,
   gcRefEq,
   gcRefHash,
   gcRelease,
   gcRetain,
+  gcUpgradeGuard,
   gcWeakCreate,
   gcWeakEq,
   gcWeakIsAlive,
   gcWeakIsLiveReadOnly,
   gcWeakUpgrade,
+  gcWriteCheck,
+  type GcDomainEndReport,
   type GcDomainOptions,
   type GcDomainSnapshot,
+  type GcGuardMode,
+  type GcGuardV,
   type GcHost,
   type GcObj,
   type GcOverflowSnapshot,
@@ -87,6 +96,7 @@ export {
   JN_GC_FLAG_DEAD,
   JN_GC_FLAG_HAS_WEAK,
   JN_GC_FLAG_MARKED,
+  JN_GC_KB_READ_DEFAULT_MAX,
   JN_GC_WEAK_NULL_IDX,
   gcDomainSnapshot,
   gcWeakIsLiveReadOnly,
@@ -99,8 +109,11 @@ export {
   type ArenaStaleEvent,
   type ArenaTrack,
   type BumpArenaV,
+  type GcDomainEndReport,
   type GcDomainOptions,
   type GcDomainSnapshot,
+  type GcGuardMode,
+  type GcGuardV,
   type GcObj,
   type GcOverflowSnapshot,
   type GcRefV,
@@ -342,11 +355,13 @@ export interface Loc {
   /** R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i]` 单元素位置信息（触发单元素写检查点与单元素 mut 借用） */
   readonly arenaSliceElem?: ArenaSliceElemInfo;
 }
-/** `heap fn` 的装箱闭包载荷：生成的函数体 + 环境盒（own/copy 捕获的拥有单元，next/01 §2.2） */
+/** `heap fn` / 栈借用守卫闭包的载荷：生成的函数体 + 环境盒（own/copy 捕获或栈闭包 gc 守卫单元） */
 export interface HfnV {
   readonly k: "hfn";
   readonly fn: (...args: Value[]) => Value;
   readonly env: Cell[];
+  /** true 表示带 gc 借用捕获守卫的栈闭包：析构时逆序释放守卫，复制时剥离 env（仿 D304） */
+  readonly stackGuard?: boolean;
 }
 /**
  * 句柄值（next/05 §1.1；RF-1、RF-2）：主柄 `handle(own) T` 带 `own`，弱柄 `handle T` 不带；`idx` 是句柄表项序号，`gen` 是取得时的代际号，
@@ -434,6 +449,7 @@ export type Value =
   | ArenaPtrV
   | GcRefV
   | GcWeakV
+  | GcGuardV
   | TypeDict
   | ((...args: never[]) => unknown);
 
@@ -758,6 +774,7 @@ export interface RuntimeOptions {
   readonly arenaAllocCap?: number;
   readonly gcRcMax?: number;
   readonly gcGenMax?: number;
+  readonly gcKbReadMax?: number;
 }
 
 /** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD`）：点位用逻辑位置，不用地址（C9） */
@@ -854,6 +871,7 @@ export class Runtime {
     this.gcOpts = {
       ...(opts.gcRcMax !== undefined ? { gcRcMax: opts.gcRcMax } : {}),
       ...(opts.gcGenMax !== undefined ? { gcGenMax: opts.gcGenMax } : {}),
+      ...(opts.gcKbReadMax !== undefined ? { gcKbReadMax: opts.gcKbReadMax } : {}),
     };
     this.gcDomain = createGcDomain(this.nextGcDomainId++, this.gcOpts);
     const self = this;
@@ -1327,8 +1345,8 @@ export class Runtime {
     closeGcDomain(this.gcDomain);
   }
 
-  /** 正常出口结束当前托管堆域：排空待归还队列、返回残余强环对象列表并关闭域（TEMP(T17)） */
-  endGcDomain(): { readonly residual: readonly GcObj[] } {
+  /** 正常出口结束当前托管堆域：快照残留守卫与侧表项、排空待归还队列、返回残余强环对象列表并关闭域 */
+  endGcDomain(): GcDomainEndReport {
     return endGcDomain(this.gcDomain);
   }
 
@@ -1387,6 +1405,240 @@ export class Runtime {
     const d = this.val(v, site);
     if (!isGcRef(d)) throw new TypeConfusion(`jrt：gcOverwriteInPlace 期望 gc 引用，得到 ${describe(d)} @${site}`);
     gcOverwriteInPlace(this.gcHost, d, newVal, site);
+  }
+
+  /** 解出强 gc 引用并校验存活（O 单次求值锚定入口） */
+  gcRefVal(v: Value, site: string): GcRefV {
+    const d = this.val(v, site);
+    if (!isGcRef(d)) throw new TypeConfusion(`jrt：gcRefVal 期望 gc 引用，得到 ${describe(d)} @${site}`);
+    gcCheckAlive(d, site);
+    return d;
+  }
+
+  /** 由已锚定 GcRefV 构造 O.cell 位置引用（gen.ts 零重复求值 + 跨两跳断边不悬垂） */
+  gcPlaceLoc(v: Value, site: string): Loc {
+    const d = this.gcRefVal(v, site);
+    return gcPlaceLoc(d, site);
+  }
+
+  /** 进入托管对象隐式守卫（KA 先于 KB；失败同步回滚 KA） */
+  gcEnterGuard(v: Value, mode: GcGuardMode, site: string): GcGuardV {
+    const d = this.gcRefVal(v, site);
+    return gcEnterGuard(this.gcHost, d, mode, site);
+  }
+
+  /** 调用入口将 Reserve 守卫原子升级为独占 Write（冲突时不改状态，由 finally 按 LIFO 释放） */
+  gcUpgradeGuard(gLoc: Loc, site: string): void {
+    const gv = this.lread(gLoc, site);
+    if (!isGcGuard(gv)) this.assertion(`gcUpgradeGuard 期望 gc_guard，得到 ${describe(gv)} @${site}`);
+    gcUpgradeGuard(this.gcHost, gv, site);
+  }
+
+  /** 按序升级调用入口的全部 mut 预订守卫 */
+  gcUpgradeGuards(gLocs: readonly Loc[], site: string): void {
+    for (let i = 0; i < gLocs.length; i++) {
+      this.gcUpgradeGuard(gLocs[i]!, site);
+    }
+  }
+
+  /** 退出托管对象隐式守卫（严格 LIFO；先注销 KB 再释放 KA） */
+  gcExitGuard(g: GcGuardV, site: string): void {
+    gcExitGuard(this.gcHost, g, site);
+  }
+
+  /**
+   * `--unchecked` 运行期方法守卫兜底（设计卡 FC-7 #5）：
+   * 按与 Runtime.call 同口径查 recv 上 name 的 self 模态（mut → Reserve，其余 → Read），
+   * 找不到方法时立即抛 TypeConfusion 失败关闭，绝不静默跳过守卫。
+   */
+  gcEnterMethodGuard(gcRef: Value, recv: Value, name: string, site: string): GcGuardV {
+    const v0 = this.val(recv, site);
+    if (v0 === null) {
+      if (name === "take") return this.gcEnterGuard(gcRef, "Reserve", site);
+      if (name === "is_none" || name === "is_some" || name === "unwrap" || name === "expect") {
+        return this.gcEnterGuard(gcRef, "Read", site);
+      }
+      throw new TypeConfusion(`jrt：null 上未定义方法 ${name} @${site}`);
+    }
+    if (isGcRef(v0)) {
+      if (name === "weak" || name === "clone" || name === "eq" || name === "hash") {
+        return this.gcEnterGuard(gcRef, "Read", site);
+      }
+      if (v0.obj.isFn) {
+        throw new TypeConfusion(`jrt：gc fn 上没有内建方法 ${name} @${site}`);
+      }
+    }
+    if (isGcWeak(v0)) {
+      if (name === "upgrade" || name === "is_alive" || name === "eq" || name === "clone") {
+        return this.gcEnterGuard(gcRef, "Read", site);
+      }
+      throw new TypeConfusion(`jrt：gc(weak) 上没有内建方法 ${name} @${site}`);
+    }
+    const base = this.deref(v0, site);
+    const node = this.recvNode(base);
+    const sel = node !== null && !(name === "format" && this.errors.has(node.head))
+      ? this.selectDef(this.methods.get(node.head)?.get(name), node)
+      : null;
+    if (sel !== null) {
+      return this.gcEnterGuard(gcRef, sel.m.self === "mut" ? "Reserve" : "Read", site);
+    }
+    if (name === "take") return this.gcEnterGuard(gcRef, "Reserve", site);
+    if (name === "dyn_type_id" || name === "format" || name === "clone" || name === "eq" || name === "hash") {
+      return this.gcEnterGuard(gcRef, "Read", site);
+    }
+    const bh = builtinHostOf(base);
+    if (bh !== null) {
+      const bm = lookupBuiltinMethod(bh, name);
+      if (bm !== undefined) {
+        return this.gcEnterGuard(gcRef, bm.recvMode === "mut" ? "Reserve" : "Read", site);
+      }
+    }
+    if (node !== null) {
+      const bm = lookupBuiltinMethod(node.head, name);
+      if (bm !== undefined) {
+        return this.gcEnterGuard(gcRef, bm.recvMode === "mut" ? "Reserve" : "Read", site);
+      }
+    }
+    throw new TypeConfusion(`jrt：gcEnterMethodGuard 未找到方法 ${node?.head ?? describe(base)}.${name} @${site}`);
+  }
+
+  /** 全写路径 KB 检查点（E-1 永不消除） */
+  gcWriteCheck(v: Value, site: string): void {
+    const d = this.gcRefVal(v, site);
+    gcWriteCheck(this.gcHost, d, site);
+  }
+
+  /** 经 gc 路径的字段/子位置覆写（GC-D5：先过 KB 写检查点，失败同步回滚 rhsTmp，再写入） */
+  gcAssignWrite(gcRef: Value, loc: Loc, rhsTmp: Loc, erased: boolean, site: string): void {
+    const d = this.gcRefVal(gcRef, site);
+    try {
+      gcWriteCheck(this.gcHost, d, site);
+    } catch (err) {
+      this.dropTempCell(rhsTmp, site);
+      throw err;
+    }
+    const rv = this.take(rhsTmp, site);
+    if (erased) this.lwrite(loc, rv, site);
+    else this.lwriteDyn(loc, rv, site);
+  }
+
+  /** 经 gc 路径的 `*g = rhs` 原位整值覆写（GC-D5 / GC-D8：失败同步回滚 rhsTmp） */
+  gcAssignInPlace(gcRef: Value, rhsTmp: Loc, site: string): void {
+    const d = this.gcRefVal(gcRef, site);
+    try {
+      gcWriteCheck(this.gcHost, d, site);
+    } catch (err) {
+      this.dropTempCell(rhsTmp, site);
+      throw err;
+    }
+    const rv = this.take(rhsTmp, site);
+    gcOverwriteInPlace(this.gcHost, d, rv, site);
+  }
+
+  /** 经 gc 路径的下标写 `g[i] = rhs` / `g.items[i] = rhs`（自定义 @operator("[]=") 走 Write 守卫，内建走写检查点 + 回滚） */
+  gcIndexSet(gcRef: Value, containerLoc: Loc, idx: Value, rhsTmp: Loc, unchk: boolean, site: string): void {
+    const d = this.gcRefVal(gcRef, site);
+    const base = this.deref(this.val(containerLoc, site), site);
+    if (
+      base !== null &&
+      typeof base === "object" &&
+      "k" in base &&
+      (base.k === "rec" || base.k === "enum") &&
+      base.t !== "[]"
+    ) {
+      const opSel = this.selectDef(this.operators.get(base.t)?.get("[]=#3"), this.recvNode(base));
+      if (opSel !== null) {
+        let g: GcGuardV;
+        try {
+          g = gcEnterGuard(this.gcHost, d, "Write", site);
+        } catch (err) {
+          this.dropTempCell(rhsTmp, site);
+          throw err;
+        }
+        try {
+          const rv = this.take(rhsTmp, site);
+          this.indexSet(containerLoc, idx, rv, unchk, site);
+        } finally {
+          gcExitGuard(this.gcHost, g, site);
+        }
+        return;
+      }
+    }
+    try {
+      gcWriteCheck(this.gcHost, d, site);
+    } catch (err) {
+      this.dropTempCell(rhsTmp, site);
+      throw err;
+    }
+    const rv = this.take(rhsTmp, site);
+    this.indexSet(containerLoc, idx, rv, unchk, site);
+  }
+
+  /** 经 gc 路径的复合赋值 `g.f op= rhs` / `*g op= rhs`（core/02 §3.1 #7：先算新值，再过 KB 写检查点并失败回滚，再写） */
+  gcCompoundAssign(gcRef: Value, binOp: string, loc: Loc, rhs0: Value, site: string): void {
+    const d = this.gcRefVal(gcRef, site);
+    const cur = this.lread(loc, site);
+    const base = this.deref(cur, site);
+    if (
+      base !== null &&
+      typeof base === "object" &&
+      "k" in base &&
+      (base.k === "rec" || base.k === "enum") &&
+      base.t !== "[]"
+    ) {
+      const opSel = this.selectDef(this.operators.get(base.t)?.get(`${binOp}#2`), this.recvNode(base));
+      if (opSel !== null) {
+        const opDef = opSel.m;
+        if (opDef.self === "own") {
+          gcWriteCheck(this.gcHost, d, site);
+          this.compoundAssign(binOp, loc, false, rhs0, site);
+          return;
+        }
+        const opLead = this.leadOf(opDef, opSel.env, undefined, opSel.node);
+        const rhsArg = this.prepOpArg(opDef.argModes[0], rhs0, site);
+        const rg = gcEnterGuard(this.gcHost, d, "Read", site);
+        let nextVal: Value;
+        try {
+          nextVal = opDef.fn(...opLead, loc, rhsArg);
+        } finally {
+          gcExitGuard(this.gcHost, rg, site);
+        }
+        try {
+          gcWriteCheck(this.gcHost, d, site);
+        } catch (err) {
+          this.dropValue(nextVal, site);
+          throw err;
+        }
+        if (loc.path.length === 0 && loc.cell === d.obj.cell) {
+          gcOverwriteInPlace(this.gcHost, d, nextVal, site);
+        } else {
+          this.lwrite(loc, nextVal, site);
+        }
+        return;
+      }
+    }
+    const nextVal = this.binop(binOp, loc, rhs0, site);
+    try {
+      gcWriteCheck(this.gcHost, d, site);
+    } catch (err) {
+      this.dropValue(nextVal, site);
+      throw err;
+    }
+    if (loc.path.length === 0 && loc.cell === d.obj.cell) {
+      gcOverwriteInPlace(this.gcHost, d, nextVal, site);
+    } else {
+      this.lwrite(loc, nextVal, site);
+    }
+  }
+
+  /** 判断位置当前承载值是否为 UniqueMove（与 bindPayload 共用 storage() 单一真值源） */
+  isUniqueAt(place: Loc, site: string): boolean {
+    return this.storage(this.lread(place, site)) === "unique";
+  }
+
+  /** 带 gc 借用捕获守卫的栈闭包载体（析构逆序释守卫，复制剥离 env 仿 D304） */
+  stackFn(fn: (...args: Value[]) => Value, env: Cell[]): HfnV {
+    return { k: "hfn", fn, env, stackGuard: true };
   }
 
   /** 调用级借用守卫立即释放（正常返回立刻解锁；若中途异常未执行到此处，由 tend 兜底释放，绝不双解） */
@@ -2503,6 +2755,11 @@ export class Runtime {
         return gcRetain(v, site);
       case "gc_weak":
         return { k: "gc_weak", entryIdx: v.entryIdx, gen: v.gen, domain: v.domain };
+      case "gc_guard":
+        return this.assertion(`隐式 gc 守卫不可复制 @${site}`);
+      case "hfn":
+        // 栈闭包带 gc 借用捕获守卫时，复制剥离 env 仅传递纯函数体，守卫留在原槽/调用级临时按 LIFO 释放（仿 D304）
+        return v.stackGuard === true ? v.fn : v;
       case "guard":
         // 设计卡 D304（候选 a）：Arena 守卫派生复制产出非拥有视图/内层值，原守卫绑定在词法出口释放一次 KR 与侧表；
         // 非 Arena 守卫（handle / fence）属 UniqueMove，保持原样使非法复制触发 DOUBLE_DROP
@@ -2655,6 +2912,9 @@ export class Runtime {
         return;
       case "gc":
         gcRelease(this.gcHost, v, site);
+        return;
+      case "gc_guard":
+        gcExitGuard(this.gcHost, v, site);
         return;
       case "gc_weak":
       case "arena_ptr":
@@ -3222,6 +3482,7 @@ export class Runtime {
     if (isLoc(v)) return this.use(v, site);
     // FC-18：绝不把 ArenaGuardV 移出函数（按值复制内层，守卫留在槽内由出口解锁）
     if (isArenaGuard(v)) return this.copy(this.deref(v, site));
+    if (v !== null && typeof v === "object" && "k" in v && v.k === "hfn" && v.stackGuard === true) return v.fn;
     if (c.owned && this.storage(v) !== "trivial") return this.move(c, site);
     return this.copy(v, site);
   }
@@ -5724,7 +5985,10 @@ export class Runtime {
       case "slotbuf":
       case "guard":
       case "arena":
+      case "gc_guard":
         return "unique";
+      case "hfn":
+        return v.stackGuard === true ? "unique" : "trivial";
       case "handle":
         return v.own ? "unique" : "trivial";
       case "rec": {
@@ -5745,7 +6009,6 @@ export class Runtime {
       case "int":
       case "char":
       case "res":
-      case "hfn":
       case "tdict":
         return "trivial";
       default:
@@ -6087,6 +6350,10 @@ export function isGcRef(v: Value): v is GcRefV {
 
 export function isGcWeak(v: Value): v is GcWeakV {
   return v !== null && typeof v === "object" && "k" in v && v.k === "gc_weak";
+}
+
+export function isGcGuard(v: Value): v is GcGuardV {
+  return v !== null && typeof v === "object" && "k" in v && v.k === "gc_guard";
 }
 
 /** 可作文本的值：String / literal / str 视图 */

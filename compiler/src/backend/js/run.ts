@@ -192,8 +192,18 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     if (e instanceof Unrunnable || (e instanceof Error && e.constructor.name === "Unrunnable")) return { name, kind: "unrunnable", detail: e.message };
     throw e;
   }
-  // TEMP(T17): 正常出口结束当前托管堆域；若仍有残余存活 gc 对象（多为强引用环，后备追踪随 S2.7 落地），显式归 fail（不归 leak）
-  const { residual } = rt.endGcDomain();
+  // next/03 §12 第 1 步（S2.5 域结束断言）+ TEMP(T17)：正常出口先检残留守卫与访问侧表，再检残余存活 gc 对象
+  const { residual, leakedGuards, residualAccessCount } = rt.endGcDomain();
+  if (leakedGuards.length > 0 || residualAccessCount > 0) {
+    const desc = leakedGuards
+      .map((g) => `#${g.id}(${g.mode}@${g.site} -> ${g.obj.typeName}#${g.obj.id})`)
+      .join(", ");
+    return {
+      name,
+      kind: "fail",
+      detail: `域结束时存在 ${leakedGuards.length} 个未释放 gc 隐式守卫（访问侧表残留 ${residualAccessCount} 项）：${desc}`,
+    };
+  }
   if (residual.length > 0) {
     const ids = residual.map((o) => `#${o.id}:${o.typeName}(rc=${o.rc})`).join(", ");
     return {

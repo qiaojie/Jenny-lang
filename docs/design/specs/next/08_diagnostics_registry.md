@@ -230,7 +230,7 @@
 | `HANDLE_DESTROY_WITH_LIVE_GUARD` | 轻微 | vnext | next/05 §2.2.1 | 域销毁时句柄表项借用计数非零：跳过该表项、不释放句柄表、记录诊断事件（2026-10-26 故障分级：由 D-3 的 abort 改为轻微级，根因见 next/05 附录 A 风险项 RISK-1）；**P-20 增加触发条件**：主柄析构（出作用域、`drop`、覆写、容器移除）时借用计数非零，表项 `gen++` 后进入 `Deferred`，对象延迟到最后一个 guard 归还时析构（next/05 §3.2；严格模式按可恢复级，core/04 §7） |
 | `ARENA_STALE_ACCESS` | 可恢复 | vnext | next/04 §4.1 | `@safe("…")` 放行的 Arena 直接访问在运行期校验 `x.idx != u32::MAX && entry.owner_domain == current_domain && entry.gen == x.gen` 失败时触发（携带逻辑点位、`(idx, gen)` 与所处 `@safe` 申明位置/理由；MVP 无隔离单元按 `core/04 §7.4` 终止进程；默认轨 `get()`/`get_mut()`/`set()` 失效仍返回 `ArenaError.Invalid`）（2026-10-26 曾退役；`P-35` Q4，2026-11-24 拍板恢复，`S2.3-1d` 落地） |
 | `ARENA_BORROW_VIOLATION` | — | 退役 | next/04 §2、§4.2 | 2026-10-26 abort 盘点 P1：派生借用存活时销毁域改为延迟释放块 |
-| `BORROW_COUNT_OVERFLOW` | 可恢复 | vnext | next/04 §4.2、next/05 §3.1 | 运行期借用读者计数已达上限再递增（arena 为 `u32::MAX`，handle / 普通对象通道为 `u32::MAX - 1`；2026-10-26 裁定 D-5） |
+| `BORROW_COUNT_OVERFLOW` | 可恢复 | vnext | next/04 §4.2、next/05 §3.1、next/03 §8.6 | 运行期借用读者计数已达上限再递增（arena 为 `u32::MAX`，handle / 普通对象通道为 `u32::MAX - 1`，`gc` 访问侧表同普通对象通道；2026-10-26 裁定 D-5，2026-11-28 `S2.5` 补齐 `gc` 措辞） |
 | `STACK_ALLOC_FAILED` | — | 退役 | next/07 §2 第 4 条 | 2026-10-26 abort 盘点 P5：拆为 `OUT_OF_MEMORY`（内存耗尽）与实参长度故障（后者已于 2026-11-26 `G-37` 并入 `BAD_LENGTH` 退役） |
 | `INTEGER_OVERFLOW` | 可恢复 | 现行 | core/01 §1.3 | 整数 `+ - *` / 一元 `-` 溢出、`MIN / -1`、`MIN % -1`、移位量为负或不小于位宽；开发与发布构建一致（2026-10-26） |
 | `DIVIDE_BY_ZERO` | 可恢复 | 现行 | core/01 §1.3 | 整数 `/` `%` 除数为 0（2026-10-26） |

@@ -16,7 +16,7 @@ import { coreOf } from "../../src/core/lower.ts";
 import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
 import { canonicalTypeParts, evalLayout, UnresolvedConstArgError } from "../../src/sema/type_id.ts";
 import { checkerVerdict, isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
-import { Runtime, type Value } from "../../runtime/jrt.ts";
+import { Runtime, type RuntimeOptions, type Value } from "../../runtime/jrt.ts";
 
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -5060,7 +5060,7 @@ fn main() -> i64 {
 
 // ---- S2.4-3 T15 退役回归与 GC 托管堆端到端测试 --------------------------------------
 
-function compileChecked(src: string, file: string): Loaded {
+function compileChecked(src: string, file: string, opts: RuntimeOptions = {}): Loaded {
   const verdict = checkerVerdict({
     id: file,
     corpus: "spec_corpus",
@@ -5072,9 +5072,16 @@ function compileChecked(src: string, file: string): Loaded {
     "accepted",
     `${file} 须被静态检查器零诊断接受，实得 ${verdict.verdict} [${verdict.codes.join(", ")}]`,
   );
-  const ld = load(verdict.asts.map((ast) => ({ file: ast.span.file, ast })));
+  const ld = load(verdict.asts.map((ast) => ({ file: ast.span.file, ast })), 1_000_000, null, opts);
   assert.deepEqual(ld.unsupported, [], `${file} 不应含 unsupported：${ld.unsupported.join("; ")}`);
   return ld;
+}
+
+/** 断言函数运行触发指定可恢复/致命故障名 */
+function assertFault(ld: Loaded, name: string, fault: string): void {
+  const o = run(ld, name);
+  assert.equal(o.kind, "fault", `${name} 期望 fault(${fault})，实得 ${o.kind}: ${o.detail}`);
+  assert.equal(o.fault, fault, `${name} 故障名不符：期望 ${fault}，实得 ${o.fault} (${o.detail})`);
 }
 
 /** 在 runOne 托管域内运行零参函数，断言 pass 并返回其整数结果 */
@@ -5293,8 +5300,8 @@ fn test_gc_for_desugar() -> i64 {
   assert.equal(runInt(ld, "test_gc_for_desugar"), 380n);
 });
 
-test("S2.4-3 过渡窗口锁死探针：TEMP(T16) 双用例（核对补充 #6/#7）与 TEMP(T17) 强环域结束 fail（核对补充 #4）", () => {
-  // 1) Window 1a (TEMP(T16), 核对补充 #7)：两份 gc Holder 别名，经 h1.child 借用，回调里 h2.child = null 清除，随后读 self.v 必报 UAF
+test("S2.5 退役 T16 双探针（转为 RUNTIME_BORROW_VIOLATION）与 TEMP(T17) 强环域结束 fail", () => {
+  // 1) Window 1a（原 T16，S2.5 退役）：两份 gc Holder 别名，经 h1.child 模式借用，回调里 h2.child = null 触发 KB 写检查点报 RUNTIME_BORROW_VIOLATION
   const ldW1a = compileChecked(`
 struct Child { v: i64 }
 struct Holder { child: heap? Child }
@@ -5316,11 +5323,9 @@ fn probe_t16_alias_clear() -> i64 {
   return 0
 }
 `, "t16_window1a_alias_clear.jn");
-  const oW1a = run(ldW1a, "probe_t16_alias_clear");
-  assert.equal(oW1a.kind, "violation", `T16 窗口 1a 清除借用目标后再读须报 violation(UAF)，实得 ${oW1a.kind}: ${oW1a.detail}`);
-  assert.match(oW1a.detail, /UAF/);
+  assertFault(ldW1a, "probe_t16_alias_clear", "RUNTIME_BORROW_VIOLATION");
 
-  // 2) Window 1b (TEMP(T16), 核对补充 #6)：gc 路径 for 遍历 UniqueMove 元素（含 heap 字段），循环体内别名清空容器后再读元素必报 UAF / STALE_REF
+  // 2) Window 1b（原 T16，S2.5 退役）：gc 路径 for 遍历 UniqueMove 元素（含 heap 字段），每轮登记 KB(Read)，别名 b2.items.clear() 报 RUNTIME_BORROW_VIOLATION
   const ldW1b = compileChecked(`
 struct Item { v: i64, p: heap i64 }
 struct Bag { items: Vec<Item> }
@@ -5336,9 +5341,7 @@ fn probe_t16_for_unique_clear() -> i64 {
   return 0
 }
 `, "t16_window1b_for_unique_clear.jn");
-  const oW1b = run(ldW1b, "probe_t16_for_unique_clear");
-  assert.equal(oW1b.kind, "violation", `T16 窗口 1b UniqueMove for 别名清空后再读须报 violation(UAF/STALE_REF)，实得 ${oW1b.kind}: ${oW1b.detail}`);
-  assert.match(oW1b.detail, /UAF|STALE_REF/);
+  assertFault(ldW1b, "probe_t16_for_unique_clear", "RUNTIME_BORROW_VIOLATION");
 
   // 3) Window 2 (TEMP(T17), 核对补充 #4)：2 节点强环正常返回时，域结束显式归 fail（不归 leak），提示残余与 S2.7
   const ldW2 = compileChecked(`
@@ -5369,6 +5372,841 @@ fn main() -> i64 {
 }
 `, "own_arg_shared_string.jn");
   assert.equal(runInt(ld, "main"), 10n);
+});
+
+// ============================================================================
+// S2.5：gc 隐式守卫 KA / KB 端到端源码层正反例矩阵（7 类借用、5 类写检查点、求值时序、两跳 KA、OptChain、溢出、域结束）
+// ============================================================================
+
+test("S2.5 借用 1/2/3 类：方法接收者（含 gc dyn）、默认只读实参（含标量）、mut 实参（含整对象多字段）正反例", () => {
+  const ld = compileChecked(`
+import std.mem
+
+trait Show {
+  fn show_with(self, cb: fn() -> void) -> i64
+}
+struct Inner { v: i64 }
+impl Inner {
+  fn read_with(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.v
+  }
+}
+struct Box2 {
+  x: i64
+  a: i64
+  b: i64
+  inner: Inner
+}
+impl Show for Box2 {
+  fn show_with(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.x
+  }
+}
+impl Box2 {
+  fn read_m(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.x
+  }
+  fn mut_m(mut self, cb: fn() -> void) -> i64 {
+    self.x += 1
+    cb()
+    return self.x
+  }
+  fn set_val(mut self, v: i64) -> i64 {
+    self.x = v
+    return self.x
+  }
+}
+
+fn read_box(b: Box2, cb: fn() -> void) -> i64 {
+  cb()
+  return b.x
+}
+fn read_inner(i: Inner, cb: fn() -> void) -> i64 {
+  cb()
+  return i.v
+}
+fn mut_box(mut b: Box2, cb: fn() -> void) -> i64 {
+  b.x += 10
+  cb()
+  return b.x
+}
+fn take_mut_and_ro(mut a: i64, b: i64) -> i64 {
+  a += b
+  return a
+}
+fn noop() -> void {}
+
+fn pos_all() -> i64 {
+  val g: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val r1: i64 = g.read_m(noop)
+  val r2: i64 = g.mut_m(noop)
+  val r3: i64 = g.inner.read_with(noop)
+  val d: gc dyn Show = g
+  val r4: i64 = d.show_with(noop)
+  val r5: i64 = read_box(*g, noop)
+  val r6: i64 = read_inner(g.inner, noop)
+  val r7: i64 = mut_box(mut *g, noop)
+  // 守卫全部释放后可以正常覆写
+  g.x = 100
+  return r1 + r2 + r3 + r4 + r5 + r6 + r7 + g.x
+}
+
+fn neg_method_read_alias_write() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  val cb = fn[copy g2]() -> void { g2.x = 99 }
+  return g1.read_m(cb)
+}
+
+fn neg_method_mut_alias_read() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  val cb = fn[copy g2]() -> void { g2.read_m(noop) }
+  return g1.mut_m(cb)
+}
+
+fn neg_dyn_method_alias_write() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  val d: gc dyn Show = g1
+  val cb = fn[copy g2]() -> void { g2.x = 99 }
+  return d.show_with(cb)
+}
+
+fn neg_ro_arg_alias_write() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  val cb = fn[copy g2]() -> void { g2.x = 99 }
+  return read_box(*g1, cb)
+}
+
+fn neg_ro_scalar_arg_conflict() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  return g1.set_val(g2.x)
+}
+
+fn neg_mut_arg_alias_write() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  val cb = fn[copy g2]() -> void { g2.x = 99 }
+  return mut_box(mut *g1, cb)
+}
+
+fn neg_whole_obj_mem_swap_fields() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  mem.swap(mut g1.a, mut g2.b)
+  return g1.a + g1.b
+}
+
+fn neg_whole_obj_mut_and_ro_fields() -> i64 {
+  val g1: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val g2: gc Box2 = g1
+  return take_mut_and_ro(mut g1.a, g2.b)
+}
+`, "s25_borrow_classes_123.jn");
+  // r1=5, r2=6, r3=7, r4=6, r5=6, r6=7, r7=16, g.x=100 => 153
+  assert.equal(runInt(ld, "pos_all"), 153n);
+  assertFault(ld, "neg_method_read_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_method_mut_alias_read", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_dyn_method_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_ro_arg_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_ro_scalar_arg_conflict", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_mut_arg_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_whole_obj_mem_swap_fields", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_whole_obj_mut_and_ro_fields", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 借用 4 类：模式借用绑定（match / 臂守卫 / if is && / guard is / while is / val 解构）正反例", () => {
+  const ld = compileChecked(`
+struct Payload { v: i64, p: heap i64 }
+enum Boxed {
+  Full(Payload)
+  Copy(i64)
+  Empty
+}
+struct Holder {
+  item: Boxed
+  opt: heap? Payload
+  pair: (Payload, i64)
+}
+
+fn pos_patterns() -> i64 {
+  val h1: gc Holder = new gc Holder {
+    item: Boxed.Full(Payload { v: 10, p: new heap i64 { 1 } }),
+    opt: new heap Payload { v: 20, p: new heap i64 { 2 } },
+    pair: (Payload { v: 30, p: new heap i64 { 3 } }, 4)
+  }
+  val h2: gc Holder = h1
+  var acc: i64 = 0
+
+  // 1) match 臂守卫为假后必须先释守卫，下一臂写 h2 不冲突
+  acc += match h1.item {
+    Boxed.Full(x) if x.v > 100 -> x.v
+    _ -> {
+      h2.item = Boxed.Copy(7)
+      1
+    }
+  }
+  // 2) Copy 变体是复制绑定，不登记 KB，分支内写 h2 允许
+  acc += match h1.item {
+    Boxed.Copy(n) -> {
+      h2.item = Boxed.Empty
+      n
+    }
+    _ -> 0
+  }
+  // 3) if is && 右侧为假，必须先释左侧守卫再进 else 写 h2.opt = null
+  if h1.opt is some(c) && c.v > 100 {
+    acc += c.v
+  } else {
+    h2.opt = null
+    acc += 2
+  }
+  // 4) val 解构借用绑定
+  if true {
+    val (p, k) = h1.pair
+    acc += p.v + k
+  }
+  h2.pair = (Payload { v: 40, p: new heap i64 { 4 } }, 5)
+  // 5) guard is 绑定在块尾释放
+  if true {
+    guard h1.pair is (p2, _) else { return -1 }
+    acc += p2.v
+  }
+  h2.item = Boxed.Copy(9)
+  return acc
+}
+
+fn neg_match_arm_guard_alias_write() -> i64 {
+  val h1: gc Holder = new gc Holder {
+    item: Boxed.Full(Payload { v: 10, p: new heap i64 { 1 } }),
+    opt: null,
+    pair: (Payload { v: 1, p: new heap i64 { 1 } }, 0)
+  }
+  val h2: gc Holder = h1
+  val check_and_mutate = fn[copy h2](x: Payload) -> bool {
+    h2.item = Boxed.Empty
+    return x.v > 0
+  }
+  return match h1.item {
+    Boxed.Full(x) if check_and_mutate(x) -> x.v
+    _ -> 0
+  }
+}
+
+fn neg_if_is_and_rhs_alias_write() -> i64 {
+  val h1: gc Holder = new gc Holder {
+    item: Boxed.Empty,
+    opt: new heap Payload { v: 20, p: new heap i64 { 2 } },
+    pair: (Payload { v: 1, p: new heap i64 { 1 } }, 0)
+  }
+  val h2: gc Holder = h1
+  val check_and_mutate = fn[copy h2](c: Payload) -> bool {
+    h2.opt = null
+    return c.v > 0
+  }
+  if h1.opt is some(c) && check_and_mutate(*c) {
+    return c.v
+  }
+  return 0
+}
+
+fn neg_val_destructure_alias_write() -> i64 {
+  val h1: gc Holder = new gc Holder {
+    item: Boxed.Empty,
+    opt: null,
+    pair: (Payload { v: 30, p: new heap i64 { 3 } }, 4)
+  }
+  val h2: gc Holder = h1
+  val (p, _) = h1.pair
+  h2.pair = (Payload { v: 0, p: new heap i64 { 0 } }, 0)
+  return p.v
+}
+`, "s25_borrow_class4_patterns.jn");
+  // acc: 1 + 7 + 2 + 34 + 40 = 84
+  assert.equal(runInt(ld, "pos_patterns"), 84n);
+  assertFault(ld, "neg_match_arm_guard_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_if_is_and_rhs_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_val_destructure_alias_write", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 借用 5 类：可空窄化守卫（if != null / == null else / guard / while / && / 栈局部边界 / 整对象同字段冲突）", () => {
+  const ld = compileChecked(`
+struct Node {
+  opt: i64?
+  n: i64
+}
+
+fn pos_narrow() -> i64 {
+  val g: gc Node = new gc Node { opt: 10, n: 1 }
+  val g2: gc Node = g
+  var acc: i64 = 0
+
+  if g.opt != null {
+    acc += g.opt
+  }
+  // 退出后可写
+  g2.n = 2
+
+  if g.opt == null {
+    acc += 0
+  } else {
+    acc += g.opt ?? 0
+  }
+  g2.n = 3
+
+  // && 左侧窄化、右侧为假 → 须先释放左侧守卫再进 else 写 g2.n
+  if g.opt != null && g.n > 100 {
+    acc += g.opt
+  } else {
+    g2.n = 4
+    acc += 5
+  }
+
+  // guard 窄化在块结束释放
+  if true {
+    guard g.opt != null else { return -1 }
+    acc += g.opt
+  }
+  g2.opt = null
+
+  // 栈局部 p: gc? Node 窄化不挂守卫，分支内写 p.n = 7 放行
+  val p: gc? Node = g
+  if p != null {
+    p.n = 7
+    acc += p.n
+  }
+  return acc
+}
+
+fn neg_narrow_alias_null() -> i64 {
+  val g1: gc Node = new gc Node { opt: 10, n: 1 }
+  val g2: gc Node = g1
+  if g1.opt != null {
+    g2.opt = null
+    return g1.opt
+  }
+  return 0
+}
+
+fn neg_narrow_same_obj_other_field() -> i64 {
+  val g: gc Node = new gc Node { opt: 10, n: 1 }
+  if g.opt != null {
+    g.n = 1
+    return g.opt
+  }
+  return 0
+}
+
+fn neg_guard_narrow_alias_write() -> i64 {
+  val g1: gc Node = new gc Node { opt: 10, n: 1 }
+  val g2: gc Node = g1
+  guard g1.opt != null else { return 0 }
+  g2.opt = null
+  return g1.opt
+}
+
+fn neg_while_narrow_alias_write() -> i64 {
+  val g1: gc Node = new gc Node { opt: 10, n: 1 }
+  val g2: gc Node = g1
+  while g1.opt != null {
+    g2.opt = null
+    break
+  }
+  return 0
+}
+`, "s25_borrow_class5_narrow.jn");
+  // acc: 10 + 10 + 5 + 10 + 7 = 42
+  assert.equal(runInt(ld, "pos_narrow"), 42n);
+  assertFault(ld, "neg_narrow_alias_null", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_narrow_same_obj_other_field", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_guard_narrow_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_while_narrow_alias_write", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 借用 6/7 类：栈闭包借用捕获（Read / mut Write）与 §8.4 for UniqueMove（含 .iterate/.enumerate/break/continue）", () => {
+  const ld = compileChecked(`
+struct Item { v: i64, p: heap i64 }
+struct Bag {
+  x: i64
+  items: Vec<Item>
+}
+
+fn apply(cb: fn() -> i64) -> i64 {
+  return cb()
+}
+
+fn pos_closure_and_for() -> i64 {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 10, p: new heap i64 { 1 } })
+  xs.push(Item { v: 20, p: new heap i64 { 2 } })
+  xs.push(Item { v: 30, p: new heap i64 { 3 } })
+  val b1: gc Bag = new gc Bag { x: 5, items: own xs }
+  val b2: gc Bag = b1
+  var acc: i64 = 0
+
+  // 1) 栈闭包借用捕获作为直接实参（调用返回即释）
+  acc += apply(fn[rx = b1.x]() -> i64 { return rx })
+  b2.x = 6
+  acc += apply(fn[mut mx = b1.x]() -> i64 {
+    mx += 4
+    return mx
+  })
+  b2.x = 12
+
+  // 2) 栈闭包绑定于块内 val，出块释放后可写
+  if true {
+    val cb = fn[rx = b1.x]() -> i64 { return rx }
+    acc += cb()
+  }
+  b2.x = 13
+
+  // 3) for UniqueMove 正常遍历 + continue + break 均释放守卫
+  for it in b1.items {
+    if it.v == 20 { continue }
+    acc += it.v
+    if it.v == 30 { break }
+  }
+  b2.items.push(Item { v: 40, p: new heap i64 { 4 } })
+
+  for i, it in b1.items.enumerate() {
+    if i == 0 { acc += it.v }
+  }
+  b2.items.clear()
+  return acc
+}
+
+fn neg_closure_ro_cap_alias_write() -> i64 {
+  val b1: gc Bag = new gc Bag { x: 5, items: Vec.new() }
+  val b2: gc Bag = b1
+  val cb = fn[rx = b1.x]() -> i64 { return rx }
+  b2.x = 99
+  return cb()
+}
+
+fn neg_closure_mut_cap_alias_write() -> i64 {
+  val b1: gc Bag = new gc Bag { x: 5, items: Vec.new() }
+  val b2: gc Bag = b1
+  val cb = fn[mut mx = b1.x]() -> i64 { mx += 1; return mx }
+  b2.x = 99
+  return cb()
+}
+
+fn neg_for_unique_enumerate_alias_write() -> i64 {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 11, p: new heap i64 { 1 } })
+  val b1: gc Bag = new gc Bag { x: 0, items: own xs }
+  val b2: gc Bag = b1
+  for _, it in b1.items.enumerate() {
+    b2.x = 7
+    return it.v
+  }
+  return 0
+}
+`, "s25_borrow_classes_67.jn");
+  // acc: 5 + 10 + 12 + (10 + 30) + 10 = 77
+  assert.equal(runInt(ld, "pos_closure_and_for"), 77n);
+  assertFault(ld, "neg_closure_ro_cap_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_closure_mut_cap_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_for_unique_enumerate_alias_write", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 写检查点封闭集（字段 / 内联数组容器 / *g = rhs 与 *g += 1 / take() / GC-D5 回滚 / 自身写入不冲突）", () => {
+  const ld = compileChecked(`
+import std.mem
+
+struct Child { v: i64 }
+struct Boxed {
+  x: i64
+  arr: [2]i64
+  items: Vec<i64>
+  slot: heap? Child
+  child: gc? Child
+}
+impl Boxed {
+  fn read_with(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.x
+  }
+  fn mut_self_write(mut self) -> i64 {
+    self.x = 50
+    self.arr[0] = 5
+    return self.x + self.arr[0]
+  }
+}
+
+fn pos_writes() -> i64 {
+  var vs: Vec<i64> = Vec.new()
+  vs.push(1)
+  val g: gc Boxed = new gc Boxed {
+    x: 10,
+    arr: [2]i64 { 1, 2 },
+    items: own vs,
+    slot: new heap Child { v: 7 },
+    child: new gc Child { v: 8 }
+  }
+  g.x = 11
+  g.arr[0] = 20
+  g.items[0] = 30
+  g.x += 1
+  val taken1: heap? Child = g.slot.take()
+  g.slot = new heap Child { v: 9 }
+  val taken2: heap? Child = mem.take(mut g.slot)
+  val self_res: i64 = g.mut_self_write()
+  val n: gc i64 = new gc i64 { 4 }
+  *n = 10
+  *n += 5
+  var acc: i64 = self_res + *n + g.items[0]
+  if taken1 is some(c1) { acc += c1.v }
+  if taken2 is some(c2) { acc += c2.v }
+  return acc
+}
+
+fn neg_deref_overwrite() -> i64 {
+  val g1: gc i64 = new gc i64 { 10 }
+  val g2: gc i64 = g1
+  val cb = fn[copy g2]() -> void { *g2 = 20 }
+  val read_i = fn(x: i64, f: fn() -> void) -> i64 { f(); return x }
+  return read_i(*g1, cb)
+}
+
+fn neg_deref_compound_assign() -> i64 {
+  val g1: gc i64 = new gc i64 { 10 }
+  val g2: gc i64 = g1
+  val cb = fn[copy g2]() -> void { *g2 += 1 }
+  val read_i = fn(x: i64, f: fn() -> void) -> i64 { f(); return x }
+  return read_i(*g1, cb)
+}
+
+fn neg_index_write() -> i64 {
+  var vs: Vec<i64> = Vec.new()
+  vs.push(1)
+  val g1: gc Boxed = new gc Boxed { x: 1, arr: [2]i64 { 1, 2 }, items: own vs, slot: null, child: null }
+  val g2: gc Boxed = g1
+  val cb = fn[copy g2]() -> void { g2.items[0] = 9 }
+  return g1.read_with(cb)
+}
+
+fn neg_nullable_take() -> i64 {
+  val g1: gc Boxed = new gc Boxed { x: 1, arr: [2]i64 { 1, 2 }, items: Vec.new(), slot: new heap Child { v: 7 }, child: null }
+  val g2: gc Boxed = g1
+  val cb = fn[copy g2]() -> void { val _: heap? Child = g2.slot.take() }
+  return g1.read_with(cb)
+}
+
+fn neg_mem_take() -> i64 {
+  val g1: gc Boxed = new gc Boxed { x: 1, arr: [2]i64 { 1, 2 }, items: Vec.new(), slot: new heap Child { v: 7 }, child: null }
+  val g2: gc Boxed = g1
+  val cb = fn[copy g2]() -> void { val _: heap? Child = mem.take(mut g2.slot) }
+  return g1.read_with(cb)
+}
+
+fn neg_strong_field_write_rollback() -> i64 {
+  val g1: gc Boxed = new gc Boxed { x: 1, arr: [2]i64 { 1, 2 }, items: Vec.new(), slot: null, child: null }
+  val g2: gc Boxed = g1
+  val c: gc Child = new gc Child { v: 99 }
+  val cb = fn[copy g2, copy c]() -> void { g2.child = c }
+  return g1.read_with(cb)
+}
+`, "s25_write_checkpoints.jn");
+  // self_res=55, *n=15, items[0]=30, c1=7, c2=9 => 116
+  assert.equal(runInt(ld, "pos_writes"), 116n);
+  assertFault(ld, "neg_deref_overwrite", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_deref_compound_assign", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_index_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_nullable_take", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_mem_take", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_strong_field_write_rollback", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 求值时序、mut 预订（Reserve → Write）、两跳 KA 保活（T13 源码版）与上游断边保活", () => {
+  const ld = compileChecked(`
+struct Child {
+  v: i64
+  items: Vec<i64>
+}
+impl Child {
+  fn read_after(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.v
+  }
+  fn take_arg(self, x: i64) -> i64 {
+    return self.v + x
+  }
+}
+struct Owner {
+  child: gc? Child
+}
+struct Owner2 {
+  child: gc Child
+}
+struct Bag {
+  items: Vec<i64>
+}
+
+fn clear_bag(mut b: Bag) -> i64 {
+  b.items.clear()
+  return 7
+}
+
+fn bar_mut(mut b: Bag) -> i64 {
+  b.items.push(1)
+  return 1
+}
+
+fn take_two_ro_i64(a: Bag, b: i64) -> i64 {
+  return a.items.len().as<i64>() + b
+}
+
+fn take_mut_and_ro_bag(mut a: Bag, b: Bag) -> i64 {
+  a.items.push(b.items.len().as<i64>())
+  return a.items.len().as<i64>()
+}
+
+fn extend_items(mut dst: Vec<i64>, src: Vec<i64>) -> i64 {
+  dst.push(src.len().as<i64>())
+  return dst.len().as<i64>()
+}
+
+// 正例 1：g.items.push(g.items.len()) — 外层 Reserve 放行内层只读 len()，退出后升级 Write 成功
+fn pos_reserve_push_len() -> i64 {
+  var vs: Vec<i64> = Vec.new()
+  vs.push(10)
+  vs.push(20)
+  val g: gc Bag = new gc Bag { items: own vs }
+  g.items.push(g.items.len().as<i64>())
+  return g.items[2]
+}
+
+// 正例 2：两跳 KA 保活（T13 源码版）— owner.child.read_after(kill) 内将 owner.child 替换/置空，退出后 child 立即析构 1 次
+fn pos_two_hop_ka_t13() -> i64 {
+  val c2: gc Child = new gc Child { v: 42, items: Vec.new() }
+  val wc: gc(weak) Child = c2.weak()
+  val o3: gc Owner2 = new gc Owner2 { child: c2 }
+  drop c2
+  val o4: gc Owner2 = o3
+  val kill2 = fn[copy o4]() -> void { o4.child = new gc Child { v: 1, items: Vec.new() } }
+  val got: i64 = o3.child.read_after(kill2)
+  // kill2 替换了 o4.child，但旧 c2 凭 KA 存活到 read_after 退出后立即析构，wc 此时必须已失效
+  if got != 42 || wc.is_alive() { return -1 }
+  return got + 1
+}
+
+// 正例 3：后面实参断开上游边保活（owner.child.take_arg(kill) 与 owner.child.items.push(kill(mut *owner_alias))）
+fn pos_later_arg_severs_upstream() -> i64 {
+  // 1) 两跳只读接收者 + 后面实参断边
+  val c1: gc Child = new gc Child { v: 30, items: Vec.new() }
+  val w1: gc(weak) Child = c1.weak()
+  val oa: gc Owner2 = new gc Owner2 { child: c1 }
+  drop c1
+  val ob: gc Owner2 = oa
+  val kill_a = fn[copy ob]() -> i64 {
+    ob.child = new gc Child { v: 0, items: Vec.new() }
+    return 5
+  }
+  val r1: i64 = oa.child.take_arg(kill_a())
+  if r1 != 35 || w1.is_alive() { return -1 }
+
+  // 2) mut 接收者预订期 KA 保活：ow2.child.items.push(kill_ow2(mut *ow_alias))
+  val c3: gc Child = new gc Child { v: 2, items: Vec.new() }
+  val w3: gc(weak) Child = c3.weak()
+  val ow2: gc Owner2 = new gc Owner2 { child: c3 }
+  drop c3
+  val ow_alias: gc Owner2 = ow2
+  val kill_ow2 = fn(mut o: Owner2) -> i64 {
+    o.child = new gc Child { v: 0, items: Vec.new() }
+    return 88
+  }
+  ow2.child.items.push(kill_ow2(mut *ow_alias))
+  // c3 凭 Reserve 阶段的 KA 保活到 push 返回，随后立即析构（w3 失效）
+  if w3.is_alive() { return -2 }
+  return r1 + 2
+}
+
+// 反例 1：f(*g1, bar(mut *g2))
+fn neg_ro_then_inner_mut() -> i64 {
+  val g1: gc Bag = new gc Bag { items: Vec.new() }
+  val g2: gc Bag = g1
+  return take_two_ro_i64(*g1, bar_mut(mut *g2))
+}
+
+// 反例 2：g1.items.push(clear(mut *g2)) — 锁定 M8（撤回 mut 预订会漏报）
+fn neg_reserve_then_inner_mut() -> i64 {
+  var vs: Vec<i64> = Vec.new()
+  vs.push(1)
+  val g1: gc Bag = new gc Bag { items: own vs }
+  val g2: gc Bag = g1
+  g1.items.push(clear_bag(mut *g2))
+  return 0
+}
+
+// 反例 3：extend_items(mut g1.items, g2.items) — Reserve 遇同调用后续读实参在入口升级报 RBV
+fn neg_reserve_then_ro_arg() -> i64 {
+  val g1: gc Bag = new gc Bag { items: Vec.new() }
+  val g2: gc Bag = g1
+  return extend_items(mut g1.items, g2.items)
+}
+
+// 反例 4：f(mut *g1, *g2)
+fn neg_mut_and_ro_alias() -> i64 {
+  val g1: gc Bag = new gc Bag { items: Vec.new() }
+  val g2: gc Bag = g1
+  return take_mut_and_ro_bag(mut *g1, *g2)
+}
+`, "s25_timing_and_two_hop.jn");
+  assert.equal(runInt(ld, "pos_reserve_push_len"), 2n);
+  assert.equal(runInt(ld, "pos_two_hop_ka_t13"), 43n);
+  assert.equal(runInt(ld, "pos_later_arg_severs_upstream"), 37n);
+  assertFault(ld, "neg_ro_then_inner_mut", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_reserve_then_inner_mut", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_reserve_then_ro_arg", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_mut_and_ro_alias", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 OptChainExpr 专项（核对补充 #1）：判空读取不挂窄化守卫 + 作借用实参正反例", () => {
+  const ld = compileChecked(`
+struct Inner { f: i64 }
+struct Host {
+  opt: heap? Inner
+  n: i64
+}
+
+fn read_opt_i64(x: i64?, cb: fn() -> void) -> i64 {
+  cb()
+  return x ?? 0
+}
+fn noop() -> void {}
+
+// 1) 正例：if g.opt?.f != null { g.n = 2 } 只是普通判空读取，不形成窄化区间、不挂守卫
+fn pos_optchain_cmp_no_guard() -> i64 {
+  val g: gc Host = new gc Host { opt: new heap Inner { f: 15 }, n: 1 }
+  if g.opt?.f != null {
+    g.n = 2
+  }
+  return g.n
+}
+
+// 2) 正例：foo(g.opt?.f) 与 foo(p?.f) 无别名冲突（含 p == null 短路）
+fn pos_optchain_args() -> i64 {
+  val g: gc Host = new gc Host { opt: new heap Inner { f: 15 }, n: 1 }
+  val p: gc? Inner = new gc Inner { f: 25 }
+  val q: gc? Inner = null
+  val a: i64 = read_opt_i64(g.opt?.f, noop)
+  val b: i64 = read_opt_i64(p?.f, noop)
+  val c: i64 = read_opt_i64(q?.f, noop)
+  return a + b + c
+}
+
+// 3) 反例：foo(g.opt?.f, killer) 期间别名写 g2.opt = null 报 RUNTIME_BORROW_VIOLATION
+fn neg_optchain_field_arg_alias_write() -> i64 {
+  val g1: gc Host = new gc Host { opt: new heap Inner { f: 15 }, n: 1 }
+  val g2: gc Host = g1
+  val kill = fn[copy g2]() -> void { g2.opt = null }
+  return read_opt_i64(g1.opt?.f, kill)
+}
+
+// 4) 反例：foo(p?.f, killer) 期间别名写 p2.f = 99 报 RUNTIME_BORROW_VIOLATION
+fn neg_optchain_local_gc_arg_alias_write() -> i64 {
+  val raw: gc Inner = new gc Inner { f: 25 }
+  val p: gc? Inner = raw
+  val kill = fn[copy raw]() -> void { raw.f = 99 }
+  return read_opt_i64(p?.f, kill)
+}
+`, "s25_optchain.jn");
+  assert.equal(runInt(ld, "pos_optchain_cmp_no_guard"), 2n);
+  assert.equal(runInt(ld, "pos_optchain_args"), 40n);
+  assertFault(ld, "neg_optchain_field_arg_alias_write", "RUNTIME_BORROW_VIOLATION");
+  assertFault(ld, "neg_optchain_local_gc_arg_alias_write", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 BORROW_COUNT_OVERFLOW（gcKbReadMax=2）与非正常出口（return / break / continue / ?）守卫全释放 + 域结束断言", () => {
+  // 1) gcKbReadMax = 2 注入：3 层嵌套只读守卫触发 BORROW_COUNT_OVERFLOW
+  const ldOv = compileChecked(`
+struct Node { v: i64 }
+fn r3(a: Node, b: Node, c: Node) -> i64 {
+  return a.v + b.v + c.v
+}
+fn trigger_kb_overflow() -> i64 {
+  val g: gc Node = new gc Node { v: 1 }
+  return r3(*g, *g, *g)
+}
+`, "s25_kb_overflow.jn", { gcKbReadMax: 2 });
+  assertFault(ldOv, "trigger_kb_overflow", "BORROW_COUNT_OVERFLOW");
+
+  // 2) 非正常出口（return / break / continue / ?）守卫全部按 LIFO 释放，域结束零残留
+  const ldExits = compileChecked(`
+error Boom { Fail }
+struct Item { v: i64, p: heap i64 }
+struct Host {
+  opt: i64?
+  items: Vec<Item>
+}
+
+fn may_fail(flag: bool) -> i64 ! Boom {
+  if flag { raise Boom.Fail }
+  return 1
+}
+
+fn take_and_add(a: Host, x: i64) -> i64 {
+  return a.items.len().as<i64>() + x
+}
+
+fn test_early_return(h: gc Host) -> i64 {
+  if h.opt != null {
+    return h.opt
+  }
+  return 0
+}
+
+fn test_propagate_in_arg(h: gc Host) -> i64 ! Boom {
+  return take_and_add(*h, may_fail(true)?)
+}
+
+fn test_propagate_in_narrow(h: gc Host) -> i64 ! Boom {
+  if h.opt != null {
+    val _: i64 = may_fail(true)?
+    return h.opt
+  }
+  return 0
+}
+
+fn test_all_non_normal_exits() -> i64 {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 1, p: new heap i64 { 1 } })
+  xs.push(Item { v: 2, p: new heap i64 { 2 } })
+  val h: gc Host = new gc Host { opt: 10, items: own xs }
+  var acc: i64 = test_early_return(h)
+  acc += test_propagate_in_arg(h) catch _ { 20 }
+  acc += test_propagate_in_narrow(h) catch _ { 30 }
+  for it in h.items {
+    if it.v == 1 { continue }
+    acc += it.v
+    break
+  }
+  // 全部非正常出口结束后，h 必须无残留守卫（可写）
+  h.opt = null
+  return acc
+}
+`, "s25_non_normal_exits.jn");
+  // acc: 10 + 20 + 30 + 2 = 62
+  assert.equal(runInt(ldExits, "test_all_non_normal_exits"), 62n);
+
+  // 3) 域结束残留守卫断言：runOne 正常出口若 activeGuards 非空必须判 fail 并报告残留守卫
+  const ldLeak = compileChecked(`
+fn ok_noop() -> i64 { return 1 }
+`, "s25_domain_end_guard_leak.jn");
+  const outLeak = runOne(ldLeak, "manual_leaked_guard", () => {
+    const g = ldLeak.rt.gcAlloc("LeakNode", ldLeak.rt.int(1n, "i64"), "leak_test");
+    ldLeak.rt.gcEnterGuard(g, "Read", "leaked_site");
+    return ldLeak.rt.int(1n, "i64");
+  });
+  assert.equal(outLeak.kind, "fail", `域结束有残留守卫须判 fail，实得 ${outLeak.kind}: ${outLeak.detail}`);
+  assert.match(outLeak.detail, /守卫/);
 });
 
 console.log(`\n${passed} passed`);

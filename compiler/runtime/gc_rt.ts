@@ -28,7 +28,7 @@ export const JN_GC_FLAG_MARKED = 0x01;
 export const JN_GC_FLAG_HAS_WEAK = 0x02;
 /** 已进入析构/尸体状态：退出计数与追踪，任何访问报 UAF（next/03 §4.3） */
 export const JN_GC_FLAG_DEAD = 0x04;
-/** KB 访问登记快路径标志位（预留 S2.5） */
+/** KB 访问登记快路径标志位（next/03 §8.6 #5） */
 export const JN_GC_FLAG_ACCESSED = 0x08;
 /** 弱引用内建 null 哨兵下标（u32::MAX，next/03 §5.1） */
 export const JN_GC_WEAK_NULL_IDX = 0xffff_ffff;
@@ -36,6 +36,8 @@ export const JN_GC_WEAK_NULL_IDX = 0xffff_ffff;
 export const JN_GC_RC_DEFAULT_MAX = 0xffff_ffff;
 /** 默认弱表代际上限（u32::MAX，next/03 §5.3） */
 export const JN_GC_GEN_DEFAULT_MAX = 0xffff_ffff;
+/** 默认 KB 读计数上限（u32::MAX - 1，与 next/05 §7 普通对象通道同一载体；用户 2026-11-28 拍板选 A） */
+export const JN_GC_KB_READ_DEFAULT_MAX = 0xffff_fffe;
 
 const FNV64_BASIS = 0xcbf29ce484222325n;
 const FNV64_PRIME = 0x100000001b3n;
@@ -52,6 +54,41 @@ function mixHash64(h: bigint, v: bigint): bigint {
 export interface GcDomainOptions {
   readonly gcRcMax?: number;
   readonly gcGenMax?: number;
+  readonly gcKbReadMax?: number;
+}
+
+/**
+ * 托管堆隐式守卫阶段（对齐 core/02 §2.1 第 2、3 条与 §4.7 借用区间表）：
+ * - "Read"    ：只读借用（求值完成即 KA + KB(Read)）；
+ * - "Reserve" ：mut 预订（位置形成即 KA + KB 按读登记，允许后续实参只读访问，调用入口经 gcUpgradeGuard 升级为独占 "Write"）；
+ * - "Write"   ：独占写借用（可直接进入如闭包 mut 捕获 / 轨迹回放，或由 "Reserve" 升级）。
+ */
+export type GcGuardMode = "Read" | "Reserve" | "Write";
+
+export interface GcAccessEntry {
+  /** 当前活跃读借用与 mut 预订总数（0..kbReadMax）；与 write 互斥 */
+  reads: number;
+  /** 当前是否持有独占写借用 */
+  write: boolean;
+  /** 最近一次活跃登记的源码位置（冲突报告双方位置，next/03 §8.6 #2） */
+  lastSite: string;
+}
+
+/** 托管堆隐式守卫值（永不暴露给用户源码，仅驻留编译器生成的隐藏槽或调用级临时槽） */
+export interface GcGuardV {
+  readonly k: "gc_guard";
+  readonly id: number;
+  readonly obj: GcObj;
+  mode: GcGuardMode;
+  readonly hasKa: boolean;
+  readonly site: string;
+  released: boolean;
+}
+
+export interface GcDomainEndReport {
+  readonly residual: readonly GcObj[];
+  readonly leakedGuards: readonly GcGuardV[];
+  readonly residualAccessCount: number;
 }
 
 export interface GcOverflowSnapshot {
@@ -106,12 +143,18 @@ export interface JnGcWeakTable {
 export interface JnGcHeapDomain {
   readonly id: number;
   readonly rcMax: number;
+  readonly kbReadMax: number;
   readonly weakTable: JnGcWeakTable;
   nextObjId: number;
+  nextGuardId: number;
   readonly liveObjs: Set<GcObj>;
   readonly allObjs: GcObj[];
   readonly destroyQueue: GcObj[];
   readonly pendingFree: GcObj[];
+  /** 稀疏访问侧表（next/03 §8.6 #5、next/05 §7 载体 a）：仅存有活跃借用登记的对象，归零即删并清 ACCESSED 位 */
+  readonly accessTable: Map<GcObj, GcAccessEntry>;
+  /** 本域活跃守卫 LIFO 栈：用于严格 LIFO 断言、轨迹回放 activeGuardCount 与域结束断言 */
+  readonly activeGuards: GcGuardV[];
   destroying: boolean;
   inFinalizer: boolean;
   teardownFaulting: boolean;
@@ -127,6 +170,8 @@ export interface GcDomainSnapshot {
   readonly pendingFreeCount: number;
   readonly weakEntryCount: number;
   readonly retiredWeakCount: number;
+  readonly activeGuardCount: number;
+  readonly accessTableSize: number;
   readonly rcById: Readonly<Record<number, number>>;
   readonly lastOverflow: GcOverflowSnapshot | null;
 }
@@ -148,15 +193,20 @@ export interface GcHost {
 export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeapDomain {
   const rcMax = opts.gcRcMax ?? JN_GC_RC_DEFAULT_MAX;
   const genMax = opts.gcGenMax ?? JN_GC_GEN_DEFAULT_MAX;
+  const kbReadMax = opts.gcKbReadMax ?? JN_GC_KB_READ_DEFAULT_MAX;
   return {
     id,
     rcMax,
+    kbReadMax,
     weakTable: { entries: [], free: [], genMax },
     nextObjId: 1,
+    nextGuardId: 1,
     liveObjs: new Set(),
     allObjs: [],
     destroyQueue: [],
     pendingFree: [],
+    accessTable: new Map(),
+    activeGuards: [],
     destroying: false,
     inFinalizer: false,
     teardownFaulting: false,
@@ -168,6 +218,11 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
 /** 关闭域并清空元数据（所有出口：正常 / fault / violation 均须调用，防跨 test 残留访问静默通过） */
 export function closeGcDomain(domain: JnGcHeapDomain): void {
   if (domain.closed) return;
+  for (const obj of domain.accessTable.keys()) {
+    obj.flags &= ~JN_GC_FLAG_ACCESSED;
+  }
+  domain.accessTable.clear();
+  domain.activeGuards.length = 0;
   domain.pendingFree.length = 0;
   domain.destroyQueue.length = 0;
   for (const e of domain.weakTable.entries) {
@@ -181,17 +236,19 @@ export function closeGcDomain(domain: JnGcHeapDomain): void {
 }
 
 /**
- * 正常域结束（next/03 §12 W2-1；过渡窗口 T17）：
- * 排空 pending_free，检查主帧 LIFO 析构后仍存活的残余 gc 对象并关闭域。
+ * 正常域结束（next/03 §12 第 1 步 + W2-1；过渡窗口 T17）：
+ * 先快照残留守卫与侧表项，再排空 pending_free，检查主帧 LIFO 析构后仍存活的残余 gc 对象并关闭域。
  */
-export function endGcDomain(domain: JnGcHeapDomain): { readonly residual: readonly GcObj[] } {
+export function endGcDomain(domain: JnGcHeapDomain): GcDomainEndReport {
+  const leakedGuards = [...domain.activeGuards];
+  const residualAccessCount = domain.accessTable.size;
   // 第 6 步：排空待归还队列
   domain.pendingFree.length = 0;
   // TEMP(T17): S2.7 落地后备追踪与同步域结束第 2～7 步前，主帧 LIFO 析构后仍存活的 gc 对象（强环）一律按失败报告；随 S2.7 退役
   const residual = [...domain.liveObjs].filter((o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && o.rc > 0);
   // 第 7 步：清空元数据并封闭域
   closeGcDomain(domain);
-  return { residual };
+  return { residual, leakedGuards, residualAccessCount };
 }
 
 export function gcDomainSnapshot(domain: JnGcHeapDomain): GcDomainSnapshot {
@@ -217,6 +274,8 @@ export function gcDomainSnapshot(domain: JnGcHeapDomain): GcDomainSnapshot {
     pendingFreeCount: domain.pendingFree.length,
     weakEntryCount: domain.weakTable.entries.length,
     retiredWeakCount,
+    activeGuardCount: domain.activeGuards.length,
+    accessTableSize: domain.accessTable.size,
     rcById,
     lastOverflow: domain.lastOverflow,
   };
@@ -360,6 +419,172 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
 }
 
 // ---------------------------------------------------------------------------
+// 隐式守卫 KA / KB 与全写路径检查点（next/03 §8.6、core/02 §2.1 #2/#3 / §4.7；GC-D5～GC-D9）
+// ---------------------------------------------------------------------------
+
+/**
+ * 进入托管对象隐式守卫（GC-D6 / GC-D7 / FC-4）：
+ * ① 存活校验；② 先 KA（retain，触顶报 REFCOUNT_OVERFLOW 不动 KB）；③ 再 KB 登记
+ * （Read 与 Reserve 均按读登记，Write 要求独占；冲突报 RUNTIME_BORROW_VIOLATION、读满报 BORROW_COUNT_OVERFLOW，
+ *  两种失败均立即同步回滚 KA）；④ 压入活跃守卫 LIFO 栈。
+ */
+export function gcEnterGuard(host: GcHost, ref: GcRefV, mode: GcGuardMode, site: string): GcGuardV {
+  const obj = gcCheckAlive(ref, site);
+  const domain = obj.domain;
+  // 先 KA（W2-2：v0.2 一律执行 retain，不做 E-2/E-3 静态消除）
+  gcRetain(ref, site);
+  const entry = domain.accessTable.get(obj);
+  if (mode === "Read" || mode === "Reserve") {
+    if (entry !== undefined && entry.write) {
+      obj.rc -= 1;
+      throw new Fault(
+        "RUNTIME_BORROW_VIOLATION",
+        `托管对象 ${obj.typeName}#${obj.id} 已持有独占写借用（${entry.lastSite}），拒绝新${mode === "Reserve" ? " mut 预订" : "读"}守卫`,
+        site,
+      );
+    }
+    const curReads = entry?.reads ?? 0;
+    if (curReads >= domain.kbReadMax) {
+      obj.rc -= 1;
+      throw new Fault(
+        "BORROW_COUNT_OVERFLOW",
+        `托管对象 ${obj.typeName}#${obj.id} 的 KB 读借用数已达上限 ${domain.kbReadMax}`,
+        site,
+      );
+    }
+    if (entry === undefined) {
+      domain.accessTable.set(obj, { reads: 1, write: false, lastSite: site });
+      obj.flags |= JN_GC_FLAG_ACCESSED;
+    } else {
+      entry.reads += 1;
+      entry.lastSite = site;
+    }
+  } else {
+    if (entry !== undefined) {
+      obj.rc -= 1;
+      throw new Fault(
+        "RUNTIME_BORROW_VIOLATION",
+        `托管对象 ${obj.typeName}#${obj.id} 已有活跃借用（${entry.lastSite}，reads=${entry.reads}, write=${entry.write}），拒绝独占写守卫`,
+        site,
+      );
+    }
+    domain.accessTable.set(obj, { reads: 0, write: true, lastSite: site });
+    obj.flags |= JN_GC_FLAG_ACCESSED;
+  }
+  const guard: GcGuardV = {
+    k: "gc_guard",
+    id: domain.nextGuardId++,
+    obj,
+    mode,
+    hasKa: true,
+    site,
+    released: false,
+  };
+  domain.activeGuards.push(guard);
+  void host;
+  return guard;
+}
+
+/**
+ * 调用入口预订升级（core/02 §2.1 #3、§4.7；GC-D7 / FC-4）：
+ * 仅当本对象无写登记且 reads === 1（唯一预订）时原子升级为独占 Write；
+ * 升级冲突时不动 guard.mode / accessTable / obj.rc / activeGuards，直接抛 RUNTIME_BORROW_VIOLATION，
+ * 由外层 try/finally 按 LIFO 正常释放。
+ */
+export function gcUpgradeGuard(host: GcHost, guard: GcGuardV, site: string): void {
+  if (guard.released) {
+    throw new Violation("DOUBLE_DROP", `托管对象 ${guard.obj.typeName}#${guard.obj.id} 的守卫 #${guard.id} 已释放，不可升级`, site);
+  }
+  const domain = guard.obj.domain;
+  if (domain.closed) {
+    throw new Violation("UAF", `托管对象 ${guard.obj.typeName}#${guard.obj.id} 所属堆域已关闭，不可升级守卫`, site);
+  }
+  if (guard.mode !== "Reserve") {
+    host.assertion(`gcUpgradeGuard 期望 Reserve 态守卫，得到 ${guard.mode} @${site}`);
+  }
+  const entry = domain.accessTable.get(guard.obj);
+  if (entry === undefined || entry.reads <= 0) {
+    host.assertion(`gcUpgradeGuard 访问侧表状态不变量破坏：对象 #${guard.obj.id} @${site}`);
+  }
+  if (entry.write || entry.reads !== 1) {
+    throw new Fault(
+      "RUNTIME_BORROW_VIOLATION",
+      `托管对象 ${guard.obj.typeName}#${guard.obj.id} 的 mut 预订升级为独占写时存在其他活跃借用（${entry.lastSite}，reads=${entry.reads}, write=${entry.write}）`,
+      site,
+    );
+  }
+  entry.reads = 0;
+  entry.write = true;
+  entry.lastSite = site;
+  guard.mode = "Write";
+}
+
+/**
+ * 退出隐式守卫（GC-D7 / FC-1 / FC-2）：
+ * 校验未重复释放、域未关闭、严格 LIFO 栈顶；先注销 KB（归零删表项并清 ACCESSED 位），再释放 KA（允许此处归零级联析构）。
+ */
+export function gcExitGuard(host: GcHost, guard: GcGuardV, site: string): void {
+  if (guard.released) {
+    throw new Violation("DOUBLE_DROP", `托管对象 ${guard.obj.typeName}#${guard.obj.id} 的守卫 #${guard.id} 被重复释放`, site);
+  }
+  const domain = guard.obj.domain;
+  if (domain.closed) {
+    throw new Violation("UAF", `托管对象 ${guard.obj.typeName}#${guard.obj.id} 所属堆域已关闭，不可释放守卫`, site);
+  }
+  const top = domain.activeGuards[domain.activeGuards.length - 1];
+  if (top !== guard) {
+    host.assertion(`gcExitGuard 违反严格 LIFO 顺序：栈顶守卫 #${top?.id ?? "none"}，尝试释放 #${guard.id} @${site}`);
+  }
+  domain.activeGuards.pop();
+  guard.released = true;
+
+  // 先注销 KB
+  const entry = domain.accessTable.get(guard.obj);
+  if (entry === undefined) {
+    host.assertion(`gcExitGuard 访问侧表缺失：对象 #${guard.obj.id} @${site}`);
+  }
+  if (guard.mode === "Write") {
+    if (!entry.write || entry.reads !== 0) {
+      host.assertion(`gcExitGuard Write 守卫侧表计数不符：reads=${entry.reads}, write=${entry.write} @${site}`);
+    }
+    domain.accessTable.delete(guard.obj);
+    guard.obj.flags &= ~JN_GC_FLAG_ACCESSED;
+  } else {
+    if (entry.write || entry.reads <= 0) {
+      host.assertion(`gcExitGuard ${guard.mode} 守卫侧表计数不符：reads=${entry.reads}, write=${entry.write} @${site}`);
+    }
+    entry.reads -= 1;
+    if (entry.reads === 0) {
+      domain.accessTable.delete(guard.obj);
+      guard.obj.flags &= ~JN_GC_FLAG_ACCESSED;
+    }
+  }
+
+  // 再释放 KA（KB 与 activeGuards 已干净，此处允许归零触发级联析构）
+  if (guard.hasKa) {
+    gcRelease(host, { k: "gc", obj: guard.obj }, site);
+  }
+}
+
+/**
+ * 全写路径 KB 检查点（E-1 永不消除；GC-D8 / FC-1）：
+ * 快路径检查对象头 JN_GC_FLAG_ACCESSED；置位时慢路径核对侧表并抛 RUNTIME_BORROW_VIOLATION（同时报告冲突双方位置）。
+ */
+export function gcWriteCheck(host: GcHost, ref: GcRefV, site: string): GcObj {
+  const obj = gcCheckAlive(ref, site);
+  if ((obj.flags & JN_GC_FLAG_ACCESSED) === 0) return obj;
+  const entry = obj.domain.accessTable.get(obj);
+  if (entry === undefined) {
+    host.assertion(`gcWriteCheck 标志位与访问侧表不一致：对象 ${obj.typeName}#${obj.id} 置 ACCESSED 但侧表缺失 @${site}`);
+  }
+  throw new Fault(
+    "RUNTIME_BORROW_VIOLATION",
+    `写入托管对象 ${obj.typeName}#${obj.id} 与活跃借用（${entry.lastSite}，reads=${entry.reads}, write=${entry.write}）冲突`,
+    site,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // 访问、位置投影与原位覆写（GC-D5）
 // ---------------------------------------------------------------------------
 
@@ -368,18 +593,17 @@ export function gcDerefVal(ref: GcRefV, site: string): Value {
   return obj.cell.value;
 }
 
-/** 取托管对象载荷位置（用于 *g、g.f、g[i]、g.mut_m()、*g = rhs 原位读写，保持对象身份不变） */
+/** 取托管对象载荷位置（由 gen.ts 锚定 O 后构造 Loc，用于 *g、g.f、g[i]、g.mut_m()、*g = rhs 原位读写） */
 export function gcPlaceLoc(ref: GcRefV, site: string, hostRoot: Cell | null = null): Loc {
-  // TEMP(T16): S2.5 落地 KA/KB 隐式守卫前，经 gc 路径的借用不登记 KA/KB，由 gcCheckAlive 对 DEAD 对象报 UAF 兜底；随 S2.5 退役
   const obj = gcCheckAlive(ref, site);
   return hostRoot !== null && hostRoot !== obj.cell
     ? { k: "loc", cell: obj.cell, gen: obj.cell.gen, path: [], root: hostRoot }
     : { k: "loc", cell: obj.cell, gen: obj.cell.gen, path: [] };
 }
 
-/** `*g = rhs` 原位整值覆写原语（core/02 §2.3.1 / §3.1 #7）：保持对象身份、rc 与弱表项不变，先写后析构旧值 */
+/** `*g = rhs` 原位整值覆写原语（core/02 §2.3.1 / §3.1 #7；GC-D5 / GC-D8）：先过 KB 写检查点，保持对象身份、rc 与弱表项不变，先写后析构旧值 */
 export function gcOverwriteInPlace(host: GcHost, ref: GcRefV, newVal: Value, site: string): void {
-  const obj = gcCheckAlive(ref, site);
+  const obj = gcWriteCheck(host, ref, site);
   const next = host.coerceCellWrite(obj.cell, newVal, site);
   const old = obj.cell.state === "alive" ? obj.cell.value : undefined;
   const hadOld = obj.cell.state === "alive";
