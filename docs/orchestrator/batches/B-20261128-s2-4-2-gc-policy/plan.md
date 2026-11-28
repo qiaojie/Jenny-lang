@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
+| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261128-s2-4-2-gc-policy | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 待处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261128-s2-4-2-gc-policy | 运行异常：claude 回执无法解析 | 待拍板 | — | [decisions/T-20261128-s2-4-2-gc-policy_Q1.md](decisions/T-20261128-s2-4-2-gc-policy_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -89,6 +89,17 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-2-gc-policy。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m20s
 - **相关产出**：提交 `f58d68d5`
+
+#### 步骤 5：验收前合并基准并解冲突（1 个文件）（2026-11-28 20:27:00 +09:00）
+
+- **做了什么**：这一步只把最新的 develop 合进本任务分支。唯一冲突在回归目录：两边各在“诊断登记”和“规范语料”两行追加了当天的记录，本单记的是 gc_policy 新增的 48 条语料，基准记的是 D298 新增的 10 条语料。两边的记录都保留了，语料总数用合并后实测的数字写回：2750 条，2728 条全部通过，128 个码都有正反例，正好等于两边新增条数相加，编号没有重叠。合并后诊断、文法、属性、内建四项一致性检查全部通过，诊断测试 23/23 通过，类型检查零错误。完整回归由主控在这笔合并提交上续跑，跑完后再做正式验收。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m15s · 测试耗时 0s · Token 526.7k（in 24 / out 5.1k / think 681 / cache 488.0k） · $0.47 · 13 轮
+- **相关产出**：提交 `465a5c4e`
+
+#### 步骤 6：独立验收与对齐基准（回执非法）（2026-11-28 20:34:21 +09:00）
+
+- **做了什么**：claude 返回结果未能解析为合法回执（进程退出码 1；回执不是 JSON 对象），暂停等待决策。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 31s · 测试耗时 0s · Token 689.6k（in 16 / out 2.6k / think 1.3k / cache 633.9k） · $0.60 · 10 轮
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -96,15 +107,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-2-gc-policy · S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 54m53s（Agent 51m33s + 测试 3m20s）
-- **累计 Token 与费用**：agy 890.8k · claude 3.12M ($2.32)
+- **结论**：当前等待你拍板（运行异常：claude 回执无法解析）。
+- **总耗时拆解**：总 1h3m（Agent 53m20s + 测试 10m10s）
+- **累计 Token 与费用**：agy 890.8k · claude 4.34M ($3.39)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [详细流水](runs/T-20261128-s2-4-2-gc-policy.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - compiler/src/backend/js/gen.ts:4562 处保留了一条称 ToHeapDyn 未由 compat.ts 发出的旧注释；因 backend/js/ 属并行单 S2.4-3 负责范围，本单按边界未触碰（仅清理了 compat.ts:141 同类注释，并实测 ownership_checker.ts:4022 effTyOf 对全仓约 50 个 heap dyn 文件零差异），留待 S2.4-3 或后续顺手更新。
   - docs/design/specs/README.md:87 的 P-04 过时状态行已随 P-04 卷首与 proposal/README.md 一并同步为第 1 步实施完成（S2.4-1 + S2.4-2），待独立验收。
   - compiler/tests/diagnostics/run_tests.ts 联动更新了 E0520/W0308 状态断言为 vnext，以及编译器使用诊断名计数 117 → 119。
   - 当前编译器仅存在 .jnsum 视图流摘要设施（compiler/src/verify/flow_summary.ts），已将 (gcPolicy, buildProfile) 纳入顶层字段与 sigKey 并在 diffSummaries 防跨策略误报 W0202；尚未建立的磁盘 .jncache、持久化单态化缓存与目标码 ABI 指纹留待对应设施建立时（如 M0.2.3）纳入。
   - 全仓两遍 impact_scan 共有 4 份 P-04 / S2.4-0 历史探针文件发生预期内变化（1 项合法 [build] 转接受 + 3 项 gc↔handle(own) 跨界强环新增 W0308），与第 0 步 impact-predict 100% 吻合，预测外变化 0。
   - 面对无限展开的多态递归泛型类型（如 struct Inf<T> { next: gc Inf<Vec<T>> }），G_S 单态化展开在深度上限 POST_INST_MAX_DEPTH=16 或顶点数上限 4096 处有界截断并在诊断消息追加截断说明（GC-P7 锁定），属允许的有界保护。
+  - 合并解冲突清单：docs/design/specs/tests/regression_catalog.md 一个文件。E2 行在同一格里依次保留本单 S2.4-2（E0520/W0308 转 vnext）和基准 D298（E0345 出处补 next/01 §3.3）两条记录，码数仍为 144；E16 行写入合并后实测的 2750 条、run 2728/2728、gap 18、known 4、覆盖 128/128 码，两侧原来的历史数字都保留。
+  - 合并后在本地实测：diag-check、grammar-check、attr-check、builtin-check 全部通过，诊断测试 23/23，compiler tsc 零错误；regress --full --with-cli、--catalog、patch_census、impact_scan、fuzz 还没跑，由主控在 465a5c4e 上实测。
 <!-- ORCH:END:human_summary -->
