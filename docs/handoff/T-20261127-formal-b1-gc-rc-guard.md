@@ -74,3 +74,35 @@
    - 按 [`T-20261128-orch-wave1-friction`](./T-20261128-orch-wave1-friction.md) 新规，第 0 步设计卡 §2.4 原“## 待裁定项”改为 **`## 待用户裁定项`**（无则写“无”，非空必 `NEED_HUMAN`）与可选 **`## 请验收线确认项`** 两节；任务日志末尾按模板保留 `## 需留意事项（告知）` 与 `## 流程摩擦`；
    - 规范对标直接以 `S2.4-0`（`af98bc8b`）落卷后的现行 `next/03`、`core/02 §2.3.1`（含 `*g = rhs` 原位整值覆写保地址/`rc`/弱表项 + `KB` 写检查点）、`next/03 §5`（`gc(weak) T` 内建 `null` 与 C15 规范化判空）及已修正 `KA`/`KB` 笔误的 `runtime/04` 为准；
    - 本单保持纯 `formal/` 边界，不触碰 `tools/formal_check.ts`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行 FallbackCollectCycles】同意保留它只做模型闭环，不进 T01–T20。编码要求：① 严格按 next/03 §6.4 的次序，先失效白集合 W 的全部弱项（同时把对应弱槽的 ghostAlive 置 FALSE），再拆边、置 Dead；② W 指向 W 外存活对象的边按 §6.4 第 4 条真实 rc-- 恰好一次。当前小世界里每个对象只有 1 个 child 字段，这种边构造不出来，可以按通用写法实现，也可以加断言说明它不可达，但不能写成无条件“rc 置 0、清边”而不处理外部目标；③ 观测动作始终可执行，死锁检查实际是空检查，README 不要写“需要 Fallback 才能避免死锁”，写真实理由（防对象池被不可达环占满、缩小可达覆盖）；④ export_traces.ts 解析到的见证轨迹里如果出现 FallbackCollectCycles，要失败关闭。
+- 【确认项 2 答复：放行 hasKa 加 USE_KA_RETAIN 单点开关】同意。要求 ExitGuard 是否释放 KA 只看 g.hasKa，不另读 USE_KA_RETAIN，保证 M1 是真正的单锚点撤回。基准模型下 hasKa 恒为 TRUE，README 要说明它对应 W2-2“v0.2 一律执行 KA”。
+- 【确认项 3 答复：放行小世界参数】同意 ObjIds={1,2}、Slots={1,2}、WeakEntries={1}、WeakSlots={1,2}、GenMax=2、MaxGuards=2、RC_MAX=4、KB_READ_MAX=2。如果要做状态压缩，前提是 RC_MAX 溢出、KB 读满、GenMax 退役、同 ID 复用 ABA 都仍然可达；改了参数要同步更新向量 smallWorld 和 README，提交态数字（distinct states、深度、耗时）只写实测值。
+- 【补强 Inv_RollbackClean，验证类】现在的定义是“lastFault≠NONE 就推出其他四条不变量”，而那四条本来就单独在检查，所以这一条没有任何独立检出能力，算不上“非同义反复”。要求：每个故障分支都写成协议变量 UNCHANGED、只改 lastFault，并在 GcRcGuard.cfg 加一条 PROPERTY 动作性质，比如 Prop_FaultAtomic == [][lastFault' /= "NONE" => UNCHANGED <<rc, child, optVal, slots, weakTable, weakSlots, guards, kbReaders, kbWriter>>]_vars。基准模型要跑通它；README 要记录一次临时实测：撤回某个故障分支的回滚后，这条性质会变红。Inv_RollbackClean 可以保留给 M3 当 expectInvariant 备选，但要在 README 如实标成“汇总性不变量”。
+- 【cfg 中不变量的排列顺序】X6 固定用 -workers 1，TLC 在第一个违例状态只报 cfg 里排在最前面的那条违例不变量。所以：M1 要求 Inv_GuardNeverDangles 排在 Inv_NarrowedStillSome 和 Inv_RollbackClean 前面；M2 要求 Inv_ReadWriteExclusion 排在 Inv_NarrowedStillSome 前面（窄化守卫下 WriteInPlace(0) 会同时违反这两条）；M3、M4 两个候选都留在 expectInvariant 数组里。日志记录每刀实际被哪条不变量击中，以及反例步数。
+- 【幽灵字段语义】weakSlots 的 ghostAlive 只能由本弱槽的 WeakCreate 置为 TRUE；复用 ID 的 Alloc 不能“复活”旧弱槽的 ghost。对象经 CascadeRelease 或 Fallback 死亡时，所有 ghostObj 等于该对象的弱槽都要置 ghostAlive=FALSE；C15 写回 NULL_WEAK 时 ghost 字段一并清零。否则 M5 的同 ID 复用 ABA 会被掩盖。
+- 【轨迹导出与 jrt 契约】① GcRcGuardTrace.tla 不能另外手写一份动作析取列表、导致和 Next 脱节。推荐写成 TraceNext == Next /\ lastStep' = …，或者由 export_traces.ts 根据 TLC 轨迹里的动作标签加前后状态差推出动作和参数；如果确实要手写列表，就要证明它与 Next 完全等价。② §0.4.1 正文写 destroyedObjs，样例写 deadObjs，统一成一个字段名。③ 对象 ID 是按分配次序命名的模型逻辑名，不是地址。向量里不能把弱表项下标复用、对象 ID 复用、DrainPendingFree 的时机当成公开观测量来断言：next/03 §4.3 第 3 条写明归还时机不承诺，§5.3 写明反向定位属实现。DrainPendingFree 和 FallbackCollectCycles 标成模型内部动作，不列为 jrt 必须提供的原语。④ README 要写明一个有意放宽：模型允许在 FromSlot 守卫存活期间 ReleaseSlot 源槽，语言层其实会静态冻结源槽，放宽后模型反而更严。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-11-28
+- **结果：** 按交接单 §3、2026-11-28 勘误与第 0 步核对补充全部 7 条完成 B1 形式化交付：新建 `formal/tla/GcRcGuard.tla`（539 行，含 9 条不变量 + 独立动作性质 `Prop_FaultAtomic` 与单一真值转移 `NextWith`）、`GcRcGuard.cfg`、`GcRcGuardTrace.tla`（162 行，直接复用 `NextWith`）、`GcRcGuardTrace.cfg`、`mutations.json`（严格 v1 Schema，含 M1～M5、`auxiliary`、`vectorExports`）、纯 Node 导出器 `export_traces.ts`（634 行）、`formal/tla/README.md`（含 `S2.4`/`S2.5` 必做防线清单 `GC-D1`～`GC-D10`），更新 `formal/.gitignore`，并经 `node tools/formal_check.ts sync` 生成入库 `formal/vectors/gc_rc_guard_traces.json`（64,921 字节，20 条纯公开观测轨迹：`S2.4` 10 条 + `S2.5` 10 条）。修法性质：根本 9 / 补丁 0 / 临时措施 0；无需更新台账。
+- **提交：** `df0ed05b`（`feat(formal)`），随后 `docs(tasks)` 提交任务日志与本汇总。未推送。
+- **验证（基于 `df0ed05b` 导出副本实测）：**
+  - `GcRcGuard.tla / GcRcGuard.cfg` 经 TLC 全状态穷举退出码 `0`（0 违例、0 死锁）：`3,623,061` 生成状态、`350,652` 去重状态、深度 `22`（导出副本 `X6` 基准 59.7s）；`Prop_FaultAtomic` 独立篡改 3 步变红；单对象 `ObjIds={1}` 同 ID 复用 ABA 6 步由 M5 击红；
+  - `node tools/formal_check.ts check --mode tla`（`X6`）PASS：M1 `Inv_GuardNeverDangles`（3 步，1.3s）、M2 `Inv_ReadWriteExclusion`（3 步，1.4s）、M3 `Inv_RcConservation`（3 步，1.5s）、M4 `Inv_RcBounded`（5 步，2.1s）、M5 `Inv_WeakUpgradeSafe`（5 步，1.9s），5/5 全杀；`gc_rc_guard_traces.json` 与 `export_traces.ts` 逐字节一致；
+  - `export_traces.ts` 独立 `tsc --noEmit --strict --erasableSyntaxOnly` 0 错误；导出副本 `cd compiler && node tools/regress.ts` 42/42 全绿（含四大 `*-check` 与 `E42`）、`--catalog` 309/309 一致。
+
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线和时间：** claude-acceptance，2026-11-28；报告 [`2026-11-28_formal_b1_gc_rc_guard_acceptance.md`](../tests/2026-11-28_formal_b1_gc_rc_guard_acceptance.md)
+- **对象：** `79181ad4`（实现 `df0ed05b`）
+- **要点：** 主控事实：regress 42/42、catalog 一致、impact_scan 预测外 0、X6 ✅。验收线独立复跑基准穷举：生成 3,623,061 / 去重 350,652 / 深度 22，0 违例，与实施方报数一致；复现 `Prop_FaultAtomic` 独立变红（退出码 13）。M1–M5 之外另做 10 刀撤回变异（KB 释放、KA 释放、弱项失效、`gen` 校验、退役复用、单入口写检查等），10/10 被杀。模型与 next/03 §2.2、§4.2、§5、§6.4、§8.6 逐条对标，没有自造规则。修法性质：根本 9 / 补丁 0 / 临时措施 0。不涉及台账和提案。
+- **告知：** ① T05–T07 改标 S2.5，S2.4 需另写无守卫 `REFCOUNT_OVERFLOW` 单测；② KA→KB 获取次序没有不变量锁住，S2.5 需补定向用例；③ `export_traces.ts` 的小世界常量和对称约简是写死的，改参数时要同步；④ `gen` 退役时机的建模口径与规范在安全上等价；⑤ README 耗时用的是工作区口径。

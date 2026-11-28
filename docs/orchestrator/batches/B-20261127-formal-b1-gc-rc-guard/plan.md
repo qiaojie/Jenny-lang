@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
+| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,6 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,6 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -59,9 +61,42 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-28 12:27:09 +09:00）
+
+- **做了什么**：已完成 B1 形式化建模的第 0 步方案设计并提交任务日志：逐条核对现行 GC 规范、排雷拍板与 A2 门禁契约后，确认协议无规范空白或矛盾，敲定了覆盖引用计数溢出、C15 弱表防 ABA、共享路径 KA/KB 守卫与可空窄化的 TLA+ 小世界模型、5 刀撤回变异和 20 条供后续运行时复放的公开观测轨迹。本单仅触及形式化目录与任务文档，不改编译器源码，并列出 3 项有明确规范依据的建模细节请验收线在第 0 步核对确认。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m24s · 测试耗时 0s · Token 377.9k（in 314.1k / out 63.8k / think 45.7k / cache 2.77M） · 1 轮
+- **相关产出**：提交 `4dd0f7a4` · [docs/log/tasks/T-20261127-formal-b1-gc-rc-guard.md](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-28 12:30:35 +09:00）
+
+- **做了什么**：这一步只审实施方的建模方案，还没开始写代码。方案把 GC 引用计数、计数溢出回滚、弱引用代际防 ABA、共享路径 KA 保活加 KB 读写互斥都映射成了 TLA+ 动作和不变量。我逐条对过 next/03、core/02、runtime/04 的相关条款，没发现与规范矛盾的地方，5 刀撤回变异的设计也能被现有 X6 门禁正确判定。方案可以放行，但有一个缺口需要补上：“回滚干净”这条不变量只是把其他不变量拼在一起，自己查不出任何新问题。我要求编码时改成真正检查“出故障那一步状态原样不变”，另外补了不变量排列顺序、幽灵字段、轨迹接口的几条细化要求。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m20s · 测试耗时 0s · Token 799.9k（in 20 / out 18.8k / think 13.9k / cache 670.4k） · $1.40 · 13 轮
+- **相关产出**：提交 `69b25073` · [docs/handoff/T-20261127-formal-b1-gc-rc-guard.md](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md)
+
+#### 步骤 3：编码与自检（2026-11-28 13:11:52 +09:00）
+
+- **做了什么**：已完成 B1 形式化建模与轨迹导出并全部通过自检：主模型在有界小世界穷举了 35 万余个可达状态，零违例、零死锁，并用独立动作性质验证了故障回滚零脏状态；五刀撤回变异全部精准触发预期不变量红警，20 条供后续运行时复放的公开观测轨迹经官方同步命令生成且两次导出逐字节一致。全量回归与预检九项门禁全部通过，工作区洁净，现移交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 41m15s · 测试耗时 0s · Token 261.6k（in 173.8k / out 87.8k / think 34.3k / cache 15.81M） · 2 轮
+- **相关产出**：提交 `fe835165` · [docs/log/tasks/T-20261127-formal-b1-gc-rc-guard.md](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md) · [docs/handoff/T-20261127-formal-b1-gc-rc-guard.md](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-28 13:20:53 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261127-formal-b1-gc-rc-guard。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m56s
+- **相关产出**：提交 `411777f8`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
+#### T-20261127-formal-b1-gc-rc-guard · S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1）
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h3m（Agent 54m59s + 测试 8m56s）
+- **累计 Token 与费用**：agy 639.5k · claude 799.9k ($1.40)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md) · [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [详细流水](runs/T-20261127-formal-b1-gc-rc-guard.md)
+- **需你留意的任务事项（共 3 项）**：
+  - formal/tla/export_traces.ts 不在 tools/tsconfig.json 的 include 范围内，已单独执行严格 tsc --noEmit --erasableSyntaxOnly 确认 0 错误，后续改动该目录脚本需留意同步自检。
+  - 在 2 槽小世界下 T05–T07 触顶 RC_MAX=4 借用了 KA 守卫，已将其 targetSlice 标为 S2.5 并对 S2.4 的 10 条轨迹加失败关闭零守卫断言，S2.4 另配无守卫直达上限单测即可。
+  - runtime/04 §2.2 第 1 条所写 rc 归零时检出活跃 KB 在 W2-2 协议下属不可达的纵深防御分支，本单通过 M1 撤回 KA 验证缺失保活时确会触发悬垂访问（Inv_GuardNeverDangles 违例）。
 <!-- ORCH:END:human_summary -->
