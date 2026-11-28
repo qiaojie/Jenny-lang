@@ -1,0 +1,4 @@
+// 同名异源：模块限定的用户 ThreadLocal（b.ThreadLocal）不报 E0713
+import b
+struct S { v: i64 }
+fn t2(x: b.ThreadLocal<handle S>) -> i64 { return 0 }

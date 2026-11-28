@@ -1,0 +1,6 @@
+module b
+
+```jenny_decl
+pub struct ThreadLocal<T> { pub x: T }
+pub struct G { pub v: i64 }
+```

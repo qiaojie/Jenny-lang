@@ -1,0 +1,6 @@
+// 边界：经非泛型别名把 G? 藏进载荷（type GN = G?; gc GN / handle GN）——不得零诊断（E0304 或 E0335 任一）
+struct S { v: i64 }
+struct G { g: borrow S }
+type GN = G?
+fn f1(x: gc GN) -> i64 { return 0 }
+fn f2(x: handle GN) -> i64 { return 0 }

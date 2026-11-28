@@ -1,0 +1,4 @@
+// 同名异源：导入用户自定义 ThreadLocal，载荷含 handle → 不报 E0713（期望零诊断）
+import b.{ThreadLocal}
+struct S { v: i64 }
+fn t1(x: ThreadLocal<handle S>) -> i64 { return 0 }

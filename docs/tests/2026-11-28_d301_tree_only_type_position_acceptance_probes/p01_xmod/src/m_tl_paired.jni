@@ -1,0 +1,7 @@
+module m_tl_paired
+
+```jenny_decl
+pub struct S { pub v: i64 }
+pub struct W { pub t: ThreadLocal<handle S> }
+pub fn f(x: gc? W) -> i64
+```

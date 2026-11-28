@@ -1,0 +1,3 @@
+// 不加 --allow-vnext：static ThreadLocal<handle S> → E0109 + E0713（Q1 选 A 基线口径）
+struct S { v: i64 }
+static X: ThreadLocal<handle S> = ThreadLocal.new(null)

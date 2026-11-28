@@ -1,0 +1,5 @@
+// vnext: true
+// 期望：ThreadLocal<Vec<handle S>> 与 ThreadLocal<(i64, gc S)> 报 E0713
+struct S { v: i64 }
+struct W { t: ThreadLocal<Vec<handle S>> }
+struct W2 { t: ThreadLocal<(i64, gc S)> }

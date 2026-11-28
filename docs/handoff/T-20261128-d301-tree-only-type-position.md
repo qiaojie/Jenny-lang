@@ -145,3 +145,10 @@
 - **说明：** 不按 allowVnext 抑制 E0713
 - **拍板人与时间：** human，2026-11-28 23:54:53 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261128-d301-tree-only-type-position/decisions/T-20261128-d301-tree-only-type-position_Q1.md`
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 日期：** `claude-acceptance`，2026-11-28；验收对象 `016cb9be`（实施 `971c8f19`）
+- **报告：** [`2026-11-28_d301_tree_only_type_position_acceptance.md`](../tests/2026-11-28_d301_tree_only_type_position_acceptance.md)
+- **要点：** 主控门禁 `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `1094274001` 健全性缺陷 0/0；五维留出探针（本地、成员导入、模块限定、同名异源、配对 `.jni/.jn`）全部符合期望；撤回变异 8 刀（交接单 3 刀、构造点 2 刀、新增 `declKey` 判别 / 跨模块别名补查 / 数组长度类型查询 3 刀）全部变红；两项修复独立判定为根本解决；用户决策 Q1 选 A 已落实。台账 `D301` 已追加“已验收（根本）”。

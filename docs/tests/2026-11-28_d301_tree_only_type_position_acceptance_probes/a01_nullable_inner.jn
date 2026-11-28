@@ -1,0 +1,5 @@
+// 期望：gc G? / handle G? 被某条规则拒绝（E0304/E0305/E0203 之类），不得零诊断
+struct S { v: i64 }
+struct G { g: borrow S }
+fn f1(x: gc G?) -> i64 { return 0 }
+fn f2(x: handle G?) -> i64 { return 0 }

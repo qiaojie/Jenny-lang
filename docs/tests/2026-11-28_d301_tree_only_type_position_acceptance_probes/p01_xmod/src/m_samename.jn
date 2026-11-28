@@ -1,0 +1,7 @@
+// 同名异源：本地 G 无 guard → s1 零诊断；b.G 无 guard → s2 零诊断；a.G 含 guard → s3 1 条 E0335
+import a
+import b
+struct G { v: i64 }
+fn s1(x: gc G) -> i64 { return 0 }
+fn s2(x: gc b.G) -> i64 { return 0 }
+fn s3(x: gc a.G) -> i64 { return 0 }

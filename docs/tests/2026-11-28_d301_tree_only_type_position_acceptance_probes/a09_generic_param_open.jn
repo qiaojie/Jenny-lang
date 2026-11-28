@@ -1,0 +1,6 @@
+// 期望：开放泛型 T 的 gc T 定义处不报；只在 H<G> 实例化点报 1 条 E0335
+struct S { v: i64 }
+struct G { g: borrow S }
+struct H<T: Boxable> { h: gc T }
+fn f(x: H<G>) -> i64 { return 0 }
+fn ok(x: H<S>) -> i64 { return 0 }

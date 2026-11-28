@@ -1,0 +1,4 @@
+// 期望：枚举载荷类型位报 E0335
+struct S { v: i64 }
+struct G { g: borrow S }
+enum E { A(gc G), B }

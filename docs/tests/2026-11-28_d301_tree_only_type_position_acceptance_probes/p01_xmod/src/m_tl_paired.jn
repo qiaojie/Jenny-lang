@@ -1,0 +1,3 @@
+module m_tl_paired
+struct G { g: borrow S }
+pub fn f(x: gc? W) -> i64 { val y: handle(own)? G = null; return 0 }

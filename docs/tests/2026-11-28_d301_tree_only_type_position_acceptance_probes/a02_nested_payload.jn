@@ -1,0 +1,7 @@
+// 期望：载荷为含 G 的复合类型也报 E0335（TreeOnly 传递）
+struct S { v: i64 }
+struct G { g: borrow S }
+struct W { w: G }
+fn f1(x: gc W) -> i64 { return 0 }
+fn f2(x: handle (i64, G)) -> i64 { return 0 }
+fn f3(x: gc Vec<G>) -> i64 { return 0 }

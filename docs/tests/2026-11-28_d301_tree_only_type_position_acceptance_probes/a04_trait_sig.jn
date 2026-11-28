@@ -1,0 +1,4 @@
+// 期望：trait 方法签名类型位报 E0335
+struct S { v: i64 }
+struct G { g: borrow S }
+trait Tr { fn m(self, x: handle G) -> i64 }

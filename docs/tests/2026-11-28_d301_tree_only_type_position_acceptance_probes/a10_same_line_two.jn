@@ -1,0 +1,4 @@
+// 观察：同一行两处不同违例（标注 gc G 与 new handle G）——同行去重是否吞掉第二条；程序仍应被拒（至少 1 条 E0335）
+struct S { v: i64 }
+struct G { g: borrow S }
+fn f(h: handle S) -> i64 ! HandleError { val r: borrow S = h.get()?; val x: gc? G = null; val y = new handle G { g: own r }; return 0 }

@@ -1,0 +1,6 @@
+// 期望：表达式内类型位（调用类型实参、闭包形参、函数类型）各 1 条 E0335
+struct S { v: i64 }
+struct G { g: borrow S }
+fn id<T>(x: i64) -> i64 { return x }
+fn c1() -> i64 { return id<gc G>(1) }
+fn c2(f: heap fn(gc G) -> i64) -> i64 { return 0 }

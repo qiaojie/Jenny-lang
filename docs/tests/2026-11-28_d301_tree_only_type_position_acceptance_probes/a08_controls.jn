@@ -1,0 +1,7 @@
+// vnext: true
+// 期望：零诊断（载荷不含 guard / 非 DomainBound）
+struct S { v: i64 }
+struct T2 { s: S, n: i64 }
+struct H { a: handle(own) T2, b: gc? T2, c: gc(weak) T2 }
+fn f(x: Vec<gc T2>, y: handle T2) -> gc? S { return null }
+struct W { t: ThreadLocal<i64>, u: ThreadLocal<S> }

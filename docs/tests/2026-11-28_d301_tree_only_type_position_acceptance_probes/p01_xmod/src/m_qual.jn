@@ -1,0 +1,6 @@
+// 模块限定：期望 q1..q4 各 1 条 E0335
+import a
+fn q1(x: gc a.G) -> i64 { return 0 }
+fn q2(x: a.AG) -> i64 { return 0 }
+fn q3(x: a.GA<a.G>) -> i64 { return 0 }
+fn q4(x: handle a.G) -> i64 { return 0 }

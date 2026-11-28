@@ -1,0 +1,6 @@
+// vnext: true
+// 同名异源：本地类型别名 ThreadLocal<T> 遮蔽内建 → 不报 E0713（期望零诊断）
+struct S { v: i64 }
+struct Box2<T> { x: T }
+type ThreadLocal<T> = Box2<T>
+fn t(x: ThreadLocal<handle S>) -> i64 { return 0 }

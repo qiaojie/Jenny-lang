@@ -1,0 +1,5 @@
+// vnext: true
+// 期望：泛型别名 TL<T> = ThreadLocal<T> 实例化 TL<handle S> 报 E0713（1 条）
+struct S { v: i64 }
+type TL<T> = ThreadLocal<T>
+struct W { t: TL<handle S> }
