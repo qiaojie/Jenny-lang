@@ -3,9 +3,12 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-2 仅落地 gc_policy 静态策略，运行期断言随 S2.4-3
 
 module case
 import pa
 import pb
 struct Node { a: gc? pa.Node = null, b: gc? pb.Node = null }
+pub fn ok() -> i64 {
+  val n: Node = Node { a: null, b: null }
+  return if n.a == null && n.b == null { 1 } else { 0 }
+}

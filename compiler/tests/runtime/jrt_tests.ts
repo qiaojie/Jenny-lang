@@ -3445,18 +3445,47 @@ test("S2.4-3 A16-P1 逐步 rc 守恒快照（核对补充 #9）+ 域结束强环
   }
 });
 
-test("S2.4-3 ownArg 对 shared 值（String）连带根本修复回归（核对补充 #10，SOP §4.3）", () => {
-  const rt = new Runtime(50_000);
-  rt.enter();
-  const s = rt.decl("s", rt.string("hello", S), true, S);
-  const ownedCopy = rt.ownArg(rt.place(s, S), S);
-  // 调用方原绑定依然可读、未被置 Moved
-  assert.equal(rt.val(rt.place(s, S), S) !== null, true);
-  // 被调方副本独立释放一次，不触发 DOUBLE_DROP
-  rt.dropValue(ownedCopy, S);
-  // 调用方作用域正常退出，原绑定释放一次，零泄漏
-  rt.exit(S);
-  assert.deepEqual(rt.leaks(), []);
+test("S2.4-3 ownArg 对 shared 值（String / gc）连带根本修复回归（FC-10，核对补充 #10，SOP §4.3）", () => {
+  // 1) String 具名位置传给 own 形参：必须返回独立 StrV 副本（非 Loc）且底层计数加一，被调重赋不改写调用方
+  {
+    const rt = new Runtime(50_000);
+    rt.enter();
+    const raw = rt.string("hello", S);
+    assert.ok(raw.sb.res !== null, "String 应持有底层 StrBuf 资源");
+    assert.equal(raw.sb.res.rc, 1, "初始 String 底层计数应为 1");
+    const s = rt.decl("s", raw, true, S);
+    const ownedCopy = rt.ownArg(rt.place(s, S), S);
+    assert.notEqual((ownedCopy as { k?: string })?.k, "loc", "FC-10：ownArg 对 shared String 具名位置不得原样返回 Loc");
+    assert.equal((ownedCopy as { k?: string })?.k, "str", "FC-10：ownArg 对 shared String 应返回 StrV 副本");
+    assert.equal(raw.sb.res.rc, 2, "FC-10：ownArg 复制后 String 底层计数须增至 2");
+    // 模拟被调方将副本入 own 形参槽并重赋新值：释放副本（rc 2→1），调用方原绑定不受影响仍为 "hello"
+    const calleeSlot = rt.decl("param_s", ownedCopy, true, S);
+    rt.assign(calleeSlot, rt.string("zz", S), S);
+    assert.equal(raw.sb.res.rc, 1, "被调方重赋 own 形参后应释放旧副本，调用方 String 计数回到 1");
+    const callerVal = rt.val(rt.place(s, S), S) as { k?: string; sb?: { text: string } };
+    assert.equal(callerVal.k, "str");
+    assert.equal(callerVal.sb?.text, "hello", "被调方重赋 own 形参不得改写调用方绑定");
+    // 作用域退出：calleeSlot("zz") 与 s("hello") 各释一次，零泄漏、零 DOUBLE_DROP
+    rt.exit(S);
+    assert.deepEqual(rt.leaks(), []);
+  }
+  // 2) gc 具名位置传给 own 形参：同样返回 GcRefV 副本（非 Loc）且 obj.rc 递增 1→2
+  {
+    const rt = new Runtime(50_000);
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(7n, "i64"), S);
+    assert.equal(g.obj.rc, 1);
+    const gCell = rt.decl("g", g, true, S);
+    const ownedGc = rt.ownArg(rt.place(gCell, S), S);
+    assert.notEqual((ownedGc as { k?: string })?.k, "loc", "FC-10：ownArg 对 shared gc 具名位置不得原样返回 Loc");
+    assert.equal((ownedGc as { k?: string })?.k, "gc", "FC-10：ownArg 对 shared gc 应返回 GcRefV 副本");
+    assert.equal(g.obj.rc, 2, "FC-10：ownArg 复制后 gc rc 须增至 2");
+    rt.gcRelease(ownedGc, S);
+    assert.equal(g.obj.rc, 1, "释放副本后 gc rc 回到 1");
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
 });
 
 console.log(`\n${passed} passed`);

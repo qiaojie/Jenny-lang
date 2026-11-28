@@ -166,3 +166,14 @@
   1. 补一条撤回 FC-10 即变红的断言（`jrt_tests` #106 断言 `ownArg` 返回值不是 `Loc` 且 `String` 计数加一；或 `exec_tests` 加 `--unchecked` 端到端用例并在豁免表写理由，写法可参考探针 `x1_fc10_unchecked.jn`），在 `/tmp` 副本做撤回变异确认变红并写进任务日志；
   2. 合并带入的 5 条 `exec: skip`（`W0308-P2` / `P3` / `P4` / `P5`、`E0520-P2`，理由写“随 S2.4-3”）按报告 §7 第 2 条刷新：`P2` / `P4` / `E0520-P2` 去掉 skip 真跑，`W0308-P3` 理由改指 `T17` / `S2.7`，`W0308-P5` 写明无入口原因或补入口；同步回测清单 `E16` 行。
 - **新登台账**：D319（范围外基线既有，🟡 Minor，不阻塞本单）
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-11-28，返工第 1 轮）
+- **返工处理**：
+  1. **锁住 FC-10**：收紧 `compiler/tests/runtime/jrt_tests.ts` #106，断言 `rt.ownArg(rt.place(s))` 对 `String` 与 `gc` 具名位置均返回独立副本（非 `Loc`）、底层引用计数递增 `1 → 2`、被调方重赋 `own` 形参释放副本且不改写调用方原绑定；在 `/tmp` 副本撤回 `jrt.ts` `ownArg` `st === "shared"` 分支，实测 #106 立即变红（`FC-10：ownArg 对 shared String 具名位置不得原样返回 Loc`），已记入任务日志 §8.3 与 §8.6；
+  2. **清理合并 `S2.4-2` 带入的 5 条过期 `exec: skip`**：`W0308-P2` / `W0308-P4` / `E0520-P2` 去 `skip` 真跑、`W0308-P5` 补入口 `ok()` 去 `skip` 真跑、`W0308-P3`（闭包捕获强环）理由改指 `T17` / `S2.7`，全仓语料不再残留过期 `S2.4-3` `skip`；同步更新 `regression_catalog.md` `E16` / `E18` 行与任务日志。
+- **验证摘要（实测）**：`npm run typecheck` 0 错误；`node tools/regress.ts` **42 / 42 通过**（`E16` 2750 条 run 2728/2728、`E18` 106 passed、`E20` 113 passed、`E23`/`E24` 健全性缺陷 0/0、`E34` capability 跳过 0 次）；`node tools/regress.ts --catalog` 309 / 309 一致。

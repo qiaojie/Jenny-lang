@@ -516,6 +516,7 @@ export interface RuntimeOptions {
 | **`M5`** | `gc_rt.ts` `gcRelease` 去掉 `if (domain.destroying) return` 改为递归销毁 | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`RangeError: Maximum call stack size exceeded`（10,000 节点深链） |
 | **`M6`** | `gc_rt.ts` `gcOverwriteInPlace` 写入前失效弱表项（模拟非原位替换） | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`AssertionError: T15#3 weakAlive[1] 不符` |
 | **`M7`** | `gen.ts` `forStmt` 撤回 `this.isGcPathExpr(it)` 分支退回 `J.iterView` | `node tests/runtime/exec_tests.ts` | ✅ 捕获：`AssertionError: test_gc_for_desugar 须正常运行通过，实得 violation: [STALE_REF] 切片视图的缓冲区...已重新分配或释放` |
+| **`M8`（返工 / 验收 X1）** | `jrt.ts` `ownArg` 撤回 `st === "shared"` 分支（撤回 FC-10） | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`AssertionError: FC-10：ownArg 对 shared String 具名位置不得原样返回 Loc` |
 
 ### 8.4 提交态实测与门禁汇总
 
@@ -532,6 +533,18 @@ export interface RuntimeOptions {
 - `S2.5`：`KA`/`KB` 隐式守卫、`RUNTIME_BORROW_VIOLATION`、`UniqueMove` 元素 `for` 的 `KB` 读登记、`T05`–`T07`/`T13`–`T14`/`T16`–`T20` 10 条轨迹，并退役 `T16`。
 - `S2.6` / `S2.7`：影子帧根布局、`trace_fn`/`detach_fn`、后备标记清除与完整域结束第 2～7 步，并退役 `T17`。
 - `S2.4-2`：`gc_policy` 与相关静态诊断；`fuzz.ts` 暂不新增 `gc` 算子。
+
+### 8.6 返工记录（2026-11-28，回应验收报告 §7 两项必改）
+
+1. **锁住 FC-10（必改 1）**：收紧 `compiler/tests/runtime/jrt_tests.ts` #106（选用方案 a），对 `String` 与 `gc Node` 具名位置调用 `rt.ownArg` 分别断言：返回值不为 `Loc`（分别为 `"str"` / `"gc"`）、底层计数递增 `1 → 2`、被调方重赋 `own` 形参槽后释放副本（计数 `2 → 1`）且不改写调用方原绑定，作用域退出零泄漏。在 `/tmp` 副本撤回 `jrt.ts` `ownArg` 的 `st === "shared"` 分支（见 §8.3 `M8`），实测 #106 立即报 `AssertionError: FC-10：ownArg 对 shared String 具名位置不得原样返回 Loc`。
+2. **清理合并 `S2.4-2` 带入的 5 条过期 `exec: skip`（必改 2）**：
+   - `W0308-P2/case.jn`、`W0308-P4/case.jn`、`E0520-P2/case.jn`：删去 `// exec: skip`，直接真跑通过；
+   - `W0308-P5/case.jn`：删去 `// exec: skip`，补无副作用非泛型入口 `pub fn ok() -> i64` 构造本包 `Node` 验证，静态检验目标不变且直接真跑通过；
+   - `W0308-P3/case.jn`：正例本身构造闭包捕获强环，`// exec: skip` 理由改指 `T17` / `S2.7`（窗口 2 域结束按残余 `gc` 对象判 `fail`）；
+   - 同步更新 `docs/design/specs/tests/regression_catalog.md` `E16` 与 `E18` 行；全仓 `grep -rn "S2\.4-3" compiler/tests/spec_corpus/` 已清零。
+3. **返工实测与台账说明**：
+   - `npm run typecheck` 0 错误；`node tools/regress.ts` **42 / 42 通过**（`E16` 2750 条 run 2728/2728、gap 18、known 4；`E18` 106 passed；`E20` 113 passed；`E23` 接受且干净 531、健全性缺陷 0/0；`E24` 健全性缺陷 0/0；`E34` capability 跳过 0 次）；`node tools/regress.ts --catalog` 309 / 309 一致；
+   - 本轮返工不涉及新台账条目、不改动 `T15`/`T16`/`T17` 状态（仍为待独立验收），无需更新台账。
 
 ---
 

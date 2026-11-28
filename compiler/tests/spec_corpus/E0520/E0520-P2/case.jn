@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip S2.4-2 仅落地 gc_policy 静态策略，运行期断言随 S2.4-3
 
 module case
 import lib.{Box}
