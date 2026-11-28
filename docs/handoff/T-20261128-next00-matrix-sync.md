@@ -1,0 +1,91 @@
+# T-20261128-next00-matrix-sync：next/00 §1.7.1 构造器组合矩阵规范回填（`D126` ①、`G-45`），同步 `Predicates.lean` 清零 `FM01`
+
+- **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261128-next00-matrix-sync`，一单，无依赖。可与 `B-20261128-s2-4-1-gc-gate-static` 并行：两边都会改 next/08（不同行）和 `compiler/tools/formal_diff.gaps.json`（不同条目），后合入的一方解冲突。
+- **所属波次：** Wave 2 出口前置。[验收 SOP](../rules/acceptance_sop.md) §7 第 6 条要求波次出口时 `formal_lags` 清零；现有 10 条全部属 `FM01`，本单清零。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261128-next00-matrix-sync`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。执行机需要 Lean 工具链（`elan` `v4.35.0`），`preflight` 第 9 项会跑 `formal_check --mode lean`（`X1`–`X5`）。
+- **第 0 步：** 不需要（`step0_required: false`）：口径全部已拍板，改动是规范措辞与形式化同步，编译器预期零改动。
+- **规范变更级别：** A（已拍板），按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步落地。
+- **结构设计卡：** 不适用。
+- **落地的提案：** 无。
+
+## 用户已定
+
+- **`D126` ①**（用户 2026-11-17 按建议裁定 A，[台账](../ledger/compiler.md#d126)）：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 行内层为 `dyn P`、`fn` 时，矩阵码由 `E0304` 改为 `E0203`，与视图列一致；**不改编译器**（编译器今天就报 `E0203`）。
+- **`G-45`**（用户 2026-11-28 决策 Q1 选 A，[台账](../ledger/spec_gap_ledger.md) `G-45` 行）：`arena` / `arena(mut)` 外层下含视图字段的具体值类型（如 `arena ViewS`、`arena(mut) ViewS`、`arena (i64, str)`）以 `E0327` 为准；泛型别名代入 `AliasArena1<ViewS>` 保持 `E0305`。`Predicates.lean` 已随 A1 改好，只差 next/00 措辞。
+- **`FM01`**（[形式化台账](../ledger/formal.md)）：`D126` ① 回填后同批把 `Predicates.lean` 对应格改成 `E0203`、重新导出向量、删掉全部 `FM01` 豁免。按验收补记，豁免实际是 **10 格**：`{handle, handle(own), handle(own)?, borrow, borrow(mut)} × {dyn P, fn}`。
+
+> **起草实测（2026-11-28，`develop` @ `625ec48d`，`check --allow-vnext`）：** `handle dyn P`、`handle(own) fn(i64) -> void`、`handle(own)? dyn P`、`borrow dyn P`、`borrow(mut) fn(i64) -> void` 都报 `E0203`；`arena ViewS`（`ViewS { s: str }`）报 `E0327`。前提成立。
+
+## 要做什么
+
+### 1. next/00 §1.7.1（`D126` ①）
+
+1. 矩阵 `handle`（弱柄）、`handle(own)` / `handle(own)?`、`borrow` / `borrow(mut)` 三行的 `dyn P` 列与 `fn` 列由 `❌ E0304` 改为 `❌ E0203`，格内注明“`D126` ①，2026-11-17”。
+2. 第 2 条矩阵说明“❌ 格的码由第 1 条推出：内层为视图 → `E0203`；内层为 `dyn P` / `fn` / 另一引用构造器 / `T?` → `E0304`”补一句例外：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 外层下 `dyn P` / `fn` 按视图列同报 `E0203`。
+3. 只改**源码阶段**的格。泛型实例化后的码（现行写 `E0305`）本单不改；若实测编译器在实例化阶段对这些格报的码与规范不一致，停下问（见“需要停下来问”）。
+4. 节标题“编译器待补，台账 `D126`”保留（`D126` ② 仍开放），可在后面补“① 已回填（`T-20261128-next00-matrix-sync`）”。
+
+### 2. next/00 §1.7.1（`G-45`）
+
+按台账 `G-45` 建议列：
+
+1. `arena` 行视图列末尾“；其余 ❌ `E0203`”改为“；其余含视图的具体值类型按第 1 列报 `E0327`”；
+2. 第 3 条“源码”一款里“内层为具体视图报 `E0203`”补明：`arena` 族外层下具体非 `ArenaStorable` 类型（含视图字段的结构体 / 元组）统一报 `E0327`（next/04 §6.2、next/08 `E0327`）；
+3. 核对 `arena(mut)` 行同列措辞与 next/04 §6.2、§6.5、§6.6 一致，不一致的一并改，改动写进日志。
+
+### 3. next/08（`diag-sync`）
+
+- `E0203` 判定补：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 内层为 `dyn P` / `fn`（next/00 §1.7.1 矩阵，`D126` ①，2026-11-17）。
+- `E0304`、`E0327` 的判定逐字核对，与改后的矩阵不矛盾；需要改的写明原因。
+- 跑 `diag-sync`，四个 `*-check` 零漂移。
+
+### 4. 形式化同步（关 `FM01`）
+
+1. `formal/JennyCore/Predicates.lean`：上述 10 格的源码阶段诊断由 `E0304` 改为 `E0203`。只改 `cell` / `ForbiddenAt` 里 `dyn` / `fn` 列对这几个外层的取值，不改别的格。文件内自测要同步，例如第 2754～2757 行一带的 `"P20-R2 handle(own) dyn = E0304"`、`"P20-R2 handle(own) fn = E0304"`。
+2. 定理全部照常证明通过。若某条定理（如 `checkNF_diag_exact`）因码变化需要改陈述而不只是重证，停下问。
+3. `node tools/formal_check.ts sync` 重新导出 `formal/vectors/f1_predicates.json`，与 Lean 源同批提交；**不得手改向量**（`pre-commit` 会拒）。
+4. 删掉 `compiler/tools/formal_diff.gaps.json` 里全部 10 条 `owner: "FM01"` 的 `formal_lags`。`cd compiler && node tools/formal_diff.ts` 摘要行应为 `formal_lags=0`，`compiler_lags` 不变（起草时 20；若 `S2.4-1` 先合入会变少，以对齐后的实测为准）。
+5. `formal/README.md` 若写了 `FM01` 或与之相关的条数，同步更新；`X4` 定理登记若有变化按 `formal_check` 提示补登。
+
+### 5. 语料
+
+- 确认 `handle` / `handle(own)` / `handle(own)?` / `borrow` / `borrow(mut)` × `dyn P` / `fn` 每格都有期望 `E0203` 的语料；缺的补，一格一个文件（`D126` 修法要求“补语料”）。
+- `G-45` 的 `arena ViewS`、`arena(mut) ViewS`、`arena (i64, str)` 期望 `E0327`、`AliasArena1<ViewS>` 期望 `E0305`：确认已有语料覆盖，缺的补。
+- 新增语料只锁定编译器**现有**行为；若有哪一格编译器实测不是预期码，停下问。
+
+### 6. 台账
+
+- `D126` 卡片状态轨迹末尾追加 `→ ① 已回填规范与语料，待独立验收（T-20261128-next00-matrix-sync；② 仍开放）`，总览行状态保持“部分关闭”；
+- `G-45` 状态列末尾追加 `→ **已回填，待独立验收**`；
+- `FM01` 状态轨迹末尾追加 `→ **已修，待独立验收**`（10 格豁免清零），总览行同步。
+
+## 不做什么
+
+- 不改编译器（`compiler/src/`、`compiler/runtime/`）。编译器今天的行为就是目标行为；若 `impact_scan` 出现任何变化，说明前提不成立，停下。
+- 不碰 `D126` ②（vNext 各行漏检，含 `gc(weak)` × `dyn` / `fn`、`shared`、`raw` 各行的 `compiler_lags`）。`gc` 部分由 `S2.4-1` 处理，其余随各自切片。
+- 不改实例化阶段的码，不改 `gc` 相关规范（`S2.4-1` 在改 next/03、next/08 的 `gc` 行）。
+- 不改 `docs/design/archive/`、历史推演报告。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 编译器对 10 格中任一格（源码阶段）实测不是 `E0203`，或对 `G-45` 各例不是 `E0327` / `E0305`；
+- 实例化阶段这些格的码规范与编译器不一致；
+- 改格后 Lean 定理需要改陈述（不只是重证）；
+- `impact_scan` 门禁或 `--allow-vnext` 出现任何变化；
+- 改后的矩阵与 next/04、next/05、next/08 其他条文冲突，且裁定原文没写以哪边为准。
+
+## 完成标准
+
+1. `grammar-check`、`diag-check`、`attr-check`、`builtin-check` 全部通过（规范只改措辞也会让真值源 sha 漂移，四个都要跑）。
+2. `node tools/formal_check.ts check --mode lean` `X1`–`X5` 全部通过；`f1_predicates.json` 由 `sync` 生成，与 Lean 源同提交。
+3. 门禁：`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致（`E42` 全绿、`formal_lags=0`）；`node tools/preflight.ts --task T-20261128-next00-matrix-sync --base origin/develop` 退出码 `0`（第 9 项 `X1`–`X5` 通过）；`docs_audit` 失效链接 0；`impact_scan` 门禁与 `--allow-vnext` 两遍零变化。不改检查器与 `jrt`，不要求 `fuzz`。
+4. 撤回变异（导出副本）：① 把 `Predicates.lean` 任一格改回 `E0304` 并 `sync`，`E42` 必须变红；② 恢复任一条 `FM01` 豁免，`E42` 必须报 `FC-9 棘轮过期`；结果写进日志。
+5. 台账三处按 §6 更新；新发现另登，用 `node tools/ledger_seq.ts alloc` 领号。
+6. 文档闭环：任务日志 `docs/log/tasks/T-20261128-next00-matrix-sync.md` 含“## 需留意事项（告知）”与“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261128-next00-matrix-sync`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-next00-matrix-sync` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
