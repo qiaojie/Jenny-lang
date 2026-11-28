@@ -1,0 +1,149 @@
+---
+name: jenny-coding
+description: >-
+  Write, refactor, and debug Spinning Jenny (.jni blueprints and .jn implementations).
+  Use whenever generating Jenny code, designing .jni module contracts/tests, choosing
+  Jenny memory domains (stack, heap, arena, handle, gc), or fixing jenny check diagnostics.
+---
+
+# Spinning Jenny (`Jenny`) Coding Guide
+
+Jenny is an AI-native systems & application language built around **dual-plane modules** (`.jni` blueprint + `.jn` implementation) and **three-mode parameter intent** (`readonly` default / `mut` / `own`), eliminating Rust-style `&`/`&mut` reference types and `<'a>` lifetime annotations.
+
+## 1. Dual-Plane Module Architecture (`.jni` + `.jn`)
+
+Every logical module `<mod>` consists of paired `<mod>.jni` and `<mod>.jn` files in the same directory (UTF-8 **without BOM**; `snake_case` filenames; matching `module <path>` headers).
+
+### `.jni` Blueprint (Markdown + 2 Fences)
+Top-level text is standard Markdown prose (**never** use `///` doc comments). Formal code goes in two fences:
+
+1. ```` ```jenny_decl ```` — Public/package contract surface:
+   - `module <path>` and `import` / `pub import`
+   - `pub` or `pkg` types (`struct`, `enum`, `error`, `trait`, `type`), `const`, `static`, `impl` headers, and function/method **signatures without bodies**.
+   - **No private top-level items** (`E0118`; private fields inside a `pub`/`pkg` `struct` ARE allowed so layout and auto-traits are known).
+   - Hoare contracts on signatures/structs:
+     - `invariant <expr>` or `invariant { <expr>... }` inside `struct`
+     - `requires <cond> [else ErrType.Variant]` (auto-woven at entry; do **not** duplicate manual check if `else ErrType.Variant` is declared)
+     - `ensures <cond>` (supports `result` and `old(expr)` where `expr` is `TrivialCopy` or `SharedValue`, e.g. `old(self.len)`). **Mandatory rule (`E0108`)**: Any `pub fn` with `mut self` that directly mutates `self.<field>` (via `=`, `+=`, or `self.<field>[i] = ...`) **must** declare at least one `ensures` clause in `.jni`!
+2. ```` ```jenny_test ```` — Verification tests (excluded from production builds):
+   - Single-line assertion: `add(1, 2) => 3`, `fallible_fn(3) => 42` (no `ok(...)` wrapper), or `parse("") => err(ParseError.Empty)` *(for Tier-2 error unions `! (E1 | E2)` or built-in domain errors, prefer `assert(f(x) is err(E2.Var))` inside a `test "..."` block)*
+   - Multi-line test block (behaves like `-> void!`, so `?` propagates test failure; check errors via `assert(f(0) is err(MyErr.Bad))`):
+     ```jenny
+     test "basic workflow" {
+       var buf = RingBuffer.new()
+       buf.push(42)?
+       assert(buf.pop()? == 42)
+     }
+     ```
+
+### `.jn` Implementation
+- Contains **only** function/method bodies and module-private helper types/functions.
+- **Do NOT re-declare `.jni` items**: Omit `.jni`'s `pub`/`pkg` `struct`, `enum`, `error`, `trait`, and `type` declarations in `.jn` (they are paired automatically), and **never** re-state `const` or `static` from `.jni` (`E0317`).
+- **Exact parity (`E0114`)**: Every implemented function/method's parameter **names**, modes (`mut`/`own`/default), types, return type, and `! ErrorSpec` must match `.jni`. Contracts (`requires`/`ensures`/`invariant`) are inherited automatically—omit them in `.jn`.
+- **No undeclared `pub` items (`E0115`)**: Any `pub` item in `.jn` must exist in `.jni`.
+
+---
+
+## 2. Top Hallucination Traps (Rust / TypeScript / Go $\rightarrow$ Jenny)
+
+| Forbidden / Wrong | Idiomatic Jenny | Rule / Diagnostic |
+| :--- | :--- | :--- |
+| `&T`, `&mut T`, `&self`, `<'a>` | `x: T` / `self`, `mut x: T` / `mut self`, `own x: T` / `own self` | Zero `&` references & zero lifetimes (`E0101`, `E0105`) |
+| `let x = 1`, `let mut y = 2`, `if let` | `val x: i64 = 1`, `var y: i64 = 2`, `if x is some(v)` | `let` is forbidden (`E0102`) |
+| `std::mem::swap`, `Err::Full`, `i64::MAX` | `std.mem.swap`, `Err.Full`, `i64.MAX`, `T.Assoc` | `.` is the **only** path separator (`E0110`) |
+| `Option<T>`, `Result<T, E>`, `Ok(v)`, `Err(e)` | `T?` (`null` / `some(v)` / `??`), `T ! E` (`return v` / `raise E.Var` / `?`) | Built-in `?` and `!` type constructors (`E0107`) |
+| `match x { A => 1, _ => 0 }` | `match x { E.A -> 1, _ -> 0 }` | **`match` arms use `->`** (`=>` is only for `fn(x) => expr` and `jenny_test`) |
+| `Pat -> return v` / `Pat -> raise e` | `Pat -> { return v }` or `return match ... { Pat -> v }` | `match` arm RHS is `Expr \| Block`; statements (`return`/`raise`/`=`) need `{ ... }` (`E0105`) |
+| Tail return `fn f() -> i64 { 42 }` | `fn f() -> i64 { return 42 }` | Non-`void` `fn` & multi-line closures **must** write explicit `return` |
+| Bare block `{ var x: i64 = 1 }` | Use `drop g` to end borrows early (no standalone `{ ... }` stmt) | Standalone block statement does not exist (`E0105`); `drop(x)` is `E0111` |
+| `Point { x: 1, y: 2, }` (trailing `,`) | `Point { x: 1, y: 2 }` (**no trailing comma** in construction/array/arg lists!) | Trailing `,` in `ConstructExpr` breaks speculative parse (`E0105` `期望循环标签名`) |
+| `val v = Vec.new()`, `val n = 0` | `val v: Vec<i64> = Vec.new()`, `val n: i64 = 0` | **Declared type visible on line** (`E0311`, see §3) |
+| `Vec<i64>.new()`, `Vec.new<i64>()` | `val v: Vec<i64> = Vec.new()`; free generic call `f<i64>(x)` | No type args on associated value paths (`E0105`) |
+| `x as i64` | `x.as<i64>()` or fallible `x.try_as<i32>()?` | Explicit method cast (`E0103`) |
+| `()` unit type, `pair.0`, `pair.1` | `void` return, tuple `(A, B)` ($\ge 2$ items), **`pair.p0`**, **`pair.p1`** | Tuples use `.p0`, `.p1` or `val (a, b) = pair` (`P-29`) |
+| Passing `Vec<T>` / `[N]T` to `[]T`, `String` to `str` | `v.as_slice()`, `arr.as_slice()`, `s.as_str()` | No implicit container-to-view coercion (`P-25`; `"lit"` subtypes both) |
+
+---
+
+## 3. Core Language Rules
+
+### 3.1 Bindings & Line-Local Type Visibility (`E0311`)
+- `val` = immutable binding; `var` = mutable binding; `const NAME: Type = expr` = compile-time constant.
+- Every `val` / `var` **must** carry `: Type` **unless** the RHS is one of the **6 nominal constructions**:
+  1. Struct / record-variant literal: `val p = Point { x: 1, y: 2 }` (for generics, write full args `val b = Box<i64> { v: 1 }` or annotate `val b: Box<i64> = Box { v: 1 }`)
+  2. Enum / error variant: `val s = Status.Ready` or `val e = Event.Tick(10)` (non-generic)
+  3. Scalar construction: `val x = i64 { 42 }`
+  4. Fixed array construction: `val a = [4]i32 { 1, 2, 3, 4 }` or `val z = [256]u8 { fill: 0 }`
+  5. `new <head> <nominal>`: `val n = new heap Node { v: 1 }`, `val s = new stack [len]u8 { fill: 0 }`, `val p = new arena(ar) Item { id: 1 }`, `val h = new handle Entity { hp: 10 }`
+  6. Fully typed closure literal: `val f = fn(x: i64) -> i64 => x + 1`
+- Destructuring `val (a, b) = pair`, `for x in items`, and pattern bindings (`if opt is some(v)`) infer from the source.
+- Statements end at newline (ASI); no semicolons needed unless placing multiple statements on one line.
+
+### 3.2 Parameter Modes, Call Sites & Explicit Deref (`*`)
+- **Readonly (default `x: T`)**: Call as `f(x)`. Caller retains ownership; `x` cannot be mutated inside `f` (`E0106`).
+- **In-place mutable (`mut x: T`)**: Call **must** write `f(mut x)` (requires `var x` or `mut`/`own` param, and `x` not frozen by a live view `E0202`).
+- **Ownership transfer (`own x: T`)**: Call writes `f(own x)` when `x` is a named place of a `NeedsDrop` or generic `T` type (`x` becomes `Moved`, later use is `E0201`). Do **not** write `own` on temporaries, function results, `TrivialCopy` scalars, or views (`W0203`). Never move a single field `own s.field` out of a live struct/tuple/array (`E0214`); use `T?` + `.take()` or `std.mem.replace`.
+- **Boolean literal arguments**: Passing a bare `true` / `false` literal to a `bool` parameter requires its parameter label: `configure(4, verbose: true)`.
+- **Explicit unboxing (`*p`, `E0216`)**: `heap T` and `borrow T` never implicitly coerce to `: T` arguments—write `foo(*p)`, `bar(mut *p)`, `consume(own *p)`, `*p = new_val`. Method calls `p.method()` auto-deref one layer on `heap T` (and `borrow T`), **never** on `handle(own) T` / `handle T` (call `h.get()?` first).
+
+### 3.3 Errors, Nullable, Pattern Matching & Control Flow
+- **Three-tier error signatures**:
+  - Exact: `fn parse(s: str) -> i64 ! ParseError`
+  - Domain union: `fn load(p: str) -> Config ! (ParseError | FsError)` (or `| AnyError`)
+  - Top-level shorthand: `fn run() -> void!` (same as `-> void ! AnyError`)
+- **Raise / Propagate / Catch / Guard**:
+  ```jenny
+  guard !raw.is_empty() else {
+    raise ParseError.EmptyInput
+  }
+  val v: i64 = step_one(raw)?
+  val safe_v: i64 = fallible_op(v) catch err {
+    0
+  } // `catch { 0 }` or `catch _ { 0 }` also valid when error value is unused
+  ```
+  *(Note: `guard ... else { ... }` block **must** diverge via `return`, `raise`, `break`, or `continue` `E0338`.)*
+- **Nullable (`T?`)**: Default types are non-null. Non-null values `v: T` **widen implicitly** to `T?` (`return v` or `val x: i64? = 42`—no `some(...)` needed in value position!). Narrow `T?` via `if x != null { ... }`, `if x is some(v) { ... }`, `guard x is some(v) else { ... }`, or `val y: i64 = opt ?? 0`. *(Built-in nullable fat pointers `handle T`, `arena T`, `gc(weak) T` use `p == null` / `p != null`, **not** `is null` `E0345` and **never** add `?` `E0301`/`E0331`.)*
+- **Exhaustive `match` (`E0337`)**: Arms use `->`. Value-position `if`/`match` blocks may end with a bare value expression; `fn` bodies still require `return`:
+  ```jenny
+  val code: i32 = match status {
+    Status.Ok(v) if v > 0 -> v
+    Status.Ok(_) -> 0
+    Status.Failed { retryable } -> if retryable { 1 } else { -1 }
+  }
+  ```
+  *(Note: single bare identifier in a pattern is always a variable binding; enum/error variants always qualify with `Type.Variant`.)*
+
+### 3.4 Generics, Traits, Closures & Pipes
+- **Marker bounds (`P-33`)**: Generic containers (`Vec<T>`, `SlotBuf<T>`) require `T: NonView`. Putting generic `T` inside `heap T` / `handle(own) T` / `borrow T` requires `T: Boxable` (`Boxable` implies `NonView`); `arena T` requires `T: Boxable + ArenaStorable` (`arena []T` requires `T: ArenaStorable`). Combine bounds with `+` (e.g. `<K: NonView + Eq + Hash>`).
+- **Generic `impl` & Trait `impl` headers**:
+  - Inherent generic `impl`: `impl<T: NonView + Clone> RingQueue<T> { pub fn len(self) -> isize { ... } }` (write explicit `RingQueue<T>` as return type rather than `Self` when attaching `ensures`).
+  - **Constructor tip for user generic structs**: Avoid zero-parameter `MyStruct.new()` on user generic `impl<T> MyStruct<T>` (current `jrt` lacks instantiation dict on 0-arg user associated fns); instead use a free generic constructor `pub fn make_queue<T: NonView>(cap: isize) -> RingQueue<T>` (called as `make_queue<i64>(8)` or inferred from arguments) or construct `RingQueue<i64> { ... }` directly!
+  - Trait declaration & `impl`: methods inside `pub trait Foo { fn bar(self) -> i64 }` omit `pub`; in `impl Foo for MyType { pub fn bar(self) -> i64 { ... } }`, match `.jni`'s `impl Foo for MyType` declaration.
+- **Auto-synthesized `Eq` & `Hash`**: User `struct` / `enum` without custom `drop` automatically satisfy `Eq` and `Hash` when all fields do (`Ord`, `Default`, `Clone` are implemented explicitly when needed; `f32`/`f64` do **not** implement `Eq`/`Ord`/`Hash`).
+- **Zero-implicit-capture closures (`E0212`)**: Every outer variable used in a closure **must** appear in `[...]`:
+  - `fn(x: i64) -> i64 => x * 2` (pure, zero capture)
+  - `fn[limit, mut total, copy tag](x: i64) -> void { if x < limit { total += x } }` (stack closure view; cannot escape function `E0205`; parameter types can be omitted **only** when passed directly to a typed `fn(...)` parameter).
+  - Function type annotations never write `[...]`: `action: fn(i64) -> void`.
+- **Pipe `|>`**: `x |> f(a)` $\Rightarrow$ `f(x, a)`; placeholder `x |> g(a, _)` $\Rightarrow$ `g(a, x)`.
+
+---
+
+## 4. Reference Manuals (Load On Demand)
+
+- **Choosing & using storage domains** (`heap`, `new stack`, `SlotBuf`, brandless `BumpArena` / `arena T`, `handle(own) T` + `handle T` + `borrow`, `gc T`): read [memory_domains.md](./references/memory_domains.md).
+- **Exact built-in & Stage 1 `std` methods/types** (`Vec`, `String`/`str`, scalars, `Tuple`, traits, `@operator`, `std.mem`/`std.math`/`std.io`): read [builtins_and_stdlib.md](./references/builtins_and_stdlib.md) **before guessing method names**.
+
+---
+
+## 5. Compiler Self-Check & Self-Healing Workflow
+
+1. Write `<mod>.jni` (or read existing blueprint) and `<mod>.jn` (UTF-8 without BOM).
+2. Run static check with machine-readable fix recipes:
+   ```bash
+   jenny check <mod>.jn --ai-json
+   ```
+3. Fix all reported diagnostics (`errorCount == 0`), paying attention to `fixRecipe` hints.
+4. Run reference execution (`jrt` checks contracts, memory leaks, UAF, and borrow violations):
+   ```bash
+   jenny run <mod>.jn
+   ```
