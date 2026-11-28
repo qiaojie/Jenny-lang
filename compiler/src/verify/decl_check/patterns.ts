@@ -160,7 +160,11 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       return;
     }
       if (provableWrong("nullable")) {
-        const isBuiltinNullable = ty.kind === "TypeRef" && (ty.ctor === "arena" || (ty.ctor === "handle" && !ty.params.includes("own")));
+        const isBuiltinNullable =
+          ty.kind === "TypeRef" &&
+          (ty.ctor === "arena" ||
+            (ty.ctor === "handle" && !ty.params.includes("own")) ||
+            (ty.ctor === "gc" && ty.params.includes("weak")));
         const hint = isBuiltinNullable ? "（内建可空指针判空请改用 `== null` / `!= null`）" : "";
         diag(dc, E0345, `模式 \`${tag}\` 要求可空类型 \`T?\`，实得 \`${showType(dc, ty)}\`${hint}`, p.span);
       }
@@ -180,9 +184,10 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
     checkPatternShape(dc, dcast.inner, dcast.concrete as TypeExpr, depth + 1);
     return;
   }
-  // P-28 附录 C `R2`（台账 D100、D242，用户 2026-11-26 Q4 拍板）：被测值是 heap / borrow 壳（含嵌套位置，取消 depth === 0 限制）时，
-  // 匹配内层变体 / 结构体模式必须显式写 `*e`。borrow 报 E0345；heap 对齐 D97：内层与模式头异型报 E0345，同型（隐式脱壳）报 E0216
-  if (ty.kind === "TypeRef" && (ty.ctor === "heap" || ty.ctor === "borrow") && p.kind === "PatternVariant" && (expandTypeAlias(dc, ty.inner) ?? ty.inner).kind !== "TypeDyn") {
+  // P-28 附录 C `R2`（台账 D100、D242，用户 2026-11-26 Q4 拍板；core/02 §2.3.1 第 5 条）：
+  // 被测值是 heap / borrow / gc 壳（含嵌套位置，gc dyn 向下转型已由上方 dcast 放行）时，匹配内层变体 / 结构体模式必须显式写 `*e`。
+  // borrow / gc 报 E0345；heap 对齐 D97：内层与模式头异型报 E0345，同型（隐式脱壳）报 E0216
+  if (ty.kind === "TypeRef" && (ty.ctor === "heap" || ty.ctor === "borrow" || ty.ctor === "gc") && p.kind === "PatternVariant" && (expandTypeAlias(dc, ty.inner) ?? ty.inner).kind !== "TypeDyn") {
     const inner = expandTypeAlias(dc, ty.inner) ?? ty.inner;
     const vi0 = variantOf(dc, p.type);
     const patHead0 = patHeadName(dc, p.type);
@@ -197,14 +202,17 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       );
       return;
     }
+    const gcWeakTip = ty.ctor === "gc" && ty.params.includes("weak")
+      ? "先调 `.upgrade()` 并判空窄化后再写 `*p` 匹配"
+      : "显式写 `*`（match *p { … } / if *p is …）";
     diag(dc,
       ty.ctor === "heap" ? E0216 : E0345,
-      `被测值是 \`${showType(dc, ty)}\`：匹配它里面的 \`${p.type.path.join(".")}\` 要显式写 \`*\`（match *p { … } / if *p is …）；不写 * 的模式匹配是隐式脱壳（P-28）`,
+      `被测值是 \`${showType(dc, ty)}\`：匹配它里面的 \`${p.type.path.join(".")}\` 要${gcWeakTip}；不写 * 的模式匹配不允许直接脱壳（core/02 §2.3.1）`,
       p.span,
     );
     return;
   }
-  // P-29 FC-8：引用壳上直接写元组模式——heap / arena 报 E0216（隐式脱壳），borrow / handle 报 E0345（与 PatternVariant 对称）
+  // P-29 FC-8：引用壳上直接写元组模式——heap / arena 报 E0216（隐式脱壳），borrow / handle / gc 报 E0345（与 PatternVariant 对称）
   if (ty.kind === "TypeRef" && p.kind === "PatternTuple") {
     if (ty.ctor === "heap" || ty.ctor === "arena") {
       const hint = ty.ctor === "heap"
@@ -213,10 +221,12 @@ export const checkPatternShape = (dc: DeclCheckCtx, p: Pattern, ty0: TypeExpr, d
       diag(dc, E0216, `被测值是 \`${showType(dc, ty)}\`：不能直接用元组模式隐式脱壳解构（${hint}）`, p.span);
       return;
     }
-    if (ty.ctor === "borrow" || ty.ctor === "handle") {
+    if (ty.ctor === "borrow" || ty.ctor === "handle" || ty.ctor === "gc") {
       const hint = ty.ctor === "borrow"
         ? "请先显式写 `*g` 再用元组模式解构"
-        : "请先经 `h.get()?` 或 `h.get_mut()?` 取 guard，再写 `*g` 解构";
+        : ty.ctor === "gc"
+          ? (ty.params.includes("weak") ? "请先调 `.upgrade()` 判空窄化后再写 `*p` 解构" : "请先显式写 `*g` 再用元组模式解构")
+          : "请先经 `h.get()?` 或 `h.get_mut()?` 取 guard，再写 `*g` 解构";
       diag(dc, E0345, `被测值是 \`${showType(dc, ty)}\`：不能直接用元组模式解构（${hint}）`, p.span);
       return;
     }

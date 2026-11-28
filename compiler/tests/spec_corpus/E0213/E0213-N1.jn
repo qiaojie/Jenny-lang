@@ -1,9 +1,9 @@
 // case: E0213-N1
 // spec: next/03 §11 第 2 条
 // expect: E0213
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
+// exec: skip 反例不执行
 
 struct Node { v: i64 }
 struct Holder { n: gc Node }

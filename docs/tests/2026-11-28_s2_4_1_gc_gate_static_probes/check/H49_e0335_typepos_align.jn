@@ -1,0 +1,5 @@
+// expect: -  裁定 A（D301 收口前）：具体非泛型类型位 gc / handle 载 TreeOnly 都不报，二者对齐
+struct Node { x: i64 }
+struct Cache { b: borrow Node }
+struct S1 { c: gc Cache }
+struct S2 { c: handle Cache }

@@ -1,0 +1,3 @@
+// expect: -  new gc own *p 合法
+struct Node { x: i64 }
+fn ok(own p: heap Node) -> gc Node { return new gc own *p }

@@ -1,0 +1,9 @@
+// case: E0515-N65
+// spec: next/03 §5.2、next/01 §1.5 IT-2、台账 G-44（S2.4-1 Q6 维 ①）：`gc fn(...)` 不满足 `Boxable`，调用 `.weak()` 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn bad(cb: gc fn() -> i64) {
+  cb.weak()
+}

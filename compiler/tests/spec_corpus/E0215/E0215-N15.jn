@@ -1,0 +1,19 @@
+// case: E0215-N15
+// spec: next/01 §2.1、G-43（S2.4-1 E0215 维 ④ 成对同构遮蔽）：外层 `g: Holder` 合法擦除，内层遮蔽 `g: gc Holder` 擦除字段报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(g: Holder, gc_h: gc Holder) -> i64 {
+  val ok: i64 = use_dyn(g.btn)
+  if true {
+    val g: gc Holder = gc_h
+    return use_dyn(g.btn) + ok
+  }
+  return ok
+}

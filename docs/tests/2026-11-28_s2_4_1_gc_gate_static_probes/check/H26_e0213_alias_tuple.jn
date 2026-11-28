@@ -1,0 +1,5 @@
+// expect: E0213  经别名 + 元组嵌套强 gc
+struct Node { x: i64 }
+type G = gc Node
+struct S { t: (i64, G) }
+impl S { fn drop(own self) {} }

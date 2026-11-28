@@ -1,0 +1,13 @@
+// case: E0515-N63
+// spec: next/01 §1.2（S2.4-1 Q4 维 ⑤ `.jni` 配对泛型）：`.jni` 暴露 `<K: Ord>` 泛型函数以 `gc Item` 实例化报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+
+pub fn need_ord<K: Ord>(a: K) -> void {}
+pub fn bad(g: gc Item) -> void {
+  need_ord(g)
+}

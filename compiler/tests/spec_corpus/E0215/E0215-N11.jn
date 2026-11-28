@@ -1,0 +1,17 @@
+// case: E0215-N11
+// spec: next/01 §2.1、next/03 §8.6（S2.4-1 G-43 可空窄化）：`gc? Holder` 窄化后字段 `opt.b` 擦除为栈 `dyn Show` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { b: Btn }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(opt: gc? Holder) -> i64 {
+  if opt != null {
+    return use_dyn(opt.b)
+  }
+  return 0
+}

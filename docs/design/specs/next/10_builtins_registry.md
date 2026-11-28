@@ -503,7 +503,7 @@
 | `handle T` | `get_mut` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T: Boxable` | `(self)` | `borrow(mut) T ! HandleError` | `—` | `—` | `—` | `next/05 §2.3` |
 | `handle T` | `is_borrowed` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T: Boxable` | `(self)` | `bool` | `—` | `—` | `—` | `next/05 §2.2` |
 | `handle T` | `eq` | `现行` | 阶段 2 (`S2.2`, `P-20`) | `domains.jni` | `T: Boxable` | `(self, other: handle T)` | `bool` | `—` | `—` | `—` *(先按 C15 规范化两个操作数再比较 `{ idx, gen }`；空与失效恒相等)* | `next/05 §1.2`, `next/01 §1.2` |
-| `gc T` | `weak` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self)` | `gc(weak) T` | `—` | `—` | `—` *(派生 `gc(weak) T`，首次派生时懒分配弱表项并置 `HAS_WEAK`；仅支持满足 `Boxable` 的具体 `T`，`gc dyn`/`gc fn` 不可派生弱引用)* | `next/03 §5.1`, `next/03 §5.2` |
+| `gc T` | `weak` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T: Boxable` | `(self)` | `gc(weak) T` | `—` | `—` | `—` *(派生 `gc(weak) T`，首次派生时懒分配弱表项并置 `HAS_WEAK`；仅支持满足 `Boxable` 的具体 `T`，`gc dyn`/`gc fn` 不可派生弱引用)* | `next/03 §5.1`, `next/03 §5.2` |
 | `gc T` | `clone` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self)` | `gc T` | `—` | `—` | `—` *(递增对象头强引用计数 `rc++` 返回同对象 `gc T`；溢出报可恢复级 `REFCOUNT_OVERFLOW`)* | `next/03 §2.2`, `next/01 §1.2` |
 | `gc T` | `eq` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self, other: gc T)` | `bool` | `—` | `—` | `—` *(按 8B 托管对象指针身份比较，不解引用内容；按值比较写 `*a == *b`)* | `next/03 §1`, `next/01 §1.2` |
 | `gc T` | `hash` | `vnext` | 阶段 2 (`S2.4`) | `domains.jni` | `T` | `(self)` | `u64` | `—` | `—` | `—` *(按托管对象地址身份散列，与 `gc T.eq` 一致；地址终身恒定)* | `next/03 §1`, `next/01 §1.2` |

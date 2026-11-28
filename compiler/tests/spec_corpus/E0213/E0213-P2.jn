@@ -1,0 +1,17 @@
+// case: E0213-P2
+// spec: next/03 §11 第 2 条（S2.4-1 E0213 正例）：仅含 `gc(weak)` 字段（含泛型 `Box<gc(weak) N>`）允许定义用户 `drop` 钩子
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Node { v: i64 }
+struct WeakOnly { w: gc(weak) Node }
+impl WeakOnly {
+  fn drop(own self) {}
+}
+struct Box<T> { x: T }
+impl<T> Box<T> {
+  fn drop(own self) {}
+}
+fn good(own b: Box<gc(weak) Node>) {}

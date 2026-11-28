@@ -1,0 +1,4 @@
+// expect: -  仅含 gc(weak) 可定义 drop
+struct Node { x: i64 }
+struct S { w: gc(weak) Node }
+impl S { fn drop(own self) {} }

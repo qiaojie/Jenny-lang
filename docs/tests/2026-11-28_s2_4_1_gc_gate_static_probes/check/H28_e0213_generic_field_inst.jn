@@ -1,0 +1,5 @@
+// expect: E0213  泛型 Box<T>+drop 只在另一结构体字段处实例化 Box<gc Node>
+struct Node { x: i64 }
+struct Box<T> { x: T }
+impl<T> Box<T> { fn drop(own self) {} }
+struct U { b: Box<gc Node> }

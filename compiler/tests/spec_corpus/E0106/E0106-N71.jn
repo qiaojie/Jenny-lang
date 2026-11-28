@@ -1,0 +1,12 @@
+// case: E0106-N71
+// spec: core/02 §2.5（S2.4-1 Q1 维 ⑥）：`val g: gc Node` 传给 `mut` 形参重绑（`bar(mut g)`）报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn rebind(mut p: gc Node, q: gc Node) { p = q }
+fn bad(a: gc Node, b: gc Node) {
+  val g: gc Node = a
+  rebind(mut g, b)
+}

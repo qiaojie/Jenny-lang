@@ -1,0 +1,21 @@
+// case: E0106-P23
+// spec: core/02 §2.5（S2.4-1 Q1 维 ⑤ `.jni` 配对 + 泛型实例化）：配对 `.jni` 声明 `gc` 形参与泛型 `gc Box<T>` 穿透写均零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+module case
+
+pub fn set_x(g: gc Node, v: i64) -> void {
+  g.x = v
+}
+
+pub fn set_box<T: Boxable>(g: gc Box<T>, own v: T) -> void {
+  g.val_field = own v
+}
+
+pub fn use_all(g: gc Node, b: gc Box<String>, own s: String) -> void {
+  set_x(g, 1)
+  set_box(b, own s)
+}

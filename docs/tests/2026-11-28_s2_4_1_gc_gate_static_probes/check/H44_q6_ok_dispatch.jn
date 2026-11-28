@@ -1,0 +1,12 @@
+// expect: -  gc T 脱壳 self/mut self、gc dyn 虚表、weak/upgrade/clone/hash
+trait Show { fn show(self) -> i64 }
+struct Node { x: i64 }
+impl Node { fn get(self) -> i64 { return self.x } fn inc(mut self) { self.x += 1 } }
+impl Show for Node { fn show(self) -> i64 { return self.x } }
+fn ok(g: gc Node, d: gc dyn Show) -> i64 {
+  g.inc()
+  val w: gc(weak) Node = g.weak()
+  val u: gc? Node = w.upgrade()
+  val h: u64 = g.hash()
+  return g.get() + d.show()
+}

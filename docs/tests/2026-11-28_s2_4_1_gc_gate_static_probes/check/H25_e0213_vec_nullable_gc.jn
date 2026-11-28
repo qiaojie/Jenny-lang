@@ -1,0 +1,4 @@
+// expect: E0213  Vec<gc? Node> 字段 + drop
+struct Node { x: i64 }
+struct S { xs: Vec<gc? Node> }
+impl S { fn drop(own self) {} }

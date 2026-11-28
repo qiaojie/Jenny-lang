@@ -1,0 +1,7 @@
+// expect: E0215  维③/⑤：跨模块函数摘要 a.view(Place→ret)，以 *g 调用流出视图（检查点③）
+module case
+import lib.a
+fn bad(g: gc a.Doc) -> i64 {
+  val s: str = a.view(*g)
+  return s.len()
+}

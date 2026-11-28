@@ -1,0 +1,7 @@
+// expect: E0215  维⑥：Vec<gc Holder> 元素经 gc 再取字段
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(xs: Vec<gc Holder>) -> i64 { return use_dyn(xs[0].btn) }

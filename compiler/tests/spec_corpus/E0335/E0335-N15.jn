@@ -1,0 +1,13 @@
+// case: E0335-N15
+// spec: next/05 §5.3（S2.4-1 E0335 维 ①）：持有 `borrow` 的 `TreeOnly` 结构体擦除为 `gc dyn Tr` 报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+trait Tr { fn run(self) -> void }
+struct Cache { g: borrow S }
+impl Tr for Cache { fn run(self) -> void {} }
+fn bad(own c: Cache) {
+  val d: gc dyn Tr = new gc own c
+}

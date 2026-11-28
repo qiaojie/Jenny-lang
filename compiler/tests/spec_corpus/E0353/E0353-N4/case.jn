@@ -1,0 +1,13 @@
+// case: E0353-N4
+// spec: next/03 §5.1、next/08 E0353（S2.4-1 Q5 维 ④ 同名异源成对）：本地 `type W = gc S` 的 `W?` 合法，同文件 `a.W?`（`gc(weak) S`）报 E0353
+// expect: E0353
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a
+struct LocalS { id: i64 }
+type W = gc LocalS
+fn ok(x: W?) {}
+fn bad(x: a.W?) {}

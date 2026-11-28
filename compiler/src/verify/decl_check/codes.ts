@@ -6,7 +6,13 @@ export const E0112 = "E0112_UNKNOWN_ATTRIBUTE";
 
 export const E0117 = "E0117_VARIADIC_TYPE_PARAM_NOT_ALLOWED";
 
+export const E0208 = "E0208_MOVE_OUT_OF_SHARED_GC";
+
 export const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
+
+export const E0213 = "E0213_DROP_HOOK_ON_GC_TYPE";
+
+export const E0215 = "E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN";
 
 export const E0304 = "E0304_NESTED_REF_CTOR";
 
@@ -116,6 +122,8 @@ export const E0351 = "E0351_OPT_CHAIN_METHOD_CALL";
 
 export const E0352 = "E0352_FILL_ELEMENT_NOT_TRIVIAL_COPY";
 
+export const E0353 = "E0353_REDUNDANT_GC_WEAK_NULLABLE";
+
 export const E0109 = "E0109_DEFERRED_FEATURE_NOT_IN_MVP";
 
 export const E0227 = "E0227_RCHECK_GUARD_ESCAPES_FENCE";
@@ -148,6 +156,10 @@ export const FIX = {
   [E0349]: "iter fn 调用不是值：只能直接作 `for ... in <iter-call>` 迭代源（或 |> 左端流源）；要取序列请用容器方法取视图。",
   [E0351]: "`?.` 只支持字段访问 `p?.field`，不能接调用：先判空再调——`if p != null { p.m(...) }`、`match p { null -> … some(q) -> q.m(...) }`，或 `(p ?? default).m(...)`。",
   [E0352]: "`fill` 把同一个值按位复制成 N 份，需要析构的元素会被析构 N 次：改成逐元素写法 `[2]S { S { … }, S { … } }`；或先建空容器再逐个放入；或换成可平凡复制的元素类型（泛型元素在定义处写 `<T: TrivialCopy>`）。",
+  [E0353]: "gc(weak) T 已内建 null（entry_idx = u32::MAX，Default = null），请去掉外层 `?` 直接写 `gc(weak) T`（next/03 §5.1）。",
+  [E0208]: "不能从共享托管对象 `gc T` 移出所有权（`own *g`、`own g.field`、模式 `own` 或按值读出 `UniqueMove`）：改用只读/可变借用、`.clone()`、或将可空字段改用 `.take()`（next/03 §9、core/02 §2.3.1）。",
+  [E0213]: "满足 `MayContainStrongGc` 或 `TreeOnly` 的类型不得定义用户 `drop` 钩子：请将需要清理的资源放进不含 `gc` / `TreeOnly` 的子包装类型，或改用显式 `close()` 方法（next/03 §11）。",
+  [E0215]: "禁止从 `gc` 托管对象（含经 `gc` 路径到达的字段或调用流出）创建视图或擦除为栈 `dyn` / `fn`：需要多态请改用 `gc dyn Trait`，需要文本/切片副本请克隆或经托管引用持有（next/03 §8、next/01 §2.1）。",
   [E0109]: "该特性属 vNext/deferred 范围，MVP 门禁拦截：等待对应切片放开后再用。",
   [E0346]: "实参个数与签名不符：按签名补齐或删除实参。",
   [E0112]: "检查属性名与参数：@operator(op) 仅允许在 impl/trait 成员函数上标注 14 项白名单运算符且签名须符合规范（next/01 §1.8）。",

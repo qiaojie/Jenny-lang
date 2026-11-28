@@ -1,0 +1,6 @@
+// expect: E0215  检查点①：(*g).name.as_str()
+struct Doc { name: String }
+fn bad(g: gc Doc) -> i64 {
+  val s: str = (*g).name.as_str()
+  return s.len()
+}

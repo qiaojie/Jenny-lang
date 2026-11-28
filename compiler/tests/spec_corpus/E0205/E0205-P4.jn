@@ -1,0 +1,17 @@
+// case: E0205-P4
+// spec: next/00 §6.1、§6.3（S2.4-1 Q10 正例）：`new gc fn[own x]` / `[copy g]` / `[copy w]` 合法，含 Q1+Q10 组合改字段
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Counter { count: i64 }
+fn good(g: gc Counter, w: gc(weak) Counter, own s: String) -> gc fn() -> i64 {
+  val cb1: gc fn() -> void = new gc fn[copy g]() -> void {
+    g.count += 1
+  }
+  val cb2: gc fn() -> bool = new gc fn[copy w]() -> bool {
+    return w.is_alive()
+  }
+  return new gc fn[own s]() -> i64 => s.len()
+}

@@ -1,0 +1,9 @@
+// case: E0211-N94
+// spec: core/02 §2.3.1 第 4 条（S2.4-1 返工 R1 / 台账 D315 反例）：`own p: heap U`（`U` 为 UniqueMove）上 `return *p` 不得隐式复制拆盒，须写 `return own *p`，报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct U { p: heap i64 }
+
+fn bad(own p: heap U) -> U { return *p }

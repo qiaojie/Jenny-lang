@@ -1,0 +1,4 @@
+// expect: E0345  D316 锁死候选（本单分支已修，基线放行）：嵌套位置 handle(own) T 与 handle T、borrow(mut) T 与 borrow T 是不同类型
+struct Node { x: i64 }
+fn a(own v: Vec<handle(own) Node>) -> Vec<handle Node> { return own v }
+fn b(own v: Vec<handle Node>) -> Vec<handle(own) Node> { return own v }

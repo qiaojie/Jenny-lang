@@ -1,34 +1,6 @@
 {
   "gaps": [
     {
-      "caseId": "mat.opt.gcWeak",
-      "direction": "compiler_lags",
-      "owner": "S2.4",
-      "observed": [],
-      "reason": "S2.4-0 Q5 规定 gc(weak)? T 源码报 E0353，编译器待 S2.4 GC 切片落地"
-    },
-    {
-      "caseId": "mat.alias.opt.gcWeak",
-      "direction": "compiler_lags",
-      "owner": "S2.4",
-      "observed": [],
-      "reason": "S2.4-0 Q5 规定非泛型别名展开后的 gc(weak)? 源码报 E0353，编译器待 S2.4 GC 切片落地"
-    },
-    {
-      "caseId": "mat.gcWeak.dyn",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：vNext gc(weak) dyn P 在 --allow-vnext 下尚未拦截 E0304"
-    },
-    {
-      "caseId": "mat.gcWeak.fn",
-      "direction": "compiler_lags",
-      "owner": "D126",
-      "observed": [],
-      "reason": "D126 ②：vNext gc(weak) fn 在 --allow-vnext 下尚未拦截 E0304"
-    },
-    {
       "caseId": "mat.opt.shared.mutex",
       "direction": "compiler_lags",
       "owner": "D126",

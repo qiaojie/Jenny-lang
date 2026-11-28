@@ -1,0 +1,14 @@
+// case: E0208-N8
+// spec: core/02 §2.3.1 第 3 条（S2.4-1 Q2 维 ④ 成对同构遮蔽）：同构 `heap Node` 可合法 `own *g` 拆盒，内层遮蔽 `gc Node` 写 `own *g` 报 E0208
+// expect: E0208
+// mode: run
+// milestone: M5
+
+struct Node { p: heap i64 }
+fn bad(own h: heap Node, gc_ref: gc Node) {
+  val ok: Node = own *h
+  if true {
+    val h: gc Node = gc_ref
+    val ng: Node = own *h
+  }
+}

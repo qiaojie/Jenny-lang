@@ -294,7 +294,7 @@ Jenny **严禁 Go 式的"纯隐式结构化接口匹配（Structural Duck Typing
 2. **`mut dyn Trait` 独占借用双向封锁（M5）**：擦除为 `mut dyn Trait` 要求源位置为可变位置（否则报 `E0106_READONLY_PARAM_MUTATION`）且未被既有借用或视图冻结（否则报 `E0202_VIEW_INVALIDATION`）；在 `mut dyn Trait` 存活期间，原宿主进入 `MutBorrowed` 状态，既禁止写入 / `mut` / `own` / `drop`（`E0202`），也**双向禁止对原宿主位置的直接只读访问**（`E0106`）。
 
 **`gc T` / `gc dyn` / `gc fn` 的擦除与栈借用边界（S2-PATCH-1；2026-11-27 Wave 2 `Q3` 补齐）**：
-- 托管共享对象（`v: gc T`）**只能隐式向上擦除为 `gc dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait` / `mut dyn Trait`**（违者报 **`E0215`** 多别名变体）[^4]；
+- 托管共享对象（`v: gc T`）**只能隐式向上擦除为 `gc dyn Trait`**（托管多态指针），**严禁擦除为栈借用 `dyn Trait` / `mut dyn Trait`**（含经 `gc` 路径到达的字段位置，如 `use_dyn(g.btn)`，`G-43`，2026-11-28；违者一律报 **`E0215`** 多别名变体）[^4]；
 - **`gc dyn Trait` 禁止转为栈借用 `dyn Trait` / `mut dyn Trait`**（违者报 **`E0215`**），且对 `gc dyn Trait` 写前缀解引用 `*gc_dyn` 同 `*heap_dyn` 报 **`E0345`**（不定长类型不可解引用，[core/02 §2.3.1](../core/02_ownership_and_borrowing.md)）；
 - **对托管闭包 `f: gc fn(...)` 写 `*f` 借出栈闭包视图 `fn(...)` 一律报 `E0215`**（禁止跨 `gc` 产出栈视图载体，与 [next/00 §6.3](./00_syntax_and_control_flow.md) 保持一致）：
 

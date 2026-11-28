@@ -1,9 +1,9 @@
 // case: E0215-P1
 // spec: next/03 §8
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
+// exec: skip S2.4-1 仅落地 gc 静态规则，执行期见 S2.4-3
 
 struct Doc { title: String }
 fn good(d: gc Doc) -> String {

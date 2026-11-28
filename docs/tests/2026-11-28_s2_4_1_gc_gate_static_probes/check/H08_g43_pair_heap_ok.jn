@@ -1,0 +1,8 @@
+// expect: -  维④成对：同形 heap 宿主与普通 mut 形参字段擦除零诊断（对照 H03/H07）
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+struct Outer { g: heap Holder }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn ok(o: Outer, h: Holder) -> i64 { return use_dyn(o.g.btn) + use_dyn(h.btn) }

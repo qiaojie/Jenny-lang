@@ -1,0 +1,2 @@
+module lib.a
+pub struct S { pub x: i64 }

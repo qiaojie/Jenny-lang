@@ -1,0 +1,14 @@
+// case: E0335-P2
+// spec: next/05 §5.3（S2.4-1 E0335 正例）：`gc(weak) N` 非 TreeOnly 可存入 `new gc`，且泛型 `type G<T> = gc T` 实例化 `G<dyn Show>` 为合法擦除载体不误报 E0335
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+trait Show { fn show(self) -> i64 }
+struct Node { v: i64 }
+struct Holder { w: gc(weak) Node }
+type G<T> = gc T
+fn good(w: gc(weak) Node, d: G<dyn Show>) -> gc Holder {
+  return new gc Holder { w: w }
+}

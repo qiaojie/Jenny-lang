@@ -1,0 +1,7 @@
+// expect: -  维④同名对照：(*g).weak() 显式穿透调内层方法；g.weak() 赋 gc(weak) 合法
+module case
+import lib.a
+fn ok(g: gc a.Node) -> i64 {
+  val w: gc(weak) a.Node = g.weak()
+  return (*g).weak()
+}

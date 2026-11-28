@@ -1,0 +1,5 @@
+// expect: E0208  gc Vec<Unique> 下标 own 移出
+struct Unique { p: heap i64 }
+fn bad(xs: gc Vec<Unique>) {
+  val u: Unique = own xs[0]
+}

@@ -1,0 +1,9 @@
+// expect: -  对照：经 gc 的可空字段 .take() 合法；SharedValue 字段读出合法；gc 自身复制/clone 合法
+struct Unique { p: heap i64 }
+struct Node { u: Unique?, s: String }
+fn ok(g: gc Node) {
+  val a: Unique? = g.u.take()
+  val s: String = g.s
+  val g2: gc Node = g
+  val g3: gc Node = g.clone()
+}

@@ -1,0 +1,12 @@
+// case: E0353-P1
+// spec: next/03 §5.1（Wave 2 Q5）：gc(weak) T 内建 null 与 Default = null，无需外层 ?
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip 运行期断言随 S2.4-3
+
+struct Node { id: i64 }
+fn good() -> bool {
+  val w: gc(weak) Node = null
+  return w == null
+}

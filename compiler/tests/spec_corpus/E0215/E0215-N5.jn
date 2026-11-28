@@ -1,0 +1,11 @@
+// case: E0215-N5
+// spec: next/01 §2.1（S2.4-1 Q3 检查点 ②）：`gc dyn Show` 降级为栈 `dyn Show` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(d: gc dyn Show) -> i64 {
+  return use_dyn(d)
+}

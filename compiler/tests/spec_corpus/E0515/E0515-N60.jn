@@ -1,0 +1,11 @@
+// case: E0515-N60
+// spec: next/01 §1.2（S2.4-1 Q4 维 ①）：`gc U` 不满足 `Ord` 约束，实例化 `<K: Ord>` 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Item { x: i64 }
+fn need_ord<K: Ord>(a: K) {}
+fn bad(g: gc Item) {
+  need_ord(g)
+}

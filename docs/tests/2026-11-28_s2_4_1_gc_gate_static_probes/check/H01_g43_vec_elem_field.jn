@@ -1,0 +1,7 @@
+// expect: E0215  维①：经 gc 路径的 Vec 元素字段擦除为栈 dyn（多跳+下标）
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btns: Vec<Btn> }
+fn use_dyn(d: dyn Show) -> i64 { return d.show() }
+fn bad(g: gc Holder) -> i64 { return use_dyn(g.btns[0]) }

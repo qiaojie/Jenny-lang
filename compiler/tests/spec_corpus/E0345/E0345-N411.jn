@@ -1,0 +1,11 @@
+// case: E0345-N411
+// spec: next/05 §2.1、P-20（S2.4-1 返工 R2(a) / 台账 D316）：嵌套位置 `Vec<handle(own) Node>` 不可进入 `Vec<handle Node>`（`typeSame` 须区分主柄 `own` 参数），报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+
+fn bad(own v: Vec<handle(own) Node>) -> Vec<handle Node> {
+  return own v
+}

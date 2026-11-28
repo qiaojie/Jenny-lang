@@ -1,0 +1,12 @@
+// case: E0208-N7
+// spec: next/03 §9 第 5 条（S2.4-1 Q2 维 ③ 模块限定路径）：经 `gc a.Pair` 执行 `own g.u` 报 E0208
+// expect: E0208
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a
+fn bad(g: gc a.Pair) {
+  val x: heap a.Node = own g.u
+}

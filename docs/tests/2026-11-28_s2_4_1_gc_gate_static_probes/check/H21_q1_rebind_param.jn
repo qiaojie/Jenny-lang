@@ -1,0 +1,3 @@
+// expect: E0106  Q1：只读形参 gc 重指向
+struct Node { x: i64 }
+fn bad(g: gc Node, g2: gc Node) { g = g2 }

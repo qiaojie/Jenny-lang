@@ -1,0 +1,9 @@
+// expect: E0335  两层泛型转发后实例化 TreeOnly 进 gc
+struct Node { x: i64 }
+fn box_it<T: Boxable>(own x: T) -> gc T { return new gc own x }
+fn outer<U: Boxable>(own u: U) -> gc U { return box_it(own u) }
+@safe("仅测 E0335")
+fn bad(h: handle Node) -> void ! HandleError {
+  val b: borrow Node = h.get()?
+  val g = outer(own b)
+}

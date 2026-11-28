@@ -19,6 +19,7 @@ import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../..
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { domainBoundType, sendType } from "../predicates.ts";
+import { checkDropHookGcOrTreeOnly } from "../gc/index.ts";
 import {
   type FixCode,
   E0511,
@@ -631,8 +632,12 @@ export function checkTopDecls(dc: DeclCheckCtx): void {
             me.target.args.every((a) => a.k === "p") &&
             new Set(me.target.args.map((a) => (a as { name: string }).name)).size === me.target.args.length;
           for (const m of d.members) {
-            if (m.kind === "FnDecl" && isDropHook(m, hostOfImpl(d)) && !isDropTgtOk) {
-              diag(dc, E0517, `drop 只能定义在非泛型目标或「每个实参都是互不相同的 impl 形参」的目标上（\`${showType(dc, me.forType)}\` 是特化目标，next/01 §1.5 IT-7）`, m.span);
+            if (m.kind === "FnDecl" && isDropHook(m, hostOfImpl(d))) {
+              if (!isDropTgtOk) {
+                diag(dc, E0517, `drop 只能定义在非泛型目标或「每个实参都是互不相同的 impl 形参」的目标上（\`${showType(dc, me.forType)}\` 是特化目标，next/01 §1.5 IT-7）`, m.span);
+              }
+              // E0213（next/03 §11 第 2 条）：定义处检查具体类型是否满足 MayContainStrongGc ∨ TreeOnly
+              checkDropHookGcOrTreeOnly(dc, me.forType, m.span);
             }
           }
           for (const [mem, provs] of dc.in.idx.memberAll) {

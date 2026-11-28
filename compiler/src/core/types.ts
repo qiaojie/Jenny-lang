@@ -53,6 +53,7 @@ export interface FnSig {
   }[];
   readonly ret: CoreType | null;
   readonly err?: readonly string[] | null;
+  readonly isAsync?: boolean;
 }
 
 /**

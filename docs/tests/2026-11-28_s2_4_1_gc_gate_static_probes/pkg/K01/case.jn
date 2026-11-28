@@ -1,0 +1,6 @@
+// expect: E0215  维②：成员导入 import lib.{..} + type 别名 GH = gc Holder，字段擦除
+module case
+import lib.{Widget, Holder}
+type GH = gc Holder
+fn use_w(w: dyn Widget) -> i64 { return w.id() }
+fn bad(g: GH) -> i64 { return use_w(g.btn) }

@@ -1,0 +1,13 @@
+// case: E0106-P20
+// spec: core/02 §2.5、§3.1 第 9 条（S2.4-1 Q1 维 ① `@tls static`）：`@tls static G: gc S` 跨 gc 共享边改写对象字段合法，不报 E0106
+// expect: -
+// mode: run
+// milestone: M5
+// vnext: true
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Node { x: i64 }
+@tls static G: gc Node = new gc Node { x: 0 }
+fn good() {
+  G.x = 1
+}

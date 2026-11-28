@@ -1,0 +1,19 @@
+// case: E0215-P4
+// spec: next/01 §2.1、next/03 §8.6（S2.4-1 Q3 正例）：`gc B` 向上擦除为 `gc dyn Show` 与 `is B(b)` 向下转型零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+
+fn good(own g: gc Btn) -> i64 {
+  val d: gc dyn Show = own g
+  if d is Btn(b) {
+    val b2: gc Btn = own b
+    return b2.x
+  }
+  return d.show()
+}

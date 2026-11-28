@@ -1,0 +1,5 @@
+// expect: E0515  Q11 arena 头：new arena(a) own p（p: heap Node）同路径
+struct Node { x: i64 }
+fn bad(a: BumpArena, own p: heap Node) -> arena Node {
+  return new arena(a) own p
+}

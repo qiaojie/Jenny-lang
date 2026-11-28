@@ -1,0 +1,4 @@
+// expect: E0215  维⑤泛型：.jni 泛型签名 gc Wrap<T>，体内 g.v 擦除为 dyn Show
+module case
+fn use_s(s: dyn Show) -> i64 { return s.show() }
+pub fn bad<T: Show>(g: gc Wrap<T>) -> i64 { return use_s(g.v) }

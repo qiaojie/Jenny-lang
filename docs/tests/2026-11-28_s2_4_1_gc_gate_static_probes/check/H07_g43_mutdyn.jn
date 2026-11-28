@@ -1,0 +1,8 @@
+// expect: E0215  维①：mut dyn 实参经 gc 多跳
+trait Show { fn bump(mut self) }
+struct Btn { x: i64 }
+impl Show for Btn { fn bump(mut self) { self.x += 1 } }
+struct Inner { btn: Btn }
+struct Holder { inner: Inner }
+fn use_mut(d: mut dyn Show) { d.bump() }
+fn bad(g: gc Holder) { use_mut(mut g.inner.btn) }

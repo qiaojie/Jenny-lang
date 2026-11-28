@@ -1,0 +1,11 @@
+// expect: E0215  维④同名异源：本地 struct Holder 与 lib Holder 同名；a.Holder 普通值擦除合法，本地 gc Holder 字段擦除报 E0215（仅 1 处）
+module case
+import lib.a
+trait Show { fn show(self) -> i64 }
+struct Btn { x: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.x } }
+struct Holder { btn: Btn }
+fn use_w(w: dyn a.Widget) -> i64 { return w.id() }
+fn use_s(s: dyn Show) -> i64 { return s.show() }
+fn ok(h: a.Holder) -> i64 { return use_w(h.btn) }
+fn bad(g: gc Holder) -> i64 { return use_s(g.btn) }

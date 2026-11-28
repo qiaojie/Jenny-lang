@@ -1,0 +1,12 @@
+// case: E0515-N66
+// spec: next/03 §5.2、台账 G-44（S2.4-1 Q6 维 ⑤ `.jni` 配对泛型）：无 `Boxable` 边界的泛型 `fn mk<T>(g: gc T)` 调 `g.weak()` 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+
+pub fn mk<T>(g: gc T) -> gc(weak) T {
+  return g.weak()
+}

@@ -1,0 +1,14 @@
+// case: E0215-N9
+// spec: next/01 §2.1、next/03 §8.6（S2.4-1 G-43 方案 A）：经 `gc` 路径到达的字段 `mut g.btn` 擦除为栈 `mut dyn Show` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+trait Show { fn bump(mut self) -> void }
+struct Btn { x: i64 }
+impl Show for Btn { fn bump(mut self) -> void { self.x += 1 } }
+struct Holder { btn: Btn }
+fn use_mut_dyn(d: mut dyn Show) { d.bump() }
+fn bad(g: gc Holder) {
+  use_mut_dyn(mut g.btn)
+}

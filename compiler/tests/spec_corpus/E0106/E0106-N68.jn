@@ -1,0 +1,11 @@
+// case: E0106-N68
+// spec: core/02 §2.5（S2.4-1 Q1 维 ①）：`val g: gc Node` 重指向绑定本身报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(a: gc Node, b: gc Node) {
+  val g: gc Node = a
+  g = b
+}

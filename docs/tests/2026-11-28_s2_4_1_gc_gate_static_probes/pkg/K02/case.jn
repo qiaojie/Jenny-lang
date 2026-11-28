@@ -1,0 +1,4 @@
+// expect: E0208  维②：成员导入 Pair，经 gc own 字段
+module case
+import lib.{Pair}
+fn bad(g: gc Pair) { val u: heap i64 = own g.u }

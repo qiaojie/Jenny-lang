@@ -1,0 +1,12 @@
+// case: E0208-P4
+// spec: core/02 §2.3.1 第 4 条（S2.4-1 Q2 正例）：读取 `gc` 对象上的 `TrivialCopy` 字段 `val x = g.n` 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Node { n: i64 }
+fn good(g: gc Node) -> i64 {
+  val x: i64 = g.n
+  return x
+}

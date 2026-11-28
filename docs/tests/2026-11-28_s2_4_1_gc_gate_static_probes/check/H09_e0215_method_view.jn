@@ -1,0 +1,7 @@
+// expect: E0215  检查点③：经 gc 接收者调用户方法，摘要 self(Place)→ret 流出视图
+struct Doc { name: String }
+impl Doc { fn title(self) -> str { return self.name.as_str() } }
+fn bad(g: gc Doc) -> i64 {
+  val s: str = g.title()
+  return s.len()
+}

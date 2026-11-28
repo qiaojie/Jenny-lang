@@ -1,0 +1,13 @@
+// case: E0213-N7
+// spec: next/03 §11 第 2 条（S2.4-1 E0213 维 ⑤ `.jni` 配对 + 泛型实例化）：配对泛型 `Box<T>` 带 `drop` 实例化为 `Box<gc S>` 报 E0213
+// expect: E0213
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+
+impl<T> Box<T> {
+  fn drop(own self) -> void {}
+}
+pub fn bad(own b: Box<gc S>) -> void {}

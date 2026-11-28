@@ -1,9 +1,8 @@
 // case: E0208-P1
 // spec: next/03 §9 第 5 条
 // expect: -
-// mode: gap
+// mode: run
 // milestone: M5
-// vnext: true
 
 struct Node { v: i64 }
 struct Pair { a: heap Node, b: i64 }

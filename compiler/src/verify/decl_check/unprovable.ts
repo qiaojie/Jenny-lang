@@ -73,17 +73,17 @@ export const probeRef = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         if (DEFERRED_HOSTS.has(x.name)) { verdict = gatedBy(dc, gatedOwnerOfHost(x.name)); return; }
         // 值位未知名：已导入→external（导入表声明了它）；否则 E0347 域
         if (!nameResolvable(x)) { verdict = dc.in.importedNames.has(x.name) || dc.in.importPathSegs.has(x.name) ? "external" : "reported"; return; }
-        // 绑定类型落在延迟域（`gc T`、`shared T`、`static c: FiberLocal<i64>`）→ gated（S2.1b-3 复验；二次复验补 static 声明类型）
-        { const bt = env.get(x.name) ?? dc.in.idx.statics.get(identName(x))?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(dc, deferredOwnerIn(bt) ?? "S2.4–S4.1"); }
+        // 绑定类型落在延迟域（`shared T`、`static c: FiberLocal<i64>`）→ gated
+        { const bt = env.get(x.name) ?? dc.in.idx.statics.get(identName(x))?.type; if (bt !== undefined && bt !== null && containsDeferredTy(bt)) verdict = gatedBy(dc, deferredOwnerIn(bt) ?? "S3.3–S4.1"); }
         return;
       case "FieldExpr": {
         if (x.target.kind === "IdentExpr") {
           if (DEFERRED_HOSTS.has(x.target.name)) { verdict = gatedBy(dc, gatedOwnerOfHost(x.target.name)); return; }
           if (!nameResolvable(x.target)) { verdict = dc.in.importedNames.has(x.target.name) || dc.in.importPathSegs.has(x.target.name) ? "external" : "reported"; return; }
         }
-        // 延迟存储域（gc/raw/shared）宿主 → gated（特性未放开，E0109 域）
+        // 延迟存储域（raw/shared）宿主 → gated（特性未放开，E0109 域）
         const tt = synth(dc, x.target, env);
-        if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(dc, GATED_CTOR_OWNER[tt.ctor] ?? "S2.4–S4.1"); return; }
+        if (tt?.kind === "TypeRef" && DEFERRED_CTORS.has(tt.ctor)) { verdict = gatedBy(dc, GATED_CTOR_OWNER[tt.ctor] ?? "S3.3–S4.1"); return; }
         const bt = tt?.kind === "TypeRef" ? tt.inner : tt?.kind === "TypeDyn" ? tt.target : tt;
           if (bt?.kind === "TypeName") {
           const h = nomName(bt);
@@ -107,9 +107,9 @@ export const probeRef = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
           } else if (!memberVisible(dc, h, x.name) && dc.in.idx.variants.get(`${h}.${x.name}`) === undefined) {
               verdict = "reported";
           } else {
-            // 成员本身可见但其声明类型是延迟域（如 `Vec<gc T>`、`shared T`）→ gated
+            // 成员本身可见但其声明类型是延迟域（如 `Vec<shared T>`、`shared T`）→ gated
             const fd = dc.in.idx.structs.get(h)?.members.find((m) => m.kind === "FieldDecl" && m.name === x.name);
-            if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = gatedBy(dc, deferredOwnerIn(fd.type) ?? "S2.4–S4.1");
+            if (fd !== undefined && fd.kind === "FieldDecl" && containsDeferredTy(fd.type)) verdict = gatedBy(dc, deferredOwnerIn(fd.type) ?? "S3.3–S4.1");
           }
         } else if (bt !== null && bt !== undefined && tt?.kind === "TypeDyn") {
           verdict = null; // dyn 目标非 TypeName 的怪形态——保守不归类

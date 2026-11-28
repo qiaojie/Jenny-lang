@@ -1,0 +1,12 @@
+// case: E0211-N93
+// spec: next/01 §2.1 L363（S2.4-1 Q6）：经 `gc dyn Trait` 调用 `own self` 虚表方法报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+trait Consumable {
+  fn consume(own self) -> void
+}
+fn bad(d: gc dyn Consumable) {
+  d.consume()
+}

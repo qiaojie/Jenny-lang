@@ -27,6 +27,8 @@ import {
   lookupBumpArenaMethod,
   reportArenaDirectFieldRead,
 } from "../arena/index.ts";
+import { checkGcMethodCall, isGcDyn, isGcFn, isGcRef, isGcWeak, isStrongGc } from "../gc/index.ts";
+import { satisfiesTrait } from "./bounds.ts";
 
 /** E0339：方法或关联函数调用存在性核查（仅当接收者或关联宿主为已知类型时检查；Q4 未知类型跳过） */
 export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): void => {
@@ -144,20 +146,25 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
     });
     return;
   }
+  if (isGcRef(bt0)) {
+    if (checkGcMethodCall(dc, bt0, c.name, c.span, (inner, bound) => satisfiesTrait(dc, inner, bound, dc.state.ctx.typeParams))) {
+      return;
+    }
+  }
   if (bt0.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
     if (lookupBumpArenaMethod(c.name, false) === null) {
       diag(dc, E0339, `内建类型 \`BumpArena\` 没有方法 \`${c.name}\``, c.span);
     }
     return;
   }
-  if (bt0.kind === "TypeRef" && bt0.ctor !== "heap" && bt0.ctor !== "borrow") {
+  if (bt0.kind === "TypeRef" && bt0.ctor !== "heap" && bt0.ctor !== "borrow" && bt0.ctor !== "gc") {
       if (c.name === "eq" || c.name === "cmp" || c.name === "hash") {
         diag(dc, E0339, `引用/句柄类型 \`${bt0.ctor} ${typeHeadName(bt0.inner)}\` 没有方法 \`${c.name}\``, c.span);
     }
     return;
   }
-  // `borrow T`（guard）透明投射：成员查找落到 `T`（own self 方法的 E0211 归 S2.2-2）
-  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
+  // `borrow T`（guard）与强 `gc T` / `gc dyn` 透明投射：未命中内建闭集时成员查找落到内层一层
+  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
   if (bt.kind === "TypeSlice") {
       if (
         !BUILTIN_METHODS.has(`[]T.${c.name}`) &&
@@ -358,9 +365,17 @@ export const checkFieldAccess = (dc: DeclCheckCtx, e0: Extract<Expr, { kind: "Fi
       diag(dc, E0339, `句柄 \`${showType(dc, bt0)}\` 没有字段 \`${e.name}\`（句柄不自动脱壳，先 \`h.get()?\` 或 \`h.get_mut()?\` 取 guard，P20-R4）`, e.span);
     return;
   }
+  if (isGcWeak(bt0)) {
+    diag(dc, E0339, `弱托管引用 \`${showType(dc, bt0)}\` 没有字段 \`${e.name}\`（\`gc(weak) T\` 不自动脱壳，请先 \`.upgrade()\` 并判空窄化）`, e.span);
+    return;
+  }
+  if (isGcDyn(dc, bt0) || isGcFn(dc, bt0)) {
+    diag(dc, E0339, `\`${showType(dc, bt0)}\` 没有字段 \`${e.name}\``, e.span);
+    return;
+  }
   // P-35 FC-1：arena 指针字段读先查内层字段存在性（缺字段直接报 E0339 不报 E0329），存在时再报 E0329（由 @safe 统一放行）
   const arenaRecv = isArenaRef(bt0) ? bt0 : null;
-  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena")
+  const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena" || isStrongGc(bt0))
     ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner)
     : bt0;
   if (arenaRecv !== null && bt.kind !== "TypeName" && bt.kind !== "TypeTuple") {

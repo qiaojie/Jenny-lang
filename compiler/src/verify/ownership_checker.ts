@@ -37,6 +37,7 @@ import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
 import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
+import { exprCrossesGcEdge, exprInvolvesGc, isStrongGcCore, pathCrossesGcEdge } from "./gc/gc_ownership.ts";
 import { exactGatedOwnerOfTypeExpr, skip, skipMark, skipRollback } from "./skip_audit.ts";
 import { displayName, fullForm } from "./type_names.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
@@ -110,9 +111,11 @@ export type SemaCode =
   | "E0203_VIEW_STRUCT_ESCAPE"
   | "E0205_STACK_CLOSURE_ESCAPE"
   | "E0207_LOCAL_VIEW_RETURN_ESCAPE"
+  | "E0208_MOVE_OUT_OF_SHARED_GC"
   | "E0211_IMPLICIT_MOVE_FORBIDDEN"
   | "E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN"
   | "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP"
+  | "E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN"
   | "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN"
   | "E0219_DROP_HOOK_CONSUMES_SELF"
   | "E0220_DIRECT_DROP_HOOK_CALL"
@@ -142,9 +145,11 @@ const FIX: Record<SemaCode, string> = {
   E0203_VIEW_STRUCT_ESCAPE: "视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。",
   E0205_STACK_CLOSURE_ESCAPE: "含借用捕获的栈闭包不得离开本次调用：不得返回、存入堆或更长寿绑定。去掉捕获（零捕获闭包可直接返回），或改用拥有值。",
   E0207_LOCAL_VIEW_RETURN_ESCAPE: "返回视图的来源不能是本函数局部、own 形参或语句级临时值。改为返回拥有值（String），或让视图直接来自签名上可返回的形参。",
+  E0208_MOVE_OUT_OF_SHARED_GC: "不能从共享托管对象 `gc T` 移出所有权（`own *g`、`own g.field`、模式 `own` 或按值读出 `UniqueMove`）：改用只读/可变借用、`.clone()`、或将可空字段改用 `.take()`（next/03 §9、core/02 §2.3.1）。",
   E0211_IMPLICIT_MOVE_FORBIDDEN: "UniqueMove 要显式 own。调用写 f(own x)，绑定写 val y = own x；只读借用不要加 own。",
   E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN: "闭包体引用了未列入捕获清单的外层绑定。在 fn[...] 里写出捕获（默认借用 / mut / own / copy）。",
   E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP: "结构性位置不能单独 own：只能在 fn drop(own self) 里拆字段。请整体 own 宿主，或改用 T? 字段配合 .take()。",
+  E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN: "禁止从 `gc` 托管对象（含经 `gc` 路径到达的字段或调用流出）创建视图或擦除为栈 `dyn` / `fn`：需要多态请改用 `gc dyn Trait`，需要文本/切片副本请克隆或经托管引用持有（next/03 §8、next/01 §2.1）。",
   E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN: "heap T 不能隐式脱壳进入 T 位置。请按借用或拆盒意图显式写 *p、mut *p 或 own *p，或改被调签名为 heap T。",
   E0219_DROP_HOOK_CONSUMES_SELF: "drop 钩子里不能整体消费或覆写 self——钩子在析构路径上执行，self 的残体由运行期收尾。只读写字段，需要移交的值在调用 drop 前取走。",
   E0220_DIRECT_DROP_HOOK_CALL: "不得直接调用 drop 钩子。写 drop x 提前析构；钩子只能由析构路径调用。",
@@ -169,9 +174,11 @@ const E0202 = "E0202_VIEW_INVALIDATION";
 const E0203 = "E0203_VIEW_STRUCT_ESCAPE";
 const E0205 = "E0205_STACK_CLOSURE_ESCAPE";
 const E0207 = "E0207_LOCAL_VIEW_RETURN_ESCAPE";
+const E0208 = "E0208_MOVE_OUT_OF_SHARED_GC";
 const E0211 = "E0211_IMPLICIT_MOVE_FORBIDDEN";
 const E0212 = "E0212_IMPLICIT_CLOSURE_CAPTURE_FORBIDDEN";
 const E0214 = "E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP";
+const E0215 = "E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN";
 const E0216 = "E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN";
 const E0219 = "E0219_DROP_HOOK_CONSUMES_SELF";
 const E0220 = "E0220_DIRECT_DROP_HOOK_CALL";
@@ -251,6 +258,8 @@ interface Binding {
   arenaDomainLocks?: readonly { readonly name: string; readonly seq: number; readonly fields: readonly string[] }[];
   /** S2.3-1a：经 `arena(mut) T.get_mut()?` 产出的局部可写对象借用（允许 `val g` 写字段，禁取内联数组视图报 E0325） */
   arenaMutObj?: boolean;
+  /** S2.4-1（G-43 / next/03 §8.4）：由经 `gc` 路径的 `match *g` / `if *g is` / `for`（`UniqueMove` 元素）产出的借用绑定 */
+  fromGc?: boolean;
 }
 
 /** 每函数 FlowImpl：形参令牌 → ret / mut 去向（K1 §5，C3.5 落地产物序列化） */
@@ -369,6 +378,23 @@ class Checker {
 
   private get arenaEmit(): (code: string, span: SourceSpan, message: string) => void {
     return (code, span, message) => this.err(code as SemaCode, span, message);
+  }
+
+  private readonly gcViewReported = new Set<string>();
+
+  private errGcView(span: SourceSpan, message: string): void {
+    const k = `${span.file}:${span.startLine}:${span.startCol}:${span.endLine}:${span.endCol}`;
+    if (this.gcViewReported.has(k)) return;
+    this.gcViewReported.add(k);
+    this.err(E0215, span, message);
+  }
+
+  private gcCrossesEdge(e: BcExpr): boolean {
+    return exprCrossesGcEdge(e, (n) => this.lookup(n), (x) => this.tyOf(x), (t, f) => this.fieldType(t, f), elemType);
+  }
+
+  private gcInvolves(e: BcExpr): boolean {
+    return exprInvolvesGc(e, (n) => this.lookup(n), (x) => this.tyOf(x), (t, f) => this.fieldType(t, f), elemType);
   }
 
   private readonly resolveCoreExprTy = (x: CoreExpr): TypeExpr | null =>
@@ -629,7 +655,7 @@ class Checker {
   private toDyn(e: BcExpr): { readonly mut: boolean } | null {
     const co = e.src?.coerce;
     if (co === undefined) return null;
-    for (const c of co) if (c.kind === "ToDyn") return c;
+    for (const c of co) if (c.kind === "ToDyn" && c.to.kind === "TypeDyn") return c;
     return null;
   }
 
@@ -826,6 +852,10 @@ class Checker {
    */
   private redundantOwn(cur: BcExpr, span: SourceSpan): boolean {
     if (this.ownMoves(cur)) return false;
+    // S2.4-1 Q2 / E0208：显式写出 `own *g` 或经 `gc` 路径的 `own g.f` 属于禁止的共享拆盒/移出，
+    // 须交由 ownPlace 报 E0208，不能降级成 W0203 空操作（core/02 §2.3.1 第 3 条、next/03 §9 第 5 条）
+    if (cur.kind === "deref" && isStrongGcCore(this.tyOf(cur.inner))) return false;
+    if (this.hasProjection(cur) && this.gcCrossesEdge(cur)) return false;
     this.err(W0203, span, `多写的 own：${this.isPlaceExpr(cur) ? "可平凡复制的值或视图" : "临时值"}按值传递，不需要 own（空操作，位置之后照常可用）`);
     return true;
   }
@@ -1414,6 +1444,8 @@ class Checker {
         emitArenaTrivialBorrowForbidden(this.arenaEmit, st.span, "的内联数组做 `for` 借用迭代");
       }
       const borrowArenaLocks = this.arenaDomainLocksOfExpr(st.host);
+      // S2.4-1（G-43 方案 A、core/02 §2.3.1 第 4 条、next/03 §8.4）：经 gc 路径的借用绑定保留 fromGc 标记
+      const bindFromGc = st.borrow === "borrow" && (storage === "unique" || seg0 === "whole") && this.gcCrossesEdge(st.host);
       const seq = this.seqCounter++;
       stampArenaGuardOrigin(origin, st.name, seq);
       frame.push({
@@ -1429,6 +1461,7 @@ class Checker {
         mode: null,
         seq,
         ...(st.deferredOwn === true ? { deferredOwn: true } : {}),
+        ...(bindFromGc ? { fromGc: true } : {}),
         ...(hostSrcs.length > 0 || containsGuard(this.model, ty) ? { guardSrc: dedupGuardSrc(hostSrcs) } : {}),
         ...(borrowArenaLocks.length > 0 ? { arenaDomainLocks: borrowArenaLocks } : {}),
       });
@@ -1509,6 +1542,11 @@ class Checker {
       ...(initArenaLocks.length > 0 ? { arenaDomainLocks: initArenaLocks } : {}),
       ...(initArenaMutObj ? { arenaMutObj: true } : {}),
     });
+  }
+
+  private isRangeIndex(e: Extract<BcExpr, { kind: "index" }>): boolean {
+    const idx0 = e.index.kind === "seq" && e.index.exprs.length === 1 ? e.index.exprs[0]! : e.index;
+    return idx0.kind === "struct" && (idx0.typeName === "Range" || idx0.typeName === "RangeInclusive");
   }
 
   private indexOpCall(e: Extract<BcExpr, { kind: "index" }>): Extract<BcExpr, { kind: "call" }> | null {
@@ -1918,8 +1956,8 @@ class Checker {
     }
     if (consuming || peeled.owned) this.ownPlace(peeled.expr);
     else if (this.toDyn(expr) !== null || (destTy !== null && this.isDynTy(peelNullable(destTy)))) this.checkExpr(expr);
-    // 用户下标算符的操作数是调用实参。rootPath 会把它收成容器本身，copyPlace 就不再看 own。
-    else if (expr.kind === "index" && this.indexOpCall(expr) !== null) this.checkExpr(expr);
+    // 用户下标算符与区间切片都不是普通元素位置复制，转 checkExpr 处理调用实参 / 区间切片视图检查
+    else if (expr.kind === "index" && (this.indexOpCall(expr) !== null || this.isRangeIndex(expr))) this.checkExpr(expr);
     else if (this.rootPath(expr) !== null) this.copyPlace(expr);
     else this.checkExpr(expr);
   }
@@ -1960,8 +1998,8 @@ class Checker {
       this.checkExpr(value);
       return;
     }
-    // 用户下标算符：返回的是调用结果，不是容器。先走调用，避免 rootPath 把 `p[own v]` 当成返回 p。
-    if (value.kind === "index" && this.indexOpCall(value) !== null) {
+    // 用户下标算符与区间切片：返回的是调用/视图结果，不是容器。先走 checkExpr，避免 rootPath 把 `p[own v]` 或 `d.xs[0..1]` 当成容器位置。
+    if (value.kind === "index" && (this.indexOpCall(value) !== null || this.isRangeIndex(value))) {
       this.checkExpr(value);
       return;
     }
@@ -1971,7 +2009,9 @@ class Checker {
       return;
     }
     const path = this.rootPath(value);
-    if (path !== null && isWhole(path)) {
+    // `return *p` 是按值读取解引用结果（TrivialCopy 按位复制、SharedValue retain、UniqueMove 需 own / 经 gc 报 E0208），
+    // 不应按整绑定 `p` 走“移交/返回借用绑定”分支
+    if (path !== null && isWhole(path) && value.kind !== "deref") {
       const b = this.lookup(path.name);
       if (b === null) return;
       if (b.state === "moved") {
@@ -1987,8 +2027,8 @@ class Checker {
       }
       return;
     }
-    // S1.6 B1：return 字段 / 下标位置是隐式移出，UniqueMove 走 E0211（core/02 §3.1 第 5 条）
-    if (path !== null && this.hasProjection(value)) {
+    // S1.6 B1：return 字段 / 下标位置 / 显式解引用按 copyPlace 判（TrivialCopy/SharedValue 合法复制，UniqueMove 走 E0211/E0208）
+    if (path !== null && (this.hasProjection(value) || value.kind === "deref")) {
       this.copyPlace(value);
       return;
     }
@@ -2481,7 +2521,14 @@ class Checker {
             const fp = inf.path;
             const wp = path;
             const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
-            if (pre(fp, wp) || pre(wp, fp)) return cand.name;
+            if (pre(fp, wp) || pre(wp, fp)) {
+              // S2.4-1 Q1：可空窄化锁定的是 `opt` 槽本身（防 `opt = null` 推翻窄化），经 `gc? T` 穿过共享边写对象字段/下标不改写窄化槽，允许穿透
+              if (cand.name.startsWith("__narrow_") && pre(fp, wp) && (wp.length > fp.length || indexed)) {
+                const narrowTy = fp.length === 0 ? b.ty : this.placeType(b, fp);
+                if (narrowTy !== null && isStrongGcCore(peelNullable(narrowTy))) continue;
+              }
+              return cand.name;
+            }
           }
         }
       }
@@ -3041,6 +3088,18 @@ class Checker {
       return this.placeRoots(a) ?? [];
     };
     const apply = (t: "in" | "place" | "env" | "static", i: number, d: string): void => {
+      // S2.4-1 E0215 第 ① / ③ 检查点（next/03 §8.1、core/03 §3.7）：
+      // selfPlace 内建返回视图（d.title.as_str() / g.items.as_slice()）及同步调用实参穿过 gc 且被调摘要有 Place(p) → d 边时报 E0215；
+      // async 调用改由见证锚定根 {w} 处理，不报 E0215
+      if (t === "place" && sig?.isAsync !== true) {
+        const argExpr = i === 0 && selfInSig ? recv : (call.args[i - (selfInSig ? 1 : 0)]?.expr ?? null);
+        if (argExpr !== null && this.gcInvolves(argExpr)) {
+          this.errGcView(
+            call.span,
+            "禁止从 `gc` 托管对象或经 `gc` 路径的同步调用参数派生视图（next/03 §8.1、core/03 §3.7）",
+          );
+        }
+      }
       const toks = mapTok(t, i);
       if (toks.length === 0) return;
       if (d === "ret") {
@@ -3199,7 +3258,11 @@ class Checker {
       const label = this.bindLabel(path.name, b.isStatic);
       const where0 = path.fields.length > 0 ? `${label}.${path.fields.join(".")}` : label;
       const where = e.kind === "deref" ? `*${where0}` : where0; // P-28：显式解引用的整值读取
-      this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own${e.kind === "deref" ? "（拆盒写 own *p；只读借用直接传 foo(*p)）" : ""}`);
+      if (this.gcCrossesEdge(e)) {
+        this.err(E0208, e.span, `不能经共享托管路径按值读出 UniqueMove 值 ${where}（core/02 §2.3.1 第 4 条）`);
+      } else {
+        this.err(E0211, e.span, `不能隐式复制 ${where}。UniqueMove 需要 own${e.kind === "deref" ? "（拆盒写 own *p；只读借用直接传 foo(*p)）" : ""}`);
+      }
     }
   }
 
@@ -3226,6 +3289,16 @@ class Checker {
         this.err(E0211, cur.span, "guard 不拥有表项对象（只持借用锁），own *g 会把对象移出句柄表；更新整值请写 *g = rhs（core/02 §2.5 第 7 条）");
         return;
       }
+      // S2.4-1 Q2（core/02 §2.3.1 第 3 条）：`own *g`（含 `for own x in own *g`、模式载荷标 `own`）报 E0208
+      if (isStrongGcCore(ot)) {
+        this.err(E0208, cur.span, "不能对共享托管引用 `*g` 执行 `own` 拆盒移出（共享宿主不可拆盒，core/02 §2.3.1）");
+        return;
+      }
+    }
+    // S2.4-1 E0208（next/03 §9 第 5 条）：`own` 的操作数路径经过 `gc` 引用且为字段/下标投影，在 !b.owned 之前优先报 E0208
+    if (this.hasProjection(cur) && this.gcCrossesEdge(cur)) {
+      this.err(E0208, cur.span, "不能从经 `gc` 路径到达的共享宿主单独 `own` 移出字段或元素（next/03 §9 第 5 条）");
+      return;
     }
     const path = this.rootPath(cur);
     if (path === null) {
@@ -3548,7 +3621,17 @@ class Checker {
       }
     }
     const arenaMutWritable = !isWholeAssign && (b.arenaMutObj === true || [...b.origin].some(isArenaMutSliceOrigin) || pathThroughArena);
-    if (!b.mutable && !arenaMutWritable) {
+    // S2.4-1 Q1（core/02 §2.5、§3.1 第 9 条、§3.5）：写路径真正跨越强 gc 共享边即具内部写权限（整绑定重绑、bar(mut g)、只读外层改写 outer.g = g2 仍报 E0106）
+    const pathThroughGc = pathCrossesGcEdge(
+      b.ty,
+      steps,
+      deref,
+      target.kind === "mut_use" && target.mutSelfRecv === true,
+      isWholeAssign,
+      (t, f) => this.fieldType(t, f),
+      elemType,
+    );
+    if (!b.mutable && !arenaMutWritable && !pathThroughGc) {
       return target.kind === "assign" ? `不能给只读绑定 ${this.bindLabel(base, b.isStatic)} 赋值` : target.fallback;
     }
     if (isWholeAssign) return null;
@@ -3676,6 +3759,12 @@ class Checker {
     }
     const pmode = this.paramEffMode(param);
     if (pmode === "mut") {
+      // S2.4-1 Q3 + G-43：向栈 `mut dyn Trait` 形参传入 `gc` 对象或经 `gc` 路径到达的位置，
+      // 直接在入口按 E0215 拒绝（不经 mutPlace / E0106 漏判）
+      if (this.toDyn(eff.expr) !== null && this.gcInvolves(eff.expr)) {
+        this.errGcView(arg.span, "禁止将 `gc` 托管对象或经 `gc` 路径到达的位置擦除为栈 `dyn` / `mut dyn`（请改用 `gc dyn Trait`，next/01 §2.1、G-43）");
+        return;
+      }
       if (this.alreadyMoved(eff.expr)) {
         this.err(E0201, arg.span, "实参已移交");
         return;
@@ -4034,6 +4123,11 @@ class Checker {
       this.err(E0211, expr.span, "经 guard 调用 own self 方法会把对象移出句柄表（guard 只持有借用锁，next/05 §4.1）");
       return;
     }
+    // S2.4-1 Q6（core/02 §2.5、next/01 §2.2）：经 `gc T` / `gc dyn` 调用 `own self` 方法一律报 E0211
+    if (mode === "own" && isStrongGcCore(this.tyOf(expr))) {
+      this.err(E0211, expr.span, "经 `gc` 引用调用 `own self` 方法会把托管对象移出共享堆（core/02 §2.5、next/01 §2.2）");
+      return;
+    }
     if (mode === "own") {
       // 装着 guard 的载体经 `own self` 交给被调方法（结构设计卡 §2.6 第 3 行）：与 own 实参同一判定（围栏 E0227 / 句柄 W0201）
       this.noteGuardOwnArg(expr, expr.span);
@@ -4261,9 +4355,12 @@ class Checker {
   }
 
   private checkExpr(e: BcExpr, dest: BranchDest = "value"): void {
-    // P-25 DO-3：擦除为 `mut dyn` 要求可变且未冻结的位置——在值求值处查一次（来源计算 originOf 保持纯，不报诊断）
+    // P-25 DO-3 + S2.4-1 Q3 / G-43：擦除为栈 `dyn` / `mut dyn` 禁止源自 `gc` 对象或经 `gc` 路径到达的位置（E0215）；
+    // 合法位置的 `mut dyn` 要求可变且未冻结的位置
     const td = this.toDyn(e);
-    if (td !== null && td.mut) {
+    if (td !== null && this.gcInvolves(e)) {
+      this.errGcView(e.span, "禁止将 `gc` 托管对象或经 `gc` 路径到达的位置擦除为栈 `dyn` / `mut dyn`（请改用 `gc dyn Trait`，next/01 §2.1、G-43）");
+    } else if (td !== null && td.mut) {
       if (this.checkPlaceWritable({ kind: "mut_use", expr: e, fallback: `mut dyn 借用需要可变位置（var 或 mut 形参）` }, e.span)) {
         this.checkFrozen(e, e.span, "mut dyn 借用");
       }
@@ -4300,6 +4397,10 @@ class Checker {
         const isRangeIdx = idx0.kind === "struct" && (idx0.typeName === "Range" || idx0.typeName === "RangeInclusive");
         if (isRangeIdx && this.isFromArenaTrivialObj(e.target)) {
           emitArenaTrivialBorrowForbidden(this.arenaEmit, e.span, "的内联数组做区间切片借用");
+        }
+        // S2.4-1 E0215 第 ① 检查点（next/03 §8.1）：经 `gc` 路径的容器/字符串区间切片产出 `[]T` / `str` 视图，报 E0215
+        if (isRangeIdx && this.gcInvolves(e.target)) {
+          this.errGcView(e.span, "禁止对经 `gc` 路径到达的容器或字符串做区间切片创建视图（next/03 §8.1）");
         }
         // 下标位置不是字段链：容器与下标各自求值
         this.checkExpr(e.target);

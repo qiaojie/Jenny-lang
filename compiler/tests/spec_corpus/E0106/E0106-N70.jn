@@ -1,0 +1,15 @@
+// case: E0106-N70
+// spec: core/02 §2.5（S2.4-1 Q1 维 ④ 成对同构遮蔽）：内层局部遮蔽 `val g: gc Node` 可穿透改字段，外层同名只读 `val g: Node` 改字段报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(n: gc Node) {
+  val g: Node = Node { x: 0 }
+  if true {
+    val g: gc Node = n
+    g.x = 1
+  }
+  g.x = 2
+}

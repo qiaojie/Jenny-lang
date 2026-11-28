@@ -1,0 +1,5 @@
+// expect: E0353  两级非泛型别名展开 W2? （W2 = W = gc(weak) Node）
+struct Node { x: i64 }
+type W = gc(weak) Node
+type W2 = W
+fn bad(x: W2?) {}

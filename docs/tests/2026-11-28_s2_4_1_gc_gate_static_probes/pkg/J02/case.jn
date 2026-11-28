@@ -1,0 +1,3 @@
+// expect: E0353  维⑤：.jni 签名 gc(weak)? Node
+module case
+pub fn f(w: gc(weak)? Node) {}

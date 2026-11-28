@@ -1,0 +1,11 @@
+// case: E0353-N1
+// spec: next/03 §5.1、next/00 §1.7（Wave 2 Q5）：gc(weak) T 已内建 null，叠加外层 ? 报 E0353
+// expect: E0353
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+struct Node { id: i64 }
+fn bad(w: gc(weak)? Node) -> bool {
+  return w == null
+}

@@ -1,0 +1,10 @@
+// case: E0515-N64
+// spec: next/03 §5.2、next/01 §1.5 IT-2、台账 G-44（S2.4-1 Q6 维 ①）：`gc dyn Trait` 不满足 `Boxable`，调用 `.weak()` 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Show { fn show(self) -> i64 }
+fn bad(d: gc dyn Show) {
+  d.weak()
+}

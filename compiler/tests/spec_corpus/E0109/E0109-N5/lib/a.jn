@@ -1,3 +1,3 @@
 module lib.a
 pub struct S { pub x: i64 }
-pub struct Holder { pub hs: gc S }
+pub struct Holder { pub hs: shared S }

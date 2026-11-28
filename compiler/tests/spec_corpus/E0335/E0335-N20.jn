@@ -1,0 +1,15 @@
+// case: E0335-N20
+// spec: next/05 §5.3（S2.4-1 Q10 + E0335 维 ⑤ `POST_INST_EXPR_RULES`）：泛型 `new gc fn[own x]` 实例化 `TreeOnly` 报 E0335
+// expect: E0335
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+struct Cache { g: borrow S }
+fn mk_cb<T>(own x: T) -> gc fn() -> i64 {
+  return new gc fn[own x]() -> i64 => 1
+}
+@safe("仅测泛型 new gc fn own 捕获 E0335")
+fn bad(own c: Cache) -> gc fn() -> i64 {
+  return mk_cb(own c)
+}

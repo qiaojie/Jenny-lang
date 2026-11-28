@@ -1,0 +1,4 @@
+// expect: E0106  Q1：只读外层结构体改写 gc 字段本身（重指向）仍报 E0106
+struct Node { x: i64 }
+struct Outer { g: gc Node }
+fn bad(o: Outer, g2: gc Node) { o.g = g2 }

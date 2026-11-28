@@ -1,0 +1,4 @@
+// expect: -  检查点③对照：方法不流出视图零诊断
+struct Doc { name: String }
+impl Doc { fn n(self) -> i64 { return self.name.len() } }
+fn ok(g: gc Doc) -> i64 { return g.n() + g.name.len() }

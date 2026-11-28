@@ -190,6 +190,13 @@ import {
   reportArenaDirectIndex,
   reportArenaMutSliceDirectRead,
 } from "../arena/index.ts";
+import {
+  checkGcComparison,
+  checkGcNewExpr,
+  checkNewRefOwnPayloadBoxable,
+  gcShadowHintOfCall,
+  isStrongGc,
+} from "../gc/index.ts";
 import { probeInvariantCheck, probeGuard } from "./probe_guard.ts";
 import { checkMethodOrAssocCall, checkFieldAccess } from "./member_access.ts";
 import { checkPattern, checkPatternShape, checkConstruct, checkExhaustive, isRefutable, isNominal } from "./patterns.ts";
@@ -204,15 +211,17 @@ export const INT_SET: CandSet = new Map((BUILTIN_TYPE_SET_ALIASES["Int"] ?? []).
 const arenaShadowHintOfCall = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallExpr" }>, env: ReadonlyMap<string, TypeExpr>): string => {
   if (e.callee.kind !== "FieldExpr") return "";
   const recvTy = expandTypeAlias(dc, synth(dc, e.callee.target, env));
-  if (!isArenaRef(recvTy) || arenaBuiltinMethodSig(dc, recvTy, e.callee.name, e.span) === null) return "";
-  const innerTy = expandTypeAlias(dc, recvTy.inner) ?? recvTy.inner;
-  const hasInnerMethod =
-    pickProvider(dc.in.idx, { kind: "member", name: e.callee.name }, innerTy) !== null ||
-    (innerTy.kind === "TypeName" && (dc.in.idx.methods.has(`${nomName(innerTy)}.${e.callee.name}`) || BUILTIN_METHODS.has(`${nomName(innerTy)}.${e.callee.name}`))) ||
-    (innerTy.kind === "TypeSlice" && BUILTIN_METHODS.has(`[]T.${e.callee.name}`));
-  return hasInnerMethod
-    ? `；当前解析为 \`arena\` 内建方法，若需调用目标类型同名方法请写 \`(*p).${e.callee.name}(...)\``
-    : "";
+  const hasInner = (innerTy: TypeExpr, mName: string): boolean =>
+    pickProvider(dc.in.idx, { kind: "member", name: mName }, innerTy) !== null ||
+    (innerTy.kind === "TypeName" && (dc.in.idx.methods.has(`${nomName(innerTy)}.${mName}`) || BUILTIN_METHODS.has(`${nomName(innerTy)}.${mName}`))) ||
+    (innerTy.kind === "TypeSlice" && BUILTIN_METHODS.has(`[]T.${mName}`));
+  if (isArenaRef(recvTy) && arenaBuiltinMethodSig(dc, recvTy, e.callee.name, e.span) !== null) {
+    const innerTy = expandTypeAlias(dc, recvTy.inner) ?? recvTy.inner;
+    return hasInner(innerTy, e.callee.name)
+      ? `；当前解析为 \`arena\` 内建方法，若需调用目标类型同名方法请写 \`(*p).${e.callee.name}(...)\``
+      : "";
+  }
+  return gcShadowHintOfCall(dc, recvTy, e.callee.name, hasInner);
 };
 
 /**
@@ -692,6 +701,119 @@ export function checkIndexExpr(dc: DeclCheckCtx, ix: Expr, env: Map<string, Type
   }
 }
 
+function checkNewExprRules(
+  dc: DeclCheckCtx,
+  e: Extract<Expr, { kind: "NewExpr" }>,
+  expected: TypeExpr | null,
+  env: Map<string, TypeExpr>,
+): void {
+  if (e.head.recovery || e.head.ctor === "borrow" || e.head.ctor === "raw") {
+    diag(dc, E0307, `\`new ${e.head.ctor}\` 不是可构造头`, e.head.span);
+  }
+  // S2.1：`new(...)` 选项白名单（E0308）——当前只有 shared 头接受 level: u16（next/02 §6.4）
+  for (const o of e.options) {
+    if (e.head.ctor === "shared" && o.name === "level") {
+      // S5b1-5（第 9 类值位置）：new 选项值走 check——u16 位
+      check(dc, o.value, { kind: "TypeName", path: ["u16"], segArgs: [[]], span: o.span } as TypeName, env, "`new` 选项 level");
+    } else {
+      diag(dc, E0308, `\`new(...)\` 的选项 \`${o.name}\` 不被 \`${e.head.ctor}\` 头接受（当前只有 shared 接受 \`level\`）`, o.span);
+    }
+  }
+  // S2.1：`new stack` 契约（next/07 §2 第 5 条）：操作数形态 E0309、元素平凡性 E0310、定长警告 W0303
+  if (e.head.ctor === "stack") {
+    const op = e.operand;
+    if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
+      diag(dc, E0309, `\`new stack\` 的唯一合法操作数是 \`[n]T { fill: v }\``, op.span);
+    } else {
+      const elem = op.head.elem;
+      const plainIx = { ...dc.in.predIx, typeParams: dc.state.ctx.typeParams };
+      if (!(trivialCopyType(plainIx, elem) === "yes" && isViewType(plainIx, elem) === "no")) {
+        diag(dc, E0310, `\`new stack\` 元素类型 \`${showType(dc, elem)}\` 需要析构或含视图`, op.head.span);
+      }
+      // 验收 B1：长度须为 isize（用户裁定 2026-11-02；64 位上 i64 等价放行，
+      // u8 / u64 / f64 / bool / str 均报 E0345）
+      leafCompat(dc, ISIZE, op.head.len, env, "`new stack` 的长度");
+      const lenIsConst =
+        (op.head.len.kind === "LiteralExpr" && op.head.len.litKind === "int") ||
+        (op.head.len.kind === "TypeQueryExpr" &&
+          evalConstTypeQuery(op.head.len, dc.in.idx.typeQueryContext, new Set(dc.state.ctx.typeParams.keys())) !== null) ||
+        // 验收 Minor4：`const N: isize` 泛型形参是编译期常量
+        (op.head.len.kind === "IdentExpr" && dc.state.ctx.constParams.has(op.head.len.name)) ||
+        ((): boolean => {
+          const cv = evalConstVal(dc, op.head.len, ISIZE, new Set(), dc.state.ctx.constParams, false);
+          return cv !== null && cv.kind === "int";
+        })();
+      if (lenIsConst) {
+        diag(dc, W0303, `\`new stack\` 的长度是编译期常量，改写 \`var buf = [n]T { fill: v }\``, op.head.len.span);
+      }
+    }
+  }
+  // S1.3：heap fn 擦除入口——借用/mut 捕获不得进入堆闭包（§4.3 heap fn 行 R）
+  // `new heap (fn[k]() => k)` 与不加括号同样检查捕获（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
+  if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr") {
+    for (const c of e.operand.captures) {
+      if (c.mode !== "own" && c.mode !== "copy") {
+        diag(dc, E0205, `\`new heap fn\` 的捕获 \`${c.name}\` 是借用捕获；堆闭包只允许 own/copy 捕获`, c.span);
+      }
+    }
+  }
+  // next/05 §5.3（非树宿主）：句柄载荷（`new handle T` 的 `T`）须 ¬TreeOnly——含 guard 的类型不能进句柄表，报 E0335（`@safe` 不豁免）
+  if (e.head.ctor === "handle") {
+    const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+    const pt = synth(dc, opnd, env);
+    if (pt !== null && treeOnlyType(dc.in.predIx, pt) === "yes") {
+      diag(dc, E0335, `\`${showType(dc, pt)}\` 含 \`TreeOnly\` 值（guard 等），不能作句柄载荷（句柄表不是树形存储，next/05 §5.3）`, e.span);
+    }
+  }
+  if (e.head.ctor === "arena" && e.head.arena !== null) {
+    const aTy = expandTypeAlias(dc, env.get(e.head.arena) ?? null);
+    if (aTy !== null && !(aTy.kind === "TypeName" && nomName(aTy) === "BumpArena")) {
+      diag(dc, E0345, `\`new arena(${e.head.arena})\` 的域参数须为 \`BumpArena\`，实得 \`${showType(dc, aTy)}\``, e.head.span);
+    }
+  }
+  if (e.head.ctor === "heap") {
+    const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+    const t = synth(dc, opnd, env);
+    if (t !== null && t.kind === "TypeRef" && t.ctor === "heap") {
+      diag(dc, E0306, `\`new heap${e.operand.kind === "OwnExpr" ? " own" : ""}\` 的操作数已是 \`heap T\`（冗余装箱）`, e.span);
+    }
+  }
+  // S2.4-1 Q10 + E0335：`new gc` 载荷 TreeOnly 与 `new gc fn[...]` 捕获检查
+  if (e.head.ctor === "gc") {
+    const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+    const ptGc = e.operand.kind === "ClosureExpr" ? null : synth(dc, opnd, env);
+    checkGcNewExpr(dc, e, ptGc, env, (x) => synth(dc, x, env));
+  }
+  // P-33 + Q11：无显式类型标注的 `new heap / handle / gc / arena` 与 `walkTypes` 共用 Boxable 检查；
+  // 对 `new <gc|handle|arena> own p`（`p: heap T` 等非 Boxable 载荷）直接报 E0515 并提示 `own *p`（core/02 §2.2.1 第 3 条）
+  if (
+    (e.head.ctor === "heap" || e.head.ctor === "handle" || e.head.ctor === "gc" || e.head.ctor === "arena") &&
+    e.operand.kind !== "ClosureExpr"
+  ) {
+    const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
+    const pt = synth(dc, opnd, env);
+    if (pt !== null) {
+      if (!checkNewRefOwnPayloadBoxable(dc, e.head.ctor, e.operand.kind === "OwnExpr", pt, e.span)) {
+        if (!(expected?.kind === "TypeRef" && expected.inner.kind === "TypeDyn")) {
+          checkRefCtorInnerBoxable(dc, e.head.ctor, pt, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true, true);
+        }
+      }
+    }
+  }
+  const prevInNew = dc.state.newStackOperand;
+  // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
+  dc.state.newStackOperand = e.head.ctor === "stack" ? e.operand : null;
+  // S5e（覆盖不变式）：`new stack` 的操作数 `[n]T { fill: v }` 定型为长度由 `n` 给出的 `[n]T`（next/07 §2）
+  if (e.head.ctor === "stack" && e.operand.kind === "ConstructExpr" && e.operand.head.kind === "ArrayHead") {
+    const h = e.operand.head;
+    commitTy(dc, e.operand, { kind: "TypeArray", len: "", lenExpr: h.len, elem: h.elem, span: e.operand.span } as TypeExpr);
+  }
+  // S5b1-6：new 操作数走 check——现行无 compat（gate=false，want 只驱动字面量定向）
+  // 兼容判定在 `new` 节点上对 `heap T` 做；操作数只按 `T` 给字面量定型
+  checkRules(dc, e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
+  dc.state.newStackOperand = prevInNew;
+}
+
 /**
  * 逐点规则检查的入口，本体是 `checkRulesAt`。调用 / 下标 / 可选链节点一定是值（不会是被调者或模块路径宿主），所以不论从哪里
  * 进来都在这里补覆盖；标识符和字段访问可能是静态被调者或模块路径的前缀，只在 `check`（值位的唯一入口）补。
@@ -977,6 +1099,12 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           const isNullCmp = e.left.kind === "NullExpr" || e.right.kind === "NullExpr";
           checkRules(dc, e.left, isNullCmp ? (lt ?? rt) : arenaCmp === "ok" ? lt : null, env);
           checkRules(dc, e.right, isNullCmp ? (rt ?? lt) : arenaCmp === "ok" ? rt : null, env);
+          return;
+        }
+        if (checkGcComparison(dc, e.op, lt, rt, e.left, e.right, e.span)) {
+          const isNullCmp = e.left.kind === "NullExpr" || e.right.kind === "NullExpr";
+          checkRules(dc, e.left, isNullCmp ? (lt ?? rt) : null, env);
+          checkRules(dc, e.right, isNullCmp ? (rt ?? lt) : null, env);
           return;
         }
       }
@@ -1481,104 +1609,9 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       }
       return;
       }
-      case "NewExpr": {
-      if (e.head.recovery || e.head.ctor === "borrow" || e.head.ctor === "raw") {
-        diag(dc, E0307, `\`new ${e.head.ctor}\` 不是可构造头`, e.head.span);
-      }
-        // S2.1：`new(...)` 选项白名单（E0308）——当前只有 shared 头接受 level: u16（next/02 §6.4）
-      for (const o of e.options) {
-          if (e.head.ctor === "shared" && o.name === "level") {
-          // S5b1-5（第 9 类值位置）：new 选项值走 check——u16 位
-          check(dc, o.value, { kind: "TypeName", path: ["u16"], segArgs: [[]], span: o.span } as TypeName, env, "`new` 选项 level");
-        } else {
-          diag(dc, E0308, `\`new(...)\` 的选项 \`${o.name}\` 不被 \`${e.head.ctor}\` 头接受（当前只有 shared 接受 \`level\`）`, o.span);
-        }
-      }
-      // S2.1：`new stack` 契约（next/07 §2 第 5 条）：操作数形态 E0309、元素平凡性 E0310、定长警告 W0303
-      if (e.head.ctor === "stack") {
-        const op = e.operand;
-          if (op.kind !== "ConstructExpr" || op.head.kind !== "ArrayHead" || op.init.kind !== "FillInit") {
-          diag(dc, E0309, `\`new stack\` 的唯一合法操作数是 \`[n]T { fill: v }\``, op.span);
-        } else {
-          const elem = op.head.elem;
-          const plainIx = { ...dc.in.predIx, typeParams: dc.state.ctx.typeParams };
-            if (!(trivialCopyType(plainIx, elem) === "yes" && isViewType(plainIx, elem) === "no")) {
-            diag(dc, E0310, `\`new stack\` 元素类型 \`${showType(dc, elem)}\` 需要析构或含视图`, op.head.span);
-          }
-          // 验收 B1：长度须为 isize（用户裁定 2026-11-02；64 位上 i64 等价放行，
-          // u8 / u64 / f64 / bool / str 均报 E0345）
-          leafCompat(dc, ISIZE, op.head.len, env, "`new stack` 的长度");
-            const lenIsConst =
-            (op.head.len.kind === "LiteralExpr" && op.head.len.litKind === "int") ||
-            (op.head.len.kind === "TypeQueryExpr" &&
-              evalConstTypeQuery(op.head.len, dc.in.idx.typeQueryContext, new Set(dc.state.ctx.typeParams.keys())) !== null) ||
-            // 验收 Minor4：`const N: isize` 泛型形参是编译期常量
-            (op.head.len.kind === "IdentExpr" && dc.state.ctx.constParams.has(op.head.len.name)) ||
-            ((): boolean => {
-              const cv = evalConstVal(dc, op.head.len, ISIZE, new Set(), dc.state.ctx.constParams, false);
-                return cv !== null && cv.kind === "int";
-            })();
-          if (lenIsConst) {
-            diag(dc, W0303, `\`new stack\` 的长度是编译期常量，改写 \`var buf = [n]T { fill: v }\``, op.head.len.span);
-          }
-        }
-      }
-      // S1.3：heap fn 擦除入口——借用/mut 捕获不得进入堆闭包（§4.3 heap fn 行 R）
-      // `new heap (fn[k]() => k)` 与不加括号同样检查捕获（D12：括号只决定优先级，不改变判定，next/00 §2 括号透明）
-      if (e.head.ctor === "heap" && e.operand.kind === "ClosureExpr") {
-          for (const c of e.operand.captures) {
-          if (c.mode !== "own" && c.mode !== "copy") {
-            diag(dc, E0205, `\`new heap fn\` 的捕获 \`${c.name}\` 是借用捕获；堆闭包只允许 own/copy 捕获`, c.span);
-          }
-          }
-      }
-      // next/05 §5.3（非树宿主）：句柄载荷（`new handle T` 的 `T`）须 ¬TreeOnly——含 guard 的类型不能进句柄表，报 E0335（`@safe` 不豁免）
-      if (e.head.ctor === "handle") {
-        const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
-          const pt = synth(dc, opnd, env);
-          if (pt !== null && treeOnlyType(dc.in.predIx, pt) === "yes") {
-          diag(dc, E0335, `\`${showType(dc, pt)}\` 含 \`TreeOnly\` 值（guard 等），不能作句柄载荷（句柄表不是树形存储，next/05 §5.3）`, e.span);
-        }
-      }
-      if (e.head.ctor === "arena" && e.head.arena !== null) {
-        const aTy = expandTypeAlias(dc, env.get(e.head.arena) ?? null);
-        if (aTy !== null && !(aTy.kind === "TypeName" && nomName(aTy) === "BumpArena")) {
-          diag(dc, E0345, `\`new arena(${e.head.arena})\` 的域参数须为 \`BumpArena\`，实得 \`${showType(dc, aTy)}\``, e.head.span);
-        }
-      }
-      if (e.head.ctor === "heap") {
-          const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
-          const t = synth(dc, opnd, env);
-          if (t !== null && t.kind === "TypeRef" && t.ctor === "heap") {
-          diag(dc, E0306, `\`new heap${e.operand.kind === "OwnExpr" ? " own" : ""}\` 的操作数已是 \`heap T\`（冗余装箱）`, e.span);
-        }
-      }
-      // P-33：无显式类型标注的 `new heap / handle / gc / arena` 与 `walkTypes` 共用同一 Boxable 定义处检查入口
-      if (
-        (e.head.ctor === "heap" || e.head.ctor === "handle" || e.head.ctor === "gc" || e.head.ctor === "arena") &&
-        e.operand.kind !== "ClosureExpr" &&
-        !(expected?.kind === "TypeRef" && expected.inner.kind === "TypeDyn")
-      ) {
-        const opnd = e.operand.kind === "OwnExpr" ? e.operand.inner : e.operand;
-        const pt = synth(dc, opnd, env);
-        if (pt !== null) {
-          checkRefCtorInnerBoxable(dc, e.head.ctor, pt, e.span, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets, true, true);
-        }
-      }
-        const prevInNew = dc.state.newStackOperand;
-      // B5：仅 `new stack` 的最外层数组头允许动态长度（next/07 §2 第 5 条）
-      dc.state.newStackOperand = e.head.ctor === "stack" ? e.operand : null;
-        // S5e（覆盖不变式）：`new stack` 的操作数 `[n]T { fill: v }` 定型为长度由 `n` 给出的 `[n]T`（next/07 §2）
-      if (e.head.ctor === "stack" && e.operand.kind === "ConstructExpr" && e.operand.head.kind === "ArrayHead") {
-        const h = e.operand.head;
-        commitTy(dc, e.operand, { kind: "TypeArray", len: "", lenExpr: h.len, elem: h.elem, span: e.operand.span } as TypeExpr);
-      }
-      // S5b1-6：new 操作数走 check——现行无 compat（gate=false，want 只驱动字面量定向）
-      // 兼容判定在 `new` 节点上对 `heap T` 做；操作数只按 `T` 给字面量定型
-      checkRules(dc, e.operand, expected?.kind === "TypeRef" ? expected.inner : null, env);
-      dc.state.newStackOperand = prevInNew;
+      case "NewExpr":
+      checkNewExprRules(dc, e, expected, env);
       return;
-    }
     case "ClosureExpr": {
       for (const c of e.captures) {
         if (c.init) {
@@ -1634,7 +1667,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         checkIndexExpr(dc, e.index, env);
         return;
       }
-      const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? bt0.inner : bt0;
+      const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
       if (bt?.kind === "TypeName") {
         const tname = nomName(bt);
         // 设计卡 §3.5：用户 `[]` 经唯一入口 opCallOf
@@ -2102,7 +2135,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
               continue;
             }
             probeAfterPc = false;
-            const bareProbe = probe.kind === "TypeRef" && probe.ctor === "heap" ? probe.inner : probe;
+            const bareProbe = probe.kind === "TypeRef" && (probe.ctor === "heap" || isStrongGc(probe)) ? probe.inner : probe;
             if (isArenaRef(bareProbe)) lastArenaIdx = i;
             probe = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, probe]]));
           }
@@ -2133,7 +2166,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           }
           afterPlaceCall = false;
           if (cur === null) break;
-          const bareCur = cur.kind === "TypeRef" && cur.ctor === "heap" ? (expandTypeAlias(dc, cur.inner) ?? cur.inner) : cur;
+          const bareCur = cur.kind === "TypeRef" && (cur.ctor === "heap" || isStrongGc(cur)) ? (expandTypeAlias(dc, cur.inner) ?? cur.inner) : cur;
           if (isArenaRef(bareCur)) {
             if (seg.kind === "field") {
               const innerHost = expandTypeAlias(dc, bareCur.inner) ?? bareCur.inner;

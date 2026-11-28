@@ -1,0 +1,12 @@
+// case: E0208-N9
+// spec: next/03 §9 第 5 条（S2.4-1 Q2 维 ⑤ `.jni` 配对 + 泛型）：经 `.jni` 配对与泛型 `gc Box<T>` 写 `own g.v` 报 E0208
+// expect: E0208
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+
+pub fn take<T: Boxable>(g: gc Box<T>) -> T {
+  return own g.v
+}

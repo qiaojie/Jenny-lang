@@ -1,0 +1,10 @@
+// case: E0208-N3
+// spec: core/02 §2.3.1 第 4 条（S2.4-1 Q2 维 ①）：经 `*g` 按值读出 `UniqueMove` 报 E0208（非 E0211）
+// expect: E0208
+// mode: run
+// milestone: M5
+
+struct Unique { p: heap i64 }
+fn bad(g: gc Unique) {
+  val u: Unique = *g
+}

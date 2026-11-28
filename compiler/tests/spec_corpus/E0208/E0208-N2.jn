@@ -1,0 +1,10 @@
+// case: E0208-N2
+// spec: core/02 §2.3.1 第 3 条（S2.4-1 Q2 维 ①）：`own *g` 拆盒移出共享宿主报 E0208（即便内层为 TrivialCopy 亦不得降级为 W0203）
+// expect: E0208
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(g: gc Node) {
+  val n: Node = own *g
+}

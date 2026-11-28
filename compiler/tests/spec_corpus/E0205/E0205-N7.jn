@@ -1,0 +1,10 @@
+// case: E0205-N7
+// spec: next/00 §6.1、§6.3（S2.4-1 Q10 维 ①）：`new gc fn[x]` 裸借用捕获报 E0205
+// expect: E0205
+// mode: run
+// milestone: M5
+
+fn bad() -> gc fn() -> i64 {
+  val x: i64 = 1
+  return new gc fn[x]() -> i64 => x
+}

@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+pub struct Node { pub x: i64 }
+pub fn f(w: gc(weak)? Node)
+```

@@ -1,0 +1,3 @@
+// expect: nonzero  弱引用不脱壳，w.x = 1 不得放行
+struct Node { x: i64 }
+fn bad(w: gc(weak) Node) { w.x = 1 }

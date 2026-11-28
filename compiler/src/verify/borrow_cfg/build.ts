@@ -21,6 +21,7 @@ import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelf
 import { boundsExcludeView } from "../predicates.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
 import { assocProjName, SCALARS } from "./types.ts";
+import { GC_DYN, GC_FN, GC_REF, GC_WEAK } from "../gc/gc_ownership.ts";
 import type {
   Block,
   EnumDecl,
@@ -171,8 +172,8 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         const f = t.inner;
         return { kind: "star", inner: { kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) } };
       }
-      // S2.2-1：句柄与 guard 有完整的核心类型；S2.3-1a/1b：arena 族（5 种形态，P-35 已移除品牌）有完整核心类型；
-      // gc / shared / raw 仍 deferred，按未知处理
+      // S2.2-1：句柄与 guard 有完整的核心类型；S2.3-1a/1b：arena 族有完整核心类型；
+      // S2.4-1：gc 族（gc T / gc(weak) T / gc dyn / gc fn）有完整核心类型；shared / raw 仍 deferred
       if (t.ctor === "handle" || t.ctor === "borrow") {
         return { kind: "name", name: refSentinel(t.ctor, t.params), args: [coreType(t.inner, seenAliases) ?? unknown()] };
       }
@@ -185,6 +186,20 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
           return { kind: "name", name: isMut ? ARENA_MUT_SLICE : ARENA_SLICE, args: [coreType(t.inner.elem, seenAliases) ?? unknown()] };
         }
         return { kind: "name", name: isMut ? ARENA_MUT : ARENA_READ, args: [coreType(t.inner, seenAliases) ?? unknown()] };
+      }
+      if (t.ctor === "gc") {
+        if (t.params.includes("weak")) {
+          return { kind: "name", name: GC_WEAK, args: [coreType(t.inner, seenAliases) ?? unknown()] };
+        }
+        if (t.inner.kind === "TypeDyn") {
+          const targs = lastTypeArgs(t.inner.target).filter((a) => a.kind !== "TypeConstArg").map((a) => coreType(a, seenAliases) ?? unknown());
+          return { kind: "name", name: GC_DYN, args: [{ kind: "name", name: "dyn", args: [{ kind: "name", name: nomName(t.inner.target), args: targs }] }] };
+        }
+        if (t.inner.kind === "TypeFn") {
+          const f = t.inner;
+          return { kind: "name", name: GC_FN, args: [{ kind: "closure", params: f.params.map((p) => coreType(p, seenAliases) ?? unknown()), modes: f.paramModes, ret: coreType(f.ret.type, seenAliases) }] };
+        }
+        return { kind: "name", name: GC_REF, args: [coreType(t.inner, seenAliases) ?? unknown()] };
       }
       return unknown();
     case "TypeNullable":
@@ -823,8 +838,8 @@ function buildBcExprNode(e: Expr): BcExpr {
         ...e.options.map((o) => buildBcExpr(o.value)),
         buildBcExpr(op),
       ];
-      // 非 heap/stack 类型头（gc / shared / handle / arena，deferred）不折叠单元素 seq：
-      // 结果是该构造器的引用，不是操作数的值；seq 的类型为未知，按 Q4 不报。
+      // 非 heap/stack 类型头（gc / handle / arena 已放开；shared / raw 仍 deferred）不折叠单元素 seq：
+      // 结果是该构造器的引用，不是操作数的值；避免退化为裸操作数导致漏查消费或借用语义。
       if (e.head.ctor !== "heap") return { kind: "seq", exprs: parts, span: e.span };
       // R5-B10：`new heap` 的操作数是消费位——即便无选项也不折叠单元素 seq，
       // 否则 `return new heap h` 退化为裸 `h` 被当合法移出，漏掉隐式移动检查（jrt 实为 rt.box 复制→DOUBLE_DROP）
@@ -1327,6 +1342,7 @@ function registerSig(
       typeParams: [...ownerTypeParams, ...fn.typeParams].filter((tp) => !tp.isConst).map((tp) => tp.name),
       params,
       ret,
+      ...(fn.isAsync === true ? { isAsync: true } : {}),
     };
     if (implCtx !== null && owner !== null) {
       const ms: MethodSig = { implId: implCtx.implId, owner, member: fn.name, target: implCtx.target, implTps: implCtx.implTps, sig, viaDefault };

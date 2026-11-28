@@ -1,0 +1,5 @@
+// expect: E0208  Vec<gc Node> 元素再 own 字段（路径中段跨 gc）
+struct Node { u: heap i64 }
+fn bad(xs: Vec<gc Node>) {
+  val u: heap i64 = own xs[0].u
+}

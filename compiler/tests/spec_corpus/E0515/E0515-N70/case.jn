@@ -1,0 +1,13 @@
+// case: E0515-N70
+// spec: core/02 §2.2.1 第 3 条（S2.4-1 Q11 维 ③④ 同名异源成对）：本地 `type HA = A` 写 `new gc own v` 合法，跨包 `a.HA = heap A` 写 `new gc own p` 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 带依赖包的反例，不执行
+
+module case
+import lib.a
+struct LocalA { s: String }
+type HA = LocalA
+fn ok(own v: HA) -> gc LocalA { return new gc own v }
+fn bad(own p: a.HA) -> gc a.A { return new gc own p }

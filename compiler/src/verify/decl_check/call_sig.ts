@@ -59,6 +59,7 @@ import {
   isArenaRef,
   lookupBumpArenaMethod,
 } from "../arena/index.ts";
+import { gcBuiltinMethodSig, isGcRef, isGcWeak, isStrongGc } from "../gc/index.ts";
 
 /** G-41（设计卡 §3.1 + Q3 来源感知格）：泛型调用实参两阶段类型——constrained 仅含约束实参，fallback 携带来源掩码供无约束形参最后合并 */
 const callArgTys = (
@@ -321,6 +322,13 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         return null;
       }
     }
+    if (isGcRef(bt0)) {
+      const gsig = gcBuiltinMethodSig(dc, bt0, c.name, e.span, (inner, bound) =>
+        satisfiesTrait(dc, inner, bound, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets),
+      );
+      if (gsig !== null) return gsig;
+      if (isGcWeak(bt0)) return null;
+    }
     // S2.3-1a：prelude BumpArena 实例方法经 BASE_BUILTIN_INDEX 消费 arena.jni（用户同名 struct 遮蔽时走上方用户路径）
     if (bt0?.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
       const bm = lookupBumpArenaMethod(c.name, false);
@@ -365,7 +373,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         return { params: rawParams, ret: fullRet(bm.ret, e.span) };
       }
     }
-    const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena") ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
+    const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
     const recvKey: string | null = recvKeyOf(bt);
     let recvTargs: readonly TypeExpr[] = [];
     let dynTrait: string | null = null;
@@ -953,7 +961,7 @@ export const lvalueType = (
       if (seg.kind === "field") {
       // `borrow(mut) T` guard 透明投射字段（next/05 §4.1）：赋值目标 `g.f = v` 的 `f` 属于 `T`
       // P-28 成对同构探针：`heap T` 的字段写 `p.x = v` 与 `(*p).x = v` 同判——起点上 `p.x` 在这里被当成“推不出”（E0348），`(*p).x` 却能定型
-      if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap" || cur.ctor === "arena")) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
+      if (cur.kind === "TypeRef" && (cur.ctor === "borrow" || cur.ctor === "heap" || cur.ctor === "arena" || isStrongGc(cur))) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
       if (cur.kind === "TypeTuple") {
         const idx = parseTupleFieldIndex(seg.name);
         cur = idx !== null && idx < cur.items.length ? expandTypeAlias(dc, cur.items[idx]!) : null;
@@ -981,6 +989,7 @@ export const lvalueType = (
       cur = g !== null && g !== undefined && g.kind === "TypeRef" && g.ctor === "borrow" && g.params.includes("mut") ? expandTypeAlias(dc, g.inner) ?? g.inner : null;
       prevPlaceCall = true;
     } else if (seg.kind === "index") {
+      if (cur.kind === "TypeRef" && (cur.ctor === "heap" || cur.ctor === "borrow" || isStrongGc(cur))) cur = expandTypeAlias(dc, cur.inner) ?? cur.inner;
       if (cur.kind === "TypeName") {
         // 设计卡 §3.5：用户 `[]` 经唯一入口 opCallOf（约束校验、代入都在 memberCallSig）
         const gr = opCallOf(dc, cur, "[]", 2, seg.span);

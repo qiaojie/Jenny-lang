@@ -1,0 +1,8 @@
+// case: E0353-N6
+// spec: next/03 §5.1、next/08 E0353（S2.4-1 Q5 维 ⑥ 嵌套泛型容器）：`Vec<gc(weak)? S>` 报 E0353
+// expect: E0353
+// mode: run
+// milestone: M5
+
+struct S { id: i64 }
+fn bad(xs: Vec<gc(weak)? S>) {}

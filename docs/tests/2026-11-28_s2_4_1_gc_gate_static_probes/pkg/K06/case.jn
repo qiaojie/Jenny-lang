@@ -1,0 +1,4 @@
+// expect: -  维③/⑤对照：跨模块函数不流出视图零诊断
+module case
+import lib.a
+fn ok(g: gc a.Doc) -> i64 { return a.size(*g) }

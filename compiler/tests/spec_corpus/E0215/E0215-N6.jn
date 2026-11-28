@@ -1,0 +1,10 @@
+// case: E0215-N6
+// spec: next/00 §6.3、next/01 §2.1（S2.4-1 Q3 检查点 ②）：`gc fn(...)` 隐式转为栈闭包视图 `fn(...)` 报 E0215
+// expect: E0215
+// mode: run
+// milestone: M5
+
+fn bad(cb: gc fn(i64) -> i64) -> i64 {
+  val f: fn(i64) -> i64 = cb
+  return f(1)
+}

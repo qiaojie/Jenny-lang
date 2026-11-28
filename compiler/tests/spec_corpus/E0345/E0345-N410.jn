@@ -1,0 +1,10 @@
+// case: E0345-N410
+// spec: next/03 §1、实施 SOP §5 G2 ④ 控制流壳（S2.4-1 Q5）：`if` 表达式 `null` 流入非空强引用 `gc Node` 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(own g: gc Node, flag: bool) -> gc Node {
+  return if flag { null } else { own g }
+}

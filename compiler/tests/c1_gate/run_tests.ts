@@ -108,17 +108,16 @@ test("② 往返恒等：corpus + seed_10 全部文件/段 parse(print(ast)) ≡
 const M = (body: string) => `module t\n${body}\n`;
 const GATE_NEGATIVES: ReadonlyArray<readonly [string, string, string]> = [
   // [用例名, 源码, 命中的产生式]
-  ["new gc T{...} 托管堆分配", M(`fn f() {\n  val p = new gc Point { x: 1 }\n}`), "NewHead"],
   ["new shared(mutex) 共享分配", M(`fn f() {\n  val c = new shared(mutex) Point { x: 1 }\n}`), "NewHead"],
   ["new gc(weak) 错误恢复形态", M(`fn f() {\n  val w = new gc(weak) Node { id: 1 }\n}`), "NewHeadRecovery"],
   [".await 后缀", M(`fn f() {\n  val v = task.await\n}`), "PostfixOp"],
   ["iter fn 声明", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "FnHeader"],
   ["yield 语句", M(`iter fn gen() -> i64 {\n  yield 1\n}`), "YieldStmt"],
-  ["gc(weak) T 类型", M(`fn f(w: gc(weak) Node) {}`), "RefCtor"],
-  ["gc dyn 托管擦除载体", M(`fn f(w: gc dyn Show) {}`), "RefCtor"],
-  ["gc fn 托管函数载体", M(`fn f(w: gc fn() -> void) {}`), "RefCtor"],
+  ["shared(weak) T 类型", M(`fn f(w: shared(weak) Node) {}`), "RefCtor"],
+  ["shared dyn 共享擦除载体", M(`fn f(w: shared dyn Show) {}`), "RefCtor"],
+  ["raw T 裸指针类型", M(`fn f(w: raw Node) {}`), "RefCtor"],
   ["delegate 委托", M(`struct S {\n  inner: R\n  delegate Read to self.inner\n}`), "DelegateClause"],
-]; // 2026-11-12 S2.2-1 放开 handle/borrow/rcheck/PlaceCall；2026-11-23 S2.3-1a 放开无品牌 arena / new arena(a) / AnnotatedStmt；2026-11-24 S2.3-1b / P-35 移除品牌系统
+]; // 2026-11-12 S2.2-1 放开 handle/borrow/rcheck/PlaceCall；2026-11-23 S2.3-1a 放开无品牌 arena / new arena(a) / AnnotatedStmt；2026-11-24 S2.3-1b / P-35 移除品牌系统；2026-11-28 S2.4-1 放开 gc 族（含 new gc / new gc fn / gc(weak) / gc dyn / gc fn），new gc(weak) 仍由 NewHeadRecovery 拦截
 
 test("③ 门禁反例：deferred 构造各报 E0109 且 fix_recipe 非空", () => {
   for (const [name, src, production] of GATE_NEGATIVES) {
@@ -152,11 +151,13 @@ test("③ 门禁正例：MVP+S1.3+S2.1 近邻构造不误报（new heap T{...} /
   assert.deepEqual(featureGate(pr.file), [], "MVP 构造不得触发 E0109");
 });
 
-test("③ 门禁放开（S2.2-1 + S2.3-1a/1b）：handle / borrow / arena / new arena(a) / AnnotatedStmt 不再命中 E0109；gc / shared / raw 仍拦", () => {
+test("③ 门禁放开（S2.2-1 + S2.3-1a/1b + S2.4-1）：handle / borrow / arena / gc 族 / AnnotatedStmt 不再命中 E0109；shared / raw / new gc(weak) 仍拦", () => {
   const open = M(
-    `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node, a: BumpArena, p: arena Node, q: arena(mut) Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64) -> void ! HandleError {\n` +
+    `fn f(w: handle Node, o: handle(own) Node, g: borrow Node, m: borrow(mut) Node, n: handle(own)? Node, a: BumpArena, p: arena Node, q: arena(mut) Node, s: arena str, sl: arena []i64, ms: arena(mut) []i64, gr: gc Node, go: gc? Node, gw: gc(weak) Node, gd: gc dyn Show, gf: gc fn(i64) -> i64) -> void ! HandleError {\n` +
       `  val h = new handle Node { v: 0 }\n` +
       `  val an = new arena(a) Node { v: 0 }\n` +
+      `  val gn = new gc Node { v: 0 }\n` +
+      `  val gcb = new gc fn[own gn](x: i64) => x\n` +
       `  @safe("测试语句级标注")\n` +
       `  val ro: arena []i64 = ms\n` +
       `  rcheck(v) {\n    val x = 1\n  }\n` +
@@ -164,8 +165,8 @@ test("③ 门禁放开（S2.2-1 + S2.3-1a/1b）：handle / borrow / arena / new 
   );
   const pr = parseTokens(lex(open, "<open>").tokens, "<open>");
   assert.deepEqual(pr.diagnostics, [], pr.diagnostics.map((d) => d.message).join("\n"));
-  assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a/1b 放开的构造不得触发 E0109");
-  for (const [name, src] of [["gc", "fn f(p: gc Node) {}"], ["shared", "fn f(p: shared Node) {}"], ["raw", "fn f(p: raw Node) {}"], ["new gc", "fn f() {\n  val n = new gc Node { v: 0 }\n}"]] as const) {
+  assert.deepEqual(featureGate(pr.file), [], "S2.2-1 / S2.3-1a/1b / S2.4-1 放开的构造不得触发 E0109");
+  for (const [name, src] of [["shared", "fn f(p: shared Node) {}"], ["raw", "fn f(p: raw Node) {}"], ["new shared", "fn f() {\n  val n = new shared Node { v: 0 }\n}"], ["new gc(weak)", "fn f() {\n  val n = new gc(weak) Node { v: 0 }\n}"]] as const) {
     const q = parseTokens(lex(M(src), `<${name}>`).tokens, `<${name}>`);
     assert.ok(featureGate(q.file).length > 0, `${name} 仍须被门禁拦下`);
   }

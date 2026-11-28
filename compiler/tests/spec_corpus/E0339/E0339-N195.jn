@@ -1,0 +1,10 @@
+// case: E0339-N195
+// spec: core/02 §2.5、台账 D297（S2.4-1 Q6 维 ①）：`gc N` 两层均找不到的方法 `g.nonexistent()` 报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(g: gc Node) {
+  g.nonexistent()
+}

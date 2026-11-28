@@ -1,0 +1,4 @@
+// expect: E0515  gc(weak) 不满足 Hash
+struct Node { x: i64 }
+fn need_hash<T: Hash>(a: T) {}
+fn bad(w: gc(weak) Node) { need_hash(w) }

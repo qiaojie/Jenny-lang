@@ -1,0 +1,11 @@
+// case: E0515-N71
+// spec: core/02 §2.2.1 第 3 条（S2.4-1 返工 R3 / Q11 `arena` 头）：`new arena(a) own p`（`p: heap Node`）不满足 `Boxable` 报 E0515（须显式写 `own *p`）
+// expect: E0515
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+
+fn bad(a: BumpArena, own p: heap Node) -> arena Node {
+  return new arena(a) own p
+}

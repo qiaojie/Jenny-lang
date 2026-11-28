@@ -1,0 +1,16 @@
+// case: E0215-P2
+// spec: next/03 §8.1、§8.4（S2.4-1 E0215 正例）：不流出视图的调用（`len(g.items)`）与槽位索引 `for` 遍历 `gc` 容器静态层零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-1 仅落地 gc 静态规则，运行期断言随 S2.4-3
+
+struct Doc { items: Vec<i64> }
+fn count(xs: Vec<i64>) -> i64 { return xs.len() }
+fn good(d: gc Doc) -> i64 {
+  var sum: i64 = count(d.items)
+  for x in d.items {
+    sum += x
+  }
+  return sum
+}

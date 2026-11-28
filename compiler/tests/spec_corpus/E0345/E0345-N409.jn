@@ -1,0 +1,13 @@
+// case: E0345-N409
+// spec: next/03 §5.1、G-40（S2.4-1 Q5）：`gc(weak) Node` 写 `w is null` 报 E0345（提示改用 `== null` / `!= null`）
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+fn bad(w: gc(weak) Node) -> bool {
+  if w is null {
+    return true
+  }
+  return false
+}

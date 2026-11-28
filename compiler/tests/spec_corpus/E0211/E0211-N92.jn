@@ -1,0 +1,13 @@
+// case: E0211-N92
+// spec: core/02 §2.5（S2.4-1 Q6）：经 `gc T` 调用 `own self` 方法报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Node { x: i64 }
+impl Node {
+  fn consume(own self) {}
+}
+fn bad(g: gc Node) {
+  g.consume()
+}

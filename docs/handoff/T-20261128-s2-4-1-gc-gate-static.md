@@ -166,3 +166,110 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 - **`E0335` 的 `gc` 宿主与现行 `handle` 严格对齐**：具体类型只在 `new gc T` 构造点（含 `new gc fn[own v]` 捕获）报 `E0335`；泛型实例化后按现行 `handle` 的同一规则处理（`post_inst` 规则表照 `handle` 行加 `gc` 行）。具体类型位置（如 `struct S { c: gc Cache }`）**本单不报**，统一留给 `D301` 收口单与 `handle` 一并改。
 - 据此，“需要停下来问”里“`E0335` 在 `gc` 宿主上撞到 `D301`”一条撤销，不再停单；第 0 步若已就此提问，按本勘误答复。
 - 语料：`gc` 宿主类型位置的 `E0335` 反例本单不加；如需锁住现状，写成零诊断正例并在语料头注明“随 `D301` 收口单改为 `E0335`”，同时在任务日志“需留意事项”列出。
+
+---
+
+## 人工决策记录（Q1：完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并）
+
+- **选择：** A（（推荐）gc 与现行 handle 严格对齐，统一留待 D301 收口）；动作：resume（→ STEP0_IMPL）
+- **说明：** gc 与现行 handle 严格对齐
+- **拍板人与时间：** human，2026-11-28 15:48:13 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- Q2 补正例，防 E0208 报宽：经 *g 按值读出时，TrivialCopy 内层（如 g: gc i64 上 val n = *g）按位复制，SharedValue 内层（如 g: gc String 上 val s = *g）retain，两者都应零诊断；普通字段读 val x = g.n（TrivialCopy）也应零诊断（core/02 §2.3.1 第 4 条）。每种内层类别一个文件，并把“撤回 UniqueMove 判定分支”列为 E0208 的撤回变异点之一。
+- 五维矩阵 Q4 第 ④ 格的“自定义局部 trait Eq 遮蔽内建 Eq”：先用现行编译器确认用户能否声明与内建 trait 同名的 trait。若这本身就报错，改用合法的成对同构探针（如局部类型名与模块内 Item 同名，对照改名版），并在日志写明替换理由。
+- 矩阵注释称“10 行 × 5 维全部适用，无 N/A 格”。实施中若发现某格的构造在现行文法下不合法或与另一格等价，改标 N/A 并写明理由，不要为凑格子写度量不到东西的语料。E0215 第 ③ 检查点的 async 跳过分支要留一个正例格，锁住 async 调用不误报。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收（2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
+- **核心交付**：
+  1. **门禁放开与真值源同步**：整族放开 `gc` / `gc?` / `gc(weak)` / `gc dyn` / `gc fn` / `new gc` / `new gc fn`（保留 `new gc(weak)` `NewHeadRecovery` 拦截）；按 `G-44` 拆分 `library/builtin/domains.jni` 中 `impl<T: Boxable> GcRef<T> { weak }` 与 `impl<T> GcRef<T> { clone, eq, hash }`；按 `G-43` 方案 A 回填 `next/03 §8.6`、`next/01 §2.1`、`next/08`（`E0353` 转 `vnext`，`E0208`/`E0213`/`E0215`/`E0335` 标已实现）；四个 `*-sync` / `*-check` 全部零漂移。
+  2. **独立模块与全套静态规则**：新建 `compiler/src/verify/gc/`（4 文件 843 行，零平行表、零模块级可变状态、零 `backend/` 导入），落地 Q1～Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 报 `E0515`）、`E0208`、`E0213`（具体 + `post_inst`）、`E0215` 三检查点 + `G-43`（含 `mut dyn` 实参、区间切片、模式借用绑定、`async` 跳过）、`E0335`（遵循用户 Q1 裁定 A 与 `handle` 对齐）、`E0353`、`D297`、`G-44`；`formal_diff.gaps.json` 删去 4 条 `compiler_lags`（`S2.4` 2 条 + `D126` 2 条），`E42` 保持 `120/120` 谓词、`198/198` 矩阵全绿。
+  3. **§2.7 失败关闭临时措施**：`compiler/src/backend/js/gen.ts` 接入 `// TEMP(T15)` 复用既有 `Unsupported` 通道拦截运行期 `gc` 用法（含跨模块 `dependencyInputs`），显式豁免编译期 `TypeQueryExpr`（`sizeof<gc fn>`）；已于 `docs/ledger/compiler.md` 登记 `T15`（随 `S2.4-3` 退役），由 `compiler/tests/runtime/exec_tests.ts` #108 锁死。
+  4. **语料、台账与文档闭环**：新增 74 条五维规则与控制流壳语料（含 11 个跨包/配对 `.jni` 目录用例），7 条既有 `gap` 升 `run`，7 条门禁/未知占位用例及 `type_identity_tests.ts` `T4-M4` 迁 `shared`，35 号 `A9-N1`/`A10-N1` 翻 `run`；已更新 `spec_gap_ledger.md`（`G-43`/`G-44`）、`compiler.md`（`D297`/`D126`/`T15`）、`regression_catalog.md` 与任务日志。
+- **实测证据**：
+  - `npm run typecheck`：0 错误；四个 `*-check` 全部通过。
+  - `node tools/regress.ts`：42 / 42 全部通过（`E16` `run 2646/2646`、`E14` `run 43/43`、`E20` `108 passed`、`E23`/`E24` 健全性缺陷 `0/0`、`E36` 冲突 `0`、`E37` `15/15`、`E38` `3/3`、`E40` 绕过 `0`、`E42` `120/120, 198/198 (compiler_lags=16)`）；`--catalog` `309/309` 一致。
+  - 撤回变异（`/tmp` 导出副本）：9 / 9 必红全杀（`M1`～`M8`，含 `M4b` `UniqueMove` 分支）。
+  - 批次模糊测试（种子 `420293000`，`n=3000`）：健全性缺陷 `0/0`，`R5b 0`，已登记至批次 `fuzz_seeds.json`。
+  - `preflight.ts`（vs `origin/develop`）：经用户决策 Q2 选 A 将 `S2.4-0` 两份仅解析探针（`01_gc_weak_dom_node.jn`、`03_a16_dom_node.jn`，第 12 行 `parent.children.push(child)` 符合 `core/02 §2.1` 报 `E0211`）由 `expected_new_accept` 移入 `expected_other_change` 后，1～8 项全部 `PASS`（退出码 0）；`impact_scan` 默认模式可比 6095 项（新增拒绝 0、新增接受 11、其他变化 25），**预测外影响 0**。
+  - `patch_census.py compiler`：`S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`；`docs_audit` 失效链接 0。
+- **留给后续切片**：`gc_policy` / `E0520` / `W0308` 归 `S2.4-2`；`jrt` 托管堆运行时、`T15` 退役与 35 号 `A16-P1`/`A16-N1` 归 `S2.4-3`；`KA/KB` 守卫织入归 `S2.5`；具体非泛型类型标注位 `E0335` 统一留待 `D301`。
+
+---
+
+## 人工决策记录（Q2：已完成 S2.4-1 全部代码、真值源同步（G-43/G-44/E0353）、verify/gc/ 独立模块、§2.7 ）
+
+- **选择：** A（（推荐）确认两处 E0211 符合规范，授权将这两份 S2.4-0 探针在任务日志 impact-predict 中由 expected_new_accept 移至 expected_other_change，不改历史探针与编译器行为，续跑 preflight 进入验收）；动作：resume（→ IMPLEMENTING）
+- **说明：** 确认两处 E0211 符合规范
+- **拍板人与时间：** human，2026-11-28 17:08:40 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md`
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与对象：** `claude-acceptance`，2026-11-28；`1b202661`（已合入 `origin/develop` `324684f8`），报告 [`2026-11-28_s2_4_1_gc_gate_static_acceptance.md`](../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance.md)
+- **`gc` 主体合格：** 主控 `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `420293001` 健全性缺陷 0 / 0；验收线五维留出探针 `check` / `pkg` 66/66、运行期 5/5 全部符合（基线 49/66 不符），另做 6 刀撤回变异全杀；`T15` 失败关闭经间接调用、trait 默认方法、闭包包裹、依赖包四条绕路实测都挡住。
+- **退回原因：** 三处超出 `gc` 范围的非 `gc` 行为改动未在日志声明、撤回后没有测试变红——`return *p` 在 `heap` 上的读出口径（顺带修掉基线 `[UAF]`，新登记 `D315`）、`typeSame` 区分 `handle(own)` / `borrow(mut)` / `arena(mut)`（新登记 `D316`）、Q11 对 `arena` 头的 `E0515`。改动方向都符合规范，**返工只需补语料锁死与日志声明，不需要改实现**。
+- **必改清单：** 见报告 §8（R1～R4）。
+- **另登记：** `D317`（`(*p).m(...)` 同名提示只覆盖实参不符，`arena` 基线既有），不阻塞本单。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收（2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
+- **返工处置（零编译器源码改动，逐项收口 R1～R4）**：
+  1. **R1（`D315`）**：在任务日志 §9.1 / §10 按实施 SOP §4.3 补登 `ownership_checker.ts` 返回值检查对 `deref` 的分流改动（`core/02 §2.3.1` 第 4 条，标**根本**）；新增 `E0211-P17.jn`（只读 `heap i64` / `heap String` 形参 `return *p` 零诊断且 `jrt` 断言实值）与 `E0211-N94.jn`（`own p: heap U` `return *p` 报 `E0211`）锁死；`docs/ledger/compiler.md` `D315` 总览改「待验收」并追加轨迹「`→ 已修，待独立验收`」。
+  2. **R2（`D316`，选择方案 (a)）**：按 SOP §4.3 补登 `compat.ts` `typeSame` `TypeRef` 分支对 `handle(own)`/`handle` 与 `borrow(mut)`/`arena(mut)` 的参数区分（标**根本**）；按一分支一文件新增 5 条独立语料 `E0345-N411.jn`～`N415.jn` 逐格锁死；`docs/ledger/compiler.md` `D316` 总览改「待验收」并追加轨迹「`→ 已修，待独立验收`」。
+  3. **R3（Q11 `arena` 头）**：在任务日志补记 `checkNewRefOwnPayloadBoxable` 同步修正基线 `new arena(a) own p` 放行，新增 `E0515-N71.jn` 锁死 `new arena(a) own p`（`p: heap Node`）报 `E0515`。
+  4. **R4（日志、回测清单与回归复核）**：已同步任务日志 §9.1/§10/`impact-predict` 说明与 `regression_catalog.md` `E16` 行（`2676` 条，`run 2654/2654`）。
+- **返工实测证据**：
+  - 撤回变异（`/tmp` 副本）：4 / 4 必红全杀（`M-R1` 杀 `E0211-P17`/`N94`，`M-R2a` 杀 `E0345-N411`/`N412`，`M-R2b` 杀 `E0345-N413`/`N414`/`N415`，`M-R3` 杀 `E0515-N71`）。
+  - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全部通过**（`E16` `run 2654/2654`、`E23` 接受且干净 `502` / 缺陷 `0/0`、`E24` 种子 1 缺陷 `0/0`、`E34` `capability 0`、`E36` 冲突 `0`、`E42` `120/120, 198/198 (compiler_lags=16)`）；`--catalog` `309/309` 一致。
+  - `node tools/preflight.ts --task T-20261128-s2-4-1-gc-gate-static --base origin/develop`：见提交后实跑校验。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-11-28（由编排器按回执补写）
+- **依据：** 主控实测事实不达标：impact_scan 出现预测清单之外的变化 1 处：[otherChange] docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn
+
+---
+
+## 人工决策记录（Q3：第 2 轮验收仍要求返工，未满足自动续返工条件）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核
+- **拍板人与时间：** human，2026-11-28 18:12:55 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md`
+
+---
+
+## 完成情况汇总（返工 2）
+
+- **状态**：🔎 自检通过，待独立验收（2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
+- **返工处置（按用户决策 Q3 选 A，零编译器源码改动）**：
+  1. 将并行单 `next00-matrix-sync` 新合入探针 `docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn` 补入任务日志 §7 `impact-predict` 的 `expected_other_change`（25 → 26）；
+  2. 在任务日志 §9.1 / §10 / 需留意事项补记 `post_inst.ts` `handle_tree_only` 跳过 `TypeDyn`/`TypeFn` 去除与 `E0305` 叠报冗余 `E0335` 的同源去重说明；
+  3. 同步提交并重跑 `preflight.ts`（预期全 8 项 PASS、预测外影响 0）与全量 `regress.ts` + `--catalog` 复核。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与对象：** `claude-acceptance`，2026-11-28；`261e110d`（已合入 `origin/develop` `1b2269c1`，合并提交 `8775b838`），报告 [`2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md`](../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md)
+- **依据：** 主控 `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `420293003` 健全性缺陷 0 / 0；编译器实现与首轮验收对象逐字节一致；首轮必改 R1～R4 全部落实，新增 8 条锁死语料在基线上全红、本树全绿，撤回变异 4/4 抓红；首轮留出探针 71 项在合并后本树重放失败 0 项；用户决策 Q3 的补登已落实。
+- **台账收尾：** `D297`、`D315`、`D316` 已验收（根本）；`D126` ② 中 `gc(weak) dyn` / `fn` 两格已验收；`T15` 已验收（临时措施，随 `S2.4-3` 退役）；`G-43`、`G-44` 已验收。`D317` 仍开放，不属本单。
