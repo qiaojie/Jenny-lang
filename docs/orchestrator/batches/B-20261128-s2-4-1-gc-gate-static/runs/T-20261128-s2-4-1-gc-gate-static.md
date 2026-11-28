@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：d3757bb9
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h41m（Agent 1h41m + 测试 0s）；消耗：agy 2.76M · claude 5.17M ($3.49)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：837128bf
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h45m（Agent 1h41m + 测试 4m13s）；消耗：agy 2.76M · claude 5.17M ($3.49)
 
 ## 状态迁移
 
@@ -23,10 +23,12 @@
 | 2026-11-28 17:06:09 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（UNEXPECTED_IMPACT）；决策单 docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md |
 | 2026-11-28 17:08:40 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；确认两处 E0211 符合规范 |
 | 2026-11-28 17:12:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f3e1e722 |
+| 2026-11-28 17:17:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 42/42；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
