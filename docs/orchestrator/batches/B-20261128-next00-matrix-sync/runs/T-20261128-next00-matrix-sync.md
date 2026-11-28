@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-next00-matrix-sync.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-next00-matrix-sync
-- 工作分支：orch/T-20261128-next00-matrix-sync；最新提交：e707d638
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 39m13s（Agent 28m43s + 测试 10m29s）；消耗：agy 375.4k · claude 3.83M ($2.41)
+- 工作分支：orch/T-20261128-next00-matrix-sync；最新提交：f25af2f4
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 46m29s（Agent 35m59s + 测试 10m29s）；消耗：agy 744.3k · claude 3.83M ($2.41)
 
 ## 状态迁移
 
@@ -17,6 +17,7 @@
 | 2026-11-28 16:37:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e39f192c |
 | 2026-11-28 16:41:29 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-next00-matrix-sync |
 | 2026-11-28 16:54:24 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-28 17:01:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4c79b9ad |
 
 ## 主控实测
 
@@ -31,6 +32,7 @@
 
 - 核对 next/00 §1.7.1 的 arena(mut) 行与 next/04 §6.2/§6.5/§6.6 一致性时，顺手在 arena(mut) 视图列补齐其余含视图具体值报 E0327（G-45），并在 T? 列补注 arena(mut)? T / arena(mut)? []T 报 E0331。
 - docs_audit 核验核心文档 168 文件失效链接为 0，另提示基线既有 MEMORY.md §1 达 8.0 KB 上限（本单未改动 MEMORY.md，留归后续归档清理）。
+- 返工轮收紧 next/08 E0327 的 E0305 例外至 arena T / arena(mut) T 对象位，明确 arena []T / arena(mut) []T 元素位代入（AS<str>、AS<ViewS>）仍报 E0327 并去掉“非视图”限定，新增 E0327-N7/N8 语料锁定现行行为（E16 2579 条 run 2550/2550），并同步台账 G-45 与日志实测。
 
 ## 流程摩擦
 

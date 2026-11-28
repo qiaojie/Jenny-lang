@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-next00-matrix-sync | next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261128-next00-matrix-sync | [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [流水](runs/T-20261128-next00-matrix-sync.md) |
+| T-20261128-next00-matrix-sync | next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261128-next00-matrix-sync | [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [流水](runs/T-20261128-next00-matrix-sync.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -84,6 +84,12 @@
 - **做了什么**：这单把语法规范里的构造器组合矩阵改得和编译器一致（handle/borrow 套 dyn 或 fn 改报 E0203，arena 套含视图的类型报 E0327），形式化模型也已同步，原来 10 条"形式化滞后"豁免已全部清掉，这部分查下来都没问题。问题在诊断码注册表 next/08 的 E0327 说明：实施方把用户只对"arena T 经泛型别名代入含视图类型报 E0305"所做的裁定写成了通用规则，结果像 AS<str> 这种"arena 切片元素经泛型别名代入"的写法，按新文字该报 E0305，可另一卷规范和编译器实际都报 E0327，等于新造出一处跨卷矛盾。编译器不用改，只要把这句话限定到对象位，再补两条语料锁住边界，属于小修，退回实施线即可。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m59s · 测试耗时 6m53s · Token 3.83M（in 84 / out 31.4k / think 10.1k / cache 3.67M） · $2.41 · 43 轮
 - **相关产出**：提交 `e707d638` · [docs/tests/2026-11-28_next00_matrix_sync_acceptance.md](../../../tests/2026-11-28_next00_matrix_sync_acceptance.md) · [docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l01_struct_field_handle_dyn.jn](../../../tests/2026-11-28_next00_matrix_sync_acceptance_probes/l01_struct_field_handle_dyn.jn)（共 29 个探针文件） · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
+
+#### 步骤 4：返工修改（第 1 轮）（2026-11-28 17:01:44 +09:00）
+
+- **做了什么**：已按验收意见把 E0327 的文字口径收紧到位：明确报 E0305 的例外只适用于无约束泛型别名在 arena 对象位代入视图或含视图字段的类型，而 arena 切片元素位代入同类类型仍报 E0327，去掉了之前多加的“非视图”限定，与规范和编译器现行行为完全对齐。同时补了两份单文件反例语料锁住切片元素位的现行报错，并把任务日志里未填实测的那一行改成了真实检查结论。导出副本全量回归、清单覆盖检查、形式化验证和提交前检查均已全部通过，现可复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m16s · 测试耗时 0s · Token 368.9k（in 354.1k / out 14.7k / think 4.1k / cache 2.53M） · 2 轮
+- **相关产出**：提交 `4c79b9ad` · [docs/log/tasks/T-20261128-next00-matrix-sync.md](../../../log/tasks/T-20261128-next00-matrix-sync.md) · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,13 +97,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-next00-matrix-sync · next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 39m13s（Agent 28m43s + 测试 10m29s）
-- **累计 Token 与费用**：agy 375.4k · claude 3.83M ($2.41)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 46m29s（Agent 35m59s + 测试 10m29s）
+- **累计 Token 与费用**：agy 744.3k · claude 3.83M ($2.41)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-next00-matrix-sync.md) · [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [详细流水](runs/T-20261128-next00-matrix-sync.md)
-- **需你留意的任务事项（共 2 项）**：
+- **需你留意的任务事项（共 3 项）**：
   - 核对 next/00 §1.7.1 的 arena(mut) 行与 next/04 §6.2/§6.5/§6.6 一致性时，顺手在 arena(mut) 视图列补齐其余含视图具体值报 E0327（G-45），并在 T? 列补注 arena(mut)? T / arena(mut)? []T 报 E0331。
   - docs_audit 核验核心文档 168 文件失效链接为 0，另提示基线既有 MEMORY.md §1 达 8.0 KB 上限（本单未改动 MEMORY.md，留归后续归档清理）。
+  - 返工轮收紧 next/08 E0327 的 E0305 例外至 arena T / arena(mut) T 对象位，明确 arena []T / arena(mut) []T 元素位代入（AS<str>、AS<ViewS>）仍报 E0327 并去掉“非视图”限定，新增 E0327-N7/N8 语料锁定现行行为（E16 2579 条 run 2550/2550），并同步台账 G-45 与日志实测。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·编码与自检】tools/formal_check.ts sync 子命令未支持 --mode lean 参数，在仅装 Lean 未装 TLC 的执行机上写出 formal/vectors/f1_predicates.json（137937 字节）后会继续跑 formal/tla/export_traces.ts 并因缺 TLC 退出码 1；本单通过先用 sync 导出 Lean 向量再跑 formal_check.ts check --mode lean（X5 逐字节核验一致）绕过完成。
 <!-- ORCH:END:human_summary -->
