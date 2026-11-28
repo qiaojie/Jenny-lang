@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-next00-matrix-sync | next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261128-next00-matrix-sync | [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [流水](runs/T-20261128-next00-matrix-sync.md) |
+| T-20261128-next00-matrix-sync | next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261128-next00-matrix-sync | [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [流水](runs/T-20261128-next00-matrix-sync.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261128-next00-matrix-sync | 【流程摩擦·agy-code·编码与自检】tools/formal_check.ts sync 子命令未支持 --mode lean 参数，在仅装 Lean 未 | 低 | 已处理 | [issues/T-20261128-next00-matrix-sync.md](issues/T-20261128-next00-matrix-sync.md) | — |
-| P02 | T-20261128-next00-matrix-sync | 验收线退回：改写 next/08 E0327 判定：E0305 例外只限无约束泛型别名在 arena T / arena(mut) T 对象位代入视图或含视图字 | 低 | 待处理 | [issues/T-20261128-next00-matrix-sync.md](issues/T-20261128-next00-matrix-sync.md) | — |
+| P02 | T-20261128-next00-matrix-sync | 验收线退回：改写 next/08 E0327 判定：E0305 例外只限无约束泛型别名在 arena T / arena(mut) T 对象位代入视图或含视图字 | 低 | 已处理 | [issues/T-20261128-next00-matrix-sync.md](issues/T-20261128-next00-matrix-sync.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -90,6 +90,12 @@
 - **做了什么**：已按验收意见把 E0327 的文字口径收紧到位：明确报 E0305 的例外只适用于无约束泛型别名在 arena 对象位代入视图或含视图字段的类型，而 arena 切片元素位代入同类类型仍报 E0327，去掉了之前多加的“非视图”限定，与规范和编译器现行行为完全对齐。同时补了两份单文件反例语料锁住切片元素位的现行报错，并把任务日志里未填实测的那一行改成了真实检查结论。导出副本全量回归、清单覆盖检查、形式化验证和提交前检查均已全部通过，现可复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m16s · 测试耗时 0s · Token 368.9k（in 354.1k / out 14.7k / think 4.1k / cache 2.53M） · 2 轮
 - **相关产出**：提交 `4c79b9ad` · [docs/log/tasks/T-20261128-next00-matrix-sync.md](../../../log/tasks/T-20261128-next00-matrix-sync.md) · [docs/handoff/T-20261128-next00-matrix-sync.md](../../../handoff/T-20261128-next00-matrix-sync.md)
+
+#### 步骤 5：主控预检与全量回归（2026-11-28 17:05:45 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-next00-matrix-sync。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m56s
+- **相关产出**：提交 `cb5ed3de`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -97,8 +103,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-next00-matrix-sync · next/00 §1.7.1 构造器组合矩阵规范回填（D126 ①、G-45），同步 Predicates.lean 清零 FM01（formal_lags 10 → 0）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 46m29s（Agent 35m59s + 测试 10m29s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 50m25s（Agent 35m59s + 测试 14m26s）
 - **累计 Token 与费用**：agy 744.3k · claude 3.83M ($2.41)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-next00-matrix-sync.md) · [交接单](../../../handoff/T-20261128-next00-matrix-sync.md) · [详细流水](runs/T-20261128-next00-matrix-sync.md)
 - **需你留意的任务事项（共 3 项）**：

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-next00-matrix-sync.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-next00-matrix-sync
-- 工作分支：orch/T-20261128-next00-matrix-sync；最新提交：f25af2f4
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 46m29s（Agent 35m59s + 测试 10m29s）；消耗：agy 744.3k · claude 3.83M ($2.41)
+- 工作分支：orch/T-20261128-next00-matrix-sync；最新提交：cb5ed3de
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 50m25s（Agent 35m59s + 测试 14m26s）；消耗：agy 744.3k · claude 3.83M ($2.41)
 
 ## 状态迁移
 
@@ -18,11 +18,12 @@
 | 2026-11-28 16:41:29 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-next00-matrix-sync |
 | 2026-11-28 16:54:24 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-28 17:01:44 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 4c79b9ad |
+| 2026-11-28 17:05:45 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-next00-matrix-sync |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：验收复用 PREFLIGHT 同提交 5e84f2f7：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
+- formal：preflight 第 9 项（cb5ed3de）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 54 | 22 | 7 | 283 | 113 | 38 | 9 |
 - impact_scan：可比 6118 个，预测外 0 处
