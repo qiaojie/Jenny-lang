@@ -1,6 +1,6 @@
 # MEMORY.md —— Jenny 语言项目持久化记忆中枢
 
-> **最后更新**：2026-11-25
+> **最后更新**：2026-11-28
 > **维护规则**：只记**当前有效**的结论、工作纪律与环境；完成的里程碑在 §6 压成一行（细节在 `docs/log/`）；被取代的裁定和过程记录移入 [`docs/memo/`](./docs/memo/)（各次归档登记在 [`docs/memo/README.md`](./docs/memo/README.md)）。语言规则以规范卷与提案“拍板结论”为准，本文件只做索引和提要，二者冲突时以规范为准并修正本文件。
 > **体积上限和归档方法**：[`docs/rules/archive_sop.md`](./docs/rules/archive_sop.md)。
 
@@ -18,7 +18,7 @@
 - **vNext 存储域成熟化**（[计划](./docs/plan/vnext_domain_maturation_plan.md)）：阶段 1、2b、3 主体已执行，**独立验收未通过**；2a 待实测与 D-b 原型；D-2 暂缓（next/03 附录 D），GC-R6 / IR-B2 待拍板。下一步 next/02–05 全卷复审；完成前 next/04、05、07 不升现行，不推进阶段 4/5。
 - **路线与总计划**：[`ROADMAP.md`](./ROADMAP.md)（`v0.2` 同步规范 + `S2` + 第一版 C99 后端与 `libjenny_rt v1` → `v0.3` 第一版 `std` → `v0.4` 多线程与异步 → `v1.0` 自举）；[全局实施计划](./docs/plan/next_full_implementation_plan.md)（已按新路线图重写，旧版与历史切片计划均已归档至 `docs/plan/archive/`）。暂缓：`README.md`、N3 实测、`public/`。
 - **其他未决**：规范一致性审计第 2 批其余项与第 3–5 批（[审计报告](./docs/tests/2026-10-24_spec_consistency_audit.md) §4.1）；next/04 🔬 17 条、next/05 附录 A、next/06 / next/07 待评审推演；GC vNext 三阶段验证未排期（[计划](./docs/plan/backlog/gc_redesign_validation_plan.md)）。
-- **`formal` 验证线**（`formal` 分支，Lean 4 形式化 handle / borrow / arena / gc，计划与交接在 `formal/docs/`；独立验证线，非主线门禁）：报出的主线问题由验收线核实后才登记台账。
+- **`formal` 验证线**：主线派生预言机与高风险协议前置验证线（`E42` + 按触点 `X1`–`X6`，[`tools/formal_check.ts`](./tools/formal_check.ts)，`preflight` 第 9 项）；2026-11-27 Q6 由原“独立验证线，非主线门禁”升格，权威设计见 [`formal_pipeline_integration_design.md`](./docs/design/tools/formal_pipeline_integration_design.md)。① `regress` 的 `E42` 常驻比对冻结向量 `formal/vectors/*.json` 与编译器，全环境纯 Node 运行；② 改 `formal/` 时 `preflight` 第 9 项按触点跑 `formal_check.ts`（Lean 轨 `X1`–`X5` 需 `lake`，TLA+ 轨 `X6` 需 TLC 原生或 JVM 后端，缺工具失败关闭），`pre-commit` 钩子只跑秒级 `--mode static` 并拒绝单独手改向量；③ 向量是派生预言机、不是真值源，`E42` 变红按设计 §3.3 三向分诊（编译器错 / `formal` 滞后 / 规范歧义请用户裁定）；`formal_lags` 登记在 [`docs/ledger/formal.md`](./docs/ledger/formal.md)（`FMxx`），波次出口须清零或逐条经用户批准延期（[`acceptance_sop.md`](./docs/rules/acceptance_sop.md) §7）。**新任务走顶层 `docs/handoff/`、`docs/log/tasks/`、`docs/tests/`、`docs/ledger/`；`formal/docs/` 只读存档**（旧 `F4`/`F5` 全栈 Lean 方案已停止）。
 
 ## 2. 总体取舍与规范体系
 

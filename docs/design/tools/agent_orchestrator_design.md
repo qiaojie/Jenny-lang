@@ -83,7 +83,8 @@ flowchart TB
 
 | 路径 | 职责 |
 | :--- | :--- |
-| `tools/preflight.ts` | 第一层地基：提交前与验收前 8 项确定性门禁脚本，同时提供 Git 钩子规则实现 |
+| `tools/preflight.ts` | 第一层地基：提交前与验收前 9 项确定性门禁脚本，同时提供 Git 钩子规则实现；导出形式化触发路径常量 `FORMAL_LEAN_PATHS` / `FORMAL_TLA_PATHS` / `FORMAL_VECTOR_PATHS` 与分类函数 `classifyFormalPaths` / `formalModeFor`（`gates.ts` 共用） |
+| `tools/formal_check.ts` | 形式化验证统一入口（叶子模块，只导入 `node:*`）：`check --mode all\|lean\|tla\|static` 跑 `X1`–`X6`（Lean 静态扫描 / 构建 / 探针 / 公理白名单审计 / 向量零漂移，TLA+ 穷举与撤回变异杀伤，TLC 原生与 JVM 双后端探测），`sync` 重新导出派生向量；退出码只有 `0` / `1`，缺工具失败关闭。设计与用法见 [`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md) §4.2、[`formal/README.md`](../../../formal/README.md) §4 |
 | `tools/tickets.ts` | 只读任务总览、`isImplCommit` / `isImplFile` 实施提交正向判定与 `plan.md` 一致性提示 |
 | `tools/githooks/pre-commit`、`commit-msg` | 仓库内 git 钩子（`git config core.hooksPath tools/githooks` 启用），直接委托 `preflight.ts` |
 | `tools/orchestrator.ts` | 编排器 CLI 薄入口（8 个子命令，默认后台拉起与前台分发） |
@@ -92,20 +93,20 @@ flowchart TB
 | `tools/orchestrator/gates.ts` | `PREFLIGHT`、`ACCEPTING` 确定性实测事实采集（含 `merge-base` 基线副本导出）与 `MERGE_GATE` 预演合并门禁；主控 fuzz 缺陷基线重放分流（`triageFuzzDefects`） |
 | `tools/orchestrator/fuzz_replay.ts` | fuzz 缺陷程序重放脚本（随编排器走）：按 `--tree` 动态加载该树自己的 `corpus.ts` / `run.ts`，口径同 fuzz `evaluate()`，一棵树一个子进程，接口不符整体失败关闭 |
 | `tools/orchestrator/runner_local.ts` | 本机执行器：独立 worktree 准备（`--no-track` 防误推）、`agy`/`claude` 调用、软超时宽限期控制、Native Token/费用遥测提取、`orch/*` 安全推送 |
-| `tools/orchestrator/store.ts` | 运行态原子落盘、排他锁、断点重建、软超时 IPC 文件读写、按 `batch_id` 派生号段的 fuzz 种子分配（本批次登记表 + 本机缓存防撞号） |
+| `tools/orchestrator/store.ts` | 运行态原子落盘、排他锁、断点重建、软超时 IPC 文件读写、按 `batch_id` 派生号段的 fuzz 种子分配（本批次登记表 + 本机缓存防撞号）；加载时逐任务校验可选字段 `lastPreflightFormal`，格式不对的删掉（缺该字段的旧 state 照常读） |
 | `tools/orchestrator/daemon.ts` | 脱离终端后台运行（`detached: true` + `--fg`）、60 秒心跳、崩溃信号兜底告警与外部看门狗 `watch` |
 | `tools/orchestrator/plan_sync.ts` | 两段式 `plan.md` 同步器（锚点整行定位 + 锚点中和）、本地带时区时间格式化、外挂 `runs/`、`issues/`、`decisions/` 维护 |
 | `tools/orchestrator/prompts.ts` | 开工只读体检、第 0 步写/核对、编码/返工、独立验收各阶段提示词与结构化 JSON 回执契约注入 |
 | `tools/orchestrator/notifier_lark.ts` | 7 类飞书卡片渲染与发送、`sanitizeLarkMd` 深度嵌套泛型保护、`stripCodeAndDiff` 隐私防线、2500 字截断与可选 HMAC-SHA256 签名 |
 | `tools/orchestrator/redact.ts` | 日志、终端输出与外发载荷的 Lark Webhook Token 及 `JENNY_LARK_SECRET` 脱敏 |
-| `tools/tests/` | 自动化单测套件：`preflight_hooks_tickets_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts` |
+| `tools/tests/` | 自动化单测套件：`preflight_hooks_tickets_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts`、`formal_check_test.ts` |
 | `docs/orchestrator/batches/<batch-id>/` | 批次目录（随 Git 追踪）：`plan.md`、`batch.json`、`issues/`、`decisions/`、`runs/`、`fuzz_seeds.json`（本批次 fuzz 种子登记表：`batch_id`、号段 `seed_range`、`allocations`） |
 
 **本地底层运行态（已加入 `.gitignore`，受 `preflight` 严禁入库）**：
 
 ```text
 .orchestrator/
-  state/<batch-id>.json              # 实时状态机缓存（含 sessionId、遥测快照、stepLogs、lastAcceptedTip）
+  state/<batch-id>.json              # 实时状态机缓存（含 sessionId、遥测快照、stepLogs、lastAcceptedTip、lastPreflightFormal）
   state/fuzz_seeds_local.json        # 本机已分配 fuzz 种子（各批次，防未合入重试撞号）
   locks/<task-id>.lock               # 任务排他锁（PID、时间、批次、分支）
   runtime/<batch-id>.json            # 后台进程心跳与崩溃告警去重记录（供 watch 巡检）
@@ -144,14 +145,14 @@ flowchart TB
 
 第一层既服务于人工派单，也是编排器 `PREFLIGHT` 与状态推导的底层引擎。
 
-### 3.1 `tools/preflight.ts`（8 项确定性门禁）
+### 3.1 `tools/preflight.ts`（9 项确定性门禁）
 
 ```bash
 node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
   [--skip-impact] [--skip-census] [--impact-filter <子串>]... [--json <out>]
 ```
 
-前置条件：工作树为干净的**提交态**（`jenny.code-workspace` 与 `.orchestrator/` 除外）。8 项检查如下：
+前置条件：工作树为干净的**提交态**（`jenny.code-workspace` 与 `.orchestrator/` 除外）。9 项检查如下：
 
 | # | 检查项 | 现行实现逻辑 |
 | :-: | :--- | :--- |
@@ -163,6 +164,9 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 | 6 | **`impact_scan` 预测比对** | 改动触及 `compiler/src/`、`library/`、`docs/design/specs/` 或提供 `--predict` 时，自动读取任务日志中 ```` ```json impact-predict ```` 在导出副本上跑 `impact_scan.ts`；出现预测外变化时返回**特定退出码 `2`**（机械失败优先返回 `1`）。 |
 | 7 | **多模块台账状态轨迹只追加** | 核查 `docs/ledger/*.md`（排除 `README.md`）既有条目未被删除且状态轨迹完整保留基准原文为前缀：卡片模式（`## 总览` + `## 条目详情` 下的 `### <ID>` 卡片）守卫卡片内 `- **状态轨迹**：` 只追加并校验总览与详情编号一一对应（总览短状态/排期允许更新）；表格模式守卫末列只追加。全部台账按编号跨文件核对，整行或整卡归档放行，重复留两份拦截（2026-11-26）。 |
 | 8 | **`patch_census` 双目录自动实跑** | 改动触及 `compiler/` 时，在导出副本上按正确参数序（当前树在前、基准树在后）调用 `docs/tests/patch_census.py`，校验 7 列合计行非全 0。 |
+| 9 | **形式化证明与向量同步门禁**（2026-11-28 `A2`） | 按 `merge-base..HEAD` 改动文件分类（`classifyFormalPaths` / `formalModeFor`）：Lean 触发路径为 `FORMAL_LEAN_PATHS`（`formal/JennyCore/`、`formal/Main.lean`、`formal/JennyCore.lean`、`formal/lakefile.`、`formal/lean-toolchain`、`formal/lake-manifest.json`、`formal/tools/`）加 `formal/` 下其他 `.lean`（`formal/docs/` 除外），TLA+ 触发路径为 `formal/tla/` 下非 `.md` 文件，`formal/vectors/` 下 `gc_*` 归 TLA+、其余归 Lean。都没命中 → `SKIP`（不起子进程，0 秒；`formal/README.md`、`formal/docs/**`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json` 不触发）；否则以子进程跑 `node tools/formal_check.ts check --mode lean\|tla\|all --json <临时文件>`，各项行原样附上；子进程退出码非 0、报告缺失或无法解析都判失败（FC11）。`--json` 报告顶层新增 `formal`（`mode`、`status`、`triggeredBy`、`exitCode`、`checks`、`envMissing`、`durationMs`），供编排器持久化复用。 |
+
+**退出码**：`0` 全部通过；`1` 第 1～5、7、9 项有失败、第 8 项工具自身异常或参数 / 工作树前置条件不满足；`2` 仅第 6 项出现预测外变化（与 `1` 同时存在时返回 `1`）。
 
 末尾另附调用 `tickets.ts` 检查 `plan.md` 与权威来源一致性，偏差仅打印 `[WARN]`、不影响退出码。
 
@@ -170,6 +174,10 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 
 通过 `git config core.hooksPath tools/githooks` 启用，规则完全复用 `tools/preflight.ts`：
 - **`pre-commit`**：拦截暂存区禁改路径与密钥；触及规范/内建/编译器/语料时跑四大 `*-check`；触及 `tools/**/*.ts`（不含 `vscode-jenny/`）时跑 `tools` 类型检查；当前分支是验收分支 `orch/<TaskID>-acc` 时（`accept_rules.ts` 静态导入，只依赖 `tools/lib/` 叶子模块，不反向导入 `preflight.ts` 入口），暂存区每个改动对照验收起点调用 `accept_rules.checkAcceptanceChange`，越界当场拒绝并打印可写范围（越界时跳过耗时的 `*-check` 与类型检查）。编排器只为验收子进程注入 `GIT_CONFIG_COUNT/KEY_0/VALUE_0`（`core.hooksPath=<验收 worktree>/tools/githooks`）启用本钩子，不改用户 git 配置。
+- **`pre-commit` 形式化分档（2026-11-28 `A2`，非验收分支执行）**：
+  1. 暂存区含 Lean 源（同第 9 项 Lean 触发路径）时，只跑秒级 `node tools/formal_check.ts check --mode static`（`X1`：剥注释扫描 `sorry` / `axiom` 声明 / `native_decide`），失败即拒绝，明细写 `formal_check --mode static 失败（X1）`；完整 `X1`–`X6` 留给 `preflight` 第 9 项；
+  2. 暂存了 `formal/vectors/` 下的派生向量、却没有同批暂存任何 Lean / TLA+ 生成源时当场拒绝，提示“派生向量禁止直接手改”，登记差异豁免改 `compiler/tools/formal_diff.gaps.json`，改了生成源则运行 `node tools/formal_check.ts sync` 并与生成源同批暂存。
+  未启用钩子时，同类问题由 `preflight` 第 9 项兜底拦截。
 - **`commit-msg`**：校验主题前缀与 `Agent:` / `Task:` 尾标；支持 `JENNY_HUMAN_COMMIT=1` 放行用户提交、`Merge ` 自动放行、`JENNY_SKIP_HOOKS=1` 应急跳过。
 
 ### 3.3 `tools/tickets.ts`
@@ -179,7 +187,7 @@ node tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
 ```
 
 - 扫描 `docs/handoff/T-*.md`、git 分支/提交与 `.orchestrator/locks/`，推导 7 类权威状态（`实施中`、`待验收`、`已验收待合入`、`退回返工`、`暂停`、`待指派`、`已验收/已关闭`），并核对 `plan.md` 一致性（只警告不拦截）。
-- **实施提交正向判定（`isImplCommit` / `isImplFile`）**：导出供 `orchestrator/store.ts` 共用，显式区分真实实施产出提交与批前规划/立项提交（仅改交接单、`batch.json`、`plan.md` 或规划文档），防止批前准备提交被误判为任务已合入。
+- **实施提交正向判定（`isImplCommit` / `isImplFile`）**：导出供 `orchestrator/store.ts` 共用，显式区分真实实施产出提交与批前规划/立项提交（仅改交接单、`batch.json`、`plan.md` 或规划文档），防止批前准备提交被误判为任务已合入。`IMPL_ARTIFACT_RE` 识别 `formal/` 下的实现产出（2026-11-28 `A2`）：只改 `formal/JennyCore/` 等形式化源码的提交算实施产出，只改 `formal/docs/` 或 `formal/README.md` 的不算。
 
 ---
 
@@ -245,8 +253,8 @@ export interface BatchSpec {
 | `STEP0_IMPL` | `agy -p` | 扫描触点、写设计卡与 `impact-predict`、提交并推送 `orch/<TaskID>` → `STEP0_REVIEW`。记录 `stageStartHead` 供超时续跑防误判。 | 超时 / 回执非法 / 主动 `NEED_HUMAN` → `BLOCKED_HUMAN`（保留现场、会话与 `stepLogs`）。 |
 | `STEP0_REVIEW` | `claude -p`（只读导出副本） | `PASS` → `IMPLEMENTING`；`PASS_WITH_NOTES` → 主控把 `step0_notes` 追加进交接单并提交后直进 `IMPLEMENTING`。 | `MINOR_FIX`（≤1 次）→ 合并 `rework_items` 与 `step0_notes` 回 `STEP0_IMPL`；`NEED_HUMAN` 或第 2 次未过 → `BLOCKED_HUMAN`（**`blockFromReceipt` 同时保留 `NEED_HUMAN` 随附的 `rework_items` / `step0_notes` 进 `pendingNotes`**）。 |
 | `IMPLEMENTING` | `agy -p` | 按交接单或返工清单实现、更新任务日志/交接汇总/台账/落地提案状态并提交 → `PREFLIGHT`。 | 主动 `NEED_HUMAN` / 超时 / 无新提交（对照 `stageStartHead`）→ `BLOCKED_HUMAN`。 |
-| `PREFLIGHT` | 主控脚本 | `preflight.ts` + 全量 `regress` + `--catalog` 全绿 → 自动推送 `orch/<TaskID>` → `ACCEPTING`。 | 退出码 `2`（`impact_scan` 预测外变化）→ 推送分支并进 `BLOCKED_HUMAN`；其他机械失败且重试 `< max_preflight_retries` → 回 `IMPLEMENTING`，否则 `BLOCKED_HUMAN`。 |
-| `ACCEPTING` | 主控 + `claude -p` | ① **验收前对齐最新基准**（`alignBaseBeforeAccept`）：检查任务分支是否已包含最新生效基准（开启 `auto_merge_develop` 时优先本地 `develop`）；未包含且无冲突时主控自动 `git merge --no-ff`；有冲突时建验收 worktree `orch/<TaskID>-acc`（上下文写入 `mergeTarget`），交验收线在**单独一笔 Merge commit** 内解决全部冲突（`pre-commit` 与 `inspectAcceptanceMerge` 放行授权合并文件范围、仍拦禁改路径/密钥/真值源与 `tools` 类型检查），校验通过后并入任务分支并记录 `mergeResolution`；<br>② **主控在合并态上算事实**：导出合并后待验副本 `exportDir` 与只读 `merge-base` 基线副本 `baseDir`；复核轮无解冲突且未触及重测路径时复用上轮事实；否则跑唯一一次 **`regress --full --with-cli`**、`--catalog`、`patch_census`、`impact_scan`、分配新 fuzz 种子并登记提交、`probes_script`；新种子 fuzz 带 `--out` 写出缺陷清单 `defects.json`，报健全性缺陷时**先做基线重放分流**（`triageFuzzDefects` + `fuzz_replay.ts`：逐条缺陷程序在 `exportDir` 与 `baseDir` 各用该树自己的检查器与参考执行重放，口径同 fuzz `evaluate()`）；<br>③ **验收线专注判断与自提交**：在常规验收 worktree `orch/<TaskID>-acc` 上做五维留出探针、撤回变异、修法性质审阅、写验收报告（若解过冲突须单列 `## 合并解冲突清单`）、交接结论与台账/提案状态收尾并自提交；<br>④ **收单与直合本地 `develop`**（`inspectAcceptance` + `completeAcceptedTask`）：复查白名单与解冲突章节（不通过续接一次，仍不过熔断），并入任务分支、替换残留占位号、推送终态 `orch/<TaskID>`；`auto_merge_develop: true` 且主工作区满足安全守卫（干净、位于 `develop`、无进行中 git 操作、已包含 `origin/develop`）时直接 `git merge --no-ff` 合入本地 `develop`、清理 worktree/分支/锁、置 `MERGED` 并在本地 `develop` 提交 `plan.md` 收口同步（**只提交不推送**），发 🟢 完成卡并自动推进下一单；主工作区不满足守卫或 `auto_merge_develop: false` 时安全降级至 `READY_TO_MERGE`。 | **健全性红线分层**：<br>· 绝不允许 `soundness_defects > 0` 给 `PASS` / `PASS_WITH_NOTES`（强制红色熔断）；<br>· **主控 fuzz 基线分流（A-gate）**：在决定返工 / `SOUNDNESS_REDLINE` 之前（第 1 轮与复核轮同一入口），全部缺陷两侧都复现且类一致 → 判基线既有，不调 `handleRework`、不进 `IMPLEMENTING`、不动 `reworkCount`，只增 `baselineTriageRounds`（`plan.md` / `runs/` / `status` 显示“基线分流 N 次”，不参与 `decideAutoRework`），逐条证据写入事实块交验收线查台账登记；任一条只在待验侧复现、待验侧不复现（不稳定）、清单缺失或条数不符、无基线副本、重放失败或超时 → 失败关闭，按本单新引入走下两条，返工说明 / 熔断证据标出哪些基线既有；<br>· 首轮发现本单引入、根因清晰的局部缺陷（含主控 fuzz 首次命中）且 `reworkCount < max_auto_rework` → `reworkCount++` 自动退回 `IMPLEMENTING`；<br>· 范围外经基线确认既有且根因独立的缺陷：登记新台账不计入 `soundness_defects`，不中断本单；<br>· 复核轮仍有本单健全性缺陷、规范冲突或需定夺 → `BLOCKED_HUMAN`（🔴/🟠）。<br>**返工轮次（`decideAutoRework`）**：<br>· `reworkCount` 只在“验收退回”或“验收阶段挂起后拍板退回实施”时推进；<br>· 超出基础额度、未达 `max_rework_rounds` 且无本单健全性缺陷时，看验收线回执 `rework_assessment` 判定可否自动续返工，否则 🔴 `REWORK_LIMIT`。 |
+| `PREFLIGHT` | 主控脚本 | `preflight.ts` + 全量 `regress` + `--catalog` 全绿 → 自动推送 `orch/<TaskID>` → `ACCEPTING`。`runPreflightGate` 在删除临时目录前从 `--json` 报告读出 `head` 与 `formal` 字段（`readPreflightFormal`，任何缺失或类型不符都视为没有），作为 `PreflightFormalSummary`（`headCommit`、`mode`、`status`、`checks`、`envMissing`）写入 `TaskRunState.lastPreflightFormal` 并同步 `measurements["formal"]`；读不到时删掉旧值。该字段可选，不升 `schema_version`，经 `store.ts` 落盘，守护进程重启后仍在。 | 退出码 `2`（`impact_scan` 预测外变化）→ 推送分支并进 `BLOCKED_HUMAN`；其他机械失败且重试 `< max_preflight_retries` → 回 `IMPLEMENTING`，否则 `BLOCKED_HUMAN`。 |
+| `ACCEPTING` | 主控 + `claude -p` | ① **验收前对齐最新基准**（`alignBaseBeforeAccept`）：检查任务分支是否已包含最新生效基准（开启 `auto_merge_develop` 时优先本地 `develop`）；未包含且无冲突时主控自动 `git merge --no-ff`；有冲突时建验收 worktree `orch/<TaskID>-acc`（上下文写入 `mergeTarget`），交验收线在**单独一笔 Merge commit** 内解决全部冲突（`pre-commit` 与 `inspectAcceptanceMerge` 放行授权合并文件范围、仍拦禁改路径/密钥/真值源与 `tools` 类型检查），校验通过后并入任务分支并记录 `mergeResolution`；<br>② **主控在合并态上算事实**：导出合并后待验副本 `exportDir` 与只读 `merge-base` 基线副本 `baseDir`；复核轮无解冲突且未触及重测路径时复用上轮事实；否则跑唯一一次 **`regress --full --with-cli`**、`--catalog`、`patch_census`、`impact_scan`、分配新 fuzz 种子并登记提交、`probes_script`（重测路径 `ACCEPT_RETEST_PREFIXES` 含 `formal/`，返工增量只改 `formal/` 时也不复用上轮事实）；**形式化事实 `AcceptanceFacts.formal`（`computeAcceptanceFacts`，Q2 零重复构建）**：`lastPreflightFormal.headCommit` 等于待验 `tip`，或是 `tip` 的祖先且其间没有合并提交、改动全在 `docs/orchestrator/` 下（只有编排器迁移时提交的 `plan.md` 同步，`formalCacheUsable`；“祖先”这一放宽**待用户确认**，见[形式化设计修改日志](./formal_pipeline_integration_design.md#修改日志) ④）时直接复用（`source: "reused"`，不跑命令），否则改动未触及形式化触发路径（`formalModeFor` 为 `skip`）时记 `skipped`，否则在 `exportDir` 跑唯一一次 `node tools/formal_check.ts check --mode <m> --json <私有临时目录>`（`source: "ran"`，报告缺失或无法解析判失败并记 note，临时目录用完即删）；`status` 为 `fail` 时 `factsVerdict` 推返工项“formal_check 未通过（…）”，事实块写一行 formal_check 结果（复用 / 导出副本实跑 / 未跑），提示词注明 PREFLIGHT 同提交结果直接复用、验收线不必重跑；新种子 fuzz 带 `--out` 写出缺陷清单 `defects.json`，报健全性缺陷时**先做基线重放分流**（`triageFuzzDefects` + `fuzz_replay.ts`：逐条缺陷程序在 `exportDir` 与 `baseDir` 各用该树自己的检查器与参考执行重放，口径同 fuzz `evaluate()`）；<br>③ **验收线专注判断与自提交**：在常规验收 worktree `orch/<TaskID>-acc` 上做五维留出探针、撤回变异、修法性质审阅、写验收报告（若解过冲突须单列 `## 合并解冲突清单`）、交接结论与台账/提案状态收尾并自提交；<br>④ **收单与直合本地 `develop`**（`inspectAcceptance` + `completeAcceptedTask`）：复查白名单与解冲突章节（不通过续接一次，仍不过熔断），并入任务分支、替换残留占位号、推送终态 `orch/<TaskID>`；`auto_merge_develop: true` 且主工作区满足安全守卫（干净、位于 `develop`、无进行中 git 操作、已包含 `origin/develop`）时直接 `git merge --no-ff` 合入本地 `develop`、清理 worktree/分支/锁、置 `MERGED` 并在本地 `develop` 提交 `plan.md` 收口同步（**只提交不推送**），发 🟢 完成卡并自动推进下一单；主工作区不满足守卫或 `auto_merge_develop: false` 时安全降级至 `READY_TO_MERGE`。 | **健全性红线分层**：<br>· 绝不允许 `soundness_defects > 0` 给 `PASS` / `PASS_WITH_NOTES`（强制红色熔断）；<br>· **主控 fuzz 基线分流（A-gate）**：在决定返工 / `SOUNDNESS_REDLINE` 之前（第 1 轮与复核轮同一入口），全部缺陷两侧都复现且类一致 → 判基线既有，不调 `handleRework`、不进 `IMPLEMENTING`、不动 `reworkCount`，只增 `baselineTriageRounds`（`plan.md` / `runs/` / `status` 显示“基线分流 N 次”，不参与 `decideAutoRework`），逐条证据写入事实块交验收线查台账登记；任一条只在待验侧复现、待验侧不复现（不稳定）、清单缺失或条数不符、无基线副本、重放失败或超时 → 失败关闭，按本单新引入走下两条，返工说明 / 熔断证据标出哪些基线既有；<br>· 首轮发现本单引入、根因清晰的局部缺陷（含主控 fuzz 首次命中）且 `reworkCount < max_auto_rework` → `reworkCount++` 自动退回 `IMPLEMENTING`；<br>· 范围外经基线确认既有且根因独立的缺陷：登记新台账不计入 `soundness_defects`，不中断本单；<br>· 复核轮仍有本单健全性缺陷、规范冲突或需定夺 → `BLOCKED_HUMAN`（🔴/🟠）。<br>**返工轮次（`decideAutoRework`）**：<br>· `reworkCount` 只在“验收退回”或“验收阶段挂起后拍板退回实施”时推进；<br>· 超出基础额度、未达 `max_rework_rounds` 且无本单健全性缺陷时，看验收线回执 `rework_assessment` 判定可否自动续返工，否则 🔴 `REWORK_LIMIT`。 |
 | `READY_TO_MERGE` | 等待用户 / 降级兜底 | 仅在 `auto_merge_develop: false` 或主工作区当时脏/不在 `develop` 无法自动合入本地 `develop` 时进入。用户手动合入后由 `run` / `status`（`reconcileMergedTasks`）核对并清理 worktree/分支/锁迁 `MERGED`；或主工作区恢复干净后 `run` 自动补做本地合入与 `plan.md` 提交。批次全部结束后 `status` 的 `syncClosedBatchPlan` 兜底同步任何剩余待同步的 `plan.md` 到本地 `develop`（不推送）。 | 用户可执行 `decide` / `abort`。 |
 
 **关键状态机保障**：
@@ -397,9 +405,10 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 改动 `tools/` 下代码后必须全绿（刻意独立于 `compiler/tools/regress.ts`，避免编译器反向耦合流程工具）：
 - `cd tools && npm run typecheck`（0 错误）
-- `node tools/tests/preflight_hooks_tickets_test.ts`（地基 8 项门禁造错与 `tickets.ts` 单测）
-- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，当前 183 项）
-- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/验收写入规则与钩子（含真实 CLI 入口与壳脚本 `git commit`）/路由/摩擦收口单测，当前 150 项）
+- `node tools/tests/preflight_hooks_tickets_test.ts`（地基 9 项门禁造错、形式化触发路径分类、真实壳脚本 `git commit` 钩子与 `tickets.ts` 单测）
+- `node tools/tests/formal_check_test.ts`（`formal_check.ts`：`X1` 静态扫描、TLC 双后端探测优先级、`X4` 漏登与公理白名单（含真实 Lean 端到端：`open/omit/include/variable … in theorem` 漏登、`run_cmd addDecl` 注入公理）、`X6` 基准与变异杀伤（JVM / 原生两条路，无 `java` 时醒目 `SKIP`）、命令行与缺工具失败关闭；夹具在临时目录现场生成）
+- `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，2026-11-28 实测 238 条断言）
+- `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/验收写入规则与钩子（含真实 CLI 入口与壳脚本 `git commit`）/路由/摩擦收口单测，2026-11-28 实测 163 条断言）
 
 ---
 
@@ -506,6 +515,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-28 | 形式化门禁接入（`T-20261127-formal-a2-pipeline-gates`，`A2`） | `claude-code` | 依据 [`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md) §4.2～§4.4 与 Q1/Q2：① 新增叶子模块 `tools/formal_check.ts`（`X1`–`X6`、TLC 原生 / JVM 双后端、`sync`，退出码只有 0 / 1）；② `preflight.ts` 新增第 9 项与 `--json` 顶层 `formal`，导出 `FORMAL_*_PATHS` / `classifyFormalPaths` / `formalModeFor`；`hookPreCommit` 加 `--mode static` 与“派生向量禁止手改”两条；③ `tickets.ts` 的 `IMPL_ARTIFACT_RE` 识别 `formal/`（排除 `formal/docs/`、`formal/README.md`）；④ 编排器：`TaskRunState.lastPreflightFormal`（`PREFLIGHT` 持久化、`store.ts` 加载校验）、`AcceptanceFacts.formal`（同提交复用 / 新合并提交且触及 `formal/` 时导出副本补跑 / 未触及记未跑）、`factsVerdict` 返工项、事实块一行、`ACCEPT_RETEST_PREFIXES` 加 `formal/`、提示词补形式化说明；⑤ 单测新增 `formal_check_test.ts`，三份既有单测各增用例组。正文 §2.2、§3.1～§3.3、§4.2、§6.2 同步。 |
 | 2026-11-27 | 主控 fuzz 缺陷基线自动重放（`T-20261127-orch-fuzz-baseline-replay`，A-gate） | `claude-code` | 起因：`B-20261126-wave1-tail` 中 P-29 撞基线既有 `D296`、G-41 撞 `D304` / `D305`，`doAccepting` 不对照基线直接返工，白跑整轮实施并占返工额度。① `compiler/tools/fuzz.ts` 的 `--out` 额外写缺陷清单 `defects.json`（含缺陷单元全部文件，主文件为最小化程序）；② 新增 `fuzz_replay.ts`，主控 fuzz 改带 `--out`，报健全性缺陷时 `triageFuzzDefects` 在 `exportDir` / `baseDir` 两侧逐条重放（不是同种子重跑）；③ `doAccepting` 在返工 / `SOUNDNESS_REDLINE` 判定之前分流：全部基线既有 → 不返工、不动 `reworkCount`、只增 `baselineTriageRounds`、证据进事实块交验收线登记台账；其余（含重放失败、不稳定、类不一致、清单缺失）失败关闭照旧返工 / 熔断；④ `factsVerdict` 在分流放行时不漏 R5b；⑤ `plan.md` / `runs/` / `status` 显示“基线分流 N 次”，`parseRunSummary` 重建时读回。不新增状态、不改迁移表、`decideAutoRework` 不动。 |
 | 2026-11-26 | 占位号只认新增行（`T-20261126-orch-placeholder-scope`） | `claude-code` | 起因：`S2.3-3` 收单时（`a9994a59`）验收线没有新登记任何条目，兜底扫描却把 `compiler.md` 卷首规则说明里的 `D_NEW_1` / `D_NEW_2` 当成新登记，向发号器白领 `D280`、`D281` 并把卷首改成正式号。① `ledger_seq.ts` 新增 `addedLineMask` / `addedLinesText` / `applyPlaceholderMapToAdded`（逐行多重集合对消，新文件整篇算新增）；② 收单兜底改为对每个改动文件取 `<tip>` 版本，只扫、只替换新增行；③ `accept_rules.ts` 的台账干跑替换同样只动新增行（原先既有轨迹里写着 `D_NEW_1` 字样会被误判为改写）；④ 单测：ledger_seq 2 条、V1 用例 6(k) 2 条（卷首说明 + 新登记只领 1 号、只追加轨迹不领号）、V1.1 用例 8 1 条；三条在旧代码上均变红。 |
 | 2026-11-26 | 验收自提交单返工（`T-20261126-orch-acceptance-self-commit` 返工 1） | `claude-code` | 验收阻断缺陷 B1：acc 分支上经 CLI 入口的 pre-commit 钩子因 `preflight.ts`（入口、顶层 `await`）动态导入 `accept_rules.ts`、后者又（直接及经 `ledger_seq.ts`）反向导入 `preflight.ts` 而死锁（退出码 13）。① 拆出叶子模块 `tools/lib/git_exec.ts`（`git` / `repoRootOf` / `showAt`）与 `tools/lib/ledger_rules.ts`（台账解析与只追加校验），`preflight.ts` 原样再导出；`accept_rules.ts`、`ledger_seq.ts` 只从叶子模块导入；`hookPreCommit` 改静态导入；② V1.1 用例 8 新增经真实 CLI 入口与壳脚本真实 `git commit` 的放行 / 拒绝 4 格；③ 新增守卫 8g：`tools/` 下带顶层 `await` 的模块导入闭包不得绕回自身。 |

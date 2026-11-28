@@ -1,5 +1,6 @@
 # Jenny 存储域规范（`handle` / `borrow` / `arena` / `gc`）Lean 4 形式化证明伴随计划
 
+> **⛔ 已停止（2026-11-27 Q3/Q4）**：F4/F5 全栈 Lean 方案作废，现行方案见 [`docs/design/tools/formal_pipeline_integration_design.md`](../../../docs/design/tools/formal_pipeline_integration_design.md)
 > **状态**：✅ **已确认，按片推进**（2026-11-11 起草并确认隔离策略）
 > **分支与隔离纪律（2026-11-11 用户裁定）**：形式化验证工程在独立的 **`formal` 分支**单独迭代；本线的所有计划、交接文档与任务日志统一放在 [`formal/docs/`](../handoff/README.md)（`formal/docs/{plan,handoff,log}/`）下，**不触碰主线顶层 `docs/` 与 `compiler/`**，从根源上杜绝跨分支合并冲突。
 > **基线（`F0` 已完成）**：[`formal/`](../../README.md)（提交 `5a382038`）已完成 [`core/00`](../../../docs/design/specs/core/00_memory_model.md)～[`core/03`](../../../docs/design/specs/core/03_views_and_origin.md) 核心内存模型的零 `sorry`、零自定义 `axiom` 健全性证明链（`StoreInv` / `verifyExpr_sound` / `verifyStmt_sound` / `compileFn_sound`），17/17 正反双向检查全绿，并在证明 `Place(p) ∈ Legal(ret)` 时捕获了 Core IR 形参表 `VarId` 互异前置条件。

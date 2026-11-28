@@ -11,7 +11,13 @@
 #   3. 暂存区触及 tools/**/*.ts（不含 tools/vscode-jenny/）且有 compiler/node_modules/typescript 时，跑 tools 类型检查
 #      （node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json），有错误就拒绝提交；
 #   4. 当前分支是验收分支 orch/<TaskID>-acc 时，按 tools/orchestrator/accept_rules.ts 的唯一规则检查暂存区每个改动，越界就拒绝
-#      （编排器只为验收子进程注入 core.hooksPath 启用本钩子）。
+#      （编排器只为验收子进程注入 core.hooksPath 启用本钩子）；
+#   5. formal/（设计：docs/design/tools/formal_pipeline_integration_design.md §4.3）：
+#      · 暂存区触及 Lean 源（FORMAL_LEAN_PATHS，或 formal/ 下 .lean，formal/docs/ 除外）时跑秒级
+#        node tools/formal_check.ts check --mode static（X1：sorry / axiom 声明 / native_decide），失败就拒绝；
+#      · 暂存了 formal/vectors/ 下的派生向量、却没有同批暂存任何 Lean / TLA 生成源时拒绝：
+#        登记差异豁免改 compiler/tools/formal_diff.gaps.json，改了生成源就运行 node tools/formal_check.ts sync 并同批暂存。
+#      未启用钩子时由 preflight 第 9 项（formal_check X1–X6）兜底。
 # 应急跳过：JENNY_SKIP_HOOKS=1 git commit …（会打印一行跳过提示）
 # 注意：*-check 检查的是工作树，不是暂存区；用 git add -p 只暂存一部分时请自己留意。
 # ============================================================================

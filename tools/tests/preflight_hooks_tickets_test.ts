@@ -10,14 +10,18 @@
 // 九组用例（对应交接单“自动化造错单测”）：
 //   1 真值源漂移  2 三件套缺失  3 越界文件与 Webhook 放行  4 临时措施标记  5 提交标记  6 impact_scan 预测与退出码 2
 //   7 台账状态列只追加  8 patch_census 双目录实跑  9 tickets 全仓实扫与 plan.md 偏差提示
+// 后续追加：10 返工回归  11 tools 类型检查守卫
+//   12 formal 第 9 项门禁、pre-commit formal 两条规则、tickets 识别 formal/（T-20261127-formal-a2-pipeline-gates）
 // 另有 0 组（基线：全对的分支必须 0）与工具函数的小单测。
+// 只跑部分组：JENNY_PHT_ONLY=u,0,12（u 是工具函数小单测；逗号分隔组号）。
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, cpSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { checkLedgerSetAppendOnly, git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage } from "../preflight.ts";
+import { FORMAL_LEAN_PATHS, checkLedgerSetAppendOnly, classifyFormalPaths, formalModeFor, formalPreCommitPlan, git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage, type PreflightFormalReport } from "../preflight.ts";
+import { isImplCommit } from "../tickets.ts";
 
 // ---------------------------------------------------------------------------
 // 断言与进程小工具
@@ -45,9 +49,11 @@ function cleanEnv(extra: Record<string, string>): NodeJS.ProcessEnv {
   return { ...e, ...extra };
 }
 
-function run(cmd: string, args: readonly string[], cwd: string, env: Record<string, string> = {}): Run {
+function run(cmd: string, args: readonly string[], cwd: string, env: Record<string, string> = {}, unset: readonly string[] = []): Run {
   const t0 = Date.now();
-  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: cleanEnv(env), maxBuffer: 1 << 28 });
+  const e = cleanEnv(env);
+  for (const k of unset) delete e[k];
+  const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: e, maxBuffer: 1 << 28 });
   return { code: r.status ?? -1, out: (r.stdout ?? "") + (r.stderr ?? ""), ms: Date.now() - t0 };
 }
 
@@ -126,12 +132,12 @@ function setup(): void {
 
 let scn = 0;
 /** 回到干净的 develop，拉新分支，写三件套并提交。返回任务 ID */
-function goodBranch(o: { handoffExtra?: string; noLog?: boolean; summary?: "full" | "none" | "empty"; logExtra?: string } = {}): string {
+function goodBranch(o: { handoffExtra?: string; noLog?: boolean; summary?: "full" | "none" | "empty"; logExtra?: string; base?: string } = {}): string {
   scn++;
   const task = `T-20261121-pht-${scn}`;
   G(["reset", "-q", "--hard", "develop"]);
   G(["clean", "-fdq"]);
-  G(["checkout", "-q", "-B", "scn", "develop"]);
+  G(["checkout", "-q", "-B", "scn", o.base ?? "develop"]);
   const summary = o.summary ?? "full";
   put(
     `docs/handoff/${task}.md`,
@@ -143,12 +149,12 @@ function goodBranch(o: { handoffExtra?: string; noLog?: boolean; summary?: "full
   return task;
 }
 
-function pf(task: string, o: { impact?: boolean; census?: boolean; extra?: readonly string[] } = {}): Run {
-  const args = ["tools/preflight.ts", "--task", task, "--base", "develop"];
+function pf(task: string, o: { impact?: boolean; census?: boolean; extra?: readonly string[]; base?: string; env?: Record<string, string>; unset?: readonly string[] } = {}): Run {
+  const args = ["tools/preflight.ts", "--task", task, "--base", o.base ?? "develop"];
   if (o.impact !== true) args.push("--skip-impact");
   if (o.census !== true) args.push("--skip-census");
   args.push(...(o.extra ?? []));
-  return run(process.execPath, args, repo);
+  return run(process.execPath, args, repo, o.env ?? {}, o.unset ?? []);
 }
 
 /** 用钩子真提交一次（core.hooksPath 只对这一条命令生效，不写任何配置） */
@@ -329,7 +335,7 @@ function case0(): void {
   const r = pf(t);
   expect("基线 preflight 退出码 0", r.code === 0, r.out);
   expect("基线 1～5 项均 PASS", [1, 2, 3, 4, 5].every((n) => checkLine(r.out, n, "PASS")), r.out);
-  expect("基线 6、7、8 项在未触及对应目录时 SKIP", [6, 7, 8].every((n) => checkLine(r.out, n, "SKIP")), r.out);
+  expect("基线 6、7、8、9 项在未触及对应目录时 SKIP", [6, 7, 8, 9].every((n) => checkLine(r.out, n, "SKIP")), r.out);
   put("docs/tests/pht_second.md", "x\n");
   commitAll("[agy-code] docs: 第二个提交", "agy-code", t);
   const r2 = pf(t);
@@ -835,24 +841,210 @@ function case11(): void {
 }
 
 // ---------------------------------------------------------------------------
+// 12 formal：preflight 第 9 项、pre-commit formal 两条规则、tickets 识别 formal/（T-20261127-formal-a2-pipeline-gates）
+// ---------------------------------------------------------------------------
+
+/** tools/formal_check.ts 的测试桩：只模拟命令行契约（check --mode --json、退出码、[PASS] Xn 行），行为由 PHT_FC_KIND 控制，调用记录追加到 PHT_FC_LOG */
+const FORMAL_STUB = [
+  "// 测试桩（preflight_hooks_tickets_test case12）：模拟 tools/formal_check.ts 的命令行契约",
+  'import { appendFileSync, writeFileSync } from "node:fs";',
+  "const a = process.argv.slice(2);",
+  "const at = (k: string): string | undefined => { const i = a.indexOf(k); return i < 0 ? undefined : a[i + 1]; };",
+  'const mode = at("--mode") ?? "all";',
+  'const json = at("--json");',
+  'const kind = process.env["PHT_FC_KIND"] ?? "pass";',
+  'const logf = process.env["PHT_FC_LOG"];',
+  'if (logf !== undefined) appendFileSync(logf, JSON.stringify({ argv: a, cwd: process.cwd() }) + "\\n");',
+  'const ids: Record<string, string[]> = { static: ["X1"], lean: ["X1", "X2", "X3", "X4", "X5"], tla: ["X6"], all: ["X1", "X2", "X3", "X4", "X5", "X6"] };',
+  'const fail = kind === "fail";',
+  'const checks = (ids[mode] ?? []).map((id, i) => ({ id, name: "桩 " + id, status: fail && i === 0 ? "fail" : "pass", lines: fail && i === 0 ? ["桩：故意失败的明细"] : [], durationMs: 1 }));',
+  'for (const c of checks) { console.log("[" + c.status.toUpperCase() + "] " + c.id + " " + c.name); for (const l of c.lines) console.log("      " + l); }',
+  "const code = fail ? 1 : 0;",
+  'console.log(code === 0 ? "formal_check 结果：全部通过" : "formal_check 结果：退出码 1：桩失败");',
+  'const report = { schemaVersion: 1, tool: "formal_check", command: "check", mode, root: process.cwd(), exitCode: code, ok: code === 0, envMissing: fail ? ["lake"] : [], backends: { lake: null, tlc: null }, checks, durationMs: 1 };',
+  'if (json !== undefined && kind !== "noreport") writeFileSync(json, kind === "garbage" ? "{ 不是 JSON" : JSON.stringify(report));',
+  "process.exitCode = code;",
+  "",
+].join("\n");
+
+function case12(): void {
+  console.log("\n[12] formal：preflight 第 9 项、pre-commit formal 规则、tickets 识别 formal/");
+
+  // 12a 纯函数：分类、模式路由、钩子规则（进程内）
+  const m = formalModeFor;
+  const leanHits = ["formal/JennyCore/Types.lean", "formal/Main.lean", "formal/JennyCore.lean", "formal/lakefile.toml", "formal/lean-toolchain", "formal/lake-manifest.json", "formal/tools/audit_axioms.lean", "formal/tools/export.sh", "formal/Extra/New.lean", "formal/vectors/f1_predicates.json"];
+  const leanBad = leanHits.filter((f) => m([f]) !== "lean");
+  expect("formalModeFor：Lean 源（含 lake-manifest.json、formal/tools/ 下非 .lean、formal/**/*.lean 兜底）与 f1_*.json 归 lean", leanBad.length === 0, leanBad.join(", "));
+  const tlaHits = ["formal/tla/M.tla", "formal/tla/M.cfg", "formal/tla/mutations.json", "formal/vectors/gc_rc_guard_traces.json"];
+  const tlaBad = tlaHits.filter((f) => m([f]) !== "tla");
+  expect("formalModeFor：formal/tla/ 非 .md 与 gc_*.json 归 tla", tlaBad.length === 0, tlaBad.join(", "));
+  expect("formalModeFor：两边都命中 → all", m(["formal/tla/M.tla", "formal/Main.lean"]) === "all" && m(["formal/vectors/gc_x.json", "formal/vectors/f1_predicates.json"]) === "all" && m(["formal/tla/M.tla", "formal/vectors/f1_predicates.json"]) === "all");
+  const noTrig = ["formal/README.md", "formal/docs/plan/formal_spec_verification_plan.md", "formal/docs/handoff/old.lean", "formal/.gitignore", "formal/tla/README.md", "docs/ledger/formal.md", "compiler/tools/formal_diff.gaps.json", "compiler/src/verify/predicates.ts"];
+  const trigBad = noTrig.filter((f) => m([f]) !== "skip");
+  expect("formalModeFor：formal/README.md、formal/docs/**、formal/.gitignore、formal/tla/*.md、docs/ledger/formal.md、formal_diff.gaps.json 不触发", trigBad.length === 0 && m([]) === "skip" && m(noTrig) === "skip", trigBad.join(", "));
+  expect("FORMAL_LEAN_PATHS 含 formal/tools/ 与 formal/lake-manifest.json", FORMAL_LEAN_PATHS.includes("formal/tools/") && FORMAL_LEAN_PATHS.includes("formal/lake-manifest.json"));
+  const cls = classifyFormalPaths(["formal/Main.lean", "formal/tla/M.tla", "formal/tla/README.md", "formal/vectors/f1_predicates.json", "formal/vectors/gc_a.json", "formal/README.md"]);
+  expect("classifyFormalPaths：四组各归其位，文档不进任何组", JSON.stringify(cls) === JSON.stringify({ leanSrc: ["formal/Main.lean"], tlaSrc: ["formal/tla/M.tla"], leanVec: ["formal/vectors/f1_predicates.json"], tlaVec: ["formal/vectors/gc_a.json"] }), JSON.stringify(cls));
+  const plan = formalPreCommitPlan;
+  const p1 = plan(["formal/JennyCore/Types.lean"]);
+  expect("钩子规则：暂存 Lean 源 → 跑 --mode static，不拦向量", p1.staticCheck && p1.handEditedVectors.length === 0, JSON.stringify(p1));
+  const p2 = plan(["formal/vectors/f1_predicates.json", "formal/README.md", "compiler/tools/formal_diff.gaps.json"]);
+  expect("钩子规则：只暂存向量（文档、豁免表不算生成源）→ 拒绝并点名向量，不跑 static", !p2.staticCheck && JSON.stringify(p2.handEditedVectors) === JSON.stringify(["formal/vectors/f1_predicates.json"]), JSON.stringify(p2));
+  const p3 = plan(["formal/vectors/gc_trace.json"]);
+  expect("钩子规则：只暂存 gc_*.json 同样拒绝", JSON.stringify(p3.handEditedVectors) === JSON.stringify(["formal/vectors/gc_trace.json"]), JSON.stringify(p3));
+  const p4 = plan(["formal/vectors/f1_predicates.json", "formal/JennyCore/Predicates.lean"]);
+  const p5 = plan(["formal/vectors/gc_trace.json", "formal/tla/M.tla"]);
+  expect("钩子规则：向量与生成源同批暂存 → 放行向量（Lean 源仍跑 static；TLA 源不跑 static）", p4.staticCheck && p4.handEditedVectors.length === 0 && !p5.staticCheck && p5.handEditedVectors.length === 0, JSON.stringify([p4, p5]));
+  const p6 = plan(["formal/README.md", "docs/ledger/formal.md", "compiler/tools/formal_diff.gaps.json"]);
+  expect("钩子规则：只改 formal 文档与豁免表 → 不跑 static、不拦", !p6.staticCheck && p6.handEditedVectors.length === 0, JSON.stringify(p6));
+
+  // 12b 桩：第 9 项零开销 SKIP、--mode 路由、报告字段、FC11（退出码非 0 / 报告缺失 / 报告不可解析）
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["clean", "-fdq"]);
+  G(["checkout", "-q", "-B", "fbase", "develop"]);
+  put("tools/formal_check.ts", FORMAL_STUB);
+  commitAll("[human] 测试桩 formal_check", null, null);
+  G(["checkout", "-q", "-B", "scn", "develop"]); // 离开 fbase：goodBranch 会把当前分支 reset 到 develop
+  const fcLog = join(tmp, "fc_calls.jsonl");
+  const calls = (): { argv: string[]; cwd: string }[] => (existsSync(fcLog) ? readFileSync(fcLog, "utf8").split("\n").filter((l) => l !== "").map((l) => JSON.parse(l) as { argv: string[]; cwd: string }) : []);
+  const report = join(tmp, "pf_formal.json");
+  const readFormal = (): { formal?: PreflightFormalReport; checks: { id: number; status: string }[] } => JSON.parse(readFileSync(report, "utf8")) as { formal?: PreflightFormalReport; checks: { id: number; status: string }[] };
+  const pfStub = (task: string, kind: string): Run => {
+    rmSync(fcLog, { force: true });
+    rmSync(report, { force: true });
+    return pf(task, { base: "fbase", env: { PHT_FC_LOG: fcLog, PHT_FC_KIND: kind }, extra: ["--json", report] });
+  };
+  const modeOf = (c: { argv: string[] } | undefined): string | undefined => (c === undefined ? undefined : c.argv[c.argv.indexOf("--mode") + 1]);
+
+  let t = goodBranch({ base: "fbase" });
+  put("formal/README.md", get("formal/README.md") + "\n<!-- pht：纯文档改动 -->\n");
+  put("docs/ledger/formal.md", get("docs/ledger/formal.md") + "\n- 2026-11-28：造错用例追加一行变更记录。\n");
+  commitAll("[claude-code] test: 只改 formal 文档与 formal 台账", "claude-code", t);
+  let r = pfStub(t, "pass");
+  let j = readFormal();
+  expect("T-P1 只改 formal/README.md、docs/ledger/formal.md → 第 9 项 SKIP（退出码 0），提示未触及触发路径", r.code === 0 && checkLine(r.out, 9, "SKIP") && r.out.includes("未触及 formal/ 触发路径（FORMAL_LEAN_PATHS / FORMAL_TLA_PATHS / FORMAL_VECTOR_PATHS）：跳过"), r.out);
+  expect("T-P1 SKIP 时不起 formal_check 子进程（桩调用记录为空）", calls().length === 0, JSON.stringify(calls()));
+  expect("T-P1 --json 报告 formal 为零开销 skip 摘要（exitCode null、durationMs 0），checks 含 id 9", JSON.stringify(j.formal) === JSON.stringify({ mode: "skip", status: "skip", triggeredBy: [], exitCode: null, checks: [], envMissing: [], durationMs: 0 }) && j.checks.some((c) => c.id === 9 && c.status === "skip"), JSON.stringify(j.formal));
+
+  t = goodBranch({ base: "fbase" });
+  put("formal/JennyCore/Types.lean", get("formal/JennyCore/Types.lean") + "\n-- pht：Lean 源改动\n");
+  commitAll("[claude-code] test: 改 Lean 源", "claude-code", t);
+  r = pfStub(t, "pass");
+  j = readFormal();
+  const c1 = calls();
+  expect("Lean 源改动 → 第 9 项按 --mode lean 跑 formal_check 并通过（退出码 0），首行点名命中文件，附上各项行", r.code === 0 && checkLine(r.out, 9, "PASS") && r.out.includes("模式 --mode lean（命中：formal/JennyCore/Types.lean）") && r.out.includes("[PASS] X1") && r.out.includes("[PASS] X5"), r.out);
+  expect("formal_check 恰好起 1 次：check --mode lean --json <临时文件>，cwd 为仓库根", c1.length === 1 && c1[0]!.argv[0] === "check" && modeOf(c1[0]) === "lean" && c1[0]!.argv.includes("--json") && resolve(c1[0]!.cwd) === resolve(repo), JSON.stringify(c1));
+  expect("--json 报告 formal：mode lean、pass、exitCode 0、5 项检查、triggeredBy 点名文件", j.formal?.mode === "lean" && j.formal.status === "pass" && j.formal.exitCode === 0 && j.formal.checks.length === 5 && j.formal.checks.every((c) => c.status === "pass") && JSON.stringify(j.formal.triggeredBy) === JSON.stringify(["formal/JennyCore/Types.lean"]) && j.formal.envMissing.length === 0 && typeof j.formal.durationMs === "number", JSON.stringify(j.formal));
+  r = pfStub(t, "fail");
+  j = readFormal();
+  expect("formal_check 退出码 1 → 第 9 项 FAIL，preflight 退出码 1，附上失败明细", r.code === 1 && checkLine(r.out, 9, "FAIL") && r.out.includes("[FAIL] X1") && r.out.includes("桩：故意失败的明细"), r.out);
+  expect("失败时 --json 报告 formal：status fail、exitCode 1、envMissing 取自报告", j.formal?.status === "fail" && j.formal.exitCode === 1 && JSON.stringify(j.formal.envMissing) === JSON.stringify(["lake"]) && j.formal.checks[0]?.status === "fail", JSON.stringify(j.formal));
+  r = pfStub(t, "noreport");
+  j = readFormal();
+  expect("FC11 formal_check 退出码 0 但没写 --json 报告 → 第 9 项 FAIL（退出码 1）", r.code === 1 && checkLine(r.out, 9, "FAIL") && r.out.includes("报告") && j.formal?.status === "fail", r.out);
+  r = pfStub(t, "garbage");
+  j = readFormal();
+  expect("FC11 formal_check 报告不是合法 JSON → 第 9 项 FAIL（退出码 1）", r.code === 1 && checkLine(r.out, 9, "FAIL") && j.formal?.status === "fail", r.out);
+
+  t = goodBranch({ base: "fbase" });
+  put("formal/vectors/gc_pht_trace.json", "[]\n");
+  commitAll("[claude-code] test: 新增 gc_ 向量", "claude-code", t);
+  r = pfStub(t, "pass");
+  expect("只改 formal/vectors/gc_*.json → --mode tla", r.code === 0 && r.out.includes("模式 --mode tla（命中：formal/vectors/gc_pht_trace.json）") && modeOf(calls()[0]) === "tla" && readFormal().formal?.checks.length === 1, r.out);
+
+  t = goodBranch({ base: "fbase" });
+  put("formal/tla/M.tla", "---- MODULE M ----\n====\n");
+  put("formal/vectors/f1_predicates.json", get("formal/vectors/f1_predicates.json") + "\n");
+  commitAll("[claude-code] test: TLA 源 + f1 向量", "claude-code", t);
+  r = pfStub(t, "pass");
+  expect("TLA 源 + f1_*.json 同改 → --mode all（6 项）", r.code === 0 && r.out.includes("模式 --mode all") && modeOf(calls()[0]) === "all" && readFormal().formal?.checks.length === 6, r.out);
+
+  // 12c 真实 formal_check：没有 lake / TLC 的最小环境（T-P2）
+  const hasReal = existsSync(join(srcRoot!, "tools/formal_check.ts"));
+  expect("（前置）源码树里有 tools/formal_check.ts（真实命令行）", hasReal);
+  const bin = join(tmp, "bin_min");
+  const home = join(tmp, "home_min");
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  for (const b of ["git", "sh"]) {
+    const w = spawnSync("sh", ["-c", "command -v " + b], { encoding: "utf8" }).stdout.trim();
+    if (w !== "" && !existsSync(join(bin, b))) symlinkSync(w, join(bin, b));
+  }
+  const minEnv = { env: { PATH: bin, HOME: home }, unset: ["TLC_BIN", "TLA2TOOLS_JAR", "JAVA_HOME"] };
+  t = goodBranch();
+  put("formal/JennyCore/Types.lean", get("formal/JennyCore/Types.lean") + "\n-- pht：Lean 源改动\n");
+  commitAll("[claude-code] test: 改 Lean 源（无 lake）", "claude-code", t);
+  r = pf(t, minEnv);
+  expect("T-P2 无 lake 环境改 .lean → 第 9 项 FAIL（退出码 1），输出含 --mode lean 与 lake 配置说明", r.code === 1 && checkLine(r.out, 9, "FAIL") && r.out.includes("--mode lean") && r.out.includes("已查 PATH 与 ~/.elan/bin"), r.out);
+  t = goodBranch();
+  put("formal/tla/M.tla", "---- MODULE M ----\n====\n");
+  commitAll("[claude-code] test: 改 TLA 源（无 TLC）", "claude-code", t);
+  r = pf(t, minEnv);
+  expect("T-P2 无 TLC 环境改 formal/tla/M.tla → 第 9 项 FAIL，输出含 --mode tla、TLC_BIN、TLA2TOOLS_JAR", r.code === 1 && checkLine(r.out, 9, "FAIL") && r.out.includes("--mode tla") && r.out.includes("TLC_BIN") && r.out.includes("TLA2TOOLS_JAR"), r.out);
+  put("formal/Main.lean", get("formal/Main.lean") + "\n-- pht：两边都改\n");
+  commitAll("[claude-code] test: 再改 Lean 源", "claude-code", t);
+  r = pf(t, minEnv);
+  expect("T-P2 两边都改 → --mode all，FAIL", r.code === 1 && checkLine(r.out, 9, "FAIL") && r.out.includes("--mode all"), r.out);
+
+  // 12d 钩子真提交（T-P3）：core.hooksPath 指向仓库内壳脚本
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["clean", "-fdq"]);
+  G(["checkout", "-q", "-B", "hook12", "develop"]);
+  const msg = "[claude-code] x\n\nAgent: claude-code\nTask: T-20261121-pht-x";
+  put("formal/JennyCore/ZzSorry.lean", "theorem zzSorry : 1 = 1 := by\n  sorry\n");
+  G(["add", "formal/JennyCore/ZzSorry.lean"]);
+  let before = G(["rev-parse", "HEAD"]);
+  let h = hookCommit(msg, { JENNY_HUMAN_COMMIT: "1" });
+  expect("T-P3 暂存含 sorry 的 .lean → pre-commit 拒绝，点名 formal_check --mode static 失败（X1）与文件", h.code !== 0 && h.out.includes("formal_check --mode static 失败（X1）") && h.out.includes("ZzSorry.lean"), h.out);
+  expect("T-P3 被拒后没有产生新提交", G(["rev-parse", "HEAD"]) === before);
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["clean", "-fdq"]);
+  put("formal/vectors/f1_predicates.json", get("formal/vectors/f1_predicates.json") + "\n");
+  G(["add", "formal/vectors/f1_predicates.json"]);
+  h = hookCommit(msg, { JENNY_HUMAN_COMMIT: "1" });
+  expect("T-P3 只暂存手改的 f1_predicates.json → 拒绝，提示 formal_diff.gaps.json 与 sync", h.code !== 0 && h.out.includes("派生向量禁止直接手改") && h.out.includes("formal/vectors/f1_predicates.json") && h.out.includes("compiler/tools/formal_diff.gaps.json") && h.out.includes("node tools/formal_check.ts sync"), h.out);
+  expect("T-P3 被拒后没有产生新提交（向量）", G(["rev-parse", "HEAD"]) === before);
+  G(["reset", "-q", "--hard", "develop"]);
+  put("formal/Main.lean", get("formal/Main.lean") + "\n-- pht：钩子放行的干净改动\n");
+  G(["add", "formal/Main.lean"]);
+  h = hookCommit(msg, { JENNY_HUMAN_COMMIT: "1" });
+  expect("T-P3 暂存干净的 .lean 改动 → 放行（真提交成功）", h.code === 0 && G(["rev-parse", "HEAD"]) !== before, h.out);
+  G(["reset", "-q", "--hard", "develop"]);
+
+  // 12e tickets：isImplCommit 识别 formal/ 实施提交（T-P4）
+  t = goodBranch({ summary: "none" });
+  const sha = G(["rev-parse", "HEAD"]).trim();
+  const hp = "docs/handoff/" + t + ".md";
+  expect("T-P4 交接单 + formal/JennyCore 改动 → 算实施产出", isImplCommit(repo, sha, [hp, "formal/JennyCore/Types.lean"], t));
+  expect("T-P4 交接单 + formal/tla 改动 → 算实施产出", isImplCommit(repo, sha, [hp, "formal/tla/M.tla"], t));
+  expect("T-P4 交接单 + formal/docs/ 改动 → 不算", !isImplCommit(repo, sha, [hp, "formal/docs/plan/formal_spec_verification_plan.md"], t));
+  expect("T-P4 交接单 + formal/README.md 改动 → 不算", !isImplCommit(repo, sha, [hp, "formal/README.md"], t));
+  G(["reset", "-q", "--hard", "develop"]);
+}
+
+// ---------------------------------------------------------------------------
+
+const ONLY = (process.env["JENNY_PHT_ONLY"] ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "");
+const want = (id: string): boolean => ONLY.length === 0 || ONLY.includes(id);
 
 try {
   const t0 = Date.now();
   console.log(`临时迷你仓库：${repo}`);
   setup();
-  unitTests();
-  case0();
-  case1();
-  case2();
-  case3();
-  case4();
-  case5();
-  case6();
-  case7();
-  case8();
-  case9();
-  case10();
-  case11();
+  if (want("u")) unitTests();
+  if (want("0")) case0();
+  if (want("1")) case1();
+  if (want("2")) case2();
+  if (want("3")) case3();
+  if (want("4")) case4();
+  if (want("5")) case5();
+  if (want("6")) case6();
+  if (want("7")) case7();
+  if (want("8")) case8();
+  if (want("9")) case9();
+  if (want("10")) case10();
+  if (want("11")) case11();
+  if (want("12")) case12();
   console.log(`\n${failures.length === 0 ? "全部通过" : "有失败"}：通过 ${passed} 条断言，失败 ${failures.length} 条，耗时 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`);
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

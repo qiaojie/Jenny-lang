@@ -4,15 +4,16 @@
 // 绝不盲信 LLM 回执里的数字：PREFLIGHT 与 ACCEPTING 事实都由主控自己跑脚本、读退出码与输出。
 // 所有命令经 WorkerRunner.runCommand 执行（V3 SshRunner 可原样复用）；git 操作在主控本机。
 //   PREFLIGHT  preflight.ts（0 / 1 / 2 三种退出码）+ 全量 regress + --catalog
-//   ACCEPTING  与最新基准对齐后的导出副本上：唯一一次 regress --full --with-cli、--catalog、patch_census、impact_scan、新种子 fuzz、probes_script
+//   ACCEPTING  与最新基准对齐后的导出副本上：唯一一次 regress --full --with-cli、--catalog、patch_census、impact_scan、新种子 fuzz、probes_script、
+//              formal_check（PREFLIGHT 第 9 项同提交结果直接复用；否则改动触及 formal/ 时才在导出副本跑一次）
 // ============================================================================
 
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { git, parsePredict, type Predict } from "../preflight.ts";
-import type { TaskSpec, WorkerRunner } from "./types.ts";
+import { formalModeFor, git, parsePredict, type Predict } from "../preflight.ts";
+import { isFormalItemState, isPreflightFormalSummary, type FormalItemState, type PreflightFormalSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
 
 export const BOT_IDENT = ["-c", "user.name=Jenny Orchestrator", "-c", "user.email=orchestrator@jenny.invalid"] as const;
 
@@ -53,6 +54,28 @@ export interface PreflightGateResult {
   catalogOk?: boolean;
   /** 失败时给实施方 / 决策单看的日志尾部 */
   tail: string;
+  /** preflight 第 9 项 formal_check 摘要（连同报告 head）；报告缺失或字段不符时没有 */
+  formal?: PreflightFormalSummary;
+}
+
+/** 读 preflight --json 报告的顶层 head 与 formal（第 9 项摘要）；任何缺失或类型不符都返回 null */
+export function readPreflightFormal(report: unknown): PreflightFormalSummary | null {
+  if (typeof report !== "object" || report === null || Array.isArray(report)) return null;
+  const r = report as Record<string, unknown>;
+  const f = r["formal"];
+  if (typeof f !== "object" || f === null || Array.isArray(f)) return null;
+  const fo = f as Record<string, unknown>;
+  const checks = Array.isArray(fo["checks"]) ? (fo["checks"] as unknown[]).map((c) => {
+    const co = (typeof c === "object" && c !== null ? c : {}) as Record<string, unknown>;
+    return { id: co["id"], status: co["status"] };
+  }) : fo["checks"];
+  const cand = { headCommit: r["head"], mode: fo["mode"], status: fo["status"], checks, envMissing: fo["envMissing"] };
+  return isPreflightFormalSummary(cand) ? { headCommit: cand.headCommit, mode: cand.mode, status: cand.status, checks: cand.checks.map((c) => ({ id: c.id, status: c.status })), envMissing: [...cand.envMissing] } : null;
+}
+
+function readJsonFile(p: string): unknown {
+  if (!existsSync(p)) return undefined;
+  try { return JSON.parse(readFileSync(p, "utf8")) as unknown; } catch { return undefined; }
 }
 
 export async function runPreflightGate(env: GateEnv, o: { worktree: string; taskId: string; baseRef: string; timeoutSec?: number }): Promise<PreflightGateResult> {
@@ -61,14 +84,17 @@ export async function runPreflightGate(env: GateEnv, o: { worktree: string; task
   try {
     const pf = await env.runner.runCommand(o.worktree, "node tools/preflight.ts --task " + shq(o.taskId) + " --base " + shq(o.baseRef) + " --json " + shq(report), t);
     const pfOut = pf.stdout + (pf.stderr === "" ? "" : "\n" + pf.stderr);
-    if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60) };
-    if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60) };
+    // 第 9 项摘要：退出码 0 / 1 / 2 都尽量读（报告在 finally 里随临时目录删除）
+    const formal = readPreflightFormal(readJsonFile(report));
+    const fm = formal === null ? {} : { formal };
+    if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm };
+    if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60), ...fm };
     const rg = await env.runner.runCommand(join(o.worktree, "compiler"), "node tools/regress.ts", t);
     const rs = regressSummary(rg.stdout);
-    if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50) };
+    if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm };
     const cat = await env.runner.runCommand(join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
-    if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30) };
-    return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "" };
+    if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30), ...fm };
+    return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "", ...fm };
   } finally {
     rmSync(join(report, ".."), { recursive: true, force: true });
   }
@@ -116,8 +142,73 @@ export interface AcceptanceFacts {
   impact: { ran: boolean; code?: number; compared?: number; unexpected: string[]; predictSource?: string };
   fuzz: { ran: boolean; seed?: number; code?: number; memoryDefects?: number; typeDefects?: number; /** R5b：变异后不可达语句变多的变异体数（须为 0；fuzz.ts 据此也会非零退出） */ deadIntroduced?: number; /** 有健全性缺陷时的缺陷行与最小化程序（fuzz --show 输出，截掉统计尾部） */ defects?: string; /** 有健全性缺陷时主控在基线与待验两侧重放缺陷程序的分流结论（A-gate） */ triage?: FuzzTriage };
   probes: { ran: boolean; script?: string; code?: number; tail?: string };
+  /** formal_check（X1–X6）事实；computeAcceptanceFacts 一定会填，可选只为兼容字面量构造 */
+  formal?: AcceptanceFormalFacts;
   /** 工具自身的问题（命令失败、输出无法解析） */
   notes: string[];
+}
+
+/** reused 复用 PREFLIGHT 同提交实测；ran 导出副本实跑；skipped 改动未触及 formal/ 触发路径 */
+export interface AcceptanceFormalFacts {
+  source: "reused" | "ran" | "skipped";
+  mode: "skip" | "lean" | "tla" | "all";
+  status: FormalItemState;
+  headCommit?: string;
+  code?: number;
+  checks: { id: string; status: FormalItemState }[];
+  envMissing: string[];
+  tail?: string;
+}
+
+/** 编排器自己的 plan.md / runs/ 同步提交只改这里；PREFLIGHT 之后只有这类提交时仍算“同提交”（formal 结果与它们无关） */
+const ORCH_SYNC_PREFIX = "docs/orchestrator/";
+
+/**
+ * PREFLIGHT 的 formal 摘要能否用于验收对象 tip：headCommit === tip；或 headCommit 是 tip 的祖先、其间没有合并提交、
+ * 且其间改动全在 docs/orchestrator/ 下（迁移 PREFLIGHT → ACCEPTING 时编排器提交的 plan.md 同步）。
+ * 验收前合并对齐产生的新合并提交一律不算，按触点重跑。
+ */
+export function formalCacheUsable(wt: string, headCommit: string, tip: string): boolean {
+  if (headCommit === tip) return true;
+  if (git(wt, ["merge-base", "--is-ancestor", headCommit, tip]).code !== 0) return false;
+  if (git(wt, ["rev-list", "--merges", headCommit + ".." + tip]).out.trim() !== "") return false;
+  const d = git(wt, ["diff", "--name-only", "--no-renames", headCommit, tip]);
+  if (d.code !== 0) return false;
+  return d.out.split("\n").map((s) => s.trim()).filter((s) => s !== "").every((f) => f.startsWith(ORCH_SYNC_PREFIX));
+}
+
+/** 在导出副本跑一次 formal_check（不抛异常；报告缺失或无法解析判 fail 并记 note） */
+async function runFormalInExport(env: GateEnv, exportDir: string, mode: "lean" | "tla" | "all", t: number, notes: string[]): Promise<AcceptanceFormalFacts> {
+  const dir = mkdtempSync(join(tmpdir(), "jenny_orch_formal_"));
+  try {
+    const out = join(dir, "formal.json");
+    const r = await env.runner.runCommand(exportDir, "node tools/formal_check.ts check --mode " + mode + " --json " + shq(out), t);
+    const facts: AcceptanceFormalFacts = { source: "ran", mode, status: r.code === 0 ? "pass" : "fail", code: r.code, checks: [], envMissing: [], tail: tail(r.stdout + (r.stderr === "" ? "" : "\n" + r.stderr), 12) };
+    let why = "";
+    if (!existsSync(out)) why = "formal_check 没有写出 --json 报告（退出码 " + r.code + "），按未通过处理";
+    else {
+      let rep: unknown;
+      try { rep = JSON.parse(readFileSync(out, "utf8")) as unknown; } catch (e) { why = "formal_check --json 报告无法解析（" + String((e as Error).message).split("\n")[0] + "），按未通过处理"; }
+      if (why === "") {
+        const o = (typeof rep === "object" && rep !== null && !Array.isArray(rep) ? rep : {}) as Record<string, unknown>;
+        const checks = o["checks"];
+        const env0 = o["envMissing"];
+        if (!Array.isArray(checks) || !checks.every((c: unknown) => typeof c === "object" && c !== null && typeof (c as Record<string, unknown>)["id"] === "string" && isFormalItemState((c as Record<string, unknown>)["status"])) ||
+          !Array.isArray(env0) || !env0.every((x: unknown) => typeof x === "string")) why = "formal_check --json 报告字段无法解析（checks / envMissing 缺失或类型不符），按未通过处理";
+        else {
+          facts.checks = (checks as Record<string, unknown>[]).map((c) => ({ id: c["id"] as string, status: c["status"] as FormalItemState }));
+          facts.envMissing = [...(env0 as string[])];
+        }
+      }
+    }
+    if (why !== "") { facts.status = "fail"; notes.push(why + "：" + (facts.tail === "" ? "无输出" : tail(facts.tail ?? "", 3))); }
+    return facts;
+  } catch (e) {
+    notes.push("formal_check 调用意外出错（" + String((e as Error)?.message ?? e).split("\n")[0] + "），按未通过处理");
+    return { source: "ran", mode, status: "fail", checks: [], envMissing: [] };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -286,7 +377,7 @@ function gitCommonDir(repoRoot: string): string {
 
 export async function computeAcceptanceFacts(
   env: GateEnv,
-  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number },
+  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary },
 ): Promise<AcceptanceFacts> {
   const t = o.timeoutSec ?? 1800;
   const mb = git(o.worktree, ["merge-base", o.baseRef, o.tip]).out.trim();
@@ -297,7 +388,8 @@ export async function computeAcceptanceFacts(
   const facts: AcceptanceFacts = {
     tip: o.tip, mergeBase: mb, changedFiles: changed, exportDir,
     regressFull: { code: -1, summary: "" }, catalog: { code: -1 }, census: { ran: false },
-    impact: { ran: false, unexpected: [] }, fuzz: { ran: false }, probes: { ran: false }, notes,
+    impact: { ran: false, unexpected: [] }, fuzz: { ran: false }, probes: { ran: false },
+    formal: { source: "skipped", mode: "skip", status: "skip", checks: [], envMissing: [] }, notes,
   };
   try {
     const compilerDir = join(exportDir, "compiler");
@@ -379,6 +471,14 @@ export async function computeAcceptanceFacts(
       const p = await env.runner.runCommand(exportDir, "GIT_DIR=" + shq(gitCommonDir(env.repoRoot)) + " node " + shq(o.task.probes_script), t);
       facts.probes = { ran: true, script: o.task.probes_script, code: p.code, tail: tail(p.stdout + "\n" + p.stderr, 12) };
     }
+    // 5 formal_check（X1–X6）：PREFLIGHT 第 9 项同提交实测直接复用；否则只在改动触及 formal/ 触发路径时在导出副本跑一次
+    const pff = o.preflightFormal;
+    const fmode = formalModeFor(changed);
+    if (pff !== undefined && formalCacheUsable(o.worktree, pff.headCommit, o.tip)) {
+      facts.formal = { source: "reused", mode: pff.mode, status: pff.status, headCommit: pff.headCommit, checks: pff.checks.map((c) => ({ ...c })), envMissing: [...pff.envMissing] };
+    } else if (fmode !== "skip") {
+      facts.formal = await runFormalInExport(env, exportDir, fmode, t, notes);
+    }
     linkNodeModules(env.repoRoot, exportDir);
   } catch (e) {
     if (baseDir !== "" && baseDir !== exportDir) rmSync(baseDir, { recursive: true, force: true });
@@ -403,7 +503,35 @@ export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; sound
   if (f.fuzz.ran && soundness > 0 && (f.fuzz.deadIntroduced ?? 0) > 0) {
     items.push("新种子 fuzz R5b 未通过（种子 " + f.fuzz.seed + "，变异后不可达语句变多的变异体 " + f.fuzz.deadIntroduced + "，须为 0）");
   }
+  if (f.formal?.status === "fail") {
+    const fails = f.formal.checks.filter((c) => c.status === "fail").map((c) => c.id);
+    items.push("formal_check 未通过（" + FORMAL_SOURCE_LABEL[f.formal.source] + "，--mode " + f.formal.mode + (fails.length > 0 ? "；失败项 " + fails.join("、") : "") + (f.formal.envMissing.length > 0 ? "；缺工具 " + f.formal.envMissing.join("、") : "") + (f.formal.code === undefined ? "" : "；退出码 " + f.formal.code) + "）");
+  }
   return { reworkItems: items, soundness };
+}
+
+const FORMAL_SOURCE_LABEL: Readonly<Record<AcceptanceFormalFacts["source"], string>> = { reused: "复用 PREFLIGHT 同提交实测", ran: "导出副本实跑", skipped: "未跑" };
+const FORMAL_ICON: Readonly<Record<FormalItemState, string>> = { pass: "✅", fail: "❌", skip: "⏭" };
+
+/** measurements["formal"] 摘要（plan.md / runs/ 展示）：preflight 第 9 项、验收复用或实跑 */
+export function formalMeasurement(f: { source: "preflight" | AcceptanceFormalFacts["source"]; mode: string; status: FormalItemState; headCommit?: string; code?: number; checks: { id: string; status: FormalItemState }[]; envMissing: string[] }): string {
+  if (f.mode === "skip") return (f.source === "preflight" ? "preflight 第 9 项" : "验收") + "：未触及 formal/ 触发路径，跳过";
+  const head = f.source === "preflight" ? "preflight 第 9 项（" + (f.headCommit ?? "").slice(0, 8) + "）" : f.source === "reused" ? "验收复用 PREFLIGHT 同提交 " + (f.headCommit ?? "").slice(0, 8) : f.source === "ran" ? "验收导出副本实跑（退出码 " + (f.code ?? "?") + "）" : "验收未跑";
+  const items = f.checks.map((c) => c.id + FORMAL_ICON[c.status]).join(" ");
+  return head + "：--mode " + f.mode + " " + (f.status === "pass" ? "通过" : f.status === "fail" ? "未通过" : "跳过") + (items === "" ? "" : "（" + items + "）") + (f.envMissing.length > 0 ? "；缺工具 " + f.envMissing.join("、") : "");
+}
+
+/** 事实块里的 formal_check 一行（不层层加码：复用就写复用，不要求验收线再跑；失败时附输出尾部） */
+export function renderFormalLine(fm: AcceptanceFormalFacts | undefined): string {
+  if (fm === undefined || fm.source === "skipped") return "- formal_check（X1–X6）：未跑（改动未触及 formal/ 触发路径）";
+  const items = fm.checks.map((c) => c.id + FORMAL_ICON[c.status]).join(" ");
+  const miss = fm.envMissing.length > 0 ? "；缺工具 " + fm.envMissing.join("、") : "";
+  if (fm.source === "reused") {
+    if (fm.mode === "skip") return "- formal_check（X1–X6）：未跑（改动未触及 formal/ 触发路径；复用 PREFLIGHT 同提交 " + (fm.headCommit ?? "").slice(0, 8) + " 判定）";
+    return "- formal_check（X1–X6）：复用 PREFLIGHT 同提交 " + (fm.headCommit ?? "").slice(0, 8) + " 实测：--mode " + fm.mode + " " + (items === "" ? "（无检查项）" : items) + miss + (fm.status === "fail" ? "，未通过" : "") + "（未重跑）";
+  }
+  const L = "- formal_check（X1–X6）：导出副本实跑 --mode " + fm.mode + "，退出码 " + (fm.code ?? "?") + "，" + (items === "" ? "（报告无检查项）" : items) + miss + (fm.status === "fail" ? "，未通过" : "");
+  return fm.status === "fail" && fm.tail !== undefined && fm.tail !== "" ? L + "\n```\n" + fm.tail + "\n```" : L;
 }
 
 /** 事实块：注入验收线提示词；明确这些数字由主控实测，验收线不必重跑、也不得改写 */
@@ -416,6 +544,7 @@ export function renderFacts(f: AcceptanceFacts): string {
   L.push("- impact_scan：" + (f.impact.ran ? "可比文件 " + (f.impact.compared ?? "?") + " 个；预测清单之外的变化 " + f.impact.unexpected.length + " 处" + (f.impact.unexpected.length > 0 ? "：" + f.impact.unexpected.slice(0, 8).join("、") : "") + "（预测来源：" + (f.impact.predictSource ?? "—") + "）" : "未跑（改动未触及受影响目录，也没有预测清单）"));
   L.push("- 新种子 fuzz：" + (f.fuzz.ran ? "种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 " + (f.fuzz.memoryDefects ?? 0) + "（内存）/ " + (f.fuzz.typeDefects ?? 0) + "（类型）" + (f.fuzz.deadIntroduced === undefined ? "" : "，R5b 不可达语句变多 " + f.fuzz.deadIntroduced) : "未跑（改动未触及 compiler/src、compiler/runtime、library）"));
   L.push("- probes_script：" + (f.probes.ran ? f.probes.script + " 退出码 " + f.probes.code : "无"));
+  L.push(renderFormalLine(f.formal));
   if (f.fuzz.defects !== undefined && f.fuzz.defects !== "") L.push("- fuzz 缺陷详情（种子 " + f.fuzz.seed + "，--show 3，含最小化程序）：\n```\n" + f.fuzz.defects + "\n```");
   if (f.fuzz.triage !== undefined) {
     L.push("- " + renderTriage(f.fuzz.triage, { programs: true }));

@@ -67,7 +67,7 @@ function acceptWorktreeNote(c: PromptCtx, o: { workDir: string; accBranch: strin
     "写完产出后自己提交：git add 具体文件，再 git commit；可以分多次提交。提交主题以 [" + c.agentId + "] 开头，结尾带 Agent: " + c.agentId + "、Task: " + c.task.id + " 与 Co-Authored-By 行（commit-msg 钩子会检查）。不许 git push、rebase、reset、commit --amend，也不许合并别的分支；回执返回前把工作区提交干净（运行缓存已被 .gitignore 忽略）。",
     "验收线可写范围（pre-commit 钩子与编排器收单都按这份规则检查，越界的提交会被当场拒绝；收单时仍不合规会续接本会话要求你追加修正提交，再不合规则整单熔断交用户）：",
     renderAcceptWriteRules(c.handoffPath),
-    "编排模式下，docs/rules/acceptance_sop.md §2.1（导出待验与基线副本）与 §2.3（preflight / patch_census / impact_scan / fuzz）均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑。",
+    "编排模式下，docs/rules/acceptance_sop.md §2.1（导出待验与基线副本）与 §2.3（preflight / patch_census / impact_scan / fuzz / formal_check（X1–X6，PREFLIGHT 同提交结果直接复用））均已由主控代跑并填入下方“主控实测事实”，直接采用事实块数字即可，不要重跑。",
     "审阅改动可直接用 `diff -ru <baseDir>/compiler/src ./compiler/src` 等命令对照只读基线副本；做 §4 撤回变异或批量跑探针时，在 /tmp 建临时副本操作（复制整个验收 worktree，只排除 .git 与 node_modules 软链，保留 docs/——spec_corpus 与 regress 的 E28、E32、E33、E36 要读 docs/design/ 规范与 docs/tests/ 探针，去掉 docs/ 会 ENOENT；compiler/ 依赖 library/ 等同级目录，只复制 compiler/ 会让 spec_corpus 误报；再把 compiler/node_modules 软链进临时副本，测完删除临时目录；单个变异可用 `node compiler/tools/spec_corpus.ts --only=<码或ID列表>` 加速定位），不要在验收 worktree 里改 compiler/。",
   ].join("\n");
 }
@@ -151,6 +151,7 @@ export function promptImplementing(c: PromptCtx, o: { rework: boolean }): string
     "3. 交接单点名了台账编号时更新对应台账（卡片式台账如 compiler.md：在总览表更新短状态/排期，并在详情卡片的“- **状态轨迹**：”末尾追加新子项，不删改既有轨迹；表格台账：状态列只追加；新增 D/T/G 条目须先运行 node tools/ledger_seq.ts alloc <D|T|G> <数量> --task " + c.task.id + " 从远端孤儿分支取号，严禁手编防撞号；返工拆语料时可同步更新本单新增条目的用例说明），否则在任务日志里写“无需更新台账”；",
     "   交接单点名了提案（docs/design/specs/proposal/ 下的文档）并由本单落地时，同步两处状态：提案卷首在原“> **状态**”行之上新增一行“> **状态（<日期> 实施完成）**：……实施单 " + c.task.id + " 自检通过，待独立验收”，提案总表 README.md 中该提案一行的状态栏按最新阶段更新为同样口径（总表不强求像 R15 台账那样保留每段历史）；默认只改状态、不改提案正文；仅当交接单或用户决策明确要求在指定条款补充修订/更正注记时，在对应位置追加注记并保留原拍板原句；",
     "4. 自行跑 node tools/preflight.ts --task " + c.task.id + " --base " + c.baseRef + " 与实施期回归（cd compiler && node tools/regress.ts && node tools/regress.ts --catalog；按实施 SOP §5 默认不跑 --full / --with-cli，除非改动触及 state_reset.ts / spec_corpus.ts / regress.ts / state_scan/guard.ts 或新增模块级可变状态等例外），确认通过再提交；若本单自跑新种子 fuzz，种子须取自并追加登记到本批次 docs/orchestrator/batches/" + c.batchId + "/fuzz_seeds.json（phase: \"IMPLEMENTING\"），不得改写全局 docs/tests/fuzz_seeds.json；" + seedRangeNote(c),
+    "   改动触及 formal/（Lean 源、formal/tla/、formal/vectors/）时，preflight 第 9 项会跑 node tools/formal_check.ts（--mode lean 需要 lake，--mode tla 需要 TLC），缺工具即判失败；不许手改 formal/vectors/*.json——登记差异豁免改 compiler/tools/formal_diff.gaps.json，改了生成源就运行 node tools/formal_check.ts sync 并与生成源同批提交；",
     "5. 全部提交完毕（工作树干净、没有未追踪文件）。", notes(c), RECEIPT,
   ].join("\n");
 }

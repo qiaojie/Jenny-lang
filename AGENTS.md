@@ -23,6 +23,7 @@
 | 归档计划和 `MEMORY.md` | [`archive_sop.md`](./docs/rules/archive_sop.md) |
 | 设计语言特性、写规范示例 | [`design_principles.md`](./docs/rules/design_principles.md)、[`lessons.md`](./docs/rules/lessons.md) |
 | 基准实验、标准库、`public/` 同步 | [`project_discipline.md`](./docs/rules/project_discipline.md) |
+| 形式化验证线协同（`formal/`、`E42`、`formal_check.ts`） | [`formal_pipeline_integration_design.md`](./docs/design/tools/formal_pipeline_integration_design.md) |
 | 其他，或找不到 | [`docs/rules/README.md`](./docs/rules/README.md) |
 
 语言规则看[规范总索引](./docs/design/specs/README.md)。

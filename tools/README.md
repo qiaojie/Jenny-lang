@@ -10,13 +10,14 @@
 
 | 路径 | 类型 | 用途 |
 | :--- | :--- | :--- |
-| [`preflight.ts`](./preflight.ts) | Node/TS CLI | 提交前与验收前统一查漏脚本（8 项机械门禁），同时提供 Git 钩子规则实现 |
+| [`preflight.ts`](./preflight.ts) | Node/TS CLI | 提交前与验收前统一查漏脚本（9 项机械门禁，第 9 项为形式化门禁），同时提供 Git 钩子规则实现 |
+| [`formal_check.ts`](./formal_check.ts) | Node/TS CLI | 形式化验证统一入口：`check` 跑 `X1`–`X6`（Lean 构建 / 探针 / 公理审计 / 向量零漂移，TLA+ 穷举与变异杀伤），`sync` 重新导出 `formal/vectors/` 派生向量（见第 2 节） |
 | [`ledger_seq.ts`](./ledger_seq.ts) | Node/TS CLI | 基于远端孤儿分支 `origin/meta/ledger-seq` 的跨机分布式台账连续发号器（CAS 重试、不污染工作区） |
 | [`githooks/`](./githooks/) | Bash 壳脚本 | 仓库内 `pre-commit` 与 `commit-msg` 钩子，直接委托给 `preflight.ts` |
 | [`tickets.ts`](./tickets.ts) | Node/TS CLI | 只读任务状态总览（扫描交接单、git 分支与排他锁）及 `plan.md` 一致性检查 |
 | [`orchestrator.ts`](./orchestrator.ts) | Node/TS CLI | 半自动化异构 Agent 编排器（V1.1）命令行入口 |
 | [`orchestrator/`](./orchestrator/) | TS 模块库 | 编排器核心实现（状态机、门禁、本地执行器、后台看门狗、飞书通知、`plan.md` 同步等） |
-| [`tests/`](./tests/) | Node/TS 单测 | `preflight` / `githooks` / `tickets` 与 `orchestrator`（V1 / V1.1）的自动化单测 |
+| [`tests/`](./tests/) | Node/TS 单测 | `preflight` / `githooks` / `tickets`、`formal_check` 与 `orchestrator`（V1 / V1.1）的自动化单测 |
 | [`vscode-jenny/`](./vscode-jenny/) | VS Code 扩展 + LSP | `.jni` 文学化蓝图与 `.jn` 源码的语法高亮、实时诊断、蓝图预览与 Python LSP 服务 |
 | [`setup_lean.sh`](./setup_lean.sh) | Bash 安装脚本 | 形式化验证线 Lean 4 轨环境：elan（固定版本，校验 sha256）+ `formal/lean-toolchain` 指定工具链，可选 `--build` 跑 `lake build` 与 `jenny_proto` 探针 |
 | [`setup_tla.sh`](./setup_tla.sh) | Bash 安装脚本 | 形式化验证线 TLA+ 轨环境：Java 11+（包管理器或 Temurin JRE 压缩包）+ `tla2tools.jar`（校验 sha256），写 `TLA2TOOLS_JAR`，含 TLC 正反自检 |
@@ -44,10 +45,10 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 | `--skip-impact` | 跳过第 6 项（`impact_scan` 预测比对） |
 | `--skip-census` | 跳过第 8 项（`patch_census` 双目录实跑） |
 | `--impact-filter <子串>` | 透传给 `impact_scan --filter`（可重复）；仅用于本地试跑提速，正式验收禁用 |
-| `--json <out>` | 将逐项检查结果、`impact_scan` 差异与 `patch_census` 输出写成 JSON 报告 |
+| `--json <out>` | 将逐项检查结果、`impact_scan` 差异与 `patch_census` 输出写成 JSON 报告；顶层 `formal` 字段为第 9 项摘要（`mode`、`status`、`triggeredBy`、`exitCode`、`checks`、`envMissing`、`durationMs`；`SKIP` 时 `exitCode` 为 `null`、`durationMs` 为 `0`），编排器据此持久化复用 |
 | `--hook pre-commit` / `--hook commit-msg <文件>` | 供 [`tools/githooks/`](./githooks/) 调用的钩子入口 |
 
-### 前置条件与 8 项检查
+### 前置条件与 9 项检查
 
 开始前要求工作树为干净的**提交态**（无未提交的已追踪改动，也无未被 `.gitignore` 忽略的未追踪文件；`jenny.code-workspace` 与 `.orchestrator/` 除外）。
 
@@ -61,18 +62,91 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 | 6 | **`impact_scan` 预测比对** | 改动触及 `compiler/src/`、`library/`、`docs/design/specs/` 或提供预测清单时，在 `git archive` 导出副本上运行 [`compiler/tools/impact_scan.ts`](../compiler/tools/impact_scan.ts)，比对 `expected_new_reject` / `expected_new_accept` / `expected_other_change` |
 | 7 | **台账状态轨迹只追加** | 改动触及 `docs/ledger/*.md`（不含 `README.md`）时，确认既有条目未被删除且状态轨迹完整保留基准原文为前缀（卡片模式守卫 `- **状态轨迹**：` 并校验总览与详情编号一致；表格模式守卫末列），跨文件整行/整卡归档放行 |
 | 8 | **`patch_census` 自动实跑** | 改动触及 `compiler/` 时，在导出副本上运行 [`docs/tests/patch_census.py`](../docs/tests/patch_census.py)（参数序：当前树在前、基准树在后），校验 7 列合计行非全 0 |
+| 9 | **形式化证明与向量同步门禁** | 改动未触及 `formal/` 触发路径时 `SKIP`（不起子进程，0 秒）；触及时以子进程运行 `node tools/formal_check.ts check --mode lean\|tla\|all`，各项结果行原样附上；子进程退出码非 0、报告缺失或无法解析都判失败。触发路径与模式见第 2 节“与 `preflight` / 钩子 / 编排器的衔接” |
 
 此外，若仓库内存在 `docs/orchestrator/batches/*/plan.md`，`preflight` 会在末尾附带调用 `tickets.ts` 检查 `plan.md` 与权威来源的一致性，偏差仅打印 `[WARN]`，不影响退出码。
 
 ### 退出码
 
 - **`0`**：全部通过。
-- **`1`**：第 1～5、7 项有失败，第 8 项工具自身异常，或参数/工作树前置条件不满足。
+- **`1`**：第 1～5、7、9 项有失败（第 9 项含缺 `lake` / TLC），第 8 项工具自身异常，或参数/工作树前置条件不满足。
 - **`2`**：仅第 6 项发现预测清单之外的诊断变化（编排器据此直接转入人类决策门，而非普通机械重试）。若机械失败与退出码 2 同时存在，优先返回 `1`。
 
 ---
 
-## 2. 仓库内 Git 钩子：`githooks/`
+## 2. 形式化验证统一入口：`formal_check.ts`
+
+`formal/` 形式化验证线（Lean 4 轨与 TLA+ 轨）的统一检查与向量同步入口，纯 Node、零第三方依赖、不用 Python；只导入 `node:*`（叶子模块），`preflight.ts` 与编排器都以子进程调用它。权威设计见 [`formal_pipeline_integration_design.md`](../docs/design/tools/formal_pipeline_integration_design.md) §4.2～§4.4 与 §7 Q1–Q7；面向形式化线作者的说明见 [`formal/README.md`](../formal/README.md) §4（两处内容相同，以设计与实现为准）。
+
+### 基本用法
+
+```bash
+node tools/formal_check.ts [check] [--mode all|lean|tla|static] [--json <out>] [--root <dir>] [--tlc-timeout <sec>]
+node tools/formal_check.ts sync [--root <dir>]
+```
+
+| 参数 | 说明 |
+| :--- | :--- |
+| `check` / `sync` | 子命令，默认 `check`；`sync` 重新导出全部派生向量（Lean 向量与 `formal/tla/mutations.json` 的 `vectorExports`），导出命令退出码为 `0` 才写文件，缺工具时退出码 `1` |
+| `--mode` | `static` = `X1`；`lean` = `X1`–`X5`；`tla` = `X6`；`all`（默认）= `X1`–`X6` |
+| `--json <out>` | 写出报告（`schemaVersion: 1`、`mode`、`exitCode`、`ok`、`envMissing`、`backends`、按模式顺序排列的 `checks`、`durationMs`） |
+| `--root <dir>` | 仓库根，默认为脚本所在仓库根（没有 `.git` 的导出副本里也能用） |
+| `--tlc-timeout <sec>` | 单次 TLC 运行的超时秒数 |
+
+**退出码只有 `0` 和 `1`**：`0` = 全部通过或按规则跳过；`1` = 有失败、缺工具或用法错误（含未知模式）。没有“缺工具时返回 0”的路径。stdout 每项一行 `[PASS|FAIL|SKIP] X<n> <名称>`，明细缩进 6 个空格，末行是 `formal_check 结果：全部通过` 或 `formal_check 结果：退出码 1：<摘要>`。
+
+### `X1`–`X6`（全部失败关闭）
+
+| 编号 | 检查项 | 判定 |
+| :---: | :--- | :--- |
+| `X1` | Lean 静态洁净度 | 剥注释（保留换行）后扫描 `formal/**/*.lean`：`sorry`（含 `admit`、直接引用 `sorryAx`）、`axiom` 声明、`native_decide` 判失败并给行号；块注释未闭合判失败 |
+| `X2` | Lean 全量构建 | `lake build` 退出码 `0` 且日志无 `warning:` |
+| `X3` | Lean 可执行探针 | `lake exe jenny_proto` 退出码 `0` 且含 `PROBES PASSED` |
+| `X4` | 公理审计 | 由 Lean 环境列举（`lake env lean tools/env_audit.lean`，输出 `JENNY_X4 MOD/THM/AXIOM/DEP/END` 行，缺 `END` 判失败）：`JennyCore.*` 源码公开定理（`thmInfo`、非 `private`、非内部名、非结构投影、有声明位置）与 `formal/tools/audit_axioms.lean` 一一对应（漏登、重复、非定理名都判失败；正则认不出的 `open … in theorem` 等写法也覆盖），`formal/JennyCore/` 下每个 `.lean` 都须被导入；`JennyCore.*` 出现公理常量（含 `run_cmd` / `addDecl` 注入）即失败，全部常量（含 `private`、未登记者）的公理闭包须在白名单内；`lake env lean tools/audit_axioms.lean` 输出中每条登记定理的公理都在白名单 `propext` / `Classical.choice` / `Quot.sound` 内（白名单判定，能拦住 Lean 4.35 下 `native_decide` 产生的 `<decl>._native.native_decide.ax_*`） |
+| `X5` | 派生向量零漂移 | `LEAN_VECTOR_EXPORTS` 登记的导出（现为 `lake exe jenny_proto --dump-f1-vectors` → `formal/vectors/f1_predicates.json`）与入库文件逐字节一致；`formal/vectors/` 下有未登记文件判失败 |
+| `X6` | TLA+ 穷举与撤回变异杀伤 | 有 `formal/tla/*.tla` 时运行（否则 `SKIP`，不探测后端）：基准模型退出码 `0` 且含 `No error has been found`；每个变异体输出须匹配 `Invariant <名> is violated`，任一存活即失败 |
+
+`X2` 失败时 `X3`–`X5` 记失败，原因“前置 X2 未通过，未执行”。
+
+### 环境探测（缺工具失败关闭）
+
+- **`lake`**：先查 `PATH`，再查 `~/.elan/bin`；缺失时提示 `bash tools/setup_lean.sh` 或 `export PATH=$HOME/.elan/bin:$PATH`。
+- **TLC 双后端**，按序：① `TLC_BIN`；② `formal/.tools-cache/tlc`（Windows 为 `tlc.exe`）；③ `PATH` 里的 `tlc`；④ `java`（`PATH`，再 `$JAVA_HOME/bin/java`）加 jar（`TLA2TOOLS_JAR`，再 `formal/.tools-cache/tla2tools.jar`，可用 `bash tools/setup_tla.sh` 安装）。显式设置的 `TLC_BIN` / `TLA2TOOLS_JAR` 无效时直接报错不回退；只有 jar 没有 `java` 算缺失；两者都缺时提示同时给出两条配置路径。
+- JVM 后端调用 `java -Xmx<JENNY_TLC_XMX，默认 1g> -XX:+UseParallelGC -cp <jar> tlc2.TLC -workers 1 -metadir <tmp> -config <cfg> <spec>`，原生后端参数相同、无 JVM 前缀。
+
+### `formal/tla/mutations.json`（v1 格式）
+
+```json
+{
+  "schemaVersion": 1,
+  "models": [
+    { "spec": "GcRcGuard.tla", "cfg": "GcRcGuard.cfg",
+      "mutations": [
+        { "id": "M1", "file": "GcRcGuard.tla", "find": "<恰好出现 1 次的精确文本>", "replace": "<替换文本>",
+          "expectInvariant": "Inv_X", "note": "可选" }
+      ] }
+  ],
+  "auxiliary": [ { "cfg": "GcRcGuardTrace.cfg", "reason": "轨迹诱捕配置，不作基准运行" } ],
+  "vectorExports": [ { "vector": "gc_rc_guard_traces.json", "argv": ["node", "formal/tla/export_traces.ts"] } ]
+}
+```
+
+`file` 省略时等于该模型的 `spec`；`expectInvariant` 可为字符串或数组，须以独立单词出现在该模型 `cfg` 里；`auxiliary`、`vectorExports` 可省略；路径都相对 `formal/tla/`，`vectorExports` 的 `argv` 从仓库根运行（`"node"` 换成当前 Node），stdout 与 `formal/vectors/<vector>` 逐字节比对。每个 `*.cfg` 必须是模型 `cfg` 或在 `auxiliary` 里；每个模型至少 1 个变异体；变异 `id` 全文件唯一。
+
+### 与 `preflight` / 钩子 / 编排器的衔接
+
+- **触发路径**（`preflight.ts` 导出 `FORMAL_LEAN_PATHS` / `FORMAL_TLA_PATHS` / `FORMAL_VECTOR_PATHS` 与 `classifyFormalPaths` / `formalModeFor`）：
+  - Lean：`formal/JennyCore/`、`formal/Main.lean`、`formal/JennyCore.lean`、`formal/lakefile.*`、`formal/lean-toolchain`、`formal/lake-manifest.json`、`formal/tools/`，以及 `formal/` 下其他 `.lean`（`formal/docs/` 除外）；
+  - TLA+：`formal/tla/` 下非 `.md` 文件；
+  - 向量：`formal/vectors/gc_*` 归 TLA+，其余归 Lean；
+  - 模式：只命中 Lean 侧 → `lean`，只命中 TLA+ 侧 → `tla`，两侧都命中 → `all`，都没命中 → `skip`；
+  - 不触发：`formal/README.md`、`formal/docs/**`、`formal/.gitignore`、`formal/tla/*.md`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json`。
+- **`preflight` 第 9 项**按上述模式跑 `check --mode <m>`（见第 1 节）；**`pre-commit` 钩子**只跑 `--mode static` 并拒绝单独手改向量（见第 3 节）；**编排器**复用 `PREFLIGHT` 同提交结果（见第 5 节）。
+- **派生向量禁止手改**：`formal/vectors/*.json` 只由 `sync` 生成并与生成源同批提交；编译器与向量的差异要豁免时改 `compiler/tools/formal_diff.gaps.json`（`formal_lags` 绑 `FMxx`，见 [`spec_change_sop.md`](../docs/rules/spec_change_sop.md) §3 第 3 步第 5 条）。
+
+---
+
+## 3. 仓库内 Git 钩子：`githooks/`
 
 [`tools/githooks/pre-commit`](./githooks/pre-commit) 与 [`tools/githooks/commit-msg`](./githooks/commit-msg) 均为轻量 Bash 壳脚本，规则完全复用 `tools/preflight.ts`（切到历史旧提交时自动兼容回退至 `compiler/tools/preflight.ts`）。
 
@@ -89,7 +163,9 @@ git config core.hooksPath tools/githooks
 - **`pre-commit`**：
   1. 拦截暂存区中的禁改路径（`jenny.code-workspace`、`.orchestrator/`、`docs/design/archive/`、`library/archive/`）及新增行中的私钥/疑似密钥；
   2. 暂存区触及 `docs/design/specs/`、`library/builtin/`、`compiler/src/`、`compiler/tests/spec_corpus/` 时，运行四大 `*-check`；
-  3. 暂存区触及 `tools/**/*.ts`（不含 `vscode-jenny/`）且存在 `compiler/node_modules/typescript` 时，运行 `tools` 类型检查。
+  3. 暂存区触及 `tools/**/*.ts`（不含 `vscode-jenny/`）且存在 `compiler/node_modules/typescript` 时，运行 `tools` 类型检查；
+  4. 暂存区含 Lean 源（第 9 项的 Lean 触发路径）时，只跑秒级 `node tools/formal_check.ts check --mode static`（`X1`），失败即拒绝；完整 `X1`–`X6` 留给 `preflight` 第 9 项；
+  5. 暂存了 `formal/vectors/` 下的派生向量、却没有同批暂存任何 Lean / TLA+ 生成源时当场拒绝：派生向量禁止直接手改；登记差异豁免请改 `compiler/tools/formal_diff.gaps.json`，改了生成源请运行 `node tools/formal_check.ts sync` 并与生成源同批暂存。
   > 注意：`*-check` 检查的是工作树而非暂存区，使用 `git add -p` 部分暂存时请留意。
 - **`commit-msg`**：校验主题前缀 `[<已登记 Agent>]` 及 `Agent:`、`Task: T-YYYYMMDD-短名` 尾标。
 - **放行与应急跳过**：
@@ -99,7 +175,7 @@ git config core.hooksPath tools/githooks
 
 ---
 
-## 3. 任务状态总览：`tickets.ts`
+## 4. 任务状态总览：`tickets.ts`
 
 只读扫描所有交接单与本地 git 状态，输出任务进度表并校验批次 `plan.md` 与权威来源的一致性（不修改任何文件）。
 
@@ -120,14 +196,14 @@ node tools/tickets.ts [status] [--active-only] [--json] [--base <ref>]
 
 - **数据来源**：
   1. [`docs/handoff/`](../docs/handoff/) 下的 `T-*.md`（标题、`来自 / 交给`、最后出现的 `## 完成情况汇总` 与 `## 验收结论 / 复核结论`）；
-  2. git 历史与未合入本地分支中带 `Task: <TaskID>` 尾标的**实施产出提交**（自动过滤仅含交接单或批次规划脚手架 `batch.json`/`plan.md` 的批前立项提交）；
+  2. git 历史与未合入本地分支中带 `Task: <TaskID>` 尾标的**实施产出提交**（自动过滤仅含交接单或批次规划脚手架 `batch.json`/`plan.md` 的批前立项提交；`formal/` 下的源码改动算实施产出，只改 `formal/docs/` 或 `formal/README.md` 不算）；
   3. `.orchestrator/locks/<TaskID>.lock` 排他锁文件。
 - **七类状态**：`实施中`、`待验收`、`已验收待合入`、`退回返工`、`暂停`、`待指派`、`已验收/已关闭`。
 - **`plan.md` 一致性**：扫描 `docs/orchestrator/batches/*/plan.md` 的任务总表（`<!-- ORCH:BEGIN:tasks -->` 锚点区块或 `## 2.` 小节的状态列），与权威来源不一致时打印 `[WARN]`，退出码保持 `0`。
 
 ---
 
-## 4. 半自动化异构 Agent 编排器：`orchestrator.ts` 与 `orchestrator/`
+## 5. 半自动化异构 Agent 编排器：`orchestrator.ts` 与 `orchestrator/`
 
 驱动多任务串行批次（实施线 `agy` + 独立验收线 `claude`），自动维护独立 worktree、主控实测门禁、`plan.md` 两段式同步与飞书通知（详细设计见 [`docs/design/tools/agent_orchestrator_design.md`](../docs/design/tools/agent_orchestrator_design.md) §4～§6 及附录 C）。
 
@@ -174,6 +250,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 - **分支与合并红线（代码层强约束）**：
   - 只允许推送匹配 `/^orch\/T-\d{8}-[a-z0-9-]+$/` 的工作分支，禁止 `--force`；
   - `batch.json` 中 `auto_merge_develop` 与 `auto_push_develop` 在类型层与运行时均强制锁定为 `false`，`develop` / `master` 的合并与推送永远由用户执行。
+- **形式化事实复用**：`PREFLIGHT` 把 `preflight` 第 9 项结果连同实测提交号存入 `TaskRunState.lastPreflightFormal`（跨守护进程重启保留）；`ACCEPTING` 时提交号等于待验 `tip`（或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交、没有合并提交，见 `gates.formalCacheUsable`；这一放宽**待用户确认**，见[形式化设计修改日志](../docs/design/tools/formal_pipeline_integration_design.md#修改日志) ④）就直接复用，不重跑 `lake build` / TLC；对齐产生新合并提交且改动触及 `formal/` 时才在导出副本补跑一次，未触及记“未跑”。
 - **不盲信 LLM 回执**：`PREFLIGHT`、`ACCEPTING` 实测事实（`regress --full`、`--catalog`、`patch_census`、`impact_scan`、新种子 `fuzz`、`probes_script`）与 `MERGE_GATE`（`--no-ff` 预演合并后跑 `regress --full --with-cli`）均由主控直接执行并读退出码。
 - **熔断与退回规则**：`PREFLIGHT` 退出码 `2`（预测外影响）直接进决策门；健全性缺陷与返工超限直接 🔴 熔断；超时先进入宽限期发预警等待 `timeout --extend` / `--kill`，超时未操作再保留现场熔断。
 - **模型与推理强度**：`batch.json` 的 `defaults` 与任务级 `override` 支持 `impl_model` / `impl_effort` / `accept_model` / `accept_effort`，同时支持合写自动拆参（如 `gemini-4-neon-high`、`opus-high`、`opus-5.5-high`）。
@@ -200,7 +277,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 ---
 
-## 5. 编辑器支持：`vscode-jenny/`
+## 6. 编辑器支持：`vscode-jenny/`
 
 VS Code 扩展与独立 Language Server（[`vscode-jenny/package.json`](./vscode-jenny/package.json)），为 `.jni`（文学化蓝图，关联为 Markdown + 嵌入式 `jenny` 代码块）与 `.jn` / `.spun.jn` 提供编辑支持。
 
@@ -219,7 +296,7 @@ VS Code 扩展与独立 Language Server（[`vscode-jenny/package.json`](./vscode
 
 ---
 
-## 6. 专项语料扫描：`v9_corpus_scan.py`
+## 7. 专项语料扫描：`v9_corpus_scan.py`
 
 面向历史 V-9 专项盘点（见已归档计划 [`docs/plan/archive/v9_corpus_scan_plan.md`](../docs/plan/archive/v9_corpus_scan_plan.md) 与扫描报告 [`docs/tests/2026-10-27_v9_corpus_scan.md`](../docs/tests/2026-10-27_v9_corpus_scan.md)）的静态正则候选扫描脚本。
 
@@ -233,7 +310,7 @@ python3 -I tools/v9_corpus_scan.py [--item S-4] [--context 3]
 
 ---
 
-## 7. 类型检查与自动化测试
+## 8. 类型检查与自动化测试
 
 改动本目录下的 TypeScript 工具后，须执行类型检查与对应单测（这些测试刻意不并入 `compiler/tools/regress.ts`，避免 `compiler/` 反向耦合顶层 `tools/`）：
 
@@ -249,11 +326,15 @@ node tools/tests/orchestrator_v1_test.ts
 
 # 4. 编排器 V1.1 能力自动化单测（后台运行、watch、全局 status、模型/effort、Token 去重、两段式 plan.md 等）
 node tools/tests/orchestrator_v1_1_test.ts
+
+# 5. formal_check 单测（X1 静态扫描、TLC 双后端探测、X4 公理审计（含真实 Lean 端到端：<命令> in theorem 漏登、注入公理）、X6 变异杀伤、命令行；夹具在临时目录现场生成。
+#    本机有 lake 时真跑 Lean；没有 java 或 tla2tools.jar 时 X6 组打印 SKIP 与原因）
+node tools/tests/formal_check_test.ts
 ```
 
 ---
 
-## 8. 相关工具索引（不在本目录）
+## 9. 相关工具索引（不在本目录）
 
 - **编译器测试、审计与迁移工具**：[`compiler/tools/`](../compiler/tools/)（含统一回归 `regress.ts`、模糊测试 `fuzz.ts`、健全性矩阵 `soundness_matrix.ts`、影响扫描 `impact_scan.ts`、文档链接审计 `docs_audit.ts` 等）。
 - **补丁普查脚本**：[`docs/tests/patch_census.py`](../docs/tests/patch_census.py)（由 `preflight.ts` 第 8 项与 `orchestrator` 门禁自动调用）。

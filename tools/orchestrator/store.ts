@@ -12,7 +12,7 @@ import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
 import { batchSeedRange } from "./seed_range.ts";
 import {
-  AGENT_RECEIPT_SCHEMA, newTaskState, validateBatchSpec,
+  AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, newTaskState, validateBatchSpec,
   type BatchSpec, type BatchState, type GateType, type TaskRunState, type TaskState, type TimeoutControlAction,
 } from "./types.ts";
 
@@ -55,7 +55,12 @@ export class Store {
     if (!existsSync(this.statePath)) return null;
     try {
       const s = JSON.parse(readFileSync(this.statePath, "utf8")) as BatchState;
-      return s.schema_version === 1 && s.batch_id === this.batchId ? s : null;
+      if (s.schema_version !== 1 || s.batch_id !== this.batchId) return null;
+      // 可选字段 lastPreflightFormal 格式不符（手改 / 旧版本写坏）时删掉，ACCEPTING 会按缓存缺失重跑 formal_check（失败关闭）
+      for (const t of Object.values(s.tasks ?? {})) {
+        if (t !== null && typeof t === "object" && t.lastPreflightFormal !== undefined && !isPreflightFormalSummary(t.lastPreflightFormal)) delete t.lastPreflightFormal;
+      }
+      return s;
     } catch {
       return null;
     }
