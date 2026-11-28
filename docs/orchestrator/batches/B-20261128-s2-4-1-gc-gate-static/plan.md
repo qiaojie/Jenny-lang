@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 5/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -39,7 +39,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261128-s2-4-1-gc-gate-static | 规范裁定：完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并 | 已拍板 | 选 A：gc 与现行 handle 严格对齐 | [decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md) |
 | Q02 | T-20261128-s2-4-1-gc-gate-static | 预测外影响：已完成 S2.4-1 全部代码、真值源同步（G-43/G-44/E0353）、verify/gc/ 独立模块、§2.7  | 已拍板 | 选 A：确认两处 E0211 符合规范 | [decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md) |
-| Q03 | T-20261128-s2-4-1-gc-gate-static | 返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件 | 待拍板 | — | [decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md) |
+| Q03 | T-20261128-s2-4-1-gc-gate-static | 返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件 | 已拍板 | 选 A：确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 | [decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -164,6 +164,12 @@
 - **做了什么**：这一步把最新的 develop 合进了本单分支，四处冲突都是两边各自追加记录造成的，没有规范或代码语义冲突。唯一需要动手改的是一个用例编号撞车：两边都新建了 E0305-N40，保留 develop 那条，本单那条改成 N41。台账和回测清单都是两边的记录都留下、按时间排好，合并后我实际跑了一遍：语料 2692 条全部符合预期，形式化差分全绿，四项真值源检查零漂移，类型检查也没有错误，可以进入正式验收。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m34s · 测试耗时 0s · Token 7.39M（in 46 / out 12.0k / think 2.7k / cache 7.34M） · $2.00 · 24 轮
 - **相关产出**：提交 `8775b838`
+
+#### 步骤 16：人工决策 Q3（选 A）（2026-11-28 18:12:55 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -171,7 +177,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：当前等待你拍板（返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 2h31m（Agent 2h10m + 测试 20m30s）
 - **累计 Token 与费用**：agy 2.85M · claude 32.39M ($13.37)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)

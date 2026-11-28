@@ -1,15 +1,15 @@
 # T-20261128-s2-4-1-gc-gate-static · 决策单 Q3：返工上限 · 第 2 轮验收仍要求返工，未满足自动续返工条件
 
 - **卡点类型：** REWORK_LIMIT（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
 - 任务：T-20261128-s2-4-1-gc-gate-static · 第 2 轮验收仍要求返工，未满足自动续返工条件
-- 当前阶段：ACCEPTING（独立验收与对齐基准）
-- 分支与最新提交：orch/T-20261128-s2-4-1-gc-gate-static @ 0ec65959
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261128-s2-4-1-gc-gate-static @ 1f4c7fa8
 
 ## 2. 完整背景与具体现象
 
@@ -35,4 +35,6 @@ impact_scan 出现预测清单之外的变化 1 处：[otherChange] docs/tests/2
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核
+- 拍板人：human，2026-11-28 18:12:55 +09:00

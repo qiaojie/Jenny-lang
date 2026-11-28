@@ -245,3 +245,12 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 - **结论：** 退回返工
 - **Agent 和时间：** claude-acceptance，2026-11-28（由编排器按回执补写）
 - **依据：** 主控实测事实不达标：impact_scan 出现预测清单之外的变化 1 处：[otherChange] docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn
+
+---
+
+## 人工决策记录（Q3：第 2 轮验收仍要求返工，未满足自动续返工条件）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核
+- **拍板人与时间：** human，2026-11-28 18:12:55 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md`
