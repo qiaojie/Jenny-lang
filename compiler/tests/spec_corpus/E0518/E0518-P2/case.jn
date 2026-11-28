@@ -1,0 +1,29 @@
+// case: E0518-P2
+// spec: next/01 §1.5 IT-5、surface/02 §1（台账 D290 + D320）：配对不相交特化 impl W<i32> 与 impl W<u8> 收敛为 2 候选而非 4 候选，按期望类型唯一选定 W.mk() 且 jrt 跑通
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl W<i32> {
+  pub fn mk() -> W<i32> {
+    return W<i32> { x: 32 }
+  }
+}
+
+impl W<u8> {
+  pub fn mk() -> W<u8> {
+    return W<u8> { x: 8 }
+  }
+}
+
+pub fn use_i32() -> i64 {
+  val a: W<i32> = W.mk()
+  return a.x
+}
+
+pub fn use_u8() -> i64 {
+  val b: W<u8> = W.mk()
+  return b.x
+}

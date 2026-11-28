@@ -6404,4 +6404,56 @@ fn p_arena_for_continue_guard() -> i64 {
   assert.equal(runInt(ld, "p_arena_for_continue_guard"), 27n);
 });
 
+test("D290 + D320 无 self 关联函数：单文件 / 配对 .jn / 配对 jenny_test / 跨模块导入与限定 / 不相交特化 / 形参改名均零诊断且 jrt 实跑通过", () => {
+  const corpusRoot = join(compilerDir, "tests", "spec_corpus");
+  const runTarget = (rel: string, extraArgs: readonly string[] = []): { readonly outcomes: readonly { readonly name: string; readonly kind: string; readonly detail: string }[] } => {
+    const abs = join(corpusRoot, rel);
+    const chk = checkFile(abs, false);
+    assert.equal(chk.errors, 0, `${rel} 须零错误通过 check，实得 errors=${chk.errors}`);
+    const r = spawnSync(process.execPath, ["src/jenny.ts", "run", abs, "--json", ...extraArgs], {
+      cwd: compilerDir,
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    assert.equal(r.status, 0, `${rel} jenny run 退出非零：${r.stdout}${r.stderr}`);
+    const json = JSON.parse(r.stdout) as { check?: string; outcomes: { name: string; kind: string; detail: string }[] };
+    assert.equal(json.check, "passed", `${rel} check 状态须 passed`);
+    assert.ok(json.outcomes.length > 0, `${rel} 须至少执行 1 项`);
+    for (const o of json.outcomes) {
+      assert.equal(o.kind, "pass", `${rel} 项 ${o.name} 未通过：${o.kind} ${o.detail}`);
+    }
+    return json;
+  };
+
+  // 单文件 .jn（Lim.get / Boxy.new / Boxy.with_val）
+  runTarget("E0345/E0345-P108.jn", ["--fn", "check_all"]);
+  // 配对非泛型 D290（.jn + .jni jenny_test）
+  runTarget("E0345/E0345-P109/case.jn", ["--fn", "good"]);
+  assert.equal(runTarget("E0345/E0345-P109/case.jni").outcomes.length, 3);
+  // 配对泛型零参 D320（.jn + .jni jenny_test，区分 sizeof<i32>()==4 与 sizeof<i64>()==8）
+  runTarget("E0345/E0345-P110/case.jn", ["--fn", "use_i32"]);
+  runTarget("E0345/E0345-P110/case.jn", ["--fn", "use_i64"]);
+  assert.equal(runTarget("E0345/E0345-P110/case.jni").outcomes.length, 3);
+  // 配对泛型带参 D320（.jn + .jni jenny_test 单行断言与 test 块）
+  runTarget("E0345/E0345-P111/case.jn", ["--fn", "use_with_i32"]);
+  runTarget("E0345/E0345-P111/case.jn", ["--fn", "use_with_i64"]);
+  assert.equal(runTarget("E0345/E0345-P111/case.jni").outcomes.length, 4);
+  // 跨模块成员导入与模块限定
+  runTarget("E0345/E0345-P112/case.jn", ["--fn", "check_member_import"]);
+  runTarget("E0345/E0345-P113/case.jn", ["--fn", "check_qualified"]);
+  // 配对形参改名 T -> U（撤回变异 #3 锚点）
+  runTarget("E0345/E0345-P114/case.jn", ["--fn", "use_i32"]);
+  assert.equal(runTarget("E0345/E0345-P114/case.jni").outcomes.length, 2);
+  // 配对 impl 含 .jni const + U1 @operator("==") + .jn 私有关联函数
+  runTarget("E0345/E0345-P115/case.jn", ["--fn", "check_eq"]);
+  assert.equal(runTarget("E0345/E0345-P115/case.jni").outcomes.length, 2);
+  // 配对 trait impl 关联函数
+  runTarget("E0345/E0345-P116/case.jn", ["--fn", "check_trait_assoc"]);
+  assert.equal(runTarget("E0345/E0345-P116/case.jni").outcomes.length, 2);
+  // 配对不相交特化 W<i32> / W<u8>
+  runTarget("E0518/E0518-P2/case.jn", ["--fn", "use_i32"]);
+  runTarget("E0518/E0518-P2/case.jn", ["--fn", "use_u8"]);
+  assert.equal(runTarget("E0518/E0518-P2/case.jni").outcomes.length, 3);
+});
+
 console.log(`\n${passed} passed`);

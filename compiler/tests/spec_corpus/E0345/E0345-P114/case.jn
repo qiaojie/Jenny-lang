@@ -1,0 +1,18 @@
+// case: E0345-P114
+// spec: surface/02 §1（形参按位置归一；台账 D320 / 撤回变异 #3 锚点）：.jni 写 impl<T> Boxy<T>、.jn 改名 impl<U> Boxy<U> 时配对收敛仍生效，Boxy.new() 零诊断且区分 sizeof<U>()
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl<U: NonView> Boxy<U> {
+  pub fn new() -> Boxy<U> {
+    return Boxy<U> { sz: sizeof<U>() }
+  }
+}
+
+pub fn use_i32() -> usize {
+  val b: Boxy<i32> = Boxy.new()
+  return b.sz
+}

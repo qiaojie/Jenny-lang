@@ -1,0 +1,13 @@
+# E0317-N28（守卫反例：配对模块中同一 .jn 重复 impl 仍报 E0317）
+
+```jenny_decl
+module case
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64
+}
+```

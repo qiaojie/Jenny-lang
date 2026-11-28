@@ -1,0 +1,15 @@
+# E0345-N425（配对模块对照反例：无期望类型推不出 T）
+
+```jenny_decl
+module case
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+}
+
+pub fn bad() -> usize
+```

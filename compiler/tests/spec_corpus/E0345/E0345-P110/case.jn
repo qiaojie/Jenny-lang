@@ -1,0 +1,23 @@
+// case: E0345-P110
+// spec: surface/02 §1、next/01 §1.5 IT-5、§3.5（台账 D320）：配对 .jni/.jn 泛型零参关联函数 Boxy.new() 靠绑定期望类型实例化并回写注解，.jn 函数体与 jenny_test 均零诊断且区分 sizeof<T>()
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn use_i32() -> usize {
+  val b: Boxy<i32> = Boxy.new()
+  return b.sz
+}
+
+pub fn use_i64() -> usize {
+  val b: Boxy<i64> = Boxy.new()
+  return b.sz
+}

@@ -1,0 +1,18 @@
+// case: E0345-P116
+// spec: next/01 §1.5 IT-5、surface/02 §1（台账 D290）：配对 trait impl 的无 self 关联函数 Lim.mk() 在 .jn 函数体与 jenny_test 均零诊断且运行通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Mk for Lim {
+  fn mk() -> Lim {
+    return Lim { x: 9 }
+  }
+}
+
+pub fn check_trait_assoc() -> i64 {
+  val a: Lim = Lim.mk()
+  return a.x
+}

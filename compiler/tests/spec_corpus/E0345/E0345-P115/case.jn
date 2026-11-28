@@ -1,0 +1,25 @@
+// case: E0345-P115
+// spec: surface/02 §1（D264 + U1；台账 D290）：配对 impl 保留 .jni 关联常量 K 与省略的 @operator("==")，并允许 .jn 私有辅助关联函数 secret()
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Lim {
+  pub fn get() -> i64 {
+    return Lim.K
+  }
+  pub fn eq(self, o: Lim) -> bool {
+    return self.x == o.x
+  }
+  fn secret() -> i64 {
+    return Lim.K
+  }
+}
+
+pub fn check_eq() -> bool {
+  val a = Lim { x: Lim.get() }
+  val b = Lim { x: Lim.secret() }
+  return a == b
+}

@@ -1,0 +1,28 @@
+# E0345-P110（D320 配对泛型零参关联函数 Boxy.new() 正例）
+
+```jenny_decl
+module case
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+}
+
+pub fn use_i32() -> usize
+pub fn use_i64() -> usize
+```
+
+```jenny_test
+use_i32() => 4
+use_i64() => 8
+
+test "paired boxy new block" {
+  val b1: Boxy<i32> = Boxy.new()
+  val b2: Boxy<i64> = Boxy.new()
+  assert(b1.sz == 4)
+  assert(b2.sz == 8)
+}
+```

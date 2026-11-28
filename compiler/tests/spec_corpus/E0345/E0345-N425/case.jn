@@ -1,0 +1,19 @@
+// case: E0345-N425
+// spec: next/01 §1.5 IT-5、§3.5、surface/02 §1（台账 D320 配对对照反例）：配对 .jn 中无期望类型推不出 T 的 val b = Boxy.new() 与单文件一致报 E0311 + E0345（不再级联 E0348）
+// expect: E0311, E0345
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn bad() -> usize {
+  val b = Boxy.new()
+  return b.sz
+}

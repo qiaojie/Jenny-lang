@@ -29,9 +29,10 @@ import {
   type ResolvedBoundAlias,
 } from "../bound_alias.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
-import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
+import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { type ImplEntity, type ImplProvider, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
+import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../frontend/surface_ast.ts";
+import { type ImplEntity, type ImplProvider, implIdOf, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
 import { OPAQUE_SPAN, expandAliasWithMap, isConcreteAssocProj, keyOf, type ProjTraitLookup, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
@@ -367,21 +368,57 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
       }
       return null;
     };
-    /** 提供者的算符串：读法只有 `core/operator_attr.ts` 一处（台账 D192：impl 方法的算符属性随它实现的 trait 成员；织入的默认体就是 trait 成员自己） */
-    const opOfProv = (p: ImplProvider): string | null =>
-      operatorOf(p.fn, p.viaDefault || p.entity.trait === null ? null : traitMemberOf(idx.traits.get(p.entity.trait), p.fn));
+    // 台账 D290 + D320（设计卡 FC-1/FC-3/FC-7）：同模块配对 .jni 蓝图桩与 .jn 实现体共处于 files 时，
+    // 复用 surface_ast.implEntityKey（与 package.mergePairedAst、syntax_checker 单一真值同源）按 (modKey, implEntityKey) 收敛方法提供者：
+    // 已有 .jn 实现体的成员不重复登记 .jni 无体桩，避免关联函数多候选歧义吞掉定型与实例化注解；
+    // .jn 省略声明属性 @operator 时仍沿用配对 .jni 蓝图桩上的 @operator（U1）；AssocTypeBinding 保持由 resolveAssocBindingResult 按绑定值去重（保留 D258 冲突检出）。
+    const isJniEnt = (ent: ImplEntity): boolean => ent.decl.span.file.endsWith(".jni");
+    const pairKeyOf = (ent: ImplEntity): string => `${ent.modKey ?? ""}|${implEntityKey(ent.decl as unknown as SurfaceImplDecl)}`;
+    const jnImplKeys = new Set<string>();
+    const jnImplFns = new Set<string>();
+    const bpStubFns = new Map<string, FnDecl>();
+    for (const ent of idx.implEntities) {
+      if (ent.malformed !== null) continue;
+      const pk = pairKeyOf(ent);
+      if (!isJniEnt(ent)) {
+        jnImplKeys.add(pk);
+        for (const m of ent.decl.members) {
+          if (m.kind === "FnDecl" && m.body !== null) jnImplFns.add(`${pk}|${m.name}`);
+        }
+      } else {
+        for (const m of ent.decl.members) {
+          if (m.kind === "FnDecl" && m.body === null) {
+            const mk = `${pk}|${m.name}`;
+            if (!bpStubFns.has(mk)) bpStubFns.set(mk, m);
+          }
+        }
+      }
+    }
+    /** 提供者的算符串：读法只有 `core/operator_attr.ts` 一处（台账 D192：impl 方法的算符属性随它实现的 trait 成员；织入的默认体就是 trait 成员自己；配对 .jn 省略时沿用 .jni 蓝图桩，U1） */
+    const opOfProv = (p: ImplProvider): string | null => {
+      const op = operatorOf(p.fn, p.viaDefault || p.entity.trait === null ? null : traitMemberOf(idx.traits.get(p.entity.trait), p.fn));
+      if (op !== null) return op;
+      if (!p.viaDefault && !hasOperatorAttr(p.fn) && !isJniEnt(p.entity)) {
+        const bpFn = bpStubFns.get(`${pairKeyOf(p.entity)}|${p.fn.name}`);
+        if (bpFn !== undefined) return ownOperatorOf(bpFn);
+      }
+      return null;
+    };
     // 用户算符调用统一判定设计卡 §3.1：提供者统一登记——每个 impl 实体先求提供者列表（① impl 写出的成员；③ trait 默认体，
-    // 被固有方法覆盖的除外，next/01 §1.5 IT-4 提供者次序），再由同一段写成员表与算符表；默认体的 `@operator` 同样是算符提供者（用户裁定 R6）
+    // 被固有方法覆盖的除外，next/01 §1.5 IT-4 提供者次序），再由同一段写成员表与算符表；默认体的 `@operator` 同样是算符提供者（用户裁定）
     for (const e of idx.implEntities) {
+      const isBp = isJniEnt(e);
+      const pk = pairKeyOf(e);
       const owner = e.forType.kind === "TypeName" ? nomName(e.forType) : nomName(e.decl.target);
       const provs: ImplProvider[] = [];
       const ownFns = new Set<string>();
       for (const m of e.decl.members) {
         if (m.kind !== "FnDecl") continue;
         ownFns.add(m.name);
+        if (isBp && m.body === null && jnImplFns.has(`${pk}|${m.name}`)) continue;
         provs.push({ entity: e, fn: m, viaDefault: false });
       }
-      if (e.malformed === null && e.trait !== null) {
+      if (e.malformed === null && e.trait !== null && !(isBp && jnImplKeys.has(pk))) {
         const tr = idx.traits.get(e.trait);
         if (tr !== undefined) {
           for (const tm of tr.members) {
@@ -645,4 +682,25 @@ export function dropProviderFor(idx: DeclIndex, ty: TypeExpr): ImplProvider | nu
 /** 显式相等实现（实例级）：`impl Eq for P` 或 `@operator("==")` 提供者覆盖 ty */
 export function explicitEqFor(idx: DeclIndex, ty: TypeExpr): boolean {
   return traitImplMatch(idx, "Eq", ty, null) !== null || pickProvider(idx, { kind: "op", op: "==", arity: 2 }, ty) !== null;
+}
+
+/**
+ * 按 implId 与成员名定位 impl 实体及方法声明（设计卡 FC-6；post_inst 与 gc_cycle_graph 唯一共用入口）：
+ * 同模块配对 .jni 蓝图桩排在 .jn 实现体之前时，优先返回含方法体（`body !== null`）的实现实体，
+ * 避免实例化后复查与 GC 强环闭包静默落空于无体蓝图桩。
+ */
+export function findImplEntityForMethod(
+  idx: DeclIndex,
+  implId: string,
+  methodName: string,
+): { readonly entity: ImplEntity; readonly fn: FnDecl } | null {
+  let fallback: { readonly entity: ImplEntity; readonly fn: FnDecl } | null = null;
+  for (const entity of idx.implEntities) {
+    if (implIdOf(entity) !== implId) continue;
+    const fn = entity.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === methodName);
+    if (fn === undefined) continue;
+    if (fn.body !== null) return { entity, fn };
+    if (fallback === null) fallback = { entity, fn };
+  }
+  return fallback;
 }

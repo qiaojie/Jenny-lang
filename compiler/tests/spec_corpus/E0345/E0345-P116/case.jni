@@ -1,0 +1,28 @@
+# E0345-P116（配对 trait impl 关联函数正例）
+
+```jenny_decl
+module case
+
+pub trait Mk {
+  fn mk() -> Self
+}
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Mk for Lim {
+  fn mk() -> Lim
+}
+
+pub fn check_trait_assoc() -> i64
+```
+
+```jenny_test
+check_trait_assoc() => 9
+
+test "paired trait assoc" {
+  val a: Lim = Lim.mk()
+  assert(a.x == 9)
+}
+```

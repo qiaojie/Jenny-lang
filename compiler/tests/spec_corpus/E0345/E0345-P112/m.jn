@@ -1,0 +1,16 @@
+module case.m
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 42
+  }
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+  pub fn with_val(v: T) -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}

@@ -1,0 +1,21 @@
+// case: E0345-P112
+// spec: surface/02 §1、§7、next/01 §1.5 IT-5（台账 D290 + D320）：跨模块成员导入 Lim / Boxy 后调用非泛型与泛型无 self 关联函数，零诊断且按 sizeof<T>() 区分结果
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.m.{Lim, Boxy}
+
+pub fn check_member_import() -> i64 {
+  val g: i64 = Lim.get()
+  val b32: Boxy<i32> = Boxy.new()
+  val b64: Boxy<i64> = Boxy.new()
+  val x: i32 = 3
+  val bw: Boxy<i32> = Boxy.with_val(x)
+  assert(g == 42)
+  assert(b32.sz == 4)
+  assert(b64.sz == 8)
+  assert(bw.sz == 4)
+  return 0
+}

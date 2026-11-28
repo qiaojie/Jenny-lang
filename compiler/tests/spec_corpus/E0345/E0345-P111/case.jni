@@ -1,0 +1,32 @@
+# E0345-P111（D320 配对泛型带参关联函数 Boxy.with_val(x) 正例）
+
+```jenny_decl
+module case
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn with_val(v: T) -> Boxy<T>
+}
+
+pub fn mk_i32() -> i32
+pub fn use_with_i32() -> usize
+pub fn use_with_i64() -> usize
+```
+
+```jenny_test
+Boxy.with_val(mk_i32()).sz => 4
+use_with_i32() => 4
+use_with_i64() => 8
+
+test "paired boxy with_val block" {
+  val x: i32 = 9
+  val y: i64 = 9
+  val b1: Boxy<i32> = Boxy.with_val(x)
+  val b2: Boxy<i64> = Boxy.with_val(y)
+  assert(b1.sz == 4)
+  assert(b2.sz == 8)
+}
+```

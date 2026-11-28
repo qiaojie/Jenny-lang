@@ -26,8 +26,8 @@ import { identName, nomName } from "../type_names.ts";
 import { domainBoundType, isViewType, mayContainStrongGcType, treeOnlyType } from "../predicates.ts";
 import { expandTypeParamConstraints } from "../bound_alias.ts";
 import { ALLOWED_OPERATORS, OPAQUE_SPAN, TYPE_KINDS, isRefCtor, keyOf, nullableInner, scalarOf, substSelf, substTypeParams } from "./type_utils.ts";
-import { implIdOf, matchPat } from "./impl_pat.ts";
-import { assocTraitLookup, dropProviderFor, pickProvider } from "./decl_index.ts";
+import { matchPat } from "./impl_pat.ts";
+import { assocTraitLookup, dropProviderFor, findImplEntityForMethod, pickProvider } from "./decl_index.ts";
 import { diag, expandTypeAlias, hostNameOf, modFnOf, resolveNominalHost, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
 import { E0213, E0305, E0335, E0340, E0713, type FixCode } from "./codes.ts";
@@ -593,10 +593,9 @@ function resolveCallTargetForInst(
       return { kind: "fn", fn: mf, label: c.name, typeParams: mf.typeParams, args: note.dictArgs.map(substType) };
     }
     if (note.implId !== undefined) {
-      const entity = dc.in.idx.implEntities.find((ent) => implIdOf(ent) === note.implId);
-      if (entity === undefined) return null;
-      const fn = entity.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === c.name);
-      if (fn === undefined) return null;
+      const hit = findImplEntityForMethod(dc.in.idx, note.implId, c.name);
+      if (hit === null) return null;
+      const { entity, fn } = hit;
       const implTps = entity.decl.typeParams;
       let implArgs: TypeExpr[] = [];
       const recvTySub = note.recvTy !== null ? substType(note.recvTy) : null;

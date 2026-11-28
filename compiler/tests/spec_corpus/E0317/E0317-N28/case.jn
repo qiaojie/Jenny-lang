@@ -1,0 +1,20 @@
+// case: E0317-N28
+// spec: next/01 §1.5 IT-4(a)、surface/02 §1（台账 D290 防误去重守卫）：配对模块中同一 .jn 内重复写两个 impl Lim { pub fn get() } 绝不得被配对去重掩盖，仍报 E0317
+// expect: E0317
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 1
+  }
+}
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 2
+  }
+}

@@ -43,11 +43,12 @@ import { FIX, W0308 } from "../decl_check/codes.ts";
 import {
   assocTraitLookup,
   buildIndex,
+  findImplEntityForMethod,
   pickProvider,
   resolveAssocChain,
   type DeclIndex,
 } from "../decl_check/decl_index.ts";
-import { implIdOf, matchPat } from "../decl_check/impl_pat.ts";
+import { matchPat } from "../decl_check/impl_pat.ts";
 import { POST_INST_MAX_DEPTH } from "../decl_check/post_inst.ts";
 import {
   ALLOWED_OPERATORS,
@@ -696,10 +697,9 @@ export function checkGcStrongCycles(input: GcCycleCheckInput): GcCycleCheckResul
     }
     if (c.kind === "FieldExpr") {
       if (note.implId !== undefined) {
-        const entity = idx.implEntities.find((ent) => implIdOf(ent) === note.implId);
-        if (entity === undefined) return;
-        const fn = entity.decl.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === c.name);
-        if (fn === undefined) return;
+        const hit = findImplEntityForMethod(idx, note.implId, c.name);
+        if (hit === null) return;
+        const { entity, fn } = hit;
         const implTps = entity.decl.typeParams;
         let implArgs: TypeExpr[] = [];
         const recvTySub = note.recvTy !== null ? substType(note.recvTy) : null;

@@ -1,0 +1,17 @@
+// case: E0345-P109
+// spec: surface/02 §1、next/01 §1.5 IT-5（台账 D290）：配对 .jni 声明 + .jn 实现的非泛型无 self 关联函数 Lim.get() 在 .jn 函数体与 jenny_test 均零诊断定型且运行通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 42
+  }
+}
+
+pub fn good() -> i64 {
+  return Lim.get()
+}

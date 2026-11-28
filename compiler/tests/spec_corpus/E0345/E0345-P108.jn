@@ -1,0 +1,42 @@
+// case: E0345-P108
+// spec: next/01 §1.5 IT-5、§3.5（台账 D290 + D320 单文件基线正例）：非泛型 Lim.get()、泛型零参 Boxy.new()（期望类型定 T）与泛型带参 Boxy.with_val(x)（实参定 T）均通过检查并区分 sizeof<T>()
+// expect: -
+// mode: run
+// milestone: M5
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 42
+  }
+}
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+  pub fn with_val(v: T) -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn check_all() -> i64 {
+  val g: i64 = Lim.get()
+  val b32: Boxy<i32> = Boxy.new()
+  val b64: Boxy<i64> = Boxy.new()
+  val x: i32 = 7
+  val bw: Boxy<i32> = Boxy.with_val(x)
+  assert(g == 42)
+  assert(b32.sz == 4)
+  assert(b64.sz == 8)
+  assert(bw.sz == 4)
+  assert(Boxy.with_val(x).sz == 4)
+  return 0
+}

@@ -385,3 +385,86 @@ test("GC-P10 多蓝图段 .jni（第 2 段 lineOffset > 2）从 .jn / .jni / 联
     assert.deepEqual(collectFileSpans(checkFiles([pJn, pJni], false), E0520), wantJn, "多蓝图段联合入口");
   });
 });
+
+test("GC-P11 配对 .jni 桩排在 .jn 实现体之前时，post_inst 与 gc_cycle_graph 均优先取有体实现实体（撤回变异 #2 锚点）", () => {
+  const parseCore = (src: string, file: string) => {
+    const lx = lex(src, file);
+    assert.equal(lx.diagnostics.length, 0, `${file} 词法错误`);
+    const pr = parseTokens(lx.tokens, file);
+    assert.equal(pr.diagnostics.length, 0, `${file} 解析错误`);
+    return coreOf(pr.file);
+  };
+  // 1) post_inst：caller 位于 test.jn，blueprints 顺序为 [w.jni（无体桩在前）, w.jn（实现体在后）]，调用 W.mk(h) 须检出 E0305
+  {
+    const bp = parseCore(`
+module p
+pub struct S { pub id: i64 }
+pub struct W { pub v: i64 }
+impl W {
+  pub fn mk<T>(x: T) -> i64
+}
+`, "w.jni");
+    const im = parseCore(`
+module p
+impl W {
+  pub fn mk<T>(x: T) -> i64 {
+    val y: T? = null
+    return 0
+  }
+}
+`, "w.jn");
+    const caller = parseCore(`
+module p
+pub fn bad(h: handle S) -> i64 { return W.mk(h) }
+`, "w_test.jn");
+    const res = resolveModule(caller, [bp, im], [], undefined);
+    const decl = checkDeclRulesWithIndex(caller, [bp, im], null, res.diagnostics, res.declRefs);
+    assert.ok(
+      decl.diagnostics.some((d) => d.code === "E0305_NESTED_REF_CTOR_IN_INSTANTIATION"),
+      `配对 .jni 在 .jn 之前时 post_inst 须检出 E0305，实得：[${decl.diagnostics.map((d) => d.code).join(", ")}]`,
+    );
+  }
+  // 2) gc_cycle_graph：caller 位于 test.jn，blueprints 顺序为 [g.jni（无体桩在前）, g.jn（实现体在后）]；
+  // Node<T> 为泛型自环结构体，仅在 Maker.build<T>() 的 .jn 函数体内实例化 Node<T>，穿透函数体须检出 W0308
+  {
+    const bp = parseCore(`
+module p
+pub struct Node<T: Boxable> { pub next: gc? Node<T> }
+pub struct Maker { pub tag: i64 }
+impl Maker {
+  pub fn build<T: Boxable>() -> i64
+}
+`, "g.jni");
+    const im = parseCore(`
+module p
+impl Maker {
+  pub fn build<T: Boxable>() -> i64 {
+    val p: gc? Node<T> = null
+    return 0
+  }
+}
+`, "g.jn");
+    const caller = parseCore(`
+module p
+pub fn trigger() -> i64 { return Maker.build<i64>() }
+`, "g_test.jn");
+    const res = resolveModule(caller, [bp, im], [], undefined);
+    const decl = checkDeclRulesWithIndex(caller, [bp, im], null, res.diagnostics, res.declRefs);
+    assert.equal(decl.diagnostics.length, 0, `g_test 应零错误，实得：[${decl.diagnostics.map((d) => d.code).join(", ")}]`);
+    const gcRes = checkGcStrongCycles({
+      core: caller,
+      coreBps: [bp, im],
+      pkg: null,
+      declIdx: decl.idx,
+      nameFiles: [caller, bp, im],
+      policy: {
+        effectivePolicy: "rc_only",
+        warnGcSelfCycles: true,
+      },
+    });
+    assert.ok(
+      gcRes.diagnostics.some((d) => d.code === "W0308_GC_POTENTIAL_STRONG_CYCLE"),
+      `配对 .jni 在 .jn 之前时 gc_cycle_graph 须穿透 Maker.build 函数体检出 W0308，实得：[${gcRes.diagnostics.map((d) => d.code).join(", ")}]`,
+    );
+  }
+});

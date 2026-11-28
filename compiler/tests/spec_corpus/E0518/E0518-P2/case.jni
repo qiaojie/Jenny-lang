@@ -1,0 +1,32 @@
+# E0518-P2（配对不相交特化 impl 关联函数按期望类型唯一选定）
+
+```jenny_decl
+module case
+
+pub struct W<T> {
+  pub x: i64
+}
+
+impl W<i32> {
+  pub fn mk() -> W<i32>
+}
+
+impl W<u8> {
+  pub fn mk() -> W<u8>
+}
+
+pub fn use_i32() -> i64
+pub fn use_u8() -> i64
+```
+
+```jenny_test
+use_i32() => 32
+use_u8() => 8
+
+test "paired disjoint specialization" {
+  val a: W<i32> = W.mk()
+  val b: W<u8> = W.mk()
+  assert(a.x == 32)
+  assert(b.x == 8)
+}
+```

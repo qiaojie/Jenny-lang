@@ -1,0 +1,24 @@
+# E0345-P114（配对泛型 impl 跨形参改名 T -> U，撤回变异 #3 锚点）
+
+```jenny_decl
+module case
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+}
+
+pub fn use_i32() -> usize
+```
+
+```jenny_test
+use_i32() => 4
+
+test "paired renamed tp" {
+  val b: Boxy<i32> = Boxy.new()
+  assert(b.sz == 4)
+}
+```

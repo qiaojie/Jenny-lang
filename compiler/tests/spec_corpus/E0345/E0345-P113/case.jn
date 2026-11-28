@@ -1,0 +1,21 @@
+// case: E0345-P113
+// spec: surface/02 §1、§7、next/01 §1.5 IT-5（台账 D290 + D320）：跨模块限定路径 m.Lim.get() / m.Boxy.new() / m.Boxy.with_val(x) 零诊断且按 sizeof<T>() 区分结果
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.m
+
+pub fn check_qualified() -> i64 {
+  val g: i64 = m.Lim.get()
+  val b32: m.Boxy<i32> = m.Boxy.new()
+  val b64: m.Boxy<i64> = m.Boxy.new()
+  val x: i32 = 3
+  val bw: m.Boxy<i32> = m.Boxy.with_val(x)
+  assert(g == 42)
+  assert(b32.sz == 4)
+  assert(b64.sz == 8)
+  assert(bw.sz == 4)
+  return 0
+}

@@ -1,0 +1,22 @@
+# 被调配对模块 m
+
+```jenny_decl
+module case.m
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64
+}
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+  pub fn with_val(v: T) -> Boxy<T>
+}
+```
