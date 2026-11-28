@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：e98f2b7b
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h34m（Agent 2h13m + 测试 20m30s）；消耗：agy 3.11M · claude 32.39M ($13.37)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：f7ec575e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h37m（Agent 2h13m + 测试 23m54s）；消耗：agy 3.11M · claude 32.39M ($13.37)
 
 ## 状态迁移
 
@@ -30,6 +30,7 @@
 | 2026-11-28 18:03:06 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工熔断（验收线回执没有给出可否自动续返工的判断（rework_assessment））；决策单 docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md |
 | 2026-11-28 18:12:55 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核 |
 | 2026-11-28 18:15:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 65129a44 |
+| 2026-11-28 18:19:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
 
 ## 主控实测
 
