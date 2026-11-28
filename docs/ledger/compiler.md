@@ -93,7 +93,7 @@
 | [**D295**](#d295) | 无约束字面量元组在数组字面量里比较（`[(1, 2)] == [(1, 2)]`）、作 `match` 被匹配值（`match (1, 2)`）及空数组比较 `[] == []` 时 `check` 抛 `TyCoverageError` 崩溃 | G-41 起草实测探针 | decl_check 字面量定型（`TupleExpr` 无期望类型） | 🟡 Minor | 已验收 | B-20261126-wave1-tail #3（G-41） |
 | [**D296**](#d296) | 类型集泛型形参方法调用仅取首个候选签名，不核对其他候选的参数类型/模态/元数/返回类型是否相容（运行期 `illtyped`） | P-29 主控 fuzz 种子 `311762004` | decl_check/call_sig.ts（类型集方法调用） | 🔴 Major | 已验收 | `T-20261126-p29-tuple-step1`（Q3=B 扩单） |
 | [**D297**](#d297) | `--allow-vnext` 下 `gc` 接收者的方法调用完全不检查（`g.nonexistent(1, 2)` 零诊断） | Wave 2 GC 现状排雷 W2-7 | decl_check 成员调用（`gc` 宿主） | 🟡 Minor | 已验收 | 随 S2.4 放开门禁同批修 |
-| [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 开放 | 已裁定 ①（2026-11-28，改规范写明签名一致）；已排单 `T-20261128-d298-typeset-sig-spec` |
+| [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 待验收 | 已裁定 ①（2026-11-28，改规范写明签名一致）；已回填规范与语料（`T-20261128-d298-typeset-sig-spec`） |
 | [**D299**](#d299) | 未窄化的可空函数值（`f: heap? fn(...)` / `h.f`）可直接调用且 `check` 零诊断，`jrt` 运行时为 `null` 报 `illtyped` | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/call_sig.ts（`fnTypeOfBinding` 无条件剥 `TypeNullable`） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D305` 同入口并修） |
 | [**D300**](#d300) | 元组分量上的闭包调用 `t.p0(...)` 被 `member_access.ts` 报 `E0339`“没有方法 `p0`”（未查函数类型分量） | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/member_access.ts（`TypeTuple` 分支） | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
 | [**D301**](#d301) | 规范与编译器/语料口径不一致：具体非泛型 `handle(own) TreeOnly` / `ThreadLocal<DomainBound>` 零诊断 vs 泛型实例化后报 `E0335` / `E0713` | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #1 | 规范 next/05 §5.3、next/02 §7.2 + decl_check | 🟡 Minor | 开放 | 已裁定 A（2026-11-28，类型位置统一判）；收口单排在 `S2.4-1` 合入后 |
@@ -113,6 +113,7 @@
 | [**D315**](#d315) | `return *p`（`p: heap T`）一般右值读出走了“返回整绑定”分支：只读形参 `heap i64` / `heap String` 上 `return *p` 误报 `E0211`；`own p: heap U`（`U` 为 `UniqueMove`）上 `return *p` 被放行，`jrt` 报 `[UAF]` | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H51` / `H52` / `run/R5_baseline_uaf.jn`） | verify/ownership_checker.ts `returnValue`（整绑定分支与投影分支对 `deref` 的分流） | 🔴 Major | 已验收 | `S2.4-1` 返工 R1 补登连带修复并落 `E0211-P17` / `E0211-N94` 锁死，待独立验收 |
 | [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 已验收 | `S2.4-1` 返工 R2(a) 补登连带修复并落 `E0345-N411`～`N415` 锁死，待独立验收 |
 | [**D317**](#d317) | 引用壳内建闭集与内层同名方法冲突时，`(*p).m(...)` 提示只附在实参个数 / 实参类型不符的 `E0346` / `E0345` 上；冲突表现为返回值进错位置的 `E0345`（如 `val i: i64 = g.weak()`、`val i: i64 = p.get()`）不附提示 | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H54`、`pkg/K07`；merge-base 基线 `arena` 同样） | verify/decl_check/check.ts `arenaShadowHintOfCall` 注入点（`arena` 与 `gc` 共用） | ⚪ 诊断提示 | 开放 | 待排期（Minor 清债池；不影响判定，只缺提示文案） |
+| [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 待排期（Minor 清债池；本单不改编译器） |
 
 ## 条目详情
 
@@ -1273,6 +1274,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor；本单 `D296` 扩单修复引入的保守误拒，2026-11-27 用户 `Q5` 选 A：登记后留后续单）
   - → **已裁定**（用户 2026-11-28 选 ①：改规范，写明类型集候选同名方法 / 关联函数的形参类型（还原为 `T` 后）、形参三态、`self` 模态、泛型形参声明、错误通道与返回类型须一致，不一致在调用点报 `E0345`；编译器维持 `D296` 现行严格实现，H07f / H07e 转规范反例。评估依据：逐候选判形参类型约需 150～250 行且仍须为模态与泛型方法补例外，完全按条文还要改所有权分析与调用约定；实验确认放宽后具体类型实参会在 `jrt` 报 `illtyped`。已排单 `T-20261128-d298-typeset-sig-spec`）
+  - → **已回填规范与语料，待独立验收**（T-20261128-d298-typeset-sig-spec）
 
 ### D299
 
@@ -1550,6 +1552,19 @@
 - **修法 / 关闭条件**：提示注入扩到调用结果进入期望类型位置的 `E0345`（绑定初值、返回值、实参位），`arena` 与 `gc` 共用一处；补带提示文案断言的语料
 - **状态轨迹**：
   - 开放（⚪ 诊断提示；2026-11-28 `claude-acceptance` 按 `S2.4-1` 独立验收经 `ledger_seq.ts` 领号登记，基线 `arena` 既有，本单 `gc` 复用同一注入点）
+
+### D318
+
+> **类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃**
+
+- **来源**：`T-20261128-d298-typeset-sig-spec` §4 语料矩阵实测（2026-11-28，`agy-code`，基线既有；经 `ledger_seq.ts alloc` 领号登记）
+- **归属**：`compiler/src/verify/decl_check/call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`，未走用户 `impl` 提供者 `pickProvider`）
+- **运行违例**：否（未放行：值位置保守报 `E0348`，语句位置 `assertTyCoverage` 抛内部错误）
+- **现象**：`member_access.ts:56` 对类型集关联函数 `T.f(...)` 检查了 `BUILTIN_FUNCS.has(...) || pickProvider(...) !== null`（故不报 `E0339`），`gen.ts:4270` 亦已实现 `emitTypeSetSwitch` 分派 `rt.callStatic`；但 `call_sig.ts:1419` `typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`，对用户 `impl` 关联函数直接返回 `{ hit: false }`，落回具体名查 `memberCands` 落空。结果：① `impl A { pub fn mk(v: i64) -> i64 { return v } }` + `impl B { pub fn mk(v: i64) -> i64 { return v + 1 } }`，即便签名完全一致，`fn g<T: A | B>(v: i64) -> i64 { return T.mk(v) }` 仍报 `E0348_TYPE_NOT_PROVABLE`；② 形参不同（`i64` vs `i32`）在值位同样报 `E0348` 而非 `E0345`；③ 无返回值的语句位调用 `fn g<T: A | B>() -> void { T.mk(1) }` 绕过值位 `E0348`，在 `sema/check.ts:191` 触发 `TyCoverageError` 内部崩溃。内建关联函数（如 `T.from_le_bytes(b)` on `<T: i32 | i64>` / `<T: i32 | u32>`）不受影响
+- **复现**：`struct A { x: i64 }; struct B { x: i64 }; impl A { pub fn mk(v: i64) -> void {} }; impl B { pub fn mk(v: i32) -> void {} }; fn g<T: A | B>() -> void { T.mk(1) }` 经 `jenny check` 抛 `TyCoverageError`；返回 `i64` 版本报 `E0348`
+- **修法 / 关闭条件**：在 `call_sig.ts` `typeSetAssocFuncSig` 中参照 `typeSetMethodSig` 补齐用户 `impl` 提供者分支（`pickProvider` 筛选无 `self` 关联函数，逐位校验泛型形参声明、形参个数/模态/类型（按 `T` 还原）、错误通道与返回类型，不一致报 `E0345`），补齐用户 `impl` 类型集关联函数的正反例语料（含语句位与 `jrt` 运行断言）
+- **状态轨迹**：
+  - 开放（🟡 Minor，基线既有能力缺口 + 语句位内部崩溃；2026-11-28 `agy-code` 于 `T-20261128-d298-typeset-sig-spec` §4 核查时发现并经 `ledger_seq.ts alloc` 领号登记；本单不改编译器，留待后续单修）
 
 ## 临时措施
 

@@ -1,0 +1,37 @@
+// case: E0345-P106
+// spec: next/01 §3.3（台账 D298 正例）：类型集各候选同名实例方法与内建关联函数签名逐位一致时零诊断且 jrt 断言结果可区分
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型辅助函数，入口为 good()
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+impl A {
+  pub fn step(self, o: i64) -> i64 { return self.x + o }
+}
+
+impl B {
+  pub fn step(self, o: i64) -> i64 { return self.x + o * 2 }
+}
+
+fn run_step<T: A | B>(a: T, n: i64) -> i64 {
+  return a.step(n)
+}
+
+fn from_bytes<T: i32 | u32>(b: [4]u8) -> T {
+  return T.from_le_bytes(b)
+}
+
+fn good() -> i64 {
+  val r1: i64 = run_step(A { x: 10 }, 5)
+  val r2: i64 = run_step(B { x: 10 }, 5)
+  assert(r1 == 15)
+  assert(r2 == 20)
+  val a: i32 = from_bytes<i32>([1, 0, 0, 0])
+  val b: u32 = from_bytes<u32>([2, 0, 0, 0])
+  assert(a == 1)
+  assert(b == 2)
+  return r1 + r2 + a.as<i64>() + b.as<i64>()
+}

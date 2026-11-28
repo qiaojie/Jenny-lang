@@ -1,0 +1,20 @@
+// case: E0345-N420
+// spec: next/01 §3.3（台账 D298）：类型集候选方法形参类型不同（i64 vs i32）且传入具体类型实参 n: i64，调用点报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+}
+
+impl B {
+  pub fn m(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+}
+
+fn g<T: A | B>(a: T, n: i64) -> i64 {
+  return a.m(n)
+}

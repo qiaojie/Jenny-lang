@@ -1,0 +1,23 @@
+// case: E0345-N417
+// spec: next/01 §3.3（台账 D298，H07e 同构）：类型集候选方法 self 模态不同（mut self vs self），即使以 mut 实参调用仍报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+impl A {
+  fn m(mut self) -> i64 {
+    self.x = self.x + 1
+    return self.x
+  }
+}
+
+impl B {
+  fn m(self) -> i64 { return self.x }
+}
+
+fn g<T: A | B>(mut a: T) -> i64 {
+  return a.m()
+}
