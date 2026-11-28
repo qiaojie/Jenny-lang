@@ -1,7 +1,7 @@
 # T-20261128-d301-tree-only-type-position · 决策单 Q1：规范裁定 · 第 0 步核对补充第 6 条（未传 --allow-vnext 时不叠报 E0713）与基线行为及 run_tests.
 
 - **卡点类型：** SPEC_RULING（🟠 决策门）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261128-d301-tree-only-type-position
 - 任务：T-20261128-d301-tree-only-type-position · 第 0 步核对补充第 6 条（未传 --allow-vnext 时不叠报 E0713）与基线行为及 run_tests.
 - 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261128-d301-tree-only-type-position @ 216905c9
+- 分支与最新提交：orch/T-20261128-d301-tree-only-type-position @ 173b8e0a
 
 ## 2. 完整背景与具体现象
 
@@ -34,4 +34,6 @@
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：不按 allowVnext 抑制 E0713
+- 拍板人：human，2026-11-28 23:54:53 +09:00

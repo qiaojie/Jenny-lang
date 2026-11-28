@@ -120,3 +120,12 @@
 - 补撤回变异（新增第 4、5 刀，每刀只动一处，必须变红）：刀 4 撤回 check.ts 构造点的 new handle E0335，刀 5 撤回 gc_typing.ts checkGcNewExpr 非闭包分支的 new gc E0335，各须有用例变红。为此在 compiler/tests/spec_corpus/E0335/ 新增“无标注 new”反例，val x = new handle G {…} 和 val x = new gc G {…} 各一条，函数签名里不写 handle/gc 类型，弥补 E0335-N1/N6/N16/N17/N19 被类型位置检查覆盖后失去的隔离；另对 post_inst 的 new_expr_gc_tree_only 做一刀撤回，确认 E0335-N13/N20 仍会变红，结果写进日志。
 - checkThreadLocalDomainBound 判断“是否内建 ThreadLocal”时，优先用 resolver 写入的 TypeName.declKey（声明身份键）区分内建和用户同名声明，不要只按 idx.structs/onlyEnums/typeAliases 的裸名集合排除（对齐 compiler_architecture_guide.md 的 DeclKey 约定和 lessons.md 第 13 条）；如果现有 declKey 对内建 ThreadLocal 不可用，就沿用裸名排除，并在日志里说明原因；用户自定义 struct ThreadLocal<T> 的对照正例保留。
 - E0713 新增语料的文件头须带 vnext 标记（--allow-vnext 下才放开 ThreadLocal 门禁），并补一条不加 --allow-vnext 时只报 E0109、不叠报 E0713 的对照，确认门禁内不发生级联。
+
+---
+
+## 人工决策记录（Q1：第 0 步核对补充第 6 条（未传 --allow-vnext 时不叠报 E0713）与基线行为及 run_tests.）
+
+- **选择：** A（保持基线口径：不按 allowVnext 抑制 E0713，新增 E0713 语料全部带 vnext 标记（推荐））；动作：resume（→ IMPLEMENTING）
+- **说明：** 不按 allowVnext 抑制 E0713
+- **拍板人与时间：** human，2026-11-28 23:54:53 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261128-d301-tree-only-type-position/decisions/T-20261128-d301-tree-only-type-position_Q1.md`

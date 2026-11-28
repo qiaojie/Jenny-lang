@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 3/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
+| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261128-d301-tree-only-type-position | 规范裁定：第 0 步核对补充第 6 条（未传 --allow-vnext 时不叠报 E0713）与基线行为及 run_tests. | 待拍板 | — | [decisions/T-20261128-d301-tree-only-type-position_Q1.md](decisions/T-20261128-d301-tree-only-type-position_Q1.md) |
+| Q01 | T-20261128-d301-tree-only-type-position | 规范裁定：第 0 步核对补充第 6 条（未传 --allow-vnext 时不叠报 E0713）与基线行为及 run_tests. | 已拍板 | 选 A：不按 allowVnext 抑制 E0713 | [decisions/T-20261128-d301-tree-only-type-position_Q1.md](decisions/T-20261128-d301-tree-only-type-position_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -83,6 +83,12 @@
 - **做了什么**：动手写代码前核对第 0 步核对补充时，发现第 6 条要求“不加 --allow-vnext 时写 ThreadLocal<handle S> 只报 E0109、不叠报 E0713”与现行编译器基线冲突：现在默认模式下无论是 static 还是泛型实例化，都会同时报 E0109 和 E0713，而且现有回归单元测试也专门在默认模式下断言会报出 E0713。按交接单规定，核对补充若与基线行为冲突不得自行改动，先停下请您拍板：选 A 保持现有基线不变（推荐，零破坏），还是选 B 改成默认模式下抑制 E0713 并顺带更新旧单测和影响面预测。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m42s · 测试耗时 0s · Token 41.1k（in 29.4k / out 11.7k / think 9.0k / cache 2.31M） · 2 轮
 - **相关产出**：[docs/log/tasks/T-20261128-d301-tree-only-type-position.md](../../../log/tasks/T-20261128-d301-tree-only-type-position.md) · [docs/handoff/T-20261128-d301-tree-only-type-position.md](../../../handoff/T-20261128-d301-tree-only-type-position.md)
+
+#### 步骤 4：人工决策 Q1（选 A）（2026-11-28 23:54:53 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：不按 allowVnext 抑制 E0713。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261128-d301-tree-only-type-position/decisions/T-20261128-d301-tree-only-type-position_Q1.md](decisions/T-20261128-d301-tree-only-type-position_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -90,7 +96,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d301-tree-only-type-position · D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713
 
-- **结论**：当前等待你拍板（规范裁定：第 0 步核对补充第 6 条（未传 --allow-vnext 时不叠报 E0713）与基线行为及 run_tests.）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 20m36s（Agent 20m36s + 测试 0s）
 - **累计 Token 与费用**：agy 459.7k · claude 528.1k ($0.79)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d301-tree-only-type-position.md) · [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [详细流水](runs/T-20261128-d301-tree-only-type-position.md)
