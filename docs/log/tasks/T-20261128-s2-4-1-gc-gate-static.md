@@ -4,7 +4,7 @@
 - **批次**：`B-20261128-s2-4-1-gc-gate-static`
 - **工作分支**：`orch/T-20261128-s2-4-1-gc-gate-static`（起点基线 `origin/develop` = `d2975cdd`）
 - **交接单**：[docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
-- **当前状态**：第 0 步设计卡完成，因 `E0335` 在 `gc` 宿主上的检查粒度碰撞既有未决台账 `D301`，按交接单「需要停下来问」第 4 条挂起等待用户裁定（`NEED_HUMAN / SPEC_RULING`）；未修改任何编译器源码、规范、内建或语料。
+- **当前状态**：第 0 步设计卡完成（已记录用户对 `D301` / `E0335` 的裁定 A），待独立验收线核对（`STEP0_REVIEW`）；未修改任何编译器源码、规范、内建或语料。
 
 ---
 
@@ -28,7 +28,7 @@
    - **Q10**（`new gc fn[...]` 捕获）：沿用 `new heap fn[...]` 的显式捕获禁令（裸变量报 `E0205`）；`own` 捕获对 `TreeOnly` 报 `E0335`（含泛型实例化后 `post_inst.ts` 检查）。
    - **Q11**（`new gc own p` / `new handle own p`）：`p: heap T` 时因 `heap T` 非 `Boxable` 报 `E0515` 并提示改写 `own *p`。
    - **`E0213`**（`Drop` 钩子排斥 `MayContainStrongGc` / `TreeOnly`）：在 `decl_rules.ts`（具体类型定义处）与 `post_inst.ts`（`POST_INST_DECL_RULES` 泛型单态化后）检查，命中报 `E0213_DROP_CONTAINS_GC_OR_TREE_ONLY`。
-   - **`E0335`**（`TreeOnly` 禁入 `gc` 宿主）：构造位 `new gc`、`gc dyn` 擦除、`new gc fn[own ...]` 捕获（具体 + 泛型 `POST_INST_EXPR_RULES`）报 `E0335`；类型位是否随 `D301` 同步拦截待用户在「## 待用户裁定项」拍板。
+   - **`E0335`**（`TreeOnly` 禁入 `gc` 宿主，按用户裁定 A 与 `handle` 严格对齐）：构造位 `new gc`、`gc dyn` 擦除、`new gc fn[own ...]` 捕获（具体直写 + 泛型 `POST_INST_EXPR_RULES`）以及泛型实例化类型位（`POST_INST_TYPE_RULES` 新增 `gc_tree_only`）报 `E0335`；具体非泛型类型标注位（如 `struct S { c: gc Cache }`）暂不拦截，统一留待 `D301` 与 `handle` 一并收口。
 4. **§2.7 运行时 Fail-Closed 防线（临时措施，随 `S2.4-3` 退役）**：
    - `compiler/src/backend/js/gen.ts` 与 `compiler/runtime/jrt.ts` 在 `S2.4-3` 前若收到真正进入运行时的 `gc` 构造/值/签名，显式抛 `Unsupported`（`"gc 托管堆运行时未实现，随 S2.4-3 落地"`），跳过编译期常量 `TypeQueryExpr`（`sizeof<gc fn(...)>()` 等）。实施阶段通过 `node tools/ledger_seq.ts alloc T 1 --task T-20261128-s2-4-1-gc-gate-static` 取号并在 `docs/ledger/compiler.md` 登记 `TEMP(Txx)`。
 5. **规范、生成物、形式化差距表与测试同步**：
@@ -42,7 +42,7 @@
 - **不做 `S2.4-3`**：不实现 `jrt` 托管堆运行时（RC 分配/释放/弱表/循环检测、`GC_CYCLE_LEAK_DETECTED`、`gen.ts` `gc` 代码生成）。
 - **不做 `S2.5`**：不实现泛型体内类型形参边界未实例化时的 `KA`/`KB`（例如 `fn f<T>(g: gc T)` 内借用字段）全覆盖，但在本设计卡与任务日志中显式划清边界。
 - **不改 `shared` / `raw` / `@tls` / `NewHeadRecovery` 门禁**：仍由 `E0109` 拦截。
-- **不顺手改 `handle` 的既有 `D301` 行为**：除非用户在「## 待用户裁定项」显式要求扩大范围，否则不触碰 `handle` 类型位既有 `E0335` 语义及 `E0106-N63`、`E0227-N35..N37`。
+- **不顺手改 `handle` 的既有 `D301` 行为**：按用户裁定 A，`gc` 与 `handle` 严格对齐，不触碰 `handle` 类型位既有 `E0335` 语义及 `E0106-N63`、`E0227-N35..N37`，统一留待 `D301` 收口。
 
 ### 0.3 连带修复项（满足 `implementation_sop.md §4.3` 四项门槛）
 
@@ -77,10 +77,10 @@
 
 1. **`POST_INST_DECL_RULES` 新增 1 行**：
    - `drop_hook_gc_or_tree_only`：对实例化后的具体类型检查若该类型定义了 `fn drop(mut self)`（或带泛型实参的 `impl<T> Drop` / `fn drop` 方法），则调用 `predicates.ts` 的 `mayContainStrongGc` 与 `treeOnly`；任一为 `"yes"` 时报 `E0213_DROP_CONTAINS_GC_OR_TREE_ONLY`。
-2. **`POST_INST_TYPE_RULES` 新增 2～3 行**：
+2. **`POST_INST_TYPE_RULES` 新增 3 行**：
    - `gc_weak_nullable_redundant`：实例化后若 `NullableType` 剥离单层后命中 `gc(weak)`（如 `type Maybe<T> = T?` 实例化 `Maybe<gc(weak) Node>`），报 `E0353_REDUNDANT_NULLABLE_ON_GC_WEAK`。
    - `gc_weak_erased_forbidden`：实例化后若 `gc(weak)` 内层落入 `dyn Trait` / `fn(...)`，报 `E0304`。
-   - `gc_tree_only`（**视「## 待用户裁定项」选项 A/B/C 决定是否添加**）：若选 A 或 B，参照既有 `handle_tree_only`（`post_inst.ts:219`）对实例化后 `gc T` 检查 `treeOnly(T) === "yes"` 报 `E0335`；若选 C 则不加此行，只走下述 `POST_INST_EXPR_RULES`。
+   - `gc_tree_only`（**用户裁定 A 已拍板**）：参照既有 `handle_tree_only`（`post_inst.ts:219`）对实例化后 `gc T` 检查 `treeOnly(T) === "yes"` 报 `E0335`（具体非泛型类型标注位与 `handle` 保持同口径暂不拦截，留待 `D301` 统一收口）。
 3. **`POST_INST_EXPR_RULES` 新增 2 行**：
    - `new_expr_gc_tree_only`：参照 `new_expr_handle_tree_only`（`post_inst.ts:275`），泛型函数内 `new gc ...`（含 `gc dyn` 擦除）实例化后载荷为 `TreeOnly` 报 `E0335`。
    - `new_gc_fn_capture_tree_only`：泛型函数内 `new gc fn[own x](...)` 实例化后 `x` 类型为 `TreeOnly` 报 `E0335`。
@@ -183,7 +183,7 @@
 | **Q10** `new gc fn` 捕获 | 裸捕获 `[c]`、`[copy c]`、`[own r]` | 裸捕获 `new gc fn[c]` 报 `E0205`；`[copy g]` 通过；`[own tree_only]` 报 `E0335` | `fn mk<T>(own x: T) -> gc fn() { return new gc fn[own x]() {} }` 实例化 `TreeOnly` 报 `E0335` | 嵌套闭包捕获 `gc` 与 `gc(weak)` | `.jni` 返回 `gc fn(...)` | `new gc fn[copy c]() { c.count += 1 }`（Q1+Q10 组合）通过 |
 | **Q11** `new gc/handle own p` | `p: heap T` 直接传 `new gc own p` / `new handle own p` | `new gc own p` 与 `new handle own p` 均报 `E0515`（提示 `own *p`）；`own *p` 通过 | `fn wrap<T: Boxable>(own x: T) -> gc T` 实例化 `heap A` 报 `E0515` | `p: heap? A` 收窄后仍为 `heap A`，报 `E0515` | 跨文件返回 `heap A` 后构造 `new gc own p` | `new gc own *p` 正常转移内层 `T` 入 `gc` 堆 |
 | **`E0213`** `Drop` 钩子 | `fn drop(mut self)` 宿主含强 `gc` 或 `TreeOnly` | 含 `gc T` / `gc? T` / `Vec<gc T>` / `gc fn` / `gc dyn` / `TreeOnly` 字段且定义 `drop` 报 `E0213`；仅含 `gc(weak) T` 通过 | `struct Holder<T> { x: T }` 有 `drop`，实例化 `Holder<gc S>` 报 `E0213`，`Holder<i64>` / `Holder<gc(weak) S>` 通过 | 间接嵌套 `struct A { b: B }`, `struct B { g: gc S }` 且 `A` 有 `drop` 报 `E0213` | 跨文件结构体含 `gc` 字段的 `drop` | `enum E { G(gc S), N }` 定义 `drop` 报 `E0213` |
-| **`E0335`** `TreeOnly` 禁入 `gc` | `new gc`、`gc dyn`、`new gc fn[own]`（以及类型位视 `D301` 裁定） | `new gc Cache {}`、`new gc fn[own c]`、`gc dyn` 擦除 `Cache` 报 `E0335` | `fn box_it<T: Boxable>(own x: T) -> gc T { return new gc own x }` 实例化 `Cache` 报 `E0335` | `struct Wrap { c: Cache }` 传递 `TreeOnly`，`new gc Wrap` 报 `E0335` | 跨文件 `pub struct Cache`（含 `handle(own)`/`@tree_only`） | `gc(weak)` 本身非 `TreeOnly`，但 `Cache` 内含 `handle(own)` 为 `TreeOnly` 仍拒 |
+| **`E0335`** `TreeOnly` 禁入 `gc` | `new gc`、`gc dyn`、`new gc fn[own]` 及泛型实例化类型位 `gc_tree_only`（裁定 A 与 `handle` 对齐） | `new gc Cache {}`、`new gc fn[own c]`、`gc dyn` 擦除 `Cache` 报 `E0335`（具体非泛型类型标注位暂与 `handle` 对齐留待 `D301`） | `fn box_it<T: Boxable>(own x: T) -> gc T`、`struct W<T> { g: gc T }` 实例化 `Cache` 均报 `E0335` | `struct Wrap { c: Cache }` 传递 `TreeOnly`，`new gc Wrap` 报 `E0335` | 跨文件 `pub struct Cache`（含 `handle(own)`/`@tree_only`） | `gc(weak)` 本身非 `TreeOnly`，但 `Cache` 内含 `handle(own)` 为 `TreeOnly` 仍拒 |
 
 ### 3.2 起点基线实测数字（HEAD `d2975cdd`，未改任何代码）
 
@@ -222,6 +222,7 @@
   - `TypeRef(gc(weak))` 外层套 `?`（直写、类型别名展开、泛型实参实例化）一律 `E0353`；
   - `TypeRef(gc(weak))` 内层为 `TypeDyn` / `TypeFn`（直写与实例化）一律 `E0304`；
   - `TypeRef(gc)` 嵌套 `gc`/`heap`/`handle` 等非 `Boxable` 内层走既有 `E0304`/`E0515` 路径不放水；
+  - 泛型实例化后的 `TypeRef(gc)` 载荷为 `TreeOnly` 在 `POST_INST_TYPE_RULES`（`gc_tree_only`）报 `E0335`（按用户裁定 A 与 `handle_tree_only` 严格对齐；具体非泛型类型标注位留待 `D301` 与 `handle` 一并收口）；
   - 绝不允许出现未落类的 `unknown` 静默放行（`skip_audit` 移除 `gc` 后受 `ty_coverage` 硬断言守护）。
 - **FC-2（`NewExpr` 分配与擦除消费点）**：
   - `new gc T { ... }` / `new gc own expr` 载荷含 `TreeOnly` 报 `E0335`（直写 + 泛型 `POST_INST_EXPR_RULES`）；
@@ -371,16 +372,7 @@
 
 ## 待用户裁定项
 
-### 裁定 1：`E0335` 在 `gc` 宿主上的检查粒度碰撞既有未决台账 `D301`（交接单「需要停下来问」第 4 条明令不得自行择一）
-
-- **冲突与证据**：
-  1. 规范文本存在两处不同口径：`docs/design/specs/next/05_handle_and_runtime_borrow.md §5.3`（L447-450）列出 `TreeOnly` 禁止落入「句柄载荷（`new handle T` 的 `T`）；`gc` 对象类型（`new gc T` 的 `T`）」（括号强调构造位）；而 `docs/design/specs/next/01_traits_and_generics.md §4.1`（L531）写「定义处只检查写出的具体类型，涉及形参的部分推迟到实例化后检查」。
-  2. 编译器现行 `handle` 实现（已登记未决台账 `docs/ledger/compiler.md` `D301` L1296）处于中间态：具体非泛型类型标注（`struct H2 { h: handle(own) Cache }`、`fn f(x: handle Cache)`）**不报** `E0335`（既有语料 `E0106-N63`、`E0227-N35..N37` 依赖此行为），仅在构造位 `new handle`（`decl_check/check.ts:1536`）以及泛型实例化后的类型位/表达式位（`post_inst.ts:219` `handle_tree_only`、`:275` `new_expr_handle_tree_only`）报 `E0335`。
-  3. 交接单「需要停下来问」第 4 条明确要求：`E0335` 落地范围若与既有台账 `D301` 冲突，不得自行择一，须交用户裁定。
-- **可选方案**：
-  - **选项 A（推荐）——`gc` 与现行 `handle` 严格对齐，统一留待 `D301` 专项收口**：在 `new gc`、`gc dyn` 擦除、`new gc fn[own]` 捕获（具体直写 + 泛型 `POST_INST_EXPR_RULES`）以及泛型实例化类型位（`POST_INST_TYPE_RULES` 新增 `gc_tree_only`）报 `E0335`；具体非泛型类型标注位（如 `struct S { c: gc Cache }`）暂不拦截，与 `handle` 保持同口径，留待 `D301` 一起收口。
-  - **选项 B——`gc` 全类型位 + 构造位一律拦截 `E0335`**：除构造/擦除/捕获位外，在 `walkTypes` 具体类型位与 `post_inst` 泛型类型位均拒绝 `gc Cache`（`handle` 暂维持 `D301` 现状，后续补齐）。
-  - **选项 C——`gc` 仅拦截构造/擦除/捕获位**：仅在 `new gc`、`gc dyn` 擦除、`new gc fn[own]`（直写 + 泛型 `POST_INST_EXPR_RULES`）报 `E0335`，不往 `POST_INST_TYPE_RULES` 加 `gc_tree_only`（与 `next/05 §5.3` 括号字面严格对齐）。
+无（原 `E0335` / `D301` 裁定已由用户拍板选 A，见下方「需留意事项（告知）」与 §0.1 / §1.2 / FC-1）。
 
 ---
 
@@ -395,6 +387,7 @@
 
 ## 需留意事项（告知）
 
+- **业务裁定补记（用户决策 Q1 / `D301` 选 A）**：`E0335` 在 `gc` 宿主上的检查粒度按用户拍板与现行 `handle` 严格对齐——在 `new gc`、`gc dyn` 擦除、`new gc fn[own]` 捕获（具体直写 + 泛型 `POST_INST_EXPR_RULES`）以及泛型实例化类型位（`POST_INST_TYPE_RULES` `gc_tree_only`）报 `E0335`；具体非泛型类型标注位暂不拦，统一留待 `D301` 与 `handle` 一并收口。
 - **连带根治同源小漏洞（SOP §4.3）**：扫描发现基线 `new handle own p`（`p: heap T`）静默通过（实测 `OK(0)`），与本单 Q11 `new gc own p` 同源且同入口（`check.ts:1556`），计划在 `IMPLEMENTING` 一并修复为报 `E0515` 并提示 `own *p`。
 - **形式化差距表 `compiler_lags` 预计净减 4 条**：除交接单点名的 2 条 `S2.4` 条目（`E0353`）外，Q5 还会一并消除 2 条 `D126` 条目（`mat.gcWeak.dyn`、`mat.gcWeak.fn`）。
 - **既有占位语料同步迁移以防覆盖萎缩**：`E0207-N65.jn` 与 `E0109-N1/N4/N5/N6/N15/P3` 将 `gc` 迁为 `shared`；`gen.ts` §2.7 运行时 fail-closed 守卫显式豁免编译期 `TypeQueryExpr`（保护 `builtins/run_tests.ts:674` 的 `sizeof<gc fn(...)>()`）。
