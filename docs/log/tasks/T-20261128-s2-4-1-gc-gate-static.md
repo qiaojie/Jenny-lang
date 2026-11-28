@@ -444,10 +444,12 @@
 1. **四个 `*-check` + `typecheck`**：`grammar-check`、`diag-check`、`attr-check`、`builtin-check`、`tsc -p .` 全部 0 错误 / 零漂移。
 2. **`formal_diff`（`E42`）**：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)`（删除 `S2.4` 2 条 + `D126` 2 条共 4 条 `compiler_lags`，未改动任何向量文件）。
 3. **批次模糊测试（种子 `420293000`，`n=3000`）**：`语料种子 2376；变异体 2081（跳过 919）；参考执行累计 188285 步；R5b 不可达语句变多 0；接受 321（干净 228，未验证 93），健全性缺陷 0（内存）/ 0（类型）`。已登记于 `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/fuzz_seeds.json`（未碰全局 `docs/tests/fuzz_seeds.json`）。
-4. **`impact_scan`（对比 `origin/develop`）**：
-   - **默认模式**：可比 `6095` 个文件 → `相同 6059；新增拒绝 0；新增接受 11；其他诊断变化 25`，全部命中第 0 步预测，**预测外影响 0**。
-   - **`--allow-vnext` 模式**：可比 `6095` 个文件 → `相同 6079；新增拒绝 7；新增接受 3；其他诊断变化 6`，全部命中第 0 步预测（`a1_*` Q11 `E0515` / `E0345`、`H07` `E0353`/`E0304`、`H08`/`gc_bogus` `D297` `E0339`、`ex2`/`02_gc_policy_cycles`/`07_gc_traits_and_eq` Q1+Q4 放行），**预测外影响 0**。
-5. **`patch_census.py compiler`**：起点 `S=54 / F=22 / T=7 / R=283 / W=113 / K=38 / G=9` → 终态 `S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`（`S/F/T/W/G` 零增；`R` 净减 1；`K` 增 1 为 `ownership_checker.ts` `gcViewReported` 去重集合）。
+4. **`impact_scan` & `preflight.ts`（对比 `origin/develop`，`09c97dc6`）**：
+   - `preflight.ts` 检查 1～5、7、8 全部 `PASS`（四大真值源零漂移、三件套闭环、工作区洁净、临时措施 `T15` 登记、提交标记格式、台账只追加、`patch_census` 自动实跑）；
+   - **第 6 项 `impact_scan` 预测比对返回 `EXIT2`（2 处分类错位，均非新增拒绝）**：
+     - **默认模式**：可比 `6095` 个文件 → `相同 6059；新增拒绝 0；新增接受 11；其他诊断变化 25`。其中 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn`（基准 12 错 → 当前 1 错 `E0211_IMPLICIT_MOVE_FORBIDDEN@12:26`）与 `03_a16_dom_node.jn`（基准 10 错 → 当前 1 错 `E0211_IMPLICIT_MOVE_FORBIDDEN@12:26`）在第 0 步 `impact-predict` 中被误放进 `expected_new_accept`（实际应属 `expected_other_change`）。根因核实：两文件均为 `S2.4-0` 仅解析探针，第 12 行写 `parent.children.push(child)`（`child: gc DomNode` 为只读形参且属 `SharedValue ⊆ NeedsDrop`，而 `Vec<T>.push(mut self, own value: T)` 要求 `own` 或 `child.clone()`，与 `core/02 §2.1` 及 `next/03 §5.4` `root.children.push(own child)` 完全一致）。按流程不擅改第 0 步 `impact-predict`，以 `NEED_HUMAN (UNEXPECTED_IMPACT)` 呈报用户裁定。
+   - **`--allow-vnext` 模式**：可比 `6095` 个文件 → `相同 6079；新增拒绝 7；新增接受 3；其他诊断变化 6`（上述 2 个文件在 `--allow-vnext` 下同样因第 12 行 `E0211` 归入变化集）。
+5. **`patch_census.py compiler`**：起点 `S=54 / F=22 / T=7 / R=283 / W=113 / K=38 / G=9` → 终态 `S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`（`S/F/T/W/G` 零增；`R` 净减 1 来自 `verify/decl_check/unprovable.ts`；`K` 增 1 来自 `backend/js/gen.ts` `TEMP(T15)` 守卫；`ownership_checker.ts` 各项 `+0`）。
 6. **`skip_gate --census` & 关键文件行数**：`2752` 单元（`724` 接受），`reported 136 (6 acc)`、`gated 31 (0 acc)`、`external 130 (79 acc)`、`capability 125 (0 acc)`；行数 `ownership_checker.ts` `4652 → 4753 (+101)`、`gen.ts` `5026 → 5042 (+16)`、`decl_check/check.ts` `2601 → 2634 (+33)`、`borrow_cfg/build.ts` `1668 → 1684 (+16)`，新增 `verify/gc/` 4 文件共 `843` 行。
 7. **`docs_audit`**：核心文档失效链接 `0` 个（167 个文件）。
 8. **全量回归 `regress.ts` + `--catalog`**：实测 `42 / 42` 项全部通过（总耗时 168.4s；`E16` `2668` 条 `run 2646/2646`、`E14` `run 43/43`、`E20` `108 passed`、`E23` 接受且干净 `501` / 缺陷 `0/0`、`E24` 种子 1 接受 `113` / 缺陷 `0/0`、`E36` 冲突 `0`、`E37` `15/15`、`E38` `3/3`、`E40` 绕过 `0`、`E42` `120/120, 198/198 (compiler_lags=16, formal_lags=10)`）；`--catalog` 出处 `309` 个 ID、清单 `309` 个 ID 一致。
