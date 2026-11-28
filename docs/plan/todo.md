@@ -19,6 +19,9 @@
   - [x] `A2` `tools/formal_check.ts`（含 TLC 双后端自动探测）接入 `preflight` / `orchestrator` 与治理文档收口：[交接单](../handoff/T-20261127-formal-a2-pipeline-gates.md)，**手动单**（改编排器与钩子，依赖 `A1` 合入）
   - [x] `B1` `S2.4`/`S2.5` 形式化先行——`GcRcGuard.tla` 协议穷举、5 刀撤回变异杀伤与轨迹导出：[交接单](../handoff/T-20261127-formal-b1-gc-rc-guard.md)，批次 [`B-20261127-formal-b1-gc-rc-guard`](../orchestrator/batches/B-20261127-formal-b1-gc-rc-guard/plan.md)，**与 `A1`/`A2` 零文件重叠，现在可并行开跑**（远端用 `tlc-static` 免 JVM 二进制，本机直接用 `java` + `tla2tools.jar`）
 - [ ] `S2.4` GC 统一 RC、弱引用与 `gc_policy`（随 P-04 `v4` 第 1 步）（同批修 `D297`：`gc` 接收者方法零检查；落地 `G-44`：`gc T.weak()` 的 `T: Boxable` 约束；落地 `G-43`（2026-11-28 用户拍板方案 A：删 `next/03 §8.6`“擦除为栈 `dyn`”，经 `gc` 路径含字段位置均报 `E0215`））
+  - [ ] `S2.4-1` 放开 `gc` 族门禁、定型与静态规则（Q1～Q6、Q10、Q11，`E0208` / `E0213` / `E0215` / `E0335` / `E0353`，`D297`、`G-43` 回填、`G-44`）：[交接单](../handoff/T-20261128-s2-4-1-gc-gate-static.md)，批次 [`B-20261128-s2-4-1-gc-gate-static`](../orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/plan.md)（2026-11-28 起草，用户确认拆三单）
+  - [ ] `S2.4-2` `gc_policy`：`[build]` / `--gc-policy`、`E0514`、`E0520`、$G_S$ SCC 与 `W0308`；P-04 第 1 步收尾（依赖 `S2.4-1`，交接单待 `S2.4-1` 第 0 步通过后起草）
+  - [ ] `S2.4-3` `jrt` 托管堆运行时（`gc_rt.ts`、统一 `rc`、`REFCOUNT_OVERFLOW`、弱侧表、`gc fn` / `gc dyn`）、§8.4 复制型元素 `for` 脱糖、10 条 `S2.4` 形式化轨迹回放、35 号 `A16-P1` / `A16-N1`（依赖 `S2.4-1`，与 `S2.4-2` 并行；交接单同上）
 - [ ] `S2.5` GC 隐式守卫 `KA` / `KB`
 - [ ] `S2.6` 共用降级层 `backend/lower/` 与四项独立审计（需结构设计卡，带导入方向守卫）
 - [ ] `S2.7` 后备追踪、同步域结束与 `rc_only`
