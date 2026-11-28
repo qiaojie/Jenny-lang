@@ -1,0 +1,5 @@
+[package]
+name = "case"
+
+[dependencies]
+pkga = { path = "../pkg_ab" }

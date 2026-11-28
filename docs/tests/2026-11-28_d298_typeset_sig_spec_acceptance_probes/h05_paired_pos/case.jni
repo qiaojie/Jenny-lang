@@ -1,0 +1,18 @@
+```jenny_decl
+module case
+
+pub struct A {
+  pub x: i64
+}
+pub struct B {
+  pub x: i64
+}
+impl A {
+  pub fn m(self, o: A) -> i64
+}
+impl B {
+  pub fn m(self, o: B) -> i64
+}
+pub fn g<T: A | B>(a: T, b: T) -> i64
+pub fn good() -> i64
+```

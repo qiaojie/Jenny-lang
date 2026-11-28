@@ -1,0 +1,11 @@
+// H01e 维度 1 正例：内建候选 i32 / i64 的 wrapping_add(self, rhs: Self)，还原为 T 后一致 → 零诊断；good 断言
+fn wadd<T: i32 | i64>(a: T, b: T) -> T {
+  return a.wrapping_add(b)
+}
+fn good() -> i64 {
+  val x: i32 = wadd<i32>(2147483647, 1)
+  val y: i64 = wadd<i64>(2147483647, 1)
+  assert(x == -2147483648)
+  assert(y == 2147483648)
+  return 1
+}

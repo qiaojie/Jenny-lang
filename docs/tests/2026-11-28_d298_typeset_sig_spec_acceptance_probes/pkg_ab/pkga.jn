@@ -1,0 +1,15 @@
+module pkga
+// 共享依赖包：A / B 的 m 签名一致（i64），n 的形参类型不一致（i64 vs i32），f 的 self 模态不一致
+pub struct A { pub x: i64 }
+pub struct B { pub x: i64 }
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+  pub fn n(self, o: i64) -> i64 { return self.x + o }
+  pub fn f(mut self) -> i64 { self.x = self.x + 1
+    return self.x }
+}
+impl B {
+  pub fn m(self, o: i64) -> i64 { return self.x * o }
+  pub fn n(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+  pub fn f(self) -> i64 { return self.x }
+}

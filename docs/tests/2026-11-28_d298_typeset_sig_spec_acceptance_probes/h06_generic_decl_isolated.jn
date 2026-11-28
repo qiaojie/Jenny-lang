@@ -1,0 +1,7 @@
+// H06 撤回变异 M5 的隔离格：候选仅泛型形参声明不同（A.m<const N: i64> vs B.m<U>），无形参、返回与错误通道相同 → 现行报 E0345「泛型形参声明不一致」；
+// 撤回 call_sig.ts 泛型形参声明比较后零诊断放行（E0345-N422 撤回后仍绿，因被第 1 个形参类型比较兜住）
+struct A { x: i64 }
+struct B { x: i64 }
+impl A { pub fn m<const N: i64>(self) -> i64 { return self.x + N } }
+impl B { pub fn m<U>(self) -> i64 { return self.x } }
+fn g<T: A | B>(a: T) -> i64 { return a.m<3>() }

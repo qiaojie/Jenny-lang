@@ -1,0 +1,28 @@
+// H04b 维度 4 改名版：顶层自由函数改名 `fm` / `fn2`，局部绑定改名 `k` / `k2`；
+// 与 h04a（同名版）成对：sh_ok 零诊断、sh_bad 只报 1 条 E0345，结论须一致
+// （局部绑定或泛型形参遮蔽外层名在 Jenny 中属 E0316 禁止写法，不作为本维度构造）
+struct P { x: i64 }
+struct Q { x: i64 }
+impl P {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+  pub fn n(self, o: i64) -> i64 { return o }
+}
+impl Q {
+  pub fn m(self, o: i64) -> i64 { return self.x * o }
+  pub fn n(self, o: i32) -> i64 { return o.as<i64>() }
+}
+fn fm(o: i32) -> i64 { return o.as<i64>() }
+fn fn2(o: i64) -> i64 { return o }
+fn sh_ok<T: P | Q>(a: T) -> i64 {
+  val k: i64 = 2
+  return a.m(k)
+}
+fn sh_bad<T: P | Q>(a: T) -> i64 {
+  val k2: i64 = 2
+  return a.n(1) + k2
+}
+fn good() -> i64 {
+  assert(sh_ok(P { x: 5 }) == 7)
+  assert(sh_ok(Q { x: 5 }) == 10)
+  return fm(1) + fn2(1)
+}

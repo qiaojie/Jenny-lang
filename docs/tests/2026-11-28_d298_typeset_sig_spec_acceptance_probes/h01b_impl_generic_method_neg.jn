@@ -1,0 +1,13 @@
+// H01b 维度 1/5：类型集约束挂在 impl 方法自身的泛型形参上（多入口：impl 方法体）→ E0345
+struct A { x: i64 }
+struct B { x: i64 }
+struct C { k: i64 }
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x + o }
+}
+impl B {
+  pub fn m(self, o: i32) -> i64 { return self.x + o.as<i64>() }
+}
+impl C {
+  pub fn run<T: A | B>(self, a: T) -> i64 { return a.m(1) + self.k }
+}

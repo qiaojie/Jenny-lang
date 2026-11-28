@@ -1,0 +1,15 @@
+// H04c 维度 4 同名异源：本地 struct A 与 pkga.A 同名，候选 `<T: A | pkga.A>`；本地 A.n 形参 i32、pkga.A.n 形参 i64 → E0345；
+// m 两边均 (self, o: i64) -> i64 → good 零诊断且可区分
+module case
+import pkga
+struct A { x: i64 }
+impl A {
+  pub fn m(self, o: i64) -> i64 { return self.x - o }
+  pub fn n(self, o: i32) -> i64 { return self.x }
+}
+fn ok<T: A | pkga.A>(a: T) -> i64 {
+  return a.m(1)
+}
+fn bad<T: A | pkga.A>(a: T) -> i64 {
+  return a.n(1)
+}

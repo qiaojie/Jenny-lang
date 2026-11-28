@@ -1,0 +1,10 @@
+// H02b 维度 2 反例：成员导入 + 本地别名组成候选，n 形参 i64 / i32 字面量实参 → E0345；f 的 self 模态不同 → E0345
+module case
+import pkga.{A, B}
+type AA = A
+fn g<T: AA | B>(a: T) -> i64 {
+  return a.n(1)
+}
+fn h<T: AA | B>(mut a: T) -> i64 {
+  return a.f()
+}

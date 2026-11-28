@@ -1,0 +1,11 @@
+// H03 维度 3 正例：模块限定候选 `<T: pkga.A | pkga.B>`，签名一致 → 零诊断；good 断言
+module case
+import pkga
+fn g<T: pkga.A | pkga.B>(a: T) -> i64 {
+  return a.m(5)
+}
+pub fn good() -> i64 {
+  assert(g(pkga.A { x: 2 }) == 7)
+  assert(g(pkga.B { x: 2 }) == 10)
+  return 1
+}
