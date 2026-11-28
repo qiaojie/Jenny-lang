@@ -37,3 +37,6 @@
 - **没做 / 遗留：** 历史 `v2.0` 基准（`B11`～`B25`）与 `llm_eval_harness.py` 迁移留待下一支线单；顺带发现的 4 条编译器/`jrt` 既有缺陷已列于自检报告 §6 供用户定是否登记台账。
 - **下一步：** 请用户审阅 `ai-skill-v1` 分支（或交独立验收线复核后合入 `develop`）。
 - **任务日志：** [`docs/log/tasks/T-20261128-ai-coding-skill-v1.md`](../log/tasks/T-20261128-ai-coding-skill-v1.md)
+
+### 补充更新（2026-11-28）
+- 按用户追加要求，同步将 [`docs/design/memory/memory_domains_best_practices.md`](../design/memory/memory_domains_best_practices.md) 全卷对齐现行语法规范（`P-35` 无品牌 Arena、`P-28` 显式 `*`、`match ->`、`drop` 语句、C15 判空细则与规范形 `shared T`），全量同步场景示例经 `jenny.ts run` 实测通过。

@@ -28,7 +28,7 @@
 
 | 编号 | 先行发现 | 规范依据与编译器实测现象 |
 | :---: | :--- | :--- |
-| **P1** | 内部选型手册存在旧语法残留 | [`memory_domains_best_practices.md`](../design/memory/memory_domains_best_practices.md) 中仍残留 `match` 臂 `=>`、隐式脱壳传参与已随 `P-35` 废除的 `BumpArena<'a>` 品牌记号；若直接喂给大模型会稳定诱发 `E0105`/`E0216`。 |
+| **P1** | 内部选型手册存在旧语法残留（已随本单补充对齐） | [`memory_domains_best_practices.md`](../design/memory/memory_domains_best_practices.md) 原文残留了 `match` 臂 `=>`、隐式脱壳传参、`guard val ...` 非法语法、裸块 `{ ... }` 建议及已随 `P-35` 废除的 `BumpArena<'a>` 品牌记号；已全卷对齐现行规范且全部同步示例经 `jenny.ts run` 实测通过。 |
 | **P2** | Jenny 无独立裸块语句 `{ ... }` | 依 `next/00` 附录 A `Stmt` 产生式，函数体内写 Rust 风格的裸作用域块 `{ var g = h.get_mut()?; ... }` 报 `E0105_JN_PARSE_ERROR`；提前归还 `borrow` 守卫须使用 **`drop g`** 语句或内联位置调用 `h.get_mut()?.field = v`。 |
 | **P3** | `match` 臂右侧是 `Expr \| Block` | `Pat -> return v` 或 `Pat -> raise Err.Bad` 因 `return`/`raise`/`=` 属 `Stmt` 而非 `Expr` 触发 `E0105`；必须写为值表达式 `return match x { Pat -> v }` 或加花括号 `Pat -> { return v }`。 |
 

@@ -13,10 +13,13 @@
    - 第 1 轮（`v1.0`，8 题：`A1`–`A3` 剥离 `jenny_test` 盲写 + `B1`–`B5` 从零写 `.jni+.jn`）：静态 `Pass@1 = 6/8`（`75.0%`），`Heal@2 = 8/8`（`100%`），A 组隐藏 `jenny_test` 盲测 `3/3` 全过；定位并修复构造表达式尾逗号 `E0105`、`pub fn (mut self)` 直改字段必写 `ensures` `E0108`、`var buf = new stack` 原位可写规则、C15 弱柄 `!= null` 语义等摩擦点；
    - 第 2 轮（升级后，4 道全新高难留出题 `R1`–`R4`）：首稿静态检查 `Pass@1 = 4/4`（`100.0%` 零错误、零警告）。
 3. 落盘实测报告：[`docs/tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md`](../../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)，并清理全部系统临时沙箱目录。
+4. 按用户要求将内部手册 [`docs/design/memory/memory_domains_best_practices.md`](../../design/memory/memory_domains_best_practices.md) 全卷对齐现行语法规范（移除 `BumpArena<'a>` 品牌、`match =>`、隐式脱壳、`guard val`、裸块 `{ ... }` 与非规范 `shared(readonly)`，全部同步场景示例经 `jenny.ts run` 实测 `1/1 pass`）。
 
 ## 提交
 - `4a5b4f96`：`[agy-code] docs(plan): AI编码Skill与干净沙箱盲测计划——确立一核两态指引与两轮12题盲测方案`
 - `b40a494d`：`[agy-code] refactor(bench): 建立jenny-coding Skill与现行语法卡——首轮8题Pass@1 6/8提升至次轮留出4题4/4零诊断`
+
+- `1545418e`：`[agy-code] docs(spec): 对齐内存域最佳实践指南与现行语法规范——移除Arena品牌与旧语法并实测全量同步示例`
 
 ## 验证
 - 文档完整示例自检：`node compiler/src/jenny.ts run doc_probe.jn --fn run_all` → `1/1 pass`（退出码 `0`）；
@@ -35,7 +38,6 @@
 2. `arena str` 经 `.get()?` 或 `@safe` `*lbl` 借出的 `str` 与字符串字面量做 `==` 比较时，静态 `check` 零错，但 `jrt` 报 `illtyped: jrt：跨族比较 guard == str`（B2a 收紧 `eq` 后未解开 `ArenaStr` 的 `KR` 守卫）；
 3. `var sub: Vec<arena DocNode> = Vec.new()` 静态 `check` 零诊断，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典`；
 4. `jenny_test` 单行断言 `=> err(ArenaError.Invalid)` 作用于返回 `! (SexprError | ArenaError)` 错误联合的函数时报 `蓝图断言不成立`（同调用在 `test` 块内 `assert(... is err(ArenaError.Invalid))` 正常通过）。
-另：`docs/design/memory/memory_domains_best_practices.md` 中仍残留旧版 `match =>` 与已随 `P-35` 废除的 `BumpArena<'a>` 品牌记号，后续可在文档清理单中同步更新。
 
 ## 流程摩擦
 无
