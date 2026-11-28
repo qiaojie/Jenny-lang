@@ -487,27 +487,38 @@ export async function computeAcceptanceFacts(
   return facts;
 }
 
-/** 事实里的硬失败：rework 条目（可自动退回）与健全性缺陷数（>0 红色熔断） */
-export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; soundness: number } {
+/** 事实里的异常项：reworkItems（全部非健全性异常，交给验收线判断）、hardBlockers（绝对不可带病 PASS 的硬红线）与健全性缺陷数 */
+export function factsVerdict(f: AcceptanceFacts): { reworkItems: string[]; hardBlockers: string[]; soundness: number } {
   const items: string[] = [];
-  if (f.regressFull.code !== 0) items.push("导出副本 regress --full --with-cli 未全绿（" + f.regressFull.summary + "）");
+  const hardBlockers: string[] = [];
+  if (f.regressFull.code !== 0) {
+    const msg = "导出副本 regress --full --with-cli 未全绿（" + f.regressFull.summary + "）";
+    items.push(msg);
+    hardBlockers.push(msg);
+  }
   if (f.catalog.code !== 0) items.push("regress --catalog 与清单不一致");
   if (f.impact.unexpected.length > 0) items.push("impact_scan 出现预测清单之外的变化 " + f.impact.unexpected.length + " 处：" + f.impact.unexpected.slice(0, 5).join("、"));
   if (f.probes.ran && f.probes.code !== 0) items.push("probes_script " + f.probes.script + " 退出码 " + f.probes.code);
   const soundness = (f.fuzz.memoryDefects ?? 0) + (f.fuzz.typeDefects ?? 0);
-  // 失败关闭：fuzz 非零退出绝不当成通过（健全性缺陷为 0 时多半是 R5b 不可达语句增加；有缺陷时由调用方红色熔断，不走自动返工）
+  if (soundness > 0 && f.fuzz.triage?.outcome !== "all_baseline") {
+    const tri = f.fuzz.triage === undefined ? "" : "，" + triageCounts(f.fuzz.triage);
+    hardBlockers.push("新种子 fuzz 存在未确认基线既有的健全性缺陷（种子 " + f.fuzz.seed + "，内存 " + (f.fuzz.memoryDefects ?? 0) + " / 类型 " + (f.fuzz.typeDefects ?? 0) + tri + "）");
+  }
+  // 失败关闭：fuzz 非零退出绝不当成通过（健全性缺陷为 0 时多半是 R5b 不可达语句增加）
   if (f.fuzz.ran && f.fuzz.code !== 0 && soundness === 0) {
     items.push("新种子 fuzz 未通过（种子 " + f.fuzz.seed + "，退出码 " + f.fuzz.code + "，健全性缺陷 0 / 0，R5b 变异后不可达语句变多的变异体 " + (f.fuzz.deadIntroduced ?? "未解析到") + "，须为 0）");
   }
-  // 健全性缺陷经基线分流放行（A-gate）后不能漏掉 R5b：有缺陷且不可达语句变多同样推返工项（无分流时有缺陷必走熔断 / 返工，用不到此项）
+  // 健全性缺陷经基线分流放行（A-gate）后不能漏掉 R5b：有缺陷且不可达语句变多同样列异常项
   if (f.fuzz.ran && soundness > 0 && (f.fuzz.deadIntroduced ?? 0) > 0) {
     items.push("新种子 fuzz R5b 未通过（种子 " + f.fuzz.seed + "，变异后不可达语句变多的变异体 " + f.fuzz.deadIntroduced + "，须为 0）");
   }
   if (f.formal?.status === "fail") {
     const fails = f.formal.checks.filter((c) => c.status === "fail").map((c) => c.id);
-    items.push("formal_check 未通过（" + FORMAL_SOURCE_LABEL[f.formal.source] + "，--mode " + f.formal.mode + (fails.length > 0 ? "；失败项 " + fails.join("、") : "") + (f.formal.envMissing.length > 0 ? "；缺工具 " + f.formal.envMissing.join("、") : "") + (f.formal.code === undefined ? "" : "；退出码 " + f.formal.code) + "）");
+    const msg = "formal_check 未通过（" + FORMAL_SOURCE_LABEL[f.formal.source] + "，--mode " + f.formal.mode + (fails.length > 0 ? "；失败项 " + fails.join("、") : "") + (f.formal.envMissing.length > 0 ? "；缺工具 " + f.formal.envMissing.join("、") : "") + (f.formal.code === undefined ? "" : "；退出码 " + f.formal.code) + "）";
+    items.push(msg);
+    hardBlockers.push(msg);
   }
-  return { reworkItems: items, soundness };
+  return { reworkItems: items, hardBlockers, soundness };
 }
 
 const FORMAL_SOURCE_LABEL: Readonly<Record<AcceptanceFormalFacts["source"], string>> = { reused: "复用 PREFLIGHT 同提交实测", ran: "导出副本实跑", skipped: "未跑" };
@@ -537,7 +548,19 @@ export function renderFormalLine(fm: AcceptanceFormalFacts | undefined): string 
 /** 事实块：注入验收线提示词；明确这些数字由主控实测，验收线不必重跑、也不得改写 */
 export function renderFacts(f: AcceptanceFacts): string {
   const L: string[] = [];
+  const fv = factsVerdict(f);
+  const nonBaseSound = fv.soundness > 0 && f.fuzz.triage?.outcome !== "all_baseline";
+  const hardSet = new Set(fv.hardBlockers);
+  const anomalies: string[] = [];
+  if (nonBaseSound) {
+    for (const h of fv.hardBlockers) if (h.includes("健全性缺陷")) anomalies.push("【硬红线】" + h);
+  }
+  for (const it of fv.reworkItems) anomalies.push((hardSet.has(it) ? "【硬红线】" : "") + it);
   L.push("验收对象提交：" + f.tip.slice(0, 8) + "（相对 merge-base " + f.mergeBase.slice(0, 8) + "，改动 " + f.changedFiles.length + " 个文件）");
+  if (anomalies.length > 0) {
+    L.push("⚠️ 主控实测发现以下异常项（主控未硬拦截，请验收线结合代码与基线副本逐项核实并裁断：核实合理可放行 / 本单缺陷退回 REWORK 并填 rework_assessment / 存疑转 NEED_HUMAN；标【硬红线】者严禁直接给 PASS）：");
+    for (const a of anomalies) L.push("  - " + a);
+  }
   L.push("- regress --full --with-cli：" + (f.regressFull.code === 0 ? "通过 " : "失败（退出码 " + f.regressFull.code + "）") + f.regressFull.summary);
   L.push("- regress --catalog：" + (f.catalog.code === 0 ? "一致" : "不一致（退出码 " + f.catalog.code + "）"));
   L.push("- patch_census：" + (f.census.ran ? (f.census.total ?? "（无合计行）") : "未跑（改动未触及 compiler/）"));
@@ -548,7 +571,12 @@ export function renderFacts(f: AcceptanceFacts): string {
   if (f.fuzz.defects !== undefined && f.fuzz.defects !== "") L.push("- fuzz 缺陷详情（种子 " + f.fuzz.seed + "，--show 3，含最小化程序）：\n```\n" + f.fuzz.defects + "\n```");
   if (f.fuzz.triage !== undefined) {
     L.push("- " + renderTriage(f.fuzz.triage, { programs: true }));
-    if (f.fuzz.triage.outcome === "all_baseline") L.push("  （以上缺陷经主控重放确认基线既有，主控未退回返工、未计返工轮次。验收线按既有口径处理：不计入 metrics.soundness_defects；先查台账是否已登记同一缺陷，已登记的只在报告引用，未登记的用 node tools/ledger_seq.ts alloc 领号登记；无法判断是否与本单同根因时发轻量 NEED_HUMAN。不必重跑 fuzz 复现。）");
+    if (f.fuzz.triage.outcome === "all_baseline") {
+      L.push("  （以上缺陷经主控重放确认基线既有，主控未退回返工、未计返工轮次。验收线按既有口径处理：不计入 metrics.soundness_defects；先查台账是否已登记同一缺陷，已登记的只在报告引用，未登记的用 node tools/ledger_seq.ts alloc 领号登记；无法判断是否与本单同根因时发轻量 NEED_HUMAN。不必重跑 fuzz 复现。）");
+    } else {
+      const baseIds = f.fuzz.triage.items.filter((x) => x.cls === "baseline").map((x) => x.id);
+      L.push("  （以上 fuzz 缺陷未能全部确认为基线既有——" + (baseIds.length > 0 ? baseIds.join("、") + " 为基线既有，无需本单处理（由验收线登记台账），" : "") + "请验收线结合最小化程序与基线副本定位其余缺陷根因：属本单引入的退回 REWORK 并照实填 metrics.soundness_defects 与 rework_assessment，属规范/范围裁定的发 NEED_HUMAN；严禁带未清零的本单健全性缺陷直接给 PASS。）");
+    }
   }
   if (f.regressFull.suites !== undefined && f.regressFull.suites.length > 0) {
     L.push("- regress --full --with-cli 分项（主控实测，核对实施方单项数字时直接采用）：");

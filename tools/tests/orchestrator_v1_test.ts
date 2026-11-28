@@ -138,6 +138,8 @@ interface Scn {
   replays?: string[];
   /** 用例组 12：这些任务的实施改动落在 formal/JennyCore/ 下（触发 preflight 第 9 项 --mode lean） */
   touchFormal: Set<string>;
+  /** 每次 impact_scan 调用依次取一个结果列表（不给则为空数组） */
+  impactResults?: { file: string; cat: string }[][];
   /** 用例组 12：preflight 桩写进 --json 报告的 formal 字段（不给则按 merge-base..HEAD 的 formalModeFor 现算通过；返回 null 则不写 formal） */
   pfFormal?: (cwd: string) => unknown;
   /** 用例组 12：formal_check 桩依次取用（report 为 null 时不写报告，模拟报告缺失）；默认按 --mode 写全通过报告 */
@@ -300,7 +302,8 @@ class MockRunner extends LocalRunner {
     if (cmd.includes("impact_scan.ts")) {
       this.cmds.push("impact");
       const m = /--json '([^']+)'/.exec(cmd);
-      if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results: [] }));
+      const results = this.scn.impactResults?.shift() ?? [];
+      if (m !== null) writeFileSync(m[1]!, JSON.stringify({ results }));
       return { code: 0, stdout: "impact_scan 完成\n", stderr: "" };
     }
     if (cmd.includes("fuzz_replay.ts") && this.scn.replay !== undefined) {
@@ -799,7 +802,7 @@ async function case6(): Promise<void> {
   ctx = d2.ctx();
   await runBatch(ctx);
   expect("验收线回执非法同样熔断", ctx.state.tasks[TA]!.block?.gate_type === "RUNTIME_ERROR" && ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN");
-  // (e) 主控 fuzz 实测出缺陷：首轮交实施线自主判断返工（不调用验收线），复核轮仍出缺陷则强制 🔴 熔断
+  // (e) 主控 fuzz 实测出非基线健全性缺陷：进验收前不硬拦，交给验收线判断；验收线回 REWORK（带 soundness_defects）首轮返工，第 2 轮仍未清零 → 🔴 SOUNDNESS_REDLINE；若验收线误给 PASS → 收单硬红线拦截
   const f = makeEnv();
   f.scn.touchSrc.add(TA);
   const defectBlock = "❌ 内存健全性缺陷 #1：种子 E0106/E0106-P9.jn，变异「形参模态 → mut」：[LEAK] buf\n--- 最小化后 ---\nfn take(mut v: Vec<i64>) -> i64 { return v[0] }\n\n按内存规则拒绝码：E0211 1/1\n";
@@ -807,38 +810,82 @@ async function case6(): Promise<void> {
     { code: 1, stdout: defectBlock + "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
     { code: 1, stdout: defectBlock + "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" },
   ];
+  f.scn.queues.ACCEPTING = [
+    { receipt: { verdict: "REWORK", summary: "确认主控 fuzz 健全性缺陷为本单引入", rework_items: ["修复 LEAK buf"], metrics: { soundness_defects: 1 } } },
+    { receipt: { verdict: "REWORK", summary: "复核轮健全性缺陷仍未清零", rework_items: ["仍存在 LEAK buf"], metrics: { soundness_defects: 1 } } },
+  ];
   ctx = f.ctx();
   await runBatch(ctx);
-  expect("主控实测 fuzz 出健全性缺陷：首轮交实施线自主返工（不调用验收线），第 2 轮仍未清零则 🔴 熔断 SOUNDNESS_REDLINE",
-    ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 1 && !f.runner.calls.some((x) => x.stage === "ACCEPTING") && f.runner.calls.filter((x) => x.stage === "IMPLEMENTING").length === 2,
+  const accPromptF1 = f.runner.calls.filter((x) => x.stage === "ACCEPTING")[0]?.prompt ?? "";
+  expect("主控实测 fuzz 出健全性缺陷：进验收前不硬拦，交验收线判断；验收线退回首轮返工，第 2 轮仍未清零则 🔴 熔断 SOUNDNESS_REDLINE",
+    ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 1 && f.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 2 && f.runner.calls.filter((x) => x.stage === "IMPLEMENTING").length === 2,
     states(ctx));
-  expect("主控 fuzz 带 --show 跑出最小化程序：首轮返工条目与熔断决策单证据都附缺陷详情（不必再手工重跑 --show）",
+  expect("主控 fuzz 带 --show 跑出最小化程序：验收线提示词含异常汇总与最小化程序，熔断证据亦完整",
     f.runner.fuzzCmds.every((c) => /--show [1-9]/.test(c)) &&
-    f.runner.calls.filter((x) => x.stage === "IMPLEMENTING")[1]!.prompt.includes("--- 最小化后 ---") &&
-    (ctx.state.tasks[TA]!.block?.evidence ?? "").includes("fn take(mut v"),
-    JSON.stringify(f.runner.fuzzCmds) + (ctx.state.tasks[TA]!.block?.evidence ?? "").slice(0, 300));
-  // (e2) H02：fuzz 非零退出但健全性缺陷 0 / 0（R5b 不可达语句变多）→ 失败关闭，主控直接判返工，不放行、不调验收线
+    accPromptF1.includes("⚠️ 主控实测发现以下异常项") &&
+    accPromptF1.includes("【硬红线】") &&
+    accPromptF1.includes("--- 最小化后 ---") &&
+    accPromptF1.includes("fn take(mut v"),
+    JSON.stringify(f.runner.fuzzCmds) + accPromptF1.slice(0, 600));
+  // (e1b) 收单防呆：主控 fuzz 有非基线健全性缺陷，验收线误给 PASS → 收单硬红线拦截 SOUNDNESS_REDLINE，严禁带病放行
+  const fPass = makeEnv();
+  fPass.scn.touchSrc.add(TA);
+  fPass.scn.fuzz = [{ code: 1, stdout: defectBlock + "差分：接受 10（干净 9，未验证 0，健全性缺陷 1（内存）/ 0（类型））\n" }];
+  ctx = fPass.ctx();
+  await runBatch(ctx);
+  expect("主控 fuzz 存在非基线健全性缺陷时验收线误给 PASS → 收单硬红线拦截 🔴 SOUNDNESS_REDLINE，不合入、不发完成卡",
+    ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "SOUNDNESS_REDLINE" && ctx.state.tasks[TA]!.reworkCount === 0 && !fPass.notifier.sent.some((m) => m.kind === "done"),
+    states(ctx));
+  // (e2) H02：fuzz 非零退出但健全性缺陷 0 / 0（R5b 不可达语句变多）→ 进验收前不硬拦，由验收线核实退回返工并换新种子通过
   const f2 = makeEnv();
   f2.scn.touchSrc.add(TA);
   f2.scn.fuzz = [{ code: 1, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n变异后不可达语句变多的变异体 3（R5b，须为 0）。\n" }];
+  f2.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", summary: "R5b 不可达语句变多需修复", rework_items: ["修复 R5b 不可达语句变多的变异体 3"] } }, {}];
   ctx = f2.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("H02 fuzz 退出码非 0（健全性缺陷 0 / 0，R5b = 3）：不当成通过——主控直接判返工（不调用验收线），事实里写明退出码与 R5b", ta.reworkCount === 1 && ta.issues.some((x) => x.text.includes("新种子 fuzz 未通过") && x.text.includes("退出码 1") && x.text.includes("R5b") && x.text.includes("变异体 3")) && f2.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 1, states(ctx) + " " + JSON.stringify(ta.issues.map((x) => x.text)));
+  const f2Acc1 = f2.runner.calls.filter((x) => x.stage === "ACCEPTING")[0]?.prompt ?? "";
+  expect("H02 fuzz 退出码非 0（健全性缺陷 0 / 0，R5b = 3）：写入事实异常项交验收线判断，验收线退回后换新种子通过",
+    ta.reworkCount === 1 && f2Acc1.includes("新种子 fuzz 未通过") && f2Acc1.includes("退出码 1") && f2Acc1.includes("R5b") && f2Acc1.includes("变异体 3") && f2.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 2,
+    states(ctx) + " " + f2Acc1.slice(0, 600));
   const sb0 = batchSeedRange(BATCH)[0];
   expect("H02 返工后换新种子（号段内下一个）重跑 fuzz，通过后进入 READY_TO_MERGE", ta.state === "READY_TO_MERGE" && f2.runner.cmds.filter((c) => c.startsWith("fuzz:")).join(",") === "fuzz:" + sb0 + ",fuzz:" + (sb0 + 1), f2.runner.cmds.join(","));
+  // (e3) impact_scan 预测清单外变化（如并行单新合入探针）：主控不硬拦，交验收线核实后给 PASS_WITH_NOTES 直接通过（0 返工、0 熔断）
+  const imp = makeEnv();
+  imp.scn.touchSrc.add(TA);
+  imp.scn.impactResults = [[{ file: "docs/tests/parallel_probe/l10.jn", cat: "otherChange" }]];
+  imp.scn.queues.ACCEPTING = [{ receipt: { verdict: "PASS_WITH_NOTES", summary: "已核实 l10.jn 为并行单新探针去叠报，合理放行", unexpected_notes: ["l10.jn 为并行单新探针合理变化"] } }];
+  ctx = imp.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const impAcc = imp.runner.calls.filter((x) => x.stage === "ACCEPTING")[0]?.prompt ?? "";
+  expect("impact_scan 预测外变化：主控不硬拦，提示验收线核实；验收线给 PASS_WITH_NOTES 后直接 READY_TO_MERGE（0 返工、0 熔断）",
+    ta.state === "READY_TO_MERGE" && ta.reworkCount === 0 && imp.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 1 && impAcc.includes("impact_scan 出现预测清单之外的变化") && impAcc.includes("l10.jn") && !impAcc.includes("【硬红线】impact_scan"),
+    states(ctx) + " " + impAcc.slice(0, 600));
   const fz = (o: Partial<AcceptanceFacts["fuzz"]>): AcceptanceFacts => ({ tip: "abc", mergeBase: "def", changedFiles: [], exportDir: "x", regressFull: { code: 0, summary: "40/40" }, catalog: { code: 0 }, census: { ran: false }, impact: { ran: false, unexpected: [] }, fuzz: { ran: true, seed: 20280009, ...o }, probes: { ran: false }, notes: [] });
   const v1 = factsVerdict(fz({ code: 1, memoryDefects: 0, typeDefects: 0, deadIntroduced: 2 }));
   const v2 = factsVerdict(fz({ code: 0, memoryDefects: 0, typeDefects: 0 }));
   const v3 = factsVerdict(fz({ code: 1, memoryDefects: 2, typeDefects: 0 }));
-  expect("factsVerdict：fuzz 非零退出 + 缺陷 0 → 返工项；退出 0 → 无；有健全性缺陷 → 走红色熔断（soundness > 0），不再重复推返工项", v1.reworkItems.some((x) => x.includes("fuzz 未通过") && x.includes("R5b")) && v1.soundness === 0 && v2.reworkItems.length === 0 && v3.soundness === 2 && v3.reworkItems.length === 0, JSON.stringify([v1, v2, v3]));
-  // (f) 导出副本 regress --full --with-cli 红 → 主控直接判返工，不调验收线；交接单结论由主控补写
+  expect("factsVerdict：fuzz 非零退出 + 缺陷 0 → 异常项（非硬红线）；退出 0 → 无；非基线健全性缺陷 → hardBlockers 含健全性缺陷",
+    v1.reworkItems.some((x) => x.includes("fuzz 未通过") && x.includes("R5b")) && v1.hardBlockers.length === 0 && v1.soundness === 0 && v2.reworkItems.length === 0 && v2.hardBlockers.length === 0 && v3.soundness === 2 && v3.reworkItems.length === 0 && v3.hardBlockers.some((x) => x.includes("健全性缺陷")),
+    JSON.stringify([v1, v2, v3]));
+  // (f) 导出副本 regress --full --with-cli 红 → 交验收线判断：验收线退回返工后复核通过；若验收线误给 PASS 则收单硬红线拦截
   const g = makeEnv();
   g.scn.mergeGate = [{ code: 1, stdout: "38 / 40 项通过\n" }];
+  g.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", summary: "regress --full 未全绿需修复", rework_items: ["修复 regress 失败项"] } }, {}];
   ctx = g.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("主控实测 regress --full 未全绿 → 不调用验收线、自动返工 1 轮，随后复核通过；交接单“退回返工”结论由主控补写", ta.reworkCount === 1 && ta.state === "READY_TO_MERGE" && g.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 1 && get(ta.worktreePath!, "docs/handoff/" + TA + ".md").includes("由编排器按回执补写") && ta.issues.some((i) => i.text.includes("主控实测事实不达标")), states(ctx));
+  expect("主控实测 regress --full 未全绿 → 交验收线判断后退回返工 1 轮，随后复核通过",
+    ta.reworkCount === 1 && ta.state === "READY_TO_MERGE" && g.runner.calls.filter((x) => x.stage === "ACCEPTING").length === 2 && (g.runner.calls.filter((x) => x.stage === "ACCEPTING")[0]?.prompt ?? "").includes("【硬红线】导出副本 regress --full --with-cli 未全绿"),
+    states(ctx));
+  const gPass = makeEnv();
+  gPass.scn.mergeGate = [{ code: 1, stdout: "38 / 40 项通过\n" }];
+  ctx = gPass.ctx();
+  await runBatch(ctx);
+  expect("主控实测 regress --full 未全绿时验收线误给 PASS → 收单硬红线拦截（RUNTIME_ERROR），严禁带病合入",
+    ctx.state.tasks[TA]!.state === "BLOCKED_HUMAN" && ctx.state.tasks[TA]!.block?.gate_type === "RUNTIME_ERROR" && (ctx.state.tasks[TA]!.block?.title ?? "").includes("硬红线"),
+    states(ctx));
   // (g) 验收线忘写结论 → 主控补写（越界见用例组 6c）
   const h = makeEnv();
   h.scn.queues.ACCEPTING = [{ noConclusion: true }];
@@ -1589,58 +1636,60 @@ async function case11(): Promise<void> {
   expect("A-gate (a) runs/ 当前阶段行显示“基线分流 1 次”，状态缓存重建（parseRunSummary）原样读回，返工计数仍为 0",
     runsA.includes("；基线分流 1 次") && metaA?.baselineTriageRounds === 1 && metaA?.reworkCount === 0 && formatStatus(ctx).includes("基线分流 1"), runsA.split("\n").find((l) => l.includes("当前阶段")) ?? "(无 runs)");
 
-  // (b) 全部新引入 → 第 1 轮返工、reworkCount +1
-  const b = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: NOREP }) });
+  // (b) 全部新引入 → 交验收线判断（提示含“本单新引入”与硬红线）；验收线退回返工（reworkCount +1）
+  const reworkSound: QueueItem = { receipt: { verdict: "REWORK", summary: "确认主控 fuzz 缺陷为本单引入", rework_items: ["修复本单新引入的 fuzz 缺陷"], metrics: { soundness_defects: 1 } } };
+  const b = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: NOREP }), accept: [reworkSound, {}] });
   ctx = b.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("A-gate (b) 全部新引入：第 1 轮退回返工（reworkCount 1、未调验收线于首轮），返工说明写“本单新引入”，基线分流不计数",
-    ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 && implPrompts(b).length === 2 && (implPrompts(b)[1] ?? "").includes("本单新引入 1 个") && ta.state === "READY_TO_MERGE", states(ctx) + " " + (implPrompts(b)[1] ?? "").slice(0, 600));
+  const pbAcc = accCalls(b)[0]?.prompt ?? "";
+  expect("A-gate (b) 全部新引入：交验收线判断（事实块含“本单新引入 1 个”），验收线退回后 reworkCount 1、基线分流不计数、复核通过",
+    ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 && implPrompts(b).length === 2 && pbAcc.includes("本单新引入 1 个") && ta.state === "READY_TO_MERGE", states(ctx) + " " + pbAcc.slice(0, 800));
 
-  // (c) 混合：返工，说明里区分基线既有（无需本单处理）与新引入
-  const c = agateEnv({ fuzz: [defOut(2, 0)], fuzzOut: [manifestOf([["defect_1", "memory"], ["defect_2", "memory"]])], replay: replayBy({ defect_1: REP, defect_2: REP }, { defect_1: REP, defect_2: NOREP }) });
+  // (c) 混合：交验收线判断，事实块区分基线既有（无需本单处理）与新引入
+  const c = agateEnv({ fuzz: [defOut(2, 0)], fuzzOut: [manifestOf([["defect_1", "memory"], ["defect_2", "memory"]])], replay: replayBy({ defect_1: REP, defect_2: REP }, { defect_1: REP, defect_2: NOREP }), accept: [reworkSound, {}] });
   ctx = c.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  const pc = implPrompts(c)[1] ?? "";
-  expect("A-gate (c) 混合：返工（reworkCount 1），返工说明点名 defect_1 为基线既有、无需本单处理，defect_2 为本单新引入",
+  const pc = accCalls(c)[0]?.prompt ?? "";
+  expect("A-gate (c) 混合：交验收线判断并返工（reworkCount 1），事实块点名 defect_1 为基线既有、无需本单处理，defect_2 为本单新引入",
     ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 && pc.includes("defect_1 为基线既有，无需本单处理") && pc.includes("本单新引入 1 个（defect_2）"), pc.slice(0, 1200));
 
-  // (d) 基线侧重放失败 / 超时 → 按新引入处理并写明原因
-  const d1 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, "fail") });
+  // (d) 基线侧重放失败 / 超时 → 按非基线交验收线并写明原因
+  const d1 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, "fail"), accept: [reworkSound, {}] });
   ctx = d1.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  const pd1 = implPrompts(d1)[1] ?? "";
-  expect("A-gate (d1) 基线侧重放失败（接口不符、非零退出）：按新引入返工，说明含“基线侧重放失败”与原因",
+  const pd1 = accCalls(d1)[0]?.prompt ?? "";
+  expect("A-gate (d1) 基线侧重放失败（接口不符、非零退出）：交验收线并按新引入返工，事实块含“基线侧重放失败”与原因",
     ta.reworkCount === 1 && pd1.includes("基线侧重放失败") && pd1.includes("缺少导出：unitOutcome"), pd1.slice(0, 900));
-  const d2 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, "timeout") });
+  const d2 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, "timeout"), accept: [reworkSound, {}] });
   ctx = d2.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  const pd2 = implPrompts(d2)[1] ?? "";
-  expect("A-gate (d2) 基线侧重放超时：按新引入返工，说明含退出码 124",
+  const pd2 = accCalls(d2)[0]?.prompt ?? "";
+  expect("A-gate (d2) 基线侧重放超时：交验收线并按新引入返工，事实块含退出码 124",
     ta.reworkCount === 1 && pd2.includes("基线侧重放失败") && pd2.includes("退出码 124"), pd2.slice(0, 900));
 
-  // (e) 待验侧不复现（不稳定）→ 按新引入处理
-  const e5 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: NOREP }, { defect_1: REP }) });
+  // (e) 待验侧不复现（不稳定）→ 按非基线交验收线
+  const e5 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: NOREP }, { defect_1: REP }), accept: [reworkSound, {}] });
   ctx = e5.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  const pe = implPrompts(e5)[1] ?? "";
+  const pe = accCalls(e5)[0]?.prompt ?? "";
   // 断言逐条归类与计数值：计数行固定含“不稳定 N”，只断言“不稳定”三个字时归成别的类也能过
-  expect("A-gate (e) 待验侧不复现：defect_1 逐条归类为“不稳定”且计数为 1，按新引入返工",
+  expect("A-gate (e) 待验侧不复现：defect_1 逐条归类为“不稳定”且计数为 1，交验收线按新引入返工",
     ta.reworkCount === 1 && (ta.baselineTriageRounds ?? 0) === 0 &&
     /defect_1（[^\n]*→ \*\*不稳定（待验侧不复现）\*\*/.test(pe) && pe.includes("本单新引入 0 / 不稳定 1 / 重放失败 0"), pe.slice(0, 1600));
   // (e2) 类不同：待验侧内存、基线侧只有类型 → 不判基线既有
-  const e6 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REPT }) });
+  const e6 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REPT }), accept: [reworkSound, {}] });
   ctx = e6.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("A-gate (e2) 两侧都复现但类不同（待验内存 / 基线类型）：按新引入返工，说明写明类不同",
-    ta.reworkCount === 1 && (implPrompts(e6)[1] ?? "").includes("类与待验侧（memory）不同"), (implPrompts(e6)[1] ?? "").slice(0, 900));
+  expect("A-gate (e2) 两侧都复现但类不同（待验内存 / 基线类型）：交验收线按新引入返工，事实块写明类不同",
+    ta.reworkCount === 1 && (accCalls(e6)[0]?.prompt ?? "").includes("类与待验侧（memory）不同"), (accCalls(e6)[0]?.prompt ?? "").slice(0, 900));
 
-  // (f) 第 2 轮（已用满基础自动额度）：全部基线复现 → 不熔断，进验收线；新引入 → 照旧 SOUNDNESS_REDLINE
+  // (f) 第 2 轮（已用满基础自动额度）：全部基线复现 → 不熔断，进验收线；新引入 → 验收线退回或误放行均触发 🔴 SOUNDNESS_REDLINE
   const rework1: QueueItem = { receipt: { verdict: "REWORK", summary: "补探针", rework_items: ["补一条留出探针"] } };
   const f1 = agateEnv({ fuzz: [{ code: 0, stdout: "差分：接受 10（干净 10，未验证 0，健全性缺陷 0（内存）/ 0（类型））\n" }, defOut(1, 0)], fuzzOut: [null, manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }), accept: [rework1, {}] });
   ctx = f1.ctx();
@@ -1652,28 +1701,28 @@ async function case11(): Promise<void> {
   ctx = f2.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("A-gate (f2) 复核轮新引入：照旧 🔴 SOUNDNESS_REDLINE，reworkCount 仍为 1（不减），熔断背景含分流结论",
-    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE" && ta.reworkCount === 1 && (ta.block?.background ?? "").includes("本单新引入 1 个"), states(ctx) + " " + JSON.stringify(ta.block?.background));
+  expect("A-gate (f2) 复核轮新引入（即使验收线误给 PASS）：收单硬红线仍拦截 🔴 SOUNDNESS_REDLINE，reworkCount 仍为 1（不减），背景含分流结论",
+    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "SOUNDNESS_REDLINE" && ta.reworkCount === 1 && (ta.block?.background ?? "").includes("本单新引入 1"), states(ctx) + " " + JSON.stringify(ta.block?.background));
 
-  // (g) 失败关闭与 R5b：清单缺失 / 条数不符 → 按新引入；分流放行但 R5b > 0 → 返工
-  const g1 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [null], replay: replayBy({ defect_1: REP }, { defect_1: REP }) });
+  // (g) 失败关闭与 R5b：清单缺失 / 条数不符 → 按非基线交验收线；分流放行但 R5b > 0 → 交验收线处理
+  const g1 = agateEnv({ fuzz: [defOut(1, 0)], fuzzOut: [null], replay: replayBy({ defect_1: REP }, { defect_1: REP }), accept: [reworkSound, {}] });
   ctx = g1.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("A-gate (g1) fuzz 没写缺陷清单（旧版 fuzz）：不重放、按新引入返工，说明写明原因",
-    ta.reworkCount === 1 && (g1.scn.replays ?? []).length === 0 && (implPrompts(g1)[1] ?? "").includes("没有写出缺陷清单"), (implPrompts(g1)[1] ?? "").slice(0, 600));
-  const g2 = agateEnv({ fuzz: [defOut(2, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }) });
+  expect("A-gate (g1) fuzz 没写缺陷清单（旧版 fuzz）：不重放、交验收线并按新引入返工，事实块写明原因",
+    ta.reworkCount === 1 && (g1.scn.replays ?? []).length === 0 && (accCalls(g1)[0]?.prompt ?? "").includes("没有写出缺陷清单"), (accCalls(g1)[0]?.prompt ?? "").slice(0, 600));
+  const g2 = agateEnv({ fuzz: [defOut(2, 0)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }), accept: [reworkSound, {}] });
   ctx = g2.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("A-gate (g2) 清单条数与 fuzz 汇总不符：不重放、按新引入返工",
-    ta.reworkCount === 1 && (g2.scn.replays ?? []).length === 0 && (implPrompts(g2)[1] ?? "").includes("不符"), (implPrompts(g2)[1] ?? "").slice(0, 600));
-  const g3 = agateEnv({ fuzz: [defOut(1, 0, 2)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }) });
+  expect("A-gate (g2) 清单条数与 fuzz 汇总不符：不重放、交验收线并按新引入返工",
+    ta.reworkCount === 1 && (g2.scn.replays ?? []).length === 0 && (accCalls(g2)[0]?.prompt ?? "").includes("不符"), (accCalls(g2)[0]?.prompt ?? "").slice(0, 600));
+  const g3 = agateEnv({ fuzz: [defOut(1, 0, 2)], fuzzOut: [manifestOf([["defect_1", "memory"]])], replay: replayBy({ defect_1: REP }, { defect_1: REP }), accept: [{ receipt: { verdict: "REWORK", summary: "R5b 未清零", rework_items: ["修复 R5b 不可达语句"] } }, {}] });
   ctx = g3.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  expect("A-gate (g3) 缺陷全部基线既有但 R5b = 2：基线分流计 1 次，仍因 R5b 退回返工（首轮不调验收线），reworkCount 1",
-    ta.baselineTriageRounds === 1 && ta.reworkCount === 1 && ta.issues.some((x) => x.text.includes("R5b 未通过")) && ta.state === "READY_TO_MERGE" && accCalls(g3).length === 1, states(ctx) + " " + JSON.stringify(ta.issues.map((x) => x.text)));
+  expect("A-gate (g3) 缺陷全部基线既有但 R5b = 2：基线分流计 1 次，交验收线核实 R5b 后退回返工，reworkCount 1",
+    ta.baselineTriageRounds === 1 && ta.reworkCount === 1 && (accCalls(g3)[0]?.prompt ?? "").includes("R5b 未通过") && ta.state === "READY_TO_MERGE" && accCalls(g3).length === 2, states(ctx) + " " + JSON.stringify(ta.issues.map((x) => x.text)));
 
   // (h) triageFuzzDefects 直测：runner 抛异常也不外抛；factsVerdict 的 R5b 项；renderFacts 带分流段
   const tdir = mkdtempSync(join(tmp, "agate_"));
@@ -1832,18 +1881,19 @@ async function case12(): Promise<void> {
     c.scn.formalCalls.length === 0 && ctx.state.tasks[TA]!.state === "READY_TO_MERGE" && pC.includes("formal_check（X1–X6）：未跑（改动未触及 formal/ 触发路径）"),
     JSON.stringify(c.scn.formalCalls) + " " + (pC.split("\n").find((l) => l.includes("formal_check（")) ?? "(无)"));
 
-  // T-O3b formal_check 实跑失败 → factsVerdict 推返工项，主控直接退回返工（不调验收线）；返工后同提交复用通过
+  // T-O3b formal_check 实跑失败 → 交验收线判断（事实块标【硬红线】）；验收线退回返工，返工后同提交复用通过
   const d = makeEnv();
   d.scn.touchFormal.add(TA);
   d.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(d, "lib/dev_moved.txt", "develop 前进\n"); } }];
   d.scn.formalCheck = [{ code: 1, stdout: "[FAIL] X2 lake build\nformal_check 结果：退出码 1：X2 失败\n", report: fcReportOf("lean", ["X2", "X3", "X4", "X5"]) }];
+  d.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", summary: "formal_check X2 构建失败", rework_items: ["修复 Lean X2 构建失败"] } }, {}];
   ctx = d.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
-  const rwP = implPrompts(d)[1] ?? "";
-  expect("T-O3 formal_check 失败：主控推返工项“formal_check 未通过（导出副本实跑，--mode lean；失败项 X2…）”，reworkCount 1，返工后复核复用同提交结果通过",
-    ta.reworkCount === 1 && rwP.includes("formal_check 未通过（导出副本实跑，--mode lean；失败项 X2、X3、X4、X5") && d.scn.formalCalls.length === 1 && ta.state === "READY_TO_MERGE",
-    states(ctx) + " " + JSON.stringify(d.scn.formalCalls.map((x) => x.mode)) + "\n" + rwP.slice(0, 800));
+  const accP = accCalls(d)[0]?.prompt ?? "";
+  expect("T-O3 formal_check 失败：主控不硬拦，事实块标【硬红线】交验收线退回返工（reworkCount 1），返工后复核复用同提交结果通过",
+    ta.reworkCount === 1 && accP.includes("【硬红线】formal_check 未通过（导出副本实跑，--mode lean；失败项 X2、X3、X4、X5") && d.scn.formalCalls.length === 1 && ta.state === "READY_TO_MERGE",
+    states(ctx) + " " + JSON.stringify(d.scn.formalCalls.map((x) => x.mode)) + "\n" + accP.slice(0, 800));
 
   // computeAcceptanceFacts 直接调用：复用 / 编排器同步提交后复用 / 报告缺失 / 报告无法解析 / 缺工具
   const f = makeEnv();

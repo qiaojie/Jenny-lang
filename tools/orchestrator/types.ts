@@ -475,8 +475,12 @@ export interface TaskRunState {
   };
   /** 本轮验收前由验收线解完冲突并并入任务分支的合并记录（供正式验收提示词与收单校验“合并解冲突清单”章节） */
   mergeResolution?: { target: string; mergeCommit: string; files: string[]; summary: string };
-  /** 上一轮主控全绿实测事实块文本（与 lastAcceptedTip 配对） */
+  /** 上一轮主控实测事实块文本（与 lastAcceptedTip 配对） */
   lastAcceptanceFactsText?: string;
+  /** 最近一轮主控实测中的绝对硬红线（regressFull 失败 / formal_check 失败 / 非基线健全性缺陷）；收单防呆用，严禁带病直接 PASS */
+  lastAcceptanceHardBlockers?: string[];
+  /** 最近一轮主控实测是否存在任一异常项（存在时下轮不可零代码改动复用旧事实，须重算确认） */
+  lastAcceptanceHasAnomalies?: boolean;
   /**
    * 最近一次 PREFLIGHT 的 formal_check 摘要（preflight 第 9 项，连同报告里的 head 提交号；T-20261127-formal-a2-pipeline-gates）。
    * ACCEPTING 时与验收对象提交同一（或其后只有编排器 plan.md 同步提交）则直接复用，不重跑。可选字段，不升级 schema_version；

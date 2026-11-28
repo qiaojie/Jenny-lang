@@ -1581,7 +1581,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const concBefore = countHeads(handoffNow, CONCLUSION_RE);
 
   const delta = t.lastAcceptedTip !== undefined ? buildDeltaSummary(wt, t.lastAcceptedTip, tip, effBase) : null;
-  const canReuseFacts = t.mergeResolution === undefined && delta !== null && delta.valid && !delta.touchesRetest && t.lastAcceptanceFactsText !== undefined && t.lastAcceptanceFactsText !== "";
+  const canReuseFacts = t.mergeResolution === undefined && delta !== null && delta.valid && !delta.touchesRetest && t.lastAcceptanceFactsText !== undefined && t.lastAcceptanceFactsText !== "" && t.lastAcceptanceHasAnomalies !== true;
 
   // 中断恢复：上一轮已建常规验收 worktree（accRun）且分支仍在 → 复用它与上一轮事实，不重算、不重登种子
   const resumeRun = resumeRegularAcc;
@@ -1617,9 +1617,10 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       const fv = factsVerdict(facts);
       const baseFactsText = renderFacts(facts);
       const triage = facts.fuzz.triage;
+      const nonBaselineSoundness = fv.soundness > 0 && triage?.outcome !== "all_baseline";
+      const hasAnomalies = fv.reworkItems.length > 0 || nonBaselineSoundness;
       if (fv.soundness > 0 && triage?.outcome === "all_baseline") {
-        // A-gate：全部缺陷经主控在 merge-base 基线副本上重放确认既有 → 不调 handleRework、不进 IMPLEMENTING、不动 reworkCount，
-        // 继续走事实返工项检查与正式验收（第 1 轮与复核轮同一入口，在返工 / SOUNDNESS_REDLINE 判定之前）。计数只增，与 reworkCount 解耦
+        // A-gate：全部缺陷经主控在 merge-base 基线副本上重放确认既有 → 记基线分流，不计返工，交验收线查台账登记
         t.baselineTriageRounds = (t.baselineTriageRounds ?? 0) + 1;
         const ids = triage.items.map((x) => x.id + "（" + x.unit + "）").join("、");
         addIssue(ctx, t, "主控 fuzz 基线分流", "种子 " + facts.fuzz.seed + " 的健全性缺陷 内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + " 经主控在基线副本重放全部复现，判为基线既有：未退回返工、未计返工轮次（第 " + t.baselineTriageRounds + " 次基线分流），交验收线查台账登记：" + ids);
@@ -1629,20 +1630,15 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
           links: [],
         });
         log(ctx, t.id + " 主控 fuzz 缺陷全部为基线既有（" + ids + "），不返工，进入验收线");
-        save(ctx, t);
-      } else if (fv.soundness > 0) {
-        const baseIds = triage === undefined ? [] : triage.items.filter((x) => x.cls === "baseline").map((x) => x.id);
-        const triNote = triage === undefined ? "" : "主控已在 merge-base 基线副本上逐条重放（" + triageCounts(triage) + "）：" + (baseIds.length > 0 ? baseIds.join("、") + " 为基线既有，无需本单处理（由验收线登记台账），请只处理其余缺陷；" : "") + "不能全部确认为基线既有的原因：" + triage.reason + "。";
-        const fuzzDetail = "主控新种子 " + facts.fuzz.seed + " 的差分模糊在导出副本上发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。" + triNote + "请先定位根因并自主判断：根因清晰且属本单可修就直接修复并自检重验；若属规范空白、既有缺陷或需调整架构，请返回 NEED_HUMAN 并附完整 human_gate 交用户裁定。\n" + baseFactsText;
-        if (t.reworkCount < d.max_auto_rework) {
-          return await handleRework(ctx, t, [fuzzDetail], "主控 fuzz 实测出现健全性缺陷（首轮交实施线自主判断）", { conclusionWord: "退回返工", ensure: { before: concBefore }, soundnessDefects: fv.soundness });
-        }
-        await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "主控 fuzz 实测出现健全性缺陷（复核轮仍未清零）", resume: "IMPLEMENTING", background: "已返工 " + t.reworkCount + " 轮，新种子 " + facts.fuzz.seed + " 的差分模糊仍发现健全性缺陷：内存 " + (facts.fuzz.memoryDefects ?? 0) + " / 类型 " + (facts.fuzz.typeDefects ?? 0) + "。" + triNote + "第 2 轮未清零强制红色熔断，交用户裁定。", evidence: baseFactsText, note: "健全性缺陷熔断" });
-        return "stop";
+      } else if (hasAnomalies) {
+        // 进验收前不硬拦截：所有主控实测异常项均随事实块交给验收线结合代码与基线副本判断，由验收线给清晰理由与 rework_assessment（收单处保留硬红线防呆）
+        const anomalyList = [...(nonBaselineSoundness ? fv.hardBlockers.filter((x) => x.includes("健全性缺陷")) : []), ...fv.reworkItems];
+        log(ctx, t.id + " 主控实测发现异常项（" + anomalyList.join("；") + "），不硬拦截，交验收线判断");
       }
-      if (fv.reworkItems.length > 0) return await handleRework(ctx, t, fv.reworkItems, "主控实测事实不达标", { conclusionWord: "退回返工", ensure: { before: concBefore } });
       t.lastAcceptedTip = tip;
       t.lastAcceptanceFactsText = baseFactsText;
+      t.lastAcceptanceHardBlockers = fv.hardBlockers.length > 0 ? fv.hardBlockers : undefined;
+      t.lastAcceptanceHasAnomalies = hasAnomalies ? true : undefined;
       save(ctx, t);
       factsText = delta !== null && delta.valid ? delta.summaryLine + "\n" + baseFactsText : baseFactsText;
     }
@@ -1795,10 +1791,26 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
           await blockSafe(ctx, t, { gate: "SOUNDNESS_REDLINE", title: "验收线报告健全性缺陷 " + sd + " 个（严禁带病通过）", resume: "IMPLEMENTING", background: "验收线回执 verdict = " + r.verdict + " 但 metrics.soundness_defects = " + sd + "。硬底线：绝不允许带健全性缺陷放行合入，已强制红色熔断。", evidence: r.summary + "\n" + factsText, note: "健全性缺陷熔断" });
           return "stop";
         }
+        const hardBlockers = t.lastAcceptanceHardBlockers ?? [];
+        if (hardBlockers.length > 0) {
+          const isSoundness = hardBlockers.some((b) => b.includes("健全性缺陷"));
+          recordAccept(landedSha, isSoundness ? "独立验收（主控健全性硬红线拦截）" : "独立验收（主控硬红线拦截）");
+          await blockSafe(ctx, t, {
+            gate: isSoundness ? "SOUNDNESS_REDLINE" : "RUNTIME_ERROR",
+            title: isSoundness ? "主控实测存在未清零的健全性缺陷（严禁带病通过）" : "主控实测存在硬红线未通过（严禁带病通过）",
+            resume: "IMPLEMENTING",
+            background: "验收线回执 verdict = " + r.verdict + "，但主控在验收对象提交上实测存在不可带病合入的硬红线：" + hardBlockers.join("；") + "。硬底线：regress --full 失败、formal_check 失败或非基线健全性缺陷绝不允许直接合入，已强制熔断交用户裁定。",
+            evidence: hardBlockers.join("\n") + "\n\n验收摘要：" + r.summary + "\n\n" + factsText,
+            note: isSoundness ? "健全性缺陷熔断" : "主控硬红线拦截",
+          });
+          return "stop";
+        }
         ensureConclusion(ctx, t, hp, concBefore, { word: "已验收", basis: r.summary });
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 按回执补验收结论", [hp]) ?? landedSha ?? null;
         for (const u of r.unexpected_notes) if (!t.unexpected.includes(u)) t.unexpected.push(u);
         t.mergeResolution = undefined;
+        t.lastAcceptanceHardBlockers = undefined;
+        t.lastAcceptanceHasAnomalies = undefined;
         recordAccept(sha ?? undefined);
         markStep(ctx, t, "accept", { ...(sha === null ? {} : { commit: sha }), note: r.summary });
         return await completeAcceptedTask(ctx, t, r.verdict);
