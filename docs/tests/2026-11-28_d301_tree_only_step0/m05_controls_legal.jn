@@ -1,0 +1,25 @@
+// 第 0 步探针：对照正例（无 guard 载荷、合法擦除载体 gc dyn / gc fn、用户同名遮蔽 ThreadLocal）
+// 基线与原型均应 0 诊断
+
+trait Show {
+  fn show(self) -> i64
+}
+struct S { v: i64 }
+impl Show for S {
+  fn show(self) -> i64 { return self.v }
+}
+
+struct Ok1 {
+  h: handle S,
+  ho: handle(own) S,
+  hoq: handle(own)? S,
+  g: gc S,
+  gq: gc? S,
+  gw: gc(weak) S,
+  gd: gc dyn Show,
+  gf: gc fn() -> i64,
+  xs: Vec<gc S>,
+}
+
+struct ThreadLocal<T> { val_inner: T }
+fn user_shadow_ok(x: ThreadLocal<handle S>) -> i64 { return 0 }

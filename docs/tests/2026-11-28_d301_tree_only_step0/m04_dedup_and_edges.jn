@@ -1,0 +1,41 @@
+// 第 0 步探针：去重口径（同行标注+new、无标注 new、泛型别名、Self、TypeArray lenExpr）与边界
+// 原型预期：每处逻辑违例恰好 1 条 E0335，不双报
+
+struct S { v: i64 }
+struct G { g: borrow S }
+
+// 1) 同行标注 + new：去重后仅在类型标注处报 1 条 E0335
+fn same_line_gc(h: handle S) -> i64 ! HandleError {
+  val r: borrow S = h.get()?
+  val x: gc G = new gc G { g: own r }
+  return 0
+}
+
+fn same_line_handle(h: handle S) -> i64 ! HandleError {
+  val r: borrow S = h.get()?
+  val x: handle(own) G = new handle G { g: own r }
+  return 0
+}
+
+// 2) 无标注 new：在 new 表达式处报 1 条 E0335
+fn unannotated_new(h: handle S) -> i64 ! HandleError {
+  val r: borrow S = h.get()?
+  val x = new gc G { g: own r }
+  return 0
+}
+
+// 3) 泛型别名实例化：仅在实例化点报 1 条 E0335（walkTypes 展开复走不双报）
+type GenGc<T> = gc T
+fn gen_alias_use(x: GenGc<G>) -> i64 { return 0 }
+
+// 4) impl 内 Self 展开：报 1 条 E0335
+impl G {
+  fn bad_self(self) -> gc? Self { return null }
+}
+
+// 5) 定长数组 lenExpr 内的 TypeQueryExpr：报 1 条 E0335
+fn len_expr_bad(a: [sizeof<gc G>()]u8) -> i64 { return 0 }
+
+// 6) 非泛型别名指向 TreeOnly 载荷本身：别名定义合法，使用点 gc G2 报 1 条 E0335
+type G2 = G
+fn payload_alias_bad(x: gc G2) -> i64 { return 0 }

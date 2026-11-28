@@ -1,0 +1,9 @@
+// 第 0 步探针：E0227-N35 改写方案验证（围栏内新建写 guard 别名 r.slot = v[i]，单报 E0227、不触发 E0335）
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+fn f(v: Vec<T>, i: i64, own g: borrow(mut) Hold) -> void {
+  rcheck(v) {
+    var r: borrow(mut) Hold = own g
+    r.slot = v[i]
+  }
+}

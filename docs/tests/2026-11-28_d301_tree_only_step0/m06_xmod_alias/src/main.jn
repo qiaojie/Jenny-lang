@@ -1,0 +1,3 @@
+// 第 0 步探针：跨模块非泛型别名 pub type AG = gc G 在导入模块使用点报 E0335
+import a.{AG}
+fn f(x: AG) -> i64 { return 0 }

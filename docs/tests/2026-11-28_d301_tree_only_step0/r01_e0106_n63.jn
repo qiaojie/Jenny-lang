@@ -1,0 +1,14 @@
+// 第 0 步探针：E0106-N63 改写方案验证（经写 guard 投影穿过只读 guard 禁调 mut self，单报 E0106、不触发 E0335）
+struct Node { kind: i64 }
+impl Node {
+  fn bump(mut self) -> i64 {
+    self.kind = self.kind + 1
+    return self.kind
+  }
+}
+
+struct Holder { rd: borrow Node }
+
+fn bad(mut r: borrow(mut) Holder) -> i64 {
+  return r.rd.bump()
+}

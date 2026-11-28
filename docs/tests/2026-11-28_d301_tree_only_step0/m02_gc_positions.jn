@@ -1,0 +1,28 @@
+// 第 0 步探针：gc / gc? / gc(weak) 六类具体类型位置（字段、形参、返回、局部、类型实参、别名）
+// 基线 abf6deaf：0 诊断；原型预期：每处写出各报 1 条 E0335（含 gc(weak) T，按用户确认选 A）
+
+struct S { v: i64 }
+struct G { g: borrow S }
+
+struct C1 { c: gc G }
+struct C2 { c: gc? G }
+struct C3 { c: gc(weak) G }
+
+fn f_param1(x: gc G) -> i64 { return 0 }
+fn f_param2(x: gc? G) -> i64 { return 0 }
+fn f_param3(x: gc(weak) G) -> i64 { return 0 }
+
+fn f_ret1() -> gc? G { return null }
+fn f_ret2() -> gc(weak) G { return null }
+
+fn f_local() -> i64 {
+  val a: gc? G = null
+  val b: gc(weak) G = null
+  return 0
+}
+
+fn f_targ(xs: Vec<gc G>, ys: Vec<gc(weak) G>) -> i64 { return 0 }
+
+type AG1 = gc G
+type AG2 = gc(weak) G
+fn f_alias(a: AG1, b: AG2) -> i64 { return 0 }

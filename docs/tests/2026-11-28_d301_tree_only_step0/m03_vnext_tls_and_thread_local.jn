@@ -1,0 +1,28 @@
+// 第 0 步探针（需 --allow-vnext）：@tls static 上的 handle/gc 与 ThreadLocal<DomainBound> 全位置矩阵
+// 基线 abf6deaf：仅 static TL_H / static TL_G 报 E0713（第 1 列），其余均 0 诊断；
+// 原型预期：4 处 @tls static 报 E0335，全部 9 处 ThreadLocal<handle/gc S> 报 E0713（报在 ThreadLocal<...> 类型位）
+
+struct S { v: i64 }
+struct G { g: borrow S }
+
+@tls static S_H: handle G = null
+@tls static S_HO: handle(own)? G = null
+@tls static S_GC: gc? G = null
+@tls static S_GW: gc(weak) G = null
+
+struct W1 { t: ThreadLocal<handle S> }
+struct W2 { t: ThreadLocal<gc S> }
+
+fn f_tl_param(x: ThreadLocal<handle S>) -> i64 { return 0 }
+fn f_tl_ret(x: ThreadLocal<gc S>) -> ThreadLocal<gc S> { return x }
+fn f_tl_local(x: ThreadLocal<handle S>) -> i64 {
+  val y: ThreadLocal<handle S> = x
+  return 0
+}
+fn f_tl_targ(xs: Vec<ThreadLocal<handle S>>) -> i64 { return 0 }
+
+type ATL = ThreadLocal<handle S>
+fn f_tl_alias(x: ATL) -> i64 { return 0 }
+
+static TL_H: ThreadLocal<handle S> = ThreadLocal.define(fn() -> handle S { return null })
+static TL_G: ThreadLocal<gc? S> = ThreadLocal.define(fn() -> gc? S { return null })

@@ -1,0 +1,9 @@
+// 第 0 步探针：E0227-N36 改写方案验证（同上加 @safe，报 E0227 + W0307、不触发 E0335）
+struct T { v: i64 }
+struct Hold { slot: borrow T }
+@safe("probe") fn f(v: Vec<T>, i: i64, own g: borrow(mut) Hold) -> void {
+  rcheck(v) {
+    var r: borrow(mut) Hold = own g
+    r.slot = v[i]
+  }
+}
