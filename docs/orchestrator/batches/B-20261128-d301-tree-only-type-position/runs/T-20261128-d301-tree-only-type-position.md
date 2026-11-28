@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-d301-tree-only-type-position.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-d301-tree-only-type-position
-- 工作分支：orch/T-20261128-d301-tree-only-type-position；最新提交：e0a348b2
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261128-d301-tree-only-type-position；最新提交：e17e84f0
+- 当前阶段：MERGED（已并入 develop）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 53m4s（Agent 42m54s + 测试 10m10s）；消耗：agy 735.6k · claude 3.12M ($2.76)
 
 ## 状态迁移
@@ -21,6 +21,7 @@
 | 2026-11-29 00:13:24 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 cc6d36ae |
 | 2026-11-29 00:16:48 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-d301-tree-only-type-position |
 | 2026-11-29 00:27:31 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261128-d301-tree-only-type-position |
+| 2026-11-29 00:29:10 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 

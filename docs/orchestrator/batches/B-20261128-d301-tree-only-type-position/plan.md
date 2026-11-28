@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
+| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -114,7 +114,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d301-tree-only-type-position · D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713
 
-- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261128-d301-tree-only-type-position` 已推送，待合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 53m4s（Agent 42m54s + 测试 10m10s）
 - **累计 Token 与费用**：agy 735.6k · claude 3.12M ($2.76)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d301-tree-only-type-position.md) · [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [详细流水](runs/T-20261128-d301-tree-only-type-position.md)
