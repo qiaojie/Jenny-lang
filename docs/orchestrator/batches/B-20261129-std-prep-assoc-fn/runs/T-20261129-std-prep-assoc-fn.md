@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-std-prep-assoc-fn.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-std-prep-assoc-fn
-- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：13fafe6e
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h27m（Agent 1h2m + 测试 24m13s）；消耗：agy 1.01M · claude 4.27M ($3.11)
+- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：459887d1
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h36m（Agent 1h4m + 测试 32m7s）；消耗：agy 1.01M · claude 6.15M ($3.89)
 
 ## 状态迁移
 
@@ -21,15 +21,16 @@
 | 2026-11-29 04:27:23 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-29 04:42:36 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d0a2c1e4 |
 | 2026-11-29 04:49:28 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-assoc-fn |
+| 2026-11-29 04:59:06 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS），终态已推送 orch/T-20261129-std-prep-assoc-fn |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 57 | 23 | 7 | 280（-1） | 114 | 39 | 9 |
 - impact_scan：可比 6617 个，预测外 0 处
-- fuzz：种子 825644001，健全性缺陷 0/0
+- fuzz：种子 825644002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -39,6 +40,8 @@
 - 已全面落实第 0 步核对补充建议：复用前端唯一真值键 surface_ast.implEntityKey（未改 impl_pat.ts），并抽取共享辅助 findImplEntityForMethod 供 post_inst.ts 与 gc_cycle_graph.ts 共用。
 - 返工新增单分支配对语料 E0339-P51（.jni 写 @operator("+")、.jn 省略，双处断言 2*10+3==23）并纳入 exec_tests #124，补齐此前 E0345-P115 因 == 结构相等兜底未能锁住 U1 回退的缺口（撤回变异 #4 实测单报 E0339 变红）。
 - 逐一核查全仓消费 memberCands/memberAll/opCands 的 8 处读点并实测确认原 FC-7 viaDefault 跳过分支严格无可观测差异，已从 decl_index.ts 删除该防御分支与 jnImplKeys，使剩余改动分支 100% 承重且全被单点撤回变异击杀。
+- 返工删除了 FC-7 viaDefault 跳过分支：配对 .jni/.jn 的 trait impl 现在会各织入一份默认体提供者，目前所有消费点都没有可观测差异（留出探针 H12、H15 复核通过），以后如果改成按提供者个数判歧义，需要留意。
+- D318（类型集形参上的用户 impl 关联函数）第 0 步定为不同根，仍保持开放，待后续类型集专项单处理。
 
 ## 流程摩擦
 

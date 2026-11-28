@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
+| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -104,6 +104,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261129-std-prep-assoc-fn。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m49s
 - **相关产出**：提交 `13fafe6e`
+
+#### 步骤 8：独立返工复核（PASS）（2026-11-29 04:59:04 +09:00）
+
+- **做了什么**：这一单修好了“.jni 声明、.jn 实现”时调用 Boxy.new()、Lim.get() 这类无 self 关联函数会崩溃、跑不起来的问题。上轮退回只是缺两条测试，这轮都处理了：实施方补了一条用 + 算符的测试，我故意把对应逻辑删掉后，这条测试确实变红；另一个没有实际作用的防御分支已删掉，我新写的刁钻用例在删除后照样全部通过。门禁全过，没有发现安全性问题，D290、D320 两条台账已标为已验收。
+- **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m38s · 测试耗时 7m54s · Token 1.88M（in 22 / out 7.9k / think 529 / cache 1.85M） · $0.78 · 12 轮
+- **相关产出**：提交 `459887d1` · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/README.md) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jn](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jn) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jni](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_probes/h15_paired_generic_trait_default/case.jni) · [docs/tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md](../../../tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md) · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,17 +117,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-assoc-fn · 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h27m（Agent 1h2m + 测试 24m13s）
-- **累计 Token 与费用**：agy 1.01M · claude 4.27M ($3.11)
+- **结论**：独立验收与全量门禁全部通过（自动返工 1 次），分支 `orch/T-20261129-std-prep-assoc-fn` 已推送，待合入 develop。
+- **总耗时拆解**：总 1h36m（Agent 1h4m + 测试 32m7s）
+- **累计 Token 与费用**：agy 1.01M · claude 6.15M ($3.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [详细流水](runs/T-20261129-std-prep-assoc-fn.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 既有探针 docs/tests/2026-11-27_s2_4_prep_cleanup_acceptance_probes/p3_paired_assoc_fn/case.jn 由崩溃 TyCoverageError 转为正常报 E0305（与设计卡 impact-predict 一致，library/ 与 benchmarks/ 零变化）。
   - 配对 .jn 中 `val b = Boxy.new()`（省略目标类型标注）由旧的 E0311+E0348 正常收敛为与单文件 .jn 一致的 E0311+E0345（已落单分支反例 E0345-N425）。
   - D318 经第 0 步实测与核对确认属不同根因（泛型类型集实例化，与无 self 关联函数配对无关），本单未并入且未改动 D318 台账，留待后续类型集专项单处理。
   - 已全面落实第 0 步核对补充建议：复用前端唯一真值键 surface_ast.implEntityKey（未改 impl_pat.ts），并抽取共享辅助 findImplEntityForMethod 供 post_inst.ts 与 gc_cycle_graph.ts 共用。
   - 返工新增单分支配对语料 E0339-P51（.jni 写 @operator("+")、.jn 省略，双处断言 2*10+3==23）并纳入 exec_tests #124，补齐此前 E0345-P115 因 == 结构相等兜底未能锁住 U1 回退的缺口（撤回变异 #4 实测单报 E0339 变红）。
   - 逐一核查全仓消费 memberCands/memberAll/opCands 的 8 处读点并实测确认原 FC-7 viaDefault 跳过分支严格无可观测差异，已从 decl_index.ts 删除该防御分支与 jnImplKeys，使剩余改动分支 100% 承重且全被单点撤回变异击杀。
+  - 返工删除了 FC-7 viaDefault 跳过分支：配对 .jni/.jn 的 trait impl 现在会各织入一份默认体提供者，目前所有消费点都没有可观测差异（留出探针 H12、H15 复核通过），以后如果改成按提供者个数判歧义，需要留意。
+  - D318（类型集形参上的用户 impl 关联函数）第 0 步定为不同根，仍保持开放，待后续类型集专项单处理。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·编码与自检】docs_audit.ts 链接检查将前序第 0 步核对补充（80d8d60b）中未加反引号的 Jenny 类型写法 `[](u8?)` 误判为失效 Markdown 链接 `u8?`；本次仅为其补齐行内代码反引号，未改任何原文语义。
 <!-- ORCH:END:human_summary -->
