@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-std-prep-assoc-fn.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-std-prep-assoc-fn
-- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：ee9b0160
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h5m（Agent 47m41s + 测试 17m24s）；消耗：agy 796.6k · claude 4.27M ($3.11)
+- 工作分支：orch/T-20261129-std-prep-assoc-fn；最新提交：050a3f15
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h20m（Agent 1h2m + 测试 17m24s）；消耗：agy 1.01M · claude 4.27M ($3.11)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-11-29 04:03:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 c7b18ef8 |
 | 2026-11-29 04:09:13 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-assoc-fn |
 | 2026-11-29 04:27:23 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-11-29 04:42:36 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d0a2c1e4 |
 
 ## 主控实测
 
@@ -35,6 +36,8 @@
 - 配对 .jn 中 `val b = Boxy.new()`（省略目标类型标注）由旧的 E0311+E0348 正常收敛为与单文件 .jn 一致的 E0311+E0345（已落单分支反例 E0345-N425）。
 - D318 经第 0 步实测与核对确认属不同根因（泛型类型集实例化，与无 self 关联函数配对无关），本单未并入且未改动 D318 台账，留待后续类型集专项单处理。
 - 已全面落实第 0 步核对补充建议：复用前端唯一真值键 surface_ast.implEntityKey（未改 impl_pat.ts），并抽取共享辅助 findImplEntityForMethod 供 post_inst.ts 与 gc_cycle_graph.ts 共用。
+- 返工新增单分支配对语料 E0339-P51（.jni 写 @operator("+")、.jn 省略，双处断言 2*10+3==23）并纳入 exec_tests #124，补齐此前 E0345-P115 因 == 结构相等兜底未能锁住 U1 回退的缺口（撤回变异 #4 实测单报 E0339 变红）。
+- 逐一核查全仓消费 memberCands/memberAll/opCands 的 8 处读点并实测确认原 FC-7 viaDefault 跳过分支严格无可观测差异，已从 decl_index.ts 删除该防御分支与 jnImplKeys，使剩余改动分支 100% 承重且全被单点撤回变异击杀。
 
 ## 流程摩擦
 
