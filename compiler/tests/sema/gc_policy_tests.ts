@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { checkFile, checkFiles, toFileSpan, type FrontendResult } from "../../src/check_file.ts";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { coreOf } from "../../src/core/lower.ts";
@@ -229,4 +230,158 @@ fn mk() -> void {
     policy: { effectivePolicy: "rc_only", warnGcSelfCycles: true },
   });
   assert.equal(gRes.truncated, true, "多态递归应触及深度上限并标记 truncated=true");
+});
+
+/** 从 FrontendResult[] 抽取指定诊断码的全部文件级坐标 `resolve(file):startLine:startCol` */
+function collectFileSpans(results: readonly FrontendResult[], code: string): string[] {
+  const out: string[] = [];
+  for (const r of results) {
+    for (const seg of r.current.segs) {
+      for (const d of seg.diagnostics) {
+        if (d.code !== code) continue;
+        const sp = toFileSpan(d.span, seg.segment);
+        out.push(`${resolve(sp.file)}:${sp.startLine}:${sp.startCol}`);
+      }
+    }
+    for (const p of r.paired) {
+      if (p.diag.code !== code) continue;
+      const sp = p.diag.span;
+      out.push(`${resolve(sp.file)}:${sp.startLine}:${sp.startCol}`);
+    }
+  }
+  return out;
+}
+
+test("GC-P8 配对 .jni/.jn 跨界强环 W0308 四种入口精确落点与联合去重（F1 回归锁）", () => {
+  withTempDir((dir) => {
+    const libDir = join(dir, "lib");
+    mkdirSync(libDir, { recursive: true });
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "app"\n\n[dependencies]\nlib = { path = "lib" }\n`,
+      "utf8",
+    );
+    writeFileSync(
+      join(dir, "case.jn"),
+      `module app\nimport lib\npub fn run() -> i64 { return lib.touch() }\n`,
+      "utf8",
+    );
+    writeFileSync(join(libDir, "Tapestry.toml"), `[package]\nname = "lib"\n`, "utf8");
+    const modJni = join(libDir, "mod.jni");
+    const modJn = join(libDir, "mod.jn");
+    writeFileSync(
+      modJni,
+      "```jenny_decl\nmodule lib\npub struct Boxed { pub back: gc? Node = null }\npub struct Node { pub owned: handle(own)? Boxed = null }\npub fn touch() -> i64\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      modJn,
+      "module lib\npub struct Boxed { pub back: gc? Node = null }\npub struct Node { pub owned: handle(own)? Boxed = null }\npub fn touch() -> i64 { return 1 }\n",
+      "utf8",
+    );
+
+    const W0308 = "W0308_GC_POTENTIAL_STRONG_CYCLE";
+    const want = [`${resolve(modJni)}:3:20`];
+    assert.deepEqual(collectFileSpans([checkFile(join(dir, "case.jn"), false)], W0308), want, "根包入口");
+    assert.deepEqual(collectFileSpans([checkFile(modJn, false)], W0308), want, ".jn 入口");
+    assert.deepEqual(collectFileSpans([checkFile(modJni, false)], W0308), want, ".jni 入口");
+    assert.deepEqual(collectFileSpans(checkFiles([modJn, modJni], false), W0308), want, "联合入口去重");
+
+    // 真实 CLI 入口（--ai-json）校验渲染与去重一致
+    const cliBoth = runCli(["check", modJn, modJni, "--ai-json"]);
+    assert.equal(cliBoth.status, 0, cliBoth.stderr);
+    const parsed = JSON.parse(cliBoth.stdout);
+    assert.equal(parsed.warningCount, 1, cliBoth.stdout);
+    const allSpans = [
+      ...parsed.files.flatMap((f: { segments: { diagnostics: { code: string; span: { file: string; startLine: number; startCol: number } }[] }[]; pairedDiagnostics: { code: string; span: { file: string; startLine: number; startCol: number } }[] }) => [
+        ...f.segments.flatMap((s) => s.diagnostics),
+        ...f.pairedDiagnostics,
+      ]),
+    ].filter((d: { code: string }) => d.code === W0308);
+    assert.equal(allSpans.length, 1);
+    assert.equal(resolve(allSpans[0].span.file), resolve(modJni));
+    assert.equal(allSpans[0].span.startLine, 3);
+    assert.equal(allSpans[0].span.startCol, 20);
+  });
+});
+
+test("GC-P9 配对 .jni/.jn forbid E0520 三种入口精确落点与联合去重（F1 回归锁）", () => {
+  withTempDir((dir) => {
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "app"\n\n[build]\ngc_policy = "forbid"\n`,
+      "utf8",
+    );
+    const mJni = join(dir, "m.jni");
+    const mJn = join(dir, "m.jn");
+    writeFileSync(
+      mJni,
+      "```jenny_decl\nmodule m\npub struct S { pub x: i64 }\npub fn g(s: gc S) -> i64\n```\n",
+      "utf8",
+    );
+    writeFileSync(
+      mJn,
+      "// comment line 1\nmodule m\npub struct S { pub x: i64 }\npub fn g(s: gc S) -> i64 { return s.x }\n",
+      "utf8",
+    );
+
+    const E0520 = "E0520_GC_FORBIDDEN_BY_POLICY";
+    const wantJn = [`${resolve(mJn)}:4:13`, `${resolve(mJni)}:4:13`];
+    const wantJni = [`${resolve(mJni)}:4:13`];
+    assert.deepEqual(collectFileSpans([checkFile(mJn, false)], E0520), wantJn, ".jn 入口");
+    assert.deepEqual(collectFileSpans([checkFile(mJni, false)], E0520), wantJni, ".jni 入口");
+    assert.deepEqual(collectFileSpans(checkFiles([mJn, mJni], false), E0520), wantJn, "联合入口去重");
+
+    const cliJn = runCli(["check", mJn]);
+    assert.equal(cliJn.status, 1);
+    assert.ok(cliJn.stdout.includes(`${mJn}:4:13`) || cliJn.stderr.includes(`${mJn}:4:13`), cliJn.stdout + cliJn.stderr);
+    assert.ok(cliJn.stdout.includes(`${mJni}:4:13`) || cliJn.stderr.includes(`${mJni}:4:13`), cliJn.stdout + cliJn.stderr);
+  });
+});
+
+test("GC-P10 多蓝图段 .jni（第 2 段 lineOffset > 2）从 .jn / .jni / 联合入口坐标精确不串段", () => {
+  withTempDir((dir) => {
+    writeFileSync(
+      join(dir, "Tapestry.toml"),
+      `[package]\nname = "multi"\n\n[build]\ngc_policy = "forbid"\n`,
+      "utf8",
+    );
+    const pJni = join(dir, "p.jni");
+    const pJn = join(dir, "p.jn");
+    // 第 1 段 lineOffset = 2（行 2..3），第 2 段 lineOffset = 9（行 9 放 pub fn h(s: gc S) -> i64）
+    writeFileSync(
+      pJni,
+      [
+        "```jenny_decl",
+        "module p",
+        "pub struct S { pub x: i64 }",
+        "```",
+        "",
+        "中间说明文字 1",
+        "中间说明文字 2",
+        "```jenny_decl",
+        "pub fn h(s: gc S) -> i64",
+        "```",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    writeFileSync(
+      pJn,
+      [
+        "module p",
+        "pub struct S { pub x: i64 }",
+        "pub fn h(s: gc S) -> i64 { return s.x }",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+
+    const E0520 = "E0520_GC_FORBIDDEN_BY_POLICY";
+    const wantJn = [`${resolve(pJn)}:3:13`, `${resolve(pJni)}:9:13`];
+    const wantJni = [`${resolve(pJni)}:9:13`];
+    assert.deepEqual(collectFileSpans([checkFile(pJn, false)], E0520), wantJn, "多蓝图段 .jn 入口");
+    assert.deepEqual(collectFileSpans([checkFile(pJni, false)], E0520), wantJni, "多蓝图段 .jni 入口");
+    assert.deepEqual(collectFileSpans(checkFiles([pJn, pJni], false), E0520), wantJn, "多蓝图段联合入口");
+  });
 });
