@@ -121,3 +121,13 @@ AI 编码先导盲测里，模型给自定义泛型容器写 `val q: RingBuf<i64
 - **通过项**：`D290` + `D320` 根因定位和修法（在 `buildIndex` 生产处按 `implEntityKey` 收敛配对提供者；`findImplEntityForMethod` 两处共用）独立判定为根本解决；门禁 regress 42/42、fuzz `825644001` 缺陷 0/0、`impact_scan` 预测外 0；14 组留出探针（含同名异源、模块限定、多种位置、拆分 `impl` 块、形参改名）全部符合预期，未发现健全性缺陷。
 - **退回原因（缺测试锁，`test_gap`）**：撤回变异 M-C（去掉 `opOfProv` 的 U1 `@operator` 回退）后，实施方全部语料仍然通过，`E0345-P115` 用的 `==` 被结构相等兜底掩盖，只有留出探针 `h14_u1_operator_add`（`@operator("+")`）变红（报 `E0339`）；撤回变异 M-B（去掉 FC-7 `viaDefault` 跳过）全量存活。
 - **必改**：① 补一条非 `==` 算符的 U1 配对语料加 `jrt` 断言，并在日志实测撤回 U1 回退后变红；② FC-7 分支补锁死用例，或实测证明没有可观测差异后由实施线决定删除，或保留并注明；③ 更新撤回变异表并重跑门禁。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-11-29）
+- **返工提交**：`3d3ebc1c`（代码与语料）及本分支末次 `docs(tasks)` 收口提交
+- **必改项完成情况**：
+  1. **U1 `@operator` 回退补锁**：新增单分支配对语料 [`compiler/tests/spec_corpus/E0339/E0339-P51/`](../../compiler/tests/spec_corpus/E0339/E0339-P51/)（`.jni` 写非 `==` 算符 `@operator("+")`，`.jn` 省略并实现 `self.x * 10 + o.x`，`.jn` `go()` 与 `.jni` `jenny_test` 双处断言 `2*10+3 == 23`）并纳入 `exec_tests.ts` #124；导出副本撤回 `decl_index.ts` `opOfProv` 的 `return ownOperatorOf(bpFn)` 后，`spec_corpus --strict --only E0339-P51` 0/1 变红（多 `E0339`），`jenny check E0339-P51/case.jn` 精确报 `E0339_UNKNOWN_MEMBER_OR_METHOD`。
+  2. **FC-7 `viaDefault` 跳过分支清理**：逐一核查全仓消费 `memberCands`/`memberAll`/`opCands` 的 8 处读点并实测确认原 `decl_index.ts:421` 的 `!(isBp && jnImplKeys.has(pk))` 严格无可观测差异，已删除该分支与 `jnImplKeys`（并在任务日志 §4.1–§4.2 写明论证与撤回表记录），剩余全部改动分支 100% 承重且被单点撤回变异击杀。
+  3. **门禁与收口（`3d3ebc1c` 导出副本实测）**：`npm run typecheck` 0 错误；`regress.ts` **42/42** 通过（E16 2795 条 `run 2773/2773`，E20 124/124，E23 接受且干净 544 / 缺陷 `0/0`，E24 默认种子 1 缺陷 `0/0`，E34 capability 0，E36 冲突 0，E37/E40/E42 全绿）；`regress.ts --catalog` **309/309** 一致；`gc_policy_tests.ts` **11/11** 通过；任务日志、回测清单与台账 `D290`/`D320` 状态轨迹已同步更新；`preflight.ts` 全项通过。

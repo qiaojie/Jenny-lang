@@ -1170,6 +1170,7 @@
   - → 2026-11-28 补充互链（`agy-code`，`T-20261128-ai-std-orch-plans`）：同场景若换为用户泛型 `struct` 的无 `self` 关联函数（如 `val b: Boxy<i64> = Boxy.new()`），除配对 `.jn` 同样抛 `TyCoverageError` 外，`jenny_test` 段虽零诊断过 `check` 却在 `jrt` 报 `unrunnable: 泛型关联函数 Boxy.new 缺检查器实例化注解`；泛型实例化注解与 `jrt` 字典传递缺口已登记为 [`D320`](#d320)，建议与本条同单并修
   - → 已排单（2026-11-29 `claude-acceptance` 起草 Phase 1.0 `std` 清障单 [`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)，批次 `B-20261129-std-prep-assoc-fn`，与 `D320` 同单；起草复测 `develop` @ `9aed548e` 现象仍在）
   - → **已修复，待独立验收**（2026-11-29 `agy-code`，`T-20261129-std-prep-assoc-fn` 提交 `5044797a`，根本解决：`decl_index.ts:buildIndex` 复用唯一键函数 `surface_ast.implEntityKey` 按 `(modKey, implEntityKey)` 收敛同模块配对 `.jni` 无体桩与 `.jn` 实现体方法提供者、跳过重复 `viaDefault` 织入并在 `opOfProv` 沿用 `.jni` 蓝图 `@operator`（U1）；抽取 `findImplEntityForMethod` 供 `post_inst.ts` 与 `gc_cycle_graph.ts` 共用优先取有体实现实体；不改 `gen.ts` 消费端；新增 `E0345-P108`～`P116`/`N424`/`N425`、`E0518-P2`、`E0317-N28`/`N29` 与 `exec_tests` #124、`gc_policy_tests` `GC-P11`，`regress` 42/42）
+  - → **返工补锁，待独立验收**（2026-11-29 `agy-code`，`T-20261129-std-prep-assoc-fn` 返工提交 `3d3ebc1c`：新增非 `==` 算符配对语料 `E0339-P51` [`@operator("+")` 省略，`.jn` 与 `jenny_test` 双处验证 `2*10+3==23`] 并纳入 `exec_tests` #124，撤回 `opOfProv` U1 回退实测报 `E0339` 变红；全仓 8 处消费者核查确认原 FC-7 `viaDefault` 跳过分支无可观测差异后删除该分支，全部剩余改动 100% 承重且被单点撤回变异击杀；`regress` 42/42、`E16` 2773/2773、`E20` 124/124、`--catalog` 309/309）
 
 ### D291
 
@@ -1605,6 +1606,7 @@
   - 开放（🟡 Minor；2026-11-28 `agy-code` 经 `ledger_seq.ts alloc` 领号登记，排入 Phase 1.0 标准库建设前置清障单）
   - → 已排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)，批次 `B-20261129-std-prep-assoc-fn`，与 `D290` 同单；起草复测 `9aed548e`：配对 `.jn` `TyCoverageError`、配对 `.jni` `jenny_test` `unrunnable` 仍在，单文件 `.jn` 同写法 pass）
   - → **已修复，待独立验收**（2026-11-29 `agy-code`，`T-20261129-std-prep-assoc-fn` 提交 `5044797a`，与 [`D290`](#d290) 同根根本解决：`decl_index.ts:buildIndex` 收敛配对 `.jni`/`.jn` 重复 `ImplEntity` 提供者后，配对 `.jn` 与 `gen.ts:472` 就地定型 `jenny_test` 均不再误落入多候选冲突，`call_sig.ts:sigOf` 正常回写 `e.ty` 与 `e.inst.call`，`gen.ts` 零特判直发字典；新增 `E0345-P108`～`P116`/`N424`/`N425`、`E0518-P2` 及 `exec_tests` #124 断言区分 `sizeof<i32>()==4` / `sizeof<i64>()==8` 全通）
+  - → **返工补锁，待独立验收**（2026-11-29 `agy-code`，`T-20261129-std-prep-assoc-fn` 返工提交 `3d3ebc1c`：同步 `D290` 补齐 `E0339-P51` U1 `@operator("+")` 锁死语料与 `exec_tests` #124 运行断言并移除无可观测差异的 FC-7 `viaDefault` 跳过分支，提交态 `regress` 42/42、`--catalog` 309/309 通过）
 
 ### D321
 

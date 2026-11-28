@@ -203,6 +203,7 @@
 - 配对模块下“无期望类型推不出 `T` 的 `val b = Boxy.new()`”在基线因撞上配对双实体缺陷而报 `E0311 + E0348`（级联），修复后与单文件 `.jn`、跨模块及 `jenny_test` 统一对齐为 `E0311 + E0345`（非崩溃、非放行，属同一根因自然收敛）。
 - `D318` 已确认与 `D290`/`D320` 不同根（单文件 `typeSetAssocFuncSig` 缺用户 `impl` 提供者分支），按交接单 §1 第 2 条与第 0 步核对答复不并入本单，台账 `D318` 保持开放待后续排期。
 - 按第 0 步核对补充落实两项结构收敛：① 复用既有唯一键函数 `surface_ast.implEntityKey`（`impl_pat.ts` 未改，未新建第二份键函数）；② 抽取 `decl_index.ts:findImplEntityForMethod` 供 `post_inst.ts` 与同源触点 `gc_cycle_graph.ts` 共用（避免 `.jni` 在前时 GC 强环闭包静默漏报）。
+- 返工轮（`3d3ebc1c`）补锁与精简：① 既有 `E0345-P115` 使用 `==` 被结构相等兜底掩盖，返工新增非 `==` 算符配对语料 `E0339-P51`（`@operator("+")`）并纳入 `exec_tests` #124，撤回 `opOfProv` U1 回退实测报 `E0339` 变红；② 全仓 8 处 `memberCands`/`memberAll`/`opCands` 消费点逐一核查证明原 FC-7 `viaDefault` 跳过分支无可观测差异，已删除该分支与 `jnImplKeys`，使剩余全部改动分支 100% 承重且被单点撤回变异击杀。
 
 ## 流程摩擦
 
@@ -278,3 +279,49 @@
 - **G2 红格与 G4 结果**：G2 先红 `spec_corpus` 8/14 红、`GC-P11` 红、`exec_tests` #124 红；G4 导出副本 `regress` 42/42、`--catalog` 309/309、`gc_policy_tests` 11/11、3 刀单点撤回变异全红、fuzz `825644000` 缺陷 0/0、`preflight.ts` 退出码 0、`docs_audit` 失效链接 0。
 - **修法性质汇总**：根本解决 2 项（`buildIndex` 配对提供者收敛；`findImplEntityForMethod` 共用有体实体选取），补丁 0 项，临时措施 0 项（新登记 0、退役 0）；`patch_census` 各项 `+0`（`R -1`）。
 - **已知未做**：[`D318`](../../ledger/compiler.md#d318) 经第 0 步实测与核对确认不同根，本单不修、台账维持开放待后续类型集专项单处理。
+
+---
+
+## 4. 返工轮（2026-11-29，提交 `3d3ebc1c`）
+
+回应独立验收报告 [`2026-11-28_std_prep_assoc_fn_acceptance.md`](../../tests/2026-11-28_std_prep_assoc_fn_acceptance.md) §5 必改清单（缺测试锁 `test_gap`，未涉及缺陷或架构返工，未触发铁律 5）：
+
+### 4.1 必改项逐条落实
+
+1. **U1 `@operator` 回退补锁（非 `==` 算符）**：
+   - 新增独立单分支配对语料 [`compiler/tests/spec_corpus/E0339/E0339-P51/`](../../../compiler/tests/spec_corpus/E0339/E0339-P51/)（`case.jni` 声明 `@operator("+") pub fn add(self, o: V) -> V`；`case.jn` 省略 `@operator` 属性并实现 `self.x * 10 + o.x`；在 `.jn` 函数体 `go()` 与 `.jni` `jenny_test` 均调用 `V.mk(2) + V.mk(3)` 并断言结果为 `23`，可严格区分操作数次序与非默认运算）；
+   - 将 `E0339/E0339-P51/case.jn`（`--fn go`）与 `E0339/E0339-P51/case.jni`（2 项 `outcomes`）纳入 [`compiler/tests/runtime/exec_tests.ts`](../../../compiler/tests/runtime/exec_tests.ts) #124，同步执行 `checkFile` 零错误校验与 `jenny run` 真跑断言。
+2. **FC-7 `viaDefault` 跳过分支排查与清理（原 `decl_index.ts:421` `!(isBp && jnImplKeys.has(pk))`）**：
+   - 逐一核查全仓消费 `memberCands` / `memberAll` / `opCands` 的全部 8 处读点，确认该分支在现行架构下**严格无可观测差异**：
+     1. `call_sig.ts:603`（关联函数候选）与 `decl_index.ts:674`（`hasUserDrop`）：显式过滤 `!p.viaDefault`；
+     2. `call_sig.ts:480` 与 `operators.ts:421`：仅布尔判空（`.length > 0`）；
+     3. `decl_index.ts:479`（`pickProvider`）：固定取首个非默认或首个默认命中（`hits.filter(h => !h.prov.viaDefault)[0] ?? hits[0]!`），不判多候选歧义；
+     4. `decl_rules.ts:646, 666`（同模块成员/算符重叠 `E0317`）：仅比对 `other.entity.id < me.id`；所有产出诊断的 `.jn` 检查入口均以 `.jn` 为 `files[0]`、`.jni` 在后（`e_jn.id < e_jni.id`），直检 `.jni` 不传入 `.jn`，因此配对 `.jni` 的 `viaDefault` 永不触发误报；
+     5. `decl_check.ts:81, 92`（`checkPackageImplOverlap`）：接收经 `mergePairedAst` 合并后的单模块 AST，配对 `.jni`/`.jn` 不会分立并存；
+     6. `gen.ts:472`（`jenny run` 就地定型）：丢弃诊断，且 `gen.ts:501` 对 `inputs` 中全部 `ImplDecl` 均发射 `viaDefault` 候选。
+   - **处理决定**：从 [`compiler/src/verify/decl_check/decl_index.ts`](../../../compiler/src/verify/decl_check/decl_index.ts) 删除无实际作用的 `!(isBp && jnImplKeys.has(pk))` 条件与 `jnImplKeys` 集合（净减 3 行），使本单全部剩余新增分支 100% 承重且全部被单点撤回变异击杀。
+
+### 4.2 完整撤回变异实测表（含返工补齐的第 4、5 刀）
+
+每刀仅改 1 处并在导出副本上独立实测：
+
+| 刀次 | 单点撤回位置 | 实测结果 |
+| :---: | :--- | :--- |
+| **变异 1** | `decl_index.ts:416` 撤回 `if (isBp && m.body === null && jnImplFns.has(...)) continue;` | **变红**：`spec_corpus --only E0345-P109,E0345-P110` 0/2 失败（均抛 `TyCoverageError`）；`jenny run E0345-P110/case.jni` 0/3 失败（`unrunnable`） |
+| **变异 2** | `decl_index.ts:701-702` 撤回 `findImplEntityForMethod` 优先 `fn.body !== null` | **变红**：`gc_policy_tests.ts` `GC-P11` 失败（`post_inst` 漏报 `E0305`）；独立直调 `checkGcStrongCycles` 实测 `W0308 count: 0` |
+| **变异 3** | `decl_index.ts:376` 将 `pairKeyOf` 从 `implEntityKey(...)` 退回 `implIdOf(ent)` | **变红**：`spec_corpus --only E0345-P114`（`T -> U` 改名）0/1 失败（`TyCoverageError`）；`jenny run E0345-P114/case.jni` 0/2 失败（`unrunnable`） |
+| **变异 4（返工新增）** | `decl_index.ts:401` 撤回 `opOfProv` 中的 `if (bpFn !== undefined) return ownOperatorOf(bpFn);`（`git archive 3d3ebc1c` 导出副本实测） | **变红**：`spec_corpus --strict --only E0339-P51` **0/1 失败（多 `E0339`，退出码 1）**；`jenny check E0339-P51/case.jn` 报 `[E0339_UNKNOWN_MEMBER_OR_METHOD] 类型 'V' 未实现二元运算符 '@operator("+")'`（退出码 1） |
+| **变异 5（FC-7 清理实证）** | 原 `decl_index.ts:421` 删除 `!(isBp && jnImplKeys.has(pk))` 与 `jnImplKeys`（即提交 `3d3ebc1c` 现态） | **全量存活且零差异（已正式删除该防御分支）**：`regress.ts` 42/42、`E16` 2773/2773、`E20` 124/124、`gc_policy_tests` 11/11、含配对 trait `impl` 语料 `E0345-P116` 与验收探针 `H12` 均零回归；理由见 §4.1 第 2 条 8 消费点论证 |
+
+### 4.3 返工提交态门禁实测（提交 `3d3ebc1c` 导出副本）
+
+- **`npm run typecheck`**：`tsc 0 错误`；
+- **G4 导出副本 `regress.ts` + `regress.ts --catalog`**：**42 / 42 通过**，`--catalog` **309 / 309 一致**：
+  - `E16 规范语料`：**2795 条**，`run 2773/2773`，`gap 18`，`known 4`（128 / 128 码）；
+  - `E20 参考执行`：**124 / 124** 通过（#124 覆盖全部 11 组正例含 `E0339-P51` `.jn`/`.jni`）；
+  - `E23 参考执行·差分`：接受且干净 **544**（+1）、未验证 225、**健全性缺陷 0（内存）/ 0（类型）**、拒绝且违例 282、illtyped 327、疑似误拒 186、非内存拒绝 1054；
+  - `E24 差分模糊`（默认种子 1 × 1000）：接受 116（干净 85 / 未验证 31），**健全性缺陷 0 / 0**；
+  - `E34 能力缺口门禁`：2879 单元，接受 769，capability 跳过 **0**；
+  - `E36 typeOf 写入冲突`：7380 单元，冲突 **0**；`E37` 15/15；`E38` 3/3；`E40` 52 文件 0 绕过；`E42` `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；
+- **`gc_policy_tests.ts`**：**11 / 11** 通过；
+- **本返工轮流程摩擦**：无（前序轮已上报并解决的 `docs_audit.ts` 反引号问题不重复上报）。
