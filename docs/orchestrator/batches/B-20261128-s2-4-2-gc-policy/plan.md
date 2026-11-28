@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
+| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,8 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261128-s2-4-2-gc-policy | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
 | P02 | T-20261128-s2-4-2-gc-policy | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器/运行时：本单首次正式验收会话没有产出可解析的回执，挂起为决策 Q1；用户选 A 续跑 | 低 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
-| P03 | T-20261128-s2-4-2-gc-policy | 验收线退回：修 F1（根本修法）：以 .jn 为入口时，凡落在配对 .jni 蓝图段 AST（段内坐标）上的诊断（目前是 E0520 与 W0308），先按所属 | 低 | 待处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
+| P03 | T-20261128-s2-4-2-gc-policy | 验收线退回：修 F1（根本修法）：以 .jn 为入口时，凡落在配对 .jni 蓝图段 AST（段内坐标）上的诊断（目前是 E0520 与 W0308），先按所属 | 低 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
+| P04 | T-20261128-s2-4-2-gc-policy | 返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC：本轮返工按验收报告 F1 要求在 co | 中 | 待处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -34,6 +35,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261128-s2-4-2-gc-policy | 运行异常：claude 回执无法解析 | 已拍板 | 选 A：实施线不需要操作，让验收线继续 | [decisions/T-20261128-s2-4-2-gc-policy_Q1.md](decisions/T-20261128-s2-4-2-gc-policy_Q1.md) |
+| Q02 | T-20261128-s2-4-2-gc-policy | 预测外影响：返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC | 待拍板 | — | [decisions/T-20261128-s2-4-2-gc-policy_Q2.md](decisions/T-20261128-s2-4-2-gc-policy_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -114,6 +116,12 @@
 - **做了什么**：gc_policy 三档的主体做得扎实：清单 [build] 校验、命令行覆盖、forbid 全目标禁 gc、强引用环检测都按规范实现了。我另外写了 25 个没公开的探针，又做了 4 刀撤回实验，大部分都过了。只有一个问题：检查 .jn 文件时，如果错误或警告落在配对的 .jni 蓝图里，报出的行号会错一两行，指到错误的源码，正确的那条还被去重吞掉了；同时检查两个文件时，同一条还会报两次。这不影响该不该报错，但违反了第 0 步约定的“落点与入口无关”，修法清楚、范围也在本单内，所以退回实施线自动返工一轮。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m2s · 测试耗时 0s · Token 6.57M（in 72 / out 42.9k / think 15.3k / cache 6.41M） · $3.09 · 37 轮
 - **相关产出**：提交 `1f3176ad` · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance.md) · [docs/tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md](../../../tests/2026-11-28_s2_4_2_gc_policy_acceptance_probes/README.md)（共 39 个探针文件） · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
+
+#### 步骤 9：返工修改（第 1 轮）（待用户裁定）（2026-11-28 21:01:58 +09:00）
+
+- **做了什么**：返工的 F1 坐标问题已经用统一修法解决：25 格验收留出探针、新增的精确行列测试锁、撤回变异以及导出副本全量回归（42/42）都已经全部通过。但在跑提交前检查时，全仓比对发现这一统一修法顺手把一条既有语料（E0203-N36）原本少算一行的报错行号从第 4 行修正成了真正出错的第 5 行（错误码和是否报错完全没变）。因为这条变化不在第 0 步的事先预测清单里，我没有私自改清单，特停下来请你拍板：推荐选 A 认可这处同源修正、补入预测清单后放行验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m54s · 测试耗时 0s · Token 184.8k（in 138.5k / out 46.2k / think 25.6k / cache 6.59M） · 3 轮
+- **相关产出**：[docs/log/tasks/T-20261128-s2-4-2-gc-policy.md](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,9 +129,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-2-gc-policy · S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h10m（Agent 1h0m + 测试 10m10s）
-- **累计 Token 与费用**：agy 890.8k · claude 10.91M ($6.48)
+- **结论**：当前等待你拍板（预测外影响：返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC）。
+- **总耗时拆解**：总 1h24m（Agent 1h14m + 测试 10m10s）
+- **累计 Token 与费用**：agy 1.08M · claude 10.91M ($6.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [详细流水](runs/T-20261128-s2-4-2-gc-policy.md)
 - **需你留意的任务事项（共 8 项）**：
   - compiler/src/backend/js/gen.ts:4562 处保留了一条称 ToHeapDyn 未由 compat.ts 发出的旧注释；因 backend/js/ 属并行单 S2.4-3 负责范围，本单按边界未触碰（仅清理了 compat.ts:141 同类注释，并实测 ownership_checker.ts:4022 effTyOf 对全仓约 50 个 heap dyn 文件零差异），留待 S2.4-3 或后续顺手更新。
