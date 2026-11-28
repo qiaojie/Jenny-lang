@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-3-gc-jrt-runtime
-- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：35c512ca
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h13m（Agent 1h10m + 测试 3m12s）；消耗：agy 1.35M · claude 3.62M ($2.59)
+- 工作分支：orch/T-20261128-s2-4-3-gc-jrt-runtime；最新提交：2a3348a5
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h41m（Agent 1h31m + 测试 9m59s）；消耗：agy 1.35M · claude 21.53M ($9.62)
 
 ## 状态迁移
 
@@ -18,11 +18,16 @@
 | 2026-11-28 21:13:16 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-28 22:07:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 88430498 |
 | 2026-11-28 22:10:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-3-gc-jrt-runtime |
+| 2026-11-28 22:38:29 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- regress --full --with-cli：42/42
+- patch_census：| 合计 | 54 | 22 | 7 | 282 | 113 | 39 | 9 |
+- impact_scan：可比 6503 个，预测外 0 处
+- fuzz：种子 103122001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -31,3 +36,9 @@
 - 纳入两项 SOP §4.3 连带根本修复：① jrt.ts ownArg 对 storage === "shared" 具名位置按值 copy（补 String 单测与端到端回归，零泄漏零双释）；② jrt.ts Vec.push/reserveVec/insertVec 重分配按 old.cells.length 计步（tick(cost)），根治 A16-N1 无限 push 循环在 ref_exec 中 O(N^2) 挂死问题。
 - 24 条 S2.4-1 exec: skip 语料中 22 条已转真跑通过（18 条直跑 + 4 条含泛型辅助函数的 E0106-P23/E0515-P42/E0515-P43/E0515-P45 标 exec: driver 且非泛型入口真跑通过）；剩余 2 条非 gc 阻塞（E0106-P20 受 D274 阻塞、E0215-P3 归 M6 async）保留 skip 并刷新理由。
 - 本单未在 fuzz.ts 中新增 gc 算子（仅以批次新种子 103122000 回归既有模糊测试 0/0 缺陷）；§8.4 免视图 for 脱糖覆盖全部线性容器（Vec/[N]T/String UTF-8），关联容器 HashMap 待 v0.3 标准库落地时沿同入口接入；与 S2.4-2 并行合入仅在 compiler.md 与 regression_catalog.md 存在常规文档合并点。
+- The base brings 5 new corpus cases (W0308-P2–P5 and E0520-P2) whose `exec: skip` reason says the runtime assertions come with S2.4-3. So after the merge, this task's claim that it cleared every gc exec skip pointing at S2.4-3 no longer holds: the formal acceptance step must decide whether these 5 count as unfinished work for this task.
+- The catalog E16 row now reads 2750 cases, run 2728/2728, gap 18, known 4, 128/128 codes covered (I ran spec_corpus --strict after the merge). This task added no corpus cases; the 48 new ones come from the base's S2.4-2, and none of the case IDs overlap.
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge-step prompt says to run the relevant `*-check` commands, but it doesn't say where they live: there are none in tools/ or in any package.json. I found them in spec_change_sop.md (`node src/jenny.ts grammar-check` and the rest), and spec_corpus.ts is under compiler/tools/, not the top-level tools/ path the catalog row suggests. It took some searching, but every check ran.

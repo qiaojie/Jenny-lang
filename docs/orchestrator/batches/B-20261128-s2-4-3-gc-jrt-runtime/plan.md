@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
+| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261128-s2-4-3-gc-jrt-runtime | 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge-step prompt says to run the relevant | 低 | 已处理 | [issues/T-20261128-s2-4-3-gc-jrt-runtime.md](issues/T-20261128-s2-4-3-gc-jrt-runtime.md) | — |
+| P02 | T-20261128-s2-4-3-gc-jrt-runtime | 验收线退回：锁住 FC-10：补一条撤回 FC-10（jrt.ts ownArg 去掉 st === "shared" 分支）就会变红的断言。二选一：（a）改  | 低 | 待处理 | [issues/T-20261128-s2-4-3-gc-jrt-runtime.md](issues/T-20261128-s2-4-3-gc-jrt-runtime.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -92,6 +93,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-3-gc-jrt-runtime。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m12s
 - **相关产出**：提交 `35c512ca`
+
+#### 步骤 5：验收前合并基准并解冲突（2 个文件）（2026-11-28 22:17:26 +09:00）
+
+- **做了什么**：I merged the latest develop into this task's branch and settled the two conflicting files. The code conflict was an export list: develop added two new GC policy and cycle-check modules, so I kept those exports, and this task deleted the old "GC not supported at runtime" guard, so I removed its export. The doc conflict was the corpus count row in the regression catalog: I re-ran the corpus check after the merge and wrote in the measured numbers (2750 cases, all passing), keeping both sides' history notes. Type checking, the registry consistency checks and the main test suites all pass, so the formal acceptance can start.
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m26s · 测试耗时 0s · Token 1.23M（in 50 / out 8.9k / think 2.1k / cache 1.18M） · $0.75 · 26 轮
+- **相关产出**：提交 `74ffd23d`
+
+#### 步骤 6：独立验收（REWORK）（2026-11-28 22:38:29 +09:00）
+
+- **做了什么**：本单的托管堆运行时我独立核过：计数、弱引用、原位覆写、gc fn / gc dyn、循环脱糖和两个过渡窗口都没发现问题，32 个盲测探针全部符合，全量回归和模糊测试也都是绿的。退回只有一个原因：实施方顺手修的一处“省略 own 传 String”的行为，配的回归测试把修复撤掉也照样通过，等于没锁住。我已写好能区分修没修的示例程序，实施线补一条断言就行。同时请实施线把合并带进来的 5 条“等 S2.4-3 再跑”的过期跳过标注一并刷新。另外发现一个老问题：本模块有同名类型时，按模块限定写的类型转换匹配不上；它不是本单引入的，已登记成台账 D319。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m14s · 测试耗时 6m47s · Token 16.68M（in 172 / out 66.7k / think 18.3k / cache 16.41M） · $6.29 · 88 轮
+- **相关产出**：提交 `2a3348a5` · [docs/tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md](../../../tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md) · [docs/tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes/README.md](../../../tests/2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes/README.md)（共 15 个探针文件） · [docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -99,14 +112,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-3-gc-jrt-runtime · S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h13m（Agent 1h10m + 测试 3m12s）
-- **累计 Token 与费用**：agy 1.35M · claude 3.62M ($2.59)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h41m（Agent 1h31m + 测试 9m59s）
+- **累计 Token 与费用**：agy 1.35M · claude 21.53M ($9.62)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [详细流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 已退役临时措施 T15（删 verify/gc/gc_runtime_guard.ts 与 gen.ts TEMP(T15)，gen.ts K 回落 -1），并经 ledger_seq.ts 新登记两条过渡窗口临时措施：T16（KA/KB 隐式守卫窗口，归 S2.5 退役）与 T17（域结束残余强环归 fail 窗口，归 S2.7 退役）。
   - 35 号语料 A16-N1 原写 keep.push(n) 在 S2.4-1 Q2 后触发 E0211，参照 A11-P1 先例迁写为 keep.push(n.clone()) 后静态零诊断并在注入 gcRcMax=8 下实测触发 REFCOUNT_OVERFLOW（rc === 8）。
   - 纳入两项 SOP §4.3 连带根本修复：① jrt.ts ownArg 对 storage === "shared" 具名位置按值 copy（补 String 单测与端到端回归，零泄漏零双释）；② jrt.ts Vec.push/reserveVec/insertVec 重分配按 old.cells.length 计步（tick(cost)），根治 A16-N1 无限 push 循环在 ref_exec 中 O(N^2) 挂死问题。
   - 24 条 S2.4-1 exec: skip 语料中 22 条已转真跑通过（18 条直跑 + 4 条含泛型辅助函数的 E0106-P23/E0515-P42/E0515-P43/E0515-P45 标 exec: driver 且非泛型入口真跑通过）；剩余 2 条非 gc 阻塞（E0106-P20 受 D274 阻塞、E0215-P3 归 M6 async）保留 skip 并刷新理由。
   - 本单未在 fuzz.ts 中新增 gc 算子（仅以批次新种子 103122000 回归既有模糊测试 0/0 缺陷）；§8.4 免视图 for 脱糖覆盖全部线性容器（Vec/[N]T/String UTF-8），关联容器 HashMap 待 v0.3 标准库落地时沿同入口接入；与 S2.4-2 并行合入仅在 compiler.md 与 regression_catalog.md 存在常规文档合并点。
+  - The base brings 5 new corpus cases (W0308-P2–P5 and E0520-P2) whose `exec: skip` reason says the runtime assertions come with S2.4-3. So after the merge, this task's claim that it cleared every gc exec skip pointing at S2.4-3 no longer holds: the formal acceptance step must decide whether these 5 count as unfinished work for this task.
+  - The catalog E16 row now reads 2750 cases, run 2728/2728, gap 18, known 4, 128/128 codes covered (I ran spec_corpus --strict after the merge). This task added no corpus cases; the 48 new ones come from the base's S2.4-2, and none of the case IDs overlap.
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】The merge-step prompt says to run the relevant `*-check` commands, but it doesn't say where they live: there are none in tools/ or in any package.json. I found them in spec_change_sop.md (`node src/jenny.ts grammar-check` and the rest), and spec_corpus.ts is under compiler/tools/, not the top-level tools/ path the catalog row suggests. It took some searching, but every check ran.
 <!-- ORCH:END:human_summary -->
