@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-28（B1、B2a 已验收合入；B2b 交接单与批次起草完成待派单）
+> **最后更新：** 2026-11-28（B2b 已验收合入；Wave 1 出口核对通过，进入 Wave 2）
 
 ---
 
@@ -48,15 +48,16 @@
 - [x] `D287` 健全性小单（🔴 Major，同单带 P-29 前置 `D164`：字面量元组作比较操作数崩溃 / 误报）：`drop` 掉 `heap fn` 闭包后再调用，检查器漏报、运行期 `READ_MOVED`（基线既有，fuzz `20280030`）。改 `ownership_checker`，与 `P-29` 同区，排在 `P-29` 实施之前：[交接单](../handoff/T-20261126-d287-d164-call-moved-tuple-cmp.md)，批次 [`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 第 1 单（2026-11-26 起草；用户定 `D164`（字面量元组比较崩溃 / 误报，P-29 前置）并入本单） ✅ 2026-11-26 · 快进合入 `95b071e2` · [验收报告](../tests/2026-11-26_d287_d164_call_moved_tuple_cmp_acceptance.md)（关 `D287`、`D164`；用户决策 Q1 选 B：无约束字面量元组比较按自然型定型，规范回填登记 `G-41`；新登 `D288`、`D289`、`D291`、`D292`）
 - [x] `P-29` 元组与可变类型参数包实施单（P-29 已拍板，附录 E）：[交接单](../handoff/T-20261126-p29-tuple-step1.md)，批次 [`B-20261126-wave1-tail`](../orchestrator/batches/B-20261126-wave1-tail/plan.md) 第 2 单，依赖第 1 单合入（2026-11-26 起草）；关闭 `D134`、`D153`、`D165`（2026-11-26 并入 `D276`：静态被测值同一漏报）、`D167`（及 `D147` `val` 解构），退役 `T12`。**依赖第 1 单已合入（2026-11-26），可开工**：编排器当前没有后台进程，需重新运行 `node tools/orchestrator.ts run B-20261126-wave1-tail`（新进程会加载 `T-20261126-orch-accept-merge-develop` 的新流程） ✅ 2026-11-27 · 快进合入 `580e16bc` · [复核报告](../tests/2026-11-26_p29_tuple_step1_acceptance_rework.md)、[第二次复核报告](../tests/2026-11-26_p29_tuple_step1_acceptance_rework2.md)（关 `D134`、`D153`、`D165` + `D276`、`D167`、`G-33`，`T12` 转正退役，`D147` 的 `val` 解构部分已验收；决策 Q1 选 B：`val` 与 `match` / `is` / `guard` / `while` 同口径收紧报 `E0201`；Q3 选 B：本单扩修主控 fuzz 撞出的 `D296`（类型集方法调用只取首个候选签名，Major）；Q5 选 A：接受 `D296` 修法的严格口径，比 next/01 §3.3 更严的部分登记 `D298`）
 - [x] 配对比较收口单（`P-26` 已合入，现在可开工，可与 `D287` / `P-29` 并行）：`D263`（`impl` 形参约束）、`D264`（用户 2026-11-26 裁定：`.jn` 重述 `.jni` 已声明的 `const` / `static` 报 `E0317`）、`D265` + `D266`（具体关联投影归一与歧义），都在 `blueprint_signature.ts`；同单带 `D271`（以 `.jn` 为入口时不检查配对 `.jni` 的测试区）：[交接单](../handoff/T-20261126-paired-sig-closeout.md)，批次 [`B-20261126-paired-sig-closeout`](../orchestrator/batches/B-20261126-paired-sig-closeout/plan.md)（2026-11-26 起草） ✅ 2026-11-26 · `64567fbc` · [验收报告](../tests/2026-11-26_paired_sig_closeout_acceptance.md)（关 `D263`～`D266`、`D271`；新登 `D290`、`D293`、`D294`；合入时与 `D164` 语料撞号，配对单的 `E0345-N350` / `N351` 改为 `N356` / `N357`）
-- [ ] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿。**`P-29` 已合入，现在可以做**（`T12` 退役后在用临时措施应已清零，核对时一并确认；`S2.4-0` 合入后顺带把回测清单 E2 / E11 同步到 144 码 / 26 故障名）
+- [x] Wave 1 出口核对：提案总表下方批次 2B′ 对账表中 P-07 §3.3、§3.4 与 P-21 乙三行改状态；`E34` `capability` 0；`regress` 全绿。**`P-29` 已合入，现在可以做**（`T12` 退役后在用临时措施应已清零，核对时一并确认；`S2.4-0` 合入后顺带把回测清单 E2 / E11 同步到 144 码 / 26 故障名） ✅ 2026-11-28 · [核对报告](../tests/2026-11-28_wave1_exit_check.md)（`regress --full --with-cli` 42/42、`--catalog` 一致、`E34` capability 0、`TEMP(Txx)` 0 处；流程摩擦清单见报告 §6，待用户定）
 - [ ] **Wave 1 尾部加固**（[加固方案](./2026-11-27_wave1_tail_hardening_plan.md)，用户 2026-11-27 拍板 `A-split` + `B-3step` + `顺序 1`；交接单 2026-11-27 起草）：
   - [x] A-fast 编排器提示词与 SOP 四处摩擦清障（副本保留 `docs/`、注入 fuzz 号段、解冲突提示、控制流壳核查清单与铁律 5 刹车）：[交接单](../handoff/T-20261127-orch-prompt-friction.md)，手动单 ✅ 2026-11-27 · 已验收，合入 `develop` @ `ea969db0`
   - [x] A-gate 主控 fuzz 缺陷先在基线上自动重放，基线既有缺陷不触发返工、`reworkCount` 保真：[交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md)，手动单 ✅ 2026-11-27 · 已验收（[报告](../tests/2026-11-27_orch_fuzz_baseline_replay_acceptance.md)），合入本地 `develop` @ `58328f44`（未推送；合入时无批次在跑，下次 `run` 即加载新代码）
     - [ ] 后续小修：用例 11(e) 断言 `includes("不稳定")` 会被计数行“不稳定 0”满足，改为断言 `cls === "unstable"`（验收 F1，轻微，搭下一张编排器单）
   - [x] B1 基线地雷清障 `D304` + `D305` + `D299` + `D306`：[交接单](../handoff/T-20261127-wave1-tail-mines.md)，批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md) ✅ 2026-11-27 · `db589847` · [返工复核报告](../tests/2026-11-27_wave1_tail_mines_acceptance_rework.md)
   - [x] B2a `jrt` 比较 / 算术跨族收紧 + E28 `SH/` 矩阵 + 严格 `jrt` 全仓扫雷：[交接单](../handoff/T-20261127-jrt-strict-eq-binop.md)，批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md) ✅ 2026-11-28 · 收口 `54ec38fb` · [验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)（关 `D309`；新登 `D307`、`D308`）
-  - [ ] B2b 槽位写入与函数返回边界类型族核对（`coerce` 规则统一、槽位族标签、返回路径全覆盖，同批关 `D307`，`D308` 由第 0 步实测定）：[交接单](../handoff/T-20261128-jrt-slot-family-tags.md)，批次 [`B-20261128-jrt-slot-family`](../orchestrator/batches/B-20261128-jrt-slot-family/plan.md)（2026-11-28 起草，带完整第 0 步），**派单提交推送后可开跑**
+  - [x] B2b 槽位写入与函数返回边界类型族核对（`coerce` 规则统一、槽位族标签、返回路径全覆盖，同批关 `D307`，`D308` 由第 0 步实测定）：[交接单](../handoff/T-20261128-jrt-slot-family-tags.md)，批次 [`B-20261128-jrt-slot-family`](../orchestrator/batches/B-20261128-jrt-slot-family/plan.md) ✅ 2026-11-28 · 收口 `27cc7570` · [返工复核报告](../tests/2026-11-27_jrt_slot_family_tags_acceptance_rework.md)（关 `D307`、`D310`～`D312`、`D314`；`D308` 实测零误报维持开放；新登 `D313`）
   - [ ] 切片 C `D41` 局部双向约束求解器重构：Wave 2 阶段性稳定后、C99 后端前单独立项（准入：B2a `SH/` 矩阵全绿）
+- [ ] Wave 1 流程摩擦：[出口核对报告](../tests/2026-11-28_wave1_exit_check.md) §6.2 列 9 项未解决的摩擦，待用户定改哪些规则
 
 ## 3. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层（前置：Wave 1 出口；P-04 `v4` 已拍板）
 
