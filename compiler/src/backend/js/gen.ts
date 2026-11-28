@@ -2667,7 +2667,8 @@ export class JsGen {
         itInner.op === "..="
           ? `if (rt.truth(rt.binop(">=", ${i}, ${hi}, ${st}), ${st})) break ${lp.js}; ${i} = ${incExpr};`
           : `${i} = ${incExpr};`;
-      this.loops.push({ ...lp, inner: `${lp.outer} + 1`, cont: step });
+      // continue 须退出本轮 rt.enter() 作用域（释放本轮局部与隐式守卫），回到 lp.outer 并执行步进
+      this.loops.push({ ...lp, inner: lp.outer, cont: step });
       this.loopBodyStmts(s.body);
       this.loops.pop();
       this.popScope();
@@ -2712,7 +2713,8 @@ export class JsGen {
         this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item ?? "_")}, ${elemPlace}, false, ${st}${exSlot !== null ? `, ${exSlot}` : ""});`);
       }
       this.emit(`${i} += 1n;`);
-      this.loops.push({ ...lp2, inner: `${lp2.outer} + 1` });
+      // continue 须退出本轮 rt.enter() 作用域（释放本轮绑定与局部守卫），保留外围 <for arena> 守卫
+      this.loops.push({ ...lp2, inner: lp2.outer });
       this.loopBodyStmts(s.body);
       this.loops.pop();
       this.popScope();
@@ -2724,20 +2726,97 @@ export class JsGen {
     }
     // 借用遍历（core/02 §4.3、§4.4）：
     // - 经 gc 路径到达的线性容器（next/03 §8.4，覆盖 Vec<T> / [N]T / String 及 .iterate() / .enumerate() 解包后）：
-    //   去视图按槽位下标循环（每次迭代读当前 len 与第 i 槽，不建 J.iterView，允许循环体内经别名增删而不误报 STALE_REF）；
-    //   S2.5（设计卡 FC-11，退役 T16）：元素为 UniqueMove 时每轮在 O 上登记 KA + KB(Read)，轮末/continue/break/return/? 释放。
-    // - 非 gc 路径：循环开始时取遍历视图，元素位置来自视图——循环中容器重新分配时下一次经视图访问即报失效（R0 §2）。
+    //   去视图按槽位下标循环——外围仅求值一次稳定根（非位置根放进拥有槽持有至循环结束），每轮迭代从稳定根重新走过
+    //   经 gc 边的路径，重新锚定当轮 O 与容器位置再读 len 与第 i 槽（允许循环体替换上游 gc 边而不悬垂）；
+    //   S2.5（设计卡 FC-11，退役 T16）：元素为 UniqueMove 时每轮在当轮 O 上登记 KA + KB(Read)，轮末/continue/break/return/? 释放。
+    // - 非 gc 路径：循环开始时取遍历视图，元素位置来自视图——循环中容器重新分配时下一次经视图访问即报失效。
     const gcFor = this.peelGcForIter(it);
-    let gcForObj: string | null = null;
-    let view: string;
     if (gcFor !== null && !gcFor.nullable) {
-      gcForObj = this.tmp(`rt.gcRefVal(${this.gplace(gcFor.gcExpr)}, ${st})`);
-      const anchored = this.emitGcSuffixFromObj(gcForObj, gcFor.suffix, st);
-      view = anchored.isPlace ? anchored.code : this.tmp(`rt.tmp(${anchored.code}, ${st})`);
-    } else {
-      const src = this.gplace(it);
-      view = this.tmp(`J.iterView(rt, ${src}, ${st})`);
+      this.emit(`rt.enter();`);
+      const { root, segs: prefixSegs } = this.peelGcForPrefix(gcFor.gcExpr);
+      const rootRes = this.gp(root);
+      let rootLoc: string;
+      if (rootRes.isPlace) {
+        rootLoc = rootRes.code;
+      } else {
+        const gr = `$gr${this.tmpN++}`;
+        this.emit(`const ${gr} = rt.decl("<gc for root>", ${rootRes.code}, true, ${st});`);
+        rootLoc = this.tmp(`rt.place(${gr}, ${st})`);
+      }
+      const prePrefixIdx: (string | null)[] = prefixSegs.map((seg) => {
+        if (seg.kind !== "index") return null;
+        const ic = `$gi${this.tmpN++}`;
+        this.emit(`const ${ic} = rt.decl("<gc for idx>", ${this.gv(seg.index)}, true, ${st});`);
+        return this.tmp(`rt.place(${ic}, ${st})`);
+      });
+      const preSuffixIdx: (string | null)[] = gcFor.suffix.map((seg) => {
+        if (seg.kind !== "index") return null;
+        const ic = `$gi${this.tmpN++}`;
+        this.emit(`const ${ic} = rt.decl("<gc for idx>", ${this.gv(seg.index)}, true, ${st});`);
+        return this.tmp(`rt.place(${ic}, ${st})`);
+      });
+      const lpGc = this.loopCtx(s.label);
+      const i = `$i${this.tmpN++}`;
+      this.emit(`let ${i} = 0n;`);
+      this.open(`${lpGc.js}: for (;;)`);
+      this.emit(`rt.tick();`);
+      this.emit(`rt.enter();`);
+      this.pushScope();
+      let gcLoc = rootLoc;
+      for (let pi = 0; pi < prefixSegs.length; pi++) {
+        const seg = prefixSegs[pi]!;
+        if (seg.kind === "field") {
+          const fk = this.fieldKeyFor(seg.targetTy, seg.name);
+          gcLoc = this.tmp(`rt.subLoc(${gcLoc}, ${JSON.stringify(fk)})`);
+        } else if (seg.kind === "deref") {
+          gcLoc = this.tmp(`rt.derefPlace(${gcLoc}, ${st})`);
+        } else {
+          gcLoc = this.tmp(`rt.${seg.unchk ? "uindex" : "index"}(${gcLoc}, ${prePrefixIdx[pi]!}, ${st})`);
+        }
+      }
+      const gcForObj = this.tmp(`rt.gcRefVal(${gcLoc}, ${st})`);
+      const anchored = this.emitGcSuffixFromObj(gcForObj, gcFor.suffix, st, preSuffixIdx);
+      const view = anchored.isPlace ? anchored.code : this.tmp(`rt.tmp(${anchored.code}, ${st})`);
+      this.emit(`if (${i} >= rt.len(${view}, ${st})) { rt.exit(${st}); rt.stackRestore(${lpGc.smark}, ${st}); break; }`);
+      const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
+      this.open(`if (rt.isUniqueAt(${elemPlace}, ${st}))`);
+      this.emit(`rt.decl("<gc for guard>", rt.gcEnterGuard(${gcForObj}, "Read", ${st}), true, ${st});`);
+      this.close();
+      if (s.itemPattern !== null) {
+        const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
+        this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
+        this.declareMatches(mm, s.itemPattern, st, "all", s.itemTy ?? null);
+      } else if (indexed) {
+        const ix = this.bind(s.item ?? "_");
+        this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.int(${i}, "isize"), true, ${st}, "isize");`);
+        if (s.second === null) throw new Unsupported("二元 iter fn 须双绑定", s.span);
+        const ex = this.bind(s.second);
+        const sTy = s.secondType ?? s.secondTy ?? null;
+        if (sTy !== null) this.declTypes.set(ex, sTy);
+        const sSlot = this.slotTyCode(sTy);
+        this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.second)}, ${elemPlace}, false, ${st}${sSlot !== null ? `, ${sSlot}` : ""});`);
+      } else {
+        const ex = this.bind(s.item ?? "_");
+        const exTy = s.itemType ?? s.itemTy ?? null;
+        if (exTy !== null) this.declTypes.set(ex, exTy);
+        const exSlot = this.slotTyCode(exTy);
+        this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item ?? "_")}, ${elemPlace}, false, ${st}${exSlot !== null ? `, ${exSlot}` : ""});`);
+      }
+      this.emit(`${i} += 1n;`);
+      // continue 须退出本轮迭代的 rt.enter() 作用域（释放本轮绑定与 <gc for guard>），保留外围稳定根作用域
+      this.loops.push({ ...lpGc, inner: lpGc.outer });
+      this.loopBodyStmts(s.body);
+      this.loops.pop();
+      this.popScope();
+      this.emit(`rt.exit(${st});`);
+      // S2.1：迭代回边恢复帧栈水位（next/07 §4）
+      this.emit(`rt.stackRestore(${lpGc.smark}, ${st});`);
+      this.close();
+      this.emit(`rt.exit(${st});`);
+      return;
     }
+    const src = this.gplace(it);
+    const view = this.tmp(`J.iterView(rt, ${src}, ${st})`);
     const i = `$i${this.tmpN++}`;
     this.emit(`let ${i} = 0n;`);
     this.open(`${lp.js}: for (;;)`);
@@ -2746,11 +2825,6 @@ export class JsGen {
     this.emit(`rt.enter();`);
     this.pushScope();
     const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
-    if (gcForObj !== null) {
-      this.open(`if (rt.isUniqueAt(${elemPlace}, ${st}))`);
-      this.emit(`rt.decl("<gc for guard>", rt.gcEnterGuard(${gcForObj}, "Read", ${st}), true, ${st});`);
-      this.close();
-    }
     if (s.itemPattern !== null) {
       const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
       this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
@@ -2772,7 +2846,7 @@ export class JsGen {
       this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item ?? "_")}, ${elemPlace}, false, ${st}${exSlot !== null ? `, ${exSlot}` : ""});`);
     }
     this.emit(`${i} += 1n;`);
-    // continue 须退出本轮迭代的 rt.enter() 作用域（释放本轮绑定与 <gc for guard>），回到 lp.outer
+    // continue 须退出本轮迭代的 rt.enter() 作用域，回到 lp.outer
     this.loops.push({ ...lp, inner: lp.outer });
     this.loopBodyStmts(s.body);
     this.loops.pop();
@@ -2822,7 +2896,8 @@ export class JsGen {
       this.emit(`const ${js} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.drainAt(rt.place(${box}, ${st}), ${i}, ${st}), true, ${st}${exSlot !== null ? `, ${exSlot}` : ""});`);
     }
     this.emit(`${i} += 1n;`);
-    this.loops.push({ ...lp, inner: `${lp.outer} + 1` });
+    // continue 须退出本轮 rt.enter() 作用域（释放本轮拥有元素与局部守卫），保留外围 <for own> 容器槽
+    this.loops.push({ ...lp, inner: lp.outer });
     this.loopBodyStmts(s.body);
     this.loops.pop();
     this.popScope();
@@ -5233,15 +5308,58 @@ export class JsGen {
     return this.peelLastGcEdge(e);
   }
 
-  /** 从已锚定的 GcRefV 沿后缀构造位置/值（零重复求值 + 两跳断边不悬垂） */
+  /** 将 `for` §8.4 迭代源的 gcExpr 剥离为“循环稳定根 + 每轮重走的投影前缀”（next/03 §8.4 脱糖每轮重读） */
+  private peelGcForPrefix(e: Expr): {
+    readonly root: Expr;
+    readonly segs: readonly (
+      | { readonly kind: "field"; readonly targetTy: TypeExpr | null; readonly name: string }
+      | { readonly kind: "deref" }
+      | { readonly kind: "index"; readonly index: Expr; readonly unchk: boolean }
+    )[];
+  } {
+    const rev: (
+      | { readonly kind: "field"; readonly targetTy: TypeExpr | null; readonly name: string }
+      | { readonly kind: "deref" }
+      | { readonly kind: "index"; readonly index: Expr; readonly unchk: boolean }
+    )[] = [];
+    let cur: Expr = e;
+    for (;;) {
+      if (cur.kind === "FieldExpr" && this.staticPath(cur) === null) {
+        const tgtArena = this.resolveExprArenaTy(cur.target);
+        if (tgtArena !== null && isArenaRef(tgtArena)) break;
+        rev.push({ kind: "field", targetTy: this.resolveExprGcTy(cur.target), name: cur.name });
+        cur = cur.target;
+        continue;
+      }
+      if (cur.kind === "UnaryExpr" && cur.op === "*") {
+        rev.push({ kind: "deref" });
+        cur = cur.operand;
+        continue;
+      }
+      if (cur.kind === "IndexExpr") {
+        const tgtArena = this.resolveExprArenaTy(cur.target);
+        if (tgtArena !== null && isArenaRef(tgtArena)) break;
+        const unchk = cur.target.kind === "IdentExpr" && this.uncheckSeqs.has(cur.target.name);
+        rev.push({ kind: "index", index: cur.index, unchk });
+        cur = cur.target;
+        continue;
+      }
+      break;
+    }
+    return { root: cur, segs: rev.reverse() };
+  }
+
+  /** 从已锚定的 GcRefV 沿后缀构造位置/值（零重复求值 + 两跳断边不悬垂；支持预求值下标槽） */
   private emitGcSuffixFromObj(
     goVar: string,
     suffix: NonNullable<ReturnType<JsGen["peelLastGcEdge"]>>["suffix"],
     st: string,
+    preIdx?: readonly (string | null)[],
   ): { readonly code: string; readonly isPlace: boolean } {
     let cur = this.tmp(`rt.gcPlaceLoc(${goVar}, ${st})`);
     let isPlace = true;
-    for (const seg of suffix) {
+    for (let si = 0; si < suffix.length; si++) {
+      const seg = suffix[si]!;
       if (seg.kind === "field") {
         const fk = this.fieldKeyFor(seg.targetTy, seg.name);
         cur = isPlace
@@ -5252,7 +5370,7 @@ export class JsGen {
         cur = this.tmp(`rt.optChain(${cur}, ${JSON.stringify(fk)}, ${st})`);
         isPlace = false;
       } else if (seg.kind === "index") {
-        const ix = this.gp(seg.index).code;
+        const ix = preIdx?.[si] ?? this.gp(seg.index).code;
         cur = this.tmp(`rt.${seg.unchk ? "uindex" : "index"}(${cur}, ${ix}, ${st})`);
         isPlace = true;
       } else {

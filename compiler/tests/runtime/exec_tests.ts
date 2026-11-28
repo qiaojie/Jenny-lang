@@ -6209,4 +6209,198 @@ fn ok_noop() -> i64 { return 1 }
   assert.match(outLeak.detail, /守卫/);
 });
 
+test("S2.5 返工 D-1：两跳 gc 路径 for 遍历每轮重读（H14 UniqueMove / H15 复制型 / 非位置根单次求值 / 当轮 O 读锁）", () => {
+  const ld = compileChecked(`
+struct Item { v: i64, p: heap i64 }
+struct Bag { items: Vec<Item>, n: i64 }
+struct Owner { child: gc Bag }
+struct NBag { items: Vec<i64> }
+struct NOwner { child: gc NBag }
+struct Counter { calls: i64 }
+
+fn mk_bag(k: i64) -> gc Bag {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: k, p: new heap i64 { k } })
+  xs.push(Item { v: k * 10, p: new heap i64 { k * 10 } })
+  xs.push(Item { v: k * 100, p: new heap i64 { k * 100 } })
+  return new gc Bag { items: own xs, n: 0 }
+}
+
+fn mk_nbag(k: i64) -> gc NBag {
+  var xs: Vec<i64> = Vec.new()
+  xs.push(k)
+  xs.push(k * 10)
+  xs.push(k * 100)
+  return new gc NBag { items: own xs }
+}
+
+fn mk_owner_once(c: gc Counter) -> gc Owner {
+  c.calls = c.calls + 1
+  return new gc Owner { child: mk_bag(1) }
+}
+
+fn mk_bag_once(c: gc Counter) -> gc Bag {
+  c.calls = c.calls + 1
+  return mk_bag(1)
+}
+
+// H15：两跳复制型元素 for 遍历，循环体经别名替换上游 gc 边，每轮按 next/03 §8.4 脱糖重读路径（s == 221）
+fn p_two_hop_for_copy() -> i64 {
+  val o1: gc NOwner = new gc NOwner { child: mk_nbag(1) }
+  val o2: gc NOwner = o1
+  var s: i64 = 0
+  for x in o1.child.items {
+    o2.child = mk_nbag(2)
+    s = s + x
+  }
+  assert(s == 221)
+  return s
+}
+
+// H14：两跳 UniqueMove 元素 for 遍历，循环体经别名替换上游 gc 边；当轮旧 child 凭 KA 保活，轮末立即析构，下轮重读新 child
+fn p_two_hop_for_unique() -> i64 {
+  val init: gc Bag = mk_bag(1)
+  val w_init: gc(weak) Bag = init.weak()
+  val o1: gc Owner = new gc Owner { child: init }
+  drop init
+  val o2: gc Owner = o1
+  var s: i64 = 0
+  for x in o1.child.items {
+    o2.child = mk_bag(2)
+    s = s + x.v
+  }
+  if w_init.is_alive() { return -1 }
+  assert(s == 221)
+  return s
+}
+
+// 非位置根表达式（调用结果）只求值一次并由循环外临时槽持有，不重复调用
+fn p_rvalue_root_eval_once() -> i64 {
+  val cnt1: gc Counter = new gc Counter { calls: 0 }
+  var s1: i64 = 0
+  for x in mk_owner_once(cnt1).child.items {
+    s1 = s1 + x.v
+  }
+  val cnt2: gc Counter = new gc Counter { calls: 0 }
+  var s2: i64 = 0
+  for x in mk_bag_once(cnt2).items {
+    s2 = s2 + x.v
+  }
+  if cnt1.calls != 1 || cnt2.calls != 1 { return -1 }
+  return s1 + s2
+}
+
+// 反例：两跳 UniqueMove 遍历期间直接写当轮重锚定的 child（经别名）仍须报 RUNTIME_BORROW_VIOLATION
+fn neg_two_hop_same_child_write() -> i64 {
+  val o1: gc Owner = new gc Owner { child: mk_bag(1) }
+  val b_alias: gc Bag = o1.child
+  for x in o1.child.items {
+    b_alias.items.clear()
+    return x.v
+  }
+  return 0
+}
+`, "s25_rework_d1_two_hop_for.jn");
+  assert.equal(runInt(ld, "p_two_hop_for_copy"), 221n);
+  assert.equal(runInt(ld, "p_two_hop_for_unique"), 221n);
+  assert.equal(runInt(ld, "p_rvalue_root_eval_once"), 222n);
+  assertFault(ld, "neg_two_hop_same_child_write", "RUNTIME_BORROW_VIOLATION");
+});
+
+test("S2.5 返工 D-2 & T-1：区间 / arena / for own / gc 借用 for 的 continue 出口守卫释放（H01 / H06）", () => {
+  const ld = compileChecked(`
+struct Box2 { v: i64 }
+struct Holder { opt: gc? Box2, n: i64 }
+struct Item { v: i64, p: heap i64 }
+struct Bag { items: Vec<Item>, n: i64 }
+struct Node { kind: i64 }
+
+fn mk_bag() -> gc Bag {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 1, p: new heap i64 { 1 } })
+  xs.push(Item { v: 2, p: new heap i64 { 2 } })
+  xs.push(Item { v: 3, p: new heap i64 { 3 } })
+  return new gc Bag { items: own xs, n: 0 }
+}
+
+// H01：区间 for (..) 内 guard 窄化 + continue，循环后写入 h.n 必须放行
+fn p_range_continue_guard() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  var s: i64 = 0
+  for i in 0..3 {
+    guard h.opt != null else { return -1 }
+    s = s + h.opt.v
+    if i == 0 { continue }
+  }
+  h.n = 9
+  return s + h.n
+}
+
+// 闭区间 for (..=) 末轮 continue 触发出口 break，循环后写入 h.n 必须放行
+fn p_range_incl_continue_guard() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  var s: i64 = 0
+  for i in 0..=2 {
+    guard h.opt != null else { return -1 }
+    s = s + h.opt.v
+    if i == 2 { continue }
+  }
+  h.n = 9
+  return s + h.n
+}
+
+// H06（锁验收变异 A-4）：gc 借用 for 内 continue（无 break），循环后写入 b.n 必须放行
+fn p_gcfor_continue() -> i64 {
+  val b: gc Bag = mk_bag()
+  var s: i64 = 0
+  for x in b.items {
+    if x.v == 1 { continue }
+    s = s + x.v
+  }
+  b.n = 7
+  return s + b.n
+}
+
+// for own 内 guard 窄化 + continue，循环后写入 h.n 必须放行
+fn p_forown_continue_guard() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 1, p: new heap i64 { 1 } })
+  xs.push(Item { v: 2, p: new heap i64 { 2 } })
+  xs.push(Item { v: 3, p: new heap i64 { 3 } })
+  var s: i64 = 0
+  for own it in own xs {
+    guard h.opt != null else { return -1 }
+    s = s + h.opt.v
+    if it.v == 1 { continue }
+  }
+  h.n = 9
+  return s + h.n
+}
+
+// @safe arena 切片 for 内 guard 窄化 + continue，循环后写入 h.n 必须放行
+@safe("S25-D2")
+fn p_arena_for_continue_guard() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  var a: BumpArena = BumpArena.new(128)
+  val sl: arena(mut) []Node = a.alloc_slice_fill(3, Node { kind: 1 })
+  var s: i64 = 0
+  var idx: i64 = 0
+  for x in sl {
+    guard h.opt != null else { return -1 }
+    s = s + h.opt.v + x.kind
+    idx = idx + 1
+    if idx == 1 { continue }
+  }
+  h.n = 9
+  return s + h.n
+}
+`, "s25_rework_d2_t1_continue_guard.jn");
+  assert.equal(runInt(ld, "p_range_continue_guard"), 24n);
+  assert.equal(runInt(ld, "p_range_incl_continue_guard"), 24n);
+  assert.equal(runInt(ld, "p_gcfor_continue"), 12n);
+  assert.equal(runInt(ld, "p_forown_continue_guard"), 24n);
+  assert.equal(runInt(ld, "p_arena_for_continue_guard"), 27n);
+});
+
 console.log(`\n${passed} passed`);
