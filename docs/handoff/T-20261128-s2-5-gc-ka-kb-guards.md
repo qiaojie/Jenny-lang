@@ -153,3 +153,12 @@ next/03 §12 第 1 步要求域结束后全部运行期借用计数为零。每�
 
 1. 全部改动提交到 `orch/T-20261128-s2-5-gc-ka-kb-guards`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-s2-5-gc-ka-kb-guards` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【对齐规范·窄化守卫范围】窄化守卫只织在静态检查真正窄化的位置上，即 decl_check 的 placeKey 能表示的路径：IdentExpr / SelfExpr / FieldExpr 链。`X?.f != null`、`p?.f != null` 这类比较只是普通的判空读取，不形成窄化区间，不挂守卫。实测依据：分支内 `g.opt?.f` 仍是 `i64?`，赋给 `i64` 报 E0345；规范依据是 core/02 §4.3 窄化锁和§4.7"循环/窄化区域"。请把 FC-9 中的 `OptChainExpr 如 p?.f != null、g.opt?.f != null` 删掉，把 §4.2 第 11、13 例里的 `if …?.f != null` 删掉（只保留"作借用实参"那一半，它与静态报 E0106 的口径一致）。§8 的 OptChainExpr 专项改为两条：①正例 `if g.opt?.f != null { g.n = 2 }`，断言不报故障；②`foo(g.opt?.f)` 和 `foo(p?.f)` 作借用实参的正例与别名反例各一条。
+- 【口径统一·take】算法 2 写的是 `T?.take()` "模式固定 Write"，而 gcEnterGuard 的说明里也把 `T?.take()` 列为直接写登记；但 §4.2 第 9 例写的是 Reserve → Write。take 是 mut self 接收者，按 core/02 §2.1 第 2、3 条统一走"先预订、入口升级"。直接写登记只用于没有预订阶段的 `fn[mut x = g.f]` 闭包捕获和轨迹回放的 `EnterGuardFromSlot(Write)`。
+- 【需留意事项补记】任务日志的"需留意事项（告知）"补两条用户可见行为，并各配一条反例锁住：①访问登记按整个对象计，同一 gc 对象在一次调用里借两个字段（`mem.swap(mut g.a, mut g.b)`、`f(mut g.a, g.b)`）会报 RUNTIME_BORROW_VIOLATION；②默认只读标量实参也登记，别名写法 `g1.set_val(g2.x)` 会报 RUNTIME_BORROW_VIOLATION。
+- 【请验收线确认项复核】第 1、3、4、5、6 项维持上轮"同意"。第 2 项修订后的时序（只读求值即进入 Read；mut 在位置形成时进入 Reserve，按读登记；入口由 gcUpgradeGuard 在 reads === 1 且无写登记时原地升级；升级失败不动状态，由 finally 按 LIFO 释放）符合 core/02 §2.1 第 2、3 条与 §4.7，放行。
