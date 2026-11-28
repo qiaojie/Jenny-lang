@@ -2732,8 +2732,17 @@ export class JsGen {
     // - 非 gc 路径：循环开始时取遍历视图，元素位置来自视图——循环中容器重新分配时下一次经视图访问即报失效。
     const gcFor = this.peelGcForIter(it);
     if (gcFor !== null && !gcFor.nullable) {
-      this.emit(`rt.enter();`);
       const { root, segs: prefixSegs } = this.peelGcForPrefix(gcFor.gcExpr);
+      const isSimplePlaceRoot =
+        (root.kind === "IdentExpr" && this.lookup(root.name) !== null) ||
+        root.kind === "SelfExpr" ||
+        root.kind === "ResultExpr" ||
+        root.kind === "OldExpr";
+      const hasPreIdx =
+        prefixSegs.some((seg) => seg.kind === "index") ||
+        gcFor.suffix.some((seg) => seg.kind === "index");
+      const needOuterScope = !isSimplePlaceRoot || hasPreIdx;
+      if (needOuterScope) this.emit(`rt.enter();`);
       const rootRes = this.gp(root);
       let rootLoc: string;
       if (rootRes.isPlace) {
@@ -2755,7 +2764,7 @@ export class JsGen {
         this.emit(`const ${ic} = rt.decl("<gc for idx>", ${this.gv(seg.index)}, true, ${st});`);
         return this.tmp(`rt.place(${ic}, ${st})`);
       });
-      const lpGc = this.loopCtx(s.label);
+      const lpGc = needOuterScope ? this.loopCtx(s.label) : lp;
       const i = `$i${this.tmpN++}`;
       this.emit(`let ${i} = 0n;`);
       this.open(`${lpGc.js}: for (;;)`);
@@ -2803,7 +2812,7 @@ export class JsGen {
         this.emit(`const ${ex} = rt.bindPayload(${JSON.stringify(s.item ?? "_")}, ${elemPlace}, false, ${st}${exSlot !== null ? `, ${exSlot}` : ""});`);
       }
       this.emit(`${i} += 1n;`);
-      // continue 须退出本轮迭代的 rt.enter() 作用域（释放本轮绑定与 <gc for guard>），保留外围稳定根作用域
+      // continue 须退出本轮迭代的 rt.enter() 作用域（释放本轮绑定与 <gc for guard>），保留外围稳定根作用域（若有）
       this.loops.push({ ...lpGc, inner: lpGc.outer });
       this.loopBodyStmts(s.body);
       this.loops.pop();
@@ -2812,7 +2821,7 @@ export class JsGen {
       // S2.1：迭代回边恢复帧栈水位（next/07 §4）
       this.emit(`rt.stackRestore(${lpGc.smark}, ${st});`);
       this.close();
-      this.emit(`rt.exit(${st});`);
+      if (needOuterScope) this.emit(`rt.exit(${st});`);
       return;
     }
     const src = this.gplace(it);

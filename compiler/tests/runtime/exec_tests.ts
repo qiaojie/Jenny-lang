@@ -6361,7 +6361,7 @@ fn p_gcfor_continue() -> i64 {
   return s + b.n
 }
 
-// for own 内 guard 窄化 + continue，循环后写入 h.n 必须放行
+// for own 内 guard 窄化 + 多次 continue，循环后写入 h.n 必须放行
 fn p_forown_continue_guard() -> i64 {
   val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
   var xs: Vec<Item> = Vec.new()
@@ -6372,13 +6372,13 @@ fn p_forown_continue_guard() -> i64 {
   for own it in own xs {
     guard h.opt != null else { return -1 }
     s = s + h.opt.v
-    if it.v == 1 { continue }
+    if it.v <= 2 { continue }
   }
   h.n = 9
   return s + h.n
 }
 
-// @safe arena 切片 for 内 guard 窄化 + continue，循环后写入 h.n 必须放行
+// @safe arena 切片 for 内 guard 窄化 + 多次 continue，循环后写入 h.n 必须放行
 @safe("S25-D2")
 fn p_arena_for_continue_guard() -> i64 {
   val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
@@ -6390,7 +6390,7 @@ fn p_arena_for_continue_guard() -> i64 {
     guard h.opt != null else { return -1 }
     s = s + h.opt.v + x.kind
     idx = idx + 1
-    if idx == 1 { continue }
+    if idx <= 2 { continue }
   }
   h.n = 9
   return s + h.n
