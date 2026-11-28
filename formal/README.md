@@ -99,8 +99,8 @@ import JennyCore
 # 检查（默认子命令 check、默认 --mode all），在仓库根运行
 node tools/formal_check.ts [check] [--mode all|lean|tla|static] [--json <out>] [--root <dir>] [--tlc-timeout <sec>]
 
-# 重新导出全部派生向量（Lean 向量与 formal/tla/mutations.json 中 vectorExports 登记的向量）
-node tools/formal_check.ts sync [--root <dir>]
+# 重新导出派生向量（默认 all = Lean + TLA；--mode lean 仅 Lean，--mode tla 仅 TLA vectorExports）
+node tools/formal_check.ts sync [--mode all|lean|tla] [--root <dir>]
 ```
 
 - `--root` 默认为脚本所在仓库根，没有 `.git` 的导出副本里也能用。
@@ -136,7 +136,7 @@ node tools/formal_check.ts sync [--root <dir>]
   1. 环境变量 `TLC_BIN`；
   2. `formal/.tools-cache/tlc`（Windows 下为 `tlc.exe`）；
   3. `PATH` 里的 `tlc`；
-  4. `java`（先查 `PATH`，再查 `$JAVA_HOME/bin/java`）加 jar（先查 `TLA2TOOLS_JAR`，再查 `formal/.tools-cache/tla2tools.jar`）。
+  4. `java`（先查 `PATH`，再查 `$JAVA_HOME/bin/java`，最后兜底 `~/.local/share/tla/jre/bin/java`）加 jar（先查 `TLA2TOOLS_JAR`，再查 `formal/.tools-cache/tla2tools.jar`，最后兜底 `~/.local/share/tla/tla2tools.jar`）。
 
   显式设置的 `TLC_BIN` 或 `TLA2TOOLS_JAR` 指向无效路径时直接报错，不往后找；只有 jar 没有 `java` 算缺失。两个后端都缺时退出码 `1`、`envMissing` 含 `tlc`，提示同时给出两条配置路径：`TLC_BIN` / `formal/.tools-cache/tlc` / `PATH` 里的 `tlc`，或 `java` 加 `TLA2TOOLS_JAR` / `formal/.tools-cache/tla2tools.jar`（`bash tools/setup_tla.sh`）。
 - **调用方式**：原生 `<bin> -workers 1 -metadir <tmp>/meta_<id> -config <cfg> <spec>`（cwd 为临时副本）；JVM `java -Xmx<xmx> -XX:+UseParallelGC -cp <jar> tlc2.TLC <同一组参数>`，`<xmx>` 取 `JENNY_TLC_XMX`（默认 `1g`）。TLC 二进制与 jar 都不入库。

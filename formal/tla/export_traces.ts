@@ -182,13 +182,26 @@ function detectTlcBackend(repoRoot: string): TlcBackend {
   const pathBin = findOnPath("tlc");
   if (pathBin !== null) return { kind: "native", bin: pathBin };
 
+  const home = process.env["HOME"] ?? (process.platform === "win32" ? process.env["USERPROFILE"] : undefined);
+  const javaNames = process.platform === "win32" ? ["java.exe", "java.cmd", "java"] : ["java"];
   let java = findOnPath("java");
   const jh = process.env["JAVA_HOME"];
   if (java === null && jh !== undefined && jh !== "") {
-    const names = process.platform === "win32" ? ["java.exe", "java.cmd", "java"] : ["java"];
-    for (const n of names) {
+    for (const n of javaNames) {
       const c = join(jh, "bin", n);
       if (isExecutable(c)) { java = c; break; }
+    }
+  }
+  if (java === null && home !== undefined && home !== "") {
+    const jreDirs = process.platform === "darwin"
+      ? [join(home, ".local", "share", "tla", "jre", "bin"), join(home, ".local", "share", "tla", "jre", "Contents", "Home", "bin")]
+      : [join(home, ".local", "share", "tla", "jre", "bin")];
+    for (const d of jreDirs) {
+      for (const n of javaNames) {
+        const c = join(d, n);
+        if (isExecutable(c)) { java = c; break; }
+      }
+      if (java !== null) break;
     }
   }
   let jar: string | null = null;
@@ -199,9 +212,13 @@ function detectTlcBackend(repoRoot: string): TlcBackend {
   } else {
     const cacheJar = join(repoRoot, "formal", ".tools-cache", "tla2tools.jar");
     if (isFile(cacheJar)) jar = cacheJar;
+    else if (home !== undefined && home !== "") {
+      const userJar = join(home, ".local", "share", "tla", "tla2tools.jar");
+      if (isFile(userJar)) jar = userJar;
+    }
   }
   if (java !== null && jar !== null) return { kind: "jvm", java, jar };
-  throw new Error("未找到可用 TLC 后端（需配置 TLC_BIN / formal/.tools-cache/tlc / PATH tlc，或 java + TLA2TOOLS_JAR / formal/.tools-cache/tla2tools.jar）");
+  throw new Error("未找到可用 TLC 后端（需配置 TLC_BIN / formal/.tools-cache/tlc / PATH tlc，或 java + TLA2TOOLS_JAR / formal/.tools-cache/tla2tools.jar / ~/.local/share/tla/tla2tools.jar）");
 }
 
 function runTlc(backend: TlcBackend, cwd: string, metadir: string, cfgName: string, specName: string): Promise<{ code: number | null; out: string }> {
