@@ -96,7 +96,7 @@
 | [**D298**](#d298) | `D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，形参类型不同但各候选下调用都合法（`i64` / `i32` 收字面量）或 `self` 模态不同的程序报 `E0345` | P-29 第一步验收留出探针 H07f / H07e | decl_check/call_sig.ts（`typeSetMethodSig`）+ 规范 next/01 §3.3 | 🟡 Minor | 已验收 | 已裁定 ①（2026-11-28，改规范写明签名一致）；已回填规范与语料（`T-20261128-d298-typeset-sig-spec`） |
 | [**D299**](#d299) | 未窄化的可空函数值（`f: heap? fn(...)` / `h.f`）可直接调用且 `check` 零诊断，`jrt` 运行时为 `null` 报 `illtyped` | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/call_sig.ts（`fnTypeOfBinding` 无条件剥 `TypeNullable`） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines`（与 `D305` 同入口并修） |
 | [**D300**](#d300) | 元组分量上的闭包调用 `t.p0(...)` 被 `member_access.ts` 报 `E0339`“没有方法 `p0`”（未查函数类型分量） | `T-20261127-s2-4-prep-cleanup` 第 0 步正交扫描 | decl_check/member_access.ts（`TypeTuple` 分支） | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
-| [**D301**](#d301) | 规范与编译器/语料口径不一致：具体非泛型 `handle(own) TreeOnly` / `ThreadLocal<DomainBound>` 零诊断 vs 泛型实例化后报 `E0335` / `E0713` | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #1 | 规范 next/05 §5.3、next/02 §7.2 + decl_check | 🟡 Minor | 开放 | 已裁定 A（2026-11-28，类型位置统一判）；收口单排在 `S2.4-1` 合入后 |
+| [**D301**](#d301) | 规范与编译器/语料口径不一致：具体非泛型 `handle(own) TreeOnly` / `ThreadLocal<DomainBound>` 零诊断 vs 泛型实例化后报 `E0335` / `E0713` | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #1 | 规范 next/05 §5.3、next/02 §7.2 + decl_check | 🟡 Minor | 待验收 | 已裁定 A（2026-11-28）；已修复，待独立验收（`T-20261128-d301-tree-only-type-position`） |
 | [**D302**](#d302) | 多态递归泛型实例化超过深度上限 `POST_INST_MAX_DEPTH = 16` 时截断（不崩溃不死循环，深层违例漏报） | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #3 | decl_check/post_inst.ts（多态递归截断） | ⚪ 已知漏报 | 开放 | 长期已知边界（待单态化/多态递归规范定界） |
 | [**D303**](#d303) | 仅含 `.jni` 蓝图、无 `.jn` 实现体的外部依赖泛型函数无法在导入侧复查函数体内类型（签名已覆盖） | `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #4 | decl_check/post_inst.ts + 模块加载架构 | ⚪ 能力缺口 | 开放 | 待跨模块泛型体摘要/单态化阶段 |
 | [**D304**](#d304) | `arena(mut) []T` 等 `arena` 守卫值经视图重绑定（`val v: []i64 = m`）复制时 `Runtime.copy` 直接共享同一 `ArenaGuardV`，内层块退出提前析构，外层再析构报 `DOUBLE_DROP` | G-41 主控 fuzz 种子 `311762008`（决策 Q2 选 A） | compiler/runtime/jrt.ts `Runtime.copy`（`arena_rt.ts` 守卫值） | 🔴 Major | 已验收 | 已排单：B1 `T-20261127-wave1-tail-mines` |
@@ -1321,6 +1321,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，待用户裁定口径；2026-11-27 `agy-code` 按 `T-20261127-s2-4-prep-cleanup` 第 0 步核对补充 #1 领号登记）
   - → **已裁定**（用户 2026-11-28 裁定 A：`TreeOnly` 进句柄载荷 / `gc` 对象按类型位置统一判（字段、形参、返回、局部、类型实参、别名展开与 `new` 构造点同口径，具体类型与泛型实例化一致），next/05 §5.3 括注与 next/08 `E0335` 同步改写；`ThreadLocal<T>` 具体类型位置漏报 `E0713` 按编译器缺口修（next/02 §7.2 原文已是类型位置）。`S2.4-1` 中 `gc` 宿主与现行 `handle` 严格对齐（具体类型只拦构造点、泛型实例化后照现行 `handle` 规则），类型位置统一随 `D301` 收口单一并落地（`handle` + `gc` + `ThreadLocal`、夹具 `E0106-N63`、`E0227-N35`～`N37` 改写），排在 `S2.4-1` 合入之后（[裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)））
+  - → **已修复，待独立验收**（2026-11-28 `agy-code` 于 `T-20261128-d301-tree-only-type-position` 落地：`post_inst.ts` 提炼单源 `checkRefCtorTreeOnlyHost` / `checkThreadLocalDomainBound`（按 `TypeName.declKey` 区分内建 `ThreadLocal`）供 `bounds.ts:walkTypes` 与 `POST_INST_TYPE_RULES` 共用，删去 `decl_rules.ts` 重复 `StaticDecl` `E0713` 分支，补同行去重、`Self` 代换、跨模块非泛型别名与 `TypeArray.lenExpr` 覆盖；同步回填 `next/05` §5.3 与 `next/08` `E0335`；新增 30 条单分支语料并改写 `E0106-N63`、`E0227-N35`～`N37` 保住原检验目标）
 
 ### D302
 

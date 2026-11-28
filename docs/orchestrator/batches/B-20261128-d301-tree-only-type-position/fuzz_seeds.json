@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261128-d301-tree-only-type-position",
+  "seed_range": [
+    1094274000,
+    1094275000
+  ],
+  "allocations": [
+    {
+      "seed": 1094274000,
+      "task_id": "T-20261128-d301-tree-only-type-position",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-28T15:02:16Z"
+    }
+  ]
+}

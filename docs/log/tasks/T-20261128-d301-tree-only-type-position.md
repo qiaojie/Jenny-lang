@@ -3,7 +3,8 @@
 - **任务**：`D301` 收口——句柄载荷与 `gc` 对象的 `TreeOnly` 按类型位置统一报 `E0335`，`ThreadLocal<T>` 具体类型位置补报 `E0713`
 - **批次 / 分支**：`B-20261128-d301-tree-only-type-position` / `orch/T-20261128-d301-tree-only-type-position`
 - **基线 `HEAD`**：`abf6deaf`（对照基准 `origin/develop`）
-- **执行方**：`agy-code`（实施线，当前阶段：第 0 步 `STEP0_IMPL`）
+- **执行方**：`agy-code`（实施线；当前状态：🔎 自检通过，待独立验收）
+- **实施提交**：`971c8f19`（`feat(spec+compiler)`）
 - **交接单**：[`T-20261128-d301-tree-only-type-position.md`](../../handoff/T-20261128-d301-tree-only-type-position.md)
 - **依据裁定**：[`D301` 裁定单](../../plan/2026-11-28_d301_tree_only_host_ruling.md)（用户 2026-11-28 裁定 ① 选 A、② 按编译器缺口修；开跑前确认 `gc(weak) T` 同判选 A）；台账 [`D301`](../../ledger/compiler.md#d301)
 
@@ -189,11 +190,72 @@
 
 ---
 
+## 3. 实施与提交态自检（G2–G4）
+
+### 3.1 做了什么（含第 0 步核对补充 #1–#5 与用户决策 Q1 选 A 落实）
+
+- **主体实现提交**：`971c8f19`（`[agy-code] feat(spec+compiler): D301 收口——handle/gc 载荷 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体位置补报 E0713；同步 next/05 与 next/08`）。
+- **编译器改动（全部为根本解决，零临时措施、零新增模块级状态）**：
+  1. [`compiler/src/verify/decl_check/post_inst.ts`](../../../compiler/src/verify/decl_check/post_inst.ts)：提炼单源函数 `checkRefCtorTreeOnlyHost`（L165）、`checkThreadLocalDomainBound`（L186）、`hasDiagAt`（L201）、`checkExpandedHostTree`（L217）。`isBuiltinThreadLocalTypeName`（L157）按核对补充 #5 直接凭 resolver 写入的 `TypeName.declKey === undefined` 区分内建 `ThreadLocal` 与用户同名遮蔽声明（零裸名查表）；`checkRefCtorTreeOnlyHost` 跳过直接内层 `TypeDyn`/`TypeFn`/`isRefCtor`/`TypeNullable`（含 `(dyn P)?`，过 `E42` 198/198）；按用户决策 Q1 选 A 保持基线口径，不按 `dc.in.allowVnext` 抑制 `E0713`。`POST_INST_TYPE_RULES` 的 `handle_tree_only`、`gc_tree_only`、`thread_local_domain_bound`（L289–L319）全部复用上述单源函数并跳过定义处已违例的 `orig`。
+  2. [`compiler/src/verify/decl_check/bounds.ts`](../../../compiler/src/verify/decl_check/bounds.ts)：`walkTypes` 在 `TypeRef`（L1114）、`TypeName`（L1250）分别接入 `checkRefCtorTreeOnlyHost` 与 `checkThreadLocalDomainBound`（先经 `resolveSelfIn(nextSelfType, t)` 还原 `Self`，经 `hasDiagAt` 去重）；`TypeArray.lenExpr`（`TypeQueryExpr`，L1137–L1150）补走 `walkTypes(t.lenExpr.targetType, ...)`；跨模块非泛型值别名（L1320–L1328）调 `checkExpandedHostTree` 展开补查。
+  3. [`compiler/src/verify/decl_check/check.ts`](../../../compiler/src/verify/decl_check/check.ts)（L765）与 [`compiler/src/verify/gc/gc_typing.ts`](../../../compiler/src/verify/gc/gc_typing.ts)（L396）：构造点 `new handle` 与非闭包 `new gc` 补 `!hasDiagAt(dc, E0335, e.span, true)` 同行去重。
+  4. [`compiler/src/verify/decl_check/decl_rules.ts`](../../../compiler/src/verify/decl_check/decl_rules.ts)（L762）：删除 `StaticDecl` 内重复的 `isThreadLocal` `E0713` 平行分支，并清理未用的 `domainBoundType` 与 `E0713` 导入。
+- **规范与生成物**：按裁定更新 [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md) §5.3（L447–L457）与 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) `E0335`（L116）；运行 `diag-sync` 幂等无写入，四个 `*-check` 全部零漂移。
+- **语料与既有夹具**：
+  - 新增 30 条独立单分支语料：`E0335-N21`～`N33`（`handle`/`handle(own)`/`handle(own)?`/`gc`/`gc?`/`gc(weak)` 全具体类型位置）、`E0335-N34`（无标注 `new handle`）、`E0335-N35`（无标注 `new gc`）、`E0335-N36`（泛型无标注 `new gc own x`）、`E0335-N37`（`impl G` `gc? Self`）、`E0335-N38`（`[sizeof<gc G>()]u8`）、`E0335-N39/`（跨模块非泛型别名）、`E0335-P3`（对照正例）；`E0713-N5`～`N12`（全部带 `// vnext: true`，含 `N11` 本文件别名 + `static`、`N12` 无 `static` 别名）、`E0713-P3`（用户同名遮蔽 `struct ThreadLocal<T>` 对照正例）；`E0109-N17`（Q1 选 A 对照：非 `DomainBound` `ThreadLocal<i64>` 不加 `--allow-vnext` 仅报 `E0109`）。
+  - 改写 4 条既有夹具：`E0106-N63`（改为 `mut r: borrow(mut) Holder`，守住规范规则，原 `ownership_checker.ts:3572/3587` 转为防御分支）、`E0227-N35`～`N37`（改为 `own g: borrow(mut) Hold` 传入，精准保住 `fenceLocalOwner` / `ownedPrefix` 原路径）。
+- **台账、回测清单与批次种子**：更新 [`docs/ledger/compiler.md`](../../ledger/compiler.md) `D301` 为“已修复，待独立验收”；更新 [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md) `E2` 与 `E16`；新建本批次 [`docs/orchestrator/batches/B-20261128-d301-tree-only-type-position/fuzz_seeds.json`](../../orchestrator/batches/B-20261128-d301-tree-only-type-position/fuzz_seeds.json) 登记种子 `1094274000`（`phase: "IMPLEMENTING"`，未碰全局 `docs/tests/fuzz_seeds.json`）。
+
+### 3.2 必做失败关闭防线逐号落点（提交态 `971c8f19`）
+
+| 防线 | 实际落点（`文件:行号`） | 核实 |
+| :--- | :--- | :---: |
+| **FC-1** | `bounds.ts:1114-1117`、`bounds.ts:1250-1253`、`post_inst.ts:165-199` | ✅ |
+| **FC-2** | `bounds.ts:1137-1150`（`TypeArray.lenExpr` `TypeQueryExpr` 递归 `walkTypes`）及 `bounds.ts:1003-1384` | ✅ |
+| **FC-3** | `bounds.ts:1114-1117`、`bounds.ts:1340-1384`（递归全部子 `TypeExpr` 含 `TypeNullable`/`TypeRef`） | ✅ |
+| **FC-4** | `bounds.ts:1114` / `bounds.ts:1250`（`resolveSelfIn`）、`bounds.ts:1320-1328` + `post_inst.ts:217-223`（跨模块非泛型别名 `checkExpandedHostTree`） | ✅ |
+| **FC-5** | `post_inst.ts:165-199` 与 `post_inst.ts:289-319`（`walkTypes` 与 `POST_INST_TYPE_RULES` 共用单源函数） | ✅ |
+| **FC-6** | `post_inst.ts:157-159`（`TypeName.declKey === undefined` 区分内建 `ThreadLocal`）、`post_inst.ts:173-174`（跳过 `TypeDyn`/`TypeFn`/`isRefCtor`/`TypeNullable`） | ✅ |
+| **FC-7** | `post_inst.ts:201-214`（`hasDiagAt`）、`check.ts:765`、`gc_typing.ts:396`、`decl_rules.ts:762`（删除平行 `E0713` 分支） | ✅ |
+| **FC-8** | `E37` 15/15 零新增状态、`E40` 0 绕过、`E42` 198/198、`ownership_checker.ts:3572/3587` 保留防御 | ✅ |
+
+### 3.3 验证实测（G2 先红 + G4 提交态 `971c8f19` 导出副本）
+
+1. **G2 先红实测**（改编译器前跑 `spec_corpus --strict --only E0335,E0713,E0109`）：命中 `76` 条，**23 条新增类型位置反例全部跑红**（`E0335-N21`～`N33`/`N37`～`N39` 16 条、`E0713-N5`～`N10`/`N12` 7 条）；实现后 `76/76` 全绿，加上改写后的 `E0106`/`E0227` 共 `220/220` 全绿。
+2. **起草实测表 16 项核对**（`971c8f19`）：**16 / 16 全部达成**（含 `gc(weak) G` 报 `E0335`、`ThreadLocal<handle/gc S>` 报 `E0713`、对照正例零诊断）。
+3. **核对补充 #1 / #2 定点实测**：
+   - 多文件包检查 `m06_xmod_alias`（`jenny check a.jni a.jn main.jn`）：`a.jni:6:15`（别名定义处）报 **1** 条 `E0335`，`a.jn` 报 **0** 条，`main.jn:3:9`（导入使用处）报 **1** 条 `E0335`；单查 `a.jni` 报 1 条、单查 `main.jn` 报 1 条。`E0335-N39` 同构（`lib/a.jn:5:15` 1 条、`case.jn:10:11` 1 条）。
+   - `E0713-N11.jn`（`type TL = ThreadLocal<handle S>; static X: TL = ...`）：在 `9:11`（别名定义处 `ThreadLocal<handle S>`）精确报 **1** 条 `E0713`，`static X: TL` 行不叠报。
+4. **G4 提交态全量回归（导出副本 `git archive 971c8f19`）**：
+   - `node tools/regress.ts`：**42 / 42 全部通过**（`E1`–`E3`/`E26` 四大真值源零漂移；`E16` `2780` 条 `run 2758/2758`、`gap 18`、`known 4`；`E19` `tsc 0 错误`；`E23`/`E24` 健全性缺陷 `0（内存）/ 0（类型）`；`E34` `2864` 单元接受 `758`、`capability 0`；`E36` 冲突 `0`；`E37` `15/15`；`E40` `0` 绕过；`E42` `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`）；
+   - `node tools/regress.ts --catalog`：**309 / 309 一致**。
+5. **G4 撤回变异（导出副本 `971c8f19`，6 刀每刀只动一处，6 / 6 全红）**：
+   - 刀 1（撤回 `bounds.ts` `checkRefCtorTreeOnlyHost`）：红 `15` 条（`E0335-N21`～`N33`、`N37`、`N38`）；
+   - 刀 2（撤回 `bounds.ts` `checkThreadLocalDomainBound`）：红 `11` 条（`E0713-N1`～`N3`、`N5`～`N12`）；
+   - 刀 3（`checkRefCtorTreeOnlyHost` 改成仅认 `handle` 不认 `gc`）：红 `11` 条（`E0335-N18`、`N27`～`N33`、`N37`～`N39`）；
+   - 刀 4（撤回 `check.ts` `new handle` `E0335`）：红 `1` 条（`E0335-N34`）；
+   - 刀 5（撤回 `gc_typing.ts` 非闭包 `new gc` `E0335`）：红 `1` 条（`E0335-N35`）；
+   - 刀 6（撤回 `post_inst.ts` `new_expr_gc_tree_only`）：红 `1` 条（`E0335-N36`；注：原有 `E0335-N13` 测 `new_expr_handle_tree_only`、`E0335-N20` 测 `new_gc_fn_capture_tree_only`，故补 `E0335-N36` 独立锁定 `new_expr_gc_tree_only`）。
+6. **G4 新种子 fuzz（导出副本 `971c8f19`，`--n 3000 --seed 1094274000 --show 0`）**：语料种子 `2476`，变异体 `2004`（跳过 `996`），参考执行 `206533` 步，不可达变多 `0`，接受 `286`（干净 `192`、未验证 `94`），健全性缺陷 **`0（内存）/ 0（类型）`**。
+7. **G4 `impact_scan`（`origin/develop` vs `971c8f19`，默认与 `--allow-vnext` 一致）**：可比 `6534` 个（只在当前有 `44`、内容不同 `4`），相同 `6519`，新增拒绝 `1`（`H49_e0335_typepos_align.jn`）、新增接受 `0`、其他变化 `14`——**100% 命中第 0 步 `impact-predict`，预测外变化 `0`**；`library/` 与 `benchmarks/` 均 `0` 变化。
+8. **G4 `patch_census.py`（`971c8f19` vs `origin/develop`）**：`S=54 (+0)`、`F=22 (+0)`、`T=7 (+0)`、`R=282 (+0)`、`W=113 (+0)`、`K=39 (+0)`、`G=9 (+0)`——**全部 7 项指标零增长**。
+
+### 3.4 没做 / 交接
+
+- **状态**：🔎 自检通过，待独立验收。
+- **提交号**：实施主体 `971c8f19`，文档/台账/清单/批次种子/交接汇总见本批次最新 `docs(tasks)` 提交。
+- **修法性质汇总**：根本解决 `2` 项（`E0335` 句柄与 `gc` 类型位置单源收口、`E0713` `ThreadLocal<T>` 类型位置单源收口并删去 `decl_rules.ts` 平行分支）；补丁 `0` 项；临时措施 `0` 项（无新增或退役临时措施）。
+- **声称关闭条目**：台账 `D301`（含用户 2026-11-28 裁定 A、`gc(weak) T` 同判确认与决策 Q1 选 A）。
+- **已知未做**：其他非树宿主（`shared`、`@tls static`、通道）与擦除点规则不在本单范围，按交接单不动。
+
+---
+
 ## 需留意事项（告知）
 
-1. **`ownership_checker.ts:3572/3587` 转为防御分支**：`D301` 裁定 A 落地后，`handle` / `handle(own)` 与 `arena(mut)` 均不可承载含 `borrow` 的类型，因此 `h.get_mut()?.rd.bump()` 在良型程序中不可达；保留 `ownership_checker.ts:3572/3587` 的 `isReadGuardTy` 检查作为纵深防御，不删除。
-2. **`E0335-N19.jn` 隔离度提示**：既有 `E0335-N19.jn` 的函数签名为 `fn bad(own c: Cache) -> gc Cache`，裁定 A 落地后第 13 行返回类型位也会触发 `E0335`，因此该用例不再单独隔离 `POST_INST_EXPR_RULES` 的 `new_expr_gc_tree_only` 分支（泛型 `new` 构造点隔离仍由无类型标注返回 `void` 的 `E0335-N13` / `E0335-N20` 与本单新增用例守住）。
-3. **跨模块非泛型别名仅对 `D301` 涉及的 `E0335`/`E0713` 补查**：实测发现单文件检查导入外部 `.jni` 的非泛型非法别名（如 `pub type AS = arena String`）基线亦不报 `E0327`，属不同根因的基线特性，本单仅在 `bounds.ts` 补查 `D301` 范围内的 `E0335`/`E0713`，不扩单修改 `arena` 等其他谓词。
+1. **用户决策 Q1 选 A 落盘**：不按 `allowVnext` 抑制 `E0713`（保持与既有 `decl_rules.ts`、`post_inst.ts` 及 `run_tests.ts:407–414` 一致的基线口径）；新增 `E0713` 反例均带 `// vnext: true`，并新增 `E0109-N17` 验证非 `DomainBound` 的 `ThreadLocal<i64>` 在门禁下仅报 `E0109`。
+2. **`ownership_checker.ts:3572/3587` 转为防御分支**：`D301` 裁定 A 落地后，`handle` / `handle(own)` 与 `arena(mut)` 均不可承载含 `borrow` 的类型，因此 `h.get_mut()?.rd.bump()` 在良型程序中不可达；`E0106-N63` 已改写为 `borrow(mut) Holder` 继续守住规范规则，原 `ownership_checker.ts:3572/3587` 作为纵深防御保留。
+3. **`E0335-N19.jn` 隔离度与新增 `E0335-N36.jn`**：既有 `E0335-N19.jn` 因返回类型 `-> gc Cache` 也会触发 `E0335`，不再单独隔离 `post_inst` `new_expr_gc_tree_only`；本单已新增泛型无标注 `E0335-N36.jn` 独立锁死该分支（刀 6 撤回变异实测红 1 条）。
+4. **跨模块非泛型别名仅对 `D301` 涉及的 `E0335`/`E0713` 补查**：单文件检查导入外部 `.jni` 的非泛型非法别名时，基线对 `arena` 等其他谓词亦不跨文件补报，属不同根因的基线特性，本单仅在 `D301` 范围内通过 `checkExpandedHostTree` 补查 `E0335`/`E0713`，不扩单修改其他谓词。
 
 ---
 

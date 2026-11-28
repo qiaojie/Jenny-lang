@@ -121,6 +121,22 @@
 - checkThreadLocalDomainBound 判断“是否内建 ThreadLocal”时，优先用 resolver 写入的 TypeName.declKey（声明身份键）区分内建和用户同名声明，不要只按 idx.structs/onlyEnums/typeAliases 的裸名集合排除（对齐 compiler_architecture_guide.md 的 DeclKey 约定和 lessons.md 第 13 条）；如果现有 declKey 对内建 ThreadLocal 不可用，就沿用裸名排除，并在日志里说明原因；用户自定义 struct ThreadLocal<T> 的对照正例保留。
 - E0713 新增语料的文件头须带 vnext 标记（--allow-vnext 下才放开 ThreadLocal 门禁），并补一条不加 --allow-vnext 时只报 E0109、不叠报 E0713 的对照，确认门禁内不发生级联。
 
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行者 / 日期：** `agy-code`，2026-11-28
+- **实施提交：** `971c8f19`（`[agy-code] feat(spec+compiler): D301 收口——handle/gc 载荷 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体位置补报 E0713；同步 next/05 与 next/08`）；日志/台账/回测清单/批次种子/本汇总见随后的 `docs(tasks)` 提交
+- **主要产出（含第 0 步核对补充 #1–#5 与用户决策 Q1 选 A）：**
+  1. **编译器单源收口（根本解决，零临时措施）**：在 `compiler/src/verify/decl_check/post_inst.ts` 提炼并导出单源函数 `checkRefCtorTreeOnlyHost`、`checkThreadLocalDomainBound`（按 `TypeName.declKey === undefined` 区分内建 `ThreadLocal` 与用户同名遮蔽）、`hasDiagAt`、`checkExpandedHostTree`，供 `bounds.ts:walkTypes` 与 `POST_INST_TYPE_RULES` 共用；覆盖 `handle`/`handle(own)`/`handle(own)?`/`gc`/`gc?`/`gc(weak)` 与 `ThreadLocal<T>` 全部具体类型位置、`impl Self`、跨模块非泛型别名与 `TypeArray.lenExpr`（`TypeQueryExpr`），并排除直接内层 `TypeNullable`（含 `(dyn P)?`，过 `E42`）；`check.ts` 与 `gc_typing.ts` 补同行去重；删去 `decl_rules.ts` 重复 `StaticDecl` `E0713` 分支；按用户决策 Q1 选 A 保持基线不按 `allowVnext` 抑制 `E0713`。
+  2. **规范与真值源**：按裁定刷新 `next/05` §5.3 非树宿主清单与实现归属段、`next/08` `E0335` 判定列；`diag-sync` 幂等无写入，四个 `*-check` 零漂移。
+  3. **语料与夹具**：新增 30 条独立单分支语料（`E0335-N21`～`N39`/`P3`、`E0713-N5`～`N12`/`P3`、`E0109-N17`），G2 跑红 23/23、实现后全绿；改写 `E0106-N63`、`E0227-N35`～`N37` 4 条既有夹具并完整保住原检验目标。
+  4. **台账、清单与批次种子**：`docs/ledger/compiler.md` `D301` 标“已修复，待独立验收”；`regression_catalog.md` 同步 `E2` / `E16`；新建本批次 `docs/orchestrator/batches/B-20261128-d301-tree-only-type-position/fuzz_seeds.json` 登记首号 `1094274000`（未改全局 `docs/tests/fuzz_seeds.json`）。
+- **提交态验证实测（导出副本 `971c8f19`）：**
+  - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全部通过**（`E16` `2780` 条 `run 2758/2758`、`E19` `tsc 0 错误`、`E23`/`E24` 健全性缺陷 `0 / 0`、`E34` `capability 0`、`E36` 冲突 `0`、`E37` `15/15`、`E40` `0` 绕过、`E42` `predicate 120/120, matrix 198/198`；`--catalog` `309/309` 一致）；
+  - 撤回变异 6 刀（含核对补充 #4 增补的构造点与 `new_expr_gc_tree_only`）：**6 / 6 全部变红**；起草实测表 **16 / 16** 全部达成；
+  - 新种子 `fuzz --n 3000 --seed 1094274000 --show 0`：变异体 `2004`，执行 `206533` 步，不可达变多 `0`，健全性缺陷 **`0（内存）/ 0（类型）`**；
+  - `impact_scan`（默认与 `--allow-vnext` 一致）：可比 `6534` 个，新增拒绝 `1`、新增接受 `0`、其他变化 `14`（100% 命中第 0 步 `impact-predict`，预测外 `0`；`library/` 与 `benchmarks/` 均 `0` 变化）；`patch_census` 全部 7 项指标 `0` 变化；`docs_audit` 失效链接 `0`；`preflight` 全部通过（退出码 `0`）。详见[任务日志](../log/tasks/T-20261128-d301-tree-only-type-position.md)。
+
 ---
 
 ## 人工决策记录（Q1：第 0 步核对补充第 6 条（未传 --allow-vnext 时不叠报 E0713）与基线行为及 run_tests.）
