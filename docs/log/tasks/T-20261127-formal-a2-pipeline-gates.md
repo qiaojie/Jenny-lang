@@ -232,6 +232,7 @@ FORMAL_VECTOR_PATHS = ["formal/vectors/"]
 ## 待裁定项
 
 1. **（返工 1 登记，待用户确认）编排器同提交复用口径放宽**（验收报告 §3.4）：用户拍板的 Q2 与设计 §4.4.1 写的是 `lastPreflightFormal.headCommit === tip` 才复用；实现 `tools/orchestrator/gates.ts` `formalCacheUsable` 放宽为“相等，或 `headCommit` 是 `tip` 的祖先、其间没有合并提交、改动全在 `docs/orchestrator/` 下”。理由：编排器在 `PREFLIGHT` 之后会往任务分支提交只改 `docs/orchestrator/` 的 `plan.md` 同步，严格相等在编排模式下永不命中，Q2“零重复构建”的目的落空；验收 V19 实测放宽后无误复用（合并提交、其他路径、`docs/orchestrator_evil/` 前缀冒充均不复用）。**本条改写了已拍板结论，实施线与验收线都不能代为批准**：设计修改日志 ④ 已标“待用户确认”，`acceptance_sop.md`、编排设计 §4.2、`tools/README.md`、`formal/README.md` 的对应句子都加了“待用户确认”。用户确认后同步设计 §4.4.1 正文与 Q2 措辞；否决则把 `formalCacheUsable` 退回严格相等（届时编排模式下 ACCEPTING 会对触及 `formal/` 的单子在导出副本补跑一次 `formal_check`）。
+   - **2026-11-28 用户裁定**：批准该复用口径（`formalCacheUsable` 维持现状），已同步更新 `formal_pipeline_integration_design.md` §4.4.1 / §7 Q2 / 修改日志及各处文档标记。
 
 第 1 轮原记“无”，原文如下（保留）：没有命中交接单“需要停下来问”的两条：`AGENTS.md` 加一行后约 5400 字节，低于 8192；`tools/tests/` 里没有写死“共 8 项”的断言，写死“8 项”的地方都在文档里，本单同批更新。
 

@@ -182,7 +182,7 @@ node tools/formal_check.ts sync [--root <dir>]
   - 只命中 Lean 侧跑 `--mode lean`，只命中 TLA+ 侧跑 `--mode tla`，两侧都命中跑 `--mode all`；都没命中 `SKIP`（不起子进程，0 秒）。
   - 不触发：本 README、`formal/docs/**`、`formal/.gitignore`、`formal/tla/*.md`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json`。
 - **`pre-commit` 钩子**（`git config core.hooksPath tools/githooks` 启用）：暂存了 Lean 源时只跑秒级 `--mode static`（`X1`）；暂存了 `formal/vectors/` 下的向量、却没有同批暂存任何 Lean / TLA+ 生成源时当场拒绝。没启用钩子时，同样的问题由 `preflight` 第 9 项兜底拦下。
-- **编排器**：`PREFLIGHT` 把第 9 项结果连同实测提交号持久化；`ACCEPTING` 时待验提交不变（其后只有编排器 `plan.md` 同步提交也算不变——这一放宽**待用户确认**，见[形式化设计修改日志](../docs/design/tools/formal_pipeline_integration_design.md#修改日志) ④）就直接复用，对齐产生新合并提交且触及 `formal/` 时才在导出副本补跑一次（[编排设计](../docs/design/tools/agent_orchestrator_design.md) §4.2）。
+- **编排器**：`PREFLIGHT` 把第 9 项结果连同实测提交号持久化；`ACCEPTING` 时待验提交不变（或其后只有编排器 `docs/orchestrator/` 同步提交、无合并提交，见 `gates.formalCacheUsable`）就直接复用，对齐产生新合并提交且触及 `formal/` 时才在导出副本补跑一次（[编排设计](../docs/design/tools/agent_orchestrator_design.md) §4.2）。
 
 ### 4.6 派生向量禁止手改
 
