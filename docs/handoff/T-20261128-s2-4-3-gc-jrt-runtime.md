@@ -120,3 +120,18 @@
 
 1. 全部改动提交到 `orch/T-20261128-s2-4-3-gc-jrt-runtime`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-s2-4-3-gc-jrt-runtime` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行】测试注入沿用 RuntimeOptions 的 gcRcMax / gcGenMax，与已有的 genCap / arenaGenCap 同构，语言层、CLI 与普通语料都不可见，可以。A16-N1 按 run.ts 现行签名注入：load(inputs, 50_000, null, { gcRcMax: 8 })；k0_axiom_examples.ts 扩展 Harness 时，原有驱动仍要求 pass，不受影响。
+- 【确认项 2 答复：放行（附 1 处调整）】E0106-P20（D274）与 E0215-P3（M6）保留 skip 并刷新理由，其余 22 条转真跑。E0515-P42 的文件头声明 Unbound 不需要实现任何 trait，所以驱动构造 gc dyn Show 所需的 impl 请加在新增的具体类型上（如 struct Btn），不要加在 Unbound 上；E0335-P2 给 Node 补 impl Show 可以。E0515-P45 在 .jni 与 .jn 两边同步补非泛型入口。所有改动不得改变各用例原有的静态检验目标，并经 jenny check 零诊断前置校验。
+- 【确认项 3 答复：放行】已核对：library/builtin 现行无 HashMap / Map（只在 library/archive/v2.0_std 里有），§8.4 脱糖只覆盖线性容器、关联容器留同一入口待 v0.3，可以。附带要求：String.iterate 按 UTF-8 标量值产出 char（string.jni:38），gc 路径上 String 的 for 不得改用按字节的 rt.index 取元素，必须保持逐 char 解码语义；另须写明 `for x in g.items.iterate()` 显式写法与双变量写法（若该容器支持）是否走同一脱糖，不走的要写明原因，并保证不会静默落到 iterView 视图路径。
+- 【确认项 4 答复：放行】残余 gc 对象归 TestOutcome.kind = "fail"，诊断写明“残余 gc 对象，后备追踪随 S2.7”，与用户 2026-11-28 已定结论一致，不混记为 leak。附带要求：runOneInner 在 fault / violation 等所有出口都要关闭本 test 的域（置 closed，残余检查只在正常返回路径做），确保跨 test 残留的 gc 引用再访问时报 UAF。
+- 【单一真值源】gen.ts 新增的 isGcPathExpr，以及 emitGenericMethodCall / callArgParamType 里判断“强 gc / 弱 gc”的地方，请复用 verify/gc/gc_typing.ts 已导出的 isStrongGc / isGcWeak（对 TypeExpr 的纯判定），不要手写 ctor === "gc" && !params.includes("weak")。gen.ts 现已导入多个 verify/ 模块，架构上允许这样做。相应地，FC-14 导入守卫只禁止 gen.ts 导入已删除的 verify/gc/gc_runtime_guard，不要禁止全部 verify/gc/。设计卡补一句：脱糖放在 gen.ts 是因为 core/lower.ts 运行在定型之前、拿不到类型信息。
+- 【UniqueMove 元素 for 的处置须写明（交接单 §6 要求）】按 next/03 §8.4，gc 路径上的 for 一律走免视图的槽位索引脱糖：复制型元素经 bindPayload 复制或 retain；UniqueMove 元素每轮以借用位置绑定，本单不登记 KB（归 S2.5，纳入窗口 1 的 TEMP 标注）。窗口 1 的锁定探针补一条 UniqueMove 元素 for 用例：循环体内经别名清空或覆写该容器，断言 jrt 报 UAF 或 STALE_REF，不得静默读到旧值。
+- 【窗口 1 锁定探针构造】借用源必须真正经过 gc 投影：用两个指向同一对象的别名（val h2 = h1，类型 gc Holder），经 h1.child 发起方法接收者或只读传参借用，在被调方或闭包里经 h2.child = null 使目标对象归零，再读 self.v，断言报 UAF。不要用栈上结构体做宿主（那样会先被静态冻结规则拦下）；用户结构体不要叫 Box，避免与内建 Box 同名。用例须先通过 jenny check 零诊断。
+- 【失败分类】gcRelease 遇到已 DEAD 的对象（计数少算导致的重复释放）是程序层面的计数缺陷，应报 Violation("DOUBLE_DROP")（jrt 已有这个类别），不要走 host.assertion（会让运行器直接中止、无法归类，撤回 retain 的变异 M1 就无法可靠变红）；internal assertion 只留给 rc < 0 这类内部不变量破坏。gcRefEq 对两个非 null 操作数同样先 gcCheckAlive，与 gcRefHash 保持一致，使抽象机能检出对 DEAD 对象的身份比较。
+- 【A16-P1 分步计数的观测办法须落实】Jenny 源码读不到 rc，“每一步计数等于活着的强持有位置数”须在 TS 侧完成：在 jrt_tests 里按 A16-P1 的步骤调用原语，并用 gcDomainSnapshot 逐步断言 rc；或者给 harness 增加 postCheck，在驱动返回后读 rt.gcDomain。两种做法选一种写进设计卡，不要只在语料驱动里写注释。
+- 【ownArg 改动的影响面】FC-10 把 storage === "shared" 的具名实参改为 copy，属于按类型统一的改法（符合 next/03 §2.2 第 1 条“与 String 同一套生成机制”）。但它同时改变 String（以及含 String 的记录）省略 own 传给用户 own 形参时的行为，须按实施 SOP §4.3 作为连带修复登记、标注修法性质，补一条 String 回归探针（调用后调用方仍可使用、被调方副本恰好释放一次、无泄漏 / 无重复析构），并在 impact_scan 与回测说明里单列。
