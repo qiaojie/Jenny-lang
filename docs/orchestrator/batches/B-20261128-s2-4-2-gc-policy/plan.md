@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
+| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -35,7 +35,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261128-s2-4-2-gc-policy | 运行异常：claude 回执无法解析 | 已拍板 | 选 A：实施线不需要操作，让验收线继续 | [decisions/T-20261128-s2-4-2-gc-policy_Q1.md](decisions/T-20261128-s2-4-2-gc-policy_Q1.md) |
-| Q02 | T-20261128-s2-4-2-gc-policy | 预测外影响：返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC | 待拍板 | — | [decisions/T-20261128-s2-4-2-gc-policy_Q2.md](decisions/T-20261128-s2-4-2-gc-policy_Q2.md) |
+| Q02 | T-20261128-s2-4-2-gc-policy | 预测外影响：返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC | 已拍板 | 选 A：认可这处同源行号修正 | [decisions/T-20261128-s2-4-2-gc-policy_Q2.md](decisions/T-20261128-s2-4-2-gc-policy_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -122,6 +122,12 @@
 - **做了什么**：返工的 F1 坐标问题已经用统一修法解决：25 格验收留出探针、新增的精确行列测试锁、撤回变异以及导出副本全量回归（42/42）都已经全部通过。但在跑提交前检查时，全仓比对发现这一统一修法顺手把一条既有语料（E0203-N36）原本少算一行的报错行号从第 4 行修正成了真正出错的第 5 行（错误码和是否报错完全没变）。因为这条变化不在第 0 步的事先预测清单里，我没有私自改清单，特停下来请你拍板：推荐选 A 认可这处同源修正、补入预测清单后放行验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m54s · 测试耗时 0s · Token 184.8k（in 138.5k / out 46.2k / think 25.6k / cache 6.59M） · 3 轮
 - **相关产出**：[docs/log/tasks/T-20261128-s2-4-2-gc-policy.md](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
+
+#### 步骤 10：人工决策 Q2（选 A）（2026-11-28 21:03:13 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：认可这处同源行号修正。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-2-gc-policy/decisions/T-20261128-s2-4-2-gc-policy_Q2.md](decisions/T-20261128-s2-4-2-gc-policy_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -129,7 +135,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-2-gc-policy · S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）
 
-- **结论**：当前等待你拍板（预测外影响：返工提交 209722c0 已按根本修法根治 F1（check_file.ts 统一物理文件坐标系 + GC-P8～GC）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h24m（Agent 1h14m + 测试 10m10s）
 - **累计 Token 与费用**：agy 1.08M · claude 10.91M ($6.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [详细流水](runs/T-20261128-s2-4-2-gc-policy.md)
