@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-11-28（B2b 已验收合入；Wave 1 出口核对通过，进入 Wave 2）
+> **最后更新：** 2026-11-28（Wave 2：`S2.4-1` 已合入；`S2.4-2`、`S2.4-3`、`D298` 规范单已派单可开跑；`D301` 收口与 Minor 清理批待 `S2.4-2` 合入后开）
 
 ---
 
@@ -21,7 +21,7 @@
 - [ ] `S2.4` GC 统一 RC、弱引用与 `gc_policy`（随 P-04 `v4` 第 1 步）（同批修 `D297`：`gc` 接收者方法零检查；落地 `G-44`：`gc T.weak()` 的 `T: Boxable` 约束；落地 `G-43`（2026-11-28 用户拍板方案 A：删 `next/03 §8.6`“擦除为栈 `dyn`”，经 `gc` 路径含字段位置均报 `E0215`））
   - [x] `S2.4-1` 放开 `gc` 族门禁、定型与静态规则（Q1～Q6、Q10、Q11，`E0208` / `E0213` / `E0215` / `E0335` / `E0353`，`D297`、`G-43` 回填、`G-44`）：[交接单](../handoff/T-20261128-s2-4-1-gc-gate-static.md)，批次 [`B-20261128-s2-4-1-gc-gate-static`](../orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/plan.md)（2026-11-28 起草，用户确认拆三单） ✅ 2026-11-28 · 合入 `90dee1e8`（收口 `60d4ed98`）
   - [ ] `S2.4-2` `gc_policy`：`[build]` / `--gc-policy`、`E0514`、`E0520`、$G_S$ SCC 与 `W0308`；P-04 第 1 步收尾：[交接单](../handoff/T-20261128-s2-4-2-gc-policy.md)，批次 [`B-20261128-s2-4-2-gc-policy`](../orchestrator/batches/B-20261128-s2-4-2-gc-policy/plan.md)（2026-11-28 起草，可开跑，与 `S2.4-3` 并行）
-  - [ ] `S2.4-3` `jrt` 托管堆运行时（`gc_rt.ts`、统一 `rc`、`REFCOUNT_OVERFLOW`、弱侧表、`gc fn` / `gc dyn`）、§8.4 复制型元素 `for` 脱糖、10 条 `S2.4` 形式化轨迹回放、35 号 `A16-P1` / `A16-N1`、退役 `T15`：[交接单](../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)，批次 [`B-20261128-s2-4-3-gc-jrt-runtime`](../orchestrator/batches/B-20261128-s2-4-3-gc-jrt-runtime/plan.md)（2026-11-28 起草；**开跑前待用户确认两项**：`KA` / `KB` 守卫窗口、域结束残余对象）
+  - [ ] `S2.4-3` `jrt` 托管堆运行时（`gc_rt.ts`、统一 `rc`、`REFCOUNT_OVERFLOW`、弱侧表、`gc fn` / `gc dyn`）、§8.4 复制型元素 `for` 脱糖、10 条 `S2.4` 形式化轨迹回放、35 号 `A16-P1` / `A16-N1`、退役 `T15`：[交接单](../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)，批次 [`B-20261128-s2-4-3-gc-jrt-runtime`](../orchestrator/batches/B-20261128-s2-4-3-gc-jrt-runtime/plan.md)（2026-11-28 起草；用户同日按推荐确认两个过渡窗口：`KA` / `KB` 窗口照常执行、`jrt` 检出 UAF 兜底，随 `S2.5` 退役；域结束残余 `gc` 对象按失败报告，随 `S2.7` 退役；可开跑，与 `S2.4-2` 并行）
 - [ ] `S2.5` GC 隐式守卫 `KA` / `KB`
 - [ ] `S2.6` 共用降级层 `backend/lower/` 与四项独立审计（需结构设计卡，带导入方向守卫）
 - [ ] `S2.7` 后备追踪、同步域结束与 `rc_only`
@@ -41,7 +41,7 @@
 - [ ] 2026-11-27 新登：`D298`（`D296` 修法比 next/01 §3.3 更严：类型集各候选同名方法须签名逐位相同才放行，`i64` / `i32` 收字面量或 `self` / `mut self` 模态不同的合法程序报 `E0345`；Minor，用户 Q5 接受严格口径后登记）。先定口径：改规范写明“签名一致”并定码，或改编译器逐候选判定 → 用户 2026-11-28 选 ①（改规范写明签名一致，编译器不改）：[交接单](../handoff/T-20261128-d298-typeset-sig-spec.md)，批次 [`B-20261128-d298-typeset-sig-spec`](../orchestrator/batches/B-20261128-d298-typeset-sig-spec/plan.md)，可开跑
 - [ ] `D269`：`.jn` 里未声明用户 `assert` 时仍暂放行裸 `assert(c)`（用户 Q1 选 A 的过渡），随测试迁移按 surface/02 §2 收紧
 - [ ] `S2.3-3` 复核留下的两条非阻塞小问题（未登记台账，见[返工复核报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)）：`exactGatedOwnerOfTypeExpr` 的宿主名单未复用 `DEFERRED_HOSTS`（只影响 `gated` 归属标签）；E27～E29 “拒绝但码不符”只输出文字、不影响退出码
-- [ ] `D301` 收口小单（用户 2026-11-28 裁定 A：`TreeOnly` 进句柄载荷 / `gc` 对象按类型位置统一判 `E0335`，`ThreadLocal` 补报 `E0713`；`S2.4-1` 中 `gc` 先与现行 `handle` 严格对齐）：排在 `S2.4-1` 合入之后，届时起草交接单（[裁定单](./2026-11-28_d301_tree_only_host_ruling.md)）
+- [ ] `D301` 收口小单（用户 2026-11-28 裁定 A：`TreeOnly` 进句柄载荷 / `gc` 对象按类型位置统一判 `E0335`，`ThreadLocal` 补报 `E0713`；`S2.4-1` 中 `gc` 先与现行 `handle` 严格对齐）：`S2.4-1` 已合入；交接单可先起草，建议等 `S2.4-2` 合入后开跑（同改 `decl_check` / `verify/gc`）（[裁定单](./2026-11-28_d301_tree_only_host_ruling.md)）
 - [ ] 文档线：P-30 `v2`；next/02～05 全卷复审（[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)）
 
 ---
