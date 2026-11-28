@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
+| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -66,6 +66,12 @@
 - **做了什么**：已完成 B1 形式化建模的第 0 步方案设计并提交任务日志：逐条核对现行 GC 规范、排雷拍板与 A2 门禁契约后，确认协议无规范空白或矛盾，敲定了覆盖引用计数溢出、C15 弱表防 ABA、共享路径 KA/KB 守卫与可空窄化的 TLA+ 小世界模型、5 刀撤回变异和 20 条供后续运行时复放的公开观测轨迹。本单仅触及形式化目录与任务文档，不改编译器源码，并列出 3 项有明确规范依据的建模细节请验收线在第 0 步核对确认。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m24s · 测试耗时 0s · Token 377.9k（in 314.1k / out 63.8k / think 45.7k / cache 2.77M） · 1 轮
 - **相关产出**：提交 `4dd0f7a4` · [docs/log/tasks/T-20261127-formal-b1-gc-rc-guard.md](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-28 12:30:35 +09:00）
+
+- **做了什么**：这一步只审实施方的建模方案，还没开始写代码。方案把 GC 引用计数、计数溢出回滚、弱引用代际防 ABA、共享路径 KA 保活加 KB 读写互斥都映射成了 TLA+ 动作和不变量。我逐条对过 next/03、core/02、runtime/04 的相关条款，没发现与规范矛盾的地方，5 刀撤回变异的设计也能被现有 X6 门禁正确判定。方案可以放行，但有一个缺口需要补上：“回滚干净”这条不变量只是把其他不变量拼在一起，自己查不出任何新问题。我要求编码时改成真正检查“出故障那一步状态原样不变”，另外补了不变量排列顺序、幽灵字段、轨迹接口的几条细化要求。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m20s · 测试耗时 0s · Token 799.9k（in 20 / out 18.8k / think 13.9k / cache 670.4k） · $1.40 · 13 轮
+- **相关产出**：提交 `69b25073` · [docs/handoff/T-20261127-formal-b1-gc-rc-guard.md](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -73,9 +79,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-b1-gc-rc-guard · S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 10m24s（Agent 10m24s + 测试 0s）
-- **累计 Token 与费用**：agy 377.9k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 13m44s（Agent 13m44s + 测试 0s）
+- **累计 Token 与费用**：agy 377.9k · claude 799.9k ($1.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md) · [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [详细流水](runs/T-20261127-formal-b1-gc-rc-guard.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
