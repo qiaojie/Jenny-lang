@@ -1,0 +1,17 @@
+module case
+
+impl V {
+  pub fn mk(x: i64) -> V {
+    return V { x: x }
+  }
+  pub fn add(self, o: V) -> V {
+    return V { x: self.x + o.x }
+  }
+}
+
+pub fn go() -> i64 {
+  val a: V = V.mk(2)
+  val b: V = V.mk(3)
+  val c: V = a + b
+  return c.x
+}

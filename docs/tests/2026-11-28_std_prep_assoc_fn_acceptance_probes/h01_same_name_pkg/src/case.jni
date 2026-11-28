@@ -1,0 +1,39 @@
+# H01 本模块配对 Lim/Boxy 与依赖 m 同名
+
+```jenny_decl
+module case
+import case.m
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64
+}
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+}
+
+pub fn both() -> i64
+```
+
+```jenny_test
+both() => 0
+
+test "local vs qualified" {
+  val a: i64 = Lim.get()
+  val b: i64 = m.Lim.get()
+  assert(a == 7)
+  assert(b == 100)
+  val x: Boxy<i32> = Boxy.new()
+  val y: m.Boxy<i32> = m.Boxy.new()
+  assert(x.sz == 4)
+  assert(y.sz == 1004)
+}
+```

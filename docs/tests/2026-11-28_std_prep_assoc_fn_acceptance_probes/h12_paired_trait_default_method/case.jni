@@ -1,0 +1,37 @@
+# H12 配对 trait impl：默认体方法（带 self）与默认体算符经 .jn 实体织入一次
+
+```jenny_decl
+module case
+
+pub trait Tr {
+  fn mk() -> Self
+  fn twice(self) -> i64 {
+    return 2
+  }
+  @operator("==")
+  fn eq(self, o: Self) -> bool {
+    return true
+  }
+}
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Tr for Lim {
+  fn mk() -> Lim
+}
+
+pub fn go() -> i64
+```
+
+```jenny_test
+go() => 11
+
+test "default via paired" {
+  val a: Lim = Lim.mk()
+  val b: Lim = Lim.mk()
+  assert(a == b)
+  assert(a.twice() + a.x == 11)
+}
+```

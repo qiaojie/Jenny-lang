@@ -1,0 +1,19 @@
+module case
+
+impl<U: NonView> Boxy<U> {
+  pub fn new() -> Boxy<U> {
+    return Boxy<U> { sz: sizeof<U>() }
+  }
+  pub fn size(self) -> usize {
+    return self.sz
+  }
+  pub fn twice(self) -> Boxy<U> {
+    return Boxy<U> { sz: self.sz * 2 }
+  }
+}
+
+pub fn go() -> usize {
+  val a: Boxy<i32> = Boxy.new()
+  val b: Boxy<i64> = Boxy.new()
+  return a.size() + b.size()
+}

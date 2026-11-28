@@ -1,0 +1,30 @@
+module case
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+  pub fn with_val(v: T) -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn mk64() -> Boxy<i64> {
+  return Boxy.new()
+}
+
+pub fn take32(b: Boxy<i32>) -> usize {
+  return b.sz
+}
+
+pub fn run_all(c: bool) -> usize {
+  val p: Pair = Pair { a: Boxy.new(), b: Boxy.new() }
+  val q: Boxy<i64> = if c { Boxy.new() } else { mk64() }
+  val v: u8 = 1
+  val w: usize = Boxy.with_val(v).sz
+  val r: usize = take32(Boxy.new())
+  if c {
+    return p.a.sz + p.b.sz + q.sz + w + r - 1
+  }
+  return p.a.sz + r + q.sz
+}

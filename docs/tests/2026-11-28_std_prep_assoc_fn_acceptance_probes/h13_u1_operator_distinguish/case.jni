@@ -1,0 +1,27 @@
+# H13 U1：.jni 写 @operator("==")、.jn 省略；eq 恒返回 false，借此区分“用户算符”与“结构相等”
+
+```jenny_decl
+module case
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn mk() -> Lim
+  @operator("==")
+  pub fn eq(self, o: Lim) -> bool
+}
+
+pub fn same() -> bool
+```
+
+```jenny_test
+same() => false
+
+test "u1 in test" {
+  val a: Lim = Lim.mk()
+  val b: Lim = Lim.mk()
+  assert(!(a == b))
+}
+```

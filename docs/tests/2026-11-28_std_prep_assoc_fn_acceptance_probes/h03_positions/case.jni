@@ -1,0 +1,28 @@
+# H03
+
+```jenny_decl
+module case
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+pub struct Pair {
+  pub a: Boxy<i64>
+  pub b: Boxy<i32>
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+  pub fn with_val(v: T) -> Boxy<T>
+}
+
+pub fn mk64() -> Boxy<i64>
+pub fn take32(b: Boxy<i32>) -> usize
+pub fn run_all(c: bool) -> usize
+```
+
+```jenny_test
+run_all(true) => 24
+run_all(false) => 20
+```

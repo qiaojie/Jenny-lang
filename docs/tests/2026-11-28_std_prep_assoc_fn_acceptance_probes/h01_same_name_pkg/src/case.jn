@@ -1,0 +1,26 @@
+module case
+import case.m
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 7
+  }
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn both() -> i64 {
+  val a: i64 = Lim.get()
+  val b: i64 = m.Lim.get()
+  assert(a == 7)
+  assert(b == 100)
+  val x: Boxy<i64> = Boxy.new()
+  val y: m.Boxy<i64> = m.Boxy.new()
+  assert(x.sz == 8)
+  assert(y.sz == 1008)
+  return 0
+}

@@ -1,0 +1,16 @@
+module case
+
+impl Lim {
+  pub fn mk() -> Lim {
+    return Lim { x: 1 }
+  }
+  pub fn eq(self, o: Lim) -> bool {
+    return false
+  }
+}
+
+pub fn same() -> bool {
+  val a: Lim = Lim.mk()
+  val b: Lim = Lim.mk()
+  return a == b
+}

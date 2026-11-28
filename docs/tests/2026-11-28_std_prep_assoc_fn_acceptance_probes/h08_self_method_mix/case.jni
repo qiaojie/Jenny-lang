@@ -1,0 +1,26 @@
+# H08
+
+```jenny_decl
+module case
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T>
+  pub fn size(self) -> usize
+  pub fn twice(self) -> Boxy<T>
+}
+
+pub fn go() -> usize
+```
+
+```jenny_test
+go() => 12
+
+test "mix" {
+  val b: Boxy<i32> = Boxy.new()
+  assert(b.twice().size() == 8)
+}
+```

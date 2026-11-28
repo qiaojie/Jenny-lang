@@ -1,0 +1,20 @@
+// 单文件对照：trait 默认体作为无 self 关联函数调用 Lim.base()（H05/H07 的单文件版本）
+module case
+
+pub trait Base {
+  fn base() -> i64 {
+    return 5
+  }
+}
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Base for Lim {
+}
+
+pub fn go() -> i64 {
+  val v: i64 = Lim.base()
+  return Lim.base() + v
+}

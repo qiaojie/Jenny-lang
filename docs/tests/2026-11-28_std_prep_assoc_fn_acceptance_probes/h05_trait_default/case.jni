@@ -1,0 +1,31 @@
+# H05
+
+```jenny_decl
+module case
+
+pub trait Mk {
+  fn mk() -> Self
+  fn base() -> i64 {
+    return 5
+  }
+}
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Mk for Lim {
+  fn mk() -> Lim
+}
+
+pub fn go() -> i64
+```
+
+```jenny_test
+go() => 14
+
+test "default" {
+  val a: Lim = Lim.mk()
+  assert(a.x + Lim.base() == 14)
+}
+```

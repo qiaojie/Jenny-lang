@@ -1,0 +1,20 @@
+# H11 .jni 一个 impl 块，.jn 拆成两个同键 impl 块
+
+```jenny_decl
+module case
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64
+  pub fn other() -> i64
+}
+
+pub fn go() -> i64
+```
+
+```jenny_test
+go() => 3
+```

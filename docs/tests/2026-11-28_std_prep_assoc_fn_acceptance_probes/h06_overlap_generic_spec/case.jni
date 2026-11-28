@@ -1,0 +1,19 @@
+# H06
+
+```jenny_decl
+module case
+
+pub struct W<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> W<T> {
+  pub fn mk() -> W<T>
+}
+
+impl W<i32> {
+  pub fn mk() -> W<i32>
+}
+
+pub fn go() -> usize
+```

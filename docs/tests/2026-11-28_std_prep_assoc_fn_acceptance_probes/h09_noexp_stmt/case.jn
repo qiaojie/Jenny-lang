@@ -1,0 +1,13 @@
+// expect: E0345（与单文件同口径，不崩溃不放行）
+module case
+
+impl<T: NonView> Boxy<T> {
+  pub fn new() -> Boxy<T> {
+    return Boxy<T> { sz: sizeof<T>() }
+  }
+}
+
+pub fn go() -> usize {
+  Boxy.new()
+  return Boxy.new().sz
+}

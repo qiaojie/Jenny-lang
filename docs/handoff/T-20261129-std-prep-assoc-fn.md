@@ -113,3 +113,11 @@ AI 编码先导盲测里，模型给自定义泛型容器写 `val q: RingBuf<i64
   - 批次新种子 fuzz `825644000`（`n = 3000`，已追加登记至 [`docs/orchestrator/batches/B-20261129-std-prep-assoc-fn/fuzz_seeds.json`](../orchestrator/batches/B-20261129-std-prep-assoc-fn/fuzz_seeds.json)，未动全局表）：1995 变异体、283,987 步，健全性缺陷 `0 / 0`，R5b `0`；
   - `patch_census.py`（对照 `origin/develop`）：S/F/T/W/K/G 全项 `+0`，R `-1`（281 → 280）；`E0114-N35` 与全部跨模块 `E0317` 语料零漂移；
   - 台账 `D290`、`D320` 已标“已修复，待独立验收”；`preflight.ts --task T-20261129-std-prep-assoc-fn --base origin/develop` 与 `docs_audit.ts --all` 均在终态复核通过。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方**：`claude-acceptance`（2026-11-29），验收对象 `b4109c8e`；报告见 [`2026-11-28_std_prep_assoc_fn_acceptance.md`](../tests/2026-11-28_std_prep_assoc_fn_acceptance.md)
+- **通过项**：`D290` + `D320` 根因定位和修法（在 `buildIndex` 生产处按 `implEntityKey` 收敛配对提供者；`findImplEntityForMethod` 两处共用）独立判定为根本解决；门禁 regress 42/42、fuzz `825644001` 缺陷 0/0、`impact_scan` 预测外 0；14 组留出探针（含同名异源、模块限定、多种位置、拆分 `impl` 块、形参改名）全部符合预期，未发现健全性缺陷。
+- **退回原因（缺测试锁，`test_gap`）**：撤回变异 M-C（去掉 `opOfProv` 的 U1 `@operator` 回退）后，实施方全部语料仍然通过，`E0345-P115` 用的 `==` 被结构相等兜底掩盖，只有留出探针 `h14_u1_operator_add`（`@operator("+")`）变红（报 `E0339`）；撤回变异 M-B（去掉 FC-7 `viaDefault` 跳过）全量存活。
+- **必改**：① 补一条非 `==` 算符的 U1 配对语料加 `jrt` 断言，并在日志实测撤回 U1 回退后变红；② FC-7 分支补锁死用例，或实测证明没有可观测差异后由实施线决定删除，或保留并注明；③ 更新撤回变异表并重跑门禁。

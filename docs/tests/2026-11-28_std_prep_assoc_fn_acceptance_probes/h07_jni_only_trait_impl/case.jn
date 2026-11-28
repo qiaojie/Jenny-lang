@@ -1,0 +1,5 @@
+module case
+
+pub fn go() -> i64 {
+  return Lim.base()
+}

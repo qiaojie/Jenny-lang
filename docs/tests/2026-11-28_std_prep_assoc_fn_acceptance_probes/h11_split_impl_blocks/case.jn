@@ -1,0 +1,17 @@
+module case
+
+impl Lim {
+  pub fn get() -> i64 {
+    return 1
+  }
+}
+
+impl Lim {
+  pub fn other() -> i64 {
+    return 2
+  }
+}
+
+pub fn go() -> i64 {
+  return Lim.get() + Lim.other()
+}

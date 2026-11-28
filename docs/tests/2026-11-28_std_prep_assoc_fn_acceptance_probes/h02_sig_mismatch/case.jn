@@ -1,0 +1,12 @@
+// expect: E0114
+module case
+
+impl Lim {
+  pub fn get() -> i32 {
+    return 1
+  }
+}
+
+pub fn good() -> i64 {
+  return Lim.get()
+}

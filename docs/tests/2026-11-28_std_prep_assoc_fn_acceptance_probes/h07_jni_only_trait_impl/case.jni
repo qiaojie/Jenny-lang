@@ -1,0 +1,24 @@
+# H07
+
+```jenny_decl
+module case
+
+pub trait Base {
+  fn base() -> i64 {
+    return 5
+  }
+}
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Base for Lim {
+}
+
+pub fn go() -> i64
+```
+
+```jenny_test
+go() => 5
+```

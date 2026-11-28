@@ -1,0 +1,15 @@
+# H02
+
+```jenny_decl
+module case
+
+pub struct Lim {
+  pub x: i64
+}
+
+impl Lim {
+  pub fn get() -> i64
+}
+
+pub fn good() -> i64
+```

@@ -1,0 +1,19 @@
+// expect: E0317
+module case
+
+impl<T: NonView> W<T> {
+  pub fn mk() -> W<T> {
+    return W<T> { sz: 1 }
+  }
+}
+
+impl W<i32> {
+  pub fn mk() -> W<i32> {
+    return W<i32> { sz: 2 }
+  }
+}
+
+pub fn go() -> usize {
+  val w: W<i32> = W.mk()
+  return w.sz
+}

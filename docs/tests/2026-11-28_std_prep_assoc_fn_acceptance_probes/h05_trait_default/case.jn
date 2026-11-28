@@ -1,0 +1,12 @@
+module case
+
+impl Mk for Lim {
+  fn mk() -> Lim {
+    return Lim { x: 9 }
+  }
+}
+
+pub fn go() -> i64 {
+  val a: Lim = Lim.mk()
+  return a.x + Lim.base()
+}

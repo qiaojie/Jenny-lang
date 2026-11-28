@@ -1,0 +1,16 @@
+module case
+
+impl Tr for Lim {
+  fn mk() -> Lim {
+    return Lim { x: 9 }
+  }
+}
+
+pub fn go() -> i64 {
+  val a: Lim = Lim.mk()
+  val b: Lim = Lim.mk()
+  if a == b {
+    return a.twice() + a.x
+  }
+  return 0
+}

@@ -1,0 +1,21 @@
+# H14 U1：.jni 写 @operator("+")、.jn 省略；.jn 里用 a + b（无结构兜底的算符）
+
+```jenny_decl
+module case
+
+pub struct V {
+  pub x: i64
+}
+
+impl V {
+  pub fn mk(x: i64) -> V
+  @operator("+")
+  pub fn add(self, o: V) -> V
+}
+
+pub fn go() -> i64
+```
+
+```jenny_test
+go() => 5
+```
