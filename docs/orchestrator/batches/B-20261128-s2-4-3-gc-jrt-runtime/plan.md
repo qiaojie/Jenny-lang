@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
+| T-20261128-s2-4-3-gc-jrt-runtime | S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261128-s2-4-3-gc-jrt-runtime | [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -80,6 +80,12 @@
 - **做了什么**：这一步只审实施方的施工图，没改代码。整体方向是对的：托管堆状态全部集中在新文件 gc_rt.ts 里，计数按值的类型统一处理，没有按语法点逐条手写。10 条形式化轨迹的动作和观测项、弱表代际退役的口径，都与冻结向量和 TLA 模型逐条对上了。放行时补了 9 条施工要求，主要是：判断“经 gc 路径”要复用检查器已有的判定函数，不再另写一份；UniqueMove 元素的 for 和 String 的 for 要写清具体做法；计数少算导致的重复释放要报成违例，不能让运行时直接崩掉。另外，这次改动会顺带改变 String 传给 own 形参时的运行行为，要补回归探针，并在影响面说明里交代清楚。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m41s · 测试耗时 0s · Token 3.62M（in 56 / out 27.4k / think 18.0k / cache 3.42M） · $2.59 · 33 轮
 - **相关产出**：提交 `b8c6ce13` · [docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)
+
+#### 步骤 3：编码与自检（2026-11-28 22:07:43 +09:00）
+
+- **做了什么**：本单完成了 S2.4-3 的 jrt 托管堆运行时：把强引用计数、溢出撤回（REFCOUNT_OVERFLOW）、按需弱侧表与防 ABA 退役、万级深链迭代销毁与钩子故障拆除、gc fn / gc dyn、原位覆写和 §8.4 复制型 for 脱糖全部接通，并退役了 S2.4-1 的临时拦阻措施 T15。同时把 10 条形式化轨迹回放、35 号 A16-P1/A16-N1 以及 22 条 S2.4-1 的 gc 正例都跑通了，7 刀撤回变异全抓，全量 42 项回归、preflight 和批次 3000 轮模糊测试全部零缺陷通过。过渡期两个已知窗口已登记为 T16（随 S2.5 补 KA/KB 守卫退役）和 T17（随 S2.7 补环回收退役），工作树干净，请转入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 54m25s · 测试耗时 0s · Token 866.9k（in 683.0k / out 183.9k / think 49.8k / cache 42.84M） · 2 轮
+- **相关产出**：提交 `88430498` · [docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,9 +93,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-3-gc-jrt-runtime · S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 16m15s（Agent 16m15s + 测试 0s）
-- **累计 Token 与费用**：agy 484.4k · claude 3.62M ($2.59)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h10m（Agent 1h10m + 测试 0s）
+- **累计 Token 与费用**：agy 1.35M · claude 3.62M ($2.59)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md) · [交接单](../../../handoff/T-20261128-s2-4-3-gc-jrt-runtime.md) · [详细流水](runs/T-20261128-s2-4-3-gc-jrt-runtime.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 已退役临时措施 T15（删 verify/gc/gc_runtime_guard.ts 与 gen.ts TEMP(T15)，gen.ts K 回落 -1），并经 ledger_seq.ts 新登记两条过渡窗口临时措施：T16（KA/KB 隐式守卫窗口，归 S2.5 退役）与 T17（域结束残余强环归 fail 窗口，归 S2.7 退役）。
+  - 35 号语料 A16-N1 原写 keep.push(n) 在 S2.4-1 Q2 后触发 E0211，参照 A11-P1 先例迁写为 keep.push(n.clone()) 后静态零诊断并在注入 gcRcMax=8 下实测触发 REFCOUNT_OVERFLOW（rc === 8）。
+  - 纳入两项 SOP §4.3 连带根本修复：① jrt.ts ownArg 对 storage === "shared" 具名位置按值 copy（补 String 单测与端到端回归，零泄漏零双释）；② jrt.ts Vec.push/reserveVec/insertVec 重分配按 old.cells.length 计步（tick(cost)），根治 A16-N1 无限 push 循环在 ref_exec 中 O(N^2) 挂死问题。
+  - 24 条 S2.4-1 exec: skip 语料中 22 条已转真跑通过（18 条直跑 + 4 条含泛型辅助函数的 E0106-P23/E0515-P42/E0515-P43/E0515-P45 标 exec: driver 且非泛型入口真跑通过）；剩余 2 条非 gc 阻塞（E0106-P20 受 D274 阻塞、E0215-P3 归 M6 async）保留 skip 并刷新理由。
+  - 本单未在 fuzz.ts 中新增 gc 算子（仅以批次新种子 103122000 回归既有模糊测试 0/0 缺陷）；§8.4 免视图 for 脱糖覆盖全部线性容器（Vec/[N]T/String UTF-8），关联容器 HashMap 待 v0.3 标准库落地时沿同入口接入；与 S2.4-2 并行合入仅在 compiler.md 与 regression_catalog.md 存在常规文档合并点。
 <!-- ORCH:END:human_summary -->
