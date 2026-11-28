@@ -121,3 +121,15 @@
 - **没做 / 遗留：** 交接单范围内无缩减。请验收线确认的实现口径见任务日志“需留意事项”第 2 条。
 - **下一步：** 交 `claude-acceptance` 独立验收；通过后由用户合入 `develop` 并勾选 `todo.md` 两项。
 - **任务日志：** [`docs/log/tasks/T-20261128-orch-wave1-friction.md`](../log/tasks/T-20261128-orch-wave1-friction.md)
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线和时间：** `claude-acceptance`，2026-11-28；验收对象 `eaad0c72`（代码终态 `3e46d388`，`merge-base` = `develop` @ `45d42c21`）
+- **实测：** `tsc` 0 错；单测 238 / 202 / 159 全过；`regress` 42/42、`--catalog` 309/309；`preflight --base develop` 退出码 0；`docs_audit` 失效链接 0；临时克隆真实 CLI `status` / `validate` 退出码 0，`validate` 反向（追加未勾选确认项）退出码 1 并点名；真实钩子带类型错误拒绝且提示新命令、改好后放行；`patch_census` 前后 `R` 283 → 283。
+- **撤回变异：** 验收线自选 6 刀（节边界、节标题、决策单提交、`choiceLabel`、列表形态、`REWORK_BRAKE`）全部精准变红。
+- **留出探针：** `findUnconfirmedPreRunMarkers` 29 格符合、1 格记录（引用块空框不拦截）；全仓交接单与 32 份批次交接单 0 误报；`patch_census` 正反例 27 例全部符合。
+- **修法性质：** 根本 10 / 补丁 0 / 临时措施 0。实施方“请验收线确认”的 4 条口径均同意。
+- **告知：** 旧命令提法 3 处残留（范围外）、引用块空框不拦截、旧节名“## 待裁定项”今后不再认。详见报告。
+- **下一步：** 由用户合入 `develop`，并在 `docs/plan/todo.md` 勾选 Wave 1 流程摩擦与 A-gate 11(e) 两项。
+- **报告：** [`docs/tests/2026-11-28_orch_wave1_friction_acceptance.md`](../tests/2026-11-28_orch_wave1_friction_acceptance.md)
