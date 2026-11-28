@@ -16,23 +16,24 @@
 //   7b 冲突后用户已手动合入：status / retry / MERGE_GATE 直接收口   8 plan_sync 与 tickets.ts 零偏差
 //   9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名   10 分支推送守卫与 fuzz 种子单调分配
 //   11 A-gate：主控 fuzz 缺陷基线重放分流（基线既有不返工、失败关闭、reworkCount 不减、fuzz_replay.ts 真实脚本）
+//   12 formal_check 事实：PREFLIGHT 第 9 项摘要持久化（lastPreflightFormal）、ACCEPTING 同提交复用 / 新合并提交重跑 / 未触及不跑、Store 兼容（T-20261127-formal-a2-pipeline-gates）
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { git } from "../preflight.ts";
+import { formalModeFor, git } from "../preflight.ts";
 import { main as cli } from "../orchestrator.ts";
 import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff } from "../orchestrator/notifier_lark.ts";
 import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.ts";
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
-import { StopSignal, applyDecision, abortTask, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
-import { factsVerdict, renderFacts, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
+import { computeAcceptanceFacts, factsVerdict, readPreflightFormal, renderFacts, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
-import { allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
-import { AGENT_RECEIPT_SCHEMA, validateBatchSpec, type AgentReceipt, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
+import { Store, allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
+import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
 // 断言
@@ -135,11 +136,35 @@ interface Scn {
   replay?: (side: "candidate" | "base", tree: string, out: string) => CmdItem;
   /** A-gate：重放命令记录（side:tree） */
   replays?: string[];
+  /** 用例组 12：这些任务的实施改动落在 formal/JennyCore/ 下（触发 preflight 第 9 项 --mode lean） */
+  touchFormal: Set<string>;
+  /** 用例组 12：preflight 桩写进 --json 报告的 formal 字段（不给则按 merge-base..HEAD 的 formalModeFor 现算通过；返回 null 则不写 formal） */
+  pfFormal?: (cwd: string) => unknown;
+  /** 用例组 12：formal_check 桩依次取用（report 为 null 时不写报告，模拟报告缺失）；默认按 --mode 写全通过报告 */
+  formalCheck: (CmdItem & { report?: unknown })[];
+  /** 用例组 12：formal_check 调用记录 */
+  formalCalls: { cwd: string; mode: string; cmd: string }[];
 }
 
 interface Call { stage: TaskState; task: string; cli: string; sessionId: string | undefined; cwd: string; prompt: string; env?: Record<string, string> }
 
 const OK_PREFLIGHT: CmdItem = { code: 0, stdout: "preflight 结果：全部通过\n" };
+
+/** formal 模式对应的检查项（与 formal_check.ts MODE_CHECKS 同口径；preflight 的 skip 没有检查项） */
+const FORMAL_IDS: Record<string, string[]> = { skip: [], static: ["X1"], lean: ["X1", "X2", "X3", "X4", "X5"], tla: ["X6"], all: ["X1", "X2", "X3", "X4", "X5", "X6"] };
+/** preflight 报告 formal 字段（PreflightFormalReport 形状）：mode 为 skip 时 status skip；fails 里的项判 fail */
+function pfFormalOf(mode: string, fails: string[] = [], envMissing: string[] = []): Record<string, unknown> {
+  const skip = mode === "skip";
+  return {
+    mode, status: skip ? "skip" : fails.length > 0 || envMissing.length > 0 ? "fail" : "pass", triggeredBy: skip ? [] : ["formal/JennyCore/x.lean"],
+    exitCode: skip ? null : fails.length > 0 || envMissing.length > 0 ? 1 : 0, checks: (FORMAL_IDS[mode] ?? []).map((id) => ({ id, status: fails.includes(id) ? "fail" : "pass" })), envMissing, durationMs: skip ? 0 : 12,
+  };
+}
+/** formal_check --json 报告（FormalCheckReport 形状，只填编排器读到的字段之外再给几个常用字段） */
+function fcReportOf(mode: string, fails: string[] = [], envMissing: string[] = []): Record<string, unknown> {
+  const ok = fails.length === 0 && envMissing.length === 0;
+  return { schemaVersion: 1, tool: "formal_check", command: "check", mode, root: "/x", exitCode: ok ? 0 : 1, ok, envMissing, backends: { lake: null, tlc: null }, checks: (FORMAL_IDS[mode] ?? []).map((id) => ({ id, name: id, status: fails.includes(id) ? "fail" : "pass", lines: [], durationMs: 1 })), durationMs: 3 };
+}
 const green = (n = 40): CmdItem => ({ code: 0, stdout: n + " / " + n + " 项通过；总耗时 1.0 秒。\n" });
 
 class MockRunner extends LocalRunner {
@@ -179,6 +204,7 @@ class MockRunner extends LocalRunner {
       if (q.noCommit !== true) {
         const rel = this.scn.touchSrc.has(task) ? "compiler/src/zz_" + short + ".txt" : "lib/" + short + ".txt";
         put(opts.cwd, rel, "实现 " + this.impl + "\n");
+        if (this.scn.touchFormal.has(task)) put(opts.cwd, "formal/JennyCore/Zz" + short.replace(/-/g, "") + ".lean", "theorem zz_" + this.impl + " : True := trivial\n");
         if (this.scn.shared) put(opts.cwd, "lib/shared.txt", "task version " + task + "\n");
         put(opts.cwd, "docs/log/tasks/" + task + ".md", "# " + task + "\n\n做了什么（第 " + this.impl + " 次）。\n\n无需更新台账。\n");
         const hand = get(opts.cwd, handoffRel);
@@ -240,7 +266,32 @@ class MockRunner extends LocalRunner {
 
   override async runCommand(cwd: string, cmd: string, timeoutSec: number): Promise<{ code: number; stdout: string; stderr: string }> {
     const take = (q: CmdItem[], dflt: CmdItem): { code: number; stdout: string; stderr: string } => { const x = q.shift() ?? dflt; return { code: x.code, stdout: x.stdout, stderr: x.stderr ?? "" }; };
-    if (cmd.includes("tools/preflight.ts")) { this.cmds.push("preflight"); return take(this.scn.preflight, OK_PREFLIGHT); }
+    if (cmd.includes("tools/preflight.ts")) {
+      this.cmds.push("preflight");
+      // 真 preflight 的 --json 报告顶层有 head（提交号）与 formal（第 9 项摘要），编排器据此持久化 lastPreflightFormal
+      const out = /--json '([^']+)'/.exec(cmd)?.[1];
+      if (out !== undefined) {
+        const head = G(cwd, ["rev-parse", "HEAD"]).trim();
+        let formal: unknown;
+        if (this.scn.pfFormal !== undefined) formal = this.scn.pfFormal(cwd);
+        else {
+          const mb = spawnSync("git", ["merge-base", "origin/develop", "HEAD"], { cwd, encoding: "utf8" }).stdout.trim();
+          const files = mb === "" ? [] : G(cwd, ["diff", "--name-only", "--no-renames", mb, "HEAD"]).split("\n").filter((s) => s !== "");
+          formal = pfFormalOf(formalModeFor(files));
+        }
+        writeFileSync(out, JSON.stringify({ task: "x", head, exitCode: 0, checks: [], ...(formal === null ? {} : { formal }) }));
+      }
+      return take(this.scn.preflight, OK_PREFLIGHT);
+    }
+    if (cmd.includes("tools/formal_check.ts")) {
+      const mode = /--mode (\S+)/.exec(cmd)?.[1] ?? "?";
+      this.cmds.push("formal:" + mode);
+      this.scn.formalCalls.push({ cwd, mode, cmd });
+      const x = this.scn.formalCheck.shift() ?? { code: 0, stdout: "formal_check 结果：全部通过\n" };
+      const out = /--json '([^']+)'/.exec(cmd)?.[1];
+      if (out !== undefined && x.report !== null) writeFileSync(out, typeof x.report === "string" && x.report.startsWith("<<raw>>") ? x.report.slice(7) : JSON.stringify(x.report ?? fcReportOf(mode)));
+      return { code: x.code, stdout: x.stdout, stderr: x.stderr ?? "" };
+    }
     if (cmd.includes("regress.ts --full --with-cli")) { this.cmds.push("regress-full-cli"); return take(this.scn.mergeGate, green()); }
     if (cmd.includes("regress.ts --full")) { this.cmds.push("regress-full"); return take(this.scn.regress, green()); }
     if (cmd.includes("regress.ts --catalog")) { this.cmds.push("catalog"); return { code: 0, stdout: "覆盖校验：一致。\n", stderr: "" }; }
@@ -338,7 +389,7 @@ function makeEnv(o: { extraHistorical?: number[] } = {}): Env {
   G(work, ["remote", "add", "origin", origin]);
   G(work, ["push", "-q", "-u", "origin", "develop"]);
   G(dir, ["clone", "-q", origin, user]);
-  const scn: Scn = { queues: {}, step0Verdict: "PASS_WITH_NOTES", preflight: [], regress: [], fuzz: [], mergeGate: [], touchSrc: new Set(), shared: false };
+  const scn: Scn = { queues: {}, step0Verdict: "PASS_WITH_NOTES", preflight: [], regress: [], fuzz: [], mergeGate: [], touchSrc: new Set(), shared: false, touchFormal: new Set(), formalCheck: [], formalCalls: [] };
   const wtRoot = join(dir, "wt");
   const runner = new MockRunner({ repoRoot: work, worktreesRoot: wtRoot, exportRoot: join(dir, "exp") }, scn);
   mkdirSync(join(dir, "exp"), { recursive: true });
@@ -1695,6 +1746,182 @@ async function case11(): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// 12 formal_check 事实：PREFLIGHT 摘要持久化与 ACCEPTING 复用 / 重跑（T-20261127-formal-a2-pipeline-gates）
+// ---------------------------------------------------------------------------
+
+const accPromptOf = (e: Env): string => accCalls(e).filter((x) => !x.prompt.includes("本步只做合并解冲突")).map((x) => x.prompt).pop() ?? "";
+const H40 = /^[0-9a-f]{40}$/;
+
+async function case12(): Promise<void> {
+  console.log("\n[12] formal_check 事实：PREFLIGHT 摘要持久化、同提交复用、新合并提交重跑、未触及不跑、Store 兼容");
+
+  // T-O1 同提交复用：改 formal/，develop 不动 → 验收时 tip 只比 PREFLIGHT head 多编排器 plan.md 同步提交 → 不调 formal_check，事实块写“复用”
+  const a = makeEnv();
+  a.scn.touchFormal.add(TA);
+  let ctx = a.ctx();
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  const pfHead = ta.lastPreflightFormal?.headCommit ?? "";
+  expect("T-O1 PREFLIGHT 后 lastPreflightFormal 已持久化：headCommit 为 40 位且就是实施提交（preflight 报告 head），--mode lean 通过，X1–X5 齐全",
+    ta.lastPreflightFormal !== undefined && H40.test(pfHead) && ta.lastPreflightFormal.mode === "lean" && ta.lastPreflightFormal.status === "pass" &&
+    ta.lastPreflightFormal.checks.map((c) => c.id).join(",") === "X1,X2,X3,X4,X5" && G(ta.worktreePath!, ["log", "-3", "--format=%s", pfHead]).includes("feat(mock): 实现") &&
+    G(ta.worktreePath!, ["merge-base", "--is-ancestor", pfHead, "HEAD"]) === "",
+    JSON.stringify([ta.lastPreflightFormal, ta.lastCommit, ta.measurements["formal"]]));
+  const pA = accPromptOf(a);
+  expect("T-O1 ACCEPTING 复用 PREFLIGHT 同提交结果：formal_check 调用 0 次，事实块写“复用 PREFLIGHT 同提交 … 实测：--mode lean X1✅…（未重跑）”，走到 READY_TO_MERGE",
+    a.scn.formalCalls.length === 0 && ta.state === "READY_TO_MERGE" && pA.includes("formal_check（X1–X6）：复用 PREFLIGHT 同提交 " + ta.lastPreflightFormal!.headCommit.slice(0, 8)) && pA.includes("--mode lean X1✅") && pA.includes("（未重跑）"),
+    states(ctx) + " " + JSON.stringify(a.scn.formalCalls) + "\n" + (pA.split("\n").find((l) => l.includes("formal_check")) ?? "(无 formal 行)"));
+  expect("T-O1 验收提示词写明 formal_check 由主控复用 / 代跑，不要重跑", pA.includes("formal_check（X1–X6，PREFLIGHT 同提交结果直接复用）"), pA.slice(0, 400));
+  expect("T-O1 ACCEPTING 写 measurements.formal（复用）", (ta.measurements["formal"] ?? "").includes("复用"), JSON.stringify(ta.measurements));
+  const implP = a.runner.calls.find((x) => x.stage === "IMPLEMENTING")?.prompt ?? "";
+  expect("实施提示词说明：改 formal/ 时 preflight 第 9 项会跑 formal_check（需要 lake / TLC），禁止手改 formal/vectors/*.json（改 formal_diff.gaps.json 或运行 sync）",
+    implP.includes("第 9 项") && implP.includes("formal_check") && implP.includes("formal/vectors/") && implP.includes("formal_diff.gaps.json") && implP.includes("formal_check.ts sync"), implP.slice(-1500));
+
+  // T-O4 Store 重新加载（模拟守护进程重启）：字段还在
+  const reloaded = new Store(a.work, BATCH).load();
+  expect("T-O4 Store 保存后重新加载（守护进程重启）：lastPreflightFormal 原样还在", reloaded !== null && JSON.stringify(reloaded.tasks[TA]?.lastPreflightFormal) === JSON.stringify(ta.lastPreflightFormal), JSON.stringify(reloaded?.tasks[TA]?.lastPreflightFormal));
+  const ctxR = a.ctx();
+  expect("T-O4 createContext 重建上下文后 lastPreflightFormal 仍可读", JSON.stringify(ctxR.state.tasks[TA]?.lastPreflightFormal) === JSON.stringify(ta.lastPreflightFormal));
+  // 旧 state 没有该字段照常读；格式不对时被删掉，其余字段不动
+  const sp = join(a.work, ".orchestrator/state/" + BATCH + ".json");
+  const raw = JSON.parse(readFileSync(sp, "utf8")) as { tasks: Record<string, Record<string, unknown>> };
+  delete raw.tasks[TA]!["lastPreflightFormal"];
+  raw.tasks[TB]!["lastPreflightFormal"] = { headCommit: "xyz", mode: "lean", status: "pass", checks: [], envMissing: [] };
+  writeFileSync(sp, JSON.stringify(raw));
+  const old = new Store(a.work, BATCH).load();
+  expect("T-O4 旧 state（无 lastPreflightFormal）照常读；格式不对的字段被删掉，其余字段原样",
+    old !== null && old.tasks[TA]!.state === "READY_TO_MERGE" && old.tasks[TA]!.lastPreflightFormal === undefined && old.tasks[TB]!.lastPreflightFormal === undefined && "lastPreflightFormal" in old.tasks[TB]! === false && old.tasks[TB]!.state === "PENDING",
+    JSON.stringify(old?.tasks[TB]));
+  const bad = (v: unknown): boolean => !isPreflightFormalSummary(v);
+  const good: PreflightFormalSummary = { headCommit: "a".repeat(40), mode: "tla", status: "fail", checks: [{ id: "X6", status: "fail" }], envMissing: ["tlc"] };
+  expect("T-O4 isPreflightFormalSummary 逐字段校验（head 非 40 位 / 未知 mode / 非法 status / checks 或 envMissing 类型不符均拒绝）",
+    isPreflightFormalSummary(good) && bad({ ...good, headCommit: "abc" }) && bad({ ...good, mode: "static" }) && bad({ ...good, status: "ok" }) && bad({ ...good, checks: [{ id: 6, status: "pass" }] }) && bad({ ...good, envMissing: [1] }) && bad(null) && bad([]));
+  expect("readPreflightFormal：读顶层 head + formal 字段；缺 formal、head 不是 40 位、formal 字段类型不符都返回 null",
+    JSON.stringify(readPreflightFormal({ head: "b".repeat(40), formal: pfFormalOf("lean") })) === JSON.stringify({ headCommit: "b".repeat(40), mode: "lean", status: "pass", checks: FORMAL_IDS["lean"]!.map((id) => ({ id, status: "pass" })), envMissing: [] }) &&
+    readPreflightFormal({ head: "b".repeat(40) }) === null && readPreflightFormal({ head: "b", formal: pfFormalOf("lean") }) === null &&
+    readPreflightFormal({ head: "b".repeat(40), formal: { ...pfFormalOf("lean"), status: "green" } }) === null && readPreflightFormal(null) === null && readPreflightFormal("x") === null);
+
+  // T-O2 develop 前进后验收前合并 → 新合并提交（tip ≠ headCommit）且改了 formal/ → 在导出副本上恰好跑 1 次 --mode lean
+  const b = makeEnv();
+  b.scn.touchFormal.add(TA);
+  b.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(b, "lib/dev_moved.txt", "develop 前进\n"); } }];
+  ctx = b.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const pB = accPromptOf(b);
+  const fcB = b.scn.formalCalls;
+  expect("T-O2 验收前合并产生新提交：formal_check 恰好跑 1 次，参数 --mode lean，cwd 是导出副本（不是任务 worktree），--json 指向私有临时目录",
+    fcB.length === 1 && fcB[0]!.mode === "lean" && fcB[0]!.cwd.startsWith(join(b.dir, "exp")) && fcB[0]!.cwd !== ta.worktreePath && /check --mode lean --json '[^']+formal\.json'/.test(fcB[0]!.cmd) && ta.state === "READY_TO_MERGE",
+    states(ctx) + " " + JSON.stringify(fcB));
+  expect("T-O2 事实块写“导出副本实跑 --mode lean，退出码 0”，measurements.formal 记实跑",
+    pB.includes("formal_check（X1–X6）：导出副本实跑 --mode lean，退出码 0") && (ta.measurements["formal"] ?? "").includes("实跑"),
+    (pB.split("\n").find((l) => l.includes("formal_check（")) ?? "(无)") + " | " + ta.measurements["formal"]);
+  const leftovers = readdirSync(privTmp).filter((f) => f.startsWith("jenny_orch_formal_"));
+  expect("T-O2 formal_check 私有临时目录用完即删", leftovers.length === 0, leftovers.join(","));
+
+  // T-O3a 新 tip 但没改 formal/ → 不跑，记 skipped
+  const c = makeEnv();
+  c.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(c, "lib/dev_moved.txt", "develop 前进\n"); } }];
+  ctx = c.ctx();
+  await runBatch(ctx);
+  const pC = accPromptOf(c);
+  expect("T-O3 新 tip 但改动未触及 formal/：formal_check 不跑，事实块写“未跑（改动未触及 formal/ 触发路径）”",
+    c.scn.formalCalls.length === 0 && ctx.state.tasks[TA]!.state === "READY_TO_MERGE" && pC.includes("formal_check（X1–X6）：未跑（改动未触及 formal/ 触发路径）"),
+    JSON.stringify(c.scn.formalCalls) + " " + (pC.split("\n").find((l) => l.includes("formal_check（")) ?? "(无)"));
+
+  // T-O3b formal_check 实跑失败 → factsVerdict 推返工项，主控直接退回返工（不调验收线）；返工后同提交复用通过
+  const d = makeEnv();
+  d.scn.touchFormal.add(TA);
+  d.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(d, "lib/dev_moved.txt", "develop 前进\n"); } }];
+  d.scn.formalCheck = [{ code: 1, stdout: "[FAIL] X2 lake build\nformal_check 结果：退出码 1：X2 失败\n", report: fcReportOf("lean", ["X2", "X3", "X4", "X5"]) }];
+  ctx = d.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const rwP = implPrompts(d)[1] ?? "";
+  expect("T-O3 formal_check 失败：主控推返工项“formal_check 未通过（导出副本实跑，--mode lean；失败项 X2…）”，reworkCount 1，返工后复核复用同提交结果通过",
+    ta.reworkCount === 1 && rwP.includes("formal_check 未通过（导出副本实跑，--mode lean；失败项 X2、X3、X4、X5") && d.scn.formalCalls.length === 1 && ta.state === "READY_TO_MERGE",
+    states(ctx) + " " + JSON.stringify(d.scn.formalCalls.map((x) => x.mode)) + "\n" + rwP.slice(0, 800));
+
+  // computeAcceptanceFacts 直接调用：复用 / 编排器同步提交后复用 / 报告缺失 / 报告无法解析 / 缺工具
+  const f = makeEnv();
+  const env = { runner: f.runner, repoRoot: f.work };
+  G(f.work, ["checkout", "-q", "-b", "fx"]);
+  put(f.work, "formal/JennyCore/X.lean", "theorem x : True := trivial\n");
+  G(f.work, ["add", "-A"]);
+  G(f.work, ["commit", "-q", "-m", "formal"]);
+  const fTip1 = G(f.work, ["rev-parse", "HEAD"]).trim();
+  put(f.work, BATCH_REL + "/plan.md", get(f.work, BATCH_REL + "/plan.md") + "\n同步\n");
+  G(f.work, ["add", "-A"]);
+  G(f.work, ["commit", "-q", "-m", "docs(orchestrator): 同步 plan.md"]);
+  const fTip2 = G(f.work, ["rev-parse", "HEAD"]).trim();
+  const task = { id: "T-20261121-fff", title: "f", handoff_path: "docs/handoff/T-20261121-fff.md", step0_required: false, depends_on: [] };
+  const cf = async (tip: string, pf?: PreflightFormalSummary): Promise<AcceptanceFacts> => {
+    const facts = await computeAcceptanceFacts(env, { worktree: f.work, task, baseRef: "develop", tip, allocateSeed: () => 1, timeoutSec: 60, ...(pf === undefined ? {} : { preflightFormal: pf }) });
+    for (const dd of [facts.exportDir, facts.baseDir ?? ""]) if (dd !== "") rmSync(dd, { recursive: true, force: true });
+    return facts;
+  };
+  const pfS = (head: string, st: "pass" | "fail" = "pass"): PreflightFormalSummary => ({ headCommit: head, mode: "lean", status: st, checks: FORMAL_IDS["lean"]!.map((id) => ({ id, status: st === "fail" && id === "X4" ? "fail" : "pass" })), envMissing: [] });
+  let fx = await cf(fTip1, pfS(fTip1));
+  expect("computeAcceptanceFacts：headCommit === tip → source reused，按缓存原样填，不跑 formal_check",
+    fx.formal?.source === "reused" && fx.formal.status === "pass" && fx.formal.headCommit === fTip1 && fx.formal.checks.length === 5 && f.scn.formalCalls.length === 0, JSON.stringify(fx.formal));
+  fx = await cf(fTip2, pfS(fTip1));
+  expect("computeAcceptanceFacts：PREFLIGHT 之后只有编排器 plan.md 同步提交（docs/orchestrator/）→ 仍按同提交复用，不跑",
+    fx.formal?.source === "reused" && f.scn.formalCalls.length === 0 && renderFacts(fx).includes("复用 PREFLIGHT 同提交 " + fTip1.slice(0, 8)), JSON.stringify(fx.formal));
+  fx = await cf(fTip1, pfS(fTip1, "fail"));
+  expect("computeAcceptanceFacts：复用的缓存是 fail → factsVerdict 推返工项（复用来源）",
+    fx.formal?.source === "reused" && fx.formal.status === "fail" && factsVerdict(fx).reworkItems.some((x) => x.includes("formal_check 未通过（复用 PREFLIGHT 同提交实测，--mode lean；失败项 X4")), JSON.stringify(factsVerdict(fx)));
+  fx = await cf(fTip2, pfS(G(f.work, ["rev-parse", "develop"]).trim()));
+  expect("computeAcceptanceFacts：headCommit 是更早的提交（其后有 formal/ 改动）→ 实跑 1 次 --mode lean，通过",
+    fx.formal?.source === "ran" && fx.formal.status === "pass" && fx.formal.code === 0 && f.scn.formalCalls.length === 1 && f.scn.formalCalls[0]!.mode === "lean", JSON.stringify([fx.formal, f.scn.formalCalls]));
+  fx = await cf(fTip2);
+  expect("computeAcceptanceFacts：没有缓存 → 实跑", fx.formal?.source === "ran" && f.scn.formalCalls.length === 2);
+  f.scn.formalCheck = [{ code: 0, stdout: "formal_check 结果：全部通过\n", report: null }];
+  fx = await cf(fTip2);
+  expect("computeAcceptanceFacts：报告缺失（即使退出码 0）→ status fail，notes 记一条说明，factsVerdict 推返工项",
+    fx.formal?.source === "ran" && fx.formal.status === "fail" && fx.notes.some((n) => n.includes("formal_check") && n.includes("报告")) && factsVerdict(fx).reworkItems.some((x) => x.includes("formal_check 未通过")), JSON.stringify([fx.formal, fx.notes]));
+  f.scn.formalCheck = [{ code: 0, stdout: "", report: "<<raw>>{ not json" }];
+  fx = await cf(fTip2);
+  expect("computeAcceptanceFacts：报告无法解析 → status fail 并记 note", fx.formal?.status === "fail" && fx.notes.some((n) => n.includes("formal_check") && n.includes("解析")), JSON.stringify([fx.formal, fx.notes]));
+  f.scn.formalCheck = [{ code: 1, stdout: "缺工具：lake（已查 PATH 与 ~/.elan/bin）\nformal_check 结果：退出码 1：缺工具 lake\n", report: fcReportOf("lean", [], ["lake"]) }];
+  fx = await cf(fTip2);
+  const fvx = factsVerdict(fx);
+  expect("computeAcceptanceFacts：缺工具退出码 1 → fail，envMissing 取自报告，返工项写“缺工具 lake”，事实块带输出尾部",
+    fx.formal?.status === "fail" && fx.formal.code === 1 && JSON.stringify(fx.formal.envMissing) === "[\"lake\"]" && fvx.reworkItems.some((x) => x.includes("formal_check 未通过（导出副本实跑，--mode lean") && x.includes("缺工具 lake")) && renderFacts(fx).includes("已查 PATH 与 ~/.elan/bin"),
+    JSON.stringify([fx.formal, fvx]));
+  // 未触及 formal/ → skipped（不跑）
+  G(f.work, ["checkout", "-q", "develop"]);
+  G(f.work, ["checkout", "-q", "-b", "fy"]);
+  put(f.work, "lib/y.txt", "y\n");
+  G(f.work, ["add", "-A"]);
+  G(f.work, ["commit", "-q", "-m", "y"]);
+  const n0 = f.scn.formalCalls.length;
+  fx = await cf(G(f.work, ["rev-parse", "HEAD"]).trim());
+  expect("computeAcceptanceFacts：改动未触及 formal/ 且无同提交缓存 → source skipped、status skip，不跑；无返工项",
+    fx.formal?.source === "skipped" && fx.formal.status === "skip" && f.scn.formalCalls.length === n0 && factsVerdict(fx).reworkItems.length === 0 && renderFacts(fx).includes("formal_check（X1–X6）：未跑（改动未触及 formal/ 触发路径）"), JSON.stringify(fx.formal));
+  expect("factsVerdict：formal 缺省（旧字面量构造的事实）不推返工项", factsVerdict({ tip: "a", mergeBase: "b", changedFiles: [], exportDir: "x", regressFull: { code: 0, summary: "1/1" }, catalog: { code: 0 }, census: { ran: false }, impact: { ran: false, unexpected: [] }, fuzz: { ran: false }, probes: { ran: false }, notes: [] }).reworkItems.length === 0);
+
+  // T-O5 返工增量只改 formal/ → touchesRetest 为 true（不复用上一轮事实）；只改 docs/ → false
+  const dr = join(tmp, "delta_formal");
+  mkdirSync(dr, { recursive: true });
+  G(dr, ["init", "-q", "-b", "develop"]);
+  put(dr, "a.txt", "a\n");
+  G(dr, ["add", "-A"]);
+  G(dr, ["commit", "-q", "-m", "a"]);
+  const p0 = G(dr, ["rev-parse", "HEAD"]).trim();
+  put(dr, "formal/JennyCore/Y.lean", "theorem y : True := trivial\n");
+  G(dr, ["add", "-A"]);
+  G(dr, ["commit", "-q", "-m", "formal"]);
+  const p1 = G(dr, ["rev-parse", "HEAD"]).trim();
+  put(dr, "docs/notes.md", "n\n");
+  G(dr, ["add", "-A"]);
+  G(dr, ["commit", "-q", "-m", "docs"]);
+  const p2 = G(dr, ["rev-parse", "HEAD"]).trim();
+  const d1 = buildDeltaSummary(dr, p0, p1);
+  const d2 = buildDeltaSummary(dr, p1, p2);
+  expect("T-O5 返工增量只改 formal/ 时 touchesRetest 为 true（不复用上一轮事实）；只改 docs/ 时仍可复用", d1.valid && d1.touchesRetest === true && d2.valid && d2.touchesRetest === false, JSON.stringify([d1, d2]));
+}
+
+// ---------------------------------------------------------------------------
 // 主流程
 // ---------------------------------------------------------------------------
 
@@ -1716,6 +1943,7 @@ async function main(): Promise<void> {
   await case9();
   await case10();
   await case11();
+  await case12();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(0) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

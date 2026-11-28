@@ -23,7 +23,7 @@ import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, renderAcce
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
-import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, renderFacts, runPreflightGate, triageCounts, type GateEnv } from "./gates.ts";
+import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, runPreflightGate, triageCounts, type GateEnv } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
@@ -1182,6 +1182,14 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const testMs = Math.max(0, nowOf(ctx).getTime() - t0);
   t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
   t.measurements["preflight"] = "退出码 " + g.preflightCode + (g.regress === undefined ? "" : "；regress " + g.regress) + (g.catalogOk === undefined ? "" : "；catalog " + (g.catalogOk ? "一致" : "不一致"));
+  // preflight 第 9 项 formal_check 摘要连同报告 head 持久化，ACCEPTING 同提交直接复用；本轮报告读不到时清掉旧缓存（失败关闭：验收时按触点重跑）
+  if (g.formal !== undefined) {
+    t.lastPreflightFormal = g.formal;
+    t.measurements["formal"] = formalMeasurement({ source: "preflight", ...g.formal });
+  } else {
+    delete t.lastPreflightFormal;
+    delete t.measurements["formal"];
+  }
   save(ctx, t);
   if (g.outcome === "pass") {
     const pe = await tryPush(ctx, t);
@@ -1312,7 +1320,7 @@ function nextAcceptanceReportName(wt: string, date: string, taskId: string, isRe
 }
 
 /** 复核轮相对上一轮验收提交，只要未触及这些路径就可直接复用上一轮全绿主控事实（避免直达收尾时重复跑 5 分钟门禁） */
-const ACCEPT_RETEST_PREFIXES = ["compiler/", "library/", "docs/design/specs/", "tools/"] as const;
+const ACCEPT_RETEST_PREFIXES = ["compiler/", "library/", "docs/design/specs/", "tools/", "formal/"] as const;
 
 export function buildDeltaSummary(wt: string, prevTip: string, tip: string, baseRef?: string): { valid: boolean; files: string[]; touchesRetest: boolean; summaryLine: string } {
   if (git(wt, ["rev-parse", "--verify", "--quiet", prevTip + "^{commit}"]).code !== 0) {
@@ -1551,7 +1559,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       factsText = delta!.summaryLine + "，直接复用上一轮" + (t.lastAcceptanceFactsText!.includes("主控基线重放") ? "已通过（fuzz 缺陷经主控基线重放全部判为基线既有，见下文）" : "已全绿") + "的主控实测事实：\n" + t.lastAcceptanceFactsText!;
     } else {
       const tFacts0 = nowOf(ctx).getTime();
-      const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec });
+      const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }) });
       factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
       t.testMsTotal = (t.testMsTotal ?? 0) + factsTestMs;
       exportDir = facts.exportDir;
@@ -1561,6 +1569,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       if (facts.census.total !== undefined) t.measurements["patch_census"] = facts.census.total;
       if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";
       if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0) + (facts.fuzz.triage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.triage) + "）");
+      if (facts.formal !== undefined && facts.formal.source !== "skipped") t.measurements["formal"] = formalMeasurement(facts.formal);
       save(ctx, t);
       if (facts.fuzz.seed !== undefined) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + facts.fuzz.seed, [seedRel]);
       const fv = factsVerdict(facts);

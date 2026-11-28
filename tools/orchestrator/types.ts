@@ -473,8 +473,48 @@ export interface TaskRunState {
   mergeResolution?: { target: string; mergeCommit: string; files: string[]; summary: string };
   /** 上一轮主控全绿实测事实块文本（与 lastAcceptedTip 配对） */
   lastAcceptanceFactsText?: string;
+  /**
+   * 最近一次 PREFLIGHT 的 formal_check 摘要（preflight 第 9 项，连同报告里的 head 提交号；T-20261127-formal-a2-pipeline-gates）。
+   * ACCEPTING 时与验收对象提交同一（或其后只有编排器 plan.md 同步提交）则直接复用，不重跑。可选字段，不升级 schema_version；
+   * 旧 state 没有它照常读，格式不符的由 Store.load 删掉
+   */
+  lastPreflightFormal?: PreflightFormalSummary;
   startedAt?: string;
   updatedAt: string;
+}
+
+// ---------------------------------------------------------------------------
+// preflight 第 9 项 formal_check 摘要（T-20261127-formal-a2-pipeline-gates）
+// ---------------------------------------------------------------------------
+
+export type FormalItemState = "pass" | "fail" | "skip";
+
+export interface PreflightFormalSummary {
+  /** preflight --json 报告的 head（40 位提交号） */
+  headCommit: string;
+  mode: "skip" | "lean" | "tla" | "all";
+  status: FormalItemState;
+  checks: { id: string; status: FormalItemState }[];
+  envMissing: string[];
+}
+
+const FORMAL_MODES: readonly string[] = ["skip", "lean", "tla", "all"];
+const FORMAL_STATES: readonly string[] = ["pass", "fail", "skip"];
+
+export function isFormalItemState(v: unknown): v is FormalItemState {
+  return typeof v === "string" && FORMAL_STATES.includes(v);
+}
+
+/** 逐字段校验（Store.load 读旧 state、gates 读 preflight 报告共用口径）；多余字段不影响 */
+export function isPreflightFormalSummary(v: unknown): v is PreflightFormalSummary {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o["headCommit"] !== "string" || !/^[0-9a-f]{40}$/.test(o["headCommit"])) return false;
+  if (typeof o["mode"] !== "string" || !FORMAL_MODES.includes(o["mode"])) return false;
+  if (!isFormalItemState(o["status"])) return false;
+  if (!Array.isArray(o["checks"]) || !o["checks"].every((c: unknown) => typeof c === "object" && c !== null && typeof (c as Record<string, unknown>)["id"] === "string" && isFormalItemState((c as Record<string, unknown>)["status"]))) return false;
+  if (!Array.isArray(o["envMissing"]) || !o["envMissing"].every((x: unknown) => typeof x === "string")) return false;
+  return true;
 }
 
 export interface BatchState {
