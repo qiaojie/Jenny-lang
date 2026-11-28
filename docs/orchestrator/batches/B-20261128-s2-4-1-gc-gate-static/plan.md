@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261128-s2-4-1-gc-gate-static | 完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并：S2.4-1 需落地 TreeOnly | 低 | 待处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
+| P01 | T-20261128-s2-4-1-gc-gate-static | 完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并：S2.4-1 需落地 TreeOnly | 低 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261128-s2-4-1-gc-gate-static | 规范裁定：完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并 | 待拍板 | — | [decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md) |
+| Q01 | T-20261128-s2-4-1-gc-gate-static | 规范裁定：完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并 | 已拍板 | 选 A：gc 与现行 handle 严格对齐 | [decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -72,6 +72,12 @@
 - **做了什么**：第 0 步设计卡和全链路摸底已经完成并提交，把托管堆门禁放开涉及的模块拆分、所有权与定型规则、影响面预测和失败关闭防线都盘清楚了。现在唯一卡住必须请您拍板的是一个既有规范边界问题：TreeOnly 类型禁入托管堆（E0335）时，应该只拦实际构造/擦除，还是连泛型或具体类型标注位一起拦？这个问题正好撞上了之前给句柄留下的未决台账 D301，交接单明确要求不能自己二选一，请您选定口径后我们立刻补齐设计卡并推进复核与实施。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m39s · 测试耗时 0s · Token 713.1k（in 605.9k / out 107.1k / think 40.5k / cache 11.93M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-11-28 15:48:13 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：gc 与现行 handle 严格对齐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -79,7 +85,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：当前等待你拍板（规范裁定：完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 19m39s（Agent 19m39s + 测试 0s）
 - **累计 Token 与费用**：agy 713.1k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)

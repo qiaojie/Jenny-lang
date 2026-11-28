@@ -158,3 +158,12 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 
 1. 全部改动提交到 `orch/T-20261128-s2-4-1-gc-gate-static`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-s2-4-1-gc-gate-static` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 人工决策记录（Q1：完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并）
+
+- **选择：** A（（推荐）gc 与现行 handle 严格对齐，统一留待 D301 收口）；动作：resume（→ STEP0_IMPL）
+- **说明：** gc 与现行 handle 严格对齐
+- **拍板人与时间：** human，2026-11-28 15:48:13 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md`
