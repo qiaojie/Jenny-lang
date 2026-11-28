@@ -237,3 +237,11 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
   - 撤回变异（`/tmp` 副本）：4 / 4 必红全杀（`M-R1` 杀 `E0211-P17`/`N94`，`M-R2a` 杀 `E0345-N411`/`N412`，`M-R2b` 杀 `E0345-N413`/`N414`/`N415`，`M-R3` 杀 `E0515-N71`）。
   - `cd compiler && node tools/regress.ts && node tools/regress.ts --catalog`：**42 / 42 全部通过**（`E16` `run 2654/2654`、`E23` 接受且干净 `502` / 缺陷 `0/0`、`E24` 种子 1 缺陷 `0/0`、`E34` `capability 0`、`E36` 冲突 `0`、`E42` `120/120, 198/198 (compiler_lags=16)`）；`--catalog` `309/309` 一致。
   - `node tools/preflight.ts --task T-20261128-s2-4-1-gc-gate-static --base origin/develop`：见提交后实跑校验。
+
+---
+
+## 复核结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** claude-acceptance，2026-11-28（由编排器按回执补写）
+- **依据：** 主控实测事实不达标：impact_scan 出现预测清单之外的变化 1 处：[otherChange] docs/tests/2026-11-28_next00_matrix_sync_acceptance_probes/l10_generic_alias_inst.jn
