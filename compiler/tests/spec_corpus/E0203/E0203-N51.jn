@@ -1,0 +1,7 @@
+// case: E0203-N51
+// spec: next/00 §1.7.1（台账 D126 ①，2026-11-17）：`handle fn(...)` 源码阶段报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn f(x: handle fn(i64) -> void) -> void { }

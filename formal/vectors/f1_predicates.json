@@ -3299,7 +3299,7 @@
       "jennyType": "handle dyn P",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.handle.fn",
@@ -3307,7 +3307,7 @@
       "jennyType": "handle fn(i64) -> i64",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.handle.ref.heap",
@@ -3363,7 +3363,7 @@
       "jennyType": "handle(own) dyn P",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.handleOwn.fn",
@@ -3371,7 +3371,7 @@
       "jennyType": "handle(own) fn(i64) -> i64",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.handleOwn.ref.heap",
@@ -3411,7 +3411,7 @@
       "jennyType": "handle(own)? dyn P",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.handleOwnOpt.fn",
@@ -3419,7 +3419,7 @@
       "jennyType": "handle(own)? fn(i64) -> i64",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.handleOwnOpt.opt.dyn",
@@ -3451,7 +3451,7 @@
       "jennyType": "borrow dyn P",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.borrow.fn",
@@ -3459,7 +3459,7 @@
       "jennyType": "borrow fn(i64) -> i64",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.borrow.ref.heap",
@@ -3507,7 +3507,7 @@
       "jennyType": "borrow(mut) dyn P",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.borrowMut.fn",
@@ -3515,7 +3515,7 @@
       "jennyType": "borrow(mut) fn(i64) -> i64",
       "typeParams": [],
       "phase": "source",
-      "expectedDiags": ["E0304"]
+      "expectedDiags": ["E0203"]
     },
     {
       "id": "mat.borrowMut.opt.dyn",

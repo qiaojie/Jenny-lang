@@ -1,0 +1,9 @@
+// case: E0203-N50
+// spec: next/00 §1.7.1（台账 D126 ①，2026-11-17）：`handle dyn P` 源码阶段报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+trait P { fn id(self) -> i64 }
+
+fn f(x: handle dyn P) -> void { }
