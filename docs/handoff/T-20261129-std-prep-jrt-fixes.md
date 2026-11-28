@@ -106,3 +106,22 @@ AI 编码先导盲测里，三种合法写法都能过 `check`，但参考执行
 - D323 带载荷变体（元组 MyErr.Code(99)、记录 MyErr.Msg{text}）用空子模式（ps: []）匹配时，要在用例里明确断言载荷不参与比较、匹配不移走错误值（之后 rt.unwindTo 照常析构、零 LEAK），并与同写法的 assert(expr is err(E.Variant)) 并排对照，结果必须一致。
 - 撤回变异 M2 的落点要写死成一处（推荐：在 unwrapArenaGuard 里提前调 dropGuard / 释放 KR），对应用例同时断言判等后 get_mut() 返回 ArenaError.Borrowed，以及退出作用域后 KR=0、leaks()=[]；M1～M5 每刀只动一处，变红输出照实记录。
 - 批次 fuzz：批次目录 docs/orchestrator/batches/B-20261129-std-prep-jrt-fixes/ 现在还没有 fuzz_seeds.json，按设计卡新建，取 1018516000，只写批次表，不碰全局 docs/tests/fuzz_seeds.json。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方：** `agy-code`（2026-11-29）
+- **代码提交：** `6132f759`（分支 `orch/T-20261129-std-prep-jrt-fixes`，基准 `origin/develop` `395aa38a`）；第 0 步设计卡与 `G-47` 提交 `d52a1dd0`。
+- **修复内容（全部为根本修法，零 `TEMP`，`patch_census` 7 项净增减均为 `0`）：**
+  1. **`D321`（`compiler/runtime/jrt.ts`）**：新增唯一私有解包入口 `unwrapArenaGuard(v, site)`，统一替换 `deref` 原内联 arena 分支并收口 `eq`、`ltVal`、`truth`、`cast`、`valClone`、`binopForType`、`unopForType`、`builtin(isArenaPtr.eq)`；校验 `!v.res.live` 与 `v.view.arenaChunk?.freed` 抛 `Violation("UAF")`，不修改槽位、不提前释放 `KR` / 侧表，不解包 `HandleGuardV`/`FenceGuardV`/`ArenaPtrV`/`Box`/`GcRefV`/`GcWeakV`（B2a/B2b 跨族检查未放松）。新增 `jrt_tests.ts` #108 与 `exec_tests.ts` #124。
+  2. **`D322`（`compiler/src/backend/js/gen.ts` + `compiler/runtime/jrt.ts`）**：`dictCode` `TypeRef` 分支放行 `r.ctor === "arena"`，对齐 `jrt.ts` `valueStorage`（`isArenaPtr -> "trivial"`）、`nameStorage` 与无 `typeQuery` 时的 `layoutOfName` / `typeId` 兜底（以 `sema/type_id.ts` `evalLayout` 16B/24B 对齐 8 为唯一真值）。新增 `jrt_tests.ts` #109、`exec_tests.ts` `tsDictKeyOf` 5 形态同构断言与 #125。
+  3. **`D323`（`compiler/src/backend/js/gen.ts` `emitAssert`）**：多余路径段运行期失败关闭（FC-8，`const $ok = false;`）；经 `variantPathOf` 对 `=> err(E.Variant)` 构造 `PatternErr(PatternVariant)` 直接复用 `pat()` + `rt.match()`（与 `is err(E.Variant)` 同源，根治用户错误假阳性与内建错误假阴性），对 `=> err(E)` 经 `resolveOwnerName(nomName(...))` 保持最外层类型判定；连带将 `gp` 改 `gplace` 并将 `unwindTo`/`stackRestore` 移至 `TestFail` 之前消除拥有错误载荷与拥有期望值在通过/失败双路径的 `LEAK`。新增 `exec_tests.ts` #126（含单模块 35 条与跨模块 `Tapestry.toml` 包 `=> err(sub.SubErr.Oops)`）。
+- **提交态验证实测（`git archive 6132f759` 导出副本）：**
+  - `npm run typecheck`：`tsc 0 错误`；
+  - `cd compiler && node tools/regress.ts`：**42 / 42 通过**（`E18` 109 passed、`E19` tsc 0、`E20` 126 passed、`E23` 健全性缺陷 0/0、`E24` 健全性缺陷 0/0、`E28` 通过、`E37` 15/15、`E41` 75 例 0 分歧、`E42` predicate 120/120 matrix 198/198 formal_lags=0）；
+  - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `tests/sema/type_identity_tests.ts`：全部通过（保住 `D56` `=> err(Msg)`）；
+  - 批次 fuzz：`node tools/fuzz.ts --n 3000 --seed 1018516000 --show 0`——变异体 2027、接受 304（干净 215 / 未验证 89）、**健全性缺陷 0（内存）/ 0（类型）**、`R5b 0`，已登记至 [`docs/orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json`](../orchestrator/batches/B-20261129-std-prep-jrt-fixes/fuzz_seeds.json)（`phase: "IMPLEMENTING"`）；
+  - `impact_scan`（对照 `origin/develop`）：`6617 / 6617` 可比文件完全一致，新增拒绝 0、新增接受 0、其他诊断变化 0；
+  - 撤回变异 M1～M5（独立导出副本，每刀一处）：全部变红（详见任务日志 §3）；
+  - 台账与文档：`D321` / `D322` / `D323` 已在 [`docs/ledger/compiler.md`](../ledger/compiler.md) 标为“已修复，待独立验收”；`err(...)` 操作数静态校验缺口已登记 [`G-47`](../ledger/spec_gap_ledger.md)；[`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) 已同步 `E18` / `E20`；详细记录见任务日志 [`docs/log/tasks/T-20261129-std-prep-jrt-fixes.md`](../log/tasks/T-20261129-std-prep-jrt-fixes.md)。
