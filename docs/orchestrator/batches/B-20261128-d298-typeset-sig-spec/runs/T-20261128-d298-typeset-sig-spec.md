@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-d298-typeset-sig-spec.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-d298-typeset-sig-spec
-- 工作分支：orch/T-20261128-d298-typeset-sig-spec；最新提交：41333336
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 20m15s（Agent 16m55s + 测试 3m20s）；消耗：agy 348.3k
+- 工作分支：orch/T-20261128-d298-typeset-sig-spec；最新提交：038a276e
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 34m2s（Agent 24m15s + 测试 9m47s）；消耗：agy 348.3k · claude 5.18M ($2.93)
 
 ## 状态迁移
 
@@ -16,11 +16,15 @@
 | 2026-11-28 19:21:25 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261128-d298-typeset-sig-spec 与独立 worktree，本单不需要第 0 步 |
 | 2026-11-28 19:38:22 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6a9a7779 |
 | 2026-11-28 19:41:45 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-d298-typeset-sig-spec |
+| 2026-11-28 19:55:34 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- regress --full --with-cli：42/42
+- patch_census：| 合计 | 54 | 22 | 7 | 282 | 113 | 39 | 9 |
+- impact_scan：可比 6394 个，预测外 0 处
 
 ## 任务告知与需留意事项
 
