@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
+| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -84,6 +84,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261127-formal-b1-gc-rc-guard。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m56s
 - **相关产出**：提交 `411777f8`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-11-28 13:40:34 +09:00）
+
+- **做了什么**：这一单在写 GC 代码之前，先用 TLC 把引用计数、弱引用和借用守卫的协议穷举了一遍，并导出 20 条标准轨迹，供 S2.4/S2.5 回放。我自己复跑了一遍，状态数与实施方报的完全一致；又额外拆掉 10 处防线做变异，模型每次都能报错，说明它确实在检查这些规则。模型和现行 GC 规范逐条对过，没有发现自造规则，也没有规范矛盾，所以判通过。另有几条提醒留给后续：S2.4 要补一个不带守卫的计数溢出单测；S2.5 要补“先保活、后登记访问”顺序的定向用例。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m32s · 测试耗时 14m3s · Token 3.39M（in 56 / out 25.0k / think 10.3k / cache 3.21M） · $2.38 · 31 轮
+- **相关产出**：提交 `231b2357` · [docs/tests/2026-11-28_formal_b1_gc_rc_guard_acceptance.md](../../../tests/2026-11-28_formal_b1_gc_rc_guard_acceptance.md) · [docs/handoff/T-20261127-formal-b1-gc-rc-guard.md](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-11-28 13:40:36 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a0f91fcd，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `a0f91fcd`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,12 +103,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-b1-gc-rc-guard · S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h3m（Agent 54m59s + 测试 8m56s）
-- **累计 Token 与费用**：agy 639.5k · claude 799.9k ($1.40)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h23m（Agent 1h0m + 测试 23m）
+- **累计 Token 与费用**：agy 639.5k · claude 4.19M ($3.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md) · [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [详细流水](runs/T-20261127-formal-b1-gc-rc-guard.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - formal/tla/export_traces.ts 不在 tools/tsconfig.json 的 include 范围内，已单独执行严格 tsc --noEmit --erasableSyntaxOnly 确认 0 错误，后续改动该目录脚本需留意同步自检。
   - 在 2 槽小世界下 T05–T07 触顶 RC_MAX=4 借用了 KA 守卫，已将其 targetSlice 标为 S2.5 并对 S2.4 的 10 条轨迹加失败关闭零守卫断言，S2.4 另配无守卫直达上限单测即可。
   - runtime/04 §2.2 第 1 条所写 rc 归零时检出活跃 KB 在 W2-2 协议下属不可达的纵深防御分支，本单通过 M1 撤回 KA 验证缺失保活时确会触发悬垂访问（Inv_GuardNeverDangles 违例）。
+  - T05–T07 已从第 0 步的 S2.4 改标为 S2.5：2 槽小世界里不借助守卫时 rc 最多到 3，达不到 RC_MAX=4，所以 S2.4 消费的 10 条向量里没有无守卫的 REFCOUNT_OVERFLOW，S2.4 需另写单测。
+  - 门禁覆盖面提醒：next/03 §8.6 规定的 KA 先于 KB 获取次序，没有任何不变量或轨迹锁住（对调后只改变报出的故障码），S2.5 需补定向用例。
+  - export_traces.ts 自己生成诱捕 cfg，smallWorld 常量写死在脚本里，WeakCreate 的对称约简也写死了 ws=2；以后改 GcRcGuard.cfg 小世界参数时，这三处要一起改。
+  - 模型的 gen 退役时机是“到达 GenMax 后再死亡一次才退役”，与 next/03 §5.3 在安全上等价（变异 A8 已验证）；实现时按 gen==上限即退役落地。
+  - README §2.3 标为“提交态实测”的耗时其实来自工作区，导出副本耗时写在任务日志里；状态数和反例步数两边一致，验收线也复跑核实过。
 <!-- ORCH:END:human_summary -->
