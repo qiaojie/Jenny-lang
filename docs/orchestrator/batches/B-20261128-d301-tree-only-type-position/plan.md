@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
+| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -66,7 +66,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-11-28 23:48:49 +09:00）
+
+- **做了什么**：第 0 步设计已就绪：把句柄与托管堆对象的 TreeOnly 检查，以及 ThreadLocal 的域绑定检查，都收口到类型检查的唯一入口，与泛型实例化共用同一判定并去掉 static 上的重复分支。已在导出副本原型上跑完 6538 个文件的全仓影响面对比，标准库与基准零受影响，唯一的 1 个新增拒绝是此前锁定旧行为的历史探针，另 4 条受影响的既有语料已实测验证改写方案能完整保住原测试目标。本单无新增待用户裁定项，请进入第 0 步核对。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m38s · 测试耗时 0s · Token 418.5k（in 335.8k / out 82.8k / think 47.9k / cache 8.71M） · 1 轮
+- **相关产出**：提交 `34a3df1e` · [docs/log/tasks/T-20261128-d301-tree-only-type-position.md](../../../log/tasks/T-20261128-d301-tree-only-type-position.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +78,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d301-tree-only-type-position · D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 16m38s（Agent 16m38s + 测试 0s）
+- **累计 Token 与费用**：agy 418.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d301-tree-only-type-position.md) · [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [详细流水](runs/T-20261128-d301-tree-only-type-position.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
