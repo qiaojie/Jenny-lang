@@ -109,3 +109,14 @@
 
 1. 全部改动提交到 `orch/T-20261128-d301-tree-only-type-position`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-d301-tree-only-type-position` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-28）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 答复确认项 1（别名报告位置）：同意。本文件内非泛型别名报在定义处，跨模块非泛型别名报在使用处，泛型别名报在实例化点，各报 1 条，与现行 E0327/E0304 以及 post_inst 的报法一致。补充要求：用 m06_xmod_alias 在多文件（项目/包）检查模式下实测一遍，在任务日志写明 a.jni 定义处与 main.jn 使用处各报几条；两边都报属跨文件的两处独立书写，可以接受，但必须记录实测条数。
+- 答复确认项 2（同行去重与 static 列号迁移）：同意。walkTypes（checkErrorDeclsAndTypeTree）在 checkTopDecls 之前运行，check.ts/gc_typing.ts 的同行 hasDiagAt 去重时序成立；删掉 decl_rules.ts:763-773 后，static 声明里经本文件别名写的 ThreadLocal（type TL = ThreadLocal<handle S>; static X: TL）改报在别名定义处，请补 1 条语料锁住这个落点。
+- 答复确认项 3（E0106-N63 改写）：同意改写为 borrow(mut) Holder 的写法，不必另补 E0335 用例（新增 fn f(x: handle G) 反例已覆盖）；在任务日志注明改写后守的是规范规则，原 ownership_checker 分支已转为防御分支。
+- 补撤回变异（新增第 4、5 刀，每刀只动一处，必须变红）：刀 4 撤回 check.ts 构造点的 new handle E0335，刀 5 撤回 gc_typing.ts checkGcNewExpr 非闭包分支的 new gc E0335，各须有用例变红。为此在 compiler/tests/spec_corpus/E0335/ 新增“无标注 new”反例，val x = new handle G {…} 和 val x = new gc G {…} 各一条，函数签名里不写 handle/gc 类型，弥补 E0335-N1/N6/N16/N17/N19 被类型位置检查覆盖后失去的隔离；另对 post_inst 的 new_expr_gc_tree_only 做一刀撤回，确认 E0335-N13/N20 仍会变红，结果写进日志。
+- checkThreadLocalDomainBound 判断“是否内建 ThreadLocal”时，优先用 resolver 写入的 TypeName.declKey（声明身份键）区分内建和用户同名声明，不要只按 idx.structs/onlyEnums/typeAliases 的裸名集合排除（对齐 compiler_architecture_guide.md 的 DeclKey 约定和 lessons.md 第 13 条）；如果现有 declKey 对内建 ThreadLocal 不可用，就沿用裸名排除，并在日志里说明原因；用户自定义 struct ThreadLocal<T> 的对照正例保留。
+- E0713 新增语料的文件头须带 vnext 标记（--allow-vnext 下才放开 ThreadLocal 门禁），并补一条不加 --allow-vnext 时只报 E0109、不叠报 E0713 的对照，确认门禁内不发生级联。
