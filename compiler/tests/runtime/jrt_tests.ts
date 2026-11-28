@@ -3717,6 +3717,60 @@ test("D321：ArenaGuardV 唯一解包入口（存活校验、KR 持有/释放、
   assert.deepEqual(rt.leaks(), [], "退出后零资源泄漏");
 });
 
+test("D321（FC-2）：arena 存活、守卫释放后 rt.eq 必触发 !v.res.live UAF（视图守卫与单对象守卫）", () => {
+  const rt = new Runtime(50_000);
+  rt.enter();
+
+  const a = rt.arenaNew(rt.int(256n, "isize"), S);
+  const aCell = rt.decl("a", a, true, S);
+  const aLoc = rt.loc(aCell, [], S);
+
+  // 1) 视图守卫（arena str，view !== null）：守卫退出作用域而 arena 与底层块仍存活
+  const sStr = rt.call(aLoc, "alloc_str", [rt.literal("item")], S) as ArenaPtrV;
+  const sStrCell = rt.decl("s", sStr, true, S);
+  const sStrLoc = rt.loc(sStrCell, [], S);
+  rt.enter();
+  const gStr = arenaOkVal(rt.arenaAccess("borrow_read_slice", "default_err", sStrLoc, {}, S)) as ArenaGuardV;
+  rt.decl("gs", gStr, true, S);
+  assert.ok(gStr.view !== null, "arena str 读守卫应带 view");
+  assert.equal(rt.eq(gStr, rt.literal("item"), S), true, "存活期内 arena str 读守卫判等应为 true");
+  rt.exit(S); // 仅释放守卫，arena 保持存活
+
+  const entry = atabOf(rt).entries[sStr.idx]!;
+  assert.equal(entry.pending, false, "arena 未析构，不应进入 pending");
+  assert.equal(entry.borrow, 0, "守卫释放后 KR 应归 0");
+  assert.equal(gStr.res.live, false, "视图守卫资源应已释放");
+  assert.equal(gStr.view.arenaChunk?.freed, false, "底层块必须仍存活，确保由 !v.res.live 而非 freed 触发");
+  assert.throws(
+    () => rt.eq(gStr, rt.literal("item"), S),
+    (e: unknown) => e instanceof Violation && e.kind === "UAF" && e.message.includes("读/写守卫"),
+    "视图守卫释放后调 rt.eq 须由 !v.res.live 抛 Violation(UAF) 且消息含“读/写守卫”",
+  );
+
+  // 2) 单对象守卫（arena Node，view === null）：守卫退出作用域而 arena 仍存活
+  const pObj = rt.arenaAllocObj(aLoc, "Node", mkNodeVal(rt, 42n), S) as ArenaPtrV;
+  const pObjCell = rt.decl("p", pObj, true, S);
+  const pObjLoc = rt.loc(pObjCell, [], S);
+  rt.enter();
+  const gObj = arenaOkVal(rt.arenaAccess("borrow_read_obj", "default_err", pObjLoc, {}, S)) as ArenaGuardV;
+  rt.decl("go", gObj, true, S);
+  assert.equal(gObj.view, null, "单对象读守卫的 view 应为 null");
+  assert.equal(rt.eq(gObj, mkNodeVal(rt, 42n), S), true, "存活期内单对象读守卫判等应为 true");
+  rt.exit(S); // 仅释放守卫，arena 保持存活
+
+  assert.equal(entry.pending, false, "arena 仍存活，不应进入 pending");
+  assert.equal(entry.borrow, 0, "单对象守卫释放后 KR 应归 0");
+  assert.equal(gObj.res.live, false, "单对象守卫资源应已释放");
+  assert.throws(
+    () => rt.eq(gObj, mkNodeVal(rt, 42n), S),
+    (e: unknown) => e instanceof Violation && e.kind === "UAF" && e.message.includes("读/写守卫"),
+    "单对象守卫释放后调 rt.eq 须由 !v.res.live 抛 Violation(UAF) 且消息含“读/写守卫”",
+  );
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(), [], "退出后零资源泄漏");
+});
+
 test("D322：arena 族字典无 typeQuery 兜底布局与存储类（与 type_id.ts 对齐，绝不误当拥有者）", () => {
   const rt = new Runtime(50_000);
   rt.enter();

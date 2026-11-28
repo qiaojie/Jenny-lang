@@ -6859,8 +6859,12 @@ call_sub() => err(sub.SubErr.Other)
 import sub
 pub fn call_sub() -> i64 ! sub.SubErr { return sub.boom() }
 `);
-    const chkPkg = checkFile(mainJni, false);
-    assert.equal(chkPkg.totalDiags, 0, `跨模块 main.jni 应零诊断，实得 errors=${chkPkg.errors} warnings=${chkPkg.warnings}`);
+    const chkPkgJni = checkFile(mainJni, false);
+    assert.equal(chkPkgJni.totalDiags, 0, `跨模块 main.jni 应零诊断，实得 errors=${chkPkgJni.errors} warnings=${chkPkgJni.warnings}`);
+    const chkPkgJn = checkFile(mainJn, false);
+    assert.equal(chkPkgJn.totalDiags, 0, `跨模块 main.jn 应零诊断，实得 errors=${chkPkgJn.errors} warnings=${chkPkgJn.warnings}`);
+    const chkSubJn = checkFile(join(srcDir, "sub.jn"), false);
+    assert.equal(chkSubJn.totalDiags, 0, `跨模块 sub.jn 应零诊断，实得 errors=${chkSubJn.errors} warnings=${chkSubJn.warnings}`);
     const runPkg = spawnSync("node", [join(compilerDir, "src/jenny.ts"), "run", mainJni], { encoding: "utf8" });
     const outLines = (runPkg.stdout + runPkg.stderr).trim().split("\n").filter((l) => l.includes("main.jni:"));
     assert.equal(outLines.length, 3, `应有 3 条跨模块断言输出，实得：\n${runPkg.stdout}${runPkg.stderr}`);
