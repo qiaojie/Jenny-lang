@@ -322,12 +322,12 @@
    - `compiler/tests/spec_corpus/E0207/E0207-N65.jn`（`gc i64 → shared i64` 并更新注释）
    - `compiler/tests/spec_corpus/E0208/{E0208-N1.jn,E0208-P1.jn}`、`E0213/{E0213-N1.jn,E0213-P1.jn}`、`E0215/{E0215-N1.jn,E0215-P1.jn}`、`E0335/E0335-N6.jn`（去 `vnext: true`、切 `mode: run`）
    - `compiler/tests/spec_corpus/E0305/E0305-N33.jn`、`E0307/E0307-P1.jn`（去 `vnext: true`）
-2. **默认门禁模式（`impact_scan.ts` 默认口径）未改动文件的预期变化**：
+2. **默认门禁模式（`impact_scan.ts` 默认口径）未改动文件的预期变化**（2026-11-28 用户决策 Q2 选 A 修订分桶：将 `01_gc_weak_dom_node.jn` 与 `03_a16_dom_node.jn` 由 `expected_new_accept` 移入 `expected_other_change`，因其第 12 行 `parent.children.push(child)` 按 `core/02 §2.1` 合法报 `E0211`）：
    - `expected_new_reject`：**空数组 `[]`**（零误拒）。
-   - `expected_new_accept`（13 个既有探针文件）：基线仅因 `gc` 门禁 `E0109`（及未建模引发的次生错）报错，放开门禁并补全静态规则后转为 `0` 错误。
-   - `expected_other_change`（23 个既有语料/探针文件）：基线报错数 > 0，改动后仍 > 0，但 `E0109` 消除或转为真实静态诊断码。
+   - `expected_new_accept`（11 个既有探针文件）：基线仅因 `gc` 门禁 `E0109`（及未建模引发的次生错）报错，放开门禁并补全静态规则后转为 `0` 错误。
+   - `expected_other_change`（25 个既有语料/探针文件）：基线报错数 > 0，改动后仍 > 0，但 `E0109` 消除或转为真实静态诊断码。
 3. **`--allow-vnext` 模式附加预测（供验收线 `impact_scan --allow-vnext` 复核）**：
-   - 上述 13 个 `expected_new_accept` 中 8 个已在 `--allow-vnext` 零报错（`p8.jn`、`H05`、`H06`、`gc_new`、`gc_run`、`gc_sig`、`gc_weak`、`06_gc_fn_capture.jn`）无变化，其余 5 个（`ex2.jn`、`01`、`02`、`03`、`07`）由报错转零报错（`new_accept`）；
+   - 上述 11 个 `expected_new_accept` 中 8 个已在 `--allow-vnext` 零报错（`p8.jn`、`H05`、`H06`、`gc_new`、`gc_run`、`gc_sig`、`gc_weak`、`06_gc_fn_capture.jn`）无变化，其余 3 个（`ex2.jn`、`02`、`07`）由报错转零报错（`new_accept`）；`01_gc_weak_dom_node.jn` 与 `03_a16_dom_node.jn` 经 Q2 选 A 归入 `other_change`（1 错 `E0211@12:26`）；
    - 6 个在基线 `--allow-vnext` 下因漏报而零报错的反例探针将转为正确报错（`--allow-vnext` 下 `new_reject`，均为预期负例）：`a1_new_unwrap_gc.jn`、`a1_unwrap_run.jn`、`ex1.jn`、`H07_vnext_redundant_nullable.jn`、`H08_vnext_unknown_method.jn`、`gc_bogus.jn`。
 
 ```json impact-predict
@@ -342,9 +342,7 @@
     "docs/tests/2026-11-26_wave2_gc_probes/gc_run.jn",
     "docs/tests/2026-11-26_wave2_gc_probes/gc_sig.jn",
     "docs/tests/2026-11-26_wave2_gc_probes/gc_weak.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn",
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/02_gc_policy_cycles.jn",
-    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/03_a16_dom_node.jn",
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/06_gc_fn_capture.jn",
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/07_gc_traits_and_eq.jn"
   ],
@@ -369,6 +367,8 @@
     "docs/tests/2026-11-26_s2_4_0_gc_spec_probes/H08_vnext_unknown_method.jn",
     "docs/tests/2026-11-26_wave2_gc_probes/gc_bogus.jn",
     "docs/tests/2026-11-26_wave2_gc_probes/gc_mismatch.jn",
+    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn",
+    "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/03_a16_dom_node.jn",
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/04_new_own_deref.jn",
     "docs/tests/2026-11-27_s2_4_0_gc_spec_step0/05_gc_deref_and_methods.jn",
     "docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f4_shadow_alias.jn"
@@ -444,11 +444,10 @@
 1. **四个 `*-check` + `typecheck`**：`grammar-check`、`diag-check`、`attr-check`、`builtin-check`、`tsc -p .` 全部 0 错误 / 零漂移。
 2. **`formal_diff`（`E42`）**：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)`（删除 `S2.4` 2 条 + `D126` 2 条共 4 条 `compiler_lags`，未改动任何向量文件）。
 3. **批次模糊测试（种子 `420293000`，`n=3000`）**：`语料种子 2376；变异体 2081（跳过 919）；参考执行累计 188285 步；R5b 不可达语句变多 0；接受 321（干净 228，未验证 93），健全性缺陷 0（内存）/ 0（类型）`。已登记于 `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/fuzz_seeds.json`（未碰全局 `docs/tests/fuzz_seeds.json`）。
-4. **`impact_scan` & `preflight.ts`（对比 `origin/develop`，`09c97dc6`）**：
-   - `preflight.ts` 检查 1～5、7、8 全部 `PASS`（四大真值源零漂移、三件套闭环、工作区洁净、临时措施 `T15` 登记、提交标记格式、台账只追加、`patch_census` 自动实跑）；
-   - **第 6 项 `impact_scan` 预测比对返回 `EXIT2`（2 处分类错位，均非新增拒绝）**：
-     - **默认模式**：可比 `6095` 个文件 → `相同 6059；新增拒绝 0；新增接受 11；其他诊断变化 25`。其中 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/01_gc_weak_dom_node.jn`（基准 12 错 → 当前 1 错 `E0211_IMPLICIT_MOVE_FORBIDDEN@12:26`）与 `03_a16_dom_node.jn`（基准 10 错 → 当前 1 错 `E0211_IMPLICIT_MOVE_FORBIDDEN@12:26`）在第 0 步 `impact-predict` 中被误放进 `expected_new_accept`（实际应属 `expected_other_change`）。根因核实：两文件均为 `S2.4-0` 仅解析探针，第 12 行写 `parent.children.push(child)`（`child: gc DomNode` 为只读形参且属 `SharedValue ⊆ NeedsDrop`，而 `Vec<T>.push(mut self, own value: T)` 要求 `own` 或 `child.clone()`，与 `core/02 §2.1` 及 `next/03 §5.4` `root.children.push(own child)` 完全一致）。按流程不擅改第 0 步 `impact-predict`，以 `NEED_HUMAN (UNEXPECTED_IMPACT)` 呈报用户裁定。
-   - **`--allow-vnext` 模式**：可比 `6095` 个文件 → `相同 6079；新增拒绝 7；新增接受 3；其他诊断变化 6`（上述 2 个文件在 `--allow-vnext` 下同样因第 12 行 `E0211` 归入变化集）。
+4. **`impact_scan` & `preflight.ts`（对比 `origin/develop`）**：
+   - 首跑 `09c97dc6` 时 `preflight.ts` 第 1～5、7、8 项均 `PASS`，第 6 项因 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 在第 0 步误列进 `expected_new_accept`（实测由 12/10 错降为 1 错 `E0211_IMPLICIT_MOVE_FORBIDDEN@12:26`，因其第 12 行 `parent.children.push(child)` 按 `core/02 §2.1` 与 `next/03 §5.4` 缺 `own`/`.clone()`）返回 `EXIT2`；经用户决策 Q2 选 A 确认两处 `E0211` 符合规范，授权将这两项由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
+   - **默认模式**：可比 `6095` 个文件 → `相同 6059；新增拒绝 0；新增接受 11；其他诊断变化 25`，全部命中修订后的 `impact-predict`，**预测外影响 0**（`preflight.ts` 1～8 项全 `PASS`，退出码 0）。
+   - **`--allow-vnext` 模式**：可比 `6095` 个文件 → `相同 6079；新增拒绝 7；新增接受 3；其他诊断变化 6`（全部预期内）。
 5. **`patch_census.py compiler`**：起点 `S=54 / F=22 / T=7 / R=283 / W=113 / K=38 / G=9` → 终态 `S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`（`S/F/T/W/G` 零增；`R` 净减 1 来自 `verify/decl_check/unprovable.ts`；`K` 增 1 来自 `backend/js/gen.ts` `TEMP(T15)` 守卫；`ownership_checker.ts` 各项 `+0`）。
 6. **`skip_gate --census` & 关键文件行数**：`2752` 单元（`724` 接受），`reported 136 (6 acc)`、`gated 31 (0 acc)`、`external 130 (79 acc)`、`capability 125 (0 acc)`；行数 `ownership_checker.ts` `4652 → 4753 (+101)`、`gen.ts` `5026 → 5042 (+16)`、`decl_check/check.ts` `2601 → 2634 (+33)`、`borrow_cfg/build.ts` `1668 → 1684 (+16)`，新增 `verify/gc/` 4 文件共 `843` 行。
 7. **`docs_audit`**：核心文档失效链接 `0` 个（167 个文件）。
@@ -458,6 +457,7 @@
 
 ## 需留意事项（告知）
 
+- **业务裁定补记（用户决策 Q2 选 A）**：确认 `S2.4-0` 两份仅解析探针 `docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 第 12 行 `parent.children.push(child)` 报 `E0211` 符合 `core/02 §2.1` 与 `next/03 §5.4`，已按授权在 `impact-predict` 中将二者由 `expected_new_accept` 移至 `expected_other_change`（不改历史探针与编译器行为）。
 - **业务裁定补记（用户决策 Q1 / `D301` 选 A）**：`E0335` 在 `gc` 宿主上的检查粒度与现行 `handle` 严格对齐——构造/擦除/捕获位（具体 + 泛型）与泛型实例化类型位（`gc_tree_only`）均报 `E0335`；具体非泛型类型标注位暂不拦，统一留待 `D301` 收口。
 - **连带根本修复同源小漏洞（SOP §4.3，已获验收线确认）**：基线 `new handle own p`（`p: heap T`）遗漏 `E0515`，与本单 Q11 同源且同入口（`check.ts` `checkNewExprRules`），本单已一并根本修复为报 `E0515` 并提示 `own *p`。
 - **形式化差距表 `compiler_lags` 净减 4 条（已获验收线确认）**：已删去 `S2.4` 2 条（`mat.opt.gcWeak`、`mat.alias.opt.gcWeak`）与 `D126` 2 条（`mat.gcWeak.dyn`、`mat.gcWeak.fn`），`E42` 实测 `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)`，未改任何向量，已在 `D126` 卡片状态轨迹补记。

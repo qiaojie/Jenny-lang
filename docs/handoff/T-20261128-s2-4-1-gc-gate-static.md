@@ -180,7 +180,7 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
 
 ## 完成情况汇总
 
-- **状态**：⏸ 等待用户决策（`preflight` 退出码 2：`impact_scan` 2 处 `impact-predict` 分类错位；除第 6 项外 1～5/7/8 与全量 `regress 42/42` 均已通过，2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
+- **状态**：🔎 自检通过，待独立验收（2026-11-28，`agy-code`，分支 `orch/T-20261128-s2-4-1-gc-gate-static`）
 - **核心交付**：
   1. **门禁放开与真值源同步**：整族放开 `gc` / `gc?` / `gc(weak)` / `gc dyn` / `gc fn` / `new gc` / `new gc fn`（保留 `new gc(weak)` `NewHeadRecovery` 拦截）；按 `G-44` 拆分 `library/builtin/domains.jni` 中 `impl<T: Boxable> GcRef<T> { weak }` 与 `impl<T> GcRef<T> { clone, eq, hash }`；按 `G-43` 方案 A 回填 `next/03 §8.6`、`next/01 §2.1`、`next/08`（`E0353` 转 `vnext`，`E0208`/`E0213`/`E0215`/`E0335` 标已实现）；四个 `*-sync` / `*-check` 全部零漂移。
   2. **独立模块与全套静态规则**：新建 `compiler/src/verify/gc/`（4 文件 843 行，零平行表、零模块级可变状态、零 `backend/` 导入），落地 Q1～Q6、Q10、Q11（含 SOP §4.3 连带根本修复 `new handle own p` 报 `E0515`）、`E0208`、`E0213`（具体 + `post_inst`）、`E0215` 三检查点 + `G-43`（含 `mut dyn` 实参、区间切片、模式借用绑定、`async` 跳过）、`E0335`（遵循用户 Q1 裁定 A 与 `handle` 对齐）、`E0353`、`D297`、`G-44`；`formal_diff.gaps.json` 删去 4 条 `compiler_lags`（`S2.4` 2 条 + `D126` 2 条），`E42` 保持 `120/120` 谓词、`198/198` 矩阵全绿。
@@ -191,7 +191,7 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
   - `node tools/regress.ts`：42 / 42 全部通过（`E16` `run 2646/2646`、`E14` `run 43/43`、`E20` `108 passed`、`E23`/`E24` 健全性缺陷 `0/0`、`E36` 冲突 `0`、`E37` `15/15`、`E38` `3/3`、`E40` 绕过 `0`、`E42` `120/120, 198/198 (compiler_lags=16)`）；`--catalog` `309/309` 一致。
   - 撤回变异（`/tmp` 导出副本）：9 / 9 必红全杀（`M1`～`M8`，含 `M4b` `UniqueMove` 分支）。
   - 批次模糊测试（种子 `420293000`，`n=3000`）：健全性缺陷 `0/0`，`R5b 0`，已登记至批次 `fuzz_seeds.json`。
-  - `preflight.ts`（vs `origin/develop`）：1～5、7、8 项均 `PASS`；第 6 项 `impact_scan` 默认模式可比 6095 项（新增拒绝 0、新增接受 11、其他变化 25）返回 **EXIT2（2 处分类错位）**——`docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 第 0 步误列进 `expected_new_accept`，实测由 12/10 错降为 1 错 `E0211@12:26`（`parent.children.push(child)` 缺 `own`/`.clone()`，符合 `core/02 §2.1` 与 `next/03 §5.4`），已按流程报 `NEED_HUMAN (UNEXPECTED_IMPACT)` 请用户拍板。
+  - `preflight.ts`（vs `origin/develop`）：经用户决策 Q2 选 A 将 `S2.4-0` 两份仅解析探针（`01_gc_weak_dom_node.jn`、`03_a16_dom_node.jn`，第 12 行 `parent.children.push(child)` 符合 `core/02 §2.1` 报 `E0211`）由 `expected_new_accept` 移入 `expected_other_change` 后，1～8 项全部 `PASS`（退出码 0）；`impact_scan` 默认模式可比 6095 项（新增拒绝 0、新增接受 11、其他变化 25），**预测外影响 0**。
   - `patch_census.py compiler`：`S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`；`docs_audit` 失效链接 0。
 - **留给后续切片**：`gc_policy` / `E0520` / `W0308` 归 `S2.4-2`；`jrt` 托管堆运行时、`T15` 退役与 35 号 `A16-P1`/`A16-N1` 归 `S2.4-3`；`KA/KB` 守卫织入归 `S2.5`；具体非泛型类型标注位 `E0335` 统一留待 `D301`。
 
