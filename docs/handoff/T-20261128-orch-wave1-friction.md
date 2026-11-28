@@ -110,3 +110,14 @@
 
 1. 提交到 `T-20261128-orch-wave1-friction` 分支（主题带 `[<Agent 标识>]`，结尾带 `Agent:`、`Task: T-20261128-orch-wave1-friction`、`Co-Authored-By`），**不推送**。
 2. 向用户回报实测结果，移交 `claude-acceptance` 独立验收；验收通过后由用户合入 `develop`，并在 `docs/plan/todo.md` 勾选对应的 Wave 1 流程摩擦与 A-gate 11(e) 小修两项。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-11-28
+- **结果：** “要做什么”1～5 全部完成：三份 SOP 补齐；提示词设计卡两节分法与铁律 5 刹车；交接单开跑前未确认标记在 `validate` 与 `PENDING` 阶段拦截；`PENDING` / `PREPARE` 决策单同步进任务 worktree，验收提示带所选选项标签；`preflight` 修复提示、`patch_census` `R` 列、A-gate 11(e) 三项小修。修法性质：根本 9 / 补丁 0 / 临时措施 0，无需更新台账。
+- **提交：** `fb69fdcd`（实现）、`3e46d388`（SOP），随后 `docs(tasks)` 提交任务日志与本汇总。A2 在实施期间先合入、`develop` 经 `pull -r` 重写了开工基点，本单提交已在 `45d42c21` 上线性重放（仅编排设计修改日志一处冲突，两行都保留）。分支未推送。
+- **验证（代码终态 `3e46d388` 提交态实测，tree `789d0d63`）：** `tsc` 0 错误；`orchestrator_v1_test` 238/238、`orchestrator_v1_1_test` 202/202、`preflight_hooks_tickets_test` 159/159；`regress` 42/42、`--catalog` 309/309；临时克隆真实 CLI `status` / `validate` 退出码 0；真实钩子带类型错误拒绝（提示新命令）、修好后放行；撤回变异 9 刀变红，11(e) 旧断言对照全绿；`patch_census` 前后一致（`R` 283 → 283）。实现前红格：`v1_1` 30、`preflight` 3。
+- **没做 / 遗留：** 交接单范围内无缩减。请验收线确认的实现口径见任务日志“需留意事项”第 2 条。
+- **下一步：** 交 `claude-acceptance` 独立验收；通过后由用户合入 `develop` 并勾选 `todo.md` 两项。
+- **任务日志：** [`docs/log/tasks/T-20261128-orch-wave1-friction.md`](../log/tasks/T-20261128-orch-wave1-friction.md)
