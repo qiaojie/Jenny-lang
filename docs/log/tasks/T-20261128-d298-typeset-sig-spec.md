@@ -4,7 +4,7 @@
 - **批次 / 分支**：`B-20261128-d298-typeset-sig-spec` / `orch/T-20261128-d298-typeset-sig-spec`（基线 `origin/develop` @ `cdf38623`）
 - **执行方**：`agy-code`（实施线）
 - **交接单**：[`T-20261128-d298-typeset-sig-spec.md`](../../handoff/T-20261128-d298-typeset-sig-spec.md)
-- **主体提交**：`996d55e5`（规范回填、语料、回测清单与台账；不改编译器）
+- **主体提交**：`996d55e5`（首轮：规范回填、9 条语料、回测清单与台账）；`8b3e2c4a`（返工：补隔离锁反例 `E0345-N423` 与回测清单同步；不改编译器）
 - **状态**：🔎 自检通过，待独立验收
 
 ---
@@ -28,7 +28,7 @@
 
 ### 1.3 语料矩阵与已有 `D296` 语料对照（交接单 §4）
 
-新增 9 个独立文件（7 反例 + 2 正例），一例一文件，不与既有 `D296` 语料重复：
+新增 10 个独立文件（8 反例 + 2 正例，其中 `E0345-N423.jn` 为返工补齐的泛型形参声明比较隔离锁），一例一文件，不与既有 `D296` 语料重复：
 
 | 维度 | 格说明 | 已有 `D296` 语料 | 本单新增语料 | 实测结果 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -40,7 +40,8 @@
 | 反例 6 | 具体类型实参 `n: i64` 传给 `i64` / `i32` 候选 | `E0345-N362.jn`（`W<i64>` vs `borrow V`） | `E0345-N420.jn` | 单报 `E0345` |
 | 反例 7 | 关联函数 `T.f(...)` 形参类型不同（内建 `T.from_le_bytes` on `i32 \| i64`：`[4]u8` vs `[8]u8`） | — | `E0345-N421.jn` | 单报 `E0345` |
 | 反例 8 | 内建方法候选不一致（`i32 \| i64` 上 `n.to_le_bytes()`：`[4]u8` vs `[8]u8`） | **`E0345-N369.jn`** | 不重复加 | 既有覆盖通过 |
-| 反例（附） | 泛型形参声明不一致（`A.m<U>` vs 非泛型 `B.m`） | — | `E0345-N422.jn` | 单报 `E0345` |
+| 反例（附，非独立锁） | 泛型与非泛型形参对照（`A.m<U>(self, u: U)` vs `B.m(self, u: i64)`）；注：撤回泛型形参声明比较后会被第 1 个形参类型比较（`U` vs `i64`）兜住，**不是泛型形参声明比较分支的独立锁** | — | `E0345-N422.jn` | 单报 `E0345` |
+| 反例（返工补，独立锁） | 仅泛型形参声明不同（与留出探针 [`h06_generic_decl_isolated.jn`](../../tests/2026-11-28_d298_typeset_sig_spec_acceptance_probes/h06_generic_decl_isolated.jn) 同构：`A.m<const N: i64>(self) -> i64` vs `B.m<U>(self) -> i64`，调用 `a.m<3>()`；非 `self` 形参、返回类型、错误通道全同） | — | `E0345-N423.jn` | 单报 `E0345`（撤回变异单独变红） |
 | 其他既有 | 引用修饰（`borrow` vs `borrow(mut)`）、形参个数不同、字段类型不同 | `E0345-N363.jn`、`N364.jn`、`N368.jn` | 不重复加 | 既有覆盖通过 |
 | 正例 1 | 各候选签名完全一致（用户实例方法 `step(self, o: i64)` + 内建关联函数 `T.from_le_bytes` on `i32 \| u32`） | `E0345-P99.jn`（无 `assert`、无关联函数） | `E0345-P106.jn`（`good()` 含 `assert`） | 零诊断 + `jrt` `good` 通过 |
 | 正例 2 | 形参是候选自身类型（`fn m(self, o: A)` / `fn m(self, o: B)` 按 `T` 还原一致） | `E0345-P99.jn`（混排无 `assert`） | `E0345-P107.jn`（`good()` 含 `assert`） | 零诊断 + `jrt` `good` 通过 |
@@ -51,13 +52,13 @@
   - `D298` 总览行状态更新为“待验收”，详情卡片状态轨迹末尾追加 `→ **已回填规范与语料，待独立验收**（T-20261128-d298-typeset-sig-spec）`；
   - 新增基线既有缺陷 **`D318`**（经 `ledger_seq.ts alloc D 1` 领号）：类型集用户 `impl` 关联函数 `T.f(...)` 未接入 `call_sig.ts`。
 - [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)：新增规范缺口 **`G-46`**（经 `ledger_seq.ts alloc G 1` 领号）。
-- [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)：同步 §1 `E2` 与 `E16` 基线摘要（`2692 → 2701` 条，`run 2679/2679`）。
+- [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)：同步 §1 `E2` 与 `E16` 基线摘要（首轮 `2692 → 2701` 条，`run 2679/2679`；返工 `2701 → 2702` 条，`run 2680/2680`）。
 
 ---
 
 ## 2. 验证实测
 
-以下均为本分支提交态实测结果：
+以下均为本分支提交态实测结果（含返工后最终提交态 `8b3e2c4a` 实测）：
 
 1. **四个 `*-check` + `diag-sync`**：
    - `diag-sync`：生成物已是最新，无写入（幂等）；
@@ -65,17 +66,21 @@
    - `diag-check`：通过（144 码 / 28 别名 / 26 panic 名，一致）；
    - `attr-check`：通过（11 属性，一致）；
    - `builtin-check`：通过（56 类 / 3 错误 / 50 常量 / 352 方法，一致）。
-2. **主回归与回测清单**：
-   - `cd compiler && node tools/regress.ts`：**42 / 42 项通过**（总耗时 247.0s），其中 `E16` 规范语料 `2701 条：run 2679/2679、gap 18、known 4`（126/126 码全覆盖）；`E23` / `E24` 健全性缺陷 `0 / 0`；`E34` capability 跳过 `0`；`E42` `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；
+2. **主回归与回测清单（返工后 `8b3e2c4a` 提交态实测）**：
+   - `cd compiler && node tools/regress.ts`：**42 / 42 项通过**（总耗时 142.9s），其中 `E16` 规范语料 **`2702 条：run 2680/2680、gap 18、known 4`**（126/126 码全覆盖）；`E23` / `E24` 健全性缺陷 `0 / 0`；`E34` capability 跳过 `0`（2786 单元，接受 727）；`E42` `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；
    - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**；
    - 新增正例 `jrt` 实跑：`jenny run E0345-P106.jn --fn good`、`jenny run E0345-P107.jn --fn good` 均 `1/1 pass`。
-3. **影响面对比（`impact_scan` vs `origin/develop`）**：
-   - 门禁默认：`可比 6394 个；相同 6394；新增拒绝 0；新增接受 0；其他诊断变化 0`（只在当前有 9 条新增语料）；
-   - `--allow-vnext`：`可比 6394 个；相同 6394；新增拒绝 0；新增接受 0；其他诊断变化 0`（只在当前有 9 条新增语料）。
-4. **文档链接与预检**：
+3. **返工 `/tmp` 副本撤回变异实测（锁定 `call_sig.ts` 泛型形参声明比较分支）**：
+   - 位置：`/tmp` 导出副本（`git archive HEAD` + 拷入 `E0345-N423.jn`，测后已删除，本工作树 `compiler/` 零改动）；
+   - 变异前：`node tools/spec_corpus.ts --strict --only=E0345` **508/508 通过**，`jenny check E0345-N423.jn` 单报 `E0345_TYPE_MISMATCH`（`类型形参 T 的候选 A 与 B 的方法 m 的泛型形参声明不一致`）；
+   - 变异态：将 `compiler/src/verify/decl_check/call_sig.ts` 用户方法分支的 `if (m0.typeParams.length !== mk.typeParams.length || m0.typeParams.some((tp, j) => tp.isConst !== mk.typeParams[j]!.isConst))` 整条改为 `if (false)`，`--only=E0345` **507/508**，**`E0345-N423` 单独变红**（实际 `-`，`jenny check` 零诊断通过）；同状态下 `E0345-N422` 仍报 `E0345`（`第 1 个参数类型不一致（U vs i64）`），实证 `N422` 不是该比较分支的独立锁；
+   - 恢复后：`--only=E0345` **508/508 全绿**。
+4. **影响面对比（`impact_scan` vs `origin/develop`）**：
+   - 首轮默认门禁与 `--allow-vnext` 两遍均 **6394/6394 相同、0 意外变化**；返工轮仅新增 `E0345-N423.jn` 与文档，未改动编译器，提交后经 `preflight` 第 6 项 `impact_scan` 核验零意外变化。
+5. **文档链接与预检**：
    - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个**；
-   - `node tools/preflight.ts --task T-20261128-d298-typeset-sig-spec --base origin/develop`：提交后复验通过（退出码 `0`）。
-5. **未跑项**：本单未修改检查器与 `jrt`，按交接单与实施 SOP §5 不要求运行 `fuzz`、`--full` 或 `--with-cli`。
+   - `node tools/preflight.ts --task T-20261128-d298-typeset-sig-spec --base origin/develop`：返工提交后复验通过（退出码 `0`）。
+6. **未跑项**：本单未修改检查器与 `jrt`，按交接单与实施 SOP §5 不要求运行 `fuzz`、`--full` 或 `--with-cli`。
 
 ---
 
