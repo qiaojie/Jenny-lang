@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
+| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -68,6 +68,12 @@
 - **做了什么**：这一步把三处运行期缺口的来龙去脉和基线现状全部实测摸清了，没有写实现代码，设计卡已落盘提交。第一处查实 arena 字符串和只读/可写切片读出视图做判等时因未解开隐式读守卫被误判跨族，且确认解包须放在独立入口以免误伤借用传递和既有跨族防线；第二处确认只有 arena 族漏了泛型字典放行，句柄和托管堆对照格已全部通过；第三处意外查出单行错误断言对用户自定义错误会误放行错误变体、对带字符串载荷的错误还会报内存泄漏，已按同触点小改动口径一并纳入方案，并把操作数静态校验空白登记为新规范缺口 G-47。三处都有现行规范依据、无待用户拍板事项，可直接进入核对。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m51s · 测试耗时 0s · Token 463.9k（in 384.0k / out 79.9k / think 43.5k / cache 8.34M） · 1 轮
 - **相关产出**：提交 `d52a1dd0` · [docs/log/tasks/T-20261129-std-prep-jrt-fixes.md](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-29 03:39:05 +09:00）
+
+- **做了什么**：实施方要修参考执行器的三个毛病：从 arena 字符串读出来的值不能跟普通字符串比较；arena 指针放进 Vec 这类泛型容器时跑不起来；蓝图测试写 err(某错误.某变体) 时判错。我对照现行代码核过，方案都落在已有入口上，没有另起一套逻辑，也没有放松跨族比较的检查。实施方还额外查出 D323 的一个反向毛病：用户自定义错误写错变体名，现在会被误判通过；另外顺手修了单行断言里带 String 载荷的错误值会泄漏的问题。这两处都在同一个函数里，改动很小，符合连带修复的条件。全仓现有语料里没有会因此改变结果的断言，所以放行进入编码，只补了几条验证要求。
+- **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m32s · 测试耗时 0s · Token 780.2k（in 24 / out 7.9k / think 3.7k / cache 693.6k） · $0.93 · 14 轮
+- **相关产出**：提交 `201cc864` · [docs/handoff/T-20261129-std-prep-jrt-fixes.md](../../../handoff/T-20261129-std-prep-jrt-fixes.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -75,9 +81,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-jrt-fixes · jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 14m51s（Agent 14m51s + 测试 0s）
-- **累计 Token 与费用**：agy 463.9k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 16m23s（Agent 16m23s + 测试 0s）
+- **累计 Token 与费用**：agy 463.9k · claude 780.2k ($0.93)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [详细流水](runs/T-20261129-std-prep-jrt-fixes.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
