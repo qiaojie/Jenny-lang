@@ -335,6 +335,12 @@ FORMAL_VECTOR_PATHS = ["formal/vectors/"]
 
 以上 regress / *-check / 链接检查在 `54a04086` 的代码内容上实跑（提交前后 `compiler/`、`tools/` 代码未变；提交后单测与类型检查在 `54a04086` 上复跑）。
 
+### 2.4 本单 preflight（在 `6b1e6e95` 上实跑）
+
+- `node tools/preflight.ts --task T-20261127-formal-a2-pipeline-gates --base origin/develop --json …`：**退出码 0**，改动 25 个文件。第 1～5 项 PASS；6、7、8 项 SKIP（未触及 `compiler/src`、`library`、`docs/design/specs`，台账未改，未触及 `compiler/`）；**第 9 项 PASS**：`--mode lean`（命中 `formal/tools/audit_axioms.lean`），X1–X5 全部通过（X4 191/191，X5 137937 字节一致）。另有 4 条 WARN 来自其他批次 `plan.md` 的“已验收待合入”旧记录，与本单无关，未处理。
+- `--base origin/develop` 的原因见卷首“对照基准”。
+- 端到端核对编排器口径：用 `gates.readPreflightFormal` 读这份真实 `--json` 报告，得到 `headCommit = 6b1e6e955236…`（40 位）、`mode lean`、`status pass`、`checks` X1–X5 全 pass、`envMissing []`，与 MockRunner 桩的报告形状一致。
+
 ## 3. 遗留与交接
 
 1. **C2 与 A1 验收结论不符**：A1 验收报告写“覆盖全部非 `private` 定理”，实测漏 8 条并误登结构名 `Slot` 两次；本单已根本修复。是否登台账由验收线判断。

@@ -64,7 +64,7 @@
 - **完成标准实测（详见[任务日志](../log/tasks/T-20261127-formal-a2-pipeline-gates.md) §2）：**
   1. `npm --prefix tools run typecheck` 0 错误；`formal_check_test` 103/103、`preflight_hooks_tickets_test` 157/157、`orchestrator_v1_test` 238/238、`orchestrator_v1_1_test` 163/163、`ledger_seq_test` 14/14，覆盖 ①～⑤。
   2. 真实 CLI：`check --mode lean` 退出码 0（X1–X5 全部通过，X4 191/191、X5 137937 字节一致）；`--mode static` 退出码 0。真实钩子：`mktemp -d` 临时仓库 + `core.hooksPath`，`git commit` ① 含 `sorry` 的 `.lean` 被拒、② 只暂存手改 `f1_predicates.json` 被拒、③ 合法注释改动放行。
-  3. 四个 `*-check` 退出码 0；`regress` 42/42、`--catalog` 309/309 一致；`AGENTS.md` 5400 字节；新增 / 修改文档 45 条相对链接 0 失效；`preflight --base origin/develop` 结果见下条。
+  3. 四个 `*-check` 退出码 0；`regress` 42/42、`--catalog` 309/309 一致；`AGENTS.md` 5400 字节；新增 / 修改文档 45 条相对链接 0 失效；`node tools/preflight.ts --task T-20261127-formal-a2-pipeline-gates --base origin/develop` 在 `6b1e6e95` 上退出码 0（第 9 项 `--mode lean` X1–X5 PASS）。
 - **与交接单的偏差：**
   - `preflight` 用 `--base origin/develop` 而非 `--base develop`：本机本地 `develop` 停在 `54ec38fb`，不含 A1，以它为基准会把 A1 提交算成本单改动。
   - 同提交复用判定落为 `gates.formalCacheUsable`：`headCommit === tip`，或其后只有编排器 `docs/orchestrator/` 下的 `plan.md` 同步提交且无合并提交（严格相等在编排器下永不命中）；新合并提交仍按触点重跑。理由见任务日志 §1.2 第 1 条，请验收线审。
