@@ -188,3 +188,16 @@ next/03 §12 第 1 步要求域结束后全部运行期借用计数为零。每�
   3. **T-1（漏测）**：给 gc 借用 `for` 的 `continue` 深度修复补锁死用例（探针 H06 `p_gcfor_continue`：`continue` 后循环外写同一对象须 pass），撤回该修复须变红。
   4. 修后重跑 `regress`、`--catalog`、批次新种子 `fuzz`，任务日志按提交态更新，并在“需留意事项”写明 D-1 的行为口径。
 - **台账：** `T16` 本轮不追加“已验收”；无新登记条目。
+
+## 完成情况汇总（返工）
+
+- **实施方：** `agy-code`（返工轮 1，2026-11-29）
+- **状态：** 🔎 自检通过，待独立验收
+- **返工实现提交：** `b558eed9`、`6785c753`、`a94dd809`（分支 `orch/T-20261128-s2-5-gc-ka-kb-guards`，未推送）
+- **任务日志：** [`docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md`](../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md)（§10）
+- **返工闭环项：**
+  1. **D-1（健全性）**：`gen.ts` `forStmt` `gc` 借用遍历分支按 `next/03 §8.4` 脱糖改写为外围单次求值稳定根（非位置根放进 `<gc for root>` 拥有槽；简单局部/`self` 根免外围空作用域）与静态下标，每轮重走 `gc` 边路径重新锚定当轮 `O` 与容器位置，`UniqueMove` 读守卫挂在当轮 `O` 上；留出探针 H14（`p_two_hop_for`）与 H15（`p_two_hop_for_copy`，`s == 221`）全部 pass 并转入 `exec_tests.ts` #122（含非位置根单求值与当轮 `O` 读锁反例）。
+  2. **D-2（出口释放）**：`forStmt` 区间 `for`（保留 `cont` 步进）、`@safe` arena 切片 `for` 与 `forOwn` 的 `continue` 目标深度统一改为 `lp.outer`；留出探针 H01（`range_continue_guard`）pass 并转入 `exec_tests.ts` #123（另覆盖闭区间 `..=`、`for own` 与 `@safe` arena `for` 循环后 `sl[0].kind = 9`）。
+  3. **T-1（锁测）**：留出探针 H06（`p_gcfor_continue`）转入 `exec_tests.ts` #123，彻底锁死验收变异 A-4。
+  4. **全量验证与 4 刀撤回变异**：`npm run typecheck` 0 错误；`regress.ts` **42 / 42 通过**（`E18` 107、`E20` **123**、`E23` 0/0、`E24` 默认 0/0）；`--catalog` **309/309 一致**；批次新种子 `fuzz` `343377002` × 3000 缺陷 **0 / 0**（`R5b = 0`，已记入批次 `fuzz_seeds.json`）；`patch_census` `R 282 → 281`（其余不变）；`/tmp` 导出副本 G4 全绿且 M-D1 / M-D2-range / M-D2-arena / M-T1（A-4）四刀全部变红。
+- **需留意事项：** 详见任务日志 `## 需留意事项（告知）`（已补写 D-1 每轮重读路径行为口径）。

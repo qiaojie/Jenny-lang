@@ -548,13 +548,50 @@ export interface GcGuardV {
 
 ---
 
+## 10. 返工轮 1 修复与全量实测（提交 `b558eed9` / `6785c753` / `a94dd809`）
+
+对照验收报告 [`2026-11-28_s2_5_gc_ka_kb_guards_acceptance.md`](../../tests/2026-11-28_s2_5_gc_ka_kb_guards_acceptance.md) §5 返工清单，逐项关闭 `D-1`、`D-2`、`T-1`：
+
+### 10.1 返工改动与修法性质
+
+| 清单项 | 文件与改动摘要 | 修法性质 |
+| :-: | :--- | :--- |
+| **D-1**（健全性） | `compiler/src/backend/js/gen.ts` 新增 `peelGcForPrefix`，改写 `forStmt` 的 `gc` 借用遍历分支（`:2733-2828`）并给 `emitGcSuffixFromObj` 补可选预求值下标参数：外围仅求值一次稳定根（非位置根放进 `<gc for root>` 拥有槽持有至循环结束；简单局部/`self` 根免外围空作用域直接复用 `lp`）与路径中的静态下标表达式；每轮迭代在当轮 `rt.enter()` 内从稳定根重走 `gc` 边路径重新锚定当轮 `O`（`gcForObj`）与容器位置 `view`，再取 `len` 与第 `i` 槽，`UniqueMove` 元素读守卫挂在当轮 `O` 上 | **根本解决**（与 `next/03 §8.4` 脱糖严格对齐，彻底关闭两跳 `T16` 窗口 1b 同类悬垂） |
+| **D-2**（出口释放） | `compiler/src/backend/js/gen.ts` 将 `forStmt` 区间 `for i in a..b`/`a..=b`（保留 `cont: step`）、`@safe` arena 切片 `for` 与 `forOwn` 的 `continue` 目标深度统一由 `${lp.outer} + 1` 改为 `lp.outer`（全文件清零 `${lp.outer} + 1`，与 `whileStmt` 和 `gc` 借用 `for` 一致） | **根本解决**（消除全部 `for` 形态 `continue` 漏退本轮作用域与漏释守卫） |
+| **T-1**（锁测） | `compiler/tests/runtime/exec_tests.ts` 新增零诊断（`compileChecked`）用例 #122（H15 `p_two_hop_for_copy` 断言 `221n`、H14 `p_two_hop_for_unique` 断言 `221n` 与旧 `child` 弱引用失效、非位置根单次求值 `p_rvalue_root_eval_once`、当轮 `O` 读锁反例 `neg_two_hop_same_child_write`）与 #123（H01 `p_range_continue_guard`、闭区间 `p_range_incl_continue_guard`、H06 `p_gcfor_continue`、`p_forown_continue_guard`、`p_arena_for_continue_guard` 含循环后 `sl[0].kind = 9` 写检查） | **测试补齐**（锁住 M-D1 / M-D2 / 验收变异 A-4） |
+| 文档与种子 | 同步 `docs/design/specs/tests/regression_catalog.md`（`E20` 123、`E24` 新种子）与批次 `fuzz_seeds.json`（登记 `343377002`，`phase: "IMPLEMENTING"`） | **清单同步** |
+
+### 10.2 先红验证与提交态实测
+
+- **返工先红（实现前跑 #122 / #123）**：`exec_tests.ts` 红于 `p_two_hop_for_copy`（实得 `violation: [UAF] 位置 gc NBag#1 的存储已释放`）。
+- **提交态全量实测（`HEAD = a94dd809` / 代码态 `6785c753`）**：
+  - `npm run typecheck`：**0 错误**；
+  - `cd compiler && node tools/regress.ts`：**42 / 42 项全部通过**（`E18` 107 passed、`E20` **123 passed**、`E23` 接受且干净 533 / 未验证 225 / 健全性缺陷 **0 / 0**、`E24` 默认 0 / 0、`E37` 15/15、`E42` 120/120 & 198/198）；
+  - `node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**；
+  - **验收留出探针复跑**：`docs/tests/2026-11-28_s2_5_gc_ka_kb_guards_probes/` 全部 18 组探针符合期望——其中原失败项 `h01.jn` `range_continue_guard`（H01）、`h03.jn` `p_gcfor_continue`（H06）与 `p_two_hop_for`（H14）、`h04.jn` `p_two_hop_for` / `p_two_hop_for_copy`（H14 / H15）、`h05.jn` `p_two_hop_for_copy`（H15 `assert(s == 221)`）**全部 pass**；
+  - **批次新种子 Fuzz**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 343377002 --show 0` → 2051 变异体、356,044 步、接受 345（干净 247 / 未验证 98）、拒绝 1706、R5b 0、健全性缺陷 **0（内存）/ 0（类型）**；
+  - **`patch_census.py compiler`**：`S=57 / F=23 / T=7 / R=281（较首轮 -1）/ W=114 / K=39 / G=9`，无任何新增噪声。
+
+### 10.3 返工 G4 与 4 刀独立撤回变异实测（`/tmp` `git archive a94dd809` 导出副本）
+
+| 变异 | 撤回内容（每刀只动一处） | 实测结果（必须变红） |
+| :-: | :--- | :--- |
+| **G4 干净导出** | 无改动 | `jrt_tests.ts` **107 passed**，`exec_tests.ts` **123 passed** |
+| **M-D1** | `gen.ts` `forStmt` gc 分支将 `O`（`gcForObj`）与 `view` 锚定改回循环外一次 | **变红**：`exec_tests.ts` `p_two_hop_for_copy` 实得 `violation: [UAF] 位置 gc NBag#1 的存储已释放` |
+| **M-D2-range** | `gen.ts` 区间 `for` `inner: lp.outer` 改回 `${lp.outer} + 1` | **变红**：`exec_tests.ts` `p_range_continue_guard` 实得 `fault: RUNTIME_BORROW_VIOLATION`（写入 `Holder#2` 与残留窄化守卫冲突） |
+| **M-D2-arena** | `gen.ts` `@safe` arena 切片 `for` `inner: lp2.outer` 改回 `${lp2.outer} + 1` | **变红**：`exec_tests.ts` `p_arena_for_continue_guard` 实得 `fault: RUNTIME_BORROW_VIOLATION: Arena 对象 #1[0] 存在冲突的活跃读/写借用，写入被拒` |
+| **M-T1（A-4）** | `gen.ts` gc 借用 `for` `inner: lpGc.outer` 改回 `${lpGc.outer} + 1` | **变红**：`exec_tests.ts` `p_gcfor_continue` 实得 `fault: RUNTIME_BORROW_VIOLATION`（写入 `Bag#1` 与残留读守卫冲突） |
+
+---
+
 ## 需留意事项（告知）
 
+- **D-1 行为口径（经 `gc` 路径的 `for` 每轮按路径重读）**：按 `next/03 §8.4` 脱糖语义，经 `gc` 路径的 `for` 遍历仅在循环外求值一次稳定根（非位置根放进拥有槽持有至循环结束）与路径中的静态下标，**每轮迭代从稳定根重新走过 `gc` 边路径并重新锚定当轮 `O` 与容器位置**；循环体替换上游 `gc` 边（如 `o2.child = mk_bag(...)`）后，当轮 `UniqueMove` 元素的旧宿主凭当轮 `KA` 保活至本轮结束析构，后续各轮遍历新容器（复制型元素如 H15 `s == 221` 与基线一致）。
 - **用户可见整对象粒度冲突行为（已配反例锁死）**：
   1. 经 `gc` 路径可空窄化后写同一对象的其他字段（`if g.opt != null { g.n = 1 }`）按 `core/05 §7` 第 7 行整对象粒度报 `RUNTIME_BORROW_VIOLATION`（`exec_tests.ts` #116 `neg_narrow_same_obj_other_field`）；
   2. 访问登记按整个托管对象计，同一 `gc` 对象在一次调用里借两个不同字段（同绑定名 `mem.swap(mut g.a, mut g.b)` / `f(mut g.a, g.b)` 由静态 `E0106` 直接拦截，经别名 `mem.swap(mut g1.a, mut g2.b)` / `take_mut_and_ro(mut g1.a, g2.b)` 由运行期报 `RUNTIME_BORROW_VIOLATION`，`exec_tests.ts` #114）；
   3. 默认只读标量实参同样登记读守卫（不做 `TrivialCopy` 例外），别名写法 `g1.set_val(g2.x)` 在调用入口升级 `mut self` 预订时报 `RUNTIME_BORROW_VIOLATION`（`exec_tests.ts` #114 `neg_ro_scalar_arg_conflict`）。
-- **顺手同源修复（`gen.ts` `forStmt` `continue` 内层深度）**：常规 `forStmt` 原把 `lp.inner` 设为 `${lp.outer} + 1`，导致循环体 `continue` 时 `rt.unwindTo` 未退出本轮 `rt.enter()` 作用域；本单顺手改为 `lp.outer`，确保 `continue` 按 LIFO 正确析构本轮绑定与 `<gc for guard>`（`exec_tests.ts` #117 / #121 实测覆盖）。
+- **全 `for` 分支 `continue` 深度统一修复（D-2 & T-1）**：`gen.ts` 区间 `for`（`..`/`..=`）、`@safe` arena 切片 `for`、`for own` 与 `gc` 借用 `for` 四处 `continue` 内层深度已全部统一为 `lp.outer`，并由 `exec_tests.ts` #123 与 `/tmp` 撤回变异 M-D2-range / M-D2-arena / M-T1（A-4）锁死。
 - **`S2.4-1` 任务日志 §4.2 笔误厘清**：`S2.4-1` 任务日志 §4.2 第 5 类曾把栈局部 `if p != null { p.x = 1 }` 列为窄化守卫写法，已按 `next/03 §8.6` 引理 W 与现行正例 `E0106-P19.jn` 厘清栈局部窄化不织守卫，只对分支内 `p.x = 1` 走写检查点。
 - **`next/08` 措辞同步说明**：按用户拍板选 A 在 `docs/design/specs/next/08_diagnostics_registry.md:233` `BORROW_COUNT_OVERFLOW` 行补 `next/03 §8.6` 与「`gc` 访问侧表同普通对象通道」；经实跑 `diag-sync` 输出幂等（`registry.gen.ts` 无需改动，四个 `*-check` 全部零漂移）。
 - **范围边界**：`fuzz.ts` 生成器暂未加 `gc` 算子（后续排期）；`T17` 过渡窗口留待 `S2.7` 退役，本单未动；`MEMORY.md §1` 体积 8.2 KB 为基线既有状态，本单未触碰 `MEMORY.md`。
