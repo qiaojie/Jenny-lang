@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261128-d298-typeset-sig-spec",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261128-d298-typeset-sig-spec",
+      "title": "类型集候选同名方法签名须一致：next/01 §3.3 规范回填（D298 方案 ①），编译器不改",
+      "handoff_path": "docs/handoff/T-20261128-d298-typeset-sig-spec.md",
+      "step0_required": false,
+      "depends_on": []
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "batch_id": "B-20261128-s2-4-3-gc-jrt-runtime",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261128-s2-4-3-gc-jrt-runtime",
+      "title": "S2.4-3 jrt 托管堆运行时：统一 rc、REFCOUNT_OVERFLOW、弱侧表、gc fn / gc dyn、§8.4 复制型 for 脱糖、10 条形式化轨迹回放（退役 T15）",
+      "handoff_path": "docs/handoff/T-20261128-s2-4-3-gc-jrt-runtime.md",
+      "step0_required": true,
+      "depends_on": [],
+      "override": {
+        "impl_timeout_sec": 7200,
+        "accept_timeout_sec": 3600
+      }
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "batch_id": "B-20261128-s2-4-2-gc-policy",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": false,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 3600,
+    "accept_timeout_sec": 2700
+  },
+  "tasks": [
+    {
+      "id": "T-20261128-s2-4-2-gc-policy",
+      "title": "S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）",
+      "handoff_path": "docs/handoff/T-20261128-s2-4-2-gc-policy.md",
+      "step0_required": true,
+      "depends_on": [],
+      "override": {
+        "impl_timeout_sec": 5400,
+        "accept_timeout_sec": 3600
+      }
+    }
+  ]
+}

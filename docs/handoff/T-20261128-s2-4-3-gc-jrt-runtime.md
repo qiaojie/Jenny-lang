@@ -1,0 +1,121 @@
+# T-20261128-s2-4-3-gc-jrt-runtime：S2.4-3 `jrt` 托管堆运行时——统一 `rc`、`REFCOUNT_OVERFLOW`、按需弱侧表、`gc fn` / `gc dyn`、§8.4 复制型 `for` 脱糖与形式化轨迹回放（退役 `T15`）
+
+- **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261128-s2-4-3-gc-jrt-runtime`，一单。依赖 `S2.4-1`（已于 2026-11-28 合入 `develop`，`90dee1e8`）。与 `S2.4-2`（`gc_policy`）并行：本单改 `compiler/runtime/`、`backend/js/` 与 `tests/runtime/`，`S2.4-2` 改 `module/package.ts`、CLI 与 `verify/gc/`；两边都会改回测清单与台账，后合入的一方解冲突。
+- **所属波次：** Wave 2 `S2.4` 第 3 单（用户 2026-11-28 确认拆三单）。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261128-s2-4-3-gc-jrt-runtime`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
+- **结构设计卡：** 必需（新建 `compiler/runtime/gc_rt.ts`，Q9；实施 SOP §4.2）。
+- **规范变更级别：** 不改规范。依据 next/03 §1.2、§2、§4、§5、§8.4，core/02 §2.3.1、§3.1 第 7 条，next/01 §2.3，以及 [`formal/tla/README.md`](../../formal/tla/README.md) 必做防线 `GC-D1`～`GC-D5`。
+- **落地的提案：** 无（P-04 第 1 步由 `S2.4-2` 收尾）。
+
+## 开跑前待用户确认
+
+- [ ] **`KA` / `KB` 守卫窗口（本单合入到 `S2.5` 合入之间）**：本单退役 `T15` 后，`S2.4-1` 任务日志 §4.2 列出的 8 类“经 `gc` 路径的借用”可以运行，但 `KA`（保活）/ `KB`（访问独占）随 `S2.5` 才织入。推荐 **A**：照常放开执行，靠 `jrt` 作为抽象机对 `DEAD` 对象访问的检出兜底（别名覆写导致的提前析构会报 UAF，不会静默）；语料正例避开“借用期间别名覆写”写法；登记一条临时措施（退役 `S2.5`），用一个锁定探针证明现在报 UAF、`S2.5` 后改报 `RUNTIME_BORROW_VIOLATION`。备选 B：`T15` 只收窄不退役，继续挡住这 8 类写法（需要本单先做 `S2.5` 的借用点识别，35 号 `A16-P1` 的 `root.children.push(...)` 也会被挡）。
+- [ ] **域结束残余对象（本单合入到 `S2.7` 合入之间）**：后备追踪与同步域结束第 2～7 步随 `S2.7`。推荐：每个 `test` 的域结束时，主帧 LIFO 析构后仍存活的 `gc` 对象（只可能来自强引用环）一律按失败报告（`jrt` 诊断写明“残余 `gc` 对象，后备追踪随 `S2.7`”），登记临时措施（退役 `S2.7`）；语料正例不构造强引用环。
+
+确认后把两项勾成 `[x]`（或写明改选），结论写进“用户已定”。
+
+## 用户已定
+
+- **Wave 2 排雷两批拍板**（[排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) §6、§9.2）：W2-1（v0.2 域结束：`jrt` 每个 `test` 各自一个 `JnGcHeapDomain`）、W2-2（v0.2 一律执行 `KA` / `KB`，不做静态消除，属 `S2.5`）、Q2（`*g = rhs` 原位整值覆写）、Q7（§8.4 复制型元素 `for` 脱糖随 `S2.4`，`UniqueMove` 元素的 `KB` 读登记随 `S2.5`）、Q8（`gc fn` / `gc dyn` 含向下转型 retain）、Q9（拆出 `compiler/runtime/gc_rt.ts`）。
+- **`S2.4` 拆三单**（用户 2026-11-28）。
+- **`B1` 验收告知**（[报告](../tests/2026-11-28_formal_b1_gc_rc_guard_acceptance.md)）：`gc_rc_guard_traces.json` 中 `targetSlice = S2.4` 的 10 条（`T01`～`T04`、`T08`～`T12`、`T15`）由本单回放；`T05`～`T07` 已改归 `S2.5`，因此本单另写“无守卫直达上限”的 `REFCOUNT_OVERFLOW` 单测；`gen` 退役按“`gen == u32::MAX` 时退役、不再递增”落地。
+
+## 要做什么
+
+### 1. 结构（Q9）
+
+- 新建 `compiler/runtime/gc_rt.ts`，托管堆的全部运行期状态与原语集中在这里，照 `arena_rt.ts` 的做法：`jrt.ts` 只做接线；`gc_rt.ts` 不导入 `verify/`、`backend/`；纳入 `E18` 的架构独立性导入守卫（与 `arena_rt.ts` / `arena_elide.ts` 同一守卫）。
+- 第 0 步结构设计卡写明：对象表示（头部 `rc`、`flags`：`HAS_WEAK` / `DEAD` 等，对齐 next/03 §2.1）、`JnGcHeapDomain` 原型（next/03 §2.4）与 `test` 级生命周期、弱侧表、析构队列与待归还队列、对外原语清单（`alloc` / `retain` / `release` / `weak` / `upgrade` / `isAlive` / `eqWeak` / `overwriteInPlace` 等）、`gen.ts` 在哪些位置调用这些原语。
+
+### 2. 统一引用计数（next/03 §2.2、§4.1；`GC-D1`、`GC-D3`）
+
+1. 计数事件严格按 next/03 §4.1 表：创建初始 1；复制到任何持有位置 `retain`；`own` 移交零计数；借用源为直接、具名、借用期不变的 owning 局部时零计数；覆写按 core/02 §3.1 第 7 条三步（`retain` 新值 → 写入 → `release` 旧值，自覆写安全）；持有位置销毁 `release`；`upgrade` 成功 `retain`。复合值对每条 `gc` 子边逐个处理，计数按类型统一生成，不按语法点逐条手写（§2.2 第 1 条）。
+2. **借用源为投影位置时的临时计数（`KA`）不在本单**，归 `S2.5`（§4.1 表第 5 行）。
+3. `rc` 归零：先失效弱项，再进显式析构队列迭代级联（防深链爆栈）、置 `DEAD`、进待归还队列（§4.2、§4.3）。析构期间钩子故障按 §4.2 末段的四步处置。
+4. `jrt` 作为抽象机：对 `DEAD` 对象的任何访问报 UAF；计数少一次导致的提前析构必须能被检出，不得静默。
+
+### 3. `REFCOUNT_OVERFLOW` 原子回滚（next/03 §2.2 第 5 条；`GC-D2`）
+
+`retain`、`upgrade`、覆写第 ① 步的递增在 `rc == RC_MAX` 时撤回本次递增：新持有位置不产生，目标槽与旧边零脏状态，报可恢复级 `REFCOUNT_OVERFLOW`；计数永不饱和、永不回绕。
+
+- **测试注入**：`RC_MAX`（默认 `u32::MAX`）与弱表 `gen` 上限（默认 `u32::MAX`）可在**测试中**按域注入小值（例如回放轨迹的 `rcMax = 4`、`genMax = 2`），语言层不可见、默认值不变。注入办法写进结构设计卡，并列入“请验收线确认项”。
+- **无守卫直达上限单测**（`B1` 告知 1）：`retain` 溢出、`upgrade` 溢出、覆写第 ① 步溢出三种，各断言故障后计数仍为上限、目标槽与弱引用状态不变。
+
+### 4. 按需弱侧表（next/03 §5；`GC-D4`）
+
+`obj.weak()` 同对象 1:1 复用表项、不动 `rc`；对象销毁时表项 `obj_ptr` 置空、`gen` 递增，`gen == u32::MAX`（或注入上限）时退役、不再复用；`upgrade()` / `is_alive()` / `==` 遇空或失效按 C15 规范化为内建 `null`（失效与 `null` 互判相等）；`gc(weak) T` 的 `Default` 为 `null`。
+
+### 5. 原位覆写、`gc fn` / `gc dyn`
+
+1. **`*g = rhs` / `*g op= rhs`**（core/02 §2.3.1，Q2；`GC-D5` 本单部分）：保持托管对象地址、`rc` 与弱表项不变，先写后析构旧值；`KB` 写检查点随 `S2.5`。
+2. **`gc fn`**：`new gc fn[copy x, own v](...)` 的闭包环境是托管对象，`[copy x]` 捕获 `gc` 时 `retain`，环境销毁时 `release` 全部捕获；调用经环境分派。
+3. **`gc dyn`**：`gc T` 擦除为 `gc dyn Trait` 不改计数归属；虚调用；`if d is Button(b)`（`d: gc dyn P`）中 `b` 是 `retain` 出的独立 `gc Button`（next/03 §8.6 第 7 条、next/01 §2.3）。
+
+### 6. §8.4 槽位索引 `for` 脱糖：复制型元素（Q7）
+
+`gc` 路径上的 `GcTrace` 容器（`for child in gc_obj.items`、`for k, v in gc_obj.table`），元素为 `TrivialCopy` / `SharedValue`（含 `gc U`）时按 next/03 §8.4 在降级阶段做槽位索引脱糖：每轮重读 `len()` / 槽位容量，当轮元素提取即建立词法根（`gc` 元素 `retain`），轮末释放；不产生视图、不引入错误通道。`UniqueMove` 元素的 `for` 遍历本单的处置按“开跑前待用户确认”第 1 项执行，第 0 步写明。
+
+### 7. 形式化轨迹回放（`E18`）
+
+在 `compiler/tests/runtime/`（`E18`）里读入 `formal/vectors/gc_rc_guard_traces.json`，回放 `targetSlice === "S2.4"` 的 10 条轨迹：按 `smallWorld`（从 JSON 读取，不在测试里写死常量；`B1` 告知 3）配置测试域，逐步执行 `steps`，逐步断言公开观测（计数、存活、弱引用状态、故障）与轨迹一致。`targetSlice === "S2.5"` 的 10 条显式跳过并计数，留给 `S2.5`。
+
+### 8. 退役 `T15`、正例转真跑
+
+1. 删除 `backend/js/gen.ts` 的 `TEMP(T15)` 守卫及其专用判定（`verify/gc/gc_runtime_guard.ts` 若只服务于它，一并删除）；`run.ts` 对 `gc` 构造器抛 `NoDriver` 的分支改为真实驱动；`exec_tests.ts` #108 的锁定用例改为断言真实执行结果；台账 `T15` 按临时措施表格式标退役（锁定用例改指向新断言）。
+2. `S2.4-1` 写成 `exec: skip` 的 `gc` 正例全部去掉 `skip`，改为真实执行并断言可区分对错的值或析构次数。
+3. 35 号 `A16-P1`（每一步计数等于活着的强持有位置数，出口后两对象各析构 1 次）、`A16-N1`（`REFCOUNT_OVERFLOW`，故障后计数仍为上限）由 `mode=parse` 改 `mode=run`。`A16-N1` 的死循环要借 §3 的测试注入到达上限，具体接法写进第 0 步。同步 35 号覆盖矩阵与实测表。
+
+### 9. 两个窗口的临时措施
+
+按“开跑前待用户确认”的结论落实：用 `node tools/ledger_seq.ts alloc T <数量> --task T-20261128-s2-4-3-gc-jrt-runtime` 领号，在 R15 台账“临时措施”表登记退役切片（`S2.5` / `S2.7`）与锁定用例，代码处标 `// TEMP(Txx)`。
+
+## 4. 第 0 步（`STEP0_IMPL`）要交的东西
+
+在任务日志 `docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md` 交：
+
+1. **结构设计卡**（§1）：含测试注入办法、`gen.ts` 调用点清单、必做防线清单（逐条对照 `GC-D1`～`GC-D5` 中归本单的部分）。
+2. **触点清单**：`jrt.ts`、`gc_rt.ts`、`backend/js/gen.ts`、`backend/js/run.ts`、`verify/gc/gc_runtime_guard.ts`、`tests/runtime/*`、35 号运行器，逐处写“改 / 不改 / 归 `S2.5` / 归 `S2.7`”。
+3. **计数织入点对照表**：next/03 §4.1 每一行对应到 `gen.ts` / `jrt` 的哪个生成点或原语。
+4. **轨迹回放设计**（§7）：步骤类型到 `gc_rt` 原语的映射，跳过 `S2.5` 轨迹的方式。
+5. **两个窗口的落实方案**（按开跑前确认的结论）与锁定探针。
+6. **`impact-predict`**：`gc` 正例由 `unrunnable` 变为真实执行；`library/`、`benchmarks/` 不应有变化。
+7. **确认项分两节写**：`## 待用户裁定项`（必写，没有写“无”）与 `## 请验收线确认项`（可选）。
+
+## 必读
+
+- next/03 §1.2、§2（全节）、§4（全节）、§5（全节）、§8.4、§8.6 第 7 条、§12 页首“v0.2 单线程触发点”；core/02 §2.3.1、§3.1 第 7 条、§3.2（构造事务）；next/01 §2.3；runtime/04（草案 v2，参照）；
+- [`formal/tla/README.md`](../../formal/tla/README.md) `GC-D1`～`GC-D10`；`formal/vectors/gc_rc_guard_traces.json`；
+- `S2.4-1` [交接单](./T-20261128-s2-4-1-gc-gate-static.md)与任务日志（§4.2 的 8 类守卫写法、`T15`）；
+- 先例：[`T-20261125-s2-3-2a-arena-jrt-runtime`](./T-20261125-s2-3-2a-arena-jrt-runtime.md)（`arena_rt.ts` 拆分与导入守卫）；
+- [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5（G2 ③：运行期正例夹具内置 `jenny check` 零诊断前置校验）。
+
+## 不做什么
+
+- `KA` / `KB` 隐式守卫、`RUNTIME_BORROW_VIOLATION`、`UniqueMove` 元素 `for` 的 `KB` 读登记、`T05`～`T07` 与其余 `S2.5` 轨迹（`S2.5`）。
+- 影子帧根布局、`trace_fn` / `detach_fn`、四项独立审计（`S2.6`）；后备追踪、两遍清扫、同步域结束第 2～7 步、`rc_only` 第 5 步环检出（`S2.7`）。
+- `gc_policy`（`S2.4-2`）；不改规范、不改静态规则；`fuzz` 生成器加 `gc` 算子不在本单（写进“需留意事项”）。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 计数织入无法按类型统一生成，只能按语法点逐条手写；
+- 某个计数事件规范没写清（例如某类持有位置是否计数）；
+- 测试注入 `RC_MAX` / `gen` 上限需要改语言层或规范；
+- `impact_scan` 门禁一遍出现任何变化，或 `library/`、`benchmarks/` 出现预测外变化；
+- 规模评估认为需要拆单。
+
+## 完成标准
+
+1. `npm run typecheck` 0 错误；四个 `*-check` 通过。
+2. 10 条 `S2.4` 轨迹回放全部通过；无守卫溢出单测 3 种全部通过；35 号 `A16-P1` / `A16-N1` 以 `run` 通过；`S2.4-1` 的 `gc` 正例全部真实执行通过；运行期正例夹具内置 `jenny check` 零诊断前置校验。
+3. 撤回变异（每刀只动一处，必须变红）至少：撤回 `retain`（少计 → 回放与语料报 UAF）；撤回溢出回滚（计数回绕或越界）；撤回“归零先失效弱项”（`upgrade` 复活已入队对象）；撤回 `gen` 递增（陈旧弱引用解析到新对象，`T12`）；撤回迭代析构队列改递归（深链用例爆栈）；撤回原位覆写保身份（`T15` 弱引用失效）。
+4. 门禁：`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致（`E18` 新增组、`E23` / `E24` 健全性缺陷 0）；`node tools/preflight.ts --task T-20261128-s2-4-3-gc-jrt-runtime --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0；从本批次 `docs/orchestrator/batches/B-20261128-s2-4-3-gc-jrt-runtime/fuzz_seeds.json` 号段取一个未用种子跑 `node tools/fuzz.ts --n 3000 --seed <种子> --show 0`，健全性缺陷 0 / 0，追加进该表 `allocations`（`phase: "IMPLEMENTING"`）。
+5. `impact_scan` 符合第 0 步预测，逐条说明；`patch_census` 增减逐项说明（`T15` 退役应使 `K` 回落）；修法性质逐项标注。
+6. 台账：`T15` 退役；两个窗口的临时措施已登记；新发现另登。回测清单相关行按提交态实测更新；任务日志含“## 需留意事项（告知）”与“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261128-s2-4-3-gc-jrt-runtime`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-s2-4-3-gc-jrt-runtime` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
