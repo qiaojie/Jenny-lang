@@ -7,7 +7,7 @@
 //
 // 用法：
 //   node tools/formal_check.ts [check] [--mode all|lean|tla|static] [--json <out>] [--root <dir>] [--tlc-timeout <sec>]
-//   node tools/formal_check.ts sync [--root <dir>]
+//   node tools/formal_check.ts sync [--mode all|lean|tla] [--root <dir>]
 //     默认子命令 check，默认模式 all；--root 默认是本文件上一级目录（没有 .git 的导出副本里也能用）。
 //
 // 六项检查（全部失败关闭）：
@@ -28,7 +28,7 @@
 //      并比对 vectorExports
 //
 // 环境探测：lake 先查 PATH 再查 ~/.elan/bin；TLC 依次 TLC_BIN → formal/.tools-cache/tlc[.exe] → PATH 的 tlc →
-//   java（PATH，再 $JAVA_HOME/bin/java）+ jar（TLA2TOOLS_JAR，再 formal/.tools-cache/tla2tools.jar）。
+//   java（PATH → $JAVA_HOME/bin/java → ~/.local/share/tla/jre/bin/java）+ jar（TLA2TOOLS_JAR → formal/.tools-cache/tla2tools.jar → ~/.local/share/tla/tla2tools.jar）。
 //   显式设置的 TLC_BIN / TLA2TOOLS_JAR 无效时直接失败，不往后找。JVM 堆用 JENNY_TLC_XMX（默认 1g）。
 //
 // 退出码只有 0 和 1：0 = 全部通过或按规则跳过；1 = 有失败、缺工具或用法错误。没有“缺工具就返回 0”的路径。
@@ -44,6 +44,7 @@ import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 // ---------------------------------------------------------------------------
 
 export type FormalMode = "all" | "lean" | "tla" | "static";
+export type FormalSyncMode = "all" | "lean" | "tla";
 export type FormalCheckId = "X1" | "X2" | "X3" | "X4" | "X5" | "X6";
 export type FormalItemStatus = "pass" | "fail" | "skip";
 
@@ -80,7 +81,7 @@ export interface FormalCheckItem {
 
 export type TlcBackend =
   | { kind: "native"; bin: string; source: "TLC_BIN" | "tools-cache" | "PATH" }
-  | { kind: "jvm"; java: string; jar: string; source: "TLA2TOOLS_JAR" | "tools-cache" };
+  | { kind: "jvm"; java: string; jar: string; source: "TLA2TOOLS_JAR" | "tools-cache" | "user-default" };
 
 export interface FormalCheckReport {
   schemaVersion: 1;
@@ -212,7 +213,8 @@ export function detectTlcBackend(root: string, p: ProbeEnv): { backend: TlcBacke
   if (p.isExecutable(cacheBin)) return { backend: { kind: "native", bin: cacheBin, source: "tools-cache" }, tried };
   const pathBin = findOnPath(p, "tlc", tried);
   if (pathBin !== null) return { backend: { kind: "native", bin: pathBin, source: "PATH" }, tried };
-  // ② JVM：java（PATH → $JAVA_HOME/bin/java）+ jar（TLA2TOOLS_JAR → formal/.tools-cache/tla2tools.jar）
+  // ② JVM：java（PATH → $JAVA_HOME/bin/java → ~/.local/share/tla/jre/bin/java）+ jar（TLA2TOOLS_JAR → formal/.tools-cache/tla2tools.jar → ~/.local/share/tla/tla2tools.jar）
+  const home = homeOf(p);
   let java = findOnPath(p, "java", tried);
   const jh = p.env["JAVA_HOME"];
   if (java === null && jh !== undefined && jh !== "") {
@@ -222,20 +224,43 @@ export function detectTlcBackend(root: string, p: ProbeEnv): { backend: TlcBacke
       if (p.isExecutable(c)) { java = c; break; }
     }
   }
+  if (java === null && home !== null) {
+    const jreDirs = p.platform === "darwin"
+      ? [join(home, ".local", "share", "tla", "jre", "bin"), join(home, ".local", "share", "tla", "jre", "Contents", "Home", "bin")]
+      : [join(home, ".local", "share", "tla", "jre", "bin")];
+    for (const d of jreDirs) {
+      for (const n of exeNames(p, "java")) {
+        const c = join(d, n);
+        tried.push(c);
+        if (p.isExecutable(c)) { java = c; break; }
+      }
+      if (java !== null) break;
+    }
+  }
   let jar: string | null = null;
-  let jarSource: "TLA2TOOLS_JAR" | "tools-cache" = "tools-cache";
+  let jarSource: "TLA2TOOLS_JAR" | "tools-cache" | "user-default" = "tools-cache";
   const envJar = p.env["TLA2TOOLS_JAR"];
   if (envJar !== undefined && envJar !== "") {
     tried.push("TLA2TOOLS_JAR=" + envJar);
     if (!p.isFile(envJar)) {
-      return { backend: null, tried, error: "环境变量 TLA2TOOLS_JAR=" + envJar + " 指向的文件不存在（显式配置无效时不回退到 formal/.tools-cache/tla2tools.jar；请修正或 unset TLA2TOOLS_JAR）" };
+      return { backend: null, tried, error: "环境变量 TLA2TOOLS_JAR=" + envJar + " 指向的文件不存在（显式配置无效时不回退到 formal/.tools-cache/tla2tools.jar 或 ~/.local/share/tla/tla2tools.jar；请修正或 unset TLA2TOOLS_JAR）" };
     }
     jar = envJar;
     jarSource = "TLA2TOOLS_JAR";
   } else {
     const cacheJar = join(root, "formal", ".tools-cache", "tla2tools.jar");
     tried.push(cacheJar);
-    if (p.isFile(cacheJar)) jar = cacheJar;
+    if (p.isFile(cacheJar)) {
+      jar = cacheJar;
+      jarSource = "tools-cache";
+    } else if (home !== null) {
+      const userJar = join(home, ".local", "share", "tla", "tla2tools.jar");
+      tried.push(userJar);
+      if (p.isFile(userJar)) {
+        jar = userJar;
+        jarSource = "user-default";
+      }
+    }
   }
   if (java !== null && jar !== null) return { backend: { kind: "jvm", java, jar, source: jarSource }, tried };
   return { backend: null, tried };
@@ -257,7 +282,7 @@ export function tlcMissingHelp(tried: readonly string[]): string[] {
   return [
     "未找到可用的 TLC 后端（已查：" + (tried.length > 0 ? tried.join("、") : "无") + "）。任选一条配置：",
     "① 原生 tlc：设置环境变量 TLC_BIN=<tlc 可执行文件>，或放到 formal/.tools-cache/tlc（Windows 为 tlc.exe），或把 tlc 加入 PATH；",
-    "② JVM：java（PATH 或 $JAVA_HOME/bin/java）加 tla2tools.jar（环境变量 TLA2TOOLS_JAR 或 formal/.tools-cache/tla2tools.jar）；bash tools/setup_tla.sh 可一键装好 Java 与 jar 并导出 TLA2TOOLS_JAR。",
+    "② JVM：java（PATH、$JAVA_HOME/bin/java 或 ~/.local/share/tla/jre/bin/java）加 tla2tools.jar（环境变量 TLA2TOOLS_JAR、formal/.tools-cache/tla2tools.jar 或 ~/.local/share/tla/tla2tools.jar）；bash tools/setup_tla.sh 可一键装好 Java 与 jar。",
   ];
 }
 
@@ -1064,8 +1089,10 @@ export async function runFormalCheck(o: { root: string; mode: FormalMode; probe?
   };
 }
 
-/** 重新生成全部派生向量（LEAN_VECTOR_EXPORTS + mutations.json 的 vectorExports）；导出命令退出码 0 才写文件。返回 0 / 1 */
-export async function runFormalSync(o: { root: string; probe?: ProbeEnv; log?: (s: string) => void }): Promise<number> {
+/** 重新生成派生向量（默认 all = Lean + TLA；--mode lean 仅导出 Lean 向量；--mode tla 仅导出 mutations.json 的 vectorExports）；导出命令退出码 0 才写文件。返回 0 / 1 */
+export async function runFormalSync(o: { root: string; mode?: FormalSyncMode; probe?: ProbeEnv; log?: (s: string) => void }): Promise<number> {
+  const mode: FormalSyncMode = o.mode ?? "all";
+  if (mode !== "all" && mode !== "lean" && mode !== "tla") throw new Error("formal_check sync：未知模式 " + String(mode));
   const probe = o.probe ?? realProbeEnv();
   const root = resolve(o.root);
   const log = o.log ?? ((): void => {});
@@ -1076,35 +1103,39 @@ export async function runFormalSync(o: { root: string; probe?: ProbeEnv; log?: (
     if (!same) { mkdirSync(dirname(abs), { recursive: true }); writeFileSync(abs, data); }
     log("[sync] " + rel + "：" + (same ? "无变化" : "已更新（" + data.length + " 字节）"));
   };
-  const det = detectLake(probe);
-  if (det.lake === null) {
-    rc = 1;
-    for (const l of lakeMissingHelp(det.tried)) log("[sync] " + l);
-  } else {
-    const c = lakeCtx(root, det.lake, probe);
-    const b = await runProc(c.lake, ["build"], { cwd: c.cwd, env: c.env, timeoutMs: LAKE_TIMEOUT_MS });
-    if (procBad(b)) {
+  if (mode === "all" || mode === "lean") {
+    const det = detectLake(probe);
+    if (det.lake === null) {
       rc = 1;
-      for (const l of procFail("lake build", b, LAKE_TIMEOUT_MS)) log("[sync] " + l);
+      for (const l of lakeMissingHelp(det.tried)) log("[sync] " + l);
     } else {
-      for (const ex of LEAN_VECTOR_EXPORTS) {
-        const r = await runProc(c.lake, ex.lakeArgs, { cwd: c.cwd, env: c.env, timeoutMs: EXPORT_TIMEOUT_MS });
-        if (procBad(r)) { rc = 1; for (const l of procFail("lake " + ex.lakeArgs.join(" "), r, EXPORT_TIMEOUT_MS)) log("[sync] " + l); continue; }
-        write(VECTORS_REL + "/" + ex.vector, r.stdout);
+      const c = lakeCtx(root, det.lake, probe);
+      const b = await runProc(c.lake, ["build"], { cwd: c.cwd, env: c.env, timeoutMs: LAKE_TIMEOUT_MS });
+      if (procBad(b)) {
+        rc = 1;
+        for (const l of procFail("lake build", b, LAKE_TIMEOUT_MS)) log("[sync] " + l);
+      } else {
+        for (const ex of LEAN_VECTOR_EXPORTS) {
+          const r = await runProc(c.lake, ex.lakeArgs, { cwd: c.cwd, env: c.env, timeoutMs: EXPORT_TIMEOUT_MS });
+          if (procBad(r)) { rc = 1; for (const l of procFail("lake " + ex.lakeArgs.join(" "), r, EXPORT_TIMEOUT_MS)) log("[sync] " + l); continue; }
+          write(VECTORS_REL + "/" + ex.vector, r.stdout);
+        }
       }
     }
   }
-  const m = readManifest(root);
-  if (m.present && m.manifest === null) {
-    rc = 1;
-    log("[sync] " + MANIFEST_REL + " 不合法，跳过 TLA 侧向量：");
-    for (const e of m.errors) log("[sync]   " + e);
-  }
-  for (const ve of m.manifest?.vectorExports ?? []) {
-    const argv = ve.argv[0] === "node" ? [process.execPath, ...ve.argv.slice(1)] : [...ve.argv];
-    const r = await runProc(argv[0]!, argv.slice(1), { cwd: root, env: probe.env, timeoutMs: EXPORT_TIMEOUT_MS });
-    if (procBad(r)) { rc = 1; for (const l of procFail("向量导出 " + ve.argv.join(" "), r, EXPORT_TIMEOUT_MS)) log("[sync] " + l); continue; }
-    write(VECTORS_REL + "/" + ve.vector, r.stdout);
+  if (mode === "all" || mode === "tla") {
+    const m = readManifest(root);
+    if (m.present && m.manifest === null) {
+      rc = 1;
+      log("[sync] " + MANIFEST_REL + " 不合法，跳过 TLA 侧向量：");
+      for (const e of m.errors) log("[sync]   " + e);
+    }
+    for (const ve of m.manifest?.vectorExports ?? []) {
+      const argv = ve.argv[0] === "node" ? [process.execPath, ...ve.argv.slice(1)] : [...ve.argv];
+      const r = await runProc(argv[0]!, argv.slice(1), { cwd: root, env: probe.env, timeoutMs: EXPORT_TIMEOUT_MS });
+      if (procBad(r)) { rc = 1; for (const l of procFail("向量导出 " + ve.argv.join(" "), r, EXPORT_TIMEOUT_MS)) log("[sync] " + l); continue; }
+      write(VECTORS_REL + "/" + ve.vector, r.stdout);
+    }
   }
   log(rc === 0 ? "formal_check sync 结果：全部完成" : "formal_check sync 结果：退出码 1");
   return rc;
@@ -1116,7 +1147,7 @@ export async function runFormalSync(o: { root: string; probe?: ProbeEnv; log?: (
 
 const USAGE = [
   "用法：node tools/formal_check.ts [check] [--mode all|lean|tla|static] [--json <out>] [--root <dir>] [--tlc-timeout <sec>]",
-  "      node tools/formal_check.ts sync [--root <dir>]",
+  "      node tools/formal_check.ts sync [--mode all|lean|tla] [--root <dir>]",
 ].join("\n");
 
 async function main(argv: string[]): Promise<number> {
@@ -1126,6 +1157,7 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] !== undefined && !argv[0].startsWith("-")) { sub = argv[0]; i = 1; }
   if (sub !== "check" && sub !== "sync") return bad("未知子命令 " + sub);
   let mode: FormalMode = "all";
+  let syncMode: FormalSyncMode = "all";
   let json: string | null = null;
   let root = resolve(import.meta.dirname, "..");
   let tlcTimeoutSec = DEFAULT_TLC_TIMEOUT_SEC;
@@ -1134,7 +1166,15 @@ async function main(argv: string[]): Promise<number> {
     const val = (): string | null => { const v = argv[i + 1]; if (v === undefined) return null; i++; return v; };
     if (a === "-h" || a === "--help") { console.log(USAGE); return 0; }
     if (a === "--root") { const v = val(); if (v === null) return bad("--root 需要参数"); root = resolve(v); continue; }
-    if (sub === "sync") return bad("sync 不认识参数 " + a);
+    if (sub === "sync") {
+      if (a === "--mode") {
+        const v = val();
+        if (v !== "all" && v !== "lean" && v !== "tla") return bad("sync --mode 只能是 all|lean|tla（实际 " + String(v) + "）");
+        syncMode = v;
+        continue;
+      }
+      return bad("sync 不认识参数 " + a);
+    }
     if (a === "--mode") {
       const v = val();
       if (v === null || !Object.prototype.hasOwnProperty.call(MODE_CHECKS, v)) return bad("--mode 只能是 all|lean|tla|static（实际 " + String(v) + "）");
@@ -1150,7 +1190,7 @@ async function main(argv: string[]): Promise<number> {
       tlcTimeoutSec = n;
     } else return bad("未知参数 " + a);
   }
-  if (sub === "sync") return runFormalSync({ root, log: (s) => console.log(s) });
+  if (sub === "sync") return runFormalSync({ root, mode: syncMode, log: (s) => console.log(s) });
   const rep = await runFormalCheck({ root, mode, tlcTimeoutSec, log: (s) => console.log(s) });
   if (json !== null) {
     try {

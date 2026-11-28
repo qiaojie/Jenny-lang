@@ -7,7 +7,7 @@
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
-| [**FM01**](#fm01) | `handle`/`handle(own)`/`borrow`/`borrow(mut)` 套 `dyn`/`fn` 在 Lean 侧按书面矩阵报 `E0304`，待 `D126` ① 规范回填后同步改为 `E0203` | `A1` 第 0 步核对（`T-20261127-formal-a1-f1-oracle`） | `formal/JennyCore/Predicates.lean` | 🟡 Minor | 开放 | 随 `D126` ① 规范回填单同步 |
+| [**FM01**](#fm01) | `handle`/`handle(own)`/`borrow`/`borrow(mut)` 套 `dyn`/`fn` 在 Lean 侧按书面矩阵报 `E0304`，待 `D126` ① 规范回填后同步改为 `E0203` | `A1` 第 0 步核对（`T-20261127-formal-a1-f1-oracle`） | `formal/JennyCore/Predicates.lean` | 🟡 Minor | 已验收 | `T-20261128-next00-matrix-sync`（10 格清零，待验收） |
 
 ## 条目详情
 
@@ -23,3 +23,5 @@
 - **状态轨迹**：
   - 开放（2026-11-28，`T-20261127-formal-a1-f1-oracle` 新建；等待 `D126` ① 规范回填后同批同步清零）
   - → 验收补记（2026-11-28，`claude-acceptance`，报告 2026-11-27_formal_a1_f1_oracle_acceptance.md）：`formal_diff.gaps.json` 实际挂 **10 格** `FM01` 豁免（上文“8 格”漏了 `handle(own)? × {dyn P, fn}` 两格，`--no-formal-lags` 实测列出 10 条）；关闭时按 10 格同步清零。仍开放
+  - → **已修，待独立验收**（2026-11-28，`agy-code`，`T-20261128-next00-matrix-sync`：`Predicates.lean` 10 格源码期由 `E0304` 改为 `E0203`，`formal_check.ts sync` 重导向量，删除 `formal_diff.gaps.json` 全部 10 条 `FM01` 豁免，`formal_lags=0`）
+  - → **已验收（根本，报告 2026-11-28_next00_matrix_sync_acceptance_rework.md）**

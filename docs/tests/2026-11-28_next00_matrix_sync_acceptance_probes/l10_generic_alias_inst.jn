@@ -1,0 +1,6 @@
+// 留出探针 L10（本地·实例化阶段不改）：`type H<T> = handle T` 配 `H<dyn P>`、`type B<T> = borrow T` 配 `B<fn(i64) -> void>`，期望 E0305（实例化期码不变）
+trait P { fn id(self) -> i64 }
+type H<T> = handle T
+type B<T> = borrow T
+fn f(x: H<dyn P>) -> void { }
+fn g(y: B<fn(i64) -> void>) -> void { }

@@ -1,0 +1,10 @@
+// case: E0327-N8
+// spec: next/00 §1.7.1 第 3 条、P-33 §9.3、next/08 E0327（台账 G-45 返工）：无约束泛型切片别名 `AS<ViewS>` 元素位代入含视图字段结构体仍报 E0327
+// expect: E0327
+// mode: run
+// milestone: M5
+
+struct ViewS { s: str }
+type AS<T> = arena []T
+
+fn bad(s: AS<ViewS>) -> void { }

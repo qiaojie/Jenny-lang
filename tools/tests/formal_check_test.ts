@@ -232,6 +232,20 @@ async function main(): Promise<void> {
     d = detectTlcBackend(R, fakeProbe({ PATH: "/usr/bin" }, jvmOnly));
     expect("④ 未设 TLA2TOOLS_JAR 时用 formal/.tools-cache/tla2tools.jar",
       d.backend?.kind === "jvm" && d.backend.jar === cacheJar && d.backend.source === "tools-cache", JSON.stringify(d));
+    const userJar = "/home/u/.local/share/tla/tla2tools.jar";
+    const userJava = "/home/u/.local/share/tla/jre/bin/java";
+    d = detectTlcBackend(R, fakeProbe({ PATH: "/usr/bin", HOME: "/home/u" }, { "/usr/bin/java": true, [cacheJar]: false, [userJar]: false }));
+    expect("④ formal/.tools-cache/tla2tools.jar 优先于 ~/.local/share/tla/tla2tools.jar",
+      d.backend?.kind === "jvm" && d.backend.jar === cacheJar && d.backend.source === "tools-cache", JSON.stringify(d));
+    d = detectTlcBackend(R, fakeProbe({ PATH: "/usr/bin", HOME: "/home/u" }, { "/usr/bin/java": true, [userJar]: false }));
+    expect("④ 未设 TLA2TOOLS_JAR 且无缓存时兜底 ~/.local/share/tla/tla2tools.jar（setup_tla.sh 默认路径）",
+      d.backend?.kind === "jvm" && d.backend.jar === userJar && d.backend.source === "user-default", JSON.stringify(d));
+    d = detectTlcBackend(R, fakeProbe({ PATH: "/nowhere", HOME: "/home/u" }, { [userJava]: true, [userJar]: false }));
+    expect("④ PATH 与 JAVA_HOME 无 java 时兜底 ~/.local/share/tla/jre/bin/java",
+      d.backend?.kind === "jvm" && d.backend.java === userJava && d.backend.jar === userJar && d.backend.source === "user-default", JSON.stringify(d));
+    d = detectTlcBackend(R, fakeProbe({ TLA2TOOLS_JAR: "/bad.jar", PATH: "/usr/bin", HOME: "/home/u" }, { "/usr/bin/java": true, [userJar]: false }));
+    expect("显式 TLA2TOOLS_JAR 指向无效路径：失败且不回退到 ~/.local/share/tla/tla2tools.jar",
+      d.backend === null && d.error !== undefined && d.error.includes("TLA2TOOLS_JAR"), JSON.stringify(d));
     d = detectTlcBackend(R, fakeProbe({ PATH: "/nowhere", JAVA_HOME: "/jdk" }, { "/jdk/bin/java": true, [cacheJar]: false }));
     expect("④ PATH 没有 java 时查 $JAVA_HOME/bin/java", d.backend?.kind === "jvm" && d.backend.java === "/jdk/bin/java", JSON.stringify(d));
     d = detectTlcBackend(R, fakeProbe({ PATH: "/usr/bin", TLA2TOOLS_JAR: "/jars/tla2tools.jar" }, { "/jars/tla2tools.jar": false, [cacheJar]: false }));
@@ -630,6 +644,37 @@ async function main(): Promise<void> {
     setFake({ vec: "garbage", vecCode: 1 });
     const sc2 = await runFormalSync({ root: syncRoot, probe: fakeProbeLake, log: () => {} });
     expect("sync：导出命令失败时不写文件，返回 1", sc2 === 1 && readFileSync(join(syncRoot, "formal/vectors/f1_predicates.json"), "utf8") === '{"v":3}\n');
+
+    // sync --mode all|lean|tla 分流
+    {
+      const modeRoot = leanRoot("sync_mode_root");
+      put(modeRoot, "formal/tla/mutations.json", JSON.stringify({
+        schemaVersion: 1,
+        models: [{ spec: "Rc.tla", cfg: "Rc.cfg", mutations: [{ id: "M1", find: "a", replace: "b", expectInvariant: "I" }] }],
+        vectorExports: [{ vector: "gc_sync_test.json", argv: ["node", "-e", "process.stdout.write('[9]\\n')"] }],
+      }, null, 2) + "\n");
+      const badTlaRoot = leanRoot("sync_mode_bad_tla");
+      put(badTlaRoot, "formal/tla/mutations.json", JSON.stringify({
+        schemaVersion: 1,
+        models: [{ spec: "Rc.tla", cfg: "Rc.cfg", mutations: [{ id: "M1", find: "a", replace: "b", expectInvariant: "I" }] }],
+        vectorExports: [{ vector: "gc_fail.json", argv: ["node", "-e", "process.exit(1)"] }],
+      }, null, 2) + "\n");
+      setFake({ vec: '{"v":4}\n' });
+      const envWithFakeLake: Record<string, string | undefined> = { PATH: fakeBin + ":/usr/bin:/bin", HOME: fakeHome, FAKE_LAKE: fakeDir };
+      c = cli(["sync", "--mode", "lean", "--root", badTlaRoot], envWithFakeLake);
+      expect("CLI sync --mode lean：只导 Lean 向量，跳过 TLA vectorExports（即使 TLA 导出会失败仍返回 0）",
+        c.code === 0 && readFileSync(join(badTlaRoot, "formal/vectors/f1_predicates.json"), "utf8") === '{"v":4}\n' && !existsSync(join(badTlaRoot, "formal/vectors/gc_fail.json")), c.out);
+      c = cli(["sync", "--mode", "tla", "--root", modeRoot], bareEnv);
+      expect("CLI sync --mode tla：无 lake 时跳过 Lean，仅导出 TLA 向量并返回 0",
+        c.code === 0 && readFileSync(join(modeRoot, "formal/vectors/gc_sync_test.json"), "utf8") === "[9]\n" && readFileSync(join(modeRoot, "formal/vectors/f1_predicates.json"), "utf8") === VEC, c.out);
+      c = cli(["sync", "--mode", "all", "--root", modeRoot], envWithFakeLake);
+      expect("CLI sync --mode all：同时导出 Lean 与 TLA 向量并返回 0",
+        c.code === 0 && readFileSync(join(modeRoot, "formal/vectors/f1_predicates.json"), "utf8") === '{"v":4}\n' && readFileSync(join(modeRoot, "formal/vectors/gc_sync_test.json"), "utf8") === "[9]\n", c.out);
+      c = cli(["sync", "--mode", "static", "--root", modeRoot], bareEnv);
+      expect("CLI sync --mode static：不支持，退出码 1", c.code === 1, c.out);
+      c = cli(["sync", "--mode", "bogus", "--root", modeRoot], bareEnv);
+      expect("CLI sync --mode bogus：未知模式，退出码 1", c.code === 1, c.out);
+    }
 
     // 返工 1（验收 3.1 / V8）：真实 Lean 端到端——`<命令> in theorem` 同行写法漏登、元编程注入自定义公理，X4 必须失败
     if (realLake !== null && formalBuilt) {

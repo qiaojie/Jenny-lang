@@ -1,0 +1,4 @@
+// 留出探针 P2（配对 .jni/.jn）：蓝图签名与实现签名都写 `borrow dyn P`，期望 E0203（不漏报）
+module case
+
+pub fn f(x: borrow dyn P) -> void { }

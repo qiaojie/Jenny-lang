@@ -1,0 +1,6 @@
+```jenny_decl
+module case
+
+pub trait P { fn id(self) -> i64 }
+pub fn f(x: borrow dyn P) -> void
+```

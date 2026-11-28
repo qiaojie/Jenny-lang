@@ -1,0 +1,3 @@
+// 留出探针 L01（本地·字段位置）：struct 字段 `handle dyn P`，期望 E0203（D126 ①）
+trait P { fn id(self) -> i64 }
+struct H { h: handle dyn P }

@@ -1,0 +1,4 @@
+// 留出探针 L07（本地·G-45 第 3 条新措辞）：`arena []ViewS`、`arena(mut) []ViewS`（元素非 ArenaStorable），期望 E0327
+struct ViewS { s: str }
+fn f(x: arena []ViewS) -> void { }
+fn g(y: arena(mut) []ViewS) -> void { }

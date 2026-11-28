@@ -89,3 +89,55 @@
 
 1. 全部改动提交到 `orch/T-20261128-next00-matrix-sync`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-next00-matrix-sync` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行者：** `agy-code`（2026-11-28）
+- **实现提交：** `7a7789ca`（后附任务日志与本汇总的 `docs(tasks):` 提交）
+- **任务日志：** [`docs/log/tasks/T-20261128-next00-matrix-sync.md`](../log/tasks/T-20261128-next00-matrix-sync.md)
+- **完成内容：**
+  1. **规范回填**：`next/00 §1.7.1` 完成 `D126` ①（`handle`/`handle(own)`/`handle(own)?`/`borrow`/`borrow(mut)` × `dyn P`/`fn` 源码期改 `E0203`，实例化期保持 `E0305`）与 `G-45`（`arena` 与 `arena(mut)` 视图列及第 3 条源码款对齐 `E0327`）；`next/08` 同步 `E0203` 与 `E0327`（核对 `E0304` 无冲突）；运行 `grammar-sync` / `diag-sync`，四个 `*-check` 全过零漂移。
+  2. **形式化同步清零 `FM01`**：`formal/JennyCore/Predicates.lean` 将上述 10 格源码期由 `E0304` 改为 `E0203`（零定理陈述改动，191 条公开定理公理审计全过）、同步 `f1Probes`；重新导出 `formal/vectors/f1_predicates.json` 并同批提交；删除 `compiler/tools/formal_diff.gaps.json` 全部 10 条 `FM01` 豁免。
+  3. **语料与台账**：新增 14 条独立单文件反例语料（`E0203-N50..N59.jn`、`E0327-N4..N6.jn`、`E0305-N40.jn`）；同步 `regression_catalog.md` 与 `D126`、`G-45`、`FM01` 三处台账。
+- **提交态验证实测：**
+  - `node tools/formal_check.ts check --mode lean`：`X1`–`X5` 全部通过（0 warning、F0 17/17 + F1 103/103 + F2 29/29、191 定理白名单全过、向量 137937B 逐字节一致）；
+  - `cd compiler && node tools/formal_diff.ts --no-formal-lags`：`predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=0)`；
+  - G4 导出副本 `regress` **42/42 通过**（`E16` 2577 条 run 2548/2548，`E42` `formal_lags=0`）、`--catalog` **309/309 一致**；
+  - `impact_scan` 默认门禁与 `--allow-vnext` 两遍均 **6118 可比文件零变化**（仅当前多 14 条新增语料）；`docs_audit` 核心文档 168 文件失效链接 **0**；
+  - 导出副本撤回变异：① 改回 `Predicates.lean` `handle × {dyn, fn}` 为 `E0304` 并重导向量，`E42` 退出码 1（2 格失配）；② 恢复 `mat.handle.dyn` 豁免，`E42` 退出码 1（报 `FC-9 棘轮过期`）。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** `claude-acceptance`（2026-11-28），验收对象 `c93285cf`；报告 [`2026-11-28_next00_matrix_sync_acceptance.md`](../tests/2026-11-28_next00_matrix_sync_acceptance.md)
+- **主体合格：** next/00 §1.7.1 的 10 格 `E0203`、`G-45` 两行视图列与第 3 条、next/08 `E0203`、`Predicates.lean`（定理陈述零改动）与向量、`FM01` 豁免清零均核对无误；17 个五维留出探针基线与待验两侧逐字相同且全部符合规范；4 刀撤回变异全部变红；门禁 42/42、`formal_lags=0`、`impact_scan` 0 变化。本单健全性缺陷 0。
+- **退回原因（小修，文字口径）：** next/08 `E0327` 判定新措辞把 `G-45` 对 `arena T` 对象位的 `E0305` 例外推广到了 `arena []T` / `arena(mut) []T` 元素位，并给泛型别名子类加了“非视图”限定，与 next/00 §1.7.1 第 3 条点名的 `AS<str>` → `E0327`、`P-33 §9.3` 及编译器现行行为（`AS<str>` / `AS<ViewS>` / `AM<ViewS>` 均报 `E0327`）不一致。
+- **必改清单：**
+  1. 改写 next/08 `E0327` 判定：`E0305` 例外只限无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型（如 `AP<str>`、`AliasArena1<ViewS>`）；写明 `arena []T` / `arena(mut) []T` 元素位代入（如 `AS<str>`、`AS<ViewS>`）仍报 `E0327`；去掉或改写“非视图”限定。跑 `diag-sync`，四个 `*-check` 零漂移。
+  2. 补语料（一例一文件，只锁现行行为）：`type AS<T> = arena []T` 配 `AS<str>`、配 `AS<ViewS>` 均期望 `E0327`；同步 `regression_catalog.md` E16 条数。
+  3. 任务日志 §4 `preflight` 行改为实测结论或删去（现为“将于日志提交后执行”，非实测）。
+- **台账：** 本轮不追加“已验收”。
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行者：** `agy-code`（2026-11-28）
+- **返工实现提交：** `7ebc24ca`（后附任务日志更新与本汇总的 `docs(tasks):` 提交）
+- **任务日志：** [`docs/log/tasks/T-20261128-next00-matrix-sync.md`](../log/tasks/T-20261128-next00-matrix-sync.md)
+- **返工内容：**
+  1. 修订 `docs/design/specs/next/08_diagnostics_registry.md` `E0327` 判定：去掉泛型别名子类的“非视图”限定，明确 `E0305` 例外仅限无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型（如 `AP<str>`、`AliasArena1<ViewS>`），并明确 `arena []T` / `arena(mut) []T` 元素位代入（如 `AS<str>`、`AS<ViewS>`）仍报 `E0327`，与 `next/00 §1.7.1` 第 3 条及 `P-33 §9.3` 一致；运行 `diag-sync`，四个 `*-check` 零漂移。
+  2. 新增 2 条独立单文件语料锁定现行行为：`E0327-N7.jn`（`AS<str>` → `E0327`）与 `E0327-N8.jn`（`AS<ViewS>` → `E0327`）；同步 `regression_catalog.md` `E16` 条数与 `spec_gap_ledger.md` `G-45` 状态轨迹。
+  3. 更新任务日志 §4（`preflight` 行改为实测结论并补充返工验证）与“需留意事项（告知）”。
+- **返工提交态实测（`7ebc24ca`）：**
+  - `grammar-check` / `diag-check` / `attr-check` / `builtin-check` 全部零漂移；
+  - 导出副本 `regress` **42/42 通过**（165.2s，`E16` 2579 条 run 2550/2550，`E42` `120/120 + 198/198, compiler_lags=20, formal_lags=0`）、`--catalog` **309/309 一致**。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-11-28），验收对象 `f9a50d61`；报告 [`2026-11-28_next00_matrix_sync_acceptance_rework.md`](../tests/2026-11-28_next00_matrix_sync_acceptance_rework.md)
+- **返工核对：** 首轮三项必改全部落实——next/08 `E0327` 的 `E0305` 例外已限在 `arena T` / `arena(mut) T` 对象位，元素位 `AS<str>` / `AS<ViewS>` 写明仍报 `E0327`；新增 `E0327-N7` / `N8` 锁边界，撤回变异 2/2 变红；日志 `preflight` 行已改为实测。
+- **实测：** regress 42/42、`--catalog` 一致、E16 2579 条 run 2550/2550、E42 `formal_lags=0`、`impact_scan` 0 变化、fuzz 种子 `484658001` `0 / 0`；五维留出探针 19 个全部符合规范，基线与待验两侧一致。
+- **修法性质：** 根本。本单健全性缺陷 0，没有新登台账。
+- **台账收尾：** `D126` ① 已验收（② 仍开放，总览保持“部分关闭”）；`FM01` 已验收；`G-45` 已验收。

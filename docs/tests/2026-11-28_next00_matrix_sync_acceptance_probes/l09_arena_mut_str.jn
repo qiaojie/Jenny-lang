@@ -1,0 +1,2 @@
+// 留出探针 L09（本地·第 3 条新措辞）：`arena(mut) str`，期望 E0323
+fn f(x: arena(mut) str) -> void { }

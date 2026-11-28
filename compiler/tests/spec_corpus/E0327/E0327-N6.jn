@@ -1,0 +1,7 @@
+// case: E0327-N6
+// spec: next/00 §1.7.1、next/04 §6.2（台账 G-45，2026-11-28 Q1=A）：含视图分量的具体元组 `arena (i64, str)` 报 E0327
+// expect: E0327
+// mode: run
+// milestone: M5
+
+fn bad(x: arena (i64, str)) -> void { }

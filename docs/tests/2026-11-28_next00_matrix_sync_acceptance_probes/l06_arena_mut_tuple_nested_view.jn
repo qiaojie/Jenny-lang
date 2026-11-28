@@ -1,0 +1,5 @@
+// 留出探针 L06（本地·G-45）：`arena(mut) (i64, str)`、`arena Outer`（Outer 内嵌含 str 的结构体），期望 E0327
+struct Inner { s: str }
+struct Outer { i: Inner, n: i64 }
+fn f(x: arena(mut) (i64, str)) -> void { }
+fn g(y: arena Outer) -> void { }

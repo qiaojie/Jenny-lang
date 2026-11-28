@@ -1,0 +1,4 @@
+// 留出探针 L12（同列其他行不受牵连）：`arena dyn P`、`arena(mut) fn(i64) -> void` 仍为 E0304
+trait P { fn id(self) -> i64 }
+fn f(x: arena dyn P) -> void { }
+fn g(y: arena(mut) fn(i64) -> void) -> void { }

@@ -1,9 +1,10 @@
 // case: E0305-N40
-// spec: next/00 §1.7.1（S2.4-1 Q5 维 ⑤）：泛型别名 `type Opt<T> = T?` 代入 `gc(weak) S` 报 E0305
+// spec: next/00 §1.7.1、P-33 §9.3（台账 G-45，2026-11-28 Q1=A）：无约束泛型别名 `AliasArena1<ViewS>` 代入含视图字段结构体报 E0305
 // expect: E0305
 // mode: run
 // milestone: M5
 
-struct S { x: i64 }
-type Opt<T> = T?
-fn bad(x: Opt<gc(weak) S>) {}
+struct ViewS { s: str }
+type AliasArena1<T> = arena T
+
+fn bad(x: AliasArena1<ViewS>) -> void { }

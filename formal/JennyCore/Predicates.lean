@@ -942,6 +942,11 @@ def innerKind : STy → InnerKind
 def allowsDynFn (ctor : String) : Bool :=
   ctor == "heap" || ctor == "gc"
 
+/-- `D126` ①（2026-11-17）：`handle` / `handle(own)` / `handle(own)?` / `borrow` / `borrow(mut)`
+    外层下 `dyn P` 与 `fn` 在源码阶段按视图列同报 `E0203`，泛型实例化阶段保持 `E0305`。 -/
+def dynFnAsViewCtor (ctor : String) : Bool :=
+  ctor == "handle" || ctor == "handleOwn" || ctor == "borrow" || ctor == "borrowMut"
+
 /-- next/02 §5.1：`atomic` 仅标量；`mutex` 要 `Send`；`readonly` / `rwlock` 要 `Send ∧ Sync`。 -/
 def sharedPayloadOk (m : SharedMode) (t : STy) : Bool :=
   match m with
@@ -970,10 +975,13 @@ def cell (phase : CheckPhase) (ctor : String) (inner : STy)
         | _ => some (arenaViewDiag phase)
       else some (viewDiag phase)
   | .dyn =>
-      if allowsDynFn ctor then none else some nest
+      if allowsDynFn ctor then none
+      else if dynFnAsViewCtor ctor then some (viewDiag phase)
+      else some nest
   | .fn =>
       if allowsDynFn ctor then none
       else if ctor == "raw" then some .stage4Raw
+      else if dynFnAsViewCtor ctor then some (viewDiag phase)
       else some nest
   | .ref => some nest
   | .nullable =>
@@ -1370,28 +1378,30 @@ inductive ForbiddenAt (phase : CheckPhase) : STy → PDiag → Prop where
   | view_in_handleOwnOpt {u : STy} : ViewPayload u → ForbiddenAt phase (.handleOwnOpt u) (viewDiag phase)
   | view_in_borrow {u : STy} : ViewPayload u → ForbiddenAt phase (.borrow u) (viewDiag phase)
   | view_in_borrowMut {u : STy} : ViewPayload u → ForbiddenAt phase (.borrowMut u) (viewDiag phase)
-  -- [8] next/00 §1.7.1 第 4 列（K2）、P20-R2：`dyn` 仅允许在 `heap`/`gc` 之下，其余报 E0304/E0305
+  -- [8] next/00 §1.7.1 第 4 列（K2）、P20-R2、D126 ①（2026-11-17）：`dyn` 仅允许在 `heap`/`gc` 之下；
+  --     `handle`/`handle(own)`/`handle(own)?`/`borrow`/`borrow(mut)` 源码报 E0203 / 代入报 E0305，其余报 E0304/E0305
   | dyn_in_gcWeak : ForbiddenAt phase (.gcWeak .dyn) (nestDiag phase)
   | dyn_in_raw : ForbiddenAt phase (.raw .dyn) (nestDiag phase)
   | dyn_in_arena : ForbiddenAt phase (.arena .dyn) (nestDiag phase)
   | dyn_in_arenaMut : ForbiddenAt phase (.arenaMut .dyn) (nestDiag phase)
-  | dyn_in_handle : ForbiddenAt phase (.handle .dyn) (nestDiag phase)
-  | dyn_in_handleOwn : ForbiddenAt phase (.handleOwn .dyn) (nestDiag phase)
-  | dyn_in_handleOwnOpt : ForbiddenAt phase (.handleOwnOpt .dyn) (nestDiag phase)
-  | dyn_in_borrow : ForbiddenAt phase (.borrow .dyn) (nestDiag phase)
-  | dyn_in_borrowMut : ForbiddenAt phase (.borrowMut .dyn) (nestDiag phase)
+  | dyn_in_handle : ForbiddenAt phase (.handle .dyn) (viewDiag phase)
+  | dyn_in_handleOwn : ForbiddenAt phase (.handleOwn .dyn) (viewDiag phase)
+  | dyn_in_handleOwnOpt : ForbiddenAt phase (.handleOwnOpt .dyn) (viewDiag phase)
+  | dyn_in_borrow : ForbiddenAt phase (.borrow .dyn) (viewDiag phase)
+  | dyn_in_borrowMut : ForbiddenAt phase (.borrowMut .dyn) (viewDiag phase)
   | dyn_in_shared {m : SharedMode} : m ≠ .atomic → ForbiddenAt phase (.shared m .dyn) (nestDiag phase)
   | dyn_in_sharedWeak {m : SharedMode} : m ≠ .atomic → ForbiddenAt phase (.sharedWeak m .dyn) (nestDiag phase)
-  -- [9] next/00 §1.7.1 第 5 列、P20-R2：`fn` 仅允许在 `heap`/`gc` 之下；`raw fn` 为阶段 4（stage4Raw），其余报 E0304/E0305
+  -- [9] next/00 §1.7.1 第 5 列、P20-R2、D126 ①（2026-11-17）：`fn` 仅允许在 `heap`/`gc` 之下；
+  --     `raw fn` 为阶段 4（stage4Raw），`handle`/`handle(own)`/`handle(own)?`/`borrow`/`borrow(mut)` 源码报 E0203 / 代入报 E0305，其余报 E0304/E0305
   | fn_in_raw : ForbiddenAt phase (.raw .fnTy) .stage4Raw
   | fn_in_gcWeak : ForbiddenAt phase (.gcWeak .fnTy) (nestDiag phase)
   | fn_in_arena : ForbiddenAt phase (.arena .fnTy) (nestDiag phase)
   | fn_in_arenaMut : ForbiddenAt phase (.arenaMut .fnTy) (nestDiag phase)
-  | fn_in_handle : ForbiddenAt phase (.handle .fnTy) (nestDiag phase)
-  | fn_in_handleOwn : ForbiddenAt phase (.handleOwn .fnTy) (nestDiag phase)
-  | fn_in_handleOwnOpt : ForbiddenAt phase (.handleOwnOpt .fnTy) (nestDiag phase)
-  | fn_in_borrow : ForbiddenAt phase (.borrow .fnTy) (nestDiag phase)
-  | fn_in_borrowMut : ForbiddenAt phase (.borrowMut .fnTy) (nestDiag phase)
+  | fn_in_handle : ForbiddenAt phase (.handle .fnTy) (viewDiag phase)
+  | fn_in_handleOwn : ForbiddenAt phase (.handleOwn .fnTy) (viewDiag phase)
+  | fn_in_handleOwnOpt : ForbiddenAt phase (.handleOwnOpt .fnTy) (viewDiag phase)
+  | fn_in_borrow : ForbiddenAt phase (.borrow .fnTy) (viewDiag phase)
+  | fn_in_borrowMut : ForbiddenAt phase (.borrowMut .fnTy) (viewDiag phase)
   | fn_in_shared {m : SharedMode} : m ≠ .atomic → ForbiddenAt phase (.shared m .fnTy) (nestDiag phase)
   | fn_in_sharedWeak {m : SharedMode} : m ≠ .atomic → ForbiddenAt phase (.sharedWeak m .fnTy) (nestDiag phase)
   -- [10] next/00 §1.7.1 第 1 条第 6 列、P20-R2：引用构造器不得直接嵌套另一引用构造器（E0304/E0305）
@@ -1660,10 +1670,10 @@ theorem checkNF_complete_no_forbidden (phase : CheckPhase) (t : STy)
         | _ => simp [checkNF, cell, hik]
     | dyn_in_shared hm | dyn_in_sharedWeak hm =>
         have hmb := mode_ne_atomic_beq hm
-        simp [checkNF, hmb, cell, innerKind, allowsDynFn]
+        simp [checkNF, hmb, cell, innerKind, allowsDynFn, dynFnAsViewCtor]
     | fn_in_shared hm | fn_in_sharedWeak hm =>
         have hmb := mode_ne_atomic_beq hm
-        simp [checkNF, hmb, cell, innerKind, allowsDynFn]
+        simp [checkNF, hmb, cell, innerKind, allowsDynFn, dynFnAsViewCtor]
     | ref_in_heap hr | ref_in_heapOpt hr | ref_in_gc hr | ref_in_gcOpt hr
     | ref_in_gcWeak hr | ref_in_raw hr | ref_in_arena hr | ref_in_arenaMut hr
     | ref_in_handle hr | ref_in_handleOwn hr
@@ -1792,10 +1802,10 @@ theorem checkNF_diag_exact (phase : CheckPhase) (t : STy) (d : PDiag)
       | _ => simp [checkNF, cell, hik]
   | dyn_in_shared hm | dyn_in_sharedWeak hm =>
       have hmb := mode_ne_atomic_beq hm
-      simp [checkNF, hmb, cell, innerKind, allowsDynFn]
+      simp [checkNF, hmb, cell, innerKind, allowsDynFn, dynFnAsViewCtor]
   | fn_in_shared hm | fn_in_sharedWeak hm =>
       have hmb := mode_ne_atomic_beq hm
-      simp [checkNF, hmb, cell, innerKind, allowsDynFn]
+      simp [checkNF, hmb, cell, innerKind, allowsDynFn, dynFnAsViewCtor]
   | ref_in_heap hr | ref_in_heapOpt hr | ref_in_gc hr | ref_in_gcOpt hr
   | ref_in_gcWeak hr | ref_in_raw hr | ref_in_arena hr | ref_in_arenaMut hr
   | ref_in_handle hr | ref_in_handleOwn hr
@@ -1939,8 +1949,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       · simp only [cell] at hroot
         cases hik : innerKind u with
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_gcWeak ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_gcWeak⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_gcWeak⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_gcWeak⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_gcWeak⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_gcWeak ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -1956,7 +1966,7 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       · simp only [cell] at hroot
         cases hik : innerKind u with
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_raw ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_raw⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_raw⟩
         | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_raw⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_raw ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
@@ -1988,8 +1998,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
             | _ =>
                 simp at hroot; subst hroot
                 exact ⟨_, .refl _, .view_in_arena hvp (fun _ h => by cases h)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_arena⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arena⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_arena⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arena⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arena ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -2029,8 +2039,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
             | _ =>
                 simp at hroot; subst hroot
                 exact ⟨_, .refl _, .view_in_arenaMut hvp (fun _ h => by cases h) (by intro h; cases h)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_arenaMut⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arenaMut⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_arenaMut⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_arenaMut⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_arenaMut ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -2057,8 +2067,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       · simp only [cell] at hroot
         cases hik : innerKind u with
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_handle ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_handle⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handle⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_handle⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handle⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_handle ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -2074,8 +2084,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       · simp only [cell] at hroot
         cases hik : innerKind u with
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_handleOwn ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_handleOwn⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handleOwn⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_handleOwn⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handleOwn⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_handleOwn ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -2091,8 +2101,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       · simp only [cell] at hroot
         cases hik : innerKind u with
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_handleOwnOpt ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_handleOwnOpt⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handleOwnOpt⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_handleOwnOpt⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_handleOwnOpt⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_handleOwnOpt ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -2108,8 +2118,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       · simp only [cell] at hroot
         cases hik : innerKind u with
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_borrow ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_borrow⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_borrow⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_borrow⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_borrow⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_borrow ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -2125,8 +2135,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
       · simp only [cell] at hroot
         cases hik : innerKind u with
         | view => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .view_in_borrowMut ((innerKind_eq_view_iff u).mp hik)⟩
-        | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_borrowMut⟩
-        | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_borrowMut⟩
+        | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_borrowMut⟩
+        | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_borrowMut⟩
         | ref => rw [hik] at hroot; cases hroot; exact ⟨_, .refl _, .ref_in_borrowMut ((innerKind_eq_ref_iff u).mp hik)⟩
         | nullable =>
             rw [hik] at hroot
@@ -2153,8 +2163,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
           simp only [hmb, Bool.false_and, cell] at hroot
           cases hik : innerKind u with
           | view => rw [hik] at hroot; simp at hroot; subst hroot; exact ⟨_, .refl _, .view_in_shared hm ((innerKind_eq_view_iff u).mp hik)⟩
-          | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_shared hm⟩
-          | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_shared hm⟩
+          | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_shared hm⟩
+          | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_shared hm⟩
           | ref => rw [hik] at hroot; simp at hroot; subst hroot; exact ⟨_, .refl _, .ref_in_shared hm ((innerKind_eq_ref_iff u).mp hik)⟩
           | nullable => rw [hik] at hroot; simp at hroot
           | container =>
@@ -2188,8 +2198,8 @@ theorem checkNF_some_has_forbidden (phase : CheckPhase) (t : STy) (d : PDiag)
           simp only [hmb, Bool.false_and, cell] at hroot
           cases hik : innerKind u with
           | view => rw [hik] at hroot; simp at hroot; subst hroot; exact ⟨_, .refl _, .view_in_sharedWeak hm ((innerKind_eq_view_iff u).mp hik)⟩
-          | dyn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_sharedWeak hm⟩
-          | fn => rw [hik] at hroot; simp [allowsDynFn] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_sharedWeak hm⟩
+          | dyn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_dyn_iff u).mp hik; exact ⟨_, .refl _, .dyn_in_sharedWeak hm⟩
+          | fn => rw [hik] at hroot; simp [allowsDynFn, dynFnAsViewCtor] at hroot; subst hroot; cases (innerKind_eq_fn_iff u).mp hik; exact ⟨_, .refl _, .fn_in_sharedWeak hm⟩
           | ref => rw [hik] at hroot; simp at hroot; subst hroot; exact ⟨_, .refl _, .ref_in_sharedWeak hm ((innerKind_eq_ref_iff u).mp hik)⟩
           | nullable => rw [hik] at hroot; simp at hroot
           | container =>
@@ -2751,10 +2761,10 @@ def f1Probes : List (String × Bool) := [
     checkNF .source (.handleOwn (.vec (.scalar .i64))) == none),
   ("P20-R2 handle(own) str = E0203",
     checkNF .source (.handleOwn .str) == some .E0203),
-  ("P20-R2 handle(own) dyn = E0304",
-    checkNF .source (.handleOwn .dyn) == some .E0304),
-  ("P20-R2 handle(own) fn = E0304",
-    checkNF .source (.handleOwn .fnTy) == some .E0304),
+  ("D126-1 handle(own) dyn = E0203",
+    checkNF .source (.handleOwn .dyn) == some .E0203),
+  ("D126-1 handle(own) fn = E0203",
+    checkNF .source (.handleOwn .fnTy) == some .E0203),
   ("P20-R2 handle(own) heap = E0304",
     checkNF .source (.handleOwn (.heap (.scalar .i64))) == some .E0304),
   ("P20-R6 handle(own)? ok",

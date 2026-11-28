@@ -82,13 +82,13 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 
 ```bash
 node tools/formal_check.ts [check] [--mode all|lean|tla|static] [--json <out>] [--root <dir>] [--tlc-timeout <sec>]
-node tools/formal_check.ts sync [--root <dir>]
+node tools/formal_check.ts sync [--mode all|lean|tla] [--root <dir>]
 ```
 
 | 参数 | 说明 |
 | :--- | :--- |
-| `check` / `sync` | 子命令，默认 `check`；`sync` 重新导出全部派生向量（Lean 向量与 `formal/tla/mutations.json` 的 `vectorExports`），导出命令退出码为 `0` 才写文件，缺工具时退出码 `1` |
-| `--mode` | `static` = `X1`；`lean` = `X1`–`X5`；`tla` = `X6`；`all`（默认）= `X1`–`X6` |
+| `check` / `sync` | 子命令，默认 `check`；`sync` 按 `--mode`（默认 `all`，可选 `lean` / `tla`）重新导出派生向量（Lean 向量与/或 `formal/tla/mutations.json` 的 `vectorExports`），导出命令退出码为 `0` 才写文件，缺工具时退出码 `1` |
+| `--mode` | `check` 支持 `static`（`X1`）/ `lean`（`X1`–`X5`）/ `tla`（`X6`）/ `all`（默认，`X1`–`X6`）；`sync` 支持 `all`（默认）/ `lean` / `tla` |
 | `--json <out>` | 写出报告（`schemaVersion: 1`、`mode`、`exitCode`、`ok`、`envMissing`、`backends`、按模式顺序排列的 `checks`、`durationMs`） |
 | `--root <dir>` | 仓库根，默认为脚本所在仓库根（没有 `.git` 的导出副本里也能用） |
 | `--tlc-timeout <sec>` | 单次 TLC 运行的超时秒数 |
@@ -111,7 +111,7 @@ node tools/formal_check.ts sync [--root <dir>]
 ### 环境探测（缺工具失败关闭）
 
 - **`lake`**：先查 `PATH`，再查 `~/.elan/bin`；缺失时提示 `bash tools/setup_lean.sh` 或 `export PATH=$HOME/.elan/bin:$PATH`。
-- **TLC 双后端**，按序：① `TLC_BIN`；② `formal/.tools-cache/tlc`（Windows 为 `tlc.exe`）；③ `PATH` 里的 `tlc`；④ `java`（`PATH`，再 `$JAVA_HOME/bin/java`）加 jar（`TLA2TOOLS_JAR`，再 `formal/.tools-cache/tla2tools.jar`，可用 `bash tools/setup_tla.sh` 安装）。显式设置的 `TLC_BIN` / `TLA2TOOLS_JAR` 无效时直接报错不回退；只有 jar 没有 `java` 算缺失；两者都缺时提示同时给出两条配置路径。
+- **TLC 双后端**，按序：① `TLC_BIN`；② `formal/.tools-cache/tlc`（Windows 为 `tlc.exe`）；③ `PATH` 里的 `tlc`；④ `java`（`PATH` → `$JAVA_HOME/bin/java` → `~/.local/share/tla/jre/bin/java`）加 jar（`TLA2TOOLS_JAR` → `formal/.tools-cache/tla2tools.jar` → `~/.local/share/tla/tla2tools.jar`，可用 `bash tools/setup_tla.sh` 安装）。显式设置的 `TLC_BIN` / `TLA2TOOLS_JAR` 无效时直接报错不回退；只有 jar 没有 `java` 算缺失；两者都缺时提示同时给出两条配置路径。
 - JVM 后端调用 `java -Xmx<JENNY_TLC_XMX，默认 1g> -XX:+UseParallelGC -cp <jar> tlc2.TLC -workers 1 -metadir <tmp> -config <cfg> <spec>`，原生后端参数相同、无 JVM 前缀。
 
 ### `formal/tla/mutations.json`（v1 格式）

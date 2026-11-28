@@ -1,0 +1,6 @@
+// 复核轮留出探针 M4（模块限定·跨模块泛型别名）：`ext.AP<ext.ViewS>` 期望 E0305；`ext.AS<ext.ViewS>`、`ext.AS<str>` 期望 E0327
+module case
+import ext
+fn a(x: ext.AP<ext.ViewS>) -> void { }
+fn b(x: ext.AS<ext.ViewS>) -> void { }
+fn c(x: ext.AS<str>) -> void { }
