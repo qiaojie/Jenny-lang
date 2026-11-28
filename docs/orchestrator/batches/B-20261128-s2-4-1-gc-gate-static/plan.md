@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,8 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261128-s2-4-1-gc-gate-static | 完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并：S2.4-1 需落地 TreeOnly | 低 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
 | P02 | T-20261128-s2-4-1-gc-gate-static | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“需要停下来问”写着“impact_scan 门禁一遍出现任何变化”就停单，而本单 | 低 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
-| P03 | T-20261128-s2-4-1-gc-gate-static | 【Q5 实例化点报码】删掉设计卡 §1.2 拟新增的 POST_INST_TYPE_RULES 两行：gc_weak_nullable_redundant（E0 | 中 | 待处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
+| P03 | T-20261128-s2-4-1-gc-gate-static | 【Q5 实例化点报码】删掉设计卡 §1.2 拟新增的 POST_INST_TYPE_RULES 两行：gc_weak_nullable_redundant（E0 | 中 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
+| P04 | T-20261128-s2-4-1-gc-gate-static | 已完成 S2.4-1 全部代码、真值源同步（G-43/G-44/E0353）、verify/gc/ 独立模块、§2.7 ：S2.4-1（T-20261128-s | 中 | 待处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -34,6 +35,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261128-s2-4-1-gc-gate-static | 规范裁定：完成 S2.4-1 第 0 步全链路触点清点、结构设计卡、五维矩阵、失败关闭清单、G-44/G-43 方案与影响面预测并 | 已拍板 | 选 A：gc 与现行 handle 严格对齐 | [decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q1.md) |
+| Q02 | T-20261128-s2-4-1-gc-gate-static | 预测外影响：已完成 S2.4-1 全部代码、真值源同步（G-43/G-44/E0353）、verify/gc/ 独立模块、§2.7  | 待拍板 | — | [decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -104,6 +106,12 @@
 - **做了什么**：这一步复核的是实施方按上轮退回意见重写的开工设计，代码一行没动。上轮指出的 8 处问题都已改好：弱引用可空在泛型展开时改报规范要求的 E0305，并直接复用已有检查；错误码全名改成和登记表一致；您拍板的 G-43 规范删改也写进了计划；测试维度、方法分派规则、运行期拦截清单都已补全。现在没有待您拍板的事项，我补了 3 条测试方面的小提醒，就可以开始编码了。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 54s · 测试耗时 0s · Token 1.05M（in 10 / out 5.6k / think 1.7k / cache 981.6k） · $0.84 · 6 轮
 - **相关产出**：提交 `efc7dc61` · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
+
+#### 步骤 7：编码与自检（待用户裁定）（2026-11-28 17:06:09 +09:00）
+
+- **做了什么**：S2.4-1 全部实现与验证（regress 42/42、--catalog 309/309、9/9 撤回变异、fuzz 3000 次 0 缺陷、preflight 1～5/7/8 全过）均已完成，但在 preflight 第 6 项 impact_scan 预测比对处遇到 2 处分桶错位（退出码 2）：S2.4-0 的 2 个解析探针 `01_gc_weak_dom_node.jn` 与 `03_a16_dom_node.jn` 第 12 行 `parent.children.push(child)` 遗漏 `own`/`.clone()`，按 `core/02 §2.1` 正确报 `E0211`（由 12/10 错降为 1 错），而第 0 步预测把它们放在了 `expected_new_accept` 而非 `expected_other_change`。全仓新增拒绝为 0。推荐选 A 授权将这 2 条移入 `expected_other_change` 后即可续跑 preflight 并转交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h6m · 测试耗时 0s · Token 1.75M（in 1.46M / out 293.2k / think 79.0k / cache 39.28M） · 4 轮
+- **相关产出**：[docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,9 +119,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 31m15s（Agent 31m15s + 测试 0s）
-- **累计 Token 与费用**：agy 974.6k · claude 5.17M ($3.49)
+- **结论**：当前等待你拍板（预测外影响：已完成 S2.4-1 全部代码、真值源同步（G-43/G-44/E0353）、verify/gc/ 独立模块、§2.7 ）。
+- **总耗时拆解**：总 1h37m（Agent 1h37m + 测试 0s）
+- **累计 Token 与费用**：agy 2.73M · claude 5.17M ($3.49)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：
