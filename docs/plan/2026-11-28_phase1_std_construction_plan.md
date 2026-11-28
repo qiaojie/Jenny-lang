@@ -1,8 +1,8 @@
 # 第一阶段标准库（`library/std`）打造与 AI 语料/摩擦积累计划
 
-> **状态**：📋 规划草案（待用户审阅确认）
-> **起草日期**：2026-11-28
-> **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)
+> **状态**：📋 规划草案 v2（按用户初审意见修订，待进一步评审）
+> **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订（编码线改为 `packed_loop` 一次性打包投喂，并明确 `std` 初成后向其他库小模型自主设计的第二阶段衔接）
+> **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)
 > **上位总纲**：[`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md) §3.1
 > **工具支撑**：[`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)
 > **遵循纪律**：[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)、[`project_discipline.md`](../rules/project_discipline.md) 第 2 条、[`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §3.2
@@ -120,29 +120,30 @@ Wave 1A 规划为 **6 个递进批次（共 20 个模块任务单元）**，难�
 
 ## 6. 三线标准作业程序（SOP）与摩擦回哺闭环
 
-### 6.1 单个 `std` 模块的四步生产流
+### 6.1 单个 `std` 模块的四步生产流（基于 `packed_loop` 一次性打包上下文）
 
 ```mermaid
 sequenceDiagram
-    participant D as 设计线 (强模型)
-    participant O as 编排器主控 (沙箱与门禁)
-    participant C as 编码线 (廉价快模型 · 盲盒)
-    participant A as 验收线 (强模型 · 对抗)
+    participant D as 设计线 (前沿大模型)
+    participant O as 编排器主控 (打包器 & 确定性门禁)
+    participant C as 编码线 (廉价小模型 · 零文件/零工具)
+    participant A as 验收线 (前沿大模型 · 对抗守门)
 
-    D->>O: 1. 遵循 CHECKLIST 写 <mod>.jni (含契约 + 基础 jenny_test)
+    D->>O: 1. 遵循 CHECKLIST 写 <mod>.jni (含契约 + 隐藏 jenny_test)
     O->>O: 静态校验 .jni 语法与禁写 .jn 规则；按需请用户确认 API
-    O->>C: 2. 投射无 .git 盲盒沙箱 (剥离全部 jenny_test，保行号对齐)
-    loop 编码与受控自愈 (每次调用记入 attempts.jsonl)
-        C->>O: 调受监控 jenny check <mod>.jn --ai-json
-        O-->>C: 返回诊断码与 fixRecipe (完整保留 seq=1 首稿快照)
+    O->>C: 2. 一次性打包投喂 [Skill静态前缀 + 依赖.jni声明 + 保行号脱敏<mod>.jni] (~4k-7k Tokens)
+    C-->>O: 返回首稿 <mod>.jn (主控立即固化 seq=1 快照)
+    loop 主控外部代跑编译自愈 (最多 K=3 轮，逐轮记入 attempts.jsonl)
+        O->>O: 在隔离脱敏镜像上跑 jenny check <mod>.jn --ai-json
+        O->>C: 若有错/警：追加注入诊断码 + 源码位点 + fixRecipe
+        C-->>O: 返回修复后 <mod>.jn
     end
-    C->>O: 3. 交付 <mod>.jn
-    O->>O: 还原隐藏 jenny_test 跑全包 check + run --strict-handles
+    O->>O: 3. 封包提交并还原完整 <mod>.jni，跑全包 check + run --strict-handles
     alt 撞红隐藏蓝图测试
-        O->>C: 仅返回失败测试名与黑盒断言摘要 (不泄露测试源码)，触发再自愈
+        O->>C: 仅追加失败测试名与黑盒运行摘要 (绝不泄露测试源码)，触发再自愈
     else 预检全绿
-        O->>A: 4. 注入代码 + 主控实测事实 + attempts.jsonl 全部报错轨迹
-        A->>O: 写留出对抗探针(含10,000步状态序列测试) + 逐条摩擦五向归因
+        O->>A: 4. 注入代码 + 主控实测事实 + attempts.jsonl 全程自愈轨迹
+        A->>O: 写留出对抗探针(含状态序列差分测试) + 逐条摩擦五向归因
     end
 ```
 
@@ -176,3 +177,12 @@ sequenceDiagram
 4. **容器/编解码必过状态机差分测试**：Batch 1A-5 与 1A-6 的全部编解码器与容器模块，验收探针须包含 **不少于 2,000～10,000 步确定性伪随机操作序列测试**（对比简单参考模型校验长度、元素值与析构计数恒等）；
 5. **安全边界洁净**：Wave 1A 模块一律要求零 `@unsafe`；仅 `BumpArena` / 逃逸守卫模块按规范最小范围使用 `@safe`，且每处 `@safe` 须在注释写明为何满足存活不变量；
 6. **语料与摩擦完整归档**：本单 `attempts.jsonl` 非空（首稿 `seq=1` 已完整捕获），验收报告已给出摩擦归因汇总，成功导出 SFT 记录。
+
+---
+
+## 8. 向第二阶段（外围库开放小模型自主设计 + 实现）的衔接条件
+
+当本计划中的 `library/std` 核心模块初步建立、且小模型在 `packed_loop` 下的高频 `SKILL_GAP` 与 `DIAG_RECIPE_WEAK` 摩擦趋于收敛后，无缝切入 [`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md) §3 定义的**编排器第二阶段（`pkg_factory`）**：
+1. 选题扩展至标准库以外的独立生态包（如 `json`、`toml`、`cli`、`url`、`http` 等）；
+2. 将已建成的 `library/std/**/*.jni` 声明摘要作为稳定依赖底座一次性打包注入，**把 `.jni` 模块蓝图设计与 `.jn` 代码实现同步开放给廉价小模型处理**；
+3. 前沿大模型集中精力守住最终双向验收关口（审查契约完备性 + 运行留出对抗探针），观测小模型从“按图施工”升级到“用 Jenny 设计模块契约”的完整表现。
