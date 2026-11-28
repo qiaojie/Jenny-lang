@@ -1,0 +1,110 @@
+# T-20261128-d301-tree-only-type-position：`D301` 收口——句柄载荷与 `gc` 对象的 `TreeOnly` 按类型位置统一报 `E0335`，`ThreadLocal<T>` 具体类型位置补报 `E0713`
+
+- **来自 / 交给：** claude-acceptance（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261128-d301-tree-only-type-position`，一单。前置 `S2.4-1`、`S2.4-2` 均已合入 `develop`（裁定单 §6 要求排在 `S2.4-1` 之后；`S2.4-2` 同改 `verify/gc`，也已合入）。可与 `S2.5`（批次 `B-20261128-s2-5-gc-ka-kb-guards`）并行：本单改 `verify/decl_check`、规范与静态语料，`S2.5` 改 `compiler/runtime/`、`backend/js/`、`tests/runtime/`；两边都会改回测清单与台账，后合入的一方解冲突。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261128-d301-tree-only-type-position`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
+- **结构设计卡：** 不适用（在既有谓词入口上补检查点，不新增模块）。
+- **规范变更级别：** B 级（规范与编译器不一致，用户已裁定），按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步：规范措辞、编译器、语料同批切换。
+- **落地的提案：** 无（落地 [`D301` 裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)）。
+
+## 开跑前待用户确认
+
+- [ ] **`gc(weak) T` 是否同判**：裁定 A 的原文是“`handle T` / `handle(own) T` / `gc T`（及其可空形态）”，没有点名 `gc(weak) T`。起草实测 `fn f(x: gc(weak) G)`（`G` 含 `borrow S`）现在零诊断。推荐 **A**：同判 `E0335`——弱引用只能由 `gc G` 派生，而 `gc G` 本身造不出来，放行只会留下一个永远是 `null` 的类型，与裁定理由第 2 条同理。备选 **B**：不判，维持现状，只在“需留意事项”记一笔。
+
+确认后把该项勾成 `[x]`（或写明改选），结论写进“用户已定”。
+
+## 用户已定
+
+- **`D301` ① 选 A**（用户 2026-11-28，[裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md) §6）：`handle T` / `handle(own) T` / `gc T`（及其可空形态）作为类型出现在**任何位置**——字段、形参、返回、局部、类型实参、别名展开——时，`T` 满足 `TreeOnly` 即报 `E0335`；`new` 构造点照报；具体类型与泛型实例化同一口径。
+- **`D301` ② 按编译器缺口修**：`ThreadLocal<T>` 具体类型位置 `DomainBound(T)` 补报 `E0713`，不改规范（next/02 §7.2 原文已是对类型 `ThreadLocal<T>` 本身的约束）。
+- **落地范围**（裁定单 §6）：`handle` + `gc` 具体类型位置统一、`ThreadLocal` 补报、next/05 §5.3 括注与 next/08 `E0335` 改写、夹具 `E0106-N63`、`E0227-N35`～`N37` 改写，全仓影响以 `impact_scan` 实测为准。
+
+## 起草实测（`develop` @ `c784e17c`，`G` 为 `struct G { g: borrow S }`）
+
+| 写法 | 现在 | 本单之后 |
+| :-- | :-- | :-- |
+| `struct H2 { h: handle(own) G }` | 零诊断 | `E0335` |
+| `fn f(x: handle G)` | 零诊断 | `E0335` |
+| `fn f() -> handle(own)? G` | 零诊断 | `E0335` |
+| `struct C2 { c: gc? G }` | 零诊断 | `E0335` |
+| `fn f(x: gc G)` | 零诊断 | `E0335` |
+| 局部 `val x: gc? G = null` | 零诊断 | `E0335` |
+| 类型实参 `fn f(xs: Vec<gc G>)` | 零诊断 | `E0335` |
+| 别名 `type AG = gc G` 后 `fn f(x: AG)` | 零诊断 | `E0335` |
+| `fn f(x: gc(weak) G)` | 零诊断 | 按“开跑前待用户确认” |
+| `struct H<T: Boxable> { h: handle(own) T }` 配 `H<G>` | `E0335`（报在实例化点） | 不变 |
+| `struct H<T: Boxable> { h: gc T }` 配 `H<G>` | `E0335`（报在实例化点） | 不变 |
+| `new gc G { … }` | `E0335`（构造点） | 不变 |
+| `--allow-vnext` 下 `struct W { t: ThreadLocal<handle S> }` | 零诊断 | `E0713` |
+| `--allow-vnext` 下 `struct W { t: ThreadLocal<gc S> }` | 零诊断 | `E0713` |
+| `--allow-vnext` 下 `struct TL<T> { t: ThreadLocal<T> }` 配 `TL<handle S>` | `E0713` | 不变 |
+| 对照：`handle(own) S` / `gc S` / `Vec<gc S>`（`S` 无 guard） | 零诊断 | 不变 |
+
+## 要做什么
+
+### 1. 编译器
+
+1. **`E0335` 类型位置检查**：上表“本单之后”列为 `E0335` 的位置全部补报。实现走泛型实例化后复查已在用的谓词（`TreeOnly` 判定与 `decl_check/post_inst.ts` 同一来源），不另写一份 `TreeOnly` 判定；具体类型与实例化后的类型走同一个检查函数。
+2. **报告位置与去重**：一处写出的类型只报一次。别名报在别名定义处还是使用处、嵌套（`Vec<gc G>` 里的 `gc G`）报在哪一层，第 0 步按现行 `post_inst` 的报法定下并写明；同一位置不得因 `new` 构造点与类型标注重复报两次以上（例如 `val x: gc G = new gc G { … }`，第 0 步写明报几条、各在哪）。
+3. **`E0713`**：`ThreadLocal<T>` 作为类型出现在具体类型位置（字段、形参、返回、局部、别名、`static` 声明）时，`DomainBound(T)` 为真即报，与泛型实例化后同一判定。第 0 步先实测 `static` 声明位置现在是否已报。
+4. 修法性质：根本解决（规则从“只在构造点”改为类型良构谓词统一入口），不应留临时措施。
+
+### 2. 规范（只改措辞，按裁定）
+
+1. next/05 §5.3“非树宿主”清单：
+   - “句柄载荷（`new handle T` 的 `T`）”改为“句柄载荷（`handle T` / `handle(own) T` 的 `T`，含 `new handle T`）”；
+   - “`gc` 对象类型（`new gc T` 的 `T`）”改为“`gc` 对象类型（`gc T` 的 `T`，含 `new gc T`；`gc(weak) T` 按“开跑前待用户确认”的结论）”；
+   - 补一句：这两类宿主按类型位置判，字段、形参、返回、局部、类型实参、别名展开与构造点同一口径，具体类型与泛型实例化一致（`D301`，用户 2026-11-28）。
+2. next/05 §5.3“实现归属”段按现状刷新（句柄载荷与 `gc` 对象类型都已实现，含本单的类型位置）。
+3. next/08 `E0335` 行补“句柄载荷与 `gc` 对象按类型位置判（`D301`）”。
+4. 改完跑四个 `*-check`，零漂移（`diag-sync` 若需要重生成，用工具生成，不手改生成物）。
+
+### 3. 语料
+
+1. 新增 `E0335` 反例覆盖上表 `handle` 与 `gc` 两族的每类位置（字段、形参、返回、局部、类型实参、别名），`E0713` 反例覆盖 `ThreadLocal<handle S>` / `ThreadLocal<gc S>` 具体字段；对照正例（载荷不含 guard）零诊断。
+2. **改写受影响的既有夹具**：`E0106-N63`、`E0227-N35`～`N37`，以及 `impact_scan` 实测出的其他条目。改写原则：**保住原用例的静态检验目标**（如 `E0106-N63` 测的是“经只读 guard 投影后禁调 `mut self`”），换成不经 `handle` / `gc` 承载 guard 的写法继续测原规则；只有原场景已无法合法写出时，才把期望改为 `E0335`，并另补一条用例保住原目标。逐条写进任务日志。
+
+## 4. 第 0 步（`STEP0_IMPL`）要交的东西
+
+在任务日志 `docs/log/tasks/T-20261128-d301-tree-only-type-position.md` 交：
+
+1. **触点清单**：检查入口放在哪（文件、函数），怎样与 `post_inst` 复用同一谓词；`ThreadLocal` 检查入口。
+2. **报告位置口径**（§1 第 2 条）：别名、嵌套类型实参、`new` 与标注同时出现时各报几条、报在哪，附例子。
+3. **位置矩阵实测**：`handle` / `handle(own)` / `gc` / `gc?` / `gc(weak)` × 字段 / 形参 / 返回 / 局部 / 类型实参 / 别名 / `static`，以及 `ThreadLocal` 的同组位置，现状与预期逐格列出。
+4. **`impact-predict`**：全仓语料中会从零诊断变为 `E0335` / `E0713` 的条目逐条列出（含 `library/`、`benchmarks/` 是否受影响），以及每条的改写方案。
+5. **确认项分两节写**：`## 待用户裁定项`（必写，没有写“无”）与 `## 请验收线确认项`（可选）。
+
+## 必读
+
+- [`D301` 裁定单](../plan/2026-11-28_d301_tree_only_host_ruling.md)（全文）；台账 [`D301`](../ledger/compiler.md#d301)；
+- next/05 §5.3（`TreeOnly` 谓词、擦除点、非树宿主、实现归属）；core/00 A12 受限宿主表；next/02 §7.2；next/08 `E0335`、`E0713` 两行；next/01 §4.1 K1 第 4 条（类型良构谓词）；
+- [`T-20261127-s2-4-prep-cleanup`](./T-20261127-s2-4-prep-cleanup.md)（`post_inst` 实例化后复查、探针 `r12_struct_guard_handle.jn`）；[`S2.4-1` 交接单](./T-20261128-s2-4-1-gc-gate-static.md)与其勘误（`gc` 宿主与现行 `handle` 对齐）；
+- [规范变更 SOP](../rules/spec_change_sop.md) §3；[实施 SOP](../rules/implementation_sop.md) §4.1、§4.3、§5。
+
+## 不做什么
+
+- 其他非树宿主（`shared` 载荷、`@tls static`、`LocalChannel`、完成信源对）的类型位置口径不在本单——它们或已按类型判，或还在门禁内；
+- 擦除点（`heap dyn` / `gc dyn` / `heap fn` / `gc fn`）的 `E0335` 不动；
+- 不改 `TreeOnly` / `DomainBound` 谓词本身的定义；不碰运行时。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- 某个位置是否算“类型位置”，裁定与规范读不出唯一答案；
+- 既有夹具改写后无法保住原检验目标，又找不到替代写法；
+- `impact_scan` 出现第 0 步预测之外的变化，或 `library/`、`benchmarks/` 有变化。
+
+## 完成标准
+
+1. `npm run typecheck` 0 错误；四个 `*-check` 通过且零漂移。
+2. 起草实测表“本单之后”列全部达成（`gc(weak)` 按确认结论）；新增反例、对照正例全部通过；改写的既有夹具保住原检验目标。
+3. 撤回变异（每刀只动一处，必须变红）：撤回具体类型位置的 `E0335` 检查（新增反例变红）；撤回 `ThreadLocal` 具体位置的 `E0713` 检查（新增反例变红）；把检查改成只认 `handle`、不认 `gc`（`gc` 组反例变红）。
+4. 门禁：`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致（`E23` / `E24` 健全性缺陷 0）；`node tools/preflight.ts --task T-20261128-d301-tree-only-type-position --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0；从本批次 `docs/orchestrator/batches/B-20261128-d301-tree-only-type-position/fuzz_seeds.json` 号段取一个未用种子跑 `node tools/fuzz.ts --n 3000 --seed <种子> --show 0`，健全性缺陷 0 / 0，追加进该表 `allocations`（`phase: "IMPLEMENTING"`）。
+5. `impact_scan` 符合第 0 步预测，逐条说明；`patch_census` 增减逐项说明；修法性质逐项标注。
+6. 台账：`D301` 按格式标“已修复，待独立验收”；新发现另登。回测清单相关行按提交态实测更新；任务日志含“## 需留意事项（告知）”与“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261128-d301-tree-only-type-position`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-d301-tree-only-type-position` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
