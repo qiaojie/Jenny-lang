@@ -52,12 +52,12 @@
 - [ ] **Wave 1 尾部加固**（[加固方案](./2026-11-27_wave1_tail_hardening_plan.md)，用户 2026-11-27 拍板 `A-split` + `B-3step` + `顺序 1`；交接单 2026-11-27 起草）：
   - [x] A-fast 编排器提示词与 SOP 四处摩擦清障（副本保留 `docs/`、注入 fuzz 号段、解冲突提示、控制流壳核查清单与铁律 5 刹车）：[交接单](../handoff/T-20261127-orch-prompt-friction.md)，手动单 ✅ 2026-11-27 · 已验收，合入 `develop` @ `ea969db0`
   - [x] A-gate 主控 fuzz 缺陷先在基线上自动重放，基线既有缺陷不触发返工、`reworkCount` 保真：[交接单](../handoff/T-20261127-orch-fuzz-baseline-replay.md)，手动单 ✅ 2026-11-27 · 已验收（[报告](../tests/2026-11-27_orch_fuzz_baseline_replay_acceptance.md)），合入本地 `develop` @ `58328f44`（未推送；合入时无批次在跑，下次 `run` 即加载新代码）
-    - [ ] 后续小修：用例 11(e) 断言 `includes("不稳定")` 会被计数行“不稳定 0”满足，改为断言 `cls === "unstable"`（验收 F1，轻微，搭下一张编排器单）
+    - [ ] 后续小修：用例 11(e) 断言 `includes("不稳定")` 会被计数行“不稳定 0”满足，改为断言 `cls === "unstable"`（验收 F1，轻微，已并入 [`T-20261128-orch-wave1-friction`](../handoff/T-20261128-orch-wave1-friction.md)）
   - [x] B1 基线地雷清障 `D304` + `D305` + `D299` + `D306`：[交接单](../handoff/T-20261127-wave1-tail-mines.md)，批次 [`B-20261127-wave1-tail-mines`](../orchestrator/batches/B-20261127-wave1-tail-mines/plan.md) ✅ 2026-11-27 · `db589847` · [返工复核报告](../tests/2026-11-27_wave1_tail_mines_acceptance_rework.md)
   - [x] B2a `jrt` 比较 / 算术跨族收紧 + E28 `SH/` 矩阵 + 严格 `jrt` 全仓扫雷：[交接单](../handoff/T-20261127-jrt-strict-eq-binop.md)，批次 [`B-20261127-jrt-strict`](../orchestrator/batches/B-20261127-jrt-strict/plan.md) ✅ 2026-11-28 · 收口 `54ec38fb` · [验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)（关 `D309`；新登 `D307`、`D308`）
   - [x] B2b 槽位写入与函数返回边界类型族核对（`coerce` 规则统一、槽位族标签、返回路径全覆盖，同批关 `D307`，`D308` 由第 0 步实测定）：[交接单](../handoff/T-20261128-jrt-slot-family-tags.md)，批次 [`B-20261128-jrt-slot-family`](../orchestrator/batches/B-20261128-jrt-slot-family/plan.md) ✅ 2026-11-28 · 收口 `27cc7570` · [返工复核报告](../tests/2026-11-27_jrt_slot_family_tags_acceptance_rework.md)（关 `D307`、`D310`～`D312`、`D314`；`D308` 实测零误报维持开放；新登 `D313`）
   - [ ] 切片 C `D41` 局部双向约束求解器重构：Wave 2 阶段性稳定后、C99 后端前单独立项（准入：B2a `SH/` 矩阵全绿）
-- [ ] Wave 1 流程摩擦：[出口核对报告](../tests/2026-11-28_wave1_exit_check.md) §6.2 列 9 项未解决的摩擦，待用户定改哪些规则
+- [ ] Wave 1 流程摩擦与编排器小修：[交接单](../handoff/T-20261128-orch-wave1-friction.md)（手动单，2026-11-28 起草；收口[出口核对报告](../tests/2026-11-28_wave1_exit_check.md) §6.2 未解决项 1/2/3 后半/4 后半/5c/7 验收镜像/8，及 A-fast 两条小修、A-gate 11(e) 断言）
 
 ## 3. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层（前置：Wave 1 出口；P-04 `v4` 已拍板）
 
