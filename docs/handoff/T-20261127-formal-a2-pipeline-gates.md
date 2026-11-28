@@ -94,3 +94,11 @@
 - **preflight：** `--base origin/develop`（本地 `develop` 不含 A1）。收口复跑结果见任务日志 §4.6。
 - **待用户裁定：** 编排器同提交复用口径放宽（任务日志“待裁定项”第 1 条）。
 
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 对象：** `claude-acceptance` 第 2 轮（返工 1 复核），验收提交 `14a47465`；报告 [`docs/tests/2026-11-28_formal_a2_pipeline_gates_acceptance_rework1.md`](../tests/2026-11-28_formal_a2_pipeline_gates_acceptance_rework1.md)。
+- **第 1 轮 major 处置：** X4 改由 Lean 环境列举（`formal/tools/env_audit.lean`），判为根本解决；`open Nat in theorem` 漏登、宏生成 theorem 漏登、`run_cmd addDecl` 注入公理均实测 X4 FAIL；撤回 X4 判定后单测变红。
+- **门禁实测：** typecheck 0 错；单测 122 / 157 / 238 / 163 / 14 全过；`check --mode lean` X1–X5 PASS（X4 191/191、常量 6510，X5 137937 字节一致）；四个 `*-check` 通过；`regress --full` 42/42、`--catalog` 309/309；preflight（`--base origin/develop`）退出码 0。
+- **告知（minor，不阻塞）：** ① B1 合入前、未启用钩子时只提交来源不明的 `gc_*.json` 第 9 项判 PASS（`runX6` 早返回在 `unknownVectors` 之前）；② pre-commit static 扫描读工作树而非暂存区；③ `orchestrator_v1_test` 未锁“其间有合并提交不复用”与“本轮无 formal 清旧缓存”两条分支。建议随 B1 或后续小单处理。
+- **待用户裁定：** 编排器同提交复用口径放宽（任务日志“待裁定项”第 1 条）。
