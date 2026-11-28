@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
+| T-20261127-formal-b1-gc-rc-guard | S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261127-formal-b1-gc-rc-guard | [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [流水](runs/T-20261127-formal-b1-gc-rc-guard.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -78,6 +78,12 @@
 - **做了什么**：已完成 B1 形式化建模与轨迹导出并全部通过自检：主模型在有界小世界穷举了 35 万余个可达状态，零违例、零死锁，并用独立动作性质验证了故障回滚零脏状态；五刀撤回变异全部精准触发预期不变量红警，20 条供后续运行时复放的公开观测轨迹经官方同步命令生成且两次导出逐字节一致。全量回归与预检九项门禁全部通过，工作区洁净，现移交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 41m15s · 测试耗时 0s · Token 261.6k（in 173.8k / out 87.8k / think 34.3k / cache 15.81M） · 2 轮
 - **相关产出**：提交 `fe835165` · [docs/log/tasks/T-20261127-formal-b1-gc-rc-guard.md](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md) · [docs/handoff/T-20261127-formal-b1-gc-rc-guard.md](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-28 13:20:53 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261127-formal-b1-gc-rc-guard。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m56s
+- **相关产出**：提交 `411777f8`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -85,8 +91,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261127-formal-b1-gc-rc-guard · S2.4/S2.5 形式化先行：GcRcGuard.tla 协议穷举、5 刀撤回变异与轨迹导出（B1）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 54m59s（Agent 54m59s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h3m（Agent 54m59s + 测试 8m56s）
 - **累计 Token 与费用**：agy 639.5k · claude 799.9k ($1.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261127-formal-b1-gc-rc-guard.md) · [交接单](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md) · [详细流水](runs/T-20261127-formal-b1-gc-rc-guard.md)
 - **需你留意的任务事项（共 3 项）**：
