@@ -89,3 +89,20 @@
 
 1. 全部改动提交到 `orch/T-20261128-next00-matrix-sync`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261128-next00-matrix-sync` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行者：** `agy-code`（2026-11-28）
+- **实现提交：** `7a7789ca`（后附任务日志与本汇总的 `docs(tasks):` 提交）
+- **任务日志：** [`docs/log/tasks/T-20261128-next00-matrix-sync.md`](../log/tasks/T-20261128-next00-matrix-sync.md)
+- **完成内容：**
+  1. **规范回填**：`next/00 §1.7.1` 完成 `D126` ①（`handle`/`handle(own)`/`handle(own)?`/`borrow`/`borrow(mut)` × `dyn P`/`fn` 源码期改 `E0203`，实例化期保持 `E0305`）与 `G-45`（`arena` 与 `arena(mut)` 视图列及第 3 条源码款对齐 `E0327`）；`next/08` 同步 `E0203` 与 `E0327`（核对 `E0304` 无冲突）；运行 `grammar-sync` / `diag-sync`，四个 `*-check` 全过零漂移。
+  2. **形式化同步清零 `FM01`**：`formal/JennyCore/Predicates.lean` 将上述 10 格源码期由 `E0304` 改为 `E0203`（零定理陈述改动，191 条公开定理公理审计全过）、同步 `f1Probes`；重新导出 `formal/vectors/f1_predicates.json` 并同批提交；删除 `compiler/tools/formal_diff.gaps.json` 全部 10 条 `FM01` 豁免。
+  3. **语料与台账**：新增 14 条独立单文件反例语料（`E0203-N50..N59.jn`、`E0327-N4..N6.jn`、`E0305-N40.jn`）；同步 `regression_catalog.md` 与 `D126`、`G-45`、`FM01` 三处台账。
+- **提交态验证实测：**
+  - `node tools/formal_check.ts check --mode lean`：`X1`–`X5` 全部通过（0 warning、F0 17/17 + F1 103/103 + F2 29/29、191 定理白名单全过、向量 137937B 逐字节一致）；
+  - `cd compiler && node tools/formal_diff.ts --no-formal-lags`：`predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=0)`；
+  - G4 导出副本 `regress` **42/42 通过**（`E16` 2577 条 run 2548/2548，`E42` `formal_lags=0`）、`--catalog` **309/309 一致**；
+  - `impact_scan` 默认门禁与 `--allow-vnext` 两遍均 **6118 可比文件零变化**（仅当前多 14 条新增语料）；`docs_audit` 核心文档 168 文件失效链接 **0**；
+  - 导出副本撤回变异：① 改回 `Predicates.lean` `handle × {dyn, fn}` 为 `E0304` 并重导向量，`E42` 退出码 1（2 格失配）；② 恢复 `mat.handle.dyn` 豁免，`E42` 退出码 1（报 `FC-9 棘轮过期`）。
