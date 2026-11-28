@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
+| T-20261128-s2-5-gc-ka-kb-guards | S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261128-s2-5-gc-ka-kb-guards | [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -138,7 +138,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-5-gc-ka-kb-guards · S2.5 gc 隐式守卫 KA / KB：保活计数、访问独占侧表、全写路径检查点、UniqueMove 元素 for 读登记、10 条守卫轨迹回放（退役 T16）
 
-- **结论**：独立验收与全量门禁全部通过（自动返工 1 次），分支 `orch/T-20261128-s2-5-gc-ka-kb-guards` 已推送，待合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 2h10m（Agent 1h49m + 测试 20m28s）
 - **累计 Token 与费用**：agy 1.85M · claude 20.42M ($9.85)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) · [交接单](../../../handoff/T-20261128-s2-5-gc-ka-kb-guards.md) · [详细流水](runs/T-20261128-s2-5-gc-ka-kb-guards.md)

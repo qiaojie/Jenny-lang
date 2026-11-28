@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-5-gc-ka-kb-guards
-- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：28ed2042
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
+- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：922c701a
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 1 次
 - 耗时拆解：总 2h10m（Agent 1h49m + 测试 20m28s）；消耗：agy 1.85M · claude 20.42M ($9.85)
 
 ## 状态迁移
@@ -24,6 +24,7 @@
 | 2026-11-29 02:38:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ec1ab21d |
 | 2026-11-29 02:41:42 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-5-gc-ka-kb-guards |
 | 2026-11-29 02:52:33 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261128-s2-5-gc-ka-kb-guards |
+| 2026-11-29 02:53:01 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
