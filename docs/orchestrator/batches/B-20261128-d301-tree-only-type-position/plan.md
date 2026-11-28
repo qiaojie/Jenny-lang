@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
+| T-20261128-d301-tree-only-type-position | D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713 | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261128-d301-tree-only-type-position | [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [流水](runs/T-20261128-d301-tree-only-type-position.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -101,6 +101,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-d301-tree-only-type-position。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m21s
 - **相关产出**：提交 `fb1a26dd`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-11-29 00:27:29 +09:00）
+
+- **做了什么**：这一单把“含借用守卫的类型不能放进句柄或 gc 对象”从只在 new 构造点查，改成在字段、参数、返回值、局部变量、类型实参和别名等所有写出类型的地方都查；ThreadLocal 装域绑定值的漏报也一起补上了。我另写了 20 来个探针，覆盖本地、跨模块导入、模块限定、同名异源和蓝图/实现配对文件，结果都符合预期。我还把关键检查逐个撤掉做了 8 次实验，每次都有用例变红，说明测试能锁住改动。门禁全绿，没有发现健全性问题，所以判为通过。只有一个小提醒：同一行里有两处不同的违例时只报一条，程序照样会被拒绝。
+- **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 3m49s · 测试耗时 6m49s · Token 2.59M（in 52 / out 21.6k / think 4.3k / cache 2.44M） · $1.97 · 28 轮
+- **相关产出**：提交 `e0a348b2` · [docs/tests/2026-11-28_d301_tree_only_type_position_acceptance.md](../../../tests/2026-11-28_d301_tree_only_type_position_acceptance.md) · [docs/tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md](../../../tests/2026-11-28_d301_tree_only_type_position_acceptance_probes/README.md)（共 26 个探针文件） · [docs/handoff/T-20261128-d301-tree-only-type-position.md](../../../handoff/T-20261128-d301-tree-only-type-position.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -108,13 +114,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-d301-tree-only-type-position · D301 收口：句柄载荷与 gc 对象的 TreeOnly 按类型位置统一报 E0335，ThreadLocal<T> 具体类型位置补报 E0713
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 42m26s（Agent 39m5s + 测试 3m21s）
-- **累计 Token 与费用**：agy 735.6k · claude 528.1k ($0.79)
+- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261128-d301-tree-only-type-position` 已推送，待合入 develop。
+- **总耗时拆解**：总 53m4s（Agent 42m54s + 测试 10m10s）
+- **累计 Token 与费用**：agy 735.6k · claude 3.12M ($2.76)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-d301-tree-only-type-position.md) · [交接单](../../../handoff/T-20261128-d301-tree-only-type-position.md) · [详细流水](runs/T-20261128-d301-tree-only-type-position.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 用户决策 Q1 选 A 已落盘：不按 allowVnext 抑制 E0713，新增 E0713 反例均带 vnext 标记并补 E0109-N17 验证非 DomainBound 的 ThreadLocal<i64> 仅报 E0109。
   - D301 裁定 A 后 h.get_mut()?.rd.bump() 在良型程序中不可达，E0106-N63 已改写为经 borrow(mut) Holder 投影保住原规则检验，ownership_checker 中的只读 guard 投影检查转为纵深防御保留。
   - 既有 E0335-N19 因返回类型行也会报 E0335 而不再单独隔离泛型 new gc 构造点分支，本单已补 E0335-N36 独立锁死该分支（撤回变异红 1 条）。
   - 跨模块非泛型非法别名在单文件检查下基线对 arena 等其他谓词亦不跨文件补报，属不同根因，本单仅在 D301 范围内对 E0335/E0713 展开补查。
+  - 构造点同行去重会吞掉同一行里另一处不同的 E0335 违例（探针 a10 只报 1 条）；程序仍被拒，不影响健全性，沿用 arena 的 dedupSameLine 口径，未另登台账。
+  - ownership_checker.ts:3572/3587 经 handle 投影穿过只读 guard 的分支在 D301 后只剩防御作用，E0106-N63 已改写为不经句柄的写法，这两处分支没有正向用例覆盖。
+  - next/05 §5.3 实现归属段删去了 @tls static“含 guard 的载荷先被 E0713 拦下”这句旧括注；按 D245 ② B2 这句话本来就已过时，属于按现状刷新，不改语义。
+  - 用户决策 Q1 选 A 已落实：不加 --allow-vnext 时 ThreadLocal<DomainBound> 仍同时报 E0109 和 E0713，与基线一致。
 <!-- ORCH:END:human_summary -->
