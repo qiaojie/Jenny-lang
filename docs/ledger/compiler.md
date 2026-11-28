@@ -22,7 +22,7 @@
 | [**D79**](#d79) | `gen` 不支持结构体记录模式（`E0319-P4` skip） | S2.1c T4 | backend/js/gen.ts | 🟡 Minor | 开放 | C99 后端前 |
 | [**D95**](#d95) | `shared(atomic)` 载荷未限制为原子标量 | formal F1 对账 | 规范 + predicates.ts | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D123**](#d123) | 部分构造表达式在解析层报 `E0105` 而非语义 `E0314`/`E0315` | 规范待补清点 | frontend/rd_parser | 🟡 Minor | 已拍板 | 构造/字面量小单 |
-| [**D126**](#d126) | 构造器组合矩阵（① `E0203` 改矩阵；② vNext 各行漏检） | 规范待补清点 | 规范 + decl_check | 🟡 Minor | 部分关闭 | ① 待验收（`T-20261128-next00-matrix-sync`）；② 随 vNext |
+| [**D126**](#d126) | 构造器组合矩阵（① `E0203` 改矩阵；② vNext 各行漏检） | 规范待补清点 | 规范 + decl_check | 🟡 Minor | 部分关闭 | ① 已验收（`T-20261128-next00-matrix-sync`）；② 随 vNext |
 | [**D127**](#d127) | 泛型实例化后仅复查签名/字段，不复查函数体内类型 | 规范待补清点 | decl_check 实例化点 | 🔴 Major | 已验收 | B-20261127-s2-4-prep-cleanup（S2.4 前清障） |
 | [**D129**](#d129) | `E0313` 浮点字面量溢出 / 下溢漏报 | 规范待补清点 | decl_check 字面量定型 | 🟡 Minor | 开放 | 构造/字面量小单 |
 | [**D130**](#d130) | `W0202` 增量构建摘要差分缺少 CLI 驱动入口 | 规范待补清点 | 构建驱动 / CLI | ⚪ 能力缺口 | 开放 | 增量构建（待排期） |
@@ -249,6 +249,7 @@
   - → 2026-11-23 `T-20261123-s2-3-1a-arena-gate-typing` 推进：`arena` / `arena(mut)` 行（`arena dyn`/`arena fn` → `E0304`、`arena(mut) str` → `E0323`、`arena Vec` → `E0327`）已落地并自检通过，待独立验收；其余 `gc`/`shared`/`raw` 行与 ① 继续开放
   - → **已验收（根本，报告 2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md；仅 `arena` / `arena(mut)` 行，其余继续开放）**
   - → ① 已回填规范与语料，待独立验收（`T-20261128-next00-matrix-sync`；② 仍开放）
+  - → ① **已验收（根本，报告 2026-11-28_next00_matrix_sync_acceptance_rework.md）**；② 仍开放
 
 ### D127
 

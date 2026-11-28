@@ -1,0 +1,7 @@
+```jenny_decl
+module ext
+
+pub struct ViewS { pub s: str }
+pub type AP<T> = arena T
+pub type AS<T> = arena []T
+```

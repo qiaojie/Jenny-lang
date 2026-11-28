@@ -1,0 +1,13 @@
+// 复核轮留出探针 L13（本地·next/08 E0327 返工措辞边界）：对象位 `AP<str>`、`AP<(i64, str)>`、`AP<ViewS>` 期望 E0305；元素位 `AS<str>`、`AS<ViewS>`、`AM<ViewS>` 期望 E0327；`AS<S>`（S 可存）期望 0 诊断
+struct ViewS { s: str }
+struct S { n: i64 }
+type AP<T> = arena T
+type AS<T> = arena []T
+type AM<T> = arena(mut) []T
+fn a(x: AP<str>) -> void { }
+fn b(x: AP<(i64, str)>) -> void { }
+fn c(x: AP<ViewS>) -> void { }
+fn d(x: AS<str>) -> void { }
+fn e(x: AS<ViewS>) -> void { }
+fn f(x: AM<ViewS>) -> void { }
+fn g(x: AS<S>) -> void { }

@@ -132,3 +132,12 @@
 - **返工提交态实测（`7ebc24ca`）：**
   - `grammar-check` / `diag-check` / `attr-check` / `builtin-check` 全部零漂移；
   - 导出副本 `regress` **42/42 通过**（165.2s，`E16` 2579 条 run 2550/2550，`E42` `120/120 + 198/198, compiler_lags=20, formal_lags=0`）、`--catalog` **309/309 一致**。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-11-28），验收对象 `f9a50d61`；报告 [`2026-11-28_next00_matrix_sync_acceptance_rework.md`](../tests/2026-11-28_next00_matrix_sync_acceptance_rework.md)
+- **返工核对：** 首轮三项必改全部落实——next/08 `E0327` 的 `E0305` 例外已限在 `arena T` / `arena(mut) T` 对象位，元素位 `AS<str>` / `AS<ViewS>` 写明仍报 `E0327`；新增 `E0327-N7` / `N8` 锁边界，撤回变异 2/2 变红；日志 `preflight` 行已改为实测。
+- **实测：** regress 42/42、`--catalog` 一致、E16 2579 条 run 2550/2550、E42 `formal_lags=0`、`impact_scan` 0 变化、fuzz 种子 `484658001` `0 / 0`；五维留出探针 19 个全部符合规范，基线与待验两侧一致。
+- **修法性质：** 根本。本单健全性缺陷 0，没有新登台账。
+- **台账收尾：** `D126` ① 已验收（② 仍开放，总览保持“部分关闭”）；`FM01` 已验收；`G-45` 已验收。
