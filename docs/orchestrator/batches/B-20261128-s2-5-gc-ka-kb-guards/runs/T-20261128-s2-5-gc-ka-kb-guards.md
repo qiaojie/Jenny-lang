@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-5-gc-ka-kb-guards
-- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：1c5d9341
-- 当前阶段：STEP0_IMPL（第 0 步：写设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 23m52s（Agent 23m52s + 测试 0s）；消耗：agy 567.5k · claude 2.92M ($2.21)
+- 工作分支：orch/T-20261128-s2-5-gc-ka-kb-guards；最新提交：02b1ef85
+- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 29m18s（Agent 29m18s + 测试 0s）；消耗：agy 658.3k · claude 2.92M ($2.21)
 
 ## 状态迁移
 
@@ -16,6 +16,7 @@
 | 2026-11-29 00:41:37 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261128-s2-5-gc-ka-kb-guards 与独立 worktree，先做第 0 步 |
 | 2026-11-29 01:00:28 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 00b3a634 并推送 |
 | 2026-11-29 01:05:34 +09:00 | STEP0_REVIEW | STEP0_IMPL | 第 0 步核对 MINOR_FIX，退回重写（第 1 次） |
+| 2026-11-29 01:11:04 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 faa18cd0 并推送 |
 
 ## 主控实测
 
