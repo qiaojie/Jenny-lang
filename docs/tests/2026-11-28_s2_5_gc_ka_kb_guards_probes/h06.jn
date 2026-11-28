@@ -1,0 +1,26 @@
+struct Box2 { v: i64 }
+struct Holder { opt: gc? Box2, n: i64 }
+fn n_shadow() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  val h2: gc Holder = h
+  if h.opt != null {
+    if true {
+      val h: i64 = 3
+      h2.opt = null
+      return h
+    }
+  }
+  return 0
+}
+fn n_noshadow() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  val h2: gc Holder = h
+  if h.opt != null {
+    if true {
+      val k: i64 = 3
+      h2.opt = null
+      return k
+    }
+  }
+  return 0
+}

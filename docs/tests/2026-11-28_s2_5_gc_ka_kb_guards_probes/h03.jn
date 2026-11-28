@@ -1,0 +1,199 @@
+trait Bump {
+  fn bump_with(mut self, cb: fn() -> void) -> i64
+}
+struct Item { v: i64, p: heap i64 }
+struct Box2 { v: i64 }
+struct Bag { items: Vec<Item>, n: i64 }
+struct Holder { opt: gc? Box2, n: i64 }
+struct Cnt { x: i64 }
+impl Bump for Cnt {
+  fn bump_with(mut self, cb: fn() -> void) -> i64 {
+    self.x += 1
+    cb()
+    return self.x
+  }
+}
+type GH = gc Holder
+
+fn noop() -> void {}
+
+fn mk_bag() -> gc Bag {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 1, p: new heap i64 { 1 } })
+  xs.push(Item { v: 2, p: new heap i64 { 2 } })
+  xs.push(Item { v: 3, p: new heap i64 { 3 } })
+  return new gc Bag { items: own xs, n: 0 }
+}
+
+// P: 嵌套 for（外层区间、内层 gc UniqueMove 遍历）带标号 continue 外层，循环后写入应放行
+fn p_labeled_continue_outer() -> i64 {
+  val b: gc Bag = mk_bag()
+  var s: i64 = 0
+  :outer for i in 0..2 {
+    for x in b.items {
+      s = s + x.v
+      if x.v == 2 { continue :outer }
+    }
+  }
+  b.n = 7
+  return s + b.n
+}
+
+// P: 嵌套 gc for 带标号 break 外层，循环后写入应放行
+fn p_labeled_break_outer() -> i64 {
+  val b: gc Bag = mk_bag()
+  var s: i64 = 0
+  :outer for x in b.items {
+    for y in b.items {
+      s = s + y.v
+      if y.v == 2 { break :outer }
+    }
+  }
+  b.n = 7
+  return s + b.n
+}
+
+// P: gc for 里 continue（常规借用 for），循环后写入应放行
+fn p_gcfor_continue() -> i64 {
+  val b: gc Bag = mk_bag()
+  var s: i64 = 0
+  for x in b.items {
+    if x.v == 1 { continue }
+    s = s + x.v
+  }
+  b.n = 7
+  return s + b.n
+}
+
+error QE { Bad }
+fn may_fail(v: i64) -> i64 ! QE {
+  if v == 2 { raise QE.Bad }
+  return v
+}
+fn helper_q(b: gc Bag) -> i64 ! QE {
+  var s: i64 = 0
+  for x in b.items {
+    s = s + may_fail(x.v)?
+  }
+  return s
+}
+// P: ? 传播穿出 gc for 守卫，调用方随后写入应放行
+fn p_question_exit() -> i64 {
+  val b: gc Bag = mk_bag()
+  val r: i64 = helper_q(b) catch e { 5 }
+  b.n = 7
+  return r + b.n
+}
+
+// N: 类型别名 GH 下窄化 + 别名写空
+fn n_alias_type_narrow() -> i64 {
+  val h1: GH = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  val h2: GH = h1
+  if h1.opt != null {
+    h2.opt = null
+    return h1.opt.v
+  }
+  return 0
+}
+
+// N: gc dyn Trait 的 mut self 虚调用，回调经别名读同对象（预订升级后独占写，读应冲突）
+fn n_dyn_mut_alias_read() -> i64 {
+  val c1: gc Cnt = new gc Cnt { x: 1 }
+  val c2: gc Cnt = c1
+  val d: gc dyn Bump = c1
+  val cb = fn[copy c2]() -> void { val t: i64 = c2.x; assert(t > 0) }
+  return d.bump_with(cb)
+}
+
+fn gen_bump<T: Bump + Boxable>(g: gc T, cb: fn() -> void) -> i64 {
+  return g.bump_with(cb)
+}
+// N: 泛型形参约束上的 mut self 方法，回调经别名写同对象
+fn n_generic_bound_mut() -> i64 {
+  val c1: gc Cnt = new gc Cnt { x: 1 }
+  val c2: gc Cnt = c1
+  val cb = fn[copy c2]() -> void { c2.x = 50 }
+  return gen_bump<Cnt>(c1, cb)
+}
+
+// N: 栈闭包借用捕获经 gc 路径，闭包存活期间别名写
+fn n_closure_capture() -> i64 {
+  val b1: gc Bag = mk_bag()
+  val b2: gc Bag = b1
+  val cb = fn[x = b1.n]() -> i64 { return x }
+  b2.n = 3
+  return cb()
+}
+
+// P: 闭包作用域结束后写入放行
+fn p_closure_capture_scoped() -> i64 {
+  val b1: gc Bag = mk_bag()
+  val b2: gc Bag = b1
+  var r: i64 = 0
+  if true {
+    val cb = fn[x = b1.n]() -> i64 { return x + 4 }
+    r = cb()
+  }
+  b2.n = 3
+  return r + b2.n
+}
+
+// N: for 遍历期间经别名做下标写
+fn n_for_index_write() -> i64 {
+  val b1: gc Bag = mk_bag()
+  val b2: gc Bag = b1
+  for x in b1.items {
+    b2.items[0] = Item { v: 9, p: new heap i64 { 9 } }
+    return x.v
+  }
+  return 0
+}
+
+// N: 窄化区间内经别名 take()
+fn n_narrow_take() -> i64 {
+  val h1: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  val h2: gc Holder = h1
+  if h1.opt != null {
+    val t: gc? Box2 = h2.opt.take()
+    return h1.opt.v
+  }
+  return 0
+}
+
+struct Owner { child: gc Bag }
+// P: 两跳保活：遍历 owner.child.items（O = child），循环体内经别名把 owner.child 换掉，应放行且值正确
+fn p_two_hop_for() -> i64 {
+  val o1: gc Owner = new gc Owner { child: mk_bag() }
+  val o2: gc Owner = o1
+  var s: i64 = 0
+  for x in o1.child.items {
+    o2.child = mk_bag()
+    s = s + x.v
+  }
+  return s
+}
+
+// N: while 窄化 && 复合条件，循环体经别名写空
+fn n_while_and_narrow() -> i64 {
+  val h1: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  val h2: gc Holder = h1
+  var i: i64 = 0
+  while h1.opt != null && i < 3 {
+    h2.opt = null
+    i = i + 1
+    return h1.opt.v
+  }
+  return 0
+}
+
+// N: if 窄化 && 复合条件，分支体经别名写空
+fn n_if_and_narrow() -> i64 {
+  val h1: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  val h2: gc Holder = h1
+  val k: i64 = 1
+  if h1.opt != null && k > 0 {
+    h2.opt = null
+    return h1.opt.v
+  }
+  return 0
+}

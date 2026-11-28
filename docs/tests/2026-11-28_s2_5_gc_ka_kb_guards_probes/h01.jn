@@ -1,0 +1,28 @@
+struct Box2 { v: i64 }
+struct Holder { opt: gc? Box2, n: i64 }
+
+fn range_continue_guard() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  var s: i64 = 0
+  for i in 0..3 {
+    guard h.opt != null else { return -1 }
+    s = s + h.opt.v
+    if i == 0 { continue }
+  }
+  h.n = 9
+  return s + h.n
+}
+
+fn while_continue_guard() -> i64 {
+  val h: gc Holder = new gc Holder { opt: new gc Box2 { v: 5 }, n: 0 }
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 3 {
+    i = i + 1
+    guard h.opt != null else { return -1 }
+    s = s + h.opt.v
+    if i == 1 { continue }
+  }
+  h.n = 9
+  return s + h.n
+}

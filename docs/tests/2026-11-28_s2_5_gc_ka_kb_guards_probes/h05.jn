@@ -1,0 +1,20 @@
+struct NBag { items: Vec<i64> }
+struct NOwner { child: gc NBag }
+fn mk_nbag(k: i64) -> gc NBag {
+  var xs: Vec<i64> = Vec.new()
+  xs.push(k)
+  xs.push(k * 10)
+  xs.push(k * 100)
+  return new gc NBag { items: own xs }
+}
+fn p_two_hop_for_copy() -> i64 {
+  val o1: gc NOwner = new gc NOwner { child: mk_nbag(1) }
+  val o2: gc NOwner = o1
+  var s: i64 = 0
+  for x in o1.child.items {
+    o2.child = mk_nbag(2)
+    s = s + x
+  }
+  assert(s == 221)
+  return s
+}

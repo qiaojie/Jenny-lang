@@ -1,0 +1,35 @@
+module pm
+
+impl Cnt {
+  pub fn get_with(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.x
+  }
+  pub fn bump_with(mut self, cb: fn() -> void) -> i64
+    ensures self.x == old(self.x) + 1
+  {
+    self.x += 1
+    cb()
+    return self.x
+  }
+}
+fn noop() -> void {}
+pub fn n_pair_read_alias_write() -> i64 {
+  val c1: gc Cnt = new gc Cnt { x: 1 }
+  val c2: gc Cnt = c1
+  val cb = fn[copy c2]() -> void { c2.x = 9 }
+  return c1.get_with(cb)
+}
+pub fn n_pair_mut_alias_read() -> i64 {
+  val c1: gc Cnt = new gc Cnt { x: 1 }
+  val c2: gc Cnt = c1
+  val cb = fn[copy c2]() -> void { val t: i64 = c2.get_with(noop); assert(t > 0) }
+  return c1.bump_with(cb)
+}
+pub fn p_pair_ok() -> i64 {
+  val c1: gc Cnt = new gc Cnt { x: 1 }
+  val a: i64 = c1.bump_with(noop)
+  val b: i64 = c1.get_with(noop)
+  c1.x = 10
+  return a + b + c1.x
+}

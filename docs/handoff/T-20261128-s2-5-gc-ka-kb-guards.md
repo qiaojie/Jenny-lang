@@ -175,3 +175,16 @@ next/03 §12 第 1 步要求域结束后全部运行期借用计数为零。每�
   3. **退役 `T16` 与 `next/08` 措辞同步**：删除 `gc_rt.ts` 与 `gen.ts` 全部 `// TEMP(T16)`，切换 `T16` 双探针为断言 `RUNTIME_BORROW_VIOLATION`，更新 `docs/ledger/compiler.md` `T16` 为已退役（不动 `T17`）；`next/08` `BORROW_COUNT_OVERFLOW` 行按用户选 A 补 `next/03 §8.6` 与 `gc` 访问侧表措辞，`diag-sync` 幂等、四 `*-check` 零漂移。
   4. **验证与 8 刀撤回变异**：`npm run typecheck` 0 错误；`regress.ts` **42 / 42 通过**（`E18` 107 通过、20/20 形式化轨迹全回放 0 跳过；`E20` 121 通过；`E23` 健全性缺陷 0/0；`E24` 默认 0/0）；`--catalog` 309/309 一致；批次 fuzz 种子 `343377000` × 3000 缺陷 **0 / 0**（已记入批次 `fuzz_seeds.json`）；`impact_scan.ts` 6606/6606 相同（0 新增拒绝 / 0 新增接受 / 0 其他变化）；`/tmp` 导出副本 G4 通过且 M1～M8 全部变红。
 - **待确认 / 留意事项：** 详见任务日志 `## 需留意事项（告知）`（整对象粒度窄化与多字段冲突、默认只读标量实参冲突、`forStmt` `continue` 同源修复、`T17` 留待 `S2.7`）。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** `claude-acceptance`（2026-11-29，`ACCEPTING` 首轮，验收对象 `86569582`）
+- **报告：** [`2026-11-28_s2_5_gc_ka_kb_guards_acceptance.md`](../tests/2026-11-28_s2_5_gc_ka_kb_guards_acceptance.md)；留出探针 [`2026-11-28_s2_5_gc_ka_kb_guards_probes/`](../tests/2026-11-28_s2_5_gc_ka_kb_guards_probes/README.md)
+- **门禁（主控实测）：** `regress --full --with-cli` 42/42、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `343377001` 缺陷 0 / 0。撤回变异 4 刀：撤回 `KA`、撤回字段写检查点、撤回 `guard` 窄化守卫 3 刀变红；撤回 gc `for` 的 `continue` 深度修复全绿（漏测）。
+- **返工清单：**
+  1. **D-1（健全性，本单引入）**：`gen.ts` `forStmt` gc 借用遍历分支在循环外锚定 O 一次且不持 `KA`。两跳路径 `for x in o.child.items` 在循环体经别名替换 `o.child` 后，下一轮报 `UAF`：复制型元素基线 pass（`s == 221`），属回归；`UniqueMove` 元素仍是 `T16` 窗口 1b 同类悬垂。须按 next/03 §8.4 脱糖改为每轮从循环稳定根重读路径（重新锚定 O 与容器位置），当轮读守卫挂在当轮 O 上；探针 H14 / H15 转为 `exec_tests` 用例（`H15` 断言 `s == 221`），并补一刀撤回变异。
+  2. **D-2（出口释放）**：区间 `for i in a..b` 与 `@safe` arena 切片 `for` 分支的 `continue` 目标深度仍为 `outer + 1`，本轮作用域内的守卫（如 `guard g.opt != null else …`）在 `continue` 时不释放，循环后写入误报 `RUNTIME_BORROW_VIOLATION`（探针 H01）。改为 `lp.outer`（区间循环保留 `cont` 步），并加用例锁住。
+  3. **T-1（漏测）**：给 gc 借用 `for` 的 `continue` 深度修复补锁死用例（探针 H06 `p_gcfor_continue`：`continue` 后循环外写同一对象须 pass），撤回该修复须变红。
+  4. 修后重跑 `regress`、`--catalog`、批次新种子 `fuzz`，任务日志按提交态更新，并在“需留意事项”写明 D-1 的行为口径。
+- **台账：** `T16` 本轮不追加“已验收”；无新登记条目。

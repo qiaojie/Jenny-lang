@@ -1,0 +1,44 @@
+struct Item { v: i64, p: heap i64 }
+struct Bag { items: Vec<Item>, n: i64 }
+struct Owner { child: gc Bag }
+struct Num { v: i64 }
+struct NBag { items: Vec<i64> }
+struct NOwner { child: gc NBag }
+
+fn mk_bag() -> gc Bag {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 1, p: new heap i64 { 1 } })
+  xs.push(Item { v: 2, p: new heap i64 { 2 } })
+  xs.push(Item { v: 3, p: new heap i64 { 3 } })
+  return new gc Bag { items: own xs, n: 0 }
+}
+fn mk_nbag() -> gc NBag {
+  var xs: Vec<i64> = Vec.new()
+  xs.push(1)
+  xs.push(2)
+  xs.push(3)
+  return new gc NBag { items: own xs }
+}
+
+fn p_two_hop_for() -> i64 {
+  val o1: gc Owner = new gc Owner { child: mk_bag() }
+  val o2: gc Owner = o1
+  var s: i64 = 0
+  for x in o1.child.items {
+    o2.child = mk_bag()
+    s = s + x.v
+  }
+  return s
+}
+
+// 复制型元素（i64）：不登记 KB，但容器宿主被替换后下一轮仍须安全
+fn p_two_hop_for_copy() -> i64 {
+  val o1: gc NOwner = new gc NOwner { child: mk_nbag() }
+  val o2: gc NOwner = o1
+  var s: i64 = 0
+  for x in o1.child.items {
+    o2.child = mk_nbag()
+    s = s + x
+  }
+  return s
+}
