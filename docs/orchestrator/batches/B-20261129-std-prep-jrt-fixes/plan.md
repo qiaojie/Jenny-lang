@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
+| T-20261129-std-prep-jrt-fixes | jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261129-std-prep-jrt-fixes | [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [流水](runs/T-20261129-std-prep-jrt-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -80,6 +80,12 @@
 - **做了什么**：jrt 和 JS 代码生成的三处缺口已全部根本修复并通过自检，正待独立验收。现在从 arena 读出的字符串和切片可以正常判等且仍按规范保持借用计数、不放松跨族检查；arena 族指针和切片可以正常放进 Vec、SlotBuf 以及各类泛型结构体和泛型函数里使用；蓝图测试里的 => err(E.Variant) 也会精确核对最外层错误类型和变体，不再把内建错误误判失败或把错的用户变体误判通过，同时顺手修掉了带字符串载荷的错误断言泄漏问题。全量 42 项回归、3000 轮新种子模糊测试、全仓 6617 个文件的影响面扫描和 5 刀撤回变异全部过关，静态检查结果零变动。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m54s · 测试耗时 0s · Token 336.4k（in 264.1k / out 72.4k / think 14.2k / cache 18.81M） · 2 轮
 - **相关产出**：提交 `6b39af75` · [docs/log/tasks/T-20261129-std-prep-jrt-fixes.md](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [docs/handoff/T-20261129-std-prep-jrt-fixes.md](../../../handoff/T-20261129-std-prep-jrt-fixes.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-29 04:07:07 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261129-std-prep-jrt-fixes。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m2s
+- **相关产出**：提交 `56d7790b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,8 +93,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-jrt-fixes · jrt / 代码生成三处缺口：arena str 读出值判等（D321）、arena 族泛型实参字典（D322）、蓝图测试 => err(E.Variant)（D323）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 38m17s（Agent 38m17s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 44m19s（Agent 38m17s + 测试 6m2s）
 - **累计 Token 与费用**：agy 800.3k · claude 780.2k ($0.93)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-jrt-fixes.md) · [交接单](../../../handoff/T-20261129-std-prep-jrt-fixes.md) · [详细流水](runs/T-20261129-std-prep-jrt-fixes.md)
 - **需你留意的任务事项（共 4 项）**：
