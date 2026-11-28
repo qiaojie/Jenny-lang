@@ -1,0 +1,39 @@
+# H15 FC-7 分支移除后的复核：配对泛型 trait impl，默认体 self 方法与默认体算符在 .jn 和 jenny_test 中调用
+
+```jenny_decl
+module case
+
+pub trait Sz {
+  fn mk() -> Self
+  fn width(self) -> usize
+  fn dbl(self) -> usize {
+    return 2
+  }
+  @operator("==")
+  fn same(self, o: Self) -> bool {
+    return false
+  }
+}
+
+pub struct Boxy<T: NonView> {
+  pub sz: usize
+}
+
+impl<T: NonView> Sz for Boxy<T> {
+  fn mk() -> Boxy<T>
+  fn width(self) -> usize
+}
+
+pub fn go() -> usize
+```
+
+```jenny_test
+go() => 10
+
+test "generic default" {
+  val a: Boxy<i32> = Boxy.mk()
+  val b: Boxy<i32> = Boxy.mk()
+  assert(!(a == b))
+  assert(a.width() + a.dbl() == 6)
+}
+```

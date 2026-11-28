@@ -18,3 +18,4 @@
 | `h12_paired_trait_default_method/` | 配对 | 配对 trait `impl`，带 `self` 的默认体方法与默认体 `@operator("==")` | 零诊断；`run` 2/2 通过 | 崩溃；`run` 2/2 通过 |
 | `h13_u1_operator_distinguish/` | 配对、U1 | `.jni` 写 `@operator("==")`、`.jn` 省略，`eq` 恒返回 `false` | 零诊断；`run` 2/2 通过 | 崩溃 |
 | `h14_u1_operator_add/` | 配对、U1 | `.jni` 写 `@operator("+")`、`.jn` 省略，`.jn` 中用 `a + b` | 零诊断；`run` 1/1 通过。**撤回变异 M-C 后报 `E0339`**（唯一能杀死 M-C 的用例） | 崩溃 |
+| `h15_paired_generic_trait_default/` | 配对（复核轮新增） | FC-7 分支删除后的复核：配对泛型 trait `impl`（`.jn` 形参改名为 `U`），带 `self` 默认方法 `dbl` 与默认体 `@operator("==")` 恒返回 `false` | `3313db48`：零诊断；`run` 2/2 通过，`--fn go` 通过 | `check .jn` `TyCoverageError`；`run` 0/2（`unrunnable`） |

@@ -1,0 +1,19 @@
+module case
+
+impl<U: NonView> Sz for Boxy<U> {
+  fn mk() -> Boxy<U> {
+    return Boxy<U> { sz: sizeof<U>() }
+  }
+  fn width(self) -> usize {
+    return self.sz
+  }
+}
+
+pub fn go() -> usize {
+  val a: Boxy<i64> = Boxy.mk()
+  val b: Boxy<i64> = Boxy.mk()
+  if a == b {
+    return 0
+  }
+  return a.width() + a.dbl()
+}

@@ -131,3 +131,9 @@ AI 编码先导盲测里，模型给自定义泛型容器写 `val q: RingBuf<i64
   1. **U1 `@operator` 回退补锁**：新增单分支配对语料 [`compiler/tests/spec_corpus/E0339/E0339-P51/`](../../compiler/tests/spec_corpus/E0339/E0339-P51/)（`.jni` 写非 `==` 算符 `@operator("+")`，`.jn` 省略并实现 `self.x * 10 + o.x`，`.jn` `go()` 与 `.jni` `jenny_test` 双处断言 `2*10+3 == 23`）并纳入 `exec_tests.ts` #124；导出副本撤回 `decl_index.ts` `opOfProv` 的 `return ownOperatorOf(bpFn)` 后，`spec_corpus --strict --only E0339-P51` 0/1 变红（多 `E0339`），`jenny check E0339-P51/case.jn` 精确报 `E0339_UNKNOWN_MEMBER_OR_METHOD`。
   2. **FC-7 `viaDefault` 跳过分支清理**：逐一核查全仓消费 `memberCands`/`memberAll`/`opCands` 的 8 处读点并实测确认原 `decl_index.ts:421` 的 `!(isBp && jnImplKeys.has(pk))` 严格无可观测差异，已删除该分支与 `jnImplKeys`（并在任务日志 §4.1–§4.2 写明论证与撤回表记录），剩余全部改动分支 100% 承重且被单点撤回变异击杀。
   3. **门禁与收口（`3d3ebc1c` 导出副本实测）**：`npm run typecheck` 0 错误；`regress.ts` **42/42** 通过（E16 2795 条 `run 2773/2773`，E20 124/124，E23 接受且干净 544 / 缺陷 `0/0`，E24 默认种子 1 缺陷 `0/0`，E34 capability 0，E36 冲突 0，E37/E40/E42 全绿）；`regress.ts --catalog` **309/309** 一致；`gc_policy_tests.ts` **11/11** 通过；任务日志、回测清单与台账 `D290`/`D320` 状态轨迹已同步更新；`preflight.ts` 全项通过。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方**：`claude-acceptance`（2026-11-29），验收对象 `3313db48`；报告见 [`2026-11-28_std_prep_assoc_fn_acceptance_rework.md`](../tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md)
+- **要点**：上一轮两项缺锁都已处理。U1 回退由 `E0339-P51` 锁住，复核时撤回该回退，用例变红（多出 `E0339`）。FC-7 分支已删除，删除后新增留出探针 `H15` 与原有 `H12` 仍通过。门禁 regress 42/42，fuzz `825644002` 缺陷 0/0，`impact_scan` 预测外 0。修法独立判定为根本解决。台账 `D290`、`D320` 已追加“已验收”；`D318` 维持开放。
