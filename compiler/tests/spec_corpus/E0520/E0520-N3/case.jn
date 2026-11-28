@@ -1,0 +1,9 @@
+// case: E0520-N3
+// spec: next/03 §13.1：forbid 策略禁止 gc dyn Trait 类型
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+trait Tr { fn v(self) -> i64 }
+fn f(d: gc dyn Tr) -> i64 { return d.v() }

@@ -1,0 +1,10 @@
+// case: W0308-N11
+// spec: next/03 §13.3（五维 ④ 同名异源成对对照之反例）：本包 Node 与 pa.Node<Node> 形成真环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+import pa
+import pb
+struct Node { a: pa.Node<Node>, b: gc? pb.Node = null }

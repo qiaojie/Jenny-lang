@@ -1,0 +1,11 @@
+// E04（forbid 类型位置全覆盖）：enum 载荷、元组字段、static、impl 方法返回、闭包形参、const 泛型位各一处 gc；期望每处各一条 E0520（共 6 条）
+module case
+struct S { x: i64 }
+enum E { A(gc? S), B }
+struct T { t: (i64, gc? S) }
+static G: gc? S = null
+impl S { fn me(self) -> gc? S { return null } }
+fn h() -> void {
+  val f = fn(p: gc? S) -> void { }
+}
+fn k() -> Vec<gc? S> { return Vec.new() }

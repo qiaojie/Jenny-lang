@@ -1,0 +1,6 @@
+[package]
+name = "case"
+
+[build]
+gc_policy = "rc_only"
+warn_gc_self_cycles = false

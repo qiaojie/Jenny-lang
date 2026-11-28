@@ -1,0 +1,6 @@
+[package]
+name = "case"
+
+[build]
+gc_policy = "cyclic"
+warn_gc_self_cycles = true

@@ -1,0 +1,4 @@
+```jenny_decl
+module pa
+pub struct Node<T> { pub next: gc? T }
+```

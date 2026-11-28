@@ -149,7 +149,7 @@
 | `E0517` | `E0517_DROP_ON_SPECIALIZED_IMPL` | E | 现行 | next/01 §1.5、P-24 §5 | 在特化目标（含具体实参的 impl 目标模式）上编写 `drop` 钩子；`drop` 只允许出现在非泛型 impl 或目标实参全为互不相同 impl 形参（不要求顺序）的 impl 上（2026-11-04 P-24 登记；§10 第 10 项改措辞） |
 | `E0518` | `E0518_AMBIGUOUS_ASSOC_FN_CALL` | E | 现行 | next/01 §1.5、P-24 §5 | 经裸类型头调用关联函数/常量时存在多个目标模式可匹配的候选 impl，期望类型与返回类型均无法唯一选定（2026-11-04 P-24 登记） |
 | `E0519` | `E0519_FIELD_NOT_VISIBLE` | E | 现行 | surface/02 §1.1 | 访问、修改、构造（显式指名或省略无默认值私有字段）、模式解构指名、调用函数类型字段、类型集投影或委托不可见的 `struct` 字段（无修饰符仅声明模块内可见，`pkg` 仅同 `pkg_id` 包内可见，`pub` 全包可见；跨模块 `impl` 与 `pub import` 重导出均不放宽；`P-26`，2026-11-26 落地，台账 D61） |
-| `E0520` | `E0520_GC_FORBIDDEN_BY_POLICY` | E | 已分配 | next/03 §13、surface/02 §4.3 | 有效策略为 `gc_policy = "forbid"`（全目标传染，含可达依赖模块与单态化实例，P-04 Q7）的范围内出现任何 `gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn` 类型或 `new gc` 表达式（P-04 §3.1/§4.2，2026-11-27 `S2.4-0` 登记，随 `S2.4` 落地） |
+| `E0520` | `E0520_GC_FORBIDDEN_BY_POLICY` | E | vnext | next/03 §13、surface/02 §4.3 | 有效策略为 `gc_policy = "forbid"`（全目标传染，含可达依赖模块与单态化实例，P-04 Q7）的范围内出现任何 `gc T` / `gc? T` / `gc(weak) T` / `gc dyn` / `gc fn` 类型或 `new gc` 表达式，或依赖包自身声明 `forbid` 时其源码使用 `gc`（P-04 §3.1/§4.2，2026-11-27 `S2.4-0` 登记，2026-11-28 `S2.4-2` 已实现） |
 | `E0701` | `E0701_AWAIT_OUTSIDE_ASYNC` | E | vnext | next/02 §9 | 非 `async fn` 中使用 `.await` |
 | `E0703` | `E0703_REENTRANT_BLOCK_ON` | E | vnext | next/02 §9 | Continuation 内重入 `block_on` |
 | `E0704` | `E0704_CROSS_DOMAIN_SEND` | E | vnext | next/02 §5、§9 | 跨域传递不满足 `Send` 的数据 |
@@ -171,7 +171,7 @@
 | `W0305` | `W0305_UNUSED_VALUE` | W | 现行 | next/00 §3.2 | 丢弃型表达式语句 `*e`（含语句位块尾）：自动分号常把上一行被换行截断的乘法 `*` 变成独立的前缀解引用语句；是否处于丢弃位依赖外层上下文，属语义检查（P-28 附录 C `R1`）；**`@safe` 不可消** |
 | `W0306` | `W0306_ARENA_MUT_SLICE_NARROWING` | W | vnext | next/04 §6.6 | `arena(mut) []T` 窄化为只读 `arena []T`，或经 `*s` / `for x in s` / `s.get()?` / `s.get_mut()?` 借出只读 `[]T` 视图，提醒只读视图不排除其他可写副本写入（P-07 §3.3.2，2026-11-22 合入；`P-35`，2026-11-24 拍板，`S2.3-1d` 落地）；**可由 `@safe("…")` 消除** |
 | `W0307` | `W0307_UNUSED_SAFE_ATTR` | W | 现行 | next/09、P-07 §3.4.4 | 函数或语句上的 `@safe("…")` 标注覆盖范围内既未放行任何 `E0329` 也未消除任何可消除警告（`W0201` / `W0306`），防止过期申明残留在代码与审计报告中（P-07 §3.4.4，2026-11-22 合入；`P-35`，2026-11-24 拍板，`S2.3-1d` 落地）；**`@safe` 不可消** |
-| `W0308` | `W0308_GC_POTENTIAL_STRONG_CYCLE` | W | 已分配 | next/03 §13、next/05 §5.3 | 单态化强引用类型图 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$ 含至少一条 $E_{\text{gc}}$ 边的强连通分量警告：`gc ↔ handle(own)` 跨界强环在**全部 `gc_policy` 档位**均触发（无法被托管堆后备追踪打断，P-04 附录 C Q8）；纯 `gc` 强环（含 `gc fn` 强捕获、`gc dyn` 擦除及同构自递归类型）在 `gc_policy = "rc_only"` 下触发（自递归提示可通过 `[build] warn_gc_self_cycles = false` 或 `--allow-gc-self-cycles` 静默，P-04 §3.3 / Q4-A）；**`@safe` 不可消**（2026-11-27 `S2.4-0` 登记，随 `S2.4` 落地；不复用已退役 `W0301`） |
+| `W0308` | `W0308_GC_POTENTIAL_STRONG_CYCLE` | W | vnext | next/03 §13、next/05 §5.3 | 单态化强引用类型图 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$ 含至少一条 $E_{\text{gc}}$ 边的强连通分量警告：`gc ↔ handle(own)` 跨界强环在**全部 `gc_policy` 档位**均触发（无法被托管堆后备追踪打断，P-04 附录 C Q8）；纯 `gc` 强环（含 `gc fn` 强捕获、`gc dyn` 擦除及同构自递归类型）在 `gc_policy = "rc_only"` 下触发（自递归提示可通过 `[build] warn_gc_self_cycles = false` 或 `--allow-gc-self-cycles` 静默，P-04 §3.3 / Q4-A）；**`@safe` 不可消**（2026-11-27 `S2.4-0` 登记，2026-11-28 `S2.4-2` 已实现；不复用已退役 `W0301`） |
 | `W0708` | `W0708_NESTED_LOCK_WITHOUT_TOTAL_ORDER` | W | vnext | next/02 §8.1、§9 | 嵌套加锁未走全序获取且未声明层级；**`@safe` 不可消** |
 | `W0710` | `W0710_EXTERNAL_CALL_UNDER_MASKED_LOCK` | W | vnext | next/02 §8.2 | `mask [Lock]` 下的外部调用；**`@safe` 不可消** |
 | `E0209` | — | E | 退役 | next/04 §0（第五轮） | 原 `ARENA_PTR_ESCAPE` / `LOCAL_ARENA_ESCAPE` 静态禁令已废止，码号不复用 |

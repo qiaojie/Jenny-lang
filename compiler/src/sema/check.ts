@@ -24,8 +24,14 @@ import { checkBounds } from "../verify/bounds_prover.ts";
 import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedPackage } from "../module/package.ts";
 import { inferEffects } from "../verify/effect_inferencer.ts";
 import { applySafeSuppressions } from "../verify/safe_attr.ts";
+import {
+  checkGcForbidPolicy,
+  checkGcStrongCycles,
+  resolveEffectiveGcPolicy,
+  type GcPolicyOptions,
+} from "../verify/gc/index.ts";
 
-export type { SemaDiagnostic };
+export type { GcPolicyOptions, SemaDiagnostic };
 export { checkMissingEnsures, checkMissingImpls, checkForbiddenTypes, checkPrivateInBlueprint, checkTypeWellformed, isWarningCode };
 
 /** 词法/语法诊断（含尚未打码的 null）不跑语义。E0109 与 E0101–E0103 不挡。 */
@@ -58,8 +64,9 @@ export function checkModule(
   fileStem: string | null = null,
   pkg: LoadedPackage | null = null,
   allowVnext = false,
+  gcOpts?: GcPolicyOptions,
 ): SemaDiagnostic[] {
-  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext).diagnostics;
+  return checkModuleReport(file, blueprints, fileStem, pkg, allowVnext, gcOpts).diagnostics;
 }
 
 export function checkModuleReport(
@@ -68,6 +75,7 @@ export function checkModuleReport(
   fileStem: string | null = null,
   pkg: LoadedPackage | null = null,
   allowVnext = false,
+  gcOpts?: GcPolicyOptions,
 ): CheckReport {
   const externalDecls: CoreModuleFile[] = [];
   const externalImpls = new Map<string, FlowImpl>();
@@ -229,6 +237,19 @@ export function checkModuleReport(
       pkgDiags.push({ code: mm.code, message: mm.message, fixRecipe: mm.fixRecipe, span: mm.span });
     }
   }
+  // S2.4-2（next/03 §13、P-04 第 1 步）：gc_policy 有效策略、forbid 禁令（E0520）与强引用类型图 G_S SCC（W0308）
+  const resolvedGcPolicy = resolveEffectiveGcPolicy(pkg, gcOpts);
+  const gcForbidDiags = checkGcForbidPolicy(core, coreBps, pkg, resolvedGcPolicy);
+  const gcCycleDiags = checkGcStrongCycles({
+    core,
+    coreBps,
+    pkg,
+    declIdx: declRes.idx,
+    pkgLabels,
+    nameFiles,
+    policy: resolvedGcPolicy,
+  }).diagnostics;
+
   const rawDiags: SemaDiagnostic[] = [
     ...resolved.diagnostics,
     ...depBpOwnDiags,
@@ -240,6 +261,8 @@ export function checkModuleReport(
     ...checkBounds(core),
     ...pkgDiags,
     ...depGateDiags,
+    ...gcForbidDiags,
+    ...gcCycleDiags,
   ];
   return {
     diagnostics: applySafeSuppressions(core, rawDiags, { enableStmt: true, emitUnused: true }),

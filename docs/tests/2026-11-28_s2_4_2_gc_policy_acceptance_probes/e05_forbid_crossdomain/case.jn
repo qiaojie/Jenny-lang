@@ -1,0 +1,4 @@
+// E05（forbid 不叠报 W0308）：跨界强环在 forbid 下只报 E0520，不再叠报 W0308
+module case
+struct Boxed { back: gc? Node = null }
+struct Node { owned: handle(own)? Boxed = null }

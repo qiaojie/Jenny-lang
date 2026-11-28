@@ -1,0 +1,9 @@
+// case: E0520-N9
+// spec: next/03 §13.1、§13.2（传递依赖全目标传染）：app(forbid) -> mid(cyclic) -> leaf(用 gc) 报 E0520
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+import mid.{call_leaf}
+pub fn ok() -> i64 { return call_leaf() }

@@ -1,0 +1,12 @@
+// case: W0308-N7
+// spec: next/03 §13.3（级别 1 元组 / 定长数组 / enum / heap 穿透）：经多种包装与 enum 载荷成环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+enum Link {
+  Empty,
+  Pair((i64, [2]gc? Hub)),
+}
+struct Hub { next: heap? Link = null }

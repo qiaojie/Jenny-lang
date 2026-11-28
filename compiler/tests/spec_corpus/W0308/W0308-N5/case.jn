@@ -1,0 +1,15 @@
+// case: W0308-N5
+// spec: next/03 §13.3（级别 1 gc dyn 擦除强环）：Host 持 gc? dyn Handler 且 MyHandler 擦除为 gc dyn Handler 并回指 gc Host
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+trait Handler { fn run(self) -> void }
+struct Host { h: gc? dyn Handler = null }
+struct MyHandler { host: gc Host }
+impl Handler for MyHandler { fn run(self) -> void { } }
+fn wire(h: gc Host) -> void {
+  val mh: gc MyHandler = new gc MyHandler { host: h }
+  h.h = mh
+}

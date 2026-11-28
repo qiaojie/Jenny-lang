@@ -102,6 +102,10 @@ export const E0518 = "E0518_AMBIGUOUS_ASSOC_FN_CALL";
 
 export const E0519 = "E0519_FIELD_NOT_VISIBLE";
 
+export const E0520 = "E0520_GC_FORBIDDEN_BY_POLICY";
+
+export const W0308 = "W0308_GC_POTENTIAL_STRONG_CYCLE";
+
 export const E0704 = "E0704_CROSS_DOMAIN_SEND";
 
 export const E0713 = "E0713_DOMAIN_BOUND_IN_THREAD_LOCAL";
@@ -210,6 +214,8 @@ export const FIX = {
   [E0226]: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。泛型钩子类型不要以视图实参实例化，或把字段换成拥有值类型（如 String）。",
   [E0518]: "经类型头调用关联函数/常量时多个 impl 目标可匹配且无法唯一选定：改写目标模式使其不相交，或给出期望类型使返回类型只匹配一个 impl（如 `val w: W<i32> = W.mk()`），或经接收者分派。",
   [E0519]: "结构体字段默认模块内私有，`pkg` 仅同包可见，`pub` 全包可见：若需跨模块访问，请在结构体定义处将字段改为 `pub` / `pkg`，或改用该模块提供的构造函数与访问方法。",
+  [E0520]: "当前构建有效策略或该依赖包自身声明了 `gc_policy = \"forbid\"`，禁止使用任何 `gc` 构造器类型或 `new gc` 表达式：请改用 `heap` / `handle(own)` / `arena` 等非托管域，或调整 `[build].gc_policy` / `--gc-policy`（next/03 §13.1、§13.2）。",
+  [W0308]: "强引用类型图存在潜在强引用环：请将回边改为 `gc(weak)` 弱引用或弱柄 `handle T`，或在对象离开作用域前显式置 `null` 拆边；仅 `rc_only` 下的级别 2 同构自递归提示可通过 `[build] warn_gc_self_cycles = false` 或 `--allow-gc-self-cycles` 静默，`@safe` 不可消除本警告（next/03 §13.3）。",
 
   [E0704]: "顶层 static 必须显式包装为 shared(mode) T、FiberLocal<T> 或 ThreadLocal<T>；编译期不可变常量请改用 const。",
   [E0713]: "ThreadLocal<T> 静态变量的载荷类型禁止含域绑定（DomainBound=yes，如 handle T、BumpArena、gc T）；需要域局部存储时请使用 @tls static 或 FiberLocal<T>。",

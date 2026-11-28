@@ -1,0 +1,10 @@
+// case: E0520-N4
+// spec: next/03 §13.1：forbid 策略禁止 gc fn(...) 与 new gc fn[...]
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+fn f() -> gc fn() -> i64 {
+  return new gc fn[]() -> i64 { return 1 }
+}

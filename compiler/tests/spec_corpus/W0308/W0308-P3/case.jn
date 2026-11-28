@@ -1,0 +1,14 @@
+// case: W0308-P3
+// spec: next/03 §13.3（默认 cyclic 正例）：纯 gc 强环（无 handle(own)）在默认 cyclic 档零警告
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-2 仅落地 gc_policy 静态策略，运行期断言随 S2.4-3
+
+module case
+struct Document { pages: Vec<gc Page> }
+struct Page { doc: gc Document }
+struct Controller { on_event: gc? fn() -> void = null }
+fn bind(c: gc Controller) -> void {
+  c.on_event = new gc fn[copy c]() -> void { return }
+}

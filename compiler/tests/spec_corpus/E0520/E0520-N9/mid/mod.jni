@@ -1,0 +1,4 @@
+```jenny_decl
+module mid
+pub fn call_leaf() -> i64
+```

@@ -37,3 +37,20 @@ export {
   pathCrossesGcEdge,
   type GcBindingView,
 } from "./gc_ownership.ts";
+
+export {
+  checkGcForbidPolicy,
+  isValidGcPolicy,
+  resolveEffectiveGcPolicy,
+  type GcPolicy,
+  type GcPolicyOptions,
+  type PkgBuildConfig,
+  type ResolvedGcPolicy,
+} from "./gc_policy.ts";
+
+export {
+  checkGcStrongCycles,
+  type GcCycleCheckInput,
+  type GcCycleCheckResult,
+  type VertexId,
+} from "./gc_cycle_graph.ts";

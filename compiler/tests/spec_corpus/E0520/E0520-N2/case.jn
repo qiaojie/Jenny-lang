@@ -1,0 +1,9 @@
+// case: E0520-N2
+// spec: next/03 §13.1（P-04 §4.1 #3）：forbid 策略禁止 gc(weak) T 类型
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+struct S { x: i64 }
+fn f(w: gc(weak) S) -> bool { return w.is_alive() }

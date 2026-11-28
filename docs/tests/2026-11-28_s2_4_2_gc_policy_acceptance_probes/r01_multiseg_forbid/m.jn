@@ -1,0 +1,4 @@
+// R01（复核：多段 .jni + forbid）：gc 在第二个 jenny_decl 段（m.jni:11:13）和 jenny_test 段（m.jni:16:10）；.jn 入口、.jni 入口、联合入口都应各报一次且落点一致
+module m
+pub struct S { pub x: i64 }
+pub fn g(s: gc S) -> i64 { return s.x }

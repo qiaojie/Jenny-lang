@@ -138,7 +138,7 @@ export function compat(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExpr 
  * S5b1-7（台账 T6）：兼容判定与隐式转换链是同一个判定——不兼容返回 `null`，兼容返回
  * `act → want` 实际发生的转换链（从内向外，`at(-1).to` 即到达去向的类型；没有转换为空数组）。
  * 不记入链的（S5 设计 §3.1）：`never → T`、元组/数组逐分量（落在各自子叶子）、同名实例
- * 实参比对、能力域放行（推不出不写链）。`ToHeapDyn` 现行规则不收裸值进 `heap` 位，没有产生路径。
+ * 实参比对、能力域放行（推不出不写链）。`heap T → heap dyn Trait` 在叶子上写入 `ToHeapDyn`（与 `gc T → gc dyn Trait` 的 `ToDyn` 对称，供 $G_S$ 单源消费擦除点）。
  */
 export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExpr | null): readonly Coercion[] | null {
   // R5-M5：比较前规范化——展开用户别名与透明目标别名（isize/usize，含递归位）
@@ -198,6 +198,10 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
           return [{ kind: "ToDyn", trait: want.inner.target, mut: want.inner.mode === "mut", eraseTy: act, to: want }];
         }
         return yes(compat(dc, want.inner, act.inner));
+      }
+      if (want.ctor === "heap" && act.ctor === "heap" && want.inner.kind === "TypeDyn") {
+        if (act.inner.kind === "TypeDyn") return yes(dynTraitSame(dc, want.inner, act.inner));
+        return [{ kind: "ToHeapDyn", trait: want.inner.target, eraseTy: act, to: want }];
       }
       if (want.ctor !== act.ctor) return OK; // 其余未放开存储域（raw/shared）归各卷规则
       return yes(compat(dc, want.inner, act.inner));

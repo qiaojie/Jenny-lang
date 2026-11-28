@@ -1,0 +1,3 @@
+module lib
+pub struct Peer { pub x: i64 }
+pub struct Node { pub peer: gc? Peer = null }

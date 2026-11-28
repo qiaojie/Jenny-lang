@@ -1,0 +1,3 @@
+module lib
+pub struct S { pub x: i64 }
+pub type G = gc S

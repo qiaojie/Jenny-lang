@@ -17,9 +17,11 @@ import { featureGate } from "./frontend/feature_gate.ts";
 import { type ModuleFile } from "./frontend/surface_ast.ts";
 import { makeSpan, type SourceSpan } from "./frontend/span.ts";
 import { FIX_E0105, parseErrorCode } from "./frontend/forbid.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, checkPrivateInBlueprint, isWarningCode, moduleGateDiags } from "./sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, checkPrivateInBlueprint, isWarningCode, moduleGateDiags, type GcPolicyOptions } from "./sema/check.ts";
 import { importedParseDiagnostics, loadPackage } from "./module/package.ts";
 import { resetCompilerState } from "./state_reset.ts";
+
+export type { GcPolicyOptions };
 
 export interface CliDiagnostic {
   readonly message: string;
@@ -69,6 +71,46 @@ export function toFileSpan(span: SourceSpan, seg: CodeSegment): SourceSpan {
     span.endLine + off,
     span.endCol,
   );
+}
+
+/** 文件坐标 span → 所属物理段段内坐标（toFileSpan 的逆映射） */
+function toSegmentSpan(span: SourceSpan, seg: CodeSegment): SourceSpan {
+  const off = seg.fenceKind === "jn" ? 0 : seg.lineOffset - 1;
+  if (off === 0) return span;
+  return makeSpan(
+    span.file,
+    span.startLine - off,
+    span.startCol,
+    span.endLine - off,
+    span.endCol,
+  );
+}
+
+/**
+ * 按物理文件坐标解析代码段（与 package.ts:parseRawModuleFile 同源：前补 lineOffset - 1 个换行）。
+ * lineOffset <= 1 的段（如 .jn）直接复用原 AST，零额外开销；
+ * 供 checkModule 统一在文件坐标系下运行，消除段内坐标与 pkg / 蓝图文件坐标混用导致的落点错位与去重失配。
+ */
+function segmentFileAst(seg: SegmentOutcome, file: string): ModuleFile {
+  const off = seg.segment.fenceKind === "jn" ? 0 : Math.max(0, seg.segment.lineOffset - 1);
+  if (off === 0) return seg.ast;
+  const lexed = lex("\n".repeat(off) + seg.segment.code, file);
+  return parseTokens(lexed.tokens, file).file;
+}
+
+/** 根据文件坐标行号定位当前文件内包含该行的物理代码段（优先当前段） */
+function findOwnerSegment(segs: readonly SegmentOutcome[], preferred: SegmentOutcome, line: number): SegmentOutcome | null {
+  const inSeg = (s: SegmentOutcome): boolean => {
+    if (s.segment.fenceKind === "jn") return true;
+    const start = s.segment.lineOffset;
+    const count = Math.max(1, s.segment.code.split("\n").length);
+    return line >= start && line < start + count;
+  };
+  if (inSeg(preferred)) return preferred;
+  for (const s of segs) {
+    if (s !== preferred && inSeg(s)) return s;
+  }
+  return null;
 }
 
 /**
@@ -136,7 +178,12 @@ function fileClean(loaded: LoadedFile): boolean {
 }
 
 /** 原 cmdFrontend 检查内核：runSema=false 等价 parse 子命令，true 等价 check。 */
-export function frontendRun(file: string, runSema: boolean, allowVnext: boolean): FrontendResult {
+export function frontendRun(
+  file: string,
+  runSema: boolean,
+  allowVnext: boolean,
+  gcOpts?: GcPolicyOptions,
+): FrontendResult {
   // 每次检查开头统一复位模块级状态：进程内连续检查与逐条起新进程等价（登记表与守卫见 state_reset.ts、tools/state_guard.ts）
   resetCompilerState();
   const current = loadFile(file, allowVnext);
@@ -148,13 +195,19 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
   const paired: MappedDiag[] = [];
 
   if (runSema) {
-    const jniBlueprintAsts = jniSide !== null
-      ? jniSide.segs.filter((s) => isBlueprintFence(s.segment.fenceKind)).map((s) => s.ast)
+    // 语义检查阶段统一使用物理文件坐标 AST（与 package.ts:parseRawModuleFile 同源），
+    // 避免第一轮（.jn / .jni）、第二轮（配对 .jni）与 pkg 跨文件诊断混用段内/文件两套坐标
+    const currentFileAsts = current.segs.map((s) => segmentFileAst(s, file));
+    const jniFileAsts = jniSide === null
+      ? []
+      : (jniSide === current ? currentFileAsts : jniSide.segs.map((s) => segmentFileAst(s, jniSide.file)));
+    const jniBlueprintFileAsts = jniSide !== null
+      ? jniSide.segs.flatMap((s, i) => (isBlueprintFence(s.segment.fenceKind) ? [jniFileAsts[i]!] : []))
       : [];
     const localBlueprints = file.endsWith(".jn")
-      ? (pairOk ? jniBlueprintAsts : [])
-      : jniBlueprintAsts;
-    const segInputs = current.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
+      ? (pairOk ? jniBlueprintFileAsts : [])
+      : jniBlueprintFileAsts;
+    const segInputs = current.segs.map((s, i) => ({ fenceKind: s.segment.fenceKind, ast: currentFileAsts[i]! }));
     // S1.4：包/模块图与效果推导需要文件系统视角——以入口文件为锚装载依赖闭包
     const pkg = loadPackage(file);
     const seen = new Set<string>();
@@ -177,26 +230,44 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
     const depParseBlocked = depParseDiags.some((d) => !isWarningCode(d.code));
     if (!depParseBlocked) {
       const fileStem: string = file.replace(/.*[\\/]/, "").replace(/\.(jn|jni)$/, "");
-      for (const seg of current.segs) {
-        if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
+      // 循环前快照各段解析/门禁阻断状态，避免跨段归属写入的语义错误反向阻断后续段检查
+      const segBlocked = current.segs.map((s) => s.diagnostics.some((d) => blocksSema(d.code)));
+      for (let i = 0; i < current.segs.length; i++) {
+        if (segBlocked[i]) continue;
+        const seg = current.segs[i]!;
+        const segAst = currentFileAsts[i]!;
         // .jni 文件：jenny_test 等非蓝图段以同文件 jenny_decl 段为可见声明域（共用 module_scope）
-        const segBps = segBlueprints(file, segInputs, seg.ast, localBlueprints);
-        for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
+        const segBps = segBlueprints(file, segInputs, segAst, localBlueprints);
+        for (const s of checkModule(segAst, segBps, fileStem, pkg, allowVnext, gcOpts)) {
           const key = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
           if (seen.has(key)) continue;
           seen.add(key);
-          const diag: CliDiagnostic = {
-            message: `[${s.code}] ${s.message}`,
-            span: s.span,
-            code: s.code,
-            fixRecipe: needFix(s.code, s.fixRecipe),
-          };
+          const message = `[${s.code}] ${s.message}`;
+          const fixRecipe = needFix(s.code, s.fixRecipe);
           if (resolve(s.span.file) === resolve(file) || !existsSync(s.span.file)) {
-            seg.diagnostics.push(diag);
+            const owner = resolve(s.span.file) === resolve(file)
+              ? findOwnerSegment(current.segs, seg, s.span.startLine)
+              : seg;
+            if (owner !== null) {
+              owner.diagnostics.push({
+                message,
+                span: toSegmentSpan(s.span, owner.segment),
+                code: s.code,
+                fixRecipe,
+              });
+            } else {
+              paired.push({
+                lines: current.lines,
+                diag: { message, span: s.span, code: s.code, fixRecipe },
+              });
+            }
           } else {
-            // 跨文件落点（包级/效果诊断）：用目标文件行渲染，走 paired 通道
+            // 跨文件落点（配对 .jni / 包级 / 效果诊断）：已为文件坐标，用目标文件行渲染，走 paired 通道
             if (!linesByFile.has(s.span.file)) linesByFile.set(s.span.file, readFileSync(s.span.file, "utf8").split(/\r?\n/));
-            paired.push({ lines: linesByFile.get(s.span.file)!, diag });
+            paired.push({
+              lines: linesByFile.get(s.span.file)!,
+              diag: { message, span: s.span, code: s.code, fixRecipe },
+            });
           }
         }
       }
@@ -211,28 +282,27 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
         jniSide.fenceDiags.length === 0 &&
         jniSide.segs.every((s) => s.parseDiagnostics.length === 0)
       ) {
-        const jniSegInputs = jniSide.segs.map((s) => ({ fenceKind: s.segment.fenceKind, ast: s.ast }));
-        for (const seg of jniSide.segs) {
+        const jniSegInputs = jniSide.segs.map((s, i) => ({ fenceKind: s.segment.fenceKind, ast: jniFileAsts[i]! }));
+        for (let i = 0; i < jniSide.segs.length; i++) {
+          const seg = jniSide.segs[i]!;
           if (seg.diagnostics.some((d) => blocksSema(d.code))) continue;
-          const segBps = segBlueprints(jniSide.file, jniSegInputs, seg.ast, jniBlueprintAsts);
-          for (const s of checkModule(seg.ast, segBps, fileStem, pkg, allowVnext)) {
-            const rawKey = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
-            if (seen.has(rawKey)) continue;
-            const isJniFile = resolve(s.span.file) === resolve(jniSide.file);
-            const fileSp = isJniFile ? toFileSpan(s.span, seg.segment) : s.span;
-            const mappedKey = `${s.code}@${resolve(fileSp.file)}:${fileSp.startLine}:${fileSp.startCol}`;
+          const segAst = jniFileAsts[i]!;
+          const segBps = segBlueprints(jniSide.file, jniSegInputs, segAst, jniBlueprintFileAsts);
+          for (const s of checkModule(segAst, segBps, fileStem, pkg, allowVnext, gcOpts)) {
+            const mappedKey = `${s.code}@${resolve(s.span.file)}:${s.span.startLine}:${s.span.startCol}`;
             if (seen.has(mappedKey)) continue;
             seen.add(mappedKey);
+            const isJniFile = resolve(s.span.file) === resolve(jniSide.file);
             const diag: CliDiagnostic = {
               message: `[${s.code}] ${s.message}`,
-              span: fileSp,
+              span: s.span,
               code: s.code,
               fixRecipe: needFix(s.code, s.fixRecipe),
             };
-            if (!linesByFile.has(fileSp.file) && existsSync(fileSp.file)) {
-              linesByFile.set(fileSp.file, readFileSync(fileSp.file, "utf8").split(/\r?\n/));
+            if (!linesByFile.has(s.span.file) && existsSync(s.span.file)) {
+              linesByFile.set(s.span.file, readFileSync(s.span.file, "utf8").split(/\r?\n/));
             }
-            paired.push({ lines: isJniFile ? jniSide.lines : (linesByFile.get(fileSp.file) ?? []), diag });
+            paired.push({ lines: isJniFile ? jniSide.lines : (linesByFile.get(s.span.file) ?? []), diag });
           }
         }
       }
@@ -339,21 +409,26 @@ export function frontendRun(file: string, runSema: boolean, allowVnext: boolean)
 }
 
 /** 与 `node src/jenny.ts check <file>` 等价的进程内入口（工具用）。 */
-export function checkFile(file: string, allowVnext: boolean): FrontendResult {
-  return frontendRun(file, true, allowVnext);
+export function checkFile(file: string, allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult {
+  return frontendRun(file, true, allowVnext, gcOpts);
 }
 
 /**
  * 批量前端检查（台账 D212 去重）：一次检查同时覆盖 `.jni` 与 `.jn`（或多文件 / 目录）时，
  * 按 `(code, resolve(file), startLine, startCol, message)` 去重，保证配对透传的同一条解析期或配对诊断只报一次。
  */
-export function frontendRunAll(files: readonly string[], runSema: boolean, allowVnext: boolean): FrontendResult[] {
+export function frontendRunAll(
+  files: readonly string[],
+  runSema: boolean,
+  allowVnext: boolean,
+  gcOpts?: GcPolicyOptions,
+): FrontendResult[] {
   const seen = new Set<string>();
   // 归一化解析器文案末尾的段内/文件行号后缀（loadFile 传段内行号、package.ts 传文件行号，span 已统一为文件行号）
   const keyOf = (code: string | null, span: SourceSpan, message: string): string =>
     `${code ?? ""}@${resolve(span.file)}:${span.startLine}:${span.startCol}:${message.replace(/，\d+:\d+）$/, "）")}`;
   return files.map((file) => {
-    const r = frontendRun(file, runSema, allowVnext);
+    const r = frontendRun(file, runSema, allowVnext, gcOpts);
     const fenceDiags = r.current.fenceDiags.filter((fd) => {
       const k = keyOf(parseErrorCode(file), makeSpan(fd.file, fd.line, 1, fd.line, 1), `[围栏] ${fd.message}`);
       if (seen.has(k)) return false;
@@ -391,6 +466,6 @@ export function frontendRunAll(files: readonly string[], runSema: boolean, allow
   });
 }
 
-export function checkFiles(files: readonly string[], allowVnext: boolean): FrontendResult[] {
-  return frontendRunAll(files, true, allowVnext);
+export function checkFiles(files: readonly string[], allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult[] {
+  return frontendRunAll(files, true, allowVnext, gcOpts);
 }

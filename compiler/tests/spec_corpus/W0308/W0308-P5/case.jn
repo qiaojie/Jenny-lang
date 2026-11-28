@@ -1,0 +1,11 @@
+// case: W0308-P5
+// spec: next/03 §13.3（五维 ④ 同名异源成对对照之正例）：本包 Node 持 gc pa.Node，无回指，不因同名误判自环
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-2 仅落地 gc_policy 静态策略，运行期断言随 S2.4-3
+
+module case
+import pa
+import pb
+struct Node { a: gc? pa.Node = null, b: gc? pb.Node = null }

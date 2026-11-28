@@ -1,0 +1,9 @@
+// case: W0308-N9
+// spec: next/03 §13.3（五维 ② 成员导入与 type 别名）：导入别名类型在 rc_only 下成环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+import lib.{GInner}
+fn use_it(g: GInner) -> void { }

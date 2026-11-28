@@ -1,0 +1,9 @@
+// case: E0520-N7
+// spec: next/03 §13.1、§13.2（P-04 Q7 跨包全目标传染）：根包 forbid 导入内部用 gc 的依赖包报 E0520
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+import lib
+pub fn main_fn() -> i64 { return lib.run_gc() }

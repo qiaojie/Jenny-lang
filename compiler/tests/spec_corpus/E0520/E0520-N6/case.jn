@@ -1,0 +1,9 @@
+// case: E0520-N6
+// spec: next/03 §13.1（五维 ② 成员导入与 type 别名）：forbid 经别名与导入使用 gc 报 E0520
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+import lib.{G}
+fn f(g: G) -> i64 { return g.x }

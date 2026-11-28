@@ -12,8 +12,8 @@ import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
-import { loadPackage, reachableModules } from "./module/package.ts";
-import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic } from "./check_file.ts";
+import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy } from "./module/package.ts";
+import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic, type GcPolicyOptions } from "./check_file.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -34,8 +34,10 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     默认启用 deferred 门禁（E0109），--allow-vnext 旁路
   node src/jenny.ts check <file>    在 parse 之上跑直线所有权，以及 E0104/E0107/E0108。
                                     同目录同茎的 .jni 与 .jn 会配对。
-                                    带 E0105 的段跳过语义，避免在残缺 AST 上误报
+                                    带 E0105 的段跳过语义，避免在残缺 AST 上误报；
+                                    支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles
   node src/jenny.ts run <file>      参考执行（M2b-1）：先跑 check，有错误即拒绝执行、非零退出；
+                                    支持 --gc-policy=<cyclic|rc_only|forbid> 与 --allow-gc-self-cycles（透传前置 check）。
                                     通过后生成 JS，在审计运行时上执行，判定内存违例。
                                     默认运行蓝图测试；--fn <名> 自动驱动指定自由函数；--all 驱动
                                     全部自由函数；同目录同茎的 .jni 与 .jn 合并装载。任何一项不是
@@ -96,17 +98,74 @@ function printDiagnostics(file: string, res: Pick<ReturnType<typeof frontendRun>
   }
 }
 
+type ParsedGcCli =
+  | { readonly ok: true; readonly opts: GcPolicyOptions; readonly consumed: ReadonlySet<number> }
+  | { readonly ok: false; readonly error: string };
+
+/**
+ * 解析 `--gc-policy=<mode>`（兼容 `--gc-policy <mode>`）与 `--allow-gc-self-cycles`（surface/02 §4.3 第 4 条）。
+ * 非法或缺失取值按现有 CLI 参数错误做法返回失败，不静默回退。
+ */
+function parseGcPolicyCliArgs(args: readonly string[]): ParsedGcCli {
+  let gcPolicy: GcPolicy | undefined;
+  let allowGcSelfCycles: boolean | undefined;
+  const consumed = new Set<number>();
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (a === "--allow-gc-self-cycles") {
+      allowGcSelfCycles = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--gc-policy") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        return { ok: false, error: "参数错误：--gc-policy 缺少取值（仅允许 cyclic、rc_only 或 forbid）" };
+      }
+      if (!isValidGcPolicy(next)) {
+        return { ok: false, error: `参数错误：--gc-policy 取值 "${next}" 非法（仅允许 cyclic、rc_only 或 forbid）` };
+      }
+      gcPolicy = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--gc-policy=")) {
+      const val = a.slice("--gc-policy=".length);
+      if (!isValidGcPolicy(val)) {
+        return { ok: false, error: `参数错误：--gc-policy 取值 "${val}" 非法（仅允许 cyclic、rc_only 或 forbid）` };
+      }
+      gcPolicy = val;
+      consumed.add(i);
+      continue;
+    }
+  }
+  const opts: GcPolicyOptions = {
+    ...(gcPolicy !== undefined ? { gcPolicy } : {}),
+    ...(allowGcSelfCycles !== undefined ? { allowGcSelfCycles } : {}),
+  };
+  return { ok: true, opts, consumed };
+}
+
 function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
-  const files = args.filter((a) => !a.startsWith("--"));
+  const usageLine = `用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]`;
+  const gcCli = parseGcPolicyCliArgs(args);
+  if (!gcCli.ok) {
+    console.error(gcCli.error);
+    console.error(usageLine);
+    return 1;
+  }
+  const files = args.filter((a, i) => !gcCli.consumed.has(i) && !a.startsWith("--"));
   const aiJson = args.includes("--ai-json");
   const allowVnext = args.includes("--allow-vnext");
   if (files.length === 0) {
-    console.error(`用法：node src/jenny.ts ${cmd} <file.jn|.jni>... [--ai-json] [--allow-vnext]`);
+    console.error(usageLine);
     return 1;
   }
   const results = files.length === 1
-    ? [frontendRun(files[0]!, cmd === "check", allowVnext)]
-    : frontendRunAll(files, cmd === "check", allowVnext);
+    ? [frontendRun(files[0]!, cmd === "check", allowVnext, gcCli.opts)]
+    : frontendRunAll(files, cmd === "check", allowVnext, gcCli.opts);
   const toJsonObj = (r: ReturnType<typeof frontendRun>) => ({
     file: r.file,
     fenceDiagnostics: r.current.fenceDiags,
@@ -169,16 +228,23 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
 const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail", "fault", "timeout", "unrunnable", "illtyped"];
 
 function cmdRun(args: string[]): number {
-  const file = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--fn");
+  const runUsage = "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+  const gcCli = parseGcPolicyCliArgs(args);
+  if (!gcCli.ok) {
+    console.error(gcCli.error);
+    console.error(runUsage);
+    return 1;
+  }
+  const file = args.find((a, i) => !gcCli.consumed.has(i) && !a.startsWith("--") && args[i - 1] !== "--fn");
   if (file === undefined) {
-    console.error("用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--elide-arena-checks]");
+    console.error(runUsage);
     return 1;
   }
   const json = args.includes("--json");
   // 台账 D59：执行前先跑 check（与 `jenny check` 同一入口），有错误就拒绝执行。
   // `--unchecked` 是绕过检查器的内部入口：验收线和工具要把被拒的反例直接送进 jrt，看运行时能不能独立抓到
   if (!args.includes("--unchecked")) {
-    const chk = frontendRun(file, true, false);
+    const chk = frontendRun(file, true, false, gcCli.opts);
     if (chk.errors > 0) {
       if (json) {
         const codes = [...chk.current.segs.flatMap((o) => o.diagnostics.map((d) => d.code)), ...chk.paired.map((p) => p.diag.code)];

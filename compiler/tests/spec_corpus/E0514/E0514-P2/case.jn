@@ -1,0 +1,8 @@
+// case: E0514-P2
+// spec: surface/02 §4.3 第 4 条（P-04 §4.1 #1）：[build] 合法 cyclic 与 warn_gc_self_cycles = true
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+pub fn ok() -> i64 { return 1 }

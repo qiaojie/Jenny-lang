@@ -1,0 +1,4 @@
+// H03（五维③模块限定类型位 + enum 载荷穿透）：S 持 lib.Slot<gc S>；rc_only 期望 W0308（级别 1，多节点 SCC）
+module case
+import lib
+struct S { e: lib.Slot<gc S> }

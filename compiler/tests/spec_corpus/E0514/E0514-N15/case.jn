@@ -1,0 +1,9 @@
+// case: E0514-N15
+// spec: surface/02 §4.3 第 4 条：依赖包 Tapestry.toml [build] 非法取值报 E0514
+// expect: E0514
+// mode: run
+// milestone: M5
+
+module case
+import lib.{x}
+pub fn ok() -> i64 { return x() }

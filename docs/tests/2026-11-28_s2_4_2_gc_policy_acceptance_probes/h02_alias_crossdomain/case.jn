@@ -1,0 +1,5 @@
+// H02（五维②成员导入 + type 别名 + 跨包泛型）：import lib.{HNode}，type HB = HNode<Boxed>，Boxed 持 gc? HB；默认 cyclic 期望 W0308（跨界级别 1）
+module case
+import lib.{HNode}
+type HB = HNode<Boxed>
+struct Boxed { back: gc? HB = null }

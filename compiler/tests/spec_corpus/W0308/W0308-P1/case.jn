@@ -1,0 +1,10 @@
+// case: W0308-P1
+// spec: next/03 §13.3（P-04 §4.1 #6 正例）：纯 heap 自递归与纯 handle(own) 自递归不含 E_gc 零误报
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+struct Tree { left: heap? Tree = null, right: heap? Tree = null }
+struct HNode { next: handle(own)? HNode = null }
+pub fn ok() -> i64 { return 1 }

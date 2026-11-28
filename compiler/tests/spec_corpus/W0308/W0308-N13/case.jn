@@ -1,0 +1,9 @@
+// case: W0308-N13
+// spec: next/03 §13.3（五维 ⑤ 泛型实例化后成环）：struct N<T: NonView> { c: Vec<T> } + 泛型函数闭包单态化捕获成环报 W0308
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+struct N<T: NonView> { c: Vec<T> }
+struct A { n: N<gc A> }

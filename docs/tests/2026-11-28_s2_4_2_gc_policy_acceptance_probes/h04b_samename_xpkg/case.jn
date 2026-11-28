@@ -1,0 +1,4 @@
+// H04b（H04a 改名对照）：本包类型改名 Peer2，结论须与 H04a 一致（零 W0308）
+module case
+import lib
+struct Peer2 { n: lib.Node }

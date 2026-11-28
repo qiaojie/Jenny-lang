@@ -1,0 +1,17 @@
+// case: W0308-P4
+// spec: next/03 §13.3（非强边不入图正例）：gc(weak) 与弱柄 handle 拆边后在 rc_only 零警告
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-2 仅落地 gc_policy 静态策略，运行期断言随 S2.4-3
+
+module case
+struct Controller { on_event: gc? fn() -> void = null }
+fn bind_weak(c: gc Controller) -> void {
+  val wc: gc(weak) Controller = c.weak()
+  c.on_event = new gc fn[copy wc]() -> void {
+    val alive: bool = wc.is_alive()
+  }
+}
+struct Boxed { back: gc? Node = null }
+struct Node { weak_ref: handle Boxed }

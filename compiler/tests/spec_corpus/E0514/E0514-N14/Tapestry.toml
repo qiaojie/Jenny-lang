@@ -1,0 +1,5 @@
+[package]
+name = "case"
+
+[build.sub]
+gc_policy = "rc_only"

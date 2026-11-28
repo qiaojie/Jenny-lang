@@ -40,7 +40,7 @@ const FIX_E0502 = "模块依赖成环：拆出公共底层模块，或将环上�
 const FIX_E0504 = "导入的模块或成员未对外导出：改为从包门面 pub import 的路径导入，在 [modules] 标 vis = \"pub\"，或将成员标 pub。";
 const FIX_E0505 = "在包根 Tapestry.toml 的 [ffi] 表下登记 <alias> = { headers = [\"<header>\"], effects = [...] }，并在 [package] allow_effects 中授予 Unsafe 与对应能力标签。";
 const FIX_E0347_IMPORT = "导入的根名只能是：本包自己的模块、本包 Tapestry.toml [dependencies] 声明的别名、内置的 std；传递依赖请在本包 [dependencies] 里声明。";
-const FIX_E0514 = "修正 Tapestry.toml 清单：检查 [package] 字段、[modules] 的 path 是否存在且 vis 仅取 \"pub\" 或 \"pkg\"、[ffi] 条目格式与 headers/effects 合法性。";
+const FIX_E0514 = "修正 Tapestry.toml 清单：检查 [package] 字段、[modules] 的 path 是否存在且 vis 仅取 \"pub\" 或 \"pkg\"、[ffi] 条目格式与 headers/effects 合法性，以及 [build] 的 gc_policy（\"cyclic\" | \"rc_only\" | \"forbid\"）与 warn_gc_self_cycles（布尔值）。";
 
 /** 包装载阶段保留的模块围栏/词法/解析期错误诊断（台账 D226；不含 W 开头警告） */
 export interface ModuleParseDiag {
@@ -86,6 +86,24 @@ export interface ImportEdge {
   readonly stdTag: string | null; // import std.X 时的末段别名标签（net/fs/env/proc/io）
   readonly unresolved?: string; // 调用方包的名字空间里查不到这条导入（E0347 的说明）
 }
+
+export type GcPolicy = "cyclic" | "rc_only" | "forbid";
+
+export function isValidGcPolicy(v: string): v is GcPolicy {
+  return v === "cyclic" || v === "rc_only" || v === "forbid";
+}
+
+export interface PkgBuildConfig {
+  readonly gcPolicy: GcPolicy;
+  readonly warnGcSelfCycles: boolean;
+  readonly hasExplicitGcPolicy: boolean;
+}
+
+export const DEFAULT_PKG_BUILD_CONFIG: PkgBuildConfig = {
+  gcPolicy: "cyclic",
+  warnGcSelfCycles: true,
+  hasExplicitGcPolicy: false,
+};
 
 export interface TomlFfiEntry {
   readonly alias: string;
@@ -139,6 +157,7 @@ export interface LoadedPackage {
   readonly ffiByPkg?: Map<string, Map<string, TomlFfiEntry>>; // pkgDir → (alias → [ffi] 条目)
   readonly depEdgeGrants?: Map<string, Map<string, Set<string>>>; // callerPkgDir → (calleePkgDir → [dependencies] allow_effects)
   readonly stdGrantsByPkg?: Map<string, Set<string>>; // pkgDir → [dependencies].std.allow_effects
+  readonly buildByPkg?: ReadonlyMap<string, PkgBuildConfig>; // pkgDir → 本包 Tapestry.toml [build] 配置
 }
 
 /** 模块所属包的目录（包级授权、清单、显示名等按目录索引的表的键） */
@@ -230,13 +249,15 @@ interface TomlManifest {
   readonly deps: TomlDepEntry[];
   readonly mods: TomlModEntry[];
   readonly ffi: Map<string, TomlFfiEntry>;
+  readonly build: PkgBuildConfig;
   readonly diags: PkgDiag[];
 }
 
 const STUB_SPAN: SourceSpan = { file: "<manifest>", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
 const ALLOWED_PKG_KEYS = new Set(["name", "version", "edition", "allow_effects"]);
-const ALLOWED_SECTIONS = new Set(["package", "modules", "dependencies", "ffi"]);
+const ALLOWED_SECTIONS = new Set(["package", "modules", "dependencies", "ffi", "build"]);
 const ALLOWED_FFI_KEYS = new Set(["headers", "effects"]);
+const ALLOWED_BUILD_KEYS = new Set(["gc_policy", "warn_gc_self_cycles"]);
 const VALID_FFI_EFFECTS = new Set(["Net", "FileSystem", "Env", "Process", "IO", "Unsafe", "Lock", "Alloc", "Panic"]);
 
 function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest {
@@ -248,6 +269,11 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
   let hasPackageTable = false;
   let packageName: string | null = null;
   let packageAllow: Set<string> | null = null;
+  let seenBuildSection = false;
+  const seenBuildKeys = new Set<string>();
+  let buildGcPolicy: GcPolicy = "cyclic";
+  let buildWarnGcSelfCycles = true;
+  let buildHasExplicitGcPolicy = false;
   const listOf = (v: string): Set<string> =>
     new Set(v.replace(/^\[|\]$/g, "").split(",").map((s) => s.trim().replace(/^"|"$/g, "")).filter((s) => s !== ""));
   const getInline = (val: string, k: string): string | null => {
@@ -267,10 +293,28 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
       if (!ALLOWED_SECTIONS.has(rootSec)) {
         diags.push({
           code: E0514,
-          message: `${tomlFile}：未知清单表 [${section}]（仅支持 [package]、[modules]、[dependencies]、[ffi]）`,
+          message: `${tomlFile}：未知清单表 [${section}]（仅支持 [package]、[modules]、[dependencies]、[ffi]、[build]）`,
           fixRecipe: FIX_E0514,
           span,
         });
+      } else if (rootSec === "build") {
+        if (section !== "build") {
+          diags.push({
+            code: E0514,
+            message: `${tomlFile}：[build] 不支持子表 [${section}]`,
+            fixRecipe: FIX_E0514,
+            span,
+          });
+        } else if (seenBuildSection) {
+          diags.push({
+            code: E0514,
+            message: `${tomlFile}：[build] 表重复定义`,
+            fixRecipe: FIX_E0514,
+            span,
+          });
+        } else {
+          seenBuildSection = true;
+        }
       }
       if (section === "package") hasPackageTable = true;
       continue;
@@ -441,9 +485,83 @@ function parseToml(text: string, tomlFile: string, pkgDir: string): TomlManifest
         }
       }
       ffi.set(alias, { alias, headers, effects, span });
+      continue;
+    }
+    if (section === "build") {
+      const kv = /^([A-Za-z0-9_]+)\s*=\s*(.+)$/.exec(line);
+      if (kv === null) {
+        diags.push({
+          code: E0514,
+          message: `${tomlFile}：[build] 包含非法配置行 \`${line}\``,
+          fixRecipe: FIX_E0514,
+          span,
+        });
+        continue;
+      }
+      const key = kv[1] ?? "";
+      const rawVal = (kv[2] ?? "").trim();
+      if (!ALLOWED_BUILD_KEYS.has(key)) {
+        diags.push({
+          code: E0514,
+          message: `${tomlFile}：[build] 含未知键 \`${key}\`（仅允许 gc_policy 与 warn_gc_self_cycles）`,
+          fixRecipe: FIX_E0514,
+          span,
+        });
+        continue;
+      }
+      if (seenBuildKeys.has(key)) {
+        diags.push({
+          code: E0514,
+          message: `${tomlFile}：[build].${key} 重复定义`,
+          fixRecipe: FIX_E0514,
+          span,
+        });
+        continue;
+      }
+      seenBuildKeys.add(key);
+      if (key === "gc_policy") {
+        const strMatch = /^"([^"\\]*)"$/.exec(rawVal);
+        if (strMatch === null) {
+          diags.push({
+            code: E0514,
+            message: `${tomlFile}：[build].gc_policy 必须为字符串字面量（"cyclic" | "rc_only" | "forbid"），实得 \`${rawVal}\``,
+            fixRecipe: FIX_E0514,
+            span,
+          });
+          continue;
+        }
+        const policyStr = strMatch[1] ?? "";
+        if (!isValidGcPolicy(policyStr)) {
+          diags.push({
+            code: E0514,
+            message: `${tomlFile}：[build].gc_policy 取值 "${policyStr}" 非法（仅允许 "cyclic"、"rc_only" 或 "forbid"）`,
+            fixRecipe: FIX_E0514,
+            span,
+          });
+          continue;
+        }
+        buildGcPolicy = policyStr;
+        buildHasExplicitGcPolicy = true;
+      } else if (key === "warn_gc_self_cycles") {
+        if (rawVal !== "true" && rawVal !== "false") {
+          diags.push({
+            code: E0514,
+            message: `${tomlFile}：[build].warn_gc_self_cycles 必须为布尔字面量（true | false），实得 \`${rawVal}\``,
+            fixRecipe: FIX_E0514,
+            span,
+          });
+          continue;
+        }
+        buildWarnGcSelfCycles = rawVal === "true";
+      }
     }
   }
-  return { hasPackageTable, packageName, packageAllow, deps, mods, ffi, diags };
+  const build: PkgBuildConfig = {
+    gcPolicy: buildGcPolicy,
+    warnGcSelfCycles: buildWarnGcSelfCycles,
+    hasExplicitGcPolicy: buildHasExplicitGcPolicy,
+  };
+  return { hasPackageTable, packageName, packageAllow, deps, mods, ffi, build, diags };
 }
 
 // ---------------------------------------------------------------------------
@@ -800,6 +918,7 @@ export function loadPackage(entryPath: string): LoadedPackage {
   const ffiByPkg = new Map<string, Map<string, TomlFfiEntry>>();
   const depEdgeGrants = new Map<string, Map<string, Set<string>>>();
   const stdGrantsByPkg = new Map<string, Set<string>>();
+  const buildByPkg = new Map<string, PkgBuildConfig>();
   const manifestDiags: PkgDiag[] = [];
   const catalogs = new Map<PkgId, PkgCatalog>();
   const modules: LoadedModule[] = [];
@@ -895,8 +1014,10 @@ export function loadPackage(entryPath: string): LoadedPackage {
       manifestDiags.push(...man.diags);
       ffiByPkg.set(absDir, man.ffi);
       grants.set(absDir, man.packageAllow ?? new Set());
-    } else if (!isRoot) {
-      grants.set(absDir, grants.get(absDir) ?? new Set());
+      buildByPkg.set(absDir, man.build);
+    } else {
+      buildByPkg.set(absDir, DEFAULT_PKG_BUILD_CONFIG);
+      if (!isRoot) grants.set(absDir, grants.get(absDir) ?? new Set());
     }
     const rawPkgName = man?.packageName !== null && man?.packageName !== undefined && man.packageName !== "" ? man.packageName : null;
     const pkgName = shortNameOf(rawPkgName ?? basename(absDir));
@@ -1071,6 +1192,7 @@ export function loadPackage(entryPath: string): LoadedPackage {
     ffiByPkg,
     depEdgeGrants,
     stdGrantsByPkg,
+    buildByPkg,
   };
 }
 

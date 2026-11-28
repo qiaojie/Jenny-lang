@@ -1,0 +1,15 @@
+// case: W0308-N6
+// spec: next/03 §13.3（级别 1 heap dyn 擦除穿透边）：Host 持 heap? dyn Handler 且 MyHandler 擦除为 heap dyn Handler 并回指 gc Host
+// expect: W0308
+// mode: run
+// milestone: M5
+
+module case
+trait Handler { fn run(self) -> void }
+struct Host { h: heap? dyn Handler = null }
+struct MyHandler { host: gc Host }
+impl Handler for MyHandler { fn run(self) -> void { } }
+fn wire(h: gc Host) -> void {
+  val mh: heap MyHandler = new heap MyHandler { host: h }
+  h.h = own mh
+}

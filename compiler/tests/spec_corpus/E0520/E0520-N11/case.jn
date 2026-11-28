@@ -1,0 +1,12 @@
+// case: E0520-N11
+// spec: next/03 §13.1（五维 ⑤ 泛型实参位置）：forbid 包内 Vec<gc S> 报 E0520
+// expect: E0520
+// mode: run
+// milestone: M5
+
+module case
+struct S { x: i64 }
+fn f() -> i64 {
+  val v: Vec<gc S> = Vec.new()
+  return v.len()
+}

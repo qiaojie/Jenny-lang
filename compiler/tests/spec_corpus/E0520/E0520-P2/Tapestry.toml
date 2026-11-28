@@ -1,0 +1,8 @@
+[package]
+name = "case"
+
+[build]
+gc_policy = "cyclic"
+
+[dependencies]
+lib = { path = "lib" }

@@ -1,0 +1,5 @@
+[package]
+name = "lib"
+
+[build]
+gc_policy = "forbid"

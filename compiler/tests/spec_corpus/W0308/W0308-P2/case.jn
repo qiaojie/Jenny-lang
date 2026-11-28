@@ -1,0 +1,13 @@
+// case: W0308-P2
+// spec: next/03 §13.3（P-04 §4.1 #7 级别 2 静默正例）：warn_gc_self_cycles = false 静默 DomNode 自递归提示
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip S2.4-2 仅落地 gc_policy 静态策略，运行期断言随 S2.4-3
+
+module case
+struct DomNode {
+  parent: gc(weak) DomNode,
+  children: Vec<gc DomNode>,
+}
+pub fn ok() -> i64 { return 1 }
