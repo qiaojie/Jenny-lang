@@ -194,3 +194,12 @@ next/03 §1 与 `library/builtin/domains.jni`（`GcRef<T>`、`gc(weak) T`）登�
   - `preflight.ts`（vs `origin/develop`）：1～5、7、8 项均 `PASS`；第 6 项 `impact_scan` 默认模式可比 6095 项（新增拒绝 0、新增接受 11、其他变化 25）返回 **EXIT2（2 处分类错位）**——`docs/tests/2026-11-27_s2_4_0_gc_spec_step0/{01_gc_weak_dom_node.jn,03_a16_dom_node.jn}` 第 0 步误列进 `expected_new_accept`，实测由 12/10 错降为 1 错 `E0211@12:26`（`parent.children.push(child)` 缺 `own`/`.clone()`，符合 `core/02 §2.1` 与 `next/03 §5.4`），已按流程报 `NEED_HUMAN (UNEXPECTED_IMPACT)` 请用户拍板。
   - `patch_census.py compiler`：`S=54 / F=22 / T=7 / R=282 (-1) / W=113 / K=39 (+1) / G=9`；`docs_audit` 失效链接 0。
 - **留给后续切片**：`gc_policy` / `E0520` / `W0308` 归 `S2.4-2`；`jrt` 托管堆运行时、`T15` 退役与 35 号 `A16-P1`/`A16-N1` 归 `S2.4-3`；`KA/KB` 守卫织入归 `S2.5`；具体非泛型类型标注位 `E0335` 统一留待 `D301`。
+
+---
+
+## 人工决策记录（Q2：已完成 S2.4-1 全部代码、真值源同步（G-43/G-44/E0353）、verify/gc/ 独立模块、§2.7 ）
+
+- **选择：** A（（推荐）确认两处 E0211 符合规范，授权将这两份 S2.4-0 探针在任务日志 impact-predict 中由 expected_new_accept 移至 expected_other_change，不改历史探针与编译器行为，续跑 preflight 进入验收）；动作：resume（→ IMPLEMENTING）
+- **说明：** 确认两处 E0211 符合规范
+- **拍板人与时间：** human，2026-11-28 17:08:40 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md`
