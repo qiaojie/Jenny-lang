@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
+| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261128-s2-4-2-gc-policy | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 待处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
+| P01 | T-20261128-s2-4-2-gc-policy | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261128-s2-4-2-gc-policy.md](issues/T-20261128-s2-4-2-gc-policy.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261128-s2-4-2-gc-policy | 运行异常：claude 回执无法解析 | 待拍板 | — | [decisions/T-20261128-s2-4-2-gc-policy_Q1.md](decisions/T-20261128-s2-4-2-gc-policy_Q1.md) |
+| Q01 | T-20261128-s2-4-2-gc-policy | 运行异常：claude 回执无法解析 | 已拍板 | 选 A：实施线不需要操作，让验收线继续 | [decisions/T-20261128-s2-4-2-gc-policy_Q1.md](decisions/T-20261128-s2-4-2-gc-policy_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -100,6 +100,12 @@
 
 - **做了什么**：claude 返回结果未能解析为合法回执（进程退出码 1；回执不是 JSON 对象），暂停等待决策。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 31s · 测试耗时 0s · Token 689.6k（in 16 / out 2.6k / think 1.3k / cache 633.9k） · $0.60 · 10 轮
+
+#### 步骤 7：人工决策 Q1（选 A）（2026-11-28 20:40:57 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：实施线不需要操作，让验收线继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-2-gc-policy/decisions/T-20261128-s2-4-2-gc-policy_Q1.md](decisions/T-20261128-s2-4-2-gc-policy_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,7 +113,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-2-gc-policy · S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）
 
-- **结论**：当前等待你拍板（运行异常：claude 回执无法解析）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 1h3m（Agent 53m20s + 测试 10m10s）
 - **累计 Token 与费用**：agy 890.8k · claude 4.34M ($3.39)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [详细流水](runs/T-20261128-s2-4-2-gc-policy.md)
