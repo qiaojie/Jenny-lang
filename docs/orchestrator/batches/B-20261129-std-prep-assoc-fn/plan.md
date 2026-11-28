@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
+| T-20261129-std-prep-assoc-fn | 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261129-std-prep-assoc-fn | [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [流水](runs/T-20261129-std-prep-assoc-fn.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261129-std-prep-assoc-fn | 【流程摩擦·agy-code·编码与自检】docs_audit.ts 链接检查将前序第 0 步核对补充（80d8d60b）中未加反引号的 Jenny 类型写法  | 低 | 待处理 | [issues/T-20261129-std-prep-assoc-fn.md](issues/T-20261129-std-prep-assoc-fn.md) | — |
+| P01 | T-20261129-std-prep-assoc-fn | 【流程摩擦·agy-code·编码与自检】docs_audit.ts 链接检查将前序第 0 步核对补充（80d8d60b）中未加反引号的 Jenny 类型写法  | 低 | 已处理 | [issues/T-20261129-std-prep-assoc-fn.md](issues/T-20261129-std-prep-assoc-fn.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -79,6 +79,12 @@
 - **做了什么**：D290 和 D320 已同根根本修复：问题在于配对的 `.jni` 蓝图与 `.jn` 实现块在索引层被重复塞入同一方法候选表，导致调用解析误判二义并跳过定型与泛型实例化注解回写。本次直接复用了现成的规范键收敛同模块配对提供者，并让后端零特判直接消费，同时补齐了单分支语料、运行断言和配对 GC 回归锁。全量回归 42/42、目录一致、3 刀单点撤回变异全红、新种子 fuzz 零健全性缺陷且 preflight 全部通过，现转交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m8s · 测试耗时 0s · Token 321.2k（in 260.2k / out 60.9k / think 17.7k / cache 24.28M） · 2 轮
 - **相关产出**：提交 `c7b18ef8` · [docs/log/tasks/T-20261129-std-prep-assoc-fn.md](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [docs/handoff/T-20261129-std-prep-assoc-fn.md](../../../handoff/T-20261129-std-prep-assoc-fn.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-29 04:09:13 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261129-std-prep-assoc-fn。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m21s
+- **相关产出**：提交 `fe474c1e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,8 +92,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-std-prep-assoc-fn · 无 self 关联函数调用的定型与实例化注解：D290 + D320（D318 第 0 步定是否并入）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 41m37s（Agent 41m37s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 46m58s（Agent 41m37s + 测试 5m21s）
 - **累计 Token 与费用**：agy 796.6k · claude 555.6k ($0.72)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-std-prep-assoc-fn.md) · [交接单](../../../handoff/T-20261129-std-prep-assoc-fn.md) · [详细流水](runs/T-20261129-std-prep-assoc-fn.md)
 - **需你留意的任务事项（共 4 项）**：
