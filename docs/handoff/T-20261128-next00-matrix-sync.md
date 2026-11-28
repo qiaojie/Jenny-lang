@@ -118,3 +118,17 @@
   2. 补语料（一例一文件，只锁现行行为）：`type AS<T> = arena []T` 配 `AS<str>`、配 `AS<ViewS>` 均期望 `E0327`；同步 `regression_catalog.md` E16 条数。
   3. 任务日志 §4 `preflight` 行改为实测结论或删去（现为“将于日志提交后执行”，非实测）。
 - **台账：** 本轮不追加“已验收”。
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行者：** `agy-code`（2026-11-28）
+- **返工实现提交：** `7ebc24ca`（后附任务日志更新与本汇总的 `docs(tasks):` 提交）
+- **任务日志：** [`docs/log/tasks/T-20261128-next00-matrix-sync.md`](../log/tasks/T-20261128-next00-matrix-sync.md)
+- **返工内容：**
+  1. 修订 `docs/design/specs/next/08_diagnostics_registry.md` `E0327` 判定：去掉泛型别名子类的“非视图”限定，明确 `E0305` 例外仅限无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型（如 `AP<str>`、`AliasArena1<ViewS>`），并明确 `arena []T` / `arena(mut) []T` 元素位代入（如 `AS<str>`、`AS<ViewS>`）仍报 `E0327`，与 `next/00 §1.7.1` 第 3 条及 `P-33 §9.3` 一致；运行 `diag-sync`，四个 `*-check` 零漂移。
+  2. 新增 2 条独立单文件语料锁定现行行为：`E0327-N7.jn`（`AS<str>` → `E0327`）与 `E0327-N8.jn`（`AS<ViewS>` → `E0327`）；同步 `regression_catalog.md` `E16` 条数与 `spec_gap_ledger.md` `G-45` 状态轨迹。
+  3. 更新任务日志 §4（`preflight` 行改为实测结论并补充返工验证）与“需留意事项（告知）”。
+- **返工提交态实测（`7ebc24ca`）：**
+  - `grammar-check` / `diag-check` / `attr-check` / `builtin-check` 全部零漂移；
+  - 导出副本 `regress` **42/42 通过**（165.2s，`E16` 2579 条 run 2550/2550，`E42` `120/120 + 198/198, compiler_lags=20, formal_lags=0`）、`--catalog` **309/309 一致**。

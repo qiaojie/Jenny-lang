@@ -59,12 +59,16 @@
 
 ## 3. 提交
 
-- `7a7789ca`：`[agy-code] feat(spec+compiler): next/00 §1.7.1 构造器组合矩阵回填（D126 ①、G-45）与 Predicates.lean 同步清零 FM01——X1–X5全过/E42 120/120+198/198（formal_lags=0）/新增14语料/regress 42/42`
-- 紧随其后的 `docs(tasks):` 提交：本任务日志与交接单 `## 完成情况汇总`（以分支末提交为准）。
+- 首轮实现 `7a7789ca`：`[agy-code] feat(spec+compiler): next/00 §1.7.1 构造器组合矩阵回填（D126 ①、G-45）与 Predicates.lean 同步清零 FM01——X1–X5全过/E42 120/120+198/198（formal_lags=0）/新增14语料/regress 42/42`
+- 首轮日志 `e39f192c`：`[agy-code] docs(tasks): T-20261128-next00-matrix-sync 实施日志与完成汇总（自检通过，待独立验收）——X1–X5全过/formal_lags=0/regress 42/42/impact_scan 0变化`
+- 返工实现 `7ebc24ca`：`[agy-code] docs(spec): 返工收紧 next/08 E0327 判定口径（E0305 例外仅限 arena T 对象位）并补 AS<str>/AS<ViewS> 语料（E0327-N7/N8）`
+- 紧随其后的返工 `docs(tasks):` 提交：本任务日志更新与交接单 `## 完成情况汇总（返工）`（以分支末提交为准）。
 
 ---
 
-## 4. 验证（全部为提交态 `7a7789ca` 实测）
+## 4. 验证（全部为提交态实测）
+
+### 4.1 首轮提交态实测（`7a7789ca` / `e39f192c`）
 
 | 检查项 | 命令 / 位置 | 实测结果 |
 | :--- | :--- | :--- |
@@ -77,7 +81,17 @@
 | `docs_audit` | `node compiler/tools/docs_audit.ts --all` | **核心文档链接：失效链接 0 个（168 个文件）**（注：基线既有 `MEMORY.md §1 8.0 KB` 触限，本单未动 `MEMORY.md`） |
 | 撤回变异 ①（导出副本） | 将 `Predicates.lean` 中 `handle × {dyn, fn}` 改回 `E0304`、`lake build` 并重导 `f1_predicates.json`，跑 `formal_diff.ts` | **退出码 1（E42 变红）**：`mat.handle.dyn` 与 `mat.handle.fn` 失配（`expected=["E0304"], actual=["E0203"]`），`matrix 196/198` |
 | 撤回变异 ②（导出副本） | 在 `formal_diff.gaps.json` 恢复一条 `FM01` 豁免（`mat.handle.dyn`），跑 `formal_diff.ts` | **退出码 1（E42 变红）**：报 `FC-9 棘轮过期（matrix mat.handle.dyn，handle dyn P）：两边已精确一致 ["E0203"]`，`matrix 197/198` |
-| `preflight` | `node tools/preflight.ts --task T-20261128-next00-matrix-sync --base origin/develop` | （将于日志提交后执行并核验退出码 0） |
+| `preflight`（`e39f192c`） | `node tools/preflight.ts --task T-20261128-next00-matrix-sync --base origin/develop` | **退出码 0（9/9 项全过）**：真值源零漂移、三件套闭环、工作区洁净、临时措施登记、提交标记、`impact_scan` 6118 可比文件 0 变化、台账只追加、`patch_census`、`formal_check --mode lean` `X1`–`X5` 全过 |
+
+### 4.2 返工轮改动与提交态实测（`7ebc24ca`）
+
+针对独立验收报告 [`2026-11-28_next00_matrix_sync_acceptance.md`](../../tests/2026-11-28_next00_matrix_sync_acceptance.md) 的三项小修（文字口径与边界锁定，**修法性质：根本解决**，直接修正 `next/08` 真值源判定措辞并补齐单文件反例语料）：
+
+1. 改写 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) `E0327` 判定：去掉泛型别名子类的“非视图”限定，明确 `E0305` 例外仅限无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型（如 `AP<str>`、`AliasArena1<ViewS>`），并写明 `arena []T` / `arena(mut) []T` 元素位代入（如 `AS<str>`、`AS<ViewS>`）仍报 `E0327`，与 `next/00 §1.7.1` 第 3 条、`P-33 §9.3` 完全一致。
+2. 新增 2 条独立单文件语料锁定切片元素位边界：`compiler/tests/spec_corpus/E0327/E0327-N7.jn`（`type AS<T> = arena []T` 配 `AS<str>`，期望 `E0327`）与 `compiler/tests/spec_corpus/E0327/E0327-N8.jn`（配 `AS<ViewS>`，期望 `E0327`）；同步更新 `regression_catalog.md` `E16` 条数与 `spec_gap_ledger.md` `G-45` 状态轨迹。
+3. 提交态 `7ebc24ca` 实测：
+   - `diag-sync` 幂等，四个 `*-check` 全部通过零漂移；
+   - 导出副本 `regress` **42 / 42 项通过**（165.2s）：`E16` **2579 条**（run **2550/2550**、gap 25、known 4），`E42` `predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=0)`；`--catalog` 出处 **309 / 清单 309** 一致。
 
 > 注：本单不改编译器语义/后端/运行期，不要求跑 `fuzz` 与 `patch_census.py`。
 
@@ -85,8 +99,8 @@
 
 ## 5. 没做 / 交接
 
-- **提交号**：实现提交 `7a7789ca`（后附本日志与交接汇总的 `docs(tasks):` 提交）。
-- **声称达成项**：`D126` ① 规范与 10 格语料回填、`G-45` 规范与 4 例语料回填、`FM01` 清零（`Predicates.lean` 10 格同步 + 派生向量重导 + `formal_diff.gaps.json` 10 条 `formal_lags` 全部移除、`formal_lags=0`）。
+- **提交号**：首轮实现 `7a7789ca` + 首轮日志 `e39f192c` + 返工实现 `7ebc24ca`（后附本返工日志与交接返工汇总的 `docs(tasks):` 提交）。
+- **声称达成项**：`D126` ① 规范与 10 格语料回填、`G-45` 规范与 6 例语料回填（含返工收紧 `next/08 E0327` 口径与补齐 `AS<str>` / `AS<ViewS>` 两条 `E0327` 语料）、`FM01` 清零（`Predicates.lean` 10 格同步 + 派生向量重导 + `formal_diff.gaps.json` 10 条 `formal_lags` 全部移除、`formal_lags=0`）。
 - **未做（明确不在本单范围）**：
   - `D126` ②（vNext `gc(weak)` / `shared` / `raw` 等 20 条 `compiler_lags`）未触碰，按交接单留归 `S2.4-1` 及后续切片。
   - 编译器源码（`compiler/src/` 非生成物、`compiler/runtime/`）零改动；`docs/design/archive/` 与历史推演报告未动。
@@ -96,7 +110,8 @@
 
 1. 本单同步 `next/00 §1.7.1` 时，按交接单 §2.3 核对 `arena(mut)` 行与 `next/04 §6.2 / §6.5 / §6.6` 一致性，一并在 `arena(mut)` 行视图列末尾补上“其余含视图的具体值类型按第 1 列报 ❌ `E0327`（`G-45`，2026-11-28）”并在 `T?` 列补注 `arena(mut)? T` / `arena(mut)? []T` 为 `E0331`。
 2. `docs_audit` 提示 `MEMORY.md §1 8.0 KB（上限 8.0 KB）` 为基线既有问题（本单未改动 `MEMORY.md`），核心文档 168 个文件失效链接为 0。
+3. 返工轮按验收报告修订 `next/08 E0327` 判定措辞，将 `E0305` 例外严格限定于无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型，明确 `arena []T` / `arena(mut) []T` 元素位代入（`AS<str>`、`AS<ViewS>`）仍报 `E0327`，去掉“非视图”限定，并新增 `E0327-N7.jn`、`E0327-N8.jn` 锁定现行行为（`E16` 2579 条 run 2550/2550）。
 
 ## 流程摩擦
 
-1. `tools/formal_check.ts sync`（`sync` 子命令未支持 `--mode lean`）在仅安装 Lean 工具链、未安装 TLC 后端的执行机上，会先成功写出 `formal/vectors/f1_predicates.json`（137937 字节），随后继续执行 `formal/tla/mutations.json` 登记的 `formal/tla/export_traces.ts` 因缺 TLC 后端返回退出码 1；实际通过 `formal_check.ts sync` 写出 Lean 向量后再运行 `formal_check.ts check --mode lean`（`X5` 逐字节核验一致）绕过完成。建议后续为 `formal_check.ts sync` 补齐 `--mode lean|tla|all` 开关。
+1. （首轮已上报，返工轮不重复上报）`tools/formal_check.ts sync`（`sync` 子命令未支持 `--mode lean`）在仅安装 Lean 工具链、未安装 TLC 后端的执行机上，会先成功写出 `formal/vectors/f1_predicates.json`（137937 字节），随后继续执行 `formal/tla/mutations.json` 登记的 `formal/tla/export_traces.ts` 因缺 TLC 后端返回退出码 1；实际通过 `formal_check.ts sync` 写出 Lean 向量后再运行 `formal_check.ts check --mode lean`（`X5` 逐字节核验一致）绕过完成。本返工轮无新增流程摩擦。
