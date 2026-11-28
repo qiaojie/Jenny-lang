@@ -40,17 +40,17 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [形式化验证线与主线开发管线协同设计](../../../design/tools/formal_pipeline_integration_design.md) 阶段 B 第一单 **`B1`**（你 2026-11-27 拍板 Q5：在 `S2.4` 开工前先让形式化跑通实战）。与 `A1`、`A2` 零文件重叠，可立即并行开跑。
+本批次是 [形式化验证线与主线开发管线协同设计](../../../design/tools/formal_pipeline_integration_design.md) 阶段 B 第一单 **`B1`**（你 2026-11-27 拍板 Q5：在 `S2.4` 开工前先让形式化跑通实战）。前置阶段 A 的 `A1`、`A2`（`tools/formal_check.ts` `X1`–`X6` 门禁）现已全部验收合入 `develop`，本批次将直接在真实 `X6` 门禁下端到端跑通。
 
-**环境前置：** 远端 Linux 编排机放置免 JVM 单文件 `tlc`（`tlc-static`）到 `formal/.tools-cache/tlc` 或 `PATH`；若在本机（Windows 已装好 Java）执行，放置 `tla2tools.jar` 到 `formal/.tools-cache/tla2tools.jar` 即可。
+**环境前置：** 远端 Linux 编排机已在 `A2` 期间配妥 OpenJDK 21 + `~/.local/share/tla/tla2tools.jar`（`~/.config/jenny/formal_env.sh` 导出 `TLA2TOOLS_JAR`；若另放置免 JVM 单文件 `tlc` 则优先走原生二进制）；启动后台编排前确认当前 shell 已加载 `~/.config/jenny/formal_env.sh`（或 `.bashrc` 新会话）即可。
 
 #### 任务：`T-20261127-formal-b1-gc-rc-guard` —— 在写 `S2.4`/`S2.5` 代码前先把 GC 引用计数与 `KA`/`KB` 守卫状态机跑透
 
 - **要解决什么问题？** `S2.4`（统一引用计数、`RC_MAX` 溢出回滚、C15 弱引用表）与 `S2.5`（经共享路径定位最后 `gc` 对象 $O$ 的 `KA` 保活与 `KB` 读写冲突回滚）交错边界极易出现“溢出/冲突抛错后残留半途计数”或“别名覆写导致悬垂”返工。
 - **打算怎么改？**
-  1. 用百余行 `GcRcGuard.tla` 建立有限状态机模型，TLC 100% 穷举所有交错状态；
-  2. 内置 5 刀撤回变异（漏 `KA`、漏 `KB`、漏冲突回滚、漏溢出回滚、漏弱表代际推进），确认每一刀都能被不变量当场抓红；
-  3. 导出代表见证与故障边界序列 `formal/vectors/gc_rc_guard_traces.json`，并整理一份直接给 `S2.4`/`S2.5` 第 0 步设计卡对账用的必做防线清单。
+  1. 用百余行 `GcRcGuard.tla` 建立有限状态机模型，由 `formal_check.ts check --mode tla`（`X6`）驱动 TLC 100% 穷举所有交错状态；
+  2. 按 `A2` 固化的 `mutations.json`（v1）格式内置 5 刀撤回变异（漏 `KA`、漏 `KB`、漏冲突回滚、漏溢出回滚、漏弱表代际推进），确认每一刀都能被不变量当场抓红；
+  3. 通过确定性纯 Node 导出脚本 `formal/tla/export_traces.ts`（接入 `formal_check.ts sync` 零漂移校验）导出代表见证与故障边界序列 `formal/vectors/gc_rc_guard_traces.json`，并整理一份直接给 `S2.4`/`S2.5` 第 0 步设计卡对账用的必做防线清单。
 
 #### 详细文档链接
 - 交接单：[T-20261127-formal-b1-gc-rc-guard.md](../../../handoff/T-20261127-formal-b1-gc-rc-guard.md)

@@ -57,3 +57,20 @@
    - `formal/vectors/gc_rc_guard_traces.json` JSON 结构合法、覆盖全部关键正向与故障回滚场景（含 `REFCOUNT_OVERFLOW`、`RUNTIME_BORROW_VIOLATION`、别名覆写下 `KA` 保活、C15 弱表失效）；
    - 仓库无遗留 `states/` 或 `.jar`/二进制未忽略垃圾文件；四个 `*-check` 与 `cd compiler && node tools/regress.ts`、`--catalog` 全绿；`node tools/preflight.ts --task T-20261127-formal-b1-gc-rc-guard --base origin/develop`（手动本地则 `--base develop`）退出码 `0`。
 3. 补全任务日志 `docs/log/tasks/T-20261127-formal-b1-gc-rc-guard.md` 并在本交接单末尾追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`），提交到工作分支（编排模式下不手动 `git push`）。
+
+## 交接单勘误（2026-11-28，`A2` 与 Wave 1 流程摩擦单合入后对齐）
+
+1. **`formal/tla/mutations.json` 严格对齐 `A2` 已落地的 `v1` Schema，不再自建运行器**：
+   - 前置工具单 [`T-20261127-formal-a2-pipeline-gates`](./T-20261127-formal-a2-pipeline-gates.md)（`A2`，[`tools/formal_check.ts`](../../tools/formal_check.ts)）已验收合入 `develop`。本单 `formal/tla/mutations.json` 必须严格遵循 [`formal/README.md`](../../formal/README.md) §4.4 的 `v1` 格式（顶层仅限 `schemaVersion: 1`、`models`、`auxiliary`、`vectorExports`，未知字段直接判 FAIL）；
+   - 若使用诱捕见证轨迹的辅助配置（如 `GcRcGuardTrace.cfg`），**必须登记在 `auxiliary: [{ cfg, reason }]`**（未登记的 `.cfg` 会被 `X6` 判 FAIL）；
+   - 自检与 `PREFLIGHT` 第 9 项统一运行 `node tools/formal_check.ts check --mode tla`，**不再新建冗余的 `formal/tla/check_tla.ts`**。
+2. **`gc_rc_guard_traces.json` 必须配确定性导出脚本并登记 `vectorExports`**：
+   - `X6` 与 `node tools/formal_check.ts sync` 强制校验两点：① `formal/vectors/` 下所有文件均在导出清单中登记（否则报“来源不明的向量”FAIL）；② 从仓库根执行 `vectorExports` 的 `argv` 时，**`stdout` 必须与 `formal/vectors/gc_rc_guard_traces.json` 逐字节一致**；
+   - 本单须新建纯 Node 导出脚本 `formal/tla/export_traces.ts`（仅用 `node:*` 内建模块、零第三方依赖、兼容 `erasableSyntaxOnly`；输出 JSON **严禁含运行时间戳、耗时或临时目录路径**；若脚本内部驱动 TLC，后端探测顺序对齐 `TLC_BIN` → `formal/.tools-cache/tlc[.exe]` → `PATH` 中的 `tlc` → `java` + `TLA2TOOLS_JAR` / `formal/.tools-cache/tla2tools.jar`），并在 `mutations.json` 的 `vectorExports` 登记 `{ "vector": "gc_rc_guard_traces.json", "argv": ["node", "formal/tla/export_traces.ts"] }`；
+   - 运行 `node tools/formal_check.ts sync` 生成向量后，**必须将 `formal/vectors/gc_rc_guard_traces.json` 与 `formal/tla/*` 生成源同批暂存提交**（单独暂存向量会被 `pre-commit` 钩子当场拒绝）。
+3. **忽略规则写入 `formal/.gitignore`**：
+   - §3.1 所述忽略规则落在 [`formal/.gitignore`](../../formal/.gitignore)（追加 `/.tools-cache/`、`**/states/` 及 TLC 运行期副产物），不改仓库根 `.gitignore`。
+4. **第 0 步设计卡节名与 `S2.4-0` 现行规范对齐**：
+   - 按 [`T-20261128-orch-wave1-friction`](./T-20261128-orch-wave1-friction.md) 新规，第 0 步设计卡 §2.4 原“## 待裁定项”改为 **`## 待用户裁定项`**（无则写“无”，非空必 `NEED_HUMAN`）与可选 **`## 请验收线确认项`** 两节；任务日志末尾按模板保留 `## 需留意事项（告知）` 与 `## 流程摩擦`；
+   - 规范对标直接以 `S2.4-0`（`af98bc8b`）落卷后的现行 `next/03`、`core/02 §2.3.1`（含 `*g = rhs` 原位整值覆写保地址/`rc`/弱表项 + `KB` 写检查点）、`next/03 §5`（`gc(weak) T` 内建 `null` 与 C15 规范化判空）及已修正 `KA`/`KB` 笔误的 `runtime/04` 为准；
+   - 本单保持纯 `formal/` 边界，不触碰 `tools/formal_check.ts`。
