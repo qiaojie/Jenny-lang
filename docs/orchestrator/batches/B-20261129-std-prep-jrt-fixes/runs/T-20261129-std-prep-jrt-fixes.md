@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-std-prep-jrt-fixes.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-std-prep-jrt-fixes
-- 工作分支：orch/T-20261129-std-prep-jrt-fixes；最新提交：56d7790b
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 44m19s（Agent 38m17s + 测试 6m2s）；消耗：agy 800.3k · claude 780.2k ($0.93)
+- 工作分支：orch/T-20261129-std-prep-jrt-fixes；最新提交：0ea0db87
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h3m（Agent 45m13s + 测试 18m5s）；消耗：agy 800.3k · claude 6.69M ($4.03)
 
 ## 状态迁移
 
@@ -18,11 +18,16 @@
 | 2026-11-29 03:39:05 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-29 04:01:02 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 6b39af75 |
 | 2026-11-29 04:07:07 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-jrt-fixes |
+| 2026-11-29 04:26:11 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- regress --full --with-cli：42/42
+- patch_census：| 合计 | 57 | 23 | 7 | 281 | 114 | 39 | 9 |
+- impact_scan：可比 6617 个，预测外 0 处
+- fuzz：种子 1018516001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
