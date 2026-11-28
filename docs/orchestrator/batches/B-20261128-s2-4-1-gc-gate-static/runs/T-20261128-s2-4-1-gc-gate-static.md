@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：f7ec575e
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 2h37m（Agent 2h13m + 测试 23m54s）；消耗：agy 3.11M · claude 32.39M ($13.37)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：5e522bf9
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 2 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 2h48m（Agent 2h16m + 测试 31m35s）；消耗：agy 3.11M · claude 38.93M ($15.38)
 
 ## 状态迁移
 
@@ -31,15 +31,16 @@
 | 2026-11-28 18:12:55 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q3：选 A，续跑（→ IMPLEMENTING）；确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核 |
 | 2026-11-28 18:15:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 65129a44 |
 | 2026-11-28 18:19:05 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261128-s2-4-1-gc-gate-static |
+| 2026-11-28 18:30:02 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261128-s2-4-1-gc-gate-static |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
 - regress --full --with-cli：42/42
 - patch_census：| 合计 | 54 | 22 | 7 | 282（-1） | 113 | 39（+1） | 9 |
-- impact_scan：可比 6136 个，预测外 1 处
-- fuzz：种子 420293002，健全性缺陷 0/0
+- impact_scan：可比 6136 个，预测外 0 处
+- fuzz：种子 420293003，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -61,8 +62,15 @@
 - 合并后实测：规范语料 2692 条，run 2670/2670、gap 18、known 4；E42 compiler_lags=16、formal_lags=0（本单删去 4 条 compiler_lags，基准把 FM01 清零，两者叠加）；已写进回测清单 E16 / E42。
 - 业务裁定补记（用户决策 Q3 选 A）：并行单 next00-matrix-sync 新探针 l10_generic_alias_inst.jn 落入 otherChange 是因 post_inst.ts handle_tree_only 跳过 TypeDyn/TypeFn 去除与 E0305 叠报的冗余 E0335（拒绝结论不变），已补入 impact-predict 的 expected_other_change 并在日志补记。
 - 连带根本修复补登与补锁（返工 1 R1～R3）：D315（E0211-P17/N94）、D316 选 a（E0345-N411～N415）与 Q11 arena 头（E0515-N71）均已锁死并推进 D315/D316 台账至待验收。
+- 合并基准时本单语料 E0305-N40 与基准同号用例撞号，本单用例已顺延为 E0305-N41。
+- 本单顺带修好的两处基线问题随本单关闭：D315（heap 上 return *p 读出口径，基线在 own p: heap U 上放行，运行期 UAF）和 D316（嵌套位置的 handle(own) / borrow(mut) / arena(mut) 与不带参数的版本被当成同一类型），均已验收。
+- post_inst 的 handle_tree_only 对 dyn / fn 内层不再叠报 E0335，只保留 E0305，已按用户决策 Q3 确认。
+- T15 运行期失败关闭仍在用，等 S2.4-3 的 gc 托管堆运行时落地后退役；本单正例一律 exec: skip。
+- D317（(*p).m(...) 同名冲突提示的覆盖面）仍开放，留在 Minor 清债池；next/08 的 E0213 判定列漏写 TreeOnly，仍待规范清债。
+- 具体非泛型类型位的 gc 宿主 E0335 按用户裁定 A，与 handle 一起留给 D301 收口单。
 
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“需要停下来问”写着“impact_scan 门禁一遍出现任何变化”就停单，而本单的目标正是放开 gc 门禁，默认模式下用到 gc 的文件诊断必然改变（交接单 §4 第 6 条本身也要求逐个预测这些变化），两条要求互相矛盾；本轮按更具体的 §4 第 6 条裁断为“出现预测之外的变化才停单”，并写进 step0_notes。建议交接单模板对放开门禁类任务改用这一措辞。
 - 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控提示要求解冲突后“运行相关 *-check”，但没给入口：compiler/package.json 只有 typecheck 脚本，根目录也没有 package.json；最后从 spec_change_sop.md 查到要用 node src/jenny.ts <name>-check 在 compiler/ 下运行，才跑成 grammar/diag/attr/builtin 四项检查。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】impact_scan 的预测对照规则有缺口：实施方的 impact-predict 是在合并基准之前写的，主控却在合并最新基准之后才跑 impact_scan。基准里并行单新增的探针 l10_generic_alias_inst.jn 受本单改动影响，实施方事先不可能列进预测；现行规则也没有“合并后对基准新增文件重新预测”的口径，只能整轮退回，再走一次用户决策（Q3）补登。

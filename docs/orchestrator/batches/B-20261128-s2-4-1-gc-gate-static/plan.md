@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,6 +28,7 @@
 | P05 | T-20261128-s2-4-1-gc-gate-static | 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控提示要求解冲突后“运行相关 *-check”，但没给入口：compiler/packag | 低 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
 | P06 | T-20261128-s2-4-1-gc-gate-static | 验收线退回：R1（D315）：按实施 SOP §4.3 在任务日志设计卡和修法性质表补登 ownership_checker.ts 返回值检查里对 deref  | 中 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
 | P07 | T-20261128-s2-4-1-gc-gate-static | 第 2 轮验收仍要求返工，未满足自动续返工条件：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍要求返工：主控实测事实不达标。未自动 | 低 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
+| P08 | T-20261128-s2-4-1-gc-gate-static | 【流程摩擦·claude-acceptance·独立验收与对齐基准】impact_scan 的预测对照规则有缺口：实施方的 impact-predict 是在合 | 低 | 已处理 | [issues/T-20261128-s2-4-1-gc-gate-static.md](issues/T-20261128-s2-4-1-gc-gate-static.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -182,6 +183,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261128-s2-4-1-gc-gate-static。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m24s
 - **相关产出**：提交 `f7ec575e`
+
+#### 步骤 19：独立返工复核（PASS_WITH_NOTES）（2026-11-28 18:30:00 +09:00）
+
+- **做了什么**：这一轮实施方没有改编译器代码，只是把上次指出的三处改动补上了测试和说明。我在基线上确认这 8 个新测试都报红，在新版本上都通过；再把那三处逐一改回去，新测试都能当场报红，说明确实锁住了。上一轮写的 71 个刁钻用例在合并最新 develop 后重跑也全部通过，所以这一单可以收尾。顺带修好的两个老问题（其中一个会导致内存释放后再使用）随本单一起关闭。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m11s · 测试耗时 7m41s · Token 6.54M（in 36 / out 17.6k / think 2.5k / cache 6.48M） · $2.01 · 19 轮
+- **相关产出**：提交 `5e522bf9` · [docs/tests/2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md](../../../tests/2026-11-28_s2_4_1_gc_gate_static_acceptance_rework.md) · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -189,11 +196,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h37m（Agent 2h13m + 测试 23m54s）
-- **累计 Token 与费用**：agy 3.11M · claude 32.39M ($13.37)
+- **结论**：独立验收与全量门禁全部通过（自动返工 2 次），分支 `orch/T-20261128-s2-4-1-gc-gate-static` 已推送，待合入 develop。
+- **总耗时拆解**：总 2h48m（Agent 2h16m + 测试 31m35s）
+- **累计 Token 与费用**：agy 3.11M · claude 38.93M ($15.38)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)
-- **需你留意的任务事项（共 18 项）**：
+- **需你留意的任务事项（共 24 项）**：
   - 业务裁定补记（用户决策 Q1 / D301 选 A）：E0335 在 gc 宿主上的检查粒度与现行 handle 严格对齐，具体非泛型类型标注位统一留待 D301 收口。
   - 业务裁定补记（用户决策 Q2 选 A）：确认 S2.4-0 两份仅解析探针（01_gc_weak_dom_node.jn、03_a16_dom_node.jn）第 12 行 parent.children.push(child) 报 E0211 符合 core/02 §2.1，已在 impact-predict 移至 expected_other_change（不改历史探针与编译器行为）。
   - 连带根本修复同源小漏洞（SOP §4.3）：new handle own p（p: heap T）遗漏 E0515 已随 Q11 在同入口一并根本修复并提示改写 own *p。
@@ -212,7 +219,14 @@
   - 合并后实测：规范语料 2692 条，run 2670/2670、gap 18、known 4；E42 compiler_lags=16、formal_lags=0（本单删去 4 条 compiler_lags，基准把 FM01 清零，两者叠加）；已写进回测清单 E16 / E42。
   - 业务裁定补记（用户决策 Q3 选 A）：并行单 next00-matrix-sync 新探针 l10_generic_alias_inst.jn 落入 otherChange 是因 post_inst.ts handle_tree_only 跳过 TypeDyn/TypeFn 去除与 E0305 叠报的冗余 E0335（拒绝结论不变），已补入 impact-predict 的 expected_other_change 并在日志补记。
   - 连带根本修复补登与补锁（返工 1 R1～R3）：D315（E0211-P17/N94）、D316 选 a（E0345-N411～N415）与 Q11 arena 头（E0515-N71）均已锁死并推进 D315/D316 台账至待验收。
-- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 合并基准时本单语料 E0305-N40 与基准同号用例撞号，本单用例已顺延为 E0305-N41。
+  - 本单顺带修好的两处基线问题随本单关闭：D315（heap 上 return *p 读出口径，基线在 own p: heap U 上放行，运行期 UAF）和 D316（嵌套位置的 handle(own) / borrow(mut) / arena(mut) 与不带参数的版本被当成同一类型），均已验收。
+  - post_inst 的 handle_tree_only 对 dyn / fn 内层不再叠报 E0335，只保留 E0305，已按用户决策 Q3 确认。
+  - T15 运行期失败关闭仍在用，等 S2.4-3 的 gc 托管堆运行时落地后退役；本单正例一律 exec: skip。
+  - D317（(*p).m(...) 同名冲突提示的覆盖面）仍开放，留在 Minor 清债池；next/08 的 E0213 判定列漏写 TreeOnly，仍待规范清债。
+  - 具体非泛型类型位的 gc 宿主 E0335 按用户裁定 A，与 handle 一起留给 D301 收口单。
+- **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“需要停下来问”写着“impact_scan 门禁一遍出现任何变化”就停单，而本单的目标正是放开 gc 门禁，默认模式下用到 gc 的文件诊断必然改变（交接单 §4 第 6 条本身也要求逐个预测这些变化），两条要求互相矛盾；本轮按更具体的 §4 第 6 条裁断为“出现预测之外的变化才停单”，并写进 step0_notes。建议交接单模板对放开门禁类任务改用这一措辞。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控提示要求解冲突后“运行相关 *-check”，但没给入口：compiler/package.json 只有 typecheck 脚本，根目录也没有 package.json；最后从 spec_change_sop.md 查到要用 node src/jenny.ts <name>-check 在 compiler/ 下运行，才跑成 grammar/diag/attr/builtin 四项检查。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】impact_scan 的预测对照规则有缺口：实施方的 impact-predict 是在合并基准之前写的，主控却在合并最新基准之后才跑 impact_scan。基准里并行单新增的探针 l10_generic_alias_inst.jn 受本单改动影响，实施方事先不可能列进预测；现行规则也没有“合并后对基准新增文件重新预测”的口径，只能整轮退回，再走一次用户决策（Q3）补登。
 <!-- ORCH:END:human_summary -->
