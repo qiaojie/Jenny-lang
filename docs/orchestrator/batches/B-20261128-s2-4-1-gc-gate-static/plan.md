@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -118,6 +118,12 @@
 - **做了什么**：用户拍板选择 A（resume）：确认两处 E0211 符合规范。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md)
+
+#### 步骤 9：编码与自检（2026-11-28 17:12:50 +09:00）
+
+- **做了什么**：S2.4-1 已全部实现并完成自检：放开了 gc 整族类型与构造门禁，落地了独立的 gc 静态验证子模块、Q1～Q6/Q10/Q11 与 E0208/E0213/E0215/E0335/E0353/D297/G-43/G-44 全部规则，并在运行期接入了随 S2.4-3 退役的失败关闭守卫 T15。按你 Q2 选 A 修正了两份 S2.4-0 历史探针的预测分桶后，全量回归 42/42、9/9 撤回变异、3000 次模糊测试（0 健全性缺陷）与 preflight 全 8 项均已全部通过，现可进入独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 4m7s · 测试耗时 0s · Token 35.6k（in 26.0k / out 9.6k / think 2.0k / cache 941.5k） · 5 轮
+- **相关产出**：提交 `f3e1e722` · [docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -125,11 +131,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h37m（Agent 1h37m + 测试 0s）
-- **累计 Token 与费用**：agy 2.73M · claude 5.17M ($3.49)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h41m（Agent 1h41m + 测试 0s）
+- **累计 Token 与费用**：agy 2.76M · claude 5.17M ($3.49)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 8 项）**：
+  - 业务裁定补记（用户决策 Q1 / D301 选 A）：E0335 在 gc 宿主上的检查粒度与现行 handle 严格对齐，具体非泛型类型标注位统一留待 D301 收口。
+  - 业务裁定补记（用户决策 Q2 选 A）：确认 S2.4-0 两份仅解析探针（01_gc_weak_dom_node.jn、03_a16_dom_node.jn）第 12 行 parent.children.push(child) 报 E0211 符合 core/02 §2.1，已在 impact-predict 移至 expected_other_change（不改历史探针与编译器行为）。
+  - 连带根本修复同源小漏洞（SOP §4.3）：new handle own p（p: heap T）遗漏 E0515 已随 Q11 在同入口一并根本修复并提示改写 own *p。
+  - 形式化差距表 formal_diff.gaps.json 净减 4 条 compiler_lags（S2.4 2 条 + D126 2 条），E42 保持 predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)，未改任何向量。
+  - 新登记临时措施 T15（docs/ledger/compiler.md）：gen.ts 复用 Unsupported 通道拦截运行期 gc 用法（覆盖 dependencyInputs，豁免 TypeQueryExpr），exec_tests #108 锁死，计划随 S2.4-3 退役。
+  - next/08 E0213 判定列口径漏写 TreeOnly 提醒：本单严格以 next/03 §11 第 2 条（MayContainStrongGc ∨ TreeOnly）为准实现。
+  - Q4 维 ④ 语料替换说明：局部声明 trait Eq 触发 E0317（内建 trait 禁止重定义），按第 0 步核对补充改落合法成对同构探针 E0515-P44（本地 struct Item vs 跨包 a.Item）。
+  - 既有占位语料与 type_identity_tests.ts T4-M4 已将占位 gc 迁至 shared 并更新头注释。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“需要停下来问”写着“impact_scan 门禁一遍出现任何变化”就停单，而本单的目标正是放开 gc 门禁，默认模式下用到 gc 的文件诊断必然改变（交接单 §4 第 6 条本身也要求逐个预测这些变化），两条要求互相矛盾；本轮按更具体的 §4 第 6 条裁断为“出现预测之外的变化才停单”，并写进 step0_notes。建议交接单模板对放开门禁类任务改用这一措辞。
 <!-- ORCH:END:human_summary -->

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261128-s2-4-1-gc-gate-static
-- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：f7290693
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
-- 耗时拆解：总 1h37m（Agent 1h37m + 测试 0s）；消耗：agy 2.73M · claude 5.17M ($3.49)
+- 工作分支：orch/T-20261128-s2-4-1-gc-gate-static；最新提交：d3757bb9
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 1 次
+- 耗时拆解：总 1h41m（Agent 1h41m + 测试 0s）；消耗：agy 2.76M · claude 5.17M ($3.49)
 
 ## 状态迁移
 
@@ -22,10 +22,22 @@
 | 2026-11-28 16:00:01 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-28 17:06:09 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（UNEXPECTED_IMPACT）；决策单 docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q2.md |
 | 2026-11-28 17:08:40 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；确认两处 E0211 符合规范 |
+| 2026-11-28 17:12:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 f3e1e722 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 业务裁定补记（用户决策 Q1 / D301 选 A）：E0335 在 gc 宿主上的检查粒度与现行 handle 严格对齐，具体非泛型类型标注位统一留待 D301 收口。
+- 业务裁定补记（用户决策 Q2 选 A）：确认 S2.4-0 两份仅解析探针（01_gc_weak_dom_node.jn、03_a16_dom_node.jn）第 12 行 parent.children.push(child) 报 E0211 符合 core/02 §2.1，已在 impact-predict 移至 expected_other_change（不改历史探针与编译器行为）。
+- 连带根本修复同源小漏洞（SOP §4.3）：new handle own p（p: heap T）遗漏 E0515 已随 Q11 在同入口一并根本修复并提示改写 own *p。
+- 形式化差距表 formal_diff.gaps.json 净减 4 条 compiler_lags（S2.4 2 条 + D126 2 条），E42 保持 predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=10)，未改任何向量。
+- 新登记临时措施 T15（docs/ledger/compiler.md）：gen.ts 复用 Unsupported 通道拦截运行期 gc 用法（覆盖 dependencyInputs，豁免 TypeQueryExpr），exec_tests #108 锁死，计划随 S2.4-3 退役。
+- next/08 E0213 判定列口径漏写 TreeOnly 提醒：本单严格以 next/03 §11 第 2 条（MayContainStrongGc ∨ TreeOnly）为准实现。
+- Q4 维 ④ 语料替换说明：局部声明 trait Eq 触发 E0317（内建 trait 禁止重定义），按第 0 步核对补充改落合法成对同构探针 E0515-P44（本地 struct Item vs 跨包 a.Item）。
+- 既有占位语料与 type_identity_tests.ts T4-M4 已将占位 gc 迁至 shared 并更新头注释。
 
 ## 流程摩擦
 
