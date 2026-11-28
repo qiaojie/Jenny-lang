@@ -14,11 +14,11 @@
 - [x] 开工前排雷：[GC 现状与开工前排雷](./2026-11-26_wave2_gc_readiness.md)（缺口 W2-1～W2-19；用户 2026-11-27 两批拍板，§6、§9.2） ✅ 2026-11-27 · `7c7ea194`
 - [x] `S2.4-0` GC 规范与真值源前置（落实两批拍板与 P-04 第 1 步落卷，`gc` 内建登记与新诊断登记，runtime/04 同步、关 `G-42`；不放开门禁）：[交接单](../handoff/T-20261127-s2-4-0-gc-spec.md)，批次 [`B-20261127-s2-4-0-gc-spec`](../orchestrator/batches/B-20261127-s2-4-0-gc-spec/plan.md)（2026-11-27 起草；纯文档，可与 `P-29` / `G-41` 并行）。✅ 2026-11-27 · `af98bc8b` · [验收报告](../tests/2026-11-26_s2_4_0_gc_spec_acceptance.md)（关 `G-42`，P-04 第 1 步规范已验收；新登 `G-43` 待 `S2.4` 前裁定、`G-44` 随 `S2.4`）
 - [x] S2.4 前编译器清障：`D127` + `D232`（泛型实例化后复查含函数体）、`D289` + `D291`（`jrt` 闭包调用）：[交接单](../handoff/T-20261127-s2-4-prep-cleanup.md)，批次 [`B-20261127-s2-4-prep-cleanup`](../orchestrator/batches/B-20261127-s2-4-prep-cleanup/plan.md) ✅ 2026-11-27 · 快进合入，收口 `13ba0c29` · [验收报告](../tests/2026-11-27_s2_4_prep_cleanup_acceptance.md)（关 `D127`、`D232`、`D289`、`D291`；新登 `D301`～`D303`；第 0 步登记 `D299`（🔴 已排入 B1）、`D300`）
-- [ ] **`S2.4` 前形式化先行**（[协同整体设计](../design/tools/formal_pipeline_integration_design.md) 2026-11-27 拍板 `Q1`–`Q7` @ `6e181e53`，在 `S2.4` 开工前先行实测跑通形式化管线与首个 GC 协议模型）：
+- [x] **`S2.4` 前形式化先行**（[协同整体设计](../design/tools/formal_pipeline_integration_design.md) 2026-11-27 拍板 `Q1`–`Q7` @ `6e181e53`，在 `S2.4` 开工前先行实测跑通形式化管线与首个 GC 协议模型）：
   - [x] `A1` `df987bba` 基线复核 + `F1` 分极性三态定理 + 派生向量 `f1_predicates.json` + `E42` 预言机门禁与双向豁免表：[交接单](../handoff/T-20261127-formal-a1-f1-oracle.md)，批次 [`B-20261127-formal-a1-f1-oracle`](../orchestrator/batches/B-20261127-formal-a1-f1-oracle/plan.md)，**现在可开跑**（执行机需 `elan` `v4.35.0`，亦可本机手动 worktree 执行）
   - [x] `A2` `tools/formal_check.ts`（含 TLC 双后端自动探测）接入 `preflight` / `orchestrator` 与治理文档收口：[交接单](../handoff/T-20261127-formal-a2-pipeline-gates.md)，**手动单**（改编排器与钩子，依赖 `A1` 合入）
-  - [ ] `B1` `S2.4`/`S2.5` 形式化先行——`GcRcGuard.tla` 协议穷举、5 刀撤回变异杀伤与轨迹导出：[交接单](../handoff/T-20261127-formal-b1-gc-rc-guard.md)，批次 [`B-20261127-formal-b1-gc-rc-guard`](../orchestrator/batches/B-20261127-formal-b1-gc-rc-guard/plan.md)，**与 `A1`/`A2` 零文件重叠，现在可并行开跑**（远端用 `tlc-static` 免 JVM 二进制，本机直接用 `java` + `tla2tools.jar`）
-- [ ] `S2.4` GC 统一 RC、弱引用与 `gc_policy`（随 P-04 `v4` 第 1 步）（同批修 `D297`：`gc` 接收者方法零检查；落地 `G-44`：`gc T.weak()` 的 `T: Boxable` 约束；`E0215` 落地前先裁定 `G-43`：`gc` 字段位置能否擦除为栈 `dyn`）
+  - [x] `B1` `S2.4`/`S2.5` 形式化先行——`GcRcGuard.tla` 协议穷举、5 刀撤回变异杀伤与轨迹导出：[交接单](../handoff/T-20261127-formal-b1-gc-rc-guard.md)，批次 [`B-20261127-formal-b1-gc-rc-guard`](../orchestrator/batches/B-20261127-formal-b1-gc-rc-guard/plan.md)，**与 `A1`/`A2` 零文件重叠，现在可并行开跑**（远端用 `tlc-static` 免 JVM 二进制，本机直接用 `java` + `tla2tools.jar`）
+- [ ] `S2.4` GC 统一 RC、弱引用与 `gc_policy`（随 P-04 `v4` 第 1 步）（同批修 `D297`：`gc` 接收者方法零检查；落地 `G-44`：`gc T.weak()` 的 `T: Boxable` 约束；落地 `G-43`（2026-11-28 用户拍板方案 A：删 `next/03 §8.6`“擦除为栈 `dyn`”，经 `gc` 路径含字段位置均报 `E0215`））
 - [ ] `S2.5` GC 隐式守卫 `KA` / `KB`
 - [ ] `S2.6` 共用降级层 `backend/lower/` 与四项独立审计（需结构设计卡，带导入方向守卫）
 - [ ] `S2.7` 后备追踪、同步域结束与 `rc_only`
