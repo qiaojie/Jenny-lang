@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
+| T-20261128-s2-4-2-gc-policy | S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-s2-4-2-gc-policy | [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [流水](runs/T-20261128-s2-4-2-gc-policy.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -128,6 +128,12 @@
 - **做了什么**：用户拍板选择 A（resume）：认可这处同源行号修正。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-2-gc-policy/decisions/T-20261128-s2-4-2-gc-policy_Q2.md](decisions/T-20261128-s2-4-2-gc-policy_Q2.md)
+
+#### 步骤 11：返工修改（第 1 轮）（2026-11-28 21:05:52 +09:00）
+
+- **做了什么**：已按根本修法解决 F1，把前端语义检查两轮统一到物理文件坐标系，彻底消除了从实现文件入口检查配对蓝图时的行号偏差和去重遗漏。新增的三组精确行列与联合去重测试锁、撤回变异、全部 25 格验收留出探针以及导出副本全量回归（42/42）均已通过，顺手修正的既有语料行号偏移也已按你的 Q2 决策纳入预测清单，preflight 全项通过，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m36s · 测试耗时 0s · Token 270.0k（in 264.1k / out 5.9k / think 1.2k / cache 1.27M） · 4 轮
+- **相关产出**：提交 `f9365381` · [docs/log/tasks/T-20261128-s2-4-2-gc-policy.md](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [docs/handoff/T-20261128-s2-4-2-gc-policy.md](../../../handoff/T-20261128-s2-4-2-gc-policy.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -135,11 +141,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-2-gc-policy · S2.4-2 gc_policy 三档策略：[build] 与 CLI、E0514 / E0520、强引用类型图 SCC 与 W0308（P-04 第 1 步收尾）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h24m（Agent 1h14m + 测试 10m10s）
-- **累计 Token 与费用**：agy 1.08M · claude 10.91M ($6.48)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h27m（Agent 1h16m + 测试 10m10s）
+- **累计 Token 与费用**：agy 1.35M · claude 10.91M ($6.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-2-gc-policy.md) · [交接单](../../../handoff/T-20261128-s2-4-2-gc-policy.md) · [详细流水](runs/T-20261128-s2-4-2-gc-policy.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - compiler/src/backend/js/gen.ts:4562 处保留了一条称 ToHeapDyn 未由 compat.ts 发出的旧注释；因 backend/js/ 属并行单 S2.4-3 负责范围，本单按边界未触碰（仅清理了 compat.ts:141 同类注释，并实测 ownership_checker.ts:4022 effTyOf 对全仓约 50 个 heap dyn 文件零差异），留待 S2.4-3 或后续顺手更新。
   - docs/design/specs/README.md:87 的 P-04 过时状态行已随 P-04 卷首与 proposal/README.md 一并同步为第 1 步实施完成（S2.4-1 + S2.4-2），待独立验收。
   - compiler/tests/diagnostics/run_tests.ts 联动更新了 E0520/W0308 状态断言为 vnext，以及编译器使用诊断名计数 117 → 119。
@@ -148,6 +154,9 @@
   - 面对无限展开的多态递归泛型类型（如 struct Inf<T> { next: gc Inf<Vec<T>> }），G_S 单态化展开在深度上限 POST_INST_MAX_DEPTH=16 或顶点数上限 4096 处有界截断并在诊断消息追加截断说明（GC-P7 锁定），属允许的有界保护。
   - 合并解冲突清单：docs/design/specs/tests/regression_catalog.md 一个文件。E2 行在同一格里依次保留本单 S2.4-2（E0520/W0308 转 vnext）和基准 D298（E0345 出处补 next/01 §3.3）两条记录，码数仍为 144；E16 行写入合并后实测的 2750 条、run 2728/2728、gap 18、known 4、覆盖 128/128 码，两侧原来的历史数字都保留。
   - 合并后在本地实测：diag-check、grammar-check、attr-check、builtin-check 全部通过，诊断测试 23/23，compiler tsc 零错误；regress --full --with-cli、--catalog、patch_census、impact_scan、fuzz 还没跑，由主控在 465a5c4e 上实测。
+  - 返工在 check_file.ts 统一物理文件坐标系（不按诊断码特判）后，顺手修正了基线既有语料 compiler/tests/spec_corpus/E0203/E0203-N36/case.jn 配对 .jni trait 默认体违例的错行号（E0203_VIEW_STRUCT_ESCAPE@4:41 → @5:41，错误数与码不变，与 F1 同源），已获用户决策 Q2 选 A 认可并补入任务日志 impact-predict。
+  - compiler/src/backend/js/gen.ts:4562 处保留了一条称 ToHeapDyn 未由 compat.ts 发出的旧注释；因 backend/js/ 属并行单 S2.4-3 负责范围，本单未触碰，留待 S2.4-3 或后续顺手清理。
+  - 当前编译器仅存在 .jnsum 视图流摘要设施（compiler/src/verify/flow_summary.ts），已将 (gcPolicy, buildProfile) 纳入顶层字段与 sigKey 并在 diffSummaries 防跨策略误报 W0202；生产落盘环节与尚未建立的磁盘 .jncache / 目标码 ABI 指纹留待对应设施建立时接入有效策略。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器/运行时：本单首次正式验收会话没有产出可解析的回执，挂起为决策 Q1；用户选 A 续跑，本会话从头重做验收。另外，提示词指向的决策文件 decisions/T-20261128-s2-4-2-gc-policy_Q1.md 在验收 worktree 里不存在，只能按提示词中的摘要执行。
 <!-- ORCH:END:human_summary -->
