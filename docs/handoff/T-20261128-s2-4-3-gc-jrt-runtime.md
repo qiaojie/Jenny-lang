@@ -135,3 +135,22 @@
 - 【失败分类】gcRelease 遇到已 DEAD 的对象（计数少算导致的重复释放）是程序层面的计数缺陷，应报 Violation("DOUBLE_DROP")（jrt 已有这个类别），不要走 host.assertion（会让运行器直接中止、无法归类，撤回 retain 的变异 M1 就无法可靠变红）；internal assertion 只留给 rc < 0 这类内部不变量破坏。gcRefEq 对两个非 null 操作数同样先 gcCheckAlive，与 gcRefHash 保持一致，使抽象机能检出对 DEAD 对象的身份比较。
 - 【A16-P1 分步计数的观测办法须落实】Jenny 源码读不到 rc，“每一步计数等于活着的强持有位置数”须在 TS 侧完成：在 jrt_tests 里按 A16-P1 的步骤调用原语，并用 gcDomainSnapshot 逐步断言 rc；或者给 harness 增加 postCheck，在驱动返回后读 rt.gcDomain。两种做法选一种写进设计卡，不要只在语料驱动里写注释。
 - 【ownArg 改动的影响面】FC-10 把 storage === "shared" 的具名实参改为 copy，属于按类型统一的改法（符合 next/03 §2.2 第 1 条“与 String 同一套生成机制”）。但它同时改变 String（以及含 String 的记录）省略 own 传给用户 own 形参时的行为，须按实施 SOP §4.3 作为连带修复登记、标注修法性质，补一条 String 回归探针（调用后调用方仍可使用、被调方副本恰好释放一次、无泄漏 / 无重复析构），并在 impact_scan 与回测说明里单列。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-11-28）
+- **主要提交**：`4a5ecb02`（运行时本体、代码生成、自动驱动、轨迹回放、单测/端到端、35 号公理、24 条语料、台账与回测清单）及随后的任务日志/交接汇总文档提交
+- **任务日志**：[`docs/log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md`](../log/tasks/T-20261128-s2-4-3-gc-jrt-runtime.md)
+- **核心产出**：
+  1. 新建 [`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts) 托管堆运行时（统一 `rc`、`REFCOUNT_OVERFLOW` 原子回滚与复合值中途回滚、按需弱侧表 1:1 复用/代际推进/GenMax 永久退役/C15 规范化、迭代式级联销毁与 4 步钩子故障拆除/升格、`DEAD` 对象 `DOUBLE_DROP`/`UAF` 护栏），零 `verify/`/`backend/`/`sema/` 导入、零模块级可变状态；
+  2. 接线 `compiler/runtime/jrt.ts`、`compiler/src/backend/js/gen.ts`（复用 `verify/gc/gc_typing.ts` `isStrongGc` 实现 `next/03 §8.4` 线性容器免视图槽位索引 `for` 脱糖，支持 `gc fn`、`gc dyn`、`*g = rhs` / `*g op= rhs`）与 `compiler/src/backend/js/run.ts`（per-test 独立托管堆域、异常出口关闭域、正常出口残余强环归 `fail`、全族自动驱动）；
+  3. 退役 **`T15`**（删除 `compiler/src/verify/gc/gc_runtime_guard.ts` 与 `gen.ts` 全部 `// TEMP(T15)`，`gen.ts` `K` 回落 `-1`），经 `ledger_seq.ts` 新登记过渡窗口 **`T16`**（KA/KB 归 `S2.5`）与 **`T17`**（域结束残余强环归 `S2.7`）；
+  4. 落成 10 条 `S2.4` 形式化轨迹回放（`formal/vectors/gc_rc_guard_traces.json`，显式跳过 10 条 `S2.5` 轨迹）、无守卫 `REFCOUNT_OVERFLOW` 三路 + 复合回滚、万级深链与钩子故障拆除、`A16-P1`/`A16-N1` 转 `run`（`E14` 45/45，M5 14/14 全部实跑）、22 条 `S2.4-1` 正例转真跑、`T16`/`T17` 窗口锁死探针与 `ownArg` `String` 回归；7 刀撤回变异（M1–M7）在 `/tmp` 导出副本全部抓获。
+- **验证摘要（实测）**：
+  - `npm run typecheck` 0 错误；四真值源零漂移；`node tools/regress.ts` **42 / 42 通过**，`--catalog` 309 / 309 一致；
+  - 批次 fuzz 种子 `103122000`（`--n 3000`，登记于批次 `fuzz_seeds.json`）：2022 变异体、285,873 步，**健全性缺陷 0（内存）/ 0（类型）**；
+  - `impact_scan`：6,400 可比文件 **0 个预测外变化**；`patch_census`：`S=54 / F=22 / T=7 / R=282 / W=113 / K=39 / G=9`（`gen.ts` `K -1`，`jrt.ts` `K +1`）；`docs_audit` 失效链接 0。
+- **未做 / 交接**：`KA`/`KB` 隐式守卫与 10 条 `S2.5` 轨迹归 `S2.5`（退役 `T16`）；影子帧/追踪与完整域结束归 `S2.6`/`S2.7`（退役 `T17`）；`gc_policy` 归 `S2.4-2`；`fuzz.ts` 暂不新增 `gc` 算子。

@@ -226,7 +226,7 @@ export interface RuntimeOptions {
 | L4563 `argByParam` | `if (w?.kind === "TypeRef" && w.inner.kind === "TypeDyn")` 笼统走 `dynOfExpr` | 收窄为 `w.ctor === "heap"`（`heap dyn` 借壳）；`gc dyn` 形参走常规 `this.arg(a)`（只读传 `Loc` 零计数借用，右值进临时，`own` 移交/retain） |
 | L4034-4042 `dictCode` | L4037 `if (r.ctor !== "heap" && r.ctor !== "handle" && r.ctor !== "borrow") return null` | 放行 `r.ctor === "gc"`，产出头名 `"gc"` / `"gc(weak)"` 字典（支撑 `Vec<gc T>`、`<T: Eq + Hash>`、`<T: Default>` 泛型字典） |
 | L4141 `emitGenericMethodCall` 与 L4537 `callArgParamType` | 仅对 `heap`（与 `arena`）脱壳取内层类型名 | 对强 `gc`（`ctor === "gc" && !params.includes("weak")`）且方法名不在 `GcRef` 闭集 `{ weak, clone, eq, hash }` 内时，同样脱壳一层取内层类型 |
-| L2581-2729 `forStmt` | 非 range、非 arena 路径一律走 `J.iterView` | 新增 `isGcPathExpr(it)` 判断（纯读 Core AST 的 `ty` 与 `declTypes`，零 `verify/` 导入）：当迭代源路径经过强 `gc` 边时，按 `next/03 §8.4` 发射**免视图槽位索引循环**（不调 `J.iterView`，每轮重读 `rt.len(src, st)` 与 `rt.index(src, rt.int(i, "i64"), st)`，再由 `rt.bindPayload` 复制/retain 复制型元素并建词法根、轮末 `rt.exit` 释放） |
+| L2581-2729 `forStmt` | 非 range、非 arena 路径一律走 `J.iterView` | 新增 `isGcPathExpr(it)` 判断（复用单一真值源 `verify/gc/gc_typing.ts` 的 `isStrongGc`；脱糖放在 `gen.ts` 是因为 `core/lower.ts` 运行在定型之前、拿不到类型信息）：当迭代源路径经过强 `gc` 边时（在 `iterSig` 解包 `.iterate()` / `.enumerate()` 之后判），按 `next/03 §8.4` 发射**免视图槽位索引循环**（不调 `J.iterView`，每轮重读 `rt.len(src, st)` 与 `rt.index(src, rt.int(i, "i64"), st)`，再由 `rt.bindPayload` 复制/retain 复制型元素并建词法根、轮末 `rt.exit` 释放；`UniqueMove` 元素走同路径按借用位置绑定，不挂 `KB`，标 `TEMP(T16)`） |
 
 #### B. `compiler/runtime/jrt.ts` 薄接线点
 
@@ -484,12 +484,66 @@ export interface RuntimeOptions {
 
 ---
 
+## 8. 实施记录（编码阶段，2026-11-28）
+
+### 8.1 实施前 TDD 跑红基线
+
+先落测试与语料变更，再写运行时实现：
+- `compiler/tools/k0_axiom_examples.ts` + `docs/design/specs/tests/35_k0_axiom_examples.md`：`A16-P1` 与 `A16-N1` 翻 `mode=run` 并补齐 `rt=A16-P1` / `rt=A16-N1` harness 后先跑红：`run 43/45`（`A16-P1`、`A16-N1` 均命 `T15 unrunnable`）；其中 `A16-N1` 按 `core/02 §2.1` 与 `S2.4-1` Q2 裁定将 `keep.push(n)` 迁为 `keep.push(n.clone())`（此前 `jenny check` 报 `E0211_IMPLICIT_MOVE_FORBIDDEN`）。
+- `compiler/tests/spec_corpus/` 24 条 `S2.4-1` `exec: skip` 语料：22 条去 `skip` 并补齐驱动入口/断言后先跑红（抽检子集 11/11 静态 0 诊断、执行均命 `T15 unrunnable` 或 `NoDriver`）；`E0106-P20`（`D274`）与 `E0215-P3`（`async` M6）保留 `skip` 并刷新理由。
+
+### 8.2 实施内容、防线行号回填与修法性质
+
+| 项目 | 改动文件与核心符号（行号） | 修法性质 | 说明 |
+| :--- | :--- | :---: | :--- |
+| 托管堆运行时本体（`GC-D1`～`GC-D5`、`FC-1`～`FC-6`） | 新建 `compiler/runtime/gc_rt.ts`：`createGcDomain`、`closeGcDomain`、`endGcDomain`（L187 `// TEMP(T17)`）、`gcCheckAlive`（L230）、`gcAlloc`（L249）、`gcRetain`（L274）、`gcRelease`（L289）、`gcDerefVal`（L366）、`gcPlaceLoc`（L372 `// TEMP(T16)`）、`gcOverwriteInPlace`（L381）、`gcWeakCreate`（L396）、`gcWeakInvalidate`（L430）、`gcWeakUpgrade`（L463）、`gcWeakIsAlive`（L479）、`gcWeakEq`（L494）、`gcRefEq`（L512）、`gcRefHash`（L519） | **根本解决**（过渡窗口 `T16` / `T17` 按 Wave 2 拆分登记临时措施） | 零 `verify/`/`backend/`/`sema/` 导入、零模块级可变状态；迭代 FIFO 析构队列防万级深链爆栈；钩子前先失效弱表项；4 步钩子故障拆除与 `FAULT_DURING_TEARDOWN` 升格；DEAD 对象 `gcRelease` 报 `Violation("DOUBLE_DROP")`、`gcRefEq` 先 `gcCheckAlive` 报 `UAF`（核对补充 #8） |
+| `jrt.ts` 薄接线（`FC-2`/`FC-7`/`FC-8`/`FC-9`/`FC-12`） | `compiler/runtime/jrt.ts`：`Value` / `RuntimeOptions`（`gcRcMax`/`gcGenMax`）、`beginGcDomain`/`closeGcDomain`/`endGcDomain`/`gcSnapshot`/`gcWeakLiveReadOnly`（L1299–1375）、`copy`（复合 `Rec`/`EnumV` 中途 `REFCOUNT_OVERFLOW` 原子回滚）、`dropValue`（`rec` 钩子故障拆除态继续释字段）、`deref`/`derefPlace`/`dynCast`/`call`/`callForType`/`builtin`/`eq`/`valCmp`/`valHash`/`valClone`/`defaultOfType`/`matchAt`/`probe`/`callFn`/`prepOpSelf`/`storage`/`valueStorage` | **根本解决** | 按 `StorageClass`（`gc`=`shared`、`gc(weak)`=`trivial`）统一消费，零平行状态表 |
+| `ownArg` `shared` 归一（`FC-10`、核对补充 #10） | `compiler/runtime/jrt.ts` `ownArg`：`storage === "trivial" \|\| storage === "shared"` 具名位置走 `this.copy(v)` | **连带根本解决（SOP §4.3）** | 符合 `next/03 §2.2 #1` 与 `String` 同机制；已补 `jrt_tests.ts` #106 与 `exec_tests.ts` #113 `String` 回归探针（调用后原绑定可读、副本独立释放一次、零泄漏零双释） |
+| `Vec.push` / `reserve` / `insert` 重分配计步修复 | `compiler/runtime/jrt.ts` `tick(cost = 1)`（L990）与 `push`/`reserveVec`/`insertVec`（L2760/L2808/L2846）：按 `old.cells.length` 计步 | **连带根本解决（SOP §4.3）** | `A16-N1` 翻 `run` 后进入 `ref_exec.ts`（默认 `budget=200_000`），`while true { keep.push(n.clone()) }` 因 `jrt.push` 每轮复制全部 `old.cells` 却只计 1 步导致 O(N²) 挂起；按实际复制单元数计步后 13s 跑完全仓 `ref_exec`，且不影响正常 `Vec` 与 `A16-N1` 注入上限触发 `REFCOUNT_OVERFLOW` |
+| `T15` 退役与 `gen.ts` 接入（`FC-9`/`FC-11`/`FC-14`） | 删除 `compiler/src/verify/gc/gc_runtime_guard.ts`；改 `compiler/src/verify/gc/index.ts`；改 `compiler/src/backend/js/gen.ts`：删全部 `TEMP(T15)`，导入 `isStrongGc`（核对补充 #5 单一真值源），接 `NewExpr`（`gcAlloc` / `gcFn`）、`leafDyn`（仅栈 `TypeDyn`）、`argByParam`（仅 `heap dyn`）、`dictCode`（放行 `gc`）、`emitGenericMethodCall`/`callArgParamType`、`patNames`（`gc dyn` 下转型类型为 `gc Concrete`）、`forStmt`（§8.4 `isGcPathExpr` 免视图槽位索引循环，覆盖 `Vec`/`[N]T`/`String` UTF-8/`.iterate()`/`.enumerate()` 及 `UniqueMove` `TEMP(T16)`） | **根本解决**（`forStmt` `UniqueMove` 不挂 `KB` 标 `TEMP(T16)`） | `gen.ts` `K` 从 11 回落至 10（`-1`） |
+| 域管理与自动驱动 | `compiler/src/backend/js/run.ts`：`runOneInner` 每 test 启 `beginGcDomain`，所有异常出口调 `closeGcDomain`（跨 test 必报 `UAF`，核对补充 #4），正常出口调 `endGcDomain` 检残余强环归 `kind: "fail"`（`// TEMP(T17)`）；`collectDecls` 收集 `traitImpls`；新增 `isGcTargetType`/`sampleGcLike` 驱动 `gc` / `gc?` / `gc(weak)` / `gc fn` / `gc dyn` / 单目标别名 / 跨模块类型 | **根本解决**（残余强环归 `fail` 标 `TEMP(T17)`） | 22 条 `S2.4-1` 正例全部真跑通过（18 直接真跑 + 4 含泛型辅助函数标 `exec: driver` 且非泛型入口真跑通过） |
+| 轨迹回放、单测、端到端与 35 号公理 | `compiler/tests/runtime/jrt_tests.ts`（#90 导入守卫纳 `gc_rt.ts` 并禁 `gc_runtime_guard`；新增 #101–#106 共 6 组）、`compiler/tests/runtime/exec_tests.ts`（更新 #108 为 `T15` 退役回归；新增 #109–#113 共 5 组，全部正例夹具经 `compileChecked` 内置 `jenny check` 零诊断前置校验）、`compiler/tools/k0_axiom_examples.ts`（`A16-P1`/`A16-N1`）与 `docs/design/specs/tests/35_k0_axiom_examples.md` | **测试与验证** | `E14` `45/45`（M5 14/14 全部实跑），`E18` `106 passed`，`E20` `113 passed` |
+| 台账、回测清单与批次 fuzz 种子 | `docs/ledger/compiler.md`（退役 `T15`，新登 `T16` / `T17`，经 `ledger_seq.ts alloc T 2` 取号）、`docs/design/specs/tests/regression_catalog.md`（更新 `E14`/`E16`/`E18`/`E20`/`E23`）、新建 `docs/orchestrator/batches/B-20261128-s2-4-3-gc-jrt-runtime/fuzz_seeds.json`（登记 `103122000`） | **文档与台账闭环** | 台账状态列只追加，通过 `preflight` 核对 |
+
+### 8.3 撤回变异实测（`/tmp` 导出副本，7 刀全绿转红）
+
+| 编号 | 撤回内容（仅动一处） | 执行命令 | 实测捕获结果 |
+| :-: | :--- | :--- | :--- |
+| **`M1`** | `gc_rt.ts` `gcRetain` 注释掉 `obj.rc += 1` | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`AssertionError: T02#3 aliveObjs 不符` |
+| **`M2`** | `gc_rt.ts` `gcRetain` 关闭 `obj.rc >= obj.domain.rcMax` 检查 | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`AssertionError: 应报故障 REFCOUNT_OVERFLOW` |
+| **`M3`** | `gc_rt.ts` `gcRelease` 将 `gcWeakInvalidate` 移到 `host.dropValue` 之后 | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`AssertionError: 钩子运行前弱侧表项 entry.obj 必须已清空并完成失效`（首跑发现 `JN_GC_FLAG_DEAD` 掩盖了弱项未清空，收紧 `jrt_tests.ts` #104 直接断言 `weakTable.entries[idx].obj === null && weakEntryIdx === -1` 后实抓） |
+| **`M4`** | `gc_rt.ts` `gcWeakInvalidate` 去掉 `entry.gen += 1` 与 `retired = true` | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`AssertionError: T12#5 weakAlive[1] 不符` |
+| **`M5`** | `gc_rt.ts` `gcRelease` 去掉 `if (domain.destroying) return` 改为递归销毁 | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`RangeError: Maximum call stack size exceeded`（10,000 节点深链） |
+| **`M6`** | `gc_rt.ts` `gcOverwriteInPlace` 写入前失效弱表项（模拟非原位替换） | `node tests/runtime/jrt_tests.ts` | ✅ 捕获：`AssertionError: T15#3 weakAlive[1] 不符` |
+| **`M7`** | `gen.ts` `forStmt` 撤回 `this.isGcPathExpr(it)` 分支退回 `J.iterView` | `node tests/runtime/exec_tests.ts` | ✅ 捕获：`AssertionError: test_gc_for_desugar 须正常运行通过，实得 violation: [STALE_REF] 切片视图的缓冲区...已重新分配或释放` |
+
+### 8.4 提交态实测与门禁汇总
+
+- **实现提交**：`4a5ecb02`（`[agy-code] feat(compiler): S2.4-3 落地 jrt 托管堆运行时与 10 条形式化轨迹回放（退役 T15）`）。
+- **四真值源与类型检查**：`npm run typecheck` 0 错误；`grammar-check`、`diag-check`、`attr-check`、`builtin-check` 全部零漂移。
+- **全量回归（`node tools/regress.ts` + `--catalog`）**：**42 / 42 项通过**，`--catalog` 309 / 309 ID 一致；关键项：`E14` 74 条（run 45/45、gap 3、parse 26/26）、`E16` 2702 条（run 2680/2680、gap 18、known 4）、`E18` 106 passed、`E20` 113 passed、`E23` 接受且干净 520 / 健全性缺陷 0（内存）/ 0（类型）、`E24` 默认种子 0/0、`E34` capability 跳过 0 次。
+- **批次 Fuzz 回归**：`node tools/fuzz.ts --n 3000 --seed 103122000 --show 0`（登记于 `docs/orchestrator/batches/B-20261128-s2-4-3-gc-jrt-runtime/fuzz_seeds.json`，`phase: "IMPLEMENTING"`）：语料种子 2410，变异体 2022（跳过 978），参考执行累计 285,873 步，R5b 不可达变多 0，接受 311（干净 227、未验证 84），**健全性缺陷 0（内存）/ 0（类型）**。
+- **`impact_scan`（经 `preflight.ts` 全仓实跑）**：可比文件 **6,400** 个，**0 个预测外诊断变化**（`expected_new_reject` / `expected_new_accept` / `expected_other_change` 均为空数组，与第 0 步预测 100% 吻合）。
+- **`patch_census`（当前树 vs `origin/develop`）**：合计 **`S=54 / F=22 / T=7 / R=282 / W=113 / K=39 / G=9`**（净变化 `Δ=0`）：`backend/js/gen.ts` `K: 11 → 10 (-1)`（退役 `T15` 删除 `gcNominalDecls`）；`runtime/jrt.ts` `K: 6 → 7 (+1)`（`Runtime` 新增 `private nextGcDomainId = 1` 支撑 W2-1 每 test 独立托管堆域 ID）；其余六项全为 `0`。
+- **`docs_audit`**：核心文档失效链接 **0 个**（171 个文件）；注：`MEMORY.md §1` 为既有基线超限，不在本单修改范围。
+
+### 8.5 没做 / 交接给后续切片
+
+- `S2.5`：`KA`/`KB` 隐式守卫、`RUNTIME_BORROW_VIOLATION`、`UniqueMove` 元素 `for` 的 `KB` 读登记、`T05`–`T07`/`T13`–`T14`/`T16`–`T20` 10 条轨迹，并退役 `T16`。
+- `S2.6` / `S2.7`：影子帧根布局、`trace_fn`/`detach_fn`、后备标记清除与完整域结束第 2～7 步，并退役 `T17`。
+- `S2.4-2`：`gc_policy` 与相关静态诊断；`fuzz.ts` 暂不新增 `gc` 算子。
+
+---
+
 ## 需留意事项（告知）
 
-- **`fuzz.ts` 暂不新增 `gc` 算子**：按交接单“不做什么”，本单不扩展模糊生成器以生成 `gc` 程序，仅按门禁在批次号段 `[103122000, 103123000)` 取新种子 `103122000` 回归既有模糊测试（确保零回归）。
-- **关联容器 `HashMap` §8.4 脱糖待 `v0.3` 补齐**：当前内建与 `jrt` 尚无 `HashMap`/`Map` 实现，本单的 §8.4 免视图槽位索引 `for` 脱糖覆盖全部线性容器（`Vec<T>` / `[N]T` / `String`），关联容器待标准库落地时沿同一入口接入。
-- **与 `S2.4-2` 并行合入冲突提醒**：本单与 `S2.4-2` 源码零重叠，仅会共同触碰 `docs/ledger/compiler.md` 与 `docs/design/specs/tests/regression_catalog.md`，后合入方按常规解冲突。
-- **`E0106-P20.jn` 受既有 `D274` 阻塞**：该语料含 `@tls static`，因 `jrt` 尚未实现 `StaticDecl` 代码生成（`D274`）需继续保持 `exec: skip`，待 `D274` 修复后一并转真跑。
+- **台账变更**：已退役 **`T15`**（删除 `verify/gc/gc_runtime_guard.ts` 与 `gen.ts` 全部 `// TEMP(T15)`），经 `ledger_seq.ts` 领号新登记两条过渡窗口临时措施：**`T16`**（KA/KB 守卫过渡窗口，归 `S2.5` 退役）与 **`T17`**（域结束残余 `gc` 强环归 `fail` 过渡窗口，归 `S2.7` 退役）。
+- **`A16-N1` 源码与 `core/02 §2.1` 对齐迁写**：原 `35_k0_axiom_examples.md` `A16-N1` 写 `keep.push(n)`，在 `S2.4-1` Q2 裁定后静态报 `E0211_IMPLICIT_MOVE_FORBIDDEN`；参照 `S2.3-3` `A11-P1` 先例改写为 `keep.push(n.clone())`，不改变 `A16-N1` 的 `REFCOUNT_OVERFLOW` 检验目标。
+- **两项连带根本修复（SOP §4.3）**：① `jrt.ts` `ownArg` 对 `storage === "shared"` 具名位置按值 `copy`（与 `gc` 同源机制，已补 `String` 单测与端到端回归，零泄漏零双释）；② `jrt.ts` `Vec.push` / `reserveVec` / `insertVec` 每次重分配按 `old.cells.length` 计步（`tick(cost)`），根治 `A16-N1` 等无限 `push` 循环在 `ref_exec` 中因 O(N²) 复制挂死预算的问题。
+- **24 条 `S2.4-1` `exec: skip` 语料清理口径**：22 条 `gc` 正例已全数真实执行通过（18 条去掉 `exec:` 直接真跑；4 条含泛型辅助函数的 `E0106-P23`、`E0515-P42`、`E0515-P43`、`E0515-P45` 标 `exec: driver` 且其非泛型入口全跑 4 变体通过）；2 条非 `gc` 阻塞（`E0106-P20` 受 `D274` 阻塞、`E0215-P3` 归 M6 `async`）保留 `exec: skip` 并刷新原因。
+- **`fuzz.ts` 暂不新增 `gc` 算子**：按交接单“不做什么”，本单未在模糊生成器中新增 `gc` 算子，仅以批次新种子 `103122000`（`n=3000`）验证既有模糊测试 0/0 健全性缺陷。
+- **关联容器 `HashMap` §8.4 脱糖待 `v0.3` 补齐**：现行内建尚无 `HashMap`/`Map`，本单 §8.4 免视图槽位索引 `for` 脱糖覆盖全部线性容器（`Vec<T>` / `[N]T` / `String` UTF-8），关联容器待标准库落地时沿同一入口接入。
+- **与 `S2.4-2` 并行合入提醒**：本单与 `S2.4-2` 源码零重叠，仅会共同触碰 `docs/ledger/compiler.md` 与 `docs/design/specs/tests/regression_catalog.md`。
 
 ---
 
