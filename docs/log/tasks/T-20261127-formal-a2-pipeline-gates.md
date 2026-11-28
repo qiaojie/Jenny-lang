@@ -411,7 +411,7 @@ FORMAL_VECTOR_PATHS = ["formal/vectors/"]
 
 ### 4.6 收口复跑
 
-（待本提交后实跑回填。）
+- 在 `bb498740`（日志与汇总提交后）上跑 `node tools/preflight.ts --task T-20261127-formal-a2-pipeline-gates --base origin/develop --json …`：**退出码 0**，改动 27 个文件。第 1～5 项 PASS（第 1 项含 tools 类型检查通过）；6、7、8 项 SKIP（未触及 `compiler/src`、`library`、`docs/design/specs`，台账未改，未触及 `compiler/`）；**第 9 项 PASS**：`--mode lean`（命中 `formal/tools/audit_axioms.lean`、`formal/tools/env_audit.lean`），X1–X5 全过，`--json` 顶层 `formal` 为 `{mode: "lean", status: "pass", exitCode: 0, envMissing: []}`。另有 4 条 WARN 来自其他批次 `plan.md` 的“已验收待合入”旧记录，与本单无关，未处理（同第 1 轮）。
 
 ### 4.7 遗留
 
