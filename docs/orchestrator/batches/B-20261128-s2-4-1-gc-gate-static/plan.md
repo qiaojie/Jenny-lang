@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
+| T-20261128-s2-4-1-gc-gate-static | S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261128-s2-4-1-gc-gate-static | [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [流水](runs/T-20261128-s2-4-1-gc-gate-static.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -170,6 +170,12 @@
 - **做了什么**：用户拍板选择 A（resume）：确认 l10_generic_alias_inst.jn为并行单新合入探针，且 handle_tree_only 去除与 E0305 叠报的冗余 E0335 符合预期；请仅将其补入 impact-predict 的    expected_other_change 并在任务日志补记该行去叠报说明后重过 preflight 进入复核。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261128-s2-4-1-gc-gate-static/decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md](decisions/T-20261128-s2-4-1-gc-gate-static_Q3.md)
+
+#### 步骤 17：返工修改（第 2 轮）（2026-11-28 18:15:38 +09:00）
+
+- **做了什么**：已按你 Q3 选 A 完成返工 2 收口（零编译器源码改动）：将并行单 next00-matrix-sync 新合入的探针 l10_generic_alias_inst.jn 补入任务日志 impact-predict 的 expected_other_change，并在日志和交接汇总中补记 post_inst.ts handle_tree_only 去除与 E0305 叠报冗余 E0335 的说明。实跑 preflight.ts 全部 8 项均已通过（全仓可比 6136 项，预测外影响 0），工作区干净，现可进入独立验收复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m41s · 测试耗时 0s · Token 260.2k（in 253.3k / out 6.9k / think 1.9k / cache 1.21M） · 7 轮
+- **相关产出**：提交 `65129a44` · [docs/log/tasks/T-20261128-s2-4-1-gc-gate-static.md](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [docs/handoff/T-20261128-s2-4-1-gc-gate-static.md](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -177,11 +183,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261128-s2-4-1-gc-gate-static · S2.4-1 放开 gc 族门禁，补全定型与静态规则（Q1～Q6、Q10、Q11，E0208/E0213/E0215/E0335/E0353，D297、G-43 回填、G-44）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 2h31m（Agent 2h10m + 测试 20m30s）
-- **累计 Token 与费用**：agy 2.85M · claude 32.39M ($13.37)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h34m（Agent 2h13m + 测试 20m30s）
+- **累计 Token 与费用**：agy 3.11M · claude 32.39M ($13.37)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261128-s2-4-1-gc-gate-static.md) · [交接单](../../../handoff/T-20261128-s2-4-1-gc-gate-static.md) · [详细流水](runs/T-20261128-s2-4-1-gc-gate-static.md)
-- **需你留意的任务事项（共 16 项）**：
+- **需你留意的任务事项（共 18 项）**：
   - 业务裁定补记（用户决策 Q1 / D301 选 A）：E0335 在 gc 宿主上的检查粒度与现行 handle 严格对齐，具体非泛型类型标注位统一留待 D301 收口。
   - 业务裁定补记（用户决策 Q2 选 A）：确认 S2.4-0 两份仅解析探针（01_gc_weak_dom_node.jn、03_a16_dom_node.jn）第 12 行 parent.children.push(child) 报 E0211 符合 core/02 §2.1，已在 impact-predict 移至 expected_other_change（不改历史探针与编译器行为）。
   - 连带根本修复同源小漏洞（SOP §4.3）：new handle own p（p: heap T）遗漏 E0515 已随 Q11 在同入口一并根本修复并提示改写 own *p。
@@ -198,6 +204,8 @@
   - 上游 merge 带入的 MEMORY.md §1 刚好 8.0 KB 导致 docs_audit 体积项提示（本单未改动 MEMORY.md，核心文档失效链接 0/168）。
   - 基准的 T-20261128-next00-matrix-sync 也新建了 E0305-N40，与本单用例撞号；本单 gc(weak) 泛型别名用例已顺延为 E0305-N41，本单文档中没有引用旧编号。
   - 合并后实测：规范语料 2692 条，run 2670/2670、gap 18、known 4；E42 compiler_lags=16、formal_lags=0（本单删去 4 条 compiler_lags，基准把 FM01 清零，两者叠加）；已写进回测清单 E16 / E42。
+  - 业务裁定补记（用户决策 Q3 选 A）：并行单 next00-matrix-sync 新探针 l10_generic_alias_inst.jn 落入 otherChange 是因 post_inst.ts handle_tree_only 跳过 TypeDyn/TypeFn 去除与 E0305 叠报的冗余 E0335（拒绝结论不变），已补入 impact-predict 的 expected_other_change 并在日志补记。
+  - 连带根本修复补登与补锁（返工 1 R1～R3）：D315（E0211-P17/N94）、D316 选 a（E0345-N411～N415）与 Q11 arena 头（E0515-N71）均已锁死并推进 D315/D316 台账至待验收。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单“需要停下来问”写着“impact_scan 门禁一遍出现任何变化”就停单，而本单的目标正是放开 gc 门禁，默认模式下用到 gc 的文件诊断必然改变（交接单 §4 第 6 条本身也要求逐个预测这些变化），两条要求互相矛盾；本轮按更具体的 §4 第 6 条裁断为“出现预测之外的变化才停单”，并写进 step0_notes。建议交接单模板对放开门禁类任务改用这一措辞。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控提示要求解冲突后“运行相关 *-check”，但没给入口：compiler/package.json 只有 typecheck 脚本，根目录也没有 package.json；最后从 spec_change_sop.md 查到要用 node src/jenny.ts <name>-check 在 compiler/ 下运行，才跑成 grammar/diag/attr/builtin 四项检查。
