@@ -1,0 +1,28 @@
+# E0339-P51（配对 .jni 写非 == 算符 @operator("+")、.jn 省略，U1 回退锁死用例）
+
+```jenny_decl
+module case
+
+pub struct V {
+  pub x: i64
+}
+
+impl V {
+  pub fn mk(x: i64) -> V
+  @operator("+")
+  pub fn add(self, o: V) -> V
+}
+
+pub fn go() -> i64
+```
+
+```jenny_test
+go() => 23
+
+test "u1 paired operator add in jenny_test" {
+  val a: V = V.mk(2)
+  val b: V = V.mk(3)
+  val c: V = a + b
+  assert(c.x == 23)
+}
+```

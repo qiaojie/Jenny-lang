@@ -1,0 +1,23 @@
+// case: E0339-P51
+// spec: surface/02 §1（U1；台账 D290）：配对 .jni 声明非 `==` 算符 `@operator("+")`、.jn 实现体省略属性时，.jn 与 jenny_test 均可调用 `+` 并命中用户实现（撤回 U1 回退将报 E0339）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+
+impl V {
+  pub fn mk(x: i64) -> V {
+    return V { x: x }
+  }
+  pub fn add(self, o: V) -> V {
+    return V { x: self.x * 10 + o.x }
+  }
+}
+
+pub fn go() -> i64 {
+  val a: V = V.mk(2)
+  val b: V = V.mk(3)
+  val c: V = a + b
+  return c.x
+}

@@ -6447,6 +6447,9 @@ test("D290 + D320 无 self 关联函数：单文件 / 配对 .jn / 配对 jenny_
   // 配对 impl 含 .jni const + U1 @operator("==") + .jn 私有关联函数
   runTarget("E0345/E0345-P115/case.jn", ["--fn", "check_eq"]);
   assert.equal(runTarget("E0345/E0345-P115/case.jni").outcomes.length, 2);
+  // 配对 .jni 写非 == 算符 @operator("+")、.jn 省略（U1 回退撤回变异锁死锚点，区分 2*10+3==23）
+  runTarget("E0339/E0339-P51/case.jn", ["--fn", "go"]);
+  assert.equal(runTarget("E0339/E0339-P51/case.jni").outcomes.length, 2);
   // 配对 trait impl 关联函数
   runTarget("E0345/E0345-P116/case.jn", ["--fn", "check_trait_assoc"]);
   assert.equal(runTarget("E0345/E0345-P116/case.jni").outcomes.length, 2);

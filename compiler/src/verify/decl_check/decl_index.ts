@@ -368,20 +368,18 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
       }
       return null;
     };
-    // 台账 D290 + D320（设计卡 FC-1/FC-3/FC-7）：同模块配对 .jni 蓝图桩与 .jn 实现体共处于 files 时，
+    // 台账 D290 + D320（设计卡 FC-1/FC-3）：同模块配对 .jni 蓝图桩与 .jn 实现体共处于 files 时，
     // 复用 surface_ast.implEntityKey（与 package.mergePairedAst、syntax_checker 单一真值同源）按 (modKey, implEntityKey) 收敛方法提供者：
     // 已有 .jn 实现体的成员不重复登记 .jni 无体桩，避免关联函数多候选歧义吞掉定型与实例化注解；
     // .jn 省略声明属性 @operator 时仍沿用配对 .jni 蓝图桩上的 @operator（U1）；AssocTypeBinding 保持由 resolveAssocBindingResult 按绑定值去重（保留 D258 冲突检出）。
     const isJniEnt = (ent: ImplEntity): boolean => ent.decl.span.file.endsWith(".jni");
     const pairKeyOf = (ent: ImplEntity): string => `${ent.modKey ?? ""}|${implEntityKey(ent.decl as unknown as SurfaceImplDecl)}`;
-    const jnImplKeys = new Set<string>();
     const jnImplFns = new Set<string>();
     const bpStubFns = new Map<string, FnDecl>();
     for (const ent of idx.implEntities) {
       if (ent.malformed !== null) continue;
       const pk = pairKeyOf(ent);
       if (!isJniEnt(ent)) {
-        jnImplKeys.add(pk);
         for (const m of ent.decl.members) {
           if (m.kind === "FnDecl" && m.body !== null) jnImplFns.add(`${pk}|${m.name}`);
         }
@@ -418,7 +416,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
         if (isBp && m.body === null && jnImplFns.has(`${pk}|${m.name}`)) continue;
         provs.push({ entity: e, fn: m, viaDefault: false });
       }
-      if (e.malformed === null && e.trait !== null && !(isBp && jnImplKeys.has(pk))) {
+      if (e.malformed === null && e.trait !== null) {
         const tr = idx.traits.get(e.trait);
         if (tr !== undefined) {
           for (const tm of tr.members) {
