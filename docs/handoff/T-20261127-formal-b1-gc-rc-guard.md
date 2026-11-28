@@ -86,3 +86,15 @@
 - 【cfg 中不变量的排列顺序】X6 固定用 -workers 1，TLC 在第一个违例状态只报 cfg 里排在最前面的那条违例不变量。所以：M1 要求 Inv_GuardNeverDangles 排在 Inv_NarrowedStillSome 和 Inv_RollbackClean 前面；M2 要求 Inv_ReadWriteExclusion 排在 Inv_NarrowedStillSome 前面（窄化守卫下 WriteInPlace(0) 会同时违反这两条）；M3、M4 两个候选都留在 expectInvariant 数组里。日志记录每刀实际被哪条不变量击中，以及反例步数。
 - 【幽灵字段语义】weakSlots 的 ghostAlive 只能由本弱槽的 WeakCreate 置为 TRUE；复用 ID 的 Alloc 不能“复活”旧弱槽的 ghost。对象经 CascadeRelease 或 Fallback 死亡时，所有 ghostObj 等于该对象的弱槽都要置 ghostAlive=FALSE；C15 写回 NULL_WEAK 时 ghost 字段一并清零。否则 M5 的同 ID 复用 ABA 会被掩盖。
 - 【轨迹导出与 jrt 契约】① GcRcGuardTrace.tla 不能另外手写一份动作析取列表、导致和 Next 脱节。推荐写成 TraceNext == Next /\ lastStep' = …，或者由 export_traces.ts 根据 TLC 轨迹里的动作标签加前后状态差推出动作和参数；如果确实要手写列表，就要证明它与 Next 完全等价。② §0.4.1 正文写 destroyedObjs，样例写 deadObjs，统一成一个字段名。③ 对象 ID 是按分配次序命名的模型逻辑名，不是地址。向量里不能把弱表项下标复用、对象 ID 复用、DrainPendingFree 的时机当成公开观测量来断言：next/03 §4.3 第 3 条写明归还时机不承诺，§5.3 写明反向定位属实现。DrainPendingFree 和 FallbackCollectCycles 标成模型内部动作，不列为 jrt 必须提供的原语。④ README 要写明一个有意放宽：模型允许在 FromSlot 守卫存活期间 ReleaseSlot 源槽，语言层其实会静态冻结源槽，放宽后模型反而更严。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-11-28
+- **结果：** 按交接单 §3、2026-11-28 勘误与第 0 步核对补充全部 7 条完成 B1 形式化交付：新建 `formal/tla/GcRcGuard.tla`（539 行，含 9 条不变量 + 独立动作性质 `Prop_FaultAtomic` 与单一真值转移 `NextWith`）、`GcRcGuard.cfg`、`GcRcGuardTrace.tla`（162 行，直接复用 `NextWith`）、`GcRcGuardTrace.cfg`、`mutations.json`（严格 v1 Schema，含 M1～M5、`auxiliary`、`vectorExports`）、纯 Node 导出器 `export_traces.ts`（634 行）、`formal/tla/README.md`（含 `S2.4`/`S2.5` 必做防线清单 `GC-D1`～`GC-D10`），更新 `formal/.gitignore`，并经 `node tools/formal_check.ts sync` 生成入库 `formal/vectors/gc_rc_guard_traces.json`（64,921 字节，20 条纯公开观测轨迹：`S2.4` 10 条 + `S2.5` 10 条）。修法性质：根本 9 / 补丁 0 / 临时措施 0；无需更新台账。
+- **提交：** `df0ed05b`（`feat(formal)`），随后 `docs(tasks)` 提交任务日志与本汇总。未推送。
+- **验证（基于 `df0ed05b` 导出副本实测）：**
+  - `GcRcGuard.tla / GcRcGuard.cfg` 经 TLC 全状态穷举退出码 `0`（0 违例、0 死锁）：`3,623,061` 生成状态、`350,652` 去重状态、深度 `22`（导出副本 `X6` 基准 59.7s）；`Prop_FaultAtomic` 独立篡改 3 步变红；单对象 `ObjIds={1}` 同 ID 复用 ABA 6 步由 M5 击红；
+  - `node tools/formal_check.ts check --mode tla`（`X6`）PASS：M1 `Inv_GuardNeverDangles`（3 步，1.3s）、M2 `Inv_ReadWriteExclusion`（3 步，1.4s）、M3 `Inv_RcConservation`（3 步，1.5s）、M4 `Inv_RcBounded`（5 步，2.1s）、M5 `Inv_WeakUpgradeSafe`（5 步，1.9s），5/5 全杀；`gc_rc_guard_traces.json` 与 `export_traces.ts` 逐字节一致；
+  - `export_traces.ts` 独立 `tsc --noEmit --strict --erasableSyntaxOnly` 0 错误；导出副本 `cd compiler && node tools/regress.ts` 42/42 全绿（含四大 `*-check` 与 `E42`）、`--catalog` 309/309 一致。
+

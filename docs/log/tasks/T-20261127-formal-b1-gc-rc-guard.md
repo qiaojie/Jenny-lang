@@ -5,7 +5,7 @@
 - **所属设计：** [`formal_pipeline_integration_design.md`](../../design/tools/formal_pipeline_integration_design.md) §3.2、§4.2（`X6`）、§5（`GcRcGuard.tla`）、§7（Q1/Q3/Q5）
 - **服务目标：** [`s2_closure_execution_plan.md`](../../plan/s2_closure_execution_plan.md) §5 `S2.4`（统一 `rc`、`REFCOUNT_OVERFLOW`、C15 弱表）与 `S2.5`（共享路径 `KA`/`KB` 隐式守卫与可空窄化 `M-K3-06`）
 - **工作分支：** `orch/T-20261127-formal-b1-gc-rc-guard`（对照基准：`develop` @ `45d8497d`）
-- **状态：** 📐 第 0 步设计卡待核对（`STEP0_IMPL`）
+- **状态：** 🔎 自检通过，待独立验收（第 0 步设计卡见 §0，实施交付与提交态实测见 §1～§4）
 
 ---
 
@@ -311,9 +311,97 @@
 
 ---
 
+---
+
+## 1. 实施与交付（实现提交 `df0ed05b`）
+
+按 §0 设计卡与 [`docs/handoff/T-20261127-formal-b1-gc-rc-guard.md`](../../handoff/T-20261127-formal-b1-gc-rc-guard.md) `## 第 0 步核对补充（claude-acceptance，2026-11-28）` 全部 7 条补充要求完整落地，**无需更新台账**（本单未点名任何台账编号，亦未发现新的规范空白或编译器缺陷；不涉及提案落地）。
+
+### 1.1 交付文件清单
+
+| # | 文件 | 规模（实测） | 内容与核对补充落实 |
+| :-: | :--- | :-: | :--- |
+| 1 | [`formal/tla/GcRcGuard.tla`](../../../formal/tla/GcRcGuard.tla) | 539 行 | 统一 `rc`、`RC_MAX` 溢出原子回滚、C15 弱侧表与代际退役、引理 W 末个 `gc` 对象 `KA`/`KB` 守卫栈、可空窄化 `M-K3-06`、`*g = rhs` 原位覆写、9 条不变量 + 独立动作性质 `Prop_FaultAtomic`；落实核对补充：`FallbackCollectCycles` 按 `next/03 §6.4` 先失效白集合弱项并清 `ghostAlive`/`ghostObj` 再对外部存活目标精确 `rc--`；`ExitGuard` 仅看 `g.hasKa` 不另读 `USE_KA_RETAIN`；单一真值转移算子 `NextWith(Tag(_))` 供 `Next` 与 `TraceNext` 共用 |
+| 2 | [`formal/tla/GcRcGuard.cfg`](../../../formal/tla/GcRcGuard.cfg) | 27 行 | 小世界常量配置 + 按核对补充锁定的不变量排列序（`Inv_GuardNeverDangles`、`Inv_ReadWriteExclusion` 在 `Inv_NarrowedStillSome` / `Inv_RollbackClean` 之前，`TypeOK` 排最后）+ `PROPERTY Prop_FaultAtomic`（保持 `CHECK_DEADLOCK TRUE`） |
+| 3 | [`formal/tla/GcRcGuardTrace.tla`](../../../formal/tla/GcRcGuardTrace.tla) | 162 行 | 通过 `EXTENDS GcRcGuard` 直接调用 `NextWith(RecordStep)`（零重复动作列表），按 `TargetTrace`（`T01`–`T20`）驱动阶段诱捕谓词 `NotReachedTarget` 并禁止经由 `FallbackCollectCycles` / `DrainPendingFree` 达成目标 |
+| 4 | [`formal/tla/GcRcGuardTrace.cfg`](../../../formal/tla/GcRcGuardTrace.cfg) | 16 行 | 辅助诱捕配置，已在 `mutations.json` 的 `auxiliary` 登记 |
+| 5 | [`formal/tla/mutations.json`](../../../formal/tla/mutations.json) | 60 行 | 严格对齐 `formal/README.md` §4.4 `v1` Schema：登记 `GcRcGuard` 基准模型、M1～M5 五处单点替换锚点、`auxiliary`（`GcRcGuardTrace.cfg`）与 `vectorExports`（`gc_rc_guard_traces.json`） |
+| 6 | [`formal/tla/export_traces.ts`](../../../formal/tla/export_traces.ts) | 634 行 | 纯 Node（仅 `node:*`、兼容 `strict` + `erasableSyntaxOnly`）：后端探测顺序对齐 `tools/formal_check.ts:201-247`；并发驱动 TLC `-workers 1 -noGenerateSpecTE` 提取 `T01`–`T20`；失败关闭拦截 `FallbackCollectCycles`、`DrainPendingFree`、未识别动作及 `S2.4` 轨迹中混入 `S2.5` 守卫动作；`ClearFault` 折叠为无状态故障恢复续点；纯公开观测字段统一为 `deadObjs` |
+| 7 | [`formal/vectors/gc_rc_guard_traces.json`](../../../formal/vectors/gc_rc_guard_traces.json) | 64,921 字节（20 条轨迹） | 由 `node tools/formal_check.ts sync` 生成并与 `formal/tla/*` 同批提交；含 `S2.4` 10 条（零守卫原语）+ `S2.5` 10 条（`T05`–`T07`、`T13`–`T14`、`T16`–`T20`），零时间戳/路径/私有字段名 |
+| 8 | [`formal/tla/README.md`](../../../formal/tla/README.md) | 112 行 | 双后端命令、小世界与有意放宽说明、`Prop_FaultAtomic` 独立变红实测、基准穷举与 M1–M5 杀伤表，以及供 `S2.4`/`S2.5` 第 0 步设计卡逐条核对的 `GC-D1`～`GC-D10` 必做防线清单 |
+| 9 | [`formal/.gitignore`](../../../formal/.gitignore) | +6 行 | 追加 `/.tools-cache/`、`**/states/`、`**/*_TTrace_*.tla`、`**/*_TTrace_*.bin`、`**/*.old`（未触碰仓库根 `.gitignore`） |
+
+**修法性质汇总**：根本解决 9 项 / 补丁 0 项 / 临时措施 0 项（纯 `formal/` 新增与配置，不触及 `compiler/`，按实施 SOP §4.1 第 4 条不跑 `patch_census.py`）。
+
+---
+
+## 2. 失败关闭防线逐号对照（FC1–FC10）
+
+| 防线 | 实装位置（`文件:行号`） | 核验结论 |
+| :-: | :--- | :--- |
+| **`FC1`** | `formal/tla/GcRcGuard.cfg:17-27`、`formal/tla/GcRcGuard.tla:520-538` | 默认 `CHECK_DEADLOCK TRUE`；8 条语义不变量排在 `TypeOK` 之前，`TypeOK` 对 `rc` 使用 `Nat`；`PROPERTY Prop_FaultAtomic` 生效 |
+| **`FC2`** | `formal/tla/GcRcGuard.tla:336-360`（`EnterGuardOn`）、`:61`（`RollbackKaOnKbFail`） | 严格 `KA` 先于 `KB`：`KA` 溢出直接报 `REFCOUNT_OVERFLOW` 不触碰 `KB`；`KB` 冲突与读满均经 `RollbackKaOnKbFail` 恢复 `rc` 且不压栈 |
+| **`FC3`** | `formal/tla/GcRcGuard.tla:202-229`（`OverwriteChild`） | 第 ① 步 `retain(newC)` 溢出报 `REFCOUNT_OVERFLOW` 并 `UNCHANGED protoVars`；第 ①′ 步 `KB` 写冲突报 `RUNTIME_BORROW_VIOLATION` 并 `UNCHANGED protoVars`（回滚第 ① 步临时 `retain`） |
+| **`FC4`** | `formal/tla/GcRcGuard.tla:89-115`（`CascadeStep`）、`:67`（`NextWeakGen`）、`:280-334`（`Weak*`） | `rc == 0` 立即失效弱表项并清 `ghostObj`/`ghostAlive` 后再级联断子边；`GenMax` 触顶置 `retired = TRUE` 且 `WeakCreate` 拒绝复用；`WeakUpgrade`/`WeakIsAlive`/`WeakEq` 失效时按 C15 写回 `NULL_WEAK` |
+| **`FC5`** | `formal/tla/GcRcGuard.tla:58`（`KbWriteAllowed`）、`:202-278`、`336-359` | 4 处外部写入口统一经 `KbWriteAllowed(o)` 拦截；`WriteThroughMutGuard`（`:268-277`）严格校验 `guards[gIdx].mode = "Write"` |
+| **`FC6`** | `formal/tla/GcRcGuard.tla:440-462`（`NextWith`）、`formal/tla/GcRcGuardTrace.tla:153-156`（`TraceNext`） | `GcRcGuardTrace` 直接调用 `NextWith(RecordStep)`，单一真值零重复转移列表 |
+| **`FC7`** | `formal/tla/mutations.json:1-60` | 顶层仅 `schemaVersion: 1`、`models`、`auxiliary`、`vectorExports`；5 处 `find` 锚点均出现恰好 1 次；`GcRcGuardTrace.cfg` 已入 `auxiliary`；`X6` 静态校验通过 |
+| **`FC8`** | `formal/tla/export_traces.ts:174-209`（`detectTlcBackend`） | 探测顺序与 `tools/formal_check.ts:201-247` 一致；显式 `TLC_BIN` / `TLA2TOOLS_JAR` 无效或双后端皆缺均抛错退出码 `1` |
+| **`FC9`** | `formal/tla/export_traces.ts:351-522`（`parseCounterexampleStates` / `buildExportTrace`） | 未命中 `NotReachedTarget`、遇到 `FallbackCollectCycles` / `DrainPendingFree`、未识别动作、`S2.4` 混入守卫动作或空步骤均退出码 `1`；临时目录在 `finally` 清理；两次独立运行 `cmp` 逐字节一致 |
+| **`FC10`** | `formal/.gitignore:1-6`、`formal/vectors/gc_rc_guard_traces.json` | 经 `node tools/formal_check.ts sync` 生成并与 `formal/tla/*` 同提交 `df0ed05b`；仓库零遗留 `states/`、`.jar` 或未追踪临时文件 |
+
+---
+
+## 3. 提交态实测与变异杀伤记录（基于 `df0ed05b` 导出副本实测）
+
+全部核心门禁均在 `git archive HEAD` 导出副本上执行（OpenJDK 21.0.13.1 + `tla2tools-v1.8.0.jar`，`-Xmx1g -workers 1`）：
+
+### 3.1 基准穷举与边界可达性
+
+- **TLC 全状态穷举（`GcRcGuard.tla` / `GcRcGuard.cfg`）**：
+  - 退出码 `0`，`Model checking completed. No error has been found.`（0 不变量违例、0 动作性质违例、0 死锁）；
+  - `states generated = 3,623,061`，`distinct states = 350,652`，`depth = 22`；
+  - 导出副本 `X6` 基准耗时 **59.7 秒**（工作区 `X6` 实测 52.0 秒，单跑 TLC 47 秒）。
+- **`Prop_FaultAtomic` 独立变红验证**（临时副本篡改 `WriteInPlace` 故障分支使其在报 `RUNTIME_BORROW_VIOLATION` 同时改写 `optVal`）：TLC 在 **3 步** 报 `Action property Prop_FaultAtomic is violated.`（退出码 `13`），证实不依赖其他 9 条状态不变量的独立检出能力。
+- **同 ID 复用 ABA 可达性验证**（临时副本令 `ObjIds = {1}` 并注入 M5）：TLC 在 **6 步** 报 `Invariant Inv_WeakUpgradeSafe is violated`（退出码 `12`），证实同 ID 物理复用后 ABA 可达且被 `ghostAlive`/`ghostObj` 守卫精准拦截。
+
+### 3.2 五刀撤回变异实测表（`X6` 5/5 全杀，0 存活）
+
+| 变异 | 实际击中不变量 | 反例步数 | 导出副本 `X6` 耗时 | 结论 |
+| :-: | :--- | :-: | :-: | :-: |
+| **`M1`** | `Inv_GuardNeverDangles` | 3 步 | 1.3 秒 | ✅ 被杀 |
+| **`M2`** | `Inv_ReadWriteExclusion` | 3 步 | 1.4 秒 | ✅ 被杀 |
+| **`M3`** | `Inv_RcConservation` | 3 步 | 1.5 秒 | ✅ 被杀 |
+| **`M4`** | `Inv_RcBounded` | 5 步 | 2.1 秒 | ✅ 被杀 |
+| **`M5`** | `Inv_WeakUpgradeSafe` | 5 步 | 1.9 秒 | ✅ 被杀 |
+
+### 3.3 导出副本与全量门禁结果
+
+| 检查项 | 实测结果 |
+| :--- | :--- |
+| `formal/tla/export_traces.ts` 严格类型检查（`tsc --noEmit --strict --erasableSyntaxOnly`） | 退出码 `0`，0 错误 |
+| `node tools/formal_check.ts sync` + 二次独立 `export_traces.ts` `cmp` | `f1_predicates.json` 无变化；`gc_rc_guard_traces.json`（64,921 字节，20 条轨迹）两次输出逐字节一致；禁止词/路径/时间戳/内部动作审计 0 命中 |
+| 导出副本 `node tools/formal_check.ts check --mode tla`（`X6`） | `[PASS] X6`（基准 0 违例 + M1～M5 5/5 被杀 + 向量逐字节一致），退出码 `0` |
+| 导出副本 `cd compiler && node tools/regress.ts` | **42 / 42 全绿**（含 E1–E3/E26 四大 `*-check` 零漂移、E16 `run 2534/2534`、E19 `tsc 0`、E23/E24 健全性缺陷 `0/0`、E34 capability `0`、E42 `predicate 120/120, matrix 198/198 (compiler_lags=20, formal_lags=10)`） |
+| 导出副本 `cd compiler && node tools/regress.ts --catalog` | 出处 309 个 ID，清单 309 个 ID，一致 |
+
+---
+
+## 4. 没做 / 交接
+
+- **实现提交**：`df0ed05b`（`feat(formal)`，含全部 `formal/` 源码、配置、文档与 `formal/vectors/gc_rc_guard_traces.json`）；本日志与交接单汇总随后以 `docs(tasks)` 提交。
+- **达成项**：交接单 §3 全部 2 项交付、2026-11-28 勘误全部 4 条及第 0 步核对补充全部 7 条均已落地并通过导出副本自检。
+- **已知未做（按范围明确留归后续单）**：
+  - `formal/vectors/gc_rc_guard_traces.json` 的 `jrt` 运行时消费套件留归 `S2.4`（消费 `targetSlice = "S2.4"` 的 10 条）与 `S2.5`（补齐 `targetSlice = "S2.5"` 的 10 条及双撤回变异 `Q9`）；
+  - 未修改 `compiler/`、`tools/` 或任何 Lean 源码（与 `A1`/`A2` 保持 100% 物理零重叠）。
+- **结论**：🔎 自检通过，待独立验收。
+
+---
+
 ## 需留意事项（告知）
 
-- **`formal/tla/export_traces.ts` 的类型检查覆盖面**：`tools/tsconfig.json:9` 的 `include` 仅覆盖 `tools/`，不自动检查 `formal/tla/*.ts`；实施阶段将额外用 `tsc --noEmit --strict --erasableSyntaxOnly` 单独验证 `export_traces.ts` 零错误。
+- **`formal/tla/export_traces.ts` 的类型检查覆盖面**：`tools/tsconfig.json:9` 的 `include` 仅覆盖 `tools/`，不自动检查 `formal/tla/*.ts`；本单已额外用 `tsc --noEmit --strict --erasableSyntaxOnly` 单独校验零错误，后续修改 `formal/tla/*.ts` 时需留意同步自检。
+- **`T05`–`T07` 归属 `S2.5` 切片的工程标注**：在 `ObjIds={1,2}, Slots={1,2}` 的 2 槽小世界里，单对象无守卫可达最大 `rc` 为 `3`（小于 `RC_MAX = 4`），因此 `T05`/`T06`/`T07` 的最短溢出见证自然借用了 `KA` 守卫并将 `targetSlice` 标为 `"S2.5"`；`targetSlice = "S2.4"` 的 10 条轨迹（`T01`–`T04`、`T08`–`T12`、`T15`）严格零守卫动作（`export_traces.ts` 已加失败关闭守卫），供 `S2.4` 直接消费；`S2.4` 实施单另配无守卫直达上限的 `REFCOUNT_OVERFLOW` 单测即可。
 - **`runtime/04 §2.2` 第 1 条的纵深防御定位**：`runtime/04 §2.2` 写明 `rc` 归零时若存在活跃 `KB` 则触发 `RUNTIME_BORROW_VIOLATION`；在 `W2-2` 现行协议下（所有 `KB` 守卫均持 `KA` 保活计数），该分支在正确实现中永不可达，属运行时纵深防御。本单通过 M1（撤回 `KA`）验证缺失 `KA` 时确会触发悬垂访问（`Inv_GuardNeverDangles` 违例）。
 
 ---
