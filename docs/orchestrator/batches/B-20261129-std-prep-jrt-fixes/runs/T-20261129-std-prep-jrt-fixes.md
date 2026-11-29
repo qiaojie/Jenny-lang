@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-std-prep-jrt-fixes.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-std-prep-jrt-fixes
-- 工作分支：orch/T-20261129-std-prep-jrt-fixes；最新提交：ccd9c0d9
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261129-std-prep-jrt-fixes；最新提交：01e8972e
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 1h29m（Agent 55m19s + 测试 34m5s）；消耗：agy 932.9k · claude 8.16M ($4.67)
 
 ## 状态迁移
@@ -22,6 +22,7 @@
 | 2026-11-29 04:35:01 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 30fb1d90 |
 | 2026-11-29 04:39:37 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-std-prep-jrt-fixes |
 | 2026-11-29 04:52:28 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261129-std-prep-jrt-fixes |
+| 2026-11-29 11:45:33 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
