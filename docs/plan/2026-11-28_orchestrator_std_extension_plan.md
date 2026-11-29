@@ -270,3 +270,80 @@ sequenceDiagram
 1. **第一阶段打包前缀粒度**：喂给廉价小模型的固定前缀是采用极致紧凑的 [`jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)（约 `1.8k` Tokens，更考验模型对简短规则的理解与编译器 `fixRecipe` 自愈），还是完整版 [`SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) + 存储域/内建参考卡（约 `4.5k` Tokens，首稿通过率更高）？（注：也可通过 `impl_matrix` 对同一小模型同时测“极简卡 vs 完整卡”两组对照！）
 2. **首期横向观察的小模型名单**：Pilot 试跑时，除云端廉价快模型（如 `haiku-4.5` / `gemini-4-flash`）外，是否同步挂接本机 Ollama 小模型或特定开源模型 API（如 `Qwen2.5-Coder-7B` / `DeepSeek-V3`）作为固定观察基线？
 3. **第二阶段试点外围库方向**：待 `v0.3` `library/std` 初步成型进入编排器第二阶段时，首批完全交由小模型包揽 `.jni` 设计 + `.jn` 实现的外围库，优先选纯数据格式库（如 `library/json`、`library/toml`、`library/cli`）还是算法工具库？
+
+---
+
+## 附：评审意见（claude-code，2026-11-29）
+
+> 评审对象：本计划草案 v2（`develop` @ `3fc3e2a3`）。做法：逐条对照现行编排器与编译器代码核实，涉及行为的关键处在 scratchpad 上实测。本节只追加，不改上文。
+
+### 结论
+
+**方向可行，但不能直接拆单。** 两阶段角色下放、第一阶段用 `packed_loop` 把小模型和文件系统、工具隔开，这两个核心取舍是对的。问题出在细节：下面“必须修改”有 8 条，要么和现有代码对不上，要么方案自相矛盾，其中 R1～R3 直接关系到隐藏测试会不会泄题。建议改出 v3、经用户确认后再起草 `Orch-Std-1` 的交接单。
+
+### 一、必须修改（不改就拆单，实施时一定会返工）
+
+**R1. 剥离 `jenny_test` 的方法和 FC-2 自相矛盾。**
+§2.3.1 第 3 条的方法是只清空围栏**内部**的行、保留行号（围栏标记行还在）；FC-2 又要求“脱敏结果中检出任一 `jenny_test` 段立即抛错”。实测：只清空内部、保留围栏标记的 `.jni`，`extractSegments()` 仍会返回一个 `jenny_test` 段（内容为空行）。所以按现在的写法，FC-2 每次都会熔断。
+改法二选一：① 围栏标记行一起换成空行（行号照样对齐），FC-2 保持“零 `jenny_test` 段”；② 保留围栏，FC-2 改成“`jenny_test` 段内容只允许空白”。推荐 ①：判定更简单，也不会给模型留下“这里原来有测试”的提示。
+
+**R2. 拿“临时镜像包”跑 `check`，会丢掉 `std` 的包身份。**
+§2.3.2 说编译器“通过入口相对路径识别 `STD_PKG_ID`”，这和代码不符。实际是 `compiler/src/module/package.ts:711-721` `mintPkgId` 拿目录的 **realpath** 跟 `STD_REAL` 比；`STD_REAL` 来自编译器源码所在仓库的 `library/std`（`package.ts:204-207`，`REPO_ROOT` 由 `import.meta.url` 推出）。所以把 `std` 模块拷到仓库外的临时目录，它就不再被当成 `std` 包：包内 `pkg` 可见性、`allow_effects`、`import std.X` 的解析（会指回真正的 `library/std`，而不是镜像）都可能和真实树不一致，自愈环看到的诊断就和 `PREFLIGHT` 不同。
+推荐：不做镜像，**直接在任务 worktree 里跑**（编码模型本来就碰不到 worktree）。`IMPLEMENTING` 期间主控把目标 `.jni` 换成脱敏版，进 `PREFLIGHT` 前还原原版，用 git 校验还原后与提交态一致。备选：给 `jenny check` 加一个“不检查配对 `jenny_test` 段”的内部开关，属于编译器改动，要单独派单。
+
+**R3. 用 `agy` / `claude` CLI 当打包编码器时，不是“零文件访问”。**
+§2.4 写“对 `agy` 与 `claude` CLI 执行器同样兼容，首轮用 `-p <ContextPack>`”。但现有 `tools/orchestrator/runner_local.ts:60`（`agy … --mode auto`）和 `:68`（`claude … --allowedTools … --permission-mode`）都带着工具权限，工作目录还是任务 worktree，模型完全可以自己去读完整的 `.jni`，§1.2 第 2 条“物理上不可能偷看”就不成立了。
+要补：`packed_loop` 下 CLI 执行器必须关掉全部工具，并把工作目录设成一个空目录；FC 里加一条可测的断言（如单测检查拼出的命令行不含工具放行参数、`cwd` 不在仓库内）。做不到就规定 `packed_loop` 只能用 `openai-chat`。
+
+**R4. 状态名和流转对不上现有状态机。**
+- 现有挂起状态叫 `BLOCKED_HUMAN`（`tools/orchestrator/types.ts:17`），图里写的是 `BLOCKED_NEED_HUMAN`；
+- 图里是 `ACCEPTING → MERGED`，漏了 `READY_TO_MERGE`：批次 `auto_merge_develop: false`（目前所有批次都是这样配的）或合并有冲突时，会停在 `READY_TO_MERGE` 等用户手动合入；
+- `CONTRACT_CONFLICT` 标记是在 `IMPLEMENTING` 里产生的，图里却只有 `PREFLIGHT → BLOCKED`，`IMPLEMENTING` 没有出边（应能转到 `BLOCKED_HUMAN`，或直接回 `DESIGNING`）；
+- “`MERGED` 时自动导出四类语料”：用户手动合入时，收口发生在之后的 `status` 对账里（`reconcileMergedTasks`），并不经过正常的状态迁移。导出不要挂在迁移上，改成 `export-corpus` 命令按批次幂等导出，收口时顺手调用一次。
+
+**R5. `PREFLIGHT` 门禁没定口径，FC-5 只防了一个方向。**
+FC-5 只拦“改动越界碰到 `compiler/` 等目录”。但反方向同样存在：`compiler/tests` 和 `benchmarks` 里有 **76 个文件 `import std`**，单改 `library/std` 就可能把编译器回归改红。所以 `std_factory` 的 `PREFLIGHT` 必须保留全量 `regress` + `--catalog`，“`std` 快速揭盲门禁”只能加在它前面，不能替代它。另外现在 `ACCEPTING` 每单都在导出副本上跑一次 `regress --full --with-cli`（`gates.ts:6-7`，约 6 分钟），Wave 1A 共 20 单，计划里要写清这笔开销接受与否，或者给 `std` 单单独定一档门禁（需用户确认，不能自行降档）。
+
+**R6. 不要复用 `max_preflight_retries` 表示“揭盲失败续聊”。**
+这个字段现在的含义是“主控预检失败，带日志回实施重试”（`state_machine.ts:1263`）。揭盲失败续聊是另一件事，次数要单独控制，也要单独统计，否则 `Heal@k` 和预检重试会混在一起。建议新增 `max_blind_heal_rounds`（默认 1）。
+
+**R7. 写范围守卫要并入现有的单一真值源。**
+验收线的写入规则现在只有一份：`accept_rules.ts:26` `ACCEPT_WRITE_RULES`，再由 `renderAcceptWriteRules`（`:134`）同时用于提示词渲染和越界拦截。这是 `T-20261126-orch-acceptance-self-commit` 刻意收成一份的。§4.1 新建一个独立的 `std_write_rules.ts` 会造出第二份。改成同一张按阶段划分的规则表（扩展 `accept_rules.ts`，或把它重构成通用的 `write_rules.ts`），提示词和拦截仍然从同一张表来。
+
+**R8. 前置依赖没列。**
+- **`D324`**：§2.2 的 `PREFLIGHT` 写“完整 `.jni` + `.jn` 全包 check & run 全绿”。修复前，用 `.jni` 当入口跑 `check` 根本不检查 `.jn`，用导入模块跑 `run` 也不检查它们的函数体。已排单 `T-20261129-d324-check-scope`，`Orch-Std-3` 必须等它合入，或明确规定 `PREFLIGHT` 以 `.jn` 为入口；
+- 上位总计划 §6 三个决策点、`std` 第一阶段计划都还是草案、待用户审阅。本计划的 `impl_matrix` 名单、前缀粒度都依赖它们，要写进 §4.2 的前置条件。
+
+### 二、建议修改
+
+- **S1. 影子矩阵没有功能评测。** `impl_matrix` 只跑了静态自愈环，没说影子模型的终稿要不要跑隐藏测试。不跑的话，各模型的 `Pass@1` 只有“编译通过”这一个口径，横向比较意义有限。建议：影子终稿在隔离副本上揭盲跑一次、只记录结果不回传（如果要比较黑盒修复能力，也给影子模型同样的 1 轮）。
+- **S2. 指标口径要先定。** `Pass@1` 要分“静态通过”和“功能通过”；`Heal@k` 的 `k` 只计编译自愈还是包括揭盲续聊；每次调用还要记下温度、种子、模型版本、静态前缀的哈希，不然不同批次之间没法比。另外时序图写“若有错误**/警告**”就继续自愈，会逼模型去压掉合法的警告，建议只有错误触发自愈，警告只记录。
+- **S3. 黑盒摘要的字段要具体定，并用实测锁死。** 实测 `jenny run --json`：单行断言的 `name` 是 `<路径>.jni:<行>`，`detail` 是 `蓝图断言不成立 @<路径>:<行>:<列>`，不含期望值；`test` 块的 `name` 是块名，`detail` 是 `assert 失败 @…`。去掉行号之后，多条单行断言就分不出是哪一条。建议改用“断言 #k + 被测函数名”；要不要给调用实参属于泄题程度的取舍，请用户定。FC-3 的单测除了“不含测试源码行”，还要断言摘要里不含 `.jni` 路径和行号。
+- **S4. 发到外部 API 等于对外发布。** `openai-chat` 接 DeepSeek、OpenRouter 等第三方端点，会把仓库源码、规范摘录发出去。建议 `batch.json` 加端点白名单，每个第三方端点要用户逐个授权，`validate` 拒绝未授权的端点；本机 Ollama 不受此限制。
+- **S5. 成本与限流。** 加每批预算上限、单次调用 `max_tokens`、失败退避重试；时序图写的“并发喂给多个小模型”，对单卡本机 Ollama 不成立，应按端点串行。
+- **S6. 设计线和验收线要独立。** `.jni` 和隐藏测试都是设计线写的，验收线如果是同一个模型，盲点也会重合。默认配置用不同模型族（如设计 `agy-design`、验收 `claude-acceptance`），模型相同时 `validate` 给出告警。
+- **S7. 第二阶段的类型先别进 Schema。** `WorkflowKind` 里的 `pkg_factory` 留到 `Orch-Pkg-5` 再加；在那之前 `validate` 应拒绝这个值，免得出现“能配置、跑不了”的状态。
+- **S8. `Orch-Std-2` 切片太大。** 一单要新建 4 个模块。建议拆成：2a 打包器 + 剥离（纯函数，可以最先做、最好测）；2b 纯对话执行器 + 外部自愈环 + 遥测落盘。
+- **S9. `--ai-json` 的结构写得不准。** 实际输出没有 `exitCode` 字段（退出码在进程层面）；诊断分在 `segments[].diagnostics` 和 `pairedDiagnostics` 两处，另有 `errorCount` / `warningCount` / `diagnosticCount`。打包器回传诊断时要把两处合起来，配对 `.jni` 那一侧的诊断也是从 `pairedDiagnostics` 来的。
+- **S10. `target_module` 示例要和 `std` 的目录布局对齐。** `library/std` 现在是 `<mod>/mod.jni` + `Tapestry.toml` `[modules]` 登记的布局。示例 `library/std/slice/search` 要说清楚对应哪个文件、`[modules]` 怎么写。`DESIGNING` 会写 `Tapestry.toml`，同一批多单并行时会在这个文件上冲突（本次 `std` 清障两单就在台账、回测清单上撞了冲突），建议批次内串行，或者由起草方预先把模块登记好。
+- **S11. 数字要按“目标值（待实测）”写。** “100% 命中前缀缓存”“总输入 4k～7k Tokens”“约 120 行”都是预估。按铁律 7 改成目标值；Ollama 的 KV 缓存只有在同一模型常驻时才会复用。
+
+### 三、核实无误的部分
+
+- `runner_local.ts` 确有 `agy --conversation`（`:63`）和 `claude --resume`（`:74`）两个续聊参数；
+- `tools/ledger_seq.ts` 接受 1～3 位大写前缀（`:227`），`AF` 可用；`preflight` 第 7 项覆盖 `docs/ledger/*.md` 全部文件。新台账要沿用现有表格格式，否则 `parseLedgerRows` 认不出来；
+- `agy-design`、`agy-acceptance`、`claude-acceptance` 已登记；`api-code` 要按 §2.1 新登记；
+- `jenny run` 支持 `--json` 和 `--strict-handles`；`.orchestrator/` 已在 `.gitignore` 里；
+- §2.3.2 已经注意到 `D271`（以 `.jn` 为入口会检查配对 `.jni` 的测试区），所以要求自愈环用脱敏版 `.jni`，这个判断是对的。
+
+### 四、对 §6 三个待定点的意见
+
+1. **前缀粒度**：Pilot 的主编码器用完整版 `SKILL.md`（生产单看重首稿通过率），极简语法卡放进影子矩阵当对照组，正好用到你提的“同一模型两组对照”。
+2. **首期观察名单**：等总计划 §6 决策 1 和 S4 的外发授权定了再写；本机 Ollama 没有外发问题，可以先定为固定基线。
+3. **第二阶段方向**：现在不必定，等 Wave 1A 攒出摩擦数据后再选。
+
+### 五、建议的下一步
+
+1. 按第一节 R1～R8 改出 v3，第二节按需吸收，回填到对应章节；
+2. 用户确认 v3 和总计划 §6 后，先起草 `Orch-Std-1`（Schema + 写范围守卫 + 摩擦台账）。它依赖 R7 的方案，不依赖 `D324`，可以和 `D324` 并行；
+3. `Orch-Std-3` 开工前确认 `D324` 已合入。
