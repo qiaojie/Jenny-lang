@@ -1,0 +1,12 @@
+module sub
+pub fn boom(m: i64) -> i64 ! SubErr {
+  if m == 0 { return 3 }
+  if m == 1 { raise SubErr.Oops }
+  if m == 2 { raise SubErr.Code(7) }
+  raise SubErr.Other
+}
+pub fn inv(m: i64) -> i64 ! (Invalid | ArenaError) {
+  if m == 1 { raise Invalid.Borrowed }
+  if m == 2 { raise ArenaError.Borrowed }
+  raise Invalid.Invalid
+}

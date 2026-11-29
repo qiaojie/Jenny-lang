@@ -2518,6 +2518,11 @@ test("D193 M2 / D215：tsDictKeyOf 与发射侧 dictCode 产出的运行期 Type
     { src: "handle(own) S", expected: "handle(own)<S>" },
     { src: "borrow S", expected: "borrow<S>" },
     { src: "borrow(mut) S", expected: "borrow(mut)<S>" },
+    { src: "arena S", expected: "arena<S>" },
+    { src: "arena(mut) S", expected: "arena(mut)<S>" },
+    { src: "arena str", expected: "arena<str>" },
+    { src: "arena []S", expected: "arena<[]<S>>" },
+    { src: "arena(mut) []S", expected: "arena(mut)<[]<S>>" },
   ];
   const evalConst = (e: { kind: string; name?: string; value?: string; op?: string; left?: unknown; right?: unknown }): string | null => {
     if (e.kind === "LiteralExpr" && e.value !== undefined) return e.value.replaceAll("_", "");
@@ -6457,6 +6462,473 @@ test("D290 + D320 无 self 关联函数：单文件 / 配对 .jn / 配对 jenny_
   runTarget("E0518/E0518-P2/case.jn", ["--fn", "use_i32"]);
   runTarget("E0518/E0518-P2/case.jn", ["--fn", "use_u8"]);
   assert.equal(runTarget("E0518/E0518-P2/case.jni").outcomes.length, 3);
+});
+
+test("D321：arena str / arena []T / arena(mut) []T 读出守卫判等、比较、传参、match/is、get_opt、KR 周期与跨族守卫隔离", () => {
+  const ld = compileChecked(`
+fn eq_str_param(x: str) -> bool {
+  return x == "item"
+}
+fn eq_slice_param(x: []i64, y: []i64) -> bool {
+  return x == y
+}
+fn try_get_mut_i64(p: arena(mut) i64) -> i64 ! ArenaError {
+  val g: i64 = p.get_mut()?
+  return g
+}
+
+pub fn str_ops() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s1: arena str = a.alloc_str("item")
+  val s2: arena str = a.alloc_str("item")
+  val s3: arena str = a.alloc_str("apple")
+  val g1: str = s1.get()?
+  val g2: str = s2.get()?
+  val g3: str = s3.get()?
+  val owned: String = String.from_str("item")
+  var score: i64 = 0
+  if g1 == "item" { score = score + 1 }
+  if g1 != "other" { score = score + 2 }
+  if g3 < "banana" { score = score + 4 }
+  if s1.get()? == "item" { score = score + 8 }
+  if eq_str_param(g1) { score = score + 16 }
+  if eq_str_param(s1.get()?) { score = score + 32 }
+  val m: i64 = match g1 {
+    "item" -> 64
+    _ -> 0
+  }
+  score = score + m
+  if g1 is "item" { score = score + 128 }
+  if g1 == g2 { score = score + 256 }
+  if g1 == owned.as_str() { score = score + 512 }
+  if g1.eq("item") { score = score + 1024 }
+  if g3.cmp("banana") == Ordering.Less { score = score + 2048 }
+  return score
+}
+
+@safe("D321 safe deref str & slice")
+pub fn safe_deref_ops() -> i64 {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena str = a.alloc_str("item")
+  val arr: [2]i64 = [1, 2]
+  val sl: arena []i64 = a.alloc_slice(arr.as_slice())
+  var score: i64 = 0
+  if *s == "item" { score = score + 1 }
+  if *sl == arr.as_slice() { score = score + 2 }
+  return score
+}
+
+pub fn str_get_opt_ops() -> i64 {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena str = a.alloc_str("item")
+  var score: i64 = 0
+  if s.get_opt() is some(g) {
+    if g == "item" { score = score + 1 }
+  }
+  val o: str? = s.get_opt()
+  if o != null { score = score + 2 }
+  if o == "item" { score = score + 4 }
+  return score
+}
+
+pub fn slice_ops_and_kr_lifecycle() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val arr: [2]i64 = [1, 2]
+  val arr2: [2]i64 = [1, 3]
+  val sl1: arena []i64 = a.alloc_slice(arr.as_slice())
+  val sl2: arena []i64 = a.alloc_slice(arr.as_slice())
+  val msl: arena(mut) []i64 = a.alloc_slice_mut(arr.as_slice())
+  var score: i64 = 0
+
+  val g1: []i64 = sl1.get()?
+  val g2: []i64 = sl2.get()?
+  if g1 == arr.as_slice() { score = score + 1 }
+  if g1 != arr2.as_slice() { score = score + 2 }
+  if g1 < arr2.as_slice() { score = score + 4 }
+  if g1 == g2 { score = score + 8 }
+  if eq_slice_param(g1, arr.as_slice()) { score = score + 16 }
+
+  // 判等后守卫仍持 KR 与 active_slice_reads：同切片单元素 get_mut() 必须返 ArenaError.Borrowed；
+  // 退出词法作用域释放读守卫后 get_mut() 必须成功，且函数退出 KR=0、零泄漏。
+  if true {
+    @safe("D321 KR lifecycle check")
+    val mg: []i64 = msl.get()?
+    if mg == arr.as_slice() { score = score + 32 }
+    val conflict: i64 ! ArenaError = try_get_mut_i64(msl.at(0))
+    if conflict is err(ArenaError.Borrowed) { score = score + 64 }
+  }
+  val after_drop: i64 = try_get_mut_i64(msl.at(0))?
+  if after_drop == 1 { score = score + 128 }
+
+  val m: []i64 = msl.get_mut()?
+  if m == arr.as_slice() { score = score + 256 }
+  return score
+}
+`, "d321_arena_guard_eq.jn");
+  assert.equal(runInt(ld, "str_ops"), 4095n);
+  assert.equal(runInt(ld, "safe_deref_ops"), 3n);
+  assert.equal(runInt(ld, "str_get_opt_ops"), 7n);
+  assert.equal(runInt(ld, "slice_ops_and_kr_lifecycle"), 511n);
+  assert.deepEqual(ld.rt.leaks(), []);
+
+  // 豁免检查器（SOP §5 G2 ③）：验证绕过 E0345 的真正跨族比较与非 Arena 守卫仍报 TypeConfusion（B2a/B2b 不放松）
+  const negLd = compile(`
+struct Node { x: i64 }
+fn neg_str_guard_eq_int() -> bool ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("item")
+  val g: str = s.get()?
+  return g == 42
+}
+fn neg_slice_guard_eq_str() -> bool ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val arr: [2]i64 = [1, 2]
+  val s: arena []i64 = a.alloc_slice(arr.as_slice())
+  val g: []i64 = s.get()?
+  return g == "item"
+}
+fn neg_handle_guard_eq_val() -> bool ! HandleError {
+  val h: handle(own) Node = new handle Node { x: 1 }
+  val w: handle Node = h.weak()
+  val g: borrow Node = w.get()?
+  return g == Node { x: 1 }
+}
+fn neg_arena_ptr_eq_str() -> bool {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("item")
+  return s == "item"
+}
+`, "d321_neg_cross_family.jn");
+  for (const fnName of ["neg_str_guard_eq_int", "neg_slice_guard_eq_str", "neg_handle_guard_eq_val", "neg_arena_ptr_eq_str"]) {
+    const o = run(negLd, fnName);
+    assert.equal(o.kind, "illtyped", `${fnName} 跨族比较必须维持 illtyped，实得 ${o.kind}: ${o.detail}`);
+  }
+});
+
+test("D322：arena 族泛型实参字典（Vec / SlotBuf / 泛型结构体与枚举 / 泛型函数 / sizeof & typeid）", () => {
+  const ld = compileChecked(`
+pub struct Node { pub x: i64 }
+pub struct W<T: NonView> { pub v: T }
+pub enum Opt<T: NonView> { Just(T), None }
+
+fn id<T: NonView>(own x: T) -> T { return own x }
+fn same<T: NonView + Eq + Clone>(x: T) -> bool {
+  val y: T = x.clone()
+  return x == y
+}
+fn sz<T: NonView>() -> usize { return sizeof<T>() }
+fn tid<T: NonView>() -> u64 { return typeid<T>() }
+
+pub fn test_vec_arena_obj() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  var v: Vec<arena Node> = Vec.new()
+  val n1: arena Node = new arena(a) Node { x: 10 }
+  val n2: arena Node = new arena(a) Node { x: 32 }
+  v.push(n1)
+  v.push(n2)
+  var sum: i64 = 0
+  for p in v {
+    val r: Node = p.get()?
+    sum = sum + r.x
+  }
+  return sum + v.len()
+}
+
+pub fn test_vec_arena_mut_obj() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  var v: Vec<arena(mut) Node> = Vec.new()
+  val n: arena(mut) Node = new arena(a) Node { x: 1 }
+  v.push(n)
+  val p: arena(mut) Node = v[0]
+  p.get_mut()?.x = 99
+  return n.get()?.x
+}
+
+pub fn test_vec_arena_str_and_slices() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val arr: [2]i64 = [3, 4]
+  var vs: Vec<arena str> = Vec.new()
+  vs.push(a.alloc_str("ok"))
+  var vsl: Vec<arena []i64> = Vec.new()
+  vsl.push(a.alloc_slice(arr.as_slice()))
+  var vmsl: Vec<arena(mut) []i64> = Vec.new()
+  vmsl.push(a.alloc_slice_mut(arr.as_slice()))
+  var score: i64 = vs.len() + vsl.len() + vmsl.len()
+  val gs: str = vs[0].get()?
+  if gs == "ok" { score = score + 10 }
+  val gsl: []i64 = vsl[0].get()?
+  if gsl == arr.as_slice() { score = score + 20 }
+  return score
+}
+
+pub fn test_slotbuf_and_user_generics() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  var sb: SlotBuf<arena Node> = SlotBuf.new(4)
+  val n: arena Node = new arena(a) Node { x: 7 }
+  val r: SlotPut<arena Node> = sb.put(n)
+  val placed: i64 = match r {
+    SlotPut.Placed(idx) -> idx
+    SlotPut.Full(_) -> -1
+  }
+  val tookVal: i64 = match sb.take(placed) {
+    some(p) -> p.get()?.x
+    null -> 0
+  }
+  val w: W<arena Node> = W<arena Node> { v: n }
+  val o: Opt<arena Node> = Opt.Just(n)
+  val oVal: i64 = match o {
+    Opt.Just(p) -> p.get()?.x
+    Opt.None -> 0
+  }
+  val p2: arena Node = id<arena Node>(n)
+  var okSame: i64 = 0
+  if same<arena Node>(n) && same<arena str>(a.alloc_str("a")) { okSame = 1 }
+  return tookVal + w.v.get()?.x + oVal + p2.get()?.x + okSame
+}
+
+pub fn test_sizeof_and_typeid() -> i64 {
+  val s1: usize = sz<arena Node>()
+  val s2: usize = sz<arena(mut) Node>()
+  val s3: usize = sz<arena str>()
+  val s4: usize = sz<arena []i64>()
+  val s5: usize = sz<arena(mut) []i64>()
+  val t1: u64 = tid<arena Node>()
+  val t2: u64 = tid<arena(mut) Node>()
+  val t3: u64 = tid<arena str>()
+  val t4: u64 = tid<arena []i64>()
+  val t5: u64 = tid<arena(mut) []i64>()
+  var ok: i64 = 0
+  if s1 == 16 && s2 == 16 && s3 == 24 && s4 == 24 && s5 == 24 { ok = ok + 1 }
+  if t1 != t2 && t1 != t3 && t3 != t4 && t4 != t5 { ok = ok + 2 }
+  return ok
+}
+`, "d322_arena_generic_dict.jn");
+  assert.equal(runInt(ld, "test_vec_arena_obj"), 44n);
+  assert.equal(runInt(ld, "test_vec_arena_mut_obj"), 99n);
+  assert.equal(runInt(ld, "test_vec_arena_str_and_slices"), 33n);
+  assert.equal(runInt(ld, "test_slotbuf_and_user_generics"), 29n);
+  assert.equal(runInt(ld, "test_sizeof_and_typeid"), 3n);
+  assert.deepEqual(ld.rt.leaks(), []);
+});
+
+test("D323：蓝图测试 => err(E.Variant) / => err(E) / 带载荷零泄漏 / parent 链 / is err 同口径 / FC-8 / 跨模块", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-d323-"));
+  try {
+    // 1) 单模块配对 .jni + .jn：覆盖 4 种签名、命中/错变体/不存在变体/ok、元组与拥有记录载荷、parent 链、别名、FC-8、拥有值 => expected
+    const jniSrc = `
+\`\`\`jenny_decl
+module case
+
+pub error MyErr {
+  Bad,
+  Other,
+  Code(i64),
+  Msg { text: String },
+  Wrap { parent: AnyError }
+}
+pub type MyErrAlias = MyErr
+
+pub fn ret_single(mode: i64) -> i64 ! MyErr
+pub fn ret_union(mode: i64) -> i64 ! (MyErr | ArenaError)
+pub fn ret_any(mode: i64) -> i64 ! (MyErr | AnyError)
+pub fn ret_shorthand(mode: i64) -> i64!
+pub fn mk_owned_str() -> String
+\`\`\`
+
+\`\`\`jenny_test
+ret_single(1) => err(MyErr)
+ret_single(1) => err(MyErr.Bad)
+ret_single(1) => err(MyErr.Other)
+ret_single(0) => err(MyErr.Bad)
+ret_single(3) => err(MyErr.Code)
+ret_single(4) => err(MyErr)
+ret_single(4) => err(MyErr.Msg)
+ret_single(4) => err(MyErr.Other)
+ret_single(5) => err(MyErr.Wrap)
+ret_single(5) => err(MyErr.Other)
+ret_single(1) => err(MyErrAlias)
+ret_single(1) => err(MyErrAlias.Bad)
+ret_single(1) => err(MyErrAlias.Other)
+ret_single(1) => err(MyErr.Nope)
+ret_single(1) => err(ArenaError.Invalid)
+ret_single(1) => err(MyErr.Bad.Extra)
+ret_union(2) => err(ArenaError)
+ret_union(2) => err(ArenaError.Invalid)
+ret_union(2) => err(ArenaError.Borrowed)
+ret_union(1) => err(MyErr.Bad)
+ret_union(3) => err(MyErr.Code)
+ret_union(0) => err(ArenaError.Invalid)
+ret_any(1) => err(MyErr)
+ret_any(1) => err(MyErr.Bad)
+ret_any(2) => err(ArenaError)
+ret_any(2) => err(ArenaError.Invalid)
+ret_any(3) => err(MyErr.Code)
+ret_any(4) => err(MyErr.Wrap)
+ret_any(4) => err(ArenaError.Invalid)
+ret_shorthand(1) => err(MyErr)
+ret_shorthand(1) => err(MyErr.Bad)
+ret_shorthand(2) => err(ArenaError.Invalid)
+ret_shorthand(3) => err(MyErr.Msg)
+mk_owned_str() => String.from_str("hello")
+
+test "is_err_parity" {
+  assert(ret_single(1) is err(MyErr.Bad))
+  assert(!(ret_single(1) is err(MyErr.Other)))
+  assert(!(ret_single(0) is err(MyErr.Bad)))
+  assert(ret_single(3) is err(MyErr.Code(_)))
+  assert(ret_single(4) is err(MyErr.Msg { text: _ }))
+  assert(ret_single(5) is err(MyErr.Wrap { parent: _ }))
+  assert(!(ret_single(5) is err(MyErr.Other)))
+  assert(ret_union(2) is err(ArenaError.Invalid))
+  assert(!(ret_union(2) is err(ArenaError.Borrowed)))
+  assert(ret_any(2) is err(ArenaError.Invalid))
+  assert(ret_any(4) is err(MyErr.Wrap { parent: _ }))
+  assert(!(ret_any(4) is err(ArenaError.Invalid)))
+  assert(ret_shorthand(2) is err(ArenaError.Invalid))
+  assert(ret_shorthand(3) is err(MyErr.Msg { text: _ }))
+}
+\`\`\`
+`;
+    const jnSrc = `module case
+
+pub fn ret_single(mode: i64) -> i64 ! MyErr {
+  if mode == 0 { return 1 }
+  if mode == 1 { raise MyErr.Bad }
+  if mode == 2 { raise MyErr.Other }
+  if mode == 3 { raise MyErr.Code(99) }
+  if mode == 4 { raise MyErr.Msg { text: String.from_str("boom") } }
+  raise MyErr.Wrap { parent: MyErr.Other.to_any_error() }
+}
+
+pub fn ret_union(mode: i64) -> i64 ! (MyErr | ArenaError) {
+  if mode == 0 { return 1 }
+  if mode == 1 { raise MyErr.Bad }
+  if mode == 2 { raise ArenaError.Invalid }
+  if mode == 3 { raise MyErr.Code(99) }
+  raise ArenaError.Borrowed
+}
+
+pub fn ret_any(mode: i64) -> i64 ! (MyErr | AnyError) {
+  if mode == 0 { return 1 }
+  if mode == 1 { raise MyErr.Bad }
+  if mode == 2 { raise ArenaError.Invalid }
+  if mode == 3 { raise MyErr.Code(99) }
+  raise MyErr.Wrap { parent: ArenaError.Invalid.to_any_error() }
+}
+
+pub fn ret_shorthand(mode: i64) -> i64! {
+  if mode == 0 { return 1 }
+  if mode == 1 { raise MyErr.Bad }
+  if mode == 2 { raise ArenaError.Invalid }
+  raise MyErr.Msg { text: String.from_str("hi") }
+}
+
+pub fn mk_owned_str() -> String {
+  return String.from_str("hello")
+}
+`;
+    const jniPath = join(dir, "case.jni");
+    const jnPath = join(dir, "case.jn");
+    writeFileSync(jniPath, jniSrc);
+    writeFileSync(jnPath, jnSrc);
+
+    // 前置静态检查零诊断校验（SOP §5 G2 ③）
+    const chkJni = checkFile(jniPath, false);
+    assert.equal(chkJni.totalDiags, 0, `case.jni 应零诊断，实得 errors=${chkJni.errors} warnings=${chkJni.warnings}`);
+    const chkJn = checkFile(jnPath, false);
+    assert.equal(chkJn.totalDiags, 0, `case.jn 应零诊断，实得 errors=${chkJn.errors} warnings=${chkJn.warnings}`);
+
+    const pJni = parseSource(jniSrc, jniPath);
+    const pJn = parseSource(jnSrc, jnPath);
+    assert.deepEqual([...pJni.parseErrors, ...pJn.parseErrors], []);
+    const ld = load([...pJni.inputs, ...pJn.inputs]);
+    assert.deepEqual(ld.unsupported, []);
+
+    const expected: readonly ("pass" | "fail")[] = [
+      "pass", // ret_single(1) => err(MyErr)
+      "pass", // ret_single(1) => err(MyErr.Bad)
+      "fail", // ret_single(1) => err(MyErr.Other)
+      "fail", // ret_single(0) => err(MyErr.Bad)
+      "pass", // ret_single(3) => err(MyErr.Code)
+      "pass", // ret_single(4) => err(MyErr)
+      "pass", // ret_single(4) => err(MyErr.Msg)
+      "fail", // ret_single(4) => err(MyErr.Other)
+      "pass", // ret_single(5) => err(MyErr.Wrap)
+      "fail", // ret_single(5) => err(MyErr.Other)
+      "pass", // ret_single(1) => err(MyErrAlias)
+      "pass", // ret_single(1) => err(MyErrAlias.Bad)
+      "fail", // ret_single(1) => err(MyErrAlias.Other)
+      "fail", // ret_single(1) => err(MyErr.Nope)
+      "fail", // ret_single(1) => err(ArenaError.Invalid)
+      "fail", // ret_single(1) => err(MyErr.Bad.Extra) (FC-8)
+      "pass", // ret_union(2) => err(ArenaError)
+      "pass", // ret_union(2) => err(ArenaError.Invalid)
+      "fail", // ret_union(2) => err(ArenaError.Borrowed)
+      "pass", // ret_union(1) => err(MyErr.Bad)
+      "pass", // ret_union(3) => err(MyErr.Code)
+      "fail", // ret_union(0) => err(ArenaError.Invalid)
+      "pass", // ret_any(1) => err(MyErr)
+      "pass", // ret_any(1) => err(MyErr.Bad)
+      "pass", // ret_any(2) => err(ArenaError)
+      "pass", // ret_any(2) => err(ArenaError.Invalid)
+      "pass", // ret_any(3) => err(MyErr.Code)
+      "pass", // ret_any(4) => err(MyErr.Wrap)
+      "fail", // ret_any(4) => err(ArenaError.Invalid)
+      "pass", // ret_shorthand(1) => err(MyErr)
+      "pass", // ret_shorthand(1) => err(MyErr.Bad)
+      "pass", // ret_shorthand(2) => err(ArenaError.Invalid)
+      "pass", // ret_shorthand(3) => err(MyErr.Msg)
+      "pass", // mk_owned_str() => String.from_str("hello")
+      "pass", // test "is_err_parity"
+    ];
+    assert.equal(ld.tests.length, expected.length);
+    for (let i = 0; i < expected.length; i++) {
+      const t = ld.tests[i]!;
+      const o = runOne(ld, t.name, t.fn);
+      assert.equal(o.kind, expected[i], `断言 #${i + 1}（${t.name}）期望 ${expected[i]}，实得 ${o.kind}: ${o.detail}`);
+    }
+    assert.deepEqual(ld.rt.leaks(), []);
+
+    // 2) 跨模块包探针：验证 variantPathOf 带 declSegs 的 => err(sub.SubErr) 与 => err(sub.SubErr.Oops) 命中/不命中
+    const pkgDir = join(dir, "pkg");
+    const srcDir = join(pkgDir, "src");
+    spawnSync("mkdir", ["-p", srcDir]);
+    writeFileSync(join(pkgDir, "Tapestry.toml"), `[package]\nname = "d323_pkg"\nversion = "0.1.0"\n`);
+    writeFileSync(join(srcDir, "sub.jni"), `\`\`\`jenny_decl\nmodule sub\npub error SubErr { Oops, Other }\npub fn boom() -> i64 ! SubErr\n\`\`\`\n`);
+    writeFileSync(join(srcDir, "sub.jn"), `module sub\npub fn boom() -> i64 ! SubErr { raise SubErr.Oops }\n`);
+    const mainJni = join(srcDir, "main.jni");
+    const mainJn = join(srcDir, "main.jn");
+    writeFileSync(mainJni, `\`\`\`jenny_decl
+module main
+import sub
+pub fn call_sub() -> i64 ! sub.SubErr
+\`\`\`
+
+\`\`\`jenny_test
+call_sub() => err(sub.SubErr)
+call_sub() => err(sub.SubErr.Oops)
+call_sub() => err(sub.SubErr.Other)
+\`\`\`
+`);
+    writeFileSync(mainJn, `module main
+import sub
+pub fn call_sub() -> i64 ! sub.SubErr { return sub.boom() }
+`);
+    const chkPkgJni = checkFile(mainJni, false);
+    assert.equal(chkPkgJni.totalDiags, 0, `跨模块 main.jni 应零诊断，实得 errors=${chkPkgJni.errors} warnings=${chkPkgJni.warnings}`);
+    const chkPkgJn = checkFile(mainJn, false);
+    assert.equal(chkPkgJn.totalDiags, 0, `跨模块 main.jn 应零诊断，实得 errors=${chkPkgJn.errors} warnings=${chkPkgJn.warnings}`);
+    const chkSubJn = checkFile(join(srcDir, "sub.jn"), false);
+    assert.equal(chkSubJn.totalDiags, 0, `跨模块 sub.jn 应零诊断，实得 errors=${chkSubJn.errors} warnings=${chkSubJn.warnings}`);
+    const runPkg = spawnSync("node", [join(compilerDir, "src/jenny.ts"), "run", mainJni], { encoding: "utf8" });
+    const outLines = (runPkg.stdout + runPkg.stderr).trim().split("\n").filter((l) => l.includes("main.jni:"));
+    assert.equal(outLines.length, 3, `应有 3 条跨模块断言输出，实得：\n${runPkg.stdout}${runPkg.stderr}`);
+    assert.match(outLines[0]!, /pass/, `err(sub.SubErr) 应 pass：${outLines[0]}`);
+    assert.match(outLines[1]!, /pass/, `err(sub.SubErr.Oops) 应 pass：${outLines[1]}`);
+    assert.match(outLines[2]!, /fail/, `err(sub.SubErr.Other) 应 fail：${outLines[2]}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 console.log(`\n${passed} passed`);

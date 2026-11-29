@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261129-std-prep-jrt-fixes",
+  "seed_range": [
+    1018516000,
+    1018517000
+  ],
+  "allocations": [
+    {
+      "seed": 1018516000,
+      "task_id": "T-20261129-std-prep-jrt-fixes",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-11-28T18:48:11.000Z"
+    },
+    {
+      "seed": 1018516001,
+      "task_id": "T-20261129-std-prep-jrt-fixes",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T19:18:51.295Z"
+    },
+    {
+      "seed": 1018516002,
+      "task_id": "T-20261129-std-prep-jrt-fixes",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-28T19:50:50.944Z"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+module main
+import sub
+import sub.{SubErr}
+pub fn c(m: i64) -> i64 ! sub.SubErr { return sub.boom(m) }
+pub fn ci(m: i64) -> i64 ! (sub.Invalid | ArenaError) { return sub.inv(m) }
+pub fn vq() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  var v: Vec<arena sub.Node> = Vec.new()
+  v.push(new arena(a) sub.Node { x: 4 })
+  v.push(new arena(a) sub.Node { x: 5 })
+  var vv: Vec<Vec<arena sub.Node>> = Vec.new()
+  vv.push(own v)
+  var s: i64 = 0
+  for inner in vv {
+    for p in inner {
+      s = s + p.get()?.x
+    }
+  }
+  var o: Vec<arena str?> = Vec.new()
+  o.push(a.alloc_str("z"))
+  o.push(null)
+  if o[0] != null { s = s + 6 }
+  return s
+}

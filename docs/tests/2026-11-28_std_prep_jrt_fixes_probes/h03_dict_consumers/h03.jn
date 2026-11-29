@@ -1,0 +1,25 @@
+module h03
+fn pick<T: NonView + Clone>(v: Vec<T>, i: usize) -> T {
+  return v[i].clone()
+}
+pub fn h03() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  var v: Vec<arena Node> = Vec.new()
+  v.push(new arena(a) Node { x: 1 })
+  v.push(new arena(a) Node { x: 10 })
+  val w: Vec<arena Node> = v.clone()
+  var m: SlotBuf<arena Node> = SlotBuf.new(2)
+  val pr: SlotPut<arena Node> = m.put(new arena(a) Node { x: 100 })
+  var s: i64 = 0
+  for p in w { s = s + p.get()?.x }
+  if m.take(0) is some(q) { s = s + q.get()?.x }
+  val r: arena Node = pick(v, 0)
+  if r.get()?.x != 1 { s = s + 1000 }
+  return s
+}
+pub fn h03b() -> bool {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena str = a.alloc_str("k")
+  val t: arena str = s
+  return s.eq(t)
+}

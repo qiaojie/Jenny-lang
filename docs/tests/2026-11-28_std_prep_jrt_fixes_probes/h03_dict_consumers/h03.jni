@@ -1,0 +1,11 @@
+```jenny_decl
+module h03
+pub struct Node { pub x: i64 }
+pub fn h03() -> i64 ! ArenaError
+pub fn h03b() -> bool
+```
+
+```jenny_test
+h03() => 111
+h03b() => true
+```

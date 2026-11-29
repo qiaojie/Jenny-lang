@@ -2286,6 +2286,23 @@ export class Runtime {
     return { k: "box", res, cell };
   }
 
+  /** 唯一 ArenaGuardV 解包入口（设计卡 FC-1 / FC-2）：保留守卫与底层块存活校验，不解包 handle/fence borrow guard 与 box/gc/arena_ptr */
+  private unwrapArenaGuard(v: Value, site: string): Value {
+    if (isArenaGuard(v)) {
+      if (!v.res.live) {
+        throw new Violation("UAF", `Arena 读/写守卫（分配于 ${v.res.site}）已释放`, site);
+      }
+      if (v.view !== null) {
+        if (v.view.arenaChunk !== undefined && v.view.arenaChunk !== null && v.view.arenaChunk.freed) {
+          throw new Violation("UAF", `Arena 视图所属底层块 #${v.view.arenaChunk.id} 已释放`, site);
+        }
+        return v.view;
+      }
+      return this.lread(v.at, site);
+    }
+    return v;
+  }
+
   /** heap 解引用：堆块须存活 */
   deref(v: Value, site: string): Value {
     if (v !== null && typeof v === "object" && "k" in v) {
@@ -2295,14 +2312,9 @@ export class Runtime {
       }
       if (v.k === "gc") return gcDerefVal(v, site);
       if (v.k === "loc") return this.deref(this.lread(v, site), site);
-      // guard 透明投射（§2.2）：Arena 切片/串守卫直出视图（并检块存活），其余穿过 guard 落在被借对象上
+      // guard 透明投射（§2.2）：Arena 守卫统一经 unwrapArenaGuard 解包，其余穿过 guard 落在被借对象上
       if (v.k === "guard") {
-        if (v.chan === "arena" && v.view !== null) {
-          if (v.view.arenaChunk !== undefined && v.view.arenaChunk !== null && v.view.arenaChunk.freed) {
-            throw new Violation("UAF", `Arena 视图所属底层块 #${v.view.arenaChunk.id} 已释放`, site);
-          }
-          return v.view;
-        }
+        if (v.chan === "arena") return this.deref(this.unwrapArenaGuard(v, site), site);
         return this.deref(this.lread(v.at, site), site);
       }
     }
@@ -2368,6 +2380,9 @@ export class Runtime {
       name.startsWith("Vec<") ||
       name.startsWith("[") ||
       name.startsWith("heap ") ||
+      name.startsWith("arena<") ||
+      name.startsWith("arena(mut)<") ||
+      name.startsWith("arena ") ||
       name.startsWith("(");
     const pkgMod = isBuiltin ? "builtin" : "<main>";
     return BigInt.asUintN(64, (fnv1a32(pkgMod) << 32n) | fnv1a32(name));
@@ -2407,6 +2422,13 @@ export class Runtime {
       default:
         if (name.startsWith("Vec<")) return { size: 24n, align: 8n };
         if (name.startsWith("heap ")) return { size: 8n, align: 8n };
+        // 无 typeQuery 兜底布局（唯一真值为 sema/type_id.ts evalLayout：arena str / arena []T 为 24B，单对象为 16B）
+        if (name.startsWith("arena<str>") || name.startsWith("arena<[]") || name.startsWith("arena(mut)<[]")) {
+          return { size: 24n, align: 8n };
+        }
+        if (name.startsWith("arena<") || name.startsWith("arena(mut)<") || name.startsWith("arena ")) {
+          return { size: 16n, align: 8n };
+        }
         return { size: 8n, align: 8n };
     }
   }
@@ -2625,6 +2647,7 @@ export class Runtime {
     }
     if (name === "String" || name.startsWith("gc ") || name.startsWith("gc<")) return "shared";
     if (name.startsWith("gc(weak)")) return "trivial";
+    if (name.startsWith("arena<") || name.startsWith("arena(mut)<") || name.startsWith("arena ")) return "trivial";
     if (name.startsWith("Vec<") || name.startsWith("SlotBuf<") || name.startsWith("heap ") || name === "AnyError") {
       return "unique";
     }
@@ -2673,7 +2696,7 @@ export class Runtime {
   private valueStorage(v: Value, site: string): "trivial" | "shared" | "unique" {
     const raw = this.val(v, site);
     if (isGcRef(raw)) return "shared";
-    if (isGcWeak(raw)) return "trivial";
+    if (isGcWeak(raw) || isArenaPtr(raw)) return "trivial";
     const d = this.deref(raw, site);
     if (d === null || d === undefined || typeof d !== "object" || !("k" in d)) return "trivial";
     switch (d.k) {
@@ -3713,7 +3736,7 @@ export class Runtime {
   }
 
   truth(v: Value, site: string): boolean {
-    const x = this.val(v, site);
+    const x = this.unwrapArenaGuard(this.val(v, site), site);
     if (typeof x !== "boolean") throw new TypeConfusion(`jrt：条件须为 bool，得到 ${describe(x)} @${site}`);
     return x;
   }
@@ -3889,8 +3912,8 @@ export class Runtime {
   binopForType(typeName: string, op: string, a0: Value, b0: Value, site: string): Value {
     const isFlt = typeName === "f32" || typeName === "f64";
     if (op === "==" || op === "!=") {
-      const av = isFlt ? this.coerceFloatLitForType(typeName, this.val(a0, site)) : a0;
-      const bv = isFlt ? this.coerceFloatLitForType(typeName, this.val(b0, site)) : b0;
+      const av = isFlt ? this.coerceFloatLitForType(typeName, this.unwrapArenaGuard(this.val(a0, site), site)) : a0;
+      const bv = isFlt ? this.coerceFloatLitForType(typeName, this.unwrapArenaGuard(this.val(b0, site), site)) : b0;
       const r = this.eq(av, bv, site);
       return op === "==" ? r : !r;
     }
@@ -3904,8 +3927,8 @@ export class Runtime {
     // B-α：整数注解宽先 coerce 操作数再算；移位运算右操作数（移位量）按 core/01 §1.4 除外，不强转成左操作数宽度（设计卡 FC-11）
     const pre = isIntTy(typeName);
     const isShift = op === "<<" || op === ">>";
-    const av0 = pre || isFlt ? this.val(a0, site) : a0;
-    const bv0 = pre || isFlt ? this.val(b0, site) : b0;
+    const av0 = pre || isFlt ? this.unwrapArenaGuard(this.val(a0, site), site) : a0;
+    const bv0 = pre || isFlt ? this.unwrapArenaGuard(this.val(b0, site), site) : b0;
     const lhsArg = pre ? this.coerce(av0, typeName, site) : isFlt ? this.coerceFloatLitForType(typeName, av0) : a0;
     const rhsArg = pre
       ? (isShift && !(isInt(bv0) && bv0.w === null) ? bv0 : this.coerce(bv0, typeName, site))
@@ -3930,7 +3953,7 @@ export class Runtime {
       return opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), this.prepOpSelf(opSel.m, a0, site));
     }
     const isFlt = typeName === "f32" || typeName === "f64";
-    const res = this.unop(op, isFlt ? this.coerceFloatLitForType(typeName, this.val(a0, site)) : a0, site);
+    const res = this.unop(op, isFlt ? this.coerceFloatLitForType(typeName, this.unwrapArenaGuard(this.val(a0, site), site)) : a0, site);
     if (isIntTy(typeName) && isInt(res)) {
       return this.int(this.fit(res.v, typeName, site), typeName);
     }
@@ -3942,8 +3965,8 @@ export class Runtime {
 
   /** 相等（R0 §12 G4：标量、字符串、变体与平凡记录；支持自定义 @operator("==") 与 impl Eq） */
   eq(a0: Value, b0: Value, site: string): boolean {
-    const a = this.val(a0, site);
-    const b = this.val(b0, site);
+    const a = this.unwrapArenaGuard(this.val(a0, site), site);
+    const b = this.unwrapArenaGuard(this.val(b0, site), site);
     // Result 不能直接参与比较：须先 ? / catch 解包（core/04 §4）
     if (isRes(a) || isRes(b)) throw new TypeConfusion(`jrt：Result 未解包就参与比较 @${site}`);
     // 弱柄判等（设计卡 FC-3）：只允许与弱柄或 null 比较，跨族报 TypeConfusion
@@ -5067,8 +5090,8 @@ export class Runtime {
   }
 
   private ltVal(a0: Value, b0: Value, site: string): boolean {
-    const a = this.val(a0, site);
-    const b = this.val(b0, site);
+    const a = this.unwrapArenaGuard(this.val(a0, site), site);
+    const b = this.unwrapArenaGuard(this.val(b0, site), site);
     if (typeof a === "number" && typeof b === "number") return a < b;
     return this.valCmp(a0, b0, site) === "Less";
   }
@@ -5139,7 +5162,7 @@ export class Runtime {
 
   /** P-31：内建类型 Clone.clone(self) 的深/浅拷贝实现（与 BASE_BUILTIN_INDEX.traitImpls 对齐；用户 impl Clone 优先走 methods 表） */
   private valClone(v: Value, site: string): Value {
-    const d = this.val(v, site);
+    const d = this.unwrapArenaGuard(this.val(v, site), site);
     if (d === null || d === undefined || typeof d === "boolean" || typeof d === "number" || typeof d === "bigint") {
       return d;
     }
@@ -5311,7 +5334,7 @@ export class Runtime {
         case "at":
           return arenaPtrAt(this.arenaHost, recv, a0, site);
         case "eq": {
-          const rhs = this.val(a0, site);
+          const rhs = this.unwrapArenaGuard(this.val(a0, site), site);
           if (!isArenaPtr(rhs) && rhs !== null) {
             throw new TypeConfusion(`jrt：跨族比较 ${describe(base)} == ${describe(rhs)} @${site}`);
           }
@@ -6185,7 +6208,7 @@ export class Runtime {
 
   /** .as<T>() / .try_as<T>()（core/01 §1.3 第 7、8 条） */
   cast(v0: Value, ty: string, checked: boolean, site: string): Value {
-    const v = this.val(v0, site);
+    const v = this.unwrapArenaGuard(this.val(v0, site), site);
     if (isIntTy(ty)) {
       if (isChar(v)) {
         const cp = BigInt(v.c.codePointAt(0) ?? 0);
