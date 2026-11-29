@@ -4,7 +4,7 @@
 > **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订 `v2` → 定稿 `v3`
 > **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)
 > **上位总纲**：[`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md) §3.1
-> **工具支撑**：[`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)
+> **工具支撑**：[`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)、[`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](./2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)
 > **遵循纪律**：[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)、[`project_discipline.md`](../rules/project_discipline.md) 第 2 条、[`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §3.2
 
 ---

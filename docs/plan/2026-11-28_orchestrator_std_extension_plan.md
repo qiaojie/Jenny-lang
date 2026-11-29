@@ -225,7 +225,7 @@ sequenceDiagram
 1. **`std_factory` 不捆绑全量编译器回归**：不在单模块 `PREFLIGHT` 或 `ACCEPTING` 中运行耗时的全仓 `compiler/tools/regress.ts`；
 2. **双层轻量门禁架构**：
    - **内置基础快检（秒级必跑）**：① `preflight.ts` 基础合规校验（提交尾标、禁改路径、密钥、台账只追加）+ 四项真值源检查；② 目标模块及 `library/std/` 包内可达模块的 `jenny check`（配 `D324` 全闭包检查）与 `jenny run <target_jni> --strict-handles`；
-   - **可插拔针对性轻量测试接口（`std_test_cmd`）**：在 `gates.ts` 的 `runStdPreflightGate()` 与 `computeStdAcceptanceFacts()` 中预留标准化命令钩子 `std_test_cmd`（解析退出码与耗时写入主控实测事实块）。**具体的标准库针对性轻量级测试方案（如受影响消费方定向抽检、增量依赖子集测试与契约性质快测）另立独立方案文档设计，不在本编排器计划内展开。**
+   - **可插拔针对性轻量测试接口（`std_test_cmd`）**：在 `gates.ts` 的 `runStdPreflightGate()` 与 `computeStdAcceptanceFacts()` 中预留标准化命令钩子 `std_test_cmd`（解析退出码与耗时写入主控实测事实块）。具体的标准库针对性轻量级测试与 `jrt` 性能轨迹记录方案已落盘于独立专项文档 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](./2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（功能安全 `C1`～`C4` 守门禁，`C5` `JrtProfiler` 性能指标纯记录零拦截、全轮次沉淀纵向演化轨迹）。
 
 ---
 
