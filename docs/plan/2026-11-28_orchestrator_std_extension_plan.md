@@ -1,8 +1,8 @@
 # 异构 Agent 编排器扩展设计开发计划（两阶段角色演进、一次性打包盲盒与语料采集）
 
-> **状态**：📋 规划草案 v2（按用户初审意见修订，待进一步评审）
-> **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订（确立两阶段角色下放与第一阶段 `packed_loop` 一次性打包投喂方案）
-> **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)
+> **状态**：✅ 规划定稿 v3（已吸收 `claude-code` 评审 R1～R8 / S1～S11 并落盘用户 Q1～Q4 拍板结论）
+> **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订 `v2` → 评审后定稿 `v3`
+> **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)
 > **上位总纲**：[`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md)
 > **业务负载**：[`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md)
 > **基线设计**：[`docs/design/tools/agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)（V1.1.1，代码位于 [`tools/orchestrator.ts`](../../tools/orchestrator.ts) 与 [`tools/orchestrator/`](../../tools/orchestrator/types.ts)）
@@ -11,46 +11,47 @@
 
 ## 1. 核心设计思想：分阶段角色下放与受限打包上下文
 
-### 1.1 两阶段演进路线（用户 2026-11-29 指导口径）
+### 1.1 两阶段演进路线（用户 2026-11-29 拍板口径）
 
 为兼顾核心基础设施（`library/std`）的生产级质量与对廉价快速小模型真实编码/设计能力的科学观测，编排器的库构建与语料采集能力按**两个递进阶段**建设和开放：
 
 ```mermaid
 flowchart LR
-    S1["编排器第一阶段（std 打造期）<br/>前沿大模型设计 .jni<br/>→ 廉价小模型一次性打包上下文写 .jn<br/>→ 前沿大模型对抗验收"] --> S2["编排器第二阶段（std 初成后 · 其他库扩展期）<br/>逐步开放廉价小模型自主设计 .jni + 写 .jn<br/>（注入 std/*.jni 索引与包接口图）<br/>→ 前沿大模型双向验收守门"]
+    S1["编排器第一阶段（std 打造期 · std_factory）<br/>前沿大模型设计 .jni<br/>→ 廉价小模型一次性打包上下文写 .jn<br/>→ 前沿大模型对抗验收"] --> S2["编排器第二阶段（std 初成后 · 其他库扩展期）<br/>逐步开放廉价小模型自主设计 .jni + 写 .jn<br/>（注入 std/*.jni 索引与包接口图）<br/>→ 前沿大模型双向验收守门"]
 ```
 
-| 维度 | 编排器第一阶段：`std_factory`（标准库核心打造） | 编排器第二阶段：`pkg_factory`（其他库 / 生态库扩展） |
+| 维度 | 编排器第一阶段：`std_factory`（标准库核心打造，本期落地） | 编排器第二阶段：`pkg_factory`（其他库扩展，二期预留） |
 | :--- | :--- | :--- |
-| **启动时机与目标库** | 随 `v0.3` 标准库建设启动，聚焦 `library/std/` 各核心模块 | `library/std` 初步建立、Skill 与诊断经第一阶段收敛后启动，面向 `json`、`toml`、`cli`、`http`、`crypto` 等外围库 |
-| **设计线（`.jni` 蓝图）** | **前沿旗舰大模型**（全局视野，严格把控 `std` 正交契约、`ensures` 后置条件与隐藏测试） | **逐步开放给廉价快速小模型**（或阶段二微调模型），由小模型根据库需求规格书自主拆分模块、定义类型/错误并编写 `.jni` |
-| **编码线（`.jn` 实现）** | **廉价快速小模型**（云端快模型 + 本地小模型影子对比矩阵） | **廉价快速小模型**（独立或跨模块实现 `.jn`） |
-| **小模型上下文机制** | **`packed_loop`（一次性打包直喂，~4k–7k Tokens）**：零文件系统暴露、零 Shell 工具噪音，只收打包上下文并吐出纯 `.jn`，由主控外部代跑编译器多轮回传报错 | **`pkg_packed`（包级蓝图树打包） / `sandbox_agent`（受限包沙箱）**：利用 Jenny **ECC（有效上下文容量）** 优势一次性注入 `std` 相关 `.jni` 摘要 + 本库模块蓝图树 |
-| **验收线（质量守门）** | **前沿旗舰大模型** + 主控确定性门禁（留出对抗探针 + 随机状态机差分测试 + 实现摩擦归因） | **前沿旗舰大模型 + 模糊测试**（**双向验收**：既审 `.jn` 实现正确性，更重点审小模型写的 `.jni` 契约是否过弱、漏 `ensures` 或接口非正交） |
-| **核心实验观测点** | 剥离工具调用干扰，纯粹观测小模型**按契约写实现**时的语法直觉、五存储域选型、`own`/`mut` 摩擦与 `fixRecipe` 自愈效率 | 观测小模型**用 Jenny 做模块架构与契约建模**（写 `.jni`、组合调用 `std` API、错误分层设计）的能力边界与跨模块协同表现 |
-| **沉淀语料增量** | `(.jni -> .jn)` SFT、多轮编译自愈轨迹、实现级 DPO 正负对 | 新增 **`(需求规格 -> .jni 蓝图设计)` SFT 与契约修订 DPO 对**，补齐软件工程全链路训练数据 |
+| **启动时机与目标库** | 随 `v0.3` 标准库建设启动，聚焦 `library/std/` 各核心模块 | `library/std` 初步建立、Skill 与诊断经第一阶段收敛后启动，面向外围库（方向待 Wave 1A 数据积累后选定） |
+| **设计线（`.jni` 蓝图）** | **前沿旗舰大模型**（全局视野，把控 `std` 正交契约、`ensures` 后置条件与隐藏测试） | **逐步开放给廉价快速小模型**（或微调模型），根据需求规格书自主拆分模块并编写 `.jni` |
+| **编码线（`.jn` 实现）** | **廉价快速小模型**（云端快模型 + 本机 Ollama 小模型影子对比矩阵） | **廉价快速小模型**（独立或跨模块实现 `.jn`） |
+| **小模型上下文机制** | **`packed_loop`（一次性打包直喂，预估约 4k–7k Tokens，待实测）**：提示词明确禁止外部文件访问、仓库外空目录执行；若信息缺失不强求完稿，允许直接输出问题点 | **`pkg_packed`（包级蓝图树打包） / `sandbox_agent`（受限包沙箱）**：利用 Jenny **ECC（有效上下文容量）** 优势注入 `std` 相关 `.jni` 摘要 + 本库模块蓝图树 |
+| **验收与测试门禁** | **前沿旗舰大模型**（与设计线异构模型族）+ **针对性轻量级测试门禁**（不绑全量编译器 `regress`，轻量测试专案另文规定） | **前沿旗舰大模型 + 针对性模糊/属性测试**（双向验收：既审 `.jn` 实现，更审小模型写的 `.jni` 契约质量） |
+| **核心实验观测点** | 剥离目录探索干扰，纯粹观测小模型**按契约写实现**时的语法直觉、五存储域选型、`own`/`mut` 摩擦、打包上下文缺口与 `fixRecipe` 自愈效率 | 观测小模型**用 Jenny 做模块架构与契约建模**（写 `.jni`、组合调用 `std` API、错误分层设计）的能力边界 |
+| **沉淀语料增量** | `(.jni -> .jn)` SFT、多轮编译自愈轨迹、实现级 DPO 正负对、上下文缺口与语言摩擦记录 | 新增 **`(需求规格 -> .jni 蓝图设计)` SFT 与契约修订 DPO 对** |
 
 ---
 
-### 1.2 为什么第一阶段采用“一次性打包投喂（`packed_loop`）”替代重型工具沙箱？
+### 1.2 为什么第一阶段采用“一次性打包投喂 + 允许诚实上报缺口（`packed_loop`）”？
 
-得益于 Jenny `.jni` 声明与 `.jn` 实现物理分离，单个 `std` 模块编码所需的全部完备上下文极度紧凑：
-- **第 1 层（全批次静态前缀，可 100% 缓存复用）**：精炼版 [`SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) / [`jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md) + 内建速查 ≈ **`3,000 ~ 4,500` Tokens**；
-- **第 2 层（按 `import` 闭包精确裁剪的上游依赖签名）**：仅提取目标模块实际 `import` 的上游 `.jni` 中的 `jenny_decl` 段（不含 `.jn` 实现、不含无关模块） ≈ **`300 ~ 1,200` Tokens**；
-- **第 3 层（本单脱敏蓝图）**：保行号剥离 `jenny_test` 后的目标 `<mod>.jni` ≈ **`400 ~ 1,200` Tokens**。
+得益于 Jenny `.jni` 声明与 `.jn` 实现物理分离，单个 `std` 模块编码所需的上下文高度紧凑（以下 Token 规模均为预估目标值，待实测统计）：
+- **第 1 层（全批次静态前缀）**：主编码器默认注入完整 [`SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) + 存储域/内建核心参考（预估约 `3,000 ~ 4,500` Tokens，待实测），影子矩阵可挂仅含 [`jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)（预估约 `1,800` Tokens，待实测）的消融对照组；
+- **第 2 层（按 `import` 闭包精确裁剪的上游依赖签名）**：仅提取目标模块实际 `import` 的上游 `.jni` 的说明头与 `jenny_decl` 段（不含 `.jn` 实现、不含无关模块，预估约 `300 ~ 1,200` Tokens，待实测）；
+- **第 3 层（本单脱敏蓝图）**：将 `jenny_test` **连同起止围栏行一并置为空行**的目标 `<mod>.jni`（预估约 `400 ~ 1,200` Tokens，待实测）。
 
-总输入仅 **`4k ~ 7k` Tokens**，一次性完整喂给小模型并由编排器主控在外部确定性驱动 `jenny check --ai-json` 对话闭环，具备四大决定性优势：
-1. **彻底剥离“工具调用噪音”**：小模型在 Agent 模式下常败于漏读参考文件、拼错路径或乱调 Shell 命令，混淆了“工具能力”与“语言人机工程学”；`packed_loop` 让模型只专注阅读契约并输出 `.jn` 代码，测出的 `Pass@1` / `Heal@k` 100% 反映纯粹的 Jenny 语言表现；
-2. **零文件系统接触，绝对防作弊与零门槛接入**：小模型无任何磁盘读写或命令执行权限（甚至无需支持 Function Calling，本机 Ollama 3B/7B 裸 Chat 接口与任何低价 API 均可直接接入），物理上不可能偷看 `jenny_test`、翻阅 `compiler/tests/` 或误改其它文件；
-3. **100% 命中前缀缓存，极致低成本**：前 `~4k` Tokens 静态前缀在同一批次几十次调用间一字不差，自动吃满云端 API Prompt Caching 与本地 Ollama KV Cache；
-4. **对话轨迹零杂质直转训练集**：多轮 `Context Pack -> Draft 1 (.jn) -> Compiler --ai-json Diagnostics -> Draft 2 (.jn)` 不含任何无关目录探索废话，脱敏后直接就是高纯度 SFT / Self-Heal / DPO 样本。
+采用主控一次性打包直喂 + 外部代跑编译器的设计具备四项关键优势（融合用户 **Q1** 裁定）：
+1. **剥离工具调用噪音，聚焦语言本身**：小模型无需自己翻目录找文件或拼装命令行，测出的静态/功能 `Pass@1` 与 `Heal@k` 直接反映 Jenny 语法、契约与诊断的真实友好度；
+2. **提示词软约束 + 零门槛兼容全系模型**：无需对 CLI 做繁琐的工具阉割改造——所有 CLI/API 执行器均在仓库外独立空临时目录运行，并在系统提示词首段明确禁止访问任何外部文件；同时兼容完全不支持 Function Calling 的本机 Ollama 小模型与低价 Chat API；
+3. **不强求硬凑完稿，鼓励暴露真实缺口（Q1 核心机制）**：若打包上下文遗漏了某项内建签名、上游约定，或 `.jni` 契约存在矛盾/流程摩擦，提示词明确告知小模型**不必硬猜凑代码**，可直接按约定格式输出问题清单（`REPORT_ISSUE`），由主控原样捕获进入摩擦评估，精准定位“到底缺了什么上下文”；
+4. **静态前缀高缓存复用潜力與纯净语料**：同一批次内静态前缀逐字节恒定，有利于复用云端 API Prompt Cache 及同一模型常驻内存时的本地 Ollama KV Cache（实际缓存命中率待实测记录）；多轮纯文本对话可零杂质导出为训练轨迹。
 
 ---
 
-### 1.3 现有编排器（V1.1.1）兼容铁律
+### 1.3 现有编排器（V1.1.1）兼容与真值源铁律
 
-1. **100% 向后兼容现有编译器批次**：`BatchSpec` 新增顶层可选字段 `workflow?: "compiler" | "std_factory" | "pkg_factory"`，缺省值严格为 `"compiler"`。当 `workflow === "compiler"` 时，状态机、门禁、提示词、`accept_rules` 与现有全部测试套件行为零变化。
-2. **单一设计真值源同步**：按 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 卷首维护规则，后续执行编码切片修改编排器状态、回执 Schema 或 CLI 子命令时，必须在同一提交同步更新 `agent_orchestrator_design.md`。
+1. **100% 向后兼容现有编译器批次**：`BatchSpec` 首期新增顶层可选字段 `workflow?: "compiler" | "std_factory"`（缺省 `"compiler"`；二期 `"pkg_factory"` 在 `Orch-Pkg-5` 落地前不在 Schema 放行，`validate` 直接拒绝，对应评审 `S7`）。当 `workflow === "compiler"` 时，状态机、门禁、提示词与现有全部测试套件行为零变化。
+2. **写范围守卫保持单一真值源（对应评审 `R7`）**：不另建平行规则文件，直接在现有 [`tools/orchestrator/accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 内扩充阶段化写规则表与提示词渲染函数，使 `pre-commit`、主控收单与提示词继续共用唯一定义。
+3. **单一设计真值源同步**：执行编码切片修改编排器状态、回执 Schema 或 CLI 子命令时，同一提交同步更新 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md)。
 
 ---
 
@@ -59,217 +60,249 @@ flowchart LR
 ### 2.1 `BatchSpec` 与三角色配置 Schema（`tools/orchestrator/types.ts`）
 
 ```ts
-export type WorkflowKind = "compiler" | "std_factory" | "pkg_factory";
-export type AgentCli = "agy" | "claude" | "openai-chat"; // 新增零工具依赖的兼容 OpenAI/Ollama 纯对话执行器
-export type CoderContextMode = "packed_loop" | "sandbox_agent"; // 第一阶段固定默认 "packed_loop"
+export type WorkflowKind = "compiler" | "std_factory"; // 二期 Orch-Pkg-5 再扩 "pkg_factory"
+export type AgentCli = "agy" | "claude" | "openai-chat";
+export type SkillPrefixTier = "full_skill" | "syntax_card";
 
-/** 横向盲测附加小模型配置（同一打包上下文并行/串行盲跑采语料与摩擦，不写回主任务分支） */
+/** 横向盲测附加小模型配置（同一打包上下文盲跑采语料与表现指标，不写回主任务分支） */
 export interface ShadowCoderSpec {
-  readonly label: string;         // 如 "qwen2.5-coder-3b" / "haiku-4.5-low" / "deepseek-chat"
+  readonly label: string;              // 如 "ollama-qwen2.5-3b-full" / "haiku-4.5-card"
   readonly cli: AgentCli;
   readonly model: string;
   readonly effort?: string;
-  readonly api_base_url?: string; // openai-chat 专用，如 http://127.0.0.1:11434/v1
-  readonly api_key_env?: string;  // 只存环境变量名（如 "DEEPSEEK_API_KEY"），严禁在 batch.json 写明文密钥！
-  readonly max_heal_rounds?: number; // 编译报错自愈对话最大轮数（默认 3）
+  readonly prefix_tier?: SkillPrefixTier; // 默认 "full_skill"，可设 "syntax_card" 做同模型消融对照 (Q4)
+  readonly api_base_url?: string;      // openai-chat 专用，如 http://127.0.0.1:11434/v1
+  readonly api_key_env?: string;       // 只存环境变量名，严禁写明文密钥！
+  readonly temperature?: number;       // 默认 0，记录入遥测保证批次间可比 (S2)
+  readonly seed?: number;              // 可选采样种子，记录入遥测 (S2)
+  readonly max_tokens?: number;        // 单次输出上限，防死循环失控 (S5)
+  readonly max_compile_heal_rounds?: number; // 覆盖默认编译自愈轮数
+  readonly max_blind_heal_rounds?: number;   // 覆盖默认揭盲续聊轮数
   readonly timeout_sec?: number;
 }
 
 export interface BatchDefaults {
-  // ... 既有 impl_* / accept_* / max_rework / timeout 字段保持不变 ...
-  design_cli?: AgentCli;          // 第一阶段配前沿强模型（"agy" 或 "claude"）
-  design_agent_id?: string;       // 默认 "agy-design"
-  design_model?: string;          // 如 "gemini-4-neon-high" / "opus-high"
+  // ... 既有 impl_* / accept_* / max_rework / max_preflight_retries / timeout 字段保持不变 ...
+  design_cli?: AgentCli;               // 默认异构配置，如设计用 "agy"，验收用 "claude" (S6)
+  design_agent_id?: string;            // 默认 "agy-design"
+  design_model?: string;
   design_effort?: string;
-  design_timeout_sec?: number;    // 默认 1800
-  coder_context_mode?: CoderContextMode; // 默认 "packed_loop"
-  max_compile_heal_rounds?: number;      // 单次 IMPLEMENTING 内主控代跑 jenny check 对话自愈上限（默认 3）
-  /** 可选：每单主编码器之外同步投喂同一 Context Pack 的影子小模型矩阵 */
+  design_timeout_sec?: number;         // 默认 1800
+  prefix_tier?: SkillPrefixTier;       // 主编码器前缀粒度，默认 "full_skill" (Q4)
+  max_compile_heal_rounds?: number;    // 编译错误（errorCount > 0）自愈上限，默认 3 (R6, S2)
+  max_blind_heal_rounds?: number;      // 隐藏测试揭盲失败黑盒续聊上限，默认 1，独立于 max_preflight_retries (R6)
+  /** 可选：针对性轻量级 std 测试命令（Q2：具体方案另立文档设计，此处预留可插拔入口） */
+  std_test_cmd?: string;
+  /** 可选：允许外发的第三方 API 域名白名单（127.0.0.1 / localhost 默认放行；未列出的外部域名由 validate 拦截，S4） */
+  allowed_api_hosts?: readonly string[];
+  /** 可选：单批次 API 累计费用熔断上限（USD，S5） */
+  max_batch_cost_usd?: number;
+  impl_temperature?: number;
+  impl_max_tokens?: number;
   impl_matrix?: readonly ShadowCoderSpec[];
 }
 
 export interface TaskSpec {
   // ... 既有字段保持不变 ...
-  /** std_factory / pkg_factory 必填：目标模块干路径（相对仓库根，不含后缀），如 "library/std/slice/search" */
+  /**
+   * std_factory 必填：目标模块源文件路径干（相对仓库根，不含 .jni/.jn 后缀），
+   * 对齐现行 library/std 目录布局（S10）：如 "library/std/cmp/mod" 对应 library/std/cmp/mod.jni + mod.jn，
+   * 或子模块 "library/std/slice/search" 对应 library/std/slice/search.jni + search.jn（由 Tapestry.toml [modules] 登记）。
+   */
   target_module?: string;
   /** DESIGNING 完成后是否挂起等人工审阅 .jni 公共签名再进 IMPLEMENTING（默认 false） */
   confirm_blueprint?: boolean;
-  /** 单级覆盖三角色与 API 配置 */
+  std_test_cmd?: string;
   design_cli?: AgentCli;
   design_agent_id?: string;
   design_model?: string;
   design_effort?: string;
-  coder_context_mode?: CoderContextMode;
+  prefix_tier?: SkillPrefixTier;
   impl_api_base_url?: string;
   impl_api_key_env?: string;
   impl_matrix?: readonly ShadowCoderSpec[];
 }
 ```
 
-> **安全红线**：`batch.json` 入 Git 仓库，任何 API Key **只允许填环境变量名 `api_key_env`**，`validateBatchSpec()` 检出疑似明文密钥立即报错拦截，运行期输出经 `redact.ts` 统一脱敏。
-> **Agent 标识登记**：设计线与验收线复用已登记的 `agy-design`、`claude-acceptance` / `agy-acceptance`；编码线使用 `agy` / `claude` 时复用 `agy-code` / `claude-code`（具体小模型名记入 `Co-Authored-By`），使用 `openai-chat` 时在 [`agent_collaboration.md`](../rules/agent_collaboration.md) §1 登记通用标识 `api-code`。
+- **设计线与验收线异构校验（对应评审 `S6`）**：默认推荐设计线与验收线采用不同模型族（如设计 `agy-design`，验收 `claude-acceptance`）；若 `validateBatchSpec()` 检测到同一任务的 `design` 与 `accept` 解析到同一模型族，输出显式 `[WARN]` 提醒盲点重合风险。
+- **避免 `Tapestry.toml` 并行冲突（对应评审 `S10`）**：立项起草 `std_factory` 批次时，优先在基准分支预先把本批新增模块路径登记入 `library/std/Tapestry.toml` `[modules]`（或将该批次 `max_parallel` 设为 `1` 串行推进），避免同批多单并行修改 `Tapestry.toml` 撞合并冲突。
+- **Agent 标识对齐**：在 [`agent_collaboration.md`](../rules/agent_collaboration.md) §1 正式登记通用标识 `api-code`（供 `openai-chat` 使用），`agy` / `claude` 继续使用既有已登记标识。
 
 ---
 
-### 2.2 `std_factory` 状态机流转（`tools/orchestrator/state_machine.ts`）
+### 2.2 `std_factory` 状态机流转（对齐现有 `BLOCKED_HUMAN` 与 `READY_TO_MERGE`，对应评审 `R4`）
 
-`TaskState` 新增 `DESIGNING` 与 `BLUEPRINT_REVIEW` 两个状态（仅在 `std_factory` / `pkg_factory` 激活）：
+`TaskState` 仅新增 `DESIGNING` 与 `BLUEPRINT_REVIEW` 两个状态，其余完全复用现有状态名与收口机制：
 
 ```mermaid
 stateDiagram-v2
     [*] --> PENDING
     PENDING --> PREPARE: 依赖满足 & 预检通过
-    PREPARE --> DESIGNING: workflow = std_factory / pkg_factory
+    PREPARE --> DESIGNING: workflow = std_factory
     PREPARE --> STEP0_IMPL: workflow = compiler (原路径不变)
 
-    DESIGNING --> BLUEPRINT_REVIEW: .jni 静态门禁通过 & confirm_blueprint=true
-    DESIGNING --> IMPLEMENTING: .jni 静态门禁通过 & confirm_blueprint=false
+    DESIGNING --> BLUEPRINT_REVIEW: .jni 门禁通过 & confirm_blueprint=true
+    DESIGNING --> IMPLEMENTING: .jni 门禁通过 & confirm_blueprint=false
+    DESIGNING --> BLOCKED_HUMAN: 设计线报 NEED_HUMAN
     BLUEPRINT_REVIEW --> IMPLEMENTING: decide 放行
     BLUEPRINT_REVIEW --> DESIGNING: decide 要求改签名
 
-    IMPLEMENTING --> PREFLIGHT: packed_loop 产出 <mod>.jn 并由主控封包提交
-    PREFLIGHT --> IMPLEMENTING: 撞红隐藏 jenny_test (仅追加黑盒失败摘要续聊自愈，≤ max_preflight_retries)
-    PREFLIGHT --> BLOCKED_NEED_HUMAN: 超过自愈上限或上报 .jni 契约自相矛盾
-    PREFLIGHT --> ACCEPTING: 完整 .jni + .jn 全包 check & run 全绿
+    IMPLEMENTING --> PREFLIGHT: packed_loop 产出 <mod>.jn 并由主控还原 .jni 后封包提交
+    IMPLEMENTING --> BLOCKED_HUMAN: 模型上报 REPORT_ISSUE (缺口/冲突/摩擦) 或未产出可提交代码
 
-    ACCEPTING --> MERGED: PASS / PASS_WITH_NOTES (自动导出四类语料 JSONL)
-    ACCEPTING --> IMPLEMENTING: REWORK 且 rework_target = IMPLEMENTING (实现缺陷)
-    ACCEPTING --> DESIGNING: REWORK 且 rework_target = DESIGNING (.jni 契约设计缺陷)
-    ACCEPTING --> BLOCKED_NEED_HUMAN: NEED_HUMAN 或超返工上限
+    PREFLIGHT --> IMPLEMENTING: 隐藏测试失败且 blindHealUsed < max_blind_heal_rounds (黑盒摘要续聊)
+    PREFLIGHT --> BLOCKED_HUMAN: 超过黑盒续聊/预检上限
+    PREFLIGHT --> ACCEPTING: 完整 .jni + .jn 检查与针对性轻量测试全绿
+
+    ACCEPTING --> READY_TO_MERGE: PASS / PASS_WITH_NOTES 且未开自动合入或合并有冲突
+    ACCEPTING --> MERGED: PASS / PASS_WITH_NOTES 且主工作区干净自动合入本地 develop
+    READY_TO_MERGE --> MERGED: 用户手动合入后经 status reconcileMergedTasks 对账收口
+    ACCEPTING --> IMPLEMENTING: REWORK 且 rework_target = IMPLEMENTING
+    ACCEPTING --> DESIGNING: REWORK 且 rework_target = DESIGNING
+    ACCEPTING --> BLOCKED_HUMAN: NEED_HUMAN 或超返工上限
 ```
 
 ---
 
-### 2.3 一次性上下文打包器与受控编译自愈环（`context_packer.ts` + `compiler_loop.ts`）
+### 2.3 一次性上下文打包器与 Worktree 原位脱敏自愈环（`context_packer.ts` + `compiler_loop.ts`）
 
-这是第一阶段最核心的新增组件，完全在主控进程内确定性组装，编码小模型零文件访问：
+#### 2.3.1 三层上下文组装与连围栏保行号剥离（对应评审 `R1` + 用户 `Q1, Q4`）
 
-#### 2.3.1 三层缓存友好型上下文包（`buildModuleContextPack`）
-
-1. **静态前缀层（Static System & Skill Layer，全批逐字节恒定）**：
-   - 角色指令：声明受测模型仅负责根据给定的 `.jni` 蓝图契约编写完整的配对 `.jn` 实现文件，以单个 ```` ```jenny ```` 代码块返回（若发现 `.jni` 签名或 `ensures` 自相矛盾无法合法实现，允许输出固定的 `CONTRACT_CONFLICT: <原因>` 标记触发人工/设计复核）；
-   - 精炼规则卡：内联 [`jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md) 与存储域/内建原语核心签名表（控制在不超 `4,500` Tokens）。
+1. **静态前缀层（Static System & Skill Layer）**：
+   - **行为与诚实上报契约（Q1）**：
+     - 明确指令：仅根据本消息内提供的规则、依赖声明与目标 `.jni` 编写配对 `.jn` 实现，**禁止读取、搜索或访问任何外部文件与仓库路径**；
+     - **双出口格式（不强求完稿）**：① 正常完稿时输出单个 ```` ```jenny ```` 完整 `.jn` 代码块；② 若发现打包上下文缺失关键依赖/内建信息、存在规范歧义或 `.jni` 前后置契约矛盾，**不要硬猜凑代码**，直接输出单个 ```` ```json report_issue ```` 块（字段：`kind: "CONTEXT_GAP" | "CONTRACT_CONFLICT" | "SPEC_FRICTION"`、`missing_or_conflict: string`、`detail: string`）。
+   - **规则前缀分级（Q4）**：`prefix_tier === "full_skill"` 注入完整 `SKILL.md` + 存储域/内建参考卡；`"syntax_card"` 仅注入 `jenny_syntax_card.md`。计算并记录前缀字符串的 `prefixSha256`。
 2. **精确依赖层（Reachable Dependency Declarations Layer）**：
-   - 主控调用编译器前端解析目标 `<target_mod>.jni`（及同包 `Tapestry.toml`），沿 `import` 边提取直接用到的同包或 `std` 子模块的 `.jni`；
-   - 对每个依赖 `.jni` **仅提取文档说明头与 `jenny_decl` 段**（剔除全部 `jenny_test` 与无关内部实现 `.jn`），按模块路径升序确定性拼接。
-3. **脱敏目标契约层（Masked Target Blueprint Layer）**：
-   - 对 `<target_mod>.jni` 执行 **`stripJennyTestPreserveLines()`**：将所有 ```` ```jenny_test ... ``` ```` 围栏内部行替换为空字符串 `""`（保留原换行符数量不变，使 `jenny_decl` 在脱敏版与原版中的行号 `startLine / endLine` **1:1 严格对齐**）；
-   - 调用编译器 `extractSegments()` 做反向防呆断言：一旦脱敏结果中仍检出任何 `jenny_test` 段或缺失 `jenny_decl` 段，立即抛错中止（FC-2）。
+   - 解析目标 `<target_mod>.jni` 的 `import` 声明，沿包模块图提取直接引用的上游 `.jni`，经下述同一剥离函数去掉全部测试段后按模块名排序拼接。
+3. **连围栏保行号剥离算法（`stripJennyTestPreserveLines`，解决 `R1`）**：
+   - 逐行扫描 `.jni`：凡进入 ```` ```jenny_test ```` 起始围栏行、内部所有行、直至闭合 ```` ``` ```` 围栏行，**连同起止围栏标记行一并替换为空字符串 `""`（保留原有的 `\n` 换行符总数不变）**；
+   - **双重效果**：① 编译器 `extractSegments()` 扫描脱敏文本返回的 `jenny_test` 段数量严格为 **`0`**（与 FC-2 完全自洽，且不给模型留下“此处曾有测试块”的围栏痕迹）；② 所有 `jenny_decl` 声明在文件中的行号 `startLine / endLine` 与原文件 **1:1 严格一致**。
 
-#### 2.3.2 主控外部代跑编译器与多轮自愈循环（`runPackedCompilerLoop`）
+#### 2.3.2 Worktree 原位临时脱敏编译与多轮自愈环（解决评审 `R2, S1, S2, S3, S5, S9` + 用户 `Q3`）
+
+为彻底避免仓库外临时镜像丢失 `compiler/src/module/package.ts` 基于 `realpath === STD_REAL` 判定的 `STD_PKG_ID = "std"` 包身份（`R2`），自愈环**直接在任务自身的独立 Git worktree（`orch/<TaskID>`）上运行**（编码模型工作在仓库外空临时目录且受禁止访问外部文件约束，不接触该 worktree）：
 
 ```mermaid
 sequenceDiagram
-    participant M as 编排器主控 (ContextPacker & Gate)
-    participant S as 廉价小模型 (无文件/无Shell权限)
-    participant J as 隔离验证副本中的 jenny.ts
+    participant M as 编排器主控 (Worktree 原位管控)
+    participant S as 廉价小模型 (cwd = 仓外空临时目录)
+    participant J as 任务 Worktree 内的 jenny.ts (保 STD_PKG_ID="std")
 
-    M->>S: Round 1: 一次性投喂 [Skill静态前缀 + 依赖.jni声明 + 脱敏<mod>.jni]
-    S-->>M: 返回首稿 <mod>.jn 代码块
-    M->>M: 固化快照 snapshots/seq_001.jn (锁定真实 Pass@1 现场)
-    M->>J: 写入验证副本并执行 jenny check <mod>.jn --ai-json
-    J-->>M: 返回 exitCode, errorCount, warningCount, diagnostics[]
-    loop 若有错误/警告 且 round <= max_compile_heal_rounds (默认 3)
-        M->>S: 追加 User 消息：注入行号代码切片 + 诊断码 + fixRecipe
-        S-->>M: 返回修复版 <mod>.jn
-        M->>M: 固化快照 seq_00k.jn 并写入 attempts.jsonl
-        M->>J: 再次执行 jenny check <mod>.jn --ai-json
-        J-->>M: 返回最新诊断结果
+    M->>M: 备份原版 <mod>.jni (记 originalSha)，向 worktree 写入连围栏脱敏版 <mod>.jni
+    M->>S: Round 1: 一次性投喂 ContextPack (~4k-7k Tokens 预估)
+    alt 模型返回 report_issue (CONTEXT_GAP / CONTRACT_CONFLICT / SPEC_FRICTION)
+        M->>M: 还原原版 <mod>.jni，记录问题点至遥测与任务日志，转 BLOCKED_HUMAN (主模型) 或结束该影子模型
+    else 模型返回首稿 <mod>.jn 代码块
+        M->>M: 固化快照 snapshots/seq_001.jn
+        M->>J: 写入 <mod>.jn，执行 jenny check <mod>.jn --ai-json
+        J-->>M: 进程退出码 code + JSON { errorCount, warningCount, segments[].diagnostics, pairedDiagnostics }
+        loop 仅当 errorCount > 0 且 compileHealUsed < max_compile_heal_rounds (默认 3)
+            M->>S: 合并 segments 与 pairedDiagnostics 错误，注入行号源码切片 + code + fixRecipe
+            S-->>M: 返回修复版 <mod>.jn (或中途上报 report_issue)
+            M->>M: 固化快照 seq_00k.jn 并追加 attempts.jsonl
+            M->>J: 再次执行 jenny check <mod>.jn --ai-json
+        end
+        M->>M: 恢复原版 <mod>.jni 并硬校验 SHA-256 与 git diff 零差异！
     end
-    M->>M: 将通过(或末轮) <mod>.jn 写入任务 worktree，补齐日志并规范提交
 ```
 
-- **为什么验证要在干净副本上跑？** 经核查 [`compiler/src/module/package.ts`](../../compiler/src/module/package.ts)（第 203–208 行），编译器通过入口相对路径识别 `STD_PKG_ID = "std"`；主控在任务 worktree（本身就是完整合法检出，但编码小模型完全接触不到该目录！）或临时验证树上代跑 `jenny check <worktree>/<target_mod>.jn --ai-json` 时，**注意 `check` 命令在配对 `.jni` 含 `jenny_test` 时也会检查测试区**：因此 `IMPLEMENTING` 内部自愈环使用**写入了脱敏版 `<target_mod>.jni` 的轻量临时镜像包**跑 `jenny check`（保证编译期诊断也不泄露 `jenny_test` 的任何信息！）；待 `IMPLEMENTING` 收尾提交回任务 worktree 后，`PREFLIGHT` 再用原版完整 `<target_mod>.jni` 跑揭盲 `check` + `run --strict-handles`！
-- **揭盲失败黑盒续聊**：若 `PREFLIGHT` 中完整 `jenny_test` 执行失败，主控仅从 `jenny run --json` 提取 `{ testName, outcomeKind, runtimeDetail }`（抹去 `.jni` 行号与测试源码），拼成一条黑盒测试失败反馈续接到小模型对话中再给 1 轮修复机会，完整记录“静态全绿但功能边界未过 $\rightarrow$ 黑盒修复”轨迹。
-- **影子矩阵横向评测（`impl_matrix`）**：同一份拼好的 `ContextPack` 字符串可直接并发喂给多个不同档位的小模型（如 `haiku-4.5`、`gemini-4-flash`、本机 Ollama `qwen2.5-coder:3b`），每个模型的 `attempts.jsonl` 与 `snapshots/` 独立落盘在 `.orchestrator/telemetry/<batch>/<task>/<coder_label>/`，零额外打包开销即可在同一道真实 `std` 题上横向观测各小模型的表现差异。
+- **真实 `--ai-json` 诊断合并口径（`S9`）**：进程成败看子进程退出码 `code`；结构化诊断同时合并 JSON 输出中的 `segments[].diagnostics`（当前 `.jn` 段内诊断）与 `pairedDiagnostics`（配对 `.jni` 侧一致性诊断如 `E0107`/`E0108`），提取 `errorCount` 与 `warningCount`。
+- **仅错误触发自愈（`S2`）**：只有 `errorCount > 0` 才触发下一轮编译自愈对话；若 `errorCount === 0` 但 `warningCount > 0`，仅在 `attempts.jsonl` 如实记录警告码，**不强迫小模型为了消警告而扭曲代码**（交由后续门禁与验收判断）。
+- **揭盲黑盒续聊与摘要格式（`R6, S3` + 用户 `Q3` 拍板）**：
+  - 主控还原完整 `<mod>.jni` 后跑 `jenny run <mod>.jni --strict-handles --json`；
+  - 若存在未通过项且 `blindHealUsed < max_blind_heal_rounds`（默认 `1`）：主控结合原版 `.jni` `jenny_test` AST 提取失败条目对应的被测顶层函数名，首期按 **`断言 #<序号>（被测函数 <fn_name>）：<fail | fault | violation | leak>`** 格式生成黑盒摘要（**严格抹去 `.jni` 文件路径、行号、列号、具体测试输入实参与期望值**，后续实测几轮后再评估是否调整颗粒度），续接回对话做黑盒逻辑自愈。
+- **影子矩阵完整静态+功能评测与单卡串行（`S1, S5`）**：
+  - 同一 `api_base_url`（如本机单卡 Ollama）下的模型调用强制**按端点串行排队**（不同云端独立端点可并发），并配 429/5xx 指数退避、`max_tokens` 与批次费用上限 `max_batch_cost_usd`；
+  - 每个影子模型的 `seq = 1` 首稿（若静态零错）及自愈终稿，均由主控在原版 `.jni` 下临时置换 `<mod>.jn` 实跑一次 `jenny run --strict-handles --json`（只记结果，跑完立即恢复主编码器 `<mod>.jn`），从而同时产出每个小模型的 **`Static Pass@1`** 与 **`Functional Pass@1`**。
 
 ---
 
-### 2.4 轻量纯对话 API 执行器（`tools/orchestrator/runner_chat.ts`）
+### 2.4 针对性轻量级 `std` 测试门禁（用户 `Q2` 拍板口径）
 
-由于第一阶段采用 `packed_loop`，小模型执行器大幅简化——**不再需要复杂的 Function Calling 工具状态机**，仅需约 120 行零第三方依赖的纯 Node `fetch` 模块 `runner_chat.ts`：
-- 支持标准 OpenAI `/v1/chat/completions` 多轮 `messages[]` 数组（无缝兼容本机 Ollama `http://127.0.0.1:11434/v1`、DeepSeek、Qwen、OpenRouter 等所有廉价快速模型）；
-- 对 `agy` 与 `claude` CLI 执行器同样兼容：首轮用 `-p <ContextPack>`，自愈续轮复用 `--conversation` / `--resume` 传入编译器诊断文本即可；
-- 自动提取 `usage`（含 `prompt_tokens_details.cached_tokens` 缓存命中统计！）汇入现有编排器 `AgentTelemetry` 账单。
+针对评审 `R5` 指出的“全量编译器回归耗时过长（每单 `regress --full --with-cli` 约 6 分钟）”问题，按用户 **Q2** 裁定确立以下边界：
 
----
-
-### 2.5 阶段写范围守卫、遥测导出与 AI 摩擦台账
-
-1. **阶段写范围守卫（`tools/orchestrator/std_write_rules.ts`）**：
-   - `DESIGNING`（强模型在 worktree 执行）：仅允许写 `<target_module>.jni`、对应包 `Tapestry.toml` 与 `CHECKLIST.md`、`docs/log/tasks/<TaskID>.md`；严禁写任何 `.jn`；
-   - `IMPLEMENTING`（主控从 `packed_loop` 提取代码代封包提交）：仅写入 `<target_module>.jn` 并更新任务日志与交接单末尾汇总，物理杜绝篡改 `.jni`；
-   - `ACCEPTING`（强模型在验收 worktree 执行）：复用 [`accept_rules.ts`](../../tools/orchestrator/accept_rules.ts) 并增量放行 `docs/ledger/ai_friction.md`。
-2. **语料与指标导出 CLI（`std_telemetry.ts` + `orchestrator.ts export-corpus`）**：
-   - `node tools/orchestrator.ts export-corpus <batch-id> [--out <dir>]` 一键从各任务遥测与终稿导出四份 JSONL（`sft_blueprint_impl.jsonl`、`traj_self_heal.jsonl`、`pref_dpo_pairs.jsonl`、`friction_events.jsonl`）及批次小模型表现报告 `batch_ai_metrics.md`（自动汇总各模型的 `Pass@1`、`Heal@1..3`、缓存命中率、SHR 幻觉率与高频报错码分布）。
-3. **AI 语言摩擦台账（`docs/ledger/ai_friction.md`）**：
-   - 前缀 `AF`（如 `AF1`、占位号 `AF_NEW_1`），原生兼容现有 [`tools/ledger_seq.ts`](../../tools/ledger_seq.ts) 与 [`tools/preflight.ts`](../../tools/preflight.ts) 第 7 项只追加守卫。
+1. **`std_factory` 不捆绑全量编译器回归**：不在单模块 `PREFLIGHT` 或 `ACCEPTING` 中运行耗时的全仓 `compiler/tools/regress.ts`；
+2. **双层轻量门禁架构**：
+   - **内置基础快检（秒级必跑）**：① `preflight.ts` 基础合规校验（提交尾标、禁改路径、密钥、台账只追加）+ 四项真值源检查；② 目标模块及 `library/std/` 包内可达模块的 `jenny check`（配 `D324` 全闭包检查）与 `jenny run <target_jni> --strict-handles`；
+   - **可插拔针对性轻量测试接口（`std_test_cmd`）**：在 `gates.ts` 的 `runStdPreflightGate()` 与 `computeStdAcceptanceFacts()` 中预留标准化命令钩子 `std_test_cmd`（解析退出码与耗时写入主控实测事实块）。**具体的标准库针对性轻量级测试方案（如受影响消费方定向抽检、增量依赖子集测试与契约性质快测）另立独立方案文档设计，不在本编排器计划内展开。**
 
 ---
 
-## 3. 第二阶段（`pkg_factory`）演进架构预留（`std` 初成后开放其他库开发）
+### 2.5 写范围单一真值源、幂等语料导出与 AI 摩擦台账
 
-当第一阶段将 `library/std` 核心模块建立起来、且 `jenny-coding` Skill 与诊断处方打磨稳定后，启动编排器第二阶段（`workflow: "pkg_factory"`），将**模块设计与代码实现逐步都开放给小模型处理**：
-
-1. **任务输入升级（需求规格卡 $\rightarrow$ 小模型设计 `.jni`）**：
-   - 交接单只给库/模块的功能需求规格与复杂度/效果边界（如 `allow_effects = []`），不再由人工或旗舰模型预写 `.jni`；
-   - `ContextPacker` 新增 **`buildDesignContextPack()`**：利用 Jenny **ECC** 优势，将 `library/std/` 已建成模块的全部公共 `.jni` 签名索引（约数千 Tokens）+ 同包已定模块 `.jni` 一次性喂给小模型，由小模型产出 `<pkg>/<mod>.jni`（含 `jenny_decl`、`ensures` 与自测 `jenny_test`）。
-2. **主控契约质量门禁（Blueprint Quality Gate）**：
-   - 除语法与类型检查外，主控静态扫描小模型生成的 `.jni`：① `pub fn (mut self)` 字段改动是否配齐 `ensures`（`E0108`）；② 公共 API 是否误露内部私有表示；③ `jenny_test` 断言条数是否达到最低门槛。
-3. **多模块上下文模式扩展（`pkg_packed` / `sandbox_agent`）**：
-   - 对 10 个模块以内的中小型库，继续优先使用扩展版 **`pkg_packed`（包级全蓝图一次性投喂，逐模块生成 `.jn`）**，测试小模型在完整包接口视图下的跨模块协同能力；
-   - 对更大规模、需跨文件联调重构的库，再按需解锁受限目录沙箱模式（`coder_context_mode: "sandbox_agent"`，仅暴露脱敏包目录与受监控 `bin/jenny`）。
-4. **前沿大模型双向验收（Dual-Plane Acceptance）**：
-   - 第二阶段的验收线不仅用独立留出探针和模糊测试检验 `.jn` 实现，还专门评估小模型设计的 `.jni` 蓝图质量（若契约过弱、错误变体划分粗糙或命名违背 Jenny 惯例，以 `rework_target = "DESIGNING"` 打回小模型重修 `.jni`，同时自动沉淀“弱契约 vs 强契约”设计级 DPO 语料！）。
+1. **扩充 [`tools/orchestrator/accept_rules.ts`](../../tools/orchestrator/accept_rules.ts)（对应评审 `R7`）**：
+   - 保持单一模块管理所有阶段写入白名单：新增 `STD_DESIGN_WRITE_RULES` 与 `renderStdDesignWriteRules()`（仅放行 `<target_module>.jni`、`library/std/Tapestry.toml`、`library/std/**/CHECKLIST.md`、`docs/log/tasks/<TaskID>.md`，禁写任何 `.jn`），供 `DESIGNING` 提示词、收单检查与 `pre-commit` 共用；
+   - 现有 `ACCEPT_WRITE_RULES` 第 4 条（`docs/ledger/*.md（不含 README.md）` 只许追加）已天然覆盖验收线追加 `docs/ledger/ai_friction.md`，无需重复造表。
+2. **幂等语料与指标导出（对应评审 `R4` + 用户 `Q4`）**：
+   - `node tools/orchestrator.ts export-corpus <batch-id> [--out benchmarks/corpus/<batch-id>]` 按批次扫描本地遥测与已合入提交，幂等生成 `sft_blueprint_impl.jsonl`、`traj_self_heal.jsonl`、`pref_dpo_pairs.jsonl`、`friction_events.jsonl`（含 `REPORT_ISSUE` 缺口上报记录）与 `batch_ai_metrics.md`（分列 `Static Pass@1`、`Functional Pass@1`、`Compile Heal@k`、`Blind Heal@m`、模型版本/温度/前缀哈希及缓存命中率实测值）；
+   - 在 `status` 的 `reconcileMergedTasks` 收口对账及自动合入完成时顺带幂等调用一次，确保手动合入与自动合入均不漏导；小体积精标脱敏金集（`< 20MB`）归档于 `benchmarks/corpus/`，原始快照留 `.orchestrator/`。
+3. **AI 语言摩擦台账（`docs/ledger/ai_friction.md`，对应评审 §三）**：
+   - 严格沿用现有 [`docs/ledger/compiler.md`](../ledger/compiler.md) 的卡片式结构（7 列 `## 总览` 表 + `## 条目详情` 下的 `### AF<N>` 与 `- **状态轨迹**：`），确保 `preflight.ts` 第 7 项解析器 100% 原生识别。
 
 ---
 
-## 4. 代码触点与分阶段切片开发计划
+## 3. 第二阶段演进架构预留（`std` 初成后开放其他库设计 + 实现给小模型）
 
-### 4.1 第一阶段代码触点清单（轻量聚焦）
+待第一阶段建成 `library/std` 核心底座、收敛高频摩擦后，通过独立切片 `Orch-Pkg-5` 才将 `"pkg_factory"` 正式加入 Schema 并解锁第二阶段能力：
+1. **设计权下放**：交接单仅提供外围库模块的功能需求规格与效果边界；`ContextPacker` 注入 `library/std/**/*.jni` 公共签名摘要 + 同包已定模块蓝图，由廉价小模型自主完成模块 `.jni` 设计与 `.jn` 实现（同样保留 `REPORT_ISSUE` 缺口直报通道）；
+2. **契约质量门禁与双向验收**：主控静态核查 `.jni` 非空契约与测试密度，前沿大模型在 `ACCEPTING` 同时审查小模型设计的 `.jni` 契约严密性与 `.jn` 实现质量，沉淀“需求 $\rightarrow$ `.jni` 蓝图设计”SFT 与契约修订 DPO 数据。
+
+---
+
+## 4. 代码触点与分切片实施路线
+
+### 4.1 第一阶段代码触点清单
 
 | 文件路径 | 变更性质 | 职责说明 |
 | :--- | :--- | :--- |
-| `tools/orchestrator/types.ts` | 修改 | 扩展 `WorkflowKind`、`"openai-chat"`、`CoderContextMode`、`DESIGNING`/`BLUEPRINT_REVIEW` 状态、`design_*` 与 `impl_matrix` 配置校验、回执 `friction_items` / `rework_target` |
-| `tools/orchestrator/std_write_rules.ts` | **新建** | `DESIGNING` / `IMPLEMENTING` / `ACCEPTING` 阶段文件写范围纯函数守卫 |
-| `tools/orchestrator/context_packer.ts` | **新建** | 三层缓存友好型上下文组装器、`stripJennyTestPreserveLines()` 保行号剥离测试、按 `import` 提取依赖 `jenny_decl` |
-| `tools/orchestrator/compiler_loop.ts` | **新建** | 隔离验证镜像包构建、主控外部代跑 `jenny check --ai-json` 多轮对话自愈环、`seq=1..k` 快照固化 |
-| `tools/orchestrator/runner_chat.ts` | **新建** | 零外部依赖 OpenAI/Ollama 兼容纯 Chat 多轮对话执行器（含缓存 Token 统计） |
-| `tools/orchestrator/std_telemetry.ts` | **新建** | `attempts.jsonl` 持久化、四类训练语料 JSONL 与 `batch_ai_metrics.md` 表现报表导出 |
-| `tools/orchestrator/gates.ts` & `prompts.ts` | 修改 | `.jni` 蓝图门禁、`std` 快速揭盲门禁（黑盒失败摘要提取）、设计线与验收线五向摩擦归因提示词 |
-| `tools/orchestrator/state_machine.ts` & `plan_sync.ts` | 修改 | 接入 `std_factory` 状态流转、影子小模型矩阵并发投喂、`plan.md` 展示本批小模型 `Pass@1` / `Heal@k` |
-| `tools/orchestrator.ts` & `accept_rules.ts` | 修改 | 新增 `export-corpus` 子命令；放行验收线追加 `docs/ledger/ai_friction.md` |
-| `docs/ledger/ai_friction.md` & `docs/ledger/README.md` | **新建** / 修改 | 建立 AI 语言摩擦台账（`AFxx`）并纳入总索引 |
+| `tools/orchestrator/types.ts` | 修改 | 新增 `"std_factory"`、`"openai-chat"`、`SkillPrefixTier`、`DESIGNING`/`BLUEPRINT_REVIEW` 状态、独立 `max_compile_heal_rounds` / `max_blind_heal_rounds`、外发白名单与成本上限校验、回执 `friction_items` / `rework_target` |
+| `tools/orchestrator/accept_rules.ts` | 修改 | 扩充 `STD_DESIGN_WRITE_RULES`、`classifyStdDesignPath` 与 `renderStdDesignWriteRules`（保持写范围单一真值源） |
+| `tools/orchestrator/context_packer.ts` | **新建** | 三层上下文包组装、`stripJennyTestPreserveLines()` 连围栏置空剥离、依赖 `jenny_decl` 提取、`--ai-json` 双段诊断合并与黑盒测试失败摘要脱敏格式化 |
+| `tools/orchestrator/runner_chat.ts` | **新建** | 零外部依赖 OpenAI/Ollama 纯 Chat 多轮执行器（含按 `api_base_url` 端点串行队列、退避重试、缓存 Token 提取）及 CLI 空临时目录续聊适配 |
+| `tools/orchestrator/compiler_loop.ts` | **新建** | Worktree 原位 `.jni` 临时脱敏置换与恢复硬校验、`errorCount > 0` 编译自愈环、`REPORT_ISSUE` 解析、影子矩阵静态+功能双跑评测 |
+| `tools/orchestrator/std_telemetry.ts` | **新建** | `attempts.jsonl` 与首稿快照持久化、幂等 `export-corpus` 四类 JSONL 与 `batch_ai_metrics.md` 生成 |
+| `tools/orchestrator/gates.ts` & `prompts.ts` | 修改 | `.jni` 蓝图门禁、`std` 基础快检 + 可插拔 `std_test_cmd` 轻量门禁、三角色提示词（含异构评审与五向摩擦归因） |
+| `tools/orchestrator/state_machine.ts` & `plan_sync.ts` | 修改 | 接入 `std_factory` 完整状态边（含 `BLOCKED_HUMAN` / `READY_TO_MERGE`）、揭盲续聊、收口对账幂等导出与 `plan.md` 指标简报 |
+| `tools/orchestrator.ts` | 修改 | 新增 `export-corpus <batch-id>` CLI 子命令 |
+| `docs/ledger/ai_friction.md` & `docs/ledger/README.md` | **新建** / 修改 | 按现行 7 列卡片规范建立 AI 摩擦台账（`AFxx`）并登记总索引 |
 | `docs/rules/agent_collaboration.md` | 修改 | §1 Agent 表登记 `api-code` |
 | `docs/design/tools/agent_orchestrator_design.md` | 修改 | 同批同步架构设计文档 |
-| `tools/tests/orchestrator_std_factory_test.ts` | **新建** | 端到端单元与集成测试套件 |
+| `tools/tests/orchestrator_std_factory_test.ts` | **新建** | 全链路单元与集成测试套件 |
 
-### 4.2 分阶段实施路线（首期 3 个编码切片 + 1 个试跑批，二期 1 个扩展切片）
+### 4.2 前置条件与五切片实施顺序（吸收评审 `R8, S8`）
 
-- **`Orch-Std-1`（第一阶段底座：Schema、写范围守卫与摩擦台账）**：落地 `types.ts`、`std_write_rules.ts`、`accept_rules.ts`、`ai_friction.md` 与 `validate` CLI 校验；
-- **`Orch-Std-2`（第一阶段核心：一次性上下文打包器、纯对话执行器与外部编译自愈环）**：落地 `context_packer.ts`、`runner_chat.ts`、`compiler_loop.ts` 与 `std_telemetry.ts` 采集端；单测锁死行号 1:1 一致、`jenny_test` 零残留、`seq=1` 首稿快照保留与多轮 `--ai-json` 对话自愈；
-- **`Orch-Std-3`（第一阶段合拢：三线状态机、黑盒揭盲门禁与 `export-corpus` CLI）**：打通 `DESIGNING -> IMPLEMENTING (packed_loop + impl_matrix) -> PREFLIGHT -> ACCEPTING -> MERGED` 全链路、`export-corpus` 真实 CLI 入口与 `agent_orchestrator_design.md` 同步；
-- **`Orch-Std-4`（第一阶段试水：Pilot 小批实测）**：在 2 个纯函数 `std` 模块（如 `std.cmp`、`std.bits`）上用“旗舰模型写 `.jni` + 多个廉价快模型/本地 3B 模型一次性接收打包上下文写 `.jn` + 旗舰模型验收”跑通首轮实测观察；
-- **`Orch-Pkg-5`（第二阶段扩展：待 `std` 初成后启动）**：落地 `workflow: "pkg_factory"`、`buildDesignContextPack()`（注入 `std/*.jni` 索引供小模型写 `.jni`）、契约质量门禁及可选多文件 `sandbox_agent`，开启外围库小模型全流程实战。
+- **前置条件核对**：
+  1. 前序 4 项编译器/`jrt` 阻塞项（`D290` + `D320`～`D323`）**已于 2026-11-29 全部验收合入 `develop`**；
+  2. 全闭包检查修复单 [`T-20261129-d324-check-scope`](../handoff/T-20261129-d324-check-scope.md)（`D324`）已派单：`Orch-Std-1`、`Orch-Std-2a`、`Orch-Std-2b` 与其无交叉，**可立即并行开发**；`Orch-Std-3` 开工前确认 `D324` 已合入；
+  3. 用户 `Q1`～`Q4` 决策已全部拍板落盘（针对性轻量测试专案可与 `Orch-Std-1`～`2b` 并行起草，在 `Orch-Std-4` 试跑前接入 `std_test_cmd`）。
 
----
-
-## 5. 失败关闭防线（Fail-Closed Checklist）
-
-1. **FC-1（防空壳蓝图）**：`DESIGNING` 门禁强制检查目标 `.jni` 至少含 1 个非空 `jenny_decl` 段和 1 个含可执行断言的 `jenny_test` 段；
-2. **FC-2（防打包泄题）**：`buildModuleContextPack()` 生成提示词前，对拼接文本运行 `extractSegments()` 反向扫描——只要检出任一 `jenny_test` 段立即抛错熔断；
-3. **FC-3（防编译自愈环与揭盲打回泄题）**：`IMPLEMENTING` 内编译自检运行在剥离了 `jenny_test` 的验证镜像上；`PREFLIGHT` 隐藏测试失败打回时仅传 `{ testName, kind, detail }` 黑盒摘要，单测强制断言打回消息不含测试源码行；
-4. **FC-4（防跨文件污染）**：`packed_loop` 模式下主控仅从模型回复提取代码块写入唯一目标路径 `<target_module>.jn`，任何其它仓库文件物理零写入；
-5. **FC-5（防跨出库目录逃逸门禁）**：`PREFLIGHT` / `ACCEPTING` 若检出改动触及 `compiler/`、`formal/` 或 `docs/design/specs/`，立即拦截或强制升级全量编译器回归；
-6. **FC-6（防密钥泄露）**：`batch.json` 禁写明文密钥，`attempts.jsonl` 与导出语料全程经 `redact.ts` 脱敏。
+- **分步切片（拆细原 `Orch-Std-2` 为 `2a` + `2b`）**：
+  - **`Orch-Std-1`（Schema、单一真值源写规则与 `ai_friction.md` 台账底座）**：改 `types.ts`、`accept_rules.ts`、建 `ai_friction.md`、登记 `api-code`；实跑 `validate` CLI（含拒绝 `"pkg_factory"`、未授权外部 API 域名拦截、同模型族设计/验收告警）与 `preflight` 台账校验；
+  - **`Orch-Std-2a`（纯函数打包器与脱敏/摘要格式化器）**：新建 `context_packer.ts`；单测锁死连围栏置空后 `extractSegments()` 零 `jenny_test` 段、`jenny_decl` 行号 1:1 不变、`--ai-json` 双段诊断合并、黑盒测试摘要零路径/零行号/零源码泄露；
+  - **`Orch-Std-2b`（纯对话执行器、Worktree 原位自愈环与遥测落盘）**：新建 `runner_chat.ts`、`compiler_loop.ts`、`std_telemetry.ts`（采集端）；单测覆盖同端点串行队列、`errorCount > 0` 触发自愈而纯警告不重跑、`REPORT_ISSUE` 诚实中止、原位 `.jni` 异常兜底恢复与 SHA-256 一致性断言；
+  - **`Orch-Std-3`（状态机合拢、轻量门禁钩子与幂等 `export-corpus` CLI，前置 `D324` 合入）**：改 `state_machine.ts`、`gates.ts`、`prompts.ts`、`plan_sync.ts`、`orchestrator.ts`，同步更新 `agent_orchestrator_design.md`，实跑 `status` / `export-corpus` 真实 CLI 入口；
+  - **`Orch-Std-4`（Pilot 试水批）**：选 2 个纯函数模块（预先在 `Tapestry.toml` 登记），以本机 Ollama 小模型 + 选定云端快模型（含 `full_skill` vs `syntax_card` 影子对照）实跑首轮观察，评估 `Q1` 缺口上报与 `Q3/Q4` 参数表现；
+  - **`Orch-Pkg-5`（二期扩展，待 `std` 初成后立项）**：解锁 `"pkg_factory"` 与小模型 `.jni` 设计闭环。
 
 ---
 
-## 6. 待进一步评审确认的要点
+## 5. 失败关闭防线（Fail-Closed Checklist，v3 闭环版）
 
-1. **第一阶段打包前缀粒度**：喂给廉价小模型的固定前缀是采用极致紧凑的 [`jenny_syntax_card.md`](../../benchmarks/eval/jenny_syntax_card.md)（约 `1.8k` Tokens，更考验模型对简短规则的理解与编译器 `fixRecipe` 自愈），还是完整版 [`SKILL.md`](../../.agents/skills/jenny-coding/SKILL.md) + 存储域/内建参考卡（约 `4.5k` Tokens，首稿通过率更高）？（注：也可通过 `impl_matrix` 对同一小模型同时测“极简卡 vs 完整卡”两组对照！）
-2. **首期横向观察的小模型名单**：Pilot 试跑时，除云端廉价快模型（如 `haiku-4.5` / `gemini-4-flash`）外，是否同步挂接本机 Ollama 小模型或特定开源模型 API（如 `Qwen2.5-Coder-7B` / `DeepSeek-V3`）作为固定观察基线？
-3. **第二阶段试点外围库方向**：待 `v0.3` `library/std` 初步成型进入编排器第二阶段时，首批完全交由小模型包揽 `.jni` 设计 + `.jn` 实现的外围库，优先选纯数据格式库（如 `library/json`、`library/toml`、`library/cli`）还是算法工具库？
+1. **FC-1（防空壳蓝图）**：`DESIGNING` 门禁强制检查目标 `.jni` 至少含 1 个非空 `jenny_decl` 段与至少 1 个非空 `jenny_test` 段；
+2. **FC-2（防打包残留测试围栏）**：`stripJennyTestPreserveLines()` 连围栏行一并置空；`buildModuleContextPack()` 返回前对整段提示词执行 `extractSegments()` 反向扫描，检出任一 `jenny_test` 段即抛错熔断；
+3. **FC-3（防原位脱敏失步与揭盲黑盒泄题）**：`compiler_loop.ts` 用 `try ... finally` 保证任何异常或中断下必定恢复 worktree 原版 `<target_mod>.jni` 并校验 SHA-256 一致；黑盒失败摘要单测强制断言**不含测试源码行、不含 `.jni` 文件路径、不含行列号**；
+4. **FC-4（防跨文件污染）**：`packed_loop` 下主控仅将提取到的代码写入 `<target_module>.jn`（或按 `REPORT_ISSUE` 零代码写入直接挂起），CLI 执行器 `cwd` 固定为仓库外新建空临时目录；
+5. **FC-5（防跨出 `std` 越界修改）**：`PREFLIGHT` 与 `ACCEPTING` 强制核查 `changedFiles` 仅落在允许的 `library/std/` 与本单文档/台账/探针范围内，触及 `compiler/`、`formal/`、`docs/design/specs/` 直接判越界拦截；
+6. **FC-6（防未授权外发与密钥泄露）**：`batch.json` 禁写明文密钥；非本机回环地址的 `openai-chat` 域名须命中 `allowed_api_hosts` 白名单；遥测与导出语料全程过 `redact.ts`。
+
+---
+
+## 6. 已拍板口径汇总（2026-11-29 用户确认）
+
+1. **编码线约束与缺口上报（Q1）**：一次性打包投喂，提示词明确禁止外部文件访问并在仓外空目录运行，不做繁琐 CLI 工具硬阉割；模型遇到上下文缺失或摩擦时无须硬凑完稿，直接输出 `report_issue` 问题清单供后续评估。
+2. **测试门禁路线（Q2）**：不捆绑耗时的全量编译器 `regress`；`std_factory` 采用基础快检 + 可插拔针对性轻量测试钩子（`std_test_cmd`），具体轻量级测试方案另立专门文档设计。
+3. **黑盒摘要与实验基线（Q3 & Q4）**：首期先按“`断言 #k（被测函数 <fn_name>）：<失败种类>`”、主编码器 `full_skill` + 影子 `syntax_card` 对照、本机 Ollama + 授权快模型基线、精标金集落 `benchmarks/corpus/` 实测几轮，再根据实测数据动态调整。
 
 ---
 
@@ -347,3 +380,18 @@ FC-5 只拦“改动越界碰到 `compiler/` 等目录”。但反方向同样�
 1. 按第一节 R1～R8 改出 v3，第二节按需吸收，回填到对应章节；
 2. 用户确认 v3 和总计划 §6 后，先起草 `Orch-Std-1`（Schema + 写范围守卫 + 摩擦台账）。它依赖 R7 的方案，不依赖 `D324`，可以和 `D324` 并行；
 3. `Orch-Std-3` 开工前确认 `D324` 已合入。
+
+### 六、v3 修订与用户拍板处置对照（agy-code，2026-11-29）
+
+| 评审项 / 决策 | 处置结论与落盘章节 |
+| :--- | :--- |
+| **R1**（剥离测试与 FC-2 自洽） | 采纳方案 ①：连同 `jenny_test` 起止围栏行一并置为空行，保证 `extractSegments()` 检出 `0` 个 `jenny_test` 段且 `jenny_decl` 行号 1:1 不变（§2.3.1、§5 FC-2）。 |
+| **R2**（镜像丢失 `STD_PKG_ID = "std"`） | 采纳推荐：不做仓外镜像拷贝，直接在任务独立 Worktree 原位临时覆写脱敏 `.jni` 跑 `jenny check`，退出前 `try...finally` 恢复原版并硬校验 SHA-256 与 `git diff` 零差异（§2.3.2、§5 FC-3）。 |
+| **R3 + 用户 Q1**（编码器文件访问约束与缺口处理） | 按用户 **Q1** 拍板：因上下文已一次性喂入，不对 CLI 工具做硬阉割，改用仓外空临时目录 `cwd` + 提示词明确禁止访问外部文件；若遇上下文缺失或摩擦**不强求硬凑完稿**，允许直接输出 `report_issue` 问题块转 `BLOCKED_HUMAN` 沉淀评估（§1.2、§2.3.1、§5 FC-4）。 |
+| **R4**（状态名、流转边与导出时机） | 修正挂起态为 `BLOCKED_HUMAN`，补齐 `ACCEPTING -> READY_TO_MERGE -> MERGED` 与 `IMPLEMENTING -> BLOCKED_HUMAN` 出边；语料导出改为幂等 `export-corpus`，在收口对账时顺带调用（§2.2、§2.5）。 |
+| **R5 + 用户 Q2**（回归门禁耗时与口径） | 按用户 **Q2** 拍板：不在 `std_factory` 捆绑耗时全量回归（`regress`）；采用基础快检 + 可插拔 `std_test_cmd` 针对性轻量级测试钩子（具体轻量测试方案另立专门文档设计，不在本计划展开）；FC-5 严禁跨出 `library/std/` 改动编译器/规范（§2.4、§5 FC-5）。 |
+| **R6**（揭盲续聊独立计数） | 新增独立字段 `max_blind_heal_rounds`（默认 `1`）与 `blindHealUsed`，不再混用 `max_preflight_retries`（§2.1、§2.3.2）。 |
+| **R7**（写范围单一真值源） | 取消独立 `std_write_rules.ts`，直接在现有 `accept_rules.ts` 扩充 `STD_DESIGN_WRITE_RULES` 与渲染函数（§1.3、§2.5、§4.1）。 |
+| **R8**（前置依赖明列） | 补齐 `D290`+`D320`～`D323` 已合入、`D324` 前置于 `Orch-Std-3`（`Orch-Std-1/2a/2b` 可与 `D324` 并行）及用户 Q1～Q4 已定口径（§4.2、§6）。 |
+| **S1～S11 + 用户 Q3/Q4** | 全数吸收：影子矩阵补揭盲功能 `Pass@1`（`S1`）；仅 `errorCount > 0` 触发自愈、记录温度/种子/前缀哈希（`S2`）；黑盒摘要首期定为“`断言 #k（被测函数 fn）：种类`”且单测锁死零路径/行号泄露（`S3 + Q3`）；加 `allowed_api_hosts` 外发白名单（`S4`）、同端点单卡串行与预算/Token 上限（`S5`）、设计/验收异构告警（`S6`）、首期暂不放行 `"pkg_factory"`（`S7`）、拆细 `Orch-Std-2a/2b`（`S8`）、合并 `--ai-json` 双段诊断（`S9`）、对齐 `library/std` `[modules]` 预登记防冲突（`S10`）、预估数字统一标“待实测”（`S11`）及前缀对照与 `benchmarks/corpus/` 落盘（`Q4`）。 |
+

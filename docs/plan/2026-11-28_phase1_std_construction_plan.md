@@ -1,8 +1,8 @@
 # 第一阶段标准库（`library/std`）打造与 AI 语料/摩擦积累计划
 
-> **状态**：📋 规划草案 v2（按用户初审意见修订，待进一步评审）
-> **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订（编码线改为 `packed_loop` 一次性打包投喂，并明确 `std` 初成后向其他库小模型自主设计的第二阶段衔接）
-> **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)
+> **状态**：✅ 规划定稿 v3（已同步前序清障合入状态、评审修正与用户 Q1～Q4 拍板结论）
+> **起草 / 修订日期**：2026-11-28 起草；2026-11-29 修订 `v2` → 定稿 `v3`
+> **任务单**：[`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md)、[`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md)、[`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)
 > **上位总纲**：[`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md) §3.1
 > **工具支撑**：[`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)
 > **遵循纪律**：[`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md)、[`project_discipline.md`](../rules/project_discipline.md) 第 2 条、[`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §3.2
@@ -36,16 +36,17 @@
 
 ---
 
-## 3. 前置第 0 步（Phase 1.0）：编译器与工具链清障清单
+## 3. 前置第 0 步（Phase 1.0）：编译器与工具链清障进展
 
-在先导盲测 [`T-20261128-ai-coding-skill-v1`](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) 中，模型盲写泛型容器与 `BumpArena` 代码时暴露了 **4 项编译器/`jrt` 既有实现阻塞项**。若不先清理，廉价模型在 Wave 1A 编写泛型数据结构与 `arena str` 扫描器时会把合法 Jenny 代码误判为自身语法错误而陷入死循环。因此，Wave 1A 大规模铺开前，先立 1～2 张编译器清障小单解决以下问题：
+先导盲测 [`T-20261128-ai-coding-skill-v1`](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md) 暴露的 **4 项编译器/`jrt` 阻塞项已于 2026-11-29 全部修复并通过独立验收合入 `develop`**；验收期间新照出的 `.jni` 入口与 `run` 闭包检查范围缺口 `D324` 亦已派单：
 
-| 序号 | 台账编号 | 阻塞现象（均已在先导盲测复现） | 影响的标准库子域 | 处置路径 |
-| :-: | :-: | :--- | :--- | :--- |
-| **B-1** | [`D320`](../ledger/compiler.md#d320)（并 [`D290`](../ledger/compiler.md#d290)） | 用户自定义泛型 `struct` 的零参关联函数（如 `val q: RingBuf<i64> = RingBuf.new()`）在配对 `.jn` 触发检查器 `TyCoverageError`，在 `jenny_test` 触发 `jrt` `unrunnable: 缺检查器实例化注解` | 所有泛型容器（`RingBuf<T>`、`FlatMap<K, V>`、`HandleLru<K, V>`）的 `.new()` / `.with_capacity()` 构造 | 与 `D290` 同单定位无 `self` 关联函数定型、期望类型实例化注解落盘与 `jrt` 字典传递，补配对与单文件正例 |
-| **B-2** | [`D321`](../ledger/compiler.md#d321) | 从 `arena str` 借用出的 `str`（`s.get()?` 或 `@safe *s`）与普通 `str` 字面量判等（`==`），`check` 通过但 `jrt` 报 `illtyped: 跨族比较 guard == str` | `std.codec` 零拷贝文本/CSV/KV 扫描器（`BumpArena` + `arena str`） | 修复 `jrt` 运行时对携带 `KR` 读者守卫包装的 `str` 视图在 `Eq`/`Ord` 比较入口的解包语义 |
-| **B-3** | [`D322`](../ledger/compiler.md#d322) | `Vec<arena T>` 调用 `Vec.new()` 时 `check` 通过，但 `jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | Arena 节点图、AST/JSON 树容器 | 补齐 `gen.ts` 对 `arena` 引用族作为泛型类型实参时的运行时类型字典发射 |
-| **B-4** | [`D323`](../ledger/compiler.md#d323) | `jenny_test` 单行断言语法 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 判等失配（改写为块内 `assert(expr is err(...))` 可过） | 多错误源组合模块的蓝图测试可读性 | 对齐 `jrt` `=>` 测试断言执行器对并集错误值的判等逻辑（与 `is err(...)` 一致） |
+| 序号 | 台账编号 | 阻塞现象 | 影响的标准库子域 | 当前状态 |
+| :-: | :-: | :--- | :--- | :-: |
+| **B-1** | [`D320`](../ledger/compiler.md#d320)（并 [`D290`](../ledger/compiler.md#d290)） | 用户自定义泛型 `struct` 的零参关联函数在配对 `.jn` 抛 `TyCoverageError`、在 `jenny_test` 报 `缺检查器实例化注解` | 所有泛型容器的 `.new()` / `.with_capacity()` 构造 | ✅ **已验收合入**（`T-20261129-std-prep-assoc-fn`） |
+| **B-2** | [`D321`](../ledger/compiler.md#d321) | `arena str` 借用出的 `str` 与字面量判等在 `jrt` 误报 `illtyped: 跨族比较 guard == str` | `std.codec` 零拷贝文本扫描器（`BumpArena` + `arena str`） | ✅ **已验收合入**（`T-20261129-std-prep-jrt-fixes`） |
+| **B-3** | [`D322`](../ledger/compiler.md#d322) | `Vec<arena T>` 调用 `Vec.new()` 在 `jrt` 报 `泛型构造注解实参无法发射字典` | Arena 节点图、AST/JSON 树容器 | ✅ **已验收合入**（`T-20261129-std-prep-jrt-fixes`） |
+| **B-4** | [`D323`](../ledger/compiler.md#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集时判等失配 | 多错误源组合模块的蓝图测试 | ✅ **已验收合入**（`T-20261129-std-prep-jrt-fixes`） |
+| **B-5** | [`D324`](../ledger/compiler.md#d324) | `check x.jni` 未查配对 `x.jn` 函数体、`run` 未查导入闭包模块函数体 | `std_factory` 揭盲 `check / run` 门禁完整性 | 🚧 **已派单**（[`T-20261129-d324-check-scope`](../handoff/T-20261129-d324-check-scope.md)，`Orch-Std-3` 前合入） |
 
 **同批顺手优化的诊断人机工程项（不改语言语法）**：
 - `ConstructExpr` 结构体构造字段尾逗号（`Point { x: 1, y: 2, }`）：现行解析器将 `,` 后误入循环标签分支报 `E0105: 期望循环标签名`，对快模型极具误导性；在不改语法的前提下先优化解析器前瞻诊断提示（直接提示“结构体构造字面量不支持字段尾逗号，请移除末尾 `,`”），若 Wave 1A 统计复发率仍高，再提微提案评估放开尾逗号。
@@ -120,30 +121,37 @@ Wave 1A 规划为 **6 个递进批次（共 20 个模块任务单元）**，难�
 
 ## 6. 三线标准作业程序（SOP）与摩擦回哺闭环
 
-### 6.1 单个 `std` 模块的四步生产流（基于 `packed_loop` 一次性打包上下文）
+### 6.1 单个 `std` 模块的四步生产流（Worktree 原位脱敏 + 缺口直报协议）
+
+> **模块文件布局约定**：对齐现行 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml) 组织（如顶层模块 `library/std/cmp/mod.jni` + `mod.jn` 或子模块 `[modules]` 显式 `path` 映射；批次立项时预先登记 `Tapestry.toml` 以防同批并行冲突）。
 
 ```mermaid
 sequenceDiagram
     participant D as 设计线 (前沿大模型)
-    participant O as 编排器主控 (打包器 & 确定性门禁)
-    participant C as 编码线 (廉价小模型 · 零文件/零工具)
-    participant A as 验收线 (前沿大模型 · 对抗守门)
+    participant O as 编排器主控 (Worktree 原位管控 & 轻量门禁)
+    participant C as 编码线 (廉价小模型 · 仓外空目录 + 禁访外文件提示)
+    participant A as 验收线 (异构前沿大模型 · 对抗守门)
 
     D->>O: 1. 遵循 CHECKLIST 写 <mod>.jni (含契约 + 隐藏 jenny_test)
-    O->>O: 静态校验 .jni 语法与禁写 .jn 规则；按需请用户确认 API
-    O->>C: 2. 一次性打包投喂 [Skill静态前缀 + 依赖.jni声明 + 保行号脱敏<mod>.jni] (~4k-7k Tokens)
-    C-->>O: 返回首稿 <mod>.jn (主控立即固化 seq=1 快照)
-    loop 主控外部代跑编译自愈 (最多 K=3 轮，逐轮记入 attempts.jsonl)
-        O->>O: 在隔离脱敏镜像上跑 jenny check <mod>.jn --ai-json
-        O->>C: 若有错/警：追加注入诊断码 + 源码位点 + fixRecipe
-        C-->>O: 返回修复后 <mod>.jn
-    end
-    O->>O: 3. 封包提交并还原完整 <mod>.jni，跑全包 check + run --strict-handles
-    alt 撞红隐藏蓝图测试
-        O->>C: 仅追加失败测试名与黑盒运行摘要 (绝不泄露测试源码)，触发再自愈
-    else 预检全绿
-        O->>A: 4. 注入代码 + 主控实测事实 + attempts.jsonl 全程自愈轨迹
-        A->>O: 写留出对抗探针(含状态序列差分测试) + 逐条摩擦五向归因
+    O->>O: 静态校验 .jni；备份原版后写入连围栏置空脱敏版 <mod>.jni (保 STD_PKG_ID="std")
+    O->>C: 2. 一次性投喂 ContextPack (预估 ~4k-7k Tokens)
+    alt 模型发现上下文缺失或契约矛盾 (不强求硬凑完稿)
+        C-->>O: 返回 report_issue (CONTEXT_GAP / CONTRACT_CONFLICT / SPEC_FRICTION)
+        O->>O: 还原原版 <mod>.jni，记录问题点并转人工评估
+    else 模型返回首稿 <mod>.jn
+        C-->>O: 返回首稿 <mod>.jn (固化 snapshots/seq_001.jn)
+        loop 仅 errorCount > 0 时触发编译自愈 (最多 K=3 轮，警告只记录不重跑)
+            O->>O: 在任务 Worktree 跑 jenny check <mod>.jn --ai-json
+            O->>C: 合并 segments 与 pairedDiagnostics 错误，注入位点与 fixRecipe
+            C-->>O: 返回修复后 <mod>.jn
+        end
+        O->>O: 3. 还原原版 <mod>.jni (校验零 diff)，跑基础快检 + 针对性轻量测试
+        alt 撞红隐藏蓝图测试 (最多 M=1 轮黑盒续聊)
+            O->>C: 仅回传“断言 #k（被测函数 fn）：失败种类”(零源码/零行号泄露)
+        else 预检全绿
+            O->>A: 4. 注入代码 + 轻量门禁实测事实 + attempts.jsonl 轨迹
+            A->>O: 写留出对抗探针(含状态序列测试) + 逐条摩擦五向归因
+        end
     end
 ```
 
