@@ -1,0 +1,100 @@
+# T-20261129-d324-check-scope：`.jni` 入口检查配对 `.jn`、`run` 执行前检查全部装载文件——`D324`（用户定范围 B）
+
+- **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-medium`）
+- **执行模式：** 自动编排，批次 `B-20261129-d324-check-scope`，一单。可与 `T-20261129-s2-6-lower-design` 并行（本单只改 `compiler/src/check_file.ts`、`compiler/src/jenny.ts` 与测试；设计卡单纯文档）。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261129-d324-check-scope`。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **第 0 步：** 走 `STEP0_IMPL`（`step0_required: true`），见 §4。
+- **结构设计卡：** 不适用（改既有入口，不新增模块）。
+- **规范变更级别：** 无（CLI 检查范围是工具行为，规范未规定；不改任何语言规则与诊断码）。
+- **落地的提案：** 无。
+
+## 用户已定
+
+- **2026-11-29 修复范围选 B**（起草方给出 A / B / C 三档后，用户选推荐项）：
+  - `check x.jni` 同时检查配对 `x.jn` 的全部函数体（与 `D271` 的“`.jn` 入口检查配对 `.jni`”对称）；
+  - `run` 执行前检查**它要装进 VM 的全部文件**：入口、入口的配对文件、导入闭包内每个模块及其配对文件，任一处有错误即拒绝执行；
+  - `check` 仍是“单文件 + 配对”口径，**不**递归检查被导入模块的函数体（未选 C）。
+
+## 背景
+
+`jenny run` 的承诺（台账 `D59`）是“执行前先跑与 `jenny check` 同一入口的检查，有错误就拒绝执行”。`T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07` 发现这个承诺在 `.jni` 入口失效：`.jni` 入口只检查 `.jni` 自己的 `jenny_decl` / `jenny_test` 段，配对 `.jn` 的函数体完全不检查，`.jn` 里的所有权 / 类型 / 名字错误直通 `jrt`。起草复测进一步发现：**被导入模块的函数体在 `.jn`、`.jni` 两种入口下都不检查**，`run` 却会把它们装进 VM 执行。
+
+## 起草实测（`develop` @ `89b14a10`）
+
+| # | 写法 | `check x.jn` | `check x.jni` | `run x.jni` |
+| :-: | :-- | :-- | :-- | :-- |
+| 1 | 探针 [`h07_jni_entry/`](../tests/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry/)：`mv.jni` 声明 `pub fn f() -> i64` 并写 `f() => 1`；`mv.jn` 里对同一 `String` 连续两次 `own s` | 报 `E0201_USE_AFTER_OWN`，退出 1 | **零诊断**，退出 0 | **照常执行**，`violation [READ_MOVED] 槽 s 已移交 @mv.jn:5:23` |
+| 2 | 包内跨模块（`Tapestry.toml` + `src/`）：`main.jn` `import sub` 并调 `sub.g()`；`sub.jn` 的 `g` 里同样 `own s` 两次；`main.jni` 写 `f() => 1` | `check main.jn` **零诊断**（`check sub.jn` 单独跑才报 `E0201`） | **零诊断** | **照常执行**，`violation [READ_MOVED] … @sub.jn:5:23` |
+| 3 | 台账原文：`.jn` 里引用未声明名字（如 `HashMap`） | 报 `E0347` | 零诊断 | `unrunnable` |
+
+**影响面粗扫**（起草方用 `checkFile` 扫 `compiler/tests`、`library`、`benchmarks`、`docs/tests` 共 6587 个 `.jn` / `.jni`）：
+- 配对单元 470 个；其中 **37 个**是“`.jni` 入口零错误、配对 `.jn` 有错误”：14 个在 `compiler/tests/spec_corpus/`（都是目录用例的 `case.jni` 或依赖库 `lib/mod.jni`，而 `spec_corpus.ts` 以 `case.jn` 为入口，**预期语料结果零变化**，第 0 步确认），23 个在 `docs/tests/` 历史验收探针（不进 `regress`）；
+- 导入闭包内某模块有错误、而 `.jni` 入口零错误的：**0 个**——`run` 全闭包检查对现有资产预期零影响。
+
+## 要做什么
+
+### 1. `check` 侧：`.jni` 入口检查配对 `.jn`
+
+1. 在 `check_file.ts` `frontendRun`（`check` 与 `run` 共用的唯一入口）中，以 `.jni` 为入口且配对 `.jn` 存在时，对 `.jn` 做与 `check x.jn` **同口径**的语义检查（全部段：名字、类型、所有权、效果等，`checkModule` 同一调用方式），诊断用文件坐标经 `paired` 通道渲染；配对 `.jn` 有围栏 / 词法 / 解析错误时按 `D226` 口径透传并阻断后续语义检查。
+2. **不复制第二份**：现有 `D271` 分支（`check_file.ts` 约 274～307 行，`.jn` 入口检查配对 `.jni`）与本条是同一件事的两个方向，优先抽成一个“检查配对单元另一侧”的函数，两个方向都调它，去重键沿用同一口径。若第 0 步判断抽函数会改变 `D271` 现有结论，写进确认项。
+3. **目标不变式**：对同一个配对单元，`check x.jn` 与 `check x.jni` 报出的诊断集合相同（按 `(code, 文件, 行, 列)` 比较）。第 0 步先实测现在有哪些已知差异（如 `E0118`、`D271` 测试区可见域），能统一的统一，不能统一的逐条写明原因放进确认项。
+
+### 2. `run` 侧：执行前检查全部装载文件
+
+1. `jenny.ts` `cmdRun` 现在先 `frontendRun(file)` 检查入口，再另算一份装载清单（入口、配对、`reachableModules(pkg)` 各模块及其配对，约 247～272 行）。改为**只算一次装载清单**（抽成一个函数），检查与装载都用这一份，保证“检查过的”与“要执行的”是同一组文件。
+2. 对清单里每个文件做检查（建议复用 `frontendRunAll`，它已有 `D212` 跨文件去重），汇总错误数；任一文件有错误即拒绝执行，文本输出逐文件打印诊断，`--json` 的 `checkCodes` 含全部文件的诊断码，`check` 字段仍为 `failed` / `passed` / `skipped` 三值。`--gc-policy` 等选项照常传给每次检查。
+3. `--unchecked` 行为不变（仍完全跳过检查）。
+
+### 3. 依赖 `.jni` 入口做“零诊断前置校验”的既有测试与工具
+
+1. 列出所有以 `.jni` 为入口调用 `checkFile` / `frontendRun` / `jenny check` / `jenny run` 的测试与工具（起草时已知：`exec_tests.ts` 的 `D290` + `D320` 组 `runTarget("…/case.jni")`、`D323` 跨模块段；`tools/impact_scan.ts`、`tools/zero_diff.ts`、`tools/arena_elide_diff.ts`、`E33` R15 探针打分等，第 0 步补全）。
+2. 修复后它们自动覆盖配对 `.jn`；若有夹具因此变红，说明它原来只是“没检查到”，按实际情况修夹具或另登台账，在任务日志逐条说明。
+
+### 4. 修法性质
+
+预期根本解决，不留临时措施；如确需临时措施，按[实施 SOP](../rules/implementation_sop.md) §4.1 登记并停下问。
+
+## 4. 第 0 步（`STEP0_IMPL`）要交的东西
+
+在任务日志 `docs/log/tasks/T-20261129-d324-check-scope.md` 交：
+
+1. **触点清单**（文件、函数、行号）：`frontendRun` 的 `D271` 分支与本单新分支的合并方案；`cmdRun` 装载清单的抽取方案；`frontendRunAll` 去重是否足以覆盖“入口与配对都在清单里”的重复检查。
+2. **现状矩阵实测**：起草实测表 3 行 + 你补的格（配对 `.jn` 解析错误、配对 `.jn` 类型错误、跨包依赖模块有错误、依赖模块的配对 `.jni` 有错误、正例配对单元与正例跨模块）逐格写现状与预期。
+3. **两个入口诊断集合的差异清单**（§1 第 3 条）。
+4. **`impact-predict`**：预期只有“`.jni` 入口新增报错”与“`run` 新增拒绝执行”两类变化；列出受影响的 `regress` 项、语料与工具；确认 `spec_corpus` 零变化；`library/`、`benchmarks/` 是否受影响。
+5. **耗时**：`run` 多检查闭包模块后，`E38` 检查耗时守卫与 `regress` 总耗时的预估。
+6. **确认项分两节写**：`## 待用户裁定项`（必写，没有写“无”）与 `## 请验收线确认项`（可选）。
+
+## 必读
+
+- 台账 [`D324`](../ledger/compiler.md#d324)（含本次排单轨迹）、[`D271`](../ledger/compiler.md#d271)（`.jn` 入口检查配对 `.jni`）；更早的 `D59`（`run` 先 `check`）、`D226`（依赖模块解析错误透传）、`D212`（批量检查去重）见 `check_file.ts` / `jenny.ts` 里对应注释；
+- `compiler/src/check_file.ts`、`compiler/src/jenny.ts` `cmdRun`、`compiler/src/module/package.ts` `loadPackage` / `reachableModules`；
+- [编译器架构指南](../rules/compiler_architecture_guide.md)；[实施 SOP](../rules/implementation_sop.md) §4.1、§4.3、§5。
+
+## 不做什么
+
+- 不让 `check x.jn` / `check x.jni` 递归检查被导入模块的函数体（用户选 B，未选 C）；
+- 不改任何检查规则、诊断码与规范；不改 `D271` 定下的测试区可见域（测试区只看 `jenny_decl`，不暴露 `.jn` 私有项）；
+- 不修 `jenny check <目录>` 的崩溃（起草时实测对包目录跑 `check` 抛 `EISDIR` 未捕获异常，与本单无关）——作为新发现按 `ledger_seq.ts alloc` 领号登记成 Minor，不修。
+
+## 需要停下来问（`NEED_HUMAN`）
+
+- §1 第 3 条的两个入口诊断集合存在不改检查规则就无法统一的差异；
+- `impact_scan` 显示 `.jn` 入口的静态诊断有变化，或 `spec_corpus` 结果有变化；
+- `E38` 检查耗时守卫因 `run` 全闭包检查超阈值。
+
+## 完成标准
+
+1. `npm run typecheck` 0 错误。
+2. **经真实 CLI 入口**（`node src/jenny.ts check|run …`，不只是 `import` 调函数）跑一遍并把输出贴进任务日志：起草实测表第 1、2、3 行的 `check x.jni` 变为报错（退出 1，诊断落点在 `.jn` 文件的正确行列），`run x.jni` 与 `run main.jn --fn f` 都输出“check 未通过，拒绝执行”；正例配对单元与正例跨模块 `run` 照常通过；`--unchecked` 仍执行。
+3. 新增回归测试（`exec_tests.ts` 的 CLI 组，或另建测试文件并登记回测清单）：上述正反例，含 `--json` 的 `check` / `checkCodes` 字段断言；正例夹具都带 `jenny check` 零诊断前置校验（[实施 SOP](../rules/implementation_sop.md) §5 G2 第 ③ 条）。
+4. 撤回变异（每刀只动一处，必须变红）：撤回 `.jni` 入口检查配对 `.jn`（第 1 行反例变绿）；`run` 预检查回退为只查入口（第 2 行反例变回照常执行）；装载清单与检查清单分成两份、检查清单漏掉依赖模块（同上变红）。
+5. 门禁：`cd compiler && node tools/regress.ts` 全部通过且 `--catalog` 一致；`node tools/preflight.ts --task T-20261129-d324-check-scope --base origin/develop` 退出码 `0`；`docs_audit` 失效链接 0；从本批次 `docs/orchestrator/batches/B-20261129-d324-check-scope/fuzz_seeds.json` 号段取一个未用种子跑 `node tools/fuzz.ts --n 3000 --seed <种子> --show 0`，健全性缺陷 0 / 0，追加进该表 `allocations`（`phase: "IMPLEMENTING"`）。
+6. `impact_scan` 结果符合第 0 步预测，逐条说明；`patch_census` 增减逐项说明；修法性质标注。
+7. 台账：`D324` 按格式标“已修复，待独立验收”；`check <目录>` 崩溃另登 Minor；其他新发现另登。回测清单相关行按提交态实测更新；任务日志含“## 需留意事项（告知）”与“## 流程摩擦”；本交接单文末追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 完成后
+
+1. 全部改动提交到 `orch/T-20261129-d324-check-scope`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261129-d324-check-scope` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。

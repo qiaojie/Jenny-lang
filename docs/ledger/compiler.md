@@ -113,13 +113,13 @@
 | [**D315**](#d315) | `return *p`（`p: heap T`）一般右值读出走了“返回整绑定”分支：只读形参 `heap i64` / `heap String` 上 `return *p` 误报 `E0211`；`own p: heap U`（`U` 为 `UniqueMove`）上 `return *p` 被放行，`jrt` 报 `[UAF]` | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H51` / `H52` / `run/R5_baseline_uaf.jn`） | verify/ownership_checker.ts `returnValue`（整绑定分支与投影分支对 `deref` 的分流） | 🔴 Major | 已验收 | `S2.4-1` 返工 R1 补登连带修复并落 `E0211-P17` / `E0211-N94` 锁死，待独立验收 |
 | [**D316**](#d316) | 类型同一性 `typeSame` 的 `TypeRef` 分支只比构造器名不比参数：嵌套位置 `handle(own) T` 与 `handle T`、`borrow(mut) T` 与 `borrow T`、`arena(mut) T` 与 `arena T` 被当成同一类型（如 `Vec<handle(own) N>` 进 `Vec<handle N>` 位零诊断） | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H53`） | verify/decl_check/compat.ts `typeSame`（`TypeRef` 分支） | 🟡 Minor | 已验收 | `S2.4-1` 返工 R2(a) 补登连带修复并落 `E0345-N411`～`N415` 锁死，待独立验收 |
 | [**D317**](#d317) | 引用壳内建闭集与内层同名方法冲突时，`(*p).m(...)` 提示只附在实参个数 / 实参类型不符的 `E0346` / `E0345` 上；冲突表现为返回值进错位置的 `E0345`（如 `val i: i64 = g.weak()`、`val i: i64 = p.get()`）不附提示 | `T-20261128-s2-4-1-gc-gate-static` 独立验收（2026-11-28_s2_4_1_gc_gate_static_acceptance.md §6，探针 `H54`、`pkg/K07`；merge-base 基线 `arena` 同样） | verify/decl_check/check.ts `arenaShadowHintOfCall` 注入点（`arena` 与 `gc` 共用） | ⚪ 诊断提示 | 开放 | 待排期（Minor 清债池；不影响判定，只缺提示文案） |
-| [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 条件排单：`T-20261129-std-prep-assoc-fn` 第 0 步定是否同根并入 |
+| [**D318**](#d318) | 类型集泛型形参上的用户 `impl` 关联函数调用 `T.f(...)` 未接入 `call_sig.ts`（`typeSetAssocFuncSig` 仅查 `BUILTIN_FUNCS`）：值位置报 `E0348`（无论签名是否一致），语句位置触发 `TyCoverageError` 内部崩溃 | `T-20261128-d298-typeset-sig-spec` §4 矩阵实测（2026-11-28，基线既有） | verify/decl_check/call_sig.ts（`typeSetAssocFuncSig`） | 🟡 Minor | 开放 | 待排期（`T-20261129-std-prep-assoc-fn` 第 0 步定为不同根，未并入；建议进 Minor 清理批） |
 | [**D319**](#d319) | 本模块有同名类型时，模块限定向下转型模式 `d is m.Btn(b)` 对实际为 `m.Btn` 的 `dyn` / `heap dyn` / `gc dyn` 值不命中（`jrt` 静默走 else 分支） | `T-20261128-s2-4-3-gc-jrt-runtime` 独立验收（2026-11-28_s2_4_3_gc_jrt_runtime_acceptance.md §5，探针 `mod_same/case.jn` `h04b_*`；merge-base 基线栈 / `heap` 两族同样复现） | backend/js/gen.ts `pat()` `PatternVariant` 分支（模块限定具体类型路径的下转型模式）+ runtime/jrt.ts 下转型匹配 | 🟡 Minor | 开放 | 待排期（Minor 清债池） |
 | [**D320**](#d320) | 用户泛型 `struct` 零参关联函数（`Boxy.new()`）：配对 `.jn` 抛 `TyCoverageError`（同 `D290`），`jenny_test`/单文件过检但 `jrt` 报 `缺检查器实例化注解` | AI 编码先导盲测 `B2`（`T-20261128-ai-coding-skill-v1`） | decl_check 关联调用实例化注解 + backend/js/gen.ts | 🟡 Minor | 已验收 | `T-20261129-std-prep-assoc-fn`（`5044797a`，与 `D290` 同单，根本解决） |
 | [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
 | [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
 | [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本；含操作数静态校验缺口 `G-47`） |
-| [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 开放 | 待排期（`D271` 的反方向） |
+| [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 开放 | 已排单：`T-20261129-d324-check-scope`（用户定范围 B：`.jni` 入口查配对 `.jn` + `run` 查全部装载文件） |
 
 ## 条目详情
 
@@ -1580,6 +1580,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，基线既有能力缺口 + 语句位内部崩溃；2026-11-28 `agy-code` 于 `T-20261128-d298-typeset-sig-spec` §4 核查时发现并经 `ledger_seq.ts alloc` 领号登记；本单不改编译器，留待后续单修）
   - → 条件排单（2026-11-29 `claude-acceptance` 起草 [`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)：第 0 步核对与 `D290` / `D320` 是否同根，同根并入该单修复，不同根维持待排期；起草复测 `9aed548e` 语句位 `TyCoverageError` 仍在）
+  - → 维持开放、待排期（2026-11-29 `claude-code` 补记：`T-20261129-std-prep-assoc-fn` 第 0 步经核对线确认与 `D290` / `D320` 不同根——`call_sig.ts` `typeSetAssocFuncSig` 只查 `BUILTIN_FUNCS`，与配对文件定型无关，单文件也能复现；该单未并入，见其[返工复核报告](../tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md)）
 
 ### D319
 
@@ -1674,6 +1675,7 @@
 - **修法 / 关闭条件**：以 `.jni` 为入口时，在 `check` / `run` 共用的唯一入口对配对 `.jn` 做与 `check x.jn` 同口径的检查，两个入口对同一程序结论一致；补 CLI 入口反例（`.jn` 侧所有权错误、未声明名字）。另请复核依赖 `checkFile(<x>.jni)` 做“零诊断前置校验”的既有测试夹具（如 `exec_tests.ts` `D323` 跨模块段只检了 `main.jni`），它们实际没覆盖 `.jn` 实现体
 - **状态轨迹**：
   - 开放（🔴 Major，基线既有，与 `D321`～`D323` 根因独立，`T-20261129-std-prep-jrt-fixes` 不修，待排期）
+  - → 已排单（2026-11-29 `claude-code` 起草 [`T-20261129-d324-check-scope`](../handoff/T-20261129-d324-check-scope.md)，批次 `B-20261129-d324-check-scope`；起草复测 `develop` @ `89b14a10` 现象仍在，并补充发现同类漏洞：**被导入模块的函数体在 `.jn` / `.jni` 两种入口下都不检查**，`run` 却会装载执行（包内 `main.jn` 导入的 `sub.jn` 里 `own` 两次，`check main.jn` / `check main.jni` 均零诊断，`run main.jni` 报 `READ_MOVED @sub.jn`）。用户同日定修复范围 B：`check x.jni` 检查配对 `x.jn`；`run` 执行前检查全部装载文件（入口、配对、导入闭包各模块及其配对）；`check` 不递归检查导入模块）
 
 ## 临时措施
 
