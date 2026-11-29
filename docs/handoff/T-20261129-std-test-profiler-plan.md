@@ -39,3 +39,16 @@
 
 1. 补全任务日志 [`docs/log/tasks/T-20261129-std-test-profiler-plan.md`](../log/tasks/T-20261129-std-test-profiler-plan.md)，在本文档末尾写“完成情况汇总”，提交并快进合入本地 `develop`。
 2. 请用户审阅专项测试与性能分析方案，确认后即可并行推进切片落地。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-11-29
+- **结果：** 已完成《标准库针对性轻量级测试与 `jrt` 性能分析器专项方案》（[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)）起草，并在编排器扩展计划与第一阶段标准库计划中补齐双向链接。完整落实 `P1`（`jrt.ts` + `gen.ts` 轻量帧/循环钩子且默认零改动）与 `P2`（性能指标不设门禁阻断拦截、全轮次记录为纵向轨迹数据 `perf_trajectories.jsonl`）。
+- **提交：** `8644aa8d`（交接单）、`e651a531`（专项方案与交叉索引）及本汇总提交。
+- **验证：** 全文相对路径链接实扫 0 断链、0 本机 `file:` 链接；`node tools/preflight.ts --task T-20261129-std-test-profiler-plan --base develop --skip-impact --skip-census` 退出码 `0`。
+- **没做 / 遗留：** 方案审阅确认后分两步落地实现切片（切片 A：`JrtProfiler`；切片 B：`tools/std_test.ts`）。
+- **下一步：** 请用户审阅本方案，确认后即可并行派发切片 A（`JrtProfiler`）与编排器首切片 `Orch-Std-1`。
+- **任务日志：** [`docs/log/tasks/T-20261129-std-test-profiler-plan.md`](../log/tasks/T-20261129-std-test-profiler-plan.md)
