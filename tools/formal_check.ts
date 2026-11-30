@@ -3,7 +3,7 @@
 //
 // 设计依据：docs/design/tools/formal_pipeline_integration_design.md §4.2（X1–X6、TLC 双后端）、§7 Q1–Q7；
 //           任务日志 docs/log/tasks/T-20261127-formal-a2-pipeline-gates.md §0.7（判定细节）、§0.9（失败关闭清单 FC1–FC10）。
-// 纯 Node 叶子模块：只导入 node:*（preflight / orchestrator 通过子进程调用本命令行，只 import type 报告类型）。
+// 纯 Node 叶子模块：只导入 node:* 与 tools/lib/ 零依赖叶子模块（preflight / orchestrator 通过子进程调用本命令行，只 import type 报告类型）。
 //
 // 用法：
 //   node tools/formal_check.ts [check] [--mode all|lean|tla|static] [--json <out>] [--root <dir>] [--tlc-timeout <sec>]
@@ -38,6 +38,7 @@ import { spawn } from "node:child_process";
 import { accessSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
+import { LEAN_VECTOR_EXPORTS, type LeanVectorExport } from "./lib/formal_vectors.ts";
 
 // ---------------------------------------------------------------------------
 // 契约类型与常量
@@ -57,10 +58,7 @@ export const MODE_CHECKS: Readonly<Record<FormalMode, readonly FormalCheckId[]>>
 
 export const ALLOWED_AXIOMS: readonly string[] = ["propext", "Classical.choice", "Quot.sound"];
 
-/** Lean 侧派生向量：formal/vectors/<vector> ← 在 formal/ 下执行 lake <lakeArgs> 的 stdout */
-export const LEAN_VECTOR_EXPORTS: readonly { vector: string; lakeArgs: readonly string[] }[] = [
-  { vector: "f1_predicates.json", lakeArgs: ["exe", "jenny_proto", "--dump-f1-vectors"] },
-];
+export { LEAN_VECTOR_EXPORTS, type LeanVectorExport };
 
 export const CHECK_NAMES: Readonly<Record<FormalCheckId, string>> = {
   X1: "Lean 静态洁净度（sorry / axiom 声明 / native_decide）",

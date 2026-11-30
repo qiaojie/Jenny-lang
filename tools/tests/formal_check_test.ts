@@ -153,8 +153,11 @@ async function main(): Promise<void> {
       JSON.stringify(MODE_CHECKS));
     expect("公理白名单只有 propext / Classical.choice / Quot.sound",
       [...ALLOWED_AXIOMS].sort().join() === "Classical.choice,Quot.sound,propext", ALLOWED_AXIOMS.join());
-    expect("Lean 向量导出表登记 f1_predicates.json ← lake exe jenny_proto --dump-f1-vectors",
-      LEAN_VECTOR_EXPORTS.length === 1 && LEAN_VECTOR_EXPORTS[0]!.vector === "f1_predicates.json" && LEAN_VECTOR_EXPORTS[0]!.lakeArgs.join(" ") === "exe jenny_proto --dump-f1-vectors");
+    expect("Lean 向量导出表登记 f1_predicates.json 与 gc_cycle_audit_cases.json",
+      LEAN_VECTOR_EXPORTS.length === 2 &&
+      LEAN_VECTOR_EXPORTS[0]!.vector === "f1_predicates.json" && LEAN_VECTOR_EXPORTS[0]!.lakeArgs.join(" ") === "exe jenny_proto --dump-f1-vectors" &&
+      LEAN_VECTOR_EXPORTS[1]!.vector === "gc_cycle_audit_cases.json" && LEAN_VECTOR_EXPORTS[1]!.lakeArgs.join(" ") === "exe jenny_proto --dump-gc-cycle-cases",
+      JSON.stringify(LEAN_VECTOR_EXPORTS));
 
     // ------------------------------------------------------------------------
     console.log("\n[T-F1] X1 剥注释静态扫描");
@@ -545,8 +548,9 @@ async function main(): Promise<void> {
       "#!/bin/sh\nkey=$(echo \"$*\" | tr ' /' '__')\necho \"$PWD $*\" >> \"$FAKE_LAKE/calls.log\"\ncat \"$FAKE_LAKE/$key.out\" 2>/dev/null\nif [ -f \"$FAKE_LAKE/$key.code\" ]; then exit $(cat \"$FAKE_LAKE/$key.code\"); fi\nexit 0\n");
     chmodSync(join(fakeBin, "lake"), 0o755);
     const VEC = '{"v":1}\n';
+    const GC_VEC = '{"gc":1}\n';
     const ENV_OK = "JENNY_X4 MOD JennyCore.A\nJENNY_X4 THM A.t1\nJENNY_X4 THM A.t2\nJENNY_X4 DEP A.t1\tpropext\nJENNY_X4 END total=3 thms=2\n";
-    const setFake = (o: { build?: string; buildCode?: number; probes?: string; audit?: string; env?: string; vec?: string; vecCode?: number }) => {
+    const setFake = (o: { build?: string; buildCode?: number; probes?: string; audit?: string; env?: string; vec?: string; vecCode?: number; gcVec?: string; gcVecCode?: number }) => {
       rmSync(fakeDir, { recursive: true, force: true });
       mkdirSync(fakeDir, { recursive: true });
       writeFileSync(join(fakeDir, "build.out"), o.build ?? "Build completed successfully (3 jobs).\n");
@@ -556,13 +560,16 @@ async function main(): Promise<void> {
       writeFileSync(join(fakeDir, "env_lean_tools_env_audit.lean.out"), o.env ?? ENV_OK);
       writeFileSync(join(fakeDir, "exe_jenny_proto_--dump-f1-vectors.out"), o.vec ?? VEC);
       writeFileSync(join(fakeDir, "exe_jenny_proto_--dump-f1-vectors.code"), String(o.vecCode ?? 0));
+      writeFileSync(join(fakeDir, "exe_jenny_proto_--dump-gc-cycle-cases.out"), o.gcVec ?? GC_VEC);
+      writeFileSync(join(fakeDir, "exe_jenny_proto_--dump-gc-cycle-cases.code"), String(o.gcVecCode ?? 0));
     };
-    const leanRoot = (name: string, o: { audit?: string; vec?: string; extraVec?: boolean } = {}) => {
+    const leanRoot = (name: string, o: { audit?: string; vec?: string; gcVec?: string; extraVec?: boolean } = {}) => {
       const root = join(tmp, name);
       put(root, "formal/JennyCore/A.lean", "namespace A\ntheorem t1 : True := trivial\n@[simp] theorem t2 : True := trivial\nprivate theorem p : True := trivial\nend A\n");
       put(root, "formal/tools/audit_axioms.lean", o.audit ?? "import JennyCore\n#print axioms A.t1\n#print axioms A.t2\n");
       put(root, "formal/tools/env_audit.lean", "import Lean\nimport JennyCore\n");
       put(root, "formal/vectors/f1_predicates.json", o.vec ?? VEC);
+      put(root, "formal/vectors/gc_cycle_audit_cases.json", o.gcVec ?? GC_VEC);
       if (o.extraVec) put(root, "formal/vectors/stray.json", "[]\n");
       return root;
     };
@@ -577,8 +584,8 @@ async function main(): Promise<void> {
     expect("假 lake：X1–X5 全过，退出码 0，backends.lake 为假 lake 路径",
       lr.st === "X1:pass,X2:pass,X3:pass,X4:pass,X5:pass" && lr.r.exitCode === 0 && lr.r.backends.lake === join(fakeBin, "lake"), lr.txt);
     const calls = readFileSync(join(fakeDir, "calls.log"), "utf8");
-    expect("假 lake：X2–X5 都在 <root>/formal 下调用（build / exe jenny_proto / env lean tools/audit_axioms.lean / env lean tools/env_audit.lean / --dump-f1-vectors）",
-      calls.includes(join(tmp, "lean_ok", "formal") + " build") && calls.includes("exe jenny_proto --dump-f1-vectors") && calls.includes("env lean tools/audit_axioms.lean") && calls.includes("env lean tools/env_audit.lean"), calls);
+    expect("假 lake：X2–X5 都在 <root>/formal 下调用（含 --dump-f1-vectors 与 --dump-gc-cycle-cases）",
+      calls.includes(join(tmp, "lean_ok", "formal") + " build") && calls.includes("exe jenny_proto --dump-f1-vectors") && calls.includes("exe jenny_proto --dump-gc-cycle-cases") && calls.includes("env lean tools/audit_axioms.lean") && calls.includes("env lean tools/env_audit.lean"), calls);
     setFake({ build: "warning: unused variable\nBuild completed successfully.\n" });
     lr = await runLean(leanRoot("lean_warn"));
     expect("X2：lake build 输出含 warning: → FAIL；X3–X5 记 fail（前置 X2 未通过，未执行）",
@@ -632,15 +639,19 @@ async function main(): Promise<void> {
     setFake({ vecCode: 1 });
     lr = await runLean(leanRoot("lean_vec_code"));
     expect("X5：导出命令退出码非 0 → FAIL", lr.r.checks[4]!.status === "fail", lr.txt);
+    setFake({ gcVec: '{"gc":2}\n' });
+    lr = await runLean(leanRoot("lean_gc_vec"));
+    expect("X5：gc_cycle_audit_cases.json 导出与入库字节不一致 → FAIL，点名该文件并提示 sync",
+      lr.st === "X1:pass,X2:pass,X3:pass,X4:pass,X5:fail" && lr.txt.includes("gc_cycle_audit_cases.json") && lr.txt.includes("node tools/formal_check.ts sync"), lr.txt);
     setFake({});
     lr = await runLean(leanRoot("lean_stray", { extraVec: true }));
     expect("X5：formal/vectors 下来源不明的向量 → FAIL 并点名", lr.r.checks[4]!.status === "fail" && lr.txt.includes("stray.json"), lr.txt);
     // sync：用假 lake 重写向量
-    setFake({ vec: '{"v":3}\n' });
+    setFake({ vec: '{"v":3}\n', gcVec: '{"gc":3}\n' });
     const syncRoot = leanRoot("sync_root");
     const sc = await runFormalSync({ root: syncRoot, probe: fakeProbeLake, log: () => {} });
-    expect("sync：导出命令退出码 0 时重写 formal/vectors/f1_predicates.json，返回 0",
-      sc === 0 && readFileSync(join(syncRoot, "formal/vectors/f1_predicates.json"), "utf8") === '{"v":3}\n');
+    expect("sync：导出命令退出码 0 时同时重写 f1_predicates.json 与 gc_cycle_audit_cases.json，返回 0",
+      sc === 0 && readFileSync(join(syncRoot, "formal/vectors/f1_predicates.json"), "utf8") === '{"v":3}\n' && readFileSync(join(syncRoot, "formal/vectors/gc_cycle_audit_cases.json"), "utf8") === '{"gc":3}\n');
     setFake({ vec: "garbage", vecCode: 1 });
     const sc2 = await runFormalSync({ root: syncRoot, probe: fakeProbeLake, log: () => {} });
     expect("sync：导出命令失败时不写文件，返回 1", sc2 === 1 && readFileSync(join(syncRoot, "formal/vectors/f1_predicates.json"), "utf8") === '{"v":3}\n');

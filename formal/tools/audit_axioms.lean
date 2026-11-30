@@ -34,6 +34,39 @@ import JennyCore
 #print axioms JennyCore.Examples.exNeg6b_rejected
 #print axioms JennyCore.Examples.exNeg6c_rejected
 
+-- GcCycleAudit.lean (31 theorems)
+#print axioms JennyCore.GcCycleAudit.instLawfulBEqBoxOwner
+#print axioms JennyCore.GcCycleAudit.instLawfulBEqHandleState
+#print axioms JennyCore.GcCycleAudit.instLawfulBEqHandleOwner
+#print axioms JennyCore.GcCycleAudit.instLawfulBEqUltimateHost
+#print axioms JennyCore.GcCycleAudit.computeMarkSet_sound
+#print axioms JennyCore.GcCycleAudit.computeMarkSet_complete
+#print axioms JennyCore.GcCycleAudit.computeMarkSet_sub_reachable
+#print axioms JennyCore.GcCycleAudit.step_preserves_heapInv
+#print axioms JennyCore.GcCycleAudit.heapInv_empty
+#print axioms JennyCore.GcCycleAudit.reachableState_heapInv
+#print axioms JennyCore.GcCycleAudit.rc_step_preserves_cross_domain_indegree
+#print axioms JennyCore.GcCycleAudit.audit_equation_characterizes_unreachable_cycles
+#print axioms JennyCore.GcCycleAudit.audit_imbalance_of_missed_reachable
+#print axioms JennyCore.GcCycleAudit.missed_root_implies_strict_imbalance
+#print axioms JennyCore.GcCycleAudit.missed_deferred_handle_implies_strict_imbalance
+#print axioms JennyCore.GcCycleAudit.missed_box_penetration_implies_strict_imbalance
+#print axioms JennyCore.GcCycleAudit.fallback_sweep_surviving_rc_pos
+#print axioms JennyCore.GcCycleAudit.unroot_after_drop_sound
+#print axioms JennyCore.GcCycleAudit.scopeBulkWitness_reachable
+#print axioms JennyCore.GcCycleAudit.unroot_after_drop_necessary_bulk
+#print axioms JennyCore.GcCycleAudit.scopeSingleCompWitness_reachable
+#print axioms JennyCore.GcCycleAudit.unroot_after_drop_necessary_single
+#print axioms JennyCore.GcCycleAudit.unroot_after_drop_necessary_and_sound
+#print axioms JennyCore.GcCycleAudit.deferredHandleWitness_reachable
+#print axioms JennyCore.GcCycleAudit.counterexample_omit_deferred_handle_imbalance
+#print axioms JennyCore.GcCycleAudit.boxPenetrationWitness_reachable
+#print axioms JennyCore.GcCycleAudit.counterexample_omit_box_penetration_imbalance
+#print axioms JennyCore.GcCycleAudit.counterexample_omit_root_imbalance
+#print axioms JennyCore.GcCycleAudit.unreachableTwoCycle_reachable
+#print axioms JennyCore.GcCycleAudit.counterexample_overmark_breaks_audit_iff
+#print axioms JennyCore.GcCycleAudit.gcCycleProbes_ok
+
 -- HandleBorrow.lean (66 theorems)
 #print axioms JennyCore.HandleBorrow.not_eq_true
 #print axioms JennyCore.HandleBorrow.not_eq_false

@@ -23,8 +23,8 @@
 //   6 impact_scan 预测比对（预测外变化 → 退出码 2）        7 台账状态列只追加（全部台账按编号跨文件核对，允许整行归档）
 //   8 patch_census 双目录实跑（第 1 个参数是当前树，第 2 个是基准树；与 impact_scan 相反）
 //   9 形式化证明与向量同步门禁：改动未触及 FORMAL_LEAN_PATHS / FORMAL_TLA_PATHS / FORMAL_VECTOR_PATHS 时 SKIP（不起子进程）；
-//     否则按命中路径起子进程 node tools/formal_check.ts check --mode lean|tla|all（Lean 源与 f1_ 等向量 → lean，
-//     formal/tla/ 与 gc_*.json → tla，两边都有 → all），需要 lake / TLC；formal/README.md、formal/docs/、docs/ledger/formal.md、
+//     否则按命中路径起子进程 node tools/formal_check.ts check --mode lean|tla|all（Lean 源与 LEAN_VECTOR_EXPORTS 登记向量 → lean，
+//     formal/tla/ 与其余向量 → tla，两边都有 → all），需要 lake / TLC；formal/README.md、formal/docs/、docs/ledger/formal.md、
 //     compiler/tools/formal_diff.gaps.json 不触发（设计：docs/design/tools/formal_pipeline_integration_design.md §4.3）
 //
 // 开始前要求：已追踪文件无未提交改动（测的是提交态）；jenny.code-workspace、.orchestrator/ 的改动不计入。
@@ -50,6 +50,7 @@ import { join, resolve } from "node:path";
 import { checkPlanConsistency } from "./tickets.ts";
 import { git, repoRootOf, showAt, type GitResult } from "./lib/git_exec.ts";
 import { FENCE_RE, checkLedgerAppendOnly, checkLedgerSetAppendOnly, checkLedgerStructure, normStatus, parseLedgerRows, splitRow, type LedgerRow, type LedgerSetCheck } from "./lib/ledger_rules.ts";
+import { LEAN_VECTOR_EXPORTS } from "./lib/formal_vectors.ts";
 import { acceptanceStagedViolations, readAcceptContext, renderAcceptWriteRules } from "./orchestrator/accept_rules.ts";
 import type { FormalCheckReport } from "./formal_check.ts";
 
@@ -428,8 +429,9 @@ export function checkTempMarkers(added: readonly AddedLine[], registered: Readon
 export const FORMAL_LEAN_PATHS: readonly string[] = ["formal/JennyCore/", "formal/Main.lean", "formal/JennyCore.lean", "formal/lakefile.", "formal/lean-toolchain", "formal/lake-manifest.json", "formal/tools/"];
 /** TLA+ 轨（其下 .md 不触发） */
 export const FORMAL_TLA_PATHS: readonly string[] = ["formal/tla/"];
-/** 派生向量：gc_ 开头归 TLA 轨，其余归 Lean 轨 */
+/** 派生向量：按 LEAN_VECTOR_EXPORTS 登记归 Lean 轨，其余归 TLA 轨 */
 export const FORMAL_VECTOR_PATHS: readonly string[] = ["formal/vectors/"];
+const LEAN_VECTOR_SET: ReadonlySet<string> = new Set(LEAN_VECTOR_EXPORTS.map((x) => x.vector));
 export const FORMAL_CHECK_REL = "tools/formal_check.ts";
 
 /**
@@ -454,12 +456,15 @@ export function classifyFormalPaths(files: readonly string[]): { leanSrc: string
   for (const f of files) {
     if (FORMAL_LEAN_PATHS.some((p) => f.startsWith(p)) || (f.startsWith("formal/") && f.endsWith(".lean") && !f.startsWith("formal/docs/"))) leanSrc.push(f);
     if (FORMAL_TLA_PATHS.some((p) => f.startsWith(p)) && !f.endsWith(".md")) tlaSrc.push(f);
-    if (FORMAL_VECTOR_PATHS.some((p) => f.startsWith(p))) (f.slice(f.lastIndexOf("/") + 1).startsWith("gc_") ? tlaVec : leanVec).push(f);
+    if (FORMAL_VECTOR_PATHS.some((p) => f.startsWith(p))) {
+      const rel = f.slice("formal/vectors/".length);
+      (LEAN_VECTOR_SET.has(rel) ? leanVec : tlaVec).push(f);
+    }
   }
   return { leanSrc, tlaSrc, leanVec, tlaVec };
 }
 
-/** 第 9 项的 formal_check 模式：Lean 源或 Lean 向量 → lean；TLA 源或 gc_ 向量 → tla；都有 → all；都没有 → skip */
+/** 第 9 项的 formal_check 模式：Lean 源或 Lean 向量 → lean；TLA 源或 TLA 向量 → tla；都有 → all；都没有 → skip */
 export function formalModeFor(files: readonly string[]): FormalTrigger {
   const c = classifyFormalPaths(files);
   const lean = c.leanSrc.length > 0 || c.leanVec.length > 0;
