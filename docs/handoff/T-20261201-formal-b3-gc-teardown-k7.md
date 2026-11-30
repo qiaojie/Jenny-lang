@@ -166,3 +166,21 @@
 - 【claimedFullCleanup 口径】§0.3.4 第 18 条里 HasResidualAtS5 只在 rc_only_debug 分支赋值，于是 rc_only_release 泄漏 g1～g4（A10 受控例外）时仍会导出 claimedFullCleanup=true，和该字段“宣称全量回收”的字面意思冲突。要求在日志里给这个字段一个能对应到 jrt 公开观测量的明确定义：要么在 Release 有残余时置 FALSE，要么把它限定为“未因故障中止”并改名。不得引入规范没有的新诊断。
 - 【GC_CYCLE_LEAK_DETECTED 条数】next/03 §13.4 没有规定按域报一次还是按 SCC 各报一次。K7-V15 的残余集含两个 SCC，向量对这条诊断只能断言“出现过（至少 1 次）”且位于拆边之前，导出脚本与 Schema 说明里不得把条数写死；模型内部“每类至多 1 次”的抽象须在 README 写明。
 - 【建模边界补记】在 §0.3.2 补写：不建模 --strict-gc-cycles 升格；不建模第 2.2、5 步钩子访问 @tls 得 DOMAIN_SEALED_ACCESS（next/03 §12 第 5 步 C-23 已接受边界）。另在“需留意事项”登记第二处措辞差异：runtime/04 §3.2 第 2 阶段写成逐对象交错，next/03 §6.4 加 K7 §5.1 是两遍；模型按主规范两遍处理，S2.7 回放须支持这个顺序。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方：** `agy-code`（2026-12-01）
+- **实现提交：** `33bb0c18`（`feat(formal)`）；任务日志与汇总提交见后继 `docs(tasks)` 提交
+- **主要交付：**
+  1. 新建 [`formal/tla/GcTeardownK7.tla`](../../formal/tla/GcTeardownK7.tla)（1,036 行）与 [`GcTeardownK7.cfg`](../../formal/tla/GcTeardownK7.cfg)（17 行）：覆盖域结束第 2～7 步三层续点、首次故障续做与二次故障升格 `FAULT_DURING_TEARDOWN`、2.1 句柄表（`Live`/`Deferred`/合法临时 guard/级联主柄析构/防御保留）、2.2/5 清扫两遍拆边与逐对象提交、`rc_only` Debug/Release 分流及第 7 步表头与 arena 元数据条件保留；含 11 条非空转安全不变量、`TypeOK` 与活性 `Prop_EventuallyTerminates`；
+  2. 新建 [`formal/tla/GcTeardownK7Trace.tla`](../../formal/tla/GcTeardownK7Trace.tla)（157 行）、[`GcTeardownK7Trace.cfg`](../../formal/tla/GcTeardownK7Trace.cfg)（7 行）与独立纯 Node 导出脚本 [`formal/tla/export_teardown_vectors.ts`](../../formal/tla/export_teardown_vectors.ts)（737 行，严格 `tsc` 0 错误）；
+  3. 追加登记 [`formal/tla/mutations.json`](../../formal/tla/mutations.json)（7 刀撤回变异 `K7-M1`～`K7-M7`、`auxiliary` 与 `vectorExports`），经 `node tools/formal_check.ts sync --mode tla` 导出 16 条互异公开向量 [`formal/vectors/gc_teardown_k7_vectors.json`](../../formal/vectors/gc_teardown_k7_vectors.json)（682,282 字节，100% 覆盖 `M5` 8 条 `A13-R2/R3/R5/R6/R7/R9/R10/R11` + 无故障基线 + `rc_only` Debug/Release + 防御保留含/不含 arena + 拆边中途故障续做 + 合法临时 guard）；`gc_rc_guard_traces.json`（64,921 字节）逐字节零变化；
+  4. 补充 [`formal/tla/README.md`](../../formal/tla/README.md)（含供 `S2.7` 逐条核对的 `K7-D1`～`K7-D11` 防线清单）、[`formal/README.md`](../../formal/README.md) 与任务日志 [`docs/log/tasks/T-20261201-formal-b3-gc-teardown-k7.md`](../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md)（含第 0 步核对 12 条补充逐项落实记录与 `A13-R ↔ 不变量 ↔ 变异 ↔ 向量` 对照表）。
+- **提交态实测（`33bb0c18` 导出副本）：**
+  - TLC 基准穷举（含活性）：41,606 states generated / 24,722 distinct states / 深度 57 / 耗时 8.28s（不带活性 4.62s；导出副本 `X6` 8.5s），0 违例、0 死锁；
+  - `node tools/formal_check.ts check --mode tla`：`[PASS] X6`（`GcRcGuard` + `GcTeardownK7` 基准 0 违例，`M1`–`M5` 与 `K7-M1`～`K7-M7` 12/12 刀全杀，两份向量逐字节一致）；另 5 刀一次性本地变异实测证明其余 5 条不变量均非空转精准变红；
+  - 真实 `tools/githooks/pre-commit` 测试：单暂存新向量被拒（退出码 1），与模型源同批暂存通过；
+  - 四个 `*-check` 零漂移，`regress.ts` **43/43 通过**（347.3s，E42 120/120 + 198/198），`--catalog` 309/309 一致。
+- **台账：** 无需更新台账。
+- **交接与告知：** 详任务日志 `## 需留意事项（告知）`（`DEAD` 时机与 `gcCommitted` 公开口径、清扫两遍 vs 交错顺序、`GC_CYCLE_LEAK_DETECTED` 诊断条数抽象、多模型变异 ID 全局唯一规范）；`gc_teardown_k7_vectors.json` 的 `jrt` 回放留交 `S2.7` 承接。
