@@ -21,7 +21,7 @@
 - `npm --prefix tools run typecheck`：退出码 0。
 - `node tools/tests/preflight_hooks_tickets_test.ts`：全量 157 通过、2 失败。失败的 2 条都在第 6 组（impact_scan 预测外退出码 2）。在不含本次改动的 HEAD 临时 worktree 上单跑 `JENNY_PHT_ONLY=6`，同样 3 通过 / 2 失败，是基线既有问题，与本单无关。`JENNY_PHT_ONLY=u,9`（tickets 组）：29 通过、0 失败。
 - 全仓 170 张交接单修改前后对比：
-  - 状态变化 1 张：`T-20261129-d324-check-scope: 待指派 → 实施中`。`T-20261104-r8-dict-fix` 末尾的“## 验收退回（第七次）”被识别后，原来按合入提交推断的“已关闭”变成了“退回返工”。核实后，R15 已另派各段交接单完成并验收，因此在该单文末补了关闭记录；补完后最终状态为已关闭。
+  - 状态变化：由本次改动引起的只有 `T-20261104-r8-dict-fix` 一张。它末尾的“## 验收退回（第七次）”被识别后，原来按合入提交推断的“已关闭”变成了“退回返工”。核实后，R15 已另派各段交接单完成并验收，因此在该单文末补了关闭记录，最终仍为已关闭。另外，提交前复跑时 `T-20261129-d324-check-scope` 从待指派变为实施中，依据是编排器排他锁 `.orchestrator/locks/T-20261129-d324-check-scope.lock` 与分支 `orch/T-20261129-d324-check-scope`，即这期间该批次已经开跑，与本次改动无关。
   - 执行方变化 52 张：原来误取验收方 `claude-acceptance`，现在多数改为 `agy-code` / `agy-design`；交接单里写的是“实施方待用户指派”的，照原文显示。
   - `--active-only` 仍是待指派 4、`plan.md` 告警 0。
 
