@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-formal-b3-gc-teardown-k7.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-formal-b3-gc-teardown-k7
-- 工作分支：orch/T-20261201-formal-b3-gc-teardown-k7；最新提交：7247bc04
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h23m（Agent 1h2m + 测试 20m47s）；消耗：agy 611.6k · claude 6.51M ($5.24)
+- 工作分支：orch/T-20261201-formal-b3-gc-teardown-k7；最新提交：f957d2de
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h52m（Agent 1h31m + 测试 20m47s）；消耗：agy 1.03M · claude 6.51M ($5.24)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-01 02:40:02 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 cb4cce92 |
 | 2026-12-01 02:50:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-formal-b3-gc-teardown-k7 |
 | 2026-12-01 03:10:19 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-12-01 03:39:48 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 fb23cc11 |
 
 ## 主控实测
 
@@ -35,6 +36,8 @@
 - runtime/04 §3.2 第 2 阶段写成逐对象交错清扫，而 next/03 §6.4 与 K7 §5.1 是先拆边再 teardown 的两遍顺序；模型与导出向量按现行主规范两遍处理，S2.7 回放驱动须支持该顺序。
 - next/03 §13.4 未限定 GC_CYCLE_LEAK_DETECTED 按域还是按 SCC 报出，模型内部抽象为每类至多 1 次；S2.7 回放 K7-V15 时须断言至少出现 1 次且早于拆边，不写死为 1 次。
 - formal/tla/mutations.json 要求全文件变异 ID 全局唯一（B1 已占 M1–M5），本模型采用 K7-M1～K7-M7 命名，后续新增 TLA+ 模型应沿用模型前缀惯例。
+- next/03 §6.4 与 runtime/04 §3.2 的置 DEAD 时机与两遍/交错清扫两处措辞差异已通过 gcCommitted/gcAlive 逐对象提交口径与 sentinelStepSemantics 显式解耦，S2.7 回放驱动需支持两遍顺序与三类哨兵步原语。
+- 返工顺手收紧了合法 standard 拓扑下 h1 钩子临时 guard 生命期（要求 h1 提交前归还，符合 next/05 §5.3），使合法初态不再进入防御保留分支，基准可达状态数收敛至 21,450 态。
 
 ## 流程摩擦
 
