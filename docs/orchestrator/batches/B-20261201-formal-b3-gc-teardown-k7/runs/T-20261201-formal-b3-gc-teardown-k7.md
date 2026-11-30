@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-formal-b3-gc-teardown-k7.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-formal-b3-gc-teardown-k7
-- 工作分支：orch/T-20261201-formal-b3-gc-teardown-k7；最新提交：f957d2de
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h52m（Agent 1h31m + 测试 20m47s）；消耗：agy 1.03M · claude 6.51M ($5.24)
+- 工作分支：orch/T-20261201-formal-b3-gc-teardown-k7；最新提交：a4477bc5
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h3m（Agent 1h31m + 测试 31m16s）；消耗：agy 1.03M · claude 6.51M ($5.24)
 
 ## 状态迁移
 
@@ -20,12 +20,13 @@
 | 2026-12-01 02:50:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-formal-b3-gc-teardown-k7 |
 | 2026-12-01 03:10:19 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-12-01 03:39:48 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 fb23cc11 |
+| 2026-12-01 03:50:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-formal-b3-gc-teardown-k7 |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 5m7s · regress 5m30s · regress --catalog 0s；合计 10m37s
+- 预检分步耗时：preflight 5m2s · regress 5m28s · regress --catalog 0s；合计 10m29s
 - preflight：退出码 0；regress 43/43；catalog 一致
-- formal：验收复用 PREFLIGHT 同提交 25050c1e：--mode tla 通过（X6✅）
+- formal：preflight 第 9 项（a4477bc5）：--mode tla 通过（X6✅）
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m44s · regress --catalog 0s · 导出基准树 1s · impact_scan 1m24s；合计 10m9s
 - regress --full --with-cli：43/43（42 项复用 PREFLIGHT 在 25050c1e 上的实测；E16x 本次实跑通过）
 - impact_scan：可比 6777 个，预测外 0 处
