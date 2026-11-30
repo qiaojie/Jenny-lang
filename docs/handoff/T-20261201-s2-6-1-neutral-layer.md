@@ -142,3 +142,17 @@
   - 四刀撤回变异（`M7a` / `M7b` / `M7c` / `M7d`）在导出副本上**全部精准退出码 `1` 变红**；
   - `git grep` 旧路径为 **0 条**；`patch_census` 合计无净增（`R -3, W -2` 仅因 `type_subst.ts` 迁出 `type_utils.ts`）。
 - **详尽记录：** 见任务日志 [`docs/log/tasks/T-20261201-s2-6-1-neutral-layer.md`](../log/tasks/T-20261201-s2-6-1-neutral-layer.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方与日期：** `claude-acceptance`，2026-12-01；验收对象 `91f1925c`；报告 [`2026-11-30_s2_6_1_neutral_layer_acceptance.md`](../tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md)
+- **合格部分：** 中立层下沉是纯重构。三个 `git mv` 文件只改路径和 import；`core/gc_type.ts` 的 4 个符号、`sema/type_subst.ts` 的 7 个符号与原实现逐字一致，`replaceProjHead` 只多一个 `export`。旧路径与转发层已清零。`E37`/`E40`/`E42` 都指向新路径，各做一刀撤回变异均变红。M7a–M7d 四刀可复现。主控实测 `regress --full --with-cli` 43/43、`impact_scan` 0、新种子 `fuzz` 0 缺陷。修法性质判为根本。
+- **退回原因：** `E43` 对 `backend/js/**` 的判定只看规范化后的路径是否以 `src/verify/` 开头。`normalizeTarget` 没有把路径锚定回 compiler 根，所以三种写法漏报：越出根再折回的 `../../../../compiler/src/verify/…`、绝对路径、`file://` URL。见报告留出探针 H04–H06；H04 可通过 tsc 并正常加载。这违反本交接单 §2.2 第 1 条“按规范化后的仓库相对路径判定、目录穿越也要抓到”。
+- **返工清单：**
+  1. `lower_import_guard.ts` 的 `normalizeTarget` 先解析成绝对路径，再对 compiler 根取相对 POSIX 路径。相对路径、绝对路径、`file:` URL 三种写法统一处理。
+  2. 规范化后仍落在 compiler 根外的相对路径或绝对路径（`node:*` 与裸包名除外），在受管文件中一律报违规（失败关闭）。
+  3. 自检补 H04、H05、H06 三格违规正例。
+  4. 重跑 `--self-test`、`regress --only E43`、tools 与 compiler 类型检查、`preflight`，以及报告探针脚本 `e43_bypass_probes.sh`（H04–H06 须变红）；在任务日志补记。
