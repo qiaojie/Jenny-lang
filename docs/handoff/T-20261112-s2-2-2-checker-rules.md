@@ -94,3 +94,9 @@
 - **结论：** 第 1 轮未通过
 - **Agent 和时间：** claude-acceptance，2026-11-14
 - **依据：** [验收报告](../tests/2026-11-14_s2_2_2_batch2_acceptance.md)（基准 `cd1fee7a`）。1 项 Major：围栏 guard 逃逸 `E0227` 三类写法漏判（台账 `D108`）；5 项 Minor（`D109`）。`D107` 关闭，`PlaceCall`、`E0326`、`W0201` / `@safe`、位置锁与 `P20-R5`、`P20-R8`、`AllocHandle`、`E0335` 核对通过。返工走 [`T-20261114-s2-2-2-batch2-rework`](./T-20261114-s2-2-2-batch2-rework.md)。
+
+## 复核结论（关闭记录，2026-11-30，claude-code）
+
+- **结论：** ✅ 已关闭——第 2 批由后续单承接完成，本单不再续做。这是关闭记录，不是新的验收。
+- **依据：** 第 2 批先由 [`T-20261114-s2-2-2-batch2-rework`](./T-20261114-s2-2-2-batch2-rework.md) 承接，后转结构方案 [`T-20261114-s2-2-2-fence-provenance-design`](./T-20261114-s2-2-2-fence-provenance-design.md)（已关闭）及其分批实施；S2.2 已于 2026-11-17 带已知项准出。
+- **来由：** 用户 2026-11-30 要求清理 `tickets.ts` 里过期未关的单。

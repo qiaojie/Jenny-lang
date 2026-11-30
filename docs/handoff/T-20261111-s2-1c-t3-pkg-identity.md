@@ -37,3 +37,9 @@
 - **提交：** 无。
 - **没做 / 遗留：** 全部内容转入上述两份文档。
 - **下一步：** 用户对 `antigravity` 说“执行 `T-20261111-s2-1c-t3a-pkg-identity-design`”。
+
+## 复核结论（关闭记录，2026-11-30，claude-code）
+
+- **结论：** ✅ 已关闭——未开工即被替代，本单不再执行。这是关闭记录，不是新的验收。
+- **依据：** 本单 2026-11-11 拆为设计 [`T-20261111-s2-1c-t3a-pkg-identity-design`](./T-20261111-s2-1c-t3a-pkg-identity-design.md) 与实现 [`T-20261111-s2-1c-t3b-pkg-identity-impl`](./T-20261111-s2-1c-t3b-pkg-identity-impl.md)，实现的后续单 [`T-20261111-s2-1c-t3b-rework`](./T-20261111-s2-1c-t3b-rework.md) 已验收（`D60`）。
+- **来由：** 用户 2026-11-30 要求清理 `tickets.ts` 里过期未关的单。

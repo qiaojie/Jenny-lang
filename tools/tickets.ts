@@ -9,15 +9,16 @@
 //     --base <ref>   “是否已合入”的判定基准，默认 develop（没有就依次退到 origin/develop、HEAD）
 //
 // 数据来源（只读，不改任何文件；100% 向下兼容现有全部交接单，不要求回填）：
-//   · docs/handoff/T-*.md：标题、“- **来自 / 交给：**”、文末“## 完成情况汇总”与“## 验收结论 / 复核结论”
+//   · docs/handoff/T-*.md：标题、“- **来自 / 交给：**”（执行方取“交给”一侧：标“实施 / 执行”的段优先，三段以上不取末段验收方）、
+//     文末“## 完成情况汇总”与“## 验收结论 / 复核结论 / 验收退回”（可带“返工 / 最终 / 二次 / 第 N 轮”等前缀）
 //     （各取文件里最后出现的一节为准：返工后再验收的任务，后出现的结论覆盖先出现的）
 //   · 本地 git 分支：提交尾标 Task: <任务 ID> 且改了交接单以外文件的提交，所在的、尚未合入基准的分支
 //   · .orchestrator/locks/<任务 ID>.lock（若存在）：有锁视为实施中
 //
 // 状态（七类）：待指派 / 实施中 / 待验收 / 退回返工 / 已验收待合入 / 已验收/已关闭 / 暂停
-//   · 最后一节是汇总：含 ⏸ 或“暂停”→ 暂停；含 ✅ 或“已完成”→ 已验收/已关闭；含 🚧 或“进行中”→ 实施中；
+//   · 最后一节是汇总：含 ⏹ 或“已取代 / 被替代 / 作废”→ 已验收/已关闭；含 ⏸ 或“暂停”→ 暂停；含 ✅ 或“已完成”→ 已验收/已关闭；含 🚧 或“进行中”→ 实施中；
 //     其余：实施提交已合入基准且没有未合入的任务分支 → 已验收/已关闭（合入前经过验收，只是没往交接单追加结论）；否则 → 待验收
-//   · 最后一节是结论：含“不通过 / 未通过 / 退回 / 返工”→ 退回返工；含“通过 / 已验收”→ 仍有未合入的任务分支则已验收待合入，否则已验收/已关闭
+//   · 最后一节是结论（取“- **结论：**”行；没有时标题含“退回”用标题，否则取正文首个加粗短语，再否则取去掉引号内容的正文）：含“不通过 / 未通过 / 退回 / 返工”→ 退回返工；含“通过 / 已验收”→ 仍有未合入的任务分支则已验收待合入，否则已验收/已关闭
 //   · 没有任何汇总或结论：有未合入的任务分支或锁 → 实施中；已有合入基准的实施提交 → 已验收/已关闭（只有合入记录，验收情况以台账为准）；否则 → 待指派
 //
 // plan.md 一致性（docs/orchestrator/batches/*/plan.md，存在才检查；只看任务总表：ORCH:tasks 锚点区块或 §2 小节，表头有“当前状态 / 状态”列时只看该列）：表格行里的任务 ID 与状态词，
@@ -154,9 +155,13 @@ export interface Section {
   readonly body: string;
 }
 
+/** 汇总 / 结论小节标题：“完成情况汇总 / 验收结论 / 复核结论 / 验收退回”，可带一个修饰前缀（T-20261130-tickets-parse-fix） */
+const SECTION_HEAD_RE = /^##[ \t]+(?:返工|最终|二次|再次|第[^\s，、：:]{1,4}[轮批次])?[ \t]*(完成情况汇总|验收结论|复核结论|验收退回)[^\n]*$/gm;
+
 export function sectionsOf(text: string): Section[] {
   const out: Section[] = [];
-  const heads = [...text.matchAll(/^##[ \t]+(完成情况汇总|验收结论|复核结论)[^\n]*$/gm)];
+  // 关键词须在标题开头，或只隔一个修饰前缀（返工 / 最终 / 二次 / 再次 / 第 N 轮·批·次），免得“## 补充：验收结论的写法”这类说明节被误认
+  const heads = [...text.matchAll(SECTION_HEAD_RE)];
   for (const h of heads) {
     const after = text.slice(h.index + h[0].length);
     const nx = after.search(/^##[ \t]/m);
@@ -165,13 +170,19 @@ export function sectionsOf(text: string): Section[] {
   return out;
 }
 
-function executorOf(text: string): string {
+export function executorOf(text: string): string {
   const m = /^- \*\*来自 \/ 交给：\*\*[ \t]*(.*)$/m.exec(text);
   if (m === null) return "—";
-  const parts = m[1]!.split(/→|->/);
+  const parts = m[1]!.split(/→|->/).map((p) => p.replace(/\*/g, "").trim());
   if (parts.length < 2) return "—";
-  const last = parts[parts.length - 1]!.replace(/\*/g, "").trim();
-  const name = last.split(/[（(，,；;]/)[0]!.trim();
+  // “来自 → 交给”：第 1 段是派单 / 起草方；后面各段里，括注标“实施 / 执行”的优先，其次取第一个不标“验收 / 复核 / 评审”的段；
+  // 三段以上时末段按惯例是验收方（“起草 → 实施 → 验收”），不当执行方
+  const nameOf = (p: string): string => p.split(/[（(，,；;]/)[0]!.trim();
+  const rest = parts.slice(1);
+  const marked = rest.find((p) => /[（(][ \t]*(实施|执行)(方|线)?[ \t]*[）)，,、]/.test(p));
+  const cands = rest.filter((p, i) => !/[（(][^）)]*(验收|复核|评审)/.test(p) && !(rest.length >= 2 && i === rest.length - 1));
+  const pick = marked ?? cands[0] ?? rest[0]!;
+  const name = nameOf(pick);
   return name === "" ? "—" : name;
 }
 
@@ -190,6 +201,17 @@ function branchTokens(text: string, localBranches: ReadonlySet<string>): string[
   return [...m[1]!.matchAll(/\x60([^\x60]+)\x60/g)].map((x) => x[1]!).filter((b) => localBranches.has(b));
 }
 
+/**
+ * 结论节没有“- **结论：**”行时的判读文本：标题带“退回”直接用标题；否则取正文第一个加粗短语；
+ * 都没有就用去掉中文引号内容后的正文前 200 字（引号里多半是在复述别的小节，如“上一节‘验收退回’”）
+ */
+function verdictFallback(sec: Section): string {
+  if (/退回/.test(sec.heading)) return sec.heading;
+  const bold = /\*\*([^*\n]+)\*\*/.exec(sec.body)?.[1];
+  if (bold !== undefined) return bold;
+  return sec.body.replace(/“[^”]*”/g, "").slice(0, 200);
+}
+
 export function stateOf(sec: Section | undefined, hasOpenBranch: boolean, hasMerged: boolean, locked: boolean): { state: TicketState; why: string } {
   if (sec === undefined) {
     if (hasOpenBranch || locked) return { state: "实施中", why: locked ? "有排他锁" : "有未合入的任务分支，交接单还没有汇总" };
@@ -198,13 +220,14 @@ export function stateOf(sec: Section | undefined, hasOpenBranch: boolean, hasMer
   }
   if (sec.kind === "汇总") {
     const line = /^- \*\*状态[^\n]*$/m.exec(sec.body)?.[0] ?? sec.body.slice(0, 200);
+    if (/⏹|已取代|被取代|被替代|已作废|作废|不再执行/.test(line)) return { state: "已验收/已关闭", why: "最后一节是汇总，状态为已取代 / 作废" };
     if (/⏸|暂停/.test(line)) return { state: "暂停", why: "最后一节是汇总，状态为暂停" };
     if (/✅|已完成/.test(line)) return { state: "已验收/已关闭", why: "最后一节是汇总，状态为已完成" };
     if (/🚧|进行中/.test(line)) return { state: "实施中", why: "最后一节是汇总，状态为进行中" };
     if (hasMerged && !hasOpenBranch) return { state: "已验收/已关闭", why: "最后一节是汇总，实施提交已合入基准（合入前经验收），交接单未追加结论，验收情况以台账 / 验收报告为准" };
     return { state: "待验收", why: "最后一节是汇总（自检通过，待独立验收）" };
   }
-  const line = /^- \*\*结论[^\n]*$/m.exec(sec.body)?.[0] ?? sec.body.slice(0, 200);
+  const line = /^- \*\*结论[^\n]*$/m.exec(sec.body)?.[0] ?? verdictFallback(sec);
   if (/不通过|未通过|退回|返工/.test(line)) return { state: "退回返工", why: "最后一节是结论：" + line.replace(/^- \*\*结论[：:]?\*\*[：:]?/, "").trim().slice(0, 40) };
   if (/待用户裁定|待裁定/.test(line)) return { state: "暂停", why: "最后一节是结论：待用户裁定" };
   if (/通过|已验收|✅/.test(line)) return hasOpenBranch ? { state: "已验收待合入", why: "已验收，任务分支还没合入基准" } : { state: "已验收/已关闭", why: "已验收，没有未合入的任务分支" };

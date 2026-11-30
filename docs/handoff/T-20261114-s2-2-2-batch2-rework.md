@@ -88,3 +88,9 @@
 - **结论：** 不通过（第 2 轮），验收线叫停，转结构方案（SOP §4 第 4 条）
 - **Agent 和时间：** claude-acceptance，2026-11-14
 - **依据：** [验收报告](../tests/2026-11-14_s2_2_2_batch2_rework_acceptance.md)（`781bdee2`）。上一轮 M1 表与 m1～m5 已修，`D109` 关闭；`D108` 同根因复发；新增 `D110` 待裁定。用户同日同意转结构设计，设计卡交 `antigravity`：[`T-20261114-s2-2-2-fence-provenance-design`](./T-20261114-s2-2-2-fence-provenance-design.md)。
+
+## 复核结论（关闭记录，2026-11-30，claude-code）
+
+- **结论：** ✅ 已关闭——已转结构方案，本单不再续做。这是关闭记录，不是新的验收。
+- **依据：** 用户 2026-11-14 同意转结构设计 [`T-20261114-s2-2-2-fence-provenance-design`](./T-20261114-s2-2-2-fence-provenance-design.md)（已关闭）；S2.2 已于 2026-11-17 带已知项准出。
+- **来由：** 用户 2026-11-30 要求清理 `tickets.ts` 里过期未关的单。
