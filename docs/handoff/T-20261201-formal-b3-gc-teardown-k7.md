@@ -149,3 +149,20 @@
 
 1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261201-formal-b3-gc-teardown-k7` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-30）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：DEAD 时机】“对不变量无影响”成立，但对向量有影响：§0.7.1 Schema 在每步 expectObserve 与 Fatal 轨迹（K7-V05/V06）finalExpect 都导出了 gcDead。若 jrt 按 runtime/04 §3.2 在第 1 阶段统一置 DEAD，清扫中途各步和二次故障终态的 gcDead 会和模型不一致，等于逼 S2.7 二选一。要求：逐步观测改用 next/03 §6.4“逐对象提交”口径，即 gcTeardownCounts，或改名为 gcCommitted（已入 pendingFree）；gcDead 只在两种读法一致的点断言，也就是非 Fatal 路径离开清扫后（A13-R10 检查点），清扫中途和 Fatal 终态不断言未提交 W 对象的 DEAD 位。§0.5 的结论要按此修订。
+- 【确认项 2 答复】确认变异 ID 用 K7-M1～K7-M6，第 5 项 rc_only 拆成“跳过 2.2”和“Debug 第 5 步报 GC_CYCLE_LEAK_DETECTED”两刀（tools/formal_check.ts:630 要求变异 ID 全文件唯一，已核实）。
+- 【确认项 3 答复】确认新建独立的 export_teardown_vectors.ts、不改 export_traces.ts。活性 Prop_EventuallyTerminates 可选：保留时须记录带与不带 PROPERTY 的实测耗时对比；所有变异的 expectInvariant 只能绑定 INVARIANT，因为 formal_check.ts:977 只匹配“Invariant … is violated”。
+- 【Deferred 初态可达性】standard 拓扑把 h2 设成 Deferred 且 borrow=0 进入 Destroying，这和 next/05 §2.2 第 3 条冲突：Destroying 之前最后一个 guard 归还时会当场析构，所以不会剩下 borrow=0 的 Deferred。它也和 next/03 §12 K3-T1 冲突。要求二选一：standard 下 h2 改为 Live；或者保留，但在 initTopo 与向量里明确标成“防御/运行时缺陷注入初态”，基线 K7-V01 不得用这个初态充当“合法正常结束”。K7-M4 的杀伤靠 deferred_guard 拓扑也能达成（guard 在 Destroying 期间归还后，h2 是 Deferred 且 borrow=0，仍须由工作集析构），改完须实测确认仍被杀。建议（非强制）：补一种合法场景，即 h1 钩子内对未处理的 h3 调 get() 再归还，对应 next/05 §2.2.1 第 2 条括注和第 5 条，用来覆盖 Destroying 期间 guard 归还只减计数。
+- 【不变量非空转】① Inv_WorkSetMonotone：history 变量 hWorkSetMaxSize 必须记录前一状态的工作集大小（hWorkSetMaxSize' = Cardinality(hWorkSet)），不能与 hWorkSet' 同步取新值，否则恒真。② Inv_NoUserCodeInSteps3467：userCodeRan 应由本步钩子计数（fieldExec、teardowns、tls destroys 等）是否增长推出，不能在第 3、4、6、7 步动作里直接写死 FALSE，否则只是复述守卫。③ Inv_DrainedSafe：UAF_BUG 必须有真实产生路径，例如探针按表项存储状态求值，否则该不变量恒真。
+- 【补变异】现有 6 刀没有一刀落在 Inv_NoDoubleRelease（A13-R9）、Inv_SweepClean（R10）、Inv_RetainedTable（R11）上。至少补 1 刀登记进 mutations.json，针对 A13-R9 的 Inv_NoDoubleRelease，例如拆边指向存活对象后不清槽，续做或重入时重复 release；R10、R11 及第 ② 条各不变量，在日志里记录一次性本地变异实测，证明不变量会变红。
+- 【A13-R3/R5“拆边时故障”】35 号表 A13-R3 写的是“拆边或析构时报一次可恢复故障”，R5 写的是“逐边或逐对象处理时”，设计卡只在 Sweep_TeardownField 注入。要求在 Sweep_DetachEdge 加抽象的故障注入参数（测试注入，不算用户代码，不影响 Inv_NoUserCodeInSteps3467），并至少导出一条“拆边中途首次故障后续做、已清的边不重复 release”的轨迹，按 next/03 §6.4 逐对象提交段落和 K7 §5.1。若认为不可达，须在日志里引条款写明理由并登记为告知项。
+- 【R9 可观测量】现在的 Schema 没有任何能证明“指向存活对象的边恰好 rc-- 一次”的观测量，K7-V10/V11 断言不了 A13-R9 的核心期望。要求对存活（非 W）对象导出规范层面的强计数 rc（next/03 §6.4 用语），或导出各存活目标被 release 的次数；不得用 jrt 私有字段名。
+- 【第 7 步 arena 保留条件】next/03 §12 第 7 步写的是“防御分支保留了句柄表，且被保留对象可达 BumpArena”时，arena 表才一同保留。S7_ReleaseMetadata 现在只要有 Retained 项就无条件保留 arena 表。要求把条件按原文写进模型（例如给保留闭包加一个是否可达 arena 的属性），或者在拓扑说明里写明 h2 一定带 arena 关联、两者在本小世界中等价。
+- 【claimedFullCleanup 口径】§0.3.4 第 18 条里 HasResidualAtS5 只在 rc_only_debug 分支赋值，于是 rc_only_release 泄漏 g1～g4（A10 受控例外）时仍会导出 claimedFullCleanup=true，和该字段“宣称全量回收”的字面意思冲突。要求在日志里给这个字段一个能对应到 jrt 公开观测量的明确定义：要么在 Release 有残余时置 FALSE，要么把它限定为“未因故障中止”并改名。不得引入规范没有的新诊断。
+- 【GC_CYCLE_LEAK_DETECTED 条数】next/03 §13.4 没有规定按域报一次还是按 SCC 各报一次。K7-V15 的残余集含两个 SCC，向量对这条诊断只能断言“出现过（至少 1 次）”且位于拆边之前，导出脚本与 Schema 说明里不得把条数写死；模型内部“每类至多 1 次”的抽象须在 README 写明。
+- 【建模边界补记】在 §0.3.2 补写：不建模 --strict-gc-cycles 升格；不建模第 2.2、5 步钩子访问 @tls 得 DOMAIN_SEALED_ACCESS（next/03 §12 第 5 步 C-23 已接受边界）。另在“需留意事项”登记第二处措辞差异：runtime/04 §3.2 第 2 阶段写成逐对象交错，next/03 §6.4 加 K7 §5.1 是两遍；模型按主规范两遍处理，S2.7 回放须支持这个顺序。
