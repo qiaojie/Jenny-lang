@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 5/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
+| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261129-d324-check-scope | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『需要停下来问』一节写着『impact_scan 显示 .jn 入口的静态诊断有变 | 低 | 已处理 | [issues/T-20261129-d324-check-scope.md](issues/T-20261129-d324-check-scope.md) | — |
-| P02 | T-20261129-d324-check-scope | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 待处理 | [issues/T-20261129-d324-check-scope.md](issues/T-20261129-d324-check-scope.md) | — |
+| P02 | T-20261129-d324-check-scope | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261129-d324-check-scope.md](issues/T-20261129-d324-check-scope.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261129-d324-check-scope | 运行异常：claude 回执无法解析 | 待拍板 | — | [decisions/T-20261129-d324-check-scope_Q1.md](decisions/T-20261129-d324-check-scope_Q1.md) |
+| Q01 | T-20261129-d324-check-scope | 运行异常：claude 回执无法解析 | 已拍板 | 选 A：回执以本会话 05:08 已提交的 StructuredOutput 为准，但提交号已过时：最新提交是 b1a5caab | [decisions/T-20261129-d324-check-scope_Q1.md](decisions/T-20261129-d324-check-scope_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -98,6 +98,12 @@
 
 - **做了什么**：claude 返回结果未能解析为合法回执（回执无效：回执不是 JSON 对象），暂停等待决策。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 26m28s · 测试耗时 0s · Token 635.8k（in 12 / out 3.2k / think 307 / cache 626.6k） · $2.35 · 5 轮
+
+#### 步骤 7：人工决策 Q1（选 A）（2026-11-30 14:32:28 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：回执以本会话 05:08 已提交的 StructuredOutput 为准，但提交号已过时：最新提交是 b1a5caab（补跑撤回变异 6/6 变红）。请直接按要求的 JSON 格式重交回执（commit 填 b1a5caab，并把撤回变异已独立重跑写进 summary / human_note），不要再做其他操作，不要后台运行或定时续跑。。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261129-d324-check-scope/decisions/T-20261129-d324-check-scope_Q1.md](decisions/T-20261129-d324-check-scope_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -105,7 +111,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-d324-check-scope · D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B）
 
-- **结论**：当前等待你拍板（运行异常：claude 回执无法解析）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 1h43m（Agent 1h16m + 测试 27m12s）
 - **累计 Token 与费用**：agy 727.8k · claude 1.25M ($3.22)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-d324-check-scope.md) · [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [详细流水](runs/T-20261129-d324-check-scope.md)
