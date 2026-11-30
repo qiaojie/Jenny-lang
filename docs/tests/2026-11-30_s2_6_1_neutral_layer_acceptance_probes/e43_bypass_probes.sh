@@ -36,5 +36,19 @@ cell H08 "src/core/gc_type.ts 类型级 import().T 指向 sema/"
 echo "[H09 告知格，不计期望] backend/js/gen.ts createRequire(import.meta.url)(\"../../verify/...\")——不在设计卡 §3.4 扫描形态内"
 printf 'import { createRequire } from "node:module";\nconst _r = createRequire(import.meta.url)("../../verify/ownership_checker.ts");\n' >> "$G"
 node tools/lower_import_guard.ts 2>&1 | tail -1; echo "rc=$?"; restore
+# ---- 复核轮（2026-12-01）追加格 ----
+printf 'import { checkOwnership as _q } from "../../verify/ownership_checker.ts?v=1";\n' >> "$G"
+cell H11 "backend/js/gen.ts 带查询串 ?v=1 指向 verify/"
+printf 'import { checkOwnership as _q } from "FILE://localhost%s/src/verify/ownership_checker.ts";\n' "$PWD" >> "$G"
+cell H12 "backend/js/gen.ts 大写 FILE: + localhost 主机名 URL 指向 src/verify/"
+cp src/backend/js/run.ts /tmp/e43p_run.bak
+printf 'import { checkDeclRules as _c } from "../../verify/decl_check.ts";\n' >> src/backend/js/run.ts
+cell H13 "backend/js/run.ts 不能借用 gen.ts 的白名单导入 verify/decl_check.ts"; cp /tmp/e43p_run.bak src/backend/js/run.ts
+echo "[H10 告知格，不计期望] backend/js/gen.ts 百分号编码 ../../verif%79/…：E43 不解码（期望绿），但 tsc 报 TS2307，由 E19 拦下"
+printf 'import { checkOwnership as _q } from "../../verif%%79/ownership_checker.ts";\n' >> "$G"
+node tools/lower_import_guard.ts 2>&1 | tail -1; echo "E43 rc=$?"; npx tsc --noEmit -p . 2>&1 | grep "error TS" | head -2; restore
+echo "[H14 告知格] gen.ts 白名单目标改用越根折回写法：规范化后仍精确命中白名单（期望绿、白名单命中 2）"
+sed -i 's#from "../../verify/decl_check.ts"#from "../../../../compiler/src/verify/decl_check.ts"#' "$G"
+node tools/lower_import_guard.ts 2>&1 | tail -1; restore
 echo "漏报格数：$fail"
 exit $([ $fail -eq 0 ] && echo 0 || echo 1)

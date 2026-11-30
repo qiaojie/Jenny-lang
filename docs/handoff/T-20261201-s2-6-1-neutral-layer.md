@@ -175,3 +175,18 @@
   - `compiler` `tsc -p .` 与 `npm --prefix tools run typecheck`：**均 0 错误**；
   - 验收留出探针 `e43_bypass_probes.sh`：**H00 绿，H01–H08 全红（H04–H06 均精准命规则 6 `backend/js/` 规则），`漏报格数：0`，退出码 `0`**；
   - `node tools/preflight.ts --task T-20261201-s2-6-1-neutral-layer --base origin/develop`：提交本汇总后执行，退出码 `0`（详见任务日志 §5.2）。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方与日期：** `claude-acceptance`，2026-12-01；验收对象 `3eade591`（返工实现 `59654fc0`）；报告 [`2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md`](../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md)
+- **核对要点：**
+  - 返工后，`E43` 的路径解析收拢到唯一入口 `resolveTarget`。相对路径、绝对路径和 `file:` URL 统一锚定到 compiler 根；超出根目录的导入失败关闭。修法性质判为根本。
+  - 首轮漏报的 H04–H06 已全部变红；新增的 H11（带查询串）、H12（大写 `FILE:` 加 localhost）、H13（`run.ts` 借用白名单）也都变红。
+  - H14：白名单目标改用越根折回的写法后，仍精确命中白名单，没有误报。
+  - M7 四刀全部变红。
+  - 主控实测：`regress --full --with-cli` 43/43；`impact_scan` 无差异；新种子 `fuzz` 741851001 发现健全性缺陷 0 个。
+  - 本单引入的健全性缺陷为 0 个。
+- **告知：** 写成百分号编码（`verif%79`）的导入，`E43` 不解码、不会报，但 `tsc` 会报 TS2307，由 `E19` 拦下。首轮报告里的告知项仍然有效。
