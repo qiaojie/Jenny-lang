@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -92,6 +92,12 @@
 - **做了什么**：这单的数学部分没有问题：三条定理都证明了，我在临时副本上做了 6 刀破坏测试，比如去掉 Deferred 句柄的追踪、把作用域出口改成先摘根，6 刀全部让证明编译失败，说明定理确实锁住了关键规则。问题出在交给下游的测试向量：文件里每个用例只给了“几个对象、几个盒”这样的计数和结论，没有给对象之间怎么连、哪些是根、用的是哪种审计器。S2.6 拿到它没法在运行时复现场景，这和第 0 步已确认的格式不符，实施方也没有说明为什么改。第 0 步约定的“gc 对象经句柄载荷又指回自己”这种跨界环用例也被删掉了，几处判定标签名和对照表编号也对不上，所以退回补齐。这次返工只改向量导出和文档，不用动定理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m7s · 测试耗时 25m6s · Token 6.77M（in 84 / out 38.2k / think 16.3k / cache 6.51M） · $3.86 · 45 轮
 - **相关产出**：提交 `6d52a09b` · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-11-30 18:52:06 +09:00）
+
+- **做了什么**：按验收返工清单逐条补齐了 S2.6 形式化向量的全部交付要求：导出 JSON 现已完整包含堆图拓扑、七种审计器变体、作用域出口计划和逐对象观测结果，可直接供后续运行时测试重建并消费；补回了跨界句柄环（Live/Deferred）、整环多标、复合根重边和 Deferred 经盒可达等全部选例共 24 条，并把卷首注释、代码、文档和 JSON 里的判定标签与优先级四处完全统一；所有 24 条向量状态均改为由合法步进构造并由机器证明可达且过探针核验，无任何手填计数。提交态形式化红线 X1–X5、42/42 回归与最终 preflight 门禁已全部通过，待独立复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m48s · 测试耗时 0s · Token 210.9k（in 153.6k / out 57.3k / think 21.9k / cache 5.22M） · 3 轮
+- **相关产出**：提交 `616c0439` · [docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -99,15 +105,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261130-formal-b2-gc-cycle-audit · S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h10m（Agent 2h38m + 测试 32m12s）
-- **累计 Token 与费用**：agy 4.52M · claude 8.30M ($5.53)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h30m（Agent 2h58m + 测试 32m12s）
+- **累计 Token 与费用**：agy 4.74M · claude 8.30M ($5.53)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [详细流水](runs/T-20261130-formal-b2-gc-cycle-audit.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - S2.6 合成析构契约告知：定理 ③ 充分性显式依赖复合局部释放单个 gc 字段后该槽立即置空并对 trace_fn 不可见（依据 next/03 §3.2 第 1 条、§2.2），已记入卷首注释、任务日志与交接单汇总，供 S2.6 设计卡与实施单固化为不变量。
   - rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 按 next/03 §2.2 第 5 条覆盖）。
   - tools/orchestrator/gates.ts:497 通过 formalModeFor 自动继承 tools/preflight.ts 基于 tools/lib/formal_vectors.ts 的新分组，本单未改动 tools/orchestrator/。
   - 基线既有无关测试漂移：全量运行 tools/tests/preflight_hooks_tickets_test.ts 时 162/164 通过（本单 case12 41/41 全绿），仅既有的 case6 失败 2 条断言，根因是 develop 基线上 compiler/src/check_file.ts:444 的 checkFile 签名已新增 gcOpts?: GcPolicyOptions 参数导致 case6 第 507 行硬编码 INJECT_ANCHOR 失配。因超出本单范围未顺手修改，供后续单独修复。
+  - S2.6 合成析构契约告知：定理 ③ 充分性显式依赖复合局部释放单个 gc 字段后该槽立即置空并对 trace_fn 不可见（依据 next/03 §3.2 第 1 条、§2.2），已记入卷首注释、任务日志与交接单汇总。
+  - 定理 ③ 出口计划覆盖边界：ScopeExitPlan 建模影子槽、非 gc 钩子及复合局部的 gc 字段与钩子字段，复合局部内嵌套的 heap B 盒字段与 handle(own) 主柄字段在 finishCompIfEmpty 中保守保持复合存活入根，供 S2.6 合成析构评审知情。
+  - rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 覆盖）。
+  - tools/orchestrator/gates.ts:497 经 formalModeFor 自动继承 tools/lib/formal_vectors.ts 新分组，本单未改动 tools/orchestrator/；基线既有无关测试漂移（case6 锚点）已由验收线登记为 D328，本单无需更新台账。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器用 GIT_CONFIG_COUNT/KEY_0/VALUE_0 环境变量把 core.hooksPath 强制指向验收 worktree 钩子；这些变量会传进 preflight_hooks_tickets_test.ts 新建的临时迷你仓库，首笔提交被验收写入规则拒绝，测试直接抛异常。SOP 和提示词都没提到这点；验收线用 env -u 去掉这三个变量后才完成复核。
 <!-- ORCH:END:human_summary -->
