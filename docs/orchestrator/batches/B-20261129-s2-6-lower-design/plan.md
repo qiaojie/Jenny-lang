@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
+| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261129-s2-6-lower-design | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告名为 docs/tests/<日期>_s2_6_lower_ | 低 | 已处理 | [issues/T-20261129-s2-6-lower-design.md](issues/T-20261129-s2-6-lower-design.md) | — |
-| P02 | T-20261129-s2-6-lower-design | 验收线退回：R1：§4.2.B 悬根条件 ② 改为“影子槽 / 复合根首层所指对象 ∉ TrueReachable”（对齐 B2 :5863/:6865 的 M | 低 | 待处理 | [issues/T-20261129-s2-6-lower-design.md](issues/T-20261129-s2-6-lower-design.md) | — |
+| P02 | T-20261129-s2-6-lower-design | 验收线退回：R1：§4.2.B 悬根条件 ② 改为“影子槽 / 复合根首层所指对象 ∉ TrueReachable”（对齐 B2 :5863/:6865 的 M | 低 | 已处理 | [issues/T-20261129-s2-6-lower-design.md](issues/T-20261129-s2-6-lower-design.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -90,6 +90,12 @@
 - **做了什么**：已完成 S2.6 结构设计卡的返工修订（v2，提交 b37e0764，共 782 行），逐条关闭了独立评审提出的 R1～R6 六项问题，并明确了 S2.6-3 起 jenny run CLI 与运行时一并默认开启 gcAuditMode: "normal"（零非 GC 税、支持 --gc-audit 覆盖）。返工任务日志与交接单返工汇总已提交（0aaceffb），纯文档零代码改动；提交态实测 docs_audit 失效链接 0 个、preflight 全部通过，等待验收线复审。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m4s · 测试耗时 0s · Token 284.6k（in 225.1k / out 59.5k / think 16.4k / cache 4.27M） · 2 轮
 - **相关产出**：提交 `0aaceffb` · [docs/log/tasks/T-20261129-s2-6-lower-design.md](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [docs/handoff/T-20261129-s2-6-lower-design.md](../../../handoff/T-20261129-s2-6-lower-design.md)
+
+#### 步骤 5：主控预检与全量回归（2026-11-30 22:22:46 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261129-s2-6-lower-design。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m33s
+- **相关产出**：提交 `b6a8bb44`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -97,8 +103,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-s2-6-lower-design · S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h6m（Agent 34m40s + 测试 32m2s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h12m（Agent 34m40s + 测试 37m35s）
 - **累计 Token 与费用**：agy 855.5k · claude 3.76M ($2.62)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [详细流水](runs/T-20261129-s2-6-lower-design.md)
 - **需你留意的任务事项（共 8 项）**：

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-s2-6-lower-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-s2-6-lower-design
-- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：5f469358
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h6m（Agent 34m40s + 测试 32m2s）；消耗：agy 855.5k · claude 3.76M ($2.62)
+- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：b6a8bb44
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h12m（Agent 34m40s + 测试 37m35s）；消耗：agy 855.5k · claude 3.76M ($2.62)
 
 ## 状态迁移
 
@@ -18,12 +18,13 @@
 | 2026-11-30 21:34:15 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-s2-6-lower-design |
 | 2026-11-30 22:05:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-30 22:17:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0aaceffb |
+| 2026-11-30 22:22:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-s2-6-lower-design |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 6s · regress 5m47s · regress --catalog 0s；合计 5m53s
+- 预检分步耗时：preflight 6s · regress 5m27s · regress --catalog 0s；合计 5m33s
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 26m7s · regress --catalog 0s · 导出基准树 1s；合计 26m9s
 - regress --full --with-cli：42/42（42 项复用 PREFLIGHT 同一棵树 e3fa1995 的实测；E16x 本次实跑通过）
 
