@@ -33,7 +33,7 @@ import {
   withTypeParams,
   type PredIndex,
   type PredName,
-} from "../../src/verify/predicates.ts";
+} from "../../src/sema/predicates.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {

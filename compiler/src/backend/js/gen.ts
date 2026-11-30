@@ -16,7 +16,7 @@
 import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
 import type { LoadedPackage } from "../../module/package.ts";
-import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../verify/type_names.ts";
+import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import type {
   Block,
   CallArg,
@@ -51,7 +51,7 @@ import {
   expandTypeParamConstraints,
   type BoundAliasContext,
   type ResolvedBoundAlias,
-} from "../../verify/bound_alias.ts";
+} from "../../sema/bound_alias.ts";
 import { coreOf } from "../../core/lower.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
@@ -64,7 +64,7 @@ import {
   type ArenaOpKind,
   type ArenaRefType,
 } from "../../core/arena_access.ts";
-import { isGcWeak, isStrongGc } from "../../verify/gc/gc_typing.ts";
+import { isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import {
   ArenaEmitter,
   NO_ELIDE_POLICY,
@@ -78,7 +78,7 @@ import type { ModuleFile as SurfaceModuleFile } from "../../frontend/surface_ast
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, evalTypeId, hashModKey, UnresolvedConstArgError, type TypeQueryContext } from "../../sema/type_id.ts";
 import { Unrunnable } from "../../../runtime/jrt.ts";
 import { checkDeclRules, typedCore } from "../../verify/decl_check.ts";
-import { expandAliasWithMap } from "../../verify/decl_check/type_utils.ts";
+import { expandAliasWithMap } from "../../sema/type_subst.ts";
 import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
 
 /** 生成入口的输入：Surface 模块（与检查器同一份解析结果；generate 内经 coreOf 取 Core） */

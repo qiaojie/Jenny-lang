@@ -1,9 +1,9 @@
 // decl_check/operators.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type Expr, type FnDecl, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../type_names.ts";
-import { expandTypeParamConstraints, type ResolvedTraitBound } from "../bound_alias.ts";
-import { uniqueMoveType } from "../predicates.ts";
+import { nomName } from "../../sema/type_names.ts";
+import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
+import { uniqueMoveType } from "../../sema/predicates.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOperator } from "../../sema/builtin_index.ts";
 import { E0345, E0515, E0112, E0317 } from "./codes.ts";

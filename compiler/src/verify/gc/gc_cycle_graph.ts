@@ -37,8 +37,9 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { reachableModules, type LoadedModule, type LoadedPackage } from "../../module/package.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
 import type { SemaDiagnostic } from "../ownership_checker.ts";
-import { STRUCTURAL_BUILTIN, WHITE_BOX } from "../predicates.ts";
-import { identName, nomName } from "../type_names.ts";
+import { STRUCTURAL_BUILTIN, WHITE_BOX } from "../../sema/predicates.ts";
+import { identName, nomName } from "../../sema/type_names.ts";
+import { expandAliasWithMap, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { FIX, W0308 } from "../decl_check/codes.ts";
 import {
   assocTraitLookup,
@@ -54,8 +55,6 @@ import {
   ALLOWED_OPERATORS,
   OPAQUE_SPAN,
   TYPE_KINDS,
-  expandAliasWithMap,
-  isConcreteAssocProj,
   substSelf,
   substTypeParams,
 } from "../decl_check/type_utils.ts";

@@ -1,5 +1,5 @@
 // ============================================================================
-// verify/bound_alias —— Trait 约束别名（P-32）单一分类与展开真值源
+// sema/bound_alias —— Trait 约束别名（P-32）单一分类与展开真值源
 //
 // 全编译器唯一允许直接读取 TypeParam.bounds / TypeParam.unionBounds /
 // AssocTypeDecl.bounds / TypeAliasDecl.boundTargets 进行语义展开的入口：
@@ -22,8 +22,8 @@ import {
   type TypeParam,
 } from "../core/ast.ts";
 import { declKeyOfDecl, displayName, modKeyIn, nomName, unameOfKey } from "./type_names.ts";
-import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.ts";
-import { getBuiltinSupertraits } from "../sema/builtin_index.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES } from "./builtins.ts";
+import { getBuiltinSupertraits } from "./builtin_index.ts";
 import { printType } from "../frontend/ast_printer.ts";
 
 export interface ResolvedTraitBound {

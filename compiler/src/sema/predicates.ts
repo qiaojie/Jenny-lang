@@ -22,7 +22,7 @@
 // ============================================================================
 
 import { nomName } from "./type_names.ts";
-import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "./builtins.ts";
 import {
   expandTypeParamConstraints,
   resolveAbstractTypeBounds,

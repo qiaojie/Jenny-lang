@@ -18,7 +18,7 @@
 import { resetBorrowCfgState } from "./verify/borrow_cfg/build.ts";
 import { resetBoundsProverState } from "./verify/bounds_prover.ts";
 import { resetSkipAuditState } from "./verify/skip_audit.ts";
-import { resetTypeNamesState } from "./verify/type_names.ts";
+import { resetTypeNamesState } from "./sema/type_names.ts";
 import { resetParserRegistry } from "./frontend/rd_parser.ts";
 
 export interface StateRegistration {
@@ -42,7 +42,7 @@ const WEAK_BY_PER_CHECK_OBJECT =
 export const STATE_REGISTRY: readonly StateRegistration[] = [
   { file: "verify/skip_audit.ts", vars: ["events", "probeDepth"], kind: "reset", resetName: "resetSkipAuditState", reset: resetSkipAuditState, reason: "" },
   { file: "verify/bounds_prover.ts", vars: ["SEQ"], kind: "reset", resetName: "resetBoundsProverState", reset: resetBoundsProverState, reason: "" },
-  { file: "verify/type_names.ts", vars: ["activeNames"], kind: "reset", resetName: "resetTypeNamesState", reset: resetTypeNamesState, reason: "" },
+  { file: "sema/type_names.ts", vars: ["activeNames"], kind: "reset", resetName: "resetTypeNamesState", reset: resetTypeNamesState, reason: "" },
   {
     file: "verify/borrow_cfg/build.ts",
     vars: ["opaquePaths", "chainRefs", "enumNames", "selfAlias", "typeAliases", "declIdx", "narrowSeq"],

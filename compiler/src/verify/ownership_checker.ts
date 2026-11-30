@@ -39,9 +39,9 @@ import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
 import { exprCrossesGcEdge, exprInvolvesGc, isStrongGcCore, pathCrossesGcEdge } from "./gc/gc_ownership.ts";
 import { exactGatedOwnerOfTypeExpr, skip, skipMark, skipRollback } from "./skip_audit.ts";
-import { displayName, fullForm } from "./type_names.ts";
+import { displayName, fullForm } from "../sema/type_names.ts";
 import { BUILTIN_TYPE_SET_ALIASES } from "../sema/builtins.gen.ts";
-import { boundsExcludeView } from "./predicates.ts";
+import { boundsExcludeView } from "../sema/predicates.ts";
 import type { ViewScope } from "../verify/borrow_cfg/types.ts";
 import {
   assocFnCandidate,

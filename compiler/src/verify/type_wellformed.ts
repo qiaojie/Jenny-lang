@@ -12,7 +12,7 @@ import { NON_CHILD_KEYS } from "../core/ast.ts";
 import type { SourceSpan } from "../frontend/span.ts";
 import type { ErrorSpec, ModuleFile, TypeExpr } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
-import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "./predicates.ts";
+import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../sema/predicates.ts";
 
 export const E0301 = "E0301_REDUNDANT_HANDLE_NULLABLE";
 export const E0302 = "E0302_NULLABLE_DYN";

@@ -17,7 +17,7 @@ import type { SourceSpan } from "../frontend/span.ts";
 import type { Block, Expr, FnDecl, IdentExpr, ImportDecl, ModuleFile, Pattern, ReturnSpec, Stmt, TopDecl, TypeExpr, TypeName, TypeParam } from "../core/ast.ts";
 import { E0111, FIX_E0111 } from "../frontend/forbid.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_ERRORS_ACTIVE, BUILTIN_FUNCS, PRELUDE_BUILTIN_NAMES, STAGE2_OPENED_ERRORS } from "../sema/builtins.ts";
-import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../verify/predicates.ts";
+import { DEFERRED_ERRORS, DEFERRED_HOSTS } from "../sema/predicates.ts";
 import { ModulePaths, type MemberKind, type DeclRef, type PackageScope } from "./module_paths.ts";
 
 export type PathKind = "module-member" | "variant" | "assoc" | "value-decl" | "external" | "field-chain" | "unresolved";

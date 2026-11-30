@@ -14,9 +14,9 @@
 // ============================================================================
 
 import { keyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
-import { declKeyOfDecl } from "./type_names.ts";
+import { declKeyOfDecl } from "../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
-import { classifyTypeAliases, collectUserTraitSupertraits, expandTypeParamConstraints, type BoundAliasContext } from "./bound_alias.ts";
+import { classifyTypeAliases, collectUserTraitSupertraits, expandTypeParamConstraints, type BoundAliasContext } from "../sema/bound_alias.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";

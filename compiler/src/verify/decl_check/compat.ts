@@ -1,7 +1,8 @@
 // decl_check/compat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type ErrorSpec, type Expr, type TypeDyn, type TypeExpr, type Coercion, lastTypeArgs } from "../../core/ast.ts";
 import { GATED_CTOR_OWNER, skip } from "../skip_audit.ts";
-import { displayName, nomName } from "../type_names.ts";
+import { displayName, nomName } from "../../sema/type_names.ts";
+import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { E0345, E0215, E0216 } from "./codes.ts";
 import { errorNamesOf, isUnresolvedConcreteProj, STR_NAMES, SCALARS, scalarOf, INT_RANGES, FLOATS } from "./type_utils.ts";
@@ -20,7 +21,7 @@ import {
 } from "./context.ts";
 import { normalizeTy, showType, lenValOf, evalArrayLenExpr } from "./ctfe.ts";
 import { isArenaMut, isArenaRef, noteArenaCompat, reportArenaDirectDeref } from "../arena/index.ts";
-import { derefGcRef, isGcFn, isGcRef, isGcWeak, isStrongGc } from "../gc/index.ts";
+import { derefGcRef, isGcFn } from "../gc/index.ts";
 
 // --- S1.6 B2：类型兼容（core/01 §1.4）。只在两侧都确知时报，未知不报（Q4） ---
 export const WIDEN: Readonly<Record<string, readonly string[]>> = {

@@ -12,7 +12,7 @@ import type { BindSel, BcExpr, BcFn, BcModule } from "./ir.ts";
 import { matchCorePattern } from "../../core/types.ts";
 import { armTailExpr } from "./ir.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, type BuiltinSig } from "../../sema/builtins.ts";
-import { boundsExcludeView } from "../predicates.ts";
+import { boundsExcludeView } from "../../sema/predicates.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK, gcBuiltinCoreSig, isGcSentinel, isStrongGcSentinel } from "../gc/gc_ownership.ts";
 
 export type Storage = "trivial" | "unique" | "shared";

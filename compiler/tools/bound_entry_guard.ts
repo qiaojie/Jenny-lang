@@ -1,10 +1,10 @@
 // ============================================================================
 // tools/bound_entry_guard —— P-32 约束展开唯一入口常驻守卫（E40）
 //
-// 静态扫描 compiler/src/verify/、compiler/src/backend/ 与
+// 静态扫描 compiler/src/sema/、compiler/src/verify/、compiler/src/backend/ 与
 // compiler/src/frontend/blueprint_signature.ts 中所有直接读取
 // bounds / unionBounds / boundTargets 的写法（含成员访问、字符串键与解构），
-// 除唯一入口 verify/bound_alias.ts 及按“文件 + 函数名”登记的豁免外一律报错，
+// 除唯一入口 sema/bound_alias.ts 及按“文件 + 函数名”登记的豁免外一律报错，
 // 防止新增或遗漏读取点绕过约束别名展开。
 // ============================================================================
 
@@ -24,7 +24,7 @@ interface Exemption {
 
 const EXEMPTIONS: readonly Exemption[] = [
   {
-    relPath: "src/verify/bound_alias.ts",
+    relPath: "src/sema/bound_alias.ts",
     fnName: "*",
     reason: "P-32 约束分类与展开唯一真值入口",
   },
@@ -37,6 +37,31 @@ const EXEMPTIONS: readonly Exemption[] = [
     relPath: "src/verify/decl_check/bounds.ts",
     fnName: "walkTypes",
     reason: "按 AST 子字段名区分约束位/别名右侧与值类型位，不求约束语义集合",
+  },
+  {
+    relPath: "src/sema/builtin_index.ts",
+    fnName: "extractBounds",
+    reason: "读取冻结内建蓝图 AST 原始类型形参约束构建 BASE_BUILTIN_INDEX（内建蓝图禁止约束别名）",
+  },
+  {
+    relPath: "src/sema/builtin_index.ts",
+    fnName: "remapHost",
+    reason: "buildBaseBuiltinIndex 主体（紧随局部 remapHost 箭头后）读取内建 TraitDecl.supertraits 构建 BASE_BUILTIN_INDEX.traitSupertraits，供 sema/bound_alias.ts 消费",
+  },
+  {
+    relPath: "src/sema/builtin_sync.ts",
+    fnName: "parseBuiltinRegistry",
+    reason: "解构 Markdown 表格单元解析结果 parseTypeParamsCell().bounds，非 AST 约束读取",
+  },
+  {
+    relPath: "src/sema/builtin_sync.ts",
+    fnName: "lookupDocRow",
+    reason: "builtin-sync 解析内建蓝图（紧随局部 lookupDocRow 箭头后）校验并禁止内建蓝图使用 TypeAliasDecl.boundTargets（P-32）",
+  },
+  {
+    relPath: "src/sema/builtin_sync.ts",
+    fnName: "recordMethodFromAst",
+    reason: "builtin-sync 生成期读取冻结内建蓝图原始 tp.bounds（内建蓝图禁止约束别名）",
   },
 ];
 
@@ -78,6 +103,7 @@ function enclosingFnName(lines: readonly string[], lineIdx: number): string {
 }
 
 const targets: string[] = [];
+collectTsFiles(join(srcRoot, "sema"), targets);
 collectTsFiles(join(srcRoot, "verify"), targets);
 collectTsFiles(join(srcRoot, "backend"), targets);
 targets.push(join(srcRoot, "frontend", "blueprint_signature.ts"));
@@ -109,7 +135,7 @@ for (const file of targets) {
 }
 
 if (violations.length > 0) {
-  console.error(`bound_entry_guard：发现 ${violations.length} 处绕过 verify/bound_alias.ts 的直接约束读取：`);
+  console.error(`bound_entry_guard：发现 ${violations.length} 处绕过 sema/bound_alias.ts 的直接约束读取：`);
   for (const v of violations) console.error(`  - ${v}`);
   process.exit(1);
 }

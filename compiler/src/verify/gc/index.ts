@@ -14,11 +14,7 @@ export {
   gcShadowHintOfCall,
   isGcDyn,
   isGcFn,
-  isGcRef,
-  isGcWeak,
-  isStrongGc,
   type GcBuiltinMethodInfo,
-  type GcRefType,
 } from "./gc_typing.ts";
 
 export {

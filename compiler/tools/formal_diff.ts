@@ -36,7 +36,7 @@ import {
   type PredAnswer,
   type PredIndex,
   type PredName,
-} from "../src/verify/predicates.ts";
+} from "../src/sema/predicates.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const compilerDir = join(here, "..");

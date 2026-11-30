@@ -12,13 +12,14 @@ import {
   NON_CHILD_KEYS,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../type_names.ts";
+import { nomName } from "../../sema/type_names.ts";
 import { skip } from "../skip_audit.ts";
 import { canonicalTypeParts, detectTypeIdCollisions, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { dropIllegalReason, dropMemberKind, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
-import { sendType } from "../predicates.ts";
+import { sendType } from "../../sema/predicates.ts";
+import { isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { checkDropHookGcOrTreeOnly } from "../gc/index.ts";
 import {
   type FixCode,
@@ -42,7 +43,7 @@ import {
   E0339,
   E0518,
 } from "./codes.ts";
-import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isConcreteAssocProj, isUnresolvedConcreteProj } from "./type_utils.ts";
+import { keyOf, type CandSet, BOOL, lastSeg, SCALARS, typeHeadName, SYNTH_ERROR_METHODS, OPAQUE, ISIZE, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { implIdOf, type ImplPat, unifyPat } from "./impl_pat.ts";
 import { type DeclIndex, inherentProviderFor, explicitEqFor, resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, diag, declTy, uOf, errReportedAt, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
@@ -56,7 +57,7 @@ import {
   satisfiesTrait,
   satisfiesCandidateSet,
 } from "./bounds.ts";
-import { expandAssocTypeBounds, expandTraitSelfBounds, expandTraitSupertraits } from "../bound_alias.ts";
+import { expandAssocTypeBounds, expandTraitSelfBounds, expandTraitSupertraits } from "../../sema/bound_alias.ts";
 import { literalFamily } from "./literals.ts";
 import { nullableRetOf } from "./compat.ts";
 import { validateOperatorMethod } from "./operators.ts";
