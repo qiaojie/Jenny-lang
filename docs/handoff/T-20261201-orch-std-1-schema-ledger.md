@@ -117,3 +117,9 @@
 - **没做 / 遗留：** 按 §3 边界未涉足 `Orch-Std-2a`/`2b`/`3` 与 `agent_orchestrator_design.md`；三套依赖 POSIX 工具的既有工具测试待 Linux 验收环境复跑确认 100% 全绿。
 - **下一步：** 移交 `claude-acceptance` 在 Linux 环境对分支 `T-20261201-orch-std-1-schema-ledger` 进行独立验收；合入 `develop` 前确认无活跃编排批次停在 `ACCEPTING`。
 - **任务日志：** [`docs/log/tasks/T-20261201-orch-std-1-schema-ledger.md`](../log/tasks/T-20261201-orch-std-1-schema-ledger.md)
+
+## 验收结论
+
+- **结论：** 已验收
+- **Agent 和时间：** agy-acceptance，2026-12-01
+- **依据：** 隔离克隆副本实测 `tsc -p tools/tsconfig.json` `0` 错误、`orch_std_1_schema_test.ts` `47/47`、`ledger_seq_test.ts` `14/14`、`preflight.ts`（含第 1 项 `tools` 类型检查与第 7 项台账守卫）退出码 `0`；独立五维留出对抗探针 `H01`～`H12`（含真实 `git commit` 壳钩子与真实 CLI `validate`）`12/12` 全过，4 刀撤回变异 `M1`～`M4` `4/4` 精准杀伤；修法全部判定为根本。详见验收报告 [`docs/tests/2026-12-01_orch_std_1_schema_ledger_acceptance.md`](../tests/2026-12-01_orch_std_1_schema_ledger_acceptance.md)。
