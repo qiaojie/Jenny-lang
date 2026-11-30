@@ -125,3 +125,20 @@
   5. **R5**：新增的 `GC_AUDIT_*` 在 `tools/ref_exec.ts` 差分分类里的归属没写，文件也没归入任何实施单；
   6. **R6**：`B2` 模型里影子槽计入 rc，而借用槽不持 rc，这层抽象映射与 `E18` 回放构图的规则没写明。
 - **请验收线确认项答复：** 第 1、2、4、5 项确认（各附补充）；第 3 项（默认 `"normal"`）在 R1、R2 修正前暂不确认。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方与日期**：`agy-code`（2026-11-30 返工轮）
+- **交付物与提交**：
+  - 结构设计卡 v2 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`b37e0764`，782 行）；
+  - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（已补全返工对照表、实测验证与需留意事项）。
+- **逐项返工关闭摘要**：
+  1. **R1（悬根判据与 `W2-4` 兼容）**：悬根条件 ② 改为 `!TrueReachable.has(o)`（对齐 `B2` `:5863`/`:6865` `M' ⊆ Reachable(s)`，零误报 `W2-4` 借用形参与借用模式绑定）；同时在 `JnGcShadowFrame` 新增 `jrt` 侧 `boundCells: (Cell | null)[]`，新增悬根条件 ③ 独立核对死槽未置 `NULL`（`STALE_SLOT_NOT_NULLED`）与 `mut p: gc T` 覆写失同步（`STALE_SLOT_MISMATCH`），同步更新 `FC-8`、`FC-15` 与 `M3`。
+  2. **R2（独立真值 5 类途中持有者闭环）**：在 §3.5、§4.2.A 与 §4.3 全量盘点 `gcAlloc` 载荷、`gcFn` 闭包 `env`、`rt.box`/`rt.newHandle`、`emitReturnCode` 返回中值与 `own` 实参移交共 5 类途中持有窗口——`gen.ts` 走 `rt.gcAllocFromLoc`/`rt.gcFnFromLoc` 先入 `rt.temps` 再审计，`Runtime` 自建独立 `returnTransitStack`（绝不读 `lower/` `__ret_slot`，严格保 `G1`），单测直调 `gcAlloc`/`gcFn` 经 `pendingValues` 纳入真值。
+  3. **R3（`E43` 与 `arena_rt.ts:30` 兼容）**：§3.4 与 `FC-1` 明确 `lower_import_guard.ts` 区分 `import type` 与值导入——`runtime/{gc_rt,gc_audit,golden_stream}.ts` 仍零 `src/**`；`runtime/arena_rt.ts` 禁一切 `src/**` 值导入及 `src/{verify,backend,sema}/**` 全部导入，仅放行来自 `src/core/**` 的纯 `import type`（兼容 `arena_rt.ts:30`）。
+  4. **R4（`sema/type_subst.ts` 完整依赖与消费方）**：§1.4 与 `S2.6-1` 完整迁出全部 7 符号（`expandAliasWithMap`、`isAbstractAssocProj`、`isConcreteAssocProj`、`ProjTraitLookup`、`replaceProjHead`、`substTypeParamsStatic`、`intLitValue`），全仓共 38 个不重复文件（含 15 处 `type_subst` 消费方），并显式注明历史脚本 `compiler/tools/decl_split_manifest.ts` 不改动。
+  5. **R5（`GC_AUDIT_*` 差分与 Fuzz 分类 + 归属 `S2.6-3`）**：§2.1、§4.2.C、§4.1、§7.1 明确绝不将 `GC_AUDIT_*` 加入 `CAPTURE_TAGS`/`ARENA_CAPTURE_TAGS`，在 `corpus.ts` 增 `isGcAuditViolation`，`ref_exec.ts`（`:208-211`、`--neg`/`--neg-arena`）与 `fuzz.ts`（`:1364-1375`）一律抢先归入 `auditDefects` 并强制退出码 `1`（严禁计入 `rejectedBad`/`knownGap`）；明确 `S2.6-2b` 默认 `gcAuditMode: "off"`、`S2.6-3` 归属 `corpus.ts`/`ref_exec.ts`/`fuzz.ts` 并同步翻转默认 `"normal"`。
+  6. **R6（`B2` `shadowInDeg` 抽象映射与 `E18` 回放）**：§4.4.A 写明 `GcCycleAudit.lean:338, 354` `shadowSlots` 对应 `jrt` 拥有单元，而 `W2-4` 借用槽不持 `rc` 落在 `shadowInDeg` 之外且保 `M' ⊆ Reachable(s)`；§4.4.B 规定 `E18` 回放每条 `shadowRoots`/`compositeRoots` 必须同步创建 `rt.scopes` 拥有 `Cell` 并绑定 `boundCells`，保 `FC-14` 守恒。
+  7. **确认项 #3 补充**：§4.1、§4.3 与确认项 #3 显式明确 `S2.6-3` 起 **`jenny run` CLI 与 `Runtime`/`regress`/`ref_exec`/`fuzz` 一并默认开启 `gcAuditMode: "normal"`**（零非 GC 税，支持 `--gc-audit=off|normal|stress` 覆盖）。
+- **结论与验证**：纯文档返工（未改动任何代码、规范、真值源、语料、标准库或基准）；无需更新台账；新增行号断言全部在 `5f469358` 上逐行实测一致；`docs_audit` 与 `preflight` 均于提交态校验通过。
