@@ -124,3 +124,21 @@
 
 1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261201-s2-6-1-neutral-layer` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-01
+- **实现提交：** `45b2e790`（`feat(compiler)`，保留 `git mv` 历史；本汇总与任务日志、`MEMORY.md` 在紧随其后的 `docs(tasks)` 提交落盘）
+- **核心产出：**
+  1. 中立层下沉（纯重构、零行为变化）：新增 `compiler/src/core/gc_type.ts`（迁出 4 符号，同步清除 `verify/gc/index.ts` re-export）、`git mv` 迁移 `type_names.ts`/`bound_alias.ts`/`predicates.ts` 至 `compiler/src/sema/`、抽出 `compiler/src/sema/type_subst.ts`（完整迁出 7 符号，`replaceProjHead` 导出，零重复实现），同步更新全仓引用与 `E37`（`state_reset.ts`）、`E40`（`bound_entry_guard.ts`，新增扫描 `src/sema/` 并登记 5 项内建蓝图精确函数豁免）、`E42`（`formal_diff.ts`）以及 `compiler_architecture_guide.md`、`acceptance_sop.md`、`MEMORY.md`。
+  2. 新增常驻导入方向守卫 `compiler/tools/lower_import_guard.ts` 并接入 `regress.ts` **`E43`** 与 `regression_catalog.md` §1：基于 TS AST 解析静态 `import`/`import type`/`export … from`、动态 `import()` 与 `import().T`，规范化路径防目录穿越，落实设计卡 §3.4 六类规则矩阵与 `gen.ts` 两条精确条目白名单，内置 25 项内存规则自检（25/25 通过）。
+- **提交态实测（`git archive 45b2e790` 导出副本）：**
+  - `node tools/regress.ts --full --with-cli`：**43 / 43 项通过**（`E37` 15/15、`E40` 58 文件 0 违规、`E42` 120/120 + 198/198、`E43` 18 文件 0 违规 + 自检 25/25、`E16x --with-cli` 2795 条 × 6 遍差异 0）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `npm --prefix tools run typecheck`：**0 错误**；
+  - 四刀撤回变异（`M7a` / `M7b` / `M7c` / `M7d`）在导出副本上**全部精准退出码 `1` 变红**；
+  - `git grep` 旧路径为 **0 条**；`patch_census` 合计无净增（`R -3, W -2` 仅因 `type_subst.ts` 迁出 `type_utils.ts`）。
+- **详尽记录：** 见任务日志 [`docs/log/tasks/T-20261201-s2-6-1-neutral-layer.md`](../log/tasks/T-20261201-s2-6-1-neutral-layer.md)。
