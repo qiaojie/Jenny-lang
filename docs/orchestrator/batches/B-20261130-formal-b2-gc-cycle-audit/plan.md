@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -104,6 +104,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261130-formal-b2-gc-cycle-audit。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11m9s
 - **相关产出**：提交 `fca8f91e`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-11-30 19:44:36 +09:00）
+
+- **做了什么**：上一轮退回的测试向量已经补全。现在每个用例都写明了对象之间怎么连、哪些是根、用的是哪种审计器、每个对象的期望结果。我另写了一个只看这份 JSON、不看 Lean 的独立脚本，24 个用例重算后全部对上，下游 S2.6 可以直接拿来用。之前缺的“gc 对象经句柄又指回自己”的跨界环用例已补回；判定标签名四处统一；向量里的堆状态改为由证明保证合法，不再手填。三条定理本身没改，9 刀破坏测试全部让证明编译失败，所以通过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m15s · 测试耗时 32m52s · Token 4.06M（in 30 / out 14.7k / think 1.8k / cache 3.76M） · $3.37 · 16 轮
+- **相关产出**：提交 `0a44161b` · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/vector_oracle.py) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-11-30 19:44:39 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（0c854b22，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `0c854b22`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,11 +123,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261130-formal-b2-gc-cycle-audit · S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h41m（Agent 2h58m + 测试 43m20s）
-- **累计 Token 与费用**：agy 4.74M · claude 8.30M ($5.53)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 4h23m（Agent 3h6m + 测试 1h16m）
+- **累计 Token 与费用**：agy 4.74M · claude 12.37M ($8.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [详细流水](runs/T-20261130-formal-b2-gc-cycle-audit.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - S2.6 合成析构契约告知：定理 ③ 充分性显式依赖复合局部释放单个 gc 字段后该槽立即置空并对 trace_fn 不可见（依据 next/03 §3.2 第 1 条、§2.2），已记入卷首注释、任务日志与交接单汇总，供 S2.6 设计卡与实施单固化为不变量。
   - rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 按 next/03 §2.2 第 5 条覆盖）。
   - tools/orchestrator/gates.ts:497 通过 formalModeFor 自动继承 tools/preflight.ts 基于 tools/lib/formal_vectors.ts 的新分组，本单未改动 tools/orchestrator/。
@@ -124,6 +136,9 @@
   - 定理 ③ 出口计划覆盖边界：ScopeExitPlan 建模影子槽、非 gc 钩子及复合局部的 gc 字段与钩子字段，复合局部内嵌套的 heap B 盒字段与 handle(own) 主柄字段在 finishCompIfEmpty 中保守保持复合存活入根，供 S2.6 合成析构评审知情。
   - rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 覆盖）。
   - tools/orchestrator/gates.ts:497 经 formalModeFor 自动继承 tools/lib/formal_vectors.ts 新分组，本单未改动 tools/orchestrator/；基线既有无关测试漂移（case6 锚点）已由验收线登记为 D328，本单无需更新台账。
+  - D328（基线既有的 preflight_hooks_tickets_test.ts case6 锚点漂移，首轮登记）仍开放，待排期。
+  - 定理③没有覆盖复合局部里的 heap B 盒字段和 handle(own) 字段的出口动作（保守处理），S2.6 合成析构引用③时需要知道这一点。
+  - 向量 graph 只导出 target 非空的影子槽和存活的栈复合，S2.6 消费方应把没出现的槽理解为不存在，而不是未登记的根。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器用 GIT_CONFIG_COUNT/KEY_0/VALUE_0 环境变量把 core.hooksPath 强制指向验收 worktree 钩子；这些变量会传进 preflight_hooks_tickets_test.ts 新建的临时迷你仓库，首笔提交被验收写入规则拒绝，测试直接抛异常。SOP 和提示词都没提到这点；验收线用 env -u 去掉这三个变量后才完成复核。
 <!-- ORCH:END:human_summary -->

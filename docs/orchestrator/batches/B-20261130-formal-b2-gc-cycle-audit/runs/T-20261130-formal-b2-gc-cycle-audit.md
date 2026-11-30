@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261130-formal-b2-gc-cycle-audit
-- 工作分支：orch/T-20261130-formal-b2-gc-cycle-audit；最新提交：fca8f91e
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h41m（Agent 2h58m + 测试 43m20s）；消耗：agy 4.74M · claude 8.30M ($5.53)
+- 工作分支：orch/T-20261130-formal-b2-gc-cycle-audit；最新提交：0a44161b
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h23m（Agent 3h6m + 测试 1h16m）；消耗：agy 4.74M · claude 12.37M ($8.89)
 
 ## 状态迁移
 
@@ -21,12 +21,13 @@
 | 2026-11-30 18:32:13 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-30 18:52:06 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 616c0439 |
 | 2026-11-30 19:03:21 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261130-formal-b2-gc-cycle-audit |
+| 2026-11-30 19:44:40 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（0c854b22，未推送） |
 
 ## 主控实测
 
 - preflight：退出码 0；regress 42/42；catalog 一致
-- formal：preflight 第 9 项（fca8f91e）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
-- regress --full --with-cli：42/42（42 项复用 PREFLIGHT 同一棵树 e1524cdc 的实测；E16x 本次实跑通过）
+- formal：验收复用 PREFLIGHT 同提交 fca8f91e：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
+- regress --full --with-cli：42/42（42 项复用 PREFLIGHT 同一棵树 fca8f91e 的实测；E16x 本次实跑通过）
 - impact_scan：可比 6777 个，预测外 0 处
 
 ## 任务告知与需留意事项
@@ -39,6 +40,9 @@
 - 定理 ③ 出口计划覆盖边界：ScopeExitPlan 建模影子槽、非 gc 钩子及复合局部的 gc 字段与钩子字段，复合局部内嵌套的 heap B 盒字段与 handle(own) 主柄字段在 finishCompIfEmpty 中保守保持复合存活入根，供 S2.6 合成析构评审知情。
 - rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 覆盖）。
 - tools/orchestrator/gates.ts:497 经 formalModeFor 自动继承 tools/lib/formal_vectors.ts 新分组，本单未改动 tools/orchestrator/；基线既有无关测试漂移（case6 锚点）已由验收线登记为 D328，本单无需更新台账。
+- D328（基线既有的 preflight_hooks_tickets_test.ts case6 锚点漂移，首轮登记）仍开放，待排期。
+- 定理③没有覆盖复合局部里的 heap B 盒字段和 handle(own) 字段的出口动作（保守处理），S2.6 合成析构引用③时需要知道这一点。
+- 向量 graph 只导出 target 非空的影子槽和存活的栈复合，S2.6 消费方应把没出现的槽理解为不存在，而不是未登记的根。
 
 ## 流程摩擦
 
