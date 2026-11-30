@@ -107,3 +107,9 @@
   - 临时副本 3 刀撤回变异（`R1/FC-2` 留围栏行、`S2` 警告触发自愈、`FC-3` 摘要混入 `detail`）：3/3 击杀；
   - 既有 `tools/tests/*_test.ts` 在 Windows 主机：`tickets_parse_test.ts`（17/17）与 `ledger_seq_test.ts`（14/14）全绿；其余 4 套含既有 POSIX/Linux 依赖，请 `claude-acceptance` 在 Linux 验收环境复跑确认零回归。
 - **下一步：** 移交 `claude-acceptance` 独立验收（未推送分支，主工作区未触碰）。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** agy-acceptance，2026-12-01
+- **依据：** 隔离克隆副本实测 `tsc` `0` 错误、`context_packer_test.ts` `59/59`、`preflight.ts` 退出码 `0`、撤回变异 `M1`～`M4` `4/4` 击杀，五维留出探针 `H01`～`H07`、`H10` 通过；但真实编译器 `jenny.ts run --json` 对抗探针检出 `formatBlindTestFailureSummary` 两处缺陷：① `R1`（`H08`）：`extractFailLineFromDetail` 未校验 `@<file>:<line>:<col>` 是否属于目标 `.jni`，当 `.jn` 实现第 `L` 行发生运行期故障（如除零）且与 `.jni` `test` 块第 `L` 行碰撞时，误将 `.jni` 同行无辜函数 `safe_fn` 当成故障被测函数上报；② `R2`（`H09`）：`assertBlindSummaryNoLeak` 直接拿含固定中文模板的整段 `summaryText` 扫 `testLiterals` / `testSourceLines`，导致常规中文测试名（如 `test "验收测试"`、`test "被测函数"`）连全绿通过也误抛 `FC-3 防泄题熔断` 异常，分行书写的被测函数名同样误触熔断。请按验收报告 [`docs/tests/2026-12-01_orch_std_2a_context_packer_acceptance.md`](../tests/2026-12-01_orch_std_2a_context_packer_acceptance.md) §5 必改清单 `R1`～`R2` 在同分支完成 1 轮局部返工。
