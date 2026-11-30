@@ -27,8 +27,8 @@
 
 import ts from "typescript";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, posix, relative, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const defaultCompilerRoot = resolve(here, "..");
@@ -157,28 +157,102 @@ export function extractImports(relFile: string, content: string): ExtractedImpor
   return out;
 }
 
-/** 将导入说明符规范化为相对 compiler 根的 POSIX 路径（保留 node:* 与裸包名），彻底解析 ../ 目录穿越 */
-export function normalizeTarget(relFile: string, specifier: string): string {
+export type ResolvedTarget =
+  | { readonly kind: "node"; readonly target: string }
+  | { readonly kind: "bare"; readonly target: string }
+  | { readonly kind: "inside"; readonly target: string }
+  | { readonly kind: "outside"; readonly target: string }
+  | { readonly kind: "invalid_url"; readonly target: string; readonly reason: string };
+
+/**
+ * 将导入说明符锚定到 compilerRoot 并规范化为相对 POSIX 路径：
+ * - `node:*` 保留为 node 内建模块；
+ * - 相对路径按导入方文件的绝对位置解析；绝对路径直接使用；`file:` URL 先经 `fileURLToPath` 转绝对路径；
+ * - 统一对 `compilerRoot` 取 `relative` 并转为 POSIX 分隔符；
+ * - 越出 `compilerRoot` 的路径标为 `outside`，由调用方失败关闭拦截。
+ */
+export function resolveTarget(
+  relFile: string,
+  specifier: string,
+  compilerRoot: string = defaultCompilerRoot,
+): ResolvedTarget {
   const normFile = relFile.replace(/\\/g, "/");
-  if (specifier.startsWith("node:")) return specifier;
-  if (specifier.startsWith(".")) {
-    return posix.normalize(posix.join(posix.dirname(normFile), specifier));
+  if (specifier.startsWith("node:")) return { kind: "node", target: specifier };
+
+  const absRoot = resolve(compilerRoot);
+  const toRelativeToRoot = (absTarget: string): ResolvedTarget => {
+    const rel = relative(absRoot, absTarget).replace(/\\/g, "/");
+    if (rel === "" || rel === ".." || rel.startsWith("../") || isAbsolute(rel)) {
+      return { kind: "outside", target: rel || absTarget.replace(/\\/g, "/") };
+    }
+    return { kind: "inside", target: rel };
+  };
+
+  if (/^file:/i.test(specifier)) {
+    try {
+      const absTarget = resolve(fileURLToPath(specifier));
+      return toRelativeToRoot(absTarget);
+    } catch {
+      return { kind: "invalid_url", target: specifier, reason: "非法 file: 导入 URL" };
+    }
   }
-  if (specifier.startsWith("/")) {
-    return posix.normalize(specifier);
+
+  const cleanSpec = specifier.replace(/[?#].*$/, "");
+  if (cleanSpec.startsWith(".")) {
+    const absImporterDir = dirname(resolve(absRoot, normFile));
+    const absTarget = resolve(absImporterDir, cleanSpec);
+    return toRelativeToRoot(absTarget);
   }
-  return specifier;
+
+  if (isAbsolute(cleanSpec) || cleanSpec.startsWith("/")) {
+    const absTarget = resolve(cleanSpec);
+    return toRelativeToRoot(absTarget);
+  }
+
+  return { kind: "bare", target: specifier };
+}
+
+/** 将导入说明符规范化为相对 compiler 根的 POSIX 路径（保留 node:* 与裸包名），彻底解析越根折回、绝对路径与 file:// URL */
+export function normalizeTarget(
+  relFile: string,
+  specifier: string,
+  compilerRoot: string = defaultCompilerRoot,
+): string {
+  return resolveTarget(relFile, specifier, compilerRoot).target;
+}
+
+function isManagedFile(file: string): boolean {
+  return (
+    file.startsWith("src/backend/lower/") ||
+    RT_ISOLATED_FILES.has(file) ||
+    file === "runtime/arena_rt.ts" ||
+    file === "runtime/jrt.ts" ||
+    file.startsWith("src/core/") ||
+    file.startsWith("src/backend/js/")
+  );
 }
 
 type CheckVerdict = { readonly ok: true; readonly whitelisted?: boolean } | { readonly ok: false; readonly rule: string };
 
 /** 按设计卡 §3.4 六类目标规则矩阵校验单条导入 */
-export function checkSingleImport(relFile: string, imp: ExtractedImport): CheckVerdict {
+export function checkSingleImport(
+  relFile: string,
+  imp: ExtractedImport,
+  compilerRoot: string = defaultCompilerRoot,
+): CheckVerdict {
   const file = relFile.replace(/\\/g, "/");
+  if (!isManagedFile(file)) return { ok: true };
   if (imp.specifier === null) {
     return { ok: false, rule: "动态 import() 必须使用静态字符串字面量路径" };
   }
-  const target = normalizeTarget(file, imp.specifier);
+  const resolved = resolveTarget(file, imp.specifier, compilerRoot);
+  if (resolved.kind === "invalid_url") {
+    return { ok: false, rule: resolved.reason };
+  }
+  if (resolved.kind === "outside") {
+    return { ok: false, rule: `受管文件禁止导入 compiler 根之外的路径（${resolved.target}）` };
+  }
+  const target = resolved.target;
 
   // 1. compiler/src/backend/lower/**
   if (file.startsWith("src/backend/lower/")) {
@@ -277,14 +351,17 @@ export function checkSingleImport(relFile: string, imp: ExtractedImport): CheckV
 }
 
 /** 校验一组内存中的（相对路径 → 源码）映射 */
-export function checkSources(sources: ReadonlyMap<string, string>): GuardResult {
+export function checkSources(
+  sources: ReadonlyMap<string, string>,
+  compilerRoot: string = defaultCompilerRoot,
+): GuardResult {
   const violations: GuardViolation[] = [];
   let whitelistHits = 0;
   const files = [...sources.keys()].sort();
   for (const file of files) {
     const content = sources.get(file)!;
     for (const imp of extractImports(file, content)) {
-      const verdict = checkSingleImport(file, imp);
+      const verdict = checkSingleImport(file, imp, compilerRoot);
       if (!verdict.ok) {
         violations.push({
           file,
@@ -341,6 +418,8 @@ interface SelfTestCase {
   readonly expectViolations: number;
   readonly expectRuleSubstr?: string;
 }
+
+const SELF_TEST_ROOT = resolve("/repo/compiler");
 
 const SELF_TESTS: readonly SelfTestCase[] = [
   // ---- 规则 1：backend/lower/** ----
@@ -561,6 +640,38 @@ const SELF_TESTS: readonly SelfTestCase[] = [
     expectRuleSubstr: "verify/",
   },
   {
+    name: "绕过 6（H04）：backend/js/ 越出 compiler 根再折回 ../../../../compiler/src/verify/ 必须抓到",
+    file: "src/backend/js/gen.ts",
+    code: `import { checkOwnership } from "../../../../compiler/src/verify/ownership_checker.ts";\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "verify/",
+  },
+  {
+    name: "绕过 7（H05）：backend/js/ 绝对路径 <compiler>/src/verify/ 必须抓到",
+    file: "src/backend/js/gen.ts",
+    code: `import { checkOwnership } from ${JSON.stringify(join(SELF_TEST_ROOT, "src", "verify", "ownership_checker.ts"))};\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "verify/",
+  },
+  {
+    name: "绕过 8（H06）：backend/js/ file:// URL 指向 src/verify/ 必须抓到",
+    file: "src/backend/js/gen.ts",
+    code: `import { checkOwnership } from ${JSON.stringify(pathToFileURL(join(SELF_TEST_ROOT, "src", "verify", "ownership_checker.ts")).href)};\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "verify/",
+  },
+  {
+    name: "绕过 9：受管文件越出 compiler 根（相对/绝对/file://）失败关闭必抓",
+    file: "src/backend/js/gen.ts",
+    code: [
+      `import { a } from "../../../../tools/preflight.ts";`,
+      `import { b } from "/outside/secret.ts";`,
+      `import { c } from "file:///outside/secret.ts";`,
+    ].join("\n"),
+    expectViolations: 3,
+    expectRuleSubstr: "compiler 根之外",
+  },
+  {
     name: "免疫：单行注释、块注释与字符串字面量里的 import 不算违规",
     file: "src/backend/lower/gc_roots.ts",
     code: [
@@ -581,7 +692,7 @@ const SELF_TESTS: readonly SelfTestCase[] = [
 export function runSelfTest(): { readonly ok: boolean; readonly total: number; readonly failures: readonly string[] } {
   const failures: string[] = [];
   for (const tc of SELF_TESTS) {
-    const res = checkSources(new Map([[tc.file, tc.code]]));
+    const res = checkSources(new Map([[tc.file, tc.code]]), SELF_TEST_ROOT);
     if (res.violations.length !== tc.expectViolations) {
       failures.push(`${tc.name}：期望 ${tc.expectViolations} 处违规，实得 ${res.violations.length} 处（${res.violations.map((v) => `${v.specifier}:${v.rule}`).join("; ")}）`);
       continue;
@@ -627,7 +738,7 @@ function main(): void {
   }
 
   const sources = collectManagedFiles(root);
-  const res = checkSources(sources);
+  const res = checkSources(sources, root);
   if (res.violations.length > 0) {
     console.error(`lower_import_guard：发现 ${res.violations.length} 处违反架构导入方向的导入：`);
     for (const v of res.violations) {
