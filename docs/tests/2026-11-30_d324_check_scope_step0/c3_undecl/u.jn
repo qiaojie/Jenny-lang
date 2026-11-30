@@ -1,0 +1,5 @@
+module u
+pub fn f() -> i64 {
+  val m: HashMap<i64, i64> = HashMap.new()
+  return 1
+}

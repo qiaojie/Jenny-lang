@@ -1,0 +1,3 @@
+module main
+import sub
+pub fn f() -> i64 { return sub.g() }

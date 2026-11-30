@@ -1,0 +1,3 @@
+import a
+fn run_mod(k: i64) -> i64 { return a.mk(k)() }
+test "mod temp callee" { assert(run_mod(4) == 5) }

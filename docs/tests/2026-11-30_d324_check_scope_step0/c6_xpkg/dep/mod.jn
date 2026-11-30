@@ -1,0 +1,7 @@
+module dep
+pub fn g() -> i64 {
+  val s: String = String.from_str("a")
+  val a: String = own s
+  val b: String = own s
+  return 1
+}

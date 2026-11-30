@@ -1,0 +1,9 @@
+```jenny_decl
+module main
+import sub
+pub fn f() -> i64
+```
+
+```jenny_test
+f() => 2
+```

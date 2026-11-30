@@ -1,0 +1,7 @@
+module mv
+pub fn f() -> i64 {
+  val s: String = String.from_str("a")
+  val t: String = own s
+  val u: String = own s
+  return 1
+}

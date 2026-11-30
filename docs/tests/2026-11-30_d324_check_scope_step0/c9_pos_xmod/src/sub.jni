@@ -1,0 +1,4 @@
+```jenny_decl
+module sub
+pub fn g(x: i64) -> i64
+```
