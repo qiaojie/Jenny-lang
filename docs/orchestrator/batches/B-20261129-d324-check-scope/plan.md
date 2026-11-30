@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 6/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
+| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -119,7 +119,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-d324-check-scope · D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B）
 
-- **结论**：独立验收与全量门禁全部通过，分支 `orch/T-20261129-d324-check-scope` 已推送，待合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 1h43m（Agent 1h16m + 测试 27m12s）
 - **累计 Token 与费用**：agy 727.8k · claude 1.53M ($3.40)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-d324-check-scope.md) · [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [详细流水](runs/T-20261129-d324-check-scope.md)

@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-d324-check-scope.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-d324-check-scope
-- 工作分支：orch/T-20261129-d324-check-scope；最新提交：b3cb10ce
-- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261129-d324-check-scope；最新提交：a1ed5387
+- 当前阶段：MERGED（已并入 develop）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 1h43m（Agent 1h16m + 测试 27m12s）；消耗：agy 727.8k · claude 1.53M ($3.40)
 
 ## 状态迁移
@@ -21,6 +21,7 @@
 | 2026-11-30 14:29:41 +09:00 | ACCEPTING | BLOCKED_HUMAN | claude 回执非法；决策单 docs/orchestrator/batches/B-20261129-d324-check-scope/decisions/T-20261129-d324-check-scope_Q1.md |
 | 2026-11-30 14:32:28 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q1：选 A，续跑（→ ACCEPTING）；回执以本会话 05:08 已提交的 StructuredOutput 为准，但提交号已过时：最新提交是 b1a5caab（补跑撤回变异 6/6 变红）。请直接按要求的 JSON 格式重交回执（commit 填 b1a5caab，并把撤回变异已独立重跑写进 summary / human_note），不要再做其他操作，不要后台运行或定时续跑。 |
 | 2026-11-30 14:33:01 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261129-d324-check-scope |
+| 2026-11-30 15:19:59 +09:00 | READY_TO_MERGE | MERGED | status 核对已合入 origin/develop，已自动清理 worktree 与锁 |
 
 ## 主控实测
 
