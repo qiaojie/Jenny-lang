@@ -5,7 +5,7 @@
 - **所属设计：** [`formal_pipeline_integration_design.md`](../../design/tools/formal_pipeline_integration_design.md) §5 `GcCycleAudit.lean` 行、§6 阶段 B 切片 `B2`、§7 Q3、附录 A `M7`
 - **服务目标：** 在 `S2.6` 结构设计卡（[`T-20261129-s2-6-lower-design.md`](../../handoff/T-20261129-s2-6-lower-design.md) C.4）评审前落地 `GcCycleAudit.lean` 机器检查定理与派生向量 `formal/vectors/gc_cycle_audit_cases.json`，为 `S2.6` 四项独立审计（漏根、悬根、漏追踪、漏拆边）提供已证数学规约与可执行测试向量
 - **工作分支：** `orch/T-20261130-formal-b2-gc-cycle-audit`（对照基准：`develop` @ `2ac1bf21`）
-- **状态：** 第 0 步设计卡待独立核对（`STEP0_IMPL` 完成，未写实现代码）
+- **状态：** 🔎 自检通过，待独立验收（`IMPLEMENTING` 完成）
 
 ---
 
@@ -393,11 +393,170 @@
 
 ---
 
+## 1. 实施记录（IMPLEMENTING）
+
+### 1.1 第 0 步核对补充项逐条落实清单
+
+全部 9 条第 0 步核对补充（见交接单第 110–122 行）已逐条落实，零遗漏、零偏离现行规范：
+
+| 核对补充项 | 落实情况与代码落点 |
+| :--- | :--- |
+| 确认项 1（`UniqueBox`/`HandleSlot` 父指针 + `BoxOwnerAlive`/`BoxAcyclic` + `internalInDeg` 排除句柄载荷边） | `HeapInv` 显式包含 `RcConserved ∧ EdgesWellFormed ∧ BoxOwnerAlive ∧ BoxAcyclic ∧ HandleInv`（`GcCycleAudit.lean:486`），并由 `OwnAcyclic` 蕴含 `BoxAcyclic`；`internalInDeg` 仅计 `U` 内 `GcObj` 与 `boxUltimateHost` 落在 `U` 的活盒，句柄载荷边及其直属盒一律归 `externalInDeg`（`GcCycleAudit.lean:380-390`），卷首注释已写明依据（`next/03 §3.2` 第 5 类）。 |
+| 确认项 2（零 import `tools/lib/formal_vectors.ts` + 3 处注释 + `gates.ts:497` 补记） | 新建零导入叶子模块 `tools/lib/formal_vectors.ts`（21 行）；同步更新 `tools/formal_check.ts:6`、`tools/preflight.ts:26-27` 与 `432` 三处注释；`tools/orchestrator/gates.ts:497` 经 `formalModeFor` 自动继承新分组，本单未触碰 `tools/orchestrator/`。 |
+| 确认项 3（同步 `tools/README.md` 第 106 / 141 / 266 行） | 已同步 `tools/README.md` 对应 3 处文档行（按 `implementation_sop.md §4.3` 同触点纯文档连带修复）。 |
+| 确认项 4（句柄判定口径 + `classifyVerdict` 纯函数判定表） | `GCA-11` / `GCA-12` 在 `full` 下为 `ALL_REACHABLE`，`GCA-16` / `GCA-17` 在漏扫下为 `AUDIT_IMBALANCE_DETECTED`；`classifyVerdict` 写成纯函数（`GcCycleAudit.lean:6899`），完整 4 值判定表已写入 `GcCycleAudit.lean` 卷首注释与 `formal/README.md §3.1`。 |
+| 定理 ③：清扫只能有一份定义 | `Step.fallbackSweep` 与 `runScopeExit` 内的钩子收集严格共用同一个 `doFallbackSweep`（`drainCascade ∘ teardownWhiteHandlesFuel ∘ detachWhiteEdges`）与 `drainCascade`；`unroot_after_drop_sound` 归纳证明 `dropThenUnroot` 在每个钩子触发点均满足 `HeapInv ∧ AllLiveRooted ∧ DestroyQueueEmpty` 守卫，必要性反例走同一 `doFallbackSweep`（仅守卫不成立）。 |
+| 定理 ③：钩子与 `in_finalizer` 口径 + 全称量化 `ScopeExitPlan` | 卷首注释对应 `next/03 §4.2`、`§6.1` 第 2 条、`§11` 第 6 条说明仅作用域出口非 `gc` 局部钩子与栈复合内非 `gc` 字段钩子可触发收集；每释一条边均经 `drainCascade` 排空后再运行下一钩子；`ScopeExitPlan` 编码任意位置与次数的钩子并由 `unroot_after_drop_sound` 全称量化。 |
+| 定理 ③：双故障种类 + 可检查 `noPrematureWhiteSweep` | `ExitFault` 同时定义 `.doubleFree (o : GcId)` 与 `.useAfterFree (o : GcId)`（`GcCycleAudit.lean:6014`）；`whiteDisjointFromStackHeld`（`GcCycleAudit.lean:6061`）在每次清扫冻结 `W` 时检查 `W` 与全部未析构栈槽/栈复合所持对象集合不交；充分性同时证 `faults = [] ∧ noPrematureWhiteSweep = true`，两条必要性反例均同时命中 `doubleFree 0`、`useAfterFree 0` 与 `noPrematureWhiteSweep = false`。 |
+| 定理 ③：单复合局部反例 `{g: gc T, f: Res}` + 显式建模前提 | `scopeSingleCompWitnessState`（`GcCycleAudit.lean:6663`）按 `core/02 §3.2` 字段声明逆序先析构 `f`（钩子触发收集）再析构 `g`；显式建模前提“已释放的 `gc` 字段槽立即从 trace 视图移除（对应 `next/03 §3.2` 第 1 条、`§2.2`）”已写入 `GcCycleAudit.lean` 卷首注释，并作为 `S2.6` 合成析构契约记录于下文与交接单汇总。 |
+| 验证补充 (a)–(d) | (a) 全部 6 条反例定理均附 `ReachableState` 证明（由 `Step` 从 `HeapState.empty` 构造，无手搭状态）；(b) `fallback_sweep_surviving_rc_pos`（`GcCycleAudit.lean:5996`）严格陈述于 `detachWhiteEdges` 之后、处理 `W` 名下 `Live` 句柄载荷释放之前；(c) `rcField : Nat` 抽象掉 `u32` 上限由 `B1` 覆盖，已写入卷首注释与本文；(d) `TraceCfg` 开关（`traceDeferredHandles` / `penetrateBoxes` / `omitShadow` / `omitComp`）与 `ExitOrder` 参数均为独立单点分支，支持导出副本单点撤回变异。 |
+
+### 1.2 实际改动文件与提交清单
+
+- **实现提交（Commit 1）：** `bd735911`（`[agy-code] feat(formal): 新增 S2.6 跨堆环审计三定理与向量导出（B2）`），共 12 个文件（`+7884 / -44`）：
+  1. [`formal/JennyCore/GcCycleAudit.lean`](../../../formal/JennyCore/GcCycleAudit.lean)（新建，7,258 行，31 条公开定理，0 `sorry` / 0 `axiom` / 0 `native_decide`）；
+  2. [`formal/JennyCore.lean`](../../../formal/JennyCore.lean)（追加 `import JennyCore.GcCycleAudit`）；
+  3. [`formal/Main.lean`](../../../formal/Main.lean)（接入 `[6] B2 GC Cycle Audit & Scope Exit Probes` 与 `B2 20/20` 计数，新增 `--dump-gc-cycle-cases` 分支并更新用法错误提示）；
+  4. [`formal/tools/audit_axioms.lean`](../../../formal/tools/audit_axioms.lean)（登记 `GcCycleAudit.lean` 全部 31 条公开定理，全仓公开定理总数 191 → 222）；
+  5. [`formal/vectors/gc_cycle_audit_cases.json`](../../../formal/vectors/gc_cycle_audit_cases.json)（由 `node tools/formal_check.ts sync --mode lean` 生成，454 行 / 14,678 字节，`schemaVersion: 1`，20 条用例 `GCA-01`–`GCA-20`，与 Lean 源同批暂存提交）；
+  6. [`formal/README.md`](../../../formal/README.md)（更新 §1、§2、§3.1 B2 定理与 `classifyVerdict` 判定表及 4 刀非同义反复变异记录、§4.2、§4.4、§4.5）；
+  7. [`tools/lib/formal_vectors.ts`](../../../tools/lib/formal_vectors.ts)（新建，21 行，零 import 叶子模块，`LEAN_VECTOR_EXPORTS` 单一真值源）；
+  8. [`tools/formal_check.ts`](../../../tools/formal_check.ts)（从 `./lib/formal_vectors.ts` 导入并原样再导出 `LEAN_VECTOR_EXPORTS`，同步更新第 6 行模块声明）；
+  9. [`tools/preflight.ts`](../../../tools/preflight.ts)（从 `./lib/formal_vectors.ts` 导入 `LEAN_VECTOR_EXPORTS`，`classifyFormalPaths` 改为按 `LEAN_VECTOR_SET` 精确匹配相对路径归组，同步更新第 26–27、432 行注释）；
+  10. [`tools/README.md`](../../../tools/README.md)（同步第 106、141、266 行）；
+  11. [`tools/tests/formal_check_test.ts`](../../../tools/tests/formal_check_test.ts)（更新 `[T-F0]` 与 `[T-F5]` 覆盖 `gc_cycle_audit_cases.json` 的 `X5` 漂移拦截与 `sync`）；
+  12. [`tools/tests/preflight_hooks_tickets_test.ts`](../../../tools/tests/preflight_hooks_tickets_test.ts)（更新 `case12` 覆盖 `gc_cycle_audit_cases.json` 归 `leanVec`/`--mode lean`、子目录同名不误认、`12b` 桩与 `12d` 真 `git commit` 钩子）。
+
+### 1.3 三条目标定理最终陈述、与设计文档 §5 差异及 `S2.6` C.4 对照表
+
+#### 定理 ①：`rc_step_preserves_cross_domain_indegree`（[`GcCycleAudit.lean:5856-5858`](../../../formal/JennyCore/GcCycleAudit.lean#L5856-L5858)）
+
+```lean
+theorem rc_step_preserves_cross_domain_indegree {s : HeapState} (hReach : ReachableState s) :
+    ∀ o, isLiveGc s o → rcFieldOf s o = totalInDeg s o
+```
+
+- 支撑引理：`step_preserves_heapInv`（`:4741`）、`heapInv_empty`（`:5840`）、`reachableState_heapInv`（`:5850`）。
+- **与 `formal_pipeline_integration_design.md §5` 差异**：定理名沿用；将堆图结构前提（`EdgesWellFormed`、`BoxOwnerAlive`、`BoxAcyclic`、`HandleInv`）显式打包进 `HeapInv` 随归纳同证，并把 `Step.fallbackSweep` 纳入单步守恒归纳。`rcField : Nat` 抽象了 `u32` 上限（溢出回滚归 `B1` 覆盖）。
+
+#### 定理 ②：`audit_equation_characterizes_unreachable_cycles` 与 5 条独立推论（[`GcCycleAudit.lean:5863-6004`](../../../formal/JennyCore/GcCycleAudit.lean#L5863-L6004)）
+
+```lean
+theorem audit_equation_characterizes_unreachable_cycles
+    {s : HeapState} (hReach : ReachableState s) (hRoot : AllLiveRooted s)
+    (M' : GcId → Bool) (hSub : ∀ g, M' g = true → Reachable s g) :
+    (∀ o, isUnmarkedLiveB s M' o = true → rcFieldOf s o = internalInDeg s (isUnmarkedLiveB s M') o) ↔
+    (∀ o, isUnmarkedLiveB s M' o = true → ¬ Reachable s o)
+```
+
+- 5 条独立推论定理（全部入库登记于 `audit_axioms.lean`）：
+  1. `audit_imbalance_of_missed_reachable`（`:5871`）
+  2. `missed_root_implies_strict_imbalance`（`:5879`）
+  3. `missed_deferred_handle_implies_strict_imbalance`（`:5893`）
+  4. `missed_box_penetration_implies_strict_imbalance`（`:5923`）
+  5. `fallback_sweep_surviving_rc_pos`（`:5996`，严格定界于 `detachWhiteEdges` 之后、`W` 名下 `Live` 句柄 teardown 之前）
+- 可执行追踪桥接定理：`computeMarkSet_sound`（`:610`）、`computeMarkSet_complete`（`:765`）、`computeMarkSet_sub_reachable`（`:832`）。
+- **与 `formal_pipeline_integration_design.md §5` 差异**：定理名沿用；收紧为对任意欠标记集 `M' ⊆ Reachable(s)` 成立（而非仅完整标记集 `M`），并增补 5 条独立推论与 1 条 `M' ⊆ Reach` 必要性反例定理 `counterexample_overmark_breaks_audit_iff`（`:6865`）。
+
+#### 定理 ③：`unroot_after_drop_necessary_and_sound`（[`GcCycleAudit.lean:6712-6736`](../../../formal/JennyCore/GcCycleAudit.lean#L6712-L6736)）
+
+```lean
+theorem unroot_after_drop_necessary_and_sound :
+    (∀ (s : HeapState) (plan : ScopeExitPlan),
+      ReachableState s → AllLiveRooted s → DestroyQueueEmpty s → PlanReadsSafe s plan →
+      let r := runScopeExit .dropThenUnroot s plan
+      HeapInv r.state ∧ AllLiveRooted r.state ∧ DestroyQueueEmpty r.state ∧
+      r.faults = [] ∧ r.noPrematureWhiteSweep = true) ∧
+    (∃ (s : HeapState) (plan : ScopeExitPlan),
+      ReachableState s ∧ AllLiveRooted s ∧ DestroyQueueEmpty s ∧
+      let rBad := runScopeExit .bulkUnrootThenDrop s plan
+      let rGood := runScopeExit .dropThenUnroot s plan
+      ExitFault.doubleFree 0 ∈ rBad.faults ∧
+      ExitFault.useAfterFree 0 ∈ rBad.faults ∧
+      rBad.noPrematureWhiteSweep = false ∧
+      rGood.faults = [] ∧ rGood.noPrematureWhiteSweep = true) ∧
+    (∃ (s : HeapState) (plan : ScopeExitPlan),
+      ReachableState s ∧ AllLiveRooted s ∧ DestroyQueueEmpty s ∧
+      let rBad := runScopeExit .unrootBeforeDrop s plan
+      let rGood := runScopeExit .dropThenUnroot s plan
+      ExitFault.doubleFree 0 ∈ rBad.faults ∧
+      ExitFault.useAfterFree 0 ∈ rBad.faults ∧
+      rBad.noPrematureWhiteSweep = false ∧
+      rGood.faults = [] ∧ rGood.noPrematureWhiteSweep = true)
+```
+
+- 拆分为 3 条独立公开定理组合导出：`unroot_after_drop_sound`（`:6606`）、`unroot_after_drop_necessary_bulk`（`:6639`）、`unroot_after_drop_necessary_single`（`:6687`）。
+- **与 `formal_pipeline_integration_design.md §5` 差异**：定理名沿用；充分性显式增加 `DestroyQueueEmpty`（对齐 `next/03 §11` 第 6 条）、`PlanReadsSafe`（钩子仅读未析构栈持有对象），并在结论里同时证明零故障（排除 `doubleFree` 与 `useAfterFree`）、`noPrematureWhiteSweep = true` 及出口后堆不变式保持；必要性细化为批量先摘根与单复合变量 `{g: gc T, f: Res}` 先摘根两个可达见证反例。
+
+#### 给 `S2.6` 设计卡 C.4 的“四项独立审计 ↔ 已证定理 / 向量”最终对照表
+
+| `S2.6` C.4 审计项 | 可直接引用的已证定理（`formal/JennyCore/GcCycleAudit.lean`） | `formal/vectors/gc_cycle_audit_cases.json` 对应用例 |
+| :--- | :--- | :--- |
+| **1. 漏根（Missed Root）** | `audit_equation_characterizes_unreachable_cycles`（`:5863`）、`missed_root_implies_strict_imbalance`（`:5879`）、`missed_deferred_handle_implies_strict_imbalance`（`:5893`）、`unroot_after_drop_necessary_and_sound`（`:6712`） | `GCA-14`、`GCA-15`、`GCA-16`、`GCA-17` |
+| **2. 悬根（Dangling / Stale Root）** | `rc_step_preserves_cross_domain_indegree`（`:5856`，经 `HeapInv.wf` 保障一切活根必指非 `DEAD` 对象）、`counterexample_overmark_breaks_audit_iff`（`:6865`）、`unroot_after_drop_necessary_and_sound`（`:6712`） | `GCA-19`、`GCA-20` |
+| **3. 漏追踪（Missed Trace）** | `audit_equation_characterizes_unreachable_cycles`（`:5863`）、`missed_box_penetration_implies_strict_imbalance`（`:5923`）、`missed_deferred_handle_implies_strict_imbalance`（`:5893`）、`computeMarkSet_sound` / `computeMarkSet_complete`（`:610` / `:765`） | `GCA-07`–`GCA-13`（正例）、`GCA-16`、`GCA-18`（漏追踪负例） |
+| **4. 漏拆边（Missed Detach）** | `rc_step_preserves_cross_domain_indegree`（`:5856`，含 `Step.fallbackSweep` 步进守恒）、`fallback_sweep_surviving_rc_pos`（`:5996`） | `GCA-01`–`GCA-04`、`GCA-07`、`GCA-08`（含 `GCA-03` 的 `W → M` 跨界拆边边界） |
+
+### 1.4 失败关闭防线（FC1–FC8）精确落点核对表
+
+| 编号 | 实际落点（`文件:行号`） | 核对结论 |
+| :-: | :--- | :--- |
+| **FC1** | [`formal/JennyCore/GcCycleAudit.lean:1-7258`](../../../formal/JennyCore/GcCycleAudit.lean#L1-L7258)、[`formal/JennyCore.lean:8`](../../../formal/JennyCore.lean#L8)、[`formal/tools/audit_axioms.lean:219-250`](../../../formal/tools/audit_axioms.lean#L219-L250) | 已闭环：`X1` 0 违例、`X2` 0 警告、`X4` 222/222 定理一一对应且公理闭包在白名单内 |
+| **FC2** | [`formal/Main.lean:185-189`](../../../formal/Main.lean#L185-L189) | 已闭环：未知参数退出码 `1`，`--dump-gc-cycle-cases` 直接输出确定性 JSON（无时间戳/路径） |
+| **FC3** | [`formal/JennyCore/GcCycleAudit.lean:7146-7182`](../../../formal/JennyCore/GcCycleAudit.lean#L7146-L7182)（`gcCycleProbes` / `gcCycleProbes_ok`）与 [`formal/Main.lean:170-177`](../../../formal/Main.lean#L170-L177) | 已闭环：20 条用例全经合法步进状态验证，`gcCycleProbes_ok : gcCycleProbes = true := rfl` 与 `X3` `B2 20/20 PROBES PASSED` 双重验证 |
+| **FC4** | [`tools/lib/formal_vectors.ts:18-21`](../../../tools/lib/formal_vectors.ts#L18-L21)、[`tools/formal_check.ts:41,61`](../../../tools/formal_check.ts#L41)、[`tools/preflight.ts:53,434`](../../../tools/preflight.ts#L53) | 已闭环：单一真值源零手抄副本，两处同源消费 |
+| **FC5** | [`tools/preflight.ts:451-462`](../../../tools/preflight.ts#L451-L462) | 已闭环：按完整相对路径 `rel = f.slice(FORMAL_VECTOR_PATHS.length)` 查 `LEAN_VECTOR_SET`，`formal/vectors/sub/f1_predicates.json` 归 `tlaVec` 并由 `case12` 实测覆盖 |
+| **FC6** | [`tools/preflight.ts:53-54`](../../../tools/preflight.ts#L53-L54) | 已闭环：`preflight.ts` 仅从 `./lib/formal_vectors.ts` 运行期导入，继续只 `import type` 自 `./formal_check.ts`，通过 `orchestrator_v1_1_test.ts` 8g 与 `case12` `FORMAL_STUB` 测试 |
+| **FC7** | [`tools/formal_check.ts:792-797,869-900,1116-1130`](../../../tools/formal_check.ts#L869-L900) | 已闭环：`X5` 与 `sync` 自动遍历 `LEAN_VECTOR_EXPORTS` 两项向量，单字节差异即 FAIL（`[T-F5]` 实测） |
+| **FC8** | [`formal/JennyCore/GcCycleAudit.lean:6616-6880`](../../../formal/JennyCore/GcCycleAudit.lean#L6616-L6880)（6 条反例定理 + 5 条 `ReachableState` 见证证明）及下文 §1.5 临时变异实测 | 已闭环：`rcField` 严格局部增量维护，6 条反例入库经 `X4` 审计，4 刀临时变异 4/4 被 `lake build` 击杀 |
+
+### 1.5 非同义反复自证与临时变异实测（M7）
+
+1. **入库且经 `X4` 审计的 6 条反例定理（全部自带 `ReachableState` 步进见证）：**
+   - `unroot_after_drop_necessary_bulk`（`:6639`，见证 `scopeBulkWitness_reachable` `:6623`）
+   - `unroot_after_drop_necessary_single`（`:6687`，见证 `scopeSingleCompWitness_reachable` `:6670`）
+   - `counterexample_omit_deferred_handle_imbalance`（`:6776`，见证 `deferredHandleWitness_reachable` `:6752`）
+   - `counterexample_omit_box_penetration_imbalance`（`:6809`，见证 `boxPenetrationWitness_reachable` `:6797`）
+   - `counterexample_omit_root_imbalance`（`:6824`，见证 `scopeBulkWitness_reachable` `:6623`）
+   - `counterexample_overmark_breaks_audit_iff`（`:6865`，见证 `unreachableTwoCycle_reachable` `:6846`）
+2. **独立临时副本 4 刀非同义反复变异实测（仅在 `/tmp` 副本上执行并已清理，未提交）：**
+   - **M1（`Step.copyEdge` 去掉 `incRc`）**：`lake build` 退出码 `1`，报 3 处错误（`step_preserves_heapInv`、`unreachableTwoCycle_reachable` 失败）；
+   - **M2（`detachWhiteEdges` 去掉存活对象 `- internalInDeg s W p.1` 减计）**：`lake build` 退出码 `1`，报 5 处错误（`detachWhiteEdges_preserves`、`gcCycleProbes_ok` 失败）；
+   - **M3（`TraceCfg.full` 将 `traceDeferredHandles` 改为 `false`）**：`lake build` 退出码 `1`，报 8 处错误；
+   - **M4（`TraceCfg.full` 将 `penetrateBoxes` 改为 `false`）**：`lake build` 退出码 `1`，报 14 处错误。
+
+### 1.6 提交态实测验证汇总（基于提交 `bd735911`）
+
+| 验证项 | 执行方式与范围 | 实测结果 |
+| :--- | :--- | :--- |
+| **形式化红线 `X1`–`X5`** | `git archive HEAD` 干净导出副本执行 `node tools/formal_check.ts check --mode lean` | **全部 PASS（退出码 `0`）**：`X1` 扫 12 个 `.lean` 文件 0 违例；`X2` 冷构建 `lake build` 退出码 0、0 warning（197.1s，23 jobs）；`X3` `F0 17/17 AND F1 103/103 F2 29/29 B2 20/20 PROBES PASSED`（0.9s）；`X4` `JennyCore.*` 9 模块 / 8415 常量 / 222 条源码公开定理 == 222 条审计登记、0 公理常量、公理闭包 ⊆ 白名单（7.1s）；`X5` `f1_predicates.json`（137,937 字节）与 `gc_cycle_audit_cases.json`（14,678 字节，20 条用例）逐字节一致 |
+| **编译器全量回归（含四个 `*-check` 与 `E42`）** | 干净导出副本执行 `cd compiler && node tools/regress.ts` | **42 / 42 项通过**（总耗时 347.3s）：`E1` grammar-check、`E2` diag-check、`E3` attr-check、`E26` builtin-check 全绿；`E42` `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)` |
+| **规范目录覆盖校验** | 干净导出副本执行 `cd compiler && node tools/regress.ts --catalog` | **通过**：出处 309 个 ID，清单 309 个 ID，一致 |
+| **`tools/` 类型检查** | `npm --prefix tools run typecheck` | **通过（退出码 `0`，0 错误）** |
+| **`formal_check_test.ts`** | `node tools/tests/formal_check_test.ts` | **132 通过，0 失败**（含真实 worktree `formal_check.ts check --mode lean` 4.0s PASS） |
+| **`preflight_hooks_tickets_test.ts`** | `JENNY_PHT_ONLY=12 node tools/tests/preflight_hooks_tickets_test.ts` | **`case12` 41 / 41 通过，0 失败**（耗时 64s；全量运行为 162/164，仅既有的无关 `case6` 失配，详见 `## 需留意事项（告知）`） |
+| **`orchestrator_v1_1_test.ts`** | `node tools/tests/orchestrator_v1_1_test.ts` | **211 通过，0 失败**（含 V1.1 8g 顶层 `await` 守卫） |
+| **临时克隆真实 `pre-commit` 钩子** | 独立 `/tmp` 克隆执行 `git -c core.hooksPath=tools/githooks commit` | **通过**：仅暂存 `gc_cycle_audit_cases.json` 被拒（退出码 `1`）；与 `GcCycleAudit.lean` 同批暂存放行（退出码 `0`） |
+| **最终 `preflight` 门禁** | 文档收口提交后执行 `node tools/preflight.ts --task T-20261130-formal-b2-gc-cycle-audit --base develop` | 待收口提交后立即实测（结果见最终回执） |
+
+### 1.7 台账更新
+
+无需更新台账（本单不修改 `docs/ledger/compiler.md`、`docs/ledger/formal.md` 或任何提案状态）。
+
+### 1.8 没做 / 交接给下游
+
+- **不改 `compiler/`（含 `compiler/tests/runtime/`）**：消费 `formal/vectors/gc_cycle_audit_cases.json` 的 `jrt` 运行期测试（`E18`）交由 `S2.6` 实施单落地；
+- **不建模 `S2.7` 域结束第 2–7 步协议**：交由 `B3` `GcTeardownK7.tla`；
+- **交接给 `S2.6` 合成析构的关键契约**：复合局部按逆序逐字段析构时，每个已释放的 `gc` 字段槽必须立即置空并对 `trace_fn` 不可见（对应 `next/03 §3.2` 第 1 条、`§2.2`），从而满足定理 ③ `unroot_after_drop_sound` 的前置假设，确保后续非 `gc` 字段钩子触发收集时不会二次追踪已释放字段。
+
+---
+
 ## 需留意事项（告知）
 
-1. **工具单测替身与顶层 `await` 约束**：扫描 `tools/tests/preflight_hooks_tickets_test.ts:909` 与 `tools/tests/orchestrator_v1_1_test.ts:861` 发现，`preflight.ts` 不能直接运行期 `import { LEAN_VECTOR_EXPORTS } from "./formal_check.ts"`（会破坏 `FORMAL_STUB` 替身并触碰顶层 `await` 架构边界），因此设计卡规划将 `LEAN_VECTOR_EXPORTS` 抽入零依赖叶子模块 `tools/lib/formal_vectors.ts` 供两处共用。
-2. **假 `lake` 夹具联动**：`tools/tests/formal_check_test.ts:549-581` 与 `638-673` 的假 `lake` 夹具与 `sync` 用例目前仅模拟 `f1_predicates.json`，实施时需一并补齐 `--dump-gc-cycle-cases` 与 `gc_cycle_audit_cases.json`，否则原有 `[T-F5]` 用例会变红。
-3. **`tools/README.md` 同步待核对确认**：`tools/README.md` 第 106 / 141 / 266 行仍记录旧的 `gc_` 前缀归组口径，已列入“请验收线确认项 3”供核对线定夺是否同批更新。
+1. **`S2.6` 合成析构契约（已释放 `gc` 字段槽立即对 `trace_fn` 不可见）**：定理 ③ 充分性显式依赖 `removeEdgeFromLoc` 语义——复合局部析构单个 `gc` 字段后，该字段槽在后续非 `gc` 字段钩子运行前必须已清空并对 `trace_fn` 不可见（依据 `next/03 §3.2` 第 1 条、`§2.2`）。请 `S2.6` 设计卡与实施单将该约束列为合成析构的硬不变量。
+2. **`rcField : Nat` 抽象与 `B1` 分工**：`GcCycleAudit.lean` 将 `rcField` 建模为无上界 `Nat`，抽象掉了 `u32` 溢出与回滚语义（由 `B1` `GcRcGuard.tla` 按 `next/03 §2.2` 第 5 条覆盖）。
+3. **`tools/orchestrator/gates.ts:497` 自动继承新分组**：`gates.ts` 调用 `formalModeFor` 复用 `tools/preflight.ts` 的 `classifyFormalPaths`，经由 `tools/lib/formal_vectors.ts` 自动把 `gc_cycle_audit_cases.json` 归入 `lean` 轨，本单无需改动 `tools/orchestrator/`。
+4. **基线既有无关测试漂移（`tools/tests/preflight_hooks_tickets_test.ts` `case6`）**：全量执行 `node tools/tests/preflight_hooks_tickets_test.ts` 实测 162/164 通过，本单涉及的 `case12`（41/41）及 `case0`–`case5`、`case7`–`case11` 全部通过；仅既有 `case6` 有 2 条断言失败。原因为 `develop` 基线上 `compiler/src/check_file.ts:444` 的函数签名已变更为 `export function checkFile(file: string, allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult {`，而 `preflight_hooks_tickets_test.ts:507` 硬编码的旧锚点 `INJECT_ANCHOR` 未带 `gcOpts` 参数导致字符串替换为空操作、进而未触发 `impact_scan`。因超出本单范围，未修改 `case6` 或 `compiler/`，供后续排期单独修复。
 
 ---
 

@@ -120,3 +120,31 @@
 - 【定理③：故障种类与充分性结论】故障枚举除 .doubleFree 外，还要加一种释放后访问故障，至少覆盖“对 DEAD 对象 rcField--”和“追踪 / 钩子访问 DEAD 对象”两种情形。充分性要同时排除两者，以满足交接单“全程无重复释放、无释放后访问”。NoPrematureWhiteSweep 须写成可检查的定义：每次清扫冻结的 W，与所有尚未析构的变量或字段指向的对象集合不相交。
 - 【定理③：复合局部的反例与建模前提】“单变量先摘根后析构”的反例须按 core/02 §3.2 的字段声明逆序来构造，例如 {g: gc T, f: Res}，f 先析构，其钩子触发收集。充分性依赖一条前提：已释放的 gc 字段槽立即从 trace 视图移除。这条要在卷首写成显式建模前提，依据标 next/03 §3.2 第 1 条（宿主清空内容，trace_fn 见空即返）、§2.2（持有位置销毁），并在交接汇总里作为 S2.6 合成析构的契约告知。实施中如果判定规范不能支撑这条前提，就登记 G-xx 并按交接单停单（NEED_HUMAN），不得自行择一。
 - 【验证补充】(a) 6 条反例定理的见证状态都必须附带 ReachableState 证明（由 Step 从空堆构造），不能手搭状态。(b) fallback_sweep_surviving_rc_pos 只陈述拆完 W 边之后、处理 W 对象名下 Live 主柄（载荷释放）之前的那一时刻：载荷释放可以合法地让 M 中对象归零入队，陈述里要写清这个边界。(c) rcField : Nat 抽象掉了 u32 上限，在“不建模”一节里注明由 B1 覆盖（§2.2 第 5 条）。(d) 计算 Deferred 追踪、盒穿透和出口次序的代码，须写成能单点改动的独立分支（例如 computeMarkSet 的配置开关、runScopeExit 的次序参数），方便验收线在导出副本上独立做至少 3 刀撤回变异。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与分支：** `agy-code`，分支 `orch/T-20261130-formal-b2-gc-cycle-audit`（对照基准 `develop` @ `2ac1bf21`）
+- **核心提交：**
+  - `bd735911`：`[agy-code] feat(formal): 新增 S2.6 跨堆环审计三定理与向量导出（B2）`（12 个文件，`+7884 / -44`）
+  - 任务日志与本交接单汇总见随后的 `docs(tasks)` 收口提交
+- **主要交付物：**
+  1. [`formal/JennyCore/GcCycleAudit.lean`](../../formal/JennyCore/GcCycleAudit.lean)（7,258 行，31 条公开定理，全部登记进 [`formal/tools/audit_axioms.lean`](../../formal/tools/audit_axioms.lean) 并经 `X4` 审计）：
+     - 定理 ① `rc_step_preserves_cross_domain_indegree`（由 `step_preserves_heapInv` 经全步进动作归纳，含 `Step.fallbackSweep`）；
+     - 定理 ② `audit_equation_characterizes_unreachable_cycles` + 5 条独立推论（`audit_imbalance_of_missed_reachable`、`missed_root_implies_strict_imbalance`、`missed_deferred_handle_implies_strict_imbalance`、`missed_box_penetration_implies_strict_imbalance`、`fallback_sweep_surviving_rc_pos`）+ 可执行追踪桥接定理（`computeMarkSet_sound` / `computeMarkSet_complete` / `computeMarkSet_sub_reachable`）；
+     - 定理 ③ `unroot_after_drop_necessary_and_sound`（拆分为 `unroot_after_drop_sound`、`unroot_after_drop_necessary_bulk`、`unroot_after_drop_necessary_single`，与 `Step.fallbackSweep` 严格共用同一份 `doFallbackSweep` / `drainCascade`，覆盖 `doubleFree` 与 `useAfterFree` 双故障及可检查 `noPrematureWhiteSweep`）；
+     - 6 条带 `ReachableState` 步进见证的反例定理，以及可执行探针 `gcCycleProbes` / `gcCycleProbes_ok`（`rfl`）与纯函数判定表 `classifyVerdict`。
+  2. [`formal/vectors/gc_cycle_audit_cases.json`](../../formal/vectors/gc_cycle_audit_cases.json)（14,678 字节，20 条用例 `GCA-01`–`GCA-20`，由 `node tools/formal_check.ts sync --mode lean` 生成并与 Lean 源同批暂存提交），以及 [`formal/Main.lean`](../../formal/Main.lean) 新增 `--dump-gc-cycle-cases` 与 `B2 20/20` 探针输出。
+  3. 工具接线：新建零依赖叶子模块 [`tools/lib/formal_vectors.ts`](../../tools/lib/formal_vectors.ts) 作为 `LEAN_VECTOR_EXPORTS` 单一真值源，[`tools/formal_check.ts`](../../tools/formal_check.ts) 与 [`tools/preflight.ts`](../../tools/preflight.ts) 同源消费；`classifyFormalPaths` 按登记表相对路径归组（`tools/orchestrator/gates.ts:497` 经 `formalModeFor` 自动继承）；同步更新 [`tools/tests/formal_check_test.ts`](../../tools/tests/formal_check_test.ts)、[`tools/tests/preflight_hooks_tickets_test.ts`](../../tools/tests/preflight_hooks_tickets_test.ts)、[`formal/README.md`](../../formal/README.md) 与 [`tools/README.md`](../../tools/README.md)。
+- **交接给 `S2.6` 合成析构的显式契约告知：**
+  - 定理 ③ 充分性依赖前提“复合局部逐字段逆序析构时，每个已释放的 `gc` 字段槽须立即置空并对 `trace_fn` 不可见”（依据 `next/03 §3.2` 第 1 条、`§2.2`），请 `S2.6` 设计卡与实施单将该约束固化为合成析构不变量；另 `rcField : Nat` 抽象掉了 `u32` 上限（由 `B1` 覆盖）。
+  - 供 `S2.6` 设计卡 C.4 直接引用的“四项审计 ↔ 定理 / 向量”对照表见任务日志 [`docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md`](../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) §1.3。
+- **提交态实测验证结果（详见任务日志 §1.5–§1.6）：**
+  - 干净导出副本 `node tools/formal_check.ts check --mode lean`：`X1`–`X5` 全部 PASS（12 个 `.lean` 文件 0 违例、`lake build` 23 jobs 0 warning、`F0 17/17 AND F1 103/103 F2 29/29 B2 20/20 PROBES PASSED`、`X4` 9 模块 / 8415 常量 / 222 条公开定理 == 222 条登记、`X5` 两份向量逐字节一致）；
+  - 非同义反复 4 刀独立临时变异（`M1` 漏 `incRc`、`M2` 漏拆边减计、`M3` 关 `Deferred` 追踪、`M4` 关盒穿透）：4/4 被 `lake build` 击杀；
+  - 干净导出副本 `cd compiler && node tools/regress.ts`：**42 / 42 项通过**（含四个 `*-check` 及 `E42`），`--catalog` 309/309 一致；
+  - `npm --prefix tools run typecheck` 通过（0 错误）；`formal_check_test.ts` 132/132 通过；`preflight_hooks_tickets_test.ts` `case12` 41/41 通过（注：全量运行 162/164，仅既有的无关 `case6` 因 `develop` 基线 `checkFile` 签名新增 `gcOpts` 致旧锚点失配，已记入任务日志告知项）；`orchestrator_v1_1_test.ts` 211/211 通过；
+  - 临时克隆经真实 `tools/githooks` `pre-commit` 验证：单改 `gc_cycle_audit_cases.json` 拒绝（退出码 1），与 Lean 源同批暂存放行（退出码 0）。
+  - 无需更新台账。
