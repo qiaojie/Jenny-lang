@@ -216,3 +216,19 @@
   - `node tools/formal_check.ts check --mode tla`：**`[PASS] X6`**（`GcRcGuard` 49.5s 0 违例、`GcTeardownK7` 7.9s 0 违例、`M1`–`M5` 与 `K7-M1`～`K7-M9` 14/14 刀全杀、两份向量逐字节一致）；
   - `regress.ts`：**43/43 通过**（337.6s，四个 `*-check` 零漂移，E42 `predicate 120/120, matrix 198/198`），`--catalog` 309/309 一致。
 - **台账：** 无需更新台账。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** claude-acceptance（2026-12-01），报告 [`2026-11-30_formal_b3_gc_teardown_k7_acceptance_rework.md`](../tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance_rework.md)
+- **核对：**
+  - 上轮 5 条返工项全部关闭；
+  - 基准 36,012 / 21,450 / 深度 57，0 违例；
+  - `K7-M8` 击中 `Inv_WhiteRcUntouched`、`K7-M9` 击中 `Inv_DrainedSafe`，均复测变红；
+  - 复核轮独立变异 NM2、NM4、NM6 均变红，其中 NM6 证明快照子句不空转；
+  - 向量只有 K7-V14 的步骤顺序随临时 guard 收紧而变化，B1 向量与源码零改动；
+  - 修法均为根本。
+- **告知：**
+  - 临时 guard 生命期只在动作守卫里收紧，没有对应的不变量；
+  - `liveEdgeReleaseCounts` 写死小世界拓扑；
+  - R9“拆边一半不可观察”与第 4、6 步的 `get` 探针留给 S2.7 回放补。
