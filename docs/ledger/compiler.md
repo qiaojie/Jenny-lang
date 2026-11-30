@@ -123,6 +123,7 @@
 | [**D325**](#d325) | `jenny check <目录>`（及 `parse` / `run`）未先判定目录路径，直接 `readFileSync` 抛未捕获 `EISDIR` 崩溃 | `T-20261129-d324-check-scope` 交接单起草与第 0 步基线复现（`a01b794e`） | check_file.ts `loadFile` / jenny.ts CLI 路径校验 | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
 | [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
 | [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
+| [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
 
 ## 条目详情
 
@@ -1720,6 +1721,19 @@
 - **修法 / 关闭条件**：在 `decl_check` 的一元 `*` 解引用检查处对非引用/不可解引用操作数稳定发射类型诊断（如 `E0345` / 既有解引用诊断）并填 `OPAQUE` 哨兵，消除 `TyCoverageError`；补反例语料
 - **状态轨迹**：
   - 开放（🟡 Minor，基线既有，与 `D324` 根因独立，`T-20261129-d324-check-scope` 不修，待排期）
+
+### D328
+
+> **`tools/tests/preflight_hooks_tickets_test.ts` `case6` 的注入锚点 `INJECT_ANCHOR` 仍写 `checkFile` 旧签名，注入成空操作，`impact_scan` 预测外断言 2 条失败**
+
+- **来源**：`T-20261130-formal-b2-gc-cycle-audit` 独立验收（[`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`](../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md) §7 第 1 条；实施方任务日志“需留意事项”第 4 条先报）
+- **归属**：研发工具单测（`tools/tests/preflight_hooks_tickets_test.ts` 第 507 行 `INJECT_ANCHOR`）
+- **运行违例**：否（只影响 preflight 第 6 项的自动化造错单测，不影响编译器或门禁本身）
+- **现象**：`compiler/src/check_file.ts:444` 已改为 `checkFile(file: string, allowVnext: boolean, gcOpts?: GcPolicyOptions)`，`case6` 仍按旧串 `checkFile(file: string, allowVnext: boolean): FrontendResult {` 做 `replace`，注入不生效，“预测外的新增拒绝 → 精确返回退出码 2”和“预测类别写错也算预测外 → 2”两条断言失败
+- **复现**：`env -u GIT_CONFIG_COUNT -u GIT_CONFIG_KEY_0 -u GIT_CONFIG_VALUE_0 JENNY_PHT_ONLY=6 node tools/tests/preflight_hooks_tickets_test.ts`；merge-base `d8ddda6e` 导出副本与待验 `014c2004` 都是 2 条失败
+- **修法 / 关闭条件**：锚点改为不依赖完整签名（例如匹配 `export function checkFile(` 前缀，或在函数体首行注入），替换失败时直接让测试报错，不再静默空操作；`JENNY_PHT_ONLY=6` 全过
+- **状态轨迹**：
+  - 开放（🟡 Minor，基线既有，与 `T-20261130-formal-b2-gc-cycle-audit` 根因独立，本单不修，待排期）
 
 ## 临时措施
 

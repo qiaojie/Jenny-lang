@@ -4,6 +4,7 @@ open JennyCore
 open JennyCore.Examples
 open JennyCore.Predicates
 open JennyCore.HandleBorrow
+open JennyCore.GcCycleAudit
 
 private def checkPos
     (name : String)
@@ -154,9 +155,19 @@ def runDefaultSuite : IO Unit := do
       reqOk := false
 
   IO.println ""
-  if allOk && f1ok && f2ok && reqOk then
+  IO.println "--- [6] B2 GC Cycle Audit & Scope Exit Probes ---"
+  let b2ok := gcCycleProbes
+  for ev in gcCycleAuditVectorEvals do
+    IO.println s!"[CASE] {ev.id} ({ev.category}) -> verdict={ev.expectedVerdict} balanced={ev.allBalanced} faults={ev.scopeFaults.length}"
+  if b2ok then
+    IO.println s!"[PASS] gcCycleProbes ({gcCycleAuditVectorEvals.length}/{gcCycleAuditVectorEvals.length} vectors verified)"
+  else
+    IO.println "[FAIL] gcCycleProbes"
+
+  IO.println ""
+  if allOk && f1ok && f2ok && reqOk && b2ok then
     IO.println "========================================================================"
-    IO.println s!"  F0 17/17 AND F1 {f1Probes.length}/{f1Probes.length} F2 {f2Probes.length}/{f2Probes.length} PROBES PASSED"
+    IO.println s!"  F0 17/17 AND F1 {f1Probes.length}/{f1Probes.length} F2 {f2Probes.length}/{f2Probes.length} B2 {gcCycleAuditVectorEvals.length}/{gcCycleAuditVectorEvals.length} PROBES PASSED"
     IO.println "========================================================================"
   else
     IO.println "VERIFICATION SUITE FAILED!"
@@ -171,6 +182,8 @@ def main (args : List String) : IO Unit := do
       | .error msg =>
           IO.eprintln s!"[jenny_proto] ERROR: {msg}"
           IO.Process.exit 1
+  | ["--dump-gc-cycle-cases"] =>
+      IO.println dumpGcCycleAuditCasesJson
   | _ =>
-      IO.eprintln s!"[jenny_proto] 用法错误：未知参数 {args}（仅支持无参数或 --dump-f1-vectors）"
+      IO.eprintln s!"[jenny_proto] 用法错误：未知参数 {args}（仅支持无参数、--dump-f1-vectors 或 --dump-gc-cycle-cases）"
       IO.Process.exit 1

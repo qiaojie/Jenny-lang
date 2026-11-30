@@ -1,0 +1,893 @@
+{
+  "schemaVersion": 1,
+  "source": "formal/JennyCore/GcCycleAudit.lean",
+  "specRef": "docs/design/specs/next/03_gc_and_managed_heap.md#S2.6",
+  "verdictRules": {
+    "AUDIT_IMBALANCE_DETECTED": "allBalanced == false || (allMarkedReachable == true && unreachableClean == false)",
+    "OVERMARK_MASKED_CYCLE": "allBalanced == true && allMarkedReachable == false",
+    "ALL_REACHABLE": "allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == true",
+    "UNREACHABLE_CYCLE_CLEAN": "allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == false"
+  },
+  "caseCount": 24,
+  "cases": [
+    {
+      "id": "GCA-01",
+      "category": "pure_gc_cycle",
+      "description": "Unreachable self-loop gc0 -> gc0 (no roots): full audit balanced and clean.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "UNREACHABLE_CYCLE_CLEAN",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 0,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-02",
+      "category": "pure_gc_cycle",
+      "description": "Unreachable 2-node GC cycle gc0 <-> gc1 (no roots): full audit balanced and clean.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0", "gc1"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc1", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "UNREACHABLE_CYCLE_CLEAN",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 0,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-03",
+      "category": "pure_gc_cycle",
+      "description": "Unreachable 2-cycle gc0 <-> gc1 with W->M edge gc1 -> gc2 and s0 -> gc2: U'={gc0,gc1} balanced; surviving gc2 rc drops 2 -> 1 > 0.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc2", "gc0"]},
+          {"id": "gc2", "rc": 2, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [
+          {"id": "s0", "target": "gc2", "rooted": true}
+        ],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc2"],
+        "unmarked": ["gc0", "gc1"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc1", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc2", "marked": true, "rc": 2, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "UNREACHABLE_CYCLE_CLEAN",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-04",
+      "category": "pure_gc_cycle",
+      "description": "Unreachable 2-cycle gc0 <-> gc1 with tail gc1 -> gc2 (no roots): U'={gc0,gc1,gc2} balanced and clean.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc2", "gc0"]},
+          {"id": "gc2", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0", "gc1", "gc2"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc1", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc2", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "UNREACHABLE_CYCLE_CLEAN",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 0,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-05",
+      "category": "pure_gc_cycle",
+      "description": "Reachable GC cycle s0 -> gc0 <-> gc1: full trace marks all objects.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 2, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [
+          {"id": "s0", "target": "gc0", "rooted": true}
+        ],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0", "gc1"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 2, "internalInDeg": 0, "balanced": true},
+          {"id": "gc1", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-06",
+      "category": "pure_gc_cycle",
+      "description": "Composite root with duplicate edges c0 -> [gc0, gc0] and gc0 -> gc1 (gc0 rc=2): full trace marks all objects.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 2, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": [
+          {"id": "c0", "rooted": true, "gcEdges": ["gc0", "gc0"]}
+        ]
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0", "gc1"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 2, "internalInDeg": 0, "balanced": true},
+          {"id": "gc1", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-07",
+      "category": "cross_heap_box",
+      "description": "Unreachable cross-heap cycle gc0 -> box0 -> gc0 (no roots, box0 owned by gc0 in U'): balanced and clean.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [
+          {"id": "box0", "owner": {"kind": "gcObj", "id": "gc0"}, "gcEdges": ["gc0"]}
+        ],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "UNREACHABLE_CYCLE_CLEAN",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 0,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-08",
+      "category": "cross_heap_box",
+      "description": "Unreachable nested-box cross-heap cycle gc0 -> box0 -> box1 -> gc1 -> gc0 (no roots): balanced and clean.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [
+          {"id": "box0", "owner": {"kind": "gcObj", "id": "gc0"}, "gcEdges": []},
+          {"id": "box1", "owner": {"kind": "box", "id": "box0"}, "gcEdges": ["gc1"]}
+        ],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0", "gc1"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc1", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "UNREACHABLE_CYCLE_CLEAN",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 0,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-09",
+      "category": "cross_heap_box",
+      "description": "Reachable cross-heap chain s0 -> gc0 -> box0 -> gc1: box penetration marks gc1.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []},
+          {"id": "gc1", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [
+          {"id": "box0", "owner": {"kind": "gcObj", "id": "gc0"}, "gcEdges": ["gc1"]}
+        ],
+        "handleSlots": [],
+        "shadowRoots": [
+          {"id": "s0", "target": "gc0", "rooted": true}
+        ],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0", "gc1"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true},
+          {"id": "gc1", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-10",
+      "category": "cross_heap_box",
+      "description": "Reachable via StackComp-owned box c0 -> box0 -> gc0: full trace marks gc0.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [
+          {"id": "box0", "owner": {"kind": "stackComp", "id": "c0"}, "gcEdges": ["gc0"]}
+        ],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": [
+          {"id": "c0", "rooted": true, "gcEdges": []}
+        ]
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-11",
+      "category": "handle_root_bridge",
+      "description": "next/03 §13.3 cross-boundary cycle: gc0 owns Live h0 with h0 -> gc0 (no stack root); handle table is domain-level root so gc0 is reachable.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [
+          {"id": "h0", "state": "live", "owner": {"kind": "gcObj", "id": "gc0"}, "guardCount": 0, "gcEdges": ["gc0"]}
+        ],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-12",
+      "category": "handle_root_bridge",
+      "description": "Deferred handle cycle: Deferred h0 (guardCount=1) -> gc0 <-> gc1 (no stack root); Deferred slot must be traced so all objects are reachable.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 2, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [
+          {"id": "h0", "state": "deferred", "owner": null, "guardCount": 1, "gcEdges": ["gc0"]}
+        ],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0", "gc1"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 2, "internalInDeg": 0, "balanced": true},
+          {"id": "gc1", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-13",
+      "category": "handle_root_bridge",
+      "description": "Deferred handle via UniqueBox: Deferred h0 (guardCount=1) -> box0 -> gc0 (no stack root); box penetration under Deferred root marks gc0.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [
+          {"id": "box0", "owner": {"kind": "handle", "id": "h0"}, "gcEdges": ["gc0"]}
+        ],
+        "handleSlots": [
+          {"id": "h0", "state": "deferred", "owner": null, "guardCount": 1, "gcEdges": []}
+        ],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-14",
+      "category": "missed_root_or_trace",
+      "description": "Fault injection (omit shadow root s0): s0 -> gc0 yields gc0 in U' with strict imbalance (internal=0 < rc=1).",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [
+          {"id": "s0", "target": "gc0", "rooted": true}
+        ],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "omit_shadow_root", "targetId": "s0"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 0, "balanced": false}
+        ],
+        "allBalanced": false,
+        "unreachableClean": false,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "AUDIT_IMBALANCE_DETECTED",
+        "imbalanced": ["gc0"],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-15",
+      "category": "missed_root_or_trace",
+      "description": "Fault injection (omit composite root c0): c0 -> gc0 <-> gc1 yields gc0 in U' with strict imbalance (internal=1 < rc=2).",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 2, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": [
+          {"id": "c0", "rooted": true, "gcEdges": ["gc0"]}
+        ]
+      },
+      "auditorVariant": {"kind": "omit_composite_root", "targetId": "c0"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0", "gc1"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 2, "internalInDeg": 1, "balanced": false},
+          {"id": "gc1", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": false,
+        "unreachableClean": false,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "AUDIT_IMBALANCE_DETECTED",
+        "imbalanced": ["gc0"],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-16",
+      "category": "missed_root_or_trace",
+      "description": "Fault injection (omit Deferred handles): Deferred h0 -> gc0 <-> gc1 yields gc0 in U' with strict imbalance (internal=1 < rc=2).",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 2, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [
+          {"id": "h0", "state": "deferred", "owner": null, "guardCount": 1, "gcEdges": ["gc0"]}
+        ],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "omit_deferred_handles"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0", "gc1"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 2, "internalInDeg": 1, "balanced": false},
+          {"id": "gc1", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true}
+        ],
+        "allBalanced": false,
+        "unreachableClean": false,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "AUDIT_IMBALANCE_DETECTED",
+        "imbalanced": ["gc0"],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-17",
+      "category": "missed_root_or_trace",
+      "description": "Fault injection (omit all handles): gc0 owns Live h0 -> gc0 yields gc0 in U' with strict imbalance (internal=0 < rc=1, handle edge excluded from internalInDeg).",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [
+          {"id": "h0", "state": "live", "owner": {"kind": "gcObj", "id": "gc0"}, "guardCount": 0, "gcEdges": ["gc0"]}
+        ],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "omit_all_handles"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": [],
+        "unmarked": ["gc0"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 0, "balanced": false}
+        ],
+        "allBalanced": false,
+        "unreachableClean": false,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "AUDIT_IMBALANCE_DETECTED",
+        "imbalanced": ["gc0"],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-18",
+      "category": "missed_root_or_trace",
+      "description": "Fault injection (omit box penetration): s0 -> gc0 -> box0 -> gc1 <-> gc1 misses gc1 with strict imbalance (internal=1 < rc=2).",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []},
+          {"id": "gc1", "rc": 2, "gcEdges": ["gc1"]}
+        ],
+        "uniqueBoxes": [
+          {"id": "box0", "owner": {"kind": "gcObj", "id": "gc0"}, "gcEdges": ["gc1"]}
+        ],
+        "handleSlots": [],
+        "shadowRoots": [
+          {"id": "s0", "target": "gc0", "rooted": true}
+        ],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "omit_box_penetration"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": ["gc1"],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true},
+          {"id": "gc1", "marked": false, "rc": 2, "internalInDeg": 1, "balanced": false}
+        ],
+        "allBalanced": false,
+        "unreachableClean": false,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "AUDIT_IMBALANCE_DETECTED",
+        "imbalanced": ["gc1"],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-19",
+      "category": "overmark_necessity",
+      "description": "Over-marking necessity (half-cycle): unreachable gc0 <-> gc1 with overmark([gc0]) makes U'={gc1} unreachable yet imbalanced (internal=0 < rc=1).",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "overmark", "extraMarked": ["gc0"]},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": ["gc1"],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc1", "marked": false, "rc": 1, "internalInDeg": 0, "balanced": false}
+        ],
+        "allBalanced": false,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": false,
+        "verdict": "AUDIT_IMBALANCE_DETECTED",
+        "imbalanced": ["gc1"],
+        "survivingMinRcAfterDetach": 0,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-20",
+      "category": "overmark_necessity",
+      "description": "Over-marking necessity (full-cycle): unreachable gc0 <-> gc1 with overmark([gc0, gc1]) makes U'=[] trivially balanced while masking garbage cycle.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": ["gc1"]},
+          {"id": "gc1", "rc": 1, "gcEdges": ["gc0"]}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "overmark", "extraMarked": ["gc0", "gc1"]},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc0", "gc1"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true},
+          {"id": "gc1", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": false,
+        "verdict": "OVERMARK_MASKED_CYCLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 0,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-21",
+      "category": "scope_exit",
+      "description": "Scope exit legal order dropThenUnroot on {s0: gc T, r: Res}: zero faults and noPrematureWhiteSweep = true.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [
+          {"id": "s0", "target": "gc0", "rooted": true}
+        ],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "dropThenUnroot",
+      "exitPlan": [
+        {"kind": "res_hook", "triggersSweep": true, "readTarget": "gc0"},
+        {"kind": "shadow_var", "slotId": "s0"}
+      ],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    },
+    {
+      "id": "GCA-22",
+      "category": "scope_exit",
+      "description": "Scope exit illegal bulkUnrootThenDrop on {s0: gc T, r: Res}: premature white sweep, use_after_free:gc0 and double_free:gc0.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [
+          {"id": "s0", "target": "gc0", "rooted": true}
+        ],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "bulkUnrootThenDrop",
+      "exitPlan": [
+        {"kind": "res_hook", "triggersSweep": true, "readTarget": "gc0"},
+        {"kind": "shadow_var", "slotId": "s0"}
+      ],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": ["use_after_free:gc0", "double_free:gc0"],
+        "noPrematureWhiteSweep": false
+      }
+    },
+    {
+      "id": "GCA-23",
+      "category": "scope_exit",
+      "description": "Scope exit illegal unrootBeforeDrop on single composite c0={g: gc T, f: Res} (reverse drop order f then g): premature white sweep, use_after_free:gc0 and double_free:gc0.",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [],
+        "shadowRoots": [],
+        "compositeRoots": [
+          {"id": "c0", "rooted": true, "gcEdges": ["gc0"]}
+        ]
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "unrootBeforeDrop",
+      "exitPlan": [
+        {"kind": "comp_var", "compId": "c0", "fields": [{"kind": "hook_field", "triggersSweep": true, "readTarget": "gc0"}, {"kind": "gc_field", "target": "gc0"}]}
+      ],
+      "expected": {
+        "marked": ["gc0"],
+        "unmarked": [],
+        "objects": [
+          {"id": "gc0", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": true,
+        "allMarkedReachable": true,
+        "verdict": "ALL_REACHABLE",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": ["use_after_free:gc0", "double_free:gc0"],
+        "noPrematureWhiteSweep": false
+      }
+    },
+    {
+      "id": "GCA-24",
+      "category": "handle_root_bridge",
+      "description": "White-owned Live handle exclusion: unreachable self-loop gc0 -> gc0 owns Live h0 -> gc1; handle table marks gc1 and excludes h0 payload edge from internalInDeg(U').",
+      "graph": {
+        "gcObjs": [
+          {"id": "gc0", "rc": 1, "gcEdges": ["gc0"]},
+          {"id": "gc1", "rc": 1, "gcEdges": []}
+        ],
+        "uniqueBoxes": [],
+        "handleSlots": [
+          {"id": "h0", "state": "live", "owner": {"kind": "gcObj", "id": "gc0"}, "guardCount": 0, "gcEdges": ["gc1"]}
+        ],
+        "shadowRoots": [],
+        "compositeRoots": []
+      },
+      "auditorVariant": {"kind": "full"},
+      "exitOrder": "none",
+      "exitPlan": [],
+      "expected": {
+        "marked": ["gc1"],
+        "unmarked": ["gc0"],
+        "objects": [
+          {"id": "gc0", "marked": false, "rc": 1, "internalInDeg": 1, "balanced": true},
+          {"id": "gc1", "marked": true, "rc": 1, "internalInDeg": 0, "balanced": true}
+        ],
+        "allBalanced": true,
+        "unreachableClean": true,
+        "uEmpty": false,
+        "allMarkedReachable": true,
+        "verdict": "UNREACHABLE_CYCLE_CLEAN",
+        "imbalanced": [],
+        "survivingMinRcAfterDetach": 1,
+        "scopeFaults": [],
+        "noPrematureWhiteSweep": true
+      }
+    }
+  ]
+}

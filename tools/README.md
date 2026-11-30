@@ -103,7 +103,7 @@ node tools/formal_check.ts sync [--mode all|lean|tla] [--root <dir>]
 | `X2` | Lean 全量构建 | `lake build` 退出码 `0` 且日志无 `warning:` |
 | `X3` | Lean 可执行探针 | `lake exe jenny_proto` 退出码 `0` 且含 `PROBES PASSED` |
 | `X4` | 公理审计 | 由 Lean 环境列举（`lake env lean tools/env_audit.lean`，输出 `JENNY_X4 MOD/THM/AXIOM/DEP/END` 行，缺 `END` 判失败）：`JennyCore.*` 源码公开定理（`thmInfo`、非 `private`、非内部名、非结构投影、有声明位置）与 `formal/tools/audit_axioms.lean` 一一对应（漏登、重复、非定理名都判失败；正则认不出的 `open … in theorem` 等写法也覆盖），`formal/JennyCore/` 下每个 `.lean` 都须被导入；`JennyCore.*` 出现公理常量（含 `run_cmd` / `addDecl` 注入）即失败，全部常量（含 `private`、未登记者）的公理闭包须在白名单内；`lake env lean tools/audit_axioms.lean` 输出中每条登记定理的公理都在白名单 `propext` / `Classical.choice` / `Quot.sound` 内（白名单判定，能拦住 Lean 4.35 下 `native_decide` 产生的 `<decl>._native.native_decide.ax_*`） |
-| `X5` | 派生向量零漂移 | `LEAN_VECTOR_EXPORTS` 登记的导出（现为 `lake exe jenny_proto --dump-f1-vectors` → `formal/vectors/f1_predicates.json`）与入库文件逐字节一致；`formal/vectors/` 下有未登记文件判失败 |
+| `X5` | 派生向量零漂移 | `LEAN_VECTOR_EXPORTS` 登记的导出（`lake exe jenny_proto --dump-f1-vectors` → `formal/vectors/f1_predicates.json`、`--dump-gc-cycle-cases` → `formal/vectors/gc_cycle_audit_cases.json`）与入库文件逐字节一致；`formal/vectors/` 下有未登记文件判失败 |
 | `X6` | TLA+ 穷举与撤回变异杀伤 | 有 `formal/tla/*.tla` 时运行（否则 `SKIP`，不探测后端）：基准模型退出码 `0` 且含 `No error has been found`；每个变异体输出须匹配 `Invariant <名> is violated`，任一存活即失败 |
 
 `X2` 失败时 `X3`–`X5` 记失败，原因“前置 X2 未通过，未执行”。
@@ -138,7 +138,7 @@ node tools/formal_check.ts sync [--mode all|lean|tla] [--root <dir>]
 - **触发路径**（`preflight.ts` 导出 `FORMAL_LEAN_PATHS` / `FORMAL_TLA_PATHS` / `FORMAL_VECTOR_PATHS` 与 `classifyFormalPaths` / `formalModeFor`）：
   - Lean：`formal/JennyCore/`、`formal/Main.lean`、`formal/JennyCore.lean`、`formal/lakefile.*`、`formal/lean-toolchain`、`formal/lake-manifest.json`、`formal/tools/`，以及 `formal/` 下其他 `.lean`（`formal/docs/` 除外）；
   - TLA+：`formal/tla/` 下非 `.md` 文件；
-  - 向量：`formal/vectors/gc_*` 归 TLA+，其余归 Lean；
+  - 向量：按 `LEAN_VECTOR_EXPORTS`（[`tools/lib/formal_vectors.ts`](./lib/formal_vectors.ts)）登记归 Lean，其余归 TLA+；
   - 模式：只命中 Lean 侧 → `lean`，只命中 TLA+ 侧 → `tla`，两侧都命中 → `all`，都没命中 → `skip`；
   - 不触发：`formal/README.md`、`formal/docs/**`、`formal/.gitignore`、`formal/tla/*.md`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json`。
 - **`preflight` 第 9 项**按上述模式跑 `check --mode <m>`（见第 1 节）；**`pre-commit` 钩子**只跑 `--mode static` 并拒绝单独手改向量（见第 3 节）；**编排器**复用 `PREFLIGHT` 同提交结果（见第 5 节）。
@@ -263,7 +263,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 | [`types.ts`](./orchestrator/types.ts) | `BatchSpec` / `TaskSpec` / `BatchState` / `AgentReceipt` / `WorkerRunner` 契约、`batch.json` 校验与模型/推理强度解析 |
 | [`state_machine.ts`](./orchestrator/state_machine.ts) | 9 态状态机驱动、开工预检、重试/熔断、验收 worktree 建立与收单（复查 → `ff-only` → 清理）、全局/单批状态格式化与 `decide`/`retry`/`abort` 逻辑 |
 | [`accept_rules.ts`](./orchestrator/accept_rules.ts) | 验收线写入规则唯一定义（`ACCEPT_WRITE_RULES` / `checkAcceptanceChange`），供 pre-commit 钩子、编排器收单与验收提示词共用；只依赖 `lib/` 叶子模块与 `ledger_seq.ts`，不反向导入 `preflight.ts` |
-| [`../lib/git_exec.ts`](./lib/git_exec.ts)、[`../lib/ledger_rules.ts`](./lib/ledger_rules.ts) | 叶子模块：`git` / `repoRootOf` / `showAt` 与台账解析、只追加校验（从 `preflight.ts` 拆出，`preflight.ts` 原样再导出）。带顶层 `await` 的 CLI 入口（`preflight.ts`、`orchestrator.ts`）不得被其导入闭包反向导入，否则会死锁（V1.1 用例 8g 守卫） |
+| [`../lib/git_exec.ts`](./lib/git_exec.ts)、[`../lib/ledger_rules.ts`](./lib/ledger_rules.ts)、[`../lib/formal_vectors.ts`](./lib/formal_vectors.ts) | 叶子模块：`git` / `repoRootOf` / `showAt`、台账解析与只追加校验、`LEAN_VECTOR_EXPORTS` 向量清单（零依赖，`preflight.ts` / `formal_check.ts` 共用）。带顶层 `await` 的 CLI 入口（`preflight.ts`、`orchestrator.ts`、`formal_check.ts`）不得被其导入闭包反向导入，否则会死锁（V1.1 用例 8g 守卫） |
 | [`gates.ts`](./orchestrator/gates.ts) | `PREFLIGHT`、`ACCEPTING` 实测事实采集与 `MERGE_GATE` 预演合并门禁 |
 | [`runner_local.ts`](./orchestrator/runner_local.ts) | 本地执行器：独立 worktree 准备、非交互调用 `agy`/`claude`、输出信封解析与 Token/费用遥测、`orch/*` 安全推送 |
 | [`store.ts`](./orchestrator/store.ts) | 运行态原子落盘（`.orchestrator/state/`）、排他锁、断点重建、超时控制指令与 fuzz 种子单调分配 |

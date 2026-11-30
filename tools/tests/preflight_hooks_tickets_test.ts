@@ -890,29 +890,32 @@ function case12(): void {
 
   // 12a 纯函数：分类、模式路由、钩子规则（进程内）
   const m = formalModeFor;
-  const leanHits = ["formal/JennyCore/Types.lean", "formal/Main.lean", "formal/JennyCore.lean", "formal/lakefile.toml", "formal/lean-toolchain", "formal/lake-manifest.json", "formal/tools/audit_axioms.lean", "formal/tools/export.sh", "formal/Extra/New.lean", "formal/vectors/f1_predicates.json"];
+  const leanHits = ["formal/JennyCore/Types.lean", "formal/Main.lean", "formal/JennyCore.lean", "formal/lakefile.toml", "formal/lean-toolchain", "formal/lake-manifest.json", "formal/tools/audit_axioms.lean", "formal/tools/export.sh", "formal/Extra/New.lean", "formal/vectors/f1_predicates.json", "formal/vectors/gc_cycle_audit_cases.json"];
   const leanBad = leanHits.filter((f) => m([f]) !== "lean");
-  expect("formalModeFor：Lean 源（含 lake-manifest.json、formal/tools/ 下非 .lean、formal/**/*.lean 兜底）与 f1_*.json 归 lean", leanBad.length === 0, leanBad.join(", "));
-  const tlaHits = ["formal/tla/M.tla", "formal/tla/M.cfg", "formal/tla/mutations.json", "formal/vectors/gc_rc_guard_traces.json"];
+  expect("formalModeFor：Lean 源与 LEAN_VECTOR_EXPORTS 登记向量（含 f1_predicates.json 与 gc_cycle_audit_cases.json）归 lean", leanBad.length === 0, leanBad.join(", "));
+  const tlaHits = ["formal/tla/M.tla", "formal/tla/M.cfg", "formal/tla/mutations.json", "formal/vectors/gc_rc_guard_traces.json", "formal/vectors/sub/f1_predicates.json"];
   const tlaBad = tlaHits.filter((f) => m([f]) !== "tla");
-  expect("formalModeFor：formal/tla/ 非 .md 与 gc_*.json 归 tla", tlaBad.length === 0, tlaBad.join(", "));
-  expect("formalModeFor：两边都命中 → all", m(["formal/tla/M.tla", "formal/Main.lean"]) === "all" && m(["formal/vectors/gc_x.json", "formal/vectors/f1_predicates.json"]) === "all" && m(["formal/tla/M.tla", "formal/vectors/f1_predicates.json"]) === "all");
+  expect("formalModeFor：formal/tla/ 非 .md 与未登记于 LEAN_VECTOR_EXPORTS 的向量（含 gc_rc_guard_traces.json 与子目录同名文件）归 tla", tlaBad.length === 0, tlaBad.join(", "));
+  expect("formalModeFor：两边都命中 → all", m(["formal/tla/M.tla", "formal/Main.lean"]) === "all" && m(["formal/vectors/gc_x.json", "formal/vectors/f1_predicates.json"]) === "all" && m(["formal/vectors/gc_rc_guard_traces.json", "formal/vectors/gc_cycle_audit_cases.json"]) === "all" && m(["formal/tla/M.tla", "formal/vectors/f1_predicates.json"]) === "all");
   const noTrig = ["formal/README.md", "formal/docs/plan/formal_spec_verification_plan.md", "formal/docs/handoff/old.lean", "formal/.gitignore", "formal/tla/README.md", "docs/ledger/formal.md", "compiler/tools/formal_diff.gaps.json", "compiler/src/verify/predicates.ts"];
   const trigBad = noTrig.filter((f) => m([f]) !== "skip");
   expect("formalModeFor：formal/README.md、formal/docs/**、formal/.gitignore、formal/tla/*.md、docs/ledger/formal.md、formal_diff.gaps.json 不触发", trigBad.length === 0 && m([]) === "skip" && m(noTrig) === "skip", trigBad.join(", "));
   expect("FORMAL_LEAN_PATHS 含 formal/tools/ 与 formal/lake-manifest.json", FORMAL_LEAN_PATHS.includes("formal/tools/") && FORMAL_LEAN_PATHS.includes("formal/lake-manifest.json"));
-  const cls = classifyFormalPaths(["formal/Main.lean", "formal/tla/M.tla", "formal/tla/README.md", "formal/vectors/f1_predicates.json", "formal/vectors/gc_a.json", "formal/README.md"]);
-  expect("classifyFormalPaths：四组各归其位，文档不进任何组", JSON.stringify(cls) === JSON.stringify({ leanSrc: ["formal/Main.lean"], tlaSrc: ["formal/tla/M.tla"], leanVec: ["formal/vectors/f1_predicates.json"], tlaVec: ["formal/vectors/gc_a.json"] }), JSON.stringify(cls));
+  const cls = classifyFormalPaths(["formal/Main.lean", "formal/tla/M.tla", "formal/tla/README.md", "formal/vectors/f1_predicates.json", "formal/vectors/gc_cycle_audit_cases.json", "formal/vectors/gc_rc_guard_traces.json", "formal/README.md"]);
+  expect("classifyFormalPaths：四组各归其位（gc_cycle_audit_cases 归 leanVec、gc_rc_guard_traces 归 tlaVec），文档不进任何组", JSON.stringify(cls) === JSON.stringify({ leanSrc: ["formal/Main.lean"], tlaSrc: ["formal/tla/M.tla"], leanVec: ["formal/vectors/f1_predicates.json", "formal/vectors/gc_cycle_audit_cases.json"], tlaVec: ["formal/vectors/gc_rc_guard_traces.json"] }), JSON.stringify(cls));
   const plan = formalPreCommitPlan;
   const p1 = plan(["formal/JennyCore/Types.lean"]);
   expect("钩子规则：暂存 Lean 源 → 跑 --mode static，不拦向量", p1.staticCheck && p1.handEditedVectors.length === 0, JSON.stringify(p1));
   const p2 = plan(["formal/vectors/f1_predicates.json", "formal/README.md", "compiler/tools/formal_diff.gaps.json"]);
   expect("钩子规则：只暂存向量（文档、豁免表不算生成源）→ 拒绝并点名向量，不跑 static", !p2.staticCheck && JSON.stringify(p2.handEditedVectors) === JSON.stringify(["formal/vectors/f1_predicates.json"]), JSON.stringify(p2));
   const p3 = plan(["formal/vectors/gc_trace.json"]);
-  expect("钩子规则：只暂存 gc_*.json 同样拒绝", JSON.stringify(p3.handEditedVectors) === JSON.stringify(["formal/vectors/gc_trace.json"]), JSON.stringify(p3));
+  expect("钩子规则：只暂存 TLA 向量同样拒绝", JSON.stringify(p3.handEditedVectors) === JSON.stringify(["formal/vectors/gc_trace.json"]), JSON.stringify(p3));
+  const p3b = plan(["formal/vectors/gc_cycle_audit_cases.json"]);
+  expect("钩子规则：只暂存 gc_cycle_audit_cases.json 同样拒绝", !p3b.staticCheck && JSON.stringify(p3b.handEditedVectors) === JSON.stringify(["formal/vectors/gc_cycle_audit_cases.json"]), JSON.stringify(p3b));
   const p4 = plan(["formal/vectors/f1_predicates.json", "formal/JennyCore/Predicates.lean"]);
+  const p4b = plan(["formal/vectors/gc_cycle_audit_cases.json", "formal/JennyCore/GcCycleAudit.lean"]);
   const p5 = plan(["formal/vectors/gc_trace.json", "formal/tla/M.tla"]);
-  expect("钩子规则：向量与生成源同批暂存 → 放行向量（Lean 源仍跑 static；TLA 源不跑 static）", p4.staticCheck && p4.handEditedVectors.length === 0 && !p5.staticCheck && p5.handEditedVectors.length === 0, JSON.stringify([p4, p5]));
+  expect("钩子规则：向量与生成源同批暂存 → 放行向量（Lean 源仍跑 static；TLA 源不跑 static）", p4.staticCheck && p4.handEditedVectors.length === 0 && p4b.staticCheck && p4b.handEditedVectors.length === 0 && !p5.staticCheck && p5.handEditedVectors.length === 0, JSON.stringify([p4, p4b, p5]));
   const p6 = plan(["formal/README.md", "docs/ledger/formal.md", "compiler/tools/formal_diff.gaps.json"]);
   expect("钩子规则：只改 formal 文档与豁免表 → 不跑 static、不拦", !p6.staticCheck && p6.handEditedVectors.length === 0, JSON.stringify(p6));
 
@@ -966,9 +969,15 @@ function case12(): void {
 
   t = goodBranch({ base: "fbase" });
   put("formal/vectors/gc_pht_trace.json", "[]\n");
-  commitAll("[claude-code] test: 新增 gc_ 向量", "claude-code", t);
+  commitAll("[claude-code] test: 新增 TLA gc_ 向量", "claude-code", t);
   r = pfStub(t, "pass");
-  expect("只改 formal/vectors/gc_*.json → --mode tla", r.code === 0 && r.out.includes("模式 --mode tla（命中：formal/vectors/gc_pht_trace.json）") && modeOf(calls()[0]) === "tla" && readFormal().formal?.checks.length === 1, r.out);
+  expect("只改未登记于 LEAN_VECTOR_EXPORTS 的 formal/vectors/gc_pht_trace.json → --mode tla", r.code === 0 && r.out.includes("模式 --mode tla（命中：formal/vectors/gc_pht_trace.json）") && modeOf(calls()[0]) === "tla" && readFormal().formal?.checks.length === 1, r.out);
+
+  t = goodBranch({ base: "fbase" });
+  put("formal/vectors/gc_cycle_audit_cases.json", "{}\n");
+  commitAll("[claude-code] test: 只改 Lean 导出的 gc_cycle_audit_cases.json", "claude-code", t);
+  r = pfStub(t, "pass");
+  expect("只改 formal/vectors/gc_cycle_audit_cases.json → --mode lean（5 项含 X5）", r.code === 0 && r.out.includes("模式 --mode lean（命中：formal/vectors/gc_cycle_audit_cases.json）") && r.out.includes("[PASS] X5") && modeOf(calls()[0]) === "lean" && readFormal().formal?.checks.length === 5, r.out);
 
   t = goodBranch({ base: "fbase" });
   put("formal/tla/M.tla", "---- MODULE M ----\n====\n");
@@ -1023,6 +1032,17 @@ function case12(): void {
   expect("T-P3 只暂存手改的 f1_predicates.json → 拒绝，提示 formal_diff.gaps.json 与 sync", h.code !== 0 && h.out.includes("派生向量禁止直接手改") && h.out.includes("formal/vectors/f1_predicates.json") && h.out.includes("compiler/tools/formal_diff.gaps.json") && h.out.includes("node tools/formal_check.ts sync"), h.out);
   expect("T-P3 被拒后没有产生新提交（向量）", G(["rev-parse", "HEAD"]) === before);
   G(["reset", "-q", "--hard", "develop"]);
+  put("formal/vectors/gc_cycle_audit_cases.json", "{}\n");
+  G(["add", "formal/vectors/gc_cycle_audit_cases.json"]);
+  h = hookCommit(msg, { JENNY_HUMAN_COMMIT: "1" });
+  expect("T-P3 只暂存手改的 gc_cycle_audit_cases.json → 拒绝", h.code !== 0 && h.out.includes("派生向量禁止直接手改") && h.out.includes("formal/vectors/gc_cycle_audit_cases.json"), h.out);
+  expect("T-P3 被拒后没有产生新提交（gc_cycle_audit_cases.json）", G(["rev-parse", "HEAD"]) === before);
+  put("formal/Main.lean", get("formal/Main.lean") + "\n-- pht：与 gc_cycle_audit_cases 同批暂存\n");
+  G(["add", "formal/Main.lean"]);
+  h = hookCommit(msg, { JENNY_HUMAN_COMMIT: "1" });
+  expect("T-P3 gc_cycle_audit_cases.json 与 Lean 源同批暂存 → 放行（真提交成功）", h.code === 0 && G(["rev-parse", "HEAD"]) !== before, h.out);
+  G(["reset", "-q", "--hard", "develop"]);
+  before = G(["rev-parse", "HEAD"]);
   put("formal/Main.lean", get("formal/Main.lean") + "\n-- pht：钩子放行的干净改动\n");
   G(["add", "formal/Main.lean"]);
   h = hookCommit(msg, { JENNY_HUMAN_COMMIT: "1" });
