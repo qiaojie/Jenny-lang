@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
+| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,6 +74,12 @@
 - **做了什么**：这一步只审实施方的改造方案，不改代码。方案让 `check x.jni` 同时检查配对的 `.jn`，`run` 在执行前把要装进虚拟机的所有文件都查一遍，两个方向共用一个检查函数，不另起一套逻辑。我对照了现行代码和规范：触点没有遗漏；让依赖模块也按根包的 gc 策略来检查，和模块规范“整个构建统一用根包策略”的条文一致。我放行进入编码，同时补了几条验证要求，比如依赖包自己声明 forbid 时仍要报错、虚拟机实际装载的文件不能悄悄变多，这些都写进了补充点。
 - **执行信息**：claude-acceptance（claude-opus-5-5-medium） · Agent 耗时 1m32s · 测试耗时 0s · Token 618.7k（in 22 / out 7.2k / think 3.2k / cache 534.9k） · $0.86 · 13 轮
 - **相关产出**：提交 `9db34886` · [docs/handoff/T-20261129-d324-check-scope.md](../../../handoff/T-20261129-d324-check-scope.md)
+
+#### 步骤 3：编码与自检（2026-11-30 13:35:50 +09:00）
+
+- **做了什么**：D324（用户定范围 B）已按第 0 步设计卡与核对补充全部实现并完成提交态自检。现在以 .jni 为入口跑 check 时会对称检查配对 .jn 的全部函数体，jenny run 则先算一份唯一装载清单、在根包锚点图下检查全部待装进虚拟机的文件后再执行，有错一律拒绝执行。导出副本全量回归 42/42 全部通过、覆盖校验 309/309 一致、新种子模糊测试 0/0 缺陷、3 刀撤回变异全部变红、preflight 全部 9 项退出码 0 且 6716 个文件的影响面变化 100% 命中预测清单，已提交待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m51s · 测试耗时 0s · Token 205.9k（in 158.3k / out 47.6k / think 9.4k / cache 17.87M） · 2 轮
+- **相关产出**：提交 `7c73013f` · [docs/log/tasks/T-20261129-d324-check-scope.md](../../../log/tasks/T-20261129-d324-check-scope.md) · [docs/handoff/T-20261129-d324-check-scope.md](../../../handoff/T-20261129-d324-check-scope.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,11 +87,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-d324-check-scope · D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 28m59s（Agent 28m59s + 测试 0s）
-- **累计 Token 与费用**：agy 521.9k · claude 618.7k ($0.86)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 49m50s（Agent 49m50s + 测试 0s）
+- **累计 Token 与费用**：agy 727.8k · claude 618.7k ($0.86)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-d324-check-scope.md) · [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [详细流水](runs/T-20261129-d324-check-scope.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - 第 0 步登记的 3 项范围外基线既有 Minor（D325、D326、D327）保持开放待排期，本单不修；D324 已标“已修复，待独立验收”。
+  - 同步修复 2 处既有测试夹具：gc_policy_tests.ts 的 GC-P9/GC-P10（更新 .jni 入口落点为双侧对称）与 pkg_identity_tests.ts 的 FC-8（a_b2.jn 隐含 E0501 改为 a/b.jn）。
+  - T4-M4 配对门禁共享 seen 去重顺手根治了 .jn 入口对配对 .jni 延迟类型名同位置双报 E0109，m_tl_paired.jn 错误 4→3 已精确命中 impact-predict；library/std/env/mod.jni 同步报出配对 mod.jn 既有的 1 条 W0203 警告（0 错误），亦精确命中 impact-predict。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『需要停下来问』一节写着『impact_scan 显示 .jn 入口的静态诊断有变化』就要 NEED_HUMAN，而编排提示和实施 SOP §4.3 允许满足 4 项门槛的连带修复直接放行。实际遇到的是 m_tl_paired.jn 的重复 E0109 被去掉（错误数 4→3，结论不变）。两条口径冲突，我按编排提示和 §4.3 放行，没有停单；建议交接单模板在这条停单条件后面补一句『§4.3 连带修复除外』。
 <!-- ORCH:END:human_summary -->

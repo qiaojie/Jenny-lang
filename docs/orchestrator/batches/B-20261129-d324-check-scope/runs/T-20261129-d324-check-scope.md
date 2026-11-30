@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-d324-check-scope.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-d324-check-scope
-- 工作分支：orch/T-20261129-d324-check-scope；最新提交：9db34886
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 28m59s（Agent 28m59s + 测试 0s）；消耗：agy 521.9k · claude 618.7k ($0.86)
+- 工作分支：orch/T-20261129-d324-check-scope；最新提交：8917fdf9
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 49m50s（Agent 49m50s + 测试 0s）；消耗：agy 727.8k · claude 618.7k ($0.86)
 
 ## 状态迁移
 
@@ -16,10 +16,17 @@
 | 2026-11-30 12:45:42 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261129-d324-check-scope 与独立 worktree，先做第 0 步 |
 | 2026-11-30 13:13:19 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 f514bf75 并推送 |
 | 2026-11-30 13:14:55 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-30 13:35:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7c73013f |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 第 0 步登记的 3 项范围外基线既有 Minor（D325、D326、D327）保持开放待排期，本单不修；D324 已标“已修复，待独立验收”。
+- 同步修复 2 处既有测试夹具：gc_policy_tests.ts 的 GC-P9/GC-P10（更新 .jni 入口落点为双侧对称）与 pkg_identity_tests.ts 的 FC-8（a_b2.jn 隐含 E0501 改为 a/b.jn）。
+- T4-M4 配对门禁共享 seen 去重顺手根治了 .jn 入口对配对 .jni 延迟类型名同位置双报 E0109，m_tl_paired.jn 错误 4→3 已精确命中 impact-predict；library/std/env/mod.jni 同步报出配对 mod.jn 既有的 1 条 W0203 警告（0 错误），亦精确命中 impact-predict。
 
 ## 流程摩擦
 
