@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
+| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -88,6 +88,12 @@
 - **做了什么**：我们按第 0 步设计卡和核对线的 12 条补充，完成了域结束第 2 到第 7 步的协议模型、7 刀正式撤回变异、5 刀一次性本地变异和 16 条互异代表轨迹导出，全面覆盖了单次故障续做、二次故障致命升格、句柄表工作集与防御保留分支、跨活边拆边以及 rc_only 调试和发布模式分流。全状态穷举跑完 24,722 个可达状态且带活性验证仅用 8 秒多，0 违例 0 死锁，全部变异 100% 精准击红，既有 B1 向量保持逐字节未动。最后在导出副本上跑通了真实提交钩子拦放、形式化 X6、43 项回归和预检全部门禁，已提交完毕等待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 39m16s · 测试耗时 0s · Token 280.3k（in 193.3k / out 87.0k / think 20.3k / cache 13.25M） · 2 轮
 - **相关产出**：提交 `cb4cce92` · [docs/log/tasks/T-20261201-formal-b3-gc-teardown-k7.md](../../../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md) · [docs/handoff/T-20261201-formal-b3-gc-teardown-k7.md](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-01 02:50:46 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（43/43），已推送工作分支 orch/T-20261201-formal-b3-gc-teardown-k7。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 10m37s
+- **相关产出**：提交 `25050c1e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -95,8 +101,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-formal-b3-gc-teardown-k7 · S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 53m7s（Agent 53m7s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h3m（Agent 53m7s + 测试 10m37s）
 - **累计 Token 与费用**：agy 611.6k · claude 994.7k ($1.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md) · [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [详细流水](runs/T-20261201-formal-b3-gc-teardown-k7.md)
 - **需你留意的任务事项（共 4 项）**：

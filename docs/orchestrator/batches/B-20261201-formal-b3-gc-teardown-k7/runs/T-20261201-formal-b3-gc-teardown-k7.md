@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-formal-b3-gc-teardown-k7.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-formal-b3-gc-teardown-k7
-- 工作分支：orch/T-20261201-formal-b3-gc-teardown-k7；最新提交：79549f06
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 53m7s（Agent 53m7s + 测试 0s）；消耗：agy 611.6k · claude 994.7k ($1.48)
+- 工作分支：orch/T-20261201-formal-b3-gc-teardown-k7；最新提交：25050c1e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h3m（Agent 53m7s + 测试 10m37s）；消耗：agy 611.6k · claude 994.7k ($1.48)
 
 ## 状态迁移
 
@@ -17,10 +17,13 @@
 | 2026-12-01 01:56:55 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 5bd5c741 并推送 |
 | 2026-12-01 02:00:43 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-01 02:40:02 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 cb4cce92 |
+| 2026-12-01 02:50:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-formal-b3-gc-teardown-k7 |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 5m7s · regress 5m30s · regress --catalog 0s；合计 10m37s
+- preflight：退出码 0；regress 43/43；catalog 一致
+- formal：preflight 第 9 项（25050c1e）：--mode tla 通过（X6✅）
 
 ## 任务告知与需留意事项
 
