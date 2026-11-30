@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
+| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -113,6 +113,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（43/43），已推送工作分支 orch/T-20261201-formal-b3-gc-teardown-k7。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 10m29s
 - **相关产出**：提交 `a4477bc5`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-12-01 04:03:13 +09:00）
+
+- **做了什么**：这一轮实施方补上了上次漏掉的两道防线。一道是拆环时不许动白集合内对象的计数，另一道是句柄表销毁后查询只能得到“无效”。两道防线都配了一刀对应的变异测试，向量里还补写了两处字段说明。我重跑模型，数字和实施方报的一致。我另做的三刀新变异也都被抓到了，其中一刀专门验证新加的快照检查确实在起作用。修法都是从规范规则直接写出来的，所以判已验收，剩下几条小提醒留给 S2.7 回放时补。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m29s · 测试耗时 10m15s · Token 2.37M（in 18 / out 11.8k / think 2.1k / cache 2.31M） · $1.06 · 10 轮
+- **相关产出**：提交 `8f80e3ce` · [docs/tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance_rework.md](../../../tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance_rework.md) · [docs/handoff/T-20261201-formal-b3-gc-teardown-k7.md](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-01 04:03:17 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（210c6348，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `210c6348`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -120,17 +132,22 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-formal-b3-gc-teardown-k7 · S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h3m（Agent 1h31m + 测试 31m16s）
-- **累计 Token 与费用**：agy 1.03M · claude 6.51M ($5.24)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h15m（Agent 1h34m + 测试 41m31s）
+- **累计 Token 与费用**：agy 1.03M · claude 8.88M ($6.30)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md) · [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [详细流水](runs/T-20261201-formal-b3-gc-teardown-k7.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - next/03 §6.4 与 runtime/04 §3.2 关于清扫置 DEAD 时机的措辞差异对本模型安全不变量无影响；导出向量在清扫中途和 Fatal 终态改用逐对象提交口径 gcCommitted，仅在非 Fatal 清扫结束检查点与 Done 终态断言 gcDead，避免倒逼 S2.7 二选一。
   - runtime/04 §3.2 第 2 阶段写成逐对象交错清扫，而 next/03 §6.4 与 K7 §5.1 是先拆边再 teardown 的两遍顺序；模型与导出向量按现行主规范两遍处理，S2.7 回放驱动须支持该顺序。
   - next/03 §13.4 未限定 GC_CYCLE_LEAK_DETECTED 按域还是按 SCC 报出，模型内部抽象为每类至多 1 次；S2.7 回放 K7-V15 时须断言至少出现 1 次且早于拆边，不写死为 1 次。
   - formal/tla/mutations.json 要求全文件变异 ID 全局唯一（B1 已占 M1–M5），本模型采用 K7-M1～K7-M7 命名，后续新增 TLA+ 模型应沿用模型前缀惯例。
   - next/03 §6.4 与 runtime/04 §3.2 的置 DEAD 时机与两遍/交错清扫两处措辞差异已通过 gcCommitted/gcAlive 逐对象提交口径与 sentinelStepSemantics 显式解耦，S2.7 回放驱动需支持两遍顺序与三类哨兵步原语。
   - 返工顺手收紧了合法 standard 拓扑下 h1 钩子临时 guard 生命期（要求 h1 提交前归还，符合 next/05 §5.3），使合法初态不再进入防御保留分支，基准可达状态数收敛至 21,450 态。
+  - 临时 guard 的生命期只在动作守卫里收紧（要求 h1 提交前归还），没有对应的不变量；撤掉这条约束仍是 0 违例，只影响合法拓扑会不会走到防御保留，不影响安全性质。
+  - 导出脚本里 liveEdgeReleaseCounts 仍写死只看 g3→g1 这条边，以后改小世界拓扑须同步修改。
+  - A13-R9“拆边一半的对象不可观察”只在模型里锁住，第 4 步封闭后与第 6 步期间的 get 探针也没有覆盖，这些留给 S2.7 的 jrt 回放自己补。
+  - 与上轮相比，向量里只有 K7-V14 的步骤顺序变了（临时 guard 改为在 h1 提交前归还），另在顶层新增 gcAliveScope 与 sentinelStepSemantics；B1 向量未变。
+  - 本单没有点名台账与提案，未发现基线既有缺陷，没有新登记条目。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】acceptance_sop §3 要求在临时克隆里经真实入口验证钩子；按验收 -acc 分支克隆时，pre-commit 先按验收线可写范围拒绝了提交，看不到要验证的“派生向量禁止手改”规则。改在克隆里从 4dd11ce7 新建非 -acc 分支后重测，才拿到目标报错。
 <!-- ORCH:END:human_summary -->
