@@ -97,3 +97,23 @@
    - 新增/修改 `.md` 相对链接扫描 `0` 失效、`0` 本机 `file:` 链接；
    - `node tools/preflight.ts --task T-20261201-orch-std-1-schema-ledger --base develop --skip-impact --skip-census` 退出码 `0`（注意第 7 项台账检查须实际通过）。
 4. **闭环**：补全 `docs/log/tasks/T-20261201-orch-std-1-schema-ledger.md`（含 `## 需留意事项（告知）` 与 `## 流程摩擦`），在本交接单末尾追加 `## 完成情况汇总`（状态写 `🔎 自检通过，待独立验收`），提交至分支 `T-20261201-orch-std-1-schema-ledger`（不推送），报请 `claude-acceptance` 独立验收。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-12-01
+- **结果：** 在独立 worktree（分支 `T-20261201-orch-std-1-schema-ledger`）完成 `Orch-Std-1` 全部交付：扩充 `types.ts` 的 `std_factory` Schema / `validateBatchSpec` 严格分流（拒绝 `pkg_factory`、零变化兼容 `compiler`、拦截明文密钥与未授权外部域名）/ `resolveModelEffort` / 回执 `friction_items` 与 `rework_target`，在 `store.ts` 补齐设计/验收同模型族 `[WARN]` 预警，在单一真值源 `accept_rules.ts` 扩充 `DESIGNING` 阶段 4 类写规则与渲染函数，新建卡片式台账 `docs/ledger/ai_friction.md` 并在 `docs/ledger/README.md` 与 `docs/rules/agent_collaboration.md` 分别登记 `AFxx` 与 `api-code`，同时新增 47 条断言单测 `tools/tests/orch_std_1_schema_test.ts`。
+- **提交：** `45c8dac6`（实现、测试、台账与规则登记）+ 本次 `docs(tasks)` 闭环提交。
+- **验证：**
+  - `npm --prefix tools run typecheck`：`0` 错误；
+  - `node tools/tests/orch_std_1_schema_test.ts`：`47 / 47` 通过；
+  - `node tools/tests/ledger_seq_test.ts`：`14 / 14` 通过；
+  - 真实 CLI `node tools/orchestrator.ts validate B-20261201-s2-6-1-neutral-layer` 退出码 `0`；独立临时夹具实测合法 `std_factory`（含同模型族 `[WARN]`）退出码 `0`、未授权外部域名拦截退出码 `1`；
+  - 四大真值源 `grammar-check` / `diag-check` / `attr-check` / `builtin-check` 均退出码 `0`（零漂移）；新增/修改 `.md` 相对链接 `0` 失效、`0` 本机 `file:` 链接；
+  - Windows 本机运行 `orchestrator_v1_1_test.ts`（`206 / 211`，5 条为 POSIX 路径/`#!/bin/sh` 平台限制）、`orchestrator_v1_test.ts`（`[1]`/`[T]`/`[2]`/`[3]` 通过，`[4]` 遇 `#!/bin/sh` 中止）与 `preflight_hooks_tickets_test.ts`（`[0]`～`[5]`、`[7]` 均通过，`[6]`/`[8]` 遇 MSYS `tar` Windows 盘符路径报错中止），详见任务日志，待 Linux 验收环境全量复跑；
+  - 预检命令 `node tools/preflight.ts --task T-20261201-orch-std-1-schema-ledger --base develop --skip-impact --skip-census` 在 `docs(tasks)` 提交态复测确认退出码 `0`（含第 7 项台账检查 `PASS`）。
+- **没做 / 遗留：** 按 §3 边界未涉足 `Orch-Std-2a`/`2b`/`3` 与 `agent_orchestrator_design.md`；三套依赖 POSIX 工具的既有工具测试待 Linux 验收环境复跑确认 100% 全绿。
+- **下一步：** 移交 `claude-acceptance` 在 Linux 环境对分支 `T-20261201-orch-std-1-schema-ledger` 进行独立验收；合入 `develop` 前确认无活跃编排批次停在 `ACCEPTING`。
+- **任务日志：** [`docs/log/tasks/T-20261201-orch-std-1-schema-ledger.md`](../log/tasks/T-20261201-orch-std-1-schema-ledger.md)
