@@ -159,3 +159,19 @@
 - **说明：** 按建议处理
 - **拍板人与时间：** human，2026-11-30 22:44:23 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261129-s2-6-lower-design/decisions/T-20261129-s2-6-lower-design_Q1.md`
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方与日期**：`agy-code`（2026-11-30 第 2 轮返工，按用户决策 Q1 选 A 执行）
+- **交付物与提交**：
+  - 结构设计卡 v3 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`eea9f4cd`，808 行）；
+  - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（已补全第 2 轮返工结构方案对照、实测验证与 `S2.6-2b` 影响面告知）。
+- **逐项返工关闭摘要**：
+  1. **R7 结构性不变式 `JRT-INV-1` 与单一入口（§4.2.A、§3.2.B.4、§3.5、§4.3）**：取消逐窗口列举，建立 `jrt` 强边所有权单一归属分区公理——任一静止安全点上每个持 `rc` 份额的存活 `Value` 必且只归属于 `jrt` 自有的五处互斥登记处之一（`rt.scopes`、`rt.temps`、`rt.htab` `Live`/`Deferred`、`domain.liveObjs`、`rt.inFlightOwners`，零 `lower/` 依赖）；从单一入口强制保障：① `exit`（`jrt.ts:1885-1905`）、`tend`（`:3399-3411`）、`dropCell`（`:1982-1992`）改为“先析构再移出”（drop-then-pop，传 `alreadyTracked = true`、`finally` 置 `moved`/`dead` 并原子摘根）；② `dropValue(v, site, alreadyTracked = false)`（`:2802-2954`）默认自动压入/弹出 `rt.inFlightOwners`（无遗漏覆盖 `assign` `:1995-2005`、`lwrite` `:2043-2063`、`gcOverwriteInPlace` `gc_rt.ts:612`、`finishHandleDestroy` `:1759-1767` 及全部其余脱离值析构点），`dropDetachedCells` 统一覆盖 `vec`/`clearVec`/`truncateVec`（`:2882, 3073, 3110`），同步明确脱离复合旧值在 `dropValue` 期间的瞬态复合根保活；③ 非析构在途交接（`emitReturnCode` `pushReturnTransit`、单测直调 `gcAlloc`/`gcFn`）统一复用 `rt.inFlightOwners`。
+  2. **R7 部分析构值精确计数口径（§4.2.A 机制 4）**：全分支统一“先传 `alreadyTracked = true` 递归、再在 `finally` 置移出标记”——钩子阶段全字段计入；`rec` `:2839` 的 `v.mv.add(name)` 移至 `finally`，`enum` `:2866` 补齐 `v.mv` + `finally`，`box`/`slotbuf`/`res`/`hfn` 同步在 `finally` 置移出/置空，`vec` 走 `dropDetachedCells`，全部与 `jrtExtractTrueGcSlots` 已识别标记一一对齐，零漏计、零重复计数。
+  3. **R7 新增失败关闭防线 `FC-17` 与 `FC-14` 更新（§4.2.A、§6）**：真值守恒前置校验优先于四项 `GC_AUDIT_*` 比对执行；失配立即中断并抛 `host.assertion("GC_AUDIT_TRUTH_INCONSISTENT: ...")`（区分 `TrueTotalInDeg < rc` 漏记与 `TrueTotalInDeg > rc` 重复计数/移出标记滞后），绝不误报成 `GC_AUDIT_*`。
+  4. **R7 先红矩阵第 ⑳ 格与变异 `M6` 补正例（§7.2、§7.3）**：第 ⑳ 格明确 4 类析构钩子正例（含同域前序变量 `a: gc T`、`tend`、`assign` 覆写复合旧值、嵌套复合字段）均须压力审计 0 报告通过；`M6` 要求先验证正例 0 报告通过、撤回变异后才精准报 `GC_AUDIT_MISSED_ROOT` / `use_after_free` / `double_free`。
+  5. **R7 `S2.6-2b` 影响面如实标注（§0、§2.1、§7.1）**：删除 `jrt.ts`“薄接线/薄胶水”表述，明确 `S2.6-2b` 含 `jrt.ts` 析构路径语义层重构，触及 `E18`、`E20`～`E24` 全量执行路径与 `fuzz`。
+  6. **R6 措辞勘误（§4.4.A）**：修正为“只读借用形参 `Cell` 实际为 `owned = true`、槽值为 `Loc`（`gen.ts:1702, 1704`），`mut`/`self` 为 `owned = false`、槽值为 `Loc`，两者经 `jrtExtractTrueGcSlots` 均产出 0 条强边，落在 `B2` `shadowInDeg` 模型之外”。
+- **结论与验证**：纯文档返工（未改动任何代码、规范、真值源、语料、标准库或基准）；无需更新台账；全部新增行号断言在 `fd81fbca` 上逐行实测一致；`docs_audit` 与 `preflight` 均于提交态校验通过。

@@ -4,8 +4,8 @@
 - **交接单：** [`docs/handoff/T-20261129-s2-6-lower-design.md`](../../handoff/T-20261129-s2-6-lower-design.md)
 - **结构设计卡：** [`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md)（双向链接）
 - **工作分支：** `orch/T-20261129-s2-6-lower-design`（对照基准 `origin/develop` @ `5ccdce49`，起草基准 `HEAD` = `b00515e9`）
-- **设计卡提交：** v1 `760c8533`；v2 返工 `b37e0764`（`[agy-code] docs(plan): S2.6 结构设计卡 v2 返工修订——关闭评审 R1～R6 与 CLI 默认审计口径`）
-- **当前状态：** 🔎 自检通过，待独立验收（返工完成，待 `claude-acceptance` `opus-high` 按实施 SOP §4.2 复审）
+- **设计卡提交：** v1 `760c8533`；v2 返工 `b37e0764`；v3 第 2 轮返工 `eea9f4cd`（`[agy-code] docs(plan): S2.6 结构设计卡 v3 返工修订——按 Q1 落地 JRT-INV-1 结构性不变式、FC-17 与 R6 勘误`）
+- **当前状态：** 🔎 自检通过，待独立验收（第 2 轮返工完成，待 `claude-acceptance` `opus-high` 按实施 SOP §4.2 复审）
 - **执行方：** `agy-code`（2026-11-30）
 
 ---
@@ -43,7 +43,9 @@
 1. `760c8533`：`[agy-code] docs(plan): S2.6 结构设计卡——共用降级层 backend/lower/、jrt 独立真值四项审计、B2 衔接、黄金流 v1 与四单拆分`（`docs/plan/s2_6_lower_layer_design.md`，v1）
 2. `5b18c357`：`[agy-code] docs(tasks): T-20261129-s2-6-lower-design 任务日志与交接单完成情况汇总`（v1 日志与交接汇总）
 3. `b37e0764`：`[agy-code] docs(plan): S2.6 结构设计卡 v2 返工修订——关闭评审 R1～R6 与 CLI 默认审计口径`（`docs/plan/s2_6_lower_layer_design.md`，v2，782 行）
-4. 本返工日志提交（`docs(tasks)`）：`docs/log/tasks/T-20261129-s2-6-lower-design.md`、`docs/handoff/T-20261129-s2-6-lower-design.md`
+4. `0aaceffb`：`[agy-code] docs(tasks): T-20261129-s2-6-lower-design 返工日志与交接单返工汇总`（v2 日志与交接汇总）
+5. `eea9f4cd`：`[agy-code] docs(plan): S2.6 结构设计卡 v3 返工修订——按 Q1 落地 JRT-INV-1 结构性不变式、FC-17 与 R6 勘误`（`docs/plan/s2_6_lower_layer_design.md`，v3，808 行）
+6. 本轮返工日志提交（`docs(tasks)`）：`docs/log/tasks/T-20261129-s2-6-lower-design.md`、`docs/handoff/T-20261129-s2-6-lower-design.md`
 
 ---
 
@@ -61,6 +63,17 @@
 | **R6** | `B2` `shadowInDeg` 计入 `rc` 与 `W2-4` 借用槽不持 `rc` 的抽象映射及 `E18` 回放构图未写明 | §4.4.A 增抽象映射说明（引 `GcCycleAudit.lean:338, 354`：`shadowSlots` 对应 `jrt` 拥有单元，`W2-4` 借用槽落在计数模型之外但恒满足 `o ∈ TrueReachable` 保定理 ②）；§4.4.B 明确 `E18` 回放每条 `shadowRoots`/`compositeRoots` 须同步在 `rt.scopes` 建 `owned = true` `Cell` 并绑定 `boundCells` |
 | **确认项 #3 + 细微行号** | 需显式确认 `jenny run` CLI 默认 `gcAuditMode`；`gen.ts:5912` 为 `guardListCode` 起点 | §4.1、§4.3 与确认项 #3 显式明确 `S2.6-3` 起 `jenny run` CLI 同步默认 `"normal"`（支持 `--gc-audit=off\|normal\|stress`）；§1.2 细化为 `gen.ts:5912-5987（guardListCode / wrapCallWithGuards）` |
 
+### 3.2 第 2 轮返工（响应复核 [`2026-11-30_s2_6_lower_design_acceptance_rework.md`](../../tests/2026-11-30_s2_6_lower_design_acceptance_rework.md) 与用户决策 Q1 选 A）
+
+用户就 Q1（同根因返工上限）拍板选 A（按建议处理后续跑）。先对 `compiler/runtime/jrt.ts` 全部 `dropValue(` 调用点（共 27 处）与 `exit`/`tend`/`dropCell`/`assign`/`lwrite`/`finishHandleDestroy`/`clearVec`/`truncateVec`/`dropValue` 全分支（`:1759-1767`、`:1885-1905`、`:1982-2005`、`:2043-2063`、`:2802-2954`、`:3073`、`:3110`、`:3399-3411`）、`gc_rt.ts:612` 及 `gen.ts:1702, 1704` 逐行核对，再于 `eea9f4cd` 完成设计卡 v3 结构性方案修订（根本解决，无临时补丁）：
+
+| 复核条目 | 原问题 | v3 结构性修正方案与落点 |
+| :-: | :--- | :--- |
+| **R7（结构性不变式）** | v2 仍采用逐窗口列举，遗漏 `exit` `:1886`、`tend` `:3401`、`assign` `:1999-2004`、`dropValue` `rec` 钩子等析构途中窗口 | §4.2.A 改写为单一结构性不变式 **`JRT-INV-1`**（五处互斥且完备的 `jrt` 自有登记处：`rt.scopes`、`rt.temps`、`rt.htab`、`domain.liveObjs`、`rt.inFlightOwners`，零 `lower/` 依赖）；单一入口保障：① `exit`/`tend`/`dropCell` 改为先析构再移出（drop-then-pop，传 `alreadyTracked = true`）；② `dropValue(v, site, alreadyTracked = false)` 默认自动压入/弹出 `rt.inFlightOwners`（覆盖全仓全部脱离值析构点），`dropDetachedCells` 统一覆盖 `vec`/`clearVec`/`truncateVec`，同步在 `lower/` 侧为脱离复合旧值挂瞬态复合根；③ 非析构在途交接统一复用 `rt.inFlightOwners` |
+| **R7（部分析构计数口径 + `FC-17`）** | 钩子期与字段释放后计数口径及真值失配 vs 降级缺陷未隔离 | §4.2.A 机制 4 统一全分支“先传 `alreadyTracked = true` 递归、再在 `finally` 置移出标记”（`rec` `:2839` 移至 `finally`、`enum` `:2866` 补 `v.mv` + `finally`、`box`/`slotbuf`/`res`/`hfn` 同步 `finally` 标记），与 `jrtExtractTrueGcSlots` 已识别标记完全对齐；§4.2.A & §6 新增 **`FC-17`**（守恒前置校验优先执行，失配立即中断并抛 `GC_AUDIT_TRUTH_INCONSISTENT`，绝不误报 `GC_AUDIT_*`），同步更新 `FC-14` 与 §4.3 |
+| **R7（正例与影响面）** | 矩阵第 ⑳ 格与 `M6` 缺正例证明零误报；`S2.6-2b` 将 `jrt.ts` 改动称为“薄接线” | §7.2 第 ⑳ 格补齐 4 类析构钩子正例（含同域前序变量、`tend`、`assign` 覆写复合旧值、嵌套复合字段）均须压力审计 0 报告；§7.3 `M6` 改为正反配对校验；§0、§2.1、§7.1 如实将 `S2.6-2b` 标注为“`jrt.ts` 析构路径语义层重构，触及 `E18`、`E20`～`E24` 全量执行路径与 `fuzz`” |
+| **R6 勘误** | §4.4.A 写借用形参 cell 为 `owned = false` | §4.4.A 修正为“只读借用形参 `Cell` 实际为 `owned = true`、值为 `Loc`（`gen.ts:1702, 1704`），`mut`/`self` 为 `owned = false`、值为 `Loc`，经 `jrtExtractTrueGcSlots` 均产出 0 条强边，落在 `B2` `shadowInDeg` 模型之外” |
+
 ---
 
 ## 4. 验证实测
@@ -69,7 +82,8 @@
 
 - **v1 `文件:行号` 核对（基准 `HEAD = b00515e9`）**：70 处核心 `文件:行号` 经 Node 逐行校验全部匹配一致。
 - **v2 返工增补 `文件:行号` 与消费方核对（`HEAD = 5f469358`）**：实测验证 `arena_rt.ts:30`、`gc_rt.ts:301-315`、`jrt.ts:1358, 2352, 3210`、`type_utils.ts:86-254, 311, 380-381, 447-450, 478, 547`、`ref_exec.ts:62, 65, 208-211`、`fuzz.ts:1364-1375`、`gen.ts:5912, 5931, 5987`、`GcCycleAudit.lean:338, 354` 全部精确一致；`git grep` 确认 `type_subst` 7 符号全仓消费方为 15 个编译源文件（全量下沉共 38 个不重复文件，另 1 处为历史脚本 `tools/decl_split_manifest.ts`）。
-- **`cd compiler && node tools/docs_audit.ts`（v2 返工后实测）**：实测退出码 `0`，`核心文档链接：失效链接 0 个（183 个文件）`，`T-20261129-s2-6-lower-design.md` 已闭环（不在缺汇总清单中）。
+- **v3 第 2 轮返工增补 `文件:行号` 核对（`HEAD = fd81fbca`）**：实测验证 `jrt.ts` 30 处行号（`:1759, 1762-1763, 1885-1886, 1889, 1894, 1982, 1988, 1995, 1999, 2004, 2043, 2051, 2062, 2802, 2818, 2839, 2841, 2866, 2871, 2882, 2897, 2912, 2918, 3073, 3110, 3399, 3401, 3405`）、`gc_rt.ts:612` 与 `gen.ts:1702, 1704` 全部精确一致，全仓 `dropValue(` 调用点经 `git grep` 全量核实。
+- **`cd compiler && node tools/docs_audit.ts`（v3 返工后实测）**：实测退出码 `0`，`核心文档链接：失效链接 0 个（183 个文件）`，`T-20261129-s2-6-lower-design.md` 已闭环（不在缺汇总清单中）。
 - **`node tools/preflight.ts --task T-20261129-s2-6-lower-design --base origin/develop`**：本返工日志提交后立即于干净提交态执行校验退出码 `0`。
 
 ---
@@ -78,9 +92,9 @@
 
 - **按交接单“不做什么”未做**：未编写任何实现代码，未改规范、真值源、编译器、运行时与语料，未起草 `S2.6` 后续实施单（待 `claude-acceptance` 独立复审通过并经用户确认拆单后再起草）。
 - **交接给独立验收线（`claude-acceptance` `opus-high`）**：
-  - 交付物：[`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md)（v2 `b37e0764`，782 行）；
+  - 交付物：[`docs/plan/s2_6_lower_layer_design.md`](../../plan/s2_6_lower_layer_design.md)（v3 `eea9f4cd`，808 行）；
   - `## 待用户裁定项`：**无**；
-  - `## 请验收线确认项`：第 1、2、4、5 项已于首轮评审确认并已补全返工补充；第 3 项（默认 `gcAuditMode: "normal"`，含 `jenny run` CLI 与 `S2.6-2b ("off") → S2.6-3 ("normal")` 切换）在 R1、R2 关闭后请于复审确认；
+  - `## 请验收线确认项`：第 1、2、4、5 项已确认；第 3 项（默认 `gcAuditMode: "normal"`，含 `jenny run` CLI 与 `S2.6-2b ("off") → S2.6-3 ("normal")` 切换）在 R7 以 `JRT-INV-1` + `FC-17` 关闭后请于复审确认；
   - **无需更新台账**（本单纯设计文档，无新增/修改台账编号或提案状态）。
 
 ---
@@ -91,7 +105,7 @@
 2. **`S2.6-1` 触发 SOP §5 例外门禁**：`S2.6-1` 将 `verify/type_names.ts` 迁至 `sema/type_names.ts` 时需同步更新 `compiler/src/state_reset.ts:21, 45`；按 `implementation_sop.md §5`，触及 `state_reset.ts` 的切片在实施期 G4 须跑 `regress --full --with-cli`，起草 `S2.6-1` 交接单时请注明。
 3. **`KA` 隐式守卫计入直接影子槽根**：核对 `next/03 §8.6 #1` 与 `gc_rt.ts:435` 后，设计卡已显式将活跃 `GcGuardV`（`hasKa = true`）纳入 `gc_roots` 的 `temp_ka_guard` 槽位与 `jrtExtractTrueGcSlots` 独立真值，防止别名覆写期间安全点触发漏根误报或真实漏根。
 4. **`TEMP(T17)` 原样保留**：`gc_rt.ts:247` 与 `run.ts:195-214` 的 `T17` 在 `S2.6` 不动，待 `S2.7` 落地后备追踪与同步域结束第 2–7 步时退役。
-5. **v2 分单默认开关与 `GC_AUDIT_*` 差分硬规则（起草 `S2.6-2b` / `S2.6-3` 交接单须注明）**：`S2.6-2b` 单独合入时 `RuntimeOptions.gcAuditMode` 默认先设 `"off"`（单测与 `E18` 24 向量显式启用）以保既有回归全绿；`S2.6-3` 接通 `gen.ts`、同步在 `corpus.ts`/`ref_exec.ts`/`fuzz.ts` 将 `GC_AUDIT_*` 抢先分流进 `auditDefects`（绝不进 `CAPTURE_TAGS`/`rejectedBad`）的同时，将默认值（含 `jenny run` CLI）统一翻转为 `"normal"`。
+5. **v2/v3 分单默认开关、`GC_AUDIT_*` 差分硬规则与 `S2.6-2b` 析构路径影响面（起草 `S2.6-2b` / `S2.6-3` 交接单须注明）**：`S2.6-2b` 包含 `runtime/jrt.ts` 析构路径语义层重构（`exit`/`tend` 先析构再移出、`dropValue` `alreadyTracked` + `inFlightOwners` + 全分支 `finally` 移出标记、`dropDetachedCells`），触及 `E18`、`E20`～`E24` 全量执行路径与 `fuzz`，本单默认先设 `gcAuditMode: "off"`（单测与 `E18` 24 向量显式启用）以保既有回归全绿；`S2.6-3` 接通 `gen.ts`、同步在 `corpus.ts`/`ref_exec.ts`/`fuzz.ts` 将 `GC_AUDIT_*` 抢先分流进 `auditDefects`（绝不进 `CAPTURE_TAGS`/`rejectedBad`）的同时，将默认值（含 `jenny run` CLI）统一翻转为 `"normal"`。
 
 ## 流程摩擦
 
