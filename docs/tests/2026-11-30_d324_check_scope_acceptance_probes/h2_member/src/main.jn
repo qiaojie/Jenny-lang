@@ -1,0 +1,4 @@
+module main
+import sub.{g}
+pub fn f() -> i64 { return g() }
+test "t" { assert(f() == 1) }

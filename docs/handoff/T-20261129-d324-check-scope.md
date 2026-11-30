@@ -125,3 +125,10 @@
   - `patch_census`：全 7 项指标相对 `origin/develop` **+0 零增减**；
   - `preflight` 与 `docs_audit`：详见任务日志 [`docs/log/tasks/T-20261129-d324-check-scope.md`](../log/tasks/T-20261129-d324-check-scope.md)。
 - **台账**：`D324` 标为“已修复，待独立验收”；新登记范围外基线既有 Minor：`D325`（`check <目录>` `EISDIR`）、`D326`（`pkg.jni` 子包独立 `check` 逃逸假 `E0514`）、`D327`（`*<非引用标量>` `TyCoverageError`）。
+
+## 验收结论
+
+- **结论：** 已验收
+- **报告：** [`2026-11-30_d324_check_scope_acceptance.md`](../tests/2026-11-30_d324_check_scope_acceptance.md)（claude-acceptance，2026-11-30，待验提交 `dc134d5c`）
+- **要点：** 主控事实 regress 42/42、catalog 一致、impact_scan 预测外 0、fuzz 576531001 健全性 0/0；13 个留出探针（本地、成员导入、模块限定两跳、同名异源、配对可见域、闭包外不误拒、std 正例、去重计数、双入口对称）在基线与新版上对照全部符合预期；3 项修复都是根本解决，patch_census 零增长。D324 台账已追加“已验收（根本）”。
+- **提醒：** 撤回变异采用实施方实测结果，验收线本轮没有独立重跑（见报告“流程摩擦”）。

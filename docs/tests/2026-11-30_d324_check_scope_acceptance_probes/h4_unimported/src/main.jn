@@ -1,0 +1,4 @@
+module main
+import good
+pub fn f() -> i64 { return good.g() }
+test "t" { assert(f() == 1) }

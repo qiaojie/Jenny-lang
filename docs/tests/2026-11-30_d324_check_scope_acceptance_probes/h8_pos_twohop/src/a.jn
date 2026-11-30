@@ -1,0 +1,3 @@
+module a
+import b
+pub fn ga() -> i64 { return b.gb() }

@@ -1,0 +1,7 @@
+module app
+import std.io
+pub fn f() -> i64 {
+  io.println("hi")
+  return 1
+}
+test "t" { assert(f() == 1) }

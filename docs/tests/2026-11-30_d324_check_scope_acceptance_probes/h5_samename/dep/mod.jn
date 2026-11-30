@@ -1,0 +1,3 @@
+module dep
+import dep.util
+pub fn h() -> i64 { return util.g() }

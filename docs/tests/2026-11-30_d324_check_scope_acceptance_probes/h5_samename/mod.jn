@@ -1,0 +1,5 @@
+module app
+import app.util
+import dep
+pub fn f() -> i64 { return util.g() + dep.h() }
+test "t" { assert(f() == 2) }
