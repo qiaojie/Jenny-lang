@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
+| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -104,6 +104,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（43/43），已推送工作分支 orch/T-20261201-s2-6-1-neutral-layer。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m22s
 - **相关产出**：提交 `17109601`
+
+#### 步骤 7：独立返工复核（PASS_WITH_NOTES）（2026-12-01 01:43:43 +09:00）
+
+- **做了什么**：上一轮退回的问题是导入方向门禁有漏洞：后端代码用“绕出 compiler 目录再绕回来”、绝对路径或 file:// 这三种写法引用检查器模块时，门禁不报。这次修法是先把所有路径统一换算成相对 compiler 根目录的标准路径，凡是指到根目录外面的导入一律拦下。我把原来那三种写法和新试的三种（带查询串、大写协议名、借用别的文件的白名单）都跑了一遍，全部能抓到。合法代码没有被误报，回归、影响扫描和 fuzz 也都正常，所以这一单通过。还有一种写法门禁拦不住，就是把路径里的字母换成百分号编码；不过这种写法过不了类型检查，整体还是会被拦下，这一点记作提醒。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m40s · 测试耗时 11m · Token 2.16M（in 24 / out 11.4k / think 1.8k / cache 2.11M） · $0.96 · 13 轮
+- **相关产出**：提交 `28e35d3b` · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh) · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-01 01:43:46 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（f8d7c42c，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `f8d7c42c`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -111,13 +123,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-1-neutral-layer · S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h19m（Agent 54m41s + 测试 24m42s）
-- **累计 Token 与费用**：agy 615.5k · claude 3.61M ($2.50)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h34m（Agent 58m21s + 测试 35m42s）
+- **累计 Token 与费用**：agy 615.5k · claude 5.76M ($3.47)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-1-neutral-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [详细流水](runs/T-20261201-s2-6-1-neutral-layer.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - E40（bound_entry_guard）纳入 src/sema/ 扫描后，为内建蓝图解析与校验的 5 个既有函数补登了精确到“文件 + 函数名”的豁免（豁免 3 → 8 项，命中 13 行），其余 sema/ 文件一律受管。
   - 为彻底清除旧路径 re-export 转发层，移除了 verify/gc/index.ts 对 4 个 gc 类型谓词的转发导出，并同步将设计卡清单外消费它们的 6 个 decl_check/ 文件改导 core/gc_type.ts。
   - patch_census.py 合计呈 R -3、W -2，仅因 expandAliasWithMap 与 substTypeParamsStatic 原样迁出 type_utils.ts 至不在该只读脚本名单内的 sema/type_subst.ts，全仓实际零增减。
   - 编排器侧（tools/orchestrator/、orchestrator_v1_test.ts 及编排设计文档）中的“42 项”字样与历史一次性脚本 compiler/tools/decl_split.ts 按交接单保持原样，留待后续编排器单统一更新。
+  - E43 不会解码百分号编码的路径（如 verif%79）；这种写法过不了 tsc（报 TS2307），会被 E19 拦下，所以整体门禁仍然失败关闭。以后如果受管范围里出现不经 tsc 检查的文件，需要在 resolveTarget 里补上 URL 解码。
+  - 首轮告知项仍然有效：E40 的 remapHost/lookupDocRow 两条豁免实际覆盖面大于函数名本身；patch_census 没有覆盖 sema/type_subst.ts，导致合计 -3/-2，属统计口径问题；历史提案正文还在引用旧路径；E43 不覆盖 createRequire；编排器里仍写着“42 项”。
+  - 本轮增量里有一份计划文档（std_lightweight_test_and_jrt_profiler_plan）来自预检前合入的 develop，不是本单的改动。
 <!-- ORCH:END:human_summary -->
