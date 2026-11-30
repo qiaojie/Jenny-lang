@@ -1,6 +1,6 @@
 # 标准库针对性轻量级测试与 `jrt` 性能分析器专项方案
 
-> **状态**：✅ 规划定稿 v1（已落盘用户 2026-11-29 关于 `Q2` 轻量测试边界、`P1` 分析器插桩深度与 `P2` 性能纯记录零拦截轨迹化的拍板结论）
+> **状态**：✅ v1（已落盘用户 2026-11-29 关于 `Q2` 轻量测试边界、`P1` 分析器插桩深度与 `P2` 性能纯记录零拦截轨迹化的拍板结论）
 > **起草日期**：2026-11-29
 > **任务单**：[`T-20261129-std-test-profiler-plan`](../handoff/T-20261129-std-test-profiler-plan.md)
 > **上位与关联计划**：
@@ -374,3 +374,105 @@ node tools/std_test.ts --module <target_module> --round-tag <stage_and_seq> --tr
 | **Q2** | `std_factory` 测试通道选择 | 不跑全量耗时的编译器 `regress.ts`，单独建设针对标准库正确性与小模型观测的轻量级测试通道（本方案）。 |
 | **P1** | `jrt` 性能分析器插桩深度 | 采用 `jrt.ts` 运行时咽喉点 + `gen.ts` 可选轻量函数帧/循环头钩子（默认关闭零改动；开启时精确输出每函数 `self_steps` 热点榜及循环内克隆/守卫上下文）。 |
 | **P2** | 性能评估结果的使用方式 | **不设门禁阻断拦截，只做完整记录**；将每一轮运行结果全部沉淀为纵向测试轨迹数据（`perf_trajectories.jsonl`），支撑后续代码迭代优化、性能感知 DPO 与强化学习训练。 |
+
+
+---
+
+## 8. 评审意见（claude-code，2026-11-29）
+
+> **评审对象**：本文 v1（工作区版本，含未提交的状态行改动）。
+> **评审方法**：对照 `develop` @ `99fee288` 的代码逐条核对方案引用的事实（`jrt.ts`、`gen.ts`、`run.ts`、`jenny.ts`、`check_file.ts`、`arena_emit.ts`、`state_guard.ts`、`library/std/Tapestry.toml`）以及关联计划 [`2026-11-28_orchestrator_std_extension_plan.md`](./2026-11-28_orchestrator_std_extension_plan.md)。下面的行号都以该提交为准。
+> **总体结论**：**方向成立，暂不能定稿。** 门禁与观测分开（P2）、在 `jrt` 抽象机里确定性计数（P1）、单进程轻量运行器（Q2）这三条主线没有问题。但方案依赖的几项代码事实和实际不符，其中两项会让 `C5` 产出的主要指标系统性失真（第 1、2 条）；还有一项会让“性能零拦截”实际上做不到（第 3 条）。建议先处理 A 级 4 条，再把状态改回“定稿”。第 1、3 条涉及 P1 / P2 拍板口径的边界，需要用户裁定。
+
+### 8.1 A 级（阻断定稿：前提与代码不符，或与拍板口径冲突）
+
+**A1. `jrt` 的 `Vec` 用的是“每次 `push` 都重新分配”的最坏情况模型，`vecReallocs` / 步数 / 复杂度斜率都会失真。**
+- 事实：`jrt.ts:3020` 注释写明“最坏情况：每次 push 都重新分配”。`push`（`jrt.ts:3036`）每次都会 `newRes` 一块新缓冲、复制全部旧单元，并且 `tick(old.cells.length)`。`reserveVec`（`jrt.ts:3084`）同样整体重分配。`cap` 只是一个记账字段，**不会减少重分配**。这样设计是为了抓 `STALE_REF`，属于参考执行的有意选择。
+- 后果：
+  1. `vecReallocs` 约等于 `push` 次数，`vecCopiedElemsOnGrow` 约为 N²/2，而且**用不用 `Vec.with_capacity(n)` 计数都一样**。所以 `PERF_VEC_REALLOC_CHURN` 对任何 push 3 次以上的测试都会触发，§3.4 想抓的“漏用 `with_capacity`”根本区分不出来。
+  2. 用 `push` 构造 N 个元素在步数上是 O(N²)，任何“建 Vec 输出”的算法，$\hat{\alpha}_{\text{step}}$ 都会被推到 2 左右，`PERF_SUPERLINEAR_STEPS` 会大面积误报。
+  3. §5.2 的 DPO 自动配对会把“正常用 `push`”当作退化来惩罚，训练信号方向错误。
+- 建议：`JrtProfiler` 另设一套**抽象代价模型**，和 `tick` 预算步数分开：例如按模拟容量几何增长计扩容（只有 `len` 超过模拟 `cap` 时才计一次 realloc，搬移 `len` 个元素，`with_capacity` / `reserve` 会抬高模拟 `cap`），`PERF_*` 和复杂度拟合都按这套模型计。轨迹记录里加 `cost_model_version`。如果想改 `jrt` 的 `Vec` 模型本身，那是改参考执行语义，须另案，不在本方案范围内。**这一条改变了 P1 中“精确输出”的口径，请用户确认。**
+
+**A2. §3.1“靠 `scopes.length` 自动平衡弹栈”在循环和异常两种情况下都不成立。**
+- **循环**：`gen.ts:2627` `loopCtx` 只记下 `$lo = rt.depth`，循环本身**不** `rt.enter()`，只有每一轮迭代 `enter` / `exit`（`gen.ts:2662`–`2694`）。条件不满足时的 `break` 和用户写的 `break` 都只回退到 `lp.outer`（`gen.ts:2301`）。按 §3.1 的规则，循环帧的 `scopeDepth` 等于 `outer`，循环结束后 `scopes.length == outer`，不满足“`>`”，**循环帧会一直留到外层块结束**。结果是循环之后、同一块里语句的 `inLoopSteps` / `inLoopAllocs` / `inLoopClones` 全部被误算成循环内。
+  - 建议：在循环的 JS 标签块**之后**显式发 `rt.profLoopExit(loopId)`。正常结束、`break`、带标签 `break` 都会落到标签块之后，正好覆盖；带标签外跳时一直弹到对应帧为止。作用域水位只给 `return` / `?` / `raise` 兜底。图里其实已经画了 `profLoopExit`，但正文第 3 点说不需要，两处要统一。
+- **异常**：`gen.ts:12` 写明“故障在 MVP 终止进程，不再析构”。`run.ts` `runOneInner` 的 `catch` 分支（`run.ts:170` 起）只调 `closeGcDomain()`，**不回退作用域栈**，别处也没有复位 `scopes`。所以 `Fault` / `Violation` / `StepLimit` 之后 `scopes.length` 不会下降，“自动弹出 `scopeDepth > scopes.length` 的帧”永远不会触发。另外，`closeGcDomain` 是 gc 域的 API，把分析器逻辑挂在它上面职责也不对。
+  - 建议：分析器按测试边界显式调用 `prof.beginTest(rt.depth)` / `prof.endTest(outcome)`，在 `runOneInner` 入口和**全部出口（含 `catch`）**调用，直接清空调用栈和循环栈并结算；异常中断的测试，画像标为 `aborted: true`。切片 A 的准出第 3 条相应改为“异常出口后，下一条测试的画像不受污染”。
+
+**A3. 计步预算会把“性能差”变成“功能失败”，P2 的“零拦截”做不到。**
+- 事实：`Runtime.tick` 超出预算就抛 `StepLimit`（`jrt.ts:1008`）。`run.ts` 把它归为 `timeout`，不算 `pass`。`load` 的默认预算是 `1_000_000`（`run.ts:130`）。再加上 A1 的 O(N²) `push`，规模探针稍微把 N 放大就会撞上预算，于是平方级实现会因为“超时”被 `C2` 硬门禁拦下。
+- 建议：方案写清楚三件事：(1) 规模探针 / `--profile` 模式用多大预算；(2) 规模探针上的 `timeout` 怎么归类（记成 `PERF_STEP_BUDGET_EXCEEDED` 并纯记录，还是按功能失败处理）；(3) 普通蓝图测试的 `timeout` 仍然算门禁。**这是 P2 口径的边界问题，请用户裁定。**
+
+**A4. 留出探针每一轮都跑，有泄题风险，和编排计划的 FC-3 没有衔接上。**
+- §4.2 Step 3 和 §4.3 在每轮自愈里都跑 `--holdout`，结果写进 `step_report.json` 和轨迹。如果 `compiler_loop.ts` 把 `std_test` 的输出回灌给编码模型，留出探针就成了模型看得见的训练集，`overfit_gap` 也就失去意义。编排计划 FC-3 要求黑盒摘要“不含测试源码行、路径、行列号”，本方案没有对应约束。
+- 建议：(1) `std_test` 的输出分两层，一层给编码方看（只含蓝图测试与静态诊断），一层只给验收和遥测用（含留出探针的名字、`detail`、`overfit_gap`）；(2) 写明回灌只能走编排计划规定的黑盒摘要通道；(3) 也可以考虑留出探针只在 `PREFLIGHT` 末尾或 `ACCEPTING` 跑，不进每轮自愈。
+- 附带一点：`C2` 要求两级测试都 100% 通过才算门禁通过，所以 `gate_passed: true` 的记录里 `overfit_gap` 恒为 0，这个指标只在失败轮次有信息量。文中应写明，避免下游把它当连续指标用。
+
+### 8.2 B 级（重要：定稿前应补齐或改正）
+
+**B1. `C1` 第 ③④ 项没有数据来源，切片 B 的文件范围不够。** `frontendRun` 返回的 `FrontendResult`（`check_file.ts:54`）只有 `errors` / `warnings` / `paired` 诊断，不暴露推导效果集合、`@safe` / `@unsafe` 位点，也不暴露 Core AST。`std_test` 要拿这些数据，必须新增编译器导出 API，但切片 B 只列了 `tools/`。两种处理：把 `check_file.ts`（或新的导出模块）加进某个切片的文件范围；或者先把 ③④ 降为后续项。另外，“Wave 1A 纯计算模块须无宿主 I/O 效果”“`@unsafe` 须为 0”是新的门禁口径，需要注明出处（是 Phase 1 计划的条款，还是用户拍板）。
+
+**B2. `arenaStaticElided` 把静态口径和动态口径混在一起，“零成本对比”也不成立。** `ArenaEmitterStats`（`arena_emit.ts:101`）的字段是 `totalChecks` / `elidedDomainChecks` / `elidedBorrowEntries` / `siteCollisions`，都是**静态发射点数**；`arenaRtChecks` 是**动态执行次数**，两者相除不是“静态消除率”。另外，Step 2 “同时对比 `elideArenaChecks: false` 与 `true`”实际上要编译两遍、运行两遍，并不是零成本。建议动态消除数取同一测试两次运行的 `arenaRtChecks` 之差（写明成本），或者在 `emitProfileHooks` 开启时给被消除的检查点注入计数钩子；静态发射统计单独作为一个字段保留。
+
+**B3. `M1`–`M3` 与轨迹写入的分工不清。** `std_test` 只收 `--round-tag`，拿不到 `model` / `coder_label` / `prefix_tier` / `prompt_tokens` / `attempts.jsonl`，但 §5.1 的 schema 把这些放在同一条记录里，`delta_vs_prev_pass` 又需要读历史。建议：`std_test` 只产出 `C1`–`C5` 加运行上下文（`jn_sha256`、`compiler_commit`、`cost_model_version`），写到 `step_report.json`；由编排计划已经规划的 `std_telemetry.ts` 补上 `M` 字段、算 `delta`，再追加到 `perf_trajectories.jsonl`。影子矩阵会并发跑多个 `std_test`，同一个 jsonl 的追加要么保证原子，要么每个进程各写一个文件、之后再合并，方案应选定一种。图 §2 写的是“同一轮轻量运行中同步产出两个平面”，也要相应改写。
+
+**B4. “100% 逐比特可复现”需要限定范围，跨提交的轨迹不能直接比。** `tick(cost)` 散落在 `gen.ts` / `jrt.ts` 各处，任何编译器或运行时改动都可能改变步数。所以可复现只在**同一编译器提交、同一代价模型版本**下成立。轨迹记录必须带 `compiler_commit` 和 `cost_model_version`，版本不同时 `delta_vs_prev_pass` 不能直接相减。另外，Top-N 热点榜要固定 tie-break（比如步数相同时按 `fnKey` 字典序），不能依赖 `Map` 的插入顺序。
+
+**B5. 复杂度拟合和 `PERF_*` 判定会被测试体自己的代码污染。** 测试体里构造 N 个元素的输入本身就是 O(N)（叠加 A1 甚至是 O(N²)），`scale_binary_search@N=512` 的总步数主要花在建数组上，`α` 会在 1~2 之间，测不出 O(log N)。同理，`PERF_ALLOC_IN_PURE_VIEW` 按测试聚合分配次数，测试体构造输入就会分配，所以会恒定误报；`inLoopClones` 等“循环内”计数也会算进测试体自己的循环。建议：
+- 分配、克隆、守卫这类计数也按**调用帧归属**（有了 P1 的帧钩子就能做到），`PERF_*` 和拟合只看**目标模块函数**的 inclusive 计数，排除 `test` 体；
+- 两点斜率在 (0.35, 0.80) 和 (1.35, 1.75) 区间没有归类，要明确写“未归类”；建议规模点至少取 3 个，这样能看出拟合残差。
+
+**B6. 测试文件位置和回归登记不符合现有结构。** 工具测试放在 `tools/tests/*_test.ts`，仓库没有顶层 `tests/`；运行时测试放在 `compiler/tests/runtime/*_tests.ts`，并在 `compiler/tools/regress.ts` 登记 E 号（如 `E18` / `E20`）。建议切片 A 改为 `compiler/tests/runtime/profiler_tests.ts`，并登记新 E 号；切片 B 改为 `tools/tests/std_test_test.ts`。
+
+**B7. `E37` 管不到 `compiler/runtime/`。** `compiler/tools/state_guard.ts`（第 4 行）只扫描 `compiler/src` 的模块级可变状态，§1.2 第 3 条说的“严守 `E37`”对 `profiler.ts` / `jrt.ts` 实际不起约束作用。两种处理：改写成“遵循 `E37` 同一口径（自查加单测）”；或者在切片 A 里把 `compiler/runtime` 纳入扫描。后者属于改门禁，需要单独列出。
+
+**B8. “零污染”证明还缺一个运行期维度。** `gen.ts` 输出逐字节一致这一条可以验证。但 `jrt` 热路径（`tick`、`newRes`、`copy` 等）会多出 `if (this.prof !== null)` 分支，对 `regress` 和基准墙钟的影响应该给出“目标值（待实测）”，并在切片 A 里实测回填。“现有 `regress.ts` 全绿”也要写明档位：实施自检跑默认档，验收跑 `--full`。
+
+### 8.3 C 级（一般：事实措辞与完整性）
+
+1. **方法名与实际不一致**（§3.2 映射表）：`newRes` / `release` / `handleGet` 是 `private`（`jrt.ts:1830`、`1836`、`1102`），可以挂计数，但要说明；没有 `stackAlloc`，实际是 `allocStack`（`jrt.ts:1931`）；没有 `rcheck` 方法，实际是 `fenceEnter` / `fenceBorrow`（`jrt.ts:1659` / `1669`）；`Vec` 的扩容入口是 `push` / `reserveVec`，`.clone()` 分派分散在 `jrt.ts:1464`–`1486`、`4896`–`5002`、`5163` 起几处，不是单一入口。建议映射表按实际名字和位置重写。
+2. **`gen.ts` 并非完全不生成 `try/finally`**：守卫包装 `wrapCallWithGuards` 等（`gen.ts:5930` 起）会生成 `try/finally`。铁律只针对作用域出口，§3.1 的措辞应改成“作用域出口不用 `try/finally`”。
+3. **`std` 现状**：`Tapestry.toml` 目前只注册了 7 个模块（`io` / `fs` / `net` / `env` / `process` / `math` / `mem`），多数是宿主 I/O 封装，在 `jrt` 里走外部函数桩（`TestOutcome.viaExtern`），这些模块的性能画像意义有限。“20+ 模块”是 Wave 1A/1B 之后的目标，应写明。`C5` 建议附带 `externCalls` 计数，凡是调用过桩的测试，画像标为“含桩”。
+4. **`benchmarks/std_probes/` 目前不存在**，应列进切片 B 的新建范围，并对照 [`project_discipline.md`](../rules/project_discipline.md) 说明它放在 `benchmarks/` 下是否符合基准实验纪律。`@N=` 命名约定建议以工具文档（如 `tools/README.md` 的 `std_test` 一节）作为单一真值源。
+5. **§5.2 第 4 点“可直接与 C99 原生指标对齐”没有依据。** `jrt` 步数是抽象代价，`Vec` 模型和原生实现差别尤其大（见 A1）。建议改成“C99 后端落地后实测对齐（目标）”。
+6. **§3.5 的 JSON 形状**：`check` 失败分支另有 `checkErrors` / `checkCodes` 字段（`jenny.ts:251`），描述不完整，不影响结论，补全即可。
+7. **切片粒度**：切片 A 同时改 `jrt.ts` / `arena_rt.ts` / `gc_rt.ts` / `gen.ts` / `run.ts` / `jenny.ts`，和主线 `S2.6` / `S2.7` 撞车的概率不低。建议拆成两片：A1 做 `jrt` 资源账本 + `run.ts` 测试边界 + `--profile` 输出，不碰 `gen.ts`；A2 做 `gen.ts` 帧钩子、循环钩子以及按帧归属的计数。A1 可以先交付资源账本，A2 再交付热点榜和循环内归属。是否需要结构设计卡，按 [`implementation_sop.md`](../rules/implementation_sop.md) 判断后写进交接单。
+8. **缺风险与临时措施章节**：A1 的独立代价模型算长期方案，还是等 `jrt` `Vec` 模型改造前的过渡方案？如果是过渡方案，要按铁律 5 登记退役计划。
+9. **状态行**：工作区版本把“规划定稿 v1”改成了“✅ v1”。评审意见处理完之前，建议写成“v1 草案（评审意见待处理）”。
+
+### 8.4 已核对一致的事实
+
+`Runtime.tick(cost)` 与步数计数（`jrt.ts:1008`）；`newHandle` 复用空闲表项（`jrt.ts:1025`）；`mark()` / `leaks(since)`（`jrt.ts:1843`–`1853`）；`enter` / `exit` / `unwindTo`（`jrt.ts:1856`–`1910`）；`load(inputs, budget, pkg, opts, genOpts)` 签名，`GenOptions.elideArenaChecks`，`Loaded.arenaStats`（`run.ts:128`、`gen.ts:101`）；`TestOutcome.minor` 和轻微级事件计数（`run.ts:100`–`155`）；CLI 已有 `--gc-policy=forbid` / `--strict-handles` / `--json`；`frontendRun` 每次检查开头调用 `resetCompilerState()`（`check_file.ts:188`）；`countNodeKinds` 存在（`surface_ast.ts:859`）；`D324` 交接单存在；编排计划 §2.4 已经预留 `std_test_cmd`。
+
+### 8.5 建议处置顺序
+
+1. **请用户裁定**：A1（另设代价模型，P1 的“精确”指什么）、A3（规模探针预算和 `timeout` 怎么归类，P2 的边界）。
+2. 起草方改 A2、A4 和 B1–B8，同步更新 §3.1、§3.2 映射表、§4.2、§5.1 schema、§6 切片表。
+3. 按 §8.6 调整指标定位：措辞降级、三层分存、下游用途收紧、登记 C99 校准后续项。
+4. C 级问题顺手修正。完成后把状态改回“定稿”，再派切片 A 的交接单。
+
+### 8.6 补充意见：`jrt` 性能数据怎么定位（2026-11-29 与用户讨论后补充）
+
+**用户意见**：`jrt` 是为验证编译器正确性设计的，拿来测性能需要一定改造；它也模拟不了 CPU 缓存、分支预测这类硬件行为，测出来的数据只能作参考，和实际运行性能不是一回事。
+
+评审方同意。前面的 A1、B4 是这个问题在具体机制上的表现，这里把它提升为方案层面的定位问题。
+
+**1. 措辞降级。** 方案里的“确定性性能审计”“性能画像”（§1.2 第 2 条、§2.1 `C5`、§3 标题）说得过头了，建议统一改成“`jrt` 抽象机操作计数（参考指标）”。`PERF_*` 标签说明也加上“`jrt` 观测到的”这个限定。
+
+**2. 按可信度把指标分三层，schema 里分开存，不要混在一个 `c5_profile_agg` 里。**
+
+| 层 | 内容 | 可信度与用法 |
+| :-: | :--- | :--- |
+| **T1 语义操作计数** | 各存储域分配次数、显式 `.clone()`、聚合整体复制、`handle.get` / `rcheck` / gc 守卫获取次数、析构钩子次数、运行期边界检查次数 | 由程序语义决定，基本不受 `jrt` 实现细节影响。原生后端优化可能消掉一部分，所以它们是**上界**。作主要信号用 |
+| **T2 依赖代价模型的量** | 步数、热点榜、扩容搬移量、循环内步数、复杂度斜率 $\hat{\alpha}$ | 取决于 `jrt` 的实现选择（`Vec` 最坏情况模型、`tick` 插在哪里），要先有 A1 那套独立代价模型。**只用来看渐近阶和同一提交下的相对比较，不看常数因子** |
+| **T3 `jrt` 给不了** | 缓存局部性、分支预测、内联、SIMD、内存布局、分配器真实开销 | 只能等 C99 后端加 `libjenny_rt v1` 落地后，靠原生基准测（墙钟 + 硬件计数器），不在本方案范围 |
+
+**3. 改造的边界。** 分析器只能作为旁路：计数和代价模型不能改变 `jrt` 任何可观测的正确性行为，比如 `STALE_REF` 检测、违例和故障判定、计步预算。如果为测性能需要改 `jrt` 的语义模型（例如 `Vec` 分配模型），须另案处理，不能在本方案里顺手做。
+
+**4. 下游用途（§5.2）按可信度收紧。**
+- 用途 1（诊断码诱导出 `.clone()`）、用途 2（找优化候选模块）：用 T1 加 T2 的渐近阶就够了，可以保留。
+- 用途 3（性能感知 DPO）：**只用 T1 计数，以及跨 3 个以上规模点都显著的渐近阶差异**，不用步数的常数差异；产出的配对标上 `metric_source: "jrt_reference"`。要特别防一种偏差：模型会去迎合 `jrt` 里便宜、原生却慢的写法。典型例子是基于 `handle` 或指针跳转的链式结构，在 `jrt` 里和连续数组几乎没有差别，原生运行时却会因为缓存不命中慢很多。
+- 用途 4（RLVR 塑形奖励）：**暂缓**。前置条件是 C99 原生基准落地后，在一组基准上测出 `jrt` 指标和原生耗时的秩相关（例如 Spearman），只有相关性达标的指标才能进奖励。本方案只负责保留数据。
+
+**5. 登记后续校准项。** C99 后端可用后，用同一批 `std` 规模探针跑原生基准，逐个指标做相关性校准，相关性低的指标退役。这一项写进 §6 的后续工作，也写进 ROADMAP 对应的里程碑，避免参考指标长期被当成真实性能用。
