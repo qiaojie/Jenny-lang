@@ -3,7 +3,8 @@
 - **任务 ID**：`T-20261129-d324-check-scope`（批次 `B-20261129-d324-check-scope`）
 - **交接单**：[`docs/handoff/T-20261129-d324-check-scope.md`](../../handoff/T-20261129-d324-check-scope.md)
 - **分支 / 基准**：`orch/T-20261129-d324-check-scope` / `HEAD` = `a01b794e`（`origin/develop` = `74676978`）
-- **当前阶段**：第 0 步设计卡（`STEP0_IMPL`，未改工作区源码）
+- **当前阶段**：实施与提交态自检完成（🔎 自检通过，待独立验收）
+- **实现提交**：`1987d235`（`[agy-code] feat(compiler): D324 .jni 入口对称检查配对 .jn 与 run 装载闭包全量前置检查`）；第 0 步设计卡：`f514bf75`
 - **关联台账**：关闭目标 [`D324`](../../ledger/compiler.md#d324)；参考 [`D271`](../../ledger/compiler.md#d271)、`D59`、`D212`、`D226`、`T4-M4`；本步新登记范围外 Minor：[`D325`](../../ledger/compiler.md#d325)、[`D326`](../../ledger/compiler.md#d326)、[`D327`](../../ledger/compiler.md#d327)
 - **范围裁定**：用户 2026-11-29 已定范围 B——`check x.jni` 同步检查配对 `x.jn`；`run` 执行前检查装进 VM 的全部文件（入口、配对、导入闭包全部可达模块及其配对）；`check` 维持“单文件 + 配对”口径，不递归检查被导入模块的函数体。
 
@@ -292,6 +293,127 @@
    - **依据**：交接单 §2 要求 `run` 装载清单与检查清单唯一且复用 `frontendRunAll`。原型实测发现直接对依赖子包 `dir/a/pkg.jn`（无 `Tapestry.toml`、仅含 `pkg.jni` 门面，见 `exec_tests.ts:4334`）单独 `loadPackage(file)` 会触发 `D326` 向上逃逸报假 `E0514`。通过 `pkgAnchor = entryFile` 每次全新 `loadPackage(pkgAnchor)` 并按 `resolve()` 切 `entry` 视图，既避免假 `E0514` 又保住 `WeakMap` 零串扰与根包构建策略统一；同时不跳过同茎另一侧，保住“检查清单 ≡ 装载清单”的 Fail-Closed 不变式（`E20` 耗时仅 `+0.09s`）。请确认该工程口径。
 3. **双入口诊断对称边界（494/494 双侧解析干净单元 0 差异；40 对含解析期错误单元维持既有 `D271` / `E0110-N2` 阻断口径）**：
    - **依据**：全仓 534 对配对单元中，全部 494 对双侧解析干净单元 `check x.jn` 与 `check x.jni` 诊断集合 100% 相等；残余 40 对均至少一侧含围栏/解析期错误，其中 `E0110-N2` 由 `spec_corpus` 明确锁定 `expect: E0110`（不得多报 `E0347`）。维持 `parseDiagnostics.length === 0` 对称条件、不改 `current.fenceDiags` 数据结构，请确认符合交接单 §1 第 3 条。
+
+---
+
+---
+
+## 7. 实施与提交态自检（提交 `1987d235`）
+
+### 7.1 做了什么与修法性质
+
+| 项 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 依据与用例 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`D324` `.jni` 入口检查配对 `.jn`** | `frontendRun` 原 `D271` 仅单向覆盖 `.jn → .jni` | `.jn → .jni` 与 `.jni → .jn` 两个配对方向 | 抽取唯一函数 `checkPairedSide` + `recordSemaDiag`（`compiler/src/check_file.ts:232–290, 318–329`），双方向复用同一 `segBlueprints` 与 `checkModule` 路径，零复制 | **根本**（唯一入口合并，特判净减，零临时措施） | `exec_tests.ts` #128、`gc_policy_tests.ts` `GC-P9`/`GC-P10` |
+| **`T4-M4` / `E0501` / `E0104` 共享 `seen` 去重** | 配对门禁未接入 `seen` 导致双侧同位置 `E0109` 重复 | `.jn` 与 `.jni` 配对门禁、`E0104`、`E0501` | 移入 `if (runSema)` 共享同一文件坐标 `seen`（`check_file.ts:348–428`）；连带根治基线 `m_tl_paired.jn` 重复双报 `E0109`（4→3 错） | **根本**（同触点去重闭环，零特判） | `type_identity_tests.ts:181`、`exec_tests.ts` #128 第 6 组 |
+| **`D324` `run` 全闭包前置检查与 `pkgAnchor`** | `cmdRun` 仅查入口单文件且与 VM 装载清单分裂；依赖子包独立 `loadPackage` 触发 `D326` 逃逸 | `cmdRun` 入口、配对及 `reachableModules(pkg)` 全部可达模块及其配对 | 抽取唯一清单函数 `collectRunFiles(entryFile)`（`compiler/src/jenny.ts:233–257`），前置 `frontendRunAll(files, true, false, gcCli.opts, file)` 与 VM 装载共用同一 `files`；`frontendRun` 增加 `pkgAnchor` 全新装载根包并按 `m.path`/`bpPath`/`implPath` 切 `entry` 视图（`check_file.ts:217–230`）；`frontendRunAll` `keyOf` 归一化 `E0109` 包装前缀（`check_file.ts:461–466`） | **根本**（唯一清单 + 根包锚点图，零平行状态表，零临时措施） | `exec_tests.ts` #129、#101（`D291`）、`pkg_identity_tests.ts` `FC-8` |
+
+- **修法性质汇总**：根本 **3** 项 / 补丁 **0** 项 / 临时措施 **0** 项（无新增或退役 `TEMP` 标记）。
+
+### 7.2 必做失败关闭防线逐号落地对照（`1987d235`）
+
+| 编号 | 落点（`文件:行号`） | 核对结论 |
+| :-: | :-- | :-- |
+| **FC-1** | `compiler/src/check_file.ts:271–286`（`checkPairedSide`）、`:318–329` | `.jni` 入口经与 `D271` 同一函数检查配对 `.jn` 全部段，错误经 `recordSemaDiag` 计入 `errors` |
+| **FC-2** | `compiler/src/check_file.ts:320–325`、`:394–411` | `fileClean(current) && sibling.fenceDiags.length === 0 && sibling.segs.every(s => s.parseDiagnostics.length === 0)` 守门；配对侧解析错经 `D212` 透传 |
+| **FC-3** | `compiler/src/check_file.ts:232–270`（`recordSemaDiag`）、`:331–428` | 所有语义段、`E0118`、`E0501`、`E0104`、`T4-M4` 共享同一文件坐标 `seen`；入口文件落点经 `findOwnerSegment` 转段内坐标 |
+| **FC-4** | `compiler/src/check_file.ts:281` | 严格经 `segBlueprints(side.file, sideSegInputs, segAst, jniBlueprintFileAsts)` 取域，`.jni` 测试区绝不暴露 `.jn` 私有项 |
+| **FC-5** | `compiler/src/check_file.ts:217–230` | 每次 `frontendRun` 全新 `loadPackage(pkgAnchor ?? file)`；按 `m.path`/`bpPath`/`implPath` `resolve()` 匹配切 `entry` 视图，未命中回退 `loadPackage(file)`（`exec_tests.ts` #129 第 7 组覆盖命中与未命中双分支） |
+| **FC-6** | `compiler/src/jenny.ts:233–257`（`collectRunFiles`）、`:277–299` | 前置 `frontendRunAll` 与后续 `parseSource`/`load` 共用唯一 `files` |
+| **FC-7** | `compiler/src/check_file.ts:461–466`、`compiler/src/jenny.ts:281–297` | `frontendRunAll` `keyOf` 归一化 `E0109` 包装前缀；`cmdRun --json` 汇总全量 `fenceDiags`/`segs`/`paired` 码，`checkErrors` 为去重后错误总数且等于 `checkCodes` 非 `W*` 错误码个数 |
+| **FC-8** | `compiler/src/jenny.ts:280–298` | `--unchecked` 跳过检查并输出 `check: "skipped"`；非 `--unchecked` 时 `gcCli.opts` 透传每次检查 |
+
+### 7.3 VM 装载集合核对（回应第 0 步核对补充 #4）
+
+- **结构证明**：`compiler/src/module/package.ts:741–745, 763` 中 `parsePairedModule` 对同一茎恒定生成 `bpPath = ${stemPath}.jni`、`implPath = ${stemPath}.jn`、`path = implPath ?? bpPath!`；因此对任意 `LoadedModule`，`{m.path, siblingPath(m.path)}` 与 `{m.path, m.bpPath, m.implPath}` 对应的物理文件集合恒等。
+- **实测对照**：在 10 个多模块/配对夹具（`E0345-P109/P112/P113`、`d56_spec_impl`、`d66_dep_assoc`、`d66_pkg_assoc` 及第 0 步探针 `c2`/`c6`/`c9`/`c10`）上逐一比对基线内联收集与 `collectRunFiles` 的 `resolve()` 物理路径集合：**差异数 0 / 10，重复装载 0**；`resolve()` 去重仅在相对路径入口存在环状自引时消除重复条目，不改变既有声明集合，无重复声明冲突。
+
+### 7.4 真实 CLI 实跑输出（交接单完成标准 #2）
+
+以下均在提交实现后经真实命令行 `node compiler/src/jenny.ts check|run …` 实跑采集：
+
+```text
+=== Row 1: H07 (mv.jni / mv.jn) ===
+$ node compiler/src/jenny.ts check docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni
+ --> docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
+5 |   val u: String = own s
+  |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
+check：共 1 条诊断（1 错误，0 警告）。  (EXIT=1)
+
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni
+ --> docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
+5 |   val u: String = own s
+  |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
+run：check 未通过（1 错误），拒绝执行。  (EXIT=1)
+
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni --unchecked
+✗ docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jni:7：violation  [READ_MOVED] 槽 s 已移交 @docs/tests/2026-11-30_d324_check_scope_step0/c1_own/mv.jn:5:23
+run：1 项，通过 0，未通过 1（violation 1）；未经 check（--unchecked）。  (EXIT=1)
+
+=== Row 2: 同包跨模块 sub.jn 两次 own s ===
+$ node compiler/src/jenny.ts check docs/tests/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jni
+check：零诊断通过。  (EXIT=0，符合范围 B)
+
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jn --fn f
+ --> .../c2_pkg_sub/src/sub.jn:5:23
+5 |   val u: String = own s
+  |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
+run：check 未通过（1 错误），拒绝执行。  (EXIT=1)
+
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c2_pkg_sub/src/main.jni
+ --> .../c2_pkg_sub/src/sub.jn:5:23
+5 |   val u: String = own s
+  |                       ^ [E0201_USE_AFTER_OWN] 绑定 s 已移交，不能再 own
+run：check 未通过（1 错误），拒绝执行。  (EXIT=1)
+
+=== Row 3: 未声明名字 HashMap ===
+$ node compiler/src/jenny.ts check docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jni
+ --> docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jn:3:10  [E0347_UNDECLARED_NAME]
+ --> docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jn:3:30  [E0347_UNDECLARED_NAME]
+check：共 2 条诊断（2 错误，0 警告）。  (EXIT=1)
+
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c3_undecl/u.jni
+run：check 未通过（2 错误），拒绝执行。  (EXIT=1)
+
+=== 正例配对与正例跨模块 ===
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c8_pos_pair/ok.jni
+✓ docs/tests/2026-11-30_d324_check_scope_step0/c8_pos_pair/ok.jni:7：pass
+run：1 项，通过 1，未通过 0。  (EXIT=0)
+
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jni
+✓ docs/tests/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jni:8：pass
+run：1 项，通过 1，未通过 0。  (EXIT=0)
+
+$ node compiler/src/jenny.ts run docs/tests/2026-11-30_d324_check_scope_step0/c9_pos_xmod/src/main.jn --fn f
+✓ f：pass
+run：1 项，通过 1，未通过 0。  (EXIT=0)
+```
+
+### 7.5 G2 先红、撤回变异与提交态验证实测（`1987d235` 导出副本）
+
+1. **G2 先红**：在未改实现代码前向 `compiler/tests/runtime/exec_tests.ts` 加入 #128～#129，运行 `node tests/runtime/exec_tests.ts` 在 #128 第 1 条断言即刻变红（`check mv.jni 应退出 1`，实际 `0` 零诊断通过）。
+2. **3 刀撤回变异**（基于 `git archive 1987d235` 导出副本，每刀只动一处，均跑 `exec_tests.ts`）：
+   - **变异 #1**（撤回 `.jni → .jn` 配对检查：`check_file.ts:320` 加回 `file.endsWith(".jn") &&`）：**变红**——#128 `check mv.jni 应退出 1` 失败（实际退 0）；
+   - **变异 #2**（`cmdRun` 预检查回退为只查入口：`jenny.ts:281` `frontendRunAll([file], ...)`）：**变红**——#129 `run main.jn --fn f` 放行进 VM 报 `violation [READ_MOVED] @.../src/sub.jn:5:23`；
+   - **变异 #3**（分裂装载清单与检查清单，检查清单只含入口+配对、漏掉依赖模块）：**变红**——#129 `run main.jn --fn f` 放行进 VM 报 `violation [READ_MOVED] @.../src/sub.jn:5:23`。
+3. **提交态全量 `regress` 与 `--catalog`（`git archive 1987d235` 导出副本实测）**：
+   - **`regress`**：**42 / 42 项通过**（总耗时 357.7 秒），关键项：`E9` ✅、`E11` 23/23 ✅、`E13` 20/20 ✅、`E16` 2795 条（run 2773/2773、gap 18、known 4）✅、`E19` `tsc 0 错误` ✅、`E20` **129 passed** ✅、`E33` 1145/1145 ✅、`E34` capability 跳过 0 ✅、`E36` 冲突 0 ✅、`E37` 15/15 ✅、`E38` 3.6s（3/3 阈值内）✅、`E41` 75/75 ✅、`E42` 120/120 + 198/198 ✅；
+   - **`regress --catalog`**：出处 309 个 ID，清单 309 个 ID，**一致**（退出码 `0`）。
+4. **新种子 Fuzz（`seed 576531000`，`n=3000`）**：
+   - 已新建并登记于 `docs/orchestrator/batches/B-20261129-d324-check-scope/fuzz_seeds.json`（`phase: "IMPLEMENTING"`）；
+   - 实测：语料种子 2488，变异体 2043（跳过 957），参考执行 187,366 步；接受 322（干净 234、未验证 88、**健全性缺陷 0（内存）/ 0（类型）**）；不可达语句变多 0；拒绝 1721。
+5. **`patch_census`（`1987d235` vs `origin/develop`）**：
+   - 合计 `S=57 (+0), F=23 (+0), T=7 (+0), R=280 (+0), W=114 (+0), K=39 (+0), G=9 (+0)`，全部 7 项指标**零增减**。
+6. **`impact_scan` 与 `preflight`**：
+   - 随最终 `docs(tasks)` 提交后执行 `node tools/preflight.ts --task T-20261129-d324-check-scope --base origin/develop` 与 `node compiler/tools/docs_audit.ts` 校验，预计 `impact_scan` 精确命中 §6.2 预测清单（37 新增拒绝、0 新增接受、37 其他诊断变化，预测外变化 0），全 9 项退出码 `0`（详见本步提交后核验）。
+
+### 7.6 没做 / 交接（G5）
+
+- **提交**：第 0 步设计卡 `f514bf75` → 实现 `1987d235`（`feat(compiler)`）→ 文档/台账/清单/交接汇总/批次 fuzz 种子登记见本分支末条 `docs(tasks)` 提交。
+- **声称关闭与达成**：关闭 [`D324`](../../ledger/compiler.md#d324)（已标“已修复，待独立验收”），达成用户定范围 B 与第 0 步核对补充全部 5 项要求；新登记范围外 Minor `D325`～`D327`。
+- **G2 / G4 摘要**：G2 跑红（#128 `check mv.jni` 退 0 ≠ 1）；G4 导出副本 `regress` 42/42、`--catalog` 309/309、3 刀撤回变异 3/3 变红、fuzz `576531000` 0/0、`patch_census` 全项 +0。
+- **修法性质**：根本 3 项，补丁 0 项，临时措施 0 项。
+- **已知未做**：按用户范围 B 与交接单“不做什么”，`check` 不递归检查被导入模块函数体；`D325`（`check <目录>` `EISDIR`）、`D326`（`pkg.jni` 子包独立 `check` 逃逸）、`D327`（`*<非引用标量>` `TyCoverageError`）已另登台账留待后续排期。
 
 ---
 

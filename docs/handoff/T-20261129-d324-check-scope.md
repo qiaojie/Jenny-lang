@@ -108,3 +108,20 @@
 - 确认项 3（双入口诊断对称的边界）放行：两侧都解析干净的 494 对单元做到零差异，满足交接单 §1 第 3 条的目标不变式。剩下 40 对都至少有一侧带围栏/解析期错误，继续沿用 D271 的阻断条件和 spec_corpus E0110-N2 锁定的 expect: E0110，不算『必须改检查规则才能统一』的差异，所以不触发交接单的 NEED_HUMAN 条件。实施日志里保留这 4 类原因说明即可。
 - VM 装载集合要核对：collectRunFiles 比基线多收了 m.bpPath / m.implPath（基线只收 m.path 和 siblingPath(m.path)），还把去重从字符串比较改成了 resolve()。实施日志要实测说明：在现有回归和 E20 夹具上，送进 parseSource/load 的文件集合和基线是否一致；有不一致的逐条列出，并说明不会造成重复装载或声明冲突。CLI 回归里加一条断言：run --json 的 files 字段等于实际被检查的文件集合（用来锁住『检查清单 ≡ 装载清单』）。
 - 文本模式下逐文件打印诊断时，退出提示『run：check 未通过（N 错误），拒绝执行。』里的 N 必须是 frontendRunAll 去重后所有文件的错误总数；--json 的 checkErrors 要等于 checkCodes 里错误码的个数（不算警告）。回归里给这两条加断言。fuzz 种子按设计卡用 576531000，新建本批次的 fuzz_seeds.json 并登记 phase: "IMPLEMENTING"。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **提交**：第 0 步设计卡 `f514bf75`；实现 `1987d235`（`feat(compiler)`）；文档与登记收口提交见本分支最新 `docs(tasks)`
+- **核心改动（全部根本解决，零临时措施）**：
+  1. `compiler/src/check_file.ts`：`frontendRun` 抽取 `recordSemaDiag` 与 `checkPairedSide`，将原 `D271`（`.jn → .jni`）与本单 `D324`（`.jni → .jn`）合并为同一配对检查入口；`E0501` / `E0104` / `T4-M4` 共享 `seen` 去重（连带消除 `m_tl_paired.jn` 既有同位置重复 `E0109`）；`frontendRun` / `frontendRunAll` 增加可选 `pkgAnchor?: string` 锚点包视图切换；`frontendRunAll` `keyOf` 归一化 `E0109` 包装前缀。
+  2. `compiler/src/jenny.ts`：新增唯一装载清单函数 `collectRunFiles(entryFile)`（`resolve()` 去重），`cmdRun` 前置 `frontendRunAll(files, true, false, gcCli.opts, file)` 与 VM 装载共用同一份 `files`，补全 `--json` `files` 与含围栏错误在内的 `checkCodes`，`--unchecked` 行为不变。
+  3. 测试与夹具：`compiler/tests/runtime/exec_tests.ts` 新增 #128～#129 真实 CLI 回归组（覆盖 9 格矩阵、`--json` 错误/警告计数与 `files` 断言、`--unchecked`、依赖 `gc_policy = "forbid"` / `allow_effects` 上界、`pkgAnchor` 命中与未命中回退）；同步更新 `compiler/tests/sema/gc_policy_tests.ts`（`GC-P9`/`GC-P10`）与 `compiler/tests/sema/pkg_identity_tests.ts`（`FC-8`）。
+- **提交态实测**：
+  - `npm run typecheck`：0 错误；
+  - 导出副本全量 `regress`：**42 / 42 通过**（`E9` ✅、`E11` 23/23、`E13` 20/20、`E16` 2773/2773、`E20` 129 passed、`E37` 15/15、`E38` 3.6s），`--catalog` **309 / 309 一致**；
+  - 新种子 fuzz（`seed 576531000`，`n=3000`，已登记至 `docs/orchestrator/batches/B-20261129-d324-check-scope/fuzz_seeds.json`）：健全性缺陷 **0（内存）/ 0（类型）**；
+  - 3 刀撤回变异（撤回 `.jni→.jn`、`cmdRun` 回退只查入口、分裂检查清单与装载清单）：**3 / 3 精准变红**；
+  - `patch_census`：全 7 项指标相对 `origin/develop` **+0 零增减**；
+  - `preflight` 与 `docs_audit`：详见任务日志 [`docs/log/tasks/T-20261129-d324-check-scope.md`](../log/tasks/T-20261129-d324-check-scope.md)。
+- **台账**：`D324` 标为“已修复，待独立验收”；新登记范围外基线既有 Minor：`D325`（`check <目录>` `EISDIR`）、`D326`（`pkg.jni` 子包独立 `check` 逃逸假 `E0514`）、`D327`（`*<非引用标量>` `TyCoverageError`）。
