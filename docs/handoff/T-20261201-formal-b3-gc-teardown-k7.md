@@ -185,6 +185,23 @@
 - **台账：** 无需更新台账。
 - **交接与告知：** 详任务日志 `## 需留意事项（告知）`（`DEAD` 时机与 `gcCommitted` 公开口径、清扫两遍 vs 交错顺序、`GC_CYCLE_LEAK_DETECTED` 诊断条数抽象、多模型变异 ID 全局唯一规范）；`gc_teardown_k7_vectors.json` 的 `jrt` 回放留交 `S2.7` 承接。
 
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方：** `agy-code`（2026-12-01）
+- **返工实现提交：** `b0b9021c`（`feat(formal)`）；返工日志与汇总提交见后继 `docs(tasks)` 提交
+- **返工 5 项 + 顺手收紧全部关闭：**
+  1. 新增冻结快照 `whiteRcSnap` 与第 12 条语义不变量 `Inv_WhiteRcUntouched` 锁死 `next/03 §6.4 #4`“指向 `W` 内对象只清槽不动 `rc` 且未提交对象 `rc > 0`”，登记第 8 刀变异 `K7-M8`（15 步 / 第 16 态击红）；
+  2. 强化 `Inv_DrainedSafe` 断言 `handleOpLog ∈ {"NONE", "Invalid"}`，登记第 9 刀变异 `K7-M9`（`Drained` 探针返回 `"OK"`，10 步 / 第 11 态击红）；
+  3. 在向量顶层 `diagnosticSemantics.gcAliveScope` 与 `formal/tla/README.md` §4.2 明确定义 `gcAlive = gcObjs − gcCommitted`（尚未逐对象提交，不对应 `DEAD` 位），经 `node tools/formal_check.ts sync --mode tla` 重新导出 `formal/vectors/gc_teardown_k7_vectors.json`（16 条 / 683,477 字节；`gc_rc_guard_traces.json` 64,921 字节零变化）；
+  4. 在向量顶层 `sentinelStepSemantics`、`formal/tla/README.md` §4.4 与任务日志 §0.7.3 补齐 `Sweep_DetachEdge` / `Sweep_TeardownField` 的 `obj=0`、`edgeIdx=0`、`field=0` 三类哨兵步语义及对应 `jrt` 驱动原语；
+  5. 顺手收紧合法 `standard` 拓扑下 `h1` 钩子临时 guard 生命期（`S2_1_CommitItem` 要求 `h=1 => hSlot[3].borrow=0`），同步更新 `README` §4.3/§5、`formal/README.md` 与任务日志 §2/§6。
+- **返工提交态实测（`b0b9021c` 导出副本）：**
+  - TLC 基准穷举（12 条语义不变量 + `TypeOK` + 活性 `Prop_EventuallyTerminates`）：36,012 states generated / 21,450 distinct states / 深度 57 / 耗时 7.70s（对照不带活性 4.64s；导出副本 `X6` 7.9s），0 违例、0 死锁；
+  - `node tools/formal_check.ts check --mode tla`：**`[PASS] X6`**（`GcRcGuard` 49.5s 0 违例、`GcTeardownK7` 7.9s 0 违例、`M1`–`M5` 与 `K7-M1`～`K7-M9` 14/14 刀全杀、两份向量逐字节一致）；
+  - `regress.ts`：**43/43 通过**（337.6s，四个 `*-check` 零漂移，E42 `predicate 120/120, matrix 198/198`），`--catalog` 309/309 一致。
+- **台账：** 无需更新台账。
+
 ## 验收结论
 
 - **结论：** 退回返工

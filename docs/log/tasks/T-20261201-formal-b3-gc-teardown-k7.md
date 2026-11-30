@@ -320,13 +320,18 @@
 | `S2_1_StartItem` | `{ handle }` | `domain.stepHandleItemStart(handle)` |
 | `S2_1_DropField` | `{ handle, field, injectFault }` | `domain.stepHandleDropField(handle, field, { injectFault })` |
 | `S2_1_CommitItem` | `{ handle }` | `domain.stepHandleCommitItem(handle)` |
+| `S2_1_HookTempGuardGet` | `{ handle }` | `domain.hookTempGuardGet(handle)`（合法场景：`h1` 钩子内借用未处理 `h3`，须于 `h1` 提交前归还） |
 | `S2_1_GuardRelease` | `{ handle }` | `domain.releaseHandleGuard(handle)` |
-| `S2_1_CascadeDropHandle` | `{ mode, target }` | `domain.cascadeDropHandleOwner(target)` |
+| `S2_1_CascadeDropHandle` | `{ target }` | `domain.cascadeDropHandleOwner(target)` |
 | `S2_1_FinishToDrained` | `{}` | `domain.finishHandleTableToDrained()` |
 | `S2_2_MarkAndFreeze` | `{}` | `domain.step2_2MarkAndFreeze()` |
 | `Sweep_InvalidateWeak` | `{}` | `domain.sweepInvalidateWeak()` |
-| `Sweep_DetachEdge` | `{ obj, edgeIdx }` | `domain.sweepDetachEdge(obj, edgeIdx)` |
-| `Sweep_TeardownField` | `{ obj, field, injectFault }` | `domain.sweepTeardownField(obj, field, { injectFault })` |
+| `Sweep_DetachEdge`（常规步） | `{ obj > 0, edgeIdx ∈ {1,2}, injectFault }` | `domain.sweepDetachEdge(obj, edgeIdx, { injectFault })`（处理白对象 `obj` 第 `edgeIdx` 条强出边槽位） |
+| `Sweep_DetachEdge`（跳过哨兵） | `{ obj > 0, edgeIdx: 0, injectFault: false }` | `domain.sweepSkipNonWhiteDetach(obj)`（`obj ∉ W`，跳过非白集合对象，无拆边动作） |
+| `Sweep_DetachEdge`（结束哨兵） | `{ obj: 0, edgeIdx: 0, injectFault: false }` | `domain.sweepFinishDetachPass()`（结束本轮拆边遍，切入原生 teardown 遍） |
+| `Sweep_TeardownField`（常规步） | `{ obj > 0, field ∈ {1,2}, injectFault }` | `domain.sweepTeardownField(obj, field, { injectFault })`（执行白对象 `obj` 第 `field` 个非 `gc` 字段，末字段提交入 `pending_free`） |
+| `Sweep_TeardownField`（跳过哨兵） | `{ obj > 0, field: 0, injectFault: false }` | `domain.sweepSkipNonWhiteTeardown(obj)`（`obj ∉ W`，跳过非白集合对象，无 teardown 动作） |
+| `Sweep_TeardownField`（结束哨兵） | `{ obj: 0, field: 0, injectFault: false }` | `domain.sweepFinishTeardownPass()`（结束本轮原生 teardown 遍，切入 `Reset` 标志复位） |
 | `Sweep_ResetFlags` | `{}` | `domain.sweepResetFlags()` |
 | `S2_3_SealAndDropTls` | `{ tlsId, injectFault }` | `domain.step2_3DropTlsItem(tlsId, { injectFault })` |
 | `S3_UnregisterRoots` | `{}` | `domain.step3UnregisterRoots()` |
@@ -464,8 +469,8 @@
 | **`A13-R3`**（2.2 步故障续做与复位） | `Inv_NoRedo`、`Inv_NoSkip`、`Inv_SweepClean` | `K7-M1`、本地 `SweepClean` | `K7-V03` | `K7-D2` |
 | **`A13-R5`**（第 5 步逐边/逐对象续做） | `Inv_NoRedo`、`Inv_NoSkip`、`Inv_SweepClean` | `K7-M1`、`K7-M7` | `K7-V04`、`K7-V11` | `K7-D3` |
 | **`A13-R6`**（二次故障致命升格） | `Inv_SecondFaultFatal` | `K7-M3` | `K7-V05`（跨阶段）、`K7-V06`（同阶段） | `K7-D4` |
-| **`A13-R7`**（2.1 步表项状态与工作集单调） | `Inv_NoDoubleDestroy`、`Inv_WorkSetMonotone`、`Inv_NoSkip`、`Inv_DrainedSafe` | `K7-M2`、`K7-M4`、本地 `WorkSetMonotone` / `DrainedSafe` | `K7-V07`、`K7-V08`、`K7-V09`、`K7-V14` | `K7-D5`、`K7-D6` |
-| **`A13-R9`**（第 4/5 步拆边零重复 `release` 与不可观察） | `Inv_NoDoubleRelease` | `K7-M7` | `K7-V10`、`K7-V11` | `K7-D7` |
+| **`A13-R7`**（2.1 步表项状态与工作集单调） | `Inv_NoDoubleDestroy`、`Inv_WorkSetMonotone`、`Inv_NoSkip`、`Inv_DrainedSafe` | `K7-M2`、`K7-M4`、`K7-M9`、本地 `WorkSetMonotone` / `DrainedSafe(UAF)` | `K7-V07`、`K7-V08`、`K7-V09`、`K7-V14` | `K7-D5`、`K7-D6` |
+| **`A13-R9`**（第 4/5 步拆边零重复 `release`、`W` 内只清槽不动 `rc` 与不可观察） | `Inv_NoDoubleRelease`、`Inv_WhiteRcUntouched` | `K7-M7`、`K7-M8` | `K7-V10`、`K7-V11` | `K7-D7` |
 | **`A13-R10`**（第 5 步结束标志复位） | `Inv_SweepClean` | 本地 `SweepClean` | `K7-V10`（及 `K7-V01`～`V04`、`V12`） | `K7-D8` |
 | **`A13-R11`**（第 6/7 步有/无防御保留表） | `Inv_RetainedTable` | 本地 `RetainedTable` | `K7-V01`（无保留）、`K7-V12`（保留表+arena）、`K7-V13`（保留表、释放 arena） | `K7-D9` |
 | **`rc_only` Debug** | `Inv_RcOnlyDispatch` | `K7-M5`、`K7-M6` | `K7-V15` | `K7-D11` |
@@ -536,9 +541,52 @@
 - **修法性质汇总：** 根本 **6** 项（`GcTeardownK7.tla/.cfg` 协议模型与 11 不变量/活性、`GcTeardownK7Trace.tla/.cfg` 单一真值诱捕薄壳、`export_teardown_vectors.ts` 确定性导出器、`mutations.json` 7 刀声明式变异登记、冻结向量 `gc_teardown_k7_vectors.json`、两份 README 文档与 `S2.7` 防线清单）/ 补丁 **0** 项 / 临时措施 **0** 项。未修改 `compiler/src/`，`patch_census` 不适用。
 - **台账与提案：** 交接单未点名任何台账编号或提案，实施中未发现新的编译器或规范缺陷，**无需更新台账**，无新领号条目，无提案状态变更。
 - **未做 / 交接给 `S2.7`：**
-  - 实现提交：`33bb0c18`；日志与交接汇总提交：见后继 `docs(tasks)` 提交；
+  - 首轮实现提交：`33bb0c18`；首轮日志提交：`cb4cce92`；返工实现提交：`b0b9021c`；返工日志与汇总提交：见后继 `docs(tasks)` 提交；
   - `compiler/tests/runtime/`（`E18`）对 `formal/vectors/gc_teardown_k7_vectors.json` 的 `jrt` 回放驱动按本单“不做什么”边界留交 `S2.7` 实施单承接；
   - `S2.7` 第 0 步设计卡可直接引用 `formal/tla/README.md` §5 的 `K7-D1`～`K7-D11` 必做防线清单与本日志 §2 对照表。
+
+---
+
+## 6. 返工轮修复与提交态实测（实现提交 `b0b9021c`）
+
+依据独立验收报告 [`2026-11-30_formal_b3_gc_teardown_k7_acceptance.md`](../../tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance.md) §7 的 5 条返工清单（另顺手收紧告知 1 合法场景临时 guard 生命期），逐项根治如下：
+
+### 6.1 返工修复表
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 验收闭环 |
+| :--- | :--- | :--- | :--- | :-: | :--- |
+| 1. HM4 漏锁：`next/03 §6.4 #4` 指向 `W` 中对象只清槽不动 `rc` 无不变量锁住 | 不变量缺口 | 全部清扫拆边路径（2.2 步与第 5 步共用 `Sweep_DetachEdge`） | 在 `GcTeardownK7.tla` 新增冻结快照 `whiteRcSnap` 与第 12 条安全不变量 `Inv_WhiteRcUntouched`（断言一切未提交对象 `rc > 0` 且清扫期间 `W` 内对象 `rc = whiteRcSnap[o]`），并在 `mutations.json` 登记第 8 刀 `K7-M8`（`DETACH_ONLY_DEC_LIVE := FALSE`） | **根本**（规则唯一定义在 `Inv_WhiteRcUntouched` 与 `Sweep_DetachEdge`） | ✅ 关闭（`K7-M8` 15 步 / 第 16 态精准击红） |
+| 2. HM5 漏锁：`Inv_DrainedSafe` 未断言 `Drained` 期句柄查询只得 `Invalid` | 不变量缺口 | `ProbeHandleOp` 在 `S2_1`（已处理项）与 `Drained` 期全部分支 | 在 `Inv_DrainedSafe` 补入 `handleOpLog \in {"NONE", "Invalid"}`，并在 `mutations.json` 登记第 9 刀 `K7-M9`（`DRAINED_PROBE_RESULT := "OK"`） | **根本**（规则唯一定义在 `Inv_DrainedSafe`） | ✅ 关闭（`K7-M9` 10 步 / 第 11 态精准击红） |
+| 3. `gcAlive` 向量口径未在 Schema 与文档声明 | Schema 文档缺口 | `export_teardown_vectors.ts` `diagnosticSemantics`、`formal/tla/README.md` §4.2 | 在 `diagnosticSemantics.gcAliveScope` 与 `README` §4.2 明确定义 `gcAlive = gcObjs − gcCommitted`（尚未逐对象提交），不对应对象头 `DEAD` 位；经 `sync --mode tla` 重建向量 | **根本**（单一真值 Schema 显式声明） | ✅ 关闭 |
+| 4. `Sweep_DetachEdge` / `Sweep_TeardownField` 哨兵步缺少驱动映射 | 契约文档缺口 | 向量顶层 `sentinelStepSemantics`、`README` §4.4、本日志 §0.7.3 | 逐类写明 `obj=0`（结束本遍）与 `edgeIdx=0` / `field=0`（跳过非 `W` 对象）的语义及对应 `jrt` 驱动原语 | **根本**（消除驱动二次推断） | ✅ 关闭 |
+| 5. 文档同步 + 顺手收紧告知 1 合法临时 guard 生命期 | 文档与过近似收紧 | `S2_1_CommitItem`、`README` §4.3/§5、`formal/README.md`、本日志 §2/§6 | `S2_1_CommitItem` 增加 `h = 1 => hSlot[3].borrow = 0`（遵循 `next/05 §5.3` 词法局部 guard 在钩子返回前解锁），消除合法初态进入防御保留的过近似；同步全部实测数字 | **根本**（单一状态机约束） | ✅ 关闭 |
+
+### 6.2 返工提交态实测（`b0b9021c` 导出副本，全部实测）
+
+- **文件规模：** `GcTeardownK7.tla` 1,056 行、`GcTeardownK7.cfg` 18 行（12 条语义不变量 + `TypeOK` + `Prop_EventuallyTerminates`）、`export_teardown_vectors.ts` 756 行（严格 `tsc` 0 错误）、`mutations.json` 149 行、`gc_teardown_k7_vectors.json` 16 条 / 683,477 字节、`gc_rc_guard_traces.json` 64,921 字节（逐字节零变化）。
+- **TLC 基准穷举（JVM OpenJDK 21.0.13.1 + `tla2tools-v1.8.0.jar`，`-Xmx1g -workers 1`）：**
+  - 含活性 `Prop_EventuallyTerminates`：**36,012 states generated / 21,450 distinct states / 深度 57 / 耗时 7.70 秒**（导出副本 `X6` 实测 **7.9 秒**），0 不变量违例、0 活性违例、0 死锁；
+  - 对照不含 `PROPERTY`：36,012 / 21,450 / 深度 57 / 耗时 **4.64 秒**（增量 3.06 秒，继续保留活性）。
+- **9 刀正式变异全杀（`b0b9021c` 导出副本 `X6` 实测，含 B1 `M1`–`M5` 共 14/14 刀全杀）：**
+
+| 变异 ID | 实测击中不变量 | 反例步数（状态数） | 导出副本 `X6` 耗时 | 结果 |
+| :-: | :--- | :-: | --: | :-: |
+| `K7-M1` | `Inv_NoRedo` | 4 步（5 态） | 1.4 秒 | ✅ 被杀 |
+| `K7-M2` | `Inv_NoDoubleDestroy` | 5 步（6 态） | 1.6 秒 | ✅ 被杀 |
+| `K7-M3` | `Inv_SecondFaultFatal` | 4 步（5 态） | 1.4 秒 | ✅ 被杀 |
+| `K7-M4` | `Inv_NoSkip` | 9 步（10 态） | 2.3 秒 | ✅ 被杀 |
+| `K7-M5` | `Inv_RcOnlyDispatch` | 10 步（11 态） | 2.9 秒 | ✅ 被杀 |
+| `K7-M6` | `Inv_RcOnlyDispatch` | 29 步（30 态） | 6.2 秒 | ✅ 被杀 |
+| `K7-M7` | `Inv_NoDoubleRelease` | 19 步（20 态） | 5.2 秒 | ✅ 被杀 |
+| `K7-M8` | `Inv_WhiteRcUntouched` | 15 步（16 态） | 3.5 秒 | ✅ 被杀 |
+| `K7-M9` | `Inv_DrainedSafe` | 10 步（11 态） | 2.3 秒 | ✅ 被杀 |
+
+- **导出副本全量回归（`git archive b0b9021c`）：**
+  - `node tools/formal_check.ts check --mode tla`：**`[PASS] X6`**（`GcRcGuard` 49.5s 0 违例、`GcTeardownK7` 7.9s 0 违例、14/14 变异全杀、两份向量逐字节一致）；
+  - `cd compiler && node tools/regress.ts`：**43 / 43 项通过**（总耗时 337.6 秒；E1–E3/E26 四个 `*-check` 零漂移；E42 `predicate 120/120, matrix 198/198, compiler_lags=16, formal_lags=0`）；
+  - `cd compiler && node tools/regress.ts --catalog`：出处 309 个 ID，清单 309 个 ID，一致；
+  - 仓库根 `node tools/preflight.ts --task T-20261201-formal-b3-gc-teardown-k7 --base origin/develop`：于本次 `docs(tasks)` 提交后执行并要求退出码 `0`。
+- **台账：** 无需更新台账。
 
 ---
 
