@@ -19,6 +19,7 @@
 | `agy-acceptance` | agy | Gemini 4 carbon medium | 验收线 |https://open.larksuite.com/open-apis/bot/v2/hook/9c1d3ef5-df8c-4dc5-8b2d-4dc0659fd403|
 | `agy-design` | agy | Gemini 4 neon high | 提案、评审 |https://open.larksuite.com/open-apis/bot/v2/hook/0c492d9c-8daa-4713-a2c6-8498d7ff371c|
 | `agy-code` | agy |Gemini 4 Neon medium | 实施线：编码 |https://open.larksuite.com/open-apis/bot/v2/hook/d946f317-8de1-4e0d-bf9d-07dee023f40e|
+| `api-code` | openai-chat | Ollama / OpenAI-compatible | 实施线：受限打包编码（std_factory） | |
 | `human` | — |—| 用户手动提交 ||
 
 **2026-11-20 标识改名（用户定）：** `devin-impl` → `devin-code`，`grok-impl` → `grok-code`，`antigravity-noen` → `agy-code`，`antigravity` → `agy-design`。此前的提交、日志、报告保留旧标识，不改写；按 Agent 查历史时新旧标识都要查。`lark-webhook` 列是各 Agent 的 Lark 机器人地址，由 IP 白名单保护（用户 2026-11-20 定），不另设签名校验；编排器发通知时从这里取地址。

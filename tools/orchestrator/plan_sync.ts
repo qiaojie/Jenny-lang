@@ -97,6 +97,8 @@ export function formatTaskDurationSummary(ts: TaskRunState): string {
 export const STAGE_LABEL: Readonly<Record<TaskState, string>> = {
   PENDING: "排队，等依赖进入基准",
   PREPARE: "建分支与工作树",
+  DESIGNING: "设计 .jni 蓝图",
+  BLUEPRINT_REVIEW: "审阅 .jni 蓝图",
   STEP0_IMPL: "第 0 步：写设计卡",
   STEP0_REVIEW: "第 0 步：核对设计卡",
   IMPLEMENTING: "编码与自检",

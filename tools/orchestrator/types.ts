@@ -10,9 +10,9 @@
 // 状态机
 // ---------------------------------------------------------------------------
 
-/** 设计 §4.2 的 8 个流转态 + 终态 / 挂起态（已移除独立 MERGE_GATE，合并对齐与 --with-cli 并入 ACCEPTING） */
+/** 设计 §4.2 的流转态（含 std_factory 的 DESIGNING / BLUEPRINT_REVIEW）+ 终态 / 挂起态（已移除独立 MERGE_GATE，合并对齐与 --with-cli 并入 ACCEPTING） */
 export const FLOW_STATES = [
-  "PENDING", "PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "READY_TO_MERGE",
+  "PENDING", "PREPARE", "DESIGNING", "BLUEPRINT_REVIEW", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING", "PREFLIGHT", "ACCEPTING", "READY_TO_MERGE",
 ] as const;
 export const TASK_STATES = [...FLOW_STATES, "MERGED", "BLOCKED_HUMAN", "ABORTED"] as const;
 export type TaskState = (typeof TASK_STATES)[number];
@@ -28,24 +28,68 @@ export const RED_GATES: readonly GateType[] = ["REWORK_LIMIT", "SOUNDNESS_REDLIN
 export const VERDICTS = ["PASS", "PASS_WITH_NOTES", "MINOR_FIX", "REWORK", "NEED_HUMAN"] as const;
 export type Verdict = (typeof VERDICTS)[number];
 
-/** 决策单选项可选的精确去向：支持同张决策单内不同选项路由到不同阶段（如直达 ACCEPTING 收尾 vs 退回 IMPLEMENTING 修改） */
-export const OPTION_NEXT_STAGES = ["STEP0_IMPL", "IMPLEMENTING", "ACCEPTING", "HOLD", "ABORT"] as const;
+/** 决策单选项可选的精确去向：支持同张决策单内不同选项路由到不同阶段（如直达 ACCEPTING 收尾 vs 退回 IMPLEMENTING/DESIGNING 修改） */
+export const OPTION_NEXT_STAGES = [
+  "DESIGNING", "BLUEPRINT_REVIEW", "STEP0_IMPL", "IMPLEMENTING", "ACCEPTING", "HOLD", "ABORT",
+] as const;
 export type OptionNextStage = (typeof OPTION_NEXT_STAGES)[number];
 
 // ---------------------------------------------------------------------------
-// 批次清单（设计 §4.1）
+// 批次清单（设计 §4.1 + std_factory 扩展 §2.1）
 // ---------------------------------------------------------------------------
+
+/** 一期仅开放 compiler / std_factory；二期 Orch-Pkg-5 再扩 pkg_factory */
+export const WORKFLOW_KINDS = ["compiler", "std_factory"] as const;
+export type WorkflowKind = (typeof WORKFLOW_KINDS)[number];
+
+export const AGENT_CLIS = ["agy", "claude", "openai-chat"] as const;
+export type AgentCli = (typeof AGENT_CLIS)[number];
+
+export const SKILL_PREFIX_TIERS = ["full_skill", "syntax_card"] as const;
+export type SkillPrefixTier = (typeof SKILL_PREFIX_TIERS)[number];
 
 export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
 export type EffortLevel = (typeof EFFORT_LEVELS)[number];
 
+/** 横向盲测附加小模型配置（同一打包上下文盲跑采语料与表现指标，不写回主任务分支） */
+export interface ShadowCoderSpec {
+  readonly label: string;
+  readonly cli: AgentCli;
+  readonly model: string;
+  readonly effort?: string;
+  readonly prefix_tier?: SkillPrefixTier;
+  readonly api_base_url?: string;
+  readonly api_key_env?: string;
+  readonly temperature?: number;
+  readonly seed?: number;
+  readonly max_tokens?: number;
+  readonly max_compile_heal_rounds?: number;
+  readonly max_blind_heal_rounds?: number;
+  readonly timeout_sec?: number;
+}
+
+export const FRICTION_CATEGORIES = [
+  "SKILL_GAP", "DIAG_RECIPE_WEAK", "COMPILER_DEFECT", "SPEC_FRICTION", "MODEL_FLOOR",
+] as const;
+export type FrictionCategory = (typeof FRICTION_CATEGORIES)[number];
+
+/** std_factory 验收线回执中的结构化 AI 编码摩擦条目（对应 5 向摩擦归因与 docs/ledger/ai_friction.md） */
+export interface FrictionItem {
+  readonly category: FrictionCategory;
+  readonly summary: string;
+  readonly diag_codes?: readonly string[];
+  readonly root_cause?: string;
+  readonly action_taken?: string;
+  readonly ledger_id?: string;
+}
+
 export interface BatchDefaults {
-  impl_cli: "agy";
+  impl_cli: AgentCli;
   impl_agent_id: string;
   impl_model?: string;
   impl_effort?: EffortLevel;
-  accept_cli: "claude";
-  accept_agent_id: "claude-acceptance";
+  accept_cli: "claude" | "agy";
+  accept_agent_id: string;
   accept_model?: string;
   accept_effort?: EffortLevel;
   max_preflight_retries: number;
@@ -66,6 +110,23 @@ export interface BatchDefaults {
    * 失败关闭：任务改动里只要有一个文件不在回归中性路径内（gates.isRegressNeutralPath），开关自动失效、照常全量。可用 override 按任务设置。
    */
   skip_regress?: boolean;
+  // ---- 以下为 workflow === "std_factory" 扩展字段（compiler 工作流下不使用） ----
+  design_cli?: "agy" | "claude";
+  design_agent_id?: string;
+  design_model?: string;
+  design_effort?: EffortLevel;
+  design_timeout_sec?: number;
+  prefix_tier?: SkillPrefixTier;
+  max_compile_heal_rounds?: number;
+  max_blind_heal_rounds?: number;
+  std_test_cmd?: string;
+  allowed_api_hosts?: readonly string[];
+  max_batch_cost_usd?: number;
+  impl_temperature?: number;
+  impl_max_tokens?: number;
+  impl_api_base_url?: string;
+  impl_api_key_env?: string;
+  impl_matrix?: readonly ShadowCoderSpec[];
 }
 
 export interface TaskSpec {
@@ -78,10 +139,24 @@ export interface TaskSpec {
   probes_script?: string;
   worker?: string;
   override?: Partial<BatchDefaults>;
+  // ---- 以下为 workflow === "std_factory" 扩展字段 ----
+  target_module?: string;
+  confirm_blueprint?: boolean;
+  std_test_cmd?: string;
+  design_cli?: "agy" | "claude";
+  design_agent_id?: string;
+  design_model?: string;
+  design_effort?: EffortLevel;
+  prefix_tier?: SkillPrefixTier;
+  impl_api_base_url?: string;
+  impl_api_key_env?: string;
+  impl_matrix?: readonly ShadowCoderSpec[];
 }
 
 export interface BatchSpec {
   batch_id: string;
+  /** 工作流类型：一期支持 "compiler"（默认）| "std_factory"；"pkg_factory" 属二期扩展 */
+  workflow?: WorkflowKind;
   base_branch: string;
   mode: "serial";
   auto_push_work_branch: true;
@@ -94,6 +169,10 @@ export interface BatchSpec {
 }
 
 export const DEFAULT_TIMEOUT_GRACE_SEC = 1800;
+export const DEFAULT_STD_DESIGN_TIMEOUT_SEC = 1800;
+export const DEFAULT_STD_PREFIX_TIER: SkillPrefixTier = "full_skill";
+export const DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS = 3;
+export const DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS = 1;
 
 export const DEFAULT_DEFAULTS: BatchDefaults = {
   impl_cli: "agy",
@@ -115,10 +194,206 @@ export const WORK_BRANCH_RE = /^orch\/T-\d{8}-[a-z0-9-]+$/;
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === "object" && x !== null && !Array.isArray(x);
 
+const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
+const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+const PLAINTEXT_SECRET_KEY_RE = /^(?:(?:[a-z0-9_]+_)?api_?key|authorization|bearer_token|access_token|secret_key|api_secret|private_key|password)$/i;
+const SUSPECTED_SECRET_VALUE_RE = /\b(?:sk-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{10,}|AIza[0-9A-Za-z_-]{20,}|ghp_[A-Za-z0-9]{20,})\b|^\s*Bearer\s+\S{12,}/i;
+const DESIGN_ACCEPT_CLIS: readonly string[] = ["agy", "claude"];
+
+/** 递归扫描配置块中的明文密钥键名与疑似密钥字面量（FC-6 / S4 / S5） */
+function scanPlaintextSecrets(val: unknown, path: string, errors: string[]): void {
+  if (Array.isArray(val)) {
+    val.forEach((item, idx) => scanPlaintextSecrets(item, path + "[" + idx + "]", errors));
+    return;
+  }
+  if (!isObj(val)) return;
+  for (const [k, v] of Object.entries(val)) {
+    const childPath = path + "." + k;
+    if (PLAINTEXT_SECRET_KEY_RE.test(k)) {
+      errors.push(childPath + "：禁止在 batch.json 中出现明文密钥或认证字段，请改用 *_api_key_env 指定环境变量名");
+    } else if (typeof v === "string" && SUSPECTED_SECRET_VALUE_RE.test(v)) {
+      errors.push(childPath + "：检测到疑似明文密钥字面量，禁止写入 batch.json");
+    }
+    if (isObj(v) || Array.isArray(v)) scanPlaintextSecrets(v, childPath, errors);
+  }
+}
+
+function validateEnvNameField(val: unknown, fieldPath: string, errors: string[]): string | undefined {
+  if (val === undefined) return undefined;
+  if (typeof val !== "string" || !ENV_NAME_RE.test(val)) {
+    errors.push(fieldPath + " 必须是环境变量名（匹配 /^[A-Z_][A-Z0-9_]*$/，严禁填明文密钥），实得 " + JSON.stringify(val));
+    return undefined;
+  }
+  return val;
+}
+
+function validateApiBaseUrl(
+  val: unknown,
+  fieldPath: string,
+  allowedHosts: ReadonlySet<string>,
+  errors: string[],
+): string | undefined {
+  if (val === undefined) return undefined;
+  if (typeof val !== "string" || val.trim() === "") {
+    errors.push(fieldPath + " 必须是非空 URL 字符串");
+    return undefined;
+  }
+  const trimmed = val.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    errors.push(fieldPath + " 不是合法的 http/https URL：" + JSON.stringify(val));
+    return undefined;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    errors.push(fieldPath + " 仅支持 http:// 或 https:// 协议，实得 " + JSON.stringify(parsed.protocol));
+    return undefined;
+  }
+  if (parsed.username !== "" || parsed.password !== "") {
+    errors.push(fieldPath + " 禁止在 URL 中内嵌用户名或密码凭证");
+    return undefined;
+  }
+  const host = parsed.hostname.toLowerCase();
+  const bareHost = host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
+  if (!LOOPBACK_HOSTS.has(host) && !LOOPBACK_HOSTS.has(bareHost)) {
+    if (!allowedHosts.has(host) && !allowedHosts.has(bareHost)) {
+      errors.push(
+        fieldPath + "：外部域名 " + JSON.stringify(parsed.hostname) +
+        " 未在 defaults.allowed_api_hosts 白名单中授权（仅本机回环 127.0.0.1 / localhost / [::1] 默认放行）",
+      );
+      return undefined;
+    }
+  }
+  return trimmed;
+}
+
+function validateTargetModule(val: unknown, taskId: string, errors: string[]): string | undefined {
+  if (typeof val !== "string" || val === "") {
+    errors.push(taskId + "：std_factory 下 target_module 必填且必须为非空字符串（形如 library/std/<mod>/mod）");
+    return undefined;
+  }
+  if (val !== val.trim()) {
+    errors.push(taskId + "：target_module 不得包含首尾空白，实得 " + JSON.stringify(val));
+    return undefined;
+  }
+  if (val.includes("\\") || val.includes("..")) {
+    errors.push(taskId + "：target_module 不得包含反斜杠或路径穿越 ..，实得 " + JSON.stringify(val));
+    return undefined;
+  }
+  if (!val.startsWith("library/std/") || val.length <= "library/std/".length || val.endsWith("/") || val.includes("//")) {
+    errors.push(taskId + '：target_module 必须以 "library/std/" 开头并指向有效模块路径干，实得 ' + JSON.stringify(val));
+    return undefined;
+  }
+  if (/\.jni?$/i.test(val)) {
+    errors.push(taskId + "：target_module 不得携带 .jni 或 .jn 后缀，实得 " + JSON.stringify(val));
+    return undefined;
+  }
+  return val;
+}
+
+function validateShadowMatrix(
+  val: unknown,
+  fieldPath: string,
+  allowedHosts: ReadonlySet<string>,
+  errors: string[],
+): ShadowCoderSpec[] | undefined {
+  if (val === undefined) return undefined;
+  if (!Array.isArray(val)) {
+    errors.push(fieldPath + " 必须是 ShadowCoderSpec 对象数组");
+    return undefined;
+  }
+  const out: ShadowCoderSpec[] = [];
+  const labels = new Set<string>();
+  val.forEach((item, idx) => {
+    const p = fieldPath + "[" + idx + "]";
+    if (!isObj(item)) { errors.push(p + " 必须是对象"); return; }
+    const labelRaw = item["label"];
+    if (typeof labelRaw !== "string" || labelRaw.trim() === "") errors.push(p + ".label 必须是非空字符串");
+    else if (labels.has(labelRaw.trim())) errors.push(p + ".label 重复：" + JSON.stringify(labelRaw.trim()));
+    else labels.add(labelRaw.trim());
+    const cliRaw = item["cli"];
+    if (typeof cliRaw !== "string" || !(AGENT_CLIS as readonly string[]).includes(cliRaw)) {
+      errors.push(p + ".cli 必须为 " + AGENT_CLIS.join(" | ") + "，实得 " + JSON.stringify(cliRaw));
+    }
+    const modelRaw = item["model"];
+    if (typeof modelRaw !== "string" || modelRaw.trim() === "") errors.push(p + ".model 必须是非空字符串");
+    let effort: string | undefined;
+    if (item["effort"] !== undefined) {
+      if (typeof item["effort"] !== "string" || !(EFFORT_LEVELS as readonly string[]).includes(item["effort"])) {
+        errors.push(p + ".effort 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(item["effort"]));
+      } else effort = item["effort"];
+    }
+    let prefixTier: SkillPrefixTier | undefined;
+    if (item["prefix_tier"] !== undefined) {
+      if (typeof item["prefix_tier"] !== "string" || !(SKILL_PREFIX_TIERS as readonly string[]).includes(item["prefix_tier"])) {
+        errors.push(p + ".prefix_tier 必须为 " + SKILL_PREFIX_TIERS.join(" | ") + "，实得 " + JSON.stringify(item["prefix_tier"]));
+      } else prefixTier = item["prefix_tier"] as SkillPrefixTier;
+    }
+    const apiBaseUrl = validateApiBaseUrl(item["api_base_url"], p + ".api_base_url", allowedHosts, errors);
+    const apiKeyEnv = validateEnvNameField(item["api_key_env"], p + ".api_key_env", errors);
+    let temperature: number | undefined;
+    if (item["temperature"] !== undefined) {
+      const tv = item["temperature"];
+      if (typeof tv !== "number" || !Number.isFinite(tv) || tv < 0 || tv > 2) errors.push(p + ".temperature 必须是 [0, 2] 范围内的有限数字");
+      else temperature = tv;
+    }
+    let seed: number | undefined;
+    if (item["seed"] !== undefined) {
+      const sv = item["seed"];
+      if (typeof sv !== "number" || !Number.isInteger(sv)) errors.push(p + ".seed 必须是整数");
+      else seed = sv;
+    }
+    let maxTokens: number | undefined;
+    if (item["max_tokens"] !== undefined) {
+      const mt = item["max_tokens"];
+      if (typeof mt !== "number" || !Number.isInteger(mt) || mt <= 0) errors.push(p + ".max_tokens 必须是正整数");
+      else maxTokens = mt;
+    }
+    let maxCompile: number | undefined;
+    if (item["max_compile_heal_rounds"] !== undefined) {
+      const mc = item["max_compile_heal_rounds"];
+      if (typeof mc !== "number" || !Number.isInteger(mc) || mc < 0) errors.push(p + ".max_compile_heal_rounds 必须是非负整数");
+      else maxCompile = mc;
+    }
+    let maxBlind: number | undefined;
+    if (item["max_blind_heal_rounds"] !== undefined) {
+      const mb = item["max_blind_heal_rounds"];
+      if (typeof mb !== "number" || !Number.isInteger(mb) || mb < 0) errors.push(p + ".max_blind_heal_rounds 必须是非负整数");
+      else maxBlind = mb;
+    }
+    let timeoutSec: number | undefined;
+    if (item["timeout_sec"] !== undefined) {
+      const ts = item["timeout_sec"];
+      if (typeof ts !== "number" || !Number.isFinite(ts) || ts < 0) errors.push(p + ".timeout_sec 必须是非负数字");
+      else timeoutSec = ts;
+    }
+    if (typeof labelRaw === "string" && labelRaw.trim() !== "" && typeof cliRaw === "string" && (AGENT_CLIS as readonly string[]).includes(cliRaw) && typeof modelRaw === "string" && modelRaw.trim() !== "") {
+      out.push({
+        label: labelRaw.trim(),
+        cli: cliRaw as AgentCli,
+        model: modelRaw.trim(),
+        ...(effort === undefined ? {} : { effort }),
+        ...(prefixTier === undefined ? {} : { prefix_tier: prefixTier }),
+        ...(apiBaseUrl === undefined ? {} : { api_base_url: apiBaseUrl }),
+        ...(apiKeyEnv === undefined ? {} : { api_key_env: apiKeyEnv }),
+        ...(temperature === undefined ? {} : { temperature }),
+        ...(seed === undefined ? {} : { seed }),
+        ...(maxTokens === undefined ? {} : { max_tokens: maxTokens }),
+        ...(maxCompile === undefined ? {} : { max_compile_heal_rounds: maxCompile }),
+        ...(maxBlind === undefined ? {} : { max_blind_heal_rounds: maxBlind }),
+        ...(timeoutSec === undefined ? {} : { timeout_sec: timeoutSec }),
+      });
+    }
+  });
+  return out;
+}
+
 /**
  * 校验并规整 batch.json 的内容。返回 errors（空 = 通过）与补全默认值后的 spec。
  * 运行时锁：auto_push_develop 必须恒为 false，auto_push_work_branch 必须为 true，mode 必须是 serial；
  * auto_merge_develop 默认 true（仅合入本地基准分支，绝不推送），显式传 false 时兼容旧批次停在 READY_TO_MERGE。
+ * workflow 默认 "compiler"（V1 全部行为零变化）；"std_factory" 启用三角色/外发白名单/目标模块校验；"pkg_factory" 一期拒绝。
  * 依赖：必须引用批内存在的任务、无环，且在清单里排在被依赖任务之后（V1 严格串行，按清单顺序执行）。
  */
 export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: BatchSpec } {
@@ -126,6 +401,20 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   if (!isObj(raw)) return { errors: ["batch.json 必须是 JSON 对象"] };
   const batchId = raw["batch_id"];
   if (typeof batchId !== "string" || !BATCH_ID_RE.test(batchId)) errors.push("batch_id 必须形如 B-YYYYMMDD-短名，实得 " + JSON.stringify(batchId));
+
+  let workflow: WorkflowKind = "compiler";
+  const rawWf = raw["workflow"];
+  if (rawWf !== undefined) {
+    if (rawWf === "pkg_factory") {
+      errors.push('workflow "pkg_factory" 属二期扩展（Orch-Pkg-5），一期仅支持 "compiler" | "std_factory"');
+    } else if (rawWf === "compiler" || rawWf === "std_factory") {
+      workflow = rawWf;
+    } else {
+      errors.push('workflow 必须为 "compiler" | "std_factory"，实得 ' + JSON.stringify(rawWf));
+    }
+  }
+  const isStd = workflow === "std_factory";
+
   const base = raw["base_branch"] ?? "origin/develop";
   if (typeof base !== "string" || base === "") errors.push("base_branch 必须是非空字符串");
   if ((raw["mode"] ?? "serial") !== "serial") errors.push("mode V1 只能是 serial");
@@ -133,10 +422,22 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   const autoMerge = raw["auto_merge_develop"] ?? true;
   if (typeof autoMerge !== "boolean") errors.push("auto_merge_develop 必须是布尔值（默认 true，仅合入本地基准分支，绝不推送）");
   if (raw["auto_push_develop"] !== false) errors.push("auto_push_develop 必须显式为 false：develop / master 的推送永远由用户执行");
+
   const dIn = raw["defaults"] ?? {};
   const defaults: BatchDefaults = { ...DEFAULT_DEFAULTS };
+  const allowedHosts = new Set<string>();
+  if (isStd) {
+    defaults.design_cli = "agy";
+    defaults.design_agent_id = "agy-design";
+    defaults.design_timeout_sec = DEFAULT_STD_DESIGN_TIMEOUT_SEC;
+    defaults.prefix_tier = DEFAULT_STD_PREFIX_TIER;
+    defaults.max_compile_heal_rounds = DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS;
+    defaults.max_blind_heal_rounds = DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS;
+  }
+
   if (!isObj(dIn)) errors.push("defaults 必须是对象");
   else {
+    if (isStd) scanPlaintextSecrets(dIn, "defaults", errors);
     for (const k of ["max_preflight_retries", "max_auto_rework", "max_rework_rounds", "impl_timeout_sec", "accept_timeout_sec", "timeout_grace_sec"] as const) {
       const v = dIn[k];
       if (v === undefined) continue;
@@ -166,9 +467,107 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       if (typeof dIn["skip_regress"] !== "boolean") errors.push("defaults.skip_regress 必须是布尔值（true 关闭主控回归，供纯文档任务使用）");
       else defaults.skip_regress = dIn["skip_regress"];
     }
-    if (dIn["impl_cli"] !== undefined && dIn["impl_cli"] !== "agy") errors.push('defaults.impl_cli V1 只能是 "agy"');
-    if (dIn["accept_cli"] !== undefined && dIn["accept_cli"] !== "claude") errors.push('defaults.accept_cli V1 只能是 "claude"');
+    if (!isStd) {
+      if (dIn["impl_cli"] !== undefined && dIn["impl_cli"] !== "agy") errors.push('defaults.impl_cli V1 只能是 "agy"');
+      if (dIn["accept_cli"] !== undefined && dIn["accept_cli"] !== "claude") errors.push('defaults.accept_cli V1 只能是 "claude"');
+    } else {
+      if (dIn["impl_cli"] !== undefined) {
+        if (typeof dIn["impl_cli"] !== "string" || !(AGENT_CLIS as readonly string[]).includes(dIn["impl_cli"])) {
+          errors.push("defaults.impl_cli 必须为 " + AGENT_CLIS.join(" | ") + "，实得 " + JSON.stringify(dIn["impl_cli"]));
+        } else defaults.impl_cli = dIn["impl_cli"] as AgentCli;
+      }
+      if (dIn["accept_cli"] !== undefined) {
+        if (typeof dIn["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["accept_cli"])) {
+          errors.push('defaults.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(dIn["accept_cli"]));
+        } else defaults.accept_cli = dIn["accept_cli"] as "claude" | "agy";
+      }
+      if (dIn["accept_agent_id"] !== undefined) {
+        if (typeof dIn["accept_agent_id"] !== "string" || dIn["accept_agent_id"].trim() === "") errors.push("defaults.accept_agent_id 必须是非空字符串");
+        else defaults.accept_agent_id = dIn["accept_agent_id"].trim();
+      } else if (defaults.accept_cli === "agy") {
+        defaults.accept_agent_id = "agy-acceptance";
+      }
+      if (dIn["design_cli"] !== undefined) {
+        if (typeof dIn["design_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["design_cli"])) {
+          errors.push('defaults.design_cli 必须为 "agy" | "claude"，实得 ' + JSON.stringify(dIn["design_cli"]));
+        } else defaults.design_cli = dIn["design_cli"] as "agy" | "claude";
+      }
+      if (dIn["design_agent_id"] !== undefined) {
+        if (typeof dIn["design_agent_id"] !== "string" || dIn["design_agent_id"].trim() === "") errors.push("defaults.design_agent_id 必须是非空字符串");
+        else defaults.design_agent_id = dIn["design_agent_id"].trim();
+      }
+      if (dIn["design_model"] !== undefined) {
+        if (typeof dIn["design_model"] !== "string" || dIn["design_model"].trim() === "") errors.push("defaults.design_model 必须是非空字符串");
+        else defaults.design_model = dIn["design_model"].trim();
+      }
+      if (dIn["design_effort"] !== undefined) {
+        if (typeof dIn["design_effort"] !== "string" || !(EFFORT_LEVELS as readonly string[]).includes(dIn["design_effort"])) {
+          errors.push("defaults.design_effort 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(dIn["design_effort"]));
+        } else defaults.design_effort = dIn["design_effort"] as EffortLevel;
+      }
+      if (dIn["design_timeout_sec"] !== undefined) {
+        const dt = dIn["design_timeout_sec"];
+        if (typeof dt !== "number" || !Number.isFinite(dt) || dt < 0) errors.push("defaults.design_timeout_sec 必须是非负数字");
+        else defaults.design_timeout_sec = dt;
+      }
+      if (dIn["prefix_tier"] !== undefined) {
+        if (typeof dIn["prefix_tier"] !== "string" || !(SKILL_PREFIX_TIERS as readonly string[]).includes(dIn["prefix_tier"])) {
+          errors.push("defaults.prefix_tier 必须为 " + SKILL_PREFIX_TIERS.join(" | ") + "，实得 " + JSON.stringify(dIn["prefix_tier"]));
+        } else defaults.prefix_tier = dIn["prefix_tier"] as SkillPrefixTier;
+      }
+      for (const rk of ["max_compile_heal_rounds", "max_blind_heal_rounds"] as const) {
+        const rv = dIn[rk];
+        if (rv === undefined) continue;
+        if (typeof rv !== "number" || !Number.isInteger(rv) || rv < 0) errors.push("defaults." + rk + " 必须是非负整数");
+        else defaults[rk] = rv;
+      }
+      if (dIn["std_test_cmd"] !== undefined) {
+        if (typeof dIn["std_test_cmd"] !== "string" || dIn["std_test_cmd"].trim() === "") errors.push("defaults.std_test_cmd 必须是非空字符串");
+        else defaults.std_test_cmd = dIn["std_test_cmd"].trim();
+      }
+      if (dIn["allowed_api_hosts"] !== undefined) {
+        const rawHosts = dIn["allowed_api_hosts"];
+        if (!Array.isArray(rawHosts)) {
+          errors.push("defaults.allowed_api_hosts 必须是主机名字符串数组");
+        } else {
+          const hosts: string[] = [];
+          rawHosts.forEach((h, idx) => {
+            if (typeof h !== "string" || h.trim() === "" || /\s|:\/\/|\//.test(h.trim())) {
+              errors.push("defaults.allowed_api_hosts[" + idx + "] 必须是合法主机名（不含协议、斜杠或空白），实得 " + JSON.stringify(h));
+            } else {
+              const norm = h.trim().toLowerCase();
+              hosts.push(norm);
+              allowedHosts.add(norm);
+              if (norm.startsWith("[") && norm.endsWith("]")) allowedHosts.add(norm.slice(1, -1));
+            }
+          });
+          defaults.allowed_api_hosts = hosts;
+        }
+      }
+      if (dIn["max_batch_cost_usd"] !== undefined) {
+        const c = dIn["max_batch_cost_usd"];
+        if (typeof c !== "number" || !Number.isFinite(c) || c <= 0) errors.push("defaults.max_batch_cost_usd 必须是正有限数");
+        else defaults.max_batch_cost_usd = c;
+      }
+      if (dIn["impl_temperature"] !== undefined) {
+        const tv = dIn["impl_temperature"];
+        if (typeof tv !== "number" || !Number.isFinite(tv) || tv < 0 || tv > 2) errors.push("defaults.impl_temperature 必须是 [0, 2] 范围内的有限数字");
+        else defaults.impl_temperature = tv;
+      }
+      if (dIn["impl_max_tokens"] !== undefined) {
+        const mt = dIn["impl_max_tokens"];
+        if (typeof mt !== "number" || !Number.isInteger(mt) || mt <= 0) errors.push("defaults.impl_max_tokens 必须是正整数");
+        else defaults.impl_max_tokens = mt;
+      }
+      const baseUrl = validateApiBaseUrl(dIn["impl_api_base_url"], "defaults.impl_api_base_url", allowedHosts, errors);
+      if (baseUrl !== undefined) defaults.impl_api_base_url = baseUrl;
+      const keyEnv = validateEnvNameField(dIn["impl_api_key_env"], "defaults.impl_api_key_env", errors);
+      if (keyEnv !== undefined) defaults.impl_api_key_env = keyEnv;
+      const matrix = validateShadowMatrix(dIn["impl_matrix"], "defaults.impl_matrix", allowedHosts, errors);
+      if (matrix !== undefined) defaults.impl_matrix = matrix;
+    }
   }
+
   const tasksIn = raw["tasks"];
   const tasks: TaskSpec[] = [];
   if (!Array.isArray(tasksIn) || tasksIn.length === 0) errors.push("tasks 必须是非空数组");
@@ -180,6 +579,7 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       if (typeof id !== "string" || !TASK_ID_RE.test(id)) { errors.push("tasks[" + i + "].id 必须是任务 ID（T-YYYYMMDD-短名），实得 " + JSON.stringify(id)); return; }
       if (seen.has(id)) errors.push("任务 ID 重复：" + id);
       seen.add(id);
+      if (isStd) scanPlaintextSecrets(t, id, errors);
       const hp = t["handoff_path"];
       if (typeof hp !== "string" || hp === "") errors.push(id + "：handoff_path 必填（V1 要求先有交接单再启动）");
       const deps = t["depends_on"] ?? [];
@@ -193,6 +593,47 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       };
       if (typeof t["probes_script"] === "string") spec.probes_script = t["probes_script"];
       if (typeof t["worker"] === "string") spec.worker = t["worker"];
+      if (isStd) {
+        const tm = validateTargetModule(t["target_module"], id, errors);
+        if (tm !== undefined) spec.target_module = tm;
+        if (t["confirm_blueprint"] !== undefined) {
+          if (typeof t["confirm_blueprint"] !== "boolean") errors.push(id + ".confirm_blueprint 必须是布尔值");
+          else spec.confirm_blueprint = t["confirm_blueprint"];
+        }
+        if (t["std_test_cmd"] !== undefined) {
+          if (typeof t["std_test_cmd"] !== "string" || t["std_test_cmd"].trim() === "") errors.push(id + ".std_test_cmd 必须是非空字符串");
+          else spec.std_test_cmd = t["std_test_cmd"].trim();
+        }
+        if (t["design_cli"] !== undefined) {
+          if (typeof t["design_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(t["design_cli"])) {
+            errors.push(id + '.design_cli 必须为 "agy" | "claude"，实得 ' + JSON.stringify(t["design_cli"]));
+          } else spec.design_cli = t["design_cli"] as "agy" | "claude";
+        }
+        if (t["design_agent_id"] !== undefined) {
+          if (typeof t["design_agent_id"] !== "string" || t["design_agent_id"].trim() === "") errors.push(id + ".design_agent_id 必须是非空字符串");
+          else spec.design_agent_id = t["design_agent_id"].trim();
+        }
+        if (t["design_model"] !== undefined) {
+          if (typeof t["design_model"] !== "string" || t["design_model"].trim() === "") errors.push(id + ".design_model 必须是非空字符串");
+          else spec.design_model = t["design_model"].trim();
+        }
+        if (t["design_effort"] !== undefined) {
+          if (typeof t["design_effort"] !== "string" || !(EFFORT_LEVELS as readonly string[]).includes(t["design_effort"])) {
+            errors.push(id + ".design_effort 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(t["design_effort"]));
+          } else spec.design_effort = t["design_effort"] as EffortLevel;
+        }
+        if (t["prefix_tier"] !== undefined) {
+          if (typeof t["prefix_tier"] !== "string" || !(SKILL_PREFIX_TIERS as readonly string[]).includes(t["prefix_tier"])) {
+            errors.push(id + ".prefix_tier 必须为 " + SKILL_PREFIX_TIERS.join(" | ") + "，实得 " + JSON.stringify(t["prefix_tier"]));
+          } else spec.prefix_tier = t["prefix_tier"] as SkillPrefixTier;
+        }
+        const tUrl = validateApiBaseUrl(t["impl_api_base_url"], id + ".impl_api_base_url", allowedHosts, errors);
+        if (tUrl !== undefined) spec.impl_api_base_url = tUrl;
+        const tKeyEnv = validateEnvNameField(t["impl_api_key_env"], id + ".impl_api_key_env", errors);
+        if (tKeyEnv !== undefined) spec.impl_api_key_env = tKeyEnv;
+        const tMatrix = validateShadowMatrix(t["impl_matrix"], id + ".impl_matrix", allowedHosts, errors);
+        if (tMatrix !== undefined) spec.impl_matrix = tMatrix;
+      }
       if (isObj(t["override"])) {
         const ov = t["override"];
         for (const mk of ["impl_model", "accept_model"] as const) {
@@ -206,6 +647,51 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           }
         }
         if (ov["skip_regress"] !== undefined && typeof ov["skip_regress"] !== "boolean") errors.push(id + ".override.skip_regress 必须是布尔值");
+        if (isStd) {
+          if (ov["impl_cli"] !== undefined && (typeof ov["impl_cli"] !== "string" || !(AGENT_CLIS as readonly string[]).includes(ov["impl_cli"]))) {
+            errors.push(id + ".override.impl_cli 必须为 " + AGENT_CLIS.join(" | ") + "，实得 " + JSON.stringify(ov["impl_cli"]));
+          }
+          if (ov["accept_cli"] !== undefined && (typeof ov["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["accept_cli"]))) {
+            errors.push(id + '.override.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(ov["accept_cli"]));
+          }
+          if (ov["accept_agent_id"] !== undefined && (typeof ov["accept_agent_id"] !== "string" || ov["accept_agent_id"].trim() === "")) {
+            errors.push(id + ".override.accept_agent_id 必须是非空字符串");
+          }
+          if (ov["design_cli"] !== undefined && (typeof ov["design_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["design_cli"]))) {
+            errors.push(id + '.override.design_cli 必须为 "agy" | "claude"，实得 ' + JSON.stringify(ov["design_cli"]));
+          }
+          for (const sk of ["design_agent_id", "design_model", "std_test_cmd"] as const) {
+            if (ov[sk] !== undefined && (typeof ov[sk] !== "string" || (ov[sk] as string).trim() === "")) {
+              errors.push(id + ".override." + sk + " 必须是非空字符串");
+            }
+          }
+          if (ov["design_effort"] !== undefined && (typeof ov["design_effort"] !== "string" || !(EFFORT_LEVELS as readonly string[]).includes(ov["design_effort"]))) {
+            errors.push(id + ".override.design_effort 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(ov["design_effort"]));
+          }
+          if (ov["design_timeout_sec"] !== undefined && (typeof ov["design_timeout_sec"] !== "number" || !Number.isFinite(ov["design_timeout_sec"]) || ov["design_timeout_sec"] < 0)) {
+            errors.push(id + ".override.design_timeout_sec 必须是非负数字");
+          }
+          if (ov["prefix_tier"] !== undefined && (typeof ov["prefix_tier"] !== "string" || !(SKILL_PREFIX_TIERS as readonly string[]).includes(ov["prefix_tier"]))) {
+            errors.push(id + ".override.prefix_tier 必须为 " + SKILL_PREFIX_TIERS.join(" | ") + "，实得 " + JSON.stringify(ov["prefix_tier"]));
+          }
+          for (const rk of ["max_compile_heal_rounds", "max_blind_heal_rounds"] as const) {
+            if (ov[rk] !== undefined && (typeof ov[rk] !== "number" || !Number.isInteger(ov[rk]) || (ov[rk] as number) < 0)) {
+              errors.push(id + ".override." + rk + " 必须是非负整数");
+            }
+          }
+          if (ov["max_batch_cost_usd"] !== undefined && (typeof ov["max_batch_cost_usd"] !== "number" || !Number.isFinite(ov["max_batch_cost_usd"]) || ov["max_batch_cost_usd"] <= 0)) {
+            errors.push(id + ".override.max_batch_cost_usd 必须是正有限数");
+          }
+          if (ov["impl_temperature"] !== undefined && (typeof ov["impl_temperature"] !== "number" || !Number.isFinite(ov["impl_temperature"]) || ov["impl_temperature"] < 0 || ov["impl_temperature"] > 2)) {
+            errors.push(id + ".override.impl_temperature 必须是 [0, 2] 范围内的有限数字");
+          }
+          if (ov["impl_max_tokens"] !== undefined && (typeof ov["impl_max_tokens"] !== "number" || !Number.isInteger(ov["impl_max_tokens"]) || ov["impl_max_tokens"] <= 0)) {
+            errors.push(id + ".override.impl_max_tokens 必须是正整数");
+          }
+          validateApiBaseUrl(ov["impl_api_base_url"], id + ".override.impl_api_base_url", allowedHosts, errors);
+          validateEnvNameField(ov["impl_api_key_env"], id + ".override.impl_api_key_env", errors);
+          validateShadowMatrix(ov["impl_matrix"], id + ".override.impl_matrix", allowedHosts, errors);
+        }
         spec.override = ov as Partial<BatchDefaults>;
       }
       tasks.push(spec);
@@ -234,6 +720,7 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   if (errors.length > 0) return { errors };
   const spec: BatchSpec = {
     batch_id: batchId as string,
+    workflow,
     base_branch: base as string,
     mode: "serial",
     auto_push_work_branch: true,
@@ -245,9 +732,19 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   return { errors, spec };
 }
 
-/** 任务的生效参数：defaults 被 override 逐项覆盖 */
+/** 任务的生效参数：defaults 被任务级字段与 override 逐项覆盖 */
 export function effectiveDefaults(spec: BatchSpec, task: TaskSpec): BatchDefaults {
-  return { ...spec.defaults, ...(task.override ?? {}) };
+  const taskLevel: Partial<BatchDefaults> = {};
+  if (task.std_test_cmd !== undefined) taskLevel.std_test_cmd = task.std_test_cmd;
+  if (task.design_cli !== undefined) taskLevel.design_cli = task.design_cli;
+  if (task.design_agent_id !== undefined) taskLevel.design_agent_id = task.design_agent_id;
+  if (task.design_model !== undefined) taskLevel.design_model = task.design_model;
+  if (task.design_effort !== undefined) taskLevel.design_effort = task.design_effort;
+  if (task.prefix_tier !== undefined) taskLevel.prefix_tier = task.prefix_tier;
+  if (task.impl_api_base_url !== undefined) taskLevel.impl_api_base_url = task.impl_api_base_url;
+  if (task.impl_api_key_env !== undefined) taskLevel.impl_api_key_env = task.impl_api_key_env;
+  if (task.impl_matrix !== undefined) taskLevel.impl_matrix = task.impl_matrix;
+  return { ...spec.defaults, ...taskLevel, ...(task.override ?? {}) };
 }
 
 const MODEL_EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;
@@ -256,7 +753,7 @@ const CLAUDE_SHORT_VER_RE = /^(opus|sonnet|haiku)-(\d+)[.-](\d+)$/i;
 /**
  * 解析模型与推理强度：允许在 batch.json 中直接合写（如 gemini-4-neon-high、opus-high、opus-5.5-high、claude-opus-5-5-high），
  * 也完全兼容分开写 model + effort。
- * - agy 原生模型名自带档位后缀（如 gemini-4-neon-high），model 原样透传；显式传入 effort 时再附 --effort。
+ * - agy / openai-chat：去首尾空白后原样保留 model 与可选小写 effort。
  * - claude 原生 CLI 将 --model 与 --effort 拆开：若 model 末尾带 -(low|medium|high|xhigh|max)，自动拆成 base + effort，
  *   并将 opus-5.5 / sonnet-5.5 规范为 claude-opus-5-5 / claude-sonnet-5-5。
  */
@@ -265,7 +762,7 @@ export function resolveModelEffort(cli: AgentCli, model?: string, explicitEffort
   const e = explicitEffort?.trim().toLowerCase();
   const hasM = m !== undefined && m !== "";
   const hasE = e !== undefined && e !== "";
-  if (cli === "agy") {
+  if (cli === "agy" || cli === "openai-chat") {
     return { ...(hasM ? { model: m } : {}), ...(hasE ? { effort: e } : {}) };
   }
   if (!hasM) return hasE ? { effort: e } : {};
@@ -619,6 +1116,10 @@ export interface AgentReceipt {
   process_friction?: string[];
   rework_items?: string[];
   rework_assessment?: ReworkAssessment;
+  /** std_factory 验收线回执：结构化 AI 编码摩擦条目（五向归因） */
+  friction_items?: readonly FrictionItem[];
+  /** std_factory 验收退回目标阶段（默认 IMPLEMENTING；蓝图契约问题可退回 DESIGNING） */
+  rework_target?: "DESIGNING" | "IMPLEMENTING";
   human_gate?: HumanGate;
 }
 
@@ -657,6 +1158,23 @@ export const AGENT_RECEIPT_SCHEMA = {
         reason: { type: "string" },
       },
     },
+    friction_items: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["category", "summary"],
+        properties: {
+          category: { type: "string", enum: [...FRICTION_CATEGORIES] },
+          summary: { type: "string" },
+          diag_codes: { type: "array", items: { type: "string" } },
+          root_cause: { type: "string" },
+          action_taken: { type: "string" },
+          ledger_id: { type: "string" },
+        },
+      },
+    },
+    rework_target: { type: "string", enum: ["DESIGNING", "IMPLEMENTING"] },
     human_gate: {
       type: "object",
       additionalProperties: false,
@@ -721,6 +1239,49 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
       assessment = { auto_rework_ok: ra["auto_rework_ok"], kind: ra["kind"] as ReworkKind, same_root_cause: ra["same_root_cause"], reason: ra["reason"] };
     }
   }
+  let frictionItems: FrictionItem[] | undefined;
+  const fi = x["friction_items"];
+  if (fi !== undefined) {
+    if (!Array.isArray(fi)) {
+      errors.push("friction_items 必须是 FrictionItem 数组");
+    } else {
+      const parsedItems: FrictionItem[] = [];
+      fi.forEach((item, idx) => {
+        if (!isObj(item) || typeof item["category"] !== "string" || !(FRICTION_CATEGORIES as readonly string[]).includes(item["category"]) || typeof item["summary"] !== "string") {
+          errors.push("friction_items[" + idx + "] 须含 category（" + FRICTION_CATEGORIES.join(" / ") + "）与 summary（字符串）");
+          return;
+        }
+        if (item["diag_codes"] !== undefined && !isStrArr(item["diag_codes"])) {
+          errors.push("friction_items[" + idx + "].diag_codes 必须是字符串数组");
+          return;
+        }
+        for (const sk of ["root_cause", "action_taken", "ledger_id"] as const) {
+          if (item[sk] !== undefined && typeof item[sk] !== "string") {
+            errors.push("friction_items[" + idx + "]." + sk + " 必须是字符串");
+            return;
+          }
+        }
+        parsedItems.push({
+          category: item["category"] as FrictionCategory,
+          summary: item["summary"],
+          ...(item["diag_codes"] === undefined ? {} : { diag_codes: item["diag_codes"] as string[] }),
+          ...(item["root_cause"] === undefined ? {} : { root_cause: item["root_cause"] as string }),
+          ...(item["action_taken"] === undefined ? {} : { action_taken: item["action_taken"] as string }),
+          ...(item["ledger_id"] === undefined ? {} : { ledger_id: item["ledger_id"] as string }),
+        });
+      });
+      frictionItems = parsedItems;
+    }
+  }
+  let reworkTarget: "DESIGNING" | "IMPLEMENTING" | undefined;
+  const rt = x["rework_target"];
+  if (rt !== undefined) {
+    if (rt !== "DESIGNING" && rt !== "IMPLEMENTING") {
+      errors.push('rework_target 须为 "DESIGNING" | "IMPLEMENTING"，实得 ' + JSON.stringify(rt));
+    } else {
+      reworkTarget = rt;
+    }
+  }
   let humanGate: HumanGate | undefined;
   if (verdict === "NEED_HUMAN" || x["human_gate"] !== undefined) {
     const g = x["human_gate"];
@@ -764,6 +1325,8 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
   if (x["process_friction"] !== undefined) receipt.process_friction = (x["process_friction"] as string[]).filter((s) => s.trim() !== "");
   if (m !== undefined) receipt.metrics = m as NonNullable<AgentReceipt["metrics"]>;
   if (assessment !== undefined) receipt.rework_assessment = assessment;
+  if (frictionItems !== undefined) receipt.friction_items = frictionItems;
+  if (reworkTarget !== undefined) receipt.rework_target = reworkTarget;
   if (humanGate !== undefined) receipt.human_gate = humanGate;
   return { receipt, errors };
 }
@@ -771,8 +1334,6 @@ export function normalizeReceipt(x: unknown): { receipt?: AgentReceipt; errors: 
 // ---------------------------------------------------------------------------
 // WorkerRunner（设计 §4.4）
 // ---------------------------------------------------------------------------
-
-export type AgentCli = "agy" | "claude";
 
 export interface TimeoutControlAction {
   action: "extend" | "kill";

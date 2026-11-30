@@ -441,7 +441,7 @@ interface CallAgentOutcome {
 
 async function callAgent(
   ctx: OrchContext, t: TaskRunState,
-  o: { cli: "agy" | "claude"; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean; env?: Record<string, string> },
+  o: { cli: AgentCli; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean; env?: Record<string, string> },
 ): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
   const sessionId = o.field === undefined ? undefined : t[o.field];

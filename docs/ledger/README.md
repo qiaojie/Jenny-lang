@@ -10,6 +10,7 @@
 | **编译器（归档）** | [`compiler_archive.md`](./compiler_archive.md) | 同上，与现行统一连号 | 已关闭条目、已退役临时措施、2026-11-26 拆分前的变更记录（含 R15 历史） |
 | **语言规范缺口** | [`spec_gap_ledger.md`](./spec_gap_ledger.md) | `G-xx` | 实施与验收期间暴露的语言规范缺口、跨卷冲突与论证状态索引 |
 | **形式化验证线** | [`formal.md`](./formal.md) | `FMxx` | `formal/` 形式化模型缺陷与 `formal_lags` 待追同步项（与 `formal_diff.gaps.json` 双向绑定，波次出口前清零） |
+| **AI 编码摩擦** | [`ai_friction.md`](./ai_friction.md) | `AFxx` | `std_factory` 编码与验收期间沉淀的 AI 语言摩擦、Skill 缺口、诊断处方薄弱点与规范人体工学问题（五向归因） |
 | **其他模块（按需新建）** | 如 `library.md`、`runtime.md`、`tools.md` | 建议 `Lxx` / `RTxx` / `TLxx`（临时措施统一 `Txx`） | 标准库、C99 运行时、编排与研发工具等 |
 
 ## 2. 台账维护铁律（由 `tools/preflight.ts` 自动守卫）

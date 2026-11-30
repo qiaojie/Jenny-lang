@@ -12,8 +12,8 @@ import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
 import { batchSeedRange } from "./seed_range.ts";
 import {
-  AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, newTaskState, validateBatchSpec,
-  type BatchSpec, type BatchState, type GateType, type TaskRunState, type TaskState, type TimeoutControlAction,
+  AGENT_RECEIPT_SCHEMA, TASK_STATES, effectiveDefaults, isPreflightFormalSummary, isPreflightRegressSummary, newTaskState, validateBatchSpec,
+  type AgentCli, type BatchSpec, type BatchState, type GateType, type TaskRunState, type TaskState, type TimeoutControlAction,
 } from "./types.ts";
 
 export const FUZZ_SEEDS_REL = "docs/tests/fuzz_seeds.json";
@@ -337,18 +337,50 @@ function extractDoneCriteriaSection(handoffText: string): string {
   return lines.slice(start + 1, end < 0 ? lines.length : end).join("\n");
 }
 
-/** validate 静检预警（只提示不阻塞）：检查交接单完成标准是否误将实施门禁提升至 regress --full / --with-cli */
+/** 识别 (cli, model) 所属模型族，供 std_factory 设计线与验收线异构检查（S6） */
+export function modelFamilyOf(cli?: AgentCli, model?: string): string | null {
+  const m = model?.trim().toLowerCase() ?? "";
+  if (m !== "") {
+    if (/^(?:claude(?:[-_.]|$)|opus(?:[-_.]|$)|sonnet(?:[-_.]|$)|haiku(?:[-_.]|$))/.test(m)) return "claude";
+    if (/^gemini(?:[-_.]|$)/.test(m)) return "gemini";
+    if (/^(?:gpt(?:[-_.]|$)|o[134](?:[-_.]|$)|chatgpt)/.test(m)) return "openai";
+    if (/^qwen/.test(m)) return "qwen";
+    if (/^deepseek/.test(m)) return "deepseek";
+    if (/^grok/.test(m)) return "grok";
+  }
+  if (cli === "claude") return "claude";
+  if (cli === "agy") return "gemini";
+  return null;
+}
+
+/** validate 静检预警（只提示不阻塞）：检查交接单完成标准门禁分档与 std_factory 设计/验收同模型族风险（S6） */
 export function validateBatchWarnings(root: string, batchId: string): string[] {
   const { spec } = loadBatch(root, batchId);
   if (spec === undefined) return [];
   const warnings: string[] = [];
   for (const t of spec.tasks) {
-    if (t.handoff_path === "") continue;
-    const p = join(root, t.handoff_path);
-    if (!existsSync(p)) continue;
-    const criteria = extractDoneCriteriaSection(readFileSync(p, "utf8"));
-    if (criteria !== "" && FULL_GATE_RE.test(criteria) && !FULL_GATE_EXEMPT_RE.test(criteria)) {
-      warnings.push(t.id + "：交接单 " + t.handoff_path + " 的“完成标准”提及 regress --full / --with-cli，但未注明命中实施 SOP §5 例外，易与实施门禁分档冲突（--full 留给验收线）");
+    if (t.handoff_path !== "") {
+      const p = join(root, t.handoff_path);
+      if (existsSync(p)) {
+        const criteria = extractDoneCriteriaSection(readFileSync(p, "utf8"));
+        if (criteria !== "" && FULL_GATE_RE.test(criteria) && !FULL_GATE_EXEMPT_RE.test(criteria)) {
+          warnings.push(t.id + "：交接单 " + t.handoff_path + " 的“完成标准”提及 regress --full / --with-cli，但未注明命中实施 SOP §5 例外，易与实施门禁分档冲突（--full 留给验收线）");
+        }
+      }
+    }
+    if (spec.workflow === "std_factory") {
+      const eff = effectiveDefaults(spec, t);
+      const designCli = eff.design_cli ?? "agy";
+      const designFamily = modelFamilyOf(designCli, eff.design_model);
+      const acceptFamily = modelFamilyOf(eff.accept_cli, eff.accept_model);
+      if (designFamily !== null && acceptFamily !== null && designFamily === acceptFamily) {
+        const designLabel = designCli + (eff.design_model ? "/" + eff.design_model : "");
+        const acceptLabel = eff.accept_cli + (eff.accept_model ? "/" + eff.accept_model : "");
+        warnings.push(
+          t.id + "：std_factory 设计线（" + designLabel + "）与验收线（" + acceptLabel +
+          "）解析到同一模型族（" + designFamily + "），存在盲点重合风险，建议设计线与验收线采用异构模型族",
+        );
+      }
     }
   }
   return warnings;
@@ -454,10 +486,7 @@ export function detectPrestartAnomalies(
   return anomalies;
 }
 
-const VALID_STATES: ReadonlySet<string> = new Set<TaskState>([
-  "PENDING", "PREPARE", "STEP0_IMPL", "STEP0_REVIEW", "IMPLEMENTING",
-  "PREFLIGHT", "ACCEPTING", "READY_TO_MERGE", "MERGED", "BLOCKED_HUMAN", "ABORTED",
-]);
+const VALID_STATES: ReadonlySet<string> = new Set<TaskState>(TASK_STATES);
 
 const GATE_LABEL_TO_TYPE: Readonly<Record<string, GateType>> = {
   "规范裁定": "SPEC_RULING",

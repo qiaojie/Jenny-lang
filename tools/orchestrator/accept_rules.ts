@@ -135,6 +135,92 @@ export function renderAcceptWriteRules(handoffRel: string): string {
   return ACCEPT_WRITE_RULES.map((r) => "- " + r.scope.replace("{handoff}", handoffRel) + "：" + r.how).join("\n");
 }
 
+// ---------------------------------------------------------------------------
+// std_factory DESIGNING 阶段写范围规则（单一真值源，对应扩展计划 §2.5 / R7）
+// ---------------------------------------------------------------------------
+
+export interface StdDesignWriteRule {
+  readonly id: "target-jni" | "std-tapestry" | "std-checklist" | "task-log";
+  /** 路径范围（人话，{targetModule} / {taskId} 渲染时替换） */
+  readonly scope: string;
+  /** 允许怎么改 */
+  readonly how: string;
+}
+
+/** std_factory DESIGNING 阶段可写范围：唯一定义。提示词与收单检查共用 */
+export const STD_DESIGN_WRITE_RULES: readonly StdDesignWriteRule[] = [
+  { id: "target-jni", scope: "{targetModule}.jni", how: "目标模块蓝图，可新建或修改，严禁删除" },
+  { id: "std-tapestry", scope: "library/std/Tapestry.toml", how: "标准库包清单，可修改（登记模块），严禁删除" },
+  { id: "std-checklist", scope: "library/std/CHECKLIST.md 或 library/std/**/CHECKLIST.md", how: "标准库建设清单，可新建或修改，严禁删除" },
+  { id: "task-log", scope: "docs/log/tasks/{taskId}.md", how: "本单任务日志，可新建或修改，严禁删除" },
+];
+
+export interface StdDesignCheckCtx {
+  /** 本单交接单相对路径 */
+  readonly handoffRel: string;
+  /** 本单任务 ID */
+  readonly taskId: string;
+  /** 目标模块路径干（如 library/std/cmp/mod，不含 .jni / .jn 后缀） */
+  readonly targetModule: string;
+}
+
+const STD_NESTED_CHECKLIST_RE = /^library\/std\/(?:[^/]+\/)+CHECKLIST\.md$/;
+
+/** 路径归属哪条 DESIGNING 阶段规则；不属于任何一条返回 null */
+export function classifyStdDesignPath(path: string, ctx: StdDesignCheckCtx): StdDesignWriteRule["id"] | null {
+  if (path.includes("..") || path.includes("\\")) return null;
+  if (path === ctx.targetModule + ".jni") return "target-jni";
+  if (path === "library/std/Tapestry.toml") return "std-tapestry";
+  if (path === "library/std/CHECKLIST.md" || STD_NESTED_CHECKLIST_RE.test(path)) return "std-checklist";
+  if (path === "docs/log/tasks/" + ctx.taskId + ".md") return "task-log";
+  return null;
+}
+
+/**
+ * 一个文件的改动是否在 std_factory DESIGNING 阶段可写范围内。
+ * oldText 取阶段起点版本（不存在为 null），newText 取改后版本（删除为 null）。
+ * 合法返回 null，否则返回一句明确违规原因（不含路径）。
+ */
+export function checkStdDesignChange(
+  path: string,
+  oldText: string | null,
+  newText: string | null,
+  ctx: StdDesignCheckCtx,
+): string | null {
+  if (path.endsWith(".jn")) return "DESIGNING 阶段严禁写入、修改或删除 .jn 实现文件";
+  const kind = classifyStdDesignPath(path, ctx);
+  switch (kind) {
+    case "target-jni":
+      if (newText === null) return "DESIGNING 阶段不得删除目标蓝图文件";
+      return null;
+    case "std-tapestry":
+      if (newText === null) return "DESIGNING 阶段不得删除 library/std/Tapestry.toml";
+      if (oldText === null) return "DESIGNING 阶段只许修改既有 library/std/Tapestry.toml，不得新建";
+      return null;
+    case "std-checklist":
+      if (newText === null) return "DESIGNING 阶段不得删除标准库 CHECKLIST.md";
+      return null;
+    case "task-log":
+      if (newText === null) return "DESIGNING 阶段不得删除本单任务日志";
+      return null;
+    default:
+      if (path.startsWith("compiler/") || path.startsWith("formal/") || path.startsWith("docs/design/specs/")) {
+        return "不在 DESIGNING 阶段可写范围内（严禁触及 compiler/、formal/、docs/design/specs/）";
+      }
+      if (path.endsWith(".jni")) {
+        return "不在 DESIGNING 阶段可写范围内（仅允许编辑本单目标蓝图 " + ctx.targetModule + ".jni）";
+      }
+      return "不在 DESIGNING 阶段可写范围内";
+  }
+}
+
+/** DESIGNING 阶段可写范围的人话清单（提示词与收单报错共用） */
+export function renderStdDesignWriteRules(ctx: Pick<StdDesignCheckCtx, "targetModule" | "taskId">): string {
+  return STD_DESIGN_WRITE_RULES.map(
+    (r) => "- " + r.scope.replace("{targetModule}", ctx.targetModule).replace("{taskId}", ctx.taskId) + "：" + r.how,
+  ).join("\n");
+}
+
 const showAt = (root: string, rev: string, path: string): string | null => {
   const r = git(root, ["cat-file", "-p", rev + ":" + path]);
   return r.code === 0 ? r.out : null;
