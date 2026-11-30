@@ -172,6 +172,8 @@ function fcReportOf(mode: string, fails: string[] = [], envMissing: string[] = [
   return { schemaVersion: 1, tool: "formal_check", command: "check", mode, root: "/x", exitCode: ok ? 0 : 1, ok, envMissing, backends: { lake: null, tlc: null }, checks: (FORMAL_IDS[mode] ?? []).map((id) => ({ id, name: id, status: fails.includes(id) ? "fail" : "pass", lines: [], durationMs: 1 })), durationMs: 3 };
 }
 const green = (n = 40): CmdItem => ({ code: 0, stdout: n + " / " + n + " 项通过；总耗时 1.0 秒。\n" });
+/** 带分项表格的全绿输出（主控据此落盘 lastPreflightRegress，供复用） */
+const tableGreen = (): CmdItem => ({ code: 0, stdout: "| # | 项 | 结果 | 耗时 | 摘要 |\n| :-: | :--- | :-: | --: | :--- |\n| E1 | 文法真值源 | ✅ | 1.0s | 零漂移 |\n| E16 | 规范语料 | ✅ | 2.0s | 2795 条 |\n\n2 / 2 项通过；总耗时 3.0 秒。\n" });
 
 class MockRunner extends LocalRunner {
   readonly calls: Call[] = [];
@@ -1992,10 +1994,22 @@ async function case12(): Promise<void> {
     let r = await cr(fTip1, prS(fTip1));
     expect("regress 复用：headCommit === tip → 不跑 regress --full --with-cli，只跑 1 次 E16x 交叉校验；分项 = PREFLIGHT 分项 + E16x；事实块注明复用",
       !r.cmds.includes("regress-full-cli") && r.cmds.filter((c) => c === "cross-check").length === 1 && r.facts.regressFull.code === 0 && r.facts.regressFull.reusedFrom === fTip1 &&
-      r.facts.regressFull.suites?.map((s) => s.id).join(",") === "E1,E16,E16x" && r.facts.regressFull.summary.includes("复用 PREFLIGHT") && renderFacts(r.facts).includes("复用判据同 formal_check"),
+      r.facts.regressFull.suites?.map((s) => s.id).join(",") === "E1,E16,E16x" && r.facts.regressFull.summary.includes("复用 PREFLIGHT") && renderFacts(r.facts).includes("复用判据：PREFLIGHT 实测那棵树与待验树之间"),
       JSON.stringify([r.cmds, r.facts.regressFull]));
     r = await cr(fTip2, prS(fTip1));
     expect("regress 复用：PREFLIGHT 之后只有编排器 plan.md 同步提交 → 仍复用", !r.cmds.includes("regress-full-cli") && r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === fTip1, JSON.stringify(r.cmds));
+    // T-20261130-regress-reuse-docs：判据改为“两棵树的差异全在回归中性路径内”（返工只改文档、对齐基准只带来文档时也复用）
+    G(f.work, ["checkout", "-q", "-b", "fx-docs", fTip2]);
+    put(f.work, "docs/log/tasks/T-20261121-fff.md", "# 返工只改日志\n");
+    put(f.work, "docs/tests/2026-11-21_fff_acceptance.md", "# 报告\n");
+    G(f.work, ["add", "-A"]);
+    G(f.work, ["commit", "-q", "-m", "docs: 返工只改文档"]);
+    const fTip3 = G(f.work, ["rev-parse", "HEAD"]).trim();
+    G(f.work, ["checkout", "-q", "fx"]);
+    r = await cr(fTip3, prS(fTip1));
+    expect("regress 复用：PREFLIGHT 实测之后只改了回归中性文档（docs/log、docs/tests 顶层 .md）→ 仍复用 42 项，只补跑 E16x；事实块写新判据",
+      !r.cmds.includes("regress-full-cli") && r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === fTip1 && renderFacts(r.facts).includes("其后改动都不在回归输入范围"),
+      JSON.stringify(r.cmds) + renderFacts(r.facts).slice(0, 600));
     r = await cr(fTip2, prS(G(f.work, ["rev-parse", "develop"]).trim()));
     expect("regress 复用：headCommit 更早且其后有非编排器改动 → 全量 regress --full --with-cli，不复用", r.cmds.includes("regress-full-cli") && !r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === undefined, JSON.stringify(r.cmds));
     r = await cr(fTip1, prS(fTip1, false));
@@ -2101,6 +2115,37 @@ async function case13(): Promise<void> {
     const pfStep = (ta.stepLogs ?? []).find((s) => s.stage === "PREFLIGHT");
     expect("步骤记录与状态迁移不再写“全量 regress 全绿”", pfStep !== undefined && pfStep.title === "主控预检（按批次开关跳过回归）" && pfStep.humanNote.includes("跳过全量 regress") &&
       ta.history.some((h) => h.to === "ACCEPTING" && h.note.includes("按批次开关跳过全量 regress")), JSON.stringify(pfStep) + JSON.stringify(ta.history.slice(-3)));
+  }
+
+  // (C) 返工只改文档（T-20261130-regress-reuse-docs）：第 2 轮预检复用第 1 轮的 42 项全绿结果，不再全量 regress
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["补一段设计说明"] } }, {}];
+    e.scn.queues.STEP0_IMPL = [{}];
+    e.scn.queues.IMPLEMENTING = [{}, { before: () => { e.scn.docsOnly = new Set([TA]); } }];
+    e.scn.regress = [tableGreen(), tableGreen()];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    const lg = e.log.join("\n");
+    const pfSteps = (ta.stepLogs ?? []).filter((s) => s.stage === "PREFLIGHT");
+    expect("返工只改 docs/：第 2 轮预检复用上一轮 42 项全绿结果（全程只跑 1 次 regress），复核通过到 READY_TO_MERGE",
+      ta.state === "READY_TO_MERGE" && ta.reworkCount === 1 && e.runner.cmds.filter((c) => c === "regress").length === 1 && e.runner.cmds.filter((c) => c === "preflight").length === 2 && e.runner.cmds.filter((c) => c === "catalog").length >= 2,
+      states(ctx) + " | " + e.runner.cmds.join(","));
+    expect("运行日志、步骤记录与 measurements 写明复用来源与原因",
+      new RegExp(TA + "：\\[预检\\] ♻ regress：复用 [0-9a-f]{8} 的全绿结果（其后改动 \\d+ 个文件都不在回归输入范围）").test(lg) &&
+      pfSteps.length === 2 && pfSteps[1]!.humanNote.includes("复用上一轮") && (ta.measurements["preflight"] ?? "").includes("复用"),
+      lg.slice(-2000) + "\n" + JSON.stringify(pfSteps.map((s) => s.humanNote)) + JSON.stringify(ta.measurements));
+  }
+  // (C2) 返工改了代码（lib/）：照常全量，第 2 轮预检再跑一次 regress
+  {
+    const e = makeEnv();
+    e.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", rework_items: ["修实现"] } }, {}];
+    e.scn.regress = [tableGreen(), tableGreen()];
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    expect("返工改了 lib/：第 2 轮预检照常全量（全程 2 次 regress），不复用", ctx.state.tasks[TA]!.state === "READY_TO_MERGE" && e.runner.cmds.filter((c) => c === "regress").length === 2 && !e.log.some((l) => l.includes("♻ regress")),
+      states(ctx) + " | " + e.runner.cmds.join(","));
   }
 
   // (B) 批次 defaults 打开、但改动触及回归输入（lib/）：开关失效，照常全量，并在日志与事实里写明触及了哪些文件
