@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -79,6 +79,12 @@
 - **做了什么**：完成了 S2.6 形式化先行（B2）：在 Lean 中建好托管对象、独占盒和句柄表三类节点的跨堆图模型，机器证明了步进引用计数守恒、跨堆环审计充要判据（含 5 条漏报推论）与作用域出口“先析构后摘根”的充分性及双反例必要性，导出 20 条跨堆环审计向量（gc_cycle_audit_cases.json），并将工具链 Lean 向量清单抽入零依赖叶子模块供 preflight 与 pre-commit 同源按 Lean 轨校漂移。干净副本冷构建 X1–X5、4 刀非同义反复变异、42/42 回归与最终 preflight 全部通过，待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2h11m · 测试耗时 0s · Token 4.14M（in 3.66M / out 481.0k / think 87.2k / cache 78.55M） · 2 轮
 - **相关产出**：提交 `9a50f726` · [docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-30 17:53:54 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261130-formal-b2-gc-cycle-audit。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m6s
+- **相关产出**：提交 `e1524cdc`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -86,8 +92,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261130-formal-b2-gc-cycle-audit · S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h25m（Agent 2h25m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h32m（Agent 2h25m + 测试 7m6s）
 - **累计 Token 与费用**：agy 4.52M · claude 1.54M ($1.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [详细流水](runs/T-20261130-formal-b2-gc-cycle-audit.md)
 - **需你留意的任务事项（共 4 项）**：

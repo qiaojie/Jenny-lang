@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261130-formal-b2-gc-cycle-audit
-- 工作分支：orch/T-20261130-formal-b2-gc-cycle-audit；最新提交：a61f448b
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h25m（Agent 2h25m + 测试 0s）；消耗：agy 4.52M · claude 1.54M ($1.67)
+- 工作分支：orch/T-20261130-formal-b2-gc-cycle-audit；最新提交：e1524cdc
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h32m（Agent 2h25m + 测试 7m6s）；消耗：agy 4.52M · claude 1.54M ($1.67)
 
 ## 状态迁移
 
@@ -17,10 +17,12 @@
 | 2026-11-30 15:31:32 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8914f647 并推送 |
 | 2026-11-30 15:35:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-30 17:46:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9a50f726 |
+| 2026-11-30 17:53:54 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261130-formal-b2-gc-cycle-audit |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 42/42；catalog 一致
+- formal：preflight 第 9 项（e1524cdc）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
 
 ## 任务告知与需留意事项
 
