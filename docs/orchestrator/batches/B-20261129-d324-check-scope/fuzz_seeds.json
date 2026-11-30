@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261129-d324-check-scope",
-  "seed_range": [576531000, 576532000],
+  "seed_range": [
+    576531000,
+    576532000
+  ],
   "allocations": [
     {
       "seed": 576531000,
       "task_id": "T-20261129-d324-check-scope",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-11-30T04:22:30.000Z"
+    },
+    {
+      "seed": 576531001,
+      "task_id": "T-20261129-d324-check-scope",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-11-30T05:02:46.850Z"
     }
   ]
 }
