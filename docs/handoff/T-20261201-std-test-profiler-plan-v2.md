@@ -35,3 +35,16 @@
 
 1. 补全任务日志 [`docs/log/tasks/T-20261201-std-test-profiler-plan-v2.md`](../log/tasks/T-20261201-std-test-profiler-plan-v2.md)，在文末写“完成情况汇总”，提交并快进合入本地 `develop`。
 2. 向用户汇报 `v2` 定稿结果与后续可启动的切片。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** agy-code，2026-12-01
+- **结果：** 已完成 [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) `v2` 定稿修订，逐条闭环吸收 `claude-code` 评审 `A1`～`A4`、`B1`～`B8`、`C1`～`C9` 与 `§8.6` 三层定位意见并落盘用户 `Q1`～`Q4` 拍板结论（第 8 节评审全文逐字节原样保留，文末附第 9 节处置对照表）；同步在 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) 登记 C99 原生秩相关校准与低相关指标退役项，并更新 `todo.md`、`MEMORY.md` 与编排器扩展计划交叉引用。
+- **提交：** `4be749e3`（交接单）、`760f7dfa`（方案 `v2` 与关联路线图更新）及本汇总提交。
+- **验证：** 第 8 节评审原文逐字节无损校验通过；全文相对链接扫描 `0` 断链、`0` 本机 `file:` 链接；`node tools/preflight.ts --task T-20261201-std-test-profiler-plan-v2 --base develop --skip-impact --skip-census` 退出码 `0`。
+- **没做 / 遗留：** 实现代码按定稿拆分的 `A1` $\rightarrow$ `A2` $\rightarrow$ `B` 三片独立派单执行。
+- **下一步：** 可并行起草编排器 `Orch-Std-1` 与分析器切片 `A1`（注意与主线 `S2.6-2b` 错峰合入）。
+- **任务日志：** [`docs/log/tasks/T-20261201-std-test-profiler-plan-v2.md`](../log/tasks/T-20261201-std-test-profiler-plan-v2.md)
