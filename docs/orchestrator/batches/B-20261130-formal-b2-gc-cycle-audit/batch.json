@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261130-formal-b2-gc-cycle-audit",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261130-formal-b2-gc-cycle-audit",
+      "title": "S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）",
+      "handoff_path": "docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}

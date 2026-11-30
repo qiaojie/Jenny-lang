@@ -1,0 +1,68 @@
+# 批次 `B-20261130-formal-b2-gc-cycle-audit` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+> 本附录专门给项目负责人阅读。**附 1** 用人话讲清本批次的目标与方案；**附 2** 由编排器在每完成一步后自动追加人话过程、本地时间与耗时/Token 账单；**附 3** 汇总最终结果与需你留意的事。
+
+### 附 1. 任务目标、背景与实施方案
+
+本批次一单，是 Wave 2 `S2.6` 的形式化先行 `B2`；实施 **`gemini-4-neon-high`**，验收 **`opus-high`**；走第 0 步。执行机须有 `lake`（Lean 工具链），缺工具时 `formal_check.ts` 失败关闭。按 2026-11-27 拍板与用户 2026-11-30 确认，**本单合入后才开 `S2.6` 设计卡批次** [`B-20261129-s2-6-lower-design`](../B-20261129-s2-6-lower-design/plan.md)。
+
+#### 任务：`T-20261130-formal-b2-gc-cycle-audit` —— 先用 Lean 证明 `S2.6` 审计要用的三条性质
+
+- **要解决什么问题？** `S2.6` 要给参考执行加审计模式，检查漏根、悬根、漏追踪、漏拆边。审计“查得对不对”需要有经过机器验证的判据，特别是跨堆的环（`gc` 经 `heap` 盒或句柄表回到 `gc`）和句柄 `Deferred` 表项这类容易漏的根。
+- **打算怎么做？** 新建 `formal/JennyCore/GcCycleAudit.lean`，证明三条定理：① 引用计数在每一步都等于真实持有数（含经盒、句柄载荷的持有）；② 审计判据：未标记对象“计数平衡”当且仅当它们真的不可达，漏根、漏扫 `Deferred`、漏穿盒都会让某个对象不平衡；③ 作用域退出必须“逐个先析构、再摘根”，反过来有重复释放的反例。再导出一组正反例图 `gc_cycle_audit_cases.json`，留给 `S2.6` 的运行期测试用。
+- **会有什么影响？** 不改编译器和规范。顺带修一个工具小问题：`preflight` 按文件名前缀 `gc_` 把向量归到 TLA 组，导致只改这个 Lean 向量时漂移查不出来。
+- **不做什么？** 不写 `jrt` 测试（归 `S2.6` 实施单），不建模域结束协议（归 `B3`），不改既有 Lean / TLA 模块。
+
+#### 开跑
+
+推送派单提交后运行 `node tools/orchestrator.ts run B-20261130-formal-b2-gc-cycle-audit`。
+
+#### 详细文档链接
+- 交接单：[T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+- 依据：[形式化协同设计](../../../design/tools/formal_pipeline_integration_design.md) §5、§6 阶段 B；next/03 §2.2、§3、§6、§7、§11；next/05 §2.2
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+<!-- ORCH:END:human_summary -->
