@@ -12,6 +12,7 @@
 //   7 台账状态列只追加  8 patch_census 双目录实跑  9 tickets 全仓实扫与 plan.md 偏差提示
 // 后续追加：10 返工回归  11 tools 类型检查守卫
 //   12 formal 第 9 项门禁、pre-commit formal 两条规则、tickets 识别 formal/（T-20261127-formal-a2-pipeline-gates）
+//   13 继承的 GIT_CONFIG_* 不漏进临时仓库（T-20261130-pht-env-isolation）
 // 另有 0 组（基线：全对的分支必须 0）与工具函数的小单测。
 // 只跑部分组：JENNY_PHT_ONLY=u,0,12（u 是工具函数小单测；逗号分隔组号）。
 // ============================================================================
@@ -22,6 +23,14 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { FORMAL_LEAN_PATHS, checkLedgerSetAppendOnly, classifyFormalPaths, formalModeFor, formalPreCommitPlan, git, loadAgentIds, parseAddedLines, parseTrailers, repoRootOf, splitRow, validateCommitMessage, type PreflightFormalReport } from "../preflight.ts";
 import { isImplCommit } from "../tickets.ts";
+
+// 进程级 git 环境隔离（T-20261130-pht-env-isolation，根本解决）：编排器给验收子进程注入 GIT_CONFIG_COUNT/KEY_n/VALUE_n
+// （core.hooksPath 指向验收 worktree 钩子），git -c 也会经 GIT_CONFIG_PARAMETERS 传给子进程。这些变量对任何仓库都生效，
+// 会把钩子强加到下面的临时迷你仓库上（准备阶段的提交本就故意不启用钩子）。启动时一律清掉，本文件和它拉起的子进程都看不到；
+// 需要钩子的用例仍按命令显式传 -c core.hooksPath=…。第 13 组锁住这一点。
+for (const k of Object.keys(process.env)) {
+  if (/^GIT_CONFIG_(COUNT|PARAMETERS|KEY_\d+|VALUE_\d+)$/.test(k)) delete process.env[k];
+}
 
 // ---------------------------------------------------------------------------
 // 断言与进程小工具
@@ -504,13 +513,18 @@ function case5(): void {
   G(["reset", "-q", "--hard", "develop"]);
 }
 
-const INJECT_ANCHOR = "export function checkFile(file: string, allowVnext: boolean): FrontendResult {";
+/** checkFile 入口的签名会随功能加参数（如 gcOpts），锚点只认函数头、不写死参数表；找不到时第 6 组直接判失败 */
+const INJECT_ANCHOR_RE = /export function checkFile\([^)]*\): FrontendResult \{/;
 
 function case6(): void {
   console.log("\n[6] impact_scan 预测比对与退出码 2");
   const t = goodBranch();
   const cf = "compiler/src/check_file.ts";
-  put(cf, get(cf).replace(INJECT_ANCHOR, INJECT_ANCHOR + '\n  if (file.includes("zz_pht")) throw new Error("pht 注入的预测外变化");'));
+  const src = get(cf);
+  const injected = src.replace(INJECT_ANCHOR_RE, (head) => head + '\n  if (file.includes("zz_pht")) throw new Error("pht 注入的预测外变化");');
+  expect("注入锚点命中 check_file.ts 的 checkFile 入口（锚点失配时不再悄悄不注入）", injected !== src, "锚点：" + String(INJECT_ANCHOR_RE));
+  if (injected === src) return;
+  put(cf, injected);
   commitAll("[claude-code] test: 在检查入口注入一处诊断变化", "claude-code", t);
   const filter = ["--impact-filter", "zz_pht/"];
   let r = pf(t, { impact: true, extra: filter });
@@ -1026,6 +1040,22 @@ function case12(): void {
   G(["reset", "-q", "--hard", "develop"]);
 }
 
+function case13(): void {
+  console.log("\n[13] 继承的 GIT_CONFIG_* 不漏进临时迷你仓库（编排器验收子进程注入 core.hooksPath 时本测试照常可跑）");
+  // 造一个“一律拒绝”的钩子目录，用 GIT_CONFIG_COUNT/KEY_0/VALUE_0 注入（与编排器 acceptHookEnv 同形），子进程只跑 0 组（不再递归）
+  const hooks = join(tmp, "reject_all_hooks");
+  mkdirSync(hooks, { recursive: true });
+  for (const h of ["pre-commit", "commit-msg"]) {
+    writeFileSync(join(hooks, h), "#!/bin/sh\necho '[pht13] 注入的钩子被调用了' >&2\nexit 1\n");
+    spawnSync("chmod", ["+x", join(hooks, h)]);
+  }
+  const r = run(process.execPath, [join(srcRoot!, "tools/tests/preflight_hooks_tickets_test.ts")], srcRoot!, {
+    GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: hooks, JENNY_PHT_ONLY: "0",
+  }, ["JENNY_PHT_KEEP"]);
+  expect("注入 GIT_CONFIG_* 指向一律拒绝的钩子时，子进程 0 组照常全绿（准备阶段的无钩子提交不受影响）",
+    r.code === 0 && r.out.includes("全部通过") && !r.out.includes("[pht13]"), r.out);
+}
+
 // ---------------------------------------------------------------------------
 
 const ONLY = (process.env["JENNY_PHT_ONLY"] ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "");
@@ -1049,6 +1079,7 @@ try {
   if (want("10")) case10();
   if (want("11")) case11();
   if (want("12")) case12();
+  if (want("13")) case13();
   console.log(`\n${failures.length === 0 ? "全部通过" : "有失败"}：通过 ${passed} 条断言，失败 ${failures.length} 条，耗时 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`);
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;
