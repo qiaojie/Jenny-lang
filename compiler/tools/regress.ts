@@ -4,7 +4,7 @@
 // 依据：docs/plan/regression_catalog_plan.md；清单见
 // docs/design/specs/tests/regression_catalog.md。不改编译器、不改规范。
 //
-// 运行：node tools/regress.ts              跑清单 §1 的 E1–E42，逐项打印摘要
+// 运行：node tools/regress.ts              跑清单 §1 的 E1–E43，逐项打印摘要
 //       node tools/regress.ts --only E16,E28 只跑列出的项（部分运行，非门禁结论）
 //       node tools/regress.ts --full        全量 + spec_corpus --cross-check
 //                                           （进程内顺序 / 倒序 / 3 个固定种子随机排列，逐条比对；不逐条起进程）
@@ -165,6 +165,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E40", "约束展开唯一入口守卫", () => simple(["tools/bound_entry_guard.ts"])],
   ["E41", "Arena 检查消除差分对抗", () => simple(["tools/arena_elide_diff.ts"])],
   ["E42", "形式化预言机差分", () => simple(["tools/formal_diff.ts"])],
+  ["E43", "降级层与运行时导入方向守卫", () => simple(["tools/lower_import_guard.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
@@ -248,7 +249,7 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E42）
+  node tools/regress.ts                  全量门禁（E1–E43）
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
   node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内各遍，不逐条起进程）
   node tools/regress.ts --full --with-cli

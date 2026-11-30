@@ -3,7 +3,7 @@ import { BUILTIN_FUNCS, BUILTIN_METHODS, BUILTIN_TYPE_SET_ALIASES } from "../../
 import { hasBuiltinIeeeCmp, lookupBuiltinOp } from "../../sema/builtin_index.ts";
 import { pickProvider } from "./decl_index.ts";
 import { hasDiagAt } from "./post_inst.ts";
-import { expandTypeParamConstraints, type ResolvedTraitBound } from "../bound_alias.ts";
+import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
 import {
   type Block,
   type Expr,
@@ -21,10 +21,12 @@ import {
   type Inst,
   typeChildren,
 } from "../../core/ast.ts";
-import { identName, nomName, variantPathOf } from "../type_names.ts";
+import { identName, nomName, variantPathOf } from "../../sema/type_names.ts";
+import { intLitValue } from "../../sema/type_subst.ts";
+import { isStrongGc } from "../../core/gc_type.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
-import { isViewType, treeOnlyType, trivialCopyType } from "../predicates.ts";
+import { isViewType, treeOnlyType, trivialCopyType } from "../../sema/predicates.ts";
 import { probing, skip } from "../skip_audit.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import {
@@ -75,7 +77,6 @@ import {
   INT_RANGES,
   candHeadsOpt,
   INT_BYTES,
-  intLitValue,
   substTypeParams,
   BUILTIN_HOSTS,
   errorNamesOf,
@@ -196,7 +197,6 @@ import {
   checkGcNewExpr,
   checkNewRefOwnPayloadBoxable,
   gcShadowHintOfCall,
-  isStrongGc,
 } from "../gc/index.ts";
 import { probeInvariantCheck, probeGuard } from "./probe_guard.ts";
 import { checkMethodOrAssocCall, checkFieldAccess } from "./member_access.ts";

@@ -17,8 +17,8 @@ import { type DropHost, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
-import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../bound_alias.ts";
-import { boundsExcludeView } from "../predicates.ts";
+import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
+import { boundsExcludeView } from "../../sema/predicates.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
 import { assocProjName, SCALARS } from "./types.ts";
 import { GC_DYN, GC_FN, GC_REF, GC_WEAK } from "../gc/gc_ownership.ts";
@@ -43,7 +43,7 @@ import type {
   TypeName,
   TypeParam,
 } from "../../core/ast.ts";
-import { declKeyOfDecl, identName, installNameTable, modKeyIn, nomName, unameOfKey, variantPathOf } from "../type_names.ts";
+import { declKeyOfDecl, identName, installNameTable, modKeyIn, nomName, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import { declKeyOf, moduleKeyOf } from "../../core/ast.ts";
 import type { DeclRef } from "../../resolve/module_paths.ts";
 import type { SourceSpan } from "../../frontend/span.ts";

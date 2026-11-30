@@ -2,8 +2,8 @@
 import { type Expr, type FnDecl, type TypeExpr, NON_CHILD_KEYS, shellOf, lastTypeArgs } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing, skip } from "../skip_audit.ts";
-import { identName, nomName } from "../type_names.ts";
-import { DEFERRED_HOSTS } from "../predicates.ts";
+import { identName, nomName } from "../../sema/type_names.ts";
+import { DEFERRED_HOSTS } from "../../sema/predicates.ts";
 import { E0348, E0345 } from "./codes.ts";
 import { siteOf, candHeadsOpt, OPAQUE, NUMERIC_WANTS, substTypeParams, nameTy } from "./type_utils.ts";
 import { assocTraitLookup } from "./decl_index.ts";

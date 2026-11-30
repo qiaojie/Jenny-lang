@@ -28,7 +28,7 @@ import { resolve as resolvePath } from "node:path";
 import { loadPackage, reachableModules, type LoadedPackage } from "../../module/package.ts";
 import { coreOf, lowerType } from "../../core/lower.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
-import { declKeyOfDecl, modKeyIn, unameOfKey } from "../../verify/type_names.ts";
+import { declKeyOfDecl, modKeyIn, unameOfKey } from "../../sema/type_names.ts";
 import type { EnumDecl, ErrorDecl, FnDecl, ModuleFile, StructDecl, TypeAliasDecl, TypeExpr, TypeName } from "../../frontend/surface_ast.ts";
 
 /** 不支持的构造（生成器桩），归“不可执行”（统一定义在 runtime/jrt.ts，台账 D215） */

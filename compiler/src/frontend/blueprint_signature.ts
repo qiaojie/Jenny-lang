@@ -47,14 +47,15 @@ import {
   expandTypeParamConstraints,
   type BoundAliasContext,
   type ExpandedConstraints,
-} from "../verify/bound_alias.ts";
+} from "../sema/bound_alias.ts";
 import { printType } from "./ast_printer.ts";
 import { E0114, E0115 } from "./forbid.ts";
 import { E0317 } from "../resolve/resolver.ts";
 import type { SourceSpan } from "./span.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../verify/decl_check/decl_index.ts";
-import { isConcreteAssocProj, isUnresolvedConcreteProj, substSelf, substTypeParamsStatic } from "../verify/decl_check/type_utils.ts";
-import { getActiveNames, setActiveNames } from "../verify/type_names.ts";
+import { isUnresolvedConcreteProj, substSelf } from "../verify/decl_check/type_utils.ts";
+import { isConcreteAssocProj, substTypeParamsStatic } from "../sema/type_subst.ts";
+import { getActiveNames, setActiveNames } from "../sema/type_names.ts";
 
 export interface SigMismatch {
   readonly code: typeof E0114 | typeof E0115 | typeof E0317;

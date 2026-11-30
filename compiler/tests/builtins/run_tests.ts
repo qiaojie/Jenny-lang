@@ -29,9 +29,9 @@ import { evalLayout, evalStructOffsets, type TypeQueryContext } from "../../src/
 import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../../src/verify/handle_builtins.ts";
 import { BUILTIN_ERRORS_ACTIVE, STAGE2_OPENED_ERRORS } from "../../src/sema/builtins.ts";
 import { BUILTIN_ERRORS_ALL, FAULT_CODE_VARIANTS } from "../../src/sema/builtins.gen.ts";
-import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType, withTypeParams } from "../../src/verify/predicates.ts";
+import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType, withTypeParams } from "../../src/sema/predicates.ts";
 import { inferEffects } from "../../src/verify/effect_inferencer.ts";
-import { buildBoundAliasContextFromFiles, expandTypeParamConstraints } from "../../src/verify/bound_alias.ts";
+import { buildBoundAliasContextFromFiles, expandTypeParamConstraints } from "../../src/sema/bound_alias.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import type { EnumDecl, ErrorDecl, StructDecl, TypeExpr } from "../../src/core/ast.ts";

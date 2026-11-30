@@ -12,7 +12,9 @@ import {
   shellOf,
   parseTupleFieldIndex,
 } from "../../core/ast.ts";
-import { identName, nomName } from "../type_names.ts";
+import { identName, nomName } from "../../sema/type_names.ts";
+import { isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
@@ -39,8 +41,6 @@ import {
   STR_NAMES,
   coreToTypeExpr,
   BUILTIN_HOSTS,
-  isAbstractAssocProj,
-  isConcreteAssocProj,
 } from "./type_utils.ts";
 import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdOf, patVarsOf } from "./impl_pat.ts";
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
@@ -59,7 +59,7 @@ import {
   isArenaRef,
   lookupBumpArenaMethod,
 } from "../arena/index.ts";
-import { gcBuiltinMethodSig, isGcRef, isGcWeak, isStrongGc } from "../gc/index.ts";
+import { gcBuiltinMethodSig } from "../gc/index.ts";
 
 /** G-41（设计卡 §3.1 + Q3 来源感知格）：泛型调用实参两阶段类型——constrained 仅含约束实参，fallback 携带来源掩码供无约束形参最后合并 */
 const callArgTys = (

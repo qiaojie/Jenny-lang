@@ -1,5 +1,5 @@
 // decl_check/context.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { declKeyOfDecl, identName, nomName, unameOfKey, variantPathOf } from "../type_names.ts";
+import { declKeyOfDecl, identName, nomName, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import {
   type Expr,
   type FieldDecl,
@@ -19,13 +19,14 @@ import {
 import { type SourceSpan } from "../../frontend/span.ts";
 import { GATED_CTOR_OWNER, gatedOwnerOfHost, probing } from "../skip_audit.ts";
 import { BUILTIN_FUNCS, BUILTIN_METHODS } from "../../sema/builtins.ts";
-import { baseIndex, DEFERRED_HOSTS, type PredIndex } from "../predicates.ts";
+import { baseIndex, DEFERRED_HOSTS, type PredIndex } from "../../sema/predicates.ts";
+import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { type SemaDiagnostic } from "../ownership_checker.ts";
 import { type TypeIdEntry } from "../../sema/type_id.ts";
 import { featureGate } from "../../frontend/feature_gate.ts";
 import { checkTypeWellformed } from "../type_wellformed.ts";
 import { type FixCode, FIX, E0345, E0519 } from "./codes.ts";
-import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj, isUnresolvedConcreteProj, scalarOf, type CandSet, SCALARS, STR_NAMES, BUILTIN_HOSTS } from "./type_utils.ts";
+import { isUnresolvedConcreteProj, scalarOf, type CandSet, SCALARS, STR_NAMES, BUILTIN_HOSTS } from "./type_utils.ts";
 import { type VariantInfo, buildIndex, resolveAssocChain, type DeclIndex } from "./decl_index.ts";
 import { canSeeInModule, type DeclRef } from "../../resolve/module_paths.ts";
 

@@ -17,7 +17,7 @@ import {
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { probeBegin, probeEnd, probing } from "../skip_audit.ts";
-import { identName, nomName, variantPathOf } from "../type_names.ts";
+import { identName, nomName, variantPathOf } from "../../sema/type_names.ts";
 import { BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { E0345, E0518, E0336 } from "./codes.ts";
@@ -50,7 +50,7 @@ import { compat, derefOf, type FlexMask, type FlexType, fixedFlex, joinCompatTy,
 import { unaryOp, opCallOf, unifyForParam, unifyFlexForParam } from "./operators.ts";
 import { candConstDecl, memberTyOf, sigOf, elemOf } from "./call_sig.ts";
 import { hasArenaPrefixInExpr, isArenaRef } from "../arena/index.ts";
-import { isStrongGc } from "../gc/index.ts";
+import { isStrongGc } from "../../core/gc_type.ts";
 
 /**
  * S5a 审计钩子（tools/ty_audit 用；不设时不影响任何行为）：每次 `synth` 求值后回调（含推不出的 `null`），

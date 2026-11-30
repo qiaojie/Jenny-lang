@@ -1,10 +1,11 @@
 // decl_check/patterns.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type ConstructExpr, type Expr, type MatchExpr, type Pattern, type TypeExpr } from "../../core/ast.ts";
 import { dynDowncast, dynFormOf } from "../dyn_downcast.ts";
-import { nomName, variantPathOf } from "../type_names.ts";
+import { nomName, variantPathOf } from "../../sema/type_names.ts";
 import { skip } from "../skip_audit.ts";
 import { evalConstTypeQuery } from "../../sema/type_id.ts";
-import { trivialCopyBlame, trivialCopyType } from "../predicates.ts";
+import { trivialCopyBlame, trivialCopyType } from "../../sema/predicates.ts";
+import { intLitValue } from "../../sema/type_subst.ts";
 import { BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
 import { E0313, E0319, E0345, E0216, E0339, E0337, E0315, E0314, E0340, E0344, E0352, E0348, E0519 } from "./codes.ts";
 import {
@@ -17,7 +18,6 @@ import {
   NONCONSTRUCTIBLE_HEADS,
   siteOf,
   SCALARS,
-  intLitValue,
   ISIZE,
 } from "./type_utils.ts";
 import {

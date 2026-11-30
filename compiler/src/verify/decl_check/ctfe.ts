@@ -2,13 +2,14 @@
 import { type ConstDecl, type Expr, type TypeExpr, type TypeName, typeChildren } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { BUILTIN_CONST_EXPR_MAP, BUILTIN_CONST_MAP } from "../../sema/builtins.ts";
-import { displayName, identName, nomName, unameOfKey } from "../type_names.ts";
-import { isViewType } from "../predicates.ts";
+import { displayName, identName, nomName, unameOfKey } from "../../sema/type_names.ts";
+import { isViewType } from "../../sema/predicates.ts";
 import { evalConstTypeQuery, evalLayout, evalTypeId, UnresolvedConstArgError } from "../../sema/type_id.ts";
 import { E0344, E0342, E0343, E0346 } from "./codes.ts";
 import { AUTO_MARKER_TRAITS } from "../../sema/builtins.ts";
-import { aliasBoundTargetsOf } from "../bound_alias.ts";
-import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, intLitValue, FLOATS, ISIZE, typeHeadName, errorNamesOf, isAbstractAssocProj, isConcreteAssocProj } from "./type_utils.ts";
+import { aliasBoundTargetsOf } from "../../sema/bound_alias.ts";
+import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
+import { SCALARS, INT_BYTES, INT_RANGES, scalarOf, FLOATS, ISIZE, typeHeadName, errorNamesOf } from "./type_utils.ts";
 import { resolveAssocChain } from "./decl_index.ts";
 import { expandTypeAlias, type ConstVal, diag, effect, errReportedAt, scalarOfResolved, hostNameOf, uOf, type DeclCheckCtx } from "./context.ts";
 

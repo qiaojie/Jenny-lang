@@ -1,5 +1,5 @@
 // ============================================================================
-// verify/type_names —— 类型 / 值声明的“唯一名”（S2.1b-4 D56）
+// sema/type_names —— 类型 / 值声明的“唯一名”（S2.1b-4 D56）
 //
 // 类型身份是 `TypeName.declKey`（声明所在模块 + 声明名，resolver 写，core/ast 的 `keyOf`）。检查器的各张索引表和 `${宿主}.${成员}` 之类的
 // 拼接键都是字符串，不能直接装带冒号、点的身份键（也会把每条诊断的文案换成键）。所以每次检查开始时对索引范围内的全部声明算一张
@@ -11,7 +11,7 @@
 
 import { declKeyOf, moduleKeyIn, moduleKeyOf, splitPkgModKey } from "../core/ast.ts";
 import type { Expr, ModuleFile, TypeName } from "../core/ast.ts";
-import { PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
+import { PRELUDE_BUILTIN_NAMES } from "./builtins.ts";
 
 let activeNames: ReadonlyMap<string, string> = new Map();
 

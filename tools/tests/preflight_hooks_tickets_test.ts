@@ -904,7 +904,7 @@ function case12(): void {
   const tlaBad = tlaHits.filter((f) => m([f]) !== "tla");
   expect("formalModeFor：formal/tla/ 非 .md 与未登记于 LEAN_VECTOR_EXPORTS 的向量（含 gc_rc_guard_traces.json 与子目录同名文件）归 tla", tlaBad.length === 0, tlaBad.join(", "));
   expect("formalModeFor：两边都命中 → all", m(["formal/tla/M.tla", "formal/Main.lean"]) === "all" && m(["formal/vectors/gc_x.json", "formal/vectors/f1_predicates.json"]) === "all" && m(["formal/vectors/gc_rc_guard_traces.json", "formal/vectors/gc_cycle_audit_cases.json"]) === "all" && m(["formal/tla/M.tla", "formal/vectors/f1_predicates.json"]) === "all");
-  const noTrig = ["formal/README.md", "formal/docs/plan/formal_spec_verification_plan.md", "formal/docs/handoff/old.lean", "formal/.gitignore", "formal/tla/README.md", "docs/ledger/formal.md", "compiler/tools/formal_diff.gaps.json", "compiler/src/verify/predicates.ts"];
+  const noTrig = ["formal/README.md", "formal/docs/plan/formal_spec_verification_plan.md", "formal/docs/handoff/old.lean", "formal/.gitignore", "formal/tla/README.md", "docs/ledger/formal.md", "compiler/tools/formal_diff.gaps.json", "compiler/src/sema/predicates.ts"];
   const trigBad = noTrig.filter((f) => m([f]) !== "skip");
   expect("formalModeFor：formal/README.md、formal/docs/**、formal/.gitignore、formal/tla/*.md、docs/ledger/formal.md、formal_diff.gaps.json 不触发", trigBad.length === 0 && m([]) === "skip" && m(noTrig) === "skip", trigBad.join(", "));
   expect("FORMAL_LEAN_PATHS 含 formal/tools/ 与 formal/lake-manifest.json", FORMAL_LEAN_PATHS.includes("formal/tools/") && FORMAL_LEAN_PATHS.includes("formal/lake-manifest.json"));

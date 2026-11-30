@@ -124,3 +124,69 @@
 
 1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261201-s2-6-1-neutral-layer` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-01
+- **实现提交：** `45b2e790`（`feat(compiler)`，保留 `git mv` 历史；本汇总与任务日志、`MEMORY.md` 在紧随其后的 `docs(tasks)` 提交落盘）
+- **核心产出：**
+  1. 中立层下沉（纯重构、零行为变化）：新增 `compiler/src/core/gc_type.ts`（迁出 4 符号，同步清除 `verify/gc/index.ts` re-export）、`git mv` 迁移 `type_names.ts`/`bound_alias.ts`/`predicates.ts` 至 `compiler/src/sema/`、抽出 `compiler/src/sema/type_subst.ts`（完整迁出 7 符号，`replaceProjHead` 导出，零重复实现），同步更新全仓引用与 `E37`（`state_reset.ts`）、`E40`（`bound_entry_guard.ts`，新增扫描 `src/sema/` 并登记 5 项内建蓝图精确函数豁免）、`E42`（`formal_diff.ts`）以及 `compiler_architecture_guide.md`、`acceptance_sop.md`、`MEMORY.md`。
+  2. 新增常驻导入方向守卫 `compiler/tools/lower_import_guard.ts` 并接入 `regress.ts` **`E43`** 与 `regression_catalog.md` §1：基于 TS AST 解析静态 `import`/`import type`/`export … from`、动态 `import()` 与 `import().T`，规范化路径防目录穿越，落实设计卡 §3.4 六类规则矩阵与 `gen.ts` 两条精确条目白名单，内置 25 项内存规则自检（25/25 通过）。
+- **提交态实测（`git archive 45b2e790` 导出副本）：**
+  - `node tools/regress.ts --full --with-cli`：**43 / 43 项通过**（`E37` 15/15、`E40` 58 文件 0 违规、`E42` 120/120 + 198/198、`E43` 18 文件 0 违规 + 自检 25/25、`E16x --with-cli` 2795 条 × 6 遍差异 0）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `npm --prefix tools run typecheck`：**0 错误**；
+  - 四刀撤回变异（`M7a` / `M7b` / `M7c` / `M7d`）在导出副本上**全部精准退出码 `1` 变红**；
+  - `git grep` 旧路径为 **0 条**；`patch_census` 合计无净增（`R -3, W -2` 仅因 `type_subst.ts` 迁出 `type_utils.ts`）。
+- **详尽记录：** 见任务日志 [`docs/log/tasks/T-20261201-s2-6-1-neutral-layer.md`](../log/tasks/T-20261201-s2-6-1-neutral-layer.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方与日期：** `claude-acceptance`，2026-12-01；验收对象 `91f1925c`；报告 [`2026-11-30_s2_6_1_neutral_layer_acceptance.md`](../tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md)
+- **合格部分：** 中立层下沉是纯重构。三个 `git mv` 文件只改路径和 import；`core/gc_type.ts` 的 4 个符号、`sema/type_subst.ts` 的 7 个符号与原实现逐字一致，`replaceProjHead` 只多一个 `export`。旧路径与转发层已清零。`E37`/`E40`/`E42` 都指向新路径，各做一刀撤回变异均变红。M7a–M7d 四刀可复现。主控实测 `regress --full --with-cli` 43/43、`impact_scan` 0、新种子 `fuzz` 0 缺陷。修法性质判为根本。
+- **退回原因：** `E43` 对 `backend/js/**` 的判定只看规范化后的路径是否以 `src/verify/` 开头。`normalizeTarget` 没有把路径锚定回 compiler 根，所以三种写法漏报：越出根再折回的 `../../../../compiler/src/verify/…`、绝对路径、`file://` URL。见报告留出探针 H04–H06；H04 可通过 tsc 并正常加载。这违反本交接单 §2.2 第 1 条“按规范化后的仓库相对路径判定、目录穿越也要抓到”。
+- **返工清单：**
+  1. `lower_import_guard.ts` 的 `normalizeTarget` 先解析成绝对路径，再对 compiler 根取相对 POSIX 路径。相对路径、绝对路径、`file:` URL 三种写法统一处理。
+  2. 规范化后仍落在 compiler 根外的相对路径或绝对路径（`node:*` 与裸包名除外），在受管文件中一律报违规（失败关闭）。
+  3. 自检补 H04、H05、H06 三格违规正例。
+  4. 重跑 `--self-test`、`regress --only E43`、tools 与 compiler 类型检查、`preflight`，以及报告探针脚本 `e43_bypass_probes.sh`（H04–H06 须变红）；在任务日志补记。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-01
+- **返工实现提交：** `59654fc0`（`feat(compiler)`，仅改 `compiler/tools/lower_import_guard.ts` 与 `docs/design/specs/tests/regression_catalog.md`；零触及 `compiler/src/` 与 `compiler/runtime/`）
+- **返工内容（修法性质：根本）：**
+  1. 在 `compiler/tools/lower_import_guard.ts` 唯一路径规范化入口 `resolveTarget` / `normalizeTarget` 中，把相对路径（按导入方绝对位置）、绝对路径、`file:` URL（经 `fileURLToPath`）统一先解析为绝对路径，再对 `compilerRoot` 取相对 POSIX 路径，使 `../../../../compiler/src/verify/…`、`<compiler>/src/verify/…`、`file://<compiler>/src/verify/…` 全部精确规范化为 `src/verify/…`。
+  2. 在 `checkSingleImport` 入口对六类受管文件中规范化后仍落在 `compilerRoot` 之外的相对/绝对/`file:` 路径以及非法 `file:` URL 统一失败关闭拦截（保留 `node:*` 与裸包名）。
+  3. `--self-test` 使用虚拟根 `/repo/compiler` 增补 H04（越根折回）、H05（绝对路径）、H06（`file://` URL）及受管文件越根失败关闭共 4 格（25 → 29 项）。
+- **提交态实测（`git archive 59654fc0` 导出副本）：**
+  - `node tools/lower_import_guard.ts --self-test`：**29 / 29 通过**；
+  - `node tools/regress.ts --only E43`：**通过**（18 文件 0 违规，白名单 2 项命中 2 处，自检 29/29）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `compiler` `tsc -p .` 与 `npm --prefix tools run typecheck`：**均 0 错误**；
+  - 验收留出探针 `e43_bypass_probes.sh`：**H00 绿，H01–H08 全红（H04–H06 均精准命规则 6 `backend/js/` 规则），`漏报格数：0`，退出码 `0`**；
+  - `node tools/preflight.ts --task T-20261201-s2-6-1-neutral-layer --base origin/develop`：提交本汇总后执行，退出码 `0`（详见任务日志 §5.2）。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方与日期：** `claude-acceptance`，2026-12-01；验收对象 `3eade591`（返工实现 `59654fc0`）；报告 [`2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md`](../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md)
+- **核对要点：**
+  - 返工后，`E43` 的路径解析收拢到唯一入口 `resolveTarget`。相对路径、绝对路径和 `file:` URL 统一锚定到 compiler 根；超出根目录的导入失败关闭。修法性质判为根本。
+  - 首轮漏报的 H04–H06 已全部变红；新增的 H11（带查询串）、H12（大写 `FILE:` 加 localhost）、H13（`run.ts` 借用白名单）也都变红。
+  - H14：白名单目标改用越根折回的写法后，仍精确命中白名单，没有误报。
+  - M7 四刀全部变红。
+  - 主控实测：`regress --full --with-cli` 43/43；`impact_scan` 无差异；新种子 `fuzz` 741851001 发现健全性缺陷 0 个。
+  - 本单引入的健全性缺陷为 0 个。
+- **告知：** 写成百分号编码（`verif%79`）的导入，`E43` 不解码、不会报，但 `tsc` 会报 TS2307，由 `E19` 拦下。首轮报告里的告知项仍然有效。

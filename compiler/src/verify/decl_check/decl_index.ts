@@ -18,7 +18,7 @@ import {
 } from "../../core/ast.ts";
 import { type TypeQueryContext } from "../../sema/type_id.ts";
 import { moduleKeyOf } from "../../core/ast.ts";
-import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../type_names.ts";
+import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
@@ -27,13 +27,14 @@ import {
   expandTypeParamConstraints,
   type BoundAliasContext,
   type ResolvedBoundAlias,
-} from "../bound_alias.ts";
+} from "../../sema/bound_alias.ts";
+import { expandAliasWithMap, isConcreteAssocProj, type ProjTraitLookup } from "../../sema/type_subst.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { implEntityKey, type ImplDecl as SurfaceImplDecl } from "../../frontend/surface_ast.ts";
 import { type ImplEntity, type ImplProvider, implIdOf, patOfType, type ImplPat, patBucket, matchPat, type ProvKey, recvBucketOf } from "./impl_pat.ts";
-import { OPAQUE_SPAN, expandAliasWithMap, isConcreteAssocProj, keyOf, type ProjTraitLookup, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
+import { OPAQUE_SPAN, keyOf, SCALARS, substSelf, substTypeParams } from "./type_utils.ts";
 
 // ---------------- 声明索引 ----------------
 

@@ -7,6 +7,7 @@
 // 消费 library/builtin/domains.jni，零平行表，无模块级可变状态（E37 安全）。
 // ============================================================================
 
+import { isGcRef, isGcWeak, isStrongGc, type GcRefType } from "../../core/gc_type.ts";
 import type { Expr, FnDecl, TypeExpr, TypeParam } from "../../core/ast.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import {
@@ -14,7 +15,7 @@ import {
   lookupBuiltinMethod,
   lookupBuiltinTraitImpl,
 } from "../../sema/builtin_index.ts";
-import { mayContainStrongGcType, treeOnlyType } from "../predicates.ts";
+import { mayContainStrongGcType, treeOnlyType } from "../../sema/predicates.ts";
 import {
   E0205,
   E0213,
@@ -36,21 +37,7 @@ import {
   nullableInner,
   substTypeParams,
 } from "../decl_check/type_utils.ts";
-import { nomName } from "../type_names.ts";
-
-export type GcRefType = Extract<TypeExpr, { kind: "TypeRef" }> & { readonly ctor: "gc" };
-
-export function isGcRef(t: TypeExpr | null | undefined): t is GcRefType {
-  return t !== null && t !== undefined && t.kind === "TypeRef" && t.ctor === "gc";
-}
-
-export function isGcWeak(t: TypeExpr | null | undefined): boolean {
-  return isGcRef(t) && t.params.includes("weak");
-}
-
-export function isStrongGc(t: TypeExpr | null | undefined): t is GcRefType {
-  return isGcRef(t) && !t.params.includes("weak");
-}
+import { nomName } from "../../sema/type_names.ts";
 
 export function isGcDyn(dc: DeclCheckCtx, t: TypeExpr | null | undefined): boolean {
   if (!isStrongGc(t)) return false;

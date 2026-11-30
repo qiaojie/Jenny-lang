@@ -1,11 +1,13 @@
 // decl_check/member_access.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { parseTupleFieldIndex, type Expr, type TypeExpr } from "../../core/ast.ts";
-import { identName, nomName } from "../type_names.ts";
+import { identName, nomName } from "../../sema/type_names.ts";
+import { isAbstractAssocProj } from "../../sema/type_subst.ts";
+import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import { BUILTIN_CONST_MAP, BUILTIN_FUNCS, BUILTIN_METHODS, OPAQUE_BUILTIN_STRUCTS } from "../../sema/builtins.ts";
 import { lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { skip } from "../skip_audit.ts";
 import { E0343, E0339, E0345, E0515 } from "./codes.ts";
-import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt, isAbstractAssocProj, isUnresolvedConcreteProj } from "./type_utils.ts";
+import { candTypes, typeHeadName, BUILTIN_HOSTS, handleMethodSig, siteOf, SCALARS, candHeadsOpt, isUnresolvedConcreteProj } from "./type_utils.ts";
 import { pickProvider } from "./decl_index.ts";
 import { modFnOf, typeHostNameOf, diag, resolveNominalHost, memberVisible, expandTypeAlias, isExternalType, checkFieldVisible, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
@@ -27,7 +29,7 @@ import {
   lookupBumpArenaMethod,
   reportArenaDirectFieldRead,
 } from "../arena/index.ts";
-import { checkGcMethodCall, isGcDyn, isGcFn, isGcRef, isGcWeak, isStrongGc } from "../gc/index.ts";
+import { checkGcMethodCall, isGcDyn, isGcFn } from "../gc/index.ts";
 import { satisfiesTrait } from "./bounds.ts";
 
 /** E0339：方法或关联函数调用存在性核查（仅当接收者或关联宿主为已知类型时检查；Q4 未知类型跳过） */

@@ -13,7 +13,7 @@ import {
   NON_CHILD_KEYS,
 } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../type_names.ts";
+import { nomName } from "../../sema/type_names.ts";
 import {
   arenaStorableType,
   boxableType,
@@ -27,9 +27,10 @@ import {
   uniqueMoveType,
   type PredAnswer,
   type PredIndex,
-} from "../predicates.ts";
+} from "../../sema/predicates.ts";
 import { checkArenaStorableArg, isAbstractTypeForArena } from "../arena/index.ts";
-import { checkGcNullableAlias, checkGcWeakInner, isStrongGc } from "../gc/index.ts";
+import { isStrongGc } from "../../core/gc_type.ts";
+import { checkGcNullableAlias, checkGcWeakInner } from "../gc/index.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
 import {
   BASE_BUILTIN_INDEX,
@@ -42,7 +43,8 @@ import {
   expandTypeParamConstraints,
   resolveAbstractTypeBounds,
   type ResolvedAbstractBounds,
-} from "../bound_alias.ts";
+} from "../../sema/bound_alias.ts";
+import { intLitValue, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { E0301 } from "../type_wellformed.ts";
 import { evalArrayLen } from "../../sema/type_id.ts";
@@ -50,7 +52,6 @@ import { type FixCode, E0218, E0217, E0203, E0323, E0327, E0331, E0335, E0515, E
 import { checkExpandedHostTree, checkPostInstantiation, checkRefCtorTreeOnlyHost, checkThreadLocalDomainBound, hasDiagAt } from "./post_inst.ts";
 import {
   INT_BYTES,
-  intLitValue,
   SCALARS,
   BUILTIN_HOSTS,
   lastSeg,
@@ -66,8 +67,6 @@ import {
   nullableInner,
   ISIZE,
   OPAQUE_SPAN,
-  isAbstractAssocProj,
-  isConcreteAssocProj,
   isUnresolvedConcreteProj,
 } from "./type_utils.ts";
 import { type ImplEntity } from "./impl_pat.ts";

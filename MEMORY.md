@@ -97,7 +97,7 @@
 - **泛型函数名作值**（next/01 §3.4，用户 2026-11-04）：按期望 `fn` 类型绑定类型实参，绑不出或不符报 `E0345`；作值点补齐字典前导。
 - **R13 补充裁定与 R15 结构收口**（2026-11-05、2026-11-06）：① 字面量同级字段与枚举载荷按 core/02 §2 第 2 条预约，只收视图 `Origin` 的根；② `fn` 接口类型完全一致（元数、形参类型、模式、返回类型、错误规格，嵌套同样适用；P-22 §4 第 12 项作废）；③ **[`P-25`](./docs/design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) 已拍板（`v2.2`）**：废除 `[N]T → []T`、`Vec<T> → []T`、`String ↔ str` 隐式转换（保留 `literal → str` / `String`），新增 `[N]T.as_slice()`；栈 `dyn` 来源统一为 $\text{PlaceRoot}(x) \cup \text{Origin}(x)$（字面量取 `Static`，其他临时值取 `Temp_stmt`，须先绑定），取代 R13 补充裁定第 2 条的 `viewOnlyRecord` 口径；块出口拦截局部令牌（返回报 `E0207`，其余报 `E0202`）。现行规范在 S2、S3、S5 同批切换；④ 编译器架构：真 Surface / Core 两层，新 Core 节点带 `ty` 与 `coerce`，`Origin` 单一递归，`traitImplMatch` 补查约束（计划 S0、S4、S5）。
 - **内建蓝图真值源（P-31，2026-11-19 拍板并已落地）**：`library/builtin/*.jni` 为唯一手改源，经 `builtin-sync` / `builtin-check` 生成冻结 AST `builtins_ast.gen.ts` 与 `builtins.gen.ts`；用户代码不开放超 trait（仅内建 `Ord: Eq`），组合约束写 `+`；内建算符函数在 `.jni` 中省略函数名且不可按名调用。
-- **Trait 约束别名（P-32，2026-11-19 拍板并已落地）**：支持 `type EH = Eq + Hash`、约束位与别名混写 `A | B + Tr` 及单成员别名；所有约束展开统一经单一入口 `verify/bound_alias.ts`（`E40` 守卫零未登记绕过）。
+- **Trait 约束别名（P-32，2026-11-19 拍板并已落地）**：支持 `type EH = Eq + Hash`、约束位与别名混写 `A | B + Tr` 及单成员别名；所有约束展开统一经单一入口 `sema/bound_alias.ts`（`E40` 守卫零未登记绕过）。
 
 ## 4. 工作纪律与经验（项目特有，补充 AGENTS.md）
 
@@ -119,7 +119,7 @@
 - **远程会话机**：Linux，仓库 `/home/ubuntu/workspace/jenny`。Node 由 nvm 管理（2026-10-28）：默认 v26.12.1（自带 npm 11.20.0；v24.22.1 LTS 亦已装，可 `nvm use 24.22.1` 对照）；`~/.bashrc` 已把 nvm 加载移到“非交互即 return”保护之前（2026-10-28），新会话的命令直接拿到 v26.12.1；若 `node --version` 仍为系统 v18（会话启动早于该修改，Claude Code 只在会话启动时快照 shell 环境），命令前加 `source ~/.nvm/nvm.sh`。在 `compiler/` 下：装依赖 `npm ci`，类型检查 `npm run typecheck`，回测 `node tools/regress.ts`。v26.13.0 的官方 `SHASUMS256.txt` 返回 404，nvm 校验失败未装，待官方补齐后再升级。
 - **验证命令**（`cd compiler`）：
   - 四大真值源：`node src/jenny.ts {grammar,diag,attr,builtin}-{sync,check}`；
-  - 回归门禁：`node tools/regress.ts`（42 项，含 E37 状态守卫、E40 约束展开入口守卫、E42 `formal` 预言机；`--catalog` 校验[回测清单](./docs/design/specs/tests/regression_catalog.md)覆盖；验收用 `--full`，合入前用 `--full --with-cli`）；
+  - 回归门禁：`node tools/regress.ts`（43 项，含 E37 状态守卫、E40 约束展开入口守卫、E42 `formal` 预言机、E43 降级层与运行时导入方向守卫；`--catalog` 校验[回测清单](./docs/design/specs/tests/regression_catalog.md)覆盖；验收用 `--full`，合入前用 `--full --with-cli`）；
   - 影响面与模糊测试：`node tools/impact_scan.ts <基准树> <当前树>`、`node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`（种子登记见 `docs/tests/fuzz_seeds.json`）。
 - **流程与编排工具**（仓库根）：`npm --prefix tools run typecheck`、`node tools/preflight.ts --task <ID> --base origin/develop`、`node tools/tickets.ts status --active-only`、`node tools/orchestrator.ts {status,validate,run,decide,retry,abort,watch}`。
 

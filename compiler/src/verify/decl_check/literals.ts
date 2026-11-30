@@ -1,9 +1,10 @@
 // decl_check/literals.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
 import { type Expr, type TypeExpr, type Coercion, armValue, shellOf } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
-import { nomName } from "../type_names.ts";
+import { nomName } from "../../sema/type_names.ts";
+import { intLitValue } from "../../sema/type_subst.ts";
 import { E0313 } from "./codes.ts";
-import { nameTy, scalarOf, INT_RANGES, FLOATS, intLitValue, exactInFloat, candHeadsOpt, candTypes, typeHeadName, STR_NAMES } from "./type_utils.ts";
+import { nameTy, scalarOf, INT_RANGES, FLOATS, exactInFloat, candHeadsOpt, candTypes, typeHeadName, STR_NAMES } from "./type_utils.ts";
 import { expandTypeAlias, diag, knownName, type DeclCheckCtx } from "./context.ts";
 import { satisfiesTrait } from "./bounds.ts";
 

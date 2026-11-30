@@ -3,7 +3,7 @@
 // 规范依据：docs/design/specs/next/01_traits_and_generics.md §2.2、§3.2、§4.1
 // ============================================================================
 
-import { nomName } from "../verify/type_names.ts";
+import { nomName } from "./type_names.ts";
 import type {
   EnumDecl,
   ErrorDecl,

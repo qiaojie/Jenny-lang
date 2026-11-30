@@ -28,9 +28,9 @@ import {
   lookupBuiltinMethod,
   lookupBuiltinTraitImpl,
 } from "../../sema/builtin_index.ts";
-import { arenaStorableType, isViewType, type PredIndex } from "../predicates.ts";
+import { arenaStorableType, isViewType, type PredIndex } from "../../sema/predicates.ts";
 import { skip } from "../skip_audit.ts";
-import { nomName } from "../type_names.ts";
+import { nomName } from "../../sema/type_names.ts";
 import {
   E0216,
   E0323,
