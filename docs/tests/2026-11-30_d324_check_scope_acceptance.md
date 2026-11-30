@@ -62,3 +62,18 @@ patch_census 零增长，没有新增临时措施。
 
 - 批量 `run` 对照扫描脚本用了相对输出路径，`cd` 进根目录后把临时结果文件写进了只读基线副本和验收 worktree 根目录；发现后马上停掉进程、删除这两个文件（基线副本已恢复原样）。扫描本身因为 `--fn` 指向不存在的函数时 `run` 不输出 JSON 而无效，改为依靠 impact_scan 的 0 处预测外变化。
 - 撤回变异和批量扫描都还没跑完，编排器就要求立即交回执，所以本轮没有独立重跑撤回变异，只核对了实施方的变异断言和留出探针在基线上的表现。
+
+## 补充：撤回变异独立重跑（回执提交后补做，2026-11-30）
+
+在 /tmp 临时副本（整个验收 worktree 去掉 `.git`，软链 `node_modules`）上每刀只改一处，跑完就还原：
+
+| 变异 | 改动 | 跑的测试 | 结果 |
+| :-- | :-- | :-- | :-- |
+| M1 | 配对检查守门加回 `file.endsWith(".jn")`（撤回 `.jni → .jn`） | exec_tests | **变红**：`check mv.jni 应退出 1` |
+| M2 | `cmdRun` 只查入口 `frontendRunAll([file], …)` | exec_tests | **变红**：`run main.jn --fn f` 进 VM 报 `READ_MOVED @sub.jn:5:23` |
+| M3 | `cmdRun` 去掉 `pkgAnchor` | exec_tests | **变红**：`a.mk(4)() 应零泄漏通过`（子包 `pkg.jni` 形态退回 D326 假 E0514） |
+| M5 | `T4-M4` 门禁去掉 `seen` 去重 | type_identity_tests | **变红**（同位置 E0109 双报） |
+| M6 | `pkgAnchor` 匹配只比 `m.path`、不比 `bpPath / implPath` | exec_tests | **变红**：同 M3（`.jni` 未命中，走回退分支） |
+| M7 | `run --json` 的 `checkCodes` 去掉围栏码 | exec_tests | **变红**：`broken.jni` 的 `checkCodes` 为空 |
+
+6 / 6 变红，结论不变（已验收）。第 4 节和“流程摩擦”第 2 条里“本轮没有独立重跑撤回变异”的说法以本节为准。批量 `run` 对照扫描确认无效（`--fn` 指向不存在的函数时 `run` 不输出 JSON），没有重跑，面上覆盖依靠主控 impact_scan（预测外 0）。
