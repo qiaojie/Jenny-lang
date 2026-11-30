@@ -60,6 +60,14 @@ const repo = join(compilerDir, "..");
 const corpusDir = join(compilerDir, "tests", "spec_corpus");
 const registryPath = join(repo, "docs", "design", "specs", "next", "08_diagnostics_registry.md");
 const exemptPath = join(corpusDir, "EXEMPT.md");
+/** Node 编译缓存目录（与 regress.ts 同一处，.jenny-cache/ 已在 .gitignore） */
+const compileCacheDir = join(compilerDir, ".jenny-cache", "node-compile");
+
+/** 逐条起进程那一遍的子进程环境：默认继承 Node 编译缓存，省掉每个进程重新编译 TS 源（实测单进程约 0.77s → 0.31s）；
+ *  调用方已设置 NODE_COMPILE_CACHE（含空串，即显式关闭）时以其值为准。直接跑本脚本（不经 regress）时同样生效。 */
+export function cliEnv(base: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...base, NODE_COMPILE_CACHE: base.NODE_COMPILE_CACHE ?? compileCacheDir };
+}
 
 type Mode = "run" | "gap" | "known";
 
@@ -193,7 +201,16 @@ function selfTest(): number {
     failed += 1;
     console.log(`❌ parseOnlyTokens 实得 ${parsedOnly.join("|")}`);
   }
-  console.log(failed === 0 ? `self-test：${cases.length + onlyCases.length + 2} 项全部通过。` : `self-test：${failed} 项失败。`);
+  // 逐条起进程的子进程默认继承 Node 编译缓存（与 regress 同目录）；调用方已设置时以其值为准（T-20261130-xcheck-compile-cache）
+  if (cliEnv({ PATH: "/x" }).NODE_COMPILE_CACHE !== compileCacheDir || cliEnv({ PATH: "/x" }).PATH !== "/x") {
+    failed += 1;
+    console.log(`❌ cliEnv 未给子进程默认设置 NODE_COMPILE_CACHE=${compileCacheDir}`);
+  }
+  if (cliEnv({ NODE_COMPILE_CACHE: "/u" }).NODE_COMPILE_CACHE !== "/u") {
+    failed += 1;
+    console.log("❌ cliEnv 覆盖了调用方已设置的 NODE_COMPILE_CACHE");
+  }
+  console.log(failed === 0 ? `self-test：${cases.length + onlyCases.length + 4} 项全部通过。` : `self-test：${failed} 项失败。`);
   return failed === 0 ? 0 : 1;
 }
 
@@ -379,7 +396,7 @@ function runCli(c: Case): Promise<CliRun> {
     const done = (r: CliRun): void => { if (!settled) { settled = true; resolve(r); } };
     let child;
     try {
-      child = spawn(process.execPath, args, { cwd: compilerDir, stdio: ["ignore", "pipe", "pipe"] });
+      child = spawn(process.execPath, args, { cwd: compilerDir, stdio: ["ignore", "pipe", "pipe"], env: cliEnv(process.env) });
     } catch (e) {
       done({ stdout, stderr, status: null, fail: `起不来：${(e as Error).message}` });
       return;
