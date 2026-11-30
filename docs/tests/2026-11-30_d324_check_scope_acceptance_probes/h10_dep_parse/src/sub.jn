@@ -1,0 +1,2 @@
+module sub
+pub fn g( -> i64 { return 1 }

@@ -4,6 +4,7 @@
 // ============================================================================
 
 import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
@@ -12,8 +13,9 @@ import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
-import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy } from "./module/package.ts";
+import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
 import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic, type GcPolicyOptions } from "./check_file.ts";
+import { parseErrorCode } from "./frontend/forbid.ts";
 
 const USAGE = `jenny —— Spinning Jenny 编译器 CLI
 
@@ -227,6 +229,33 @@ function cmdFrontend(args: string[], cmd: "parse" | "check"): number {
 /** `run` 的结果里不算通过的种类：除 `pass` 外全部（台账 D59：故障、超时、不可执行、类型混淆此前不计入，命令行把它们报成成功） */
 const RUN_NOT_PASS: readonly TestOutcome["kind"][] = ["violation", "leak", "fail", "fault", "timeout", "unrunnable", "illtyped"];
 
+/** 收集 jenny run 要装进 VM 的全部文件（入口、配对、导入闭包内全部可达模块及其配对），供前置 check 与装载共用（台账 D324，设计卡 FC-6） */
+function collectRunFiles(entryFile: string): { readonly files: string[]; readonly pkg: LoadedPackage | null } {
+  const files: string[] = [];
+  const seen = new Set<string>();
+  const add = (p: string | null | undefined): void => {
+    if (p == null) return;
+    const abs = resolve(p);
+    if (seen.has(abs)) return;
+    seen.add(abs);
+    files.push(p);
+  };
+  add(entryFile);
+  const sib = siblingPath(entryFile);
+  if (sib !== null && existsSync(sib)) add(sib);
+  const pkg = existsSync(entryFile) ? loadPackage(entryFile) : null;
+  if (pkg !== null) {
+    for (const m of reachableModules(pkg)) {
+      add(m.path);
+      if (m.bpPath != null && existsSync(m.bpPath)) add(m.bpPath);
+      if (m.implPath != null && existsSync(m.implPath)) add(m.implPath);
+      const msib = siblingPath(m.path);
+      if (msib !== null && existsSync(msib)) add(msib);
+    }
+  }
+  return { files, pkg };
+}
+
 function cmdRun(args: string[]): number {
   const runUsage = "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
   const gcCli = parseGcPolicyCliArgs(args);
@@ -241,33 +270,31 @@ function cmdRun(args: string[]): number {
     return 1;
   }
   const json = args.includes("--json");
+  const fnIdx = args.indexOf("--fn");
+  const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
+  // 台账 D324（用户定范围 B，设计卡 FC-6）：装载清单与前置检查清单共用唯一入口 collectRunFiles(file)，
+  // 覆盖入口、配对文件及导入闭包内全部可达模块及其配对文件，确保“检查过的”与“装进 VM 执行的”完全一致
+  const { files, pkg } = collectRunFiles(file);
   // 台账 D59：执行前先跑 check（与 `jenny check` 同一入口），有错误就拒绝执行。
   // `--unchecked` 是绕过检查器的内部入口：验收线和工具要把被拒的反例直接送进 jrt，看运行时能不能独立抓到
   if (!args.includes("--unchecked")) {
-    const chk = frontendRun(file, true, false, gcCli.opts);
-    if (chk.errors > 0) {
+    const checks = frontendRunAll(files, true, false, gcCli.opts, file);
+    const totalErrors = checks.reduce((n, r) => n + r.errors, 0);
+    if (totalErrors > 0) {
       if (json) {
-        const codes = [...chk.current.segs.flatMap((o) => o.diagnostics.map((d) => d.code)), ...chk.paired.map((p) => p.diag.code)];
-        console.log(JSON.stringify({ files: [file], check: "failed", checkErrors: chk.errors, checkCodes: codes, unsupported: [], outcomes: [] }, null, 2));
+        const codes = checks.flatMap((r) => [
+          ...r.current.fenceDiags.map(() => parseErrorCode(r.file)),
+          ...r.current.segs.flatMap((o) => o.diagnostics.map((d) => d.code)),
+          ...r.paired.map((p) => p.diag.code),
+        ]);
+        console.log(JSON.stringify({ files, check: "failed", checkErrors: totalErrors, checkCodes: codes, unsupported: [], outcomes: [] }, null, 2));
       } else {
-        printDiagnostics(file, chk, false);
-        console.error(`run：check 未通过（${chk.errors} 错误），拒绝执行。`);
+        for (const r of checks) {
+          if (r.totalDiags > 0) printDiagnostics(r.file, r, false);
+        }
+        console.error(`run：check 未通过（${totalErrors} 错误），拒绝执行。`);
       }
       return 1;
-    }
-  }
-  const fnIdx = args.indexOf("--fn");
-  const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
-  const files = [file];
-  const sib = siblingPath(file);
-  if (sib !== null && existsSync(sib)) files.push(sib);
-  // S1.4：模块目录装载——import 闭包可达的同包/依赖 .jn 实现模块并入同一 VM
-  const pkg = existsSync(file) ? loadPackage(file) : null;
-  if (pkg !== null) {
-    for (const m of reachableModules(pkg)) {
-      if (!files.includes(m.path)) files.push(m.path);
-      const msib = siblingPath(m.path);
-      if (msib !== null && existsSync(msib) && !files.includes(msib)) files.push(msib);
     }
   }
   const inputs = [];

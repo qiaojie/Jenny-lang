@@ -532,7 +532,7 @@ test("FC-8 同包两个模块 `case.a` 与 `case_a` 各有同名函数 f：生�
     "Tapestry.toml": toml("app"),
     "a.jn": `module app.a\npub fn f() -> i64 { return 1 }\n`,
     "a_b.jn": `module app.a_b\npub fn f() -> i64 { return 2 }\n`,
-    "a_b2.jn": `module app.a.b\npub fn f() -> i64 { return 3 }\n`,
+    "a/b.jn": `module app.a.b\npub fn f() -> i64 { return 3 }\n`,
     "mod.jn": `module app\nimport app.a\nimport app.a_b\nimport app.a.b\npub fn main() -> i64 {\n  assert(a.f() == 1)\n  assert(a_b.f() == 2)\n  assert(b.f() == 3)\n  return 0\n}\n`,
   }, (d) => {
     const entry = join(d, "mod.jn");

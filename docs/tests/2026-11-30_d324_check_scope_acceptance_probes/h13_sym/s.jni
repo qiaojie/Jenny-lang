@@ -1,0 +1,8 @@
+```jenny_decl
+module s
+pub fn f(x: i64) -> i64
+```
+
+```jenny_test
+f(1) => 1
+```

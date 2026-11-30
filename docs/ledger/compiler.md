@@ -119,7 +119,10 @@
 | [**D321**](#d321) | `arena str` 借出的 `str`（`s.get()?`）与字符串字面量做 `==` 过 `check`，`jrt` 误报 `illtyped: 跨族比较 guard == str` | AI 编码先导盲测前置探针（`T-20261128-ai-coding-skill-v1`） | compiler/runtime/jrt.ts（`ArenaStr` 读守卫判等解包） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
 | [**D322**](#d322) | `Vec<arena T>` 调用 `Vec.new()` 静态过检，`jrt` 报 `unrunnable: 泛型构造注解实参无法发射字典` | AI 编码先导盲测 `B4`（`T-20261128-ai-coding-skill-v1`） | backend/js/gen.ts（泛型构造 `arena T` 实参字典发射） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本） |
 | [**D323**](#d323) | `jenny_test` 单行断言 `expr => err(Variant)` 作用于 Tier-2 错误并集 `T ! (E1 \| E2)` 时 `jrt` 误判断言不成立 | AI 编码先导盲测 `R3`（`T-20261128-ai-coding-skill-v1`） | backend/js/run.ts / jrt（测试 `=>` 并集错误判等） | 🟡 Minor | 已验收 | `T-20261129-std-prep-jrt-fixes`（`6132f759`，根本；含操作数静态校验缺口 `G-47`） |
-| [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 开放 | 已排单：`T-20261129-d324-check-scope`（用户定范围 B：`.jni` 入口查配对 `.jn` + `run` 查全部装载文件） |
+| [**D324**](#d324) | 以 `.jni` 为入口的 `check` / `run` 不检查配对 `.jn` 的函数体，`.jn` 里的所有权 / 类型错误直通 `jrt` | `T-20261129-std-prep-jrt-fixes` 验收留出探针 `H07`（`2026-11-28_std_prep_jrt_fixes_acceptance.md`） | check_file.ts `frontendRun`（`.jni` 入口检查范围） | 🔴 Major | 已验收 | `T-20261129-d324-check-scope`（`1987d235`，根本解决；用户定范围 B） |
+| [**D325**](#d325) | `jenny check <目录>`（及 `parse` / `run`）未先判定目录路径，直接 `readFileSync` 抛未捕获 `EISDIR` 崩溃 | `T-20261129-d324-check-scope` 交接单起草与第 0 步基线复现（`a01b794e`） | check_file.ts `loadFile` / jenny.ts CLI 路径校验 | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
+| [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
+| [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
 
 ## 条目详情
 
@@ -1676,6 +1679,47 @@
 - **状态轨迹**：
   - 开放（🔴 Major，基线既有，与 `D321`～`D323` 根因独立，`T-20261129-std-prep-jrt-fixes` 不修，待排期）
   - → 已排单（2026-11-29 `claude-code` 起草 [`T-20261129-d324-check-scope`](../handoff/T-20261129-d324-check-scope.md)，批次 `B-20261129-d324-check-scope`；起草复测 `develop` @ `89b14a10` 现象仍在，并补充发现同类漏洞：**被导入模块的函数体在 `.jn` / `.jni` 两种入口下都不检查**，`run` 却会装载执行（包内 `main.jn` 导入的 `sub.jn` 里 `own` 两次，`check main.jn` / `check main.jni` 均零诊断，`run main.jni` 报 `READ_MOVED @sub.jn`）。用户同日定修复范围 B：`check x.jni` 检查配对 `x.jn`；`run` 执行前检查全部装载文件（入口、配对、导入闭包各模块及其配对）；`check` 不递归检查导入模块）
+  - → **已修复，待独立验收**（2026-11-30，`T-20261129-d324-check-scope`，提交 `1987d235`，根本解决：`check_file.ts:frontendRun` 抽取 `checkPairedSide` + `recordSemaDiag` 合并 `D271`/`D324` 双侧配对检查，统一 `E0501`/`E0104`/`T4-M4` 去重并支持 `pkgAnchor` 锚点包视图；`jenny.ts:cmdRun` 抽取 `collectRunFiles` 使前置 `frontendRunAll` 与 VM 装载共用唯一文件清单；同步更新 `gc_policy_tests.ts` `GC-P9`/`GC-P10` 与 `pkg_identity_tests.ts` `FC-8`，`exec_tests.ts` 新增 #128～#129 CLI 回归；提交态 `regress` 42/42、`--catalog` 309/309、fuzz 种子 `576531000` 健全性缺陷 0/0）
+  - → **已验收（根本，报告 2026-11-30_d324_check_scope_acceptance.md）**
+
+### D325
+
+> **`jenny check <目录>`（及 `parse` / `run`）未先判定目录路径，直接 `readFileSync` 抛未捕获 `EISDIR` 崩溃**
+
+- **来源**：`T-20261129-d324-check-scope` 交接单起草实测与第 0 步基线复现（2026-11-30，`agy-code`，基线 `a01b794e`）
+- **归属**：编译器 CLI（`compiler/src/check_file.ts:146` `loadFile` / `compiler/src/jenny.ts` 路径参数校验）
+- **运行违例**：否（CLI 未捕获 Node `EISDIR` 异常直接打栈退出）
+- **现象**：向 `node compiler/src/jenny.ts check <目录>` 传入包目录路径时，`loadFile` 直接调用 `readFileSync(file, "utf8")` 抛 `Error: EISDIR: illegal operation on a directory, read` 未捕获异常，而非给出友好 CLI 用法/参数错误提示
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-11-28_std_prep_jrt_fixes_probes/h07_jni_entry`
+- **修法 / 关闭条件**：CLI 入口校验输入路径存在且为普通文件（或按约定展开目录），对目录或不存在路径输出结构化中文错误并退出码 1，不打 Node 异常栈；补回归用例
+- **状态轨迹**：
+  - 开放（🟡 Minor，基线既有，与 `D324` 根因独立，`T-20261129-d324-check-scope` 按交接单不修，待排期）
+
+### D326
+
+> **无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独运行 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514`**
+
+- **来源**：`T-20261129-d324-check-scope` 第 0 步原型实测（2026-11-30，`agy-code`，基线 `a01b794e`；由 `compiler/tests/runtime/exec_tests.ts:4334` 夹具形态暴露）
+- **归属**：编译器包装载（`compiler/src/module/package.ts:211` `findPkgRoot` 与 `:1079` `loadOne` 入口注册）
+- **运行违例**：否（虚假静态诊断 `E0514` 误拒）
+- **现象**：父目录 `dir/Tapestry.toml` 声明 `[dependencies] a = { path = "a" }`，子目录 `dir/a/` 无自身 `Tapestry.toml` 仅含 `pkg.jni` + `pkg.jn`（`isSubPkgRoot` `:821` 兼容的子包形态）。从父包 `dir/main.jn` 装载正常，但直接对 `dir/a/pkg.jn` 运行 `jenny check` 时，`findPkgRoot(dir/a)` 向上搜索跳过 `pkg.jni` 命中父包 `dir/Tapestry.toml`，`loadOne(dir, true)` 将 `dir/a/pkg.jn` 强行注册进父包 `ownByModPath`，随即与 `[dependencies].a` 撞名报虚假 `E0514`
+- **复现**：按 `exec_tests.ts:4334-4341` 构造 `dir/Tapestry.toml` + `dir/a/pkg.{jni,jn}` 后单独跑 `node compiler/src/jenny.ts check dir/a/pkg.jn`
+- **修法 / 关闭条件**：`findPkgRoot` 或 `loadOne` 识别入口目录落入上级 `Tapestry.toml` 的 `[dependencies]` 路径（或含独立 `pkg.jni` 门面）时不再向上归并进父包；`jenny run` 侧经 `pkgAnchor` 已隔离；补正例回归
+- **状态轨迹**：
+  - 开放（🟡 Minor，基线既有，与 `D324` 根因独立，`T-20261129-d324-check-scope` 不改 `package.ts`，待排期）
+
+### D327
+
+> **`decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃**
+
+- **来源**：`T-20261129-d324-check-scope` 第 0 步全仓配对单元扫描（2026-11-30，`agy-code`，基线 `a01b794e`；扫到 `docs/tests/2026-11-19_checker_paired_minors_acceptance_probes/q05_both_parse_err/case.jn:3:31`，单文件独立复现）
+- **归属**：编译器类型检查（`compiler/src/verify/decl_check/` `UnaryExpr *` 定型与 `derefOf` 非引用错误上报）
+- **运行违例**：否（触发 `assertTyCoverage` 内部异常崩溃，不放行）
+- **现象**：源码 `fn f() -> i64 { return 1 +* 2 }` 被解析为 `1 + (*2)`（无解析错误），`decl_check` 处理 `UnaryExpr("*")` 作用于非引用类型 `i64` 时既未报诊断也未给该表达式写入 `ty`，在 `sema/check.ts:199` 触发未捕获 `TyCoverageError`
+- **复现**：`fn f() -> i64 { return 1 +* 2 }` 运行 `node compiler/src/jenny.ts check <file>`
+- **修法 / 关闭条件**：在 `decl_check` 的一元 `*` 解引用检查处对非引用/不可解引用操作数稳定发射类型诊断（如 `E0345` / 既有解引用诊断）并填 `OPAQUE` 哨兵，消除 `TyCoverageError`；补反例语料
+- **状态轨迹**：
+  - 开放（🟡 Minor，基线既有，与 `D324` 根因独立，`T-20261129-d324-check-scope` 不修，待排期）
 
 ## 临时措施
 

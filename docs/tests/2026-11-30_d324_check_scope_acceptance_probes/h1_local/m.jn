@@ -1,0 +1,8 @@
+module m
+fn helper() -> i64 {
+  val s: String = String.from_str("a")
+  val a: String = own s
+  val b: String = own s
+  return 1
+}
+pub fn f() -> i64 { return helper() }

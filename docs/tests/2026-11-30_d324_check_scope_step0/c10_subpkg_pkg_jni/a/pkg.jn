@@ -1,0 +1,4 @@
+module a
+pub fn mk(k: i64) -> heap fn() -> i64 {
+  return new heap fn[copy k]() -> i64 { return k + 1 }
+}

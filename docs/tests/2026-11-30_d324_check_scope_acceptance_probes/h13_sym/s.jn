@@ -1,0 +1,5 @@
+module s
+pub fn f(x: bool) -> i64 {
+  val q: i64 = true
+  return 1
+}

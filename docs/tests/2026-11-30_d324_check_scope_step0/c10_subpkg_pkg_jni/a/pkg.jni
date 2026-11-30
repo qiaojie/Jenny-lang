@@ -1,0 +1,4 @@
+```jenny_decl
+module a
+pub fn mk(k: i64) -> heap fn() -> i64
+```

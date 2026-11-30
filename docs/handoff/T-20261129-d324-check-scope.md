@@ -98,3 +98,47 @@
 
 1. 全部改动提交到 `orch/T-20261129-d324-check-scope`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261129-d324-check-scope` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-30）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 1（T4-M4 接入 seen 去重）放行：改动和 D324 在同一触点（frontendRun 的去重表），只去掉同码、同文件、同行列的重复 E0109，不改任何接受/拒绝结论，也不改检查规则，满足实施 SOP §4.3 的 4 项门槛。m_tl_paired.jn 列入 expected_other_change（错误数 4→3）是对的。实施日志要写明这是根本解决，并在 impact_scan 说明里逐条对上。
+- 确认项 2（cmdRun 用 pkgAnchor = 入口文件，在根包包图下检查全部闭包文件）放行。依据是 surface/02_modules_and_blueprint.md §4 第 4 条和 next/03 §13.1 第 1 条：整次构建以根包的有效 gc_policy 统一编译全部传递依赖。实施时补 3 个探针维度：(a) 跨包依赖包自己的 Tapestry.toml 声明 gc_policy = "forbid"、源码里用了 gc，run 根包时仍报 E0520（规范明文“依赖包自身声明 forbid 时其源码亦不得使用 gc”）；(b) 依赖包自己 [package] allow_effects 的上界在锚点视图下仍按依赖包目录生效，不被根包的授权放宽；(c) 跨包依赖的正例模块（带 module 头）在锚点视图下零误报（不出 E0501/E0514）。另外，在 anchored.modules 里匹配 LoadedModule 时，要同时按 m.path、m.bpPath、m.implPath 做 resolve() 比对；『未命中就回退 loadPackage(file)』这条分支要有测试或断言覆盖，不能悄悄走回 D326 那种假 E0514 路径。
+- 确认项 3（双入口诊断对称的边界）放行：两侧都解析干净的 494 对单元做到零差异，满足交接单 §1 第 3 条的目标不变式。剩下 40 对都至少有一侧带围栏/解析期错误，继续沿用 D271 的阻断条件和 spec_corpus E0110-N2 锁定的 expect: E0110，不算『必须改检查规则才能统一』的差异，所以不触发交接单的 NEED_HUMAN 条件。实施日志里保留这 4 类原因说明即可。
+- VM 装载集合要核对：collectRunFiles 比基线多收了 m.bpPath / m.implPath（基线只收 m.path 和 siblingPath(m.path)），还把去重从字符串比较改成了 resolve()。实施日志要实测说明：在现有回归和 E20 夹具上，送进 parseSource/load 的文件集合和基线是否一致；有不一致的逐条列出，并说明不会造成重复装载或声明冲突。CLI 回归里加一条断言：run --json 的 files 字段等于实际被检查的文件集合（用来锁住『检查清单 ≡ 装载清单』）。
+- 文本模式下逐文件打印诊断时，退出提示『run：check 未通过（N 错误），拒绝执行。』里的 N 必须是 frontendRunAll 去重后所有文件的错误总数；--json 的 checkErrors 要等于 checkCodes 里错误码的个数（不算警告）。回归里给这两条加断言。fuzz 种子按设计卡用 576531000，新建本批次的 fuzz_seeds.json 并登记 phase: "IMPLEMENTING"。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **提交**：第 0 步设计卡 `f514bf75`；实现 `1987d235`（`feat(compiler)`）；文档与登记收口提交见本分支最新 `docs(tasks)`
+- **核心改动（全部根本解决，零临时措施）**：
+  1. `compiler/src/check_file.ts`：`frontendRun` 抽取 `recordSemaDiag` 与 `checkPairedSide`，将原 `D271`（`.jn → .jni`）与本单 `D324`（`.jni → .jn`）合并为同一配对检查入口；`E0501` / `E0104` / `T4-M4` 共享 `seen` 去重（连带消除 `m_tl_paired.jn` 既有同位置重复 `E0109`）；`frontendRun` / `frontendRunAll` 增加可选 `pkgAnchor?: string` 锚点包视图切换；`frontendRunAll` `keyOf` 归一化 `E0109` 包装前缀。
+  2. `compiler/src/jenny.ts`：新增唯一装载清单函数 `collectRunFiles(entryFile)`（`resolve()` 去重），`cmdRun` 前置 `frontendRunAll(files, true, false, gcCli.opts, file)` 与 VM 装载共用同一份 `files`，补全 `--json` `files` 与含围栏错误在内的 `checkCodes`，`--unchecked` 行为不变。
+  3. 测试与夹具：`compiler/tests/runtime/exec_tests.ts` 新增 #128～#129 真实 CLI 回归组（覆盖 9 格矩阵、`--json` 错误/警告计数与 `files` 断言、`--unchecked`、依赖 `gc_policy = "forbid"` / `allow_effects` 上界、`pkgAnchor` 命中与未命中回退）；同步更新 `compiler/tests/sema/gc_policy_tests.ts`（`GC-P9`/`GC-P10`）与 `compiler/tests/sema/pkg_identity_tests.ts`（`FC-8`）。
+- **提交态实测**：
+  - `npm run typecheck`：0 错误；
+  - 导出副本全量 `regress`：**42 / 42 通过**（`E9` ✅、`E11` 23/23、`E13` 20/20、`E16` 2773/2773、`E20` 129 passed、`E37` 15/15、`E38` 3.6s），`--catalog` **309 / 309 一致**；
+  - 新种子 fuzz（`seed 576531000`，`n=3000`，已登记至 `docs/orchestrator/batches/B-20261129-d324-check-scope/fuzz_seeds.json`）：健全性缺陷 **0（内存）/ 0（类型）**；
+  - 3 刀撤回变异（撤回 `.jni→.jn`、`cmdRun` 回退只查入口、分裂检查清单与装载清单）：**3 / 3 精准变红**；
+  - `patch_census`：全 7 项指标相对 `origin/develop` **+0 零增减**；
+  - `preflight` 与 `docs_audit`：详见任务日志 [`docs/log/tasks/T-20261129-d324-check-scope.md`](../log/tasks/T-20261129-d324-check-scope.md)。
+- **台账**：`D324` 标为“已修复，待独立验收”；新登记范围外基线既有 Minor：`D325`（`check <目录>` `EISDIR`）、`D326`（`pkg.jni` 子包独立 `check` 逃逸假 `E0514`）、`D327`（`*<非引用标量>` `TyCoverageError`）。
+
+## 验收结论
+
+- **结论：** 已验收
+- **报告：** [`2026-11-30_d324_check_scope_acceptance.md`](../tests/2026-11-30_d324_check_scope_acceptance.md)（claude-acceptance，2026-11-30，待验提交 `dc134d5c`）
+- **要点：** 主控事实 regress 42/42、catalog 一致、impact_scan 预测外 0、fuzz 576531001 健全性 0/0；13 个留出探针（本地、成员导入、模块限定两跳、同名异源、配对可见域、闭包外不误拒、std 正例、去重计数、双入口对称）在基线与新版上对照全部符合预期；3 项修复都是根本解决，patch_census 零增长。D324 台账已追加“已验收（根本）”。
+- **提醒：** 撤回变异采用实施方实测结果，验收线本轮没有独立重跑（见报告“流程摩擦”）。
+- **补充（撤回变异独立重跑）：** 验收线回执提交后补跑了 6 刀撤回变异（撤回 `.jni → .jn`、run 只查入口、去掉 pkgAnchor、T4-M4 去掉去重、pkgAnchor 只比 m.path、`--json` 漏围栏码），6 / 6 变红，结论不变；详见报告“补充”一节。
+
+---
+
+## 人工决策记录（Q1：claude 回执无法解析）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ ACCEPTING）
+- **说明：** 回执以本会话 05:08 已提交的 StructuredOutput 为准，但提交号已过时：最新提交是 b1a5caab（补跑撤回变异 6/6 变红）。请直接按要求的 JSON 格式重交回执（commit 填 b1a5caab，并把撤回变异已独立重跑写进 summary / human_note），不要再做其他操作，不要后台运行或定时续跑。
+- **拍板人与时间：** human，2026-11-30 14:32:28 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261129-d324-check-scope/decisions/T-20261129-d324-check-scope_Q1.md`

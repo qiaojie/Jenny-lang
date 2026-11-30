@@ -1,0 +1,5 @@
+module w
+pub fn f() -> i64 {
+  val n: i64 = own 1
+  return n
+}
