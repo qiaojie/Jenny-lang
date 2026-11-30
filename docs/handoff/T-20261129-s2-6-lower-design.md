@@ -175,3 +175,11 @@
   5. **R7 `S2.6-2b` 影响面如实标注（§0、§2.1、§7.1）**：删除 `jrt.ts`“薄接线/薄胶水”表述，明确 `S2.6-2b` 含 `jrt.ts` 析构路径语义层重构，触及 `E18`、`E20`～`E24` 全量执行路径与 `fuzz`。
   6. **R6 措辞勘误（§4.4.A）**：修正为“只读借用形参 `Cell` 实际为 `owned = true`、槽值为 `Loc`（`gen.ts:1702, 1704`），`mut`/`self` 为 `owned = false`、槽值为 `Loc`，两者经 `jrtExtractTrueGcSlots` 均产出 0 条强边，落在 `B2` `shadowInDeg` 模型之外”。
 - **结论与验证**：纯文档返工（未改动任何代码、规范、真值源、语料、标准库或基准）；无需更新台账；全部新增行号断言在 `fd81fbca` 上逐行实测一致；`docs_audit` 与 `preflight` 均于提交态校验通过。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方与日期：** `claude-acceptance`（2026-11-30，第 2 轮返工复核），报告 [`2026-11-30_s2_6_lower_design_acceptance_rework2.md`](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)。
+- **核对结果：** 按用户决策 Q1（选 A），R7（与 R2 同根因）已改为结构性不变式 `JRT-INV-1` 加单一入口方案：`dropValue` 默认自动登记进 `inFlightOwners`；`exit` / `tend` / `dropCell` 先析构再移出；部分析构时移出标记统一放进 `finally`；另加 `FC-17` 诊断隔离，真值失配报 `GC_AUDIT_TRUTH_INCONSISTENT`，不再误报为 `GC_AUDIT_*`。验收线逐个核对了 `jrt.ts` / `gc_rt.ts` 全部 25 个 `dropValue` 调用点，既没有重复登记，也没有遗漏。修法性质为根本解决。R1、R3～R6 维持关闭；请验收线确认项 5 项全部确认。
+- **小笔误（不阻塞）：** 机制 2 把 `:6177` 标成 `discard`、把 `:3515` 标成 `dropVal`；实际 `:3514-3515` 是 `discard`，`:6177` 是 `consumeMatchHost`。请在起草 `S2.6-2b` 交接单时更正。
+- **后续：** 拆单方案（`S2.6-1` → `2a` ∥ `2b` → `3`）须经用户确认后再起草实施单；`S2.6-2b` 属于 `jrt` 析构路径的语义重构，G4 须跑全量回归和新种子 `fuzz`。
