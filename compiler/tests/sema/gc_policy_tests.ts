@@ -327,7 +327,8 @@ test("GC-P9 配对 .jni/.jn forbid E0520 三种入口精确落点与联合去重
 
     const E0520 = "E0520_GC_FORBIDDEN_BY_POLICY";
     const wantJn = [`${resolve(mJn)}:4:13`, `${resolve(mJni)}:4:13`];
-    const wantJni = [`${resolve(mJni)}:4:13`];
+    const wantJni = [`${resolve(mJni)}:4:13`, `${resolve(mJn)}:4:13`];
+    // 台账 D324：.jni 入口同步检查配对 .jn，双侧入口落点集合对称（各自入口段在前、配对侧在后）
     assert.deepEqual(collectFileSpans([checkFile(mJn, false)], E0520), wantJn, ".jn 入口");
     assert.deepEqual(collectFileSpans([checkFile(mJni, false)], E0520), wantJni, ".jni 入口");
     assert.deepEqual(collectFileSpans(checkFiles([mJn, mJni], false), E0520), wantJn, "联合入口去重");
@@ -379,7 +380,8 @@ test("GC-P10 多蓝图段 .jni（第 2 段 lineOffset > 2）从 .jn / .jni / 联
 
     const E0520 = "E0520_GC_FORBIDDEN_BY_POLICY";
     const wantJn = [`${resolve(pJn)}:3:13`, `${resolve(pJni)}:9:13`];
-    const wantJni = [`${resolve(pJni)}:9:13`];
+    const wantJni = [`${resolve(pJni)}:9:13`, `${resolve(pJn)}:3:13`];
+    // 台账 D324：.jni 入口同步检查配对 .jn，双侧入口落点集合对称（各自入口段在前、配对侧在后）
     assert.deepEqual(collectFileSpans([checkFile(pJn, false)], E0520), wantJn, "多蓝图段 .jn 入口");
     assert.deepEqual(collectFileSpans([checkFile(pJni, false)], E0520), wantJni, "多蓝图段 .jni 入口");
     assert.deepEqual(collectFileSpans(checkFiles([pJn, pJni], false), E0520), wantJn, "多蓝图段联合入口");

@@ -6,12 +6,12 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { load, type Loaded, parseSource, runOne, type TestOutcome, Unrunnable } from "../../src/backend/js/run.ts";
-import { checkFile } from "../../src/check_file.ts";
+import { checkFile, frontendRun } from "../../src/check_file.ts";
 import { coreOf } from "../../src/core/lower.ts";
 import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
 import { canonicalTypeParts, evalLayout, UnresolvedConstArgError } from "../../src/sema/type_id.ts";
@@ -6926,6 +6926,335 @@ pub fn call_sub() -> i64 ! sub.SubErr { return sub.boom() }
     assert.match(outLines[0]!, /pass/, `err(sub.SubErr) 应 pass：${outLines[0]}`);
     assert.match(outLines[1]!, /pass/, `err(sub.SubErr.Oops) 应 pass：${outLines[1]}`);
     assert.match(outLines[2]!, /fail/, `err(sub.SubErr.Other) 应 fail：${outLines[2]}`);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("D324 单模块配对 CLI：check .jni 检查配对 .jn、run 拒绝执行、--json 计数与去重、--unchecked 保持放行", () => {
+  const jennyCli = join(compilerDir, "src/jenny.ts");
+  const cli = (args: readonly string[]) => {
+    const r = spawnSync(process.execPath, [jennyCli, ...args], { cwd: compilerDir, encoding: "utf8", timeout: 60_000 });
+    return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+  };
+  type RunJson = {
+    files: string[];
+    check: string;
+    checkErrors?: number;
+    checkCodes?: (string | null)[];
+    unsupported: string[];
+    outcomes: { name: string; kind: string; detail: string }[];
+  };
+  const errCodeCount = (codes: readonly (string | null)[]): number =>
+    codes.filter((c) => c === null || !c.startsWith("W")).length;
+
+  const dir = mkdtempSync(join(tmpdir(), "jenny_d324_single_"));
+  try {
+    // 1) H07 同构：.jn 两次 own s → check .jni 报 E0201（落点 mv.jn:5:23），run .jni 拒执行，--unchecked 照常报 READ_MOVED
+    const d1 = join(dir, "c1_own");
+    mkdirSync(d1, { recursive: true });
+    const mvJni = join(d1, "mv.jni");
+    const mvJn = join(d1, "mv.jn");
+    writeFileSync(mvJni, "```jenny_decl\nmodule mv\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 1\n```\n");
+    writeFileSync(mvJn, "module mv\npub fn f() -> i64 {\n  val s: String = String.from_str(\"a\")\n  val t: String = own s\n  val u: String = own s\n  return 1\n}\n");
+    const c1Jni = cli(["check", mvJni]);
+    assert.equal(c1Jni.status, 1, `check mv.jni 应退出 1：\n${c1Jni.out}`);
+    assert.ok(c1Jni.out.includes("E0201_USE_AFTER_OWN") && c1Jni.out.includes(`${mvJn}:5:23`), `落点应在 mv.jn:5:23：\n${c1Jni.out}`);
+    const r1Txt = cli(["run", mvJni]);
+    assert.equal(r1Txt.status, 1);
+    assert.ok(r1Txt.out.includes("run：check 未通过（1 错误），拒绝执行。"), r1Txt.out);
+    assert.ok(!r1Txt.out.includes("READ_MOVED"), r1Txt.out);
+    const r1Json = cli(["run", mvJni, "--json"]);
+    assert.equal(r1Json.status, 1);
+    const j1 = JSON.parse(r1Json.stdout) as RunJson;
+    assert.equal(j1.check, "failed");
+    assert.deepEqual(j1.files.map((f) => resolve(f)), [resolve(mvJni), resolve(mvJn)]);
+    assert.equal(j1.checkErrors, 1);
+    assert.equal(j1.checkErrors, errCodeCount(j1.checkCodes ?? []));
+    assert.ok((j1.checkCodes ?? []).includes("E0201_USE_AFTER_OWN"));
+    const r1Unch = cli(["run", mvJni, "--unchecked", "--json"]);
+    assert.equal(r1Unch.status, 1);
+    const j1u = JSON.parse(r1Unch.stdout) as RunJson;
+    assert.equal(j1u.check, "skipped");
+    assert.equal(j1u.outcomes[0]?.kind, "violation");
+    assert.match(j1u.outcomes[0]?.detail ?? "", /READ_MOVED/);
+
+    // 2) .jn 引用未声明名 HashMap → check .jni 报 E0347，run .jni 拒执行（不进 unrunnable）
+    const d2 = join(dir, "c2_undecl");
+    mkdirSync(d2, { recursive: true });
+    const uJni = join(d2, "u.jni");
+    writeFileSync(uJni, "```jenny_decl\nmodule u\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 1\n```\n");
+    writeFileSync(join(d2, "u.jn"), "module u\npub fn f() -> i64 {\n  val m: HashMap<i64, i64> = HashMap.new()\n  return 1\n}\n");
+    const c2 = cli(["check", uJni]);
+    assert.equal(c2.status, 1);
+    assert.ok(c2.out.includes("E0347_UNDECLARED_NAME"), c2.out);
+    const r2 = cli(["run", uJni]);
+    assert.equal(r2.status, 1);
+    assert.ok(r2.out.includes("check 未通过") && !r2.out.includes("unrunnable"), r2.out);
+
+    // 3) .jn 返回类型错 → check .jni 报 E0345，run .jni 拒执行（不进 illtyped）
+    const d3 = join(dir, "c3_type");
+    mkdirSync(d3, { recursive: true });
+    const tJni = join(d3, "t.jni");
+    writeFileSync(tJni, "```jenny_decl\nmodule t\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 1\n```\n");
+    writeFileSync(join(d3, "t.jn"), "module t\npub fn f() -> i64 { return true }\n");
+    const c3 = cli(["check", tJni]);
+    assert.equal(c3.status, 1);
+    assert.ok(c3.out.includes("E0345_TYPE_MISMATCH"), c3.out);
+    const r3 = cli(["run", tJni]);
+    assert.equal(r3.status, 1);
+    assert.ok(r3.out.includes("check 未通过（1 错误），拒绝执行。") && !r3.out.includes("illtyped"), r3.out);
+
+    // 4) .jn 语法错 → check .jni 与 run .jni 均报 E0105 拒执行
+    const d4 = join(dir, "c4_parse");
+    mkdirSync(d4, { recursive: true });
+    const pJni = join(d4, "p.jni");
+    writeFileSync(pJni, "```jenny_decl\nmodule p\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 1\n```\n");
+    writeFileSync(join(d4, "p.jn"), "module p\npub fn f( -> i64 { return 1 }\n");
+    const c4 = cli(["check", pJni]);
+    assert.equal(c4.status, 1);
+    assert.ok(c4.out.includes("E0105_JN_PARSE_ERROR"), c4.out);
+    const r4 = cli(["run", pJni]);
+    assert.equal(r4.status, 1);
+    assert.ok(r4.out.includes("check 未通过"), r4.out);
+
+    // 5) 核对补充 #5：同时含错误（E0201）与警告（W0203）时，文本错误数与 --json checkErrors 均不计警告，checkCodes 含两类码
+    const d5 = join(dir, "c5_err_warn");
+    mkdirSync(d5, { recursive: true });
+    const ewJni = join(d5, "ew.jni");
+    writeFileSync(ewJni, "```jenny_decl\nmodule ew\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 1\n```\n");
+    writeFileSync(join(d5, "ew.jn"), "module ew\npub fn f() -> i64 {\n  val n: i64 = own 1\n  val s: String = String.from_str(\"a\")\n  val t: String = own s\n  val u: String = own s\n  return n\n}\n");
+    const r5Txt = cli(["run", ewJni]);
+    assert.equal(r5Txt.status, 1);
+    assert.ok(r5Txt.out.includes("run：check 未通过（1 错误），拒绝执行。"), `警告不应计入错误数：\n${r5Txt.out}`);
+    const r5Json = cli(["run", ewJni, "--json"]);
+    assert.equal(r5Json.status, 1);
+    const j5 = JSON.parse(r5Json.stdout) as RunJson;
+    assert.equal(j5.check, "failed");
+    assert.ok((j5.checkCodes ?? []).includes("E0201_USE_AFTER_OWN"), JSON.stringify(j5));
+    assert.ok((j5.checkCodes ?? []).includes("W0203_REDUNDANT_OWN"), JSON.stringify(j5));
+    assert.equal(j5.checkErrors, 1);
+    assert.equal(j5.checkErrors, errCodeCount(j5.checkCodes ?? []), `checkErrors 须等于错误码个数：${JSON.stringify(j5)}`);
+
+    // 6) T4-M4 双侧 E0109 去重（Channel + shared）与未闭合围栏进入 checkCodes
+    const d6 = join(dir, "c6_e109_fence");
+    mkdirSync(d6, { recursive: true });
+    const gJni = join(d6, "g.jni");
+    writeFileSync(gJni, "```jenny_decl\nmodule g\npub fn f(n: i64) -> i64\npub fn h(n: i64) -> i64\n```\n");
+    writeFileSync(join(d6, "g.jn"), "module g\npub fn f(n: i64) -> i64 {\n  val c: Channel<i64> = null\n  return n\n}\npub fn h(n: i64) -> i64 {\n  val x: shared i64 = null\n  return n\n}\n");
+    const r6Json = cli(["run", gJni, "--json"]);
+    assert.equal(r6Json.status, 1);
+    const j6 = JSON.parse(r6Json.stdout) as RunJson;
+    assert.equal(j6.check, "failed");
+    const e109Count = (j6.checkCodes ?? []).filter((c) => c?.startsWith("E0109")).length;
+    assert.equal(e109Count, 2, `Channel + shared 经 frontendRunAll 去重应恰报 2 条 E0109，实得 ${JSON.stringify(j6.checkCodes)}`);
+    assert.equal(j6.checkErrors, errCodeCount(j6.checkCodes ?? []));
+
+    const fenceJni = join(d6, "broken.jni");
+    writeFileSync(fenceJni, "```jenny_decl\nmodule broken\npub fn f() -> i64\n");
+    const r6Fence = cli(["run", fenceJni, "--json"]);
+    assert.equal(r6Fence.status, 1);
+    const j6f = JSON.parse(r6Fence.stdout) as RunJson;
+    assert.equal(j6f.check, "failed");
+    assert.equal(j6f.checkErrors, 1);
+    assert.ok((j6f.checkCodes ?? []).includes("E0105_JNI_PARSE_ERROR"), JSON.stringify(j6f));
+    assert.equal(j6f.checkErrors, errCodeCount(j6f.checkCodes ?? []));
+
+    // 7) 正例配对单元：check 双侧零诊断前置校验 + run .jni --json 通过且 files 精确匹配
+    const d7 = join(dir, "c7_pos");
+    mkdirSync(d7, { recursive: true });
+    const okJni = join(d7, "ok.jni");
+    const okJn = join(d7, "ok.jn");
+    writeFileSync(okJni, "```jenny_decl\nmodule ok\npub fn inc(x: i64) -> i64\n```\n\n```jenny_test\ninc(41) => 42\n```\n");
+    writeFileSync(okJn, "module ok\npub fn inc(x: i64) -> i64 { return x + 1 }\n");
+    assert.equal(cli(["check", okJn]).status, 0);
+    assert.equal(cli(["check", okJni]).status, 0);
+    const r7 = cli(["run", okJni, "--json"]);
+    assert.equal(r7.status, 0, r7.out);
+    const j7 = JSON.parse(r7.stdout) as RunJson;
+    assert.equal(j7.check, "passed");
+    assert.deepEqual(j7.files.map((f) => resolve(f)), [resolve(okJni), resolve(okJn)]);
+    assert.equal(j7.outcomes.length, 1);
+    assert.equal(j7.outcomes[0]?.kind, "pass");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("D324 导入闭包与根包锚点 CLI：同包/跨包/依赖测试区拦截、依赖 forbid 与 allow_effects 边界、正例与 pkgAnchor 回退", () => {
+  const jennyCli = join(compilerDir, "src/jenny.ts");
+  const cli = (args: readonly string[]) => {
+    const r = spawnSync(process.execPath, [jennyCli, ...args], { cwd: compilerDir, encoding: "utf8", timeout: 60_000 });
+    return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+  };
+  type RunJson = {
+    files: string[];
+    check: string;
+    checkErrors?: number;
+    checkCodes?: (string | null)[];
+    unsupported: string[];
+    outcomes: { name: string; kind: string; detail: string }[];
+  };
+  const errCodeCount = (codes: readonly (string | null)[]): number =>
+    codes.filter((c) => c === null || !c.startsWith("W")).length;
+
+  const dir = mkdtempSync(join(tmpdir(), "jenny_d324_closure_"));
+  try {
+    // 1) 同包跨模块：sub.jn 两次 own s → check main.{jn,jni} 零诊断（范围 B），run 均拒执行 E0201，files 等于装载全集
+    const d1 = join(dir, "pkg_sub_own");
+    mkdirSync(join(d1, "src"), { recursive: true });
+    writeFileSync(join(d1, "Tapestry.toml"), "[package]\nname = \"app\"\n");
+    const s1Jni = join(d1, "src/sub.jni");
+    const s1Jn = join(d1, "src/sub.jn");
+    const m1Jni = join(d1, "src/main.jni");
+    const m1Jn = join(d1, "src/main.jn");
+    writeFileSync(s1Jni, "```jenny_decl\nmodule sub\npub fn g() -> i64\n```\n");
+    writeFileSync(s1Jn, "module sub\npub fn g() -> i64 {\n  val s: String = String.from_str(\"a\")\n  val a: String = own s\n  val b: String = own s\n  return 1\n}\n");
+    writeFileSync(m1Jni, "```jenny_decl\nmodule main\nimport sub\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 1\n```\n");
+    writeFileSync(m1Jn, "module main\nimport sub\npub fn f() -> i64 { return sub.g() }\n");
+    assert.equal(cli(["check", m1Jn]).status, 0, "范围 B：check main.jn 不递归查 sub.jn");
+    assert.equal(cli(["check", m1Jni]).status, 0, "范围 B：check main.jni 不递归查 sub.jn");
+    const r1Jn = cli(["run", m1Jn, "--fn", "f"]);
+    assert.equal(r1Jn.status, 1);
+    assert.ok(r1Jn.out.includes("E0201_USE_AFTER_OWN") && r1Jn.out.includes("run：check 未通过（1 错误），拒绝执行。"), r1Jn.out);
+    const r1JniJson = cli(["run", m1Jni, "--json"]);
+    assert.equal(r1JniJson.status, 1);
+    const j1 = JSON.parse(r1JniJson.stdout) as RunJson;
+    assert.equal(j1.check, "failed");
+    assert.equal(j1.checkErrors, 1);
+    assert.equal(j1.checkErrors, errCodeCount(j1.checkCodes ?? []));
+    assert.deepEqual(
+      new Set(j1.files.map((f) => resolve(f))),
+      new Set([resolve(m1Jni), resolve(m1Jn), resolve(s1Jn), resolve(s1Jni)]),
+      "run --json 的 files 须等于实际检查与装载的文件全集",
+    );
+
+    // 2) 跨包路径依赖：dep/mod.jn 所有权错误 → run 均拒执行 E0201
+    const d2 = join(dir, "xpkg_own");
+    mkdirSync(join(d2, "dep"), { recursive: true });
+    writeFileSync(join(d2, "Tapestry.toml"), "[package]\nname = \"app\"\n\n[dependencies]\ndep = { path = \"./dep\" }\n");
+    writeFileSync(join(d2, "dep/Tapestry.toml"), "[package]\nname = \"dep\"\n");
+    writeFileSync(join(d2, "dep/mod.jni"), "```jenny_decl\nmodule dep\npub fn g() -> i64\n```\n");
+    writeFileSync(join(d2, "dep/mod.jn"), "module dep\npub fn g() -> i64 {\n  val s: String = String.from_str(\"a\")\n  val a: String = own s\n  val b: String = own s\n  return 1\n}\n");
+    const m2Jni = join(d2, "mod.jni");
+    const m2Jn = join(d2, "mod.jn");
+    writeFileSync(m2Jni, "```jenny_decl\nmodule app\nimport dep\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 1\n```\n");
+    writeFileSync(m2Jn, "module app\nimport dep\npub fn f() -> i64 { return dep.g() }\n");
+    assert.equal(cli(["check", m2Jn]).status, 0);
+    assert.equal(cli(["check", m2Jni]).status, 0);
+    const r2Jn = cli(["run", m2Jn, "--fn", "f"]);
+    assert.equal(r2Jn.status, 1);
+    assert.ok(r2Jn.out.includes("E0201_USE_AFTER_OWN") && r2Jn.out.includes("check 未通过"), r2Jn.out);
+    const r2Jni = cli(["run", m2Jni]);
+    assert.equal(r2Jni.status, 1);
+    assert.ok(r2Jni.out.includes("E0201_USE_AFTER_OWN") && r2Jni.out.includes("check 未通过"), r2Jni.out);
+
+    // 3) 依赖模块配对 .jni 测试区错型 → run main.jn 与 run main.jni 均拒执行 E0345
+    const d3 = join(dir, "dep_jni_test_err");
+    mkdirSync(join(d3, "src"), { recursive: true });
+    writeFileSync(join(d3, "Tapestry.toml"), "[package]\nname = \"app\"\n");
+    writeFileSync(join(d3, "src/sub.jni"), "```jenny_decl\nmodule sub\npub fn g(x: i64) -> i64\n```\n\n```jenny_test\ntest \"bad\" { g(true) }\n```\n");
+    writeFileSync(join(d3, "src/sub.jn"), "module sub\npub fn g(x: i64) -> i64 { return x + 1 }\n");
+    const m3Jni = join(d3, "src/main.jni");
+    const m3Jn = join(d3, "src/main.jn");
+    writeFileSync(m3Jni, "```jenny_decl\nmodule main\nimport sub\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 2\n```\n");
+    writeFileSync(m3Jn, "module main\nimport sub\npub fn f() -> i64 { return sub.g(1) }\n");
+    assert.equal(cli(["check", m3Jn]).status, 0);
+    assert.equal(cli(["check", m3Jni]).status, 0);
+    for (const args of [["run", m3Jn, "--fn", "f"], ["run", m3Jni]] as const) {
+      const r = cli(args);
+      assert.equal(r.status, 1, `${args.join(" ")} 应拒执行`);
+      assert.ok(r.out.includes("E0345_TYPE_MISMATCH") && r.out.includes("check 未通过"), r.out);
+    }
+
+    // 4) 核对补充 #2(a)：跨包依赖自身声明 gc_policy = "forbid" 用了 gc，run cyclic 根包仍报 E0520；CLI --gc-policy=forbid 透传到依赖
+    const d4 = join(dir, "xpkg_gc_forbid");
+    mkdirSync(join(d4, "dep"), { recursive: true });
+    writeFileSync(join(d4, "Tapestry.toml"), "[package]\nname = \"app\"\n\n[dependencies]\ndep = { path = \"./dep\" }\n");
+    writeFileSync(join(d4, "dep/Tapestry.toml"), "[package]\nname = \"dep\"\n\n[build]\ngc_policy = \"forbid\"\n");
+    writeFileSync(join(d4, "dep/mod.jn"), "module dep\npub struct N { pub v: i64 }\npub fn mk() -> i64 {\n  val p: gc N = new gc N { v: 7 }\n  return p.v\n}\n");
+    const m4Jn = join(d4, "mod.jn");
+    writeFileSync(m4Jn, "module app\nimport dep\npub fn f() -> i64 { return dep.mk() }\n");
+    const r4Self = cli(["run", m4Jn, "--fn", "f", "--json"]);
+    assert.equal(r4Self.status, 1);
+    const j4Self = JSON.parse(r4Self.stdout) as RunJson;
+    assert.equal(j4Self.check, "failed");
+    assert.ok((j4Self.checkCodes ?? []).includes("E0520_GC_FORBIDDEN_BY_POLICY"), JSON.stringify(j4Self));
+    // 依赖改为 cyclic 后，根包命令行 --gc-policy=forbid 仍透传拦住依赖模块
+    writeFileSync(join(d4, "dep/Tapestry.toml"), "[package]\nname = \"dep\"\n");
+    const r4Cli = cli(["run", m4Jn, "--fn", "f", "--gc-policy=forbid", "--json"]);
+    assert.equal(r4Cli.status, 1);
+    const j4Cli = JSON.parse(r4Cli.stdout) as RunJson;
+    assert.equal(j4Cli.check, "failed");
+    assert.ok((j4Cli.checkCodes ?? []).includes("E0520_GC_FORBIDDEN_BY_POLICY"), JSON.stringify(j4Cli));
+
+    // 5) 核对补充 #2(b)：依赖包自身 [package] allow_effects 上界在锚点视图下生效，不被根包授权放宽
+    const d5 = join(dir, "xpkg_effects");
+    mkdirSync(join(d5, "dep"), { recursive: true });
+    writeFileSync(join(d5, "Tapestry.toml"), "[package]\nname = \"app\"\nallow_effects = [\"IO\"]\n\n[dependencies]\ndep = { path = \"./dep\", allow_effects = [\"IO\"] }\n");
+    writeFileSync(join(d5, "dep/Tapestry.toml"), "[package]\nname = \"dep\"\nallow_effects = []\n");
+    writeFileSync(join(d5, "dep/mod.jn"), "module dep\nimport std.io\npub fn say() -> i64 {\n  io.println(\"hi\")\n  return 1\n}\n");
+    const m5Jn = join(d5, "mod.jn");
+    writeFileSync(m5Jn, "module app\nimport dep\npub fn f() -> i64 { return dep.say() }\n");
+    const r5Eff = cli(["run", m5Jn, "--fn", "f", "--json"]);
+    assert.equal(r5Eff.status, 1);
+    const j5Eff = JSON.parse(r5Eff.stdout) as RunJson;
+    assert.equal(j5Eff.check, "failed");
+    assert.ok((j5Eff.checkCodes ?? []).includes("E0204_EFFECT_GRANT_VIOLATION"), `依赖包未授 IO 须报 E0204：${JSON.stringify(j5Eff)}`);
+    assert.equal(j5Eff.checkErrors, errCodeCount(j5Eff.checkCodes ?? []));
+
+    // 6) 核对补充 #2(c)：跨包正例（带 module 头）与同包跨模块正例，check 零诊断前置校验 + run 通过且无 E0501/E0514
+    const d6 = join(dir, "xpkg_pos");
+    mkdirSync(join(d6, "dep"), { recursive: true });
+    writeFileSync(join(d6, "Tapestry.toml"), "[package]\nname = \"app\"\n\n[dependencies]\ndep = { path = \"./dep\" }\n");
+    writeFileSync(join(d6, "dep/Tapestry.toml"), "[package]\nname = \"dep\"\n");
+    const dep6Jni = join(d6, "dep/mod.jni");
+    const dep6Jn = join(d6, "dep/mod.jn");
+    const m6Jni = join(d6, "mod.jni");
+    const m6Jn = join(d6, "mod.jn");
+    writeFileSync(dep6Jni, "```jenny_decl\nmodule dep\npub fn add1(x: i64) -> i64\n```\n");
+    writeFileSync(dep6Jn, "module dep\npub fn add1(x: i64) -> i64 { return x + 1 }\n");
+    writeFileSync(m6Jni, "```jenny_decl\nmodule app\nimport dep\npub fn f() -> i64\n```\n\n```jenny_test\nf() => 42\n```\n");
+    writeFileSync(m6Jn, "module app\nimport dep\npub fn f() -> i64 { return dep.add1(41) }\n");
+    for (const f of [dep6Jni, dep6Jn, m6Jni, m6Jn]) {
+      assert.equal(checkFile(f, false).totalDiags, 0, `${f} 应零诊断`);
+    }
+    const r6Jn = cli(["run", m6Jn, "--fn", "f", "--json"]);
+    assert.equal(r6Jn.status, 0, r6Jn.out);
+    const j6Jn = JSON.parse(r6Jn.stdout) as RunJson;
+    assert.equal(j6Jn.check, "passed");
+    assert.equal(j6Jn.outcomes[0]?.kind, "pass");
+    const r6Jni = cli(["run", m6Jni, "--json"]);
+    assert.equal(r6Jni.status, 0, r6Jni.out);
+    const j6Jni = JSON.parse(r6Jni.stdout) as RunJson;
+    assert.equal(j6Jni.check, "passed");
+    assert.equal(j6Jni.outcomes[0]?.kind, "pass");
+    assert.deepEqual(
+      new Set(j6Jni.files.map((f) => resolve(f))),
+      new Set([resolve(m6Jni), resolve(m6Jn), resolve(dep6Jn), resolve(dep6Jni)]),
+    );
+
+    // 7) 核对补充 #2(d)：pkgAnchor 命中无 Tapestry.toml 仅含 pkg.jni 子包时不误报 E0514，且未命中独立文件时正确回退 loadPackage(file)
+    const d7 = join(dir, "subpkg_anchor");
+    mkdirSync(join(d7, "a"), { recursive: true });
+    writeFileSync(join(d7, "Tapestry.toml"), "[package]\nname = \"app\"\n\n[dependencies]\na = { path = \"a\" }\n");
+    writeFileSync(join(d7, "a/pkg.jni"), "```jenny_decl\nmodule a\npub fn add2(k: i64) -> i64\n```\n");
+    const a7Jn = join(d7, "a/pkg.jn");
+    writeFileSync(a7Jn, "module a\npub fn add2(k: i64) -> i64 { return k + 2 }\n");
+    const m7Jn = join(d7, "main.jn");
+    writeFileSync(m7Jn, "import a\npub fn f() -> i64 { return a.add2(40) }\ntest \"ok\" { assert(f() == 42) }\n");
+    const r7Run = cli(["run", m7Jn, "--json"]);
+    assert.equal(r7Run.status, 0, r7Run.out);
+    const j7Run = JSON.parse(r7Run.stdout) as RunJson;
+    assert.equal(j7Run.check, "passed");
+    assert.equal(j7Run.outcomes[0]?.kind, "pass");
+    const r7Hit = frontendRun(a7Jn, true, false, undefined, m7Jn);
+    assert.equal(r7Hit.errors, 0, `pkgAnchor 命中 a/pkg.jn 不得退回 D326 假 E0514，实得 errors=${r7Hit.errors}`);
+    const unrelated = join(dir, "unrelated.jn");
+    writeFileSync(unrelated, "fn bad() -> i64 {\n  val s: String = String.from_str(\"x\")\n  val a: String = own s\n  val b: String = own s\n  return 1\n}\n");
+    const r7Miss = frontendRun(unrelated, true, false, undefined, m7Jn);
+    assert.equal(r7Miss.errors, 1, `pkgAnchor 未命中独立文件须回退 loadPackage(file) 并检出 E0201，实得 errors=${r7Miss.errors}`);
+    assert.ok(r7Miss.current.segs.flatMap((s) => s.diagnostics).some((d) => d.code === "E0201_USE_AFTER_OWN"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
