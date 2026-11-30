@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -67,6 +67,12 @@
 - **做了什么**：已完成 B2 形式化先行任务的第 0 步设计卡并提交，把托管对象、独占盒和句柄表三类节点以及五类强引用持有位置的建模、三条核心定理的精确陈述和 20 个正反验证案例都理顺了。逐卷核对下来，几份现行规范在根集合、句柄延迟表项追踪和先析构后摘根次序上完全一致，没有需要你拍板的规范矛盾或空白。另外扫描工具测试时提前发现了一个接线坑：如果直接让检查脚本互相导入，会撞上已有测试替身和顶层异步守卫，所以在方案里改成把向量清单抽成一份公共清单共用，留了 4 个工程口径请验收线直接核对确认。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m38s · 测试耗时 0s · Token 387.8k（in 324.6k / out 63.2k / think 40.6k / cache 5.26M） · 1 轮
 - **相关产出**：提交 `8914f647` · [docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-11-30 15:35:31 +09:00）
+
+- **做了什么**：这一步只审实施方交的设计方案，没有改代码。方案把规范里的托管对象、原生盒、句柄表项和五类持有位置逐条对上了 Lean 定义。三条要证的定理（计数守恒、环审计判据、先析构后摘根）写法有实质内容，不是算术上的恒等式。工具改动也按要求只留一份向量清单。我放行进入编码，但补了几条要求：作用域出口的反例要按规范的字段逆序析构来构造；清扫只能定义一份；除了重复释放，释放后访问也要排除；“已析构字段立刻从追踪视图消失”这个建模前提要写清楚并标出规范依据，实施中如果发现规范管不到就停下来问您。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m55s · 测试耗时 0s · Token 1.54M（in 36 / out 21.3k / think 15.1k / cache 1.40M） · $1.67 · 20 轮
+- **相关产出**：提交 `cc005d3f` · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +80,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261130-formal-b2-gc-cycle-audit · S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 10m38s（Agent 10m38s + 测试 0s）
-- **累计 Token 与费用**：agy 387.8k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 14m33s（Agent 14m33s + 测试 0s）
+- **累计 Token 与费用**：agy 387.8k · claude 1.54M ($1.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [详细流水](runs/T-20261130-formal-b2-gc-cycle-audit.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
