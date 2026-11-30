@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261130-formal-b2-gc-cycle-audit | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器用 GIT_CONFIG_COUNT/KEY_0/VALUE_0 环境变量把 core | 低 | 已处理 | [issues/T-20261130-formal-b2-gc-cycle-audit.md](issues/T-20261130-formal-b2-gc-cycle-audit.md) | — |
+| P02 | T-20261130-formal-b2-gc-cycle-audit | 验收线退回：R1：AuditVectorEval / formatAuditVectorJson 按第 0 步 §0.6 补齐以下字段，全部由 Lean 同源函 | 低 | 待处理 | [issues/T-20261130-formal-b2-gc-cycle-audit.md](issues/T-20261130-formal-b2-gc-cycle-audit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -85,6 +86,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261130-formal-b2-gc-cycle-audit。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m6s
 - **相关产出**：提交 `e1524cdc`
+
+#### 步骤 5：独立验收（REWORK）（2026-11-30 18:32:13 +09:00）
+
+- **做了什么**：这单的数学部分没有问题：三条定理都证明了，我在临时副本上做了 6 刀破坏测试，比如去掉 Deferred 句柄的追踪、把作用域出口改成先摘根，6 刀全部让证明编译失败，说明定理确实锁住了关键规则。问题出在交给下游的测试向量：文件里每个用例只给了“几个对象、几个盒”这样的计数和结论，没有给对象之间怎么连、哪些是根、用的是哪种审计器。S2.6 拿到它没法在运行时复现场景，这和第 0 步已确认的格式不符，实施方也没有说明为什么改。第 0 步约定的“gc 对象经句柄载荷又指回自己”这种跨界环用例也被删掉了，几处判定标签名和对照表编号也对不上，所以退回补齐。这次返工只改向量导出和文档，不用动定理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 13m7s · 测试耗时 25m6s · Token 6.77M（in 84 / out 38.2k / think 16.3k / cache 6.51M） · $3.86 · 45 轮
+- **相关产出**：提交 `6d52a09b` · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md) · [docs/tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py](../../../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_probes/withdraw_mutations.py) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,13 +99,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261130-formal-b2-gc-cycle-audit · S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h32m（Agent 2h25m + 测试 7m6s）
-- **累计 Token 与费用**：agy 4.52M · claude 1.54M ($1.67)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 3h10m（Agent 2h38m + 测试 32m12s）
+- **累计 Token 与费用**：agy 4.52M · claude 8.30M ($5.53)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [详细流水](runs/T-20261130-formal-b2-gc-cycle-audit.md)
 - **需你留意的任务事项（共 4 项）**：
   - S2.6 合成析构契约告知：定理 ③ 充分性显式依赖复合局部释放单个 gc 字段后该槽立即置空并对 trace_fn 不可见（依据 next/03 §3.2 第 1 条、§2.2），已记入卷首注释、任务日志与交接单汇总，供 S2.6 设计卡与实施单固化为不变量。
   - rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 按 next/03 §2.2 第 5 条覆盖）。
   - tools/orchestrator/gates.ts:497 通过 formalModeFor 自动继承 tools/preflight.ts 基于 tools/lib/formal_vectors.ts 的新分组，本单未改动 tools/orchestrator/。
   - 基线既有无关测试漂移：全量运行 tools/tests/preflight_hooks_tickets_test.ts 时 162/164 通过（本单 case12 41/41 全绿），仅既有的 case6 失败 2 条断言，根因是 develop 基线上 compiler/src/check_file.ts:444 的 checkFile 签名已新增 gcOpts?: GcPolicyOptions 参数导致 case6 第 507 行硬编码 INJECT_ANCHOR 失配。因超出本单范围未顺手修改，供后续单独修复。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器用 GIT_CONFIG_COUNT/KEY_0/VALUE_0 环境变量把 core.hooksPath 强制指向验收 worktree 钩子；这些变量会传进 preflight_hooks_tickets_test.ts 新建的临时迷你仓库，首笔提交被验收写入规则拒绝，测试直接抛异常。SOP 和提示词都没提到这点；验收线用 env -u 去掉这三个变量后才完成复核。
 <!-- ORCH:END:human_summary -->
