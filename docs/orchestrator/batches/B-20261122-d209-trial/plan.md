@@ -14,7 +14,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 待指派 | 排队，等依赖进入基准（进度 0/8） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · 流水（启动后由 `plan_sync` 生成） |
+| T-20261122-d209 | 消除 decl_check 平行状态 activeCandidateSets（台账 D209） | — | agy-code → claude-acceptance | 已关闭（本批未执行，由 `T-20261122-d209-v11` 重跑并验收合入 `56b562e4`） | 未执行（2026-11-30 对齐） | orch/T-20261122-d209 | [交接单](../../../handoff/T-20261122-d209.md) · 流水（启动后由 `plan_sync` 生成） |
 <!-- ORCH:END:tasks -->
 
 ## 3. 逐任务步骤检查清单
