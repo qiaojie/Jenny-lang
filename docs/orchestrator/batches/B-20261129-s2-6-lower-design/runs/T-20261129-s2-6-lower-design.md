@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-s2-6-lower-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-s2-6-lower-design
-- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：b6a8bb44
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h12m（Agent 34m40s + 测试 37m35s）；消耗：agy 855.5k · claude 3.76M ($2.62)
+- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：247e83df
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h14m（Agent 37m4s + 测试 37m35s）；消耗：agy 855.5k · claude 6.50M ($3.90)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-11-30 22:05:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-11-30 22:17:07 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0aaceffb |
 | 2026-11-30 22:22:46 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-s2-6-lower-design |
+| 2026-11-30 22:25:17 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工熔断（验收线判定不宜自动续返工（doc_fix）：R7 与上轮 R2 同根因（审计真值）；决策单 docs/orchestrator/batches/B-20261129-s2-6-lower-design/decisions/T-20261129-s2-6-lower-design_Q1.md |
 
 ## 主控实测
 
