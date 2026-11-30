@@ -46,18 +46,88 @@
           "note": "撤回对象销毁时的弱表代际推进/退役 → 新对象复用槽位后旧弱引用发生 ABA 误升级"
         }
       ]
+    },
+    {
+      "spec": "GcTeardownK7.tla",
+      "cfg": "GcTeardownK7.cfg",
+      "mutations": [
+        {
+          "id": "K7-M1",
+          "file": "GcTeardownK7.tla",
+          "find": "RESUME_FROM_CURSOR          == TRUE",
+          "replace": "RESUME_FROM_CURSOR          == FALSE",
+          "expectInvariant": ["Inv_NoRedo", "Inv_NoDoubleDestroy"],
+          "note": "撤回首次故障后的三层续点保存，重置游标回起点 → 重跑已完成字段与表项"
+        },
+        {
+          "id": "K7-M2",
+          "file": "GcTeardownK7.tla",
+          "find": "GUARD_RELEASE_NO_DESTROY    == TRUE",
+          "replace": "GUARD_RELEASE_NO_DESTROY    == FALSE",
+          "expectInvariant": "Inv_NoDoubleDestroy",
+          "note": "撤回 Destroying 期 guard 归还不触发析构防线 → 归零同步析构后被工作集二次析构"
+        },
+        {
+          "id": "K7-M3",
+          "file": "GcTeardownK7.tla",
+          "find": "ESCALATE_SECOND_FAULT       == TRUE",
+          "replace": "ESCALATE_SECOND_FAULT       == FALSE",
+          "expectInvariant": "Inv_SecondFaultFatal",
+          "note": "撤回二次故障升格 FAULT_DURING_TEARDOWN → 连续两次故障未进入 Fatal"
+        },
+        {
+          "id": "K7-M4",
+          "file": "GcTeardownK7.tla",
+          "find": "INCLUDE_DEFERRED_IN_WORKSET == TRUE",
+          "replace": "INCLUDE_DEFERRED_IN_WORKSET == FALSE",
+          "expectInvariant": "Inv_NoSkip",
+          "note": "撤回工作集纳入 Deferred 表项 → Deferred 项未处理即进入 Drained"
+        },
+        {
+          "id": "K7-M5",
+          "file": "GcTeardownK7.tla",
+          "find": "RC_ONLY_SKIP_S2_2           == TRUE",
+          "replace": "RC_ONLY_SKIP_S2_2           == FALSE",
+          "expectInvariant": "Inv_RcOnlyDispatch",
+          "note": "撤回 rc_only 跳过第 2.2 步封闭前追踪 → rc_only 误跑后备追踪"
+        },
+        {
+          "id": "K7-M6",
+          "file": "GcTeardownK7.tla",
+          "find": "REPORT_RC_ONLY_CYCLE_LEAK   == TRUE",
+          "replace": "REPORT_RC_ONLY_CYCLE_LEAK   == FALSE",
+          "expectInvariant": "Inv_RcOnlyDispatch",
+          "note": "撤回 rc_only Debug 第 5 步输出 GC_CYCLE_LEAK_DETECTED → 漏报残余强环诊断"
+        },
+        {
+          "id": "K7-M7",
+          "file": "GcTeardownK7.tla",
+          "find": "CLEAR_DETACHED_EDGE         == TRUE",
+          "replace": "CLEAR_DETACHED_EDGE         == FALSE",
+          "expectInvariant": "Inv_NoDoubleRelease",
+          "note": "撤回拆边指向存活对象后的清槽 → 续做重入或入度失衡触发重复 release（A13-R9）"
+        }
+      ]
     }
   ],
   "auxiliary": [
     {
       "cfg": "GcRcGuardTrace.cfg",
       "reason": "见证与故障回滚轨迹诱捕配置，由 formal/tla/export_traces.ts 驱动，不作基准全状态运行"
+    },
+    {
+      "cfg": "GcTeardownK7Trace.cfg",
+      "reason": "域结束 K7 故障恢复与策略分流轨迹诱捕配置，由 formal/tla/export_teardown_vectors.ts 驱动，不作基准全状态运行"
     }
   ],
   "vectorExports": [
     {
       "vector": "gc_rc_guard_traces.json",
       "argv": ["node", "formal/tla/export_traces.ts"]
+    },
+    {
+      "vector": "gc_teardown_k7_vectors.json",
+      "argv": ["node", "formal/tla/export_teardown_vectors.ts"]
     }
   ]
 }
