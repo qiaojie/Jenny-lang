@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
+| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -84,6 +84,12 @@
 - **做了什么**：这张设计卡把 GC 降级逻辑抽成共用层、给参考运行时加独立审计的整体思路是对的，引用的代码位置我抽查了约 60 处，全部准确。退回的原因是审计规则本身有两处会“冤枉好人”：一是规范要求借用参数也登记成根，卡里的悬根判据却会把这类合法登记报成错；二是运行时在分配对象那一刻，正在构造的数据还没放进任何变量，卡里的“真值”数不到它，压力模式会误报计数不守恒。另外有四处小缺口：新守卫和现有代码冲突、抽取工具函数时漏了两个依赖、新违例类型在差分工具里怎么归类没写、和形式化模型的对应关系没写。这些都只需要改设计卡的文字，不涉及代码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m29s · 测试耗时 26m9s · Token 3.76M（in 66 / out 33.1k / think 14.6k / cache 3.57M） · $2.62 · 35 轮
 - **相关产出**：提交 `87aaa596` · [docs/tests/2026-11-30_s2_6_lower_design_acceptance.md](../../../tests/2026-11-30_s2_6_lower_design_acceptance.md) · [docs/handoff/T-20261129-s2-6-lower-design.md](../../../handoff/T-20261129-s2-6-lower-design.md)
+
+#### 步骤 4：返工修改（第 1 轮）（2026-11-30 22:17:07 +09:00）
+
+- **做了什么**：已完成 S2.6 结构设计卡的返工修订（v2，提交 b37e0764，共 782 行），逐条关闭了独立评审提出的 R1～R6 六项问题，并明确了 S2.6-3 起 jenny run CLI 与运行时一并默认开启 gcAuditMode: "normal"（零非 GC 税、支持 --gc-audit 覆盖）。返工任务日志与交接单返工汇总已提交（0aaceffb），纯文档零代码改动；提交态实测 docs_audit 失效链接 0 个、preflight 全部通过，等待验收线复审。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m4s · 测试耗时 0s · Token 284.6k（in 225.1k / out 59.5k / think 16.4k / cache 4.27M） · 2 轮
+- **相关产出**：提交 `0aaceffb` · [docs/log/tasks/T-20261129-s2-6-lower-design.md](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [docs/handoff/T-20261129-s2-6-lower-design.md](../../../handoff/T-20261129-s2-6-lower-design.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -91,15 +97,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-s2-6-lower-design · S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 55m38s（Agent 23m36s + 测试 32m2s）
-- **累计 Token 与费用**：agy 570.9k · claude 3.76M ($2.62)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h6m（Agent 34m40s + 测试 32m2s）
+- **累计 Token 与费用**：agy 855.5k · claude 3.76M ($2.62)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [详细流水](runs/T-20261129-s2-6-lower-design.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - next/03 §6.4 将白集合置 DEAD 写在清扫第 6 步，而 runtime/04 §3.2 写在清扫第 1 阶段与弱项失效同批，不影响 S2.6（不执行清扫），建议 S2.7 或 B3 开工前核对统一。
   - S2.6-1 将 verify/type_names.ts 下沉至 sema/type_names.ts 时须同步改 compiler/src/state_reset.ts，按 SOP §5 该单实施期 G4 须跑 regress --full --with-cli。
   - 按 next/03 §8.6 #1 将活跃 KA 隐式守卫（GcGuardV）显式纳入影子帧根槽与 jrt 独立真值遍历，避免别名覆写窗口内安全点漏根。
   - TEMP(T17) 在 S2.6 期间原样保留，待 S2.7 落地后备追踪与域结束第 2～7 步后退役。
+  - next/03 §6.4（第 6 步）与 runtime/04 §3.2（第 1 阶段）关于清扫置 DEAD 时机的措辞差异不影响 S2.6，建议在 S2.7 或 B3 前核对统一。
+  - S2.6-1 将 verify/type_names.ts 迁至 sema/type_names.ts 触及 state_reset.ts，按 SOP §5 实施期 G4 须跑 regress --full --with-cli，起草 S2.6-1 交接单时需注明。
+  - S2.6-2b 单独合入时 RuntimeOptions.gcAuditMode 默认先设 off（单测与 E18 24 向量显式启用）以保既有回归全绿；S2.6-3 接通 gen.ts 与 corpus.ts/ref_exec.ts/fuzz.ts 的 GC_AUDIT_* auditDefects 硬失败分类的同时，将默认值（含 jenny run CLI）统一翻转为 normal。
+  - TEMP(T17) 在 S2.6 原样保留不动，待 S2.7 退役；历史一次性脚本 compiler/tools/decl_split_manifest.ts 不在 S2.6-1 修改范围内。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告名为 docs/tests/<日期>_s2_6_lower_design_review.md，编排提示词指定 docs/tests/2026-11-30_s2_6_lower_design_acceptance.md，两者不一致；按编排提示词命名，并在报告中注明。
 <!-- ORCH:END:human_summary -->
