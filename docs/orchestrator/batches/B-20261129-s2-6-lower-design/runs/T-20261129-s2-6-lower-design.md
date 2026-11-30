@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-s2-6-lower-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-s2-6-lower-design
-- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：52d5460c
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h30m（Agent 47m26s + 测试 43m3s）；消耗：agy 1.04M · claude 6.50M ($3.90)
+- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：5236a87b
+- 当前阶段：READY_TO_MERGE（等待用户合并）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h32m（Agent 49m9s + 测试 43m3s）；消耗：agy 1.04M · claude 8.73M ($4.91)
 
 ## 状态迁移
 
@@ -23,6 +23,7 @@
 | 2026-11-30 22:44:23 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按建议处理 |
 | 2026-11-30 22:54:48 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0f3af6cd |
 | 2026-11-30 23:00:22 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-s2-6-lower-design |
+| 2026-11-30 23:02:14 +09:00 | ACCEPTING | READY_TO_MERGE | 独立验收通过（PASS_WITH_NOTES），终态已推送 orch/T-20261129-s2-6-lower-design |
 
 ## 主控实测
 
@@ -43,6 +44,10 @@
 - S2.6-2b 单独合入时 RuntimeOptions.gcAuditMode 默认先设 off（单测与 E18 24 向量显式启用）以保既有回归全绿；S2.6-3 接通 gen.ts 与 corpus.ts/ref_exec.ts/fuzz.ts 的 GC_AUDIT_* auditDefects 硬失败分类的同时，将默认值（含 jenny run CLI）统一翻转为 normal。
 - TEMP(T17) 在 S2.6 原样保留不动，待 S2.7 退役；历史一次性脚本 compiler/tools/decl_split_manifest.ts 不在 S2.6-1 修改范围内。
 - S2.6-2b 包含 runtime/jrt.ts 析构路径语义层重构（exit/tend 先析构再移出、dropValue alreadyTracked + inFlightOwners + finally 移出标记、dropDetachedCells），触及 E18、E20～E24 全量执行路径与 fuzz，本单默认先设 gcAuditMode 为 off；S2.6-3 接通 gen.ts 与 corpus.ts/ref_exec.ts/fuzz.ts 的 GC_AUDIT_* auditDefects 硬失败分类的同时，将默认值（含 jenny run CLI）统一翻转为 normal。
+- S2.6 各实施单要等用户确认拆单方案（S2.6-1 → 2a ∥ 2b → 3）后再起草，本单验收通过不等于已批准拆单。
+- S2.6-2b 是 jrt 析构路径的语义重构（exit / tend 改为先析构再移出、dropValue 全分支的移出标记移到 finally），会影响 E18、E20～E24 与 fuzz，起草交接单时应要求 G4 跑全量回归和新种子 fuzz。
+- 设计卡机制 2 有一处标签笔误：:6177 实际是 consumeMatchHost，:3514-3515 是 discard，jrt.ts 里没有 dropVal 函数；不影响方案，起草 S2.6-2b 时更正。
+- next/03 §6.4 与 runtime/04 §3.2 对置 DEAD 时机的措辞差异仍待 S2.7 开工前核对。
 
 ## 流程摩擦
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
+| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 4/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -121,6 +121,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261129-s2-6-lower-design。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m28s
 - **相关产出**：提交 `52d5460c`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-11-30 23:02:12 +09:00）
+
+- **做了什么**：设计卡这轮按您选的方案 A，把“审计时哪些值要算进去”从逐个列举窗口改成了一条统一规则：凡是还持有引用的值，都必须登记在运行时自己的五处账本之一；析构函数会自己登记正在析构的值，作用域退出也改成先析构、再移出。我把运行时里全部 25 处析构调用逐一对过，没有发现漏登记或重复登记；同时新增了一道保险：万一账本本身对不上，会报单独的错误，不会被误当成编译器降级的毛病。设计卡已验收，只有一处函数名标错的小笔误，留到起草实施单时顺手改。接下来需要您确认四单拆分方案，才能开始起草实施单。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m43s · 测试耗时 0s · Token 2.23M（in 18 / out 11.0k / think 2.9k / cache 2.17M） · $1.01 · 11 轮
+- **相关产出**：提交 `5236a87b` · [docs/tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md](../../../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md) · [docs/handoff/T-20261129-s2-6-lower-design.md](../../../handoff/T-20261129-s2-6-lower-design.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -128,11 +134,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-s2-6-lower-design · S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h30m（Agent 47m26s + 测试 43m3s）
-- **累计 Token 与费用**：agy 1.04M · claude 6.50M ($3.90)
+- **结论**：独立验收与全量门禁全部通过（自动返工 2 次），分支 `orch/T-20261129-s2-6-lower-design` 已推送，待合入 develop。
+- **总耗时拆解**：总 1h32m（Agent 49m9s + 测试 43m3s）
+- **累计 Token 与费用**：agy 1.04M · claude 8.73M ($4.91)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [详细流水](runs/T-20261129-s2-6-lower-design.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 13 项）**：
   - next/03 §6.4 将白集合置 DEAD 写在清扫第 6 步，而 runtime/04 §3.2 写在清扫第 1 阶段与弱项失效同批，不影响 S2.6（不执行清扫），建议 S2.7 或 B3 开工前核对统一。
   - S2.6-1 将 verify/type_names.ts 下沉至 sema/type_names.ts 时须同步改 compiler/src/state_reset.ts，按 SOP §5 该单实施期 G4 须跑 regress --full --with-cli。
   - 按 next/03 §8.6 #1 将活跃 KA 隐式守卫（GcGuardV）显式纳入影子帧根槽与 jrt 独立真值遍历，避免别名覆写窗口内安全点漏根。
@@ -142,6 +148,10 @@
   - S2.6-2b 单独合入时 RuntimeOptions.gcAuditMode 默认先设 off（单测与 E18 24 向量显式启用）以保既有回归全绿；S2.6-3 接通 gen.ts 与 corpus.ts/ref_exec.ts/fuzz.ts 的 GC_AUDIT_* auditDefects 硬失败分类的同时，将默认值（含 jenny run CLI）统一翻转为 normal。
   - TEMP(T17) 在 S2.6 原样保留不动，待 S2.7 退役；历史一次性脚本 compiler/tools/decl_split_manifest.ts 不在 S2.6-1 修改范围内。
   - S2.6-2b 包含 runtime/jrt.ts 析构路径语义层重构（exit/tend 先析构再移出、dropValue alreadyTracked + inFlightOwners + finally 移出标记、dropDetachedCells），触及 E18、E20～E24 全量执行路径与 fuzz，本单默认先设 gcAuditMode 为 off；S2.6-3 接通 gen.ts 与 corpus.ts/ref_exec.ts/fuzz.ts 的 GC_AUDIT_* auditDefects 硬失败分类的同时，将默认值（含 jenny run CLI）统一翻转为 normal。
+  - S2.6 各实施单要等用户确认拆单方案（S2.6-1 → 2a ∥ 2b → 3）后再起草，本单验收通过不等于已批准拆单。
+  - S2.6-2b 是 jrt 析构路径的语义重构（exit / tend 改为先析构再移出、dropValue 全分支的移出标记移到 finally），会影响 E18、E20～E24 与 fuzz，起草交接单时应要求 G4 跑全量回归和新种子 fuzz。
+  - 设计卡机制 2 有一处标签笔误：:6177 实际是 consumeMatchHost，:3514-3515 是 discard，jrt.ts 里没有 dropVal 函数；不影响方案，起草 S2.6-2b 时更正。
+  - next/03 §6.4 与 runtime/04 §3.2 对置 DEAD 时机的措辞差异仍待 S2.7 开工前核对。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告名为 docs/tests/<日期>_s2_6_lower_design_review.md，编排提示词指定 docs/tests/2026-11-30_s2_6_lower_design_acceptance.md，两者不一致；按编排提示词命名，并在报告中注明。
 <!-- ORCH:END:human_summary -->
