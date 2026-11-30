@@ -1,0 +1,77 @@
+# 批次 `B-20261201-formal-b3-gc-teardown-k7` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+> 本附录专门给项目负责人阅读。**附 1** 用人话讲清本批次的目标与方案；**附 2** 由编排器在每完成一步后自动追加人话过程、本地时间与耗时/Token 账单；**附 3** 汇总最终结果与需你留意的事。
+
+### 附 1. 任务目标、背景与实施方案
+
+本批次一单，是 Wave 2 `S2.7` 的形式化先行 `B3`。实施 **`gemini-4-neon-high`**，验收 **`opus-high`**；走第 0 步。执行机须有 TLC（静态 `tlc`，或 `java` + `tla2tools.jar`，`bash tools/setup_tla.sh` 可装），缺工具时 `formal_check.ts` 失败关闭。按 2026-11-27 拍板，`B3` 须在 `S2.7` 开工前落地。本单只碰 `formal/`，与 `S2.6-1`（[`B-20261201-s2-6-1-neutral-layer`](../B-20261201-s2-6-1-neutral-layer/plan.md)）零文件重叠，可以同时跑。
+
+#### 任务：`T-20261201-formal-b3-gc-teardown-k7` —— 先用 TLA+ 穷举验证“域结束时出故障也能安全收尾”
+
+- **要解决什么问题？**
+  - `S2.7` 要实现托管堆的域结束协议，共 7 步，包括销毁句柄表、最后一次后备追踪、析构 `@tls`、最终清扫和释放元数据。
+  - 规范要求：清理过程中用户的析构钩子报一次错时，要从断点续做，已完成的不重做、未完成的不跳过；报第二次错就升格为致命错误 `FAULT_DURING_TEARDOWN`。
+  - 这种“出错后续做”的逻辑最容易出重复释放或漏释放，先用模型穷举所有交错，比写完代码再测可靠。
+- **打算怎么做？**
+  - **建模：** 新建 `formal/tla/GcTeardownK7.tla`，覆盖第 2～7 步、句柄表 `Destroying → Drained`（含 `Deferred` 表项），以及三种回收策略（`cyclic`、`rc_only` 调试版、`rc_only` 发布版）。
+  - **穷举：** 用 TLC 跑遍所有状态，证明不变量都成立，包括不重复析构、不重做、二次故障必升格、清扫完全部置 `DEAD`。
+  - **撤回变异：** 再做约 4 刀撤回变异，确认模型真能抓到错。
+  - **导出向量：** 导出一组故障注入场景 `gc_teardown_k7_vectors.json`，对齐 35 号语料 A13-R 表的 8 条运行时用例，留给 `S2.7` 的运行期测试回放。
+- **会有什么影响？**
+  - 不改编译器、不改规范。
+  - 第 0 步还会核对一处已知的规范措辞差异：next/03 §6.4 与 runtime/04 §3.2 对“何时置 `DEAD`”写法不同。有影响就停下来请你裁定。
+- **不做什么？** 不写 `jrt` 测试（归 `S2.7` 实施单），不改 `B1` 的模型和向量，不改 `tools/`。
+
+#### 开跑
+
+推送派单提交后运行 `node tools/orchestrator.ts run B-20261201-formal-b3-gc-teardown-k7`。
+
+#### 详细文档链接
+- 交接单：[T-20261201-formal-b3-gc-teardown-k7.md](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md)
+- 依据：[形式化协同设计](../../../design/tools/formal_pipeline_integration_design.md) §3.2、§5、§6 阶段 B；next/03 §12、§13.4～§13.5；next/05 §2.2.1；35 号 A13-R
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+<!-- ORCH:END:human_summary -->
