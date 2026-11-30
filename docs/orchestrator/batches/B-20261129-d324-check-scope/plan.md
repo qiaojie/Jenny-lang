@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
+| T-20261129-d324-check-scope | D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261129-d324-check-scope | [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [流水](runs/T-20261129-d324-check-scope.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261129-d324-check-scope | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『需要停下来问』一节写着『impact_scan 显示 .jn 入口的静态诊断有变 | 低 | 待处理 | [issues/T-20261129-d324-check-scope.md](issues/T-20261129-d324-check-scope.md) | — |
+| P01 | T-20261129-d324-check-scope | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『需要停下来问』一节写着『impact_scan 显示 .jn 入口的静态诊断有变 | 低 | 已处理 | [issues/T-20261129-d324-check-scope.md](issues/T-20261129-d324-check-scope.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -80,6 +80,12 @@
 - **做了什么**：D324（用户定范围 B）已按第 0 步设计卡与核对补充全部实现并完成提交态自检。现在以 .jni 为入口跑 check 时会对称检查配对 .jn 的全部函数体，jenny run 则先算一份唯一装载清单、在根包锚点图下检查全部待装进虚拟机的文件后再执行，有错一律拒绝执行。导出副本全量回归 42/42 全部通过、覆盖校验 309/309 一致、新种子模糊测试 0/0 缺陷、3 刀撤回变异全部变红、preflight 全部 9 项退出码 0 且 6716 个文件的影响面变化 100% 命中预测清单，已提交待独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m51s · 测试耗时 0s · Token 205.9k（in 158.3k / out 47.6k / think 9.4k / cache 17.87M） · 2 轮
 - **相关产出**：提交 `7c73013f` · [docs/log/tasks/T-20261129-d324-check-scope.md](../../../log/tasks/T-20261129-d324-check-scope.md) · [docs/handoff/T-20261129-d324-check-scope.md](../../../handoff/T-20261129-d324-check-scope.md)
+
+#### 步骤 4：主控预检与全量回归（2026-11-30 13:44:24 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261129-d324-check-scope。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m29s
+- **相关产出**：提交 `7a4e7c31`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,8 +93,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-d324-check-scope · D324：.jni 入口检查配对 .jn、run 执行前检查全部装载文件（用户定范围 B）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 49m50s（Agent 49m50s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 58m19s（Agent 49m50s + 测试 8m29s）
 - **累计 Token 与费用**：agy 727.8k · claude 618.7k ($0.86)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-d324-check-scope.md) · [交接单](../../../handoff/T-20261129-d324-check-scope.md) · [详细流水](runs/T-20261129-d324-check-scope.md)
 - **需你留意的任务事项（共 3 项）**：

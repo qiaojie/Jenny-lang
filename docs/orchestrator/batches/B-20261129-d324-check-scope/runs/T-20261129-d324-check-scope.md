@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-d324-check-scope.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-d324-check-scope
-- 工作分支：orch/T-20261129-d324-check-scope；最新提交：8917fdf9
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 49m50s（Agent 49m50s + 测试 0s）；消耗：agy 727.8k · claude 618.7k ($0.86)
+- 工作分支：orch/T-20261129-d324-check-scope；最新提交：7a4e7c31
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 58m19s（Agent 49m50s + 测试 8m29s）；消耗：agy 727.8k · claude 618.7k ($0.86)
 
 ## 状态迁移
 
@@ -17,10 +17,12 @@
 | 2026-11-30 13:13:19 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 f514bf75 并推送 |
 | 2026-11-30 13:14:55 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-11-30 13:35:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7c73013f |
+| 2026-11-30 13:44:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-d324-check-scope |
 
 ## 主控实测
 
-（暂无）
+- preflight：退出码 0；regress 42/42；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
