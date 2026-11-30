@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
+| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -76,6 +76,12 @@
 - **做了什么**：这一步把域结束第 2 到第 7 步的故障恢复和策略分流方案全盘敲定了，还没写实现代码。我们重点核对了两份规范里“何时把待回收对象标死”的说法差别，确认它不会影响协议安全边界和对外观测结果，无需停下来请示。同时核实了现有形式化校验工具原生支持挂第二个模型和第二个向量，接下来等核对线确认几处工程细节就能直接动手建模。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m8s · 测试耗时 0s · Token 331.3k（in 270.2k / out 61.1k / think 38.9k / cache 2.23M） · 1 轮
 - **相关产出**：提交 `5bd5c741` · [docs/log/tasks/T-20261201-formal-b3-gc-teardown-k7.md](../../../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-01 02:00:43 +09:00）
+
+- **做了什么**：这一步只审实施方交来的建模方案，没有改代码。整体方向和结构是对的：模型覆盖了域结束第 2～7 步、三层续点、句柄表 Deferred/guard 归还、rc_only 调试版与发布版分流，工具也确认不用改，所以放行进入编码。查出几处要补：一是向量里逐步导出“对象已死”标志会撞上 next/03 与 runtime/04 的置 DEAD 时机差异，要改成按“逐对象提交”断言；二是基线拓扑里放了一个借用计数为 0 的 Deferred 句柄，按规范这种初态到不了，要改或标明是防御注入；三是有几条不变量可能只是在复述动作守卫，要补变异或让检查量从计数推出来。这些都是工程层面的补充，不涉及新语义，不需要你拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m43s · 测试耗时 0s · Token 994.7k（in 26 / out 22.6k / think 17.0k / cache 865.2k） · $1.48 · 14 轮
+- **相关产出**：提交 `4f61fc21` · [docs/handoff/T-20261201-formal-b3-gc-teardown-k7.md](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,9 +89,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-formal-b3-gc-teardown-k7 · S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 10m8s（Agent 10m8s + 测试 0s）
-- **累计 Token 与费用**：agy 331.3k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 13m51s（Agent 13m51s + 测试 0s）
+- **累计 Token 与费用**：agy 331.3k · claude 994.7k ($1.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md) · [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [详细流水](runs/T-20261201-formal-b3-gc-teardown-k7.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
