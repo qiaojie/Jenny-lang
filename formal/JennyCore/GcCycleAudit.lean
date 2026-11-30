@@ -33,11 +33,11 @@
      字段钩子可触发收集，每次释放边后均先排空级联再运行下一个钩子。
   6. 【向量 verdict 四值纯函数判定表（供 S2.6 消费方对照）】
      classifyVerdict (allBalanced unreachableClean uEmpty allMarkedReachable : Bool):
-       - allBalanced = false                                              → "AUDIT_IMBALANCE_DETECTED"
-       - allBalanced = true, allMarkedReachable = false                   → "OVERMARK_MASKED_CYCLE"
-       - allBalanced = true, allMarkedReachable = true, unreachable = F   → "AUDIT_IMBALANCE_DETECTED" (失败关闭兜底)
-       - allBalanced = true, allMarkedReachable = true, uEmpty = true     → "ALL_REACHABLE"
-       - allBalanced = true, allMarkedReachable = true, uEmpty = false    → "UNREACHABLE_CYCLE_CLEAN"
+       - allBalanced = false                                                → "AUDIT_IMBALANCE_DETECTED"
+       - allBalanced = true, allMarkedReachable = false                     → "OVERMARK_MASKED_CYCLE"
+       - allBalanced = true, allMarkedReachable = true, unreachableClean=F  → "AUDIT_IMBALANCE_DETECTED" (失败关闭兜底)
+       - allBalanced = true, allMarkedReachable = true, uEmpty = true       → "ALL_REACHABLE"
+       - allBalanced = true, allMarkedReachable = true, uEmpty = false      → "UNREACHABLE_CYCLE_CLEAN"
   7. 【非同义反复自证（入库反例 + 导出副本临时变异实测）】
      - 6 条带 ReachableState 见证的反例定理均纳入 X4 公理审计：
        counterexample_omit_deferred_handle_imbalance / counterexample_omit_box_penetration_imbalance /
@@ -6892,32 +6892,284 @@ theorem counterexample_overmark_breaks_audit_iff :
     rw [hnone o] at hcomp; cases hcomp
 
 -- ----------------------------------------------------------------------------
--- 10.1 20 条审计测试向量（GCA-01 .. GCA-20）、纯判定函数与确定性 JSON 导出
+-- 10.1 24 条审计测试向量（GCA-01 .. GCA-24）、步进构造器、纯判定函数与确定性 JSON 导出
 -- ----------------------------------------------------------------------------
 
-/-- 审计判定标签纯函数（详见文件头契约说明与 formal/README.md）。 -/
+/-- 审计判定标签纯函数（与文件头第 6 条、formal/README.md、JSON verdictRules 完全一致）。 -/
 def classifyVerdict (allBalanced unreachableClean uEmpty allMarkedReachable : Bool) : String :=
-  if !allMarkedReachable then "OVERMARK_UNSOUND"
-  else if !allBalanced then "IMBALANCE_ERROR"
-  else if uEmpty then "NO_UNREACHABLE_CYCLE"
-  else if unreachableClean then "UNREACHABLE_CYCLE_CLEAN"
-  else "IMBALANCE_ERROR"
+  if !allBalanced then "AUDIT_IMBALANCE_DETECTED"
+  else if !allMarkedReachable then "OVERMARK_MASKED_CYCLE"
+  else if !unreachableClean then "AUDIT_IMBALANCE_DETECTED"
+  else if uEmpty then "ALL_REACHABLE"
+  else "UNREACHABLE_CYCLE_CLEAN"
 
-/-- 单条审计测试向量（支持普通标记配置、人为过标记测试与作用域退出测试）。 -/
+/-- 审计器变体（单一真值：同时驱动 evalMarkFn 与 JSON auditorVariant 导出）。 -/
+inductive AuditorVariant where
+  | full
+  | omitShadowRoot (sid : SlotId)
+  | omitCompositeRoot (cid : CompId)
+  | omitDeferredHandles
+  | omitAllHandles
+  | omitBoxPenetration
+  | overmark (extraMarked : List GcId)
+  deriving DecidableEq, Repr
+
+/-- 向量堆状态步进构造指令（全部一一对应 Step 构造器，严禁手填 rcField 绕过步进守恒）。 -/
+private inductive BuildOp where
+  | allocShadow
+  | allocComp
+  | allocGc (loc : PlaceLoc)
+  | copyEdge (o : GcId) (loc : PlaceLoc)
+  | allocBox (owner : BoxOwner)
+  | allocHandle (owner : HandleOwner)
+  | acquireGuard (h : HandleId)
+  | dropHandleToDeferred (h : HandleId)
+  | dropShadow (sid : SlotId)
+  | finishComp (cid : CompId)
+  | unrootComp (cid : CompId)
+
+private def execBuildOp (s : HeapState) : BuildOp → Option HeapState
+  | .allocShadow =>
+      some { s with shadowSlots := s.shadowSlots ++ [{ target := none, rooted := true }] }
+  | .allocComp =>
+      some { s with stackComps := s.stackComps ++ [{ alive := true, rooted := true, gcEdges := [] }] }
+  | .allocGc loc =>
+      addEdgeToLoc
+        { s with gcObjs := s.gcObjs ++ [{ dead := false, rcField := 1, gcEdges := [] }] }
+        loc s.gcObjs.length
+  | .copyEdge o loc =>
+      if isLiveGcB s o then
+        match addEdgeToLoc s loc o with
+        | some s1 => some (incRc s1 o)
+        | none => none
+      else none
+  | .allocBox owner =>
+      if isLiveBoxOwnerB s owner then
+        some { s with boxes := s.boxes ++ [{ alive := true, owner := owner, gcEdges := [] }] }
+      else none
+  | .allocHandle owner =>
+      if isLiveHandleOwnerB s owner then
+        some { s with handles := s.handles ++ [{ state := .live, owner := some owner, guardCount := 0, gcEdges := [] }] }
+      else none
+  | .acquireGuard h =>
+      match s.handles[h]? with
+      | some hs =>
+          if hs.state == .live then
+            some { s with handles := s.handles.set h { hs with guardCount := hs.guardCount + 1 } }
+          else none
+      | none => none
+  | .dropHandleToDeferred h =>
+      match s.handles[h]? with
+      | some hs =>
+          if hs.state == .live && 0 < hs.guardCount then
+            some { s with handles := s.handles.set h { hs with state := .deferred, owner := none } }
+          else none
+      | none => none
+  | .dropShadow sid =>
+      match s.shadowSlots[sid]? with
+      | some sl =>
+          match sl.target with
+          | some o =>
+              some (decRc { s with shadowSlots := s.shadowSlots.set sid { sl with target := none } } o)
+          | none => none
+      | none => none
+  | .finishComp cid =>
+      match s.stackComps[cid]? with
+      | some sc =>
+          if sc.alive && sc.gcEdges.isEmpty && !hasLiveChildBox s (.stackComp cid) && !hasLiveChildHandle s (.stackComp cid) then
+            some { s with stackComps := s.stackComps.set cid { sc with alive := false, gcEdges := [] } }
+          else none
+      | none => none
+  | .unrootComp cid =>
+      match s.stackComps[cid]? with
+      | some sc =>
+          some { s with stackComps := s.stackComps.set cid { sc with rooted := false } }
+      | none => none
+
+private theorem execBuildOp_step {s s' : HeapState} {op : BuildOp}
+    (h : execBuildOp s op = some s') : ∃ a, Step s a s' := by
+  cases op with
+  | allocShadow =>
+      simp only [execBuildOp, Option.some.injEq] at h; subst h
+      exact ⟨.allocShadowSlot, Step.allocShadowSlot⟩
+  | allocComp =>
+      simp only [execBuildOp, Option.some.injEq] at h; subst h
+      exact ⟨.allocStackComp, Step.allocStackComp⟩
+  | allocGc loc =>
+      simp only [execBuildOp] at h
+      exact ⟨.allocGc loc, Step.allocGc h⟩
+  | copyEdge o loc =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i hlive
+        split at h
+        · rename_i s1 hadd
+          simp only [Option.some.injEq] at h; subst h
+          exact ⟨.copyEdge o loc, Step.copyEdge hlive hadd⟩
+        · cases h
+      · cases h
+  | allocBox owner =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i hown
+        simp only [Option.some.injEq] at h; subst h
+        exact ⟨.allocBox owner, Step.allocBox hown⟩
+      · cases h
+  | allocHandle owner =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i hown
+        simp only [Option.some.injEq] at h; subst h
+        exact ⟨.allocHandle owner, Step.allocHandle hown⟩
+      · cases h
+  | acquireGuard hid =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i hs hget
+        split at h
+        · rename_i hst
+          simp only [beq_iff_eq] at hst
+          simp only [Option.some.injEq] at h; subst h
+          exact ⟨.acquireGuard hid, Step.acquireGuard hget hst⟩
+        · cases h
+      · cases h
+  | dropHandleToDeferred hid =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i hs hget
+        split at h
+        · rename_i hcond
+          simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond
+          simp only [Option.some.injEq] at h; subst h
+          exact ⟨.dropHandlePrimaryToDeferred hid, Step.dropHandlePrimaryToDeferred hget hcond.1 hcond.2⟩
+        · cases h
+      · cases h
+  | dropShadow sid =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i sl hget
+        split at h
+        · rename_i o htar
+          simp only [Option.some.injEq] at h; subst h
+          exact ⟨.scopeDropShadow sid, Step.scopeDropShadow hget htar⟩
+        · cases h
+      · cases h
+  | finishComp cid =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i sc hget
+        split at h
+        · rename_i hcond
+          simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff] at hcond
+          simp only [Option.some.injEq] at h; subst h
+          exact ⟨.scopeFinishComp cid, Step.scopeFinishComp hget hcond.1.1.1 hcond.1.1.2 hcond.1.2 hcond.2⟩
+        · cases h
+      · cases h
+  | unrootComp cid =>
+      simp only [execBuildOp] at h
+      split at h
+      · rename_i sc hget
+        simp only [Option.some.injEq] at h; subst h
+        exact ⟨.scopeUnrootComp cid, Step.scopeUnrootComp hget⟩
+      · cases h
+
+private def runBuildOps (s : HeapState) : List BuildOp → Option HeapState
+  | [] => some s
+  | op :: ops =>
+      match execBuildOp s op with
+      | some s1 => runBuildOps s1 ops
+      | none => none
+
+private theorem runBuildOps_reachable :
+    ∀ (ops : List BuildOp) (s s' : HeapState),
+      runBuildOps s ops = some s' → ReachableState s → ReachableState s'
+  | [], s, s', h, hR => by
+      simp only [runBuildOps, Option.some.injEq] at h; subst h; exact hR
+  | op :: ops, s, s', h, hR => by
+      simp only [runBuildOps] at h
+      cases hex : execBuildOp s op with
+      | none => rw [hex] at h; cases h
+      | some s1 =>
+          rw [hex] at h
+          obtain ⟨a, hStep⟩ := execBuildOp_step hex
+          exact runBuildOps_reachable ops s1 s' h (ReachableState.step hR hStep)
+
+private def buildState (ops : List BuildOp) : HeapState :=
+  (runBuildOps HeapState.empty ops).getD HeapState.empty
+
+private theorem buildState_reachable (ops : List BuildOp) (s : HeapState)
+    (h : runBuildOps HeapState.empty ops = some s) :
+    ReachableState (buildState ops) := by
+  have heq : buildState ops = s := by unfold buildState; rw [h]; rfl
+  rw [heq]
+  exact runBuildOps_reachable ops HeapState.empty s h ReachableState.init
+
+/-- 可判定的 HeapInv + 安全点前提检查（供 gcCycleProbes 内核归约全量复核全部向量状态）。 -/
+def checkHeapInvB (s : HeapState) : Bool :=
+  let rcOk := (List.range s.gcObjs.length).all fun o =>
+    if isLiveGcB s o then rcFieldOf s o == totalInDeg s o else true
+  let shadowOk := s.shadowSlots.all fun sl =>
+    match sl.target with
+    | none => true
+    | some o => isLiveGcB s o
+  let compOk := s.stackComps.all fun sc =>
+    if sc.alive then sc.gcEdges.all (isLiveGcB s) else sc.gcEdges.isEmpty
+  let gcOk := s.gcObjs.all fun g =>
+    if !g.dead then g.gcEdges.all (isLiveGcB s) else g.gcEdges.isEmpty
+  let boxOk := (enumList s.boxes).all fun (b, bx) =>
+    if bx.alive then
+      bx.gcEdges.all (isLiveGcB s) &&
+      (match bx.owner with
+       | .stackComp cid => isLiveCompB s cid
+       | .gcObj gid => isLiveGcB s gid
+       | .box bid => isLiveBoxB s bid && bid != b
+       | .handle hid => isActiveHandleB s hid) &&
+      (resolveBoxHost s s.boxes.length bx.owner).isSome &&
+      ownerStepsToNone s (s.boxes.length + s.handles.length + 1) (.box b)
+    else bx.gcEdges.isEmpty
+  let handleOk := (enumList s.handles).all fun (h, hs) =>
+    match hs.state with
+    | .free => hs.owner.isNone && hs.guardCount == 0 && hs.gcEdges.isEmpty
+    | .deferred => hs.owner.isNone && hs.gcEdges.all (isLiveGcB s)
+    | .live =>
+        hs.gcEdges.all (isLiveGcB s) &&
+        (match hs.owner with
+         | some (.stackComp cid) => isLiveCompB s cid
+         | some (.gcObj gid) => isLiveGcB s gid
+         | some (.box bid) => isLiveBoxB s bid
+         | none => false) &&
+        ownerStepsToNone s (s.boxes.length + s.handles.length + 1) (.handle h)
+  rcOk && shadowOk && compOk && gcOk && boxOk && handleOk
+
+def checkAllLiveRootedB (s : HeapState) : Bool :=
+  s.shadowSlots.all (fun sl => sl.target.isNone || sl.rooted) &&
+  s.stackComps.all (fun sc => !sc.alive || sc.rooted)
+
+def checkDestroyQueueEmptyB (s : HeapState) : Bool :=
+  (List.range s.gcObjs.length).all fun o =>
+    if isLiveGcB s o then 0 < rcFieldOf s o else true
+
+/-- 单条审计测试向量（支持全部审计器变体与作用域出口计划）。 -/
 structure AuditVectorSpec where
   id : String
   category : String
   description : String
   state : HeapState
-  cfg : TraceCfg := TraceCfg.full
-  customMark : Option (GcId → Bool) := none
+  variant : AuditorVariant := .full
   exitOrder : Option ExitOrder := none
   exitPlan : ScopeExitPlan := []
 
 def evalMarkFn (spec : AuditVectorSpec) : GcId → Bool :=
-  match spec.customMark with
-  | some m => m
-  | none => computeMarkSet spec.state spec.cfg
+  match spec.variant with
+  | .full => computeMarkSet spec.state .full
+  | .omitShadowRoot sid => computeMarkSet spec.state (TraceCfg.omitShadowRoot sid)
+  | .omitCompositeRoot cid => computeMarkSet spec.state (TraceCfg.omitCompRoot cid)
+  | .omitDeferredHandles => computeMarkSet spec.state .noDeferred
+  | .omitAllHandles => computeMarkSet spec.state .noHandles
+  | .omitBoxPenetration => computeMarkSet spec.state .noBoxes
+  | .overmark extras =>
+      let m := computeMarkSet spec.state .full
+      fun o => m o || extras.contains o
 
 def evalVectorIds (n : Nat) (p : GcId → Bool) : List GcId :=
   (List.range n).filter p
@@ -6937,14 +7189,31 @@ def exitOrderToString : Option ExitOrder → String
   | some .bulkUnrootThenDrop => "bulkUnrootThenDrop"
   | some .unrootBeforeDrop => "unrootBeforeDrop"
 
+private def gcIdStr (o : GcId) : String := s!"gc{o}"
+private def boxIdStr (b : BoxId) : String := s!"box{b}"
+private def handleIdStr (h : HandleId) : String := s!"h{h}"
+private def slotIdStr (sid : SlotId) : String := s!"s{sid}"
+private def compIdStr (cid : CompId) : String := s!"c{cid}"
+
 def exitFaultToString : ExitFault → String
-  | .doubleFree o => s!"double_free:{o}"
-  | .useAfterFree o => s!"use_after_free:{o}"
+  | .doubleFree o => s!"double_free:{gcIdStr o}"
+  | .useAfterFree o => s!"use_after_free:{gcIdStr o}"
+
+/-- 逐托管对象的审计观测结果（供 JSON expected.objects 导出）。 -/
+structure AuditObjectEval where
+  id : GcId
+  marked : Bool
+  rc : Nat
+  internalInDeg : Nat
+  balanced : Bool
+  deriving DecidableEq, Repr
 
 structure AuditVectorEval where
   id : String
   category : String
   description : String
+  state : HeapState
+  variant : AuditorVariant
   gcObjCount : Nat
   boxCount : Nat
   handleCount : Nat
@@ -6952,6 +7221,7 @@ structure AuditVectorEval where
   stackCompCount : Nat
   markedIds : List GcId
   unmarkedLiveIds : List GcId
+  objects : List AuditObjectEval
   allBalanced : Bool
   unreachableClean : Bool
   uEmpty : Bool
@@ -6960,6 +7230,7 @@ structure AuditVectorEval where
   imbalancedIds : List GcId
   survivingMinRcAfterDetach : Nat
   exitOrder : String
+  exitPlan : ScopeExitPlan
   scopeFaults : List String
   noPrematureWhiteSweep : Bool
   deriving DecidableEq, Repr
@@ -6970,8 +7241,15 @@ def evalAuditVector (spec : AuditVectorSpec) : AuditVectorEval :=
   let mFull := computeMarkSet s .full
   let mUsed := evalMarkFn spec
   let uFn := isUnmarkedLiveB s mUsed
+  let liveIds := evalVectorIds n (isLiveGcB s)
   let markedIds := evalVectorIds n (fun o => isLiveGcB s o && mUsed o)
   let unmarkedLiveIds := evalVectorIds n uFn
+  let objects : List AuditObjectEval := liveIds.map fun o =>
+    let mk := mUsed o
+    let rc := rcFieldOf s o
+    let iDeg := internalInDeg s uFn o
+    let bal := if mk then true else rc == iDeg
+    { id := o, marked := mk, rc := rc, internalInDeg := iDeg, balanced := bal }
   let imbalancedIds := unmarkedLiveIds.filter (fun o => rcFieldOf s o != internalInDeg s uFn o)
   let allBalanced := imbalancedIds.isEmpty
   let unreachableClean := unmarkedLiveIds.all (fun o => !mFull o)
@@ -6986,6 +7264,8 @@ def evalAuditVector (spec : AuditVectorSpec) : AuditVectorEval :=
   { id := spec.id
   , category := spec.category
   , description := spec.description
+  , state := s
+  , variant := spec.variant
   , gcObjCount := s.gcObjs.length
   , boxCount := s.boxes.length
   , handleCount := s.handles.length
@@ -6993,6 +7273,7 @@ def evalAuditVector (spec : AuditVectorSpec) : AuditVectorEval :=
   , stackCompCount := s.stackComps.length
   , markedIds := markedIds
   , unmarkedLiveIds := unmarkedLiveIds
+  , objects := objects
   , allBalanced := allBalanced
   , unreachableClean := unreachableClean
   , uEmpty := uEmpty
@@ -7001,182 +7282,260 @@ def evalAuditVector (spec : AuditVectorSpec) : AuditVectorEval :=
   , imbalancedIds := imbalancedIds
   , survivingMinRcAfterDetach := evalSurvivingMinRcAfterDetach s
   , exitOrder := exitOrderToString spec.exitOrder
+  , exitPlan := spec.exitPlan
   , scopeFaults := scopeFaults
   , noPrematureWhiteSweep := sweepOk }
 
--- 辅助可达状态定义（覆盖全部 20 条向量拓扑）
-private def selfLoopUnreachState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 1, gcEdges := [0] }]
-  , boxes := [], handles := [], shadowSlots := [{ target := none, rooted := true }], stackComps := [] }
+-- 全部向量堆状态均由 BuildOp 步进序列从 HeapState.empty 合法构造（或复用已证 ReachableState 见证）
+private def selfLoopUnreachOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .copyEdge 0 (.gcObj 0), .dropShadow 0]
+private def selfLoopUnreachState : HeapState := buildState selfLoopUnreachOps
 
-private def gcBoxGcCycleState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 1, gcEdges := [] },
-               { dead := false, rcField := 1, gcEdges := [0] }]
-  , boxes := [{ alive := true, owner := .gcObj 0, gcEdges := [1] }]
-  , handles := [], shadowSlots := [{ target := none, rooted := true }], stackComps := [] }
+private def cycleWithWtoMEdgeOps : List BuildOp :=
+  [.allocShadow, .allocShadow, .allocGc (.shadow 1), .allocGc (.gcObj 0),
+   .copyEdge 0 (.gcObj 1), .allocGc (.shadow 0), .copyEdge 2 (.gcObj 1), .dropShadow 1]
+private def cycleWithWtoMEdgeState : HeapState := buildState cycleWithWtoMEdgeOps
 
-private def nestedBoxCycleState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 1, gcEdges := [] }]
-  , boxes := [{ alive := true, owner := .gcObj 0, gcEdges := [] },
-              { alive := true, owner := .box 0, gcEdges := [0] }]
-  , handles := [], shadowSlots := [{ target := none, rooted := true }], stackComps := [] }
+private def cycleWithTailUnreachOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .allocGc (.gcObj 0),
+   .copyEdge 0 (.gcObj 1), .allocGc (.gcObj 1), .dropShadow 0]
+private def cycleWithTailUnreachState : HeapState := buildState cycleWithTailUnreachOps
 
-private def rootedTwoCycleState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 2, gcEdges := [1] },
-               { dead := false, rcField := 1, gcEdges := [0] }]
-  , boxes := [], handles := []
-  , shadowSlots := [{ target := some 0, rooted := true }], stackComps := [] }
+private def rootedTwoCycleOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .allocGc (.gcObj 0), .copyEdge 0 (.gcObj 1)]
+private def rootedTwoCycleState : HeapState := buildState rootedTwoCycleOps
 
-private def compBoxCycleState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 2, gcEdges := [1] },
-               { dead := false, rcField := 1, gcEdges := [0] }]
-  , boxes := [{ alive := true, owner := .stackComp 0, gcEdges := [0] }]
-  , handles := [], shadowSlots := []
-  , stackComps := [{ alive := true, rooted := true, gcEdges := [] }] }
+private def compMultiEdgeOps : List BuildOp :=
+  [.allocComp, .allocGc (.stackComp 0), .copyEdge 0 (.stackComp 0), .allocGc (.gcObj 0)]
+private def compMultiEdgeState : HeapState := buildState compMultiEdgeOps
 
-private def mixedHeapWtoMState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 2, gcEdges := [] },
-               { dead := false, rcField := 1, gcEdges := [2, 0] },
-               { dead := false, rcField := 1, gcEdges := [1] }]
-  , boxes := [], handles := []
-  , shadowSlots := [{ target := some 0, rooted := true }], stackComps := [] }
+private def gcBoxGcSelfCycleOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .allocBox (.gcObj 0), .copyEdge 0 (.box 0), .dropShadow 0]
+private def gcBoxGcSelfCycleState : HeapState := buildState gcBoxGcSelfCycleOps
 
-private def whiteOwnedLiveHandleState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 1, gcEdges := [0] },
-               { dead := false, rcField := 1, gcEdges := [] }]
-  , boxes := []
-  , handles := [{ state := .live, owner := some (.gcObj 0), guardCount := 0, gcEdges := [1] }]
-  , shadowSlots := [{ target := none, rooted := true }], stackComps := [] }
+private def nestedBoxTwoGcCycleOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .allocBox (.gcObj 0), .allocBox (.box 0),
+   .allocGc (.box 1), .copyEdge 0 (.gcObj 1), .dropShadow 0]
+private def nestedBoxTwoGcCycleState : HeapState := buildState nestedBoxTwoGcCycleOps
 
-private def liveHandleBoxState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 1, gcEdges := [] }]
-  , boxes := [{ alive := true, owner := .handle 0, gcEdges := [0] }]
-  , handles := [{ state := .live, owner := some (.stackComp 0), guardCount := 0, gcEdges := [] }]
-  , shadowSlots := []
-  , stackComps := [{ alive := true, rooted := true, gcEdges := [] }] }
+private def gcOwnedBoxBridgeOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .allocBox (.gcObj 0), .allocGc (.box 0)]
+private def gcOwnedBoxBridgeState : HeapState := buildState gcOwnedBoxBridgeOps
 
-private def gcOwnedBoxBridgeState : HeapState :=
-  { gcObjs := [{ dead := false, rcField := 1, gcEdges := [] },
-               { dead := false, rcField := 1, gcEdges := [] }]
-  , boxes := [{ alive := true, owner := .gcObj 0, gcEdges := [1] }]
-  , handles := []
-  , shadowSlots := [{ target := some 0, rooted := true }], stackComps := [] }
+private def liveHandleCrossCycleOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .allocHandle (.gcObj 0), .copyEdge 0 (.handle 0), .dropShadow 0]
+private def liveHandleCrossCycleState : HeapState := buildState liveHandleCrossCycleOps
 
-/-- 20 条规范对齐的 S2.6 审计与作用域退出测试向量（GCA-01 .. GCA-20）。 -/
+private def deferredHandleCycleOps : List BuildOp :=
+  [.allocComp, .allocHandle (.stackComp 0), .allocGc (.handle 0), .allocGc (.gcObj 0),
+   .copyEdge 0 (.gcObj 1), .acquireGuard 0, .dropHandleToDeferred 0, .finishComp 0, .unrootComp 0]
+private def deferredHandleCycleState : HeapState := buildState deferredHandleCycleOps
+
+private def deferredHandleBoxOps : List BuildOp :=
+  [.allocComp, .allocHandle (.stackComp 0), .allocBox (.handle 0), .allocGc (.box 0),
+   .acquireGuard 0, .dropHandleToDeferred 0, .finishComp 0, .unrootComp 0]
+private def deferredHandleBoxState : HeapState := buildState deferredHandleBoxOps
+
+private def compRootCycleOps : List BuildOp :=
+  [.allocComp, .allocGc (.stackComp 0), .allocGc (.gcObj 0), .copyEdge 0 (.gcObj 1)]
+private def compRootCycleState : HeapState := buildState compRootCycleOps
+
+private def gcBoxSelfLoopTargetOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .allocBox (.gcObj 0), .allocGc (.box 0), .copyEdge 1 (.gcObj 1)]
+private def gcBoxSelfLoopTargetState : HeapState := buildState gcBoxSelfLoopTargetOps
+
+private def whiteOwnedLiveHandleOps : List BuildOp :=
+  [.allocShadow, .allocGc (.shadow 0), .copyEdge 0 (.gcObj 0),
+   .allocHandle (.gcObj 0), .allocGc (.handle 0), .dropShadow 0]
+private def whiteOwnedLiveHandleState : HeapState := buildState whiteOwnedLiveHandleOps
+
+/-- 24 条规范对齐的 S2.6 审计与作用域退出测试向量（GCA-01 .. GCA-20 逐条对齐第 0 步 §0.6；
+    GCA-21 .. GCA-23 覆盖定理 ③ 作用域退出三序；GCA-24 覆盖白对象所属 Live 句柄的 internalInDeg 排除）。 -/
 def gcCycleAuditVectorSpecs : List AuditVectorSpec :=
-  [ { id := "GCA-01", category := "acyclic_rooted"
-    , description := "Single rooted GcObj held by shadow slot: no unreachable cycle."
-    , state := scopeBulkWitnessState }
-  , { id := "GCA-02", category := "unreachable_cycle"
-    , description := "Pure unreachable 2-node GC cycle (0 <-> 1): audit balanced, clean white set."
-    , state := unreachableTwoCycleState }
-  , { id := "GCA-03", category := "unreachable_cycle"
-    , description := "Pure unreachable self-loop (0 -> 0): audit balanced, clean white set."
-    , state := selfLoopUnreachState }
-  , { id := "GCA-04", category := "cross_heap_cycle"
-    , description := "Unreachable GC -> UniqueBox -> GC cycle (0 owns box0 -> 1 -> 0): internalInDeg counts box owned by U'."
-    , state := gcBoxGcCycleState }
-  , { id := "GCA-05", category := "cross_heap_cycle"
-    , description := "Unreachable nested Box-in-Box cycle (0 owns box0 owns box1 -> 0): transitive box host lands in U'."
-    , state := nestedBoxCycleState }
-  , { id := "GCA-06", category := "rooted_cycle"
-    , description := "Externally rooted 2-node GC cycle (shadow0 -> 0 <-> 1): fully marked, empty U'."
-    , state := rootedTwoCycleState }
-  , { id := "GCA-07", category := "cross_heap_rooted"
-    , description := "GC cycle pinned through StackComp-owned UniqueBox (comp0 -> box0 -> 0 <-> 1): fully marked."
-    , state := compBoxCycleState }
-  , { id := "GCA-08", category := "mixed_w_to_m"
-    , description := "Mixed heap with rooted obj0 and unreachable 2-cycle (1 <-> 2) plus W->M edge (1 -> 0): surviving rc drops 2 -> 1 > 0."
-    , state := mixedHeapWtoMState }
-  , { id := "GCA-09", category := "deferred_handle_root"
-    , description := "Deferred handle (guardCount=1, owner=none) pinning GcObj 0: full trace marks obj0."
-    , state := deferredHandleWitnessState }
-  , { id := "GCA-10", category := "white_owned_handle_exclusion"
-    , description := "Unreachable self-loop obj0 owns Live handle0 holding obj1: handle table is domain-level root, so obj1 is marked and excluded from internalInDeg(U')."
-    , state := whiteOwnedLiveHandleState }
-  , { id := "GCA-11", category := "fault_omit_shadow_root"
-    , description := "Fault injection: omitting shadow slot 0 causes obj0 in U' with strict imbalance (internal=0 < rc=1)."
-    , state := scopeBulkWitnessState
-    , cfg := { TraceCfg.full with omitShadow := some 0 } }
-  , { id := "GCA-12", category := "fault_omit_comp_root"
-    , description := "Fault injection: omitting StackComp 0 causes obj0 in U' with strict imbalance (internal=0 < rc=1)."
-    , state := scopeSingleCompWitnessState
-    , cfg := { TraceCfg.full with omitComp := some 0 } }
-  , { id := "GCA-13", category := "fault_omit_deferred_handle"
-    , description := "Fault injection: disabling traceDeferredHandles misses obj0 pinned by Deferred handle0 -> strict imbalance."
-    , state := deferredHandleWitnessState
-    , cfg := { TraceCfg.full with traceDeferredHandles := false } }
-  , { id := "GCA-14", category := "fault_omit_box_from_comp"
-    , description := "Fault injection: disabling penetrateBoxes misses obj0 inside StackComp-owned box0 -> strict imbalance."
-    , state := boxPenetrationWitnessState
-    , cfg := { TraceCfg.full with penetrateBoxes := false } }
-  , { id := "GCA-15", category := "fault_omit_box_from_handle"
-    , description := "Fault injection: disabling penetrateBoxes misses obj0 inside Live handle-owned box0 -> strict imbalance."
-    , state := liveHandleBoxState
-    , cfg := { TraceCfg.full with penetrateBoxes := false } }
-  , { id := "GCA-16", category := "fault_omit_box_from_gc"
-    , description := "Fault injection: disabling penetrateBoxes misses obj1 inside reachable GcObj-owned box0 -> strict imbalance."
-    , state := gcOwnedBoxBridgeState
-    , cfg := { TraceCfg.full with penetrateBoxes := false } }
-  , { id := "GCA-17", category := "fault_overmark_unsound"
-    , description := "Over-marking unsoundness: marking unreachable obj0 breaks audit iff on obj1 (internal=0 < rc=1 despite U' unreachable)."
+  [ { id := "GCA-01", category := "pure_gc_cycle"
+    , description := "Unreachable self-loop gc0 -> gc0 (no roots): full audit balanced and clean."
+    , state := selfLoopUnreachState
+    , variant := .full }
+  , { id := "GCA-02", category := "pure_gc_cycle"
+    , description := "Unreachable 2-node GC cycle gc0 <-> gc1 (no roots): full audit balanced and clean."
     , state := unreachableTwoCycleState
-    , customMark := some (fun o => o == 0) }
-  , { id := "GCA-18", category := "scope_exit_drop_then_unroot"
-    , description := "Scope exit legal order dropThenUnroot on {x: gc T, r: Res}: zero faults and noPrematureWhiteSweep = true."
+    , variant := .full }
+  , { id := "GCA-03", category := "pure_gc_cycle"
+    , description := "Unreachable 2-cycle gc0 <-> gc1 with W->M edge gc1 -> gc2 and s0 -> gc2: U'={gc0,gc1} balanced; surviving gc2 rc drops 2 -> 1 > 0."
+    , state := cycleWithWtoMEdgeState
+    , variant := .full }
+  , { id := "GCA-04", category := "pure_gc_cycle"
+    , description := "Unreachable 2-cycle gc0 <-> gc1 with tail gc1 -> gc2 (no roots): U'={gc0,gc1,gc2} balanced and clean."
+    , state := cycleWithTailUnreachState
+    , variant := .full }
+  , { id := "GCA-05", category := "pure_gc_cycle"
+    , description := "Reachable GC cycle s0 -> gc0 <-> gc1: full trace marks all objects."
+    , state := rootedTwoCycleState
+    , variant := .full }
+  , { id := "GCA-06", category := "pure_gc_cycle"
+    , description := "Composite root with duplicate edges c0 -> [gc0, gc0] and gc0 -> gc1 (gc0 rc=2): full trace marks all objects."
+    , state := compMultiEdgeState
+    , variant := .full }
+  , { id := "GCA-07", category := "cross_heap_box"
+    , description := "Unreachable cross-heap cycle gc0 -> box0 -> gc0 (no roots, box0 owned by gc0 in U'): balanced and clean."
+    , state := gcBoxGcSelfCycleState
+    , variant := .full }
+  , { id := "GCA-08", category := "cross_heap_box"
+    , description := "Unreachable nested-box cross-heap cycle gc0 -> box0 -> box1 -> gc1 -> gc0 (no roots): balanced and clean."
+    , state := nestedBoxTwoGcCycleState
+    , variant := .full }
+  , { id := "GCA-09", category := "cross_heap_box"
+    , description := "Reachable cross-heap chain s0 -> gc0 -> box0 -> gc1: box penetration marks gc1."
+    , state := gcOwnedBoxBridgeState
+    , variant := .full }
+  , { id := "GCA-10", category := "cross_heap_box"
+    , description := "Reachable via StackComp-owned box c0 -> box0 -> gc0: full trace marks gc0."
+    , state := boxPenetrationWitnessState
+    , variant := .full }
+  , { id := "GCA-11", category := "handle_root_bridge"
+    , description := "next/03 §13.3 cross-boundary cycle: gc0 owns Live h0 with h0 -> gc0 (no stack root); handle table is domain-level root so gc0 is reachable."
+    , state := liveHandleCrossCycleState
+    , variant := .full }
+  , { id := "GCA-12", category := "handle_root_bridge"
+    , description := "Deferred handle cycle: Deferred h0 (guardCount=1) -> gc0 <-> gc1 (no stack root); Deferred slot must be traced so all objects are reachable."
+    , state := deferredHandleCycleState
+    , variant := .full }
+  , { id := "GCA-13", category := "handle_root_bridge"
+    , description := "Deferred handle via UniqueBox: Deferred h0 (guardCount=1) -> box0 -> gc0 (no stack root); box penetration under Deferred root marks gc0."
+    , state := deferredHandleBoxState
+    , variant := .full }
+  , { id := "GCA-14", category := "missed_root_or_trace"
+    , description := "Fault injection (omit shadow root s0): s0 -> gc0 yields gc0 in U' with strict imbalance (internal=0 < rc=1)."
     , state := scopeBulkWitnessState
+    , variant := .omitShadowRoot 0 }
+  , { id := "GCA-15", category := "missed_root_or_trace"
+    , description := "Fault injection (omit composite root c0): c0 -> gc0 <-> gc1 yields gc0 in U' with strict imbalance (internal=1 < rc=2)."
+    , state := compRootCycleState
+    , variant := .omitCompositeRoot 0 }
+  , { id := "GCA-16", category := "missed_root_or_trace"
+    , description := "Fault injection (omit Deferred handles): Deferred h0 -> gc0 <-> gc1 yields gc0 in U' with strict imbalance (internal=1 < rc=2)."
+    , state := deferredHandleCycleState
+    , variant := .omitDeferredHandles }
+  , { id := "GCA-17", category := "missed_root_or_trace"
+    , description := "Fault injection (omit all handles): gc0 owns Live h0 -> gc0 yields gc0 in U' with strict imbalance (internal=0 < rc=1, handle edge excluded from internalInDeg)."
+    , state := liveHandleCrossCycleState
+    , variant := .omitAllHandles }
+  , { id := "GCA-18", category := "missed_root_or_trace"
+    , description := "Fault injection (omit box penetration): s0 -> gc0 -> box0 -> gc1 <-> gc1 misses gc1 with strict imbalance (internal=1 < rc=2)."
+    , state := gcBoxSelfLoopTargetState
+    , variant := .omitBoxPenetration }
+  , { id := "GCA-19", category := "overmark_necessity"
+    , description := "Over-marking necessity (half-cycle): unreachable gc0 <-> gc1 with overmark([gc0]) makes U'={gc1} unreachable yet imbalanced (internal=0 < rc=1)."
+    , state := unreachableTwoCycleState
+    , variant := .overmark [0] }
+  , { id := "GCA-20", category := "overmark_necessity"
+    , description := "Over-marking necessity (full-cycle): unreachable gc0 <-> gc1 with overmark([gc0, gc1]) makes U'=[] trivially balanced while masking garbage cycle."
+    , state := unreachableTwoCycleState
+    , variant := .overmark [0, 1] }
+  , { id := "GCA-21", category := "scope_exit"
+    , description := "Scope exit legal order dropThenUnroot on {s0: gc T, r: Res}: zero faults and noPrematureWhiteSweep = true."
+    , state := scopeBulkWitnessState
+    , variant := .full
     , exitOrder := some .dropThenUnroot
     , exitPlan := [.resHook true (some 0), .shadowVar 0] }
-  , { id := "GCA-19", category := "scope_exit_bulk_unroot_fault"
-    , description := "Scope exit illegal bulkUnrootThenDrop on {x: gc T, r: Res}: premature white sweep, useAfterFree 0 and doubleFree 0."
+  , { id := "GCA-22", category := "scope_exit"
+    , description := "Scope exit illegal bulkUnrootThenDrop on {s0: gc T, r: Res}: premature white sweep, use_after_free:gc0 and double_free:gc0."
     , state := scopeBulkWitnessState
+    , variant := .full
     , exitOrder := some .bulkUnrootThenDrop
     , exitPlan := [.resHook true (some 0), .shadowVar 0] }
-  , { id := "GCA-20", category := "scope_exit_single_comp_unroot_fault"
-    , description := "Scope exit illegal unrootBeforeDrop on single composite {g: gc T, f: Res} (reverse drop order f then g): premature white sweep, useAfterFree 0 and doubleFree 0."
+  , { id := "GCA-23", category := "scope_exit"
+    , description := "Scope exit illegal unrootBeforeDrop on single composite c0={g: gc T, f: Res} (reverse drop order f then g): premature white sweep, use_after_free:gc0 and double_free:gc0."
     , state := scopeSingleCompWitnessState
+    , variant := .full
     , exitOrder := some .unrootBeforeDrop
     , exitPlan := [.compVar 0 [.hookField true (some 0), .gcField 0]] }
+  , { id := "GCA-24", category := "handle_root_bridge"
+    , description := "White-owned Live handle exclusion: unreachable self-loop gc0 -> gc0 owns Live h0 -> gc1; handle table marks gc1 and excludes h0 payload edge from internalInDeg(U')."
+    , state := whiteOwnedLiveHandleState
+    , variant := .full }
   ]
+
+/-- 机器锁定设计卡 FC3：全部 24 条导出向量的底层堆状态均由合法 Step 序列从空堆可达（进而全满足 HeapInv / RcConserved）。 -/
+theorem all_vector_states_reachable :
+    ∀ spec ∈ gcCycleAuditVectorSpecs, ReachableState spec.state := by
+  intro spec hmem
+  simp only [gcCycleAuditVectorSpecs, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  rcases hmem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact buildState_reachable selfLoopUnreachOps _ rfl
+  · exact unreachableTwoCycle_reachable
+  · exact buildState_reachable cycleWithWtoMEdgeOps _ rfl
+  · exact buildState_reachable cycleWithTailUnreachOps _ rfl
+  · exact buildState_reachable rootedTwoCycleOps _ rfl
+  · exact buildState_reachable compMultiEdgeOps _ rfl
+  · exact buildState_reachable gcBoxGcSelfCycleOps _ rfl
+  · exact buildState_reachable nestedBoxTwoGcCycleOps _ rfl
+  · exact buildState_reachable gcOwnedBoxBridgeOps _ rfl
+  · exact boxPenetrationWitness_reachable
+  · exact buildState_reachable liveHandleCrossCycleOps _ rfl
+  · exact buildState_reachable deferredHandleCycleOps _ rfl
+  · exact buildState_reachable deferredHandleBoxOps _ rfl
+  · exact scopeBulkWitness_reachable
+  · exact buildState_reachable compRootCycleOps _ rfl
+  · exact buildState_reachable deferredHandleCycleOps _ rfl
+  · exact buildState_reachable liveHandleCrossCycleOps _ rfl
+  · exact buildState_reachable gcBoxSelfLoopTargetOps _ rfl
+  · exact unreachableTwoCycle_reachable
+  · exact unreachableTwoCycle_reachable
+  · exact scopeBulkWitness_reachable
+  · exact scopeBulkWitness_reachable
+  · exact scopeSingleCompWitness_reachable
+  · exact buildState_reachable whiteOwnedLiveHandleOps _ rfl
 
 def gcCycleAuditVectorEvals : List AuditVectorEval :=
   gcCycleAuditVectorSpecs.map evalAuditVector
 
-/-- 可执行探针汇总（供 Main.lean 与 gcCycleProbes_ok 共用，零 native_decide）。 -/
+/-- 可执行探针汇总（供 Main.lean 与 gcCycleProbes_ok 共用，零 native_decide；
+    包含全部 24 条向量状态的可判定 HeapInv / AllLiveRooted / DestroyQueueEmpty 核验）。 -/
 def gcCycleProbes : Bool :=
   let evs := gcCycleAuditVectorEvals
   let findV (cid : String) : Option AuditVectorEval := evs.find? (fun e => e.id == cid)
   let checkVerdict (cid expected : String) : Bool :=
     match findV cid with | some e => e.expectedVerdict == expected | none => false
-  evs.length == 20 &&
-  checkVerdict "GCA-01" "NO_UNREACHABLE_CYCLE" &&
+  let allStatesValid := gcCycleAuditVectorSpecs.all fun sp =>
+    checkHeapInvB sp.state && checkAllLiveRootedB sp.state && checkDestroyQueueEmptyB sp.state
+  evs.length == 24 &&
+  allStatesValid &&
+  checkVerdict "GCA-01" "UNREACHABLE_CYCLE_CLEAN" &&
   checkVerdict "GCA-02" "UNREACHABLE_CYCLE_CLEAN" &&
   checkVerdict "GCA-03" "UNREACHABLE_CYCLE_CLEAN" &&
+  (match findV "GCA-03" with | some e => e.survivingMinRcAfterDetach == 1 | none => false) &&
   checkVerdict "GCA-04" "UNREACHABLE_CYCLE_CLEAN" &&
-  checkVerdict "GCA-05" "UNREACHABLE_CYCLE_CLEAN" &&
-  checkVerdict "GCA-06" "NO_UNREACHABLE_CYCLE" &&
-  checkVerdict "GCA-07" "NO_UNREACHABLE_CYCLE" &&
+  checkVerdict "GCA-05" "ALL_REACHABLE" &&
+  checkVerdict "GCA-06" "ALL_REACHABLE" &&
+  checkVerdict "GCA-07" "UNREACHABLE_CYCLE_CLEAN" &&
   checkVerdict "GCA-08" "UNREACHABLE_CYCLE_CLEAN" &&
-  (match findV "GCA-08" with | some e => e.survivingMinRcAfterDetach == 1 | none => false) &&
-  checkVerdict "GCA-09" "NO_UNREACHABLE_CYCLE" &&
-  checkVerdict "GCA-10" "UNREACHABLE_CYCLE_CLEAN" &&
-  (match findV "GCA-10" with | some e => e.markedIds == [1] && e.unmarkedLiveIds == [0] | none => false) &&
-  checkVerdict "GCA-11" "IMBALANCE_ERROR" &&
-  checkVerdict "GCA-12" "IMBALANCE_ERROR" &&
-  checkVerdict "GCA-13" "IMBALANCE_ERROR" &&
-  checkVerdict "GCA-14" "IMBALANCE_ERROR" &&
-  checkVerdict "GCA-15" "IMBALANCE_ERROR" &&
-  checkVerdict "GCA-16" "IMBALANCE_ERROR" &&
-  checkVerdict "GCA-17" "OVERMARK_UNSOUND" &&
-  (match findV "GCA-18" with
-    | some e => e.expectedVerdict == "NO_UNREACHABLE_CYCLE" && e.scopeFaults == [] && e.noPrematureWhiteSweep
+  checkVerdict "GCA-09" "ALL_REACHABLE" &&
+  checkVerdict "GCA-10" "ALL_REACHABLE" &&
+  checkVerdict "GCA-11" "ALL_REACHABLE" &&
+  checkVerdict "GCA-12" "ALL_REACHABLE" &&
+  checkVerdict "GCA-13" "ALL_REACHABLE" &&
+  checkVerdict "GCA-14" "AUDIT_IMBALANCE_DETECTED" &&
+  checkVerdict "GCA-15" "AUDIT_IMBALANCE_DETECTED" &&
+  checkVerdict "GCA-16" "AUDIT_IMBALANCE_DETECTED" &&
+  checkVerdict "GCA-17" "AUDIT_IMBALANCE_DETECTED" &&
+  checkVerdict "GCA-18" "AUDIT_IMBALANCE_DETECTED" &&
+  checkVerdict "GCA-19" "AUDIT_IMBALANCE_DETECTED" &&
+  (match findV "GCA-19" with | some e => !e.allBalanced && e.unreachableClean && !e.allMarkedReachable | none => false) &&
+  checkVerdict "GCA-20" "OVERMARK_MASKED_CYCLE" &&
+  (match findV "GCA-20" with | some e => e.allBalanced && e.uEmpty && !e.allMarkedReachable | none => false) &&
+  (match findV "GCA-21" with
+    | some e => e.expectedVerdict == "ALL_REACHABLE" && e.scopeFaults == [] && e.noPrematureWhiteSweep
     | none => false) &&
-  (match findV "GCA-19" with
-    | some e => e.scopeFaults == ["use_after_free:0", "double_free:0"] && !e.noPrematureWhiteSweep
+  (match findV "GCA-22" with
+    | some e => e.scopeFaults == ["use_after_free:gc0", "double_free:gc0"] && !e.noPrematureWhiteSweep
     | none => false) &&
-  (match findV "GCA-20" with
-    | some e => e.scopeFaults == ["use_after_free:0", "double_free:0"] && !e.noPrematureWhiteSweep
-    | none => false)
+  (match findV "GCA-23" with
+    | some e => e.scopeFaults == ["use_after_free:gc0", "double_free:gc0"] && !e.noPrematureWhiteSweep
+    | none => false) &&
+  checkVerdict "GCA-24" "UNREACHABLE_CYCLE_CLEAN" &&
+  (match findV "GCA-24" with | some e => e.markedIds == [1] && e.unmarkedLiveIds == [0] | none => false)
 
 /-- 探针内核归约自证（纯 rfl，不依赖 native_decide）。 -/
 theorem gcCycleProbes_ok : gcCycleProbes = true := rfl
@@ -7201,35 +7560,109 @@ private def jsonStr (s : String) : String :=
 private def jsonBool (b : Bool) : String :=
   if b then "true" else "false"
 
-private def jsonNatList (xs : List Nat) : String :=
-  "[" ++ String.intercalate ", " (xs.map toString) ++ "]"
-
 private def jsonStrList (xs : List String) : String :=
   "[" ++ String.intercalate ", " (xs.map jsonStr) ++ "]"
 
+private def jsonGcIdList (xs : List GcId) : String :=
+  jsonStrList (xs.map gcIdStr)
+
+private def formatBoxOwnerJson : BoxOwner → String
+  | .stackComp cid => s!"\{\"kind\": \"stackComp\", \"id\": {jsonStr (compIdStr cid)}}"
+  | .gcObj gid => s!"\{\"kind\": \"gcObj\", \"id\": {jsonStr (gcIdStr gid)}}"
+  | .box bid => s!"\{\"kind\": \"box\", \"id\": {jsonStr (boxIdStr bid)}}"
+  | .handle hid => s!"\{\"kind\": \"handle\", \"id\": {jsonStr (handleIdStr hid)}}"
+
+private def formatHandleOwnerOptJson : Option HandleOwner → String
+  | none => "null"
+  | some (.stackComp cid) => s!"\{\"kind\": \"stackComp\", \"id\": {jsonStr (compIdStr cid)}}"
+  | some (.gcObj gid) => s!"\{\"kind\": \"gcObj\", \"id\": {jsonStr (gcIdStr gid)}}"
+  | some (.box bid) => s!"\{\"kind\": \"box\", \"id\": {jsonStr (boxIdStr bid)}}"
+
+private def formatHandleStateStr : HandleState → String
+  | .free => "free"
+  | .live => "live"
+  | .deferred => "deferred"
+
+private def formatJsonArray (indent : String) (items : List String) : String :=
+  if items.isEmpty then "[]"
+  else "[\n" ++ String.intercalate ",\n" (items.map (fun it => indent ++ "  " ++ it)) ++ "\n" ++ indent ++ "]"
+
+private def formatGraphJson (s : HeapState) : String :=
+  let gcItems := ((enumList s.gcObjs).filter (fun p => !p.2.dead)).map fun (gid, obj) =>
+    s!"\{\"id\": {jsonStr (gcIdStr gid)}, \"rc\": {obj.rcField}, \"gcEdges\": {jsonGcIdList obj.gcEdges}}"
+  let boxItems := ((enumList s.boxes).filter (fun p => p.2.alive)).map fun (bid, bx) =>
+    s!"\{\"id\": {jsonStr (boxIdStr bid)}, \"owner\": {formatBoxOwnerJson bx.owner}, \"gcEdges\": {jsonGcIdList bx.gcEdges}}"
+  let handleItems := ((enumList s.handles).filter (fun p => p.2.state != .free)).map fun (hid, hs) =>
+    s!"\{\"id\": {jsonStr (handleIdStr hid)}, \"state\": {jsonStr (formatHandleStateStr hs.state)}, \"owner\": {formatHandleOwnerOptJson hs.owner}, \"guardCount\": {hs.guardCount}, \"gcEdges\": {jsonGcIdList hs.gcEdges}}"
+  let shadowItems := (enumList s.shadowSlots).filterMap fun (sid, sl) =>
+    match sl.target with
+    | some o => some s!"\{\"id\": {jsonStr (slotIdStr sid)}, \"target\": {jsonStr (gcIdStr o)}, \"rooted\": {jsonBool sl.rooted}}"
+    | none => none
+  let compItems := ((enumList s.stackComps).filter (fun p => p.2.alive)).map fun (cid, sc) =>
+    s!"\{\"id\": {jsonStr (compIdStr cid)}, \"rooted\": {jsonBool sc.rooted}, \"gcEdges\": {jsonGcIdList sc.gcEdges}}"
+  String.intercalate "\n"
+    [ "{"
+    , s!"        \"gcObjs\": {formatJsonArray "        " gcItems},"
+    , s!"        \"uniqueBoxes\": {formatJsonArray "        " boxItems},"
+    , s!"        \"handleSlots\": {formatJsonArray "        " handleItems},"
+    , s!"        \"shadowRoots\": {formatJsonArray "        " shadowItems},"
+    , s!"        \"compositeRoots\": {formatJsonArray "        " compItems}"
+    , "      }"
+    ]
+
+private def formatAuditorVariantJson : AuditorVariant → String
+  | .full => "{\"kind\": \"full\"}"
+  | .omitShadowRoot sid => s!"\{\"kind\": \"omit_shadow_root\", \"targetId\": {jsonStr (slotIdStr sid)}}"
+  | .omitCompositeRoot cid => s!"\{\"kind\": \"omit_composite_root\", \"targetId\": {jsonStr (compIdStr cid)}}"
+  | .omitDeferredHandles => "{\"kind\": \"omit_deferred_handles\"}"
+  | .omitAllHandles => "{\"kind\": \"omit_all_handles\"}"
+  | .omitBoxPenetration => "{\"kind\": \"omit_box_penetration\"}"
+  | .overmark extras => s!"\{\"kind\": \"overmark\", \"extraMarked\": {jsonGcIdList extras}}"
+
+private def formatOptGcIdJson : Option GcId → String
+  | none => "null"
+  | some o => jsonStr (gcIdStr o)
+
+private def formatCompFieldExitJson : CompFieldExit → String
+  | .gcField o => s!"\{\"kind\": \"gc_field\", \"target\": {jsonStr (gcIdStr o)}}"
+  | .hookField trig rt => s!"\{\"kind\": \"hook_field\", \"triggersSweep\": {jsonBool trig}, \"readTarget\": {formatOptGcIdJson rt}}"
+
+private def formatScopeVarExitJson : ScopeVarExit → String
+  | .shadowVar sid => s!"\{\"kind\": \"shadow_var\", \"slotId\": {jsonStr (slotIdStr sid)}}"
+  | .resHook trig rt => s!"\{\"kind\": \"res_hook\", \"triggersSweep\": {jsonBool trig}, \"readTarget\": {formatOptGcIdJson rt}}"
+  | .compVar cid fields =>
+      let fStr := "[" ++ String.intercalate ", " (fields.map formatCompFieldExitJson) ++ "]"
+      s!"\{\"kind\": \"comp_var\", \"compId\": {jsonStr (compIdStr cid)}, \"fields\": {fStr}}"
+
+private def formatObjectEvalJson (ob : AuditObjectEval) : String :=
+  s!"\{\"id\": {jsonStr (gcIdStr ob.id)}, \"marked\": {jsonBool ob.marked}, \"rc\": {ob.rc}, \"internalInDeg\": {ob.internalInDeg}, \"balanced\": {jsonBool ob.balanced}}"
+
 private def formatAuditVectorJson (e : AuditVectorEval) : String :=
+  let objItems := e.objects.map formatObjectEvalJson
+  let planItems := e.exitPlan.map formatScopeVarExitJson
   String.intercalate "\n"
     [ "    {"
     , s!"      \"id\": {jsonStr e.id},"
     , s!"      \"category\": {jsonStr e.category},"
     , s!"      \"description\": {jsonStr e.description},"
-    , s!"      \"gcObjCount\": {e.gcObjCount},"
-    , s!"      \"boxCount\": {e.boxCount},"
-    , s!"      \"handleCount\": {e.handleCount},"
-    , s!"      \"shadowSlotCount\": {e.shadowSlotCount},"
-    , s!"      \"stackCompCount\": {e.stackCompCount},"
-    , s!"      \"markedIds\": {jsonNatList e.markedIds},"
-    , s!"      \"unmarkedLiveIds\": {jsonNatList e.unmarkedLiveIds},"
-    , s!"      \"allBalanced\": {jsonBool e.allBalanced},"
-    , s!"      \"unreachableClean\": {jsonBool e.unreachableClean},"
-    , s!"      \"uEmpty\": {jsonBool e.uEmpty},"
-    , s!"      \"allMarkedReachable\": {jsonBool e.allMarkedReachable},"
-    , s!"      \"expectedVerdict\": {jsonStr e.expectedVerdict},"
-    , s!"      \"imbalancedIds\": {jsonNatList e.imbalancedIds},"
-    , s!"      \"survivingMinRcAfterDetach\": {e.survivingMinRcAfterDetach},"
+    , s!"      \"graph\": {formatGraphJson e.state},"
+    , s!"      \"auditorVariant\": {formatAuditorVariantJson e.variant},"
     , s!"      \"exitOrder\": {jsonStr e.exitOrder},"
-    , s!"      \"scopeFaults\": {jsonStrList e.scopeFaults},"
-    , s!"      \"noPrematureWhiteSweep\": {jsonBool e.noPrematureWhiteSweep}"
+    , s!"      \"exitPlan\": {formatJsonArray "      " planItems},"
+    , "      \"expected\": {"
+    , s!"        \"marked\": {jsonGcIdList e.markedIds},"
+    , s!"        \"unmarked\": {jsonGcIdList e.unmarkedLiveIds},"
+    , s!"        \"objects\": {formatJsonArray "        " objItems},"
+    , s!"        \"allBalanced\": {jsonBool e.allBalanced},"
+    , s!"        \"unreachableClean\": {jsonBool e.unreachableClean},"
+    , s!"        \"uEmpty\": {jsonBool e.uEmpty},"
+    , s!"        \"allMarkedReachable\": {jsonBool e.allMarkedReachable},"
+    , s!"        \"verdict\": {jsonStr e.expectedVerdict},"
+    , s!"        \"imbalanced\": {jsonGcIdList e.imbalancedIds},"
+    , s!"        \"survivingMinRcAfterDetach\": {e.survivingMinRcAfterDetach},"
+    , s!"        \"scopeFaults\": {jsonStrList e.scopeFaults},"
+    , s!"        \"noPrematureWhiteSweep\": {jsonBool e.noPrematureWhiteSweep}"
+    , "      }"
     , "    }"
     ]
 
@@ -7240,13 +7673,13 @@ def dumpGcCycleAuditCasesJson : String :=
   String.intercalate "\n"
     [ "{"
     , "  \"schemaVersion\": 1,"
-    , "  \"generator\": \"formal/JennyCore/GcCycleAudit.lean\","
+    , "  \"source\": \"formal/JennyCore/GcCycleAudit.lean\","
     , "  \"specRef\": \"docs/design/specs/next/03_gc_and_managed_heap.md#S2.6\","
     , "  \"verdictRules\": {"
-    , "    \"OVERMARK_UNSOUND\": \"allMarkedReachable == false\","
-    , "    \"IMBALANCE_ERROR\": \"allMarkedReachable == true && allBalanced == false\","
-    , "    \"NO_UNREACHABLE_CYCLE\": \"allMarkedReachable == true && allBalanced == true && uEmpty == true\","
-    , "    \"UNREACHABLE_CYCLE_CLEAN\": \"allMarkedReachable == true && allBalanced == true && uEmpty == false && unreachableClean == true\""
+    , "    \"AUDIT_IMBALANCE_DETECTED\": \"allBalanced == false || (allMarkedReachable == true && unreachableClean == false)\","
+    , "    \"OVERMARK_MASKED_CYCLE\": \"allBalanced == true && allMarkedReachable == false\","
+    , "    \"ALL_REACHABLE\": \"allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == true\","
+    , "    \"UNREACHABLE_CYCLE_CLEAN\": \"allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == false\""
     , "  },"
     , s!"  \"caseCount\": {evs.length},"
     , "  \"cases\": ["

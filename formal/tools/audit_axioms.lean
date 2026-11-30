@@ -34,7 +34,7 @@ import JennyCore
 #print axioms JennyCore.Examples.exNeg6b_rejected
 #print axioms JennyCore.Examples.exNeg6c_rejected
 
--- GcCycleAudit.lean (31 theorems)
+-- GcCycleAudit.lean (32 theorems)
 #print axioms JennyCore.GcCycleAudit.instLawfulBEqBoxOwner
 #print axioms JennyCore.GcCycleAudit.instLawfulBEqHandleState
 #print axioms JennyCore.GcCycleAudit.instLawfulBEqHandleOwner
@@ -65,6 +65,7 @@ import JennyCore
 #print axioms JennyCore.GcCycleAudit.counterexample_omit_root_imbalance
 #print axioms JennyCore.GcCycleAudit.unreachableTwoCycle_reachable
 #print axioms JennyCore.GcCycleAudit.counterexample_overmark_breaks_audit_iff
+#print axioms JennyCore.GcCycleAudit.all_vector_states_reachable
 #print axioms JennyCore.GcCycleAudit.gcCycleProbes_ok
 
 -- HandleBorrow.lean (66 theorems)

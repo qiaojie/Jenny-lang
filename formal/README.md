@@ -17,9 +17,9 @@
 | [`JennyCore/Examples.lean`](./JennyCore/Examples.lean) | 正反例语料对照 | 8 组正例（`VerifiedFn` + 安全定理实例化 + 堆快照零泄漏验证）与 9 组反例（静态诊断拦截 + 绕过检查器的裸 Core 故障对照） |
 | [`JennyCore/Predicates.lean`](./JennyCore/Predicates.lean) | [`next/00`](../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7～§1.7.1、[`next/02`](../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1、[`next/04`](../docs/design/specs/next/04_arena.md) §6.2、P-07 §3.3 / P-20 / P-33 / S2.4-0 Q5 | 阶段 2 类型构造器（含 `T ! E`）、K-2 八谓词 + `P-33` 标记 trait（`NonView` / `Boxable`）+ 五态存储格 `Storage5`、15 槽分极性三态求值 `Pred3`/`evalSlot3`、派生预言机向量导出 `dumpF1VectorsJson`、`arena []T` / `arena(mut) []T` 与 `E0327`/`E0323`/`E0353`/`E0305` 完整矩阵、独立规约谓词 `ForbiddenAt`/`Forbidden` 与组合矩阵完备性/诊断精确性、擦除载体与六类受控出口值级 `DropEff`、投影权限；定理 `k2_implications_sound`、`needsDrop_not_arena`、`arenaStorable_implies_trivialCopy`、`boxable_implies_nonView`、`alias_subst_commutes_combination_check`、`checkNF_complete_no_forbidden`、`check_subst_unfold_complete`、`checkNF_diag_exact`、`val_dropEff_sound`、`ctrl_exit_dropEff_sound`、`dropEff_monotone_sound`、`erased_construct_dropEff_sound`、`erased_construct_uncharged_unsound`、`bare_param_polarity_contract`、`slot3_ground_exact`、`must_slot_subst_sound`、`may_slot_subst_sound`、`exact3_slot_subst_sound` |
 | [`JennyCore/HandleBorrow.lean`](./JennyCore/HandleBorrow.lean) | [`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md)、P-20 附录 F（注：目前对应 11-12 词法锁原版模型，`f2-layered` 细化待跟进） | 两槽句柄表 `Free`/`Live`/`Deferred`/`Retired`、`(idx, gen, tyTag)`、代际饱和退役、C15 只写回当前 `idx`、词法路径锁、`rcheck` 围栏、`?`/`raise` 解锁；定理 `handle_guard_never_dangles`、`handle_payload_dropped_at_most_once`、`handle_aba_generation_safe`、`handle_closed_run_exact_once_drop`、`c15_writeback_observational_equiv`、`owner_path_lock_eliminates_deferred` |
-| [`JennyCore/GcCycleAudit.lean`](./JennyCore/GcCycleAudit.lean) | [`next/03`](../docs/design/specs/next/03_gc_and_managed_heap.md) §2.2 / §3 / §4.2–§4.3 / §6.2–§6.4 / §7 / §11 / §13.3、[`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md) §2.2.1、[`runtime/04`](../docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md) §3、[`core/02`](../docs/design/specs/core/02_ownership_and_borrowing.md) §3.2 | `S2.6` 跨堆环审计形式化模型（`GcObj` / `UniqueBox` / `HandleSlot` / `ShadowSlot` / `StackComp` 五类持有位置，显式 `rcField : Nat` 抽象 `u32`、统一 `doFallbackSweep` 与 `drainCascade`、`TraceCfg` / `ExitOrder` 单点开关）；三核心定理 `step_preserves_heapInv` / `rc_step_preserves_cross_domain_indegree`、`audit_equation_characterizes_unreachable_cycles`（及 5 条推论含 `fallback_sweep_surviving_rc_pos`）、`unroot_after_drop_necessary_and_sound`；6 条带 `ReachableState` 见证的反例定理；20 条审计测试向量（`GCA-01`–`GCA-20`）与纯判定函数 `classifyVerdict` |
-| [`Main.lean`](./Main.lean) | CLI 验证与向量导出入口 | 无参数执行 F0 17 项、F1 103 条、F2 29 条与 B2 20 条可执行探针；`--dump-f1-vectors` 输出 [`vectors/f1_predicates.json`](./vectors/f1_predicates.json)；`--dump-gc-cycle-cases` 输出 [`vectors/gc_cycle_audit_cases.json`](./vectors/gc_cycle_audit_cases.json) |
-| [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) | 全量公理审计脚本 | 登记 `formal/JennyCore/*.lean` 全部源码公开 `theorem`（2026-11-30 B2 实测 222 条；条数以 `X4` 实测为准，含 B2 新增 31 条公开定理），逐条 `#print axioms` 核验仅依赖 `{propext, Classical.choice, Quot.sound}` |
+| [`JennyCore/GcCycleAudit.lean`](./JennyCore/GcCycleAudit.lean) | [`next/03`](../docs/design/specs/next/03_gc_and_managed_heap.md) §2.2 / §3 / §4.2–§4.3 / §6.2–§6.4 / §7 / §11 / §13.3、[`next/05`](../docs/design/specs/next/05_handle_and_runtime_borrow.md) §2.2.1、[`runtime/04`](../docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md) §3、[`core/02`](../docs/design/specs/core/02_ownership_and_borrowing.md) §3.2 | `S2.6` 跨堆环审计形式化模型（`GcObj` / `UniqueBox` / `HandleSlot` / `ShadowSlot` / `StackComp` 五类持有位置，显式 `rcField : Nat` 抽象 `u32`、统一 `doFallbackSweep` 与 `drainCascade`、`TraceCfg` / `ExitOrder` 单点开关）；三核心定理 `step_preserves_heapInv` / `rc_step_preserves_cross_domain_indegree`、`audit_equation_characterizes_unreachable_cycles`（及 5 条推论含 `fallback_sweep_surviving_rc_pos`）、`unroot_after_drop_necessary_and_sound`；6 条带 `ReachableState` 见证的反例定理；`all_vector_states_reachable` 与 24 条审计测试向量（`GCA-01`–`GCA-24`）及纯判定函数 `classifyVerdict` |
+| [`Main.lean`](./Main.lean) | CLI 验证与向量导出入口 | 无参数执行 F0 17 项、F1 103 条、F2 29 条与 B2 24 条可执行探针；`--dump-f1-vectors` 输出 [`vectors/f1_predicates.json`](./vectors/f1_predicates.json)；`--dump-gc-cycle-cases` 输出 [`vectors/gc_cycle_audit_cases.json`](./vectors/gc_cycle_audit_cases.json) |
+| [`tools/audit_axioms.lean`](./tools/audit_axioms.lean) | 全量公理审计脚本 | 登记 `formal/JennyCore/*.lean` 全部源码公开 `theorem`（2026-11-30 B2 返工实测 223 条；条数以 `X4` 实测为准，含 B2 新增 32 条公开定理），逐条 `#print axioms` 核验仅依赖 `{propext, Classical.choice, Quot.sound}` |
 | [`tools/env_audit.lean`](./tools/env_audit.lean) | `X4` Lean 环境全量列举 | 由 Lean 环境（而非源码正则）列举 `JennyCore.*` 全部常量：源码公开定理（须与 `audit_axioms.lean` 一一对应）、公理常量（出现即失败，含 `run_cmd` / `addDecl` 注入）、每个常量的公理闭包（含 `private` 与未登记者，须在白名单内）；只列举不判定，判定在 `tools/formal_check.ts` |
 
 > **规范同步与废弃记录（2026-11-27）**：
@@ -41,7 +41,7 @@ lake build
 #    2026-11-30 B2 自检：退出码 0；F0 17/17，F1 103/103，F2 29/29，B2 20/20
 lake exe jenny_proto
 
-# 3. 核验全量公开定理公理依赖（2026-11-30 B2 实测 222 条，条数以 X4 实测为准）
+# 3. 核验全量公开定理公理依赖（2026-11-30 B2 返工实测 223 条，条数以 X4 实测为准）
 lake env lean tools/audit_axioms.lean
 #    由 Lean 环境全量列举公开定理、公理常量与全部常量的公理闭包（X4 据此核对登记表）
 lake env lean tools/env_audit.lean
@@ -93,21 +93,23 @@ import JennyCore
 
 ### 3.1 `GcCycleAudit.lean`（B2，`S2.6` 跨堆环审计与先析构后摘根）
 
-2026-11-30 B2（`T-20261130-formal-b2-gc-cycle-audit`）新增 [`JennyCore/GcCycleAudit.lean`](./JennyCore/GcCycleAudit.lean)（31 条公开定理，全仓公开定理增至 222 条，均由 `X4` 核验仅依赖 `{propext, Classical.choice, Quot.sound}`）：
+2026-11-30 B2（`T-20261130-formal-b2-gc-cycle-audit`）新增 [`JennyCore/GcCycleAudit.lean`](./JennyCore/GcCycleAudit.lean)（32 条公开定理，全仓公开定理增至 223 条，均由 `X4` 核验仅依赖 `{propext, Classical.choice, Quot.sound}`）：
 
 - **三核心定理与五推论**：
   - `step_preserves_heapInv` / `reachableState_heapInv` / `rc_step_preserves_cross_domain_indegree`（五类持有位置跨堆强入边守恒，显式 `rcField : Nat` 抽象 `u32`，与 B1 溢出模型衔接）
   - `audit_equation_characterizes_unreachable_cycles` 及 5 条独立推论（`audit_imbalance_of_missed_reachable`、`missed_root_implies_strict_imbalance`、`missed_deferred_handle_implies_strict_imbalance`、`missed_box_penetration_implies_strict_imbalance`、`fallback_sweep_surviving_rc_pos`）
   - `unroot_after_drop_necessary_and_sound`（合取 `unroot_after_drop_sound`、`unroot_after_drop_necessary_bulk`、`unroot_after_drop_necessary_single`，复用 `doFallbackSweep` 与 `drainCascade`）
+  - `all_vector_states_reachable`（全部 24 条向量底层堆状态均由合法 `Step` 序列从空堆可达，并由 `gcCycleProbes_ok` 叠加可判定 `checkHeapInvB` 复核）
 - **六条带 `ReachableState` 见证的反例定理**：`counterexample_omit_deferred_handle_imbalance`、`counterexample_omit_box_penetration_imbalance`、`counterexample_omit_root_imbalance`、`counterexample_overmark_breaks_audit_iff`、`unroot_after_drop_necessary_bulk`、`unroot_after_drop_necessary_single`。
-- **导出向量 `classifyVerdict` 纯判定规则**（[`vectors/gc_cycle_audit_cases.json`](./vectors/gc_cycle_audit_cases.json)，20 条 `GCA-01`–`GCA-20`）：
+- **导出向量 `classifyVerdict` 纯判定规则**（[`vectors/gc_cycle_audit_cases.json`](./vectors/gc_cycle_audit_cases.json)，24 条 `GCA-01`–`GCA-24`，与 `GcCycleAudit.lean` 卷首第 6 条、代码实现与 JSON `verdictRules` 四处完全一致）：
 
-| 条件 `(allMarkedReachable, allBalanced, uEmpty, unreachableClean)` | `expectedVerdict` |
+| 判定优先级与条件 `(allBalanced, allMarkedReachable, unreachableClean, uEmpty)` | `expected.verdict` |
 | :--- | :--- |
-| `allMarkedReachable == false` | `OVERMARK_UNSOUND` |
-| `allMarkedReachable == true && allBalanced == false` | `IMBALANCE_ERROR` |
-| `allMarkedReachable == true && allBalanced == true && uEmpty == true` | `NO_UNREACHABLE_CYCLE` |
-| `allMarkedReachable == true && allBalanced == true && uEmpty == false && unreachableClean == true` | `UNREACHABLE_CYCLE_CLEAN` |
+| ① `allBalanced == false` | `AUDIT_IMBALANCE_DETECTED` |
+| ② `allBalanced == true && allMarkedReachable == false` | `OVERMARK_MASKED_CYCLE` |
+| ③ `allBalanced == true && allMarkedReachable == true && unreachableClean == false`（失败关闭兜底） | `AUDIT_IMBALANCE_DETECTED` |
+| ④ `allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == true` | `ALL_REACHABLE` |
+| ⑤ `allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == false` | `UNREACHABLE_CYCLE_CLEAN` |
 
 - **非同义反复临时变异实测**（2026-11-30 在隔离临时副本上运行 `lake env lean JennyCore/GcCycleAudit.lean`，不提交变异）：
   1. `M1_copyEdge_no_incRc`（去掉 `Step.copyEdge` 的 `incRc`）：退出码 `1`（3 处错误，在 `step_preserves_heapInv` 与 `unreachableTwoCycle_reachable` 直接失败）；
