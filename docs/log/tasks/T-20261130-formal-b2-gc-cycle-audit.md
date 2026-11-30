@@ -404,7 +404,7 @@
 | 确认项 1（`UniqueBox`/`HandleSlot` 父指针 + `BoxOwnerAlive`/`BoxAcyclic` + `internalInDeg` 排除句柄载荷边） | `HeapInv` 显式包含 `RcConserved ∧ EdgesWellFormed ∧ BoxOwnerAlive ∧ BoxAcyclic ∧ HandleInv`（`GcCycleAudit.lean:486`），并由 `OwnAcyclic` 蕴含 `BoxAcyclic`；`internalInDeg` 仅计 `U` 内 `GcObj` 与 `boxUltimateHost` 落在 `U` 的活盒，句柄载荷边及其直属盒一律归 `externalInDeg`（`GcCycleAudit.lean:380-390`），卷首注释已写明依据（`next/03 §3.2` 第 5 类）。 |
 | 确认项 2（零 import `tools/lib/formal_vectors.ts` + 3 处注释 + `gates.ts:497` 补记） | 新建零导入叶子模块 `tools/lib/formal_vectors.ts`（21 行）；同步更新 `tools/formal_check.ts:6`、`tools/preflight.ts:26-27` 与 `432` 三处注释；`tools/orchestrator/gates.ts:497` 经 `formalModeFor` 自动继承新分组，本单未触碰 `tools/orchestrator/`。 |
 | 确认项 3（同步 `tools/README.md` 第 106 / 141 / 266 行） | 已同步 `tools/README.md` 对应 3 处文档行（按 `implementation_sop.md §4.3` 同触点纯文档连带修复）。 |
-| 确认项 4（句柄判定口径 + `classifyVerdict` 纯函数判定表） | `GCA-11` / `GCA-12` 在 `full` 下为 `ALL_REACHABLE`，`GCA-16` / `GCA-17` 在漏扫下为 `AUDIT_IMBALANCE_DETECTED`；`classifyVerdict` 写成纯函数（`GcCycleAudit.lean:6899`），完整 4 值判定表已写入 `GcCycleAudit.lean` 卷首注释与 `formal/README.md §3.1`。 |
+| 确认项 4（句柄判定口径 + `classifyVerdict` 纯函数判定表） | 返工提交 `04af848f` 已与实际 24 条向量完全对齐：`GCA-11`（`gc0` 持 `Live h0 → gc0`，`full`）与 `GCA-12`（`Deferred h0 → gc0 ↔ gc1`，`full`）均为 `ALL_REACHABLE`，`GCA-16`（`omit_deferred_handles`）与 `GCA-17`（`omit_all_handles`）均为 `AUDIT_IMBALANCE_DETECTED`，`GCA-20`（整环多标）为 `OVERMARK_MASKED_CYCLE`；`classifyVerdict`（`GcCycleAudit.lean:6899`）采用 `(allBalanced, unreachableClean, uEmpty, allMarkedReachable)` 四入参纯函数（新增 `allMarkedReachable` 原因见 §2 R3），卷首第 6 条、代码、`formal/README.md §3.1` 与 JSON `verdictRules` 四处完全一致。 |
 | 定理 ③：清扫只能有一份定义 | `Step.fallbackSweep` 与 `runScopeExit` 内的钩子收集严格共用同一个 `doFallbackSweep`（`drainCascade ∘ teardownWhiteHandlesFuel ∘ detachWhiteEdges`）与 `drainCascade`；`unroot_after_drop_sound` 归纳证明 `dropThenUnroot` 在每个钩子触发点均满足 `HeapInv ∧ AllLiveRooted ∧ DestroyQueueEmpty` 守卫，必要性反例走同一 `doFallbackSweep`（仅守卫不成立）。 |
 | 定理 ③：钩子与 `in_finalizer` 口径 + 全称量化 `ScopeExitPlan` | 卷首注释对应 `next/03 §4.2`、`§6.1` 第 2 条、`§11` 第 6 条说明仅作用域出口非 `gc` 局部钩子与栈复合内非 `gc` 字段钩子可触发收集；每释一条边均经 `drainCascade` 排空后再运行下一钩子；`ScopeExitPlan` 编码任意位置与次数的钩子并由 `unroot_after_drop_sound` 全称量化。 |
 | 定理 ③：双故障种类 + 可检查 `noPrematureWhiteSweep` | `ExitFault` 同时定义 `.doubleFree (o : GcId)` 与 `.useAfterFree (o : GcId)`（`GcCycleAudit.lean:6014`）；`whiteDisjointFromStackHeld`（`GcCycleAudit.lean:6061`）在每次清扫冻结 `W` 时检查 `W` 与全部未析构栈槽/栈复合所持对象集合不交；充分性同时证 `faults = [] ∧ noPrematureWhiteSweep = true`，两条必要性反例均同时命中 `doubleFree 0`、`useAfterFree 0` 与 `noPrematureWhiteSweep = false`。 |
@@ -488,22 +488,22 @@ theorem unroot_after_drop_necessary_and_sound :
 - 拆分为 3 条独立公开定理组合导出：`unroot_after_drop_sound`（`:6606`）、`unroot_after_drop_necessary_bulk`（`:6639`）、`unroot_after_drop_necessary_single`（`:6687`）。
 - **与 `formal_pipeline_integration_design.md §5` 差异**：定理名沿用；充分性显式增加 `DestroyQueueEmpty`（对齐 `next/03 §11` 第 6 条）、`PlanReadsSafe`（钩子仅读未析构栈持有对象），并在结论里同时证明零故障（排除 `doubleFree` 与 `useAfterFree`）、`noPrematureWhiteSweep = true` 及出口后堆不变式保持；必要性细化为批量先摘根与单复合变量 `{g: gc T, f: Res}` 先摘根两个可达见证反例。
 
-#### 给 `S2.6` 设计卡 C.4 的“四项独立审计 ↔ 已证定理 / 向量”最终对照表
+#### 给 `S2.6` 设计卡 C.4 的“四项独立审计 ↔ 已证定理 / 向量”最终对照表（按 `04af848f` 实际 24 条用例精确对齐）
 
-| `S2.6` C.4 审计项 | 可直接引用的已证定理（`formal/JennyCore/GcCycleAudit.lean`） | `formal/vectors/gc_cycle_audit_cases.json` 对应用例 |
+| `S2.6` C.4 审计项 | 可直接引用的已证定理（`formal/JennyCore/GcCycleAudit.lean`） | `formal/vectors/gc_cycle_audit_cases.json` 实际对应用例（`GCA-01`–`GCA-24`） |
 | :--- | :--- | :--- |
-| **1. 漏根（Missed Root）** | `audit_equation_characterizes_unreachable_cycles`（`:5863`）、`missed_root_implies_strict_imbalance`（`:5879`）、`missed_deferred_handle_implies_strict_imbalance`（`:5893`）、`unroot_after_drop_necessary_and_sound`（`:6712`） | `GCA-14`、`GCA-15`、`GCA-16`、`GCA-17` |
-| **2. 悬根（Dangling / Stale Root）** | `rc_step_preserves_cross_domain_indegree`（`:5856`，经 `HeapInv.wf` 保障一切活根必指非 `DEAD` 对象）、`counterexample_overmark_breaks_audit_iff`（`:6865`）、`unroot_after_drop_necessary_and_sound`（`:6712`） | `GCA-19`、`GCA-20` |
-| **3. 漏追踪（Missed Trace）** | `audit_equation_characterizes_unreachable_cycles`（`:5863`）、`missed_box_penetration_implies_strict_imbalance`（`:5923`）、`missed_deferred_handle_implies_strict_imbalance`（`:5893`）、`computeMarkSet_sound` / `computeMarkSet_complete`（`:610` / `:765`） | `GCA-07`–`GCA-13`（正例）、`GCA-16`、`GCA-18`（漏追踪负例） |
-| **4. 漏拆边（Missed Detach）** | `rc_step_preserves_cross_domain_indegree`（`:5856`，含 `Step.fallbackSweep` 步进守恒）、`fallback_sweep_surviving_rc_pos`（`:5996`） | `GCA-01`–`GCA-04`、`GCA-07`、`GCA-08`（含 `GCA-03` 的 `W → M` 跨界拆边边界） |
+| **1. 漏根（Missed Root）** | `audit_equation_characterizes_unreachable_cycles`（`:5863`）、`missed_root_implies_strict_imbalance`（`:5879`）、`missed_deferred_handle_implies_strict_imbalance`（`:5893`）、`unroot_after_drop_necessary_and_sound`（`:6712`） | `GCA-14`（`omit_shadow_root`）、`GCA-15`（`omit_composite_root`）、`GCA-16`（`omit_deferred_handles`）、`GCA-17`（`omit_all_handles`）；作用域退出防瞬时漏根：`GCA-21`（合法 `dropThenUnroot`）、`GCA-22`（`bulkUnrootThenDrop` 故障）、`GCA-23`（单复合 `unrootBeforeDrop` 故障） |
+| **2. 悬根（Dangling / Stale Root）** | `rc_step_preserves_cross_domain_indegree`（`:5856`，经 `HeapInv.edges` 保障一切活根必指非 `DEAD` 对象）、`counterexample_overmark_breaks_audit_iff`（`:6865`）、`unroot_after_drop_necessary_and_sound`（`:6712`） | `GCA-19`（半环过标打破平衡方程 `AUDIT_IMBALANCE_DETECTED`）、`GCA-20`（全环过标掩盖垃圾环 `OVERMARK_MASKED_CYCLE`）；先析构后摘根防悬根：`GCA-21`–`GCA-23` |
+| **3. 漏追踪（Missed Trace）** | `audit_equation_characterizes_unreachable_cycles`（`:5863`）、`missed_box_penetration_implies_strict_imbalance`（`:5923`）、`missed_deferred_handle_implies_strict_imbalance`（`:5893`）、`computeMarkSet_sound` / `computeMarkSet_complete`（`:610` / `:765`） | 正例：`GCA-06`（复合根重边）、`GCA-07`–`GCA-10`（跨堆 `UniqueBox` 环/嵌套盒/链/复合盒）、`GCA-11`（`next/03 §13.3` `Live` 跨界句柄环）、`GCA-12`（`Deferred` 句柄环）、`GCA-13`（`Deferred` 经盒可达）、`GCA-24`（白对象所属 `Live` 句柄保活且不计入 `internalInDeg`）；漏追踪负例：`GCA-16`、`GCA-17`、`GCA-18`（`omit_box_penetration`） |
+| **4. 漏拆边（Missed Detach）** | `rc_step_preserves_cross_domain_indegree`（`:5856`，含 `Step.fallbackSweep` 步进守恒）、`fallback_sweep_surviving_rc_pos`（`:5996`） | `GCA-01`–`GCA-04`、`GCA-07`、`GCA-08`、`GCA-24`（含 `GCA-03` 的 `W → M` 跨界拆边边界：`survivingMinRcAfterDetach = 1`） |
 
 ### 1.4 失败关闭防线（FC1–FC8）精确落点核对表
 
 | 编号 | 实际落点（`文件:行号`） | 核对结论 |
 | :-: | :--- | :--- |
-| **FC1** | [`formal/JennyCore/GcCycleAudit.lean:1-7258`](../../../formal/JennyCore/GcCycleAudit.lean#L1-L7258)、[`formal/JennyCore.lean:8`](../../../formal/JennyCore.lean#L8)、[`formal/tools/audit_axioms.lean:219-250`](../../../formal/tools/audit_axioms.lean#L219-L250) | 已闭环：`X1` 0 违例、`X2` 0 警告、`X4` 222/222 定理一一对应且公理闭包在白名单内 |
+| **FC1** | [`formal/JennyCore/GcCycleAudit.lean:1-7691`](../../../formal/JennyCore/GcCycleAudit.lean#L1-L7691)、[`formal/JennyCore.lean:8`](../../../formal/JennyCore.lean#L8)、[`formal/tools/audit_axioms.lean:37-69`](../../../formal/tools/audit_axioms.lean#L37-L69) | 已闭环：`X1` 0 违例、`X2` 0 警告、`X4` 223/223 定理一一对应且公理闭包在白名单内（含 B2 32 条公开定理） |
 | **FC2** | [`formal/Main.lean:185-189`](../../../formal/Main.lean#L185-L189) | 已闭环：未知参数退出码 `1`，`--dump-gc-cycle-cases` 直接输出确定性 JSON（无时间戳/路径） |
-| **FC3** | [`formal/JennyCore/GcCycleAudit.lean:7146-7182`](../../../formal/JennyCore/GcCycleAudit.lean#L7146-L7182)（`gcCycleProbes` / `gcCycleProbes_ok`）与 [`formal/Main.lean:170-177`](../../../formal/Main.lean#L170-L177) | 已闭环：20 条用例全经合法步进状态验证，`gcCycleProbes_ok : gcCycleProbes = true := rfl` 与 `X3` `B2 20/20 PROBES PASSED` 双重验证 |
+| **FC3** | [`formal/JennyCore/GcCycleAudit.lean:7460-7541`](../../../formal/JennyCore/GcCycleAudit.lean#L7460-L7541)（`all_vector_states_reachable`、`gcCycleProbes` / `gcCycleProbes_ok`）与 [`formal/Main.lean:158-174`](../../../formal/Main.lean#L158-L174) | 已闭环：全部 24 条向量状态均由 `BuildOp` 步进构造或已证见证给出，由公开定理 `all_vector_states_reachable`（经 `X4` 审计）+ `checkHeapInvB`（经 `gcCycleProbes_ok : rfl` 与 `X3` `B2 24/24 PROBES PASSED`）双重机器锁定 |
 | **FC4** | [`tools/lib/formal_vectors.ts:18-21`](../../../tools/lib/formal_vectors.ts#L18-L21)、[`tools/formal_check.ts:41,61`](../../../tools/formal_check.ts#L41)、[`tools/preflight.ts:53,434`](../../../tools/preflight.ts#L53) | 已闭环：单一真值源零手抄副本，两处同源消费 |
 | **FC5** | [`tools/preflight.ts:451-462`](../../../tools/preflight.ts#L451-L462) | 已闭环：按完整相对路径 `rel = f.slice(FORMAL_VECTOR_PATHS.length)` 查 `LEAN_VECTOR_SET`，`formal/vectors/sub/f1_predicates.json` 归 `tlaVec` 并由 `case12` 实测覆盖 |
 | **FC6** | [`tools/preflight.ts:53-54`](../../../tools/preflight.ts#L53-L54) | 已闭环：`preflight.ts` 仅从 `./lib/formal_vectors.ts` 运行期导入，继续只 `import type` 自 `./formal_check.ts`，通过 `orchestrator_v1_1_test.ts` 8g 与 `case12` `FORMAL_STUB` 测试 |
@@ -551,12 +551,72 @@ theorem unroot_after_drop_necessary_and_sound :
 
 ---
 
+## 2. 返工记录（REWORK Round 1，对应验收报告 `2026-11-30_formal_b2_gc_cycle_audit_acceptance.md` §9）
+
+- **返工代码提交：** `04af848f`（`[agy-code] fix(formal): 返工补齐 B2 向量完整 Schema、24 条步进用例与四处统一 verdict 口径`，4 个文件 `+1444 / -569`：`formal/JennyCore/GcCycleAudit.lean`、`formal/tools/audit_axioms.lean`、`formal/vectors/gc_cycle_audit_cases.json`、`formal/README.md`）。三条核心定理及其证明体保持零改动，全部返工限于 §10 向量导出、步进状态证明与文档同步。
+
+### 2.1 返工清单（R1–R5）逐条落实
+
+1. **R1（补齐完整向量 Schema 与 `exitPlan`）**：
+   - 新增单一真值归纳类型 `AuditorVariant`（`GcCycleAudit.lean:6907`，7 种构造器：`full` / `omitShadowRoot` / `omitCompositeRoot` / `omitDeferredHandles` / `omitAllHandles` / `omitBoxPenetration` / `overmark`），同时驱动 `evalMarkFn` 求值与 JSON `auditorVariant` 导出，消除平行逻辑；
+   - `AuditVectorEval` 与 `formatAuditVectorJson` 完整导出：
+     - `graph`：`gcObjs[{id, rc, gcEdges}]`、`uniqueBoxes[{id, owner{kind,id}, gcEdges}]`、`handleSlots[{id, state, owner, guardCount, gcEdges}]`（所有非 `free` 表项）、`shadowRoots[{id, target, rooted}]`、`compositeRoots[{id, rooted, gcEdges}]`（全部使用逻辑名 `"gc0"` / `"box0"` / `"h0"` / `"s0"` / `"c0"`，零 `jrt` 私有字段）；
+     - `auditorVariant`：精确导出 7 种变体及参数（`targetId` / `extraMarked`）；
+     - `exitOrder` 与 `exitPlan`：作用域出口用例（`GCA-21`–`GCA-23`）完整导出结构化 `shadow_var` / `res_hook` / `comp_var(fields[gc_field | hook_field])` 计划；
+     - `expected`：全部由 Lean 同源函数（`computeMarkSet` / `internalInDeg` / `rcFieldOf` / `classifyVerdict` / `evalSurvivingMinRcAfterDetach` / `runScopeExit`）现场算出，含 `marked`、`unmarked`、逐对象 `objects[{id, marked, rc, internalInDeg, balanced}]`、`allBalanced`、`unreachableClean`、`uEmpty`、`allMarkedReachable`、`verdict`、`imbalanced`、`survivingMinRcAfterDetach`、`scopeFaults`、`noPrematureWhiteSweep`。
+   - 经 `node tools/formal_check.ts sync --mode lean` 重新生成 `formal/vectors/gc_cycle_audit_cases.json`（**30,326 字节，893 行，24 条用例**）并与 Lean 源同批提交于 `04af848f`。
+2. **R2（补全选例并与第 0 步 §0.6 逐号对齐，逐条说明首轮删并理由）**：
+   - `GCA-01`–`GCA-20` 与第 0 步 §0.6 完整 1 对 1 编号对齐，补回全部缺失类别：
+     - `GCA-11`：`next/03 §13.3` 跨界强环 `gc0` 持 `Live h0` 且 `h0 → gc0`（`full` → `ALL_REACHABLE`）；
+     - `GCA-12`：对应 `Deferred` 变体 `Deferred h0 → gc0 ↔ gc1`（`full` → `ALL_REACHABLE`）；
+     - `GCA-13`：`Deferred h0 → box0 → gc0`（`Deferred` 经盒可达，`full` → `ALL_REACHABLE`）；
+     - `GCA-06`：复合根重边 `c0 → [gc0, gc0]`、`gc0 → gc1`（`gc0` `rc=2`，`full` → `ALL_REACHABLE`）；
+     - `GCA-17`：`omit_all_handles` 施加于 `gc0` 持 `Live h0 → gc0`（`AUDIT_IMBALANCE_DETECTED`）；
+     - `GCA-20`：整环多标 `overmark(["gc0", "gc1"])` 掩盖垃圾环（`OVERMARK_MASKED_CYCLE`）；
+   - `GCA-21`–`GCA-23` 覆盖定理 ③ 作用域出口三序（`dropThenUnroot`、`bulkUnrootThenDrop`、`unrootBeforeDrop` 单复合局部 `{g: gc T, f: Res}`）；
+   - `GCA-24` 保留白对象所属 `Live` 句柄排除用例（不可达 `gc0 → gc0` 持 `Live h0 → gc1`，验证句柄表保活 `gc1` 且 `internalInDeg(U')` 排除句柄载荷边）。
+   - **首轮（`bd735911`）旧编排中合并/升级的用例逐条说明：**
+     - 首轮 `GCA-01`（单根 `s0 → gc0` 无环）：合并入 `GCA-21`（同一 `scopeBulkWitnessState` 在 `full` 下验 `ALL_REACHABLE` 并叠加 `dropThenUnroot`），`GCA-01` 恢复为第 0 步 §0.6 的不可达自环；
+     - 首轮 `GCA-07`（`c0 → box0 → gc0 ↔ gc1`）：已由 `GCA-10`（`c0 → box0 → gc0` 复合经盒可达）与 `GCA-05`（`s0 → gc0 ↔ gc1` 可达环）正交覆盖，释放位置给第 0 步 §0.6 的 `GCA-07`（跨堆 `gc0 → box0 → gc0` 环）；
+     - 首轮 `GCA-09`（孤立 `Deferred h0 → gc0` 无环）：升级为 `GCA-12`（`Deferred h0 → gc0 ↔ gc1`，同时覆盖 `Deferred` 根与跨界环）及 `GCA-13`（`Deferred` 经盒可达），原 `deferredHandleWitnessState` 仍保留用于反例定理 `counterexample_omit_deferred_handle_imbalance`；
+     - 首轮 `GCA-14` / `GCA-15` / `GCA-16`（三类宿主 `omit_box_penetration`）：按第 0 步 §0.6 收敛为 `GCA-18`（`s0 → gc0 → box0 → gc1 ↔ gc1`，`omit_box_penetration`），盒在复合根与 `Deferred` 句柄下的正例穿透由 `GCA-10`、`GCA-13` 覆盖，且定理 `missed_box_penetration_implies_strict_imbalance` 已对全部三类宿主全称证明；
+     - 首轮 `GCA-10`（白对象持 `Live` 句柄保活 `gc1`）：未删除，编号顺移至 `GCA-24` 保留。
+3. **R3（四处统一 `classifyVerdict` 标签名与判定顺序，说明与确认项 4 差异）**：
+   - 将 `GcCycleAudit.lean` 卷首第 6 条、`classifyVerdict`（`:6899`）、`formal/README.md §3.1` 与 JSON 顶层 `verdictRules` 四处全部统一为第 0 步 §0.6 / 确认项 4 拍板的 4 个标签名与判定优先级：
+     1. `allBalanced == false` → `AUDIT_IMBALANCE_DETECTED`（含半环多标 `GCA-19`，因其 `allBalanced = false`）；
+     2. `allBalanced == true && allMarkedReachable == false` → `OVERMARK_MASKED_CYCLE`（全环多标 `GCA-20`）；
+     3. `allBalanced == true && allMarkedReachable == true && unreachableClean == false` → `AUDIT_IMBALANCE_DETECTED`（失败关闭兜底，定理 ② 下不可达）；
+     4. `allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == true` → `ALL_REACHABLE`；
+     5. `allBalanced == true && allMarkedReachable == true && unreachableClean == true && uEmpty == false` → `UNREACHABLE_CYCLE_CLEAN`。
+   - **与第 0 步确认项 4 的差异说明**：确认项 4 原建议三元输入 `(allBalanced, unreachableClean, uEmpty)`，实施中保留为四元输入（新增 `allMarkedReachable : Bool`），理由是对于全环过标反例 `GCA-20`（`U' = []`），三元组 `(allBalanced, unreachableClean, uEmpty) = (true, true, true)` 与真正全部可达的 `ALL_REACHABLE` 不可区分，必须引入 `allMarkedReachable` 才能在纯函数内将 `OVERMARK_MASKED_CYCLE` 与 `ALL_REACHABLE` 区分开；标签名不再使用首轮临时名（`OVERMARK_UNSOUND` / `IMBALANCE_ERROR` / `NO_UNREACHABLE_CYCLE`），已全部回归确认项 4 命名。
+4. **R4（按实际 24 条用例号重写 §1.1 确认项 4 与 §1.3 C.4 对照表）**：已完成（见上文 §1.1 第 4 行与 §1.3 C.4 表，并同步进交接单 `## 完成情况汇总（返工）`）。
+5. **R5（消除全部手填 `rcField` 状态并双保险机器锁定）**：
+   - 彻底移除首轮 9 个手填 `rcField` 的私有状态，改为用 `BuildOp` + `execBuildOp` + `runBuildOps`（`GcCycleAudit.lean:6918-7105`）从 `HeapState.empty` 严格经 `Step` 步进构造全部向量堆状态；
+   - 新增公开定理 `all_vector_states_reachable : ∀ spec ∈ gcCycleAuditVectorSpecs, ReachableState spec.state`（`GcCycleAudit.lean:7460`，登记进 `formal/tools/audit_axioms.lean:68` 并纳入 `X4` 审计），机器证明全部 24 条向量状态均从空堆经 `Step` 可达（从而由 `reachableState_heapInv` 满足全部 `HeapInv`）；
+   - 同时新增可判定检查器 `checkHeapInvB`、`checkAllLiveRootedB`、`checkDestroyQueueEmptyB`（`GcCycleAudit.lean:7108-7151`）接入 `gcCycleProbes`（经 `gcCycleProbes_ok : rfl` 归约锁定，任一状态不守恒即 `lake build` 失败）。
+
+### 2.2 返工后提交态实测汇总（基于提交 `04af848f`）
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| **形式化红线 `X1`–`X5`** | `node tools/formal_check.ts check --mode lean` | **全部 PASS（退出码 `0`）**：`X1` 12 个 `.lean` 文件 0 违例；`X2` `lake build` 0 警告（23 jobs）；`X3` `F0 17/17 AND F1 103/103 F2 29/29 B2 24/24 PROBES PASSED`；`X4` `JennyCore.*` 9 模块 / 8711 常量 / **223 条公开定理 == 223 条审计登记**（B2 32 条）、0 公理常量、公理闭包 ⊆ 白名单（2.7s）；`X5` `f1_predicates.json`（137,937 字节）与 `gc_cycle_audit_cases.json`（**30,326 字节，24 条用例 `GCA-01`–`GCA-24`**）逐字节一致 |
+| **`tools/` 类型检查** | `npm --prefix tools run typecheck` | **通过（退出码 `0`，0 错误）** |
+| **`formal_check_test.ts`** | `node tools/tests/formal_check_test.ts` | **132 通过，0 失败** |
+| **编译器全量回归（含四个 `*-check` 与 `E42`）** | `cd compiler && node tools/regress.ts` | **42 / 42 项通过**（耗时 333.9s，`E42` `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`） |
+| **规范目录覆盖校验** | `cd compiler && node tools/regress.ts --catalog` | **通过**（出处 309 个 ID，清单 309 个 ID，一致） |
+| **最终 `preflight` 门禁** | 文档提交后执行 `node tools/preflight.ts --task T-20261130-formal-b2-gc-cycle-audit --base develop` | 待收口提交后立即实测（结果见最终回执） |
+
+- **台账更新：** 无需更新台账（基线既有的 `case6` 锚点漂移已由验收线于 `6d52a09b` 登记为 [`D328`](../../ledger/compiler.md#d328)，本单不改动台账）。
+
+---
+
 ## 需留意事项（告知）
 
 1. **`S2.6` 合成析构契约（已释放 `gc` 字段槽立即对 `trace_fn` 不可见）**：定理 ③ 充分性显式依赖 `removeEdgeFromLoc` 语义——复合局部析构单个 `gc` 字段后，该字段槽在后续非 `gc` 字段钩子运行前必须已清空并对 `trace_fn` 不可见（依据 `next/03 §3.2` 第 1 条、`§2.2`）。请 `S2.6` 设计卡与实施单将该约束列为合成析构的硬不变量。
-2. **`rcField : Nat` 抽象与 `B1` 分工**：`GcCycleAudit.lean` 将 `rcField` 建模为无上界 `Nat`，抽象掉了 `u32` 溢出与回滚语义（由 `B1` `GcRcGuard.tla` 按 `next/03 §2.2` 第 5 条覆盖）。
-3. **`tools/orchestrator/gates.ts:497` 自动继承新分组**：`gates.ts` 调用 `formalModeFor` 复用 `tools/preflight.ts` 的 `classifyFormalPaths`，经由 `tools/lib/formal_vectors.ts` 自动把 `gc_cycle_audit_cases.json` 归入 `lean` 轨，本单无需改动 `tools/orchestrator/`。
-4. **基线既有无关测试漂移（`tools/tests/preflight_hooks_tickets_test.ts` `case6`）**：全量执行 `node tools/tests/preflight_hooks_tickets_test.ts` 实测 162/164 通过，本单涉及的 `case12`（41/41）及 `case0`–`case5`、`case7`–`case11` 全部通过；仅既有 `case6` 有 2 条断言失败。原因为 `develop` 基线上 `compiler/src/check_file.ts:444` 的函数签名已变更为 `export function checkFile(file: string, allowVnext: boolean, gcOpts?: GcPolicyOptions): FrontendResult {`，而 `preflight_hooks_tickets_test.ts:507` 硬编码的旧锚点 `INJECT_ANCHOR` 未带 `gcOpts` 参数导致字符串替换为空操作、进而未触发 `impact_scan`。因超出本单范围，未修改 `case6` 或 `compiler/`，供后续排期单独修复。
+2. **定理 ③ 出口计划的覆盖边界**：`ScopeExitPlan` 建模影子槽变量、非 `gc` 资源钩子以及复合局部的 `gc` 字段与钩子字段；复合局部内嵌套的 `heap B` 盒字段与 `handle(own)` 主柄字段在 `finishCompIfEmpty` 中采取保守处理（保持复合存活入根），未被定理 ③ 直接覆盖，供 `S2.6` 合成析构评审知情。
+3. **`rcField : Nat` 抽象与 `B1` 分工**：`GcCycleAudit.lean` 将 `rcField` 建模为无上界 `Nat`，抽象掉了 `u32` 溢出与回滚语义（由 `B1` `GcRcGuard.tla` 按 `next/03 §2.2` 第 5 条覆盖）。
+4. **`tools/orchestrator/gates.ts:497` 自动继承新分组**：`gates.ts` 调用 `formalModeFor` 复用 `tools/preflight.ts` 的 `classifyFormalPaths`，经由 `tools/lib/formal_vectors.ts` 自动把 `gc_cycle_audit_cases.json` 归入 `lean` 轨，本单无需改动 `tools/orchestrator/`。
+5. **基线既有无关测试漂移已由验收线登记为 `D328`**：`tools/tests/preflight_hooks_tickets_test.ts` `case6` 的 `INJECT_ANCHOR` 漂移与本单无关，已登记至 `D328`，本单未改动 `case6` 或 `compiler/`。
 
 ---
 

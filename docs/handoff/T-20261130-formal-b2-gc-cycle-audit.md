@@ -157,3 +157,23 @@
 - **退回原因：** 派生向量 `gc_cycle_audit_cases.json` 只导出节点计数和结果，缺交接单 §2 第 4 条要求的节点与边、根集合、审计器变体和逐对象观测量，`S2.6` 的 `jrt` 测试无法据此重建场景。选例偏离第 0 步确认清单，next/03 §13.3 的 `gc → handle(own) → gc` 跨界环（`Live` / `Deferred`）未覆盖。判定标签在卷首注释与代码 / README / JSON 之间不一致。任务日志 §1.1、§1.3 的 C.4 对照表用例号与实际向量错位。9 个向量状态手填 `rcField`，没有机器核对。
 - **返工清单：** 见报告 §9（R1–R5），只涉及向量导出与文档，不需要改三条定理。
 - **新登记台账：** [`D328`](../ledger/compiler.md#d328)（基线既有的 `case6` 锚点漂移，与本单无关）。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **返工提交：**
+  - `04af848f`：`[agy-code] fix(formal): 返工补齐 B2 向量完整 Schema、24 条步进用例与四处统一 verdict 口径`（4 个文件：`formal/JennyCore/GcCycleAudit.lean`、`formal/tools/audit_axioms.lean`、`formal/vectors/gc_cycle_audit_cases.json`、`formal/README.md`；三条核心定理及证明体未改动）
+  - 任务日志与本交接单返工汇总见随后的 `docs(tasks)` 收口提交
+- **返工清单（R1–R5）落实摘要：**
+  1. **R1（完整向量 Schema 与 `exitPlan`）**：`AuditVectorEval` / `formatAuditVectorJson` 完整导出 `graph`（`gcObjs`、`uniqueBoxes`、`handleSlots`、`shadowRoots`、`compositeRoots`）、单一真值 `auditorVariant`（7 种变体）、`exitOrder` 与结构化 `exitPlan`、以及由 Lean 同源函数现场算出的 `expected`（含逐对象 `objects[{id, marked, rc, internalInDeg, balanced}]`），经 `formal_check.ts sync --mode lean` 生成 [`formal/vectors/gc_cycle_audit_cases.json`](../../formal/vectors/gc_cycle_audit_cases.json)（**30,326 字节，24 条用例 `GCA-01`–`GCA-24`**）并与 Lean 源同批提交。
+  2. **R2（补全选例对齐第 0 步 §0.6）**：`GCA-01`–`GCA-20` 与第 0 步 §0.6 逐号 1 对 1 对齐，补回 `next/03 §13.3` 跨界环 `GCA-11`（`gc0` 持 `Live h0 → gc0`，`ALL_REACHABLE`）、`GCA-12`（`Deferred h0 → gc0 ↔ gc1`，`ALL_REACHABLE`）、`GCA-13`（`Deferred` 经盒可达）、`GCA-06`（复合根重边）、`GCA-17`（`omit_all_handles`）、`GCA-20`（整环多标 `OVERMARK_MASKED_CYCLE`）；另设 `GCA-21`–`GCA-23`（定理 ③ 作用域出口三序）与 `GCA-24`（白对象所属 `Live` 句柄排除）。首轮旧用例删并理由逐条记入任务日志 §2.1。
+  3. **R3（四处统一 `classifyVerdict`）**：`GcCycleAudit.lean` 卷首第 6 条、`classifyVerdict`、`formal/README.md §3.1` 与 JSON `verdictRules` 全部统一为 `AUDIT_IMBALANCE_DETECTED` / `OVERMARK_MASKED_CYCLE` / `ALL_REACHABLE` / `UNREACHABLE_CYCLE_CLEAN` 及相同优先级；新增第 4 入参 `allMarkedReachable` 以在纯函数内区分 `GCA-20` 与 `ALL_REACHABLE`，理由记入任务日志 §2.1。
+  4. **R4（重写对照表对齐实际用例号）**：已同步重写任务日志 §1.1 确认项 4 与 §1.3 `S2.6` C.4 对照表（`GCA-14`–`17`/`21`–`23` 漏根、`GCA-19`–`23` 悬根、`GCA-06`–`13`/`24` 正例 + `GCA-16`–`18` 负例漏追踪、`GCA-01`–`04`/`07`/`08`/`24` 漏拆边）。
+  5. **R5（零手填 `rcField` + 机器锁定）**：全部 24 条向量底层堆状态改由 `BuildOp` 步进构造或复用已证见证，由新增公开定理 `all_vector_states_reachable`（登记入 `audit_axioms.lean` 经 `X4` 审计）+ `checkHeapInvB`（经 `gcCycleProbes_ok : rfl` 归约）双重机器锁定。
+- **返工后提交态实测（`04af848f`）：**
+  - `node tools/formal_check.ts check --mode lean`：`X1`–`X5` 全 PASS（12 个 `.lean` 文件 0 违例、`lake build` 23 jobs 0 警告、`F0 17/17 AND F1 103/103 F2 29/29 B2 24/24 PROBES PASSED`、`X4` 9 模块 / 8711 常量 / 223 条公开定理 == 223 条登记、`X5` `gc_cycle_audit_cases.json` **30,326 字节 / 24 条用例** 逐字节一致）；
+  - `npm --prefix tools run typecheck` 通过（0 错误）；`node tools/tests/formal_check_test.ts` 132/132 通过；
+  - `cd compiler && node tools/regress.ts` **42 / 42 项通过**（333.9s，含四个 `*-check` 与 `E42`），`--catalog` 309/309 一致；
+  - 无需更新台账（`D328` 已由验收线登记）。
