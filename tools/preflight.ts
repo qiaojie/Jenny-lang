@@ -577,6 +577,8 @@ export interface CheckResult {
   readonly name: string;
   status: CheckStatus;
   readonly lines: string[];
+  /** 本项耗时（毫秒）：从本项开始到下一项开始（或汇总前）；汇总行与 --json 报告都带（T-20261130-orch-step-timing） */
+  durationMs?: number;
 }
 
 export interface PreflightOpts {
@@ -632,7 +634,17 @@ const CAT_LABEL: Readonly<Record<string, readonly [string, keyof Predict]>> = {
 
 export async function runPreflight(root: string, o: PreflightOpts): Promise<number> {
   const results: CheckResult[] = [];
-  const mk = (id: number, name: string): CheckResult => { const r: CheckResult = { id, name, status: "pass", lines: [] }; results.push(r); return r; };
+  const t0All = Date.now();
+  // 逐项计时：开新一项时结清上一项（各项按顺序执行，项与项之间的零碎准备也计入前一项）
+  let open: { r: CheckResult; t0: number } | null = null;
+  const closeOpen = (): void => { if (open !== null) { open.r.durationMs = Date.now() - open.t0; open = null; } };
+  const mk = (id: number, name: string): CheckResult => {
+    closeOpen();
+    const r: CheckResult = { id, name, status: "pass", lines: [] };
+    results.push(r);
+    open = { r, t0: Date.now() };
+    return r;
+  };
   const log = (s: string): void => { console.log(s); };
 
   if (!TASK_ID_RE.test(o.task)) { console.error(`preflight：--task 必须是任务 ID（T-YYYYMMDD-短名），实得 ${o.task}`); return 1; }
@@ -941,10 +953,11 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
   }
 
   // 汇总输出
+  closeOpen();
   log("");
   const label: Record<CheckStatus, string> = { pass: "PASS", fail: "FAIL", skip: "SKIP", unexpected: "EXIT2" };
   for (const r of [...results].sort((a, b) => a.id - b.id)) {
-    log(`[${label[r.status]}] ${r.id} ${r.name}`);
+    log(`[${label[r.status]}] ${r.id} ${r.name} · ${((r.durationMs ?? 0) / 1000).toFixed(1)}s`);
     for (const l of r.lines) log(l.split("\n").map((x) => "      " + x).join("\n"));
   }
 
@@ -960,9 +973,10 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
   const two = results.some((r) => r.status === "unexpected");
   const code = mech ? 1 : two ? 2 : 0;
   log("");
+  log(`preflight 总耗时 ${((Date.now() - t0All) / 1000).toFixed(1)} 秒`);
   log(`preflight 结果：${code === 0 ? "全部通过" : code === 2 ? "退出码 2：impact_scan 出现预测清单之外的变化，需要人类决策" : "退出码 1：有未通过项"}`);
   if (o.json !== null) {
-    writeFileSync(resolve(o.json), JSON.stringify({ task: o.task, base: o.base, mergeBase: mb, head, exitCode: code, checks: results.map((r) => ({ id: r.id, name: r.name, status: r.status, lines: r.lines })), ...rep, formal: formalRep }, null, 2) + "\n");
+    writeFileSync(resolve(o.json), JSON.stringify({ task: o.task, base: o.base, mergeBase: mb, head, exitCode: code, checks: results.map((r) => ({ id: r.id, name: r.name, status: r.status, lines: r.lines, durationMs: r.durationMs ?? 0 })), ...rep, formal: formalRep }, null, 2) + "\n");
   }
   return code;
 }

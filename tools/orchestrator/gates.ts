@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formalModeFor, git, impactBaseCacheArgs, parsePredict, type Predict } from "../preflight.ts";
+import { formatDurationMs } from "./plan_sync.ts";
 import { isFormalItemState, isPreflightFormalSummary, type FormalItemState, type PreflightFormalSummary, type PreflightRegressSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
 
 export const BOT_IDENT = ["-c", "user.name=Jenny Orchestrator", "-c", "user.email=orchestrator@jenny.invalid"] as const;
@@ -30,6 +31,83 @@ export interface GateEnv {
   /** 主控仓库根（git、主仓 .git 都在这里） */
   readonly repoRoot: string;
   readonly log?: (s: string) => void;
+  /** 分步计时的收集表（主控每条命令 / 导出各记一条）；不给时各门禁自建，只用于日志汇总 */
+  readonly timings?: GateTiming[];
+}
+
+// ---------------------------------------------------------------------------
+// 主控分步计时（T-20261130-orch-step-timing）：每条命令开始时把命令行与目录写进运行日志，结束写退出码与耗时
+// ---------------------------------------------------------------------------
+
+export interface GateTiming { readonly label: string; readonly cmd: string; readonly code: number | null; readonly ms: number }
+type CmdResult = Awaited<ReturnType<WorkerRunner["runCommand"]>>;
+type TimedEnv = GateEnv & { readonly timings: GateTiming[] };
+
+const withTimings = (env: GateEnv): TimedEnv => (env.timings !== undefined ? (env as TimedEnv) : { ...env, timings: [] });
+const errLine = (e: unknown): string => String((e as Error)?.message ?? e).split("\n")[0] ?? "";
+
+async function timedCmd(env: TimedEnv, label: string, cwd: string, cmd: string, timeoutSec: number): Promise<CmdResult> {
+  env.log?.("▶ " + label + "：" + cmd + "（目录 " + cwd + "）");
+  const t0 = Date.now();
+  try {
+    const r = await env.runner.runCommand(cwd, cmd, timeoutSec);
+    const ms = Date.now() - t0;
+    env.timings.push({ label, cmd, code: r.code, ms });
+    env.log?.((r.code === 0 ? "✔ " : "✘ ") + label + "：退出码 " + r.code + " · 耗时 " + formatDurationMs(ms));
+    return r;
+  } catch (e) {
+    const ms = Date.now() - t0;
+    env.timings.push({ label, cmd, code: null, ms });
+    env.log?.("✘ " + label + "：异常（" + errLine(e) + "） · 耗时 " + formatDurationMs(ms));
+    throw e;
+  }
+}
+
+/** 非命令的耗时步骤（git archive 导出副本等） */
+async function timedStep<T>(env: TimedEnv, label: string, fn: () => Promise<T>): Promise<T> {
+  const t0 = Date.now();
+  try {
+    const v = await fn();
+    const ms = Date.now() - t0;
+    env.timings.push({ label, cmd: "", code: 0, ms });
+    env.log?.("✔ " + label + " · 耗时 " + formatDurationMs(ms));
+    return v;
+  } catch (e) {
+    const ms = Date.now() - t0;
+    env.timings.push({ label, cmd: "", code: null, ms });
+    env.log?.("✘ " + label + "：异常（" + errLine(e) + "） · 耗时 " + formatDurationMs(ms));
+    throw e;
+  }
+}
+
+/** 按执行顺序列出各步耗时并给合计：`preflight 3m5s · regress 4m1s；合计 7m6s`；空表返回空串 */
+export function renderTimings(ts: readonly GateTiming[]): string {
+  if (ts.length === 0) return "";
+  return ts.map((x) => x.label + " " + formatDurationMs(x.ms)).join(" · ") + "；合计 " + formatDurationMs(ts.reduce((s, x) => s + x.ms, 0));
+}
+
+/** regress 输出表格里最慢的 n 项（按耗时降序，保留表格里的秒数原文）；没有表格行返回空串 */
+export function slowestRegressSuites(stdout: string, n = 5): string {
+  const rows: { id: string; name: string; secs: number; text: string }[] = [];
+  for (const line of stdout.split("\n")) {
+    const m = /^\|\s*(E\d+[a-z]*)\s*\|\s*([^|]+?)\s*\|\s*[^|]*\|\s*(\d+(?:\.\d+)?)s\s*\|/.exec(line);
+    if (m !== null) rows.push({ id: m[1]!, name: m[2]!, secs: Number(m[3]), text: m[3]! + "s" });
+  }
+  return rows.sort((a, b) => b.secs - a.secs).slice(0, n).map((r) => r.id + " " + r.name + " " + r.text).join(" · ");
+}
+
+/** preflight --json 报告 checks[].durationMs → `9 formal 1m35s · 1 四大真值源零漂移 12s`（按耗时降序，缺计时的项跳过）；读不到返回空串 */
+export function preflightItemTimes(report: unknown): string {
+  if (typeof report !== "object" || report === null) return "";
+  const checks = (report as Record<string, unknown>)["checks"];
+  if (!Array.isArray(checks)) return "";
+  const rows: { id: unknown; name: unknown; ms: number }[] = [];
+  for (const c of checks as unknown[]) {
+    if (typeof c !== "object" || c === null) continue;
+    const o = c as Record<string, unknown>;
+    if (typeof o["durationMs"] === "number" && Number.isFinite(o["durationMs"])) rows.push({ id: o["id"], name: o["name"], ms: o["durationMs"] as number });
+  }
+  return rows.sort((a, b) => b.ms - a.ms).map((r) => String(r.id) + " " + String(r.name) + " " + formatDurationMs(r.ms)).join(" · ");
 }
 
 const tail = (s: string, n = 40): string => {
@@ -80,21 +158,27 @@ function readJsonFile(p: string): unknown {
   try { return JSON.parse(readFileSync(p, "utf8")) as unknown; } catch { return undefined; }
 }
 
-export async function runPreflightGate(env: GateEnv, o: { worktree: string; taskId: string; baseRef: string; timeoutSec?: number }): Promise<PreflightGateResult> {
+export async function runPreflightGate(env0: GateEnv, o: { worktree: string; taskId: string; baseRef: string; timeoutSec?: number }): Promise<PreflightGateResult> {
+  const env = withTimings(env0);
   const t = o.timeoutSec ?? 1800;
   const report = join(mkdtempSync(join(tmpdir(), "jenny_orch_pf_")), "preflight.json");
   try {
-    const pf = await env.runner.runCommand(o.worktree, "node tools/preflight.ts --task " + shq(o.taskId) + " --base " + shq(o.baseRef) + " --json " + shq(report), t);
+    const pf = await timedCmd(env, "preflight", o.worktree, "node tools/preflight.ts --task " + shq(o.taskId) + " --base " + shq(o.baseRef) + " --json " + shq(report), t);
     const pfOut = pf.stdout + (pf.stderr === "" ? "" : "\n" + pf.stderr);
     // 第 9 项摘要：退出码 0 / 1 / 2 都尽量读（报告在 finally 里随临时目录删除）
-    const formal = readPreflightFormal(readJsonFile(report));
+    const pfReport = readJsonFile(report);
+    const items = preflightItemTimes(pfReport);
+    if (items !== "") env.log?.("↳ preflight 分项耗时：" + items);
+    const formal = readPreflightFormal(pfReport);
     const fm = formal === null ? {} : { formal };
     if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm };
     if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60), ...fm };
-    const rg = await env.runner.runCommand(join(o.worktree, "compiler"), "node tools/regress.ts", t);
+    const rg = await timedCmd(env, "regress", join(o.worktree, "compiler"), "node tools/regress.ts", t);
+    const slow = slowestRegressSuites(rg.stdout);
+    if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
     const rs = regressSummary(rg.stdout);
     if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm };
-    const cat = await env.runner.runCommand(join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
+    const cat = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
     if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30), ...fm };
     const head = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
     const suites = parseRegressSuites(rg.stdout);
@@ -102,6 +186,7 @@ export async function runPreflightGate(env: GateEnv, o: { worktree: string; task
     return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "", ...fm, ...rc };
   } finally {
     rmSync(join(report, ".."), { recursive: true, force: true });
+    if (env.timings.length > 0) env.log?.("分步耗时：" + renderTimings(env.timings));
   }
 }
 
@@ -183,11 +268,11 @@ export function formalCacheUsable(wt: string, headCommit: string, tip: string): 
 }
 
 /** 在导出副本跑一次 formal_check（不抛异常；报告缺失或无法解析判 fail 并记 note） */
-async function runFormalInExport(env: GateEnv, exportDir: string, mode: "lean" | "tla" | "all", t: number, notes: string[]): Promise<AcceptanceFormalFacts> {
+async function runFormalInExport(env: TimedEnv, exportDir: string, mode: "lean" | "tla" | "all", t: number, notes: string[]): Promise<AcceptanceFormalFacts> {
   const dir = mkdtempSync(join(tmpdir(), "jenny_orch_formal_"));
   try {
     const out = join(dir, "formal.json");
-    const r = await env.runner.runCommand(exportDir, "node tools/formal_check.ts check --mode " + mode + " --json " + shq(out), t);
+    const r = await timedCmd(env, "formal_check --mode " + mode, exportDir, "node tools/formal_check.ts check --mode " + mode + " --json " + shq(out), t);
     const facts: AcceptanceFormalFacts = { source: "ran", mode, status: r.code === 0 ? "pass" : "fail", code: r.code, checks: [], envMissing: [], tail: tail(r.stdout + (r.stderr === "" ? "" : "\n" + r.stderr), 12) };
     let why = "";
     if (!existsSync(out)) why = "formal_check 没有写出 --json 报告（退出码 " + r.code + "），按未通过处理";
@@ -251,8 +336,8 @@ export const TRIAGE_LABEL: Readonly<Record<TriageClass, string>> = { baseline: "
 interface ReplayRow { id: string; verdict: string; cls: string | null; outcome: string; detail: string }
 interface ReplaySide { ok: boolean; reason: string; rows: Map<string, ReplayRow> }
 
-async function runReplay(env: GateEnv, tree: string, manifest: string, out: string, timeoutSec: number): Promise<ReplaySide> {
-  const r = await env.runner.runCommand(tree, "node " + shq(REPLAY_SCRIPT) + " --tree " + shq(tree) + " --manifest " + shq(manifest) + " --json " + shq(out), timeoutSec);
+async function runReplay(env: TimedEnv, label: string, tree: string, manifest: string, out: string, timeoutSec: number): Promise<ReplaySide> {
+  const r = await timedCmd(env, label, tree, "node " + shq(REPLAY_SCRIPT) + " --tree " + shq(tree) + " --manifest " + shq(manifest) + " --json " + shq(out), timeoutSec);
   const readRep = (): { ok?: unknown; reason?: unknown; results?: unknown } | null => {
     if (!existsSync(out)) return null;
     try { return JSON.parse(readFileSync(out, "utf8")) as { ok?: unknown; reason?: unknown; results?: unknown }; } catch { return null; }
@@ -286,14 +371,14 @@ export async function triageFuzzDefects(
   o: { exportDir: string; baseDir: string; defectsDir: string; expected: { memory: number; type: number }; timeoutSec: number },
 ): Promise<FuzzTriage> {
   try {
-    return await triageInner(env, o);
+    return await triageInner(withTimings(env), o);
   } catch (e) {
     return { outcome: "not_all_baseline", items: [], reason: "基线重放意外出错（" + String((e as Error)?.message ?? e).split("\n")[0] + "），按本单新引入处理" };
   }
 }
 
 async function triageInner(
-  env: GateEnv,
+  env: TimedEnv,
   o: { exportDir: string; baseDir: string; defectsDir: string; expected: { memory: number; type: number }; timeoutSec: number },
 ): Promise<FuzzTriage> {
   const manifest = join(o.defectsDir, "defects.json");
@@ -326,8 +411,8 @@ async function triageInner(
   }
   if (o.baseDir === "") return notAll(blank("error", "未重放", "未重放"), "没有 merge-base 基线副本，无法对照，按本单新引入处理");
   const t = Math.min(o.timeoutSec, 900);
-  const cand = await runReplay(env, o.exportDir, manifest, join(o.defectsDir, "replay_candidate.json"), t);
-  const base = await runReplay(env, o.baseDir, manifest, join(o.defectsDir, "replay_base.json"), t);
+  const cand = await runReplay(env, "fuzz 基线重放（待验侧）", o.exportDir, manifest, join(o.defectsDir, "replay_candidate.json"), t);
+  const base = await runReplay(env, "fuzz 基线重放（基线侧）", o.baseDir, manifest, join(o.defectsDir, "replay_base.json"), t);
   const items: FuzzTriageItem[] = entries.map((e) => {
     const c = sideText(cand, e.id);
     const b = sideText(base, e.id);
@@ -381,14 +466,15 @@ function gitCommonDir(repoRoot: string): string {
 }
 
 export async function computeAcceptanceFacts(
-  env: GateEnv,
+  env0: GateEnv,
   o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary; preflightRegress?: PreflightRegressSummary },
 ): Promise<AcceptanceFacts> {
+  const env = withTimings(env0);
   const t = o.timeoutSec ?? 1800;
   const mb = git(o.worktree, ["merge-base", o.baseRef, o.tip]).out.trim();
   const changed = git(o.worktree, ["diff", "--name-only", "--no-renames", mb, o.tip]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
   const notes: string[] = [];
-  const exportDir = await env.runner.exportArchive(o.worktree, o.tip);
+  const exportDir = await timedStep(env, "导出待验树", () => env.runner.exportArchive(o.worktree, o.tip));
   let baseDir = "";
   const facts: AcceptanceFacts = {
     tip: o.tip, mergeBase: mb, changedFiles: changed, exportDir,
@@ -403,7 +489,7 @@ export async function computeAcceptanceFacts(
     //   复用那 42 项分项结果，只补跑 --full 独有的 E16x 交叉校验（T-20261130-regress-speedup）
     const pr = o.preflightRegress;
     if (pr !== undefined && pr.suites.length > 0 && pr.suites.every((s) => s.ok) && formalCacheUsable(o.worktree, pr.headCommit, o.tip)) {
-      const x = await env.runner.runCommand(compilerDir, "node tools/spec_corpus.ts --cross-check --with-cli", t);
+      const x = await timedCmd(env, "E16x 交叉校验（--full --with-cli）", compilerDir, "node tools/spec_corpus.ts --cross-check --with-cli", t);
       const last = (x.stdout.trim().split("\n").pop() ?? "").trim();
       const e16x = { id: "E16x", name: "语料交叉校验（--full --with-cli）", ok: x.code === 0, detail: last };
       facts.regressFull = {
@@ -413,12 +499,14 @@ export async function computeAcceptanceFacts(
         reusedFrom: pr.headCommit,
       };
     } else {
-      const rg = await env.runner.runCommand(compilerDir, "node tools/regress.ts --full --with-cli", t);
+      const rg = await timedCmd(env, "regress --full --with-cli", compilerDir, "node tools/regress.ts --full --with-cli", t);
+      const slow = slowestRegressSuites(rg.stdout);
+      if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
       const suites = parseRegressSuites(rg.stdout);
       facts.regressFull = { code: rg.code, summary: regressSummary(rg.stdout).text, suites };
       if (rg.code === 0 && !regressSummary(rg.stdout).ok) { facts.regressFull = { code: 1, summary: "汇总行不是全绿：" + regressSummary(rg.stdout).text, suites }; }
     }
-    const cat = await env.runner.runCommand(compilerDir, "node tools/regress.ts --catalog", t);
+    const cat = await timedCmd(env, "regress --catalog", compilerDir, "node tools/regress.ts --catalog", t);
     facts.catalog = { code: cat.code };
     // 2 patch_census / impact_scan（相对 merge-base 的导出副本）
     const touchesCompiler = changed.some((f) => f.startsWith("compiler/"));
@@ -426,13 +514,13 @@ export async function computeAcceptanceFacts(
     const logText = git(o.worktree, ["show", o.tip + ":docs/log/tasks/" + o.task.id + ".md"]).out;
     const pm = /^\x60\x60\x60json\s+impact-predict\s*\n([\s\S]*?)\n\x60\x60\x60/m.exec(logText);
     if (mb !== "") {
-      baseDir = await env.runner.exportArchive(o.worktree, mb);
+      baseDir = await timedStep(env, "导出基准树", () => env.runner.exportArchive(o.worktree, mb));
       linkNodeModules(env.repoRoot, baseDir);
       facts.baseDir = baseDir;
     }
     if (touchesCompiler) {
       // 参数顺序：第 1 个是当前树，第 2 个是基准树（与 impact_scan 相反）
-      const c = await env.runner.runCommand(exportDir, "python3 docs/tests/patch_census.py " + shq(join(exportDir, "compiler")) + " " + shq(join(baseDir, "compiler")), t);
+      const c = await timedCmd(env, "patch_census", exportDir, "python3 docs/tests/patch_census.py " + shq(join(exportDir, "compiler")) + " " + shq(join(baseDir, "compiler")), t);
       const sum = c.stdout.split("\n").find((l) => l.startsWith("| **合计**"));
       facts.census = { ran: true, code: c.code, ...(sum === undefined ? {} : { total: sum.replace(/\*\*/g, "").replace(/\s+/g, " ").trim() }) };
       if (c.code !== 0 || sum === undefined) notes.push("patch_census 未给出“合计”行（退出码 " + c.code + "）：" + tail(c.stdout + c.stderr, 4));
@@ -443,7 +531,7 @@ export async function computeAcceptanceFacts(
         const out = join(jsonDir, "impact.json");
         // 参数顺序：前者是基准树根，后者是当前树根
         const cacheArgs = impactBaseCacheArgs(env.repoRoot, mb).map(shq).join(" ");
-        const r = await env.runner.runCommand(exportDir, "node compiler/tools/impact_scan.ts " + shq(baseDir) + " " + shq(exportDir) + " --report-only --json " + shq(out) + (cacheArgs === "" ? "" : " " + cacheArgs), t);
+        const r = await timedCmd(env, "impact_scan", exportDir, "node compiler/tools/impact_scan.ts " + shq(baseDir) + " " + shq(exportDir) + " --report-only --json " + shq(out) + (cacheArgs === "" ? "" : " " + cacheArgs), t);
         facts.impact = { ran: true, code: r.code, unexpected: [] };
         if (r.code !== 0 || !existsSync(out)) notes.push("impact_scan 自身失败（退出码 " + r.code + "）：" + tail(r.stdout + r.stderr, 4));
         else {
@@ -466,7 +554,7 @@ export async function computeAcceptanceFacts(
       // --out：fuzz 写出全部缺陷的最小化程序与清单 defects.json，有健全性缺陷时据此在两侧重放（A-gate）
       const defectsDir = mkdtempSync(join(tmpdir(), "jenny_orch_fuzzout_"));
       try {
-        const f = await env.runner.runCommand(compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 3 --out " + shq(defectsDir), t);
+        const f = await timedCmd(env, "fuzz", compilerDir, "node tools/fuzz.ts --n 3000 --seed " + seed + " --show 3 --out " + shq(defectsDir), t);
         const m = /健全性缺陷\s*(\d+)（内存）\s*\/\s*(\d+)（类型）/.exec(f.stdout);
         const r5b = /变异后不可达语句变多的变异体\s*(\d+)/.exec(f.stdout);
         facts.fuzz = { ran: true, seed, code: f.code };
@@ -489,7 +577,7 @@ export async function computeAcceptanceFacts(
     }
     // 4 probes_script：在导出副本里跑，带 GIT_DIR 指向主仓 .git（导出副本没有 .git）
     if (o.task.probes_script !== undefined) {
-      const p = await env.runner.runCommand(exportDir, "GIT_DIR=" + shq(gitCommonDir(env.repoRoot)) + " node " + shq(o.task.probes_script), t);
+      const p = await timedCmd(env, "probes_script", exportDir, "GIT_DIR=" + shq(gitCommonDir(env.repoRoot)) + " node " + shq(o.task.probes_script), t);
       facts.probes = { ran: true, script: o.task.probes_script, code: p.code, tail: tail(p.stdout + "\n" + p.stderr, 12) };
     }
     // 5 formal_check（X1–X6）：PREFLIGHT 第 9 项同提交实测直接复用；否则只在改动触及 formal/ 触发路径时在导出副本跑一次
@@ -504,6 +592,8 @@ export async function computeAcceptanceFacts(
   } catch (e) {
     if (baseDir !== "" && baseDir !== exportDir) rmSync(baseDir, { recursive: true, force: true });
     throw e;
+  } finally {
+    if (env.timings.length > 0) env.log?.("分步耗时：" + renderTimings(env.timings));
   }
   return facts;
 }

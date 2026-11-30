@@ -23,7 +23,7 @@ import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, renderAcce
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
-import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, runPreflightGate, triageCounts, type GateEnv } from "./gates.ts";
+import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, renderTimings, runPreflightGate, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
 import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
@@ -1244,12 +1244,15 @@ function alignBaseBeforePreflight(ctx: OrchContext, t: TaskRunState): void {
 
 async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
-  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  // 主控每条命令的命令行与耗时写进运行日志（T-20261130-orch-step-timing）
+  const timings: GateTiming[] = [];
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[预检] " + s), timings };
   alignBaseBeforePreflight(ctx, t);
   const t0 = nowOf(ctx).getTime();
   const g = await runPreflightGate(env, { worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx) });
   const testMs = Math.max(0, nowOf(ctx).getTime() - t0);
   t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
+  if (timings.length > 0) t.measurements["预检分步耗时"] = renderTimings(timings);
   t.measurements["preflight"] = "退出码 " + g.preflightCode + (g.regress === undefined ? "" : "；regress " + g.regress) + (g.catalogOk === undefined ? "" : "；catalog " + (g.catalogOk ? "一致" : "不一致"));
   // preflight 第 9 项 formal_check 摘要连同报告 head 持久化，ACCEPTING 同提交直接复用；本轮报告读不到时清掉旧缓存（失败关闭：验收时按触点重跑）
   if (g.formal !== undefined) {
@@ -1597,7 +1600,8 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   }
 
   const tip = headOf(wt);
-  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  const factTimings: GateTiming[] = [];
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[验收事实] " + s), timings: factTimings };
   // fuzz 种子：按 batch_id 派生号段，登记进本批次登记表（并行批次不撞号、不改同一文件）
   const seedRel = batchSeedsRel(ctx.spec.batch_id);
   const seedFile = join(wt, seedRel);
@@ -1640,6 +1644,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       exportDir = facts.exportDir;
       baseDir = facts.baseDir ?? "";
       if (facts.fuzz.seed !== undefined) t.fuzzSeed = facts.fuzz.seed;
+      if (factTimings.length > 0) t.measurements["验收事实分步耗时"] = renderTimings(factTimings);
       t.measurements["regress --full --with-cli"] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
       if (facts.census.total !== undefined) t.measurements["patch_census"] = facts.census.total;
       if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";

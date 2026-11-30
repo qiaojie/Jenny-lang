@@ -345,6 +345,13 @@ function case0(): void {
   expect("基线 preflight 退出码 0", r.code === 0, r.out);
   expect("基线 1～5 项均 PASS", [1, 2, 3, 4, 5].every((n) => checkLine(r.out, n, "PASS")), r.out);
   expect("基线 6、7、8、9 项在未触及对应目录时 SKIP", [6, 7, 8, 9].every((n) => checkLine(r.out, n, "SKIP")), r.out);
+  // 逐项计时（T-20261130-orch-step-timing）：汇总行带耗时，末尾一行总耗时，--json 报告每项带 durationMs
+  expect("汇总行逐项带耗时（· N.Ns），末尾打印 preflight 总耗时",
+    /^\[PASS\] 1 四大真值源零漂移 · \d+\.\ds$/m.test(r.out) && /^\[SKIP\] 9 \S.* · \d+\.\ds$/m.test(r.out) && /^preflight 总耗时 \d+\.\d 秒$/m.test(r.out), r.out);
+  const rep = join(tmp, "pf_timing.json");
+  const rj = pf(t, { extra: ["--json", rep] });
+  const checks = rj.code === 0 && existsSync(rep) ? (JSON.parse(readFileSync(rep, "utf8")) as { checks: { id: number; durationMs?: unknown }[] }).checks : [];
+  expect("--json 报告每项带 durationMs（非负整数毫秒）", checks.length === 9 && checks.every((c) => typeof c.durationMs === "number" && Number.isInteger(c.durationMs) && c.durationMs >= 0), JSON.stringify(checks.map((c) => [c.id, c.durationMs])));
   put("docs/tests/pht_second.md", "x\n");
   commitAll("[agy-code] docs: 第二个提交", "agy-code", t);
   const r2 = pf(t);

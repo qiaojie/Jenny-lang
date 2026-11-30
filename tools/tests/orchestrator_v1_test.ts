@@ -30,7 +30,7 @@ import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.t
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
-import { computeAcceptanceFacts, factsVerdict, readPreflightFormal, renderFacts, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { computeAcceptanceFacts, factsVerdict, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { Store, allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type PreflightRegressSummary, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
@@ -284,7 +284,9 @@ class MockRunner extends LocalRunner {
           const files = mb === "" ? [] : G(cwd, ["diff", "--name-only", "--no-renames", mb, "HEAD"]).split("\n").filter((s) => s !== "");
           formal = pfFormalOf(formalModeFor(files));
         }
-        writeFileSync(out, JSON.stringify({ task: "x", head, exitCode: 0, checks: [], ...(formal === null ? {} : { formal }) }));
+        // checks 带 durationMs（真 preflight 逐项计时，T-20261130-orch-step-timing），编排器据此在运行日志打印分项耗时
+        const checks = [{ id: 1, name: "四大真值源零漂移", status: "pass", lines: [], durationMs: 12300 }, { id: 6, name: "impact_scan 预测比对", status: "pass", lines: [], durationMs: 84000 }];
+        writeFileSync(out, JSON.stringify({ task: "x", head, exitCode: 0, checks, ...(formal === null ? {} : { formal }) }));
       }
       return take(this.scn.preflight, OK_PREFLIGHT);
     }
@@ -534,6 +536,27 @@ async function case2(): Promise<Env> {
   expect("同一次 run 自动拉起第 2 单并推进到 READY_TO_MERGE（无第 0 步：PREPARE 后直接 IMPLEMENTING）", ctx.state.tasks[TB]!.state === "READY_TO_MERGE" && s2.at?.task === TB && !path9(ctx, TB).includes("STEP0_IMPL"), JSON.stringify(path9(ctx, TB)));
   const seed0 = batchSeedRange(BATCH)[0];
   expect("第 2 单改动触及 compiler/src：主控跑了 patch_census、impact_scan 与新种子 fuzz（本批次号段起点）", e.runner.cmds.includes("census") && e.runner.cmds.includes("impact") && e.runner.cmds.includes("fuzz:" + seed0), e.runner.cmds.join(","));
+  // 主控每条命令都把命令行与耗时写进运行日志，并汇总进 runs/ 的“主控实测”（T-20261130-orch-step-timing）
+  const lg = e.log.join("\n");
+  const has = (re: RegExp): boolean => re.test(lg);
+  expect("运行日志：预检逐条命令开始时打印命令行与目录，结束时打印退出码与耗时",
+    has(new RegExp(TA + "：\\[预检\\] ▶ preflight：node tools/preflight\\.ts --task '" + TA + "' --base '[^']+' --json '[^']+'（目录 [^）]+）")) &&
+    has(new RegExp(TA + "：\\[预检\\] ✔ preflight：退出码 0 · 耗时 \\d")) &&
+    has(new RegExp(TA + "：\\[预检\\] ▶ regress：node tools/regress\\.ts（目录 [^）]+/compiler）")) &&
+    has(new RegExp(TA + "：\\[预检\\] ✔ regress --catalog：退出码 0 · 耗时 ")), lg.slice(-3000));
+  expect("运行日志：按 preflight --json 报告打印分项耗时（按耗时降序）",
+    has(new RegExp(TA + "：\\[预检\\] ↳ preflight 分项耗时：6 impact_scan 预测比对 1m24s · 1 四大真值源零漂移 12s")), lg.slice(-3000));
+  expect("运行日志：预检与验收事实各有一行分步耗时汇总（含合计）",
+    has(new RegExp(TA + "：\\[预检\\] 分步耗时：preflight \\S+ · regress \\S+ · regress --catalog \\S+；合计 ")) &&
+    has(new RegExp(TA + "：\\[验收事实\\] 分步耗时：导出待验树 \\S+ · regress --full --with-cli \\S+ · regress --catalog \\S+")), lg.slice(-3000));
+  expect("运行日志：第 2 单的 patch_census、impact_scan、fuzz 都打印了命令行",
+    has(new RegExp(TB + "：\\[验收事实\\] ▶ patch_census：python3 docs/tests/patch_census\\.py ")) &&
+    has(new RegExp(TB + "：\\[验收事实\\] ▶ impact_scan：node compiler/tools/impact_scan\\.ts ")) &&
+    has(new RegExp(TB + "：\\[验收事实\\] ▶ fuzz：node tools/fuzz\\.ts --n 3000 --seed " + seed0)), lg.slice(-3000));
+  const tbm = ctx.state.tasks[TB]!.measurements;
+  expect("分步耗时写进 measurements（runs/ 的“主控实测”随之展示）",
+    /^preflight \S+ · regress \S+ · regress --catalog \S+；合计 \S+$/.test(tbm["预检分步耗时"] ?? "") && /patch_census \S+ · 导出基准树 \S+|导出基准树 \S+.*patch_census/.test(tbm["验收事实分步耗时"] ?? "") &&
+    get(ctx.state.tasks[TB]!.worktreePath!, BATCH_REL + "/runs/" + TB + ".md").includes("验收事实分步耗时"), JSON.stringify(tbm));
   const batchReg = join(ctx.state.tasks[TB]!.worktreePath!, BATCH_REL + "/fuzz_seeds.json");
   expect("fuzz 种子登记进本批次登记表（随工作分支提交）与本地缓存，全局 fuzz_seeds.json 不动",
     existsSync(batchReg) && (JSON.parse(readFileSync(batchReg, "utf8")) as { allocations: { seed: number; task_id: string }[] }).allocations.some((a) => a.seed === seed0 && a.task_id === TB) &&
@@ -2030,10 +2053,29 @@ async function case12(): Promise<void> {
 // 主流程
 // ---------------------------------------------------------------------------
 
+function caseTiming(): void {
+  console.log("\n[T] 主控分步耗时的解析与汇总（T-20261130-orch-step-timing）");
+  const table = [
+    "| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |",
+    "| E16 | 语料 | ✅ | 120.3s | 2795 条 |", "| E18 | 参考执行运行时 | ✅ | 2.4s | 91 passed |",
+    "| E36 | 规范语料镜像 | ❌ | 61.0s | 1 失败 |", "| E5 | 小项 | ✅ | 0.2s | ok |",
+    "| E16x | 语料交叉校验（--full --with-cli） | ✅ | 598.0s | 差异 0 |",
+  ].join("\n");
+  expect("slowestRegressSuites：按耗时降序取前 N 项，带项号、项名与秒数", slowestRegressSuites(table, 3) === "E16x 语料交叉校验（--full --with-cli） 598.0s · E16 语料 120.3s · E36 规范语料镜像 61.0s", slowestRegressSuites(table, 3));
+  expect("slowestRegressSuites：没有表格行时返回空串", slowestRegressSuites("40 / 40 项通过；总耗时 1.0 秒。\n") === "");
+  expect("preflightItemTimes：读 --json 报告 checks[].durationMs，按耗时降序；缺字段的项跳过；非对象返回空串",
+    preflightItemTimes({ checks: [{ id: 1, name: "四大真值源零漂移", durationMs: 12300 }, { id: 2, name: "三件套", durationMs: 40 }, { id: 9, name: "formal", durationMs: 95000 }, { id: 3, name: "无计时" }] }) === "9 formal 1m35s · 1 四大真值源零漂移 12s · 2 三件套 0s" &&
+    preflightItemTimes(undefined) === "" && preflightItemTimes({ checks: "x" }) === "",
+    preflightItemTimes({ checks: [{ id: 1, name: "四大真值源零漂移", durationMs: 12300 }, { id: 2, name: "三件套", durationMs: 40 }, { id: 9, name: "formal", durationMs: 95000 }] }));
+  expect("renderTimings：按执行顺序列出各步并给合计；空表返回空串",
+    renderTimings([{ label: "preflight", cmd: "a", code: 0, ms: 185000 }, { label: "regress", cmd: "b", code: 0, ms: 241000 }]) === "preflight 3m5s · regress 4m1s；合计 7m6s" && renderTimings([]) === "");
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   console.log("临时目录：" + tmp);
   case1();
+  caseTiming();
   const e2 = await case2();
   void e2;
   await case3();

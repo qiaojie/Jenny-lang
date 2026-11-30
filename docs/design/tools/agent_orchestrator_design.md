@@ -112,7 +112,7 @@ flowchart TB
   runtime/<batch-id>.json            # 后台进程心跳与崩溃告警去重记录（供 watch 巡检）
   runtime/timeout_<task-id>.json     # 软超时宽限期用户指令 IPC（kill / extend）
   schemas/agent_receipt.schema.json  # 运行期落盘的回执 JSON Schema 备查
-  logs/<batch-id>/daemon.log         # 后台模式主控日志
+  logs/<batch-id>/daemon.log         # 后台模式主控日志（含 PREFLIGHT / ACCEPTING 主控每条命令的命令行、目录、退出码与耗时）
   logs/<batch-id>/<task-id>/         # 每次 Agent 调用的脱敏 stdout / stderr / receipt.json
 ```
 
@@ -324,7 +324,7 @@ export interface AgentReceipt {
 
 ### 4.4 后台运行、软超时宽限期与看门狗（`daemon.ts` / `runner_local.ts`）
 
-1. **默认脱离终端后台运行**：`run`、`decide`（非 `--no-run`）、`retry`（非 `--no-run`）先在主进程完成轻量静态预检（批次合法性、决策选项合法性、防双开检查），通过后以 `detached: true` + `--fg` 拉起后台进程，日志写入 `.orchestrator/logs/<batch-id>/daemon.log`；传 `--fg` 强制前台运行。
+1. **默认脱离终端后台运行**：`run`、`decide`（非 `--no-run`）、`retry`（非 `--no-run`）先在主进程完成轻量静态预检（批次合法性、决策选项合法性、防双开检查），通过后以 `detached: true` + `--fg` 拉起后台进程，日志写入 `.orchestrator/logs/<batch-id>/daemon.log`；传 `--fg` 强制前台运行。主控在 PREFLIGHT / ACCEPTING 跑的每条命令（preflight、regress、E16x、patch_census、impact_scan、fuzz 与基线重放、probes、formal_check）以及导出副本，都在日志里写 `<任务>：[预检|验收事实] ▶ <步骤>：<命令>（目录 …）` 与 `✔/✘ <步骤>：退出码 N · 耗时 …`，另有 preflight 分项耗时、regress 最慢 5 项与一行“分步耗时”汇总；汇总同时写进 `runs/<任务>.md` 的“主控实测”（T-20261130-orch-step-timing）。
 2. **心跳与崩溃兜底**：后台进程每 60 秒原子刷新 `.orchestrator/runtime/<batch-id>.json`（含 `pid`、`task_id`、`stage`、`heartbeat_at`、`status`）；捕获 `uncaughtException` / `unhandledRejection` / `SIGTERM` / `SIGINT` 时标记 `crashed` 并尽力在 3 秒内发送 🔴 看门狗卡。
 3. **外部看门狗 `watch`**：巡检 `.orchestrator/runtime/*.json`，对 `dead_pid`、`stale_heartbeat`（含非法时间戳失败关闭）、`crashed` 按 `batch_id:pid:kind` 去重发送 🔴 飞书告警（健康返回 `0`，异常返回 `2`）。推荐本机配置 5 分钟 cron。
 4. **软超时预警宽限期**：Agent 调用达到 `timeoutSec` 且 `timeout_grace_sec > 0`（默认 1800s）时，不立即杀进程，而是先发 🟠 超时预警卡并每 2 秒轮询 `.orchestrator/runtime/timeout_<taskId>.json`：
