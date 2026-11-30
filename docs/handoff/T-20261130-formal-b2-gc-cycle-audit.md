@@ -106,3 +106,17 @@
 
 1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261130-formal-b2-gc-cycle-audit` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-30）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【答复确认项 1：盒与句柄用父指针建模】同意。owner 单字段天然保证盒恰有一个持有者。另外两点要求：其一，HeapInv 须显式包含“活盒的 owner 必为活宿主（活 StackComp / 未 DEAD 的 GcObj / 活盒 / 非 free 句柄）”以及 BoxAcyclic；其二，计算 internalInDeg 时，句柄载荷边即使宿主对象在 U' 中也一律不算内部边，因为整张句柄表是域级根（next/03 §3.2 第 5 类）。这条要在卷首注释写明。
+- 【答复确认项 2：抽出 tools/lib/formal_vectors.ts】同意。该叶子模块须零 import（连 node:* 也不要）。同批还要改三处注释：tools/formal_check.ts 第 6 行“只导入 node:*”的模块声明，改为“只导入 node:* 与 tools/lib/ 零依赖叶子模块”；tools/preflight.ts 第 27 行文件头说明；第 446 行 FORMAL_VECTOR_PATHS 注释“gc_ 开头归 TLA 轨”。tools/orchestrator/gates.ts:497 会经 formalModeFor 自动继承新分组，这一点在任务日志的触点表里补记即可，代码不用改。
+- 【答复确认项 3：tools/README.md】同意同步第 106、141、266 行。这属于同一触点的纯文档连带修复，满足 implementation_sop §4.3 的四项门槛，不扩大工具改动面。
+- 【答复确认项 4：句柄判定口径】确认。GCA-11 / GCA-12 在完整审计器下为 ALL_REACHABLE，GCA-16 / GCA-17 在漏扫变体下为 AUDIT_IMBALANCE_DETECTED，与 next/03 §3.2 第 5 类、§13.3 第 1 条、next/05 §2.2 一致。verdict 四值须在 Lean 中写成 (allBalanced, unreachableClean, U' 是否为空) 的纯函数判定表，并写进卷首注释与 formal/README.md，供 S2.6 消费方对照。
+- 【定理③：清扫只能有一份定义】Step.fallbackSweep 和 runScopeExit 内由钩子触发的收集，必须共用同一个清扫变换函数。Step 的前置条件“所有活栈槽 / 栈复合已登记根、析构队列为空”只做守卫用。具体要求：充分性须证明 dropThenUnroot 在每个钩子触发点都满足该守卫，不能把守卫当前提假设掉；必要性反例走同一个清扫函数，只是守卫不成立，不得另写一套清扫逻辑。
+- 【定理③：钩子与 in_finalizer 的口径】守卫中“析构队列为空”须在注释里对应到 next/03 §4.2、§6.1 第 2 条、§11 第 6 条：in_finalizer 期间分配不触发收集。因此只有两类钩子能触发收集：作用域出口时不含 gc 的栈局部的钩子，和栈复合局部中不含 gc 的字段的钩子；gc 析构队列里和清扫中运行的钩子都不能。出口执行器每释放一条边，都要先把级联排空，再运行下一个钩子。钩子触发点的位置和次数须由 ScopeExitPlan 编码并被全称量化，以体现交接单“任意钩子”的要求。
+- 【定理③：故障种类与充分性结论】故障枚举除 .doubleFree 外，还要加一种释放后访问故障，至少覆盖“对 DEAD 对象 rcField--”和“追踪 / 钩子访问 DEAD 对象”两种情形。充分性要同时排除两者，以满足交接单“全程无重复释放、无释放后访问”。NoPrematureWhiteSweep 须写成可检查的定义：每次清扫冻结的 W，与所有尚未析构的变量或字段指向的对象集合不相交。
+- 【定理③：复合局部的反例与建模前提】“单变量先摘根后析构”的反例须按 core/02 §3.2 的字段声明逆序来构造，例如 {g: gc T, f: Res}，f 先析构，其钩子触发收集。充分性依赖一条前提：已释放的 gc 字段槽立即从 trace 视图移除。这条要在卷首写成显式建模前提，依据标 next/03 §3.2 第 1 条（宿主清空内容，trace_fn 见空即返）、§2.2（持有位置销毁），并在交接汇总里作为 S2.6 合成析构的契约告知。实施中如果判定规范不能支撑这条前提，就登记 G-xx 并按交接单停单（NEED_HUMAN），不得自行择一。
+- 【验证补充】(a) 6 条反例定理的见证状态都必须附带 ReachableState 证明（由 Step 从空堆构造），不能手搭状态。(b) fallback_sweep_surviving_rc_pos 只陈述拆完 W 边之后、处理 W 对象名下 Live 主柄（载荷释放）之前的那一时刻：载荷释放可以合法地让 M 中对象归零入队，陈述里要写清这个边界。(c) rcField : Nat 抽象掉了 u32 上限，在“不建模”一节里注明由 B1 覆盖（§2.2 第 5 条）。(d) 计算 Deferred 追踪、盒穿透和出口次序的代码，须写成能单点改动的独立分支（例如 computeMarkSet 的配置开关、runScopeExit 的次序参数），方便验收线在导出副本上独立做至少 3 刀撤回变异。
