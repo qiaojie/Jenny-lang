@@ -131,38 +131,50 @@ node tools/formal_check.ts sync --mode tla
 ### 4.2 建模口径与边界说明
 
 1. **清扫置 `DEAD` 时机与两遍顺序**：模型严格依现行主规范 [`next/03 §6.4`](../../docs/design/specs/next/03_gc_and_managed_heap.md) + `K7 §5.1–§5.2` 实现——先对白集合 `W` 批量失效弱项、再逐对象逐边拆边、最后逐对象逐字段原生 teardown 并在对象提交入 `pending_free` 时置 `DEAD`（两遍处理）。`S2.7` 实现若参考 `runtime/04 §3.2` 在第 1 阶段提前置对象头 `JN_GC_FLAG_DEAD` 作逻辑死亡位，须与“已完成原生 teardown 提交（入 `pending_free`）”独立区分，避免二次故障致命终止时误判；且 `S2.7` 回放需支持两遍拆边→teardown 顺序。
-2. **`gcDead` 向量断言边界**：导出向量在清扫中途与 `Fatal` 终态仅导出 `gcCommitted`（逐对象提交口径，已入 `pending_free` 或 `freedObjs`）与 `gcTeardownCounts`，不在清扫中途和 `Fatal` 终态断言未提交白对象的内部 `DEAD` 标志；仅在两种读法完全一致的非 `Fatal` 清扫结束检查点（`sweepCleanDeadObjs`）与 `Done` 终态断言 `gcDead`。
+2. **`gcAlive` 与 `gcDead` 向量断言边界**：导出向量中的 `gcAlive` 明确定义为“尚未逐对象提交（等于 `gcObjs − gcCommitted`，即尚未完成原生 teardown 并入 `pending_free`）”，**不对应对象头 `DEAD` 位**（清扫中途与 `Fatal` 终态切勿将 `gcAlive` 读作 `¬DEAD`）；导出向量在清扫中途与 `Fatal` 终态仅以 `gcCommitted` / `gcTeardownCounts` 断言逐对象提交进度，仅在两种读法完全一致的非 `Fatal` 清扫结束检查点（`sweepCleanDeadObjs`）与 `Done` 终态断言 `gcDead`。
 3. **`GC_CYCLE_LEAK_DETECTED` 抽象条数**：`next/03 §13.4` 未限定按域报一次还是按 SCC 各报一次；模型内部采用“每类至多记录 1 次”抽象，`S2.7` 回放 `K7-V15` 时应断言 `GC_CYCLE_LEAK_DETECTED` **至少出现 1 次且早于第 5 步拆边**，不得把条数写死为 1。
 4. **`claimedFullCleanup` 公开语义**：为 `true` 当且仅当非 `Fatal` 抵达 `Done`、无防御保留表项且无残余未析构强环（`Fatal`、存在 `Retained` 项或 `rc_only` Release 留存 A10 强环时均为 `false`）。
 5. **不建模范围**：不建模第 1 步纤程终止 / `FiberLocal` 与 `M6` 条目（`A13-R1`/`R4`/`R8`/`R12`/`R13`；模型第 2.3 步与 `R4`/`R8` 零矛盾）；不建模 `--strict-gc-cycles` 升格；不建模第 2.2 / 5 步钩子访问 `@tls` 得 `DOMAIN_SEALED_ACCESS`（`next/03 §12 #5` C-23 已接受边界）。
 
-### 4.3 基准穷举实测与 7 刀撤回变异杀伤表
+### 4.3 基准穷举实测与 9 刀撤回变异杀伤表
 
 以下全部为 JVM 后端（OpenJDK 21.0.13.1 + `tla2tools-v1.8.0.jar`，`-Xmx1g -workers 1`）实测结果：
 
-- **基准穷举（`GcTeardownK7.tla` / `GcTeardownK7.cfg`，含活性 `Prop_EventuallyTerminates`）**：
+- **基准穷举（`GcTeardownK7.tla` / `GcTeardownK7.cfg`，含 12 条语义不变量 + `TypeOK` + 活性 `Prop_EventuallyTerminates`）**：
   - 结论：**0 不变量违例、0 活性违例、0 死锁**（`Model checking completed. No error has been found.`，退出码 `0`）
-  - 生成状态总数（states generated）：**41,606**
-  - 可达去重状态数（distinct states）：**24,722**
+  - 生成状态总数（states generated）：**36,012**
+  - 可达去重状态数（distinct states）：**21,450**
   - 状态图最大深度（depth）：**57**
-  - 实测耗时：**8.28 秒**（带 `PROPERTY Prop_EventuallyTerminates`；对照不带 `PROPERTY` 实测 **4.62 秒**，增量仅 3.66 秒故保留活性验证；`X6` 基准运行 **8.0 秒**）
+  - 实测耗时：**7.70 秒**（带 `PROPERTY Prop_EventuallyTerminates`；对照不带 `PROPERTY` 实测 **4.64 秒**，增量仅 3.06 秒故保留活性验证）
 
-| 变异 ID | 撤回防线 | 预期不变量（`mutations.json`） | 实测击中不变量 | 反例步数 | 实测耗时 |
+| 变异 ID | 撤回防线 | 预期不变量（`mutations.json`） | 实测击中不变量 | 反例步数（状态数） | 实测耗时 |
 | :---: | :--- | :--- | :--- | :-: | :-: |
-| **`K7-M1`** | 撤回首次故障续点保存，重置游标回起点（`RESUME_FROM_CURSOR := FALSE`） | `Inv_NoRedo` / `Inv_NoDoubleDestroy` | `Inv_NoRedo` | 4 步 | 1.5 秒 |
-| **`K7-M2`** | 撤回 `Destroying` 期 guard 归还不触发析构（`GUARD_RELEASE_NO_DESTROY := FALSE`） | `Inv_NoDoubleDestroy` | `Inv_NoDoubleDestroy` | 5 步 | 1.5 秒 |
-| **`K7-M3`** | 撤回二次故障升格 `FAULT_DURING_TEARDOWN`（`ESCALATE_SECOND_FAULT := FALSE`） | `Inv_SecondFaultFatal` | `Inv_SecondFaultFatal` | 4 步 | 1.6 秒 |
-| **`K7-M4`** | 撤回工作集纳入 `Deferred` 表项（`INCLUDE_DEFERRED_IN_WORKSET := FALSE`） | `Inv_NoSkip` | `Inv_NoSkip` | 9 步 | 2.2 秒 |
-| **`K7-M5`** | 撤回 `rc_only` 跳过第 2.2 步封闭前追踪（`RC_ONLY_SKIP_S2_2 := FALSE`） | `Inv_RcOnlyDispatch` | `Inv_RcOnlyDispatch` | 10 步 | 2.5 秒 |
-| **`K7-M6`** | 撤回 `rc_only` Debug 第 5 步报 `GC_CYCLE_LEAK_DETECTED`（`REPORT_RC_ONLY_CYCLE_LEAK := FALSE`） | `Inv_RcOnlyDispatch` | `Inv_RcOnlyDispatch` | 29 步 | 6.4 秒 |
-| **`K7-M7`** | 撤回拆边指向存活对象后的清槽（`CLEAR_DETACHED_EDGE := FALSE`） | `Inv_NoDoubleRelease` | `Inv_NoDoubleRelease` | 19 步 | 6.0 秒 |
+| **`K7-M1`** | 撤回首次故障续点保存，重置游标回起点（`RESUME_FROM_CURSOR := FALSE`） | `Inv_NoRedo` / `Inv_NoDoubleDestroy` | `Inv_NoRedo` | 4 步（5 态） | 1.3 秒 |
+| **`K7-M2`** | 撤回 `Destroying` 期 guard 归还不触发析构（`GUARD_RELEASE_NO_DESTROY := FALSE`） | `Inv_NoDoubleDestroy` | `Inv_NoDoubleDestroy` | 5 步（6 态） | 1.6 秒 |
+| **`K7-M3`** | 撤回二次故障升格 `FAULT_DURING_TEARDOWN`（`ESCALATE_SECOND_FAULT := FALSE`） | `Inv_SecondFaultFatal` | `Inv_SecondFaultFatal` | 4 步（5 态） | 1.4 秒 |
+| **`K7-M4`** | 撤回工作集纳入 `Deferred` 表项（`INCLUDE_DEFERRED_IN_WORKSET := FALSE`） | `Inv_NoSkip` | `Inv_NoSkip` | 9 步（10 态） | 2.0 秒 |
+| **`K7-M5`** | 撤回 `rc_only` 跳过第 2.2 步封闭前追踪（`RC_ONLY_SKIP_S2_2 := FALSE`） | `Inv_RcOnlyDispatch` | `Inv_RcOnlyDispatch` | 10 步（11 态） | 2.4 秒 |
+| **`K7-M6`** | 撤回 `rc_only` Debug 第 5 步报 `GC_CYCLE_LEAK_DETECTED`（`REPORT_RC_ONLY_CYCLE_LEAK := FALSE`） | `Inv_RcOnlyDispatch` | `Inv_RcOnlyDispatch` | 29 步（30 态） | 6.1 秒 |
+| **`K7-M7`** | 撤回拆边指向存活对象后的清槽（`CLEAR_DETACHED_EDGE := FALSE`） | `Inv_NoDoubleRelease` | `Inv_NoDoubleRelease` | 19 步（20 态） | 4.7 秒 |
+| **`K7-M8`** | 撤回拆边对 `W` 内目标只清槽不动 `rc`（`DETACH_ONLY_DEC_LIVE := FALSE`） | `Inv_WhiteRcUntouched` | `Inv_WhiteRcUntouched` | 15 步（16 态） | 3.5 秒 |
+| **`K7-M9`** | 撤回 `Drained` 态句柄查询必返 `HandleError.Invalid`（`DRAINED_PROBE_RESULT := "OK"`） | `Inv_DrainedSafe` | `Inv_DrainedSafe` | 10 步（11 态） | 2.4 秒 |
 
-> **其余 5 条不变量非空转验证（隔离临时副本一次性本地变异，不入库）：** `Inv_SweepClean`（11 步）、`Inv_RetainedTable`（16 步）、`Inv_WorkSetMonotone`（2 步）、`Inv_NoUserCodeInSteps3467`（12 步）、`Inv_DrainedSafe`（6 步）全部精准变红，详见任务日志。
+> **其余 5 条不变量非空转验证（隔离临时副本一次性本地变异，不入库）：** `Inv_SweepClean`（11 步）、`Inv_RetainedTable`（16 步）、`Inv_WorkSetMonotone`（2 步）、`Inv_NoUserCodeInSteps3467`（12 步）、`Inv_DrainedSafe` UAF 路径（`CHECK_DRAINED_BEFORE_ACCESS := FALSE`，6 步）全部精准变红，详见任务日志。
 
-### 4.4 冻结向量（`formal/vectors/gc_teardown_k7_vectors.json`）
+### 4.4 冻结向量（`formal/vectors/gc_teardown_k7_vectors.json`）与哨兵步映射
 
-- 由 [`export_teardown_vectors.ts`](./export_teardown_vectors.ts) 驱动 [`GcTeardownK7Trace.tla`](./GcTeardownK7Trace.tla)（`EXTENDS GcTeardownK7` 复用 `NextWith(RecordStep)`，零状态机复制）确定性导出，共 **16 条互异代表轨迹（`K7-V01`～`K7-V16`，682,282 字节）**，100% 覆盖 `M5` 全部 8 条 `A13-R`（`R2, R3, R5, R6, R7, R9, R10, R11`）+ 合法无故障基线 + `rc_only` Debug / Release + 防御保留（含/不含 arena 关联）+ 拆边中途故障续做 + 合法临时 guard 归还。
-- 导出向量仅含公开可观测量（含存活对象规范计数 `gcLiveRc` 与 `liveEdgeReleaseCounts`），零 `jrt` 私有字段名、零时间戳或绝对路径。
+- 由 [`export_teardown_vectors.ts`](./export_teardown_vectors.ts) 驱动 [`GcTeardownK7Trace.tla`](./GcTeardownK7Trace.tla)（`EXTENDS GcTeardownK7` 复用 `NextWith(RecordStep)`，零状态机复制）确定性导出，共 **16 条互异代表轨迹（`K7-V01`～`K7-V16`，683,477 字节）**，100% 覆盖 `M5` 全部 8 条 `A13-R`（`R2, R3, R5, R6, R7, R9, R10, R11`）+ 合法无故障基线 + `rc_only` Debug / Release + 防御保留（含/不含 arena 关联）+ 拆边中途故障续做 + 合法临时 guard 归还。
+- 导出向量仅含公开可观测量（含存活对象规范计数 `gcLiveRc` 与 `liveEdgeReleaseCounts`，并在顶层 `diagnosticSemantics` 与 `sentinelStepSemantics` 显式声明口径），零 `jrt` 私有字段名、零时间戳或绝对路径。
+- **哨兵步与 `jrt` 驱动原语显式映射**（禁止驱动器二次推断，与向量顶层 `sentinelStepSemantics` 一致）：
+
+| 向量动作与参数 | 语义含义 | 对应 `jrt` 驱动原语 |
+| :--- | :--- | :--- |
+| `Sweep_DetachEdge { obj: 0, edgeIdx: 0, injectFault: false }` | 结束本轮拆边遍（`Detach -> Teardown` 切换哨兵） | `domain.sweepFinishDetachPass()` |
+| `Sweep_DetachEdge { obj: o (o > 0), edgeIdx: 0, injectFault: false }` | 跳过非白集合对象（`o ∉ W`，无拆边动作） | `domain.sweepSkipNonWhiteDetach(o)` |
+| `Sweep_DetachEdge { obj: o (o > 0), edgeIdx: k (1..2), injectFault }` | 处理白对象 `o` 的第 `k` 条强出边槽位（空槽无边推进，非空槽按存活/白目标拆边） | `domain.sweepDetachEdge(o, k, { injectFault })` |
+| `Sweep_TeardownField { obj: 0, field: 0, injectFault: false }` | 结束本轮原生 teardown 遍（`Teardown -> Reset` 切换哨兵） | `domain.sweepFinishTeardownPass()` |
+| `Sweep_TeardownField { obj: o (o > 0), field: 0, injectFault: false }` | 跳过非白集合对象（`o ∉ W`，无 teardown 动作） | `domain.sweepSkipNonWhiteTeardown(o)` |
+| `Sweep_TeardownField { obj: o (o > 0), field: f (1..2), injectFault }` | 执行白对象 `o` 的第 `f` 个非 `gc` 原生 teardown 字段（末字段提交入 `pending_free`） | `domain.sweepTeardownField(o, f, { injectFault })` |
 
 ---
 
@@ -177,8 +189,8 @@ node tools/formal_check.ts sync --mode tla
 | **`K7-D3`** | `A13-R5` | **第 5 步最终清扫逐边/逐对象续做**：拆边与原生 teardown 中遇首次可恢复故障按 `K7 §5` 续做，已提交对象置 `DEAD` 入 `pending_free`，未完成对象不跳过 | `Inv_NoRedo`、`Inv_NoSkip`、`Inv_SweepClean`、`K7-V04`、`K7-V11` |
 | **`K7-D4`** | `A13-R6` | **二次故障必升格致命 `FAULT_DURING_TEARDOWN`**：拆除中再次发生可恢复故障立即升格致命终止，记录诊断，已完成项绝不重做，绝不宣称完成全量语义清理或全量归还内存 | `Inv_SecondFaultFatal`、**`K7-M3`**、`K7-V05`、`K7-V06` |
 | **`K7-D5`** | `A13-R7` | **第 2.1 步句柄表工作集单调、含 `Deferred`、`guard` 归还不析构、级联静默忽略**：进入 `Destroying` 时工作集包含 `Live` 与 `Deferred`（`Deferred` 不重复 `gen++`）且单调收缩；`Destroying` 期 guard 归还只减计数不触发析构；钩子内级联主柄析构对未处理项立即析构移出、对已处理项静默忽略，每项至多析构一次 | `Inv_NoDoubleDestroy`、`Inv_WorkSetMonotone`、**`K7-M2`**、**`K7-M4`**、`K7-V07`、`K7-V08`、`K7-V09`、`K7-V14` |
-| **`K7-D6`** | `A13-R7` / `R8` | **表头保留至第 7 步与 `Drained` 安全返回**：第 2.1 步完成后表进入 `Drained` 但表头保留至第 7 步；此后任何句柄查询须先检表级状态，一律安全返回 `HandleError.Invalid`，绝不访问已释放存储 | `Inv_DrainedSafe`、`K7-V09`、`K7-V12` |
-| **`K7-D7`** | `A13-R9` | **拆边先失效弱项、存活出边精确 `rc--` 一次且清槽、半拆边不可观察**：冻结白集合 `W` 后必先失效 `W` 全部弱项再拆边；指向存活（已标记）对象 `rc--` 恰好一次并立即清槽（故障续做绝不重复 `release`）；指向 `W` 内对象只清槽不动 `rc`；拆边中途与原生 teardown 期间白对象不可观察 | `Inv_NoDoubleRelease`、**`K7-M7`**、`K7-V10`、`K7-V11` |
+| **`K7-D6`** | `A13-R7` / `R8` | **表头保留至第 7 步与 `Drained` 安全返回**：第 2.1 步完成后表进入 `Drained` 但表头保留至第 7 步；此后任何句柄查询须先检表级状态，一律安全返回 `HandleError.Invalid`，绝不访问已释放存储 | `Inv_DrainedSafe`、**`K7-M9`**、`K7-V09`、`K7-V12` |
+| **`K7-D7`** | `A13-R9` | **拆边先失效弱项、存活出边精确 `rc--` 一次且清槽、`W` 内只清槽不动 `rc`、半拆边不可观察**：冻结白集合 `W` 后必先失效 `W` 全部弱项再拆边；指向存活（已标记）对象 `rc--` 恰好一次并立即清槽（故障续做绝不重复 `release`）；指向 `W` 内对象只清槽不动 `rc`（且未提交对象 `rc > 0`）；拆边中途与原生 teardown 期间白对象不可观察 | `Inv_NoDoubleRelease`、`Inv_WhiteRcUntouched`、**`K7-M7`**、**`K7-M8`**、`K7-V10`、`K7-V11` |
 | **`K7-D8`** | `A13-R10` | **第 5 步清扫结束全量复位**：正常/单故障离开第 5 步时，全部存活对象 `MARKED == 0`、域 `in_finalizer == false`、白集合 `W` 全部 `DEAD` | `Inv_SweepClean`、`K7-V10`、`K7-V12` |
 | **`K7-D9`** | `A13-R11` | **第 6/7 步排空与防御保留元数据分流**：无保留项时第 7 步释放句柄表头与 arena 表；防御分支遇借用计数非零表项时跳过定局、记 `HANDLE_DESTROY_WITH_LIVE_GUARD`、第 3 步保留其复合根、第 7 步保留句柄表头（被保留对象可达 `BumpArena` 时一并保留 arena 表，不可达时释放 arena 表） | `Inv_RetainedTable`、`K7-V01`、`K7-V12`、`K7-V13` |
 | **`K7-D10`** | `next/03 §12` | **第 3、4、6、7 步绝不运行用户代码**：撤销根、封闭域入口、排空 `pending_free`、释放元数据为纯运行时步骤，绝不调用用户析构钩子 | `Inv_NoUserCodeInSteps3467`、`K7-V01`–`K7-V16` |

@@ -106,6 +106,22 @@
           "replace": "CLEAR_DETACHED_EDGE         == FALSE",
           "expectInvariant": "Inv_NoDoubleRelease",
           "note": "撤回拆边指向存活对象后的清槽 → 续做重入或入度失衡触发重复 release（A13-R9）"
+        },
+        {
+          "id": "K7-M8",
+          "file": "GcTeardownK7.tla",
+          "find": "DETACH_ONLY_DEC_LIVE        == TRUE",
+          "replace": "DETACH_ONLY_DEC_LIVE        == FALSE",
+          "expectInvariant": "Inv_WhiteRcUntouched",
+          "note": "撤回拆边对 W 内目标只清槽不动 rc 的防线（next/03 §6.4 #4 第 2 项）→ 误减 W 内白对象 rc"
+        },
+        {
+          "id": "K7-M9",
+          "file": "GcTeardownK7.tla",
+          "find": "DRAINED_PROBE_RESULT        == \"Invalid\"",
+          "replace": "DRAINED_PROBE_RESULT        == \"OK\"",
+          "expectInvariant": "Inv_DrainedSafe",
+          "note": "撤回 Drained 态句柄查询必返 HandleError.Invalid 的防线（next/05 §2.2.1 #6）→ Drained 探针返回 OK"
         }
       ]
     }

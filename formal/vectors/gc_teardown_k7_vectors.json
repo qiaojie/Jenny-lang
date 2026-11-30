@@ -41,7 +41,26 @@
   "diagnosticSemantics": {
     "GC_CYCLE_LEAK_DETECTED": "at_least_once_before_detach (next/03 §13.4 未限定按域或按 SCC 计数，模型内部抽象为每类至多 1 次；jrt 回放断言至少出现 1 次且早于第 5 步拆边)",
     "claimedFullCleanup": "true 当且仅当非 Fatal 抵达 Done、无防御保留表项且无残余未析构强环（Fatal、存在 Retained 项或 rc_only Release 留存 A10 环时均为 false）",
+    "gcAliveScope": "表示尚未逐对象提交（等于 gcObjs − gcCommitted，即尚未完成原生 teardown 并入 pending_free），不对应对象头 DEAD 位；清扫中途与 Fatal 终态勿将 gcAlive 读作 ¬DEAD",
     "gcDeadScope": "仅在非 Fatal 离开清扫检查点（sweepCleanDeadObjs）与 Done 终态断言；清扫中途与 Fatal 终态改用 gcCommitted（逐对象提交口径）"
+  },
+  "sentinelStepSemantics": {
+    "Sweep_DetachEdge(obj=0, edgeIdx=0)": {
+      "meaning": "结束本轮拆边遍（所有白对象出边均已遍历，状态机切入 Teardown 遍）",
+      "jrtPrimitive": "domain.sweepFinishDetachPass()"
+    },
+    "Sweep_DetachEdge(obj>0, edgeIdx=0)": {
+      "meaning": "跳过非白集合对象（obj ∉ W，不执行任何拆边动作，游标推进至 obj + 1）",
+      "jrtPrimitive": "domain.sweepSkipNonWhiteDetach(obj)"
+    },
+    "Sweep_TeardownField(obj=0, field=0)": {
+      "meaning": "结束本轮原生 teardown 遍（所有白对象均已提交入 pending_free，状态机切入 Reset 标志复位）",
+      "jrtPrimitive": "domain.sweepFinishTeardownPass()"
+    },
+    "Sweep_TeardownField(obj>0, field=0)": {
+      "meaning": "跳过非白集合对象（obj ∉ W，不执行任何原生 teardown 动作，游标推进至 obj + 1）",
+      "jrtPrimitive": "domain.sweepSkipNonWhiteTeardown(obj)"
+    }
   },
   "vectors": [
     {
@@ -22880,6 +22899,44 @@
         },
         {
           "step": 6,
+          "action": "S2_1_GuardRelease",
+          "args": {
+            "handle": 3
+          },
+          "expectOutcome": "OK",
+          "expectObserve": {
+            "phase": "S2_1",
+            "handleTableState": "Destroying",
+            "domainSealed": false,
+            "inFinalizer": false,
+            "faultCount": 0,
+            "fatalCode": "NONE",
+            "diagnostics": [],
+            "handleStates": {
+              "1": "DestroyingItem",
+              "2": "Live",
+              "3": "Live"
+            },
+            "gcAlive": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "gcCommitted": [],
+            "gcMarked": [],
+            "gcLiveRc": {
+              "1": 2,
+              "2": 1,
+              "3": 2,
+              "4": 1
+            },
+            "liveEdgeReleaseCounts": {},
+            "handleOpResult": "NONE"
+          }
+        },
+        {
+          "step": 7,
           "action": "S2_1_CommitItem",
           "args": {
             "handle": 1
@@ -22917,7 +22974,7 @@
           }
         },
         {
-          "step": 7,
+          "step": 8,
           "action": "S2_1_StartItem",
           "args": {
             "handle": 2
@@ -22955,7 +23012,7 @@
           }
         },
         {
-          "step": 8,
+          "step": 9,
           "action": "S2_1_DropField",
           "args": {
             "field": 1,
@@ -22995,7 +23052,7 @@
           }
         },
         {
-          "step": 9,
+          "step": 10,
           "action": "S2_1_DropField",
           "args": {
             "field": 2,
@@ -23035,48 +23092,10 @@
           }
         },
         {
-          "step": 10,
+          "step": 11,
           "action": "S2_1_CommitItem",
           "args": {
             "handle": 2
-          },
-          "expectOutcome": "OK",
-          "expectObserve": {
-            "phase": "S2_1",
-            "handleTableState": "Destroying",
-            "domainSealed": false,
-            "inFinalizer": false,
-            "faultCount": 0,
-            "fatalCode": "NONE",
-            "diagnostics": [],
-            "handleStates": {
-              "1": "Released",
-              "2": "Released",
-              "3": "Live"
-            },
-            "gcAlive": [
-              1,
-              2,
-              3,
-              4
-            ],
-            "gcCommitted": [],
-            "gcMarked": [],
-            "gcLiveRc": {
-              "1": 1,
-              "2": 1,
-              "3": 2,
-              "4": 1
-            },
-            "liveEdgeReleaseCounts": {},
-            "handleOpResult": "NONE"
-          }
-        },
-        {
-          "step": 11,
-          "action": "S2_1_GuardRelease",
-          "args": {
-            "handle": 3
           },
           "expectOutcome": "OK",
           "expectObserve": {

@@ -37,7 +37,9 @@ INCLUDE_DEFERRED_IN_WORKSET == TRUE
 RC_ONLY_SKIP_S2_2           == TRUE
 REPORT_RC_ONLY_CYCLE_LEAK   == TRUE
 CLEAR_DETACHED_EDGE         == TRUE
+DETACH_ONLY_DEC_LIVE        == TRUE
 CHECK_DRAINED_BEFORE_ACCESS == TRUE
+DRAINED_PROBE_RESULT        == "Invalid"
 
 \* -------------------------------------------------------------------------
 \* 状态变量
@@ -69,6 +71,7 @@ VARIABLES
     domainSealed,       \* 域入口封闭标志（第 4 步置 TRUE）
     gcObj,              \* [GcObjs -> record]
     whiteSet,           \* 当前清扫轮次的冻结白集合 W
+    whiteRcSnap,        \* 冻结 W 时记录的各对象 rc 快照（用于锁死 W 内只清槽不动 rc）
     inFinalizer,        \* 域 in_finalizer 防重入标志
     pendingFree,        \* 待归还尸体队列（第 6 步排空）
     freedObjs,          \* 已物理归还的对象集合
@@ -81,7 +84,7 @@ vars == <<
     teardownMode, faultCount, fatalCode, claimedFullCleanup,
     lastActionPhase, hookExecTotal, prevHookExecTotal, diags,
     handleTableState, hSlot, hWorkSet, prevWorkSetSize, extraOps, handleOpLog,
-    tlsSlot, rootsActive, domainSealed, gcObj, whiteSet, inFinalizer,
+    tlsSlot, rootsActive, domainSealed, gcObj, whiteSet, whiteRcSnap, inFinalizer,
     pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta
 >>
 
@@ -198,6 +201,7 @@ Init ==
     /\ domainSealed       = FALSE
     /\ gcObj              = [o \in GcObjs |-> InitGcObj(initTopo, o)]
     /\ whiteSet           = {}
+    /\ whiteRcSnap        = [o \in GcObjs |-> 0]
     /\ inFinalizer        = FALSE
     /\ pendingFree        = {}
     /\ freedObjs          = {}
@@ -226,7 +230,7 @@ EnterS2_1(Tag(_)) ==
           /\ Tag([op |-> "EnterS2_1"])
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, subStep, teardownMode,
                    faultCount, fatalCode, claimedFullCleanup, diags, hSlot, extraOps,
-                   handleOpLog, tlsSlot, rootsActive, domainSealed, gcObj, whiteSet,
+                   handleOpLog, tlsSlot, rootsActive, domainSealed, gcObj, whiteSet, whiteRcSnap,
                    inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 S2_1_StartItem(Tag(_)) ==
@@ -265,7 +269,7 @@ S2_1_StartItem(Tag(_)) ==
               /\ UNCHANGED <<itemCursor, diags>>
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, subStep, teardownMode,
                    faultCount, fatalCode, claimedFullCleanup, handleTableState, extraOps,
-                   handleOpLog, tlsSlot, rootsActive, domainSealed, gcObj, whiteSet,
+                   handleOpLog, tlsSlot, rootsActive, domainSealed, gcObj, whiteSet, whiteRcSnap,
                    inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 S2_1_DropField(injectFault, Tag(_)) ==
@@ -325,7 +329,7 @@ S2_1_DropField(injectFault, Tag(_)) ==
                        /\ Tag([op |-> "S2_1_DropField", handle |-> h, field |-> f, injectFault |-> TRUE])
                        /\ UNCHANGED <<itemCursor, teardownMode>>
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, subStep, handleTableState, hWorkSet,
-                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet,
+                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet, whiteRcSnap,
                    inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 S2_1_CommitItem(Tag(_)) ==
@@ -333,9 +337,11 @@ S2_1_CommitItem(Tag(_)) ==
     /\ handleTableState = "Destroying"
     /\ itemCursor \in Handles
     /\ LET h == itemCursor
-       IN /\ hSlot[h].state = "DestroyingItem"
-          /\ fieldCursor = HandleMaxFields(h) + 1
-          /\ hSlot' = [hSlot EXCEPT ![h] = [@ EXCEPT !.state = "Released", !.destroys = @ + 1]]
+        IN /\ hSlot[h].state = "DestroyingItem"
+           /\ fieldCursor = HandleMaxFields(h) + 1
+           \* 合法场景下 h1 钩子内的临时 guard（next/05 §5.3 树形局部）须在 h1 钩子返回提交前归还
+           /\ (h = 1 => hSlot[3].borrow = 0)
+           /\ hSlot' = [hSlot EXCEPT ![h] = [@ EXCEPT !.state = "Released", !.destroys = @ + 1]]
           /\ itemCursor'  = h + 1
           /\ fieldCursor' = 0
           /\ Bookkeep("S2_1", hookExecTotal)
@@ -343,7 +349,7 @@ S2_1_CommitItem(Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, subStep, teardownMode,
                    faultCount, fatalCode, claimedFullCleanup, diags, handleTableState,
                    hWorkSet, extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed,
-                   gcObj, whiteSet, inFinalizer, pendingFree, freedObjs, step22Ran,
+                   gcObj, whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs, step22Ran,
                    hadResidualAtS5, arenaTableMeta>>
 
 \* 合法场景补充：h1 钩子内对未处理的 h3 调 get() 取临时 guard（next/05 §2.2.1 #2/#5）
@@ -361,7 +367,7 @@ S2_1_HookTempGuardGet(Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, subStep, itemCursor, fieldCursor,
                    teardownMode, faultCount, fatalCode, claimedFullCleanup, diags,
                    handleTableState, hWorkSet, handleOpLog, tlsSlot, rootsActive, domainSealed,
-                   gcObj, whiteSet, inFinalizer, pendingFree, freedObjs, step22Ran,
+                   gcObj, whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs, step22Ran,
                    hadResidualAtS5, arenaTableMeta>>
 
 \* Destroying 期间 guard 归还：只减计数、绝不触发析构（next/05 §2.2.1 #3；K7-M2 撤回）
@@ -386,7 +392,7 @@ S2_1_GuardRelease(h, Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, subStep, itemCursor, fieldCursor,
                    teardownMode, faultCount, fatalCode, claimedFullCleanup, diags,
                    handleTableState, hWorkSet, extraOps, handleOpLog, tlsSlot, rootsActive,
-                   domainSealed, whiteSet, inFinalizer, pendingFree, freedObjs, step22Ran,
+                   domainSealed, whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs, step22Ran,
                    hadResidualAtS5, arenaTableMeta>>
 
 \* 钩子内级联主柄析构：在工作集且无活 guard 则立即析构移出；已处理则静默忽略（next/05 §2.2.1 #4）
@@ -418,7 +424,7 @@ S2_1_CascadeDropHandle(mode, Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, subStep, itemCursor, fieldCursor,
                    teardownMode, faultCount, fatalCode, claimedFullCleanup, diags,
                    handleTableState, handleOpLog, tlsSlot, rootsActive, domainSealed,
-                   gcObj, whiteSet, inFinalizer, pendingFree, freedObjs, step22Ran,
+                   gcObj, whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs, step22Ran,
                    hadResidualAtS5, arenaTableMeta>>
 
 S2_1_FinishToDrained(Tag(_)) ==
@@ -442,7 +448,7 @@ S2_1_FinishToDrained(Tag(_)) ==
     /\ Tag([op |-> "S2_1_FinishToDrained"])
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, teardownMode, faultCount, fatalCode,
                    claimedFullCleanup, diags, hSlot, hWorkSet, extraOps, handleOpLog,
-                   tlsSlot, rootsActive, domainSealed, gcObj, whiteSet, inFinalizer,
+                   tlsSlot, rootsActive, domainSealed, gcObj, whiteSet, whiteRcSnap, inFinalizer,
                    pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 \* -------------------------------------------------------------------------
@@ -457,12 +463,14 @@ S2_2_MarkAndFreeze(Tag(_)) ==
           /\ gcObj' = [o \in GcObjs |-> [gcObj[o] EXCEPT !.marked = (o \in M)]]
           /\ IF W /= {} THEN
                  /\ whiteSet'    = W
+                 /\ whiteRcSnap' = [o \in GcObjs |-> gcObj[o].rc]
                  /\ inFinalizer' = TRUE
                  /\ subStep'     = "WeakInval"
                  /\ itemCursor'  = 0
                  /\ fieldCursor' = 0
              ELSE
                  /\ whiteSet'    = {}
+                 /\ whiteRcSnap' = [o \in GcObjs |-> 0]
                  /\ inFinalizer' = TRUE
                  /\ subStep'     = "Reset"
                  /\ itemCursor'  = 0
@@ -486,7 +494,7 @@ Sweep_InvalidateWeak(Tag(_)) ==
     /\ Tag([op |-> "Sweep_InvalidateWeak"])
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, teardownMode, faultCount,
                    fatalCode, claimedFullCleanup, diags, handleTableState, hSlot, hWorkSet,
-                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet,
+                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet, whiteRcSnap,
                    inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 \* 逐对象逐边拆边（不运行用户代码；允许抽象测试故障注入覆盖 A13-R3/R5/R9）
@@ -516,7 +524,9 @@ Sweep_DetachEdge(injectFault, Tag(_)) ==
                  ELSE
                      /\ k \in {1, 2}
                      /\ LET dst     == IF k = 1 THEN gcObj[o].e1 ELSE gcObj[o].e2
-                            isLive  == (dst /= 0) /\ (dst \notin whiteSet) /\ gcObj[dst].marked
+                            isLive  == IF DETACH_ONLY_DEC_LIVE
+                                       THEN (dst /= 0) /\ (dst \notin whiteSet) /\ gcObj[dst].marked
+                                       ELSE (dst /= 0)
                             nextItem == IF k = 1 THEN o ELSE o + 1
                             nextFld  == IF k = 1 THEN 2 ELSE 1
                         IN IF dst = 0 THEN
@@ -570,7 +580,7 @@ Sweep_DetachEdge(injectFault, Tag(_)) ==
                                             /\ Tag([op |-> "Sweep_DetachEdge", obj |-> o, edgeIdx |-> k, injectFault |-> TRUE])
                                             /\ UNCHANGED teardownMode
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, handleTableState, hSlot, hWorkSet,
-                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet,
+                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet, whiteRcSnap,
                    inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 \* 逐对象逐字段原生 teardown，全部字段完成即提交置 DEAD 并入 pendingFree（next/03 §6.4 #5–#6, K7 §5.2）
@@ -663,7 +673,7 @@ Sweep_TeardownField(injectFault, Tag(_)) ==
                                /\ Tag([op |-> "Sweep_TeardownField", obj |-> o, field |-> f, injectFault |-> TRUE])
                                /\ UNCHANGED teardownMode
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, handleTableState, hSlot, hWorkSet,
-                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet,
+                   extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed, whiteSet, whiteRcSnap,
                    inFinalizer, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 Sweep_ResetFlags(Tag(_)) ==
@@ -672,6 +682,7 @@ Sweep_ResetFlags(Tag(_)) ==
     /\ gcObj'       = [o \in GcObjs |-> [gcObj[o] EXCEPT !.marked = FALSE]]
     /\ inFinalizer' = FALSE
     /\ whiteSet'    = {}
+    /\ whiteRcSnap' = [o \in GcObjs |-> 0]
     /\ subStep'     = "None"
     /\ fieldCursor' = 0
     /\ IF phase = "S2_2" THEN
@@ -745,7 +756,7 @@ S2_3_SealAndDropTls(injectFault, Tag(_)) ==
                     /\ UNCHANGED teardownMode
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, subStep, fieldCursor, handleTableState,
                    hSlot, hWorkSet, extraOps, handleOpLog, rootsActive, domainSealed,
-                   whiteSet, inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
+                   whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 \* -------------------------------------------------------------------------
 \* 第 3、4、5、6、7 步（第 3、4、6、7 步绝不运行用户代码）
@@ -759,7 +770,7 @@ S3_UnregisterRoots(Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, subStep, itemCursor, fieldCursor,
                    teardownMode, faultCount, fatalCode, claimedFullCleanup, diags,
                    handleTableState, hSlot, hWorkSet, extraOps, handleOpLog, tlsSlot,
-                   domainSealed, gcObj, whiteSet, inFinalizer, pendingFree, freedObjs,
+                   domainSealed, gcObj, whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs,
                    step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 S4_SealDomain(Tag(_)) ==
@@ -772,7 +783,7 @@ S4_SealDomain(Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, itemCursor, fieldCursor, teardownMode,
                    faultCount, fatalCode, claimedFullCleanup, diags, handleTableState,
                    hSlot, hWorkSet, extraOps, handleOpLog, tlsSlot, rootsActive, gcObj,
-                   whiteSet, inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
+                   whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5, arenaTableMeta>>
 
 S5_Dispatch(Tag(_)) ==
     /\ phase = "S5"
@@ -785,11 +796,12 @@ S5_Dispatch(Tag(_)) ==
                  /\ phase' = "S6"
                  /\ Bookkeep("S5", hookExecTotal)
                  /\ Tag([op |-> "S5_Dispatch"])
-                 /\ UNCHANGED <<subStep, gcObj, whiteSet, inFinalizer, diags>>
+                 /\ UNCHANGED <<subStep, gcObj, whiteSet, whiteRcSnap, inFinalizer, diags>>
              ELSE IF policy = "rc_only_debug" THEN
                  IF W /= {} THEN
                      /\ gcObj'       = [o \in GcObjs |-> [gcObj[o] EXCEPT !.marked = (o \in M)]]
                      /\ whiteSet'    = W
+                     /\ whiteRcSnap' = [o \in GcObjs |-> gcObj[o].rc]
                      /\ inFinalizer' = TRUE
                      /\ subStep'     = "WeakInval"
                      /\ diags'       = IF REPORT_RC_ONLY_CYCLE_LEAK
@@ -802,12 +814,13 @@ S5_Dispatch(Tag(_)) ==
                      /\ phase' = "S6"
                      /\ Bookkeep("S5", hookExecTotal)
                      /\ Tag([op |-> "S5_Dispatch"])
-                     /\ UNCHANGED <<subStep, gcObj, whiteSet, inFinalizer, diags>>
+                     /\ UNCHANGED <<subStep, gcObj, whiteSet, whiteRcSnap, inFinalizer, diags>>
              ELSE
                  \* cyclic 模式
                  IF W /= {} THEN
                      /\ gcObj'       = [o \in GcObjs |-> [gcObj[o] EXCEPT !.marked = (o \in M)]]
                      /\ whiteSet'    = W
+                     /\ whiteRcSnap' = [o \in GcObjs |-> gcObj[o].rc]
                      /\ inFinalizer' = TRUE
                      /\ subStep'     = "WeakInval"
                      /\ Bookkeep("S5", hookExecTotal)
@@ -817,7 +830,7 @@ S5_Dispatch(Tag(_)) ==
                      /\ phase' = "S6"
                      /\ Bookkeep("S5", hookExecTotal)
                      /\ Tag([op |-> "S5_Dispatch"])
-                     /\ UNCHANGED <<subStep, gcObj, whiteSet, inFinalizer, diags>>
+                     /\ UNCHANGED <<subStep, gcObj, whiteSet, whiteRcSnap, inFinalizer, diags>>
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, itemCursor, fieldCursor, teardownMode,
                    faultCount, fatalCode, claimedFullCleanup, handleTableState, hSlot,
                    hWorkSet, extraOps, handleOpLog, tlsSlot, rootsActive, domainSealed,
@@ -833,7 +846,7 @@ S6_DrainPendingFree(Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, subStep, itemCursor, fieldCursor,
                    teardownMode, faultCount, fatalCode, claimedFullCleanup, diags,
                    handleTableState, hSlot, hWorkSet, extraOps, handleOpLog, tlsSlot,
-                   rootsActive, domainSealed, gcObj, whiteSet, inFinalizer, step22Ran,
+                   rootsActive, domainSealed, gcObj, whiteSet, whiteRcSnap, inFinalizer, step22Ran,
                    hadResidualAtS5, arenaTableMeta>>
 
 S7_ReleaseMetadata(Tag(_)) ==
@@ -849,7 +862,7 @@ S7_ReleaseMetadata(Tag(_)) ==
     /\ Tag([op |-> "S7_ReleaseMetadata"])
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, subStep, itemCursor, fieldCursor,
                    teardownMode, faultCount, fatalCode, diags, hSlot, hWorkSet, extraOps,
-                   handleOpLog, tlsSlot, rootsActive, domainSealed, gcObj, whiteSet,
+                   handleOpLog, tlsSlot, rootsActive, domainSealed, gcObj, whiteSet, whiteRcSnap,
                    inFinalizer, pendingFree, freedObjs, step22Ran, hadResidualAtS5>>
 
 \* -------------------------------------------------------------------------
@@ -866,7 +879,7 @@ ProbeHandleOp(h, Tag(_)) ==
           /\ handleOpLog' =
                 IF handleTableState = "MetadataReleased" THEN "UAF_BUG"
                 ELSE IF handleTableState = "Drained" THEN
-                    IF CHECK_DRAINED_BEFORE_ACCESS THEN "Invalid"
+                    IF CHECK_DRAINED_BEFORE_ACCESS THEN DRAINED_PROBE_RESULT
                     ELSE IF hSlot[h].state = "Released" THEN "UAF_BUG" ELSE "Invalid"
                 ELSE IF hSlot[h].state = "Live" THEN "OK"
                 ELSE IF ~CHECK_DRAINED_BEFORE_ACCESS /\ hSlot[h].state = "Released" THEN "UAF_BUG"
@@ -876,7 +889,7 @@ ProbeHandleOp(h, Tag(_)) ==
     /\ UNCHANGED <<policy, initTopo, h2ReachesArena, phase, subStep, itemCursor, fieldCursor,
                    teardownMode, faultCount, fatalCode, claimedFullCleanup, diags,
                    handleTableState, hSlot, hWorkSet, tlsSlot, rootsActive, domainSealed,
-                   gcObj, whiteSet, inFinalizer, pendingFree, freedObjs, step22Ran,
+                   gcObj, whiteSet, whiteRcSnap, inFinalizer, pendingFree, freedObjs, step22Ran,
                    hadResidualAtS5, arenaTableMeta>>
 
 TerminatedStutter(Tag(_)) ==
@@ -965,6 +978,11 @@ Inv_NoDoubleRelease ==
                 /\ ~gcObj[o].weakAlive
                 /\ o \notin ReachClosure(gcObj, ActiveHandleRoots \cup ActiveTlsRoots))
 
+\* next/03 §6.4 #4 第 2 项：指向 W 中对象只清槽、不维护计数，且未提交对象 rc 恒正
+Inv_WhiteRcUntouched ==
+    /\ \A o \in GcObjs : (gcObj[o].alive /\ ~gcObj[o].dead) => gcObj[o].rc > 0
+    /\ \A o \in whiteSet : (gcObj[o].alive /\ ~gcObj[o].dead) => gcObj[o].rc = whiteRcSnap[o]
+
 Inv_SweepClean ==
     (phase /= "Fatal") =>
         /\ ((phase = "S2_3" \/ phase \in {"S6", "S7", "Done"}) =>
@@ -978,6 +996,7 @@ Inv_SweepClean ==
 
 Inv_DrainedSafe ==
     /\ handleOpLog /= "UAF_BUG"
+    /\ handleOpLog \in {"NONE", "Invalid"}
     /\ (phase \in {"S2_2", "S2_3", "S3", "S4", "S5", "S6"} => handleTableState = "Drained")
 
 Inv_NoUserCodeInSteps3467 ==
@@ -1023,6 +1042,7 @@ TypeOK ==
     /\ rootsActive \in BOOLEAN
     /\ domainSealed \in BOOLEAN
     /\ whiteSet \subseteq GcObjs
+    /\ whiteRcSnap \in [GcObjs -> Nat]
     /\ inFinalizer \in BOOLEAN
     /\ pendingFree \subseteq GcObjs
     /\ freedObjs \subseteq GcObjs
