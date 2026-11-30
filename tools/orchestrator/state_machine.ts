@@ -11,7 +11,7 @@
 //   · 返工轮次：基础额度（max_auto_rework）内无条件自动返工；超出后由验收线回执 rework_assessment 判定可否自动续返工
 //     （仅漏测 / 文档 / 局部修复、非同根因、未达总上限 max_rework_rounds），否则 🔴 REWORK_LIMIT 熔断（decideAutoRework）
 //   · PREFLIGHT 退出码 2（impact_scan 超预测）→ 不重试，直接决策门；普通失败最多重试 max_preflight_retries 次
-//   · 验收前对齐最新基准（无冲突自动合，有冲突交验收线单独 Merge commit 解完并由主控实测）；验收通过且本地 develop 干净时
+//   · 预检前先零冲突对齐最新基准（有冲突则留到验收前）；验收前再对齐一次（无冲突自动合，有冲突交验收线单独 Merge commit 解完并由主控实测）；验收通过且本地 develop 干净时
 //     自动合入本地 develop 并提交 plan.md 关闭任务（只合入与提交本地 develop，绝不推送 develop / master）
 //   · 每次状态迁移：先落盘状态缓存（原子写），再同步 plan.md 与外挂详情并随工作分支（或合入后本地 develop）提交
 // ============================================================================
@@ -1213,9 +1213,39 @@ async function doImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOu
   return "continue";
 }
 
+/**
+ * 预检前先把任务分支与最新基准对齐（T-20261130-align-before-preflight）：只做零冲突的自动合并。
+ * 这样 PREFLIGHT 实测的就是将要验收、合入的那棵树，ACCEPTING 能直接复用 42 项 regress 与 formal 结果。
+ * 已包含最新基准 → 跳过；有冲突或合并异常 → 中止合并、保持分支原样，留给 ACCEPTING 的 alignBaseBeforeAccept
+ * 按原流程处理（冲突交验收线解），不在预检阶段停单。
+ */
+function alignBaseBeforePreflight(ctx: OrchContext, t: TaskRunState): void {
+  fetchBase(ctx);
+  const effBase = effectiveBaseRef(ctx);
+  const wt = wtOf(t);
+  const targetSha = branchTip(ctx.root, effBase) ?? "";
+  if (targetSha === "") return;
+  if (git(wt, ["merge-base", "--is-ancestor", targetSha, headOf(wt)]).code === 0) return;
+  const mg = git(wt, [...BOT_IDENT, "merge", "--no-ff", "--no-verify", "--no-edit", "-m", "Merge " + effBase + " into " + t.branch + " (预检前对齐基准)", targetSha]);
+  if (mg.code !== 0) {
+    git(wt, ["merge", "--abort"]);
+    log(ctx, t.id + "：预检前对齐 " + effBase + "（" + shortOf(targetSha) + "）未能零冲突合并，保持分支原样，留到验收前按原流程对齐");
+    return;
+  }
+  const sha = shortOf(headOf(wt));
+  t.lastCommit = sha;
+  addStepLog(t, {
+    at: iso(ctx), stage: "PREFLIGHT", title: "预检前自动对齐最新基准（零冲突）", actor: "orchestrator",
+    agentMs: 0, testMs: 0, humanNote: "最新基准 " + effBase + "（" + shortOf(targetSha) + "）已无冲突并入任务分支（" + sha + "），预检实测的就是将要验收的树。",
+    commit: sha, links: [],
+  });
+  save(ctx, t);
+}
+
 async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   const d = defaultsOf(ctx, t.id);
   const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, s) };
+  alignBaseBeforePreflight(ctx, t);
   const t0 = nowOf(ctx).getTime();
   const g = await runPreflightGate(env, { worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx) });
   const testMs = Math.max(0, nowOf(ctx).getTime() - t0);

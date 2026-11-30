@@ -146,6 +146,8 @@ interface Scn {
   formalCheck: (CmdItem & { report?: unknown })[];
   /** 用例组 12：formal_check 调用记录 */
   formalCalls: { cwd: string; mode: string; cmd: string }[];
+  /** 主控跑 preflight 命令时调用（此时“预检前对齐基准”已做完）；用来模拟“预检之后、验收之前 develop 又前进” */
+  onPreflight?: () => void;
 }
 
 interface Call { stage: TaskState; task: string; cli: string; sessionId: string | undefined; cwd: string; prompt: string; env?: Record<string, string> }
@@ -270,6 +272,7 @@ class MockRunner extends LocalRunner {
     const take = (q: CmdItem[], dflt: CmdItem): { code: number; stdout: string; stderr: string } => { const x = q.shift() ?? dflt; return { code: x.code, stdout: x.stdout, stderr: x.stderr ?? "" }; };
     if (cmd.includes("tools/preflight.ts")) {
       this.cmds.push("preflight");
+      this.scn.onPreflight?.();
       // 真 preflight 的 --json 报告顶层有 head（提交号）与 formal（第 9 项摘要），编排器据此持久化 lastPreflightFormal
       const out = /--json '([^']+)'/.exec(cmd)?.[1];
       if (out !== undefined) {
@@ -1854,10 +1857,29 @@ async function case12(): Promise<void> {
     readPreflightFormal({ head: "b".repeat(40) }) === null && readPreflightFormal({ head: "b", formal: pfFormalOf("lean") }) === null &&
     readPreflightFormal({ head: "b".repeat(40), formal: { ...pfFormalOf("lean"), status: "green" } }) === null && readPreflightFormal(null) === null && readPreflightFormal("x") === null);
 
+  // T-20261130-align-before-preflight：develop 在实施期间前进 → 预检前零冲突对齐，预检实测的就是待验树；验收前不再合并，formal 直接复用
+  {
+    const e = makeEnv();
+    e.scn.touchFormal.add(TA);
+    e.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(e, "lib/dev_moved.txt", "develop 前进\n"); } }];
+    ctx = e.ctx();
+    await runBatch(ctx);
+    const te = ctx.state.tasks[TA]!;
+    const titles = (te.stepLogs ?? []).map((s) => s.title);
+    const pE = accPromptOf(e);
+    expect("预检前对齐：develop 在实施期间前进 → 预检前零冲突合入（步骤日志有“预检前自动对齐最新基准”），验收前不再合并；formal_check 不在导出副本重跑，事实块写复用",
+      titles.includes("预检前自动对齐最新基准（零冲突）") && !titles.includes("验收前自动对齐最新基准（零冲突）") && e.scn.formalCalls.length === 0 && pE.includes("复用 PREFLIGHT 同提交") && te.state === "READY_TO_MERGE",
+      states(ctx) + " " + JSON.stringify(titles) + " " + JSON.stringify(e.scn.formalCalls));
+    const wtE = te.worktreePath ?? "";
+    const mergeMsg = wtE === "" ? "" : G(wtE, ["log", "--merges", "--format=%s", "-1"]).trim();
+    expect("预检前对齐：合并提交说明写明“预检前对齐基准”", mergeMsg.includes("预检前对齐基准"), mergeMsg);
+  }
+
   // T-O2 develop 前进后验收前合并 → 新合并提交（tip ≠ headCommit）且改了 formal/ → 在导出副本上恰好跑 1 次 --mode lean
   const b = makeEnv();
   b.scn.touchFormal.add(TA);
-  b.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(b, "lib/dev_moved.txt", "develop 前进\n"); } }];
+  // 预检之后才让 develop 前进（预检前的零冲突对齐已经做完），验收前对齐才会产生新的合并提交
+  { let moved = false; b.scn.onPreflight = () => { if (!moved) { moved = true; userCommitDevelop(b, "lib/dev_moved.txt", "develop 前进\n"); } }; }
   ctx = b.ctx();
   await runBatch(ctx);
   ta = ctx.state.tasks[TA]!;
@@ -1874,7 +1896,8 @@ async function case12(): Promise<void> {
 
   // T-O3a 新 tip 但没改 formal/ → 不跑，记 skipped
   const c = makeEnv();
-  c.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(c, "lib/dev_moved.txt", "develop 前进\n"); } }];
+  // 预检之后才让 develop 前进（预检前的零冲突对齐已经做完），验收前对齐才会产生新的合并提交
+  { let moved = false; c.scn.onPreflight = () => { if (!moved) { moved = true; userCommitDevelop(c, "lib/dev_moved.txt", "develop 前进\n"); } }; }
   ctx = c.ctx();
   await runBatch(ctx);
   const pC = accPromptOf(c);
@@ -1885,7 +1908,8 @@ async function case12(): Promise<void> {
   // T-O3b formal_check 实跑失败 → 交验收线判断（事实块标【硬红线】）；验收线退回返工，返工后同提交复用通过
   const d = makeEnv();
   d.scn.touchFormal.add(TA);
-  d.scn.queues.IMPLEMENTING = [{ before: () => { userCommitDevelop(d, "lib/dev_moved.txt", "develop 前进\n"); } }];
+  // 预检之后才让 develop 前进（预检前的零冲突对齐已经做完），验收前对齐才会产生新的合并提交
+  { let moved = false; d.scn.onPreflight = () => { if (!moved) { moved = true; userCommitDevelop(d, "lib/dev_moved.txt", "develop 前进\n"); } }; }
   d.scn.formalCheck = [{ code: 1, stdout: "[FAIL] X2 lake build\nformal_check 结果：退出码 1：X2 失败\n", report: fcReportOf("lean", ["X2", "X3", "X4", "X5"]) }];
   d.scn.queues.ACCEPTING = [{ receipt: { verdict: "REWORK", summary: "formal_check X2 构建失败", rework_items: ["修复 Lean X2 构建失败"] } }, {}];
   ctx = d.ctx();
