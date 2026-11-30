@@ -142,3 +142,11 @@
   6. **R6（`B2` `shadowInDeg` 抽象映射与 `E18` 回放）**：§4.4.A 写明 `GcCycleAudit.lean:338, 354` `shadowSlots` 对应 `jrt` 拥有单元，而 `W2-4` 借用槽不持 `rc` 落在 `shadowInDeg` 之外且保 `M' ⊆ Reachable(s)`；§4.4.B 规定 `E18` 回放每条 `shadowRoots`/`compositeRoots` 必须同步创建 `rt.scopes` 拥有 `Cell` 并绑定 `boundCells`，保 `FC-14` 守恒。
   7. **确认项 #3 补充**：§4.1、§4.3 与确认项 #3 显式明确 `S2.6-3` 起 **`jenny run` CLI 与 `Runtime`/`regress`/`ref_exec`/`fuzz` 一并默认开启 `gcAuditMode: "normal"`**（零非 GC 税，支持 `--gc-audit=off|normal|stress` 覆盖）。
 - **结论与验证**：纯文档返工（未改动任何代码、规范、真值源、语料、标准库或基准）；无需更新台账；新增行号断言全部在 `5f469358` 上逐行实测一致；`docs_audit` 与 `preflight` 均于提交态校验通过。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收方与日期：** `claude-acceptance`（2026-11-30），报告 [`2026-11-30_s2_6_lower_design_acceptance_rework.md`](../tests/2026-11-30_s2_6_lower_design_acceptance_rework.md)。
+- **上轮项：** R1、R3、R4、R5、R6 关闭（R6 附一处措辞勘误：只读借用形参 cell 实际是 `owned = true`、值为 `Loc`）；R2 部分关闭。
+- **新发现 R7（与 R2 同根因）：** 审计真值仍漏“析构途中”的值。`jrt` 的 `exit` 先弹出作用域再逐个析构（`jrt.ts:1886`），`tend` 先弹出临时值再析构（`:3401`），`assign` 的旧值在析构时只剩 JS 局部变量（`:1999-2004`），`dropValue` 先运行钩子后释放字段。卡 §4.3 自己规定栈上 `drop` 钩子里的分配要做压力审计，这些窗口会让步进守恒校验和悬根判据 ② 误报，先红矩阵第 ⑳ 格和变异 `M6` 因此无法区分对错。
+- **要求：** 不再逐个列举窗口，改为写一条结构性不变式（任何持有 rc 份额的存活值，在审计点上都必须能从 `jrt` 自有登记处找到），并说明 `jrt` 怎样从单一入口保证这一点（例如由 `dropValue` 自己维护“析构中”登记）。同时写明部分析构值的计数口径和对应的失败关闭防线。按铁律 5，同根因第二次出现，结构方案需请用户确认。
