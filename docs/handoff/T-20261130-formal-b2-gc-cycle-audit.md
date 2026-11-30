@@ -177,3 +177,15 @@
   - `npm --prefix tools run typecheck` 通过（0 错误）；`node tools/tests/formal_check_test.ts` 132/132 通过；
   - `cd compiler && node tools/regress.ts` **42 / 42 项通过**（333.9s，含四个 `*-check` 与 `E42`），`--catalog` 309/309 一致；
   - 无需更新台账（`D328` 已由验收线登记）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 报告：** `claude-acceptance`，[`2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md`](../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance_rework.md)（验收对象 `e547b15d`）
+- **复核要点：** 首轮退回的 R1–R5 已全部落实。
+  - 向量补齐了图、根、审计器变体、出口计划和逐对象观测量。验收线写了一个只读 JSON、不读 Lean 的独立重算脚本，24 条用例 0 处不一致，说明下游能据此重建场景。
+  - 补回了跨界句柄环（`Live` / `Deferred`）等用例；判定标签四处统一；C.4 对照表已按实际用例号重写。
+  - 24 个向量状态全部由 `Step` 从空堆构造，并由 `all_vector_states_reachable` 机器锁定。
+  - 三条定理没有改动。
+- **撤回变异：** 首轮 6 刀加新增 3 刀（向量构造器漏增计、判定分支对调、`omitDeferredHandles` 变体失效），9 刀全部让 `lake build` 失败。
+- **修法性质：** 根本。本单无点名台账条目或提案，无需状态收尾；基线既有的 `D328` 仍开放。
