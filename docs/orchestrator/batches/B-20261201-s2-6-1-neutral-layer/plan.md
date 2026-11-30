@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
+| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261201-s2-6-1-neutral-layer | 验收线退回：compiler/tools/lower_import_guard.ts 的 normalizeTarget：先把说明符解析成绝对路径（相对路径按导 | 低 | 待处理 | [issues/T-20261201-s2-6-1-neutral-layer.md](issues/T-20261201-s2-6-1-neutral-layer.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -80,6 +80,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（43/43），已推送工作分支 orch/T-20261201-s2-6-1-neutral-layer。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m55s
 - **相关产出**：提交 `3fe57863`
+
+#### 步骤 3：独立验收（REWORK）（2026-12-01 01:14:21 +09:00）
+
+- **做了什么**：这一单把几个纯语义模块从检查器目录搬到了中立层，又新加了一道检查导入方向的门禁 E43。搬家部分逐字核过，没有改任何逻辑，回归 43 项全过，影响扫描为 0，fuzz 也干净。问题在新门禁：后端 JS 目录如果用"先跳出 compiler 目录再绕回来"、绝对路径或 file:// 这三种写法去导入检查器模块，门禁不会报。其中第一种写法类型检查能过，也能正常加载。交接单明确要求目录穿越也要抓到，所以退回去补上路径锚定，并补 3 条自检用例。改动只涉及一个脚本。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m53s · 测试耗时 10m25s · Token 3.61M（in 68 / out 30.3k / think 9.1k / cache 3.43M） · $2.50 · 35 轮
+- **相关产出**：提交 `a8e471ef` · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md) · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,9 +93,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-1-neutral-layer · S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 48m39s（Agent 41m44s + 测试 6m55s）
-- **累计 Token 与费用**：agy 540.5k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h4m（Agent 47m37s + 测试 17m20s）
+- **累计 Token 与费用**：agy 540.5k · claude 3.61M ($2.50)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-1-neutral-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [详细流水](runs/T-20261201-s2-6-1-neutral-layer.md)
 - **需你留意的任务事项（共 4 项）**：
   - E40（bound_entry_guard）纳入 src/sema/ 扫描后，为内建蓝图解析与校验的 5 个既有函数补登了精确到“文件 + 函数名”的豁免（豁免 3 → 8 项，命中 13 行），其余 sema/ 文件一律受管。
