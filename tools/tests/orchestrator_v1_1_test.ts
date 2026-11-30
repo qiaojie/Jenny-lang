@@ -32,7 +32,7 @@ import { extractFuzzDefects, parseRegressSuites, renderFacts } from "../orchestr
 import { promptAcceptMergeConflict, promptAccepting, promptAcceptWriteFix, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { ACCEPT_WRITE_RULES, checkAcceptanceChange, renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { hookPreCommit } from "../preflight.ts";
-import { CLAUDE_ALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, buildAgentInvocation, parseAgentOutput } from "../orchestrator/runner_local.ts";
+import { CLAUDE_ALLOWED_TOOLS, CLAUDE_DISALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, TRANSCRIPT_FALLBACK_FRICTION, buildAgentInvocation, claudeTranscriptPath, lastStructuredOutput, parseAgentOutput, receiptFromTranscript } from "../orchestrator/runner_local.ts";
 import {
   applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
 } from "../orchestrator/state_machine.ts";
@@ -270,6 +270,30 @@ function case4(): void {
 
   const claudeInv = buildAgentInvocation({ cli: "claude", prompt: "hi", model: "opus", effort: "max", sessionId: "s2" });
   expect("claude 透传 --model 与 --effort", claudeInv.args.includes("--model") && claudeInv.args[claudeInv.args.indexOf("--model") + 1] === "opus" && claudeInv.args.includes("--effort") && claudeInv.args[claudeInv.args.indexOf("--effort") + 1] === "max", claudeInv.args.join(" "));
+
+  // T-20261130-orch-receipt-guard：bypassPermissions 下 --allowedTools 不限制可用工具，必须显式 --disallowedTools 禁掉定时续跑 / 后台 / 子智能体
+  for (const tools of [undefined, CLAUDE_STEP0_REVIEW_TOOLS, CLAUDE_READONLY_TOOLS]) {
+    const inv = buildAgentInvocation({ cli: "claude", prompt: "hi", ...(tools === undefined ? {} : { allowedTools: tools }) });
+    const dis = inv.args[inv.args.indexOf("--disallowedTools") + 1] ?? "";
+    expect("claude（allowedTools=" + (tools ?? "默认") + "）带 --disallowedTools，且禁 ScheduleWakeup / CronCreate / Monitor / Agent",
+      inv.args.includes("--disallowedTools") && dis === CLAUDE_DISALLOWED_TOOLS && ["ScheduleWakeup", "CronCreate", "Monitor", "Agent"].every((n) => dis.split(",").includes(n)), inv.args.join(" "));
+  }
+  expect("agy 不带 --disallowedTools", !agyInv.args.includes("--disallowedTools"), agyInv.args.join(" "));
+
+  // 回执兜底：最终输出是普通文字时，从会话记录里取最后一次 StructuredOutput
+  const rcOk = { verdict: "PASS_WITH_NOTES", commit: "960626e2", summary: "s", unexpected_notes: [], process_friction: ["已有摩擦"] };
+  const toolUse = (input: unknown): string => JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", name: "StructuredOutput", input }] } });
+  const jsonl = [toolUse({ verdict: "PASS", commit: "aaa", summary: "旧", unexpected_notes: [] }), JSON.stringify({ type: "user", message: { content: "继续" } }), toolUse(rcOk), JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "普通文字总结" }] } })].join("\n");
+  expect("lastStructuredOutput 取最后一次调用", (lastStructuredOutput(jsonl) as { commit?: string } | undefined)?.commit === "960626e2");
+  const fb = receiptFromTranscript(jsonl);
+  expect("receiptFromTranscript 得到合法回执，并在 process_friction 末尾追加兜底说明（保留原有条目）",
+    fb?.verdict === "PASS_WITH_NOTES" && fb.process_friction?.[0] === "已有摩擦" && fb.process_friction?.[fb.process_friction.length - 1] === TRANSCRIPT_FALLBACK_FRICTION, JSON.stringify(fb));
+  expect("会话记录里没有 StructuredOutput / 回执非法 → undefined",
+    receiptFromTranscript(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "x" }] } })) === undefined && receiptFromTranscript(toolUse({ verdict: "MAYBE" })) === undefined);
+  expect("最终输出是普通文字时 parseAgentOutput 仍判失败（兜底在 runAgent 层，不放宽信封解析）",
+    parseAgentOutput(JSON.stringify({ session_id: "e6", result: "普通文字总结" })).receipt === undefined);
+  expect("claudeTranscriptPath 按 claude 规则编码 cwd",
+    claudeTranscriptPath("/home/u/workspace/.worktrees/jenny/orch-T-1-acc", "sid", "/home/u") === "/home/u/.claude/projects/-home-u-workspace--worktrees-jenny-orch-T-1-acc/sid.jsonl");
 
   // 合写格式自动拆参：claude 拆出 --model 与 --effort，agy 原样透传自带档位后缀的模型名
   const claudeCombined1 = buildAgentInvocation({ cli: "claude", prompt: "hi", model: "opus-high" });

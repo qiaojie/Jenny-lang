@@ -28,6 +28,12 @@ export const CLAUDE_ALLOWED_TOOLS = "Read,Glob,Grep,Bash,Edit,Write";
 /** 第 0 步核对专用：导出副本只读核对，放开完整 Bash（含 diff / grep / 管道 / node 等只读命令），仍禁 Edit / Write 防止误改不回写的副本 */
 export const CLAUDE_STEP0_REVIEW_TOOLS = "Read,Glob,Grep,Bash";
 /** 开工预检智能体检专用：直接运行在主工作区上，保持严格只读（禁止任何文件写操作与 git 写操作） */
+/**
+ * claude 一律禁用的工具（T-20261130-orch-receipt-guard）：bypassPermissions 下 --allowedTools 只是“免确认名单”、不限制可用工具，
+ * 必须用 --disallowedTools 显式禁掉。定时续跑 / 后台监视会让 -p 会话在交回执后继续下一轮，最终输出被普通文字覆盖（D324 验收 2026-11-30）；
+ * 子智能体与远程触发同样脱离主控的超时与回执约束。
+ */
+export const CLAUDE_DISALLOWED_TOOLS = "ScheduleWakeup,CronCreate,CronDelete,CronList,Monitor,RemoteTrigger,Agent,SendMessage,PushNotification";
 export const CLAUDE_READONLY_TOOLS = "Read,Glob,Grep,Bash(git status *),Bash(git log *),Bash(git show *),Bash(git branch *),Bash(git rev-parse *)";
 
 // ---------------------------------------------------------------------------
@@ -65,7 +71,7 @@ export function buildAgentInvocation(opts: Pick<RunAgentOpts, "cli" | "prompt" |
   }
   const tools = opts.allowedTools ?? CLAUDE_ALLOWED_TOOLS;
   const permMode = opts.permissionMode ?? (tools === CLAUDE_ALLOWED_TOOLS ? "bypassPermissions" : "dontAsk");
-  const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", tools, "--permission-mode", permMode];
+  const args = ["-p", opts.prompt, "--output-format", "json", "--json-schema", schema, "--allowedTools", tools, "--disallowedTools", CLAUDE_DISALLOWED_TOOLS, "--permission-mode", permMode];
   for (const dir of opts.addDirs ?? []) {
     if (dir !== "") args.push("--add-dir", dir);
   }
@@ -185,6 +191,42 @@ export function parseAgentOutput(stdout: string, cli?: AgentCli): ParsedAgentOut
     if (firstErrors.length === 0) firstErrors = n.errors;
   }
   return { ...meta, errors: firstErrors };
+}
+
+/** claude 会话记录路径：~/.claude/projects/<cwd 里非字母数字字符换成 -> /<sessionId>.jsonl */
+export function claudeTranscriptPath(cwd: string, sessionId: string, home: string = homedir()): string {
+  return join(home, ".claude", "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"), sessionId + ".jsonl");
+}
+
+/** 从 claude 会话记录（JSONL）里取最后一次 StructuredOutput 工具调用的入参；没有返回 undefined */
+export function lastStructuredOutput(jsonl: string): unknown {
+  let last: unknown;
+  for (const line of jsonl.split("\n")) {
+    if (!line.includes("StructuredOutput")) continue;
+    const m = tryJson(line);
+    if (typeof m !== "object" || m === null) continue;
+    const msg = (m as Record<string, unknown>)["message"];
+    const content = typeof msg === "object" && msg !== null ? (msg as Record<string, unknown>)["content"] : undefined;
+    if (!Array.isArray(content)) continue;
+    for (const c of content) {
+      if (typeof c === "object" && c !== null && (c as Record<string, unknown>)["type"] === "tool_use" && (c as Record<string, unknown>)["name"] === "StructuredOutput") last = (c as Record<string, unknown>)["input"];
+    }
+  }
+  return last;
+}
+
+export const TRANSCRIPT_FALLBACK_FRICTION = "【流程摩擦·编排器】claude 最终输出不是合法回执（会话交回执后又继续了一轮），主控改用会话记录里最后一次 StructuredOutput 回执；该回执之后若还有提交，以工作分支实际 HEAD 为准。";
+
+/**
+ * 回执兜底：最终输出解析失败时，按会话记录找最后一次 StructuredOutput 回执（只用于 claude，且要有 sessionId）。
+ * 成功时在 process_friction 末尾追加一条说明，便于用户与验收线看到这次回退。
+ */
+export function receiptFromTranscript(jsonl: string): AgentReceipt | undefined {
+  const raw = lastStructuredOutput(jsonl);
+  if (raw === undefined) return undefined;
+  const n = normalizeReceipt(raw);
+  if (n.receipt === undefined) return undefined;
+  return { ...n.receipt, process_friction: [...(n.receipt.process_friction ?? []), TRANSCRIPT_FALLBACK_FRICTION] };
 }
 
 // ---------------------------------------------------------------------------
@@ -402,6 +444,14 @@ export class LocalRunner implements WorkerRunner {
     writeFileSync(rawLogPath, redact(r.stdout));
     writeFileSync(base + ".stderr.log", redact(r.stderr));
     const parsed = parseAgentOutput(r.stdout, opts.cli);
+    const sidForFallback = parsed.sessionId ?? opts.sessionId;
+    if (parsed.receipt === undefined && !r.timedOut && opts.cli === "claude" && sidForFallback !== undefined) {
+      const tp = claudeTranscriptPath(opts.cwd, sidForFallback);
+      if (existsSync(tp)) {
+        const fb = receiptFromTranscript(readFileSync(tp, "utf8"));
+        if (fb !== undefined) { parsed.receipt = fb; parsed.errors = []; }
+      }
+    }
     if (parsed.receipt !== undefined) writeFileSync(base + ".receipt.json", redact(JSON.stringify(parsed.receipt, null, 2)) + "\n");
     const res: RunAgentResult = { code: r.code, rawLogPath };
     if (parsed.sessionId !== undefined) res.sessionId = parsed.sessionId;
