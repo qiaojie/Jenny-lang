@@ -1,7 +1,7 @@
 # `S2.6` 结构设计卡：共用降级层 `backend/lower/`、`jrt` 审计模式与四项独立审计
 
-> **状态：** v1（`agy-code`，2026-11-30 起草，纯文档设计），**待独立评审**（`claude-acceptance` `opus-high` 按[实施 SOP](../rules/implementation_sop.md) §4.2 对照 `HEAD` 评审）。评审通过并经用户确认拆单后，另行起草 `S2.6` 各实施单。
-> **基准 `HEAD`：** `b00515e9`（分支 `orch/T-20261129-s2-6-lower-design`，对照基准 `origin/develop` @ `5ccdce49`，已含 `S2.4`、`S2.5` 与形式化 `B2` `0c854b22`）。
+> **状态：** v2（`agy-code`，2026-11-30 返工修订，已逐条关闭独立评审 [`2026-11-30_s2_6_lower_design_acceptance.md`](../tests/2026-11-30_s2_6_lower_design_acceptance.md) 中的 R1～R6 与确认项 #3 补充），**待独立复审**（`claude-acceptance` `opus-high` 按[实施 SOP](../rules/implementation_sop.md) §4.2 对照 `HEAD` 复审）。评审通过并经用户确认拆单后，另行起草 `S2.6` 各实施单。
+> **基准 `HEAD`：** `b00515e9`（分支 `orch/T-20261129-s2-6-lower-design`，对照基准 `origin/develop` @ `5ccdce49`，已含 `S2.4`、`S2.5` 与形式化 `B2` `0c854b22`；v2 返工增补行号已同步在 `5f469358` 上核对，代码文件相对 `b00515e9` 零变动）。
 > **任务交接与日志：** 交接单 [`T-20261129-s2-6-lower-design.md`](../handoff/T-20261129-s2-6-lower-design.md) · 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（双向链接）。
 > **规范与形式化依据：** [`next/03`](../design/specs/next/03_gc_and_managed_heap.md)（§2.4、§3、§6、§7、§8.6 第 10 条、§11 第 1 条、§12、附录 B 第 5–6 条）、[`runtime/04`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §3、[`core/05`](../design/specs/core/05_storage_classes.md) §7、[`Wave 2 GC 排雷报告`](./2026-11-26_wave2_gc_readiness.md) §6（`W2-4`）与 §9、[`形式化协同设计`](../design/tools/formal_pipeline_integration_design.md) §5–§6、[`formal/JennyCore/GcCycleAudit.lean`](../../formal/JennyCore/GcCycleAudit.lean)（7,691 行）与 [`formal/vectors/gc_cycle_audit_cases.json`](../../formal/vectors/gc_cycle_audit_cases.json)（24 条向量）。
 > **上级计划与先例：** [`全局实施计划`](./next_full_implementation_plan.md)（`S2.6`/`S2.7`、§3.4 护栏 `G1`/`G2`、§4.2 `C99-0`/`C99-1`）、[`S2 收官计划`](./s2_closure_execution_plan.md) §5、[`S2.3-2` 共用设计卡](./s2_3_2_arena_jrt_design.md)、[`S2.5` 任务日志](../log/tasks/T-20261128-s2-5-gc-ka-kb-guards.md) §3。
@@ -11,11 +11,11 @@
 ## 0. 一页结论
 
 1. **后端中立的共用降级层 `compiler/src/backend/lower/`**：抽出四文件（`index.ts`、`gc_typeinfo.ts`、`gc_roots.ts`、`gc_guards.ts`），作为 JS 参考后端（`S2.6`）与 C99 原生后端（`M0.2.3`）的**唯一 GC 降级真值源**——统一产出类型描述符 `GcTypeDesc`（同源覆盖 `trace_fn` 与 `detach_fn`）、函数/闭包/测试块影子帧布局 `FnShadowPlan`（含 `W2-4` 借用形参全进槽、6 类跨安全点无名临时、`KA` 守卫槽、返回中值槽、死槽急切置 `NULL` 与逐变量先析构后摘根序），以及 `next/03 §8.6` 第 10 条的守卫点位审计报告。
-2. **彻底清除 `verify/` 反向依赖，建立 `E43` 常驻导入方向守卫**：将 `verify/` 中 3 个零诊断的纯语义数据模块（`type_names.ts`、`bound_alias.ts`、`predicates.ts`）下沉至 `sema/`，并抽出 `core/gc_type.ts`（13 行）与 `sema/type_subst.ts`（约 140 行）；新增常驻守卫 `compiler/tools/lower_import_guard.ts` 接入 `regress.ts` **`E43`**，硬性禁止 `backend/lower/` 导入 `verify/`、`sema/check.ts`、`backend/js/` 与 `runtime/`，同时禁止 `runtime/` 导入 `verify/` 与 `backend/`（锁死护栏 `G1`）。
-3. **`jrt` 独立真值四项审计（严格满足护栏 `G1`）**：在 `compiler/runtime/gc_rt.ts` 补齐 `next/03 §2.4` `JnGcHeapDomain` 缺失字段（`shadowTop`、`compositeRootsHead`、`markStack`、`typeTable`），在 `compiler/runtime/gc_audit.ts` 中通过**只读 `jrt` 自身抽象机结构**（`scopes`、`temps`、`htab`、`liveObjs` 及 `Value.k` 标签）的独立遍历器 `jrtExtractTrueGcEdges` / `jrtExtractTrueGcSlots` 算出真实根集、真实出边与真实槽位，绝不读取 `backend/lower/` 产物；比对得出**漏根、悬根、漏追踪、漏拆边**四项均为 `0`，偏差直接抛对应 `Violation` 违例；`E18`（`jrt_tests.ts`）100% 消费 `B2` 导出的 24 条向量 `gc_cycle_audit_cases.json`（`GCA-01`～`GCA-24`）。
+2. **彻底清除 `verify/` 反向依赖，建立 `E43` 常驻导入方向守卫**：将 `verify/` 中 3 个零诊断的纯语义数据模块（`type_names.ts`、`bound_alias.ts`、`predicates.ts`）下沉至 `sema/`，并抽出 `core/gc_type.ts`（约 25 行）与 `sema/type_subst.ts`（约 220 行，含 `expandAliasWithMap`、`substTypeParamsStatic` 及其全部依赖 `isAbstractAssocProj`/`isConcreteAssocProj`/`ProjTraitLookup`/`replaceProjHead`/`intLitValue`）；新增常驻守卫 `compiler/tools/lower_import_guard.ts` 接入 `regress.ts` **`E43`**，硬性禁止 `backend/lower/` 导入 `verify/`、`sema/check.ts`、`backend/js/` 与 `runtime/`，同时禁止 `runtime/` 导入 `verify/` 与 `backend/`（`runtime/arena_rt.ts` 既有来自 `src/core/**` 的 `import type` 按类型级白名单显式放行，锁死护栏 `G1`）。
+3. **`jrt` 独立真值四项审计（严格满足护栏 `G1`）**：在 `compiler/runtime/gc_rt.ts` 补齐 `next/03 §2.4` `JnGcHeapDomain` 缺失字段（`shadowTop` 含 `jrt` 侧 `boundCells`、`compositeRootsHead`、`markStack`、`typeTable`），在 `compiler/runtime/gc_audit.ts` 中通过**只读 `jrt` 自身抽象机结构**（`scopes`、`temps`、`htab`、`returnTransitStack`、直调 `pendingValues`、`liveObjs` 及 `Value.k` 标签）的独立遍历器 `jrtExtractTrueGcSlots` 算出真实根集、真实出边与真实槽位，绝不读取 `backend/lower/` 产物；比对得出**漏根、悬根（对齐 `TrueReachable` + `jrt` 侧 `boundCells` 槽绑定核对，既兼容 `W2-4` 借用形参又严捉死槽未清零）、漏追踪、漏拆边**四项均为 `0`，偏差直接抛对应 `Violation` 违例并在 `ref_exec.ts` / `fuzz.ts` 独立归入 `auditDefects`（绝不计入 `CAPTURE_TAGS` 或 `rejectedBad`）；`E18`（`jrt_tests.ts`）100% 消费 `B2` 导出的 24 条向量 `gc_cycle_audit_cases.json`（`GCA-01`～`GCA-24`）。
 4. **单一共用标记/拆边引擎衔接 `S2.7`，`T17` 不动**：`gc_rt.ts` 提供唯一 `gcMarkFromRoots` 与 `detachByDesc` 原语；`S2.6` 以 `clearMarksAfter: true` 与非破坏性槽位校验模式复用；`S2.7` 直接以 `clearMarksAfter: false` + 真实拆边接入后备清扫与域结束第 2–7 步并退役 `T17`，绝不写出两套标记遍历。
 5. **冻结标准黄金事件流 `schema_version: 1`（NDJSON）**：`compiler/runtime/golden_stream.ts` 冻结 13 类无裸地址（`C9` 合规）事件，供 `C99-3` 双后端差分复用；默认关闭，零常态回归开销。
-6. **四单清晰拆解、零待用户裁定项**：拆为 `S2.6-1`（中立层下沉 + `E43` 纯重构）→ 并行 `S2.6-2a`（`backend/lower/` 与单测）与 `S2.6-2b`（`runtime/` 审计模式 + 黄金流 + `B2` 24 向量消费，零文件重叠）→ `S2.6-3`（`gen.ts`/`run.ts` 全量接入 + 复合根全矩阵 + 压力审计 + 6 刀撤回变异）。无规范矛盾或未定项（`## 待用户裁定项` 为“无”）。
+6. **四单清晰拆解、零待用户裁定项**：拆为 `S2.6-1`（中立层下沉 + `E43` 纯重构）→ 并行 `S2.6-2a`（`backend/lower/` 与单测）与 `S2.6-2b`（`runtime/` 审计模式默认先设 `"off"` + 黄金流 + `B2` 24 向量消费，零文件重叠）→ `S2.6-3`（`gen.ts`/`run.ts`/`jenny.ts` 全量接入、`ref_exec.ts`/`corpus.ts`/`fuzz.ts` `GC_AUDIT_*` 分类、同步将 `gcAuditMode` 含 `jenny run` CLI 默认切换为 `"normal"` + 复合根全矩阵 + 压力审计 + 7 刀撤回变异）。无规范矛盾或未定项（`## 待用户裁定项` 为“无”）。
 
 ---
 
@@ -74,7 +74,7 @@ gen.ts GC rt.* emission counts:
    - `heap dyn Trait` 走 `Box`（`gen.ts:2195, 2237, 4938`），`gc dyn Trait` 保持原 `GcRefV`（`gen.ts:4939`），**`Box` 与 `GcObj` 均尚未携带具体类型的 `GcTypeDesc` / `typeIdx`**。
 4. **S2.5 隐式守卫 `KA` / `KB` 与写检查点**：
    - 纯后端中立的引理 W 路径分析与方法模态判定位于 `gen.ts:5218-5378`（`asStrongGcForProjection`、`peelLastGcEdge`、`peelGcForIter`、`peelGcForPrefix`）、`gen.ts:5440-5515`（`resolveMethodSelfMode`、`findTraitNamesMethodSelfMode`）、`gen.ts:5585-5645`（`advanceLValueTy`、`peelLastGcEdgeInLValue`）、`gen.ts:5694-5729`（`isNarrowPlacePath`、`extractGcNarrowTarget`）与 `gen.ts:5763-5770`（`closureHasGcBorrowCaptures`）；
-   - JS 发射胶水位于 `gen.ts:5381-5437`（`emitGcSuffixFromObj`、`emitGcReadArg`）、`gen.ts:5518-5582`（`emitGcMethodReceiver`）、`gen.ts:5648-5691`（`tryEmitGcDirectAssign`）、`gen.ts:5732-5761`（`anchorGcTargetForMatch`、`emitGcPatGuardIfBorrowed`）及 `gen.ts:5912-5987`（`wrapCallWithGuards`）。
+   - JS 发射胶水位于 `gen.ts:5381-5437`（`emitGcSuffixFromObj`、`emitGcReadArg`）、`gen.ts:5518-5582`（`emitGcMethodReceiver`）、`gen.ts:5648-5691`（`tryEmitGcDirectAssign`）、`gen.ts:5732-5761`（`anchorGcTargetForMatch`、`emitGcPatGuardIfBorrowed`）及 `gen.ts:5912-5987`（`guardListCode` / `wrapCallWithGuards`）。
 
 **迁入 `backend/lower/` vs 留驻 `backend/js/` 职责划分表**：
 
@@ -122,7 +122,7 @@ gen.ts GC rt.* emission counts:
 | 唯一名映射（`nomName`、`unameOfKey`、`declKeyOfDecl`、`installNameTable`） | `compiler/src/verify/type_names.ts`（180 行） | **零 `verify/` 依赖**（只导 `core/ast.ts`、`sema/builtins.ts`）；当前已被 `frontend/`、`sema/`、`backend/js/` 跨层导入 | ❌ 须迁至 `sema/type_names.ts` |
 | Trait 约束别名展开（`expandTypeParamConstraints`、`BoundAliasContext`） | `compiler/src/verify/bound_alias.ts`（763 行） | 只导 `core/ast.ts`、`type_names.ts`、`sema/builtins*.ts`、`frontend/ast_printer.ts`（**零检查器依赖**） | ❌ 须迁至 `sema/bound_alias.ts` |
 | `MayContainStrongGc` 等八谓词封闭表（`mayContainStrongGcType`、`PredIndex`、`WHITE_BOX`、`STRUCTURAL_BUILTIN`） | `compiler/src/verify/predicates.ts`（909 行） | 只导 `core/ast.ts`、`sema/builtins.ts`、`type_names.ts`、`bound_alias.ts`（**零检查器依赖**） | ❌ 须迁至 `sema/predicates.ts` |
-| 纯类型别名展开与静态实参代换（`expandAliasWithMap`、`substTypeParamsStatic`、`ProjTraitLookup`） | `compiler/src/verify/decl_check/type_utils.ts:86-144, 185-256` | 只导 `core/ast.ts`、`type_names.ts`（`gen.ts:81` 当前反向导入） | ❌ 须抽出至 `sema/type_subst.ts` |
+| 纯类型别名展开、投影头替换与静态实参代换（`expandAliasWithMap`、`isAbstractAssocProj`、`isConcreteAssocProj`、`ProjTraitLookup`、`replaceProjHead`、`substTypeParamsStatic`、`intLitValue`） | `compiler/src/verify/decl_check/type_utils.ts:86-152, 164-254, 447-450` | 全部 7 个符号只导 `core/ast.ts`、`type_names.ts`（`substTypeParamsStatic` 内部调用 `replaceProjHead` 与 `intLitValue`，`replaceProjHead` 内部调用 `isAbstractAssocProj`/`isConcreteAssocProj`；`gen.ts:81` 当前反向导入） | ❌ 须连同全部 7 个符号一并抽出至 `sema/type_subst.ts` |
 
 #### B. 中立层下沉方案（零行为变化、`impact_scan = 0`）
 
@@ -132,7 +132,7 @@ gen.ts GC rt.* emission counts:
 2. **移动 `verify/type_names.ts` → `sema/type_names.ts`**（180 行）：同步更新 `compiler/src/state_reset.ts:21, 45`（`E37` 模块级 `activeNames` 复位登记，因触及 `state_reset.ts`，`S2.6-1` G4 按实施 SOP §5 须跑 `regress --full --with-cli`）。
 3. **移动 `verify/bound_alias.ts` → `sema/bound_alias.ts`**（763 行）：同步更新 `compiler/tools/bound_entry_guard.ts:27`（`E40` 唯一入口路径更新为 `src/sema/bound_alias.ts`，并将 `src/sema` 加入扫描目标目录，防 `sema/` 新增绕过）。
 4. **移动 `verify/predicates.ts` → `sema/predicates.ts`**（909 行）：同步更新 `compiler/tools/formal_diff.ts:39`（`E42` 预言机导入路径）。
-5. **抽出 `sema/type_subst.ts`**（约 140 行）：从 `verify/decl_check/type_utils.ts:86-144, 185-256` 迁出 `expandAliasWithMap`、`substTypeParamsStatic`、`ProjTraitLookup`（`type_utils.ts` 改为直接从 `../../sema/type_subst.ts` 导入，不保留重复实现）。
+5. **抽出 `sema/type_subst.ts`**（约 220 行）：从 `verify/decl_check/type_utils.ts:86-152, 164-254, 447-450` 完整迁出 **`expandAliasWithMap`、`isAbstractAssocProj`、`isConcreteAssocProj`、`ProjTraitLookup`、`replaceProjHead`（改为导出，供 `type_utils.ts:311` 复用）、`substTypeParamsStatic`、`intLitValue`** 共 7 个符号（仅依赖 `core/ast.ts` 与 `sema/type_names.ts`，零 `verify/` 依赖；`type_utils.ts` 改为直接从 `../../sema/type_subst.ts` 导入并消费，不保留重复实现，也不留旧路径 re-export 转发层）。
 
 下沉完成后，编译器目录分层严格满足单向有向无环图（DAG）：
 
@@ -141,20 +141,22 @@ frontend/ → core/ → sema/{builtins*, builtin_index, type_names, bound_alias,
                          ├──→ resolve/
                          ├──→ verify/  ──→ sema/check.ts
                          └──→ backend/lower/ ──→ backend/js/ , backend/c99/
-runtime/（仅依赖 runtime/*，jrt.ts 仅类型导入 core/ 与读取 sema/builtins.gen.ts；零 verify/、零 backend/）
+runtime/（仅依赖 runtime/*；arena_rt.ts 与 jrt.ts 仅类型导入 core/，jrt.ts 另读 sema/builtins.gen.ts；零 verify/、零 backend/）
 ```
 
-#### C. 全部受影响引用点清单（实测 grep 全量盘点，`HEAD = b00515e9`）
+#### C. 全部受影响引用点清单（实测 grep 全量盘点，`HEAD = b00515e9` / `5f469358`）
 
-| 迁移源 | 需更新导入路径的全部文件（共 36 个不重复文件） |
+| 迁移源 | 需更新导入路径的全部文件（共 38 个不重复文件，含 2 个随之迁入 `sema/` 的内部引用文件） |
 | :--- | :--- |
 | **`verify/gc/gc_typing.ts` (`isGcRef`/`isStrongGc`/`isGcWeak`) → `core/gc_type.ts`** | `src/verify/gc/gc_typing.ts`、`src/verify/gc/index.ts`、`src/backend/js/gen.ts:67`（3 处） |
 | **`verify/type_names.ts` → `sema/type_names.ts`** | `src/frontend/blueprint_signature.ts:57`、`src/sema/type_id.ts:6`、`src/state_reset.ts:21,45`、`src/backend/js/gen.ts:19`、`src/backend/js/run.ts:31`、`src/verify/bound_alias.ts:24`、`src/verify/predicates.ts:24`、`src/verify/ownership_checker.ts:42`、`src/verify/effect_inferencer.ts:17`、`src/verify/borrow_cfg/build.ts:46`、`src/verify/arena/arena_typing.ts:33`、`src/verify/gc/gc_typing.ts:39`、`src/verify/gc/gc_cycle_graph.ts:41`、`src/verify/decl_check/{bounds,call_sig,check,compat,context,ctfe,decl_index,decl_rules,impl_pat,literals,member_access,operators,patterns,post_inst,synth,type_utils,unprovable}.ts`（30 处） |
 | **`verify/bound_alias.ts` → `sema/bound_alias.ts`** | `src/frontend/blueprint_signature.ts:50`、`src/backend/js/gen.ts:54`、`src/verify/predicates.ts:30`、`src/verify/borrow_cfg/build.ts:20`、`src/verify/effect_inferencer.ts:19`、`src/verify/decl_check/{bounds,check,ctfe,decl_index,decl_rules,operators,post_inst}.ts`、`tools/bound_entry_guard.ts:27`、`tests/builtins/run_tests.ts:34`（14 处） |
 | **`verify/predicates.ts` → `sema/predicates.ts`** | `src/resolve/resolver.ts:20`、`src/verify/type_wellformed.ts:15`、`src/verify/ownership_checker.ts:44`、`src/verify/borrow_cfg/{build,types}.ts`、`src/verify/arena/arena_typing.ts:31`、`src/verify/gc/{gc_typing,gc_cycle_graph}.ts`、`src/verify/decl_check/{bounds,check,context,ctfe,decl_rules,operators,patterns,post_inst,unprovable}.ts`、`tools/formal_diff.ts:39`、`tests/{builtins,predicates}/run_tests.ts`（20 处；另 `tools/tests/preflight_hooks_tickets_test.ts:907` 仅含一个非触发路径字面量，可选同步） |
-| **`verify/decl_check/type_utils.ts` (`expandAliasWithMap`/`substTypeParamsStatic`) → `sema/type_subst.ts`** | `src/verify/decl_check/type_utils.ts`、`src/verify/decl_check/{context,decl_index,impl_pat}.ts`、`src/verify/gc/gc_cycle_graph.ts:57`、`src/frontend/blueprint_signature.ts:56`、`src/backend/js/gen.ts:81`（7 处） |
+| **`verify/decl_check/type_utils.ts` (7 符号：`expandAliasWithMap`/`isAbstractAssocProj`/`isConcreteAssocProj`/`ProjTraitLookup`/`replaceProjHead`/`substTypeParamsStatic`/`intLitValue`) → `sema/type_subst.ts`** | `src/verify/decl_check/type_utils.ts`、`src/verify/decl_check/{bounds,call_sig,check,context,ctfe,decl_index,decl_rules,impl_pat,literals,member_access,patterns}.ts`、`src/verify/gc/gc_cycle_graph.ts:57-58`、`src/frontend/blueprint_signature.ts:56`、`src/backend/js/gen.ts:81`（共 15 处，均已含于上方 `type_names.ts` 30 文件集合内） |
 
-> **说明**：`gen.ts:80` 导入 `verify/decl_check.ts`（`checkDeclRules`, `typedCore`）仅用于 `jenny run` 未先跑检查器时就地写入 AST 注解 `ty`/`coerce`/`inst`（`gen.ts:468-477`，忽略全部诊断）；`gen.ts:82` 导入 `verify/decl_check/impl_pat.ts` 用于 P-24 字典分派模式匹配。二者均留在 `backend/js/gen.ts`，**`backend/lower/` 绝不导入它们**。
+> **说明**：
+> - `gen.ts:80` 导入 `verify/decl_check.ts`（`checkDeclRules`, `typedCore`）仅用于 `jenny run` 未先跑检查器时就地写入 AST 注解 `ty`/`coerce`/`inst`（`gen.ts:468-477`，忽略全部诊断）；`gen.ts:82` 导入 `verify/decl_check/impl_pat.ts` 用于 P-24 字典分派模式匹配。二者均留在 `backend/js/gen.ts`，**`backend/lower/` 绝不导入它们**。
+> - `compiler/tools/decl_split_manifest.ts:125-126, 150` 是 `fix-1118` 历史一次性拆分清单脚本（不接入 `regress.ts` 或 `preflight.ts`，且 `:124` 已含历史退役符号 `builtinLacksBinaryOp`），`S2.6-1` **不改动**该历史文件。
 
 ---
 
@@ -171,7 +173,7 @@ runtime/（仅依赖 runtime/*，jrt.ts 仅类型导入 core/ 与读取 sema/bui
 | 5. **共用降级层（新增）** | `backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts` | **新增**：消费定型 Core AST + `sema/` 纯数据层，产出 `LoweredGcProgram`（`GcTypeTable`、`FnShadowPlan`、`GcGuardSitePlan`、`GcGuardAuditReport`） | 零模块级可变状态（`E37` 安全）；全部表键为 `DeclKey`/唯一名或 AST 节点对象 `WeakMap`/`Map`（不按裸名建表）；受 `E43` 守卫禁止 import `verify/` 与 `backend/js/` |
 | 6. 参考后端代码生成 | `backend/js/{gen,run}.ts`、`src/jenny.ts` | 消费 `LoweredGcProgram` 发射 `rt.defineGcType`、`rt.gcShadow*`、`rt.gcComp*`、`rt.gcSafepoint`；删除 `gen.ts` 中迁入 `lower/gc_guards.ts` 的重复分析函数；`run.ts`/`jenny.ts` 透传 `gcAuditMode` / `--gc-guard-audit` / `--golden-events` | `gen.ts` 不再保留第二份 `MayContainStrongGc`、根布局或引理 W `O` 定位逻辑 |
 | 7. 参考运行时 | `runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts` | `gc_rt.ts` 补齐影子帧链、复合根双链、`MarkStack`、`typeTable` 及共用 `gcMarkFromRoots`/`detachByDesc`；新增 `gc_audit.ts`（四项独立审计）与 `golden_stream.ts`（v1 NDJSON）；`jrt.ts` 仅薄胶水 + 新增 4 个 `ViolationKind` | **零 `verify/`、零 `backend/` 依赖（`E43` 守卫）**；零模块级可变状态（`E37` 安全）；审计真值仅从 `jrt` 自身 `scopes`/`temps`/`htab`/`liveObjs` 算出（护栏 `G1`） |
-| 8. 门禁与测试 | `tools/{lower_import_guard,regress,bound_entry_guard,formal_diff}.ts`、`tests/{lower,runtime}/` | 新增 `E43` 导入方向守卫、`tests/lower/gc_lower_tests.ts`、`E18` 消费 `B2` 24 向量、`E20` 复合根全矩阵与压力审计 | 不改 `library/`、`benchmarks/`、`docs/design/specs/` |
+| 8. 门禁与测试 | `tools/{lower_import_guard,regress,bound_entry_guard,formal_diff,ref_exec,fuzz}.ts`、`backend/js/corpus.ts`、`tests/{lower,runtime}/` | 新增 `E43` 导入方向守卫、`tests/lower/gc_lower_tests.ts`、`E18` 消费 `B2` 24 向量、`E20` 复合根全矩阵与压力审计；`corpus.ts`/`ref_exec.ts`/`fuzz.ts` 将 `GC_AUDIT_*` 独立归入 `auditDefects`（严禁计入 `CAPTURE_TAGS`/`rejectedBad`） | 不改 `library/`、`benchmarks/`、`docs/design/specs/` |
 
 ### 2.2 全仓 AST 节点构造与浅拷贝触点清单（SOP §4.2 第 3 项）
 
@@ -402,14 +404,15 @@ export type GcTypeDesc =
 ### 3.4 导入方向常驻守卫（B.4）
 
 - **落点**：新增独立只读门禁脚本 **`compiler/tools/lower_import_guard.ts`**，接入 `compiler/tools/regress.ts` 作为常驻项 **`E43`（降级层与运行时导入方向守卫）**，同步登记至 `docs/design/specs/tests/regression_catalog.md` §1（与 `E37` `state_guard.ts`、`E40` `bound_entry_guard.ts` 同架构；`jrt_tests.ts:1915` 既有测试保留或委托同口径断言）。
-- **扫描方式**：剥离 `//` 与 `/* ... */` 注释后，扫描全部静态 `import ... from "..."`、`export ... from "..."` 与动态 `import("...")`（覆盖相对路径与目录穿越，按规范化仓库相对路径判定，防止 `../verify` / `../../verify` 绕过）。
+- **扫描方式**：剥离 `//` 与 `/* ... */` 注释后，扫描全部静态 `import ... from "..."`、`import type ... from "..."`、`export ... from "..."` 与动态 `import("...")`（覆盖相对路径与目录穿越，按规范化仓库相对路径判定，防止 `../verify` / `../../verify` 绕过），并**区分值导入与纯类型导入（`import type`）**。
 - **强制规则矩阵**：
 
 | 目标目录 / 文件 | 禁止导入的目标（违规即报错） | 允许导入范围 |
 | :--- | :--- | :--- |
-| **`compiler/src/backend/lower/**`** | `src/verify/**`、`src/sema/check.ts`、`src/backend/js/**`、`src/backend/c99/**`、`runtime/**` | `src/core/**`、`src/frontend/{span,ast_printer}.ts`、`src/sema/{builtins*,builtin_index,type_names,bound_alias,predicates,type_subst,type_id}.ts`、`src/backend/lower/**` |
-| **`compiler/runtime/{gc_rt,gc_audit,golden_stream,arena_rt}.ts`** | `src/**`（任何编译器源码）、`node:*`（除纯类型/无副作用需要外） | 仅 `runtime/*.ts` 互导（锁死护栏 `G1`：`gc_audit.ts` 在模块级就不可能接触 `backend/lower/`！） |
-| **`compiler/runtime/jrt.ts`** | `src/verify/**`、`src/backend/**`、`src/sema/check.ts` | `runtime/*.ts`、`src/core/{ast,arena_access,builtin_precond_hosts}.ts`、`src/sema/{builtins.gen,builtin_index}.ts` |
+| **`compiler/src/backend/lower/**`** | `src/verify/**`、`src/sema/check.ts`、`src/backend/js/**`、`src/backend/c99/**`、`runtime/**`（值导入与 `import type` 一律禁止） | `src/core/**`、`src/frontend/{span,ast_printer}.ts`、`src/sema/{builtins*,builtin_index,type_names,bound_alias,predicates,type_subst,type_id}.ts`、`src/backend/lower/**` |
+| **`compiler/runtime/{gc_rt,gc_audit,golden_stream}.ts`** | `src/**`（任何编译器源码，含 `import type`）、`node:*`（除纯类型/无副作用需要外） | 仅 `runtime/*.ts` 互导（锁死护栏 `G1`：`gc_audit.ts` 在模块级就不可能接触 `backend/lower/`！） |
+| **`compiler/runtime/arena_rt.ts`** | 所有来自 `src/**` 的**值导入**；以及来自 `src/verify/**`、`src/backend/**`、`src/sema/**` 的**全部导入（含 `import type`）** | `runtime/*.ts` 互导 + 仅限来自 `src/core/**` 的纯类型导入 `import type`（兼容既有 `compiler/runtime/arena_rt.ts:30` `import type { ArenaOpKind } from "../src/core/arena_access.ts"`） |
+| **`compiler/runtime/jrt.ts`** | `src/verify/**`、`src/backend/**`、`src/sema/check.ts`（值导入与 `import type` 一律禁止） | `runtime/*.ts`、`src/core/{ast,arena_access,builtin_precond_hosts}.ts`、`src/sema/{builtins.gen,builtin_index}.ts` |
 | **`compiler/src/core/**`** | `src/verify/**`、`src/sema/**`、`src/backend/**`、`runtime/**` | `src/core/**`、`src/frontend/{span,surface_ast}.ts` |
 | **`compiler/src/backend/js/**`** | `src/verify/{safe_attr,arena,ownership_checker,borrow_cfg,gc}/**`（禁止导入任何检查器规则/结论模块） | `src/backend/lower/**`、`src/core/**`、`src/sema/**`、`runtime/jrt.ts` 等（既有 `gen.ts:80,82` 显式白名单登记，附理由） |
 
@@ -427,12 +430,12 @@ export type GcTypeDesc =
 2. **模块头发射**：遍历 `this.gcLower.typeTable`，在 `install(rt, J)` 开头发射 `rt.defineGcType(idx, descJson)`（与现有 `rt.defineType` 并列，位于 `gen.ts:482` 附近）；
 3. **函数/闭包/测试块消费 `FnShadowPlan`**：
    - `emitFn`（`gen.ts:1567`）、`closure`（`gen.ts:1850`）与 `emitTest`/`emitAssert`（`gen.ts:2041-2090`）从 `this.gcLower.fnPlans.get(node)` 取 `plan`；
-   - 若 `plan.needsShadowFrame`：序言发 `const $sf = rt.gcShadowPush(fnName, count, slotNames, st)`；每处绑定/覆写/移交/临时根同步发 `rt.gcShadowSet($sf, slotIdx, val)` 或 `rt.gcCompLink(cell, typeIdx, hostKind, name, st)`；
-   - 作用域退出不手工批量拆根——`jrt.ts` 的 `Cell` 可附着其绑定的 `{ shadowFrame, slotIdx }` 或 `{ compRoot }`，使 `rt.exit`、`rt.unwindTo`、`rt.tend`、`rt.dropCell` 在每完成一个变量的 `dropValue(c.value, site)` 后**立即原位摘除该变量的根**（天然保证逐变量先析构后摘根，覆盖 `}`/`return`/`raise`/`?`/`break`/`continue` 全部出口零遗漏！）；
-   - `emitReturnCode`（`gen.ts:2008`）：若 `plan.returnTransitRoot !== null`，计算 `v` 后先挂 `__ret_slot`，待 `rt.unwindTo` 全部退出完毕、再 `rt.gcShadowPop($sf, st)` 后返回 `v`；
-4. **分配点消费 `typeIdx`**：
-   - `rt.gcAlloc(tn, v, st, innerSlotArg, typeIdx)`（`gen.ts:3793`）；
-   - `rt.gcFn(cl.fn, cl.env, st, envTypeIdx)`（`gen.ts:3780-3781`）；
+   - 若 `plan.needsShadowFrame`：序言发 `const $sf = rt.gcShadowPush(fnName, count, slotNames, st)`；每处绑定/覆写/移交/临时根同步发 `rt.gcShadowSet($sf, slotIdx, val)`（并调用 `rt.gcShadowBindCell($sf, slotIdx, cell)` 登记 `jrt` 侧宿主 `Cell`，供 §4.2.B 悬根死槽核对）或 `rt.gcCompLink(cell, typeIdx, hostKind, name, st)`；
+   - 作用域退出不手工批量拆根——`jrt.ts` 的 `Cell` 附着其绑定的 `{ shadowFrame, slotIdx }` 或 `{ compRoot }`，使 `rt.exit`、`rt.unwindTo`、`rt.tend`、`rt.dropCell` 在每完成一个变量的 `dropValue(c.value, site)` 后**立即原位摘除该变量的根**（天然保证逐变量先析构后摘根，覆盖 `}`/`return`/`raise`/`?`/`break`/`continue` 全部出口零遗漏！）；
+   - `emitReturnCode`（`gen.ts:2008-2037`）：若 `plan.returnTransitRoot !== null`，计算 `v` 后**同步执行两侧双轨保活**：① `jrt` 侧调用 `rt.pushReturnTransit(v, st)` 将 `v` 暂存进 `jrt` 自有的 `returnTransitStack` 拥有 `Cell`（供 `gc_audit.ts` 独立真值扫描，绝不读取 `lower/` 的 `__ret_slot`）；② `lower/` 侧同步把 `v` 挂入本帧 `__ret_slot`（或返回复合根）；待 `ensures` 与 `rt.unwindTo` 全部退出完毕、执行 `rt.gcShadowPop($sf, st)`（此时至调用方接收槽之间零分配安全点）后，调用 `rt.popReturnTransit(st)` 取回并返回 `v`；
+4. **分配点消费 `typeIdx`（并关闭载荷途中值空窗）**：
+   - `new gc T { ... }`（`gen.ts:3793`）：若载荷 `v` 自身可能含强 `gc`，先暂存入 `rt.tmp(v)`（同时受 `jrt` `rt.temps` 与 `lower/` `temp_ctor_field` 根保护），再调用 `rt.gcAllocFromLoc(tn, vLoc, st, innerSlotArg, typeIdx)`——运行时先在静止安全点跑压力审计（此时 `v` 完好位于 `rt.temps` 与 `lower/` 临时根中），再原子执行 `rt.take(vLoc)` 移入新 `GcObj`；纯单测直调 `rt.gcAlloc(tn, v, st, innerSlotArg, typeIdx)` 时，`gcAlloc` 在审计入口通过 `jrt` 自身 `pendingValues: [v]` 显式交接途中载荷；
+   - `new gc fn[...]`（`gen.ts:3780-3781`）：同理将 `{ k: "hfn", fn, env }` 暂存进 `rt.tmp(...)`（受 `rt.temps` 与 `lower/` `temp_ctor_field` 保护）后调用 `rt.gcFnFromLoc(hfnLoc, st, envTypeIdx)`，先审计再移动入新 `GcObj`；纯单测直调 `rt.gcFn(fn, env, st, envTypeIdx)` 时，`gcFn` 将 `env` 单元经 `jrt` 自身 `pendingValues` 纳入真值；
    - `rt.box(tn, v, st, innerSlotArg, concreteGcTypeIdx)`（`gen.ts:3794`）与 `rt.boxFn(cl.fn, cl.env, st, envTypeIdx)`（`gen.ts:3780-3781`）；
    - `rt.newHandle(tn, v, st, innerSlotArg, payloadGcTypeIdx)`（`gen.ts:3791`）；
 5. **单一真值源清理**：删除 `gen.ts` 中迁入 `lower/gc_guards.ts` 的 `asStrongGcForProjection`、`peelLastGcEdge`、`peelGcForIter`、`peelGcForPrefix`、`resolveMethodSelfMode`、`findTraitNamesMethodSelfMode`、`advanceLValueTy`、`peelLastGcEdgeInLValue`、`isNarrowPlacePath`、`extractGcNarrowTarget`、`closureHasGcBorrowCaptures`（共约 260 行），`gen.ts` 仅读取 `this.gcLower.guardSites` 发射 JS 守卫调用；**`gen.ts` 中严禁残留第二份 `MayContainStrongGc` 判定、影子槽布局或 `O` 定位代码**。
@@ -455,6 +458,9 @@ export interface JnGcShadowFrame {
   readonly slots: (GcObj | null)[];       // 长度 === count；死槽置 null
   readonly slotNames: readonly string[];
   readonly slotKinds: readonly string[];
+  /** jrt 侧可选槽位绑定（指向对应的 jrt Cell：局部、形参 Loc、临时、KA 守卫或返回途中 Cell）；
+   *  仅由 jrt 自身维护，绝不读取 lower/ 产物，供悬根判据 ③ 独立核对死槽与 mut 覆写同步 */
+  readonly boundCells: (Cell | null)[];
   popped: boolean;
 }
 
@@ -489,10 +495,12 @@ export interface GcAuditStats {
 }
 ```
 
-- **默认模式与耗时影响**：
-  - `RuntimeOptions.gcAuditMode` 默认 **`"normal"`**；对**未分配任何 `gc` 对象的程序（`domain.allObjs.length === 0`），快路径直接跳过（0 次遍历、0 ms 开销，无全民税）**；
+- **默认模式、分单切换与 CLI 耗时影响**：
+  - **分单切换节奏**：在 `S2.6-2b` 单独合入阶段（此时 `gen.ts` 尚未接通影子帧发射），`RuntimeOptions.gcAuditMode` 先默认为 **`"off"`**，并在 `S2.6-2b` 单测与 `E18` `B2` 24 向量回放中显式启用 `"normal"`/`"stress"`，确保既有回归在 `S2.6-2b` 单独落地时 100% 全绿；在 **`S2.6-3`** 接通 `gen.ts` 与 `ref_exec.ts`/`fuzz.ts` 分类的同一批次里，将 `RuntimeOptions.gcAuditMode` 的默认值统一翻转为 **`"normal"`**；
+  - **包含 `jenny run` CLI 在内的统一默认口径**：`S2.6-3` 落地后，`regress`、`ref_exec`、`fuzz` 与 **`jenny run` CLI** 共享同一默认 **`gcAuditMode: "normal"`**，CLI 同时提供 `--gc-audit=off|normal|stress` 显式覆盖开关；
+  - **零非 GC 税快路径**：对未分配任何 `gc` 对象的程序（`domain.allObjs.length === 0`），快路径直接跳过（0 次遍历、0 ms 开销，无全民税）；
   - 对含 `gc` 对象的程序：`"normal"` 模式在每第 $2^k$ / 每 64 次 `gcAlloc`、显式 `rt.gcAuditNow()` 以及 `endGcDomain` 之前触发完整四项独立审计；对全量 `regress` 耗时增量：**目标值（待实测）< 5%（预计 < 0.3 秒）**；
-  - `"stress"` 模式在**每一次静止分配安全点（每次 `gcAlloc` / `gcFn`）**运行完整四项独立审计，用于 `S2.6` 复合根全矩阵、撤回变异与 GC 模糊测试；耗时：**目标值（待实测）专项矩阵 < 3 秒**。
+  - `"stress"` 模式在**每一次静止分配安全点（每次 `gcAlloc`/`gcAllocFromLoc`/`gcFn`/`gcFnFromLoc`）**运行完整四项独立审计，用于 `S2.6` 复合根全矩阵、撤回变异与 GC 模糊测试；耗时：**目标值（待实测）专项矩阵 < 3 秒**。
 
 ---
 
@@ -515,11 +523,22 @@ export interface GcAuditStats {
    - `v.k === "hfn"` → 遍历 `v.env` 中 `c.owned && c.state === "alive"` 单元递归；
    - `v.k` ∈ `{"handle", "gc_weak", "arena", "arena_ptr", "guard", "str", "view", "loc", "int", "char", "tdict"}` 或原始值 → 0 条强边（`handle(own)` 不在此处深入，其载荷由下方句柄表根直接覆盖，与 `GcCycleAudit.lean` 完全同构）；
    - 任何未识别 `v.k` → **立即抛 `assertion` 失败关闭**。
-3. **三份独立真值集合**：
-   - **`TrueDirectRootEdges`（真实直接根边多重集）** = `jrtExtractTrueGcSlots` 扫描：① `rt.scopes[*].cells` 中所有 `c.owned && !c.dead && c.state === "alive"` 单元；② `rt.temps` 中所有 `c.owned && !c.dead && c.state === "alive"` 单元；③ `rt.htab.entries` 中所有 `(e.state === "Live" || e.state === "Deferred") && e.cell !== null && e.cell.state === "alive"` 表项；④ 当前正在返回的未落地值（若审计点在 `emitReturnCode` 窗口内，由其拥有临时槽覆盖）。令 `TrueDirectRoots = set(TrueDirectRootEdges)`；
+3. **途中值持有者全量盘点与 `jrt` 独立纳入方案（保持护栏 `G1`，绝不读 `lower/`）**：
+   在 `jrt` 执行路径上，除了落定在 `rt.scopes`、`rt.temps`、`rt.htab` 与 `LiveGc` 内的强引用外，以下 **5 类途中持有窗口**都可能携带着计入 `rc` 的 `GcRefV`/`GcGuardV` 或复合宿主，必须全部在 `jrt` 侧闭环，防止压力安全点上 `o.rc === TrueTotalInDeg(o)`（`FC-14`）出现误断言或漏根：
+
+| 途中持有窗口（源码位置） | 为何存在途中空窗 | `jrt` 侧独立纳入真值方案（零依赖 `lower/`） | 与 `lower/` 根的对应 |
+| :--- | :--- | :--- | :--- |
+| **① `gcAlloc` 载荷 `val`**（`gc_rt.ts:301-315`、`gen.ts:3793`） | 载荷 `val` 作为 JS 实参传入 `gcAlloc`，若审计发生在 `new Cell(..., val)` 之前，该 JS 实参不在 `scopes`/`temps`/`liveObjs` | `gen.ts` 将可能含 `gc` 的 `val` 先经 `rt.tmp(val)` 存入 `rt.temps` 并调用 `rt.gcAllocFromLoc(tn, vLoc, ...)`，在 `rt.take(vLoc)` 之前运行安全点审计（此时 `val` 位于 `rt.temps`）；单测直调 `rt.gcAlloc(tn, val, ...)` 时，审计入口显式接收 `jrt` 侧 `pendingValues: [val]` 计入 `TrueDirectRootEdges` | `lower/` 侧由 `temp_ctor_field` 覆盖 `vLoc` |
+| **② `gcFn` 闭包环境 `env: Cell[]`**（`jrt.ts:1358`、`gen.ts:3780-3781`） | `env` 数组由 `rt.envCell(...)` 构造后直接作为 JS 实参传给 `rt.gcFn`，审计若先于入新 `GcObj` 则不在 `scopes`/`temps` | `gen.ts` 将 `{ k: "hfn", fn, env }` 先经 `rt.tmp(...)` 存入 `rt.temps` 并调用 `rt.gcFnFromLoc(hfnLoc, st, envTypeIdx)`，先审计再 `rt.take` 入新 `GcObj`；单测直调 `rt.gcFn(fn, env, ...)` 时，`env` 单元经 `jrt` 侧 `pendingValues` 纳入 `TrueDirectRootEdges` | `lower/` 侧由 `temp_ctor_field`（配 `envTypeIdx`）覆盖 `hfnLoc` |
+| **③ `rt.box` / `rt.boxFn` / `rt.newHandle` 载荷**（`gen.ts:3791, 3794`、`jrt.ts:2352`） | 构造 `Box` 或 `HandleEntry` 瞬间 `val` 为 JS 实参 | 原生堆 `box`/`boxFn` 与句柄表 `newHandle` 分配**不是 GC 分配安全点**（不触发审计/收集）；此前求值子字段时值均在 `rt.temps`（`held()`），构造后同步落入 `Box`（在 `rt.temps`）或 `htab.entries[idx].cell`，两步间零安全点空窗 | `lower/` 侧子字段求值期间由 `temp_ctor_field` 覆盖 |
+| **④ `emitReturnCode` 返回中值**（`gen.ts:2008-2037`） | `const v = ...` 算完后需依次跑 `ensures` 与 `rt.unwindTo(f.d0)`（局部非 `gc` 析构钩子可能触发 `gcAlloc` 审计），期间 `v` 只是 JS 局部常量 | `Runtime` 自建独立 **`returnTransitStack: Cell[]`**（严禁读 `lower/` 的 `__ret_slot`！）：`emitReturnCode` 在求值 `v` 后立即调用 `rt.pushReturnTransit(v, st)` 存入 `jrt` 拥有 `Cell`；`ensures`、`rt.unwindTo` 与 `rt.gcShadowPop` 完成后，调用 `rt.popReturnTransit(st)` 取出并返回 `v` | `lower/` 侧独立挂入 `__ret_slot`（`temp_ret`），两端完全解耦 |
+| **⑤ `own` 实参移交窗口**（`gen.ts:3815` `held()` → `rt.take` → 被调方 `rt.decl`） | 实参求值完毕到进入被调方 `declParams` 的交接瞬间 | 兄弟实参求值期间，已算出的 `own` 实参驻留在 `rt.temps`（`held()`）；最终 `rt.take(tmpLoc)` 在调用表达式发出前瞬时执行，与被调方序言 `rt.decl` 之间**零分配安全点**（`checkArity`、`gcShadowPush` 均不分配也不触发审计） | `lower/` 侧由 `temp_arg` 覆盖兄弟实参求值期，被调方由 `direct_param`/`stack_param` 接棒 |
+
+4. **三份独立真值集合**：
+   - **`TrueDirectRootEdges`（真实直接根边多重集）** = `jrtExtractTrueGcSlots` 扫描五处 100% 由 `jrt` 自有的持有源：① `rt.scopes[*].cells` 中所有 `c.owned && !c.dead && c.state === "alive"` 单元；② `rt.temps` 中所有 `c.owned && !c.dead && c.state === "alive"` 单元；③ `rt.htab.entries` 中所有 `(e.state === "Live" || e.state === "Deferred") && e.cell !== null && e.cell.state === "alive"` 表项；④ `rt.returnTransitStack` 中所有 `c.owned && !c.dead && c.state === "alive"` 返回途中单元；⑤ 单测直调 `gcAlloc`/`gcFn` 传入的 `jrt` 侧 `pendingValues`（当存在时）。令 `TrueDirectRoots = set(TrueDirectRootEdges)`；
    - **`TrueOutSlots(o)` / `TrueOutEdges(o)`**：对每个 `o ∈ LiveGc`，运行 `jrtExtractTrueGcSlots(o.cell.value)`；
    - **`TrueReachable`**：从 `TrueDirectRoots` 出发沿 `o → TrueOutEdges(o)` 做独立 BFS 所得闭包；
-   - **步进守恒前置校验（`B2` 定理 ①）**：对每个 `o ∈ LiveGc`，计算 `TrueTotalInDeg(o) = countIn(TrueDirectRootEdges, o) + Σ_{g ∈ LiveGc} countIn(TrueOutEdges(g), o)`，断言 `o.rc === TrueTotalInDeg(o)`（失配立即报 `assertion`，确保计数器自身零偏差）。
+   - **步进守恒前置校验（`B2` 定理 ①）**：对每个 `o ∈ LiveGc`，计算 `TrueTotalInDeg(o) = countIn(TrueDirectRootEdges, o) + Σ_{g ∈ LiveGc} countIn(TrueOutEdges(g), o)`，断言 `o.rc === TrueTotalInDeg(o)`（失配立即报 `assertion`，确保计数器与途中持有者双双零偏差）。
 
 #### B. 四项独立审计精确判据（新增 4 个 `ViolationKind`）
 
@@ -529,11 +548,24 @@ export interface GcAuditStats {
 | 审计项 | 被审计对象（`lower/` 产物） | 与独立真值的比对公式 | 失败条件与报告内容 |
 | :--- | :--- | :--- | :--- |
 | **1. 漏根**<br>`GC_AUDIT_MISSED_ROOT` | `domain.shadowTop` + `domain.compositeRootsHead` 经 `gcMarkFromRoots` 得到的 `DescDirectRoots` 与标记集 $M'$ | ① `MissedDirect = TrueDirectRoots \ DescDirectRoots`；<br>② 令 $U' = \text{LiveGc} \setminus M'$，按 `B2` 定理 ② 核查守恒方程：`∀ o ∈ U', TrueInternalInDeg(U', o) === o.rc` 且 `o ∉ TrueReachable` | `MissedDirect.size > 0` 或存在 `o ∈ U'` 满足 `TrueInternalInDeg(U', o) < o.rc`（排除已归类为漏追踪的情形）→ 抛 `Violation("GC_AUDIT_MISSED_ROOT")`，输出对象 ID、分配点与真实持有槽名 |
-| **2. 悬根**<br>`GC_AUDIT_DANGLING_ROOT` | `domain.shadowTop` 全部非空槽位 + `domain.compositeRootsHead` 全部节点（含 `trace_fn` 首层返回） | 逐槽检查三条件：<br>① **已死/跨域目标**：`(o.flags & DEAD) !== 0 \|\| o.rc <= 0 \|\| o.domain !== domain \|\| !LiveGc.has(o)`；<br>② **死槽未清零 / 过标记（`W2-4` + `GCA-19/20`）**：`!TrueDirectRoots.has(o)`（即使 `o` 仍在不可达环中存活，影子槽/复合根也不得残留已移交或已出作用域的旧指针，确保 $M' \subseteq \text{TrueReachable}$！）；<br>③ **已死复合宿主**：`r.hostKind !== "handle_table" && (r.target as Cell).dead === true` | 任一条件命中 → 抛 `Violation("GC_AUDIT_DANGLING_ROOT")`，精确标明 `DEAD_TARGET` / `STALE_SLOT_NOT_NULLED` / `DEAD_COMPOSITE_HOST`、帧名、槽名与对象 ID |
+| **2. 悬根**<br>`GC_AUDIT_DANGLING_ROOT` | `domain.shadowTop` 全部非空槽位（连同 `jrt` 侧 `boundCells`）+ `domain.compositeRootsHead` 全部节点（含 `trace_fn` 首层返回） | 逐槽检查四条件：<br>① **已死/跨域目标**：`(o.flags & DEAD) !== 0 \|\| o.rc <= 0 \|\| o.domain !== domain \|\| !LiveGc.has(o)`；<br>② **过标记 / 不可达悬根（对齐 `B2` `M' ⊆ Reachable(s)` 与 `GCA-19/20`）**：`!TrueReachable.has(o)`（既兼容 `W2-4` 借用形参如 `f(a.b)` 与借用模式绑定所指的“间接可达但非 `TrueDirectRoots`”对象，又 100% 锁死 $M' \subseteq \text{TrueReachable}$，杜绝 `OVERMARK_MASKED_CYCLE`）；<br>③ **`jrt` 侧 `boundCells[i]` 死槽与写穿一致性核对（零 `lower/` 依赖）**：对每个 `slots[i] !== null && boundCells[i] !== null`，读取 `jrt` 自身 `cell = boundCells[i]`：<br>　- 若 `cell.dead \|\| cell.state === "moved" \|\| cell.state === "uninit"` → 死槽未置 `NULL`（即使 `o` 仍借他处可达亦当场拦截！）；<br>　- 若 `cell.state === "alive"`，解析该 `cell` 当前真实指向的 `GcObj`（`Loc` 经 `lread` 追踪、`GcGuardV` 在 `!g.released` 时取 `g.obj`、`GcRefV` 取 `v.obj`，其他非空/已释放为 `null`），若 `slots[i] !== actualObj` → 槽值陈旧失同步（同时严捉 `mut p: gc T` 覆写后漏刷影子槽！）；<br>④ **复合宿主失活/移交未清**：`r.hostKind !== "handle_table"` 时，若 `(r.target as Cell).dead === true` → `DEAD_COMPOSITE_HOST`；若 `(r.target as Cell).state === "moved"` 且 `trace_fn` 仍返回非空强边 → `STALE_COMPOSITE_NOT_CLEARED` | 任一条件命中 → 抛 `Violation("GC_AUDIT_DANGLING_ROOT")`，精确标明子码 `DEAD_TARGET` / `UNREACHABLE_TARGET` / `STALE_SLOT_NOT_NULLED` / `STALE_SLOT_MISMATCH` / `DEAD_COMPOSITE_HOST` / `STALE_COMPOSITE_NOT_CLEARED`、帧名、槽名与对象 ID |
 | **3. 漏追踪**<br>`GC_AUDIT_MISSED_TRACE` | `domain.typeTable[o.typeIdx]` 与每个复合根 `r` 的 `traceByDesc` | 对**每个 `o ∈ LiveGc`**（含不可达环对象）与每个活复合根 `r`：<br>以多重集比较 `T = TrueOutEdges(host)` 与 `D = DescOutEdges(host)`（经 `MarkStack` 穿透 `heap_box`/`whitebox`/`erased_*` 产出） | `∃ x, count_T(x) > count_D(x)` → 抛 `Violation("GC_AUDIT_MISSED_TRACE")`（漏边）；`∃ x, count_D(x) > count_T(x)` → 抛 `Violation("GC_AUDIT_MISSED_TRACE", "多余伪边")` |
 | **4. 漏拆边**<br>`GC_AUDIT_MISSED_DETACH` | `domain.typeTable[o.typeIdx]` 驱动的 `detachByDesc` | ① **每安全点非破坏性槽位对账**：对每个 `o ∈ LiveGc`，以只读回调 `onEdge(slotRef)` 跑 `detachByDesc(o)`（记录精确槽位标识 `(containerRef, fieldOrIdx)` 与 `targetObj`，不改写槽也不减 `rc`），与 `TrueOutSlots(o)` 逐槽精确比对集合相等性与无重复访问；<br>② **专项沙箱真拆演练**（`jrt_tests` / `GCA-03`）：在不可达环图上真实运行 `detachByDesc` 后，断言 `jrtExtractTrueGcSlots(o)` 为空（0 残留强边）、原生 `Box`/`Vec` 资源仍 `res.live === true`（未误拆原生壳），且黑集 $M$ 中每个对象 `rc > 0` | 存在真实强 `gc` 槽未被 `detachByDesc` 访问、误触非强 `gc` 槽或重复访问同一槽 → 抛 `Violation("GC_AUDIT_MISSED_DETACH")` |
 
-> **为什么第 2 项（悬根）对 `TrueDirectRoots` 判齐至关重要？** `GcCycleAudit.lean` 反例定理 6（`counterexample_overmark_breaks_audit_iff`，`:6865`）与 `GCA-20` 证明：若某死槽未置 `NULL` 导致不可达环被过标记（$M' \not\subseteq \text{Reachable}(s)$），仅靠审计方程会出现 `OVERMARK_MASKED_CYCLE` 漏报。通过独立真值验证 `DescDirectRoots ⊆ TrueDirectRoots`，从根源上保证 $M' \subseteq \text{TrueReachable}$，死槽不置 `NULL` 100% 必报 `GC_AUDIT_DANGLING_ROOT`！
+> **为什么第 2 项（悬根）要拆成“条件 ② `o ∈ TrueReachable` + 条件 ③ `boundCells` 槽绑定核对”两道闸？**
+> - 一方面，`W2-4` 要求所有强 `gc` 借用形参进本帧影子槽（如 `a: gc A` 后调用 `f(a.b)`，其中 `b: gc T` 由 `a` 拥有；`jrt` 在 `gen.ts:1702` / `jrt.ts:3210` 以 `Loc` 传借用形参，`jrtExtractTrueGcSlots` 对 `loc` 产出 0 条直接根边）。此时 `*a.b` 属于 `TrueReachable`（经 `a` 可达）但**不属于 `TrueDirectRoots`**；借用模式绑定（`match g.opt { some(x) => ... }`）同理。条件 ② 按 `o ∈ TrueReachable` 判齐，既零误报 `W2-4`，又严格满足 `GcCycleAudit.lean` 定理 ②（`:5863`）与反例定理 6（`:6865`，`GCA-19`/`GCA-20`）的数学前提 $M' \subseteq \text{Reachable}(s)$；
+> - 另一方面，若某具名局部 `own x` 移走后未将影子槽置 `NULL`，即便其目标对象仍通过别处可达（满足条件 ②），条件 ③ 通过 `jrt` 侧 `boundCells[i]` 检查 `cell.state === "moved"` 或 `slots[i] !== actualObjOfCell(cell)`，依然 **100% 当场拦住**死槽未清零（`STALE_SLOT_NOT_NULLED`）与 `mut p: gc T` 覆写漏刷槽（`STALE_SLOT_MISMATCH`），同时全程零依赖 `lower/` 描述符！
+
+#### C. `GC_AUDIT_*` 在差分测试与 Fuzz 中的分类口径（`ref_exec.ts` / `corpus.ts` / `fuzz.ts`）
+
+`GC_AUDIT_MISSED_ROOT`、`GC_AUDIT_DANGLING_ROOT`、`GC_AUDIT_MISSED_TRACE`、`GC_AUDIT_MISSED_DETACH` 属于**编译器降级层或运行时审计自身的实现缺陷**，绝不是“负例语言程序被运行时成功拦截的内存违例”。在 `S2.6-3` 落地以下四条硬规则：
+
+1. **绝不加入 `CAPTURE_TAGS` / `ARENA_CAPTURE_TAGS`**：`compiler/tools/ref_exec.ts:62, 65` 的捕错标签集合严禁收录任何 `GC_AUDIT_*` 前缀；
+2. **共用判定助手**：在 `compiler/src/backend/js/corpus.ts` 新增导出 `isGcAuditViolation(o: TestOutcome): boolean`（`o.kind === "violation" && /^\[GC_AUDIT_[A-Z_]+\]/.test(o.detail)`）；
+3. **`tools/ref_exec.ts` 主差分与 `--neg` / `--neg-arena`**：
+   - 主差分（`E23`，`ref_exec.ts:208-211`）：无论检查器对该用例的结论是 `accepted`、`rejected` 还是 `knownGap`，只要参考执行出现任一 `isGcAuditViolation(o)`，一律抢先分流进独立的 **`auditDefects`** 桶并强制退出码 `1`——**严禁被 `:211` 的 `rejectedBad` 吞掉，也不得被 `:209` 的 `knownGap` 豁免**；
+   - `--neg` / `--neg-arena` 负例门禁：`GC_AUDIT_*` 不算 `captured`，按审计缺陷计入失败并强制退出码 `1`；
+4. **`tools/fuzz.ts`（`E24`）**：在 `fuzz.ts:1364-1375` 无论变异体为 `accepted` 还是 `rejected`，只要运行期出现 `isGcAuditViolation(o)`，**不得归入 `:1375` 的 `stat.rejectedBad`**，一律记入独立 `auditDefects` 列表并强制退出码 `1`。
 
 ---
 
@@ -542,8 +574,8 @@ export interface GcAuditStats {
 - **静止安全点前提（对齐 `next/03 §6.1 #2` 与 `GcCycleAudit.lean` `DestroyQueueEmpty`）**：
   - 仅在 `!domain.closed && !domain.destroying && !domain.inFinalizer && domain.destroyQueue.length === 0` 时触发自动安全点审计（归零级联析构中途堆处于瞬态，不允许触发收集或审计，符合 `next/03 §6.1 #2`）；
   - 析构钩子内部执行新的 `gcAlloc` 时（例如复合变量 `{ g: gc T, f: Res }` 退出时 `f.drop()` 分配 `gc`）：注意 `f` 是栈局部字段，`Res` 本身不是 `gc` 对象归零队列中的对象，故此时 `domain.inFinalizer === false && domain.destroyQueue.length === 0` —— **栈上用户 `drop` 钩子内的 `gcAlloc` 是完全合法的静止安全点**，压力模式会在此处立即触发审计，正好检验 `next/03 §3.1 #7` 与 `B2` 定理 ③（若错误地先摘根再析构，此处当场抓出漏根/悬根）！
-- **压力模式（`gcAuditMode === "stress"`）**：在**每一次 `gcAlloc` 与 `gcFn` 分配前**（新对象构造事务完成、即将分配的安全点，以及新对象入槽后的显式 `rt.gcSafepoint`）执行完整四项独立审计。
-- **正常模式（`gcAuditMode === "normal"`，默认）**：在 ① `gcAlloc`/`gcFn` 计数达 $1, 2, 4, 8, 16, 32, 64, 128, \dots$（前 8 次加每 64 次抽样）；② `endGcDomain` 进入清理前；③ 显式 `rt.gcAuditNow(site)` 调用处执行四项审计。
+- **压力模式（`gcAuditMode === "stress"`）**：在**每一次 `gcAllocFromLoc` / `gcFnFromLoc` 分配前**（载荷/环境已驻留 `rt.temps` 与 `lower/` 临时根、`rt.take` 尚未移走之前），以及单测直调 `gcAlloc` / `gcFn` 时（由 `jrt` 显式传入 `pendingValues`），加上显式 `rt.gcSafepoint` 处，执行完整四项独立审计。
+- **正常模式（`gcAuditMode === "normal"`，`S2.6-3` 起为 `Runtime`、`regress`、`ref_exec`、`fuzz` 与 `jenny run` CLI 的统一默认模式；CLI 支持 `--gc-audit=off|normal|stress` 覆盖）**：在 ① `gcAlloc`/`gcFn` 计数达 $1, 2, 4, 8, 16, 32, 64, 128, \dots$（前 8 次加每 64 次抽样）；② `endGcDomain` 进入清理前；③ 显式 `rt.gcAuditNow(site)` 调用处执行四项审计。
 
 ---
 
@@ -560,15 +592,19 @@ export interface GcAuditStats {
 | `missed_deferred_handle_implies_strict_imbalance` (`:5893`) | 遗漏 `Deferred` 句柄槽（直接边或句柄所属独占盒载荷边）必导致严格失衡 | 第 5 类复合根必须同时扫描 `Live` 与 `Deferred` 表项；覆盖向量 `GCA-12`、`GCA-13`、`GCA-16`、`GCA-24` |
 | `missed_box_penetration_implies_strict_imbalance` (`:5923`) | 遗漏穿透活独占盒（宿主为栈复合 / 活跃句柄 / 可达 `GcObj`）必导致 `U'` 存在严格失衡对象 | **审计 3（漏追踪）** + `MarkStack` `heap_box` 穿透；覆盖向量 `GCA-07`～`GCA-10`、`GCA-18` |
 | `fallback_sweep_surviving_rc_pos` (`:5996`) | 静止全入根安全点上，`detachWhiteEdges` 拆完白集 `W` 及其所属盒强边后，所有黑集存活对象 `u ∈ M` 仍满足 `0 < rcFieldOf u` | **审计 4（漏拆边）** 沙箱真拆验证 + `S2.7` 清扫后置不变式；覆盖向量 `GCA-03` |
-| `counterexample_overmark_breaks_audit_iff` (`:6865`) | 破坏 `M' ⊆ Reachable(s)` 的过标记会使审计充要性失效（半环失衡 `GCA-19`、全环掩盖垃圾环 `GCA-20` `OVERMARK_MASKED_CYCLE`） | **审计 2（悬根）** 独立校验 `DescDirectRoots ⊆ TrueDirectRoots` 与 `M' ⊆ TrueReachable` |
+| `counterexample_overmark_breaks_audit_iff` (`:6865`) | 破坏 `M' ⊆ Reachable(s)` 的过标记会使审计充要性失效（半环失衡 `GCA-19`、全环掩盖垃圾环 `GCA-20` `OVERMARK_MASKED_CYCLE`） | **审计 2（悬根）** 独立校验 `o ∈ TrueReachable`（锁死 `M' ⊆ TrueReachable`）与 `jrt` 侧 `boundCells` 死槽/写穿核对 |
 | `unroot_after_drop_necessary_and_sound` (`:6712`，合 `:6606`/`:6639`/`:6687`) | `dropThenUnroot` 对任意作用域退出计划零故障且 `noPrematureWhiteSweep = true`；`bulkUnrootThenDrop` 与单复合局部 `unrootBeforeDrop` 均触发 `useAfterFree` + `doubleFree` | `jrt.ts` `exit`/`tend`/`dropCell` 逐变量先 `dropValue` 后即时摘根（零安全点间隔）；覆盖向量 `GCA-21`～`GCA-23` |
+
+> **抽象映射说明（`B2` `shadowInDeg` 与 `W2-4` 借用影子槽的关系）**：
+> - 在 `formal/JennyCore/GcCycleAudit.lean:338, 354` 中，`totalInDeg` 计入 `shadowInDeg`——即形式化模型里的每条 `shadowSlots` 槽位与 `stackComps` 边都代表 **1 份拥有权（贡献 1 份 `rc`）**。它对应 `jrt` 运行时中所有 **`owned = true` 的栈局部、拥有形参、临时槽、`KA` 守卫与 `returnTransitStack` `Cell`**，这些拥有单元的强边多重集与 `B2` 定理 ①（`rc = totalInDeg`）精确一一对应；
+> - `W2-4` 登记进本帧影子槽的**借用形参**（默认只读 / `mut` `Loc`）与**借用模式绑定**不持有独立 `rc` 份额（`owned = false`），因此**落在 `B2` 的 `shadowInDeg` 计数模型之外**（不计入 `TrueDirectRootEdges`，也不会虚增 `totalInDeg`）；同时，因为其所指目标必被调用方或外层宿主拥有（恒满足 `o ∈ TrueReachable`，由悬根判据 ② 强制锁死）且可达标记是幂等的，将其纳入运行期影子帧扫描仍严格保持 `M' ⊆ Reachable(s)`，完全满足 `B2` 定理 ② 与反例定理 6 的适用前提。
 
 #### B. `formal/vectors/gc_cycle_audit_cases.json` 在 `tests/runtime/`（`E18`）的消费方案
 
 仿照 `S2.5` 在 `compiler/tests/runtime/jrt_tests.ts:2986` 回放 `formal/vectors/gc_rc_guard_traces.json`（20 条、0 跳过）的范式，在 `jrt_tests.ts`（`E18`）新增专项测试块 **`S2.6 形式化审计向量回放：gc_cycle_audit_cases.json 全部 24 条（GCA-01～GCA-24，0 跳过）`**：
 
 1. **校验元信息**：断言 `schemaVersion === 1`、`caseCount === 24`、`cases.length === 24`（向量数变动即感知）；
-2. **图构建器**：按每条向量的 `graph`（`gcObjs`、`uniqueBoxes`、`handleSlots`、`shadowRoots`、`compositeRoots`）在全新 `Runtime` + `JnGcHeapDomain` 上构造真实 `GcObj`、`Box`、`HandleEntry`（`Live`/`Deferred`）、`JnGcShadowFrame` 与 `JnGcCompositeRoot` 及对应 `RuntimeGcTypeDesc`；
+2. **图构建器（`B2` 拥有槽同步回放规则）**：按每条向量的 `graph`（`gcObjs`、`uniqueBoxes`、`handleSlots`、`shadowRoots`、`compositeRoots`）在全新 `Runtime` + `JnGcHeapDomain` 上构造真实 `GcObj`、`Box`、`HandleEntry`（`Live`/`Deferred`）、`JnGcShadowFrame` 与 `JnGcCompositeRoot` 及对应 `RuntimeGcTypeDesc`；**每条 `shadowRoots` 与 `compositeRoots` 表项在写入影子帧/复合根链的同时，必须在 `rt.scopes` 中同步创建对应的 `owned = true` 拥有 `Cell`（并将该 `Cell` 绑定到 `boundCells[i]`）**——确保 `jrt` 独立真值算出的 `TrueTotalInDeg(o)`（含 `shadowInDeg` 份额）与向量预设的 `gcObj.rc` 严格一致，令 `FC-14` 步进守恒前置校验在全部 24 条向量上零偏差通过；
 3. **变体注入**：按 `auditorVariant` 驱动 `gc_audit.ts` 的单点测试开关（`full` / `omit_shadow_root` / `omit_composite_root` / `omit_deferred_handles` / `omit_all_handles` / `omit_box_penetration` / `overmark`），断言结果与 `expected` 逐字段精确一致：`marked`、`unmarked`、逐对象 `(rc, internalInDeg, balanced)`、`allBalanced`、`unreachableClean`、`uEmpty`、`allMarkedReachable`、`verdict`（对齐 JSON `verdictRules` 四值枚举）、`imbalanced`、`survivingMinRcAfterDetach`；
 4. **退出序向量（`GCA-21`～`GCA-23`）**：按 `exitOrder`（`dropThenUnroot` / `bulkUnrootThenDrop` / `unrootBeforeDrop`）与 `exitPlan` 执行作用域退出模拟并触发钩子安全点清扫，断言 `scopeFaults`（`[]` vs `["use_after_free:gc0", "double_free:gc0"]`）与 `noPrematureWhiteSweep` 100% 一致。
 
@@ -667,21 +703,21 @@ export interface GcGuardAuditReport {
 
 | 编号 | 防线领域 | 必须拦截的失败形态 | 失败关闭动作（报错 / 断言） |
 | :-: | :--- | :--- | :--- |
-| **`FC-1`** | `E43` 导入方向守卫 | `backend/lower/` 导入 `verify/`、`sema/check.ts`、`backend/js/`、`runtime/`；或 `runtime/gc_*` 导入 `src/` | `lower_import_guard.ts` 退出码 `1`，打印精确 `file:line -> specifier` |
+| **`FC-1`** | `E43` 导入方向守卫 | `backend/lower/` 导入 `verify/`、`sema/check.ts`、`backend/js/`、`runtime/`；`runtime/{gc_rt,gc_audit,golden_stream}.ts` 导入 `src/`；`runtime/arena_rt.ts` 值导入 `src/**` 或（含 `import type`）导入 `src/{verify,backend,sema}/**` | `lower_import_guard.ts`（区分 `import type` 与值导入）退出码 `1`，打印精确 `file:line -> specifier` |
 | **`FC-2`** | `gc_typeinfo` 单一谓词 | `mayContainStrongGcType` 返回未识别答案，或 `lower/` 内出现第二份手写 `hasGc` 递归 | 编译期单测与代码审查禁止；未识别 `TypeExpr.kind` 抛 `Error("gc_typeinfo: 未知 TypeExpr")` |
 | **`FC-3`** | `gc_typeinfo` 未知/未归一投影 | `MayContainStrongGc` 遇未解析具体关联投影、未注册名义类型或非穷尽 `TypeRef.ctor` | 抛内部断言 / `LowerUnsupportedError`（绝不静默返回 `typeIdx = 0` 漏追踪） |
 | **`FC-4`** | `gc_typeinfo` 范围外宿主 | `v0.2` 范围外的第 2 类（`async fn` / `AwaitExpr`）、第 4 类（含强 `gc` 的 `@tls static`）、第 6 类（`FiberLocal`） | 显式抛 `LowerUnsupportedError` / `Unrunnable`（绝不静默跳过复合根登记） |
 | **`FC-5`** | `gc_typeinfo` 白盒容器完备 | `WHITE_BOX` 新增容器或未知白盒容器名在 `gc_typeinfo` 缺少对应分支 | `switch (container)` 穷尽校验 + `default` 抛内部断言（防新增容器漏追踪） |
 | **`FC-6`** | `gc_typeinfo` 擦除与泛型字典 | `heap dyn` 的 `Box` 缺 `gcTypeIdx`、`heap fn`/`gc fn` 缺 `envTypeIdx`，或 `jrt` 泛型形参 `type_param` 运行期缺 `__td{i}.gcDesc` | 运行期 `traceByDesc`/`detachByDesc` 抛 `host.assertion`（绝不静默当无 `gc` 跳过） |
 | **`FC-7`** | `gc_roots` 蓝图测试/闭包全覆盖 | `BlueprintTestBlock`、`BlueprintAssert`、`ClosureExpr` 漏生成 `FnShadowPlan` | `gen.ts` 查 `fnPlans.get(node)` 缺失时抛内部断言（不降级为无影子帧） |
-| **`FC-8`** | `gc_roots` 借用形参与 `mut` 同步 | `W2-4` 强 `gc` 借用形参未进本帧影子槽，或 `mut p: gc T` 改写后旧指针残留槽内 | 分别被 `GC_AUDIT_MISSED_ROOT` 与 `GC_AUDIT_DANGLING_ROOT` 拦截 |
+| **`FC-8`** | `gc_roots` 借用形参与 `mut` 同步 | `W2-4` 强 `gc` 借用形参未进本帧影子槽，或 `mut p: gc T` 改写后旧指针残留槽内（`boundCells[i]` 失同步） | 分别被 `GC_AUDIT_MISSED_ROOT`（或 `gc_lower_tests` 布局断言）与 `GC_AUDIT_DANGLING_ROOT`（`STALE_SLOT_MISMATCH`）拦截 |
 | **`FC-9`** | `gc_roots` 死槽与返回中值 | `own` 移交 / 覆写 / 临时消费后死槽未置 `NULL`；`return` 返回中值在 `ensures`/`unwindTo` 期间未入 `__ret_slot` | 压力审计在首个安全点报 `GC_AUDIT_DANGLING_ROOT` 或 `GC_AUDIT_MISSED_ROOT` |
 | **`FC-10`** | `gc_roots` 先析构后摘根 | 任何作用域出口在变量 `dropValue` 之前提前摘除该变量或批量摘除整帧的影子槽/复合根 | 钩子安全点压力审计 + `GCA-22`/`GCA-23` 触发 `GC_AUDIT_MISSED_ROOT` / `UAF` / `DOUBLE_DROP` |
 | **`FC-11`** | `gc_rt` `MarkStack` 迭代深度 | `traceByDesc`/`detachByDesc` 禁止对 `heap B` 链或嵌套容器做 JS/C 栈递归；严禁对 `Box` 本体地址调用 `visit` | 统一压入 `domain.markStack`；`visit` 入口断言参数必为 `GcObj`（非 `Box`） |
 | **`FC-12`** | `gc_rt` 第 5 类句柄表 `Deferred` | `HandleTable` 复合根遗漏 `state === "Deferred"` 表项或漏设表项 `gcTypeIdx` | `GCA-12`/`GCA-13`/`GCA-16`/`GCA-24` 与压力审计报 `GC_AUDIT_MISSED_ROOT` |
 | **`FC-13`** | `gc_audit` 独立真值完备（`G1`） | `jrtExtractTrueGcSlots` 遇到未识别的 `Value.k` 标签 | `default` 分支立即抛 `host.assertion`（防止未来新增 `Value` 形态被独立真值漏扫） |
-| **`FC-14`** | `gc_audit` 静止安全点与步进守恒 | 静止安全点发现 `o.rc !== TrueTotalInDeg(o)`，或在 `inFinalizer`/`destroyQueue` 非空时误触审计 | 步进守恒失配抛 `host.assertion`；非静止态跳过并记统计，绝不产出假阳性 |
-| **`FC-15`** | `gc_audit` 过标记与伪边拦截 | 影子槽/复合根包含 `o ∉ TrueDirectRoots`，或 `trace_fn`/`detach_fn` 访问了非强 `gc` 槽/重复访问同一槽 | 立即抛 `Violation("GC_AUDIT_DANGLING_ROOT")` / `Violation("GC_AUDIT_MISSED_TRACE")` / `Violation("GC_AUDIT_MISSED_DETACH")` |
+| **`FC-14`** | `gc_audit` 静止安全点、途中值与步进守恒 | 静止安全点发现 `o.rc !== TrueTotalInDeg(o)`（含 5 类途中值 `gcAllocFromLoc`/`gcFnFromLoc`/`returnTransitStack`/`pendingValues` 漏计），或在 `inFinalizer`/`destroyQueue` 非空时误触审计 | 步进守恒失配抛 `host.assertion`；非静止态跳过并记统计，绝不产出假阳性 |
+| **`FC-15`** | `gc_audit` 过标记、死槽与差分分类拦截 | 影子槽/复合根出现 `o ∉ TrueReachable`、`boundCells` 失活/失同步，或 `trace_fn`/`detach_fn` 漏槽/多槽/重槽；或 `ref_exec.ts`/`fuzz.ts` 将 `GC_AUDIT_*` 误归为 `CAPTURE_TAGS`/`rejectedBad` | 运行期立即抛 `Violation("GC_AUDIT_DANGLING_ROOT" \| "GC_AUDIT_MISSED_TRACE" \| "GC_AUDIT_MISSED_DETACH")`；`ref_exec.ts`/`fuzz.ts` 抢先归入 `auditDefects` 并强制退出码 `1` |
 | **`FC-16`** | `golden_stream` 无地址与模式守卫 | 黄金事件流出现原始内存地址字段或未定义事件 `kind`；`gc_rt`/`gc_audit`/`lower` 新增未登记模块级可变状态 | `validateGoldenEvent` 严格 schema 校验失败抛错；`E37` `state_guard.ts` 拦未登记模块级状态 |
 
 ---
@@ -692,10 +728,10 @@ export interface GcGuardAuditReport {
 
 | 实施单 | 范围 | 文件归属（精确不重叠） | 依赖与并行性 | 特殊门禁要求 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`S2.6-1`**<br>中立层下沉与 `E43` 导入守卫 | 迁移 `type_names`/`bound_alias`/`predicates` 至 `sema/`；抽出 `core/gc_type.ts` 与 `sema/type_subst.ts`；更新全仓引用与 `E37`/`E40`/`E42`；落地 `tools/lower_import_guard.ts` 并接入 `regress.ts` **`E43`** 与 `regression_catalog.md` | `src/core/gc_type.ts`、`src/sema/{type_names,bound_alias,predicates,type_subst}.ts`、`src/verify/**`（仅 import）、`src/frontend/blueprint_signature.ts`、`src/resolve/resolver.ts`、`src/backend/js/{gen,run}.ts`（仅 import）、`src/state_reset.ts`、`tools/{bound_entry_guard,formal_diff,lower_import_guard,regress}.ts`、`tests/{builtins,predicates}/run_tests.ts`、`docs/design/specs/tests/regression_catalog.md` | **第 1 单（前置）**；纯重构，0 语义变化 | 因触 `state_reset.ts`，按 SOP §5 本单 G4 须跑 `regress --full --with-cli`；`impact_scan` 必须 0 差异 |
+| **`S2.6-1`**<br>中立层下沉与 `E43` 导入守卫 | 迁移 `type_names`/`bound_alias`/`predicates` 至 `sema/`；抽出 `core/gc_type.ts` 与 `sema/type_subst.ts`（含 `expandAliasWithMap`/`isAbstractAssocProj`/`isConcreteAssocProj`/`ProjTraitLookup`/`replaceProjHead`/`substTypeParamsStatic`/`intLitValue` 共 7 符号）；更新全仓 38 个文件引用（不动历史文件 `tools/decl_split_manifest.ts`）与 `E37`/`E40`/`E42`；落地 `tools/lower_import_guard.ts`（区分 `import type` 与值导入，放行 `arena_rt.ts` 来自 `src/core/**` 的类型导入）并接入 `regress.ts` **`E43`** 与 `regression_catalog.md` | `src/core/gc_type.ts`、`src/sema/{type_names,bound_alias,predicates,type_subst}.ts`、`src/verify/**`（仅 import）、`src/frontend/blueprint_signature.ts`、`src/resolve/resolver.ts`、`src/backend/js/{gen,run}.ts`（仅 import）、`src/state_reset.ts`、`tools/{bound_entry_guard,formal_diff,lower_import_guard,regress}.ts`、`tests/{builtins,predicates}/run_tests.ts`、`docs/design/specs/tests/regression_catalog.md` | **第 1 单（前置）**；纯重构，0 语义变化 | 因触 `state_reset.ts`，按 SOP §5 本单 G4 须跑 `regress --full --with-cli`；`impact_scan` 必须 0 差异 |
 | **`S2.6-2a`**<br>共用降级层 `backend/lower/` 与单测 | 实现 `backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts`（完整 `GcTypeDesc`、`FnShadowPlan`、引理 W `O` 定位与 `next/03 §8.6 #10` 守卫审计报告）；新增 `tests/lower/gc_lower_tests.ts` 并接入 `regress`（或由 `E18`/新单测运行） | `src/backend/lower/**`（全新建）、`tests/lower/gc_lower_tests.ts`（新建） | 依赖 `S2.6-1`；**可与 `S2.6-2b` 完全并行**（零重叠文件） | 常规实施期回归 + `E43` 零违规 + `gc_lower_tests.ts` 全绿 |
-| **`S2.6-2b`**<br>`jrt` 审计模式、共用标记引擎、黄金流与 `B2` 24 向量 | 扩展 `runtime/gc_rt.ts`（影子帧链、复合根双链、`MarkStack`、`typeTable`、共用 `gcMarkFromRoots` 与 `detachByDesc`；`T17` 不动）；新建 `runtime/gc_audit.ts`（四项独立审计）与 `runtime/golden_stream.ts`（v1 NDJSON）；`runtime/jrt.ts` 薄接线 + 4 个 `ViolationKind`；`tests/runtime/jrt_tests.ts`（`E18`）接入 `B2` 全部 24 条向量（`GCA-01`～`GCA-24`） | `runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts`、`tests/runtime/jrt_tests.ts` | 依赖 `S2.6-1`；**可与 `S2.6-2a` 完全并行**（按本文 §3.3 / §4.1 / §4.6 冻结的 `RuntimeGcTypeDesc` 与事件流契约对接） | 常规实施期回归 + `E18`（含 24/24 `B2` 向量 0 跳过）+ `E43` 零违规 |
-| **`S2.6-3`**<br>`gen.ts`/`run.ts` 全量接入、全矩阵压力审计与撤回变异 | 改造 `backend/js/gen.ts` 消费 `lowerModuleGc` 并删除重复 `O` 定位逻辑；`backend/js/run.ts` 与 `src/jenny.ts` 接入 `gcAuditMode`、`--gc-audit`、`--gc-guard-audit`、`--golden-events`；`tests/runtime/exec_tests.ts`（`E20`）落复合根全矩阵、6 类无名临时、`W2-4`、`KA` 根与钩子安全点压力审计；跑 6 刀撤回变异与批次新种子 Fuzz | `src/backend/js/{gen,run}.ts`、`src/jenny.ts`、`tests/runtime/exec_tests.ts`、`tests/golden_events/**`（2～3 份合同夹具）、`tools/fuzz.ts`（可选 GC 审计模式接入） | 依赖 `S2.6-2a` 与 `S2.6-2b` 均合入 | 全量回归 + 压力模式 0 偏差 + 6 刀撤回变异全红 + 批次新种子 `fuzz` |
+| **`S2.6-2b`**<br>`jrt` 审计模式、共用标记引擎、黄金流与 `B2` 24 向量 | 扩展 `runtime/gc_rt.ts`（影子帧链含 `boundCells`、复合根双链、`MarkStack`、`typeTable`、共用 `gcMarkFromRoots` 与 `detachByDesc`；`T17` 不动）；新建 `runtime/gc_audit.ts`（四项独立审计，含 `TrueReachable` + `boundCells` 与 5 类途中值闭环）与 `runtime/golden_stream.ts`（v1 NDJSON）；`runtime/jrt.ts` 薄接线（`gcAllocFromLoc`/`gcFnFromLoc`/`pushReturnTransit`/`popReturnTransit`、`returnTransitStack` + 4 个 `ViolationKind`；**本单 `RuntimeOptions.gcAuditMode` 默认先设 `"off"`** 以保既有回归全绿）；`tests/runtime/jrt_tests.ts`（`E18`）显式开启审计并接入 `B2` 全部 24 条向量（`GCA-01`～`GCA-24`，同步建 `rt.scopes` 拥有 `Cell`） | `runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts`、`tests/runtime/jrt_tests.ts` | 依赖 `S2.6-1`；**可与 `S2.6-2a` 完全并行**（按本文 §3.3 / §4.1 / §4.6 冻结的 `RuntimeGcTypeDesc` 与事件流契约对接） | 常规实施期回归 + `E18`（含 24/24 `B2` 向量 0 跳过）+ `E43` 零违规 |
+| **`S2.6-3`**<br>`gen.ts`/`run.ts` 全量接入、`GC_AUDIT_*` 差分分类、全矩阵压力审计与撤回变异 | 改造 `backend/js/gen.ts` 消费 `lowerModuleGc`（含 `gcAllocFromLoc`/`gcFnFromLoc`/`pushReturnTransit`/`gcShadowBindCell`）并删除重复 `O` 定位逻辑；`backend/js/run.ts` 与 `src/jenny.ts` 接入 `gcAuditMode`、`--gc-audit`、`--gc-guard-audit`、`--golden-events` 并**将默认模式（含 `jenny run` CLI）统一翻转为 `"normal"`**；`backend/js/corpus.ts`、`tools/ref_exec.ts` 与 `tools/fuzz.ts` 落地 `isGcAuditViolation` 与 `auditDefects` 硬失败分流（严禁计入 `CAPTURE_TAGS`/`rejectedBad`）；`tests/runtime/exec_tests.ts`（`E20`）落复合根全矩阵、6 类无名临时、`W2-4`、`KA` 根与钩子安全点压力审计；跑 7 刀撤回变异与批次新种子 Fuzz | `src/backend/js/{gen,run,corpus}.ts`、`src/jenny.ts`、`tools/{ref_exec,fuzz}.ts`、`tests/runtime/exec_tests.ts`、`tests/golden_events/**`（2～3 份合同夹具） | 依赖 `S2.6-2a` 与 `S2.6-2b` 均合入 | 全量回归 + `E23` 差分 + 压力模式 0 偏差 + 7 刀撤回变异全红 + 批次新种子 `fuzz` |
 
 > **说明**：若 `S2.6-2a` 的 `tests/lower/gc_lower_tests.ts` 需挂进 `regress.ts`，可放在 `S2.6-3` 统一挂入或由 `S2.6-2a` 先独立挂进 `regress.ts`（此时 `S2.6-2b` 不改 `regress.ts`，依然零文件冲突）。
 
@@ -714,7 +750,7 @@ export interface GcGuardAuditReport {
 | :-: | :--- | :--- |
 | **`M1`** | 撤回某类影子槽登记（如 `W2-4` 借用形参或 `temp_ctor_field` 或 `KA` 守卫槽） | 压力审计立即报 **`Violation("GC_AUDIT_MISSED_ROOT")`** |
 | **`M2`** | 撤回某复合宿主 `trace_fn` 的一条边（如 `heap_box` 穿透或 `SlotBuf` 槽位） | 压力审计与 `GCA-18` 立即报 **`Violation("GC_AUDIT_MISSED_TRACE")`** / `AUDIT_IMBALANCE_DETECTED` |
-| **`M3`** | 撤回 `own x` 或覆写后的死槽置 `NULL`（留旧指针在影子槽） | 压力审计立即报 **`Violation("GC_AUDIT_DANGLING_ROOT")`**（`STALE_SLOT_NOT_NULLED` / `DEAD_TARGET`） |
+| **`M3`** | 撤回 `own x` 移交、覆写 `x = new_gc` 或 `mut p` 改写后的死槽置 `NULL`/刷新（留旧指针在影子槽） | 压力审计立即报 **`Violation("GC_AUDIT_DANGLING_ROOT")`**（旧对象已死报 `DEAD_TARGET`；旧对象不可达报 `UNREACHABLE_TARGET`；旧对象仍借他处可达但槽宿主已移交/失同步，由 `boundCells` 核对精准报 `STALE_SLOT_NOT_NULLED` / `STALE_SLOT_MISMATCH`） |
 | **`M4`** | 撤回 `detach_fn` 对某强 `gc` 字段的槽位访问 | 压力审计立即报 **`Violation("GC_AUDIT_MISSED_DETACH")`** |
 | **`M5`** | 撤回句柄表复合根对 `Deferred` 表项的扫描 | `E18` `GCA-12`/`GCA-13`/`GCA-16` 与 `E20` 句柄矩阵报 **`GC_AUDIT_MISSED_ROOT`** / `AUDIT_IMBALANCE_DETECTED` |
 | **`M6`** | 将作用域退出改为先批量摘根再 `dropValue` | `E18` `GCA-22`/`GCA-23` 与 `E20` 钩子安全点用例报 **`GC_AUDIT_MISSED_ROOT`** / `use_after_free` / `double_free` |
@@ -739,8 +775,8 @@ export interface GcGuardAuditReport {
 
 以下 5 项均有现行规范或交接单明确依据，请验收线（`claude-acceptance` `opus-high`）在评审报告中确认工程口径（不触发 `NEED_HUMAN`）：
 
-1. **中立下沉落点选 `compiler/src/sema/`**（依据：交接单 A.3 要求把纯类型/谓词下沉到中立位置使 `lower/` 禁导 `verify/`；`sema/` 已有 `builtins.ts`、`builtin_index.ts`、`type_id.ts`，将 `type_names.ts`、`bound_alias.ts`、`predicates.ts` 迁入 `sema/` 并抽出 `core/gc_type.ts` 与 `sema/type_subst.ts`，同时由 `E43` 明确禁止 `lower/` 导入 `sema/check.ts` 与 `verify/*`，同步消除现有 `sema/type_id.ts → verify/type_names.ts` 反向依赖）。
-2. **导入方向守卫落为独立 `regress.ts` 项 `E43`（`compiler/tools/lower_import_guard.ts`）**（依据：交接单 B.4 开放选择 `regress` 新增项 / `preflight` / `tools/tests`；参照 `E37` `state_guard.ts` 与 `E40` `bound_entry_guard.ts`，放进 `regress.ts` `E43` 成本 < 0.2s 且每次回归必跑、无漏网可能）。
-3. **默认开启 `gcAuditMode: "normal"`（对非 `gc` 用例零成本跳过），`S2.6` 全矩阵与 GC 模糊开 `"stress"`**（依据：交接单 C.1 要求定默认开关与回归耗时影响；零非 GC 税 + 常态抽样与域末审计可在几乎零耗时前提下持续守住既有回归，压力模式集中验证每安全点 0 偏差）。
-4. **将 `gen.ts` 中纯分析型 `peelLastGcEdge` / `resolveMethodSelfMode` 等迁入 `backend/lower/gc_guards.ts`**（依据：交接单 C.5 要求明确 `next/03 §8.6 #10` 守卫点位审计报告由 `lower/` 还是 `gen.ts` 产出；迁入 `lower/gc_guards.ts` 使 JS 与未来 C99 共用同一 `O` 定位分析，并由单一源直接产出审计报告）。
-5. **四单拆分方案（`S2.6-1` → 并行 `S2.6-2a` / `S2.6-2b` → `S2.6-3`）**（依据：交接单 E.1 要求拆单含范围、文件归属、依赖与并行性；2a 与 2b 因护栏 `G1` 天然零文件重叠且以冻结的 `RuntimeGcTypeDesc` / NDJSON v1 schema 衔接，每单均独立可编译、门禁全绿；评审通过后提交用户确认拆单再起草实施单）。
+1. **中立下沉落点选 `compiler/src/sema/`**（v1 评审已确认，v2 已按 R4 补全 `sema/type_subst.ts` 全部 7 符号与 15 处消费方；依据：交接单 A.3 要求把纯类型/谓词下沉到中立位置使 `lower/` 禁导 `verify/`；`sema/` 已有 `builtins.ts`、`builtin_index.ts`、`type_id.ts`，同步消除现有 `sema/type_id.ts → verify/type_names.ts` 反向依赖）。
+2. **导入方向守卫落为独立 `regress.ts` 项 `E43`（`compiler/tools/lower_import_guard.ts`）**（v1 评审已确认，v2 已按 R3 补明区分 `import type` 与值导入、放行 `arena_rt.ts:30` 来自 `src/core/**` 的类型导入；参照 `E37` `state_guard.ts` 与 `E40` `bound_entry_guard.ts`，放进 `regress.ts` `E43` 成本 < 0.2s 且每次回归必跑）。
+3. **默认开启 `gcAuditMode: "normal"`（涵盖 `Runtime`、`regress`、`ref_exec`、`fuzz` 与 `jenny run` CLI；CLI 提供 `--gc-audit=off|normal|stress` 覆盖），对非 `gc` 用例零成本跳过，`S2.6` 全矩阵与 GC 模糊开 `"stress"`**（v2 已按 R1、R2 关闭悬根误报与途中值空窗，并明确分单切换：`S2.6-2b` 默认先设 `"off"`、`S2.6-3` 随 `gen.ts` 与 `ref_exec.ts` 分类同步翻转默认 `"normal"`；请复审确认本项）。
+4. **将 `gen.ts` 中纯分析型 `peelLastGcEdge` / `resolveMethodSelfMode` 等迁入 `backend/lower/gc_guards.ts`**（v1 评审已确认；依据：交接单 C.5 要求明确 `next/03 §8.6 #10` 守卫点位审计报告由 `lower/` 还是 `gen.ts` 产出；迁入 `lower/gc_guards.ts` 使 JS 与未来 C99 共用同一 `O` 定位分析，并由单一源直接产出审计报告）。
+5. **四单拆分方案（`S2.6-1` → 并行 `S2.6-2a` / `S2.6-2b` → `S2.6-3`）**（v1 评审已确认，v2 已按 R5 将 `corpus.ts`、`tools/ref_exec.ts`、`tools/fuzz.ts` 明确归入 `S2.6-3`；2a 与 2b 因护栏 `G1` 天然零文件重叠且以冻结的 `RuntimeGcTypeDesc` / NDJSON v1 schema 衔接，每单均独立可编译、门禁全绿；评审通过后提交用户确认拆单再起草实施单）。
