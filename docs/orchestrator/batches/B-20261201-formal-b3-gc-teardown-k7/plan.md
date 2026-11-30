@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
+| T-20261201-formal-b3-gc-teardown-k7 | S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261201-formal-b3-gc-teardown-k7 | [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [流水](runs/T-20261201-formal-b3-gc-teardown-k7.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,6 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,6 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -69,9 +71,17 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
+#### T-20261201-formal-b3-gc-teardown-k7 · S2.7 形式化先行：GcTeardownK7.tla 域结束第 2～7 步故障恢复模型、撤回变异与 gc_teardown_k7_vectors.json（B3）
+
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md) · [交接单](../../../handoff/T-20261201-formal-b3-gc-teardown-k7.md) · [详细流水](runs/T-20261201-formal-b3-gc-teardown-k7.md)
+- **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
