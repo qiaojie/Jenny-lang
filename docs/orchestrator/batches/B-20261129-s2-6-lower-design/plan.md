@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 已验收待合入 | 等待用户合并（进度 4/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
+| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -134,7 +134,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-s2-6-lower-design · S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档）
 
-- **结论**：独立验收与全量门禁全部通过（自动返工 2 次），分支 `orch/T-20261129-s2-6-lower-design` 已推送，待合入 develop。
+- **结论**：已完成并合入 origin/develop。
 - **总耗时拆解**：总 1h32m（Agent 49m9s + 测试 43m3s）
 - **累计 Token 与费用**：agy 1.04M · claude 8.73M ($4.91)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [详细流水](runs/T-20261129-s2-6-lower-design.md)
