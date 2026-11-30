@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261130-formal-b2-gc-cycle-audit
-- 工作分支：orch/T-20261130-formal-b2-gc-cycle-audit；最新提交：cc005d3f
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 14m33s（Agent 14m33s + 测试 0s）；消耗：agy 387.8k · claude 1.54M ($1.67)
+- 工作分支：orch/T-20261130-formal-b2-gc-cycle-audit；最新提交：a61f448b
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h25m（Agent 2h25m + 测试 0s）；消耗：agy 4.52M · claude 1.54M ($1.67)
 
 ## 状态迁移
 
@@ -16,7 +16,15 @@
 | 2026-11-30 15:20:47 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261130-formal-b2-gc-cycle-audit 与独立 worktree，先做第 0 步 |
 | 2026-11-30 15:31:32 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8914f647 并推送 |
 | 2026-11-30 15:35:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-11-30 17:46:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9a50f726 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- S2.6 合成析构契约告知：定理 ③ 充分性显式依赖复合局部释放单个 gc 字段后该槽立即置空并对 trace_fn 不可见（依据 next/03 §3.2 第 1 条、§2.2），已记入卷首注释、任务日志与交接单汇总，供 S2.6 设计卡与实施单固化为不变量。
+- rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 按 next/03 §2.2 第 5 条覆盖）。
+- tools/orchestrator/gates.ts:497 通过 formalModeFor 自动继承 tools/preflight.ts 基于 tools/lib/formal_vectors.ts 的新分组，本单未改动 tools/orchestrator/。
+- 基线既有无关测试漂移：全量运行 tools/tests/preflight_hooks_tickets_test.ts 时 162/164 通过（本单 case12 41/41 全绿），仅既有的 case6 失败 2 条断言，根因是 develop 基线上 compiler/src/check_file.ts:444 的 checkFile 签名已新增 gcOpts?: GcPolicyOptions 参数导致 case6 第 507 行硬编码 INJECT_ANCHOR 失配。因超出本单范围未顺手修改，供后续单独修复。

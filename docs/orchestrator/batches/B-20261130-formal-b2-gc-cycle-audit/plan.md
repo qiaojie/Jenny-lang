@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -73,6 +73,12 @@
 - **做了什么**：这一步只审实施方交的设计方案，没有改代码。方案把规范里的托管对象、原生盒、句柄表项和五类持有位置逐条对上了 Lean 定义。三条要证的定理（计数守恒、环审计判据、先析构后摘根）写法有实质内容，不是算术上的恒等式。工具改动也按要求只留一份向量清单。我放行进入编码，但补了几条要求：作用域出口的反例要按规范的字段逆序析构来构造；清扫只能定义一份；除了重复释放，释放后访问也要排除；“已析构字段立刻从追踪视图消失”这个建模前提要写清楚并标出规范依据，实施中如果发现规范管不到就停下来问您。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m55s · 测试耗时 0s · Token 1.54M（in 36 / out 21.3k / think 15.1k / cache 1.40M） · $1.67 · 20 轮
 - **相关产出**：提交 `cc005d3f` · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+
+#### 步骤 3：编码与自检（2026-11-30 17:46:42 +09:00）
+
+- **做了什么**：完成了 S2.6 形式化先行（B2）：在 Lean 中建好托管对象、独占盒和句柄表三类节点的跨堆图模型，机器证明了步进引用计数守恒、跨堆环审计充要判据（含 5 条漏报推论）与作用域出口“先析构后摘根”的充分性及双反例必要性，导出 20 条跨堆环审计向量（gc_cycle_audit_cases.json），并将工具链 Lean 向量清单抽入零依赖叶子模块供 preflight 与 pre-commit 同源按 Lean 轨校漂移。干净副本冷构建 X1–X5、4 刀非同义反复变异、42/42 回归与最终 preflight 全部通过，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2h11m · 测试耗时 0s · Token 4.14M（in 3.66M / out 481.0k / think 87.2k / cache 78.55M） · 2 轮
+- **相关产出**：提交 `9a50f726` · [docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,9 +86,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261130-formal-b2-gc-cycle-audit · S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 14m33s（Agent 14m33s + 测试 0s）
-- **累计 Token 与费用**：agy 387.8k · claude 1.54M ($1.67)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h25m（Agent 2h25m + 测试 0s）
+- **累计 Token 与费用**：agy 4.52M · claude 1.54M ($1.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [详细流水](runs/T-20261130-formal-b2-gc-cycle-audit.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - S2.6 合成析构契约告知：定理 ③ 充分性显式依赖复合局部释放单个 gc 字段后该槽立即置空并对 trace_fn 不可见（依据 next/03 §3.2 第 1 条、§2.2），已记入卷首注释、任务日志与交接单汇总，供 S2.6 设计卡与实施单固化为不变量。
+  - rcField : Nat 抽象与 B1 分工：GcCycleAudit.lean 将 rcField 建模为 Nat，抽象掉 u32 溢出上限（由 B1 GcRcGuard.tla 按 next/03 §2.2 第 5 条覆盖）。
+  - tools/orchestrator/gates.ts:497 通过 formalModeFor 自动继承 tools/preflight.ts 基于 tools/lib/formal_vectors.ts 的新分组，本单未改动 tools/orchestrator/。
+  - 基线既有无关测试漂移：全量运行 tools/tests/preflight_hooks_tickets_test.ts 时 162/164 通过（本单 case12 41/41 全绿），仅既有的 case6 失败 2 条断言，根因是 develop 基线上 compiler/src/check_file.ts:444 的 checkFile 签名已新增 gcOpts?: GcPolicyOptions 参数导致 case6 第 507 行硬编码 INJECT_ANCHOR 失配。因超出本单范围未顺手修改，供后续单独修复。
 <!-- ORCH:END:human_summary -->
