@@ -101,3 +101,13 @@
 ## 用户已定
 
 - **`B2` 前置（2026-11-30，用户选 A）**：先跑 `B2` [`T-20261130-formal-b2-gc-cycle-audit`](./T-20261130-formal-b2-gc-cycle-audit.md)（批次 [`B-20261130-formal-b2-gc-cycle-audit`](../orchestrator/batches/B-20261130-formal-b2-gc-cycle-audit/plan.md)），**`B2` 验收合入 `develop` 并推送后再开本批次**；设计卡 C.4 直接引用 `B2` 已证定理与导出向量 `formal/vectors/gc_cycle_audit_cases.json`。不改 2026-11-27 拍板的排期。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方与日期**：`agy-code`（2026-11-30）
+- **交付物与提交**：
+  - 结构设计卡 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`760c8533`，746 行，基于 `HEAD = b00515e9` 覆盖 A～F 全部问题、SOP §4.2 四项必备内容与 `FC-1`～`FC-16` 失败关闭清单）；
+  - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（含双向链接、需留意事项与流程摩擦）。
+- **结论摘要**：`## 待用户裁定项` 为“无”；`## 请验收线确认项` 列 5 项工程口径供评审确认；无需更新台账；未改动任何规范、真值源、编译器、运行时、语料、标准库或基准。
+- **自检验证**：设计卡 70 处核心 `文件:行号` 断言经自动化脚本核对一致；提交态 `docs_audit` 失效链接 `0`，`preflight` 退出码 `0`。
