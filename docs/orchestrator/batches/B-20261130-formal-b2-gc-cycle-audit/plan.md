@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
+| T-20261130-formal-b2-gc-cycle-audit | S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261130-formal-b2-gc-cycle-audit | [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [流水](runs/T-20261130-formal-b2-gc-cycle-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261130-formal-b2-gc-cycle-audit | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器用 GIT_CONFIG_COUNT/KEY_0/VALUE_0 环境变量把 core | 低 | 已处理 | [issues/T-20261130-formal-b2-gc-cycle-audit.md](issues/T-20261130-formal-b2-gc-cycle-audit.md) | — |
-| P02 | T-20261130-formal-b2-gc-cycle-audit | 验收线退回：R1：AuditVectorEval / formatAuditVectorJson 按第 0 步 §0.6 补齐以下字段，全部由 Lean 同源函 | 低 | 待处理 | [issues/T-20261130-formal-b2-gc-cycle-audit.md](issues/T-20261130-formal-b2-gc-cycle-audit.md) | — |
+| P02 | T-20261130-formal-b2-gc-cycle-audit | 验收线退回：R1：AuditVectorEval / formatAuditVectorJson 按第 0 步 §0.6 补齐以下字段，全部由 Lean 同源函 | 低 | 已处理 | [issues/T-20261130-formal-b2-gc-cycle-audit.md](issues/T-20261130-formal-b2-gc-cycle-audit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -98,6 +98,12 @@
 - **做了什么**：按验收返工清单逐条补齐了 S2.6 形式化向量的全部交付要求：导出 JSON 现已完整包含堆图拓扑、七种审计器变体、作用域出口计划和逐对象观测结果，可直接供后续运行时测试重建并消费；补回了跨界句柄环（Live/Deferred）、整环多标、复合根重边和 Deferred 经盒可达等全部选例共 24 条，并把卷首注释、代码、文档和 JSON 里的判定标签与优先级四处完全统一；所有 24 条向量状态均改为由合法步进构造并由机器证明可达且过探针核验，无任何手填计数。提交态形式化红线 X1–X5、42/42 回归与最终 preflight 门禁已全部通过，待独立复验。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m48s · 测试耗时 0s · Token 210.9k（in 153.6k / out 57.3k / think 21.9k / cache 5.22M） · 3 轮
 - **相关产出**：提交 `616c0439` · [docs/log/tasks/T-20261130-formal-b2-gc-cycle-audit.md](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [docs/handoff/T-20261130-formal-b2-gc-cycle-audit.md](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md)
+
+#### 步骤 7：主控预检与全量回归（2026-11-30 19:03:21 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（42/42），已推送工作分支 orch/T-20261130-formal-b2-gc-cycle-audit。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 11m9s
+- **相关产出**：提交 `fca8f91e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -105,8 +111,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261130-formal-b2-gc-cycle-audit · S2.6 形式化先行：GcCycleAudit.lean 步进守恒、跨堆环审计判据、先析构后摘根三定理与向量导出（B2）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 3h30m（Agent 2h58m + 测试 32m12s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h41m（Agent 2h58m + 测试 43m20s）
 - **累计 Token 与费用**：agy 4.74M · claude 8.30M ($5.53)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261130-formal-b2-gc-cycle-audit.md) · [交接单](../../../handoff/T-20261130-formal-b2-gc-cycle-audit.md) · [详细流水](runs/T-20261130-formal-b2-gc-cycle-audit.md)
 - **需你留意的任务事项（共 8 项）**：
