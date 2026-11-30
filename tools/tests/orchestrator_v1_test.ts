@@ -30,7 +30,7 @@ import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.t
 import { redact } from "../orchestrator/redact.ts";
 import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
 import { StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
-import { computeAcceptanceFacts, factsVerdict, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
+import { computeAcceptanceFacts, factsVerdict, isRegressNeutralPath, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { Store, allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
 import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type PreflightRegressSummary, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
@@ -148,6 +148,8 @@ interface Scn {
   formalCalls: { cwd: string; mode: string; cmd: string }[];
   /** 主控跑 preflight 命令时调用（此时“预检前对齐基准”已做完）；用来模拟“预检之后、验收之前 develop 又前进” */
   onPreflight?: () => void;
+  /** 用例组 13：这些任务的实施改动只落在 docs/plan/（纯文档，回归不读的路径） */
+  docsOnly?: Set<string>;
 }
 
 interface Call { stage: TaskState; task: string; cli: string; sessionId: string | undefined; cwd: string; prompt: string; env?: Record<string, string> }
@@ -206,7 +208,7 @@ class MockRunner extends LocalRunner {
     } else if (tag.stage === "IMPLEMENTING") {
       this.impl++;
       if (q.noCommit !== true) {
-        const rel = this.scn.touchSrc.has(task) ? "compiler/src/zz_" + short + ".txt" : "lib/" + short + ".txt";
+        const rel = this.scn.touchSrc.has(task) ? "compiler/src/zz_" + short + ".txt" : this.scn.docsOnly?.has(task) === true ? "docs/plan/zz_" + short + ".md" : "lib/" + short + ".txt";
         put(opts.cwd, rel, "实现 " + this.impl + "\n");
         if (this.scn.touchFormal.has(task)) put(opts.cwd, "formal/JennyCore/Zz" + short.replace(/-/g, "") + ".lean", "theorem zz_" + this.impl + " : True := trivial\n");
         if (this.scn.shared) put(opts.cwd, "lib/shared.txt", "task version " + task + "\n");
@@ -2053,6 +2055,74 @@ async function case12(): Promise<void> {
 // 主流程
 // ---------------------------------------------------------------------------
 
+async function case13(): Promise<void> {
+  console.log("\n[13] 批次开关 skip_regress：纯文档任务主控不跑全量回归；改动触及回归输入时开关失效（T-20261130-skip-regress-switch）");
+  // 路径判定：回归（42 项与 E16x）不读的路径才算中性
+  const neutral = ["docs/plan/x.md", "docs/handoff/T-1.md", "docs/log/tasks/T-1.md", "docs/orchestrator/batches/B/plan.md", "docs/memo/a.md", "docs/rules/x.md", "docs/design/tools/a.md", "docs/tests/2026-11-30_x_acceptance.md", "MEMORY.md"];
+  const inputs = ["compiler/src/a.ts", "lib/x.txt", "library/a.jni", "tools/x.ts", "formal/A.lean", "docs/design/specs/core/01.md", "docs/design/memory/draft/k5.md", "docs/ledger/compiler.md", "docs/tests/a.cases", "docs/tests/x_probes/a.jn", "docs/tests/grid.py", "AGENTS.md"];
+  expect("isRegressNeutralPath：docs/ 下回归不读的目录与 docs/tests 顶层 .md、MEMORY.md 为中性", neutral.every(isRegressNeutralPath), neutral.filter((p) => !isRegressNeutralPath(p)).join(","));
+  expect("isRegressNeutralPath：代码、规范、记忆草案、台账、探针语料与脚本、docs/ 以外的文件都不是中性", inputs.every((p) => !isRegressNeutralPath(p)), inputs.filter(isRegressNeutralPath).join(","));
+  // validate：skip_regress 必须是布尔值（defaults 与 override 都查）
+  const raw = JSON.parse(batchJson()) as Record<string, unknown>;
+  const vBad = validateBatchSpec({ ...raw, defaults: { skip_regress: "yes" } });
+  const vOvBad = validateBatchSpec({ ...raw, tasks: [{ id: TA, title: "a", handoff_path: "docs/handoff/" + TA + ".md", step0_required: false, depends_on: [], override: { skip_regress: 1 } }] });
+  const vOk = validateBatchSpec({ ...raw, defaults: { skip_regress: true } });
+  expect("validate：defaults.skip_regress / override.skip_regress 非布尔值报错；布尔值通过并进 defaults",
+    vBad.errors.some((x) => x.includes("skip_regress")) && vOvBad.errors.some((x) => x.includes("skip_regress")) && vOk.errors.length === 0 && vOk.spec?.defaults.skip_regress === true,
+    JSON.stringify([vBad.errors, vOvBad.errors, vOk.errors]));
+
+  // (A) 任务级 override 打开、改动全是纯文档：预检只跑 preflight 与 --catalog，验收不跑 regress --full / E16x，事实块交代验收线
+  {
+    const e = makeEnv();
+    put(e.work, BATCH_REL + "/batch.json", batchJson({ tasks: [
+      { id: TA, title: "设计文档", handoff_path: "docs/handoff/" + TA + ".md", step0_required: false, depends_on: [], override: { skip_regress: true } },
+      { id: TB, title: "第二张", handoff_path: "docs/handoff/" + TB + ".md", step0_required: false, depends_on: [TA] },
+    ] }));
+    G(e.work, ["add", "-A"]);
+    G(e.work, ["commit", "-q", "--no-verify", "-m", "[human] skip_regress"]);
+    G(e.work, ["push", "-q", "origin", "develop"]);
+    e.scn.docsOnly = new Set([TA]);
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    const lg = e.log.join("\n");
+    const accPrompt = e.runner.calls.find((c) => c.stage === "ACCEPTING")?.prompt ?? "";
+    expect("纯文档 + skip_regress：走到 READY_TO_MERGE，主控只跑了 preflight 与 --catalog，没有 regress / regress --full / E16x",
+      ta.state === "READY_TO_MERGE" && e.runner.cmds.includes("preflight") && e.runner.cmds.includes("catalog") &&
+      !e.runner.cmds.includes("regress") && !e.runner.cmds.includes("regress-full-cli") && !e.runner.cmds.includes("cross-check"),
+      states(ctx) + " | " + e.runner.cmds.join(","));
+    expect("运行日志写明跳过与原因（预检与验收事实各一行）",
+      new RegExp(TA + "：\\[预检\\] ⏭ regress：按批次开关 skip_regress 跳过（改动 \\d+ 个文件都不在回归输入范围）").test(lg) &&
+      new RegExp(TA + "：\\[验收事实\\] ⏭ regress --full --with-cli：按批次开关 skip_regress 跳过").test(lg), lg.slice(-2500));
+    expect("事实块与 measurements 写“未跑（批次开关 skip_regress）”，并交代额外测试由验收线自行判断、在报告写明",
+      accPrompt.includes("- regress --full --with-cli：未跑（批次开关 skip_regress") && accPrompt.includes("需要额外测试由验收线自行判断") &&
+      (ta.measurements["regress --full --with-cli"] ?? "").includes("skip_regress") && (ta.measurements["preflight"] ?? "").includes("regress 跳过（skip_regress）"),
+      accPrompt.slice(0, 1500) + "\n" + JSON.stringify(ta.measurements));
+    const pfStep = (ta.stepLogs ?? []).find((s) => s.stage === "PREFLIGHT");
+    expect("步骤记录与状态迁移不再写“全量 regress 全绿”", pfStep !== undefined && pfStep.title === "主控预检（按批次开关跳过回归）" && pfStep.humanNote.includes("跳过全量 regress") &&
+      ta.history.some((h) => h.to === "ACCEPTING" && h.note.includes("按批次开关跳过全量 regress")), JSON.stringify(pfStep) + JSON.stringify(ta.history.slice(-3)));
+  }
+
+  // (B) 批次 defaults 打开、但改动触及回归输入（lib/）：开关失效，照常全量，并在日志与事实里写明触及了哪些文件
+  {
+    const e = makeEnv();
+    put(e.work, BATCH_REL + "/batch.json", batchJson({ extra: { defaults: { max_preflight_retries: 2, max_auto_rework: 1, impl_timeout_sec: 60, accept_timeout_sec: 60, skip_regress: true } } }));
+    G(e.work, ["add", "-A"]);
+    G(e.work, ["commit", "-q", "--no-verify", "-m", "[human] skip_regress defaults"]);
+    G(e.work, ["push", "-q", "origin", "develop"]);
+    const ctx = e.ctx();
+    await runBatch(ctx);
+    const ta = ctx.state.tasks[TA]!;
+    const lg = e.log.join("\n");
+    const accPrompt = e.runner.calls.find((c) => c.stage === "ACCEPTING")?.prompt ?? "";
+    expect("skip_regress 打开但改动触及 lib/：照常跑 regress 与 regress --full --with-cli",
+      ta.state === "READY_TO_MERGE" && e.runner.cmds.includes("regress") && e.runner.cmds.includes("regress-full-cli"), states(ctx) + " | " + e.runner.cmds.join(","));
+    expect("日志与事实块写明开关失效及触及的回归输入文件",
+      new RegExp(TA + "：\\[预检\\] ⚠ skip_regress 已打开，但改动触及回归输入（1 个：lib/aaa\\.txt），照常跑全量").test(lg) &&
+      accPrompt.includes("skip_regress 已打开，但改动触及回归输入（1 个：lib/aaa.txt），照常跑全量"), lg.slice(-2500) + "\n" + accPrompt.slice(0, 1200));
+  }
+}
+
 function caseTiming(): void {
   console.log("\n[T] 主控分步耗时的解析与汇总（T-20261130-orch-step-timing）");
   const table = [
@@ -2091,6 +2161,7 @@ async function main(): Promise<void> {
   await case10();
   await case11();
   await case12();
+  await case13();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(0) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

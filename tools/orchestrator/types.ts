@@ -60,6 +60,12 @@ export interface BatchDefaults {
   accept_timeout_sec: number;
   /** 超时后先发消息预警并宽限等待用户操作，超时无操作再自动熔断（默认 1800 秒 = 30 分钟；0 = 立即硬超时） */
   timeout_grace_sec?: number;
+  /**
+   * 关闭主控回归（T-20261130-skip-regress-switch，用户 2026-11-30 要求）：为 true 时 PREFLIGHT 不跑全量 regress、ACCEPTING 不跑
+   * regress --full --with-cli / E16x（preflight 与 --catalog 照跑），供文档设计类任务使用；需要额外测试由验收线自行判断、在报告写明。
+   * 失败关闭：任务改动里只要有一个文件不在回归中性路径内（gates.isRegressNeutralPath），开关自动失效、照常全量。可用 override 按任务设置。
+   */
+  skip_regress?: boolean;
 }
 
 export interface TaskSpec {
@@ -156,6 +162,10 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
         errors.push("defaults." + ek + " 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(ev));
       } else defaults[ek] = ev as EffortLevel;
     }
+    if (dIn["skip_regress"] !== undefined) {
+      if (typeof dIn["skip_regress"] !== "boolean") errors.push("defaults.skip_regress 必须是布尔值（true 关闭主控回归，供纯文档任务使用）");
+      else defaults.skip_regress = dIn["skip_regress"];
+    }
     if (dIn["impl_cli"] !== undefined && dIn["impl_cli"] !== "agy") errors.push('defaults.impl_cli V1 只能是 "agy"');
     if (dIn["accept_cli"] !== undefined && dIn["accept_cli"] !== "claude") errors.push('defaults.accept_cli V1 只能是 "claude"');
   }
@@ -195,6 +205,7 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
             errors.push(id + ".override." + ek + " 必须为 " + EFFORT_LEVELS.join(" | ") + "，实得 " + JSON.stringify(ov[ek]));
           }
         }
+        if (ov["skip_regress"] !== undefined && typeof ov["skip_regress"] !== "boolean") errors.push(id + ".override.skip_regress 必须是布尔值");
         spec.override = ov as Partial<BatchDefaults>;
       }
       tasks.push(spec);

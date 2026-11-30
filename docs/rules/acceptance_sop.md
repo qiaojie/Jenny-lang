@@ -40,6 +40,20 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 | 实施自检（G4 / `PREFLIGHT`） | `preflight.ts` + 全量 `regress.ts` + `regress.ts --catalog` | 不跑 `--full` 或 `--with-cli`（除非触及 `state_reset.ts`、`spec_corpus.ts`、`regress.ts`、`state_scan/guard.ts` 或新增模块级可变状态） |
 | **独立验收（G5 / `ACCEPTING`）** | 与最新基准对齐后的导出副本跑唯一一次 **`node tools/regress.ts --full --with-cli`** + `node tools/regress.ts --catalog` | 含进程内 5 遍语料顺序/随机交叉校验（`E16x`）与逐条 CLI 子进程零差异；原 `MERGE_GATE` 已合并取消，验收通过且主工作区干净时直接合入本地 `develop` 并提交 `plan.md` 关闭任务（不推送） |
 
+**文档设计类任务可关闭主控回归（`skip_regress`，用户 2026-11-30 要求）：**
+
+1. **怎么开：** 派单时在 `batch.json` 的 `defaults` 里写 `"skip_regress": true`（整批生效），或在单个任务的 `override` 里写（只对该单生效）。只给只改文档的任务开，例如设计卡、计划、交接单、验收报告类任务。
+2. **开了以后主控跳过什么：**
+   - `PREFLIGHT` 不跑全量 `regress.ts`，`ACCEPTING` 不跑 `regress --full --with-cli`（含 `E16x`）。
+   - `preflight.ts` 的 9 项与 `--catalog` 照跑。
+   - 运行日志、`runs/` 的“主控实测”和事实块都写“未跑（批次开关 skip_regress）”。
+3. **失败关闭：** 只有本单改动（相对 merge-base）的每个文件都在回归不读的路径里，开关才生效。
+   - 中性路径的唯一来源是 `tools/orchestrator/gates.ts` 的 `isRegressNeutralPath`。目前是 `docs/` 下除 `docs/design/specs/`、`docs/design/memory/`、`docs/design/archive/`、`docs/ledger/` 之外的目录，`docs/tests/` 只算顶层 `.md`，另加根目录 `MEMORY.md`。
+   - 只要有一个文件不在这个范围内（代码、规范、台账、探针语料、`.cases` / `.py` 等），开关自动失效，照常跑全量，并在日志和事实块写明触及了哪些文件。
+4. **验收线自己决定要不要补测：** 开关生效时，主控不替验收线做回归。
+   - 验收线读完改动后，自行判断本单是否需要额外测试（例如文档里给出的命令或数字要复现，或者要定点跑 `regress --only`、`spec_corpus`、探针）。
+   - 需要就在验收 worktree 里自己跑，并在验收报告写明跑了什么、结果如何；不需要也在报告里写一句理由。
+
 ### 2.3 四项确定性事实指标（触及 `compiler/src/`、`library/` 或规范时必核）
 
 1. **提交前查漏**：`node tools/preflight.ts --task <TaskID> --base develop`（核验 9 项：四大 `*-check`、三件套闭环、防越界与历史提交密钥扫描、`TEMP(` 登记、提交尾标、`impact_scan` 预测比对、R15 台账只追加、`patch_census` 双目录实跑、**形式化门禁**）。第 9 项形式化门禁：改动未触及 `formal/` 触发路径时 `SKIP`；触及时按命中路径跑 `node tools/formal_check.ts check --mode lean|tla|all`（Lean 轨 `X1`–`X5` 需 `lake`，TLA+ 轨 `X6` 需 TLC，缺工具判失败，不静默放行）。手动验收在导出副本上跑同一条命令；编排模式下这项事实由主控复用 `PREFLIGHT` 同提交结果或代跑（见上方编排模式提示）。`formal/README.md`、`formal/docs/`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json` 等纯文档或豁免表改动不触发。

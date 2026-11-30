@@ -213,6 +213,8 @@ export interface BatchDefaults {
   impl_timeout_sec: number;        // 默认 1800（30 分钟）
   accept_timeout_sec: number;      // 默认 1500（25 分钟）
   timeout_grace_sec?: number;      // 软超时宽限期，默认 1800（30 分钟；0 = 立即硬超时）
+  skip_regress?: boolean;          // 默认 false。true 时主控不跑全量 regress / regress --full --with-cli（文档设计类任务用，可 override 按单开）；
+                                   // 改动有任一文件不在 isRegressNeutralPath 范围内时失败关闭、照常全量；需要额外测试由验收线自行判断（验收 SOP §2.2）
 }
 
 export interface TaskSpec {
@@ -516,6 +518,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-11-30 | 批次开关 `skip_regress` 与 E16x 编译缓存（`T-20261130-skip-regress-switch`、`T-20261130-xcheck-compile-cache`） | `claude-code` | 起因：`B-20261129-s2-6-lower-design` 只改文档，主控仍跑了 3 轮全量 regress（共约 17 分钟）和一次 26 分钟的 E16x。① `BatchDefaults.skip_regress`（默认 false，可 `override` 按单开）：开启后 `PREFLIGHT` 不跑全量 regress、`ACCEPTING` 不跑 `regress --full --with-cli`，`preflight.ts` 与 `--catalog` 照跑；`gates.isRegressNeutralPath` 定义回归不读的路径，本单改动有任一文件超出时失败关闭、照常全量，并在日志与事实块写明；事实块交代额外测试由验收线自行判断（[验收 SOP](../../rules/acceptance_sop.md) §2.2）。② `spec_corpus.ts` 逐条起进程那一遍的子进程默认继承 `NODE_COMPILE_CACHE`（与 `regress.ts` 同目录）：编排器复用预检 42 项、只补跑 E16x 时直接调 `spec_corpus`，原先没有编译缓存。 |
 | 2026-11-28 | Wave 1 出口流程摩擦收口（`T-20261128-orch-wave1-friction`） | `claude-code` | ① `findUnconfirmedPreRunMarkers`：`validate` 与 `doPending` 拦截交接单里的开跑前未确认标记；② `doPrepare` 把 `.orchestrator/pending/` 里的决策单补进任务 worktree 并提交，`DecisionLogEntry.choiceLabel`；③ 提示词：设计卡确认项分两节、交接单错漏裁断次序、铁律 5 刹车与铁律原句对齐；④ `preflight` 的 `tools` 类型检查修复提示改直接调 `tsc`；⑤ `patch_census` `R` 列不计“设计卡”后的条款号列表。 |
 | 2026-11-28 | 用户确认形式化事实复用口径 | `agy-design` | 用户批准 `A2` 待裁定项（`gates.formalCacheUsable`：待验 `tip` 相对 `PREFLIGHT` 实测提交无合并提交且仅含 `docs/orchestrator/` 同步提交时允许复用），移除 §4.2 正文中的“待用户确认”标记。 |
 | 2026-11-28 | 形式化门禁接入（`T-20261127-formal-a2-pipeline-gates`，`A2`） | `claude-code` | 依据 [`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md) §4.2～§4.4 与 Q1/Q2：① 新增叶子模块 `tools/formal_check.ts`（`X1`–`X6`、TLC 原生 / JVM 双后端、`sync`，退出码只有 0 / 1）；② `preflight.ts` 新增第 9 项与 `--json` 顶层 `formal`，导出 `FORMAL_*_PATHS` / `classifyFormalPaths` / `formalModeFor`；`hookPreCommit` 加 `--mode static` 与“派生向量禁止手改”两条；③ `tickets.ts` 的 `IMPL_ARTIFACT_RE` 识别 `formal/`（排除 `formal/docs/`、`formal/README.md`）；④ 编排器：`TaskRunState.lastPreflightFormal`（`PREFLIGHT` 持久化、`store.ts` 加载校验）、`AcceptanceFacts.formal`（同提交复用 / 新合并提交且触及 `formal/` 时导出副本补跑 / 未触及记未跑）、`factsVerdict` 返工项、事实块一行、`ACCEPT_RETEST_PREFIXES` 加 `formal/`、提示词补形式化说明；⑤ 单测新增 `formal_check_test.ts`，三份既有单测各增用例组。正文 §2.2、§3.1～§3.3、§4.2、§6.2 同步。 |
