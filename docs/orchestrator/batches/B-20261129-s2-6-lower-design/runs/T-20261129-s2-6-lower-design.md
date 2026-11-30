@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261129-s2-6-lower-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261129-s2-6-lower-design
-- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：fd81fbca
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h25m（Agent 47m26s + 测试 37m35s）；消耗：agy 1.04M · claude 6.50M ($3.90)
+- 工作分支：orch/T-20261129-s2-6-lower-design；最新提交：52d5460c
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h30m（Agent 47m26s + 测试 43m3s）；消耗：agy 1.04M · claude 6.50M ($3.90)
 
 ## 状态迁移
 
@@ -22,10 +22,11 @@
 | 2026-11-30 22:25:17 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工熔断（验收线判定不宜自动续返工（doc_fix）：R7 与上轮 R2 同根因（审计真值）；决策单 docs/orchestrator/batches/B-20261129-s2-6-lower-design/decisions/T-20261129-s2-6-lower-design_Q1.md |
 | 2026-11-30 22:44:23 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按建议处理 |
 | 2026-11-30 22:54:48 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0f3af6cd |
+| 2026-11-30 23:00:22 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261129-s2-6-lower-design |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 6s · regress 5m27s · regress --catalog 0s；合计 5m33s
+- 预检分步耗时：preflight 5s · regress 5m22s · regress --catalog 0s；合计 5m28s
 - preflight：退出码 0；regress 42/42；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 26m7s · regress --catalog 0s · 导出基准树 1s；合计 26m9s
