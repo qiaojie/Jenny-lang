@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
+| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,6 +74,12 @@
 - **做了什么**：这一单把原本放在检查器目录下的三份纯语义基础模块和两小块纯类型工具完整搬到了中立层，不留旧路径转发，同时把全仓所有引用和既有门禁都切到了新位置，没有改动任何语言行为。同时新增了一道常驻导入方向守卫（E43）并接入回归，用来锁死未来共用降级层、运行时和核心层之间不能反向依赖检查器；我们用四刀撤回变异实测了这把锁，每一刀都精准报红。在干净导出副本上，全量 43 项回归、2795 条语料逐条起进程交叉校验、6777 个文件的影响面比对和提交前预检全部通过，没有引入任何静态诊断或运行时差异，现可转交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 41m44s · 测试耗时 0s · Token 540.5k（in 452.5k / out 88.0k / think 31.1k / cache 18.10M） · 1 轮
 - **相关产出**：提交 `b4810608` · [docs/log/tasks/T-20261201-s2-6-1-neutral-layer.md](../../../log/tasks/T-20261201-s2-6-1-neutral-layer.md) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
+
+#### 步骤 2：主控预检与全量回归（2026-12-01 00:57:57 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（43/43），已推送工作分支 orch/T-20261201-s2-6-1-neutral-layer。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m55s
+- **相关产出**：提交 `3fe57863`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +87,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-1-neutral-layer · S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 41m44s（Agent 41m44s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 48m39s（Agent 41m44s + 测试 6m55s）
 - **累计 Token 与费用**：agy 540.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-1-neutral-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [详细流水](runs/T-20261201-s2-6-1-neutral-layer.md)
 - **需你留意的任务事项（共 4 项）**：
