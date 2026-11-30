@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 3/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
+| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261129-s2-6-lower-design | 返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件 | 待拍板 | — | [decisions/T-20261129-s2-6-lower-design_Q1.md](decisions/T-20261129-s2-6-lower-design_Q1.md) |
+| Q01 | T-20261129-s2-6-lower-design | 返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件 | 已拍板 | 选 A：按建议处理 | [decisions/T-20261129-s2-6-lower-design_Q1.md](decisions/T-20261129-s2-6-lower-design_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -103,6 +103,12 @@
 - **做了什么**：这一轮实施方把上次提的六个问题大多改好了：借用参数不再被误报，导入守卫和现有代码不再冲突，漏掉的工具函数补齐了，差分工具里的归类也写清了。但我又查出同类缺口：运行时在销毁变量时，会先把还没销毁的变量从它的登记表里拿掉，而设计卡恰恰要在销毁钩子里做压力审计。这样审计会把正确的程序也报成错，最关键的那几个测试就分不出对错。这和上次“真值漏了途中值”是同一个根子，第二次出现了，建议让实施方改成一条统一规则（运行时从单一入口保证所有还持有引用的值都能被审计看到），而不是继续逐个窗口补，这个结构方案需要您点头。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m24s · 测试耗时 0s · Token 2.74M（in 28 / out 13.9k / think 4.7k / cache 2.67M） · $1.28 · 15 轮
 - **相关产出**：提交 `247e83df` · [docs/tests/2026-11-30_s2_6_lower_design_acceptance_rework.md](../../../tests/2026-11-30_s2_6_lower_design_acceptance_rework.md) · [docs/handoff/T-20261129-s2-6-lower-design.md](../../../handoff/T-20261129-s2-6-lower-design.md)
+
+#### 步骤 7：人工决策 Q1（选 A）（2026-11-30 22:44:23 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按建议处理。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261129-s2-6-lower-design/decisions/T-20261129-s2-6-lower-design_Q1.md](decisions/T-20261129-s2-6-lower-design_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -110,7 +116,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-s2-6-lower-design · S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档）
 
-- **结论**：当前等待你拍板（返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h14m（Agent 37m4s + 测试 37m35s）
 - **累计 Token 与费用**：agy 855.5k · claude 6.50M ($3.90)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [详细流水](runs/T-20261129-s2-6-lower-design.md)
