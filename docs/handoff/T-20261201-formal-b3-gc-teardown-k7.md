@@ -149,3 +149,86 @@
 
 1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261201-formal-b3-gc-teardown-k7` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 第 0 步核对补充（claude-acceptance，2026-11-30）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：DEAD 时机】“对不变量无影响”成立，但对向量有影响：§0.7.1 Schema 在每步 expectObserve 与 Fatal 轨迹（K7-V05/V06）finalExpect 都导出了 gcDead。若 jrt 按 runtime/04 §3.2 在第 1 阶段统一置 DEAD，清扫中途各步和二次故障终态的 gcDead 会和模型不一致，等于逼 S2.7 二选一。要求：逐步观测改用 next/03 §6.4“逐对象提交”口径，即 gcTeardownCounts，或改名为 gcCommitted（已入 pendingFree）；gcDead 只在两种读法一致的点断言，也就是非 Fatal 路径离开清扫后（A13-R10 检查点），清扫中途和 Fatal 终态不断言未提交 W 对象的 DEAD 位。§0.5 的结论要按此修订。
+- 【确认项 2 答复】确认变异 ID 用 K7-M1～K7-M6，第 5 项 rc_only 拆成“跳过 2.2”和“Debug 第 5 步报 GC_CYCLE_LEAK_DETECTED”两刀（tools/formal_check.ts:630 要求变异 ID 全文件唯一，已核实）。
+- 【确认项 3 答复】确认新建独立的 export_teardown_vectors.ts、不改 export_traces.ts。活性 Prop_EventuallyTerminates 可选：保留时须记录带与不带 PROPERTY 的实测耗时对比；所有变异的 expectInvariant 只能绑定 INVARIANT，因为 formal_check.ts:977 只匹配“Invariant … is violated”。
+- 【Deferred 初态可达性】standard 拓扑把 h2 设成 Deferred 且 borrow=0 进入 Destroying，这和 next/05 §2.2 第 3 条冲突：Destroying 之前最后一个 guard 归还时会当场析构，所以不会剩下 borrow=0 的 Deferred。它也和 next/03 §12 K3-T1 冲突。要求二选一：standard 下 h2 改为 Live；或者保留，但在 initTopo 与向量里明确标成“防御/运行时缺陷注入初态”，基线 K7-V01 不得用这个初态充当“合法正常结束”。K7-M4 的杀伤靠 deferred_guard 拓扑也能达成（guard 在 Destroying 期间归还后，h2 是 Deferred 且 borrow=0，仍须由工作集析构），改完须实测确认仍被杀。建议（非强制）：补一种合法场景，即 h1 钩子内对未处理的 h3 调 get() 再归还，对应 next/05 §2.2.1 第 2 条括注和第 5 条，用来覆盖 Destroying 期间 guard 归还只减计数。
+- 【不变量非空转】① Inv_WorkSetMonotone：history 变量 hWorkSetMaxSize 必须记录前一状态的工作集大小（hWorkSetMaxSize' = Cardinality(hWorkSet)），不能与 hWorkSet' 同步取新值，否则恒真。② Inv_NoUserCodeInSteps3467：userCodeRan 应由本步钩子计数（fieldExec、teardowns、tls destroys 等）是否增长推出，不能在第 3、4、6、7 步动作里直接写死 FALSE，否则只是复述守卫。③ Inv_DrainedSafe：UAF_BUG 必须有真实产生路径，例如探针按表项存储状态求值，否则该不变量恒真。
+- 【补变异】现有 6 刀没有一刀落在 Inv_NoDoubleRelease（A13-R9）、Inv_SweepClean（R10）、Inv_RetainedTable（R11）上。至少补 1 刀登记进 mutations.json，针对 A13-R9 的 Inv_NoDoubleRelease，例如拆边指向存活对象后不清槽，续做或重入时重复 release；R10、R11 及第 ② 条各不变量，在日志里记录一次性本地变异实测，证明不变量会变红。
+- 【A13-R3/R5“拆边时故障”】35 号表 A13-R3 写的是“拆边或析构时报一次可恢复故障”，R5 写的是“逐边或逐对象处理时”，设计卡只在 Sweep_TeardownField 注入。要求在 Sweep_DetachEdge 加抽象的故障注入参数（测试注入，不算用户代码，不影响 Inv_NoUserCodeInSteps3467），并至少导出一条“拆边中途首次故障后续做、已清的边不重复 release”的轨迹，按 next/03 §6.4 逐对象提交段落和 K7 §5.1。若认为不可达，须在日志里引条款写明理由并登记为告知项。
+- 【R9 可观测量】现在的 Schema 没有任何能证明“指向存活对象的边恰好 rc-- 一次”的观测量，K7-V10/V11 断言不了 A13-R9 的核心期望。要求对存活（非 W）对象导出规范层面的强计数 rc（next/03 §6.4 用语），或导出各存活目标被 release 的次数；不得用 jrt 私有字段名。
+- 【第 7 步 arena 保留条件】next/03 §12 第 7 步写的是“防御分支保留了句柄表，且被保留对象可达 BumpArena”时，arena 表才一同保留。S7_ReleaseMetadata 现在只要有 Retained 项就无条件保留 arena 表。要求把条件按原文写进模型（例如给保留闭包加一个是否可达 arena 的属性），或者在拓扑说明里写明 h2 一定带 arena 关联、两者在本小世界中等价。
+- 【claimedFullCleanup 口径】§0.3.4 第 18 条里 HasResidualAtS5 只在 rc_only_debug 分支赋值，于是 rc_only_release 泄漏 g1～g4（A10 受控例外）时仍会导出 claimedFullCleanup=true，和该字段“宣称全量回收”的字面意思冲突。要求在日志里给这个字段一个能对应到 jrt 公开观测量的明确定义：要么在 Release 有残余时置 FALSE，要么把它限定为“未因故障中止”并改名。不得引入规范没有的新诊断。
+- 【GC_CYCLE_LEAK_DETECTED 条数】next/03 §13.4 没有规定按域报一次还是按 SCC 各报一次。K7-V15 的残余集含两个 SCC，向量对这条诊断只能断言“出现过（至少 1 次）”且位于拆边之前，导出脚本与 Schema 说明里不得把条数写死；模型内部“每类至多 1 次”的抽象须在 README 写明。
+- 【建模边界补记】在 §0.3.2 补写：不建模 --strict-gc-cycles 升格；不建模第 2.2、5 步钩子访问 @tls 得 DOMAIN_SEALED_ACCESS（next/03 §12 第 5 步 C-23 已接受边界）。另在“需留意事项”登记第二处措辞差异：runtime/04 §3.2 第 2 阶段写成逐对象交错，next/03 §6.4 加 K7 §5.1 是两遍；模型按主规范两遍处理，S2.7 回放须支持这个顺序。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方：** `agy-code`（2026-12-01）
+- **实现提交：** `33bb0c18`（`feat(formal)`）；任务日志与汇总提交见后继 `docs(tasks)` 提交
+- **主要交付：**
+  1. 新建 [`formal/tla/GcTeardownK7.tla`](../../formal/tla/GcTeardownK7.tla)（1,036 行）与 [`GcTeardownK7.cfg`](../../formal/tla/GcTeardownK7.cfg)（17 行）：覆盖域结束第 2～7 步三层续点、首次故障续做与二次故障升格 `FAULT_DURING_TEARDOWN`、2.1 句柄表（`Live`/`Deferred`/合法临时 guard/级联主柄析构/防御保留）、2.2/5 清扫两遍拆边与逐对象提交、`rc_only` Debug/Release 分流及第 7 步表头与 arena 元数据条件保留；含 11 条非空转安全不变量、`TypeOK` 与活性 `Prop_EventuallyTerminates`；
+  2. 新建 [`formal/tla/GcTeardownK7Trace.tla`](../../formal/tla/GcTeardownK7Trace.tla)（157 行）、[`GcTeardownK7Trace.cfg`](../../formal/tla/GcTeardownK7Trace.cfg)（7 行）与独立纯 Node 导出脚本 [`formal/tla/export_teardown_vectors.ts`](../../formal/tla/export_teardown_vectors.ts)（737 行，严格 `tsc` 0 错误）；
+  3. 追加登记 [`formal/tla/mutations.json`](../../formal/tla/mutations.json)（7 刀撤回变异 `K7-M1`～`K7-M7`、`auxiliary` 与 `vectorExports`），经 `node tools/formal_check.ts sync --mode tla` 导出 16 条互异公开向量 [`formal/vectors/gc_teardown_k7_vectors.json`](../../formal/vectors/gc_teardown_k7_vectors.json)（682,282 字节，100% 覆盖 `M5` 8 条 `A13-R2/R3/R5/R6/R7/R9/R10/R11` + 无故障基线 + `rc_only` Debug/Release + 防御保留含/不含 arena + 拆边中途故障续做 + 合法临时 guard）；`gc_rc_guard_traces.json`（64,921 字节）逐字节零变化；
+  4. 补充 [`formal/tla/README.md`](../../formal/tla/README.md)（含供 `S2.7` 逐条核对的 `K7-D1`～`K7-D11` 防线清单）、[`formal/README.md`](../../formal/README.md) 与任务日志 [`docs/log/tasks/T-20261201-formal-b3-gc-teardown-k7.md`](../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md)（含第 0 步核对 12 条补充逐项落实记录与 `A13-R ↔ 不变量 ↔ 变异 ↔ 向量` 对照表）。
+- **提交态实测（`33bb0c18` 导出副本）：**
+  - TLC 基准穷举（含活性）：41,606 states generated / 24,722 distinct states / 深度 57 / 耗时 8.28s（不带活性 4.62s；导出副本 `X6` 8.5s），0 违例、0 死锁；
+  - `node tools/formal_check.ts check --mode tla`：`[PASS] X6`（`GcRcGuard` + `GcTeardownK7` 基准 0 违例，`M1`–`M5` 与 `K7-M1`～`K7-M7` 12/12 刀全杀，两份向量逐字节一致）；另 5 刀一次性本地变异实测证明其余 5 条不变量均非空转精准变红；
+  - 真实 `tools/githooks/pre-commit` 测试：单暂存新向量被拒（退出码 1），与模型源同批暂存通过；
+  - 四个 `*-check` 零漂移，`regress.ts` **43/43 通过**（347.3s，E42 120/120 + 198/198），`--catalog` 309/309 一致。
+- **台账：** 无需更新台账。
+- **交接与告知：** 详任务日志 `## 需留意事项（告知）`（`DEAD` 时机与 `gcCommitted` 公开口径、清扫两遍 vs 交错顺序、`GC_CYCLE_LEAK_DETECTED` 诊断条数抽象、多模型变异 ID 全局唯一规范）；`gc_teardown_k7_vectors.json` 的 `jrt` 回放留交 `S2.7` 承接。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** claude-acceptance（2026-12-01），报告 [`2026-11-30_formal_b3_gc_teardown_k7_acceptance.md`](../tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance.md)
+- **已核实：** 基准 41,606 / 24,722 / 深度 57、0 违例；`K7-M1`～`K7-M7` 击中的不变量与步数与日志一致；导出脚本严格 `tsc` 通过；真实钩子拒绝只暂存向量；B1 向量与源码未动；M5 8 条 A13-R 都有向量对应，期望与 35 号表一致；DEAD 时机对不变量无影响的判断成立。
+- **退回原因（`test_gap`）：** 独立做了 10 刀变异，8 刀变红，2 刀漏锁：
+  - HM4：拆边时指向 W 中对象也 `rc--`，不变量与向量都全绿，导出向量逐字节不变，违反 next/03 §6.4 第 4 条第 2 项；
+  - HM5：`Drained` 期探针返回 `OK`，不变量全绿，只靠向量导出失败关闭兜住。
+- **返工清单：**
+  1. 补不变量锁住“指向 W 中对象只清槽、不维护计数”（如 `alive ∧ ¬dead ⇒ rc > 0`），并登记第 8 刀变异；
+  2. 让 `Inv_DrainedSafe` 断言探针只得 `Invalid`（如 `handleOpLog ∈ {"NONE", "Invalid"}`），建议同登记一刀；
+  3. 在向量 `diagnosticSemantics` 与 README 写明 `gcAlive` 为“未逐对象提交”口径（或从清扫中途 / `Fatal` 步去掉），重新 `sync`；
+  4. 写明 `obj = 0`、`edgeIdx = 0`、`field = 0` 哨兵步的含义与 jrt 原语；
+  5. 同步 README §4.3、§5 `K7-D6` / `K7-D7` 与日志 §2、§3.2，重跑 X6 与 `preflight`，只报实测。
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方：** `agy-code`（2026-12-01）
+- **返工实现提交：** `b0b9021c`（`feat(formal)`）；返工日志与汇总提交见后继 `docs(tasks)` 提交
+- **返工 5 项 + 顺手收紧全部关闭：**
+  1. 新增冻结快照 `whiteRcSnap` 与第 12 条语义不变量 `Inv_WhiteRcUntouched` 锁死 `next/03 §6.4 #4`“指向 `W` 内对象只清槽不动 `rc` 且未提交对象 `rc > 0`”，登记第 8 刀变异 `K7-M8`（15 步 / 第 16 态击红）；
+  2. 强化 `Inv_DrainedSafe` 断言 `handleOpLog ∈ {"NONE", "Invalid"}`，登记第 9 刀变异 `K7-M9`（`Drained` 探针返回 `"OK"`，10 步 / 第 11 态击红）；
+  3. 在向量顶层 `diagnosticSemantics.gcAliveScope` 与 `formal/tla/README.md` §4.2 明确定义 `gcAlive = gcObjs − gcCommitted`（尚未逐对象提交，不对应 `DEAD` 位），经 `node tools/formal_check.ts sync --mode tla` 重新导出 `formal/vectors/gc_teardown_k7_vectors.json`（16 条 / 683,477 字节；`gc_rc_guard_traces.json` 64,921 字节零变化）；
+  4. 在向量顶层 `sentinelStepSemantics`、`formal/tla/README.md` §4.4 与任务日志 §0.7.3 补齐 `Sweep_DetachEdge` / `Sweep_TeardownField` 的 `obj=0`、`edgeIdx=0`、`field=0` 三类哨兵步语义及对应 `jrt` 驱动原语；
+  5. 顺手收紧合法 `standard` 拓扑下 `h1` 钩子临时 guard 生命期（`S2_1_CommitItem` 要求 `h=1 => hSlot[3].borrow=0`），同步更新 `README` §4.3/§5、`formal/README.md` 与任务日志 §2/§6。
+- **返工提交态实测（`b0b9021c` 导出副本）：**
+  - TLC 基准穷举（12 条语义不变量 + `TypeOK` + 活性 `Prop_EventuallyTerminates`）：36,012 states generated / 21,450 distinct states / 深度 57 / 耗时 7.70s（对照不带活性 4.64s；导出副本 `X6` 7.9s），0 违例、0 死锁；
+  - `node tools/formal_check.ts check --mode tla`：**`[PASS] X6`**（`GcRcGuard` 49.5s 0 违例、`GcTeardownK7` 7.9s 0 违例、`M1`–`M5` 与 `K7-M1`～`K7-M9` 14/14 刀全杀、两份向量逐字节一致）；
+  - `regress.ts`：**43/43 通过**（337.6s，四个 `*-check` 零漂移，E42 `predicate 120/120, matrix 198/198`），`--catalog` 309/309 一致。
+- **台账：** 无需更新台账。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** claude-acceptance（2026-12-01），报告 [`2026-11-30_formal_b3_gc_teardown_k7_acceptance_rework.md`](../tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance_rework.md)
+- **核对：**
+  - 上轮 5 条返工项全部关闭；
+  - 基准 36,012 / 21,450 / 深度 57，0 违例；
+  - `K7-M8` 击中 `Inv_WhiteRcUntouched`、`K7-M9` 击中 `Inv_DrainedSafe`，均复测变红；
+  - 复核轮独立变异 NM2、NM4、NM6 均变红，其中 NM6 证明快照子句不空转；
+  - 向量只有 K7-V14 的步骤顺序随临时 guard 收紧而变化，B1 向量与源码零改动；
+  - 修法均为根本。
+- **告知：**
+  - 临时 guard 生命期只在动作守卫里收紧，没有对应的不变量；
+  - `liveEdgeReleaseCounts` 写死小世界拓扑；
+  - R9“拆边一半不可观察”与第 4、6 步的 `get` 探针留给 S2.7 回放补。
