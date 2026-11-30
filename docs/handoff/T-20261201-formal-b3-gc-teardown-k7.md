@@ -185,6 +185,21 @@
 - **台账：** 无需更新台账。
 - **交接与告知：** 详任务日志 `## 需留意事项（告知）`（`DEAD` 时机与 `gcCommitted` 公开口径、清扫两遍 vs 交错顺序、`GC_CYCLE_LEAK_DETECTED` 诊断条数抽象、多模型变异 ID 全局唯一规范）；`gc_teardown_k7_vectors.json` 的 `jrt` 回放留交 `S2.7` 承接。
 
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线：** claude-acceptance（2026-12-01），报告 [`2026-11-30_formal_b3_gc_teardown_k7_acceptance.md`](../tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance.md)
+- **已核实：** 基准 41,606 / 24,722 / 深度 57、0 违例；`K7-M1`～`K7-M7` 击中的不变量与步数与日志一致；导出脚本严格 `tsc` 通过；真实钩子拒绝只暂存向量；B1 向量与源码未动；M5 8 条 A13-R 都有向量对应，期望与 35 号表一致；DEAD 时机对不变量无影响的判断成立。
+- **退回原因（`test_gap`）：** 独立做了 10 刀变异，8 刀变红，2 刀漏锁：
+  - HM4：拆边时指向 W 中对象也 `rc--`，不变量与向量都全绿，导出向量逐字节不变，违反 next/03 §6.4 第 4 条第 2 项；
+  - HM5：`Drained` 期探针返回 `OK`，不变量全绿，只靠向量导出失败关闭兜住。
+- **返工清单：**
+  1. 补不变量锁住“指向 W 中对象只清槽、不维护计数”（如 `alive ∧ ¬dead ⇒ rc > 0`），并登记第 8 刀变异；
+  2. 让 `Inv_DrainedSafe` 断言探针只得 `Invalid`（如 `handleOpLog ∈ {"NONE", "Invalid"}`），建议同登记一刀；
+  3. 在向量 `diagnosticSemantics` 与 README 写明 `gcAlive` 为“未逐对象提交”口径（或从清扫中途 / `Fatal` 步去掉），重新 `sync`；
+  4. 写明 `obj = 0`、`edgeIdx = 0`、`field = 0` 哨兵步的含义与 jrt 原语；
+  5. 同步 README §4.3、§5 `K7-D6` / `K7-D7` 与日志 §2、§3.2，重跑 X6 与 `preflight`，只报实测。
+
 ## 完成情况汇总（返工）
 
 - **状态：** 🔎 自检通过，待独立验收
@@ -201,18 +216,3 @@
   - `node tools/formal_check.ts check --mode tla`：**`[PASS] X6`**（`GcRcGuard` 49.5s 0 违例、`GcTeardownK7` 7.9s 0 违例、`M1`–`M5` 与 `K7-M1`～`K7-M9` 14/14 刀全杀、两份向量逐字节一致）；
   - `regress.ts`：**43/43 通过**（337.6s，四个 `*-check` 零漂移，E42 `predicate 120/120, matrix 198/198`），`--catalog` 309/309 一致。
 - **台账：** 无需更新台账。
-
-## 验收结论
-
-- **结论：** 退回返工
-- **验收线：** claude-acceptance（2026-12-01），报告 [`2026-11-30_formal_b3_gc_teardown_k7_acceptance.md`](../tests/2026-11-30_formal_b3_gc_teardown_k7_acceptance.md)
-- **已核实：** 基准 41,606 / 24,722 / 深度 57、0 违例；`K7-M1`～`K7-M7` 击中的不变量与步数与日志一致；导出脚本严格 `tsc` 通过；真实钩子拒绝只暂存向量；B1 向量与源码未动；M5 8 条 A13-R 都有向量对应，期望与 35 号表一致；DEAD 时机对不变量无影响的判断成立。
-- **退回原因（`test_gap`）：** 独立做了 10 刀变异，8 刀变红，2 刀漏锁：
-  - HM4：拆边时指向 W 中对象也 `rc--`，不变量与向量都全绿，导出向量逐字节不变，违反 next/03 §6.4 第 4 条第 2 项；
-  - HM5：`Drained` 期探针返回 `OK`，不变量全绿，只靠向量导出失败关闭兜住。
-- **返工清单：**
-  1. 补不变量锁住“指向 W 中对象只清槽、不维护计数”（如 `alive ∧ ¬dead ⇒ rc > 0`），并登记第 8 刀变异；
-  2. 让 `Inv_DrainedSafe` 断言探针只得 `Invalid`（如 `handleOpLog ∈ {"NONE", "Invalid"}`），建议同登记一刀；
-  3. 在向量 `diagnosticSemantics` 与 README 写明 `gcAlive` 为“未逐对象提交”口径（或从清扫中途 / `Fatal` 步去掉），重新 `sync`；
-  4. 写明 `obj = 0`、`edgeIdx = 0`、`field = 0` 哨兵步的含义与 jrt 原语；
-  5. 同步 README §4.3、§5 `K7-D6` / `K7-D7` 与日志 §2、§3.2，重跑 X6 与 `preflight`，只报实测。
