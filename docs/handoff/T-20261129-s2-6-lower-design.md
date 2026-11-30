@@ -11,9 +11,7 @@
 
 ## 开跑前待用户确认
 
-<!-- NEED_USER_CONFIRM -->
-
-- [ ] **`B2` 前置**：[形式化协同设计](../design/tools/formal_pipeline_integration_design.md) §6 阶段 B（2026-11-27 用户拍板）要求 `B2` `formal/JennyCore/GcCycleAudit.lean`（异构图步进守恒、跨堆环充要判据、“先析构后摘根”定理，导出 `gc_cycle_audit_cases.json`）**在 `S2.6` 结构设计卡评审前落地**。起草时 `B2` 尚未开工、交接单未起草。本单的验收就是设计卡评审，编排器会一口气从写卡跑到评审，中间停不下来。推荐 **A**：先起草并跑 `B2`，`B2` 合入后再开本单，卡里直接引用已证定理与导出向量。备选 **B**：本单先开跑，卡里给 `B2` 留引用位；验收线评审时 `B2` 尚未合入则判“不通过（前置未满足）”，`B2` 合入后再派复核单——等于改了 2026-11-27 的排期，需你明确同意。
+- [x] **`B2` 前置**（用户 2026-11-30 选 **A**，见文末“用户已定”）：[形式化协同设计](../design/tools/formal_pipeline_integration_design.md) §6 阶段 B（2026-11-27 用户拍板）要求 `B2` `formal/JennyCore/GcCycleAudit.lean`（异构图步进守恒、跨堆环充要判据、“先析构后摘根”定理，导出 `gc_cycle_audit_cases.json`）**在 `S2.6` 结构设计卡评审前落地**。起草时 `B2` 尚未开工、交接单未起草。本单的验收就是设计卡评审，编排器会一口气从写卡跑到评审，中间停不下来。推荐 **A**：先起草并跑 `B2`，`B2` 合入后再开本单，卡里直接引用已证定理与导出向量。备选 **B**：本单先开跑，卡里给 `B2` 留引用位；验收线评审时 `B2` 尚未合入则判“不通过（前置未满足）”，`B2` 合入后再派复核单——等于改了 2026-11-27 的排期，需你明确同意。
 
 确认后移除上面的注释标记、把该项勾成 `[x]`（或写明改选），结论写进“用户已定”。
 
@@ -99,3 +97,7 @@
 
 1. 全部改动提交到 `orch/T-20261129-s2-6-lower-design`（主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261129-s2-6-lower-design` 与 `Co-Authored-By` 三行连写在最后一段），**不要手动 `git push`**。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 用户已定
+
+- **`B2` 前置（2026-11-30，用户选 A）**：先跑 `B2` [`T-20261130-formal-b2-gc-cycle-audit`](./T-20261130-formal-b2-gc-cycle-audit.md)（批次 [`B-20261130-formal-b2-gc-cycle-audit`](../orchestrator/batches/B-20261130-formal-b2-gc-cycle-audit/plan.md)），**`B2` 验收合入 `develop` 并推送后再开本批次**；设计卡 C.4 直接引用 `B2` 已证定理与导出向量 `formal/vectors/gc_cycle_audit_cases.json`。不改 2026-11-27 拍板的排期。
