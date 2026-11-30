@@ -101,3 +101,85 @@
 ## 用户已定
 
 - **`B2` 前置（2026-11-30，用户选 A）**：先跑 `B2` [`T-20261130-formal-b2-gc-cycle-audit`](./T-20261130-formal-b2-gc-cycle-audit.md)（批次 [`B-20261130-formal-b2-gc-cycle-audit`](../orchestrator/batches/B-20261130-formal-b2-gc-cycle-audit/plan.md)），**`B2` 验收合入 `develop` 并推送后再开本批次**；设计卡 C.4 直接引用 `B2` 已证定理与导出向量 `formal/vectors/gc_cycle_audit_cases.json`。不改 2026-11-27 拍板的排期。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方与日期**：`agy-code`（2026-11-30）
+- **交付物与提交**：
+  - 结构设计卡 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`760c8533`，746 行，基于 `HEAD = b00515e9` 覆盖 A～F 全部问题、SOP §4.2 四项必备内容与 `FC-1`～`FC-16` 失败关闭清单）；
+  - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（含双向链接、需留意事项与流程摩擦）。
+- **结论摘要**：`## 待用户裁定项` 为“无”；`## 请验收线确认项` 列 5 项工程口径供评审确认；无需更新台账；未改动任何规范、真值源、编译器、运行时、语料、标准库或基准。
+- **自检验证**：设计卡 70 处核心 `文件:行号` 断言经自动化脚本核对一致；提交态 `docs_audit` 失效链接 `0`，`preflight` 退出码 `0`。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方与日期：** `claude-acceptance`（2026-11-30），报告 [`2026-11-30_s2_6_lower_design_acceptance.md`](../tests/2026-11-30_s2_6_lower_design_acceptance.md)。
+- **核对结果：** `B2` 前置已满足；约 60 处 `文件:行号` 断言抽查全部一致；SOP §4.2 四项必备内容齐全；`B2` 定理与 24 条向量的字段对应正确；四单拆分有依赖先后，文件归属无冲突。
+- **退回原因（设计卡文字返工，不改代码）：**
+  1. **R1**：悬根判据 ② 按 `TrueDirectRoots` 判齐，过严。`W2-4` 规定登记的借用形参（如 `f(a.b)`）所指对象可达但不是直接根，会被误报。应改为对齐 `TrueReachable`（`B2` 的 `M' ⊆ Reachable` 前提），另给 `jrt` 侧的槽绑定核对；
+  2. **R2**：独立真值漏了途中值。压力模式在 `gcAlloc` / `gcFn` 前审计时，载荷与环境只是 JS 实参（`gc_rt.ts:301-315`、`jrt.ts:1358`），步进守恒校验会误断言。需列全途中持有者，并说明 `jrt` 侧怎样纳入真值；
+  3. **R3**：`E43` 规则与 `runtime/arena_rt.ts:30` 现有的 `import type` 冲突；
+  4. **R4**：`sema/type_subst.ts` 的抽取漏了 `replaceProjHead`（`type_utils.ts:166`）和 `intLitValue`（`:447`）两个依赖；
+  5. **R5**：新增的 `GC_AUDIT_*` 在 `tools/ref_exec.ts` 差分分类里的归属没写，文件也没归入任何实施单；
+  6. **R6**：`B2` 模型里影子槽计入 rc，而借用槽不持 rc，这层抽象映射与 `E18` 回放构图的规则没写明。
+- **请验收线确认项答复：** 第 1、2、4、5 项确认（各附补充）；第 3 项（默认 `"normal"`）在 R1、R2 修正前暂不确认。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方与日期**：`agy-code`（2026-11-30 返工轮）
+- **交付物与提交**：
+  - 结构设计卡 v2 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`b37e0764`，782 行）；
+  - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（已补全返工对照表、实测验证与需留意事项）。
+- **逐项返工关闭摘要**：
+  1. **R1（悬根判据与 `W2-4` 兼容）**：悬根条件 ② 改为 `!TrueReachable.has(o)`（对齐 `B2` `:5863`/`:6865` `M' ⊆ Reachable(s)`，零误报 `W2-4` 借用形参与借用模式绑定）；同时在 `JnGcShadowFrame` 新增 `jrt` 侧 `boundCells: (Cell | null)[]`，新增悬根条件 ③ 独立核对死槽未置 `NULL`（`STALE_SLOT_NOT_NULLED`）与 `mut p: gc T` 覆写失同步（`STALE_SLOT_MISMATCH`），同步更新 `FC-8`、`FC-15` 与 `M3`。
+  2. **R2（独立真值 5 类途中持有者闭环）**：在 §3.5、§4.2.A 与 §4.3 全量盘点 `gcAlloc` 载荷、`gcFn` 闭包 `env`、`rt.box`/`rt.newHandle`、`emitReturnCode` 返回中值与 `own` 实参移交共 5 类途中持有窗口——`gen.ts` 走 `rt.gcAllocFromLoc`/`rt.gcFnFromLoc` 先入 `rt.temps` 再审计，`Runtime` 自建独立 `returnTransitStack`（绝不读 `lower/` `__ret_slot`，严格保 `G1`），单测直调 `gcAlloc`/`gcFn` 经 `pendingValues` 纳入真值。
+  3. **R3（`E43` 与 `arena_rt.ts:30` 兼容）**：§3.4 与 `FC-1` 明确 `lower_import_guard.ts` 区分 `import type` 与值导入——`runtime/{gc_rt,gc_audit,golden_stream}.ts` 仍零 `src/**`；`runtime/arena_rt.ts` 禁一切 `src/**` 值导入及 `src/{verify,backend,sema}/**` 全部导入，仅放行来自 `src/core/**` 的纯 `import type`（兼容 `arena_rt.ts:30`）。
+  4. **R4（`sema/type_subst.ts` 完整依赖与消费方）**：§1.4 与 `S2.6-1` 完整迁出全部 7 符号（`expandAliasWithMap`、`isAbstractAssocProj`、`isConcreteAssocProj`、`ProjTraitLookup`、`replaceProjHead`、`substTypeParamsStatic`、`intLitValue`），全仓共 38 个不重复文件（含 15 处 `type_subst` 消费方），并显式注明历史脚本 `compiler/tools/decl_split_manifest.ts` 不改动。
+  5. **R5（`GC_AUDIT_*` 差分与 Fuzz 分类 + 归属 `S2.6-3`）**：§2.1、§4.2.C、§4.1、§7.1 明确绝不将 `GC_AUDIT_*` 加入 `CAPTURE_TAGS`/`ARENA_CAPTURE_TAGS`，在 `corpus.ts` 增 `isGcAuditViolation`，`ref_exec.ts`（`:208-211`、`--neg`/`--neg-arena`）与 `fuzz.ts`（`:1364-1375`）一律抢先归入 `auditDefects` 并强制退出码 `1`（严禁计入 `rejectedBad`/`knownGap`）；明确 `S2.6-2b` 默认 `gcAuditMode: "off"`、`S2.6-3` 归属 `corpus.ts`/`ref_exec.ts`/`fuzz.ts` 并同步翻转默认 `"normal"`。
+  6. **R6（`B2` `shadowInDeg` 抽象映射与 `E18` 回放）**：§4.4.A 写明 `GcCycleAudit.lean:338, 354` `shadowSlots` 对应 `jrt` 拥有单元，而 `W2-4` 借用槽不持 `rc` 落在 `shadowInDeg` 之外且保 `M' ⊆ Reachable(s)`；§4.4.B 规定 `E18` 回放每条 `shadowRoots`/`compositeRoots` 必须同步创建 `rt.scopes` 拥有 `Cell` 并绑定 `boundCells`，保 `FC-14` 守恒。
+  7. **确认项 #3 补充**：§4.1、§4.3 与确认项 #3 显式明确 `S2.6-3` 起 **`jenny run` CLI 与 `Runtime`/`regress`/`ref_exec`/`fuzz` 一并默认开启 `gcAuditMode: "normal"`**（零非 GC 税，支持 `--gc-audit=off|normal|stress` 覆盖）。
+- **结论与验证**：纯文档返工（未改动任何代码、规范、真值源、语料、标准库或基准）；无需更新台账；新增行号断言全部在 `5f469358` 上逐行实测一致；`docs_audit` 与 `preflight` 均于提交态校验通过。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收方与日期：** `claude-acceptance`（2026-11-30），报告 [`2026-11-30_s2_6_lower_design_acceptance_rework.md`](../tests/2026-11-30_s2_6_lower_design_acceptance_rework.md)。
+- **上轮项：** R1、R3、R4、R5、R6 关闭（R6 附一处措辞勘误：只读借用形参 cell 实际是 `owned = true`、值为 `Loc`）；R2 部分关闭。
+- **新发现 R7（与 R2 同根因）：** 审计真值仍漏“析构途中”的值。`jrt` 的 `exit` 先弹出作用域再逐个析构（`jrt.ts:1886`），`tend` 先弹出临时值再析构（`:3401`），`assign` 的旧值在析构时只剩 JS 局部变量（`:1999-2004`），`dropValue` 先运行钩子后释放字段。卡 §4.3 自己规定栈上 `drop` 钩子里的分配要做压力审计，这些窗口会让步进守恒校验和悬根判据 ② 误报，先红矩阵第 ⑳ 格和变异 `M6` 因此无法区分对错。
+- **要求：** 不再逐个列举窗口，改为写一条结构性不变式（任何持有 rc 份额的存活值，在审计点上都必须能从 `jrt` 自有登记处找到），并说明 `jrt` 怎样从单一入口保证这一点（例如由 `dropValue` 自己维护“析构中”登记）。同时写明部分析构值的计数口径和对应的失败关闭防线。按铁律 5，同根因第二次出现，结构方案需请用户确认。
+
+---
+
+## 人工决策记录（Q1：第 2 轮验收仍要求返工，未满足自动续返工条件）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按建议处理
+- **拍板人与时间：** human，2026-11-30 22:44:23 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261129-s2-6-lower-design/decisions/T-20261129-s2-6-lower-design_Q1.md`
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方与日期**：`agy-code`（2026-11-30 第 2 轮返工，按用户决策 Q1 选 A 执行）
+- **交付物与提交**：
+  - 结构设计卡 v3 [`docs/plan/s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md)（`eea9f4cd`，808 行）；
+  - 任务日志 [`docs/log/tasks/T-20261129-s2-6-lower-design.md`](../log/tasks/T-20261129-s2-6-lower-design.md)（已补全第 2 轮返工结构方案对照、实测验证与 `S2.6-2b` 影响面告知）。
+- **逐项返工关闭摘要**：
+  1. **R7 结构性不变式 `JRT-INV-1` 与单一入口（§4.2.A、§3.2.B.4、§3.5、§4.3）**：取消逐窗口列举，建立 `jrt` 强边所有权单一归属分区公理——任一静止安全点上每个持 `rc` 份额的存活 `Value` 必且只归属于 `jrt` 自有的五处互斥登记处之一（`rt.scopes`、`rt.temps`、`rt.htab` `Live`/`Deferred`、`domain.liveObjs`、`rt.inFlightOwners`，零 `lower/` 依赖）；从单一入口强制保障：① `exit`（`jrt.ts:1885-1905`）、`tend`（`:3399-3411`）、`dropCell`（`:1982-1992`）改为“先析构再移出”（drop-then-pop，传 `alreadyTracked = true`、`finally` 置 `moved`/`dead` 并原子摘根）；② `dropValue(v, site, alreadyTracked = false)`（`:2802-2954`）默认自动压入/弹出 `rt.inFlightOwners`（无遗漏覆盖 `assign` `:1995-2005`、`lwrite` `:2043-2063`、`gcOverwriteInPlace` `gc_rt.ts:612`、`finishHandleDestroy` `:1759-1767` 及全部其余脱离值析构点），`dropDetachedCells` 统一覆盖 `vec`/`clearVec`/`truncateVec`（`:2882, 3073, 3110`），同步明确脱离复合旧值在 `dropValue` 期间的瞬态复合根保活；③ 非析构在途交接（`emitReturnCode` `pushReturnTransit`、单测直调 `gcAlloc`/`gcFn`）统一复用 `rt.inFlightOwners`。
+  2. **R7 部分析构值精确计数口径（§4.2.A 机制 4）**：全分支统一“先传 `alreadyTracked = true` 递归、再在 `finally` 置移出标记”——钩子阶段全字段计入；`rec` `:2839` 的 `v.mv.add(name)` 移至 `finally`，`enum` `:2866` 补齐 `v.mv` + `finally`，`box`/`slotbuf`/`res`/`hfn` 同步在 `finally` 置移出/置空，`vec` 走 `dropDetachedCells`，全部与 `jrtExtractTrueGcSlots` 已识别标记一一对齐，零漏计、零重复计数。
+  3. **R7 新增失败关闭防线 `FC-17` 与 `FC-14` 更新（§4.2.A、§6）**：真值守恒前置校验优先于四项 `GC_AUDIT_*` 比对执行；失配立即中断并抛 `host.assertion("GC_AUDIT_TRUTH_INCONSISTENT: ...")`（区分 `TrueTotalInDeg < rc` 漏记与 `TrueTotalInDeg > rc` 重复计数/移出标记滞后），绝不误报成 `GC_AUDIT_*`。
+  4. **R7 先红矩阵第 ⑳ 格与变异 `M6` 补正例（§7.2、§7.3）**：第 ⑳ 格明确 4 类析构钩子正例（含同域前序变量 `a: gc T`、`tend`、`assign` 覆写复合旧值、嵌套复合字段）均须压力审计 0 报告通过；`M6` 要求先验证正例 0 报告通过、撤回变异后才精准报 `GC_AUDIT_MISSED_ROOT` / `use_after_free` / `double_free`。
+  5. **R7 `S2.6-2b` 影响面如实标注（§0、§2.1、§7.1）**：删除 `jrt.ts`“薄接线/薄胶水”表述，明确 `S2.6-2b` 含 `jrt.ts` 析构路径语义层重构，触及 `E18`、`E20`～`E24` 全量执行路径与 `fuzz`。
+  6. **R6 措辞勘误（§4.4.A）**：修正为“只读借用形参 `Cell` 实际为 `owned = true`、槽值为 `Loc`（`gen.ts:1702, 1704`），`mut`/`self` 为 `owned = false`、槽值为 `Loc`，两者经 `jrtExtractTrueGcSlots` 均产出 0 条强边，落在 `B2` `shadowInDeg` 模型之外”。
+- **结论与验证**：纯文档返工（未改动任何代码、规范、真值源、语料、标准库或基准）；无需更新台账；全部新增行号断言在 `fd81fbca` 上逐行实测一致；`docs_audit` 与 `preflight` 均于提交态校验通过。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方与日期：** `claude-acceptance`（2026-11-30，第 2 轮返工复核），报告 [`2026-11-30_s2_6_lower_design_acceptance_rework2.md`](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)。
+- **核对结果：** 按用户决策 Q1（选 A），R7（与 R2 同根因）已改为结构性不变式 `JRT-INV-1` 加单一入口方案：`dropValue` 默认自动登记进 `inFlightOwners`；`exit` / `tend` / `dropCell` 先析构再移出；部分析构时移出标记统一放进 `finally`；另加 `FC-17` 诊断隔离，真值失配报 `GC_AUDIT_TRUTH_INCONSISTENT`，不再误报为 `GC_AUDIT_*`。验收线逐个核对了 `jrt.ts` / `gc_rt.ts` 全部 25 个 `dropValue` 调用点，既没有重复登记，也没有遗漏。修法性质为根本解决。R1、R3～R6 维持关闭；请验收线确认项 5 项全部确认。
+- **小笔误（不阻塞）：** 机制 2 把 `:6177` 标成 `discard`、把 `:3515` 标成 `dropVal`；实际 `:3514-3515` 是 `discard`，`:6177` 是 `consumeMatchHost`。请在起草 `S2.6-2b` 交接单时更正。
+- **后续：** 拆单方案（`S2.6-1` → `2a` ∥ `2b` → `3`）须经用户确认后再起草实施单；`S2.6-2b` 属于 `jrt` 析构路径的语义重构，G4 须跑全量回归和新种子 `fuzz`。
