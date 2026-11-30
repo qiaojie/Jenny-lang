@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
+| T-20261201-s2-6-1-neutral-layer | S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261201-s2-6-1-neutral-layer | [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [流水](runs/T-20261201-s2-6-1-neutral-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -86,6 +86,12 @@
 - **做了什么**：这一单把几个纯语义模块从检查器目录搬到了中立层，又新加了一道检查导入方向的门禁 E43。搬家部分逐字核过，没有改任何逻辑，回归 43 项全过，影响扫描为 0，fuzz 也干净。问题在新门禁：后端 JS 目录如果用"先跳出 compiler 目录再绕回来"、绝对路径或 file:// 这三种写法去导入检查器模块，门禁不会报。其中第一种写法类型检查能过，也能正常加载。交接单明确要求目录穿越也要抓到，所以退回去补上路径锚定，并补 3 条自检用例。改动只涉及一个脚本。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m53s · 测试耗时 10m25s · Token 3.61M（in 68 / out 30.3k / think 9.1k / cache 3.43M） · $2.50 · 35 轮
 - **相关产出**：提交 `a8e471ef` · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance.md) · [docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh](../../../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
+
+#### 步骤 4：返工修改（第 1 轮）（2026-12-01 01:21:29 +09:00）
+
+- **做了什么**：这一轮返工补上了验收查出的三处路径绕过漏洞：之前的新导入方向守卫在规范化路径时没有统一锚定到编译器根目录，导致越出目录再折回、绝对路径和文件链接三种写法在后端规则下漏报。现在已经在唯一路径解析入口把这三种写法全部解析为绝对路径再换算回编译器相对路径，并对任何越出编译器根目录的导入统一失败关闭拦截，同时在内置自检里补齐了四格用例。实测内置自检 29 项全过、验收留出绕过探针全部命中零漏报、类型检查与提交前预检全部通过，没有改动任何编译器主体源码，可以进入复验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 7m4s · 测试耗时 0s · Token 74.9k（in 57.8k / out 17.1k / think 6.6k / cache 6.98M） · 2 轮
+- **相关产出**：提交 `991d3dd3` · [docs/log/tasks/T-20261201-s2-6-1-neutral-layer.md](../../../log/tasks/T-20261201-s2-6-1-neutral-layer.md) · [docs/handoff/T-20261201-s2-6-1-neutral-layer.md](../../../handoff/T-20261201-s2-6-1-neutral-layer.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -93,9 +99,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-1-neutral-layer · S2.6-1 中立层下沉（type_names / bound_alias / predicates → sema/，抽 core/gc_type.ts 与 sema/type_subst.ts）与 E43 导入方向守卫（纯重构）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h4m（Agent 47m37s + 测试 17m20s）
-- **累计 Token 与费用**：agy 540.5k · claude 3.61M ($2.50)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h12m（Agent 54m41s + 测试 17m20s）
+- **累计 Token 与费用**：agy 615.5k · claude 3.61M ($2.50)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-1-neutral-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-1-neutral-layer.md) · [详细流水](runs/T-20261201-s2-6-1-neutral-layer.md)
 - **需你留意的任务事项（共 4 项）**：
   - E40（bound_entry_guard）纳入 src/sema/ 扫描后，为内建蓝图解析与校验的 5 个既有函数补登了精确到“文件 + 函数名”的豁免（豁免 3 → 8 项，命中 13 行），其余 sema/ 文件一律受管。

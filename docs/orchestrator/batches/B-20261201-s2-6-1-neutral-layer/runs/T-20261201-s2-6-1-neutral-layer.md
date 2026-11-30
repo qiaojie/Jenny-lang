@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-1-neutral-layer.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-1-neutral-layer
-- 工作分支：orch/T-20261201-s2-6-1-neutral-layer；最新提交：a8e471ef
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h4m（Agent 47m37s + 测试 17m20s）；消耗：agy 540.5k · claude 3.61M ($2.50)
+- 工作分支：orch/T-20261201-s2-6-1-neutral-layer；最新提交：9a11ce2f
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h12m（Agent 54m41s + 测试 17m20s）；消耗：agy 615.5k · claude 3.61M ($2.50)
 
 ## 状态迁移
 
@@ -17,6 +17,7 @@
 | 2026-12-01 00:50:56 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b4810608 |
 | 2026-12-01 00:57:57 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-1-neutral-layer |
 | 2026-12-01 01:14:21 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
+| 2026-12-01 01:21:29 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 991d3dd3 |
 
 ## 主控实测
 
