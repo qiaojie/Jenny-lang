@@ -152,14 +152,42 @@
 
 ## 4. 没做 / 交接
 
-- **实现提交**：`45b2e790`（后续 `docs(tasks):` 提交补齐本日志、`MEMORY.md` 与交接单汇总）。
-- **修法性质汇总**：纯重构 1 项（根本结构清理：清除 `verify/` 反向依赖、建立单一中立层与 `E43` 常驻守卫；补丁 0、临时措施 0；`patch_census` 无任何项净增）。
+- **实现提交**：`45b2e790`（首轮），`59654fc0`（返工轮 1）；后续 `docs(tasks):` 提交补齐本日志与交接单返工汇总。
+- **修法性质汇总**：纯重构 1 项 + 返工轮 1 根本修复 1 项（共 2 项均为**根本解决**，补丁 0、临时措施 0；`patch_census` 无任何项净增）。
 - **明确未做（归后续单）**：
   - 未新建 `backend/lower/`、未改动 `runtime/` 任何文件（归 `S2.6-2a` / `S2.6-2b`）；
   - 未改动 `gen.ts` / `run.ts` 函数逻辑，只改 import（归 `S2.6-3`）；
   - 未改动 `tools/orchestrator/` 与 `docs/design/tools/agent_orchestrator_design.md` 中的“42 项”字样（本单不碰编排器）；
   - 未改动历史一次性脚本 `compiler/tools/decl_split_manifest.ts` 与 `compiler/tools/decl_split.ts`；
-  - 纯重构未改检查器/运行时语义，按交接单未自跑新种子 fuzz（主控验收代跑）。
+  - 本返工轮仅改 `compiler/tools/lower_import_guard.ts` 与 `regression_catalog.md`（未触及 `compiler/src/` 与 `compiler/runtime/`），按返工要求实跑 `--self-test`、`regress --only E43`、`--catalog`、`tools/compiler tsc`、`e43_bypass_probes.sh` 与 `preflight`；`fuzz` 由主控验收代跑（首轮已测种子 `741851000` 健全性缺陷 0/0）。
+
+---
+
+## 5. 返工轮 1（验收发现 H04–H06 收口）
+
+### 5.1 修复表
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增矩阵格或语料 | 结论 |
+| :--- | :--- | :--- | :--- | :--- | :--- | :---: |
+| 验收探针 H04（越根折回 `../../../../compiler/src/verify/…`）、H05（绝对路径）、H06（`file://` URL）在规则 6 `backend/js/**` 漏报 | 路径规范化未锚定 `compilerRoot`，且无越根失败关闭兜底 | 六类受管文件（`backend/lower`、`runtime/{gc_rt,gc_audit,golden_stream,arena_rt,jrt}`、`core`、`backend/js`）中所有相对路径、绝对路径与 `file:` URL 导入（含查询串/片段与非法 `file:` URL） | 在唯一路径解析入口 `resolveTarget` / `normalizeTarget`（`compiler/tools/lower_import_guard.ts`）中先把相对路径（按导入方绝对位置）、绝对路径与 `file:` URL（经 `fileURLToPath`）统一解析为绝对路径，再对 `compilerRoot` 取相对 POSIX 路径；在 `checkSingleImport` 入口对所有受管文件的越根路径（`outside`）与非法 `file:` URL 统一失败关闭拦截；`checkSources` / `main` 显式透传 `compilerRoot` | **根本**（改在路径规范化与入口校验唯一定义处，覆盖全部六类受管文件与全部相对/绝对/`file:` 形态，零按文件或按语法形状特判） | `lower_import_guard.ts` `--self-test` 新增 4 格（25 → 29）：H04 越根折回、H05 绝对路径、H06 `file://` URL、受管文件越出 `compiler` 根失败关闭（相对/绝对/`file://` 3 形态） | 关闭（待复验） |
+
+### 5.2 返工提交与提交态实测（`59654fc0`）
+
+- **返工实现提交**：`59654fc0`（改动 `compiler/tools/lower_import_guard.ts`、`docs/design/specs/tests/regression_catalog.md`）
+- **导出副本实测（`git archive 59654fc0`）**：
+  - `node tools/lower_import_guard.ts --self-test`：`lower_import_guard：规则自检全部通过（29/29）。` ✅
+  - `node tools/regress.ts --only E43`：`E43 降级层与运行时导入方向守卫 ✅ 0.9s | lower_import_guard：扫描 18 个文件，0 处导入方向违规（白名单 2 项，命中 2 处）；规则自检通过（29/29）。` ✅
+  - `node tools/regress.ts --catalog`：`出处 309 个 ID，清单 309 个 ID，一致。` ✅
+  - `cd compiler && npm run typecheck`（`tsc -p .`）：**0 错误** ✅
+  - `npm --prefix tools run typecheck`：**0 错误** ✅
+  - 验收留出探针 `bash docs/tests/2026-11-30_s2_6_1_neutral_layer_acceptance_probes/e43_bypass_probes.sh <导出副本>`：**退出码 `0`，`漏报格数：0`** ✅：
+    - `[H00]` 未变异基线：`rc=0`（18 文件 0 违规，自检 29/29）
+    - `[H01]`～`[H03]`：全部红 ✅
+    - `[H04]` 越根折回：`红（符合期望）` — `src/backend/js/gen.ts:6131 -> ../../../../compiler/src/verify/ownership_checker.ts（规则：backend/js/ 禁止导入检查器规则模块 verify/{safe_attr,arena,ownership_checker,borrow_cfg,gc}）` ✅
+    - `[H05]` 绝对路径：`红（符合期望）` — `src/backend/js/gen.ts:6131 -> /tmp/.../compiler/src/verify/ownership_checker.ts（规则：backend/js/ 禁止导入检查器规则模块 verify/{safe_attr,arena,ownership_checker,borrow_cfg,gc}）` ✅
+    - `[H06]` `file://` URL：`红（符合期望）` — `src/backend/js/gen.ts:6131 -> file:///tmp/.../compiler/src/verify/ownership_checker.ts（规则：backend/js/ 禁止导入检查器规则模块 verify/{safe_attr,arena,ownership_checker,borrow_cfg,gc}）` ✅
+    - `[H07]`、`[H08]`：全部红 ✅
+  - `node tools/preflight.ts --task T-20261201-s2-6-1-neutral-layer --base origin/develop`：退出码 **`0`**，全部通过（四大真值源 + `tools` 类型检查 PASS、三件套闭环 PASS、工作区洁净 PASS、`impact_scan` 可比文件 **6777 / 6777 零差异** PASS、`patch_census` PASS，总耗时 93.5s）✅。
 
 ---
 

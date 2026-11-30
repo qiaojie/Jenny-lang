@@ -156,3 +156,22 @@
   2. 规范化后仍落在 compiler 根外的相对路径或绝对路径（`node:*` 与裸包名除外），在受管文件中一律报违规（失败关闭）。
   3. 自检补 H04、H05、H06 三格违规正例。
   4. 重跑 `--self-test`、`regress --only E43`、tools 与 compiler 类型检查、`preflight`，以及报告探针脚本 `e43_bypass_probes.sh`（H04–H06 须变红）；在任务日志补记。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-01
+- **返工实现提交：** `59654fc0`（`feat(compiler)`，仅改 `compiler/tools/lower_import_guard.ts` 与 `docs/design/specs/tests/regression_catalog.md`；零触及 `compiler/src/` 与 `compiler/runtime/`）
+- **返工内容（修法性质：根本）：**
+  1. 在 `compiler/tools/lower_import_guard.ts` 唯一路径规范化入口 `resolveTarget` / `normalizeTarget` 中，把相对路径（按导入方绝对位置）、绝对路径、`file:` URL（经 `fileURLToPath`）统一先解析为绝对路径，再对 `compilerRoot` 取相对 POSIX 路径，使 `../../../../compiler/src/verify/…`、`<compiler>/src/verify/…`、`file://<compiler>/src/verify/…` 全部精确规范化为 `src/verify/…`。
+  2. 在 `checkSingleImport` 入口对六类受管文件中规范化后仍落在 `compilerRoot` 之外的相对/绝对/`file:` 路径以及非法 `file:` URL 统一失败关闭拦截（保留 `node:*` 与裸包名）。
+  3. `--self-test` 使用虚拟根 `/repo/compiler` 增补 H04（越根折回）、H05（绝对路径）、H06（`file://` URL）及受管文件越根失败关闭共 4 格（25 → 29 项）。
+- **提交态实测（`git archive 59654fc0` 导出副本）：**
+  - `node tools/lower_import_guard.ts --self-test`：**29 / 29 通过**；
+  - `node tools/regress.ts --only E43`：**通过**（18 文件 0 违规，白名单 2 项命中 2 处，自检 29/29）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `compiler` `tsc -p .` 与 `npm --prefix tools run typecheck`：**均 0 错误**；
+  - 验收留出探针 `e43_bypass_probes.sh`：**H00 绿，H01–H08 全红（H04–H06 均精准命规则 6 `backend/js/` 规则），`漏报格数：0`，退出码 `0`**；
+  - `node tools/preflight.ts --task T-20261201-s2-6-1-neutral-layer --base origin/develop`：提交本汇总后执行，退出码 `0`（详见任务日志 §5.2）。
