@@ -148,3 +148,12 @@
   - `npm --prefix tools run typecheck` 通过（0 错误）；`formal_check_test.ts` 132/132 通过；`preflight_hooks_tickets_test.ts` `case12` 41/41 通过（注：全量运行 162/164，仅既有的无关 `case6` 因 `develop` 基线 `checkFile` 签名新增 `gcOpts` 致旧锚点失配，已记入任务日志告知项）；`orchestrator_v1_1_test.ts` 211/211 通过；
   - 临时克隆经真实 `tools/githooks` `pre-commit` 验证：单改 `gc_cycle_audit_cases.json` 拒绝（退出码 1），与 Lean 源同批暂存放行（退出码 0）。
   - 无需更新台账。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 报告：** `claude-acceptance`，[`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`](../tests/2026-11-30_formal_b2_gc_cycle_audit_acceptance.md)（验收对象 `014c2004`）
+- **合格部分：** 三条定理、`HeapInv` 步进守恒和工具接线都合格。`/tmp` 副本上做了 6 刀撤回变异（去掉 `Deferred` 进根、漏穿 `GcObj` 所属盒、出口改为整体先摘根、句柄载荷释放漏减计、复合局部先摘根、关掉不提前漂白检查），6 刀全部让 `lake build` 失败；向量与 `--dump-gc-cycle-cases` 逐字节一致；`case12` 全部通过。
+- **退回原因：** 派生向量 `gc_cycle_audit_cases.json` 只导出节点计数和结果，缺交接单 §2 第 4 条要求的节点与边、根集合、审计器变体和逐对象观测量，`S2.6` 的 `jrt` 测试无法据此重建场景。选例偏离第 0 步确认清单，next/03 §13.3 的 `gc → handle(own) → gc` 跨界环（`Live` / `Deferred`）未覆盖。判定标签在卷首注释与代码 / README / JSON 之间不一致。任务日志 §1.1、§1.3 的 C.4 对照表用例号与实际向量错位。9 个向量状态手填 `rcField`，没有机器核对。
+- **返工清单：** 见报告 §9（R1–R5），只涉及向量导出与文档，不需要改三条定理。
+- **新登记台账：** [`D328`](../ledger/compiler.md#d328)（基线既有的 `case6` 锚点漂移，与本单无关）。
