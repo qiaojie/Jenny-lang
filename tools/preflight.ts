@@ -432,6 +432,17 @@ export const FORMAL_TLA_PATHS: readonly string[] = ["formal/tla/"];
 export const FORMAL_VECTOR_PATHS: readonly string[] = ["formal/vectors/"];
 export const FORMAL_CHECK_REL = "tools/formal_check.ts";
 
+/**
+ * impact_scan 的基准树结果缓存参数（T-20261130-regress-speedup）：缓存放在 git 公共目录下（主工作区与各 worktree 共用），
+ * 键用 merge-base 完整提交号（基准树内容由它唯一确定）；取不到公共目录或提交号时不启用缓存
+ */
+export function impactBaseCacheArgs(root: string, mergeBase: string): string[] {
+  if (!/^[0-9a-f]{40}$/.test(mergeBase)) return [];
+  const r = git(root, ["rev-parse", "--git-common-dir"]);
+  if (r.code !== 0 || r.out.trim() === "") return [];
+  return ["--base-cache", join(resolve(root, r.out.trim()), "jenny-cache", "impact"), "--base-key", mergeBase];
+}
+
 export type FormalTrigger = "skip" | "lean" | "tla" | "all";
 
 /** 按触发路径把文件分成四组；formal/README.md、formal/docs/**、formal/.gitignore、formal/tla/*.md、docs/ledger/formal.md、compiler/tools/formal_diff.gaps.json 都不进任何组 */
@@ -798,9 +809,9 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
         const t = getTrees();
         const jsonOut = join(t.tmp, "impact.json");
         // 参数顺序：前者是基准树根，后者是当前树根
-        const args = [join(root, "compiler", "tools", "impact_scan.ts"), t.baseDir, t.headDir, "--report-only", "--json", jsonOut];
+        const args = [join(root, "compiler", "tools", "impact_scan.ts"), t.baseDir, t.headDir, "--report-only", "--json", jsonOut, ...impactBaseCacheArgs(root, mb)];
         for (const f of o.impactFilters) args.push("--filter", f);
-        log("  运行 impact_scan（全仓约 45 秒）…");
+        log("  运行 impact_scan（全仓两棵树约 2～3 分钟；同一基准的缓存命中时约减半）…");
         const run = await runAsync(process.execPath, args, root);
         if (run.code !== 0 || !existsSync(jsonOut)) {
           r.status = "fail";

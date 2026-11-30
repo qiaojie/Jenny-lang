@@ -487,6 +487,8 @@ export interface TaskRunState {
    * 旧 state 没有它照常读，格式不符的由 Store.load 删掉
    */
   lastPreflightFormal?: PreflightFormalSummary;
+  /** PREFLIGHT 全量 regress 的分项结果连同实测提交（T-20261130-regress-speedup）；ACCEPTING 同一棵树时复用，只补跑 E16x 交叉校验 */
+  lastPreflightRegress?: PreflightRegressSummary;
   startedAt?: string;
   updatedAt: string;
 }
@@ -514,6 +516,26 @@ export function isFormalItemState(v: unknown): v is FormalItemState {
 }
 
 /** 逐字段校验（Store.load 读旧 state、gates 读 preflight 报告共用口径）；多余字段不影响 */
+export interface PreflightRegressSummary {
+  /** PREFLIGHT 跑 regress 时工作分支的 HEAD（40 位提交号） */
+  headCommit: string;
+  /** regress 汇总行（如“42 / 42 项通过”） */
+  summary: string;
+  /** 分项结果（全部通过才会落盘） */
+  suites: { id: string; name: string; ok: boolean; detail: string }[];
+}
+
+export function isPreflightRegressSummary(v: unknown): v is PreflightRegressSummary {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o["headCommit"] !== "string" || !/^[0-9a-f]{40}$/.test(o["headCommit"])) return false;
+  if (typeof o["summary"] !== "string") return false;
+  return Array.isArray(o["suites"]) && o["suites"].length > 0 && o["suites"].every((s: unknown) => {
+    const x = s as Record<string, unknown> | null;
+    return x !== null && typeof x === "object" && typeof x["id"] === "string" && typeof x["name"] === "string" && x["ok"] === true && typeof x["detail"] === "string";
+  });
+}
+
 export function isPreflightFormalSummary(v: unknown): v is PreflightFormalSummary {
   if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
   const o = v as Record<string, unknown>;

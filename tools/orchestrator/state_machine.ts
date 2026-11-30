@@ -1229,6 +1229,9 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     delete t.lastPreflightFormal;
     delete t.measurements["formal"];
   }
+  // 全量 regress 全绿时的分项结果连同实测 HEAD 持久化，ACCEPTING 同一棵树时复用（只补跑 E16x）；本轮没有就清掉旧缓存（失败关闭）
+  if (g.regressCache !== undefined) t.lastPreflightRegress = g.regressCache;
+  else delete t.lastPreflightRegress;
   save(ctx, t);
   if (g.outcome === "pass") {
     const pe = await tryPush(ctx, t);
@@ -1601,7 +1604,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       factsText = delta!.summaryLine + "，直接复用上一轮" + (t.lastAcceptanceFactsText!.includes("主控基线重放") ? "已通过（fuzz 缺陷经主控基线重放全部判为基线既有，见下文）" : "已全绿") + "的主控实测事实：\n" + t.lastAcceptanceFactsText!;
     } else {
       const tFacts0 = nowOf(ctx).getTime();
-      const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }) });
+      const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }) });
       factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
       t.testMsTotal = (t.testMsTotal ?? 0) + factsTestMs;
       exportDir = facts.exportDir;

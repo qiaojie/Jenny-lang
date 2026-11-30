@@ -33,7 +33,7 @@ import { StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext,
 import { computeAcceptanceFacts, factsVerdict, readPreflightFormal, renderFacts, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { Store, allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
-import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
+import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type PreflightRegressSummary, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
 // 断言
@@ -295,6 +295,7 @@ class MockRunner extends LocalRunner {
       return { code: x.code, stdout: x.stdout, stderr: x.stderr ?? "" };
     }
     if (cmd.includes("regress.ts --full --with-cli")) { this.cmds.push("regress-full-cli"); return take(this.scn.mergeGate, green()); }
+    if (cmd.includes("spec_corpus.ts --cross-check --with-cli")) { this.cmds.push("cross-check"); return { code: 0, stdout: "cross-check：2795 条 × 6 遍差异 0，耗时 1.0 秒。\n", stderr: "" }; }
     if (cmd.includes("regress.ts --full")) { this.cmds.push("regress-full"); return take(this.scn.regress, green()); }
     if (cmd.includes("regress.ts --catalog")) { this.cmds.push("catalog"); return { code: 0, stdout: "覆盖校验：一致。\n", stderr: "" }; }
     if (cmd.includes("tools/regress.ts")) { this.cmds.push("regress"); return take(this.scn.regress, green()); }
@@ -1928,6 +1929,33 @@ async function case12(): Promise<void> {
     fx.formal?.source === "ran" && fx.formal.status === "pass" && fx.formal.code === 0 && f.scn.formalCalls.length === 1 && f.scn.formalCalls[0]!.mode === "lean", JSON.stringify([fx.formal, f.scn.formalCalls]));
   fx = await cf(fTip2);
   expect("computeAcceptanceFacts：没有缓存 → 实跑", fx.formal?.source === "ran" && f.scn.formalCalls.length === 2);
+
+  // T-20261130-regress-speedup：ACCEPTING 复用 PREFLIGHT 同一棵树的 42 项 regress，只补跑 E16x 交叉校验
+  {
+    const suitesOk = [{ id: "E1", name: "文法真值源", ok: true, detail: "零漂移" }, { id: "E16", name: "规范语料", ok: true, detail: "2795 条" }];
+    const prS = (head: string, ok = true): PreflightRegressSummary => ({ headCommit: head, summary: "42 / 42 项通过", suites: suitesOk.map((s) => ({ ...s, ok: s.id === "E16" ? ok : s.ok })) });
+    const cr = async (tip: string, pr?: PreflightRegressSummary): Promise<{ facts: AcceptanceFacts; cmds: string[] }> => {
+      const before = f.runner.cmds.length;
+      const facts = await computeAcceptanceFacts(env, { worktree: f.work, task, baseRef: "develop", tip, allocateSeed: () => 1, timeoutSec: 60, ...(pr === undefined ? {} : { preflightRegress: pr }) });
+      for (const dd of [facts.exportDir, facts.baseDir ?? ""]) if (dd !== "") rmSync(dd, { recursive: true, force: true });
+      return { facts, cmds: f.runner.cmds.slice(before) };
+    };
+    let r = await cr(fTip1, prS(fTip1));
+    expect("regress 复用：headCommit === tip → 不跑 regress --full --with-cli，只跑 1 次 E16x 交叉校验；分项 = PREFLIGHT 分项 + E16x；事实块注明复用",
+      !r.cmds.includes("regress-full-cli") && r.cmds.filter((c) => c === "cross-check").length === 1 && r.facts.regressFull.code === 0 && r.facts.regressFull.reusedFrom === fTip1 &&
+      r.facts.regressFull.suites?.map((s) => s.id).join(",") === "E1,E16,E16x" && r.facts.regressFull.summary.includes("复用 PREFLIGHT") && renderFacts(r.facts).includes("复用判据同 formal_check"),
+      JSON.stringify([r.cmds, r.facts.regressFull]));
+    r = await cr(fTip2, prS(fTip1));
+    expect("regress 复用：PREFLIGHT 之后只有编排器 plan.md 同步提交 → 仍复用", !r.cmds.includes("regress-full-cli") && r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === fTip1, JSON.stringify(r.cmds));
+    r = await cr(fTip2, prS(G(f.work, ["rev-parse", "develop"]).trim()));
+    expect("regress 复用：headCommit 更早且其后有非编排器改动 → 全量 regress --full --with-cli，不复用", r.cmds.includes("regress-full-cli") && !r.cmds.includes("cross-check") && r.facts.regressFull.reusedFrom === undefined, JSON.stringify(r.cmds));
+    r = await cr(fTip1, prS(fTip1, false));
+    expect("regress 复用：缓存里有未通过的分项 → 不复用，全量重跑", r.cmds.includes("regress-full-cli") && r.facts.regressFull.reusedFrom === undefined, JSON.stringify(r.cmds));
+    r = await cr(fTip1);
+    expect("regress 复用：没有缓存 → 全量重跑", r.cmds.includes("regress-full-cli") && !r.cmds.includes("cross-check"), JSON.stringify(r.cmds));
+    expect("isPreflightRegressSummary：合法通过；提交号非 40 位 / 分项为空 / 分项未通过都判不合法",
+      isPreflightRegressSummary(prS(fTip1)) && !isPreflightRegressSummary({ ...prS(fTip1), headCommit: "abc" }) && !isPreflightRegressSummary({ ...prS(fTip1), suites: [] }) && !isPreflightRegressSummary(prS(fTip1, false)));
+  }
   f.scn.formalCheck = [{ code: 0, stdout: "formal_check 结果：全部通过\n", report: null }];
   fx = await cf(fTip2);
   expect("computeAcceptanceFacts：报告缺失（即使退出码 0）→ status fail，notes 记一条说明，factsVerdict 推返工项",

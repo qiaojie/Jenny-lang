@@ -9,6 +9,11 @@
 //     --report-only  退出码始终为 0（不因“新增拒绝 / 新增接受”判 1）
 //     --json         把完整结果（每个可比文件的类别与两边诊断，含“相同”的）写到该文件
 //     --reverse      文件清单倒序检查（校验“与顺序无关”用，结果应与正序完全一致）
+//     --base-cache <目录> --base-key <键>
+//                    基准树逐文件结果缓存（T-20261130-regress-speedup）：<键> 由调用方给，必须唯一确定基准树内容（如 merge-base 提交号）；
+//                    缓存文件名再并入本脚本自身内容哈希与 --allow-vnext，脚本或口径一变自动失效。命中的文件不再检查，只补查缺的；
+//                    基准树每个文件的结果只由基准树内容决定（每个文件前复位编译器状态，与顺序无关，见 --reverse），所以可安全复用。
+//                    目录里只保留最近 12 份缓存。两个选项须同时给；--reverse 时不读写缓存。
 //
 // 做法：
 //   · 文件清单取“当前”树里全部 .jn / .jni，排除 docs/design/archive/、node_modules/、.git/；
@@ -32,7 +37,7 @@
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -148,6 +153,8 @@ interface Args {
   readonly reportOnly: boolean;
   readonly json: string | null;
   readonly reverse: boolean;
+  readonly baseCache: string | null;
+  readonly baseKey: string | null;
 }
 
 function usage(): never {
@@ -160,6 +167,7 @@ function parseArgs(argv: readonly string[]): Args {
   const filters: string[] = [];
   let allowVnext = false, reportOnly = false, reverse = false;
   let json: string | null = null;
+  let baseCache: string | null = null, baseKey: string | null = null;
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i]!;
     if (a === "--allow-vnext") allowVnext = true;
@@ -167,11 +175,14 @@ function parseArgs(argv: readonly string[]): Args {
     else if (a === "--reverse") reverse = true;
     else if (a === "--filter") { const v = argv[++i]; if (v === undefined) usage(); filters.push(v); }
     else if (a === "--json") { const v = argv[++i]; if (v === undefined) usage(); json = v; }
+    else if (a === "--base-cache") { const v = argv[++i]; if (v === undefined) usage(); baseCache = v; }
+    else if (a === "--base-key") { const v = argv[++i]; if (v === undefined || !/^[A-Za-z0-9._-]+$/.test(v)) usage(); baseKey = v; }
     else if (a.startsWith("--")) { console.error(`未知选项 ${a}`); usage(); }
     else pos.push(a);
   }
   if (pos.length !== 2) usage();
-  return { base: resolve(pos[0]!), cur: resolve(pos[1]!), allowVnext, filters, reportOnly, json, reverse };
+  if ((baseCache === null) !== (baseKey === null)) { console.error("--base-cache 与 --base-key 须同时给"); usage(); }
+  return { base: resolve(pos[0]!), cur: resolve(pos[1]!), allowVnext, filters, reportOnly, json, reverse, baseCache: baseCache === null ? null : resolve(baseCache), baseKey };
 }
 
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
@@ -210,6 +221,48 @@ function runTree(root: string, listFile: string, outFile: string, a: Args): Prom
       try { ok(JSON.parse(readFileSync(outFile, "utf8")) as TreeResult); } catch (e) { fail(e as Error); }
     });
   });
+}
+
+// ---------------------------------------------------------------------------
+// 基准树结果缓存
+// ---------------------------------------------------------------------------
+
+const BASE_CACHE_KEEP = 12;
+
+/** 缓存文件：<目录>/<键>.<本脚本内容哈希前 12 位>.<m|v>.json（脚本或 --allow-vnext 口径一变即换文件） */
+function baseCachePath(dir: string, key: string, allowVnext: boolean): string {
+  const self = createHash("sha256").update(readFileSync(toolPath)).digest("hex").slice(0, 12);
+  return join(dir, key + "." + self + "." + (allowVnext ? "v" : "m") + ".json");
+}
+
+/** 读缓存；文件缺失、损坏或形状不对一律当作空缓存（失败关闭：只会多算，不会用错结果） */
+function loadBaseCache(file: string): Record<string, FileResult> {
+  try {
+    const j = JSON.parse(readFileSync(file, "utf8")) as unknown;
+    const files = (j as { files?: unknown }).files;
+    if (typeof files !== "object" || files === null) return {};
+    const out: Record<string, FileResult> = {};
+    for (const [k, v] of Object.entries(files as Record<string, unknown>)) {
+      const r = v as Partial<FileResult> | null;
+      if (r !== null && typeof r.errors === "number" && typeof r.warnings === "number" && Array.isArray(r.diags)) out[k] = r as FileResult;
+    }
+    return out;
+  } catch { return {}; }
+}
+
+/** 写缓存（先写临时文件再改名，并发写不会留下半个文件），并只保留最近 BASE_CACHE_KEEP 份 */
+function saveBaseCache(file: string, files: Readonly<Record<string, FileResult>>): void {
+  try {
+    const dir = resolve(file, "..");
+    mkdirSync(dir, { recursive: true });
+    const tmpFile = file + "." + process.pid + ".tmp";
+    writeFileSync(tmpFile, JSON.stringify({ files }));
+    renameSync(tmpFile, file);
+    const all = readdirSync(dir).filter((n) => n.endsWith(".json")).map((n) => ({ n, t: statSync(join(dir, n)).mtimeMs })).sort((x, y) => y.t - x.t);
+    for (const { n } of all.slice(BASE_CACHE_KEEP)) rmSync(join(dir, n), { force: true });
+  } catch (e) {
+    console.error("impact_scan：写基准缓存失败（不影响本次结果）：" + String((e as Error).message));
+  }
 }
 
 type Cat = "same" | "newReject" | "newAccept" | "otherChange";
@@ -267,13 +320,23 @@ async function main(argv: readonly string[]): Promise<number> {
 
   const tmp = mkdtempSync(join(tmpdir(), "impact_scan-"));
   let baseRes: TreeResult, curRes: TreeResult;
+  // 基准树逐文件结果缓存（--base-cache / --base-key）：命中的不再检查，只补查缺的
+  const cacheFile = a.baseCache !== null && a.baseKey !== null && !a.reverse ? baseCachePath(a.baseCache, a.baseKey, a.allowVnext) : null;
+  const cached = cacheFile === null ? {} : loadBaseCache(cacheFile);
+  const missing = comparable.filter((f) => cached[f] === undefined);
+  const hit = comparable.length - missing.length;
   try {
     const listFile = join(tmp, "list.json");
     writeFileSync(listFile, JSON.stringify(comparable));
-    [baseRes, curRes] = await Promise.all([
-      runTree(a.base, listFile, join(tmp, "base.json"), a),
-      runTree(a.cur, listFile, join(tmp, "cur.json"), a),
-    ]);
+    const baseListFile = join(tmp, "base_list.json");
+    writeFileSync(baseListFile, JSON.stringify(missing));
+    const baseRun: Promise<TreeResult> = missing.length === 0
+      ? Promise.resolve({ root: a.base, ms: 0, files: {} })
+      : runTree(a.base, baseListFile, join(tmp, "base.json"), a);
+    const [baseFresh, curFresh] = await Promise.all([baseRun, runTree(a.cur, listFile, join(tmp, "cur.json"), a)]);
+    baseRes = { root: baseFresh.root, ms: baseFresh.ms, files: { ...cached, ...baseFresh.files } };
+    curRes = curFresh;
+    if (cacheFile !== null && missing.length > 0) saveBaseCache(cacheFile, baseRes.files);
   } catch (e) {
     console.error(`impact_scan：${(e as Error).message}`);
     return 2;
@@ -319,7 +382,8 @@ async function main(argv: readonly string[]): Promise<number> {
   list("两边内容不同（未比较）", contentDiffers);
 
   console.log(
-    `\n耗时：总 ${((Date.now() - t0) / 1000).toFixed(1)} 秒（两个子进程并发；基准检查 ${(baseRes.ms / 1000).toFixed(1)} 秒，当前检查 ${(curRes.ms / 1000).toFixed(1)} 秒）`,
+    `\n耗时：总 ${((Date.now() - t0) / 1000).toFixed(1)} 秒（两个子进程并发；基准检查 ${(baseRes.ms / 1000).toFixed(1)} 秒，当前检查 ${(curRes.ms / 1000).toFixed(1)} 秒）` +
+      (cacheFile === null ? "" : `；基准缓存命中 ${hit} / ${comparable.length}`),
   );
 
   if (a.json !== null) {
