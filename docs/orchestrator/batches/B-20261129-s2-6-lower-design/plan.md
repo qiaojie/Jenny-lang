@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
+| T-20261129-s2-6-lower-design | S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261129-s2-6-lower-design | [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [流水](runs/T-20261129-s2-6-lower-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -66,7 +66,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：编码与自检（2026-11-30 21:28:16 +09:00）
+
+- **做了什么**：我已经完成了 S2.6 的结构设计卡，并同步补齐了任务日志和交接单完成汇总，全部预检和文档链接检查都已通过。设计卡把后端无关的 GC 根布局、类型描述符和守卫点位分析从现有 JS 生成器抽成共用的中间降级层，并用独立常驻守卫锁死导入方向，同时设计了完全不依赖降级层产物的 jrt 四项独立审计与 B2 的 24 条形式化向量对接方案。本次没有发现规范冲突或需要拍板的未决事项，接下来交给独立验收线对照最新代码评审，并在评审后由你确认四张实施单的拆分方案。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m7s · 测试耗时 0s · Token 570.9k（in 481.3k / out 89.6k / think 39.7k / cache 13.18M） · 1 轮
+- **相关产出**：提交 `5b18c357` · [docs/log/tasks/T-20261129-s2-6-lower-design.md](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [docs/handoff/T-20261129-s2-6-lower-design.md](../../../handoff/T-20261129-s2-6-lower-design.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -74,9 +78,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261129-s2-6-lower-design · S2.6 结构设计卡：共用降级层 backend/lower/、jrt 审计模式与四项独立审计（纯文档）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 18m7s（Agent 18m7s + 测试 0s）
+- **累计 Token 与费用**：agy 570.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261129-s2-6-lower-design.md) · [交接单](../../../handoff/T-20261129-s2-6-lower-design.md) · [详细流水](runs/T-20261129-s2-6-lower-design.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - next/03 §6.4 将白集合置 DEAD 写在清扫第 6 步，而 runtime/04 §3.2 写在清扫第 1 阶段与弱项失效同批，不影响 S2.6（不执行清扫），建议 S2.7 或 B3 开工前核对统一。
+  - S2.6-1 将 verify/type_names.ts 下沉至 sema/type_names.ts 时须同步改 compiler/src/state_reset.ts，按 SOP §5 该单实施期 G4 须跑 regress --full --with-cli。
+  - 按 next/03 §8.6 #1 将活跃 KA 隐式守卫（GcGuardV）显式纳入影子帧根槽与 jrt 独立真值遍历，避免别名覆写窗口内安全点漏根。
+  - TEMP(T17) 在 S2.6 期间原样保留，待 S2.7 落地后备追踪与域结束第 2～7 步后退役。
 <!-- ORCH:END:human_summary -->
