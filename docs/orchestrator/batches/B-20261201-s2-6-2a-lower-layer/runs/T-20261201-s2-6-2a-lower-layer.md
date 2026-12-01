@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-2a-lower-layer
-- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：3a35a792
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 38m44s（Agent 31m44s + 测试 7m）；消耗：agy 625.8k
+- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：94077717
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h3m（Agent 46m5s + 测试 17m9s）；消耗：agy 625.8k · claude 13.97M ($6.23)
 
 ## 状态迁移
 
@@ -16,12 +16,18 @@
 | 2026-12-01 10:37:34 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261201-s2-6-2a-lower-layer 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-01 11:09:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7b0b4cc4 |
 | 2026-12-01 11:16:28 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-2a-lower-layer |
+| 2026-12-01 11:41:05 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261201-s2-6-2a-lower-layer/decisions/T-20261201-s2-6-2a-lower-layer_Q1.md |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m32s · regress 5m28s · regress --catalog 0s；合计 7m
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m26s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m20s · fuzz 21s；合计 10m9s
+- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 3a35a792 上的实测；E16x 本次实跑通过）
+- patch_census：| 合计 | 57 | 23 | 7 | 277 | 112 | 39 | 9 |
+- impact_scan：可比 6777 个，预测外 0 处
+- fuzz：种子 874191000，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -29,3 +35,8 @@
 - 对非 gc 复合体的可空类型（含 heap? B / heap? dyn / heap? fn）统一生成 nullable 外包内层描述符，避免运行期空指针解包歧义，完全兼容 S2.6-2b 的 14 种 GcTypeDesc 契约。
 - 显式兼容检查器写入 NullExpr 的未注册哨兵类型 TypeName("null")（映射为 typeIdx=0 并跳过临时根），防止空字面量触发 FC-3 误报。
 - 在不删改设计卡 §3.1 既有字段的前提下，为 LowerGcInput 补充 3 个可选只读索引字段（缺省自动推导），为 LoweredGcProgram 补充 handlePayloadTypeIdx / allocTypeIdx / unsupportedHosts、为 FnShadowPlan 补充 nullifyPoints，供 E44 断言与 S2.6-3 消费。
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §5 第 6 条要求“patch_census 中 T 的增量与临时措施对应”，但 patch_census.py 的 T 列统计的是“以 AST 节点为键的旁注表”，跟台账临时措施编号无关，而且普查清单不含 backend/lower/，没法照字面核对；验收线改为分开核对：台账 T18 一行加 11 处 TEMP 注释，另行补测 lower 四个文件。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控事实块里的 fuzz 和 regress 覆盖不到还没有消费方的 lower/ 产物，验收线只能自己写“lower 报告 vs gen.ts 实际发射”的差分探针；为了截获 E20 源码，在 /tmp 临时副本里给 run.ts 的 parseSource 加了记录钩子，跑完已删除，没有进入提交。

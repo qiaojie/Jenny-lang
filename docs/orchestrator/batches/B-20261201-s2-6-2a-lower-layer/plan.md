@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
+| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,9 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261201-s2-6-2a-lower-layer | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §5 第 6 条要求“patch_census 中 T 的增量与临时措施对应”，但  | 低 | 已处理 | [issues/T-20261201-s2-6-2a-lower-layer.md](issues/T-20261201-s2-6-2a-lower-layer.md) | — |
+| P02 | T-20261201-s2-6-2a-lower-layer | 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控事实块里的 fuzz 和 regress 覆盖不到还没有消费方的 lower/ 产物，验 | 低 | 已处理 | [issues/T-20261201-s2-6-2a-lower-layer.md](issues/T-20261201-s2-6-2a-lower-layer.md) | — |
+| P03 | T-20261201-s2-6-2a-lower-layer | S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low：S2.6-2a 新建的 backend | 低 | 待处理 | [issues/T-20261201-s2-6-2a-lower-layer.md](issues/T-20261201-s2-6-2a-lower-layer.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261201-s2-6-2a-lower-layer | 规范裁定：S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low | 待拍板 | — | [decisions/T-20261201-s2-6-2a-lower-layer_Q1.md](decisions/T-20261201-s2-6-2a-lower-layer_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -80,6 +82,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-2a-lower-layer。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m
 - **相关产出**：提交 `3a35a792`
+
+#### 步骤 3：独立验收（NEED_HUMAN）（2026-12-01 11:41:05 +09:00）
+
+- **做了什么**：这一单新建了 GC 共用降级层（lower/），给以后的 JS 和 C 后端算影子根和守卫点位。回归、影响面、模糊测试全绿，类型描述符契约逐字一致，迁过去的 11 个函数判定一致。我把它产出的守卫点位和现行代码生成器实际插的守卫逐处对过，S2.5 语料没有漏报。问题是：trait 里带默认实现的方法体完全没被降级，没有影子帧计划，守卫报告也漏了点位；现在还没有后端用它，所以不影响运行，但下一单接入后，这些方法里的运行期守卫会悄悄消失。生成器是按每个 impl 各发一份默认方法，而设计卡只能按语法节点挂计划，没有规定这种情况怎么表示，所以请你先定修法（推荐方案 A：追加按 impl 展开的计划字段）。另外两处小问题（容器里带 drop 钩子的析构点没识别；4 类守卫的能力集合缺测试锁）修法清楚，可以同轮修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m21s · 测试耗时 10m9s · Token 13.97M（in 158 / out 70.0k / think 23.7k / cache 13.64M） · $6.23 · 82 轮
+- **相关产出**：提交 `94077717` · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md) · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md)（共 9 个探针文件） · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,13 +95,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-2a-lower-layer · S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 38m44s（Agent 31m44s + 测试 7m）
-- **累计 Token 与费用**：agy 625.8k
+- **结论**：当前等待你拍板（规范裁定：S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low）。
+- **总耗时拆解**：总 1h3m（Agent 46m5s + 测试 17m9s）
+- **累计 Token 与费用**：agy 625.8k · claude 13.97M ($6.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-2a-lower-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [详细流水](runs/T-20261201-s2-6-2a-lower-layer.md)
 - **需你留意的任务事项（共 4 项）**：
   - 新登记过渡期临时措施 T18（gen.ts 11 个旧分析方法与 lower/gc_guards.ts 并存，代码已标 // TEMP(T18)），计划随 S2.6-3 接入 guardSites 时删除旧副本并退役。
   - 对非 gc 复合体的可空类型（含 heap? B / heap? dyn / heap? fn）统一生成 nullable 外包内层描述符，避免运行期空指针解包歧义，完全兼容 S2.6-2b 的 14 种 GcTypeDesc 契约。
   - 显式兼容检查器写入 NullExpr 的未注册哨兵类型 TypeName("null")（映射为 typeIdx=0 并跳过临时根），防止空字面量触发 FC-3 误报。
   - 在不删改设计卡 §3.1 既有字段的前提下，为 LowerGcInput 补充 3 个可选只读索引字段（缺省自动推导），为 LoweredGcProgram 补充 handlePayloadTypeIdx / allocTypeIdx / unsupportedHosts、为 FnShadowPlan 补充 nullifyPoints，供 E44 断言与 S2.6-3 消费。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §5 第 6 条要求“patch_census 中 T 的增量与临时措施对应”，但 patch_census.py 的 T 列统计的是“以 AST 节点为键的旁注表”，跟台账临时措施编号无关，而且普查清单不含 backend/lower/，没法照字面核对；验收线改为分开核对：台账 T18 一行加 11 处 TEMP 注释，另行补测 lower 四个文件。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控事实块里的 fuzz 和 regress 覆盖不到还没有消费方的 lower/ 产物，验收线只能自己写“lower 报告 vs gen.ts 实际发射”的差分探针；为了截获 E20 源码，在 /tmp 临时副本里给 run.ts 的 parseSource 加了记录钩子，跑完已删除，没有进入提交。
 <!-- ORCH:END:human_summary -->
