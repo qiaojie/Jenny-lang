@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 5/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
+| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261201-s2-7-1-fallback-trace | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 待处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
+| P01 | T-20261201-s2-7-1-fallback-trace | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261201-s2-7-1-fallback-trace | 运行异常：claude 回执无法解析 | 待拍板 | — | [decisions/T-20261201-s2-7-1-fallback-trace_Q1.md](decisions/T-20261201-s2-7-1-fallback-trace_Q1.md) |
+| Q01 | T-20261201-s2-7-1-fallback-trace | 运行异常：claude 回执无法解析 | 已拍板 | 选 A：用量受限了，恢复继续 | [decisions/T-20261201-s2-7-1-fallback-trace_Q1.md](decisions/T-20261201-s2-7-1-fallback-trace_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -100,6 +100,12 @@
 
 - **做了什么**：claude 返回结果未能解析为合法回执（进程退出码 1；回执不是 JSON 对象），暂停等待决策。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m28s · 测试耗时 0s · Token 3.93M（in 66 / out 16.9k / think 7.1k / cache 3.76M） · $2.34 · 35 轮
+
+#### 步骤 6：人工决策 Q1（选 A）（2026-12-02 00:51:11 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：用量受限了，恢复继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261201-s2-7-1-fallback-trace/decisions/T-20261201-s2-7-1-fallback-trace_Q1.md](decisions/T-20261201-s2-7-1-fallback-trace_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,7 +113,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-1-fallback-trace · S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48
 
-- **结论**：当前等待你拍板（运行异常：claude 回执无法解析）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 1h48m（Agent 1h30m + 测试 17m30s）
 - **累计 Token 与费用**：agy 1.11M · claude 8.35M ($5.01)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [详细流水](runs/T-20261201-s2-7-1-fallback-trace.md)
