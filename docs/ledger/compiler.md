@@ -126,6 +126,7 @@
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
 | [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 | [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 待独立验收 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
+| [**D331**](#d331) | 泛型 `struct` 字面量的字段初值写 `Vec.new()`（`struct Bag<T: NonView> { items: Vec<T>, n: i64 }`，`Bag<i64>` 注解绑定 `Bag { items: Vec.new(), n: 1 }`）时 `check` 抛 `TyCoverageError` 崩溃（`ConstructExpr` 无类型） | `T-20261201-s2-6-3-gen-integration` 返工复核（`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`，探针 `k01_generic_struct_vecnew.jn`；merge-base 基线同样崩溃） | verify/decl_check（泛型 `struct` 字面量字段期望类型代入后的 `Vec.new()` 定型） | 🟡 Minor | 开放 | 待排期（基线既有，与 S2.6-3 根因独立；可能与 `D282` 同族，待排期时并查） |
 
 ## 条目详情
 
@@ -1766,6 +1767,18 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，`S2.6-2b` 引入守恒校验后暴露的驱动侧缺口；`run.ts` 属 `S2.6-2b` 禁改范围，归 `S2.6-3` 在翻转 `gcAuditMode` 默认值前处理）
   - 待独立验收（2026-12-01，`T-20261201-s2-6-3-gen-integration` 提交 `b8b6f1e1`，**根本解决**：`run.ts` `sampleValue` / `sampleGcLike` / `sampleHandleLike` / `driveEx` 对在建容器（`Vec` / `struct` / `enum` / 数组 / 切片 / 元组）、`gc`/`handle` 载荷与多 `own` 实参全程经 `driverHoldTmp`（`rt.tmp` + `rt.gcCompLink`）与 `driverTypeIdx` 登记，并在 `driveEx` 构造完成后原子 `driverTakeTmp` 移交、返回值与借出实参同步挂根；`E20` #131 落 `r01_driver_vec_gc` 及 `struct` / `enum` / 元组 / 多 `own` 实参 5 格 `stress` 回归且通过 S8 撤回变异；`ref_exec`（默认与 `stress`）与新种子 `fuzz` `696003000`（默认与 `stress`）均 0 审计缺陷；自检通过，待独立验收）
+
+### D331
+
+> **泛型 `struct` 字面量里字段初值写 `Vec.new()` 时，`check` 抛 `TyCoverageError` 内部崩溃**
+
+- **来源**：`T-20261201-s2-6-3-gen-integration` 返工复核留出探针（[`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework.md)，探针 `2026-12-01_s2_6_3_gen_integration_probes/rework/k01_generic_struct_vecnew.jn`）；merge-base 基线副本实测同样崩溃
+- **归属**：`verify/decl_check`（泛型 `struct` 字面量按注解代入字段期望类型后，`Vec.new()` 没有写 `ty`）
+- **运行违例**：否（检查器内部崩溃，`jenny check` / `checkerVerdict` 抛 `TyCoverageError`，程序无法过检）
+- **现象**：`struct Bag<T: NonView> { items: Vec<T>, n: i64 }`，`var b: Bag<i64> = Bag { items: Vec.new(), n: 1 }` → `TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 1 个值位置的表达式没有类型（ConstructExpr@…:3:21）`。非泛型 `struct` 字段写 `Vec.new()` 正常；泛型 `struct` 字段不含 `Vec.new()`（`Bag<T> { items: T }`）正常
+- **修法 / 关闭条件**：泛型 `struct` 字面量字段按代入后的期望类型给 `Vec.new()` 定型（与 `D282` `new heap Vec.new()` 的期望类型传递一起排查是否同根）；关闭条件为 `k01` 零诊断通过并能运行
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-01 `S2.6-3` 返工复核发现，基线既有、与本单根因独立，不计入本单 `soundness_defects`）
 
 ## 临时措施
 

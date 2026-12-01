@@ -1,0 +1,21 @@
+struct Node { v: i64 }
+struct Hook { tag: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val f = fn(n: isize) -> i64 {
+      val t: gc Node = new gc Node { v: 1 }
+      val a: [1]i64 = [0]
+      return a[n] + t.v
+    }
+    val _x: i64 = f(5)
+  }
+}
+fn g() -> i64 {
+  val h: Hook = Hook { tag: 1 }
+  val k: gc Node = new gc Node { v: 2 }
+  return k.v
+}
+fn main() -> i64 {
+  val k: gc Node = new gc Node { v: 3 }
+  return g() + k.v
+}

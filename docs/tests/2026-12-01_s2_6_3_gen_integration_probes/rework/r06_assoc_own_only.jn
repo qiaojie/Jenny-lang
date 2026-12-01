@@ -1,0 +1,11 @@
+struct Node { v: i64 }
+struct Sink { n: i64 }
+impl Sink {
+  fn make(own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}
+fn main() -> i64 {
+  return Sink.make(new gc Node { v: 3 })
+}

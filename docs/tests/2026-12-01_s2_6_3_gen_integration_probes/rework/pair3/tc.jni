@@ -1,0 +1,24 @@
+```jenny_decl
+module tc
+
+pub struct Node { pub v: i64 }
+pub fn mk(n: i64) -> gc Node
+```
+
+```jenny_test
+test "fault_in_test" {
+  val a: gc Node = mk(2)
+  val z: [1]i64 = [0]
+  val i: isize = 5
+  val _q: i64 = z[i] + a.v
+}
+
+test "after" {
+  val b: gc Node = mk(3)
+  if b.v != 3 {
+    val z: [1]i64 = [0]
+    val i: isize = 5
+    val _q: i64 = z[i]
+  }
+}
+```

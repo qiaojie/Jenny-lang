@@ -1,0 +1,12 @@
+struct Node { v: i64 }
+fn wrap(own x: gc Node) -> gc Node {
+  val t: gc Node = new gc Node { v: 0 }
+  return new gc Node { v: x.v + 1 + t.v }
+}
+fn take2(own a: gc Node, own b: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 0 }
+  return a.v * 10 + b.v + t.v
+}
+fn main() -> i64 {
+  return take2(wrap(wrap(new gc Node { v: 1 })), wrap(new gc Node { v: 5 }))
+}

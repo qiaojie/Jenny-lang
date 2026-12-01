@@ -212,3 +212,14 @@
   4. **探针复跑**：`run_probes.sh` 对比基线 `ef362225` 全部通过（`p01`～`p06`/`v1`～`v8`/`w1`～`w5`/`n01` 20/20 在 `default` 与 `stress` 均 `pass`、`pkg1`/`pair_gc`/`d01` 全 `pass`、`x1`～`x4` 与基线逐字一致报 `fault INDEX_OUT_OF_BOUNDS`、`n01` 生成代码逐字相同）；2b 探针 `h06_vec_truncate_gcholder.jn` 与 `h07_lwrite_field.jn` 在 `default` 与 `stress` 均 `pass`。
   5. **任务日志 U11 更正**：已更正任务日志 §3 U11 为 `T18` 退役，将 `jrt_tests.ts` 17 处 `gcAuditMode: "off"` 适配单列为“测试夹具适配”。
 - **返工后实测**：`tsc` 与 `tools` typecheck 均 **0 错误**；`regress.ts` **44 / 44 通过**（**340.8s**，`E18` 124、`E20` 145、`E44` 28），`--catalog` **309 / 309 一致**；`ref_exec --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`fuzz --n 3000 --seed 696003000 --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`preflight.ts` 退出码 0。详见任务日志 §9。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收方：** `claude-acceptance`（2026-12-01），报告 [`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework.md)，复核轮新增探针 [`2026-12-01_s2_6_3_gen_integration_probes/rework/`](../tests/2026-12-01_s2_6_3_gen_integration_probes/rework/)
+- **已根治：** 缺陷 B（`Vec` 脱离元素镜像根）和缺陷 C（异常出口弹帧）判为根本解决，加强探针全部通过；缺陷 A 的函数、方法、泛型约束方法、`heap dyn`、函数值 / 闭包、嵌套链、`gc` 字段覆写形态都已修好。首轮探针 40/40 通过，2b 的 27 个旧探针两档全部通过；撤回变异 MR1～MR4 都能被新锁抓到。
+- **仍存在（缺陷 A 同根复发）：** 关联函数的 `own` 形参接收无名临时（`Sink.make(new gc Node {…})`，跨模块 `Mk.build(new gc gl.Node {…})`）在默认 `"normal"` 下报 `GC_AUDIT_DANGLING_ROOT`，基线通过。原因是返工新增的 `lower/gc_roots.ts` `resolveCallArgParamModes` 按语法形状另行解析被调者（含裸名兜底），这种调用形态没有被识别为 `own` 消耗。
+- **范围外既有：** 新登记 `D331`（泛型 `struct` 字面量里写 `Vec.new()` 时 `check` 抛 `TyCoverageError`，基线同样崩溃）。
+- **待裁定：** 复核轮仍有本单健全性缺陷，且与上一轮同根因，按 SOP 熔断交用户。选项见编排回执 `human_gate`：A 退回实施线，把 `own` 消耗判定改为读取检查器的调用解析结果（结构性），B 只补关联函数这一路并补锁（局部），C 登记台账后本单收尾，D 暂停。

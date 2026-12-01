@@ -1,0 +1,16 @@
+struct Node { v: i64 }
+struct Sink { n: i64 }
+impl Sink {
+  fn eat(self, own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v + t.v + self.n
+  }
+  fn make(own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}
+fn main() -> i64 {
+  val s: Sink = Sink { n: 1 }
+  return s.eat(new gc Node { v: 10 }) + Sink.make(new gc Node { v: 3 }) * 100
+}

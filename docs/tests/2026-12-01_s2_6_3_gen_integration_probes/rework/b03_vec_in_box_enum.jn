@@ -1,0 +1,20 @@
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, r: HookRes }
+struct Hold { xs: Vec<Wrap> }
+enum E { Has(Vec<Wrap>), No }
+fn main() -> i64 {
+  var h: heap Hold = new heap Hold { xs: Vec.new() }
+  h.xs.push(Wrap { g: new gc Node { v: 3 }, r: HookRes { tag: 1 } })
+  h.xs.clear()
+  var v: Vec<Wrap> = Vec.new()
+  v.push(Wrap { g: new gc Node { v: 5 }, r: HookRes { tag: 2 } })
+  val e: E = E.Has(own v)
+  return 7
+}

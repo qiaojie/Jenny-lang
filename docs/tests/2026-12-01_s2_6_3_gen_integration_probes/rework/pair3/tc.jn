@@ -1,0 +1,6 @@
+module tc
+
+pub fn mk(n: i64) -> gc Node {
+  val t: gc Node = new gc Node { v: 0 }
+  return new gc Node { v: n + t.v }
+}
