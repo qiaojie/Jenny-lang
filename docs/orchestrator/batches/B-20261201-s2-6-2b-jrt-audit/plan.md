@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-2b-jrt-audit | S2.6-2b jrt 审计模式与四项独立审计、jrt.ts 析构路径按 JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-2b-jrt-audit | [交接单](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md) · [流水](runs/T-20261201-s2-6-2b-jrt-audit.md) |
+| T-20261201-s2-6-2b-jrt-audit | S2.6-2b jrt 审计模式与四项独立审计、jrt.ts 析构路径按 JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261201-s2-6-2b-jrt-audit | [交接单](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md) · [流水](runs/T-20261201-s2-6-2b-jrt-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -108,6 +108,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-2b-jrt-audit。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m32s
 - **相关产出**：提交 `e7710c1b`
+
+#### 步骤 7：独立返工复核（PASS_WITH_NOTES）（2026-12-01 16:23:06 +09:00）
+
+- **做了什么**：这一轮返工照您选的方案 A，把参考执行器复制 Result 值时“两个变量共用一个对象”的老毛病从根上修了，改动只有几行。上一轮查出的 5 个误报都没了。顺带还修好了旧版本来就有的 6 种误报，其中 3 种是我这轮新写的测试才发现的。我在副本里把关键改动逐个撤掉，新加的测试每次都会报错，说明真的锁住了。门禁 44 项和新一轮模糊测试也都全过。另外有个小问题：守恒校验开启时，自动驱动程序给函数造参数会误报，但默认关闭时没有影响，已登记为 D330，交给下一单 S2.6-3 处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m · 测试耗时 9m13s · Token 6.65M（in 56 / out 25.3k / think 5.6k / cache 6.36M） · $3.87 · 29 轮
+- **相关产出**：提交 `c0b30c01` · [docs/tests/2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md](../../../tests/2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md) · [docs/tests/2026-12-01_s2_6_2b_jrt_audit_probes/q01_prop_string_err.jn](../../../tests/2026-12-01_s2_6_2b_jrt_audit_probes/q01_prop_string_err.jn)（共 12 个探针文件） · [docs/handoff/T-20261201-s2-6-2b-jrt-audit.md](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-01 16:23:08 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（0d23b7bf，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `0d23b7bf`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -115,15 +127,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-2b-jrt-audit · S2.6-2b jrt 审计模式与四项独立审计、jrt.ts 析构路径按 JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h42m（Agent 1h23m + 测试 19m52s）
-- **累计 Token 与费用**：agy 1.68M · claude 7.78M ($4.17)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h58m（Agent 1h29m + 测试 29m5s）
+- **累计 Token 与费用**：agy 1.68M · claude 14.43M ($8.04)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-2b-jrt-audit.md) · [交接单](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md) · [详细流水](runs/T-20261201-s2-6-2b-jrt-audit.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 记录载荷枚举变体在 jrt 中按位置数组存储，本单已在 defineEnum 元数据中预留可选 recordFields 映射，S2.6-3 在 gen.ts 发射含 gc 的记录载荷枚举时须同步填入，否则运行期追踪按失败关闭抛断言。
   - 当域结束时已存在未释放隐式守卫，endGcDomain() 跳过域结束前安全点审计并优先按规范第 1 步报残留守卫失败，避免 S2.6-3 翻转默认 normal 时对既有手工泄漏守卫探针误报真值失配。
   - 新增内部测试开关 gcTruthCheckOnly（及环境变量 JENNY_JRT_TRUTH_CHECK_ONLY=1）仅供检验 FC-17 真值守恒，未暴露为 CLI 开关且不改 gcAuditMode 三档语义，S2.6-3 可按需保留或移除。
   - 既有临时措施 T17 按用户已定原样保留不动，待 S2.7 退役。
   - 按决策 Q1 选 A 在本单返工一并根治基线既有缺陷 D329（jrt.ts copy()/storage() 的 res 分支），已更新 docs/ledger/compiler.md 中 D329 状态为“待独立验收”；E23（544 干净 / 282 违例 / 327 illtyped / 186 疑似误拒）与 E24（116 接受 / 564 拒绝）计数相对基线均 0 变化，8 个核心探针已落入 jrt_tests.ts 永久回归。
   - 提醒 S2.6-3：返工新种子 217861002 与 E23 在 JENNY_JRT_TRUTH_CHECK_ONLY=1 下均触发 compiler/src/backend/js/run.ts 自动驱动 sampleValue/driveEx 构参阶段在建 Vec/struct/enum/多实参暂存 JS 局部变量未入 rt 宿主，报 GC_AUDIT_TRUTH_INCONSISTENT [漏记]；run.ts 属本单 §3 禁改范围且未在 jrt.ts 侧加绕过补丁，S2.6-3 翻转 gcAuditMode 默认值到 normal 前须同步纳入驱动作用域与根登记。
+  - D329 已根本解决并收尾为已验收：首轮 3 种基线误报（p09/p11/p13）之外，同一根因的另 3 种基线误报（q03 返回 heap 载荷、q07 gc 载荷经 ? 传播后复制、q08 带钩子载荷 own 移交）也一并修好，属有意的基线行为变化；现有语料计数没有变化。
+  - 新登记 D330（🟡 Minor，排期 S2.6-3）：run.ts 自动驱动构造形参样本时，在建容器里的 gc 对象没登记进 rt 登记处。守恒校验或审计开启时会误报 GC_AUDIT_TRUTH_INCONSISTENT 漏记，默认模式零影响；S2.6-3 把 gcAuditMode 默认值翻转为 normal 之前必须先修。
+  - 门禁覆盖面：D329 的 8 个探针已进 E18（jrt_tests）；验收线新写的 9 个错误通道探针只放在 docs/tests 的探针目录里，没进门禁。
 <!-- ORCH:END:human_summary -->
