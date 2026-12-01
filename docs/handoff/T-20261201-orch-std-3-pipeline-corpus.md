@@ -184,3 +184,21 @@
   1. **`R1`（`DESIGNING` 门禁与 `IMPLEMENTING` 异常出口的工作树洁净度 / 新提交断言）**：`runStdBlueprintGate` 须加 `--untracked-files=all --no-renames`、防目录 `EISDIR`、拒绝未提交脏文件并核查相对 `startTip` 有真实新提交；`doStdDesigning` 须校验 `r.verdict` 为 `PASS` / `PASS_WITH_NOTES`；`doStdImplementing` 须开启 `rollbackPrimaryOnFailure: true` 并在 `REPORTED_ISSUE` 挂起前提交任务日志。
   2. **`R2`（`exportBatchCorpus` 全流向留出隔离、`FC-2` 失败关闭与 CLI 合入态对齐）**：`traj_self_heal.jsonl` 补齐 `!isHoldout` 守卫防止 `benchmarks/seed_10/**` 泄漏；`stripJennyTestPreserveLines` 异常时失败关闭（严禁回退含 `jenny_test` 的 `rawJni`）；未注入内存 `state` 时对账手动合入任务并在缺缓存时调用 `rebuildBatchState`。
   3. **`R3`（收单占位号同步映射 `friction_items[].ledger_id`）**：`doAccepting` 将 `AF_NEW_<N>` 领号替换为正式号 `AF<N>` 后，同步替换 `r.friction_items` 中的 `ledger_id` 再写入 `acceptance_frictions.jsonl`。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行 Agent 和时间：** `agy-code`，2026-12-01
+- **返工提交：** `23a337e5`（基于验收退回提交 `53db200c`，本地未推送，未触碰主工作区）
+- **修法性质：** `R1`～`R3` 及多轮 `holdout_probe` DPO 增强全部为根本解决，无临时补丁。
+- **返工关闭要点：**
+  1. **`R1` 关闭**：`runStdBlueprintGate` 改用 `--untracked-files=all --no-renames` 与 `isFile()` 防 `EISDIR`，拒绝任何未提交/未追踪业务文件并强制核查 `startTip..HEAD` 存在真实非编排新提交；`doStdDesigning` 对非 `PASS` / `PASS_WITH_NOTES` / `NEED_HUMAN` 的 `verdict` 失败关闭；`doStdImplementing` 开启 `rollbackPrimaryOnFailure: true` 并在 `REPORTED_ISSUE` 挂起前提交任务日志；
+  2. **`R2` 关闭**：`exportBatchCorpus` 为 `traj_self_heal.jsonl` 补齐 `!isHoldout` 硬过滤；`stripJennyTestPreserveLines` 异常时 `FC-2` 失败关闭（绝不回退 `rawJni`）；未注入内存 `state` 时只读对账手动合入本地基准的合入侧任务并在缺缓存时调 `rebuildBatchState` 重建；顺手放宽 `holdout_probe` DPO 覆盖多轮返工中间稿；
+  3. **`R3` 关闭**：`doAccepting` 将收单分配的占位号映射表经 `applyPlaceholderMap` 同步应用到 `r.friction_items[].ledger_id`（`AF_NEW_1` → `AF1`）后再落盘 `acceptance_frictions.jsonl`。
+- **隔离导出副本实测结果（`23a337e5`）：**
+  - `tsc -p tools/tsconfig.json --noEmit`：`0` 错误；四大真值源 `*-check`：4/4 退出码 `0`；
+  - 跨平台单测全绿：`orchestrator_std_factory_test.ts`（**`13/13`**，新增 `8.1`～`8.5` 锁定 `H02a`～`H09`）、`orch_std_1_schema_test.ts`（`47/47`）、`context_packer_test.ts`（`64/64`）、`orch_std_2b_loop_test.ts`（`77/77`）、`tickets_parse_test.ts`（`17/17`）、`ledger_seq_test.ts`（`14/14`）；
+  - 真实 CLI `validate B-20261201-s2-6-2a-lower-layer`、`status`、`export-corpus`（含缓存对账与冷重建逐字节幂等）退出码 `0`；
+  - 返工定向撤回变异 **4/4 精准杀伤**（`RM1` `R1` 新提交校验、`RM2` `R2` `traj` 留出守卫、`RM3` `R2` `FC-2` 失败关闭、`RM4` `R3` 占位号同步映射）。

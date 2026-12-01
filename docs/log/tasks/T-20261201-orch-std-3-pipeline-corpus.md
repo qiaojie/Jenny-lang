@@ -75,3 +75,38 @@
 ## 流程摩擦
 
 - Windows PowerShell 下若对目录连接点（Junction）误用 `Remove-Item -Recurse` 会沿连接点穿透清空源目录 `compiler/node_modules`（已第一时间 `npm ci` 恢复，且后续清理脚本统一改用 Node `unlinkSync` 先解链再删临时目录，零残留）。
+
+---
+
+## 3. 返工第 1 轮（关闭验收项 `R1`～`R3` 与多轮 `holdout_probe` DPO 增强）
+
+- **返工修复提交**：`23a337e5`（全部为根本解决，无临时补丁）
+- **依据验收报告**：[`2026-12-01_orch_std_3_pipeline_corpus_acceptance.md`](../../tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance.md) §4 `R1`～`R3` 及「需留意事项」
+
+### 3.1 逐项根因修复清单
+
+1. **`R1`（`DESIGNING` 门禁与 `IMPLEMENTING` 异常出口工作树洁净度 / 新提交断言）**：
+   - `gates.ts` `runStdBlueprintGate`：改用 `git status --porcelain=v1 -z --untracked-files=all --no-renames`，读取前检查 `lstatSync(abs).isFile()` 杜绝目录 `EISDIR`；将所有未提交/未追踪业务文件判为门禁未通过；并扫描 `startTip..HEAD` 强制要求存在至少一笔非编排同步（非 `docs(orchestrator):`）的真实设计提交；
+   - `state_machine.ts` `doStdDesigning`：显式校验 `r.verdict`，除 `PASS` / `PASS_WITH_NOTES` / `NEED_HUMAN` 外全部失败关闭进 `BLOCKED_HUMAN`（`RUNTIME_ERROR`）；
+   - `state_machine.ts` `doStdImplementing`：调用 `runPackedModuleCodingLoop` 开启 `rollbackPrimaryOnFailure: true` 清理失败残留 `.jn`，并在 `REPORTED_ISSUE` 分支写完任务日志后立即 `commitPaths` 提交入分支再挂起，保证工作树洁净与 `plan.md` 链接有效。
+2. **`R2`（`exportBatchCorpus` 留出隔离、`FC-2` 失败关闭、CLI 合入态对齐与多轮 `holdout_probe` DPO）**：
+   - `std_telemetry.ts` `exportBatchCorpus`：为 `traj_self_heal.jsonl` 补齐 `!isHoldout` 硬过滤，阻断 `benchmarks/seed_10/**` 自愈轨迹泄漏；
+   - `stripJennyTestPreserveLines` 异常时 `FC-2` 失败关闭（`blueprintDeclMd = ""` + `blueprintStripFailed = true`），绝不回退含 `jenny_test` 原文的 `rawJni` 且跳过该任务 SFT / Traj / DPO 导出；
+   - 未显式注入 `opts.state` 时：缺本地缓存则以 `effBase = resolveBaseRef(root, base_branch, true)` 调 `rebuildBatchState` 只读重建；有缓存则在只读内存副本中对合入一侧（`READY_TO_MERGE` / `resume === "READY_TO_MERGE"`）且 `isMergedIntoBase(..., preferLocalAhead = true)` 的任务自动对账为 `MERGED`，同时在 `lookupRevs` 中优先纳入 `effBase`；
+   - 顺手吸收验收告知：将 `holdout_probe` DPO 负样本条件放宽为任意 `coder_role === "primary"` 且静态+隐藏测试均通过但与终稿 `chosen_jn` 不同的草稿（覆盖首轮与多轮中间返工稿）。
+3. **`R3`（验收占位号同步映射至 `friction_items[].ledger_id`）**：
+   - `state_machine.ts` `doAccepting`：将收单领号得到的 `placeholderMap` 经 `applyPlaceholderMap` 同步应用至 `r.friction_items[].ledger_id`（如 `AF_NEW_1` → `AF1`）后再落盘 `acceptance_frictions.jsonl`。
+
+### 3.2 隔离导出副本 G4 复验实测（`23a337e5`）
+
+| 检查项 | 实测结果 |
+| :--- | :--- |
+| `tsc -p tools/tsconfig.json --noEmit` | 退出码 `0`（0 错误） |
+| 四大真值源 `*-check` | 4/4 退出码 `0` |
+| `orchestrator_std_factory_test.ts`（含 `8.1`～`8.5` 覆盖 `H02a`～`H09`） | 退出码 `0`（**13 通过，0 失败**） |
+| 既有 5 套跨平台单测（`orch_std_1` / `context_packer` / `orch_std_2b` / `tickets_parse` / `ledger_seq`） | 全部退出码 `0`（`47/47`、`64/64`、`77/77`、`17/17`、`14/14`） |
+| 真实 CLI `validate B-20261201-s2-6-2a-lower-layer` & `status` | 退出码 `0` |
+| 返工定向撤回变异 `RM1`（`R1` 无新提交校验） | **KILLED**（`8.1` 精准变红） |
+| 返工定向撤回变异 `RM2`（`R2` `traj_self_heal` `!isHoldout` 守卫） | **KILLED**（`8.3` 精准变红） |
+| 返工定向撤回变异 `RM3`（`R2` `FC-2` 脱敏失败关闭） | **KILLED**（`8.3` 精准变红） |
+| 返工定向撤回变异 `RM4`（`R3` 占位号映射至 `friction_items[].ledger_id`） | **KILLED**（`8.5` 精准变红） |
