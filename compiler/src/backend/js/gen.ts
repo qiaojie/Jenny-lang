@@ -2463,7 +2463,7 @@ export class JsGen {
       // 双轨保根：1) jrt 独立真值登记处 ⑤（pushReturnTransit）；2) 编译器影子槽 __ret_slot 或 envCell 复合根
       this.emit(`rt.pushReturnTransit(${v}, ${st});`);
       if (transit.kind === "direct" && f.sfVar !== null) {
-        this.emit(`rt.gcShadowSet(${f.sfVar}, ${transit.slotIdx}, J.unwrapRetGc(${v}), ${st});`);
+        this.emit(`rt.gcShadowSet(${f.sfVar}, ${transit.slotIdx}, J.unwrapRetGcDirect(${v}), ${st});`);
       } else if (transit.kind === "composite" && f.gcPlan !== null) {
         const spec = f.gcPlan.compositeRoots[transit.rootSlotId];
         if (spec !== undefined) {

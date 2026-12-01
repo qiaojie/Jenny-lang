@@ -146,7 +146,11 @@ const J = {
     }
   },
   unwrapRetGc(v: Value): Value {
-    const inner = v !== null && typeof v === "object" && "k" in v && v.k === "res" ? (v.ok ? v.v : null) : v;
+    if (v !== null && typeof v === "object" && "k" in v && v.k === "res") return v.ok ? v.v : null;
+    return v;
+  },
+  unwrapRetGcDirect(v: Value): Value {
+    const inner = J.unwrapRetGc(v);
     if (inner === null || inner === undefined) return null;
     if (typeof inner === "object" && "k" in inner && (inner.k === "gc" || inner.k === "gc_guard")) return inner;
     throw new TypeConfusion(`jrt：gc 返回槽期望 gc 引用或 null，得到 ${typeof inner === "object" && "k" in inner ? String((inner as { k: unknown }).k) : typeof inner}`);
