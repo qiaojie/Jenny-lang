@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
+| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,7 @@
 | P01 | T-20261201-s2-6-2a-lower-layer | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §5 第 6 条要求“patch_census 中 T 的增量与临时措施对应”，但  | 低 | 已处理 | [issues/T-20261201-s2-6-2a-lower-layer.md](issues/T-20261201-s2-6-2a-lower-layer.md) | — |
 | P02 | T-20261201-s2-6-2a-lower-layer | 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控事实块里的 fuzz 和 regress 覆盖不到还没有消费方的 lower/ 产物，验 | 低 | 已处理 | [issues/T-20261201-s2-6-2a-lower-layer.md](issues/T-20261201-s2-6-2a-lower-layer.md) | — |
 | P03 | T-20261201-s2-6-2a-lower-layer | S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low：S2.6-2a 新建的 backend | 低 | 已处理 | [issues/T-20261201-s2-6-2a-lower-layer.md](issues/T-20261201-s2-6-2a-lower-layer.md) | — |
+| P04 | T-20261201-s2-6-2a-lower-layer | 验收线退回（验收线判定可自动返工（test_gap，非同根因）：经五维探针核对，F1～F4 的实现产物都正确；剩下的是 3 处新功能缺测试锁（变异 B5/B7/ | 低 | 待处理 | [issues/T-20261201-s2-6-2a-lower-layer.md](issues/T-20261201-s2-6-2a-lower-layer.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -106,6 +107,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-2a-lower-layer。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m57s
 - **相关产出**：提交 `74defb56`
+
+#### 步骤 7：独立返工复核（REWORK）（2026-12-01 12:35:04 +09:00）
+
+- **做了什么**：这轮返工把 trait 默认方法按每个 impl 分别降级了，其余三处小问题也修了。我用多 impl、泛型 trait、跨包导入、同名 trait、蓝图配对这些写法逐一去比，产出的守卫和代码生成器实际插的守卫完全一致，所以实现本身是对的。问题在测试锁：我故意把“闭包环境按 impl 隔离”“默认方法里的守卫根槽”“调用默认方法时的读写模式”这三处改坏，新加的单测照样全绿。等下一单接入后，前两处一旦退化就会变成漏追踪、漏根。另外，通用计划表里还偷偷放了第一个 impl 的闭包计划当占位，后续单查错表时不会报错，只会悄悄拿错计划。所以退回补测试并删掉这个占位（或者写清楚它只是占位），实现代码基本不用动。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m18s · 测试耗时 10m28s · Token 7.57M（in 46 / out 33.4k / think 8.3k / cache 7.44M） · $2.90 · 25 轮
+- **相关产出**：提交 `b7cfbce9` · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md) · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/README.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/README.md)（共 8 个探针文件） · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -113,9 +120,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-2a-lower-layer · S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h37m（Agent 1h13m + 测试 24m6s）
-- **累计 Token 与费用**：agy 1.06M · claude 13.97M ($6.23)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h54m（Agent 1h19m + 测试 34m34s）
+- **累计 Token 与费用**：agy 1.06M · claude 21.54M ($9.14)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-2a-lower-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [详细流水](runs/T-20261201-s2-6-2a-lower-layer.md)
 - **需你留意的任务事项（共 6 项）**：
   - 新登记过渡期临时措施 T18（gen.ts 11 个旧分析方法与 lower/gc_guards.ts 并存，代码已标 // TEMP(T18)），计划随 S2.6-3 接入 guardSites 时删除旧副本并退役。

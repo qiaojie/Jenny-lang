@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-2a-lower-layer
-- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：74defb56
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h37m（Agent 1h13m + 测试 24m6s）；消耗：agy 1.06M · claude 13.97M ($6.23)
+- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：b7cfbce9
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h54m（Agent 1h19m + 测试 34m34s）；消耗：agy 1.06M · claude 21.54M ($9.14)
 
 ## 状态迁移
 
@@ -20,17 +20,18 @@
 | 2026-12-01 11:43:57 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-01 12:11:09 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 05d2e6e1 |
 | 2026-12-01 12:18:12 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-2a-lower-layer |
+| 2026-12-01 12:35:04 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：经五维探针核对，F1～F4 的实现产物都正确；剩下的是 3 处新功能缺测试锁（变异 B5/B7/B9 存活，已用区分程序确认非等价）、1 处 handle(own) 缺锁，外加删除或注明两处占位条目的小改动，都有明确的断言目标和变异验收点，实施线照做即可。和首轮 F3（守卫能力集合断言）不是同一根因。） |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m33s · regress 5m24s · regress --catalog 0s；合计 6m57s
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m26s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m20s · fuzz 21s；合计 10m9s
-- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 3a35a792 上的实测；E16x 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m42s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m22s · fuzz 21s；合计 10m28s
+- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 74defb56 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 57 | 23 | 7 | 277 | 112 | 39 | 9 |
 - impact_scan：可比 6777 个，预测外 0 处
-- fuzz：种子 874191000，健全性缺陷 0/0
+- fuzz：种子 874191001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
