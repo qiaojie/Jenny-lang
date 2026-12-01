@@ -116,3 +116,84 @@
 
 1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261201-s2-6-2a-lower-layer` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实现提交**：`f9150afb`（`[agy-code] feat(compiler): S2.6-2a 共用降级层 backend/lower/...`）
+- **任务日志**：[`docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md`](../log/tasks/T-20261201-s2-6-2a-lower-layer.md)
+- **交付摘要**：
+  1. 新建后端中立共用降级层 `compiler/src/backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts`：唯一消费 `sema/predicates.ts` `mayContainStrongGcType`（`FC-2`）、严格按设计卡 §3.3 B 逐字契约实现 14 种 `GcTypeDesc`、`FnShadowPlan`（8 类槽位 / `W2-4` 借用与 `mut` 形参 / 6 类跨安全点无名临时 / 返回中值槽 / 死槽置 `NULL` 点位 / 用户 `drop` 钩子安全点）、原样迁移 `gen.ts` 11 个纯分析方法并产出 `next/03 §8.6 #10` 守卫点位调试审计报告（`schemaVersion: 1`，8 种 `GcGuardSiteKind`，`elided: false`，`C9` 零地址）。
+  2. 按 §2.2 领号登记过渡临时措施 **`T18`**（`docs/ledger/compiler.md`），在 `lower/gc_guards.ts` 文件头与 `gen.ts` 11 个旧方法上方各加 1 行 `// TEMP(T18)` 注释，`gen.ts` 未改动任何代码。
+  3. 新建单测 `compiler/tests/lower/gc_lower_tests.ts`（24 项，覆盖设计卡 §7.2 第 ①～⑲ 格计划层 + 第 ⑳ 格安全点、14 种描述符、去重与确定性、`FC-2`～`FC-7`、8 类守卫点位及 `S2.5` 语料逐条对照），接入 `regress.ts` 为常驻项 **`E44`**，同步更新 `regression_catalog.md`、`acceptance_sop.md` 与 `MEMORY.md` 44 项现行口径。
+- **G4 实测**：
+  - 导出副本 `node tools/regress.ts`：**44 / 44 项通过**（333.2s，其中 `E1`/`E2`/`E3`/`E26` 零漂移、`E19` `tsc 0 错误`、`E37` `15/15`、`E40` 62 文件 0 绕过、`E43` 22 文件 0 违规 + 自检 29/29、`E44` 24/24）；`--catalog` 309/309 一致；
+  - `npm --prefix tools run typecheck`：0 错误；
+  - 导出副本 6 刀撤回变异 `L1`～`L6`：**6 / 6 全部精准变红**（详见任务日志 §5.2）；
+  - `patch_census.py` 对 `origin/develop`：全项 `+0`。
+
+## 验收结论
+
+- **结论：** 待用户裁定
+- **验收方 / 日期：** `claude-acceptance`，2026-12-01；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md)，留出探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_probes/`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/)
+- **通过的部分**：主控实测 `regress --full --with-cli` 44/44、`impact_scan` 预测外 0、`fuzz` 0 缺陷；`GcTypeDesc` 与守卫报告 schema 和设计卡逐字一致；11 个迁移函数归一化后比对，判定分支一致；守卫点位和 `gen.ts` 实际发射差分（规范语料 46 单元 + `E20` 全部 S2.5 源码 20 段），没有漏报（差异只有静态排除运行期必假的 `isUniqueAt` 守卫和列号口径）；独立撤回变异 20 刀里 15 刀变红（含交接单点名的 `mut` 标记、`returnTransitRoot`、`call_arg_mut` 能力 3 刀；另 1 刀为等价变异）。
+- **待裁定 F1**：trait 默认方法体整体没有被 `lower/` 降级（`fnPlans` 缺计划、`guardAuditReport` 漏 `gen.ts` 实际发射的守卫点位、方法体里的闭包缺计划）。`gen.ts` 是逐 impl 发射默认方法体的，而设计卡 §3.1 的 `fnPlans` 和守卫点位都以 AST 节点为键，没有规定默认方法怎么挂键、`Self` 怎么表示。直接补会遇到 `Self` 为 `deferred`、触发 FC-3 抛错。选项见报告 §8（推荐 A：追加按 impl 展开的只读计划字段，守卫点位加 impl 维度）。
+- **同轮应修（修法清楚）**：F2 `hasTransitiveUserDrop` 不跟进类型实参，`Vec<Res>`、`W<Res>` 的析构点漏识别为 `user_drop_hook` 安全点；F3 `nullable_narrow` / `match_pat_borrow` / `closure_capture` / `for_unique_iter` 四种守卫的能力集合没有逐项断言（变异 A5、A15、A18～A20 存活）。
+- **台账**：本轮不追加 `T18` 的验收状态（结论不是“已验收”）。
+
+---
+
+## 人工决策记录（Q1：S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low）
+
+- **选择：** A（推荐：退回实施线，在 LoweredGcProgram 上追加按 impl 展开的默认方法计划字段（例如 defaultMethodPlans：ImplDecl → 默认 FnDecl → FnShadowPlan，Self 取该 impl 的具体类型），守卫点位加可选 ownerImpl 维度；同轮修 F2、补 F3，E44 增加默认方法格（计划、守卫、闭包））；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-01 11:43:57 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261201-s2-6-2a-lower-layer/decisions/T-20261201-s2-6-2a-lower-layer_Q1.md`
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工实现提交**：`9a8d8466`（`[agy-code] feat(compiler): S2.6-2a 返工——Trait 默认方法逐 impl 展开（F1/Q1=A）、drop 钩子类型实参传递（F2）与守卫精确能力锁定（F3/F4）`）
+- **任务日志**：[`docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md`](../log/tasks/T-20261201-s2-6-2a-lower-layer.md)（§9 返工轮）
+- **返工修复摘要（均为根本解决，零临时补丁）**：
+  1. **F1（按人工决策 Q1=A）**：`lowerModuleRoots` 与 `analyzeGcGuards` 对齐 `gen.ts:1523-1565` 按每个 `ImplDecl` 展开未覆写的 Trait 默认方法体（含 `Self` 与泛型 trait 实参替换、内层闭包按 `ownerImpl` 隔离、调用侧 `viaDefault` 登记）；在 `LoweredGcProgram` 上追加只读字段 `defaultMethodPlans`、`defaultMethodClosurePlans`、`defaultMethodClosureEnvTypeIdx`，在 `GcGuardSiteInfo` 增可选 `ownerImpl`，在 `GcGuardSiteIndex` 增 `byDefaultMethod`。
+  2. **F2**：`gc_roots.ts:hasTransitiveUserDrop` 对齐 `ownership_checker.ts:2757` 递归跟进 `TypeName` 非 const 类型实参并代入泛型结构体/枚举字段、补齐 `handle(own)`，覆盖 `Vec<Res>`、`SlotBuf<Res>`、`W<Res>`、`W<W<Res>>`、`OptWrap<Res>` 作用域退出与覆写的 `user_drop_hook` 安全点。
+  3. **F3**：`E44` #22 补 `fn[mut r = g.x]` 对照并对全部 8 种 `GcGuardSiteKind` 精确断言完整 `capabilities` 数组，全面锁定原存活变异 A5/A15/A18/A19/A20。
+  4. **F4**：`call_arg_read`/`call_arg_mut` 位置对齐 `gen.ts:5016` `arg.value.span`；`impl` 关联常量拆至 `implConstNames` 仅在存在 `implId` 时命中；`buildLowerGcInput` 补充 `installNameTable` 前置条件文档；同步更新 `regression_catalog.md` `E44` 基线为 `26 通过，0 失败`。
+- **G4 实测**：
+  - 导出副本 `node tools/regress.ts`：**44 / 44 项通过**（335.7s，`E44` 26/26、`E43` 22 文件 0 违规 29/29、`E40` 62 文件 0 绕过、`E37` 15/15、`E19` 0 错误）；`--catalog` 309/309 一致；
+  - `npm --prefix tools run typecheck`：0 错误；
+  - 导出副本 8 刀返工撤回变异（`A5`/`A15`/`A18`/`A19`/`A20`/`M-F1`/`M-F2`/`M-F4`）：**8 / 8 全部精准变红**；
+  - `patch_census.py`：全项 `+0`。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **复核方 / 日期：** `claude-acceptance`，2026-12-01；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md)，探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/)
+- **通过的部分**：按决策 Q1=A 实现的 F1 逐 impl 展开、F2、F3、F4①②③ 经独立探针核对，产物都正确。默认方法的守卫点位跟 gen.ts 一一对应，覆盖本地多 impl、泛型 trait、模块限定、成员导入、同名异源、配对 `.jni`/`.jn`；每个 impl 的计划按 Self 正确区分；首轮存活的能力集合变异 5/5 变红；守卫差分回归面没有退化。
+- **退回原因（`test_gap`）**：R1，F1 有 3 个关键点没有测试锁，撤回后产物出错而 `E44` 仍然全绿（B5 闭包环境不按 impl 隔离导致含 gc 环境漏追踪；B9 默认方法的 KA 守卫槽丢失；B7 viaDefault 只读调用的能力变过严）。R2，`fnPlans` / `closureEnvTypeIdx` 里给默认方法内闭包写了首个 impl 的占位条目，会削弱 FC-7“缺计划即断言”，需要删除或注明并断言。R3，`handle(own)` drop 传递缺测试锁。
+- **台账**：本轮不追加 `T18` 的验收状态。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工 2 实现提交**：`6d0ec524`（`[agy-code] fix(compiler): S2.6-2a 返工 2——移除默认方法内闭包顶层占位条目（FC-7）并补齐 B5/B6/B7/B9 测试锁`）
+- **任务日志**：[`docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md`](../log/tasks/T-20261201-s2-6-2a-lower-layer.md)（§10 返工第 2 轮）
+- **修复摘要（全部属根本解决，零临时补丁，无需更新台账）**：
+  1. **R2（FC-7 失败关闭）**：删除 `lowerModuleRoots` 向顶层 `fnPlans`、`registerClosureEnv` 向顶层 `closureEnvTypeIdx` 写入默认方法内闭包首个 `impl` 占位条目的两处逻辑，在 `LoweredGcProgram` 注释注明默认方法及其内层闭包仅入 `defaultMethod*` 索引，并在 `E44` #25 断言不泄漏占位条目。
+  2. **R1①（B5 锁）**：`E44` #25 新增 `Bump.cap_self(self, own a: Self)` 内含 `fn[own a]`，断言不含 gc 的 `PlainS` `defaultMethodClosureEnvTypeIdx === 0`，含 gc 的 `GcS` 非 0 且描述为 `closure_env{a: struct GcS}`。
+  3. **R1②（B9 锁）**：`E44` #25 新增 `Bump.ka_ops(self, g: gc N)`（`g.wr()`、`bump_n(mut *g)`、`g.rd()`），断言两 `impl` 计划均精确分配 3 个 `temp_ka_guard` 槽且 `astNode` 与 `byDefaultMethod` 逐一对应。
+  4. **R1③（B7 锁）**：`E44` #25 新增只读默认方法 `Bump.look(self)`，断言 `gp.look()` 得 `["KA", "KB_Read"]`、`gp.touch_mut()` 得 `["KA", "KB_Reserve", "KB_Write"]`。
+  5. **R3（B6 锁）**：`E44` #26 新增 `handle_own_res_exit`（`handle(own) Res`），断言作用域退出识别为 `user_drop_hook` 安全点；同步更新 `regression_catalog.md` `E44` 覆盖说明。
+- **G4 实测**：
+  - 导出副本 `node tools/regress.ts`：**44 / 44 项通过**（331.7s，`E44` 26/26、`E43` 22 文件 0 违规 29/29、`E40` 62 文件 0 绕过、`E37` 15/15、`E19` 0 错误）；`--catalog` 309/309 一致；
+  - `npm --prefix tools run typecheck`：0 错误；
+  - 导出副本 7 刀撤回变异（`B5` / `B6` / `B7` / `B9` / `B9b` / `M-R2a` / `M-R2b`）：**7 / 7 全部精准变红**。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方 / 日期：** `claude-acceptance`，2026-12-01（返工第 2 轮复核）；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework2.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework2.md)
+- **要点**：上轮 R1～R3 全部关闭。闭包环境跨 impl 隔离（重做的 B5′）、默认方法 KA 守卫槽（B9）、viaDefault 调用侧 self 模态（B7）、`handle(own)` drop 传递（B6），以及恢复 `fnPlans` / `closureEnvTypeIdx` 占位（R2a / R2b），这些撤回变异都让 `E44` 变红；B1～B4 保持红。默认方法五维探针和守卫点位差分没有回归，`fnPlans` 已无占位泄漏。主控实测 44/44、`impact_scan` 预测外 0、`fuzz` 0 缺陷。
+- **台账**：`T18` 状态列已追加“已验收（临时措施）”，计划随 `S2.6-3` 退役。
+- **交给 `S2.6-3` 的提醒**：默认方法体及其闭包只能经 `defaultMethod*` 索引和 `byDefaultMethod` 取用，通用索引查不到时要断言失败（FC-7）；match / narrow / for 守卫的 `site` 列号口径要统一；静态排除的 `isUniqueAt` 守卫要列进 `impact_scan` 预测。详见报告 §7。

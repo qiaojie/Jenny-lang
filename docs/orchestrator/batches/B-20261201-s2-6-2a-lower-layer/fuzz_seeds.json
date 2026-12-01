@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261201-s2-6-2a-lower-layer",
+  "seed_range": [
+    874191000,
+    874192000
+  ],
+  "allocations": [
+    {
+      "seed": 874191000,
+      "task_id": "T-20261201-s2-6-2a-lower-layer",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T02:26:20.538Z"
+    },
+    {
+      "seed": 874191001,
+      "task_id": "T-20261201-s2-6-2a-lower-layer",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T03:28:22.346Z"
+    },
+    {
+      "seed": 874191002,
+      "task_id": "T-20261201-s2-6-2a-lower-layer",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T04:05:48.365Z"
+    }
+  ]
+}

@@ -119,7 +119,7 @@
 - **远程会话机**：Linux，仓库 `/home/ubuntu/workspace/jenny`。Node 由 nvm 管理（2026-10-28）：默认 v26.12.1（自带 npm 11.20.0；v24.22.1 LTS 亦已装，可 `nvm use 24.22.1` 对照）；`~/.bashrc` 已把 nvm 加载移到“非交互即 return”保护之前（2026-10-28），新会话的命令直接拿到 v26.12.1；若 `node --version` 仍为系统 v18（会话启动早于该修改，Claude Code 只在会话启动时快照 shell 环境），命令前加 `source ~/.nvm/nvm.sh`。在 `compiler/` 下：装依赖 `npm ci`，类型检查 `npm run typecheck`，回测 `node tools/regress.ts`。v26.13.0 的官方 `SHASUMS256.txt` 返回 404，nvm 校验失败未装，待官方补齐后再升级。
 - **验证命令**（`cd compiler`）：
   - 四大真值源：`node src/jenny.ts {grammar,diag,attr,builtin}-{sync,check}`；
-  - 回归门禁：`node tools/regress.ts`（43 项，含 E37 状态守卫、E40 约束展开入口守卫、E42 `formal` 预言机、E43 降级层与运行时导入方向守卫；`--catalog` 校验[回测清单](./docs/design/specs/tests/regression_catalog.md)覆盖；验收用 `--full`，合入前用 `--full --with-cli`）；
+  - 回归门禁：`node tools/regress.ts`（44 项，含 E37 状态守卫、E40 约束展开入口守卫、E42 `formal` 预言机、E43 降级层与运行时导入方向守卫、E44 共用降级层单测；`--catalog` 校验[回测清单](./docs/design/specs/tests/regression_catalog.md)覆盖；验收用 `--full`，合入前用 `--full --with-cli`）；
   - 影响面与模糊测试：`node tools/impact_scan.ts <基准树> <当前树>`、`node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`（种子登记见 `docs/tests/fuzz_seeds.json`）。
 - **流程与编排工具**（仓库根）：`npm --prefix tools run typecheck`、`node tools/preflight.ts --task <ID> --base origin/develop`、`node tools/tickets.ts status --active-only`、`node tools/orchestrator.ts {status,validate,run,decide,retry,abort,watch}`。
 

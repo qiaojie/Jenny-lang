@@ -5214,6 +5214,7 @@ export class JsGen {
     return null;
   };
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** 判定类型在投影位置是否作为强 gc 共享边（含窄化后的 gc? T 与 OptChainExpr 左侧 gc? T，排除 gc(weak)） */
   private asStrongGcForProjection(ty: TypeExpr | null): Extract<TypeExpr, { kind: "TypeRef" }> | null {
     const r = this.resolveType(ty);
@@ -5227,6 +5228,7 @@ export class JsGen {
     return null;
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** 引理 W 统一 O 定位算法（算法 1；覆盖 FieldExpr / OptChainExpr / IndexExpr / UnaryExpr("*")，设计卡 FC-13 失败关闭） */
   private peelLastGcEdge(
     e: Expr,
@@ -5327,6 +5329,7 @@ export class JsGen {
     }
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** `for` §8.4 迭代源 O 定位：顶层本身为强 gc（如 `for x in g` where `g: gc Vec<T>`）或经 gc 路径到达的容器 */
   private peelGcForIter(e: Expr): ReturnType<JsGen["peelLastGcEdge"]> {
     const directGc = this.asStrongGcForProjection(this.resolveExprGcTy(e));
@@ -5336,6 +5339,7 @@ export class JsGen {
     return this.peelLastGcEdge(e);
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** 将 `for` §8.4 迭代源的 gcExpr 剥离为“循环稳定根 + 每轮重走的投影前缀”（next/03 §8.4 脱糖每轮重读） */
   private peelGcForPrefix(e: Expr): {
     readonly root: Expr;
@@ -5436,6 +5440,7 @@ export class JsGen {
     return this.tmp(`rt.tmp(${outVar}, ${st})`);
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** 统一方法 self 模态判定（设计卡 FC-7；核对补充 #2：T?.take() 统一走 Reserve → Write） */
   private resolveMethodSelfMode(
     recvTy: TypeExpr | null,
@@ -5494,6 +5499,7 @@ export class JsGen {
     return "Dynamic";
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   private findTraitNamesMethodSelfMode(traitNames: readonly string[], methodName: string): "Read" | "Reserve" | null {
     const visited = new Set<string>();
     const queue = [...traitNames];
@@ -5581,6 +5587,7 @@ export class JsGen {
     return { recv, genericRecv: null };
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** 算法 3：LValue 写路径的 O 定位（正向跟踪类型，返回最后一条强 gc 边下标及内层点位类型） */
   private advanceLValueTy(ty: TypeExpr | null, seg: LValue["path"][number]): TypeExpr | null {
     if (ty === null) return null;
@@ -5605,6 +5612,7 @@ export class JsGen {
     return null;
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   private peelLastGcEdgeInLValue(
     t: LValue,
     baseCell: string,
@@ -5690,6 +5698,7 @@ export class JsGen {
     return true;
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** 与 decl_check placeKey 严格同口径：仅 IdentExpr / SelfExpr / FieldExpr 链可形成静态可空窄化区间（核对补充 #1） */
   private isNarrowPlacePath(e: Expr): boolean {
     let cur: Expr = e;
@@ -5708,6 +5717,7 @@ export class JsGen {
     return e.kind === "NullExpr" || (e.kind === "LiteralExpr" && (e.litKind as string) === "null");
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   /** 提取经 gc 路径的可空窄化条件（排除 OptChainExpr、栈局部 gc? T 与 gc(weak)） */
   private extractGcNarrowTarget(
     c: Expr,
@@ -5760,6 +5770,7 @@ export class JsGen {
     this.close();
   }
 
+  // TEMP(T18): 已迁至 backend/lower/gc_guards.ts，待 S2.6-3 改读 guardSites 后删除旧副本
   private closureHasGcBorrowCaptures(e: Extract<Expr, { kind: "ClosureExpr" }>): boolean {
     return e.captures.some((c) => {
       if (c.init === null || c.mode === "copy" || c.mode === "own") return false;
