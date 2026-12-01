@@ -1251,23 +1251,62 @@ function collectCalledDeclaredTargets(root: Expr | Stmt | Block, decls: Declared
   return hits;
 }
 
-function extractLineFromOutcomeName(name: string): number | null {
-  const m = /:(\d+)$/.exec(name);
+function normalizeSitePath(p: string): string {
+  return toPosix(p.trim()).replace(/^\.\//, "").toLowerCase();
+}
+
+function isAbsSitePath(normPosix: string): boolean {
+  return normPosix.startsWith("/") || /^[a-z]:\//.test(normPosix);
+}
+
+/**
+ * R1：校验运行期点位文件 `siteFile` 是否与目标蓝图 `targetJniPath` 为同一 `.jni` 文件。
+ * 凡 `.jn` 实现文件或其他模块的 `.jni` 文件一律返回 false，杜绝跨文件行号碰撞张冠李戴。
+ */
+function isSameJniSiteFile(siteFile: string, targetJniPath: string, hasKnownTargetPath: boolean): boolean {
+  const site = normalizeSitePath(siteFile);
+  if (!site.endsWith(".jni")) return false;
+  if (!hasKnownTargetPath) return true;
+  const target = normalizeSitePath(targetJniPath);
+  if (!target.endsWith(".jni")) return false;
+  if (site === target) return true;
+  const siteAbs = isAbsSitePath(site);
+  const targetAbs = isAbsSitePath(target);
+  if (siteAbs && !targetAbs) return site.endsWith(`/${target}`);
+  if (!siteAbs && targetAbs) return target.endsWith(`/${site}`);
+  return false;
+}
+
+function extractLineFromOutcomeName(
+  name: string,
+  targetJniPath: string,
+  hasKnownTargetPath: boolean,
+): number | null {
+  const m = /^(.+):(\d+)$/.exec(name.trim());
   if (m === null) return null;
-  const n = Number.parseInt(m[1]!, 10);
+  const filePart = m[1]!;
+  if (!isSameJniSiteFile(filePart, targetJniPath, hasKnownTargetPath)) return null;
+  const n = Number.parseInt(m[2]!, 10);
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function extractFailLineFromDetail(detail: string): number | null {
-  // 优先匹配 @<path>:<line>:<col>（防止贪婪吞掉行号只剩列号），再兜底匹配 @<path>:<line>
-  const withCol = /@[^@\s]+:(\d+):\d+/.exec(detail);
-  if (withCol !== null) {
-    const n = Number.parseInt(withCol[1]!, 10);
+function extractFailLineFromDetail(
+  detail: string,
+  targetJniPath: string,
+  hasKnownTargetPath: boolean,
+): number | null {
+  // 优先匹配 @<path>:<line>:<col>（兼容 Windows 盘符路径 C:\...，并防止贪婪吞掉行号只剩列号），
+  // 再兜底匹配 @<path>:<line>；且必须校验 <path> 与目标蓝图指向同一 .jni 文件
+  for (const m of detail.matchAll(/@([^\s@]+):(\d+):(\d+)/g)) {
+    const siteFile = m[1]!;
+    if (!isSameJniSiteFile(siteFile, targetJniPath, hasKnownTargetPath)) continue;
+    const n = Number.parseInt(m[2]!, 10);
     if (Number.isFinite(n) && n > 0) return n;
   }
-  const lineOnly = /@[^@\s]+:(\d+)\b/.exec(detail);
-  if (lineOnly !== null) {
-    const n = Number.parseInt(lineOnly[1]!, 10);
+  for (const m of detail.matchAll(/@([^\s@]+):(\d+)(?!:\d)/g)) {
+    const siteFile = m[1]!;
+    if (!isSameJniSiteFile(siteFile, targetJniPath, hasKnownTargetPath)) continue;
+    const n = Number.parseInt(m[2]!, 10);
     if (Number.isFinite(n) && n > 0) return n;
   }
   return null;
@@ -1338,11 +1377,13 @@ function resolveTargetFnForOutcome(
   totalOutcomes: number,
   testItems: readonly ParsedTestItem[],
   decls: DeclaredTargetIndex,
+  targetJniPath: string,
+  hasKnownTargetPath: boolean,
 ): string {
   const FALLBACK = "<模块入口>";
 
   let matched: ParsedTestItem | undefined;
-  const nameLine = extractLineFromOutcomeName(outcomeName);
+  const nameLine = extractLineFromOutcomeName(outcomeName, targetJniPath, hasKnownTargetPath);
   if (nameLine !== null) {
     matched = testItems.find((t) => t.kind === "assert" && t.startLine === nameLine);
   }
@@ -1359,8 +1400,8 @@ function resolveTargetFnForOutcome(
     return hits.length === 1 ? hits[0]! : FALLBACK;
   }
 
-  // BlueprintTestBlock：若有运行时失败物理行号，先仅定位覆盖该行的最内层语句（避免误归到无关语句）
-  const failLine = extractFailLineFromDetail(outcomeDetail);
+  // BlueprintTestBlock：仅当运行时失败点位属于本目标 .jni 文件时，才按物理行号定位最内层语句
+  const failLine = extractFailLineFromDetail(outcomeDetail, targetJniPath, hasKnownTargetPath);
   if (failLine !== null) {
     const targetNode = findInnermostStmtAtLine(matched.ast.body, failLine);
     if (targetNode !== null) {
@@ -1374,26 +1415,29 @@ function resolveTargetFnForOutcome(
   return blockHits.length === 1 ? blockHits[0]! : FALLBACK;
 }
 
-function isAllowedSummaryToken(token: string, allowedTargetNames: ReadonlySet<string>): boolean {
-  if (allowedTargetNames.has(token)) return true;
-  if (VALID_OUTCOME_KINDS.has(token)) return true;
-  if (token === "<模块入口>") return true;
-  // 若字面量恰好是某个合法声明函数名的子串（例如测试中用了字符串 "abs" 而被测函数是 "abs_i64"），避免误报
-  for (const name of allowedTargetNames) {
-    if (name.includes(token)) return true;
-  }
-  return false;
-}
+const BLIND_SUMMARY_CHECK_FAILED_RE = /^前置静态检查未通过，未执行黑盒验收测试。$/;
+const BLIND_SUMMARY_FAIL_HEADER_RE = /^黑盒验收测试未通过（共 \d+ 项，通过 \d+ 项，失败 \d+ 项）：$/;
+const BLIND_SUMMARY_FAIL_LINE_RE = /^断言 #(\d+)（被测函数 ([^）]+)）：([a-z]+)$/;
+const BLIND_SUMMARY_UNSUPPORTED_RE = /^黑盒验收存在 \d+ 个不可执行声明。$/;
+const BLIND_SUMMARY_ALL_PASS_RE = /^黑盒验收测试全部通过（\d+\/\d+）。$/;
 
+/**
+ * R2 + FC-3：结构化白名单骨架校验 + 残余文本防泄题双锁。
+ * 1. 全局硬拦 .jni/.jn 路径片段与行列坐标；
+ * 2. 逐行核验 summaryText 严格落入固定白名单句式，且失败行槽位仅允许已声明目标名/<模块入口> 与合法种类；
+ * 3. 对剥除固定模板骨架与已认证白名单槽位后的残余文本，扫描 forbiddenPaths / testSourceLines / testLiterals 并拒绝任何非空残余。
+ */
 function assertBlindSummaryNoLeak(
   summaryText: string,
+  failures: readonly BlindTestFailureItem[],
   forbiddenPaths: readonly string[],
   testSourceLines: readonly string[],
   testLiterals: readonly string[],
   allowedTargetNames: ReadonlySet<string>,
 ): void {
-  if (/\.jni\b/i.test(summaryText)) {
-    throw new Error("FC-3 防泄题熔断：黑盒测试摘要包含 .jni 路径片段");
+  // 第一锁：全局硬拦路径与行列坐标
+  if (/\.jni?\b/i.test(summaryText)) {
+    throw new Error("FC-3 防泄题熔断：黑盒测试摘要包含 .jni/.jn 路径片段");
   }
   if (/:\d+(?::\d+)?\b/.test(summaryText)) {
     throw new Error("FC-3 防泄题熔断：黑盒测试摘要包含行列坐标");
@@ -1404,20 +1448,61 @@ function assertBlindSummaryNoLeak(
     if (norm !== "" && summaryText.includes(norm)) {
       throw new Error(`FC-3 防泄题熔断：黑盒测试摘要包含敏感文件路径 ${norm}`);
     }
-    if (base !== "" && base.endsWith(".jni") && summaryText.includes(base)) {
+    if (base !== "" && /\.jni?$/i.test(base) && summaryText.includes(base)) {
       throw new Error(`FC-3 防泄题熔断：黑盒测试摘要包含敏感文件名 ${base}`);
     }
   }
-  for (const line of testSourceLines) {
-    if (summaryText.includes(line)) {
-      throw new Error("FC-3 防泄题熔断：黑盒测试摘要包含原始 jenny_test 断言源码");
+
+  // 第二锁：结构化骨架校验 + 槽位白名单校验 + 残余文本泄题扫描
+  const lines = summaryText.split("\n");
+  const residualParts: string[] = [];
+
+  if (failures.length > 0) {
+    if (lines.length !== failures.length + 1) {
+      residualParts.push(summaryText);
+    } else {
+      if (!BLIND_SUMMARY_FAIL_HEADER_RE.test(lines[0]!)) {
+        residualParts.push(lines[0]!);
+      }
+      for (let i = 0; i < failures.length; i += 1) {
+        const line = lines[i + 1]!;
+        const item = failures[i]!;
+        const m = BLIND_SUMMARY_FAIL_LINE_RE.exec(line);
+        if (m === null) {
+          residualParts.push(line);
+          continue;
+        }
+        const targetFn = m[2]!;
+        const kind = m[3]!;
+        const fnOk = targetFn === "<模块入口>" || allowedTargetNames.has(targetFn);
+        const kindOk = VALID_OUTCOME_KINDS.has(kind) && kind !== "pass";
+        if (!fnOk) residualParts.push(targetFn);
+        if (!kindOk) residualParts.push(kind);
+        if (item.line !== line) residualParts.push(line);
+      }
     }
+  } else if (
+    lines.length !== 1 ||
+    (!BLIND_SUMMARY_CHECK_FAILED_RE.test(lines[0]!) &&
+      !BLIND_SUMMARY_UNSUPPORTED_RE.test(lines[0]!) &&
+      !BLIND_SUMMARY_ALL_PASS_RE.test(lines[0]!))
+  ) {
+    residualParts.push(summaryText);
   }
-  for (const lit of testLiterals) {
-    if (isAllowedSummaryToken(lit, allowedTargetNames)) continue;
-    if (summaryText.includes(lit)) {
-      throw new Error("FC-3 防泄题熔断：黑盒测试摘要包含原始 jenny_test 字面量或测试描述");
+
+  if (residualParts.length > 0) {
+    const residual = residualParts.join("\n");
+    for (const srcLine of testSourceLines) {
+      if (residual.includes(srcLine)) {
+        throw new Error("FC-3 防泄题熔断：黑盒测试摘要残余文本包含原始 jenny_test 断言源码");
+      }
     }
+    for (const lit of testLiterals) {
+      if (residual.includes(lit)) {
+        throw new Error("FC-3 防泄题熔断：黑盒测试摘要残余文本包含原始 jenny_test 字面量或测试描述");
+      }
+    }
+    throw new Error("FC-3 防泄题熔断：黑盒测试摘要包含固定白名单模板之外的未授权内容");
   }
 }
 
@@ -1449,7 +1534,9 @@ export function formatBlindTestFailureSummary(
     ? parsed["files"].filter((x): x is string => typeof x === "string")
     : [];
 
-  const effectivePath = jniPath ?? runFiles.find((f) => f.endsWith(".jni")) ?? "target.jni";
+  const knownTargetPath = jniPath ?? runFiles.find((f) => f.toLowerCase().endsWith(".jni"));
+  const hasKnownTargetPath = knownTargetPath !== undefined;
+  const effectivePath = knownTargetPath ?? "target.jni";
   const decls = collectDeclaredTargets(originalJniText, effectivePath);
   const { items: testItems, testSourceLines, testLiterals } = collectBlueprintTestItems(originalJniText, effectivePath);
 
@@ -1467,7 +1554,16 @@ export function formatBlindTestFailureSummary(
     }
     const name = typeof raw["name"] === "string" ? raw["name"] : "";
     const detail = typeof raw["detail"] === "string" ? raw["detail"] : "";
-    const targetFn = resolveTargetFnForOutcome(name, detail, i, rawOutcomes.length, testItems, decls);
+    const targetFn = resolveTargetFnForOutcome(
+      name,
+      detail,
+      i,
+      rawOutcomes.length,
+      testItems,
+      decls,
+      effectivePath,
+      hasKnownTargetPath,
+    );
     const index = i + 1;
     const line = `断言 #${index}（被测函数 ${targetFn}）：${kind}`;
     failures.push({ index, targetFn, kind, line });
@@ -1495,7 +1591,7 @@ export function formatBlindTestFailureSummary(
     ...decls.methodOwners.keys(),
   ]);
   const forbiddenPaths = jniPath !== undefined ? [jniPath, ...runFiles] : runFiles;
-  assertBlindSummaryNoLeak(summaryText, forbiddenPaths, testSourceLines, testLiterals, allowedTargetNames);
+  assertBlindSummaryNoLeak(summaryText, failures, forbiddenPaths, testSourceLines, testLiterals, allowedTargetNames);
 
   return {
     checkStatus,

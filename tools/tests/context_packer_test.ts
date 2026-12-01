@@ -889,6 +889,131 @@ try {
       mSummary.failures[2]?.line === "断言 #3（被测函数 helper_a）：fail" && !mSummary.summaryText.includes("44444"),
       mSummary.failures[2]?.line ?? "",
     );
+
+    // 6.11 R1（H08）：跨文件 .jn 故障行号与 .jni test 块同行碰撞，绝不张冠李戴
+    const crossFileCollisionJni = [
+      "# collision",
+      "```jenny_decl",
+      "module std.col",
+      "pub fn safe_fn(x: i64) -> i64",
+      "pub fn buggy_div(x: i64) -> i64",
+      "pub fn solo_bug(x: i64) -> i64",
+      "```",
+      "```jenny_test",
+      'test "combo" {',
+      "  val ok: i64 = safe_fn(10)",
+      "  val bad: i64 = buggy_div(0)",
+      "  assert(ok + bad == 0)",
+      "}",
+      'test "solo" {',
+      "  val r: i64 = solo_bug(0)",
+      "  assert(r == 0)",
+      "}",
+      "```",
+    ].join("\n");
+    // L10: val ok: i64 = safe_fn(10), L11: val bad: i64 = buggy_div(0)
+    // 故障点位在 .jn 第 10 行（与 .jni L10 safe_fn 碰撞）以及另一模块 other.jni 第 10 行（含 Windows 盘符路径）
+    const crossFileRunJson = JSON.stringify({
+      files: ["library/std/col/mod.jni", "library/std/col/mod.jn"],
+      check: "passed",
+      unsupported: [],
+      outcomes: [
+        {
+          name: "combo",
+          kind: "fault",
+          detail: "DIVIDE_BY_ZERO: 除数为零 @library/std/col/mod.jn:10:10",
+          fault: "DIVIDE_BY_ZERO",
+        },
+        {
+          name: "combo",
+          kind: "fault",
+          detail: "DIVIDE_BY_ZERO: 除数为零 @C:\\tmp\\pkg\\library\\std\\other\\mod.jni:10:5",
+          fault: "DIVIDE_BY_ZERO",
+        },
+        {
+          name: "solo",
+          kind: "fault",
+          detail: "DIVIDE_BY_ZERO: 除数为零 @C:\\tmp\\pkg\\library\\std\\col\\mod.jn:15:8",
+          fault: "DIVIDE_BY_ZERO",
+        },
+      ],
+    });
+    const crossSummary = formatBlindTestFailureSummary(
+      crossFileRunJson,
+      crossFileCollisionJni,
+      "library/std/col/mod.jni",
+    );
+    expect(
+      "6.11 R1 跨文件 .jn 同行故障不冤枉 safe_fn，多函数块安全回退 <模块入口>",
+      crossSummary.failures[0]?.line === "断言 #1（被测函数 <模块入口>）：fault",
+      crossSummary.failures[0]?.line ?? "",
+    );
+    expect(
+      "6.12 R1 其他模块 other/mod.jni 同行故障不误映射到目标 .jni，回退 <模块入口>",
+      crossSummary.failures[1]?.line === "断言 #2（被测函数 <模块入口>）：fault",
+      crossSummary.failures[1]?.line ?? "",
+    );
+    expect(
+      "6.13 R1 跨文件 .jn 故障落入单函数块时由块级汇总归属 solo_bug",
+      crossSummary.failures[2]?.line === "断言 #3（被测函数 solo_bug）：fault",
+      crossSummary.failures[2]?.line ?? "",
+    );
+
+    // 6.14 R2（H09）：常规中文测试名（与固定输出模板重合）与分行 6+ 字符函数名零误报
+    const zhTemplateJni = [
+      "# zh",
+      "```jenny_decl",
+      "module std.zh",
+      "pub fn helper_fn(x: i64) -> i64",
+      "```",
+      "```jenny_test",
+      'test "验收测试" {',
+      "  assert(helper_fn(1) == 1)",
+      "}",
+      'test "全部通过" {',
+      "  assert(helper_fn(2) == 2)",
+      "}",
+      'test "被测函数" {',
+      "  val _ref: fn(i64) -> i64 =",
+      "    helper_fn",
+      "  assert(helper_fn(3) == 9999)",
+      "}",
+      "```",
+    ].join("\n");
+    const zhAllPassJson = JSON.stringify({
+      files: ["library/std/zh/mod.jni", "library/std/zh/mod.jn"],
+      check: "passed",
+      unsupported: [],
+      outcomes: [
+        { name: "验收测试", kind: "pass", detail: "" },
+        { name: "全部通过", kind: "pass", detail: "" },
+        { name: "被测函数", kind: "pass", detail: "" },
+      ],
+    });
+    const zhPassSummary = formatBlindTestFailureSummary(zhAllPassJson, zhTemplateJni, "library/std/zh/mod.jni");
+    expect(
+      "6.14 R2 中文测试名（验收测试/全部通过/被测函数）全通过时零误报",
+      zhPassSummary.passCount === 3 && zhPassSummary.failCount === 0 && zhPassSummary.summaryText.includes("3/3"),
+      zhPassSummary.summaryText,
+    );
+
+    const zhFailJson = JSON.stringify({
+      files: ["library/std/zh/mod.jni", "library/std/zh/mod.jn"],
+      check: "passed",
+      unsupported: [],
+      outcomes: [
+        { name: "验收测试", kind: "pass", detail: "" },
+        { name: "被测函数", kind: "fail", detail: "assert 失败 @library/std/zh/mod.jni:16:3" },
+      ],
+    });
+    const zhFailSummary = formatBlindTestFailureSummary(zhFailJson, zhTemplateJni, "library/std/zh/mod.jni");
+    expect(
+      "6.15 R2 中文测试名 + 独立占行 6+ 字符函数名 helper_fn 失败时精准归属且零误报",
+      zhFailSummary.failures[0]?.line === "断言 #2（被测函数 helper_fn）：fail" &&
+        !zhFailSummary.summaryText.includes("9999") &&
+        !zhFailSummary.summaryText.includes("mod.jni"),
+      zhFailSummary.summaryText,
+    );
   });
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
