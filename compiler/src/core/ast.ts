@@ -79,6 +79,8 @@ export interface Inst {
   readonly call?: CallInst;
   readonly ctor?: readonly TypeExpr[];
   readonly binop?: string;
+  /** 调用点经检查器（decl_check sigOf）解析出的被调签名形参模态（逐实参位 "mut" | "own" | null），供下游共用降级层直接消费 */
+  readonly callParamModes?: readonly ("mut" | "own" | null)[];
 }
 
 /**

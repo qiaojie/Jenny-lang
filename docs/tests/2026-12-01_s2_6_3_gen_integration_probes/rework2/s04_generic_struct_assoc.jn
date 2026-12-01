@@ -1,0 +1,12 @@
+struct Node { v: i64 }
+struct W<T> { x: T }
+impl<T> W<T> {
+  fn wrap(own n: gc Node, own x: T) -> W<T> {
+    val t: gc Node = new gc Node { v: 0 }
+    return W { x: own x }
+  }
+}
+fn main() -> i64 {
+  val w: W<gc Node> = W.wrap(new gc Node { v: 1 }, new gc Node { v: 7 })
+  return w.x.v
+}

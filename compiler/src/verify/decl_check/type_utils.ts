@@ -338,7 +338,7 @@ export const wrapBuiltinRet = (okRet: TypeExpr | null, err: string | null, span:
  * 句柄的内建方法（闭集，next/05 §1.4、§2.2、§2.3，登记在 next/10 表 4）：`weak`（只有主柄）、`get`、`get_mut`、`is_borrowed`、`eq`（只有弱柄，C15 规范化判等）。
  * 句柄不自动脱壳（P20-R4）：除此之外的成员都不存在（调用方报 E0339）。成员查找与签名推导共用这一处
  */
-export const handleMethodSig = (h: Extract<TypeExpr, { kind: "TypeRef" }>, name: string, span: SourceSpan): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
+export const handleMethodSig = (h: Extract<TypeExpr, { kind: "TypeRef" }>, name: string, span: SourceSpan): { params: readonly (TypeExpr | null)[]; paramModes: readonly ("mut" | "own" | null)[]; ret: TypeExpr | null } | null => {
   const own = h.params.includes("own");
   const m = (own ? OWNER_HANDLE_METHODS : WEAK_HANDLE_METHODS).find((x) => x.name === name);
   if (m === undefined) return null;
@@ -349,7 +349,7 @@ export const handleMethodSig = (h: Extract<TypeExpr, { kind: "TypeRef" }>, name:
     : m.ret === "guard" ? wrapBuiltinRet(guard([]), "HandleError", span)
     : m.ret === "guard_mut" ? wrapBuiltinRet(guard(["mut"]), "HandleError", span)
     : bool;
-  return { params: m.otherArg ? [h] : [], ret };
+  return { params: m.otherArg ? [h] : [], paramModes: m.otherArg ? [null] : [], ret };
 };
 
 export const substSelfOrName = (t: TypeExpr | null, fromName: string, toType: TypeExpr): TypeExpr | null => {

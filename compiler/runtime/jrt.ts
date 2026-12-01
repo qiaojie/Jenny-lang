@@ -287,6 +287,11 @@ export class Cell {
   gcShadowBindings: { frame: JnGcShadowFrame; slotIdx: number }[] | null = null;
   /** S2.6：绑定到本单元的复合根链表节点（exit/tend/dropCell 退出时原位摘除；assign/lwrite 覆写时构造瞬态镜像根） */
   gcCompRoot: JnGcCompositeRoot | null = null;
+  /** S2.6：若本单元为 GcObj 载荷单元，反向指向所属 GcObj（供 lwrite 与 Vec 脱离析构解析字段/元素描述符） */
+  gcOwnerObj: GcObj | null = null;
+  /** S2.6：若本单元为 Box / Handle / Vec 元素载荷单元，记录其载荷描述符下标与类型字典（供 lwrite 瞬态镜像根复用） */
+  gcElemTypeIdx = 0;
+  gcElemTypeDicts?: readonly Value[];
   constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null) {
     this.id = id;
     this.name = name;
@@ -337,6 +342,8 @@ export interface Box {
   readonly cell: Cell;
   /** S2.6（设计卡 §3.3 D）：具体类型的 GC 描述符下标（heap dyn 擦除追踪用；0 表示不含 gc） */
   readonly gcTypeIdx?: number;
+  /** 泛型堆块载荷的运行期类型字典（用于 type_param 解析） */
+  readonly typeDicts?: readonly Value[];
 }
 export interface Buf {
   readonly res: Res;
@@ -423,6 +430,8 @@ export interface HfnV {
   readonly stackGuard?: boolean;
   /** S2.6（设计卡 §3.3 D）：合成 closure_env 的 GC 描述符下标（0 表示环境不含 gc） */
   readonly envTypeIdx?: number;
+  /** 泛型宿主函数创建闭包时捕获的运行期类型字典（供 closure_env / type_param 解析） */
+  readonly dicts?: readonly Value[];
 }
 /**
  * 句柄值（next/05 §1.1；RF-1、RF-2）：主柄 `handle(own) T` 带 `own`，弱柄 `handle T` 不带；`idx` 是句柄表项序号，`gen` 是取得时的代际号，
@@ -840,7 +849,7 @@ export interface RuntimeOptions {
   readonly gcRcMax?: number;
   readonly gcGenMax?: number;
   readonly gcKbReadMax?: number;
-  /** S2.6-2b：GC 审计模式，本单默认 "off"（S2.6-3 起翻转为 "normal"） */
+  /** S2.6-3：GC 审计模式，默认 "normal"（支持 "off" | "normal" | "stress"，CLI 可用 --gc-audit 覆盖） */
   readonly gcAuditMode?: GcAuditMode;
   /** S2.6-2b 仅供测试：在每个静止安全点仅跑 FC-17 真值守恒校验，不跑四项比对（不暴露为 CLI 开关） */
   readonly gcTruthCheckOnly?: boolean;
@@ -866,6 +875,8 @@ interface HandleEntry {
   typeName: string;
   /** S2.6：载荷 GC 类型描述符下标（0 表示不含强 gc；第 5 类复合根穿透用，FC-12） */
   gcTypeIdx: number;
+  /** 泛型句柄载荷的运行期类型字典（用于 type_param 解析） */
+  typeDicts?: readonly Value[];
   /** 0 无借用，> 0 读者数，-1 写者 */
   borrow: number;
   state: "Free" | "Live" | "Deferred" | "Retired";
@@ -971,6 +982,7 @@ export class Runtime {
           cell: e.cell,
           gcTypeIdx: e.gcTypeIdx,
           typeName: e.typeName,
+          ...(e.typeDicts !== undefined ? { typeDicts: e.typeDicts } : {}),
         }));
       },
     };
@@ -1152,7 +1164,14 @@ export class Runtime {
   }
 
   /** `new handle T { … }`：取空闲表项（序号升序），装入对象，返回主柄 */
-  newHandle(typeName: string, v: Value, site: string, innerTy: string | null = null, payloadGcTypeIdx = 0): HandleV {
+  newHandle(
+    typeName: string,
+    v: Value,
+    site: string,
+    innerTy: string | null = null,
+    payloadGcTypeIdx = 0,
+    typeDicts?: readonly Value[],
+  ): HandleV {
     const t = this.htab;
     // FC-8（S-18 第 1 条）：域销毁中（Destroying）与销毁完（Drained）的 `new handle` 是致命级故障——`new` 不可失败，只会发生在销毁中运行的析构钩子里
     if (t.state !== "Open") throw new Fault("HANDLE_POOL_DESTROYING", `句柄表已进入销毁（${t.state}），不能再 new handle`, site);
@@ -1171,10 +1190,13 @@ export class Runtime {
       t.entries.push(e);
     }
     e.cell = new Cell(this.nextId++, `handle ${typeName}[${idx}]`, val, "alive", true, site, norm);
+    e.cell.gcElemTypeIdx = payloadGcTypeIdx;
+    e.cell.gcElemTypeDicts = typeDicts;
     e.obj = this.newRes("hobj", typeName, site);
     e.typeId = tid;
     e.typeName = typeName;
     e.gcTypeIdx = payloadGcTypeIdx;
+    e.typeDicts = typeDicts;
     e.borrow = 0;
     e.state = "Live";
     e.lockSites = [];
@@ -1600,7 +1622,22 @@ export class Runtime {
     return serializeGoldenStream(header, this.goldenRecorder.events);
   }
 
-  /** 原位摘除 Cell 绑定的影子槽与复合根（供 exit / tend / dropCell 在 dropValue 之后的 finally 中调用，FC-10） */
+  /** 仅用于 lwrite(path=[]) 写穿调用方宿主槽时，同步刷新宿主槽直绑的影子槽（对齐 C99 *p = next 原地写穿；不碰 assign 与被调方 mut 形参槽） */
+  private syncDirectShadowBindings(c: Cell, next: Value, site: string): void {
+    if (c.gcShadowBindings === null) return;
+    const isGcSlotVal =
+      next === null ||
+      next === undefined ||
+      (typeof next === "object" && "k" in next && (next.k === "gc" || next.k === "gc_guard"));
+    if (!isGcSlotVal) return;
+    for (const b of c.gcShadowBindings) {
+      if (!b.frame.popped && b.frame.boundCells[b.slotIdx] === c) {
+        gcShadowSet(this.gcHost, b.frame, b.slotIdx, next, site);
+      }
+    }
+  }
+
+  /** 原位摘除 Cell 绑定的影子槽与复合根（供 exit / tend / dropCell / hfn 在 dropValue 之后的 finally 中调用，FC-10） */
   private unlinkCellGcRoot(c: Cell, site: string): void {
     if (c.gcShadowBindings !== null) {
       for (const b of c.gcShadowBindings) {
@@ -1668,14 +1705,95 @@ export class Runtime {
     return null;
   }
 
+  /** 统一解析宿主单元的 GC 类型描述符与泛型字典（覆盖栈复合根、GcObj 载荷与 Box/Handle/Vec 元素单元） */
+  private resolveCellGcType(c: Cell): { readonly typeIdx: number; readonly typeDicts?: readonly Value[] } {
+    if (c.gcCompRoot !== null && !c.gcCompRoot.unlinked && c.gcCompRoot.typeIdx > 0) {
+      return {
+        typeIdx: c.gcCompRoot.typeIdx,
+        ...(c.gcCompRoot.typeDicts !== undefined ? { typeDicts: c.gcCompRoot.typeDicts } : {}),
+      };
+    }
+    if (c.gcOwnerObj !== null && c.gcOwnerObj.typeIdx > 0) {
+      return {
+        typeIdx: c.gcOwnerObj.typeIdx,
+        ...(c.gcOwnerObj.typeDicts !== undefined ? { typeDicts: c.gcOwnerObj.typeDicts } : {}),
+      };
+    }
+    if (c.gcElemTypeIdx > 0) {
+      return {
+        typeIdx: c.gcElemTypeIdx,
+        ...(c.gcElemTypeDicts !== undefined ? { typeDicts: c.gcElemTypeDicts } : {}),
+      };
+    }
+    return { typeIdx: 0 };
+  }
+
+  /** 解析 Vec 元素类型的 GC 描述符（优先取 Vec.dicts[0].gcDesc，缺省时沿宿主 Loc 描述符路径查 whitebox(Vec).elemIdx） */
+  private resolveVecElemDesc(v: VecV, targetLoc?: Value): { readonly typeIdx: number; readonly typeDicts?: readonly Value[] } {
+    const d0 = v.dicts?.[0];
+    if (d0 !== undefined && d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "tdict") {
+      if (typeof d0.gcDesc === "number" && d0.gcDesc > 0) {
+        const elemDicts = d0.instanceDicts ?? v.dicts;
+        return { typeIdx: d0.gcDesc, ...(elemDicts !== undefined ? { typeDicts: elemDicts } : {}) };
+      }
+    }
+    if (targetLoc !== undefined && isLoc(targetLoc)) {
+      const hostGc = this.resolveCellGcType(targetLoc.cell);
+      if (hostGc.typeIdx > 0) {
+        let curIdx =
+          targetLoc.path.length > 0
+            ? resolvePathDescIdx(this.gcDomain, hostGc.typeIdx, targetLoc.path, hostGc.typeDicts)
+            : hostGc.typeIdx;
+        let curDicts = hostGc.typeDicts;
+        for (let hops = 0; hops < 16; hops++) {
+          if (curIdx <= 0 || curIdx >= this.gcDomain.typeTable.length) break;
+          const desc = this.gcDomain.typeTable[curIdx];
+          if (desc === undefined) break;
+          if (desc.kind === "nullable" || desc.kind === "heap_box") {
+            curIdx = desc.innerIdx;
+            continue;
+          }
+          if (desc.kind === "type_param") {
+            const td = curDicts?.[desc.paramIdx];
+            if (td !== undefined && td !== null && typeof td === "object" && "k" in td && td.k === "tdict" && typeof td.gcDesc === "number" && td.gcDesc > 0) {
+              curIdx = td.gcDesc;
+              curDicts = td.instanceDicts ?? curDicts;
+              continue;
+            }
+            break;
+          }
+          if (desc.kind === "whitebox" && desc.container === "Vec" && desc.elemIdx > 0) {
+            const outDicts = v.dicts ?? curDicts;
+            return { typeIdx: desc.elemIdx, ...(outDicts !== undefined ? { typeDicts: outDicts } : {}) };
+          }
+          break;
+        }
+      }
+    }
+    for (const c of v.buf.cells) {
+      if (c.gcElemTypeIdx > 0) {
+        const outDicts = c.gcElemTypeDicts ?? v.dicts;
+        return { typeIdx: c.gcElemTypeIdx, ...(outDicts !== undefined ? { typeDicts: outDicts } : {}) };
+      }
+    }
+    return { typeIdx: 0 };
+  }
+
   /** 在脱离原宿主的复合旧值析构期间挂接瞬态 stack_temp 复合根（设计卡 §4.2 A 机制 2 镜像保根），finally 摘除 */
-  private withTransientCompositeRoot(val: Value, typeIdx: number, name: string, site: string, fn: () => void): void {
-    if (typeIdx <= 0) {
+  private withTransientCompositeRoot(
+    val: Value,
+    typeIdx: number,
+    name: string,
+    site: string,
+    fn: () => void,
+    typeDicts?: readonly Value[],
+  ): void {
+    if (typeIdx <= 0 || this.gcDomain.closed) {
       fn();
       return;
     }
     const transientCell = new Cell(this.nextId++, name, val, "alive", false, site, null);
-    const node = gcCompLink(this.gcDomain, transientCell, typeIdx, "stack_temp", name, site, this.gcHost);
+    const node = gcCompLink(this.gcDomain, transientCell, typeIdx, "stack_temp", name, site, this.gcHost, typeDicts);
     try {
       fn();
     } finally {
@@ -1690,17 +1808,18 @@ export class Runtime {
     site: string,
     innerTy: string | null = null,
     typeIdx = 0,
+    typeDicts?: readonly Value[],
   ): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       runGcSafepointAudit(this.gcHost, this.auditView, site);
     }
     const v = this.take(vLoc, site);
     const norm = normalizeSlotTy(innerTy);
-    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx);
+    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx, typeDicts);
   }
 
   /** S2.6（机制 3）：先在静止安全点审计（环境盒仍驻留 rt.temps 与临时复合根），再原子 take 并分配 gc fn */
-  gcFnFromLoc(hfnLoc: Loc, site: string, envTypeIdx = 0): GcRefV {
+  gcFnFromLoc(hfnLoc: Loc, site: string, envTypeIdx = 0, typeDicts?: readonly Value[]): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       runGcSafepointAudit(this.gcHost, this.auditView, site);
     }
@@ -1708,11 +1827,19 @@ export class Runtime {
     if (hfn === null || typeof hfn !== "object" || !("k" in hfn) || hfn.k !== "hfn") {
       throw new TypeConfusion(`jrt：gcFnFromLoc 期望 hfn，得到 ${describe(hfn)} @${site}`);
     }
-    const tagged: HfnV = { ...hfn, envTypeIdx };
-    return gcAlloc(this.gcHost, this.gcDomain, "fn", tagged, site, null, true, envTypeIdx);
+    const dicts = typeDicts ?? hfn.dicts;
+    const tagged: HfnV = { ...hfn, envTypeIdx, ...(dicts !== undefined ? { dicts } : {}) };
+    return gcAlloc(this.gcHost, this.gcDomain, "fn", tagged, site, null, true, envTypeIdx, dicts);
   }
 
-  gcAlloc(typeName: string, v: Value, site: string, innerTy: string | null = null, typeIdx = 0): GcRefV {
+  gcAlloc(
+    typeName: string,
+    v: Value,
+    site: string,
+    innerTy: string | null = null,
+    typeIdx = 0,
+    typeDicts?: readonly Value[],
+  ): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       const entry: InFlightOwner = { kind: "value", value: v, tag: "gc_alloc_arg", site };
       this.inFlightOwners.push(entry);
@@ -1724,10 +1851,10 @@ export class Runtime {
       }
     }
     const norm = normalizeSlotTy(innerTy);
-    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx);
+    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx, typeDicts);
   }
 
-  gcFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0): GcRefV {
+  gcFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0, typeDicts?: readonly Value[]): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       const entry: InFlightOwner = { kind: "cells", cells: env, tag: "gc_fn_env", site };
       this.inFlightOwners.push(entry);
@@ -1738,7 +1865,8 @@ export class Runtime {
         if (idx >= 0) this.inFlightOwners.splice(idx, 1);
       }
     }
-    return gcAlloc(this.gcHost, this.gcDomain, "fn", { k: "hfn", fn, env, envTypeIdx }, site, null, true, envTypeIdx);
+    const hfn: HfnV = { k: "hfn", fn, env, envTypeIdx, ...(typeDicts !== undefined ? { dicts: typeDicts } : {}) };
+    return gcAlloc(this.gcHost, this.gcDomain, "fn", hfn, site, null, true, envTypeIdx, typeDicts);
   }
 
   gcRetain(v: Value, site: string): GcRefV {
@@ -1900,6 +2028,8 @@ export class Runtime {
       throw err;
     }
     const rv = this.take(rhsTmp, site);
+    // 设计卡 §3.2 B 规则 4：rhsTmp 已被 take 移出，必须在 lwrite 析构旧值前原子摘除其临时根
+    this.unlinkCellGcRoot(rhsTmp.cell, site);
     if (erased) this.lwrite(loc, rv, site);
     else this.lwriteDyn(loc, rv, site);
   }
@@ -1914,6 +2044,7 @@ export class Runtime {
       throw err;
     }
     const rv = this.take(rhsTmp, site);
+    this.unlinkCellGcRoot(rhsTmp.cell, site);
     gcOverwriteInPlace(this.gcHost, d, rv, site);
   }
 
@@ -1939,6 +2070,7 @@ export class Runtime {
         }
         try {
           const rv = this.take(rhsTmp, site);
+          this.unlinkCellGcRoot(rhsTmp.cell, site);
           this.indexSet(containerLoc, idx, rv, unchk, site);
         } finally {
           gcExitGuard(this.gcHost, g, site);
@@ -1953,6 +2085,7 @@ export class Runtime {
       throw err;
     }
     const rv = this.take(rhsTmp, site);
+    this.unlinkCellGcRoot(rhsTmp.cell, site);
     this.indexSet(containerLoc, idx, rv, unchk, site);
   }
 
@@ -2413,14 +2546,14 @@ export class Runtime {
     const next = this.coerceCellWrite(c, v, site);
     const old = c.state === "alive" ? c.value : undefined;
     const hadOld = c.state === "alive";
-    const oldCompTypeIdx = c.gcCompRoot !== null && !c.gcCompRoot.unlinked ? c.gcCompRoot.typeIdx : 0;
+    const oldGc = this.resolveCellGcType(c);
     c.value = next;
     c.state = "alive";
     c.gen++;
     if (hadOld && c.owned) {
-      this.withTransientCompositeRoot(old, oldCompTypeIdx, `<assign_old ${c.name}>`, site, () => {
+      this.withTransientCompositeRoot(old, oldGc.typeIdx, `<assign_old ${c.name}>`, site, () => {
         this.dropValue(old, site);
-      });
+      }, oldGc.typeDicts);
     }
   }
 
@@ -2464,14 +2597,15 @@ export class Runtime {
     this.checkLoc(l, site);
     if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
     this.writeGate(l, "write", site);
-    const hostCompTypeIdx = l.cell.gcCompRoot !== null && !l.cell.gcCompRoot.unlinked ? l.cell.gcCompRoot.typeIdx : 0;
+    const hostGc = this.resolveCellGcType(l.cell);
     if (l.path.length === 0) {
       const next = this.coerceCellWrite(l.cell, v, site);
       const old = l.cell.value;
       l.cell.value = next;
-      this.withTransientCompositeRoot(old, hostCompTypeIdx, `<lwrite_old ${l.cell.name}>`, site, () => {
+      this.syncDirectShadowBindings(l.cell, next, site);
+      this.withTransientCompositeRoot(old, hostGc.typeIdx, `<lwrite_old ${l.cell.name}>`, site, () => {
         this.dropValue(old, site);
-      });
+      }, hostGc.typeDicts);
       return;
     }
     let host: Value = l.cell.value;
@@ -2482,10 +2616,10 @@ export class Runtime {
     const old = r.f[rk];
     const next = this.coerceFieldWrite(r, rk, v, site);
     r.f[rk] = next;
-    const fieldTypeIdx = hostCompTypeIdx > 0 ? resolvePathDescIdx(this.gcDomain, hostCompTypeIdx, l.path) : 0;
+    const fieldTypeIdx = hostGc.typeIdx > 0 ? resolvePathDescIdx(this.gcDomain, hostGc.typeIdx, l.path, hostGc.typeDicts) : 0;
     this.withTransientCompositeRoot(old, fieldTypeIdx, `<lwrite_old ${l.cell.name}.${l.path.join(".")}>`, site, () => {
       this.dropValue(old, site);
-    });
+    }, hostGc.typeDicts);
   }
 
   private dictSlotTy(d: Value | undefined): string | null {
@@ -2603,6 +2737,7 @@ export class Runtime {
       const old = l.cell.value;
       const next = this.coerceCellWrite(l.cell, v, site);
       l.cell.value = next;
+      this.syncDirectShadowBindings(l.cell, next, site);
       return old;
     }
     let host: Value = l.cell.value;
@@ -2704,12 +2839,21 @@ export class Runtime {
   }
 
   /** new heap：操作数已求值完成后分配堆块（core/02 §2.2.1、§3.2 第 3 条） */
-  box(t: string, v: Value, site: string, innerTy: string | null = null, concreteGcTypeIdx = 0): Box {
+  box(
+    t: string,
+    v: Value,
+    site: string,
+    innerTy: string | null = null,
+    concreteGcTypeIdx = 0,
+    typeDicts?: readonly Value[],
+  ): Box {
     const norm = normalizeSlotTy(innerTy);
     const val = norm !== null ? this.coerce(v, norm, site) : v;
     const res = this.newRes("box", t, site);
     const cell = new Cell(this.nextId++, `heap ${t}`, val, "alive", true, site, norm);
-    return { k: "box", res, cell, gcTypeIdx: concreteGcTypeIdx };
+    cell.gcElemTypeIdx = concreteGcTypeIdx;
+    cell.gcElemTypeDicts = typeDicts;
+    return { k: "box", res, cell, gcTypeIdx: concreteGcTypeIdx, ...(typeDicts !== undefined ? { typeDicts } : {}) };
   }
 
   /** 唯一 ArenaGuardV 解包入口（设计卡 FC-1 / FC-2）：保留守卫与底层块存活校验，不解包 handle/fence borrow guard 与 box/gc/arena_ptr */
@@ -2775,8 +2919,9 @@ export class Runtime {
   }
 
   /** 堆闭包装箱：环境盒挂进堆块值，dropValue 经 hfn 析构环境 */
-  boxFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0): Box {
-    return this.box("fn", { k: "hfn", fn, env, envTypeIdx }, site, null, envTypeIdx);
+  boxFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0, typeDicts?: readonly Value[]): Box {
+    const hfn: HfnV = { k: "hfn", fn, env, envTypeIdx, ...(typeDicts !== undefined ? { dicts: typeDicts } : {}) };
+    return this.box("fn", hfn, site, null, envTypeIdx, typeDicts);
   }
 
   /**
@@ -3232,37 +3377,60 @@ export class Runtime {
 
   /**
    * 批量脱离容器单元的统一析构入口（JRT-INV-1 机制 2：统一覆盖 dropValue("vec") / clearVec / truncateVec）。
-   * 入口将批次压入 inFlightOwners 一次，逐项传 alreadyTracked=true 析构并在 finally 中置 moved/dead/gen++。
+   * 入口将批次压入 inFlightOwners 一次，同时对含强 gc 的元素挂接影子侧瞬态 stack_temp 复合根镜像（设计卡 §4.2 A 机制 2）；
+   * 逐项传 alreadyTracked=true 析构，在每项 finally 中先置 moved/dead/gen++ 再摘除该项镜像根（设计卡 FC-10），
+   * 外层 finally 兜底摘除异常中途剩余的镜像根并弹出 inFlightOwners。
    */
-  private dropDetachedCells(cells: readonly Cell[], site: string, reverse = false): void {
+  private dropDetachedCells(
+    cells: readonly Cell[],
+    site: string,
+    reverse = false,
+    elemTypeIdx = 0,
+    elemTypeDicts?: readonly Value[],
+  ): void {
     if (cells.length === 0) return;
     const entry: InFlightOwner = { kind: "cells", cells, tag: "detached_cells", site };
     this.inFlightOwners.push(entry);
+    const linkRoots = elemTypeIdx > 0 && !this.gcDomain.closed;
+    const mirrorRoots: (JnGcCompositeRoot | null)[] = linkRoots
+      ? cells.map((c, idx) =>
+          c.state === "alive" && !c.dead
+            ? gcCompLink(this.gcDomain, c, elemTypeIdx, "stack_temp", `<vec_detached[${idx}]>`, site, this.gcHost, elemTypeDicts)
+            : null,
+        )
+      : [];
     try {
       if (reverse) {
         for (let i = cells.length - 1; i >= 0; i--) {
           const c = cells[i]!;
+          const mr = linkRoots ? mirrorRoots[i] ?? null : null;
           try {
             if (c.state === "alive") this.dropValue(c.value, site, true);
           } finally {
             c.state = "moved";
             c.dead = true;
             c.gen++;
+            if (mr !== null) gcCompUnlink(this.gcDomain, mr, site, this.gcHost);
           }
         }
       } else {
         for (let i = 0; i < cells.length; i++) {
           const c = cells[i]!;
+          const mr = linkRoots ? mirrorRoots[i] ?? null : null;
           try {
             if (c.state === "alive") this.dropValue(c.value, site, true);
           } finally {
             c.state = "moved";
             c.dead = true;
             c.gen++;
+            if (mr !== null) gcCompUnlink(this.gcDomain, mr, site, this.gcHost);
           }
         }
       }
     } finally {
+      for (const mr of mirrorRoots) {
+        if (mr !== null && !mr.unlinked) gcCompUnlink(this.gcDomain, mr, site, this.gcHost);
+      }
       const idx = this.inFlightOwners.lastIndexOf(entry);
       if (idx >= 0) this.inFlightOwners.splice(idx, 1);
     }
@@ -3367,8 +3535,9 @@ export class Runtime {
           // 完整性公理第 2 条：先让元素脱离容器（len 收到 0），再经 dropDetachedCells 统一析构，最后释放缓冲区
           const buf = v.buf;
           if (!buf.res.live) throw new Violation("DOUBLE_DROP", `Vec 缓冲区（分配于 ${buf.res.site}）被重复释放`, site);
+          const elemGc = this.resolveVecElemDesc(v);
           const elems = buf.cells.splice(0, buf.cells.length);
-          this.dropDetachedCells(elems, site, false);
+          this.dropDetachedCells(elems, site, false, elemGc.typeIdx, elemGc.typeDicts);
           this.release(buf.res, "buf", site);
           return;
         }
@@ -3414,6 +3583,7 @@ export class Runtime {
                 c.state = "moved";
                 c.dead = true;
                 c.gen++;
+                this.unlinkCellGcRoot(c, site);
               }
             }
           }
@@ -3549,10 +3719,19 @@ export class Runtime {
     const rawVal = this.use(this.ownArg(item, site), site);
     const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
     const old = v.buf;
+    const elemGc = this.resolveVecElemDesc(v, target);
     // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
     if (old.cells.length > 0) this.tick(old.cells.length);
-    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
-    cells.push(new Cell(this.nextId++, `${v.t}[${cells.length}]`, val, "alive", true, site, elemTy));
+    const cells = old.cells.map((c) => {
+      const nc = new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty);
+      nc.gcElemTypeIdx = c.gcElemTypeIdx > 0 ? c.gcElemTypeIdx : elemGc.typeIdx;
+      nc.gcElemTypeDicts = c.gcElemTypeDicts ?? elemGc.typeDicts;
+      return nc;
+    });
+    const pushedCell = new Cell(this.nextId++, `${v.t}[${cells.length}]`, val, "alive", true, site, elemTy);
+    pushedCell.gcElemTypeIdx = elemGc.typeIdx;
+    pushedCell.gcElemTypeDicts = elemGc.typeDicts;
+    cells.push(pushedCell);
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
@@ -3578,9 +3757,10 @@ export class Runtime {
   clearVec(target: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
+    const elemGc = this.resolveVecElemDesc(v, target);
     const old = v.buf;
     const elems = old.cells.splice(0, old.cells.length);
-    this.dropDetachedCells(elems, site, false);
+    this.dropDetachedCells(elems, site, false, elemGc.typeIdx, elemGc.typeDicts);
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells: [] };
     this.release(old.res, "buf", site);
   }
@@ -3594,7 +3774,12 @@ export class Runtime {
     const old = v.buf;
     // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
     if (old.cells.length > 0) this.tick(old.cells.length);
-    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
+    const cells = old.cells.map((c) => {
+      const nc = new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty);
+      nc.gcElemTypeIdx = c.gcElemTypeIdx;
+      nc.gcElemTypeDicts = c.gcElemTypeDicts;
+      return nc;
+    });
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
@@ -3610,14 +3795,16 @@ export class Runtime {
     const v = this.vecOf(target, site);
     const n = this.val(len0, site);
     if (!isInt(n) || n.v >= BigInt(v.buf.cells.length)) return;
+    const elemGc = this.resolveVecElemDesc(v, target);
     const keep = Number(n.v);
     const dropped = v.buf.cells.splice(keep);
-    this.dropDetachedCells(dropped, site, true);
+    this.dropDetachedCells(dropped, site, true, elemGc.typeIdx, elemGc.typeDicts);
   }
 
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
+    const elemGc = this.resolveVecElemDesc(v, target);
     const elemTy = this.dictSlotTy(v.dicts?.[0]);
     const rawVal = this.use(this.ownArg(item, site), site);
     const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
@@ -3626,8 +3813,16 @@ export class Runtime {
     const old = v.buf;
     // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
     if (old.cells.length > 0) this.tick(old.cells.length);
-    const cells = old.cells.map((c) => new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty));
-    cells.splice(idxNum, 0, new Cell(this.nextId++, `${v.t}[${idxNum}]`, val, "alive", true, site, elemTy));
+    const cells = old.cells.map((c) => {
+      const nc = new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty);
+      nc.gcElemTypeIdx = c.gcElemTypeIdx > 0 ? c.gcElemTypeIdx : elemGc.typeIdx;
+      nc.gcElemTypeDicts = c.gcElemTypeDicts ?? elemGc.typeDicts;
+      return nc;
+    });
+    const insertedCell = new Cell(this.nextId++, `${v.t}[${idxNum}]`, val, "alive", true, site, elemTy);
+    insertedCell.gcElemTypeIdx = elemGc.typeIdx;
+    insertedCell.gcElemTypeDicts = elemGc.typeDicts;
+    cells.splice(idxNum, 0, insertedCell);
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
@@ -6527,7 +6722,7 @@ export class Runtime {
       case "gc_guard":
         return "unique";
       case "hfn":
-        return v.stackGuard === true ? "unique" : "trivial";
+        return v.stackGuard === true || v.env.some((c) => c.owned) ? "unique" : "trivial";
       case "handle":
         return v.own ? "unique" : "trivial";
       case "rec": {

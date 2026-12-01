@@ -98,6 +98,8 @@ export interface HandleEntryAuditView {
   readonly cell: Cell | null;
   readonly gcTypeIdx: number;
   readonly typeName: string;
+  /** 泛型句柄载荷的运行期类型字典（用于 type_param 解析） */
+  readonly typeDicts?: readonly Value[];
 }
 
 export interface HandleTableAuditView {
@@ -222,6 +224,8 @@ export interface GcObj {
   readonly typeName: string;
   /** 指向 domain.typeTable 的类型描述符下标（0 表示不含强 gc） */
   readonly typeIdx: number;
+  /** 泛型宿主对象的运行期类型字典（用于 type_param 解析） */
+  readonly typeDicts?: readonly Value[];
   readonly site: string;
   readonly domain: JnGcHeapDomain;
   /** true 表示 `gc fn` 闭包环境对象：禁止 `.weak()`，不自动脱壳方法 */
@@ -343,7 +347,7 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
     compositeRootsHead: null,
     markStack: [],
     typeTable: [{ kind: "none" }],
-    auditMode: opts.gcAuditMode ?? "off",
+    auditMode: opts.gcAuditMode ?? "normal",
     truthCheckOnly: opts.gcTruthCheckOnly ?? false,
     auditStats: {
       safepointChecks: 0,
@@ -466,6 +470,7 @@ export function gcAlloc(
   innerTy: string | null = null,
   isFn = false,
   typeIdx = 0,
+  typeDicts?: readonly Value[],
 ): GcRefV {
   if (domain.closed) {
     throw new Violation("UAF", `不能在已关闭的托管堆域 #${domain.id} 中分配 ${typeName}`, site);
@@ -477,6 +482,7 @@ export function gcAlloc(
     id,
     typeName,
     typeIdx,
+    ...(typeDicts !== undefined ? { typeDicts } : {}),
     site,
     domain,
     isFn,
@@ -485,6 +491,7 @@ export function gcAlloc(
     weakEntryIdx: -1,
     cell,
   };
+  cell.gcOwnerObj = obj;
   domain.liveObjs.add(obj);
   domain.allObjs.push(obj);
   domain.allocCount += 1;
@@ -830,13 +837,22 @@ export function gcOverwriteInPlace(host: GcHost, ref: GcRefV, newVal: Value, sit
   obj.cell.state = "alive";
   if (hadOld) {
     // 设计卡 §4.2 A 机制 2 镜像保根：脱离原宿主的复合旧值在 dropValue 期间挂接瞬态复合根，finally 摘除
-    if (obj.typeIdx > 0) {
+    if (obj.typeIdx > 0 && !obj.domain.closed) {
       const transientCell = new Cell(host.nextCellId(), `<overwrite_old ${obj.typeName}#${obj.id}>`, old, "alive", false, site, null);
-      const transientRoot = gcCompLink(obj.domain, transientCell, obj.typeIdx, "stack_temp", `<overwrite_old ${obj.typeName}#${obj.id}>`, site);
+      const transientRoot = gcCompLink(
+        obj.domain,
+        transientCell,
+        obj.typeIdx,
+        "stack_temp",
+        `<overwrite_old ${obj.typeName}#${obj.id}>`,
+        site,
+        host,
+        obj.typeDicts,
+      );
       try {
         host.dropValue(old, site);
       } finally {
-        gcCompUnlink(obj.domain, transientRoot, site);
+        gcCompUnlink(obj.domain, transientRoot, site, host);
       }
     } else {
       host.dropValue(old, site);
@@ -1575,7 +1591,7 @@ function walkDescSlotsIterative(
           value: b.cell.value,
           desc: innerDesc,
           path: `${path}.*box`,
-          typeDicts,
+          typeDicts: b.typeDicts ?? typeDicts,
           clearFn: () => {
             b.cell.value = null;
           },
@@ -1799,6 +1815,7 @@ function walkDescSlotsIterative(
           host.assertion(`closure_env 描述符(${desc.closureId}) 在 ${path} 期望 HfnV @${site}`);
         }
         const hfn = value as HfnV;
+        const nextDicts = hfn.dicts ?? typeDicts;
         for (let i = desc.slots.length - 1; i >= 0; i--) {
           const s = desc.slots[i]!;
           const c = hfn.env[s.envIdx];
@@ -1810,7 +1827,7 @@ function walkDescSlotsIterative(
             value: c.value,
             desc: sDesc,
             path: `${path}.env[${s.envIdx}:${s.name}]`,
-            typeDicts,
+            typeDicts: nextDicts,
             clearFn: () => {
               c.value = null;
             },
@@ -1838,7 +1855,7 @@ function walkDescSlotsIterative(
           value: b.cell.value,
           desc: concreteDesc,
           path: `${path}.*dyn`,
-          typeDicts,
+          typeDicts: b.typeDicts ?? typeDicts,
           clearFn: () => {
             b.cell.value = null;
           },
@@ -1870,7 +1887,7 @@ function walkDescSlotsIterative(
           value: hfn,
           desc: envDesc,
           path: `${path}.*hfn`,
-          typeDicts,
+          typeDicts: hfn.dicts ?? b.typeDicts ?? typeDicts,
           clearFn: () => {
             b.cell.value = null;
           },
@@ -2019,7 +2036,12 @@ export function gcMarkFromRoots(
           if (e.state !== "Live" && e.state !== "Deferred") continue;
           if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
           if (e.cell !== null && e.cell.state === "alive" && e.gcTypeIdx !== 0) {
-            domain.markStack.push({ kind: "custom", value: e.cell.value, typeIdx: e.gcTypeIdx });
+            domain.markStack.push({
+              kind: "custom",
+              value: e.cell.value,
+              typeIdx: e.gcTypeIdx,
+              ...(e.typeDicts !== undefined ? { typeDicts: e.typeDicts } : {}),
+            });
           }
         }
       } else {
@@ -2051,6 +2073,7 @@ export function gcMarkFromRoots(
         if (obj.typeIdx === 0) continue;
         const slots = traceByDesc(host, domain, obj.cell, "value", obj.cell.value, obj.typeIdx, `${obj.typeName}#${obj.id}`, site, {
           filter,
+          typeDicts: obj.typeDicts,
         });
         for (const s of slots) {
           visitGcObj(host, domain, s.target, marked, site);
@@ -2092,20 +2115,39 @@ export function gcMarkFromRoots(
   return { marked, directRoots };
 }
 
-/** 按字段路径解析嵌套描述符下标（用于 lwrite 路径覆写时构造瞬态复合根镜像） */
+/** 按字段路径解析嵌套描述符下标（用于 lwrite 路径覆写与 Vec 脱离单元镜像保根） */
 export function resolvePathDescIdx(
   domain: JnGcHeapDomain,
   rootTypeIdx: number,
   path: readonly string[],
+  typeDicts?: readonly Value[],
 ): number {
   let curIdx = rootTypeIdx;
-  for (const seg of path) {
-    if (curIdx <= 0 || curIdx >= domain.typeTable.length) return 0;
-    let desc = domain.typeTable[curIdx];
-    while (desc !== undefined && (desc.kind === "nullable" || desc.kind === "heap_box")) {
-      curIdx = desc.innerIdx;
-      desc = domain.typeTable[curIdx];
+  let curDicts = typeDicts;
+  const unwrapToHost = (): RuntimeGcTypeDesc | undefined => {
+    for (let hops = 0; hops < 16; hops++) {
+      if (curIdx <= 0 || curIdx >= domain.typeTable.length) return undefined;
+      const d = domain.typeTable[curIdx];
+      if (d === undefined) return undefined;
+      if (d.kind === "nullable" || d.kind === "heap_box") {
+        curIdx = d.innerIdx;
+        continue;
+      }
+      if (d.kind === "type_param") {
+        const td = curDicts?.[d.paramIdx];
+        if (td !== undefined && td !== null && typeof td === "object" && "k" in td && td.k === "tdict" && typeof td.gcDesc === "number" && td.gcDesc > 0) {
+          curIdx = td.gcDesc;
+          curDicts = td.instanceDicts ?? curDicts;
+          continue;
+        }
+        return undefined;
+      }
+      return d;
     }
+    return undefined;
+  };
+  for (const seg of path) {
+    const desc = unwrapToHost();
     if (desc === undefined) return 0;
     if (desc.kind === "struct") {
       const f = desc.fields.find((x) => x.name === seg);

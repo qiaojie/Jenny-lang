@@ -1,0 +1,17 @@
+struct P { x: i64, y: i64 }
+trait Area {
+  fn a(self) -> i64
+  fn dbl(self) -> i64 {
+    val k: i64 = self.a()
+    val f = fn[copy k]() -> i64 { return k * 2 }
+    return f()
+  }
+}
+impl Area for P { fn a(self) -> i64 { return self.x * self.y } }
+fn take(own p: P) -> i64 { return p.x }
+fn main() -> i64 {
+  var v: Vec<P> = Vec.new()
+  v.push(P { x: 2, y: 3 })
+  val h: heap P = new heap P { x: 1, y: 1 }
+  return v[0].dbl() + take(P { x: 4, y: 0 }) + h.x
+}

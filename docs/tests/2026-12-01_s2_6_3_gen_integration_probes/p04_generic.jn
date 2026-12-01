@@ -1,0 +1,18 @@
+struct Node { v: i64 }
+struct Wrap<T> { x: T, n: i64 }
+fn id<T>(own x: T) -> T {
+  val t: gc Node = new gc Node { v: 0 }
+  return x
+}
+fn mkw<T>(own x: T) -> Wrap<T> {
+  val t: gc Node = new gc Node { v: 0 }
+  return Wrap { x: own x, n: 1 }
+}
+fn main() -> i64 {
+  val a: gc Node = id(new gc Node { v: 4 })
+  val w: Wrap<gc Node> = mkw(new gc Node { v: 6 })
+  var vs: Vec<Wrap<gc Node>> = Vec.new()
+  vs.push(mkw(new gc Node { v: 9 }))
+  val t: gc Node = new gc Node { v: 0 }
+  return a.v + w.x.v * 10 + vs[0].x.v * 100 + t.v
+}

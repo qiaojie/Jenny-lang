@@ -1,0 +1,15 @@
+module main
+import gl
+import gl.{Mk}
+fn eat(x: gc gl.Node) -> i64 {
+  return 1000
+}
+fn qual() -> i64 {
+  return gl.eat(new gc gl.Node { v: 1 })
+}
+fn assoc() -> i64 {
+  return Mk.build(new gc gl.Node { v: 2 })
+}
+fn loc() -> i64 {
+  return eat(new gc gl.Node { v: 2 })
+}

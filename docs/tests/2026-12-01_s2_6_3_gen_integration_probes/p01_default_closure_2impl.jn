@@ -1,0 +1,22 @@
+struct Node { v: i64 }
+trait Mk {
+  fn base(self) -> i64
+  fn build(self) -> i64 {
+    val keep: gc Node = new gc Node { v: self.base() }
+    val f: gc fn() -> i64 = new gc fn[copy keep]() -> i64 {
+      val t: gc Node = new gc Node { v: 100 }
+      return keep.v + t.v
+    }
+    val t2: gc Node = new gc Node { v: 1 }
+    return f() + t2.v
+  }
+}
+struct A { a: i64 }
+struct B { b: gc Node }
+impl Mk for A { fn base(self) -> i64 { return self.a } }
+impl Mk for B { fn base(self) -> i64 { return self.b.v } }
+fn main() -> i64 {
+  val x: A = A { a: 3 }
+  val y: B = B { b: new gc Node { v: 7 } }
+  return x.build() * 1000 + y.build()
+}

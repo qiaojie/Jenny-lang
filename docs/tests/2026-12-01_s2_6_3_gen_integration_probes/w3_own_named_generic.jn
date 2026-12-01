@@ -1,0 +1,10 @@
+struct Node { v: i64 }
+fn id<T>(own x: T) -> T {
+  val t: gc Node = new gc Node { v: 0 }
+  return x
+}
+fn main() -> i64 {
+  val n: gc Node = new gc Node { v: 4 }
+  val a: gc Node = id(own n)
+  return a.v
+}

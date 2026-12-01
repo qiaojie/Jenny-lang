@@ -1,0 +1,13 @@
+module gl
+pub struct Node { pub v: i64 }
+pub fn eat(own x: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 0 }
+  return x.v + t.v
+}
+pub struct Mk { pub k: i64 }
+impl Mk {
+  pub fn build(own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}

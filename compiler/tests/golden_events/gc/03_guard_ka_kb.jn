@@ -1,0 +1,38 @@
+// 黄金事件流合同夹具 03：KA/KB 隐式守卫进入/升级/退出（S2.6-3，设计卡 §4.6）
+// 覆盖：gc_guard / gc_alloc / gc_retain / gc_release / gc_dead / gc_shadow / gc_safepoint_audit / domain_end
+
+struct Counter {
+  n: i64
+}
+
+impl Counter {
+  fn add(mut self, delta: i64) -> i64 {
+    self.n = self.n + delta
+    return self.n
+  }
+
+  fn get(self) -> i64 {
+    return self.n
+  }
+}
+
+struct Boxed {
+  c: gc Counter
+}
+
+fn bump(mut c: Counter, delta: i64) -> i64 {
+  c.n = c.n + delta
+  return c.n
+}
+
+fn guard_flow() -> i64 {
+  val b: Boxed = Boxed { c: new gc Counter { n: 3 } }
+  val r1: i64 = b.c.add(4)
+  val r2: i64 = bump(mut *b.c, 5)
+  val r3: i64 = b.c.get()
+  return r1 + r2 + r3
+}
+
+test "golden_03_guard_ka_kb" {
+  assert(guard_flow() == 31)
+}

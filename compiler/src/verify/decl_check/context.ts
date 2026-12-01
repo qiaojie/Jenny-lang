@@ -374,6 +374,10 @@ export const putCtorInst = (dc: DeclCheckCtx, e: Expr, n: Noted<readonly TypeExp
   (e as { inst?: Inst }).inst = { ...e.inst, ctor: n.v };
 });
 
+export const putCallParamModes = (e: Expr, modes: readonly ("mut" | "own" | null)[]): void => effect(() => {
+  (e as { inst?: Inst }).inst = { ...e.inst, callParamModes: modes };
+});
+
 export const noteCall = (dc: DeclCheckCtx, e: Expr, note: CallInstNote, ph: readonly boolean[], expected: TypeExpr | null): void => {
   const prio = notePrio(e, expected);
   const prev = dc.ledger.callInst.get(e);

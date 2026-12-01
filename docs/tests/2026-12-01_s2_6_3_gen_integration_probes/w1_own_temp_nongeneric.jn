@@ -1,0 +1,9 @@
+struct Node { v: i64 }
+fn take(own x: gc Node) -> gc Node {
+  val t: gc Node = new gc Node { v: 0 }
+  return x
+}
+fn main() -> i64 {
+  val a: gc Node = take(new gc Node { v: 4 })
+  return a.v
+}

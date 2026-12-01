@@ -1,0 +1,19 @@
+struct Node { v: i64 }
+struct Hook { tag: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val t: gc Node = new gc Node { v: self.tag }
+    val _u: i64 = t.v
+  }
+}
+fn g() -> gc Node
+  ensures result.v > 100
+{
+  val h: Hook = Hook { tag: 1 }
+  return new gc Node { v: 2 }
+}
+fn main() -> i64 {
+  val k: gc Node = new gc Node { v: 3 }
+  val r: gc Node = g()
+  return r.v + k.v
+}

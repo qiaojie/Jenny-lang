@@ -1,0 +1,15 @@
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, r: HookRes }
+fn main() -> i64 {
+  var xs: Vec<Wrap> = Vec.new()
+  xs.push(Wrap { g: new gc Node { v: 3 }, r: HookRes { tag: 1 } })
+  xs.clear()
+  return xs.len()
+}

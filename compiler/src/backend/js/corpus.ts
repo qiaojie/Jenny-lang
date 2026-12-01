@@ -14,6 +14,7 @@ import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
 import { importedParseDiagnostics, loadPackage } from "../../module/package.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
 import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "../../sema/check.ts";
+import type { GcAuditMode } from "../../../runtime/gc_rt.ts";
 import { parseSource, type TestOutcome } from "./run.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -173,12 +174,36 @@ export const MEMORY_CODES = new Set([
 export const BAD: ReadonlySet<string> = new Set(["violation", "leak"]);
 
 /**
- * 一次运行是否算内存违例：`BAD` 类且不是桩的产物。台账 D103：外部函数桩返回 `undefined`，不是抽象机里真实存在的值，
- * 依赖它的 `READ_UNINIT` 不判违例（`TestOutcome.viaExtern`），这样的运行既不是干净也不是缺陷，单元归入“未验证”。
- * 判据只有这一条：违例种类是 `READ_UNINIT` 且同一次运行里先调过桩；其余违例、没调过桩的 `READ_UNINIT` 都照常判违例。
+ * S2.6-3（设计卡 §4.2 C）：判定一次参考执行结果是否为编译器/运行时 GC 审计违例（`GC_AUDIT_*`）。
+ * 审计违例必须始终单列为 `auditDefect` 并硬失败，绝不混入 `rejectedBad`、`knownGap` 或 `CAPTURE_TAGS`/`captured`。
+ */
+export function isGcAuditViolation(o: TestOutcome): boolean {
+  return o.kind === "violation" && /^\[GC_AUDIT_[A-Z_]+\]/.test(o.detail);
+}
+
+/** 一次单元运行集合里是否出现任意 `GC_AUDIT_*` 审计违例 */
+export function hasGcAuditViolation(outcomes: readonly TestOutcome[]): boolean {
+  return outcomes.some(isGcAuditViolation);
+}
+
+/** 提取 `outcomes` 中出现的所有 `GC_AUDIT_*` 标签（去重排序） */
+export function gcAuditViolationTags(outcomes: readonly TestOutcome[]): string[] {
+  const tags = new Set<string>();
+  for (const o of outcomes) {
+    if (!isGcAuditViolation(o)) continue;
+    const m = /^\[(GC_AUDIT_[A-Z_]+)\]/.exec(o.detail);
+    if (m?.[1] !== undefined) tags.add(m[1]);
+  }
+  return [...tags].sort();
+}
+
+/**
+ * 一次运行是否算内存违例：`BAD` 类、不是桩的产物、且不是 `GC_AUDIT_*` 编译器/运行时审计违例。
+ * 台账 D103：外部函数桩返回 `undefined`，不是抽象机里真实存在的值，依赖它的 `READ_UNINIT` 不判违例（`TestOutcome.viaExtern`），
+ * 这样的运行既不是干净也不是缺陷，单元归入“未验证”。
  */
 export function isBad(o: TestOutcome): boolean {
-  return BAD.has(o.kind) && o.viaExtern !== true;
+  return BAD.has(o.kind) && o.viaExtern !== true && !isGcAuditViolation(o);
 }
 
 /**
@@ -197,4 +222,183 @@ export function unitOutcome(outcomes: readonly TestOutcome[]): "bad" | "illtyped
   const passed = new Map<string, boolean>();
   for (const o of outcomes) passed.set(o.name, (passed.get(o.name) ?? false) || o.kind === "pass");
   return [...passed.values()].every((p) => p) ? "clean" : "unverified";
+}
+
+// ---- S2.6-3：差分 / 反例 / 模糊的纯函数分流（设计卡 §4.2 C，供 ref_exec / fuzz 与单测共用） ----
+
+export type RefExecBucket =
+  | "vnext"
+  | "parse"
+  | "auditDefect"
+  | "acceptedClean"
+  | "acceptedUnverified"
+  | "soundness"
+  | "typeSoundness"
+  | "knownGap"
+  | "rejectedBad"
+  | "rejectedIlltyped"
+  | "rejectedUnverified"
+  | "suspectedFalseReject"
+  | "nonMemoryReject";
+
+/**
+ * 主差分（`ref_exec`）单单元纯函数分流：
+ *   1. `vnext` / `parse` 直接跳过；
+ *   2. 任一运行出现 `GC_AUDIT_*`，不论检查器结论是接受、拒绝还是 `knownGap`，一律先分流进 `auditDefect`；
+ *   3. 其余按既有差分矩阵归类。
+ */
+export function classifyRefExecUnit(
+  verdict: Verdict,
+  knownGap: boolean,
+  codes: readonly string[],
+  outcomes: readonly TestOutcome[],
+): RefExecBucket {
+  if (verdict === "vnext") return "vnext";
+  if (verdict === "parse") return "parse";
+  if (hasGcAuditViolation(outcomes)) return "auditDefect";
+  const u = unitOutcome(outcomes);
+  if (verdict === "accepted") {
+    if (u === "clean") return "acceptedClean";
+    if (u === "illtyped") return "typeSoundness";
+    if (u === "unverified") return "acceptedUnverified";
+    if (knownGap) return "knownGap";
+    return "soundness";
+  }
+  if (u === "bad") return "rejectedBad";
+  if (u === "illtyped") return "rejectedIlltyped";
+  if (!codes.some((c) => MEMORY_CODES.has(c.slice(0, 5)))) return "nonMemoryReject";
+  if (u === "unverified") return "rejectedUnverified";
+  return "suspectedFalseReject";
+}
+
+export type NegClass =
+  | "auditDefect"
+  | "captured"
+  | "otherViolation"
+  | "minorOnly"
+  | "otherFault"
+  | "noConsequence"
+  | "unrunnable";
+
+/**
+ * 反例运行级分流（`ref_exec --neg` / `--neg-arena`）：
+ *   任一运行出现 `GC_AUDIT_*` 时一律优先判 `auditDefect`（绝不算 `captured`），无论 `captureTags` 内容如何。
+ */
+export function classifyNegOutcomes(
+  outcomes: readonly TestOutcome[],
+  captureTags: ReadonlySet<string>,
+): { cls: NegClass; tags: string[]; note: string } {
+  const auditTags = gcAuditViolationTags(outcomes);
+  if (auditTags.length > 0) {
+    return { cls: "auditDefect", tags: auditTags, note: "GC_AUDIT 编译器/运行时缺陷" };
+  }
+  const tags = new Set<string>();
+  const other = new Set<string>();
+  let minor = 0;
+  let unrunnable = 0;
+  for (const o of outcomes) {
+    minor += o.minor ?? 0;
+    if (o.kind === "illtyped") tags.add("illtyped");
+    else if (o.kind === "violation" || o.kind === "leak") {
+      const m = /^\[([A-Z_]+)\]/.exec(o.detail);
+      const t = m?.[1] ?? (o.kind === "leak" ? "LEAK" : "违例");
+      (captureTags.has(t) ? tags : other).add(t);
+    } else if (o.kind === "fault") {
+      const t = o.fault ?? "故障";
+      (captureTags.has(t) ? tags : other).add(t);
+    } else if (o.kind === "fail" || o.kind === "pass") {
+      if (o.detail.includes("HandleError.Invalid") && captureTags.has("HandleError.Invalid")) tags.add("HandleError.Invalid");
+      if (o.detail.includes("ArenaError.Invalid") && captureTags.has("ArenaError.Invalid")) tags.add("ArenaError.Invalid");
+      if (o.detail.includes("ArenaError.Borrowed") && captureTags.has("ArenaError.Borrowed")) tags.add("ArenaError.Borrowed");
+    } else if (o.kind === "unrunnable" || o.kind === "timeout") unrunnable += 1;
+  }
+  if (tags.size > 0) return { cls: "captured", tags: [...tags].sort(), note: [...other].sort().join("/") };
+  if (other.size > 0) {
+    const onlyFault = [...other].every((t) => !/^[A-Z_]+$/.test(t) || t === "INDEX_OUT_OF_BOUNDS" || t === "BORROW_COUNT_OVERFLOW");
+    return { cls: onlyFault ? "otherFault" : "otherViolation", tags: [], note: [...other].sort().join("/") };
+  }
+  if (minor > 0) return { cls: "minorOnly", tags: [], note: `轻微事件 ${minor}` };
+  // 有非泛型函数跑不了（生成器不支持的构造、超时）：同文件里别的函数通过不能说明反例的后果为零，归“不可执行”
+  if (outcomes.length === 0 || unrunnable > 0) {
+    return {
+      cls: "unrunnable",
+      tags: [],
+      note: [
+        ...new Set(
+          outcomes
+            .filter((o) => o.kind === "unrunnable" || o.kind === "timeout")
+            .map((o) => o.detail.replace(/（[^（）]*\.jn:\d+）/, "").replace(/^[^：]*：/, "").slice(0, 30)),
+        ),
+      ].join("/"),
+    };
+  }
+  return { cls: "noConsequence", tags: [], note: "" };
+}
+
+export type FuzzBucket =
+  | "auditDefect"
+  | "acceptedClean"
+  | "acceptedUnverified"
+  | "memoryDefect"
+  | "typeDefect"
+  | "rejectedBad"
+  | "rejectedIlltyped"
+  | "memRejectedUnverified"
+  | "memRejectedClean"
+  | "nonMemReject";
+
+export interface FuzzEvalSummary {
+  readonly verdict: "accepted" | "rejected";
+  readonly memoryReject: boolean;
+  readonly audit: TestOutcome | null;
+  readonly bad: TestOutcome | null;
+  readonly ill: TestOutcome | null;
+  readonly unverified: boolean;
+}
+
+/**
+ * 差分模糊（`fuzz.ts`）单变异体纯函数分流：
+ *   `ev.audit !== null` 一律优先判 `auditDefect`（无论 `accepted` 还是 `rejected`，不进 `rejectedBad`）。
+ */
+export function classifyFuzzEval(ev: FuzzEvalSummary): FuzzBucket {
+  if (ev.audit !== null) return "auditDefect";
+  if (ev.verdict === "accepted") {
+    if (ev.bad !== null) return "memoryDefect";
+    if (ev.ill !== null) return "typeDefect";
+    return ev.unverified ? "acceptedUnverified" : "acceptedClean";
+  }
+  if (ev.bad !== null) return "rejectedBad";
+  if (ev.ill !== null) return "rejectedIlltyped";
+  if (ev.memoryReject && ev.unverified) return "memRejectedUnverified";
+  if (ev.memoryReject) return "memRejectedClean";
+  return "nonMemReject";
+}
+
+/** 解析工具 CLI 的 `--gc-audit=<off|normal|stress>`（兼容空格分隔，默认 undefined 跟随运行时默认 `"normal"`） */
+export function parseGcAuditCliArg(
+  argv: readonly string[],
+): { readonly ok: true; readonly mode: GcAuditMode | undefined } | { readonly ok: false; readonly error: string } {
+  let mode: GcAuditMode | undefined;
+  const isMode = (v: string): v is GcAuditMode => v === "off" || v === "normal" || v === "stress";
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i]!;
+    if (a === "--gc-audit") {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        return { ok: false, error: "--gc-audit 缺少取值（可选：off | normal | stress）" };
+      }
+      if (!isMode(next)) {
+        return { ok: false, error: `非法 --gc-audit 取值 "${next}"（可选：off | normal | stress）` };
+      }
+      mode = next;
+      i += 1;
+    } else if (a.startsWith("--gc-audit=")) {
+      const val = a.slice("--gc-audit=".length);
+      if (!isMode(val)) {
+        return { ok: false, error: `非法 --gc-audit 取值 "${val}"（可选：off | normal | stress）` };
+      }
+      mode = val;
+    }
+  }
+  return { ok: true, mode };
 }

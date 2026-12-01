@@ -1,0 +1,6 @@
+[package]
+name = "pk"
+
+[modules]
+gl = { path = "gl.jn", vis = "pkg" }
+main = { path = "main.jn", vis = "pkg" }

@@ -1570,5 +1570,151 @@ fn handle_own_res_exit() -> i64 {
   assertHasUserDrop("handle_own_res_exit", 1, "scope_exit drop hh");
 });
 
+test("S2.6-3 U3 site 口径与 gc_typeinfo 修正锁（栈复合视图退回 0 + SlotPut 仅 Full 携 T）", () => {
+  // 1) U3：guardAuditReport.entries[].site 必须为 <file>:<line>:<col> 且与表达式 span 精确对齐
+  const { program } = lowerOne(`
+struct Node { v: i64 }
+impl Node { fn get(self) -> i64 { return self.v } }
+struct Boxed { n: gc Node }
+fn f() -> i64 {
+  val b: Boxed = Boxed { n: new gc Node { v: 1 } }
+  b.n.v = 2
+  return b.n.get()
+}
+`, "u3_site.jn");
+  assert.ok(program.guardAuditReport.entries.length >= 2, "应记录写检查点与方法接收者守卫");
+  for (const e of program.guardAuditReport.entries) {
+    assert.match(e.site, /^u3_site\.jn:\d+:\d+$/, `U3：site 格式须对齐 gen.ts 的 file:line:col，得到 ${e.site}`);
+  }
+
+  // 2) 栈结构体含非拥有视图字段（dyn Trait）且无强 gc 时，registerTypeDesc 须退回 0 而不报错；但堆宿主内仍失败关闭
+  const { program: viewProg } = lowerOne(`
+trait Show { fn show(self) -> i64 }
+struct Leaf { v: i64 }
+struct StackWithView { d: dyn Show, k: i64 }
+fn g(s: StackWithView) -> i64 { return s.k }
+`, "stack_view.jn");
+  assert.equal(viewProg.typeTable.length, 1, "栈上仅含非拥有视图字段的结构体不得产生冗余类型表项");
+
+  // 3) SlotPut<gc Node>：仅 Full(T) 变体携带元素描述符，Placed(isize) 不得被误标为携带 gc
+  const { program: spProg } = lowerOne(`
+struct Node { v: i64 }
+fn h() -> i64 {
+  var sb: SlotBuf<gc Node> = SlotBuf.new(2)
+  val p: SlotPut<gc Node> = sb.put(own new gc Node { v: 7 })
+  return match p {
+    SlotPut.Placed(i) -> i
+    SlotPut.Full(n) -> n.v
+  }
+}
+`, "slot_put_desc.jn");
+  const spDesc = spProg.typeTable.find((e) => e.desc.kind === "enum" && e.desc.typeKey === "SlotPut")?.desc;
+  assert.ok(spDesc !== undefined && spDesc.kind === "enum", "应合成 SlotPut 枚举描述符");
+  const vNames = spDesc.variants.map((v) => v.name);
+  assert.deepEqual(vNames, ["Full"], "SlotPut 仅 Full 变体携带强 gc，Placed(isize) 不得列入");
+});
+
+test("S2.6-3 返工锁 A（降级层）：ownConsumedArgExprs 与 own_move nullifyPoints 覆盖未显式写 own 的 own 形参右值，不误伤只读借用", () => {
+  const { core, program } = lowerOne(`
+struct Node { v: i64 }
+struct W { n: gc Node }
+fn take_gc(own n: gc Node) -> i64 { return n.v }
+fn id<T>(own x: T) -> T { return own x }
+fn take_w(own w: W) -> i64 { return w.n.v }
+fn rd<T>(x: T) -> i64 { return 1 }
+
+fn call_w1() -> i64 { return take_gc(new gc Node { v: 4 }) }
+fn call_w2() -> i64 {
+  val r: gc Node = id(new gc Node { v: 4 })
+  return r.v
+}
+fn call_w5() -> i64 { return take_w(W { n: new gc Node { v: 4 } }) }
+fn call_push() -> i64 {
+  var xs: Vec<gc Node> = Vec.new()
+  xs.push(new gc Node { v: 4 })
+  return xs.len()
+}
+fn call_w4_borrow() -> i64 { return rd(new gc Node { v: 4 }) }
+`, "own_consumed_args.jn");
+
+  for (const fnName of ["call_w1", "call_w2", "call_w5", "call_push"]) {
+    const plan = planOf(program, core, fnName);
+    assert.equal(plan.ownConsumedArgExprs.size, 1, `${fnName} 须在 ownConsumedArgExprs 登记 1 处无名右值消耗点`);
+    assert.ok(
+      plan.nullifyPoints.some((p) => p.reason === "own_move"),
+      `${fnName} 须为无名 own 右值临时登记 own_move 死槽清零点`,
+    );
+  }
+  const borrowPlan = planOf(program, core, "call_w4_borrow");
+  assert.equal(borrowPlan.ownConsumedArgExprs.size, 0, "只读借用实参（w4）不得被误标为 ownConsumedArgExprs");
+});
+
+test("S2.6-3 返工锁 A2（Q1 选 A）：关联函数与同名异源调用完全消费检查器 inst.callParamModes，零裸名误判", () => {
+  const { core, program } = lowerOne(`
+struct Node { v: i64 }
+struct SinkOwn { n: i64 }
+impl SinkOwn {
+  fn make(own x: gc Node) -> i64 { return x.v }
+}
+struct SinkBorrow { n: i64 }
+impl SinkBorrow {
+  fn make_b(x: gc Node) -> i64 { return x.v }
+}
+fn make(x: gc Node) -> i64 { return x.v }
+fn make_b(own x: gc Node) -> i64 { return x.v }
+
+fn test_r06() -> i64 { return SinkOwn.make(new gc Node { v: 3 }) }
+fn test_r07() -> i64 { return SinkOwn.make(new gc Node { v: 3 }) + make(new gc Node { v: 1 }) }
+fn test_r08() -> i64 { return SinkBorrow.make_b(new gc Node { v: 3 }) + make_b(new gc Node { v: 1 }) }
+`, "assoc_samename_param_modes.jn");
+
+  const collectCalls = (fn: FnDecl): Extract<Expr, { kind: "CallExpr" }>[] => {
+    const out: Extract<Expr, { kind: "CallExpr" }>[] = [];
+    const walk = (n: unknown): void => {
+      if (n === null || n === undefined || typeof n !== "object") return;
+      if (Array.isArray(n)) {
+        for (const it of n) walk(it);
+        return;
+      }
+      const o = n as Record<string, unknown>;
+      if (o["kind"] === "CallExpr") out.push(o as unknown as Extract<Expr, { kind: "CallExpr" }>);
+      for (const [k, v] of Object.entries(o)) {
+        if (k === "span" || k === "ty" || k === "coerce" || k === "inst") continue;
+        walk(v);
+      }
+    };
+    walk(fn.body);
+    return out;
+  };
+
+  // r06：关联函数 own 形参
+  const r06Plan = planOf(program, core, "test_r06");
+  const r06Calls = collectCalls(findFn(core, "test_r06"));
+  assert.equal(r06Calls.length, 1);
+  assert.deepEqual(r06Calls[0]!.inst?.callParamModes, ["own"], "关联函数 SinkOwn.make 须由检查器写入 callParamModes=['own']");
+  assert.equal(r06Plan.ownConsumedArgExprs.size, 1);
+  assert.equal(r06Plan.ownConsumedArgExprs.has(r06Calls[0]!.args[0]!.value), true);
+
+  // r07：关联函数 own + 同名自由函数借用
+  const r07Plan = planOf(program, core, "test_r07");
+  const r07Calls = collectCalls(findFn(core, "test_r07"));
+  assert.equal(r07Calls.length, 2);
+  assert.deepEqual(r07Calls[0]!.inst?.callParamModes, ["own"]);
+  assert.deepEqual(r07Calls[1]!.inst?.callParamModes, [null]);
+  assert.equal(r07Plan.ownConsumedArgExprs.size, 1);
+  assert.equal(r07Plan.ownConsumedArgExprs.has(r07Calls[0]!.args[0]!.value), true);
+  assert.equal(r07Plan.ownConsumedArgExprs.has(r07Calls[1]!.args[0]!.value), false);
+
+  // r08：关联函数借用 + 同名自由函数 own（绝不因同名自由函数误判关联函数为 own）
+  const r08Plan = planOf(program, core, "test_r08");
+  const r08Calls = collectCalls(findFn(core, "test_r08"));
+  assert.equal(r08Calls.length, 2);
+  assert.deepEqual(r08Calls[0]!.inst?.callParamModes, [null]);
+  assert.deepEqual(r08Calls[1]!.inst?.callParamModes, ["own"]);
+  assert.equal(r08Plan.ownConsumedArgExprs.size, 1);
+  assert.equal(r08Plan.ownConsumedArgExprs.has(r08Calls[0]!.args[0]!.value), false, "关联借用函数 SinkBorrow.make_b 不得被同名自由 own 函数误判");
+  assert.equal(r08Plan.ownConsumedArgExprs.has(r08Calls[1]!.args[0]!.value), true);
+});
+
 console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);
 if (failed > 0) process.exit(1);

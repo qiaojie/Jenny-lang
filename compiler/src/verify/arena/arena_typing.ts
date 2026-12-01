@@ -89,7 +89,7 @@ export function arenaBuiltinMethodSig(
   recv: ArenaRefType,
   name: string,
   span: SourceSpan,
-): { readonly params: readonly (TypeExpr | null)[]; readonly ret: TypeExpr | null; readonly isClone?: boolean } | null {
+): { readonly params: readonly (TypeExpr | null)[]; readonly paramModes: readonly ("mut" | "own" | null)[]; readonly ret: TypeExpr | null; readonly isClone?: boolean } | null {
   const h = builtinHostKeyAndArgs(recv as unknown as import("../../frontend/surface_ast.ts").TypeExpr);
   if (h === null) return null;
   const m = lookupBuiltinMethod(h.host, name);
@@ -99,17 +99,17 @@ export function arenaBuiltinMethodSig(
       ? [{ kind: "TypeParam", name: "T", bounds: null, span }]
       : [];
     const args = h.args as readonly TypeExpr[];
-    const params = fn.params
-      .filter((p) => !p.isSelf)
-      .map((p) => (p.type ? (tps.length > 0 ? substTypeParams(p.type, tps, args) : p.type) : null));
+    const nonSelf = fn.params.filter((p) => !p.isSelf);
+    const params = nonSelf.map((p) => (p.type ? (tps.length > 0 ? substTypeParams(p.type, tps, args) : p.type) : null));
+    const paramModes = nonSelf.map((p) => p.mode);
     const rawRet = fullRet(fn.ret, span);
     const ret = rawRet !== null && tps.length > 0 ? substTypeParams(rawRet, tps, args) : rawRet;
-    return { params, ret };
+    return { params, paramModes, ret };
   }
   if (name === "clone") {
     const ti = lookupBuiltinTraitImpl(h.host, "Clone");
     if (ti !== undefined) {
-      return { params: [], ret: recv, isClone: true };
+      return { params: [], paramModes: [], ret: recv, isClone: true };
     }
   }
   return null;

@@ -297,7 +297,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
   },
   span: SourceSpan,
   report: boolean,
-): { fn: FnDecl; params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
+): { fn: FnDecl; params: readonly (TypeExpr | null)[]; paramModes: readonly ("mut" | "own" | null)[]; ret: TypeExpr | null } | null => {
   const m = sel.prov.fn;
   const bt = recv.ty;
   const label = recvKeyOf(bt);
@@ -323,7 +323,9 @@ export const memberCallSig = (dc: DeclCheckCtx,
       : t;
     return bt !== null ? substSelf(s1, bt, sel.prov.entity.trait ?? undefined) ?? s1 : s1;
   };
-  const subbedParams = m.params.filter((p) => !p.isSelf).map((p) => sub(p.type));
+  const nonSelfParams = m.params.filter((p) => !p.isSelf);
+  const subbedParams = nonSelfParams.map((p) => sub(p.type));
+  const paramModes = nonSelfParams.map((p) => p.mode);
   const subbedRet = sub(m.ret?.type ?? null);
   if (m.typeParams.length > 0) {
     // §10.7 第 2 项：方法级类型形参走统一实例化——显式实参 > 期望类型 > 实参合一
@@ -341,6 +343,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
     return {
       fn: m,
       params: subbedParams.map((pt) => (pt !== null ? substTypeParams(pt, m.typeParams, mArgs, projLookup) : null)),
+      paramModes,
       ret: fullRet(m.ret !== null
         ? { ...m.ret, type: subbedRet !== null ? substTypeParams(subbedRet, m.typeParams, mArgs, projLookup) : m.ret.type }
         : null, span),
@@ -352,6 +355,7 @@ export const memberCallSig = (dc: DeclCheckCtx,
   return {
     fn: m,
     params: subbedParams,
+    paramModes,
     ret: fullRet(m.ret !== null ? { ...m.ret, type: subbedRet ?? m.ret.type } : null, span),
   };
 };

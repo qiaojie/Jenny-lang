@@ -1,0 +1,25 @@
+module main
+import gl
+import gl.{Box2, Sum}
+type N = gl.Node
+struct Node { w: gc N }
+struct L { q: i64 }
+impl gl.Sum for L { fn base(self) -> i64 { return self.q } }
+fn mk(n: i64) -> gc N {
+  val t: gc N = new gc N { v: 0 }
+  return new gc N { v: n * 2 + t.v }
+}
+fn main() -> i64 {
+  val nd: gc N = gl.mk(3)
+  val b: gc Box2 = new gc Box2 { a: gl.mk(4), b: 1 }
+  val loc: Node = Node { w: mk(5) }
+  val l: L = L { q: 20 }
+  val t: gc gl.Node = new gc gl.Node { v: 0 }
+  val r: i64 = nd.v + b.a.v * 10 + loc.w.v * 100 + l.total() * 1000 + t.v
+  if r != 22043 {
+    val a: [1]i64 = [0]
+    val i: isize = 5
+    return a[i]
+  }
+  return r
+}

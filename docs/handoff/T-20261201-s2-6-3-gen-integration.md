@@ -168,3 +168,92 @@
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
 
 ---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-12-01）
+- **核心提交**：
+  - `b8b6f1e1`：`gen.ts` / `run.ts` 全量接入共用 GC 降级层、`T18` 退役（删 11 个旧方法及全部 `// TEMP(T18)`）、`D330` 根治、默认 `gcAuditMode` 翻转 `"normal"`、`jenny run` 三项 CLI 开关、`corpus`/`ref_exec`/`fuzz` `GC_AUDIT_*` 独立 `auditDefects` 分流、3 份黄金事件流合同夹具、`E18`/`E20`/`E44` 回归与 `patch_census.py`（U7）
+  - `5f58a0d9`：区分直接与复合返回中值解包 `J.unwrapRetGcDirect` / `J.unwrapRetGc`
+  - `9ec8f7ed`：补齐 `E20` 矩阵 ② `W2-4` 独立借用形参保活锁（确保 S1 精准触发 `GC_AUDIT_MISSED_ROOT`）
+- **关键实测结果**：
+  - 全量回归（干净导出树）：**44 / 44 通过**，`--catalog` **309 / 309 一致**，`tsc` 与 `tools` typecheck 均 **0 错误**，四项 `*-check` 零漂移，`E43` 24 文件 **0 违规**（29/29），`E37` 15/15 零新增模块级状态；
+  - 零可观察变化：`impact_scan` **6804 / 6804 相同**（0 新增拒绝/接受/诊断变化）；`E23`（默认 `"normal"` 与 `--gc-audit=stress` 与 `--gc-audit=off`）逐单元零差异且全项计数与起点 `307371b6` 逐位一致（`544 / 225 / 0 / 0 / 0 / 282 / 327 / 186 / 103 / 1054`，`auditDefects = 0`）；`E24` 与起点逐位一致（`116 / 564 / 52.1%`，`auditDefects = 0`）；`zero_diff.ts` 基准侧 `fuzz` 子进程以退出码 1 中断（工具年久失修未改），已按 §5 第 1 条改用 `impact_scan` + `E23` `--gc-audit=off` vs 默认逐单元零差异覆盖；
+  - 批次新种子 Fuzz（`696003000`，`--n 3000`，已登记至批次 `fuzz_seeds.json`）：默认 `"normal"` 与 `--gc-audit=stress` 均 **0 内存/类型健全性缺陷、0 审计缺陷、0 R5b 违例**；
+  - 同机耗时：全量回归 `344.3s`（起点 `338.2s`，增量 **+1.8%**，满足 < 5% 目标）；`E20` 20 格压力矩阵单独耗时 **0.32s**（满足 < 3s 目标）；
+  - 11 刀撤回变异（`S1`～`S11`，导出副本）：**11 / 11 精准变红**（详见任务日志）；
+  - 台账与文档：`T18` 已标退役待独立验收、`D330` 已标待独立验收（根本解决）、`MEMORY.md` §1 已同步、`preflight.ts` 退出码 0。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261201-s2-6-3-gen-integration.md`](../log/tasks/T-20261201-s2-6-3-gen-integration.md)（含 U1～U11 处理表、U4 静态排除清单、`FC-1`～`FC-17` 落地行号、修法性质汇总、`patch_census` 增减与需留意事项）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方：** `claude-acceptance`（2026-12-01），报告 [`2026-12-01_s2_6_3_gen_integration_acceptance.md`](../tests/2026-12-01_s2_6_3_gen_integration_acceptance.md)，探针 [`2026-12-01_s2_6_3_gen_integration_probes/`](../tests/2026-12-01_s2_6_3_gen_integration_probes/)
+- **通过部分：** 事实块 44/44、`impact_scan` 0、新种子 `fuzz` 0 缺陷；`T18` 清零与单一真值源、`D330` 各形态、`GC_AUDIT_*` 分流、无 `gc` 程序生成代码逐字不变、默认方法闭包（两个 impl）/ `mut` 写穿 / 返回中值跨 `ensures` / 跨模块 / 配对 `.jni` 探针均核对通过；撤回变异 MA / MC / MD 精准变红。
+- **退回原因（本单引入，基线均通过）：**
+  1. 缺陷 A：无名临时经 `own` 移交（`take(new gc Node {…})`、`own` 结构体临时、`gc` 字段覆写）后，`temp_arg` 影子槽 / 复合根要到消费方返回后才清，默认 `"normal"` 下报 `GC_AUDIT_DANGLING_ROOT`。
+  2. 缺陷 B：`Vec` 元素批量脱离（作用域退出 / `truncate` / `clear`）期间影子侧没有镜像根，元素析构钩子里分配时，默认模式下报 `GC_AUDIT_MISSED_ROOT`（2b 探针 `h06` 同样失败）。
+  3. 缺陷 C：析构钩子在返回尾声里出故障时，钩子帧没有弹出，原本的 `INDEX_OUT_OF_BOUNDS` 故障变成 `jrt` 内部断言崩溃（与审计档位无关）。
+- **返工清单：** 见报告 §7（共 5 条：A / B / C 根治并补 `E20` / `E18` 锁、复跑探针目录、任务日志 U11 编号更正）。缺陷 B 的修法如果需要改已验收的运行时语义，按本交接单 §4 停下问。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-12-01，第 1 轮返工）
+- **返工 5 项处理结果（全部根本解决，零削弱 `gc_audit.ts`，零改动既有运行时语义）**：
+  1. **缺陷 A（`own` 形参无名临时 + `gc` 字段覆写 `rhsTmp`）**：`lower/gc_roots.ts` 新增 `FnShadowPlan.ownConsumedArgExprs` 并在 `nullifyPoints` 补齐 `own_move` 消耗点，`gen.ts` 按计划走 `held()` 经 `J.takeTempDirect`/`J.takeTempComp` 在进被调前原子移交清零/摘根（同步修正多实参提前 `tmp` 化）；`jrt.ts` `gcAssignWrite`/`gcAssignInPlace`/`gcIndexSet` 在 `take(rhsTmp)` 后立刻 `unlinkCellGcRoot`；`gc_rt.ts` `gcAlloc` 挂 `cell.gcOwnerObj` + `jrt.ts` `resolveCellGcType` 统一解析 `gcCompRoot`/`gcOwnerObj`/`gcElemTypeIdx`，使 `lwrite` 为 `g.w = ...` / `xs[0] = ...` 旧值挂接瞬态复合根。新增 `E20` #143 与 `E44` #28 回归锁。
+  2. **缺陷 B（`jrt.ts` `dropDetachedCells` 影子侧瞬态复合根镜像）**：`jrt.ts` 新增 `resolveVecElemDesc`，在 `dropDetachedCells`（覆盖 `dropValue("vec")` / `clearVec` / `truncateVec`）为存活脱离单元挂接 `stack_temp` 瞬态复合根，按 `FC-10` 在每项 `finally` 置 `moved`/`dead`/`gen++` 后摘根，外层 `finally` 异常兜底。不触碰 `gc_audit.ts`（守住 `G1`），不改运行时语义。新增 `E20` #144 与 `E18` #124 回归锁。
+  3. **缺陷 C（含影子帧函数异常出口严格 LIFO 弹帧）**：`gen.ts` 在 `emitFn`（含 `emitTest`）、`closure`、`emitAssert` 压栈 `$sf` 后以 `try { ... } finally { if (!$sf.popped) rt.gcShadowPop($sf, st); }` 包裹整函数体，保留正常返回路径 `ensures`→`unwindTo`→`gcShadowPop`→`popReturnTransit` 次序，无影子帧函数零改动。新增 `E20` #145 回归锁。
+  4. **探针复跑**：`run_probes.sh` 对比基线 `ef362225` 全部通过（`p01`～`p06`/`v1`～`v8`/`w1`～`w5`/`n01` 20/20 在 `default` 与 `stress` 均 `pass`、`pkg1`/`pair_gc`/`d01` 全 `pass`、`x1`～`x4` 与基线逐字一致报 `fault INDEX_OUT_OF_BOUNDS`、`n01` 生成代码逐字相同）；2b 探针 `h06_vec_truncate_gcholder.jn` 与 `h07_lwrite_field.jn` 在 `default` 与 `stress` 均 `pass`。
+  5. **任务日志 U11 更正**：已更正任务日志 §3 U11 为 `T18` 退役，将 `jrt_tests.ts` 17 处 `gcAuditMode: "off"` 适配单列为“测试夹具适配”。
+- **返工后实测**：`tsc` 与 `tools` typecheck 均 **0 错误**；`regress.ts` **44 / 44 通过**（**340.8s**，`E18` 124、`E20` 145、`E44` 28），`--catalog` **309 / 309 一致**；`ref_exec --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`fuzz --n 3000 --seed 696003000 --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`preflight.ts` 退出码 0。详见任务日志 §9。
+
+---
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **验收方：** `claude-acceptance`（2026-12-01），报告 [`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework.md)，复核轮新增探针 [`2026-12-01_s2_6_3_gen_integration_probes/rework/`](../tests/2026-12-01_s2_6_3_gen_integration_probes/rework/)
+- **已根治：** 缺陷 B（`Vec` 脱离元素镜像根）和缺陷 C（异常出口弹帧）判为根本解决，加强探针全部通过；缺陷 A 的函数、方法、泛型约束方法、`heap dyn`、函数值 / 闭包、嵌套链、`gc` 字段覆写形态都已修好。首轮探针 40/40 通过，2b 的 27 个旧探针两档全部通过；撤回变异 MR1～MR4 都能被新锁抓到。
+- **仍存在（缺陷 A 同根复发）：** 关联函数的 `own` 形参接收无名临时（`Sink.make(new gc Node {…})`，跨模块 `Mk.build(new gc gl.Node {…})`）在默认 `"normal"` 下报 `GC_AUDIT_DANGLING_ROOT`，基线通过。原因是返工新增的 `lower/gc_roots.ts` `resolveCallArgParamModes` 按语法形状另行解析被调者（含裸名兜底），这种调用形态没有被识别为 `own` 消耗。
+- **范围外既有：** 新登记 `D331`（泛型 `struct` 字面量里写 `Vec.new()` 时 `check` 抛 `TyCoverageError`，基线同样崩溃）。
+- **待裁定：** 复核轮仍有本单健全性缺陷，且与上一轮同根因，按 SOP 熔断交用户。选项见编排回执 `human_gate`：A 退回实施线，把 `own` 消耗判定改为读取检查器的调用解析结果（结构性），B 只补关联函数这一路并补锁（局部），C 登记台账后本单收尾，D 暂停。
+
+---
+
+## 人工决策记录（Q1：S2.6-3 返工复核：缺陷 B（Vec 脱离元素镜像根）和缺陷 C（异常出口弹帧）已根治；缺陷 A 在关联函数 own）
+
+- **选择：** A（退回实施线做结构性修复：own 消耗判定改为读取检查器对调用点的解析结果（被调者签名的形参模态），去掉 lower/ 里按语法形状重新解析被调者的 resolveCallArgParamModes 和裸名兜底，并补关联函数、跨模块、同名异源各一格 E20 锁）；动作：resume（→ IMPLEMENTING）
+- **说明：** 结构性修复
+- **拍板人与时间：** human，2026-12-01 21:16:10 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261201-s2-6-3-gen-integration/decisions/T-20261201-s2-6-3-gen-integration_Q1.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-12-01，第 2 轮返工，落实用户决策 Q1 选 A 结构性修复）
+- **结构性修复内容（单一真值源，零平行解析、零裸名兜底）**：
+  1. `compiler/src/core/ast.ts` 在 `Inst` 新增 `callParamModes?: readonly ("mut" | "own" | null)[]`；`compiler/src/verify/decl_check/{context,call_sig,check,operators,type_utils}.ts` 与 `arena_typing.ts`、`gc_typing.ts` 在 `sigOf` 全部调用形态统一返回 `paramModes`，并于 `check.ts` 经 `effect()` 写入 `e.inst.callParamModes`（`probe_guard` 探阶段零效应）。
+  2. `compiler/src/backend/lower/gc_roots.ts` 完整移除 `fnsByKey` / `fnsByName` / `findTraitMethodDecl` / `unwrapTypeFn` / `resolveCallArgParamModes`（净删 162 行），改为单行消费 `e.inst?.callParamModes ?? null`。
+  3. 补齐关联函数（`Sink.make` + 泛型 `GenSink.take_t`）、跨模块（多模块 `Tapestry.toml` 包 `gl.eat` / 成员导入 `Mk.build` / 本地同名借用 `eat`）、同名异源（`r07` 与 `r08`）`E20` #146 与 `E44` #29 回归锁。
+- **实测结果**：
+  - 首轮 `run_probes.sh`（20 格 × default/stress + `pkg1`/`pair_gc`/`d01`/`x1`～`x4` + `n01` 逐字一致）与复核轮 `rework/run_rework_probes.sh`（`r01`～`r08`/`b01`～`b04`/`b06`/`pkg2`/`pair3`/`c01`/`c02`）全部通过；`why.ts` 确认 `r06` `ownConsumed=1`、`r07`/`r08` 均 `ownConsumed=1, tempRoots=2`（`r08` 关联借用无误判）。
+  - `tsc` 与 `tools` typecheck 均 **0 错误**；`regress.ts` **44 / 44 通过**（**338.5s**，`E18` 124、`E20` 146、`E31` 21、`E43` 0 违规、`E44` 29/29），`--catalog` **309 / 309 一致**；`ref_exec --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`fuzz --n 3000 --seed 696003000 --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`patch_census` 零增长；`preflight.ts` 退出码 0。详见任务日志 §10。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方：** `claude-acceptance`（2026-12-01，第 2 轮返工复核），报告 [`2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md`](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md)，本轮新增探针 [`2026-12-01_s2_6_3_gen_integration_probes/rework2/`](../tests/2026-12-01_s2_6_3_gen_integration_probes/rework2/)
+- **决策 Q1（选 A）落实：** `own` 消耗判定改为读取检查器在调用签名入口 `sigOf` 解析出的形参模态（`Inst.callParamModes`）；降级层的平行解析 `resolveCallArgParamModes` 与裸名兜底已删除；关联函数、跨模块、同名异源各有 `E20` / `E44` 锁。
+- **核对结果：** 三轮累计留出探针全部通过，上轮失败的 `r06` / `r07` / `pkg2 assoc` 已转绿；本轮新增 8 组调用形态对抗（类型形参关联函数、`gc` / `heap` 接收者方法、默认方法 `self` 调用、泛型 `struct` 关联函数、类型集分派、关联函数嵌套、配对 `.jni` 关联函数、`--unchecked` 路径）全部通过；撤回变异 MS1～MS3 都能被抓到。
+- **台账：** `D330` 已验收（根本）；`T18` 已验收（根本，已退役）；`D331`（基线既有，范围外）仍开放。
+- **提醒：** `sigOf` 返回的 `paramModes` 是可选字段，以后加新分支时漏写会静默按非 `own` 处理。建议后续改为必填，或在降级层对缺注解的调用失败关闭（见报告“需留意事项”第 1 条）。

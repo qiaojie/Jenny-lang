@@ -1,0 +1,5 @@
+struct Bag<T: NonView> { items: Vec<T>, n: i64 }
+fn main() -> i64 {
+  var b: Bag<i64> = Bag { items: Vec.new(), n: 1 }
+  return b.n
+}

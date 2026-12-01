@@ -1,0 +1,15 @@
+struct Node { v: i64 }
+fn take(own x: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 0 }
+  return x.v + t.v
+}
+struct Holder { f: fn(own gc Node) -> i64 }
+fn main() -> i64 {
+  val f: fn(own gc Node) -> i64 = take
+  val h: Holder = Holder { f: take }
+  val c = fn(own y: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return y.v * 3 + t.v
+  }
+  return f(new gc Node { v: 1 }) + h.f(new gc Node { v: 2 }) * 10 + c(new gc Node { v: 4 }) * 100
+}

@@ -102,6 +102,7 @@ import {
   checkFieldVisible,
   noteCtor,
   notePh,
+  putCallParamModes,
   resolveTypeName,
   unknownTypeName,
   type DeclCheckCtx,
@@ -360,6 +361,7 @@ export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env
   // §10.7 第 2 项（R5-B5）：调用表达式按期望类型定型——`O.S(1)` 在 `O<u8>` 位实例化为 `O<u8>`，不再靠裸头回填
   if (e.kind === "CallExpr") {
     const sigE = sigOf(dc, e, env, okWant(dc, want));
+    if (sigE?.paramModes !== undefined) putCallParamModes(e, sigE.paramModes);
     if (sigE?.ret !== null && sigE?.ret !== undefined) {
       act = expandTypeAlias(dc, sigE.ret) ?? act;
       // R6-C：期望优先推导下实参仍须按实例化形参校验——`if p.m(n)`（T:=bool）不许 `n: i64` 静默进 T 位；
@@ -1361,6 +1363,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         }
       }
       const sig = sigOf(dc, e, env, expected);
+      if (sig?.paramModes !== undefined) putCallParamModes(e, sig.paramModes);
       if (e.callee.kind === "IdentExpr") {
         const fnDecl = dc.in.idx.fns.get(identName(e.callee));
         if (fnDecl !== undefined && fnDecl.typeParams.length > 0) {

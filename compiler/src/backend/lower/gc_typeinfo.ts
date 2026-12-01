@@ -408,10 +408,14 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
       }
     }
 
-    // 2) 非拥有视图类型（[]T / 栈 dyn / 借用 fn）：设计卡 §3.3 B
+    // 2) 非拥有视图类型（[]T / 栈 dyn / 借用 fn）：设计卡 §3.3 B（栈复合宿主透传 allowStackView；堆/白盒容器失败关闭）
     if (r.kind === "TypeSlice" || r.kind === "TypeDyn" || r.kind === "TypeFn") {
       if (allowStackView) return 0;
-      throw new Error(`gc_typeinfo: 非拥有视图类型 ${printType(r)} 不得进入复合宿主内部（设计卡 §3.3 B 失败关闭）`);
+      throw new LowerUnsupportedError(
+        "VIEW_IN_HEAP_HOST",
+        `gc_typeinfo: 非拥有视图类型 ${printType(r)} 不得进入堆/容器复合宿主内部（设计卡 §3.3 B 失败关闭）`,
+        r.span,
+      );
     }
 
     // 3) 单一谓词裁决（FC-2）："no" 恒映射为 0；"yes" / "deferred" 继续合成或失败关闭
@@ -460,7 +464,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
 
       case "TypeResult": {
         // 错误载荷 TrivialCopy ∧ Send，永不含 gc，仅追踪 ok 侧
-        const okIdx = registerTypeDesc(r.ok, typeParams, { allowStackView: false, selfTy });
+        const okIdx = registerTypeDesc(r.ok, typeParams, { allowStackView, selfTy });
         if (okIdx === 0) return 0;
         return commitDesc(key, { kind: "result", okIdx });
       }
@@ -468,7 +472,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
       case "TypeTuple": {
         const items: { readonly index: number; readonly descIdx: number }[] = [];
         for (let i = 0; i < r.items.length; i++) {
-          const descIdx = registerTypeDesc(r.items[i]!, typeParams, { allowStackView: false, selfTy });
+          const descIdx = registerTypeDesc(r.items[i]!, typeParams, { allowStackView, selfTy });
           if (descIdx !== 0) items.push({ index: i, descIdx });
         }
         if (items.length === 0) return 0;
@@ -476,7 +480,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
       }
 
       case "TypeArray": {
-        const elemIdx = registerTypeDesc(r.elem, typeParams, { allowStackView: false, selfTy });
+        const elemIdx = registerTypeDesc(r.elem, typeParams, { allowStackView, selfTy });
         if (elemIdx === 0) return 0;
         return commitDesc(key, { kind: "array", len: parseArrayLen(r), elemIdx });
       }
@@ -520,29 +524,27 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
         // 结构化复合内建类型（Option / Result / SlotPut / Range / RangeInclusive）
         if (STRUCTURAL_BUILTIN.has(n)) {
           if (n === "Option") {
-            const innerIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView: false, selfTy });
+            const innerIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView, selfTy });
             if (innerIdx === 0) return 0;
             return commitDesc(key, { kind: "nullable", innerIdx });
           }
           if (n === "Result") {
-            const okIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView: false, selfTy });
+            const okIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView, selfTy });
             if (okIdx === 0) return 0;
             return commitDesc(key, { kind: "result", okIdx });
           }
           if (n === "SlotPut") {
-            const elemIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView: false, selfTy });
+            const elemIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView, selfTy });
             if (elemIdx === 0) return 0;
+            // library/builtin/slots.jni：SlotPut.Placed(isize) 无强 gc，仅 SlotPut.Full(T) 持载荷 T
             return commitDesc(key, {
               kind: "enum",
               typeKey: "SlotPut",
-              variants: [
-                { name: "Placed", payloadKind: "tuple", fields: [{ key: 0, descIdx: elemIdx }] },
-                { name: "Full", payloadKind: "tuple", fields: [{ key: 0, descIdx: elemIdx }] },
-              ],
+              variants: [{ name: "Full", payloadKind: "tuple", fields: [{ key: 0, descIdx: elemIdx }] }],
             });
           }
           if (n === "Range" || n === "RangeInclusive") {
-            const elemIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView: false, selfTy });
+            const elemIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView, selfTy });
             if (elemIdx === 0) return 0;
             return commitDesc(key, {
               kind: "struct",
@@ -555,7 +557,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
           }
         }
 
-        // 规则 3：用户 struct（预占槽防 heap? 自递归死循环）
+        // 规则 3：用户 struct（预占槽防 heap? 自递归死循环；栈上仅含非拥有视图字段时退回 0 且不留空表项）
         const st = input.structs.get(n);
         if (st !== undefined) {
           const slotIdx = typeTable.length;
@@ -567,14 +569,19 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
             const ft = st.typeParams.length > 0 && args.length > 0
               ? substTypeParamsStatic(fd.type, st.typeParams, args)
               : fd.type;
-            const descIdx = registerTypeDesc(ft, typeParams, { allowStackView: false, selfTy: null });
+            const descIdx = registerTypeDesc(ft, typeParams, { allowStackView, selfTy: null });
             if (descIdx !== 0) fields.push({ name: fd.name, descIdx });
+          }
+          if (fields.length === 0) {
+            typeIdxByKey.delete(key);
+            if (typeTable.length - 1 === slotIdx) typeTable.pop();
+            return 0;
           }
           typeTable[slotIdx] = { idx: slotIdx, key, desc: { kind: "struct", typeKey: n, fields } };
           return slotIdx;
         }
 
-        // 规则 4：用户 enum（仅列含 GcTrace 载荷的变体与字段；预占槽防自递归）
+        // 规则 4：用户 enum（仅列含 GcTrace 载荷的变体与字段；预占槽防自递归；栈上仅含非拥有视图载荷时退回 0）
         const en = input.enums.get(n);
         if (en !== undefined) {
           if (en.kind === "ErrorDecl") return 0;
@@ -593,7 +600,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
                 const pt = en.typeParams.length > 0 && args.length > 0
                   ? substTypeParamsStatic(v.tuplePayload[i]!, en.typeParams, args)
                   : v.tuplePayload[i]!;
-                const descIdx = registerTypeDesc(pt, typeParams, { allowStackView: false, selfTy: null });
+                const descIdx = registerTypeDesc(pt, typeParams, { allowStackView, selfTy: null });
                 if (descIdx !== 0) fields.push({ key: i, descIdx });
               }
               if (fields.length > 0) {
@@ -605,13 +612,18 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
                 const ft = en.typeParams.length > 0 && args.length > 0
                   ? substTypeParamsStatic(f.type, en.typeParams, args)
                   : f.type;
-                const descIdx = registerTypeDesc(ft, typeParams, { allowStackView: false, selfTy: null });
+                const descIdx = registerTypeDesc(ft, typeParams, { allowStackView, selfTy: null });
                 if (descIdx !== 0) fields.push({ key: f.name, descIdx });
               }
               if (fields.length > 0) {
                 variants.push({ name: v.name, payloadKind: "record", fields });
               }
             }
+          }
+          if (variants.length === 0) {
+            typeIdxByKey.delete(key);
+            if (typeTable.length - 1 === slotIdx) typeTable.pop();
+            return 0;
           }
           typeTable[slotIdx] = { idx: slotIdx, key, desc: { kind: "enum", typeKey: n, variants } };
           return slotIdx;

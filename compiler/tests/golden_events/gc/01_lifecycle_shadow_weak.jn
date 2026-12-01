@@ -1,0 +1,39 @@
+// 黄金事件流合同夹具 01：gc 生命周期、影子帧与弱引用（S2.6-3，设计卡 §4.6）
+// 覆盖：gc_alloc / gc_retain / gc_release / gc_dead / gc_weak / gc_shadow / gc_safepoint_audit / domain_end
+
+struct Node {
+  v: i64
+}
+
+fn lifecycle_weak() -> i64 {
+  var a: gc? Node = new gc Node { v: 10 }
+  var b: gc? Node = a
+  var w: gc(weak) Node = null
+  if a != null {
+    w = a.weak()
+  }
+  var acc: i64 = 0
+  if true {
+    val up: gc? Node = w.upgrade()
+    if up != null {
+      acc = acc + up.v
+    }
+  }
+  a = null
+  if true {
+    val c: gc? Node = b
+    if c != null {
+      acc = acc + c.v
+    }
+  }
+  b = null
+  val dead_up: gc? Node = w.upgrade()
+  if dead_up == null {
+    acc = acc + 1
+  }
+  return acc
+}
+
+test "golden_01_lifecycle_shadow_weak" {
+  assert(lifecycle_weak() == 21)
+}

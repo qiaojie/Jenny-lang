@@ -1,0 +1,26 @@
+// 黄金事件流合同夹具 02：复合根挂接/摘除与自定义析构钩子（S2.6-3，设计卡 §4.6）
+// 覆盖：gc_comp_root / drop_event / gc_alloc / gc_release / gc_dead / gc_shadow / gc_safepoint_audit / domain_end
+
+struct Leaf {
+  id: i64
+}
+
+impl Leaf {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+
+struct Holder {
+  leaf: gc Leaf
+}
+
+fn composite_drop() -> i64 {
+  val h: Holder = Holder { leaf: new gc Leaf { id: 7 } }
+  val extra: gc Leaf = new gc Leaf { id: 9 }
+  return h.leaf.id + extra.id
+}
+
+test "golden_02_composite_drop_hook" {
+  assert(composite_drop() == 16)
+}

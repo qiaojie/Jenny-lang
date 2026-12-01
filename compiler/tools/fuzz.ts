@@ -11,8 +11,8 @@
 // `--legacy-ops` 只用此前的 16 个算子，供同语料对照（此前的“字段路径 own 两次”因 PatternBinding 缺 mode 恒被跳过，已修，该算子现在会产生变异体；
 // 修之前的提交 01ae575 上 `--legacy-ops` 与 9e063f0 逐变异体相同）。
 //
-// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops] [--out 目录]
-// 退出码：健全性缺陷非 0 即为 1。
+// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops] [--gc-audit=<off|normal|stress>] [--out 目录]
+// 退出码：健全性缺陷、GC 审计缺陷或 R5b 违例非 0 即为 1。
 // --out <目录>：写出全部健全性缺陷的最小化程序 defect_<n>.jn / type_defect_<n>.jn（不受 --show 限制），并写缺陷清单
 //   defects.json = { schema: 1, seed, defects: [{ id: "defect_<n>" | "type_defect_<n>", kind: "memory" | "type", unit, desc, detail,
 //   main, files: [{ name, text }] }] }——files 是缺陷单元的全部文件（主文件 main 替换为最小化程序），零缺陷时 defects 为空表。
@@ -21,7 +21,20 @@
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { isBad, checkerVerdict, corpus35, MEMORY_CODES, seed10, specCorpus, type Unit, unitOutcome } from "../src/backend/js/corpus.ts";
+import {
+  checkerVerdict,
+  classifyFuzzEval,
+  corpus35,
+  isBad,
+  isGcAuditViolation,
+  MEMORY_CODES,
+  parseGcAuditCliArg,
+  seed10,
+  specCorpus,
+  type Unit,
+  unitOutcome,
+} from "../src/backend/js/corpus.ts";
+import type { GcAuditMode } from "../runtime/gc_rt.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome, VARIANTS } from "../src/backend/js/run.ts";
 import { printModule } from "../src/frontend/ast_printer.ts";
 import { TyCoverageError } from "../src/verify/ty_coverage.ts";
@@ -1140,6 +1153,8 @@ interface Eval {
   readonly memoryReject: boolean;
   /** 内存规则拒绝码（短码，去重） */
   readonly memCodes: readonly string[];
+  /** 首个 GC 审计违例（`GC_AUDIT_*`，编译器/运行时缺陷，不进 `bad` / `rejectedBad`） */
+  readonly audit: TestOutcome | null;
   readonly bad: TestOutcome | null;
   /** 首个 illtyped 运行（类型健全性缺陷，2026-10-30 验收 M6 单列） */
   readonly ill: TestOutcome | null;
@@ -1157,38 +1172,44 @@ let totalSteps = 0;
 /** 无包模式下外部成员值缺 `ty` 的覆盖断言内部错误数（已知缺陷：变异体不带依赖包，std / 依赖包成了“蓝图不可用”的外部成员；S2.1b-4 D56 日志登记）。记为跳过，单独计数 */
 let coverageErrors = 0;
 
-function evaluate(u: Unit): Eval {
+function evaluate(u: Unit, gcAuditMode?: GcAuditMode): Eval {
   let cv;
   try {
     cv = checkerVerdict(u);
   } catch (e) {
     if (!(e instanceof TyCoverageError)) throw e;
     coverageErrors += 1;
-    return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], bad: null, ill: null, unverified: false, why: [] };
+    return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], audit: null, bad: null, ill: null, unverified: false, why: [] };
   }
   const { verdict, codes, asts } = cv;
-  if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], bad: null, ill: null, unverified: false, why: [] };
+  if (verdict !== "accepted" && verdict !== "rejected") return { verdict: "skip", memoryReject: false, memCodes: [], allCodes: [], audit: null, bad: null, ill: null, unverified: false, why: [] };
   const memCodes = [...new Set(codes.map((c) => c.slice(0, 5)).filter((c) => MEMORY_CODES.has(c)))];
   const allCodes = [...new Set(codes.map((c) => c.slice(0, 5)))].sort();
   const memoryReject = memCodes.length > 0;
   let ld;
   try {
-    ld = load(asts.map((ast) => ({ file: ast.span.file, ast })), 50_000);
+    ld = load(
+      asts.map((ast) => ({ file: ast.span.file, ast })),
+      50_000,
+      null,
+      gcAuditMode !== undefined ? { gcAuditMode } : {},
+    );
   } catch {
-    return { verdict: "skip", memoryReject, memCodes, allCodes, bad: null, ill: null, unverified: false, why: [] };
+    return { verdict: "skip", memoryReject, memCodes, allCodes, audit: null, bad: null, ill: null, unverified: false, why: [] };
   }
   const d = collectDecls(asts);
   const outcomes: TestOutcome[] = [];
   let ill: TestOutcome | null = null;
-  const done = (bad: TestOutcome | null): Eval => {
+  const done = (bad: TestOutcome | null, audit: TestOutcome | null = null): Eval => {
     totalSteps += ld.rt.stepCount;
-    const unverified = bad === null && ill === null && unitOutcome(outcomes) === "unverified";
-    return { verdict, memoryReject, memCodes, allCodes, bad, ill, unverified, why: unverified ? whyUnverified(outcomes) : [] };
+    const unverified = audit === null && bad === null && ill === null && unitOutcome(outcomes) === "unverified";
+    return { verdict, memoryReject, memCodes, allCodes, audit, bad, ill, unverified, why: unverified ? whyUnverified(outcomes) : [] };
   };
   for (const decl of d.fns.values()) {
     for (let k = 0; k < VARIANTS; k++) {
       const o = drive(ld, decl, d, k);
       outcomes.push(o);
+      if (isGcAuditViolation(o)) return done(null, o);
       if (isBad(o)) return done(o);
       if (o.kind === "illtyped" && ill === null) ill = o;
     }
@@ -1196,6 +1217,7 @@ function evaluate(u: Unit): Eval {
   for (const t of ld.tests) {
     const o = runOne(ld, t.name, t.fn);
     outcomes.push(o);
+    if (isGcAuditViolation(o)) return done(null, o);
     if (isBad(o)) return done(o);
     if (o.kind === "illtyped" && ill === null) ill = o;
   }
@@ -1216,7 +1238,7 @@ function withMain(u: Unit, mainName: string, text: string): Unit {
 }
 
 /** 健全性缺陷最小化：逐条删语句，仍为“接受 ∧ （违例 | illtyped）”即保留删除 */
-function minimize(u: Unit, mainName: string, ast: ModuleFile): string {
+function minimize(u: Unit, mainName: string, ast: ModuleFile, gcAuditMode?: GcAuditMode): string {
   let cur = structuredClone(ast);
   let changed = true;
   while (changed) {
@@ -1229,7 +1251,7 @@ function minimize(u: Unit, mainName: string, ast: ModuleFile): string {
         const tb = collect(trial).blocks[bi];
         if (tb === undefined) continue;
         (tb.stmts as Stmt[]).splice(i, 1);
-        const ev = evaluate(withMain(u, mainName, printModule(trial)));
+        const ev = evaluate(withMain(u, mainName, printModule(trial)), gcAuditMode);
         if (ev.verdict === "accepted" && (ev.bad !== null || ev.ill !== null)) {
           cur = trial;
           changed = true;
@@ -1249,6 +1271,12 @@ function arg(argv: readonly string[], name: string, dflt: number): number {
 }
 
 function main(argv: readonly string[]): number {
+  const auditCli = parseGcAuditCliArg(argv);
+  if (!auditCli.ok) {
+    console.error(auditCli.error);
+    return 1;
+  }
+  const gcAuditMode = auditCli.mode;
   const n = arg(argv, "--n", 500);
   const seed = arg(argv, "--seed", 1);
   const show = arg(argv, "--show", 5);
@@ -1296,6 +1324,8 @@ function main(argv: readonly string[]): number {
   const defects: { desc: string; unit: string; detail: string; src: string; main: string; files: readonly { name: string; text: string }[] }[] = [];
   /** 类型健全性缺陷（接受 ∧ illtyped），与内存缺陷同规格对待：最小化并逐例归因（验收 M6） */
   const typeDefects: typeof defects = [];
+  /** 编译器/运行时 GC 审计缺陷（任意 GC_AUDIT_*，无论接受或拒绝均独立成桶、强制退出码 1，不进 rejectedBad） */
+  const auditDefects: typeof defects = [];
   /** 疑似误拒样本（内存规则拒绝且各组输入均无违例），供人工复核 */
   const samples: { desc: string; unit: string; codes: string; src: string }[] = [];
   const sampleN = arg(argv, "--sample", 0);
@@ -1337,9 +1367,24 @@ function main(argv: readonly string[]): number {
       continue;
     }
     const mu = withMain(sd.unit, sd.main, text);
-    const ev = evaluate(mu);
+    const ev = evaluate(mu, gcAuditMode);
     // R15 S4 零差异比对（tools/zero_diff.ts）：逐个变异体记下检查结论与参考执行结论
-    dump?.push(JSON.stringify({ i, unit: sd.unit.id, desc, verdict: ev.verdict, memoryReject: ev.memoryReject, memCodes: ev.memCodes, bad: ev.bad?.detail ?? null, ill: ev.ill?.detail ?? null, unverified: ev.unverified, why: ev.why, src: text }));
+    dump?.push(
+      JSON.stringify({
+        i,
+        unit: sd.unit.id,
+        desc,
+        verdict: ev.verdict,
+        memoryReject: ev.memoryReject,
+        memCodes: ev.memCodes,
+        bad: ev.bad?.detail ?? null,
+        ill: ev.ill?.detail ?? null,
+        ...(ev.audit !== null ? { audit: ev.audit.detail } : {}),
+        unverified: ev.unverified,
+        why: ev.why,
+        src: text,
+      }),
+    );
     if (ev.verdict === "skip") {
       stat.skipped += 1;
       bump(kind, 3);
@@ -1361,25 +1406,36 @@ function main(argv: readonly string[]): number {
     bump(kind, 0);
     bump(kind, ev.verdict === "accepted" ? 1 : 2);
     for (const w of ev.why) whyCount.set(w, (whyCount.get(w) ?? 0) + 1);
+    const bucket = classifyFuzzEval({
+      verdict: ev.verdict,
+      memoryReject: ev.memoryReject,
+      audit: ev.audit,
+      bad: ev.bad,
+      ill: ev.ill,
+      unverified: ev.unverified,
+    });
+    if (bucket === "auditDefect") {
+      auditDefects.push({ desc, unit: sd.unit.id, detail: ev.audit!.detail, src: text, main: sd.main, files: mu.files });
+      continue;
+    }
     if (ev.verdict === "accepted") {
       stat.accepted += 1;
-      if (ev.bad === null && ev.ill === null && ev.unverified) stat.acceptedUnverified += 1;
-      else if (ev.bad === null && ev.ill === null) stat.acceptedClean += 1;
+      if (bucket === "acceptedUnverified") stat.acceptedUnverified += 1;
+      else if (bucket === "acceptedClean") stat.acceptedClean += 1;
       else {
-        const minimized = minimize(mu, sd.main, parseSource(text, sd.main).inputs[0]?.ast ?? ast);
+        const minimized = minimize(mu, sd.main, parseSource(text, sd.main).inputs[0]?.ast ?? ast, gcAuditMode);
         const d = { desc, unit: sd.unit.id, detail: (ev.bad ?? ev.ill)!.detail, src: minimized, main: sd.main, files: withMain(mu, sd.main, minimized).files };
-        (ev.bad !== null ? defects : typeDefects).push(d);
+        (bucket === "memoryDefect" ? defects : typeDefects).push(d);
       }
     } else {
       stat.rejected += 1;
-      if (ev.bad !== null) stat.rejectedBad += 1;
-      else if (ev.ill !== null) stat.rejectedIlltyped += 1; // 类型层有据，单列不进内存违例数（验收 m-4-1）
-      else if (ev.memoryReject && ev.unverified) stat.memRejectedUnverified += 1;
-      else if (ev.memoryReject) {
+      if (bucket === "rejectedBad") stat.rejectedBad += 1;
+      else if (bucket === "rejectedIlltyped") stat.rejectedIlltyped += 1; // 类型层有据，单列不进内存违例数（验收 m-4-1）
+      else if (bucket === "memRejectedUnverified") stat.memRejectedUnverified += 1;
+      else if (bucket === "memRejectedClean") {
         stat.memRejectedClean += 1;
         if (samples.length < sampleN && rng() < 0.05) samples.push({ desc, unit: sd.unit.id, codes: ev.memCodes.join(","), src: text });
-      }
-      else stat.nonMemReject += 1;
+      } else stat.nonMemReject += 1;
       if (ev.memoryReject) {
         stat.memRejected += 1;
         if (ev.ill !== null) stat.memRejectedIlltyped += 1; // m1：illtyped 内存拒绝也不进误拒率分母
@@ -1398,6 +1454,14 @@ function main(argv: readonly string[]): number {
   if (dumpPath !== undefined && dump !== null) writeFileSync(dumpPath, dump.join("\n") + "\n");
   const outIdx = argv.indexOf("--out");
   const outDir = outIdx >= 0 ? (argv[outIdx + 1] ?? null) : null;
+  auditDefects.forEach((d, i) => {
+    console.log(`❌ 编译器/运行时 GC 审计缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」：${d.detail}`);
+    if (i < show) console.log(`--- 触发源码 ---\n${d.src}\n`);
+    if (outDir !== null) {
+      mkdirSync(outDir, { recursive: true });
+      writeFileSync(join(outDir, `audit_defect_${i + 1}.jn`), `// 种子 ${d.unit}；变异「${d.desc}」\n// ${d.detail}\n${d.src}`);
+    }
+  });
   defects.forEach((d, i) => {
     console.log(`❌ 内存健全性缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」：${d.detail}`);
     if (i < show) console.log(`--- 最小化后 ---\n${d.src}\n`);
@@ -1417,9 +1481,14 @@ function main(argv: readonly string[]): number {
   // 缺陷清单（T-20261127-orch-fuzz-baseline-replay）：给了 --out 就写（零缺陷也写空表），编排器据此在基线与待验两棵树上重放判定
   if (outDir !== null) {
     mkdirSync(outDir, { recursive: true });
-    const entry = (kind: "memory" | "type", prefix: string) => (d: (typeof defects)[number], i: number) =>
+    const entry = (kind: "memory" | "type" | "audit", prefix: string) => (d: (typeof defects)[number], i: number) =>
       ({ id: `${prefix}_${i + 1}`, kind, unit: d.unit, desc: d.desc, detail: d.detail, main: d.main, files: d.files });
-    const manifest = { schema: 1, seed, defects: [...defects.map(entry("memory", "defect")), ...typeDefects.map(entry("type", "type_defect"))] };
+    const manifest = {
+      schema: 1,
+      seed,
+      defects: [...defects.map(entry("memory", "defect")), ...typeDefects.map(entry("type", "type_defect"))],
+      ...(auditDefects.length > 0 ? { auditDefects: auditDefects.map(entry("audit", "audit_defect")) } : {}),
+    };
     writeFileSync(join(outDir, "defects.json"), JSON.stringify(manifest, null, 2) + "\n");
   }
   for (const [i, sm] of samples.entries()) {
@@ -1448,9 +1517,9 @@ function main(argv: readonly string[]): number {
   console.log(
     `差分：接受 ${stat.accepted}（干净 ${stat.acceptedClean}，未验证 ${stat.acceptedUnverified}，健全性缺陷 ${defects.length}（内存）/ ${typeDefects.length}（类型））；` +
       `拒绝 ${stat.rejected}（违例 ${stat.rejectedBad}，illtyped ${stat.rejectedIlltyped}，内存规则拒绝且无违例 ${stat.memRejectedClean}，内存规则拒绝但未验证 ${stat.memRejectedUnverified}，非内存规则 ${stat.nonMemReject}）；` +
-      `疑似误拒率 ${rate}%（${stat.memRejectedClean} / ${memVerified}）。`,
+      `疑似误拒率 ${rate}%（${stat.memRejectedClean} / ${memVerified}）；审计缺陷 ${auditDefects.length}。`,
   );
-  return defects.length > 0 || typeDefects.length > 0 || stat.deadIntroduced > 0 ? 1 : 0;
+  return defects.length > 0 || typeDefects.length > 0 || auditDefects.length > 0 || stat.deadIntroduced > 0 ? 1 : 0;
 }
 
 process.exit(main(process.argv.slice(2)));

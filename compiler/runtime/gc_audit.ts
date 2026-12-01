@@ -574,7 +574,10 @@ export function runGcSafepointAudit(
         if (e.state !== "Live" && e.state !== "Deferred") continue;
         if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
         if (e.cell !== null && e.cell.state === "alive" && e.gcTypeIdx !== 0) {
-          const slots = traceByDesc(host, domain, e.cell, "value", e.cell.value, e.gcTypeIdx, `htab[${e.idx}]`, site, { filter });
+          const slots = traceByDesc(host, domain, e.cell, "value", e.cell.value, e.gcTypeIdx, `htab[${e.idx}]`, site, {
+            filter,
+            typeDicts: e.typeDicts,
+          });
           for (const s of slots) checkTargetObj(s.target, `句柄表复合根[${e.idx}:${e.state}]`);
         }
       }
@@ -621,7 +624,10 @@ export function runGcSafepointAudit(
     const truthSlots = truth.trueOutSlots.get(o) ?? [];
     const descSlots =
       o.cell.state === "alive"
-        ? traceByDesc(host, domain, o.cell, "value", o.cell.value, o.typeIdx, `${o.typeName}#${o.id}`, site, { filter })
+        ? traceByDesc(host, domain, o.cell, "value", o.cell.value, o.typeIdx, `${o.typeName}#${o.id}`, site, {
+            filter,
+            typeDicts: o.typeDicts,
+          })
         : [];
     const diff = compareMultisets(truthSlots, descSlots);
     if (diff !== null) {
@@ -644,7 +650,10 @@ export function runGcSafepointAudit(
         if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
         if (e.cell === null || e.cell.state !== "alive") continue;
         const truthSlots = jrtExtractTrueGcSlots(host, e.cell.value, `htab[${e.idx}]`, e.cell, "value", site);
-        const descSlots = traceByDesc(host, domain, e.cell, "value", e.cell.value, e.gcTypeIdx, `htab[${e.idx}]`, site, { filter });
+        const descSlots = traceByDesc(host, domain, e.cell, "value", e.cell.value, e.gcTypeIdx, `htab[${e.idx}]`, site, {
+          filter,
+          typeDicts: e.typeDicts,
+        });
         const diff = compareMultisets(truthSlots, descSlots);
         if (diff !== null) {
           missedTraceErr = new Violation(

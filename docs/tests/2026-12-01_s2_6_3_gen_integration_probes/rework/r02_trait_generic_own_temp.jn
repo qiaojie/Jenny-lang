@@ -1,0 +1,13 @@
+struct Node { v: i64 }
+trait Eater { fn eat(self, own x: gc Node) -> i64 }
+struct A { k: i64 }
+struct B { k: i64 }
+impl Eater for A { fn eat(self, own x: gc Node) -> i64 { val t: gc Node = new gc Node { v: 0 } return x.v + self.k + t.v } }
+impl Eater for B { fn eat(self, own x: gc Node) -> i64 { val t: gc Node = new gc Node { v: 0 } return x.v * self.k + t.v } }
+fn feed<T: Eater>(e: T) -> i64 {
+  return e.eat(new gc Node { v: 5 })
+}
+fn main() -> i64 {
+  val d: heap dyn Eater = new heap B { k: 3 }
+  return feed(A { k: 1 }) + feed(B { k: 2 }) * 10 + d.eat(new gc Node { v: 7 }) * 100
+}

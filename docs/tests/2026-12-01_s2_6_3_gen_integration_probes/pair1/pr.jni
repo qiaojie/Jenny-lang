@@ -1,0 +1,21 @@
+```jenny_decl
+module pr
+
+pub struct Node { pub v: i64 }
+pub fn grow(mut n: gc Node, k: i64) -> void
+pub fn twice(x: gc Node) -> i64
+```
+
+```jenny_test
+test "pair_gc" {
+  var a: gc Node = new gc Node { v: 2 }
+  grow(mut a, 5)
+  val t: gc Node = new gc Node { v: 0 }
+  val r: i64 = twice(a) + t.v
+  if r != 14 {
+    val z: [1]i64 = [0]
+    val i: isize = 5
+    val _q: i64 = z[i]
+  }
+}
+```

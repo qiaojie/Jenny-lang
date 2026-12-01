@@ -1,0 +1,20 @@
+```jenny_decl
+module pa
+
+pub struct Node { pub v: i64 }
+pub struct Sink { pub n: i64 }
+impl Sink {
+  pub fn make(own x: gc Node) -> i64
+}
+```
+
+```jenny_test
+test "assoc_own_temp" {
+  val r: i64 = Sink.make(new gc Node { v: 4 })
+  if r != 8 {
+    val z: [1]i64 = [0]
+    val i: isize = 5
+    val _q: i64 = z[i]
+  }
+}
+```
