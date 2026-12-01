@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -82,6 +82,12 @@
 - **做了什么**：用户拍板选择 A（resume）：两项均按规范落地。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261201-s2-7-2-domain-end/decisions/T-20261201-s2-7-2-domain-end_Q1.md](decisions/T-20261201-s2-7-2-domain-end_Q1.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-12-02 02:29:01 +09:00）
+
+- **做了什么**：已按您拍板的方案 A 修订并提交了 S2.7-2 第 0 步设计卡：每个测试都将启用独立句柄表并完整走完第 2.1～7 步，同时把异常退出时的第 1 步栈展开与关闭 D333 纳入同单范围，补齐了对应的失败关闭防线。设计卡中的待用户裁定项现已全部清零，只保留了两项工程细节请核对线顺带确认，现正式提交核对线复核，放行后即可进入编码阶段。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m41s · 测试耗时 0s · Token 528.5k（in 515.0k / out 13.5k / think 1.5k / cache 2.48M） · 2 轮
+- **相关产出**：提交 `aca42d34` · [docs/log/tasks/T-20261201-s2-7-2-domain-end.md](../../../log/tasks/T-20261201-s2-7-2-domain-end.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -89,9 +95,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 14m13s（Agent 14m13s + 测试 0s）
-- **累计 Token 与费用**：agy 550.0k
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 16m54s（Agent 16m54s + 测试 0s）
+- **累计 Token 与费用**：agy 1.08M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
