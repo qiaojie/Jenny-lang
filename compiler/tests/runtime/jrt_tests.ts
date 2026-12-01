@@ -5244,4 +5244,374 @@ test("S2.6 审计三档模式与静止安全点门控：默认 off 零开销、n
   }
 });
 
+test("D329 回归：Result（T ! E）copy 产出独立包装并复制载荷、storage 按载荷判定（p02/p04/p07/p08/p09/p10/p11/p13 全部 pass 且返回值一致）", () => {
+  const cases: readonly { id: string; src: string; want: bigint; expectGcCheck?: boolean }[] = [
+    {
+      id: "p02_res_share",
+      want: 33n,
+      src: `error E { Bad(i64), Other }
+fn mk(n: i64) -> i64 ! E {
+  return n
+}
+fn main() -> i64 {
+  val r: i64 ! E = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: i64 ! E = r
+    if q is ok(v) { s = s + v }
+  }
+  if r is ok(w) { s = s + w * 10 }
+  return s
+}
+`,
+    },
+    {
+      id: "p04_res_err_read",
+      want: 33n,
+      src: `error E { Bad(i64), Other }
+fn mk(n: i64) -> i64 ! E {
+  raise E.Bad(n)
+}
+fn main() -> i64 {
+  val r: i64 ! E = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: i64 ! E = r
+    if q is err(E.Bad(k)) { s = s + k }
+  }
+  if r is err(E.Bad(k2)) { s = s + k2 * 10 }
+  return s
+}
+`,
+    },
+    {
+      id: "p07_res_vec",
+      want: 6n,
+      src: `error E { Bad(i64), Other }
+fn mk(n: i64) -> i64 ! E {
+  return n
+}
+fn main() -> i64 {
+  val r: i64 ! E = mk(6)
+  var xs: Vec<i64 ! E> = Vec.new()
+  xs.push(r)
+  xs.clear()
+  if r is ok(w) { return w }
+  return 0
+}
+`,
+    },
+    {
+      id: "p08_res_enum_share",
+      want: 33n,
+      src: `error Er { Bad(i64), Other }
+enum E { A(i64), B }
+fn mk(n: i64) -> E ! Er {
+  return E.A(n)
+}
+fn main() -> i64 {
+  val r: E ! Er = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: E ! Er = r
+    if q is ok(E.A(v)) { s = s + v }
+  }
+  if r is ok(E.A(w)) { s = s + w * 10 }
+  return s
+}
+`,
+    },
+    {
+      id: "p09_res_rec_share",
+      want: 33n,
+      src: `error Er { Bad(i64), Other }
+struct P { x: i64, y: i64 }
+fn mk(n: i64) -> P ! Er {
+  return P { x: n, y: 1 }
+}
+fn main() -> i64 {
+  val r: P ! Er = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: P ! Er = r
+    if q is ok(p) { s = s + p.x }
+  }
+  if r is ok(p2) { s = s + p2.x * 10 }
+  return s
+}
+`,
+    },
+    {
+      id: "p10_res_tmp_discard",
+      want: 7n,
+      src: `error Er { Bad(i64), Other }
+fn mk(n: i64) -> i64 ! Er {
+  return n
+}
+fn main() -> i64 {
+  val r: i64 ! Er = mk(7)
+  var s: i64 = 0
+  var xs: Vec<i64 ! Er> = Vec.new()
+  xs.push(r)
+  xs.push(r)
+  xs.truncate(1)
+  if r is ok(w) { s = s + w }
+  return s
+}
+`,
+    },
+    {
+      id: "p11_res_gc_share",
+      want: 33n,
+      expectGcCheck: true,
+      src: `error Er { Bad(i64), Other }
+struct Node { v: i64 }
+fn mk(n: i64) -> gc Node ! Er {
+  return new gc Node { v: n }
+}
+fn main() -> i64 {
+  val r: gc Node ! Er = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: gc Node ! Er = r
+    if q is ok(g) { s = s + g.v }
+  }
+  if r is ok(g2) { s = s + g2.v * 10 }
+  return s
+}
+`,
+    },
+    {
+      id: "p13_res_box_own",
+      want: 3n,
+      src: `error Er { Bad(i64), Other }
+struct Node { v: i64 }
+fn mk(n: i64) -> heap Node ! Er {
+  return new heap Node { v: n }
+}
+fn main() -> i64 {
+  val r: heap Node ! Er = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: heap Node ! Er = own r
+    if q is ok(g) { s = s + g.v }
+  }
+  return s
+}
+`,
+    },
+  ];
+
+  const red: string[] = [];
+  for (const c of cases) {
+    try {
+      const verdict = checkerVerdict({
+        id: c.id,
+        corpus: "spec_corpus",
+        files: [{ name: `${c.id}.jn`, text: c.src }],
+        knownGap: false,
+      });
+      assert.equal(
+        verdict.verdict,
+        "accepted",
+        `${c.id} 须通过 jenny check 零诊断前置，实得 ${verdict.verdict} [${verdict.codes.join(", ")}]`,
+      );
+      const ld = load(
+        verdict.asts.map((ast) => ({ file: ast.span.file, ast })),
+        1_000_000,
+        null,
+        { gcTruthCheckOnly: true },
+      );
+      assert.deepEqual(ld.unsupported, [], `${c.id} 不应含不支持构造`);
+      const fn = ld.fns["main"];
+      assert.ok(fn !== undefined, `${c.id} 缺少 main`);
+      const retBox: { value: Value } = { value: undefined };
+      const out = runOne(ld, "main", () => {
+        retBox.value = fn();
+        return retBox.value;
+      });
+      assert.equal(out.kind, "pass", `${c.id} 期望 pass，实得 ${out.kind}: ${out.detail}`);
+      const rv = retBox.value;
+      const got = rv !== null && typeof rv === "object" && "k" in rv && rv.k === "int" ? rv.v : rv;
+      assert.equal(got, c.want, `${c.id} 返回值应为 ${c.want}，实得 ${String(got)}`);
+      if (c.expectGcCheck === true) {
+        assert.ok(
+          ld.rt.getGcDomainForTest().auditStats.safepointChecks > 0,
+          `${c.id} 须至少触发 1 次 FC-17 守恒校验`,
+        );
+      }
+    } catch (e) {
+      red.push(`${c.id}: ${(e as Error).message.split("\n")[0]}`);
+    }
+  }
+  assert.deepEqual(red, [], `D329 探针红格 ${red.length}/${cases.length}:\n${red.join("\n")}`);
+
+  // 补充 Runtime API 级断言：storage() 按载荷判定（已移出时 trivial）、copy() 产出独立 ResV 包装
+  {
+    const rt = new Runtime(100_000, { gcTruthCheckOnly: true });
+    rt.enter();
+    const ri = rt.ok(rt.int(1n, "i64"));
+    assert.equal(rt.storage(ri), "trivial");
+    const riCopy = rt.copy(ri, S);
+    assert.notEqual(riCopy, ri, "copy(ResV) 须产出独立包装对象");
+
+    const g = rt.gcAlloc("Node", rt.int(2n, "i64"), S, null, 0);
+    const rg = rt.ok(g);
+    assert.equal(rt.storage(rg), "shared");
+    const rgCopy = rt.copy(rg, S);
+    assert.notEqual(rgCopy, rg);
+    assert.equal(g.obj.rc, 2, "copy(ResV<gc>) 须 retain 载荷");
+    rt.dropValue(rgCopy, S);
+    assert.equal(g.obj.rc, 1);
+    assert.equal(rg.mv, undefined, "析构副本不得改写原 ResV 移出标记");
+    rt.dropValue(rg, S);
+    assert.equal(rg.mv, true);
+    assert.equal(rt.storage(rg), "trivial", "已移出 ResV 的 storage 须返回 trivial");
+
+    const b = rt.box("Node", rt.int(3n, "i64"), S);
+    const rb = rt.ok(b);
+    assert.equal(rt.storage(rb), "unique");
+    rt.dropValue(rb, S);
+    assert.equal(rt.storage(rb), "trivial");
+
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+});
+
+test("S2.6 机制 4 锁死单测：enum 多载荷交错与 res 移出标记（h03/h04 钩子安全点 + FC-17 守恒抗 MUT-B / MUT-C）", () => {
+  // 1) h03_enum_multi：4 载荷交错（gc 与 HookRes 交错），作用域退出与 assign 覆写钩子内分配 gc，FC-17 0 失配（抗 MUT-B）
+  {
+    const src = `struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+enum E { Two(gc Node, HookRes, gc Node, HookRes), Nil }
+fn main() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val e: E = E.Two(keep, HookRes { tag: 1 }, new gc Node { v: 5 }, HookRes { tag: 2 })
+  var e2: E = E.Two(new gc Node { v: 6 }, HookRes { tag: 3 }, keep, HookRes { tag: 4 })
+  e2 = E.Nil
+  return keep.v
+}
+`;
+    const verdict = checkerVerdict({
+      id: "h03_enum_multi",
+      corpus: "spec_corpus",
+      files: [{ name: "h03_enum_multi.jn", text: src }],
+      knownGap: false,
+    });
+    assert.equal(verdict.verdict, "accepted", `h03 零诊断前置失败: [${verdict.codes.join(", ")}]`);
+    const ld = load(verdict.asts.map((ast) => ({ file: ast.span.file, ast })), 1_000_000, null, { gcTruthCheckOnly: true });
+    assert.deepEqual(ld.unsupported, []);
+    const retBox: { value: Value } = { value: undefined };
+    const out = runOne(ld, "main", () => {
+      retBox.value = ld.fns["main"]!();
+      return retBox.value;
+    });
+    assert.equal(out.kind, "pass", `h03 期望 pass，实得 ${out.kind}: ${out.detail}`);
+    const rv = retBox.value;
+    const got = rv !== null && typeof rv === "object" && "k" in rv && rv.k === "int" ? rv.v : rv;
+    assert.equal(got, 1n, "h03 返回值应为 1");
+    assert.ok(ld.rt.getGcDomainForTest().auditStats.safepointChecks > 0, "h03 须触发 FC-17 守恒校验");
+  }
+
+  // 2) h04_res_hook：Result 载荷为含 gc + HookRes + gc 的复合值，钩子内分配 gc，FC-17 0 失配
+  {
+    const src = `error Er { Bad(i64), Other }
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, r: HookRes, g2: gc Node }
+fn mk(k: gc Node) -> Wrap ! Er {
+  return Wrap { g: k, r: HookRes { tag: 1 }, g2: new gc Node { v: 2 } }
+}
+fn main() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val r: Wrap ! Er = mk(keep)
+  if r is ok(w) { return w.g.v + keep.v }
+  return 0
+}
+`;
+    const verdict = checkerVerdict({
+      id: "h04_res_hook",
+      corpus: "spec_corpus",
+      files: [{ name: "h04_res_hook.jn", text: src }],
+      knownGap: false,
+    });
+    assert.equal(verdict.verdict, "accepted", `h04 零诊断前置失败: [${verdict.codes.join(", ")}]`);
+    const ld = load(verdict.asts.map((ast) => ({ file: ast.span.file, ast })), 1_000_000, null, { gcTruthCheckOnly: true });
+    assert.deepEqual(ld.unsupported, []);
+    const retBox: { value: Value } = { value: undefined };
+    const out = runOne(ld, "main", () => {
+      retBox.value = ld.fns["main"]!();
+      return retBox.value;
+    });
+    assert.equal(out.kind, "pass", `h04 期望 pass，实得 ${out.kind}: ${out.detail}`);
+    const rv = retBox.value;
+    const got = rv !== null && typeof rv === "object" && "k" in rv && rv.k === "int" ? rv.v : rv;
+    assert.equal(got, 2n, "h04 返回值应为 2");
+    assert.ok(ld.rt.getGcDomainForTest().auditStats.safepointChecks > 0, "h04 须触发 FC-17 守恒校验");
+  }
+
+  // 3) 锁死 res 分支 finally { v.mv = true }（抗 MUT-C）：
+  //    宿主 Cell 仍存活时对 ResV 执行 dropValue(..., true) 后，FC-17 守恒校验必 0 失配（不再计入已析构载荷），
+  //    且再读报 READ_MOVED、重复 dropValue 幂等不双减 rc；载荷钩子抛 Fault 时 finally 仍须置 mv = true。
+  {
+    const rt = new Runtime(100_000, { gcTruthCheckOnly: true });
+    rt.enter();
+    const keep = rt.gcAlloc("Node", rt.int(9n, "i64"), S, null, 0);
+    rt.decl("keep", keep, true, S);
+    const resVal = rt.ok(rt.gcRetain(keep, S));
+    rt.decl("r", resVal, true, S);
+    assert.equal(keep.obj.rc, 2);
+
+    // 模拟在宿主尚未退栈/移出前已析构该 ResV（例如嵌套/异常退栈/部分析构）
+    rt.dropValue(resVal, S, true);
+    assert.equal(keep.obj.rc, 1, "析构 ResV 载荷后 keep.rc 应降为 1");
+
+    // 关键：此时 Cell `r` 仍存活在作用域中；若撤回 MUT-C（不置 v.mv = true），
+    // jrtExtractTrueGcSlots 会重复计入 resVal.v 致 TrueTotalInDeg=2 !== rc=1，立即报 GC_AUDIT_TRUTH_INCONSISTENT
+    rt.gcAuditNow(S);
+    assert.equal(resVal.mv, true, "res 分支 finally 须置 v.mv = true");
+
+    // 再读载荷必报 READ_MOVED；再次 dropValue 幂等不扣 rc
+    assert.throws(
+      () => rt.field(resVal, "0", S),
+      (e: unknown) => e instanceof Violation && e.kind === "READ_MOVED",
+      "已析构 ResV 再读载荷须报 READ_MOVED",
+    );
+    rt.dropValue(resVal, S, true);
+    assert.equal(keep.obj.rc, 1, "重复 dropValue(resVal) 须跳过已移出载荷，不双减 rc");
+
+    // 异常退栈路径：载荷析构钩子抛 Fault 后，finally 仍须置 v.mv = true
+    rt.defineType("FailDrop", {
+      fields: [],
+      hook: () => {
+        throw new Fault("ASSERT_FAILED", "drop hook fault", S);
+      },
+    });
+    const resFault = rt.ok(rt.rec("FailDrop", {}, S));
+    assert.throws(
+      () => rt.dropValue(resFault, S, true),
+      (e: unknown) => e instanceof Fault && e.fault === "ASSERT_FAILED",
+    );
+    assert.equal(resFault.mv, true, "载荷析构抛 Fault 时 res 分支 finally 仍须置 v.mv = true");
+
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+});
+
 console.log(`\n${passed} passed`);

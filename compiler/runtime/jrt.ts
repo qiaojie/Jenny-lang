@@ -3197,6 +3197,11 @@ export class Runtime {
         }
         return { k: "enum", t: v.t, v: v.v, p: copied, dicts: v.dicts, ...(v.mv !== undefined ? { mv: new Set(v.mv) } : {}) };
       }
+      case "res":
+        // 台账 D329：Result 复制产出独立包装并复制载荷，避免多槽按引用共享同一包装被移出标记交叉改写
+        return v.mv === true
+          ? { k: "res", ok: v.ok, v: v.v, mv: true }
+          : { k: "res", ok: v.ok, v: this.copy(v.v, site) };
       case "str":
         if (v.sb.res !== null) v.sb.res.rc++;
         return { k: "str", sb: v.sb };
@@ -6536,13 +6541,15 @@ export class Runtime {
         if (this.errors.has(v.t) && c !== "trivial") return "unique";
         return c;
       }
+      case "res":
+        // 台账 D329：Result 存储类按载荷判定（已移出时不再持有资源，按 trivial）
+        return v.mv === true ? "trivial" : this.storage(v.v);
       case "gc_weak":
       case "arena_ptr":
       case "view":
       case "loc":
       case "int":
       case "char":
-      case "res":
       case "tdict":
         return "trivial";
       default:
