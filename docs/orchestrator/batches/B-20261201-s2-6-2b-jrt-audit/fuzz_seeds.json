@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261201-s2-6-2b-jrt-audit",
-  "seed_range": [217861000, 217862000],
+  "seed_range": [
+    217861000,
+    217862000
+  ],
   "allocations": [
     {
       "seed": 217861000,
       "task_id": "T-20261201-s2-6-2b-jrt-audit",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-01T05:27:00.000Z"
+    },
+    {
+      "seed": 217861001,
+      "task_id": "T-20261201-s2-6-2b-jrt-audit",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T05:57:02.855Z"
     }
   ]
 }
