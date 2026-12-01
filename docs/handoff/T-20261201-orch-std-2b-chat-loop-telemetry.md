@@ -118,3 +118,23 @@
    - `git diff --name-status develop` 仅含本单新建的 4 个代码/测试文件、本交接单与本单任务日志；
    - `node tools/preflight.ts --task T-20261201-orch-std-2b-chat-loop-telemetry --base develop --skip-impact --skip-census` 退出码 `0`。
 4. **闭环**：补全 `docs/log/tasks/T-20261201-orch-std-2b-chat-loop-telemetry.md`（含 `## 需留意事项（告知）` 与 `## 流程摩擦`），在本交接单末尾追加 `## 完成情况汇总`（状态写 `🔎 自检通过，待独立验收`），提交至分支 `T-20261201-orch-std-2b-chat-loop-telemetry`（不推送），报请独立验收。
+
+---
+
+## 完成情况汇总
+
+- **执行 Agent：** agy-code
+- **状态：** 🔎 自检通过，待独立验收
+- **分支与提交：** 分支 `T-20261201-orch-std-2b-chat-loop-telemetry`（独立 worktree，基于 `develop @ 5a59e62f`，未推送），实现提交 `cab70c23`，任务日志 [`docs/log/tasks/T-20261201-orch-std-2b-chat-loop-telemetry.md`](../log/tasks/T-20261201-orch-std-2b-chat-loop-telemetry.md)。
+- **交付产物（零修改既有文件）：**
+  - [`tools/orchestrator/runner_chat.ts`](../../tools/orchestrator/runner_chat.ts)（1069 行）：`PackedCoderSession`、`EndpointSerialQueue`、`BatchCostTracker`、`extractBatchAllowedApiHosts` / `validateRuntimeOpenAiEndpoint`（批次级 `FC-6` 白名单）、`normalizeChatUsage`（四厂商 Usage/Cache 归一）、零依赖 `createOpenAiChatSession`（429/502-504/网络瞬断退避重试、密钥脱敏）、`createCliChatSession`（`agy`/`claude` 仓外空目录 `cwd` 硬断言、不传 `--json-schema`、`--conversation`/`--resume` 续聊与资源清理）。
+  - [`tools/orchestrator/std_telemetry.ts`](../../tools/orchestrator/std_telemetry.ts)（440 行）：`.orchestrator/std_runs/<batchId>/<taskId>/` 脱敏落盘（`attempts.jsonl`、`snapshots/`、`conversations/`）、`readTaskAttempts`、`detectDeprecatedSyntaxHallucination`（7 类废止语法扫描，跳过注释与字面量）、`summarizeCoderMetrics`（静态/功能 Pass@1、缓存命中率与费用聚合）。
+  - [`tools/orchestrator/compiler_loop.ts`](../../tools/orchestrator/compiler_loop.ts)（1125 行）：`withStrippedJniInPlace`（`FC-3` `try ... finally` 字节还原 + SHA-256 断言）与 `runPackedModuleCodingLoop`（`FC-1` 校验、`S2` 纯警告免重跑、`Q1` `report_issue` 诚实中止、`Q3` 零泄题黑盒续聊、`S1` 影子矩阵双跑与主产物恢复铁锁）。
+  - [`tools/tests/orch_std_2b_loop_test.ts`](../../tools/tests/orch_std_2b_loop_test.ts)（1577 行）：70 项原生跨平台单测（含真实 `compiler/src/jenny.ts` 路径 A/B/C/D 及 `4E` 对抗防线）。
+- **提交态实测（隔离临时导出副本）：**
+  - `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`：`0` 错误（退出码 `0`）；
+  - `orch_std_2b_loop_test.ts`：**`70 / 70` 通过**；`orch_std_1_schema_test.ts`：`47 / 47` 通过；`context_packer_test.ts`：`64 / 64` 通过；`tickets_parse_test.ts`：`17 / 17` 通过；`ledger_seq_test.ts`：`14 / 14` 通过；
+  - 撤回变异自检（4 刀）：`M1_FC3_skip_jni_restore`、`M2_S5_disable_serial_queue`、`M3_FC6_skip_host_allowlist`、`M4_S2_warn_triggers_compile_heal` **4 / 4 全部击杀（KILLED）**；
+  - 修法性质：根本解决（0 补丁、0 临时措施、`// TEMP` 为 `0`）。
+- **未做（归下游 `Orch-Std-3`）：** 状态机合拢、`export-corpus` CLI 子命令与 `batch_ai_metrics.md` 渲染器。
+
