@@ -1301,9 +1301,20 @@ fn edge_cases() -> i64 {
 // 第五部分：返工补充格（F1 Trait 默认方法逐 impl 展开；F2 容器/泛型 drop 钩子传递安全点）
 // ============================================================================
 
-test("F1（Q1 选 A）：Trait 默认方法体按 impl 逐份展开（计划、Self/泛型实参替换、守卫点位与 ownerImpl、内部闭包与 closure_env、多 impl 隔离、覆写跳过与调用侧 viaDefault selfMode）", () => {
+test("F1（Q1 选 A）：Trait 默认方法体按 impl 逐份展开（计划、Self/泛型实参替换、守卫与 KA 槽、闭包按 impl 隔离、无占位泄漏、覆写跳过与 viaDefault 双向 selfMode）", () => {
   const { core, program } = lowerOne(`
 struct N { x: i64 }
+impl N {
+  fn rd(self) -> i64 { return self.x }
+  fn wr(mut self) -> i64 {
+    self.x += 1
+    return self.x
+  }
+}
+fn bump_n(mut n: N) -> i64 {
+  n.x += 2
+  return n.x
+}
 trait Bump {
   fn get(self) -> i64
   fn bump_via(self, g: gc N) -> i64 {
@@ -1312,8 +1323,21 @@ trait Bump {
     val cb = fn[copy g]() -> i64 { return g.x }
     return self.get() + local.x + cb()
   }
+  fn look(self) -> i64 {
+    return self.get()
+  }
   fn touch_mut(mut self) -> i64 {
     return self.get()
+  }
+  fn ka_ops(self, g: gc N) -> i64 {
+    val a: i64 = g.wr()
+    val b: i64 = bump_n(mut *g)
+    val c: i64 = g.rd()
+    return a + b + c + self.get()
+  }
+  fn cap_self(self, own a: Self) -> i64 {
+    val cb = fn[own a]() -> i64 { return a.get() }
+    return cb()
   }
 }
 trait Holder<U> {
@@ -1347,7 +1371,7 @@ fn use_all() -> i64 {
   val s1: PlainS = PlainS { v: 2 }
   val s2: GcS = GcS { h: g, v: 3 }
   val s3: OverrideS = OverrideS { v: 4 }
-  return s1.bump_via(g) + s2.bump_via(g) + s3.bump_via(g) + gp.touch_mut() + s1.hold(own g2)
+  return s1.bump_via(g) + s2.bump_via(g) + s3.bump_via(g) + gp.look() + gp.touch_mut() + s1.ka_ops(g) + s2.ka_ops(g) + s1.hold(own g2)
 }
 `, "trait_default.jn");
 
@@ -1355,6 +1379,8 @@ fn use_all() -> i64 {
   const traitBump = traits.find((t) => t.name === "Bump")!;
   const traitHolder = traits.find((t) => t.name === "Holder")!;
   const defaultFn = traitBump.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "bump_via" && m.body !== null)!;
+  const kaOpsFn = traitBump.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "ka_ops" && m.body !== null)!;
+  const capSelfFn = traitBump.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "cap_self" && m.body !== null)!;
   const holdDefaultFn = traitHolder.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "hold" && m.body !== null)!;
 
   const impls = core.items.filter((it): it is Extract<typeof core.items[number], { kind: "ImplDecl" }> => it.kind === "ImplDecl");
@@ -1397,17 +1423,43 @@ fn use_all() -> i64 {
     assert.equal(descAt(program, clEnv.typeIdx).kind, "closure_env");
   }
 
-  // 3) 默认方法体内闭包也生成了独立计划与 closure_env（两 impl 均存在）
+  // 3) 默认方法体内闭包按 impl 隔离（含 Self 决定闭包环境是否含 gc 的用例，锁住 B5）+ 严禁向 fnPlans/closureEnvTypeIdx 写首个 impl 占位条目（FC-7 失败关闭）
   const plainClPlans = program.defaultMethodClosurePlans.get(implPlain);
   const gcClPlans = program.defaultMethodClosurePlans.get(implGc);
-  assert.ok(plainClPlans !== undefined && plainClPlans.size === 1, "PlainS 默认方法内闭包须有计划");
-  assert.ok(gcClPlans !== undefined && gcClPlans.size === 1, "GcS 默认方法内闭包须有计划");
+  assert.ok(plainClPlans !== undefined && plainClPlans.size === 2, "PlainS 默认方法内 2 处闭包（bump_via + cap_self）均须有计划");
+  assert.ok(gcClPlans !== undefined && gcClPlans.size === 2, "GcS 默认方法内 2 处闭包（bump_via + cap_self）均须有计划");
   const plainClEnv = program.defaultMethodClosureEnvTypeIdx.get(implPlain);
   const gcClEnv = program.defaultMethodClosureEnvTypeIdx.get(implGc);
-  assert.ok(plainClEnv !== undefined && [...plainClEnv.values()].every((idx) => idx > 0), "PlainS 默认方法闭包 closure_env 须非 0");
-  assert.ok(gcClEnv !== undefined && [...gcClEnv.values()].every((idx) => idx > 0), "GcS 默认方法闭包 closure_env 须非 0");
+  assert.ok(plainClEnv !== undefined && gcClEnv !== undefined);
 
-  // 4) 守卫点位与审计报告：PlainS.bump_via 与 GcS.bump_via 均报告 g.x = 5 的 write_checkpoint，且带 ownerImpl
+  // 找出 cap_self 体内的 ClosureExpr（fn[own a] 捕获 a: Self）
+  const capClosure = [...plainClPlans.keys()].find((cl) => cl.captures.some((c) => c.name === "a"));
+  assert.ok(capClosure !== undefined, "应能定位 cap_self 内的 fn[own a] 闭包");
+  const plainCapEnvIdx = plainClEnv.get(capClosure);
+  const gcCapEnvIdx = gcClEnv.get(capClosure);
+  assert.equal(plainCapEnvIdx, 0, "PlainS 不含 gc，cap_self 闭包的 defaultMethodClosureEnvTypeIdx 须为 0");
+  assert.ok(gcCapEnvIdx !== undefined && gcCapEnvIdx > 0, "GcS 含 gc，cap_self 闭包的 defaultMethodClosureEnvTypeIdx 须非 0（防止沿用 PlainS 缓存）");
+  const gcCapDesc = descAt(program, gcCapEnvIdx);
+  assert.equal(gcCapDesc.kind, "closure_env");
+  assert.equal(gcCapDesc.slots.length, 1);
+  assert.equal(gcCapDesc.slots[0]!.name, "a");
+  const gcCapSlotDesc = descAt(program, gcCapDesc.slots[0]!.descIdx);
+  assert.equal(gcCapSlotDesc.kind, "struct");
+  assert.equal(gcCapSlotDesc.typeKey, "GcS");
+
+  const plainCapPlan = program.defaultMethodPlans.get(implPlain)?.get(capSelfFn);
+  const gcCapPlan = program.defaultMethodPlans.get(implGc)?.get(capSelfFn);
+  assert.ok(plainCapPlan !== undefined && gcCapPlan !== undefined);
+  assert.equal(plainCapPlan.compositeRoots.some((r) => r.hostKind === "stack_closure_env"), false, "PlainS.cap_self 闭包不含 gc，不得登记 stack_closure_env");
+  assert.ok(gcCapPlan.compositeRoots.some((r) => r.hostKind === "stack_closure_env" && r.typeIdx === gcCapEnvIdx), "GcS.cap_self 闭包须登记指向 GcS closure_env 的 stack_closure_env");
+
+  // 默认方法内闭包不得写入顶层 fnPlans 或 closureEnvTypeIdx（FC-7 失败关闭：防止多 impl 误查到首个 impl 的占位）
+  for (const cl of plainClPlans.keys()) {
+    assert.equal(program.fnPlans.has(cl), false, "默认方法内闭包不得写入顶层 fnPlans 占位条目");
+    assert.equal(program.closureEnvTypeIdx.has(cl), false, "默认方法内闭包不得写入顶层 closureEnvTypeIdx 占位条目");
+  }
+
+  // 4) 守卫点位、审计报告与默认方法计划内 temp_ka_guard 槽对应关系（锁住 B9）
   const plainGuards = program.guardSites.byDefaultMethod.get(implPlain)?.get(defaultFn) ?? [];
   const gcGuards = program.guardSites.byDefaultMethod.get(implGc)?.get(defaultFn) ?? [];
   assert.equal(plainGuards.length, 1, "PlainS.bump_via 须有 1 处 write_checkpoint");
@@ -1424,15 +1476,34 @@ fn use_all() -> i64 {
   assert.equal(repPlain[0]!.kind, "write_checkpoint");
   assert.equal(repGc[0]!.kind, "write_checkpoint");
 
-  // 5) 调用侧 viaDefault selfMode：gp.touch_mut() 调用未覆写的 mut self 默认方法 → Reserve+Write
+  for (const [label, implDecl] of [["PlainS", implPlain], ["GcS", implGc]] as const) {
+    const kaPlan = program.defaultMethodPlans.get(implDecl)?.get(kaOpsFn);
+    assert.ok(kaPlan !== undefined, `${label}.ka_ops 须生成默认方法计划`);
+    const kaGuards = program.guardSites.byDefaultMethod.get(implDecl)?.get(kaOpsFn) ?? [];
+    assert.equal(kaGuards.length, 3, `${label}.ka_ops 须有 3 处 KA 守卫（g.wr / bump_n(mut *g) / g.rd）`);
+    assert.deepEqual(kaGuards.map((g) => g.kind), ["method_recv", "call_arg_mut", "method_recv"]);
+    assert.deepEqual(kaGuards[0]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+    assert.deepEqual(kaGuards[1]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+    assert.deepEqual(kaGuards[2]!.capabilities, ["KA", "KB_Read"]);
+    const kaSlots = kaPlan.directSlots.filter((s) => s.kind === "temp_ka_guard");
+    assert.equal(kaSlots.length, 3, `${label}.ka_ops 计划须分配精确 3 个 temp_ka_guard 槽（不得为 0 或跨 impl 重复）`);
+    assert.deepEqual(
+      kaSlots.map((s) => s.astNode),
+      kaGuards.map((g) => g.astNode),
+      `${label}.ka_ops 的 temp_ka_guard 槽须与 byDefaultMethod 守卫点位逐一对应`,
+    );
+  }
+
+  // 5) 调用侧 viaDefault selfMode（锁住 B7）：只读默认方法 gp.look() 得 KA+KB_Read，mut self 默认方法 gp.touch_mut() 得 KA+KB_Reserve+KB_Write
   const useAllRecv = program.guardAuditReport.entries.filter(
     (e) => e.fnName === "use_all" && e.kind === "method_recv" && e.pathText === "gp",
   );
-  assert.equal(useAllRecv.length, 1, "gp.touch_mut() 须命中 method_recv");
-  assert.deepEqual(useAllRecv[0]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+  assert.equal(useAllRecv.length, 2, "gp.look() 与 gp.touch_mut() 须命中 2 处 method_recv");
+  assert.deepEqual(useAllRecv[0]!.capabilities, ["KA", "KB_Read"], "gp.look() 调用只读默认方法须得 KA+KB_Read");
+  assert.deepEqual(useAllRecv[1]!.capabilities, ["KA", "KB_Reserve", "KB_Write"], "gp.touch_mut() 调用 mut self 默认方法须得 KA+KB_Reserve+KB_Write");
 });
 
-test("F2：矩阵 ⑳ 补齐 Vec<Res>、SlotBuf<Res>、泛型 W<Res>、嵌套 W<W<Res>> 作用域退出与覆写的 user_drop_hook 安全点", () => {
+test("F2：矩阵 ⑳ 补齐 Vec<Res>、SlotBuf<Res>、handle(own) Res、泛型 W<Res>、嵌套 W<W<Res>> 作用域退出与覆写的 user_drop_hook 安全点", () => {
   const { core, program } = lowerOne(`
 struct Res { id: i64 }
 impl Res {
@@ -1475,6 +1546,10 @@ fn slotbuf_res_exit() -> i64 {
   val _p: SlotPut<Res> = sb.put(own r)
   return sb.len()
 }
+fn handle_own_res_exit() -> i64 {
+  val hh: handle(own) Res = new handle Res { id: 6 }
+  return 1
+}
 `, "drop_transitive.jn");
 
   const assertHasUserDrop = (fnName: string, minCount: number, detailSubstr?: string): void => {
@@ -1492,6 +1567,7 @@ fn slotbuf_res_exit() -> i64 {
   assertHasUserDrop("nested_generic_wrap_exit", 1, "scope_exit drop ww");
   assertHasUserDrop("generic_enum_exit", 1, "scope_exit drop e");
   assertHasUserDrop("slotbuf_res_exit", 1, "scope_exit drop sb");
+  assertHasUserDrop("handle_own_res_exit", 1, "scope_exit drop hh");
 });
 
 console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);

@@ -662,7 +662,6 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
           defaultMethodClosureEnvTypeIdx.set(ownerImpl, implMap);
         }
         implMap.set(closure, idx);
-        if (!closureEnvTypeIdx.has(closure)) closureEnvTypeIdx.set(closure, idx);
       } else {
         closureEnvTypeIdx.set(closure, idx);
       }

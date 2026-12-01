@@ -152,7 +152,9 @@ export interface LowerGcInput {
 export interface LoweredGcProgram {
   readonly typeTable: readonly GcTypeTableEntry[];
   readonly typeIdxByKey: ReadonlyMap<string, number>;
+  /** 非默认方法体内闭包的环境描述符索引（默认方法体内闭包仅入 defaultMethodClosureEnvTypeIdx，不写占位以保 FC-7 失败关闭） */
   readonly closureEnvTypeIdx: ReadonlyMap<Extract<Expr, { kind: "ClosureExpr" }>, number>;
+  /** 非默认方法执行单元计划表（默认方法及其内层闭包仅入 defaultMethodPlans / defaultMethodClosurePlans，不写占位以保 FC-7 失败关闭） */
   readonly fnPlans: ReadonlyMap<FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert, FnShadowPlan>;
   readonly guardSites: GcGuardSiteIndex;
   readonly guardAuditReport: GcGuardAuditReport;

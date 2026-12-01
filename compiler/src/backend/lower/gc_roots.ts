@@ -771,7 +771,6 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
               defaultMethodClosurePlans.set(ownerImpl, clMap);
             }
             clMap.set(e, clPlan);
-            if (!fnPlans.has(e)) fnPlans.set(e, clPlan);
           } else {
             fnPlans.set(e, clPlan);
           }
