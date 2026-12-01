@@ -9245,4 +9245,119 @@ fn hook_new_gc_in_s2_1() -> i64 {
   assert.match(rReject.stderr, /未知选项/);
 });
 
+test("S2.7-2 嵌套析构钩子单次可恢复故障锁（D333 根本修复）：H01 nested_hook_fault / H08 outer_only / H09 handle_nested 及真二次嵌套故障", () => {
+  // 1) H01 nested_hook_fault：Outer.drop 内部局部 b 抛一次 DIVIDE_BY_ZERO，p 与外层局部 q 均须续做完成（hooks == 4）且报原故障 DIVIDE_BY_ZERO
+  const h01Src = `
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Outer { id: i64 }
+impl Outer {
+  fn drop(own self) -> void {
+    val p: Plain = Plain { id: 1 }
+    val b: Bomb = Bomb { zero: 0 }
+  }
+}
+fn nested_hook_fault() -> i64 {
+  val q: Plain = Plain { id: 3 }
+  val o: Outer = Outer { id: 2 }
+  return 1
+}
+`;
+  const ldH01 = compileChecked(h01Src, "s272_r1_h01_nested_hook_fault.jn", { gcAuditMode: "stress" });
+  const h01Before = ldH01.rt.getUserDropHookCallsForTest();
+  assertFault(ldH01, "nested_hook_fault", "DIVIDE_BY_ZERO");
+  assert.equal(
+    ldH01.rt.getUserDropHookCallsForTest() - h01Before,
+    4,
+    "H01 nested_hook_fault：Outer.drop -> Bomb.drop(除零) -> Plain p -> 外层局部 Plain q 全部 4 个钩子须运行",
+  );
+
+  // 2) H08 outer_only + H09 handle_nested：单局部与句柄载荷中嵌套 Outer.drop 单次除零均须报 DIVIDE_BY_ZERO（非 FAULT_DURING_TEARDOWN）
+  const h03Src = `
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Outer { id: i64 }
+impl Outer {
+  fn drop(own self) -> void {
+    val p: Plain = Plain { id: 1 }
+    val b: Bomb = Bomb { zero: 0 }
+  }
+}
+fn outer_only() -> i64 {
+  val o: Outer = Outer { id: 2 }
+  return 1
+}
+struct HHold { o: Outer, q: Plain }
+fn handle_nested() -> i64 {
+  val h: handle(own) HHold = new handle HHold { o: Outer { id: 2 }, q: Plain { id: 7 } }
+  return 1
+}
+`;
+  const ldH08 = compileChecked(h03Src, "s272_r1_h08_outer_only.jn", { gcAuditMode: "stress" });
+  const h08Before = ldH08.rt.getUserDropHookCallsForTest();
+  assertFault(ldH08, "outer_only", "DIVIDE_BY_ZERO");
+  assert.equal(ldH08.rt.getUserDropHookCallsForTest() - h08Before, 3, "H08 outer_only：Outer -> Bomb -> Plain 共 3 个钩子须运行");
+
+  const ldH09 = compileChecked(h03Src, "s272_r1_h09_handle_nested.jn", { gcAuditMode: "stress" });
+  const h09Before = ldH09.rt.getUserDropHookCallsForTest();
+  assertFault(ldH09, "handle_nested", "DIVIDE_BY_ZERO");
+  assert.equal(ldH09.rt.getUserDropHookCallsForTest() - h09Before, 4, "H09 handle_nested：q -> Outer -> Bomb -> p 共 4 个钩子须运行");
+
+  // 3) 真二次故障对照：外层局部 q 为第二个嵌套抛故障宿主时，第二个新故障必须立即升格 FAULT_DURING_TEARDOWN 且不再运行其后续局部
+  const trueDoubleNestedSrc = `
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Outer { id: i64 }
+impl Outer {
+  fn drop(own self) -> void {
+    val p: Plain = Plain { id: 1 }
+    val b: Bomb = Bomb { zero: 0 }
+  }
+}
+fn nested_double_fault() -> i64 {
+  val q: Outer = Outer { id: 3 }
+  val o: Outer = Outer { id: 2 }
+  return 1
+}
+`;
+  const ldDbl = compileChecked(trueDoubleNestedSrc, "s272_r1_nested_double_fault.jn", { gcAuditMode: "stress" });
+  const dblBefore = ldDbl.rt.getUserDropHookCallsForTest();
+  assertFault(ldDbl, "nested_double_fault", "FAULT_DURING_TEARDOWN");
+  assert.equal(
+    ldDbl.rt.getUserDropHookCallsForTest() - dblBefore,
+    5,
+    "真二次嵌套故障：o(Outer/Bomb/p=3) + q(Outer/Bomb=2) 在第二次故障处立即中止，不得再运行 q 内的 p",
+  );
+});
+
 console.log(`\n${passed} passed`);

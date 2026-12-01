@@ -461,6 +461,8 @@ export interface JnGcHeapDomain {
   destroying: boolean;
   inFinalizer: boolean;
   teardownFaulting: boolean;
+  /** 正在沿故障拆除退栈上抛的首个可恢复 Fault 实例引用，用于区分“同一在途故障续抛”与“新二次可恢复故障” */
+  inFlightTeardownFault: Fault | null;
   closed: boolean;
   lastOverflow: GcOverflowSnapshot | null;
 }
@@ -591,6 +593,7 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
     destroying: false,
     inFinalizer: false,
     teardownFaulting: false,
+    inFlightTeardownFault: null,
     closed: false,
     lastOverflow: null,
   };
@@ -625,6 +628,7 @@ export function closeGcDomain(domain: JnGcHeapDomain): void {
   domain.destroying = false;
   domain.inFinalizer = false;
   domain.teardownFaulting = false;
+  domain.inFlightTeardownFault = null;
   domain.sealed = true;
   domain.closed = true;
 }
@@ -782,6 +786,8 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
 
   domain.destroying = true;
   domain.inFinalizer = true;
+  const prevTeardownFaulting = domain.teardownFaulting;
+  const prevInFlightTeardownFault = domain.inFlightTeardownFault;
   let firstFault: Fault | null = null;
   let escalatedTeardownFault: Fault | null = null;
   try {
@@ -807,9 +813,12 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
         if (err instanceof Fault) {
           // next/03 §4.2 末段四步处置：完成 cur 入待归还队列、转入故障拆除态、排空剩余析构队列，
           // 期间再次故障按 core/04 §7.6 升格为致命级 FAULT_DURING_TEARDOWN
-          if (firstFault === null) {
+          if (firstFault === null && (!prevTeardownFaulting || err === prevInFlightTeardownFault)) {
             firstFault = err;
             domain.teardownFaulting = true;
+            if (domain.inFlightTeardownFault === null) {
+              domain.inFlightTeardownFault = err;
+            }
           } else if (escalatedTeardownFault === null) {
             escalatedTeardownFault = new Fault(
               "FAULT_DURING_TEARDOWN",
@@ -833,7 +842,8 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
   } finally {
     domain.destroying = false;
     domain.inFinalizer = false;
-    domain.teardownFaulting = false;
+    domain.teardownFaulting = prevTeardownFaulting;
+    domain.inFlightTeardownFault = prevInFlightTeardownFault;
   }
   if (escalatedTeardownFault !== null) throw escalatedTeardownFault;
   if (firstFault !== null) throw firstFault;
@@ -2747,6 +2757,7 @@ export function sweepDetachEdge(
       state.faultCount = 1;
       state.firstFault = err;
       domain.teardownFaulting = true;
+      if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
       return { outcome: "RECOVERABLE_FAULT", fault: err };
     }
     state.faultCount = 2;
@@ -2888,6 +2899,7 @@ export function sweepTeardownField(
       state.faultCount = 1;
       state.firstFault = err;
       domain.teardownFaulting = true;
+      if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
       plan.teardownFieldCursor = fieldIdx;
       state.itemCursor = objId;
       state.fieldCursor = fieldIdx;
@@ -2985,6 +2997,7 @@ export function sweepResetFlags(
   domain.inFinalizer = state.prevInFinalizer;
   if (!state.prevInFinalizer && domain.teardownCursor.faultCount === 0) {
     domain.teardownFaulting = false;
+    domain.inFlightTeardownFault = null;
   }
   if (state.whiteList.length > 0) {
     host.recordGoldenEvent?.({
@@ -3106,6 +3119,7 @@ export function recordTeardownFault(
     cursor.firstFault = err;
     cursor.teardownMode = "FaultTeardown";
     domain.teardownFaulting = true;
+    if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
     return { outcome: "RECOVERABLE_FAULT", fault: err };
   }
   cursor.faultCount = 2;

@@ -2333,6 +2333,7 @@ export class Runtime {
     }
     this.gcDomain.inFinalizer = false;
     this.gcDomain.teardownFaulting = false;
+    this.gcDomain.inFlightTeardownFault = null;
     this.gcDomain.closed = true;
 
     this.assertNoUserCodeInStep("第 7 步(S7_ReleaseMetadata)", hookBefore, site);
@@ -2501,7 +2502,7 @@ export class Runtime {
       cursor.faultCount = 1;
       cursor.firstFault = opts.initialFault;
       cursor.teardownMode = "FaultTeardown";
-      this.gcDomain.teardownFaulting = true;
+      this.markInFlightTeardownFault(opts.initialFault);
     }
 
     // 第 2.1 步：句柄表 Destroying → Drained（表头保留至第 7 步）
@@ -3696,6 +3697,20 @@ export class Runtime {
     return c;
   }
 
+  /** 区分“同一在途可恢复故障沿嵌套析构帧上抛”与“故障拆除态下新触发的二次可恢复故障”（D333 根本修复） */
+  private isSecondRecoverableTeardownFault(err: Fault, localFirstFault: Fault | null): boolean {
+    if (localFirstFault !== null && err !== localFirstFault) return true;
+    return this.gcDomain.teardownFaulting && err !== this.gcDomain.inFlightTeardownFault;
+  }
+
+  /** 登记当前域唯一在途可恢复故障实例并进入故障拆除态 */
+  private markInFlightTeardownFault(err: Fault): void {
+    this.gcDomain.teardownFaulting = true;
+    if (this.gcDomain.inFlightTeardownFault === null) {
+      this.gcDomain.inFlightTeardownFault = err;
+    }
+  }
+
   /** 作用域出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根 */
   exit(site: string): void {
     const top = this.scopes[this.scopes.length - 1];
@@ -3706,7 +3721,7 @@ export class Runtime {
         this.tend(top.tmp0, site);
       } catch (err) {
         if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
-        if (this.gcDomain.teardownFaulting) {
+        if (this.isSecondRecoverableTeardownFault(err, firstFault)) {
           throw new Fault(
             "FAULT_DURING_TEARDOWN",
             `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
@@ -3715,7 +3730,7 @@ export class Runtime {
         }
         if (top.cells.length === 0) throw err;
         firstFault = err;
-        this.gcDomain.teardownFaulting = true;
+        this.markInFlightTeardownFault(err);
       }
       while (top.cells.length > 0) {
         const c = top.cells[top.cells.length - 1]!;
@@ -3724,7 +3739,7 @@ export class Runtime {
           try {
             this.writeGate(c, "drop", site);
           } catch (err) {
-            if (this.gcDomain.teardownFaulting && err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
+            if (err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault) && this.isSecondRecoverableTeardownFault(err, firstFault)) {
               throw new Fault("FAULT_DURING_TEARDOWN", `故障拆除退栈期间再次触发故障（原故障 ${err.fault}）：${err.message}`, site);
             }
             throw err;
@@ -3754,8 +3769,8 @@ export class Runtime {
         if (hasCellErr) {
           if (!(cellErr instanceof Fault)) throw cellErr;
           if (JN_GC_FATAL_FAULT_CODES.has(cellErr.fault)) throw cellErr;
-          if (this.gcDomain.teardownFaulting || firstFault !== null) {
-            // D333 闭环：故障拆除态下二次可恢复故障立即升格致命 FAULT_DURING_TEARDOWN
+          if (this.isSecondRecoverableTeardownFault(cellErr, firstFault)) {
+            // D333 闭环：故障拆除态下新触发的二次可恢复故障立即升格致命 FAULT_DURING_TEARDOWN
             throw new Fault(
               "FAULT_DURING_TEARDOWN",
               `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${cellErr.fault}）：${cellErr.message}`,
@@ -3765,7 +3780,7 @@ export class Runtime {
           // 若本层已无剩余局部（含 jrt_tests.ts:6571 单局部基线），直接原样抛出首次故障；否则转入故障拆除态继续退栈剩余局部
           if (top.cells.length === 0) throw cellErr;
           firstFault = cellErr;
-          this.gcDomain.teardownFaulting = true;
+          this.markInFlightTeardownFault(cellErr);
         }
       }
       // rcheck 围栏出口审计（J4、FC-17；台账 D140 改按令牌记账）：必须在本层语句临时与单元全部析构之后
@@ -3797,7 +3812,7 @@ export class Runtime {
       cursor.firstFault = initialFault;
       cursor.teardownMode = "FaultTeardown";
     }
-    this.gcDomain.teardownFaulting = true;
+    this.markInFlightTeardownFault(initialFault);
     try {
       while (this.scopes.length > scopeDepth0) {
         this.exit(site);
@@ -5041,7 +5056,7 @@ export class Runtime {
               if (this.gcDomain.sweepState !== null) {
                 // 清扫期嵌套非 gc 结构体：自身致命故障照报原名即停，二次可恢复故障立即升格即停（K7-D4）
                 if (JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
-                if (fieldFault !== null || this.gcDomain.teardownFaulting) {
+                if (this.isSecondRecoverableTeardownFault(err, fieldFault)) {
                   throw new Fault(
                     "FAULT_DURING_TEARDOWN",
                     `字段析构故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
@@ -5049,7 +5064,7 @@ export class Runtime {
                   );
                 }
                 fieldFault = err;
-                this.gcDomain.teardownFaulting = true;
+                this.markInFlightTeardownFault(err);
               } else {
                 // S2.4-3 gcRelease 既有排空行为保持不变（见台账 D332）
                 if (fieldFault === null) fieldFault = err;
@@ -5546,7 +5561,7 @@ export class Runtime {
         } catch (err) {
           const ti = this.temps.lastIndexOf(c);
           if (ti >= 0) this.temps.splice(ti, 1);
-          if (this.gcDomain.teardownFaulting && err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
+          if (err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault) && this.isSecondRecoverableTeardownFault(err, firstFault)) {
             throw new Fault("FAULT_DURING_TEARDOWN", `语句临时故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`, site);
           }
           throw err;
@@ -5576,7 +5591,7 @@ export class Runtime {
       if (hasTempErr) {
         if (!(tempErr instanceof Fault)) throw tempErr;
         if (JN_GC_FATAL_FAULT_CODES.has(tempErr.fault)) throw tempErr;
-        if (this.gcDomain.teardownFaulting || firstFault !== null) {
+        if (this.isSecondRecoverableTeardownFault(tempErr, firstFault)) {
           throw new Fault(
             "FAULT_DURING_TEARDOWN",
             `语句临时故障拆除期间再次触发可恢复故障（原故障 ${tempErr.fault}）：${tempErr.message}`,
@@ -5585,7 +5600,7 @@ export class Runtime {
         }
         if (this.temps.length <= mark) throw tempErr;
         firstFault = tempErr;
-        this.gcDomain.teardownFaulting = true;
+        this.markInFlightTeardownFault(tempErr);
       }
     }
     if (firstFault !== null) throw firstFault;
