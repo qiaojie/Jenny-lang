@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
+| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,7 @@
 | P01 | T-20261201-s2-7-1-fallback-trace | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
 | P02 | T-20261201-s2-7-1-fallback-trace | 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求长命令一律前台跑完，但 Bash 工具默认 120 秒超时，A4 那一刀的 exe | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
 | P03 | T-20261201-s2-7-1-fallback-trace | 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮因用量受限中途中断，按用户决策 Q1（选 A）恢复续跑；基线副本路径由 /tmp/jen | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
-| P04 | T-20261201-s2-7-1-fallback-trace | 验收线退回：给 FC-S271-2 补 E18 回归锁：Runtime.gcAlloc 与 Runtime.gcFn 触发收集时，在途操作数（或环境盒）里只被它 | 低 | 待处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
+| P04 | T-20261201-s2-7-1-fallback-trace | 验收线退回：给 FC-S271-2 补 E18 回归锁：Runtime.gcAlloc 与 Runtime.gcFn 触发收集时，在途操作数（或环境盒）里只被它 | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -121,6 +121,12 @@
 - **做了什么**：S2.7-1 首轮返工 3 项必改项已全部完成并自检通过，待独立验收：首先在单元测试里给 gcAlloc 和 gcFn 的在途操作数保根与首次收集故障清理补齐 4 条回归锁，导出副本逐刀撤回这 4 处保护全部精准变红；其次把 Vec 和 SlotBuf 的缓冲区释放从 finally 恢复回元素析构正常完成后执行，补齐等价测试并对照基线确认 p5.jn 的泄漏项与事件序列逐字一致；最后按实测更正了任务日志中关于故障出口临时值回收的表述。提交态全量回归 44/44、目录一致、preflight 零报错通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m57s · 测试耗时 0s · Token 115.3k（in 91.3k / out 24.0k / think 7.1k / cache 6.46M） · 3 轮
 - **相关产出**：提交 `079327c3` · [docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 9：主控预检与全量回归（2026-12-02 01:28:32 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-1-fallback-trace。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m53s
+- **相关产出**：提交 `f24df9d1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -128,8 +134,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-1-fallback-trace · S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h18m（Agent 2h1m + 测试 17m30s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h25m（Agent 2h1m + 测试 24m23s）
 - **累计 Token 与费用**：agy 1.22M · claude 17.50M ($8.43)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [详细流水](runs/T-20261201-s2-7-1-fallback-trace.md)
 - **需你留意的任务事项（共 8 项）**：
