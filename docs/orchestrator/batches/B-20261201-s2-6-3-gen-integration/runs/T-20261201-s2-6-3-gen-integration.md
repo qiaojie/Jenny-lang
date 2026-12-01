@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-3-gen-integration.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-3-gen-integration
-- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：21299b68
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：e994db83
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 4h37m（Agent 4h1m + 测试 35m54s）；消耗：agy 3.52M · claude 21.10M ($8.52)
 
 ## 状态迁移
@@ -20,6 +20,7 @@
 | 2026-12-01 20:40:29 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2c73eb94 |
 | 2026-12-01 20:47:34 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-3-gen-integration |
 | 2026-12-01 21:15:05 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261201-s2-6-3-gen-integration/decisions/T-20261201-s2-6-3-gen-integration_Q1.md |
+| 2026-12-01 21:16:10 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；结构性修复 |
 
 ## 主控实测
 

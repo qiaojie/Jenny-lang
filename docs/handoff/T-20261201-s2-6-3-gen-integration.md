@@ -223,3 +223,12 @@
 - **仍存在（缺陷 A 同根复发）：** 关联函数的 `own` 形参接收无名临时（`Sink.make(new gc Node {…})`，跨模块 `Mk.build(new gc gl.Node {…})`）在默认 `"normal"` 下报 `GC_AUDIT_DANGLING_ROOT`，基线通过。原因是返工新增的 `lower/gc_roots.ts` `resolveCallArgParamModes` 按语法形状另行解析被调者（含裸名兜底），这种调用形态没有被识别为 `own` 消耗。
 - **范围外既有：** 新登记 `D331`（泛型 `struct` 字面量里写 `Vec.new()` 时 `check` 抛 `TyCoverageError`，基线同样崩溃）。
 - **待裁定：** 复核轮仍有本单健全性缺陷，且与上一轮同根因，按 SOP 熔断交用户。选项见编排回执 `human_gate`：A 退回实施线，把 `own` 消耗判定改为读取检查器的调用解析结果（结构性），B 只补关联函数这一路并补锁（局部），C 登记台账后本单收尾，D 暂停。
+
+---
+
+## 人工决策记录（Q1：S2.6-3 返工复核：缺陷 B（Vec 脱离元素镜像根）和缺陷 C（异常出口弹帧）已根治；缺陷 A 在关联函数 own）
+
+- **选择：** A（退回实施线做结构性修复：own 消耗判定改为读取检查器对调用点的解析结果（被调者签名的形参模态），去掉 lower/ 里按语法形状重新解析被调者的 resolveCallArgParamModes 和裸名兜底，并补关联函数、跨模块、同名异源各一格 E20 锁）；动作：resume（→ IMPLEMENTING）
+- **说明：** 结构性修复
+- **拍板人与时间：** human，2026-12-01 21:16:10 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261201-s2-6-3-gen-integration/decisions/T-20261201-s2-6-3-gen-integration_Q1.md`

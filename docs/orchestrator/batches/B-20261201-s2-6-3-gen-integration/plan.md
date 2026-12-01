@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
+| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -34,7 +34,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261201-s2-6-3-gen-integration | 健全性红线：S2.6-3 返工复核：缺陷 B（Vec 脱离元素镜像根）和缺陷 C（异常出口弹帧）已根治；缺陷 A 在关联函数 own | 待拍板 | — | [decisions/T-20261201-s2-6-3-gen-integration_Q1.md](decisions/T-20261201-s2-6-3-gen-integration_Q1.md) |
+| Q01 | T-20261201-s2-6-3-gen-integration | 健全性红线：S2.6-3 返工复核：缺陷 B（Vec 脱离元素镜像根）和缺陷 C（异常出口弹帧）已根治；缺陷 A 在关联函数 own | 已拍板 | 选 A：结构性修复 | [decisions/T-20261201-s2-6-3-gen-integration_Q1.md](decisions/T-20261201-s2-6-3-gen-integration_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -114,6 +114,12 @@
 - **做了什么**：这一轮返工修好了上次退回的三个问题里的两个：Vec 元素带析构钩子的程序、钩子里出故障的程序，现在都和改动前表现一致，我加了更刁钻的写法也都通过。第三个问题（把新建的 gc 对象直接交给 own 形参）大部分写法也修好了，但换成“类型名.函数名(new gc …)”这种关联函数调用后又出现了，默认设置下程序会被误判失败，基线没有这个问题。原因是实施方在降级层自己重写了一套“被调函数是谁”的判断，漏了这种写法，同名函数还可能认错。这是同一类问题第二次出现，按规则不能再自动打补丁，请你定：让实施方改成直接用检查器的调用解析结果（更稳，但工作量大一些），还是只补这一种写法，或者登记台账后先收尾。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 16m34s · 测试耗时 10m50s · Token 11.07M（in 84 / out 38.7k / think 8.2k / cache 10.94M） · $3.69 · 44 轮
 - **相关产出**：提交 `21299b68` · [docs/tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework.md](../../../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework.md) · [docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b01_generic_vec.jn](../../../tests/2026-12-01_s2_6_3_gen_integration_probes/rework/b01_generic_vec.jn)（共 24 个探针文件） · [docs/handoff/T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
+
+#### 步骤 7：人工决策 Q1（选 A）（2026-12-01 21:16:10 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：结构性修复。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261201-s2-6-3-gen-integration/decisions/T-20261201-s2-6-3-gen-integration_Q1.md](decisions/T-20261201-s2-6-3-gen-integration_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,7 +127,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-3-gen-integration · S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal
 
-- **结论**：当前等待你拍板（健全性红线：S2.6-3 返工复核：缺陷 B（Vec 脱离元素镜像根）和缺陷 C（异常出口弹帧）已根治；缺陷 A 在关联函数 own）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 4h37m（Agent 4h1m + 测试 35m54s）
 - **累计 Token 与费用**：agy 3.52M · claude 21.10M ($8.52)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [详细流水](runs/T-20261201-s2-6-3-gen-integration.md)
