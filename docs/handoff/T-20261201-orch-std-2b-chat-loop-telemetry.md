@@ -138,3 +138,10 @@
   - 修法性质：根本解决（0 补丁、0 临时措施、`// TEMP` 为 `0`）。
 - **未做（归下游 `Orch-Std-3`）：** 状态机合拢、`export-corpus` CLI 子命令与 `batch_ai_metrics.md` 渲染器。
 
+## 验收结论
+
+- **结论：** 退回返工
+- **Agent 和时间：** agy-acceptance，2026-12-01
+- **依据：** 隔离克隆副本实测 `tsc` `0` 错误、`orch_std_2b_loop_test.ts` `70/70`、关联套件（`47/47`、`64/64`、`17/17`、`14/14`）、`regress --catalog` `309/309`、`preflight.ts` 退出码 `0` 及撤回变异 `M1`～`M5` `5/5` 全部击杀，五维留出探针 `H01`～`H03`、`H05`～`H08` 通过；但盲测探针 `H04` 与 `H09` 检出两处本单局部缺陷：① `R1`（`H04`）：`std_telemetry.ts` 的 `detectDeprecatedSyntaxHallucination` 用裸 `/=>/` 将现行规范与 `SKILL.md` 明确示范的合法单行表达式闭包（`fn(x: i64) -> i64 => x + 1`）100% 误判为废止语法幻觉（污染 `shrFirstDraftHit`），且手写 `stripCommentsAndStringsForShr` 将块注释做成嵌套深度计数，与 `compiler/src/frontend/lexer.ts:237` 首个 `*/` 闭合规则分叉导致注释后废止语法漏检；② `R2`（`H09`）：`runner_chat.ts` 的 `parsePackedCliOutput` 未检查 CLI JSON 信封的 `is_error: true` 标志，当 `claude`/`agy` 返回错误信封且退出码为 `0` 时误判为 `ok: true` 模型回复，污染 `conversations/` 并在 `compiler_loop.ts` 中误走 `malformed` 分支空转耗尽全部 `compileHealUsed` 配额。请按验收报告 [`docs/tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md`](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md) §5 必改清单 `R1`～`R2` 在原分支完成 1 轮局部返工。
+
+
