@@ -202,3 +202,12 @@
   - 跨平台单测全绿：`orchestrator_std_factory_test.ts`（**`13/13`**，新增 `8.1`～`8.5` 锁定 `H02a`～`H09`）、`orch_std_1_schema_test.ts`（`47/47`）、`context_packer_test.ts`（`64/64`）、`orch_std_2b_loop_test.ts`（`77/77`）、`tickets_parse_test.ts`（`17/17`）、`ledger_seq_test.ts`（`14/14`）；
   - 真实 CLI `validate B-20261201-s2-6-2a-lower-layer`、`status`、`export-corpus`（含缓存对账与冷重建逐字节幂等）退出码 `0`；
   - 返工定向撤回变异 **4/4 精准杀伤**（`RM1` `R1` 新提交校验、`RM2` `R2` `traj` 留出守卫、`RM3` `R2` `FC-2` 失败关闭、`RM4` `R3` 占位号同步映射）。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收 Agent 和时间：** `agy-acceptance`，2026-12-01
+- **复核报告：** [`docs/tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance_rework.md`](../tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance_rework.md)
+- **复核摘要：** 第 1 轮退回的 `R1`（`DESIGNING` 未提交改动/目录 `EISDIR`/新提交与合法 `verdict` 断言 + `IMPLEMENTING` 失败回滚与 `REPORT_ISSUE` 日志提交）、`R2`（`traj_self_heal.jsonl` 留出隔离、`FC-2` 脱敏异常失败关闭、CLI `export-corpus` 手动合入对账与冷重建、多轮 `holdout_probe` DPO）与 `R3`（`AF_NEW_<N>` 同步映射 `friction_items[].ledger_id`）均已以根本解决关闭；隔离副本实测 `tsc` 0 错误、6 套跨平台单测 `232/232` 全绿、五维留出对抗探针 `15/15` 全过、撤回变异 `10/10` 精准杀伤，`preflight` 退出码 `0`，准予合入 `develop`。
