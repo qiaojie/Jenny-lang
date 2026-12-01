@@ -2,26 +2,29 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，批次 [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md)，一单，无批内依赖；亦可在本地独立 worktree 手动执行后移交独立验收。
-- **所属方案：** [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v2` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3。
+- **所属方案：** [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3。
 - **结构设计卡：** 不触发前置独立设计卡（[实施 SOP](../rules/implementation_sop.md) §4.2）；开启编排 **第 0 步（`step0_required: true`）**，在任务日志中先对照实时 `HEAD` 核实全部挂载点行号、`regress.ts` 当前末尾 E 号与 `E43` 导入方向边界，经核对线放行后编码。
-- **排期与防撞车顺序：** 建议在主线 [`B-20261201-s2-6-1-neutral-layer`](../orchestrator/batches/B-20261201-s2-6-1-neutral-layer/plan.md)（新增 `E43` 导入方向守卫并改 `run.ts` 导入）合入 `develop` 之后、`S2.6-2b`（改 `jrt.ts`）开工之前启动，常驻回归项顺延取 **`E44`**（与 `S2.6-2a` `backend/lower/` 及 `B3` `formal/` 零文件重叠）。后续切片 `A2`（`gen.ts` 帧/循环钩子）与切片 `B`（`tools/std_test.ts`）在本单合入后起草。
+- **排期与防撞车顺序：** 主线 `S2.6` 四单已全部合入（当前 `regress.ts` 已用至 `E44`）；本单与同样改 `jrt.ts` / `run.ts` 的主线 `S2.7-1`/`S2.7-2` 及内建清障 `Builtin-Prep-1～3` 错峰串行启动，常驻回归项顺延取 **`E45`**（第 0 步按实时 `HEAD` 核准）。后续切片 `A2`（`gen.ts` 帧/循环钩子与 `targetInclusive` 归属隔离）与切片 `B`（`tools/std_test.ts`）在本单合入后起草。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261201-jrt-profiler-a1`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **规范变更级别：** 不改语言规范。`docs/design/specs/tests/regression_catalog.md` 登记新常驻回归项属于测试清单索引。
 - **落地的提案：** 无。
 
-## 用户已定（2026-11-29 P1/P2 与 2026-12-01 Q1/Q2/Q4 拍板结论）
+## 用户已定（2026-11-29 P1/P2 与 2026-12-01 Q1/Q2/Q4/Q5 拍板结论）
 
 1. **三层定位与旁路 `Vec` 几何容量代价模型（`Q1`）**：
    - 完全保留 `jrt` 现有的“每次 `Vec.push`/`reserveVec` 重分配抓 `STALE_REF` + `this.tick(old.cells.length)` 防死循环”安全语义**零改动**；
-   - `JrtProfiler` 纯旁路挂载（`costModelVersion: 1`），分存 **`T1`（语义操作计数上界）** 与 **`T2`（旁路代价模型参考量）**：`T1` 剔除 `Vec.push`/`reserveVec`/`clearVec` 内部因最坏情况模拟伪造的重分配 `Res("buf")`（只计 `Vec.new`/`with_capacity` 语义新建数）；`T2` 用 `WeakMap<VecV, { simCap: number }>` 模拟几何扩容（`with_capacity`/`reserveVec` 提升 `simCap`；未超 `simCap` 的 `push` 计 `0` 次扩容、`+1` 抽象步数；超 `simCap` 按 `Math.max(4, simCap * 2)` 计 `1` 次 `simVecRealloc` 与 `oldLen` 搬移）。
-2. **单测级显式生命周期与异常清栈（`A2`）**：不挂 `closeGcDomain`；在 [`run.ts`](../../compiler/src/backend/js/run.ts) `runOneInner` 入口与**全部出口（含正常出口与 `catch` 所有异常分支）**显式调用 `rt.profBeginTest` / `rt.profEndTest`，异常或超时中断标 `aborted: true` 并当场清栈，确保下一条测试零残留污染。
-3. **本片范围边界（`Q4`）**：本单交付 `wholeTest` 全量账本与 `jenny run --profile [--json]`，**完全不修改 `gen.ts`**（`TestProfileReport.targetInclusive` 在本片恒置 `null`、`topFunctions`/`topLoops` 置 `[]`，留切片 `A2` 启用），并将 `compiler/runtime/` 纳入 `E37` 模块级可变状态扫描守卫。
+   - `JrtProfiler` 纯旁路挂载（`costModelVersion: 1`），分存 **`T1`（语义与客观访存拓扑计数）** 与 **`T2`（旁路代价模型参考量）**：`T1` 剔除 `Vec.push`/`reserveVec`/`clearVec` 内部因最坏情况模拟伪造的重分配 `Res("buf")`（只计 `Vec.new`/`with_capacity` 语义新建数）；`T2` 用 `WeakMap<VecV, { simCap: number }>` 模拟几何扩容（`with_capacity`/`reserveVec` 提升 `simCap`；未超 `simCap` 的 `push` 计 `0` 次扩容、`+1` 抽象步数；超 `simCap` 按 `Math.max(4, simCap * 2)` 计 `1` 次 `simVecRealloc` 与 `oldLen` 搬移）。
+2. **内存域二维评分：空间效率 + 内存局部性（`Q5`，解决 `§8.6` `handle`/指针链式盲区）**：
+   - **空间效率（`t2.memoryDomain`）**：利用 `jrt.ts` 已有的 `this.typeMeta` 与容器 `dicts[0]`（`TypeDict.size`）及 64 位规范 ABI 定额（见方案 `v3` §3.2 第 3 节），在峰值存活水位拆解 `simPeakPayloadBytes`、`simPeakLinkBytes`（`heap`/`handle`/`gc`/`arena` 内部链接边）、`simPeakHeaderTaxBytes`（`Vec`/`SlotBuf` 单块头 vs `heap`/`handle`/`gc` 逐节点块头与表项 vs `BumpArena` 每 4KB 块头零单对象税）、`simPeakSlackBytes` 与 `simPeakPaddingBytes`，计算 `spaceEfficiency = simPeakPayloadBytes / simPeakFootprintBytes`（零占用时为 `null`）；
+   - **内存局部性（`t1.topology` + `t2.memoryDomain.localityScore`）**：维护纯确定性的 **8 槽 `(blockId, line64)` LRU 滑动窗口**与 **4 槽连续块流步进表 `(blockId, lastLine64)`**，将底层块访存分入四桶记入 `t1.topology`（`l1WindowOrSeqHits` 权 `1`、`l2ContigRandomJumps` 权 `3`、`l3SingleHopChases` 权 `8`、`l4DoubleHopHandleChases` 权 `12`），计算加权得分 `localityScore`（零块访存时为 `null`）。
+3. **单测级显式生命周期与异常清栈（`A2`）**：不挂 `closeGcDomain`；在 [`run.ts`](../../compiler/src/backend/js/run.ts) `runOneInner` 入口与**全部出口（含正常出口与 `catch` 所有异常分支）**显式调用 `rt.profBeginTest` / `rt.profEndTest`，异常或超时中断标 `aborted: true` 并当场清栈（含清空 8 槽局部性窗口与活跃资源占用表），确保下一条测试零残留污染。
+4. **本片范围边界（`Q4`）**：本单交付 `wholeTest` 全量账本与 `jenny run --profile [--json]`，**完全不修改 `gen.ts`**（`TestProfileReport.targetInclusive` 在本片恒置 `null`、`topFunctions`/`topLoops` 置 `[]`，留切片 `A2` 启用），并将 `compiler/runtime/` 纳入 `E37` 模块级可变状态扫描守卫。
 
 ## 1. 必读
 
-- [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) §1.2～§1.3、§3.1～§3.3、§3.6、§6.1 `A1`、§6.3。
-- [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)（`RuntimeOptions` `:768`、`tick` `:1008`、`newHandle` `:1025`、`handleGet` `:1102`、`fenceEnter`/`fenceBorrow` `:1659`、`newRes`/`release` `:1830`、`allocStack` `:1931`、`vec`/`push`/`reserveVec`/`clearVec` `:3023`、`copy` 与各 `.clone()` 分派点）。
+- [`2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3`）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 `A1`、§6.3。
+- [`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)（`defineType`/`typeMeta` `:1091`、`tick` `:1150`、`newHandle` `:1167`、`handleGet` `:1255`、`fenceEnter`/`fenceBorrow` `:2174`、`newRes`/`release` `:2354`、`allocStack` `:2473`、`box`/`deref`/`boxLoc` `:2842`–`:2900`、`vec`/`push`/`reserveVec`/`clearVec` `:3702`、`elemLoc` `:3994`、`copy` 与各 `.clone()` 分派点）。
 - [`compiler/runtime/arena_rt.ts`](../../compiler/runtime/arena_rt.ts)、[`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts)。
 - [`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)（`load` `:128`、`runOneInner` `:156`）与 [`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)（`cmdRun` `:235`–`:318`）。
 - [`compiler/tools/state_scan.ts`](../../compiler/tools/state_scan.ts)、[`compiler/tools/state_guard.ts`](../../compiler/tools/state_guard.ts)（`E37`），以及 `S2.6-1` 合入后的 `E43` 导入方向规则（`runtime/` 禁导入编译器 `verify/`/`sema/`；`src/state_reset.ts` 禁反向导入 `runtime/`）。
@@ -31,16 +34,17 @@
 ### 2.1 新建 `compiler/runtime/profiler.ts`
 
 1. 严格零模块级可变状态，且不导入 `compiler/src/` 任何模块（符合 `E37` 与 `E43`）；
-2. 按方案 §3.3 定义并导出 `ProfileCounterSet`（含 `t1` 与 `t2` 分层结构）、`FnHotspotEntry`、`LoopHotspotEntry`、`TestProfileReport`（`costModelVersion: 1`）与 `JrtProfiler` 类；
-3. 实现 `beginTest(name)` / `endTest(outcomeKind)`、各 `T1` 语义记账入口、基于 `WeakMap<object, { simCap: number }>` 的 `Vec` 模拟容量状态机，以及 `peakLiveSemanticRes` / `peakTempCells` 水位追踪。
+2. 按方案 `v3` §3.3 定义并导出 `ProfileCounterSet`（含 `t1.topology` 与 `t2.memoryDomain` 分层结构）、`FnHotspotEntry`、`LoopHotspotEntry`、`TestProfileReport`（`costModelVersion: 1`）与 `JrtProfiler` 类；
+3. 实现 `beginTest(name)` / `endTest(outcomeKind)`、各 `T1` 语义记账入口、基于 `WeakMap<object, { simCap: number }>` 的 `Vec` 模拟容量状态机、64 位参考 ABI 存活字节分解与峰值快照刷新器，以及 8 槽 `(blockId, line64)` LRU 局部性窗口与 `L1`～`L4` 分类器。
 
 ### 2.2 挂载 `compiler/runtime/{jrt,arena_rt,gc_rt}.ts` 旁路咽喉点
 
 1. `RuntimeOptions` 增加可选 `readonly profile?: boolean`；`Runtime` 增加 `private readonly prof: JrtProfiler | null = opts.profile ? new JrtProfiler() : null`（默认 `null`）；
 2. **零语义入侵防线（`FC-PROF-1`）**：所有分析器分支严禁读写或改动 `this.nextId`、`Cell.gen`、`HandleEntry.gen`、`this.steps`、`this.budget`、`this.events` 或 `this.minorEvents`；
-3. 按方案 §3.3 挂载表逐项接入 `wholeTest` 计数：
-   - **步数**：`tick(cost)` 同时推进 `rawJrtBudgetSteps` 与 `T2.abstractSteps`；在 `Vec.push` / `reserveVec` 内部因最坏情况复制调用的额外 `tick(old.cells.length)` 处，仅推进安全预算步数与 `rawJrtBudgetSteps`，**不计入 `T2.abstractSteps`**；
-   - **分域分配与语义存活峰值**：区分语义新建资源与 `Vec.push`/`reserveVec`/`clearVec` 内部缓冲替换伪造的 `Res("buf")`，准确记账 `heapBoxes`、`vecInstances`、`strBufs`（排除静态字面量池）、`slotBufs`、`stackBufs`/`stackSlots`（`allocStack`）、`arenaInstances`/`arenaChunks`/`arenaBytes`（经 `ArenaHost` 回调）、`handleFreshSlots`/`handleReusedSlots`（`newHandle`）、`gcObjs`（经 `GcHost` 回调）；
+3. 按方案 `v3` §3.2～§3.3 挂载表逐项接入 `wholeTest` 计数：
+   - **步数**：`tick(cost)` 同时推进 `rawJrtBudgetSteps` 与 `T2.abstractSteps`；在 `Vec.push` / `reserveVec` / `insertVec` 内部因最坏情况复制调用的额外 `tick(old.cells.length)` 处，仅推进安全预算步数与 `rawJrtBudgetSteps`，**不计入 `T2.abstractSteps`**；
+   - **分域分配、语义存活峰值与模拟空间效率（`t2.memoryDomain`）**：区分语义新建资源与 `Vec.push`/`reserveVec`/`clearVec`/`insertVec` 内部缓冲替换伪造的 `Res("buf")`，准确记账 `heapBoxes`、`vecInstances`、`strBufs`（排除静态字面量池）、`slotBufs`、`stackBufs`/`stackSlots`（`allocStack`）、`arenaInstances`/`arenaChunks`/`arenaBytes`（经 `ArenaHost` 回调）、`handleFreshSlots`/`handleReusedSlots`（`newHandle`）、`gcObjs`（经 `GcHost` 回调）；同时按方案 §3.2 第 3 节 64 位 ABI 定额维护当前存活资源的 `{ payload, links, headerTax, slack, padding }` 字节并在水位刷新时更新 `t2.memoryDomain`（`spaceEfficiency`）；
+   - **四级访存拓扑与内存局部性（`t1.topology` + `localityScore`）**：在 `elemLoc`（`Vec`/`[]T`/`arena []T`）、定长数组 `[N]T` 下标、`SlotBuf` 槽访问、`arenaAccess`/`arenaPtrAt`、`deref`/`boxLoc` 实际穿过 `v.k === "box"`、`gcDerefVal`（`GcObj`）及 `handleGet` 成功借出点过 8 槽 `(blockId, line64)` 窗口计入 `L1`～`L4`（注意穿透 `Loc` 或已获取 `guard` 包装时不得对同一外层操作重复记账）；
    - **流量与安全检查**：`copy(v)` 统计非标量 `Rec`/`EnumV` 的 `aggCopyInstances` 与子槽总数 `aggCopyFields`；在 `jrt.ts` 全部显式 `.clone()` 分派点统一调用单一私有辅助方法 `noteExplicitClone()` 计 `explicitClones`；用户 `drop` 钩子触发计 `userDropHooks`；在 `handleGet`、`arena_rt.ts` 运行期校验点、`fenceBorrow`、`gcEnterGuard`（区分 `KA`/`KB`）、`checkBuiltinIndex` 及切片/数组下标边界检查点计入 `T1.safetyChecks`（本片无帧钩子，`inLoop*` 与 `arenaDynamicElidedHits` 暂保持 `0`，留 `A2` 激活）。
 
 ### 2.3 接入 `run.ts` 测试边界与 `jenny.ts` `--profile`
@@ -64,11 +68,12 @@
 1. 新建 `compiler/tests/runtime/profiler_tests.ts`，覆盖：
    - **关态零影响与开态零语义入侵**：挑涵盖五存储域、析构顺序、`STALE_REF`、`UAF`、`DOUBLE_DROP`、`RUNTIME_BORROW_VIOLATION`、`StepLimit` 的正反例，断言 `profile: false` 与 `profile: true` 的 `TestOutcome`（除 `profile` 字段外）及 `rt.events` / `rt.minorEvents` 逐项全等；
    - **旁路 `Vec` 容量模型准确性**：`Vec.with_capacity(64)` 后 `push` 64 次：`t1.byDomain.vecInstances === 1`、`t2.simVecReallocs === 0`、`t2.simVecCopiedElems === 0`；对照 `Vec.new()` 后 `push` 64 次：`t1.byDomain.vecInstances === 1`、`t2.simVecReallocs > 0`、`t2.simVecCopiedElems > 0`，且 `t2.abstractSteps` 呈线性阶而非 $O(N^2)$；
-   - **五存储域与安全检查计数覆盖**：分别验证 `heap`、`allocStack`、`BumpArena`、`newHandle`（含释放后再建命中 `handleReusedSlots`）、`gc`、`.clone()`、聚合复制、`handleGet`、`fenceBorrow`、`boundsChecks` 与 `@extern` `hasExternStubs: true` 精确记账；
-   - **异常出口零跨测污染**：同一 `Loaded` 实例先跑一条触发 `Fault` / `Violation` / `StepLimit` 的测试（断言其 `profile.aborted === true`），紧接跑一条纯标量空测试，断言第二条测试各项分配与检查计数严格为 `0`；
+   - **二维空间效率与内存局部性区分度（`Q5`）**：构造相同元素规模（如 $N = 128$ 个 `i64`）的三组对照用例——① `Vec<i64>` 顺序遍历、② `heap` 单向链表遍历、③ `handle(own)` + `handle` 弱柄双向链表遍历——断言 `spaceEfficiency` 与 `localityScore` 严格满足 `Vec (> 0.85, > 0.90)` $\gg$ `heap 链表 (< 0.35, < 0.25)` $>$ `handle 链表 (< 0.25, < 0.15)`，且 `Vec` 顺序遍历的 `l3SingleHopChases === 0 && l4DoubleHopHandleChases === 0`；同时验证纯标量算术空测试的 `spaceEfficiency === null && localityScore === null`；
+   - **五存储域与安全检查计数覆盖**：分别验证 `heap`、`allocStack`、`BumpArena`（确认同 chunk 顺序节点局部性显著高于散落 `heap` 节点）、`newHandle`（含释放后再建命中 `handleReusedSlots`）、`gc`、`.clone()`、聚合复制、`handleGet`、`fenceBorrow`、`boundsChecks` 与 `@extern` `hasExternStubs: true` 精确记账；
+   - **异常出口零跨测污染**：同一 `Loaded` 实例先跑一条触发 `Fault` / `Violation` / `StepLimit` 的测试（断言其 `profile.aborted === true`），紧接跑一条纯标量空测试，断言第二条测试各项分配、检查与拓扑计数严格为 `0`（`spaceEfficiency === null`）；
    - **逐字段确定性**：同一测试连续独立运行两次，`JSON.stringify(profile1) === JSON.stringify(profile2)`；
    - **真实 CLI 子进程测试**：实跑 `node src/jenny.ts run ...`（带与不带 `--profile` / `--json`），验证不带 `--profile` 输出不变、带 `--json --profile` 字段完整。
-2. 在 [`compiler/tools/regress.ts`](../../compiler/tools/regress.ts) 末尾登记新常驻项（`S2.6-1` 合入后取 **`E44`** `jrt 旁路计数分析器`），同步更新 [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1、`MEMORY.md` §5 等现行回归总项数（用 `grep` 核查，不改归档与 `tools/orchestrator/`）。
+2. 在 [`compiler/tools/regress.ts`](../../compiler/tools/regress.ts) 末尾登记新常驻项（当前 `E1`–`E44`，本单顺延取 **`E45`** `jrt 旁路计数分析器`），同步更新 [`docs/design/specs/tests/regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1、`MEMORY.md` §5 等现行回归总项数（用 `grep` 核查，不改归档与 `tools/orchestrator/`）。
 
 ## 3. 不做什么
 
@@ -94,7 +99,8 @@
 3. **撤回变异（在导出副本上做，不提交）**：
    - **M1**：在 `compiler/runtime/profiler.ts` 临时加一行 `let leak = 0;`，确认 `E37`（`state_guard.ts`）立即变红；
    - **M2**：注释掉 `runOneInner` `catch` 分支的 `profEndTest` 调用，确认 `profiler_tests.ts` 异常跨测隔离断言变红；
-   - **M3**：让 `Vec.push` 不走 `simCap` 模拟而每次计扩容，确认 `with_capacity` 区分单测变红。
+   - **M3**：让 `Vec.push` 不走 `simCap` 模拟而每次计扩容，确认 `with_capacity` 区分单测变红；
+   - **M4**：将 `handleGet` / `box` 解引用错误归入 `L1`（权重 `1`）或漏计块头税，确认 `Vec` vs `heap`/`handle` 链表二维评分区分单测立即变红。
 4. `node tools/preflight.ts --task T-20261201-jrt-profiler-a1 --base origin/develop`（手动模式 `--base develop`）退出码 `0`。
 5. **闭环**：补全任务日志（含 `impact-predict`、关态耗时实测、撤回变异输出、`## 需留意事项（告知）` 与 `## 流程摩擦`），在本交接单末尾追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
 

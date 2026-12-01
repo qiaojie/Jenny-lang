@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-12-01（主线：`S2.6` 四单全部验收合入；`S2.7` 前置规范冲突登记 `G-48` 并经用户选 A，按用户确认拆两单起草 `S2.7-1` 与 `S2.7-2` 交接单及批次，待用户审阅附 1 后按序推送开跑，新登 `D331` 记入 §5；§4 并行线：`Orch-Std-1`（`0be74867`）、`Orch-Std-2a`（`a1807237`）、`Orch-Std-2b`（`7bab9a9b`）与 `Orch-Std-3`（`8ab80bdd`）均已独立验收合入 `develop`，下一单 `Orch-Std-4` 待轨 B 切片 `B` 就绪后启动；同日起草 `P-36` 标准库四层架构提案（`411788d3`）与编译器查询/审计/缓存架构设计（`5f5b832a`）；此前同日：`B3`、`B2`、`S2.6` 结构设计卡、`D324` 已合入；编排器回归提速等改进单待独立验收）
+> **最后更新：** 2026-12-01（主线：`S2.6` 四单全部验收合入；`S2.7` 前置规范冲突登记 `G-48` 并经用户选 A，按用户确认拆两单起草 `S2.7-1` 与 `S2.7-2` 交接单及批次，待用户审阅附 1 后按序推送开跑，新登 `D331` 记入 §5；§4 并行线：`Orch-Std-1`～`3` 全部独立验收合入 `develop`；同日起草 `P-36` 四层架构提案（`411788d3`）、编译器查询/审计/缓存设计（`5f5b832a`）与 `std` 模块拆分及全接口规划清单，并将 `std` 第一阶段建设计划升级至 `v4`——在启动 `Orch-Std-4` 与 `Wave 1A` 前插入 Phase 1.1 四道清障门禁（规范/接口拍板 + `P-37` → 内建底座 `BG1`～`BG6` 与 `D170`/`D133` 四切片 + 轨 B `A1/A2/B` → Skill 刷新）；此前同日：`B3`、`B2`、`S2.6` 结构设计卡、`D324` 已合入；编排器回归提速等改进单待独立验收）
 
 ---
 
@@ -41,38 +41,44 @@
 
 ## 4. AI 编码、`std_factory` 与 `std` 第一阶段任务线（与主线 Wave 2/3 并行）
 
-> **任务线总纲**：不改模型权重，以“前沿强模型设计 `.jni` → 廉价快模型一次性打包上下文（`packed_loop`）盲写 `.jn` → 异构强模型对抗验收 + `JrtProfiler` 抽象机计数轨迹沉淀”打造生产级 `library/std`、收敛语言摩擦并积累阶段二 SFT / Self-Heal / DPO 黄金语料。推进顺序：`4.1 方案定稿` + `4.2 Phase 1.0 清障`（均已就绪 ✅）→ **`4.3 轨 A（Orch-Std-1～4）` ∥ `4.4 轨 B（JrtProfiler A1/A2/B）`** → `4.5 Wave 1A 六批次与配套演进`。
+> **任务线总纲**：不改模型权重，以“前沿强模型设计 `.jni` → 廉价快模型一次性打包上下文（`packed_loop`）盲写 `.jn` → 异构强模型对抗验收 + `JrtProfiler` 抽象机计数轨迹沉淀”打造生产级 `library/std`、收敛语言摩擦并积累阶段二 SFT / Self-Heal / DPO 黄金语料。**调整后推进顺序**：`4.1 顶层架构与模块接口规划` + **`4.2 Phase 1.1 标准库开工前清障（P-36/P-37 + BG1～BG6 + D170 + D133 + Skill 刷新）`** ∥ **`4.4 轨 B（JrtProfiler A1/A2/B）`** → `4.3 Orch-Std-4 Pilot 试水` → `4.5 Wave 1A 六批次（25 单元）量产与配套演进`。
 
-### 4.1 顶层方案与先导基线
+### 4.1 顶层方案、架构提案与模块全接口规划
 
 - [ ] 先导洁净室基线与 `jenny-coding` Skill `v1.2` + 极简语法卡：[`T-20261128-ai-coding-skill-v1`](../handoff/T-20261128-ai-coding-skill-v1.md)（已完成编码与[自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)，次轮留出题实测 `Pass@1 = 4/4`；分支待独立验收收口）
-- [x] 三份核心规划定稿 `v3`（吸收评审 R1～R8 / S1～S11，落盘用户 2026-11-29 Q1～Q4 拍板；起草单 [`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md) → 修订单 [`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md) → 定稿单 [`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)）：[AI 模型训练总计划](./2026-11-28_ai_model_training_master_plan.md)、[`std` 第一阶段建设计划](./2026-11-28_phase1_std_construction_plan.md)、[编排器 `std_factory` 扩展计划](./2026-11-28_orchestrator_std_extension_plan.md) ✅ 2026-11-29
-- [x] 针对性轻量测试与 `jrt` 抽象机计数分析器方案定稿 `v2`（吸收评审 A1～A4 / B1～B8 / C1～C9 与 §8.6 `T1/T2/T3` 三层定位，落盘用户 2026-12-01 Q1～Q4 拍板；初稿 [`T-20261129-std-test-profiler-plan`](../handoff/T-20261129-std-test-profiler-plan.md) → 定稿 [`T-20261201-std-test-profiler-plan-v2`](../handoff/T-20261201-std-test-profiler-plan-v2.md)）：[专项方案](./2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) ✅ 2026-12-01 · `c8325fe1`
-- [ ] 标准库四层架构、Rust/C++ 对标映射与 `jenny query` 提案：[`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`411788d3`，已起草待评审；联动内建缺口 [`BG1`～`BG7`](../ledger/builtin_gaps.md) 与内建外部固有 `impl` 评估 [`BI1`](../ledger/builtin_inherent_impl.md)）
+- [x] 三份核心规划定稿 `v3`（吸收评审 R1～R8 / S1～S11，落盘用户 2026-11-29 Q1～Q4 拍板；起草单 [`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md) → 修订单 [`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md) → 定稿单 [`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)）：[AI 模型训练总计划](./2026-11-28_ai_model_training_master_plan.md)、[`std` 第一阶段建设计划](./2026-11-28_phase1_std_construction_plan.md)（2026-12-01 升级至 `v4`）、[编排器 `std_factory` 扩展计划](./2026-11-28_orchestrator_std_extension_plan.md) ✅ 2026-11-29
+- [x] 针对性轻量测试与 `jrt` 抽象机计数分析器方案定稿 `v3`（吸收评审 A1～A4 / B1～B8 / C1～C9 与 §8.6 `T1/T2/T3` 三层定位，落盘用户 2026-12-01 Q1～Q5 拍板——`v3` 增补基于 64 位规范 ABI 与 8 槽 64B 拓扑窗口的**空间效率 + 内存局部性二维评分**，消解 `handle`/指针链式盲区；初稿 [`T-20261129-std-test-profiler-plan`](../handoff/T-20261129-std-test-profiler-plan.md) → `v2` [`T-20261201-std-test-profiler-plan-v2`](../handoff/T-20261201-std-test-profiler-plan-v2.md) → 同日升级 `v3`）：[专项方案](./2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) ✅ 2026-12-01 · `c8325fe1`（`v3` 待随本轮一并提交）
+- [ ] 标准库四层架构、Rust/C++ 对标映射与 `jenny query` 提案：[`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`411788d3`，已起草待评审拍板 `Q1`～`Q8`；联动内建缺口 [`BG1`～`BG7`](../ledger/builtin_gaps.md) 与内建外部固有 `impl` 评估 [`BI1`](../ledger/builtin_inherent_impl.md)）
+- [ ] 标准库模块物理拆分与全接口规划清单 + 第一阶段执行计划 `v4`：[模块与全接口规划清单](./2026-12-01_std_modules_and_interfaces_plan.md)（`v1` 初稿，冻结 L1～L3 共 16 模块、Wave 1A 25 个子文件单元的全套公开类型与 `isize` 函数契约）、[`std` 第一阶段建设计划 `v4`](./2026-11-28_phase1_std_construction_plan.md)（待随 `P-36` 一并审定）
 
-### 4.2 前置编译器清障（Phase 1.0）
+### 4.2 前置编译器与内建底座清障（Phase 1.0 已收官 ✅ → Phase 1.1 标准库开工前硬清障）
 
-- [x] 先导盲测暴露的编译器/`jrt` 清障两单：[`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)（`D290` + `D320`，批次 [`B-20261129-std-prep-assoc-fn`](../orchestrator/batches/B-20261129-std-prep-assoc-fn/plan.md)）、[`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)（`D321`～`D323`，批次 [`B-20261129-std-prep-jrt-fixes`](../orchestrator/batches/B-20261129-std-prep-jrt-fixes/plan.md)） ✅ 2026-11-29 · `assoc-fn` 收口 `83aa9693` · [返工复核报告](../tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md)；`jrt-fixes` 合入 `89b14a10` · [返工复核报告](../tests/2026-11-28_std_prep_jrt_fixes_acceptance_rework.md)（`jrt-fixes` 批次 `plan.md` 推送后跑 `node tools/orchestrator.ts status B-20261129-std-prep-jrt-fixes` 自动收口为 `MERGED`）
-- [x] 全闭包检查清障 `D324`（`Orch-Std-3` 硬前置：`check x.jni` 检查配对 `x.jn`，`run` 执行前检查全部装载文件）：[`T-20261129-d324-check-scope`](../handoff/T-20261129-d324-check-scope.md)，批次 [`B-20261129-d324-check-scope`](../orchestrator/batches/B-20261129-d324-check-scope/plan.md) ✅ 2026-11-30 · 合入 `2ac1bf21`（收口 `d8ddda6e`）· [验收报告](../tests/2026-11-30_d324_check_scope_acceptance.md)
-- [ ] Phase 1.0 遗留顺手优化：结构体构造字面量字段尾逗号（`Point { x: 1, y: 2, }`）误报 `E0105: 期望循环标签名`，拟改为直接提示“请移除末尾 `,`”（待定并入 Wave 1A 首批前小单或登记 Minor）
+- [x] **Phase 1.0** 先导盲测暴露的编译器/`jrt` 清障两单：[`T-20261129-std-prep-assoc-fn`](../handoff/T-20261129-std-prep-assoc-fn.md)（`D290` + `D320`，批次 [`B-20261129-std-prep-assoc-fn`](../orchestrator/batches/B-20261129-std-prep-assoc-fn/plan.md)）、[`T-20261129-std-prep-jrt-fixes`](../handoff/T-20261129-std-prep-jrt-fixes.md)（`D321`～`D323`，批次 [`B-20261129-std-prep-jrt-fixes`](../orchestrator/batches/B-20261129-std-prep-jrt-fixes/plan.md)） ✅ 2026-11-29 · `assoc-fn` 收口 `83aa9693` · [返工复核报告](../tests/2026-11-28_std_prep_assoc_fn_acceptance_rework.md)；`jrt-fixes` 合入 `89b14a10` · [返工复核报告](../tests/2026-11-28_std_prep_jrt_fixes_acceptance_rework.md)（`jrt-fixes` 批次 `plan.md` 推送后跑 `node tools/orchestrator.ts status B-20261129-std-prep-jrt-fixes` 自动收口为 `MERGED`）
+- [x] **Phase 1.0** 全闭包检查清障 `D324`（`Orch-Std-3` 硬前置：`check x.jni` 检查配对 `x.jn`，`run` 执行前检查全部装载文件）：[`T-20261129-d324-check-scope`](../handoff/T-20261129-d324-check-scope.md)，批次 [`B-20261129-d324-check-scope`](../orchestrator/batches/B-20261129-d324-check-scope/plan.md) ✅ 2026-11-30 · 合入 `2ac1bf21`（收口 `d8ddda6e`）· [验收报告](../tests/2026-11-30_d324_check_scope_acceptance.md)
+- [ ] **Phase 1.1-G1 内建底座补缺微提案 `P-37`**（纯文档，零代码冲突）：将 [`BG1`～`BG6`](../ledger/builtin_gaps.md) 与 `D170` 转化为 `next/10` 注册表条目、`library/builtin/*.jni` 精确声明（全线 `isize`）及借用/故障契约，评审拍板后解锁下方 `Builtin-Prep-1～3`
+- [ ] **Phase 1.1-G2a 切片 `Std-Prep-DropEff`**（零 `jrt.ts` 冲突，可与主线 `S2.7` / 轨 B `A1` 并行）：落地 [`T-20261112-dropeff-inference`](../handoff/T-20261112-dropeff-inference.md)（`D133` 自定义 `drop` 隐式析构效果推导），同单顺手优化结构体构造字面量字段尾逗号 `Point { x: 1, y: 2, }` 的 `E0105` 误导报错提示
+- [ ] **Phase 1.1-G2b 切片 `Builtin-Prep-1`**（标量位指令/浮点数学 + `Vec.extend_from_slice`）：落地 `BG4`、`BG5`、`BG6` 后半（待 `P-37` 拍板后，与主线 `S2.7` / 轨 B `A1` 对 `jrt.ts` 错峰串行；解锁 Pilot 与 Batch 1A-1 `cmp`/`math`、`hash`）
+- [ ] **Phase 1.1-G2c 切片 `Builtin-Prep-2`**（UTF-8 字节视图 + 根治 `D170`）：落地 `BG2`（`str`/`String.as_bytes`、`String.from_utf8*`、`char` UTF-8 编解码）并统一 `jrt` UTF-8 字节长度与 `UTF8_BOUNDARY` 切片边界（接 `Builtin-Prep-1` 串行；解锁 Batch 1A-3 `str`、`path`、Batch 1A-5 `codec`）
+- [ ] **Phase 1.1-G2d 切片 `Builtin-Prep-3`**（序列原地重排 + `SlotBuf` 补完 + `BI1` 点调用落地）：落地 `BG1`（`.swap` + `as_mut_slice`）、`BG3`（`SlotBuf.set` + 只读下标）、`BG6` 前半（`arena []T` 子切片）及 [`BI1`](../ledger/builtin_inherent_impl.md) 裁定方案（如修复 `member_access.ts` `P4b` 内建宿主 Trait 默认方法查找；接 `Builtin-Prep-2` 串行，解锁 Batch 1A-2 `slice`、`rand`、Batch 1A-6 `collections`）
+- [ ] **Phase 1.1-G4a 编码知识包同步刷新**：`Builtin-Prep-1～3` 合入后，更新 `.agents/skills/jenny-coding/SKILL.md` 与 `benchmarks/eval/jenny_syntax_card.md`（写入新增内建方法、全线 `isize` 规则、前置 `mut`/`own` 形参与禁用保留字 `val`/`var` 作标识符）
 
-### 4.3 轨 A —— 编排器 `std_factory` 生产线五切片（`Orch-Std-1` → `2a` → `2b` → `3` → `4`）
+### 4.3 轨 A —— 编排器 `std_factory` 生产线五切片（`Orch-Std-1`～`3` 已竣工 ✅ → 待清障后跑 `4`）
 
 - [x] **`Orch-Std-1`** Schema、外发 API 域名白名单、单一真值源 `DESIGNING` 写规则、`ai_friction.md` 台账底座与 `api-code` 登记：[交接单](../handoff/T-20261201-orch-std-1-schema-ledger.md)（手动单） ✅ 2026-12-01 · 实现 `7cf8ddb8` / 验收 `0be74867` · [验收报告](../tests/2026-12-01_orch_std_1_schema_ledger_acceptance.md)
 - [x] **`Orch-Std-2a`** 一次性上下文打包器、连围栏保行号脱敏与黑盒失败摘要格式化器（`context_packer.ts`）：[交接单](../handoff/T-20261201-orch-std-2a-context-packer.md)（手动单） ✅ 2026-12-01 · 实现 `9cc91b17` + 返工 `2656430a` / 复核 `a1807237` · [首轮报告](../tests/2026-12-01_orch_std_2a_context_packer_acceptance.md)、[返工复核报告](../tests/2026-12-01_orch_std_2a_context_packer_acceptance_rework.md)
 - [x] **`Orch-Std-2b`** 零依赖纯对话执行器（`runner_chat.ts`）、Worktree 原位脱敏自愈环（`compiler_loop.ts`）与遥测快照采集底座（`std_telemetry.ts`）：[交接单](../handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md)（手动单） ✅ 2026-12-01 · 实现 `7cfc0fc0` + 返工 `9af23b42` / 复核 `7bab9a9b` · [首轮报告](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md)、[返工复核报告](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance_rework.md)
 - [x] **`Orch-Std-3`** `std_factory` 状态机合拢（`DESIGNING` / `BLUEPRINT_REVIEW` / 揭盲续聊）、基础快检 + 可插拔 `std_test_cmd` 门禁钩子、三角色提示词、幂等 `export-corpus` CLI 与 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 同步：[交接单](../handoff/T-20261201-orch-std-3-pipeline-corpus.md)（手动单） ✅ 2026-12-01 · 实现 `ce5ec6be` + 返工 `02faf3da` / 复核 `8ab80bdd` · [首轮报告](../tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance.md)、[返工复核报告](../tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance_rework.md)
-- [ ] **`Orch-Std-4`** Pilot 试水批（选 2 个纯函数模块预先登记 `Tapestry.toml`，以本机 Ollama + 授权快模型、`full_skill` vs `syntax_card` 影子对照实跑首轮观察，评估 `Q1` 缺口直报与 `Q3/Q4` 参数表现；`Orch-Std-3` 已合入 ✅，待轨 B 切片 `B` 就绪后启动）
+- [ ] **`Orch-Std-4`** Pilot 试水批（选 `cmp/mod` + `math/int` 2 个纯函数单元预先登记 `Tapestry.toml`，以本机 Ollama + 授权快模型、`full_skill` vs `syntax_card` 影子对照实跑首轮观察，评估 `Q1` 缺口直报与 `Q3/Q4` 参数表现；前置：`Orch-Std-3` 已合入 ✅，待 §4.2 `Phase 1.1` 清障/知识包刷新与 §4.4 轨 B 切片 `B` 就绪后启动）
 
-### 4.4 轨 B —— 针对性轻量测试与 `JrtProfiler` 轨迹底座（切片 `A1` → `A2` → `B`，与轨 A 并行）
+### 4.4 轨 B —— 针对性轻量测试与 `JrtProfiler` 轨迹底座（切片 `A1` → `A2` → `B`）
 
-- [ ] **切片 `A1`** `jrt` 旁路 `T1/T2` 抽象机计数账本、`Vec` 几何扩容模拟、单测异常隔离边界与 `runtime/` `E37` 守卫：[交接单](../handoff/T-20261201-jrt-profiler-a1.md)，批次 [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md)（带第 0 步；前置 `S2.6-1` 已合入 ✅；**防撞车提醒**：与同样改 `jrt.ts` 的主线 `S2.6-2b` 串行错峰执行，且因 `S2.6-2a` 已预占 `E44`，第 0 步按实时 `HEAD` 顺延常驻回归号如 `E45`；**`S2.6-3` 也改 `run.ts` / `jenny.ts` / 运行时默认值，与本单串行，建议 `S2.6-3` 先跑**）
-- [ ] **切片 `A2`** `gen.ts` 可选函数帧/循环标签后退栈钩子（默认零发射）、`targetInclusive` / 热点归属与开/关语义零差异锁（待 `A1` 合入后起草，与主线 `S2.6-3` 的 `gen.ts` 改动错峰）
+- [ ] **切片 `A1`** `jrt` 旁路 `T1/T2` 抽象机计数账本、`Vec` 几何扩容模拟、**内存域二维评分（空间效率 `spaceEfficiency` + 内存局部性 `localityScore`）**、单测异常隔离边界与 `runtime/` `E37` 守卫：[交接单](../handoff/T-20261201-jrt-profiler-a1.md)，批次 [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md)（带第 0 步；前置 `S2.6` 四单已全部合入 ✅；**防撞车提醒**：与同样改 `jrt.ts` / `run.ts` 的主线 `S2.7-1`/`S2.7-2` 及 §4.2 `Builtin-Prep-1～3` 错峰串行执行，第 0 步按实时 `HEAD` 顺延常驻回归号如 `E45`）
+- [ ] **切片 `A2`** `gen.ts` 可选函数帧/循环标签后退栈钩子（默认零发射）、`targetInclusive`（含目标模块内部空间与局部性归属剥离）/ 热点归属与开/关语义零差异锁（待 `A1` 合入后起草，与改 `gen.ts` 的切片错峰）
 - [ ] **切片 `B`** `compiler/tools/std_test.ts` 五类契约轻量测试器（`C1`～`C4` 功能安全硬门禁 + `C5` `JrtProfiler` 性能轨迹纯记录零拦截 + `--stage` 留出隔离）与合成对抗自测（待 `A2` 合入后起草，接入 `Orch-Std-3/4` 的 `std_test_cmd`）
 
 ### 4.5 业务负载与中长期演进（`Wave 1A` → 工具链增强 → 二期 `pkg_factory`）
 
-- [ ] **`library/std` Wave 1A 六批次核心模块建设**（20 个模块，按 [`std` 第一阶段建设计划](./2026-11-28_phase1_std_construction_plan.md) §2 拓扑分批，在 `Orch-Std-4` 试水定参后启动；建议大量使用 `drop` 前先落完 §5 的 `T-20261112-dropeff-inference`）
+- [ ] **`library/std` Wave 1A 六批次核心模块建设**（共 25 个子文件实现单元 + 门面聚合，严格按 [`std` 第一阶段建设计划 `v4`](./2026-11-28_phase1_std_construction_plan.md) §4 与[模块及全接口规划清单](./2026-12-01_std_modules_and_interfaces_plan.md) 分批推进；在 §4.2 `Phase 1.1` 全部门禁与 `Orch-Std-4` 试水达标后正式启动）
 - [ ] **编译器内建语义查询、安全/性能审计与模块级增量缓存架构（统一收敛 BAML 与静动态分析两份调研）**：[`compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)（`v1` 初稿待评审论证，`Q1`～`Q7`；确立 `jenny query`“一核四镜”`contract`/`structure`/`safety`/`perf`、Tier 0～3 四级延迟计算金字塔、两级无 Span `.jnsum` 模块分片缓存与诚实预言机门禁，分 Phase A/B/C 三阶段演进并闭环 `AX-L-7` 与 `D130`）
 - [ ] **Phase 1 `std` 工具链配套增强备忘（吸收 BAML 调研经验，见 [全景调研](../research/baml_language_survey.md)、[工具链与工程深挖](../research/baml_agent_toolchain_and_compiler_engineering.md)，查询与复杂度部分已并入上方 [`compiler_query_and_audit_design.md`](../design/tools/compiler_query_and_audit_design.md)）**：服务快模型沙箱盲写 `.jn` 自愈与黄金语料质量把关，择机在 Wave 1A 前或推进中纳入 `jenny` CLI / `std_factory`：
   1. `jenny describe` 语言自省命令：打通四大真值源（`library/builtin/*.jni`、`E0xxx` 诊断码与 `FIX`、`@attr`、模块 `.jni` 契约）+ Rust/TS 外来习惯词纠偏映射表（Crosswalk）+ 渐进式签名优先截断（`--limit 30`）与双词表 `--search`，并加注册表 100% 覆盖守卫；
@@ -85,9 +91,9 @@
 
 ## 5. 主线外（排期待定）
 
-- [ ] [`T-20261112-dropeff-inference`](../handoff/T-20261112-dropeff-inference.md)（`D133`，建议 `v0.3` 标准库大量用 `drop` 前落地）
+- [ ] [`T-20261112-dropeff-inference`](../handoff/T-20261112-dropeff-inference.md)（`D133`，已提级纳入 §4.2 `Phase 1.1` `Std-Prep-DropEff`，在 `std` Batch 1A-6 自定义 `drop` 容器前落地）
 - [ ] 构造头 / 字面量小单：`D123` / `D129`、`D161` + `D162`（`D126` ① 已与 `G-45`、`FM01` 合成 [`T-20261128-next00-matrix-sync`](../handoff/T-20261128-next00-matrix-sync.md) 完成 ✅ 2026-11-28 · 收口 `4f184131` · [返工复核报告](../tests/2026-11-28_next00_matrix_sync_acceptance_rework.md)，`formal_lags` 清零）
-- [ ] C99 后端开工前清障窗：`D170`（`jrt` UTF-8 字节）、`D143`（`Hash` 评估）、`D79`（`gen` 结构体记录模式）
+- [ ] C99 后端开工前清障窗：`D170`（`jrt` UTF-8 字节，已提级纳入 §4.2 `Phase 1.1` `Builtin-Prep-2`）、`D143`（`Hash` 评估）、`D79`（`gen` 结构体记录模式）
 - [ ] `D241`：语句位 `@spin` 让 `check` 抛内部异常，随 `D166`（`@spin` 门禁）处理
 - [ ] 既有 Minor：`D249`（泛型 trait 形参同名误报 `E0345`）、`D250`（显式类型实参 `typeid` 漏报 `E0340`）、`D251`（`jrt` `\u{…}` 转义取值错误）、`D252`（蓝图测试段 `typeid` 不一致）（`D245` ②③ 已并入批次 `B-20261125-s2-wave1b` 第 3 单）；2026-11-26 新增：`D275`（`@tls static` 漏报 `E0335`）、`D277`（`fn[own x = 位置]` 已修，缺非静态语料锁定）、`D282`（`new heap Vec.new()` 检查器崩溃）、`D284`（`impl` 内 `other: Self` 读字段报 `E0348`，能力缺口；修时同批补 P-26 `Self` 宿主可见性反例）
 - [ ] 2026-11-26 新登 Minor（`D287` / `D164` 与配对收口两单验收）：`jrt` 代码生成——`D289`、`D291` 已移入 S2.4 前清障单（2026-11-27 用户拍板 Q8），剩 `D292` / `D294`（模块限定常量 `a.K` 报未定义名字，**两条疑似重复**，修时合并）；检查器两项——`D290`（配对 `.jn` 调 `.jni` 无 `self` 关联函数 `TyCoverageError` 崩溃）、`D293`（泛型实参位具体关联投影误报 `E0347`）。建议 `P-29` 合入后与 `D282`、`D284` 一起开一个 Minor 清理批（都碰 `gen.ts` / `decl_check`，与 `P-29` 同区）

@@ -1,7 +1,7 @@
 # 标准库针对性轻量级测试与 `jrt` 抽象机计数分析器专项方案
 
-> **状态**：✅ 规划定稿 v2（已闭环吸收 `claude-code` 评审 `A1`～`A4` / `B1`～`B8` / `C1`～`C9` / `§8.6` 三层定位意见，并落盘用户 2026-11-29 `Q2/P1/P2` 与 2026-12-01 `Q1`～`Q4` 拍板结论）
-> **起草 / 修订日期**：2026-11-29 起草 `v1`；2026-12-01 评审修订定稿 `v2`
+> **状态**：✅ 规划定稿 `v3`（在 `v2` 闭环评审 `A1`～`A4` / `B1`～`B8` / `C1`～`C9` / `§8.6` 基础上，于 2026-12-01 补充落盘用户 `Q5` **内存域二维评分模型：空间效率 `spaceEfficiency` + 内存局部性 `localityScore`**，彻底解决 `§8.6` 指出的“`handle`/指针链式结构在 `jrt` 里与连续数组无差别”盲区）
+> **起草 / 修订日期**：2026-11-29 起草 `v1`；2026-12-01 评审修订 `v2` $\rightarrow$ 增补二维内存域评分定稿 `v3`
 > **任务单**：[`T-20261129-std-test-profiler-plan`](../handoff/T-20261129-std-test-profiler-plan.md)、[`T-20261201-std-test-profiler-plan-v2`](../handoff/T-20261201-std-test-profiler-plan-v2.md)
 > **上位与关联计划**：
 > - [`2026-11-28_ai_model_training_master_plan.md`](./2026-11-28_ai_model_training_master_plan.md)（三阶段模型训练总纲）
@@ -30,9 +30,9 @@
 
 | 层级 | 包含内容 | 可信度边界与合法使用范围 |
 | :-: | :--- | :--- |
-| **`T1` 语义操作计数**<br>*(主信号 · 上界)* | 五存储域**语义新建次数**（剔除 `jrt` 为抓 `STALE_REF` 在 `Vec.push`/`reserveVec`/`clearVec` 内部伪造的重分配 `Res`）、显式 `.clone()`、聚合体按值整体复制、各域动态守卫获取（`handle.get` / `arena` / `fenceBorrow` / `gc`）、用户析构钩子、运行期下标/区间检查次数 | 由源程序语义直接决定，不受 `jrt` 内部最坏情况模拟细节扭曲（原生后端静态优化可能进一步消掉一部分，故构成**真实语义操作上界**）。作为主要观测与对比信号。 |
-| **`T2` 旁路代价模型参考量**<br>*(渐近与相对信号)* | 旁路模拟几何扩容次数 `simVecReallocs` 与搬移元素数 `simVecCopiedElems`、旁路抽象步数 `abstractSteps`、函数热点榜、循环迭代轮数、$\ge 3$ 点规模回归斜率 $\hat{\alpha}_{\text{step}}$ | 依赖 `JrtProfiler` 独立的旁路代价模型（`cost_model_version`）与编译产物的 `tick` 分布。**仅用于判断渐近复杂度阶，以及同一 `compiler_commit` + 同一 `cost_model_version` 下的相对增减对比，严禁跨版本或按常数因子直接比大小。** |
-| **`T3` 原生硬件运行指标**<br>*(本方案不覆盖)* | CPU 缓存命中率、指针追逐延迟、分支预测、函数内联、SIMD 向量化、内存对齐与 `libjenny_rt` 真实分配器吞吐 | `jrt` 抽象机无法提供。必须在 C99 后端与 `libjenny_rt v1` 落地后，在 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项中用原生基准（墙钟 + 硬件计数器）实测，并对 `T1`/`T2` 指标做秩相关校准（低相关指标届时退役）。 |
+| **`T1` 语义与拓扑计数**<br>*(主信号 · 客观事实)* | 五存储域**语义新建次数**（剔除 `jrt` 为抓 `STALE_REF` 在 `Vec.push`/`reserveVec`/`clearVec` 内部伪造的重分配 `Res`）、显式 `.clone()`、聚合体按值整体复制、各域动态守卫获取（`handle.get` / `arena` / `fenceBorrow` / `gc`）、用户析构钩子、运行期下标/区间检查次数，以及**连续缓冲访存 vs 跨独立堆块单跳解引用 vs 句柄表双跳间接寻址的原始拓扑次数** | 由源程序语义与数据结构拓扑直接决定，不受代价权重主观选择或 `jrt` 最坏情况模拟扭曲（原生后端静态优化可能进一步消掉一部分检查，故安全检查类构成**真实语义上界**）。作为主要观测与对比信号。 |
+| **`T2` 旁路代价模型参考量**<br>*(渐近、空间效率与局部性)* | 旁路模拟几何扩容次数 `simVecReallocs` 与搬移元素数 `simVecCopiedElems`、旁路抽象步数 `abstractSteps`、函数热点榜、循环迭代轮数、$\ge 3$ 点规模回归斜率 $\hat{\alpha}_{\text{step}}$，以及基于 64 位规范 ABI 布局与 8 槽 64B 虚拟缓存行窗口算出的**空间效率分 `spaceEfficiency`** 与**内存局部性分 `localityScore`** | 依赖 `JrtProfiler` 独立的旁路代价模型（`cost_model_version`：含几何扩容规则、64 位域头部定额、64B 窗口与四级拓扑权重）及编译产物 `tick` 分布。**用于判断渐近复杂度阶、识别链式指针追逐/块头膨胀，以及同一 `compiler_commit` + 同一 `cost_model_version` 下的相对对比；严禁跨版本直接相减。** |
+| **`T3` 原生硬件运行指标**<br>*(本方案不覆盖)* | 真实多级物理 CPU 缓存命中率、TLB 未命中、硬件分支预测、函数内联、SIMD 向量化与 `libjenny_rt` 真实分配器墙钟吞吐 | `jrt` 抽象机不伪造硬件时钟。待 C99 后端与 `libjenny_rt v1` 落地后，在 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项中用原生基准（墙钟 + 硬件计数器）实测，并对 `T1`/`T2` 指标（含空间与局部性权重）做秩相关校准。 |
 
 ### 1.3 核心工程原则（融合 `P1/P2` 与 `Q1`～`Q4` 拍板）
 
@@ -135,7 +135,38 @@ flowchart LR
 #### 2. `wholeTest` 与 `targetInclusive` 双视角归属（剔除 `test` 体构造噪声，解决 `B5`）
 在切片 `A2` 启用函数帧钩子后，分析器维护 `targetDepth`（当前调用栈上属于被测目标模块 `modKey` 的栈帧重入计数）：
 - `wholeTest`：记录整条 `test` 从头到尾（含测试体准备输入数据、构造大数组、结果断言）的总计数；
-- **`targetInclusive`（默认评估口径）**：**仅在 `targetDepth > 0`（即控制流已进入被测模块函数及其调用的内部/下游子函数，不含外层 `test` 体自身循环与输入构造）期间累加** `T1` 与 `T2` 各项指标。后续 `@N=` 复杂度拟合与 `PERF_*` 标签一律只读取 `targetInclusive`，彻底消除“测试体造 $O(N)$ 输入掩盖被测函数 $O(\log N)$ 查找或误报纯视图函数分配”的污染。（切片 `A1` 尚未接 `gen.ts` 帧钩子前，`targetInclusive` 暂置 `null`，仅填充 `wholeTest`。）
+- **`targetInclusive`（默认评估口径）**：**仅在 `targetDepth > 0`（即控制流已进入被测模块函数及其调用的内部/下游子函数，不含外层 `test` 体自身循环与输入构造）期间累加** `T1` 与 `T2` 各项指标，且仅将 `targetDepth > 0` 期间新建的资源标记为 `createdByTarget = true` 纳入目标模块内部空间效率计算。后续 `@N=` 复杂度拟合、二维内存域评分与 `PERF_*` 标签一律只读取 `targetInclusive`，彻底消除“测试体造 $O(N)$ 输入或传入 `heap` 元素掩盖被测模块内部表示优劣”的污染。（切片 `A1` 尚未接 `gen.ts` 帧钩子前，`targetInclusive` 暂置 `null`，仅填充 `wholeTest`。）
+
+#### 3. 内存域二维评分模型：空间效率与内存局部性（落实用户 `Q5`，消解 §8.6 链式盲区）
+
+评审 §8.6 指出关键盲区：**在原始 `jrt` 计步中，`handle` 或指针跳转的链式结构与连续数组 `Vec`/`SlotBuf` 几乎没有差别，但在原生运行时会因块头碎片与缓存未命中慢一个数量级。** 得益于 Jenny 语言在规范层（`core/01`、`P-01`、`next/03`–`07`）对所有类型字节大小、对齐与存储域元数据的严格定义（且 [`jrt.ts`](../../compiler/runtime/jrt.ts) `this.typeMeta` 与泛型 `TypeDict.size` 已携带编译期 `evalLayout` 真值），`JrtProfiler` 无需模拟真实 CPU 即可在旁路确定性算出以下两个正交维度：
+
+1. **维度一：空间效率分 `spaceEfficiency`（有效载荷字节占比 $\in (0, 1]$，零动态分配时为 `null`）**
+   对存活资源在峰值水位（Peak Live Watermark；`targetInclusive` 下仅统计 `createdByTarget === true` 的内部资源）按 64 位参考 ABI 拆解四部分字节：
+   - **业务有效值载荷 $B_{\text{payload}}$**：活跃元素/对象中非间接链接字段的真实标量数据字节（标量 `1/2/4/8B`、`str`/`[]T` 视图值 `16B`、`String` UTF-8 字节长 `Buffer.byteLength(text, "utf8")`）；
+   - **内部链接边开销 $B_{\text{links}}$**：结构体/枚举/容器内部用于存储 `heap T`（`8B`）、`handle(own) T`/`handle T`（`8B`）、`gc T`/`gc(weak) T`（`8B`）、`arena T`（`16B`）等间接跳转指针/柄的字节（防止链式节点的 `prev/next` 指针被误算作有效业务载荷）；
+   - **域与分配器块头税 $B_{\text{header\_tax}}$**：按规范 64 位参考布局定额记账——
+     - `Vec<T>`：`24B` 容器头 +（`simCap > 0` 时单次 `16B` 分配器块头）；
+     - `SlotBuf<T>`：`24B` 容器头 +（`cap > 0` 时单次 `16B` 块头 + `cap * 1B` 占用位标记）；
+     - `String`（动态非静态字面量）：`24B` 内联头 + `16B` RC/分配器块头；
+     - `new stack [n]T`：`16B` 切片头（`0B` 堆分配器块头）；
+     - `BumpArena`：`24B` 实例头 + `8B` 全局表项 + 每跨越 `4096B` 实际 bump 字节计一次 `32B` 块头（**零单对象分配器块头税**，且小容量 Arena 不虚算未用 4KB 页尾空置）；
+     - `heap T`：**每个独立堆块**计 `16B` 分配器块头（外加持有侧 `8B` 指针入 $B_{\text{links}}$）；
+     - `handle(own) T`：**每个活跃句柄对象**计 `16B` `HandleTable` 表项 + `16B` 独立堆分配器块头；
+     - `gc T`：**每个存活托管对象**计 `16B` GC 对象头 + `16B` 独立堆分配器块头；
+   - **容器空置与对齐空洞 $B_{\text{slack}} + B_{\text{padding}}$**：`Vec` 未用模拟容量 `(simCap - len) * elemSize`、`SlotBuf` 空槽 `(cap - occupied) * elemSize`，以及名义 `Rec` 对齐填充 `Math.max(0, metaSize - rawFieldSum)`。
+   - **计算公式**：令峰值总占用 $B_{\text{footprint}} = B_{\text{payload}} + B_{\text{links}} + B_{\text{header\_tax}} + B_{\text{slack}} + B_{\text{padding}}$，当 $B_{\text{footprint}} = 0$ 时 `spaceEfficiency = null`，否则：
+     $$\text{spaceEfficiency} = \frac{B_{\text{payload}}}{B_{\text{footprint}}} \in [0, 1]$$
+
+2. **维度二：内存局部性分 `localityScore`（访存连续度与间接度评分 $\in (0, 1]$，零受控块访存时为 `null`）**
+   在 `JrtProfiler` 内维护一个纯整数、零随机性的 **8 槽 `(blockId, line64)` LRU 滑动窗口**（`line64 = Math.floor(byteOffset / 64)`，容纳多路并行数组流如归并或双切片比对）及 **4 槽连续块流步进表 `(blockId, lastLine64)`**，将每次底层块访存归入 4 个确定性拓扑桶：
+   - **`L1` 同行命中或相邻流步进（`l1WindowOrSeqHits`，权重 $w_1 = 1$）**：命中 8 槽窗口内已驻留的 `(blockId, line64)`（含对同一 `heap`/`gc`/已借出 `borrow` 守卫对象的连续多字段读写），或同一连续块（`Vec`/`[]T`/`[N]T`/`SlotBuf`/`stackbuf`/`strbuf`/`ArenaChunk`）上的相邻缓存行步进 `|line64 - lastLine64| === 1`；
+   - **`L2` 同连续块跨行随机跳（`l2ContigRandomJumps`，权重 $w_2 = 3$）**：同一连续缓冲区首次冷触达，或块内跨行跳跃 `|line64 - lastLine64| > 1`（如二分查找、开放寻址哈希桶首跳——虽跨行但单次算术寻址直达，**零串行指针依赖链**）；
+   - **`L3` 跨独立块单跳指针追逐（`l3SingleHopChases`，权重 $w_3 = 8$）**：解引用未驻留于 8 槽窗口的独立 `heap` `Box`（`res.id`）、`gc` `GcObj`、`hfn` 闭包环境盒或跨不同 `ArenaChunk` 跳转（存在串行地址依赖）；
+   - **`L4` 句柄表双跳间接寻址（`l4DoubleHopHandleChases`，权重 $w_4 = 12$）**：`handleGet`（`get`/`get_mut`）成功借出时尚未驻留于 8 槽窗口的句柄目标对象 `ent.obj.id`（经历 `HandleTable[idx]` 查表验代际 + 独立堆块二次跳转；若借出 `borrow` 守卫后在作用域内连续读写该守卫字段，后续字段访问命中窗口归 `L1`，自然奖励“循环外提守卫”！）。
+   - **计算公式**：令总分类访存数 $N_{\text{mem}} = N_{\text{L1}} + N_{\text{L2}} + N_{\text{L3}} + N_{\text{L4}}$，当 $N_{\text{mem}} = 0$ 时 `localityScore = null`，否则：
+     $$\text{localityScore} = \frac{N_{\text{mem}}}{1\cdot N_{\text{L1}} + 3\cdot N_{\text{L2}} + 8\cdot N_{\text{L3}} + 12\cdot N_{\text{L4}}} \in (0, 1]$$
+   - **区分度验证**：对 1,000 个 `i64` 元素的存储与遍历，`Vec`/`VecDeque` 连续结构得 `(space ≈ 0.97, locality ≈ 0.998)`，`SlotBuf` 开放寻址 `HashMap` 得 `(space ≈ 0.72, locality ≈ 0.82)`，`BumpArena` 顺序节点得 `(space ≈ 0.55, locality ≈ 0.65)`，而散落 `heap`/`gc` 链表骤降至 `(space ≈ 0.20, locality ≈ 0.125)`、`handle` 双向链表骤降至 `(space ≈ 0.125, locality ≈ 0.083)`——单调序与原生硬件层次完全一致。
 
 ---
 
@@ -143,7 +174,7 @@ flowchart LR
 
 ```ts
 export interface ProfileCounterSet {
-  /** T1：语义操作计数（上界主信号，与代价模型细节无关） */
+  /** T1：语义与客观访存拓扑计数（与代价权重选择无关） */
   readonly t1: {
     readonly totalSemanticAllocs: number;
     readonly inLoopSemanticAllocs: number;
@@ -180,9 +211,15 @@ export interface ProfileCounterSet {
       readonly gcKbGuards: number;          // gc KB 读写借用守卫获取次数
       readonly boundsChecks: number;        // 下标与切片区间运行期校验次数
     };
+    readonly topology: {
+      readonly l1WindowOrSeqHits: number;       // 命中 8 槽 64B 窗口或同连续块相邻行步进
+      readonly l2ContigRandomJumps: number;     // 同连续块冷触达或跨行随机跳（零指针链）
+      readonly l3SingleHopChases: number;       // 跨独立 heap/gc/异块单跳指针追逐
+      readonly l4DoubleHopHandleChases: number; // 经 HandleTable 未命中窗口的双跳间接寻址
+    };
   };
 
-  /** T2：依赖旁路代价模型（cost_model_version）的参考量——禁跨版本或按常数因子直接比较 */
+  /** T2：依赖旁路代价模型（cost_model_version）的参考量——禁跨版本直接相减 */
   readonly t2: {
     readonly abstractSteps: number;         // 扣除 Vec 最坏情况 O(N) 惩罚后的抽象步数
     readonly inLoopAbstractSteps: number;
@@ -194,6 +231,16 @@ export interface ProfileCounterSet {
     readonly simVecCopiedElems: number;     // 旁路几何容量模型下的模拟扩容搬移元素数
     readonly peakLiveSemanticRes: number;
     readonly peakTempCells: number;
+    readonly memoryDomain: {
+      readonly simPeakPayloadBytes: number;    // 峰值有效业务载荷字节
+      readonly simPeakLinkBytes: number;       // 峰值内部指针/句柄/引用边字节
+      readonly simPeakHeaderTaxBytes: number;  // 峰值各存储域控制块/表项/分配器块头字节
+      readonly simPeakSlackBytes: number;      // 峰值容器未用预留槽空置字节
+      readonly simPeakPaddingBytes: number;    // 峰值结构体对齐填充字节
+      readonly simPeakFootprintBytes: number;  // 峰值模拟总物理占用字节（以上五项之和）
+      readonly spaceEfficiency: number | null; // simPeakPayloadBytes / simPeakFootprintBytes（0 占用时为 null）
+      readonly localityScore: number | null;   // 四级拓扑加权局部性得分（0 块访存时为 null）
+    };
   };
 }
 
@@ -225,6 +272,7 @@ export interface TestProfileReport {
 | GC 分配与守卫 | `gc_rt.ts`（经 `GcHost` 回调）与 `gcEnterGuard` | 记 `T1.gcObjs`、`gcKaGuards`、`gcKbGuards` |
 | 聚合复制与 `.clone()` | `Runtime.copy(v)`，以及 `jrt.ts` 内建/特征 `.clone()` 各分派分支统一调 `this.noteExplicitClone()` | `Rec`/`EnumV` 复制记 `aggCopyInstances` 与 `aggCopyFields`；所有 `.clone()` 分派点统一汇入 `noteExplicitClone()` 记 `explicitClones` 与 `inLoopClones` |
 | 边界校验与宿主桩 | `checkBuiltinIndex`、切片/数组下标访问入口、`Runtime.externCalls` | 记 `T1.boundsChecks`；单测前后差值写入 `externCalls` 与 `hasExternStubs` |
+| 二维空间与局部性（`Q5`） | 空间布局查询复用 `this.typeMeta` 与容器 `dicts[0]`（`TypeDict.size`）；访存拓扑挂载于：`elemLoc`（`Vec`/`[]T`/`arena []T` 下标）、定长数组 `[N]T` 下标、`SlotBuf` 槽读写、`arenaAccess`/`arenaPtrAt`（`chunk.res.id`）、`deref`/`boxLoc` 命中 `v.k === "box"`、`gcDerefVal`（`GcObj`）、`handleGet` 成功借出分支 | 分配/扩容/槽增删/释放时更新模拟字节分解并刷新峰值快照 `memoryDomain`；块访存统一过 8 槽 `(blockId, line64)` 窗口计入 `L1`～`L4`（注意：穿透 `Loc`/`guard` 包装时不重复记账，仅在实际触达底层块或 `handleGet` 成功时记一次） |
 
 ---
 
@@ -255,6 +303,8 @@ export interface TestProfileReport {
 | `PERF_GUARD_IN_HOT_LOOP` | `t1.safetyChecks.inLoopHandleGuards >= 16` 或 `inLoopArenaChecks >= 32` | 被测函数热循环内重复获取动态借用守卫（可评估外提守卫作用域） |
 | `PERF_ALLOC_IN_PURE_VIEW` | 被测函数签名仅含标量/只读视图且 `t1.totalSemanticAllocs > 0` | 纯视图/标量计算函数内部发生了动态容器或堆分配 |
 | `PERF_SUPERLINEAR_STEPS` | `@N=` 规模组（$\ge 3$ 点且 $R^2 \ge 0.90$）测出 $\hat{\alpha}_{\text{step}} \ge 1.75$ | `jrt` 抽象步数呈现显著超线性增长（如嵌套线性扫描或循环拼串） |
+| `PERF_LOW_LOCALITY_POINTER_CHASE` | `t2.memoryDomain.localityScore !== null && localityScore < 0.35` 且 `l3SingleHopChases + l4DoubleHopHandleChases >= 32` | 存在密集跨块指针追逐或句柄双跳遍历（可评估改用 `Vec`/`SlotBuf` 连续池或 `BumpArena`） |
+| `PERF_HIGH_DOMAIN_SPACE_OVERHEAD` | `t2.memoryDomain.spaceEfficiency !== null && spaceEfficiency < 0.30` 且 `simPeakFootprintBytes >= 512` | 块头/表项/链接边或过度预留空置槽占比超过 70%，空间有效载荷密度偏低 |
 | `PERF_STEP_BUDGET_EXCEEDED` | 专用规模探针某规模点触发 `scaleBudget` `StepLimit` | 大规模输入下超出分析步数上限（纯记录，不阻断功能门禁） |
 
 ---
@@ -340,7 +390,13 @@ export interface TestProfileReport {
       "handle_guard_acquires": 0,
       "arena_rt_checks": 0,
       "arena_dynamic_elided_hits": 0,
-      "bounds_checks": 3120
+      "bounds_checks": 3120,
+      "topology": {
+        "l1_window_or_seq_hits": 3080,
+        "l2_contig_random_jumps": 40,
+        "l3_single_hop_chases": 0,
+        "l4_double_hop_handle_chases": 0
+      }
     },
     "t2_cost_model_relative": {
       "abstract_steps": 18420,
@@ -348,6 +404,16 @@ export interface TestProfileReport {
       "max_call_depth": 14,
       "sim_vec_reallocs": 0,
       "sim_vec_copied_elems": 0,
+      "memory_domain": {
+        "sim_peak_payload_bytes": 8192,
+        "sim_peak_link_bytes": 0,
+        "sim_peak_header_tax_bytes": 40,
+        "sim_peak_slack_bytes": 0,
+        "sim_peak_padding_bytes": 0,
+        "sim_peak_footprint_bytes": 8232,
+        "space_efficiency": 0.995,
+        "locality_score": 0.975
+      },
       "scaling_groups": [
         { "group": "scale_sort_unstable", "points": [64, 256, 1024], "alpha_step": 1.12, "r2_step": 0.998, "beta_alloc": 0.0, "scale_class": "linear_or_nlogn", "aborted_timeout": false }
       ]
@@ -361,47 +427,52 @@ export interface TestProfileReport {
     "t1_semantic_allocs_delta": -2,
     "t1_in_loop_clones_delta": -4,
     "t2_sim_vec_reallocs_delta": -3,
-    "t2_abstract_steps_delta": -14200
+    "t2_abstract_steps_delta": -14200,
+    "t2_space_efficiency_delta": 0.62,
+    "t2_locality_score_delta": 0.78
   }
 }
 ```
 
-### 5.2 按三层可信度收紧后的下游用途（落实评审 §8.6 第 4 条）
+### 5.2 按三层可信度收紧后的下游用途（落实评审 §8.6 第 4 条 + 用户 `Q5` 二维内存域评分）
 
 1. **阶段一语言与 Skill 摩擦诊断（直接启用）**  
    利用 `T1` 观察同一任务从报错稿到通过稿是否出现 `in_loop_clones` 或 `total_semantic_allocs` 跃升，精准识别“借用报错处方诱导出无脑 `.clone()`”的文档或诊断短板。
-2. **标准库后续性能优化候选筛查（直接启用）**  
-   结合 `T1` 冗余分配/守卫计数与 `T2` 规模回归类别 `"superlinear"` 初筛待打磨模块清单；最终优化效果在 C99 后端就绪后以原生基准验证。
-3. **阶段二偏好对（DPO）自动构造（严格收紧判据，防 `jrt` 迎合偏差）**  
-   - **准入硬条件**：两个全绿实现之间，**仅当 `T1` 语义计数存在明确优劣（如零冗余 `.clone()` / 零多余临时容器分配 vs 循环内反复克隆分配），或跨 $\ge 3$ 个规模点呈现出一致且高拟合度（$R^2 \ge 0.95$）的渐近阶跃迁（如 $O(N \log N)$ vs $O(N^2)$）时**，才生成偏好对，并强制标注 `"metric_source": "jrt_reference"`；**严禁用 `T2` 步数的常数因子差异构造偏好对**；
-   - **反迎合保护**：不同存储域或不同数据结构家族之间（典型如基于 `handle`/指针链表的结构 vs 连续切片/`Vec` 结构）**不做跨结构 `jrt` 计数优劣配对**，防止模型迎合“`jrt` 指针跳转无缓存未命中惩罚、原生却慢得多”的失真信号。
+2. **标准库后续性能优化与存储域选型筛查（直接启用）**  
+   结合 `T1` 冗余分配/守卫/跨块追逐（`L3`/`L4`）计数、`T2` 规模回归类别 `"superlinear"` 以及二维内存域得分（`spaceEfficiency`、`localityScore`），直接定位空间膨胀或局部性恶化的实现；最终微架构效果在 C99 后端就绪后以原生基准验证。
+3. **阶段二偏好对（DPO）自动构造（引入二维内存域帕累托判据，彻底消除 `jrt` 链式迎合偏差）**  
+   - **准入硬条件**：同一 `.jni` 蓝图契约下的两个全绿实现之间，仅当满足以下三类显著优劣之一且其他主指标无退化时，才生成偏好对（强制标注 `"metric_source": "jrt_reference"`，**严禁用 `T2` 步数的常数因子微小差异构造偏好对**）：
+     1. **`T1` 语义冗余消减**：零冗余 `.clone()` / 零多余临时容器分配 vs 循环内反复克隆分配；
+     2. **渐近复杂度阶跃迁**：跨 $\ge 3$ 个规模点呈现出一致且高拟合度（$R^2 \ge 0.95$）的斜率降阶（如 $O(N \log N)$ vs $O(N^2)$）；
+     3. **同契约下内存域二维帕累托占优（`Q5`）**：当模块封装私有内部存储表示时（如 `LruCache`、`HashMap`、`VecDeque`），若实现 A（连续 `Vec`/`SlotBuf` 紧凑池或 `BumpArena`）相比实现 B（离散 `handle`/`heap`/`gc` 指针链式节点）在 $\ge 3$ 个规模点上**同时实现 `spaceEfficiency` 与 `localityScore` 大幅领先（如差值均 $\ge 0.25$ 且 `L3 + L4` 跨块追逐显著减少）**，则判定 A 为正样本、B 为负样本——直接根治评审 §8.6 担心的“模型迎合 `jrt` 便宜指针链、在原生却因缓存未命中暴跌”的反向激励；
+   - **跨契约保护**：不同 `.jni` 契约之间（如蓝图本身显式要求接收/返回 `handle T` 的模块 vs 纯切片模块）绝不跨题配对。
 4. **阶段三 RLVR 塑形奖励（明确暂缓，仅留存数据）**  
-   在 C99 原生后端与 `libjenny_rt v1` 落地、并在标准库基准集上实测验证某项 `jrt` 计数与原生运行耗时/内存具备足够高的秩相关性（如 Spearman $\rho$ 达标）之前，**不将任何 `jrt` 参考计数接入强化学习奖励函数**；当前阶段只负责把结构化轨迹完整留存。
+   在 C99 原生后端与 `libjenny_rt v1` 落地、并在标准库基准集上实测验证某项 `jrt` 计数及二维得分与原生运行耗时/RSS 具备足够高的秩相关性（如 Spearman $\rho$ 达标）之前，**不将任何 `jrt` 参考指标直接接入强化学习奖励函数**；当前阶段只负责把结构化轨迹完整留存。
 
 ---
 
 ## 6. 分切片落地路线、后续校准与风险治理
 
-### 6.1 三切片正交实施计划（落实 `Q4` / 评审 `B1, B6, B7, B8, C4, C7`）
+### 6.1 三切片正交实施计划（落实 `Q4` + `Q5` / 评审 `B1, B6, B7, B8, C4, C7`）
 
-为避开主线 `S2.6`（`S2.6-2b` 改 `jrt.ts`、`S2.6-3` 改 `gen.ts`/`run.ts`）合并冲突，原单一切片拆为 **`A1` $\rightarrow$ `A2` $\rightarrow$ `B`** 三片独立交付（起草各片交接单时按 [`implementation_sop.md`](../rules/implementation_sop.md) §4.2 核定是否前置结构设计卡）：
+主线 `S2.6` 四单已于 2026-12-01 全部合入（占用至 `E44`）；为与主线 `S2.7-1`/`S2.7-2` 及内建清障 `Builtin-Prep-1～3`（均改 `jrt.ts`）错峰零冲突推进，维持 **`A1` $\rightarrow$ `A2` $\rightarrow$ `B`** 三片独立交付：
 
-| 切片 | 建议任务 ID | 精确触及文件范围 | 核心交付物与准出验收标准 | 排期与防撞车约束 |
+| 切片 | 任务 ID | 精确触及文件范围 | 核心交付物与准出验收标准 | 排期与防撞车约束 |
 | :-: | :--- | :--- | :--- | :--- |
-| **`A1`** | `T-20261201-jrt-profiler-core` | `compiler/runtime/profiler.ts`（新）<br/>[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)<br/>[`compiler/runtime/arena_rt.ts`](../../compiler/runtime/arena_rt.ts)<br/>[`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts)<br/>[`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)<br/>[`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)<br/>[`compiler/tools/state_scan.ts`](../../compiler/tools/state_scan.ts)<br/>[`compiler/tools/state_guard.ts`](../../compiler/tools/state_guard.ts)<br/>[`compiler/tools/regress.ts`](../../compiler/tools/regress.ts)<br/>`compiler/tests/runtime/profiler_tests.ts`（新） | 1. 落地 `wholeTest` 级 `T1` 语义计数 + `T2` 旁路 `Vec` 几何容量模型（`cost_model_version: 1`）、`profBeginTest`/`profEndTest` 异常安全边界与 `jenny run --profile [--json]`（**完全不碰 `gen.ts`**）；<br/>2. 将 `compiler/runtime/` 纳入 `state_scan.ts` / `state_guard.ts`（`E37`）扫描并全绿；<br/>3. 在 `compiler/tests/runtime/profiler_tests.ts` 覆盖：`with_capacity(n)` vs 无预留的 `simVecReallocs` 区分、前序测试抛 `Fault`/`Violation`/`StepLimit` 后下一条测试零污染、连续两次运行逐字段全等，并在 `regress.ts` 登记新 `Exx` 门禁号；<br/>4. 实测回填关态 `prof === null` 对 `regress` 墙钟耗时影响（目标 `< 3%`，待实测）；自检跑默认 `regress.ts`，独立验收跑 `regress.ts --full --with-cli`。 | 与 `S2.6-2b`（改 `jrt.ts`）错峰合入；与 `gen.ts` 零重叠 |
-| **`A2`** | `T-20261202-jrt-profiler-frames` | [`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)<br/>[`compiler/src/backend/js/arena_emit.ts`](../../compiler/src/backend/js/arena_emit.ts)<br/>`compiler/runtime/profiler.ts`<br/>[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)<br/>`compiler/tests/runtime/profiler_tests.ts` | 1. 在 `gen.ts` 新增 `emitProfileHooks?: boolean`（默认 `false`，断言关闭时生成 JS 与基线**逐字节 `0 diff`**）；<br/>2. 开启时注入函数/闭包进出帧、循环标签块后显式 `profLoopExit` 及被消除 Arena 检查点的 `profArenaElided` 计数，激活 `targetInclusive`（精确剥离 `test` 体构造开销）、`topFunctions` 与 `topLoops` 稳定排序热点榜；<br/>3. 单测锁死普通 `break`、带标签跨层 `break`、`?` 早退、`return` 下的循环栈与函数栈平衡性（循环后同块语句绝不误计入 `inLoop*`）。 | 依赖 **`A1`**；与主线 `S2.6-3`（改 `gen.ts`）错峰排期 |
-| **`B`** | `T-20261203-std-lightweight-runner` | [`compiler/src/check_file.ts`](../../compiler/src/check_file.ts)<br/>`tools/std_test.ts`（新）<br/>`tools/std_test/`（新）<br/>`tools/README.md`（补 `std_test` 与 `@N=` 规范）<br/>`benchmarks/std_probes/README.md`（新，遵循 [`project_discipline.md`](../rules/project_discipline.md) 基准目录规范）<br/>`tools/tests/std_test_test.ts`（新） | 1. 在 `check_file.ts` 增补只读模块效果与 `@safe`/`@unsafe` 摘要导出；<br/>2. 实现单进程 `tools/std_test.ts`：覆盖 `--stage` 防泄题硬隔离（非 `accepting` 禁挂 `--holdout`）、`Tapestry.toml` 反向依赖联调、$\ge 3$ 点 OLS 规模拟合、`scaleBudget` 超时纯记录不拦截与单次独立 `step_report.json` 输出；<br/>3. 在 `tools/tests/std_test_test.ts` 验证功能失败必返 `1`、任何 `PERF_*` 异味或规模探针超预算必返 `0`、非 `accepting` 传 `--holdout` 必拒绝。 | 依赖 **`A2`**（[`D324`](../handoff/T-20261129-d324-check-scope.md) 已于 2026-11-30 合入）；可与 `Orch-Std-1`/`2` 并行，在 `Orch-Std-3` 汇合 |
+| **`A1`** | [`T-20261201-jrt-profiler-a1`](../handoff/T-20261201-jrt-profiler-a1.md) | `compiler/runtime/profiler.ts`（新）<br/>[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)<br/>[`compiler/runtime/arena_rt.ts`](../../compiler/runtime/arena_rt.ts)<br/>[`compiler/runtime/gc_rt.ts`](../../compiler/runtime/gc_rt.ts)<br/>[`compiler/src/backend/js/run.ts`](../../compiler/src/backend/js/run.ts)<br/>[`compiler/src/jenny.ts`](../../compiler/src/jenny.ts)<br/>[`compiler/tools/state_scan.ts`](../../compiler/tools/state_scan.ts)<br/>[`compiler/tools/state_guard.ts`](../../compiler/tools/state_guard.ts)<br/>[`compiler/tools/regress.ts`](../../compiler/tools/regress.ts)<br/>`compiler/tests/runtime/profiler_tests.ts`（新） | 1. 落地 `wholeTest` 级 `T1`（语义计数 + `L1`～`L4` 四级访存拓扑计数）与 `T2`（旁路 `Vec` 几何容量模型 + 64 位参考 ABI 空间效率 `spaceEfficiency` 与 8 槽 64B 窗口局部性 `localityScore`，`cost_model_version: 1`）、`profBeginTest`/`profEndTest` 异常安全边界及 `jenny run --profile [--json]`（**完全不碰 `gen.ts`**）；<br/>2. 将 `compiler/runtime/` 纳入 `state_scan.ts` / `state_guard.ts`（`E37`）扫描并全绿；<br/>3. 在 `compiler/tests/runtime/profiler_tests.ts` 覆盖：`with_capacity(n)` 区分、**连续 `Vec` 遍历 vs `heap`/`handle` 链式遍历在 `spaceEfficiency` 与 `localityScore` 上的显著拉开断言**、异常后下一条测试零污染、连续两次运行逐字段全等，并在 `regress.ts` 顺延登记 **`E45`**；<br/>4. 实测回填关态 `prof === null` 对 `regress` 墙钟耗时影响（目标 `< 3%`，待实测）。 | 与主线 `S2.7` 及 `Builtin-Prep`（改 `jrt.ts`）错峰串行；与 `gen.ts` 零重叠 |
+| **`A2`** | `T-20261202-jrt-profiler-frames` | [`compiler/src/backend/js/gen.ts`](../../compiler/src/backend/js/gen.ts)<br/>[`compiler/src/backend/js/arena_emit.ts`](../../compiler/src/backend/js/arena_emit.ts)<br/>`compiler/runtime/profiler.ts`<br/>[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts)<br/>`compiler/tests/runtime/profiler_tests.ts` | 1. 在 `gen.ts` 新增 `emitProfileHooks?: boolean`（默认 `false`，断言关闭时生成 JS 与基线**逐字节 `0 diff`**）；<br/>2. 开启时注入函数/闭包进出帧、循环标签块后显式 `profLoopExit` 及被消除 Arena 检查点的 `profArenaElided` 计数，激活 **`targetInclusive`**（含 `targetDepth > 0` 期间的访存拓扑与 `createdByTarget` 内部空间占用剥离，彻底排除 `test` 体构造噪声）、`topFunctions` 与 `topLoops` 稳定排序热点榜；<br/>3. 单测锁死普通 `break`、带标签跨层 `break`、`?` 早退、`return` 下的栈平衡性，以及外层 `test` 传入 `heap` 对象不污染目标模块 `targetInclusive.t2.memoryDomain` 的隔离性。 | 依赖 **`A1`**；与改 `gen.ts` 的切片错峰排期 |
+| **`B`** | `T-20261203-std-lightweight-runner` | [`compiler/src/check_file.ts`](../../compiler/src/check_file.ts)<br/>`tools/std_test.ts`（新）<br/>`tools/std_test/`（新）<br/>`tools/README.md`（补 `std_test` 与 `@N=` 规范）<br/>`benchmarks/std_probes/README.md`（新，遵循 [`project_discipline.md`](../rules/project_discipline.md) 基准目录规范）<br/>`tools/tests/std_test_test.ts`（新） | 1. 在 `check_file.ts` 增补只读模块效果与 `@safe`/`@unsafe` 摘要导出；<br/>2. 实现单进程 `tools/std_test.ts`：覆盖 `--stage` 防泄题硬隔离（非 `accepting` 禁挂 `--holdout`）、`Tapestry.toml` 反向依赖联调、$\ge 3$ 点 OLS 规模拟合、二维内存域异味标签（`PERF_LOW_LOCALITY_POINTER_CHASE` / `PERF_HIGH_DOMAIN_SPACE_OVERHEAD`）、`scaleBudget` 超时纯记录不拦截与单次独立 `step_report.json` 输出；<br/>3. 在 `tools/tests/std_test_test.ts` 验证功能失败必返 `1`、任何 `PERF_*` 异味或规模探针超预算必返 `0`、非 `accepting` 传 `--holdout` 必拒绝。 | 依赖 **`A2`**（`D324` 与 `Orch-Std-3` 均已合入），完成后接入 `Orch-Std-4` Pilot |
 
 ### 6.2 后续原生校准计划（登记入 `v0.3` 路线图，落实评审 §8.6 第 5 条）
 
-- **C99 原生基准与 `jrt` 参考指标秩相关校准（随 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项执行）**：待 `v0.2` 末第一版 C99 后端与 `libjenny_rt v1` 准出进入 `v0.3` 后，使用同一批 `benchmarks/std_probes/` 规模探针在 `clang -O3` 原生二进制上实测真实墙钟耗时、峰值 RSS 与硬件分配次数，逐项计算 `JrtProfiler` 的 `T1`/`T2` 指标与原生实测值的 Spearman 秩相关系数：
-  - 相关性显著达标的指标：保留并授权用于后续模型优化评测；
+- **C99 原生基准与 `jrt` 参考指标秩相关校准（随 [`roadmap_v0.3.md`](../roadmap/roadmap_v0.3.md) §4 第 3 项执行）**：待 `v0.2` 末第一版 C99 后端与 `libjenny_rt v1` 准出进入 `v0.3` 后，使用同一批 `benchmarks/std_probes/` 规模探针在 `clang -O3` 原生二进制上实测真实墙钟耗时、峰值 RSS、L1D/LLC 缓存未命中与硬件分配次数，逐项计算 `JrtProfiler` 的 `T1`/`T2` 指标（特别是 `spaceEfficiency` 与峰值 RSS、`localityScore` 与原生耗时/缓存未命中率）的 Spearman 秩相关系数：
+  - 相关性显著达标的指标：保留并校准四级拓扑权重（`1/3/8/12`），授权用于后续模型优化评测；
   - 相关性低或存在反向误导的指标：正式标记退役并从 DPO / 评测看板中移除，防止参考计数被长期误当成真实性能。
 
 ### 6.3 风险边界与长期/退役治理说明（落实评审 `C8`）
 
-1. **旁路代价模型的定性（非临时补丁）**：`jrt` 的“每次 `Vec.push` 重分配”是为了最大化检出内存悬垂引用的正确性设计，而 `JrtProfiler` 的几何容量模拟是面向渐近复杂度观测的抽象代价估计——二者职责正交、长期并存，**不属于编译器临时补丁（无需登记 `TEMP(Txx)`）**。任何未来若想修改 `jrt` 本身的 `Vec` 分配语义，必须另走独立规范/运行时提案，严禁借性能分析之名弱化 `jrt` 安全检测。
-2. **跨版本不可比风险防护**：任何修改 `gen.ts` 发射形态或 `jrt.ts` 内部辅助步骤的提交都会改变 `T2` 步数基线；因此所有轨迹分析、回归对比与 `delta_vs_prev_pass` 计算强制以 `compiler_commit` + `cost_model_version` 双重相等为前置条件，跨版本只允许对比 `T1` 语义计数或重跑同一探针。
+1. **旁路代价模型的定性（非临时补丁）**：`jrt` 的“每次 `Vec.push` 重分配”是为了最大化检出内存悬垂引用的正确性设计，而 `JrtProfiler` 的几何容量模拟、64 位参考 ABI 空间分解与 8 槽 64B 拓扑局部性窗口是面向数据结构复杂度与存储域效率观测的抽象代价估计——二者职责正交、长期并存，**不属于编译器临时补丁（无需登记 `TEMP(Txx)`）**。任何未来若想修改 `jrt` 本身的分配语义，必须另走独立规范/运行时提案，严禁借性能分析之名弱化 `jrt` 安全检测。
+2. **跨版本不可比风险防护**：任何修改 `gen.ts` 发射形态或 `jrt.ts` 内部辅助步骤的提交都会改变 `T2` 步数基线；因此所有轨迹分析、回归对比与 `delta_vs_prev_pass` 计算强制以 `compiler_commit` + `cost_model_version` 双重相等为前置条件，跨版本只允许对比 `T1` 计数或重跑同一探针。
 
 ---
 
@@ -415,7 +486,8 @@ export interface TestProfileReport {
 | **Q1 (12-01)** | `Vec` 旁路代价模型与三层定位（`A1, C8, §8.6`） | 完全保留 `jrt` 最坏情况安全语义不改；在 `JrtProfiler` 内设长期旁路几何容量代价模型（`cost_model_version: 1`），全篇降级定位为“`jrt` 抽象机操作计数（参考指标）”并按 `T1 / T2 / T3` 三层分存，收紧 DPO 判据、暂缓 RLVR 塑形奖励、登记 `v0.3` C99 秩相关校准。 |
 | **Q2 (12-01)** | 计步预算 `StepLimit` 边界（`A3`） | 蓝图测试、留出功能探针与下游联调维持 `1,000,000` 步硬门禁防死循环；专用规模探针放宽预算，撞上 `StepLimit` 退出码仍为 `0`，仅记 `aborted_timeout: true` 与 `PERF_STEP_BUDGET_EXCEEDED`。 |
 | **Q3 (12-01)** | 防泄题与留出探针时机（`A4`） | 编码自愈与续聊期禁挂 `--holdout`（仅 `ACCEPTING` 阶段可运行）；规模探针与完整报告对编码模型不可见，回灌严守编排计划 FC-3 黑盒摘要。 |
-| **Q4 (12-01)** | 切片拆分为 `A1 / A2 / B`（`C7, B1, B7`） | 拆为 `A1`（纯运行时账本 + `compiler/runtime/` 纳入 `E37`）$\rightarrow$ `A2`（`gen.ts` 帧与显式 `profLoopExit` + `targetInclusive` 归属过滤）$\rightarrow$ `B`（`std_test.ts` + `check_file.ts` 只读效果/`@safe` 导出），避开主线 `S2.6` 冲突。 |
+| **Q4 (12-01)** | 切片拆分为 `A1 / A2 / B`（`C7, B1, B7`） | 拆为 `A1`（纯运行时账本 + `compiler/runtime/` 纳入 `E37`）$\rightarrow$ `A2`（`gen.ts` 帧与显式 `profLoopExit` + `targetInclusive` 归属过滤）$\rightarrow$ `B`（`std_test.ts` + `check_file.ts` 只读效果/`@safe` 导出），避开主线冲突。 |
+| **Q5 (12-01)** | 内存域二维评分：空间效率 + 内存局部性（补齐 `§8.6` 链式盲区） | 第一阶段不测真实 CPU 消耗，在 `JrtProfiler` 中基于 64 位规范 ABI 布局与 8 槽 64B 拓扑窗口增加**空间效率（`spaceEfficiency`）**与**内存局部性（`localityScore`）**二维评分（原始四级拓扑计数入 `T1`，加权得分入 `T2`），使连续数组/`SlotBuf`/`BumpArena` 与 `handle`/指针链式结构在 `jrt` 中清晰分化，并支撑同 `.jni` 契约下的 DPO 帕累托优选。 |
 
 ---
 
