@@ -1,0 +1,14 @@
+struct Node { v: i64 }
+trait Eat {
+  fn eat(self, own x: gc Node) -> i64
+  fn twice(self) -> i64 {
+    return self.eat(new gc Node { v: 1 }) + self.eat(new gc Node { v: 2 })
+  }
+}
+struct A { k: i64 }
+struct B { k: i64 }
+impl Eat for A { fn eat(self, own x: gc Node) -> i64 { val t: gc Node = new gc Node { v: 0 } return x.v + self.k + t.v } }
+impl Eat for B { fn eat(self, own x: gc Node) -> i64 { val t: gc Node = new gc Node { v: 0 } return x.v * self.k + t.v } }
+fn main() -> i64 {
+  return A { k: 10 }.twice() + B { k: 3 }.twice() * 1000
+}

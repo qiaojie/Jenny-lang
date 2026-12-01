@@ -1,0 +1,12 @@
+struct Node { v: i64 }
+trait Mk { fn make(own x: gc Node) -> i64 }
+struct A { k: i64 }
+struct B { k: i64 }
+impl Mk for A { fn make(own x: gc Node) -> i64 { val t: gc Node = new gc Node { v: 0 } return x.v + 1 + t.v } }
+impl Mk for B { fn make(own x: gc Node) -> i64 { val t: gc Node = new gc Node { v: 0 } return x.v * 2 + t.v } }
+fn go<T: Mk>() -> i64 {
+  return T.make(new gc Node { v: 5 })
+}
+fn main() -> i64 {
+  return go<A>() + go<B>() * 100
+}

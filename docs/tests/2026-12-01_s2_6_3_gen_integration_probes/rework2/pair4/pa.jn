@@ -1,0 +1,8 @@
+module pa
+
+impl Sink {
+  pub fn make(own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}

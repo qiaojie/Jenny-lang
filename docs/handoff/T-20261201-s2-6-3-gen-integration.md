@@ -246,3 +246,14 @@
 - **实测结果**：
   - 首轮 `run_probes.sh`（20 格 × default/stress + `pkg1`/`pair_gc`/`d01`/`x1`～`x4` + `n01` 逐字一致）与复核轮 `rework/run_rework_probes.sh`（`r01`～`r08`/`b01`～`b04`/`b06`/`pkg2`/`pair3`/`c01`/`c02`）全部通过；`why.ts` 确认 `r06` `ownConsumed=1`、`r07`/`r08` 均 `ownConsumed=1, tempRoots=2`（`r08` 关联借用无误判）。
   - `tsc` 与 `tools` typecheck 均 **0 错误**；`regress.ts` **44 / 44 通过**（**338.5s**，`E18` 124、`E20` 146、`E31` 21、`E43` 0 违规、`E44` 29/29），`--catalog` **309 / 309 一致**；`ref_exec --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`fuzz --n 3000 --seed 696003000 --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`patch_census` 零增长；`preflight.ts` 退出码 0。详见任务日志 §10。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收方：** `claude-acceptance`（2026-12-01，第 2 轮返工复核），报告 [`2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md`](../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md)，本轮新增探针 [`2026-12-01_s2_6_3_gen_integration_probes/rework2/`](../tests/2026-12-01_s2_6_3_gen_integration_probes/rework2/)
+- **决策 Q1（选 A）落实：** `own` 消耗判定改为读取检查器在调用签名入口 `sigOf` 解析出的形参模态（`Inst.callParamModes`）；降级层的平行解析 `resolveCallArgParamModes` 与裸名兜底已删除；关联函数、跨模块、同名异源各有 `E20` / `E44` 锁。
+- **核对结果：** 三轮累计留出探针全部通过，上轮失败的 `r06` / `r07` / `pkg2 assoc` 已转绿；本轮新增 8 组调用形态对抗（类型形参关联函数、`gc` / `heap` 接收者方法、默认方法 `self` 调用、泛型 `struct` 关联函数、类型集分派、关联函数嵌套、配对 `.jni` 关联函数、`--unchecked` 路径）全部通过；撤回变异 MS1～MS3 都能被抓到。
+- **台账：** `D330` 已验收（根本）；`T18` 已验收（根本，已退役）；`D331`（基线既有，范围外）仍开放。
+- **提醒：** `sigOf` 返回的 `paramModes` 是可选字段，以后加新分支时漏写会静默按非 `own` 处理。建议后续改为必填，或在降级层对缺注解的调用失败关闭（见报告“需留意事项”第 1 条）。
