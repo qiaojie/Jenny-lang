@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-3-gen-integration.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-3-gen-integration
-- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：c3f74082
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h0m（Agent 2h53m + 测试 7m19s）；消耗：agy 3.03M
+- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：13e5f4c1
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h24m（Agent 3h6m + 测试 18m5s）；消耗：agy 3.03M · claude 10.03M ($4.83)
 
 ## 状态迁移
 
@@ -16,12 +16,18 @@
 | 2026-12-01 16:37:11 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261201-s2-6-3-gen-integration 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-01 19:30:50 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 fb4eae79 |
 | 2026-12-01 19:38:15 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-3-gen-integration |
+| 2026-12-01 20:01:51 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 2 个，自主返工） |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m33s · regress 5m46s · regress --catalog 0s；合计 7m19s
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 9m1s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m21s · fuzz 22s；合计 10m46s
+- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 c3f74082 上的实测；E16x 本次实跑通过）
+- patch_census：| 合计 | 66（-3） | 27（-1） | 8 | 277 | 125（-1） | 39 | 10（+1） |
+- impact_scan：可比 6804 个，预测外 0 处
+- fuzz：种子 696003001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -29,3 +35,7 @@
 - gen.ts 以闭世界 filesContainGcSyntax 门控仅对含 gc 语法的程序运行 lowerModuleGc，保证无 gc 程序零额外生成代码与既有 E23 计数零变动（E44 直调仍保持全部 FC-3/FC-4/FC-5 严格校验）。
 - U4 全语料对比发现 1 处静态排除点位（E0215-P2.jn:11:3，复制型 Vec<i64> 遍历按 next/03 §8.4 无需循环级读守卫），E23 --gc-audit=off 与默认模式逐单元零差异；zero_diff.ts 因基准侧 fuzz 子进程工具年久失修报错未改工具，已按交接单 §5.1 由 impact_scan（6804/6804 相同）与 E23 双模式逐单元比对替代覆盖。
 - 因默认 gcAuditMode 翻转为 normal，jrt_tests.ts 原 17 处无影子帧原始 API 单测已显式传 gcAuditMode: off（U11），#119 同步锁默认 normal。
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run CLI 没有运行 .jni 测试区 test 块的入口（--all 只驱动函数），配对 .jni/.jn 维度的留出探针只能另写 load + runOne 小脚本（pair.ts）来跑。

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
+| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261201-s2-6-3-gen-integration | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run CLI 没有运行 .jni 测试区 test 块的入口（--all 只驱 | 低 | 已处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
+| P02 | T-20261201-s2-6-3-gen-integration | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A：无名临时（temp_arg 影子槽与 stack_temp 复合根）被 own 实参或 gc 字段覆写消 | 高 | 待处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -87,6 +88,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-3-gen-integration。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m19s
 - **相关产出**：提交 `c3f74082`
+
+#### 步骤 3：独立验收（REWORK）（2026-12-01 20:01:51 +09:00）
+
+- **做了什么**：这一单把 GC 降级层接进了代码生成器，并把运行时审计默认打开。T18 旧代码已删干净，D330 驱动构参问题已根治，GC_AUDIT 分类也正确，44 项回归全绿。但我自己写的探针在默认设置下复现了三处回归，基线上同样的程序都能通过：一是把新建的 gc 对象直接传给 own 形参（如 take(new gc Node{..})），程序会被误判失败；二是 Vec 的元素带析构钩子、钩子里又分配 gc 对象时，作用域退出、truncate、clear 都会误判失败；三是钩子在函数返回时出故障，原本该报的越界故障变成了工具内部崩溃。这三处都是常见写法，根因清楚，已列好返工清单退回实施线修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m42s · 测试耗时 10m46s · Token 10.03M（in 148 / out 62.5k / think 19.6k / cache 9.77M） · $4.83 · 77 轮
+- **相关产出**：提交 `13e5f4c1` · [docs/tests/2026-12-01_s2_6_3_gen_integration_acceptance.md](../../../tests/2026-12-01_s2_6_3_gen_integration_acceptance.md) · [docs/tests/2026-12-01_s2_6_3_gen_integration_probes/cls.ts](../../../tests/2026-12-01_s2_6_3_gen_integration_probes/cls.ts)（共 35 个探针文件） · [docs/handoff/T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,13 +101,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-3-gen-integration · S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 3h0m（Agent 2h53m + 测试 7m19s）
-- **累计 Token 与费用**：agy 3.03M
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 3h24m（Agent 3h6m + 测试 18m5s）
+- **累计 Token 与费用**：agy 3.03M · claude 10.03M ($4.83)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [详细流水](runs/T-20261201-s2-6-3-gen-integration.md)
 - **需你留意的任务事项（共 4 项）**：
   - 接入期同源根治了 4 处既有实现缺口并补齐回归锁：gc_typeinfo 栈复合视图透传与 SlotPut 仅 Full 携元素描述符（E44 #27）、jrt dropValue(hfn) 摘根/lwrite 写穿宿主直绑同步/storage(hfn)（E18 #122）、泛型宿主 typeDicts 传播（HfnV/GcObj/Box/HandleEntry，E18 #123）及畸形变异体转 TypeConfusion 与常量泛型实参跳过描述符查询。
   - gen.ts 以闭世界 filesContainGcSyntax 门控仅对含 gc 语法的程序运行 lowerModuleGc，保证无 gc 程序零额外生成代码与既有 E23 计数零变动（E44 直调仍保持全部 FC-3/FC-4/FC-5 严格校验）。
   - U4 全语料对比发现 1 处静态排除点位（E0215-P2.jn:11:3，复制型 Vec<i64> 遍历按 next/03 §8.4 无需循环级读守卫），E23 --gc-audit=off 与默认模式逐单元零差异；zero_diff.ts 因基准侧 fuzz 子进程工具年久失修报错未改工具，已按交接单 §5.1 由 impact_scan（6804/6804 相同）与 E23 双模式逐单元比对替代覆盖。
   - 因默认 gcAuditMode 翻转为 normal，jrt_tests.ts 原 17 处无影子帧原始 API 单测已显式传 gcAuditMode: off（U11），#119 同步锁默认 normal。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run CLI 没有运行 .jni 测试区 test 块的入口（--all 只驱动函数），配对 .jni/.jn 维度的留出探针只能另写 load + runOne 小脚本（pair.ts）来跑。
 <!-- ORCH:END:human_summary -->
