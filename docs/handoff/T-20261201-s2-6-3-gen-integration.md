@@ -168,3 +168,20 @@
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
 
 ---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-12-01）
+- **核心提交**：
+  - `b8b6f1e1`：`gen.ts` / `run.ts` 全量接入共用 GC 降级层、`T18` 退役（删 11 个旧方法及全部 `// TEMP(T18)`）、`D330` 根治、默认 `gcAuditMode` 翻转 `"normal"`、`jenny run` 三项 CLI 开关、`corpus`/`ref_exec`/`fuzz` `GC_AUDIT_*` 独立 `auditDefects` 分流、3 份黄金事件流合同夹具、`E18`/`E20`/`E44` 回归与 `patch_census.py`（U7）
+  - `5f58a0d9`：区分直接与复合返回中值解包 `J.unwrapRetGcDirect` / `J.unwrapRetGc`
+  - `9ec8f7ed`：补齐 `E20` 矩阵 ② `W2-4` 独立借用形参保活锁（确保 S1 精准触发 `GC_AUDIT_MISSED_ROOT`）
+- **关键实测结果**：
+  - 全量回归（干净导出树）：**44 / 44 通过**，`--catalog` **309 / 309 一致**，`tsc` 与 `tools` typecheck 均 **0 错误**，四项 `*-check` 零漂移，`E43` 24 文件 **0 违规**（29/29），`E37` 15/15 零新增模块级状态；
+  - 零可观察变化：`impact_scan` **6804 / 6804 相同**（0 新增拒绝/接受/诊断变化）；`E23`（默认 `"normal"` 与 `--gc-audit=stress` 与 `--gc-audit=off`）逐单元零差异且全项计数与起点 `307371b6` 逐位一致（`544 / 225 / 0 / 0 / 0 / 282 / 327 / 186 / 103 / 1054`，`auditDefects = 0`）；`E24` 与起点逐位一致（`116 / 564 / 52.1%`，`auditDefects = 0`）；`zero_diff.ts` 基准侧 `fuzz` 子进程以退出码 1 中断（工具年久失修未改），已按 §5 第 1 条改用 `impact_scan` + `E23` `--gc-audit=off` vs 默认逐单元零差异覆盖；
+  - 批次新种子 Fuzz（`696003000`，`--n 3000`，已登记至批次 `fuzz_seeds.json`）：默认 `"normal"` 与 `--gc-audit=stress` 均 **0 内存/类型健全性缺陷、0 审计缺陷、0 R5b 违例**；
+  - 同机耗时：全量回归 `344.3s`（起点 `338.2s`，增量 **+1.8%**，满足 < 5% 目标）；`E20` 20 格压力矩阵单独耗时 **0.32s**（满足 < 3s 目标）；
+  - 11 刀撤回变异（`S1`～`S11`，导出副本）：**11 / 11 精准变红**（详见任务日志）；
+  - 台账与文档：`T18` 已标退役待独立验收、`D330` 已标待独立验收（根本解决）、`MEMORY.md` §1 已同步、`preflight.ts` 退出码 0。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261201-s2-6-3-gen-integration.md`](../log/tasks/T-20261201-s2-6-3-gen-integration.md)（含 U1～U11 处理表、U4 静态排除清单、`FC-1`～`FC-17` 落地行号、修法性质汇总、`patch_census` 增减与需留意事项）。
