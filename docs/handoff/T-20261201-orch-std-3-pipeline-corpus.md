@@ -149,3 +149,26 @@
    - 四大真值源 `*-check` 零漂移；新增/修改 `.md` 相对链接扫描 `0` 失效、`0` 本机 `file:` 链接；
    - `node tools/preflight.ts --task T-20261201-orch-std-3-pipeline-corpus --base develop --skip-impact --skip-census` 退出码 `0`；
    - 补全 `docs/log/tasks/T-20261201-orch-std-3-pipeline-corpus.md`（含 `## 需留意事项（告知）` 与 `## 流程摩擦`），在本交接单末尾追加 `## 完成情况汇总`（状态写 `🔎 自检通过，待独立验收`），提交至分支 `T-20261201-orch-std-3-pipeline-corpus`（不推送），报请独立验收。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行 Agent 和时间：** `agy-code`，2026-12-01
+- **分支与提交：** 分支 `T-20261201-orch-std-3-pipeline-corpus`（基于 `develop @ 0190fb50`），实现提交 `d1f603d4`（未推送，未触碰主工作区）
+- **任务日志：** [`docs/log/tasks/T-20261201-orch-std-3-pipeline-corpus.md`](../log/tasks/T-20261201-orch-std-3-pipeline-corpus.md)
+- **修法性质：** 全部为根本解决，无临时补丁，未触碰 `compiler/`、`library/`、`formal/` 与 `docs/design/specs/`，未解锁 `"pkg_factory"`。
+- **关键改动：**
+  1. `tools/orchestrator/accept_rules.ts` & `tools/preflight.ts`：新增 `STD_DESIGN_CONTEXT_FILE`（`jenny-std-design.json`）及 `stdDesignStagedViolations` 接入 `hookPreCommit` 实时拦截 `DESIGNING` 越界写 `.jn`，并新增 `FC-5` 范围守卫 `checkStdFactoryTaskScope`；
+  2. `tools/orchestrator/gates.ts`：新增 `runStdBlueprintGate`、`runStdPreflightGate`、`computeStdAcceptanceFacts` / `stdFactsVerdict` / `renderStdAcceptanceFacts`（跨平台 `process.execPath` 调 `jenny.ts`，内置配对 `check --gc-policy=forbid`、`run --strict-handles --json` 与可插拔 `std_test_cmd`，不捆绑全仓 `regress`）；
+  3. `tools/orchestrator/prompts.ts` & `tools/orchestrator/plan_sync.ts`：新增 `promptStdDesigning` / `promptStdAccepting`（五向摩擦归因与 `rework_target`）、更新 `RECEIPT`，`formatTaskUsageTotals` 扩展至 `agy` / `claude` / `openai-chat` 并展示 `std_factory` Pass@1 与自愈简报；
+  4. `tools/orchestrator/state_machine.ts` & `tools/orchestrator/compiler_loop.ts`：合拢 `PREPARE -> DESIGNING -> [BLUEPRINT_REVIEW] -> IMPLEMENTING(packed_loop) -> PREFLIGHT -> ACCEPTING -> MERGED` 状态流转（批次共享队列与费用熔断、`extractBatchAllowedApiHosts`、`FC-3` `.jni` 零差断言、返工 `-rework<N>` 标签隔离、`rework_target` 路由、`MERGED` 自动幂等导语料），保持 `compiler` 工作流 100% 零变化；
+  5. `tools/orchestrator/std_telemetry.ts` & `tools/orchestrator.ts`：新增防污染且逐字节幂等的 `exportBatchCorpus` 与 `export-corpus <batch-id> [--out <dir>]` CLI 子命令；
+  6. `docs/design/tools/agent_orchestrator_design.md` & `tools/tests/orchestrator_std_factory_test.ts`：同步单一设计真值源（§2.2、§4.6、§5.3、§6.2 及修改日志）并新增跨平台 E2E 测试。
+- **隔离导出副本实测结果（`d1f603d4`）：**
+  - `tsc -p tools/tsconfig.json --noEmit`：`0` 错误；四大真值源 `*-check`：4/4 退出码 `0`；
+  - 跨平台单测全绿：`orchestrator_std_factory_test.ts`（`8/8`）、`orch_std_1_schema_test.ts`（`47/47`）、`context_packer_test.ts`（`64/64`）、`orch_std_2b_loop_test.ts`（`77/77`）、`tickets_parse_test.ts`（`17/17`）、`ledger_seq_test.ts`（`14/14`）；
+  - 真实 CLI 与 Git 钩子验证：`orchestrator.ts validate B-20261201-s2-6-2a-lower-layer` 退出码 `0`、`orchestrator.ts status` 退出码 `0`、`orchestrator.ts export-corpus` 退出码 `0`（5 文件齐全且重复导出逐字节幂等）、临时仓库 `core.hooksPath` 真实 `git commit` 拦截 `DESIGNING` 越界写 `.jn`；
+  - 撤回变异自检：5/5 精准杀伤（`M1` 防污染过滤、`M2` `FC-1` 蓝图门禁、`M3` `DESIGNING` `pre-commit` 钩子、`M4` `rework_target` 路由、`M5` `FC-5` 范围守卫）；
+  - `.md` 相对链接扫描：`0` 失效、`0` 本机 `file:` 链接。
