@@ -116,3 +116,18 @@
 
 1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261201-s2-6-2a-lower-layer` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实现提交**：`f9150afb`（`[agy-code] feat(compiler): S2.6-2a 共用降级层 backend/lower/...`）
+- **任务日志**：[`docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md`](../log/tasks/T-20261201-s2-6-2a-lower-layer.md)
+- **交付摘要**：
+  1. 新建后端中立共用降级层 `compiler/src/backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts`：唯一消费 `sema/predicates.ts` `mayContainStrongGcType`（`FC-2`）、严格按设计卡 §3.3 B 逐字契约实现 14 种 `GcTypeDesc`、`FnShadowPlan`（8 类槽位 / `W2-4` 借用与 `mut` 形参 / 6 类跨安全点无名临时 / 返回中值槽 / 死槽置 `NULL` 点位 / 用户 `drop` 钩子安全点）、原样迁移 `gen.ts` 11 个纯分析方法并产出 `next/03 §8.6 #10` 守卫点位调试审计报告（`schemaVersion: 1`，8 种 `GcGuardSiteKind`，`elided: false`，`C9` 零地址）。
+  2. 按 §2.2 领号登记过渡临时措施 **`T18`**（`docs/ledger/compiler.md`），在 `lower/gc_guards.ts` 文件头与 `gen.ts` 11 个旧方法上方各加 1 行 `// TEMP(T18)` 注释，`gen.ts` 未改动任何代码。
+  3. 新建单测 `compiler/tests/lower/gc_lower_tests.ts`（24 项，覆盖设计卡 §7.2 第 ①～⑲ 格计划层 + 第 ⑳ 格安全点、14 种描述符、去重与确定性、`FC-2`～`FC-7`、8 类守卫点位及 `S2.5` 语料逐条对照），接入 `regress.ts` 为常驻项 **`E44`**，同步更新 `regression_catalog.md`、`acceptance_sop.md` 与 `MEMORY.md` 44 项现行口径。
+- **G4 实测**：
+  - 导出副本 `node tools/regress.ts`：**44 / 44 项通过**（333.2s，其中 `E1`/`E2`/`E3`/`E26` 零漂移、`E19` `tsc 0 错误`、`E37` `15/15`、`E40` 62 文件 0 绕过、`E43` 22 文件 0 违规 + 自检 29/29、`E44` 24/24）；`--catalog` 309/309 一致；
+  - `npm --prefix tools run typecheck`：0 错误；
+  - 导出副本 6 刀撤回变异 `L1`～`L6`：**6 / 6 全部精准变红**（详见任务日志 §5.2）；
+  - `patch_census.py` 对 `origin/develop`：全项 `+0`。
