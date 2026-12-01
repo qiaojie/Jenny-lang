@@ -1,0 +1,26 @@
+struct Boom { id: i64 }
+impl Boom {
+  fn drop(own self) -> void {
+    if self.id == 1 {
+      val z: i64 = 0
+      val _r: i64 = 1 / z
+    }
+  }
+}
+struct Cy { b: Boom, nx: gc? Cy }
+struct Anc { v: i64, nx: gc? Anc }
+struct Hold { b: Boom, g: gc Anc, s: String }
+fn mk_cycle() -> void {
+  val a: gc Cy = new gc Cy { b: Boom { id: 1 }, nx: null }
+  a.nx = a
+}
+fn inflight_fault() -> i64 {
+  val anchor: gc Anc = new gc Anc { v: 5, nx: null }
+  mk_cycle()
+  var i: i64 = 0
+  while i < 100 {
+    val h: gc Hold = new gc Hold { b: Boom { id: 7 }, g: anchor, s: String.from_str("abc") }
+    i = i + 1
+  }
+  return anchor.v
+}

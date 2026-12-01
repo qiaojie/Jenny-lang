@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
+| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,6 +21,10 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261201-s2-7-1-fallback-trace | claude 回执无法解析：阶段 ACCEPTING 里 claude 的输出没有解析成合法的 AgentReceipt，按设计一律进人工决策，不猜测、不盲信。 | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
+| P02 | T-20261201-s2-7-1-fallback-trace | 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求长命令一律前台跑完，但 Bash 工具默认 120 秒超时，A4 那一刀的 exe | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
+| P03 | T-20261201-s2-7-1-fallback-trace | 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮因用量受限中途中断，按用户决策 Q1（选 A）恢复续跑；基线副本路径由 /tmp/jen | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
+| P04 | T-20261201-s2-7-1-fallback-trace | 验收线退回：给 FC-S271-2 补 E18 回归锁：Runtime.gcAlloc 与 Runtime.gcFn 触发收集时，在途操作数（或环境盒）里只被它 | 低 | 已处理 | [issues/T-20261201-s2-7-1-fallback-trace.md](issues/T-20261201-s2-7-1-fallback-trace.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,6 +34,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
+| Q01 | T-20261201-s2-7-1-fallback-trace | 运行异常：claude 回执无法解析 | 已拍板 | 选 A：用量受限了，恢复继续 | [decisions/T-20261201-s2-7-1-fallback-trace_Q1.md](decisions/T-20261201-s2-7-1-fallback-trace_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -70,9 +75,79 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-01 23:00:37 +09:00）
+
+- **做了什么**：这一步只做开工前的摸底和设计，没写实现代码，把完整设计卡写进了任务日志并提交待复核。我们核对了现有的唯一标记与拆边引擎、黄金事件流预留格式和两卷规范冲突的 6 处措辞，理清了运行中途收集的触发策略、钩子故障首次续做与二次即停升格口径，以及留给下一单回放形式化向量的 6 个分步原语。摸底时还提前抓到一个坑：早期直接调底层接口的万级链表测试没登记根表，因此给自动触发加了“存在含托管引用类型活对象”的必要门控，保证旧测试和现有黄金样本完全不受影响。规范条文全部明确，没有需要你拍板的事项，接下来交核对线放行后就可以动手实现。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m31s · 测试耗时 0s · Token 454.4k（in 386.3k / out 68.0k / think 45.7k / cache 7.25M） · 1 轮
+- **相关产出**：提交 `a7796ecd` · [docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-01 23:07:04 +09:00）
+
+- **做了什么**：这一步只审实施方的方案，还没写代码。方案打算在程序运行中途定期找出“没人再引用、彼此成环”的托管对象并回收，按规范分两遍清理：先拆掉互相的引用，再逐个释放资源，释放完一个才标成已死。这次没有用户需要拍板的规范问题，结构上也没有另起一套标记或拆边引擎，所以放行进入编码。附带提了几点要求：致命故障名单、gc 策略的取值都要从现有的唯一来源拿；拆分对象析构的步骤不能另写一套；还要补一次“每次分配都触发回收”的全语料零变化实测，因为现有 fuzz 根本不生成 gc 程序，测不到这块。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m21s · 测试耗时 0s · Token 4.42M（in 88 / out 34.1k / think 21.3k / cache 4.24M） · $2.67 · 46 轮
+- **相关产出**：提交 `4eaaa495` · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 3：编码与自检（2026-12-02 00:12:43 +09:00）
+
+- **做了什么**：S2.7-1 已按设计卡与第 0 步核对补充（补充 1～7）全部落地并自检通过，待独立验收：完成 G-48 规范与台账 6 处对齐、在 gc_rt.ts 落地复用唯一 gcMarkFromRoots/detachByDesc 引擎的 gcCollectCycles 两遍清扫状态机与 6 个 K7 驱动原语（含逐对象提交置 DEAD、续点游标与 Fatal 干净关域）、在 jrt.ts 接入 4 处分配安全点并抽离单一 buildValueTeardownSteps 步骤生成器、在 jenny.ts 统一透传 resolveEffectiveGcPolicy，并补齐 E18（+5 组，129 passed）、E20（+4 组，150 passed）及黄金夹具 04。提交态导出副本全量 regress 44/44、--catalog 309/309、impact_scan 0 差、zero_diff 6 组 0 差、patch_census 0 增量、V1–V7 7/7 必红、补充 5 阈值 1 零变化强探针全过，preflight 退出码 0。另通过 ledger_seq 登记了 D332（gcRelease vs gcCollectCycles 二次故障路径差异，待裁定）、D333（外层 rt.exit 栈展开二次故障升格缺口，点名交 S2.7-2 第 0 步第 2 条评估）与 D334（新种子 fuzz seed=538787000 暴露的基线既有审计缺陷，已在 origin/develop 1:1 复现，本单新增缺陷 0）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h5m · 测试耗时 0s · Token 653.0k（in 522.5k / out 130.5k / think 40.2k / cache 20.15M） · 2 轮
+- **相关产出**：提交 `ecb3d58f` · [docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-02 00:19:51 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-1-fallback-trace。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m1s
+- **相关产出**：提交 `aba4b199`
+
+#### 步骤 5：独立验收与对齐基准（回执非法）（2026-12-02 00:33:52 +09:00）
+
+- **做了什么**：claude 返回结果未能解析为合法回执（进程退出码 1；回执不是 JSON 对象），暂停等待决策。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m28s · 测试耗时 0s · Token 3.93M（in 66 / out 16.9k / think 7.1k / cache 3.76M） · $2.34 · 35 轮
+
+#### 步骤 6：人工决策 Q1（选 A）（2026-12-02 00:51:11 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：用量受限了，恢复继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261201-s2-7-1-fallback-trace/decisions/T-20261201-s2-7-1-fallback-trace_Q1.md](decisions/T-20261201-s2-7-1-fallback-trace_Q1.md)
+
+#### 步骤 7：独立验收（REWORK）（2026-12-02 01:06:33 +09:00）
+
+- **做了什么**：这一单让参考执行器能在运行中途回收“没人能再访问、但互相指着的”托管对象环，并把两卷规范对清扫次序的写法统一了。我独立写的探针都对上了：跨模块、别名、遮蔽、蓝图配对、Vec/枚举/heap 盒成环、环指向仍在用的对象、钩子出错一次和两次，本单都对，基线都按预期失败。退回是因为两件小事。一是“分配时临时保住半成品对象”这道防线，删掉它测试仍全绿，需要补测试锁住。二是顺手改了 Vec 析构出错时的缓冲区释放时机，这不在本单范围，属于没声明的行为变化，要改回原样。两项都不涉及内存安全，实施线照清单就能修。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 15m15s · 测试耗时 0s · Token 9.15M（in 90 / out 47.3k / think 13.3k / cache 9.02M） · $3.42 · 46 轮
+- **相关产出**：提交 `3fb7f83f` · [docs/tests/2026-12-01_s2_7_1_fallback_trace_acceptance.md](../../../tests/2026-12-01_s2_7_1_fallback_trace_acceptance.md) · [docs/tests/2026-12-01_s2_7_1_fallback_trace_probes/README.md](../../../tests/2026-12-01_s2_7_1_fallback_trace_probes/README.md)（共 20 个探针文件） · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-02 01:21:34 +09:00）
+
+- **做了什么**：S2.7-1 首轮返工 3 项必改项已全部完成并自检通过，待独立验收：首先在单元测试里给 gcAlloc 和 gcFn 的在途操作数保根与首次收集故障清理补齐 4 条回归锁，导出副本逐刀撤回这 4 处保护全部精准变红；其次把 Vec 和 SlotBuf 的缓冲区释放从 finally 恢复回元素析构正常完成后执行，补齐等价测试并对照基线确认 p5.jn 的泄漏项与事件序列逐字一致；最后按实测更正了任务日志中关于故障出口临时值回收的表述。提交态全量回归 44/44、目录一致、preflight 零报错通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m57s · 测试耗时 0s · Token 115.3k（in 91.3k / out 24.0k / think 7.1k / cache 6.46M） · 3 轮
+- **相关产出**：提交 `079327c3` · [docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 9：主控预检与全量回归（2026-12-02 01:28:32 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-1-fallback-trace。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m53s
+- **相关产出**：提交 `f24df9d1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
+#### T-20261201-s2-7-1-fallback-trace · S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h25m（Agent 2h1m + 测试 24m23s）
+- **累计 Token 与费用**：agy 1.22M · claude 17.50M ($8.43)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [详细流水](runs/T-20261201-s2-7-1-fallback-trace.md)
+- **需你留意的任务事项（共 8 项）**：
+  - 留给 S2.7-2 的 9 个清扫/K7 驱动原语与 gcCollectCycles 签名及 GcSweepState/GcSweepObjPlan 续点游标结构已落地并详记于任务日志 §6，S2.7-2 可直接接入 formal/vectors/gc_teardown_k7_vectors.json 回放，无需重写清扫状态机。
+  - 新登记台账 D332（待裁定）：S2.4-3 gcRelease 归零级联遇二次可恢复故障仍排空剩余 destroyQueue（jrt_tests.ts:3524），与 core/04 §7.6 / B3 K7-D4 及 gcCollectCycles“二次故障立即升格中止”不一致，本单不动 gcRelease，待用户裁定。
+  - 新登记台账 D333（开放，点名交 S2.7-2 第 0 步第 2 条评估）：首次可恢复故障抛出后外层 rt.exit/tend 栈展开期间局部析构再发可恢复故障尚无单元级升格 FAULT_DURING_TEARDOWN。
+  - 新登记台账 D334（开放，基线既有）：实施期新种子 fuzz（seed=538787000，已登记至批次 fuzz_seeds.json，全局表未动）默认与 stress 两档均健全性缺陷 0/0，仅在检查器已拒变异体 E0345-P105.jn（形参模态→mut）上报 1 条 GC_AUDIT_DANGLING_ROOT，已在 origin/develop（f965b620）导出副本逐字 1:1 复现，非本单引入。
+  - 顺手连带修复（实施 SOP §4.3，核对补充 2）：compiler/src/jenny.ts:424 改用唯一入口 resolveEffectiveGcPolicy(pkg, gcCli.opts).effectivePolicy 同步透传至 load(...) 与 goldenHeader.gc_policy，并补 E20 #149 断言。
+  - P-12 待评审提案草案 docs/design/specs/proposal/runtime_library_architecture_proposal.md:83,:128 残留旧清扫次序措辞，按核对裁断本单未改，后续评审 P-12 时同步。
+  - jrt 故障出口不回收 rt.temps（probes/p6.jn 与 probes/p7.jn 表现与 origin/develop 基线一致），已按实测更正任务日志 FC-S271-2 表述，与 D333 同属故障拆除片区并交 S2.7-2 第 0 步一并评估，本轮未另登记新台账。
+  - 返工补齐 FC-S271-2 四刀撤回验证（M-FC2-1～M-FC2-4）与 vec/slotbuf 故障路径基线等价锁后，E18 增至 131 passed，patch_census 7 列增量仍为 0。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求长命令一律前台跑完，但 Bash 工具默认 120 秒超时，A4 那一刀的 exec_tests 跑超时后被工具自动转成了后台任务；等它结束后读了输出，之后的长命令都显式加大超时在前台跑。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮因用量受限中途中断，按用户决策 Q1（选 A）恢复续跑；基线副本路径由 /tmp/jenny_orch_export_y2V3t1 变为 /tmp/jenny_orch_export_az3YGb，之后的基线对照都改用新路径。
 <!-- ORCH:END:human_summary -->

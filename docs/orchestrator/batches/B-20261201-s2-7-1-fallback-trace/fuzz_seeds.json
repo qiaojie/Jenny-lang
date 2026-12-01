@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261201-s2-7-1-fallback-trace",
+  "seed_range": [
+    538787000,
+    538788000
+  ],
+  "allocations": [
+    {
+      "seed": 538787000,
+      "task_id": "T-20261201-s2-7-1-fallback-trace",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-01T14:32:00Z"
+    },
+    {
+      "seed": 538787001,
+      "task_id": "T-20261201-s2-7-1-fallback-trace",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T15:30:02.148Z"
+    },
+    {
+      "seed": 538787002,
+      "task_id": "T-20261201-s2-7-1-fallback-trace",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T16:38:41.993Z"
+    }
+  ]
+}

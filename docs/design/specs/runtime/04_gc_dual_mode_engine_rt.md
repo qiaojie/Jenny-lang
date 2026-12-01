@@ -30,7 +30,7 @@
 enum {
     JN_GC_FLAG_MARKED   = 1u << 0, // 后备追踪可达标记位（仅 cyclic 模式使用）
     JN_GC_FLAG_HAS_WEAK = 1u << 1, // 已分配按需弱侧表项（JnGcWeakTable）
-    JN_GC_FLAG_DEAD     = 1u << 2, // 已进入析构/白集合冻结：退出追踪与计数，弱引用立即失效
+    JN_GC_FLAG_DEAD     = 1u << 2, // 已进入归零析构或已在清扫第 6 步逐对象提交置 DEAD：退出追踪与计数（弱项失效由归零即失效或清扫第 3 步先期完成）
     JN_GC_FLAG_ACCESSED = 1u << 3, // KB 访问登记快路径标志位（未置位时写检查点仅一次位读）
 };
 
@@ -68,12 +68,13 @@ typedef struct jn_gc_hdr {
 2. **五类复合根双链表（`composite_roots`）**：栈复合变量（含栈闭包环境与无名复合值）、异步帧、`@tls static`、句柄表（`HandleTable`）、纤程局部区（`FiberLocal`）中满足 `GcTrace` 的宿主注册至域复合根链表（`BumpArena` 不含 `gc`，不是复合根）；
 3. **分配安全点收集**：分配器无可用空间或达到收集触发条件时，在分配安全点同步执行后备标记-清扫（`in_finalizer` 置位期间分配不触发收集）。
 
-### 3.2 标记、白集合冻结与拆边清扫（阻断终结期复活与悬垂访问）
+### 3.2 标记、白集合冻结与两遍清扫（阻断终结期复活与悬垂访问；`G-48` 对齐 `next/03 §6.4`）
 
-在标记阶段从影子栈与五类 `composite_roots` 出发，通过 `desc->trace_fn` 置位所有可达对象的 `JN_GC_FLAG_MARKED` 后，对全部不可达且未 `DEAD` 的成环孤岛对象构成白集合 `W` 执行清扫（[`next/03 §6.4`](../next/03_gc_and_managed_heap.md)）：
-* **第 1 阶段（批量冻结与弱项失效）**：将 `W` 中全部对象统一置 `JN_GC_FLAG_DEAD` 并立即失效其弱侧表项（保证同轮死亡对象之间的任何弱引用升级均看到 `null`）；
-* **第 2 阶段（拆边与非 GC 清理）**：逐对象执行 `desc->detach_fn` 仅将指向 `W` 内其他白对象的强 `gc` 槽置空（不维护 `W` 内部计数；指向存活对象的边正常 `release`），并运行不含 `gc` 的字段析构与原生资源释放，随后推入 `pending_free`；
-* **第 3 阶段（复位与排空）**：复位存活对象的 `JN_GC_FLAG_MARKED` 与域 `in_finalizer`，按回收策略排空 `pending_free` 归还物理内存。
+在标记阶段从影子栈与五类 `composite_roots` 出发，通过 `desc->trace_fn` 置位所有可达对象的 `JN_GC_FLAG_MARKED` 后，对全部不可达且未 `DEAD` 的成环孤岛对象构成白集合 `W` 严格按两遍清扫与逐对象提交执行（[`next/03 §6.4`](../next/03_gc_and_managed_heap.md)）：
+* **第 1 阶段（冻结 `W` 与弱项失效，不置 `DEAD`）**：置 `in_finalizer = 1`、冻结白集合 `W`，并立即失效 `W` 中全部对象的弱侧表项（保证此后对 `W` 中对象的任何弱引用 `upgrade()` / `is_alive()` 均按 C15 规范化看到 `null` / `false`；此阶段**不置 `JN_GC_FLAG_DEAD`**）；
+* **第 2 阶段（第 1 遍：拆边遍，`detach_fn`）**：对 `W` 逐对象逐边经 `desc->detach_fn` 拆解强 `gc` 槽位（不释放原生壳、不运行用户钩子）：指向存活（已标记）对象的边精确 `rc--` 一次并立即清槽（归零即运行期内部不变式破坏，致命）；指向 `W` 内其他白对象的边仅清槽、不动 `rc`；
+* **第 3 阶段（第 2 遍：原生 teardown 遍与逐对象提交置 `DEAD`）**：在 `W` 全部强 `gc` 槽清空后，逐对象运行合成析构的剩余部分（原生字段、容器缓冲区与不含 `gc` 的字段类型钩子）；单个对象的原生 teardown 全部完成即提交——置 `JN_GC_FLAG_DEAD`、移出活跃集合并推入 `pending_free`；
+* **第 4 阶段（复位与排空）**：复位存活对象的 `JN_GC_FLAG_MARKED` 与域 `in_finalizer`，按回收策略或在域结束第 6 步排空 `pending_free` 归还物理内存。
 
 ---
 

@@ -1,0 +1,21 @@
+struct A { v: i64, nx: gc? A }
+struct N { a: gc A, k: i64 }
+fn mk2(v: i64) -> gc A {
+  return new gc A { v: v, nx: new gc A { v: v + 100, nx: null } }
+}
+fn mkn(v: i64) -> N {
+  return N { a: mk2(v), k: v }
+}
+fn via_call() -> i64 {
+  val anchor: gc A = mk2(0)
+  val g: gc N = new gc mkn(3)
+  val g2: gc N = new gc mkn(4)
+  return g.a.v + g2.a.v + anchor.v
+}
+fn via_local() -> i64 {
+  val anchor: gc A = mk2(0)
+  val n: N = mkn(5)
+  val g: gc N = new gc own n
+  val g2: gc N = new gc mkn(6)
+  return g.a.v + g2.a.v + anchor.v
+}

@@ -1,0 +1,31 @@
+module case
+
+impl Hk {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+
+pub fn mk_ring(k: i64) -> gc(weak) Cyc {
+  val a: gc Cyc = new gc Cyc { peer: null, h: Hk { id: k } }
+  val b: gc Cyc = new gc Cyc { peer: a, h: Hk { id: k + 1 } }
+  val c: gc Cyc = new gc Cyc { peer: b, h: Hk { id: k + 2 } }
+  a.peer = c
+  return b.weak()
+}
+
+pub fn churn() -> i64 {
+  var i: i64 = 0
+  while i < 200 {
+    val _t: gc Tick = new gc Tick { n: i }
+    i = i + 1
+  }
+  return i
+}
+
+pub fn ring_collected() -> i64 {
+  val w: gc(weak) Cyc = mk_ring(1)
+  val n: i64 = churn()
+  assert(!w.is_alive())
+  return n
+}

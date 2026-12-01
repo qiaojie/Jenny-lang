@@ -1,0 +1,54 @@
+struct A { v: i64, nx: gc? A }
+struct Hk { id: i64 }
+impl Hk {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct B { items: Vec<gc B>, h: Hk, me: gc? B, live: gc? A }
+struct Sb { slot: heap? B2, h: Hk }
+struct B2 { back: gc? Sb, h: Hk }
+enum Lk { Nil, Cons(gc Ev) }
+struct Ev { l: Lk, h: Hk }
+fn mk(v: i64) -> gc A {
+  return new gc A { v: v, nx: null }
+}
+fn mk_vcycle(live: gc A) -> gc(weak) B {
+  val b: gc B = new gc B { items: Vec.new(), h: Hk { id: 1 }, me: null, live: live }
+  val c: gc B = new gc B { items: Vec.new(), h: Hk { id: 2 }, me: null, live: live }
+  val c1: gc B = c
+  val b1: gc B = b
+  val c2: gc B = c
+  b.items.push(own c1)
+  c.items.push(own b1)
+  c.items.push(own c2)
+  return b.weak()
+}
+fn vec_cycle() -> i64 {
+  val anchor: gc A = mk(40)
+  val w: gc(weak) B = mk_vcycle(anchor)
+  val before: bool = w.is_alive()
+  var i: i64 = 0
+  while i < 5 {
+    val _t: gc A = mk(i)
+    i = i + 1
+  }
+  if before && !w.is_alive() { return anchor.v }
+  return 0
+}
+fn mk_enum_cycle() -> gc(weak) Ev {
+  val e: gc Ev = new gc Ev { l: Lk.Nil, h: Hk { id: 3 } }
+  e.l = Lk.Cons(e)
+  return e.weak()
+}
+fn enum_cycle() -> i64 {
+  val anchor: gc A = mk(1)
+  val w: gc(weak) Ev = mk_enum_cycle()
+  var i: i64 = 0
+  while i < 5 {
+    val _t: gc A = mk(i)
+    i = i + 1
+  }
+  if !w.is_alive() { return 9 }
+  return 0
+}

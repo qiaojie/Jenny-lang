@@ -1,0 +1,64 @@
+struct A { v: i64, nx: gc? A }
+struct B { items: Vec<gc A>, me: gc? B }
+struct H { inner: heap? A2 }
+struct A2 { g: gc? A }
+struct Wrap<T> { x: T }
+fn mk(v: i64) -> gc A {
+  return new gc A { v: v, nx: new gc A { v: v + 1, nx: null } }
+}
+fn vec_local() -> i64 {
+  val anchor: gc A = mk(0)
+  var vs: Vec<gc A> = Vec.new()
+  var i: i64 = 0
+  while i < 10 {
+    vs.push(mk(i))
+    i = i + 1
+  }
+  var s: i64 = 0
+  var j: i64 = 0
+  while j < 10 {
+    s = s + vs[j].v
+    j = j + 1
+  }
+  return s + anchor.v
+}
+fn heap_local() -> i64 {
+  val anchor: gc A = mk(0)
+  val h: heap A2 = new heap A2 { g: mk(5) }
+  val x: gc A = mk(1)
+  val y: gc A = mk(2)
+  var s: i64 = 0
+  if h.g is some(q) { s = q.v }
+  return s + x.v + y.v + anchor.v
+}
+fn generic_local() -> i64 {
+  val anchor: gc A = mk(0)
+  val w: Wrap<gc A> = Wrap { x: mk(9) }
+  val z: gc A = mk(1)
+  return w.x.v + z.v + anchor.v
+}
+error Er { Neg }
+fn opt_res(v: i64) -> gc A ! Er {
+  if v < 0 { raise Er.Neg }
+  return mk(v)
+}
+fn result_local() -> i64 {
+  val anchor: gc A = mk(0)
+  val r: gc A = opt_res(4) catch { mk(77) }
+  val z: gc A = mk(1)
+  return r.v + z.v + anchor.v
+}
+fn vec_cycle() -> i64 {
+  val anchor: gc A = mk(0)
+  val b: gc B = new gc B { items: Vec.new(), me: null }
+  b.items.push(mk(3))
+  b.me = b
+  val w: gc(weak) B = b.weak()
+  var i: i64 = 0
+  while i < 5 {
+    val _t: gc A = mk(i)
+    i = i + 1
+  }
+  if w.is_alive() { return 1 }
+  return 0
+}

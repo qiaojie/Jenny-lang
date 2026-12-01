@@ -27,6 +27,7 @@ import {
 } from "./jrt.ts";
 import {
   JN_GC_FLAG_DEAD,
+  assertTraceableLiveCountConsistent,
   detachByDesc,
   gcMarkFromRoots,
   lookupGcTypeDesc,
@@ -272,6 +273,8 @@ export function verifyGcTruthConservation(
   site: string,
 ): GcTruthSnapshot {
   const domain = view.domain;
+  // 核对补充 6：每次安全点守恒校验同步核对派生计数 traceableLiveCount 与 liveObjs 一致
+  assertTraceableLiveCountConsistent(host, domain, site);
   const liveObjs = [...domain.liveObjs].sort((a, b) => a.id - b.id);
   const scopeInDeg = new Map<GcObj, number>();
   const tempInDeg = new Map<GcObj, number>();

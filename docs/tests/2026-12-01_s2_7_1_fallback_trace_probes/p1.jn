@@ -1,0 +1,33 @@
+struct A { v: i64 }
+struct N { a: gc A, b: gc A, next: gc? N }
+struct Hold { x: gc A }
+fn pick(x: gc A, y: gc A) -> i64 {
+  return x.v + y.v
+}
+fn mk(v: i64) -> gc A {
+  return new gc A { v: v }
+}
+fn lit_nested() -> i64 {
+  val n: gc N = new gc N { a: new gc A { v: 1 }, b: new gc A { v: 2 }, next: null }
+  return n.a.v + n.b.v
+}
+fn args_nested() -> i64 {
+  return pick(new gc A { v: 3 }, new gc A { v: 4 })
+}
+fn call_nested() -> i64 {
+  return pick(mk(5), mk(6))
+}
+fn rec_hold() -> i64 {
+  val h: Hold = Hold { x: new gc A { v: 7 } }
+  val n: gc N = new gc N { a: h.x, b: new gc A { v: 8 }, next: null }
+  return n.a.v + n.b.v + h.x.v
+}
+fn chain() -> i64 {
+  val n: gc N = new gc N { a: mk(1), b: mk(2), next: new gc N { a: mk(3), b: mk(4), next: null } }
+  var s: i64 = 0
+  val m: gc? N = n.next
+  if m != null {
+    s = m.a.v + m.b.v
+  }
+  return s + n.a.v
+}
