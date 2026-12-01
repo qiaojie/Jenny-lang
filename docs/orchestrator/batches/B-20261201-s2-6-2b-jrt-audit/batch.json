@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261201-s2-6-2b-jrt-audit",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 10800,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261201-s2-6-2b-jrt-audit",
+      "title": "S2.6-2b jrt 审计模式与四项独立审计、jrt.ts 析构路径按 JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放",
+      "handoff_path": "docs/handoff/T-20261201-s2-6-2b-jrt-audit.md",
+      "step0_required": false,
+      "depends_on": []
+    }
+  ]
+}

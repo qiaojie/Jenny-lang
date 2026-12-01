@@ -806,3 +806,9 @@ export interface GcGuardAuditReport {
 3. **默认开启 `gcAuditMode: "normal"`（涵盖 `Runtime`、`regress`、`ref_exec`、`fuzz` 与 `jenny run` CLI；CLI 提供 `--gc-audit=off|normal|stress` 覆盖），对非 `gc` 用例零成本跳过，`S2.6` 全矩阵与 GC 模糊开 `"stress"`**（v2 已按 R1 关闭悬根误报，v3 已按用户决策 Q1 与 R7 建议以结构性不变式 `JRT-INV-1`、单一入口登记与 `FC-17` 诊断隔离彻底关闭析构途中与全部在途值空窗，并明确分单切换：`S2.6-2b` 默认先设 `"off"` 且如实注明 `jrt.ts` 析构路径重构影响面、`S2.6-3` 随 `gen.ts` 与 `ref_exec.ts` 分类同步翻转默认 `"normal"`；请复审确认本项）。
 4. **将 `gen.ts` 中纯分析型 `peelLastGcEdge` / `resolveMethodSelfMode` 等迁入 `backend/lower/gc_guards.ts`**（v1 评审已确认；依据：交接单 C.5 要求明确 `next/03 §8.6 #10` 守卫点位审计报告由 `lower/` 还是 `gen.ts` 产出；迁入 `lower/gc_guards.ts` 使 JS 与未来 C99 共用同一 `O` 定位分析，并由单一源直接产出审计报告）。
 5. **四单拆分方案（`S2.6-1` → 并行 `S2.6-2a` / `S2.6-2b` → `S2.6-3`）**（v1 评审已确认，v2 已按 R5 将 `corpus.ts`、`tools/ref_exec.ts`、`tools/fuzz.ts` 明确归入 `S2.6-3`；2a 与 2b 因护栏 `G1` 天然零文件重叠且以冻结的 `RuntimeGcTypeDesc` / NDJSON v1 schema 衔接，每单均独立可编译、门禁全绿；评审通过后提交用户确认拆单再起草实施单）。
+
+---
+
+## 勘误（2026-12-01）
+
+- §4.2 A 机制 2 的调用点标签对错了（[第 2 轮复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md) §4）：“`discard`（`:6177`）、`dropVal`（`:3515`）”应为“`discard`（`:3514-3515`）、`consumeMatchHost`（`:6177`）”；`jrt.ts` 里没有名为 `dropVal` 的函数。两处都是脱离宿主后再析构，按机制 2 走默认 `alreadyTracked = false`，方案不变。已写入 `S2.6-2b` 交接单 [`T-20261201-s2-6-2b-jrt-audit`](../handoff/T-20261201-s2-6-2b-jrt-audit.md)“勘误”节。
