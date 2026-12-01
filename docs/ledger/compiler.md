@@ -127,6 +127,9 @@
 | [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 | [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 已验收 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
 | [**D331**](#d331) | 泛型 `struct` 字面量的字段初值写 `Vec.new()`（`struct Bag<T: NonView> { items: Vec<T>, n: i64 }`，`Bag<i64>` 注解绑定 `Bag { items: Vec.new(), n: 1 }`）时 `check` 抛 `TyCoverageError` 崩溃（`ConstructExpr` 无类型） | `T-20261201-s2-6-3-gen-integration` 返工复核（`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`，探针 `k01_generic_struct_vecnew.jn`；merge-base 基线同样崩溃） | verify/decl_check（泛型 `struct` 字面量字段期望类型代入后的 `Vec.new()` 定型） | 🟡 Minor | 开放 | 待排期（基线既有，与 S2.6-3 根因独立；可能与 `D282` 同族，待排期时并查） |
+| [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 待裁定 | 规范与编译器偏差待用户裁定 |
+| [**D333**](#d333) | 首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间若局部析构钩子再发生可恢复故障，尚未在域级升格为 `FAULT_DURING_TEARDOWN`（`next/02 §11.3` 第 1 条 / `core/04 §7.6`） | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/jrt.ts `exit` / `tend` + `gc_rt.ts` 域级故障拆除态 | 🟡 Minor | 开放 | 点名交 `S2.7-2` 第 0 步第 2 条评估 |
+| [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
 
 ## 条目详情
 
@@ -1780,6 +1783,45 @@
 - **修法 / 关闭条件**：泛型 `struct` 字面量字段按代入后的期望类型给 `Vec.new()` 定型（与 `D282` `new heap Vec.new()` 的期望类型传递一起排查是否同根）；关闭条件为 `k01` 零诊断通过并能运行
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-01 `S2.6-3` 返工复核发现，基线既有、与本单根因独立，不计入本单 `soundness_defects`）
+
+### D332
+
+> **`gcRelease` 归零级联析构遇二次可恢复故障后仍排空剩余 `destroyQueue`，与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致**
+
+- **来源**：`T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1；由 `node tools/ledger_seq.ts alloc D` 领号登记）
+- **归属**：`compiler/runtime/gc_rt.ts` `gcRelease`（`:588-600`）与 `next/03 §4.2`
+- **运行违例**：否（两条路径最终都抛出 `FAULT_DURING_TEARDOWN`，仅在二次故障后是否继续执行剩余对象析构上行为不同）
+- **现象**：`S2.4-3` 实现的 `gcRelease` 在 `destroyQueue` 期间遇二次可恢复故障时，记录 `escalatedTeardownFault = Fault("FAULT_DURING_TEARDOWN")` 后仍把剩余 `destroyQueue` 全部排空（`jrt_tests.ts:3524` 断言 `leaf` 被置 `DEAD`）；而 `core/04 §7.6` C-45、`next/02 §11.3 #4/#6`、`B3` `GcTeardownK7.tla`（`K7-D4`）及 `S2.7-1` 的 `gcCollectCycles` 要求二次可恢复故障**立即升格中止**、不提交当前未完成对象、不继续跑剩余析构
+- **复现**：对照 `compiler/tests/runtime/jrt_tests.ts:3502-3527`（`gcRelease` 二次故障仍排空 `leaf`）与 `gcCollectCycles` 二次故障即停用例
+- **修法 / 关闭条件**：经用户裁定 `gcRelease` 归零级联二次故障是否统一改为“立即中止”（同步更新 `jrt_tests.ts:3524` 与 `next/03 §4.2` 第 3 条措辞），或明文保留 `destroyQueue` 排空差异
+- **状态轨迹**：
+  - 待裁定（🟡 Minor，2026-12-01 `S2.7-1` 登记；规范与编译器偏差待用户裁定，本单不动 `gcRelease` 既有行为）
+
+### D333
+
+> **首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间局部析构钩子再次发生可恢复故障尚未在域级升格为 `FAULT_DURING_TEARDOWN`**
+
+- **来源**：`T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1；由 `node tools/ledger_seq.ts alloc D` 领号登记）
+- **归属**：`compiler/runtime/jrt.ts` `exit` / `tend` 与 `compiler/runtime/gc_rt.ts` 域级故障拆除态（`teardownFaulting`）
+- **运行违例**：否（通用故障拆除覆盖面缺口：`next/02 §11.3` 第 1 条 / `core/04 §7.6`）
+- **现象**：当普通代码、归零级联析构（`gcRelease`）或运行中途后备追踪（`gcCollectCycles`）抛出首次可恢复故障后，调用栈按 `try/finally` 经 `rt.exit` / `rt.tend` 展开局部析构；当前 `gcRelease` / `gcCollectCycles` 在返回前均复位局部 `teardownFaulting`，且 `rt.exit` / `rt.tend` 自身不维护单元级故障拆除标志，导致栈展开期间若某个外层局部变量的 `drop` 钩子再抛可恢复故障，会直接覆盖原故障而非升格为致命级 `FAULT_DURING_TEARDOWN`
+- **复现**：任意函数先持有一个析构时抛 `Fault` 的局部 `a`，在后继语句（或 `gcCollectCycles` 钩子）中抛首次可恢复故障，观察 `runOneInner` 捕获的故障码不是 `FAULT_DURING_TEARDOWN`
+- **修法 / 关闭条件**：在运行时维护单元级故障拆除态（覆盖 `rt.exit` / `rt.tend` 栈展开与域结束 2～7 步）；点名交 `S2.7-2` 第 0 步第 2 条评估是否同批或另单收口
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-01 `S2.7-1` 登记；点名交 `S2.7-2` 第 0 步第 2 条评估）
+
+### D334
+
+> **检查器已拒变异体中对 `mut` 形参执行非法 `own` 移交后，`<驱动持有 g>` 复合根未随 `moved` 摘除触发 `GC_AUDIT_DANGLING_ROOT`（基线既有）**
+
+- **来源**：`T-20261201-s2-7-1-fallback-trace` 实施期新种子差分模糊（`node tools/fuzz.ts --n 3000 --seed 538787000 --show 0`，默认档与 `--gc-audit=stress` 档；由 `node tools/ledger_seq.ts alloc D` 领号登记）
+- **归属**：`compiler/src/backend/js/run.ts` `driveEx`（`:889-890`）与 `compiler/runtime/jrt.ts` `move`（对驱动持有的 `mut` 形参槽执行绕过检查器的 `own` 移交时未清理复合根）
+- **运行违例**：否（检查器已按 `E0211` 拒绝该变异体，健全性缺陷 0/0；仅参考执行侧在绕过检查器强跑时触发 GC 审计误报）
+- **现象**：种子 `E0345/E0345-P105.jn` 经「形参模态 → mut」将 `fn good(own g: gc Node, ...)` 变异为 `mut g: gc Node`，函数体仍执行 `own g`。`run.ts:889-890` 为非 `own` 形参分配 `<驱动持有 g>` 并调用 `rt.gcCompLink` 挂接复合根；绕过检查器执行 `own g` 将该槽置为 `moved` 但未摘除复合根，紧接着第 13 行 `new gc Node { x: 1 }` 触发 `gcAlloc` 静止安全点审计，报 `[GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED] 复合根 #2(stack_local:<驱动持有 g>) 宿主槽 <驱动持有 g> 已移交（moved），但 trace_fn 仍返回 1 条残留强边 @E0345-P105.jn:20:26`。**基线对照复现证据**：在 `origin/develop`（`f965b620`）导出副本上运行相同命令（默认档与 `--gc-audit=stress` 档），报出完全逐字相同的审计缺陷 #1 与完全相同的 239173 步差分统计
+- **复现**：`cd compiler && node tools/fuzz.ts --n 3000 --seed 538787000 --show 0`（默认档与 `--gc-audit=stress` 均在 `origin/develop` 与待验分支 1:1 复现）
+- **修法 / 关闭条件**：在 `jrt.ts` `move` 置 `cell.state = "moved"` 时（或对检查器已拒变异体的绕过执行路径）同步按 `unlinkCellGcRoot` 摘除/清零复合根（或在 `run.ts` 驱动侧统一 `gcCompLink` 与 `move` 的失活联动），补回归用例后验证 `seed=538787000` 审计缺陷归 0
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-01 `S2.7-1` 实施期新种子 fuzz 发现并经 `origin/develop` 基线对照确认既有；与 `S2.7-1` 不同根因，独立登记待排期）
 
 ## 临时措施
 

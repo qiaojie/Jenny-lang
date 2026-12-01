@@ -47,6 +47,23 @@ export const JN_GC_RC_DEFAULT_MAX = 0xffff_ffff;
 export const JN_GC_GEN_DEFAULT_MAX = 0xffff_ffff;
 /** 默认 KB 读计数上限（u32::MAX - 1，与 next/05 §7 普通对象通道同一载体；用户 2026-11-28 拍板选 A） */
 export const JN_GC_KB_READ_DEFAULT_MAX = 0xffff_fffe;
+/** S2.7-1 后备追踪默认触发阈值（自上次收集以来的分配数，next/03 §6.1） */
+export const JN_GC_COLLECT_DEFAULT_THRESHOLD = 64;
+/** S2.7-1 后备追踪默认阈值增长倍数（无回收时倍增，有回收时按存活对象数回落） */
+export const JN_GC_COLLECT_DEFAULT_GROWTH = 2;
+/** S2.7-1 后备追踪动态阈值上限 */
+export const JN_GC_COLLECT_MAX_THRESHOLD = 65_536;
+/**
+ * 致命级故障码镜像集合（镜像自 src/diagnostics/registry.gen.ts PANIC_LEVELS 级别为“致命”的 5 项；
+ * 受 E43 守卫 runtime/ 不得导入 src/diagnostics/，由 E18 jrt_tests.ts 漂移断言锁死与真值源严格相等，见核对补充 1）。
+ */
+export const JN_GC_FATAL_FAULT_CODES: ReadonlySet<string> = new Set([
+  "OUT_OF_MEMORY",
+  "STACK_OVERFLOW",
+  "DOMAIN_SEALED_ACCESS",
+  "HANDLE_POOL_DESTROYING",
+  "FAULT_DURING_TEARDOWN",
+]);
 
 const FNV64_BASIS = 0xcbf29ce484222325n;
 const FNV64_PRIME = 0x100000001b3n;
@@ -61,11 +78,18 @@ function mixHash64(h: bigint, v: bigint): bigint {
 // ---------------------------------------------------------------------------
 
 export type GcAuditMode = "off" | "normal" | "stress";
+export type GcRuntimePolicy = "cyclic" | "rc_only" | "forbid";
 
 export interface GcDomainOptions {
   readonly gcRcMax?: number;
   readonly gcGenMax?: number;
   readonly gcKbReadMax?: number;
+  /** S2.7-1：有效 gc_policy 档位（默认 "cyclic"；"rc_only" 与 "forbid" 运行中途不触发后备收集，next/03 §13.1/§13.5） */
+  readonly gcPolicy?: GcRuntimePolicy;
+  /** S2.7-1：自上次收集以来的分配数触发阈值（默认 64；测试传 1 配合 gcCollectGrowthFactor=1 可每次分配触发；Infinity 禁用） */
+  readonly gcCollectThreshold?: number;
+  /** S2.7-1：收集后阈值增长倍数（默认 2，上限 65536） */
+  readonly gcCollectGrowthFactor?: number;
   /** S2.6 审计模式：本单默认 "off"，S2.6-3 起翻转为 "normal" */
   readonly gcAuditMode?: GcAuditMode;
   /** S2.6-2b 仅供测试：在每个静止安全点只跑 FC-17 守恒校验，不跑四项比对（不暴露为 CLI 开关） */
@@ -177,6 +201,70 @@ export interface GcMarkResult {
   readonly directRoots: Set<GcObj>;
 }
 
+/** S2.7-1 两遍清扫子阶段（对齐 GcTeardownK7.tla subStep 与 G-48） */
+export type GcSweepSubStep = "WeakInval" | "Detach" | "Teardown" | "Reset" | "Done" | "Fatal";
+
+/** S2.7-1 单步驱动返回结果（对齐 formal/vectors/gc_teardown_k7_vectors.json expectOutcome） */
+export type GcSweepStepOutcome = "OK" | "RECOVERABLE_FAULT" | "FAULT_DURING_TEARDOWN" | string;
+
+export interface GcSweepObjPlan {
+  readonly obj: GcObj;
+  /** Pass 1：由唯一 detachByDesc 懒收集的有序强出边槽位 */
+  detachSlots: readonly GcEdgeSlotRef[] | null;
+  /** 第 3 层续点（拆边）：已完成槽位计数（0..max） */
+  detachEdgeCursor: number;
+  /** Pass 2：由 host.buildTeardownSteps 懒构建的有序原生 teardown 字段步骤 */
+  teardownSteps: readonly (() => void)[] | null;
+  /** 第 3 层续点（原生 teardown）：已完成字段计数（0..teardownSteps.length） */
+  teardownFieldCursor: number;
+  /** 独立内部提交态（G-48：仅当末字段完成提交时置 true 并同步置 JN_GC_FLAG_DEAD） */
+  committed: boolean;
+}
+
+export interface GcSweepState {
+  readonly site: string;
+  readonly prevInFinalizer: boolean;
+  readonly markedSet: ReadonlySet<GcObj>;
+  /** 按 obj.id 升序冻结的白集合 W */
+  readonly whiteList: readonly GcObj[];
+  readonly whiteSet: ReadonlySet<GcObj>;
+  readonly planById: ReadonlyMap<number, GcSweepObjPlan>;
+  /** 拆边阶段各存活目标的 release 次数记录（供 K7-D7 与向量断言核对） */
+  readonly liveEdgeReleaseCounts: Map<string, number>;
+  /** 已逐对象提交的白对象集合（G-48：仅提交时置 DEAD 并入 pendingFree） */
+  readonly committedObjs: Set<GcObj>;
+  subStep: GcSweepSubStep;
+  /** 第 2 层续点：当前/最近处理的对象标识 */
+  itemCursor: number;
+  /** 第 3 层续点：当前/最近处理的边或字段下标 */
+  fieldCursor: number;
+  weakInvalidated: boolean;
+  faultCount: number;
+  firstFault: Fault | null;
+  fatalCode: "NONE" | string;
+  fatalFault: Fault | null;
+  claimedFullCleanup: boolean;
+}
+
+export interface GcSweepStats {
+  collections: number;
+  nonEmptyCollections: number;
+  totalCollected: number;
+  lastWhiteCount: number;
+}
+
+export interface GcSweepStepResult {
+  readonly outcome: GcSweepStepOutcome;
+  readonly committed?: boolean;
+  readonly fault?: Fault;
+}
+
+export interface GcCollectResult {
+  readonly whiteCount: number;
+  readonly collectedCount: number;
+  readonly markedCount: number;
+}
+
 /**
  * 托管堆隐式守卫阶段（对齐 core/02 §2.1 第 2、3 条与 §4.7 借用区间表）：
  * - "Read"    ：只读借用（求值完成即 KA + KB(Read)）；
@@ -284,6 +372,15 @@ export interface JnGcHeapDomain {
   readonly auditMode: GcAuditMode;
   readonly truthCheckOnly: boolean;
   readonly auditStats: GcAuditStats;
+  readonly gcPolicy: GcRuntimePolicy;
+  readonly initialCollectThreshold: number;
+  readonly collectGrowthFactor: number;
+  collectThreshold: number;
+  allocsSinceCollect: number;
+  /** liveObjs 中 typeIdx > 0 的存活对象派生计数（同步维护，受断言守卫，见核对补充 6） */
+  traceableLiveCount: number;
+  sweepState: GcSweepState | null;
+  readonly sweepStats: GcSweepStats;
   allocCount: number;
   readonly liveObjs: Set<GcObj>;
   readonly allObjs: GcObj[];
@@ -324,6 +421,12 @@ export interface GcHost {
   assertion(msg: string): never;
   readonly resolveEnumRecordFieldIndex?: (enumType: string, variantName: string, fieldName: string) => number | null;
   readonly recordGoldenEvent?: (payload: GoldenEventPayload) => void;
+  /** S2.7-1（核对补充 3）：与 dropValue 共用同一套步骤生成器，将载荷原生 teardown 拆成逐字段步骤 */
+  readonly buildTeardownSteps?: (v: Value, site: string) => readonly (() => void)[];
+  /** S2.7-1（核对补充 3）：将正在执行原生 teardown 的对象载荷登记进 inFlightOwners（JRT-INV-1） */
+  readonly withInFlightValue?: <T>(v: Value, tag: string, site: string, fn: () => T) => T;
+  /** S2.7-1（核对补充 1）：致命故障码判定（由 jrt.ts 提供并经 E18 与 registry.gen.ts PANIC_LEVELS 漂移守卫锁死） */
+  readonly isFatalFaultCode?: (faultCode: string) => boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -334,6 +437,23 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
   const rcMax = opts.gcRcMax ?? JN_GC_RC_DEFAULT_MAX;
   const genMax = opts.gcGenMax ?? JN_GC_GEN_DEFAULT_MAX;
   const kbReadMax = opts.gcKbReadMax ?? JN_GC_KB_READ_DEFAULT_MAX;
+  const gcPolicy: GcRuntimePolicy = opts.gcPolicy ?? "cyclic";
+  if (gcPolicy !== "cyclic" && gcPolicy !== "rc_only" && gcPolicy !== "forbid") {
+    throw new Error(`createGcDomain：非法 gcPolicy "${String(gcPolicy)}"`);
+  }
+  const initialCollectThreshold = opts.gcCollectThreshold ?? JN_GC_COLLECT_DEFAULT_THRESHOLD;
+  if (
+    typeof initialCollectThreshold !== "number" ||
+    Number.isNaN(initialCollectThreshold) ||
+    (initialCollectThreshold !== Number.POSITIVE_INFINITY &&
+      (!Number.isSafeInteger(initialCollectThreshold) || initialCollectThreshold < 1))
+  ) {
+    throw new Error(`createGcDomain：非法 gcCollectThreshold "${String(initialCollectThreshold)}"（须为正整数或 Infinity）`);
+  }
+  const collectGrowthFactor = opts.gcCollectGrowthFactor ?? JN_GC_COLLECT_DEFAULT_GROWTH;
+  if (typeof collectGrowthFactor !== "number" || !Number.isFinite(collectGrowthFactor) || collectGrowthFactor < 1) {
+    throw new Error(`createGcDomain：非法 gcCollectGrowthFactor "${String(collectGrowthFactor)}"（须为 >= 1 的有限数）`);
+  }
   return {
     id,
     rcMax,
@@ -357,6 +477,19 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
       missedTraces: 0,
       missedDetaches: 0,
     },
+    gcPolicy,
+    initialCollectThreshold,
+    collectGrowthFactor,
+    collectThreshold: initialCollectThreshold,
+    allocsSinceCollect: 0,
+    traceableLiveCount: 0,
+    sweepState: null,
+    sweepStats: {
+      collections: 0,
+      nonEmptyCollections: 0,
+      totalCollected: 0,
+      lastWhiteCount: 0,
+    },
     allocCount: 0,
     liveObjs: new Set(),
     allObjs: [],
@@ -372,7 +505,7 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
   };
 }
 
-/** 关闭域并清空元数据（所有出口：正常 / fault / violation 均须调用，防跨 test 残留访问静默通过） */
+/** 关闭域并清空元数据（所有出口：正常 / fault / Fatal 均须无二次断言干净关闭，核对补充 7） */
 export function closeGcDomain(domain: JnGcHeapDomain): void {
   if (domain.closed) return;
   for (const obj of domain.accessTable.keys()) {
@@ -380,6 +513,12 @@ export function closeGcDomain(domain: JnGcHeapDomain): void {
   }
   for (const obj of domain.liveObjs) {
     obj.flags &= ~JN_GC_FLAG_MARKED;
+  }
+  if (domain.sweepState !== null) {
+    for (const obj of domain.sweepState.markedSet) {
+      obj.flags &= ~JN_GC_FLAG_MARKED;
+    }
+    domain.sweepState = null;
   }
   domain.accessTable.clear();
   domain.activeGuards.length = 0;
@@ -493,8 +632,10 @@ export function gcAlloc(
   };
   cell.gcOwnerObj = obj;
   domain.liveObjs.add(obj);
+  if (typeIdx > 0) domain.traceableLiveCount += 1;
   domain.allObjs.push(obj);
   domain.allocCount += 1;
+  domain.allocsSinceCollect += 1;
   host.recordGoldenEvent?.({
     kind: "gc_alloc",
     objId: id,
@@ -571,7 +712,9 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
     while (domain.destroyQueue.length > 0) {
       const cur = domain.destroyQueue.shift()!;
       cur.flags |= JN_GC_FLAG_DEAD;
-      domain.liveObjs.delete(cur);
+      if (domain.liveObjs.delete(cur) && cur.typeIdx > 0) {
+        domain.traceableLiveCount -= 1;
+      }
       host.recordGoldenEvent?.({
         kind: "gc_dead",
         objId: cur.id,
@@ -2164,4 +2307,657 @@ export function resolvePathDescIdx(
     }
   }
   return curIdx;
+}
+
+// ---------------------------------------------------------------------------
+// S2.7-1：后备追踪两遍清扫状态机、6 个 K7 驱动原语与 gcCollectCycles（G-48）
+// ---------------------------------------------------------------------------
+
+/** 核对补充 6：派生计数 traceableLiveCount 与 liveObjs 实际可追踪对象数一致性断言 */
+export function assertTraceableLiveCountConsistent(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  site: string,
+): void {
+  let actual = 0;
+  for (const o of domain.liveObjs) {
+    if (o.typeIdx > 0) actual += 1;
+  }
+  if (actual !== domain.traceableLiveCount) {
+    host.assertion(
+      `traceableLiveCount 内部不变量破坏：domain.traceableLiveCount=${domain.traceableLiveCount} != 实际 typeIdx>0 活对象数 ${actual} @${site}`,
+    );
+  }
+}
+
+/**
+ * FC-S271-1：分配安全点后备收集触发判定（完全确定性，next/03 §6.1 / §13.1 / §13.5）。
+ * 仅在 cyclic 策略、静止安全点、无进行中清扫、且存在可追踪活对象（typeIdx > 0）并达到阈值时返回 true。
+ */
+export function shouldTriggerFallbackCollect(domain: JnGcHeapDomain): boolean {
+  if (domain.gcPolicy !== "cyclic") return false;
+  if (domain.closed || domain.destroying || domain.inFinalizer || domain.destroyQueue.length > 0) return false;
+  if (domain.sweepState !== null) return false;
+  if (domain.liveObjs.size === 0 || domain.traceableLiveCount <= 0) return false;
+  return domain.allocsSinceCollect >= domain.collectThreshold;
+}
+
+function isFatalSweepFault(host: GcHost, faultCode: string): boolean {
+  return host.isFatalFaultCode !== undefined
+    ? host.isFatalFaultCode(faultCode)
+    : JN_GC_FATAL_FAULT_CODES.has(faultCode);
+}
+
+function requireSweepState(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  expectedSubStep: GcSweepSubStep,
+  opName: string,
+  site: string,
+): GcSweepState {
+  const st = domain.sweepState;
+  if (st === null) {
+    host.assertion(`FC-S271-8：${opName} 要求存在活跃清扫状态机（当前 sweepState=null）@${site}`);
+  }
+  if (st.subStep !== expectedSubStep) {
+    host.assertion(`FC-S271-8：${opName} 期望子阶段 ${expectedSubStep}，实得 ${st.subStep} @${site}`);
+  }
+  return st;
+}
+
+function ensureDetachSlots(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  plan: GcSweepObjPlan,
+  site: string,
+): readonly GcEdgeSlotRef[] {
+  if (plan.detachSlots !== null) return plan.detachSlots;
+  const slots: GcEdgeSlotRef[] = [];
+  const desc = lookupGcTypeDesc(host, domain, plan.obj.typeIdx, site);
+  // 唯一拆边遍历引擎：直接复用 detachByDesc（S2.6 设计卡 §5.1 / FC-S271-3）
+  detachByDesc(host, domain, plan.obj, desc, (slot) => slots.push(slot), site);
+  plan.detachSlots = slots;
+  return slots;
+}
+
+function ensureTeardownSteps(
+  host: GcHost,
+  plan: GcSweepObjPlan,
+  site: string,
+): readonly (() => void)[] {
+  if (plan.teardownSteps !== null) return plan.teardownSteps;
+  const obj = plan.obj;
+  if (obj.cell.state !== "alive") {
+    plan.teardownSteps = [];
+    return plan.teardownSteps;
+  }
+  if (host.buildTeardownSteps !== undefined) {
+    plan.teardownSteps = host.buildTeardownSteps(obj.cell.value, site);
+  } else {
+    plan.teardownSteps = [() => host.dropValue(obj.cell.value, site)];
+  }
+  return plan.teardownSteps;
+}
+
+/**
+ * G-48 / FC-S271-7：清扫路径唯一置 JN_GC_FLAG_DEAD 之处——仅在白对象原生 teardown 末字段完成提交时调用。
+ */
+function commitWhiteObj(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  state: GcSweepState,
+  plan: GcSweepObjPlan,
+  site: string,
+): void {
+  const obj = plan.obj;
+  if (plan.committed || (obj.flags & JN_GC_FLAG_DEAD) !== 0) {
+    host.assertion(`FC-S271-7：白对象 ${obj.typeName}#${obj.id} 被重复提交 @${site}`);
+  }
+  obj.flags |= JN_GC_FLAG_DEAD;
+  if (domain.liveObjs.delete(obj) && obj.typeIdx > 0) {
+    domain.traceableLiveCount -= 1;
+  }
+  obj.cell.state = "moved";
+  obj.cell.dead = true;
+  obj.cell.gen++;
+  domain.pendingFree.push(obj);
+  plan.committed = true;
+  state.committedObjs.add(obj);
+  host.recordGoldenEvent?.({
+    kind: "gc_dead",
+    objId: obj.id,
+    typeName: obj.typeName,
+    cause: "sweep",
+    site,
+  });
+  host.recordDropEvent(obj.typeName, site);
+}
+
+/**
+ * 清扫生命周期原语 1（对应 K7 S2_2_MarkAndFreeze / S5 标记冻结）：
+ * 置 inFinalizer，调用唯一 gcMarkFromRoots(domain, { clearMarksAfter: false })，冻结白集合 W（不置 DEAD）。
+ */
+export function gcSweepBegin(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  site: string,
+  opts?: {
+    readonly traceFilter?: GcTraceFilter;
+    readonly initialFaultCount?: number;
+    readonly allowInFinalizer?: boolean;
+  },
+): GcSweepState {
+  if (domain.closed) {
+    throw new Violation("UAF", `不能在已关闭的托管堆域 #${domain.id} 上启动后备追踪清扫`, site);
+  }
+  if (domain.sweepState !== null) {
+    host.assertion(`FC-S271-1：托管堆域 #${domain.id} 已有进行中的清扫状态机（subStep=${domain.sweepState.subStep}），禁止重入 @${site}`);
+  }
+  if (domain.destroying || domain.destroyQueue.length > 0) {
+    host.assertion(`FC-S271-1：托管堆域 #${domain.id} 处于归零析构队列非静止态，禁止启动后备追踪 @${site}`);
+  }
+  if (domain.inFinalizer && opts?.allowInFinalizer !== true) {
+    host.assertion(`FC-S271-1：托管堆域 #${domain.id} 处于 inFinalizer 态，禁止重入后备追踪 @${site}`);
+  }
+
+  const prevInFinalizer = domain.inFinalizer;
+  domain.inFinalizer = true;
+  // 唯一标记引擎：直接调用 gcMarkFromRoots(..., { clearMarksAfter: false })（S2.6 设计卡 §5.1 / FC-S271-3）
+  const { marked } = gcMarkFromRoots(host, domain, {
+    clearMarksAfter: false,
+    site,
+    ...(opts?.traceFilter !== undefined ? { traceFilter: opts.traceFilter } : {}),
+  });
+
+  // 冻结白集合 W = 未标记且未 DEAD 的存活对象（按 obj.id 升序确定性排列；绝不在此置 DEAD，G-48）
+  const whiteList = [...domain.liveObjs]
+    .filter((o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && (o.flags & JN_GC_FLAG_MARKED) === 0)
+    .sort((a, b) => a.id - b.id);
+  const whiteSet = new Set<GcObj>(whiteList);
+  const planById = new Map<number, GcSweepObjPlan>();
+  for (const o of whiteList) {
+    planById.set(o.id, {
+      obj: o,
+      detachSlots: null,
+      detachEdgeCursor: 0,
+      teardownSteps: null,
+      teardownFieldCursor: 0,
+      committed: false,
+    });
+  }
+
+  const state: GcSweepState = {
+    site,
+    prevInFinalizer,
+    markedSet: marked,
+    whiteList,
+    whiteSet,
+    planById,
+    liveEdgeReleaseCounts: new Map(),
+    committedObjs: new Set(),
+    subStep: whiteList.length > 0 ? "WeakInval" : "Reset",
+    itemCursor: 0,
+    fieldCursor: 0,
+    weakInvalidated: false,
+    faultCount: opts?.initialFaultCount ?? 0,
+    firstFault: null,
+    fatalCode: "NONE",
+    fatalFault: null,
+    claimedFullCleanup: false,
+  };
+  domain.sweepState = state;
+  if (whiteList.length > 0) {
+    host.recordGoldenEvent?.({
+      kind: "gc_sweep",
+      phase: "begin",
+      whiteCount: whiteList.length,
+      site,
+    });
+  }
+  return state;
+}
+
+/**
+ * 清扫生命周期原语 2（对应 K7 Sweep_InvalidateWeak，next/03 §6.4 #3）：
+ * 先失效 W 全部弱项（不置 DEAD，G-48），切入 Detach 遍。
+ */
+export function sweepInvalidateWeak(host: GcHost, domain: JnGcHeapDomain, site?: string): void {
+  const s = site ?? domain.sweepState?.site ?? "<sweepInvalidateWeak>";
+  const state = requireSweepState(host, domain, "WeakInval", "sweepInvalidateWeak", s);
+  for (const o of state.whiteList) {
+    if ((o.flags & JN_GC_FLAG_DEAD) !== 0) {
+      host.assertion(`FC-S271-7：弱项失效阶段白对象 ${o.typeName}#${o.id} 不得提前置 DEAD @${s}`);
+    }
+    if ((o.flags & JN_GC_FLAG_HAS_WEAK) !== 0) {
+      gcWeakInvalidate(host, o, s);
+    }
+  }
+  state.weakInvalidated = true;
+  state.subStep = "Detach";
+  state.itemCursor = 0;
+  state.fieldCursor = 0;
+}
+
+/**
+ * K7 驱动原语 1（对应 Sweep_DetachEdge(o > 0, k > 0)，next/03 §6.4 #4 / K7-D7）：
+ * 处理白对象 objId 的第 edgeIdx（1-based）条强出边槽位；先清槽并推进游标再处理可选故障注入。
+ */
+export function sweepDetachEdge(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  objId: number,
+  edgeIdx: number,
+  opts?: { readonly injectFault?: boolean; readonly site?: string },
+): GcSweepStepResult {
+  const s = opts?.site ?? domain.sweepState?.site ?? "<sweepDetachEdge>";
+  const state = requireSweepState(host, domain, "Detach", "sweepDetachEdge", s);
+  if (!state.weakInvalidated) {
+    host.assertion(`FC-S271-4：拆边前必须先完成 sweepInvalidateWeak @${s}`);
+  }
+  const plan = state.planById.get(objId);
+  if (plan === undefined) {
+    host.assertion(`FC-S271-8：sweepDetachEdge 目标对象 #${objId} 不在白集合 W 中 @${s}`);
+  }
+  if ((plan.obj.flags & JN_GC_FLAG_DEAD) !== 0) {
+    host.assertion(`FC-S271-7：拆边遍中白对象 ${plan.obj.typeName}#${objId} 不得提前置 DEAD @${s}`);
+  }
+  if (!Number.isSafeInteger(edgeIdx) || edgeIdx < 1 || edgeIdx !== plan.detachEdgeCursor + 1) {
+    host.assertion(
+      `FC-S271-8：sweepDetachEdge 游标违规（obj=#${objId}, 期望 edgeIdx=${plan.detachEdgeCursor + 1}, 实得 ${edgeIdx}）@${s}`,
+    );
+  }
+
+  const slots = ensureDetachSlots(host, domain, plan, s);
+  if (edgeIdx > slots.length) {
+    if (opts?.injectFault === true) {
+      host.assertion(`FC-S271-8：sweepDetachEdge 空边槽位（obj=#${objId}, edgeIdx=${edgeIdx}）不允许注入故障 @${s}`);
+    }
+    plan.detachEdgeCursor = edgeIdx;
+    state.itemCursor = objId;
+    state.fieldCursor = edgeIdx;
+    return { outcome: "OK" };
+  }
+
+  const slot = slots[edgeIdx - 1]!;
+  const target = slot.target;
+  if (!isGcObjEntity(target)) {
+    host.assertion(`FC-S271-3：拆边回调遇到非 GcObj 目标 @${s}`);
+  }
+  if (target.domain !== domain) {
+    host.assertion(`FC-S271-5：拆边回调遇到跨堆域目标 #${target.id}（域 #${target.domain.id} != #${domain.id}）@${s}`);
+  }
+  const isMarked = state.markedSet.has(target);
+  const isWhite = state.whiteSet.has(target);
+  if (!isMarked && !isWhite) {
+    host.assertion(`FC-S271-5：拆边回调遇到未知目标 ${target.typeName}#${target.id}（既不在 M 也不在 W）@${s}`);
+  }
+
+  if (isMarked) {
+    if ((target.flags & JN_GC_FLAG_DEAD) !== 0 || target.rc <= 0) {
+      host.assertion(`FC-S271-5：拆边指向已标记对象 ${target.typeName}#${target.id} 时状态非法（DEAD/rc=${target.rc}）@${s}`);
+    }
+    target.rc -= 1;
+    // next/03 §6.4 #4：存活已标记对象拆掉来自 W 的边后仍有外部计数，绝不可能归零
+    if (target.rc <= 0) {
+      host.assertion(
+        `FC-S271-5：GC 后备追踪拆边内部不变式破坏：存活已标记对象 ${target.typeName}#${target.id} 拆边后 rc 归零（${target.rc}）@${s}`,
+      );
+    }
+    host.recordGoldenEvent?.({
+      kind: "gc_release",
+      objId: target.id,
+      rcAfter: target.rc,
+      site: s,
+    });
+    host.recordGoldenEvent?.({
+      kind: "gc_sweep",
+      phase: "detach",
+      objId: plan.obj.id,
+      targetId: target.id,
+      site: s,
+    });
+    const relKey = `${plan.obj.id}:${edgeIdx}->${target.id}`;
+    state.liveEdgeReleaseCounts.set(relKey, (state.liveEdgeReleaseCounts.get(relKey) ?? 0) + 1);
+  } else {
+    // K7-D7：指向 W 内白对象只清槽、绝不动 rc
+    host.recordGoldenEvent?.({
+      kind: "gc_sweep",
+      phase: "detach",
+      objId: plan.obj.id,
+      targetId: target.id,
+      site: s,
+    });
+  }
+
+  // FC-S271-6：先清槽并推进游标，再处理可选故障注入，确保续做永不重复 release
+  slot.clearSlot();
+  plan.detachEdgeCursor = edgeIdx;
+  state.itemCursor = objId;
+  state.fieldCursor = edgeIdx;
+
+  if (opts?.injectFault === true) {
+    const err = new Fault("INJECTED_DETACH_FAULT", `清扫拆边阶段注入可恢复故障（obj=#${objId}, edge=${edgeIdx}）`, s);
+    if (state.faultCount === 0) {
+      state.faultCount = 1;
+      state.firstFault = err;
+      domain.teardownFaulting = true;
+      return { outcome: "RECOVERABLE_FAULT", fault: err };
+    }
+    state.faultCount = 2;
+    state.subStep = "Fatal";
+    state.fatalCode = "FAULT_DURING_TEARDOWN";
+    state.claimedFullCleanup = false;
+    state.fatalFault = new Fault(
+      "FAULT_DURING_TEARDOWN",
+      `后备追踪拆边故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
+      s,
+    );
+    return { outcome: "FAULT_DURING_TEARDOWN", fault: state.fatalFault };
+  }
+
+  return { outcome: "OK" };
+}
+
+/**
+ * K7 驱动原语 2（对应 Sweep_DetachEdge(o > 0, 0)）：跳过非白集合对象，无拆边动作。
+ */
+export function sweepSkipNonWhiteDetach(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  objId: number,
+  site?: string,
+): GcSweepStepResult {
+  const s = site ?? domain.sweepState?.site ?? "<sweepSkipNonWhiteDetach>";
+  const state = requireSweepState(host, domain, "Detach", "sweepSkipNonWhiteDetach", s);
+  if (state.planById.has(objId)) {
+    host.assertion(`FC-S271-8：sweepSkipNonWhiteDetach 禁止跳过白集合对象 #${objId} @${s}`);
+  }
+  state.itemCursor = objId;
+  state.fieldCursor = 0;
+  return { outcome: "OK" };
+}
+
+/**
+ * K7 驱动原语 3（对应 Sweep_DetachEdge(0, 0)）：校验全部白对象强出边拆完，切入 Teardown 遍。
+ */
+export function sweepFinishDetachPass(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  site?: string,
+): GcSweepStepResult {
+  const s = site ?? domain.sweepState?.site ?? "<sweepFinishDetachPass>";
+  const state = requireSweepState(host, domain, "Detach", "sweepFinishDetachPass", s);
+  for (const o of state.whiteList) {
+    const plan = state.planById.get(o.id)!;
+    const slots = ensureDetachSlots(host, domain, plan, s);
+    if (plan.detachEdgeCursor < slots.length) {
+      host.assertion(
+        `FC-S271-8：sweepFinishDetachPass 尚有未拆边（obj=#${o.id}, 已拆 ${plan.detachEdgeCursor}/${slots.length}）@${s}`,
+      );
+    }
+    if ((o.flags & JN_GC_FLAG_DEAD) !== 0) {
+      host.assertion(`FC-S271-7：拆边遍结束时白对象 ${o.typeName}#${o.id} 不得已置 DEAD @${s}`);
+    }
+  }
+  state.subStep = "Teardown";
+  state.itemCursor = 0;
+  state.fieldCursor = 0;
+  return { outcome: "OK" };
+}
+
+/**
+ * K7 驱动原语 4（对应 Sweep_TeardownField(o > 0, f > 0)，next/03 §6.4 #5–#6 / G-48 / K7-D4）：
+ * 执行白对象 objId 的第 fieldIdx（1-based）个原生 teardown 字段步骤；末字段完成即提交置 DEAD 并入 pendingFree。
+ */
+export function sweepTeardownField(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  objId: number,
+  fieldIdx: number,
+  opts?: { readonly injectFault?: boolean; readonly site?: string },
+): GcSweepStepResult {
+  const s = opts?.site ?? domain.sweepState?.site ?? "<sweepTeardownField>";
+  const state = requireSweepState(host, domain, "Teardown", "sweepTeardownField", s);
+  const plan = state.planById.get(objId);
+  if (plan === undefined) {
+    host.assertion(`FC-S271-8：sweepTeardownField 目标对象 #${objId} 不在白集合 W 中 @${s}`);
+  }
+  if (plan.committed || (plan.obj.flags & JN_GC_FLAG_DEAD) !== 0) {
+    host.assertion(`FC-S271-8：sweepTeardownField 禁止重做已提交对象 ${plan.obj.typeName}#${objId} @${s}`);
+  }
+  if (!Number.isSafeInteger(fieldIdx) || fieldIdx < 1 || fieldIdx !== plan.teardownFieldCursor + 1) {
+    host.assertion(
+      `FC-S271-8：sweepTeardownField 游标违规（obj=#${objId}, 期望 fieldIdx=${plan.teardownFieldCursor + 1}, 实得 ${fieldIdx}）@${s}`,
+    );
+  }
+
+  const steps = ensureTeardownSteps(host, plan, s);
+  let stepFn: () => void;
+  let isLast: boolean;
+  if (steps.length === 0) {
+    if (fieldIdx !== 1) {
+      host.assertion(`FC-S271-8：sweepTeardownField 空字段对象 #${objId} 仅允许 fieldIdx=1，实得 ${fieldIdx} @${s}`);
+    }
+    stepFn = () => {};
+    isLast = true;
+  } else {
+    if (fieldIdx > steps.length) {
+      host.assertion(`FC-S271-8：sweepTeardownField 字段下标越界（obj=#${objId}, fieldIdx=${fieldIdx}/${steps.length}）@${s}`);
+    }
+    stepFn = steps[fieldIdx - 1]!;
+    isLast = fieldIdx === steps.length;
+  }
+
+  const runStep = (): void => {
+    stepFn();
+    if (opts?.injectFault === true) {
+      throw new Fault("INJECTED_TEARDOWN_FAULT", `原生 teardown 阶段注入可恢复故障（obj=#${objId}, field=${fieldIdx}）`, s);
+    }
+  };
+
+  try {
+    if (host.withInFlightValue !== undefined && plan.obj.cell.state === "alive") {
+      host.withInFlightValue(plan.obj.cell.value, "gc_sweep_teardown", s, runStep);
+    } else {
+      runStep();
+    }
+  } catch (err) {
+    // 核对补充 7：非 Fault 异常（Violation 或断言）原样抛出、绝不续做
+    if (!(err instanceof Fault)) {
+      throw err;
+    }
+    // core/04 §7.6 C-45：自身已登记为致命级的故障照报原名并立即中止，不提交当前未完成对象
+    if (isFatalSweepFault(host, err.fault)) {
+      state.subStep = "Fatal";
+      state.fatalCode = err.fault;
+      state.fatalFault = err;
+      state.claimedFullCleanup = false;
+      if (err.fault === "FAULT_DURING_TEARDOWN" && state.faultCount < 2) {
+        state.faultCount = 2;
+      }
+      return { outcome: err.fault, committed: false, fault: err };
+    }
+    // 首次可恢复故障：记首因、转故障拆除态、推进游标（若为末字段仍提交对象），继续其余字段与对象
+    if (state.faultCount === 0) {
+      state.faultCount = 1;
+      state.firstFault = err;
+      domain.teardownFaulting = true;
+      plan.teardownFieldCursor = fieldIdx;
+      state.itemCursor = objId;
+      state.fieldCursor = fieldIdx;
+      if (isLast) {
+        commitWhiteObj(host, domain, state, plan, s);
+      }
+      return { outcome: "RECOVERABLE_FAULT", committed: plan.committed, fault: err };
+    }
+    // K7-D4：二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止，当前未完成对象保持未提交
+    state.faultCount = 2;
+    state.subStep = "Fatal";
+    state.fatalCode = "FAULT_DURING_TEARDOWN";
+    state.claimedFullCleanup = false;
+    state.fatalFault = new Fault(
+      "FAULT_DURING_TEARDOWN",
+      `后备追踪原生 teardown 故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
+      s,
+    );
+    return { outcome: "FAULT_DURING_TEARDOWN", committed: false, fault: state.fatalFault };
+  }
+
+  plan.teardownFieldCursor = fieldIdx;
+  state.itemCursor = objId;
+  state.fieldCursor = fieldIdx;
+  if (isLast) {
+    commitWhiteObj(host, domain, state, plan, s);
+  }
+  return { outcome: "OK", committed: plan.committed };
+}
+
+/**
+ * K7 驱动原语 5（对应 Sweep_TeardownField(o > 0, 0)）：跳过非白集合对象，无 teardown 动作。
+ */
+export function sweepSkipNonWhiteTeardown(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  objId: number,
+  site?: string,
+): GcSweepStepResult {
+  const s = site ?? domain.sweepState?.site ?? "<sweepSkipNonWhiteTeardown>";
+  const state = requireSweepState(host, domain, "Teardown", "sweepSkipNonWhiteTeardown", s);
+  if (state.planById.has(objId)) {
+    host.assertion(`FC-S271-8：sweepSkipNonWhiteTeardown 禁止跳过白集合对象 #${objId} @${s}`);
+  }
+  state.itemCursor = objId;
+  state.fieldCursor = 0;
+  return { outcome: "OK" };
+}
+
+/**
+ * K7 驱动原语 6（对应 Sweep_TeardownField(0, 0)）：校验全部白对象已提交且置 DEAD，切入 Reset 阶段。
+ */
+export function sweepFinishTeardownPass(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  site?: string,
+): GcSweepStepResult {
+  const s = site ?? domain.sweepState?.site ?? "<sweepFinishTeardownPass>";
+  const state = requireSweepState(host, domain, "Teardown", "sweepFinishTeardownPass", s);
+  for (const o of state.whiteList) {
+    const plan = state.planById.get(o.id)!;
+    if (!plan.committed || (o.flags & JN_GC_FLAG_DEAD) === 0) {
+      host.assertion(`FC-S271-8：sweepFinishTeardownPass 尚有未提交白对象 ${o.typeName}#${o.id} @${s}`);
+    }
+  }
+  state.subStep = "Reset";
+  state.itemCursor = 0;
+  state.fieldCursor = 0;
+  return { outcome: "OK" };
+}
+
+/**
+ * 清扫生命周期原语 3（对应 K7 Sweep_ResetFlags，next/03 §6.4 #7 / K7-D8）：
+ * 清除全部存活对象 MARKED 位，恢复 inFinalizer，更新阈值统计并清空 sweepState。
+ */
+export function sweepResetFlags(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  site?: string,
+): GcCollectResult {
+  const s = site ?? domain.sweepState?.site ?? "<sweepResetFlags>";
+  const state = requireSweepState(host, domain, "Reset", "sweepResetFlags", s);
+  for (const o of state.markedSet) {
+    o.flags &= ~JN_GC_FLAG_MARKED;
+  }
+  // K7-D8 / FC-S271-9：复查全部存活对象 MARKED == 0
+  for (const o of domain.liveObjs) {
+    if ((o.flags & JN_GC_FLAG_MARKED) !== 0) {
+      host.assertion(`FC-S271-9：sweepResetFlags 后存活对象 ${o.typeName}#${o.id} 仍残留 MARKED 位 @${s}`);
+    }
+  }
+  // 核对补充 6：复查 traceableLiveCount 与 liveObjs 严格一致
+  assertTraceableLiveCountConsistent(host, domain, s);
+
+  domain.inFinalizer = state.prevInFinalizer;
+  if (!state.prevInFinalizer) {
+    domain.teardownFaulting = false;
+  }
+  if (state.whiteList.length > 0) {
+    host.recordGoldenEvent?.({
+      kind: "gc_sweep",
+      phase: "end",
+      whiteCount: state.whiteList.length,
+      site: s,
+    });
+  }
+
+  domain.sweepStats.collections += 1;
+  if (state.whiteList.length > 0) {
+    domain.sweepStats.nonEmptyCollections += 1;
+  }
+  domain.sweepStats.totalCollected += state.committedObjs.size;
+  domain.sweepStats.lastWhiteCount = state.whiteList.length;
+
+  domain.allocsSinceCollect = 0;
+  if (Number.isFinite(domain.initialCollectThreshold)) {
+    const nextBase =
+      state.whiteList.length === 0
+        ? Math.floor(domain.collectThreshold * domain.collectGrowthFactor)
+        : Math.floor(domain.liveObjs.size * domain.collectGrowthFactor);
+    domain.collectThreshold = Math.min(
+      JN_GC_COLLECT_MAX_THRESHOLD,
+      Math.max(domain.initialCollectThreshold, nextBase),
+    );
+  }
+
+  state.claimedFullCleanup = true;
+  state.subStep = "Done";
+  domain.sweepState = null;
+
+  return {
+    whiteCount: state.whiteList.length,
+    collectedCount: state.committedObjs.size,
+    markedCount: state.markedSet.size,
+  };
+}
+
+/**
+ * 后备追踪同步收集入口（next/03 §6.2–§6.4，G-48）：
+ * 薄驱动循环直接复用唯一标记/拆边引擎与两遍清扫状态机全部原语。
+ */
+export function gcCollectCycles(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  site: string,
+  opts?: { readonly traceFilter?: GcTraceFilter },
+): GcCollectResult {
+  const state = gcSweepBegin(host, domain, site, opts);
+  if (state.subStep === "WeakInval") {
+    sweepInvalidateWeak(host, domain, site);
+    // 第 1 遍：拆边遍（逐对象逐边，不置 DEAD）
+    for (const o of state.whiteList) {
+      const plan = state.planById.get(o.id)!;
+      const slots = ensureDetachSlots(host, domain, plan, site);
+      for (let k = 1; k <= slots.length; k++) {
+        sweepDetachEdge(host, domain, o.id, k, { site });
+      }
+    }
+    sweepFinishDetachPass(host, domain, site);
+    // 第 2 遍：原生 teardown 遍（逐对象逐字段，对象末字段完成即提交置 DEAD 并入 pendingFree）
+    for (const o of state.whiteList) {
+      const plan = state.planById.get(o.id)!;
+      const steps = ensureTeardownSteps(host, plan, site);
+      const count = Math.max(1, steps.length);
+      for (let f = 1; f <= count; f++) {
+        sweepTeardownField(host, domain, o.id, f, { site });
+        if (state.fatalFault !== null) {
+          throw state.fatalFault;
+        }
+      }
+    }
+    sweepFinishTeardownPass(host, domain, site);
+  }
+  const summary = sweepResetFlags(host, domain, site);
+  if (state.firstFault !== null) {
+    throw state.firstFault;
+  }
+  return summary;
 }

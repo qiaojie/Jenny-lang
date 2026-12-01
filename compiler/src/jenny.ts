@@ -17,6 +17,7 @@ import type { GcGuardAuditReport } from "./backend/lower/index.ts";
 import type { GcAuditMode } from "../runtime/gc_rt.ts";
 import type { GoldenStreamHeader } from "../runtime/golden_stream.ts";
 import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
+import { resolveEffectiveGcPolicy } from "./verify/gc/gc_policy.ts";
 import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic, type GcPolicyOptions } from "./check_file.ts";
 import { parseErrorCode } from "./frontend/forbid.ts";
 
@@ -419,12 +420,15 @@ function cmdRun(args: string[]): number {
   // `--strict-handles`（J1）：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置，供 CI 拦下这类程序
   // `--elide-arena-checks` / `JENNY_ELIDE_ARENA_CHECKS=1`（决策 Q1 A6/B2）：默认关闭，显式开启 Arena 后端检查消除
   const elideArenaChecks = args.includes("--elide-arena-checks") || process.env.JENNY_ELIDE_ARENA_CHECKS === "1";
+  // 核对补充 2（next/03 §13.2）：唯一有效策略解析入口，同时供运行期后备收集门控与黄金事件流流头使用
+  const { effectivePolicy } = resolveEffectiveGcPolicy(pkg, gcCli.opts);
   const ld = load(
     inputs,
     undefined,
     pkg,
     {
       strict: args.includes("--strict-handles"),
+      gcPolicy: effectivePolicy,
       ...(runCli.gcAuditMode !== undefined ? { gcAuditMode: runCli.gcAuditMode } : {}),
       ...(runCli.goldenEvents ? { goldenStream: true } : {}),
     },
@@ -458,7 +462,7 @@ function cmdRun(args: string[]): number {
       kind: "stream_header",
       backend: "jrt",
       unit: basename(file),
-      gc_policy: gcCli.opts.gcPolicy ?? "cyclic",
+      gc_policy: effectivePolicy,
     };
     goldenNdjson = ld.rt.serializeGoldenStream(goldenHeader);
     if (runCli.goldenEventsPath !== null) {

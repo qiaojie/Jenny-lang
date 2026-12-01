@@ -8617,4 +8617,307 @@ fn all() -> i64 {
   }
 });
 
+// ============================================================================
+// S2.7-1：jrt 后备追踪 gcCollectCycles 与两遍清扫端到端测试（默认档 + stress 档）
+// ============================================================================
+
+test("S2.7-1 端到端：运行中途失根的 gc 自环、双对象互指环与跨 heap 盒环在退出前被回收（默认档与 stress 档，不触发 T17）", () => {
+  // 1) gc 自环 + 非 gc 字段用户钩子 + 环外弱引用
+  const selfCycleSrc = `
+struct HookLeaf { id: i64 }
+impl HookLeaf {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct SelfNode { tag: HookLeaf, next: gc? SelfNode }
+struct Tick { n: i64 }
+fn mk_self() -> gc(weak) SelfNode {
+  val a: gc SelfNode = new gc SelfNode { tag: HookLeaf { id: 11 }, next: null }
+  a.next = a
+  return a.weak()
+}
+fn main() -> i64 {
+  val w: gc(weak) SelfNode = mk_self()
+  val before: bool = w.is_alive()
+  var i: i64 = 0
+  while i < 64 {
+    val _t: gc Tick = new gc Tick { n: i }
+    i = i + 1
+  }
+  val after: bool = w.is_alive()
+  val up: gc? SelfNode = w.upgrade()
+  if before && !after && up == null {
+    return 101
+  }
+  return 0
+}
+`;
+  for (const mode of ["normal", "stress"] as const) {
+    const ld = runGcCheckedStress(selfCycleSrc, "main", 101n, `s271_self_cycle_${mode}.jn`, { gcAuditMode: mode });
+    const hookDrops = ld.rt.events.filter((e) => e.what === "inst" && e.type === "HookLeaf");
+    assert.equal(hookDrops.length, 1, `自环非 gc 字段 HookLeaf 钩子须精确运行 1 次（${mode}），实得 ${hookDrops.length}`);
+    const gcDrops = ld.rt.events.filter((e) => e.what === "gc" && e.type === "SelfNode");
+    assert.equal(gcDrops.length, 1, `自环 SelfNode 须精确提交析构 1 次（${mode}），实得 ${gcDrops.length}`);
+  }
+
+  // 2) 双对象强环 + 环指向存活对象（另有根） + 非 gc 字段用户钩子 + 环外弱引用
+  const twoCycleLiveSrc = `
+struct DropMark { tag: i64 }
+impl DropMark {
+  fn drop(own self) -> void {
+    val _x: i64 = self.tag
+  }
+}
+struct PairNode {
+  mark: DropMark,
+  peer: gc? PairNode,
+  live_ref: gc? PairNode,
+}
+struct Tick { n: i64 }
+fn mk_pair(survivor: gc PairNode) -> gc(weak) PairNode {
+  val a: gc PairNode = new gc PairNode { mark: DropMark { tag: 1 }, peer: null, live_ref: survivor }
+  val b: gc PairNode = new gc PairNode { mark: DropMark { tag: 2 }, peer: a, live_ref: survivor }
+  a.peer = b
+  return a.weak()
+}
+fn main() -> i64 {
+  val survivor: gc PairNode = new gc PairNode { mark: DropMark { tag: 77 }, peer: null, live_ref: null }
+  val w: gc(weak) PairNode = mk_pair(survivor)
+  val alive_before: bool = w.is_alive()
+  var i: i64 = 0
+  while i < 64 {
+    val _t: gc Tick = new gc Tick { n: i }
+    i = i + 1
+  }
+  val alive_after: bool = w.is_alive()
+  val up: gc? PairNode = w.upgrade()
+  if alive_before && !alive_after && up == null {
+    return survivor.mark.tag
+  }
+  return 0
+}
+`;
+  for (const mode of ["normal", "stress"] as const) {
+    const ld = runGcCheckedStress(twoCycleLiveSrc, "main", 77n, `s271_two_cycle_live_${mode}.jn`, { gcAuditMode: mode });
+    const markDrops = ld.rt.events.filter((e) => e.what === "inst" && e.type === "DropMark");
+    assert.equal(markDrops.length, 3, `2 环节点 + 1 存活节点共 3 个 DropMark 钩子须精确运行 3 次（${mode}），实得 ${markDrops.length}`);
+    const pairDrops = ld.rt.events.filter((e) => e.what === "gc" && e.type === "PairNode");
+    assert.equal(pairDrops.length, 3, `PairNode 须精确析构 3 次（2 次 sweep + 1 次 rc_zero，${mode}），实得 ${pairDrops.length}`);
+  }
+
+  // 3) 跨 heap 盒强环（gc A -> heap Mid -> gc A）+ 非 gc 字段钩子
+  const crossHeapSrc = `
+struct BoxHook { v: i64 }
+impl BoxHook {
+  fn drop(own self) -> void {
+    val _x: i64 = self.v
+  }
+}
+struct Mid { back: gc? CrossA, h: BoxHook }
+struct CrossA { mid: heap? Mid, h: BoxHook }
+struct Tick { n: i64 }
+fn mk_cross() -> gc(weak) CrossA {
+  val a: gc CrossA = new gc CrossA { mid: null, h: BoxHook { v: 1 } }
+  val m: heap Mid = new heap Mid { back: a, h: BoxHook { v: 2 } }
+  a.mid = own m
+  return a.weak()
+}
+fn main() -> i64 {
+  val w: gc(weak) CrossA = mk_cross()
+  val alive_before: bool = w.is_alive()
+  var i: i64 = 0
+  while i < 64 {
+    val _t: gc Tick = new gc Tick { n: i }
+    i = i + 1
+  }
+  if alive_before && !w.is_alive() && w.upgrade() == null {
+    return 202
+  }
+  return 0
+}
+`;
+  for (const mode of ["normal", "stress"] as const) {
+    const ld = runGcCheckedStress(crossHeapSrc, "main", 202n, `s271_cross_heap_cycle_${mode}.jn`, { gcAuditMode: mode });
+    const hookDrops = ld.rt.events.filter((e) => e.what === "inst" && e.type === "BoxHook");
+    assert.equal(hookDrops.length, 2, `跨 heap 盒环内 2 个 BoxHook 钩子须精确运行 2 次（${mode}），实得 ${hookDrops.length}`);
+    const boxDrops = ld.rt.events.filter((e) => e.what === "box" && e.type === "Mid");
+    assert.equal(boxDrops.length, 1, `原生 heap Mid 盒须在原生 teardown 精确释放 1 次（${mode}），实得 ${boxDrops.length}`);
+  }
+});
+
+test("S2.7-1 端到端：运行中途收集钩子首次故障完成本轮后抛出、二次故障立即升格 FAULT_DURING_TEARDOWN", () => {
+  // 1) 首次可恢复故障：双对象环中 1 个节点钩子触发除零，另一个节点钩子仍须执行，最后从分配点抛出 DIVIDE_BY_ZERO
+  const oneFaultSrc = `
+struct MayBoom { boom: bool }
+impl MayBoom {
+  fn drop(own self) -> void {
+    if self.boom {
+      val z: i64 = 0
+      val _r: i64 = 1 / z
+    }
+  }
+}
+struct NodeF { h: MayBoom, next: gc? NodeF }
+struct Tick { n: i64 }
+fn mk_one_fault() -> void {
+  val a: gc NodeF = new gc NodeF { h: MayBoom { boom: true }, next: null }
+  val b: gc NodeF = new gc NodeF { h: MayBoom { boom: false }, next: a }
+  a.next = b
+}
+fn main() -> i64 {
+  mk_one_fault()
+  var i: i64 = 0
+  while i < 64 {
+    val _t: gc Tick = new gc Tick { n: i }
+    i = i + 1
+  }
+  return i
+}
+`;
+  for (const mode of ["normal", "stress"] as const) {
+    const ld = compileChecked(oneFaultSrc, `s271_one_fault_${mode}.jn`, { gcAuditMode: mode });
+    const out = run(ld, "main");
+    assert.equal(out.kind, "fault", `首次钩子故障须归 fault（${mode}），实得 ${out.kind}: ${out.detail}`);
+    assert.equal(out.fault, "DIVIDE_BY_ZERO", `首次钩子故障须保留原故障名 DIVIDE_BY_ZERO（${mode}），实得 ${out.fault}`);
+    const nodeDrops = ld.rt.events.filter((e) => e.what === "gc" && e.type === "NodeF");
+    assert.equal(nodeDrops.length, 2, `首次故障续做须完成白集合全部 2 个对象提交（${mode}），实得 ${nodeDrops.length}`);
+  }
+
+  // 2) 二次可恢复故障：双对象环中两个节点钩子都触发除零 → 立即升格 FAULT_DURING_TEARDOWN 且第 2 个对象未提交
+  const twoFaultSrc = `
+struct AlwaysBoom { id: i64 }
+impl AlwaysBoom {
+  fn drop(own self) -> void {
+    val z: i64 = 0
+    val _r: i64 = self.id / z
+  }
+}
+struct NodeF2 { h: AlwaysBoom, next: gc? NodeF2 }
+struct Tick { n: i64 }
+fn mk_two_fault() -> void {
+  val a: gc NodeF2 = new gc NodeF2 { h: AlwaysBoom { id: 1 }, next: null }
+  val b: gc NodeF2 = new gc NodeF2 { h: AlwaysBoom { id: 2 }, next: a }
+  a.next = b
+}
+fn main() -> i64 {
+  mk_two_fault()
+  var i: i64 = 0
+  while i < 64 {
+    val _t: gc Tick = new gc Tick { n: i }
+    i = i + 1
+  }
+  return i
+}
+`;
+  for (const mode of ["normal", "stress"] as const) {
+    const ld = compileChecked(twoFaultSrc, `s271_two_fault_${mode}.jn`, { gcAuditMode: mode });
+    const out = run(ld, "main");
+    assert.equal(out.kind, "fault", `二次钩子故障须归 fault（${mode}），实得 ${out.kind}: ${out.detail}`);
+    assert.equal(out.fault, "FAULT_DURING_TEARDOWN", `二次钩子故障须立即升格 FAULT_DURING_TEARDOWN（${mode}），实得 ${out.fault}`);
+    const nodeDrops = ld.rt.events.filter((e) => e.what === "gc" && e.type === "NodeF2");
+    assert.equal(nodeDrops.length, 1, `K7-D4：二次故障立即中止，仅第 1 个对象已提交，第 2 个对象保持未提交（${mode}），实得 ${nodeDrops.length}`);
+  }
+});
+
+test("S2.7-1 CLI 与策略：Tapestry.toml [build] gc_policy = rc_only 下 --golden-events 流头一致且运行中途不触发收集（补充 2）", () => {
+  const tmpDir = mkdtempSync(join(tmpdir(), "jenny-s271-rconly-"));
+  try {
+    writeFileSync(
+      join(tmpDir, "Tapestry.toml"),
+      `[package]\nname = "pk_s271_rconly"\n\n[build]\ngc_policy = "rc_only"\nwarn_gc_self_cycles = false\n\n[modules]\nmain = { path = "main.jn", vis = "pub" }\n`,
+    );
+    writeFileSync(
+      join(tmpDir, "main.jn"),
+      `module main
+struct Ring { next: gc? Ring }
+struct Tick { n: i64 }
+fn mk_ring() -> gc(weak) Ring {
+  val a: gc Ring = new gc Ring { next: null }
+  a.next = a
+  return a.weak()
+}
+fn probe_no_collect() -> i64 {
+  val w: gc(weak) Ring = mk_ring()
+  var i: i64 = 0
+  while i < 64 {
+    val _t: gc Tick = new gc Tick { n: i }
+    i = i + 1
+  }
+  // rc_only 下运行中途不得触发后备追踪，弱引用应仍存活
+  assert(w.is_alive())
+  return 1
+}
+fn acyclic_ok() -> i64 {
+  val t: gc Tick = new gc Tick { n: 7 }
+  return t.n
+}
+`,
+    );
+    const mainPath = join(tmpDir, "main.jn");
+    // 1) --golden-events 流头 gc_policy 须取自 resolveEffectiveGcPolicy（即 Tapestry.toml 的 "rc_only"）
+    const rGold = spawnSync(
+      process.execPath,
+      ["src/jenny.ts", "run", mainPath, "--fn", "acyclic_ok", "--golden-events"],
+      { cwd: compilerDir, encoding: "utf8" },
+    );
+    assert.equal(rGold.status, 0, `rc_only 无环程序应退出 0，stderr=${rGold.stderr}`);
+    const headerLine = rGold.stdout.trim().split("\n")[0];
+    assert.ok(headerLine !== undefined, "应输出流头");
+    const hdr = JSON.parse(headerLine) as { gc_policy?: string };
+    assert.equal(hdr.gc_policy, "rc_only", `黄金事件流流头 gc_policy 须为 "rc_only"，实得 ${String(hdr.gc_policy)}`);
+
+    // 2) rc_only 下带自环与 64 次分配的程序运行中途不收集：assert(w.is_alive()) 通过，最终在 T17 域结束被拦
+    const rCyc = spawnSync(
+      process.execPath,
+      ["src/jenny.ts", "run", mainPath, "--fn", "probe_no_collect", "--json"],
+      { cwd: compilerDir, encoding: "utf8" },
+    );
+    assert.equal(rCyc.status, 1, "rc_only 下未拆环退出应由 T17 拦下");
+    const parsed = JSON.parse(rCyc.stdout) as { outcomes: TestOutcome[] };
+    assert.equal(parsed.outcomes[0]?.kind, "fail");
+    assert.match(parsed.outcomes[0]?.detail ?? "", /残余 gc 对象/, "应是在域结束 T17 失败（证明中途未触发收集且 w.is_alive() 为真）");
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("S2.7-1 黄金事件流 v1 合同夹具 04：覆盖 gc_sweep(begin/detach/end) 与 gc_dead(cause:sweep)，既有 01～03 逐字不变", () => {
+  const relJn = "tests/golden_events/gc/04_fallback_sweep_cycle.jn";
+  const absJn = join(compilerDir, relJn);
+  const absNdjson = join(compilerDir, "tests/golden_events/gc/04_fallback_sweep_cycle.ndjson");
+  const src = readFileSync(absJn, "utf8");
+  const chk = frontendRun(absJn, true, false);
+  assert.equal(chk.errors, 0, "04_fallback_sweep_cycle.jn: check 必须零诊断");
+  const { inputs, parseErrors } = parseSource(src, relJn);
+  assert.deepEqual(parseErrors, [], "04_fallback_sweep_cycle.jn: parse 必须无错");
+  const ld = load(inputs, undefined, null, { gcAuditMode: "stress", goldenStream: true });
+  assert.deepEqual(ld.unsupported, []);
+  for (const t of ld.tests) {
+    const o = runOne(ld, t.name, t.fn);
+    assert.equal(o.kind, "pass", `04_fallback_sweep_cycle/${t.name} 应通过，实得 ${o.kind}: ${o.detail}`);
+  }
+  const header: GoldenStreamHeader = {
+    schema_version: 1,
+    kind: "stream_header",
+    backend: "jrt",
+    unit: "04_fallback_sweep_cycle.jn",
+    gc_policy: "cyclic",
+  };
+  const actual = ld.rt.serializeGoldenStream(header);
+  const expected = readFileSync(absNdjson, "utf8");
+  assert.equal(actual, expected, "04_fallback_sweep_cycle.ndjson 须与重跑结果逐字一致");
+  const lines = actual.trim().split("\n");
+  validateGoldenHeader(JSON.parse(lines[0]!));
+  const sweepPhases = new Set<string>();
+  let sweepDeadCount = 0;
+  for (let i = 1; i < lines.length; i++) {
+    const ev = validateGoldenEvent(JSON.parse(lines[i]!));
+    if (ev.kind === "gc_sweep") sweepPhases.add(ev.phase);
+    if (ev.kind === "gc_dead" && ev.cause === "sweep") sweepDeadCount += 1;
+  }
+  assert.deepEqual([...sweepPhases].sort(), ["begin", "detach", "end"], "必须覆盖 gc_sweep 全部 3 个 phase");
+  assert.equal(sweepDeadCount, 2, "双节点强环须记录 2 条 cause=sweep 的 gc_dead 事件");
+});
+
 console.log(`\n${passed} passed`);
