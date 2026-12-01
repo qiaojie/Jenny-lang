@@ -124,7 +124,7 @@
 | [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
 | [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
-| [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 开放 | 待用户裁定（是否并入 `S2.6-2b` 返工，见验收报告 §3） |
+| [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 待独立验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 
 ## 条目详情
 
@@ -1749,6 +1749,8 @@
 - **修法 / 关闭条件**：`copy()` 对 `res` 产出新包装并复制载荷；`storage()` 对 `res` 按载荷判定（已移出时 `trivial`）。验收线在 `/tmp` 副本原型实测：两处共约 4 行，`p02`～`p13` 全部 `pass`，`jrt_tests` 119、`exec_tests` 129、`ownership_tests` 15、`view_tests` 17 全过（未跑全量回归与 `fuzz`）
 - **状态轨迹**：
   - 开放（🔴 Major，基线既有；与 `S2.6-2b` 机制 4 叠加后放大，是否并入该单返工待用户裁定）
+  - 2026-12-01 决策 Q1 拍板选 A：并入 `T-20261201-s2-6-2b-jrt-audit` 返工一并根治
+  - 待独立验收（2026-12-01，`T-20261201-s2-6-2b-jrt-audit` 返工提交 `a8ff6574`，**根本解决**：`jrt.ts` `copy()` 新增 `res` 分支产出独立包装并复制载荷、`storage()` 对 `res` 按载荷判定（已移出时 `trivial`）；`jrt_tests.ts` 补齐 `p02`/`p04`/`p07`/`p08`/`p09`/`p10`/`p11`/`p13` 回归与 `storage`/`copy` API 断言，17/17 留出探针全 `pass`，`regress` 44/44 全绿；自检通过，待独立验收）
 
 ## 临时措施
 
