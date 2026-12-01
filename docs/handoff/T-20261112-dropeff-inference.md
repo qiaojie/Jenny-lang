@@ -26,3 +26,17 @@
 ## 完成后
 1. 设计卡放 `docs/plan/dropeff_inference_design.md`，交验收线评审；评审通过后实现。
 2. 补全任务日志 `docs/log/tasks/T-20261112-dropeff-inference.md`，在本文档末尾写“完成情况汇总”，提交带 `Agent:`、`Task:` 标记。状态只写到“自检通过，待独立验收”。
+
+---
+
+## 第 0 步核对（agy-acceptance，2026-12-02）
+
+- **结论：** 待用户裁定（`NEED_HUMAN`：设计卡含 2 项待裁定项 Q1 / Q2）；架构主方向通过。**用户拍板 Q1 / Q2 后，实施方按核对报告补齐 `R1`～`R6` 升版设计卡 v2 即可直接进入编码（G2 → G3 → G4），无需再折返停单复审第 0 步。**
+- **核对报告：** [`docs/tests/2026-12-02_dropeff_inference_step0_check.md`](../tests/2026-12-02_dropeff_inference_step0_check.md)（基准 `cfec213f`，对象 `9204fc26`）
+- **必改 6 项摘要（编码前并入设计卡 v2 并落实）：**
+  1. **`R1`**：`sema/check.ts` 入参 `file` / `blueprints` 与 `loadPackage` 的 `pkg.entry` 系双重独立解析，`Block` 引用不同；收齐/补齐遍须面向 `pkg.modules` 全集（含 `pkg.entry` 的 `implFile` 与带默认体 `bpFile`），并用 `skipMark` / `skipRollback` 隔离非导入闭包模块的 `skip()` 防误炸 `E34`，G4 对比 `regress` / `E16` 耗时。
+  2. **`R2`**：Gate 1b 对 `target.module.pkgId === "std"` 的钩子边须回退读取 `stdGrantsByPkg` / `depGrants.get("std")`（防 `std` 类型析构穿透 `[dependencies] std` 配额）；明确 Gate 2 析构边落点并保证钩子经内部辅助函数触及能力时仍识别为钩子析构引入。
+  3. **`R3`**：`dropCalls` 实例化改用 `TypeExpr` 实参映射（优先读 `CallExpr.inst?.call`），不沿用剥离 `TypeRef` 且对元组/结果返回 `null` 的 `InferredType`；`dropEffOf` 入口展开类型别名（含泛型别名）、补齐 `SlotPut<T>` / `Range<T>` / `RangeInclusive<T>` 等内建 `Structural` 类型，并处理关联类型投影 `T.Assoc`。
+  4. **`R4`**：抽唯一状态转移助手补齐 `checkReturn:2026` 无 `own` 整变量 `return r` 的 `mayLive = false`；覆写（计入点 3）补齐 `placeCall`（`w.get_mut()?.r = v`）、`borrow(mut)` / `gc` / `heap` 穿透与 `*deref`、元组分量及内建下标；`OptChainExpr` 左侧为 `TypeResult` 时补 `?` 失败边；`CatchExpr` 与 `ForStmt` 的 `bind` 补 `srcTy` 防成片触发 `FC-3` `"capability"`。
+  5. **`R5`**：计入点 6 按 `e.src?.kind === "NewExpr"` 与 `coerce`（`ToHeapDyn` / `gc dyn` 的 `ToDyn`）识别（`alloc` 仅用于 `new heap` 记录构造），闭包岛出口跳过 `capBinds`；语句级临时值补齐 `OwnExpr`、`unwrap` / `coalesce`、`NewExpr` 操作数及 `CatchExpr` 的 `branch.cond` 透传认领。
+  6. **`R6`**：明确 `for own x in own v` 存在提前退出循环边时剩余元素析构的计入口径并补用例；另将核对新发现的基线既有控制流壳臂尾 `UniqueMove` `[READ_MOVED]` 健全性缺陷与设计卡 §8 三项一并在编码提交时顺延领号登记入 `docs/ledger/compiler.md`。
