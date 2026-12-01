@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
+| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261201-s2-6-3-gen-integration | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run CLI 没有运行 .jni 测试区 test 块的入口（--all 只驱 | 低 | 已处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
-| P02 | T-20261201-s2-6-3-gen-integration | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A：无名临时（temp_arg 影子槽与 stack_temp 复合根）被 own 实参或 gc 字段覆写消 | 高 | 待处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
+| P02 | T-20261201-s2-6-3-gen-integration | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A：无名临时（temp_arg 影子槽与 stack_temp 复合根）被 own 实参或 gc 字段覆写消 | 高 | 已处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -100,6 +100,12 @@
 - **做了什么**：S2.6-3 第 1 轮返工已全部根治验收退回的 5 项清单并自检通过： 1. 缺陷 A（无名临时经 own 形参消耗及 gc 字段覆写 rhsTmp 悬根）：在共用降级层 gc_roots.ts 统一按被调签名登记 ownConsumedArgExprs 与 own_move 清零点，gen.ts 进被调前原子移交并清零/摘根（多实参保序保根）；jrt.ts 在 gcAssignWrite/gcAssignInPlace/gcIndexSet 的 take(rhsTmp) 后立刻摘根，并为 GcObj.cell 挂接反向属主指针使 lwrite 覆写 g.w/xs[i] 时同样为旧值挂接瞬态复合根。 2. 缺陷 B（Vec 元素批量脱离析构缺影子侧镜像根）：未改动 gc_audit.ts（守住 G1）且未改变任何运行时语义，在 jrt.ts dropDetachedCells（dropValue(vec)/clearVec/truncateVec）通过 resolveVecElemDesc 为脱离元素预挂 stack_temp 瞬态复合根，每项析构完后在 finally 置 moved/dead 并摘根（FC-10）。 3. 缺陷 C（含影子帧函数异常路径未弹帧致 LIFO 崩溃）：gen.ts 在 emitFn/closure/emitAssert 压入影子帧后用 try/finally 兜底严格 LIFO 弹帧，保持正常返回路径次序与无 gc 程序零差异。 4. 探针复跑与回归锁：run_probes.sh 对比基线 ef362225 全部通过（p01–p06/v1–v8/w1–w5/n01 20/20 在 default 与 stress 下均 pass，x1–x4 与基线逐字一致报 INDEX_OUT_OF_BOUNDS，n01 生成代码逐字相同），2b 探针 h06/h07 在 default 与 stress 均 pass；新增 E20 #143–#145、E18 #124、E44 #28 回归锁，更正任务日志 U11 口径；regress 44/44（340.8s）、--catalog 309/309、ref_exec 与 fuzz seed 696003000 stress 0/0 缺陷、preflight 全部通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 38m34s · 测试耗时 0s · Token 488.4k（in 396.4k / out 91.9k / think 37.1k / cache 17.23M） · 2 轮
 - **相关产出**：提交 `2c73eb94` · [docs/log/tasks/T-20261201-s2-6-3-gen-integration.md](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [docs/handoff/T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
+
+#### 步骤 5：主控预检与全量回归（2026-12-01 20:47:34 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-3-gen-integration。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m58s
+- **相关产出**：提交 `60499605`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,8 +113,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-3-gen-integration · S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 4h2m（Agent 3h44m + 测试 18m5s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 4h9m（Agent 3h44m + 测试 25m3s）
 - **累计 Token 与费用**：agy 3.52M · claude 10.03M ($4.83)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [详细流水](runs/T-20261201-s2-6-3-gen-integration.md)
 - **需你留意的任务事项（共 5 项）**：

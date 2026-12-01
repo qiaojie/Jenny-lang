@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-3-gen-integration.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-3-gen-integration
-- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：246d18d5
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 4h2m（Agent 3h44m + 测试 18m5s）；消耗：agy 3.52M · claude 10.03M ($4.83)
+- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：60499605
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 4h9m（Agent 3h44m + 测试 25m3s）；消耗：agy 3.52M · claude 10.03M ($4.83)
 
 ## 状态迁移
 
@@ -18,12 +18,13 @@
 | 2026-12-01 19:38:15 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-3-gen-integration |
 | 2026-12-01 20:01:51 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回（含健全性缺陷 2 个，自主返工） |
 | 2026-12-01 20:40:29 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 2c73eb94 |
+| 2026-12-01 20:47:34 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-3-gen-integration |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 1m33s · regress 5m46s · regress --catalog 0s；合计 7m19s
+- 预检分步耗时：preflight 1m29s · regress 5m29s · regress --catalog 0s；合计 6m58s
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 9m1s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m21s · fuzz 22s；合计 10m46s
 - regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 c3f74082 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 66（-3） | 27（-1） | 8 | 277 | 125（-1） | 39 | 10（+1） |
