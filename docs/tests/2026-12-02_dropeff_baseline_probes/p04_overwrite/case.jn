@@ -1,0 +1,7 @@
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  var r: Res = mk()
+  r = mk()
+}

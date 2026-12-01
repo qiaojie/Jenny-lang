@@ -28,7 +28,7 @@
 | [**D130**](#d130) | `W0202` 增量构建摘要差分缺少 CLI 驱动入口 | 规范待补清点 | 构建驱动 / CLI | ⚪ 能力缺口 | 开放 | 增量构建（待排期） |
 | [**D131**](#d131) | `async fn drop` 与钩子内 `.await` 未报 `E0222` | 规范待补清点 | sema / 钩子检查 | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
-| [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 开放 | 已有交接单（暂缓主线外） |
+| [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 开放 | 设计卡待评审（分支 `DropEff`） |
 | [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 开放 | 推导引擎重构 |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 开放 | C99 后端前 |
@@ -356,6 +356,7 @@
 - **修法 / 关闭条件**：交接单“准出”各条
 - **状态轨迹**：
   - 开放（已有交接单，等派发）
+  - 开放（2026-12-02 `claude-code` 开工，结构设计卡 v1 [`dropeff_inference_design.md`](../plan/dropeff_inference_design.md) 待验收线评审；分支 `DropEff`）
 
 ### D138
 

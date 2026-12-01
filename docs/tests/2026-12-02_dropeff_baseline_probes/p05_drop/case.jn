@@ -1,0 +1,7 @@
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val r: Res = mk()
+  drop r
+}

@@ -1,0 +1,6 @@
+module case
+import lib.{Res, Box1, mkbox}
+
+pub fn root() -> void {
+  val b: Box1<Res> = mkbox()
+}

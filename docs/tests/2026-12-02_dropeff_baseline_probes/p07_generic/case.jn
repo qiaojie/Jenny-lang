@@ -1,0 +1,7 @@
+module case
+import lib.{Res, mk}
+
+fn hold<T>(own x: T) -> void { }
+pub fn root() -> void {
+  hold(mk())
+}

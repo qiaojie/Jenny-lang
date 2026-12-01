@@ -1,0 +1,8 @@
+module case
+import lib.{Res, mk}
+
+fn eat(own r: Res) -> void { }
+pub fn root(c: bool) -> void {
+  val r: Res = mk()
+  if c { eat(own r) }
+}

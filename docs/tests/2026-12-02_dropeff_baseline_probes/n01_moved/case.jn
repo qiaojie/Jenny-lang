@@ -1,0 +1,6 @@
+module case
+import lib.{Res, mk}
+
+fn give() -> Res { val r: Res = mk()
+  return own r }
+pub fn root() -> void { }
