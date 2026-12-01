@@ -285,12 +285,144 @@ export interface GcSweepState {
 
 ## 需留意事项（告知）
 
-1. **留给 `S2.7-2` 的清扫驱动原语契约与续点游标**：本单在 `compiler/runtime/gc_rt.ts`（及 `Runtime` 薄包装）一次性落齐 `GcSweepState`、`gcSweepBegin`、`sweepInvalidateWeak`、6 个 K7 驱动原语（`sweepDetachEdge` / `sweepSkipNonWhiteDetach` / `sweepFinishDetachPass` / `sweepTeardownField` / `sweepSkipNonWhiteTeardown` / `sweepFinishTeardownPass`）与 `sweepResetFlags`，且 `gcSweepBegin` 支持传入 `initialFaultCount` 以衔接 `S2.7-2` 跨阶段（2.1 → 2.2 → 2.3 → 5）的累计故障预算；`S2.7-2` 可直接接入 `formal/vectors/gc_teardown_k7_vectors.json` 回放，无需重写清扫状态机。
-2. **Pre-`S2.6` 直接 API 单测保护（`jrt_tests.ts:3431`）**：扫描发现 `S2.4-3` 万级深链单测直接用 JS 局部变量循环调用 `rt.gcAlloc("Link", rec, S)` 10,000 次而未注册 `defineGcType` / 影子帧；设计已用 `traceableLiveCount > 0` 数学必要条件自然隔离开，不修改任何既有测试。
-3. **跨栈帧外层 `rt.exit` 故障拆除衔接边界**：本单仅在 `gcCollectCycles` 内部维护清扫期首次续做与二次即停升格 `FAULT_DURING_TEARDOWN`；分配安全点抛出 `firstFault` 后外层 `rt.exit` 析构链里的二次故障升格与域结束第 2～7 步协议整体归 `S2.7-2` 收口。
+1. **留给 `S2.7-2` 的清扫驱动原语签名与续点游标结构**（见下方 `§6 没做 / 交接给 S2.7-2`）：本单在 `compiler/runtime/gc_rt.ts`（及 `Runtime` 薄包装）已一次性落齐 3 个生命周期原语（`gcSweepBegin` / `sweepInvalidateWeak` / `sweepResetFlags`）、6 个 K7 驱动原语（`sweepDetachEdge` / `sweepSkipNonWhiteDetach` / `sweepFinishDetachPass` / `sweepTeardownField` / `sweepSkipNonWhiteTeardown` / `sweepFinishTeardownPass`）、总入口 `gcCollectCycles` 及完整 `GcSweepState` / `GcSweepObjPlan` 续点游标；`gcSweepBegin` 支持 `initialFaultCount` 衔接 `S2.7-2` 跨阶段累计故障预算，可直接用于 `formal/vectors/gc_teardown_k7_vectors.json` 回放，无需重写清扫状态机。
+2. **新登记台账（`D332` / `D333` / `D334`，已通过 `node tools/ledger_seq.ts alloc D` 取号并登记于 `docs/ledger/compiler.md`）**：
+   - **`D332`（待裁定）**：`gcRelease`（`S2.4-3`）归零级联析构遇二次可恢复故障后仍排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”存在路径差异；本单不动 `gcRelease` 既有行为，待用户裁定是否统一。
+   - **`D333`（开放，点名交 `S2.7-2` 第 0 步第 2 条评估）**：首次可恢复故障抛出后，外层 `rt.exit` / `rt.tend` 栈展开期间若局部析构钩子再次发生可恢复故障，当前尚无单元级 `TeardownCursor` 升格为 `FAULT_DURING_TEARDOWN`（通用缺口：`next/02 §11.3` 第 1 条 / `core/04 §7.6`）。
+   - **`D334`（开放，基线既有）**：实施期新种子差分模糊（`seed=538787000`，默认档与 `--gc-audit=stress` 档）在检查器已拒变异体 `E0345/E0345-P105.jn`（`形参模态 → mut`）上暴露 `run.ts:889-890` `<驱动持有 g>` 被绕过检查器强跑 `own g` 置 `moved` 后未摘除复合根，报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`；**已在 `origin/develop`（`f965b620`）导出副本上逐字 1:1 复现**（完全相同审计缺陷 #1 与 239173 步统计），非本单引入，健全性缺陷 0/0。
+3. **顺手连带修复（实施 SOP §4.3，`claude-acceptance` 核对补充 2）**：`compiler/src/jenny.ts:424` 统一使用唯一解析入口 `resolveEffectiveGcPolicy(pkg, gcCli.opts).effectivePolicy` 透传给 `load(...)` 的 `RuntimeOptions.gcPolicy` 与 `goldenHeader.gc_policy`（同时修正原先 `goldenHeader` 忽略 `Tapestry.toml [build] gc_policy` 的漏透传）；现有 3 份黄金夹具无 `Tapestry.toml`，不受影响；已补 `exec_tests.ts` #149 断言。
+4. **`P-12` 提案草案残留旧措辞未改（核对补充 G-48 裁断）**：`docs/design/specs/proposal/runtime_library_architecture_proposal.md:83, :128` 仍含“DEAD → detach_fn → pending_free”旧次序措辞；该文件系待评审提案草案而非现行规范，本单不改，供后续评审 `P-12` 时同步。
+5. **Pre-`S2.6` 直接 API 单测保护（`jrt_tests.ts:3431`）**：`S2.4-3` 万级深链单测未登记 `defineGcType` / 影子帧（全为 `typeIdx === 0`）；`shouldTriggerFallbackCollect` 的 `traceableLiveCount > 0` 数学必要条件自然豁免，零修改既有测试。
 
 ---
 
 ## 流程摩擦
 
 无
+
+---
+
+## 实施交付记录（2026-12-01，`agy-code`）
+
+> 第 0 步核对（`claude-acceptance`，提交 `4eaaa495`）结论 `PASS_WITH_NOTES`，答复确认 4 项请确认项并追加 7 项工程/验证补充（补充 1～7），本实施阶段全部落实。
+
+### §1 做了什么
+
+1. **落地 `G-48` 规范与台账同步（6 处清单，根本解决）**：
+   - `docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md`：更新 §2.1 `JN_GC_FLAG_DEAD` 注释与 §3.2 两遍清扫次序（`WeakInval → Pass 1 拆边 → Pass 2 原生 teardown + 逐对象提交置 DEAD 入 pending_free → Reset 清 MARKED`），与 `next/03 §6.4` 完全一致。
+   - `docs/design/specs/runtime/README.md`：更新 `RT-Vol.4` 摘要行。
+   - `docs/design/specs/next/03_gc_and_managed_heap.md`：§6.4 明确标注“逐对象提交”（拆边遍中不提前置 `DEAD`）。
+   - `docs/ledger/spec_gap_ledger.md`：`G-48` 状态列追加 `→ 已回填，待独立验收`。
+   - `docs/ledger/compiler.md`：通过 `node tools/ledger_seq.ts alloc D` 取号登记 `D332`、`D333`、`D334`。
+2. **`gc_rt.ts` 后备追踪状态机、K7 驱动原语与触发控制（根本解决）**：
+   - `compiler/runtime/gc_rt.ts`：
+     - 新增常量 `JN_GC_COLLECT_DEFAULT_THRESHOLD = 64`、`JN_GC_COLLECT_DEFAULT_GROWTH = 2`、`JN_GC_COLLECT_MAX_THRESHOLD = 65_536` 与**镜像常量** `JN_GC_FATAL_FAULT_CODES`（严格对应 `registry.gen.ts` `PANIC_LEVELS` 全部 5 个致命故障名，受 `E43` 导入方向约束，并由 `E18` #125 漂移守卫锁死，见核对补充 1）。
+     - 扩展 `GcDomainOptions` / `JnGcHeapDomain` / `GcHost`：`gcPolicy`（默认 `"cyclic"`）、`gcCollectThreshold`（默认 `64`）、`gcCollectGrowthFactor`（默认 `2`）、`traceableLiveCount`（在 `gcAlloc` / `gcRelease` / `commitWhiteObj` 全部增删点同步维护，见核对补充 6）、`allocsSinceCollect`、`sweepState`、`sweepStats`；`createGcDomain` 对非法选项失败关闭；`closeGcDomain` 支持 `Fatal` 出口残留 `sweepState`/`inFinalizer`/`MARKED` 无二次断言干净关域（见核对补充 7）。
+     - 实现 `assertTraceableLiveCountConsistent`、`shouldTriggerFallbackCollect`、3 个生命周期原语（`gcSweepBegin` / `sweepInvalidateWeak` / `sweepResetFlags`）、6 个 K7 驱动原语（`sweepDetachEdge` / `sweepSkipNonWhiteDetach` / `sweepFinishDetachPass` / `sweepTeardownField` / `sweepSkipNonWhiteTeardown` / `sweepFinishTeardownPass`）及高层入口 `gcCollectCycles`。
+     - **唯一引擎复用**：标记唯一调用 `gcMarkFromRoots(host, domain, { clearMarksAfter: false })`，拆边唯一调用 `detachByDesc(...)`（`git grep` 验证整个 `compiler/runtime/` 仅有 1 处 `gcMarkFromRoots`、1 处 `detachByDesc`、1 处 `walkDescSlotsIterative`）。
+   - `compiler/runtime/gc_audit.ts`：`verifyGcTruthConservation` 增加 `assertTraceableLiveCountConsistent` 校验（核对补充 6）。
+3. **`jrt.ts` 安全点接入与单一步骤生成器重构（根本解决）**：
+   - `compiler/runtime/jrt.ts`：
+     - 扩展 `RuntimeOptions`（`gcPolicy` / `gcCollectThreshold` / `gcCollectGrowthFactor`），暴露 `gcCollectNowForTest`、K7 驱动薄包装、`getUserDropHookCallsForTest`、`withInFlightValue`。
+     - 全部 4 处托管分配入口（`gcAllocFromLoc` / `gcFnFromLoc` / `gcAlloc` / `gcFn`）保持“**先审计（`runGcSafepointAudit`），后收集（`shouldTriggerFallbackCollect` → `gcCollectCycles`）**”；`gcAlloc` / `gcFn` 在 `withInFlightValue` 保护下收集，并在收集抛出首次故障时释放已预分配的瞬态宿主（防泄漏）。
+     - 落实核对补充 3：抽取 `buildValueTeardownSteps(v, site)` 单一析构步骤生成器，`dropValue` 与后备清扫共用同一生成器；嵌套 `Rec` 在 `sweepState !== null` 下按 `K7-D4` 遇自身致命故障照报原名即停、遇二次可恢复故障立即升格即停，同时保留 `S2.4-3` `gcRelease` 既有排空行为（见 `D332`）。
+4. **`jenny.ts` 有效策略透传（核对补充 2，实施 SOP §4.3 连带修复）**：
+   - `compiler/src/jenny.ts`：`cmdRun` 统一调用 `resolveEffectiveGcPolicy(pkg, gcCli.opts).effectivePolicy`，同步传给 `load(...)` 的 `RuntimeOptions.gcPolicy` 与 `goldenHeader.gc_policy`。
+5. **测试与黄金夹具（先红后绿）**：
+   - G2 跑红实测：实现前新增 `04_fallback_sweep_cycle.jn` 与 `exec_tests.ts` 端到端强环用例，`jenny check` 0 诊断，`jenny run` 报 `fail assert 失败 @...:41:3`（`w.is_alive()` 仍为真），`exec_tests.ts` 新用例报 `T17` 残余 `#1:SelfNode(rc=1)`（既有 146 项全绿）。
+   - `compiler/tests/runtime/jrt_tests.ts`：新增 5 组单元测试（#125～#129，含 `FC-16` `UNGATED` 同步为 `buildValueTeardownSteps`），覆盖补充 1 漂移守卫、K7 6 原语逐拍与拆边注入故障、补充 3 `rc_zero` vs `sweep` 等价探针、补充 4 全 9 类容器先拆边后原生 teardown、补充 6 `traceableLiveCount`、补充 7 `Fatal` 出口与非 `Fault` 即抛、`FC-S271-1`/`5`/`8` 及 `V6` 独立锁死。
+   - `compiler/tests/runtime/exec_tests.ts`：新增 4 组端到端测试（#147～#150），覆盖运行中途自环/双环/跨 `heap` 盒环（默认与 `stress` 档）、钩子首次传播与二次升格 `FAULT_DURING_TEARDOWN`、`Tapestry.toml [build] gc_policy = "rc_only"` 与 `--golden-events` 流头一致、以及夹具 `04` 逐字合同与 `01`～`03` 零改动验证。
+   - `compiler/tests/golden_events/gc/04_fallback_sweep_cycle.{jn,ndjson}`：新增 1 份黄金夹具，覆盖 `gc_sweep(begin/detach/end)` + `gc_weak(invalidate)` + `gc_dead(cause:"sweep")` + `drop_event`。
+
+### §2 提交记录
+
+- `a7796ecd`：`[agy-code] docs(tasks): S2.7-1 第 0 步设计卡`
+- `4eaaa495`：`[claude-acceptance] docs(handoff): 第 0 步核对补充（PASS_WITH_NOTES）`
+- `62dae896`：`[agy-code] feat(compiler): S2.7-1 后备追踪 gcCollectCycles 两遍清扫、K7 驱动原语与 G-48 规范/台账同步`
+- `8c2a5ad9`：`[agy-code] test(compiler): 补强 V6 inFinalizer 独立触发门控断言`
+
+### §3 实测验证结果（提交态 `8c2a5ad9`，导出副本实测）
+
+1. **全量回归 + `--catalog` + 同机墙钟对比（`origin/develop` `f965b620` vs `HEAD` `8c2a5ad9`）**：
+
+| 项目 | 基线 `f965b620`（导出副本） | 本单 `8c2a5ad9`（导出副本） | 对比 |
+| :--- | --: | --: | :--- |
+| `regress.ts` 总项 | 44 / 44 ✅ | 44 / 44 ✅ | 零退化 |
+| `regress.ts` 墙钟总耗时 | `333.7s` | `330.4s`（E1–E44 分项之和；作业墙钟 `331s`） | `-3.3s`（无回退） |
+| `E18`（`jrt_tests.ts`） | `2.0s`（124 passed） | `2.0s`（129 passed） | `+0.0s`（+5 组单测） |
+| `E20`（`exec_tests.ts`） | `37.8s`（146 passed） | `37.7s`（150 passed） | `-0.1s`（+4 组端到端） |
+| `E23`（`ref_exec.ts`） | `20.3s`（接受干净 544 / 健全性 0/0 / 审计 0） | `20.3s`（接受干净 544 / 健全性 0/0 / 审计 0） | 计数逐项相同 |
+| `E24`（`fuzz.ts` 回归种子） | `13.5s`（接受 116 / 拒绝 564 / 健全性 0/0 / 审计 0） | `13.3s`（接受 116 / 拒绝 564 / 健全性 0/0 / 审计 0） | 计数逐项相同 |
+| `regress.ts --catalog` | 309 / 309 一致 | 309 / 309 一致 | 一致 |
+| `E1`/`E2`/`E3`/`E26`（4 `*-check`） | 零漂移 | 零漂移 | 一致 |
+| `E37`（`state_guard`） | 15 项一致 | 15 项一致 | 一致 |
+| `E43`（`lower_import_guard`） | 24 文件 0 违规（29/29） | 24 文件 0 违规（29/29） | 一致 |
+| `tools` typecheck | 0 错误 | 0 错误 | 一致 |
+
+2. **`impact_scan` & `zero_diff`（导出副本，对比 `origin/develop`）**：
+   - `impact_scan.ts`：当前树 6866 文件，可比 6865，只在当前有 1（`compiler/tests/golden_events/gc/04_fallback_sweep_cycle.jn`）；**相同 6865 / 新增拒绝 0 / 新增接受 0 / 其他诊断变化 0**（退出码 `0`）。
+   - `zero_diff.ts --base origin/develop --cur HEAD`：`file` 3469 项 0 差、`unit` 2879 项 0 差、`probe` 4477 项 0 差、`matrix` 5681 项 0 差、`fuzz` 1989 项 0 差、`catalog` 1 项 0 差；**总差异 0**（退出码 `0`）。
+
+3. **全量 `ref_exec --gc-audit=stress` 与新种子差分模糊（批次号段 `538787000`，登记于 `docs/orchestrator/batches/B-20261201-s2-7-1-fallback-trace/fuzz_seeds.json`，全局表未动）**：
+   - `node tools/ref_exec.ts --gc-audit=stress`：退出码 `0`；单元 2879，接受且干净 544、健全性缺陷 `0 / 0`、**审计缺陷 `0`**（与默认档逐项相同）。
+   - `node tools/fuzz.ts --n 3000 --seed 538787000 --show 0`（默认档）与 `--gc-audit=stress`（压力档）：两档均报告接受 339（干净 244，未验证 95，**健全性缺陷 `0 / 0`**）、拒绝 1753、参考执行 239173 步，并在同一检查器已拒变异体 `E0345/E0345-P105.jn`（`形参模态 → mut`）上触发 1 条基线既有审计缺陷（已登记为 **`D334`**；在 `origin/develop` `f965b620` 导出副本上重放两档均逐字 1:1 复现相同缺陷与 239173 步统计，本单新增缺陷 `0`）。
+
+4. **7 刀撤回变异（导出副本 `8c2a5ad9` 上逐刀实测，全部 7/7 必红）**：
+   - **V1**（存活出边 `rc--` 两次）：`exit=1 RED ✅` — `Error: jrt 内部断言：FC-S271-5：GC 后备追踪拆边内部不变式破坏：存活已标记对象 K7Node#1 拆边后 rc 归零（0）@s271_k7_step:1:1`
+   - **V2**（`W -> W` 边也 `rc--`）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: K7-D7：W 内边拆边绝不得修改 w2.rc`
+   - **V3**（跳过拆边前弱项失效）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: K7-D7：拆边前弱项必须已失效`
+   - **V4**（拆边开始即置 `JN_GC_FLAG_DEAD`，违反 `G-48`）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: G-48：弱项失效后 w1 仍不得置 DEAD`
+   - **V5**（`sweepResetFlags` 不清存活对象 `MARKED` 位）：`exit=1 RED ✅` — `Error: jrt 内部断言：FC-S271-9：sweepResetFlags 后存活对象 K7Node#1 仍残留 MARKED 位 @s271_k7_step:1:1`
+   - **V6**（`inFinalizer` 期间允许触发自动收集）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: FC-S271-1 / V6：仅 inFinalizer=true 时也绝不得触发自动收集`
+   - **V7**（跳过白对象原生 teardown，钩子不执行）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: 非 gc 字段钩子须按声明逆序各执行 1 次`
+
+5. **核对补充 5：零变化强探针（一次性，在导出副本临时设 `gcCollectThreshold=1, gcCollectGrowthFactor=1`，探针未提交）**：
+   - `ref_exec.ts`（默认档，全部 2879 语料单元）：`exit=0`，结果与基线逐项相同；共触发 **`9`** 次收集，非空 `W` 次数 **`0`**。
+   - `ref_exec.ts --gc-audit=stress`（压力档，全部 2879 语料单元）：`exit=0`，结果与基线逐项相同；共触发 **`9`** 次收集，非空 `W` 次数 **`0`**。
+   - `exec_tests.ts`（`E20` 既有 146 项 + 新增 4 项）：既有 #1～#146 与新增 #147～#149 全部通过；共触发 **`245`** 次收集，非空 `W` 次数 **`9`**，且全部 9 次非空 `W` 均落在本单新增强环用例（`s271_self_cycle` / `s271_two_cycle_live` / `s271_cross_heap_cycle` / `s271_one_fault` / `04_fallback_sweep_cycle`），既有 146 项（含 `01`～`03` 黄金夹具）非空 `W` 为 **`0`**（仅 #150 因 `th=1` 提前收集改变了 `04` 夹具内 `objId` 属预期）。
+   - 既有 3 份黄金夹具（`01_lifecycle_shadow_weak` / `02_composite_drop_hook` / `03_guard_ka_kb`）在 `th=1, growth=1` 下分别以 `--gc-audit=normal` 与 `--gc-audit=stress` 实跑：6/6 `exit=0` 且与 `.ndjson` **逐字节完全一致**。
+
+### §4 防线清单回填（`FC-S271-1`～`FC-S271-12`）
+
+| 编号 | 落地位置（`文件:行号`） | 说明 |
+| :-: | :--- | :--- |
+| `FC-S271-1` | `compiler/runtime/gc_rt.ts:2337-2343, 2450-2461` | 触发门控禁重入（`closed`/`destroying`/`inFinalizer`/`destroyQueue`/`sweepState`/`rc_only`/`traceableLiveCount<=0`）+ `gcSweepBegin` 重入断言 |
+| `FC-S271-2` | `compiler/runtime/gc_rt.ts:440-457` | `createGcDomain` 对非法 `gcPolicy` / `gcCollectThreshold` / `gcCollectGrowthFactor` 立即抛错 |
+| `FC-S271-3` | `compiler/runtime/gc_rt.ts:2377, 2466, 2584` | 唯一复用 `gcMarkFromRoots(..., { clearMarksAfter: false })` 与 `detachByDesc(...)`，非 `GcObj` 目标失败关闭 |
+| `FC-S271-4` | `compiler/runtime/gc_rt.ts:2524-2539, 2554-2556` | 拆边前必先完成 `sweepInvalidateWeak`，未完成时 `sweepDetachEdge` 抛内部断言 |
+| `FC-S271-5` | `compiler/runtime/gc_rt.ts:2586-2605` | 跨堆域 / 未知目标 / 已标记存活目标拆边后 `rc <= 0` 一律抛内部断言，绝不静默调 `gcRelease` |
+| `FC-S271-6` | `compiler/runtime/gc_rt.ts:2632-2636` | 先 `slot.clearSlot()` 并推进 `detachEdgeCursor` 再返回故障/继续，确保续做不重复 `release` |
+| `FC-S271-7` | `compiler/runtime/gc_rt.ts:2403-2434, 2528-2530, 2561-2563, 2698-2700` | `G-48` 唯一置 `DEAD` 点在 `commitWhiteObj`；弱项失效、拆边遍中与拆边结束均断言白对象 `DEAD == 0` |
+| `FC-S271-8` | `compiler/runtime/gc_rt.ts:2351-2366, 2558-2574, 2672-2674, 2692-2697, 2722-2746, 2826-2828, 2846-2848` | K7 6 个驱动原语严格校验子阶段、目标在 `W` / 非 `W`、游标连续性与未提交约束，违序即断言 |
+| `FC-S271-9` | `compiler/runtime/gc_rt.ts:2867-2877` + `compiler/runtime/gc_audit.ts:277` | `sweepResetFlags` 复查全部存活对象 `MARKED == 0` 与 `traceableLiveCount` 一致性；`gc_audit.ts` 同步校验 `traceableLiveCount` |
+| `FC-S271-10` | `compiler/runtime/jrt.ts:3619-3801` | `buildValueTeardownSteps` 与 `dropValue` 共用单一步骤生成器，未知 `Value.k` 抛内部断言 |
+| `FC-S271-11` | `compiler/runtime/gc_rt.ts:60-66, 2765-2804` + `compiler/runtime/jrt.ts:1072, 3823-3835` + `compiler/tests/runtime/jrt_tests.ts` (#125) | 致命故障码采用“镜像常量 `JN_GC_FATAL_FAULT_CODES` + `E18` 相对 `registry.gen.ts` `PANIC_LEVELS` 漂移守卫”；自身致命照报原名即停，二次可恢复立即升格即停，非 `Fault` 异常原样即抛 |
+| `FC-S271-12` | `compiler/runtime/gc_rt.ts:509-528` + `compiler/runtime/jrt.ts:1940-2040` | `closeGcDomain` 干净清理 `Fatal` 出口残留状态；4 处分配安全点严格先审计后收集，收集抛故障时释放瞬态宿主 |
+
+### §5 修法性质与 `patch_census`
+
+- **修法性质汇总**：
+  1. `gcCollectCycles` 与两遍清扫状态机 / K7 驱动原语 / `buildValueTeardownSteps` 单一析构步骤重构 / `G-48` 规范对齐：**根本解决**。
+  2. `JN_GC_FATAL_FAULT_CODES`（核对补充 1）：**镜像常量 + `E18` 漂移守卫**（受 `E43` 架构边界禁止 `runtime/` 导入 `src/diagnostics/` 约束，非临时补丁；若未来 `PANIC_LEVELS` 增删致命码，`E18` #125 立即红灯阻断）。
+  3. `jenny.ts` `resolveEffectiveGcPolicy` 透传（核对补充 2）：**根本解决**（§4.3 连带修复）。
+  4. 未新增任何临时补丁（`TEMP` 新增 `0`，`T17` 按范围保持不动交 `S2.7-2` 退役）。
+- **`patch_census` 增量（`python3 docs/tests/patch_census.py compiler /tmp/jenny_s271_base/compiler`）**：
+  - 全 7 列增量均为 **`0`**（合计保持 `S=66, F=27, T=9, R=277, W=125, K=39, G=10`，零新增轮次补丁或 `TEMP` 标记）。
+
+### §6 没做 / 交接给 `S2.7-2`
+
+- **按范围留给 `S2.7-2` 的事项**：退役 `T17`（`gc_rt.ts:410`、`run.ts:301-320`）、域结束第 2～7 步协议（2.1 → 2.2 → 2.3 → 5）、`rc_only` 第 5 步强环检出与 `GC_CYCLE_LEAK_DETECTED`、`--strict-gc-cycles`、`formal/vectors/gc_teardown_k7_vectors.json` 全量回放，以及 `D333` 评估。
+- **留给 `S2.7-2` 的驱动原语签名（均已导出于 `compiler/runtime/gc_rt.ts`，并在 `Runtime` 暴露薄包装）**：
+  - `gcSweepBegin(host, domain, site, opts?: { traceFilter?, initialFaultCount?, allowInFinalizer? }): GcSweepState`
+  - `sweepInvalidateWeak(host, domain, site?): void`
+  - `sweepDetachEdge(host, domain, objId, edgeIdx, opts?: { injectFault?, site? }): GcSweepStepResult`（对应 `Sweep_DetachEdge(o>0, k>0)`）
+  - `sweepSkipNonWhiteDetach(host, domain, objId, site?): GcSweepStepResult`（对应 `Sweep_DetachEdge(o>0, 0)`）
+  - `sweepFinishDetachPass(host, domain, site?): GcSweepStepResult`（对应 `Sweep_DetachEdge(0, 0)`）
+  - `sweepTeardownField(host, domain, objId, fieldIdx, opts?: { injectFault?, site? }): GcSweepStepResult`（对应 `Sweep_TeardownField(o>0, f>0)`）
+  - `sweepSkipNonWhiteTeardown(host, domain, objId, site?): GcSweepStepResult`（对应 `Sweep_TeardownField(o>0, 0)`）
+  - `sweepFinishTeardownPass(host, domain, site?): GcSweepStepResult`（对应 `Sweep_TeardownField(0, 0)`）
+  - `sweepResetFlags(host, domain, site?): GcCollectResult`
+  - `gcCollectCycles(host, domain, site, opts?: { traceFilter?, initialFaultCount?, allowInFinalizer? }): GcCollectResult`
+- **续点游标结构（`GcSweepState` & `GcSweepObjPlan`，`compiler/runtime/gc_rt.ts:206-248`）**：
+  - `GcSweepState` 持有：`subStep: "WeakInval" | "Detach" | "Teardown" | "Reset" | "Done" | "Fatal"`、`itemCursor`、`fieldCursor`、`weakInvalidated`、`markedSet`、`whiteList`（按 `obj.id` 升序）、`whiteSet`、`planById`、`liveEdgeReleaseCounts`、`committedObjs`、`faultCount`、`firstFault`、`fatalCode`、`fatalFault`、`claimedFullCleanup`。
+  - `GcSweepObjPlan` 持有：`obj`、`detachSlots`（延迟固化自 `detachByDesc`）、`detachEdgeCursor`（1-based 已拆计数）、`teardownSteps`（延迟固化自 `buildValueTeardownSteps`）、`teardownFieldCursor`（1-based 已拆字段计数）、`committed`（`G-48` 逐对象提交标志）。

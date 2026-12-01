@@ -131,3 +131,24 @@
 - 【补充 7｜Fatal 出口与非 Fault 异常】二次故障升格或自身致命故障中止后，domain.sweepState、inFinalizer 和 MARKED 位会残留，要求 closeGcDomain 和 runOneInner 能无二次断言地关闭这个域，未提交的白对象也不能被 endGcDomain 或 T17 误报、重复处理（E18 断言 kind 为 fault 且故障码就是升格码或原名）。teardown 或拆边步骤里出现非 Fault 异常（Violation 或断言）时，立即原样抛出、不续做，与 gcRelease 的非 Fault 分支一致。
 - 【答复请验收线确认项】#1 同意：运行中途清扫中，首次可恢复故障按 next/03 §6.4“逐对象提交”和 next/02 §11.3 第 6 条把本轮做完、复位后再从分配点抛出，二次故障立即升格且不提交当前对象（K7-D4），规范依据充分，待用户裁定项写“无”成立；gcRelease 既有的“升格后仍排空”行为本单不改，但两条路径不一致要登记进 compiler 台账、标为“规范与编译器偏差待用户裁定”；首次故障抛出后外层 rt.exit 栈展开时的二次故障升格是通用缺口，S2.7-2 交接单只写了域结束和 runOneInner 的故障拆除，没有写栈展开（§11.3 第 1 条），所以要先查台账，没有就登记，并在“需留意事项”里点名交给 S2.7-2 第 0 步第 2 条，不得写成“已由 S2.7-2 统一接管”。#2 同意默认值 64、增长 2 倍、上限 65536，以及 traceableLiveCount > 0 门控（typeIdx 为 0 的对象没有出边，不可能成强环），附补充 6。#3 同意 W 为空时不发 gc_sweep，与交接单 §2.2 第 1 条及现有夹具逐字不变的要求一致。#4 同意改 jenny.ts，取值方式按补充 2。
 - 【G-48 清理清单裁断】交接单 §2.1 说 runtime/04 §1 表里有“两遍清扫（DEAD → detach_fn → pending_free）”，实际上这句只在 runtime/README.md:20；runtime/04:20 的 §1 表并没有这句。实施方核对得对，按设计卡 §0.2 B 的 6 处执行。另外 proposal/runtime_library_architecture_proposal.md:83 和 :128（P-12，待评审）有同样的旧次序措辞，它不是现行规范，本单不改，只在“需留意事项”里记一笔。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（2026-12-01）
+- **核心提交**：
+  - `a7796ecd`（第 0 步设计卡）
+  - `62dae896`（`G-48` 规范与台账同步、`gcCollectCycles` 与两遍清扫状态机、6 个 K7 驱动原语、`buildValueTeardownSteps` 单一步骤生成器、`jenny.ts` 有效 `gcPolicy` 透传、`E18`/`E20` 用例与 `04_fallback_sweep_cycle.{jn,ndjson}` 黄金夹具）
+  - `8c2a5ad9`（补强 `V6` `inFinalizer` 独立触发门控断言）
+- **交付与验收项核对**：
+  1. **`G-48` 落地与台账更新**：已按第 0 步核对清单完成 6 处同步（`runtime/04`、`runtime/README`、`next/03`、`spec_gap_ledger.md` `G-48 → 已回填，待独立验收`）；另经 `ledger_seq.ts alloc D` 领号登记 `D332`（`gcRelease` 与 `gcCollectCycles` 二次故障差异，待裁定）、`D333`（外层 `rt.exit` 栈展开二次故障升格缺口，点名交 `S2.7-2` 第 0 步第 2 条评估）、`D334`（新种子 fuzz 基线既有审计缺陷，已于 `origin/develop` `f965b620` 1:1 复现）；`P-12` 提案草案残留措辞按核对裁断未改并已记入告知项。
+  2. **单一引擎与两遍清扫**：`compiler/runtime/` 唯一复用 `gcMarkFromRoots(..., { clearMarksAfter: false })` 与 `detachByDesc(...)`；完整实现 `WeakInval → Pass 1 拆边 → Pass 2 原生 teardown（逐对象提交置 DEAD 入 pendingFree）→ Reset 清 MARKED`；7 项核对补充（补充 1～7）全部落实。
+  3. **提交态实测（`8c2a5ad9` 导出副本）**：
+     - 全量 `regress.ts`：**44 / 44 ✅**（`E18` `2.0s` / 129 passed，`E20` `37.7s` / 150 passed，`E23` `20.3s` / 0 健全性 / 0 审计，`E24` `13.3s` / 0 健全性 / 0 审计，分项总耗时 `330.4s` vs 基线 `333.7s`）；`--catalog` **309 / 309 一致**；4 个 `*-check`、`E37`、`E43`、`tools` typecheck 均零错误零漂移。
+     - `impact_scan`：**6865 / 6865 相同**（仅新增 `04_fallback_sweep_cycle.jn`，0 新增拒绝/接受/变化）；`zero_diff`：6 组共 18,496 项 **差异 0**；`patch_census` 全 7 列增量 **0**。
+     - `ref_exec --gc-audit=stress`：退出码 `0`（审计缺陷 `0`）；新种子 fuzz（`seed=538787000`，已登记至本批次 `fuzz_seeds.json`）：默认与 `stress` 两档均健全性缺陷 `0 / 0`，唯一 1 条审计缺陷经 `origin/develop` 重放确认为基线既有（已登记 `D334`）。
+     - **7 刀撤回变异 `V1`–`V7`**：全部 **7 / 7 必红**。
+     - **核对补充 5 零变化强探针（`th=1, growth=1`）**：`ref_exec` 默认/压力档各触发 9 次收集且非空 `W` 均 `0`；`E20` 既有 146 项全过且非空 `W` 为 `0`；既有 3 份黄金夹具（`01`～`03`）在 `normal`/`stress` 下 6/6 逐字节一致。
+  4. **交接给 `S2.7-2`**：9 个清扫原语 + `gcCollectCycles` 签名与 `GcSweepState` / `GcSweepObjPlan` 续点游标结构已详记于任务日志 `§6` 与 `## 需留意事项（告知）`；`T17` 保持不动，待 `S2.7-2` 退役。
