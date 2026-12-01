@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
+| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -81,6 +81,12 @@
 - **做了什么**：已经把托管堆共用降级层完整接进参考后端和运行驱动，删掉了旧的重复守卫分析代码（退役 T18），顺带彻底修好了自动驱动构参漏挂根的问题（D330），并把运行期 GC 审计默认档位统一打开为 normal、让任何 GC 审计报错都单独硬失败而不再混进普通反例。全量 44 项回归、新种子 3000 轮普通与压力模糊测试、影响面零变化检查和 11 刀撤回变异全部一次打通，整套回归耗时只增加了 1.8%，20 格压力矩阵跑完只要 0.32 秒。现在已经自检收口，可以交给独立验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2h53m · 测试耗时 0s · Token 3.03M（in 2.57M / out 456.9k / think 152.5k / cache 105.05M） · 1 轮
 - **相关产出**：提交 `fb4eae79` · [docs/log/tasks/T-20261201-s2-6-3-gen-integration.md](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [docs/handoff/T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
+
+#### 步骤 2：主控预检与全量回归（2026-12-01 19:38:15 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-3-gen-integration。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m19s
+- **相关产出**：提交 `c3f74082`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -88,8 +94,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-3-gen-integration · S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h53m（Agent 2h53m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 3h0m（Agent 2h53m + 测试 7m19s）
 - **累计 Token 与费用**：agy 3.03M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [详细流水](runs/T-20261201-s2-6-3-gen-integration.md)
 - **需你留意的任务事项（共 4 项）**：
