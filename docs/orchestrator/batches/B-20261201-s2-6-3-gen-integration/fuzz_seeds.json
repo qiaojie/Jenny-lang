@@ -17,6 +17,12 @@
       "task_id": "T-20261201-s2-6-3-gen-integration",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-01T10:48:43.837Z"
+    },
+    {
+      "seed": 696003002,
+      "task_id": "T-20261201-s2-6-3-gen-integration",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T11:58:05.947Z"
     }
   ]
 }
