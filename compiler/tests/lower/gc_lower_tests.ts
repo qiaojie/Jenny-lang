@@ -1,0 +1,1258 @@
+// ============================================================================
+// tests/lower/gc_lower_tests —— S2.6-2a 共用降级层 backend/lower/ 单测（E44）
+//
+// 依据：docs/plan/s2_6_lower_layer_design.md v3 §3.1～§3.3、§4.5、§6 FC-2～FC-7、§7.2；
+//       docs/handoff/T-20261201-s2-6-2a-lower-layer.md §2.3。
+//
+// 覆盖：
+//   1. 设计卡 §7.2 第 ①～⑲ 格（计划层断言）+ 第 ⑳ 格（用户 drop 钩子安全点断言）
+//   2. 14 种 GcTypeDesc 描述符全覆盖、去重、确定性、视图栈槽映射、非 gc 类型 typeIdx=0
+//   3. 失败关闭 FC-2～FC-7（未知 TypeExpr、未解析投影、未知类型、非穷尽 TypeRef.ctor、
+//      async fn / AwaitExpr、FiberLocal、@tls static 记 unsupportedHosts、未知白盒容器、
+//      FnDecl/impl/Closure/BlueprintTestBlock/BlueprintAssert 全覆盖）
+//   4. 守卫点位调试审计报告：8 种 GcGuardSiteKind、5 种能力、elided=false、C9 零地址、
+//      以及与 S2.5 既有 KA/KB 守卫语料点位逐条对照
+//
+// 运行（在 compiler/ 下）：node tests/lower/gc_lower_tests.ts
+// ============================================================================
+
+import assert from "node:assert/strict";
+import { checkerVerdict, type Unit } from "../../src/backend/js/corpus.ts";
+import {
+  buildLowerGcInput,
+  lowerModuleGc,
+  LowerUnsupportedError,
+  makeWhiteboxDesc,
+  type FnShadowPlan,
+  type GcGuardSiteKind,
+  type GcTypeDesc,
+  type LoweredGcProgram,
+  type LowerGcInput,
+} from "../../src/backend/lower/index.ts";
+import type {
+  BlueprintAssert,
+  BlueprintTestBlock,
+  Expr,
+  FnDecl,
+  ModuleFile,
+  StaticDecl,
+  TypeExpr,
+  TypeName,
+} from "../../src/core/ast.ts";
+import { coreOf } from "../../src/core/lower.ts";
+import { parseSource } from "../../src/backend/js/run.ts";
+
+let passed = 0;
+let failed = 0;
+
+function test(name: string, fn: () => void): void {
+  try {
+    fn();
+    passed += 1;
+    console.log(`ok ${passed} - ${name}`);
+  } catch (err) {
+    failed += 1;
+    console.error(`not ok - ${name}`);
+    console.error(err instanceof Error ? err.stack ?? err.message : String(err));
+  }
+}
+
+/** 从真实 .jn / .jni 源码走前端与检查器（零诊断前置校验），再组装 LowerGcInput 并降级 */
+function lowerChecked(
+  files: readonly { readonly name: string; readonly text: string }[],
+  opts?: { readonly allowWarnings?: boolean; readonly gcPolicy?: "cyclic" | "rc_only" | "forbid" },
+): { readonly cores: readonly ModuleFile[]; readonly input: LowerGcInput; readonly program: LoweredGcProgram } {
+  const u: Unit = { id: "lower_test", corpus: "spec_corpus", files: [...files], knownGap: false };
+  const r = checkerVerdict(u);
+  assert.equal(
+    r.verdict,
+    "accepted",
+    `测试用例未通过 jenny check：codes=${r.codes.join(",")}\nfiles=${files.map((f) => f.name).join(",")}`,
+  );
+  if (opts?.allowWarnings !== true) {
+    const errs = r.codes.filter((c) => c.startsWith("E"));
+    assert.equal(errs.length, 0, `存在静态错误诊断：${errs.join(",")}`);
+  }
+  const cores = r.asts.map((a) => coreOf(a));
+  const input = buildLowerGcInput(cores, opts?.gcPolicy !== undefined ? { gcPolicy: opts.gcPolicy } : undefined);
+  const program = lowerModuleGc(input);
+  return { cores, input, program };
+}
+
+function lowerOne(
+  code: string,
+  name = "case.jn",
+  opts?: { readonly allowWarnings?: boolean; readonly gcPolicy?: "cyclic" | "rc_only" | "forbid" },
+): { readonly core: ModuleFile; readonly input: LowerGcInput; readonly program: LoweredGcProgram } {
+  const res = lowerChecked([{ name, text: code }], opts);
+  return { core: res.cores[0]!, input: res.input, program: res.program };
+}
+
+/** 不经过检查器直接解析并构造 Core（专用于测试 vnext 门禁拦截的 async fn / FiberLocal 等 FC-4 失败关闭形态） */
+function parseCoreRaw(code: string, name = "raw.jn"): ModuleFile {
+  const parsed = parseSource(code, name);
+  assert.ok(parsed.inputs.length > 0, `parseCoreRaw 未产出任何代码段：${parsed.parseErrors.join("; ")}`);
+  return coreOf(parsed.inputs[0]!.ast);
+}
+
+function findFn(core: ModuleFile, name: string): FnDecl {
+  for (const it of core.items) {
+    if (it.kind === "FnDecl" && it.name === name) return it;
+    if (it.kind === "ImplDecl") {
+      for (const m of it.members) {
+        if (m.kind === "FnDecl" && m.name === name) return m;
+      }
+    }
+  }
+  throw new Error(`找不到函数 ${name}`);
+}
+
+function planOf(program: LoweredGcProgram, core: ModuleFile, name: string): FnShadowPlan {
+  const fn = findFn(core, name);
+  const plan = program.fnPlans.get(fn);
+  assert.ok(plan !== undefined, `函数 ${name} 缺少 FnShadowPlan`);
+  return plan;
+}
+
+function descAt(program: LoweredGcProgram, idx: number): GcTypeDesc {
+  const entry = program.typeTable[idx];
+  assert.ok(entry !== undefined, `typeTable[${idx}] 不存在`);
+  return entry.desc;
+}
+
+const seenDescKinds = new Set<GcTypeDesc["kind"]>();
+function recordAllDescKinds(program: LoweredGcProgram): void {
+  for (const entry of program.typeTable) {
+    seenDescKinds.add(entry.desc.kind);
+  }
+}
+
+// ============================================================================
+// 第一部分：设计卡 §7.2 矩阵第 ①～⑲ 格（计划层断言）+ 第 ⑳ 格安全点断言
+// ============================================================================
+
+test("矩阵 ①：具名 val/var gc T 与 gc? T 进直接影子槽，gc(weak) 不入槽", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+fn f() -> i64 {
+  val a: gc Item = new gc Item { v: 1 }
+  var b: gc? Item = null
+  val w: gc(weak) Item = a.weak()
+  b = a
+  val ok: bool = w.is_alive()
+  if ok { return a.v }
+  return 0
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "f");
+  assert.equal(plan.needsShadowFrame, true);
+  const aSlot = plan.directSlots.find((s) => s.name === "a" && s.kind === "direct_local");
+  const bSlot = plan.directSlots.find((s) => s.name === "b" && s.kind === "direct_local");
+  const wSlot = plan.directSlots.find((s) => s.name === "w");
+  assert.ok(aSlot !== undefined, "val a: gc Item 须分配 direct_local 槽");
+  assert.ok(bSlot !== undefined, "var b: gc? Item 须分配 direct_local 槽");
+  assert.equal(wSlot, undefined, "gc(weak) Item 不得分配直接根槽");
+  assert.equal(plan.compositeRoots.length, 0);
+});
+
+test("矩阵 ②（W2-4）：默认只读借用形参、mut 形参、own 形参与 self 形参均进 direct_param 槽且标记准确", () => {
+  const { core, program } = lowerOne(`
+struct Node { v: i64 }
+struct Holder { g: gc Node }
+impl Holder {
+  fn read_self(self) -> i64 { return self.g.v }
+}
+fn ro_and_mut(a: gc Node, mut b: gc Node, own c: gc Node) -> i64 {
+  b = c
+  return a.v + b.v
+}
+fn param_comp(h: Holder, mut h2: Holder) -> i64 {
+  return h.g.v + h2.g.v
+}
+`);
+  recordAllDescKinds(program);
+  const p1 = planOf(program, core, "ro_and_mut");
+  const sa = p1.directSlots.find((s) => s.name === "a" && s.kind === "direct_param");
+  const sb = p1.directSlots.find((s) => s.name === "b" && s.kind === "direct_param");
+  const sc = p1.directSlots.find((s) => s.name === "c" && s.kind === "direct_param");
+  assert.ok(sa !== undefined && sa.isBorrowedParam === true && sa.isMutParam === false, "只读借用形参须进 direct_param 且 isBorrowedParam=true");
+  assert.ok(sb !== undefined && sb.isBorrowedParam === true && sb.isMutParam === true, "mut 形参须进 direct_param 且 isMutParam=true");
+  assert.ok(sc !== undefined && sc.isBorrowedParam === false && sc.isMutParam === false, "own 形参须进 direct_param 且 isBorrowedParam=false");
+
+  const p2 = planOf(program, core, "param_comp");
+  assert.ok(p2.compositeRoots.some((r) => r.name === "h" && r.hostKind === "stack_param"), "复合借用形参 h 须登记 stack_param");
+  assert.ok(p2.compositeRoots.some((r) => r.name === "h2" && r.hostKind === "stack_param"), "复合 mut 形参 h2 须登记 stack_param");
+
+  const pSelf = planOf(program, core, "read_self");
+  assert.ok(pSelf.compositeRoots.some((r) => r.name === "self" && r.hostKind === "stack_param"), "含 gc 的 self 形参须登记 stack_param");
+});
+
+test("矩阵 ③：模式绑定（match / if is / guard is / val 元组解构）产生 direct_local 与 stack_local", () => {
+  const { core, program } = lowerOne(`
+struct N { v: i64 }
+enum OptN { SomeN(gc N), NoneN }
+fn pat_all(o: OptN, p: (gc N, i64)) -> i64 {
+  val (g0, k) = p
+  val r1: i64 = match o {
+    OptN.SomeN(x) -> x.v
+    OptN.NoneN -> 0
+  }
+  var r2: i64 = 0
+  if o is OptN.SomeN(y) {
+    r2 = y.v
+  }
+  guard o is OptN.SomeN(z) else {
+    return r1 + r2 + g0.v + k
+  }
+  return r1 + r2 + z.v + g0.v + k
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "pat_all");
+  for (const name of ["g0", "x", "y", "z"]) {
+    assert.ok(
+      plan.directSlots.some((s) => s.name === name && s.kind === "direct_local"),
+      `模式绑定 ${name} 须分配 direct_local 槽`,
+    );
+  }
+  assert.equal(plan.directSlots.some((s) => s.name === "k"), false, "非 gc 解构绑定 k 不入直接槽");
+});
+
+test("矩阵 ④：KA 隐式守卫点分配 temp_ka_guard 槽并与 guardSites 对齐", () => {
+  const { core, program } = lowerOne(`
+struct Box2 { x: i64 }
+impl Box2 {
+  fn read_m(self) -> i64 { return self.x }
+  fn bump(mut self) -> i64 {
+    self.x += 1
+    return self.x
+  }
+}
+fn use_ka() -> i64 {
+  val g: gc Box2 = new gc Box2 { x: 10 }
+  val a: i64 = g.read_m()
+  val b: i64 = g.bump()
+  return a + b
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "use_ka");
+  const kaSlots = plan.directSlots.filter((s) => s.kind === "temp_ka_guard");
+  assert.ok(kaSlots.length >= 2, `期望至少 2 个 temp_ka_guard 槽，实得 ${kaSlots.length}`);
+  const fnEntries = program.guardAuditReport.entries.filter((e) => e.fnName === "use_ka" && e.kind === "method_recv");
+  assert.equal(fnEntries.length, 2, "use_ka 须报告 2 处 method_recv 守卫点");
+});
+
+test("矩阵 ⑤⑥⑦：内联嵌套 struct、元组 (gc T, i64)、定长数组 [3]gc T 复合根与描述符", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+struct Inner { a: gc Item, b: i64 }
+struct Outer { inn: Inner, tag: i64 }
+fn comps() -> i64 {
+  val g: gc Item = new gc Item { v: 1 }
+  val o: Outer = Outer { inn: Inner { a: g, b: 2 }, tag: 3 }
+  val tup: (gc Item, i64) = (g, 9)
+  val arr: [3]gc Item = [g, g, g]
+  return o.inn.a.v + tup.p0.v + arr[0].v
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "comps");
+
+  // ⑤ 嵌套 struct
+  const oRoot = plan.compositeRoots.find((r) => r.name === "o" && r.hostKind === "stack_local");
+  assert.ok(oRoot !== undefined, "Outer 局部须登记 stack_local 复合根");
+  const oDesc = descAt(program, oRoot.typeIdx);
+  assert.equal(oDesc.kind, "struct");
+  assert.equal(oDesc.typeKey, "Outer");
+  assert.deepEqual(oDesc.fields.map((f) => f.name), ["inn"], "Outer 仅列含 gc 的 inn 字段，不列 tag");
+  const innDesc = descAt(program, oDesc.fields[0]!.descIdx);
+  assert.equal(innDesc.kind, "struct");
+  assert.equal(innDesc.typeKey, "Inner");
+  assert.deepEqual(innDesc.fields.map((f) => f.name), ["a"], "Inner 仅列 a 字段，不列 b");
+  assert.deepEqual(descAt(program, innDesc.fields[0]!.descIdx), { kind: "gc_ref", nullable: false });
+
+  // ⑥ 元组
+  const tRoot = plan.compositeRoots.find((r) => r.name === "tup" && r.hostKind === "stack_local");
+  assert.ok(tRoot !== undefined, "元组 (gc Item, i64) 须登记 stack_local 复合根");
+  const tDesc = descAt(program, tRoot.typeIdx);
+  assert.equal(tDesc.kind, "tuple");
+  assert.equal(tDesc.items.length, 1);
+  assert.equal(tDesc.items[0]!.index, 0);
+  assert.deepEqual(descAt(program, tDesc.items[0]!.descIdx), { kind: "gc_ref", nullable: false });
+
+  // ⑦ 定长数组
+  const aRoot = plan.compositeRoots.find((r) => r.name === "arr" && r.hostKind === "stack_local");
+  assert.ok(aRoot !== undefined, "定长数组 [3]gc Item 须登记 stack_local 复合根");
+  const aDesc = descAt(program, aRoot.typeIdx);
+  assert.equal(aDesc.kind, "array");
+  assert.equal(aDesc.len, 3);
+  assert.deepEqual(descAt(program, aDesc.elemIdx), { kind: "gc_ref", nullable: false });
+});
+
+test("矩阵 ⑧⑨：白盒容器 Vec<gc T>、Vec<heap BoxWithGc> 与 SlotBuf<gc T> 复合根与描述符", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+struct BoxWithGc { g: gc Item, n: i64 }
+fn containers() -> i64 {
+  var v1: Vec<gc Item> = Vec.new()
+  var v2: Vec<heap BoxWithGc> = Vec.new()
+  var sb: SlotBuf<gc Item> = SlotBuf.new(4)
+  val g: gc Item = new gc Item { v: 7 }
+  val g1: gc Item = g
+  val g2: gc Item = g
+  v1.push(own g1)
+  val hb: heap BoxWithGc = new heap BoxWithGc { g: g, n: 1 }
+  v2.push(own hb)
+  val _p: SlotPut<gc Item> = sb.put(own g2)
+  return v1.len() + v2.len() + sb.len()
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "containers");
+
+  const r1 = plan.compositeRoots.find((r) => r.name === "v1" && r.hostKind === "stack_local");
+  assert.ok(r1 !== undefined);
+  const d1 = descAt(program, r1.typeIdx);
+  assert.equal(d1.kind, "whitebox");
+  assert.equal(d1.container, "Vec");
+  assert.deepEqual(descAt(program, d1.elemIdx), { kind: "gc_ref", nullable: false });
+
+  const r2 = plan.compositeRoots.find((r) => r.name === "v2" && r.hostKind === "stack_local");
+  assert.ok(r2 !== undefined);
+  const d2 = descAt(program, r2.typeIdx);
+  assert.equal(d2.kind, "whitebox");
+  assert.equal(d2.container, "Vec");
+  const boxDesc = descAt(program, d2.elemIdx);
+  assert.equal(boxDesc.kind, "heap_box");
+  const innerStruct = descAt(program, boxDesc.innerIdx);
+  assert.equal(innerStruct.kind, "struct");
+  assert.equal(innerStruct.typeKey, "BoxWithGc");
+
+  const r3 = plan.compositeRoots.find((r) => r.name === "sb" && r.hostKind === "stack_local");
+  assert.ok(r3 !== undefined);
+  const d3 = descAt(program, r3.typeIdx);
+  assert.equal(d3.kind, "whitebox");
+  assert.equal(d3.container, "SlotBuf");
+  assert.deepEqual(descAt(program, d3.elemIdx), { kind: "gc_ref", nullable: false });
+});
+
+test("矩阵 ⑩⑪：带标签 enum（只列 GcTrace 载荷）、非 gc 复合 T? 与 T ! E（只追踪 ok 侧）", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+error MyErr { Bad(i64) }
+enum Mixed {
+  HasGc(gc Item, i64)
+  RecGc { tag: i64, node: gc Item }
+  OnlyInt(i64)
+  Unit
+}
+fn mk_res(ok: bool) -> (gc Item, i64) ! MyErr {
+  if !ok { raise MyErr.Bad(1) }
+  val g: gc Item = new gc Item { v: 42 }
+  return (g, 1)
+}
+fn enums_and_opt() -> i64 {
+  val g: gc Item = new gc Item { v: 5 }
+  val m: Mixed = Mixed.HasGc(g, 1)
+  val opt: (gc Item, i64)? = (g, 2)
+  val res: (gc Item, i64) ! MyErr = mk_res(true)
+  val v1: i64 = match m {
+    Mixed.HasGc(x, _) -> x.v
+    Mixed.RecGc { tag: _, node } -> node.v
+    _ -> 0
+  }
+  val v2: i64 = if opt is some(p) { p.p0.v } else { 0 }
+  val v3: i64 = match res {
+    ok(p) -> p.p0.v
+    err(_) -> 0
+  }
+  return v1 + v2 + v3
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "enums_and_opt");
+
+  // ⑩ enum
+  const mRoot = plan.compositeRoots.find((r) => r.name === "m" && r.hostKind === "stack_local");
+  assert.ok(mRoot !== undefined);
+  const mDesc = descAt(program, mRoot.typeIdx);
+  assert.equal(mDesc.kind, "enum");
+  assert.equal(mDesc.typeKey, "Mixed");
+  assert.deepEqual(mDesc.variants.map((v) => v.name), ["HasGc", "RecGc"], "enum 只列含 GcTrace 的变体，排除 OnlyInt 与 Unit");
+  assert.equal(mDesc.variants[0]!.payloadKind, "tuple");
+  assert.deepEqual(mDesc.variants[0]!.fields.map((f) => f.key), [0], "HasGc 只列第 0 载荷");
+  assert.equal(mDesc.variants[1]!.payloadKind, "record");
+  assert.deepEqual(mDesc.variants[1]!.fields.map((f) => f.key), ["node"], "RecGc 只列 node 字段");
+
+  // ⑪ nullable 复合体
+  const optRoot = plan.compositeRoots.find((r) => r.name === "opt" && r.hostKind === "stack_local");
+  assert.ok(optRoot !== undefined);
+  const optDesc = descAt(program, optRoot.typeIdx);
+  assert.equal(optDesc.kind, "nullable");
+  assert.equal(descAt(program, optDesc.innerIdx).kind, "tuple");
+
+  // ⑪ result 仅追踪 ok 侧
+  const resRoot = plan.compositeRoots.find((r) => r.name === "res" && r.hostKind === "stack_local");
+  assert.ok(resRoot !== undefined);
+  const resDesc = descAt(program, resRoot.typeIdx);
+  assert.equal(resDesc.kind, "result");
+  assert.equal(descAt(program, resDesc.okIdx).kind, "tuple");
+
+  // mk_res 返回中值槽
+  const mkPlan = planOf(program, core, "mk_res");
+  assert.ok(mkPlan.returnTransitRoot !== null && mkPlan.returnTransitRoot.kind === "composite");
+});
+
+test("矩阵 ⑫：多层独占盒 heap heap Node 与跨堆环 gc → heap → heap → gc 的 heap_box 穿透链", () => {
+  const { core, program } = lowerOne(`
+struct Node { next: gc? Node, v: i64 }
+struct Box1 { n: heap Node }
+struct Box2 { b: heap Box1 }
+struct CycleNode { link: heap? Box2 }
+fn deep_box() -> i64 {
+  val n: gc Node = new gc Node { next: null, v: 9 }
+  val c: gc CycleNode = new gc CycleNode {
+    link: new heap Box2 {
+      b: new heap Box1 {
+        n: new heap Node { next: n, v: 1 }
+      }
+    }
+  }
+  val h: heap Box2 = new heap Box2 {
+    b: new heap Box1 {
+      n: new heap Node { next: n, v: 2 }
+    }
+  }
+  val has_link: i64 = if c.link != null { 1 } else { 0 }
+  return n.v + has_link + h.b.n.v
+}
+`, "deep_box.jn", { allowWarnings: true });
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "deep_box");
+  const hRoot = plan.compositeRoots.find((r) => r.name === "h" && r.hostKind === "stack_local");
+  assert.ok(hRoot !== undefined);
+  // heap Box2 -> struct Box2 -> heap Box1 -> struct Box1 -> heap Node -> struct Node -> gc_ref(nullable=true)
+  const d0 = descAt(program, hRoot.typeIdx);
+  assert.equal(d0.kind, "heap_box");
+  const d1 = descAt(program, d0.innerIdx);
+  assert.equal(d1.kind, "struct");
+  assert.equal(d1.typeKey, "Box2");
+  const d2 = descAt(program, d1.fields[0]!.descIdx);
+  assert.equal(d2.kind, "heap_box");
+  const d3 = descAt(program, d2.innerIdx);
+  assert.equal(d3.kind, "struct");
+  assert.equal(d3.typeKey, "Box1");
+  const d4 = descAt(program, d3.fields[0]!.descIdx);
+  assert.equal(d4.kind, "heap_box");
+  const d5 = descAt(program, d4.innerIdx);
+  assert.equal(d5.kind, "struct");
+  assert.equal(d5.typeKey, "Node");
+  assert.deepEqual(descAt(program, d5.fields[0]!.descIdx), { kind: "gc_ref", nullable: true });
+});
+
+test("矩阵 ⑬⑭：栈闭包环境、heap fn[copy g] 与 gc fn[copy g] 的 closure_env / erased_heap_fn 描述符", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+struct Holder { f: i64 }
+fn closures() -> i64 {
+  val g: gc Item = new gc Item { v: 11 }
+  val o: gc Holder = new gc Holder { f: 3 }
+  val stack_cb = fn[copy g, x = o.f]() -> i64 { return g.v + x }
+  val hfn: heap fn() -> i64 = new heap fn[copy g]() -> i64 { return g.v }
+  val gfn: gc fn() -> i64 = new gc fn[copy g]() -> i64 { return g.v }
+  val plain_hfn: heap fn() -> i64 = new heap fn() -> i64 { return 1 }
+  return stack_cb() + hfn() + gfn() + plain_hfn()
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "closures");
+
+  // 栈闭包环境（第 1 类复合根 stack_closure_env + closure_capture KA 守卫）
+  const envRoot = plan.compositeRoots.find((r) => r.hostKind === "stack_closure_env");
+  assert.ok(envRoot !== undefined, "栈闭包含 gc 捕获须登记 stack_closure_env 复合根");
+  const envDesc = descAt(program, envRoot.typeIdx);
+  assert.equal(envDesc.kind, "closure_env");
+  assert.ok(envDesc.slots.some((s) => s.name === "g" && descAt(program, s.descIdx).kind === "gc_ref"));
+
+  // heap fn 局部走 erased_heap_fn
+  const hfnRoot = plan.compositeRoots.find((r) => r.name === "hfn" && r.hostKind === "stack_local");
+  assert.ok(hfnRoot !== undefined);
+  assert.deepEqual(descAt(program, hfnRoot.typeIdx), { kind: "erased_heap_fn" });
+
+  // gc fn 局部走 direct_local
+  const gfnSlot = plan.directSlots.find((s) => s.name === "gfn" && s.kind === "direct_local");
+  assert.ok(gfnSlot !== undefined, "gc fn 须走 direct_local 直接影子槽");
+
+  // closureEnvTypeIdx 覆盖全部 4 个闭包（含无 gc 捕获的 plain_hfn 映射为 0）
+  assert.equal(program.closureEnvTypeIdx.size, 4);
+  const idxVals = [...program.closureEnvTypeIdx.values()];
+  assert.ok(idxVals.includes(0), "不含 gc 捕获的闭包环境 typeIdx 须为 0");
+  assert.equal(idxVals.filter((x) => x > 0).length, 3, "3 个含 gc 捕获的闭包均须登记非 0 closure_env");
+});
+
+test("矩阵 ⑮：heap dyn Trait 与 gc dyn Trait，含不含 gc 具体类型的 typeIdx=0 对照", () => {
+  const { core, program } = lowerOne(`
+trait Eval { fn eval(self) -> i64 }
+struct Item { v: i64 }
+struct WithGc { g: gc Item }
+struct Plain { n: i64 }
+impl Eval for WithGc { fn eval(self) -> i64 { return self.g.v } }
+impl Eval for Plain { fn eval(self) -> i64 { return self.n } }
+
+fn dyn_cases() -> i64 {
+  val g: gc Item = new gc Item { v: 10 }
+  val hd1: heap dyn Eval = new heap WithGc { g: g }
+  val hd2: heap dyn Eval = new heap Plain { n: 20 }
+  val gd1: gc dyn Eval = new gc WithGc { g: g }
+  val gd2: gc dyn Eval = new gc Plain { n: 30 }
+  return hd1.eval() + hd2.eval() + gd1.eval() + gd2.eval()
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "dyn_cases");
+
+  const hd1Root = plan.compositeRoots.find((r) => r.name === "hd1" && r.hostKind === "stack_local");
+  assert.ok(hd1Root !== undefined);
+  assert.deepEqual(descAt(program, hd1Root.typeIdx), { kind: "erased_heap_dyn", traitKey: "Eval" });
+
+  const hd2Root = plan.compositeRoots.find((r) => r.name === "hd2" && r.hostKind === "stack_local");
+  assert.ok(hd2Root !== undefined);
+  assert.deepEqual(descAt(program, hd2Root.typeIdx), { kind: "erased_heap_dyn", traitKey: "Eval" });
+
+  assert.ok(plan.directSlots.some((s) => s.name === "gd1" && s.kind === "direct_local"));
+  assert.ok(plan.directSlots.some((s) => s.name === "gd2" && s.kind === "direct_local"));
+
+  // 验证 allocTypeIdx 中：WithGc 具体类型非 0，Plain 具体类型为 0
+  const allocTypes = [...program.allocTypeIdx.values()];
+  assert.ok(allocTypes.includes(0), "不含 gc 的具体类型 new heap Plain / new gc Plain 对应 allocTypeIdx 须为 0");
+  assert.ok(allocTypes.some((idx) => idx > 0 && descAt(program, idx).kind === "struct"), "WithGc 具体类型须登记为 struct 描述符");
+});
+
+test("矩阵 ⑯⑰：句柄表 Live 与 Deferred 载荷含 gc 的 payloadGcTypeIdx 与描述符，主柄自身 typeIdx=0", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+struct WrapGc { g: gc Item, k: i64 }
+fn read_via_guard(h: handle(own) WrapGc) -> i64 ! HandleError {
+  val g_ref: borrow WrapGc = h.get()?
+  return g_ref.g.v
+}
+fn handle_cases() -> i64 ! HandleError {
+  val item: gc Item = new gc Item { v: 8 }
+  val h_live: handle(own) WrapGc = new handle WrapGc { g: item, k: 1 }
+  val w_ref: handle WrapGc = h_live.weak()
+  val h_def: handle(own) WrapGc = new handle WrapGc { g: item, k: 2 }
+  val r2: i64 = read_via_guard(h_def)?
+  drop h_def
+  val r1: i64 = w_ref.get()?.g.v
+  return r1 + r2
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "handle_cases");
+
+  // 主柄 handle(own) / 弱柄 handle / borrow guard 本身均不是 compositeRoots（由第 5 类域级句柄表根统一追踪）
+  for (const nm of ["h_live", "w_ref", "h_def", "g_ref"]) {
+    assert.equal(plan.compositeRoots.some((r) => r.name === nm), false, `${nm} 不得二次登记为栈复合根`);
+    assert.equal(plan.directSlots.some((s) => s.name === nm), false, `${nm} 不得登记为直接影子槽`);
+  }
+
+  // 两处 new handle WrapGc 均须产出非 0 payloadGcTypeIdx 指向 WrapGc 的 struct 描述符
+  assert.equal(program.handlePayloadTypeIdx.size, 2, "两处 new handle 均须记录 payloadGcTypeIdx");
+  for (const idx of program.handlePayloadTypeIdx.values()) {
+    const d = descAt(program, idx);
+    assert.equal(d.kind, "struct");
+    assert.equal(d.typeKey, "WrapGc");
+    assert.deepEqual(d.fields.map((f) => f.name), ["g"]);
+  }
+});
+
+test("矩阵 ⑱：6 类跨安全点无名临时（temp_arg / temp_recv / temp_ctor_field / temp_ret / temp_host / temp_ka_guard）", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+struct Pair { a: gc Item, b: gc Item }
+impl Item {
+  fn read_v(self, other: gc Item) -> i64 { return self.v + other.v }
+}
+fn mk(n: i64) -> gc Item { return new gc Item { v: n } }
+fn take2(a: gc Item, b: gc Item) -> i64 { return a.v + b.v }
+
+fn all_temps() -> gc Item {
+  // 1) temp_arg：实参 mk(1) 跨越第二个实参 mk(2) 安全点
+  val r1: i64 = take2(mk(1), mk(2))
+  // 2) temp_recv：方法链临时接收者 mk(3) 跨越实参 mk(4) 与调用安全点
+  val r2: i64 = mk(3).read_v(mk(4))
+  // 3) temp_ctor_field：构造字段 a 已求值后跨越字段 b 的 mk(6) 安全点
+  val p: Pair = Pair { a: mk(5), b: mk(6) }
+  // 5) temp_host：match 无名宿主 mk(7) 跨越分支体
+  val r3: i64 = match mk(7) {
+    x -> x.v
+  }
+  // 6) temp_ka_guard：经 gc 路径调用产生 KA 守卫槽
+  val r4: i64 = p.a.read_v(p.b)
+  // 4) temp_ret：返回中值槽（returnTransitRoot）
+  if r1 + r2 + r3 + r4 > 0 { return mk(99) }
+  return p.a
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "all_temps");
+  const kinds = new Set(plan.directSlots.map((s) => s.kind));
+  assert.ok(kinds.has("temp_arg"), "缺少 temp_arg 临时槽");
+  assert.ok(kinds.has("temp_recv"), "缺少 temp_recv 临时槽");
+  assert.ok(kinds.has("temp_ctor_field"), "缺少 temp_ctor_field 临时槽");
+  assert.ok(kinds.has("temp_ret"), "缺少 temp_ret 返回中值槽");
+  assert.ok(kinds.has("temp_host"), "缺少 temp_host 宿主临时槽");
+  assert.ok(kinds.has("temp_ka_guard"), "缺少 temp_ka_guard 守卫临时槽");
+  assert.ok(plan.returnTransitRoot !== null && plan.returnTransitRoot.kind === "direct", "returnTransitRoot 须指向 direct temp_ret 槽");
+  assert.ok(plan.tempRootByExpr.size >= 4, `tempRootByExpr 映射数过少：${plan.tempRootByExpr.size}`);
+  assert.ok(plan.safepoints.length >= 6, `safepoints 数量过少：${plan.safepoints.length}`);
+});
+
+test("矩阵 ⑲：死槽置 NULL 点位（own x 移交、覆写 x = new_gc、显式 drop x 后紧接分配安全点）", () => {
+  const { core, program } = lowerOne(`
+struct Item { v: i64 }
+struct BoxGc { g: gc Item }
+fn consume(own b: BoxGc) -> i64 { return b.g.v }
+fn dead_slots() -> i64 {
+  var g: gc Item = new gc Item { v: 1 }
+  g = new gc Item { v: 2 }
+  val b: BoxGc = BoxGc { g: g }
+  val r1: i64 = consume(own b)
+  drop g
+  val fresh: gc Item = new gc Item { v: 3 }
+  return r1 + fresh.v
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "dead_slots");
+  const np = plan.nullifyPoints;
+  assert.ok(np.some((p) => p.reason === "overwrite" && p.name === "g"), "覆写 g = new gc 须记录 overwrite 刷新/清零点");
+  assert.ok(np.some((p) => p.reason === "own_move" && p.name === "b"), "own b 移交须记录 own_move 清零点");
+  assert.ok(np.some((p) => p.reason === "explicit_drop" && p.name === "g"), "drop g 须记录 explicit_drop 清零点");
+});
+
+test("矩阵 ⑳（计划层）：带用户 drop 钩子的析构点（显式 drop / 作用域退出 / 覆写）均被识别为安全点", () => {
+  const { core, program } = lowerOne(`
+struct NonGcRes { id: i64 }
+impl NonGcRes {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Item { v: i64 }
+struct Wrap { g: gc Item, res: NonGcRes }
+fn drop_safepoints() -> i64 {
+  val a: gc Item = new gc Item { v: 1 }
+  var r: NonGcRes = NonGcRes { id: 1 }
+  r = NonGcRes { id: 2 }
+  drop r
+  val w: Wrap = Wrap { g: a, res: NonGcRes { id: 3 } }
+  return w.g.v
+}
+`);
+  recordAllDescKinds(program);
+  const plan = planOf(program, core, "drop_safepoints");
+  const dropSps = plan.safepoints.filter((s) => s.reason === "user_drop_hook");
+  assert.ok(dropSps.length >= 3, `期望至少 3 处 user_drop_hook 安全点（覆写/显式 drop/块退出），实得 ${dropSps.length}`);
+});
+
+// ============================================================================
+// 第二部分：14 种 GcTypeDesc 全覆盖（补齐 type_param / 其余白盒容器）、去重与确定性
+// ============================================================================
+
+test("描述符：泛型 type_param 槽位、视图栈槽映射为 none、非 gc 类型 typeIdx=0、去重与确定性", () => {
+  const code = `
+struct Item { v: i64 }
+trait Show { fn show(self) -> i64 }
+impl Show for Item { fn show(self) -> i64 { return self.v } }
+
+fn poly<T: Boxable>(x: T, v: Vec<T>) -> i64 {
+  return v.len()
+}
+
+fn poly_trivial<T: TrivialCopy>(x: T) -> i64 {
+  return 0
+}
+
+fn views_and_dedup(xs: []gc Item, d: dyn Show, cb: fn() -> i64) -> i64 {
+  val g1: gc Item = new gc Item { v: 1 }
+  val g2: gc Item = new gc Item { v: 2 }
+  val s: String = "hello"
+  return g1.v + g2.v + xs.len() + d.show() + cb() + s.len()
+}
+`;
+  const r1 = lowerOne(code);
+  const r2 = lowerOne(code);
+  recordAllDescKinds(r1.program);
+
+  // typeTable[0] 固定为 none
+  assert.deepEqual(r1.program.typeTable[0]!.desc, { kind: "none" });
+
+  // 两次运行逐字节一致（确定性）
+  assert.equal(
+    JSON.stringify(r1.program.typeTable),
+    JSON.stringify(r2.program.typeTable),
+    "两次运行 lowerModuleGc 的 typeTable 必须逐字节一致",
+  );
+
+  // 泛型无约束形参 T → type_param 走 compositeRoots
+  const polyPlan = planOf(r1.program, r1.core, "poly");
+  assert.equal(polyPlan.needsShadowFrame, true);
+  const xRoot = polyPlan.compositeRoots.find((r) => r.name === "x" && r.hostKind === "stack_param");
+  assert.ok(xRoot !== undefined, "泛型形参 x: T 须登记为 stack_param 复合根");
+  assert.deepEqual(descAt(r1.program, xRoot.typeIdx), { kind: "type_param", paramName: "T", paramIdx: 0 });
+  const vRoot = polyPlan.compositeRoots.find((r) => r.name === "v" && r.hostKind === "stack_param");
+  assert.ok(vRoot !== undefined);
+  const vDesc = descAt(r1.program, vRoot.typeIdx);
+  assert.equal(vDesc.kind, "whitebox");
+  assert.equal(vDesc.container, "Vec");
+  assert.deepEqual(descAt(r1.program, vDesc.elemIdx), { kind: "type_param", paramName: "T", paramIdx: 0 });
+
+  // T: TrivialCopy 经 mayContainStrongGcType 返回 "no" → 0 根
+  const trivPlan = planOf(r1.program, r1.core, "poly_trivial");
+  assert.equal(trivPlan.needsShadowFrame, false, "T: TrivialCopy 不含强 gc，不应生成影子帧");
+
+  // 视图栈槽（[]gc Item, dyn Show, fn() -> i64）与 String 均映射为 0
+  const vPlan = planOf(r1.program, r1.core, "views_and_dedup");
+  for (const nm of ["xs", "d", "cb", "s"]) {
+    assert.equal(vPlan.compositeRoots.some((r) => r.name === nm), false, `视图/String ${nm} 不得登记复合根`);
+    assert.equal(vPlan.directSlots.some((s) => s.name === nm), false, `视图/String ${nm} 不得登记直接槽`);
+  }
+
+  // 去重：同一类型多处出现只登记一次
+  const keys = r1.program.typeTable.map((e) => e.key);
+  assert.equal(new Set(keys).size, keys.length, "typeTable 中不得存在重复 canonicalGcTypeKey");
+});
+
+test("描述符：14 种 GcTypeDesc kind 全数覆盖确认", () => {
+  const expected14: readonly GcTypeDesc["kind"][] = [
+    "none",
+    "gc_ref",
+    "heap_box",
+    "struct",
+    "tuple",
+    "array",
+    "enum",
+    "nullable",
+    "result",
+    "whitebox",
+    "closure_env",
+    "erased_heap_dyn",
+    "erased_heap_fn",
+    "type_param",
+  ];
+  for (const k of expected14) {
+    assert.ok(seenDescKinds.has(k), `缺少 GcTypeDesc kind: ${k}`);
+  }
+  assert.equal(seenDescKinds.size, 14, `期望恰好 14 种 GcTypeDesc kind，实得 ${seenDescKinds.size}`);
+});
+
+// ============================================================================
+// 第三部分：失败关闭防线 FC-2 ～ FC-7
+// ============================================================================
+
+test("FC-2：未知 TypeExpr.kind 抛内部断言；全部 5 类白盒容器经单一谓词正确合成", () => {
+  const { program } = lowerOne(`
+struct Item { v: i64 }
+fn f() -> i64 { return 0 }
+`);
+  const fakeTy = { kind: "BogusTypeExpr", span: { file: "t.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 } } as unknown as TypeExpr;
+  assert.throws(
+    () => program.lookupTypeIdx(fakeTy),
+    /未知 TypeExpr/,
+    "FC-2：未知 TypeExpr.kind 必须抛内部断言",
+  );
+
+  // 验证 5 种白盒容器通过 lookupTypeIdx（内部调用 mayContainStrongGcType）均能正确合成
+  const fakeSpan = { file: "t.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+  const gcItemTy: TypeExpr = {
+    kind: "TypeRef",
+    ctor: "gc",
+    params: [],
+    inner: { kind: "TypeName", path: ["Item"], segArgs: [[]], span: fakeSpan },
+    span: fakeSpan,
+  };
+  const i64Ty: TypeExpr = { kind: "TypeName", path: ["i64"], segArgs: [[]], span: fakeSpan };
+  for (const c of ["Vec", "SlotBuf", "VecDeque"] as const) {
+    const ty: TypeName = { kind: "TypeName", path: [c], segArgs: [[gcItemTy]], span: fakeSpan };
+    const idx = program.lookupTypeIdx(ty);
+    assert.ok(idx > 0, `${c}<gc Item> 须登记非 0 typeIdx`);
+    const d = descAt(program, idx);
+    assert.equal(d.kind, "whitebox");
+    assert.equal(d.container, c);
+    assert.deepEqual(descAt(program, d.elemIdx), { kind: "gc_ref", nullable: false });
+  }
+  for (const c of ["HashMap", "LruCache"] as const) {
+    const ty: TypeName = { kind: "TypeName", path: [c], segArgs: [[i64Ty, gcItemTy]], span: fakeSpan };
+    const idx = program.lookupTypeIdx(ty);
+    assert.ok(idx > 0, `${c}<i64, gc Item> 须登记非 0 typeIdx`);
+    const d = descAt(program, idx);
+    assert.equal(d.kind, "whitebox");
+    assert.equal(d.container, c);
+    assert.equal(d.elemIdx, 0, "i64 key 不含 gc，elemIdx 须为 0");
+    assert.ok(d.valIdx !== undefined && d.valIdx > 0, "gc Item val 须登记非 0 valIdx");
+  }
+});
+
+test("FC-3：未解析具体关联投影、未注册名义类型、非穷尽 TypeRef.ctor 均失败关闭（绝不静默返回 0）", () => {
+  const { program } = lowerOne(`
+struct Holder { x: i64 }
+fn f() -> i64 { return 0 }
+`);
+  const fakeSpan = { file: "t.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
+
+  // 1) 未解析具体关联投影 Holder.Item（declKey 存在且 declSegs < path.length，且无 resolveAssoc）
+  const concreteProj: TypeName = {
+    kind: "TypeName",
+    path: ["Holder", "Item"],
+    segArgs: [[], []],
+    declKey: "<main>:Holder",
+    declSegs: 1,
+    span: fakeSpan,
+  };
+  assert.throws(
+    () => program.lookupTypeIdx(concreteProj),
+    (err: unknown) => err instanceof LowerUnsupportedError,
+    "FC-3：未解析具体关联投影必须抛 LowerUnsupportedError",
+  );
+
+  // 2) 未注册名义类型 GhostType
+  const unknownNom: TypeName = {
+    kind: "TypeName",
+    path: ["GhostType"],
+    segArgs: [[]],
+    span: fakeSpan,
+  };
+  assert.throws(
+    () => program.lookupTypeIdx(unknownNom),
+    (err: unknown) => err instanceof LowerUnsupportedError,
+    "FC-3：未注册名义类型必须抛 LowerUnsupportedError",
+  );
+
+  // 3) 非穷尽 TypeRef.ctor
+  const badRef = {
+    kind: "TypeRef",
+    ctor: "phantom_domain",
+    params: [],
+    inner: { kind: "TypeName", path: ["i64"], segArgs: [[]], span: fakeSpan },
+    span: fakeSpan,
+  } as unknown as TypeExpr;
+  assert.throws(
+    () => program.lookupTypeIdx(badRef),
+    (err: unknown) => err instanceof LowerUnsupportedError || err instanceof Error,
+    "FC-3：非穷尽 TypeRef.ctor 必须失败关闭抛错",
+  );
+});
+
+test("FC-4：范围外宿主失败关闭（async fn / AwaitExpr / FiberLocal 抛 LowerUnsupportedError；@tls static 含强 gc 记 unsupportedHosts）", () => {
+  // 1) async fn
+  const asyncCore = parseCoreRaw(`
+async fn af() -> i64 { return 1 }
+`, "async_case.jn");
+  assert.throws(
+    () => lowerModuleGc(buildLowerGcInput([asyncCore])),
+    (err: unknown) => err instanceof LowerUnsupportedError && /async/.test(err.message),
+    "FC-4：async fn 必须抛 LowerUnsupportedError",
+  );
+
+  // 2) AwaitExpr（即便写在非 async 函数体中，也不静默跳过）
+  const awaitCore = parseCoreRaw(`
+fn f(x: i64) -> i64 {
+  val y: i64 = x.await
+  return y
+}
+`, "await_case.jn");
+  assert.throws(
+    () => lowerModuleGc(buildLowerGcInput([awaitCore])),
+    (err: unknown) => err instanceof LowerUnsupportedError && /async/.test(err.message),
+    "FC-4：AwaitExpr 必须抛 LowerUnsupportedError",
+  );
+
+  // 3) FiberLocal
+  const flCore = parseCoreRaw(`
+struct Item { v: i64 }
+fn f(fl: FiberLocal<gc Item>) -> i64 { return 0 }
+`, "fl_case.jn");
+  assert.throws(
+    () => lowerModuleGc(buildLowerGcInput([flCore])),
+    (err: unknown) => err instanceof LowerUnsupportedError && /FiberLocal/.test(err.message),
+    "FC-4：FiberLocal 必须抛 LowerUnsupportedError",
+  );
+
+  // 4) @tls static 含强 gc 记入 unsupportedHosts；不含 gc 的 @tls static 不记入
+  const tlsCore = parseCoreRaw(`
+struct Item { v: i64 }
+@tls static G_ITEM: gc? Item = null
+@tls static G_PLAIN: i64 = 0
+fn f() -> i64 { return G_PLAIN }
+`, "tls_case.jn");
+  const tlsProg = lowerModuleGc(buildLowerGcInput([tlsCore]));
+  assert.equal(tlsProg.unsupportedHosts.length, 1, "仅含强 gc 的 @tls static 须记入 unsupportedHosts");
+  assert.equal(tlsProg.unsupportedHosts[0]!.hostKind, "tls_static");
+  assert.equal(tlsProg.unsupportedHosts[0]!.name, "G_ITEM");
+});
+
+test("FC-5：白盒容器 switch 穷尽，未知白盒容器名抛内部断言", () => {
+  for (const c of ["Vec", "SlotBuf", "VecDeque"] as const) {
+    const d = makeWhiteboxDesc(c, 1);
+    assert.equal(d.kind, "whitebox");
+    assert.equal(d.container, c);
+  }
+  for (const c of ["HashMap", "LruCache"] as const) {
+    const d = makeWhiteboxDesc(c, 0, 1);
+    assert.equal(d.kind, "whitebox");
+    assert.equal(d.container, c);
+    assert.equal(d.valIdx, 1);
+  }
+  assert.throws(
+    () => makeWhiteboxDesc("UnknownContainer", 1),
+    /未知白盒容器/,
+    "FC-5：未知白盒容器必须抛内部断言",
+  );
+});
+
+test("FC-7：FnDecl（自由函数 + impl 方法）、ClosureExpr、BlueprintTestBlock 与 BlueprintAssert 全覆盖生成 FnShadowPlan", () => {
+  const jni = `
+\`\`\`jenny_decl
+pub struct Item { pub v: i64 }
+impl Item {
+  pub fn get_v(self) -> i64
+}
+pub fn make_item(v: i64) -> gc Item
+\`\`\`
+
+\`\`\`jenny_test
+test "blueprint test block with gc" {
+  val g: gc Item = make_item(7)
+  val cb = fn[copy g]() -> i64 { return g.get_v() }
+  assert(cb() == 7)
+}
+
+make_item(5).v => 5
+\`\`\`
+`;
+  const jn = `
+pub struct Item { pub v: i64 }
+impl Item {
+  pub fn get_v(self) -> i64 { return self.v }
+}
+pub fn make_item(v: i64) -> gc Item {
+  return new gc Item { v: v }
+}
+`;
+  const { cores, program } = lowerChecked([
+    { name: "m.jni", text: jni },
+    { name: "m.jn", text: jn },
+  ]);
+
+  let fnCount = 0;
+  let methodCount = 0;
+  let testBlockCount = 0;
+  let assertCount = 0;
+  for (const core of cores) {
+    for (const it of core.items) {
+      if (it.kind === "FnDecl" && it.body !== null) {
+        fnCount++;
+        assert.ok(program.fnPlans.has(it), `自由函数 ${it.name} 缺 FnShadowPlan`);
+      } else if (it.kind === "ImplDecl") {
+        for (const m of it.members) {
+          if (m.kind === "FnDecl" && m.body !== null) {
+            methodCount++;
+            assert.ok(program.fnPlans.has(m), `impl 方法 ${m.name} 缺 FnShadowPlan`);
+          }
+        }
+      } else if (it.kind === "BlueprintTestBlock") {
+        testBlockCount++;
+        const p = program.fnPlans.get(it as BlueprintTestBlock);
+        assert.ok(p !== undefined, "BlueprintTestBlock 缺 FnShadowPlan");
+        assert.equal(p.needsShadowFrame, true, "含 gc 局部的 BlueprintTestBlock 须开启影子帧");
+      } else if (it.kind === "BlueprintAssert") {
+        assertCount++;
+        assert.ok(program.fnPlans.has(it as BlueprintAssert), "BlueprintAssert 缺 FnShadowPlan");
+      }
+    }
+  }
+  assert.equal(fnCount, 1);
+  assert.equal(methodCount, 1);
+  assert.equal(testBlockCount, 1);
+  assert.equal(assertCount, 1);
+  // 闭包也被覆盖
+  for (const cl of program.closureEnvTypeIdx.keys()) {
+    assert.ok(program.fnPlans.has(cl), "ClosureExpr 缺 FnShadowPlan");
+  }
+  assert.ok(program.closureEnvTypeIdx.size >= 1);
+});
+
+// ============================================================================
+// 第四部分：守卫点位调试审计报告（8 种 GcGuardSiteKind + 与 S2.5 语料对照）
+// ============================================================================
+
+test("守卫审计报告：8 种 GcGuardSiteKind 全覆盖、能力集合、elided=false 与 C9 零地址格式", () => {
+  const { program } = lowerOne(`
+struct Payload { v: i64, p: heap i64 }
+enum Boxed { Full(Payload), Copy(i64), Empty }
+struct Holder {
+  x: i64
+  item: Boxed
+  opt: heap? Payload
+  items: Vec<Payload>
+}
+impl Holder {
+  fn read_x(self) -> i64 { return self.x }
+  fn bump_x(mut self) -> i64 {
+    self.x += 1
+    return self.x
+  }
+}
+fn ro_use(p: Payload) -> i64 { return p.v }
+fn mut_use(mut x: i64) -> i64 {
+  x += 1
+  return x
+}
+
+fn cover_all_8_kinds() -> i64 {
+  val g: gc Holder = new gc Holder {
+    x: 1,
+    item: Boxed.Full(Payload { v: 10, p: new heap i64 { 1 } }),
+    opt: new heap Payload { v: 20, p: new heap i64 { 2 } },
+    items: Vec.new()
+  }
+  // 1) method_recv (Read & Reserve/Write)
+  val a: i64 = g.read_x()
+  val b: i64 = g.bump_x()
+  // 2) call_arg_read
+  val c: i64 = ro_use(g.items[0])
+  // 3) call_arg_mut
+  val d: i64 = mut_use(mut g.x)
+  // 4) match_pat_borrow (UniqueMove 绑定)
+  val e: i64 = match g.item {
+    Boxed.Full(p) -> p.v
+    Boxed.Copy(n) -> n
+    Boxed.Empty -> 0
+  }
+  // 5) nullable_narrow
+  val f: i64 = if g.opt != null { g.opt.v } else { 0 }
+  // 6) closure_capture（独立辅助函数避免与后续 g.x = 99 静态借用重叠）
+  val h: i64 = capture_once(g)
+  // 7) for_unique_iter
+  var s: i64 = 0
+  for it in g.items {
+    s += it.v
+  }
+  // 8) write_checkpoint
+  g.x = 99
+  return a + b + c + d + e + f + h + s + g.x
+}
+fn capture_once(g: gc Holder) -> i64 {
+  val cb = fn[r = g.x]() -> i64 { return r }
+  return cb()
+}
+`, "all8.jn");
+
+  const rep = program.guardAuditReport;
+  assert.equal(rep.schemaVersion, 1);
+  assert.equal(rep.summary.total, rep.entries.length);
+  assert.equal(rep.summary.elided, 0);
+  assert.equal(rep.summary.active, rep.entries.length);
+
+  const all8: readonly GcGuardSiteKind[] = [
+    "method_recv",
+    "call_arg_read",
+    "call_arg_mut",
+    "match_pat_borrow",
+    "nullable_narrow",
+    "closure_capture",
+    "for_unique_iter",
+    "write_checkpoint",
+  ];
+  for (const k of all8) {
+    assert.ok(rep.entries.some((e) => e.kind === k), `守卫审计报告缺少 kind=${k}`);
+  }
+
+  for (const entry of rep.entries) {
+    assert.equal(entry.elided, false, "v0.2 恒不消除");
+    assert.match(entry.site, /^[^:]+:\d+:\d+$/, `site 须为逻辑位置 file:line:col，不含地址：${entry.site}`);
+    assert.ok(entry.pathText.length > 0, "pathText 不得为空");
+    assert.ok(entry.targetGcType.includes("gc"), `targetGcType 须为强 gc 类型：${entry.targetGcType}`);
+    if (entry.kind === "write_checkpoint") {
+      assert.equal(entry.elideReason, "e1_never_elided");
+      assert.deepEqual(entry.capabilities, ["KB_WriteCheck"]);
+    } else {
+      assert.equal(entry.elideReason, "v0.2_no_elision");
+      assert.ok(entry.capabilities.includes("KA"), `${entry.kind} 须含 KA 能力`);
+    }
+  }
+
+  // 精准核对 method_recv 的 Read vs Reserve+Write 能力区分
+  const recvEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "method_recv");
+  assert.ok(recvEntries.some((e) => e.capabilities.includes("KB_Read")), "g.read_x() 须含 KB_Read");
+  assert.ok(
+    recvEntries.some((e) => e.capabilities.includes("KB_Reserve") && e.capabilities.includes("KB_Write")),
+    "g.bump_x() 须含 KB_Reserve 与 KB_Write",
+  );
+});
+
+test("守卫审计报告：与 S2.5 既有 KA/KB 语料（exec_tests.ts pos_all 与 Copy/Full 模式）点位逐条对得上", () => {
+  const { program } = lowerOne(`
+trait Show {
+  fn show_with(self, cb: fn() -> void) -> i64
+}
+struct Inner { v: i64 }
+impl Inner {
+  fn read_with(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.v
+  }
+}
+struct Box2 {
+  x: i64
+  a: i64
+  b: i64
+  inner: Inner
+}
+impl Show for Box2 {
+  fn show_with(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.x
+  }
+}
+impl Box2 {
+  fn read_m(self, cb: fn() -> void) -> i64 {
+    cb()
+    return self.x
+  }
+  fn mut_m(mut self, cb: fn() -> void) -> i64 {
+    self.x += 1
+    cb()
+    return self.x
+  }
+}
+fn read_box(b: Box2, cb: fn() -> void) -> i64 {
+  cb()
+  return b.x
+}
+fn read_inner(i: Inner, cb: fn() -> void) -> i64 {
+  cb()
+  return i.v
+}
+fn mut_box(mut b: Box2, cb: fn() -> void) -> i64 {
+  b.x += 10
+  cb()
+  return b.x
+}
+fn noop() -> void {}
+
+fn pos_all() -> i64 {
+  val g: gc Box2 = new gc Box2 { x: 5, a: 1, b: 2, inner: Inner { v: 7 } }
+  val r1: i64 = g.read_m(noop)
+  val r2: i64 = g.mut_m(noop)
+  val r3: i64 = g.inner.read_with(noop)
+  val d: gc dyn Show = g
+  val r4: i64 = d.show_with(noop)
+  val r5: i64 = read_box(*g, noop)
+  val r6: i64 = read_inner(g.inner, noop)
+  val r7: i64 = mut_box(mut *g, noop)
+  g.x = 100
+  return r1 + r2 + r3 + r4 + r5 + r6 + r7 + g.x
+}
+`, "s25_pos_all.jn");
+
+  const entries = program.guardAuditReport.entries.filter((e) => e.fnName === "pos_all");
+  // pos_all 共 8 处守卫点：
+  //   r1: g.read_m(noop)         -> method_recv (KA, KB_Read)
+  //   r2: g.mut_m(noop)          -> method_recv (KA, KB_Reserve, KB_Write)
+  //   r3: g.inner.read_with(noop)-> method_recv (KA, KB_Read)
+  //   r4: d.show_with(noop)      -> method_recv (KA, KB_Read)
+  //   r5: read_box(*g, noop)     -> call_arg_read (KA, KB_Read)
+  //   r6: read_inner(g.inner,..) -> call_arg_read (KA, KB_Read)
+  //   r7: mut_box(mut *g, noop)  -> call_arg_mut (KA, KB_Reserve, KB_Write)
+  //   g.x = 100                  -> write_checkpoint (KB_WriteCheck)
+  assert.equal(entries.length, 8, `pos_all 期望精确 8 处守卫点，实得 ${entries.length}：${JSON.stringify(entries)}`);
+  const expectedKinds: readonly GcGuardSiteKind[] = [
+    "method_recv",
+    "method_recv",
+    "method_recv",
+    "method_recv",
+    "call_arg_read",
+    "call_arg_read",
+    "call_arg_mut",
+    "write_checkpoint",
+  ];
+  assert.deepEqual(entries.map((e) => e.kind), expectedKinds);
+  assert.deepEqual(entries[0]!.capabilities, ["KA", "KB_Read"]);
+  assert.deepEqual(entries[1]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+  assert.deepEqual(entries[2]!.capabilities, ["KA", "KB_Read"]);
+  assert.deepEqual(entries[3]!.capabilities, ["KA", "KB_Read"]);
+  assert.deepEqual(entries[4]!.capabilities, ["KA", "KB_Read"]);
+  assert.deepEqual(entries[5]!.capabilities, ["KA", "KB_Read"]);
+  assert.deepEqual(entries[6]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+  assert.deepEqual(entries[7]!.capabilities, ["KB_WriteCheck"]);
+});
+
+test("守卫与描述符补充边界：heap? 自递归不死循环、T?.take()、*g 写检查点、Copy 变体与标量 for 不误挂守卫", () => {
+  const { program } = lowerOne(`
+struct Item { v: i64 }
+struct Chain { next: heap? Chain, g: gc Item }
+struct Payload { v: i64, p: heap i64 }
+enum Boxed { Full(Payload), Copy(i64) }
+struct Host {
+  opt: heap? Payload
+  nums: Vec<i64>
+  items: Vec<Payload>
+  bx: Boxed
+  val_n: i64
+}
+fn edge_cases() -> i64 {
+  val it: gc Item = new gc Item { v: 1 }
+  val ch: Chain = Chain { next: null, g: it }
+  val h: gc Host = new gc Host {
+    opt: new heap Payload { v: 3, p: new heap i64 { 1 } },
+    nums: Vec.new(),
+    items: Vec.new(),
+    bx: Boxed.Copy(5),
+    val_n: 0
+  }
+  val taken: heap? Payload = h.opt.take()
+  var acc: i64 = ch.g.v
+  if taken != null { acc += taken.v }
+  // 标量元素 Vec<i64> 遍历不产生 for_unique_iter
+  for n in h.nums { acc += n }
+  // Copy(i64) 模式不产生 match_pat_borrow
+  if h.bx is Boxed.Copy(k) { acc += k }
+  // 直接解引用写入 *g = ... 与复合赋值 +=
+  val gn: gc i64 = new gc i64 { 10 }
+  *gn = 20
+  *gn += 5
+  return acc + *gn
+}
+`, "edges.jn");
+
+  // 1) Chain 通过 heap? 自递归安全闭合，不栈溢出
+  const chainEntry = program.typeTable.find((e) => e.desc.kind === "struct" && e.desc.typeKey === "Chain");
+  assert.ok(chainEntry !== undefined, "Chain 描述符须存在");
+  assert.equal(chainEntry.desc.kind, "struct");
+  assert.deepEqual(chainEntry.desc.fields.map((f) => f.name), ["next", "g"]);
+  const nextDesc = descAt(program, chainEntry.desc.fields[0]!.descIdx);
+  assert.equal(nextDesc.kind, "nullable");
+  const boxDesc = descAt(program, nextDesc.innerIdx);
+  assert.equal(boxDesc.kind, "heap_box");
+  assert.equal(boxDesc.innerIdx, chainEntry.idx, "heap? Chain 须回指 Chain 自身 typeIdx");
+
+  // 2) T?.take() 走 method_recv Reserve+Write
+  const entries = program.guardAuditReport.entries.filter((e) => e.fnName === "edge_cases");
+  assert.ok(
+    entries.some((e) => e.kind === "method_recv" && e.pathText === "h.opt" && e.capabilities.includes("KB_Reserve") && e.capabilities.includes("KB_Write")),
+    "h.opt.take() 须报告 method_recv + KB_Reserve + KB_Write",
+  );
+  // 3) 标量 for 不产生 for_unique_iter，Copy(i64) 不产生 match_pat_borrow
+  assert.equal(entries.some((e) => e.kind === "for_unique_iter"), false, "Vec<i64> 遍历不得误报 for_unique_iter");
+  assert.equal(entries.some((e) => e.kind === "match_pat_borrow"), false, "Boxed.Copy(k) 不得误报 match_pat_borrow");
+  // 4) *gn = 20 与 *gn += 5 均报告 write_checkpoint
+  const writes = entries.filter((e) => e.kind === "write_checkpoint");
+  assert.equal(writes.length, 2, `*gn = 20 与 *gn += 5 须报告 2 处 write_checkpoint，实得 ${writes.length}`);
+});
+
+console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);
+if (failed > 0) process.exit(1);
