@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261201-s2-7-2-domain-end",
+  "seed_range": [
+    124262000,
+    124263000
+  ],
+  "allocations": [
+    {
+      "seed": 124262000,
+      "task_id": "T-20261201-s2-7-2-domain-end",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-02T03:00:00+09:00"
+    }
+  ]
+}

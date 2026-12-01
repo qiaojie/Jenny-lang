@@ -23,7 +23,12 @@ import {
   type Value,
   Violation,
 } from "../../../runtime/jrt.ts";
-import type { CompositeRootHostKind, JnGcCompositeRoot, JnGcShadowFrame } from "../../../runtime/gc_rt.ts";
+import {
+  JN_GC_FATAL_FAULT_CODES,
+  type CompositeRootHostKind,
+  type JnGcCompositeRoot,
+  type JnGcShadowFrame,
+} from "../../../runtime/gc_rt.ts";
 import type { GcGuardAuditReport, LoweredGcProgram } from "../lower/index.ts";
 import { LowerUnsupportedError } from "../lower/index.ts";
 import { dictTmpl, type GenInput, type GenOptions, generateJs } from "./gen.ts";
@@ -265,20 +270,16 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
   const rt = ld.rt;
   const mark = rt.mark();
   const externBefore = rt.externCalls;
+  const scopeDepth0 = rt.depth;
+  const tempMark0 = rt.tmark();
   rt.beginGcDomain();
-  try {
-    const r = fn();
-    if (r !== null && typeof r === "object" && "k" in r && r.k === "res" && !r.ok) {
-      rt.closeGcDomain();
-      return { name, kind: "fail", detail: "? 传出错误值" };
-    }
-    rt.discard(r, "<驱动>");
-  } catch (e) {
-    // 异常出口一律关闭当前托管堆域，确保跨 test / 驱动调用访问残留 gc 引用必报 UAF
-    rt.closeGcDomain();
+
+  const classifyException = (e: unknown): TestOutcome => {
     if (e instanceof Violation) {
       const viaExtern = e.kind === "READ_UNINIT" && rt.externCalls > externBefore;
-      return viaExtern ? { name, kind: "violation", detail: e.message, viaExtern: true } : { name, kind: "violation", detail: e.message };
+      return viaExtern
+        ? { name, kind: "violation", detail: e.message, viaExtern: true }
+        : { name, kind: "violation", detail: e.message };
     }
     if (e instanceof Fault) return { name, kind: "fault", detail: e.message, fault: e.fault };
     if (e instanceof TestFail) return { name, kind: "fail", detail: e.message };
@@ -295,28 +296,79 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     if ((e as { name?: unknown } | null)?.name === "ReferenceError") {
       return { name, kind: "unrunnable", detail: `未声明或未初始化的名字：${(e as { message?: unknown }).message}` };
     }
-    if (e instanceof Unrunnable || (e instanceof Error && e.constructor.name === "Unrunnable")) return { name, kind: "unrunnable", detail: e.message };
+    if (e instanceof Unrunnable || (e instanceof Error && e.constructor.name === "Unrunnable")) {
+      return { name, kind: "unrunnable", detail: e.message };
+    }
     throw e;
+  };
+
+  let isErrRes = false;
+  try {
+    const r = fn();
+    isErrRes = r !== null && typeof r === "object" && "k" in r && r.k === "res" && !r.ok;
+    // Q1 选 A（next/03 §12 W2-1 ①）：正常返回与 ? 错误返回均先 discard 返回值，再走完整同步域结束第 2.1～7 步
+    rt.discard(r, "<驱动>");
+  } catch (e) {
+    // Q1 选 A / FC-S272-6 / D333：仅可恢复 Fault 进入第 1 步退栈展开 + 第 2.1～7 步故障拆除；
+    // Violation / TypeConfusion / StepLimit / TestFail / Unrunnable / 自身致命 Fault 绝不运行用户钩子，只关域并静默复位栈/临时水位
+    if (e instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(e.fault)) {
+      try {
+        const afterStep1 = rt.unwindForFaultTeardown(scopeDepth0, tempMark0, e, "<fault_unwind>");
+        if (JN_GC_FATAL_FAULT_CODES.has(afterStep1.fault)) {
+          rt.closeGcDomain();
+          return { name, kind: "fault", detail: afterStep1.message, fault: afterStep1.fault };
+        }
+        const rep = rt.endGcDomain({ initialFault: afterStep1, site: "<fault_domain_end>" });
+        if (rep.fatalFault !== null) {
+          return { name, kind: "fault", detail: rep.fatalFault.message, fault: rep.fatalFault.fault };
+        }
+        return { name, kind: "fault", detail: afterStep1.message, fault: afterStep1.fault };
+      } catch (teardownErr) {
+        rt.closeGcDomain();
+        rt.discardScopesAndTempsTo(scopeDepth0, tempMark0);
+        return classifyException(teardownErr);
+      }
+    }
+    rt.closeGcDomain();
+    rt.discardScopesAndTempsTo(scopeDepth0, tempMark0);
+    return classifyException(e);
   }
-  // next/03 §12 第 1 步（S2.5 域结束断言）+ TEMP(T17)：正常出口先检残留守卫与访问侧表，再检残余存活 gc 对象
-  const { residual, leakedGuards, residualAccessCount } = rt.endGcDomain();
-  if (leakedGuards.length > 0 || residualAccessCount > 0) {
-    const desc = leakedGuards
+
+  // S2.7-2（T17 已退役）：完整同步域结束第 2.1～7 步协议（next/03 §12 / §13.4–§13.5）
+  let report;
+  try {
+    report = rt.endGcDomain();
+  } catch (e) {
+    rt.closeGcDomain();
+    rt.discardScopesAndTempsTo(scopeDepth0, tempMark0);
+    return classifyException(e);
+  }
+  if (report.fatalFault !== null) {
+    return { name, kind: "fault", detail: report.fatalFault.message, fault: report.fatalFault.fault };
+  }
+  if (report.firstFault !== null) {
+    return { name, kind: "fault", detail: report.firstFault.message, fault: report.firstFault.fault };
+  }
+  if (report.leakedGuards.length > 0 || report.residualAccessCount > 0) {
+    const desc = report.leakedGuards
       .map((g) => `#${g.id}(${g.mode}@${g.site} -> ${g.obj.typeName}#${g.obj.id})`)
       .join(", ");
     return {
       name,
       kind: "fail",
-      detail: `域结束时存在 ${leakedGuards.length} 个未释放 gc 隐式守卫（访问侧表残留 ${residualAccessCount} 项）：${desc}`,
+      detail: `域结束时存在 ${report.leakedGuards.length} 个未释放 gc 隐式守卫（访问侧表残留 ${report.residualAccessCount} 项）：${desc}`,
     };
   }
-  if (residual.length > 0) {
-    const ids = residual.map((o) => `#${o.id}:${o.typeName}(rc=${o.rc})`).join(", ");
+  // 核对补充 #5（答复 #1）：--strict-gc-cycles 在第 5 步清理完成后判测试失败，detail 以 GC_CYCLE_LEAK_DETECTED 开头
+  if (rt.strictGcCycles && report.cycleLeakDetected) {
     return {
       name,
       kind: "fail",
-      detail: `域结束时存在 ${residual.length} 个残余 gc 对象（可能来自强引用环，后备追踪随 S2.7）：${ids}`,
+      detail: "GC_CYCLE_LEAK_DETECTED: rc_only 域结束检出残余强引用环（--strict-gc-cycles）",
     };
+  }
+  if (isErrRes) {
+    return { name, kind: "fail", detail: "? 传出错误值" };
   }
   const leaks = rt.leaks(mark);
   if (leaks.length > 0) return { name, kind: "leak", detail: leaks.map((l) => l.message).join("; ") };

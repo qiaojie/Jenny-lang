@@ -66,7 +66,13 @@ function intOf(v: Value): bigint {
 function call(ld: Loaded, name: string): bigint {
   const f = ld.fns[name];
   assert.ok(f !== undefined, `找不到函数 ${name}`);
-  return intOf(f());
+  // Q1 选 A：每 test 独立域与句柄表；call() 作为裸值辅助亦须为本次调用开启新域，避免复跑在已关闭的旧域上
+  ld.rt.beginGcDomain();
+  try {
+    return intOf(f());
+  } finally {
+    ld.rt.closeGcDomain();
+  }
 }
 
 // ---- JS 语义差异（计划 §2 第 4 条） ----------------------------------------------
@@ -1447,10 +1453,10 @@ fn nv11() -> i64 ! HandleError {
   const nv8 = run(ld, "nv8");
   assert.equal(nv8.kind, "violation");
   assert.match(nv8.detail, /READ_MOVED/);
-  // NV-10b：经只读句柄 guard 写字段——句柄通道没有内存后果（静态规则无对应运行期后果）
+  // NV-10b：经只读句柄 guard 写字段——句柄通道没有内存后果（静态规则无对应运行期后果；Q1 选 A 经 runInt 走完整域周期）
   const nv10 = run(ld, "nv10b");
   assert.equal(nv10.kind, "pass", nv10.detail);
-  assert.equal(intOf(ld.fns.nv10b!()), 3n);
+  assert.equal(runInt(ld, "nv10b"), 3n);
   // NV-11：闭包体里 drop 装着被锁主柄的 h（用 heap fn：栈闭包的 own 捕获 gen 不支持，`gen.ts` 对 `fn[own x]` 抛不可执行）→ Deferred + 轻微事件
   const nv11 = run(ld, "nv11");
   assert.equal(nv11.kind, "pass", nv11.detail);
@@ -5315,7 +5321,7 @@ fn test_gc_for_desugar() -> i64 {
   assert.equal(runInt(ld, "test_gc_for_desugar"), 380n);
 });
 
-test("S2.5 退役 T16 双探针（转为 RUNTIME_BORROW_VIOLATION）与 TEMP(T17) 强环域结束 fail", () => {
+test("S2.5 退役 T16 双探针（转为 RUNTIME_BORROW_VIOLATION）与 S2.7-2 退役 T17 强环域结束自动回收", () => {
   // 1) Window 1a（原 T16，S2.5 退役）：两份 gc Holder 别名，经 h1.child 模式借用，回调里 h2.child = null 触发 KB 写检查点报 RUNTIME_BORROW_VIOLATION
   const ldW1a = compileChecked(`
 struct Child { v: i64 }
@@ -5358,7 +5364,7 @@ fn probe_t16_for_unique_clear() -> i64 {
 `, "t16_window1b_for_unique_clear.jn");
   assertFault(ldW1b, "probe_t16_for_unique_clear", "RUNTIME_BORROW_VIOLATION");
 
-  // 3) Window 2 (TEMP(T17), 核对补充 #4)：2 节点强环正常返回时，域结束显式归 fail（不归 leak），提示残余与 S2.7
+  // 3) 原窗口 2（S2.7-2 已退役 T17）：2 节点强环正常返回时，cyclic 域结束第 2.2/5 步自动回收并判 pass
   const ldW2 = compileChecked(`
 struct Ring { next: gc? Ring }
 fn make_cycle() -> i64 {
@@ -5369,9 +5375,8 @@ fn make_cycle() -> i64 {
 }
 `, "t17_window2_cycle.jn");
   const oW2 = run(ldW2, "make_cycle");
-  assert.equal(oW2.kind, "fail", `T17 强环域结束须显式归 fail（而非 leak/pass），实得 ${oW2.kind}: ${oW2.detail}`);
-  assert.match(oW2.detail, /残余/);
-  assert.match(oW2.detail, /S2\.7/);
+  assert.equal(oW2.kind, "pass", `T17 退役后 cyclic 强环域结束须自动回收判 pass，实得 ${oW2.kind}: ${oW2.detail}`);
+  assert.equal(ldW2.rt.gcSnapshot().aliveIds.length, 0);
 });
 
 test("S2.4-3 ownArg shared 值（String）端到端回归（核对补充 #10，SOP §4.3）", () => {
@@ -8192,8 +8197,8 @@ fn s10_main() -> i64 {
   );
 });
 
-test("S2.6-3 T17 未拆强环保持原口径拦截 + U10 残留守卫域结束失败", () => {
-  // 1) T17：未拆强引用环仍在 endGcDomain 被判 fail（残余 gc 对象）
+test("S2.6-3 / S2.7-2 T17 退役后未拆强环在 cyclic 域结束回收 pass + U10 残留守卫域结束仍判 fail", () => {
+  // 1) T17 已退役：未拆强引用环在 cyclic 域结束第 2.2/5 步回收判 pass
   const cycSrc = `
 struct Node { next: gc? Node }
 fn make_cycle() -> i64 {
@@ -8207,8 +8212,8 @@ fn make_cycle() -> i64 {
   assert.equal(chk.verdict, "accepted", `t17_cycle 应通过静态检查，得到 ${chk.verdict}: ${chk.codes.join(",")}`);
   const ld = compile(cycSrc, "t17_cycle.jn");
   const out = run(ld, "make_cycle");
-  assert.equal(out.kind, "fail", "T17：未拆强环在 endGcDomain 须仍判 fail");
-  assert.match(out.detail, /残余 gc 对象/, "T17：失败说明须含残余 gc 对象");
+  assert.equal(out.kind, "pass", `T17 退役后 cyclic 未拆强环在 endGcDomain 须回收判 pass，实得 ${out.kind}: ${out.detail}`);
+  assert.equal(ld.rt.gcSnapshot().aliveIds.length, 0);
 
   // 2) U10：人为泄漏活跃 gc 守卫时，runOne 须在 endGcDomain 判 fail
   const ld2 = compile(`fn ok() -> i64 { return 0 }`, "u10_leak.jn");
@@ -8867,16 +8872,27 @@ fn acyclic_ok() -> i64 {
     const hdr = JSON.parse(headerLine) as { gc_policy?: string };
     assert.equal(hdr.gc_policy, "rc_only", `黄金事件流流头 gc_policy 须为 "rc_only"，实得 ${String(hdr.gc_policy)}`);
 
-    // 2) rc_only 下带自环与 64 次分配的程序运行中途不收集：assert(w.is_alive()) 通过，最终在 T17 域结束被拦
+    // 2) rc_only 下带自环与 64 次分配的程序运行中途不收集：assert(w.is_alive()) 通过，域结束第 5 步报轻微级 GC_CYCLE_LEAK_DETECTED 并清理
     const rCyc = spawnSync(
       process.execPath,
       ["src/jenny.ts", "run", mainPath, "--fn", "probe_no_collect", "--json"],
       { cwd: compilerDir, encoding: "utf8" },
     );
-    assert.equal(rCyc.status, 1, "rc_only 下未拆环退出应由 T17 拦下");
+    assert.equal(rCyc.status, 0, `rc_only 默认遇强环应记录轻微事件后清理并退出 0，stdout=${rCyc.stdout} stderr=${rCyc.stderr}`);
     const parsed = JSON.parse(rCyc.stdout) as { outcomes: TestOutcome[] };
-    assert.equal(parsed.outcomes[0]?.kind, "fail");
-    assert.match(parsed.outcomes[0]?.detail ?? "", /残余 gc 对象/, "应是在域结束 T17 失败（证明中途未触发收集且 w.is_alive() 为真）");
+    assert.equal(parsed.outcomes[0]?.kind, "pass");
+    assert.ok((parsed.outcomes[0]?.minor ?? 0) >= 1, "rc_only 域结束第 5 步须至少记录 1 条 GC_CYCLE_LEAK_DETECTED");
+
+    // 3) 加 --strict-gc-cycles 后同一程序清理完成并判 fail（退出码 1）
+    const rCycStrict = spawnSync(
+      process.execPath,
+      ["src/jenny.ts", "run", mainPath, "--fn", "probe_no_collect", "--strict-gc-cycles", "--json"],
+      { cwd: compilerDir, encoding: "utf8" },
+    );
+    assert.equal(rCycStrict.status, 1, "rc_only + --strict-gc-cycles 遇残余强环须退出 1");
+    const parsedStrict = JSON.parse(rCycStrict.stdout) as { outcomes: TestOutcome[] };
+    assert.equal(parsedStrict.outcomes[0]?.kind, "fail");
+    assert.ok((parsedStrict.outcomes[0]?.detail ?? "").startsWith("GC_CYCLE_LEAK_DETECTED"));
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -8918,6 +8934,315 @@ test("S2.7-1 黄金事件流 v1 合同夹具 04：覆盖 gc_sweep(begin/detach/e
   }
   assert.deepEqual([...sweepPhases].sort(), ["begin", "detach", "end"], "必须覆盖 gc_sweep 全部 3 个 phase");
   assert.equal(sweepDeadCount, 2, "双节点强环须记录 2 条 cause=sweep 的 gc_dead 事件");
+});
+
+test("S2.7-2 退役 T17 端到端对照：不拆强环在 cyclic 域结束回收且析构钩子精确运行，在 rc_only 报 GC_CYCLE_LEAK_DETECTED 并清理，--strict-gc-cycles 判 fail（默认与 stress 两档）", () => {
+  const src = `
+struct Hook { id: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Node {
+  id: i64,
+  h: Hook,
+  next: gc? Node,
+}
+fn unbroken_cycle() -> i64 {
+  val a: gc Node = new gc Node { id: 1, h: Hook { id: 10 }, next: null }
+  val b: gc Node = new gc Node { id: 2, h: Hook { id: 20 }, next: a }
+  a.next = b
+  return 1
+}
+`;
+  for (const auditMode of ["normal", "stress"] as const) {
+    // 1) cyclic：不拆环直接返回，域结束第 2.2/5 步自动回收，两个 Hook 析构钩子各运行一次，pass 且零泄漏
+    const ldCyc = compileChecked(src, `s272_unbroken_cyclic_${auditMode}.jn`, {
+      gcPolicy: "cyclic",
+      gcAuditMode: auditMode,
+      gcCollectThreshold: 1024,
+    });
+    const hookBefore = ldCyc.rt.getUserDropHookCallsForTest();
+    const oCyc = run(ldCyc, "unbroken_cycle");
+    assert.equal(oCyc.kind, "pass", `cyclic(${auditMode}) 不拆强环须在域结束回收通过，实得 ${oCyc.kind}: ${oCyc.detail}`);
+    assert.equal(oCyc.minor, undefined, `cyclic(${auditMode}) 不得发 GC_CYCLE_LEAK_DETECTED`);
+    assert.equal(ldCyc.rt.getUserDropHookCallsForTest() - hookBefore, 2, `cyclic(${auditMode}) 2 个节点的 Hook.drop 须各运行 1 次`);
+    assert.equal(ldCyc.rt.gcSnapshot().aliveIds.length, 0, `cyclic(${auditMode}) 域结束后存活 gc 对象应为 0`);
+
+    // 2) rc_only Debug 默认：报轻微级 GC_CYCLE_LEAK_DETECTED 后拆边清理，pass 且 minor >= 1
+    const ldRc = compileChecked(src, `s272_unbroken_rconly_${auditMode}.jn`, {
+      gcPolicy: "rc_only",
+      gcAuditMode: auditMode,
+    });
+    const rcHookBefore = ldRc.rt.getUserDropHookCallsForTest();
+    const oRc = run(ldRc, "unbroken_cycle");
+    assert.equal(oRc.kind, "pass", `rc_only(${auditMode}) 默认须记录轻微事件后清理通过，实得 ${oRc.kind}: ${oRc.detail}`);
+    assert.ok((oRc.minor ?? 0) >= 1, `rc_only(${auditMode}) 须至少报 1 条 GC_CYCLE_LEAK_DETECTED`);
+    const cycEvs = ldRc.rt.minorEvents.filter((e) => e.kind === "GC_CYCLE_LEAK_DETECTED");
+    assert.ok(cycEvs.length >= 1, "minorEvents 须记录 GC_CYCLE_LEAK_DETECTED");
+    assert.ok((cycEvs[0]?.cycleSites?.length ?? 0) >= 2, "GC_CYCLE_LEAK_DETECTED 须携带逻辑源码点位");
+    assert.equal(ldRc.rt.getUserDropHookCallsForTest() - rcHookBefore, 2, `rc_only(${auditMode}) 清理阶段 2 个 Hook.drop 须各运行 1 次`);
+    assert.equal(ldRc.rt.gcSnapshot().aliveIds.length, 0, `rc_only(${auditMode}) 清理后存活 gc 对象应为 0`);
+  }
+
+  // 3) CLI --strict-gc-cycles：rc_only 下先清理再判 fail，退出码 1，detail 以 GC_CYCLE_LEAK_DETECTED 开头
+  const tmpDir = mkdtempSync(join(tmpdir(), "jenny-s272-strict-"));
+  try {
+    writeFileSync(
+      join(tmpDir, "Tapestry.toml"),
+      `[package]\nname = "s272_strict"\nversion = "0.1.0"\n\n[build]\ngc_policy = "rc_only"\n`,
+    );
+    writeFileSync(
+      join(tmpDir, "main.jn"),
+      `module main
+struct Ring { next: gc? Ring }
+fn leak_ring() -> i64 {
+  val a: gc Ring = new gc Ring { next: null }
+  val b: gc Ring = new gc Ring { next: a }
+  a.next = b
+  return 1
+}
+`,
+    );
+    const mainPath = join(tmpDir, "main.jn");
+    const rDefault = spawnSync(
+      process.execPath,
+      ["src/jenny.ts", "run", mainPath, "--fn", "leak_ring", "--json"],
+      { cwd: compilerDir, encoding: "utf8" },
+    );
+    assert.equal(rDefault.status, 0, `rc_only 默认应退出 0，stderr=${rDefault.stderr} stdout=${rDefault.stdout}`);
+    const jDefault = JSON.parse(rDefault.stdout) as { outcomes: TestOutcome[] };
+    assert.equal(jDefault.outcomes[0]?.kind, "pass");
+    assert.ok((jDefault.outcomes[0]?.minor ?? 0) >= 1, "默认 rc_only 须记录 minor >= 1");
+
+    const rStrict = spawnSync(
+      process.execPath,
+      ["src/jenny.ts", "run", mainPath, "--fn", "leak_ring", "--strict-gc-cycles", "--json"],
+      { cwd: compilerDir, encoding: "utf8" },
+    );
+    assert.equal(rStrict.status, 1, `--strict-gc-cycles 遇残余强环须退出 1，stdout=${rStrict.stdout} stderr=${rStrict.stderr}`);
+    const jStrict = JSON.parse(rStrict.stdout) as { outcomes: TestOutcome[] };
+    assert.equal(jStrict.outcomes[0]?.kind, "fail");
+    assert.ok(
+      (jStrict.outcomes[0]?.detail ?? "").startsWith("GC_CYCLE_LEAK_DETECTED"),
+      `--strict-gc-cycles detail 须以 GC_CYCLE_LEAK_DETECTED 开头，实得 ${jStrict.outcomes[0]?.detail}`,
+    );
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("S2.7-2 端到端跨界强环 gc <-> handle(own) 回收、? 错误返回域结束与 D333 异常退栈二次故障升格（Q1 选 A）", () => {
+  // 1) gc <-> handle(own) 跨界强环（next/05 §2.2.1 + next/03 §12 第 2.1/2.2/5 步）：每 test 独立句柄表第 2.1 步拆解回收
+  const crossSrc = `
+struct Hook { id: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct HBox {
+  h: Hook,
+  g: gc? GNode,
+}
+struct GNode {
+  h: Hook,
+  owner: handle(own)? HBox,
+}
+fn cross_cycle() -> i64 {
+  val g: gc GNode = new gc GNode { h: Hook { id: 1 }, owner: null }
+  val hb: handle(own) HBox = new handle HBox { h: Hook { id: 2 }, g: g }
+  g.owner = own hb
+  return 1
+}
+`;
+  for (const auditMode of ["normal", "stress"] as const) {
+    const ld = compileChecked(crossSrc, `s272_cross_cycle_${auditMode}.jn`, {
+      gcPolicy: "cyclic",
+      gcAuditMode: auditMode,
+      gcCollectThreshold: 1024,
+    });
+    const before = ld.rt.getUserDropHookCallsForTest();
+    const o = run(ld, "cross_cycle");
+    assert.equal(o.kind, "pass", `gc<->handle(own) 跨界强环(${auditMode}) 须在第 2.1/2.2/5 步干净回收，实得 ${o.kind}: ${o.detail}`);
+    assert.equal(ld.rt.getUserDropHookCallsForTest() - before, 2, `跨界强环(${auditMode}) 2 个 Hook.drop 须各运行 1 次`);
+    assert.equal(ld.rt.gcSnapshot().aliveIds.length, 0);
+  }
+
+  // 2) ? 错误返回走完整正常域结束（next/03 §12 W2-1 ①）：错误传出时句柄与强环均完成析构
+  const errSrc = `
+error E { Boom }
+struct Hook { id: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Ring { h: Hook, next: gc? Ring }
+fn fail_inner() -> i64 ! E {
+  raise E.Boom
+}
+fn err_exit_with_cycle() -> i64 ! E {
+  val a: gc Ring = new gc Ring { h: Hook { id: 1 }, next: null }
+  a.next = a
+  val _r: i64 = fail_inner()?
+  return 0
+}
+`;
+  const ldErr = compileChecked(errSrc, "s272_err_exit_cycle.jn", {
+    gcPolicy: "cyclic",
+    gcAuditMode: "stress",
+    gcCollectThreshold: 1024,
+  });
+  const errHooksBefore = ldErr.rt.getUserDropHookCallsForTest();
+  const oErr = run(ldErr, "err_exit_with_cycle");
+  assert.equal(oErr.kind, "fail", `? 错误返回须仍判 fail，实得 ${oErr.kind}: ${oErr.detail}`);
+  assert.equal(ldErr.rt.getUserDropHookCallsForTest() - errHooksBefore, 1, "? 错误返回须走完整正常域结束，运行环内 Hook.drop");
+  assert.equal(ldErr.rt.gcSnapshot().aliveIds.length, 0, "? 错误返回域结束后存活 gc 对象须为 0");
+
+  // 3) D333 闭环：可恢复 Fault 触发第 1 步栈展开期间，局部析构钩子再次抛可恢复 Fault → 立即升格致命 FAULT_DURING_TEARDOWN
+  const d333Src = `
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _crash: i64 = 1 / self.zero
+  }
+}
+fn trigger_double_fault() -> i64 {
+  val _b: Bomb = Bomb { zero: 0 }
+  val z: i64 = 0
+  return 1 / z
+}
+`;
+  const ldD333 = compileChecked(d333Src, "s272_d333_double_fault.jn", { gcAuditMode: "stress" });
+  assertFault(ldD333, "trigger_double_fault", "FAULT_DURING_TEARDOWN");
+});
+
+test("S2.7-2 端到端 A13-R M5（R2/R3/R5/R6/R10）、核对补充 #2 第 2.1 步钩子 new gc（stress 0 审计）与 FC-S272-2 CLI 拒 Release 模拟开关", () => {
+  // 1) A13-R2：第 2.1 步句柄表析构钩子首次故障后，剩余字段与表项续做完成、表终态 Drained，向调用方重抛首因
+  const r2Src = `
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct OkHook { id: i64 }
+impl OkHook {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct HItem { a: OkHook, b: Bomb, g: gc? Ring }
+struct Ring { next: gc? Ring, owner: handle(own)? HItem }
+fn a13_r2_handle_fault() -> i64 {
+  val g: gc Ring = new gc Ring { next: null, owner: null }
+  val h: handle(own) HItem = new handle HItem { a: OkHook { id: 1 }, b: Bomb { zero: 0 }, g: g }
+  g.owner = own h
+  return 1
+}
+`;
+  const ldR2 = compileChecked(r2Src, "s272_a13_r2.jn", { gcPolicy: "cyclic", gcAuditMode: "stress", gcCollectThreshold: 1024 });
+  const r2Before = ldR2.rt.getUserDropHookCallsForTest();
+  assertFault(ldR2, "a13_r2_handle_fault", "DIVIDE_BY_ZERO");
+  assert.equal(ldR2.rt.getUserDropHookCallsForTest() - r2Before, 2, "A13-R2：b 抛首次故障后，剩余字段 a 的钩子须续做完成（不跳过）");
+  assert.equal(ldR2.rt.gcSnapshot().aliveIds.length, 0, "A13-R2：第 2.1 步完成后环须在第 2.2/5 步回收完毕");
+
+  // 2) A13-R3 / A13-R5 / A13-R10：强环内对象 1 钩子首次故障，对象 2 钩子续做完成，全部 W 置 DEAD、MARKED==0、inFinalizer==false
+  const r3r5Src = `
+struct MaybeBomb { fail: i64 }
+impl MaybeBomb {
+  fn drop(own self) -> void {
+    if self.fail == 1 {
+      val z: i64 = 0
+      val _c: i64 = 1 / z
+    }
+  }
+}
+struct Cyc { h: MaybeBomb, next: gc? Cyc }
+fn a13_r3_r5_cycle_fault() -> i64 {
+  val a: gc Cyc = new gc Cyc { h: MaybeBomb { fail: 1 }, next: null }
+  val b: gc Cyc = new gc Cyc { h: MaybeBomb { fail: 0 }, next: a }
+  a.next = b
+  return 1
+}
+`;
+  for (const policy of ["cyclic", "rc_only"] as const) {
+    const ld = compileChecked(r3r5Src, `s272_a13_r3r5_${policy}.jn`, {
+      gcPolicy: policy,
+      gcAuditMode: "stress",
+      gcCollectThreshold: 1024,
+    });
+    const before = ld.rt.getUserDropHookCallsForTest();
+    assertFault(ld, "a13_r3_r5_cycle_fault", "DIVIDE_BY_ZERO");
+    assert.equal(ld.rt.getUserDropHookCallsForTest() - before, 2, `A13-R3/R5(${policy})：首次故障后第二个白对象钩子须续做完成`);
+    const snap = ld.rt.gcSnapshot();
+    assert.equal(snap.aliveIds.length, 0, `A13-R10(${policy})：全部白对象须置 DEAD`);
+    assert.equal(snap.deadIds.length, 2);
+    assert.equal(ld.rt.getGcDomainForTest().inFinalizer, false, `A13-R10(${policy})：inFinalizer 须恢复 false`);
+    if (policy === "rc_only") {
+      assert.ok(ld.rt.minorEvents.some((e) => e.kind === "GC_CYCLE_LEAK_DETECTED"), "rc_only 第 5 步须先发 GC_CYCLE_LEAK_DETECTED");
+    }
+  }
+
+  // 3) A13-R6：强环内两个对象的析构钩子均抛可恢复故障 → 立即升格致命 FAULT_DURING_TEARDOWN
+  const r6Src = `
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Cyc { h: Bomb, next: gc? Cyc }
+fn a13_r6_double_fault() -> i64 {
+  val a: gc Cyc = new gc Cyc { h: Bomb { zero: 0 }, next: null }
+  val b: gc Cyc = new gc Cyc { h: Bomb { zero: 0 }, next: a }
+  a.next = b
+  return 1
+}
+`;
+  const ldR6 = compileChecked(r6Src, "s272_a13_r6.jn", { gcPolicy: "cyclic", gcAuditMode: "stress", gcCollectThreshold: 1024 });
+  assertFault(ldR6, "a13_r6_double_fault", "FAULT_DURING_TEARDOWN");
+
+  // 4) 核对补充 #2 端到端 .jn 探针：第 2.1 步句柄析构钩子内 new gc，在 stress + threshold=1 下 0 审计报告、0 UAF 且全部回收
+  const hookAllocSrc = `
+struct Ring { next: gc? Ring }
+struct Spawner { id: i64 }
+impl Spawner {
+  fn drop(own self) -> void {
+    val a: gc Ring = new gc Ring { next: null }
+    val b: gc Ring = new gc Ring { next: a }
+    a.next = b
+  }
+}
+struct HWrap { s: Spawner, back: gc? GHost }
+struct GHost { h: handle(own)? HWrap }
+fn hook_new_gc_in_s2_1() -> i64 {
+  val g: gc GHost = new gc GHost { h: null }
+  val hw: handle(own) HWrap = new handle HWrap { s: Spawner { id: 1 }, back: g }
+  g.h = own hw
+  return 1
+}
+`;
+  const ldHookAlloc = compileChecked(hookAllocSrc, "s272_hook_new_gc.jn", {
+    gcPolicy: "cyclic",
+    gcAuditMode: "stress",
+    gcCollectThreshold: 1,
+    gcCollectGrowthFactor: 1,
+  });
+  const oHookAlloc = run(ldHookAlloc, "hook_new_gc_in_s2_1");
+  assert.equal(oHookAlloc.kind, "pass", `核对补充 #2 端到端第 2.1 步钩子 new gc 须 pass 且 0 审计缺陷，实得 ${oHookAlloc.kind}: ${oHookAlloc.detail}`);
+  assert.equal(ldHookAlloc.rt.gcSnapshot().aliveIds.length, 0, "钩子内新建强环与原跨界环均须回收完毕");
+
+  // 5) FC-S272-2：CLI 拒绝未公开的 Release 模拟开关（绝不进 CLI）
+  const rReject = spawnSync(
+    process.execPath,
+    ["src/jenny.ts", "run", "tests/golden_events/gc/01_lifecycle_shadow_weak.jn", "--rc-only-release-sim"],
+    { cwd: compilerDir, encoding: "utf8" },
+  );
+  assert.equal(rReject.status, 1, "FC-S272-2：CLI 必须拒绝 --rc-only-release-sim（Release 模拟绝不进 CLI）");
+  assert.match(rReject.stderr, /未知选项/);
 });
 
 console.log(`\n${passed} passed`);

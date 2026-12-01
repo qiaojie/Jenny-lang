@@ -237,9 +237,15 @@ export function jrtExtractTrueGcSlots(
 // 静止安全点与抽样触发判定（设计卡 §4.3、FC-14）
 // ---------------------------------------------------------------------------
 
-/** 静止安全点四条件：!closed && !destroying && !inFinalizer && destroyQueue.length === 0 */
+/** 静止安全点五条件：!closed && !destroying && !inFinalizer && destroyQueue.length === 0 && teardownCursor.phase === "Idle"（S2.7-2 核对补充 #2 方案 a） */
 export function isQuiescentSafepoint(domain: JnGcHeapDomain): boolean {
-  return !domain.closed && !domain.destroying && !domain.inFinalizer && domain.destroyQueue.length === 0;
+  return (
+    !domain.closed &&
+    !domain.destroying &&
+    !domain.inFinalizer &&
+    domain.destroyQueue.length === 0 &&
+    domain.teardownCursor.phase === "Idle"
+  );
 }
 
 /** 分配前自动安全点触发判定（对非 gc 程序零开销跳过） */
@@ -308,9 +314,15 @@ export function verifyGcTruthConservation(
     }
   }
 
-  // 登记处 ③：rt.htab（Live 与 Deferred 表项）
+  // 登记处 ③：rt.htab（Live / Deferred / DestroyingItem / Retained 表项）
   for (const e of view.htab.entries) {
-    if ((e.state !== "Live" && e.state !== "Deferred") || e.cell === null || e.cell.state !== "alive") continue;
+    if (
+      (e.state !== "Live" && e.state !== "Deferred" && e.state !== "DestroyingItem" && e.state !== "Retained") ||
+      e.cell === null ||
+      e.cell.state !== "alive"
+    ) {
+      continue;
+    }
     const slots = jrtExtractTrueGcSlots(host, e.cell.value, `htab[${e.idx}:${e.state}]`, e.cell, "value", site);
     for (const s of slots) {
       trueDirectRootEdges.push(s);
@@ -574,7 +586,7 @@ export function runGcSafepointAudit(
       if (filter?.omitAllHandles === true) continue;
       const ht = r.target as HandleTableAuditView;
       for (const e of ht.entries) {
-        if (e.state !== "Live" && e.state !== "Deferred") continue;
+        if (e.state !== "Live" && e.state !== "Deferred" && e.state !== "DestroyingItem" && e.state !== "Retained") continue;
         if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
         if (e.cell !== null && e.cell.state === "alive" && e.gcTypeIdx !== 0) {
           const slots = traceByDesc(host, domain, e.cell, "value", e.cell.value, e.gcTypeIdx, `htab[${e.idx}]`, site, {
@@ -649,7 +661,7 @@ export function runGcSafepointAudit(
       if (filter?.omitAllHandles === true) continue;
       const ht = r.target as HandleTableAuditView;
       for (const e of ht.entries) {
-        if (e.state !== "Live" && e.state !== "Deferred") continue;
+        if (e.state !== "Live" && e.state !== "Deferred" && e.state !== "DestroyingItem" && e.state !== "Retained") continue;
         if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
         if (e.cell === null || e.cell.state !== "alive") continue;
         const truthSlots = jrtExtractTrueGcSlots(host, e.cell.value, `htab[${e.idx}]`, e.cell, "value", site);

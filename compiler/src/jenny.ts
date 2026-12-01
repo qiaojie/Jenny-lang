@@ -51,6 +51,7 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     不可执行的声明，即非零退出；--json 输出机器可读结果，其中
                                     check 字段为 passed / failed（未执行）/ skipped（--unchecked）。
                                     --strict-handles：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置（CI 用）。
+                                    --strict-gc-cycles：rc_only 域结束检出残余强环（GC_CYCLE_LEAK_DETECTED）时先清理再判测试失败（CI 用）。
                                     --gc-audit=<off|normal|stress>：覆盖运行期 GC 审计档位（默认 normal）。
                                     --gc-guard-audit：按确定性源码位置输出 GC 隐式守卫点位表（加 --json 写入严格 JSON）。
                                     --golden-events[=<out.ndjson>]：记录并导出黄金事件流 v1（写文件或标准输出）。
@@ -270,6 +271,7 @@ type ParsedGcRunCli =
       readonly gcGuardAudit: boolean;
       readonly goldenEvents: boolean;
       readonly goldenEventsPath: string | null;
+      readonly strictGcCycles: boolean;
       readonly consumed: ReadonlySet<number>;
     }
   | { readonly ok: false; readonly error: string };
@@ -279,19 +281,27 @@ function isValidGcAuditMode(v: string): v is GcAuditMode {
 }
 
 /**
- * 解析 `run` 子命令的 S2.6 GC 运行期调试选项：
+ * 解析 `run` 子命令的 S2.6 / S2.7 GC 运行期选项：
  *   --gc-audit=<off|normal|stress>（兼容空格分隔）
  *   --gc-guard-audit
  *   --golden-events[=<out.ndjson>]
+ *   --strict-gc-cycles
+ * （FC-S272-2：Release 模拟开关绝不进 CLI）
  */
 function parseGcRunCliArgs(args: readonly string[]): ParsedGcRunCli {
   let gcAuditMode: GcAuditMode | undefined;
   let gcGuardAudit = false;
   let goldenEvents = false;
   let goldenEventsPath: string | null = null;
+  let strictGcCycles = false;
   const consumed = new Set<number>();
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i]!;
+    if (a === "--strict-gc-cycles") {
+      strictGcCycles = true;
+      consumed.add(i);
+      continue;
+    }
     if (a === "--gc-guard-audit") {
       gcGuardAudit = true;
       consumed.add(i);
@@ -336,7 +346,7 @@ function parseGcRunCliArgs(args: readonly string[]): ParsedGcRunCli {
       continue;
     }
   }
-  return { ok: true, gcAuditMode, gcGuardAudit, goldenEvents, goldenEventsPath, consumed };
+  return { ok: true, gcAuditMode, gcGuardAudit, goldenEvents, goldenEventsPath, strictGcCycles, consumed };
 }
 
 function formatGcGuardAuditTable(report: GcGuardAuditReport): string {
@@ -359,7 +369,7 @@ function formatGcGuardAuditTable(report: GcGuardAuditReport): string {
 
 function cmdRun(args: string[]): number {
   const runUsage =
-    "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]]";
+    "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
@@ -369,6 +379,16 @@ function cmdRun(args: string[]): number {
   const runCli = parseGcRunCliArgs(args);
   if (!runCli.ok) {
     console.error(runCli.error);
+    console.error(runUsage);
+    return 1;
+  }
+  // FC-S272-2：拒绝未识别的 -- 开关（确保 Release 模拟等内部测试选项绝不进 CLI）
+  const knownRunFlags = new Set(["--fn", "--all", "--json", "--unchecked", "--strict-handles", "--elide-arena-checks"]);
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (!a.startsWith("--")) continue;
+    if (gcCli.consumed.has(i) || runCli.consumed.has(i) || knownRunFlags.has(a)) continue;
+    console.error(`未知选项：${a}`);
     console.error(runUsage);
     return 1;
   }
@@ -429,6 +449,7 @@ function cmdRun(args: string[]): number {
     {
       strict: args.includes("--strict-handles"),
       gcPolicy: effectivePolicy,
+      ...(runCli.strictGcCycles ? { strictGcCycles: true } : {}),
       ...(runCli.gcAuditMode !== undefined ? { gcAuditMode: runCli.gcAuditMode } : {}),
       ...(runCli.goldenEvents ? { goldenStream: true } : {}),
     },

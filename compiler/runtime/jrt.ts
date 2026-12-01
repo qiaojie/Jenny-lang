@@ -64,7 +64,7 @@ import {
   closeGcDomain,
   createGcDomain,
   defineGcType,
-  endGcDomain,
+  detectRcOnlyResidualCycles,
   gcAlloc,
   gcCheckAlive,
   gcCollectCycles,
@@ -92,7 +92,9 @@ import {
   gcWeakIsLiveReadOnly,
   gcWeakUpgrade,
   gcWriteCheck,
+  recordTeardownFault,
   resolvePathDescIdx,
+  runDomainSweepToReset,
   shouldTriggerFallbackCollect,
   sweepDetachEdge,
   sweepFinishDetachPass,
@@ -103,6 +105,9 @@ import {
   sweepSkipNonWhiteTeardown,
   sweepTeardownField,
   type CompositeRootHostKind,
+  type DomainTeardownCursor,
+  type DomainTeardownPhase,
+  type DomainTeardownSubStep,
   type GcAuditMode,
   type GcAuditStats,
   type GcCollectResult,
@@ -128,6 +133,7 @@ import {
   type HandleEntryAuditView,
   type HandleTableAuditView,
   type JnGcCompositeRoot,
+  type RcOnlyCycleComponent,
   type JnGcHeapDomain,
   type JnGcShadowFrame,
   type RuntimeGcTypeDesc,
@@ -898,18 +904,25 @@ export interface RuntimeOptions {
   readonly gcTruthCheckOnly?: boolean;
   /** S2.6-2b：黄金事件流 v1 记录开关，默认 false（零常态开销） */
   readonly goldenStream?: boolean;
+  /** S2.7-2：--strict-gc-cycles，rc_only Debug 域结束检出残余强环时先清理再判测试失败（next/03 §13.4） */
+  readonly strictGcCycles?: boolean;
+  /** S2.7-2 仅限测试入口（绝不进 CLI）：模拟 rc_only Release 第 5 步空操作，专用于回放 K7-V16 */
+  readonly rcOnlyReleaseSimForTest?: boolean;
 }
 
-/** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD`）：点位用逻辑位置，不用地址（C9） */
+/** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD` / `GC_CYCLE_LEAK_DETECTED`）：点位用逻辑位置，不用地址（C9 / FC-S272-3） */
 export interface MinorEvent {
-  readonly kind: "HANDLE_DESTROY_WITH_LIVE_GUARD";
+  readonly kind: "HANDLE_DESTROY_WITH_LIVE_GUARD" | "GC_CYCLE_LEAK_DETECTED";
   readonly idx: number;
   readonly gen: number;
   readonly site: string;
   readonly lockSites: readonly string[];
+  readonly objCount?: number;
+  readonly cycleSites?: readonly string[];
+  readonly cycleTypes?: readonly string[];
 }
 
-/** 句柄表项（next/05 §2.1）：对象单独分配、不移动，表可扩容；guard 解锁时经 `idx` 重新定位 */
+/** 句柄表项（next/05 §2.1；S2.7-2 扩展三层续点与保留态）：对象单独分配、不移动，表可扩容；guard 解锁时经 `idx` 重新定位 */
 interface HandleEntry {
   cell: Cell | null;
   obj: Res | null;
@@ -922,20 +935,37 @@ interface HandleEntry {
   typeDicts?: readonly Value[];
   /** 0 无借用，> 0 读者数，-1 写者 */
   borrow: number;
-  state: "Free" | "Live" | "Deferred" | "Retired";
+  state: "Free" | "Live" | "Deferred" | "DestroyingItem" | "Retained" | "Retired";
   lockSites: string[];
+  /** S2.7-2（K7-D1）：第 2.1 步逐字段展开续点（复用 buildValueTeardownSteps） */
+  destroySteps: readonly (() => void)[] | null;
+  destroyFieldCursor: number;
+  /** S2.7-2：累计代际递增次数与析构提交次数（供 K7 向量断言，零平行状态表） */
+  genBumps: number;
+  destroys: number;
 }
 interface HandleTable {
   readonly entries: HandleEntry[];
   /** 空闲表项序号，升序复用（确定性，§3.2） */
   readonly free: number[];
   /**
-   * 表状态（next/05 §2.2.1；设计卡 §2.8，台账 S2.2-3 Batch 3）：`Open` → `Destroying`（域销毁中，工作集推进）→ `Drained`（工作集清空）。
-   * 只有 `destroyHandleTable` 能离开 `Open`（J5：`run.ts` 不模拟域结束，只在 `jrt_tests` 里调用）
+   * 表状态（next/05 §2.2.1；next/03 §12 第 2.1 / 7 步）：
+   * `Open` → `Destroying`（域销毁中，工作集推进）→ `Drained`（工作集清空，表头保留至第 7 步）
+   * → `MetadataReleased`（无保留表项，第 7 步释放表头）| `MetadataRetained`（有防御保留项，第 7 步保留表头）。
    */
-  state: "Open" | "Destroying" | "Drained";
+  state: "Open" | "Destroying" | "Drained" | "MetadataReleased" | "MetadataRetained";
   /** 销毁期的工作集：尚未处理的表项序号（进入 `Destroying` 时所有 `Live` 与 `Deferred` 表项）；处理一项就移出，工作集只减不增 */
   readonly pending: Set<number>;
+}
+
+/** S2.7-2 协议/测试级 @tls static 槽（常规 .jn 程序为空，供 K7 16 向量与第 2.3 步回放使用；M6 语言级 @tls 归 v0.4） */
+export interface TlsSlotForTest {
+  readonly id: number;
+  state: "Live" | "Sealed" | "Destroyed";
+  destroys: number;
+  cell: Cell | null;
+  compRoot: JnGcCompositeRoot | null;
+  readonly hook?: () => void;
 }
 
 export class Runtime {
@@ -971,8 +1001,14 @@ export class Runtime {
   private readonly genCap: number;
   /** 读者数上限（next/05 §3.1 第 1 条；J3，只给 jrt 单元测试调小） */
   private readonly borrowCap: number;
-  /** 句柄表：初始为空表（没有 `new handle` 就没有表项，S-17“无全民税”：没有句柄的程序不付任何代价） */
-  private readonly htab: HandleTable = { entries: [], free: [], state: "Open", pending: new Set() };
+  /** 句柄表（next/05 §2.2.1；Q1 选 A 每域独立实例，初始空表零成本） */
+  private htab: HandleTable = { entries: [], free: [], state: "Open", pending: new Set() };
+  /** S2.7-2 协议/测试级 @tls 槽（每域独立，常规 .jn 程序为空） */
+  private readonly tlsSlots: TlsSlotForTest[] = [];
+  /** S2.7-2：最近一次 K7 ProbeHandleOp 结果（非探针步重置为 "NONE"） */
+  private lastHandleOpResult: "NONE" | "OK" | "Invalid" = "NONE";
+  /** S2.7-2：--strict-gc-cycles 开关（仅 rc_only Debug 域结束生效） */
+  readonly strictGcCycles: boolean;
   /** 全局分段 ArenaTable（单线程单例，初始空表零成本；设计卡 §2.3） */
   readonly atab: GlobalArenaTable;
   /** `ARENA_STALE_ACCESS` 诊断事件记录（带逻辑点位、`(idx, gen)` 与 `@safe` 位置/理由） */
@@ -1003,6 +1039,7 @@ export class Runtime {
   constructor(budget = 1_000_000, opts: RuntimeOptions = {}) {
     this.budget = budget;
     this.strict = opts.strict ?? false;
+    this.strictGcCycles = opts.strictGcCycles ?? false;
     this.genCap = opts.genCap ?? 0xffff_ffff;
     this.borrowCap = opts.borrowCap ?? 0xffff_fffe;
     this.atab = new GlobalArenaTable(opts);
@@ -1017,6 +1054,8 @@ export class Runtime {
       ...(opts.gcCollectGrowthFactor !== undefined ? { gcCollectGrowthFactor: opts.gcCollectGrowthFactor } : {}),
       ...(opts.gcAuditMode !== undefined ? { gcAuditMode: opts.gcAuditMode } : {}),
       ...(truthCheckOnly ? { gcTruthCheckOnly: true } : {}),
+      ...(opts.strictGcCycles === true ? { strictGcCycles: true } : {}),
+      ...(opts.rcOnlyReleaseSimForTest === true ? { rcOnlyReleaseSimForTest: true } : {}),
     };
     this.gcDomain = createGcDomain(this.nextGcDomainId++, this.gcOpts);
     const self = this;
@@ -1235,7 +1274,21 @@ export class Runtime {
       e = t.entries[idx]!;
     } else {
       idx = t.entries.length;
-      e = { cell: null, obj: null, gen: 0, typeId: tid, typeName, gcTypeIdx: 0, borrow: 0, state: "Free", lockSites: [] };
+      e = {
+        cell: null,
+        obj: null,
+        gen: 0,
+        typeId: tid,
+        typeName,
+        gcTypeIdx: 0,
+        borrow: 0,
+        state: "Free",
+        lockSites: [],
+        destroySteps: null,
+        destroyFieldCursor: 0,
+        genBumps: 0,
+        destroys: 0,
+      };
       t.entries.push(e);
     }
     e.cell = new Cell(this.nextId++, `handle ${typeName}[${idx}]`, val, "alive", true, site, norm);
@@ -1249,6 +1302,8 @@ export class Runtime {
     e.borrow = 0;
     e.state = "Live";
     e.lockSites = [];
+    e.destroySteps = null;
+    e.destroyFieldCursor = 0;
     return { k: "handle", own: true, idx, gen: e.gen, tid };
   }
 
@@ -1262,8 +1317,15 @@ export class Runtime {
     return this.htab.entries[h.idx] ?? null;
   }
 
-  /** 句柄是否有效：表项 `Live`、代际一致、类型一致（S-8） */
+  /** 句柄是否有效：K7-D6 先检表级状态（Drained / MetadataReleased / MetadataRetained 均直接判失效），再检表项 Live、代际与类型一致（S-8） */
   private handleValid(h: HandleV): boolean {
+    if (
+      this.htab.state === "Drained" ||
+      this.htab.state === "MetadataReleased" ||
+      this.htab.state === "MetadataRetained"
+    ) {
+      return false;
+    }
     const e = this.entryOf(h);
     return e !== null && e.state === "Live" && e.gen === h.gen && e.typeId === h.tid;
   }
@@ -1303,9 +1365,17 @@ export class Runtime {
    */
   private handleGet(recv: Value, h: HandleV | null, mut: boolean, site: string, expectTid?: bigint): Value {
     if (h === null) return this.err(this.enumv("HandleError", "Invalid", []));
-    const e = this.entryOf(h);
     // 观测处的静态句柄类型（台账 D119）：句柄值带的类型与观测处声明的类型不符，同表项类型失配一样处理
     if (expectTid !== undefined && h.tid !== expectTid) return this.handleTypeMismatch(recv, h, site);
+    // K7-D6：表头已释放后任何句柄访问都是 UAF 违例；表为 Drained 时先于表项查表直接返 Invalid
+    if (this.htab.state === "MetadataReleased") {
+      throw new Violation("UAF", `句柄表元数据已释放，禁止访问句柄 ${h.idx}#${h.gen}`, site);
+    }
+    if (this.htab.state === "Drained" || this.htab.state === "MetadataRetained") {
+      if (!h.own) this.normalizeWeakSlot(recv);
+      return this.err(this.enumv("HandleError", "Invalid", []));
+    }
+    const e = this.entryOf(h);
     if (e !== null && e.typeId !== h.tid) {
       // 类型不符（FC-10）：与 gen 失配同口径，Invalid
       if (!h.own) this.normalizeWeakSlot(recv);
@@ -1540,10 +1610,15 @@ export class Runtime {
     return this.gcHost;
   }
 
-  /** 为新 test / 驱动调用开启独立的 JnGcHeapDomain（W2-1），继承已登记的 gcTypeTable 并挂载第 5 类句柄表复合根 */
+  /** 为新 test / 驱动调用开启独立的 JnGcHeapDomain、独立 HandleTable 与 Arena 域归属（W2-1 / Q1 选 A） */
   beginGcDomain(): JnGcHeapDomain {
     if (!this.gcDomain.closed) closeGcDomain(this.gcDomain);
     this.gcDomain = createGcDomain(this.nextGcDomainId++, this.gcOpts);
+    // Q1 选 A：每个 test 域拥有独立句柄表与 arena 域归属，避免跨 test 串扰并支持端到端第 2.1～7 步
+    this.htab = { entries: [], free: [], state: "Open", pending: new Set() };
+    this.tlsSlots.length = 0;
+    this.lastHandleOpResult = "NONE";
+    this.atab.beginDomain(BigInt(this.gcDomain.id));
     // 继承模块加载期登记的 GC 类型描述符表
     this.gcDomain.typeTable.length = 0;
     for (const d of this.gcTypeTable) this.gcDomain.typeTable.push(d);
@@ -1552,31 +1627,1009 @@ export class Runtime {
     return this.gcDomain;
   }
 
-  /** 异常出口关闭当前托管堆域（不作残余判错，确保跨 test 访问残留引用报 UAF） */
+  /** 异常出口关闭当前托管堆域（不运行用户钩子，确保跨 test 访问残留引用报 UAF） */
   closeGcDomain(): void {
     closeGcDomain(this.gcDomain);
   }
 
-  /** 正常出口结束当前托管堆域：在无残留守卫且 normal/stress/truthCheckOnly 下先执行一次静止安全点审计，再排空待归还队列并关闭域 */
-  endGcDomain(): GcDomainEndReport {
+  // ---- S2.7-2：域结束第 2～7 步状态机、单点诊断发射与 K7 驱动原语（next/03 §12 / §13.4–§13.5） ----
+
+  /** 单一真值源（核对补充 #3）：从 HandleEntry.state === "Retained" 派生，绝不维护平行 retainedEntries 集合 */
+  private hasRetainedHandles(): boolean {
+    for (const e of this.htab.entries) {
+      if (e.state === "Retained") return true;
+    }
+    return false;
+  }
+
+  /** 读取当前域结束阶段（跨 mutator 辅助调用时保持精确联合类型） */
+  private teardownPhase(): DomainTeardownPhase {
+    return this.gcDomain.teardownCursor.phase;
+  }
+
+  /** 单一诊断发射助手（核对补充 #3）：一次写入 cursor.diagnostics、rt.minorEvents 与 goldenRecorder，绝不各自追加 */
+  private emitTeardownDiag(code: string, site: string, minorEvent?: MinorEvent): void {
+    const cursor = this.gcDomain.teardownCursor;
+    if (!cursor.diagnostics.includes(code)) {
+      cursor.diagnostics.push(code);
+    }
+    if (minorEvent !== undefined) {
+      this.minorEvents.push(minorEvent);
+      this.goldenRecorder.record({ kind: "diag_event", level: "minor", code, site });
+    } else if (JN_GC_FATAL_FAULT_CODES.has(code)) {
+      this.goldenRecorder.record({ kind: "diag_event", level: "fault", code, site });
+    }
+  }
+
+  /** K7-D9：迭代扫描防御保留句柄表项及其保留闭包是否可达任一 BumpArena（零 JS 递归） */
+  private retainedClosureReachesArena(): boolean {
+    const visited = new Set<object>();
+    const stack: Value[] = [];
+    for (const e of this.htab.entries) {
+      if (e.state === "Retained" && e.cell !== null && e.cell.state === "alive") {
+        stack.push(e.cell.value);
+      }
+    }
+    while (stack.length > 0) {
+      const v = stack.pop();
+      if (v === null || v === undefined || typeof v !== "object") continue;
+      if (visited.has(v)) continue;
+      visited.add(v);
+      const tag = (v as { k?: unknown }).k;
+      if (tag === "arena") return true;
+      switch (tag) {
+        case "gc": {
+          const obj = (v as GcRefV).obj;
+          if ((obj.flags & JN_GC_FLAG_DEAD) === 0 && obj.cell.state === "alive") {
+            stack.push(obj.cell.value);
+          }
+          break;
+        }
+        case "rec": {
+          const r = v as Rec;
+          for (const [fk, fv] of Object.entries(r.f)) {
+            if (!r.mv.has(fk)) stack.push(fv);
+          }
+          break;
+        }
+        case "enum": {
+          const ev = v as EnumV;
+          for (let i = 0; i < ev.p.length; i++) {
+            if (ev.mv?.has(String(i)) !== true) stack.push(ev.p[i]);
+          }
+          break;
+        }
+        case "box": {
+          const b = v as Box;
+          if (b.res.live && b.cell.state === "alive") stack.push(b.cell.value);
+          break;
+        }
+        case "vec": {
+          const vv = v as VecV;
+          if (vv.buf.res.live) {
+            for (const c of vv.buf.cells) {
+              if (c.state === "alive") stack.push(c.value);
+            }
+          }
+          break;
+        }
+        case "slotbuf": {
+          const sb = v as SlotBufV;
+          if (sb.res.live) {
+            for (const c of sb.cells) {
+              if (c !== null && c !== undefined && c.state === "alive") stack.push(c.value);
+            }
+          }
+          break;
+        }
+        case "res": {
+          const rv = v as ResV;
+          if (rv.mv !== true) stack.push(rv.v);
+          break;
+        }
+        case "hfn": {
+          const hf = v as HfnV;
+          for (const c of hf.env) {
+            if (c !== undefined && c.owned && c.state === "alive") stack.push(c.value);
+          }
+          break;
+        }
+        default:
+          break;
+      }
+    }
+    return false;
+  }
+
+  /** K7-D10：第 3 / 4 / 6 / 7 步绝不运行用户代码的统一断言守卫 */
+  private assertNoUserCodeInStep(stepName: string, hookCallsBefore: number, site: string): void {
+    if (this.userDropHookCallsCount !== hookCallsBefore) {
+      this.assertion(
+        `K7-D10：域结束 ${stepName} 禁止运行用户代码（钩子计数 ${hookCallsBefore} -> ${this.userDropHookCallsCount}）@${site}`,
+      );
+    }
+  }
+
+  /** S2.7-2 协议/测试入口：登记本域 @tls static 槽（供 K7 向量回放与第 2.3 步测试；常规 .jn 程序为空） */
+  registerTlsSlotForTest(spec: {
+    readonly id: number;
+    readonly gcRef?: GcRefV | null;
+    readonly gcRefTypeIdx?: number;
+    readonly hook?: () => void;
+    readonly site?: string;
+  }): TlsSlotForTest {
+    const site = spec.site ?? "<tls_init>";
+    let cell: Cell | null = null;
+    let compRoot: JnGcCompositeRoot | null = null;
+    if (spec.gcRef !== undefined && spec.gcRef !== null) {
+      cell = new Cell(this.nextId++, `<tls:${spec.id}>`, spec.gcRef, "alive", true, site, null);
+      const tIdx = spec.gcRefTypeIdx ?? 0;
+      if (tIdx <= 0) {
+        this.assertion(`registerTlsSlotForTest：含 gcRef 的 tls 槽 #${spec.id} 须提供有效 gcRefTypeIdx @${site}`);
+      }
+      // 复用既有 stack_local 复合根类型（不改 golden_stream v1 schema），第 3 步统一摘除
+      compRoot = gcCompLink(this.gcDomain, cell, tIdx, "stack_local", `<tls:${spec.id}>`, site);
+      cell.gcCompRoot = compRoot;
+    }
+    const slot: TlsSlotForTest = {
+      id: spec.id,
+      state: "Live",
+      destroys: 0,
+      cell,
+      compRoot,
+      ...(spec.hook !== undefined ? { hook: spec.hook } : {}),
+    };
+    this.tlsSlots.push(slot);
+    return slot;
+  }
+
+  /** S2.7-2 协议/测试入口：访问 @tls 槽，若域已封闭或槽已封闭/析构则报致命 DOMAIN_SEALED_ACCESS */
+  accessTlsSlotForTest(id: number, site: string): TlsSlotForTest {
+    const slot = this.tlsSlots.find((s) => s.id === id);
+    if (this.gcDomain.sealed || slot === undefined || slot.state !== "Live") {
+      throw new Fault("DOMAIN_SEALED_ACCESS", `访问已封闭的域/TLS 槽 #${id}（domain.sealed=${this.gcDomain.sealed}, state=${slot?.state ?? "missing"}）`, site);
+    }
+    return slot;
+  }
+
+  /** K7 驱动原语：EnterS2_1（句柄表 Open → Destroying，工作集收录全部 Live 与 Deferred） */
+  domainTeardownEnterS2_1(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "Idle" && cursor.phase !== "S2_1") {
+      this.assertion(`K7-D1：EnterS2_1 期望 phase=Idle|S2_1，实得 ${cursor.phase} @${site}`);
+    }
+    if (this.htab.state !== "Open") {
+      this.assertion(`K7-D5：EnterS2_1 期望句柄表 Open，实得 ${this.htab.state} @${site}`);
+    }
+    this.htab.state = "Destroying";
+    this.htab.pending.clear();
+    this.htab.entries.forEach((e, i) => {
+      if (e.state === "Live" || e.state === "Deferred") this.htab.pending.add(i);
+    });
+    cursor.phase = "S2_1";
+    cursor.subStep = "None";
+    cursor.itemCursor = 0;
+    cursor.fieldCursor = 0;
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S2_1_StartItem（按序号处理单项；已级联移出则跳过；borrow!=0 走防御保留分支；否则切 DestroyingItem） */
+  domainTeardownS2_1StartItem(idx: number, site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S2_1" || this.htab.state !== "Destroying") {
+      this.assertion(`K7-D1：S2_1_StartItem 非法状态（phase=${cursor.phase}, htab=${this.htab.state}）@${site}`);
+    }
+    if (!this.htab.pending.has(idx)) {
+      // 已被钩子内级联主柄析构提前处理并移出工作集：跳过不重做
+      cursor.itemCursor = idx + 1;
+      cursor.fieldCursor = 0;
+      return { outcome: "OK" };
+    }
+    this.htab.pending.delete(idx);
+    const e = this.htab.entries[idx];
+    if (e === undefined) {
+      this.assertion(`K7-D5：S2_1_StartItem 表项 ${idx} 不存在 @${site}`);
+    }
+    if (e.borrow !== 0) {
+      // 防御分支（K7-D9 / next/05 §2.2.1）：计数非零，跳过定局并置 Retained（Live 项 gen++，Deferred 不重复）
+      const prevGen = e.gen;
+      if (e.state === "Live") {
+        e.gen++;
+        e.genBumps++;
+      }
+      e.state = "Retained";
+      cursor.itemCursor = idx + 1;
+      cursor.fieldCursor = 0;
+      const ev: MinorEvent = {
+        kind: "HANDLE_DESTROY_WITH_LIVE_GUARD",
+        idx,
+        gen: prevGen,
+        site,
+        lockSites: [...e.lockSites],
+      };
+      if (this.strict) {
+        const err = new Fault(
+          "HANDLE_DESTROY_WITH_LIVE_GUARD",
+          `句柄表销毁时表项 ${idx}#${prevGen} 仍有存活 guard（取得于 ${e.lockSites.join("、")}）`,
+          site,
+        );
+        const rec = recordTeardownFault(this.gcHost, this.gcDomain, err, site, (code, s) => this.emitTeardownDiag(code, s));
+        return { outcome: rec.outcome, fault: rec.fault };
+      }
+      this.emitTeardownDiag("HANDLE_DESTROY_WITH_LIVE_GUARD", site, ev);
+      return { outcome: "OK" };
+    }
+    // 正常开始析构：Live 项 gen++，Deferred 不重复 gen++（K7-D5）
+    if (e.state === "Live") {
+      e.gen++;
+      e.genBumps++;
+    }
+    e.state = "DestroyingItem";
+    // 复用唯一 buildValueTeardownSteps 展开第 3 层字段续点（K7-D1）
+    e.destroySteps = e.cell !== null && e.cell.state === "alive" ? this.buildValueTeardownSteps(e.cell.value, site) : [];
+    e.destroyFieldCursor = 0;
+    cursor.itemCursor = idx;
+    cursor.fieldCursor = 1;
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S2_1_DropField（逐字段推进第 3 层续点；首次故障记首因并推进游标，二次故障立即升格 FAULT_DURING_TEARDOWN） */
+  domainTeardownS2_1DropField(
+    idx: number,
+    fieldIdx: number,
+    opts?: { readonly injectFault?: boolean; readonly site?: string },
+  ): GcSweepStepResult {
+    const site = opts?.site ?? "<s2_1_drop_field>";
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S2_1" || this.htab.state !== "Destroying") {
+      this.assertion(`K7-D1：S2_1_DropField 非法状态（phase=${cursor.phase}, htab=${this.htab.state}）@${site}`);
+    }
+    const e = this.htab.entries[idx];
+    if (e === undefined || e.state !== "DestroyingItem") {
+      this.assertion(`K7-D1：S2_1_DropField 表项 ${idx} 非 DestroyingItem（实得 ${e?.state ?? "missing"}）@${site}`);
+    }
+    if (!Number.isSafeInteger(fieldIdx) || fieldIdx < 1 || fieldIdx !== e.destroyFieldCursor + 1) {
+      this.assertion(
+        `K7-D1：S2_1_DropField 游标违规（idx=${idx}, 期望 fieldIdx=${e.destroyFieldCursor + 1}, 实得 ${fieldIdx}）@${site}`,
+      );
+    }
+    const steps = e.destroySteps ?? [];
+    let stepFn: () => void;
+    if (steps.length === 0) {
+      if (fieldIdx !== 1) {
+        this.assertion(`K7-D1：S2_1_DropField 空字段表项 ${idx} 仅允许 fieldIdx=1，实得 ${fieldIdx} @${site}`);
+      }
+      stepFn = () => {};
+    } else {
+      if (fieldIdx > steps.length) {
+        this.assertion(`K7-D1：S2_1_DropField 字段下标越界（idx=${idx}, fieldIdx=${fieldIdx}/${steps.length}）@${site}`);
+      }
+      stepFn = steps[fieldIdx - 1]!;
+    }
+    try {
+      stepFn();
+      if (opts?.injectFault === true) {
+        throw new Fault("INJECTED_HANDLE_DROP_FAULT", `第 2.1 步句柄析构注入可恢复故障（idx=${idx}, field=${fieldIdx}）`, site);
+      }
+    } catch (err) {
+      const rec = recordTeardownFault(this.gcHost, this.gcDomain, err, site, (code, s) => this.emitTeardownDiag(code, s));
+      e.destroyFieldCursor = fieldIdx;
+      cursor.itemCursor = idx;
+      cursor.fieldCursor = fieldIdx + 1;
+      return { outcome: rec.outcome, fault: rec.fault };
+    }
+    e.destroyFieldCursor = fieldIdx;
+    cursor.itemCursor = idx;
+    cursor.fieldCursor = fieldIdx + 1;
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S2_1_CommitItem（释放 cell 与 hobj，表项归 Free/Retired，推进 itemCursor） */
+  domainTeardownS2_1CommitItem(idx: number, site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S2_1" || this.htab.state !== "Destroying") {
+      this.assertion(`K7-D1：S2_1_CommitItem 非法状态（phase=${cursor.phase}, htab=${this.htab.state}）@${site}`);
+    }
+    const e = this.htab.entries[idx];
+    if (e === undefined || e.state !== "DestroyingItem") {
+      this.assertion(`K7-D1：S2_1_CommitItem 表项 ${idx} 非 DestroyingItem（实得 ${e?.state ?? "missing"}）@${site}`);
+    }
+    const expectedMin = e.destroySteps?.length ?? 0;
+    if (e.destroyFieldCursor < expectedMin) {
+      this.assertion(`K7-D1：S2_1_CommitItem 尚有未执行字段（idx=${idx}, 已执行 ${e.destroyFieldCursor}/${expectedMin}）@${site}`);
+    }
+    this.commitHandleEntry(e, idx, site);
+    cursor.itemCursor = idx + 1;
+    cursor.fieldCursor = 0;
+    return { outcome: "OK", committed: true };
+  }
+
+  /** K7 驱动原语：S2_1_FinishToDrained（表置 Drained 保留表头至第 7 步；cyclic → S2_2，rc_only/forbid 跳过 S2_2 → S2_3） */
+  domainTeardownS2_1FinishToDrained(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S2_1" || this.htab.state !== "Destroying") {
+      this.assertion(`K7-D5：S2_1_FinishToDrained 非法状态（phase=${cursor.phase}, htab=${this.htab.state}）@${site}`);
+    }
+    if (this.htab.pending.size !== 0) {
+      this.assertion(`K7-D5：S2_1_FinishToDrained 时工作集仍有 ${this.htab.pending.size} 个未处理表项 @${site}`);
+    }
+    this.htab.state = "Drained";
+    // K7-D11：仅 cyclic 执行第 2.2 步封闭前后备追踪；rc_only（Debug/Release）与 forbid 跳过第 2.2 步直接进第 2.3 步
+    if (this.gcDomain.gcPolicy === "cyclic") {
+      cursor.phase = "S2_2";
+      cursor.subStep = "Mark";
+      cursor.itemCursor = 0;
+      cursor.fieldCursor = 0;
+    } else {
+      cursor.phase = "S2_3";
+      cursor.subStep = "None";
+      cursor.itemCursor = this.tlsSlots.length;
+      cursor.fieldCursor = 0;
+    }
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S2_2_MarkAndFreeze（仅 cyclic 允许；复用唯一 gcSweepBegin 标记 RetainedHandleRoots ∪ ActiveTlsRoots） */
+  domainTeardownS2_2MarkAndFreeze(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (this.gcDomain.gcPolicy !== "cyclic") {
+      this.assertion(`K7-D11：gcPolicy=${this.gcDomain.gcPolicy} 禁止执行第 2.2 步封闭前后备追踪 @${site}`);
+    }
+    if (cursor.phase !== "S2_2" || cursor.subStep !== "Mark") {
+      this.assertion(`K7-D2：S2_2_MarkAndFreeze 非法状态（phase=${cursor.phase}, subStep=${cursor.subStep}）@${site}`);
+    }
+    cursor.step22Ran = true;
+    const st = gcSweepBegin(this.gcHost, this.gcDomain, site, {
+      initialFaultCount: cursor.faultCount,
+    });
+    cursor.subStep = st.subStep === "WeakInval" ? "WeakInval" : "Reset";
+    cursor.itemCursor = 0;
+    cursor.fieldCursor = 0;
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：Sweep_InvalidateWeak（S2.2 / S5 共用） */
+  domainTeardownSweepInvalidateWeak(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if ((cursor.phase !== "S2_2" && cursor.phase !== "S5") || cursor.subStep !== "WeakInval") {
+      this.assertion(`K7-D7：Sweep_InvalidateWeak 非法状态（phase=${cursor.phase}, subStep=${cursor.subStep}）@${site}`);
+    }
+    sweepInvalidateWeak(this.gcHost, this.gcDomain, site);
+    cursor.subStep = "Detach";
+    cursor.itemCursor = 0;
+    cursor.fieldCursor = 0;
+    return { outcome: "OK" };
+  }
+
+  /** 同步 S2.7-1 清扫单步结果回 DomainTeardownCursor（K7-D4） */
+  private syncCursorFromSweepStep(res: GcSweepStepResult, site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    const st = this.gcDomain.sweepState;
+    if (st !== null) {
+      cursor.faultCount = st.faultCount;
+      if (st.firstFault !== null && cursor.firstFault === null) cursor.firstFault = st.firstFault;
+      if (cursor.faultCount >= 1) cursor.teardownMode = "FaultTeardown";
+      cursor.itemCursor = st.itemCursor;
+      cursor.fieldCursor = st.fieldCursor;
+      if (st.subStep === "Fatal" || st.fatalFault !== null) {
+        cursor.phase = "Fatal";
+        cursor.fatalCode = st.fatalCode;
+        cursor.fatalFault = st.fatalFault;
+        cursor.claimedFullCleanup = false;
+        if (st.fatalCode !== "NONE") this.emitTeardownDiag(st.fatalCode, site);
+      }
+    }
+    return res;
+  }
+
+  /** K7 驱动原语：Sweep_DetachEdge(obj > 0, edgeIdx > 0) */
+  domainTeardownSweepDetachEdge(
+    objId: number,
+    edgeIdx: number,
+    opts?: { readonly injectFault?: boolean; readonly site?: string },
+  ): GcSweepStepResult {
+    const site = opts?.site ?? "<sweep_detach_edge>";
+    this.lastHandleOpResult = "NONE";
+    const res = sweepDetachEdge(this.gcHost, this.gcDomain, objId, edgeIdx, opts);
+    return this.syncCursorFromSweepStep(res, site);
+  }
+
+  /** K7 驱动原语：Sweep_DetachEdge(obj > 0, edgeIdx = 0) 哨兵 */
+  domainTeardownSweepSkipNonWhiteDetach(objId: number, site: string): GcSweepStepResult {
+    this.lastHandleOpResult = "NONE";
+    const res = sweepSkipNonWhiteDetach(this.gcHost, this.gcDomain, objId, site);
+    return this.syncCursorFromSweepStep(res, site);
+  }
+
+  /** K7 驱动原语：Sweep_DetachEdge(obj = 0, edgeIdx = 0) 哨兵 */
+  domainTeardownSweepFinishDetachPass(site: string): GcSweepStepResult {
+    this.lastHandleOpResult = "NONE";
+    const res = sweepFinishDetachPass(this.gcHost, this.gcDomain, site);
+    this.gcDomain.teardownCursor.subStep = "Teardown";
+    return this.syncCursorFromSweepStep(res, site);
+  }
+
+  /** K7 驱动原语：Sweep_TeardownField(obj > 0, fieldIdx > 0) */
+  domainTeardownSweepTeardownField(
+    objId: number,
+    fieldIdx: number,
+    opts?: { readonly injectFault?: boolean; readonly site?: string },
+  ): GcSweepStepResult {
+    const site = opts?.site ?? "<sweep_teardown_field>";
+    this.lastHandleOpResult = "NONE";
+    const res = sweepTeardownField(this.gcHost, this.gcDomain, objId, fieldIdx, opts);
+    return this.syncCursorFromSweepStep(res, site);
+  }
+
+  /** K7 驱动原语：Sweep_TeardownField(obj > 0, fieldIdx = 0) 哨兵 */
+  domainTeardownSweepSkipNonWhiteTeardown(objId: number, site: string): GcSweepStepResult {
+    this.lastHandleOpResult = "NONE";
+    const res = sweepSkipNonWhiteTeardown(this.gcHost, this.gcDomain, objId, site);
+    return this.syncCursorFromSweepStep(res, site);
+  }
+
+  /** K7 驱动原语：Sweep_TeardownField(obj = 0, fieldIdx = 0) 哨兵 */
+  domainTeardownSweepFinishTeardownPass(site: string): GcSweepStepResult {
+    this.lastHandleOpResult = "NONE";
+    const res = sweepFinishTeardownPass(this.gcHost, this.gcDomain, site);
+    this.gcDomain.teardownCursor.subStep = "Reset";
+    return this.syncCursorFromSweepStep(res, site);
+  }
+
+  /** K7 驱动原语：Sweep_ResetFlags（复位 MARKED 与 inFinalizer，S2_2 → S2_3，S5 → S6） */
+  domainTeardownSweepResetFlags(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if ((cursor.phase !== "S2_2" && cursor.phase !== "S5") || cursor.subStep !== "Reset") {
+      this.assertion(`K7-D8：Sweep_ResetFlags 非法状态（phase=${cursor.phase}, subStep=${cursor.subStep}）@${site}`);
+    }
+    sweepResetFlags(this.gcHost, this.gcDomain, site);
+    cursor.subStep = "None";
+    cursor.fieldCursor = 0;
+    if (cursor.phase === "S2_2") {
+      cursor.phase = "S2_3";
+      cursor.itemCursor = this.tlsSlots.length;
+    } else {
+      cursor.phase = "S6";
+      cursor.itemCursor = 0;
+    }
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S2_3_SealAndDropTls（逆初始化序先封闭再释放 gc 边再跑钩子；首次故障续做，二次故障停在 Sealed 并升格） */
+  domainTeardownS2_3DropTls(
+    tlsId: number,
+    opts?: { readonly injectFault?: boolean; readonly site?: string },
+  ): GcSweepStepResult {
+    const site = opts?.site ?? "<s2_3_drop_tls>";
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S2_3") {
+      this.assertion(`K7-D1：S2_3_SealAndDropTls 期望 phase=S2_3，实得 ${cursor.phase} @${site}`);
+    }
+    const slot = this.tlsSlots.find((s) => s.id === tlsId);
+    if (slot === undefined || slot.state !== "Live") {
+      this.assertion(`K7-D1：S2_3_SealAndDropTls 目标 tls#${tlsId} 非 Live（实得 ${slot?.state ?? "missing"}）@${site}`);
+    }
+    // 先封闭再析构（next/03 §12 #2.3）
+    slot.state = "Sealed";
+    if (slot.compRoot !== null && !slot.compRoot.unlinked) {
+      gcCompUnlink(this.gcDomain, slot.compRoot, site);
+      slot.compRoot = null;
+    }
+    if (slot.cell !== null && slot.cell.state === "alive") {
+      const val = slot.cell.value;
+      slot.cell.state = "moved";
+      slot.cell.dead = true;
+      slot.cell.gen++;
+      if (val !== null && typeof val === "object" && "k" in val && val.k === "gc") {
+        gcRelease(this.gcHost, val as GcRefV, site);
+      }
+    }
+    try {
+      if (slot.hook !== undefined) {
+        this.userDropHookCallsCount++;
+        slot.hook();
+      }
+      if (opts?.injectFault === true) {
+        throw new Fault("INJECTED_TLS_DROP_FAULT", `第 2.3 步 @tls#${tlsId} 析构注入可恢复故障`, site);
+      }
+    } catch (err) {
+      const rec = recordTeardownFault(this.gcHost, this.gcDomain, err, site, (code, s) => this.emitTeardownDiag(code, s));
+      if (this.teardownPhase() === "Fatal") {
+        // K7-D4：二次故障保持 Sealed（未提交 Destroyed）并立即中止
+        return { outcome: rec.outcome, fault: rec.fault };
+      }
+      // 首次故障：完成当前项提交 Destroyed 并推进到下一项 / S3
+      slot.state = "Destroyed";
+      slot.destroys++;
+      const remaining = this.tlsSlots.filter((s) => s.state === "Live");
+      if (remaining.length === 0) {
+        cursor.phase = "S3";
+        cursor.itemCursor = 0;
+      } else {
+        cursor.itemCursor = Math.max(...remaining.map((s) => s.id));
+      }
+      return { outcome: rec.outcome, fault: rec.fault };
+    }
+    slot.state = "Destroyed";
+    slot.destroys++;
+    const remaining = this.tlsSlots.filter((s) => s.state === "Live");
+    if (remaining.length === 0) {
+      cursor.phase = "S3";
+      cursor.itemCursor = 0;
+    } else {
+      cursor.itemCursor = Math.max(...remaining.map((s) => s.id));
+    }
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S3_UnregisterRoots（撤销全部普通根，有防御保留句柄时保留 handle_table 复合根，K7-D9 / K7-D10） */
+  domainTeardownS3UnregisterRoots(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S3") {
+      this.assertion(`K7-D9：S3_UnregisterRoots 期望 phase=S3，实得 ${cursor.phase} @${site}`);
+    }
+    const hookBefore = this.userDropHookCallsCount;
+    this.gcDomain.shadowTop = null;
+    const retainHandleRoot = this.hasRetainedHandles();
+    const toUnlink: JnGcCompositeRoot[] = [];
+    for (let r = this.gcDomain.compositeRootsHead; r !== null; r = r.next) {
+      if (r.hostKind === "handle_table" && retainHandleRoot) continue;
+      toUnlink.push(r);
+    }
+    for (const r of toUnlink) {
+      // 不传 gcHost，避免在域结束批量摘根时污染既有 golden_stream v1 夹具
+      gcCompUnlink(this.gcDomain, r, site);
+      if (r.hostKind !== "handle_table") {
+        const cell = r.target as Cell;
+        if (cell.gcCompRoot === r) cell.gcCompRoot = null;
+      }
+    }
+    this.assertNoUserCodeInStep("第 3 步(S3_UnregisterRoots)", hookBefore, site);
+    cursor.phase = "S4";
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S4_SealDomain（不可逆封闭域入口，K7-D10） */
+  domainTeardownS4SealDomain(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S4") {
+      this.assertion(`K7-D10：S4_SealDomain 期望 phase=S4，实得 ${cursor.phase} @${site}`);
+    }
+    const hookBefore = this.userDropHookCallsCount;
+    this.gcDomain.sealed = true;
+    this.assertNoUserCodeInStep("第 4 步(S4_SealDomain)", hookBefore, site);
+    cursor.phase = "S5";
+    cursor.subStep = "None";
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S5_Dispatch（按 cyclic / rc_only Debug / rc_only Release 三分流，K7-D3 / K7-D11） */
+  domainTeardownS5Dispatch(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S5" || cursor.subStep !== "None") {
+      this.assertion(`K7-D11：S5_Dispatch 非法状态（phase=${cursor.phase}, subStep=${cursor.subStep}）@${site}`);
+    }
+    // 1) rc_only Release 模拟（仅测试入口，绝不进 CLI）：严格空操作，零标记、零诊断、零拆边、零 teardown
+    if (this.gcDomain.gcPolicy === "rc_only" && this.gcDomain.rcOnlyReleaseSimForTest) {
+      cursor.hadResidualAtS5 = this.gcDomain.liveObjs.size > 0;
+      cursor.phase = "S6";
+      cursor.subStep = "None";
+      return { outcome: "OK" };
+    }
+    // 2) 无残余活对象：直接进第 6 步（零清扫开销）
+    if (this.gcDomain.liveObjs.size === 0) {
+      cursor.hadResidualAtS5 = false;
+      cursor.phase = "S6";
+      cursor.subStep = "None";
+      return { outcome: "OK" };
+    }
+    // 3) cyclic / rc_only Debug：复用唯一 gcSweepBegin，仅以防御保留句柄为根标记 M，冻结白集合 W
+    const st = gcSweepBegin(this.gcHost, this.gcDomain, site, {
+      initialFaultCount: cursor.faultCount,
+      retainedOnlyHandleRoots: true,
+    });
+    if (st.whiteList.length === 0) {
+      cursor.hadResidualAtS5 = false;
+      sweepResetFlags(this.gcHost, this.gcDomain, site);
+      cursor.phase = "S6";
+      cursor.subStep = "None";
+      return { outcome: "OK" };
+    }
+    cursor.hadResidualAtS5 = true;
+    if (this.gcDomain.gcPolicy === "rc_only") {
+      // K7-D11 / FC-S272-1：rc_only Debug 在排除保留闭包 M 后的残余子图上跑 Tarjan SCC，先报 GC_CYCLE_LEAK_DETECTED、再拆边清扫
+      const cycles: RcOnlyCycleComponent[] = detectRcOnlyResidualCycles(this.gcHost, this.gcDomain, st.whiteList, site);
+      cursor.cycleLeakDetected = true;
+      if (cycles.length > 0) {
+        for (const comp of cycles) {
+          this.emitTeardownDiag("GC_CYCLE_LEAK_DETECTED", comp.sites[0] ?? site, {
+            kind: "GC_CYCLE_LEAK_DETECTED",
+            idx: -1,
+            gen: 0,
+            site: comp.sites[0] ?? site,
+            lockSites: [],
+            objCount: comp.objIds.length,
+            cycleSites: comp.sites,
+            cycleTypes: comp.typeNames,
+          });
+        }
+      } else {
+        // 兜底：W 非空但无闭合环边时仍至少发 1 条诊断确保零漏报
+        const sites = st.whiteList.map((o) => o.site);
+        const types = st.whiteList.map((o) => o.typeName);
+        this.emitTeardownDiag("GC_CYCLE_LEAK_DETECTED", sites[0] ?? site, {
+          kind: "GC_CYCLE_LEAK_DETECTED",
+          idx: -1,
+          gen: 0,
+          site: sites[0] ?? site,
+          lockSites: [],
+          objCount: st.whiteList.length,
+          cycleSites: sites,
+          cycleTypes: types,
+        });
+      }
+    }
+    cursor.subStep = "WeakInval";
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S6_DrainPendingFree（排空 pending_free 物理归还尸体，K7-D9 / K7-D10） */
+  domainTeardownS6DrainPendingFree(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S6") {
+      this.assertion(`K7-D9：S6_DrainPendingFree 期望 phase=S6，实得 ${cursor.phase} @${site}`);
+    }
+    const hookBefore = this.userDropHookCallsCount;
+    for (const o of this.gcDomain.pendingFree) {
+      cursor.freedObjIds.add(o.id);
+    }
+    this.gcDomain.pendingFree.length = 0;
+    this.assertNoUserCodeInStep("第 6 步(S6_DrainPendingFree)", hookBefore, site);
+    cursor.phase = "S7";
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：S7_ReleaseMetadata（释放工作栈/弱表/句柄表头/arena 表；有防御保留时按可达性分流保留，K7-D9 / K7-D10） */
+  domainTeardownS7ReleaseMetadata(site: string): GcSweepStepResult {
+    const cursor = this.gcDomain.teardownCursor;
+    this.lastHandleOpResult = "NONE";
+    if (cursor.phase !== "S7") {
+      this.assertion(`K7-D9：S7_ReleaseMetadata 期望 phase=S7，实得 ${cursor.phase} @${site}`);
+    }
+    const hookBefore = this.userDropHookCallsCount;
+    const hasRetained = this.hasRetainedHandles();
+    const retReachesArena = hasRetained && this.retainedClosureReachesArena();
+    this.htab.state = hasRetained ? "MetadataRetained" : "MetadataReleased";
+    this.atab.finishDomainMetadata(retReachesArena);
+
+    const anyLiveGc = [...this.gcDomain.liveObjs].some((o) => (o.flags & JN_GC_FLAG_DEAD) === 0);
+    cursor.claimedFullCleanup = !hasRetained && !anyLiveGc;
+
+    // 清空工作栈、访问侧表与弱表元数据；无保留时连同全部弱表项置空，并封闭域
+    this.gcDomain.markStack.length = 0;
+    this.gcDomain.accessTable.clear();
+    this.gcDomain.activeGuards.length = 0;
+    this.gcDomain.destroyQueue.length = 0;
+    if (!hasRetained) {
+      for (const we of this.gcDomain.weakTable.entries) we.obj = null;
+      this.gcDomain.weakTable.free.length = 0;
+    } else {
+      for (const we of this.gcDomain.weakTable.entries) {
+        if (we.obj !== null && (we.obj.flags & JN_GC_FLAG_DEAD) !== 0) we.obj = null;
+      }
+    }
+    this.gcDomain.inFinalizer = false;
+    this.gcDomain.teardownFaulting = false;
+    this.gcDomain.closed = true;
+
+    this.assertNoUserCodeInStep("第 7 步(S7_ReleaseMetadata)", hookBefore, site);
+    cursor.phase = "Done";
+    cursor.subStep = "None";
+    return { outcome: "OK" };
+  }
+
+  /** K7 驱动原语：ProbeHandleOp（真实调用 handleGet 观测 Destroying / Drained 表头安全与 Invalid，K7-D6） */
+  domainTeardownProbeHandleOp(h: HandleV, site: string): GcSweepStepResult {
+    const res = this.handleGet(h, h, false, site) as ResV;
+    if (res.ok) {
+      // 若取到 guard 立即释放以免泄漏
+      this.dropValue(res.v, site);
+      this.lastHandleOpResult = "OK";
+      return { outcome: "OK" };
+    }
+    this.lastHandleOpResult = "Invalid";
+    return { outcome: "HANDLE_ERROR_INVALID" };
+  }
+
+  /** S2.7-2 K7 测试观测入口：返回与 formal/vectors/gc_teardown_k7_vectors.json 对齐的完整状态快照 */
+  getDomainTeardownObservationForTest(
+    handleCount: number,
+    gcObjIds: readonly number[],
+  ): {
+    readonly phase: DomainTeardownPhase;
+    readonly handleTableState: string;
+    readonly arenaTableMeta: string;
+    readonly domainSealed: boolean;
+    readonly inFinalizer: boolean;
+    readonly faultCount: number;
+    readonly fatalCode: string;
+    readonly claimedFullCleanup: boolean;
+    readonly diagnostics: readonly string[];
+    readonly handleStates: Record<string, string>;
+    readonly handleDestroyCounts: Record<string, number>;
+    readonly handleGenBumps: Record<string, number>;
+    readonly gcAlive: number[];
+    readonly gcCommitted: number[];
+    readonly gcDead: number[];
+    readonly gcMarked: number[];
+    readonly gcLiveRc: Record<string, number>;
+    readonly gcTeardownCounts: Record<string, number>;
+    readonly liveEdgeReleaseCounts: Record<string, number>;
+    readonly handleOpResult: "NONE" | "OK" | "Invalid";
+  } {
+    const cursor = this.gcDomain.teardownCursor;
+    const handleStates: Record<string, string> = {};
+    const handleDestroyCounts: Record<string, number> = {};
+    const handleGenBumps: Record<string, number> = {};
+    for (let i = 0; i < handleCount; i++) {
+      const e = this.htab.entries[i];
+      const key = String(i + 1);
+      if (e === undefined) {
+        handleStates[key] = "Released";
+        handleDestroyCounts[key] = 0;
+        handleGenBumps[key] = 0;
+      } else {
+        handleStates[key] = e.state === "Free" || e.state === "Retired" ? "Released" : e.state;
+        handleDestroyCounts[key] = e.destroys;
+        handleGenBumps[key] = e.genBumps;
+      }
+    }
+    const whiteSet = this.gcDomain.sweepState?.whiteSet ?? null;
+    const gcAlive: number[] = [];
+    const gcCommitted: number[] = [];
+    const gcDead: number[] = [];
+    const gcMarked: number[] = [];
+    const gcLiveRc: Record<string, number> = {};
+    const gcTeardownCounts: Record<string, number> = {};
+    const objById = new Map<number, GcObj>();
+    for (const o of this.gcDomain.allObjs) objById.set(o.id, o);
+    for (const id of gcObjIds) {
+      const o = objById.get(id);
+      const isCommitted = cursor.committedObjIds.has(id);
+      if (isCommitted) gcCommitted.push(id);
+      else gcAlive.push(id);
+      gcTeardownCounts[String(id)] = cursor.teardownCountsByObjId.get(id) ?? 0;
+      if (o !== undefined) {
+        if ((o.flags & JN_GC_FLAG_DEAD) !== 0) gcDead.push(id);
+        if ((o.flags & JN_GC_FLAG_MARKED) !== 0) gcMarked.push(id);
+        if (!isCommitted && (o.flags & JN_GC_FLAG_DEAD) === 0 && (whiteSet === null || !whiteSet.has(o))) {
+          gcLiveRc[String(id)] = o.rc;
+        }
+      }
+    }
+    const liveEdgeReleaseCounts: Record<string, number> = {};
+    for (const [tid, cnt] of cursor.liveEdgeReleaseCounts) {
+      if (cnt > 0) liveEdgeReleaseCounts[String(tid)] = cnt;
+    }
+    return {
+      phase: cursor.phase,
+      handleTableState: this.htab.state === "Open" ? "Active" : this.htab.state,
+      arenaTableMeta: this.atab.arenaTableMeta,
+      domainSealed: this.gcDomain.sealed,
+      inFinalizer: this.gcDomain.inFinalizer,
+      faultCount: cursor.faultCount,
+      fatalCode: cursor.fatalCode,
+      claimedFullCleanup: cursor.claimedFullCleanup,
+      diagnostics: [...cursor.diagnostics],
+      handleStates,
+      handleDestroyCounts,
+      handleGenBumps,
+      gcAlive,
+      gcCommitted,
+      gcDead,
+      gcMarked,
+      gcLiveRc,
+      gcTeardownCounts,
+      liveEdgeReleaseCounts,
+      handleOpResult: this.lastHandleOpResult,
+    };
+  }
+
+  /**
+   * 完整同步域结束协议（next/03 §12 第 2～7 步、next/05 §2.2.1、next/02 §11.3 #7）：
+   * - U10 前置不满足（leakedGuards > 0 或 residualAccessCount > 0）：不运行用户钩子，干净关域并按 U10 判 fail（核对补充 #6）；
+   * - 正常出口且无残留守卫时先执行一次静止安全点审计；
+   * - 按序推进第 2.1 → 2.2 → 2.3 → 3 → 4 → 5 → 6 → 7 步（支持首次故障续做与二次故障升格 FAULT_DURING_TEARDOWN）；
+   * - 发射黄金事件流 domain_end（不改 v1 schema）。
+   */
+  endGcDomain(opts?: { readonly initialFault?: Fault; readonly site?: string }): GcDomainEndReport {
+    const site = opts?.site ?? "<endGcDomain>";
+    const leakedGuards = [...this.gcDomain.activeGuards];
+    const residualAccessCount = this.gcDomain.accessTable.size;
+
+    // 核对补充 #6：U10 前置（第 1 步借用计数归零）不满足时不运行用户钩子，直接干净关域并清理元数据
+    if (leakedGuards.length > 0 || residualAccessCount > 0) {
+      const residual = [...this.gcDomain.liveObjs].filter((o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && o.rc > 0);
+      closeGcDomain(this.gcDomain);
+      this.htab.state = "MetadataReleased";
+      this.atab.finishDomainMetadata(false);
+      this.goldenRecorder.record({
+        kind: "domain_end",
+        residualCount: residual.length,
+        leakedGuardCount: leakedGuards.length,
+        outcome: "fail",
+      });
+      return {
+        residual,
+        leakedGuards,
+        residualAccessCount,
+        terminalPhase: "Done",
+        fatalCode: "NONE",
+        fatalFault: null,
+        firstFault: opts?.initialFault ?? null,
+        claimedFullCleanup: false,
+        cycleLeakDetected: false,
+        diagnostics: [],
+      };
+    }
+
+    // 正常出口（非故障拆除）：静止安全点审计（与既有黄金事件流 01～04 保持逐字一致）
     if (
+      opts?.initialFault === undefined &&
       isQuiescentSafepoint(this.gcDomain) &&
-      this.gcDomain.activeGuards.length === 0 &&
-      this.gcDomain.accessTable.size === 0 &&
       (this.gcDomain.auditMode !== "off" || this.gcDomain.truthCheckOnly) &&
       this.gcDomain.allObjs.length > 0
     ) {
       runGcSafepointAudit(this.gcHost, this.auditView, "<endGcDomain>");
     }
-    const report = endGcDomain(this.gcDomain);
-    const outcome = report.leakedGuards.length > 0 || report.residualAccessCount > 0 || report.residual.length > 0 ? "fail" : "pass";
+
+    const cursor = this.gcDomain.teardownCursor;
+    if (opts?.initialFault !== undefined && cursor.faultCount === 0) {
+      cursor.faultCount = 1;
+      cursor.firstFault = opts.initialFault;
+      cursor.teardownMode = "FaultTeardown";
+      this.gcDomain.teardownFaulting = true;
+    }
+
+    // 第 2.1 步：句柄表 Destroying → Drained（表头保留至第 7 步）
+    if (this.teardownPhase() === "Idle") {
+      if (this.htab.state === "Open") {
+        this.domainTeardownEnterS2_1(site);
+        const totalEntries = this.htab.entries.length;
+        for (let idx = 0; idx < totalEntries && this.teardownPhase() === "S2_1"; idx++) {
+          if (!this.htab.pending.has(idx)) continue;
+          this.domainTeardownS2_1StartItem(idx, site);
+          if (this.teardownPhase() !== "S2_1") break;
+          const e = this.htab.entries[idx];
+          if (e !== undefined && e.state === "DestroyingItem") {
+            const count = Math.max(1, e.destroySteps?.length ?? 0);
+            for (let f = 1; f <= count && this.teardownPhase() === "S2_1"; f++) {
+              this.domainTeardownS2_1DropField(idx, f, { site });
+            }
+            if (this.teardownPhase() === "S2_1") {
+              this.domainTeardownS2_1CommitItem(idx, site);
+            }
+          }
+        }
+        if (this.teardownPhase() === "S2_1") {
+          this.domainTeardownS2_1FinishToDrained(site);
+        }
+      } else {
+        // 句柄表已被显式 destroyHandleTable 排空（如 jrt_tests）：直接衔接后续阶段
+        cursor.phase = this.gcDomain.gcPolicy === "cyclic" ? "S2_2" : "S2_3";
+        cursor.subStep = cursor.phase === "S2_2" ? "Mark" : "None";
+      }
+    }
+
+    // 第 2.2 步：cyclic 封闭前后备追踪（仅本域分配过 gc 且有活对象时执行；rc_only 跳过）
+    if (this.teardownPhase() === "S2_2") {
+      if (this.gcDomain.allocCount > 0 && this.gcDomain.liveObjs.size > 0) {
+        this.domainTeardownS2_2MarkAndFreeze(site);
+        runDomainSweepToReset(this.gcHost, this.gcDomain, site, (code, s) => this.emitTeardownDiag(code, s));
+        if (this.teardownPhase() === "S2_2") {
+          cursor.phase = "S2_3";
+          cursor.subStep = "None";
+          cursor.itemCursor = this.tlsSlots.length;
+        }
+      } else {
+        cursor.phase = "S2_3";
+        cursor.subStep = "None";
+        cursor.itemCursor = this.tlsSlots.length;
+      }
+    }
+
+    // 第 2.3 步：@tls static 逆初始化序封闭并析构（常规 .jn 程序为空）
+    if (this.teardownPhase() === "S2_3") {
+      const liveTlsIds = this.tlsSlots
+        .filter((s) => s.state === "Live")
+        .map((s) => s.id)
+        .sort((a, b) => b - a);
+      if (liveTlsIds.length === 0) {
+        cursor.phase = "S3";
+      } else {
+        for (const id of liveTlsIds) {
+          if (this.teardownPhase() !== "S2_3") break;
+          this.domainTeardownS2_3DropTls(id, { site });
+        }
+      }
+    }
+
+    // 第 3 步：撤销根登记（保留防御保留句柄复合根）
+    if (this.teardownPhase() === "S3") {
+      this.domainTeardownS3UnregisterRoots(site);
+    }
+
+    // 第 4 步：不可逆封闭域入口
+    if (this.teardownPhase() === "S4") {
+      this.domainTeardownS4SealDomain(site);
+    }
+
+    // 第 5 步：最终清扫（按 gc_policy 分流）
+    if (this.teardownPhase() === "S5") {
+      this.domainTeardownS5Dispatch(site);
+      if (this.teardownPhase() === "S5" && cursor.subStep === "WeakInval") {
+        runDomainSweepToReset(this.gcHost, this.gcDomain, site, (code, s) => this.emitTeardownDiag(code, s));
+        if (this.teardownPhase() === "S5") {
+          cursor.phase = "S6";
+          cursor.subStep = "None";
+        }
+      }
+    }
+
+    // 第 6 步：排空 pending_free
+    if (this.teardownPhase() === "S6") {
+      this.domainTeardownS6DrainPendingFree(site);
+    }
+
+    // 第 7 步：清空元数据
+    if (this.teardownPhase() === "S7") {
+      this.domainTeardownS7ReleaseMetadata(site);
+    }
+
+    // Fatal 终态兜底关闭域，防跨 test 状态泄漏
+    if (this.teardownPhase() === "Fatal" && !this.gcDomain.closed) {
+      closeGcDomain(this.gcDomain);
+    }
+
+    const residual = [...this.gcDomain.liveObjs].filter((o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && o.rc > 0);
+    const outcome =
+      cursor.fatalFault !== null || cursor.firstFault !== null
+        ? "fault"
+        : leakedGuards.length > 0 || residualAccessCount > 0 || (this.strictGcCycles && cursor.cycleLeakDetected)
+          ? "fail"
+          : "pass";
     this.goldenRecorder.record({
       kind: "domain_end",
-      residualCount: report.residual.length,
-      leakedGuardCount: report.leakedGuards.length,
+      residualCount: residual.length,
+      leakedGuardCount: leakedGuards.length,
       outcome,
     });
-    return report;
+
+    return {
+      residual,
+      leakedGuards,
+      residualAccessCount,
+      terminalPhase: cursor.phase,
+      fatalCode: cursor.fatalCode,
+      fatalFault: cursor.fatalFault,
+      firstFault: cursor.firstFault,
+      claimedFullCleanup: cursor.claimedFullCleanup,
+      cycleLeakDetected: cursor.cycleLeakDetected,
+      diagnostics: [...cursor.diagnostics],
+    };
   }
 
   /** S2.6：登记运行期 GC 类型描述符（同步写入 Runtime 持久表与当前域 typeTable） */
@@ -2378,53 +3431,129 @@ export class Runtime {
   }
 
   /**
-   * 句柄表的销毁期协议（next/05 §2.2.1 第 1～6 条 = S-18；设计卡 §2.8）：表置 `Destroying`；工作集 = 全部 `Live` 与 `Deferred` 表项，
-   * 按**表项序号升序**逐项处理（钩子里的级联析构可能提前把后面的项处理掉并移出工作集，轮到时已不在）；处理完表进入 `Drained`。
-   * 只在 `jrt_tests` 里调用（J5 取 A）：域结束的完整顺序在 next/03 §12，`run.ts` 不模拟
+   * 句柄表的销毁期协议（next/05 §2.2.1 第 1～6 条 = S-18；next/03 §12 第 2.1 步）：
+   * 表置 `Destroying`；工作集 = 全部 `Live` 与 `Deferred` 表项，按表项序号升序经三层续点逐项逐字段处理；
+   * 处理完表进入 `Drained`（表头保留至第 7 步）。遇首次可恢复故障继续完成其余表项后再重抛，遇二次故障或致命故障立即中止并抛出。
    */
   destroyHandleTable(site: string): void {
     const t = this.htab;
     if (t.state !== "Open") return;
-    t.state = "Destroying";
-    t.entries.forEach((e, i) => {
-      if (e.state === "Live" || e.state === "Deferred") t.pending.add(i);
-    });
-    for (const idx of [...t.pending].sort((a, b) => a - b)) {
-      if (t.pending.has(idx)) this.destroyEntry(idx, site);
+    this.domainTeardownEnterS2_1(site);
+    const cursor = this.gcDomain.teardownCursor;
+    const total = t.entries.length;
+    for (let idx = 0; idx < total && cursor.phase === "S2_1"; idx++) {
+      if (!t.pending.has(idx)) continue;
+      this.domainTeardownS2_1StartItem(idx, site);
+      if (cursor.phase !== "S2_1") break;
+      const e = t.entries[idx];
+      if (e !== undefined && e.state === "DestroyingItem") {
+        const count = Math.max(1, e.destroySteps?.length ?? 0);
+        for (let f = 1; f <= count && cursor.phase === "S2_1"; f++) {
+          this.domainTeardownS2_1DropField(idx, f, { site });
+        }
+        if (cursor.phase === "S2_1") {
+          this.domainTeardownS2_1CommitItem(idx, site);
+        }
+      }
     }
-    t.state = "Drained";
+    if (cursor.phase === "S2_1") {
+      this.domainTeardownS2_1FinishToDrained(site);
+    }
+    if (cursor.fatalFault !== null) throw cursor.fatalFault;
+    if (cursor.firstFault !== null) throw cursor.firstFault;
   }
 
-  /**
-   * 销毁期处理一个表项（先移出工作集再动手，钩子里再级联到它时已判为“已处理”）：计数为 0 → `gen++`（`Deferred` 已递增不重复）→ 完整合成析构并释放；
-   * 计数非 0（合法程序不可达，防御分支）→ `gen++`、不析构不释放、记轻微事件（严格模式抛可恢复级故障），跳过即定局，之后也不补做析构
-   */
-  private destroyEntry(idx: number, site: string): void {
+  /** S2.7-2（K7-D1 / K7-D5）：钩子内级联主柄析构处理仍在工作集里的表项（不重做、不报 DOUBLE_DROP） */
+  private destroyEntryCascadeInS2_1(idx: number, site: string): void {
     const t = this.htab;
+    const cursor = this.gcDomain.teardownCursor;
     t.pending.delete(idx);
     const e = t.entries[idx]!;
     if (e.borrow !== 0) {
-      const ev: MinorEvent = { kind: "HANDLE_DESTROY_WITH_LIVE_GUARD", idx, gen: e.gen, site, lockSites: [...e.lockSites] };
-      if (this.strict) {
-        throw new Fault("HANDLE_DESTROY_WITH_LIVE_GUARD", `句柄表销毁时表项 ${idx}#${e.gen} 仍有存活 guard（取得于 ${e.lockSites.join("、")}）`, site);
+      const prevGen = e.gen;
+      if (e.state === "Live") {
+        e.gen++;
+        e.genBumps++;
       }
-      this.minorEvents.push(ev);
-      this.goldenRecorder.record({ kind: "diag_event", level: "minor", code: ev.kind, site });
-      if (e.state === "Live") e.gen++;
-      e.state = "Deferred";
+      e.state = "Retained";
+      const ev: MinorEvent = {
+        kind: "HANDLE_DESTROY_WITH_LIVE_GUARD",
+        idx,
+        gen: prevGen,
+        site,
+        lockSites: [...e.lockSites],
+      };
+      if (this.strict) {
+        const err = new Fault(
+          "HANDLE_DESTROY_WITH_LIVE_GUARD",
+          `句柄表销毁时表项 ${idx}#${prevGen} 仍有存活 guard（取得于 ${e.lockSites.join("、")}）`,
+          site,
+        );
+        const rec = recordTeardownFault(this.gcHost, this.gcDomain, err, site, (code, s) => this.emitTeardownDiag(code, s));
+        if (cursor.phase === "Fatal" && rec.fault !== undefined) throw rec.fault;
+        return;
+      }
+      this.emitTeardownDiag("HANDLE_DESTROY_WITH_LIVE_GUARD", site, ev);
       return;
     }
-    if (e.state === "Live") e.gen++;
-    this.finishHandleDestroy(e, idx, site);
+    if (e.state === "Live") {
+      e.gen++;
+      e.genBumps++;
+    }
+    e.state = "DestroyingItem";
+    const steps = e.cell !== null && e.cell.state === "alive" ? this.buildValueTeardownSteps(e.cell.value, site) : [];
+    e.destroySteps = steps;
+    e.destroyFieldCursor = 0;
+    for (let i = 0; i < steps.length && this.teardownPhase() !== "Fatal"; i++) {
+      try {
+        steps[i]!();
+      } catch (err) {
+        const rec = recordTeardownFault(this.gcHost, this.gcDomain, err, site, (code, s) => this.emitTeardownDiag(code, s));
+        e.destroyFieldCursor = i + 1;
+        if (this.teardownPhase() === "Fatal" && rec.fault !== undefined) throw rec.fault;
+      }
+      e.destroyFieldCursor = i + 1;
+    }
+    if (this.teardownPhase() !== "Fatal") {
+      this.commitHandleEntry(e, idx, site);
+    }
+  }
+
+  /** 提交已完成字段析构的句柄表项：释放 cell 与 hobj、归还 Free/Retired 槽位（S-6 / K7-D1） */
+  private commitHandleEntry(e: HandleEntry, idx: number, site: string): void {
+    const cell = e.cell!;
+    const obj = e.obj!;
+    cell.state = "moved";
+    cell.dead = true;
+    cell.gen++;
+    this.release(obj, "hobj", site);
+    e.cell = null;
+    e.obj = null;
+    e.gcTypeIdx = 0;
+    e.borrow = 0;
+    e.lockSites = [];
+    e.destroySteps = null;
+    e.destroyFieldCursor = 0;
+    e.destroys++;
+    if (e.gen >= this.genCap) {
+      e.state = "Retired";
+    } else {
+      e.state = "Free";
+      const free = this.htab.free;
+      free.push(idx);
+      free.sort((a, b) => a - b);
+    }
   }
 
   /** 主柄析构（`dropValue` 的 handle 分支，§2.5） */
   private dropMainHandle(h: HandleV, site: string): void {
     const e = this.entryOf(h);
-    // 销毁期 / 销毁完（S-18 第 4 条）：目标仍在工作集里 → 立即按销毁期协议处理并移出工作集；已处理（gen 已递增或表已 Drained）→ 静默忽略，
+    // 销毁期 / 销毁完（S-18 第 4 条 / K7-D5）：目标仍在工作集里 → 立即按销毁期协议处理并移出工作集；已处理（gen 已递增或表已 Drained）→ 静默忽略，
     // 保证每个表项至多析构一次（不报 DOUBLE_DROP）
     if (this.htab.state !== "Open") {
-      if (e !== null && e.gen === h.gen && e.state === "Live" && this.htab.pending.has(h.idx)) this.destroyEntry(h.idx, site);
+      if (e !== null && e.gen === h.gen && e.state === "Live" && this.htab.pending.has(h.idx)) {
+        this.destroyEntryCascadeInS2_1(h.idx, site);
+      }
       return;
     }
     if (e === null || e.gen !== h.gen || e.state !== "Live") {
@@ -2439,17 +3568,18 @@ export class Runtime {
       this.minorEvents.push(ev);
       this.goldenRecorder.record({ kind: "diag_event", level: "minor", code: ev.kind, site });
       e.gen++;
+      e.genBumps++;
       e.state = "Deferred";
       return;
     }
     e.gen++;
+    e.genBumps++;
     this.finishHandleDestroy(e, h.idx, site);
   }
 
   /** 合成析构、释放对象、归还表项（`gen` 已递增）；到 `genCap` 退役，永不复用（S-6） */
   private finishHandleDestroy(e: HandleEntry, idx: number, site: string): void {
     const cell = e.cell!;
-    const obj = e.obj!;
     const savedGcTypeIdx = e.gcTypeIdx;
     e.state = "Free";
     e.gcTypeIdx = 0;
@@ -2459,21 +3589,7 @@ export class Runtime {
         this.dropValue(cell.value, site);
       });
     }
-    cell.state = "moved";
-    cell.dead = true;
-    cell.gen++;
-    this.release(obj, "hobj", site);
-    e.cell = null;
-    e.obj = null;
-    e.borrow = 0;
-    e.lockSites = [];
-    if (e.gen >= this.genCap) {
-      e.state = "Retired";
-    } else {
-      const free = this.htab.free;
-      free.push(idx);
-      free.sort((a, b) => a - b);
-    }
+    this.commitHandleEntry(e, idx, site);
   }
 
   /** guard 析构 = 解锁（§2.6）：`release` 兜底恰好一次；计数下溢是内部断言（FC-1） */
@@ -2580,22 +3696,49 @@ export class Runtime {
     return c;
   }
 
-  /** 作用域出口（JRT-INV-1 机制 1、FC-10）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根 */
+  /** 作用域出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根 */
   exit(site: string): void {
     const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：exit 无对应 enter");
+    let firstFault: Fault | null = null;
     try {
-      this.tend(top.tmp0, site);
+      try {
+        this.tend(top.tmp0, site);
+      } catch (err) {
+        if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
+        if (this.gcDomain.teardownFaulting) {
+          throw new Fault(
+            "FAULT_DURING_TEARDOWN",
+            `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
+            site,
+          );
+        }
+        if (top.cells.length === 0) throw err;
+        firstFault = err;
+        this.gcDomain.teardownFaulting = true;
+      }
       while (top.cells.length > 0) {
         const c = top.cells[top.cells.length - 1]!;
         if (c.owned && c.state === "alive") {
           // 检查先于破坏：writeGate 抛 RUNTIME_BORROW_VIOLATION 时不破坏 c
-          this.writeGate(c, "drop", site);
+          try {
+            this.writeGate(c, "drop", site);
+          } catch (err) {
+            if (this.gcDomain.teardownFaulting && err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
+              throw new Fault("FAULT_DURING_TEARDOWN", `故障拆除退栈期间再次触发故障（原故障 ${err.fault}）：${err.message}`, site);
+            }
+            throw err;
+          }
         }
+        let cellErr: unknown = null;
+        let hasCellErr = false;
         try {
           if (c.owned && c.state === "alive") {
             this.dropValue(c.value, site, true);
           }
+        } catch (err) {
+          cellErr = err;
+          hasCellErr = true;
         } finally {
           c.state = "moved";
           c.dead = true;
@@ -2608,6 +3751,22 @@ export class Runtime {
           }
           this.unlinkCellGcRoot(c, site);
         }
+        if (hasCellErr) {
+          if (!(cellErr instanceof Fault)) throw cellErr;
+          if (JN_GC_FATAL_FAULT_CODES.has(cellErr.fault)) throw cellErr;
+          if (this.gcDomain.teardownFaulting || firstFault !== null) {
+            // D333 闭环：故障拆除态下二次可恢复故障立即升格致命 FAULT_DURING_TEARDOWN
+            throw new Fault(
+              "FAULT_DURING_TEARDOWN",
+              `作用域故障拆除退栈期间再次触发可恢复故障（原故障 ${cellErr.fault}）：${cellErr.message}`,
+              site,
+            );
+          }
+          // 若本层已无剩余局部（含 jrt_tests.ts:6571 单局部基线），直接原样抛出首次故障；否则转入故障拆除态继续退栈剩余局部
+          if (top.cells.length === 0) throw cellErr;
+          firstFault = cellErr;
+          this.gcDomain.teardownFaulting = true;
+        }
       }
       // rcheck 围栏出口审计（J4、FC-17；台账 D140 改按令牌记账）：必须在本层语句临时与单元全部析构之后
       if (top.fence !== undefined && top.fence.outstanding !== 0) {
@@ -2618,11 +3777,76 @@ export class Runtime {
       const si = this.scopes.lastIndexOf(top);
       if (si >= 0) this.scopes.splice(si, 1);
     }
+    if (firstFault !== null) throw firstFault;
   }
 
   /** return / ? / raise：从当前作用域起逐层退出到第 depth 层（含） */
   unwindTo(depth: number, site: string): void {
     while (this.scopes.length > depth) this.exit(site);
+  }
+
+  /**
+   * S2.7-2（Q1 选 A / D333 / next/02 §11.3 #1/#3/#4）：
+   * 仅用于可恢复 Fault 异常出口的第 1 步 LIFO 退栈展开：置域级故障拆除态（faultCount = 1），
+   * 逐层展开进入水位之上的 scopes 与 temps；期间再遇可恢复 Fault 立即升格致命 FAULT_DURING_TEARDOWN 并返回该致命故障。
+   */
+  unwindForFaultTeardown(scopeDepth0: number, tempMark0: number, initialFault: Fault, site: string): Fault {
+    const cursor = this.gcDomain.teardownCursor;
+    if (cursor.faultCount === 0) {
+      cursor.faultCount = 1;
+      cursor.firstFault = initialFault;
+      cursor.teardownMode = "FaultTeardown";
+    }
+    this.gcDomain.teardownFaulting = true;
+    try {
+      while (this.scopes.length > scopeDepth0) {
+        this.exit(site);
+      }
+      this.tend(tempMark0, site);
+      return initialFault;
+    } catch (err) {
+      if (!(err instanceof Fault)) throw err;
+      const fatal = JN_GC_FATAL_FAULT_CODES.has(err.fault)
+        ? err
+        : new Fault(
+            "FAULT_DURING_TEARDOWN",
+            `第 1 步故障退栈展开期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
+            site,
+          );
+      cursor.phase = "Fatal";
+      cursor.fatalCode = fatal.fault;
+      cursor.fatalFault = fatal;
+      cursor.claimedFullCleanup = false;
+      if (fatal.fault === "FAULT_DURING_TEARDOWN" && cursor.faultCount < 2) {
+        cursor.faultCount = 2;
+      }
+      this.emitTeardownDiag(fatal.fault, site);
+      this.discardScopesAndTempsTo(scopeDepth0, tempMark0);
+      return fatal;
+    }
+  }
+
+  /**
+   * S2.7-2（FC-S272-6）：非可恢复异常出口或 Fatal 中止后的静默水位复位，
+   * 绝不运行任何用户析构钩子，仅截断残余 scopes/temps 并摘除陈旧复合根以防污染同 Runtime 下一个 test。
+   */
+  discardScopesAndTempsTo(scopeDepth0: number, tempMark0: number): void {
+    while (this.scopes.length > scopeDepth0) {
+      const top = this.scopes.pop()!;
+      for (const c of top.cells) {
+        c.state = "moved";
+        c.dead = true;
+        c.gen++;
+        this.unlinkCellGcRoot(c, "<discard_scope>");
+      }
+    }
+    while (this.temps.length > tempMark0) {
+      const c = this.temps.pop()!;
+      c.state = "moved";
+      c.dead = true;
+      c.gen++;
+      this.unlinkCellGcRoot(c, "<discard_temp>");
+    }
   }
 
   get depth(): number {
@@ -4310,8 +5534,9 @@ export class Runtime {
     return this.temps.length;
   }
 
-  /** 语句出口（JRT-INV-1 机制 1、FC-10）：先析构（c 留在 this.temps 栈顶，alreadyTracked=true），finally 中置 moved/dead/gen++、弹出并原位摘根 */
+  /** 语句出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构（c 留在 this.temps 栈顶，alreadyTracked=true），finally 中置 moved/dead/gen++、弹出并原位摘根 */
   tend(mark: number, site: string): void {
+    let firstFault: Fault | null = null;
     while (this.temps.length > mark) {
       const c = this.temps[this.temps.length - 1];
       if (c === undefined) break;
@@ -4321,13 +5546,21 @@ export class Runtime {
         } catch (err) {
           const ti = this.temps.lastIndexOf(c);
           if (ti >= 0) this.temps.splice(ti, 1);
+          if (this.gcDomain.teardownFaulting && err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
+            throw new Fault("FAULT_DURING_TEARDOWN", `语句临时故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`, site);
+          }
           throw err;
         }
       }
+      let tempErr: unknown = null;
+      let hasTempErr = false;
       try {
         if (c.owned && c.state === "alive") {
           this.dropValue(c.value, site, true);
         }
+      } catch (err) {
+        tempErr = err;
+        hasTempErr = true;
       } finally {
         c.state = "moved";
         c.dead = true;
@@ -4340,7 +5573,22 @@ export class Runtime {
         }
         this.unlinkCellGcRoot(c, site);
       }
+      if (hasTempErr) {
+        if (!(tempErr instanceof Fault)) throw tempErr;
+        if (JN_GC_FATAL_FAULT_CODES.has(tempErr.fault)) throw tempErr;
+        if (this.gcDomain.teardownFaulting || firstFault !== null) {
+          throw new Fault(
+            "FAULT_DURING_TEARDOWN",
+            `语句临时故障拆除期间再次触发可恢复故障（原故障 ${tempErr.fault}）：${tempErr.message}`,
+            site,
+          );
+        }
+        if (this.temps.length <= mark) throw tempErr;
+        firstFault = tempErr;
+        this.gcDomain.teardownFaulting = true;
+      }
     }
+    if (firstFault !== null) throw firstFault;
   }
 
   /** 右值当位置用：放入语句级临时 */
