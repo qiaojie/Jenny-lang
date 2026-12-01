@@ -5,6 +5,7 @@
 // 零外部网络、零 /bin/sh / bash / tar 依赖；Windows 与 Linux 均原生一键全绿。
 // ============================================================================
 
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -838,6 +839,93 @@ async function main(): Promise<void> {
       "agy",
     );
     expect("2.7i parsePackedCliOutput 提取文本与 sessionId", parsedCli.ok && parsedCli.sessionId === "s1" && parsedCli.replyText.includes("module a"));
+
+    // R2 / H09：CLI 错误信封（is_error: true 与 error 字段）判定、费用保留与 Bearer 脱敏
+    const parsedIsErr = parsePackedCliOutput(
+      JSON.stringify({
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        session_id: "err-sid-1",
+        total_cost_usd: 0.004,
+        result: "API Error: 529 Overloaded (auth: Bearer sk-cli-leak-998877)",
+      }),
+      "claude",
+    );
+    expect(
+      "2.7j R2 parsePackedCliOutput 识别 is_error:true 返回 ok:false，保留 costUsd 并脱敏 Bearer",
+      !parsedIsErr.ok &&
+        parsedIsErr.replyText === "" &&
+        parsedIsErr.costUsd === 0.004 &&
+        parsedIsErr.error !== undefined &&
+        parsedIsErr.error.includes("529") &&
+        !parsedIsErr.error.includes("sk-cli-leak-998877") &&
+        parsedIsErr.error.includes("***"),
+      JSON.stringify(parsedIsErr),
+    );
+
+    const parsedErrField = parsePackedCliOutput(
+      JSON.stringify({
+        type: "error",
+        error: { message: "invalid auth Bearer sk-err-776655" },
+      }),
+      "agy",
+    );
+    expect(
+      "2.7k R2 parsePackedCliOutput 识别 error 对象信封并脱敏 Bearer",
+      !parsedErrField.ok &&
+        parsedErrField.error !== undefined &&
+        !parsedErrField.error.includes("sk-err-776655") &&
+        parsedErrField.error.includes("***"),
+      JSON.stringify(parsedErrField),
+    );
+
+    const seenResumeArgs: string[][] = [];
+    const cliErrSession = createCliChatSession({
+      cli: "claude",
+      model: "haiku-4.5-low",
+      systemPrompt: "SYS_ERR_TEST",
+      repoRoot: fakeRepo,
+      worktreePath: fakeWt,
+      spawnCli: async (req) => {
+        seenResumeArgs.push([...req.args]);
+        if (seenResumeArgs.length === 1) {
+          return {
+            code: 0,
+            stdout: JSON.stringify({
+              type: "result",
+              is_error: true,
+              session_id: "poison-sid",
+              result: "API Error: 529 Overloaded",
+            }),
+            stderr: "",
+          };
+        }
+        return {
+          code: 0,
+          stdout: JSON.stringify({
+            type: "result",
+            is_error: false,
+            session_id: "good-sid",
+            result: "ok-turn-2",
+          }),
+          stderr: "",
+        };
+      },
+    });
+    const errSessT1 = await cliErrSession.sendTurn("TRY_1");
+    const errSessT2 = await cliErrSession.sendTurn("TRY_2");
+    cliErrSession.close();
+    expect(
+      "2.7l R2 createCliChatSession 首轮 is_error:true 时不污染 sessionId，次轮不携带 --resume poison-sid 且仍合并系统提示",
+      !errSessT1.ok &&
+        errSessT2.ok &&
+        seenResumeArgs.length === 2 &&
+        !seenResumeArgs[1]!.includes("--resume") &&
+        !seenResumeArgs[1]!.includes("poison-sid") &&
+        seenResumeArgs[1]![seenResumeArgs[1]!.indexOf("-p") + 1]!.includes("SYS_ERR_TEST"),
+      JSON.stringify({ t1: errSessT1.ok, t2: errSessT2.ok, args2: seenResumeArgs[1] }),
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -987,6 +1075,72 @@ async function main(): Promise<void> {
         sumAnthropic[0]!.totalInputTokens === 1100 &&
         sumAnthropic[0]!.totalCachedTokens === 800 &&
         Math.abs(sumAnthropic[0]!.cacheHitRate - 800 / 1100) < 1e-9,
+    );
+
+    // R1 / H04：合法单行表达式闭包（经真实 jenny check 零诊断验证）SHR 零误报；非法 => 与非嵌套块注释精准命中
+    const closureValidJn = [
+      "module demo.closure_shr",
+      "",
+      "fn apply_i64(x: i64, f: fn(i64) -> i64) -> i64 {",
+      "  return f(x)",
+      "}",
+      "",
+      "pub fn compute(n: i64) -> i64 {",
+      "  val sublet: i64 = 3",
+      "  val step: fn(i64) -> i64 = fn(x: i64) -> i64 => x + 1",
+      "  val scaled: fn(i64) -> i64 = fn[sublet](v: i64) -> i64 => v * 2 + sublet",
+      "  val mk = fn(k: i64) -> fn(i64) -> i64 => fn(v: i64) -> i64 => v + 1",
+      "  val inner: fn(i64) -> i64 = mk(1)",
+      "  return apply_i64(step(n), scaled) + inner(n)",
+      "}",
+    ].join("\n");
+    const closureCheckDir = join(tmpRoot, "shr_closure_check");
+    writeRel(closureCheckDir, "Tapestry.toml", '[package]\nname = "demo"\nversion = "0.1.0"\nedition = "2026"\n');
+    const closureJnAbs = writeRel(closureCheckDir, "closure_shr.jn", closureValidJn);
+    const closureCheck = spawnSync(
+      process.execPath,
+      [join(repoRoot, "compiler/src/jenny.ts"), "check", closureJnAbs, "--ai-json"],
+      { encoding: "utf8", windowsHide: true },
+    );
+    const closureCheckJson = JSON.parse(closureCheck.stdout) as { errorCount: number; warningCount: number };
+    const closureShrHits = detectDeprecatedSyntaxHallucination(closureValidJn);
+    expect(
+      "3.9 R1 合法单行闭包（含捕获与返回函数类型闭包，真实 jenny check 零诊断）SHR 严格为 []",
+      closureCheck.status === 0 &&
+        closureCheckJson.errorCount === 0 &&
+        closureCheckJson.warningCount === 0 &&
+        closureShrHits.length === 0,
+      `checkStatus=${closureCheck.status} err=${closureCheckJson.errorCount} warn=${closureCheckJson.warningCount} shr=${JSON.stringify(closureShrHits)}`,
+    );
+
+    const badMatchInClosure = detectDeprecatedSyntaxHallucination(
+      "module demo\npub fn f(x: i64) -> i64 {\n  val g = fn(v: i64) -> i64 => match v { 0 => 1, _ -> 2 }\n  return g(x)\n}\n",
+    );
+    const badNamedFnArrow = detectDeprecatedSyntaxHallucination(
+      "module demo\npub fn f(x: i64) -> i64 => x + 1\n",
+    );
+    const badNamedFnReturningFnArrow = detectDeprecatedSyntaxHallucination(
+      "module demo\npub fn mk(k: i64) -> fn(i64) -> i64 => fn(v: i64) -> i64 => v + 1\n",
+    );
+    const badJsArrow = detectDeprecatedSyntaxHallucination(
+      "module demo\npub fn f() -> i64 {\n  val g = (x: i64) => x + 1\n  return g(1)\n}\n",
+    );
+    expect(
+      "3.10 R1 闭包内嵌套 match 臂 =>、具名函数 =>（含返回 fn 类型）、JS 箭头 => 全部命中",
+      badMatchInClosure.includes("=>") &&
+        badNamedFnArrow.includes("=>") &&
+        badNamedFnReturningFnArrow.includes("=>") &&
+        badJsArrow.includes("=>"),
+      JSON.stringify({ badMatchInClosure, badNamedFnArrow, badNamedFnReturningFnArrow, badJsArrow }),
+    );
+
+    const nonNestedBlockCommentHits = detectDeprecatedSyntaxHallucination(
+      "module demo\n/* outer /* inner */\nlet y = 1\nmatch y { 0 => 1, _ -> 2 }\n",
+    );
+    expect(
+      "3.11 R1 非嵌套块注释 /* a /* b */ 与 lexer.ts:237 对齐，精准检出后续 let 与 =>",
+      nonNestedBlockCommentHits.includes("let") && nonNestedBlockCommentHits.includes("=>"),
+      JSON.stringify(nonNestedBlockCommentHits),
     );
   });
 
@@ -1560,6 +1714,75 @@ async function main(): Promise<void> {
         midRes.reportIssue?.issue_kind === "CONTEXT_GAP" &&
         !existsSync(envMidReport.jnAbs) &&
         sha256File(envMidReport.jniAbs) === envMidReport.originalJniSha,
+    );
+
+    // 4E.5 R2 / H09：CLI 返回退出码 0 + is_error:true 错误信封时，主环首轮即以 FAILED_TRANSPORT 停止，零空转、零伪造 assistant 回复、保留费用记账
+    const envCliErr = createMiniWorktree("wt_path_e_clierr");
+    const telCliErr = join(tmpRoot, "tel_e5");
+    const fakeErrCliScript = writeRel(
+      tmpRoot,
+      "fake_cli_is_error.mjs",
+      [
+        "process.stdout.write(JSON.stringify({",
+        '  type: "result",',
+        '  subtype: "error_during_execution",',
+        "  is_error: true,",
+        '  session_id: "err-sid-do-not-resume",',
+        "  total_cost_usd: 0.003,",
+        '  result: "API Error: 529 Overloaded (Bearer sk-secret-in-cli-err-1234)",',
+        "}));",
+      ].join("\n") + "\n",
+    );
+    let cliCalls = 0;
+    const cliErrTracker = new BatchCostTracker(1.0);
+    const cliErrRes = await runPackedModuleCodingLoop({
+      repoRoot: telCliErr,
+      worktreePath: envCliErr.wtRoot,
+      batchId: "B-20261201-e2e-e5",
+      taskId: "T-20261201-e2e-e5",
+      targetModule: envCliErr.targetModule,
+      costTracker: cliErrTracker,
+      primary: {
+        label: "prim-cli-err",
+        cli: "claude",
+        model: "haiku-4.5-low",
+        prefixTier: "syntax_card",
+        maxCompileHealRounds: 3,
+      },
+      sessionFactory: (spec) =>
+        createCliChatSession({
+          cli: "claude",
+          model: spec.model,
+          systemPrompt: spec.systemPrompt,
+          repoRoot: telCliErr,
+          worktreePath: envCliErr.wtRoot,
+          costTracker: spec.costTracker,
+          queue: spec.queue,
+          cliBinOverride: process.execPath,
+          cliArgsPrefix: [fakeErrCliScript],
+          spawnCli: async (req) => {
+            cliCalls += 1;
+            const r = spawnSync(req.bin, req.args, { cwd: req.cwd, env: req.env, encoding: "utf8", windowsHide: true });
+            return { code: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
+          },
+        }),
+    });
+    const convFile = join(stdRunDir(telCliErr, "B-20261201-e2e-e5", "T-20261201-e2e-e5"), "conversations/prim-cli-err.json");
+    const convMsgs = JSON.parse(readFileSync(convFile, "utf8")) as ChatMessage[];
+    const cliErrAttempts = readTaskAttempts(telCliErr, "B-20261201-e2e-e5", "T-20261201-e2e-e5");
+    expect(
+      "4E.5 R2 CLI is_error:true 信封首轮即停 FAILED_TRANSPORT（cliCalls=1、compileHealUsed=0、无 assistant 污染、费用记账且密钥脱敏）",
+      cliErrRes.status === "FAILED_TRANSPORT" &&
+        cliCalls === 1 &&
+        cliErrRes.compileHealUsed === 0 &&
+        Math.abs(cliErrTracker.spentUsd - 0.003) < 1e-9 &&
+        cliErrAttempts.length === 1 &&
+        cliErrAttempts[0]!.reply_kind === "transport_error" &&
+        !(cliErrAttempts[0]!.error ?? "").includes("sk-secret-in-cli-err-1234") &&
+        convMsgs.every((m) => m.role !== "assistant") &&
+        sha256File(envCliErr.jniAbs) === envCliErr.originalJniSha &&
+        !existsSync(envCliErr.jnAbs),
+      `status=${cliErrRes.status} cliCalls=${cliCalls} compileHeal=${cliErrRes.compileHealUsed} spent=${cliErrTracker.spentUsd} err=${cliErrRes.error ?? ""}`,
     );
   });
 }

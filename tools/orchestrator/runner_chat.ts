@@ -798,7 +798,32 @@ function extractEnvelopeJson(stdout: string): unknown {
   return a >= 0 && b > a ? tryJson(t.slice(a, b + 1)) : undefined;
 }
 
-/** 解析 agy / claude --output-format json 信封中的纯文本回复、sessionId、usage 与费用 */
+function extractCliEnvelopeErrorMessage(raw: Record<string, unknown>): string {
+  const subtype = typeof raw["subtype"] === "string" && raw["subtype"].trim() !== "" ? raw["subtype"].trim() : "";
+  const errField = raw["error"];
+  let detail = "";
+  if (typeof errField === "string" && errField.trim() !== "") {
+    detail = errField.trim();
+  } else if (isRecord(errField)) {
+    if (typeof errField["message"] === "string" && errField["message"].trim() !== "") {
+      detail = errField["message"].trim();
+    } else {
+      detail = JSON.stringify(errField);
+    }
+  } else if (errField !== undefined && errField !== null && errField !== false) {
+    detail = String(errField);
+  } else if (typeof raw["result"] === "string" && raw["result"].trim() !== "") {
+    detail = raw["result"].trim();
+  } else if (typeof raw["message"] === "string" && raw["message"].trim() !== "") {
+    detail = raw["message"].trim();
+  }
+
+  const base = detail !== "" ? detail : "CLI 返回错误信封（is_error: true）";
+  const withSubtype = subtype !== "" && !base.includes(subtype) ? `[${subtype}] ${base}` : base;
+  return redactErrorText(withSubtype, []);
+}
+
+/** 解析 agy / claude --output-format json 信封中的纯文本回复、sessionId、usage 与费用（含 is_error / error 错误信封识别） */
 export function parsePackedCliOutput(stdout: string, _cli: "agy" | "claude"): ParsedPackedCliOutput {
   const raw = extractEnvelopeJson(stdout);
   if (!isRecord(raw)) {
@@ -809,6 +834,28 @@ export function parsePackedCliOutput(stdout: string, _cli: "agy" | "claude"): Pa
     (x): x is string => typeof x === "string" && x.trim() !== "",
   );
   const meta = normalizeChatUsage(raw);
+  const metaFields = {
+    ...(sid === undefined ? {} : { sessionId: sid }),
+    ...(meta.usage === undefined ? {} : { usage: meta.usage }),
+    ...(meta.costUsd === undefined ? {} : { costUsd: meta.costUsd }),
+    ...(meta.modelVersion === undefined ? {} : { modelVersion: meta.modelVersion }),
+  };
+
+  // 先识别 CLI 错误信封（claude/agy 在 API 过载/鉴权异常时可退出码 0 并带 is_error: true 或 error 字段）
+  const rawErr = raw["error"];
+  const hasExplicitErrorField =
+    rawErr !== undefined &&
+    rawErr !== null &&
+    rawErr !== false &&
+    !(typeof rawErr === "string" && rawErr.trim() === "");
+  if (raw["is_error"] === true || (raw["type"] === "error" && hasExplicitErrorField)) {
+    return {
+      ok: false,
+      replyText: "",
+      ...metaFields,
+      error: extractCliEnvelopeErrorMessage(raw),
+    };
+  }
 
   let replyText: string | null = null;
   if (typeof raw["result"] === "string") {
@@ -831,21 +878,17 @@ export function parsePackedCliOutput(stdout: string, _cli: "agy" | "claude"): Pa
     return {
       ok: false,
       replyText: "",
-      ...(sid === undefined ? {} : { sessionId: sid }),
-      ...(meta.usage === undefined ? {} : { usage: meta.usage }),
-      ...(meta.costUsd === undefined ? {} : { costUsd: meta.costUsd }),
-      ...(meta.modelVersion === undefined ? {} : { modelVersion: meta.modelVersion }),
-      error: "CLI JSON 信封缺少文本回复字段（result / response / text / message.content）",
+      ...metaFields,
+      error: hasExplicitErrorField
+        ? extractCliEnvelopeErrorMessage(raw)
+        : "CLI JSON 信封缺少文本回复字段（result / response / text / message.content）",
     };
   }
 
   return {
     ok: true,
     replyText,
-    ...(sid === undefined ? {} : { sessionId: sid }),
-    ...(meta.usage === undefined ? {} : { usage: meta.usage }),
-    ...(meta.costUsd === undefined ? {} : { costUsd: meta.costUsd }),
-    ...(meta.modelVersion === undefined ? {} : { modelVersion: meta.modelVersion }),
+    ...metaFields,
   };
 }
 
@@ -1001,15 +1044,12 @@ export function createCliChatSession(opts: CliChatSessionOptions): PackedCoderSe
     }
 
     const parsed = parsePackedCliOutput(spawned.stdout, opts.cli);
-    if (parsed.sessionId !== undefined) {
-      sessionId = parsed.sessionId;
-    }
     if (parsed.costUsd !== undefined) {
       opts.costTracker?.recordCost(parsed.costUsd);
     }
 
     if (spawned.code !== 0 || !parsed.ok) {
-      const errDetail = redact(
+      const errDetail = redactErrorText(
         [
           spawned.code !== 0 ? `${opts.cli} 退出码 ${spawned.code}` : "",
           parsed.error ?? "",
@@ -1017,6 +1057,7 @@ export function createCliChatSession(opts: CliChatSessionOptions): PackedCoderSe
         ]
           .filter((x) => x !== "")
           .join("；"),
+        [],
       );
       return {
         ok: false,
@@ -1028,6 +1069,11 @@ export function createCliChatSession(opts: CliChatSessionOptions): PackedCoderSe
         latencyMs: Date.now() - startedMs,
         error: errDetail || `${opts.cli} 执行失败`,
       };
+    }
+
+    // 仅在进程成功且信封非错误态时记录续聊 sessionId，防止错误会话 ID 污染后续轮次
+    if (parsed.sessionId !== undefined) {
+      sessionId = parsed.sessionId;
     }
 
     turnCount += 1;

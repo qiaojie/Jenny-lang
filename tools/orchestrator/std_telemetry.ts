@@ -14,6 +14,7 @@
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { lex, type Token } from "../../compiler/src/frontend/lexer.ts";
 import type { ReportIssueKind } from "./context_packer.ts";
 import { redact, redactDeep } from "./redact.ts";
 import type { ChatMessage } from "./runner_chat.ts";
@@ -219,106 +220,267 @@ export function readTaskAttempts(repoRoot: string, batchId: string, taskId: stri
 }
 
 // ---------------------------------------------------------------------------
-// 废止语法幻觉检测（SHR）
+// 废止语法幻觉检测（SHR —— 复用编译器 lexer.ts 词法真值源，按 ClosureExpr 文法精确区分合法闭包 =>）
 // ---------------------------------------------------------------------------
 
-/** 剥离行注释 //、块注释 /* ... *\/（支持嵌套）、双引号字符串与字符字面量（保留 Rust 风格生命周期 'a） */
-function stripCommentsAndStringsForShr(code: string): string {
-  const out: string[] = [];
-  let i = 0;
-  const n = code.length;
+const TYPE_PREFIX_CTORS: ReadonlySet<string> = new Set([
+  "heap",
+  "gc",
+  "raw",
+  "arena",
+  "handle",
+  "borrow",
+  "shared",
+  "dyn",
+  "mut",
+]);
 
-  while (i < n) {
-    const ch = code[i]!;
-    const next = i + 1 < n ? code[i + 1] : "";
-
-    // 行注释 //
-    if (ch === "/" && next === "/") {
-      i += 2;
-      while (i < n && code[i] !== "\n") i += 1;
-      continue;
+function skipBalancedPair(tokens: readonly Token[], start: number, open: string, close: string): number {
+  if (start >= tokens.length || tokens[start]!.value !== open) return -1;
+  let depth = 0;
+  for (let i = start; i < tokens.length; i += 1) {
+    const v = tokens[i]!.value;
+    if (v === open) depth += 1;
+    else if (v === close) {
+      depth -= 1;
+      if (depth === 0) return i + 1;
     }
-
-    // 块注释 /* ... */（支持嵌套）
-    if (ch === "/" && next === "*") {
-      let depth = 1;
-      i += 2;
-      while (i < n && depth > 0) {
-        if (code[i] === "/" && i + 1 < n && code[i + 1] === "*") {
-          depth += 1;
-          i += 2;
-        } else if (code[i] === "*" && i + 1 < n && code[i + 1] === "/") {
-          depth -= 1;
-          i += 2;
-        } else {
-          if (code[i] === "\n") out.push("\n");
-          i += 1;
-        }
-      }
-      out.push(" ");
-      continue;
-    }
-
-    // 双引号字符串字面量 "..."
-    if (ch === '"') {
-      out.push(" ");
-      i += 1;
-      while (i < n) {
-        const c = code[i]!;
-        if (c === "\\") {
-          i += 2;
-          continue;
-        }
-        if (c === '"') {
-          i += 1;
-          break;
-        }
-        if (c === "\n") out.push("\n");
-        i += 1;
-      }
-      continue;
-    }
-
-    // 字符字面量：'x' 或 '\n' / '\x41' / '\u{...}'（仅匹配闭合在同行的合法字符字面量，不吞掉 'a 生命周期）
-    if (ch === "'") {
-      const rest = code.slice(i);
-      const charLit = /^'(?:\\(?:u\{[0-9A-Fa-f]+\}|x[0-9A-Fa-f]{2}|.)|[^'\\\r\n])'/.exec(rest);
-      if (charLit !== null) {
-        out.push(" ");
-        i += charLit[0].length;
-        continue;
-      }
-    }
-
-    out.push(ch);
-    i += 1;
   }
-
-  return out.join("");
+  return -1;
 }
 
-const SHR_RULES: readonly { readonly id: string; readonly re: RegExp }[] = [
-  { id: "::", re: /::/ },
-  { id: "let", re: /(?:^|[\s{;])let\s+(?:mut\s+)?[A-Za-z_(]/m },
-  { id: "&mut", re: /&\s*mut\b/ },
-  { id: "lifetime('a)", re: /'[a-z_][a-z0-9_]*\b(?!')/ },
-  { id: "=>", re: /=>/ },
-  { id: "Option<", re: /\bOption\s*</ },
-  { id: "Result<", re: /\bResult\s*</ },
-];
+function skipAngleBalanced(tokens: readonly Token[], start: number): number {
+  if (start >= tokens.length || tokens[start]!.value !== "<") return -1;
+  let depth = 0;
+  for (let i = start; i < tokens.length; i += 1) {
+    const v = tokens[i]!.value;
+    if (v === "<") {
+      depth += 1;
+    } else if (v === ">") {
+      depth -= 1;
+      if (depth === 0) return i + 1;
+    } else if (v === ">>") {
+      depth -= 2;
+      if (depth <= 0) return i + 1;
+    } else if (v === "{" || v === "}" || v === ";" || v === "=>") {
+      return -1;
+    }
+  }
+  return -1;
+}
+
+function isTypePathHead(tok: Token | undefined): boolean {
+  if (tok === undefined) return false;
+  return tok.kind === "ident" || tok.value === "Self" || tok.value === "void";
+}
+
+function skipTypeName(tokens: readonly Token[], start: number): number {
+  if (!isTypePathHead(tokens[start])) return -1;
+  let p = start + 1;
+  if (tokens[p]?.value === "<") {
+    const after = skipAngleBalanced(tokens, p);
+    if (after < 0) return -1;
+    p = after;
+  }
+  while (tokens[p]?.value === "." && isTypePathHead(tokens[p + 1])) {
+    p += 2;
+    if (tokens[p]?.value === "<") {
+      const after = skipAngleBalanced(tokens, p);
+      if (after < 0) return -1;
+      p = after;
+    }
+  }
+  return p;
+}
+
+function skipTypeExpr(tokens: readonly Token[], start: number): number {
+  const tok = tokens[start];
+  if (tok === undefined) return -1;
+  let p = start;
+
+  if (TYPE_PREFIX_CTORS.has(tok.value)) {
+    p += 1;
+    if (tokens[p]?.value === "(") {
+      const afterOpts = skipBalancedPair(tokens, p, "(", ")");
+      if (afterOpts < 0) return -1;
+      p = afterOpts;
+    }
+    if (tokens[p]?.value === "?") p += 1;
+    const inner = skipTypeExpr(tokens, p);
+    if (inner < 0) return -1;
+    p = inner;
+  } else if (tok.value === "[") {
+    const afterBr = skipBalancedPair(tokens, p, "[", "]");
+    if (afterBr < 0) return -1;
+    const elem = skipTypeExpr(tokens, afterBr);
+    if (elem < 0) return -1;
+    p = elem;
+  } else if (tok.value === "(") {
+    const afterParen = skipBalancedPair(tokens, p, "(", ")");
+    if (afterParen < 0) return -1;
+    p = afterParen;
+  } else if (
+    tok.value === "fn" ||
+    (tok.value === "async" && tokens[p + 1]?.value === "fn")
+  ) {
+    if (tok.value === "async") p += 1;
+    p += 1; // 跳过 fn
+    const afterParams = skipBalancedPair(tokens, p, "(", ")");
+    if (afterParams < 0) return -1;
+    p = afterParams;
+    if (tokens[p]?.value === "->") {
+      const afterRet = skipReturnSpec(tokens, p + 1);
+      if (afterRet < 0) return -1;
+      p = afterRet;
+    }
+  } else {
+    const afterName = skipTypeName(tokens, p);
+    if (afterName < 0) return -1;
+    p = afterName;
+  }
+
+  while (tokens[p]?.value === "?") p += 1;
+  return p;
+}
+
+function skipReturnSpec(tokens: readonly Token[], start: number): number {
+  let p = skipTypeExpr(tokens, start);
+  if (p < 0) return -1;
+  if (tokens[p]?.value === "!") {
+    p += 1;
+    if (tokens[p]?.value === "(") {
+      const afterUnion = skipBalancedPair(tokens, p, "(", ")");
+      if (afterUnion < 0) return -1;
+      p = afterUnion;
+    } else if (isTypePathHead(tokens[p])) {
+      const afterErr = skipTypeName(tokens, p);
+      if (afterErr < 0) return -1;
+      p = afterErr;
+    }
+  }
+  return p;
+}
 
 /**
- * 轻量扫描 Jenny 已废止语法幻觉特征以观测 SHR（跳过 // / /* 注释、字符串与字符字面量）。
+ * 按现行 ClosureExpr 文法（fn [CaptureList] (ParamList) [-> ReturnSpec] => Expr）
+ * 收集所有属于合法单行表达式闭包头的 `=>` Token 下标；
+ * 具名函数头（fn <ident> ... -> ReturnSpec）会整体跳过其返回类型，防止返回 fn(...) 类型时误放行非法具名函数 =>。
+ */
+function collectValidClosureArrowIndices(tokens: readonly Token[]): ReadonlySet<number> {
+  const validArrows = new Set<number>();
+
+  const scanRange = (start: number, end: number): void => {
+    let i = start;
+    while (i < end) {
+      const cur = tokens[i]!;
+      if (cur.kind === "keyword" && cur.value === "fn" && i + 1 < end) {
+        const next = tokens[i + 1]!;
+
+        // 1. 具名函数声明头：fn <ident> [<...>] (...) [-> ReturnSpec] —— 绝不允许以 => 作函数体
+        if (next.kind === "ident") {
+          let p = i + 2;
+          if (p < end && tokens[p]!.value === "<") {
+            const afterGen = skipAngleBalanced(tokens, p);
+            if (afterGen >= 0 && afterGen <= end) p = afterGen;
+          }
+          if (p < end && tokens[p]!.value === "(") {
+            const afterParams = skipBalancedPair(tokens, p, "(", ")");
+            if (afterParams >= 0 && afterParams <= end) {
+              p = afterParams;
+              if (p < end && tokens[p]!.value === "->") {
+                const afterRet = skipReturnSpec(tokens, p + 1);
+                if (afterRet >= 0 && afterRet <= end) p = afterRet;
+              }
+              i = p;
+              continue;
+            }
+          }
+        }
+
+        // 2. 匿名闭包头：fn [CaptureList] (ParamList) [-> ReturnSpec] (=> Expr | Block)
+        if (next.value === "[" || next.value === "(") {
+          let p = i + 1;
+          if (tokens[p]!.value === "[") {
+            const afterCap = skipBalancedPair(tokens, p, "[", "]");
+            if (afterCap < 0 || afterCap > end) {
+              i += 1;
+              continue;
+            }
+            // 捕获初始化表达式内可能嵌套单行闭包，如 fn[a = fn(z: i64) => z](...) => ...
+            scanRange(p + 1, afterCap - 1);
+            p = afterCap;
+          }
+          if (p < end && tokens[p]!.value === "(") {
+            const afterParams = skipBalancedPair(tokens, p, "(", ")");
+            if (afterParams >= 0 && afterParams <= end) {
+              p = afterParams;
+              if (p < end && tokens[p]!.value === "->") {
+                const afterRet = skipReturnSpec(tokens, p + 1);
+                if (afterRet < 0 || afterRet > end) {
+                  i += 1;
+                  continue;
+                }
+                p = afterRet;
+              }
+              if (p < end && tokens[p]!.value === "=>") {
+                validArrows.add(p);
+                i = p + 1;
+                continue;
+              }
+              i = p;
+              continue;
+            }
+          }
+        }
+      }
+      i += 1;
+    }
+  };
+
+  scanRange(0, tokens.length);
+  return validArrows;
+}
+
+/**
+ * 复用编译器 lexer.ts 词法真值源扫描 Jenny 已废止语法幻觉特征以观测 SHR：
+ * - 与 compiler/src/frontend/lexer.ts 100% 共享注释（含非嵌套块注释）、字符串、字符字面量与品牌移除诊断规则；
+ * - 精准区分合法单行闭包 `fn(...) [-> T] => expr` 与非法 `=>`（match 臂 `=>`、JS 箭头、具名函数 `=>`）。
  * 返回命中的特征标签列表（空数组 = 零废止语法幻觉）。
  */
 export function detectDeprecatedSyntaxHallucination(jnCode: string): readonly string[] {
-  const cleaned = stripCommentsAndStringsForShr(jnCode);
-  const hits: string[] = [];
-  for (const rule of SHR_RULES) {
-    if (rule.re.test(cleaned)) {
-      hits.push(rule.id);
-    }
+  const lx = lex(jnCode, "<shr>");
+  const tokens: readonly Token[] = lx.tokens.filter((t) => t.kind !== "eof" && t.asi !== true);
+  const validClosureArrows = collectValidClosureArrowIndices(tokens);
+
+  let hasDoubleColon = false;
+  let hasLet = false;
+  let hasRefMut = false;
+  let hasLifetime =
+    lx.tokens.some((t) => t.afterRemovedBrand === true) ||
+    lx.diagnostics.some((d) => d.message.includes("品牌"));
+  let hasBadArrow = false;
+  let hasOption = false;
+  let hasResult = false;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const t = tokens[i]!;
+    const next = tokens[i + 1];
+    if (t.value === "::") hasDoubleColon = true;
+    if (t.kind === "ident" && t.value === "let") hasLet = true;
+    if (t.value === "&" && next?.value === "mut") hasRefMut = true;
+    if (t.value === "=>" && !validClosureArrows.has(i)) hasBadArrow = true;
+    if (t.kind === "ident" && t.value === "Option" && next?.value === "<") hasOption = true;
+    if (t.kind === "ident" && t.value === "Result" && next?.value === "<") hasResult = true;
   }
+
+  const hits: string[] = [];
+  if (hasDoubleColon) hits.push("::");
+  if (hasLet) hits.push("let");
+  if (hasRefMut) hits.push("&mut");
+  if (hasLifetime) hits.push("lifetime('a)");
+  if (hasBadArrow) hits.push("=>");
+  if (hasOption) hits.push("Option<");
+  if (hasResult) hits.push("Result<");
   return hits;
 }
 
