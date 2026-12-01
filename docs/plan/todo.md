@@ -2,7 +2,7 @@
 
 > **用途：** 汇总当前待执行的计划与任务，完成一项勾选一项。本表只是索引，各类事实以权威来源为准：任务状态看交接单与 `node tools/tickets.ts --active-only`，缺陷看[台账](../ledger/compiler.md)，排期看 [S2 收官计划](./s2_closure_execution_plan.md)，裁定看提案与交接单。
 > **维护：** 完成后把 `[ ]` 改成 `[x]`，行尾补“✅ 日期 · 合入提交或报告链接”；新增待办写在对应分组末尾。整组完成后移到文末“已完成”。
-> **最后更新：** 2026-12-01（主线：`S2.6-2a`（`c3e9ae54`）与 `S2.6-2b`（`0d23b7bf`）均已验收合入本地 `develop`，起草 `S2.6` 收尾单 `S2.6-3` 交接单与批次，待用户审阅附 1 后推送开跑；`S2.7` 前须先裁定 next/03 §6.4 与 runtime/04 §3.2 的两处措辞差异；§4 并行线：`Orch-Std-1`（`0be74867`）、`Orch-Std-2a`（`a1807237`）与 `Orch-Std-2b` 均已独立验收合入 `develop`，起草 `Orch-Std-3` 手动单 [`T-20261201-orch-std-3-pipeline-corpus`](../handoff/T-20261201-orch-std-3-pipeline-corpus.md)；同日起草 `P-36` 标准库四层架构提案（`fc954550`）；此前同日：`S2.6-1`、`B3`、`B2`、`S2.6` 结构设计卡、`D324` 已合入；编排器回归提速等改进单待独立验收）
+> **最后更新：** 2026-12-01（主线：`S2.6` 四单全部验收合入；`S2.7` 前置规范冲突登记 `G-48` 并经用户选 A，按用户确认拆两单起草 `S2.7-1` 与 `S2.7-2` 交接单及批次，待用户审阅附 1 后按序推送开跑，新登 `D331` 记入 §5；§4 并行线：`Orch-Std-1`（`0be74867`）、`Orch-Std-2a`（`a1807237`）、`Orch-Std-2b`（`7bab9a9b`）与 `Orch-Std-3`（`8ab80bdd`）均已独立验收合入 `develop`，下一单 `Orch-Std-4` 待轨 B 切片 `B` 就绪后启动；同日起草 `P-36` 标准库四层架构提案（`411788d3`）与编译器查询/审计/缓存架构设计（`5f5b832a`）；此前同日：`B3`、`B2`、`S2.6` 结构设计卡、`D324` 已合入；编排器回归提速等改进单待独立验收）
 
 ---
 
@@ -48,7 +48,7 @@
 - [ ] 先导洁净室基线与 `jenny-coding` Skill `v1.2` + 极简语法卡：[`T-20261128-ai-coding-skill-v1`](../handoff/T-20261128-ai-coding-skill-v1.md)（已完成编码与[自检报告](../tests/2026-11-28_ai_coding_skill_cleanroom_selfcheck.md)，次轮留出题实测 `Pass@1 = 4/4`；分支待独立验收收口）
 - [x] 三份核心规划定稿 `v3`（吸收评审 R1～R8 / S1～S11，落盘用户 2026-11-29 Q1～Q4 拍板；起草单 [`T-20261128-ai-std-orch-plans`](../handoff/T-20261128-ai-std-orch-plans.md) → 修订单 [`T-20261129-orch-two-stage-plan-rev`](../handoff/T-20261129-orch-two-stage-plan-rev.md) → 定稿单 [`T-20261129-orch-std-plan-v3`](../handoff/T-20261129-orch-std-plan-v3.md)）：[AI 模型训练总计划](./2026-11-28_ai_model_training_master_plan.md)、[`std` 第一阶段建设计划](./2026-11-28_phase1_std_construction_plan.md)、[编排器 `std_factory` 扩展计划](./2026-11-28_orchestrator_std_extension_plan.md) ✅ 2026-11-29
 - [x] 针对性轻量测试与 `jrt` 抽象机计数分析器方案定稿 `v2`（吸收评审 A1～A4 / B1～B8 / C1～C9 与 §8.6 `T1/T2/T3` 三层定位，落盘用户 2026-12-01 Q1～Q4 拍板；初稿 [`T-20261129-std-test-profiler-plan`](../handoff/T-20261129-std-test-profiler-plan.md) → 定稿 [`T-20261201-std-test-profiler-plan-v2`](../handoff/T-20261201-std-test-profiler-plan-v2.md)）：[专项方案](./2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md) ✅ 2026-12-01 · `c8325fe1`
-- [ ] 标准库四层架构、Rust/C++ 对标映射与 `jenny query` 提案：[`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`fc954550`，已起草待评审；联动内建缺口 [`BG1`～`BG7`](../ledger/builtin_gaps.md) 与内建外部固有 `impl` 评估 [`BI1`](../ledger/builtin_inherent_impl.md)）
+- [ ] 标准库四层架构、Rust/C++ 对标映射与 `jenny query` 提案：[`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`411788d3`，已起草待评审；联动内建缺口 [`BG1`～`BG7`](../ledger/builtin_gaps.md) 与内建外部固有 `impl` 评估 [`BI1`](../ledger/builtin_inherent_impl.md)）
 
 ### 4.2 前置编译器清障（Phase 1.0）
 
@@ -60,9 +60,9 @@
 
 - [x] **`Orch-Std-1`** Schema、外发 API 域名白名单、单一真值源 `DESIGNING` 写规则、`ai_friction.md` 台账底座与 `api-code` 登记：[交接单](../handoff/T-20261201-orch-std-1-schema-ledger.md)（手动单） ✅ 2026-12-01 · 实现 `7cf8ddb8` / 验收 `0be74867` · [验收报告](../tests/2026-12-01_orch_std_1_schema_ledger_acceptance.md)
 - [x] **`Orch-Std-2a`** 一次性上下文打包器、连围栏保行号脱敏与黑盒失败摘要格式化器（`context_packer.ts`）：[交接单](../handoff/T-20261201-orch-std-2a-context-packer.md)（手动单） ✅ 2026-12-01 · 实现 `9cc91b17` + 返工 `2656430a` / 复核 `a1807237` · [首轮报告](../tests/2026-12-01_orch_std_2a_context_packer_acceptance.md)、[返工复核报告](../tests/2026-12-01_orch_std_2a_context_packer_acceptance_rework.md)
-- [x] **`Orch-Std-2b`** 零依赖纯对话执行器（`runner_chat.ts`）、Worktree 原位脱敏自愈环（`compiler_loop.ts`）与遥测快照采集底座（`std_telemetry.ts`）：[交接单](../handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md)（手动单） ✅ 2026-12-01 · 实现 `06e6bec9` + 返工 `8cc57629` / 复核 `969b7bf6` · [首轮报告](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md)、[返工复核报告](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance_rework.md)
-- [ ] **`Orch-Std-3`** `std_factory` 状态机合拢（`DESIGNING` / `BLUEPRINT_REVIEW` / 揭盲续聊）、基础快检 + 可插拔 `std_test_cmd` 门禁钩子、三角色提示词、幂等 `export-corpus` CLI 与 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 同步：[交接单](../handoff/T-20261201-orch-std-3-pipeline-corpus.md)，**手动单**（2026-12-01 起草；前置 `D324`、`Orch-Std-1/2a/2b` 均已合入 ✅；仅改 `tools/` 与设计文档，与主线 `S2.6-2a`/`2b` 及轨 B `A1` **100% 零文件重叠，现在可立即并行开工**）
-- [ ] **`Orch-Std-4`** Pilot 试水批（选 2 个纯函数模块预先登记 `Tapestry.toml`，以本机 Ollama + 授权快模型、`full_skill` vs `syntax_card` 影子对照实跑首轮观察，评估 `Q1` 缺口直报与 `Q3/Q4` 参数表现；依赖 `Orch-Std-3` 与轨 B 切片 `B` 就绪）
+- [x] **`Orch-Std-2b`** 零依赖纯对话执行器（`runner_chat.ts`）、Worktree 原位脱敏自愈环（`compiler_loop.ts`）与遥测快照采集底座（`std_telemetry.ts`）：[交接单](../handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md)（手动单） ✅ 2026-12-01 · 实现 `7cfc0fc0` + 返工 `9af23b42` / 复核 `7bab9a9b` · [首轮报告](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md)、[返工复核报告](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance_rework.md)
+- [x] **`Orch-Std-3`** `std_factory` 状态机合拢（`DESIGNING` / `BLUEPRINT_REVIEW` / 揭盲续聊）、基础快检 + 可插拔 `std_test_cmd` 门禁钩子、三角色提示词、幂等 `export-corpus` CLI 与 [`agent_orchestrator_design.md`](../design/tools/agent_orchestrator_design.md) 同步：[交接单](../handoff/T-20261201-orch-std-3-pipeline-corpus.md)（手动单） ✅ 2026-12-01 · 实现 `ce5ec6be` + 返工 `02faf3da` / 复核 `8ab80bdd` · [首轮报告](../tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance.md)、[返工复核报告](../tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance_rework.md)
+- [ ] **`Orch-Std-4`** Pilot 试水批（选 2 个纯函数模块预先登记 `Tapestry.toml`，以本机 Ollama + 授权快模型、`full_skill` vs `syntax_card` 影子对照实跑首轮观察，评估 `Q1` 缺口直报与 `Q3/Q4` 参数表现；`Orch-Std-3` 已合入 ✅，待轨 B 切片 `B` 就绪后启动）
 
 ### 4.4 轨 B —— 针对性轻量测试与 `JrtProfiler` 轨迹底座（切片 `A1` → `A2` → `B`，与轨 A 并行）
 
