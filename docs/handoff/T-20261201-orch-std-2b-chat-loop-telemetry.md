@@ -144,4 +144,21 @@
 - **Agent 和时间：** agy-acceptance，2026-12-01
 - **依据：** 隔离克隆副本实测 `tsc` `0` 错误、`orch_std_2b_loop_test.ts` `70/70`、关联套件（`47/47`、`64/64`、`17/17`、`14/14`）、`regress --catalog` `309/309`、`preflight.ts` 退出码 `0` 及撤回变异 `M1`～`M5` `5/5` 全部击杀，五维留出探针 `H01`～`H03`、`H05`～`H08` 通过；但盲测探针 `H04` 与 `H09` 检出两处本单局部缺陷：① `R1`（`H04`）：`std_telemetry.ts` 的 `detectDeprecatedSyntaxHallucination` 用裸 `/=>/` 将现行规范与 `SKILL.md` 明确示范的合法单行表达式闭包（`fn(x: i64) -> i64 => x + 1`）100% 误判为废止语法幻觉（污染 `shrFirstDraftHit`），且手写 `stripCommentsAndStringsForShr` 将块注释做成嵌套深度计数，与 `compiler/src/frontend/lexer.ts:237` 首个 `*/` 闭合规则分叉导致注释后废止语法漏检；② `R2`（`H09`）：`runner_chat.ts` 的 `parsePackedCliOutput` 未检查 CLI JSON 信封的 `is_error: true` 标志，当 `claude`/`agy` 返回错误信封且退出码为 `0` 时误判为 `ok: true` 模型回复，污染 `conversations/` 并在 `compiler_loop.ts` 中误走 `malformed` 分支空转耗尽全部 `compileHealUsed` 配额。请按验收报告 [`docs/tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md`](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md) §5 必改清单 `R1`～`R2` 在原分支完成 1 轮局部返工。
 
+---
+
+## 完成情况汇总（返工第 1 轮）
+
+- **执行 Agent：** agy-code
+- **状态：** 🔎 自检通过，待独立验收
+- **返工实现提交：** `b336b0c3`（原分支 `T-20261201-orch-std-2b-chat-loop-telemetry`，零修改任何既有仓库文件），详见任务日志 [`docs/log/tasks/T-20261201-orch-std-2b-chat-loop-telemetry.md`](../log/tasks/T-20261201-orch-std-2b-chat-loop-telemetry.md)「返工第 1 轮」。
+- **关闭发现（均为根本解决）：**
+  1. **`R1`（`H04`）**：删除 `std_telemetry.ts` 手写词法剥离器与裸 `/=>/` 正则，直接复用 `compiler/src/frontend/lexer.ts` `lex()` 词法真值源（100% 对齐非嵌套块注释与品牌移除诊断），并按现行 `ClosureExpr` 文法精确区分合法单行闭包 `=>` 与非法 `=>`（含 `match =>`、具名函数 `=>`、返回 `fn` 类型的具名函数 `=>` 与 JS 箭头 `=>`）。
+  2. **`R2`（`H09`）**：`runner_chat.ts` `parsePackedCliOutput` 优先检测 `is_error: true` 与显式 `error` 字段错误信封，返回 `ok: false, replyText: ""`（保留 `usage`/`costUsd`/`modelVersion` 记账并对错误信息执行 `Bearer` 脱敏）；`createCliChatSession` 仅在 `spawned.code === 0 && parsed.ok` 时更新续聊 `sessionId`，杜绝错误会话污染与 `malformed` 空转。
+- **提交态实测（隔离临时克隆副本）：**
+  - `tsc -p tools/tsconfig.json --noEmit`：`0` 错误（退出码 `0`）；
+  - `orch_std_2b_loop_test.ts`：**`77 / 77` 通过**（含 `2.7j`～`2.7l`、`3.9`～`3.11`、`4E.5` 新增 7 项回归锁）；关联单测 `47/47`、`64/64`、`17/17`、`14/14` 全绿；
+  - 撤回变异 `M1`～`M6`：**`6 / 6` 全部击杀（KILLED）**；
+  - `node tools/preflight.ts --task T-20261201-orch-std-2b-chat-loop-telemetry --base develop --skip-impact --skip-census` 退出码 `0`。
+
+
 

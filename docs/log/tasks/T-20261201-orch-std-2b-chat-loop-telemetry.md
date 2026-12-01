@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **实现提交：** `cab70c23`（分支 `T-20261201-orch-std-2b-chat-loop-telemetry`，独立 worktree `F:/projects/.worktrees/jenny/T-20261201-orch-std-2b-chat-loop-telemetry`，起点 `develop @ 5a59e62f`）
+- **实现提交：** `cab70c23`（初版）、`b336b0c3`（返工 1：`R1` + `R2` 根治）（分支 `T-20261201-orch-std-2b-chat-loop-telemetry`，独立 worktree `F:/projects/.worktrees/jenny/T-20261201-orch-std-2b-chat-loop-telemetry`，起点 `develop @ 5a59e62f`）
 - **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.2、§2.1、§2.3.2、§4.1～§4.2 `Orch-Std-2b`、§5 `FC-3`、`FC-4`、`FC-6`；上位语料契约 [`2026-11-28_ai_model_training_master_plan.md`](../../plan/2026-11-28_ai_model_training_master_plan.md) §2、§4.1
 - **交接单：** [`T-20261201-orch-std-2b-chat-loop-telemetry.md`](../../handoff/T-20261201-orch-std-2b-chat-loop-telemetry.md)
 
@@ -61,3 +61,34 @@
 ## 流程摩擦
 
 - 无（本单全程零依赖 `/bin/sh` / `bash` / `tar`，在 Windows 原生环境与独立 worktree 下顺利闭环）。
+
+---
+
+## 返工第 1 轮（针对独立验收 `7cf8715e` 发现 `R1` / `R2`）
+
+- **来源：** [`docs/tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md`](../../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance.md) §5 必改清单 `R1`～`R2`。
+- **返工实现提交：** `b336b0c3`（仅改本单新建的 `tools/orchestrator/std_telemetry.ts`、`tools/orchestrator/runner_chat.ts` 与 `tools/tests/orch_std_2b_loop_test.ts`，零修改任何既有文件）。
+
+### 修复表
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增单测 | 结论 |
+| :--- | :--- | :--- | :--- | :-: | :--- | :-: |
+| **`R1`（`H04`）** | 平行手写词法剥离器与 `compiler/src/frontend/lexer.ts` 分叉（嵌套块注释 vs 非嵌套块注释），且以裸 `/=>/` 误伤合法单行闭包 `ClosureExpr` | `std_telemetry.ts` `detectDeprecatedSyntaxHallucination` 全 7 类幻觉特征（`::` / `let` / `&mut` / `lifetime('a)` / `=>` / `Option<` / `Result<`），涵盖行/块注释、字符串/字符字面量、带捕获与返回函数类型单行闭包、具名函数 `=>`、闭包内 `match` 臂 `=>` 与 JS 箭头 | 删除手写 `stripCommentsAndStringsForShr` 与正则表，直接复用编译器词法真值源 `lex(jnCode, "<shr>")`（`compiler/src/frontend/lexer.ts`）过滤 ASI 分号后的真实 Token 流；新增 `collectValidClosureArrowIndices` 按现行 `ClosureExpr` 文法（并显式跳过具名 `fn <ident> ... -> ReturnSpec` 头部，防返回 `fn(...)` 类型时误放行具名函数 `=>`）标记合法闭包体 `=>`，其余全部 `=>` 精准判为幻觉 | **根本**（消除平行词法器，回到编译器唯一词法真值源 `lexer.ts` 与 `ClosureExpr` 文法） | `3.9`（合法单行闭包+捕获+返回函数类型闭包，含真实 `jenny check` 零诊断验证）、`3.10`（闭包内 `match =>` / 具名函数 `=>` / 返回 `fn` 具名函数 `=>` / JS 箭头 `=>`）、`3.11`（非嵌套块注释 `/* a /* b */` 后 `let` 与 `=>`） | 已关闭（待复验） |
+| **`R2`（`H09`）** | CLI JSON 信封解析漏判错误态标志（`is_error: true` / `error` 字段），且在调用失败分支提前覆盖 `sessionId`、未遮蔽 CLI 错误中回显的 `Bearer` 令牌 | `runner_chat.ts` `parsePackedCliOutput` 对 `agy` / `claude` JSON 信封的错误态判定与 `createCliChatSession` 的错误返回、`sessionId` 更新、费用记账及 `redactErrorText` 脱敏路径 | 在 `parsePackedCliOutput` 中先检测 `raw["is_error"] === true` 及显式 `error` 错误信封，提取 `subtype` 与错误详情并经 `redactErrorText` 脱敏返回 `ok: false, replyText: ""`（同时保留 `usage` / `costUsd` / `modelVersion` 照常记账）；在 `createCliChatSession` 中仅当 `spawned.code === 0 && parsed.ok` 时更新续聊 `sessionId`，并将失败详情统一经 `redactErrorText` 脱敏 | **根本**（在 CLI 信封唯一解析处与会话状态唯一更新处闭环处理错误态，零特判） | `2.7j`（`is_error:true` 返回 `ok:false` + 保留 `costUsd` + Bearer 脱敏）、`2.7k`（`error` 对象信封脱敏）、`2.7l`（首轮 `is_error:true` 不污染 `sessionId`）、`4E.5`（端到端主环首轮即停 `FAILED_TRANSPORT`、`cliCalls=1`、`compileHealUsed=0`、`conversations/` 零 `assistant` 污染） | 已关闭（待复验） |
+
+### 返工 G2 先红与 G4 提交态实测
+
+- **G2 先红**：先追加 `2.7j`～`2.7l`、`3.9`～`3.11`、`4E.5` 共 7 项测试，在修复前实测 `71 通过 / 6 失败`（精准复现 `R1` `3.9`/`3.11` 与 `R2` `2.7j`/`2.7k`/`2.7l`/`4E.5`）。
+- **G4 提交态实测（从提交 `b336b0c3` 导出的独立临时克隆副本，测完已销毁）**：
+  - `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`：**`0` 错误**（退出码 `0`）；
+  - `node tools/tests/orch_std_2b_loop_test.ts`：**`77 / 77` 通过**（失败 `0`，退出码 `0`，Windows 原生一键全绿）；
+  - 关联工具单测全绿：`orch_std_1_schema_test.ts`（`47/47`）、`context_packer_test.ts`（`64/64`）、`tickets_parse_test.ts`（`17/17`）、`ledger_seq_test.ts`（`14/14`）；
+  - **独立导出副本 6 刀撤回变异（`M1`～`M6`）**：**`6 / 6` 全部击杀（KILLED）**：
+    1. `M1_FC3_skip_jni_restore` → `exit=1`（`4A` / `4B.2` 失败）；
+    2. `M2_S5_disable_serial_queue` → `exit=1`（`1.3` 失败）；
+    3. `M3_FC6_skip_host_allowlist` → `exit=1`（`2.1c` / `2.1d` / `4E.2` 失败）；
+    4. `M4_S2_warn_triggers_compile_heal` → `exit=1`（`4A.3` / `4A.5` / `4A.8` / `4A.9` 失败）；
+    5. `M5_R1_shr_ignore_closure_arrows` → `exit=1`（`3.9` 失败）；
+    6. `M6_R2_cli_ignore_is_error` → `exit=1`（`2.7j` / `2.7l` / `4E.5` 失败，精准复现 `FAILED_MALFORMED cliCalls=4` 空转）。
+  - **修法性质汇总**：本轮返工共 2 项发现，均为**根本解决**（0 补丁、0 临时措施、`// TEMP` 仍为 `0`）。
+
