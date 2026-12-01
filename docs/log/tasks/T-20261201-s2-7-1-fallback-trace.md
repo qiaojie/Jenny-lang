@@ -203,7 +203,7 @@ export interface GcSweepState {
 | 编号 | 防线领域 | 必须拦截的失败形态 | 失败关闭动作（报错 / 断言） |
 | :-: | :--- | :--- | :--- |
 | **`FC-S271-1`** | 触发门控与防重入 | `gcPolicy !== "cyclic"`、`closed` / `destroying` / `inFinalizer` / `destroyQueue.length > 0`（非静止态）、`sweepState !== null`（清扫重入）、`traceableLiveCount === 0` 时误触发自动收集；或 `gcCollectThreshold < 1` / `gcCollectGrowthFactor < 1` 非法选项 | `shouldTriggerFallbackCollect` 严格返回 `false`；非法构造选项立即抛 `Error`；`gcCollectCycles` 在非静止/已关域/重入时按门控安全跳过或抛 `Violation("UAF")` / `host.assertion` |
-| **`FC-S271-2`** | 在途分配操作数保根 | `gcAlloc` / `gcFn` 在 `typeIdx > 0`（`envTypeIdx > 0`）触发自动收集时，尚未入堆的操作数 `v` / `env` 未挂复合根导致活子对象被误清扫；或收集抛 `Fault` 后 `v` 泄漏 | 收集期间以 `withTransientCompositeRoot` 临时挂接 `stack_temp` 复合根，`finally` 摘除；收集在分配前抛 `Fault` 时清理在途 `v` / `env`（`gcAllocFromLoc`/`gcFnFromLoc` 保留 `vLoc`/`hfnLoc` 在 `rt.temps` 由栈展开正常析构） |
+| **`FC-S271-2`** | 在途分配操作数保根 | `gcAlloc` / `gcFn` 在 `typeIdx > 0`（`envTypeIdx > 0`）触发自动收集时，尚未入堆的操作数 `v` / `env` 未挂复合根导致活子对象被误清扫；或收集抛 `Fault` 后 `v` 泄漏 | 收集期间以 `withTransientCompositeRoot` 临时挂接 `stack_temp` 复合根，`finally` 摘除；收集在分配前抛 `Fault` 时清理在途 `v` / `env`（`gcAllocFromLoc`/`gcFnFromLoc` 保留 `vLoc`/`hfnLoc` 在 `rt.temps`；实测 `jrt` 故障出口不回收 `rt.temps`，见 `probes/p6.jn`、`probes/p7.jn`，与 `origin/develop` 基线一致，归 `D333` 同片区交 `S2.7-2` 第 0 步一并评估） |
 | **`FC-S271-3`** | 单一引擎与 `FC-11` | 出现第二套标记或拆边遍历；或在 `detachByDesc` / `sweepDetachEdge` / `visitGcObj` 遇到非 `GcObj`（如 `Box`、`Rec`） | `git grep` 门禁 + `isGcObjEntity` 断言失败即抛 `host.assertion("FC-11: ...")` |
 | **`FC-S271-4`** | `K7-D7` 拆边前弱项必失效 | 未执行 `sweepInvalidateWeak` 即进入 `sweepDetachEdge`；或失效后对 `W` 对象 `upgrade()` / `is_alive()` 仍返回存活 | `sweepDetachEdge` 断言 `state.weakInvalidated === true`，否则抛 `host.assertion`；`gcWeakInvalidate` 立即清 `entry.obj = null` 并递增 `gen`（或退役），在 `DEAD` 置位前已让 `upgrade()` 必得 `null` |
 | **`FC-S271-5`** | `K7-D7` 未知目标与存活 `rc` 归零 | `onEdge` 遇未知目标（非 `GcObj`、跨域、或既不在 `markedSet` 也不在 `whiteSet`）；或指向存活已标记对象 `rc--` 后 `rc <= 0`（内部计数不变式破坏，绝不允许静默触发 `gcRelease`） | 立即抛 `host.assertion(...)`（致命内部不变式违例） |
@@ -386,8 +386,8 @@ export interface GcSweepState {
 
 | 编号 | 落地位置（`文件:行号`） | 说明 |
 | :-: | :--- | :--- |
-| `FC-S271-1` | `compiler/runtime/gc_rt.ts:2337-2343, 2450-2461` | 触发门控禁重入（`closed`/`destroying`/`inFinalizer`/`destroyQueue`/`sweepState`/`rc_only`/`traceableLiveCount<=0`）+ `gcSweepBegin` 重入断言 |
-| `FC-S271-2` | `compiler/runtime/gc_rt.ts:440-457` | `createGcDomain` 对非法 `gcPolicy` / `gcCollectThreshold` / `gcCollectGrowthFactor` 立即抛错 |
+| `FC-S271-1` | `compiler/runtime/gc_rt.ts:440-457, 2337-2343, 2450-2461` | 触发门控禁重入（`closed`/`destroying`/`inFinalizer`/`destroyQueue`/`sweepState`/`rc_only`/`traceableLiveCount<=0`）、`createGcDomain` 非法选项校验 + `gcSweepBegin` 重入断言 |
+| `FC-S271-2` | `compiler/runtime/jrt.ts:1981-2003, 2020-2042` + `compiler/tests/runtime/jrt_tests.ts` (#130) | `gcAlloc`/`gcFn` 触发收集期间以 `withTransientCompositeRoot` 保护在途操作数/环境盒并在非 `Fatal` 收集故障时 `dropValue` 清理；`gcAllocFromLoc`/`gcFnFromLoc` 保留 `vLoc`/`hfnLoc` 在 `rt.temps`（实测 `jrt` 故障出口不回收 `rt.temps`，与基线一致） |
 | `FC-S271-3` | `compiler/runtime/gc_rt.ts:2377, 2466, 2584` | 唯一复用 `gcMarkFromRoots(..., { clearMarksAfter: false })` 与 `detachByDesc(...)`，非 `GcObj` 目标失败关闭 |
 | `FC-S271-4` | `compiler/runtime/gc_rt.ts:2524-2539, 2554-2556` | 拆边前必先完成 `sweepInvalidateWeak`，未完成时 `sweepDetachEdge` 抛内部断言 |
 | `FC-S271-5` | `compiler/runtime/gc_rt.ts:2586-2605` | 跨堆域 / 未知目标 / 已标记存活目标拆边后 `rc <= 0` 一律抛内部断言，绝不静默调 `gcRelease` |
@@ -426,3 +426,38 @@ export interface GcSweepState {
 - **续点游标结构（`GcSweepState` & `GcSweepObjPlan`，`compiler/runtime/gc_rt.ts:206-248`）**：
   - `GcSweepState` 持有：`subStep: "WeakInval" | "Detach" | "Teardown" | "Reset" | "Done" | "Fatal"`、`itemCursor`、`fieldCursor`、`weakInvalidated`、`markedSet`、`whiteList`（按 `obj.id` 升序）、`whiteSet`、`planById`、`liveEdgeReleaseCounts`、`committedObjs`、`faultCount`、`firstFault`、`fatalCode`、`fatalFault`、`claimedFullCleanup`。
   - `GcSweepObjPlan` 持有：`obj`、`detachSlots`（延迟固化自 `detachByDesc`）、`detachEdgeCursor`（1-based 已拆计数）、`teardownSteps`（延迟固化自 `buildValueTeardownSteps`）、`teardownFieldCursor`（1-based 已拆字段计数）、`committed`（`G-48` 逐对象提交标志）。
+
+---
+
+## 返工交付记录（2026-12-02，返工 1，`agy-code`）
+
+对应独立验收报告 [`2026-12-01_s2_7_1_fallback_trace_acceptance.md`](../../tests/2026-12-01_s2_7_1_fallback_trace_acceptance.md) §7 全部 3 条必改项，逐项完成并实测：
+
+### R1-1 改动内容与修法性质
+
+1. **`FC-S271-2` 补齐 `E18` 四路径回归锁（测试补强，提交 `70913315`）**：
+   - `compiler/tests/runtime/jrt_tests.ts` 新增 #130，完整覆盖 `Runtime.gcAlloc` 与 `Runtime.gcFn` 两条直连 API 路径：
+     - 阈值 `1` / 增长 `1` 下，仅由在途操作数（或环境盒 `env`）持有的无栈根 `gc` 子对象 `child` 在收集后仍存活且 `DEAD == 0`；
+     - 收集期间环钩子抛首次可恢复故障（`DIVIDE_BY_ZERO`）时，在途操作数 / 环境盒必须被析构（钩子运行、所持 `anchor` 引用 `rc` 归还、`envCell.dead == true`、域退出零泄漏）。
+2. **`buildValueTeardownSteps` 的 `vec` / `slotbuf` 分支恢复基线次序（根本解决，提交 `70913315`）**：
+   - `compiler/runtime/jrt.ts:3702-3735`：去掉 `vec` 与 `slotbuf` 分支多余的 `try ... finally` 包裹，使 `this.release(buf.res, "buf", site)` 与 `this.release(v.res, "buf", site)` 仅在元素析构正常完成后执行，与 `origin/develop` 基线 `dropValue` 及第 0 步核对补充 3 严格等价（无故障路径可观察变化）。
+   - `compiler/tests/runtime/jrt_tests.ts` 新增 #131（先红后绿：修复前在 `Vec` 断言 `buf.res.live === true` 变红），锁定 `Vec<Boom>`（同 `probes/p5.jn` 场景）与 `SlotBuf<Boom>` 在元素钩子抛 `DIVIDE_BY_ZERO` 时：`res.live === true`、exit 期间析构事件序列仅为 `["inst:Boom", "inst:Boom"]`（无末尾 `buf` 释放事件）、`rt.leaks()` 留 2 条（与基线一致）。
+3. **日志 `FC-S271-2` 描述更正（文档纠偏）**：
+   - 已将设计卡 `§0.7` `FC-S271-2` 与 `§4` 防线回填表中的“由栈展开正常析构”更正为实测事实：`gcAllocFromLoc` / `gcFnFromLoc` 保留 `vLoc` / `hfnLoc` 在 `rt.temps`，实测 `jrt` 故障出口不回收 `rt.temps`（`probes/p6.jn` 与 `probes/p7.jn` 在本单与 `origin/develop` 基线表现一致，属基线既有现象，与 `D333` 同片区交 `S2.7-2` 第 0 步一并评估，本单不另登记新台账）。
+
+### R1-2 返工提交态实测（提交 `70913315`，导出副本实测）
+
+1. **`FC-S271-2` 四刀撤回变异（`/tmp/jenny_s271_rw` 导出副本逐刀实测，4/4 必红）**：
+   - **M-FC2-1**（`gcAlloc` 撤回 `withTransientCompositeRoot`）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: FC-S271-2：gcAlloc 在途操作数内的 child 不得被清扫置 DEAD`
+   - **M-FC2-2**（`gcAlloc` `catch` 撤回 `dropValue(v, site)`）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: FC-S271-2：gcAlloc 在途操作数的钩子须运行，hooks=boom`
+   - **M-FC2-3**（`gcFn` 撤回 `withTransientCompositeRoot`）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: FC-S271-2：gcFn 在途环境盒内的 child 不得被清扫置 DEAD`
+   - **M-FC2-4**（`gcFn` `catch` 撤回 `dropValue(hfn, site)`）：`exit=1 RED ✅` — `AssertionError [ERR_ASSERTION]: FC-S271-2：gcFn 在途环境盒的钩子须运行，hooks=boom`
+2. **`probes/p5.jn` 基线对照（`origin/develop` `f965b620` vs `HEAD` `70913315` 导出副本）**：
+   - 两侧逐字节完全一致（`p5.jn IDENTICAL: true`）：
+     - `kind=fault fault=DIVIDE_BY_ZERO detail=DIVIDE_BY_ZERO: 除数为 0 @p5.jn:6:21`
+     - `leaks=[{"kind":"LEAK","site":"p5.jn:14:10"},{"kind":"LEAK","site":"p5.jn:14:3"}]`
+     - `events=buf:Vec<Boom>,buf:Vec<Boom>,buf:Vec<Boom>,inst:Boom,inst:Boom`
+3. **全量回归与 `--catalog`（`70913315` 导出副本）**：
+   - `node tools/regress.ts`：**44 / 44 ✅**，总耗时 **`336.7s`**（`E18` `2.0s` / **`131 passed`**，`E20` `38.0s` / `150 passed`，`E23` `20.1s` / 接受干净 544 / 健全性 `0/0` / 审计 `0`，`E24` `13.6s` / 接受 116 / 健全性 `0/0` / 审计 `0`，`E19` `tsc 0 错误`）。
+   - `node tools/regress.ts --catalog`：**309 / 309 一致**。
+   - `patch_census`：全 7 列增量保持 `0`（无新增 `TEMP` 或轮次补丁标记）。
