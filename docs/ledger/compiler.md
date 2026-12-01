@@ -1810,6 +1810,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-01 `S2.7-1` 登记；点名交 `S2.7-2` 第 0 步第 2 条评估）
   - 已修（根本，待独立验收，2026-12-02 `T-20261201-s2-7-2-domain-end` / `S2.7-2`，用户决策 Q1 选 A：`jrt.ts` `exit`/`tend`/`unwindForFaultTeardown` 在 `teardownFaulting` 态遇二次可恢复故障立即升格 `FAULT_DURING_TEARDOWN`、`run.ts` `runOneInner` 异常出口按异常种类分流第 1 步退栈 + 第 2.1～7 步故障拆除，不触动 `jrt_tests.ts:6571` 基线；锁于 `jrt_tests.ts` #133 与 `exec_tests.ts` `s272_d333_double_fault.jn`）
+  - 返工修正（根本，待独立验收，2026-12-02 `T-20261201-s2-7-2-domain-end` 返工轮 R1，提交 `58670f7b`：验收探针 H01/H08/H09 暴露 `exit`/`tend` 仅凭布尔 `teardownFaulting` 将同一在途可恢复故障沿嵌套析构帧上抛误升格为 `FAULT_DURING_TEARDOWN`；已在 `JnGcHeapDomain` 增设 `inFlightTeardownFault: Fault | null` 并在 `Runtime` 统一经 `isSecondRecoverableTeardownFault` / `markInFlightTeardownFault` 按故障对象同一性区分在途续抛与新二次故障，覆盖 `exit`/`tend`/`dropValue(rec 清扫分支)`/`unwindForFaultTeardown`/`endGcDomain`/`drainDestroyQueue`；于 `exec_tests.ts` #154 补锁 H01 `nested_hook_fault`、H08 `outer_only`、H09 `handle_nested` 与真二次嵌套故障 `nested_double_fault`，保持既有 D333 锁与 `jrt_tests.ts:6571` 基线不变）
 
 ### D334
 
