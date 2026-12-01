@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
+| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -120,6 +120,12 @@
 - **做了什么**：用户拍板选择 A（resume）：结构性修复。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261201-s2-6-3-gen-integration/decisions/T-20261201-s2-6-3-gen-integration_Q1.md](decisions/T-20261201-s2-6-3-gen-integration_Q1.md)
+
+#### 步骤 8：返工修改（第 2 轮）（2026-12-01 21:41:54 +09:00）
+
+- **做了什么**：按决策 Q1 选 A 完成了结构性修复：把“实参是否被 own 形参消耗”的判定彻底统一到检查器的调用解析出口，在调用节点上直接记录解析出的形参模态，并删除了降级层里原本按语法形状二次解析被调者的平行代码和裸名兜底。修复后，此前在复核中失败的关联函数、跨模块导入关联函数和同名异源调用全部消除漏判与误判，两轮验收探针目录对照基线全数通过，并已补齐关联函数、跨模块、同名异源回归锁，全量回归 44/44、preflight 与 stress 审计全部通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 25m41s · 测试耗时 0s · Token 512.0k（in 451.1k / out 60.9k / think 15.5k / cache 12.99M） · 3 轮
+- **相关产出**：提交 `70db2107` · [docs/log/tasks/T-20261201-s2-6-3-gen-integration.md](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [docs/handoff/T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -127,9 +133,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-3-gen-integration · S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 4h37m（Agent 4h1m + 测试 35m54s）
-- **累计 Token 与费用**：agy 3.52M · claude 21.10M ($8.52)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 5h2m（Agent 4h27m + 测试 35m54s）
+- **累计 Token 与费用**：agy 4.03M · claude 21.10M ($8.52)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [详细流水](runs/T-20261201-s2-6-3-gen-integration.md)
 - **需你留意的任务事项（共 5 项）**：
   - 接入期同源根治了 4 处既有实现缺口并补齐回归锁：gc_typeinfo 栈复合视图透传与 SlotPut 仅 Full 携元素描述符（E44 #27）、jrt dropValue(hfn) 摘根/lwrite 写穿宿主直绑同步/storage(hfn)（E18 #122）、泛型宿主 typeDicts 传播（HfnV/GcObj/Box/HandleEntry，E18 #123）及畸形变异体转 TypeConfusion 与常量泛型实参跳过描述符查询。
