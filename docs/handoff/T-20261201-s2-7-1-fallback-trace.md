@@ -186,3 +186,13 @@
   2. **`vec` / `slotbuf` 恢复基线次序（根本解决）**：`jrt.ts:3702-3735` 去掉缓冲区 `release` 外层 `finally`；`jrt_tests.ts` #131（先红后绿）锁定 `Vec<Boom>` 与 `SlotBuf<Boom>` 元素钩子故障时的 `res.live`、`events` 与 `rt.leaks()`；`probes/p5.jn` 与 `origin/develop` 基线逐字节完全一致（2 条 `LEAK`、无末尾 `buf:Vec<Boom>` 事件）。
   3. **日志 `FC-S271-2` 表述纠偏（文档更正）**：已按实测改写任务日志 `§0.7` 与 `§4`，明确 `jrt` 故障出口不回收 `rt.temps`（`p6.jn`/`p7.jn` 与基线一致，归 `D333` 同片区交 `S2.7-2` 第 0 步评估）。
 - **返工提交态实测（`70913315` 导出副本）**：`regress.ts` **44 / 44 ✅**（`336.7s`，`E18` `131 passed / 2.0s`，`E20` `150 passed / 38.0s`，`E23`/`E24` 健全性 `0/0`、审计 `0`），`--catalog` **309 / 309 一致**，`preflight` 退出码 `0`。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-12-02，返工复核第 1 轮），报告 [`2026-12-01_s2_7_1_fallback_trace_acceptance_rework.md`](../tests/2026-12-01_s2_7_1_fallback_trace_acceptance_rework.md)，验收对象 `a5c9c220`
+- **返工核对：** 首轮 3 项必改全部落实。① `FC-S271-2` 四路径 `E18` 锁到位，撤回 4 刀全部精准变红。② `vec`/`slotbuf` 缓冲区释放恢复基线次序，探针 `p5.jn` 与基线逐项相同，撤回 2 刀变红。③ 日志描述已按实测更正。
+- **门禁：** 主控 `regress --full --with-cli` 44/44（`E18` 131）、`--catalog` 一致、`impact_scan` 预测外 0、`patch_census` 增量 0、新种子 `538787002` 健全性 0/0。留出探针 H01～H11 全部复跑通过。本单健全性缺陷 0。
+- **台账收尾：** `G-48` → 已验收（根本）。`D332`/`D333`/`D334` 仍开放，不是本单关闭对象。
