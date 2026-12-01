@@ -12,18 +12,44 @@ import {
   TypeConfusion,
   Violation,
   type ViolationKind,
+  type Box,
   type Rec,
   type GcRefV,
   type GcWeakV,
   type GcGuardV,
+  type GcObj,
+  type RuntimeGcTypeDesc,
+  type GcTraceFilter,
   JN_GC_FLAG_ACCESSED,
   JN_GC_FLAG_DEAD,
+  JN_GC_FLAG_MARKED,
   builtinHostOf,
   checkBuiltinPreconditions,
   normalizeSlotTy,
   resolveRecKey,
   wrap,
 } from "../../runtime/jrt.ts";
+import {
+  defineGcType,
+  detachByDesc,
+  gcMarkFromRoots,
+  validateGcTypeTable,
+  visitGcObj,
+} from "../../runtime/gc_rt.ts";
+import {
+  jrtExtractTrueGcSlots,
+  verifyGcTruthConservation,
+} from "../../runtime/gc_audit.ts";
+import {
+  GOLDEN_STREAM_SCHEMA_VERSION,
+  serializeGoldenStream,
+  validateGoldenEvent,
+  validateGoldenHeader,
+  type GoldenStreamEvent,
+  type GoldenStreamHeader,
+} from "../../runtime/golden_stream.ts";
+import { load, runOne } from "../../src/backend/js/run.ts";
+import { checkerVerdict } from "../../src/backend/js/corpus.ts";
 import {
   BUILTIN_PRECOND_HOSTS,
   NEXT10_HOST_TO_PRECOND_HOST,
@@ -1164,6 +1190,7 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
     stackRestore: "帧栈水位恢复",
     moveField: "钩子内 own self.f 的字段移出；调用方 take / drainAt 已过关口",
     dropValue: "析构递归；外层原语（exit / dropCell / tend / …）已查过",
+    dropDetachedCells: "批量脱离容器单元的统一析构入口（JRT-INV-1 机制 2）；调用方 dropValue / clearVec / truncateVec 已过关口",
     dynOf: "栈 dyn 擦除位的静态串规范化（P-25 DO-3），不是用户改写",
     indexAt: "只读定位；构造数组视图单元（新建）",
     unbox: "heap 壳移出内容；调用方 take 已过关口",
@@ -3805,6 +3832,1416 @@ test("D322：arena 族字典无 typeQuery 兜底布局与存储类（与 type_id
 
   rt.exit(S);
   assert.deepEqual(rt.leaks(), []);
+});
+
+// ============================================================================
+// S2.6-2b：jrt 审计模式、JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放
+// ============================================================================
+
+test("S2.6 形式化审计向量回放：gc_cycle_audit_cases.json 全部 24 条（GCA-01～GCA-24，0 跳过）", () => {
+  interface VecGcObj {
+    readonly id: string;
+    readonly rc: number;
+    readonly gcEdges: readonly string[];
+  }
+  interface VecBox {
+    readonly id: string;
+    readonly owner: { readonly kind: "gcObj" | "box" | "stackComp" | "handle"; readonly id: string };
+    readonly gcEdges: readonly string[];
+  }
+  interface VecHandle {
+    readonly id: string;
+    readonly state: "live" | "deferred";
+    readonly owner: { readonly kind: "gcObj" | "stackComp"; readonly id: string } | null;
+    readonly guardCount: number;
+    readonly gcEdges: readonly string[];
+  }
+  interface VecShadow {
+    readonly id: string;
+    readonly target: string | null;
+    readonly rooted: boolean;
+  }
+  interface VecComp {
+    readonly id: string;
+    readonly rooted: boolean;
+    readonly gcEdges: readonly string[];
+  }
+  type VecVariant =
+    | { readonly kind: "full" }
+    | { readonly kind: "omit_shadow_root"; readonly targetId: string }
+    | { readonly kind: "omit_composite_root"; readonly targetId: string }
+    | { readonly kind: "omit_deferred_handles" }
+    | { readonly kind: "omit_all_handles" }
+    | { readonly kind: "omit_box_penetration" }
+    | { readonly kind: "overmark"; readonly extraMarked: readonly string[] };
+  type VecExitItem =
+    | { readonly kind: "res_hook"; readonly triggersSweep: boolean; readonly readTarget: string | null }
+    | { readonly kind: "shadow_var"; readonly slotId: string }
+    | {
+        readonly kind: "comp_var";
+        readonly compId: string;
+        readonly fields: readonly (
+          | { readonly kind: "hook_field"; readonly triggersSweep: boolean; readonly readTarget: string | null }
+          | { readonly kind: "gc_field"; readonly target: string }
+        )[];
+      };
+  interface VecCase {
+    readonly id: string;
+    readonly category: string;
+    readonly description: string;
+    readonly graph: {
+      readonly gcObjs: readonly VecGcObj[];
+      readonly uniqueBoxes: readonly VecBox[];
+      readonly handleSlots: readonly VecHandle[];
+      readonly shadowRoots: readonly VecShadow[];
+      readonly compositeRoots: readonly VecComp[];
+    };
+    readonly auditorVariant: VecVariant;
+    readonly exitOrder: "none" | "dropThenUnroot" | "bulkUnrootThenDrop" | "unrootBeforeDrop";
+    readonly exitPlan: readonly VecExitItem[];
+    readonly expected: {
+      readonly marked: readonly string[];
+      readonly unmarked: readonly string[];
+      readonly objects: readonly {
+        readonly id: string;
+        readonly marked: boolean;
+        readonly rc: number;
+        readonly internalInDeg: number;
+        readonly balanced: boolean;
+      }[];
+      readonly allBalanced: boolean;
+      readonly unreachableClean: boolean;
+      readonly uEmpty: boolean;
+      readonly allMarkedReachable: boolean;
+      readonly verdict: string;
+      readonly imbalanced: readonly string[];
+      readonly survivingMinRcAfterDetach: number;
+      readonly scopeFaults: readonly string[];
+      readonly noPrematureWhiteSweep: boolean;
+    };
+  }
+  interface VecFile {
+    readonly schemaVersion: number;
+    readonly caseCount: number;
+    readonly cases: readonly VecCase[];
+  }
+
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  const vecPath = join(repoRoot, "formal", "vectors", "gc_cycle_audit_cases.json");
+  const vec = JSON.parse(readFileSync(vecPath, "utf8")) as VecFile;
+  assert.equal(vec.schemaVersion, 1, "gc_cycle_audit_cases.json schemaVersion 须为 1");
+  assert.equal(vec.caseCount, 24, "gc_cycle_audit_cases.json caseCount 须为 24");
+  assert.equal(vec.cases.length, 24, "gc_cycle_audit_cases.json cases.length 须为 24");
+
+  const buildGraph = (vc: VecCase) => {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const site = vc.id;
+
+    // 1: gc_ref(nullable=true), 2: Vec<gc_ref>, 3: BoxPayload(rec { edges: Vec<gc_ref>, boxes: Vec<heap BoxPayload> })
+    // 4: heap_box(3), 5: Vec<heap_box(3)>, 6: GcNode(rec { edges: Vec<gc_ref>, boxes: Vec<heap_box(3)> })
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "whitebox", container: "Vec", elemIdx: 1 });
+    rt.defineGcType(3, {
+      kind: "struct",
+      typeKey: "VecBoxPayload",
+      fields: [
+        { name: "edges", descIdx: 2 },
+        { name: "boxes", descIdx: 5 },
+      ],
+    });
+    rt.defineGcType(4, { kind: "heap_box", innerIdx: 3 });
+    rt.defineGcType(5, { kind: "whitebox", container: "Vec", elemIdx: 4 });
+    rt.defineGcType(6, {
+      kind: "struct",
+      typeKey: "VecNode",
+      fields: [
+        { name: "edges", descIdx: 2 },
+        { name: "boxes", descIdx: 5 },
+      ],
+    });
+
+    const mkHolderRec = (typeName: string): Rec =>
+      rt.rec(typeName, { edges: rt.vec("GcNode", site), boxes: rt.vec("BoxPayload", site) }, site);
+
+    // 1) 创建所有 GcObj（初始各持 1 份临时强引用，连边结束后统一释放临时句柄）
+    const gcRefs = new Map<string, GcRefV>();
+    const idByObj = new Map<GcObj, string>();
+    const tempInitRefs: GcRefV[] = [];
+    for (const g of vc.graph.gcObjs) {
+      const ref = rt.gcAlloc("VecNode", mkHolderRec("VecNode"), site, null, 6);
+      gcRefs.set(g.id, ref);
+      idByObj.set(ref.obj, g.id);
+      tempInitRefs.push(ref);
+    }
+
+    // 2) 创建所有 Box（含嵌套 box -> box，先造 Rec 再按归属挂载）
+    const boxMap = new Map<string, Box>();
+    for (const b of vc.graph.uniqueBoxes) {
+      const payload = mkHolderRec("VecBoxPayload");
+      for (const dstId of b.gcEdges) {
+        const dst = gcRefs.get(dstId)!;
+        rt.push(payload.f.edges, rt.gcRetain(dst, site), site);
+      }
+      boxMap.set(b.id, rt.box("VecBoxPayload", payload, site, null, 3));
+    }
+
+    // 挂载 box -> box（从子向父先连好内部容器）
+    for (const b of vc.graph.uniqueBoxes) {
+      if (b.owner.kind === "box") {
+        const parentBox = boxMap.get(b.owner.id)!;
+        const parentRec = parentBox.cell.value as Rec;
+        rt.push(parentRec.f.boxes, boxMap.get(b.id)!, site);
+      }
+    }
+
+    // 3) 写入 GcObj 的直接出边与所拥有 Box
+    for (const g of vc.graph.gcObjs) {
+      const obj = gcRefs.get(g.id)!.obj;
+      const rec = obj.cell.value as Rec;
+      for (const dstId of g.gcEdges) {
+        rt.push(rec.f.edges, rt.gcRetain(gcRefs.get(dstId)!, site), site);
+      }
+    }
+    for (const b of vc.graph.uniqueBoxes) {
+      if (b.owner.kind === "gcObj") {
+        const rec = gcRefs.get(b.owner.id)!.obj.cell.value as Rec;
+        rt.push(rec.f.boxes, boxMap.get(b.id)!, site);
+      }
+    }
+
+    // 4) 构造影子帧与 rt.scopes 中同步的 owned=true Cell（绑定 boundCells）
+    const shadowCount = vc.graph.shadowRoots.length;
+    const shadowNames = vc.graph.shadowRoots.map((s) => s.id);
+    const sf = shadowCount > 0 ? rt.gcShadowPush(`vec_${vc.id}`, shadowCount, shadowNames, site) : null;
+    const shadowSlotIdxById = new Map<string, number>();
+    const shadowCellById = new Map<string, Cell>();
+    for (let i = 0; i < vc.graph.shadowRoots.length; i++) {
+      const sr = vc.graph.shadowRoots[i]!;
+      shadowSlotIdxById.set(sr.id, i);
+      const val: Value = sr.target !== null ? rt.gcRetain(gcRefs.get(sr.target)!, site) : null;
+      const cell = rt.decl(sr.id, val, true, site);
+      shadowCellById.set(sr.id, cell);
+      if (sf !== null && sr.rooted && val !== null) {
+        rt.gcShadowSet(sf, i, val, site);
+        rt.gcShadowBindCell(sf, i, cell, site);
+      }
+    }
+
+    // 5) 构造栈复合根与 rt.scopes 中同步的 owned=true Cell
+    const compRootById = new Map<string, ReturnType<Runtime["gcCompLink"]>>();
+    const compCellById = new Map<string, Cell>();
+    for (const cr of vc.graph.compositeRoots) {
+      const rec = mkHolderRec("VecNode");
+      for (const dstId of cr.gcEdges) {
+        rt.push(rec.f.edges, rt.gcRetain(gcRefs.get(dstId)!, site), site);
+      }
+      for (const b of vc.graph.uniqueBoxes) {
+        if (b.owner.kind === "stackComp" && b.owner.id === cr.id) {
+          rt.push(rec.f.boxes, boxMap.get(b.id)!, site);
+        }
+      }
+      const cell = rt.decl(cr.id, rec, true, site);
+      compCellById.set(cr.id, cell);
+      if (cr.rooted) {
+        compRootById.set(cr.id, rt.gcCompLink(cell, 6, "stack_local", cr.id, site));
+      }
+    }
+
+    // 6) 构造句柄表项（Live / Deferred），载荷登记 gcTypeIdx = 6
+    const deferredGuards: Cell[] = [];
+    for (const hs of vc.graph.handleSlots) {
+      const rec = mkHolderRec("VecNode");
+      for (const dstId of hs.gcEdges) {
+        rt.push(rec.f.edges, rt.gcRetain(gcRefs.get(dstId)!, site), site);
+      }
+      for (const b of vc.graph.uniqueBoxes) {
+        if (b.owner.kind === "handle" && b.owner.id === hs.id) {
+          rt.push(rec.f.boxes, boxMap.get(b.id)!, site);
+        }
+      }
+      const h = rt.newHandle("VecNode", rec, site, null, 6);
+      if (hs.state === "deferred") {
+        // 借出 guardCount 个读 guard，再析构主柄进入 Deferred
+        const hCell = rt.decl(`__tmp_${hs.id}`, h, true, site);
+        const hLoc = rt.loc(hCell, [], site);
+        const gCount = Math.max(1, hs.guardCount);
+        for (let k = 0; k < gCount; k++) {
+          const gRes = rt.call(hLoc, "get", [], site);
+          assert.ok(gRes !== null && typeof gRes === "object" && "k" in gRes && gRes.k === "res" && gRes.ok);
+          const gCell = rt.decl(`__guard_${hs.id}_${k}`, gRes.v, true, site);
+          deferredGuards.push(gCell);
+        }
+        rt.dropCell(hCell, site);
+      } else if (hs.owner?.kind === "gcObj") {
+        // 主柄存放在 GcObj 内（不进栈）
+        const ownerRec = gcRefs.get(hs.owner.id)!.obj.cell.value as Rec;
+        ownerRec.f[`__h_${hs.id}`] = h;
+      } else {
+        rt.decl(`__h_${hs.id}`, h, true, site);
+      }
+    }
+
+    // 7) 释放构图期临时强引用（全部边已就位，rc 此时严格等于向量预期 rc）
+    for (const ref of tempInitRefs) {
+      rt.gcRelease(ref, site);
+    }
+
+    // 验证每个 GcObj.rc 与向量声明完全一致
+    for (const g of vc.graph.gcObjs) {
+      assert.equal(gcRefs.get(g.id)!.obj.rc, g.rc, `${vc.id}: 构图后 ${g.id}.rc 须等于 ${g.rc}`);
+    }
+
+    return { rt, gcRefs, idByObj, sf, shadowSlotIdxById, shadowCellById, compRootById, compCellById, deferredGuards };
+  };
+
+  let replayed = 0;
+  for (const vc of vec.cases) {
+    replayed += 1;
+    const g = buildGraph(vc);
+    const { rt, gcRefs, idByObj, sf, shadowSlotIdxById, compRootById } = g;
+
+    // 构造变体注入过滤器
+    let filter: GcTraceFilter | undefined;
+    switch (vc.auditorVariant.kind) {
+      case "full":
+        filter = undefined;
+        break;
+      case "omit_shadow_root": {
+        const omitIdx = shadowSlotIdxById.get(vc.auditorVariant.targetId)!;
+        filter = { omitShadowSlot: (frame, idx) => frame === sf && idx === omitIdx };
+        break;
+      }
+      case "omit_composite_root": {
+        const omitRoot = compRootById.get(vc.auditorVariant.targetId)!;
+        filter = { omitCompositeRoot: (r) => r === omitRoot };
+        break;
+      }
+      case "omit_deferred_handles":
+        filter = { omitDeferredHandles: true };
+        break;
+      case "omit_all_handles":
+        filter = { omitAllHandles: true };
+        break;
+      case "omit_box_penetration":
+        filter = { omitBoxPenetration: true };
+        break;
+      case "overmark": {
+        const extras = vc.auditorVariant.extraMarked.map((id) => gcRefs.get(id)!.obj);
+        filter = { extraMarked: extras };
+        break;
+      }
+    }
+
+    const snap = rt.gcAuditSnapshot(vc.id, filter);
+    const toIds = (objs: readonly GcObj[]): string[] => objs.map((o) => idByObj.get(o)!);
+
+    assert.deepEqual(toIds(snap.marked), vc.expected.marked, `${vc.id}: marked 不符`);
+    assert.deepEqual(toIds(snap.unmarked), vc.expected.unmarked, `${vc.id}: unmarked 不符`);
+    assert.deepEqual(
+      snap.objects.map((o) => ({
+        id: idByObj.get(o.obj)!,
+        marked: o.marked,
+        rc: o.rc,
+        internalInDeg: o.internalInDeg,
+        balanced: o.balanced,
+      })),
+      vc.expected.objects,
+      `${vc.id}: objects 不符`,
+    );
+    assert.equal(snap.allBalanced, vc.expected.allBalanced, `${vc.id}: allBalanced 不符`);
+    assert.equal(snap.unreachableClean, vc.expected.unreachableClean, `${vc.id}: unreachableClean 不符`);
+    assert.equal(snap.uEmpty, vc.expected.uEmpty, `${vc.id}: uEmpty 不符`);
+    assert.equal(snap.allMarkedReachable, vc.expected.allMarkedReachable, `${vc.id}: allMarkedReachable 不符`);
+    assert.equal(snap.verdict, vc.expected.verdict, `${vc.id}: verdict 不符`);
+    assert.deepEqual(toIds(snap.imbalanced), vc.expected.imbalanced, `${vc.id}: imbalanced 不符`);
+    assert.equal(
+      snap.survivingMinRcAfterDetach,
+      vc.expected.survivingMinRcAfterDetach,
+      `${vc.id}: survivingMinRcAfterDetach 不符`,
+    );
+
+    // 退出序向量（GCA-21～GCA-23）
+    if (vc.exitOrder !== "none") {
+      const faults: string[] = [];
+      let noPrematureWhiteSweep = true;
+      const runHookSweepCheck = (readTargetId: string | null) => {
+        const dom = rt.getGcDomainForTest();
+        const { marked } = gcMarkFromRoots(rt.getGcHostForTest(), dom, { clearMarksAfter: true, site: `${vc.id}#hook` });
+        // 检查哪些活对象未被标记（将落入白集被清扫）
+        for (const o of [...dom.liveObjs]) {
+          if (!marked.has(o)) {
+            noPrematureWhiteSweep = false;
+            // 模拟提前白集清扫：将 o 置 DEAD 并移出 liveObjs
+            o.flags |= JN_GC_FLAG_DEAD;
+            dom.liveObjs.delete(o);
+          }
+        }
+        if (readTargetId !== null) {
+          const targetObj = gcRefs.get(readTargetId)!.obj;
+          if ((targetObj.flags & JN_GC_FLAG_DEAD) !== 0 || !dom.liveObjs.has(targetObj)) {
+            faults.push(`use_after_free:${readTargetId}`);
+          }
+        }
+      };
+
+      if (vc.exitOrder === "dropThenUnroot") {
+        // GCA-21：真实走 rt.exit(site)，挂载带钩子的 Res 作为后声明变量（先析构），s0 仍在作用域中
+        rt.defineType("ExitHookRes", {
+          fields: [],
+          hook: () => {
+            const hookItem = vc.exitPlan.find((x) => x.kind === "res_hook");
+            if (hookItem !== undefined && hookItem.kind === "res_hook" && hookItem.triggersSweep) {
+              runHookSweepCheck(hookItem.readTarget);
+            }
+          },
+        });
+        rt.decl("r", rt.rec("ExitHookRes", {}, `${vc.id}#r`), true, `${vc.id}#r`);
+        try {
+          rt.exit(`${vc.id}#exit`);
+        } catch (err) {
+          if (err instanceof Violation && err.kind === "DOUBLE_DROP") {
+            const targetId = vc.graph.gcObjs[0]?.id ?? "gc0";
+            faults.push(`double_free:${targetId}`);
+          } else {
+            throw err;
+          }
+        }
+      } else if (vc.exitOrder === "bulkUnrootThenDrop") {
+        // GCA-22：先批量摘除全部根，再执行退出计划
+        if (sf !== null) {
+          for (let i = 0; i < sf.count; i++) sf.slots[i] = null;
+        }
+        for (const r of compRootById.values()) rt.gcCompUnlink(r, `${vc.id}#bulk`);
+        for (const item of vc.exitPlan) {
+          if (item.kind === "res_hook" && item.triggersSweep) {
+            runHookSweepCheck(item.readTarget);
+          } else if (item.kind === "shadow_var") {
+            const cell = g.shadowCellById.get(item.slotId)!;
+            try {
+              rt.dropCell(cell, `${vc.id}#drop`);
+            } catch (err) {
+              if (err instanceof Violation && err.kind === "DOUBLE_DROP") {
+                const targetId = vc.graph.shadowRoots.find((s) => s.id === item.slotId)?.target ?? "gc0";
+                faults.push(`double_free:${targetId}`);
+              } else {
+                throw err;
+              }
+            }
+          }
+        }
+      } else if (vc.exitOrder === "unrootBeforeDrop") {
+        // GCA-23：单复合变量先摘复合根，再按逆序先跑钩子字段后析构 gc 字段
+        for (const item of vc.exitPlan) {
+          if (item.kind === "comp_var") {
+            const r = compRootById.get(item.compId);
+            if (r !== undefined) rt.gcCompUnlink(r, `${vc.id}#unroot`);
+            const cCell = g.compCellById.get(item.compId)!;
+            for (const f of item.fields) {
+              if (f.kind === "hook_field" && f.triggersSweep) {
+                runHookSweepCheck(f.readTarget);
+              } else if (f.kind === "gc_field") {
+                try {
+                  rt.dropCell(cCell, `${vc.id}#drop`);
+                } catch (err) {
+                  if (err instanceof Violation && err.kind === "DOUBLE_DROP") {
+                    faults.push(`double_free:${f.target}`);
+                  } else {
+                    throw err;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+      assert.deepEqual(faults, vc.expected.scopeFaults, `${vc.id}: scopeFaults 不符`);
+      assert.equal(noPrematureWhiteSweep, vc.expected.noPrematureWhiteSweep, `${vc.id}: noPrematureWhiteSweep 不符`);
+    }
+
+    rt.closeGcDomain();
+  }
+  assert.equal(replayed, 24, "必须回放全部 24 条 B2 审计向量（0 跳过）");
+});
+
+test("S2.6 设计卡 §7.2 第 ⑳ 格：四类析构钩子静止安全点正例（stress 模式 0 报告，JRT-INV-1 零误报）", () => {
+  // 公共辅助：在钩子内部触发一次 gc 分配（stress 模式下立即执行 FC-17 + 四项独立审计）
+  const setupCommonTypes = (rt: Runtime) => {
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Holder", fields: [{ name: "g", descIdx: 1 }] });
+    rt.defineGcType(3, { kind: "struct", typeKey: "Inner", fields: [{ name: "h", descIdx: 1 }] });
+    rt.defineGcType(4, { kind: "struct", typeKey: "Outer", fields: [{ name: "inner", descIdx: 3 }] });
+  };
+
+  // 正例 ①：作用域退出时前序变量 a: gc Node 与本复合变量 g: gc Node 均仍在根中，钩子内分配 0 报告
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+    setupCommonTypes(rt);
+    let hookRan = 0;
+    rt.defineType("HookRes", {
+      fields: [],
+      hook: () => {
+        hookRan++;
+        rt.enter();
+        const tmp = rt.gcAlloc("Node", rt.int(99n, "i64"), "hook1", null, 0);
+        rt.dropValue(tmp, "hook1");
+        rt.exit("hook1");
+      },
+    });
+    rt.defineType("Holder", { fields: ["g", "f"], hook: null });
+    rt.enter();
+    const sf = rt.gcShadowPush("pos1", 1, ["a"], S);
+    const aRef = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const aCell = rt.decl("a", aRef, true, S);
+    rt.gcShadowSet(sf, 0, aRef, S);
+    rt.gcShadowBindCell(sf, 0, aCell, S);
+
+    const gRef = rt.gcAlloc("Node", rt.int(2n, "i64"), S, null, 0);
+    const holder = rt.rec("Holder", { g: gRef, f: rt.rec("HookRes", {}, S) }, S);
+    const hCell = rt.decl("h", holder, true, S);
+    rt.gcCompLink(hCell, 2, "stack_local", "h", S);
+
+    rt.exit(S);
+    rt.gcShadowPop(sf, S);
+    assert.equal(hookRan, 1);
+    assert.ok(rt.getGcDomainForTest().auditStats.safepointChecks >= 1, "正例 ① 须触发安全点审计");
+    const rep = rt.endGcDomain();
+    assert.equal(rep.residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // 正例 ②：tend 语句临时析构钩子内分配 gc（前序临时 gc 仍在 temps 与影子槽中，0 报告）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+    setupCommonTypes(rt);
+    let hookRan = 0;
+    rt.defineType("HookRes", {
+      fields: [],
+      hook: () => {
+        hookRan++;
+        const tmp = rt.gcAlloc("Node", rt.int(88n, "i64"), "hook2", null, 0);
+        rt.dropValue(tmp, "hook2");
+      },
+    });
+    rt.enter();
+    const sf = rt.gcShadowPush("pos2", 1, ["t0"], S);
+    const mark = rt.tmark();
+    const gRef = rt.gcAlloc("Node", rt.int(10n, "i64"), S, null, 0);
+    const t0Loc = rt.tmp(gRef, S);
+    rt.gcShadowSet(sf, 0, gRef, S);
+    rt.gcShadowBindCell(sf, 0, t0Loc.cell, S);
+    rt.tmp(rt.rec("HookRes", {}, S), S);
+
+    rt.tend(mark, S);
+    rt.exit(S);
+    rt.gcShadowPop(sf, S);
+    assert.equal(hookRan, 1);
+    assert.ok(rt.getGcDomainForTest().auditStats.safepointChecks >= 1, "正例 ② 须触发安全点审计");
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // 正例 ③：assign 覆写含 gc 复合旧值，旧值钩子内分配 gc（inFlightOwners + 瞬态复合根双轨保活，0 报告）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+    setupCommonTypes(rt);
+    let hookRan = 0;
+    rt.defineType("HookRes", {
+      fields: [],
+      hook: () => {
+        hookRan++;
+        const tmp = rt.gcAlloc("Node", rt.int(77n, "i64"), "hook3", null, 0);
+        rt.dropValue(tmp, "hook3");
+      },
+    });
+    rt.defineType("Holder", { fields: ["g", "f"], hook: null });
+    rt.enter();
+    const g1 = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const hCell = rt.decl("h", rt.rec("Holder", { g: g1, f: rt.rec("HookRes", {}, S) }, S), true, S);
+    rt.gcCompLink(hCell, 2, "stack_local", "h", S);
+
+    const g2 = rt.gcAlloc("Node", rt.int(2n, "i64"), S, null, 0);
+    const nextHolder = rt.rec("Holder", { g: g2, f: rt.rec("HookRes", {}, S) }, S);
+    rt.assign(hCell, nextHolder, S);
+    assert.equal(hookRan, 1, "assign 覆写旧值时钩子须运行");
+    rt.exit(S);
+    assert.equal(hookRan, 2, "退出时新值钩子须运行");
+    assert.ok(rt.getGcDomainForTest().auditStats.safepointChecks >= 2, "正例 ③ 须触发安全点审计");
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // 正例 ④：嵌套复合结构体 Outer { inner: Inner { h: gc Node, f2: HookRes }, f1: HookRes } 部分析构（机制 4）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+    setupCommonTypes(rt);
+    let hookRan = 0;
+    rt.defineType("HookRes", {
+      fields: [],
+      hook: () => {
+        hookRan++;
+        const tmp = rt.gcAlloc("Node", rt.int(66n, "i64"), "hook4", null, 0);
+        rt.dropValue(tmp, "hook4");
+      },
+    });
+    rt.defineType("Inner", { fields: ["h", "f2"], hook: null });
+    rt.defineType("Outer", { fields: ["inner", "f1"], hook: null });
+    rt.enter();
+    const hRef = rt.gcAlloc("Node", rt.int(42n, "i64"), S, null, 0);
+    const inner = rt.rec("Inner", { h: hRef, f2: rt.rec("HookRes", {}, S) }, S);
+    const outer = rt.rec("Outer", { inner, f1: rt.rec("HookRes", {}, S) }, S);
+    const oCell = rt.decl("o", outer, true, S);
+    rt.gcCompLink(oCell, 4, "stack_local", "o", S);
+
+    rt.exit(S);
+    assert.equal(hookRan, 2, "f1 与 f2 两个钩子都须按逆序运行");
+    assert.ok(rt.getGcDomainForTest().auditStats.safepointChecks >= 2, "正例 ④ 须触发安全点审计");
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+});
+
+test("S2.6 真实 .jn 程序守恒校验（gcTruthCheckOnly：S2.4-3 / S2.5 语料全静止安全点 FC-17 零失配）", () => {
+  const runCheckedTruth = (src: string, file: string, fnName: string, expectKind: "pass" | "fault" = "pass") => {
+    const verdict = checkerVerdict({
+      id: file,
+      corpus: "spec_corpus",
+      files: [{ name: file, text: src }],
+      knownGap: false,
+    });
+    assert.equal(
+      verdict.verdict,
+      "accepted",
+      `${file} 须通过 jenny check 零诊断前置校验，实得 ${verdict.verdict} [${verdict.codes.join(", ")}]`,
+    );
+    const ld = load(verdict.asts.map((ast) => ({ file: ast.span.file, ast })), 1_000_000, null, { gcTruthCheckOnly: true });
+    assert.deepEqual(ld.unsupported, [], `${file} 不应含不支持的构造`);
+    const f = ld.fns[fnName];
+    assert.ok(f !== undefined, `${file} 找不到函数 ${fnName}`);
+    const out = runOne(ld, fnName, () => f());
+    assert.equal(out.kind, expectKind, `${file}.${fnName} 期望 ${expectKind}，实得 ${out.kind}: ${out.detail}`);
+    assert.ok(ld.rt.getGcDomainForTest().auditStats.safepointChecks > 0, `${file}.${fnName} 须至少触发 1 次 FC-17 守恒校验`);
+  };
+
+  // 1) S2.4-3 基础分配与复合宿主传参
+  runCheckedTruth(
+    `
+struct Node { x: i64 }
+struct Holder { g: gc Node }
+fn touch(h: Holder) -> i64 { return h.g.x }
+fn main() -> i64 {
+  val a: gc Node = new gc Node { x: 10 }
+  val h: Holder = Holder { g: new gc Node { x: 42 } }
+  return a.x + touch(h)
+}
+`,
+    "truth_s24_nominal.jn",
+    "main",
+  );
+
+  // 2) S2.4-3 原位覆写 *g = rhs + weak C15
+  runCheckedTruth(
+    `
+struct Cell2 { v: i64 }
+fn main() -> i64 {
+  val g1: gc Cell2 = new gc Cell2 { v: 10 }
+  val g2: gc Cell2 = g1
+  val w: gc(weak) Cell2 = g1.weak()
+  *g1 = Cell2 { v: 99 }
+  val g3: gc Cell2 = new gc Cell2 { v: 1 }
+  if w.is_alive() { return g2.v + g3.v }
+  return 0
+}
+`,
+    "truth_s24_overwrite_weak.jn",
+    "main",
+  );
+
+  // 3) S2.4-3 gc fn 捕获与 gc dyn 擦除
+  runCheckedTruth(
+    `
+trait Show { fn show(self) -> i64 }
+struct Btn { v: i64 }
+impl Show for Btn { fn show(self) -> i64 { return self.v } }
+fn main() -> i64 {
+  val b: gc Btn = new gc Btn { v: 41 }
+  val cb: gc fn(i64) -> i64 = new gc fn[copy b](k: i64) -> i64 { return b.v + k }
+  val d: gc dyn Show = b
+  val b2: gc Btn = new gc Btn { v: 2 }
+  return cb(1) + d.show() + b2.v
+}
+`,
+    "truth_s24_fn_dyn.jn",
+    "main",
+  );
+
+  // 4) S2.4-3 Vec<gc Node> for 脱糖 + clearVec + truncateVec
+  runCheckedTruth(
+    `
+struct Node { v: i64 }
+struct Holder { nodes: Vec<gc Node> }
+fn main() -> i64 {
+  var nds: Vec<gc Node> = Vec.new()
+  nds.push(new gc Node { v: 10 })
+  nds.push(new gc Node { v: 20 })
+  nds.push(new gc Node { v: 30 })
+  nds.truncate(2)
+  val h1: gc Holder = new gc Holder { nodes: own nds }
+  val h2: gc Holder = h1
+  var sum: i64 = 0
+  for n in h1.nodes {
+    h2.nodes.clear()
+    val extra: gc Node = new gc Node { v: 5 }
+    sum += n.v + extra.v
+  }
+  return sum
+}
+`,
+    "truth_s24_vec_for_clear.jn",
+    "main",
+  );
+
+  // 5) S2.5 KA/KB 守卫与别名写冲突
+  runCheckedTruth(
+    `
+struct Child { v: i64 }
+struct Holder { child: heap? Child }
+impl Child {
+  fn read_after(self, killer: fn() -> void) -> i64 {
+    killer()
+    return self.v
+  }
+}
+fn main() -> i64 {
+  val h1: gc Holder = new gc Holder { child: new heap Child { v: 77 } }
+  val h2: gc Holder = h1
+  val h3: gc Holder = new gc Holder { child: null }
+  val kill = fn[copy h2]() -> void { h2.child = null }
+  if h1.child is some(c) {
+    return c.read_after(kill) + (if h3.child is some(_) { 1 } else { 0 })
+  }
+  return 0
+}
+`,
+    "truth_s25_ka_kb_conflict.jn",
+    "main",
+    "fault",
+  );
+
+  // 6) JRT-INV-1 析构钩子内分配 gc（覆盖作用域退出、assign 覆写、Vec.clear、SlotBuf、handle 载荷析构）
+  runCheckedTruth(
+    `
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, r: HookRes }
+fn main() -> i64 {
+  val a: gc Node = new gc Node { v: 1 }
+  var w: Wrap = Wrap { g: new gc Node { v: 2 }, r: HookRes { tag: 10 } }
+  w = Wrap { g: new gc Node { v: 3 }, r: HookRes { tag: 20 } }
+  var xs: Vec<Wrap> = Vec.new()
+  xs.push(Wrap { g: new gc Node { v: 4 }, r: HookRes { tag: 30 } })
+  xs.push(Wrap { g: new gc Node { v: 5 }, r: HookRes { tag: 40 } })
+  xs.clear()
+  var sb: SlotBuf<Wrap> = SlotBuf.new(2)
+  val _p: SlotPut<Wrap> = sb.put(own Wrap { g: new gc Node { v: 6 }, r: HookRes { tag: 50 } })
+  val h: handle(own) Wrap = new handle Wrap { g: new gc Node { v: 7 }, r: HookRes { tag: 60 } }
+  drop h
+  return a.v + w.g.v
+}
+`,
+    "truth_jrt_inv1_hooks.jn",
+    "main",
+  );
+});
+
+test("S2.6 gcMarkFromRoots、detachByDesc 真拆演练（GCA-03）、深 heap 链迭代（FC-11）与擦除/泛型断言（FC-6）", () => {
+  // 1) clearMarksAfter: true 复原全部 MARKED 位；false 保留 MARKED 位供 S2.7
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Link", fields: [{ name: "next", descIdx: 1 }] });
+    const n1 = rt.gcAlloc("Link", rt.rec("Link", { next: null }, S), S, null, 2);
+    const n2 = rt.gcAlloc("Link", rt.rec("Link", { next: n1 }, S), S, null, 2);
+    const c2 = rt.decl("n2", n2, true, S);
+    const sf = rt.gcShadowPush("mark_test", 1, ["n2"], S);
+    rt.gcShadowSet(sf, 0, n2, S);
+    rt.gcShadowBindCell(sf, 0, c2, S);
+
+    const dom = rt.getGcDomainForTest();
+    const resTrue = gcMarkFromRoots(rt.getGcHostForTest(), dom, { clearMarksAfter: true, site: S });
+    assert.equal(resTrue.marked.size, 2);
+    assert.equal(n1.obj.flags & JN_GC_FLAG_MARKED, 0, "clearMarksAfter=true 须复原 n1 MARKED 位");
+    assert.equal(n2.obj.flags & JN_GC_FLAG_MARKED, 0, "clearMarksAfter=true 须复原 n2 MARKED 位");
+    assert.equal(dom.markStack.length, 0);
+
+    const resFalse = gcMarkFromRoots(rt.getGcHostForTest(), dom, { clearMarksAfter: false, site: S });
+    assert.equal(resFalse.marked.size, 2);
+    assert.notEqual(n1.obj.flags & JN_GC_FLAG_MARKED, 0, "clearMarksAfter=false 须保留 MARKED 位");
+    assert.notEqual(n2.obj.flags & JN_GC_FLAG_MARKED, 0, "clearMarksAfter=false 须保留 MARKED 位");
+    n1.obj.flags &= ~JN_GC_FLAG_MARKED;
+    n2.obj.flags &= ~JN_GC_FLAG_MARKED;
+
+    rt.exit(S);
+    rt.gcShadowPop(sf, S);
+    rt.closeGcDomain();
+  }
+
+  // 2) GCA-03 真拆演练：不可达环 gc0 <-> gc1（含 heap Box 与 Vec 原生壳）+ W->M 边 gc1 -> gc2
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "heap_box", innerIdx: 1 });
+    rt.defineGcType(3, { kind: "whitebox", container: "Vec", elemIdx: 1 });
+    rt.defineGcType(4, {
+      kind: "struct",
+      typeKey: "CycNode",
+      fields: [
+        { name: "b", descIdx: 2 },
+        { name: "xs", descIdx: 3 },
+      ],
+    });
+    const gc2 = rt.gcAlloc("CycNode", rt.rec("CycNode", { b: null, xs: rt.vec("CycNode", S) }, S), S, null, 4);
+    const s0Cell = rt.decl("s0", gc2, true, S);
+    const sf = rt.gcShadowPush("detach_drill", 1, ["s0"], S);
+    rt.gcShadowSet(sf, 0, gc2, S);
+    rt.gcShadowBindCell(sf, 0, s0Cell, S);
+
+    const gc0Vec = rt.vec("CycNode", S);
+    const gc0Box = rt.box("gc?", null, S, null, 1);
+    const gc0 = rt.gcAlloc("CycNode", rt.rec("CycNode", { b: gc0Box, xs: gc0Vec }, S), S, null, 4);
+
+    const gc1Vec = rt.vec("CycNode", S);
+    const gc1Box = rt.box("gc?", rt.gcRetain(gc0, S), S, null, 1);
+    rt.push(gc1Vec, rt.gcRetain(gc2, S), S); // W -> M 边
+    const gc1 = rt.gcAlloc("CycNode", rt.rec("CycNode", { b: gc1Box, xs: gc1Vec }, S), S, null, 4);
+
+    gc0Box.cell.value = rt.gcRetain(gc1, S); // W -> W 边经 Box
+    rt.gcRelease(gc0, S);
+    rt.gcRelease(gc1, S);
+    assert.equal(gc2.obj.rc, 2, "拆边前 gc2.rc 应为 2");
+
+    const dom = rt.getGcDomainForTest();
+    const host = rt.getGcHostForTest();
+    const { marked } = gcMarkFromRoots(host, dom, { clearMarksAfter: true, site: S });
+    assert.equal(marked.has(gc2.obj), true);
+    assert.equal(marked.has(gc0.obj), false);
+    assert.equal(marked.has(gc1.obj), false);
+
+    // 对白集对象真实拆边：指向黑集 M 则 rc-- 并置 null；指向白集 W 只置 null 不动 rc
+    const white = [gc0.obj, gc1.obj];
+    for (const wo of white) {
+      const desc = dom.typeTable[wo.typeIdx]!;
+      detachByDesc(host, dom, wo, desc, (slot) => {
+        if (marked.has(slot.target)) {
+          slot.target.rc -= 1;
+        }
+        slot.clearSlot();
+      }, S);
+    }
+
+    assert.deepEqual(jrtExtractTrueGcSlots(host, gc0.obj.cell.value, "gc0", gc0.obj.cell, "value", S), [], "拆边后 gc0 强边应为 0");
+    assert.deepEqual(jrtExtractTrueGcSlots(host, gc1.obj.cell.value, "gc1", gc1.obj.cell, "value", S), [], "拆边后 gc1 强边应为 0");
+    assert.equal(gc0Box.res.live, true, "detachByDesc 不得释放原生 Box");
+    assert.equal(gc1Box.res.live, true, "detachByDesc 不得释放原生 Box");
+    assert.equal(gc0Vec.buf.res.live, true, "detachByDesc 不得释放原生 Vec");
+    assert.equal(gc1Vec.buf.res.live, true, "detachByDesc 不得释放原生 Vec");
+    assert.equal(gc2.obj.rc, 1, "拆完白集后黑集 gc2.rc 应降为 1 > 0");
+
+    rt.closeGcDomain();
+  }
+
+  // 3) FC-11：深 heap 链（2000 层）零 JS 栈溢出 + visitGcObj 拒绝传入 Box
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "DeepLink", fields: [{ name: "next", descIdx: 3 }, { name: "leaf", descIdx: 1 }] });
+    rt.defineGcType(3, { kind: "heap_box", innerIdx: 2 });
+
+    const leaf = rt.gcAlloc("Leaf", rt.int(7n, "i64"), S, null, 0);
+    let cur: Value = rt.box("DeepLink", rt.rec("DeepLink", { next: null, leaf }, S), S, null, 2);
+    for (let i = 0; i < 2000; i++) {
+      cur = rt.box("DeepLink", rt.rec("DeepLink", { next: cur, leaf: null }, S), S, null, 2);
+    }
+    const c = rt.decl("deep", cur, true, S);
+    rt.gcCompLink(c, 3, "stack_local", "deep", S);
+
+    const dom = rt.getGcDomainForTest();
+    const { marked } = gcMarkFromRoots(rt.getGcHostForTest(), dom, { clearMarksAfter: true, site: S });
+    assert.equal(marked.has(leaf.obj), true, "2000 层深 heap 链须经显式 MarkStack 迭代标出叶子 gc 对象");
+
+    // FC-11：对 Box 本体调用 visitGcObj 必抛内部断言
+    const fakeBox = rt.box("Leaf", rt.int(1n, "i64"), S);
+    assert.throws(
+      () => visitGcObj(rt.getGcHostForTest(), dom, fakeBox as unknown as GcObj, new Set(), S),
+      /FC-11|GcObj/,
+      "FC-11：visit 入口传入 Box 必须抛断言",
+    );
+    rt.dropValue(fakeBox, S);
+    rt.closeGcDomain();
+  }
+
+  // 4) FC-6：erased_heap_dyn 缺 gcTypeIdx、erased_heap_fn 缺 envTypeIdx、type_param 缺 gcDesc 均抛断言
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "erased_heap_dyn", traitKey: "Show" });
+    rt.defineGcType(2, { kind: "erased_heap_fn" });
+    rt.defineGcType(3, { kind: "type_param", paramName: "T", paramIdx: 0 });
+    const dom = rt.getGcDomainForTest();
+    const host = rt.getGcHostForTest();
+
+    // 缺失 gcTypeIdx 的 Box
+    const rawBox = rt.box("Show", rt.int(1n, "i64"), S);
+    const boxMissingIdx: Box = { k: "box", res: rawBox.res, cell: rawBox.cell };
+    const objDyn = rt.gcAlloc("WrapDyn", boxMissingIdx, S, null, 1);
+    assert.throws(
+      () => detachByDesc(host, dom, objDyn.obj, dom.typeTable[1]!, () => {}, S),
+      /FC-6|gcTypeIdx/,
+      "FC-6：heap dyn Box 缺少 gcTypeIdx 须抛断言",
+    );
+
+    // 缺失 envTypeIdx 的 heap fn
+    const rawHfn = rt.boxFn(() => null, [], S);
+    const hfnInner = rawHfn.cell.value as { k: "hfn"; fn: (...a: Value[]) => Value; env: Cell[] };
+    rawHfn.cell.value = { k: "hfn", fn: hfnInner.fn, env: hfnInner.env };
+    const objFn = rt.gcAlloc("WrapFn", rawHfn, S, null, 2);
+    assert.throws(
+      () => detachByDesc(host, dom, objFn.obj, dom.typeTable[2]!, () => {}, S),
+      /FC-6|envTypeIdx/,
+      "FC-6：heap fn 缺少 envTypeIdx 须抛断言",
+    );
+
+    // 缺失 gcDesc 的 type_param
+    const objTp = rt.gcAlloc("WrapTp", rt.int(1n, "i64"), S, null, 3);
+    assert.throws(
+      () => detachByDesc(host, dom, objTp.obj, dom.typeTable[3]!, () => {}, S),
+      /FC-6|gcDesc/,
+      "FC-6：type_param 缺少 __td.gcDesc 须抛断言",
+    );
+
+    rt.closeGcDomain();
+  }
+});
+
+test("S2.6 defineGcType 严格校验：14 种 kind 合法登记，未知 kind、缺字段、越界 idx/descIdx 一律抛错", () => {
+  const rt = new Runtime(100_000, { gcAuditMode: "off" });
+  const dom = rt.getGcDomainForTest();
+
+  // 全部 14 种 kind 合法登记
+  const validDescs: RuntimeGcTypeDesc[] = [
+    { kind: "none" },
+    { kind: "gc_ref", nullable: false },
+    { kind: "heap_box", innerIdx: 1 },
+    { kind: "struct", typeKey: "S", fields: [{ name: "a", descIdx: 1 }] },
+    { kind: "tuple", items: [{ index: 0, descIdx: 1 }] },
+    { kind: "array", len: 3, elemIdx: 1 },
+    { kind: "enum", typeKey: "E", variants: [{ name: "A", payloadKind: "tuple", fields: [{ key: 0, descIdx: 1 }] }] },
+    { kind: "nullable", innerIdx: 3 },
+    { kind: "result", okIdx: 3 },
+    { kind: "whitebox", container: "Vec", elemIdx: 1 },
+    { kind: "closure_env", closureId: "c0", slots: [{ envIdx: 0, name: "g", descIdx: 1 }] },
+    { kind: "erased_heap_dyn", traitKey: "Show" },
+    { kind: "erased_heap_fn" },
+    { kind: "type_param", paramName: "T", paramIdx: 0 },
+  ];
+  for (let i = 0; i < validDescs.length; i++) {
+    rt.defineGcType(i, validDescs[i]!);
+  }
+  validateGcTypeTable(rt.getGcHostForTest(), dom, S);
+
+  // 非法用例均抛错
+  assert.throws(() => defineGcType(dom, 0, { kind: "gc_ref", nullable: false }), /idx=0|none/);
+  assert.throws(() => defineGcType(dom, -1, { kind: "none" }), /越界|非法/);
+  assert.throws(() => defineGcType(dom, 999, { kind: "none" }), /越界/);
+  assert.throws(() => defineGcType(dom, 14, { kind: "bogus_kind" } as unknown as RuntimeGcTypeDesc), /未知|kind/);
+  assert.throws(() => defineGcType(dom, 14, { kind: "gc_ref" } as unknown as RuntimeGcTypeDesc), /nullable/);
+  assert.throws(() => defineGcType(dom, 14, { kind: "heap_box", innerIdx: -1 }), /innerIdx|越界|非法/);
+  assert.throws(() => defineGcType(dom, 14, { kind: "whitebox", container: "Bogus", elemIdx: 1 } as unknown as RuntimeGcTypeDesc), /container/);
+  assert.throws(() => defineGcType(dom, 14, { kind: "struct", typeKey: "Bad" } as unknown as RuntimeGcTypeDesc), /fields/);
+  // 前向引用指向不存在的 descIdx：validateGcTypeTable 必拦
+  defineGcType(dom, 14, { kind: "heap_box", innerIdx: 777 });
+  assert.throws(() => validateGcTypeTable(rt.getGcHostForTest(), dom, S), /越界|777/);
+});
+
+test("S2.6 四项审计各子码触发例 + FC-17 漏记/重记诊断隔离 + FC-13 未知标签失败关闭", () => {
+  // 1) GC_AUDIT_MISSED_ROOT（漏根）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    rt.decl("g", g, true, S); // 在 rt.scopes 但未写影子帧
+    expectViolation("GC_AUDIT_MISSED_ROOT", () => rt.gcAuditNow(S));
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+
+  // 2) GC_AUDIT_DANGLING_ROOT 六个子码全部精准命中
+  // 2a) DEAD_TARGET
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const sf = rt.gcShadowPush("dead_t", 1, ["g"], S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcRelease(g, S); // 对象变 DEAD，影子槽仍残留
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) => e instanceof Violation && e.kind === "GC_AUDIT_DANGLING_ROOT" && e.message.includes("DEAD_TARGET"),
+    );
+    rt.closeGcDomain();
+  }
+  // 2b) UNREACHABLE_TARGET（活对象在不可达环中，但影子槽过标记它）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "SelfLoop", fields: [{ name: "self", descIdx: 1 }] });
+    const g = rt.gcAlloc("SelfLoop", rt.rec("SelfLoop", { self: null }, S), S, null, 2);
+    (g.obj.cell.value as Rec).f.self = rt.gcRetain(g, S);
+    const sf = rt.gcShadowPush("unreach_t", 1, ["stale"], S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcRelease(g, S); // rc=1 仅剩自环，不在 TrueReachable，但影子槽未清
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) => e instanceof Violation && e.kind === "GC_AUDIT_DANGLING_ROOT" && e.message.includes("UNREACHABLE_TARGET"),
+    );
+    rt.closeGcDomain();
+  }
+  // 2c) STALE_SLOT_NOT_NULLED（own 移交后对象仍借他处可达，但旧槽未置 NULL，由 boundCells 抓出）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const c1 = rt.decl("x", g, true, S);
+    const sf = rt.gcShadowPush("stale_not_nulled", 2, ["x", "y"], S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcShadowBindCell(sf, 0, c1, S);
+    const moved = rt.move(c1, S);
+    const c2 = rt.decl("y", moved, true, S);
+    rt.gcShadowSet(sf, 1, moved, S);
+    rt.gcShadowBindCell(sf, 1, c2, S);
+    // 故意不清 sf.slots[0]
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) => e instanceof Violation && e.kind === "GC_AUDIT_DANGLING_ROOT" && e.message.includes("STALE_SLOT_NOT_NULLED"),
+    );
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+  // 2d) STALE_SLOT_MISMATCH（mut/覆写后对象仍借他处可达，但槽仍指旧对象，由 boundCells 抓出）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const g1 = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const g2 = rt.gcAlloc("Node", rt.int(2n, "i64"), S, null, 0);
+    const keep1 = rt.decl("keep1", rt.gcRetain(g1, S), true, S);
+    const c = rt.decl("p", g1, true, S);
+    const sf = rt.gcShadowPush("stale_mismatch", 2, ["keep1", "p"], S);
+    rt.gcShadowSet(sf, 0, g1, S);
+    rt.gcShadowBindCell(sf, 0, keep1, S);
+    rt.gcShadowSet(sf, 1, g1, S);
+    rt.gcShadowBindCell(sf, 1, c, S);
+    rt.assign(c, g2, S); // p 现在指 g2，故意不刷新 sf.slots[1]
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) => e instanceof Violation && e.kind === "GC_AUDIT_DANGLING_ROOT" && e.message.includes("STALE_SLOT_MISMATCH"),
+    );
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+  // 2e) DEAD_COMPOSITE_HOST
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Boxed", fields: [{ name: "g", descIdx: 1 }] });
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const keep = rt.decl("keep", rt.gcRetain(g, S), true, S);
+    const sf = rt.gcShadowPush("dead_comp", 1, ["keep"], S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcShadowBindCell(sf, 0, keep, S);
+    rt.enter();
+    const hc = rt.decl("h", rt.rec("Boxed", { g }, S), true, S);
+    const r = rt.gcCompLink(hc, 2, "stack_local", "h", S);
+    // 解除 cell 自动摘根引用以模拟忘记 unlink 的死复合宿主
+    (hc as unknown as { gcCompRoot: unknown }).gcCompRoot = null;
+    rt.exit(S); // hc.dead = true，但 r 仍挂在链表上
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) => e instanceof Violation && e.kind === "GC_AUDIT_DANGLING_ROOT" && e.message.includes("DEAD_COMPOSITE_HOST"),
+    );
+    rt.gcCompUnlink(r, S);
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+  // 2f) STALE_COMPOSITE_NOT_CLEARED
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Boxed", fields: [{ name: "g", descIdx: 1 }] });
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const hc1 = rt.decl("h1", rt.rec("Boxed", { g }, S), true, S);
+    rt.gcCompLink(hc1, 2, "stack_local", "h1", S);
+    const moved = rt.move(hc1, S); // hc1.state = "moved"，但其 value 里的 g 未清空且仍挂在复合根链
+    const hc2 = rt.decl("h2", moved, true, S);
+    rt.gcCompLink(hc2, 2, "stack_local", "h2", S);
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) => e instanceof Violation && e.kind === "GC_AUDIT_DANGLING_ROOT" && e.message.includes("STALE_COMPOSITE_NOT_CLEARED"),
+    );
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+
+  // 3) GC_AUDIT_MISSED_TRACE（漏边 + 多余伪边）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    // 故意漏掉字段 b
+    rt.defineGcType(2, { kind: "struct", typeKey: "Pair", fields: [{ name: "a", descIdx: 1 }] });
+    const leaf1 = rt.gcAlloc("Leaf", rt.int(1n, "i64"), S, null, 0);
+    const leaf2 = rt.gcAlloc("Leaf", rt.int(2n, "i64"), S, null, 0);
+    const pair = rt.gcAlloc("Pair", rt.rec("Pair", { a: leaf1, b: leaf2 }, S), S, null, 2);
+    const c = rt.decl("p", pair, true, S);
+    const sf = rt.gcShadowPush("miss_trace", 1, ["p"], S);
+    rt.gcShadowSet(sf, 0, pair, S);
+    rt.gcShadowBindCell(sf, 0, c, S);
+    expectViolation("GC_AUDIT_MISSED_TRACE", () => rt.gcAuditNow(S));
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+  {
+    // 多余伪边（重复列出同一字段 a）
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "DupPair", fields: [{ name: "a", descIdx: 1 }, { name: "a", descIdx: 1 }] });
+    const leaf = rt.gcAlloc("Leaf", rt.int(1n, "i64"), S, null, 0);
+    const dup = rt.gcAlloc("DupPair", rt.rec("DupPair", { a: leaf }, S), S, null, 2);
+    const c = rt.decl("p", dup, true, S);
+    const sf = rt.gcShadowPush("dup_trace", 1, ["p"], S);
+    rt.gcShadowSet(sf, 0, dup, S);
+    rt.gcShadowBindCell(sf, 0, c, S);
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) => e instanceof Violation && e.kind === "GC_AUDIT_MISSED_TRACE" && e.message.includes("多余伪边"),
+    );
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+
+  // 4) GC_AUDIT_MISSED_DETACH（漏拆边 / 重复槽位访问）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Node2", fields: [{ name: "a", descIdx: 1 }] });
+    const leaf = rt.gcAlloc("Leaf", rt.int(1n, "i64"), S, null, 0);
+    const node = rt.gcAlloc("Node2", rt.rec("Node2", { a: leaf }, S), S, null, 2);
+    const c = rt.decl("n", node, true, S);
+    const sf = rt.gcShadowPush("miss_detach", 1, ["n"], S);
+    rt.gcShadowSet(sf, 0, node, S);
+    rt.gcShadowBindCell(sf, 0, c, S);
+    // 正常通过
+    rt.gcAuditNow(S);
+    // 注入仅影响 detachByDesc 的跳过故障：应精准报 GC_AUDIT_MISSED_DETACH
+    expectViolation("GC_AUDIT_MISSED_DETACH", () => rt.gcAuditNow(S, { omitDetachField: "a" }));
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+
+  // 5) FC-17 诊断隔离：漏记（TrueTotalInDeg < rc）与重记（TrueTotalInDeg > rc）必须报 GC_AUDIT_TRUTH_INCONSISTENT，严禁报 GC_AUDIT_*
+  {
+    // 漏记方向：分配一个 gc 对象不放入任何五处登记处（也不入影子帧，测试守恒校验必须优先于漏根！）
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) =>
+        !(e instanceof Violation) &&
+        e instanceof Error &&
+        e.message.includes("GC_AUDIT_TRUTH_INCONSISTENT") &&
+        e.message.includes("漏记"),
+      "FC-17 漏记方向必须报 GC_AUDIT_TRUTH_INCONSISTENT 且不得报 GC_AUDIT_*",
+    );
+    rt.gcRelease(g, S);
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+  {
+    // 重记方向：同一 GcRefV 同时存在于 scopes 与 inFlightOwners（TrueTotalInDeg = 2 > rc = 1）
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const c = rt.decl("g", g, true, S);
+    const sf = rt.gcShadowPush("overcount", 1, ["g"], S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcShadowBindCell(sf, 0, c, S);
+    rt.pushReturnTransit(g, S); // 人为制造重记
+    assert.throws(
+      () => rt.gcAuditNow(S),
+      (e: unknown) =>
+        !(e instanceof Violation) &&
+        e instanceof Error &&
+        e.message.includes("GC_AUDIT_TRUTH_INCONSISTENT") &&
+        e.message.includes("重记"),
+      "FC-17 重记方向必须报 GC_AUDIT_TRUTH_INCONSISTENT 且不得报 GC_AUDIT_*",
+    );
+    rt.popReturnTransit(S);
+    rt.exit(S);
+    rt.closeGcDomain();
+  }
+
+  // 6) FC-13：jrtExtractTrueGcSlots 遇未知 Value.k 立即抛断言
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    assert.throws(
+      () =>
+        jrtExtractTrueGcSlots(
+          rt.getGcHostForTest(),
+          { k: "unknown_future_tag" } as unknown as Value,
+          "test",
+          {},
+          "v",
+          S,
+        ),
+      /FC-13|未识别/,
+      "FC-13：未知 Value.k 必须立即抛断言",
+    );
+  }
+});
+
+test("S2.6 golden_stream v1 黄金事件流：默认关闭、13 类事件、固定键序与 FC-16 无地址严格校验", () => {
+  assert.equal(GOLDEN_STREAM_SCHEMA_VERSION, 1);
+
+  // 1) 默认 goldenStream=false 零记录
+  {
+    const rt = new Runtime(100_000);
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    rt.decl("g", g, true, S);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.getGoldenEvents().length, 0, "默认 goldenStream=false 不得记录任何事件");
+  }
+
+  // 2) 开启 goldenStream=true，运行时记录生命周期事件并可序列化为合法 NDJSON
+  {
+    const rt = new Runtime(100_000, { goldenStream: true, gcAuditMode: "normal" });
+    rt.enter();
+    const sf = rt.gcShadowPush("golden_fn", 3, ["g", "g2", "up"], S);
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const c = rt.decl("g", g, true, S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcShadowBindCell(sf, 0, c, S);
+    const g2 = rt.gcRetain(g, S);
+    const c2 = rt.decl("g2", g2, true, S);
+    rt.gcShadowSet(sf, 1, g2, S);
+    rt.gcShadowBindCell(sf, 1, c2, S);
+    const w = rt.gcWeakCreate(g, S);
+    const up = rt.gcWeakUpgrade(w, S);
+    assert.ok(up !== null);
+    const cUp = rt.decl("up", up, true, S);
+    rt.gcShadowSet(sf, 2, up, S);
+    rt.gcShadowBindCell(sf, 2, cUp, S);
+    const gd = rt.gcEnterGuard(g, "Reserve", S);
+    const gdLoc = rt.tmp(gd, S);
+    rt.gcUpgradeGuard(gdLoc, S);
+    rt.gcAuditNow(S);
+    rt.dropTempCell(gdLoc, S);
+    rt.exit(S);
+    rt.gcShadowPop(sf, S);
+    rt.endGcDomain();
+
+    const evs = rt.getGoldenEvents();
+    const kinds = new Set(evs.map((e) => e.kind));
+    for (const k of ["gc_alloc", "gc_retain", "gc_release", "gc_dead", "gc_weak", "gc_guard", "gc_shadow", "gc_safepoint_audit", "drop_event", "domain_end"]) {
+      assert.ok(kinds.has(k as GoldenStreamEvent["kind"]), `golden stream 应记录 ${k} 事件`);
+    }
+    const header: GoldenStreamHeader = {
+      schema_version: 1,
+      kind: "stream_header",
+      backend: "jrt",
+      unit: "golden_test",
+      gc_policy: "cyclic",
+    };
+    const ndjson = serializeGoldenStream(header, evs);
+    const lines = ndjson.trim().split("\n");
+    assert.equal(lines.length, evs.length + 1);
+    const parsedHeader = JSON.parse(lines[0]!) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(parsedHeader), ["schema_version", "kind", "backend", "unit", "gc_policy"]);
+    validateGoldenHeader(parsedHeader);
+    for (let i = 1; i < lines.length; i++) {
+      const ev = JSON.parse(lines[i]!) as GoldenStreamEvent;
+      assert.equal(ev.seq, i, "seq 必须自 1 单调递增");
+      validateGoldenEvent(ev);
+    }
+  }
+
+  // 3) 校验全部 13 类事件（含 gc_comp_root、gc_sweep、diag_event）与 FC-16 拦截
+  const all13: GoldenStreamEvent[] = [
+    { seq: 1, kind: "gc_alloc", objId: 1, typeName: "Node", typeIdx: 0, rc: 1, site: "a:1:1" },
+    { seq: 2, kind: "gc_retain", objId: 1, rcAfter: 2, reason: "copy", site: "a:2:1" },
+    { seq: 3, kind: "gc_release", objId: 1, rcAfter: 1, site: "a:3:1" },
+    { seq: 4, kind: "gc_dead", objId: 1, typeName: "Node", cause: "rc_zero", site: "a:4:1" },
+    { seq: 5, kind: "gc_weak", op: "create", objId: 1, entryIdx: 0, gen: 1, site: "a:5:1" },
+    { seq: 6, kind: "gc_guard", op: "enter", guardId: 1, objId: 1, mode: "Read", site: "a:6:1" },
+    { seq: 7, kind: "gc_shadow", op: "set", frameId: 1, slotIdx: 0, objId: null, site: "a:7:1" },
+    { seq: 8, kind: "gc_comp_root", op: "link", rootId: 1, hostKind: "stack_local", hostName: "h", typeIdx: 2, site: "a:8:1" },
+    { seq: 9, kind: "gc_safepoint_audit", liveCount: 1, markedCount: 1, unmarkedCount: 0, missedRoots: 0, danglingRoots: 0, missedTraces: 0, missedDetaches: 0, site: "a:9:1" },
+    { seq: 10, kind: "gc_sweep", phase: "detach", whiteCount: 1, objId: 1, targetId: 2, site: "a:10:1" },
+    { seq: 11, kind: "drop_event", what: "gc", type: "Node", site: "a:11:1" },
+    { seq: 12, kind: "diag_event", level: "minor", code: "HANDLE_DESTROY_WITH_LIVE_GUARD", site: "a:12:1" },
+    { seq: 13, kind: "domain_end", residualCount: 0, leakedGuardCount: 0, outcome: "pass" },
+  ];
+  for (const ev of all13) validateGoldenEvent(ev);
+  const nd13 = serializeGoldenStream({ schema_version: 1, kind: "stream_header", backend: "jrt", unit: "all13", gc_policy: "cyclic" }, all13);
+  assert.equal(nd13.trim().split("\n").length, 14);
+
+  // FC-16 负例：未知 kind、地址类字段、十六进制指针值一律抛错
+  assert.throws(() => validateGoldenEvent({ seq: 1, kind: "unknown_event", site: "a:1:1" }), /未知|kind/);
+  assert.throws(
+    () => validateGoldenEvent({ seq: 1, kind: "gc_alloc", objId: 1, typeName: "Node", typeIdx: 0, rc: 1, site: "a:1:1", ptr: "0x1234" }),
+    /地址|FC-16|ptr|多余/,
+  );
+  assert.throws(
+    () => validateGoldenEvent({ seq: 1, kind: "gc_alloc", objId: 1, typeName: "Node", typeIdx: 0, rc: 1, site: "a:1:1", addr: 123 }),
+    /地址|FC-16|addr|多余/,
+  );
+  assert.throws(
+    () => validateGoldenEvent({ seq: 1, kind: "gc_alloc", objId: 1, typeName: "0x7fff1234abcd", typeIdx: 0, rc: 1, site: "a:1:1" }),
+    /地址|FC-16/,
+  );
+});
+
+test("S2.6 运行时原语单测：gcAllocFromLoc / gcFnFromLoc / pushReturnTransit / popReturnTransit（stress 0 报告）", () => {
+  const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+  rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+  rt.defineGcType(2, { kind: "struct", typeKey: "BoxNode", fields: [{ name: "child", descIdx: 1 }] });
+  rt.defineGcType(3, { kind: "closure_env", closureId: "cl0", slots: [{ envIdx: 0, name: "g", descIdx: 1 }] });
+
+  rt.enter();
+  const sf = rt.gcShadowPush("prim_test", 3, ["child", "parent", "ret"], S);
+  const child = rt.gcAlloc("Node", rt.int(5n, "i64"), S, null, 0);
+  const childCell = rt.decl("child", child, true, S);
+  rt.gcShadowSet(sf, 0, child, S);
+  rt.gcShadowBindCell(sf, 0, childCell, S);
+
+  // gcAllocFromLoc：载荷先入 temps + 复合根，审计后原子 take
+  const mk = rt.tmark();
+  const payloadLoc = rt.tmp(rt.rec("BoxNode", { child: rt.gcRetain(child, S) }, S), S);
+  const tmpCompRoot = rt.gcCompLink(payloadLoc.cell, 2, "stack_temp", "ctor_payload", S);
+  const parent = rt.gcAllocFromLoc("BoxNode", payloadLoc, S, null, 2);
+  rt.gcCompUnlink(tmpCompRoot, S);
+  rt.tend(mk, S);
+  const parentCell = rt.decl("parent", parent, true, S);
+  rt.gcShadowSet(sf, 1, parent, S);
+  rt.gcShadowBindCell(sf, 1, parentCell, S);
+
+  // gcFnFromLoc：闭包环境先入 temps + 复合根，审计后原子 take
+  const mk2 = rt.tmark();
+  const envCell = rt.envCell("g", rt.gcRetain(child, S), true, S);
+  const hfnLoc = rt.tmp({ k: "hfn", fn: () => null, env: [envCell] }, S);
+  const fnCompRoot = rt.gcCompLink(hfnLoc.cell, 3, "stack_temp", "fn_env", S);
+  const gfn = rt.gcFnFromLoc(hfnLoc, S, 3);
+  rt.gcCompUnlink(fnCompRoot, S);
+  rt.tend(mk2, S);
+  rt.dropValue(gfn, S);
+
+  // pushReturnTransit / popReturnTransit 模拟返回中值跨越局部析构
+  const retVal = rt.gcRetain(parent, S);
+  rt.pushReturnTransit(retVal, S);
+  rt.gcShadowSet(sf, 2, retVal, S);
+  rt.gcAuditNow(S);
+  rt.exit(S);
+  rt.gcShadowPop(sf, S);
+  const got = rt.popReturnTransit(S);
+  assert.equal((got as GcRefV).obj, parent.obj);
+  rt.gcRelease(got, S);
+
+  assert.ok(rt.getGcDomainForTest().auditStats.safepointChecks >= 3);
+  assert.equal(rt.endGcDomain().residual.length, 0);
+  assert.deepEqual(rt.leaks(), []);
+});
+
+test("S2.6 审计三档模式与静止安全点门控：默认 off 零开销、normal 抽样+域结束、非 gc 快路径、inFinalizer 跳过（FC-14）", () => {
+  // 1) 默认 gcAuditMode === "off"：不跑自动审计
+  {
+    const rt = new Runtime(100_000);
+    assert.equal(rt.getGcDomainForTest().auditMode, "off");
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    rt.decl("g", g, true, S);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.getGcDomainForTest().auditStats.safepointChecks, 0);
+  }
+  // 2) normal 模式非 gc 程序零开销快路径
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "normal" });
+    rt.enter();
+    rt.decl("x", rt.int(42n, "i64"), true, S);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.getGcDomainForTest().auditStats.safepointChecks, 0);
+  }
+  // 3) normal 模式 2^k 抽样 + endGcDomain 前审计
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "normal" });
+    rt.enter();
+    const sf = rt.gcShadowPush("normal_sample", 4, ["g0", "g1", "g2", "g3"], S);
+    for (let i = 0; i < 4; i++) {
+      const g = rt.gcAlloc("Node", rt.int(BigInt(i), "i64"), S, null, 0);
+      const c = rt.decl(`g${i}`, g, true, S);
+      rt.gcShadowSet(sf, i, g, S);
+      rt.gcShadowBindCell(sf, i, c, S);
+    }
+    // alloc #2(allocCount=1), #3(allocCount=2), #5... -> 在 alloc 2 与 3 处已触发 >= 2 次抽样
+    const beforeEnd = rt.getGcDomainForTest().auditStats.safepointChecks;
+    assert.ok(beforeEnd >= 2, `normal 模式 4 次分配应触发抽样审计，实得 ${beforeEnd}`);
+    rt.exit(S);
+    rt.gcShadowPop(sf, S);
+    rt.endGcDomain();
+    assert.equal(rt.getGcDomainForTest().auditStats.safepointChecks, beforeEnd + 1, "endGcDomain 前须再触发 1 次审计");
+  }
+  // 4) FC-14：inFinalizer=true 非静止态期间跳过安全点审计（不产出假阳性）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+    let hookRan = 0;
+    rt.defineType("GcHook", {
+      fields: [],
+      hook: () => {
+        hookRan++;
+        // 在 gc 对象归零析构（inFinalizer=true）期间分配新 gc 对象：非静止态应跳过审计
+        const tmp = rt.gcAlloc("Inner", rt.int(1n, "i64"), "in_finalizer", null, 0);
+        rt.gcRelease(tmp, "in_finalizer");
+      },
+    });
+    rt.enter();
+    const g = rt.gcAlloc("GcHook", rt.rec("GcHook", {}, S), S, null, 0);
+    const c = rt.decl("g", g, true, S);
+    const sf = rt.gcShadowPush("fin_skip", 1, ["g"], S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcShadowBindCell(sf, 0, c, S);
+    const checksBefore = rt.getGcDomainForTest().auditStats.safepointChecks;
+    rt.exit(S);
+    rt.gcShadowPop(sf, S);
+    assert.equal(hookRan, 1);
+    assert.equal(rt.getGcDomainForTest().auditStats.safepointChecks, checksBefore, "inFinalizer 期间不得触发安全点审计");
+    rt.endGcDomain();
+  }
 });
 
 console.log(`\n${passed} passed`);

@@ -58,9 +58,12 @@ import {
   JN_GC_WEAK_NULL_IDX,
   closeGcDomain,
   createGcDomain,
+  defineGcType,
   endGcDomain,
   gcAlloc,
   gcCheckAlive,
+  gcCompLink,
+  gcCompUnlink,
   gcDerefVal,
   gcDomainSnapshot,
   gcEnterGuard,
@@ -71,6 +74,10 @@ import {
   gcRefHash,
   gcRelease,
   gcRetain,
+  gcShadowBindCell,
+  gcShadowPop,
+  gcShadowPush,
+  gcShadowSet,
   gcUpgradeGuard,
   gcWeakCreate,
   gcWeakEq,
@@ -78,18 +85,46 @@ import {
   gcWeakIsLiveReadOnly,
   gcWeakUpgrade,
   gcWriteCheck,
+  resolvePathDescIdx,
+  type CompositeRootHostKind,
+  type GcAuditMode,
+  type GcAuditStats,
   type GcDomainEndReport,
   type GcDomainOptions,
   type GcDomainSnapshot,
+  type GcEdgeSlotRef,
   type GcGuardMode,
   type GcGuardV,
   type GcHost,
   type GcObj,
   type GcOverflowSnapshot,
   type GcRefV,
+  type GcTraceFilter,
   type GcWeakV,
+  type HandleEntryAuditView,
+  type HandleTableAuditView,
+  type JnGcCompositeRoot,
   type JnGcHeapDomain,
+  type JnGcShadowFrame,
+  type RuntimeGcTypeDesc,
 } from "./gc_rt.ts";
+import {
+  isQuiescentSafepoint,
+  runGcAuditSnapshot,
+  runGcSafepointAudit,
+  shouldTriggerAutoAuditOnAlloc,
+  type GcAuditObjectSnapshot,
+  type GcAuditVectorSnapshot,
+  type GcAuditVerdict,
+  type InFlightOwner,
+  type RuntimeAuditView,
+} from "./gc_audit.ts";
+import {
+  GoldenStreamRecorder,
+  serializeGoldenStream,
+  type GoldenStreamEvent,
+  type GoldenStreamHeader,
+} from "./golden_stream.ts";
 
 export {
   JN_GC_FLAG_ACCESSED,
@@ -103,22 +138,36 @@ export {
   isArenaGuard,
   isArenaPtr,
   isBumpArena,
+  serializeGoldenStream,
   type ArenaAccessOpts,
   type ArenaGuardV,
   type ArenaPtrV,
   type ArenaStaleEvent,
   type ArenaTrack,
   type BumpArenaV,
+  type CompositeRootHostKind,
+  type GcAuditMode,
+  type GcAuditObjectSnapshot,
+  type GcAuditStats,
+  type GcAuditVectorSnapshot,
+  type GcAuditVerdict,
   type GcDomainEndReport,
   type GcDomainOptions,
   type GcDomainSnapshot,
+  type GcEdgeSlotRef,
   type GcGuardMode,
   type GcGuardV,
   type GcObj,
   type GcOverflowSnapshot,
   type GcRefV,
+  type GcTraceFilter,
   type GcWeakV,
+  type GoldenStreamEvent,
+  type GoldenStreamHeader,
+  type JnGcCompositeRoot,
   type JnGcHeapDomain,
+  type JnGcShadowFrame,
+  type RuntimeGcTypeDesc,
 };
 
 // ---------------------------------------------------------------------------
@@ -134,7 +183,11 @@ export type ViolationKind =
   | "STALE_REF" //      经失效的位置引用或视图访问（存储已移出、覆写或重新分配）
   | "UNCHECKED_OOB" //  uncheck 列出序列下标越界——编译期证明与运行期观测不一致（健全性缺陷）
   | "FENCE_ESCAPE" //   rcheck 围栏出口时被借根对象的计数没回到入口值：guard 逃出了围栏，E0227 的编译期证明与运行期观测不一致（健全性缺陷，设计卡 J4）
-  | "LEAK"; //          结束时仍存活的资源
+  | "LEAK" //           结束时仍存活的资源
+  | "GC_AUDIT_MISSED_ROOT" //    S2.6 GC 审计：漏根
+  | "GC_AUDIT_DANGLING_ROOT" //  S2.6 GC 审计：悬根（含 6 子码）
+  | "GC_AUDIT_MISSED_TRACE" //   S2.6 GC 审计：漏追踪（含多余伪边）
+  | "GC_AUDIT_MISSED_DETACH"; // S2.6 GC 审计：漏拆边
 
 export class Violation extends Error {
   readonly kind: ViolationKind;
@@ -230,6 +283,10 @@ export class Cell {
    * 其余非标量槽为 `null`，热路径只需判空。
    */
   readonly ty: string | null;
+  /** S2.6：绑定到本单元的影子帧槽位列表（exit/tend/dropCell 退出时原位清零） */
+  gcShadowBindings: { frame: JnGcShadowFrame; slotIdx: number }[] | null = null;
+  /** S2.6：绑定到本单元的复合根链表节点（exit/tend/dropCell 退出时原位摘除；assign/lwrite 覆写时构造瞬态镜像根） */
+  gcCompRoot: JnGcCompositeRoot | null = null;
   constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null) {
     this.id = id;
     this.name = name;
@@ -278,6 +335,8 @@ export interface Box {
   readonly k: "box";
   readonly res: Res;
   readonly cell: Cell;
+  /** S2.6（设计卡 §3.3 D）：具体类型的 GC 描述符下标（heap dyn 擦除追踪用；0 表示不含 gc） */
+  readonly gcTypeIdx?: number;
 }
 export interface Buf {
   readonly res: Res;
@@ -362,6 +421,8 @@ export interface HfnV {
   readonly env: Cell[];
   /** true 表示带 gc 借用捕获守卫的栈闭包：析构时逆序释放守卫，复制时剥离 env（仿 D304） */
   readonly stackGuard?: boolean;
+  /** S2.6（设计卡 §3.3 D）：合成 closure_env 的 GC 描述符下标（0 表示环境不含 gc） */
+  readonly envTypeIdx?: number;
 }
 /**
  * 句柄值（next/05 §1.1；RF-1、RF-2）：主柄 `handle(own) T` 带 `own`，弱柄 `handle T` 不带；`idx` 是句柄表项序号，`gen` 是取得时的代际号，
@@ -424,6 +485,8 @@ export interface TypeDict {
   /** R9-B2：装载器注入查询器后，布局 / typeid 是否求得（false 时 size/align/id 无意义） */
   readonly layoutKnown?: boolean;
   readonly idKnown?: boolean;
+  /** S2.6（设计卡 §3.2 B #1、FC-6）：泛型形参运行期 GC 描述符（typeIdx 或内联描述符；0 表示不含 gc） */
+  readonly gcDesc?: number | RuntimeGcTypeDesc;
 }
 export type Value =
   | bigint
@@ -560,6 +623,8 @@ export interface TypeLayoutMeta {
   readonly align?: bigint;
   readonly id?: bigint;
   readonly variants?: readonly string[];
+  /** S2.6：记录载荷枚举变体名 → 声明字段顺序（用于解析 GcTypeDesc enum record 字段名到 EnumV.p 位置下标） */
+  readonly recordFields?: Readonly<Record<string, readonly string[]>>;
 }
 
 /** 结构体字段声明族规格：具体标签串（标量/可空/元组）或泛型形参下标（含可空包装） */
@@ -775,6 +840,12 @@ export interface RuntimeOptions {
   readonly gcRcMax?: number;
   readonly gcGenMax?: number;
   readonly gcKbReadMax?: number;
+  /** S2.6-2b：GC 审计模式，本单默认 "off"（S2.6-3 起翻转为 "normal"） */
+  readonly gcAuditMode?: GcAuditMode;
+  /** S2.6-2b 仅供测试：在每个静止安全点仅跑 FC-17 真值守恒校验，不跑四项比对（不暴露为 CLI 开关） */
+  readonly gcTruthCheckOnly?: boolean;
+  /** S2.6-2b：黄金事件流 v1 记录开关，默认 false（零常态开销） */
+  readonly goldenStream?: boolean;
 }
 
 /** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD`）：点位用逻辑位置，不用地址（C9） */
@@ -793,6 +864,8 @@ interface HandleEntry {
   gen: number;
   typeId: bigint;
   typeName: string;
+  /** S2.6：载荷 GC 类型描述符下标（0 表示不含强 gc；第 5 类复合根穿透用，FC-12） */
+  gcTypeIdx: number;
   /** 0 无借用，> 0 读者数，-1 写者 */
   borrow: number;
   state: "Free" | "Live" | "Deferred" | "Retired";
@@ -859,6 +932,17 @@ export class Runtime {
   private nextGcDomainId = 1;
   gcDomain: JnGcHeapDomain;
   private readonly gcHost: GcHost;
+  /** S2.6：模块级（每 Runtime 实例）GC 类型描述符表，跨 beginGcDomain 持久化 */
+  private readonly gcTypeTable: RuntimeGcTypeDesc[] = [{ kind: "none" }];
+  /** S2.6（JRT-INV-1 登记处 ⑤）：jrt 唯一在途持有登记栈 */
+  private readonly inFlightOwners: InFlightOwner[] = [];
+  /** S2.6（§4.6）：黄金事件流 v1 记录器（默认关闭，零常态开销） */
+  private readonly goldenRecorder: GoldenStreamRecorder;
+  /** S2.6：记录载荷枚举变体字段顺序映射 */
+  private readonly enumRecordFields = new Map<string, Readonly<Record<string, readonly string[]>>>();
+  /** S2.6：暴露给 gc_audit.ts 的只读快照视图（护栏 G1） */
+  private readonly htabAuditView: HandleTableAuditView;
+  private readonly auditView: RuntimeAuditView;
   /** 轻微级诊断事件（core/04 §7.2：记录、继续执行）；不改变驱动结果的 pass 判定（J2） */
   readonly minorEvents: MinorEvent[] = [];
 
@@ -868,13 +952,44 @@ export class Runtime {
     this.genCap = opts.genCap ?? 0xffff_ffff;
     this.borrowCap = opts.borrowCap ?? 0xffff_fffe;
     this.atab = new GlobalArenaTable(opts);
+    this.goldenRecorder = new GoldenStreamRecorder(opts.goldenStream ?? false);
+    const truthCheckOnly = opts.gcTruthCheckOnly ?? (typeof process !== "undefined" && process.env?.JENNY_JRT_TRUTH_CHECK_ONLY === "1");
     this.gcOpts = {
       ...(opts.gcRcMax !== undefined ? { gcRcMax: opts.gcRcMax } : {}),
       ...(opts.gcGenMax !== undefined ? { gcGenMax: opts.gcGenMax } : {}),
       ...(opts.gcKbReadMax !== undefined ? { gcKbReadMax: opts.gcKbReadMax } : {}),
+      ...(opts.gcAuditMode !== undefined ? { gcAuditMode: opts.gcAuditMode } : {}),
+      ...(truthCheckOnly ? { gcTruthCheckOnly: true } : {}),
     };
     this.gcDomain = createGcDomain(this.nextGcDomainId++, this.gcOpts);
     const self = this;
+    this.htabAuditView = {
+      get entries(): readonly HandleEntryAuditView[] {
+        return self.htab.entries.map((e, idx) => ({
+          idx,
+          state: e.state,
+          cell: e.cell,
+          gcTypeIdx: e.gcTypeIdx,
+          typeName: e.typeName,
+        }));
+      },
+    };
+    this.auditView = {
+      get scopes() {
+        return self.scopes;
+      },
+      get temps() {
+        return self.temps;
+      },
+      htab: this.htabAuditView,
+      get inFlightOwners() {
+        return self.inFlightOwners;
+      },
+      get domain() {
+        return self.gcDomain;
+      },
+      resolveCellCurrentGcObj: (c) => self.resolveCellCurrentGcObj(c),
+    };
     this.gcHost = {
       nextCellId: () => self.nextId++,
       dropValue: (v, site) => self.dropValue(v, site),
@@ -882,9 +997,21 @@ export class Runtime {
       coerceCellWrite: (c, v, site) => self.coerceCellWrite(c, v, site),
       recordDropEvent: (typeName, site) => {
         self.events.push({ what: "gc", type: typeName, site });
+        self.goldenRecorder.record({ kind: "drop_event", what: "gc", type: typeName, site });
       },
       assertion: (msg) => self.assertion(msg),
+      resolveEnumRecordFieldIndex: (enumType, variantName, fieldName) => {
+        const rec = self.enumRecordFields.get(enumType)?.[variantName];
+        if (rec === undefined) return null;
+        const idx = rec.indexOf(fieldName);
+        return idx >= 0 ? idx : null;
+      },
+      recordGoldenEvent: (payload) => {
+        self.goldenRecorder.record(payload);
+      },
     };
+    // 注册第 5 类域级句柄表复合根（next/03 §3.2 #5、FC-12）
+    gcCompLink(this.gcDomain, this.htabAuditView, -1, "handle_table", "<handle_table>", "<init_domain>", this.gcHost);
     this.arenaHost = {
       atab: this.atab,
       arenaFaultEvents: this.arenaFaultEvents,
@@ -963,6 +1090,9 @@ export class Runtime {
     if (meta?.variants !== undefined) {
       this.enumVariants.set(name, meta.variants);
     }
+    if (meta?.recordFields !== undefined) {
+      this.enumRecordFields.set(name, meta.recordFields);
+    }
     if (meta?.hook != null) this.enumHooks.set(name, meta.hook);
   }
 
@@ -1022,7 +1152,7 @@ export class Runtime {
   }
 
   /** `new handle T { … }`：取空闲表项（序号升序），装入对象，返回主柄 */
-  newHandle(typeName: string, v: Value, site: string, innerTy: string | null = null): HandleV {
+  newHandle(typeName: string, v: Value, site: string, innerTy: string | null = null, payloadGcTypeIdx = 0): HandleV {
     const t = this.htab;
     // FC-8（S-18 第 1 条）：域销毁中（Destroying）与销毁完（Drained）的 `new handle` 是致命级故障——`new` 不可失败，只会发生在销毁中运行的析构钩子里
     if (t.state !== "Open") throw new Fault("HANDLE_POOL_DESTROYING", `句柄表已进入销毁（${t.state}），不能再 new handle`, site);
@@ -1037,13 +1167,14 @@ export class Runtime {
       e = t.entries[idx]!;
     } else {
       idx = t.entries.length;
-      e = { cell: null, obj: null, gen: 0, typeId: tid, typeName, borrow: 0, state: "Free", lockSites: [] };
+      e = { cell: null, obj: null, gen: 0, typeId: tid, typeName, gcTypeIdx: 0, borrow: 0, state: "Free", lockSites: [] };
       t.entries.push(e);
     }
     e.cell = new Cell(this.nextId++, `handle ${typeName}[${idx}]`, val, "alive", true, site, norm);
     e.obj = this.newRes("hobj", typeName, site);
     e.typeId = tid;
     e.typeName = typeName;
+    e.gcTypeIdx = payloadGcTypeIdx;
     e.borrow = 0;
     e.state = "Live";
     e.lockSites = [];
@@ -1333,10 +1464,20 @@ export class Runtime {
     return this.gcDomain;
   }
 
-  /** 为新 test / 驱动调用开启独立的 JnGcHeapDomain（W2-1） */
+  /** 测试观测入口：返回 gcHost（供单测直接驱动 gcMarkFromRoots / detachByDesc） */
+  getGcHostForTest(): GcHost {
+    return this.gcHost;
+  }
+
+  /** 为新 test / 驱动调用开启独立的 JnGcHeapDomain（W2-1），继承已登记的 gcTypeTable 并挂载第 5 类句柄表复合根 */
   beginGcDomain(): JnGcHeapDomain {
     if (!this.gcDomain.closed) closeGcDomain(this.gcDomain);
     this.gcDomain = createGcDomain(this.nextGcDomainId++, this.gcOpts);
+    // 继承模块加载期登记的 GC 类型描述符表
+    this.gcDomain.typeTable.length = 0;
+    for (const d of this.gcTypeTable) this.gcDomain.typeTable.push(d);
+    // 注册第 5 类域级句柄表复合根（next/03 §3.2 #5、FC-12）
+    gcCompLink(this.gcDomain, this.htabAuditView, -1, "handle_table", "<handle_table>", "<begin_domain>", this.gcHost);
     return this.gcDomain;
   }
 
@@ -1345,24 +1486,265 @@ export class Runtime {
     closeGcDomain(this.gcDomain);
   }
 
-  /** 正常出口结束当前托管堆域：快照残留守卫与侧表项、排空待归还队列、返回残余强环对象列表并关闭域 */
+  /** 正常出口结束当前托管堆域：在无残留守卫且 normal/stress/truthCheckOnly 下先执行一次静止安全点审计，再排空待归还队列并关闭域 */
   endGcDomain(): GcDomainEndReport {
-    return endGcDomain(this.gcDomain);
+    if (
+      isQuiescentSafepoint(this.gcDomain) &&
+      this.gcDomain.activeGuards.length === 0 &&
+      this.gcDomain.accessTable.size === 0 &&
+      (this.gcDomain.auditMode !== "off" || this.gcDomain.truthCheckOnly) &&
+      this.gcDomain.allObjs.length > 0
+    ) {
+      runGcSafepointAudit(this.gcHost, this.auditView, "<endGcDomain>");
+    }
+    const report = endGcDomain(this.gcDomain);
+    const outcome = report.leakedGuards.length > 0 || report.residualAccessCount > 0 || report.residual.length > 0 ? "fail" : "pass";
+    this.goldenRecorder.record({
+      kind: "domain_end",
+      residualCount: report.residual.length,
+      leakedGuardCount: report.leakedGuards.length,
+      outcome,
+    });
+    return report;
   }
 
-  gcAlloc(typeName: string, v: Value, site: string, innerTy: string | null = null): GcRefV {
+  /** S2.6：登记运行期 GC 类型描述符（同步写入 Runtime 持久表与当前域 typeTable） */
+  defineGcType(idx: number, desc: RuntimeGcTypeDesc): void {
+    defineGcType(this.gcDomain, idx, desc);
+    this.gcTypeTable[idx] = this.gcDomain.typeTable[idx]!;
+  }
+
+  /** S2.6：压入新影子帧 */
+  gcShadowPush(
+    fnName: string,
+    count: number,
+    slotNames: readonly string[],
+    site: string,
+    slotKinds?: readonly string[],
+  ): JnGcShadowFrame {
+    return gcShadowPush(this.gcHost, this.gcDomain, fnName, count, slotNames, site, slotKinds);
+  }
+
+  /** S2.6：写入或清零影子槽 */
+  gcShadowSet(frame: JnGcShadowFrame, slotIdx: number, val: Value | GcObj, site: string): void {
+    gcShadowSet(this.gcHost, frame, slotIdx, val, site);
+  }
+
+  /** S2.6：绑定影子槽对应的 jrt 侧 Cell（供悬根判据 ③ 核对死槽与 mut 覆写同步） */
+  gcShadowBindCell(frame: JnGcShadowFrame, slotIdx: number, cell: Cell | null, site: string): void {
+    gcShadowBindCell(this.gcHost, frame, slotIdx, cell, site);
+    if (cell !== null) {
+      (cell.gcShadowBindings ??= []).push({ frame, slotIdx });
+    }
+  }
+
+  /** S2.6：弹出当前栈顶影子帧 */
+  gcShadowPop(frame: JnGcShadowFrame, site: string): void {
+    gcShadowPop(this.gcHost, this.gcDomain, frame, site);
+  }
+
+  /** S2.6：挂接栈复合根到双向链表（O(1)） */
+  gcCompLink(
+    cell: Cell,
+    typeIdx: number,
+    hostKind: Exclude<CompositeRootHostKind, "handle_table">,
+    hostName: string,
+    site: string,
+    typeDicts?: readonly Value[],
+  ): JnGcCompositeRoot {
+    const node = gcCompLink(this.gcDomain, cell, typeIdx, hostKind, hostName, site, this.gcHost, typeDicts);
+    cell.gcCompRoot = node;
+    return node;
+  }
+
+  /** S2.6：从双向链表摘除复合根（O(1)，幂等） */
+  gcCompUnlink(node: JnGcCompositeRoot, site: string): void {
+    gcCompUnlink(this.gcDomain, node, site, this.gcHost);
+    if (node.hostKind !== "handle_table") {
+      const cell = node.target as Cell;
+      if (cell.gcCompRoot === node) cell.gcCompRoot = null;
+    }
+  }
+
+  /** S2.6（机制 3）：返回中值双轨保活——压入 jrt 唯一在途登记栈 inFlightOwners */
+  pushReturnTransit(v: Value, site: string): void {
+    this.inFlightOwners.push({ kind: "value", value: v, tag: "return_transit", site });
+  }
+
+  /** S2.6（机制 3）：返回中值退栈——从 inFlightOwners 弹出并归还 */
+  popReturnTransit(site: string): Value {
+    const top = this.inFlightOwners.pop();
+    if (top === undefined || top.kind !== "value" || top.tag !== "return_transit") {
+      this.assertion(`popReturnTransit 栈顶不匹配（got ${top?.kind ?? "empty"}/${top?.tag ?? ""}）@${site}`);
+    }
+    return top.value;
+  }
+
+  /** S2.6：显式在当前点触发完整四项独立审计（不依赖抽样） */
+  gcAuditNow(site: string, filter?: GcTraceFilter): void {
+    runGcSafepointAudit(this.gcHost, this.auditView, site, filter);
+  }
+
+  /** S2.6：B2 24 向量只读快照评估（先跑 FC-17 守恒前置校验，再计算全部向量断言字段） */
+  gcAuditSnapshot(site: string, filter?: GcTraceFilter): GcAuditVectorSnapshot {
+    return runGcAuditSnapshot(this.gcHost, this.auditView, site, filter);
+  }
+
+  /** S2.6：读取已记录的黄金事件流 v1（goldenStream=false 时为空数组） */
+  getGoldenEvents(): readonly GoldenStreamEvent[] {
+    return this.goldenRecorder.events;
+  }
+
+  /** S2.6：将当前黄金事件流序列化为 UTF-8 NDJSON */
+  serializeGoldenStream(header: GoldenStreamHeader): string {
+    return serializeGoldenStream(header, this.goldenRecorder.events);
+  }
+
+  /** 原位摘除 Cell 绑定的影子槽与复合根（供 exit / tend / dropCell 在 dropValue 之后的 finally 中调用，FC-10） */
+  private unlinkCellGcRoot(c: Cell, site: string): void {
+    if (c.gcShadowBindings !== null) {
+      for (const b of c.gcShadowBindings) {
+        if (!b.frame.popped) {
+          if (b.frame.boundCells[b.slotIdx] === c) {
+            b.frame.slots[b.slotIdx] = null;
+            b.frame.boundCells[b.slotIdx] = null;
+            this.goldenRecorder.record({
+              kind: "gc_shadow",
+              op: "set",
+              frameId: b.frame.id,
+              slotIdx: b.slotIdx,
+              objId: null,
+              site,
+            });
+          }
+        }
+      }
+      c.gcShadowBindings = null;
+    }
+    if (c.gcCompRoot !== null) {
+      const r = c.gcCompRoot;
+      c.gcCompRoot = null;
+      gcCompUnlink(this.gcDomain, r, site, this.gcHost);
+    }
+  }
+
+  /** 只读解析存活 Cell 当前真实指向的 GcObj（不改写任何状态，供悬根判据 ③ boundCells 核对） */
+  private resolveCellCurrentGcObj(c: Cell): GcObj | null {
+    if (c.dead || c.state !== "alive") return null;
+    let cur: Value = c.value;
+    for (let hops = 0; hops < 64; hops++) {
+      if (cur === null || cur === undefined || typeof cur !== "object" || !("k" in cur)) return null;
+      if (cur.k === "gc") return cur.obj;
+      if (cur.k === "gc_guard") return !cur.released && cur.hasKa ? cur.obj : null;
+      if (cur.k === "loc") {
+        if (cur.cell.dead || cur.cell.state !== "alive" || cur.cell.gen !== cur.gen) return null;
+        let v: Value = cur.cell.value;
+        for (const seg of cur.path) {
+          if (v !== null && typeof v === "object" && "k" in v) {
+            if (v.k === "box") {
+              if (!v.res.live || v.cell.state !== "alive") return null;
+              v = v.cell.value;
+            } else if (v.k === "gc") {
+              if ((v.obj.flags & JN_GC_FLAG_DEAD) !== 0 || v.obj.cell.state !== "alive") return null;
+              v = v.obj.cell.value;
+            }
+          }
+          if (v !== null && typeof v === "object" && "k" in v && v.k === "rec") {
+            const rk = resolveRecKey(v, seg);
+            v = v.f[rk];
+          } else if (v !== null && typeof v === "object" && "k" in v && v.k === "enum") {
+            v = v.p[Number(seg)];
+          } else if (v !== null && typeof v === "object" && "k" in v && v.k === "res") {
+            v = v.v;
+          } else {
+            return null;
+          }
+        }
+        cur = v;
+        continue;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  /** 在脱离原宿主的复合旧值析构期间挂接瞬态 stack_temp 复合根（设计卡 §4.2 A 机制 2 镜像保根），finally 摘除 */
+  private withTransientCompositeRoot(val: Value, typeIdx: number, name: string, site: string, fn: () => void): void {
+    if (typeIdx <= 0) {
+      fn();
+      return;
+    }
+    const transientCell = new Cell(this.nextId++, name, val, "alive", false, site, null);
+    const node = gcCompLink(this.gcDomain, transientCell, typeIdx, "stack_temp", name, site, this.gcHost);
+    try {
+      fn();
+    } finally {
+      gcCompUnlink(this.gcDomain, node, site, this.gcHost);
+    }
+  }
+
+  /** S2.6（机制 3）：先在静止安全点审计（载荷仍驻留 rt.temps 与临时复合根），再原子 take 并分配 GcObj */
+  gcAllocFromLoc(
+    typeName: string,
+    vLoc: Loc,
+    site: string,
+    innerTy: string | null = null,
+    typeIdx = 0,
+  ): GcRefV {
+    if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
+      runGcSafepointAudit(this.gcHost, this.auditView, site);
+    }
+    const v = this.take(vLoc, site);
     const norm = normalizeSlotTy(innerTy);
-    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false);
+    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx);
   }
 
-  gcFn(fn: (...args: Value[]) => Value, env: Cell[], site: string): GcRefV {
-    return gcAlloc(this.gcHost, this.gcDomain, "fn", { k: "hfn", fn, env }, site, null, true);
+  /** S2.6（机制 3）：先在静止安全点审计（环境盒仍驻留 rt.temps 与临时复合根），再原子 take 并分配 gc fn */
+  gcFnFromLoc(hfnLoc: Loc, site: string, envTypeIdx = 0): GcRefV {
+    if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
+      runGcSafepointAudit(this.gcHost, this.auditView, site);
+    }
+    const hfn = this.take(hfnLoc, site);
+    if (hfn === null || typeof hfn !== "object" || !("k" in hfn) || hfn.k !== "hfn") {
+      throw new TypeConfusion(`jrt：gcFnFromLoc 期望 hfn，得到 ${describe(hfn)} @${site}`);
+    }
+    const tagged: HfnV = { ...hfn, envTypeIdx };
+    return gcAlloc(this.gcHost, this.gcDomain, "fn", tagged, site, null, true, envTypeIdx);
+  }
+
+  gcAlloc(typeName: string, v: Value, site: string, innerTy: string | null = null, typeIdx = 0): GcRefV {
+    if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
+      const entry: InFlightOwner = { kind: "value", value: v, tag: "gc_alloc_arg", site };
+      this.inFlightOwners.push(entry);
+      try {
+        runGcSafepointAudit(this.gcHost, this.auditView, site);
+      } finally {
+        const idx = this.inFlightOwners.lastIndexOf(entry);
+        if (idx >= 0) this.inFlightOwners.splice(idx, 1);
+      }
+    }
+    const norm = normalizeSlotTy(innerTy);
+    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx);
+  }
+
+  gcFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0): GcRefV {
+    if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
+      const entry: InFlightOwner = { kind: "cells", cells: env, tag: "gc_fn_env", site };
+      this.inFlightOwners.push(entry);
+      try {
+        runGcSafepointAudit(this.gcHost, this.auditView, site);
+      } finally {
+        const idx = this.inFlightOwners.lastIndexOf(entry);
+        if (idx >= 0) this.inFlightOwners.splice(idx, 1);
+      }
+    }
+    return gcAlloc(this.gcHost, this.gcDomain, "fn", { k: "hfn", fn, env, envTypeIdx }, site, null, true, envTypeIdx);
   }
 
   gcRetain(v: Value, site: string): GcRefV {
     const d = this.val(v, site);
     if (!isGcRef(d)) throw new TypeConfusion(`jrt：gcRetain 期望 gc 引用，得到 ${describe(d)} @${site}`);
-    return gcRetain(d, site);
+    return gcRetain(d, site, this.gcHost, "copy");
   }
 
   gcRelease(v: Value, site: string): void {
@@ -1382,7 +1764,7 @@ export class Runtime {
     const d = this.val(v, site);
     if (d === null) return null;
     if (!isGcWeak(d)) throw new TypeConfusion(`jrt：upgrade() 期望 gc(weak) 引用，得到 ${describe(d)} @${site}`);
-    return gcWeakUpgrade(d, this.gcDomain, site);
+    return gcWeakUpgrade(d, this.gcDomain, site, this.gcHost);
   }
 
   gcWeakIsAlive(v: Value, site: string): boolean {
@@ -1720,6 +2102,7 @@ export class Runtime {
         throw new Fault("HANDLE_DESTROY_WITH_LIVE_GUARD", `句柄表销毁时表项 ${idx}#${e.gen} 仍有存活 guard（取得于 ${e.lockSites.join("、")}）`, site);
       }
       this.minorEvents.push(ev);
+      this.goldenRecorder.record({ kind: "diag_event", level: "minor", code: ev.kind, site });
       if (e.state === "Live") e.gen++;
       e.state = "Deferred";
       return;
@@ -1747,6 +2130,7 @@ export class Runtime {
         throw new Fault("HANDLE_DESTROY_WITH_LIVE_GUARD", `主柄 ${h.idx}#${h.gen} 析构时仍有存活 guard（取得于 ${e.lockSites.join("、")}）`, site);
       }
       this.minorEvents.push(ev);
+      this.goldenRecorder.record({ kind: "diag_event", level: "minor", code: ev.kind, site });
       e.gen++;
       e.state = "Deferred";
       return;
@@ -1759,8 +2143,15 @@ export class Runtime {
   private finishHandleDestroy(e: HandleEntry, idx: number, site: string): void {
     const cell = e.cell!;
     const obj = e.obj!;
+    const savedGcTypeIdx = e.gcTypeIdx;
     e.state = "Free";
-    if (cell.state === "alive") this.dropValue(cell.value, site);
+    e.gcTypeIdx = 0;
+    if (cell.state === "alive") {
+      // 脱离 htab 后走默认 alreadyTracked=false（进入 inFlightOwners），同步挂接瞬态复合根镜像（设计卡 §4.2 A 机制 2）
+      this.withTransientCompositeRoot(cell.value, savedGcTypeIdx, `<handle_drop[${idx}]>`, site, () => {
+        this.dropValue(cell.value, site);
+      });
+    }
     cell.state = "moved";
     cell.dead = true;
     cell.gen++;
@@ -1837,6 +2228,7 @@ export class Runtime {
     if (!r.live) throw new Violation("DOUBLE_DROP", `${what}（${r.type}，分配于 ${r.site}）被重复析构`, site);
     r.live = false;
     this.events.push({ what, type: r.type, site });
+    this.goldenRecorder.record({ kind: "drop_event", what, type: r.type, site });
   }
 
   /** 泄漏检查：返回 since 之后分配、至今仍存活的资源（R0 §4；G3 字符串缓冲 rc > 0 亦算） */
@@ -1881,26 +2273,43 @@ export class Runtime {
     return c;
   }
 
-  /** 作用域出口：拥有且 Alive 的槽按声明逆序析构，随后所有槽的存储释放 */
+  /** 作用域出口（JRT-INV-1 机制 1、FC-10）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根 */
   exit(site: string): void {
-    const top = this.scopes.pop();
+    const top = this.scopes[this.scopes.length - 1];
     if (top === undefined) throw new Error("jrt：exit 无对应 enter");
-    this.tend(top.tmp0, site);
-    for (let i = top.cells.length - 1; i >= 0; i--) {
-      const c = top.cells[i];
-      if (c === undefined) continue;
-      if (c.owned && c.state === "alive") {
-        this.writeGate(c, "drop", site);
-        this.dropValue(c.value, site);
+    try {
+      this.tend(top.tmp0, site);
+      while (top.cells.length > 0) {
+        const c = top.cells[top.cells.length - 1]!;
+        if (c.owned && c.state === "alive") {
+          // 检查先于破坏：writeGate 抛 RUNTIME_BORROW_VIOLATION 时不破坏 c
+          this.writeGate(c, "drop", site);
+        }
+        try {
+          if (c.owned && c.state === "alive") {
+            this.dropValue(c.value, site, true);
+          }
+        } finally {
+          c.state = "moved";
+          c.dead = true;
+          c.gen++;
+          if (top.cells[top.cells.length - 1] === c) {
+            top.cells.pop();
+          } else {
+            const ci = top.cells.lastIndexOf(c);
+            if (ci >= 0) top.cells.splice(ci, 1);
+          }
+          this.unlinkCellGcRoot(c, site);
+        }
       }
-      c.state = "moved";
-      c.dead = true;
-      c.gen++;
-    }
-    // rcheck 围栏出口审计（J4、FC-17；台账 D140 改按令牌记账）：必须在本层语句临时与单元全部析构之后——围栏内局部 guard 的正常出口已在上面解锁，
-    // 穿过围栏的 return / ? / break 经 unwindTo 逐层 exit，同一顺序；这一层发出的 guard 出口时仍有没释放的，才是逃出了围栏
-    if (top.fence !== undefined && top.fence.outstanding !== 0) {
-      throw new Violation("FENCE_ESCAPE", `围栏（${top.fence.site}）发出的 ${top.fence.outstanding} 个 rcheck guard 出口时仍未释放：guard 逃出了围栏`, site);
+      // rcheck 围栏出口审计（J4、FC-17；台账 D140 改按令牌记账）：必须在本层语句临时与单元全部析构之后
+      if (top.fence !== undefined && top.fence.outstanding !== 0) {
+        throw new Violation("FENCE_ESCAPE", `围栏（${top.fence.site}）发出的 ${top.fence.outstanding} 个 rcheck guard 出口时仍未释放：guard 逃出了围栏`, site);
+      }
+    } finally {
+      // 按引用安全摘除 top（即使钩子或 writeGate 异常退栈，确保 top 离栈不误伤内层）
+      const si = this.scopes.lastIndexOf(top);
+      if (si >= 0) this.scopes.splice(si, 1);
     }
   }
 
@@ -1978,30 +2387,41 @@ export class Runtime {
     return v;
   }
 
-  /** drop x：提前执行出口动作（core/02 §3.4 第 1 条） */
+  /** drop x（JRT-INV-1 机制 1、FC-10）：先析构（c 留在作用域中，alreadyTracked=true），finally 中置 moved/gen++ 并原位摘根 */
   dropCell(c: Cell, site: string): void {
     this.checkCell(c, site);
     // 对 TrivialCopy 值或视图写 drop 没有效果（core/02 §3.4 第 6 条；静态为 E0221），绑定保持 Alive
     if (this.storage(c.value) === "trivial" && !isLoc(c.value)) return;
     if (c.owned) {
       this.writeGate(c, "drop", site);
-      this.dropValue(c.value, site);
     }
-    c.state = "moved";
-    c.gen++;
+    try {
+      if (c.owned) {
+        this.dropValue(c.value, site, true);
+      }
+    } finally {
+      c.state = "moved";
+      c.gen++;
+      this.unlinkCellGcRoot(c, site);
+    }
   }
 
-  /** 覆写三步（core/02 §3.1 第 7 条）：先写入新值，再析构旧值；写入前经统一 coerce 核对槽位族（设计卡 FC-5） */
+  /** 覆写三步（core/02 §3.1 第 7 条）：先写入新值，再析构旧值；旧值已脱离原宿主，走默认 alreadyTracked=false 与瞬态复合根镜像 */
   assign(c: Cell, v: Value, site: string): void {
     if (c.dead) throw new Violation("UAF", `槽 ${c.name} 的存储已释放`, site);
     this.writeGate(c, "write", site);
     const next = this.coerceCellWrite(c, v, site);
     const old = c.state === "alive" ? c.value : undefined;
     const hadOld = c.state === "alive";
+    const oldCompTypeIdx = c.gcCompRoot !== null && !c.gcCompRoot.unlinked ? c.gcCompRoot.typeIdx : 0;
     c.value = next;
     c.state = "alive";
     c.gen++;
-    if (hadOld && c.owned) this.dropValue(old, site);
+    if (hadOld && c.owned) {
+      this.withTransientCompositeRoot(old, oldCompTypeIdx, `<assign_old ${c.name}>`, site, () => {
+        this.dropValue(old, site);
+      });
+    }
   }
 
   // ---- 位置引用（R0 §1 Loc；core/02 §3.5） -----------------------------------
@@ -2044,11 +2464,14 @@ export class Runtime {
     this.checkLoc(l, site);
     if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
     this.writeGate(l, "write", site);
+    const hostCompTypeIdx = l.cell.gcCompRoot !== null && !l.cell.gcCompRoot.unlinked ? l.cell.gcCompRoot.typeIdx : 0;
     if (l.path.length === 0) {
       const next = this.coerceCellWrite(l.cell, v, site);
       const old = l.cell.value;
       l.cell.value = next;
-      this.dropValue(old, site);
+      this.withTransientCompositeRoot(old, hostCompTypeIdx, `<lwrite_old ${l.cell.name}>`, site, () => {
+        this.dropValue(old, site);
+      });
       return;
     }
     let host: Value = l.cell.value;
@@ -2059,7 +2482,10 @@ export class Runtime {
     const old = r.f[rk];
     const next = this.coerceFieldWrite(r, rk, v, site);
     r.f[rk] = next;
-    this.dropValue(old, site);
+    const fieldTypeIdx = hostCompTypeIdx > 0 ? resolvePathDescIdx(this.gcDomain, hostCompTypeIdx, l.path) : 0;
+    this.withTransientCompositeRoot(old, fieldTypeIdx, `<lwrite_old ${l.cell.name}.${l.path.join(".")}>`, site, () => {
+      this.dropValue(old, site);
+    });
   }
 
   private dictSlotTy(d: Value | undefined): string | null {
@@ -2278,12 +2704,12 @@ export class Runtime {
   }
 
   /** new heap：操作数已求值完成后分配堆块（core/02 §2.2.1、§3.2 第 3 条） */
-  box(t: string, v: Value, site: string, innerTy: string | null = null): Box {
+  box(t: string, v: Value, site: string, innerTy: string | null = null, concreteGcTypeIdx = 0): Box {
     const norm = normalizeSlotTy(innerTy);
     const val = norm !== null ? this.coerce(v, norm, site) : v;
     const res = this.newRes("box", t, site);
     const cell = new Cell(this.nextId++, `heap ${t}`, val, "alive", true, site, norm);
-    return { k: "box", res, cell };
+    return { k: "box", res, cell, gcTypeIdx: concreteGcTypeIdx };
   }
 
   /** 唯一 ArenaGuardV 解包入口（设计卡 FC-1 / FC-2）：保留守卫与底层块存活校验，不解包 handle/fence borrow guard 与 box/gc/arena_ptr */
@@ -2349,8 +2775,8 @@ export class Runtime {
   }
 
   /** 堆闭包装箱：环境盒挂进堆块值，dropValue 经 hfn 析构环境 */
-  boxFn(fn: (...args: Value[]) => Value, env: Cell[], site: string): Box {
-    return this.box("fn", { k: "hfn", fn, env }, site);
+  boxFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0): Box {
+    return this.box("fn", { k: "hfn", fn, env, envTypeIdx }, site, null, envTypeIdx);
   }
 
   /**
@@ -2725,7 +3151,7 @@ export class Runtime {
     const hit = e !== null && typeof e === "object" && "k" in e && e.k === "rec" && e.t === name;
     if (!hit) return this.err(this.enumv("CastError", "OutOfRange", []));
     if (isBox(v)) return this.ok(this.boxLoc(v, site, place));
-    if (isGcRef(v)) return this.ok(gcRetain(v, site));
+    if (isGcRef(v)) return this.ok(gcRetain(v, site, this.gcHost, "copy"));
     return this.ok(isLoc(place) ? place : this.tmpBorrow(e, site));
   }
 
@@ -2775,7 +3201,7 @@ export class Runtime {
         if (v.sb.res !== null) v.sb.res.rc++;
         return { k: "str", sb: v.sb };
       case "gc":
-        return gcRetain(v, site);
+        return gcRetain(v, site, this.gcHost, "copy");
       case "gc_weak":
         return { k: "gc_weak", entryIdx: v.entryIdx, gen: v.gen, domain: v.domain };
       case "gc_guard":
@@ -2797,159 +3223,237 @@ export class Runtime {
     }
   }
 
-  // ---- 析构（core/02 §3.2；R0 §4） -------------------------------------------
+  // ---- 析构（core/02 §3.2；R0 §4；JRT-INV-1 机制 2 与机制 4） ---------------------
 
-  dropValue(v: Value, site: string): void {
+  /**
+   * 批量脱离容器单元的统一析构入口（JRT-INV-1 机制 2：统一覆盖 dropValue("vec") / clearVec / truncateVec）。
+   * 入口将批次压入 inFlightOwners 一次，逐项传 alreadyTracked=true 析构并在 finally 中置 moved/dead/gen++。
+   */
+  private dropDetachedCells(cells: readonly Cell[], site: string, reverse = false): void {
+    if (cells.length === 0) return;
+    const entry: InFlightOwner = { kind: "cells", cells, tag: "detached_cells", site };
+    this.inFlightOwners.push(entry);
+    try {
+      if (reverse) {
+        for (let i = cells.length - 1; i >= 0; i--) {
+          const c = cells[i]!;
+          try {
+            if (c.state === "alive") this.dropValue(c.value, site, true);
+          } finally {
+            c.state = "moved";
+            c.dead = true;
+            c.gen++;
+          }
+        }
+      } else {
+        for (let i = 0; i < cells.length; i++) {
+          const c = cells[i]!;
+          try {
+            if (c.state === "alive") this.dropValue(c.value, site, true);
+          } finally {
+            c.state = "moved";
+            c.dead = true;
+            c.gen++;
+          }
+        }
+      }
+    } finally {
+      const idx = this.inFlightOwners.lastIndexOf(entry);
+      if (idx >= 0) this.inFlightOwners.splice(idx, 1);
+    }
+  }
+
+  /**
+   * 单一析构入口（JRT-INV-1 机制 2 & 4）：
+   * - 默认 alreadyTracked = false：已脱离原宿主的值由本入口自动压入 inFlightOwners、finally 弹出；
+   * - 仍在宿主中（exit / tend / dropCell）及本函数内部复合分支递归显式传 alreadyTracked = true，绝不重复计数；
+   * - 机制 4：所有复合分支递归传 true，并将移出标记放在 finally（子析构返回或抛异常之后）。
+   */
+  dropValue(v: Value, site: string, alreadyTracked = false): void {
     this.dropValueCallsCount++;
     if (v === null || v === undefined || typeof v !== "object") return;
-    switch (v.k) {
-      case "rec": {
-        let fieldFault: Fault | null = null;
-        let escalated: Fault | null = null;
-        if (v.res !== null) {
-          // 带钩子的实例：先判重复，再运行钩子（第 1 阶段）
-          if (!v.res.live) throw new Violation("DOUBLE_DROP", `${v.t}（分配于 ${v.res.site}）被重复析构`, site);
-          if (v.res.dropping) {
-            throw new Violation("DOUBLE_DROP", `${v.t}（分配于 ${v.res.site}）在自身析构钩子运行中被再次析构`, site);
-          }
-          const desc = this.types.get(v.t);
-          v.res.dropping = true;
-          try {
-            if (desc?.hook !== null && desc?.hook !== undefined) {
-              this.userDropHookCallsCount++;
-              desc.hook(v);
+
+    const runBody = (): void => {
+      switch (v.k) {
+        case "rec": {
+          let fieldFault: Fault | null = null;
+          let escalated: Fault | null = null;
+          if (v.res !== null) {
+            // 带钩子的实例：先判重复，再运行钩子（第 1 阶段）
+            if (!v.res.live) throw new Violation("DOUBLE_DROP", `${v.t}（分配于 ${v.res.site}）被重复析构`, site);
+            if (v.res.dropping) {
+              throw new Violation("DOUBLE_DROP", `${v.t}（分配于 ${v.res.site}）在自身析构钩子运行中被再次析构`, site);
             }
-          } catch (err) {
-            if (err instanceof Fault && this.gcDomain.inFinalizer) {
-              fieldFault = err;
-            } else {
-              v.res.dropping = false;
-              this.release(v.res, "inst", site);
-              throw err;
-            }
-          }
-          v.res.dropping = false;
-          this.release(v.res, "inst", site);
-        }
-        // 第 2 阶段：仍在的字段按声明逆序析构；析构期字段钩子故障按 core/04 §7.6 / next/03 §4.2 继续完成剩余字段
-        const order = this.types.get(v.t)?.fields ?? Object.keys(v.f);
-        for (let i = order.length - 1; i >= 0; i--) {
-          const name = order[i] ?? "";
-          if (v.mv.has(name)) continue;
-          v.mv.add(name);
-          try {
-            this.dropValue(v.f[name], site);
-          } catch (err) {
-            if (err instanceof Fault && this.gcDomain.inFinalizer) {
-              if (fieldFault === null) fieldFault = err;
-              else if (escalated === null) {
-                escalated = new Fault("FAULT_DURING_TEARDOWN", `字段析构故障拆除期间再次触发故障：${err.message}`, site);
+            const desc = this.types.get(v.t);
+            v.res.dropping = true;
+            try {
+              if (desc?.hook !== null && desc?.hook !== undefined) {
+                this.userDropHookCallsCount++;
+                desc.hook(v);
               }
-            } else {
-              throw err;
+            } catch (err) {
+              if (err instanceof Fault && this.gcDomain.inFinalizer) {
+                fieldFault = err;
+              } else {
+                v.res.dropping = false;
+                this.release(v.res, "inst", site);
+                throw err;
+              }
+            }
+            v.res.dropping = false;
+            this.release(v.res, "inst", site);
+          }
+          // 第 2 阶段（机制 4）：仍在的字段按声明逆序析构；移出标记 v.mv.add(name) 移入 finally（子析构之后）
+          const order = this.types.get(v.t)?.fields ?? Object.keys(v.f);
+          for (let i = order.length - 1; i >= 0; i--) {
+            const name = order[i] ?? "";
+            if (v.mv.has(name)) continue;
+            try {
+              this.dropValue(v.f[name], site, true);
+            } catch (err) {
+              if (err instanceof Fault && this.gcDomain.inFinalizer) {
+                if (fieldFault === null) fieldFault = err;
+                else if (escalated === null) {
+                  escalated = new Fault("FAULT_DURING_TEARDOWN", `字段析构故障拆除期间再次触发故障：${err.message}`, site);
+                }
+              } else {
+                throw err;
+              }
+            } finally {
+              v.mv.add(name);
             }
           }
+          if (escalated !== null) throw escalated;
+          if (fieldFault !== null) throw fieldFault;
+          return;
         }
-        if (escalated !== null) throw escalated;
-        if (fieldFault !== null) throw fieldFault;
-        return;
-      }
-      case "enum": {
-        // 带用户钩子的枚举（台账 D121 ①）：与结构体同序——先跑钩子（第 1 阶段），再按声明逆序析构载荷
-        const hook = this.enumHooks.get(v.t);
-        if (hook !== undefined) {
-          if (v.hooked === true) throw new Violation("DOUBLE_DROP", `${v.t}.${v.v} 被重复析构`, site);
-          v.hooked = true;
-          this.userDropHookCallsCount++;
-          hook(v);
-        }
-        for (let i = v.p.length - 1; i >= 0; i--) if (v.mv?.has(String(i)) !== true) this.dropValue(v.p[i], site);
-        return;
-      }
-      case "box": {
-        if (!v.res.live) throw new Violation("DOUBLE_DROP", `堆块 ${v.res.type}（分配于 ${v.res.site}）被重复释放`, site);
-        if (v.cell.state === "alive") this.dropValue(v.cell.value, site);
-        v.cell.state = "moved";
-        v.cell.dead = true;
-        v.cell.gen++;
-        this.release(v.res, "box", site);
-        return;
-      }
-      case "vec": {
-        // 完整性公理第 2 条：先让元素脱离容器（len 收到 0），再逐个析构，最后释放缓冲区
-        const buf = v.buf;
-        if (!buf.res.live) throw new Violation("DOUBLE_DROP", `Vec 缓冲区（分配于 ${buf.res.site}）被重复释放`, site);
-        const elems = buf.cells.splice(0, buf.cells.length);
-        for (const c of elems) {
-          if (c.state === "alive") this.dropValue(c.value, site);
-          c.state = "moved";
-          c.dead = true;
-          c.gen++;
-        }
-        this.release(buf.res, "buf", site);
-        return;
-      }
-      case "slotbuf": {
-        if (!v.res.live) throw new Violation("DOUBLE_DROP", `SlotBuf 缓冲区（分配于 ${v.res.site}）被重复释放`, site);
-        for (let i = v.cells.length - 1; i >= 0; i--) {
-          const c = v.cells[i];
-          if (c !== null && c !== undefined) {
-            if (c.state === "alive") this.dropValue(c.value, site);
-            c.state = "moved";
-            c.dead = true;
-            c.gen++;
-            v.cells[i] = null;
+        case "enum": {
+          // 带用户钩子的枚举（台账 D121 ①）：先跑钩子（第 1 阶段），再按声明逆序析构载荷（机制 4：finally 标记移出）
+          const hook = this.enumHooks.get(v.t);
+          if (hook !== undefined) {
+            if (v.hooked === true) throw new Violation("DOUBLE_DROP", `${v.t}.${v.v} 被重复析构`, site);
+            v.hooked = true;
+            this.userDropHookCallsCount++;
+            hook(v);
           }
-        }
-        this.release(v.res, "buf", site);
-        return;
-      }
-      case "str":
-        this.releaseStr(v.sb, site);
-        return;
-      case "res":
-        // 被丢弃或出作用域的 Result：析构其中的值或错误值（错误节点含 String / parent，core/04 §2.3）；已被 own 模式移出的载荷跳过（D155）
-        if (v.mv !== true) this.dropValue(v.v, site);
-        return;
-      case "hfn":
-        // heap fn 环境盒：own/copy 捕获的拥有单元逆序析构（next/01 §2.2）
-        for (let i = v.env.length - 1; i >= 0; i--) {
-          const c = v.env[i];
-          if (c !== undefined && c.owned && c.state === "alive") this.dropValue(c.value, site);
-          if (c !== undefined) {
-            c.state = "moved";
-            c.dead = true;
-            c.gen++;
+          for (let i = v.p.length - 1; i >= 0; i--) {
+            if (v.mv?.has(String(i)) === true) continue;
+            try {
+              this.dropValue(v.p[i], site, true);
+            } finally {
+              (v.mv ??= new Set()).add(String(i));
+            }
           }
+          return;
         }
-        return;
-      case "handle":
-        // 弱柄不拥有；主柄析构走 §2.5 协议
-        if (v.own) this.dropMainHandle(v, site);
-        return;
-      case "arena":
-        dropBumpArena(this.arenaHost, v, site);
-        return;
-      case "guard":
-        this.dropGuard(v, site);
-        return;
-      case "gc":
-        gcRelease(this.gcHost, v, site);
-        return;
-      case "gc_guard":
-        gcExitGuard(this.gcHost, v, site);
-        return;
-      case "gc_weak":
-      case "arena_ptr":
-      case "view":
-      case "loc":
-      case "int":
-      case "char":
-      case "tdict":
-        return; // gc(weak)、Arena 胖指针、视图、位置引用、整数、字符、类型字典：不拥有
-      default:
-        // FC-2：认不出的值种类不静默吞掉（现状的 default: return 会让新种类漏析构）
-        return this.assertion(`dropValue 遇到未知值种类 ${describe(v)} @${site}`);
+        case "box": {
+          if (!v.res.live) throw new Violation("DOUBLE_DROP", `堆块 ${v.res.type}（分配于 ${v.res.site}）被重复释放`, site);
+          try {
+            if (v.cell.state === "alive") this.dropValue(v.cell.value, site, true);
+          } finally {
+            v.cell.state = "moved";
+            v.cell.dead = true;
+            v.cell.gen++;
+          }
+          this.release(v.res, "box", site);
+          return;
+        }
+        case "vec": {
+          // 完整性公理第 2 条：先让元素脱离容器（len 收到 0），再经 dropDetachedCells 统一析构，最后释放缓冲区
+          const buf = v.buf;
+          if (!buf.res.live) throw new Violation("DOUBLE_DROP", `Vec 缓冲区（分配于 ${buf.res.site}）被重复释放`, site);
+          const elems = buf.cells.splice(0, buf.cells.length);
+          this.dropDetachedCells(elems, site, false);
+          this.release(buf.res, "buf", site);
+          return;
+        }
+        case "slotbuf": {
+          if (!v.res.live) throw new Violation("DOUBLE_DROP", `SlotBuf 缓冲区（分配于 ${v.res.site}）被重复释放`, site);
+          for (let i = v.cells.length - 1; i >= 0; i--) {
+            const c = v.cells[i];
+            if (c !== null && c !== undefined) {
+              try {
+                if (c.state === "alive") this.dropValue(c.value, site, true);
+              } finally {
+                c.state = "moved";
+                c.dead = true;
+                c.gen++;
+                v.cells[i] = null;
+              }
+            }
+          }
+          this.release(v.res, "buf", site);
+          return;
+        }
+        case "str":
+          this.releaseStr(v.sb, site);
+          return;
+        case "res":
+          // 被丢弃或出作用域的 Result：析构其中的值或错误值（D155 + 机制 4）
+          if (v.mv !== true) {
+            try {
+              this.dropValue(v.v, site, true);
+            } finally {
+              v.mv = true;
+            }
+          }
+          return;
+        case "hfn":
+          // heap fn 环境盒：own/copy 捕获的拥有单元逆序析构（next/01 §2.2 + 机制 4）
+          for (let i = v.env.length - 1; i >= 0; i--) {
+            const c = v.env[i];
+            if (c !== undefined) {
+              try {
+                if (c.owned && c.state === "alive") this.dropValue(c.value, site, true);
+              } finally {
+                c.state = "moved";
+                c.dead = true;
+                c.gen++;
+              }
+            }
+          }
+          return;
+        case "handle":
+          // 弱柄不拥有；主柄析构走 §2.5 协议
+          if (v.own) this.dropMainHandle(v, site);
+          return;
+        case "arena":
+          dropBumpArena(this.arenaHost, v, site);
+          return;
+        case "guard":
+          this.dropGuard(v, site);
+          return;
+        case "gc":
+          gcRelease(this.gcHost, v, site);
+          return;
+        case "gc_guard":
+          gcExitGuard(this.gcHost, v, site);
+          return;
+        case "gc_weak":
+        case "arena_ptr":
+        case "view":
+        case "loc":
+        case "int":
+        case "char":
+        case "tdict":
+          return; // gc(weak)、Arena 胖指针、视图、位置引用、整数、字符、类型字典：不拥有
+        default:
+          // FC-2：认不出的值种类不静默吞掉
+          return this.assertion(`dropValue 遇到未知值种类 ${describe(v)} @${site}`);
+      }
+    };
+
+    if (alreadyTracked) {
+      runBody();
+      return;
+    }
+    const entry: InFlightOwner = { kind: "value", value: v, tag: "drop_value", site };
+    this.inFlightOwners.push(entry);
+    try {
+      runBody();
+    } finally {
+      const idx = this.inFlightOwners.lastIndexOf(entry);
+      if (idx >= 0) this.inFlightOwners.splice(idx, 1);
     }
   }
 
@@ -3071,12 +3575,7 @@ export class Runtime {
     const v = this.vecOf(target, site);
     const old = v.buf;
     const elems = old.cells.splice(0, old.cells.length);
-    for (const c of elems) {
-      if (c.state === "alive") this.dropValue(c.value, site);
-      c.state = "moved";
-      c.dead = true;
-      c.gen++;
-    }
+    this.dropDetachedCells(elems, site, false);
     v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells: [] };
     this.release(old.res, "buf", site);
   }
@@ -3108,13 +3607,7 @@ export class Runtime {
     if (!isInt(n) || n.v >= BigInt(v.buf.cells.length)) return;
     const keep = Number(n.v);
     const dropped = v.buf.cells.splice(keep);
-    for (let i = dropped.length - 1; i >= 0; i--) {
-      const c = dropped[i]!;
-      if (c.state === "alive") this.dropValue(c.value, site);
-      c.state = "moved";
-      c.dead = true;
-      c.gen++;
-    }
+    this.dropDetachedCells(dropped, site, true);
   }
 
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
@@ -3395,18 +3888,36 @@ export class Runtime {
     return this.temps.length;
   }
 
-  /** 语句出口：逆序析构 mark 之后的临时 */
+  /** 语句出口（JRT-INV-1 机制 1、FC-10）：先析构（c 留在 this.temps 栈顶，alreadyTracked=true），finally 中置 moved/dead/gen++、弹出并原位摘根 */
   tend(mark: number, site: string): void {
     while (this.temps.length > mark) {
-      const c = this.temps.pop();
+      const c = this.temps[this.temps.length - 1];
       if (c === undefined) break;
       if (c.owned && c.state === "alive") {
-        this.writeGate(c, "drop", site);
-        this.dropValue(c.value, site);
+        try {
+          this.writeGate(c, "drop", site);
+        } catch (err) {
+          const ti = this.temps.lastIndexOf(c);
+          if (ti >= 0) this.temps.splice(ti, 1);
+          throw err;
+        }
       }
-      c.state = "moved";
-      c.dead = true;
-      c.gen++;
+      try {
+        if (c.owned && c.state === "alive") {
+          this.dropValue(c.value, site, true);
+        }
+      } finally {
+        c.state = "moved";
+        c.dead = true;
+        c.gen++;
+        if (this.temps[this.temps.length - 1] === c) {
+          this.temps.pop();
+        } else {
+          const ti = this.temps.lastIndexOf(c);
+          if (ti >= 0) this.temps.splice(ti, 1);
+        }
+        this.unlinkCellGcRoot(c, site);
+      }
     }
   }
 

@@ -14,9 +14,18 @@ import {
   Fault,
   TypeConfusion,
   Violation,
+  type Box,
+  type EnumV,
+  type HfnV,
   type Loc,
+  type Rec,
+  type ResV,
+  type SlotBufV,
+  type TypeDict,
   type Value,
+  type VecV,
 } from "./jrt.ts";
+import type { GoldenEventPayload, GoldenRetainReason } from "./golden_stream.ts";
 
 // ---------------------------------------------------------------------------
 // 对象头标志位与边界常量（对齐 next/03 §2.1、§5.1）
@@ -51,10 +60,119 @@ function mixHash64(h: bigint, v: bigint): bigint {
 // 数据结构（next/03 §2.1、§2.4、§5.1）
 // ---------------------------------------------------------------------------
 
+export type GcAuditMode = "off" | "normal" | "stress";
+
 export interface GcDomainOptions {
   readonly gcRcMax?: number;
   readonly gcGenMax?: number;
   readonly gcKbReadMax?: number;
+  /** S2.6 审计模式：本单默认 "off"，S2.6-3 起翻转为 "normal" */
+  readonly gcAuditMode?: GcAuditMode;
+  /** S2.6-2b 仅供测试：在每个静止安全点只跑 FC-17 守恒校验，不跑四项比对（不暴露为 CLI 开关） */
+  readonly gcTruthCheckOnly?: boolean;
+}
+
+/**
+ * 运行期 GC 类型描述符（与 backend/lower/gc_typeinfo.ts GcTypeDesc 逐字同形，14 种 kind；设计卡 §3.3 B）。
+ * 受 E43 守卫约束，runtime/ 不导入 src/，在此独立定义同形契约。
+ */
+export type RuntimeGcTypeDesc =
+  | { readonly kind: "none" }
+  | { readonly kind: "gc_ref"; readonly nullable: boolean }
+  | { readonly kind: "heap_box"; readonly innerIdx: number }
+  | { readonly kind: "struct"; readonly typeKey: string; readonly fields: readonly { readonly name: string; readonly descIdx: number }[] }
+  | { readonly kind: "tuple"; readonly items: readonly { readonly index: number; readonly descIdx: number }[] }
+  | { readonly kind: "array"; readonly len: number | null; readonly elemIdx: number }
+  | { readonly kind: "enum"; readonly typeKey: string; readonly variants: readonly { readonly name: string; readonly payloadKind: "tuple" | "record"; readonly fields: readonly { readonly key: string | number; readonly descIdx: number }[] }[] }
+  | { readonly kind: "nullable"; readonly innerIdx: number }
+  | { readonly kind: "result"; readonly okIdx: number }
+  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf" | "VecDeque" | "HashMap" | "LruCache"; readonly elemIdx: number; readonly valIdx?: number }
+  | { readonly kind: "closure_env"; readonly closureId: string; readonly slots: readonly { readonly envIdx: number; readonly name: string; readonly descIdx: number }[] }
+  | { readonly kind: "erased_heap_dyn"; readonly traitKey: string }
+  | { readonly kind: "erased_heap_fn" }
+  | { readonly kind: "type_param"; readonly paramName: string; readonly paramIdx: number };
+
+export interface HandleEntryAuditView {
+  readonly idx: number;
+  readonly state: "Free" | "Live" | "Deferred" | "Retired";
+  readonly cell: Cell | null;
+  readonly gcTypeIdx: number;
+  readonly typeName: string;
+}
+
+export interface HandleTableAuditView {
+  readonly entries: readonly HandleEntryAuditView[];
+}
+
+export interface JnGcShadowFrame {
+  readonly id: number;
+  readonly fnName: string;
+  readonly site: string;
+  readonly prev: JnGcShadowFrame | null;
+  readonly count: number;
+  readonly slots: (GcObj | null)[];
+  readonly slotNames: readonly string[];
+  readonly slotKinds: readonly string[];
+  /** jrt 侧可选槽位绑定，仅由 jrt 自身维护，供悬根判据 ③ 独立核对死槽与 mut 覆写同步 */
+  readonly boundCells: (Cell | null)[];
+  popped: boolean;
+}
+
+export type CompositeRootHostKind = "stack_local" | "stack_param" | "stack_temp" | "stack_closure_env" | "handle_table";
+
+export interface JnGcCompositeRoot {
+  readonly id: number;
+  readonly hostKind: CompositeRootHostKind;
+  readonly hostName: string;
+  readonly site: string;
+  readonly target: Cell | HandleTableAuditView;
+  /** 第 5 类句柄表固定为 -1（按表项各自的 gcTypeIdx 分派） */
+  readonly typeIdx: number;
+  /** 泛型宿主运行期字典（用于 type_param 解析） */
+  readonly typeDicts?: readonly Value[];
+  prev: JnGcCompositeRoot | null;
+  next: JnGcCompositeRoot | null;
+  unlinked: boolean;
+}
+
+export type GcMarkWorkItem =
+  | { readonly kind: "gc_obj"; readonly obj: GcObj }
+  | { readonly kind: "custom"; readonly value: Value; readonly typeIdx: number; readonly typeDicts?: readonly Value[] };
+
+export interface GcAuditStats {
+  safepointChecks: number;
+  totalMarkedCount: number;
+  missedRoots: number;
+  danglingRoots: number;
+  missedTraces: number;
+  missedDetaches: number;
+}
+
+/** 精确强边槽位引用（traceByDesc 与 detachByDesc 共用，零重复逻辑） */
+export interface GcEdgeSlotRef {
+  readonly container: object;
+  readonly key: string | number;
+  readonly path: string;
+  readonly target: GcObj;
+  /** 仅在真实拆边（S2.7 第 4 步 / 专项演练）调用；审计非破坏性对账不调用 */
+  clearSlot(): void;
+}
+
+/** 单点故障注入过滤器（供 B2 24 向量回放与审计单测共用唯一标记/拆边引擎） */
+export interface GcTraceFilter {
+  readonly omitShadowSlot?: (frame: JnGcShadowFrame, slotIdx: number) => boolean;
+  readonly omitCompositeRoot?: (root: JnGcCompositeRoot) => boolean;
+  readonly omitDeferredHandles?: boolean;
+  readonly omitAllHandles?: boolean;
+  readonly omitBoxPenetration?: boolean;
+  readonly extraMarked?: readonly GcObj[];
+  /** 仅供漏拆边单测注入：detachByDesc 跳过指定字段名 */
+  readonly omitDetachField?: string;
+}
+
+export interface GcMarkResult {
+  readonly marked: Set<GcObj>;
+  readonly directRoots: Set<GcObj>;
 }
 
 /**
@@ -102,6 +220,8 @@ export interface GcOverflowSnapshot {
 export interface GcObj {
   readonly id: number;
   readonly typeName: string;
+  /** 指向 domain.typeTable 的类型描述符下标（0 表示不含强 gc） */
+  readonly typeIdx: number;
   readonly site: string;
   readonly domain: JnGcHeapDomain;
   /** true 表示 `gc fn` 闭包环境对象：禁止 `.weak()`，不自动脱壳方法 */
@@ -147,6 +267,20 @@ export interface JnGcHeapDomain {
   readonly weakTable: JnGcWeakTable;
   nextObjId: number;
   nextGuardId: number;
+  nextShadowFrameId: number;
+  nextCompositeRootId: number;
+  /** 影子帧 LIFO 单链（next/03 §2.4 shadow_top） */
+  shadowTop: JnGcShadowFrame | null;
+  /** 复合根双向链表头（next/03 §2.4 composite_roots，O(1) 任意顺序摘除） */
+  compositeRootsHead: JnGcCompositeRoot | null;
+  /** 显式堆工作栈（next/03 §6.2–§6.3，迭代遍历零 JS 栈递归） */
+  readonly markStack: GcMarkWorkItem[];
+  /** 类型描述符表（索引 0 固定为 { kind: "none" }，对齐 g_jn_gc_type_table） */
+  readonly typeTable: RuntimeGcTypeDesc[];
+  readonly auditMode: GcAuditMode;
+  readonly truthCheckOnly: boolean;
+  readonly auditStats: GcAuditStats;
+  allocCount: number;
   readonly liveObjs: Set<GcObj>;
   readonly allObjs: GcObj[];
   readonly destroyQueue: GcObj[];
@@ -184,6 +318,8 @@ export interface GcHost {
   coerceCellWrite(c: Cell, v: Value, site: string): Value;
   recordDropEvent(typeName: string, site: string): void;
   assertion(msg: string): never;
+  readonly resolveEnumRecordFieldIndex?: (enumType: string, variantName: string, fieldName: string) => number | null;
+  readonly recordGoldenEvent?: (payload: GoldenEventPayload) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -201,6 +337,23 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
     weakTable: { entries: [], free: [], genMax },
     nextObjId: 1,
     nextGuardId: 1,
+    nextShadowFrameId: 1,
+    nextCompositeRootId: 1,
+    shadowTop: null,
+    compositeRootsHead: null,
+    markStack: [],
+    typeTable: [{ kind: "none" }],
+    auditMode: opts.gcAuditMode ?? "off",
+    truthCheckOnly: opts.gcTruthCheckOnly ?? false,
+    auditStats: {
+      safepointChecks: 0,
+      totalMarkedCount: 0,
+      missedRoots: 0,
+      danglingRoots: 0,
+      missedTraces: 0,
+      missedDetaches: 0,
+    },
+    allocCount: 0,
     liveObjs: new Set(),
     allObjs: [],
     destroyQueue: [],
@@ -221,10 +374,16 @@ export function closeGcDomain(domain: JnGcHeapDomain): void {
   for (const obj of domain.accessTable.keys()) {
     obj.flags &= ~JN_GC_FLAG_ACCESSED;
   }
+  for (const obj of domain.liveObjs) {
+    obj.flags &= ~JN_GC_FLAG_MARKED;
+  }
   domain.accessTable.clear();
   domain.activeGuards.length = 0;
   domain.pendingFree.length = 0;
   domain.destroyQueue.length = 0;
+  domain.markStack.length = 0;
+  domain.shadowTop = null;
+  domain.compositeRootsHead = null;
   for (const e of domain.weakTable.entries) {
     e.obj = null;
   }
@@ -306,6 +465,7 @@ export function gcAlloc(
   site: string,
   innerTy: string | null = null,
   isFn = false,
+  typeIdx = 0,
 ): GcRefV {
   if (domain.closed) {
     throw new Violation("UAF", `不能在已关闭的托管堆域 #${domain.id} 中分配 ${typeName}`, site);
@@ -316,6 +476,7 @@ export function gcAlloc(
   const obj: GcObj = {
     id,
     typeName,
+    typeIdx,
     site,
     domain,
     isFn,
@@ -326,11 +487,25 @@ export function gcAlloc(
   };
   domain.liveObjs.add(obj);
   domain.allObjs.push(obj);
+  domain.allocCount += 1;
+  host.recordGoldenEvent?.({
+    kind: "gc_alloc",
+    objId: id,
+    typeName,
+    typeIdx,
+    rc: 1,
+    site,
+  });
   return { k: "gc", obj };
 }
 
 /** 强引用递增（GC-D1 / GC-D2 / FC-2）：触达 rcMax 时原子撤回并抛可恢复级 REFCOUNT_OVERFLOW */
-export function gcRetain(ref: GcRefV, site: string): GcRefV {
+export function gcRetain(
+  ref: GcRefV,
+  site: string,
+  host?: GcHost,
+  reason: GoldenRetainReason = "copy",
+): GcRefV {
   const obj = gcCheckAlive(ref, site);
   if (obj.rc >= obj.domain.rcMax) {
     obj.domain.lastOverflow = { objId: obj.id, rc: obj.rc, rcMax: obj.domain.rcMax, site };
@@ -341,6 +516,13 @@ export function gcRetain(ref: GcRefV, site: string): GcRefV {
     );
   }
   obj.rc += 1;
+  host?.recordGoldenEvent?.({
+    kind: "gc_retain",
+    objId: obj.id,
+    rcAfter: obj.rc,
+    reason,
+    site,
+  });
   return { k: "gc", obj };
 }
 
@@ -357,6 +539,12 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
     throw new Violation("DOUBLE_DROP", `托管对象 ${obj.typeName}#${obj.id}（分配于 ${obj.site}）被重复释放`, site);
   }
   obj.rc -= 1;
+  host.recordGoldenEvent?.({
+    kind: "gc_release",
+    objId: obj.id,
+    rcAfter: obj.rc,
+    site,
+  });
   if (obj.rc > 0) return;
 
   // GC-D3 / FC-4（next/03 §4.2）：归零瞬间先失效弱表项，再入队，杜绝析构钩子经 upgrade() 复活
@@ -377,6 +565,13 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
       const cur = domain.destroyQueue.shift()!;
       cur.flags |= JN_GC_FLAG_DEAD;
       domain.liveObjs.delete(cur);
+      host.recordGoldenEvent?.({
+        kind: "gc_dead",
+        objId: cur.id,
+        typeName: cur.typeName,
+        cause: "rc_zero",
+        site,
+      });
       host.recordDropEvent(cur.typeName, site);
       try {
         if (cur.cell.state === "alive") {
@@ -432,7 +627,7 @@ export function gcEnterGuard(host: GcHost, ref: GcRefV, mode: GcGuardMode, site:
   const obj = gcCheckAlive(ref, site);
   const domain = obj.domain;
   // 先 KA（W2-2：v0.2 一律执行 retain，不做 E-2/E-3 静态消除）
-  gcRetain(ref, site);
+  gcRetain(ref, site, host, "ka");
   const entry = domain.accessTable.get(obj);
   if (mode === "Read" || mode === "Reserve") {
     if (entry !== undefined && entry.write) {
@@ -481,7 +676,14 @@ export function gcEnterGuard(host: GcHost, ref: GcRefV, mode: GcGuardMode, site:
     released: false,
   };
   domain.activeGuards.push(guard);
-  void host;
+  host.recordGoldenEvent?.({
+    kind: "gc_guard",
+    op: "enter",
+    guardId: guard.id,
+    objId: obj.id,
+    mode,
+    site,
+  });
   return guard;
 }
 
@@ -517,6 +719,14 @@ export function gcUpgradeGuard(host: GcHost, guard: GcGuardV, site: string): voi
   entry.write = true;
   entry.lastSite = site;
   guard.mode = "Write";
+  host.recordGoldenEvent?.({
+    kind: "gc_guard",
+    op: "upgrade",
+    guardId: guard.id,
+    objId: guard.obj.id,
+    mode: "Write",
+    site,
+  });
 }
 
 /**
@@ -559,6 +769,15 @@ export function gcExitGuard(host: GcHost, guard: GcGuardV, site: string): void {
       guard.obj.flags &= ~JN_GC_FLAG_ACCESSED;
     }
   }
+
+  host.recordGoldenEvent?.({
+    kind: "gc_guard",
+    op: "exit",
+    guardId: guard.id,
+    objId: guard.obj.id,
+    mode: guard.mode,
+    site,
+  });
 
   // 再释放 KA（KB 与 activeGuards 已干净，此处允许归零触发级联析构）
   if (guard.hasKa) {
@@ -609,7 +828,20 @@ export function gcOverwriteInPlace(host: GcHost, ref: GcRefV, newVal: Value, sit
   const hadOld = obj.cell.state === "alive";
   obj.cell.value = next;
   obj.cell.state = "alive";
-  if (hadOld) host.dropValue(old, site);
+  if (hadOld) {
+    // 设计卡 §4.2 A 机制 2 镜像保根：脱离原宿主的复合旧值在 dropValue 期间挂接瞬态复合根，finally 摘除
+    if (obj.typeIdx > 0) {
+      const transientCell = new Cell(host.nextCellId(), `<overwrite_old ${obj.typeName}#${obj.id}>`, old, "alive", false, site, null);
+      const transientRoot = gcCompLink(obj.domain, transientCell, obj.typeIdx, "stack_temp", `<overwrite_old ${obj.typeName}#${obj.id}>`, site);
+      try {
+        host.dropValue(old, site);
+      } finally {
+        gcCompUnlink(obj.domain, transientRoot, site);
+      }
+    } else {
+      host.dropValue(old, site);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -628,6 +860,14 @@ export function gcWeakCreate(host: GcHost, ref: GcRefV, site: string): GcWeakV {
     if (existing === undefined || existing.obj !== obj) {
       host.assertion(`gcWeakCreate 内部不变量破坏：对象 #${obj.id} 弱表项 ${obj.weakEntryIdx} 不一致 @${site}`);
     }
+    host.recordGoldenEvent?.({
+      kind: "gc_weak",
+      op: "create",
+      objId: obj.id,
+      entryIdx: obj.weakEntryIdx,
+      gen: existing.gen,
+      site,
+    });
     return { k: "gc_weak", entryIdx: obj.weakEntryIdx, gen: existing.gen, domain: obj.domain };
   }
   let idx: number;
@@ -647,7 +887,16 @@ export function gcWeakCreate(host: GcHost, ref: GcRefV, site: string): GcWeakV {
   }
   obj.weakEntryIdx = idx;
   obj.flags |= JN_GC_FLAG_HAS_WEAK;
-  return { k: "gc_weak", entryIdx: idx, gen: wt.entries[idx]!.gen, domain: obj.domain };
+  const gen = wt.entries[idx]!.gen;
+  host.recordGoldenEvent?.({
+    kind: "gc_weak",
+    op: "create",
+    objId: obj.id,
+    entryIdx: idx,
+    gen,
+    site,
+  });
+  return { k: "gc_weak", entryIdx: idx, gen, domain: obj.domain };
 }
 
 /** 对象归零进入析构时 O(1) 失效弱表项，推进代际或触顶 genMax 永久退役（GC-D4 / M-V4-02） */
@@ -659,6 +908,7 @@ export function gcWeakInvalidate(host: GcHost, obj: GcObj, site: string): void {
   if (entry === undefined) {
     host.assertion(`gcWeakInvalidate 内部不变量破坏：弱表项 ${idx} 缺失 @${site}`);
   }
+  const prevGen = entry.gen;
   entry.obj = null;
   obj.weakEntryIdx = -1;
   if (entry.gen < wt.genMax) {
@@ -667,6 +917,14 @@ export function gcWeakInvalidate(host: GcHost, obj: GcObj, site: string): void {
   } else {
     entry.retired = true;
   }
+  host.recordGoldenEvent?.({
+    kind: "gc_weak",
+    op: "invalidate",
+    objId: obj.id,
+    entryIdx: idx,
+    gen: prevGen,
+    site,
+  });
 }
 
 function normWeakSlot(w: GcWeakV): void {
@@ -684,17 +942,43 @@ export function gcWeakIsLiveReadOnly(w: GcWeakV | null): boolean {
 }
 
 /** `w.upgrade() -> gc? T`：有效则 retain 返回强引用（溢出抛 REFCOUNT_OVERFLOW），失效按 C15 规范化返回 null */
-export function gcWeakUpgrade(w: GcWeakV | null, currentDomain: JnGcHeapDomain, site: string): GcRefV | null {
+export function gcWeakUpgrade(
+  w: GcWeakV | null,
+  currentDomain: JnGcHeapDomain,
+  site: string,
+  host?: GcHost,
+): GcRefV | null {
   if (w === null || w.entryIdx === JN_GC_WEAK_NULL_IDX) return null;
   if (w.domain !== currentDomain || w.domain.closed) {
     throw new Violation("UAF", `gc(weak) 所属托管堆域 #${w.domain.id} 已关闭或不匹配当前域 #${currentDomain.id}`, site);
   }
-  const entry = w.domain.weakTable.entries[w.entryIdx];
-  if (entry === undefined || entry.obj === null || entry.gen !== w.gen || (entry.obj.flags & JN_GC_FLAG_DEAD) !== 0) {
+  const entryIdx = w.entryIdx;
+  const gen = w.gen;
+  const entry = w.domain.weakTable.entries[entryIdx];
+  if (entry === undefined || entry.obj === null || entry.gen !== gen || (entry.obj.flags & JN_GC_FLAG_DEAD) !== 0) {
     normWeakSlot(w);
+    host?.recordGoldenEvent?.({
+      kind: "gc_weak",
+      op: "upgrade",
+      objId: 0,
+      entryIdx,
+      gen,
+      ok: false,
+      site,
+    });
     return null;
   }
-  return gcRetain({ k: "gc", obj: entry.obj }, site);
+  const out = gcRetain({ k: "gc", obj: entry.obj }, site, host, "upgrade");
+  host?.recordGoldenEvent?.({
+    kind: "gc_weak",
+    op: "upgrade",
+    objId: entry.obj.id,
+    entryIdx,
+    gen,
+    ok: true,
+    site,
+  });
+  return out;
 }
 
 /** `w.is_alive() -> bool`：不动 rc；失效按 C15 规范化并返回 false */
@@ -741,4 +1025,1101 @@ export function gcRefEq(a: GcRefV | null, b: GcRefV | null, site: string): boole
 export function gcRefHash(ref: GcRefV, site: string): bigint {
   const obj = gcCheckAlive(ref, site);
   return mixHash64(mixHash64(FNV64_BASIS, BigInt(obj.domain.id)), BigInt(obj.id));
+}
+
+// ---------------------------------------------------------------------------
+// S2.6：类型描述符表校验与登记（设计卡 §3.3 B、§4.1）
+// ---------------------------------------------------------------------------
+
+const ALLOWED_WHITEBOX_CONTAINERS: ReadonlySet<string> = new Set([
+  "Vec",
+  "SlotBuf",
+  "VecDeque",
+  "HashMap",
+  "LruCache",
+]);
+
+function assertNonNegDescIdx(v: unknown, label: string): number {
+  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0) {
+    throw new Error(`defineGcType：${label} 须为非负整数（越界/非法值：${String(v)}）`);
+  }
+  return v;
+}
+
+function assertStrField(v: unknown, label: string): string {
+  if (typeof v !== "string") {
+    throw new Error(`defineGcType：${label} 须为字符串，得到 ${typeof v}`);
+  }
+  return v;
+}
+
+/** 严格校验单个 RuntimeGcTypeDesc 的 14 种 kind 与必填字段 */
+export function validateGcTypeDesc(raw: unknown): RuntimeGcTypeDesc {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("defineGcType：描述符须为非空对象");
+  }
+  const d = raw as Record<string, unknown>;
+  const kind = d.kind;
+  if (typeof kind !== "string") {
+    throw new Error(`defineGcType：缺少字符串字段 kind`);
+  }
+  switch (kind) {
+    case "none":
+      return { kind: "none" };
+    case "gc_ref": {
+      if (typeof d.nullable !== "boolean") {
+        throw new Error(`defineGcType(gc_ref)：缺少 boolean 字段 nullable`);
+      }
+      return { kind: "gc_ref", nullable: d.nullable };
+    }
+    case "heap_box": {
+      const innerIdx = assertNonNegDescIdx(d.innerIdx, "heap_box.innerIdx");
+      return { kind: "heap_box", innerIdx };
+    }
+    case "struct": {
+      const typeKey = assertStrField(d.typeKey, "struct.typeKey");
+      if (!Array.isArray(d.fields)) {
+        throw new Error(`defineGcType(struct)：缺少数组字段 fields`);
+      }
+      const fields = d.fields.map((f: unknown, i: number) => {
+        if (f === null || typeof f !== "object") throw new Error(`defineGcType(struct.fields[${i}])：须为对象`);
+        const fo = f as Record<string, unknown>;
+        return {
+          name: assertStrField(fo.name, `struct.fields[${i}].name`),
+          descIdx: assertNonNegDescIdx(fo.descIdx, `struct.fields[${i}].descIdx`),
+        };
+      });
+      return { kind: "struct", typeKey, fields };
+    }
+    case "tuple": {
+      if (!Array.isArray(d.items)) {
+        throw new Error(`defineGcType(tuple)：缺少数组字段 items`);
+      }
+      const items = d.items.map((it: unknown, i: number) => {
+        if (it === null || typeof it !== "object") throw new Error(`defineGcType(tuple.items[${i}])：须为对象`);
+        const io = it as Record<string, unknown>;
+        return {
+          index: assertNonNegDescIdx(io.index, `tuple.items[${i}].index`),
+          descIdx: assertNonNegDescIdx(io.descIdx, `tuple.items[${i}].descIdx`),
+        };
+      });
+      return { kind: "tuple", items };
+    }
+    case "array": {
+      if (d.len !== null) assertNonNegDescIdx(d.len, "array.len");
+      const elemIdx = assertNonNegDescIdx(d.elemIdx, "array.elemIdx");
+      return { kind: "array", len: d.len as number | null, elemIdx };
+    }
+    case "enum": {
+      const typeKey = assertStrField(d.typeKey, "enum.typeKey");
+      if (!Array.isArray(d.variants)) {
+        throw new Error(`defineGcType(enum)：缺少数组字段 variants`);
+      }
+      const variants = d.variants.map((vr: unknown, vi: number) => {
+        if (vr === null || typeof vr !== "object") throw new Error(`defineGcType(enum.variants[${vi}])：须为对象`);
+        const vo = vr as Record<string, unknown>;
+        const name = assertStrField(vo.name, `enum.variants[${vi}].name`);
+        if (vo.payloadKind !== "tuple" && vo.payloadKind !== "record") {
+          throw new Error(`defineGcType(enum.variants[${vi}].payloadKind)：须为 "tuple" 或 "record"`);
+        }
+        if (!Array.isArray(vo.fields)) {
+          throw new Error(`defineGcType(enum.variants[${vi}].fields)：须为数组`);
+        }
+        const fields = vo.fields.map((f: unknown, fi: number) => {
+          if (f === null || typeof f !== "object") throw new Error(`defineGcType(enum.variants[${vi}].fields[${fi}])：须为对象`);
+          const fo = f as Record<string, unknown>;
+          if (typeof fo.key !== "string" && (typeof fo.key !== "number" || !Number.isSafeInteger(fo.key) || fo.key < 0)) {
+            throw new Error(`defineGcType(enum.variants[${vi}].fields[${fi}].key)：须为 string 或非负整数`);
+          }
+          return {
+            key: fo.key as string | number,
+            descIdx: assertNonNegDescIdx(fo.descIdx, `enum.variants[${vi}].fields[${fi}].descIdx`),
+          };
+        });
+        return { name, payloadKind: vo.payloadKind as "tuple" | "record", fields };
+      });
+      return { kind: "enum", typeKey, variants };
+    }
+    case "nullable": {
+      const innerIdx = assertNonNegDescIdx(d.innerIdx, "nullable.innerIdx");
+      return { kind: "nullable", innerIdx };
+    }
+    case "result": {
+      const okIdx = assertNonNegDescIdx(d.okIdx, "result.okIdx");
+      return { kind: "result", okIdx };
+    }
+    case "whitebox": {
+      if (typeof d.container !== "string" || !ALLOWED_WHITEBOX_CONTAINERS.has(d.container)) {
+        throw new Error(`defineGcType(whitebox)：不支持的容器 container="${String(d.container)}"`);
+      }
+      const elemIdx = assertNonNegDescIdx(d.elemIdx, "whitebox.elemIdx");
+      if (d.valIdx !== undefined) {
+        const valIdx = assertNonNegDescIdx(d.valIdx, "whitebox.valIdx");
+        return {
+          kind: "whitebox",
+          container: d.container as "Vec" | "SlotBuf" | "VecDeque" | "HashMap" | "LruCache",
+          elemIdx,
+          valIdx,
+        };
+      }
+      return {
+        kind: "whitebox",
+        container: d.container as "Vec" | "SlotBuf" | "VecDeque" | "HashMap" | "LruCache",
+        elemIdx,
+      };
+    }
+    case "closure_env": {
+      const closureId = assertStrField(d.closureId, "closure_env.closureId");
+      if (!Array.isArray(d.slots)) {
+        throw new Error(`defineGcType(closure_env)：缺少数组字段 slots`);
+      }
+      const slots = d.slots.map((s: unknown, i: number) => {
+        if (s === null || typeof s !== "object") throw new Error(`defineGcType(closure_env.slots[${i}])：须为对象`);
+        const so = s as Record<string, unknown>;
+        return {
+          envIdx: assertNonNegDescIdx(so.envIdx, `closure_env.slots[${i}].envIdx`),
+          name: assertStrField(so.name, `closure_env.slots[${i}].name`),
+          descIdx: assertNonNegDescIdx(so.descIdx, `closure_env.slots[${i}].descIdx`),
+        };
+      });
+      return { kind: "closure_env", closureId, slots };
+    }
+    case "erased_heap_dyn": {
+      const traitKey = assertStrField(d.traitKey, "erased_heap_dyn.traitKey");
+      return { kind: "erased_heap_dyn", traitKey };
+    }
+    case "erased_heap_fn":
+      return { kind: "erased_heap_fn" };
+    case "type_param": {
+      const paramName = assertStrField(d.paramName, "type_param.paramName");
+      const paramIdx = assertNonNegDescIdx(d.paramIdx, "type_param.paramIdx");
+      return { kind: "type_param", paramName, paramIdx };
+    }
+    default:
+      throw new Error(`defineGcType：未知 kind "${kind}"`);
+  }
+}
+
+/** 登记单个运行期 GC 类型描述符（idx=0 固定为 none；支持 struct/enum 顺序前向引用，使用/审计时统一校验表内引用闭环） */
+export function defineGcType(domain: JnGcHeapDomain, idx: number, desc: RuntimeGcTypeDesc): void {
+  if (typeof idx !== "number" || !Number.isSafeInteger(idx) || idx < 0) {
+    throw new Error(`defineGcType：描述符下标 idx=${String(idx)} 非法`);
+  }
+  if (idx > domain.typeTable.length) {
+    throw new Error(`defineGcType：描述符下标 idx=${idx} 越界（当前表长 ${domain.typeTable.length}）`);
+  }
+  const validated = validateGcTypeDesc(desc);
+  if (idx === 0 && validated.kind !== "none") {
+    throw new Error(`defineGcType：idx=0 固定保留给 { kind: "none" }，禁止覆盖为 "${validated.kind}"`);
+  }
+  domain.typeTable[idx] = validated;
+}
+
+/** 按下标查表并严格检边界（失败关闭） */
+export function lookupGcTypeDesc(host: GcHost, domain: JnGcHeapDomain, typeIdx: number, site: string): RuntimeGcTypeDesc {
+  if (typeof typeIdx !== "number" || !Number.isSafeInteger(typeIdx) || typeIdx < 0 || typeIdx >= domain.typeTable.length) {
+    host.assertion(`GC 描述符下标越界：typeIdx=${String(typeIdx)}（typeTable.length=${domain.typeTable.length}）@${site}`);
+  }
+  const desc = domain.typeTable[typeIdx];
+  if (desc === undefined) {
+    host.assertion(`GC 描述符表存在空洞：typeIdx=${typeIdx} @${site}`);
+  }
+  return desc;
+}
+
+/** 校验整张 typeTable 无空洞且所有内部 descIdx 引用均在合法范围内 */
+export function validateGcTypeTable(host: GcHost, domain: JnGcHeapDomain, site: string): void {
+  const len = domain.typeTable.length;
+  const checkRef = (refIdx: number, owner: string): void => {
+    if (!Number.isSafeInteger(refIdx) || refIdx < 0 || refIdx >= len || domain.typeTable[refIdx] === undefined) {
+      host.assertion(`GC 描述符表引用越界：${owner} 指向不存在的 descIdx=${refIdx}（表长 ${len}）@${site}`);
+    }
+  };
+  for (let i = 0; i < len; i++) {
+    const d = domain.typeTable[i];
+    if (d === undefined) host.assertion(`GC 描述符表存在空洞：idx=${i} @${site}`);
+    switch (d.kind) {
+      case "heap_box":
+      case "nullable":
+        checkRef(d.innerIdx, `typeTable[${i}](${d.kind}).innerIdx`);
+        break;
+      case "struct":
+        for (const f of d.fields) checkRef(f.descIdx, `typeTable[${i}](struct ${d.typeKey}.${f.name})`);
+        break;
+      case "tuple":
+        for (const it of d.items) checkRef(it.descIdx, `typeTable[${i}](tuple.${it.index})`);
+        break;
+      case "array":
+        checkRef(d.elemIdx, `typeTable[${i}](array).elemIdx`);
+        break;
+      case "enum":
+        for (const vr of d.variants) {
+          for (const f of vr.fields) checkRef(f.descIdx, `typeTable[${i}](enum ${d.typeKey}.${vr.name}.${String(f.key)})`);
+        }
+        break;
+      case "result":
+        checkRef(d.okIdx, `typeTable[${i}](result).okIdx`);
+        break;
+      case "whitebox":
+        checkRef(d.elemIdx, `typeTable[${i}](whitebox ${d.container}).elemIdx`);
+        if (d.valIdx !== undefined) checkRef(d.valIdx, `typeTable[${i}](whitebox ${d.container}).valIdx`);
+        break;
+      case "closure_env":
+        for (const s of d.slots) checkRef(s.descIdx, `typeTable[${i}](closure_env ${d.closureId}.${s.name})`);
+        break;
+      case "none":
+      case "gc_ref":
+      case "erased_heap_dyn":
+      case "erased_heap_fn":
+      case "type_param":
+        break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// S2.6：影子帧链与复合根双向链表原语（设计卡 §4.1）
+// ---------------------------------------------------------------------------
+
+export function isGcObjEntity(x: unknown): x is GcObj {
+  return (
+    x !== null &&
+    typeof x === "object" &&
+    !("k" in x) &&
+    "id" in x &&
+    "rc" in x &&
+    "flags" in x &&
+    "domain" in x &&
+    "cell" in x
+  );
+}
+
+/** 压入新影子帧（LIFO 单链） */
+export function gcShadowPush(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  fnName: string,
+  count: number,
+  slotNames: readonly string[],
+  site: string,
+  slotKinds?: readonly string[],
+): JnGcShadowFrame {
+  if (!Number.isSafeInteger(count) || count < 0) {
+    host.assertion(`gcShadowPush：非法槽位数 count=${String(count)} @${site}`);
+  }
+  const frame: JnGcShadowFrame = {
+    id: domain.nextShadowFrameId++,
+    fnName,
+    site,
+    prev: domain.shadowTop,
+    count,
+    slots: new Array<GcObj | null>(count).fill(null),
+    slotNames: slotNames.length === count ? [...slotNames] : Array.from({ length: count }, (_, i) => slotNames[i] ?? `s${i}`),
+    slotKinds: slotKinds !== undefined && slotKinds.length === count ? [...slotKinds] : new Array<string>(count).fill("direct_local"),
+    boundCells: new Array<Cell | null>(count).fill(null),
+    popped: false,
+  };
+  domain.shadowTop = frame;
+  host.recordGoldenEvent?.({
+    kind: "gc_shadow",
+    op: "push",
+    frameId: frame.id,
+    fnName,
+    site,
+  });
+  return frame;
+}
+
+/** 写入或清零影子槽（val 为 null/undefined 时清零；非空时须为 GcRefV / GcGuardV / GcObj，禁止传入 Box，FC-11） */
+export function gcShadowSet(
+  host: GcHost,
+  frame: JnGcShadowFrame,
+  slotIdx: number,
+  val: Value | GcObj,
+  site: string,
+): void {
+  if (frame.popped) {
+    host.assertion(`gcShadowSet：影子帧 #${frame.id}(${frame.fnName}) 已弹出 @${site}`);
+  }
+  if (!Number.isSafeInteger(slotIdx) || slotIdx < 0 || slotIdx >= frame.count) {
+    host.assertion(`gcShadowSet：槽位下标越界 slotIdx=${slotIdx}（count=${frame.count}）@${site}`);
+  }
+  let target: GcObj | null = null;
+  if (val === null || val === undefined) {
+    target = null;
+  } else if (isGcObjEntity(val)) {
+    target = val;
+  } else if (typeof val === "object" && "k" in val && val.k === "gc") {
+    target = val.obj;
+  } else if (typeof val === "object" && "k" in val && val.k === "gc_guard") {
+    target = val.released ? null : val.obj;
+  } else {
+    host.assertion(`FC-11：gcShadowSet 仅接受 GcRefV / GcGuardV / GcObj / null，禁止传入非托管对象 @${site}`);
+  }
+  frame.slots[slotIdx] = target;
+  host.recordGoldenEvent?.({
+    kind: "gc_shadow",
+    op: "set",
+    frameId: frame.id,
+    slotIdx,
+    objId: target !== null ? target.id : null,
+    site,
+  });
+}
+
+/** 绑定影子槽对应的 jrt 侧 Cell（供悬根判据 ③ 独立核对死槽与 mut 覆写同步） */
+export function gcShadowBindCell(
+  host: GcHost,
+  frame: JnGcShadowFrame,
+  slotIdx: number,
+  cell: Cell | null,
+  site: string,
+): void {
+  if (frame.popped) {
+    host.assertion(`gcShadowBindCell：影子帧 #${frame.id}(${frame.fnName}) 已弹出 @${site}`);
+  }
+  if (!Number.isSafeInteger(slotIdx) || slotIdx < 0 || slotIdx >= frame.count) {
+    host.assertion(`gcShadowBindCell：槽位下标越界 slotIdx=${slotIdx}（count=${frame.count}）@${site}`);
+  }
+  frame.boundCells[slotIdx] = cell;
+}
+
+/** 弹出当前栈顶影子帧（严格 LIFO） */
+export function gcShadowPop(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  frame: JnGcShadowFrame,
+  site: string,
+): void {
+  if (frame.popped) {
+    host.assertion(`gcShadowPop：影子帧 #${frame.id}(${frame.fnName}) 被重复弹出 @${site}`);
+  }
+  if (domain.shadowTop !== frame) {
+    host.assertion(`gcShadowPop：违反严格 LIFO 顺序，栈顶为 #${domain.shadowTop?.id ?? "none"}，尝试弹出 #${frame.id} @${site}`);
+  }
+  domain.shadowTop = frame.prev;
+  frame.popped = true;
+  host.recordGoldenEvent?.({
+    kind: "gc_shadow",
+    op: "pop",
+    frameId: frame.id,
+    fnName: frame.fnName,
+    site,
+  });
+}
+
+/** O(1) 头插复合根到双向链表（设计卡 §4.1） */
+export function gcCompLink(
+  domain: JnGcHeapDomain,
+  target: Cell | HandleTableAuditView,
+  typeIdx: number,
+  hostKind: CompositeRootHostKind,
+  hostName: string,
+  site: string,
+  host?: GcHost,
+  typeDicts?: readonly Value[],
+): JnGcCompositeRoot {
+  const node: JnGcCompositeRoot = {
+    id: domain.nextCompositeRootId++,
+    hostKind,
+    hostName,
+    site,
+    target,
+    typeIdx,
+    ...(typeDicts !== undefined ? { typeDicts } : {}),
+    prev: null,
+    next: domain.compositeRootsHead,
+    unlinked: false,
+  };
+  if (domain.compositeRootsHead !== null) {
+    domain.compositeRootsHead.prev = node;
+  }
+  domain.compositeRootsHead = node;
+  host?.recordGoldenEvent?.({
+    kind: "gc_comp_root",
+    op: "link",
+    rootId: node.id,
+    hostKind,
+    hostName,
+    typeIdx,
+    site,
+  });
+  return node;
+}
+
+/** O(1) 任意顺序从双向链表摘除复合根（幂等保护） */
+export function gcCompUnlink(
+  domain: JnGcHeapDomain,
+  node: JnGcCompositeRoot,
+  site: string,
+  host?: GcHost,
+): void {
+  if (node.unlinked) return;
+  if (node.prev !== null) {
+    node.prev.next = node.next;
+  } else if (domain.compositeRootsHead === node) {
+    domain.compositeRootsHead = node.next;
+  }
+  if (node.next !== null) {
+    node.next.prev = node.prev;
+  }
+  node.prev = null;
+  node.next = null;
+  node.unlinked = true;
+  host?.recordGoldenEvent?.({
+    kind: "gc_comp_root",
+    op: "unlink",
+    rootId: node.id,
+    hostKind: node.hostKind,
+    hostName: node.hostName,
+    typeIdx: node.typeIdx,
+    site,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// S2.6 / S2.7 唯一共用标记与拆边遍历引擎（设计卡 §5.1、FC-6、FC-11、FC-12）
+// ---------------------------------------------------------------------------
+
+/** FC-11：唯一 visit 入口——断言参数必为 GcObj（绝不接受 Box 或 GcRefV），置 MARKED 位并压入 domain.markStack */
+export function visitGcObj(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  obj: GcObj,
+  markedSet: Set<GcObj>,
+  site: string,
+): void {
+  if (!isGcObjEntity(obj)) {
+    host.assertion(`FC-11：visitGcObj 仅接受 GcObj 实体，禁止传入 Box 或其他值 @${site}`);
+  }
+  if (obj.domain !== domain || (obj.flags & JN_GC_FLAG_DEAD) !== 0 || obj.rc <= 0) return;
+  if ((obj.flags & JN_GC_FLAG_MARKED) === 0) {
+    obj.flags |= JN_GC_FLAG_MARKED;
+    markedSet.add(obj);
+    domain.markStack.push({ kind: "gc_obj", obj });
+  }
+}
+
+interface DescWorkItem {
+  readonly container: object;
+  readonly key: string | number;
+  readonly value: Value;
+  readonly desc: RuntimeGcTypeDesc;
+  readonly path: string;
+  readonly typeDicts?: readonly Value[];
+  readonly clearFn: () => void;
+}
+
+/**
+ * 唯一共享描述符遍历核心（显式工作栈，零 JS 栈递归，FC-11）：
+ * traceByDesc、detachByDesc 与 gcMarkFromRoots 全部复用同一份 14 种 kind 分派逻辑。
+ */
+function walkDescSlotsIterative(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  rootItem: DescWorkItem,
+  onSlot: (slot: GcEdgeSlotRef) => void,
+  site: string,
+  filter?: GcTraceFilter,
+  isDetach = false,
+): void {
+  const stack: DescWorkItem[] = [rootItem];
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    const { container, key, value, desc, path, typeDicts, clearFn } = cur;
+    switch (desc.kind) {
+      case "none":
+        break;
+
+      case "gc_ref": {
+        if (value === null || value === undefined) break;
+        if (typeof value === "object" && "k" in value) {
+          if (value.k === "gc") {
+            if (!isGcObjEntity(value.obj)) {
+              host.assertion(`FC-11：gc_ref 槽位 ${path} 内目标不是 GcObj @${site}`);
+            }
+            onSlot({ container, key, path, target: value.obj, clearSlot: clearFn });
+            break;
+          }
+          if (value.k === "gc_guard") {
+            if (!value.released && value.hasKa) {
+              if (!isGcObjEntity(value.obj)) {
+                host.assertion(`FC-11：gc_guard 槽位 ${path} 内目标不是 GcObj @${site}`);
+              }
+              onSlot({ container, key, path, target: value.obj, clearSlot: clearFn });
+            }
+            break;
+          }
+          if (value.k === "box") {
+            host.assertion(`FC-11：gc_ref 描述符在 ${path} 遇到 Box，严禁对 Box 本体调用 visit @${site}`);
+          }
+          if (value.k === "view") {
+            host.assertion(`gc_ref 描述符在 ${path} 遇到非拥有视图 View（设计卡 §3.3 B 失败关闭）@${site}`);
+          }
+        }
+        host.assertion(`gc_ref 描述符在 ${path} 遇到非托管引用值 @${site}`);
+      }
+
+      case "heap_box": {
+        if (value === null || value === undefined) break;
+        if (filter?.omitBoxPenetration === true) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "box") {
+          host.assertion(`heap_box 描述符在 ${path} 期望 Box @${site}`);
+        }
+        const b = value as Box;
+        if (!b.res.live || b.cell.state !== "alive") break;
+        const innerDesc = lookupGcTypeDesc(host, domain, desc.innerIdx, site);
+        stack.push({
+          container: b.cell,
+          key: "value",
+          value: b.cell.value,
+          desc: innerDesc,
+          path: `${path}.*box`,
+          typeDicts,
+          clearFn: () => {
+            b.cell.value = null;
+          },
+        });
+        break;
+      }
+
+      case "struct": {
+        if (value === null || value === undefined) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "rec") {
+          host.assertion(`struct 描述符(${desc.typeKey}) 在 ${path} 期望 Rec @${site}`);
+        }
+        const r = value as Rec;
+        const nextDicts = r.dicts ?? typeDicts;
+        for (let i = desc.fields.length - 1; i >= 0; i--) {
+          const f = desc.fields[i]!;
+          if (isDetach && filter?.omitDetachField === f.name) continue;
+          if (r.mv.has(f.name)) continue;
+          const fDesc = lookupGcTypeDesc(host, domain, f.descIdx, site);
+          const fk = f.name;
+          stack.push({
+            container: r.f,
+            key: fk,
+            value: r.f[fk],
+            desc: fDesc,
+            path: `${path}.${fk}`,
+            typeDicts: nextDicts,
+            clearFn: () => {
+              r.f[fk] = null;
+            },
+          });
+        }
+        break;
+      }
+
+      case "tuple": {
+        if (value === null || value === undefined) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "rec") {
+          host.assertion(`tuple 描述符在 ${path} 期望 Rec @${site}`);
+        }
+        const r = value as Rec;
+        const nextDicts = r.dicts ?? typeDicts;
+        for (let i = desc.items.length - 1; i >= 0; i--) {
+          const it = desc.items[i]!;
+          const fk = String(it.index);
+          if (r.mv.has(fk)) continue;
+          const fDesc = lookupGcTypeDesc(host, domain, it.descIdx, site);
+          stack.push({
+            container: r.f,
+            key: fk,
+            value: r.f[fk],
+            desc: fDesc,
+            path: `${path}.${fk}`,
+            typeDicts: nextDicts,
+            clearFn: () => {
+              r.f[fk] = null;
+            },
+          });
+        }
+        break;
+      }
+
+      case "array": {
+        if (value === null || value === undefined) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "rec") {
+          host.assertion(`array 描述符在 ${path} 期望 Rec @${site}`);
+        }
+        const r = value as Rec;
+        const elemDesc = lookupGcTypeDesc(host, domain, desc.elemIdx, site);
+        const keys = desc.len !== null ? Array.from({ length: desc.len }, (_, i) => String(i)) : Object.keys(r.f);
+        for (let i = keys.length - 1; i >= 0; i--) {
+          const fk = keys[i]!;
+          if (!(fk in r.f) || r.mv.has(fk)) continue;
+          stack.push({
+            container: r.f,
+            key: fk,
+            value: r.f[fk],
+            desc: elemDesc,
+            path: `${path}[${fk}]`,
+            typeDicts,
+            clearFn: () => {
+              r.f[fk] = null;
+            },
+          });
+        }
+        break;
+      }
+
+      case "enum": {
+        if (value === null || value === undefined) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "enum") {
+          host.assertion(`enum 描述符(${desc.typeKey}) 在 ${path} 期望 EnumV @${site}`);
+        }
+        const ev = value as EnumV;
+        const vr = desc.variants.find((x) => x.name === ev.v);
+        if (vr === undefined) break;
+        const nextDicts = ev.dicts ?? typeDicts;
+        for (let i = vr.fields.length - 1; i >= 0; i--) {
+          const f = vr.fields[i]!;
+          let pIdx: number | null = null;
+          if (typeof f.key === "number") {
+            pIdx = f.key;
+          } else {
+            pIdx = host.resolveEnumRecordFieldIndex?.(ev.t, ev.v, f.key) ?? null;
+            if (pIdx === null && /^\d+$/.test(f.key)) pIdx = Number(f.key);
+          }
+          if (pIdx === null) {
+            host.assertion(`enum 描述符(${desc.typeKey}.${ev.v}) 无法解析记录变体字段 "${String(f.key)}" 的位置下标 @${site}`);
+          }
+          if (ev.mv?.has(String(pIdx)) === true) continue;
+          if (pIdx < 0 || pIdx >= ev.p.length) continue;
+          const fDesc = lookupGcTypeDesc(host, domain, f.descIdx, site);
+          const idxCapture = pIdx;
+          stack.push({
+            container: ev.p,
+            key: idxCapture,
+            value: ev.p[idxCapture],
+            desc: fDesc,
+            path: `${path}.${ev.v}[${idxCapture}]`,
+            typeDicts: nextDicts,
+            clearFn: () => {
+              ev.p[idxCapture] = null;
+            },
+          });
+        }
+        break;
+      }
+
+      case "nullable": {
+        if (value === null || value === undefined) break;
+        const innerDesc = lookupGcTypeDesc(host, domain, desc.innerIdx, site);
+        stack.push({ container, key, value, desc: innerDesc, path: `${path}?`, typeDicts, clearFn });
+        break;
+      }
+
+      case "result": {
+        if (value === null || value === undefined) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "res") {
+          host.assertion(`result 描述符在 ${path} 期望 ResV @${site}`);
+        }
+        const rv = value as ResV;
+        if (!rv.ok || rv.mv === true) break;
+        const okDesc = lookupGcTypeDesc(host, domain, desc.okIdx, site);
+        stack.push({
+          container: rv,
+          key: "v",
+          value: rv.v,
+          desc: okDesc,
+          path: `${path}.ok`,
+          typeDicts,
+          clearFn: () => {
+            (rv as { v: Value }).v = null;
+          },
+        });
+        break;
+      }
+
+      case "whitebox": {
+        if (value === null || value === undefined) break;
+        const elemDesc = lookupGcTypeDesc(host, domain, desc.elemIdx, site);
+        switch (desc.container) {
+          case "Vec": {
+            if (typeof value !== "object" || !("k" in value) || value.k !== "vec") {
+              host.assertion(`whitebox(Vec) 描述符在 ${path} 期望 VecV @${site}`);
+            }
+            const vv = value as VecV;
+            if (!vv.buf.res.live) break;
+            const nextDicts = vv.dicts ?? typeDicts;
+            for (let i = vv.buf.cells.length - 1; i >= 0; i--) {
+              const c = vv.buf.cells[i]!;
+              if (c.state !== "alive") continue;
+              stack.push({
+                container: c,
+                key: "value",
+                value: c.value,
+                desc: elemDesc,
+                path: `${path}[${i}]`,
+                typeDicts: nextDicts,
+                clearFn: () => {
+                  c.value = null;
+                },
+              });
+            }
+            break;
+          }
+          case "SlotBuf": {
+            if (typeof value !== "object" || !("k" in value) || value.k !== "slotbuf") {
+              host.assertion(`whitebox(SlotBuf) 描述符在 ${path} 期望 SlotBufV @${site}`);
+            }
+            const sb = value as SlotBufV;
+            if (!sb.res.live) break;
+            const nextDicts = sb.dicts ?? typeDicts;
+            for (let i = sb.cells.length - 1; i >= 0; i--) {
+              const c = sb.cells[i];
+              if (c === null || c === undefined || c.state !== "alive") continue;
+              stack.push({
+                container: c,
+                key: "value",
+                value: c.value,
+                desc: elemDesc,
+                path: `${path}[${i}]`,
+                typeDicts: nextDicts,
+                clearFn: () => {
+                  c.value = null;
+                },
+              });
+            }
+            break;
+          }
+          case "VecDeque":
+          case "HashMap":
+          case "LruCache":
+            host.assertion(`whitebox(${desc.container}) 尚未接入 jrt 原生载体，拒绝静默跳过 @${site}`);
+        }
+        break;
+      }
+
+      case "closure_env": {
+        if (value === null || value === undefined) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "hfn") {
+          host.assertion(`closure_env 描述符(${desc.closureId}) 在 ${path} 期望 HfnV @${site}`);
+        }
+        const hfn = value as HfnV;
+        for (let i = desc.slots.length - 1; i >= 0; i--) {
+          const s = desc.slots[i]!;
+          const c = hfn.env[s.envIdx];
+          if (c === undefined || !c.owned || c.state !== "alive") continue;
+          const sDesc = lookupGcTypeDesc(host, domain, s.descIdx, site);
+          stack.push({
+            container: c,
+            key: "value",
+            value: c.value,
+            desc: sDesc,
+            path: `${path}.env[${s.envIdx}:${s.name}]`,
+            typeDicts,
+            clearFn: () => {
+              c.value = null;
+            },
+          });
+        }
+        break;
+      }
+
+      case "erased_heap_dyn": {
+        if (value === null || value === undefined) break;
+        if (filter?.omitBoxPenetration === true) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "box") {
+          host.assertion(`erased_heap_dyn 描述符(${desc.traitKey}) 在 ${path} 期望 Box @${site}`);
+        }
+        const b = value as Box;
+        if (!b.res.live || b.cell.state !== "alive") break;
+        if (b.gcTypeIdx === undefined) {
+          host.assertion(`FC-6：heap dyn(${desc.traitKey}) 的 Box 在 ${path} 缺少具体类型 gcTypeIdx @${site}`);
+        }
+        if (b.gcTypeIdx === 0) break;
+        const concreteDesc = lookupGcTypeDesc(host, domain, b.gcTypeIdx, site);
+        stack.push({
+          container: b.cell,
+          key: "value",
+          value: b.cell.value,
+          desc: concreteDesc,
+          path: `${path}.*dyn`,
+          typeDicts,
+          clearFn: () => {
+            b.cell.value = null;
+          },
+        });
+        break;
+      }
+
+      case "erased_heap_fn": {
+        if (value === null || value === undefined) break;
+        if (filter?.omitBoxPenetration === true) break;
+        if (typeof value !== "object" || !("k" in value) || value.k !== "box") {
+          host.assertion(`erased_heap_fn 描述符在 ${path} 期望 Box @${site}`);
+        }
+        const b = value as Box;
+        if (!b.res.live || b.cell.state !== "alive") break;
+        const inner = b.cell.value;
+        if (inner === null || typeof inner !== "object" || !("k" in inner) || inner.k !== "hfn") {
+          host.assertion(`erased_heap_fn 描述符在 ${path} 的 Box 载荷期望 HfnV @${site}`);
+        }
+        const hfn = inner as HfnV;
+        if (hfn.envTypeIdx === undefined) {
+          host.assertion(`FC-6：heap fn 在 ${path} 缺少 envTypeIdx @${site}`);
+        }
+        if (hfn.envTypeIdx === 0) break;
+        const envDesc = lookupGcTypeDesc(host, domain, hfn.envTypeIdx, site);
+        stack.push({
+          container: b.cell,
+          key: "value",
+          value: hfn,
+          desc: envDesc,
+          path: `${path}.*hfn`,
+          typeDicts,
+          clearFn: () => {
+            b.cell.value = null;
+          },
+        });
+        break;
+      }
+
+      case "type_param": {
+        const dictVal = typeDicts?.[desc.paramIdx];
+        if (
+          dictVal === undefined ||
+          dictVal === null ||
+          typeof dictVal !== "object" ||
+          !("k" in dictVal) ||
+          dictVal.k !== "tdict"
+        ) {
+          host.assertion(`FC-6：type_param ${desc.paramName}#${desc.paramIdx} 在 ${path} 运行期缺少类型字典 __td @${site}`);
+        }
+        const td = dictVal as TypeDict;
+        if (td.gcDesc === undefined) {
+          host.assertion(`FC-6：type_param ${desc.paramName}#${desc.paramIdx} 在 ${path} 运行期缺少 __td.gcDesc @${site}`);
+        }
+        if (td.gcDesc === 0) break;
+        const resolvedDesc = typeof td.gcDesc === "number" ? lookupGcTypeDesc(host, domain, td.gcDesc, site) : validateGcTypeDesc(td.gcDesc);
+        stack.push({ container, key, value, desc: resolvedDesc, path: `${path}<${desc.paramName}>`, typeDicts, clearFn });
+        break;
+      }
+    }
+  }
+}
+
+/** 唯一描述符追踪入口：收集某个宿主值下由 typeIdx 产出的全部强 gc 槽位（零 JS 栈递归） */
+export function traceByDesc(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  container: object,
+  key: string | number,
+  value: Value,
+  typeIdx: number,
+  path: string,
+  site: string,
+  opts?: { readonly filter?: GcTraceFilter; readonly typeDicts?: readonly Value[] },
+): GcEdgeSlotRef[] {
+  const desc = lookupGcTypeDesc(host, domain, typeIdx, site);
+  const out: GcEdgeSlotRef[] = [];
+  walkDescSlotsIterative(
+    host,
+    domain,
+    {
+      container,
+      key,
+      value,
+      desc,
+      path,
+      typeDicts: opts?.typeDicts,
+      clearFn: () => {},
+    },
+    (slot) => out.push(slot),
+    site,
+    opts?.filter,
+    false,
+  );
+  return out;
+}
+
+/**
+ * 唯一拆边入口（设计卡 §5.1，S2.6 非破坏性审计对账与 S2.7 第 4 步真拆共用）：
+ * 与 traceByDesc 共享同一份显式工作栈与 14 种 kind 分派逻辑，绝不释放原生 Box / Vec / SlotBuf 壳。
+ */
+export function detachByDesc(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  obj: GcObj,
+  desc: RuntimeGcTypeDesc,
+  onEdge: (slot: GcEdgeSlotRef) => void,
+  site: string,
+  filter?: GcTraceFilter,
+): void {
+  if (!isGcObjEntity(obj)) {
+    host.assertion(`FC-11：detachByDesc 仅接受 GcObj 实体 @${site}`);
+  }
+  if (obj.cell.state !== "alive") return;
+  if (obj.isFn) {
+    const v = obj.cell.value;
+    if (v !== null && typeof v === "object" && "k" in v && v.k === "hfn" && v.envTypeIdx === undefined) {
+      host.assertion(`FC-6：gc fn #${obj.id} 缺少 envTypeIdx @${site}`);
+    }
+  }
+  walkDescSlotsIterative(
+    host,
+    domain,
+    {
+      container: obj.cell,
+      key: "value",
+      value: obj.cell.value,
+      desc,
+      path: `${obj.typeName}#${obj.id}`,
+      clearFn: () => {
+        obj.cell.value = null;
+      },
+    },
+    onEdge,
+    site,
+    filter,
+    true,
+  );
+}
+
+/**
+ * 唯一全根标记入口（设计卡 §5.1，S2.6 审计以 clearMarksAfter=true 复用，S2.7 后备清扫以 clearMarksAfter=false 复用）：
+ * 扫描 shadowTop 与 compositeRootsHead（含句柄表 Live 与 Deferred 表项，FC-12），
+ * 经 domain.markStack 与 typeTable 迭代置位 JN_GC_FLAG_MARKED（零 JS 栈递归，FC-11）。
+ */
+export function gcMarkFromRoots(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  opts: { readonly clearMarksAfter: boolean; readonly site?: string; readonly traceFilter?: GcTraceFilter },
+): GcMarkResult {
+  const site = opts.site ?? "<gcMarkFromRoots>";
+  const filter = opts.traceFilter;
+  const marked = new Set<GcObj>();
+  const directRoots = new Set<GcObj>();
+
+  // 防御：开始标记前工作栈必须为空
+  domain.markStack.length = 0;
+
+  try {
+    // 1) 扫描影子帧链（shadowTop）
+    for (let frame = domain.shadowTop; frame !== null; frame = frame.prev) {
+      for (let i = 0; i < frame.count; i++) {
+        if (filter?.omitShadowSlot?.(frame, i) === true) continue;
+        const o = frame.slots[i];
+        if (o !== null && o !== undefined) {
+          directRoots.add(o);
+          visitGcObj(host, domain, o, marked, site);
+        }
+      }
+    }
+
+    // 2) 扫描复合根双向链表（含第 5 类域级句柄表）
+    for (let r = domain.compositeRootsHead; r !== null; r = r.next) {
+      if (r.hostKind === "handle_table") {
+        if (filter?.omitAllHandles === true) continue;
+        const ht = r.target as HandleTableAuditView;
+        for (const e of ht.entries) {
+          if (e.state !== "Live" && e.state !== "Deferred") continue;
+          if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
+          if (e.cell !== null && e.cell.state === "alive" && e.gcTypeIdx !== 0) {
+            domain.markStack.push({ kind: "custom", value: e.cell.value, typeIdx: e.gcTypeIdx });
+          }
+        }
+      } else {
+        if (filter?.omitCompositeRoot?.(r) === true) continue;
+        const cell = r.target as Cell;
+        if (!cell.dead && cell.state === "alive" && r.typeIdx !== 0) {
+          domain.markStack.push({
+            kind: "custom",
+            value: cell.value,
+            typeIdx: r.typeIdx,
+            ...(r.typeDicts !== undefined ? { typeDicts: r.typeDicts } : {}),
+          });
+        }
+      }
+    }
+
+    // 3) 迭代排空 domain.markStack（零 JS 栈递归，FC-11）
+    while (domain.markStack.length > 0) {
+      const item = domain.markStack.pop()!;
+      if (item.kind === "gc_obj") {
+        const obj = item.obj;
+        if (obj.cell.state !== "alive") continue;
+        if (obj.isFn) {
+          const v = obj.cell.value;
+          if (v !== null && typeof v === "object" && "k" in v && v.k === "hfn" && v.envTypeIdx === undefined) {
+            host.assertion(`FC-6：gc fn #${obj.id} 缺少 envTypeIdx @${site}`);
+          }
+        }
+        if (obj.typeIdx === 0) continue;
+        const slots = traceByDesc(host, domain, obj.cell, "value", obj.cell.value, obj.typeIdx, `${obj.typeName}#${obj.id}`, site, {
+          filter,
+        });
+        for (const s of slots) {
+          visitGcObj(host, domain, s.target, marked, site);
+        }
+      } else {
+        // custom 项（栈复合根或句柄表表项）：首层发现的 GcObj 既进 directRoots 又进 marked
+        const slots = traceByDesc(host, domain, item, "value", item.value, item.typeIdx, "<composite_root>", site, {
+          filter,
+          typeDicts: item.typeDicts,
+        });
+        for (const s of slots) {
+          directRoots.add(s.target);
+          visitGcObj(host, domain, s.target, marked, site);
+        }
+      }
+    }
+
+    // 4) 过标记变体注入（仅用于 B2 向量 GCA-19 / GCA-20：在标记完成后并入额外标记集，对齐 Lean evalMarkFn）
+    if (filter?.extraMarked !== undefined) {
+      for (const extra of filter.extraMarked) {
+        if (!isGcObjEntity(extra)) {
+          host.assertion(`FC-11：extraMarked 仅接受 GcObj 实体 @${site}`);
+        }
+        if (extra.domain === domain && (extra.flags & JN_GC_FLAG_DEAD) === 0 && extra.rc > 0) {
+          extra.flags |= JN_GC_FLAG_MARKED;
+          marked.add(extra);
+        }
+      }
+    }
+  } finally {
+    domain.markStack.length = 0;
+    if (opts.clearMarksAfter) {
+      for (const o of marked) {
+        o.flags &= ~JN_GC_FLAG_MARKED;
+      }
+    }
+  }
+
+  return { marked, directRoots };
+}
+
+/** 按字段路径解析嵌套描述符下标（用于 lwrite 路径覆写时构造瞬态复合根镜像） */
+export function resolvePathDescIdx(
+  domain: JnGcHeapDomain,
+  rootTypeIdx: number,
+  path: readonly string[],
+): number {
+  let curIdx = rootTypeIdx;
+  for (const seg of path) {
+    if (curIdx <= 0 || curIdx >= domain.typeTable.length) return 0;
+    let desc = domain.typeTable[curIdx];
+    while (desc !== undefined && (desc.kind === "nullable" || desc.kind === "heap_box")) {
+      curIdx = desc.innerIdx;
+      desc = domain.typeTable[curIdx];
+    }
+    if (desc === undefined) return 0;
+    if (desc.kind === "struct") {
+      const f = desc.fields.find((x) => x.name === seg);
+      if (f === undefined) return 0;
+      curIdx = f.descIdx;
+    } else if (desc.kind === "tuple") {
+      const it = desc.items.find((x) => String(x.index) === seg);
+      if (it === undefined) return 0;
+      curIdx = it.descIdx;
+    } else if (desc.kind === "array") {
+      curIdx = desc.elemIdx;
+    } else {
+      return 0;
+    }
+  }
+  return curIdx;
 }
