@@ -1,0 +1,24 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct GB { b: Bomb, p: Plain }
+fn gc_direct_bomb_on_unwind() -> i64 {
+  val q: Plain = Plain { id: 1 }
+  val g: gc GB = new gc GB { b: Bomb { zero: 0 }, p: Plain { id: 2 } }
+  val v: Vec<i64> = Vec.new()
+  return v[3]
+}
+fn gc_direct_bomb_normal() -> i64 {
+  val q: Plain = Plain { id: 1 }
+  val g: gc GB = new gc GB { b: Bomb { zero: 0 }, p: Plain { id: 2 } }
+  return 1
+}

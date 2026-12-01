@@ -1,0 +1,71 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Outer { id: i64 }
+impl Outer {
+  fn drop(own self) -> void {
+    val p: Plain = Plain { id: 1 }
+    val b: Bomb = Bomb { zero: 0 }
+  }
+}
+struct TwoBombs { id: i64 }
+impl TwoBombs {
+  fn drop(own self) -> void {
+    val b1: Bomb = Bomb { zero: 0 }
+    val b2: Bomb = Bomb { zero: 0 }
+  }
+}
+struct Ring { next: gc? Ring }
+struct Spawner { id: i64 }
+impl Spawner {
+  fn drop(own self) -> void {
+    val a: gc Ring = new gc Ring { next: null }
+    val b: gc Ring = new gc Ring { next: a }
+    a.next = b
+  }
+}
+struct Mixed { id: i64 }
+impl Mixed {
+  fn drop(own self) -> void {
+    val b2: Bomb = Bomb { zero: 0 }
+    val s: Spawner = Spawner { id: 1 }
+    val b1: Bomb = Bomb { zero: 0 }
+  }
+}
+struct GHold { o: Outer }
+fn unwind_new_fault_in_nested_hook() -> i64 {
+  val o: Outer = Outer { id: 2 }
+  val v: Vec<i64> = Vec.new()
+  return v[3]
+}
+fn nested_two_faults_same_layer() -> i64 {
+  val t: TwoBombs = TwoBombs { id: 1 }
+  return 1
+}
+fn temp_single_fault() -> i64 {
+  val n: i64 = Outer { id: 5 }.id
+  return n
+}
+fn gc_cascade_new_fault_on_unwind() -> i64 {
+  val g: gc GHold = new gc GHold { o: Outer { id: 2 } }
+  val v: Vec<i64> = Vec.new()
+  return v[3]
+}
+fn sweep_between_faults() -> i64 {
+  val m: Mixed = Mixed { id: 1 }
+  return 1
+}
+fn plain_nested_ok() -> i64 {
+  val q: Plain = Plain { id: 3 }
+  val t: Outer = Outer { id: 9 }
+  return 1
+}

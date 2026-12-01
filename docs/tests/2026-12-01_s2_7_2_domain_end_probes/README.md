@@ -10,3 +10,10 @@
 | `pkg/` | H11～H16：五维（导入、类型别名、模块限定、块内遮蔽、`.jni`/`.jn` 配对工厂）强环在 cyclic / rc_only / `--strict-gc-cycles` 下的结论 | `cd <root>/compiler && node src/jenny.ts run <本目录>/pkg/case.jn --all --json --gc-policy=<cyclic\|rc_only> [--strict-gc-cycles]` |
 
 `harness.mjs` 只读调用 `<root>/compiler` 下的 `checkerVerdict` / `load` / `runOne`（与 `exec_tests.ts` 的 `compileChecked` + `run` 同口径，含检查器零诊断前置），打印 `kind / fault / minor / 钩子运行次数 / 存活 gc 数`。
+
+## 复核轮追加（2026-12-02，报告 [`../2026-12-01_s2_7_2_domain_end_acceptance_rework.md`](../2026-12-01_s2_7_2_domain_end_acceptance_rework.md)）
+
+| 文件 | 内容 | 跑法 |
+| :--- | :--- | :--- |
+| `h04_rework.jn` | H17～H21：修复后真二次故障仍须升格（退栈中嵌套钩子新故障、同层两次故障、gc 级联新故障、两次故障之间夹后备收集），单次故障临时值路径不误升格 | harness，opts `{"gcAuditMode":"stress","gcCollectThreshold":1,"gcCollectGrowthFactor":1}`，函数 `unwind_new_fault_in_nested_hook nested_two_faults_same_layer temp_single_fault gc_cascade_new_fault_on_unwind sweep_between_faults` |
+| `h05_gc_cascade.jn` | H22～H23：退栈中 `gc` 级联直接抛新故障 / 正常出口 `gc` 级联单次故障 | harness，opts `{"gcAuditMode":"stress"}`，函数 `gc_direct_bomb_on_unwind gc_direct_bomb_normal` |
