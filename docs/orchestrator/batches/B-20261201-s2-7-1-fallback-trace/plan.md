@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
+| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -89,6 +89,12 @@
 - **做了什么**：S2.7-1 已按设计卡与第 0 步核对补充（补充 1～7）全部落地并自检通过，待独立验收：完成 G-48 规范与台账 6 处对齐、在 gc_rt.ts 落地复用唯一 gcMarkFromRoots/detachByDesc 引擎的 gcCollectCycles 两遍清扫状态机与 6 个 K7 驱动原语（含逐对象提交置 DEAD、续点游标与 Fatal 干净关域）、在 jrt.ts 接入 4 处分配安全点并抽离单一 buildValueTeardownSteps 步骤生成器、在 jenny.ts 统一透传 resolveEffectiveGcPolicy，并补齐 E18（+5 组，129 passed）、E20（+4 组，150 passed）及黄金夹具 04。提交态导出副本全量 regress 44/44、--catalog 309/309、impact_scan 0 差、zero_diff 6 组 0 差、patch_census 0 增量、V1–V7 7/7 必红、补充 5 阈值 1 零变化强探针全过，preflight 退出码 0。另通过 ledger_seq 登记了 D332（gcRelease vs gcCollectCycles 二次故障路径差异，待裁定）、D333（外层 rt.exit 栈展开二次故障升格缺口，点名交 S2.7-2 第 0 步第 2 条评估）与 D334（新种子 fuzz seed=538787000 暴露的基线既有审计缺陷，已在 origin/develop 1:1 复现，本单新增缺陷 0）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h5m · 测试耗时 0s · Token 653.0k（in 522.5k / out 130.5k / think 40.2k / cache 20.15M） · 2 轮
 - **相关产出**：提交 `ecb3d58f` · [docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-02 00:19:51 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-1-fallback-trace。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m1s
+- **相关产出**：提交 `aba4b199`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -96,8 +102,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-1-fallback-trace · S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h27m（Agent 1h27m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h34m（Agent 1h27m + 测试 7m1s）
 - **累计 Token 与费用**：agy 1.11M · claude 4.42M ($2.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [详细流水](runs/T-20261201-s2-7-1-fallback-trace.md)
 - **需你留意的任务事项（共 6 项）**：
