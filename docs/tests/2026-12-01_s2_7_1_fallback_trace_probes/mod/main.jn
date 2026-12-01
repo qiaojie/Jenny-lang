@@ -1,0 +1,54 @@
+module main
+import gl
+import gl.{Hk}
+type C2 = gl.Cyc
+struct Cyc { peer: gc? Cyc, tag: i64 }
+fn churn() -> i64 {
+  var i: i64 = 0
+  while i < 200 {
+    val _t: gc gl.Tick = new gc gl.Tick { n: i }
+    i = i + 1
+  }
+  return i
+}
+fn qual() -> i64 {
+  val w: gc(weak) gl.Cyc = gl.mk()
+  val before: bool = w.is_alive()
+  val n: i64 = churn()
+  assert(before)
+  assert(!w.is_alive())
+  assert(n == 200)
+  return n
+}
+fn mk_alias() -> gc(weak) C2 {
+  val a: gc gl.Cyc = new gc gl.Cyc { peer: null, h: Hk { id: 3 } }
+  a.peer = a
+  return a.weak()
+}
+fn alias() -> i64 {
+  val w: gc(weak) C2 = mk_alias()
+  val n: i64 = churn()
+  assert(!w.is_alive())
+  return n + 1
+}
+fn mk_local() -> gc(weak) Cyc {
+  val a: gc Cyc = new gc Cyc { peer: null, tag: 7 }
+  val b: gc Cyc = new gc Cyc { peer: a, tag: 8 }
+  a.peer = b
+  return b.weak()
+}
+fn shadow() -> i64 {
+  val peer: i64 = 5
+  val tag: gc(weak) Cyc = mk_local()
+  val n: i64 = churn()
+  assert(!tag.is_alive())
+  assert(peer == 5)
+  return n + peer
+}
+fn shadow_plain() -> i64 {
+  val k: i64 = 5
+  val w: gc(weak) Cyc = mk_local()
+  val n: i64 = churn()
+  assert(!w.is_alive())
+  return n + k
+}

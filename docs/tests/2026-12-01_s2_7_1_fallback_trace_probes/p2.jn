@@ -1,0 +1,67 @@
+struct A { v: i64, nx: gc? A }
+struct N { a: gc A, b: gc A, next: gc? N }
+struct Hold { x: gc A }
+enum E { One(gc A), Two(gc A, gc A) }
+fn pick(x: gc A, y: gc A) -> i64 {
+  return x.v + y.v
+}
+fn mk(v: i64) -> gc A {
+  return new gc A { v: v, nx: null }
+}
+fn mk2(v: i64) -> gc A {
+  return new gc A { v: v, nx: new gc A { v: v + 100, nx: null } }
+}
+fn anchor() -> gc N {
+  return new gc N { a: mk(0), b: mk(0), next: null }
+}
+fn lit_nested() -> i64 {
+  val r: gc N = anchor()
+  val n: gc N = new gc N { a: new gc A { v: 1, nx: new gc A { v: 9, nx: null } }, b: new gc A { v: 2, nx: null }, next: r }
+  val q: gc? A = n.a.nx
+  var s: i64 = 0
+  if q != null { s = q.v }
+  return n.a.v + n.b.v + s
+}
+fn args_nested() -> i64 {
+  val r: gc N = anchor()
+  return pick(mk2(3), mk2(4)) + r.a.v
+}
+fn rec_hold() -> i64 {
+  val r: gc N = anchor()
+  val h: Hold = Hold { x: mk2(7) }
+  val n: gc N = new gc N { a: h.x, b: mk2(8), next: r }
+  return n.a.v + n.b.v + h.x.v
+}
+fn enum_tmp() -> i64 {
+  val r: gc N = anchor()
+  val e: E = E.Two(mk2(1), mk2(2))
+  val n: gc N = new gc N { a: mk2(5), b: mk2(6), next: r }
+  match e {
+    E.One(x) -> { return x.v }
+    E.Two(x, y) -> { return x.v + y.v + n.a.v }
+  }
+  return 0
+}
+fn tuple_tmp() -> i64 {
+  val r: gc N = anchor()
+  val t: (gc A, gc A) = (mk2(1), mk2(2))
+  val n: gc N = new gc N { a: mk2(5), b: t.p0, next: r }
+  return t.p0.v + t.p1.v + n.a.v
+}
+fn loop_list() -> i64 {
+  var head: gc? A = null
+  val r: gc N = anchor()
+  var i: i64 = 0
+  while i < 20 {
+    head = new gc A { v: i, nx: head }
+    i = i + 1
+  }
+  return sumlist(head) + r.a.v
+}
+
+fn sumlist(h: gc? A) -> i64 {
+  if h is some(x) {
+    return x.v + sumlist(x.nx)
+  }
+  return 0
+}

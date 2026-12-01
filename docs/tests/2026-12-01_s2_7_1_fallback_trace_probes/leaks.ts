@@ -1,0 +1,10 @@
+import { readFileSync } from "node:fs";
+const ROOT = process.env.ACC_ROOT!;
+const { parseSource, load, runOne } = await import(`${ROOT}/src/backend/js/run.ts`);
+const src = readFileSync(process.argv[2]!, "utf8");
+const { inputs } = parseSource(src, "p5.jn");
+const ld = load(inputs, 1_000_000, null, {});
+const out = runOne(ld, "vec_fault", () => ld.fns["vec_fault"]!());
+console.log(`kind=${out.kind} fault=${out.fault ?? ""} detail=${(out.detail ?? "").slice(0, 160)}`);
+console.log(`leaks=${JSON.stringify(ld.rt.leaks())}`);
+console.log(`events=${ld.rt.events.map((e: any) => e.what + ":" + e.type).join(",")}`);

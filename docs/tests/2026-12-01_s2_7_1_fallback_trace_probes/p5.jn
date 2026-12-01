@@ -1,0 +1,16 @@
+struct Boom { id: i64 }
+impl Boom {
+  fn drop(own self) -> void {
+    if self.id == 2 {
+      val z: i64 = 0
+      val _r: i64 = 1 / z
+    }
+  }
+}
+fn vec_fault() -> i64 {
+  var v: Vec<Boom> = Vec.new()
+  v.push(Boom { id: 1 })
+  v.push(Boom { id: 2 })
+  v.push(Boom { id: 3 })
+  return v.len().as<i64>()
+}

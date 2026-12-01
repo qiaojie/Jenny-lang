@@ -1,0 +1,15 @@
+module gl
+pub struct Hk { pub id: i64 }
+impl Hk {
+  pub fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+pub struct Cyc { pub peer: gc? Cyc, pub h: Hk }
+pub struct Tick { pub n: i64 }
+pub fn mk() -> gc(weak) Cyc {
+  val a: gc Cyc = new gc Cyc { peer: null, h: Hk { id: 1 } }
+  val b: gc Cyc = new gc Cyc { peer: a, h: Hk { id: 2 } }
+  a.peer = b
+  return a.weak()
+}

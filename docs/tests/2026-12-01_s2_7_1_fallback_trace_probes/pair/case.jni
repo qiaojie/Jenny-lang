@@ -1,0 +1,21 @@
+```jenny_decl
+module case
+
+pub struct Hk { pub id: i64 }
+pub struct Cyc { pub peer: gc? Cyc, pub h: Hk }
+pub struct Tick { pub n: i64 }
+pub fn mk_ring(k: i64) -> gc(weak) Cyc
+pub fn churn() -> i64
+pub fn ring_collected() -> i64
+```
+
+```jenny_test
+ring_collected() => 200
+
+test "ring_collected_in_test_block" {
+  val w: gc(weak) Cyc = mk_ring(3)
+  val n: i64 = churn()
+  assert(!w.is_alive())
+  assert(n == 200)
+}
+```
