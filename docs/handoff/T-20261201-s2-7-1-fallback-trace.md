@@ -164,3 +164,12 @@
   1. 给 `FC-S271-2` 补 `E18` 回归锁：`Runtime.gcAlloc` 与 `Runtime.gcFn` 触发收集时，在途操作数（环境盒）里的 gc 子对象必须存活；收集抛首次故障时在途操作数必须被析构。撤回 `withTransientCompositeRoot` 与 catch 里的 `dropValue`（共 4 处）后各刀须变红，输出行记进日志。验收线撤回其中 2 处（`gcAlloc` 侧）后 `E18`/`E20` 仍全绿，独立探针 H10/H11 精准变红。
   2. `buildValueTeardownSteps` 的 `vec`/`slotbuf` 分支恢复基线次序：缓冲区 `release` 只在元素析构正常完成后执行，不放进 `finally`。现改动让 `Vec` 元素钩子故障时多出一次缓冲区释放事件、少一条 `LEAK`（探针 `p5.jn`），违反核对补充 3 和交接单 §3。补一条 `E18` 等价断言。如果认为清扫必须在故障时释放缓冲区，不要保留现改动，改为停下报 `NEED_HUMAN`。
   3. 更正任务日志 `FC-S271-2` 中“`vLoc` 留在 `rt.temps` 由栈展开正常析构”的描述：实测 `jrt` 故障出口不回收临时值（基线同样如此）。
+
+---
+
+## 人工决策记录（Q1：claude 回执无法解析）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ ACCEPTING）
+- **说明：** 用量受限了，恢复继续
+- **拍板人与时间：** human，2026-12-02 00:51:11 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261201-s2-7-1-fallback-trace/decisions/T-20261201-s2-7-1-fallback-trace_Q1.md`
