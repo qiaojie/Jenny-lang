@@ -1066,6 +1066,14 @@ export class JsGen {
     this.emit(`J.compUnlink(rt, ${cellJs}, ${st});`);
   }
 
+  private isOwnConsumedTempArg(e: Expr): boolean {
+    return this.fn?.gcPlan?.ownConsumedArgExprs.has(e) === true;
+  }
+
+  private shouldDeferCallArg(a: { mode: "mut" | "own" | null; value: Expr }): boolean {
+    return (a.mode === "own" || this.isOwnConsumedTempArg(a.value)) && this.lookupNonKaTempRoot(a.value) !== null;
+  }
+
   private emitBindKaGuard(node: object, guardLocOrCellJs: string, isCell: boolean, st: string, guardIdx = 0): void {
     if (this.fn === null || this.fn.sfVar === null) return;
     const slots = this.fn.kaSlotsByNode.get(node);
@@ -1993,6 +2001,7 @@ export class JsGen {
       if (sfVar !== null) {
         const slotNames = JSON.stringify(gcPlan!.directSlots.map((s) => s.name));
         this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(d.span)});`);
+        this.open(`try`);
       }
       this.pushScope();
       this.fn = {
@@ -2037,6 +2046,12 @@ export class JsGen {
       this.block(d.body, null);
       this.fallOffEnd(ret, d.body.span);
       this.popScope();
+      if (sfVar !== null) {
+        this.close(` finally {`);
+        this.indent++;
+        this.emit(`if (!${sfVar}.popped) rt.gcShadowPop(${sfVar}, ${this.site(d.span)});`);
+        this.close();
+      }
       this.close();
     } catch (e) {
       if (!(e instanceof Unsupported)) throw e;
@@ -2362,6 +2377,7 @@ export class JsGen {
     if (sfVar !== null) {
       const slotNames = JSON.stringify(clPlan!.directSlots.map((s) => s.name));
       this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(clPlan!.fnName)}, ${clPlan!.directSlots.length}, ${slotNames}, ${st});`);
+      this.open(`try`);
     }
     this.pushScope();
     const fnTyResolved = this.resolveType(this.tyOf(e));
@@ -2398,6 +2414,12 @@ export class JsGen {
       this.emitReturn(e.body, e.body.span);
     }
     this.popScope();
+    if (sfVar !== null) {
+      this.close(` finally {`);
+      this.indent++;
+      this.emit(`if (!${sfVar}.popped) rt.gcShadowPop(${sfVar}, ${st});`);
+      this.close();
+    }
     this.close(";");
     this.scopes.push(...saved.scopes);
     this.loops.push(...saved.loops);
@@ -2551,6 +2573,7 @@ export class JsGen {
     if (sfVar !== null) {
       const slotNames = JSON.stringify(gcPlan!.directSlots.map((s) => s.name));
       this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(span)});`);
+      this.open(`try`);
     }
     this.pushScope();
     this.fn = {
@@ -2603,6 +2626,12 @@ export class JsGen {
     void body;
     this.popScope();
     this.emit(`return rt.ok(undefined);`);
+    if (sfVar !== null) {
+      this.close(` finally {`);
+      this.indent++;
+      this.emit(`if (!${sfVar}.popped) rt.gcShadowPop(${sfVar}, ${this.site(span)});`);
+      this.close();
+    }
     this.close();
     this.fn = null;
     return `{ name: ${JSON.stringify(`${this.file}:${span.startLine}`)}, fn: ${fake}, site: ${this.site(span)} }`;
@@ -5255,7 +5284,11 @@ export class JsGen {
         const mutRefreshSlots: { slotIdx: number; cellJs: string }[] = [];
         const dynVar = e.args.some((a) => a.mode === "mut") ? `$cg${this.tmpN++}` : null;
         if (dynVar !== null) this.emit(`const ${dynVar} = [];`);
-        const args = e.args.map((a) => this.tmp(this.arg(a, guardVars, dynVar, reserveVars, mutRefreshSlots)));
+        const rawArgs = e.args.map((a) => {
+          const code = this.arg(a, guardVars, dynVar, reserveVars, mutRefreshSlots);
+          return this.shouldDeferCallArg(a) ? code : this.tmp(code);
+        });
+        const args = e.args.some((a) => this.shouldDeferCallArg(a)) ? rawArgs.map((x) => this.tmp(x)) : rawArgs;
         return this.wrapActionWithGuards(
           () =>
             this.emitTypeSetSwitch(rawOwner, tsStaticCands, (cand) =>
@@ -5434,17 +5467,21 @@ export class JsGen {
         }
       }
       if (this.externTmps.has(recv)) return this.extValueUse();
-      const args = e.args.map((a, i) => this.tmp(this.argByParam(a, this.callArgParamType(c, i, null), guardVars, dynVar, reserveVars, mutRefreshSlots)));
+      const args = e.args.map((a, i) => {
+        const code = this.argByParam(a, this.callArgParamType(c, i, null), guardVars, dynVar, reserveVars, mutRefreshSlots);
+        return this.shouldDeferCallArg(a) ? code : this.tmp(code);
+      });
       const recvTs = this.exprTypeSetParam(c.target);
       if (recvTs !== null) {
         const cands = this.fn?.typeSetParams.get(recvTs);
         if (cands !== undefined && cands.length > 0) {
           // R7-B2：类型集分派——方法层字典走注解，impl 层字典由接收者值携带
           const dd = this.callDicts(e, st);
+          const tsArgsMat = e.args.some((a) => this.shouldDeferCallArg(a)) ? args.map((x) => this.tmp(x)) : args;
           return this.wrapActionWithGuards(
             () =>
               this.emitTypeSetSwitch(recvTs, cands, (cand) =>
-                `rt.callForType(${JSON.stringify(cand.head)}, ${recv}, ${JSON.stringify(c.name)}, [${args.join(", ")}], ${st}${dd !== null ? `, ${dd}` : ""})`,
+                `rt.callForType(${JSON.stringify(cand.head)}, ${recv}, ${JSON.stringify(c.name)}, [${tsArgsMat.join(", ")}], ${st}${dd !== null ? `, ${dd}` : ""})`,
               ),
             guardVars,
             dynVar,
@@ -5539,7 +5576,10 @@ export class JsGen {
     }
     if (this.externTmps.has(fv)) return this.extValueUse();
     const fnTy = this.fnCalleeType(c, e.inst?.call?.recvTy);
-    const args = e.args.map((a, i) => this.tmp(this.argByParam(a, fnTy?.params[i] ?? null, fnGuardVars, fnDynVar, fnReserveVars, fnMutRefresh)));
+    const args = e.args.map((a, i) => {
+      const code = this.argByParam(a, fnTy?.params[i] ?? null, fnGuardVars, fnDynVar, fnReserveVars, fnMutRefresh);
+      return this.shouldDeferCallArg(a) ? code : this.tmp(code);
+    });
     return this.wrapCallWithGuards(`rt.callFn(${fv}, [${args.join(", ")}], ${st})`, fnGuardVars, fnDynVar, st, fnReserveVars, [], fnMutRefresh);
   }
 
@@ -5750,6 +5790,12 @@ export class JsGen {
     if (a.mode === "mut") {
       const cgArg = dynVar !== null && dynVar !== undefined ? `, ${dynVar}` : "";
       return this.tmp(`rt.mutPlace(${this.gplace(a.value)}, ${st}${cgArg})`);
+    }
+    // 降级层计划标记为 own 形参消耗的无名右值临时（设计卡 §3.2 B 规则 4）：先物化保根，在进被调前原子移交并清零/摘根
+    if (this.isOwnConsumedTempArg(a.value)) {
+      const r = this.gp(a.value);
+      if (r.isPlace) return r.code;
+      return this.held(r.code, a.value.span, this.lookupNonKaTempRoot(a.value));
     }
     return this.gplace(a.value);
   }
@@ -6025,7 +6071,6 @@ export class JsGen {
       const goVar = this.tmp(`rt.gcRefVal(${p}, ${st})`);
       if (peeled.isDerefEnd) {
         this.emit(`rt.gcAssignInPlace(${goVar}, ${rhsTmp}, ${st});`);
-        if (rhsTempRef !== null) this.emitClearRoot(`${rhsTmp}.cell`, rhsTempRef, st);
         return true;
       }
       const lastSeg = t.path[t.path.length - 1]!;
@@ -6036,14 +6081,12 @@ export class JsGen {
         const ix = this.gp(lastSeg.index).code;
         const unchk = t.path.length === 1 && this.uncheckSeqs.has(t.base);
         this.emit(`rt.gcIndexSet(${goVar}, ${loc}, ${ix}, ${rhsTmp}, ${unchk}, ${st});`);
-        if (rhsTempRef !== null) this.emitClearRoot(`${rhsTmp}.cell`, rhsTempRef, st);
         return true;
       }
       let loc = this.tmp(`rt.gcPlaceLoc(${goVar}, ${st})`);
       const tailSegs = t.path.slice(startIdx);
       if (tailSegs.length > 0) loc = this.lvaluePathFromTy(t, tailSegs, loc, peeled.pointeeTy, st);
       this.emit(`rt.gcAssignWrite(${goVar}, ${loc}, ${rhsTmp}, ${erased}, ${st});`);
-      if (rhsTempRef !== null) this.emitClearRoot(`${rhsTmp}.cell`, rhsTempRef, st);
       return true;
     }
     // 复合赋值 op=（core/02 §3.1 #7）

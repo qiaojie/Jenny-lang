@@ -198,3 +198,17 @@
   2. 缺陷 B：`Vec` 元素批量脱离（作用域退出 / `truncate` / `clear`）期间影子侧没有镜像根，元素析构钩子里分配时，默认模式下报 `GC_AUDIT_MISSED_ROOT`（2b 探针 `h06` 同样失败）。
   3. 缺陷 C：析构钩子在返回尾声里出故障时，钩子帧没有弹出，原本的 `INDEX_OUT_OF_BOUNDS` 故障变成 `jrt` 内部断言崩溃（与审计档位无关）。
 - **返工清单：** 见报告 §7（共 5 条：A / B / C 根治并补 `E20` / `E18` 锁、复跑探针目录、任务日志 U11 编号更正）。缺陷 B 的修法如果需要改已验收的运行时语义，按本交接单 §4 停下问。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-12-01，第 1 轮返工）
+- **返工 5 项处理结果（全部根本解决，零削弱 `gc_audit.ts`，零改动既有运行时语义）**：
+  1. **缺陷 A（`own` 形参无名临时 + `gc` 字段覆写 `rhsTmp`）**：`lower/gc_roots.ts` 新增 `FnShadowPlan.ownConsumedArgExprs` 并在 `nullifyPoints` 补齐 `own_move` 消耗点，`gen.ts` 按计划走 `held()` 经 `J.takeTempDirect`/`J.takeTempComp` 在进被调前原子移交清零/摘根（同步修正多实参提前 `tmp` 化）；`jrt.ts` `gcAssignWrite`/`gcAssignInPlace`/`gcIndexSet` 在 `take(rhsTmp)` 后立刻 `unlinkCellGcRoot`；`gc_rt.ts` `gcAlloc` 挂 `cell.gcOwnerObj` + `jrt.ts` `resolveCellGcType` 统一解析 `gcCompRoot`/`gcOwnerObj`/`gcElemTypeIdx`，使 `lwrite` 为 `g.w = ...` / `xs[0] = ...` 旧值挂接瞬态复合根。新增 `E20` #143 与 `E44` #28 回归锁。
+  2. **缺陷 B（`jrt.ts` `dropDetachedCells` 影子侧瞬态复合根镜像）**：`jrt.ts` 新增 `resolveVecElemDesc`，在 `dropDetachedCells`（覆盖 `dropValue("vec")` / `clearVec` / `truncateVec`）为存活脱离单元挂接 `stack_temp` 瞬态复合根，按 `FC-10` 在每项 `finally` 置 `moved`/`dead`/`gen++` 后摘根，外层 `finally` 异常兜底。不触碰 `gc_audit.ts`（守住 `G1`），不改运行时语义。新增 `E20` #144 与 `E18` #124 回归锁。
+  3. **缺陷 C（含影子帧函数异常出口严格 LIFO 弹帧）**：`gen.ts` 在 `emitFn`（含 `emitTest`）、`closure`、`emitAssert` 压栈 `$sf` 后以 `try { ... } finally { if (!$sf.popped) rt.gcShadowPop($sf, st); }` 包裹整函数体，保留正常返回路径 `ensures`→`unwindTo`→`gcShadowPop`→`popReturnTransit` 次序，无影子帧函数零改动。新增 `E20` #145 回归锁。
+  4. **探针复跑**：`run_probes.sh` 对比基线 `ef362225` 全部通过（`p01`～`p06`/`v1`～`v8`/`w1`～`w5`/`n01` 20/20 在 `default` 与 `stress` 均 `pass`、`pkg1`/`pair_gc`/`d01` 全 `pass`、`x1`～`x4` 与基线逐字一致报 `fault INDEX_OUT_OF_BOUNDS`、`n01` 生成代码逐字相同）；2b 探针 `h06_vec_truncate_gcholder.jn` 与 `h07_lwrite_field.jn` 在 `default` 与 `stress` 均 `pass`。
+  5. **任务日志 U11 更正**：已更正任务日志 §3 U11 为 `T18` 退役，将 `jrt_tests.ts` 17 处 `gcAuditMode: "off"` 适配单列为“测试夹具适配”。
+- **返工后实测**：`tsc` 与 `tools` typecheck 均 **0 错误**；`regress.ts` **44 / 44 通过**（**340.8s**，`E18` 124、`E20` 145、`E44` 28），`--catalog` **309 / 309 一致**；`ref_exec --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`fuzz --n 3000 --seed 696003000 --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`preflight.ts` 退出码 0。详见任务日志 §9。

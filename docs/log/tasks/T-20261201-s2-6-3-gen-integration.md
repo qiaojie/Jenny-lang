@@ -76,7 +76,8 @@
 | **U8** | `typeTable` 与运行时 `defineGcType` 全语料契约对照 | `E20` #138 遍历全部 `spec_corpus` 含 `gc` 接受单元，断言全部非零描述符通过 `rt.defineGcType` 严格校验且长度一致。 |
 | **U9** | 含强 `gc` 记录载荷枚举填 `defineEnum.recordFields` | 已落地于 `gen.ts`（收集 `enumRecordGcNames` 并在 `emitEnum` 传 `recordFields`）；`E20` #133 `m10_enum_record.jn` 在 `stress` 下验证通过。 |
 | **U10** | 域结束残留守卫断言验证 | `E20` #141 构造人为未退出守卫探针，断言 `runOne` 判 `fail` 并含“未释放 gc 隐式守卫”。 |
-| **U11** | `jrt_tests.ts` 原 17 处原始 API 测试显式传 `gcAuditMode: "off"` | 已更新 `jrt_tests.ts` #119（锁默认 `"normal"`）及 17 处无影子帧原始 API 测试传 `gcAuditMode: "off"`，`E18` 123/123 通过。 |
+| **U11** | 退役 `T18`（删除 `gen.ts` 11 个旧方法及全部 `// TEMP(T18)` 注释） | 已彻底删除 `gen.ts` 11 个旧 `T18` 方法及全部 `// TEMP(T18)` 注释（`git grep 'TEMP(T18)' compiler/` 0 命中）；`docs/ledger/compiler.md` 与 `MEMORY.md` §1 同步标为已退役（待独立验收）。 |
+| **测试夹具适配** | `jrt_tests.ts` 原 17 处无影子帧原始 API 测试适配默认 `"normal"` | 因默认 `gcAuditMode` 翻转为 `"normal"`，原 17 处直接调 `rt.gcAlloc`（未建影子帧）的早期单元测试显式传 `gcAuditMode: "off"`，#119 锁默认 `"normal"`，`E18` 124/124 通过。 |
 
 ---
 
@@ -197,7 +198,45 @@
 - `b8b6f1e1`：`[agy-code] feat(compiler): S2.6-3 全量接入共用 GC 降级层、D330 根治与 GC_AUDIT 分类`
 - `5f58a0d9`：`[agy-code] fix(js): 区分直接与复合返回中值解包 J.unwrapRetGcDirect / J.unwrapRetGc`
 - `9ec8f7ed`：`[agy-code] test(runtime): 补齐 E20 矩阵② W2-4 独立借用形参保活锁（杀灭 S1）`
-- 最终文档收口提交见 `git log -1`（待 `preflight` 通过后最终确认）。
+- `fb4eae79`：`[agy-code] docs(ledger,log,handoff): S2.6-3 登记 T18 退役、D330 待验收与完整实测日志`
+- 返工提交见 `git log -1`（修复验收退回缺陷 A / B / C、补 `E20`/`E18`/`E44` 回归锁、更正 U11 记录并经 `preflight` 通过）。
+
+---
+
+## 9. 返工轮记录（对应独立验收报告 §7 的 5 项返工清单）
+
+### 9.1 根因分析与根本修复（全部为根本解决，零补丁、零削弱审计、零改动已验收运行时语义）
+
+1. **缺陷 A（`own` 形参消耗的无名右值临时与 `gc` 字段覆写 `rhsTmp` 悬根）——根本解决**：
+   - **消耗点 1（未显式写 `own` 的 `own` 形参右值临时，`w1`/`w2`/`p04`/`w5`）**：原 `lower/gc_roots.ts` 仅对 `arg.mode === "own"` 的具名实参登记死槽清零点，`gen.ts` `arg()` 对 `a.mode === null` 一律走 `gplace` 留至 `tend` 才清零，致 `stabilizeOwn` 移出临时槽后 `<temp_arg>` 悬根。现于 `lower/gc_roots.ts` 新增 `FnShadowPlan.ownConsumedArgExprs`（并在 `nullifyPoints` 登记 `own_move`），由降级层按被调签名（自由函数、跨模块函数、静态/实例方法、trait/dyn/bound 方法、内建方法如 `Vec.push`、`TypeFn.paramModes` 及 `mem.replace`）统一识别 `own` 形参位；`gen.ts` 纯消费该计划，在 `arg()` 复用 `held()` 走 `J.takeTempDirect`/`J.takeTempComp` 在进被调前原子移交并清零/摘根（同步修正 `call()` 三处 `this.tmp(...)` 避免多实参提前移交）；只读借用（`w4`）与无 `gc` 程序（`n01`）零影响。
+   - **消耗点 2（`gc` 字段/解引用/下标覆写 `rhsTmp` 与 `lwrite` `GcObj` 宿主描述符，`v4`/`h07`）**：① `jrt.ts` `gcAssignWrite` / `gcAssignInPlace` / `gcIndexSet` 在 `this.take(rhsTmp, site)` 之后立即调用 `this.unlinkCellGcRoot(rhsTmp.cell, site)`（先于 `lwrite`/`gcOverwriteInPlace`/`indexSet` 析构旧值），并移除 `gen.ts` `tryEmitGcDirectAssign` 调用后的冗余 `emitClearRoot`；② `gc_rt.ts` `gcAlloc` 为 `obj.cell` 挂反向引用 `cell.gcOwnerObj = obj`，`jrt.ts` `resolveCellGcType(c)` 统一解析栈复合根（`gcCompRoot`）、托管对象载荷（`gcOwnerObj`）与 `Box`/`Handle`/`Vec` 元素载荷（`gcElemTypeIdx`），使 `lwrite` 在覆写 `g.w = ...` 与 `xs[0] = ...` 时均能经 `withTransientCompositeRoot` 为旧值挂接瞬态复合根并透传 `typeDicts`（同步补齐 `gcOverwriteInPlace` 传 `host, obj.typeDicts` 与 `resolvePathDescIdx` 穿透 `type_param`）。
+2. **缺陷 B（`jrt.ts` `dropDetachedCells` 脱离 `Vec` 元素析构期间缺影子侧镜像根，`v1`/`v2`/`v5`/`v6`/`h06`）——根本解决**：
+   - 保持 `gc_audit.ts` 零修改（严守护栏 `G1`，绝不把 `inFlightOwners` 当影子根），不改任何既有运行时语义；
+   - `jrt.ts` 新增 `resolveVecElemDesc(v, targetLoc?)`（优先取 `v.dicts[0].gcDesc` + `instanceDicts`，缺省沿 `targetLoc` 经 `resolveCellGcType` + `resolvePathDescIdx` 解出 `whitebox("Vec").elemIdx`，再回退至单元 `gcElemTypeIdx`），并在 `dropDetachedCells(cells, site, reverse, elemTypeIdx, elemTypeDicts)` 入口对每个存活脱离单元预挂 `stack_temp` 复合根镜像，每项析构完成后的 `finally` 内置 `moved`/`dead`/`gen++` 并摘除该项镜像根（遵循设计卡 `FC-10`“先析构后摘根”），外层 `finally` 兜底摘除异常中途剩余镜像根；覆盖全部三处调用方（`dropValue("vec")`、`clearVec`、`truncateVec`）。
+3. **缺陷 C（含影子帧函数在异常路径未严格 LIFO 弹帧，`x1`）——根本解决**：
+   - `gen.ts` 在 `emitFn`（含 `emitTest`）、`closure`、`emitAssert` 发射 `const $sf = rt.gcShadowPush(...)` 后立即以 `try { ... } finally { if (!$sf.popped) rt.gcShadowPop($sf, st); }` 包裹整个函数体：正常 `return` / 隐式出口仍按设计卡 §3.5 顺序在 `ensures` 与 `unwindTo` 之后弹帧（置 `$sf.popped = true`），异常/故障路径统一经外层 `finally` 严格 LIFO 弹帧；无影子帧函数（含 `n01`）不发射 `try/finally`。
+4. **文档 U11 更正**：已修正本日志 §3 表 U11 为“`T18` 退役”，将 `jrt_tests.ts` 17 处 `gcAuditMode: "off"` 适配独立列为“测试夹具适配”。
+
+### 9.2 返工轮回归锁与实测
+
+- **新增回归锁**：
+  - `E20`（`exec_tests.ts`，142 → **145 passed**）：新增 #143（缺陷 A 锁：`w1`/`w2`/`w5`/多参+方法 `own` 无名临时/`v4`/`h07` 全部 `stress` 0 报告并断言返回值）、#144（缺陷 B 锁：矩阵 ⑳ `v6` 作用域退出/`v1` `truncate`/`v5` `clear`/`v2` `gc` 宿主 `truncate`/`Vec` 下标覆写全部 `stress` 0 报告）、#145（缺陷 C 锁：`x1` 在 `off`/`normal`/`stress` 下均报 `fault INDEX_OUT_OF_BOUNDS` 且 `shadowTop === null` + 含影子帧闭包故障）。
+  - `E18`（`jrt_tests.ts`，123 → **124 passed**）：新增 #124（`dropDetachedCells` 运行时单元测试：栈 `Vec` 无 `dicts` 回退 `truncateVec`、`gc Holder` `clearVec`、`dropValue("vec")` 在 `stress` 下 0 审计报告、瞬态复合根全部摘除、0 泄漏）。
+  - `E44`（`gc_lower_tests.ts`，27 → **28 通过，0 失败**）：新增 #28（锁 `FnShadowPlan.ownConsumedArgExprs` 与 `own_move` `nullifyPoints` 覆盖 `w1`/`w2`/`w5`/`Vec.push` 且不误伤只读借用 `w4`）。
+- **独立验收探针与 2b 探针全量复跑实测**：
+  - `bash docs/tests/2026-12-01_s2_6_3_gen_integration_probes/run_probes.sh <NEW> <BASE(ef362225)>`（退出码 `0`）：
+    - `p01`～`p06`、`v1`～`v8`、`w1`～`w5`、`n01`：**20 / 20 在 `default` 与 `stress` 下全部 `pass` 且返回值与基线一致（`unsupported=0`）**；
+    - `pkg1`（`normal`/`stress`）、`pair_gc`（`default`/`stress`）、`d01`（`f1`/`f2`/`f3` `stress`）：**全部 `pass`**；
+    - `x1`～`x4`：**4 / 4 与基线逐字一致**（均报 `fault INDEX_OUT_OF_BOUNDS`，无任何 `jrt 内部断言`）；
+    - `n01_nogc.jn` 生成代码：**逐字相同（0 字节差异）**。
+  - `2b` 探针 `docs/tests/2026-12-01_s2_6_2b_jrt_audit_probes/{h06_vec_truncate_gcholder,h07_lwrite_field}.jn`：**在 `default` 与 `stress` 下均 `pass`（退出码 0）**。
+- **返工后全量回归与审计实测**：
+  - `cd compiler && npx tsc -p .` + `npm --prefix tools run typecheck`：**0 错误**；
+  - `cd compiler && node tools/regress.ts`：**44 / 44 通过**（总耗时 **340.8s**，较起点 `338.2s` 仅 **+0.8%**；`E18` 124 passed、`E20` 145 passed、`E23` 544/0/0/0、`E24` 116/0/0、`E43` 24 文件 0 违规、`E44` 28/28）；
+  - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `node tools/ref_exec.ts --gc-audit=stress`：**健全性缺陷 0/0、审计缺陷 0**（接受且干净 544）；
+  - `node tools/fuzz.ts --n 3000 --seed 696003000 --gc-audit=stress`：2000 变异体、194,113 步，**健全性缺陷 0/0、审计缺陷 0、R5b 违例 0**；
+  - `patch_census.py`：`gen.ts` 保持 S=9 / F=4 / T=0 / R=51 / W=14 / K=10 / G=1（零增长），`jrt.ts` 保持 0 / 0 / 0 / 65 / 1 / 7 / 0（零增长），`gc_roots.ts` T 由 1→2（+1），合计 S=66 / F=27 / T=9 / R=277 / W=125 / K=39 / G=10。
 
 ---
 
@@ -210,7 +249,7 @@
    - `run.ts`：`J.cellGcVal` 与 `J.unwrapRetGcDirect` 对畸形/被拒变异体传入非 `gc` 值报 `TypeConfusion`（而非透传给 `gcShadowSet` 触发 `FC-11` 内部崩溃），使 `fuzz` 3000 轮稳定运行；`sampleDict`/`sampleValue` 对常量泛型实参（如 `Gn<i8.MAX>`）跳过 GC 描述符查询。
 2. **`filesContainGcSyntax` 闭世界门控**：`gen.ts` 仅在闭世界输入（入口 + 配对蓝图 + 可达导入模块）存在任意 `TypeRef(ctor="gc")` 或 `NewExpr(head.ctor="gc")` 时调用 `lowerModuleGc`，保证严格无 `gc` 的程序零额外代码与零可观察变化（避免无 `gc` 程序因 `T.Item` / `FiberLocal` 等 `FC-3`/`FC-4` 规则改变既有 `E23` 计数）；`E44` 直调 `lowerModuleGc` 仍全量校验 `FC-3`/`FC-4`/`FC-5`。
 3. **`zero_diff.ts` 状态**：运行 `node tools/zero_diff.ts --base 307371b6 --cur HEAD` 时，工具在基准侧 `fuzz` 子进程以退出码 1 中断（`ENOENT fuzz_3404003.jsonl`，属工具年久失修）；按交接单 §5.1 未修改 `zero_diff.ts`，已用 `impact_scan`（6804/6804 零差异）+ `E23` `--gc-audit=off` 与默认模式逐单元 `diff -u` 零差异完整替代证明零可观察变化。
-4. **`jrt_tests.ts` 原始 API 测试适配（U11）**：因默认 `gcAuditMode` 翻转为 `"normal"`，原 17 处直接调 `rt.gcAlloc`（未建影子帧）的早期单元测试已显式传 `gcAuditMode: "off"`，#119 同步更新为锁默认 `"normal"`。
+4. **`jrt_tests.ts` 原始 API 测试夹具适配**：因默认 `gcAuditMode` 翻转为 `"normal"`，原 17 处直接调 `rt.gcAlloc`（未建影子帧）的早期单元测试已显式传 `gcAuditMode: "off"`，#119 同步更新为锁默认 `"normal"`。
 
 ## 流程摩擦
 

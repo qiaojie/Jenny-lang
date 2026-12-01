@@ -491,6 +491,7 @@ export function gcAlloc(
     weakEntryIdx: -1,
     cell,
   };
+  cell.gcOwnerObj = obj;
   domain.liveObjs.add(obj);
   domain.allObjs.push(obj);
   domain.allocCount += 1;
@@ -836,13 +837,22 @@ export function gcOverwriteInPlace(host: GcHost, ref: GcRefV, newVal: Value, sit
   obj.cell.state = "alive";
   if (hadOld) {
     // 设计卡 §4.2 A 机制 2 镜像保根：脱离原宿主的复合旧值在 dropValue 期间挂接瞬态复合根，finally 摘除
-    if (obj.typeIdx > 0) {
+    if (obj.typeIdx > 0 && !obj.domain.closed) {
       const transientCell = new Cell(host.nextCellId(), `<overwrite_old ${obj.typeName}#${obj.id}>`, old, "alive", false, site, null);
-      const transientRoot = gcCompLink(obj.domain, transientCell, obj.typeIdx, "stack_temp", `<overwrite_old ${obj.typeName}#${obj.id}>`, site);
+      const transientRoot = gcCompLink(
+        obj.domain,
+        transientCell,
+        obj.typeIdx,
+        "stack_temp",
+        `<overwrite_old ${obj.typeName}#${obj.id}>`,
+        site,
+        host,
+        obj.typeDicts,
+      );
       try {
         host.dropValue(old, site);
       } finally {
-        gcCompUnlink(obj.domain, transientRoot, site);
+        gcCompUnlink(obj.domain, transientRoot, site, host);
       }
     } else {
       host.dropValue(old, site);
@@ -2105,20 +2115,39 @@ export function gcMarkFromRoots(
   return { marked, directRoots };
 }
 
-/** 按字段路径解析嵌套描述符下标（用于 lwrite 路径覆写时构造瞬态复合根镜像） */
+/** 按字段路径解析嵌套描述符下标（用于 lwrite 路径覆写与 Vec 脱离单元镜像保根） */
 export function resolvePathDescIdx(
   domain: JnGcHeapDomain,
   rootTypeIdx: number,
   path: readonly string[],
+  typeDicts?: readonly Value[],
 ): number {
   let curIdx = rootTypeIdx;
-  for (const seg of path) {
-    if (curIdx <= 0 || curIdx >= domain.typeTable.length) return 0;
-    let desc = domain.typeTable[curIdx];
-    while (desc !== undefined && (desc.kind === "nullable" || desc.kind === "heap_box")) {
-      curIdx = desc.innerIdx;
-      desc = domain.typeTable[curIdx];
+  let curDicts = typeDicts;
+  const unwrapToHost = (): RuntimeGcTypeDesc | undefined => {
+    for (let hops = 0; hops < 16; hops++) {
+      if (curIdx <= 0 || curIdx >= domain.typeTable.length) return undefined;
+      const d = domain.typeTable[curIdx];
+      if (d === undefined) return undefined;
+      if (d.kind === "nullable" || d.kind === "heap_box") {
+        curIdx = d.innerIdx;
+        continue;
+      }
+      if (d.kind === "type_param") {
+        const td = curDicts?.[d.paramIdx];
+        if (td !== undefined && td !== null && typeof td === "object" && "k" in td && td.k === "tdict" && typeof td.gcDesc === "number" && td.gcDesc > 0) {
+          curIdx = td.gcDesc;
+          curDicts = td.instanceDicts ?? curDicts;
+          continue;
+        }
+        return undefined;
+      }
+      return d;
     }
+    return undefined;
+  };
+  for (const seg of path) {
+    const desc = unwrapToHost();
     if (desc === undefined) return 0;
     if (desc.kind === "struct") {
       const f = desc.fields.find((x) => x.name === seg);

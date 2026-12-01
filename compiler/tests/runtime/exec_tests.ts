@@ -8271,4 +8271,220 @@ test("S2.6-3 CLI 开关：--gc-audit / --gc-guard-audit / --golden-events（含 
   }
 });
 
+test("S2.6-3 返工锁 A：own 形参消耗的无名临时（w1/w2/w5/多参/方法）与 gc 字段覆写 rhsTmp（v4/h07）在 stress 下 0 审计报告", () => {
+  // 1) w1：非泛型自由函数 own 形参收无名 gc 右值
+  runGcCheckedStress(`
+struct Node { v: i64 }
+fn take(own n: gc Node) -> i64 {
+  val bump: gc Node = new gc Node { v: 1 }
+  return n.v + bump.v - 1
+}
+fn main() -> i64 { return take(new gc Node { v: 4 }) }
+`, "main", 4n, "rework_a_w1.jn");
+
+  // 2) w2：泛型自由函数 own 形参收无名 gc 右值
+  runGcCheckedStress(`
+struct Node { v: i64 }
+fn id<T>(own x: T) -> T {
+  val bump: gc Node = new gc Node { v: 1 }
+  val _y: i64 = bump.v
+  return own x
+}
+fn main() -> i64 {
+  val r: gc Node = id(new gc Node { v: 4 })
+  return r.v
+}
+`, "main", 4n, "rework_a_w2.jn");
+
+  // 3) w5：非泛型自由函数 own 形参收含 gc 的无名复合结构体右值
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct W { n: gc Node }
+fn take(own w: W) -> i64 {
+  val bump: gc Node = new gc Node { v: 1 }
+  return w.n.v + bump.v - 1
+}
+fn main() -> i64 { return take(W { n: new gc Node { v: 4 } }) }
+`, "main", 4n, "rework_a_w5.jn");
+
+  // 4) 多实参 own 无名临时（实参 1 分配安全点期间实参 0 须持续保根，进被调前双槽原子清零；含实例方法路径）
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct Acc { base: i64 }
+impl Acc {
+  fn add2(self, own a: gc Node, own b: gc Node) -> i64 {
+    val bump: gc Node = new gc Node { v: 1 }
+    return self.base + a.v + b.v + bump.v - 1
+  }
+}
+fn sum2(own a: gc Node, own b: gc Node) -> i64 {
+  val bump: gc Node = new gc Node { v: 1 }
+  return a.v + b.v + bump.v - 1
+}
+fn main() -> i64 {
+  val acc: Acc = Acc { base: 10 }
+  return sum2(new gc Node { v: 3 }, new gc Node { v: 7 }) + acc.add2(new gc Node { v: 8 }, new gc Node { v: 12 })
+}
+`, "main", 40n, "rework_a_multi_own.jn");
+
+  // 5) v4 / h07：gc 对象字段覆写（rhsTmp 进 lwrite 前须先摘根，且 lwrite 经 cell.gcOwnerObj 为旧字段挂接瞬态复合根）
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, h: HookRes }
+struct Boxed { w: Wrap }
+fn main() -> i64 {
+  val g: gc Boxed = new gc Boxed { w: Wrap { g: new gc Node { v: 1 }, h: HookRes { tag: 1 } } }
+  g.w = Wrap { g: new gc Node { v: 9 }, h: HookRes { tag: 2 } }
+  return g.w.g.v
+}
+`, "main", 9n, "rework_a_v4.jn");
+
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g1: gc Node, r: HookRes, g2: gc Node }
+struct Box2 { w: Wrap }
+fn main() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val b: gc Box2 = new gc Box2 { w: Wrap { g1: keep, r: HookRes { tag: 1 }, g2: new gc Node { v: 5 } } }
+  b.w = Wrap { g1: keep, r: HookRes { tag: 2 }, g2: new gc Node { v: 6 } }
+  return b.w.g1.v + keep.v
+}
+`, "main", 2n, "rework_a_h07.jn");
+});
+
+test("S2.6-3 返工锁 B：矩阵 ⑳ Vec 脱离析构（作用域退出 / truncate / clear / gc 宿主 truncate / 下标覆写）stress 0 审计报告", () => {
+  const preamble = `
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, h: HookRes }
+`;
+  // 1) v6：栈 Vec 作用域退出析构
+  runGcCheckedStress(`${preamble}
+fn main() -> i64 {
+  var xs: Vec<Wrap> = Vec.new()
+  xs.push(Wrap { g: new gc Node { v: 1 }, h: HookRes { tag: 1 } })
+  xs.push(Wrap { g: new gc Node { v: 2 }, h: HookRes { tag: 2 } })
+  xs.push(Wrap { g: new gc Node { v: 3 }, h: HookRes { tag: 3 } })
+  return xs[0].g.v + xs[1].g.v + xs[2].g.v
+}
+`, "main", 6n, "rework_b_v6_scope_exit.jn");
+
+  // 2) v1：栈 Vec.truncate
+  runGcCheckedStress(`${preamble}
+fn main() -> i64 {
+  var xs: Vec<Wrap> = Vec.new()
+  xs.push(Wrap { g: new gc Node { v: 1 }, h: HookRes { tag: 1 } })
+  xs.push(Wrap { g: new gc Node { v: 2 }, h: HookRes { tag: 2 } })
+  xs.push(Wrap { g: new gc Node { v: 3 }, h: HookRes { tag: 3 } })
+  xs.truncate(1)
+  return xs.len()
+}
+`, "main", 1n, "rework_b_v1_truncate.jn");
+
+  // 3) v5：栈 Vec.clear
+  runGcCheckedStress(`${preamble}
+fn main() -> i64 {
+  var xs: Vec<Wrap> = Vec.new()
+  xs.push(Wrap { g: new gc Node { v: 1 }, h: HookRes { tag: 1 } })
+  xs.push(Wrap { g: new gc Node { v: 2 }, h: HookRes { tag: 2 } })
+  xs.clear()
+  return xs.len()
+}
+`, "main", 0n, "rework_b_v5_clear.jn");
+
+  // 4) v2 / h06：gc 对象内 Vec.truncate
+  runGcCheckedStress(`${preamble}
+struct Holder { xs: Vec<Wrap> }
+fn main() -> i64 {
+  val h: gc Holder = new gc Holder { xs: Vec.new() }
+  h.xs.push(Wrap { g: new gc Node { v: 1 }, h: HookRes { tag: 1 } })
+  h.xs.push(Wrap { g: new gc Node { v: 2 }, h: HookRes { tag: 2 } })
+  h.xs.push(Wrap { g: new gc Node { v: 3 }, h: HookRes { tag: 3 } })
+  h.xs.truncate(1)
+  return h.xs.len()
+}
+`, "main", 1n, "rework_b_v2_gc_truncate.jn");
+
+  // 5) Vec 元素下标覆写（lwrite 经 cell.gcElemTypeIdx 为旧元素挂接瞬态复合根）
+  runGcCheckedStress(`${preamble}
+fn main() -> i64 {
+  var xs: Vec<Wrap> = Vec.new()
+  xs.push(Wrap { g: new gc Node { v: 1 }, h: HookRes { tag: 1 } })
+  xs[0] = Wrap { g: new gc Node { v: 9 }, h: HookRes { tag: 2 } }
+  return xs[0].g.v
+}
+`, "main", 9n, "rework_b_vec_idx_overwrite.jn");
+});
+
+test("S2.6-3 返工锁 C：含影子帧函数在异常路径（Hook.drop 故障 / 闭包故障）严格 LIFO 弹帧不报内部断言", () => {
+  const x1Src = `
+struct Node { v: i64 }
+struct Hook { x: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val g: gc Node = new gc Node { v: self.x }
+    val a: [1]i64 = [g.v]
+    val _k: i64 = a[5]
+  }
+}
+fn f() -> i64 {
+  val g: gc Node = new gc Node { v: 1 }
+  val h: Hook = Hook { x: g.v }
+  return h.x
+}
+fn main() -> i64 { return f() }
+`;
+  const chk = checkerVerdict({ id: "rework_c_x1.jn", corpus: "spec_corpus", files: [{ name: "rework_c_x1.jn", text: x1Src }], knownGap: false });
+  assert.equal(chk.verdict, "accepted", `x1 应通过静态检查，得到 ${chk.verdict}: ${chk.codes.join(",")}`);
+  for (const mode of ["off", "normal", "stress"] as const) {
+    const ld = load(chk.asts.map((ast) => ({ file: ast.span.file, ast })), 1_000_000, null, { gcAuditMode: mode });
+    const out = run(ld, "main");
+    assert.equal(out.kind, "fault", `x1 (${mode}) 应报告 fault，实得 ${out.kind}: ${out.detail}`);
+    assert.match(out.detail, /INDEX_OUT_OF_BOUNDS/, `x1 (${mode}) 应报告 INDEX_OUT_OF_BOUNDS，实得 ${out.detail}`);
+    assert.doesNotMatch(out.detail, /jrt 内部断言|LIFO/, `x1 (${mode}) 不得报影子帧 LIFO 内部断言`);
+    assert.equal(ld.rt.getGcDomainForTest().shadowTop, null, `x1 (${mode}) 异常退出后 shadowTop 须归 null`);
+  }
+
+  // 含影子帧的闭包中途越界故障同样须严格 LIFO 弹帧
+  const clSrc = `
+struct Node { v: i64 }
+fn main() -> i64 {
+  val g: gc Node = new gc Node { v: 1 }
+  val f: fn() -> i64 = fn[copy g]() -> i64 {
+    val g2: gc Node = new gc Node { v: g.v + 1 }
+    val a: [1]i64 = [g2.v]
+    return a[5]
+  }
+  return f()
+}
+`;
+  const chk2 = checkerVerdict({ id: "rework_c_closure.jn", corpus: "spec_corpus", files: [{ name: "rework_c_closure.jn", text: clSrc }], knownGap: false });
+  assert.equal(chk2.verdict, "accepted");
+  const ld2 = load(chk2.asts.map((ast) => ({ file: ast.span.file, ast })), 1_000_000, null, { gcAuditMode: "stress" });
+  const out2 = run(ld2, "main");
+  assert.equal(out2.kind, "fault", `closure fault 应报告 fault，实得 ${out2.kind}: ${out2.detail}`);
+  assert.match(out2.detail, /INDEX_OUT_OF_BOUNDS/);
+  assert.equal(ld2.rt.getGcDomainForTest().shadowTop, null, "closure 异常退出后 shadowTop 须归 null");
+});
+
 console.log(`\n${passed} passed`);

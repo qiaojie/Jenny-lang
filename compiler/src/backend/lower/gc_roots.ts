@@ -33,14 +33,18 @@ import type {
 import { isDropHook, hostOfImpl } from "../../core/drop_hook.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
-import type { BoundAliasContext } from "../../sema/bound_alias.ts";
-import { nomName } from "../../sema/type_names.ts";
+import { expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
+import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
+import { declKeyOfDecl, identName, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
   extractPatternBindings,
   inferIterElemType,
+  isGcRefBuiltinMethod,
   isStaticPathInCtx,
+  memberTyInCtx,
   resolveExprGcTyInCtx,
+  resolveOwnerNameInCtx,
   resolveTypeInCtx,
   type GcGuardCtx,
   type GcGuardSiteIndex,
@@ -119,6 +123,8 @@ export interface FnShadowPlan {
   readonly compositeRoots: readonly CompositeRootSpec[];
   readonly returnTransitRoot: RootSlotRef | null;
   readonly tempRootByExpr: ReadonlyMap<Expr, RootSlotRef>;
+  /** 实参表达式落在 own 形参（含未显式写 own 关键字的纯右值实参，如 `take(new gc Node{…})`）的集合，供后端在进被调前原子移交并清零/摘根 */
+  readonly ownConsumedArgExprs: ReadonlySet<Expr>;
   readonly safepoints: readonly SafepointSite[];
   /** 死槽置 NULL / 写穿刷新点位（设计卡 §3.2 B 规则 4，第 ⑲ 格计划层契约） */
   readonly nullifyPoints: readonly ShadowNullifyPoint[];
@@ -279,6 +285,168 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
   const defaultMethodPlans = new Map<ImplDecl, Map<FnDecl, FnShadowPlan>>();
   const defaultMethodClosurePlans = new Map<ImplDecl, Map<Extract<Expr, { kind: "ClosureExpr" }>, FnShadowPlan>>();
 
+  // 索引全模块自由函数签名（供 CallExpr 解析目标形参 own 模态；兼容 .jni + .jn 合并与跨模块 declKey）
+  const headKey = input.files[0] !== undefined ? modKeyIn(input.files[0], "<main>") : "<main>";
+  const fnsByKey = new Map<string, FnDecl>();
+  const fnsByName = new Map<string, FnDecl>();
+  for (const f of input.files) {
+    const mk = modKeyIn(f, headKey);
+    for (const it of f.items) {
+      if (it.kind !== "FnDecl") continue;
+      const un = unameOfKey(declKeyOfDecl(mk, it.name));
+      if (!fnsByKey.has(un) || it.body !== null) fnsByKey.set(un, it);
+      if (!fnsByName.has(it.name) || it.body !== null) fnsByName.set(it.name, it);
+    }
+  }
+
+  /** 沿 trait 及 supertrait 链查找方法声明（解析 trait/dyn/bound 方法的形参 own 模态） */
+  const findTraitMethodDecl = (
+    ctx: GcGuardCtx,
+    traitNames: readonly string[],
+    methodName: string,
+  ): FnDecl | null => {
+    const visited = new Set<string>();
+    const queue = [...traitNames];
+    while (queue.length > 0) {
+      const tn = queue.shift()!;
+      if (visited.has(tn)) continue;
+      visited.add(tn);
+      const td = ctx.traits.get(tn) ?? ctx.traits.get(resolveOwnerNameInCtx(ctx, tn));
+      if (td !== undefined) {
+        const m = td.members.find((x): x is FnDecl => x.kind === "FnDecl" && x.name === methodName);
+        if (m !== undefined) return m;
+        const sups = ctx.userTraitSupertraits.get(td.name) ?? ctx.userTraitSupertraits.get(tn) ?? [];
+        for (const s of sups) queue.push(s);
+      }
+    }
+    return null;
+  };
+
+  /** 从已解析类型提取 TypeFn（脱掉可空壳与 heap/gc 壳） */
+  const unwrapTypeFn = (ctx: GcGuardCtx, t0: TypeExpr | null): Extract<TypeExpr, { kind: "TypeFn" }> | null => {
+    if (t0 === null) return null;
+    let t = resolveTypeInCtx(ctx, t0) ?? t0;
+    if (t.kind === "TypeNullable") t = resolveTypeInCtx(ctx, t.inner) ?? t.inner;
+    if (t.kind === "TypeRef" && (t.ctor === "heap" || t.ctor === "gc")) {
+      t = resolveTypeInCtx(ctx, t.inner) ?? t.inner;
+    }
+    return t.kind === "TypeFn" ? t : null;
+  };
+
+  /** 解析 CallExpr 被调目标各实参位的形参模态（"mut" | "own" | null），供 plan 层统一识别未显式写 own 的右值消耗点 */
+  const resolveCallArgParamModes = (
+    ctx: GcGuardCtx,
+    callExpr: Extract<Expr, { kind: "CallExpr" }>,
+    isMethodCall: boolean,
+  ): readonly ("mut" | "own" | null)[] | null => {
+    const c = callExpr.callee;
+    // 1) mem.replace / __jn_mem_replace 内建
+    if (
+      (c.kind === "IdentExpr" && !ctx.hasLocal(c.name) && (c.name === "__jn_mem_replace" || (c.name === "replace" && !fnsByName.has("replace")))) ||
+      (c.kind === "FieldExpr" && c.name === "replace" &&
+        ((c.target.kind === "IdentExpr" && !ctx.hasLocal(c.target.name) && c.target.name === "mem") ||
+          (c.target.kind === "FieldExpr" && c.target.target.kind === "IdentExpr" && !ctx.hasLocal(c.target.target.name) && c.target.target.name === "std" && c.target.name === "mem")))
+    ) {
+      return ["mut", "own"];
+    }
+    // 2) 函数值 / 闭包 / 结构体 fn 字段（含 TypeFn.paramModes）
+    const fnTyFromExpr = unwrapTypeFn(ctx, resolveExprGcTyInCtx(ctx, c));
+    if (fnTyFromExpr !== null && (c.kind !== "IdentExpr" || ctx.hasLocal(c.name))) {
+      return fnTyFromExpr.paramModes;
+    }
+    if (c.kind === "FieldExpr" && isMethodCall) {
+      const recvTy0 = resolveExprGcTyInCtx(ctx, c.target) ?? callExpr.inst?.call?.recvTy ?? null;
+      const recvTy = recvTy0 !== null ? (resolveTypeInCtx(ctx, recvTy0) ?? recvTy0) : null;
+      // 先看是否为结构体/枚举的 fn 字段调用（与 gen.ts fnCalleeType 同口径）
+      if (recvTy !== null && !(recvTy.kind === "TypeRef" && (recvTy.ctor === "handle" || (recvTy.ctor === "gc" && recvTy.params.includes("weak"))))) {
+        const fieldFnTy = unwrapTypeFn(ctx, memberTyInCtx(ctx, recvTy, c.name));
+        if (fieldFnTy !== null) return fieldFnTy.paramModes;
+      }
+      // 实例方法调用：脱去可空 / heap / 强 gc（除非 gc 内建方法）
+      let r = recvTy;
+      if (r !== null && r.kind === "TypeNullable") r = resolveTypeInCtx(ctx, r.inner) ?? r.inner;
+      if (r !== null && r.kind === "TypeRef" && (r.ctor === "heap" || (isStrongGc(r) && !isGcRefBuiltinMethod(c.name)))) {
+        r = resolveTypeInCtx(ctx, r.inner) ?? r.inner;
+      }
+      if (r !== null) {
+        const hk = builtinHostKeyAndArgs(r);
+        if (hk !== null) {
+          const bm = lookupBuiltinMethod(hk.host, c.name);
+          if (bm !== undefined) return bm.decl.params.filter((p) => !p.isSelf).map((p) => p.mode);
+        }
+        if (r.kind === "TypeName") {
+          const owner = resolveOwnerNameInCtx(ctx, nomName(r));
+          const infos = ctx.methods.get(owner)?.get(c.name);
+          if (infos !== undefined && infos.length > 0) {
+            const implId = callExpr.inst?.call?.implId;
+            const hit = (implId !== undefined ? infos.find((i) => i.implId === implId) : undefined)
+              ?? (infos.length === 1 ? infos[0] : undefined);
+            if (hit !== undefined) {
+              return hit.decl.params.filter((p) => !p.isSelf).map((p) => p.mode);
+            }
+            const firstModes = infos[0]!.decl.params.filter((p) => !p.isSelf).map((p) => p.mode);
+            if (infos.every((i) => {
+              const ms = i.decl.params.filter((p) => !p.isSelf).map((p) => p.mode);
+              return ms.length === firstModes.length && ms.every((m, idx) => m === firstModes[idx]);
+            })) {
+              return firstModes;
+            }
+          }
+          // 泛型形参约束上的方法
+          const tp = ctx.curFnDecl?.typeParams.find((t) => t.name === nomName(r) && !t.isConst)
+            ?? ctx.implTps.find((t) => t.name === nomName(r) && !t.isConst)
+            ?? null;
+          if (tp !== null) {
+            const exp = expandTypeParamConstraints(tp, ctx.boundAliasCtx);
+            const tm = findTraitMethodDecl(ctx, exp.traits.map((tr) => tr.key), c.name);
+            if (tm !== null) return tm.params.filter((p) => !p.isSelf).map((p) => p.mode);
+          }
+        }
+        if (r.kind === "TypeDyn") {
+          const tm = findTraitMethodDecl(ctx, [nomName(r.target)], c.name);
+          if (tm !== null) return tm.params.filter((p) => !p.isSelf).map((p) => p.mode);
+        }
+      }
+      return null;
+    }
+    // 3) 静态路径调用：跨模块导入函数 `alias.f(...)` 或关联函数 `T.f(...)`（变体构造走 argOwned，跳过）
+    if (c.kind === "FieldExpr" && !isMethodCall) {
+      if (c.declKey !== undefined) {
+        const fn = fnsByKey.get(unameOfKey(c.declKey));
+        if (fn !== undefined) return fn.params.map((p) => p.mode);
+      }
+      const rawOwner = c.target.kind === "IdentExpr" ? c.target.name : null;
+      const owner = c.target.kind === "IdentExpr"
+        ? resolveOwnerNameInCtx(ctx, identName(c.target))
+        : c.target.kind === "FieldExpr" && c.target.declKey !== undefined
+          ? resolveOwnerNameInCtx(ctx, unameOfKey(c.target.declKey))
+          : null;
+      if (owner !== null) {
+        if (ctx.variants.has(`${owner}.${c.name}`) || (rawOwner !== null && ctx.variants.has(`${rawOwner}.${c.name}`))) {
+          return null;
+        }
+        const infos = ctx.methods.get(owner)?.get(c.name);
+        if (infos !== undefined && infos.length > 0) {
+          const implId = callExpr.inst?.call?.implId;
+          const hit = (implId !== undefined ? infos.find((i) => i.implId === implId) : undefined)
+            ?? (infos.length === 1 ? infos[0] : undefined);
+          if (hit !== undefined) return hit.decl.params.filter((p) => !p.isSelf).map((p) => p.mode);
+        }
+        const bm = lookupBuiltinMethod(owner, c.name);
+        if (bm !== undefined) return bm.decl.params.filter((p) => !p.isSelf).map((p) => p.mode);
+      }
+      const fnByBareName = fnsByName.get(c.name);
+      if (fnByBareName !== undefined) return fnByBareName.params.map((p) => p.mode);
+      return null;
+    }
+    // 4) 自由函数直接调用 `f(...)`
+    if (c.kind === "IdentExpr" && !ctx.hasLocal(c.name)) {
+      const fn = fnsByKey.get(identName(c)) ?? fnsByName.get(c.name);
+      if (fn !== undefined) return fn.params.map((p) => p.mode);
+    }
+    return fnTyFromExpr !== null ? fnTyFromExpr.paramModes : null;
+  };
+
   type TypeScope = Map<string, TypeExpr | null>;
   type SlotScope = Map<string, RootSlotRef>;
   type DropScope = { readonly name: string; readonly type: TypeExpr | null; readonly span: SourceSpan }[];
@@ -364,6 +532,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
     const directSlots: ShadowSlotSpec[] = [];
     const compositeRoots: CompositeRootSpec[] = [];
     const tempRootByExpr = new Map<Expr, RootSlotRef>();
+    const ownConsumedArgExprs = new Set<Expr>();
     const safepoints: SafepointSite[] = [];
     const nullifyPoints: ShadowNullifyPoint[] = [];
 
@@ -664,17 +833,29 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
             walkExpr(e.callee);
           }
           // ① 实参中间值 temp_arg（遵循 core/02 §2.1 从左到右求值序；own 具名实参经 held() 移出至临时槽后同样需保根）
+          const callParamModes = resolveCallArgParamModes(ctx, e, isMethodCall);
           for (let i = 0; i < e.args.length; i++) {
             const arg = e.args[i]!;
+            const isOwnParam = arg.mode === "own" || callParamModes?.[i] === "own";
             const laterHasSp = isCallSafepoint || e.args.slice(i + 1).some((a) => mayHitSafepoint(a.value));
             if (laterHasSp && (arg.mode === "own" || !isNamedPlaceIdent(arg.value))) {
               ensureTempRoot(arg.value, "temp_arg", resolveExprGcTyInCtx(ctx, arg.value));
             }
-            // 规则 4：own 实参死槽清零点
+            // 规则 4：own 实参死槽清零点（覆盖具名 `own x` 与未显式写 `own` 的 own 形参右值临时）
             if (arg.mode === "own" && arg.value.kind === "IdentExpr") {
               const slot = lookupSlot(arg.value.name);
               if (slot !== null) {
                 nullifyPoints.push({ reason: "own_move", name: arg.value.name, target: slot, astNode: arg, span: arg.span });
+              }
+            } else if (isOwnParam && !isNamedPlaceIdent(arg.value)) {
+              const tempRef = tempRootByExpr.get(arg.value);
+              if (tempRef !== undefined) {
+                if (arg.mode === null) ownConsumedArgExprs.add(arg.value);
+                const tempName =
+                  tempRef.kind === "direct"
+                    ? (directSlots[tempRef.slotIdx]?.name ?? `<temp_arg#${tempRef.slotIdx}>`)
+                    : (compositeRoots[tempRef.rootSlotId]?.name ?? `<temp_arg#${tempRef.rootSlotId}>`);
+                nullifyPoints.push({ reason: "own_move", name: tempName, target: tempRef, astNode: arg, span: arg.span });
               }
             }
             walkExpr(arg.value);
@@ -1267,6 +1448,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
       compositeRoots,
       returnTransitRoot,
       tempRootByExpr,
+      ownConsumedArgExprs,
       safepoints,
       nullifyPoints,
     };

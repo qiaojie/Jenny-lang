@@ -5713,4 +5713,86 @@ test("S2.6-3 泛型宿主 typeDicts 传播锁（HfnV.dicts / GcObj.typeDicts / B
   assert.equal(rt.endGcDomain().residual.length, 0);
 });
 
+test("S2.6-3 返工锁 B（jrt 单元）：dropDetachedCells（truncateVec / clearVec / dropValue(vec)）在 stress 下挂接瞬态复合根并按 FC-10 摘根", () => {
+  const S = "t:vec_detached_mirror";
+  const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+  rt.defineGcType(1, { kind: "gc_ref", nullable: false });
+  rt.defineGcType(2, { kind: "struct", typeKey: "Wrap", fields: [{ name: "g", descIdx: 1 }] });
+  rt.defineGcType(3, { kind: "whitebox", container: "Vec", elemIdx: 2 });
+  rt.defineGcType(4, { kind: "struct", typeKey: "Holder", fields: [{ name: "xs", descIdx: 3 }] });
+
+  let hookRuns = 0;
+  rt.defineType("HookRes", {
+    fields: ["tag"],
+    hook: () => {
+      hookRuns++;
+      // 钩子内触发 gc 分配安全点（stress 模式下立即跑全根审计），此时同批次剩余脱离单元与当前 Wrap.g 均须已被镜像复合根保活
+      const sf = rt.gcShadowPush("HookRes.drop", 1, ["tmp"], S);
+      rt.enter();
+      try {
+        const tmp = rt.gcAlloc("Node", rt.int(99n, "i64"), S, null, 0);
+        const c = rt.decl("tmp", tmp, true, S);
+        rt.gcShadowSet(sf, 0, tmp, S);
+        rt.gcShadowBindCell(sf, 0, c, S);
+      } finally {
+        rt.exit(S);
+        rt.gcShadowPop(sf, S);
+      }
+    },
+  });
+  rt.defineType("Wrap", { fields: ["g", "h"], hook: null });
+  rt.defineType("Holder", { fields: ["xs"], hook: null });
+
+  const mkWrap = (n: bigint): Value => {
+    const mk = rt.tmark();
+    const g = rt.gcAlloc("Node", rt.int(n, "i64"), S, null, 0);
+    const gLoc = rt.tmp(g, S);
+    const gRoot = rt.gcCompLink(gLoc.cell, 1, "stack_temp", "mk_g", S);
+    const h = rt.rec("HookRes", { tag: rt.int(n, "i64") }, S);
+    const gTaken = rt.take(gLoc, S);
+    rt.gcCompUnlink(gRoot, S);
+    rt.tend(mk, S);
+    return rt.rec("Wrap", { g: gTaken, h }, S);
+  };
+
+  rt.enter();
+  const tdWrap = { ...rt.dictOfType("Wrap", S), gcDesc: 2 };
+
+  // 1) 栈 Vec（不带 dicts，验证 resolveVecElemDesc 经宿主 gcCompRoot whitebox(Vec) 路径回退）truncate + scope exit
+  const vStack = rt.vec("Wrap", S);
+  const vStackCell = rt.decl("vStack", vStack, true, S);
+  rt.gcCompLink(vStackCell, 3, "stack_local", "vStack", S);
+  rt.push(rt.place(vStackCell, S), mkWrap(1n), S);
+  rt.push(rt.place(vStackCell, S), mkWrap(2n), S);
+  rt.push(rt.place(vStackCell, S), mkWrap(3n), S);
+  rt.truncateVec(rt.place(vStackCell, S), rt.int(1n, "isize"), S);
+  assert.equal(hookRuns, 2, "truncateVec 须析构 2 个脱离元素并在 stress 下 0 误报");
+
+  // 2) gc Holder 内的 Vec（带 dicts）clearVec + 宿主 gcObj 经 cell.gcOwnerObj 解析
+  const holderVal = rt.rec("Holder", { xs: rt.vec("Wrap", S, [tdWrap]) }, S);
+  const hGc = rt.gcAlloc("Holder", holderVal, S, null, 4);
+  const hCell = rt.decl("h", hGc, true, S);
+  const sfMain = rt.gcShadowPush("main", 1, ["h"], S);
+  rt.gcShadowSet(sfMain, 0, hGc, S);
+  rt.gcShadowBindCell(sfMain, 0, hCell, S);
+  const hXsLoc = rt.subLoc(rt.gcPlaceLoc(hGc, S), "xs");
+  rt.push(hXsLoc, mkWrap(10n), S);
+  rt.push(hXsLoc, mkWrap(11n), S);
+  rt.clearVec(hXsLoc, S);
+  assert.equal(hookRuns, 4, "clearVec 须析构 2 个脱离元素并在 stress 下 0 误报");
+
+  // 3) 退出作用域触发 dropValue("vec") 析构 vStack 剩余 1 个元素（同时走 dicts 与 cell.gcElemTypeIdx）
+  rt.exit(S);
+  rt.gcShadowPop(sfMain, S);
+  assert.equal(hookRuns, 5, "dropValue(vec) 须析构剩余 1 个元素并在 stress 下 0 误报");
+  const remHead = rt.getGcDomainForTest().compositeRootsHead;
+  assert.ok(
+    remHead === null || (remHead.hostKind === "handle_table" && remHead.next === null),
+    "所有瞬态复合根镜像须已完全摘除（仅允许保留域级 handle_table 节点）",
+  );
+  assert.ok(rt.getGcDomainForTest().auditStats.safepointChecks >= 5, "stress 下须实际执行多次安全点审计");
+  assert.equal(rt.endGcDomain().residual.length, 0);
+  assert.deepEqual(rt.leaks(), []);
+});
+
 console.log(`\n${passed} passed`);
