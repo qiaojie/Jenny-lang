@@ -1034,8 +1034,8 @@ fn cover_all_8_kinds() -> i64 {
   }
   // 5) nullable_narrow
   val f: i64 = if g.opt != null { g.opt.v } else { 0 }
-  // 6) closure_capture（独立辅助函数避免与后续 g.x = 99 静态借用重叠）
-  val h: i64 = capture_once(g)
+  // 6) closure_capture（独立辅助函数避免与后续 g.x = 99 静态借用重叠；同时覆盖只读与 mut 两种捕获）
+  val h: i64 = capture_once(g) + capture_mut_once(g)
   // 7) for_unique_iter
   var s: i64 = 0
   for it in g.items {
@@ -1047,6 +1047,13 @@ fn cover_all_8_kinds() -> i64 {
 }
 fn capture_once(g: gc Holder) -> i64 {
   val cb = fn[r = g.x]() -> i64 { return r }
+  return cb()
+}
+fn capture_mut_once(g: gc Holder) -> i64 {
+  var cb = fn[mut r = g.x]() -> i64 {
+    r += 1
+    return r
+  }
   return cb()
 }
 `, "all8.jn");
@@ -1085,13 +1092,44 @@ fn capture_once(g: gc Holder) -> i64 {
     }
   }
 
-  // 精准核对 method_recv 的 Read vs Reserve+Write 能力区分
+  // F3：全部 8 种 GcGuardSiteKind 的能力集合逐项精确 deepEqual 断言（锁死 A5 / A15 / A18～A20）
   const recvEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "method_recv");
-  assert.ok(recvEntries.some((e) => e.capabilities.includes("KB_Read")), "g.read_x() 须含 KB_Read");
+  assert.ok(recvEntries.some((e) => e.capabilities.length === 2 && e.capabilities[0] === "KA" && e.capabilities[1] === "KB_Read"), "g.read_x() 须为 [KA, KB_Read]");
   assert.ok(
-    recvEntries.some((e) => e.capabilities.includes("KB_Reserve") && e.capabilities.includes("KB_Write")),
-    "g.bump_x() 须含 KB_Reserve 与 KB_Write",
+    recvEntries.some((e) => e.capabilities.length === 3 && e.capabilities[0] === "KA" && e.capabilities[1] === "KB_Reserve" && e.capabilities[2] === "KB_Write"),
+    "g.bump_x() 须为 [KA, KB_Reserve, KB_Write]",
   );
+  const argReadEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "call_arg_read");
+  assert.ok(argReadEntries.length >= 1);
+  for (const e of argReadEntries) assert.deepEqual(e.capabilities, ["KA", "KB_Read"]);
+
+  const argMutEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "call_arg_mut");
+  assert.ok(argMutEntries.length >= 1);
+  for (const e of argMutEntries) assert.deepEqual(e.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+
+  const patEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "match_pat_borrow");
+  assert.equal(patEntries.length, 1, "match_pat_borrow 须恰好命中 Boxed.Full(p)");
+  assert.deepEqual(patEntries[0]!.capabilities, ["KA", "KB_Read"]);
+
+  const narrowEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "nullable_narrow");
+  assert.equal(narrowEntries.length, 1, "nullable_narrow 须恰好命中 g.opt != null");
+  assert.deepEqual(narrowEntries[0]!.capabilities, ["KA", "KB_Read"]);
+
+  const roCapEntries = rep.entries.filter((e) => e.fnName === "capture_once" && e.kind === "closure_capture");
+  assert.equal(roCapEntries.length, 1, "capture_once 须报告 1 处只读 closure_capture");
+  assert.deepEqual(roCapEntries[0]!.capabilities, ["KA", "KB_Read"]);
+
+  const mutCapEntries = rep.entries.filter((e) => e.fnName === "capture_mut_once" && e.kind === "closure_capture");
+  assert.equal(mutCapEntries.length, 1, "capture_mut_once 须报告 1 处 mut closure_capture");
+  assert.deepEqual(mutCapEntries[0]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+
+  const forEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "for_unique_iter");
+  assert.equal(forEntries.length, 1, "for_unique_iter 须恰好命中 for it in g.items");
+  assert.deepEqual(forEntries[0]!.capabilities, ["KA", "KB_Read"]);
+
+  const writeEntries = rep.entries.filter((e) => e.fnName === "cover_all_8_kinds" && e.kind === "write_checkpoint");
+  assert.equal(writeEntries.length, 1);
+  assert.deepEqual(writeEntries[0]!.capabilities, ["KB_WriteCheck"]);
 });
 
 test("守卫审计报告：与 S2.5 既有 KA/KB 语料（exec_tests.ts pos_all 与 Copy/Full 模式）点位逐条对得上", () => {
@@ -1189,6 +1227,11 @@ fn pos_all() -> i64 {
   assert.deepEqual(entries[5]!.capabilities, ["KA", "KB_Read"]);
   assert.deepEqual(entries[6]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
   assert.deepEqual(entries[7]!.capabilities, ["KB_WriteCheck"]);
+  // F4①：call_arg_mut 位置对齐 gen.ts:5016 的 arg.value.span（指向 "*g" 而非 "mut *g" 关键字列）
+  const mutArgLine = entries[6]!.site.split(":");
+  const mutArgCol = Number(mutArgLine[2]);
+  const lineText = `  val r7: i64 = mut_box(mut *g, noop)`;
+  assert.equal(mutArgCol, lineText.indexOf("*g") + 1, `call_arg_mut 位置应指向 arg.value (*g) 起始列，实得 ${entries[6]!.site}`);
 });
 
 test("守卫与描述符补充边界：heap? 自递归不死循环、T?.take()、*g 写检查点、Copy 变体与标量 for 不误挂守卫", () => {
@@ -1252,6 +1295,203 @@ fn edge_cases() -> i64 {
   // 4) *gn = 20 与 *gn += 5 均报告 write_checkpoint
   const writes = entries.filter((e) => e.kind === "write_checkpoint");
   assert.equal(writes.length, 2, `*gn = 20 与 *gn += 5 须报告 2 处 write_checkpoint，实得 ${writes.length}`);
+});
+
+// ============================================================================
+// 第五部分：返工补充格（F1 Trait 默认方法逐 impl 展开；F2 容器/泛型 drop 钩子传递安全点）
+// ============================================================================
+
+test("F1（Q1 选 A）：Trait 默认方法体按 impl 逐份展开（计划、Self/泛型实参替换、守卫点位与 ownerImpl、内部闭包与 closure_env、多 impl 隔离、覆写跳过与调用侧 viaDefault selfMode）", () => {
+  const { core, program } = lowerOne(`
+struct N { x: i64 }
+trait Bump {
+  fn get(self) -> i64
+  fn bump_via(self, g: gc N) -> i64 {
+    val local: gc N = new gc N { x: 0 }
+    g.x = 5
+    val cb = fn[copy g]() -> i64 { return g.x }
+    return self.get() + local.x + cb()
+  }
+  fn touch_mut(mut self) -> i64 {
+    return self.get()
+  }
+}
+trait Holder<U> {
+  fn hold(self, own u: U) -> i64 {
+    val local_u: U = own u
+    val _d: i64 = self.tag()
+    return _d
+  }
+  fn tag(self) -> i64
+}
+struct PlainS { v: i64 }
+impl Bump for PlainS {
+  fn get(self) -> i64 { return self.v }
+}
+impl Holder<gc N> for PlainS {
+  fn tag(self) -> i64 { return self.v }
+}
+struct GcS { h: gc N, v: i64 }
+impl Bump for GcS {
+  fn get(self) -> i64 { return self.h.x + self.v }
+}
+struct OverrideS { v: i64 }
+impl Bump for OverrideS {
+  fn get(self) -> i64 { return self.v }
+  fn bump_via(self, g: gc N) -> i64 { return self.v + g.x }
+}
+fn use_all() -> i64 {
+  val g: gc N = new gc N { x: 1 }
+  val g2: gc N = new gc N { x: 2 }
+  val gp: gc PlainS = new gc PlainS { v: 9 }
+  val s1: PlainS = PlainS { v: 2 }
+  val s2: GcS = GcS { h: g, v: 3 }
+  val s3: OverrideS = OverrideS { v: 4 }
+  return s1.bump_via(g) + s2.bump_via(g) + s3.bump_via(g) + gp.touch_mut() + s1.hold(own g2)
+}
+`, "trait_default.jn");
+
+  const traits = core.items.filter((it): it is Extract<typeof core.items[number], { kind: "TraitDecl" }> => it.kind === "TraitDecl");
+  const traitBump = traits.find((t) => t.name === "Bump")!;
+  const traitHolder = traits.find((t) => t.name === "Holder")!;
+  const defaultFn = traitBump.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "bump_via" && m.body !== null)!;
+  const holdDefaultFn = traitHolder.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === "hold" && m.body !== null)!;
+
+  const impls = core.items.filter((it): it is Extract<typeof core.items[number], { kind: "ImplDecl" }> => it.kind === "ImplDecl");
+  const implPlain = impls.find((d) => d.target.path[0] === "Bump" && d.forType?.kind === "TypeName" && d.forType.path[0] === "PlainS")!;
+  const implPlainHolder = impls.find((d) => d.target.path[0] === "Holder" && d.forType?.kind === "TypeName" && d.forType.path[0] === "PlainS")!;
+  const implGc = impls.find((d) => d.forType?.kind === "TypeName" && d.forType.path[0] === "GcS")!;
+  const implOverride = impls.find((d) => d.forType?.kind === "TypeName" && d.forType.path[0] === "OverrideS")!;
+
+  // 1) 未覆写的 PlainS 与 GcS 均在 defaultMethodPlans 中拥有独立计划；覆写的 OverrideS 不展开默认方法
+  const plainPlan = program.defaultMethodPlans.get(implPlain)?.get(defaultFn);
+  const gcPlan = program.defaultMethodPlans.get(implGc)?.get(defaultFn);
+  assert.ok(plainPlan !== undefined, "PlainS 须生成默认方法 bump_via 的 FnShadowPlan");
+  assert.ok(gcPlan !== undefined, "GcS 须生成默认方法 bump_via 的 FnShadowPlan");
+  assert.equal(program.defaultMethodPlans.get(implOverride)?.get(defaultFn), undefined, "已覆写 bump_via 的 OverrideS 不得展开默认方法");
+
+  assert.equal(plainPlan.fnName, "PlainS.bump_via");
+  assert.equal(gcPlan.fnName, "GcS.bump_via");
+
+  // 2) Self 替换为各自 impl 的具体类型：PlainS 的 self 不入复合根，GcS 的 self 入 stack_param 复合根
+  assert.equal(plainPlan.compositeRoots.some((r) => r.name === "self"), false, "PlainS 不含 gc，self 不得入复合根");
+  const gcSelfRoot = gcPlan.compositeRoots.find((r) => r.name === "self" && r.hostKind === "stack_param");
+  assert.ok(gcSelfRoot !== undefined, "GcS 含 gc 字段，默认方法展开后 self 须登记为 stack_param 复合根");
+  const gcSelfDesc = descAt(program, gcSelfRoot.typeIdx);
+  assert.equal(gcSelfDesc.kind, "struct");
+  assert.equal(gcSelfDesc.typeKey, "GcS");
+
+  // 2b) 泛型 trait 默认方法 U → gc N 替换：PlainS.hold 中 u 与 local_u 均入直接槽
+  const holdPlan = program.defaultMethodPlans.get(implPlainHolder)?.get(holdDefaultFn);
+  assert.ok(holdPlan !== undefined, "impl Holder<gc N> for PlainS 须展开 hold 默认方法");
+  assert.equal(holdPlan.fnName, "PlainS.hold");
+  assert.ok(holdPlan.directSlots.some((s) => s.name === "u" && s.kind === "direct_param"), "Holder<gc N>.hold 的 u: U 替换后须入 direct_param");
+  assert.ok(holdPlan.directSlots.some((s) => s.name === "local_u" && s.kind === "direct_local"), "Holder<gc N>.hold 的 local_u: U 替换后须入 direct_local");
+
+  // 两份计划均有 direct_param g 与 direct_local local 与 stack_closure_env
+  for (const [label, p] of [["PlainS", plainPlan], ["GcS", gcPlan]] as const) {
+    assert.ok(p.directSlots.some((s) => s.name === "g" && s.kind === "direct_param" && s.isBorrowedParam), `${label}.bump_via 缺 g direct_param`);
+    assert.ok(p.directSlots.some((s) => s.name === "local" && s.kind === "direct_local"), `${label}.bump_via 缺 local direct_local`);
+    const clEnv = p.compositeRoots.find((r) => r.hostKind === "stack_closure_env");
+    assert.ok(clEnv !== undefined, `${label}.bump_via 内栈闭包须登记 stack_closure_env`);
+    assert.equal(descAt(program, clEnv.typeIdx).kind, "closure_env");
+  }
+
+  // 3) 默认方法体内闭包也生成了独立计划与 closure_env（两 impl 均存在）
+  const plainClPlans = program.defaultMethodClosurePlans.get(implPlain);
+  const gcClPlans = program.defaultMethodClosurePlans.get(implGc);
+  assert.ok(plainClPlans !== undefined && plainClPlans.size === 1, "PlainS 默认方法内闭包须有计划");
+  assert.ok(gcClPlans !== undefined && gcClPlans.size === 1, "GcS 默认方法内闭包须有计划");
+  const plainClEnv = program.defaultMethodClosureEnvTypeIdx.get(implPlain);
+  const gcClEnv = program.defaultMethodClosureEnvTypeIdx.get(implGc);
+  assert.ok(plainClEnv !== undefined && [...plainClEnv.values()].every((idx) => idx > 0), "PlainS 默认方法闭包 closure_env 须非 0");
+  assert.ok(gcClEnv !== undefined && [...gcClEnv.values()].every((idx) => idx > 0), "GcS 默认方法闭包 closure_env 须非 0");
+
+  // 4) 守卫点位与审计报告：PlainS.bump_via 与 GcS.bump_via 均报告 g.x = 5 的 write_checkpoint，且带 ownerImpl
+  const plainGuards = program.guardSites.byDefaultMethod.get(implPlain)?.get(defaultFn) ?? [];
+  const gcGuards = program.guardSites.byDefaultMethod.get(implGc)?.get(defaultFn) ?? [];
+  assert.equal(plainGuards.length, 1, "PlainS.bump_via 须有 1 处 write_checkpoint");
+  assert.equal(gcGuards.length, 1, "GcS.bump_via 须有 1 处 write_checkpoint");
+  assert.equal(plainGuards[0]!.ownerImpl, implPlain);
+  assert.equal(gcGuards[0]!.ownerImpl, implGc);
+  assert.deepEqual(plainGuards[0]!.capabilities, ["KB_WriteCheck"]);
+  assert.deepEqual(gcGuards[0]!.capabilities, ["KB_WriteCheck"]);
+
+  const repPlain = program.guardAuditReport.entries.filter((e) => e.fnName === "PlainS.bump_via");
+  const repGc = program.guardAuditReport.entries.filter((e) => e.fnName === "GcS.bump_via");
+  assert.equal(repPlain.length, 1);
+  assert.equal(repGc.length, 1);
+  assert.equal(repPlain[0]!.kind, "write_checkpoint");
+  assert.equal(repGc[0]!.kind, "write_checkpoint");
+
+  // 5) 调用侧 viaDefault selfMode：gp.touch_mut() 调用未覆写的 mut self 默认方法 → Reserve+Write
+  const useAllRecv = program.guardAuditReport.entries.filter(
+    (e) => e.fnName === "use_all" && e.kind === "method_recv" && e.pathText === "gp",
+  );
+  assert.equal(useAllRecv.length, 1, "gp.touch_mut() 须命中 method_recv");
+  assert.deepEqual(useAllRecv[0]!.capabilities, ["KA", "KB_Reserve", "KB_Write"]);
+});
+
+test("F2：矩阵 ⑳ 补齐 Vec<Res>、SlotBuf<Res>、泛型 W<Res>、嵌套 W<W<Res>> 作用域退出与覆写的 user_drop_hook 安全点", () => {
+  const { core, program } = lowerOne(`
+struct Res { id: i64 }
+impl Res {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct W<T> { x: T }
+enum OptWrap<T> { Full(T), Empty }
+
+fn vec_res_exit() -> i64 {
+  var xs: Vec<Res> = Vec.new()
+  val r: Res = Res { id: 1 }
+  xs.push(own r)
+  return xs.len()
+}
+fn vec_res_overwrite() -> i64 {
+  var xs: Vec<Res> = Vec.new()
+  xs = Vec.new()
+  return xs.len()
+}
+fn generic_wrap_exit() -> i64 {
+  val w: W<Res> = W<Res> { x: Res { id: 2 } }
+  return w.x.id
+}
+fn nested_generic_wrap_exit() -> i64 {
+  val ww: W<W<Res>> = W<W<Res>> { x: W<Res> { x: Res { id: 3 } } }
+  return ww.x.x.id
+}
+fn generic_enum_exit() -> i64 {
+  val e: OptWrap<Res> = OptWrap.Full(Res { id: 4 })
+  return match e {
+    OptWrap.Full(r) -> r.id
+    OptWrap.Empty -> 0
+  }
+}
+fn slotbuf_res_exit() -> i64 {
+  var sb: SlotBuf<Res> = SlotBuf.new(2)
+  val r: Res = Res { id: 5 }
+  val _p: SlotPut<Res> = sb.put(own r)
+  return sb.len()
+}
+`, "drop_transitive.jn");
+
+  const assertHasUserDrop = (fnName: string, minCount: number, detailSubstr?: string): void => {
+    const plan = planOf(program, core, fnName);
+    const drops = plan.safepoints.filter((s) => s.reason === "user_drop_hook");
+    assert.ok(drops.length >= minCount, `${fnName} 期望至少 ${minCount} 处 user_drop_hook 安全点，实得 ${drops.length}`);
+    if (detailSubstr !== undefined) {
+      assert.ok(drops.some((s) => s.detail.includes(detailSubstr)), `${fnName} 缺含 "${detailSubstr}" 的 user_drop_hook 安全点`);
+    }
+  };
+
+  assertHasUserDrop("vec_res_exit", 1, "scope_exit drop xs");
+  assertHasUserDrop("vec_res_overwrite", 2, "overwrite drop xs");
+  assertHasUserDrop("generic_wrap_exit", 1, "scope_exit drop w");
+  assertHasUserDrop("nested_generic_wrap_exit", 1, "scope_exit drop ww");
+  assertHasUserDrop("generic_enum_exit", 1, "scope_exit drop e");
+  assertHasUserDrop("slotbuf_res_exit", 1, "scope_exit drop sb");
 });
 
 console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);

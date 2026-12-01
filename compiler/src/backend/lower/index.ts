@@ -109,6 +109,7 @@ export {
   type CompositeRootSpec,
   type FnPlanKey,
   type FnShadowPlan,
+  type LoweredRootsResult,
   type NullifyReason,
   type RootsLoweringInput,
   type RootSlotRef,
@@ -121,7 +122,7 @@ export {
 
 export type CoreModuleFile = ModuleFile;
 
-/** 共用降级层输入（设计卡 §3.1；可选只读字段 constKeys / implConstKeys / variants 供 isStaticPath 精准复现 gen.ts） */
+/** 共用降级层输入（设计卡 §3.1；可选只读字段 constKeys / implConstKeys / implConstNames / variants 供 isStaticPath 精准复现 gen.ts） */
 export interface LowerGcInput {
   readonly files: readonly CoreModuleFile[];
   readonly structs: ReadonlyMap<string, StructDecl>;
@@ -137,15 +138,17 @@ export interface LowerGcInput {
   readonly resolveAssoc?: (t: TypeName) => TypeExpr | null;
   /** 可选：gc_policy 档位（默认 "cyclic"） */
   readonly gcPolicy?: "cyclic" | "rc_only" | "forbid";
-  /** 可选只读扩展：静态常量键集（Owner.NAME），缺省时由 lowerModuleGc 从 files 自动推导 */
+  /** 可选只读扩展：静态常量键集（Owner.NAME，仅含顶层与 struct 成员常量），缺省时由 lowerModuleGc 从 files 自动推导 */
   readonly constKeys?: ReadonlySet<string>;
   /** 可选只读扩展：impl 关联常量键集（implId#NAME），缺省时由 lowerModuleGc 从 files 自动推导 */
   readonly implConstKeys?: ReadonlySet<string>;
+  /** 可选只读扩展：impl 关联常量名集（Owner.NAME，仅当 e.inst.call.implId 存在时生效，对齐 gen.ts:4076），缺省时由 lowerModuleGc 从 files 自动推导 */
+  readonly implConstNames?: ReadonlySet<string>;
   /** 可选只读扩展：枚举/错误变体索引（Owner.Variant），缺省时由 lowerModuleGc 从 enums 自动推导 */
   readonly variants?: ReadonlyMap<string, LowerVariantInfo>;
 }
 
-/** 共用降级层输出（设计卡 §3.1 冻结字段全保留，另增只读载荷与范围外宿主表供测试及后端消费） */
+/** 共用降级层输出（设计卡 §3.1 冻结字段全保留，另增只读默认方法展开表、载荷表与范围外宿主表供测试及后端消费） */
 export interface LoweredGcProgram {
   readonly typeTable: readonly GcTypeTableEntry[];
   readonly typeIdxByKey: ReadonlyMap<string, number>;
@@ -155,6 +158,12 @@ export interface LoweredGcProgram {
   readonly guardAuditReport: GcGuardAuditReport;
   readonly lookupTypeIdx: (ty: TypeExpr | null, typeParams?: readonly TypeParam[]) => number;
   readonly mayContainStrongGc: (ty: TypeExpr | null, typeParams?: readonly TypeParam[]) => PredAnswer;
+  /** 按 impl 展开的 trait 默认方法影子帧计划（ImplDecl → 默认 FnDecl → FnShadowPlan） */
+  readonly defaultMethodPlans: ReadonlyMap<ImplDecl, ReadonlyMap<FnDecl, FnShadowPlan>>;
+  /** 按 impl 展开的 trait 默认方法体内闭包影子帧计划（ImplDecl → ClosureExpr → FnShadowPlan） */
+  readonly defaultMethodClosurePlans: ReadonlyMap<ImplDecl, ReadonlyMap<Extract<Expr, { kind: "ClosureExpr" }>, FnShadowPlan>>;
+  /** 按 impl 展开的 trait 默认方法体内闭包环境描述符索引（ImplDecl → ClosureExpr → typeIdx） */
+  readonly defaultMethodClosureEnvTypeIdx: ReadonlyMap<ImplDecl, ReadonlyMap<Extract<Expr, { kind: "ClosureExpr" }>, number>>;
   /** new handle T / handle(own) T 载荷的 payloadGcTypeIdx（第 5 类句柄表复合根，设计卡 §3.5 #4 / 矩阵 ⑯⑰） */
   readonly handlePayloadTypeIdx: ReadonlyMap<Extract<Expr, { kind: "NewExpr" }>, number>;
   /** new gc / new heap 具体类型分配点的 concreteGcTypeIdx（含 heap dyn 具体类型与 typeIdx=0 对照，矩阵 ⑮） */
@@ -194,7 +203,12 @@ function buildBuiltinVariants(): Map<string, LowerVariantInfo> {
   return variants;
 }
 
-/** 从已检查的 Core ModuleFile[] 组装 LowerGcInput（单一收集入口，供单测与 S2.6-3 gen.ts 复用） */
+/**
+ * 从已检查的 Core ModuleFile[] 组装 LowerGcInput（单一收集入口，供单测与 S2.6-3 gen.ts 复用）。
+ *
+ * 前置条件：调用方须已完成名字表安装与类型检查（如 `installNameTable` / `checkProject`），
+ * 使各 AST 声明与类型引用具备正确的 `declKey` / `declSegs`（本函数位于纯降级层，不主动改写全局名字表）。
+ */
 export function buildLowerGcInput(
   files: readonly CoreModuleFile[],
   opts: BuildLowerGcInputOptions = {},
@@ -207,6 +221,7 @@ export function buildLowerGcInput(
   const methods = new Map<string, Map<string, LowerMethodInfo[]>>();
   const constKeys = new Set<string>();
   const implConstKeys = new Set<string>();
+  const implConstNames = new Set<string>();
   const variants = buildBuiltinVariants();
   const userDropTypes = new Set<string>();
 
@@ -261,7 +276,7 @@ export function buildLowerGcInput(
           const host = hostOfImpl(it);
           for (const m of it.members) {
             if (m.kind === "ConstDecl") {
-              constKeys.add(`${owner}.${m.name}`);
+              implConstNames.add(`${owner}.${m.name}`);
               continue;
             }
             if (m.kind !== "FnDecl") continue;
@@ -283,6 +298,31 @@ export function buildLowerGcInput(
         }
         default:
           break;
+      }
+    }
+  }
+
+  // 二遍扫描：将未覆写的 trait 默认方法登记到 owner 的 methods 表（对齐 gen.ts:1528-1541 viaDefault）
+  for (const f of files) {
+    for (const it of f.items) {
+      if (it.kind !== "ImplDecl" || it.forType === null) continue;
+      const trait = traits.get(nomName(it.target));
+      if (trait === undefined) continue;
+      const owner = implOwnerName(it);
+      const overridden = new Set(
+        it.members.filter((m): m is FnDecl => m.kind === "FnDecl").map((m) => m.name),
+      );
+      for (const m of trait.members) {
+        if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
+        let tbl = methods.get(owner);
+        if (tbl === undefined) {
+          tbl = new Map();
+          methods.set(owner, tbl);
+        }
+        const list = tbl.get(m.name);
+        const info: LowerMethodInfo = { decl: m, owner, implDecl: it, viaDefault: true };
+        if (list === undefined) tbl.set(m.name, [info]);
+        else list.push(info);
       }
     }
   }
@@ -325,6 +365,7 @@ export function buildLowerGcInput(
     gcPolicy: opts.gcPolicy ?? "cyclic",
     constKeys,
     implConstKeys,
+    implConstNames,
     variants,
   };
 }
@@ -350,6 +391,16 @@ export function lowerModuleGc(input: LowerGcInput): LoweredGcProgram {
     for (const f of input.files) {
       for (const it of f.items) {
         if (it.kind === "ConstDecl") out.add(it.name);
+      }
+    }
+    return out;
+  })();
+
+  const implConstKeys = input.implConstKeys ?? new Set<string>();
+  const implConstNames = input.implConstNames ?? (() => {
+    const out = new Set<string>();
+    for (const f of input.files) {
+      for (const it of f.items) {
         if (it.kind === "ImplDecl") {
           const owner = implOwnerName(it);
           for (const m of it.members) {
@@ -360,8 +411,6 @@ export function lowerModuleGc(input: LowerGcInput): LoweredGcProgram {
     }
     return out;
   })();
-
-  const implConstKeys = input.implConstKeys ?? new Set<string>();
 
   const variants = input.variants ?? (() => {
     const out = buildBuiltinVariants();
@@ -404,12 +453,13 @@ export function lowerModuleGc(input: LowerGcInput): LoweredGcProgram {
     userTraitSupertraits: input.userTraitSupertraits,
     constKeys,
     implConstKeys,
+    implConstNames,
     variants,
     predIndex: typeInfo.predIndex,
   });
 
   // 5) 全模块影子帧槽位布局、6 类跨安全点无名临时、返回中值槽与安全点识别
-  const fnPlans: ReadonlyMap<FnPlanKey, FnShadowPlan> = lowerModuleRoots({
+  const { fnPlans, defaultMethodPlans, defaultMethodClosurePlans } = lowerModuleRoots({
     files: input.files,
     structs: input.structs,
     enums: input.enums,
@@ -421,6 +471,7 @@ export function lowerModuleGc(input: LowerGcInput): LoweredGcProgram {
     userTraitSupertraits: input.userTraitSupertraits,
     constKeys,
     implConstKeys,
+    implConstNames,
     variants,
     hasUserDrop: input.hasUserDrop,
     typeInfo,
@@ -436,6 +487,9 @@ export function lowerModuleGc(input: LowerGcInput): LoweredGcProgram {
     guardAuditReport,
     lookupTypeIdx: (ty, typeParams) => typeInfo.lookupTypeIdx(ty, typeParams, { allowStackView: true }),
     mayContainStrongGc: (ty, typeParams) => typeInfo.mayContainStrongGc(ty, typeParams),
+    defaultMethodPlans,
+    defaultMethodClosurePlans,
+    defaultMethodClosureEnvTypeIdx: typeInfo.defaultMethodClosureEnvTypeIdx,
     handlePayloadTypeIdx: typeInfo.handlePayloadTypeIdx,
     allocTypeIdx: typeInfo.allocTypeIdx,
     unsupportedHosts: typeInfo.unsupportedHosts,

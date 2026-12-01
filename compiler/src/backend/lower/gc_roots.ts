@@ -21,6 +21,7 @@ import type {
   Expr,
   FieldDecl,
   FnDecl,
+  ImplDecl,
   ModuleFile,
   Param,
   Stmt,
@@ -34,7 +35,7 @@ import { isStrongGc } from "../../core/gc_type.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { BoundAliasContext } from "../../sema/bound_alias.ts";
 import { nomName } from "../../sema/type_names.ts";
-import { expandAliasWithMap } from "../../sema/type_subst.ts";
+import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
   extractPatternBindings,
   inferIterElemType,
@@ -137,10 +138,17 @@ export interface RootsLoweringInput {
   readonly userTraitSupertraits: ReadonlyMap<string, readonly string[]>;
   readonly constKeys: ReadonlySet<string>;
   readonly implConstKeys: ReadonlySet<string>;
+  readonly implConstNames?: ReadonlySet<string>;
   readonly variants: ReadonlyMap<string, LowerVariantInfo>;
   readonly hasUserDrop: (typeName: string) => boolean;
   readonly typeInfo: GcTypeInfoRegistry;
   readonly guardSites: GcGuardSiteIndex;
+}
+
+export interface LoweredRootsResult {
+  readonly fnPlans: Map<FnPlanKey, FnShadowPlan>;
+  readonly defaultMethodPlans: Map<ImplDecl, Map<FnDecl, FnShadowPlan>>;
+  readonly defaultMethodClosurePlans: Map<ImplDecl, Map<Extract<Expr, { kind: "ClosureExpr" }>, FnShadowPlan>>;
 }
 
 /** 内建零分配纯观测方法闭集（设计卡 §3.2 B 规则 3） */
@@ -174,7 +182,7 @@ function isDirectStrongGc(
   return false;
 }
 
-/** 判定类型是否直接或传递性带有用户定义 drop 钩子（用于识别第 ⑳ 格析构安全点） */
+/** 判定类型是否直接或传递性带有用户定义 drop 钩子（用于识别第 ⑳ 格析构安全点，对齐 ownership_checker.ts:2757 containsUserDrop） */
 function hasTransitiveUserDrop(
   ty: TypeExpr | null,
   input: Pick<RootsLoweringInput, "structs" | "enums" | "rawTypeAliases" | "hasUserDrop">,
@@ -187,7 +195,9 @@ function hasTransitiveUserDrop(
     case "TypeNullable":
       return hasTransitiveUserDrop(r.inner, input, null, seen);
     case "TypeRef":
-      return r.ctor === "heap" ? hasTransitiveUserDrop(r.inner, input, null, seen) : false;
+      return r.ctor === "heap" || (r.ctor === "handle" && r.params.includes("own"))
+        ? hasTransitiveUserDrop(r.inner, input, null, seen)
+        : false;
     case "TypeArray":
       return hasTransitiveUserDrop(r.elem, input, null, seen);
     case "TypeTuple":
@@ -197,12 +207,21 @@ function hasTransitiveUserDrop(
     case "TypeName": {
       const n = nomName(r);
       if (input.hasUserDrop(n)) return true;
+      const rawArgs = r.segArgs[r.segArgs.length - 1] ?? [];
+      const typeArgs = rawArgs.filter((a) => a.kind !== "TypeConstArg");
+      // 递归检查类型实参：覆盖 Vec/SlotBuf/HashMap 等白盒容器、Option/Result 等结构化内建及 W<W<Res>> 等嵌套同构泛型
+      if (typeArgs.some((a) => hasTransitiveUserDrop(a, input, null, seen))) return true;
       if (seen.has(n)) return false;
       seen.add(n);
       const st = input.structs.get(n);
       if (st !== undefined) {
         const fields = st.members.filter((m): m is FieldDecl => m.kind === "FieldDecl");
-        const hit = fields.some((f) => hasTransitiveUserDrop(f.type, input, null, seen));
+        const hit = fields.some((f) => {
+          const ft = st.typeParams.length > 0 && rawArgs.length > 0
+            ? substTypeParamsStatic(f.type, st.typeParams, rawArgs)
+            : f.type;
+          return hasTransitiveUserDrop(ft, input, null, seen);
+        });
         seen.delete(n);
         return hit;
       }
@@ -210,8 +229,18 @@ function hasTransitiveUserDrop(
       if (en !== undefined && en.kind === "EnumDecl") {
         const hit = en.variants.some(
           (v) =>
-            (v.tuplePayload?.some((pt) => hasTransitiveUserDrop(pt, input, null, seen)) ?? false) ||
-            (v.recordPayload?.some((f) => hasTransitiveUserDrop(f.type, input, null, seen)) ?? false),
+            (v.tuplePayload?.some((pt) => {
+              const spt = en.typeParams.length > 0 && rawArgs.length > 0
+                ? substTypeParamsStatic(pt, en.typeParams, rawArgs)
+                : pt;
+              return hasTransitiveUserDrop(spt, input, null, seen);
+            }) ?? false) ||
+            (v.recordPayload?.some((f) => {
+              const sft = en.typeParams.length > 0 && rawArgs.length > 0
+                ? substTypeParamsStatic(f.type, en.typeParams, rawArgs)
+                : f.type;
+              return hasTransitiveUserDrop(sft, input, null, seen);
+            }) ?? false),
         );
         seen.delete(n);
         return hit;
@@ -244,9 +273,11 @@ function inferNewConcretePayloadType(
   return null;
 }
 
-/** 为全模块所有可执行单元生成 FnShadowPlan 映射 */
-export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnShadowPlan> {
+/** 为全模块所有可执行单元（含按 impl 展开的 trait 默认方法体）生成 FnShadowPlan 映射 */
+export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult {
   const fnPlans = new Map<FnPlanKey, FnShadowPlan>();
+  const defaultMethodPlans = new Map<ImplDecl, Map<FnDecl, FnShadowPlan>>();
+  const defaultMethodClosurePlans = new Map<ImplDecl, Map<Extract<Expr, { kind: "ClosureExpr" }>, FnShadowPlan>>();
 
   type TypeScope = Map<string, TypeExpr | null>;
   type SlotScope = Map<string, RootSlotRef>;
@@ -257,6 +288,8 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
     curFnDecl: FnDecl | null,
     implTps: readonly TypeParam[],
     implSelf: TypeExpr | null,
+    traitTps?: readonly TypeParam[],
+    traitArgs?: readonly TypeExpr[],
   ): GcGuardCtx => {
     const fnTps = [...(curFnDecl?.typeParams ?? []), ...implTps].filter((tp) => !tp.isConst);
     return {
@@ -270,10 +303,12 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
       userTraitSupertraits: input.userTraitSupertraits,
       constKeys: input.constKeys,
       implConstKeys: input.implConstKeys,
+      implConstNames: input.implConstNames,
       variants: input.variants,
       curFnDecl,
       implTps,
       implSelf,
+      ...(traitTps !== undefined && traitTps.length > 0 ? { traitTps, traitArgs } : {}),
       fnTypeParamNames: new Set(fnTps.map((tp) => tp.name)),
       fnTypeSetParamNames: new Set(),
       uncheckSeqs: new Set(),
@@ -304,6 +339,9 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
     implSelf: TypeExpr | null,
     outerTypeScopes: readonly TypeScope[],
     isHook: boolean,
+    ownerImpl: ImplDecl | null = null,
+    traitTps: readonly TypeParam[] = [],
+    traitArgs: readonly TypeExpr[] = [],
   ): FnShadowPlan => {
     // FC-4：async fn 立即失败关闭
     if (curFnDecl !== null && curFnDecl.isAsync) {
@@ -313,6 +351,14 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
         curFnDecl.span,
       );
     }
+
+    const substUnitType = (ty: TypeExpr | null): TypeExpr | null => {
+      if (ty === null) return null;
+      const t0 = traitTps.length > 0 && traitArgs.length > 0
+        ? substTypeParamsStatic(ty, traitTps, traitArgs)
+        : ty;
+      return implSelf !== null ? substSelfType(t0, implSelf) : t0;
+    };
 
     const allTps: readonly TypeParam[] = [...(curFnDecl?.typeParams ?? []), ...implTps];
     const directSlots: ShadowSlotSpec[] = [];
@@ -369,13 +415,14 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
       isBorrowedParam = false,
       isMutParam = false,
     ): RootSlotRef | null => {
-      if (ty === null) return null;
-      if (isDirectStrongGc(ty, input.rawTypeAliases, implSelf)) {
+      const effTy = substUnitType(ty);
+      if (effTy === null) return null;
+      if (isDirectStrongGc(effTy, input.rawTypeAliases, implSelf)) {
         // 确保 gc_ref 描述符登记进 typeTable
-        input.typeInfo.lookupTypeIdx(ty, allTps, { allowStackView: true, selfTy: implSelf });
+        input.typeInfo.lookupTypeIdx(effTy, allTps, { allowStackView: true, selfTy: implSelf });
         return allocDirect(name, directKind, astNode, span, isBorrowedParam, isMutParam);
       }
-      const typeIdx = input.typeInfo.lookupTypeIdx(ty, allTps, { allowStackView: true, selfTy: implSelf });
+      const typeIdx = input.typeInfo.lookupTypeIdx(effTy, allTps, { allowStackView: true, selfTy: implSelf });
       if (typeIdx === 0) return null;
       return allocComposite(name, compHostKind, typeIdx, astNode, span);
     };
@@ -384,7 +431,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
     const topTypes = typeScopes[typeScopes.length - 1]!;
     const topSlots = slotScopes[slotScopes.length - 1]!;
     for (const p of params) {
-      const pTy = p.isSelf ? implSelf : p.type;
+      const pTy = p.isSelf ? implSelf : substUnitType(p.type);
       topTypes.set(p.name, pTy);
       const isBorrowed = p.mode !== "own" && !(isHook && p.isSelf);
       const isMut = p.mode === "mut";
@@ -402,10 +449,13 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
       if (ref !== null) returnTransitRoot = ref;
     }
 
-    const ctx = makeGuardCtx(typeScopes, curFnDecl, implTps, implSelf);
+    const ctx = makeGuardCtx(typeScopes, curFnDecl, implTps, implSelf, traitTps, traitArgs);
 
-    // 3) KA 隐式守卫根槽（规则 3 ⑥：temp_ka_guard，消费 gc_guards.ts 产出）
-    const fnGuards = input.guardSites.byFn.get(planKey) ?? [];
+    // 3) KA 隐式守卫根槽（规则 3 ⑥：temp_ka_guard，消费 gc_guards.ts 产出；默认方法按 ownerImpl 隔离）
+    const fnGuards =
+      ownerImpl !== null && (planKey.kind === "FnDecl" || planKey.kind === "ClosureExpr")
+        ? (input.guardSites.byDefaultMethod.get(ownerImpl)?.get(planKey) ?? [])
+        : (input.guardSites.byFn.get(planKey) ?? []);
     for (let gi = 0; gi < fnGuards.length; gi++) {
       const gs = fnGuards[gi]!;
       if (!gs.capabilities.includes("KA")) continue;
@@ -561,7 +611,10 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
             safepoints.push({ reason: "gc_alloc", astNode: e, span: e.span, detail: "new gc" });
             if (e.operand.kind === "ClosureExpr") {
               walkExpr(e.operand, "gc");
-              const envIdx = input.typeInfo.closureEnvTypeIdx.get(e.operand) ?? 0;
+              const envIdx =
+                ownerImpl !== null
+                  ? (input.typeInfo.defaultMethodClosureEnvTypeIdx.get(ownerImpl)?.get(e.operand) ?? 0)
+                  : (input.typeInfo.closureEnvTypeIdx.get(e.operand) ?? 0);
               input.typeInfo.recordAllocType(e, null, allTps, implSelf);
               // 闭包分配载荷受 temp_ctor_field 保护（当闭包捕获含 gc 时）
               if (envIdx > 0) {
@@ -569,7 +622,7 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
                 tempRootByExpr.set(e.operand, ref);
               }
             } else {
-              const concreteTy = inferNewConcretePayloadType(ctx, e);
+              const concreteTy = substUnitType(inferNewConcretePayloadType(ctx, e));
               const payloadIdx = input.typeInfo.recordAllocType(e, concreteTy, allTps, implSelf);
               if (payloadIdx > 0 && !isNamedPlaceIdent(e.operand)) {
                 ensureTempRoot(e.operand, "temp_ctor_field", concreteTy);
@@ -580,12 +633,12 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
             if (e.operand.kind === "ClosureExpr") {
               walkExpr(e.operand, "heap");
             } else {
-              const concreteTy = inferNewConcretePayloadType(ctx, e);
+              const concreteTy = substUnitType(inferNewConcretePayloadType(ctx, e));
               input.typeInfo.recordAllocType(e, concreteTy, allTps, implSelf);
               walkExpr(e.operand, "heap");
             }
           } else if (refCtor === "handle") {
-            const payloadTy = inferNewConcretePayloadType(ctx, e);
+            const payloadTy = substUnitType(inferNewConcretePayloadType(ctx, e));
             input.typeInfo.recordHandlePayload(e, payloadTy, allTps, implSelf);
             walkExpr(e.operand, "handle");
           } else {
@@ -669,7 +722,8 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
           let envIdx = 0;
           const capTypeMap = new Map<string, TypeExpr | null>();
           for (const cap of e.captures) {
-            const cTy = cap.init !== null ? resolveExprGcTyInCtx(ctx, cap.init) : ctx.lookupLocalType(cap.name);
+            const rawCTy = cap.init !== null ? resolveExprGcTyInCtx(ctx, cap.init) : ctx.lookupLocalType(cap.name);
+            const cTy = substUnitType(rawCTy);
             capTypeMap.set(cap.name, cTy);
             if (cap.init !== null) walkExpr(cap.init);
             // 对 boxed 闭包（heap fn / gc fn），所有捕获均进 env 数组；
@@ -680,12 +734,19 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
               envIdx++;
             }
           }
-          const envTypeIdx = input.typeInfo.registerClosureEnv(e, envSlots, allTps, implSelf);
+          const envTypeIdx = input.typeInfo.registerClosureEnv(
+            e,
+            envSlots,
+            allTps,
+            implSelf,
+            ownerImpl,
+            ownerImpl !== null ? fnName : undefined,
+          );
           // 栈闭包环境含 gc 捕获 → 在外层帧登记第 1 类 stack_closure_env 复合根（next/03 §3.2 / §7 规则 6）
           if (!isBoxed && envTypeIdx > 0) {
             allocComposite(`<closure_env@${e.span.startLine}:${e.span.startCol}>`, "stack_closure_env", envTypeIdx, e, e.span);
           }
-          // 递归为闭包体生成独立的 FnShadowPlan（FC-7）
+          // 递归为闭包体生成独立的 FnShadowPlan（FC-7；trait 默认方法内闭包按 ownerImpl 隔离）
           const clFnName = `${fnName}::closure@${e.span.startLine}:${e.span.startCol}`;
           const clPlan = lowerUnit(
             e,
@@ -699,8 +760,21 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
             implSelf,
             [...typeScopes, capTypeMap],
             false,
+            ownerImpl,
+            traitTps,
+            traitArgs,
           );
-          fnPlans.set(e, clPlan);
+          if (ownerImpl !== null) {
+            let clMap = defaultMethodClosurePlans.get(ownerImpl);
+            if (clMap === undefined) {
+              clMap = new Map();
+              defaultMethodClosurePlans.set(ownerImpl, clMap);
+            }
+            clMap.set(e, clPlan);
+            if (!fnPlans.has(e)) fnPlans.set(e, clPlan);
+          } else {
+            fnPlans.set(e, clPlan);
+          }
           break;
         }
 
@@ -1129,10 +1203,15 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
         const selfTy: TypeExpr = it.forType ?? it.target;
         const ownerName = it.forType !== null && it.forType.kind === "TypeName"
           ? nomName(it.forType)
-          : nomName(it.target);
+          : it.forType !== null && it.forType.kind === "TypeSlice"
+            ? "[]"
+            : nomName(it.target);
         const host = hostOfImpl(it);
+        const overridden = new Set<string>();
         for (const m of it.members) {
-          if (m.kind !== "FnDecl" || m.body === null) continue;
+          if (m.kind !== "FnDecl") continue;
+          overridden.add(m.name);
+          if (m.body === null) continue;
           const hook = isDropHook(m, host);
           const plan = lowerUnit(
             m,
@@ -1148,6 +1227,38 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
             hook,
           );
           fnPlans.set(m, plan);
+        }
+        // 按每个 impl 展开未覆写的 trait 默认方法体（对齐 gen.ts:1523-1565 emitImplBody）
+        const trait = it.forType !== null ? input.traits.get(nomName(it.target)) : undefined;
+        if (trait !== undefined) {
+          const traitTps = trait.typeParams;
+          const traitArgs = it.target.segArgs[it.target.segArgs.length - 1] ?? [];
+          for (const m of trait.members) {
+            if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
+            const hook = isDropHook(m, host);
+            const plan = lowerUnit(
+              m,
+              `${ownerName}.${m.name}`,
+              m.params,
+              m.ret?.type ?? null,
+              m.body,
+              null,
+              m,
+              it.typeParams,
+              selfTy,
+              [],
+              hook,
+              it,
+              traitTps,
+              traitArgs,
+            );
+            let implMap = defaultMethodPlans.get(it);
+            if (implMap === undefined) {
+              implMap = new Map();
+              defaultMethodPlans.set(it, implMap);
+            }
+            implMap.set(m, plan);
+          }
         }
       } else if (it.kind === "BlueprintTestBlock") {
         const plan = lowerUnit(it, `test:${it.desc}`, [], null, it.body, null, null, [], null, [], false);
@@ -1171,5 +1282,9 @@ export function lowerModuleRoots(input: RootsLoweringInput): Map<FnPlanKey, FnSh
     }
   }
 
-  return fnPlans;
+  return {
+    fnPlans,
+    defaultMethodPlans,
+    defaultMethodClosurePlans,
+  };
 }

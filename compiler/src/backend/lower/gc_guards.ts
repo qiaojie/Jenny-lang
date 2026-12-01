@@ -69,6 +69,7 @@ export interface LowerMethodInfo {
   readonly owner: string;
   readonly implDecl?: ImplDecl;
   readonly implId?: string;
+  readonly viaDefault?: boolean;
 }
 
 export interface LowerVariantInfo {
@@ -144,6 +145,8 @@ export interface GcNarrowTarget {
 
 export interface GcGuardSiteInfo {
   readonly ownerFn: FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert;
+  /** 仅当站点来自按 impl 展开的 trait 默认方法（或其内闭包）时设置，用于多 impl 隔离 */
+  readonly ownerImpl?: ImplDecl;
   readonly astNode: object;
   readonly kind: GcGuardSiteKind;
   readonly capabilities: readonly GcGuardCapability[];
@@ -158,6 +161,8 @@ export interface GcGuardSiteIndex {
   readonly sites: readonly GcGuardSiteInfo[];
   readonly byNode: ReadonlyMap<object, readonly GcGuardSiteInfo[]>;
   readonly byFn: ReadonlyMap<FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert, readonly GcGuardSiteInfo[]>;
+  /** 按 impl 展开的 trait 默认方法守卫点位索引（ImplDecl → 默认 FnDecl / 内层 ClosureExpr → 守卫列表） */
+  readonly byDefaultMethod: ReadonlyMap<ImplDecl, ReadonlyMap<FnDecl | Extract<Expr, { kind: "ClosureExpr" }>, readonly GcGuardSiteInfo[]>>;
 }
 
 /** 不依赖 JsGen 实例的只读分析上下文 */
@@ -172,10 +177,13 @@ export interface GcGuardCtx {
   readonly userTraitSupertraits: ReadonlyMap<string, readonly string[]>;
   readonly constKeys: ReadonlySet<string>;
   readonly implConstKeys: ReadonlySet<string>;
+  readonly implConstNames?: ReadonlySet<string>;
   readonly variants: ReadonlyMap<string, LowerVariantInfo>;
   readonly curFnDecl: FnDecl | null;
   readonly implTps: readonly TypeParam[];
   readonly implSelf: TypeExpr | null;
+  readonly traitTps?: readonly TypeParam[];
+  readonly traitArgs?: readonly TypeExpr[];
   readonly fnTypeParamNames: ReadonlySet<string>;
   readonly fnTypeSetParamNames: ReadonlySet<string>;
   readonly uncheckSeqs: ReadonlySet<string>;
@@ -192,27 +200,35 @@ export function isRangeExpr(e: Expr): boolean {
 }
 
 export function resolveTypeInCtx(
-  ctx: Pick<GcGuardCtx, "simpleTypeAliases">,
+  ctx: Pick<GcGuardCtx, "simpleTypeAliases" | "traitTps" | "traitArgs">,
   t: TypeExpr | null,
   seen: Set<string> = new Set(),
 ): TypeExpr | null {
   if (t === null) return null;
-  if (t.kind === "TypeName" && (t.segArgs[t.segArgs.length - 1]?.length ?? 0) === 0) {
-    const name = nomName(t);
+  const cur =
+    ctx.traitTps !== undefined && ctx.traitTps.length > 0 && ctx.traitArgs !== undefined && ctx.traitArgs.length > 0
+      ? substTypeParamsStatic(t, ctx.traitTps, ctx.traitArgs)
+      : t;
+  if (cur.kind === "TypeName" && (cur.segArgs[cur.segArgs.length - 1]?.length ?? 0) === 0) {
+    const name = nomName(cur);
     const target = ctx.simpleTypeAliases.get(name);
     if (target !== undefined && !seen.has(name)) {
       seen.add(name);
       return resolveTypeInCtx(ctx, target, seen);
     }
   }
-  return t;
+  return cur;
 }
 
 export function resolveTypeFullInCtx(
-  ctx: Pick<GcGuardCtx, "simpleTypeAliases" | "rawTypeAliases" | "implSelf">,
+  ctx: Pick<GcGuardCtx, "simpleTypeAliases" | "rawTypeAliases" | "implSelf" | "traitTps" | "traitArgs">,
   t: TypeExpr,
 ): TypeExpr {
-  const s = substSelfType(t, ctx.implSelf);
+  const t0 =
+    ctx.traitTps !== undefined && ctx.traitTps.length > 0 && ctx.traitArgs !== undefined && ctx.traitArgs.length > 0
+      ? substTypeParamsStatic(t, ctx.traitTps, ctx.traitArgs)
+      : t;
+  const s = substSelfType(t0, ctx.implSelf);
   const x = expandAliasWithMap(s, ctx.rawTypeAliases);
   return resolveTypeInCtx(ctx, x) ?? x;
 }
@@ -277,7 +293,13 @@ export function isStaticPathInCtx(ctx: GcGuardCtx, e: Extract<Expr, { kind: "Fie
   if (identOwner && ctx.fnTypeSetParamNames.has(rawName)) return true;
   const owner = so.owner;
   const implId = e.inst?.call?.implId;
-  if (implId !== undefined && ctx.implConstKeys.has(`${implId}#${e.name}`)) return true;
+  if (
+    implId !== undefined &&
+    (ctx.implConstKeys.has(`${implId}#${e.name}`) ||
+      (ctx.implConstNames !== undefined && (ctx.implConstNames.has(`${owner}.${e.name}`) || ctx.implConstNames.has(`${rawName}.${e.name}`))))
+  ) {
+    return true;
+  }
   if (ctx.constKeys.has(`${owner}.${e.name}`) || ctx.constKeys.has(`${rawName}.${e.name}`)) return true;
   if (SCALARS.has(owner)) return true;
   if (identOwner && ctx.fnTypeParamNames.has(rawName)) return true;
@@ -680,6 +702,7 @@ export interface GuardAnalysisInput {
   readonly userTraitSupertraits: ReadonlyMap<string, readonly string[]>;
   readonly constKeys: ReadonlySet<string>;
   readonly implConstKeys: ReadonlySet<string>;
+  readonly implConstNames?: ReadonlySet<string>;
   readonly variants: ReadonlyMap<string, LowerVariantInfo>;
   readonly predIndex: PredIndex;
 }
@@ -822,6 +845,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
   const allSites: GcGuardSiteInfo[] = [];
   const byNode = new Map<object, GcGuardSiteInfo[]>();
   const byFn = new Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert, GcGuardSiteInfo[]>();
+  const byDefaultMethod = new Map<ImplDecl, Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }>, GcGuardSiteInfo[]>>();
 
   const recordSite = (info: GcGuardSiteInfo): void => {
     allSites.push(info);
@@ -831,6 +855,16 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
     const fList = byFn.get(info.ownerFn) ?? [];
     fList.push(info);
     byFn.set(info.ownerFn, fList);
+    if (info.ownerImpl !== undefined && (info.ownerFn.kind === "FnDecl" || info.ownerFn.kind === "ClosureExpr")) {
+      let im = byDefaultMethod.get(info.ownerImpl);
+      if (im === undefined) {
+        im = new Map();
+        byDefaultMethod.set(info.ownerImpl, im);
+      }
+      const dList = im.get(info.ownerFn) ?? [];
+      dList.push(info);
+      im.set(info.ownerFn, dList);
+    }
   };
 
   type ScopeStack = Map<string, TypeExpr | null>[];
@@ -841,6 +875,8 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
     curFnDecl: FnDecl | null,
     implTps: readonly TypeParam[],
     implSelf: TypeExpr | null,
+    traitTps?: readonly TypeParam[],
+    traitArgs?: readonly TypeExpr[],
   ): GcGuardCtx => {
     const fnTps = [...(curFnDecl?.typeParams ?? []), ...implTps].filter((tp) => !tp.isConst);
     const fnTypeParamNames = new Set(fnTps.map((tp) => tp.name));
@@ -862,10 +898,12 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       userTraitSupertraits: input.userTraitSupertraits,
       constKeys: input.constKeys,
       implConstKeys: input.implConstKeys,
+      implConstNames: input.implConstNames,
       variants: input.variants,
       curFnDecl,
       implTps,
       implSelf,
+      ...(traitTps !== undefined && traitTps.length > 0 ? { traitTps, traitArgs } : {}),
       fnTypeParamNames,
       fnTypeSetParamNames,
       uncheckSeqs,
@@ -900,7 +938,12 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
     targetGcTy: TypeExpr | null,
     capabilities: readonly GcGuardCapability[],
     span: SourceSpan,
-    extra?: { readonly peeled?: PeeledGcEdge; readonly lvaluePeeled?: PeeledLValueGcEdge; readonly selfMode?: "Read" | "Reserve" | "Dynamic" },
+    extra?: {
+      readonly peeled?: PeeledGcEdge;
+      readonly lvaluePeeled?: PeeledLValueGcEdge;
+      readonly selfMode?: "Read" | "Reserve" | "Dynamic";
+      readonly ownerImpl?: ImplDecl;
+    },
   ): void => {
     const entry: GcGuardAuditEntry = {
       fnName,
@@ -914,6 +957,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
     };
     recordSite({
       ownerFn,
+      ...(extra?.ownerImpl !== undefined ? { ownerImpl: extra.ownerImpl } : {}),
       astNode,
       kind,
       capabilities,
@@ -934,9 +978,26 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
     implTps: readonly TypeParam[],
     implSelf: TypeExpr | null,
     body: Block | Expr,
+    ownerImpl?: ImplDecl,
+    traitTps?: readonly TypeParam[],
+    traitArgs?: readonly TypeExpr[],
   ): void => {
     const allTps = [...(curFnDecl?.typeParams ?? []), ...implTps];
-    const ctx = makeCtx(scopes, uncheckSeqs, curFnDecl, implTps, implSelf);
+    const ctx = makeCtx(scopes, uncheckSeqs, curFnDecl, implTps, implSelf, traitTps, traitArgs);
+    const emitBodyGuard = (
+      astNode: object,
+      kind: GcGuardSiteKind,
+      pathText: string,
+      targetGcTy: TypeExpr | null,
+      capabilities: readonly GcGuardCapability[],
+      span: SourceSpan,
+      extra?: { readonly peeled?: PeeledGcEdge; readonly lvaluePeeled?: PeeledLValueGcEdge; readonly selfMode?: "Read" | "Reserve" | "Dynamic" },
+    ): void => {
+      emitGuard(ownerFn, fnName, astNode, kind, pathText, targetGcTy, capabilities, span, {
+        ...extra,
+        ...(ownerImpl !== undefined ? { ownerImpl } : {}),
+      });
+    };
 
     const checkNarrowCond = (cond: Expr): void => {
       if (cond.kind === "BinaryExpr" && cond.op === "&&") {
@@ -946,9 +1007,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       }
       const narrow = extractGcNarrowTarget(ctx, cond);
       if (narrow !== null) {
-        emitGuard(
-          ownerFn,
-          fnName,
+        emitBodyGuard(
           cond,
           "nullable_narrow",
           printExpr(narrow.expr, 0, ""),
@@ -973,9 +1032,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       if (peeled !== null && !peeled.nullable) {
         const hasBorrowedUnique = binds.some((b) => (mode === "borrowAll" || !b.own) && isPossiblyUnique(b.ty, allTps));
         if (hasBorrowedUnique) {
-          emitGuard(
-            ownerFn,
-            fnName,
+          emitBodyGuard(
             siteNode,
             "match_pat_borrow",
             printExpr(target, 0, ""),
@@ -1012,9 +1069,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
               const peeled = peelLastGcEdge(ctx, c.target);
               if (peeled !== null && !peeled.nullable) {
                 handledAsMethod = true;
-                emitGuard(
-                  ownerFn,
-                  fnName,
+                emitBodyGuard(
                   e,
                   "method_recv",
                   printExpr(c.target, 0, ""),
@@ -1033,9 +1088,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
                 if (isGcRefBuiltinMethod(c.name)) {
                   const peeled = peelLastGcEdge(ctx, c.target);
                   if (peeled !== null) {
-                    emitGuard(
-                      ownerFn,
-                      fnName,
+                    emitBodyGuard(
                       e,
                       "method_recv",
                       printExpr(c.target, 0, ""),
@@ -1050,9 +1103,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
                   const caps: readonly GcGuardCapability[] = sm === "Read"
                     ? ["KA", "KB_Read"]
                     : ["KA", "KB_Reserve", "KB_Write"];
-                  emitGuard(
-                    ownerFn,
-                    fnName,
+                  emitBodyGuard(
                     e,
                     "method_recv",
                     printExpr(c.target, 0, ""),
@@ -1073,9 +1124,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
                 const caps: readonly GcGuardCapability[] = sm === "Read"
                   ? ["KA", "KB_Read"]
                   : ["KA", "KB_Reserve", "KB_Write"];
-                emitGuard(
-                  ownerFn,
-                  fnName,
+                emitBodyGuard(
                   e,
                   "method_recv",
                   printExpr(c.target, 0, ""),
@@ -1091,33 +1140,29 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
             walkExpr(e.callee);
           }
 
-          // 调用实参：call_arg_read / call_arg_mut
+          // 调用实参：call_arg_read / call_arg_mut（span 对齐 gen.ts:5016 arg.value.span）
           for (const arg of e.args) {
             if (arg.mode !== "own" && arg.value.kind !== "OwnExpr") {
               const peeled = peelLastGcEdge(ctx, arg.value);
               if (peeled !== null) {
                 if (arg.mode === "mut" && !peeled.nullable) {
-                  emitGuard(
-                    ownerFn,
-                    fnName,
+                  emitBodyGuard(
                     arg.value,
                     "call_arg_mut",
                     printExpr(arg.value, 0, ""),
                     peeled.gcTy,
                     ["KA", "KB_Reserve", "KB_Write"],
-                    arg.span,
+                    arg.value.span,
                     { peeled },
                   );
                 } else if (arg.mode !== "mut") {
-                  emitGuard(
-                    ownerFn,
-                    fnName,
+                  emitBodyGuard(
                     arg.value,
                     "call_arg_read",
                     printExpr(arg.value, 0, ""),
                     peeled.gcTy,
                     ["KA", "KB_Read"],
-                    arg.span,
+                    arg.value.span,
                     { peeled },
                   );
                 }
@@ -1135,9 +1180,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
             for (const side of [e.left, e.right]) {
               const peeled = peelLastGcEdge(ctx, side);
               if (peeled !== null) {
-                emitGuard(
-                  ownerFn,
-                  fnName,
+                emitBodyGuard(
                   side,
                   "call_arg_read",
                   printExpr(side, 0, ""),
@@ -1159,9 +1202,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
           if (hasUserUnaryOperatorInCtx(ctx, ot, e.op)) {
             const peeled = peelLastGcEdge(ctx, e.operand);
             if (peeled !== null) {
-              emitGuard(
-                ownerFn,
-                fnName,
+              emitBodyGuard(
                 e.operand,
                 "call_arg_read",
                 printExpr(e.operand, 0, ""),
@@ -1240,9 +1281,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
                 const caps: readonly GcGuardCapability[] = cap.mode === "mut"
                   ? ["KA", "KB_Reserve", "KB_Write"]
                   : ["KA", "KB_Read"];
-                emitGuard(
-                  ownerFn,
-                  fnName,
+                emitBodyGuard(
                   cap,
                   "closure_capture",
                   printExpr(cap.init, 0, ""),
@@ -1257,7 +1296,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
           for (const cap of e.captures) {
             if (cap.init !== null) walkExpr(cap.init);
           }
-          // 递归分析闭包体，以 ClosureExpr 自身作为 ownerFn
+          // 递归分析闭包体，以 ClosureExpr 自身作为 ownerFn（trait 默认方法内闭包透传 ownerImpl）
           const clScope = new Map<string, TypeExpr | null>();
           for (const cap of e.captures) {
             const cTy = cap.init !== null ? resolveExprGcTyInCtx(ctx, cap.init) : ctx.lookupLocalType(cap.name);
@@ -1267,7 +1306,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
             clScope.set(p.name, p.type);
           }
           const clFnName = `${fnName}::closure@${e.span.startLine}:${e.span.startCol}`;
-          analyzeBody(e, clFnName, [...scopes, clScope], new Set(uncheckSeqs), curFnDecl, implTps, implSelf, e.body);
+          analyzeBody(e, clFnName, [...scopes, clScope], new Set(uncheckSeqs), curFnDecl, implTps, implSelf, e.body, ownerImpl, traitTps, traitArgs);
           break;
         }
 
@@ -1381,9 +1420,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
           const peeled = peelLastGcEdgeInLValue(ctx, s.target, s.target.base);
           if (peeled !== null) {
             const targetGc = lvalueTargetGcType(ctx, s.target, peeled.lastGcIdx);
-            emitGuard(
-              ownerFn,
-              fnName,
+            emitBodyGuard(
               s,
               "write_checkpoint",
               printLValue(s.target),
@@ -1440,9 +1477,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
             if (peeled !== null && !peeled.nullable) {
               const elemTyForUnique = s.second !== null ? (secondTy ?? itemTy) : itemTy;
               if (isPossiblyUnique(elemTyForUnique, allTps)) {
-                emitGuard(
-                  ownerFn,
-                  fnName,
+                emitBodyGuard(
                   s,
                   "for_unique_iter",
                   printExpr(s.iter, 0, ""),
@@ -1530,12 +1565,36 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
         const selfTy: TypeExpr = it.forType ?? it.target;
         const ownerName = it.forType !== null && it.forType.kind === "TypeName"
           ? nomName(it.forType)
-          : nomName(it.target);
+          : it.forType !== null && it.forType.kind === "TypeSlice"
+            ? "[]"
+            : nomName(it.target);
+        const overridden = new Set<string>();
         for (const m of it.members) {
-          if (m.kind !== "FnDecl" || m.body === null) continue;
+          if (m.kind !== "FnDecl") continue;
+          overridden.add(m.name);
+          if (m.body === null) continue;
           const s0 = new Map<string, TypeExpr | null>();
           for (const p of m.params) s0.set(p.name, p.isSelf ? selfTy : p.type);
           analyzeBody(m, `${ownerName}.${m.name}`, [s0], new Set(), m, it.typeParams, selfTy, m.body);
+        }
+        // 按每个 impl 展开未覆写的 trait 默认方法体（对齐 gen.ts:1523-1565 emitImplBody）
+        const trait = it.forType !== null ? input.traits.get(nomName(it.target)) : undefined;
+        if (trait !== undefined) {
+          const traitTps = trait.typeParams;
+          const traitArgs = it.target.segArgs[it.target.segArgs.length - 1] ?? [];
+          for (const m of trait.members) {
+            if (m.kind !== "FnDecl" || m.body === null || overridden.has(m.name)) continue;
+            const s0 = new Map<string, TypeExpr | null>();
+            for (const p of m.params) {
+              let pTy: TypeExpr | null = p.isSelf ? selfTy : p.type;
+              if (pTy !== null && traitTps.length > 0 && traitArgs.length > 0) {
+                pTy = substTypeParamsStatic(pTy, traitTps, traitArgs);
+              }
+              if (pTy !== null) pTy = substSelfType(pTy, selfTy);
+              s0.set(p.name, pTy);
+            }
+            analyzeBody(m, `${ownerName}.${m.name}`, [s0], new Set(), m, it.typeParams, selfTy, m.body, it, traitTps, traitArgs);
+          }
         }
       } else if (it.kind === "BlueprintTestBlock") {
         analyzeBody(it, `test:${it.desc}`, [new Map()], new Set(), null, [], null, it.body);
@@ -1548,7 +1607,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
     }
   }
 
-  // 按确定性源码位置排序（file, line, col, kind, pathText）
+  // 按确定性源码位置排序（file, line, col, kind, pathText, fnName）
   const sortedEntries = allSites
     .map((s) => ({ s, sp: s.span }))
     .sort((a, b) => {
@@ -1556,7 +1615,8 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       if (a.sp.startLine !== b.sp.startLine) return a.sp.startLine - b.sp.startLine;
       if (a.sp.startCol !== b.sp.startCol) return a.sp.startCol - b.sp.startCol;
       if (a.s.kind !== b.s.kind) return a.s.kind < b.s.kind ? -1 : 1;
-      return a.s.entry.pathText < b.s.entry.pathText ? -1 : a.s.entry.pathText > b.s.entry.pathText ? 1 : 0;
+      if (a.s.entry.pathText !== b.s.entry.pathText) return a.s.entry.pathText < b.s.entry.pathText ? -1 : 1;
+      return a.s.entry.fnName < b.s.entry.fnName ? -1 : a.s.entry.fnName > b.s.entry.fnName ? 1 : 0;
     })
     .map((x) => x.s.entry);
 
@@ -1571,7 +1631,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
   };
 
   return {
-    guardSites: { sites: allSites, byNode, byFn },
+    guardSites: { sites: allSites, byNode, byFn, byDefaultMethod },
     guardAuditReport,
   };
 }

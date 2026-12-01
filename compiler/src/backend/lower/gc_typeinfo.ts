@@ -15,6 +15,7 @@ import type {
   ErrorDecl,
   Expr,
   FieldDecl,
+  ImplDecl,
   ModuleFile,
   StaticDecl,
   StructDecl,
@@ -119,6 +120,8 @@ export interface GcTypeInfoRegistry {
   readonly typeTable: readonly GcTypeTableEntry[];
   readonly typeIdxByKey: ReadonlyMap<string, number>;
   readonly closureEnvTypeIdx: ReadonlyMap<Extract<Expr, { kind: "ClosureExpr" }>, number>;
+  /** 按 impl 展开的 trait 默认方法内闭包环境 typeIdx（多 impl 共享同一默认方法 AST 时互不串号） */
+  readonly defaultMethodClosureEnvTypeIdx: ReadonlyMap<ImplDecl, ReadonlyMap<Extract<Expr, { kind: "ClosureExpr" }>, number>>;
   readonly handlePayloadTypeIdx: ReadonlyMap<Extract<Expr, { kind: "NewExpr" }>, number>;
   readonly allocTypeIdx: ReadonlyMap<Extract<Expr, { kind: "NewExpr" }>, number>;
   readonly unsupportedHosts: readonly UnsupportedGcHost[];
@@ -129,6 +132,8 @@ export interface GcTypeInfoRegistry {
     slots: readonly ClosureEnvSlotInput[],
     typeParams?: readonly TypeParam[],
     selfTy?: TypeExpr | null,
+    ownerImpl?: ImplDecl | null,
+    ownerPrefix?: string,
   ): number;
   recordHandlePayload(expr: Extract<Expr, { kind: "NewExpr" }>, payloadTy: TypeExpr | null, typeParams?: readonly TypeParam[], selfTy?: TypeExpr | null): number;
   recordAllocType(expr: Extract<Expr, { kind: "NewExpr" }>, concreteTy: TypeExpr | null, typeParams?: readonly TypeParam[], selfTy?: TypeExpr | null): number;
@@ -298,6 +303,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
   const typeTable: GcTypeTableEntry[] = [{ idx: 0, key: "<none>", desc: { kind: "none" } }];
   const typeIdxByKey = new Map<string, number>([["<none>", 0]]);
   const closureEnvTypeIdx = new Map<Extract<Expr, { kind: "ClosureExpr" }>, number>();
+  const defaultMethodClosureEnvTypeIdx = new Map<ImplDecl, Map<Extract<Expr, { kind: "ClosureExpr" }>, number>>();
   const handlePayloadTypeIdx = new Map<Extract<Expr, { kind: "NewExpr" }>, number>();
   const allocTypeIdx = new Map<Extract<Expr, { kind: "NewExpr" }>, number>();
   const unsupportedHosts: UnsupportedGcHost[] = [];
@@ -624,15 +630,23 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
     }
   };
 
-  /** 规则 6：合成并登记闭包环境描述符（覆盖栈闭包、heap fn、gc fn） */
+  /** 规则 6：合成并登记闭包环境描述符（覆盖栈闭包、heap fn、gc fn 及按 impl 展开的 trait 默认方法内闭包） */
   const registerClosureEnv = (
     closure: Extract<Expr, { kind: "ClosureExpr" }>,
     slots: readonly ClosureEnvSlotInput[],
     typeParams: readonly TypeParam[] = [],
     selfTy: TypeExpr | null = null,
+    ownerImpl: ImplDecl | null = null,
+    ownerPrefix?: string,
   ): number => {
-    const existing = closureEnvTypeIdx.get(closure);
-    if (existing !== undefined) return existing;
+    if (ownerImpl !== null) {
+      const implMap = defaultMethodClosureEnvTypeIdx.get(ownerImpl);
+      const existingImpl = implMap?.get(closure);
+      if (existingImpl !== undefined) return existingImpl;
+    } else {
+      const existing = closureEnvTypeIdx.get(closure);
+      if (existing !== undefined) return existing;
+    }
     const descSlots: { readonly envIdx: number; readonly name: string; readonly descIdx: number }[] = [];
     for (const s of slots) {
       const descIdx = registerTypeDesc(s.type, typeParams, { allowStackView: true, selfTy });
@@ -640,16 +654,29 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
         descSlots.push({ envIdx: s.envIdx, name: s.name, descIdx });
       }
     }
+    const recordIdx = (idx: number): number => {
+      if (ownerImpl !== null) {
+        let implMap = defaultMethodClosureEnvTypeIdx.get(ownerImpl);
+        if (implMap === undefined) {
+          implMap = new Map();
+          defaultMethodClosureEnvTypeIdx.set(ownerImpl, implMap);
+        }
+        implMap.set(closure, idx);
+        if (!closureEnvTypeIdx.has(closure)) closureEnvTypeIdx.set(closure, idx);
+      } else {
+        closureEnvTypeIdx.set(closure, idx);
+      }
+      return idx;
+    };
     if (descSlots.length === 0) {
-      closureEnvTypeIdx.set(closure, 0);
-      return 0;
+      return recordIdx(0);
     }
     const sp = closure.span;
-    const closureId = `closure@${sp.file}:${sp.startLine}:${sp.startCol}`;
+    const prefix = ownerPrefix !== undefined && ownerPrefix !== "" ? `${ownerPrefix}@` : "";
+    const closureId = `${prefix}closure@${sp.file}:${sp.startLine}:${sp.startCol}`;
     const key = `closure_env(${closureId}:${descSlots.map((x) => `${x.envIdx}=${x.name}@${x.descIdx}`).join(",")})`;
     const idx = commitDesc(key, { kind: "closure_env", closureId, slots: descSlots });
-    closureEnvTypeIdx.set(closure, idx);
-    return idx;
+    return recordIdx(idx);
   };
 
   const recordHandlePayload = (
@@ -708,6 +735,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
     typeTable,
     typeIdxByKey,
     closureEnvTypeIdx,
+    defaultMethodClosureEnvTypeIdx,
     handlePayloadTypeIdx,
     allocTypeIdx,
     unsupportedHosts,
