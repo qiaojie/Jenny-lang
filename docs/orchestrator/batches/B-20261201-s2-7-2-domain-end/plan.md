@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -125,6 +125,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-2-domain-end。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m27s
 - **相关产出**：提交 `b936b4e5`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-12-02 04:00:44 +09:00）
+
+- **做了什么**：上轮退回的问题是：析构函数里只出了一次普通故障，却被误报成致命的“拆除期间二次故障”。返工后，运行时会记住“正在往外抛的是哪个故障”，同一个故障往外传时不再重复计数，只有真出现第二个故障才升格。我重跑了上轮的复现用例，结果都对了；又加了 7 个刁钻用例，确认真正的二次故障仍然会被拦下，撤回修复的 3 刀变异也全部被测试抓红。整单通过，T17 临时措施和 D333 都已在台账上标记为已验收。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m6s · 测试耗时 4m24s · Token 5.37M（in 38 / out 21.7k / think 5.5k / cache 5.29M） · $1.97 · 21 轮
+- **相关产出**：提交 `45bc2bc6` · [docs/tests/2026-12-01_s2_7_2_domain_end_acceptance_rework.md](../../../tests/2026-12-01_s2_7_2_domain_end_acceptance_rework.md) · [docs/tests/2026-12-01_s2_7_2_domain_end_probes/README.md](../../../tests/2026-12-01_s2_7_2_domain_end_probes/README.md) · [docs/tests/2026-12-01_s2_7_2_domain_end_probes/h04_rework.jn](../../../tests/2026-12-01_s2_7_2_domain_end_probes/h04_rework.jn) · [docs/tests/2026-12-01_s2_7_2_domain_end_probes/h05_gc_cascade.jn](../../../tests/2026-12-01_s2_7_2_domain_end_probes/h05_gc_cascade.jn) · [docs/handoff/T-20261201-s2-7-2-domain-end.md](../../../handoff/T-20261201-s2-7-2-domain-end.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-02 04:00:47 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（8c52f119，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `8c52f119`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -132,15 +144,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h37m（Agent 1h26m + 测试 11m25s）
-- **累计 Token 与费用**：agy 2.15M · claude 11.13M ($6.09)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h48m（Agent 1h32m + 测试 15m49s）
+- **累计 Token 与费用**：agy 2.15M · claude 16.49M ($8.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 10 项）**：
   - 用户决策 Q1 选 A 与 D333 同单闭环：每 test 独立句柄表执行第 2.1～7 步、? 错误出口走完整正常域结束、可恢复 Fault 异常出口执行第 1 步退栈（二次可恢复故障立即升格 FAULT_DURING_TEARDOWN，关闭 D333；保持 jrt_tests.ts:6571 单次直调 rt.exit 基线不变）。
   - exec_tests.ts:66 裸调用辅助 call(ld, name) 同步补 beginGcDomain/closeGcDomain 以匹配每 test 独立句柄表（解决 D148 guard 4 格复跑在已关闭旧域上的问题，不改变任何用例期望与语义）。
   - 撤回变异 W2 首轮发现 K7-V05/V06 的二次故障落在 sweepTeardownField 而未覆盖第 2.1/2.3 步的 recordTeardownFault；已在提交 d9c46883 于 E18 #133 补锁第 2.1/2.3 步二次故障升格，W2a 与 W2b 均实测必红。
   - 退役 T17 后删去 W0308-P3/case.jn 陈旧 // exec: skip 并同步 regression_catalog.md E16 行；E23 ref_exec 接受且干净 544→548 (+4)、接受但未验证 225→221 (-4)、fail 5→0 (-5)，两档审计缺陷 0；台账 T17 已退役、D333 已修（均待独立验收）。
   - 新建本批次 docs/orchestrator/batches/B-20261201-s2-7-2-domain-end/fuzz_seeds.json 顺序领号 124262000（phase: IMPLEMENTING），未修改全局 docs/tests/fuzz_seeds.json。
   - 返工轮 R1 根本修复：在 JnGcHeapDomain 增设 inFlightTeardownFault 并在 Runtime 统一按故障对象同一性区分在途故障续抛与新二次故障，同步修复 drainDestroyQueue 保存/恢复外层 teardownFaulting 与 inFlightTeardownFault 防误清；E20 计数 153 -> 154（+1，新增 H01/H08/H09 与 nested_double_fault 锁），E18 保持 133/133（K7 16/16），E23 保持接受且干净 548 / 健全性 0/0 / 审计 0，TEMP(T17) 0 命中，T17/D333 待独立验收复核收尾。
+  - gcRelease 的返工改动（进入时保存、退出时恢复外层的故障拆除状态）没有单独的测试锁：撤回后全部回归仍是绿的，故障名也不变，只是升格发生在哪一层不同。这是防御性收紧，建议处理 D332 时一起补锁。
+  - 首轮告知项仍然有效：jenny run 现在拒绝一切未识别的 -- 开关；按 Q1 选 A，可恢复故障出口会在第 1 步析构仍在作用域里的句柄和局部变量。
+  - 致命故障路径结束后可能仍有 gc 对象存活（探针 H21 有 2 个），这是规范允许的“不宣称全量清理”，不是泄漏判定出错。
+  - 台账收尾：D333 总览状态改为“已验收”，状态轨迹追加“已验收（根本）”；T17 状态列追加“已验收（根本）”；本轮没有新登记台账条目。
 <!-- ORCH:END:human_summary -->
