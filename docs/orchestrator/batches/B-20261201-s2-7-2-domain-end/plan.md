@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 待处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
+| P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 已处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -100,6 +100,12 @@
 - **做了什么**：已完成 S2.7-2 全部实现与提交态自检（提交 e8523a4a / d9c46883 / 53c9db8b）：实现了 next/03 §12 域结束第 2～7 步三层续点与单点故障落点、rc_only 第 5 步 Tarjan SCC 查环（先报 GC_CYCLE_LEAK_DETECTED 再清扫）与 --strict-gc-cycles 开关；按决策 Q1 选 A 落地每 test 独立句柄表、? 错误返回完整域结束与可恢复 Fault 第 1 步退栈（同单关闭 D333）；彻底退役临时措施 T17 并清理 W0308-P3 陈旧 exec: skip；通过 K7 全部 16/16 形式化向量回放（0 跳过）与 35 号 M5 全部 8 条 A13-R 运行时用例；在导出副本上完成全量 regress 44/44、impact_scan 0 预测外变化、新种子 124262000 两档 fuzz 0 缺陷、10 刀撤回变异 W1～W10 全部必红及 preflight 退出码 0，现可交 claude-acceptance 独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45m2s · 测试耗时 0s · Token 818.0k（in 662.7k / out 155.3k / think 47.5k / cache 32.01M） · 3 轮
 - **相关产出**：提交 `53c9db8b` · [docs/log/tasks/T-20261201-s2-7-2-domain-end.md](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [docs/handoff/T-20261201-s2-7-2-domain-end.md](../../../handoff/T-20261201-s2-7-2-domain-end.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-02 03:19:45 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-2-domain-end。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m30s
+- **相关产出**：提交 `a9ed90a9`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -107,8 +113,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h3m（Agent 1h3m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h7m（Agent 1h3m + 测试 3m30s）
 - **累计 Token 与费用**：agy 1.90M · claude 1.68M ($1.43)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
 - **需你留意的任务事项（共 5 项）**：
