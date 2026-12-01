@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -94,6 +94,12 @@
 - **做了什么**：这一步只核对实施方写的设计方案，没有改代码。方案按规范把每个 test 结束时的第 2～7 步完整接上：残余强环在 cyclic 下会被回收；rc_only 下先报 GC_CYCLE_LEAK_DETECTED 再清理，加 --strict-gc-cycles 判失败。临时措施 T17 和台账 D333 同单收掉；您 12 月 2 日选的 A 方案也已写进设计。我对照代码发现一个必须补上的点：现有的标记引擎在扫描句柄表时，只把 Live 和 Deferred 两种状态的表项当根，方案新加的 Retained（防御保留）和 DestroyingItem（销毁中）这两种状态会被漏掉。不补的话，被保留或正在销毁的句柄所指的 gc 对象可能被提前清掉，相当于释放后又被使用。这个点和另外 5 条工程补充已写进补充要求，可以直接进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m2s · 测试耗时 0s · Token 1.68M（in 40 / out 12.1k / think 5.8k / cache 1.56M） · $1.43 · 22 轮
 - **相关产出**：提交 `d55f746f` · [docs/handoff/T-20261201-s2-7-2-domain-end.md](../../../handoff/T-20261201-s2-7-2-domain-end.md)
+
+#### 步骤 5：编码与自检（2026-12-02 03:16:11 +09:00）
+
+- **做了什么**：已完成 S2.7-2 全部实现与提交态自检（提交 e8523a4a / d9c46883 / 53c9db8b）：实现了 next/03 §12 域结束第 2～7 步三层续点与单点故障落点、rc_only 第 5 步 Tarjan SCC 查环（先报 GC_CYCLE_LEAK_DETECTED 再清扫）与 --strict-gc-cycles 开关；按决策 Q1 选 A 落地每 test 独立句柄表、? 错误返回完整域结束与可恢复 Fault 第 1 步退栈（同单关闭 D333）；彻底退役临时措施 T17 并清理 W0308-P3 陈旧 exec: skip；通过 K7 全部 16/16 形式化向量回放（0 跳过）与 35 号 M5 全部 8 条 A13-R 运行时用例；在导出副本上完成全量 regress 44/44、impact_scan 0 预测外变化、新种子 124262000 两档 fuzz 0 缺陷、10 刀撤回变异 W1～W10 全部必红及 preflight 退出码 0，现可交 claude-acceptance 独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 45m2s · 测试耗时 0s · Token 818.0k（in 662.7k / out 155.3k / think 47.5k / cache 32.01M） · 3 轮
+- **相关产出**：提交 `53c9db8b` · [docs/log/tasks/T-20261201-s2-7-2-domain-end.md](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [docs/handoff/T-20261201-s2-7-2-domain-end.md](../../../handoff/T-20261201-s2-7-2-domain-end.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,9 +107,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 18m56s（Agent 18m56s + 测试 0s）
-- **累计 Token 与费用**：agy 1.08M · claude 1.68M ($1.43)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h3m（Agent 1h3m + 测试 0s）
+- **累计 Token 与费用**：agy 1.90M · claude 1.68M ($1.43)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 用户决策 Q1 选 A 与 D333 同单闭环：每 test 独立句柄表执行第 2.1～7 步、? 错误出口走完整正常域结束、可恢复 Fault 异常出口执行第 1 步退栈（二次可恢复故障立即升格 FAULT_DURING_TEARDOWN，关闭 D333；保持 jrt_tests.ts:6571 单次直调 rt.exit 基线不变）。
+  - exec_tests.ts:66 裸调用辅助 call(ld, name) 同步补 beginGcDomain/closeGcDomain 以匹配每 test 独立句柄表（解决 D148 guard 4 格复跑在已关闭旧域上的问题，不改变任何用例期望与语义）。
+  - 撤回变异 W2 首轮发现 K7-V05/V06 的二次故障落在 sweepTeardownField 而未覆盖第 2.1/2.3 步的 recordTeardownFault；已在提交 d9c46883 于 E18 #133 补锁第 2.1/2.3 步二次故障升格，W2a 与 W2b 均实测必红。
+  - 退役 T17 后删去 W0308-P3/case.jn 陈旧 // exec: skip 并同步 regression_catalog.md E16 行；E23 ref_exec 接受且干净 544→548 (+4)、接受但未验证 225→221 (-4)、fail 5→0 (-5)，两档审计缺陷 0；台账 T17 已退役、D333 已修（均待独立验收）。
+  - 新建本批次 docs/orchestrator/batches/B-20261201-s2-7-2-domain-end/fuzz_seeds.json 顺序领号 124262000（phase: IMPLEMENTING），未修改全局 docs/tests/fuzz_seeds.json。
 <!-- ORCH:END:human_summary -->
