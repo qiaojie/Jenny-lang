@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261201-s2-7-2-domain-end",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 14400,
+    "accept_timeout_sec": 7200
+  },
+  "tasks": [
+    {
+      "id": "T-20261201-s2-7-2-domain-end",
+      "title": "S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17",
+      "handoff_path": "docs/handoff/T-20261201-s2-7-2-domain-end.md",
+      "step0_required": true,
+      "depends_on": []
+    }
+  ]
+}
