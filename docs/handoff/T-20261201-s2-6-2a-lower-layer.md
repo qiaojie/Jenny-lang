@@ -149,3 +149,19 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-01 11:43:57 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261201-s2-6-2a-lower-layer/decisions/T-20261201-s2-6-2a-lower-layer_Q1.md`
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工实现提交**：`9a8d8466`（`[agy-code] feat(compiler): S2.6-2a 返工——Trait 默认方法逐 impl 展开（F1/Q1=A）、drop 钩子类型实参传递（F2）与守卫精确能力锁定（F3/F4）`）
+- **任务日志**：[`docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md`](../log/tasks/T-20261201-s2-6-2a-lower-layer.md)（§9 返工轮）
+- **返工修复摘要（均为根本解决，零临时补丁）**：
+  1. **F1（按人工决策 Q1=A）**：`lowerModuleRoots` 与 `analyzeGcGuards` 对齐 `gen.ts:1523-1565` 按每个 `ImplDecl` 展开未覆写的 Trait 默认方法体（含 `Self` 与泛型 trait 实参替换、内层闭包按 `ownerImpl` 隔离、调用侧 `viaDefault` 登记）；在 `LoweredGcProgram` 上追加只读字段 `defaultMethodPlans`、`defaultMethodClosurePlans`、`defaultMethodClosureEnvTypeIdx`，在 `GcGuardSiteInfo` 增可选 `ownerImpl`，在 `GcGuardSiteIndex` 增 `byDefaultMethod`。
+  2. **F2**：`gc_roots.ts:hasTransitiveUserDrop` 对齐 `ownership_checker.ts:2757` 递归跟进 `TypeName` 非 const 类型实参并代入泛型结构体/枚举字段、补齐 `handle(own)`，覆盖 `Vec<Res>`、`SlotBuf<Res>`、`W<Res>`、`W<W<Res>>`、`OptWrap<Res>` 作用域退出与覆写的 `user_drop_hook` 安全点。
+  3. **F3**：`E44` #22 补 `fn[mut r = g.x]` 对照并对全部 8 种 `GcGuardSiteKind` 精确断言完整 `capabilities` 数组，全面锁定原存活变异 A5/A15/A18/A19/A20。
+  4. **F4**：`call_arg_read`/`call_arg_mut` 位置对齐 `gen.ts:5016` `arg.value.span`；`impl` 关联常量拆至 `implConstNames` 仅在存在 `implId` 时命中；`buildLowerGcInput` 补充 `installNameTable` 前置条件文档；同步更新 `regression_catalog.md` `E44` 基线为 `26 通过，0 失败`。
+- **G4 实测**：
+  - 导出副本 `node tools/regress.ts`：**44 / 44 项通过**（335.7s，`E44` 26/26、`E43` 22 文件 0 违规 29/29、`E40` 62 文件 0 绕过、`E37` 15/15、`E19` 0 错误）；`--catalog` 309/309 一致；
+  - `npm --prefix tools run typecheck`：0 错误；
+  - 导出副本 8 刀返工撤回变异（`A5`/`A15`/`A18`/`A19`/`A20`/`M-F1`/`M-F2`/`M-F4`）：**8 / 8 全部精准变红**；
+  - `patch_census.py`：全项 `+0`。

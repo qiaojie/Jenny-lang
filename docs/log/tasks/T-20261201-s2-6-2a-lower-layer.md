@@ -147,7 +147,7 @@
 1. **新登记临时措施 `T18`**：因 `S2.6-2a` 不改 `gen.ts` 代码逻辑，11 个纯分析型 `O` 定位与 `self` 模态函数在 `gen.ts` 与 `lower/gc_guards.ts` 间短暂并存两份，已按交接单 §2.2 领号 **`T18`** 登记在 `docs/ledger/compiler.md` 临时措施表，并在 `gc_guards.ts:1` 与 `gen.ts` 11 处旧方法上方加 `// TEMP(T18)` 注释；`S2.6-3` 接入 `lower/` 后须一并删除旧副本并退役 `T18`。
 2. **`heap? B` 描述符形状口径**：`gc_typeinfo.ts` 对 `gc? U` 输出 `{ kind: "gc_ref", nullable: true }`，对非 `gc` 复合体的 `T?`（包括 `(gc A, i64)?`、`heap? B`、`heap? dyn Trait`、`heap? fn`）统一输出 `{ kind: "nullable", innerIdx }`（外包 `heap_box` / `erased_heap_dyn` / `erased_heap_fn`），避免运行期 `heap_box` / 擦除分支在遇 `null` 时发生空值解包歧义，且与 `S2.6-2b` `RuntimeGcTypeDesc` 14 种 `kind` 契约完全兼容。
 3. **空字面量哨兵 `TypeName("null")` 兼容**：`decl_check` 为 `NullExpr` 写入的 `e.ty` 是未注册的 `TypeName { path: ["null"] }`；`gc_typeinfo.ts` 在 `FC-3` 未注册名义类型检查之前将其显式映射为 `typeIdx = 0`，并在 `gc_roots.ts` 跳过 `NullExpr`/`LiteralExpr` 的临时根分配。
-4. **`LowerGcInput` / `LoweredGcProgram` 可选只读扩展**：在不删改设计卡 §3.1 任何既有字段的前提下，为 `LowerGcInput` 补充 3 个可选只读索引字段（`constKeys`、`implConstKeys`、`variants`，缺省时自动推导），为 `LoweredGcProgram` 补充 `handlePayloadTypeIdx`、`allocTypeIdx`、`unsupportedHosts`，并在 `FnShadowPlan` 补充 `nullifyPoints`，供 `E44` 计划层断言与 `S2.6-3` 的 `gen.ts` 消费。
+4. **`LowerGcInput` / `LoweredGcProgram` 可选只读扩展**：在不删改设计卡 §3.1 任何既有字段的前提下，为 `LowerGcInput` 补充 4 个可选只读索引字段（`constKeys`、`implConstKeys`、`implConstNames`、`variants`，缺省时自动推导），为 `LoweredGcProgram` 补充 `defaultMethodPlans`、`defaultMethodClosurePlans`、`defaultMethodClosureEnvTypeIdx`、`handlePayloadTypeIdx`、`allocTypeIdx`、`unsupportedHosts`，并在 `FnShadowPlan` 补充 `nullifyPoints`、在 `GcGuardSiteInfo` 补充 `ownerImpl`、在 `GcGuardSiteIndex` 补充 `byDefaultMethod`，供 `E44` 计划层断言与 `S2.6-3` 的 `gen.ts` 消费。
 
 ---
 
@@ -159,13 +159,60 @@
 
 ## 8. 没做 / 交接
 
-- **实现提交**：`f9150afb`（`feat(compiler)`，含 `backend/lower/` 四文件、`gen.ts` 11 行 `TEMP(T18)` 注释、`tests/lower/gc_lower_tests.ts`、`regress.ts` `E44`、`regression_catalog.md`、`compiler.md` `T18`、`acceptance_sop.md`）。
+- **实现提交**：首轮 `f9150afb`；返工轮 `9a8d8466`。
 - **修法性质汇总**：
-  - 根本解决（新模块单一真值源）：`backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts` 与 `E44` 单测（1 项）；
+  - 根本解决（新模块单一真值源与返工结构修复）：`backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts` 与 `E44` 单测（含首轮 1 项 + 返工轮 F1～F4 4 项）；
   - 临时措施：`T18`（`gen.ts` 11 个旧分析方法与 `lower/gc_guards.ts` 过渡并存，计划随 `S2.6-3` 退役）；
   - 补丁：0 项；`patch_census` 增减全项 `+0`。
+- **台账说明**：首轮已登记 `T18`；返工轮未引入新临时措施、无需变更台账条目。
 - **已知未做（按交接单 §3 归后续单）**：
   - `gen.ts` / `run.ts` / `jenny.ts` 消费 `lower/` 及删除 `gen.ts` 11 个旧副本（归 `S2.6-3`）；
   - `compiler/runtime/` 审计模式与 `B2` 24 向量回放（归并行单 `S2.6-2b`）；
   - 范围外宿主（`async` 帧、`@tls static`、`FiberLocal`）的实现（归 `v0.4` / `D274`，本单仅失败关闭）。
 - **准出状态**：🔎 自检通过，待独立验收（`claude-acceptance`）。
+
+---
+
+## 9. 返工轮（决策 Q1 选 A：F1～F4 修复与提交态实测）
+
+- **触发来源**：独立验收报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance.md`](../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md)（`94077717`）与人工决策 Q1 选 A（`e55310b8`）。
+- **实现提交**：`9a8d8466`（`[agy-code] feat(compiler): S2.6-2a 返工——Trait 默认方法逐 impl 展开（F1/Q1=A）、drop 钩子类型实参传递（F2）与守卫精确能力锁定（F3/F4）`）。
+
+### 9.1 G2 先红
+
+在 `compiler/tests/lower/gc_lower_tests.ts` 先行新增 F1（#25 Trait 默认方法逐 `impl` 展开）、F2（#26 容器与泛型传递 `user_drop_hook` 安全点）与 F3（#22 全 8 类守卫点位含 `closure_capture` 只读/`mut` 对照的精确 `deepEqual` 能力断言）用例，在修改实现前执行：
+
+- `cd compiler && node tests/lower/gc_lower_tests.ts`：退出码 `1`，**`24 通过，2 失败`**（#25 报 `Cannot read properties of undefined (reading 'get')` 缺 `defaultMethodPlans`，#26 报 `vec_res_exit 期望至少 1 处 user_drop_hook 安全点，实得 0`），确认先红。
+
+### 9.2 返工修复明细（全部属根本解决，零临时补丁）
+
+| 项 | 问题 | 修法性质 | 改动位置与摘要 |
+| :-: | :--- | :-: | :--- |
+| **F1（Q1=A）** | Trait 默认方法体未被 `lower/` 降级 | 根本解决 | `gc_typeinfo.ts` 新增 `defaultMethodClosureEnvTypeIdx` 与 `registerClosureEnv(..., ownerImpl, ownerPrefix)` 按 `impl` 隔离缓存；`gc_guards.ts` `GcGuardSiteInfo` 增可选 `ownerImpl`、`GcGuardSiteIndex` 增 `byDefaultMethod`、`ImplDecl` 循环对齐 `gen.ts:1523-1565` 展开未覆写的默认方法体（含 `Self` 与泛型 trait 类型实参替换、内层闭包透传 `ownerImpl`）；`gc_roots.ts` `lowerModuleRoots` 同序按 `impl` 展开并产出 `defaultMethodPlans` 与 `defaultMethodClosurePlans`（KA 守卫从 `byDefaultMethod.get(ownerImpl)` 按 `impl` 隔离读取）；`index.ts` `buildLowerGcInput` 二遍登记未覆写默认方法到 `methods`（`viaDefault: true`），`LoweredGcProgram` 追加 3 个只读展开表字段。 |
+| **F2** | `hasTransitiveUserDrop` 不跟进 `TypeName` 类型实参 | 根本解决 | `gc_roots.ts:hasTransitiveUserDrop` 对齐 `ownership_checker.ts:2757` `containsUserDrop`：先递归检查非 const 类型实参（覆盖 `Vec<Res>`/`SlotBuf<Res>`/`HashMap` 等白盒容器、结构化内建及嵌套 `W<W<Res>>`），并在遍历结构体字段与枚举载荷时用 `substTypeParamsStatic` 代入泛型实参，同时补齐 `handle(own)` 分支。 |
+| **F3** | 4 类守卫点位能力集合未逐项锁定（变异 A5/A15/A18/A19/A20 存活） | 根本解决 | `gc_lower_tests.ts` #22 补 `fn[mut r = g.x]` 对照并对全部 8 种 `GcGuardSiteKind`（含 `closure_capture` 只读与 `mut` 两类）逐一 `assert.deepEqual` 锁定完整 `capabilities` 数组。 |
+| **F4** | 3 项非阻塞对齐建议 | 根本解决 | ① `gc_guards.ts` `call_arg_mut`/`call_arg_read` 的 `span` 改为 `arg.value.span`（对齐 `gen.ts:5016`，`E44` #23 新增列号锁定）；② `index.ts`/`gc_guards.ts`/`gc_roots.ts` 将 `impl` 关联常量从 `constKeys` 拆出至 `implConstNames`，仅在 `e.inst?.call?.implId !== undefined` 时命中（对齐 `gen.ts:4076`）；③ `index.ts:buildLowerGcInput` 补充 JSDoc 注明调用方须先完成 `installNameTable`。 |
+
+### 9.3 返工提交态实测（提交 `9a8d8466`，干净 `git archive HEAD` 导出副本）
+
+1. **全量回归与工具链类型检查**：
+   - 导出副本 `cd "$D/compiler" && node tools/regress.ts`：✅ **44 / 44 项通过**（总耗时 `335.7s`）：E1/E2/E3/E26 四 `*-check` 零漂移；E19 `tsc 0 错误`；E37 `15/15`；E40 `62 文件 0 绕过`；E42 `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；E43 `22 文件 0 违规 (29/29)`；**E44 `26 通过，0 失败`**。
+   - 导出副本 `cd "$D/compiler" && node tools/regress.ts --catalog`：✅ 出处 `309` 个 ID，清单 `309` 个 ID，一致。
+   - `npm --prefix tools run typecheck`：✅ 0 错误。
+   - `python3 docs/tests/patch_census.py compiler compiler`：合计 `S=57 (+0), F=23 (+0), T=7 (+0), R=277 (+0), W=112 (+0), K=39 (+0), G=9 (+0)`。
+2. **验收留出探针复跑核对（只读运行，未修改探针文件）**：
+   - `p_trait_default_method.ts`：`gen` 守卫 `[ 'gcAssignWrite@p.jn:7:5' ]` 与 `lower` 守卫 `[ 'write_checkpoint@p.jn:7:5/S.bump_via' ]` 完全一致；
+   - `p_drop_hook_transitive.ts`：`vec_res` 与 `generic_wrap` 均正确识别 `user_drop_hook` 作用域退出安全点；
+   - `guard_diff_spec_corpus.ts`：含 `gc` 接受单元 46 个，lower 抛错 0，45/46 点位完全一致，唯一 1 处（`E0215-P2.jn:11:3` `for x in d.items` 标量 `Vec<i64>`）为已说明的 lower 精确排除 `Copy` 元素遍历。
+3. **8 刀返工撤回变异实测（导出副本逐刀执行，全部精准变红，已清理副本）**：
+
+| 变异 | 撤回内容 | 门禁 | 实测结果 |
+| :-: | :--- | :-: | :--- |
+| **`A5`** | `gc_guards.ts` `closure_capture` `mut` 能力降为 `["KA", "KB_Read"]` | `E44` | 退出码 `1`（25 通过，1 失败：#22 8 类守卫点位） |
+| **`A15`** | `gc_guards.ts` `for_unique_iter` 能力降为 `["KA"]` | `E44` | 退出码 `1`（25 通过，1 失败：#22 8 类守卫点位） |
+| **`A18`** | `gc_guards.ts` `nullable_narrow` 能力降为 `["KA"]` | `E44` | 退出码 `1`（25 通过，1 失败：#22 8 类守卫点位） |
+| **`A19`** | `gc_guards.ts` `match_pat_borrow` 能力降为 `["KA"]` | `E44` | 退出码 `1`（25 通过，1 失败：#22 8 类守卫点位） |
+| **`A20`** | `gc_guards.ts` `closure_capture` 只读能力降为 `["KA"]` | `E44` | 退出码 `1`（25 通过，1 失败：#22 8 类守卫点位） |
+| **`M-F1`** | `gc_roots.ts` 关闭 `ImplDecl` 内 Trait 默认方法展开 | `E44` | 退出码 `1`（25 通过，1 失败：#25 F1） |
+| **`M-F2`** | `gc_roots.ts` 关闭 `hasTransitiveUserDrop` 的 `typeArgs.some` | `E44` | 退出码 `1`（25 通过，1 失败：#26 F2） |
+| **`M-F4`** | `gc_guards.ts` 将 `call_arg_mut` 的 `span` 退回 `arg.span` | `E44` | 退出码 `1`（25 通过，1 失败：#23 `pos_all`） |
