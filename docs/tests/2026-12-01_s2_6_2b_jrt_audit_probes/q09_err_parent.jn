@@ -1,0 +1,17 @@
+error E { Msg(String), Other }
+error F { Wrap(i64), Other }
+fn inner() -> i64 ! E {
+  raise E.Msg("deep")
+}
+fn outer() -> i64 ! F {
+  val x: i64 = inner() catch e { raise F.Wrap(3) }
+  return x
+}
+fn main() -> i64 {
+  val r: i64 ! F = outer()
+  val q: i64 ! F = r
+  var s: i64 = 0
+  if q is err(F.Wrap(k)) { s = s + k }
+  if r is err(F.Wrap(k2)) { s = s + k2 * 10 }
+  return s
+}

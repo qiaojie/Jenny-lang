@@ -1,0 +1,21 @@
+error E { Bad(i64), Other }
+struct Node { v: i64 }
+fn mk(n: i64) -> gc Node ! E {
+  if n < 0 { raise E.Bad(n) }
+  return new gc Node { v: n }
+}
+fn twice(n: i64) -> i64 ! E {
+  val g: gc Node = mk(n)?
+  val h: gc Node = g
+  return g.v + h.v
+}
+fn main() -> i64 {
+  val a: i64 = twice(4) catch e { 0 }
+  val b: i64 = twice(-1) catch e { 7 }
+  val r: gc Node ! E = mk(2)
+  val r2: gc Node ! E = r
+  var s: i64 = a + b
+  if r2 is ok(x) { s = s + x.v }
+  if r is ok(y) { s = s + y.v }
+  return s
+}

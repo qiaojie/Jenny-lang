@@ -1,0 +1,4 @@
+struct Node { v: i64 }
+fn f(xs: Vec<gc Node>) -> i64 {
+  return xs.len()
+}
