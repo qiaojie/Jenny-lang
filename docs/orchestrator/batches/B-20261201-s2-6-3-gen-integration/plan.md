@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
+| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -132,6 +132,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-3-gen-integration。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m18s
 - **相关产出**：提交 `45520b4a`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-12-01 22:05:48 +09:00）
+
+- **做了什么**：这一轮按你选的方案 A 改了结构：“哪个实参会被函数拿走所有权”现在只听检查器的结论，降级层原先自己猜被调函数、会漏会认错的那套逻辑已经整段删掉。上轮漏掉的关联函数写法（类型名.函数名(new gc …)）和跨模块写法现在都正常；我又换了 8 种调用方式去试，包括泛型、trait 默认方法、类型集分派、蓝图配对、不经检查直接运行，全部通过。把新逻辑故意拆掉一处，测试都能立刻发现。所以这一单验收通过，D330 和 T18 已收口。留一个小提醒：以后检查器新增调用分支时，如果忘了带上这项信息，不会有任何报错，建议后续把它改成必填。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m40s · 测试耗时 10m44s · Token 7.22M（in 42 / out 21.7k / think 3.6k / cache 7.13M） · $2.41 · 22 轮
+- **相关产出**：提交 `1654a795` · [docs/tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md](../../../tests/2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md) · [docs/tests/2026-12-01_s2_6_3_gen_integration_probes/rework2/pair4/pa.jn](../../../tests/2026-12-01_s2_6_3_gen_integration_probes/rework2/pair4/pa.jn)（共 9 个探针文件） · [docs/handoff/T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-01 22:05:51 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（39ddb031，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `39ddb031`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -139,16 +151,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-3-gen-integration · S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 5h10m（Agent 4h27m + 测试 43m12s）
-- **累计 Token 与费用**：agy 4.03M · claude 21.10M ($8.52)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 5h26m（Agent 4h32m + 测试 53m55s）
+- **累计 Token 与费用**：agy 4.03M · claude 28.33M ($10.93)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [详细流水](runs/T-20261201-s2-6-3-gen-integration.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 接入期同源根治了 4 处既有实现缺口并补齐回归锁：gc_typeinfo 栈复合视图透传与 SlotPut 仅 Full 携元素描述符（E44 #27）、jrt dropValue(hfn) 摘根/lwrite 写穿宿主直绑同步/storage(hfn)（E18 #122）、泛型宿主 typeDicts 传播（HfnV/GcObj/Box/HandleEntry，E18 #123）及畸形变异体转 TypeConfusion 与常量泛型实参跳过描述符查询。
   - gen.ts 以闭世界 filesContainGcSyntax 门控仅对含 gc 语法的程序运行 lowerModuleGc，保证无 gc 程序零额外生成代码与既有 E23 计数零变动（E44 直调仍保持全部 FC-3/FC-4/FC-5 严格校验）。
   - U4 全语料对比发现 1 处静态排除点位（E0215-P2.jn:11:3，复制型 Vec<i64> 遍历按 next/03 §8.4 无需循环级读守卫），E23 --gc-audit=off 与默认模式逐单元零差异；zero_diff.ts 因基准侧 fuzz 子进程工具年久失修报错未改工具，已按交接单 §5.1 由 impact_scan（6804/6804 相同）与 E23 双模式逐单元比对替代覆盖。
   - 因默认 gcAuditMode 翻转为 normal，jrt_tests.ts 原 17 处无影子帧原始 API 单测已显式传 gcAuditMode: off（U11），#119 同步锁默认 normal。
   - 顺手同源修齐了 lwrite 在 Box/Handle/Vec 下标覆写（xs[0] = ...）的 cell.gcElemTypeIdx 瞬态复合根解析，以及 gcOverwriteInPlace 传 host/obj.typeDicts 与 resolvePathDescIdx 穿透泛型 type_param，避免同类复合旧值析构钩子在泛型/容器覆写路径复发。
+  - 检查器注解新增 Inst.callParamModes，由 sigOf 各分支返回；它在返回类型里是可选字段，以后新增分支漏写时降级层会静默按非 own 处理（失败开放），建议后续改为必填或对缺注解的调用失败关闭；当前全部分支已覆盖，不阻塞。
+  - 上一轮登记的范围外既有缺陷 D331（泛型 struct 字面量字段写 Vec.new() 时检查器抛 TyCoverageError，基线同样崩溃）仍开放，待排期。
+  - 台账已收口：D330 总览状态改为已验收，D330 状态轨迹与 T18 状态列末尾均追加“已验收（根本，报告 2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md）”。
+  - 本单把 GC 审计默认值翻成了 normal；三轮累计的留出探针目录（…_probes/、rework/、rework2/）可以作为以后 gen.ts 与运行时改动的回归对照。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run CLI 没有运行 .jni 测试区 test 块的入口（--all 只驱动函数），配对 .jni/.jn 维度的留出探针只能另写 load + runOne 小脚本（pair.ts）来跑。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词要求长命令在前台跑完、不用后台任务，但 Bash 工具单条前台命令默认 120 秒超时；验收线第一次跑 exec_tests 撤回变异时没显式加长超时，命令被工具自动转到后台。处理方式是不另启副本、等它结束，之后显式传长超时在前台重跑。
