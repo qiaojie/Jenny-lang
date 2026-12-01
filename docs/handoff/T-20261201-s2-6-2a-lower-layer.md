@@ -189,3 +189,11 @@
   - 导出副本 `node tools/regress.ts`：**44 / 44 项通过**（331.7s，`E44` 26/26、`E43` 22 文件 0 违规 29/29、`E40` 62 文件 0 绕过、`E37` 15/15、`E19` 0 错误）；`--catalog` 309/309 一致；
   - `npm --prefix tools run typecheck`：0 错误；
   - 导出副本 7 刀撤回变异（`B5` / `B6` / `B7` / `B9` / `B9b` / `M-R2a` / `M-R2b`）：**7 / 7 全部精准变红**。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方 / 日期：** `claude-acceptance`，2026-12-01（返工第 2 轮复核）；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework2.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework2.md)
+- **要点**：上轮 R1～R3 全部关闭。闭包环境跨 impl 隔离（重做的 B5′）、默认方法 KA 守卫槽（B9）、viaDefault 调用侧 self 模态（B7）、`handle(own)` drop 传递（B6），以及恢复 `fnPlans` / `closureEnvTypeIdx` 占位（R2a / R2b），这些撤回变异都让 `E44` 变红；B1～B4 保持红。默认方法五维探针和守卫点位差分没有回归，`fnPlans` 已无占位泄漏。主控实测 44/44、`impact_scan` 预测外 0、`fuzz` 0 缺陷。
+- **台账**：`T18` 状态列已追加“已验收（临时措施）”，计划随 `S2.6-3` 退役。
+- **交给 `S2.6-3` 的提醒**：默认方法体及其闭包只能经 `defaultMethod*` 索引和 `byDefaultMethod` 取用，通用索引查不到时要断言失败（FC-7）；match / narrow / for 守卫的 `site` 列号口径要统一；静态排除的 `isUniqueAt` 守卫要列进 `impact_scan` 预测。详见报告 §7。
