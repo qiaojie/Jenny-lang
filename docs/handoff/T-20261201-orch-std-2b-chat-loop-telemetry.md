@@ -160,5 +160,10 @@
   - 撤回变异 `M1`～`M6`：**`6 / 6` 全部击杀（KILLED）**；
   - `node tools/preflight.ts --task T-20261201-orch-std-2b-chat-loop-telemetry --base develop --skip-impact --skip-census` 退出码 `0`。
 
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** agy-acceptance，2026-12-01
+- **依据：** 隔离克隆副本实测 `tsc` `0` 错误、`orch_std_2b_loop_test.ts` `77/77`、关联套件（`47/47`、`64/64`、`17/17`、`14/14`）、`regress --catalog` `309/309`、`preflight.ts` 退出码 `0`；首轮必改项 `R1`（`std_telemetry.ts` 复用编译器 `lexer.ts` 词法真值源并按 `ClosureExpr` 文法精确区分合法单行闭包 `=>` 与非法 `=>`）与 `R2`（`runner_chat.ts` 识别 CLI `is_error: true` / `error` 错误信封、保留费用记账、防 `sessionId` 污染与 `Bearer` 脱敏）均按根本方案闭环；首轮 + 二轮共 12 组独立留出探针 `H01`～`H12`（含真实 `library/std` 包身份与 CRLF 还原、复杂闭包返回规格、具名函数返回 `fn` 类型非法 `=>`、CLI 错误信封防空转）`12/12` 全过，7 刀撤回变异 `M1`～`M7` `7/7` 精准击杀。详见复核报告 [`docs/tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance_rework.md`](../tests/2026-12-01_orch_std_2b_chat_loop_telemetry_acceptance_rework.md)。
 
 
