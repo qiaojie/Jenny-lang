@@ -7406,9 +7406,10 @@ fn m1() -> i64 {
 }
 `, "m1", 40n, "m01_direct.jn");
 
-  // ② 默认只读借用形参 f(x: gc T) 与 mut 形参 f(mut x: gc T) 覆写刷新（含跨帧链与覆写后安全点）
+  // ② 默认只读借用形参 f(x: gc T) 与 mut 形参 f(mut x: gc T) 覆写刷新（含跨帧链、从 gc 宿主字段传借用形参 W2-4 与覆写后安全点）
   runGcCheckedStress(`
 struct Node { v: i64 }
+struct Box { item: gc Node }
 fn read_param(x: gc Node) -> i64 {
   val t: gc Node = new gc Node { v: 5 }
   return x.v + t.v
@@ -7428,9 +7429,34 @@ fn m2() -> i64 {
   var g: gc Node = new gc Node { v: 4 }
   val r1: i64 = read_param(g)
   val r2: i64 = forward_mut(mut g)
-  return r1 + r2 + g.v
+  val b: gc Box = new gc Box { item: new gc Node { v: 6 } }
+  val r3: i64 = read_param(b.item)
+  return r1 + r2 + g.v + r3
 }
-`, "m2", 55n, "m02_w24_params.jn");
+`, "m2", 66n, "m02_w24_params.jn");
+
+  // ②-W2-4 独立验证：被调方借用形参 x: gc Node 脱离调用方影子帧单独保活（锁住 S1：漏发借用形参 gcShadowSet 必报 GC_AUDIT_MISSED_ROOT）
+  {
+    const w24Src = `
+struct Node { v: i64 }
+fn read_param_w24(x: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 5 }
+  return x.v + t.v
+}
+`;
+    const chk = checkerVerdict({ id: "m02_w24_direct.jn", corpus: "spec_corpus", files: [{ name: "m02_w24_direct.jn", text: w24Src }], knownGap: false });
+    assert.equal(chk.verdict, "accepted");
+    const { inputs, parseErrors } = parseSource(w24Src, "m02_w24_direct.jn");
+    assert.deepEqual(parseErrors, []);
+    const ld = load(inputs, undefined, null, { gcAuditMode: "stress" });
+    const out = runOne(ld, "read_param_w24", () => {
+      const arg = ld.rt.gcAlloc("Node", ld.rt.rec("Node", { v: ld.rt.int(12n, "i64") }, "m02_w24:1:1"), "m02_w24:1:1", null, 0);
+      const res = ld.fns["read_param_w24"]!(arg);
+      assert.equal((res as { k?: string; v?: bigint }).v, 17n);
+      return res;
+    });
+    assert.equal(out.kind, "pass", `m02_w24_direct 在 stress 下应 pass，实得 ${out.kind}: ${out.detail}`);
+  }
 
   // ③ 模式绑定（match / if is / val 解构）
   runGcCheckedStress(`
