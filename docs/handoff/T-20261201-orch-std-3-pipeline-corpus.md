@@ -172,3 +172,15 @@
   - 真实 CLI 与 Git 钩子验证：`orchestrator.ts validate B-20261201-s2-6-2a-lower-layer` 退出码 `0`、`orchestrator.ts status` 退出码 `0`、`orchestrator.ts export-corpus` 退出码 `0`（5 文件齐全且重复导出逐字节幂等）、临时仓库 `core.hooksPath` 真实 `git commit` 拦截 `DESIGNING` 越界写 `.jn`；
   - 撤回变异自检：5/5 精准杀伤（`M1` 防污染过滤、`M2` `FC-1` 蓝图门禁、`M3` `DESIGNING` `pre-commit` 钩子、`M4` `rework_target` 路由、`M5` `FC-5` 范围守卫）；
   - `.md` 相对链接扫描：`0` 失效、`0` 本机 `file:` 链接。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收 Agent 和时间：** `agy-acceptance`，2026-12-01
+- **验收报告：** [`docs/tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance.md`](../tests/2026-12-01_orch_std_3_pipeline_corpus_acceptance.md)
+- **返工要点（详见验收报告 §4）：**
+  1. **`R1`（`DESIGNING` 门禁与 `IMPLEMENTING` 异常出口的工作树洁净度 / 新提交断言）**：`runStdBlueprintGate` 须加 `--untracked-files=all --no-renames`、防目录 `EISDIR`、拒绝未提交脏文件并核查相对 `startTip` 有真实新提交；`doStdDesigning` 须校验 `r.verdict` 为 `PASS` / `PASS_WITH_NOTES`；`doStdImplementing` 须开启 `rollbackPrimaryOnFailure: true` 并在 `REPORTED_ISSUE` 挂起前提交任务日志。
+  2. **`R2`（`exportBatchCorpus` 全流向留出隔离、`FC-2` 失败关闭与 CLI 合入态对齐）**：`traj_self_heal.jsonl` 补齐 `!isHoldout` 守卫防止 `benchmarks/seed_10/**` 泄漏；`stripJennyTestPreserveLines` 异常时失败关闭（严禁回退含 `jenny_test` 的 `rawJni`）；未注入内存 `state` 时对账手动合入任务并在缺缓存时调用 `rebuildBatchState`。
+  3. **`R3`（收单占位号同步映射 `friction_items[].ledger_id`）**：`doAccepting` 将 `AF_NEW_<N>` 领号替换为正式号 `AF<N>` 后，同步替换 `r.friction_items` 中的 `ledger_id` 再写入 `acceptance_frictions.jsonl`。
