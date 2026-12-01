@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 已处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
+| P02 | T-20261201-s2-7-2-domain-end | 验收线退回：R1：修正 compiler/runtime/jrt.ts 的 exit 与 tend 的二次故障判定，只有新发生的可恢复 Fault 才升格 FA | 低 | 待处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -106,6 +107,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-2-domain-end。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m30s
 - **相关产出**：提交 `a9ed90a9`
+
+#### 步骤 7：独立验收（REWORK）（2026-12-02 03:32:36 +09:00）
+
+- **做了什么**：这单的主体是对的：每个测试结束时现在会按规范完整收尾，句柄表销毁、残余强环回收，rc_only 下会先报环泄漏诊断再清理，T17 临时措施已彻底删除，16 条形式化向量全部对上。但为了关闭 D333 改写的退栈代码有一个回归：一个析构函数内部只出了一次普通故障（比如除零），程序就被误报成致命的“拆除期间二次故障”，外层的收尾也跟着被截断，而改动前报得是对的。这种写法很常见（一个局部变量、析构里有两个局部就能触发），所以退回实施线做局部修复并补测试，不需要改规范或扩大范围。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 8m20s · 测试耗时 4m28s · Token 9.44M（in 108 / out 45.0k / think 18.7k / cache 9.16M） · $4.66 · 57 轮
+- **相关产出**：提交 `8a8551e3` · [docs/tests/2026-12-01_s2_7_2_domain_end_acceptance.md](../../../tests/2026-12-01_s2_7_2_domain_end_acceptance.md) · [docs/tests/2026-12-01_s2_7_2_domain_end_probes/README.md](../../../tests/2026-12-01_s2_7_2_domain_end_probes/README.md)（共 10 个探针文件） · [docs/handoff/T-20261201-s2-7-2-domain-end.md](../../../handoff/T-20261201-s2-7-2-domain-end.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -113,9 +120,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h7m（Agent 1h3m + 测试 3m30s）
-- **累计 Token 与费用**：agy 1.90M · claude 1.68M ($1.43)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h20m（Agent 1h12m + 测试 7m57s）
+- **累计 Token 与费用**：agy 1.90M · claude 11.13M ($6.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
 - **需你留意的任务事项（共 5 项）**：
   - 用户决策 Q1 选 A 与 D333 同单闭环：每 test 独立句柄表执行第 2.1～7 步、? 错误出口走完整正常域结束、可恢复 Fault 异常出口执行第 1 步退栈（二次可恢复故障立即升格 FAULT_DURING_TEARDOWN，关闭 D333；保持 jrt_tests.ts:6571 单次直调 rt.exit 基线不变）。
