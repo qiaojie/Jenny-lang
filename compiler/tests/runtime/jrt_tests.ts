@@ -7126,6 +7126,37 @@ test("S2.7-2 专项防线锁：核对补充 #2 第 2.1 步钩子 new gc（stress
     rt.closeGcDomain();
     rt.exit(S);
   }
+
+  // 5) K7-D4 / recordTeardownFault 独立锁（杀 W2）：第 2.1 步句柄表内双字段/双表项二次故障 & 第 2.3 步 @tls 二次故障均须立即升格 FAULT_DURING_TEARDOWN
+  {
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
+    rt.defineType("K7Bomb", {
+      fields: ["tag"],
+      hook: () => {
+        throw new Fault("DIVIDE_BY_ZERO", "handle drop boom", S);
+      },
+    });
+    rt.enter();
+    rt.newHandle("K7Bomb", rt.rec("K7Bomb", { tag: rt.literal("h1") }, S), S);
+    rt.newHandle("K7Bomb", rt.rec("K7Bomb", { tag: rt.literal("h2") }, S), S);
+    const rep = rt.endGcDomain();
+    assert.equal(rep.terminalPhase, "Fatal", "第 2.1 步连续两次可恢复故障须立即进入 Fatal 终态");
+    assert.equal(rep.fatalCode, "FAULT_DURING_TEARDOWN", "recordTeardownFault 须升格为 FAULT_DURING_TEARDOWN");
+    assert.equal(rep.claimedFullCleanup, false);
+    assert.ok(rep.diagnostics.includes("FAULT_DURING_TEARDOWN"));
+    rt.exit(S);
+
+    // 第 2.3 步 @tls 逆序两项均抛可恢复故障 → 第二项停在 Sealed 并升格 FAULT_DURING_TEARDOWN
+    const rtTls = new Runtime(50_000, { gcAuditMode: "off" });
+    rtTls.enter();
+    rtTls.registerTlsSlotForTest({ id: 1, hook: () => { throw new Fault("DIVIDE_BY_ZERO", "tls1 boom", S); }, site: S });
+    rtTls.registerTlsSlotForTest({ id: 2, hook: () => { throw new Fault("DIVIDE_BY_ZERO", "tls2 boom", S); }, site: S });
+    const repTls = rtTls.endGcDomain();
+    assert.equal(repTls.terminalPhase, "Fatal");
+    assert.equal(repTls.fatalCode, "FAULT_DURING_TEARDOWN");
+    assert.equal(repTls.claimedFullCleanup, false);
+    rtTls.exit(S);
+  }
 });
 
 console.log(`\n${passed} passed`);
