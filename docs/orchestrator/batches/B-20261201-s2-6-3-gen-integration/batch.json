@@ -1,0 +1,29 @@
+{
+  "batch_id": "B-20261201-s2-6-3-gen-integration",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 14400,
+    "accept_timeout_sec": 7200
+  },
+  "tasks": [
+    {
+      "id": "T-20261201-s2-6-3-gen-integration",
+      "title": "S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal",
+      "handoff_path": "docs/handoff/T-20261201-s2-6-3-gen-integration.md",
+      "step0_required": false,
+      "depends_on": []
+    }
+  ]
+}
