@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
+| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -127,6 +127,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-1-fallback-trace。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m53s
 - **相关产出**：提交 `f24df9d1`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-12-02 01:41:47 +09:00）
+
+- **做了什么**：这一单让参考执行器能在程序运行中途回收互相指着、但已经没人能访问的托管对象，并统一了两卷规范对清扫次序的写法。上一轮退回的两件事这次都改好了：一是“分配时临时保住半成品对象”的防线现在有测试锁，删掉任何一处测试都会报错；二是 Vec 析构出错时的缓冲区释放顺序已改回原样，和改动前的行为逐项一致。我把上一轮所有探针重跑了一遍，都通过，主控回归 44/44，没发现内存安全问题，所以通过，并给 G-48 记了“已验收”。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m42s · 测试耗时 10m27s · Token 3.50M（in 26 / out 11.4k / think 878 / cache 3.45M） · $1.23 · 14 轮
+- **相关产出**：提交 `ea9db0d1` · [docs/tests/2026-12-01_s2_7_1_fallback_trace_acceptance_rework.md](../../../tests/2026-12-01_s2_7_1_fallback_trace_acceptance_rework.md) · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-02 01:41:49 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（97e1b321，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `97e1b321`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -134,11 +146,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-1-fallback-trace · S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h25m（Agent 2h1m + 测试 24m23s）
-- **累计 Token 与费用**：agy 1.22M · claude 17.50M ($8.43)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h38m（Agent 2h3m + 测试 34m50s）
+- **累计 Token 与费用**：agy 1.22M · claude 21.00M ($9.65)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [详细流水](runs/T-20261201-s2-7-1-fallback-trace.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 留给 S2.7-2 的 9 个清扫/K7 驱动原语与 gcCollectCycles 签名及 GcSweepState/GcSweepObjPlan 续点游标结构已落地并详记于任务日志 §6，S2.7-2 可直接接入 formal/vectors/gc_teardown_k7_vectors.json 回放，无需重写清扫状态机。
   - 新登记台账 D332（待裁定）：S2.4-3 gcRelease 归零级联遇二次可恢复故障仍排空剩余 destroyQueue（jrt_tests.ts:3524），与 core/04 §7.6 / B3 K7-D4 及 gcCollectCycles“二次故障立即升格中止”不一致，本单不动 gcRelease，待用户裁定。
   - 新登记台账 D333（开放，点名交 S2.7-2 第 0 步第 2 条评估）：首次可恢复故障抛出后外层 rt.exit/tend 栈展开期间局部析构再发可恢复故障尚无单元级升格 FAULT_DURING_TEARDOWN。
@@ -147,6 +159,10 @@
   - P-12 待评审提案草案 docs/design/specs/proposal/runtime_library_architecture_proposal.md:83,:128 残留旧清扫次序措辞，按核对裁断本单未改，后续评审 P-12 时同步。
   - jrt 故障出口不回收 rt.temps（probes/p6.jn 与 probes/p7.jn 表现与 origin/develop 基线一致），已按实测更正任务日志 FC-S271-2 表述，与 D333 同属故障拆除片区并交 S2.7-2 第 0 步一并评估，本轮未另登记新台账。
   - 返工补齐 FC-S271-2 四刀撤回验证（M-FC2-1～M-FC2-4）与 vec/slotbuf 故障路径基线等价锁后，E18 增至 131 passed，patch_census 7 列增量仍为 0。
+  - 本轮没有新登记台账；实施期登记的 D332（待裁定）、D333、D334（开放）仍开放，不是本单的关闭对象。
+  - jrt 在故障出口不回收临时值（基线同样如此），已写进任务日志，并点名与 D333 一起交 S2.7-2 第 0 步评估。
+  - 门禁覆盖面提醒：impact_scan 只比诊断，E23/E24/fuzz 不覆盖故障路径上的容器析构事件序列，目前靠 E18 里的返工等价用例和定点探针守住。
+  - P-12 提案草案 runtime_library_architecture_proposal.md:83、:128 的旧清扫次序措辞仍在，留待评审 P-12 时同步。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求长命令一律前台跑完，但 Bash 工具默认 120 秒超时，A4 那一刀的 exec_tests 跑超时后被工具自动转成了后台任务；等它结束后读了输出，之后的长命令都显式加大超时在前台跑。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮因用量受限中途中断，按用户决策 Q1（选 A）恢复续跑；基线副本路径由 /tmp/jenny_orch_export_y2V3t1 变为 /tmp/jenny_orch_export_az3YGb，之后的基线对照都改用新路径。

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-7-1-fallback-trace
-- 工作分支：orch/T-20261201-s2-7-1-fallback-trace；最新提交：f24df9d1
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h25m（Agent 2h1m + 测试 24m23s）；消耗：agy 1.22M · claude 17.50M ($8.43)
+- 工作分支：orch/T-20261201-s2-7-1-fallback-trace；最新提交：ea9db0d1
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h38m（Agent 2h3m + 测试 34m50s）；消耗：agy 1.22M · claude 21.00M ($9.65)
 
 ## 状态迁移
 
@@ -23,17 +23,18 @@
 | 2026-12-02 01:06:33 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 | 2026-12-02 01:21:34 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 079327c3 |
 | 2026-12-02 01:28:32 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-7-1-fallback-trace |
+| 2026-12-02 01:41:50 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（97e1b321，未推送） |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m25s · regress 5m28s · regress --catalog 0s；合计 6m53s
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m47s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m19s · fuzz 21s；合计 10m28s
-- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 aba4b199 上的实测；E16x 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m42s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m22s · fuzz 20s；合计 10m27s
+- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 f24df9d1 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 66 | 27 | 9 | 277 | 125 | 39 | 10 |
 - impact_scan：可比 6865 个，预测外 0 处
-- fuzz：种子 538787001，健全性缺陷 0/0
+- fuzz：种子 538787002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -45,6 +46,10 @@
 - P-12 待评审提案草案 docs/design/specs/proposal/runtime_library_architecture_proposal.md:83,:128 残留旧清扫次序措辞，按核对裁断本单未改，后续评审 P-12 时同步。
 - jrt 故障出口不回收 rt.temps（probes/p6.jn 与 probes/p7.jn 表现与 origin/develop 基线一致），已按实测更正任务日志 FC-S271-2 表述，与 D333 同属故障拆除片区并交 S2.7-2 第 0 步一并评估，本轮未另登记新台账。
 - 返工补齐 FC-S271-2 四刀撤回验证（M-FC2-1～M-FC2-4）与 vec/slotbuf 故障路径基线等价锁后，E18 增至 131 passed，patch_census 7 列增量仍为 0。
+- 本轮没有新登记台账；实施期登记的 D332（待裁定）、D333、D334（开放）仍开放，不是本单的关闭对象。
+- jrt 在故障出口不回收临时值（基线同样如此），已写进任务日志，并点名与 D333 一起交 S2.7-2 第 0 步评估。
+- 门禁覆盖面提醒：impact_scan 只比诊断，E23/E24/fuzz 不覆盖故障路径上的容器析构事件序列，目前靠 E18 里的返工等价用例和定点探针守住。
+- P-12 提案草案 runtime_library_architecture_proposal.md:83、:128 的旧清扫次序措辞仍在，留待评审 P-12 时同步。
 
 ## 流程摩擦
 
