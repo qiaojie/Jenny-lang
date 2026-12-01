@@ -74,7 +74,7 @@ export function formatTaskUsageTotals(ts: TaskRunState): string {
   const tot = ts.usageTotals;
   if (tot === undefined) return "";
   const parts: string[] = [];
-  for (const cli of ["agy", "claude"] as readonly AgentCli[]) {
+  for (const cli of ["agy", "claude", "openai-chat"] as readonly AgentCli[]) {
     const agg = tot[cli];
     if (agg === undefined) continue;
     const u = agg.usage.total_tokens > 0 ? formatTokens(agg.usage.total_tokens) : "";
@@ -518,14 +518,19 @@ function renderHumanSummary(spec: BatchSpec, state: BatchState): string {
         ? "独立验收与全量门禁全部通过" + (ts.reworkCount > 0 ? "（自动返工 " + ts.reworkCount + " 次）" : "") + ((ts.baselineTriageRounds ?? 0) > 0 ? "（主控 fuzz 缺陷基线分流 " + ts.baselineTriageRounds + " 次，未计返工）" : "") + "，分支 `" + (ts.branch ?? "orch/" + t.id) + "` 已推送，待合入 develop。"
         : ts.state === "BLOCKED_HUMAN"
           ? "当前等待你拍板（" + (ts.block === null ? "见决策单" : GATE_LABEL[ts.block.gate_type] + "：" + ts.block.title) + "）。"
-          : ts.state === "ABORTED"
-            ? "已人工终止。"
-            : "进行中（当前阶段：" + STAGE_LABEL[ts.state] + "）。";
+          : ts.state === "BLUEPRINT_REVIEW"
+            ? "当前等待你审阅 `.jni` 蓝图（" + (ts.block === null ? "见决策单" : ts.block.title) + "）。"
+            : ts.state === "ABORTED"
+              ? "已人工终止。"
+              : "进行中（当前阶段：" + STAGE_LABEL[ts.state] + "）。";
     L.push("#### " + t.id + " · " + t.title, "");
     L.push("- **结论**：" + verdict);
     L.push("- **总耗时拆解**：" + formatTaskDurationSummary(ts));
     const usageText = formatTaskUsageTotals(ts);
     L.push("- **累计 Token 与费用**：" + (usageText === "" ? "暂无遥测记录" : usageText));
+    if (spec.workflow === "std_factory" && ts.measurements["std_coder_metrics"] !== undefined && ts.measurements["std_coder_metrics"] !== "") {
+      L.push("- **AI 编码器指标（Static/Functional Pass@1 与自愈）**：" + neutralizeAnchors(ts.measurements["std_coder_metrics"]));
+    }
     const links = [
       "[任务日志](" + rel(bdir, "docs/log/tasks/" + t.id + ".md") + ")",
       "[交接单](" + rel(bdir, t.handoff_path) + ")",
@@ -560,8 +565,11 @@ function renderRunsDoc(spec: BatchSpec, t: TaskSpec, ts: TaskRunState): string {
   ];
   for (const h of ts.history) L.push("| " + formatLocalTime(h.at) + " | " + (h.from ?? "—") + " | " + h.to + " | " + h.note.replace(/\|/g, "\\|").replace(/\n/g, " ") + " |");
   L.push("", "## 主控实测", "");
-  const ms = Object.entries(ts.measurements);
-  if (ms.length === 0) L.push("（暂无）");
+  if (spec.workflow === "std_factory" && ts.measurements["std_coder_metrics"] !== undefined && ts.measurements["std_coder_metrics"] !== "") {
+    L.push("- AI 编码器指标（Pass@1 / 自愈）：" + ts.measurements["std_coder_metrics"]);
+  }
+  const ms = Object.entries(ts.measurements).filter(([k]) => !(spec.workflow === "std_factory" && k === "std_coder_metrics"));
+  if (ms.length === 0 && (spec.workflow !== "std_factory" || ts.measurements["std_coder_metrics"] === undefined)) L.push("（暂无）");
   for (const [k, v] of ms) L.push("- " + k + "：" + v);
   const { notices, frictions } = splitNoticesAndFrictions(ts);
   if (notices.length > 0) { L.push("", "## 任务告知与需留意事项", ""); for (const n of notices) L.push("- " + n); }

@@ -19,16 +19,20 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
 import { addedLinesText, allocLedgerIds, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
-import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, renderAcceptWriteRules } from "./accept_rules.ts";
+import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, removeStdDesignContext, renderAcceptWriteRules, writeStdDesignContext } from "./accept_rules.ts";
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
-import { BOT_IDENT, computeAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, renderTimings, runPreflightGate, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
+import { runPackedModuleCodingLoop, type CompilerRunnerFn, type SessionFactoryFn } from "./compiler_loop.ts";
+import { BOT_IDENT, computeAcceptanceFacts, computeStdAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, renderStdAcceptanceFacts, renderTimings, runPreflightGate, runStdBlueprintGate, runStdPreflightGate, stdFactsVerdict, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
 import { renderDecisionCard, renderDoneCard, renderHandoverCard, renderStartCard, renderTimeoutWarningCard } from "./notifier_lark.ts";
 import { CHECKLIST, GATE_LABEL, STAGE_LABEL, formatDurationMs, formatLocalTime, formatTaskDurationSummary, formatTaskUsageTotals, formatUsageBrief, renderDecisionDoc, summarizeTestLinks, syncPlan, type DecisionDocInput } from "./plan_sync.ts";
-import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
+import { promptAcceptMergeConflict, promptAcceptWriteFix, promptAccepting, promptImplementing, promptPrestartCheck, promptStdAccepting, promptStdDesigning, promptStep0Impl, promptStep0Review, type PromptCtx } from "./prompts.ts";
+import { BatchCostTracker, EndpointSerialQueue, extractBatchAllowedApiHosts } from "./runner_chat.ts";
 import { CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS } from "./runner_local.ts";
+import { appendAcceptanceFrictions, exportBatchCorpus, readTaskAttempts, type CoderMetricsSummary } from "./std_telemetry.ts";
 import {
+  DEFAULT_STD_DESIGN_TIMEOUT_SEC, DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS, DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS, DEFAULT_STD_PREFIX_TIER,
   DEFAULT_TIMEOUT_GRACE_SEC, RED_GATES, WORK_BRANCH_RE, effectiveDefaults, formatModelSpec, newTaskState, resolveModelEffort, WorkspaceConflict,
   AUTO_REWORK_KINDS, type ReworkAssessment,
   type AgentCli, type AgentReceipt, type AgentTelemetry, type BatchDefaults, type BatchSpec, type BatchState, type DecisionOption, type GateType,
@@ -48,6 +52,14 @@ export interface OrchOptions {
   skipFetch?: boolean;
   /** 状态切换回调（用于同步刷新运行态心跳文件里的 task_id / stage） */
   onStageChange?: (taskId: string, stage: TaskState) => void;
+  /** std_factory 测试/定制注入：自定义打包编码对话会话工厂 */
+  stdSessionFactory?: SessionFactoryFn;
+  /** std_factory 测试/定制注入：自定义编译器执行器 */
+  stdCompilerRunner?: CompilerRunnerFn;
+  /** std_factory 测试/定制注入：覆盖 compiler/src/jenny.ts 路径 */
+  stdJennyScriptPath?: string;
+  /** std_factory 测试/定制注入：覆盖自动导出语料输出目录 */
+  stdCorpusOutDir?: string;
 }
 
 export interface OrchContext {
@@ -61,6 +73,9 @@ export interface OrchContext {
   readonly baseRef: string;
   transitions: number;
   readonly worktreesRoot: string;
+  /** std_factory 批次级共享端点串行队列与费用熔断器 */
+  readonly stdQueue: EndpointSerialQueue;
+  readonly stdCostTracker: BatchCostTracker;
   /** 本轮刚发过 start 卡片的 (taskId, agentId)，避免 1 秒后同角色首步重复发 handover 卡片 */
   justSentStart?: { taskId: string; agentId: string };
 }
@@ -80,7 +95,13 @@ export function createContext(o: { root: string; batchId: string; runner: Worker
   const store = new Store(o.root, o.batchId);
   const wtRoot = o.worktreesRoot ?? (o.runner as { worktreesRoot?: string }).worktreesRoot ?? "/home/ubuntu/workspace/.worktrees/jenny";
   const now = (opts.now ?? ((): Date => new Date()))().toISOString();
-  const ctx: OrchContext = { root: o.root, spec, runner: o.runner, notifier: o.notifier, store, state: { schema_version: 1, batch_id: spec.batch_id, updated_at: now, tasks: {} }, opts, baseRef: spec.base_branch, transitions: 0, worktreesRoot: wtRoot };
+  const ctx: OrchContext = {
+    root: o.root, spec, runner: o.runner, notifier: o.notifier, store,
+    state: { schema_version: 1, batch_id: spec.batch_id, updated_at: now, tasks: {} },
+    opts, baseRef: spec.base_branch, transitions: 0, worktreesRoot: wtRoot,
+    stdQueue: new EndpointSerialQueue(),
+    stdCostTracker: new BatchCostTracker(spec.defaults.max_batch_cost_usd),
+  };
   if (!opts.skipFetch) fetchBase(ctx);
   const loaded = store.load();
   if (loaded !== null) {
@@ -163,7 +184,16 @@ function fetchBase(ctx: OrchContext): void {
 
 const agentFor = (ctx: OrchContext, id: string, state: TaskState): string => {
   const d = defaultsOf(ctx, id);
-  return state === "ACCEPTING" || state === "STEP0_REVIEW" || state === "READY_TO_MERGE" ? d.accept_agent_id : d.impl_agent_id;
+  if (state === "DESIGNING" || state === "BLUEPRINT_REVIEW") {
+    const ts = taskSpec(ctx, id);
+    const designCli = ts.design_cli ?? d.design_cli ?? "agy";
+    return ts.design_agent_id ?? d.design_agent_id ?? (designCli === "claude" ? "claude-code" : "agy-design");
+  }
+  if (state === "ACCEPTING" || state === "STEP0_REVIEW" || state === "READY_TO_MERGE") return d.accept_agent_id;
+  if (ctx.spec.workflow === "std_factory" && state === "IMPLEMENTING" && d.impl_cli === "openai-chat" && d.impl_agent_id === "agy-code") {
+    return "api-code";
+  }
+  return d.impl_agent_id;
 };
 
 function save(ctx: OrchContext, t: TaskRunState): void {
@@ -347,6 +377,8 @@ interface BlockOpts {
   resume: TaskState;
   note?: string;
   keepPrestartChecks?: boolean;
+  /** 可选：挂起目标状态（默认 BLOCKED_HUMAN；std_factory 蓝图确认可设为 BLUEPRINT_REVIEW） */
+  targetState?: "BLOCKED_HUMAN" | "BLUEPRINT_REVIEW";
 }
 
 function defaultOptions(gate: GateType): DecisionOption[] {
@@ -383,7 +415,7 @@ async function block(ctx: OrchContext, t: TaskRunState, o: BlockOpts): Promise<v
   addIssue(ctx, t, GATE_LABEL[o.gate], o.title + "：" + o.background.split("\n")[0]!.slice(0, 120));
   const extra = docRoot === t.worktreePath ? [decisionPath] : [];
   try {
-    transition(ctx, t, "BLOCKED_HUMAN", (o.note ?? o.title) + "；决策单 " + decisionPath, extra);
+    transition(ctx, t, o.targetState ?? "BLOCKED_HUMAN", (o.note ?? o.title) + "；决策单 " + decisionPath, extra);
   } finally {
     // 即使 StopSignal 也要把卡片发出去：暂停是对用户的承诺
   }
@@ -441,12 +473,12 @@ interface CallAgentOutcome {
 
 async function callAgent(
   ctx: OrchContext, t: TaskRunState,
-  o: { cli: AgentCli; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean; env?: Record<string, string> },
+  o: { cli: AgentCli; agentId?: string; cwd: string; prompt: string; timeoutSec: number; field?: SessionField; resume: TaskState; model?: string; effort?: string; allowedTools?: string; addDirs?: readonly string[]; skipHandover?: boolean; env?: Record<string, string> },
 ): Promise<CallAgentOutcome | null> {
   const schemaPath = writeReceiptSchema(ctx.root);
   const sessionId = o.field === undefined ? undefined : t[o.field];
   const d = defaultsOf(ctx, t.id);
-  const incomingAgent = o.cli === "claude" ? d.accept_agent_id : d.impl_agent_id;
+  const incomingAgent = o.agentId ?? (o.cli === "claude" ? d.accept_agent_id : d.impl_agent_id);
   const skipHandover = o.skipHandover === true || (ctx.justSentStart !== undefined && ctx.justSentStart.taskId === t.id && ctx.justSentStart.agentId === incomingAgent);
   if (o.skipHandover !== true) ctx.justSentStart = undefined;
   if (!skipHandover) {
@@ -1022,11 +1054,16 @@ async function doPrepare(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
     });
     return "stop";
   }
-  const next: TaskState = ts.step0_required ? "STEP0_IMPL" : "IMPLEMENTING";
+  const next: TaskState = ctx.spec.workflow === "std_factory"
+    ? "DESIGNING"
+    : ts.step0_required ? "STEP0_IMPL" : "IMPLEMENTING";
   const decisions = adoptPendingDecisions(ctx, t);
   let stop: StopSignal | null = null;
   try {
-    transition(ctx, t, next, "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步"), decisions);
+    const prepNote = ctx.spec.workflow === "std_factory"
+      ? "建好 " + t.branch + " 与独立 worktree，进入 std_factory 蓝图设计（DESIGNING）"
+      : "建好 " + t.branch + " 与独立 worktree" + (ts.step0_required ? "，先做第 0 步" : "，本单不需要第 0 步");
+    transition(ctx, t, next, prepNote, decisions);
   } catch (e) {
     if (e instanceof StopSignal) stop = e; else throw e;
   }
@@ -1348,10 +1385,11 @@ export function decideAutoRework(o: { reworkCount: number; maxAuto: number; maxR
 
 async function handleRework(
   ctx: OrchContext, t: TaskRunState, items: readonly string[], why: string,
-  o: { conclusionWord: string; ensure: { before: number }; soundnessDefects?: number; assessment?: ReworkAssessment },
+  o: { conclusionWord: string; ensure: { before: number }; soundnessDefects?: number; assessment?: ReworkAssessment; reworkTarget?: "DESIGNING" | "IMPLEMENTING" },
 ): Promise<StepOutcome> {
   clearStageStartHead(t);
   const d = defaultsOf(ctx, t.id);
+  const targetStage: TaskState = o.reworkTarget ?? "IMPLEMENTING";
   const hp = taskSpec(ctx, t.id).handoff_path;
   const appended = ensureConclusion(ctx, t, hp, o.ensure.before, { word: o.conclusionWord, basis: why + "：" + items.join("；") });
   if (appended) commitPaths(ctx, t, d.accept_agent_id, "docs(handoff): 退回返工结论（" + why + "）", [hp]);
@@ -1364,14 +1402,14 @@ async function handleRework(
       await blockSafe(ctx, t, {
         gate: "SOUNDNESS_REDLINE",
         title: "第 " + round + " 轮验收仍有健全性缺陷（" + sd + " 个）",
-        resume: "IMPLEMENTING",
+        resume: targetStage,
         background: policy + "；第 " + round + " 轮验收仍存在本单健全性缺陷（" + why + "）。" + dec.reason + "。",
         evidence: items.join("\n"),
         note: "复核轮健全性缺陷熔断",
       });
     } else {
       await blockSafe(ctx, t, {
-        gate: "REWORK_LIMIT", title: "第 " + round + " 轮验收仍要求返工，未满足自动续返工条件", resume: "IMPLEMENTING",
+        gate: "REWORK_LIMIT", title: "第 " + round + " 轮验收仍要求返工，未满足自动续返工条件", resume: targetStage,
         background: policy + "；第 " + round + " 轮验收仍要求返工：" + why + "。未自动续返工的原因：" + dec.reason + "。",
         evidence: items.join("\n"), note: "返工熔断（" + dec.reason.slice(0, 40) + "）",
       });
@@ -1383,7 +1421,7 @@ async function handleRework(
   t.pendingNotes = [...items];
   const tag = dec.byAgent ? "（" + dec.reason + "）" : "";
   addIssue(ctx, t, "验收返工", why + tag + "：" + items.join("；"));
-  transition(ctx, t, "IMPLEMENTING", "验收要求返工（第 " + t.reworkCount + " 轮）：" + why + tag);
+  transition(ctx, t, targetStage, "验收要求返工（第 " + t.reworkCount + " 轮，→ " + targetStage + "）：" + why + tag);
   return "continue";
 }
 
@@ -1636,6 +1674,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   let factsTestMs = 0;
   let factsText = "";
 
+  const isStd = ctx.spec.workflow === "std_factory";
   try {
     if (resumeRun) {
       const mb = git(wt, ["merge-base", effBase, t.accRun!.tip]).out.trim();
@@ -1645,6 +1684,38 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       const mb = git(wt, ["merge-base", effBase, tip]).out.trim();
       if (mb !== "") baseDir = await ctx.runner.exportArchive(wt, mb);
       factsText = delta!.summaryLine + "，直接复用上一轮" + (t.lastAcceptanceFactsText!.includes("主控基线重放") ? "已通过（fuzz 缺陷经主控基线重放全部判为基线既有，见下文）" : "已全绿") + "的主控实测事实：\n" + t.lastAcceptanceFactsText!;
+    } else if (isStd) {
+      const tFacts0 = nowOf(ctx).getTime();
+      exportDir = await ctx.runner.exportArchive(wt, tip);
+      const mb = git(wt, ["merge-base", effBase, tip]).out.trim();
+      if (mb !== "") baseDir = await ctx.runner.exportArchive(wt, mb);
+      const targetModule = ts.target_module!;
+      const stdTestCmd = ts.std_test_cmd ?? d.std_test_cmd;
+      const stdFacts = await computeStdAcceptanceFacts(env, {
+        batchId: ctx.spec.batch_id,
+        task: ts,
+        targetModule,
+        baseRef: effBase,
+        branch: t.branch!,
+        exportDir,
+        batchDirRel: batchDirRel(ctx.spec.batch_id),
+        ...(stdTestCmd === undefined ? {} : { stdTestCmd }),
+        ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
+      });
+      factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
+      t.testMsTotal = (t.testMsTotal ?? 0) + factsTestMs;
+      if (factTimings.length > 0) t.measurements["验收事实分步耗时"] = renderTimings(factTimings);
+      t.measurements["std_accept_check"] = (stdFacts.check.code === 0 && stdFacts.check.errorCount === 0 ? "通过" : "失败") + "（error=" + stdFacts.check.errorCount + ", warning=" + stdFacts.check.warningCount + "）";
+      t.measurements["std_accept_run"] = stdFacts.run.summary;
+      if (stdFacts.coderMetrics.length > 0) t.measurements["std_coder_metrics"] = formatStdCoderMetricsSummary(stdFacts.coderMetrics);
+      const sfv = stdFactsVerdict(stdFacts);
+      const baseFactsText = renderStdAcceptanceFacts(stdFacts);
+      t.lastAcceptedTip = tip;
+      t.lastAcceptanceFactsText = baseFactsText;
+      t.lastAcceptanceHardBlockers = sfv.hardBlockers.length > 0 ? sfv.hardBlockers : undefined;
+      t.lastAcceptanceHasAnomalies = sfv.reworkItems.length > 0 ? true : undefined;
+      save(ctx, t);
+      factsText = delta !== null && delta.valid ? delta.summaryLine + "\n" + baseFactsText : baseFactsText;
     } else {
       const tFacts0 = nowOf(ctx).getTime();
       const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), skipRegress: d.skip_regress === true });
@@ -1711,12 +1782,25 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     } else {
       const c1 = await callAgent(ctx, t, {
         ...accOpts,
-        prompt: promptAccepting(pctx, {
-          workDir: run.path, accBranch: run.branch, accTip: run.tip,
-          ...(baseDir !== "" ? { baseDir } : {}),
-          facts: factsText, rework: isRework, reportName,
-          ...(t.mergeResolution === undefined ? {} : { mergeResolution: t.mergeResolution }),
-        }),
+        agentId: d.accept_agent_id,
+        prompt: isStd
+          ? promptStdAccepting(pctx, {
+              targetModule: ts.target_module!,
+              workDir: run.path,
+              accBranch: run.branch,
+              accTip: run.tip,
+              ...(baseDir !== "" ? { baseDir } : {}),
+              facts: factsText,
+              rework: isRework,
+              reportName,
+              ...(t.mergeResolution === undefined ? {} : { mergeResolution: t.mergeResolution }),
+            })
+          : promptAccepting(pctx, {
+              workDir: run.path, accBranch: run.branch, accTip: run.tip,
+              ...(baseDir !== "" ? { baseDir } : {}),
+              facts: factsText, rework: isRework, reportName,
+              ...(t.mergeResolution === undefined ? {} : { mergeResolution: t.mergeResolution }),
+            }),
       });
       if (c1 === null) return "stop";
       call = c1;
@@ -1809,6 +1893,20 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     const landed = insp.changed;
     removeAcceptWorktree(ctx, run.path, run.branch);
     t.accRun = undefined;
+    if (isStd && r.friction_items !== undefined && r.friction_items.length > 0 && ts.target_module !== undefined) {
+      try {
+        appendAcceptanceFrictions(ctx.root, {
+          batchId: ctx.spec.batch_id,
+          taskId: t.id,
+          targetModule: ts.target_module,
+          specCommit: shortOf(tip),
+          items: r.friction_items,
+          ts: iso(ctx),
+        });
+      } catch (e) {
+        log(ctx, t.id + "：写入 acceptance_frictions.jsonl 失败（不中断流程）：" + String((e as Error).message));
+      }
+    }
     save(ctx, t);
     const sd = r.metrics?.soundness_defects ?? 0;
     const recordAccept = (commit?: string, verdictTitle?: string): void => {
@@ -1867,7 +1965,14 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
         t.mergeResolution = undefined;
         recordAccept(landedSha);
         const why = sd > 0 ? "验收线退回（含健全性缺陷 " + sd + " 个，自主返工）" : "验收线退回";
-        return await handleRework(ctx, t, r.rework_items ?? [r.summary], why, { conclusionWord: "退回返工", ensure: { before: concBefore }, ...(sd > 0 ? { soundnessDefects: sd } : {}), ...(r.rework_assessment === undefined ? {} : { assessment: r.rework_assessment }) });
+        const reworkTarget: "DESIGNING" | "IMPLEMENTING" = isStd ? (r.rework_target ?? "IMPLEMENTING") : "IMPLEMENTING";
+        return await handleRework(ctx, t, r.rework_items ?? [r.summary], why, {
+          conclusionWord: "退回返工",
+          ensure: { before: concBefore },
+          ...(sd > 0 ? { soundnessDefects: sd } : {}),
+          ...(r.rework_assessment === undefined ? {} : { assessment: r.rework_assessment }),
+          reworkTarget,
+        });
       }
       case "NEED_HUMAN":
       default: {
@@ -1979,6 +2084,7 @@ async function completeAcceptedTask(ctx: OrchContext, t: TaskRunState, verdict: 
           log(ctx, "本地 " + guard.local + " 同步 plan.md 失败（已保留 planSyncPending，status 可补提）：" + synced.error);
         }
         save(ctx, t);
+        tryExportStdCorpus(ctx);
         await sendDoneCard(ctx, t, { mergedLocally: true, localBase: guard.local });
         if (stop !== null) throw stop;
         return "merged";
@@ -2020,6 +2126,7 @@ async function finishMerged(ctx: OrchContext, t: TaskRunState, note: string): Pr
   t.worktreePath = null;
   t.planSyncPending = true;
   transition(ctx, t, "MERGED", note);
+  tryExportStdCorpus(ctx);
   return "merged";
 }
 
@@ -2052,6 +2159,7 @@ async function doReadyToMerge(ctx: OrchContext, t: TaskRunState): Promise<StepOu
         transition(ctx, t, "MERGED", "已自动合入本地 " + guard.local + "（" + mergeSha + "，未推送）");
         syncPlanOnLocalBase(ctx.root, ctx.spec, ctx.state, t.id, iso(ctx), d.accept_agent_id);
         save(ctx, t);
+        tryExportStdCorpus(ctx);
         return "merged";
       }
       const conflicts = git(ctx.root, ["diff", "--name-only", "--diff-filter=U"]).out.split("\n").map((s) => s.trim()).filter((s) => s !== "");
@@ -2066,15 +2174,517 @@ async function doReadyToMerge(ctx: OrchContext, t: TaskRunState): Promise<StepOu
   return "stop";
 }
 
+// ---------------------------------------------------------------------------
+// std_factory 专用阶段：DESIGNING / IMPLEMENTING（packed_loop）/ PREFLIGHT / 语料导出
+// ---------------------------------------------------------------------------
+
+function formatStdCoderMetricsSummary(metrics: readonly CoderMetricsSummary[]): string {
+  return metrics
+    .map(
+      (m) =>
+        m.coderLabel + "(" + m.coderRole + "): Static@1=" + (m.staticPassAt1 ? "✅" : "❌") +
+        ", Func@1=" + (m.functionalPassAt1 ? "✅" : "❌") +
+        ", Heal=" + m.compileHealRoundsUsed + "c/" + m.blindHealRoundsUsed + "b" +
+        ", SHR=" + (m.shrFirstDraftHit ? "1" : "0"),
+    )
+    .join("；");
+}
+
+function tryExportStdCorpus(ctx: OrchContext): void {
+  if (ctx.spec.workflow !== "std_factory") return;
+  try {
+    const res = exportBatchCorpus({
+      repoRoot: ctx.root,
+      batchId: ctx.spec.batch_id,
+      spec: ctx.spec,
+      state: ctx.state,
+      ...(ctx.opts.stdCorpusOutDir === undefined ? {} : { outDir: ctx.opts.stdCorpusOutDir }),
+    });
+    log(
+      ctx,
+      "语料导出完成（" + res.outDir + "）：SFT=" + res.counts.sft +
+      ", Traj=" + res.counts.traj + ", DPO=" + res.counts.dpo + ", Friction=" + res.counts.friction,
+    );
+  } catch (e) {
+    log(ctx, "[WARN] std_factory 自动语料导出失败（不影响已完成的合入状态）：" + String((e as Error).message));
+  }
+}
+
+function tryExportStdCorpusStatic(root: string, spec: BatchSpec, state: BatchState): void {
+  if (spec.workflow !== "std_factory") return;
+  try {
+    exportBatchCorpus({ repoRoot: root, batchId: spec.batch_id, spec, state });
+  } catch {
+    // 导出异常绝不破坏已收口的 MERGED 状态
+  }
+}
+
+function appendOrCreateStdTaskLog(
+  wt: string,
+  taskId: string,
+  targetModule: string,
+  sectionTitle: string,
+  bodyLines: readonly string[],
+): string {
+  const rel = logRel(taskId);
+  const abs = join(wt, rel);
+  mkdirSync(dirname(abs), { recursive: true });
+  const header = [
+    "# " + taskId + " 任务日志",
+    "",
+    "- **目标模块**：`" + targetModule + "`",
+    "",
+    "## 需留意事项（告知）",
+    "",
+    "- 无。",
+    "",
+    "## 流程摩擦",
+    "",
+    "- 无。",
+  ].join("\n");
+  const cur = existsSync(abs) ? readFileSync(abs, "utf8").replace(/\s+$/, "") : header;
+  const blockText = "\n\n## " + sectionTitle + "\n\n" + bodyLines.join("\n") + "\n";
+  writeFileSync(abs, cur + blockText, "utf8");
+  return rel;
+}
+
+async function doStdDesigning(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const ts = taskSpec(ctx, t.id);
+  const d = defaultsOf(ctx, t.id);
+  const wt = wtOf(t);
+  const targetModule = ts.target_module!;
+  const designCli = ts.design_cli ?? d.design_cli ?? "agy";
+  const designAgentId = ts.design_agent_id ?? d.design_agent_id ?? (designCli === "claude" ? "claude-code" : "agy-design");
+  const designModel = ts.design_model ?? d.design_model;
+  const designEffort = ts.design_effort ?? d.design_effort;
+  const designTimeoutSec = d.design_timeout_sec ?? DEFAULT_STD_DESIGN_TIMEOUT_SEC;
+
+  const startTip = t.stageStartStage === "DESIGNING" && t.stageStartHead !== undefined ? t.stageStartHead : headOf(wt);
+  t.stageStartStage = "DESIGNING";
+  t.stageStartHead = startTip;
+  save(ctx, t);
+
+  writeStdDesignContext(wt, { task: t.id, handoff: ts.handoff_path, targetModule, tip: startTip });
+
+  let currentNotes: string[] = [...t.pendingNotes];
+  const maxAttempts = Math.max(0, d.max_preflight_retries) + 1;
+  const gateTimings: GateTiming[] = [];
+  const gateEnv: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[蓝图门禁] " + s), timings: gateTimings };
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const pctx = promptCtx(ctx, t, designAgentId, currentNotes);
+    const call = await callAgent(ctx, t, {
+      cli: designCli,
+      agentId: designAgentId,
+      cwd: wt,
+      timeoutSec: designTimeoutSec,
+      field: "reviewSessionId",
+      resume: "DESIGNING",
+      ...(designModel === undefined ? {} : { model: designModel }),
+      ...(designEffort === undefined ? {} : { effort: designEffort }),
+      env: acceptHookEnv(wt),
+      prompt: promptStdDesigning(pctx, { targetModule, rework: t.reworkCount > 0 || attempt > 0 }),
+    });
+    if (call === null) return "stop";
+    const r = call.receipt;
+    if (r.verdict === "NEED_HUMAN") {
+      addStepLog(t, {
+        at: iso(ctx), stage: "DESIGNING", title: "蓝图设计（等待用户裁定）", actor: designAgentId,
+        ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+        ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+        agentMs: call.agentMs, testMs: 0, humanNote: r.human_note ?? r.summary, links: [],
+        ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+        ...(call.turns === undefined ? {} : { turns: call.turns }),
+        ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+      });
+      if (r.human_gate !== undefined) await blockFromReceipt(ctx, t, r, "DESIGNING");
+      else await blockSafe(ctx, t, { gate: "SPEC_RULING", title: "设计线请求人工裁定", resume: "DESIGNING", background: r.summary, evidence: r.summary });
+      return "stop";
+    }
+
+    const tGate0 = nowOf(ctx).getTime();
+    const gate = await runStdBlueprintGate(gateEnv, wt, {
+      taskId: t.id,
+      targetModule,
+      startTip,
+      handoffRel: ts.handoff_path,
+      batchDirRel: batchDirRel(ctx.spec.batch_id),
+      ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
+    });
+    const gateMs = Math.max(0, nowOf(ctx).getTime() - tGate0);
+    t.testMsTotal = (t.testMsTotal ?? 0) + gateMs;
+
+    if (gate.ok) {
+      removeStdDesignContext(wt);
+      const bpHead = headOf(wt);
+      t.lastCommit = shortOf(bpHead);
+      t.measurements["blueprint_commit"] = bpHead;
+      t.measurements["blueprint_gate"] = gate.summary;
+      clearStageStartHead(t);
+      t.pendingNotes = [];
+      addStepLog(t, {
+        at: iso(ctx), stage: "DESIGNING", title: "蓝图设计完成（" + targetModule + ".jni）", actor: designAgentId,
+        ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+        ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+        agentMs: call.agentMs, testMs: gateMs, humanNote: r.human_note ?? r.summary,
+        commit: shortOf(bpHead), links: [targetModule + ".jni"],
+        ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+        ...(call.turns === undefined ? {} : { turns: call.turns }),
+        ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+      });
+      markStep(ctx, t, "design", { commit: shortOf(bpHead), note: gate.summary });
+      save(ctx, t);
+      if (ctx.spec.auto_push_work_branch) {
+        const pe = await tryPush(ctx, t);
+        if (pe !== null) addIssue(ctx, t, "推送失败", pe);
+      }
+      if (ts.confirm_blueprint === true) {
+        await blockSafe(ctx, t, {
+          targetState: "BLUEPRINT_REVIEW",
+          gate: "SPEC_RULING",
+          title: "审阅 .jni 蓝图（" + targetModule + ".jni）",
+          resume: "IMPLEMENTING",
+          background: "DESIGNING 阶段已完成 " + targetModule + ".jni 并通过蓝图门禁（" + gate.summary + "）。本单启用了 confirm_blueprint，请审阅后决定放行编码或退回修订。",
+          evidence: "目标蓝图：" + targetModule + ".jni\n提交：" + shortOf(bpHead) + "\n门禁结果：" + gate.summary,
+          options: [
+            { key: "A", label: "A（推荐）：蓝图确认通过，进入 IMPLEMENTING 打包编码环", pros_cons: "原位脱敏 .jni 并启动 std_factory 编码闭环。", action: "resume", resume: "IMPLEMENTING" },
+            { key: "B", label: "B：退回 DESIGNING 修订蓝图", pros_cons: "带着你的修改建议回到设计线修订 .jni。", action: "resume", resume: "DESIGNING" },
+            { key: "C", label: "C：暂停，等你人工处理", pros_cons: "保持 BLUEPRINT_REVIEW 等待后续 decide。", action: "hold" },
+          ],
+          note: "等待蓝图人工确认",
+        });
+        return "stop";
+      }
+      transition(ctx, t, "IMPLEMENTING", "蓝图门禁通过（" + gate.summary + "），进入 std_factory 编码环");
+      return "continue";
+    }
+
+    const detailParts: string[] = [];
+    if (gate.violations.length > 0) detailParts.push("写范围违规：\n" + gate.violations.map((v) => "  - " + v).join("\n"));
+    if (!gate.fc1Ok) detailParts.push("FC-1 蓝图校验失败：" + (gate.fc1Reason ?? "缺非空 jenny_decl / jenny_test"));
+    if (gate.fc1Ok && (gate.checkCode !== 0 || gate.errorCount > 0)) detailParts.push("jenny check --gc-policy=forbid 失败：\n" + gate.checkTail);
+    const failDetails = detailParts.join("\n\n");
+
+    if (attempt + 1 < maxAttempts) {
+      addIssue(ctx, t, "蓝图门禁重试", gate.summary);
+      currentNotes = ["蓝图门禁未通过（" + gate.summary + "），请按以下问题修复并提交（注意不要创建 .jn 文件）：\n" + failDetails];
+      continue;
+    }
+
+    addStepLog(t, {
+      at: iso(ctx), stage: "DESIGNING", title: "蓝图门禁失败", actor: designAgentId,
+      ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+      ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+      agentMs: call.agentMs, testMs: gateMs, humanNote: "蓝图门禁连续失败：" + gate.summary, links: [],
+      ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+      ...(call.turns === undefined ? {} : { turns: call.turns }),
+      ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+    });
+    addIssue(ctx, t, "蓝图门禁失败", gate.summary + "：" + failDetails);
+    await blockSafe(ctx, t, {
+      gate: "RUNTIME_ERROR",
+      title: "DESIGNING 蓝图门禁未通过（" + gate.summary + "）",
+      resume: "DESIGNING",
+      background: "DESIGNING 连续 " + maxAttempts + " 次未通过蓝图门禁（STD_DESIGN_WRITE_RULES / FC-1 / jenny check --gc-policy=forbid）。",
+      evidence: failDetails,
+      note: "蓝图门禁失败",
+    });
+    return "stop";
+  }
+  return "stop";
+}
+
+async function doStdImplementing(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const ts = taskSpec(ctx, t.id);
+  const d = defaultsOf(ctx, t.id);
+  const wt = wtOf(t);
+  const targetModule = ts.target_module!;
+  // 确保离开 DESIGNING 后写限制上下文已清除，允许合法落盘 .jn
+  removeStdDesignContext(wt);
+
+  const designCommit = t.measurements["blueprint_commit"] ?? headOf(wt);
+  const modelName = d.impl_model ?? "default";
+  const baseLabel = "primary-" + d.impl_cli + "-" + modelName;
+  const reworkSuffix = t.reworkCount > 0 ? "-rework" + t.reworkCount : "";
+  const retrySuffix = t.preflightRetries > 0 ? "-pfretry" + t.preflightRetries : "";
+  const coderLabel = baseLabel + reworkSuffix + retrySuffix;
+  const shadowMatrix = t.reworkCount > 0 ? [] : (ts.impl_matrix ?? d.impl_matrix ?? []);
+  const commitAgent = d.impl_cli === "openai-chat" && d.impl_agent_id === "agy-code" ? "api-code" : d.impl_agent_id;
+  const apiBaseUrl = ts.impl_api_base_url ?? d.impl_api_base_url;
+  const apiKeyEnv = ts.impl_api_key_env ?? d.impl_api_key_env;
+  const prefixTier = ts.prefix_tier ?? d.prefix_tier ?? DEFAULT_STD_PREFIX_TIER;
+
+  const attemptsBefore = readTaskAttempts(ctx.root, ctx.spec.batch_id, t.id).length;
+  const t0 = nowOf(ctx).getTime();
+
+  const loopRes = await runPackedModuleCodingLoop({
+    repoRoot: ctx.root,
+    worktreePath: wt,
+    batchId: ctx.spec.batch_id,
+    taskId: t.id,
+    targetModule,
+    batchAllowedApiHosts: extractBatchAllowedApiHosts(ctx.spec),
+    ...(ctx.spec.defaults.max_batch_cost_usd === undefined ? {} : { maxBatchCostUsd: ctx.spec.defaults.max_batch_cost_usd }),
+    primary: {
+      label: coderLabel,
+      cli: d.impl_cli,
+      model: modelName,
+      ...(d.impl_effort === undefined ? {} : { effort: d.impl_effort }),
+      prefixTier,
+      ...(apiBaseUrl === undefined ? {} : { apiBaseUrl }),
+      ...(apiKeyEnv === undefined ? {} : { apiKeyEnv }),
+      ...(d.impl_temperature === undefined ? {} : { temperature: d.impl_temperature }),
+      ...(d.impl_max_tokens === undefined ? {} : { maxTokens: d.impl_max_tokens }),
+      maxCompileHealRounds: d.max_compile_heal_rounds ?? DEFAULT_STD_MAX_COMPILE_HEAL_ROUNDS,
+      maxBlindHealRounds: d.max_blind_heal_rounds ?? DEFAULT_STD_MAX_BLIND_HEAL_ROUNDS,
+      timeoutSec: d.impl_timeout_sec,
+    },
+    shadowMatrix,
+    queue: ctx.stdQueue,
+    costTracker: ctx.stdCostTracker,
+    ...(ctx.opts.stdSessionFactory === undefined ? {} : { sessionFactory: ctx.opts.stdSessionFactory }),
+    ...(ctx.opts.stdCompilerRunner === undefined ? {} : { compilerRunner: ctx.opts.stdCompilerRunner }),
+    ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
+    ...(t.pendingNotes.length === 0 ? {} : { extraPromptNotes: [...t.pendingNotes] }),
+    now: () => iso(ctx),
+  });
+
+  const elapsedMs = Math.max(0, nowOf(ctx).getTime() - t0);
+  t.agentMsTotal = (t.agentMsTotal ?? 0) + elapsedMs;
+
+  // 仅把本轮新增的遥测记录累计到任务账单（防返工重复累加）
+  const newAttempts = readTaskAttempts(ctx.root, ctx.spec.batch_id, t.id).slice(attemptsBefore);
+  let stepUsage: TokenUsage | undefined;
+  let stepCostUsd = 0;
+  let stepTurns = 0;
+  for (const a of newAttempts) {
+    if (a.phase === "shadow_final_eval") continue;
+    const delta = applyTelemetryDelta(t, a.cli, undefined, {
+      ...(a.usage === null ? {} : { usage: a.usage }),
+      ...(a.cost_usd === null ? {} : { costUsd: a.cost_usd }),
+      model: a.model,
+      numTurns: 1,
+    });
+    if (delta.usageDelta !== undefined) stepUsage = stepUsage === undefined ? { ...delta.usageDelta } : addUsage(stepUsage, delta.usageDelta);
+    if (delta.costUsdDelta !== undefined) stepCostUsd += delta.costUsdDelta;
+    stepTurns += 1;
+  }
+  if (loopRes.metrics.length > 0) {
+    t.measurements["std_coder_metrics"] = formatStdCoderMetricsSummary(loopRes.metrics);
+  }
+  save(ctx, t);
+
+  if (loopRes.status === "REPORTED_ISSUE") {
+    const ri = loopRes.reportIssue;
+    const summaryText = ri === null
+      ? "编码器上报 report_issue"
+      : "[" + ri.issue_kind + "] " + ri.missing_or_conflict + " — " + ri.detail;
+    appendOrCreateStdTaskLog(wt, t.id, targetModule, "编码器诚实上报问题（REPORT_ISSUE）", [
+      "- **编码器**：`" + coderLabel + "`（" + d.impl_cli + " / " + modelName + "）",
+      "- **问题类型**：`" + (ri?.issue_kind ?? "UNKNOWN") + "`",
+      "- **缺失或冲突**：" + (ri?.missing_or_conflict ?? "—"),
+      "- **详细说明**：" + (ri?.detail ?? "—"),
+    ]);
+    addStepLog(t, {
+      at: iso(ctx), stage: "IMPLEMENTING", title: "编码器上报问题（REPORT_ISSUE）", actor: commitAgent,
+      model: modelName, agentMs: elapsedMs, testMs: 0, humanNote: "编码器诚实中止并上报问题：" + summaryText,
+      links: [logRel(t.id)],
+      ...(stepUsage === undefined ? {} : { usageDelta: stepUsage }),
+      ...(stepTurns === 0 ? {} : { turns: stepTurns }),
+      ...(stepCostUsd === 0 ? {} : { costUsdDelta: stepCostUsd }),
+    });
+    addIssue(ctx, t, "编码器上报问题", summaryText);
+    await blockSafe(ctx, t, {
+      gate: "SPEC_RULING",
+      title: "编码器上报 " + (ri?.issue_kind ?? "REPORT_ISSUE") + "，请裁定",
+      resume: "DESIGNING",
+      background: "std_factory 编码环主编码器（" + coderLabel + "）诚实中止并上报上下文/契约问题：" + summaryText,
+      evidence: "目标模块：" + targetModule + "\n" + summaryText,
+      options: [
+        { key: "A", label: "A（推荐）：退回 DESIGNING 补齐蓝图契约或依赖声明", pros_cons: "交蓝图设计线修订 .jni 后重新进入编码环。", action: "resume", resume: "DESIGNING" },
+        { key: "B", label: "B：保持蓝图不变，退回 IMPLEMENTING 重试", pros_cons: "带着你的补充说明重新运行打包编码环。", action: "resume", resume: "IMPLEMENTING" },
+        { key: "C", label: "C：暂停，等你人工处理", pros_cons: "保持暂停，保留现场与遥测。", action: "hold" },
+      ],
+      note: "编码器上报 report_issue",
+    });
+    return "stop";
+  }
+
+  if (loopRes.status === "PASSED") {
+    // FC-3 硬断言：编码阶段绝不得篡改 DESIGNING 提交态的目标蓝图 .jni
+    const jniDiff = git(wt, ["diff", "--quiet", designCommit, "--", targetModule + ".jni"]);
+    if (jniDiff.code !== 0) {
+      addIssue(ctx, t, "FC-3 蓝图篡改拦截", targetModule + ".jni 相对 DESIGNING 提交 " + shortOf(designCommit) + " 存在未授权变更");
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "FC-3 硬拦截：编码阶段意外修改了目标蓝图 .jni",
+        resume: "IMPLEMENTING",
+        background: "编码环结束后检测到 " + targetModule + ".jni 与 DESIGNING 提交态（" + shortOf(designCommit) + "）存在差异，按 FC-3 铁锁强制中止。",
+        evidence: git(wt, ["diff", "--stat", designCommit, "--", targetModule + ".jni"]).out.trim() || targetModule + ".jni 已变化",
+        note: "FC-3 蓝图篡改拦截",
+      });
+      return "stop";
+    }
+
+    const metricsLine = formatStdCoderMetricsSummary(loopRes.metrics);
+    const sectionTitle = t.reworkCount > 0 ? "打包编码实测记录（返工第 " + t.reworkCount + " 轮）" : "打包编码实测记录";
+    const taskLogRel = appendOrCreateStdTaskLog(wt, t.id, targetModule, sectionTitle, [
+      "- **主编码器**：`" + coderLabel + "`（`" + d.impl_cli + "` / `" + modelName + "`）",
+      "- **编译自愈轮次**：" + loopRes.compileHealUsed + "；**揭盲自愈轮次**：" + loopRes.blindHealUsed,
+      "- **编码器指标汇总**：" + (metricsLine || "—"),
+      "- **产物路径**：`" + loopRes.targetJnRelPath + "`（SHA-256 `" + (loopRes.finalJnSha256 ?? "—").slice(0, 16) + "`）",
+    ]);
+
+    const summaryHeading = t.reworkCount > 0 ? "## 完成情况汇总（返工）" : "## 完成情况汇总";
+    appendToHandoff(wt, ts.handoff_path, [
+      "---",
+      "",
+      summaryHeading,
+      "",
+      "- **状态：** 🔎 自检通过，待独立验收",
+      "- **Agent 和时间：** " + commitAgent + "，" + dateOf(ctx),
+      "- **目标模块：** `" + targetModule + "`（`" + loopRes.targetJnRelPath + "`）",
+      "- **实测指标：** " + (metricsLine || "编译自愈 " + loopRes.compileHealUsed + " 轮，揭盲自愈 " + loopRes.blindHealUsed + " 轮"),
+    ].join("\n"));
+
+    const commitSha = commitPaths(
+      ctx,
+      t,
+      commitAgent,
+      "feat(std): 实现 " + targetModule + ".jn（" + coderLabel + "）",
+      [loopRes.targetJnRelPath, taskLogRel, ts.handoff_path],
+    );
+    t.pendingNotes = [];
+    addStepLog(t, {
+      at: iso(ctx), stage: "IMPLEMENTING",
+      title: t.reworkCount > 0 ? "打包编码返工完成（" + coderLabel + "）" : "打包编码完成（" + coderLabel + "）",
+      actor: commitAgent, model: modelName, agentMs: elapsedMs, testMs: 0,
+      humanNote: "打包编码闭环通过（编译自愈 " + loopRes.compileHealUsed + " 轮，揭盲自愈 " + loopRes.blindHealUsed + " 轮）。" + (metricsLine ? "指标：" + metricsLine : ""),
+      ...(commitSha === null ? {} : { commit: commitSha }),
+      links: [loopRes.targetJnRelPath, taskLogRel],
+      ...(stepUsage === undefined ? {} : { usageDelta: stepUsage }),
+      ...(stepTurns === 0 ? {} : { turns: stepTurns }),
+      ...(stepCostUsd === 0 ? {} : { costUsdDelta: stepCostUsd }),
+    });
+    markStep(ctx, t, "impl", { ...(commitSha === null ? {} : { commit: commitSha }), note: metricsLine || "PASSED" });
+    transition(ctx, t, "PREFLIGHT", "打包编码闭环通过（" + coderLabel + "），进入 std_factory 轻量预检", [], commitAgent);
+    return "continue";
+  }
+
+  // FAILED_COMPILE / FAILED_BLIND_TEST / FAILED_TRANSPORT / FAILED_MALFORMED
+  const failReason =
+    loopRes.error ??
+    (loopRes.status === "FAILED_COMPILE" ? (loopRes.lastCheckFeedback?.healPrompt ?? "编译自愈耗尽仍未通过") :
+      loopRes.status === "FAILED_BLIND_TEST" ? (loopRes.lastBlindSummary?.summaryText ?? "揭盲测试自愈耗尽仍未通过") :
+        "编码闭环失败（" + loopRes.status + "）");
+  addStepLog(t, {
+    at: iso(ctx), stage: "IMPLEMENTING", title: "打包编码失败（" + loopRes.status + "）", actor: commitAgent,
+    model: modelName, agentMs: elapsedMs, testMs: 0, humanNote: "打包编码闭环失败（" + loopRes.status + "）：" + failReason.slice(0, 160),
+    links: [],
+    ...(stepUsage === undefined ? {} : { usageDelta: stepUsage }),
+    ...(stepTurns === 0 ? {} : { turns: stepTurns }),
+    ...(stepCostUsd === 0 ? {} : { costUsdDelta: stepCostUsd }),
+  });
+  addIssue(ctx, t, "打包编码失败", loopRes.status + "：" + failReason);
+  await blockSafe(ctx, t, {
+    gate: "RUNTIME_ERROR",
+    title: "std_factory 编码闭环失败（" + loopRes.status + "）",
+    resume: "IMPLEMENTING",
+    background: "编码器 `" + coderLabel + "` 在目标模块 `" + targetModule + "` 上返回 `" + loopRes.status + "`（编译自愈 " + loopRes.compileHealUsed + " 轮，揭盲自愈 " + loopRes.blindHealUsed + " 轮）。",
+    evidence: failReason,
+    note: "编码闭环失败（" + loopRes.status + "）",
+  });
+  return "stop";
+}
+
+async function doStdPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
+  const ts = taskSpec(ctx, t.id);
+  const d = defaultsOf(ctx, t.id);
+  const wt = wtOf(t);
+  const targetModule = ts.target_module!;
+  const stdTestCmd = ts.std_test_cmd ?? d.std_test_cmd;
+
+  fetchBase(ctx);
+  const effBase = effectiveBaseRef(ctx);
+  alignBaseBeforePreflight(ctx, t);
+
+  const pfTimings: GateTiming[] = [];
+  const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[std 预检] " + s), timings: pfTimings };
+  const t0 = nowOf(ctx).getTime();
+  const res = await runStdPreflightGate(env, wt, {
+    taskId: t.id,
+    targetModule,
+    handoffRel: ts.handoff_path,
+    baseRef: effBase,
+    batchDirRel: batchDirRel(ctx.spec.batch_id),
+    ...(stdTestCmd === undefined ? {} : { stdTestCmd }),
+    ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
+  });
+  const testMs = Math.max(0, nowOf(ctx).getTime() - t0);
+  t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
+  t.measurements["std_preflight"] = res.summary;
+  if (pfTimings.length > 0) t.measurements["预检分步耗时"] = renderTimings(pfTimings);
+
+  if (res.ok) {
+    if (ctx.spec.auto_push_work_branch) {
+      const pe = await tryPush(ctx, t);
+      if (pe !== null) {
+        await blockSafe(ctx, t, { gate: "RUNTIME_ERROR", title: "推送工作分支失败", resume: "PREFLIGHT", background: "std 预检通过但推送 " + t.branch + " 失败。", evidence: pe });
+        return "stop";
+      }
+    }
+    addStepLog(t, {
+      at: iso(ctx), stage: "PREFLIGHT", title: "std_factory 轻量预检通过", actor: "orchestrator",
+      agentMs: 0, testMs, humanNote: "std_factory 轻量预检全绿：" + res.summary + "，已推送分支等待独立验收。",
+      ...(t.lastCommit === null ? {} : { commit: t.lastCommit }), links: [],
+    });
+    markStep(ctx, t, "preflight", { note: res.summary });
+    transition(ctx, t, "ACCEPTING", "std_factory 轻量预检全绿：" + res.summary);
+    return "continue";
+  }
+
+  addStepLog(t, {
+    at: iso(ctx), stage: "PREFLIGHT", title: res.scopeViolations.length > 0 ? "FC-5 范围守卫拦截" : "std_factory 轻量预检未通过",
+    actor: "orchestrator", agentMs: 0, testMs,
+    humanNote: res.scopeViolations.length > 0
+      ? "FC-5 拦截到越界修改：" + res.scopeViolations.join("；")
+      : "std_factory 预检未通过：" + res.summary,
+    links: [],
+  });
+
+  if (res.scopeViolations.length === 0 && t.preflightRetries < d.max_preflight_retries) {
+    t.preflightRetries += 1;
+    t.pendingNotes = ["std_factory 预检未通过（重试 " + t.preflightRetries + "/" + d.max_preflight_retries + "），请针对以下问题修复：\n" + res.failureDetail];
+    addIssue(ctx, t, "std 预检失败", res.summary);
+    transition(ctx, t, "IMPLEMENTING", "std_factory 预检失败，自动退回编码环自修（第 " + t.preflightRetries + " 次重试）");
+    return "continue";
+  }
+
+  addIssue(ctx, t, res.scopeViolations.length > 0 ? "FC-5 越界拦截" : "std 预检失败", res.summary + "\n" + res.failureDetail);
+  await blockSafe(ctx, t, {
+    gate: "RUNTIME_ERROR",
+    title: res.scopeViolations.length > 0 ? "FC-5 范围守卫拦截（越界修改）" : "std_factory 预检连续失败",
+    resume: "IMPLEMENTING",
+    background: res.scopeViolations.length > 0
+      ? "std_factory 任务相对基准的改动触发 FC-5 范围守卫失败关闭拦截：" + res.scopeViolations.join("；")
+      : "std_factory 轻量预检未通过且已达重试上限（" + d.max_preflight_retries + " 次）：" + res.summary,
+    evidence: res.failureDetail,
+    note: res.scopeViolations.length > 0 ? "FC-5 越界拦截" : "std 预检失败",
+  });
+  return "stop";
+}
+
 export async function stepTask(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome> {
   try {
     switch (t.state) {
       case "PENDING": return await doPending(ctx, t);
       case "PREPARE": return await doPrepare(ctx, t);
+      case "DESIGNING": return await doStdDesigning(ctx, t);
+      case "BLUEPRINT_REVIEW": return "stop";
       case "STEP0_IMPL": return await doStep0Impl(ctx, t);
       case "STEP0_REVIEW": return await doStep0Review(ctx, t);
-      case "IMPLEMENTING": return await doImplementing(ctx, t);
-      case "PREFLIGHT": return await doPreflight(ctx, t);
+      case "IMPLEMENTING": return ctx.spec.workflow === "std_factory" ? await doStdImplementing(ctx, t) : await doImplementing(ctx, t);
+      case "PREFLIGHT": return ctx.spec.workflow === "std_factory" ? await doStdPreflight(ctx, t) : await doPreflight(ctx, t);
       case "ACCEPTING": return await doAccepting(ctx, t);
       case "READY_TO_MERGE": return await doReadyToMerge(ctx, t);
       case "MERGED": return "merged";
@@ -2148,7 +2758,8 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
   const state = structuredClone(stateIn);
   const t = state.tasks[taskId];
   if (t === undefined) return { state: stateIn, action: null, error: "批次里没有任务 " + taskId };
-  if (t.state !== "BLOCKED_HUMAN" || t.block === null) return { state: stateIn, action: null, error: "任务 " + taskId + " 当前是 " + t.state + "，不在 BLOCKED_HUMAN，没有待决策的决策单" };
+  if ((t.state !== "BLOCKED_HUMAN" && t.state !== "BLUEPRINT_REVIEW") || t.block === null) return { state: stateIn, action: null, error: "任务 " + taskId + " 当前是 " + t.state + "，不在 BLOCKED_HUMAN / BLUEPRINT_REVIEW，没有待决策的决策单" };
+  const prevState = t.state;
   if (t.block.decision !== undefined && t.block.decision.action !== "hold") return { state: stateIn, action: null, error: "决策单 Q" + t.block.question + " 已拍板" };
   const key = d.choice.trim().toUpperCase();
   const opt = t.block.options.find((o) => o.key.toUpperCase() === key);
@@ -2160,21 +2771,21 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
   const entry = t.decisionLog.find((x) => x.question === t.block!.question);
   if (entry !== undefined) { entry.status = "已拍板"; entry.choice = opt.key; entry.choiceLabel = opt.label; entry.note = note; }
   if (action === "hold") {
-    t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: "BLOCKED_HUMAN", note: "决策 Q" + t.block.question + "：选 " + opt.key + "（保持暂停）" + (note === "" ? "" : "；" + note) });
+    t.history.push({ at: nowIso, from: prevState, to: prevState, note: "决策 Q" + t.block.question + "：选 " + opt.key + "（保持暂停）" + (note === "" ? "" : "；" + note) });
   } else if (action === "abort") {
-    t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: "ABORTED", note: "决策 Q" + t.block.question + "：选 " + opt.key + "（终止）" + (note === "" ? "" : "；" + note) });
+    t.history.push({ at: nowIso, from: prevState, to: "ABORTED", note: "决策 Q" + t.block.question + "：选 " + opt.key + "（终止）" + (note === "" ? "" : "；" + note) });
     t.state = "ABORTED";
   } else {
     t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note));
     const resume = opt.resume ?? t.block.resume;
     if (resume === "PENDING" && t.block.keepPrestartChecks !== true) t.prestartApproved = true;
-    // 验收阶段挂起后由人工决策退回实施（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）。
+    // 验收阶段挂起后由人工决策退回实施/设计（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）。
     // 只认“挂起时正处于 ACCEPTING”：返工轮内实施线上抛 NEED_HUMAN 后续跑仍是同一轮，不得再记一轮
-    if (resume === "IMPLEMENTING" && (t.block.raisedIn ?? blockedFrom(t)) === "ACCEPTING") {
+    if ((resume === "IMPLEMENTING" || resume === "DESIGNING") && (t.block.raisedIn ?? blockedFrom(t)) === "ACCEPTING") {
       t.reworkCount++;
       t.preflightRetries = 0;
     }
-    t.history.push({ at: nowIso, from: "BLOCKED_HUMAN", to: resume, note: "决策 Q" + t.block.question + "：选 " + opt.key + "，续跑（→ " + resume + "）" + (note === "" ? "" : "；" + note) });
+    t.history.push({ at: nowIso, from: prevState, to: resume, note: "决策 Q" + t.block.question + "：选 " + opt.key + "，续跑（→ " + resume + "）" + (note === "" ? "" : "；" + note) });
     t.state = resume;
     t.block = null;
   }
@@ -2458,6 +3069,7 @@ export function reconcileMergedTasks(root: string, spec: BatchSpec, state: Batch
   }
   if (reconciled.length > 0) {
     new Store(root, spec.batch_id).save(state, nowIso);
+    tryExportStdCorpusStatic(root, spec, state);
   }
   return reconciled;
 }

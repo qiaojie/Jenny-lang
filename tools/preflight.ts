@@ -51,7 +51,13 @@ import { checkPlanConsistency } from "./tickets.ts";
 import { git, repoRootOf, showAt, type GitResult } from "./lib/git_exec.ts";
 import { FENCE_RE, checkLedgerAppendOnly, checkLedgerSetAppendOnly, checkLedgerStructure, normStatus, parseLedgerRows, splitRow, type LedgerRow, type LedgerSetCheck } from "./lib/ledger_rules.ts";
 import { LEAN_VECTOR_EXPORTS } from "./lib/formal_vectors.ts";
-import { acceptanceStagedViolations, readAcceptContext, renderAcceptWriteRules } from "./orchestrator/accept_rules.ts";
+import {
+  acceptanceStagedViolations,
+  readAcceptContext,
+  renderAcceptWriteRules,
+  renderStdDesignWriteRules,
+  stdDesignStagedViolations,
+} from "./orchestrator/accept_rules.ts";
 import type { FormalCheckReport } from "./formal_check.ts";
 
 // 叶子模块原样再导出（旧调用方继续从 preflight.ts 导入）
@@ -993,9 +999,17 @@ export async function hookPreCommit(root: string): Promise<number> {
   const branch = git(root, ["symbolic-ref", "--quiet", "--short", "HEAD"]).out.trim();
   const accTask = /^orch\/(T-\d{8}-[a-z0-9-]+)-acc$/.exec(branch)?.[1];
   let accRulesText = "";
+  let stdDesignRulesText = "";
   if (accTask !== undefined) {
     for (const v of acceptanceStagedViolations(root, accTask)) errs.push(`验收线写入越界：${v}`);
     if (errs.length > 0) accRulesText = renderAcceptWriteRules(readAcceptContext(root, accTask).handoff);
+  } else {
+    // std_factory DESIGNING 阶段：当 worktree gitdir 存在 jenny-std-design.json 时，按 STD_DESIGN_WRITE_RULES 当场拒绝越界改动
+    const sd = stdDesignStagedViolations(root);
+    if (sd.context !== null && sd.violations.length > 0) {
+      for (const v of sd.violations) errs.push(`DESIGNING 阶段写入越界：${v}`);
+      stdDesignRulesText = renderStdDesignWriteRules({ targetModule: sd.context.targetModule, taskId: sd.context.task });
+    }
   }
   const accRejected = errs.length > 0;
   for (const [f, why] of findForbiddenPaths(staged)) errs.push(`禁止提交：${f}（${why}）`);
@@ -1025,6 +1039,7 @@ export async function hookPreCommit(root: string): Promise<number> {
   if (errs.length > 0) {
     console.error("[pre-commit] 拒绝提交：\n" + errs.map((e) => "  - " + e).join("\n") +
       (accRulesText === "" ? "" : "\n验收线可写范围（tools/orchestrator/accept_rules.ts）：\n" + accRulesText + "\n改正后重新 git add / git commit；编排器收单时会按同一规则再查一遍。") +
+      (stdDesignRulesText === "" ? "" : "\nDESIGNING 阶段可写范围（tools/orchestrator/accept_rules.ts）：\n" + stdDesignRulesText + "\n改正后重新 git add / git commit；编排器蓝图收单时会按同一规则再查一遍。") +
       "\n应急跳过：JENNY_SKIP_HOOKS=1 git commit …（只用于紧急情况）");
     return 1;
   }

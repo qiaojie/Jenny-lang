@@ -139,6 +139,8 @@ export interface RunPackedCodingLoopOptions {
   readonly now?: () => string;
   readonly rollbackPrimaryOnFailure?: boolean;
   readonly runShadowsOnPrimaryFailure?: boolean;
+  /** 可选：返工或预检重试轮次附加给主编码器的补充说明（如验收 rework_items 或脱敏门禁失败摘要） */
+  readonly extraPromptNotes?: readonly string[];
 }
 
 export interface PackedCodingLoopResult {
@@ -856,7 +858,11 @@ export async function runPackedModuleCodingLoop(opts: RunPackedCodingLoopOptions
   let errorMsg: string | null = null;
 
   try {
-    let promptForSubLoop = primaryPack.userPrompt;
+    const extraNotes = (opts.extraPromptNotes ?? []).map((s) => s.trim()).filter((s) => s !== "");
+    let promptForSubLoop =
+      extraNotes.length === 0
+        ? primaryPack.userPrompt
+        : `${primaryPack.userPrompt}\n\n## 本轮返工与补充要求\n${extraNotes.map((n, i) => `${i + 1}. ${n}`).join("\n")}`;
     let phaseForSubLoop: StdAttemptPhase = "initial";
 
     while (true) {

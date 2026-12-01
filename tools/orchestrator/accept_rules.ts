@@ -8,7 +8,7 @@
 // 规则本身与改造前 syncBackAcceptance 的白名单一致，外加“本单交接单只许末尾追加”。
 // ============================================================================
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { addedLinesText, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { git } from "../lib/git_exec.ts";
@@ -219,6 +219,133 @@ export function renderStdDesignWriteRules(ctx: Pick<StdDesignCheckCtx, "targetMo
   return STD_DESIGN_WRITE_RULES.map(
     (r) => "- " + r.scope.replace("{targetModule}", ctx.targetModule).replace("{taskId}", ctx.taskId) + "：" + r.how,
   ).join("\n");
+}
+
+/** DESIGNING 阶段写范围守卫上下文文件（存在任务 worktree 的 gitdir 下，不进工作树） */
+export const STD_DESIGN_CONTEXT_FILE = "jenny-std-design.json";
+
+export interface StdDesignContextFile {
+  readonly task: string;
+  readonly handoff: string;
+  readonly targetModule: string;
+  readonly tip: string;
+}
+
+export function stdDesignContextPath(root: string): string {
+  const p = git(root, ["rev-parse", "--git-path", STD_DESIGN_CONTEXT_FILE]).out.trim();
+  return p === "" ? "" : isAbsolute(p) ? p : join(root, p);
+}
+
+export function writeStdDesignContext(root: string, ctx: StdDesignContextFile): string {
+  const abs = stdDesignContextPath(root);
+  if (abs === "") throw new Error("无法解析 worktree gitdir 路径以写入 " + STD_DESIGN_CONTEXT_FILE);
+  writeFileSync(abs, JSON.stringify(ctx, null, 2) + "\n", "utf8");
+  return abs;
+}
+
+export function readStdDesignContext(root: string): StdDesignContextFile | null {
+  const abs = stdDesignContextPath(root);
+  if (abs === "" || !existsSync(abs)) return null;
+  try {
+    const j = JSON.parse(readFileSync(abs, "utf8")) as Partial<StdDesignContextFile>;
+    if (
+      typeof j.task === "string" && j.task !== "" &&
+      typeof j.handoff === "string" && j.handoff !== "" &&
+      typeof j.targetModule === "string" && j.targetModule !== "" &&
+      typeof j.tip === "string" && j.tip !== ""
+    ) {
+      return { task: j.task, handoff: j.handoff, targetModule: j.targetModule, tip: j.tip };
+    }
+  } catch { /* 格式损坏时按缺失处理 */ }
+  return null;
+}
+
+export function removeStdDesignContext(root: string): void {
+  const abs = stdDesignContextPath(root);
+  if (abs !== "" && existsSync(abs)) {
+    rmSync(abs, { force: true });
+  }
+}
+
+/**
+ * pre-commit 钩子：当 worktree 存在 STD_DESIGN_CONTEXT_FILE 时，对暂存区每个改动调用
+ * checkStdDesignChange 校验，越界（如偷写 .jn 或改 compiler/）当场拒绝。
+ */
+export function stdDesignStagedViolations(root: string): {
+  readonly context: StdDesignContextFile | null;
+  readonly violations: string[];
+} {
+  const c = readStdDesignContext(root);
+  if (c === null) return { context: null, violations: [] };
+  const ctx: StdDesignCheckCtx = { handoffRel: c.handoff, targetModule: c.targetModule, taskId: c.task };
+  const raw = git(root, ["diff", "--cached", "--name-status", "-z", "--no-renames"]).out.split("\0").filter((s) => s !== "");
+  const violations: string[] = [];
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const status = raw[i]!;
+    const path = raw[i + 1]!;
+    const oldText = showAt(root, c.tip, path);
+    const newText = status.startsWith("D") ? null : showAt(root, "", path);
+    const why = checkStdDesignChange(path, oldText, newText, ctx);
+    if (why !== null) violations.push(path + "：" + why);
+  }
+  return { context: c, violations };
+}
+
+export interface StdFactoryScopeCtx {
+  readonly targetModule: string;
+  readonly taskId: string;
+  readonly handoffRel: string;
+  /** 可选：本批次编排器目录相对路径（如 docs/orchestrator/batches/B-...），用于放行编排器自动同步的 plan.md / runs / decisions / issues */
+  readonly batchDirRel?: string;
+}
+
+const ORCH_BATCH_DIR_RE = /^docs\/orchestrator\/batches\/B-\d{8}-[a-z0-9-]+\//;
+
+/**
+ * FC-5：std_factory 全任务改动范围守卫。
+ * 校验任务分支相对 merge-base 的全部改动文件，仅放行目标模块 .jni/.jn、Tapestry.toml、CHECKLIST.md、
+ * 本单交接单、本单任务日志、docs/tests/**、docs/ledger/*.md（不含 README.md）及编排器批次同步目录；
+ * 任何触及 compiler/**、formal/**、docs/design/specs/** 或无关 library/std/ 模块的改动一律失败关闭拦截。
+ */
+export function checkStdFactoryTaskScope(changedFiles: readonly string[], ctx: StdFactoryScopeCtx): string[] {
+  const targetJni = ctx.targetModule.replace(/\\/g, "/") + ".jni";
+  const targetJn = ctx.targetModule.replace(/\\/g, "/") + ".jn";
+  const handoff = ctx.handoffRel.replace(/\\/g, "/");
+  const taskLog = "docs/log/tasks/" + ctx.taskId + ".md";
+  const batchPrefix = ctx.batchDirRel !== undefined ? ctx.batchDirRel.replace(/\\/g, "/").replace(/\/+$/, "") + "/" : null;
+
+  const violations: string[] = [];
+  for (const raw of changedFiles) {
+    const p = raw.replace(/\\/g, "/").trim();
+    if (p === "") continue;
+    if (p.includes("..") || p.startsWith("/")) {
+      violations.push(p + "：非法路径（禁止路径穿越或绝对路径）");
+      continue;
+    }
+    if (p.startsWith("compiler/") || p.startsWith("formal/") || p.startsWith("docs/design/specs/")) {
+      violations.push(p + "：FC-5 拦截——std_factory 任务严禁修改 compiler/、formal/ 或 docs/design/specs/");
+      continue;
+    }
+    const allowed =
+      p === targetJni ||
+      p === targetJn ||
+      p === "library/std/Tapestry.toml" ||
+      p === "library/std/CHECKLIST.md" ||
+      STD_NESTED_CHECKLIST_RE.test(p) ||
+      p === handoff ||
+      p === taskLog ||
+      p.startsWith("docs/tests/") ||
+      (LEDGER_RE.test(p) && p !== "docs/ledger/README.md") ||
+      (batchPrefix !== null ? p.startsWith(batchPrefix) : ORCH_BATCH_DIR_RE.test(p));
+    if (!allowed) {
+      if (p.startsWith("library/std/")) {
+        violations.push(p + "：FC-5 拦截——不在本单目标模块 " + ctx.targetModule + ".{jni,jn} 或允许的标准库清单范围内");
+      } else {
+        violations.push(p + "：FC-5 拦截——不在 std_factory 任务允许改动范围内");
+      }
+    }
+  }
+  return violations;
 }
 
 const showAt = (root: string, rev: string, path: string): string | null => {

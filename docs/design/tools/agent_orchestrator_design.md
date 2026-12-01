@@ -87,19 +87,24 @@ flowchart TB
 | `tools/formal_check.ts` | 形式化验证统一入口（叶子模块，只导入 `node:*`）：`check --mode all\|lean\|tla\|static` 跑 `X1`–`X6`（Lean 静态扫描 / 构建 / 探针 / 公理白名单审计 / 向量零漂移，TLA+ 穷举与撤回变异杀伤，TLC 原生与 JVM 双后端探测），`sync` 重新导出派生向量；退出码只有 `0` / `1`，缺工具失败关闭。设计与用法见 [`formal_pipeline_integration_design.md`](./formal_pipeline_integration_design.md) §4.2、[`formal/README.md`](../../../formal/README.md) §4 |
 | `tools/tickets.ts` | 只读任务总览、`isImplCommit` / `isImplFile` 实施提交正向判定与 `plan.md` 一致性提示 |
 | `tools/githooks/pre-commit`、`commit-msg` | 仓库内 git 钩子（`git config core.hooksPath tools/githooks` 启用），直接委托 `preflight.ts` |
-| `tools/orchestrator.ts` | 编排器 CLI 薄入口（8 个子命令，默认后台拉起与前台分发） |
-| `tools/orchestrator/types.ts` | `BatchSpec`、`TaskSpec`、`TaskRunState`、`AgentReceipt`、`WorkerRunner` 契约、`batch.json` 校验与模型/推理强度合写解析 |
-| `tools/orchestrator/state_machine.ts` | 状态机流转、两级开工预检、重试/熔断、选项级路由、验收 worktree 建立与收单（`inspectAcceptance` / `landAcceptance`）、复核事实复用、全局/单批 `status`（含无缓存只读重建与已合入自动收口） |
-| `tools/orchestrator/gates.ts` | `PREFLIGHT`、`ACCEPTING` 确定性实测事实采集（含 `merge-base` 基线副本导出）与 `MERGE_GATE` 预演合并门禁；主控 fuzz 缺陷基线重放分流（`triageFuzzDefects`） |
+| `tools/orchestrator.ts` | 编排器 CLI 薄入口（9 个子命令，含 `export-corpus`，默认后台拉起与前台分发） |
+| `tools/orchestrator/types.ts` | `BatchSpec`（双工作流 `compiler` / `std_factory`）、`TaskSpec`、`TaskRunState`、`AgentReceipt`（含 `friction_items` / `rework_target`）、`WorkerRunner` 契约、`batch.json` 校验与模型/推理强度合写解析 |
+| `tools/orchestrator/accept_rules.ts` | 写入规则单一真值源：`ACCEPT_WRITE_RULES`（验收线）、`STD_DESIGN_WRITE_RULES`（`std_factory` `DESIGNING` 阶段，配 `jenny-std-design.json` 上下文）与 `checkStdFactoryTaskScope`（`FC-5` 范围守卫） |
+| `tools/orchestrator/state_machine.ts` | 双工作流状态机流转（`compiler` 与 `std_factory`）、两级开工预检、重试/熔断、选项级路由、验收 worktree 建立与收单（`inspectAcceptance` / `landAcceptance`）、复核事实复用、`MERGED` 收口自动触发幂等语料导出、全局/单批 `status` |
+| `tools/orchestrator/gates.ts` | `compiler` 全量门禁（`PREFLIGHT`、`ACCEPTING`、fuzz 基线重放分流 `triageFuzzDefects`）与 `std_factory` 轻量门禁（`runStdBlueprintGate`、`runStdPreflightGate`、`computeStdAcceptanceFacts`，含可插拔 `std_test_cmd`） |
+| `tools/orchestrator/context_packer.ts` | `std_factory` 上下文打包器：`validateBlueprintFile`（`FC-1`）、`stripJennyTestPreserveLines`（`FC-2` 脱敏）、静态前缀组装、`mergeAiJsonDiagnostics` 与 `formatBlindTestFailureSummary`（`Q3` / `FC-3` 零泄题黑盒摘要） |
+| `tools/orchestrator/runner_chat.ts` | `std_factory` 纯对话执行器：OpenAI-compatible HTTP（含 `extractBatchAllowedApiHosts` 批次级外发白名单与 `FC-6` 脱敏）+ CLI 纯对话会话、批次级 `EndpointSerialQueue` 与 `BatchCostTracker` 费用熔断 |
+| `tools/orchestrator/compiler_loop.ts` | `std_factory` Worktree 原位脱敏编译自愈环（`withStrippedJniInPlace` `FC-3` 字节还原铁锁）、揭盲黑盒续聊、诚实 `report_issue` 中止与 `impl_matrix` 影子矩阵双跑 |
+| `tools/orchestrator/std_telemetry.ts` | `std_factory` 尝试遥测落盘（`attempts.jsonl` / `snapshots/` / `conversations/` / `acceptance_frictions.jsonl`）、基于 `lexer.ts` 的 `SHR` 幻觉检测、`summarizeCoderMetrics` 与幂等语料导出 `exportBatchCorpus` |
 | `tools/orchestrator/fuzz_replay.ts` | fuzz 缺陷程序重放脚本（随编排器走）：按 `--tree` 动态加载该树自己的 `corpus.ts` / `run.ts`，口径同 fuzz `evaluate()`，一棵树一个子进程，接口不符整体失败关闭 |
 | `tools/orchestrator/runner_local.ts` | 本机执行器：独立 worktree 准备（`--no-track` 防误推）、`agy`/`claude` 调用、软超时宽限期控制、Native Token/费用遥测提取、`orch/*` 安全推送 |
 | `tools/orchestrator/store.ts` | 运行态原子落盘、排他锁、断点重建、软超时 IPC 文件读写、按 `batch_id` 派生号段的 fuzz 种子分配（本批次登记表 + 本机缓存防撞号）；加载时逐任务校验可选字段 `lastPreflightFormal`，格式不对的删掉（缺该字段的旧 state 照常读） |
 | `tools/orchestrator/daemon.ts` | 脱离终端后台运行（`detached: true` + `--fg`）、60 秒心跳、崩溃信号兜底告警与外部看门狗 `watch` |
-| `tools/orchestrator/plan_sync.ts` | 两段式 `plan.md` 同步器（锚点整行定位 + 锚点中和）、本地带时区时间格式化、外挂 `runs/`、`issues/`、`decisions/` 维护 |
-| `tools/orchestrator/prompts.ts` | 开工只读体检、第 0 步写/核对、编码/返工、独立验收各阶段提示词与结构化 JSON 回执契约注入 |
+| `tools/orchestrator/plan_sync.ts` | 两段式 `plan.md` 同步器（锚点整行定位 + 锚点中和）、`agy`/`claude`/`openai-chat` 三执行器遥测汇总、`std_factory` Pass@1/自愈简报、外挂 `runs/`、`issues/`、`decisions/` 维护 |
+| `tools/orchestrator/prompts.ts` | 开工只读体检、第 0 步写/核对、编码/返工、独立验收及 `std_factory` 蓝图设计/异构双审提示词与结构化 JSON 回执契约注入 |
 | `tools/orchestrator/notifier_lark.ts` | 7 类飞书卡片渲染与发送、`sanitizeLarkMd` 深度嵌套泛型保护、`stripCodeAndDiff` 隐私防线、2500 字截断与可选 HMAC-SHA256 签名 |
 | `tools/orchestrator/redact.ts` | 日志、终端输出与外发载荷的 Lark Webhook Token 及 `JENNY_LARK_SECRET` 脱敏 |
-| `tools/tests/` | 自动化单测套件：`preflight_hooks_tickets_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts`、`formal_check_test.ts` |
+| `tools/tests/` | 自动化单测套件：`preflight_hooks_tickets_test.ts`、`orchestrator_v1_test.ts`、`orchestrator_v1_1_test.ts`、`formal_check_test.ts`、`orch_std_1_schema_test.ts`、`context_packer_test.ts`、`orch_std_2b_loop_test.ts`、`orchestrator_std_factory_test.ts` |
 | `docs/orchestrator/batches/<batch-id>/` | 批次目录（随 Git 追踪）：`plan.md`、`batch.json`、`issues/`、`decisions/`、`runs/`、`fuzz_seeds.json`（本批次 fuzz 种子登记表：`batch_id`、号段 `seed_range`、`allocations`） |
 
 **本地底层运行态（已加入 `.gitignore`，受 `preflight` 严禁入库）**：
@@ -114,6 +119,7 @@ flowchart TB
   schemas/agent_receipt.schema.json  # 运行期落盘的回执 JSON Schema 备查
   logs/<batch-id>/daemon.log         # 后台模式主控日志（含 PREFLIGHT / ACCEPTING 主控每条命令的命令行、目录、退出码与耗时）
   logs/<batch-id>/<task-id>/         # 每次 Agent 调用的脱敏 stdout / stderr / receipt.json
+  std_runs/<batch-id>/<task-id>/     # std_factory 遥测（attempts.jsonl、snapshots/、conversations/、acceptance_frictions.jsonl）
 ```
 
 ### 2.3 两段式批次主视图 `plan.md` 与权威来源规则
@@ -338,6 +344,42 @@ export interface AgentReceipt {
 
 `WorkerRunner` 定义 6 个操作：`prepareWorkspace`、`runCommand`、`runAgent`、`exportArchive`、`pushWorkBranch`、`cleanupWorkspace`。V1/V1.1 由 `LocalRunner` 实现；V3 新增 `SshRunner` 时状态机与通知模块零改动。
 
+### 4.6 双工作流扩展：`std_factory` 标准库流水线与 `packed_loop`（`Orch-Std-1`～`Orch-Std-3`）
+
+编排器通过 `batch.json` 顶层字段 `workflow: "compiler" | "std_factory"`（省略默认 `"compiler"`，二期 `"pkg_factory"` 预留）区分两条工作流。`workflow === "compiler"` 保持 §4.1～§4.5 全部行为 **100% 向后兼容**；`workflow === "std_factory"` 面向无 GC 标准库生产与 AI 编码数据飞轮（规划详见 [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)）：
+
+```mermaid
+flowchart LR
+    PENDING --> PREPARE --> DESIGNING
+    DESIGNING -->|"confirm_blueprint=true"| BLUEPRINT_REVIEW
+    DESIGNING -->|"confirm_blueprint=false"| IMPLEMENTING["IMPLEMENTING (packed_loop)"]
+    BLUEPRINT_REVIEW -->|"decide A"| IMPLEMENTING
+    BLUEPRINT_REVIEW -->|"decide B"| DESIGNING
+    IMPLEMENTING -->|"PASSED + FC-3"| PREFLIGHT["PREFLIGHT (std 轻量门禁)"]
+    IMPLEMENTING -->|"REPORTED_ISSUE / 失败"| BLOCKED_HUMAN
+    PREFLIGHT -->|"全绿"| ACCEPTING["ACCEPTING (异构双审)"]
+    PREFLIGHT -->|"可重试失败"| IMPLEMENTING
+    ACCEPTING -->|"PASS / PASS_WITH_NOTES"| MERGED["MERGED + 幂等 export-corpus"]
+    ACCEPTING -->|"REWORK (DESIGNING)"| DESIGNING
+    ACCEPTING -->|"REWORK (IMPLEMENTING)"| IMPLEMENTING
+```
+
+1. **蓝图设计（`DESIGNING`）与人工蓝图审阅（`BLUEPRINT_REVIEW`）**：
+   - 写范围由 `tools/orchestrator/accept_rules.ts` 唯一定义（`STD_DESIGN_WRITE_RULES` / `checkStdDesignChange` / `renderStdDesignWriteRules`），仅放行 `<targetModule>.jni`、`library/std/Tapestry.toml`、`library/std/**/CHECKLIST.md` 与本单任务日志，**绝对禁止写 `.jn` 或触及 `compiler/`、`formal/`、`docs/design/specs/`**。
+   - 进入 `DESIGNING` 前主控在任务 worktree 的 gitdir 写入 `jenny-std-design.json`（`STD_DESIGN_CONTEXT_FILE`），`pre-commit` 钩子实时拦截越界提交；出口运行 `runStdBlueprintGate`（校验写范围、无 `.jn`、`validateBlueprintFile` `FC-1` 非空双区、`jenny.ts check <targetModule>.jni --gc-policy=forbid --ai-json` 零错误）；通过后立即删除 `jenny-std-design.json`。若任务设 `confirm_blueprint: true`，进入 `BLUEPRINT_REVIEW` 挂起待用户 `decide`（A → `IMPLEMENTING`，B → `DESIGNING`）。
+2. **`packed_loop` 四模块受限打包编码闭环（`IMPLEMENTING`）**：
+   - `context_packer.ts`：强制 `FC-1` 非空校验、`FC-2` 剥离 `jenny_test` 保留行号、静态语言前缀（`full_skill` / `syntax_card`）组装、合并 `--ai-json` 诊断与 `FC-3` 零泄题黑盒失败摘要；
+   - `runner_chat.ts`：支持 OpenAI-compatible HTTP（强制 `extractBatchAllowedApiHosts` 批次级白名单防 task 级覆盖、`FC-6` 全链路脱敏）与 CLI 纯对话会话，批次共享 `EndpointSerialQueue` 与 `BatchCostTracker`；
+   - `compiler_loop.ts`：以 `withStrippedJniInPlace` 原位脱敏编译自愈（`finally` 字节还原 + SHA-256 硬断言 `FC-3`）→ 恢复原版 `.jni` 执行 `jenny run --strict-handles --json` 揭盲测试与零泄题黑盒续聊 → 影子矩阵 `impl_matrix` 双跑评测（主产物零污染）；模型诚实输出 `report_issue` 立即还原 `.jn` 并挂起 `BLOCKED_HUMAN`；返工轮自动为 `coder_label` 追加 `-rework<N>` 且默认只跑主编码器，保护首轮 `seq_001.jn` 与 `Pass@1` 遥测；
+   - `std_telemetry.ts`：落盘 `attempts.jsonl`、`snapshots/`、`conversations/`、`acceptance_frictions.jsonl`，复用编译器 `lexer.ts` 计算废止语法幻觉率 `SHR`，聚合 `Static/Functional Pass@1`、`Compile/Blind Heal` 与费用指标。
+3. **轻量门禁与可插拔 `std_test_cmd`（`PREFLIGHT` / `ACCEPTING`）**：
+   - `std_factory` **不运行全仓 `compiler/tools/regress.ts`**；改为 `preflight.ts --skip-impact --skip-census` + `FC-5` 范围守卫（`checkStdFactoryTaskScope`，拦截 `compiler/**`、`formal/**`、`docs/design/specs/**` 与无关模块）+ 配对 `jenny.ts check --gc-policy=forbid --ai-json` + 揭盲 `jenny.ts run --strict-handles --json` + 可选 `std_test_cmd`（替换 `{target_module}` / `{target_jni}` / `{task_id}` / `{stage}` 并注入 `JENNY_STD_TARGET_MODULE` / `JENNY_STD_STAGE`）；
+   - `ACCEPTING` 在对齐最新基准后的导出副本上由 `computeStdAcceptanceFacts` 聚合上述门禁结果与 `std_telemetry.ts` 编码指标注入 `promptStdAccepting`；验收线在回执中上报 5 向摩擦归因 `friction_items`（必要时经 `ledger_seq.ts alloc AF` 或 `AF_NEW_1` 登记 [`docs/ledger/ai_friction.md`](../../ledger/ai_friction.md)），并在 `REWORK` 时按 `rework_target: "DESIGNING" | "IMPLEMENTING"` 精确路由。
+4. **幂等语料与指标导出（`export-corpus`）与防污染铁律**：
+   - 由 `std_telemetry.ts` 的 `exportBatchCorpus` 实现，支持独立 CLI `node tools/orchestrator.ts export-corpus <batch-id> [--out <dir>]`（默认输出至 `benchmarks/corpus/<batch-id>`），并在 `MERGED` 自动合入及 `reconcileMergedTasks` 对账收口时幂等触发；
+   - 原子产出 5 份 UTF-8 无 BOM 文件（全程 `redactDeep` 脱敏、无动态时间戳、重复执行逐字节幂等）：`sft_blueprint_impl.jsonl`、`traj_self_heal.jsonl`、`pref_dpo_pairs.jsonl`、`friction_events.jsonl`、`batch_ai_metrics.md`；
+   - **防污染铁律**：仅状态为 `MERGED` 且目标路径不在 `benchmarks/seed_10/**` 等留出名单内的模块才准进入 `sft_blueprint_impl.jsonl` 或作为 `pref_dpo_pairs.jsonl` 的 `chosen_jn`。
+
 ---
 
 ## 5. 飞书通知、隐私防线与 CLI 命令
@@ -389,6 +431,9 @@ node tools/orchestrator.ts timeout <task-id> (--kill | --extend [1800])
 
 # 8. 外部看门狗（健康返回 0，异常返回 2；推荐配 5 分钟 cron）
 node tools/orchestrator.ts watch [--stale-sec 900]
+
+# 9. 幂等导出 std_factory 训练语料与 AI 指标报表（默认输出 benchmarks/corpus/<batch-id>）
+node tools/orchestrator.ts export-corpus <batch-id> [--out <dir>]
 ```
 
 > **会话内口头委托拍板**：用户可在常规交互式 Agent 对话中要求 Agent 查 `status`、用人话解读决策单并在用户**明确说出选择**后代为执行 `decide` / `retry` / `abort`；严禁 Agent 未经用户明确指令擅自调用 `decide` 或 `abort`。
@@ -412,6 +457,10 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 - `node tools/tests/formal_check_test.ts`（`formal_check.ts`：`X1` 静态扫描、TLC 双后端探测优先级、`X4` 漏登与公理白名单（含真实 Lean 端到端：`open/omit/include/variable … in theorem` 漏登、`run_cmd addDecl` 注入公理）、`X6` 基准与变异杀伤（JVM / 原生两条路，无 `java` 时醒目 `SKIP`）、命令行与缺工具失败关闭；夹具在临时目录现场生成）
 - `node tools/tests/orchestrator_v1_test.ts`（V1 全状态机、真实 git worktree 与卡片快照单测，2026-11-28 实测 238 条断言）
 - `node tools/tests/orchestrator_v1_1_test.ts`（V1.1+ 后台/看门狗/软超时/遥测去重/验收写入规则与钩子（含真实 CLI 入口与壳脚本 `git commit`）/路由/摩擦收口单测，2026-11-28 实测 163 条断言）
+- `node tools/tests/orch_std_1_schema_test.ts`（`std_factory` 批次 Schema、明文密钥与外发白名单拦截、`STD_DESIGN_WRITE_RULES` 与 `AF` 发号器单测）
+- `node tools/tests/context_packer_test.ts`（`context_packer.ts` `FC-1`/`FC-2`/`FC-3` 脱敏、打包与黑盒摘要防泄题单测）
+- `node tools/tests/orch_std_2b_loop_test.ts`（`runner_chat.ts`、`compiler_loop.ts` 与 `std_telemetry.ts` 纯对话、原位脱敏还原、影子矩阵与 `SHR` 单测）
+- `node tools/tests/orchestrator_std_factory_test.ts`（跨平台零 `/bin/sh` / `tar` 依赖的 `std_factory` 全链路状态机、`DESIGNING` 钩子与 `FC-1`/`FC-5`、返工路由、`export-corpus` 防污染与逐字节幂等、`compiler` 工作流回归锁单测）
 
 ---
 
@@ -518,6 +567,7 @@ node tools/orchestrator.ts watch [--stale-sec 900]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-12-01 | `std_factory` 流水线合拢与幂等语料导出（`T-20261201-orch-std-3-pipeline-corpus`，合拢 `Orch-Std-1`～`3`） | `agy-code` | 依据 [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（v3）合拢 `std_factory` 双工作流：① `accept_rules.ts` 新增 `STD_DESIGN_CONTEXT_FILE`（`jenny-std-design.json`）与 `FC-5` 范围守卫 `checkStdFactoryTaskScope`，`preflight.ts` `hookPreCommit` 接入 `DESIGNING` 阶段实时拦截；② `gates.ts` 新增 `runStdBlueprintGate`、`runStdPreflightGate` 与 `computeStdAcceptanceFacts`（内置配对 `jenny check --gc-policy=forbid`、`jenny run --strict-handles --json` 与可插拔 `std_test_cmd`，不跑全仓 `regress`）；③ `prompts.ts` 新增 `promptStdDesigning` / `promptStdAccepting` 与 `friction_items` / `rework_target` 契约，`plan_sync.ts` 汇总 `agy`/`claude`/`openai-chat` 三执行器并展示 `std_factory` Pass@1/自愈简报；④ `state_machine.ts` 接入 `PREPARE -> DESIGNING -> [BLUEPRINT_REVIEW] -> IMPLEMENTING(packed_loop) -> PREFLIGHT -> ACCEPTING -> MERGED`（批次共享 `EndpointSerialQueue` / `BatchCostTracker`、`extractBatchAllowedApiHosts`、`FC-3` `.jni` 零差断言、返工 `-rework<N>` 标签与 `rework_target` 分流），`compiler` 工作流 100% 零变化；⑤ `std_telemetry.ts` 新增防污染且逐字节幂等的 `exportBatchCorpus`，`orchestrator.ts` 新增 `export-corpus <batch-id> [--out <dir>]` 子命令并在 `MERGED` 收口时自动触发；⑥ 新增跨平台全链路集成测试 `tools/tests/orchestrator_std_factory_test.ts` 并同步正文 §2.2、§4.6、§5.3、§6.2。 |
 | 2026-11-30 | 批次开关 `skip_regress` 与 E16x 编译缓存（`T-20261130-skip-regress-switch`、`T-20261130-xcheck-compile-cache`） | `claude-code` | 起因：`B-20261129-s2-6-lower-design` 只改文档，主控仍跑了 3 轮全量 regress（共约 17 分钟）和一次 26 分钟的 E16x。① `BatchDefaults.skip_regress`（默认 false，可 `override` 按单开）：开启后 `PREFLIGHT` 不跑全量 regress、`ACCEPTING` 不跑 `regress --full --with-cli`，`preflight.ts` 与 `--catalog` 照跑；`gates.isRegressNeutralPath` 定义回归不读的路径，本单改动有任一文件超出时失败关闭、照常全量，并在日志与事实块写明；事实块交代额外测试由验收线自行判断（[验收 SOP](../../rules/acceptance_sop.md) §2.2）。② `spec_corpus.ts` 逐条起进程那一遍的子进程默认继承 `NODE_COMPILE_CACHE`（与 `regress.ts` 同目录）：编排器复用预检 42 项、只补跑 E16x 时直接调 `spec_corpus`，原先没有编译缓存。③ 回归结果沿用判据改为 `regressReusable`（`T-20261130-regress-reuse-docs`）：实测那棵树与目标树只差回归中性路径即沿用；返工只改文档时第 2 轮起 `PREFLIGHT` 不再全量 regress，`ACCEPTING` 的 42 项复用也从“只有 plan.md 同步提交”放宽到同一判据（formal 复用判据不变）。 |
 | 2026-11-28 | Wave 1 出口流程摩擦收口（`T-20261128-orch-wave1-friction`） | `claude-code` | ① `findUnconfirmedPreRunMarkers`：`validate` 与 `doPending` 拦截交接单里的开跑前未确认标记；② `doPrepare` 把 `.orchestrator/pending/` 里的决策单补进任务 worktree 并提交，`DecisionLogEntry.choiceLabel`；③ 提示词：设计卡确认项分两节、交接单错漏裁断次序、铁律 5 刹车与铁律原句对齐；④ `preflight` 的 `tools` 类型检查修复提示改直接调 `tsc`；⑤ `patch_census` `R` 列不计“设计卡”后的条款号列表。 |
 | 2026-11-28 | 用户确认形式化事实复用口径 | `agy-design` | 用户批准 `A2` 待裁定项（`gates.formalCacheUsable`：待验 `tip` 相对 `PREFLIGHT` 实测提交无合并提交且仅含 `docs/orchestrator/` 同步提交时允许复用），移除 §4.2 正文中的“待用户确认”标记。 |

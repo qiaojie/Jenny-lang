@@ -10,12 +10,16 @@
 //              formal_check（PREFLIGHT 第 9 项同提交结果直接复用；否则改动触及 formal/ 时才在导出副本跑一次）
 // ============================================================================
 
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { formalModeFor, git, impactBaseCacheArgs, parsePredict, type Predict } from "../preflight.ts";
+import { checkStdDesignChange, checkStdFactoryTaskScope } from "./accept_rules.ts";
+import { formatBlindTestFailureSummary, mergeAiJsonDiagnostics, validateBlueprintFile } from "./context_packer.ts";
 import { formatDurationMs } from "./plan_sync.ts";
+import { readTaskAttempts, summarizeCoderMetrics, type CoderMetricsSummary } from "./std_telemetry.ts";
 import { isFormalItemState, isPreflightFormalSummary, type FormalItemState, type PreflightFormalSummary, type PreflightRegressSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
 
 export const BOT_IDENT = ["-c", "user.name=Jenny Orchestrator", "-c", "user.email=orchestrator@jenny.invalid"] as const;
@@ -781,6 +785,760 @@ export function renderFacts(f: AcceptanceFacts): string {
   if (f.regressFull.suites !== undefined && f.regressFull.suites.length > 0) {
     L.push("- regress --full --with-cli 分项（主控实测，核对实施方单项数字时直接采用）：");
     for (const s of f.regressFull.suites) L.push("  · " + s.id + " " + s.name + " " + (s.ok ? "✅" : "❌") + " " + (s.detail.length > 160 ? s.detail.slice(0, 160) + "…" : s.detail));
+  }
+  for (const n of f.notes) L.push("- [工具提示] " + n);
+  return L.join("\n");
+}
+
+// ===========================================================================
+// std_factory 专用轻量门禁与验收事实计算（Q2、FC-1、FC-5，不捆绑全仓 regress）
+// ===========================================================================
+
+interface NodeExecResult {
+  readonly code: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly out: string;
+  readonly ms: number;
+}
+
+/** 跨平台直接用 process.execPath 启动 Node 脚本（零 /bin/sh 依赖） */
+async function execNodeDirect(
+  cwd: string,
+  args: readonly string[],
+  timeoutSec: number,
+  envExtra?: Record<string, string>,
+): Promise<NodeExecResult> {
+  const t0 = Date.now();
+  return new Promise((res) => {
+    const child = spawn(process.execPath, [...args], {
+      cwd,
+      env: envExtra === undefined ? process.env : { ...process.env, ...envExtra },
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = timeoutSec > 0 ? setTimeout(() => {
+      timedOut = true;
+      try { child.kill(); } catch { /* ignore */ }
+    }, timeoutSec * 1000) : null;
+    child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
+    child.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
+    child.on("error", (err) => {
+      if (timer !== null) clearTimeout(timer);
+      const errMsg = String(err);
+      res({ code: -1, stdout, stderr: stderr + errMsg, out: stdout + stderr + errMsg, ms: Date.now() - t0 });
+    });
+    child.on("close", (code) => {
+      if (timer !== null) clearTimeout(timer);
+      const finalStderr = timedOut ? stderr + "\n[timeout]" : stderr;
+      res({
+        code: timedOut ? 124 : (code ?? -1),
+        stdout,
+        stderr: finalStderr,
+        out: stdout + (finalStderr !== "" && !stdout.endsWith("\n") && stdout !== "" ? "\n" : "") + finalStderr,
+        ms: Date.now() - t0,
+      });
+    });
+  });
+}
+
+function resolveJennyEntry(cwd: string, repoRoot: string, overridePath?: string): string {
+  if (overridePath !== undefined && overridePath.trim() !== "") return resolve(overridePath);
+  const cands = [
+    join(cwd, "compiler", "src", "jenny.ts"),
+    join(repoRoot, "compiler", "src", "jenny.ts"),
+    resolve(import.meta.dirname, "../../compiler/src/jenny.ts"),
+  ];
+  for (const c of cands) if (existsSync(c)) return c;
+  return cands[0]!;
+}
+
+function resolvePreflightEntry(cwd: string, repoRoot: string): string {
+  const cands = [
+    join(cwd, "tools", "preflight.ts"),
+    join(repoRoot, "tools", "preflight.ts"),
+    resolve(import.meta.dirname, "../preflight.ts"),
+  ];
+  for (const c of cands) if (existsSync(c)) return c;
+  return cands[0]!;
+}
+
+/** 替换 std_test_cmd 模板占位符（{target_module} / {target_jni} / {task_id} / {stage}） */
+export function expandStdTestCmd(
+  template: string,
+  vars: { targetModule: string; targetJni: string; taskId: string; stage: "preflight" | "accepting" },
+): string {
+  return template
+    .replace(/\{target_module\}/g, vars.targetModule)
+    .replace(/\{target_jni\}/g, vars.targetJni)
+    .replace(/\{task_id\}/g, vars.taskId)
+    .replace(/\{stage\}/g, vars.stage);
+}
+
+/** 跨平台执行自定义命令（优先解析简单 `node <args>` 直接用 process.execPath，否则走本机 shell） */
+async function execCustomCommandCrossPlatform(
+  cwd: string,
+  cmd: string,
+  timeoutSec: number,
+  envExtra?: Record<string, string>,
+): Promise<NodeExecResult> {
+  const trimmed = cmd.trim();
+  const hasShellMeta = /[|&;<>`$()\n\r]/.test(trimmed);
+  if (!hasShellMeta && /^node\s+/.test(trimmed)) {
+    const tokens = tokenizeSimpleCmd(trimmed.slice(4).trim());
+    if (tokens.length > 0) return execNodeDirect(cwd, tokens, timeoutSec, envExtra);
+  }
+  const t0 = Date.now();
+  return new Promise((res) => {
+    const child = spawn(trimmed, [], {
+      cwd,
+      env: envExtra === undefined ? process.env : { ...process.env, ...envExtra },
+      shell: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
+    let stdout = "";
+    let stderr = "";
+    let timedOut = false;
+    const timer = timeoutSec > 0 ? setTimeout(() => {
+      timedOut = true;
+      try { child.kill(); } catch { /* ignore */ }
+    }, timeoutSec * 1000) : null;
+    child.stdout.on("data", (d: Buffer) => { stdout += d.toString("utf8"); });
+    child.stderr.on("data", (d: Buffer) => { stderr += d.toString("utf8"); });
+    child.on("error", (err) => {
+      if (timer !== null) clearTimeout(timer);
+      const errMsg = String(err);
+      res({ code: -1, stdout, stderr: stderr + errMsg, out: stdout + stderr + errMsg, ms: Date.now() - t0 });
+    });
+    child.on("close", (code) => {
+      if (timer !== null) clearTimeout(timer);
+      const finalStderr = timedOut ? stderr + "\n[timeout]" : stderr;
+      res({
+        code: timedOut ? 124 : (code ?? -1),
+        stdout,
+        stderr: finalStderr,
+        out: stdout + (finalStderr !== "" && !stdout.endsWith("\n") && stdout !== "" ? "\n" : "") + finalStderr,
+        ms: Date.now() - t0,
+      });
+    });
+  });
+}
+
+function tokenizeSimpleCmd(s: string): string[] {
+  const args: string[] = [];
+  let cur = "";
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      else cur += ch;
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (/\s/.test(ch)) {
+      if (cur !== "") { args.push(cur); cur = ""; }
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur !== "") args.push(cur);
+  return args;
+}
+
+function showAtOrNull(root: string, rev: string, path: string): string | null {
+  const r = git(root, ["cat-file", "-p", rev + ":" + path]);
+  return r.code === 0 ? r.out : null;
+}
+
+export interface StdBlueprintGateResult {
+  readonly ok: boolean;
+  readonly violations: string[];
+  readonly jnExists: boolean;
+  readonly fc1Ok: boolean;
+  readonly fc1Reason?: string;
+  readonly checkCode: number;
+  readonly errorCount: number;
+  readonly warningCount: number;
+  readonly checkTail: string;
+  readonly summary: string;
+}
+
+/**
+ * DESIGNING 出口蓝图门禁（FC-1 + STD_DESIGN_WRITE_RULES + jenny check --gc-policy=forbid --ai-json）：
+ * 1. 校验 startTip..HEAD 及工作区未提交/未追踪改动全在 STD_DESIGN_WRITE_RULES 范围内；
+ * 2. 强制断言 <targetModule>.jn 不存在；
+ * 3. 调用 validateBlueprintFile 校验 <targetModule>.jni 含非空 jenny_decl 与 jenny_test（FC-1）；
+ * 4. 运行 jenny.ts check <targetModule>.jni --gc-policy=forbid --ai-json，要求 errorCount === 0。
+ */
+export async function runStdBlueprintGate(
+  env: GateEnv,
+  worktreePath: string,
+  opts: {
+    readonly taskId: string;
+    readonly targetModule: string;
+    readonly startTip: string;
+    readonly handoffRel?: string;
+    readonly jennyScriptPath?: string;
+    readonly batchDirRel?: string;
+  },
+): Promise<StdBlueprintGateResult> {
+  const t = withTimings(env);
+  const violations: string[] = [];
+  const designCtx = {
+    handoffRel: opts.handoffRel ?? "docs/handoff/" + opts.taskId + ".md",
+    targetModule: opts.targetModule,
+    taskId: opts.taskId,
+  };
+  const batchPrefix = opts.batchDirRel !== undefined ? opts.batchDirRel.replace(/\\/g, "/").replace(/\/+$/, "") + "/" : null;
+
+  // 1a. 校验已提交改动（startTip..HEAD）
+  const diffRaw = git(worktreePath, ["diff", "--name-status", "-z", "--no-renames", opts.startTip, "HEAD"]).out.split("\0").filter((s) => s !== "");
+  for (let i = 0; i + 1 < diffRaw.length; i += 2) {
+    const status = diffRaw[i]!;
+    const p = diffRaw[i + 1]!;
+    if (batchPrefix !== null && p.startsWith(batchPrefix)) continue;
+    const oldText = showAtOrNull(worktreePath, opts.startTip, p);
+    const newText = status.startsWith("D") ? null : showAtOrNull(worktreePath, "HEAD", p);
+    const why = checkStdDesignChange(p, oldText, newText, designCtx);
+    if (why !== null) violations.push(p + "：" + why);
+  }
+
+  // 1b. 校验未提交/未追踪工作树改动（防偷写未暂存的 .jn 或越界文件）
+  const porcelain = git(worktreePath, ["status", "--porcelain=v1", "-z"]).out.split("\0").filter((s) => s !== "");
+  for (const entry of porcelain) {
+    const xy = entry.slice(0, 2);
+    const p = entry.slice(3).replace(/\\/g, "/");
+    if (p === "" || p.startsWith(".orchestrator/") || p === "jenny.code-workspace") continue;
+    if (batchPrefix !== null && p.startsWith(batchPrefix)) continue;
+    const oldText = showAtOrNull(worktreePath, opts.startTip, p);
+    const abs = join(worktreePath, p);
+    const newText = xy.includes("D") || !existsSync(abs) ? null : readFileSync(abs, "utf8");
+    const why = checkStdDesignChange(p, oldText, newText, designCtx);
+    if (why !== null) violations.push(p + "（未提交）：" + why);
+  }
+
+  // 2. 禁止 DESIGNING 阶段新建或修改 .jn 文件（首轮严禁存在 .jn；返工回 DESIGNING 时允许 startTip 既有 .jn 保持未改动，且校验蓝图时临时隐藏旧 .jn）
+  const targetJniRel = opts.targetModule + ".jni";
+  const targetJnRel = opts.targetModule + ".jn";
+  const targetJniAbs = join(worktreePath, targetJniRel);
+  const targetJnAbs = join(worktreePath, targetJnRel);
+  const jnExistedAtStart = showAtOrNull(worktreePath, opts.startTip, targetJnRel) !== null;
+  const jnExistsOnDisk = existsSync(targetJnAbs);
+  const jnExists = !jnExistedAtStart && jnExistsOnDisk;
+  if (jnExists && !violations.some((v) => v.startsWith(targetJnRel))) {
+    violations.push(targetJnRel + "：DESIGNING 阶段严禁创建 .jn 实现文件");
+  }
+
+  // 3. FC-1 蓝图结构校验
+  let fc1Ok = false;
+  let fc1Reason: string | undefined;
+  if (!existsSync(targetJniAbs)) {
+    fc1Reason = "目标蓝图文件不存在：" + targetJniRel;
+  } else {
+    const jniText = readFileSync(targetJniAbs, "utf8");
+    const v = validateBlueprintFile(jniText, targetJniAbs);
+    fc1Ok = v.ok;
+    fc1Reason = v.ok ? undefined : v.reason;
+  }
+
+  // 4. jenny check <targetModule>.jni --gc-policy=forbid --ai-json（返工回 DESIGNING 时临时隐藏上轮旧 .jn，避免新签名与旧实现误报配对错误，finally 字节还原）
+  let checkCode = -1;
+  let errorCount = 1;
+  let warningCount = 0;
+  let checkTail = "";
+  if (fc1Ok) {
+    const jennyEntry = resolveJennyEntry(worktreePath, env.repoRoot, opts.jennyScriptPath);
+    const args = [jennyEntry, "check", targetJniRel, "--gc-policy=forbid", "--ai-json"];
+    const label = "蓝图检查 jenny check";
+    const cmdText = "node " + args.join(" ");
+    t.log?.("▶ " + label + "：" + cmdText + "（目录 " + worktreePath + "）");
+    const stashedJnBuf = jnExistedAtStart && jnExistsOnDisk ? readFileSync(targetJnAbs) : null;
+    if (stashedJnBuf !== null) rmSync(targetJnAbs, { force: true });
+    let r: NodeExecResult;
+    try {
+      r = await execNodeDirect(worktreePath, args, 180);
+    } finally {
+      if (stashedJnBuf !== null) writeFileSync(targetJnAbs, stashedJnBuf);
+    }
+    t.timings.push({ label, cmd: cmdText, code: r.code, ms: r.ms });
+    t.log?.((r.code === 0 ? "✔ " : "✘ ") + label + "：退出码 " + r.code + " · 耗时 " + formatDurationMs(r.ms));
+    checkCode = r.code;
+    checkTail = tail(r.out, 30);
+    try {
+      const merged = mergeAiJsonDiagnostics(r.stdout, "");
+      errorCount = merged.errorCount;
+      warningCount = merged.warningCount;
+      if (merged.errorCount > 0) checkTail = merged.healPrompt;
+    } catch {
+      errorCount = r.code === 0 ? 0 : 1;
+    }
+  } else {
+    checkTail = fc1Reason ?? "FC-1 蓝图校验未通过";
+  }
+
+  const ok = violations.length === 0 && !jnExists && fc1Ok && checkCode === 0 && errorCount === 0;
+  const parts: string[] = [];
+  if (violations.length > 0) parts.push("写越界 " + violations.length + " 处");
+  if (jnExists) parts.push("检测到禁止的 " + targetJnRel);
+  if (!fc1Ok) parts.push("FC-1 未通过（" + (fc1Reason ?? "空壳蓝图") + "）");
+  if (fc1Ok) parts.push("jenny check " + (checkCode === 0 && errorCount === 0 ? "通过" : "失败") + "（error=" + errorCount + ", warning=" + warningCount + "）");
+  return {
+    ok,
+    violations,
+    jnExists,
+    fc1Ok,
+    ...(fc1Reason === undefined ? {} : { fc1Reason }),
+    checkCode,
+    errorCount,
+    warningCount,
+    checkTail,
+    summary: parts.join("；"),
+  };
+}
+
+function parseStrictRunResult(
+  runRes: NodeExecResult,
+  jniText: string,
+  targetJniAbs: string,
+): { readonly passed: boolean; readonly summary: string; readonly totalCount: number; readonly passCount: number; readonly failCount: number } {
+  try {
+    const parsed = JSON.parse(runRes.stdout.trim()) as Record<string, unknown>;
+    const summary = formatBlindTestFailureSummary(runRes.stdout, jniText, targetJniAbs);
+    const handleLeaks = typeof parsed["handle_leaks"] === "number" ? parsed["handle_leaks"] : 0;
+    const handleViolations = typeof parsed["handle_violations"] === "number" ? parsed["handle_violations"] : 0;
+    const strictOk = handleLeaks === 0 && handleViolations === 0;
+    const passed =
+      runRes.code === 0 &&
+      summary.checkStatus !== "failed" &&
+      summary.failCount === 0 &&
+      summary.unsupportedCount === 0 &&
+      summary.totalCount > 0 &&
+      strictOk;
+    const extra = !strictOk ? `（handle_leaks=${handleLeaks}, handle_violations=${handleViolations}）` : "";
+    return {
+      passed,
+      summary: summary.summaryText + extra,
+      totalCount: summary.totalCount,
+      passCount: summary.passCount,
+      failCount: summary.failCount,
+    };
+  } catch (err) {
+    return {
+      passed: false,
+      summary: "jenny run --strict-handles --json 失败（退出码 " + runRes.code + "，" + errLine(err) + "）",
+      totalCount: 0,
+      passCount: 0,
+      failCount: 1,
+    };
+  }
+}
+
+export interface StdPreflightGateResult {
+  readonly ok: boolean;
+  readonly preflightCode: number;
+  readonly preflightTail: string;
+  readonly scopeViolations: string[];
+  readonly checkCode: number;
+  readonly checkErrorCount: number;
+  readonly checkWarningCount: number;
+  readonly checkTail: string;
+  readonly runCode: number;
+  readonly runPassed: boolean;
+  readonly runSummary: string;
+  readonly stdTestRan: boolean;
+  readonly stdTestCode: number;
+  readonly stdTestTail: string;
+  readonly stdTestMs: number;
+  readonly summary: string;
+  readonly failureDetail: string;
+}
+
+/**
+ * std_factory 轻量预检（不跑全仓 regress）：
+ * 1. preflight.ts --task <taskId> --base <baseRef> --skip-impact --skip-census；
+ * 2. FC-5 checkStdFactoryTaskScope；
+ * 3. 配对 jenny.ts check <targetModule>.jni --gc-policy=forbid --ai-json（errorCount === 0）；
+ * 4. 揭盲 jenny.ts run <targetModule>.jni --strict-handles --json（全绿、零泄漏/违例）；
+ * 5. 可选 std_test_cmd（JENNY_STD_STAGE=preflight）。
+ */
+export async function runStdPreflightGate(
+  env: GateEnv,
+  worktreePath: string,
+  opts: {
+    readonly taskId: string;
+    readonly targetModule: string;
+    readonly handoffRel: string;
+    readonly baseRef: string;
+    readonly batchDirRel?: string;
+    readonly stdTestCmd?: string;
+    readonly jennyScriptPath?: string;
+  },
+): Promise<StdPreflightGateResult> {
+  const t = withTimings(env);
+  const targetJniRel = opts.targetModule + ".jni";
+  const targetJnRel = opts.targetModule + ".jn";
+  const targetJniAbs = join(worktreePath, targetJniRel);
+  const targetJnAbs = join(worktreePath, targetJnRel);
+
+  // 1. preflight.ts --skip-impact --skip-census
+  const pfEntry = resolvePreflightEntry(worktreePath, env.repoRoot);
+  const pfArgs = [pfEntry, "--task", opts.taskId, "--base", opts.baseRef, "--skip-impact", "--skip-census"];
+  const pfCmdText = "node " + pfArgs.join(" ");
+  t.log?.("▶ std 预检 preflight：" + pfCmdText + "（目录 " + worktreePath + "）");
+  const pf = await execNodeDirect(worktreePath, pfArgs, 300);
+  t.timings.push({ label: "std preflight", cmd: pfCmdText, code: pf.code, ms: pf.ms });
+  t.log?.((pf.code === 0 ? "✔ " : "✘ ") + "std preflight：退出码 " + pf.code + " · 耗时 " + formatDurationMs(pf.ms));
+
+  // 2. FC-5 改动范围守卫
+  const mb = git(worktreePath, ["merge-base", opts.baseRef, "HEAD"]).out.trim();
+  const changed = mb === "" ? [] : git(worktreePath, ["diff", "--name-only", "-z", "--no-renames", mb, "HEAD"]).out.split("\0").filter((s) => s !== "");
+  const scopeViolations = checkStdFactoryTaskScope(changed, {
+    targetModule: opts.targetModule,
+    taskId: opts.taskId,
+    handoffRel: opts.handoffRel,
+    ...(opts.batchDirRel === undefined ? {} : { batchDirRel: opts.batchDirRel }),
+  });
+
+  // 3. 配对 jenny check --gc-policy=forbid --ai-json
+  const jennyEntry = resolveJennyEntry(worktreePath, env.repoRoot, opts.jennyScriptPath);
+  const chkArgs = [jennyEntry, "check", targetJniRel, "--gc-policy=forbid", "--ai-json"];
+  const chkCmdText = "node " + chkArgs.join(" ");
+  t.log?.("▶ 配对检查 jenny check：" + chkCmdText + "（目录 " + worktreePath + "）");
+  const chk = await execNodeDirect(worktreePath, chkArgs, 180);
+  t.timings.push({ label: "std jenny check", cmd: chkCmdText, code: chk.code, ms: chk.ms });
+  t.log?.((chk.code === 0 ? "✔ " : "✘ ") + "std jenny check：退出码 " + chk.code + " · 耗时 " + formatDurationMs(chk.ms));
+
+  let checkErrorCount = chk.code === 0 ? 0 : 1;
+  let checkWarningCount = 0;
+  let checkTail = tail(chk.out, 30);
+  try {
+    const jnText = existsSync(targetJnAbs) ? readFileSync(targetJnAbs, "utf8") : "";
+    const merged = mergeAiJsonDiagnostics(chk.stdout, jnText);
+    checkErrorCount = merged.errorCount;
+    checkWarningCount = merged.warningCount;
+    if (merged.errorCount > 0) checkTail = merged.healPrompt;
+  } catch { /* 保留默认退出码口径 */ }
+
+  // 4. 揭盲 jenny run --strict-handles --json
+  const runArgs = [jennyEntry, "run", targetJniRel, "--strict-handles", "--json"];
+  const runCmdText = "node " + runArgs.join(" ");
+  t.log?.("▶ 揭盲执行 jenny run：" + runCmdText + "（目录 " + worktreePath + "）");
+  const runRes = await execNodeDirect(worktreePath, runArgs, 300);
+  t.timings.push({ label: "std jenny run", cmd: runCmdText, code: runRes.code, ms: runRes.ms });
+  t.log?.((runRes.code === 0 ? "✔ " : "✘ ") + "std jenny run：退出码 " + runRes.code + " · 耗时 " + formatDurationMs(runRes.ms));
+
+  const jniText = existsSync(targetJniAbs) ? readFileSync(targetJniAbs, "utf8") : "";
+  const parsedRun = parseStrictRunResult(runRes, jniText, targetJniAbs);
+
+  // 5. 可选 std_test_cmd（JENNY_STD_STAGE=preflight）
+  let stdTestRan = false;
+  let stdTestCode = 0;
+  let stdTestTail = "";
+  let stdTestMs = 0;
+  if (opts.stdTestCmd !== undefined && opts.stdTestCmd.trim() !== "") {
+    stdTestRan = true;
+    const expanded = expandStdTestCmd(opts.stdTestCmd, {
+      targetModule: opts.targetModule,
+      targetJni: targetJniRel,
+      taskId: opts.taskId,
+      stage: "preflight",
+    });
+    t.log?.("▶ std_test_cmd（preflight）：" + expanded + "（目录 " + worktreePath + "）");
+    const sr = await execCustomCommandCrossPlatform(worktreePath, expanded, 600, {
+      JENNY_STD_TARGET_MODULE: opts.targetModule,
+      JENNY_STD_STAGE: "preflight",
+    });
+    stdTestCode = sr.code;
+    stdTestTail = tail(sr.out, 30);
+    stdTestMs = sr.ms;
+    t.timings.push({ label: "std_test_cmd(preflight)", cmd: expanded, code: sr.code, ms: sr.ms });
+    t.log?.((sr.code === 0 ? "✔ " : "✘ ") + "std_test_cmd（preflight）：退出码 " + sr.code + " · 耗时 " + formatDurationMs(sr.ms));
+  }
+
+  const ok =
+    pf.code === 0 &&
+    scopeViolations.length === 0 &&
+    chk.code === 0 &&
+    checkErrorCount === 0 &&
+    parsedRun.passed &&
+    (!stdTestRan || stdTestCode === 0);
+
+  const failures: string[] = [];
+  if (pf.code !== 0) failures.push("preflight.ts 未通过（退出码 " + pf.code + "）：\n" + tail(pf.out, 20));
+  if (scopeViolations.length > 0) failures.push("FC-5 改动越界：\n" + scopeViolations.map((v) => "  - " + v).join("\n"));
+  if (chk.code !== 0 || checkErrorCount > 0) failures.push("配对 jenny check 未通过（error=" + checkErrorCount + "）：\n" + checkTail);
+  if (!parsedRun.passed) failures.push("揭盲 jenny run 未通过：" + parsedRun.summary);
+  if (stdTestRan && stdTestCode !== 0) failures.push("std_test_cmd 未通过（退出码 " + stdTestCode + "）：\n" + stdTestTail);
+
+  const summary =
+    "preflight=" + pf.code +
+    "，FC-5=" + (scopeViolations.length === 0 ? "ok" : "违规 " + scopeViolations.length) +
+    "，check(err=" + checkErrorCount + ",warn=" + checkWarningCount + ")" +
+    "，run=" + (parsedRun.passed ? parsedRun.passCount + "/" + parsedRun.totalCount : "fail") +
+    (stdTestRan ? "，std_test_cmd=" + stdTestCode + "(" + formatDurationMs(stdTestMs) + ")" : "");
+
+  return {
+    ok,
+    preflightCode: pf.code,
+    preflightTail: tail(pf.out, 30),
+    scopeViolations,
+    checkCode: chk.code,
+    checkErrorCount,
+    checkWarningCount,
+    checkTail,
+    runCode: runRes.code,
+    runPassed: parsedRun.passed,
+    runSummary: parsedRun.summary,
+    stdTestRan,
+    stdTestCode,
+    stdTestTail,
+    stdTestMs,
+    summary,
+    failureDetail: failures.join("\n\n"),
+  };
+}
+
+export interface StdAcceptanceFacts {
+  readonly tip: string;
+  readonly mergeBase: string;
+  readonly targetModule: string;
+  readonly changedFiles: string[];
+  readonly scopeViolations: string[];
+  readonly check: { readonly code: number; readonly errorCount: number; readonly warningCount: number; readonly tail: string };
+  readonly run: { readonly code: number; readonly passed: boolean; readonly summary: string; readonly totalCount: number; readonly passCount: number; readonly failCount: number };
+  readonly stdTest: { readonly ran: boolean; readonly cmd?: string; readonly code: number; readonly ms: number; readonly tail: string };
+  readonly probes: { readonly ran: boolean; readonly script?: string; readonly code: number; readonly tail: string };
+  readonly coderMetrics: readonly CoderMetricsSummary[];
+  readonly reportIssues: readonly { readonly coderLabel: string; readonly issueKind: string; readonly missingOrConflict: string; readonly detail: string }[];
+  readonly diagTransitions: readonly string[];
+  readonly notes: string[];
+}
+
+/**
+ * std_factory 验收事实计算（在对齐最新 baseRef 后的导出副本上执行）：
+ * 不运行全仓 regress，只跑 FC-5、配对 jenny check --gc-policy=forbid、jenny run --strict-handles --json、
+ * 可选 std_test_cmd（JENNY_STD_STAGE=accepting）、可选 probes_script，并聚合 std_telemetry.ts 编码器实测指标。
+ */
+export async function computeStdAcceptanceFacts(
+  env: GateEnv,
+  opts: {
+    readonly batchId: string;
+    readonly task: TaskSpec;
+    readonly targetModule: string;
+    readonly baseRef: string;
+    readonly branch: string;
+    readonly exportDir: string;
+    readonly batchDirRel?: string;
+    readonly stdTestCmd?: string;
+    readonly jennyScriptPath?: string;
+  },
+): Promise<StdAcceptanceFacts> {
+  const t = withTimings(env);
+  const tip = git(env.repoRoot, ["rev-parse", opts.branch]).out.trim();
+  const mergeBase = git(env.repoRoot, ["merge-base", opts.baseRef, opts.branch]).out.trim();
+  const changedFiles = mergeBase === "" ? [] : git(env.repoRoot, ["diff", "--name-only", "-z", "--no-renames", mergeBase, opts.branch]).out.split("\0").filter((s) => s !== "");
+  const scopeViolations = checkStdFactoryTaskScope(changedFiles, {
+    targetModule: opts.targetModule,
+    taskId: opts.task.id,
+    handoffRel: opts.task.handoff_path,
+    ...(opts.batchDirRel === undefined ? {} : { batchDirRel: opts.batchDirRel }),
+  });
+
+  const targetJniRel = opts.targetModule + ".jni";
+  const targetJnRel = opts.targetModule + ".jn";
+  const targetJniAbs = join(opts.exportDir, targetJniRel);
+  const targetJnAbs = join(opts.exportDir, targetJnRel);
+  const jennyEntry = resolveJennyEntry(opts.exportDir, env.repoRoot, opts.jennyScriptPath);
+
+  // 1. 配对 jenny check --gc-policy=forbid --ai-json
+  const chkArgs = [jennyEntry, "check", targetJniRel, "--gc-policy=forbid", "--ai-json"];
+  const chkCmdText = "node " + chkArgs.join(" ");
+  t.log?.("▶ 验收配对检查 jenny check：" + chkCmdText + "（目录 " + opts.exportDir + "）");
+  const chk = await execNodeDirect(opts.exportDir, chkArgs, 180);
+  t.timings.push({ label: "std accept check", cmd: chkCmdText, code: chk.code, ms: chk.ms });
+  t.log?.((chk.code === 0 ? "✔ " : "✘ ") + "std accept check：退出码 " + chk.code + " · 耗时 " + formatDurationMs(chk.ms));
+  let checkErrorCount = chk.code === 0 ? 0 : 1;
+  let checkWarningCount = 0;
+  let checkTail = tail(chk.out, 30);
+  try {
+    const jnText = existsSync(targetJnAbs) ? readFileSync(targetJnAbs, "utf8") : "";
+    const merged = mergeAiJsonDiagnostics(chk.stdout, jnText);
+    checkErrorCount = merged.errorCount;
+    checkWarningCount = merged.warningCount;
+    if (merged.errorCount > 0) checkTail = merged.healPrompt;
+  } catch { /* ignore */ }
+
+  // 2. 揭盲 jenny run --strict-handles --json
+  const runArgs = [jennyEntry, "run", targetJniRel, "--strict-handles", "--json"];
+  const runCmdText = "node " + runArgs.join(" ");
+  t.log?.("▶ 验收揭盲执行 jenny run：" + runCmdText + "（目录 " + opts.exportDir + "）");
+  const runRes = await execNodeDirect(opts.exportDir, runArgs, 300);
+  t.timings.push({ label: "std accept run", cmd: runCmdText, code: runRes.code, ms: runRes.ms });
+  t.log?.((runRes.code === 0 ? "✔ " : "✘ ") + "std accept run：退出码 " + runRes.code + " · 耗时 " + formatDurationMs(runRes.ms));
+  const jniText = existsSync(targetJniAbs) ? readFileSync(targetJniAbs, "utf8") : "";
+  const parsedRun = parseStrictRunResult(runRes, jniText, targetJniAbs);
+
+  // 3. 可选 std_test_cmd（JENNY_STD_STAGE=accepting）
+  let stdTest: StdAcceptanceFacts["stdTest"] = { ran: false, code: 0, ms: 0, tail: "" };
+  if (opts.stdTestCmd !== undefined && opts.stdTestCmd.trim() !== "") {
+    const expanded = expandStdTestCmd(opts.stdTestCmd, {
+      targetModule: opts.targetModule,
+      targetJni: targetJniRel,
+      taskId: opts.task.id,
+      stage: "accepting",
+    });
+    t.log?.("▶ std_test_cmd（accepting）：" + expanded + "（目录 " + opts.exportDir + "）");
+    const sr = await execCustomCommandCrossPlatform(opts.exportDir, expanded, 600, {
+      JENNY_STD_TARGET_MODULE: opts.targetModule,
+      JENNY_STD_STAGE: "accepting",
+    });
+    t.timings.push({ label: "std_test_cmd(accepting)", cmd: expanded, code: sr.code, ms: sr.ms });
+    t.log?.((sr.code === 0 ? "✔ " : "✘ ") + "std_test_cmd（accepting）：退出码 " + sr.code + " · 耗时 " + formatDurationMs(sr.ms));
+    stdTest = { ran: true, cmd: expanded, code: sr.code, ms: sr.ms, tail: tail(sr.out, 30) };
+  }
+
+  // 4. 可选 probes_script
+  let probes: StdAcceptanceFacts["probes"] = { ran: false, code: 0, tail: "" };
+  if (opts.task.probes_script !== undefined && opts.task.probes_script.trim() !== "") {
+    const pCmd = opts.task.probes_script.trim();
+    t.log?.("▶ probes_script：" + pCmd + "（目录 " + opts.exportDir + "）");
+    const pr = await execCustomCommandCrossPlatform(opts.exportDir, pCmd, 600, {
+      GIT_DIR: join(env.repoRoot, ".git"),
+      JENNY_STD_TARGET_MODULE: opts.targetModule,
+      JENNY_STD_STAGE: "accepting",
+    });
+    t.timings.push({ label: "probes_script", cmd: pCmd, code: pr.code, ms: pr.ms });
+    t.log?.((pr.code === 0 ? "✔ " : "✘ ") + "probes_script：退出码 " + pr.code + " · 耗时 " + formatDurationMs(pr.ms));
+    probes = { ran: true, script: pCmd, code: pr.code, tail: tail(pr.out, 30) };
+  }
+
+  // 5. 聚合 std_telemetry.ts 编码器指标与轨迹摘要
+  const attempts = readTaskAttempts(env.repoRoot, opts.batchId, opts.task.id);
+  const coderMetrics = summarizeCoderMetrics(attempts);
+  const reportIssues = attempts
+    .filter((a) => a.reply_kind === "report_issue" && a.report_issue !== null)
+    .map((a) => ({
+      coderLabel: a.coder_label,
+      issueKind: a.report_issue!.issue_kind,
+      missingOrConflict: a.report_issue!.missing_or_conflict,
+      detail: a.report_issue!.detail,
+    }));
+
+  const diagTransitions: string[] = [];
+  const byCoder = new Map<string, string[]>();
+  for (const a of attempts) {
+    if (a.phase === "shadow_final_eval") continue;
+    const step =
+      a.reply_kind === "report_issue"
+        ? "REPORT_ISSUE(" + (a.report_issue?.issue_kind ?? "?") + ")"
+        : a.reply_kind !== "code"
+          ? a.reply_kind.toUpperCase()
+          : a.check_result !== null && !a.check_result.passed
+            ? "CHECK_ERR(" + (a.check_result.error_codes.join(",") || "err=" + a.check_result.error_count) + ")"
+            : a.blind_test_result !== null && !a.blind_test_result.passed
+              ? "BLIND_FAIL(" + a.blind_test_result.pass_count + "/" + a.blind_test_result.total_count + ")"
+              : "PASS";
+    let arr = byCoder.get(a.coder_label);
+    if (arr === undefined) { arr = []; byCoder.set(a.coder_label, arr); }
+    arr.push("#" + a.seq + ":" + step);
+  }
+  for (const [label, seqSteps] of byCoder) {
+    diagTransitions.push(label + ": " + seqSteps.join(" -> "));
+  }
+
+  const notes: string[] = [];
+  if (attempts.length === 0) notes.push("未读取到 attempts.jsonl 编码遥测记录");
+
+  return {
+    tip,
+    mergeBase,
+    targetModule: opts.targetModule,
+    changedFiles,
+    scopeViolations,
+    check: { code: chk.code, errorCount: checkErrorCount, warningCount: checkWarningCount, tail: checkTail },
+    run: { code: runRes.code, passed: parsedRun.passed, summary: parsedRun.summary, totalCount: parsedRun.totalCount, passCount: parsedRun.passCount, failCount: parsedRun.failCount },
+    stdTest,
+    probes,
+    coderMetrics,
+    reportIssues,
+    diagTransitions,
+    notes,
+  };
+}
+
+export function stdFactsVerdict(f: StdAcceptanceFacts): { reworkItems: string[]; hardBlockers: string[] } {
+  const reworkItems: string[] = [];
+  const hardBlockers: string[] = [];
+  if (f.scopeViolations.length > 0) {
+    const msg = "FC-5 改动越界（" + f.scopeViolations.slice(0, 5).join("；") + "）";
+    reworkItems.push(msg);
+    hardBlockers.push(msg);
+  }
+  if (f.check.code !== 0 || f.check.errorCount > 0) {
+    const msg = "配对 jenny check --gc-policy=forbid 未通过（退出码 " + f.check.code + "，错误 " + f.check.errorCount + "）";
+    reworkItems.push(msg);
+    hardBlockers.push(msg);
+  }
+  if (!f.run.passed) {
+    const msg = "揭盲 jenny run --strict-handles --json 未通过：" + f.run.summary;
+    reworkItems.push(msg);
+    hardBlockers.push(msg);
+  }
+  if (f.stdTest.ran && f.stdTest.code !== 0) {
+    const msg = "std_test_cmd（accepting）未通过（退出码 " + f.stdTest.code + "）";
+    reworkItems.push(msg);
+    hardBlockers.push(msg);
+  }
+  if (f.probes.ran && f.probes.code !== 0) {
+    const msg = "probes_script 未通过（" + f.probes.script + "，退出码 " + f.probes.code + "）";
+    reworkItems.push(msg);
+    hardBlockers.push(msg);
+  }
+  return { reworkItems, hardBlockers };
+}
+
+export function renderStdAcceptanceFacts(f: StdAcceptanceFacts): string {
+  const L: string[] = [];
+  const fv = stdFactsVerdict(f);
+  L.push("验收对象提交：" + f.tip.slice(0, 8) + "（相对 merge-base " + f.mergeBase.slice(0, 8) + "，目标模块 `" + f.targetModule + "`，改动 " + f.changedFiles.length + " 个文件）");
+  if (fv.reworkItems.length > 0) {
+    L.push("⚠️ 主控实测发现以下硬阻断/异常项（标【硬红线】者严禁直接给 PASS）：");
+    for (const item of fv.reworkItems) L.push("  - 【硬红线】" + item);
+  }
+  L.push("- FC-5 范围守卫：" + (f.scopeViolations.length === 0 ? "通过（零越界）" : "失败（" + f.scopeViolations.join("；") + "）"));
+  L.push("- 配对 `jenny check --gc-policy=forbid`：" + (f.check.code === 0 && f.check.errorCount === 0 ? "通过" : "失败（退出码 " + f.check.code + "）") + "（error=" + f.check.errorCount + "，warning=" + f.check.warningCount + "）");
+  L.push("- 揭盲 `jenny run --strict-handles --json`：" + (f.run.passed ? "通过" : "失败") + "（" + f.run.summary + "）");
+  L.push("- `std_test_cmd`（accepting）：" + (f.stdTest.ran ? (f.stdTest.code === 0 ? "通过" : "失败（退出码 " + f.stdTest.code + "）") + "，耗时 " + formatDurationMs(f.stdTest.ms) : "未配置"));
+  L.push("- `probes_script`：" + (f.probes.ran ? f.probes.script + " 退出码 " + f.probes.code : "无"));
+  if (f.coderMetrics.length > 0) {
+    L.push("- AI 编码器实测指标（`std_telemetry.ts`）：");
+    for (const m of f.coderMetrics) {
+      L.push(
+        "  · `" + m.coderLabel + "` (" + m.coderRole + " / " + m.cli + " / " + m.model +
+        ")：Static Pass@1=" + (m.staticPassAt1 ? "✅" : "❌") +
+        "，Functional Pass@1=" + (m.functionalPassAt1 ? "✅" : "❌") +
+        "，Final=" + (m.finalFunctionalPass ? "✅" : "❌") +
+        "，CompileHeal=" + m.compileHealRoundsUsed +
+        "，BlindHeal=" + m.blindHealRoundsUsed +
+        "，SHR=" + (m.shrFirstDraftHit ? "命中" : "0") +
+        "，Cost=$" + m.totalCostUsd.toFixed(4),
+      );
+    }
+  }
+  if (f.diagTransitions.length > 0) {
+    L.push("- 诊断转移摘要：");
+    for (const d of f.diagTransitions) L.push("  · " + d);
+  }
+  if (f.reportIssues.length > 0) {
+    L.push("- 模型上报 `report_issue` 记录：");
+    for (const r of f.reportIssues) L.push("  · `" + r.coderLabel + "` [" + r.issueKind + "] " + r.missingOrConflict + " — " + r.detail);
+  }
+  if (f.stdTest.ran && f.stdTest.code !== 0 && f.stdTest.tail !== "") {
+    L.push("- `std_test_cmd` 失败输出尾部：\n```\n" + f.stdTest.tail + "\n```");
   }
   for (const n of f.notes) L.push("- [工具提示] " + n);
   return L.join("\n");

@@ -6,7 +6,7 @@
 // ============================================================================
 
 import type { TaskSpec } from "./types.ts";
-import { renderAcceptWriteRules } from "./accept_rules.ts";
+import { renderAcceptWriteRules, renderStdDesignWriteRules } from "./accept_rules.ts";
 import { batchSeedRange } from "./seed_range.ts";
 
 export interface PromptCtx {
@@ -33,10 +33,12 @@ const RECEIPT = [
   "  process_friction（必填，没有就填 []）：流程摩擦数组——仅限规则、SOP、交接单模板、提示词、编排器或工具本身互相冲突、缺口径、权限或能力受阻、不得不绕路的地方；每条 1 句写清“哪条规则或工具 / 要求什么 / 实际遇到什么 / 怎么处理的”，与任务日志或验收报告“## 流程摩擦”一节一致。技术分歧、门禁覆盖面提醒、新登记台账等属任务告知项，写进 unexpected_notes，不要写进这里",
   "  可选：step0_notes（PASS_WITH_NOTES 时要追加进交接单的补充要求）、rework_items（退回时的明确返工条目）、",
   "        metrics{regress, fuzz_seed, soundness_defects, impact_scan_unexpected}、",
-  "        rework_assessment{auto_rework_ok, kind, same_root_cause, reason}（验收线 verdict 为 REWORK / MINOR_FIX 时必填，口径见验收提示词）",
+  "        rework_assessment{auto_rework_ok, kind, same_root_cause, reason}（验收线 verdict 为 REWORK / MINOR_FIX 时必填，口径见验收提示词）、",
+  "        friction_items[{category, summary, diag_codes?, root_cause?, action_taken?, ledger_id?}]（std_factory 验收线可选：AI 编码五向摩擦归因条目，category 取 SKILL_GAP | DIAG_RECIPE_WEAK | COMPILER_DEFECT | SPEC_FRICTION | MODEL_FLOOR）、",
+  "        rework_target（std_factory 验收退回可选：DESIGNING | IMPLEMENTING，默认 IMPLEMENTING；蓝图契约/测试缺陷填 DESIGNING，实现缺陷填 IMPLEMENTING）",
   "  verdict 为 NEED_HUMAN 时必须带 human_gate{gate_type, background, evidence, options[{key,label,pros_cons,next_stage?}]}，",
   "  gate_type 取 SPEC_RULING | SCOPE_CHANGE | UNEXPECTED_IMPACT | REWORK_LIMIT | SOUNDNESS_REDLINE | MERGE_APPROVAL | RUNTIME_ERROR。",
-  "  options[] 可选填 next_stage（STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：例如验收挂起后“确认放行/直接按已验收收尾”填 ACCEPTING，“退回修改/扩大范围”填 IMPLEMENTING，“暂停”填 HOLD，“终止”填 ABORT，避免选放行也被误打回实施线空跑。",
+  "  options[] 可选填 next_stage（DESIGNING | BLUEPRINT_REVIEW | STEP0_IMPL | IMPLEMENTING | ACCEPTING | HOLD | ABORT），按每个选项的真实去向填写：例如验收挂起后“确认放行/直接按已验收收尾”填 ACCEPTING，“退回修改/扩大范围”填 IMPLEMENTING（或 std_factory 改蓝图填 DESIGNING），“暂停”填 HOLD，“终止”填 ABORT，避免选放行也被误打回实施线空跑。",
   "  background / evidence / options 写成能让用户直接拍板的完整文字：精确到规范条款、文件与符号、报错码和实测数字；不要贴源码片段或 diff。",
 ].join("\n");
 
@@ -250,4 +252,93 @@ export function promptAcceptWriteFix(c: PromptCtx, o: { problems: readonly strin
     "修正完、工作区提交干净后，重新输出完整的 JSON 回执（验收结论不变就照原样再给一次）。这是唯一一次修正机会，仍不合规整单会熔断交用户。",
     "", RECEIPT,
   ].join("\n") + "\n";
+}
+
+// ---------------------------------------------------------------------------
+// std_factory 专用提示词（DESIGNING / ACCEPTING）
+// ---------------------------------------------------------------------------
+
+/** std_factory DESIGNING 阶段提示词：只允许编写 .jni 蓝图（含非空 jenny_decl 与 jenny_test），严禁触碰 .jn */
+export function promptStdDesigning(
+  c: PromptCtx,
+  o: { readonly targetModule: string; readonly rework?: boolean },
+): string {
+  const targetJni = o.targetModule + ".jni";
+  const targetJn = o.targetModule + ".jn";
+  return [
+    head(c, o.rework ? "std_factory 蓝图设计线（返工修订）" : "std_factory 蓝图设计线（DESIGNING）"),
+    "",
+    COMMON_RULES,
+    "",
+    "本阶段任务（标准库流水线 `std_factory` · 蓝图与隐藏验收测试设计）：",
+    "- 目标模块：`target_module = " + o.targetModule + "`（仅编写蓝图文件 `" + targetJni + "`，**绝对禁止创建、修改或删除 `" + targetJn + "` 或任何 `.jn` 实现文件**；pre-commit 钩子与蓝图门禁会当场拦截）。",
+    "- 可写范围（唯一定义自 `tools/orchestrator/accept_rules.ts` `STD_DESIGN_WRITE_RULES`）：",
+    renderStdDesignWriteRules({ targetModule: o.targetModule, taskId: c.task.id }),
+    "- **FC-1 非空双区硬要求**：`" + targetJni + "` 必须同时包含至少 1 个非空 ```` ```jenny_decl ````（或 ```` ```jenny ````）契约声明段与至少 1 个非空 ```` ```jenny_test ```` 隐藏验收测试段，严禁空壳蓝图或只写注释占位。",
+    "- **标准库契约密度与内存域铁律**：",
+    "  · 标准库必须满足 `--gc-policy=forbid`（严禁引入 GC 托管类型）；",
+    "  · 注意 `E0108` 规则：凡修改结构体字段的 `pub fn (mut self)` 方法必须配齐 `ensures` 后置契约，并在声明段写清前置 `requires`、不变式 `invariant` 与完整错误返回类型 `! ErrorSpec`；",
+    "  · 隐藏测试段 `jenny_test` 应覆盖正常路径、边界输入、错误返回与所有权/句柄生命周期（后续将由编码阶段在脱敏 `.jni` 上盲写 `.jn` 后原位揭盲运行 `jenny run --strict-handles --json`）。",
+    "- 提交前在本 worktree 内自检：`node compiler/src/jenny.ts check " + targetJni + " --gc-policy=forbid --ai-json` 须达到 `0` 错误；确认工作树中不存在 `" + targetJn + "`，提交蓝图改动并输出结构化 JSON 回执（遇到规范空白或上位设计冲突时返回 `NEED_HUMAN`）。",
+    notes(c),
+    RECEIPT,
+  ].join("\n");
+}
+
+/** std_factory ACCEPTING 阶段提示词：异构双向审查 + 五向摩擦归因 + rework_target 精确路由 */
+export function promptStdAccepting(
+  c: PromptCtx,
+  o: {
+    readonly targetModule: string;
+    readonly facts: string;
+    readonly reportName: string;
+    readonly rework?: boolean;
+    readonly workDir: string;
+    readonly accBranch: string;
+    readonly accTip: string;
+    readonly baseDir?: string;
+    readonly mergeResolution?: { target: string; mergeCommit: string; files: string[]; summary: string };
+  },
+): string {
+  const sect = o.rework ? "## 复核结论" : "## 验收结论";
+  const baseLine = o.baseDir !== undefined && o.baseDir !== ""
+    ? ["基线对照副本（只读，merge-base）：" + o.baseDir + "（严禁修改基线副本）。"]
+    : [];
+  const mergeLine = o.mergeResolution === undefined
+    ? []
+    : [
+        "合并解冲突记录：本轮验收前已合并最新基准 " + o.mergeResolution.target.slice(0, 8) + "（Merge commit `" + o.mergeResolution.mergeCommit + "`，涉及：" + o.mergeResolution.files.join("、") + "；摘要：" + o.mergeResolution.summary + "），请在验收报告 `docs/tests/" + o.reportName + "` 中单列 `## 合并解冲突清单`。",
+      ];
+  return [
+    head(c, o.rework ? "std_factory 验收线，返工复核" : "std_factory 验收线，异构独立验收"),
+    "",
+    COMMON_RULES,
+    "",
+    "本单属于标准库流水线 `std_factory`（目标模块 `" + o.targetModule + "`），按 docs/rules/acceptance_sop.md 与 std_factory 异构双审规则验收：",
+    ...baseLine,
+    ...mergeLine,
+    acceptWorktreeNote(c, o),
+    "- **异构双向审查（蓝图 + 实现 + 独立留出探针）**：",
+    "  1) 审查 `" + o.targetModule + ".jni`：检查签名合理性、前置/后置契约密度（`requires`/`ensures`/`invariant` 与 `E0108`）、`--gc-policy=forbid` 内存域选择、以及 `jenny_test` 是否存在弱断言或偷懒放水；",
+    "  2) 审查 `" + o.targetModule + ".jn`：检查实现是否正确、有无绕过契约/硬编码过测试/内存或句柄隐患；",
+    "  3) 编写独立留出探针并放入 `docs/tests/`，验证边界条件、配对调用、别名/所有权场景；",
+    "  4) 不修改 `compiler/`、`library/` 与 `docs/design/specs/`；只写上面“验收线可写范围”列出的文件。",
+    "- **五向 AI 编码摩擦归因（`friction_items` 与 `docs/ledger/ai_friction.md`）**：",
+    "  · 审阅下方事实块中的编码器 Pass@1、自愈轮次、SHR、诊断转移与 `report_issue` 记录；",
+    "  · 对发现的摩擦按 5 类归因填入回执 `friction_items[]`：`SKILL_GAP`（文档/Skill 表达不清）| `DIAG_RECIPE_WEAK`（编译器诊断缺修复配方）| `COMPILER_DEFECT`（编译器本身缺陷）| `SPEC_FRICTION`（语言规范摩擦）| `MODEL_FLOOR`（纯模型能力上限）；",
+    "  · 确需立项登记的新摩擦条目，按只追加规则写入 `docs/ledger/ai_friction.md`：优先运行 `node tools/ledger_seq.ts alloc AF <数量> --task " + c.task.id + "` 领正式号，领号失败退回填占位号 `AF_NEW_1`（主控收单时自动领号替换），并把对应 `AF<N>` / `AF_NEW_1` 填入 `friction_items[].ledger_id`。",
+    "- **精确返工路由（`rework_target`）**：",
+    "  · 当 `verdict` 为 `REWORK` 或 `MINOR_FIX` 时，除必填 `rework_items` 与 `rework_assessment` 外，必须显式填写 `rework_target`：",
+    "    - 若根因在 `.jni` 蓝图设计、签名契约或隐藏测试缺陷 → 填 `rework_target: \"DESIGNING\"`（退回蓝图设计线修订）；",
+    "    - 若 `.jni` 蓝图合格、仅 `.jn` 实现存在缺陷/漏边界 → 填 `rework_target: \"IMPLEMENTING\"`（退回编码环重跑，自动带 `-rework<N>` 标签不覆盖首轮快照）。",
+    "- **验收报告与交接单收尾**：",
+    "  · 验收报告写入 `docs/tests/" + o.reportName + "`；",
+    "  · 在交接单 `" + c.handoffPath + "` 末尾追加 `" + sect + "`，第一行固定写 `- **结论：** 已验收`（或 `退回返工` / `待用户裁定`）；",
+    "  · 下方事实块标出【硬红线】者严禁直接给 `PASS` / `PASS_WITH_NOTES`。",
+    "",
+    "主控实测事实：",
+    o.facts,
+    notes(c),
+    RECEIPT,
+  ].join("\n");
 }

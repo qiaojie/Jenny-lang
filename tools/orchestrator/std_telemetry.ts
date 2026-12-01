@@ -13,13 +13,26 @@
 // ============================================================================
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { lex, type Token } from "../../compiler/src/frontend/lexer.ts";
-import type { ReportIssueKind } from "./context_packer.ts";
+import { git } from "../lib/git_exec.ts";
+import {
+  collectReachableDepDeclarations,
+  stripJennyTestPreserveLines,
+  type ReportIssueKind,
+} from "./context_packer.ts";
 import { redact, redactDeep } from "./redact.ts";
 import type { ChatMessage } from "./runner_chat.ts";
-import { orchDir } from "./store.ts";
-import type { AgentCli, SkillPrefixTier, TokenUsage } from "./types.ts";
+import { loadBatch, orchDir, Store } from "./store.ts";
+import type {
+  AgentCli,
+  BatchSpec,
+  BatchState,
+  FrictionCategory,
+  FrictionItem,
+  SkillPrefixTier,
+  TokenUsage,
+} from "./types.ts";
 
 // ---------------------------------------------------------------------------
 // 导出类型契约
@@ -599,4 +612,526 @@ export function summarizeCoderMetrics(attempts: readonly StdAttemptRecord[]): re
   }
 
   return summaries;
+}
+
+// ---------------------------------------------------------------------------
+// 验收摩擦条目持久化（供 ACCEPTING 写入、exportBatchCorpus 读取）
+// ---------------------------------------------------------------------------
+
+export interface AcceptanceFrictionRecord {
+  readonly schema_version: 1;
+  readonly ts: string;
+  readonly batch_id: string;
+  readonly task_id: string;
+  readonly target_module: string;
+  readonly spec_commit: string;
+  readonly category: FrictionCategory;
+  readonly summary: string;
+  readonly diag_codes?: readonly string[];
+  readonly root_cause?: string;
+  readonly action_taken?: string;
+  readonly ledger_id?: string;
+}
+
+export function acceptanceFrictionsJsonlPath(repoRoot: string, batchId: string, taskId: string): string {
+  return join(stdRunDir(repoRoot, batchId, taskId), "acceptance_frictions.jsonl");
+}
+
+/** 将验收回执中的 friction_items 脱敏后追加落盘，供 exportBatchCorpus 汇总 */
+export function appendAcceptanceFrictions(
+  repoRoot: string,
+  opts: {
+    readonly batchId: string;
+    readonly taskId: string;
+    readonly targetModule: string;
+    readonly specCommit: string;
+    readonly items: readonly FrictionItem[];
+    readonly ts?: string;
+    readonly extraSecrets?: readonly string[];
+  },
+): string | null {
+  if (opts.items.length === 0) return null;
+  const filePath = acceptanceFrictionsJsonlPath(repoRoot, opts.batchId, opts.taskId);
+  mkdirSync(dirname(filePath), { recursive: true });
+  const ts = opts.ts ?? new Date().toISOString();
+  const lines: string[] = [];
+  for (const item of opts.items) {
+    const rec: AcceptanceFrictionRecord = {
+      schema_version: 1,
+      ts,
+      batch_id: opts.batchId,
+      task_id: opts.taskId,
+      target_module: opts.targetModule,
+      spec_commit: opts.specCommit,
+      category: item.category,
+      summary: item.summary,
+      ...(item.diag_codes === undefined ? {} : { diag_codes: item.diag_codes }),
+      ...(item.root_cause === undefined ? {} : { root_cause: item.root_cause }),
+      ...(item.action_taken === undefined ? {} : { action_taken: item.action_taken }),
+      ...(item.ledger_id === undefined ? {} : { ledger_id: item.ledger_id }),
+    };
+    lines.push(JSON.stringify(redactDeep(rec, opts.extraSecrets ?? [])));
+  }
+  appendFileSync(filePath, lines.join("\n") + "\n", "utf8");
+  return filePath;
+}
+
+export function readAcceptanceFrictions(
+  repoRoot: string,
+  batchId: string,
+  taskId: string,
+): readonly AcceptanceFrictionRecord[] {
+  const filePath = acceptanceFrictionsJsonlPath(repoRoot, batchId, taskId);
+  if (!existsSync(filePath)) return [];
+  const raw = readFileSync(filePath, "utf8");
+  const out: AcceptanceFrictionRecord[] = [];
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+    out.push(JSON.parse(trimmed) as AcceptanceFrictionRecord);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 幂等语料与指标导出（exportBatchCorpus，防污染铁律 + 逐字节幂等）
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_CORPUS_HOLDOUT_PREFIXES: readonly string[] = ["benchmarks/seed_10/"];
+
+/** 校验目标模块路径是否属于留出评测集（防评测集污染训练集） */
+export function isHoldoutCorpusPath(
+  targetModule: string,
+  extraExcludePrefixes: readonly string[] = [],
+): boolean {
+  const norm = targetModule.replace(/\\/g, "/").replace(/^\/+/, "");
+  const all = [...DEFAULT_CORPUS_HOLDOUT_PREFIXES, ...extraExcludePrefixes];
+  for (const rawPref of all) {
+    const p = rawPref.replace(/\\/g, "/").replace(/^\/+/, "");
+    if (p === "") continue;
+    const pNoSlash = p.endsWith("/") ? p.slice(0, -1) : p;
+    if (norm === pNoSlash || norm.startsWith(pNoSlash + "/") || norm.includes("/" + pNoSlash + "/")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface ExportBatchCorpusOptions {
+  readonly repoRoot: string;
+  readonly batchId: string;
+  readonly outDir?: string;
+  readonly spec?: BatchSpec;
+  readonly state?: BatchState | null;
+  readonly excludePathPrefixes?: readonly string[];
+  readonly extraSecrets?: readonly string[];
+}
+
+export interface ExportBatchCorpusFiles {
+  readonly sft: string;
+  readonly traj: string;
+  readonly dpo: string;
+  readonly friction: string;
+  readonly metrics: string;
+}
+
+export interface ExportBatchCorpusCounts {
+  readonly sft: number;
+  readonly traj: number;
+  readonly dpo: number;
+  readonly friction: number;
+  readonly metricsRows: number;
+}
+
+export interface ExportBatchCorpusResult {
+  readonly batchId: string;
+  readonly outDir: string;
+  readonly files: ExportBatchCorpusFiles;
+  readonly counts: ExportBatchCorpusCounts;
+}
+
+function cmpAscii(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function readRepoFileAtOrDisk(repoRoot: string, relPath: string, revs: readonly string[]): string | null {
+  const norm = relPath.replace(/\\/g, "/");
+  for (const rev of revs) {
+    if (rev === "") continue;
+    const r = git(repoRoot, ["cat-file", "-p", rev + ":" + norm]);
+    if (r.code === 0) return r.out;
+  }
+  const abs = join(repoRoot, norm);
+  if (existsSync(abs)) return readFileSync(abs, "utf8");
+  return null;
+}
+
+function readConversationJson(repoRoot: string, batchId: string, taskId: string, coderLabel: string): readonly ChatMessage[] | null {
+  const safe = sanitizeCoderLabel(coderLabel);
+  const abs = join(stdRunDir(repoRoot, batchId, taskId), "conversations", `${safe}.json`);
+  if (!existsSync(abs)) return null;
+  try {
+    const parsed = JSON.parse(readFileSync(abs, "utf8")) as unknown;
+    return Array.isArray(parsed) ? (parsed as ChatMessage[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function readSnapshotText(repoRoot: string, batchId: string, taskId: string, relPath: string | null): string | null {
+  if (relPath === null || relPath.trim() === "") return null;
+  const abs = join(stdRunDir(repoRoot, batchId, taskId), relPath);
+  if (!existsSync(abs)) return null;
+  return readFileSync(abs, "utf8");
+}
+
+function formatJsonl(rows: readonly unknown[], extraSecrets: readonly string[]): string {
+  if (rows.length === 0) return "";
+  return rows.map((r) => JSON.stringify(redactDeep(r, extraSecrets))).join("\n") + "\n";
+}
+
+function escMdCell(s: string): string {
+  return s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+/**
+ * 幂等导出 std_factory 批次训练语料与 AI 指标报表（UTF-8 无 BOM、redactDeep 脱敏、逐字节幂等）：
+ *   1. sft_blueprint_impl.jsonl  仅收录 MERGED 且不在留出名单内的正样本
+ *   2. traj_self_heal.jsonl      收录经历 >= 1 轮自愈并收敛的多轮轨迹
+ *   3. pref_dpo_pairs.jsonl      仅以 MERGED 的 accepted .jn 为 chosen_jn 配对失败尝试 rejected_jn
+ *   4. friction_events.jsonl     汇总 report_issue 与验收 friction_items
+ *   5. batch_ai_metrics.md       确定性 Markdown 指标汇总表
+ */
+export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCorpusResult {
+  const absRepoRoot = resolve(opts.repoRoot);
+  let spec = opts.spec;
+  if (spec === undefined) {
+    const loaded = loadBatch(absRepoRoot, opts.batchId);
+    if (loaded.spec === undefined) {
+      throw new Error("导出语料失败：批次清单无效：\n  " + loaded.errors.join("\n  "));
+    }
+    spec = loaded.spec;
+  }
+  const state = opts.state !== undefined ? opts.state : new Store(absRepoRoot, opts.batchId).load();
+  const outDir = resolve(opts.outDir ?? join(absRepoRoot, "benchmarks", "corpus", opts.batchId));
+  const extraExclude = opts.excludePathPrefixes ?? [];
+  const extraSecrets = opts.extraSecrets ?? [];
+
+  const sftRows: Record<string, unknown>[] = [];
+  const trajRows: Record<string, unknown>[] = [];
+  const dpoRows: Record<string, unknown>[] = [];
+  const frictionRows: Record<string, unknown>[] = [];
+
+  interface MetricsRow {
+    readonly taskId: string;
+    readonly targetModule: string;
+    readonly taskState: string;
+    readonly summary: CoderMetricsSummary;
+    readonly temperature: number | null;
+  }
+  const metricsRows: MetricsRow[] = [];
+
+  const sortedTasks = [...spec.tasks].sort((a, b) => cmpAscii(a.id, b.id));
+  const headShort = git(absRepoRoot, ["rev-parse", "--short", "HEAD"]).out.trim() || "unknown";
+
+  for (const task of sortedTasks) {
+    const targetModule = task.target_module ?? "";
+    const ts = state?.tasks[task.id];
+    const isMerged = ts?.state === "MERGED";
+    const isHoldout = targetModule !== "" && isHoldoutCorpusPath(targetModule, extraExclude);
+    const attempts = readTaskAttempts(absRepoRoot, opts.batchId, task.id);
+    const sortedAttempts = [...attempts].sort(
+      (a, b) => cmpAscii(a.coder_label, b.coder_label) || a.seq - b.seq || cmpAscii(a.phase, b.phase),
+    );
+    const specCommit = sortedAttempts.find((a) => a.spec_commit !== "" && a.spec_commit !== "unknown")?.spec_commit ?? headShort;
+
+    const jniRel = targetModule !== "" ? targetModule + ".jni" : "";
+    const jnRel = targetModule !== "" ? targetModule + ".jn" : "";
+    const lookupRevs: string[] = [];
+    if (isMerged && ts?.lastCommit !== null && ts?.lastCommit !== undefined && ts.lastCommit !== "") {
+      lookupRevs.push(ts.lastCommit);
+    }
+    lookupRevs.push("HEAD", spec.base_branch);
+
+    const rawJni = jniRel !== "" ? readRepoFileAtOrDisk(absRepoRoot, jniRel, lookupRevs) : null;
+    let blueprintDeclMd = "";
+    if (rawJni !== null) {
+      try {
+        blueprintDeclMd = stripJennyTestPreserveLines(rawJni, jniRel).stripped;
+      } catch {
+        blueprintDeclMd = rawJni;
+      }
+    }
+
+    // 1. SFT 正样本（严守铁律：仅 MERGED 且非留出路径）
+    let acceptedImplJn: string | null = null;
+    if (isMerged && !isHoldout && targetModule !== "" && jnRel !== "") {
+      acceptedImplJn = readRepoFileAtOrDisk(absRepoRoot, jnRel, lookupRevs);
+      if (acceptedImplJn !== null && blueprintDeclMd !== "") {
+        let depBlueprints: { module_path: string; rel_path: string; decl_md: string }[] = [];
+        try {
+          if (existsSync(join(absRepoRoot, jniRel))) {
+            depBlueprints = collectReachableDepDeclarations(absRepoRoot, targetModule).map((d) => ({
+              module_path: d.modulePath,
+              rel_path: d.relPath,
+              decl_md: d.strippedJni,
+            }));
+          }
+        } catch {
+          depBlueprints = [];
+        }
+        const primarySummaries = summarizeCoderMetrics(sortedAttempts).filter((m) => m.coderRole === "primary");
+        const strictHandlesPassed = primarySummaries.length === 0 ? true : primarySummaries.some((m) => m.finalFunctionalPass);
+        sftRows.push({
+          schema_version: 1,
+          sample_id: `${opts.batchId}:${task.id}:${targetModule}`,
+          batch_id: opts.batchId,
+          task_id: task.id,
+          spec_commit: specCommit,
+          target_module: targetModule,
+          dependency_blueprints: depBlueprints,
+          blueprint_decl_md: blueprintDeclMd,
+          accepted_impl_jn: acceptedImplJn,
+          verification: {
+            merged: true,
+            jenny_check_gc_forbid: true,
+            strict_handles_passed: strictHandlesPassed,
+            last_commit: ts?.lastCommit ?? null,
+          },
+        });
+      }
+    }
+
+    // 2. 自愈轨迹（traj_self_heal.jsonl）与指标表行
+    const summaries = [...summarizeCoderMetrics(sortedAttempts)].sort((a, b) => cmpAscii(a.coderLabel, b.coderLabel));
+    const attemptsByCoder = new Map<string, StdAttemptRecord[]>();
+    for (const a of sortedAttempts) {
+      let arr = attemptsByCoder.get(a.coder_label);
+      if (arr === undefined) { arr = []; attemptsByCoder.set(a.coder_label, arr); }
+      arr.push(a);
+    }
+
+    for (const sum of summaries) {
+      const list = attemptsByCoder.get(sum.coderLabel) ?? [];
+      const firstTemp = list.find((a) => a.temperature !== null)?.temperature ?? null;
+      metricsRows.push({
+        taskId: task.id,
+        targetModule: targetModule || "—",
+        taskState: ts?.state ?? "UNKNOWN",
+        summary: sum,
+        temperature: firstTemp,
+      });
+
+      const totalHealRounds = sum.compileHealRoundsUsed + sum.blindHealRoundsUsed;
+      const converged = sum.finalStaticPass || sum.finalFunctionalPass;
+      if (totalHealRounds >= 1 && converged) {
+        const conv = readConversationJson(absRepoRoot, opts.batchId, task.id, sum.coderLabel);
+        const turns = conv !== null
+          ? conv.map((m) => ({ role: m.role, content: m.content }))
+          : list
+              .filter((a) => a.phase !== "shadow_final_eval")
+              .map((a) => ({
+                seq: a.seq,
+                phase: a.phase,
+                reply_kind: a.reply_kind,
+                snapshot_rel_path: a.snapshot_rel_path,
+                check_passed: a.check_result?.passed ?? null,
+                error_codes: a.check_result?.error_codes ?? [],
+                blind_passed: a.blind_test_result?.passed ?? null,
+              }));
+        trajRows.push({
+          schema_version: 1,
+          trajectory_id: `${opts.batchId}:${task.id}:${sum.coderLabel}`,
+          batch_id: opts.batchId,
+          task_id: task.id,
+          spec_commit: specCommit,
+          target_module: targetModule,
+          coder_label: sum.coderLabel,
+          coder_model: sum.model,
+          blueprint_decl_md: blueprintDeclMd,
+          turns,
+          final_accepted: isMerged && !isHoldout && sum.coderRole === "primary" && sum.finalFunctionalPass,
+          heal_rounds: {
+            compile: sum.compileHealRoundsUsed,
+            blind: sum.blindHealRoundsUsed,
+            total: totalHealRounds,
+          },
+        });
+      }
+    }
+
+    // 3. DPO 偏好对（严守铁律：仅 MERGED 且非留出路径的 acceptedImplJn 才可作 chosen_jn）
+    if (isMerged && !isHoldout && acceptedImplJn !== null) {
+      const chosenNorm = acceptedImplJn.trim();
+      const hasRework = (ts?.reworkCount ?? 0) > 0;
+      const seenRejected = new Set<string>();
+      for (const a of sortedAttempts) {
+        if (a.reply_kind !== "code") continue;
+        if (a.phase === "shadow_final_eval") continue;
+        const rej = readSnapshotText(absRepoRoot, opts.batchId, task.id, a.snapshot_rel_path);
+        if (rej === null || rej.trim() === "" || rej.trim() === chosenNorm) continue;
+
+        let failureStage: "check" | "hidden_test" | "holdout_probe" | null = null;
+        let reasonCodes: string[] = [];
+
+        if (a.check_result !== null && !a.check_result.passed) {
+          failureStage = "check";
+          reasonCodes = a.check_result.error_codes.length > 0 ? [...a.check_result.error_codes] : ["CHECK_ERROR"];
+        } else if (a.blind_test_result !== null && !a.blind_test_result.passed) {
+          failureStage = "hidden_test";
+          reasonCodes = ["BLIND_TEST_FAIL"];
+        } else if (
+          a.coder_role === "shadow" &&
+          sortedAttempts.some(
+            (s) =>
+              s.coder_label === a.coder_label &&
+              s.phase === "shadow_final_eval" &&
+              s.seq === a.seq &&
+              s.blind_test_result !== null &&
+              !s.blind_test_result.passed,
+          )
+        ) {
+          failureStage = "hidden_test";
+          reasonCodes = ["SHADOW_BLIND_TEST_FAIL"];
+        } else if (hasRework && a.coder_role === "primary" && !a.coder_label.includes("-rework")) {
+          // 首轮通过了隐藏测试但被独立验收探针退回返工
+          failureStage = "holdout_probe";
+          reasonCodes = ["ACCEPTANCE_REWORK"];
+        }
+
+        if (failureStage === null) continue;
+        const dedupKey = `${a.coder_label}:${failureStage}:${rej.trim()}`;
+        if (seenRejected.has(dedupKey)) continue;
+        seenRejected.add(dedupKey);
+
+        dpoRows.push({
+          schema_version: 1,
+          pair_id: `${opts.batchId}:${task.id}:${a.coder_label}:seq_${String(a.seq).padStart(3, "0")}`,
+          batch_id: opts.batchId,
+          task_id: task.id,
+          spec_commit: specCommit,
+          target_module: targetModule,
+          coder_label: a.coder_label,
+          blueprint_decl_md: blueprintDeclMd,
+          chosen_jn: acceptedImplJn,
+          rejected_jn: rej,
+          rejected_reason_codes: reasonCodes,
+          failure_stage: failureStage,
+        });
+      }
+    }
+
+    // 4. 摩擦事件（report_issue + 验收 friction_items）
+    let reportIdx = 0;
+    for (const a of sortedAttempts) {
+      if (a.reply_kind === "report_issue" && a.report_issue !== null) {
+        reportIdx += 1;
+        frictionRows.push({
+          schema_version: 1,
+          event_id: `${opts.batchId}:${task.id}:report_issue:${a.coder_label}:${reportIdx}`,
+          batch_id: opts.batchId,
+          task_id: task.id,
+          target_module: targetModule,
+          spec_commit: a.spec_commit,
+          source: "coder_report_issue",
+          coder_label: a.coder_label,
+          coder_model: a.model,
+          issue_kind: a.report_issue.issue_kind,
+          missing_or_conflict: a.report_issue.missing_or_conflict,
+          detail: a.report_issue.detail,
+          ts: a.ts,
+        });
+      }
+    }
+    const accFrictions = readAcceptanceFrictions(absRepoRoot, opts.batchId, task.id);
+    accFrictions.forEach((f, idx) => {
+      frictionRows.push({
+        schema_version: 1,
+        event_id: `${opts.batchId}:${task.id}:acceptance:${idx + 1}`,
+        batch_id: f.batch_id,
+        task_id: f.task_id,
+        target_module: f.target_module,
+        spec_commit: f.spec_commit,
+        source: "acceptance_friction",
+        category: f.category,
+        summary: f.summary,
+        ...(f.diag_codes === undefined ? {} : { diag_codes: f.diag_codes }),
+        ...(f.root_cause === undefined ? {} : { root_cause: f.root_cause }),
+        ...(f.action_taken === undefined ? {} : { action_taken: f.action_taken }),
+        ...(f.ledger_id === undefined ? {} : { ledger_id: f.ledger_id }),
+        ts: f.ts,
+      });
+    });
+  }
+
+  // 5. 生成确定性 batch_ai_metrics.md（不含动态时间戳，保证逐字节幂等）
+  const mdLines: string[] = [
+    `# 批次 \`${opts.batchId}\` AI 编码指标与语料导出汇总`,
+    "",
+    `- **工作流**：\`${spec.workflow ?? "compiler"}\``,
+    `- **任务数**：${sortedTasks.length}`,
+    `- **导出样本统计**：SFT 正样本 \`${sftRows.length}\` 条 · 自愈轨迹 \`${trajRows.length}\` 条 · DPO 偏好对 \`${dpoRows.length}\` 条 · 摩擦事件 \`${frictionRows.length}\` 条`,
+    "",
+    "## 按任务与编码器实测明细",
+    "",
+    "| Task | Target Module | State | Coder | Role | Model | Model Version | Temp | Prefix Tier | Prefix SHA | Static Pass@1 | Functional Pass@1 | Compile Heal | Blind Heal | SHR | Cache Hit | Cost (USD) |",
+    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :-: | :--- | :--- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |",
+  ];
+  if (metricsRows.length === 0) {
+    mdLines.push("| — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — | — |");
+  } else {
+    for (const r of metricsRows) {
+      const s = r.summary;
+      mdLines.push(
+        "| " + [
+          escMdCell(r.taskId),
+          escMdCell(r.targetModule),
+          escMdCell(r.taskState),
+          escMdCell(s.coderLabel),
+          escMdCell(s.coderRole),
+          escMdCell(s.model),
+          escMdCell(s.modelVersion ?? "—"),
+          r.temperature === null ? "—" : String(r.temperature),
+          escMdCell(s.prefixTier),
+          escMdCell(s.prefixSha256.slice(0, 12)),
+          s.staticPassAt1 ? "PASS" : "FAIL",
+          s.functionalPassAt1 ? "PASS" : "FAIL",
+          String(s.compileHealRoundsUsed),
+          String(s.blindHealRoundsUsed),
+          s.shrFirstDraftHit ? "HIT" : "0",
+          (s.cacheHitRate * 100).toFixed(1) + "%",
+          "$" + s.totalCostUsd.toFixed(4),
+        ].join(" | ") + " |",
+      );
+    }
+  }
+  const metricsMd = redact(mdLines.join("\n") + "\n", extraSecrets);
+
+  mkdirSync(outDir, { recursive: true });
+  const files: ExportBatchCorpusFiles = {
+    sft: join(outDir, "sft_blueprint_impl.jsonl"),
+    traj: join(outDir, "traj_self_heal.jsonl"),
+    dpo: join(outDir, "pref_dpo_pairs.jsonl"),
+    friction: join(outDir, "friction_events.jsonl"),
+    metrics: join(outDir, "batch_ai_metrics.md"),
+  };
+
+  atomicWriteUtf8(files.sft, formatJsonl(sftRows, extraSecrets));
+  atomicWriteUtf8(files.traj, formatJsonl(trajRows, extraSecrets));
+  atomicWriteUtf8(files.dpo, formatJsonl(dpoRows, extraSecrets));
+  atomicWriteUtf8(files.friction, formatJsonl(frictionRows, extraSecrets));
+  atomicWriteUtf8(files.metrics, metricsMd);
+
+  return {
+    batchId: opts.batchId,
+    outDir,
+    files,
+    counts: {
+      sft: sftRows.length,
+      traj: trajRows.length,
+      dpo: dpoRows.length,
+      friction: frictionRows.length,
+      metricsRows: metricsRows.length,
+    },
+  };
 }

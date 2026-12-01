@@ -25,7 +25,7 @@
 // ============================================================================
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { git, AGENT_TABLE_REL } from "./preflight.ts";
 import {
@@ -39,6 +39,7 @@ import {
   abortTask, applyDecision, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
   type OrchOptions,
 } from "./orchestrator/state_machine.ts";
+import { exportBatchCorpus } from "./orchestrator/std_telemetry.ts";
 import { Store, batchDir, loadBatch, validateBatchDir, validateBatchWarnings, writeTimeoutAction } from "./orchestrator/store.ts";
 import { DEFAULT_TIMEOUT_GRACE_SEC, type Notifier, type WorkerRunner } from "./orchestrator/types.ts";
 
@@ -65,6 +66,7 @@ const USAGE = [
   '  abort <task-id> --reason "..." [--cleanup] [--batch <batch-id>]',
   "  timeout <task-id> (--kill | --extend [1800])",
   "  watch [--stale-sec 900]",
+  "  export-corpus <batch-id> [--out <dir>]",
   "",
   "看门狗 crontab 示例（每 5 分钟巡检一次）：",
   "  */5 * * * * cd /home/ubuntu/workspace/jenny && node tools/orchestrator.ts watch >> .orchestrator/logs/watch.log 2>&1",
@@ -81,7 +83,7 @@ function parseArgs(argv: readonly string[]): Parsed | string {
   if (cmd === undefined) return USAGE;
   const pos: string[] = [];
   const flags = new Map<string, string | true>();
-  const valued = new Set(["--choice", "--note", "--reason", "--batch", "--stale-sec", "--extend"]);
+  const valued = new Set(["--choice", "--note", "--reason", "--batch", "--stale-sec", "--extend", "--out"]);
   const bool = new Set(["--no-run", "--cleanup", "--fg", "--all", "--kill"]);
   for (let i = 1; i < argv.length; i++) {
     const a = argv[i]!;
@@ -137,6 +139,38 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
     out("validate 通过：" + batchDir(root, id).slice(root.length + 1));
     if (warns.length > 0) out("validate 预警（" + warns.length + " 项，不阻塞）：\n" + warns.map((w) => "  [WARN] " + w).join("\n"));
     return 0;
+  }
+
+  if (cmd === "export-corpus") {
+    const id = pos[0];
+    if (id === undefined) { out("export-corpus 需要 <batch-id>\n" + USAGE); return 1; }
+    const loaded = loadBatch(root, id);
+    if (loaded.spec === undefined) {
+      out("export-corpus 失败（批次清单无效）：\n" + loaded.errors.map((e) => "  - " + e).join("\n"));
+      return 1;
+    }
+    const rawOut = flags.get("--out");
+    const outDir = typeof rawOut === "string" && rawOut.trim() !== "" ? resolve(cwd, rawOut.trim()) : undefined;
+    try {
+      const res = exportBatchCorpus({
+        repoRoot: root,
+        batchId: id,
+        spec: loaded.spec,
+        ...(outDir === undefined ? {} : { outDir }),
+      });
+      out([
+        "export-corpus 完成：" + res.batchId + " → " + res.outDir,
+        "  - sft_blueprint_impl.jsonl：" + res.counts.sft + " 条（" + res.files.sft + "）",
+        "  - traj_self_heal.jsonl：" + res.counts.traj + " 条（" + res.files.traj + "）",
+        "  - pref_dpo_pairs.jsonl：" + res.counts.dpo + " 条（" + res.files.dpo + "）",
+        "  - friction_events.jsonl：" + res.counts.friction + " 条（" + res.files.friction + "）",
+        "  - batch_ai_metrics.md：" + res.counts.metricsRows + " 行指标（" + res.files.metrics + "）",
+      ].join("\n"));
+      return 0;
+    } catch (e) {
+      out("export-corpus 失败：" + String((e as Error).message));
+      return 1;
+    }
   }
 
   const defaultNotifier = (): Notifier => deps.notifier ?? new LarkNotifier({
@@ -209,7 +243,7 @@ export async function main(argv: readonly string[], deps: CliDeps = {}): Promise
       if (taskId === undefined) { out("decide 需要 <task-id>\n" + USAGE); return 1; }
       if (typeof choice !== "string") { out("decide 需要 --choice <A|B|...>"); return 1; }
       const st = new Store(root, batchId).load();
-      if (st === null) { out("任务 " + taskId + " 尚未运行，不在 BLOCKED_HUMAN，没有待决策的决策单"); return 1; }
+      if (st === null) { out("任务 " + taskId + " 尚未运行，不在 BLOCKED_HUMAN / BLUEPRINT_REVIEW，没有待决策的决策单"); return 1; }
       const note = flags.get("--note");
       const check = applyDecision(st, taskId, { choice, ...(typeof note === "string" ? { note } : {}), actor: "human" }, new Date().toISOString());
       if (check.error !== undefined) { out(check.error); return 1; }
