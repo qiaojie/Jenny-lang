@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-7-1-fallback-trace
-- 工作分支：orch/T-20261201-s2-7-1-fallback-trace；最新提交：aba4b199
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h34m（Agent 1h27m + 测试 7m1s）；消耗：agy 1.11M · claude 4.42M ($2.67)
+- 工作分支：orch/T-20261201-s2-7-1-fallback-trace；最新提交：342447f7
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h48m（Agent 1h30m + 测试 17m30s）；消耗：agy 1.11M · claude 8.35M ($5.01)
 
 ## 状态迁移
 
@@ -18,12 +18,18 @@
 | 2026-12-01 23:07:04 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-02 00:12:43 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 ecb3d58f |
 | 2026-12-02 00:19:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-7-1-fallback-trace |
+| 2026-12-02 00:33:52 +09:00 | ACCEPTING | BLOCKED_HUMAN | claude 回执非法；决策单 docs/orchestrator/batches/B-20261201-s2-7-1-fallback-trace/decisions/T-20261201-s2-7-1-fallback-trace_Q1.md |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m27s · regress 5m35s · regress --catalog 0s；合计 7m1s
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m47s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m19s · fuzz 21s；合计 10m28s
+- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 aba4b199 上的实测；E16x 本次实跑通过）
+- patch_census：| 合计 | 66 | 27 | 9 | 277 | 125 | 39 | 10 |
+- impact_scan：可比 6865 个，预测外 0 处
+- fuzz：种子 538787001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
