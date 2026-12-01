@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
+| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -74,6 +74,12 @@
 - **做了什么**：我们按设计卡落地了后端中立的共用 GC 降级层，把类型追踪描述符、函数影子帧和跨安全点临时根布局，以及隐式守卫点位分析和调试审计报告全部收口到同一份实现里，将来 JS 和 C99 后端直接复用这一套就行。原来的代码生成器暂未改动任何逻辑，只在被迁出的 11 个旧分析函数上方加了过渡标记 T18，等下一步对接时再统一清理；同时新增了 24 项专项单测接入回归，全量回归总项数升至 44 项。在干净导出副本上，全量 44 项回归、6 刀刻意撤回变异、6777 个文件的零影响面比对和提交前预检都一次性全绿通过，已转交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 31m44s · 测试耗时 0s · Token 625.8k（in 490.6k / out 135.1k / think 36.4k / cache 19.52M） · 1 轮
 - **相关产出**：提交 `7b0b4cc4` · [docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md](../../../log/tasks/T-20261201-s2-6-2a-lower-layer.md) · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
+
+#### 步骤 2：主控预检与全量回归（2026-12-01 11:16:28 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-2a-lower-layer。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m
+- **相关产出**：提交 `3a35a792`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +87,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-2a-lower-layer · S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 31m44s（Agent 31m44s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 38m44s（Agent 31m44s + 测试 7m）
 - **累计 Token 与费用**：agy 625.8k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-2a-lower-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [详细流水](runs/T-20261201-s2-6-2a-lower-layer.md)
 - **需你留意的任务事项（共 4 项）**：
