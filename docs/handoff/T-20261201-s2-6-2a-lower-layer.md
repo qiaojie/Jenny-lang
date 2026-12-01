@@ -140,3 +140,12 @@
 - **待裁定 F1**：trait 默认方法体整体没有被 `lower/` 降级（`fnPlans` 缺计划、`guardAuditReport` 漏 `gen.ts` 实际发射的守卫点位、方法体里的闭包缺计划）。`gen.ts` 是逐 impl 发射默认方法体的，而设计卡 §3.1 的 `fnPlans` 和守卫点位都以 AST 节点为键，没有规定默认方法怎么挂键、`Self` 怎么表示。直接补会遇到 `Self` 为 `deferred`、触发 FC-3 抛错。选项见报告 §8（推荐 A：追加按 impl 展开的只读计划字段，守卫点位加 impl 维度）。
 - **同轮应修（修法清楚）**：F2 `hasTransitiveUserDrop` 不跟进类型实参，`Vec<Res>`、`W<Res>` 的析构点漏识别为 `user_drop_hook` 安全点；F3 `nullable_narrow` / `match_pat_borrow` / `closure_capture` / `for_unique_iter` 四种守卫的能力集合没有逐项断言（变异 A5、A15、A18～A20 存活）。
 - **台账**：本轮不追加 `T18` 的验收状态（结论不是“已验收”）。
+
+---
+
+## 人工决策记录（Q1：S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low）
+
+- **选择：** A（推荐：退回实施线，在 LoweredGcProgram 上追加按 impl 展开的默认方法计划字段（例如 defaultMethodPlans：ImplDecl → 默认 FnDecl → FnShadowPlan，Self 取该 impl 的具体类型），守卫点位加可选 ownerImpl 维度；同轮修 F2、补 F3，E44 增加默认方法格（计划、守卫、闭包））；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-01 11:43:57 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261201-s2-6-2a-lower-layer/decisions/T-20261201-s2-6-2a-lower-layer_Q1.md`

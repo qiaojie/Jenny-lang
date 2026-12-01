@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
+| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261201-s2-6-2a-lower-layer | 规范裁定：S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low | 待拍板 | — | [decisions/T-20261201-s2-6-2a-lower-layer_Q1.md](decisions/T-20261201-s2-6-2a-lower-layer_Q1.md) |
+| Q01 | T-20261201-s2-6-2a-lower-layer | 规范裁定：S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low | 已拍板 | 选 A：按推荐 | [decisions/T-20261201-s2-6-2a-lower-layer_Q1.md](decisions/T-20261201-s2-6-2a-lower-layer_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -88,6 +88,12 @@
 - **做了什么**：这一单新建了 GC 共用降级层（lower/），给以后的 JS 和 C 后端算影子根和守卫点位。回归、影响面、模糊测试全绿，类型描述符契约逐字一致，迁过去的 11 个函数判定一致。我把它产出的守卫点位和现行代码生成器实际插的守卫逐处对过，S2.5 语料没有漏报。问题是：trait 里带默认实现的方法体完全没被降级，没有影子帧计划，守卫报告也漏了点位；现在还没有后端用它，所以不影响运行，但下一单接入后，这些方法里的运行期守卫会悄悄消失。生成器是按每个 impl 各发一份默认方法，而设计卡只能按语法节点挂计划，没有规定这种情况怎么表示，所以请你先定修法（推荐方案 A：追加按 impl 展开的计划字段）。另外两处小问题（容器里带 drop 钩子的析构点没识别；4 类守卫的能力集合缺测试锁）修法清楚，可以同轮修。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m21s · 测试耗时 10m9s · Token 13.97M（in 158 / out 70.0k / think 23.7k / cache 13.64M） · $6.23 · 82 轮
 - **相关产出**：提交 `94077717` · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md) · [docs/tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md](../../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_probes/README.md)（共 9 个探针文件） · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
+
+#### 步骤 4：人工决策 Q1（选 A）（2026-12-01 11:43:57 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261201-s2-6-2a-lower-layer/decisions/T-20261201-s2-6-2a-lower-layer_Q1.md](decisions/T-20261201-s2-6-2a-lower-layer_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -95,7 +101,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-2a-lower-layer · S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44
 
-- **结论**：当前等待你拍板（规范裁定：S2.6-2a 独立验收：契约、迁移、守卫点位差分与无名临时计划都核对通过；但 trait 默认方法体整体没有被 low）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h3m（Agent 46m5s + 测试 17m9s）
 - **累计 Token 与费用**：agy 625.8k · claude 13.97M ($6.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-2a-lower-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [详细流水](runs/T-20261201-s2-6-2a-lower-layer.md)
