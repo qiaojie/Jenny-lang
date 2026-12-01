@@ -8487,4 +8487,134 @@ fn main() -> i64 {
   assert.equal(ld2.rt.getGcDomainForTest().shadowTop, null, "closure 异常退出后 shadowTop 须归 null");
 });
 
+test("S2.6-3 返工锁 A2（Q1 选 A 结构性修复）：关联函数、跨模块导入与同名异源的 own 临时均由检查器 inst.callParamModes 驱动，stress 0 审计报告", () => {
+  // 1) 关联函数格（固有非泛型 + 泛型关联函数）
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct Sink { n: i64 }
+impl Sink {
+  fn make(own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}
+struct GenSink<T> { tag: i64 }
+impl<T> GenSink<T> {
+  fn take_t(own x: T) -> T {
+    val t: gc Node = new gc Node { v: 0 }
+    val _z: i64 = t.v
+    return own x
+  }
+}
+fn main() -> i64 {
+  val g: gc Node = GenSink.take_t(new gc Node { v: 5 })
+  return Sink.make(new gc Node { v: 3 }) + g.v
+}
+`, "main", 11n, "rework_a2_assoc.jn");
+
+  // 2) 同名异源格（r07：关联 own vs 同名自由借用；r08：关联借用 vs 同名自由 own）
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct Sink { n: i64 }
+impl Sink {
+  fn make(own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}
+fn make(x: gc Node) -> i64 {
+  return x.v
+}
+fn main() -> i64 {
+  return Sink.make(new gc Node { v: 3 }) + make(new gc Node { v: 1 }) * 10
+}
+`, "main", 16n, "rework_a2_samename_r07.jn");
+
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct Sink { n: i64 }
+impl Sink {
+  fn make(x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}
+fn make(own x: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 0 }
+  return x.v + t.v
+}
+fn main() -> i64 {
+  val r: i64 = Sink.make(new gc Node { v: 3 })
+  val t: gc Node = new gc Node { v: 0 }
+  return r + make(new gc Node { v: 1 }) * 10 + t.v
+}
+`, "main", 16n, "rework_a2_samename_r08.jn");
+
+  // 3) 跨模块格（模块限定自由函数 gl.eat、成员导入关联函数 Mk.build 与本地同名借用函数 eat）
+  const tmpDir = mkdtempSync(join(tmpdir(), "jenny-rework-a2-pkg-"));
+  try {
+    writeFileSync(
+      join(tmpDir, "Tapestry.toml"),
+      `[package]\nname = "pk_rework_a2"\n\n[modules]\ngl = { path = "gl.jn", vis = "pkg" }\nmain = { path = "main.jn", vis = "pkg" }\n`,
+    );
+    writeFileSync(
+      join(tmpDir, "gl.jn"),
+      `module gl
+pub struct Node { pub v: i64 }
+pub fn eat(own x: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 0 }
+  return x.v + t.v
+}
+pub struct Mk { pub k: i64 }
+impl Mk {
+  pub fn build(own x: gc Node) -> i64 {
+    val t: gc Node = new gc Node { v: 0 }
+    return x.v * 2 + t.v
+  }
+}
+`,
+    );
+    writeFileSync(
+      join(tmpDir, "main.jn"),
+      `module main
+import gl
+import gl.{Mk}
+fn eat(x: gc gl.Node) -> i64 {
+  return 1000
+}
+fn qual() -> i64 {
+  return gl.eat(new gc gl.Node { v: 1 })
+}
+fn assoc() -> i64 {
+  return Mk.build(new gc gl.Node { v: 2 })
+}
+fn loc() -> i64 {
+  return eat(new gc gl.Node { v: 2 })
+}
+fn all() -> i64 {
+  return qual() + assoc() * 10 + loc()
+}
+`,
+    );
+    const mainPath = join(tmpDir, "main.jn");
+    for (const fnName of ["qual", "assoc", "loc", "all"]) {
+      for (const mode of ["normal", "stress"] as const) {
+        const res = spawnSync(
+          process.execPath,
+          ["src/jenny.ts", "run", mainPath, "--fn", fnName, `--gc-audit=${mode}`],
+          { cwd: compilerDir, encoding: "utf8" },
+        );
+        assert.equal(
+          res.status,
+          0,
+          `跨模块 ${fnName} (${mode}) 应退出 0，stdout=${res.stdout} stderr=${res.stderr}`,
+        );
+        assert.match(res.stdout, new RegExp(`✓ ${fnName}：pass`), `跨模块 ${fnName} (${mode}) 须 pass`);
+      }
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 console.log(`\n${passed} passed`);

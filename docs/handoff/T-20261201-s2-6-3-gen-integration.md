@@ -232,3 +232,17 @@
 - **说明：** 结构性修复
 - **拍板人与时间：** human，2026-12-01 21:16:10 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261201-s2-6-3-gen-integration/decisions/T-20261201-s2-6-3-gen-integration_Q1.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **执行方**：`agy-code`（2026-12-01，第 2 轮返工，落实用户决策 Q1 选 A 结构性修复）
+- **结构性修复内容（单一真值源，零平行解析、零裸名兜底）**：
+  1. `compiler/src/core/ast.ts` 在 `Inst` 新增 `callParamModes?: readonly ("mut" | "own" | null)[]`；`compiler/src/verify/decl_check/{context,call_sig,check,operators,type_utils}.ts` 与 `arena_typing.ts`、`gc_typing.ts` 在 `sigOf` 全部调用形态统一返回 `paramModes`，并于 `check.ts` 经 `effect()` 写入 `e.inst.callParamModes`（`probe_guard` 探阶段零效应）。
+  2. `compiler/src/backend/lower/gc_roots.ts` 完整移除 `fnsByKey` / `fnsByName` / `findTraitMethodDecl` / `unwrapTypeFn` / `resolveCallArgParamModes`（净删 162 行），改为单行消费 `e.inst?.callParamModes ?? null`。
+  3. 补齐关联函数（`Sink.make` + 泛型 `GenSink.take_t`）、跨模块（多模块 `Tapestry.toml` 包 `gl.eat` / 成员导入 `Mk.build` / 本地同名借用 `eat`）、同名异源（`r07` 与 `r08`）`E20` #146 与 `E44` #29 回归锁。
+- **实测结果**：
+  - 首轮 `run_probes.sh`（20 格 × default/stress + `pkg1`/`pair_gc`/`d01`/`x1`～`x4` + `n01` 逐字一致）与复核轮 `rework/run_rework_probes.sh`（`r01`～`r08`/`b01`～`b04`/`b06`/`pkg2`/`pair3`/`c01`/`c02`）全部通过；`why.ts` 确认 `r06` `ownConsumed=1`、`r07`/`r08` 均 `ownConsumed=1, tempRoots=2`（`r08` 关联借用无误判）。
+  - `tsc` 与 `tools` typecheck 均 **0 错误**；`regress.ts` **44 / 44 通过**（**338.5s**，`E18` 124、`E20` 146、`E31` 21、`E43` 0 违规、`E44` 29/29），`--catalog` **309 / 309 一致**；`ref_exec --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`fuzz --n 3000 --seed 696003000 --gc-audit=stress` **0/0 缺陷、0 审计缺陷**；`patch_census` 零增长；`preflight.ts` 退出码 0。详见任务日志 §10。

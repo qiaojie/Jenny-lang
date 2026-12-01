@@ -213,7 +213,7 @@ export const errorSynthMethod = (dc: DeclCheckCtx, host: string, name: string): 
   return hasParent ? BUILTIN_METHODS.get(`<error_parent>.${name}`) : undefined;
 };
 
-export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>, expected: TypeExpr | null = null): { params: readonly (TypeExpr | null)[]; ret: TypeExpr | null } | null => {
+export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeExpr>, expected: TypeExpr | null = null): { params: readonly (TypeExpr | null)[]; paramModes?: readonly ("mut" | "own" | null)[]; ret: TypeExpr | null } | null => {
     if (e.kind !== "CallExpr") return null;
   const mk = memCallKind(dc, e);
   if (mk !== null) {
@@ -221,23 +221,25 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     if (mk === "swap") {
       return {
         params: [t0, t0],
+        paramModes: ["mut", "mut"],
           ret: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr,
       };
       }
     if (mk === "replace") {
-      return { params: [t0, t0], ret: t0 };
+      return { params: [t0, t0], paramModes: ["mut", "own"], ret: t0 };
     }
-    return { params: [t0], ret: t0 };
+    return { params: [t0], paramModes: ["mut"], ret: t0 };
   }
   const c = e.callee; // 模块限定的类型成员（`io.IoError.new()`）与本地 `IoError.new()` 同判：宿主经 hostNameOf 取
   if (c.kind === "IdentExpr") {
     // S1.6 B2 + D299：局部闭包 / fn 形参调用经唯一入口取非空函数签名（未窄化可空 fn 或非函数局部绑定不落入顶层同名函数）
     if (env.has(c.name)) {
       const localFn = resolveCalleeFnValue(dc, c, env);
-      return localFn.kind === "callable" ? { params: localFn.fn.params, ret: fullRet(localFn.fn.ret, e.span) } : null;
+      return localFn.kind === "callable" ? { params: localFn.fn.params, paramModes: localFn.fn.paramModes, ret: fullRet(localFn.fn.ret, e.span) } : null;
     }
     const d = dc.in.idx.fns.get(identName(c));
     if (d) {
+      const dModes = d.params.map((p) => p.mode);
       if (d.typeParams.length > 0) {
         // §10.7 第 2 项 + G-41：两阶段统一实例化——显式实参 > 期望类型 > 约束实参合一 > D116 可空回退 > 自然型回退
         const argInfo = callArgTys(dc, e.args, env);
@@ -257,16 +259,19 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
           params: d.params.map((p) => (p.type ? substTypeParams(p.type, d.typeParams, inferredArgs, projLookup) : null)),
+          paramModes: dModes,
           ret: fullRet(d.ret && d.ret.type ? { ...d.ret, type: substTypeParams(d.ret.type, d.typeParams, inferredArgs, projLookup) } : null, e.span),
         };
       }
-      return { params: d.params.map((p) => p.type), ret: fullRet(d.ret, e.span) };
+      return { params: d.params.map((p) => p.type), paramModes: dModes, ret: fullRet(d.ret, e.span) };
     }
     const b = BUILTIN_FUNCS.get(c.name);
     if (b) {
       const okRet = coreToTypeExprOpt(b.sig.ret, [], b.sig.typeParams, e.span);
+      const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
       return {
-        params: b.sig.params.filter((p) => !p.isSelf).map((p) => coreToTypeExprOpt(p.ty, [], b.sig.typeParams, e.span)),
+        params: bNonSelf.map((p) => coreToTypeExprOpt(p.ty, [], b.sig.typeParams, e.span)),
+        paramModes: bNonSelf.map((p) => p.mode ?? null),
         ret: wrapBuiltinRet(okRet, b.err, e.span),
       };
     }
@@ -274,6 +279,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     if (isBuiltinAssertCall(e, env.has(c.name))) {
         return {
         params: [{ kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr],
+        paramModes: [null],
           ret: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr,
       };
     }
@@ -284,6 +290,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     // 解析自由函数签名（原按外部不透明兜底，std.io.println 等 33 处语料假外部点）
     const mf = modFnOf(dc, c);
     if (mf !== null) {
+      const mfModes = mf.params.map((p) => p.mode);
       if (mf.typeParams.length > 0) {
         const argInfo = callArgTys(dc, e.args, env);
         const inferredArgs = instantiateSig(dc, 
@@ -302,10 +309,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         const projLookup = assocTraitLookup(dc.in.idx);
         return {
           params: mf.params.map((p) => (p.type ? substTypeParams(p.type, mf.typeParams, inferredArgs, projLookup) : null)),
+          paramModes: mfModes,
           ret: fullRet(mf.ret && mf.ret.type ? { ...mf.ret, type: substTypeParams(mf.ret.type, mf.typeParams, inferredArgs, projLookup) } : null, e.span),
         };
       }
-      return { params: mf.params.map((p) => p.type), ret: fullRet(mf.ret, e.span) };
+      return { params: mf.params.map((p) => p.type), paramModes: mfModes, ret: fullRet(mf.ret, e.span) };
     }
     // 二次复验 R-M4：字面量接收者按自然型取宿主（`"abc".len()` → literal）
     const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
@@ -314,11 +322,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     // S2.3-1a/1b/1d：arena 胖指针方法经 BASE_BUILTIN_INDEX 消费 arena.jni（内建闭集优先；非内建方法在下方剥壳解析 T 签名）
     if (isArenaRef(bt0)) {
       const asig = arenaBuiltinMethodSig(dc, bt0, c.name, e.span);
-      if (asig !== null) return { params: asig.params, ret: asig.ret };
+      if (asig !== null) return { params: asig.params, paramModes: asig.paramModes, ret: asig.ret };
       // 只读 arena 调 get_mut/set 已由 checkArenaMethodCall 报 E0324/E0323，仍合成等价返回签名避免外层链式调用级联误报 E0348
       if (!isArenaMut(bt0) && (c.name === "get_mut" || c.name === "set")) {
         const mutSig = arenaBuiltinMethodSig(dc, { ...bt0, params: ["mut"] }, c.name, e.span);
-        if (mutSig !== null) return { params: mutSig.params, ret: mutSig.ret };
+        if (mutSig !== null) return { params: mutSig.params, paramModes: mutSig.paramModes, ret: mutSig.ret };
         return null;
       }
     }
@@ -333,7 +341,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     if (bt0?.kind === "TypeName" && nomName(bt0) === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
       const bm = lookupBumpArenaMethod(c.name, false);
       if (bm !== null) {
-        const rawParams = bm.params.filter((p) => !p.isSelf).map((p) => p.type);
+        const bmNonSelf = bm.params.filter((p) => !p.isSelf);
+        const rawParams = bmNonSelf.map((p) => p.type);
+        const bmModes = bmNonSelf.map((p) => p.mode);
         const rawRet = bm.ret?.type ?? null;
         if (bm.typeParams.length > 0) {
           // 去重口径（P-33 §9.3 / §9.6 #6）：先不带约束合一出 T，再用 checkArenaStorableArg 区分具体 E0327（同行不双报）与泛型 E0515
@@ -367,10 +377,11 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           }
           return {
             params: rawParams.map((pt) => (pt !== null ? substTypeParams(pt, bm.typeParams, mArgs) : null)),
+            paramModes: bmModes,
             ret: fullRet(bm.ret !== null && rawRet !== null ? { ...bm.ret, type: substTypeParams(rawRet, bm.typeParams, mArgs) } : bm.ret, e.span),
           };
         }
-        return { params: rawParams, ret: fullRet(bm.ret, e.span) };
+        return { params: rawParams, paramModes: bmModes, ret: fullRet(bm.ret, e.span) };
       }
     }
     const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
@@ -390,13 +401,15 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     }
     // S1.3：dyn/heap dyn 接收者 → trait 成员签名（self 已剔除）
       if (dynTrait !== null) {
-      if (c.name === "dyn_type_id") return { params: [], ret: U64 };
+      if (c.name === "dyn_type_id") return { params: [], paramModes: [], ret: U64 };
       const tm = dc.in.idx.traits.get(dynTrait)?.members.find((m): m is FnDecl => m.kind === "FnDecl" && m.name === c.name);
       if (tm) {
+        const tmNonSelf = tm.params.filter((p) => !p.isSelf);
+        const tmModes = tmNonSelf.map((p) => p.mode);
         // R7-B2：dyn 分派的泛型方法也走统一实例化——方法层字典由调用点注解传给 rt.call，
         // impl 层字典运行期取自接收者值（recvDicts）
         if (tm.typeParams.length > 0) {
-          const subbedP = tm.params.filter((p) => !p.isSelf).map((p) => p.type);
+          const subbedP = tmNonSelf.map((p) => p.type);
           const subbedR = tm.ret?.type ?? null;
           const argInfo = callArgTys(dc, e.args, env);
           const mArgs = instantiateSig(dc, e.span, `dyn ${dynTrait}.${c.name}`, tm.typeParams, e.typeArgs,
@@ -407,6 +420,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
             params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            paramModes: tmModes,
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: subbedR !== null ? substTypeParams(subbedR, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
@@ -414,15 +428,16 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         }
         // R10-M1：非泛型 dyn 方法同样记注解——钩子禁令的动态分派闭包按 note 收集（发射不变：dictArgs 空）
         noteCall(dc, e, { recvTy: bt0 ?? bt ?? null, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
-        return { params: tm.params.filter((p) => !p.isSelf).map((p) => p.type), ret: fullRet(tm.ret, e.span) };
+        return { params: tmNonSelf.map((p) => p.type), paramModes: tmModes, ret: fullRet(tm.ret, e.span) };
       }
     }
     const absRecv = bt !== null && bt !== undefined ? abstractBoundsOf(dc, bt) : null;
     if (absRecv !== null && bt !== null && bt !== undefined && bt0 !== null && bt0 !== undefined) {
-      if (c.name === "dyn_type_id") return { params: [], ret: U64 };
+      if (c.name === "dyn_type_id") return { params: [], paramModes: [], ret: U64 };
       const tmHit = findTraitBoundMethodInSet(dc, absRecv.traitKeys, c.name, false);
       if (tmHit !== null) {
         const tm = tmHit.fn;
+        const tmModes = tm.params.filter((p) => !p.isSelf).map((p) => p.mode);
         const { params: subbedP, ret: okRet } = boundMemberSig(tm, bt, tmHit.traitKey);
         const recvLabel = showType(dc, bt);
         // R7-B2：bound 接收者的泛型方法统一实例化并记注解（impl 字典取自接收者值）
@@ -436,6 +451,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           const projLookup = assocTraitLookup(dc.in.idx);
           return {
             params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            paramModes: tmModes,
             ret: fullRet(tm.ret !== null
               ? { ...tm.ret, type: okRet !== null ? substTypeParams(okRet, tm.typeParams, mArgs, projLookup) : tm.ret.type }
               : null, e.span),
@@ -448,6 +464,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         noteCall(dc, e, { recvTy: bt0, implArgs: [], dictArgs: [], recvDicts: true }, [], expected);
         return {
           params: subbedP,
+          paramModes: tmModes,
           ret,
         };
       }
@@ -489,28 +506,30 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       if (b) {
         const allTargs = [...recvTargs];
         const okRet = coreToTypeExprOpt(b.sig.ret, allTargs, b.sig.typeParams, e.span);
+        const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
         return {
-          params: b.sig.params.filter((p) => !p.isSelf).map((p) => coreToTypeExprOpt(p.ty, allTargs, b.sig.typeParams, e.span)),
+          params: bNonSelf.map((p) => coreToTypeExprOpt(p.ty, allTargs, b.sig.typeParams, e.span)),
+          paramModes: bNonSelf.map((p) => p.mode ?? null),
           ret: wrapBuiltinRet(okRet, b.err, e.span),
         };
       }
     }
     if (bt0 !== null && bt0 !== undefined) {
       if (c.name === "hash" && satisfiesTrait(dc, bt0, "Hash", dc.state.ctx.typeParams)) {
-          return { params: [], ret: U64 };
+          return { params: [], paramModes: [], ret: U64 };
       }
       if (c.name === "eq" && satisfiesTrait(dc, bt0, "Eq", dc.state.ctx.typeParams)) {
-        return { params: [bt0], ret: { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr };
+        return { params: [bt0], paramModes: [null], ret: { kind: "TypeName", path: ["bool"], segArgs: [[]], span: e.span } as TypeExpr };
       }
       if (c.name === "cmp" && satisfiesTrait(dc, bt0, "Ord", dc.state.ctx.typeParams)) {
-        return { params: [bt0], ret: { kind: "TypeName", path: ["Ordering"], segArgs: [[]], span: e.span } as TypeExpr };
+        return { params: [bt0], paramModes: [null], ret: { kind: "TypeName", path: ["Ordering"], segArgs: [[]], span: e.span } as TypeExpr };
       }
       if (c.name === "clone" && satisfiesTrait(dc, bt0, "Clone", dc.state.ctx.typeParams)) {
-        return { params: [], ret: bt0 };
+        return { params: [], paramModes: [], ret: bt0 };
       }
       // S2.1b-3 复验 B5 + D299：fn 类型字段被调（`w.hf(n)` / 窄化后的 `h.f(n)`）经唯一入口取非空函数签名
       const fieldFn = resolveCalleeFnValue(dc, c, env);
-      if (fieldFn.kind === "callable") return { params: fieldFn.fn.params, ret: fullRet(fieldFn.fn.ret, e.span) };
+      if (fieldFn.kind === "callable") return { params: fieldFn.fn.params, paramModes: fieldFn.fn.paramModes, ret: fullRet(fieldFn.fn.ret, e.span) };
     }
     // 关联路径调用 E.V(...) / Vec.new() / T.default()：先试变体载荷，再试类型形参关联函数与内建关联函数
     const hostName0 = typeHostNameOf(dc, c.target, env);
@@ -521,6 +540,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         const tmHit = findTraitBoundMethodWithTrait(dc, host, c.name, true);
         if (tmHit !== null) {
           const tm = tmHit.fn;
+          const tmModes = tm.params.map((p) => p.mode);
           const projLookup = assocTraitLookup(dc.in.idx);
           // R8：方法层泛型 `T.mg<U>()` 同走统一实例化——字典实参记 dictArgs，
           // impl 层由运行期从 td.instanceDicts 恢复（recvDicts）
@@ -546,6 +566,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             : okRet;
           return {
             params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, tm.typeParams, mArgs, projLookup) : null)),
+            paramModes: tmModes,
             ret,
           };
         }
@@ -640,6 +661,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         }
         const am = selProv !== null ? selProv.prov.fn : soloProv?.fn ?? dc.in.idx.methods.get(`${host}.${c.name}`);
         if (am !== undefined && !am.params.some((p) => p.isSelf)) {
+          const amModes = am.params.map((p) => p.mode);
           // R5-B2：关联函数同样实例化——`Self` 先展开为 `Owner<impl 形参名>` 再参与合一
           const impl = selProv !== null ? selProv.prov.entity.decl : soloProv?.entity.decl ?? dc.in.idx.methodImpls.get(`${host}.${c.name}`);
           const ownerDecl2 = dc.in.idx.structs.get(host) ?? dc.in.idx.enums.get(host);
@@ -698,6 +720,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
                 const s = subI(pt);
                 return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : null;
               }),
+              paramModes: amModes,
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: (() => { const s = subI(retPat); return s !== null ? substTypeParams(s, am.typeParams, mArgs, projLookup) : am.ret.type; })() }
                 : null, e.span),
@@ -721,13 +744,14 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             }, [...phC.slice(am.typeParams.length), ...phC.slice(0, am.typeParams.length)], expected);
             return {
               params: patParams.map((pt) => (pt !== null ? substTypeParams(pt, combined, resolved, projLookup) : null)),
+              paramModes: amModes,
               ret: fullRet(am.ret !== null
                 ? { ...am.ret, type: retPat !== null ? substTypeParams(retPat, combined, resolved, projLookup) : am.ret.type }
                 : null, e.span),
             };
           }
           const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: e.span };
-          return { params: am.params.map((p) => substSelf(p.type, hostTy, implTraitKey)), ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy, implTraitKey) ?? am.ret.type } : null, e.span) };
+          return { params: am.params.map((p) => substSelf(p.type, hostTy, implTraitKey)), paramModes: amModes, ret: fullRet(am.ret ? { ...am.ret, type: substSelf(am.ret.type, hostTy, implTraitKey) ?? am.ret.type } : null, e.span) };
         }
       }
       if (host === "BumpArena" && !dc.in.idx.structs.has("BumpArena")) {
@@ -735,6 +759,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
         if (bm !== null) {
           return {
             params: bm.params.map((p) => p.type),
+            paramModes: bm.params.map((p) => p.mode),
             ret: fullRet(bm.ret, e.span),
           };
         }
@@ -753,8 +778,10 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           if (elem !== undefined && elem !== null) noteCtor(dc, e, [elem], [false], expected);
         }
         const okRet = coreToTypeExprOpt(b.sig.ret, [], b.sig.typeParams, e.span);
+        const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
         return {
-          params: b.sig.params.filter((p) => !p.isSelf).map((p) => coreToTypeExprOpt(p.ty, [], b.sig.typeParams, e.span)),
+          params: bNonSelf.map((p) => coreToTypeExprOpt(p.ty, [], b.sig.typeParams, e.span)),
+          paramModes: bNonSelf.map((p) => p.mode ?? null),
           ret: wrapBuiltinRet(okRet, b.err, e.span),
         };
       }
@@ -769,16 +796,16 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
           const elem = ea ?? expArg;
           if (elem !== undefined && elem !== null) {
             noteCtor(dc, e, [elem], [false], expected);
-            return { params: [], ret: { kind: "TypeName", path: ["Vec"], segArgs: [[elem]], span: e.span } as TypeExpr };
+            return { params: [], paramModes: [], ret: { kind: "TypeName", path: ["Vec"], segArgs: [[elem]], span: e.span } as TypeExpr };
           }
         }
-        return { params: [], ret: { kind: "TypeName", path: [host], segArgs: [[]], span: e.span } as TypeExpr };
+        return { params: [], paramModes: [], ret: { kind: "TypeName", path: [host], segArgs: [[]], span: e.span } as TypeExpr };
       }
     }
   }
   // S2.1b-3 复验 B5 + D305 + D299：任意被调（`a[0](n)`、`mkf()(n)`、`(expr)(args)`）经唯一入口取非空 fn 签名
   const exprFn = resolveCalleeFnValue(dc, c, env);
-  if (exprFn.kind === "callable") return { params: exprFn.fn.params, ret: fullRet(exprFn.fn.ret, e.span) };
+  if (exprFn.kind === "callable") return { params: exprFn.fn.params, paramModes: exprFn.fn.paramModes, ret: fullRet(exprFn.fn.ret, e.span) };
   return null;
 };
 
@@ -1235,7 +1262,7 @@ export function resolveTypeSetField(dc: DeclCheckCtx, cands: CandSet, tpTy: Type
 
 type TypeSetSigResult =
   | { readonly hit: false }
-  | { readonly hit: true; readonly sig: { readonly params: (TypeExpr | null)[]; readonly ret: TypeExpr | null } | null };
+  | { readonly hit: true; readonly sig: { readonly params: (TypeExpr | null)[]; readonly paramModes: readonly ("mut" | "own" | null)[]; readonly ret: TypeExpr | null } | null };
 
 /** 类型集跨候选实例方法签名校验与统一（D296；独立成函避免扩大 `sigOf` 递归栈帧） */
 function typeSetMethodSig(
@@ -1304,6 +1331,7 @@ function typeSetMethodSig(
       hit: true,
       sig: {
         params: unifiedParams,
+        paramModes: p0.map((p) => p.mode ?? null),
         ret: wrapBuiltinRet(okRet, b0.err, e.span),
       },
     };
@@ -1395,6 +1423,7 @@ function typeSetMethodSig(
       hit: true,
       sig: {
         params: subbedP.map((pt) => (pt !== null ? substTypeParams(pt, m0.typeParams, mArgs, projLookup) : null)),
+        paramModes: m0NonSelf.map((p) => p.mode),
         ret: fullRet(m0.ret !== null
           ? { ...m0.ret, type: okRet !== null ? substTypeParams(okRet, m0.typeParams, mArgs, projLookup) : m0.ret.type }
           : null, e.span),
@@ -1410,6 +1439,7 @@ function typeSetMethodSig(
     hit: true,
     sig: {
       params: subbedP,
+      paramModes: m0NonSelf.map((p) => p.mode),
       ret,
     },
   };
@@ -1473,6 +1503,7 @@ function typeSetAssocFuncSig(
     hit: true,
     sig: {
       params: unifiedParams,
+      paramModes: p0.map((p) => p.mode ?? null),
       ret: wrapBuiltinRet(okRet, b0.err, e.span),
     },
   };

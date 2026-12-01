@@ -199,7 +199,8 @@
 - `5f58a0d9`：`[agy-code] fix(js): 区分直接与复合返回中值解包 J.unwrapRetGcDirect / J.unwrapRetGc`
 - `9ec8f7ed`：`[agy-code] test(runtime): 补齐 E20 矩阵② W2-4 独立借用形参保活锁（杀灭 S1）`
 - `fb4eae79`：`[agy-code] docs(ledger,log,handoff): S2.6-3 登记 T18 退役、D330 待验收与完整实测日志`
-- 返工提交见 `git log -1`（修复验收退回缺陷 A / B / C、补 `E20`/`E18`/`E44` 回归锁、更正 U11 记录并经 `preflight` 通过）。
+- `2c73eb94`：`[agy-code] fix(gc): S2.6-3 返工根治缺陷 A/B/C（own 临时、Vec 脱离镜像根与异常弹帧）`
+- 第 2 轮返工提交见 `git log -1`（落实用户决策 Q1 选 A 结构性修复、补齐关联函数/跨模块/同名异源 `E20`/`E44` 锁并经 `preflight` 通过）。
 
 ---
 
@@ -237,6 +238,34 @@
   - `node tools/ref_exec.ts --gc-audit=stress`：**健全性缺陷 0/0、审计缺陷 0**（接受且干净 544）；
   - `node tools/fuzz.ts --n 3000 --seed 696003000 --gc-audit=stress`：2000 变异体、194,113 步，**健全性缺陷 0/0、审计缺陷 0、R5b 违例 0**；
   - `patch_census.py`：`gen.ts` 保持 S=9 / F=4 / T=0 / R=51 / W=14 / K=10 / G=1（零增长），`jrt.ts` 保持 0 / 0 / 0 / 65 / 1 / 7 / 0（零增长），`gc_roots.ts` T 由 1→2（+1），合计 S=66 / F=27 / T=9 / R=277 / W=125 / K=39 / G=10。
+
+---
+
+## 10. 第 2 轮返工记录（用户决策 Q1 选 A：结构性修复）
+
+### 10.1 结构性修复方案与改动（根本解决，单一真值源）
+
+1. **检查器单一真值源写入 `Expr.inst.callParamModes`**：
+   - `compiler/src/core/ast.ts`：`Inst` 新增可选只读字段 `callParamModes?: readonly ("mut" | "own" | null)[]`（与 `call`/`ctor`/`binop` 平级，不改变 `e.inst.call` 语义与既有读者，且 `inst` 已位于 `NON_CHILD_KEYS`）。
+   - `compiler/src/verify/decl_check/{context,call_sig,check,operators,type_utils}.ts`、`compiler/src/verify/arena/arena_typing.ts`、`compiler/src/verify/gc/gc_typing.ts`：在调用签名唯一解析入口 `sigOf` 的全部函数 / 模块限定函数 / 实例方法 / 关联函数（含单候选与多候选期望类型消歧）/ trait·dyn·bound·类型集方法与关联函数 / 内建函数与方法（含 `Vec.push`、`mem.replace`）/ 函数值与闭包路径统一返回 `paramModes`（枚举元组变体构造不写，走 `gen.ts` `argOwned`），并在 `check.ts` 经 `effect()` 封装的 `putCallParamModes(e, sig.paramModes)` 写入 `e.inst.callParamModes`（`probe_guard` 探阶段零效应）。
+2. **彻底删除降级层平行解析与裸名兜底**：
+   - `compiler/src/backend/lower/gc_roots.ts`：完整删除第 1 轮引入的 `fnsByKey` / `fnsByName` / `findTraitMethodDecl` / `unwrapTypeFn` / `resolveCallArgParamModes` 及多余导入（净删 162 行），`CallExpr` 处改为直接读取 `const callParamModes = e.inst?.callParamModes ?? null;`。
+3. **新增回归锁（按 Q1 要求覆盖关联函数、跨模块、同名异源）**：
+   - `E20`（`compiler/tests/runtime/exec_tests.ts`，145 → **146 passed**）：新增 #146（① 固有 + 泛型关联函数 `Sink.make` / `GenSink.take_t`；② 同名异源 `r07` 关联 `own` vs 自由借用与 `r08` 关联借用 vs 自由 `own`；③ 真实 `Tapestry.toml` 多模块包 `gl.eat` / 成员导入 `Mk.build` / 本地同名借用 `eat` 在 `normal` 与 `stress` 下全绿）。
+   - `E44`（`compiler/tests/lower/gc_lower_tests.ts`，28 → **29 通过，0 失败**）：新增 #29（直接断言 `r06`/`r07`/`r08` 调用节点 `inst.callParamModes` 与 `FnShadowPlan.ownConsumedArgExprs` 精确一致，`r08` 关联借用 `SinkBorrow.make_b` 绝不被同名自由 `own` 函数误判）。
+
+### 10.2 第 2 轮返工提交态实测
+
+- **两轮验收探针目录全量复跑（对比干净基线 `ef362225`，退出码 `0`）**：
+  - 首轮 `run_probes.sh`：`p01`～`p06`/`v1`～`v8`/`w1`～`w5`/`n01` 20/20 在 `default` 与 `stress` 全 `pass`、`pkg1`/`pair_gc`/`d01` 全 `pass`、`x1`～`x4` 与基线逐字一致、`n01` 生成代码逐字相同；
+  - 复核轮 `rework/run_rework_probes.sh`：`r01`～`r08`（含 `r06`/`r07`/`r08`）与 `b01`～`b04`/`b06` 在 `default` 与 `stress` 全 `pass` 且返回值与基线 `off` 一致；`pkg2`（`qual`/`assoc`/`loc`）在 `normal`/`stress` 全 `pass`；`pair3`/`c01`/`c02` 与基线一致；`why.ts` 实测 `r06` `ownConsumed: 1 tempRoots: 1`，`r07`/`r08` 均 `ownConsumed: 1 tempRoots: 2`（零漏判、零误判）。
+- **全量回归与审计实测**：
+  - `cd compiler && npx tsc -p .` + `npm --prefix tools run typecheck`：**0 错误**；
+  - `cd compiler && node tools/regress.ts`：**44 / 44 通过**（总耗时 **338.5s**，较起点 `338.2s` 仅 **+0.09%**；`E18` 124、`E20` 146、`E23` 544/0/0/0、`E24` 116/0/0、`E31` 21、`E36` 0 冲突、`E37` 15/15、`E43` 24 文件 0 违规、`E44` 29/29）；
+  - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `node tools/ref_exec.ts --gc-audit=stress`：**健全性缺陷 0/0、审计缺陷 0**（接受且干净 544）；
+  - `node tools/fuzz.ts --n 3000 --seed 696003000 --show 0 --gc-audit=stress`：2000 变异体、194,293 步，**健全性缺陷 0/0、审计缺陷 0、R5b 违例 0**；
+  - `patch_census.py`：`call_sig.ts`、`check.ts`、`gc_roots.ts`、`gen.ts`、`jrt.ts` 各项指标均零增长（合计维持 S=66 / F=27 / T=9 / R=277 / W=125 / K=39 / G=10）。
 
 ---
 

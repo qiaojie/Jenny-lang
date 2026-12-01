@@ -54,6 +54,7 @@ export function isGcFn(dc: DeclCheckCtx, t: TypeExpr | null | undefined): boolea
 export interface GcBuiltinMethodInfo {
   readonly host: string;
   readonly params: readonly (TypeExpr | null)[];
+  readonly paramModes: readonly ("mut" | "own" | null)[];
   readonly ret: TypeExpr | null;
   readonly requiredBounds: readonly string[];
 }
@@ -74,14 +75,15 @@ export function gcBuiltinMethodInfo(
       ? [{ kind: "TypeParam", name: "T", bounds: null, span }]
       : [];
     const args = h.args as readonly TypeExpr[];
-    const params = fn.params
-      .filter((p) => !p.isSelf)
-      .map((p) => (p.type ? (tps.length > 0 ? substTypeParams(p.type, tps, args) : p.type) : null));
+    const nonSelf = fn.params.filter((p) => !p.isSelf);
+    const params = nonSelf.map((p) => (p.type ? (tps.length > 0 ? substTypeParams(p.type, tps, args) : p.type) : null));
+    const paramModes = nonSelf.map((p) => p.mode);
     const rawRet = fullRet(fn.ret, span);
     const ret = rawRet !== null && tps.length > 0 ? substTypeParams(rawRet, tps, args) : rawRet;
     return {
       host: h.host,
       params,
+      paramModes,
       ret,
       requiredBounds: m.typeParamBounds["T"] ?? [],
     };
@@ -92,6 +94,7 @@ export function gcBuiltinMethodInfo(
       return {
         host: h.host,
         params: [],
+        paramModes: [],
         ret: recv,
         requiredBounds: ti.typeParamBounds["T"] ?? [],
       };
@@ -107,17 +110,17 @@ export function gcBuiltinMethodSig(
   name: string,
   span: SourceSpan,
   satisfiesBound?: (inner: TypeExpr, bound: string) => boolean,
-): { readonly params: readonly (TypeExpr | null)[]; readonly ret: TypeExpr | null } | null {
+): { readonly params: readonly (TypeExpr | null)[]; readonly paramModes: readonly ("mut" | "own" | null)[]; readonly ret: TypeExpr | null } | null {
   const info = gcBuiltinMethodInfo(dc, recv, name, span);
   if (info === null) return null;
   if (satisfiesBound !== undefined) {
     for (const b of info.requiredBounds) {
       if (!satisfiesBound(recv.inner, b)) {
-        return { params: info.params, ret: OPAQUE };
+        return { params: info.params, paramModes: info.paramModes, ret: OPAQUE };
       }
     }
   }
-  return { params: info.params, ret: info.ret };
+  return { params: info.params, paramModes: info.paramModes, ret: info.ret };
 }
 
 /**
