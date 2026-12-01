@@ -1,0 +1,13 @@
+struct Node { v: i64 }
+trait Show { fn get(self) -> i64 }
+struct S { n: gc Node }
+impl Show for S { fn get(self) -> i64 { return self.n.v } }
+struct Inner { n: gc Node }
+struct Mid { i: heap Inner }
+fn main() -> i64 {
+  val b: heap dyn Show = new heap S { n: new gc Node { v: 3 } }
+  val t: gc Node = new gc Node { v: 0 }
+  val m: heap Mid = new heap Mid { i: new heap Inner { n: new gc Node { v: 5 } } }
+  val t2: gc Node = new gc Node { v: 0 }
+  return b.get() + m.i.n.v * 10 + t.v + t2.v
+}

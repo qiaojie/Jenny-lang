@@ -1,0 +1,21 @@
+struct Node { v: i64 }
+struct Hold { n: gc Node, k: i64 }
+fn bump(mut h: Hold) -> void {
+  h.n = new gc Node { v: h.n.v + 10 }
+  val t: gc Node = new gc Node { v: 0 }
+  h.k = h.k + t.v + 1
+}
+fn swapit(mut x: gc Node) -> void {
+  x = new gc Node { v: x.v * 2 }
+  val t: gc Node = new gc Node { v: 0 }
+  x = new gc Node { v: x.v + t.v + 1 }
+}
+fn main() -> i64 {
+  var h: Hold = Hold { n: new gc Node { v: 1 }, k: 0 }
+  bump(mut h)
+  bump(mut h)
+  var g: gc Node = new gc Node { v: 5 }
+  swapit(mut g)
+  val t: gc Node = new gc Node { v: 0 }
+  return h.n.v * 100 + h.k * 10 + g.v + t.v
+}

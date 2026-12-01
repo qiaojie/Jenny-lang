@@ -1,0 +1,8 @@
+struct Node { v: i64 }
+fn rd<T>(x: T) -> i64 {
+  val t: gc Node = new gc Node { v: 0 }
+  return 1
+}
+fn main() -> i64 {
+  return rd(new gc Node { v: 4 })
+}

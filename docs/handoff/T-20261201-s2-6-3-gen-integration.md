@@ -185,3 +185,16 @@
   - 11 刀撤回变异（`S1`～`S11`，导出副本）：**11 / 11 精准变红**（详见任务日志）；
   - 台账与文档：`T18` 已标退役待独立验收、`D330` 已标待独立验收（根本解决）、`MEMORY.md` §1 已同步、`preflight.ts` 退出码 0。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261201-s2-6-3-gen-integration.md`](../log/tasks/T-20261201-s2-6-3-gen-integration.md)（含 U1～U11 处理表、U4 静态排除清单、`FC-1`～`FC-17` 落地行号、修法性质汇总、`patch_census` 增减与需留意事项）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收方：** `claude-acceptance`（2026-12-01），报告 [`2026-12-01_s2_6_3_gen_integration_acceptance.md`](../tests/2026-12-01_s2_6_3_gen_integration_acceptance.md)，探针 [`2026-12-01_s2_6_3_gen_integration_probes/`](../tests/2026-12-01_s2_6_3_gen_integration_probes/)
+- **通过部分：** 事实块 44/44、`impact_scan` 0、新种子 `fuzz` 0 缺陷；`T18` 清零与单一真值源、`D330` 各形态、`GC_AUDIT_*` 分流、无 `gc` 程序生成代码逐字不变、默认方法闭包（两个 impl）/ `mut` 写穿 / 返回中值跨 `ensures` / 跨模块 / 配对 `.jni` 探针均核对通过；撤回变异 MA / MC / MD 精准变红。
+- **退回原因（本单引入，基线均通过）：**
+  1. 缺陷 A：无名临时经 `own` 移交（`take(new gc Node {…})`、`own` 结构体临时、`gc` 字段覆写）后，`temp_arg` 影子槽 / 复合根要到消费方返回后才清，默认 `"normal"` 下报 `GC_AUDIT_DANGLING_ROOT`。
+  2. 缺陷 B：`Vec` 元素批量脱离（作用域退出 / `truncate` / `clear`）期间影子侧没有镜像根，元素析构钩子里分配时，默认模式下报 `GC_AUDIT_MISSED_ROOT`（2b 探针 `h06` 同样失败）。
+  3. 缺陷 C：析构钩子在返回尾声里出故障时，钩子帧没有弹出，原本的 `INDEX_OUT_OF_BOUNDS` 故障变成 `jrt` 内部断言崩溃（与审计档位无关）。
+- **返工清单：** 见报告 §7（共 5 条：A / B / C 根治并补 `E20` / `E18` 锁、复跑探针目录、任务日志 U11 编号更正）。缺陷 B 的修法如果需要改已验收的运行时语义，按本交接单 §4 停下问。

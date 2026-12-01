@@ -1,0 +1,31 @@
+struct Leaf { v: i64 }
+struct Hook { tag: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val a: gc Leaf = new gc Leaf { v: self.tag }
+    val _u: i64 = a.v
+  }
+}
+fn pick(n: i64) -> gc Leaf
+  ensures result.v > 0
+{
+  val h1: Hook = Hook { tag: 1 }
+  var i: i64 = 0
+  while i < 5 {
+    val h2: Hook = Hook { tag: 2 }
+    if i == n { return new gc Leaf { v: i + 40 } }
+    i = i + 1
+  }
+  val h3: Hook = Hook { tag: 3 }
+  return new gc Leaf { v: 99 }
+}
+fn pair() -> (gc Leaf, i64) {
+  val h: Hook = Hook { tag: 4 }
+  return (new gc Leaf { v: 8 }, 2)
+}
+fn main() -> i64 {
+  val a: gc Leaf = pick(2)
+  val b: gc Leaf = pick(9)
+  val p: (gc Leaf, i64) = pair()
+  return a.v * 1000 + b.v + p.p0.v * 10 + p.p1
+}

@@ -1,0 +1,10 @@
+module pr
+
+pub fn grow(mut n: gc Node, k: i64) -> void {
+  val t: gc Node = new gc Node { v: 0 }
+  n = new gc Node { v: n.v + k + t.v }
+}
+pub fn twice(x: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 0 }
+  return x.v * 2 + t.v
+}

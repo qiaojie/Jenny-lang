@@ -1,0 +1,18 @@
+module gl
+pub struct Node { pub v: i64 }
+pub struct Box2 { pub a: gc Node, pub b: i64 }
+pub fn mk(n: i64) -> gc Node {
+  val t: gc Node = new gc Node { v: 0 }
+  return new gc Node { v: n + t.v }
+}
+pub trait Sum {
+  fn base(self) -> i64
+  fn total(self) -> i64 {
+    val k: gc Node = new gc Node { v: self.base() }
+    val f: gc fn() -> i64 = new gc fn[copy k]() -> i64 {
+      val z: gc Node = new gc Node { v: 1 }
+      return k.v + z.v
+    }
+    return f()
+  }
+}

@@ -1,0 +1,17 @@
+struct Node { v: i64 }
+fn inner(mut x: gc Node) -> void {
+  x = new gc Node { v: x.v + 1 }
+}
+fn outer(mut y: gc Node) -> i64 {
+  inner(mut y)
+  val t: gc Node = new gc Node { v: 0 }
+  inner(mut y)
+  val t2: gc Node = new gc Node { v: 0 }
+  return y.v + t.v + t2.v
+}
+fn main() -> i64 {
+  var g: gc Node = new gc Node { v: 1 }
+  val r: i64 = outer(mut g)
+  val t: gc Node = new gc Node { v: 0 }
+  return r * 10 + g.v + t.v
+}

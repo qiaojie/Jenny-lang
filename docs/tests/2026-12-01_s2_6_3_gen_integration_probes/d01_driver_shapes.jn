@@ -1,0 +1,15 @@
+struct Node { v: i64 }
+struct S { a: gc Node, b: Vec<gc Node> }
+enum E { One(gc Node), Two { x: gc Node, y: i64 }, Zero }
+fn f1(own s: S, own e: E, own t: (gc Node, gc Node)) -> i64 {
+  val q: gc Node = new gc Node { v: 1 }
+  return s.b.len() + q.v
+}
+fn f2(own xs: Vec<S>, own arr: [2]gc Node, own o: gc? Node) -> i64 {
+  val q: gc Node = new gc Node { v: 1 }
+  return xs.len() + q.v
+}
+fn f3(xs: Vec<Vec<gc Node>>, mut m: S) -> i64 {
+  m.a = new gc Node { v: 5 }
+  return m.a.v
+}
