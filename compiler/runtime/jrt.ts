@@ -3702,16 +3702,13 @@ export class Runtime {
       case "vec": {
         return [
           () => {
-            // 完整性公理第 2 条：先让元素脱离容器（len 收到 0），再经 dropDetachedCells 统一析构，最后释放缓冲区
+            // 完整性公理第 2 条：先让元素脱离容器（len 收到 0），再经 dropDetachedCells 统一析构，最后释放缓冲区（与基线 dropValue 次序严格一致，不进 finally）
             const buf = v.buf;
             if (!buf.res.live) throw new Violation("DOUBLE_DROP", `Vec 缓冲区（分配于 ${buf.res.site}）被重复释放`, site);
             const elemGc = this.resolveVecElemDesc(v);
             const elems = buf.cells.splice(0, buf.cells.length);
-            try {
-              this.dropDetachedCells(elems, site, false, elemGc.typeIdx, elemGc.typeDicts);
-            } finally {
-              this.release(buf.res, "buf", site);
-            }
+            this.dropDetachedCells(elems, site, false, elemGc.typeIdx, elemGc.typeDicts);
+            this.release(buf.res, "buf", site);
           },
         ];
       }
@@ -3719,23 +3716,20 @@ export class Runtime {
         return [
           () => {
             if (!v.res.live) throw new Violation("DOUBLE_DROP", `SlotBuf 缓冲区（分配于 ${v.res.site}）被重复释放`, site);
-            try {
-              for (let i = v.cells.length - 1; i >= 0; i--) {
-                const c = v.cells[i];
-                if (c !== null && c !== undefined) {
-                  try {
-                    if (c.state === "alive") this.dropValue(c.value, site, true);
-                  } finally {
-                    c.state = "moved";
-                    c.dead = true;
-                    c.gen++;
-                    v.cells[i] = null;
-                  }
+            for (let i = v.cells.length - 1; i >= 0; i--) {
+              const c = v.cells[i];
+              if (c !== null && c !== undefined) {
+                try {
+                  if (c.state === "alive") this.dropValue(c.value, site, true);
+                } finally {
+                  c.state = "moved";
+                  c.dead = true;
+                  c.gen++;
+                  v.cells[i] = null;
                 }
               }
-            } finally {
-              this.release(v.res, "buf", site);
             }
+            this.release(v.res, "buf", site);
           },
         ];
       }

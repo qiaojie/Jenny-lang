@@ -6379,4 +6379,275 @@ test("S2.7-1 补充 6 / 补充 7 / 失败关闭：traceableLiveCount 守卫、Fa
   }
 });
 
+test("S2.7-1 返工 1（FC-S271-2 回归锁）：gcAlloc 与 gcFn 在途操作数保根 + 首次收集故障清理（4 路径）", () => {
+  const S = "s271_fc2:1:1";
+
+  // 1) gcAlloc 在途操作数 v 内的 gc 子对象无栈根时必须保活（对应撤回刀 M-FC2-1）
+  {
+    const rt = new Runtime(200_000, { gcAuditMode: "off", gcCollectThreshold: 1, gcCollectGrowthFactor: 1 });
+    rt.enter();
+    rt.defineType("Nd", { fields: ["a"], hook: null });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Nd", fields: [{ name: "a", descIdx: 1 }] });
+    const sf = rt.gcShadowPush("fc2_alloc_root", 1, ["anchor"], S);
+    const anchor = rt.gcAlloc("Nd", rt.rec("Nd", { a: null }, S), S, null, 2);
+    const ac = rt.decl("anchor", anchor, true, S);
+    rt.gcShadowSet(sf, 0, anchor, S);
+    rt.gcShadowBindCell(sf, 0, ac, S);
+    // child 仅由即将传入 gcAlloc 的在途操作数持有（无任何栈根）
+    const child = rt.gcAlloc("Nd", rt.rec("Nd", { a: null }, S), S, null, 2);
+    const parent = rt.gcAlloc("Nd", rt.rec("Nd", { a: child }, S), S, null, 2);
+    const st = rt.getGcDomainForTest().sweepStats;
+    assert.ok(st.collections >= 1, `gcAlloc 应触发过自动收集，实得 ${st.collections}`);
+    assert.equal(child.obj.flags & JN_GC_FLAG_DEAD, 0, "FC-S271-2：gcAlloc 在途操作数内的 child 不得被清扫置 DEAD");
+    assert.equal((parent.obj.cell.value as Rec).f.a, child);
+    rt.gcRelease(parent, S);
+    rt.gcShadowPop(sf, S);
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+  }
+
+  // 2) gcAlloc 触发收集抛首次可恢复故障时，在途操作数 v 必须被析构且归还所持 gc 引用（对应撤回刀 M-FC2-2）
+  {
+    const rt = new Runtime(200_000, { gcAuditMode: "off", gcCollectThreshold: Number.POSITIVE_INFINITY });
+    rt.enter();
+    const hooks: string[] = [];
+    rt.defineType("Hk", {
+      fields: ["label"],
+      hook: (sv) => {
+        const l = ((sv as Rec).f.label as { sb: { text: string } }).sb.text;
+        hooks.push(l);
+        if (l === "boom") throw new Fault("DIVIDE_BY_ZERO", "fc2_gcAlloc_fault", S);
+      },
+    });
+    rt.defineType("Nd", { fields: ["h", "a"], hook: null });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Nd", fields: [{ name: "a", descIdx: 1 }] });
+    const mk = (lbl: string, a: GcRefV | null) =>
+      rt.gcAlloc("Nd", rt.rec("Nd", { h: rt.rec("Hk", { label: rt.literal(lbl) }, S), a }, S), S, null, 2);
+
+    const sf = rt.gcShadowPush("fc2_alloc_fault", 1, ["anchor"], S);
+    const anchor = mk("anchor", null);
+    const ac = rt.decl("anchor", anchor, true, S);
+    rt.gcShadowSet(sf, 0, anchor, S);
+    rt.gcShadowBindCell(sf, 0, ac, S);
+
+    rt.enter();
+    const sf2 = rt.gcShadowPush("fc2_mk_cycle", 1, ["c"], S);
+    const c = mk("boom", null);
+    const cc = rt.decl("c", c, true, S);
+    rt.gcShadowSet(sf2, 0, c, S);
+    rt.gcShadowBindCell(sf2, 0, cc, S);
+    (c.obj.cell.value as Rec).f.a = rt.gcRetain(c, S);
+    rt.gcShadowPop(sf2, S);
+    rt.exit(S);
+
+    rt.getGcDomainForTest().collectThreshold = 1;
+    const rcBefore = anchor.obj.rc;
+    let caught: unknown = null;
+    try {
+      mk("inflight", rt.gcRetain(anchor, S));
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught instanceof Fault && caught.fault === "DIVIDE_BY_ZERO", `应抛首次故障，实得 ${String(caught)}`);
+    assert.ok(hooks.includes("inflight"), `FC-S271-2：gcAlloc 在途操作数的钩子须运行，hooks=${hooks.join(",")}`);
+    assert.equal(anchor.obj.rc, rcBefore, "FC-S271-2：gcAlloc 在途操作数持有的 anchor 引用须归还");
+    rt.gcShadowPop(sf, S);
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+
+  // 3) gcFn 在途环境盒 env 内的 gc 子对象无栈根时必须保活（对应撤回刀 M-FC2-3）
+  {
+    const rt = new Runtime(200_000, { gcAuditMode: "off", gcCollectThreshold: 1, gcCollectGrowthFactor: 1 });
+    rt.enter();
+    rt.defineType("Nd", { fields: ["a"], hook: null });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Nd", fields: [{ name: "a", descIdx: 1 }] });
+    rt.defineGcType(3, { kind: "closure_env", closureId: "fc2_env", slots: [{ envIdx: 0, name: "cap", descIdx: 1 }] });
+
+    const sampleCell = rt.decl("_ctor_probe", null, true, S);
+    const CellCtor = sampleCell.constructor as new (
+      id: number,
+      name: string,
+      v: unknown,
+      st: "alive",
+      owned: boolean,
+      site: string,
+      ty: null,
+    ) => typeof sampleCell;
+
+    const sf = rt.gcShadowPush("fc2_fn_root", 1, ["anchor"], S);
+    const anchor = rt.gcAlloc("Nd", rt.rec("Nd", { a: null }, S), S, null, 2);
+    const ac = rt.decl("anchor", anchor, true, S);
+    rt.gcShadowSet(sf, 0, anchor, S);
+    rt.gcShadowBindCell(sf, 0, ac, S);
+
+    // child 仅被即将传入 gcFn 的环境盒 env 持有（无栈根）
+    const child = rt.gcAlloc("Nd", rt.rec("Nd", { a: null }, S), S, null, 2);
+    const envCell = new CellCtor(999_101, "cap", child, "alive", true, S, null);
+    const fnObj = rt.gcFn(() => rt.int(0n, "i64"), [envCell], S, 3);
+    const st = rt.getGcDomainForTest().sweepStats;
+    assert.ok(st.collections >= 1, `gcFn 应触发过自动收集，实得 ${st.collections}`);
+    assert.equal(child.obj.flags & JN_GC_FLAG_DEAD, 0, "FC-S271-2：gcFn 在途环境盒内的 child 不得被清扫置 DEAD");
+    assert.equal(envCell.value, child);
+    rt.gcRelease(fnObj, S);
+    rt.gcShadowPop(sf, S);
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+  }
+
+  // 4) gcFn 触发收集抛首次可恢复故障时，在途环境盒 env 必须被析构且归还所持 gc 引用（对应撤回刀 M-FC2-4）
+  {
+    const rt = new Runtime(200_000, { gcAuditMode: "off", gcCollectThreshold: Number.POSITIVE_INFINITY });
+    rt.enter();
+    const hooks: string[] = [];
+    rt.defineType("Hk", {
+      fields: ["label"],
+      hook: (sv) => {
+        const l = ((sv as Rec).f.label as { sb: { text: string } }).sb.text;
+        hooks.push(l);
+        if (l === "boom") throw new Fault("DIVIDE_BY_ZERO", "fc2_gcFn_fault", S);
+      },
+    });
+    rt.defineType("Nd", { fields: ["h", "a"], hook: null });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Nd", fields: [{ name: "a", descIdx: 1 }] });
+    rt.defineGcType(3, { kind: "closure_env", closureId: "fc2_env_fault", slots: [{ envIdx: 0, name: "cap", descIdx: 2 }] });
+
+    const sampleCell = rt.decl("_ctor_probe2", null, true, S);
+    const CellCtor = sampleCell.constructor as new (
+      id: number,
+      name: string,
+      v: unknown,
+      st: "alive",
+      owned: boolean,
+      site: string,
+      ty: null,
+    ) => typeof sampleCell;
+
+    const mk = (lbl: string, a: GcRefV | null) =>
+      rt.gcAlloc("Nd", rt.rec("Nd", { h: rt.rec("Hk", { label: rt.literal(lbl) }, S), a }, S), S, null, 2);
+
+    const sf = rt.gcShadowPush("fc2_fn_fault", 1, ["anchor"], S);
+    const anchor = mk("anchor", null);
+    const ac = rt.decl("anchor", anchor, true, S);
+    rt.gcShadowSet(sf, 0, anchor, S);
+    rt.gcShadowBindCell(sf, 0, ac, S);
+
+    rt.enter();
+    const sf2 = rt.gcShadowPush("fc2_fn_mk_cycle", 1, ["c"], S);
+    const c = mk("boom", null);
+    const cc = rt.decl("c", c, true, S);
+    rt.gcShadowSet(sf2, 0, c, S);
+    rt.gcShadowBindCell(sf2, 0, cc, S);
+    (c.obj.cell.value as Rec).f.a = rt.gcRetain(c, S);
+    rt.gcShadowPop(sf2, S);
+    rt.exit(S);
+
+    rt.getGcDomainForTest().collectThreshold = 1;
+    const rcBefore = anchor.obj.rc;
+    const envPayload = rt.rec("Nd", { h: rt.rec("Hk", { label: rt.literal("inflight_fn") }, S), a: rt.gcRetain(anchor, S) }, S);
+    const envCell = new CellCtor(999_102, "cap", envPayload, "alive", true, S, null);
+    let caught: unknown = null;
+    try {
+      rt.gcFn(() => rt.int(0n, "i64"), [envCell], S, 3);
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught instanceof Fault && caught.fault === "DIVIDE_BY_ZERO", `应抛首次故障，实得 ${String(caught)}`);
+    assert.ok(hooks.includes("inflight_fn"), `FC-S271-2：gcFn 在途环境盒的钩子须运行，hooks=${hooks.join(",")}`);
+    assert.equal(envCell.dead, true, "FC-S271-2：gcFn 在途环境盒单元须已析构");
+    assert.equal(anchor.obj.rc, rcBefore, "FC-S271-2：gcFn 在途环境盒持有的 anchor 引用须归还");
+    rt.gcShadowPop(sf, S);
+    rt.exit(S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    assert.deepEqual(rt.leaks(), []);
+  }
+});
+
+test("S2.7-1 返工 2（补充 3 基线等价锁）：Vec / SlotBuf 元素钩子抛故障时缓冲区不进 finally，rt.leaks() 与析构事件序列与基线一致", () => {
+  const S = "s271_vec_slotbuf_fault:1:1";
+
+  // 1) Vec<Boom> 对应 probes/p5.jn：第 2 个元素钩子除零 → buf.res 保持 live、无 buf:Vec<Boom> 释放事件、rt.leaks() 留 2 条（Boom#1 + Vec 缓冲）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineType("Boom", {
+      fields: ["id"],
+      hook: (v) => {
+        const id = ((v as Rec).f.id as { v: bigint }).v;
+        if (id === 2n) throw new Fault("DIVIDE_BY_ZERO", "vec elem #2 boom", S);
+      },
+    });
+    const v = rt.vec("Boom", S);
+    rt.push(v, rt.rec("Boom", { id: rt.int(1n, "i64") }, S), S);
+    rt.push(v, rt.rec("Boom", { id: rt.int(2n, "i64") }, S), S);
+    rt.push(v, rt.rec("Boom", { id: rt.int(3n, "i64") }, S), S);
+    rt.decl("v", v, true, S);
+    const evBeforeExit = rt.events.length;
+    let caught: unknown = null;
+    try {
+      rt.exit(S);
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught instanceof Fault && caught.fault === "DIVIDE_BY_ZERO");
+    assert.equal(v.buf.res.live, true, "基线次序：Vec 元素钩子抛故障时缓冲区不得在 finally 中释放");
+    const exitEvs = rt.events.slice(evBeforeExit).map((e) => `${e.what}:${e.type}`);
+    assert.deepEqual(exitEvs, ["inst:Boom", "inst:Boom"], `基线等价：exit 析构事件须仅为两项 inst:Boom、无末尾 buf:Vec<Boom>，实得 ${exitEvs.join(",")}`);
+    const leaks = rt.leaks();
+    assert.equal(leaks.length, 2, `基线等价：应留 2 条 LEAK（未析构元素 Boom#1 与 Vec 缓冲），实得 ${JSON.stringify(leaks)}`);
+    assert.ok(
+      leaks.some((l) => l.message.includes("Vec<Boom>")) && leaks.some((l) => l.message.includes("Boom")),
+      `LEAK 应包含 Vec<Boom> 缓冲与 Boom#1，实得 ${JSON.stringify(leaks)}`,
+    );
+    rt.closeGcDomain();
+  }
+
+  // 2) SlotBuf<Boom>：元素钩子抛故障时缓冲区同样不进 finally，无 buf:SlotBuf<?> 释放事件
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineType("Boom", {
+      fields: ["id"],
+      hook: (v) => {
+        const id = ((v as Rec).f.id as { v: bigint }).v;
+        if (id === 2n) throw new Fault("DIVIDE_BY_ZERO", "slotbuf elem #2 boom", S);
+      },
+    });
+    const sb = rt.callStatic("SlotBuf", "new", [rt.int(3n, "isize")], S) as SlotBufV;
+    const probeCell = rt.decl("_sb_ctor", null, true, S);
+    const CellCtor = probeCell.constructor as new (
+      id: number,
+      name: string,
+      v: unknown,
+      st: "alive",
+      owned: boolean,
+      site: string,
+      ty: null,
+    ) => typeof probeCell;
+    sb.cells[0] = new CellCtor(999_201, "SlotBuf[0]", rt.rec("Boom", { id: rt.int(1n, "i64") }, S), "alive", true, S, null);
+    sb.cells[1] = new CellCtor(999_202, "SlotBuf[1]", rt.rec("Boom", { id: rt.int(2n, "i64") }, S), "alive", true, S, null);
+    sb.cells[2] = new CellCtor(999_203, "SlotBuf[2]", rt.rec("Boom", { id: rt.int(3n, "i64") }, S), "alive", true, S, null);
+    rt.decl("sb", sb, true, S);
+    const evBeforeExit = rt.events.length;
+    let caught: unknown = null;
+    try {
+      rt.exit(S);
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught instanceof Fault && caught.fault === "DIVIDE_BY_ZERO");
+    assert.equal(sb.res.live, true, "基线次序：SlotBuf 元素钩子抛故障时缓冲区不得在 finally 中释放");
+    const exitEvs = rt.events.slice(evBeforeExit).map((e) => `${e.what}:${e.type}`);
+    assert.deepEqual(exitEvs, ["inst:Boom", "inst:Boom"], `基线等价：SlotBuf exit 析构事件须仅为两项 inst:Boom、无 buf:SlotBuf<?>，实得 ${exitEvs.join(",")}`);
+    const leaks = rt.leaks();
+    assert.equal(leaks.length, 2, `基线等价：SlotBuf 故障应留 2 条 LEAK（Boom#1 与 SlotBuf 缓冲），实得 ${JSON.stringify(leaks)}`);
+    rt.closeGcDomain();
+  }
+});
+
 console.log(`\n${passed} passed`);
