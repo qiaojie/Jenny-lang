@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 已处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
+| P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 待处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -88,6 +88,12 @@
 - **做了什么**：已按您拍板的方案 A 修订并提交了 S2.7-2 第 0 步设计卡：每个测试都将启用独立句柄表并完整走完第 2.1～7 步，同时把异常退出时的第 1 步栈展开与关闭 D333 纳入同单范围，补齐了对应的失败关闭防线。设计卡中的待用户裁定项现已全部清零，只保留了两项工程细节请核对线顺带确认，现正式提交核对线复核，放行后即可进入编码阶段。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m41s · 测试耗时 0s · Token 528.5k（in 515.0k / out 13.5k / think 1.5k / cache 2.48M） · 2 轮
 - **相关产出**：提交 `aca42d34` · [docs/log/tasks/T-20261201-s2-7-2-domain-end.md](../../../log/tasks/T-20261201-s2-7-2-domain-end.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-02 02:31:07 +09:00）
+
+- **做了什么**：这一步只核对实施方写的设计方案，没有改代码。方案按规范把每个 test 结束时的第 2～7 步完整接上：残余强环在 cyclic 下会被回收；rc_only 下先报 GC_CYCLE_LEAK_DETECTED 再清理，加 --strict-gc-cycles 判失败。临时措施 T17 和台账 D333 同单收掉；您 12 月 2 日选的 A 方案也已写进设计。我对照代码发现一个必须补上的点：现有的标记引擎在扫描句柄表时，只把 Live 和 Deferred 两种状态的表项当根，方案新加的 Retained（防御保留）和 DestroyingItem（销毁中）这两种状态会被漏掉。不补的话，被保留或正在销毁的句柄所指的 gc 对象可能被提前清掉，相当于释放后又被使用。这个点和另外 5 条工程补充已写进补充要求，可以直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m2s · 测试耗时 0s · Token 1.68M（in 40 / out 12.1k / think 5.8k / cache 1.56M） · $1.43 · 22 轮
+- **相关产出**：提交 `d55f746f` · [docs/handoff/T-20261201-s2-7-2-domain-end.md](../../../handoff/T-20261201-s2-7-2-domain-end.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -95,9 +101,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 16m54s（Agent 16m54s + 测试 0s）
-- **累计 Token 与费用**：agy 1.08M
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 18m56s（Agent 18m56s + 测试 0s）
+- **累计 Token 与费用**：agy 1.08M · claude 1.68M ($1.43)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
