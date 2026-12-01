@@ -23,7 +23,7 @@ import {
 } from "./context_packer.ts";
 import { redact, redactDeep } from "./redact.ts";
 import type { ChatMessage } from "./runner_chat.ts";
-import { loadBatch, orchDir, Store } from "./store.ts";
+import { isMergedIntoBase, loadBatch, orchDir, rebuildBatchState, resolveBaseRef, Store } from "./store.ts";
 import type {
   AgentCli,
   BatchSpec,
@@ -812,7 +812,30 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
     }
     spec = loaded.spec;
   }
-  const state = opts.state !== undefined ? opts.state : new Store(absRepoRoot, opts.batchId).load();
+  const effBase = resolveBaseRef(absRepoRoot, spec.base_branch, true);
+  let state: BatchState | null;
+  if (opts.state !== undefined) {
+    state = opts.state;
+  } else {
+    const loadedState = new Store(absRepoRoot, opts.batchId).load();
+    if (loadedState === null) {
+      // 冷启动 / 缺失本地状态缓存时按 Git 事实与交接单只读重建（含手动合入本地基准分支的识别）
+      state = rebuildBatchState(absRepoRoot, spec, effBase, join(orchDir(absRepoRoot), "worktrees"), "1970-01-01T00:00:00.000Z");
+    } else {
+      // 只读内存副本对账：已通过验收停在合入一侧（READY_TO_MERGE / resume=READY_TO_MERGE）且已手动合入基准者视为 MERGED
+      state = structuredClone(loadedState);
+      for (const task of spec.tasks) {
+        const ts = state.tasks[task.id];
+        if (ts === undefined) continue;
+        const atMergeSide =
+          ts.state === "READY_TO_MERGE" ||
+          (ts.state === "BLOCKED_HUMAN" && ts.block?.resume === "READY_TO_MERGE");
+        if (atMergeSide && isMergedIntoBase(absRepoRoot, task.id, spec.base_branch, task.handoff_path, true)) {
+          ts.state = "MERGED";
+        }
+      }
+    }
+  }
   const outDir = resolve(opts.outDir ?? join(absRepoRoot, "benchmarks", "corpus", opts.batchId));
   const extraExclude = opts.excludePathPrefixes ?? [];
   const extraSecrets = opts.extraSecrets ?? [];
@@ -851,21 +874,24 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
     if (isMerged && ts?.lastCommit !== null && ts?.lastCommit !== undefined && ts.lastCommit !== "") {
       lookupRevs.push(ts.lastCommit);
     }
-    lookupRevs.push("HEAD", spec.base_branch);
+    lookupRevs.push(effBase, "HEAD", spec.base_branch);
 
     const rawJni = jniRel !== "" ? readRepoFileAtOrDisk(absRepoRoot, jniRel, lookupRevs) : null;
     let blueprintDeclMd = "";
+    let blueprintStripFailed = false;
     if (rawJni !== null) {
       try {
         blueprintDeclMd = stripJennyTestPreserveLines(rawJni, jniRel).stripped;
       } catch {
-        blueprintDeclMd = rawJni;
+        // FC-2 失败关闭：严禁回退含 jenny_test 的 rawJni，置空并跳过依赖脱敏蓝图的样本导出
+        blueprintDeclMd = "";
+        blueprintStripFailed = true;
       }
     }
 
-    // 1. SFT 正样本（严守铁律：仅 MERGED 且非留出路径）
+    // 1. SFT 正样本（严守铁律：仅 MERGED 且非留出路径，且 FC-2 脱敏成功）
     let acceptedImplJn: string | null = null;
-    if (isMerged && !isHoldout && targetModule !== "" && jnRel !== "") {
+    if (isMerged && !isHoldout && !blueprintStripFailed && targetModule !== "" && jnRel !== "") {
       acceptedImplJn = readRepoFileAtOrDisk(absRepoRoot, jnRel, lookupRevs);
       if (acceptedImplJn !== null && blueprintDeclMd !== "") {
         let depBlueprints: { module_path: string; rel_path: string; decl_md: string }[] = [];
@@ -924,7 +950,7 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
 
       const totalHealRounds = sum.compileHealRoundsUsed + sum.blindHealRoundsUsed;
       const converged = sum.finalStaticPass || sum.finalFunctionalPass;
-      if (totalHealRounds >= 1 && converged) {
+      if (!isHoldout && !blueprintStripFailed && totalHealRounds >= 1 && converged) {
         const conv = readConversationJson(absRepoRoot, opts.batchId, task.id, sum.coderLabel);
         const turns = conv !== null
           ? conv.map((m) => ({ role: m.role, content: m.content }))
@@ -960,10 +986,9 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
       }
     }
 
-    // 3. DPO 偏好对（严守铁律：仅 MERGED 且非留出路径的 acceptedImplJn 才可作 chosen_jn）
-    if (isMerged && !isHoldout && acceptedImplJn !== null) {
+    // 3. DPO 偏好对（严守铁律：仅 MERGED 且非留出路径且 FC-2 脱敏成功的 acceptedImplJn 才可作 chosen_jn）
+    if (isMerged && !isHoldout && !blueprintStripFailed && acceptedImplJn !== null && blueprintDeclMd !== "") {
       const chosenNorm = acceptedImplJn.trim();
-      const hasRework = (ts?.reworkCount ?? 0) > 0;
       const seenRejected = new Set<string>();
       for (const a of sortedAttempts) {
         if (a.reply_kind !== "code") continue;
@@ -993,8 +1018,12 @@ export function exportBatchCorpus(opts: ExportBatchCorpusOptions): ExportBatchCo
         ) {
           failureStage = "hidden_test";
           reasonCodes = ["SHADOW_BLIND_TEST_FAIL"];
-        } else if (hasRework && a.coder_role === "primary" && !a.coder_label.includes("-rework")) {
-          // 首轮通过了隐藏测试但被独立验收探针退回返工
+        } else if (
+          a.coder_role === "primary" &&
+          a.check_result?.passed === true &&
+          a.blind_test_result?.passed === true
+        ) {
+          // 静态与隐藏测试均通过，但与最终采纳稿不同（含首轮与中间返工轮被独立验收探针退回的草稿）
           failureStage = "holdout_probe";
           reasonCodes = ["ACCEPTANCE_REWORK"];
         }

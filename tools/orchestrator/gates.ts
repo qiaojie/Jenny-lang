@@ -11,7 +11,7 @@
 // ============================================================================
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1007,8 +1007,8 @@ export async function runStdBlueprintGate(
     if (why !== null) violations.push(p + "：" + why);
   }
 
-  // 1b. 校验未提交/未追踪工作树改动（防偷写未暂存的 .jn 或越界文件）
-  const porcelain = git(worktreePath, ["status", "--porcelain=v1", "-z"]).out.split("\0").filter((s) => s !== "");
+  // 1b. 校验工作树洁净度（--untracked-files=all --no-renames，先查 isFile() 防 EISDIR；任何未提交/未追踪业务文件一律判门禁未通过）
+  const porcelain = git(worktreePath, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames"]).out.split("\0").filter((s) => s !== "");
   for (const entry of porcelain) {
     const xy = entry.slice(0, 2);
     const p = entry.slice(3).replace(/\\/g, "/");
@@ -1016,9 +1016,37 @@ export async function runStdBlueprintGate(
     if (batchPrefix !== null && p.startsWith(batchPrefix)) continue;
     const oldText = showAtOrNull(worktreePath, opts.startTip, p);
     const abs = join(worktreePath, p);
-    const newText = xy.includes("D") || !existsSync(abs) ? null : readFileSync(abs, "utf8");
+    let newText: string | null = null;
+    if (!xy.includes("D") && existsSync(abs)) {
+      try {
+        if (lstatSync(abs).isFile()) newText = readFileSync(abs, "utf8");
+      } catch {
+        newText = null;
+      }
+    }
     const why = checkStdDesignChange(p, oldText, newText, designCtx);
-    if (why !== null) violations.push(p + "（未提交）：" + why);
+    if (why !== null) {
+      violations.push(p + "（未提交）：" + why);
+    } else {
+      violations.push(p + "（未提交）：DESIGNING 阶段工作树存在未提交/未追踪改动，须先执行 git commit");
+    }
+  }
+
+  // 1c. 校验 startTip..HEAD 存在至少一笔非编排器同步的真实设计提交（防返工轮 0 提交凭旧 .jni 空转过关）
+  const logRaw = git(worktreePath, ["log", "--no-merges", "--format=%H%x1d%s", opts.startTip + "..HEAD"]).out;
+  let hasNewDesignCommit = false;
+  for (const line of logRaw.split("\n")) {
+    const idx = line.indexOf("\x1d");
+    if (idx < 0) continue;
+    const sha = line.slice(0, idx).trim();
+    const subj = line.slice(idx + 1).trim();
+    if (sha !== "" && !/^\[[^\]]+\]\s+docs\(orchestrator\):/.test(subj)) {
+      hasNewDesignCommit = true;
+      break;
+    }
+  }
+  if (!hasNewDesignCommit) {
+    violations.push("DESIGNING 阶段相对起点 " + opts.startTip.slice(0, 8) + " 未产生真实新提交（须先 git commit 蓝图改动）");
   }
 
   // 2. 禁止 DESIGNING 阶段新建或修改 .jn 文件（首轮严禁存在 .jn；返工回 DESIGNING 时允许 startTip 既有 .jn 保持未改动，且校验蓝图时临时隐藏旧 .jn）

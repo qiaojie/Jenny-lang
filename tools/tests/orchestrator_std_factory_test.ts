@@ -29,6 +29,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { initLedgerSeq } from "../ledger_seq.ts";
 import { git } from "../lib/git_exec.ts";
 import {
   STD_DESIGN_CONTEXT_FILE,
@@ -44,6 +45,7 @@ import type { ChatMessage, ChatTurnResult, PackedCoderSession } from "../orchest
 import {
   createContext,
   decideTask,
+  retryTask,
   runBatch,
   stepTask,
 } from "../orchestrator/state_machine.ts";
@@ -1350,6 +1352,585 @@ await check("7.1 省略 workflow 时仍按 compiler 工作流走 PREPARE -> STEP
   await stepTask(ctx, t);
   assert.equal(t.state, "STEP0_IMPL", "compiler 工作流 PREPARE 后必须进入 STEP0_IMPL，而非 DESIGNING");
   assert.equal(readTaskAttempts(fx.repoDir, batchId, taskId).length, 0);
+});
+
+// ===========================================================================
+// 8. 验收返工回归锁（R1 / R2 / R3：H02a / H02b / H05a / H05b / H06 / H07 / H08 / H09）
+// ===========================================================================
+console.log("\n[8] 验收返工回归锁（R1/R2/R3：H02a/H02b/H05a/H05b/H06/H07/H08/H09）");
+
+await check("8.1 R1(H02a/H02b)：DESIGNING 漏 commit、0 新提交空转与非法 verdict 全部失败关闭", async () => {
+  // H02a：在已追踪目录写 .jni 但漏 git commit → runStdBlueprintGate 必须拒绝
+  const fx = createFixtureRepo("r1_h02");
+  const targetMod = "library/std/cmp/mod";
+  const startTip = mustGit(fx.repoDir, ["rev-parse", "HEAD"]).trim();
+  const dummyRunner = new CrossPlatformTestRunner(fx.repoDir, fx.worktreesDir, async () => {
+    throw new Error("unused");
+  });
+  writeText(join(fx.repoDir, targetMod + ".jni"), VALID_CMP_JNI);
+  // 不 commit 直接测门禁，同时放一个未追踪子目录验证不触发 EISDIR
+  mkdirSync(join(fx.repoDir, "docs/log/untracked_dir"), { recursive: true });
+  writeText(join(fx.repoDir, "docs/log/untracked_dir/tmp.md"), "dirty\n");
+  const dirtyGate = await runStdBlueprintGate(
+    { runner: dummyRunner, repoRoot: fx.repoDir },
+    fx.repoDir,
+    { taskId: "T-20261201-h02a", targetModule: targetMod, startTip },
+  );
+  assert.equal(dirtyGate.ok, false, "H02a：未 commit 的 .jni 与脏目录必须被拦截");
+  assert.ok(dirtyGate.violations.some((v) => v.includes("未提交")), "应明确指出未提交改动：" + dirtyGate.violations.join("；"));
+  assert.ok(dirtyGate.violations.some((v) => v.includes("未产生真实新提交")), "应明确指出无真实新提交");
+
+  // H02b：BLUEPRINT_REVIEW 选 B 打回 DESIGNING 后，设计线 0 新提交返回 PASS 必须拦截；非法 verdict 必须立即阻断
+  const taskId = "T-20261201-std-h02b";
+  const batchId = "B-20261201-std-h02b";
+  const fx2 = createFixtureRepo("r1_h02b");
+  const spec: BatchSpec = {
+    batch_id: batchId,
+    workflow: "std_factory",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: true,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "openai-chat",
+      impl_agent_id: "api-code",
+      impl_model: "qwen3-coder-32b",
+      impl_api_base_url: "http://127.0.0.1:11434/v1",
+      design_cli: "agy",
+      design_agent_id: "agy-design",
+      accept_cli: "claude",
+      accept_agent_id: "claude-acceptance",
+      prefix_tier: "syntax_card",
+      max_preflight_retries: 0,
+      max_auto_rework: 1,
+      max_rework_rounds: 3,
+      impl_timeout_sec: 120,
+      accept_timeout_sec: 120,
+    },
+    tasks: [
+      {
+        id: taskId,
+        title: "测试 H02b 0 提交空转拦截",
+        handoff_path: "docs/handoff/" + taskId + ".md",
+        step0_required: false,
+        depends_on: [],
+        target_module: targetMod,
+        confirm_blueprint: true,
+      },
+    ],
+  };
+  addBatchToFixture(fx2, spec, { ["docs/handoff/" + taskId + ".md"]: `# ${taskId}\n` });
+
+  let designCalls = 0;
+  const runner2 = new CrossPlatformTestRunner(fx2.repoDir, fx2.worktreesDir, async (inp) => {
+    designCalls += 1;
+    if (designCalls === 1) {
+      writeText(join(inp.cwd, targetMod + ".jni"), VALID_CMP_JNI);
+      const sha = commitInDir(inp.cwd, "agy-design", taskId, "feat(std): v1", [targetMod + ".jni"]);
+      const receipt: AgentReceipt = { verdict: "PASS", commit: sha, summary: "v1", unexpected_notes: [], process_friction: [] };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    if (designCalls === 2) {
+      // H02b：0 新提交返回 PASS → 必须被拦截进入 BLOCKED_HUMAN
+      const receipt: AgentReceipt = { verdict: "PASS", commit: null, summary: "no commit", unexpected_notes: [], process_friction: [] };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    // 第 3 次：返回非法 verdict=REWORK → 必须立即失败关闭
+    const receipt: AgentReceipt = { verdict: "REWORK", commit: null, summary: "bad verdict", unexpected_notes: [], process_friction: [] };
+    return { code: 0, receipt, rawLogPath: "" };
+  });
+
+  const ctx2 = createContext({
+    root: fx2.repoDir,
+    batchId,
+    runner: runner2,
+    notifier: makeSilentNotifier(),
+    worktreesRoot: fx2.worktreesDir,
+    opts: { skipFetch: true },
+  });
+  const r1 = await runBatch(ctx2);
+  assert.equal(r1.at?.state, "BLUEPRINT_REVIEW");
+
+  const dB = await decideTask(ctx2, taskId, { choice: "B", note: "请修订蓝图" }, { run: true });
+  assert.equal(dB.ok, true);
+  assert.equal(ctx2.state.tasks[taskId]!.state, "BLOCKED_HUMAN", "H02b：返工 0 提交返回 PASS 不得回 BLUEPRINT_REVIEW");
+  assert.ok(ctx2.state.tasks[taskId]!.block?.evidence.includes("未产生真实新提交"));
+
+  const ret = await retryTask(ctx2, taskId, { run: true });
+  assert.equal(ret.ok, true);
+  assert.equal(ctx2.state.tasks[taskId]!.state, "BLOCKED_HUMAN", "DESIGNING 非法 verdict=REWORK 必须失败关闭");
+  assert.ok(ctx2.state.tasks[taskId]!.block?.title.includes("verdict 非法"));
+});
+
+await check("8.2 R1(H05a/H05b)：FAILED_COMPILE 回滚残留 .jn、REPORT_ISSUE 提交日志保洁净，退回 DESIGNING 后顺利合入", async () => {
+  const fx = createFixtureRepo("r1_h05");
+  const taskId = "T-20261201-std-h05";
+  const batchId = "B-20261201-std-h05";
+  const targetMod = "library/std/cmp/mod";
+  const spec: BatchSpec = {
+    batch_id: batchId,
+    workflow: "std_factory",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: true,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "openai-chat",
+      impl_agent_id: "api-code",
+      impl_model: "qwen3-coder-32b",
+      impl_api_base_url: "http://127.0.0.1:11434/v1",
+      design_cli: "agy",
+      design_agent_id: "agy-design",
+      accept_cli: "claude",
+      accept_agent_id: "claude-acceptance",
+      prefix_tier: "syntax_card",
+      max_preflight_retries: 1,
+      max_auto_rework: 1,
+      max_rework_rounds: 3,
+      max_compile_heal_rounds: 0,
+      impl_timeout_sec: 120,
+      accept_timeout_sec: 120,
+    },
+    tasks: [
+      {
+        id: taskId,
+        title: "测试 H05a/H05b 异常恢复洁净度",
+        handoff_path: "docs/handoff/" + taskId + ".md",
+        step0_required: false,
+        depends_on: [],
+        target_module: targetMod,
+      },
+    ],
+  };
+  addBatchToFixture(fx, spec, { ["docs/handoff/" + taskId + ".md"]: `# ${taskId}\n` });
+
+  let designCalls = 0;
+  let coderCall = 0;
+  const runner = new CrossPlatformTestRunner(fx.repoDir, fx.worktreesDir, async (inp) => {
+    const stage = inp.tag?.stage ?? "";
+    if (stage === "DESIGNING") {
+      designCalls += 1;
+      writeText(join(inp.cwd, targetMod + ".jni"), VALID_CMP_JNI + (designCalls > 1 ? "\n<!-- revised after H05 -->\n" : ""));
+      const sha = commitInDir(inp.cwd, "agy-design", taskId, "feat(std): design v" + designCalls, [targetMod + ".jni"]);
+      const receipt: AgentReceipt = { verdict: "PASS", commit: sha, summary: "design v" + designCalls, unexpected_notes: [], process_friction: [] };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    if (stage === "ACCEPTING") {
+      const hpAbs = join(inp.cwd, "docs/handoff/" + taskId + ".md");
+      writeText(hpAbs, readFileSync(hpAbs, "utf8") + "\n## 验收结论\n\n- **结论：** 已验收\n");
+      const sha = commitInDir(inp.cwd, "claude-acceptance", taskId, "docs(tests): accept", ["docs/handoff/" + taskId + ".md"]);
+      const receipt: AgentReceipt = { verdict: "PASS", commit: sha, summary: "accepted", unexpected_notes: [], process_friction: [] };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    throw new Error("unexpected stage: " + stage);
+  });
+
+  const sessionFactory: SessionFactoryFn = (s): PackedCoderSession => {
+    coderCall += 1;
+    const round = coderCall;
+    const msgs: ChatMessage[] = [{ role: "system", content: s.systemPrompt }];
+    return {
+      sendTurn: async (u: string): Promise<ChatTurnResult> => {
+        msgs.push({ role: "user", content: u });
+        const reply =
+          round === 1
+            ? "```jenny\n" + BROKEN_COMPILE_JN + "```"
+            : round === 2
+              ? '```json report_issue\n{"kind":"CONTRACT_CONFLICT","missing_or_conflict":"max_i64","detail":"需修订蓝图"}\n```'
+              : "```jenny\n" + VALID_CMP_JN + "```";
+        msgs.push({ role: "assistant", content: reply });
+        return { ok: true, rawReplyText: reply, messagesSnapshot: [...msgs], latencyMs: 5 };
+      },
+      close: () => undefined,
+    };
+  };
+
+  const ctx = createContext({
+    root: fx.repoDir,
+    batchId,
+    runner,
+    notifier: makeSilentNotifier(),
+    worktreesRoot: fx.worktreesDir,
+    opts: { skipFetch: true, stdSessionFactory: sessionFactory, stdCorpusOutDir: trackTmp("jenny_h05_corpus_") },
+  });
+
+  // 1. 首轮编译失败 → 挂起且工作树无残留 .jn
+  const r1 = await runBatch(ctx);
+  assert.equal(r1.at?.state, "BLOCKED_HUMAN");
+  const wt = ctx.state.tasks[taskId]!.worktreePath!;
+  assert.equal(existsSync(join(wt, targetMod + ".jn")), false, "H05b：FAILED_COMPILE 后必须回滚残留 .jn");
+
+  // 2. retry → 次轮 REPORT_ISSUE → 任务日志已提交、工作树 100% 干净
+  const r2 = await retryTask(ctx, taskId, { run: true });
+  assert.equal(r2.ok, true);
+  assert.equal(ctx.state.tasks[taskId]!.state, "BLOCKED_HUMAN");
+  assert.equal(ctx.state.tasks[taskId]!.block?.gate_type, "SPEC_RULING");
+  const dirtyAfterRi = mustGit(wt, ["status", "--porcelain=v1", "--untracked-files=all"]).trim();
+  assert.equal(dirtyAfterRi, "", "H05a：REPORT_ISSUE 挂起后任务日志须已提交、工作树零残留：" + dirtyAfterRi);
+
+  // 3. decide A 退回 DESIGNING → 修订蓝图 → 重新编码 → 顺利 MERGED
+  const r3 = await decideTask(ctx, taskId, { choice: "A", note: "修订蓝图后重跑" }, { run: true });
+  assert.equal(r3.ok, true);
+  assert.equal(r3.summary?.allDone, true);
+  assert.equal(ctx.state.tasks[taskId]!.state, "MERGED");
+  assert.equal(designCalls, 2);
+});
+
+await check("8.3 R2(H06/H07)：留出集禁入 traj_self_heal.jsonl 且未闭合 jenny_test 围栏 FC-2 失败关闭", () => {
+  const fx = createFixtureRepo("r2_h06_h07");
+  const batchId = "B-20261201-std-r2";
+  const tHoldout = "T-20261201-std-h06";
+  const tBrokenFence = "T-20261201-std-h07";
+  const now = "2026-12-01T00:00:00.000Z";
+
+  // H06 留出集模块
+  writeText(join(fx.repoDir, "benchmarks/seed_10/s01.jni"), VALID_CMP_JNI);
+  writeText(join(fx.repoDir, "benchmarks/seed_10/s01.jn"), VALID_CMP_JN);
+  // H07 含未闭合 jenny_test 围栏的受损 .jni（包含隐藏测试敏感词 SECRET_TEST_ASSERT）
+  const brokenFenceJni = [
+    "# broken fence",
+    "```jenny_decl",
+    "module std_fixture.cmp",
+    "pub fn max_i64(a: i64, b: i64) -> i64",
+    "```",
+    "```jenny_test",
+    "test \"SECRET_TEST_ASSERT\" {",
+    "    assert(max_i64(1, 2) == 2)",
+    "}",
+  ].join("\n");
+  writeText(join(fx.repoDir, "library/std/cmp/mod.jni"), brokenFenceJni);
+  writeText(join(fx.repoDir, "library/std/cmp/mod.jn"), VALID_CMP_JN);
+  mustGit(fx.repoDir, ["add", "-A"]);
+  mustGit(fx.repoDir, ["commit", "-m", "chore: add h06 and h07 fixtures"]);
+
+  const spec: BatchSpec = {
+    batch_id: batchId,
+    workflow: "std_factory",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: true,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "openai-chat",
+      impl_agent_id: "api-code",
+      impl_model: "qwen3-coder-32b",
+      impl_api_base_url: "http://127.0.0.1:11434/v1",
+      design_cli: "agy",
+      design_agent_id: "agy-design",
+      accept_cli: "claude",
+      accept_agent_id: "claude-acceptance",
+      max_preflight_retries: 1,
+      max_auto_rework: 1,
+      max_rework_rounds: 3,
+      impl_timeout_sec: 120,
+      accept_timeout_sec: 120,
+    },
+    tasks: [
+      { id: tHoldout, title: "留出集自愈轨迹", handoff_path: "docs/handoff/" + tHoldout + ".md", step0_required: false, depends_on: [], target_module: "benchmarks/seed_10/s01" },
+      { id: tBrokenFence, title: "未闭合围栏 FC-2", handoff_path: "docs/handoff/" + tBrokenFence + ".md", step0_required: false, depends_on: [], target_module: "library/std/cmp/mod" },
+    ],
+  };
+  const state: BatchState = {
+    schema_version: 1,
+    batch_id: batchId,
+    updated_at: now,
+    tasks: {
+      [tHoldout]: {
+        id: tHoldout, state: "MERGED", branch: "orch/" + tHoldout, worktreePath: null, lastCommit: "HEAD",
+        reworkCount: 0, preflightRetries: 0, step0Fixes: 0, pendingNotes: [], block: null,
+        steps: {}, history: [], measurements: {}, issues: [], decisionLog: [], unexpected: [], frictions: [], updatedAt: now,
+      },
+      [tBrokenFence]: {
+        id: tBrokenFence, state: "MERGED", branch: "orch/" + tBrokenFence, worktreePath: null, lastCommit: "HEAD",
+        reworkCount: 0, preflightRetries: 0, step0Fixes: 0, pendingNotes: [], block: null,
+        steps: {}, history: [], measurements: {}, issues: [], decisionLog: [], unexpected: [], frictions: [], updatedAt: now,
+      },
+    },
+  };
+
+  for (const [tid, mod] of [[tHoldout, "benchmarks/seed_10/s01"], [tBrokenFence, "library/std/cmp/mod"]] as const) {
+    const s1 = writeAttemptSnapshot(fx.repoDir, batchId, tid, "primary-qwen", 1, BROKEN_COMPILE_JN);
+    const s2 = writeAttemptSnapshot(fx.repoDir, batchId, tid, "primary-qwen", 2, VALID_CMP_JN);
+    appendAttemptRecord(fx.repoDir, {
+      schema_version: 1, ts: now, batch_id: batchId, task_id: tid, target_module: mod, spec_commit: "abc1234",
+      coder_role: "primary", coder_label: "primary-qwen", cli: "openai-chat", model: "qwen3-coder-32b",
+      model_version: "v1", prefix_tier: "syntax_card", prefix_sha256: "deadbeef12345678",
+      temperature: 0, seed: null, max_tokens: null, phase: "initial", seq: 1, compile_heal_round: 0, blind_heal_round: 0,
+      reply_kind: "code", snapshot_rel_path: s1, report_issue: null,
+      check_result: { exit_code: 1, passed: false, error_count: 1, warning_count: 0, error_codes: ["E0001"], warning_codes: [], diagnostics_count: 1 },
+      blind_test_result: null, shr_hallucination: { hit: true, patterns: ["let"] }, usage: null, cost_usd: null, latency_ms: 5,
+    });
+    appendAttemptRecord(fx.repoDir, {
+      schema_version: 1, ts: now, batch_id: batchId, task_id: tid, target_module: mod, spec_commit: "abc1234",
+      coder_role: "primary", coder_label: "primary-qwen", cli: "openai-chat", model: "qwen3-coder-32b",
+      model_version: "v1", prefix_tier: "syntax_card", prefix_sha256: "deadbeef12345678",
+      temperature: 0, seed: null, max_tokens: null, phase: "compile_heal", seq: 2, compile_heal_round: 1, blind_heal_round: 0,
+      reply_kind: "code", snapshot_rel_path: s2, report_issue: null,
+      check_result: { exit_code: 0, passed: true, error_count: 0, warning_count: 0, error_codes: [], warning_codes: [], diagnostics_count: 0 },
+      blind_test_result: { exit_code: 0, passed: true, check_status: "ok", total_count: 1, pass_count: 1, fail_count: 0, unsupported_count: 0, summary_text: "ok" },
+      shr_hallucination: { hit: false, patterns: [] }, usage: null, cost_usd: null, latency_ms: 5,
+    });
+  }
+
+  const outDir = trackTmp("jenny_r2_out_");
+  const res = exportBatchCorpus({ repoRoot: fx.repoDir, batchId, spec, state, outDir });
+  assert.equal(res.counts.sft, 0, "H06/H07：留出集与未闭合围栏均不得进入 SFT");
+  assert.equal(res.counts.traj, 0, "H06/H07：留出集与未闭合围栏均不得进入 traj_self_heal.jsonl");
+  assert.equal(res.counts.dpo, 0, "H06/H07：留出集与未闭合围栏均不得进入 DPO");
+  for (const f of Object.values(res.files)) {
+    assert.ok(!readFileSync(f, "utf8").includes("SECRET_TEST_ASSERT"), "H07：任何导出文件均严禁泄露未闭合 jenny_test 原文");
+  }
+});
+
+await check("8.4 R2(H08 + 多轮 holdout_probe DPO)：手动合并本地 develop 后 CLI 直接导出（含缓存对账与冷重建）", async () => {
+  const fx = createFixtureRepo("r2_h08");
+  const taskId = "T-20261201-std-h08";
+  const batchId = "B-20261201-std-h08";
+  const targetMod = "library/std/cmp/mod";
+  const spec: BatchSpec = {
+    batch_id: batchId,
+    workflow: "std_factory",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: false,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "openai-chat",
+      impl_agent_id: "api-code",
+      impl_model: "qwen3-coder-32b",
+      impl_api_base_url: "http://127.0.0.1:11434/v1",
+      design_cli: "agy",
+      design_agent_id: "agy-design",
+      accept_cli: "claude",
+      accept_agent_id: "claude-acceptance",
+      prefix_tier: "syntax_card",
+      max_preflight_retries: 1,
+      max_auto_rework: 2,
+      max_rework_rounds: 3,
+      impl_timeout_sec: 120,
+      accept_timeout_sec: 120,
+    },
+    tasks: [
+      {
+        id: taskId,
+        title: "手动合入 CLI 导出与中间轮 DPO",
+        handoff_path: "docs/handoff/" + taskId + ".md",
+        step0_required: false,
+        depends_on: [],
+        target_module: targetMod,
+      },
+    ],
+  };
+  addBatchToFixture(fx, spec, { ["docs/handoff/" + taskId + ".md"]: `# ${taskId}\n` });
+
+  const VALID_CMP_JN_V1_ALT = [
+    "module std_fixture.cmp",
+    "",
+    "pub fn max_i64(a: i64, b: i64) -> i64 {",
+    "    if b > a {",
+    "        return b",
+    "    }",
+    "    return a",
+    "}",
+    "",
+  ].join("\n");
+
+  let acceptCalls = 0;
+  const runner = new CrossPlatformTestRunner(fx.repoDir, fx.worktreesDir, async (inp) => {
+    const stage = inp.tag?.stage ?? "";
+    if (stage === "DESIGNING") {
+      writeText(join(inp.cwd, targetMod + ".jni"), VALID_CMP_JNI);
+      const sha = commitInDir(inp.cwd, "agy-design", taskId, "feat(std): design", [targetMod + ".jni"]);
+      const receipt: AgentReceipt = { verdict: "PASS", commit: sha, summary: "ok", unexpected_notes: [], process_friction: [] };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    if (stage === "ACCEPTING") {
+      acceptCalls += 1;
+      const hpAbs = join(inp.cwd, "docs/handoff/" + taskId + ".md");
+      if (acceptCalls <= 2) {
+        writeText(hpAbs, readFileSync(hpAbs, "utf8") + "\n## 验收结论\n\n- **结论：** 退回返工\n");
+        const sha = commitInDir(inp.cwd, "claude-acceptance", taskId, "docs(tests): rework " + acceptCalls, ["docs/handoff/" + taskId + ".md"]);
+        const receipt: AgentReceipt = {
+          verdict: "REWORK",
+          commit: sha,
+          summary: "请换分支写法 " + acceptCalls,
+          rework_items: ["调整分支写法 " + acceptCalls],
+          rework_target: "IMPLEMENTING",
+          rework_assessment: { auto_rework_ok: true, kind: "local_fix", same_root_cause: false, reason: "局部调整" },
+          unexpected_notes: [],
+          process_friction: [],
+        };
+        return { code: 0, receipt, rawLogPath: "" };
+      }
+      writeText(hpAbs, readFileSync(hpAbs, "utf8") + "\n## 复核结论\n\n- **结论：** 已验收\n");
+      const sha = commitInDir(inp.cwd, "claude-acceptance", taskId, "docs(tests): pass", ["docs/handoff/" + taskId + ".md"]);
+      const receipt: AgentReceipt = { verdict: "PASS", commit: sha, summary: "pass", unexpected_notes: [], process_friction: [] };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    throw new Error("unexpected stage: " + stage);
+  });
+
+  const sessionFactory = makeScriptedSessionFactory(
+    {
+      "primary-openai-chat-qwen3-coder-32b": ["```jenny\n" + VALID_CMP_JN + "```"],
+      "primary-openai-chat-qwen3-coder-32b-rework1": ["```jenny\n" + VALID_CMP_JN_V1_ALT + "```"],
+      "primary-openai-chat-qwen3-coder-32b-rework2": ["```jenny\n" + VALID_CMP_JN_V2 + "```"],
+    },
+    [],
+  );
+
+  const ctx = createContext({
+    root: fx.repoDir,
+    batchId,
+    runner,
+    notifier: makeSilentNotifier(),
+    worktreesRoot: fx.worktreesDir,
+    opts: { skipFetch: true, stdSessionFactory: sessionFactory },
+  });
+
+  const r = await runBatch(ctx);
+  assert.equal(r.allDone, false);
+  assert.equal(ctx.state.tasks[taskId]!.state, "READY_TO_MERGE");
+
+  // 模拟用户手动在本地 develop 合入（未推送 origin/develop，也未跑 status）
+  mustGit(fx.repoDir, ["merge", "--no-ff", "--no-verify", "-m", "Merge manual " + taskId, "orch/" + taskId]);
+
+  // 场景 A：存在 READY_TO_MERGE 缓存态时直接调 CLI export-corpus
+  const out1 = trackTmp("jenny_h08_cli1_");
+  const c1 = spawnSync(process.execPath, [REAL_ORCH_TS, "export-corpus", batchId, "--out", out1], {
+    cwd: fx.repoDir,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  assert.equal(c1.status, 0, "H08 场景 A CLI 应退出 0：" + c1.stdout + c1.stderr);
+  const sft1 = readFileSync(join(out1, "sft_blueprint_impl.jsonl"), "utf8").trim().split("\n").filter(Boolean);
+  assert.equal(sft1.length, 1, "H08：手动合入本地 develop 后应识别为 MERGED 并导出 1 条 SFT");
+  const dpo1 = readFileSync(join(out1, "pref_dpo_pairs.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
+  assert.ok(dpo1.some((p) => p["coder_label"] === "primary-openai-chat-qwen3-coder-32b" && p["failure_stage"] === "holdout_probe"));
+  assert.ok(dpo1.some((p) => p["coder_label"] === "primary-openai-chat-qwen3-coder-32b-rework1" && p["failure_stage"] === "holdout_probe"), "中间返工轮 -rework1 退回草稿也应导出为 holdout_probe DPO 对");
+
+  // 场景 B：删除本地 .orchestrator/state/<batchId>.json 冷重建后直接调 CLI export-corpus
+  rmSync(join(fx.repoDir, ".orchestrator/state", batchId + ".json"), { force: true });
+  const out2 = trackTmp("jenny_h08_cli2_");
+  const c2 = spawnSync(process.execPath, [REAL_ORCH_TS, "export-corpus", batchId, "--out", out2], {
+    cwd: fx.repoDir,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  assert.equal(c2.status, 0, "H08 场景 B 冷重建 CLI 应退出 0：" + c2.stdout + c2.stderr);
+  const sft2 = readFileSync(join(out2, "sft_blueprint_impl.jsonl"), "utf8").trim().split("\n").filter(Boolean);
+  assert.equal(sft2.length, 1, "H08 冷重建后也应导出 1 条 SFT");
+  assert.equal(Buffer.compare(readFileSync(join(out1, "pref_dpo_pairs.jsonl")), readFileSync(join(out2, "pref_dpo_pairs.jsonl"))), 0);
+});
+
+await check("8.5 R3(H09)：验收占位号 AF_NEW_1 领号替换为 AF1 后同步映射至 friction_events.jsonl", async () => {
+  const fx = createFixtureRepo("r3_h09");
+  initLedgerSeq(fx.repoDir);
+  const taskId = "T-20261201-std-h09";
+  const batchId = "B-20261201-std-h09";
+  const targetMod = "library/std/cmp/mod";
+  const spec: BatchSpec = {
+    batch_id: batchId,
+    workflow: "std_factory",
+    base_branch: "origin/develop",
+    mode: "serial",
+    auto_push_work_branch: true,
+    auto_merge_develop: true,
+    auto_push_develop: false,
+    defaults: {
+      impl_cli: "openai-chat",
+      impl_agent_id: "api-code",
+      impl_model: "qwen3-coder-32b",
+      impl_api_base_url: "http://127.0.0.1:11434/v1",
+      design_cli: "agy",
+      design_agent_id: "agy-design",
+      accept_cli: "claude",
+      accept_agent_id: "claude-acceptance",
+      prefix_tier: "syntax_card",
+      max_preflight_retries: 1,
+      max_auto_rework: 1,
+      max_rework_rounds: 3,
+      impl_timeout_sec: 120,
+      accept_timeout_sec: 120,
+    },
+    tasks: [
+      {
+        id: taskId,
+        title: "测试 AF_NEW_1 占位号回执映射",
+        handoff_path: "docs/handoff/" + taskId + ".md",
+        step0_required: false,
+        depends_on: [],
+        target_module: targetMod,
+      },
+    ],
+  };
+  addBatchToFixture(fx, spec, { ["docs/handoff/" + taskId + ".md"]: `# ${taskId}\n` });
+
+  const corpusOut = trackTmp("jenny_h09_corpus_");
+  const runner = new CrossPlatformTestRunner(fx.repoDir, fx.worktreesDir, async (inp) => {
+    const stage = inp.tag?.stage ?? "";
+    if (stage === "DESIGNING") {
+      writeText(join(inp.cwd, targetMod + ".jni"), VALID_CMP_JNI);
+      const sha = commitInDir(inp.cwd, "agy-design", taskId, "feat(std): design", [targetMod + ".jni"]);
+      const receipt: AgentReceipt = { verdict: "PASS", commit: sha, summary: "ok", unexpected_notes: [], process_friction: [] };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    if (stage === "ACCEPTING") {
+      const afPath = join(inp.cwd, "docs/ledger/ai_friction.md");
+      writeText(afPath, readFileSync(afPath, "utf8") + "| AF_NEW_1 | SKILL_GAP | 缺示例 | 开放（2026-12-01） |\n");
+      const hpAbs = join(inp.cwd, "docs/handoff/" + taskId + ".md");
+      writeText(hpAbs, readFileSync(hpAbs, "utf8") + "\n## 验收结论\n\n- **结论：** 已验收\n");
+      const sha = commitInDir(inp.cwd, "claude-acceptance", taskId, "docs(tests): accept with AF_NEW_1", ["docs/ledger/ai_friction.md", "docs/handoff/" + taskId + ".md"]);
+      const receipt: AgentReceipt = {
+        verdict: "PASS",
+        commit: sha,
+        summary: "已验收并登记摩擦 AF_NEW_1",
+        unexpected_notes: [],
+        process_friction: [],
+        friction_items: [
+          {
+            category: "SKILL_GAP",
+            summary: "缺少配对函数示例",
+            ledger_id: "AF_NEW_1",
+          },
+        ],
+      };
+      return { code: 0, receipt, rawLogPath: "" };
+    }
+    throw new Error("unexpected stage: " + stage);
+  });
+
+  const sessionFactory = makeScriptedSessionFactory(
+    { primary: ["```jenny\n" + VALID_CMP_JN + "```"] },
+    [],
+  );
+
+  const ctx = createContext({
+    root: fx.repoDir,
+    batchId,
+    runner,
+    notifier: makeSilentNotifier(),
+    worktreesRoot: fx.worktreesDir,
+    opts: { skipFetch: true, stdSessionFactory: sessionFactory, stdCorpusOutDir: corpusOut },
+  });
+
+  const r = await runBatch(ctx);
+  assert.equal(r.allDone, true);
+  assert.equal(ctx.state.tasks[taskId]!.state, "MERGED");
+
+  // 确认 ai_friction.md 与 friction_events.jsonl 均已同步为 AF1，零 AF_NEW_1 残留
+  const ledgerText = readFileSync(join(fx.repoDir, "docs/ledger/ai_friction.md"), "utf8");
+  assert.ok(ledgerText.includes("| AF1 |"), "台账应已替换为正式号 AF1");
+  assert.ok(!ledgerText.includes("AF_NEW_1"), "台账不得残留 AF_NEW_1");
+
+  const fricLines = readFileSync(join(corpusOut, "friction_events.jsonl"), "utf8").trim().split("\n").filter(Boolean);
+  assert.equal(fricLines.length, 1);
+  const ev = JSON.parse(fricLines[0]!) as Record<string, unknown>;
+  assert.equal(ev["ledger_id"], "AF1", "H09：friction_events.jsonl 的 ledger_id 必须同步映射为 AF1");
 });
 
 // ---------------------------------------------------------------------------

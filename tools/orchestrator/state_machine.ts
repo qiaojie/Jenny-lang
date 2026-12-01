@@ -18,7 +18,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
-import { addedLinesText, allocLedgerIds, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
+import { addedLinesText, allocLedgerIds, applyPlaceholderMap, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, removeStdDesignContext, renderAcceptWriteRules, writeStdDesignContext } from "./accept_rules.ts";
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
 import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
@@ -1841,6 +1841,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       return "stop";
     }
     let landedSha: string | undefined;
+    let placeholderMap: Map<string, string> | null = null;
     if (insp.commits > 0) {
       const err = landAcceptance(ctx, t, run, insp.head);
       if (err !== null) {
@@ -1877,6 +1878,7 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
           const next = applyPlaceholderMapToAdded(p.old, p.cur, map);
           if (next !== p.cur) writeFileSync(join(wt, p.f), next, "utf8");
         }
+        placeholderMap = map;
         const sha = commitPaths(ctx, t, d.accept_agent_id, "docs(ledger): 验收占位号替换为正式号（" + [...map.entries()].map(([k, v]) => k + "→" + v).join("、") + "）", texts);
         if (sha !== null) landedSha = sha;
         addFriction(ctx, t, "验收线新登记台账仍用占位号（" + [...map.keys()].join("、") + "），已由主控领号替换为 " + [...map.values()].join("、") + "；验收线可直接运行 node tools/ledger_seq.ts alloc 领正式号");
@@ -1895,12 +1897,20 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     t.accRun = undefined;
     if (isStd && r.friction_items !== undefined && r.friction_items.length > 0 && ts.target_module !== undefined) {
       try {
+        const resolvedFrictions =
+          placeholderMap === null || placeholderMap.size === 0
+            ? r.friction_items
+            : r.friction_items.map((item) =>
+                item.ledger_id === undefined
+                  ? item
+                  : { ...item, ledger_id: applyPlaceholderMap(item.ledger_id, placeholderMap!) },
+              );
         appendAcceptanceFrictions(ctx.root, {
           batchId: ctx.spec.batch_id,
           taskId: t.id,
           targetModule: ts.target_module,
           specCommit: shortOf(tip),
-          items: r.friction_items,
+          items: resolvedFrictions,
           ts: iso(ctx),
         });
       } catch (e) {
@@ -2301,6 +2311,27 @@ async function doStdDesigning(ctx: OrchContext, t: TaskRunState): Promise<StepOu
       else await blockSafe(ctx, t, { gate: "SPEC_RULING", title: "设计线请求人工裁定", resume: "DESIGNING", background: r.summary, evidence: r.summary });
       return "stop";
     }
+    if (r.verdict !== "PASS" && r.verdict !== "PASS_WITH_NOTES") {
+      addStepLog(t, {
+        at: iso(ctx), stage: "DESIGNING", title: "蓝图设计（回执 verdict 非法：" + r.verdict + "）", actor: designAgentId,
+        ...(call.modelUsed === undefined ? {} : { model: call.modelUsed }),
+        ...(call.effortUsed === undefined ? {} : { effort: call.effortUsed }),
+        agentMs: call.agentMs, testMs: 0, humanNote: "DESIGNING 阶段收到非法回执 verdict=" + r.verdict + "：" + r.summary, links: [],
+        ...(call.usageDelta === undefined ? {} : { usageDelta: call.usageDelta }),
+        ...(call.turns === undefined ? {} : { turns: call.turns }),
+        ...(call.costUsdDelta === undefined ? {} : { costUsdDelta: call.costUsdDelta }),
+      });
+      addIssue(ctx, t, "DESIGNING 非法回执", "verdict=" + r.verdict + "：" + r.summary);
+      await blockSafe(ctx, t, {
+        gate: "RUNTIME_ERROR",
+        title: "DESIGNING 回执 verdict 非法（" + r.verdict + "）",
+        resume: "DESIGNING",
+        background: "DESIGNING 阶段只允许返回 PASS / PASS_WITH_NOTES / NEED_HUMAN，实际收到 " + r.verdict + "，已失败关闭停下。",
+        evidence: r.summary,
+        note: "DESIGNING 非法回执",
+      });
+      return "stop";
+    }
 
     const tGate0 = nowOf(ctx).getTime();
     const gate = await runStdBlueprintGate(gateEnv, wt, {
@@ -2446,6 +2477,7 @@ async function doStdImplementing(ctx: OrchContext, t: TaskRunState): Promise<Ste
     ...(ctx.opts.stdCompilerRunner === undefined ? {} : { compilerRunner: ctx.opts.stdCompilerRunner }),
     ...(ctx.opts.stdJennyScriptPath === undefined ? {} : { jennyScriptPath: ctx.opts.stdJennyScriptPath }),
     ...(t.pendingNotes.length === 0 ? {} : { extraPromptNotes: [...t.pendingNotes] }),
+    rollbackPrimaryOnFailure: true,
     now: () => iso(ctx),
   });
 
@@ -2479,16 +2511,24 @@ async function doStdImplementing(ctx: OrchContext, t: TaskRunState): Promise<Ste
     const summaryText = ri === null
       ? "编码器上报 report_issue"
       : "[" + ri.issue_kind + "] " + ri.missing_or_conflict + " — " + ri.detail;
-    appendOrCreateStdTaskLog(wt, t.id, targetModule, "编码器诚实上报问题（REPORT_ISSUE）", [
+    const taskLogRel = appendOrCreateStdTaskLog(wt, t.id, targetModule, "编码器诚实上报问题（REPORT_ISSUE）", [
       "- **编码器**：`" + coderLabel + "`（" + d.impl_cli + " / " + modelName + "）",
       "- **问题类型**：`" + (ri?.issue_kind ?? "UNKNOWN") + "`",
       "- **缺失或冲突**：" + (ri?.missing_or_conflict ?? "—"),
       "- **详细说明**：" + (ri?.detail ?? "—"),
     ]);
+    const riCommitSha = commitPaths(
+      ctx,
+      t,
+      commitAgent,
+      "docs(tasks): 记录编码器上报问题（REPORT_ISSUE）",
+      [taskLogRel],
+    );
     addStepLog(t, {
       at: iso(ctx), stage: "IMPLEMENTING", title: "编码器上报问题（REPORT_ISSUE）", actor: commitAgent,
       model: modelName, agentMs: elapsedMs, testMs: 0, humanNote: "编码器诚实中止并上报问题：" + summaryText,
-      links: [logRel(t.id)],
+      ...(riCommitSha === null ? {} : { commit: riCommitSha }),
+      links: [taskLogRel],
       ...(stepUsage === undefined ? {} : { usageDelta: stepUsage }),
       ...(stepTurns === 0 ? {} : { turns: stepTurns }),
       ...(stepCostUsd === 0 ? {} : { costUsdDelta: stepCostUsd }),
