@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** 🔎 自检通过，待独立验收
-- **实现提交：** `6c28f1b0`（分支 `T-20261201-orch-std-2a-context-packer`，独立 worktree `F:/projects/.worktrees/jenny/T-20261201-orch-std-2a-context-packer`，起点 `develop @ 68f452cc`）
+- **实现提交：** `6c28f1b0`（初版）、`7b7efcf0`（返工 1：`R1` + `R2` 根治）（分支 `T-20261201-orch-std-2a-context-packer`，独立 worktree `F:/projects/.worktrees/jenny/T-20261201-orch-std-2a-context-packer`，起点 `develop @ 68f452cc`）
 - **所属计划：** [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（v3 定稿）§1.2、§2.3.1、§2.3.2、§4.2 `Orch-Std-2a`、§5 `FC-1`～`FC-3`
 - **交接单：** [`T-20261201-orch-std-2a-context-packer.md`](../../handoff/T-20261201-orch-std-2a-context-packer.md)
 
@@ -60,3 +60,37 @@
 ## 流程摩擦
 
 - Windows 主机上 4 套既有编排/预检/形式化测试依赖 POSIX shell、`tar` 与冒号分隔 `PATH`，导致无法在 Windows 原生终端一键跑通全部既有 `tools/tests/*_test.ts`；建议后续另开小单评估是否需要跨平台兼容或在文档中注明仅 Linux 验收环境执行。
+- 首轮自测对 `formatBlindTestFailureSummary` 仅采用手写 JSON 桩，未在自测中直接串联真实 `jenny.ts run --json` 子进程，遗漏了 `.jn` 运行期故障行号与 `.jni` 同行碰撞（`H08`）；返工轮已补齐真实子进程复验与单测夹具。
+
+---
+
+## 返工第 1 轮（针对独立验收 `69852adf` 发现 `R1` / `R2`）
+
+- **来源：** [`docs/tests/2026-12-01_orch_std_2a_context_packer_acceptance.md`](../../tests/2026-12-01_orch_std_2a_context_packer_acceptance.md) §5 必改清单 `R1`～`R2`。
+- **返工实现提交：** `7b7efcf0`（仅改本单新建的 `tools/orchestrator/context_packer.ts` 与 `tools/tests/context_packer_test.ts`，零修改任何既有文件）。
+
+### 修复表
+
+| 发现 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增单测 | 结论 |
+| :--- | :--- | :--- | :--- | :-: | :--- | :-: |
+| **`R1`（`H08`）** | 跨文件 `@<site>` 坐标未校验文件身份导致行号张冠李戴 | `extractFailLineFromDetail`（`@<file>:<line>[:<col>]`：同干 `.jn`、其他模块 `.jni`/`.jn`、Windows 盘符与正反斜杠相对/绝对路径）与 `extractLineFromOutcomeName`（单行断言 `<file>:<line>`） | 新增单一文件身份校验函数 `isSameJniSiteFile(siteFile, targetJniPath, hasKnownTargetPath)`：仅当点位文件为 `.jni` 且与目标蓝图指向同一路径（正斜杠+小写归一化相等，或相对/绝对路径按段边界后缀匹配）时才采纳行号；`.jn` 或其他 `.jni` 一律返回 `null`，落入块级被调目标汇总（单函数归该函数，多函数安全回退 `<模块入口>`） | **根本**（唯一路径匹配定义处，无特判） | `6.11`（`.jn` 同行碰撞多函数块）、`6.12`（其他模块 `other/mod.jni` Windows 路径碰撞）、`6.13`（`.jn` 故障落入单函数块） | 已关闭（待复验） |
+| **`R2`（`H09`）** | 盲目对含固定中文模板与合法函数槽位的整段 `summaryText` 做子串包含检查 + `name.includes(token)` 豁免补丁 | `assertBlindSummaryNoLeak` 对 4 类 `summaryText` 形态（前置未过 / 含失败项 / 不可执行 / 全通过）的校验 | 删除 `isAllowedSummaryToken` 补丁；改为**结构化白名单骨架校验 + 残余文本防泄题双锁**：① 全局硬拦 `.jni`/`.jn` 路径与 `:\d+` 坐标；② 逐行核验固定句式正则，并验证每条失败行的 `<fn>` ∈ `allowedTargetNames ∪ {"<模块入口>"}`、`<kind>` ∈ `VALID_OUTCOME_KINDS \ {"pass"}`；③ 对剥除固定骨架与认证槽位后的残余文本扫描 `testSourceLines` / `testLiterals` 并拒绝任何非空残余 | **根本**（结构化骨架与白名单槽位天然隔离模板与泄题，消除子串豁免补丁） | `6.14`（`test "验收测试"`/`"全部通过"`/`"被测函数"` 全通过）、`6.15`（中文测试名 + 独立占行 6+ 字符 `helper_fn` 失败） | 已关闭（待复验） |
+
+### 返工 G2 先红与 G4 实测
+
+- **G2 先红**：先追加 `6.11`～`6.15` 单测，实测 `60 通过 / 3 失败`（`6.11` 与 `6.12` 复现误归 `safe_fn`，`6.14` 复现误抛 `FC-3 防泄题熔断`）。
+- **G4 实测**：
+  - `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`：`0` 错误（退出码 `0`）；
+  - `node tools/tests/context_packer_test.ts`：**`64 / 64` 通过**（失败 `0`，退出码 `0`）；
+  - `node tools/tests/tickets_parse_test.ts`：`17 / 17` 通过（退出码 `0`）；`node tools/tests/ledger_seq_test.ts`：`14 / 14` 通过（退出码 `0`）；
+  - **真实 `jenny.ts run --strict-handles --json` 子进程端到端复验**：
+    - `REAL_H08`（`.jn` L9 除零与 `.jni` L9 `safe_fn` 行号碰撞）：实得 `断言 #1（被测函数 <模块入口>）：fault`；
+    - `REAL_H09_FAIL`（`test "验收测试"` 通过 + `test "被测函数"` 含独立占行 `helper_fn` 失败）：实得 `断言 #2（被测函数 helper_fn）：fail`；
+    - `REAL_H09_PASS`（中文测试名全通过）：实得 `黑盒验收测试全部通过（2/2）。`；
+  - **临时副本 5 刀撤回变异（`M1`～`M5`）**：**5 / 5 全部击杀（KILLED）**：
+    - `M1_R1_keep_fence_lines` → `exit=1`（组 1、3 熔断）
+    - `M2_dep_include_test_imports` → `exit=1`（`3.7`/`3.8`/`3.9` 失败）
+    - `M3_S2_warn_triggers_heal` → `exit=1`（`5.4` 失败）
+    - `M4_FC3_leak_detail` → `exit=1`（组 6 `FC-3` 熔断）
+    - `M5_R1_skip_site_file_check` → `exit=1`（`6.11`/`6.12` 失败）
+  - **修法性质汇总**：本轮返工共 2 项发现，均为**根本解决**（0 补丁、0 临时措施、`// TEMP` 仍为 0）。

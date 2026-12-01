@@ -113,3 +113,19 @@
 - **结论：** 退回返工
 - **Agent 和时间：** agy-acceptance，2026-12-01
 - **依据：** 隔离克隆副本实测 `tsc` `0` 错误、`context_packer_test.ts` `59/59`、`preflight.ts` 退出码 `0`、撤回变异 `M1`～`M4` `4/4` 击杀，五维留出探针 `H01`～`H07`、`H10` 通过；但真实编译器 `jenny.ts run --json` 对抗探针检出 `formatBlindTestFailureSummary` 两处缺陷：① `R1`（`H08`）：`extractFailLineFromDetail` 未校验 `@<file>:<line>:<col>` 是否属于目标 `.jni`，当 `.jn` 实现第 `L` 行发生运行期故障（如除零）且与 `.jni` `test` 块第 `L` 行碰撞时，误将 `.jni` 同行无辜函数 `safe_fn` 当成故障被测函数上报；② `R2`（`H09`）：`assertBlindSummaryNoLeak` 直接拿含固定中文模板的整段 `summaryText` 扫 `testLiterals` / `testSourceLines`，导致常规中文测试名（如 `test "验收测试"`、`test "被测函数"`）连全绿通过也误抛 `FC-3 防泄题熔断` 异常，分行书写的被测函数名同样误触熔断。请按验收报告 [`docs/tests/2026-12-01_orch_std_2a_context_packer_acceptance.md`](../tests/2026-12-01_orch_std_2a_context_packer_acceptance.md) §5 必改清单 `R1`～`R2` 在同分支完成 1 轮局部返工。
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方：** agy-code
+- **返工实现提交：** `7b7efcf0`（同分支 `T-20261201-orch-std-2a-context-packer`，仅修改本单新建的 `tools/orchestrator/context_packer.ts` 与 `tools/tests/context_packer_test.ts`，零修改任何既有文件）
+- **根因修复（对应验收报告 §5 `R1`～`R2`）：**
+  1. **`R1`（`H08`，根本解决）**：抽取单一路径身份校验函数 `isSameJniSiteFile(siteFile, targetJniPath, hasKnownTargetPath)` 供 `extractFailLineFromDetail` 与 `extractLineFromOutcomeName` 共用，仅当 `@<file>:<line>[:<col>]` 为 `.jni` 且与目标蓝图指向同一文件时才按行定位，`.jn` 与其他模块 `.jni` 一律返回 `null` 落入块级被调目标汇总（多函数块安全回退 `<模块入口>`，单函数块归属该函数）。
+  2. **`R2`（`H09`，根本解决）**：移除 `isAllowedSummaryToken` 豁免补丁，升级 `assertBlindSummaryNoLeak` 为**结构化白名单骨架校验 + 残余文本防泄题双锁**——全局硬拦 `.jni`/`.jn` 路径与 `:\d+` 坐标，逐行验证固定输出句式与槽位白名单，仅对剥离固定模板与认证槽位后的残余文本扫 `testSourceLines`/`testLiterals` 并拒绝任何非空残余。
+- **返工实测结果：**
+  - `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit`：`0` 错误（退出码 `0`）；
+  - `node tools/tests/context_packer_test.ts`：**`64 / 64` 通过**（新增 `6.11`～`6.15` 覆盖 `R1`/`R2`，先红复现后转绿）；
+  - 真实 `node compiler/src/jenny.ts run --strict-handles --json` 子进程复验：`REAL_H08`（回退 `<模块入口>`）、`REAL_H09_FAIL`（归属 `helper_fn`）、`REAL_H09_PASS`（`2/2` 全绿零误报）全部通过；
+  - 临时副本 5 刀撤回变异（`M1`～`M5`，含 `M4` 混入 `detail` 与 `M5` 跳过跨文件校验）：**`5 / 5` 击杀**；
+  - `tickets_parse_test.ts`（`17/17`）、`ledger_seq_test.ts`（`14/14`）通过。
+- **下一步：** 移交独立验收复核（分支未推送，主工作区未触碰）。
