@@ -17,6 +17,12 @@
       "task_id": "T-20261201-s2-7-2-domain-end",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-01T18:24:04.540Z"
+    },
+    {
+      "seed": 124262002,
+      "task_id": "T-20261201-s2-7-2-domain-end",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-01T18:54:27.570Z"
     }
   ]
 }
