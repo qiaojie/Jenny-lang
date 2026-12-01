@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261201-s2-6-3-gen-integration",
+  "seed_range": [696003000, 696004000],
+  "allocations": [
+    {
+      "seed": 696003000,
+      "task_id": "T-20261201-s2-6-3-gen-integration",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-01T18:38:30+09:00"
+    }
+  ]
+}

@@ -3,8 +3,8 @@
 // 运行：node src/jenny.ts <subcommand>   （Node v24.15.0 原生 TS，零依赖）
 // ============================================================================
 
-import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, resolve } from "node:path";
 import { repoRoot, syncArtifacts, checkArtifacts } from "./grammar/ebnf_sync.ts";
 import { checkRegistry, syncRegistry, REGISTRY_GEN_REL } from "./diagnostics/registry_sync.ts";
 import { checkAttrRegistry, syncAttrRegistry, ATTR_GEN_REL } from "./attributes/registry_sync.ts";
@@ -13,6 +13,9 @@ import { countNodeKinds, type ModuleFile } from "./frontend/surface_ast.ts";
 import { renderSpan } from "./frontend/span.ts";
 import { exportFileTerms } from "./frontend/term_export.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome } from "./backend/js/run.ts";
+import type { GcGuardAuditReport } from "./backend/lower/index.ts";
+import type { GcAuditMode } from "../runtime/gc_rt.ts";
+import type { GoldenStreamHeader } from "../runtime/golden_stream.ts";
 import { isValidGcPolicy, loadPackage, reachableModules, type GcPolicy, type LoadedPackage } from "./module/package.ts";
 import { frontendRun, frontendRunAll, siblingPath, toFileSpan, type CliDiagnostic, type GcPolicyOptions } from "./check_file.ts";
 import { parseErrorCode } from "./frontend/forbid.ts";
@@ -47,6 +50,9 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     不可执行的声明，即非零退出；--json 输出机器可读结果，其中
                                     check 字段为 passed / failed（未执行）/ skipped（--unchecked）。
                                     --strict-handles：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置（CI 用）。
+                                    --gc-audit=<off|normal|stress>：覆盖运行期 GC 审计档位（默认 normal）。
+                                    --gc-guard-audit：按确定性源码位置输出 GC 隐式守卫点位表（加 --json 写入严格 JSON）。
+                                    --golden-events[=<out.ndjson>]：记录并导出黄金事件流 v1（写文件或标准输出）。
                                     --unchecked：内部入口，跳过 check 把程序直接送进 jrt（验收、
                                     工具把反例送进运行时用），结果不代表程序合法
   node src/jenny.ts type-terms <file...>
@@ -256,15 +262,116 @@ function collectRunFiles(entryFile: string): { readonly files: string[]; readonl
   return { files, pkg };
 }
 
+type ParsedGcRunCli =
+  | {
+      readonly ok: true;
+      readonly gcAuditMode: GcAuditMode | undefined;
+      readonly gcGuardAudit: boolean;
+      readonly goldenEvents: boolean;
+      readonly goldenEventsPath: string | null;
+      readonly consumed: ReadonlySet<number>;
+    }
+  | { readonly ok: false; readonly error: string };
+
+function isValidGcAuditMode(v: string): v is GcAuditMode {
+  return v === "off" || v === "normal" || v === "stress";
+}
+
+/**
+ * 解析 `run` 子命令的 S2.6 GC 运行期调试选项：
+ *   --gc-audit=<off|normal|stress>（兼容空格分隔）
+ *   --gc-guard-audit
+ *   --golden-events[=<out.ndjson>]
+ */
+function parseGcRunCliArgs(args: readonly string[]): ParsedGcRunCli {
+  let gcAuditMode: GcAuditMode | undefined;
+  let gcGuardAudit = false;
+  let goldenEvents = false;
+  let goldenEventsPath: string | null = null;
+  const consumed = new Set<number>();
+  for (let i = 0; i < args.length; i += 1) {
+    const a = args[i]!;
+    if (a === "--gc-guard-audit") {
+      gcGuardAudit = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--golden-events") {
+      goldenEvents = true;
+      consumed.add(i);
+      continue;
+    }
+    if (a.startsWith("--golden-events=")) {
+      const p = a.slice("--golden-events=".length);
+      if (p === "") {
+        return { ok: false, error: "--golden-events= 后须提供输出文件路径" };
+      }
+      goldenEvents = true;
+      goldenEventsPath = p;
+      consumed.add(i);
+      continue;
+    }
+    if (a === "--gc-audit") {
+      const next = args[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        return { ok: false, error: "--gc-audit 缺少取值（可选：off | normal | stress）" };
+      }
+      if (!isValidGcAuditMode(next)) {
+        return { ok: false, error: `非法 --gc-audit 取值 "${next}"（可选：off | normal | stress）` };
+      }
+      gcAuditMode = next;
+      consumed.add(i);
+      consumed.add(i + 1);
+      i += 1;
+      continue;
+    }
+    if (a.startsWith("--gc-audit=")) {
+      const val = a.slice("--gc-audit=".length);
+      if (!isValidGcAuditMode(val)) {
+        return { ok: false, error: `非法 --gc-audit 取值 "${val}"（可选：off | normal | stress）` };
+      }
+      gcAuditMode = val;
+      consumed.add(i);
+      continue;
+    }
+  }
+  return { ok: true, gcAuditMode, gcGuardAudit, goldenEvents, goldenEventsPath, consumed };
+}
+
+function formatGcGuardAuditTable(report: GcGuardAuditReport): string {
+  const lines: string[] = [];
+  lines.push(
+    `gc-guard-audit（共 ${report.summary.total} 处：启用 ${report.summary.active}，消除 ${report.summary.elided}）：`,
+  );
+  if (report.entries.length === 0) {
+    lines.push("  （无 GC 隐式守卫点位）");
+    return lines.join("\n");
+  }
+  lines.push("  site\tfn\tkind\tpath\ttarget\tcaps\telided\treason");
+  for (const e of report.entries) {
+    lines.push(
+      `  ${e.site}\t${e.fnName}\t${e.kind}\t${e.pathText}\t${e.targetGcType}\t${e.capabilities.join(",")}\t${e.elided ? "yes" : "no"}\t${e.elideReason}`,
+    );
+  }
+  return lines.join("\n");
+}
+
 function cmdRun(args: string[]): number {
-  const runUsage = "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles]";
+  const runUsage =
+    "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
     console.error(runUsage);
     return 1;
   }
-  const file = args.find((a, i) => !gcCli.consumed.has(i) && !a.startsWith("--") && args[i - 1] !== "--fn");
+  const runCli = parseGcRunCliArgs(args);
+  if (!runCli.ok) {
+    console.error(runCli.error);
+    console.error(runUsage);
+    return 1;
+  }
+  const file = args.find((a, i) => !gcCli.consumed.has(i) && !runCli.consumed.has(i) && !a.startsWith("--") && args[i - 1] !== "--fn");
   if (file === undefined) {
     console.error(runUsage);
     return 1;
@@ -312,7 +419,17 @@ function cmdRun(args: string[]): number {
   // `--strict-handles`（J1）：轻微级事件（主柄析构撞存活 guard）按可恢复级故障处置，供 CI 拦下这类程序
   // `--elide-arena-checks` / `JENNY_ELIDE_ARENA_CHECKS=1`（决策 Q1 A6/B2）：默认关闭，显式开启 Arena 后端检查消除
   const elideArenaChecks = args.includes("--elide-arena-checks") || process.env.JENNY_ELIDE_ARENA_CHECKS === "1";
-  const ld = load(inputs, undefined, pkg, { strict: args.includes("--strict-handles") }, { elideArenaChecks });
+  const ld = load(
+    inputs,
+    undefined,
+    pkg,
+    {
+      strict: args.includes("--strict-handles"),
+      ...(runCli.gcAuditMode !== undefined ? { gcAuditMode: runCli.gcAuditMode } : {}),
+      ...(runCli.goldenEvents ? { goldenStream: true } : {}),
+    },
+    { elideArenaChecks },
+  );
   const decls = collectDecls(inputs.map((i) => i.ast));
   const outcomes: TestOutcome[] = [];
   if (fnName !== null) {
@@ -328,8 +445,45 @@ function cmdRun(args: string[]): number {
     for (const t of ld.tests) outcomes.push(runOne(ld, t.name, t.fn));
   }
   const bad = outcomes.filter((o) => RUN_NOT_PASS.includes(o.kind));
+  const guardReport: GcGuardAuditReport = ld.gcGuardAuditReport ?? {
+    schemaVersion: 1,
+    entries: [],
+    summary: { total: 0, elided: 0, active: 0 },
+  };
+  let goldenHeader: GoldenStreamHeader | null = null;
+  let goldenNdjson: string | null = null;
+  if (runCli.goldenEvents) {
+    goldenHeader = {
+      schema_version: 1,
+      kind: "stream_header",
+      backend: "jrt",
+      unit: basename(file),
+      gc_policy: gcCli.opts.gcPolicy ?? "cyclic",
+    };
+    goldenNdjson = ld.rt.serializeGoldenStream(goldenHeader);
+    if (runCli.goldenEventsPath !== null) {
+      const outDir = dirname(resolve(runCli.goldenEventsPath));
+      if (!existsSync(outDir)) mkdirSync(outDir, { recursive: true });
+      writeFileSync(runCli.goldenEventsPath, goldenNdjson, "utf8");
+    }
+  }
   if (json) {
-    console.log(JSON.stringify({ files, check: args.includes("--unchecked") ? "skipped" : "passed", unsupported: ld.unsupported, outcomes }, null, 2));
+    const payload: Record<string, unknown> = {
+      files,
+      check: args.includes("--unchecked") ? "skipped" : "passed",
+      unsupported: ld.unsupported,
+      outcomes,
+    };
+    if (runCli.gcGuardAudit) payload.gcGuardAudit = guardReport;
+    if (runCli.goldenEvents && runCli.goldenEventsPath === null && goldenHeader !== null) {
+      payload.goldenHeader = goldenHeader;
+      payload.goldenEvents = ld.rt.getGoldenEvents();
+    }
+    console.log(JSON.stringify(payload, null, 2));
+  } else if (runCli.goldenEvents && runCli.goldenEventsPath === null && goldenNdjson !== null) {
+    // 黄金事件流直出标准输出，保证 stdout 为纯 NDJSON；若同时开启 --gc-guard-audit 则输出到 stderr
+    process.stdout.write(goldenNdjson);
+    if (runCli.gcGuardAudit) console.error(formatGcGuardAuditTable(guardReport));
   } else {
     for (const u of ld.unsupported) console.log(`◇ 不可执行：${u}`);
     for (const o of outcomes) console.log(`${o.kind === "pass" ? "✓" : "✗"} ${o.name}：${o.kind}${o.detail !== "" ? `  ${o.detail}` : ""}${o.minor !== undefined ? `（轻微事件 ${o.minor} 条）` : ""}`);
@@ -339,6 +493,7 @@ function cmdRun(args: string[]): number {
       `run：${outcomes.length} 项，通过 ${outcomes.filter((o) => o.kind === "pass").length}，未通过 ${bad.length}${byKind === "" ? "" : `（${byKind}）`}${minorTotal > 0 ? `；轻微事件 ${minorTotal} 条` : ""}` +
         `${ld.unsupported.length > 0 ? `；不可执行的声明 ${ld.unsupported.length} 个` : ""}${args.includes("--unchecked") ? "；未经 check（--unchecked）" : ""}。`,
     );
+    if (runCli.gcGuardAudit) console.log(formatGcGuardAuditTable(guardReport));
   }
   // 任何一项不是 pass，或有生成不了的声明（◇ 不可执行），都不能报成功
   return bad.length > 0 || ld.unsupported.length > 0 ? 1 : 0;

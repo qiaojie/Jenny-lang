@@ -1570,5 +1570,49 @@ fn handle_own_res_exit() -> i64 {
   assertHasUserDrop("handle_own_res_exit", 1, "scope_exit drop hh");
 });
 
+test("S2.6-3 U3 site 口径与 gc_typeinfo 修正锁（栈复合视图退回 0 + SlotPut 仅 Full 携 T）", () => {
+  // 1) U3：guardAuditReport.entries[].site 必须为 <file>:<line>:<col> 且与表达式 span 精确对齐
+  const { program } = lowerOne(`
+struct Node { v: i64 }
+impl Node { fn get(self) -> i64 { return self.v } }
+struct Boxed { n: gc Node }
+fn f() -> i64 {
+  val b: Boxed = Boxed { n: new gc Node { v: 1 } }
+  b.n.v = 2
+  return b.n.get()
+}
+`, "u3_site.jn");
+  assert.ok(program.guardAuditReport.entries.length >= 2, "应记录写检查点与方法接收者守卫");
+  for (const e of program.guardAuditReport.entries) {
+    assert.match(e.site, /^u3_site\.jn:\d+:\d+$/, `U3：site 格式须对齐 gen.ts 的 file:line:col，得到 ${e.site}`);
+  }
+
+  // 2) 栈结构体含非拥有视图字段（dyn Trait）且无强 gc 时，registerTypeDesc 须退回 0 而不报错；但堆宿主内仍失败关闭
+  const { program: viewProg } = lowerOne(`
+trait Show { fn show(self) -> i64 }
+struct Leaf { v: i64 }
+struct StackWithView { d: dyn Show, k: i64 }
+fn g(s: StackWithView) -> i64 { return s.k }
+`, "stack_view.jn");
+  assert.equal(viewProg.typeTable.length, 1, "栈上仅含非拥有视图字段的结构体不得产生冗余类型表项");
+
+  // 3) SlotPut<gc Node>：仅 Full(T) 变体携带元素描述符，Placed(isize) 不得被误标为携带 gc
+  const { program: spProg } = lowerOne(`
+struct Node { v: i64 }
+fn h() -> i64 {
+  var sb: SlotBuf<gc Node> = SlotBuf.new(2)
+  val p: SlotPut<gc Node> = sb.put(own new gc Node { v: 7 })
+  return match p {
+    SlotPut.Placed(i) -> i
+    SlotPut.Full(n) -> n.v
+  }
+}
+`, "slot_put_desc.jn");
+  const spDesc = spProg.typeTable.find((e) => e.desc.kind === "enum" && e.desc.typeKey === "SlotPut")?.desc;
+  assert.ok(spDesc !== undefined && spDesc.kind === "enum", "应合成 SlotPut 枚举描述符");
+  const vNames = spDesc.variants.map((v) => v.name);
+  assert.deepEqual(vNames, ["Full"], "SlotPut 仅 Full 变体携带强 gc，Placed(isize) 不得列入");
+});
+
 console.log(`\ngc_lower_tests：${passed} 通过，${failed} 失败`);
 if (failed > 0) process.exit(1);

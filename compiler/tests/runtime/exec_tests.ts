@@ -10,13 +10,23 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { load, type Loaded, parseSource, runOne, type TestOutcome, Unrunnable } from "../../src/backend/js/run.ts";
+import { collectDecls, drive, driveRet, load, type Loaded, parseSource, runOne, type TestOutcome, Unrunnable } from "../../src/backend/js/run.ts";
 import { checkFile, frontendRun } from "../../src/check_file.ts";
 import { coreOf } from "../../src/core/lower.ts";
-import { tsDictKeyOf } from "../../src/backend/js/gen.ts";
+import { JsGen, tsDictKeyOf } from "../../src/backend/js/gen.ts";
 import { canonicalTypeParts, evalLayout, UnresolvedConstArgError } from "../../src/sema/type_id.ts";
-import { checkerVerdict, isBad, unitOutcome } from "../../src/backend/js/corpus.ts";
+import {
+  checkerVerdict,
+  classifyFuzzEval,
+  classifyNegOutcomes,
+  classifyRefExecUnit,
+  isBad,
+  isGcAuditViolation,
+  specCorpus,
+  unitOutcome,
+} from "../../src/backend/js/corpus.ts";
 import { Runtime, type RuntimeOptions, type Value } from "../../runtime/jrt.ts";
+import { validateGoldenEvent, validateGoldenHeader, type GoldenStreamHeader } from "../../runtime/golden_stream.ts";
 
 const compilerDir = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -7257,6 +7267,981 @@ test("D324 导入闭包与根包锚点 CLI：同包/跨包/依赖测试区拦截
     assert.ok(r7Miss.current.segs.flatMap((s) => s.diagnostics).some((d) => d.code === "E0201_USE_AFTER_OWN"));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ============================================================================
+// S2.6-3：gen.ts / run.ts 全量接入共用降级层、D330 根治、默认 normal 与 20 格压力矩阵
+// ============================================================================
+
+/** 零诊断前置校验 + 以指定 RuntimeOptions 装载并运行指定零参函数（断言 pass 与精确返回值） */
+function runGcCheckedStress(src: string, fnName: string, expected: bigint, file = "s26_matrix.jn", opts: RuntimeOptions = { gcAuditMode: "stress" }): Loaded {
+  const verdict = checkerVerdict({
+    id: file,
+    corpus: "spec_corpus",
+    files: [{ name: file, text: src }],
+    knownGap: false,
+  });
+  assert.equal(verdict.verdict, "accepted", `${file} 须过 jenny check 零诊断前置，实得 codes=${JSON.stringify(verdict.codes)}`);
+  const { inputs, parseErrors } = parseSource(src, file);
+  assert.deepEqual(parseErrors, [], `${file} 解析应无错误`);
+  const ld = load(inputs, 1_000_000, null, opts);
+  assert.deepEqual(ld.unsupported, [], `${file} 不应含不可执行声明`);
+  let got: bigint | undefined;
+  const outcome = runOne(ld, fnName, () => {
+    const f = ld.fns[fnName];
+    assert.ok(f !== undefined, `${file} 找不到函数 ${fnName}`);
+    const v = f();
+    got = intOf(v);
+    return v;
+  });
+  assert.equal(outcome.kind, "pass", `${file}:${fnName} 在 gcAuditMode=${opts.gcAuditMode ?? "default"} 下应 pass，实得 ${outcome.kind}: ${outcome.detail}`);
+  assert.equal(got, expected, `${file}:${fnName} 返回值不符`);
+  return ld;
+}
+
+test("S2.6-3 默认值锁（S11）：Runtime 默认 gcAuditMode 为 normal 且含 gc 程序触发审计", () => {
+  const rt = new Runtime();
+  assert.equal(rt.getGcDomainForTest().auditMode, "normal", "Runtime 默认 gcAuditMode 必须为 normal");
+  const ld = runGcCheckedStress(`
+struct Node { v: i64 }
+fn main() -> i64 {
+  val a: gc Node = new gc Node { v: 10 }
+  val b: gc Node = new gc Node { v: 32 }
+  return a.v + b.v
+}
+`, "main", 42n, "s26_default_normal.jn", {});
+  assert.ok(ld.rt.getGcDomainForTest().auditStats.safepointChecks > 0, "默认 normal 模式下含 gc 程序须至少执行 1 次安全点审计");
+});
+
+test("S2.6-3 D330 回归（S8）：自动驱动构参 5 形态（Vec / struct / enum / 元组 / 多 own 实参）在 stress 下 pass", () => {
+  const cases: { name: string; src: string; fn: string; expect: string }[] = [
+    {
+      name: "r01_driver_vec_gc",
+      src: `
+struct Node { v: i64 }
+fn f(xs: Vec<gc Node>) -> i64 {
+  return xs.len()
+}
+`,
+      fn: "f",
+      expect: "2",
+    },
+    {
+      name: "d330_struct_gc",
+      src: `
+struct Node { v: i64 }
+struct Pair { a: gc Node, b: gc Node }
+fn f(p: Pair) -> i64 {
+  return p.a.v + p.b.v
+}
+`,
+      fn: "f",
+      expect: "2",
+    },
+    {
+      name: "d330_enum_gc",
+      src: `
+struct Node { v: i64 }
+enum E { Two(gc Node, gc Node), Empty }
+fn f(e: E) -> i64 {
+  return match e {
+    E.Two(a, b) -> a.v + b.v
+    E.Empty -> 0
+  }
+}
+`,
+      fn: "f",
+      expect: "2",
+    },
+    {
+      name: "d330_tuple_gc",
+      src: `
+struct Node { v: i64 }
+fn f(t: (gc Node, gc Node)) -> i64 {
+  return t.p0.v + t.p1.v
+}
+`,
+      fn: "f",
+      expect: "2",
+    },
+    {
+      name: "d330_multi_own_gc",
+      src: `
+struct Node { v: i64 }
+fn f(own a: gc Node, own b: gc Node, own c: Vec<gc Node>) -> i64 {
+  return a.v + b.v + c.len()
+}
+`,
+      fn: "f",
+      expect: "4",
+    },
+  ];
+  for (const tc of cases) {
+    const file = `${tc.name}.jn`;
+    const verdict = checkerVerdict({ id: file, corpus: "spec_corpus", files: [{ name: file, text: tc.src }], knownGap: false });
+    assert.equal(verdict.verdict, "accepted", `${tc.name} 须零诊断，实得 ${JSON.stringify(verdict.codes)}`);
+    const { inputs, parseErrors } = parseSource(tc.src, file);
+    assert.deepEqual(parseErrors, []);
+    const ld = load(inputs, 1_000_000, null, { gcAuditMode: "stress" });
+    const decls = collectDecls(inputs.map((i) => i.ast));
+    const fnDecl = decls.fns.get(tc.fn);
+    assert.ok(fnDecl !== undefined);
+    const { outcome, value } = driveRet(ld, fnDecl, decls, 0);
+    assert.equal(outcome.kind, "pass", `${tc.name} stress 驱动须 pass，实得 ${outcome.kind}: ${outcome.detail}`);
+    assert.equal(value, tc.expect, `${tc.name} 返回值不符`);
+  }
+});
+
+test("S2.6-3 端到端压力矩阵 ①～④：直接根、W2-4 借用与 mut 形参覆写、模式绑定、KA 守卫保活", () => {
+  // ① 具名 val / var gc T 与 gc? T
+  runGcCheckedStress(`
+struct Node { v: i64 }
+fn m1() -> i64 {
+  val a: gc Node = new gc Node { v: 7 }
+  var b: gc? Node = null
+  b = new gc Node { v: 13 }
+  val c: gc Node = new gc Node { v: 20 }
+  return if b != null { a.v + b.v + c.v } else { 0 }
+}
+`, "m1", 40n, "m01_direct.jn");
+
+  // ② 默认只读借用形参 f(x: gc T) 与 mut 形参 f(mut x: gc T) 覆写刷新（含跨帧链与覆写后安全点）
+  runGcCheckedStress(`
+struct Node { v: i64 }
+fn read_param(x: gc Node) -> i64 {
+  val t: gc Node = new gc Node { v: 5 }
+  return x.v + t.v
+}
+fn mut_overwrite(mut x: gc Node) -> i64 {
+  val old_v: i64 = x.v
+  x = new gc Node { v: old_v + 10 }
+  val t: gc Node = new gc Node { v: 3 }
+  return x.v + t.v
+}
+fn forward_mut(mut p: gc Node) -> i64 {
+  val r: i64 = mut_overwrite(mut p)
+  val t2: gc Node = new gc Node { v: 1 }
+  return r + p.v + t2.v
+}
+fn m2() -> i64 {
+  var g: gc Node = new gc Node { v: 4 }
+  val r1: i64 = read_param(g)
+  val r2: i64 = forward_mut(mut g)
+  return r1 + r2 + g.v
+}
+`, "m2", 55n, "m02_w24_params.jn");
+
+  // ③ 模式绑定（match / if is / val 解构）
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct Box2 { a: gc Node, b: i64 }
+enum Opt { Some(gc Node), None }
+fn m3() -> i64 {
+  val o: Opt = Opt.Some(new gc Node { v: 11 })
+  val r1: i64 = match o {
+    Opt.Some(n) -> {
+      val tmp: gc Node = new gc Node { v: 2 }
+      n.v + tmp.v
+    }
+    Opt.None -> 0
+  }
+  val opt2: gc? Node = new gc Node { v: 9 }
+  var r2: i64 = 0
+  if opt2 is some(x) {
+    val tmp2: gc Node = new gc Node { v: 3 }
+    r2 = x.v + tmp2.v
+  }
+  val bx: Box2 = Box2 { a: new gc Node { v: 5 }, b: 6 }
+  val Box2 { a: na, b: nb } = bx
+  val tmp3: gc Node = new gc Node { v: 1 }
+  return r1 + r2 + na.v + nb + tmp3.v
+}
+`, "m3", 37n, "m03_pattern_bind.jn");
+
+  // ④ KA 隐式守卫跨别名断边保活期间触发安全点（旧 Child 仅由 temp_ka_guard 保根）
+  runGcCheckedStress(`
+struct Child { v: i64 }
+impl Child {
+  fn read_after(self, cb: fn() -> void) -> i64 {
+    cb()
+    val trig: gc Child = new gc Child { v: 1 }
+    return self.v + trig.v
+  }
+}
+struct Owner { child: gc Child }
+fn m4() -> i64 {
+  val c: gc Child = new gc Child { v: 42 }
+  val wc: gc(weak) Child = c.weak()
+  val o1: gc Owner = new gc Owner { child: c }
+  drop c
+  val o2: gc Owner = o1
+  val kill = fn[copy o2]() -> void { o2.child = new gc Child { v: 1 } }
+  val got: i64 = o1.child.read_after(kill)
+  if wc.is_alive() { return -1 }
+  return got
+}
+`, "m4", 43n, "m04_ka_guard.jn");
+});
+
+test("S2.6-3 端到端压力矩阵 ⑤～⑬：第 1 类复合根宿主全矩阵（含记录载荷枚举 U9 与栈闭包）", () => {
+  // ⑤ 内联 struct 与嵌套 struct
+  runGcCheckedStress(`
+struct Node { v: i64 }
+struct Inner { a: gc Node, k: i64 }
+struct Outer { inn: Inner, b: gc Node }
+fn m5() -> i64 {
+  val o: Outer = Outer { inn: Inner { a: new gc Node { v: 3 }, k: 4 }, b: new gc Node { v: 5 } }
+  val t: gc Node = new gc Node { v: 6 }
+  return o.inn.a.v + o.inn.k + o.b.v + t.v
+}
+`, "m5", 18n, "m05_nested_struct.jn");
+
+  // ⑥ 元组 (gc T, i64)
+  runGcCheckedStress(`
+struct Node { v: i64 }
+fn m6() -> i64 {
+  val p: (gc Node, i64) = (new gc Node { v: 12 }, 8)
+  val t: gc Node = new gc Node { v: 4 }
+  return p.p0.v + p.p1 + t.v
+}
+`, "m6", 24n, "m06_tuple.jn");
+
+  // ⑦ 定长数组 [3]gc T
+  runGcCheckedStress(`
+struct Node { v: i64 }
+fn m7() -> i64 {
+  val arr: [3]gc Node = [new gc Node { v: 2 }, new gc Node { v: 3 }, new gc Node { v: 5 }]
+  val t: gc Node = new gc Node { v: 7 }
+  return arr[0].v + arr[1].v + arr[2].v + t.v
+}
+`, "m7", 17n, "m07_array.jn");
+
+  // ⑧ Vec<gc T> 与 Vec<heap NodeWithGc>
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Wrap { leaf: gc Leaf }
+fn m8() -> i64 {
+  var xs: Vec<gc Leaf> = Vec.new()
+  xs.push(new gc Leaf { v: 1 })
+  xs.push(new gc Leaf { v: 2 })
+  var bs: Vec<heap Wrap> = Vec.new()
+  bs.push(new heap Wrap { leaf: new gc Leaf { v: 10 } })
+  bs.push(new heap Wrap { leaf: new gc Leaf { v: 20 } })
+  val t: gc Leaf = new gc Leaf { v: 5 }
+  return xs[0].v + xs[1].v + bs[0].leaf.v + bs[1].leaf.v + t.v
+}
+`, "m8", 38n, "m08_vec.jn");
+
+  // ⑨ SlotBuf<gc T>（稀疏占用槽位）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+fn m9() -> i64 {
+  var sb: SlotBuf<gc Leaf> = SlotBuf.new(4)
+  val _p1: SlotPut<gc Leaf> = sb.put(own new gc Leaf { v: 11 })
+  val _p2: SlotPut<gc Leaf> = sb.put(own new gc Leaf { v: 22 })
+  val removed: gc? Leaf = sb.take(0)
+  val _p3: SlotPut<gc Leaf> = sb.put(own new gc Leaf { v: 33 })
+  val t: gc Leaf = new gc Leaf { v: 4 }
+  val r0: i64 = if removed != null { removed.v } else { 0 }
+  return r0 + sb.len() + t.v
+}
+`, "m9", 17n, "m09_slotbuf.jn");
+
+  // ⑩ 带标签 enum（多变体切换，含记录载荷枚举 U9 与无 gc 变体）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+enum Msg {
+  Rec { a: i64, g: gc Leaf, b: i64 },
+  Tup(gc Leaf, i64),
+  Plain(i64)
+}
+fn m10() -> i64 {
+  var m: Msg = Msg.Rec { a: 1, g: new gc Leaf { v: 10 }, b: 2 }
+  val t1: gc Leaf = new gc Leaf { v: 3 }
+  val s1: i64 = match m {
+    Msg.Rec { a, g, b } -> a + g.v + b
+    Msg.Tup(g, k) -> g.v + k
+    Msg.Plain(k) -> k
+  }
+  m = Msg.Tup(new gc Leaf { v: 20 }, 4)
+  val t2: gc Leaf = new gc Leaf { v: 5 }
+  val s2: i64 = match m {
+    Msg.Rec { a, g, b } -> a + g.v + b
+    Msg.Tup(g, k) -> g.v + k
+    Msg.Plain(k) -> k
+  }
+  m = Msg.Plain(6)
+  val t3: gc Leaf = new gc Leaf { v: 7 }
+  return s1 + s2 + t1.v + t2.v + t3.v + 6
+}
+`, "m10", 58n, "m10_enum_record.jn");
+
+  // ⑪ 非 gc 复合体的 T? 与 T ! E（仅追踪 ok 侧）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+error MyErr { Boom }
+fn make_ok(flag: bool) -> (gc Leaf, i64) ! MyErr {
+  if !flag { raise MyErr.Boom }
+  val g: gc Leaf = new gc Leaf { v: 15 }
+  return (g, 5)
+}
+fn m11() -> i64 {
+  var opt: (gc Leaf, i64)? = (new gc Leaf { v: 8 }, 2)
+  val t1: gc Leaf = new gc Leaf { v: 1 }
+  val r1: i64 = if opt is some(p) { p.p0.v + p.p1 } else { 0 }
+  val res: (gc Leaf, i64) ! MyErr = make_ok(true)
+  val t2: gc Leaf = new gc Leaf { v: 3 }
+  val r2: i64 = match res {
+    ok(p) -> p.p0.v + p.p1
+    err(_) -> 0
+  }
+  val bad: (gc Leaf, i64) ! MyErr = make_ok(false)
+  val t3: gc Leaf = new gc Leaf { v: 4 }
+  val r3: i64 = match bad {
+    ok(_) -> 100
+    err(_) -> 7
+  }
+  return r1 + r2 + r3 + t1.v + t2.v + t3.v
+}
+`, "m11", 45n, "m11_nullable_result.jn");
+
+  // ⑫ 多层独占盒 gc → heap Mid → heap Inner → gc 跨堆环（退出前拆环，并验证未拆环仍由 T17 拦住）
+  runGcCheckedStress(`
+struct Inner { next: gc? Cyc, v: i64 }
+struct Mid { inner: heap Inner }
+struct Cyc { h: heap Mid, v: i64 }
+fn m12() -> i64 {
+  val a: gc Cyc = new gc Cyc { h: new heap Mid { inner: new heap Inner { next: null, v: 10 } }, v: 1 }
+  val b: gc Cyc = new gc Cyc { h: new heap Mid { inner: new heap Inner { next: a, v: 20 } }, v: 2 }
+  a.h.inner.next = b
+  val t: gc Cyc = new gc Cyc { h: new heap Mid { inner: new heap Inner { next: null, v: 30 } }, v: 3 }
+  val ans: i64 = a.v + b.v + a.h.inner.v + b.h.inner.v + t.h.inner.v
+  // §5.2：测试退出前显式置 null 拆环（T17 留给 S2.7 退役）
+  a.h.inner.next = null
+  b.h.inner.next = null
+  return ans
+}
+`, "m12", 63n, "m12_nested_heap_cycle.jn");
+
+  // ⑬ 栈闭包环境 fn[copy g, x = o.f]
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Boxed { v: i64 }
+fn apply(f: fn() -> i64) -> i64 {
+  val trig: gc Leaf = new gc Leaf { v: 2 }
+  return f() + trig.v
+}
+fn m13() -> i64 {
+  val g: gc Leaf = new gc Leaf { v: 10 }
+  val o: gc Boxed = new gc Boxed { v: 20 }
+  val f: fn() -> i64 = fn[copy g, x = o.v]() -> i64 {
+    val t: gc Leaf = new gc Leaf { v: 3 }
+    return g.v + x + t.v
+  }
+  val mid: gc Leaf = new gc Leaf { v: 4 }
+  return apply(f) + mid.v
+}
+`, "m13", 39n, "m13_stack_closure.jn");
+});
+
+test("S2.6-3 端到端压力矩阵 ⑭～⑰：擦除载体（heap/gc fn、heap/gc dyn）与句柄表 Live/Deferred", () => {
+  // ⑭ heap fn[copy g] 与 gc fn[copy g]
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+fn m14() -> i64 {
+  val g1: gc Leaf = new gc Leaf { v: 10 }
+  val g2: gc Leaf = new gc Leaf { v: 20 }
+  val hf: heap fn() -> i64 = new heap fn[copy g1]() -> i64 {
+    val t: gc Leaf = new gc Leaf { v: 1 }
+    return g1.v + t.v
+  }
+  val gf: gc fn() -> i64 = new gc fn[copy g2]() -> i64 {
+    val t: gc Leaf = new gc Leaf { v: 2 }
+    return g2.v + t.v
+  }
+  val trig: gc Leaf = new gc Leaf { v: 3 }
+  return hf() + gf() + trig.v
+}
+`, "m14", 36n, "m14_erased_fn.jn");
+
+  // ⑮ heap dyn Trait 与 gc dyn Trait（含无 gc 具体类型 typeIdx=0 对照）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+trait Score { fn score(self) -> i64 }
+struct WithGc { leaf: gc Leaf }
+struct NoGc { n: i64 }
+impl Score for WithGc { fn score(self) -> i64 { return self.leaf.v } }
+impl Score for NoGc { fn score(self) -> i64 { return self.n } }
+fn m15() -> i64 {
+  val hd1: heap dyn Score = new heap WithGc { leaf: new gc Leaf { v: 11 } }
+  val hd0: heap dyn Score = new heap NoGc { n: 22 }
+  val gd1: gc dyn Score = new gc WithGc { leaf: new gc Leaf { v: 33 } }
+  val gd0: gc dyn Score = new gc NoGc { n: 44 }
+  val trig: gc Leaf = new gc Leaf { v: 5 }
+  return hd1.score() + hd0.score() + gd1.score() + gd0.score() + trig.v
+}
+`, "m15", 115n, "m15_erased_dyn.jn");
+
+  // ⑯ 句柄表 Live：handle(own) WrapperWithGc
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Wrap { leaf: gc Leaf }
+fn m16() -> i64 ! HandleError {
+  val h: handle(own) Wrap = new handle Wrap { leaf: new gc Leaf { v: 42 } }
+  val trig: gc Leaf = new gc Leaf { v: 8 }
+  val w: handle Wrap = h.weak()
+  val g: borrow Wrap = w.get()?
+  return g.leaf.v + trig.v
+}
+`, "m16", 50n, "m16_handle_live.jn");
+
+  // ⑰ 句柄表 Deferred（主柄已析构、活跃 borrow guard 保活含 gc 载荷期间触发安全点）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Wrap { leaf: gc Leaf }
+fn m17() -> i64 ! HandleError {
+  val h: handle(own) Wrap = new handle Wrap { leaf: new gc Leaf { v: 30 } }
+  val w: handle Wrap = h.weak()
+  val g: borrow Wrap = w.get()?
+  drop h
+  val trig: gc Leaf = new gc Leaf { v: 12 }
+  return g.leaf.v + trig.v
+}
+`, "m17", 42n, "m17_handle_deferred.jn");
+});
+
+test("S2.6-3 端到端压力矩阵 ⑱（6 类无名临时逐类一格）、⑲（死槽清零）与 ⑳（4 个钩子安全点正例）", () => {
+  // ⑱-1 实参中间值 temp_arg
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+fn mk(n: i64) -> gc Leaf { return new gc Leaf { v: n } }
+fn add2(own a: gc Leaf, own b: gc Leaf) -> i64 { return a.v + b.v }
+fn m18_1() -> i64 {
+  return add2(own mk(10), own mk(20))
+}
+`, "m18_1", 30n, "m18_1_temp_arg.jn");
+
+  // ⑱-2 方法链临时接收者 temp_recv
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+impl Leaf {
+  fn add_with(self, other: gc Leaf) -> i64 { return self.v + other.v }
+}
+fn mk(n: i64) -> gc Leaf { return new gc Leaf { v: n } }
+fn m18_2() -> i64 {
+  return mk(11).add_with(mk(22))
+}
+`, "m18_2", 33n, "m18_2_temp_recv.jn");
+
+  // ⑱-3 构造已求值字段 temp_ctor_field
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Pair { a: gc Leaf, b: gc Leaf }
+fn mk(n: i64) -> gc Leaf { return new gc Leaf { v: n } }
+fn m18_3() -> i64 {
+  val p: Pair = Pair { a: mk(7), b: mk(8) }
+  val g: gc Pair = new gc Pair { a: mk(9), b: mk(10) }
+  return p.a.v + p.b.v + g.a.v + g.b.v
+}
+`, "m18_3", 34n, "m18_3_temp_ctor_field.jn");
+
+  // ⑱-4 返回中值跨越 ensures 与局部析构钩子（S4 变异目标）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct AllocHook { tag: i64 }
+impl AllocHook {
+  fn drop(own self) -> void {
+    val tmp: gc Leaf = new gc Leaf { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+fn ret_across_hook() -> gc Leaf
+  ensures result.v == 55
+{
+  val hook: AllocHook = AllocHook { tag: 99 }
+  val ret: gc Leaf = new gc Leaf { v: 55 }
+  return ret
+}
+fn m18_4() -> i64 {
+  val g: gc Leaf = ret_across_hook()
+  return g.v
+}
+`, "m18_4", 55n, "m18_4_temp_ret.jn");
+
+  // ⑱-5 match / for 无名宿主 temp_host
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+enum Opt { Some(gc Leaf), None }
+fn mk_opt(n: i64) -> Opt { return Opt.Some(new gc Leaf { v: n }) }
+fn mk_vec() -> Vec<gc Leaf> {
+  var v: Vec<gc Leaf> = Vec.new()
+  v.push(new gc Leaf { v: 3 })
+  v.push(new gc Leaf { v: 4 })
+  return v
+}
+fn m18_5() -> i64 {
+  val a: i64 = match mk_opt(10) {
+    Opt.Some(x) -> {
+      val t: gc Leaf = new gc Leaf { v: 1 }
+      x.v + t.v
+    }
+    Opt.None -> 0
+  }
+  var sum: i64 = a
+  for item in mk_vec() {
+    val t: gc Leaf = new gc Leaf { v: 2 }
+    sum = sum + item.v + t.v
+  }
+  return sum
+}
+`, "m18_5", 22n, "m18_5_temp_host.jn");
+
+  // ⑱-6 KA 守卫槽 temp_ka_guard
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Box1 { opt: gc? Leaf }
+fn m18_6() -> i64 {
+  val b: gc Box1 = new gc Box1 { opt: new gc Leaf { v: 25 } }
+  if b.opt != null {
+    val t: gc Leaf = new gc Leaf { v: 5 }
+    return b.opt.v + t.v
+  }
+  return 0
+}
+`, "m18_6", 30n, "m18_6_temp_ka.jn");
+
+  // ⑲ 死槽置 NULL（own x 移交、覆写 x = new_gc、显式 drop x 后紧接分配安全点；S3 变异目标）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+fn take_it(own x: gc Leaf) -> i64 {
+  val t: gc Leaf = new gc Leaf { v: 1 }
+  return x.v + t.v
+}
+fn m19() -> i64 {
+  val a: gc Leaf = new gc Leaf { v: 10 }
+  val keep_a: gc Leaf = a
+  val r1: i64 = take_it(own a)
+  val t1: gc Leaf = new gc Leaf { v: 2 }
+  var b: gc Leaf = new gc Leaf { v: 20 }
+  val keep_b: gc Leaf = b
+  b = new gc Leaf { v: 30 }
+  val t2: gc Leaf = new gc Leaf { v: 3 }
+  val c: gc Leaf = new gc Leaf { v: 40 }
+  val keep_c: gc Leaf = c
+  drop c
+  val t3: gc Leaf = new gc Leaf { v: 4 }
+  return r1 + keep_a.v + keep_b.v + b.v + keep_c.v + t1.v + t2.v + t3.v
+}
+`, "m19", 120n, "m19_nullify.jn");
+
+  // ⑳-1 作用域退出先析构后摘根（S6 变异目标）
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Hook { k: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val t: gc Leaf = new gc Leaf { v: self.k }
+    val _v: i64 = t.v
+  }
+}
+struct WithHook { g: gc Leaf, f: Hook }
+fn m20_1() -> i64 {
+  val a: gc Leaf = new gc Leaf { v: 11 }
+  if true {
+    val w: WithHook = WithHook { g: new gc Leaf { v: 22 }, f: Hook { k: 3 } }
+    val _x: i64 = w.g.v
+  }
+  return a.v
+}
+`, "m20_1", 11n, "m20_1_scope_exit_hook.jn");
+
+  // ⑳-2 语句临时 tend 析构钩子内分配 gc
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Hook { k: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val t: gc Leaf = new gc Leaf { v: self.k }
+    val _v: i64 = t.v
+  }
+}
+fn mk_hook(k: i64) -> Hook { return Hook { k } }
+fn m20_2() -> i64 {
+  val keep: gc Leaf = new gc Leaf { v: 19 }
+  val _k: i64 = mk_hook(7).k
+  return keep.v
+}
+`, "m20_2", 19n, "m20_2_tend_hook.jn");
+
+  // ⑳-3 assign 覆写含 gc 复合旧值触发旧值钩子内分配 gc
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Hook { k: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val t: gc Leaf = new gc Leaf { v: self.k }
+    val _v: i64 = t.v
+  }
+}
+struct BoxH { g: gc Leaf, h: Hook }
+fn m20_3() -> i64 {
+  var b: BoxH = BoxH { g: new gc Leaf { v: 10 }, h: Hook { k: 1 } }
+  b = BoxH { g: new gc Leaf { v: 25 }, h: Hook { k: 2 } }
+  return b.g.v
+}
+`, "m20_3", 25n, "m20_3_assign_hook.jn");
+
+  // ⑳-4 嵌套复合结构体部分析构计数口径
+  runGcCheckedStress(`
+struct Leaf { v: i64 }
+struct Hook { k: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val t: gc Leaf = new gc Leaf { v: self.k }
+    val _v: i64 = t.v
+  }
+}
+struct Inner { h: gc Leaf, f2: Hook }
+struct Outer { inner: Inner, f1: Hook }
+fn m20_4() -> i64 {
+  val outer_keep: gc Leaf = new gc Leaf { v: 41 }
+  if true {
+    val o: Outer = Outer { inner: Inner { h: new gc Leaf { v: 9 }, f2: Hook { k: 2 } }, f1: Hook { k: 1 } }
+    val _v: i64 = o.inner.h.v
+  }
+  return outer_keep.v
+}
+`, "m20_4", 41n, "m20_4_nested_partial_drop.jn");
+});
+
+test("S2.6-3 黄金事件流 v1 合同夹具：3 份夹具覆盖 11 类事件、逐行校验、逐字比对（设计卡 §4.6）", () => {
+  const cases = [
+    "01_lifecycle_shadow_weak",
+    "02_composite_drop_hook",
+    "03_guard_ka_kb",
+  ] as const;
+  const coveredKinds = new Set<string>();
+  for (const name of cases) {
+    const relJn = `tests/golden_events/gc/${name}.jn`;
+    const absJn = join(compilerDir, relJn);
+    const absNdjson = join(compilerDir, `tests/golden_events/gc/${name}.ndjson`);
+    const src = readFileSync(absJn, "utf8");
+    const chk = frontendRun(absJn, true, false);
+    assert.equal(chk.errors, 0, `${name}: check 必须零诊断`);
+    const { inputs, parseErrors } = parseSource(src, relJn);
+    assert.deepEqual(parseErrors, [], `${name}: parse 必须无错`);
+    const ld = load(inputs, undefined, null, { gcAuditMode: "stress", goldenStream: true });
+    assert.deepEqual(ld.unsupported, [], `${name}: 不得含不可执行声明`);
+    assert.ok(ld.tests.length > 0, `${name}: 应含至少 1 个 test 块`);
+    for (const t of ld.tests) {
+      const o = runOne(ld, t.name, t.fn);
+      assert.equal(o.kind, "pass", `${name}/${t.name} 应通过，得到 ${o.kind}: ${o.detail}`);
+    }
+    const header: GoldenStreamHeader = {
+      schema_version: 1,
+      kind: "stream_header",
+      backend: "jrt",
+      unit: `${name}.jn`,
+      gc_policy: "cyclic",
+    };
+    const actual = ld.rt.serializeGoldenStream(header);
+    const expected = readFileSync(absNdjson, "utf8");
+    const lines = actual.trim().split("\n");
+    assert.ok(lines.length >= 2, `${name}: 事件流应至少含流头与 1 条事件`);
+    validateGoldenHeader(JSON.parse(lines[0]!));
+    for (let i = 1; i < lines.length; i++) {
+      const ev = validateGoldenEvent(JSON.parse(lines[i]!));
+      coveredKinds.add(ev.kind);
+    }
+    assert.equal(actual, expected, `${name}: 重跑生成的黄金事件流须与提交的 .ndjson 逐字一致`);
+  }
+  const required = [
+    "gc_alloc",
+    "gc_retain",
+    "gc_release",
+    "gc_dead",
+    "gc_weak",
+    "gc_guard",
+    "gc_shadow",
+    "gc_comp_root",
+    "gc_safepoint_audit",
+    "drop_event",
+    "domain_end",
+  ];
+  for (const k of required) {
+    assert.ok(coveredKinds.has(k), `3 份黄金事件流夹具合计须覆盖 ${k}，当前仅有: ${[...coveredKinds].sort().join(", ")}`);
+  }
+});
+
+test("S2.6-3 U5 守卫审计报告条目集合 = 生成代码守卫调用点集合（规范语料含 gc 单元 + 默认方法 + 常见守卫）", () => {
+  const extractEmittedGuardSites = (jsCode: string): string[] => {
+    const out: string[] = [];
+    const re = /rt\.(?:gcEnterGuard|gcEnterMethodGuard|gcAssignWrite|gcAssignInPlace|gcIndexSet|gcCompoundAssign)\(([^;\n]*)\)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(jsCode)) !== null) {
+      const argsStr = m[1]!;
+      const siteMatch = /"([^"]+:\d+:\d+)"\s*$/.exec(argsStr);
+      assert.ok(siteMatch !== null, `守卫调用点缺少 site 字面量：${m[0]}`);
+      out.push(siteMatch[1]!);
+    }
+    return out.sort();
+  };
+
+  let checkedUnits = 0;
+  let totalGuardSites = 0;
+  const checkOne = (label: string, inputs: ReturnType<typeof parseSource>["inputs"]): void => {
+    let ld: Loaded;
+    try {
+      ld = load(inputs, 200_000);
+    } catch {
+      return;
+    }
+    if (ld.unsupported.length > 0 || ld.gcGuardAuditReport === undefined) return;
+    const reportSites = ld.gcGuardAuditReport.entries.map((e) => e.site).sort();
+    const emittedSites = extractEmittedGuardSites(ld.code);
+    assert.deepEqual(
+      emittedSites,
+      reportSites,
+      `U5 守卫报告与生成代码调用点不一致（${label}）：emitted=${JSON.stringify(emittedSites)} vs report=${JSON.stringify(reportSites)}`,
+    );
+    checkedUnits += 1;
+    totalGuardSites += reportSites.length;
+  };
+
+  // 1) 规范语料中所有含 `gc` 且被接受的单元
+  for (const u of specCorpus()) {
+    const joined = u.files.map((f) => f.text).join("\n");
+    if (!/\bgc\b/.test(joined)) continue;
+    const cv = checkerVerdict(u);
+    if (cv.verdict !== "accepted") continue;
+    const inputs = u.files.flatMap((f) => parseSource(f.text, f.name).inputs);
+    checkOne(u.id, inputs);
+  }
+
+  // 2) 含多 impl 默认方法 + 全部常见守卫形态的显式夹具（验证 U5 成对默认方法条目一一对应）
+  const multiImplSrc = `
+struct Leaf { v: i64 }
+impl Leaf {
+  fn get(self) -> i64 { return self.v }
+  fn bump(mut self, d: i64) -> i64 { self.v = self.v + d; return self.v }
+}
+trait Reader {
+  fn read_leaf(self) -> gc Leaf
+  fn twice(self) -> i64 {
+    val g: gc Leaf = self.read_leaf()
+    return g.get() + g.bump(1)
+  }
+}
+struct A { leaf: gc Leaf }
+struct B { leaf: gc Leaf }
+impl Reader for A { fn read_leaf(self) -> gc Leaf { return self.leaf } }
+impl Reader for B { fn read_leaf(self) -> gc Leaf { return self.leaf } }
+fn use_all() -> i64 {
+  val a: A = A { leaf: new gc Leaf { v: 3 } }
+  val b: B = B { leaf: new gc Leaf { v: 5 } }
+  return a.twice() + b.twice()
+}
+`;
+  checkOne("u5_multi_impl.jn", parseSource(multiImplSrc, "u5_multi_impl.jn").inputs);
+  assert.ok(checkedUnits >= 10, `U5 应至少校验 10 个含 gc 单元，实测 ${checkedUnits}`);
+  assert.ok(totalGuardSites >= 20, `U5 应至少覆盖 20 个守卫点位，实测 ${totalGuardSites}`);
+});
+
+test("S2.6-3 U8 全语料 typeTable 与运行时 defineGcType 严格契约对照", () => {
+  let checkedUnits = 0;
+  let totalEntries = 0;
+  for (const u of specCorpus()) {
+    const joined = u.files.map((f) => f.text).join("\n");
+    if (!/\bgc\b/.test(joined)) continue;
+    const cv = checkerVerdict(u);
+    if (cv.verdict !== "accepted") continue;
+    const inputs = u.files.flatMap((f) => parseSource(f.text, f.name).inputs);
+    let ld: Loaded;
+    try {
+      ld = load(inputs, 200_000);
+    } catch {
+      continue;
+    }
+    if (ld.unsupported.length > 0 || ld.gcLower === undefined) continue;
+    const lowerLen = ld.gcLower.typeTable.length;
+    if (lowerLen <= 1) continue;
+    const rtLen = ld.rt.getGcDomainForTest().typeTable.length;
+    assert.equal(rtLen, lowerLen, `U8：${u.id} 运行时 typeTable 长度 (${rtLen}) 须与降级层 (${lowerLen}) 一致`);
+    checkedUnits += 1;
+    totalEntries += lowerLen - 1;
+  }
+  assert.ok(checkedUnits >= 10, `U8 应至少校验 10 个含 gc 单元，实测 ${checkedUnits}`);
+  assert.ok(totalEntries >= 15, `U8 应至少校验 15 条非零类型描述符，实测 ${totalEntries}`);
+});
+
+test("S2.6-3 S9 GC_AUDIT_* 差分与模糊分流纯函数（设计卡 §4.2 C 四条硬规则）", () => {
+  const auditCodes = [
+    "GC_AUDIT_MISSED_ROOT",
+    "GC_AUDIT_DANGLING_ROOT",
+    "GC_AUDIT_MISSED_TRACE",
+    "GC_AUDIT_MISSED_DETACH",
+    "GC_AUDIT_TRUTH_INCONSISTENT",
+  ] as const;
+  const handleTags = new Set(["RUNTIME_BORROW_VIOLATION", "FENCE_ESCAPE", "HandleError.Invalid", "DOUBLE_DROP", "READ_MOVED", "UAF", "STALE_REF", "illtyped"]);
+  const arenaTags = new Set(["ARENA_STALE_ACCESS", "RUNTIME_BORROW_VIOLATION", "BAD_LENGTH", "ArenaError.Invalid", "ArenaError.Borrowed", "DOUBLE_DROP", "READ_MOVED", "UAF", "LEAK", "illtyped"]);
+
+  for (const code of auditCodes) {
+    const o: TestOutcome = { name: "probe", kind: "violation", detail: `[${code}] 合成审计违例 @probe.jn:1:1` };
+    assert.equal(isGcAuditViolation(o), true, `${code} 必须被 isGcAuditViolation 识别`);
+    assert.equal(isBad(o), false, `${code} 不得被 isBad 视为普通内存违例`);
+    assert.equal(classifyRefExecUnit("accepted", false, [], [o]), "auditDefect", `accepted + ${code} 必须进 auditDefect`);
+    assert.equal(classifyRefExecUnit("accepted", true, [], [o]), "auditDefect", `knownGap + ${code} 不得被豁免，必须进 auditDefect`);
+    assert.equal(classifyRefExecUnit("rejected", false, ["E0201"], [o]), "auditDefect", `rejected + ${code} 不得进 rejectedBad，必须进 auditDefect`);
+    assert.equal(classifyNegOutcomes([o], handleTags).cls, "auditDefect", `--neg 中 ${code} 不得算 captured，必须进 auditDefect`);
+    assert.equal(classifyNegOutcomes([o], arenaTags).cls, "auditDefect", `--neg-arena 中 ${code} 不得算 captured，必须进 auditDefect`);
+    assert.equal(
+      classifyFuzzEval({ verdict: "accepted", memoryReject: false, audit: o, bad: null, ill: null, unverified: false }),
+      "auditDefect",
+      `fuzz accepted + ${code} 必须进 auditDefect`,
+    );
+    assert.equal(
+      classifyFuzzEval({ verdict: "rejected", memoryReject: true, audit: o, bad: null, ill: null, unverified: false }),
+      "auditDefect",
+      `fuzz rejected + ${code} 不得进 rejectedBad，必须进 auditDefect`,
+    );
+  }
+  // 对照：普通 UAF 仍归 rejectedBad / captured / memoryDefect
+  const uaf: TestOutcome = { name: "probe", kind: "violation", detail: "[UAF] 已释放 @probe.jn:1:1" };
+  assert.equal(isGcAuditViolation(uaf), false);
+  assert.equal(isBad(uaf), true);
+  assert.equal(classifyRefExecUnit("rejected", false, ["E0201"], [uaf]), "rejectedBad");
+  assert.equal(classifyNegOutcomes([uaf], handleTags).cls, "captured");
+  assert.equal(classifyFuzzEval({ verdict: "rejected", memoryReject: true, audit: null, bad: uaf, ill: null, unverified: false }), "rejectedBad");
+});
+
+test("S2.6-3 S10 默认方法体内闭包多 impl 隔离压力执行 + FC-7 缺计划内部断言", () => {
+  const src = `
+struct Boxed { v: i64 }
+trait Calc {
+  fn seed(self) -> i64
+  fn run_with_closure(self) -> i64 {
+    val g: gc Boxed = new gc Boxed { v: self.seed() }
+    val f: gc fn() -> i64 = new gc fn[copy g]() -> i64 {
+      val tmp: gc Boxed = new gc Boxed { v: g.v + 1 }
+      return tmp.v
+    }
+    return f() + g.v
+  }
+}
+struct ImplA { base: i64 }
+struct ImplB { base: i64 }
+impl Calc for ImplA { fn seed(self) -> i64 { return self.base } }
+impl Calc for ImplB { fn seed(self) -> i64 { return self.base * 10 } }
+fn s10_main() -> i64 {
+  val a: ImplA = ImplA { base: 3 }
+  val b: ImplB = ImplB { base: 4 }
+  return a.run_with_closure() + b.run_with_closure()
+}
+`;
+  // 1) 端到端压力执行：两个 impl 各自拥有独立默认方法闭包计划，stress 下 0 审计报告且结果准确（(4+3) + (41+40) = 88）
+  runGcCheckedStress(src, "s10_main", 88n, "s10_default_method_closure.jn");
+
+  // 2) 直接锁住 FC-7：默认方法体内闭包查不到 FnShadowPlan 时必须抛内部错误，不得静默降级为 null
+  const { inputs, parseErrors } = parseSource(src, "s10_fc7.jn");
+  assert.deepEqual(parseErrors, []);
+  const gen = new JsGen();
+  gen.generate(inputs);
+  const gAny = gen as unknown as {
+    gcState: {
+      lower: { defaultMethodClosurePlans: Map<unknown, Map<unknown, unknown>> } | null;
+      defaultImpl: unknown;
+    };
+    lookupFnPlan: (key: unknown, label: string) => unknown;
+  };
+  assert.ok(gAny.gcState.lower !== null, "含 gc 模块应产出 lower 产物");
+  assert.equal(gAny.gcState.lower.defaultMethodClosurePlans.size, 2, "两个 impl 须各自登记默认方法闭包计划");
+  const [firstImpl] = gAny.gcState.lower.defaultMethodClosurePlans.keys();
+  gAny.gcState.defaultImpl = firstImpl;
+  const fakeClosure = { kind: "ClosureExpr", params: [], body: { kind: "Block", stmts: [] }, span: { file: "s10_fc7.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 2 } };
+  assert.throws(
+    () => gAny.lookupFnPlan(fakeClosure, "default_method_closure"),
+    /FC-7/,
+    "FC-7：默认方法体内闭包缺少 FnShadowPlan 时必须抛内部错误，不得静默不发影子帧",
+  );
+});
+
+test("S2.6-3 T17 未拆强环保持原口径拦截 + U10 残留守卫域结束失败", () => {
+  // 1) T17：未拆强引用环仍在 endGcDomain 被判 fail（残余 gc 对象）
+  const cycSrc = `
+struct Node { next: gc? Node }
+fn make_cycle() -> i64 {
+  val a: gc Node = new gc Node { next: null }
+  val b: gc Node = new gc Node { next: a }
+  a.next = b
+  return 1
+}
+`;
+  const chk = checkerVerdict({ id: "t17_cycle.jn", corpus: "spec_corpus", files: [{ name: "t17_cycle.jn", text: cycSrc }], knownGap: false });
+  assert.equal(chk.verdict, "accepted", `t17_cycle 应通过静态检查，得到 ${chk.verdict}: ${chk.codes.join(",")}`);
+  const ld = compile(cycSrc, "t17_cycle.jn");
+  const out = run(ld, "make_cycle");
+  assert.equal(out.kind, "fail", "T17：未拆强环在 endGcDomain 须仍判 fail");
+  assert.match(out.detail, /残余 gc 对象/, "T17：失败说明须含残余 gc 对象");
+
+  // 2) U10：人为泄漏活跃 gc 守卫时，runOne 须在 endGcDomain 判 fail
+  const ld2 = compile(`fn ok() -> i64 { return 0 }`, "u10_leak.jn");
+  const leakOut = runOne(ld2, "u10_leak_guard", () => {
+    const g = ld2.rt.gcAlloc("Node", ld2.rt.int(1n, "i64"), "u10:1:1");
+    ld2.rt.gcEnterGuard(g, "Read", "u10:2:1");
+    ld2.rt.gcRelease(g, "u10:3:1");
+    return ld2.rt.int(0n, "i64");
+  });
+  assert.equal(leakOut.kind, "fail", "U10：活跃守卫未退出须在 endGcDomain 判 fail");
+  assert.match(leakOut.detail, /未释放 gc 隐式守卫/, "U10：失败说明须含未释放 gc 隐式守卫");
+});
+
+test("S2.6-3 CLI 开关：--gc-audit / --gc-guard-audit / --golden-events（含 --json 与非法参数拒绝）", () => {
+  const fixture = "tests/golden_events/gc/03_guard_ka_kb.jn";
+  const runCli = (extra: readonly string[]) =>
+    spawnSync(process.execPath, ["src/jenny.ts", "run", fixture, ...extra], {
+      cwd: compilerDir,
+      encoding: "utf8",
+    });
+
+  // 1) --gc-audit=off / normal / stress 均退出 0
+  for (const mode of ["off", "normal", "stress"] as const) {
+    const r = runCli([`--gc-audit=${mode}`]);
+    assert.equal(r.status, 0, `--gc-audit=${mode} 应退出 0，stderr=${r.stderr}`);
+  }
+  // 非法取值拒绝并退出 1
+  const badAudit = runCli(["--gc-audit=bogus"]);
+  assert.equal(badAudit.status, 1, "非法 --gc-audit 取值应退出 1");
+  assert.match(badAudit.stderr, /非法 --gc-audit/, "应报明确参数错误");
+
+  // 2) --gc-guard-audit 人类表格与 --json 严格 JSON
+  const humanAudit = runCli(["--gc-guard-audit"]);
+  assert.equal(humanAudit.status, 0, `--gc-guard-audit 应退出 0，stderr=${humanAudit.stderr}`);
+  assert.match(humanAudit.stdout, /gc-guard-audit（共 \d+ 处/, "人类输出应含守卫统计表头");
+
+  const jsonAudit = runCli(["--gc-guard-audit", "--json"]);
+  assert.equal(jsonAudit.status, 0, `--gc-guard-audit --json 应退出 0，stderr=${jsonAudit.stderr}`);
+  const parsed = JSON.parse(jsonAudit.stdout) as {
+    gcGuardAudit?: { schemaVersion: number; summary: { total: number; active: number }; entries: unknown[] };
+  };
+  assert.equal(parsed.gcGuardAudit?.schemaVersion, 1, "--json 应包含 schemaVersion=1 的 gcGuardAudit");
+  assert.ok((parsed.gcGuardAudit?.summary.total ?? 0) >= 3, "03_guard_ka_kb 应至少报告 3 处守卫点位");
+
+  // 3) --golden-events=<tmp.ndjson> 写文件 + 裸 --golden-events 直出标准输出纯 NDJSON
+  const tmpDir = mkdtempSync(join(tmpdir(), "jenny-golden-cli-"));
+  try {
+    const outFile = join(tmpDir, "out.ndjson");
+    const rFile = runCli(["--gc-audit=stress", `--golden-events=${outFile}`]);
+    assert.equal(rFile.status, 0, `--golden-events=<file> 应退出 0，stderr=${rFile.stderr}`);
+    const written = readFileSync(outFile, "utf8");
+    const expected = readFileSync(join(compilerDir, "tests/golden_events/gc/03_guard_ka_kb.ndjson"), "utf8");
+    assert.equal(written, expected, "--golden-events=<file> 写出内容应与黄金夹具逐字一致");
+
+    const rStdout = runCli(["--gc-audit=stress", "--golden-events"]);
+    assert.equal(rStdout.status, 0, "裸 --golden-events 应退出 0");
+    assert.equal(rStdout.stdout, expected, "裸 --golden-events 标准输出应为纯 NDJSON 且与夹具一致");
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 

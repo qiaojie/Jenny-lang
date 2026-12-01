@@ -337,6 +337,8 @@ export interface Box {
   readonly cell: Cell;
   /** S2.6（设计卡 §3.3 D）：具体类型的 GC 描述符下标（heap dyn 擦除追踪用；0 表示不含 gc） */
   readonly gcTypeIdx?: number;
+  /** 泛型堆块载荷的运行期类型字典（用于 type_param 解析） */
+  readonly typeDicts?: readonly Value[];
 }
 export interface Buf {
   readonly res: Res;
@@ -423,6 +425,8 @@ export interface HfnV {
   readonly stackGuard?: boolean;
   /** S2.6（设计卡 §3.3 D）：合成 closure_env 的 GC 描述符下标（0 表示环境不含 gc） */
   readonly envTypeIdx?: number;
+  /** 泛型宿主函数创建闭包时捕获的运行期类型字典（供 closure_env / type_param 解析） */
+  readonly dicts?: readonly Value[];
 }
 /**
  * 句柄值（next/05 §1.1；RF-1、RF-2）：主柄 `handle(own) T` 带 `own`，弱柄 `handle T` 不带；`idx` 是句柄表项序号，`gen` 是取得时的代际号，
@@ -840,7 +844,7 @@ export interface RuntimeOptions {
   readonly gcRcMax?: number;
   readonly gcGenMax?: number;
   readonly gcKbReadMax?: number;
-  /** S2.6-2b：GC 审计模式，本单默认 "off"（S2.6-3 起翻转为 "normal"） */
+  /** S2.6-3：GC 审计模式，默认 "normal"（支持 "off" | "normal" | "stress"，CLI 可用 --gc-audit 覆盖） */
   readonly gcAuditMode?: GcAuditMode;
   /** S2.6-2b 仅供测试：在每个静止安全点仅跑 FC-17 真值守恒校验，不跑四项比对（不暴露为 CLI 开关） */
   readonly gcTruthCheckOnly?: boolean;
@@ -866,6 +870,8 @@ interface HandleEntry {
   typeName: string;
   /** S2.6：载荷 GC 类型描述符下标（0 表示不含强 gc；第 5 类复合根穿透用，FC-12） */
   gcTypeIdx: number;
+  /** 泛型句柄载荷的运行期类型字典（用于 type_param 解析） */
+  typeDicts?: readonly Value[];
   /** 0 无借用，> 0 读者数，-1 写者 */
   borrow: number;
   state: "Free" | "Live" | "Deferred" | "Retired";
@@ -971,6 +977,7 @@ export class Runtime {
           cell: e.cell,
           gcTypeIdx: e.gcTypeIdx,
           typeName: e.typeName,
+          ...(e.typeDicts !== undefined ? { typeDicts: e.typeDicts } : {}),
         }));
       },
     };
@@ -1152,7 +1159,14 @@ export class Runtime {
   }
 
   /** `new handle T { … }`：取空闲表项（序号升序），装入对象，返回主柄 */
-  newHandle(typeName: string, v: Value, site: string, innerTy: string | null = null, payloadGcTypeIdx = 0): HandleV {
+  newHandle(
+    typeName: string,
+    v: Value,
+    site: string,
+    innerTy: string | null = null,
+    payloadGcTypeIdx = 0,
+    typeDicts?: readonly Value[],
+  ): HandleV {
     const t = this.htab;
     // FC-8（S-18 第 1 条）：域销毁中（Destroying）与销毁完（Drained）的 `new handle` 是致命级故障——`new` 不可失败，只会发生在销毁中运行的析构钩子里
     if (t.state !== "Open") throw new Fault("HANDLE_POOL_DESTROYING", `句柄表已进入销毁（${t.state}），不能再 new handle`, site);
@@ -1175,6 +1189,7 @@ export class Runtime {
     e.typeId = tid;
     e.typeName = typeName;
     e.gcTypeIdx = payloadGcTypeIdx;
+    e.typeDicts = typeDicts;
     e.borrow = 0;
     e.state = "Live";
     e.lockSites = [];
@@ -1600,7 +1615,22 @@ export class Runtime {
     return serializeGoldenStream(header, this.goldenRecorder.events);
   }
 
-  /** 原位摘除 Cell 绑定的影子槽与复合根（供 exit / tend / dropCell 在 dropValue 之后的 finally 中调用，FC-10） */
+  /** 仅用于 lwrite(path=[]) 写穿调用方宿主槽时，同步刷新宿主槽直绑的影子槽（对齐 C99 *p = next 原地写穿；不碰 assign 与被调方 mut 形参槽） */
+  private syncDirectShadowBindings(c: Cell, next: Value, site: string): void {
+    if (c.gcShadowBindings === null) return;
+    const isGcSlotVal =
+      next === null ||
+      next === undefined ||
+      (typeof next === "object" && "k" in next && (next.k === "gc" || next.k === "gc_guard"));
+    if (!isGcSlotVal) return;
+    for (const b of c.gcShadowBindings) {
+      if (!b.frame.popped && b.frame.boundCells[b.slotIdx] === c) {
+        gcShadowSet(this.gcHost, b.frame, b.slotIdx, next, site);
+      }
+    }
+  }
+
+  /** 原位摘除 Cell 绑定的影子槽与复合根（供 exit / tend / dropCell / hfn 在 dropValue 之后的 finally 中调用，FC-10） */
   private unlinkCellGcRoot(c: Cell, site: string): void {
     if (c.gcShadowBindings !== null) {
       for (const b of c.gcShadowBindings) {
@@ -1690,17 +1720,18 @@ export class Runtime {
     site: string,
     innerTy: string | null = null,
     typeIdx = 0,
+    typeDicts?: readonly Value[],
   ): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       runGcSafepointAudit(this.gcHost, this.auditView, site);
     }
     const v = this.take(vLoc, site);
     const norm = normalizeSlotTy(innerTy);
-    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx);
+    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx, typeDicts);
   }
 
   /** S2.6（机制 3）：先在静止安全点审计（环境盒仍驻留 rt.temps 与临时复合根），再原子 take 并分配 gc fn */
-  gcFnFromLoc(hfnLoc: Loc, site: string, envTypeIdx = 0): GcRefV {
+  gcFnFromLoc(hfnLoc: Loc, site: string, envTypeIdx = 0, typeDicts?: readonly Value[]): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       runGcSafepointAudit(this.gcHost, this.auditView, site);
     }
@@ -1708,11 +1739,19 @@ export class Runtime {
     if (hfn === null || typeof hfn !== "object" || !("k" in hfn) || hfn.k !== "hfn") {
       throw new TypeConfusion(`jrt：gcFnFromLoc 期望 hfn，得到 ${describe(hfn)} @${site}`);
     }
-    const tagged: HfnV = { ...hfn, envTypeIdx };
-    return gcAlloc(this.gcHost, this.gcDomain, "fn", tagged, site, null, true, envTypeIdx);
+    const dicts = typeDicts ?? hfn.dicts;
+    const tagged: HfnV = { ...hfn, envTypeIdx, ...(dicts !== undefined ? { dicts } : {}) };
+    return gcAlloc(this.gcHost, this.gcDomain, "fn", tagged, site, null, true, envTypeIdx, dicts);
   }
 
-  gcAlloc(typeName: string, v: Value, site: string, innerTy: string | null = null, typeIdx = 0): GcRefV {
+  gcAlloc(
+    typeName: string,
+    v: Value,
+    site: string,
+    innerTy: string | null = null,
+    typeIdx = 0,
+    typeDicts?: readonly Value[],
+  ): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       const entry: InFlightOwner = { kind: "value", value: v, tag: "gc_alloc_arg", site };
       this.inFlightOwners.push(entry);
@@ -1724,10 +1763,10 @@ export class Runtime {
       }
     }
     const norm = normalizeSlotTy(innerTy);
-    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx);
+    return gcAlloc(this.gcHost, this.gcDomain, typeName, v, site, norm, false, typeIdx, typeDicts);
   }
 
-  gcFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0): GcRefV {
+  gcFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0, typeDicts?: readonly Value[]): GcRefV {
     if (shouldTriggerAutoAuditOnAlloc(this.gcDomain)) {
       const entry: InFlightOwner = { kind: "cells", cells: env, tag: "gc_fn_env", site };
       this.inFlightOwners.push(entry);
@@ -1738,7 +1777,8 @@ export class Runtime {
         if (idx >= 0) this.inFlightOwners.splice(idx, 1);
       }
     }
-    return gcAlloc(this.gcHost, this.gcDomain, "fn", { k: "hfn", fn, env, envTypeIdx }, site, null, true, envTypeIdx);
+    const hfn: HfnV = { k: "hfn", fn, env, envTypeIdx, ...(typeDicts !== undefined ? { dicts: typeDicts } : {}) };
+    return gcAlloc(this.gcHost, this.gcDomain, "fn", hfn, site, null, true, envTypeIdx, typeDicts);
   }
 
   gcRetain(v: Value, site: string): GcRefV {
@@ -2469,6 +2509,7 @@ export class Runtime {
       const next = this.coerceCellWrite(l.cell, v, site);
       const old = l.cell.value;
       l.cell.value = next;
+      this.syncDirectShadowBindings(l.cell, next, site);
       this.withTransientCompositeRoot(old, hostCompTypeIdx, `<lwrite_old ${l.cell.name}>`, site, () => {
         this.dropValue(old, site);
       });
@@ -2603,6 +2644,7 @@ export class Runtime {
       const old = l.cell.value;
       const next = this.coerceCellWrite(l.cell, v, site);
       l.cell.value = next;
+      this.syncDirectShadowBindings(l.cell, next, site);
       return old;
     }
     let host: Value = l.cell.value;
@@ -2704,12 +2746,19 @@ export class Runtime {
   }
 
   /** new heap：操作数已求值完成后分配堆块（core/02 §2.2.1、§3.2 第 3 条） */
-  box(t: string, v: Value, site: string, innerTy: string | null = null, concreteGcTypeIdx = 0): Box {
+  box(
+    t: string,
+    v: Value,
+    site: string,
+    innerTy: string | null = null,
+    concreteGcTypeIdx = 0,
+    typeDicts?: readonly Value[],
+  ): Box {
     const norm = normalizeSlotTy(innerTy);
     const val = norm !== null ? this.coerce(v, norm, site) : v;
     const res = this.newRes("box", t, site);
     const cell = new Cell(this.nextId++, `heap ${t}`, val, "alive", true, site, norm);
-    return { k: "box", res, cell, gcTypeIdx: concreteGcTypeIdx };
+    return { k: "box", res, cell, gcTypeIdx: concreteGcTypeIdx, ...(typeDicts !== undefined ? { typeDicts } : {}) };
   }
 
   /** 唯一 ArenaGuardV 解包入口（设计卡 FC-1 / FC-2）：保留守卫与底层块存活校验，不解包 handle/fence borrow guard 与 box/gc/arena_ptr */
@@ -2775,8 +2824,9 @@ export class Runtime {
   }
 
   /** 堆闭包装箱：环境盒挂进堆块值，dropValue 经 hfn 析构环境 */
-  boxFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0): Box {
-    return this.box("fn", { k: "hfn", fn, env, envTypeIdx }, site, null, envTypeIdx);
+  boxFn(fn: (...args: Value[]) => Value, env: Cell[], site: string, envTypeIdx = 0, typeDicts?: readonly Value[]): Box {
+    const hfn: HfnV = { k: "hfn", fn, env, envTypeIdx, ...(typeDicts !== undefined ? { dicts: typeDicts } : {}) };
+    return this.box("fn", hfn, site, null, envTypeIdx, typeDicts);
   }
 
   /**
@@ -3414,6 +3464,7 @@ export class Runtime {
                 c.state = "moved";
                 c.dead = true;
                 c.gen++;
+                this.unlinkCellGcRoot(c, site);
               }
             }
           }
@@ -6527,7 +6578,7 @@ export class Runtime {
       case "gc_guard":
         return "unique";
       case "hfn":
-        return v.stackGuard === true ? "unique" : "trivial";
+        return v.stackGuard === true || v.env.some((c) => c.owned) ? "unique" : "trivial";
       case "handle":
         return v.own ? "unique" : "trivial";
       case "rec": {

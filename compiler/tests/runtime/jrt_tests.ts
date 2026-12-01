@@ -3060,6 +3060,7 @@ test("S2.5 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全部
       gcRcMax: vec.smallWorld.rcMax,
       gcGenMax: vec.smallWorld.genMax,
       gcKbReadMax: vec.smallWorld.kbReadMax,
+      gcAuditMode: "off", // 早期 S2.4/S2.5 底层原语轨迹回放不建影子帧，显式关闭审计
     });
     rt.enter();
     const strongSlots = new Map<number, GcRefV | null>();
@@ -3315,7 +3316,7 @@ test("S2.5 形式化轨迹回放：formal/vectors/gc_rc_guard_traces.json 全部
 test("S2.4-3 无守卫 REFCOUNT_OVERFLOW（retain / upgrade / overwrite 三路 + 复合结构体中途溢出原子回滚）", () => {
   // 1) retain 触顶撤回
   {
-    const rt = new Runtime(50_000, { gcRcMax: 3 });
+    const rt = new Runtime(50_000, { gcRcMax: 3, gcAuditMode: "off" });
     rt.enter();
     const g1 = rt.gcAlloc("Node", rt.int(1n, "i64"), S);
     const g2 = rt.gcRetain(g1, S); // rc=2
@@ -3333,7 +3334,7 @@ test("S2.4-3 无守卫 REFCOUNT_OVERFLOW（retain / upgrade / overwrite 三路 +
   }
   // 2) weak.upgrade 触顶撤回（弱引用本身仍有效，目标对象不受损）
   {
-    const rt = new Runtime(50_000, { gcRcMax: 2 });
+    const rt = new Runtime(50_000, { gcRcMax: 2, gcAuditMode: "off" });
     rt.enter();
     const g1 = rt.gcAlloc("Node", rt.int(2n, "i64"), S);
     const w = rt.gcWeakCreate(g1, S);
@@ -3348,7 +3349,7 @@ test("S2.4-3 无守卫 REFCOUNT_OVERFLOW（retain / upgrade / overwrite 三路 +
   }
   // 3) overwrite 第 1 步 retain 触顶：旧目标槽保持原值不被释放
   {
-    const rt = new Runtime(50_000, { gcRcMax: 2 });
+    const rt = new Runtime(50_000, { gcRcMax: 2, gcAuditMode: "off" });
     rt.enter();
     const oldG = rt.gcAlloc("Node", rt.int(10n, "i64"), S);
     const hotG = rt.gcAlloc("Node", rt.int(20n, "i64"), S);
@@ -3365,7 +3366,7 @@ test("S2.4-3 无守卫 REFCOUNT_OVERFLOW（retain / upgrade / overwrite 三路 +
   }
   // 4) 复合结构体中途拷贝溢出原子回滚：Pair { a: gc Node, b: gc Node } 拷 a 成功、拷 b 溢出 → 回滚 a.rc 归位
   {
-    const rt = new Runtime(50_000, { gcRcMax: 2 });
+    const rt = new Runtime(50_000, { gcRcMax: 2, gcAuditMode: "off" });
     rt.enter();
     const a = rt.gcAlloc("Node", rt.int(1n, "i64"), S); // rc=1
     const b = rt.gcAlloc("Node", rt.int(2n, "i64"), S); // rc=1
@@ -3386,7 +3387,7 @@ test("S2.4-3 无守卫 REFCOUNT_OVERFLOW（retain / upgrade / overwrite 三路 +
 });
 
 test("S2.4-3 按需弱侧表、1:1 复用、C15 规范化与 DEAD 对象护栏（DOUBLE_DROP / UAF）", () => {
-  const rt = new Runtime(50_000);
+  const rt = new Runtime(50_000, { gcAuditMode: "off" });
   rt.enter();
   const g1 = rt.gcAlloc("Node", rt.int(1n, "i64"), S);
   const g2 = rt.gcAlloc("Node", rt.int(2n, "i64"), S);
@@ -3427,7 +3428,7 @@ test("S2.4-3 按需弱侧表、1:1 复用、C15 规范化与 DEAD 对象护栏�
 test("S2.4-3 迭代式级联销毁（万级深链零栈溢出）、钩子前弱项失效与 4 步故障清理/二次故障升级", () => {
   // 1) 10,000 层深链零栈溢出
   {
-    const rt = new Runtime(5_000_000);
+    const rt = new Runtime(5_000_000, { gcAuditMode: "off" });
     rt.enter();
     let cur: GcRefV | null = null;
     const N = 10_000;
@@ -3444,7 +3445,7 @@ test("S2.4-3 迭代式级联销毁（万级深链零栈溢出）、钩子前弱�
   }
   // 2) @drop 钩子中弱引用必须已经失效（先失效后跑钩子），钩子返回后子边照常释放
   {
-    const rt = new Runtime(100_000);
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
     rt.enter();
     let weakRefForHook: GcWeakV | null = null;
     let weakIdxForHook = -1;
@@ -3479,7 +3480,7 @@ test("S2.4-3 迭代式级联销毁（万级深链零栈溢出）、钩子前弱�
   }
   // 3) 4 步钩子故障清理：主故障保留且子边仍被释放（零级联泄漏）
   {
-    const rt = new Runtime(100_000);
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
     rt.enter();
     rt.defineType("BoomParent", {
       fields: ["c"],
@@ -3500,7 +3501,7 @@ test("S2.4-3 迭代式级联销毁（万级深链零栈溢出）、钩子前弱�
   }
   // 4) 清理中二次钩子故障 → 升级 FAULT_DURING_TEARDOWN 且残余对象全部收尾
   {
-    const rt = new Runtime(100_000);
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
     rt.enter();
     rt.defineType("BoomA", {
       fields: ["b"],
@@ -3529,7 +3530,7 @@ test("S2.4-3 迭代式级联销毁（万级深链零栈溢出）、钩子前弱�
 test("S2.4-3 A16-P1 逐步 rc 守恒快照（核对补充 #9）+ 域结束强环残余/异常关域跨 test UAF（核对补充 #4）", () => {
   // 1) A16-P1 逐步 rc 守恒
   {
-    const rt = new Runtime(50_000);
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
     rt.enter();
     const a = rt.gcAlloc("DomNode", rt.rec("DomNode", { tag: rt.int(1n, "i64"), next: null }, S), S);
     assert.equal(rt.gcSnapshot().rcById[a.obj.id], 1, "分配后 rc=1");
@@ -3549,7 +3550,7 @@ test("S2.4-3 A16-P1 逐步 rc 守恒快照（核对补充 #9）+ 域结束强环
   }
   // 2) 强环残余检测 + 关域后跨 test UAF
   {
-    const rt = new Runtime(50_000);
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
     rt.enter();
     const a = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S);
     const b = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S);
@@ -3595,7 +3596,7 @@ test("S2.4-3 ownArg 对 shared 值（String / gc）连带根本修复回归（FC
   }
   // 2) gc 具名位置传给 own 形参：同样返回 GcRefV 副本（非 Loc）且 obj.rc 递增 1→2
   {
-    const rt = new Runtime(50_000);
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
     rt.enter();
     const g = rt.gcAlloc("Node", rt.int(7n, "i64"), S);
     assert.equal(g.obj.rc, 1);
@@ -3615,7 +3616,7 @@ test("S2.4-3 ownArg 对 shared 值（String / gc）连带根本修复回归（FC
 test("S2.5 gc_rt 隐式守卫原语单测（KA/KB/Reserve+gcUpgradeGuard/LIFO/回滚/gcKbReadMax/域结束残留断言）", () => {
   // 1) Reserve → gcUpgradeGuard 成功（单预订升级为独占写）与冲突（双读/预订升级失败不动状态、LIFO 释放零残留）
   {
-    const rt = new Runtime(50_000, { gcKbReadMax: 2 });
+    const rt = new Runtime(50_000, { gcKbReadMax: 2, gcAuditMode: "off" });
     rt.enter();
     const g = rt.gcAlloc("Box", rt.int(1n, "i64"), S);
     assert.equal((g.obj.flags & JN_GC_FLAG_ACCESSED) !== 0, false);
@@ -3669,7 +3670,7 @@ test("S2.5 gc_rt 隐式守卫原语单测（KA/KB/Reserve+gcUpgradeGuard/LIFO/�
 
   // 2) Fail-Closed：非 LIFO 释放触发内部断言、重复释放报 DOUBLE_DROP、复制 gc_guard 触发内部断言、域结束残留守卫检出
   {
-    const rt = new Runtime(50_000);
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
     rt.enter();
     const g = rt.gcAlloc("Node", rt.int(9n, "i64"), S);
     const g1 = rt.gcEnterGuard(g, "Read", "g1");
@@ -5177,9 +5178,11 @@ test("S2.6 运行时原语单测：gcAllocFromLoc / gcFnFromLoc / pushReturnTran
 });
 
 test("S2.6 审计三档模式与静止安全点门控：默认 off 零开销、normal 抽样+域结束、非 gc 快路径、inFinalizer 跳过（FC-14）", () => {
-  // 1) 默认 gcAuditMode === "off"：不跑自动审计
+  // 1) S2.6-3 默认 gcAuditMode === "normal"；显式 "off" 不跑自动审计（锁 S11）
   {
-    const rt = new Runtime(100_000);
+    const rtDef = new Runtime(100_000);
+    assert.equal(rtDef.getGcDomainForTest().auditMode, "normal", "S2.6-3 起 Runtime 默认 gcAuditMode 须为 normal");
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
     assert.equal(rt.getGcDomainForTest().auditMode, "off");
     rt.enter();
     const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
@@ -5612,6 +5615,102 @@ fn main() -> i64 {
     assert.equal(rt.endGcDomain().residual.length, 0);
     assert.deepEqual(rt.leaks(), []);
   }
+});
+
+test("S2.6-3 jrt 接入锁：dropValue(hfn) 原位摘除 env 绑定影子槽 + lwrite(path=[]) 同步宿主直绑影子槽（不碰 assign 与被调槽）", () => {
+  // 1) hfn envCell 绑定 temp_ka_guard 影子槽后，stackFn 退出析构须在 finally 原位清零影子槽（FC-10）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+    rt.enter();
+    const g = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const gcCell = rt.decl("g", g, true, S);
+    const sf = rt.gcShadowPush("hfn_unlink", 2, ["g", "<ka_cap>"], S);
+    rt.gcShadowSet(sf, 0, g, S);
+    rt.gcShadowBindCell(sf, 0, gcCell, S);
+
+    rt.enter();
+    const guard = rt.gcEnterGuard(g, "Read", S);
+    const gEnvCell = rt.envCell("<gc cap guard>", guard, true, S);
+    rt.gcShadowSet(sf, 1, guard, S);
+    rt.gcShadowBindCell(sf, 1, gEnvCell, S);
+    rt.decl("cl", rt.stackFn(() => rt.int(0n, "i64"), [gEnvCell]), true, S);
+    rt.gcAuditNow(S);
+    rt.exit(S); // 析构 stackFn → dropValue("hfn") 须同步摘除 gEnvCell 绑定的 sf.slots[1]
+    assert.equal(sf.slots[1], null, "dropValue(hfn) 须在 finally 原位将 envCell 绑定的影子槽置 null");
+    rt.gcAuditNow(S); // 若未摘除，此处必报 STALE_SLOT_NOT_NULLED
+    rt.exit(S);
+    rt.gcShadowPop(sf, S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+  }
+
+  // 2) lwrite(path=[]) 写穿调用方宿主槽时同步刷新宿主直绑影子槽；但被调方 mut 形参槽（绑在 cell_p）仍须由调用者显式刷新
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const g1 = rt.gcAlloc("Node", rt.int(1n, "i64"), S, null, 0);
+    const g2 = rt.gcAlloc("Node", rt.int(2n, "i64"), S, null, 0);
+    const callerCell = rt.decl("x", g1, true, S);
+    const callerSf = rt.gcShadowPush("caller", 1, ["x"], S);
+    rt.gcShadowSet(callerSf, 0, g1, S);
+    rt.gcShadowBindCell(callerSf, 0, callerCell, S);
+
+    rt.enter();
+    const paramCell = rt.decl("p", rt.loc(callerCell, [], S), false, S);
+    const calleeSf = rt.gcShadowPush("callee", 1, ["p"], S);
+    rt.gcShadowSet(calleeSf, 0, g1, S);
+    rt.gcShadowBindCell(calleeSf, 0, paramCell, S);
+
+    // 经 paramCell 写穿 callerCell
+    rt.store(paramCell, g2, S);
+    assert.equal(callerSf.slots[0], g2.obj, "lwrite(path=[]) 须同步刷新调用方宿主槽直绑的影子槽");
+    assert.equal(calleeSf.slots[0], g1.obj, "lwrite 不得绕过刷新被调方 mut 形参槽（保留 FC-8 STALE_SLOT_MISMATCH 检出能力）");
+    // 显式刷新被调方槽后审计通过
+    rt.gcShadowSet(calleeSf, 0, rt.val(rt.place(paramCell, S), S), S);
+    rt.gcAuditNow(S);
+
+    rt.exit(S);
+    rt.gcShadowPop(calleeSf, S);
+    rt.exit(S);
+    rt.gcShadowPop(callerSf, S);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+  }
+});
+
+test("S2.6-3 泛型宿主 typeDicts 传播锁（HfnV.dicts / GcObj.typeDicts / Box.typeDicts / HandleEntry.typeDicts）", () => {
+  const S = "t:generic_dicts";
+  const rt = new Runtime(100_000, { gcAuditMode: "stress" });
+  rt.defineGcType(1, { kind: "gc_ref", nullable: false });
+  rt.defineGcType(2, { kind: "type_param", paramName: "T", paramIdx: 0 });
+  rt.defineGcType(3, { kind: "closure_env", closureId: "c_gen", slots: [{ envIdx: 0, name: "x", descIdx: 2 }] });
+  rt.enter();
+
+  const tdGc = { ...rt.dictOfType("gc Node", S), gcDesc: 1 };
+  const g1 = rt.gcAlloc("Node", rt.int(11n, "i64"), S, null, 0);
+  const g1Cell = rt.decl("g1", g1, true, S);
+  const sf = rt.gcShadowPush("generic_fn", 2, ["g1", "gf"], S);
+  rt.gcShadowSet(sf, 0, g1, S);
+  rt.gcShadowBindCell(sf, 0, g1Cell, S);
+
+  // 1) gc fn 携带泛型 dicts：在 stress 审计下通过 closure_env -> type_param T#0 正确追踪 g1
+  const envC = rt.envCell("x", rt.gcRetain(g1, S), true, S);
+  const gf = rt.gcFn(() => rt.int(0n, "i64"), [envC], S, 3, [tdGc]);
+  const gfCell = rt.decl("gf", gf, true, S);
+  rt.gcShadowSet(sf, 1, gf, S);
+  rt.gcShadowBindCell(sf, 1, gfCell, S);
+  rt.gcAuditNow(S);
+
+  // 2) heap Box 与 handle 携带泛型 typeDicts
+  const bx = rt.box("T", rt.gcRetain(g1, S), S, null, 2, [tdGc]);
+  const bxCell = rt.decl("bx", bx, true, S);
+  rt.defineGcType(4, { kind: "heap_box", innerIdx: 2 });
+  rt.gcCompLink(bxCell, 4, "stack_local", "bx", S, [tdGc]);
+  const hd = rt.newHandle("T", rt.gcRetain(g1, S), S, null, 2, [tdGc]);
+  rt.decl("hd", hd, true, S);
+  rt.gcAuditNow(S);
+
+  rt.exit(S);
+  rt.gcShadowPop(sf, S);
+  assert.equal(rt.endGcDomain().residual.length, 0);
 });
 
 console.log(`\n${passed} passed`);

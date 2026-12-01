@@ -34,6 +34,7 @@ import {
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
 import type { PredAnswer } from "../../sema/predicates.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
+import { substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
   analyzeGcGuards,
   type GcGuardAuditReport,
@@ -86,6 +87,7 @@ export {
   resolveOwnerNameInCtx,
   resolveTypeFullInCtx,
   resolveTypeInCtx,
+  type GcForIterPlan,
   type GcGuardAuditEntry,
   type GcGuardAuditReport,
   type GcGuardCapability,
@@ -93,6 +95,7 @@ export {
   type GcGuardSiteIndex,
   type GcGuardSiteInfo,
   type GcGuardSiteKind,
+  type GcMatchAnchorPlan,
   type GcNarrowTarget,
   type GuardAnalysisInput,
   type LowerMethodInfo,
@@ -226,6 +229,10 @@ export function buildLowerGcInput(
   const implConstNames = new Set<string>();
   const variants = buildBuiltinVariants();
   const userDropTypes = new Set<string>();
+  const assocBindings = new Map<
+    string,
+    { readonly traitKey: string | null; readonly typeParams: readonly TypeParam[]; readonly target: TypeExpr }[]
+  >();
 
   for (const f of files) {
     const mk = modKeyIn(f, headKey);
@@ -276,7 +283,15 @@ export function buildLowerGcInput(
         case "ImplDecl": {
           const owner = implOwnerName(it);
           const host = hostOfImpl(it);
+          const implTraitKey = it.forType !== null ? nomName(it.target) : null;
           for (const m of it.members) {
+            if (m.kind === "AssocTypeBinding") {
+              const bk = `${owner}.${m.name}`;
+              const list = assocBindings.get(bk) ?? [];
+              list.push({ traitKey: implTraitKey, typeParams: it.typeParams, target: m.bound });
+              assocBindings.set(bk, list);
+              continue;
+            }
             if (m.kind === "ConstDecl") {
               implConstNames.add(`${owner}.${m.name}`);
               continue;
@@ -353,6 +368,35 @@ export function buildLowerGcInput(
     userTraitSupertraits,
   };
 
+  const defaultResolveAssoc = (t: TypeName): TypeExpr | null => {
+    if (t.declKey === undefined || t.declSegs === undefined || t.declSegs >= t.path.length) return null;
+    let cur: TypeExpr = {
+      ...t,
+      path: t.path.slice(0, t.declSegs),
+      segArgs: t.segArgs.slice(0, t.declSegs),
+      declSegs: t.declSegs,
+      projTrait: undefined,
+    };
+    const assocSegs = t.path.slice(t.declSegs);
+    for (let i = 0; i < assocSegs.length; i++) {
+      if (cur.kind !== "TypeName") return null;
+      const hostName = nomName(cur);
+      const cands = assocBindings.get(`${hostName}.${assocSegs[i]!}`);
+      if (cands === undefined || cands.length === 0) return null;
+      const filtered =
+        i === 0 && t.projTrait !== undefined
+          ? cands.filter((c) => c.traitKey === t.projTrait)
+          : cands;
+      if (filtered.length !== 1) return null;
+      const hit = filtered[0]!;
+      const hostArgs: readonly TypeExpr[] = cur.segArgs[cur.segArgs.length - 1] ?? [];
+      cur = hit.typeParams.length > 0 && hostArgs.length > 0
+        ? substTypeParamsStatic(hit.target, hit.typeParams, hostArgs)
+        : hit.target;
+    }
+    return cur;
+  };
+
   return {
     files,
     structs,
@@ -363,7 +407,7 @@ export function buildLowerGcInput(
     boundAliasCtx,
     userTraitSupertraits,
     hasUserDrop: (typeName: string) => userDropTypes.has(typeName),
-    resolveAssoc: opts.resolveAssoc,
+    resolveAssoc: opts.resolveAssoc ?? defaultResolveAssoc,
     gcPolicy: opts.gcPolicy ?? "cyclic",
     constKeys,
     implConstKeys,

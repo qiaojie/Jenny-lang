@@ -1,4 +1,3 @@
-// TEMP(T18): S2.6-2a→S2.6-3 过渡窗口，gen.ts 中 11 个旧私有分析方法暂保留副本，待 S2.6-3 改读 guardSites 并删除旧副本
 // ============================================================================
 // backend/lower/gc_guards —— 引理 W O 定位、方法 self 模态判定与 next/03 §8.6 #10 守卫点位审计报告
 //
@@ -153,8 +152,21 @@ export interface GcGuardSiteInfo {
   readonly peeled?: PeeledGcEdge;
   readonly lvaluePeeled?: PeeledLValueGcEdge;
   readonly selfMode?: "Read" | "Reserve" | "Dynamic";
+  readonly narrowNegated?: boolean;
   readonly span: SourceSpan;
   readonly entry: GcGuardAuditEntry;
+}
+
+export interface GcForIterPlan {
+  readonly ownerImpl?: ImplDecl;
+  readonly peeled: PeeledGcEdge;
+  readonly prefix: PeeledGcForPrefix;
+  readonly needsGuard: boolean;
+}
+
+export interface GcMatchAnchorPlan {
+  readonly ownerImpl?: ImplDecl;
+  readonly peeled: PeeledGcEdge;
 }
 
 export interface GcGuardSiteIndex {
@@ -163,6 +175,10 @@ export interface GcGuardSiteIndex {
   readonly byFn: ReadonlyMap<FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert, readonly GcGuardSiteInfo[]>;
   /** 按 impl 展开的 trait 默认方法守卫点位索引（ImplDecl → 默认 FnDecl / 内层 ClosureExpr → 守卫列表） */
   readonly byDefaultMethod: ReadonlyMap<ImplDecl, ReadonlyMap<FnDecl | Extract<Expr, { kind: "ClosureExpr" }>, readonly GcGuardSiteInfo[]>>;
+  /** 经 gc 路径的 for §8.4 按槽位下标循环计划（含静态排除守卫的非 UniqueMove 容器，供 gen.ts 零副本消费） */
+  readonly forGcIterByStmt?: ReadonlyMap<object, readonly GcForIterPlan[]>;
+  /** 模式匹配经 gc 路径单次求值锚定计划（供 gen.ts 零副本消费） */
+  readonly matchGcAnchorByExpr?: ReadonlyMap<object, readonly GcMatchAnchorPlan[]>;
 }
 
 /** 不依赖 JsGen 实例的只读分析上下文 */
@@ -846,6 +862,20 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
   const byNode = new Map<object, GcGuardSiteInfo[]>();
   const byFn = new Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }> | BlueprintTestBlock | BlueprintAssert, GcGuardSiteInfo[]>();
   const byDefaultMethod = new Map<ImplDecl, Map<FnDecl | Extract<Expr, { kind: "ClosureExpr" }>, GcGuardSiteInfo[]>>();
+  const forGcIterByStmt = new Map<object, GcForIterPlan[]>();
+  const matchGcAnchorByExpr = new Map<object, GcMatchAnchorPlan[]>();
+
+  const recordForIter = (stmt: object, plan: GcForIterPlan): void => {
+    const list = forGcIterByStmt.get(stmt) ?? [];
+    list.push(plan);
+    forGcIterByStmt.set(stmt, list);
+  };
+
+  const recordMatchAnchor = (expr: object, plan: GcMatchAnchorPlan): void => {
+    const list = matchGcAnchorByExpr.get(expr) ?? [];
+    list.push(plan);
+    matchGcAnchorByExpr.set(expr, list);
+  };
 
   const recordSite = (info: GcGuardSiteInfo): void => {
     allSites.push(info);
@@ -942,6 +972,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       readonly peeled?: PeeledGcEdge;
       readonly lvaluePeeled?: PeeledLValueGcEdge;
       readonly selfMode?: "Read" | "Reserve" | "Dynamic";
+      readonly narrowNegated?: boolean;
       readonly ownerImpl?: ImplDecl;
     },
   ): void => {
@@ -964,6 +995,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       peeled: extra?.peeled,
       lvaluePeeled: extra?.lvaluePeeled,
       selfMode: extra?.selfMode,
+      ...(extra?.narrowNegated !== undefined ? { narrowNegated: extra.narrowNegated } : {}),
       span,
       entry,
     });
@@ -991,7 +1023,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       targetGcTy: TypeExpr | null,
       capabilities: readonly GcGuardCapability[],
       span: SourceSpan,
-      extra?: { readonly peeled?: PeeledGcEdge; readonly lvaluePeeled?: PeeledLValueGcEdge; readonly selfMode?: "Read" | "Reserve" | "Dynamic" },
+      extra?: { readonly peeled?: PeeledGcEdge; readonly lvaluePeeled?: PeeledLValueGcEdge; readonly selfMode?: "Read" | "Reserve" | "Dynamic"; readonly narrowNegated?: boolean },
     ): void => {
       emitGuard(ownerFn, fnName, astNode, kind, pathText, targetGcTy, capabilities, span, {
         ...extra,
@@ -999,22 +1031,27 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       });
     };
 
-    const checkNarrowCond = (cond: Expr): void => {
+    /**
+     * 检查可空窄化条件（U3 对齐 gen.ts 运行期 site）：
+     * - allowNegated：仅 IfExpr 有 elseBranch 时允许 negated（`== null` 在 else 块登记守卫）
+     * - outerStmtSpan：WhileStmt / GuardStmt 非 `&&` 顶层条件沿用语句 span；`&&` 合取链内各合取项沿用自身 span
+     */
+    const checkNarrowCond = (cond: Expr, allowNegated: boolean, outerStmtSpan?: SourceSpan): void => {
       if (cond.kind === "BinaryExpr" && cond.op === "&&") {
-        checkNarrowCond(cond.left);
-        checkNarrowCond(cond.right);
+        checkNarrowCond(cond.left, allowNegated);
+        checkNarrowCond(cond.right, allowNegated);
         return;
       }
       const narrow = extractGcNarrowTarget(ctx, cond);
-      if (narrow !== null) {
+      if (narrow !== null && (!narrow.negated || allowNegated)) {
         emitBodyGuard(
           cond,
           "nullable_narrow",
           printExpr(narrow.expr, 0, ""),
           narrow.peeled.gcTy,
           ["KA", "KB_Read"],
-          cond.span,
-          { peeled: narrow.peeled },
+          outerStmtSpan ?? cond.span,
+          { peeled: narrow.peeled, narrowNegated: narrow.negated },
         );
       }
     };
@@ -1030,6 +1067,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
       const binds = extractPatternBindings(ctx, pat, targetTy);
       const peeled = peelLastGcEdge(ctx, target);
       if (peeled !== null && !peeled.nullable) {
+        recordMatchAnchor(target, { ...(ownerImpl !== undefined ? { ownerImpl } : {}), peeled });
         const hasBorrowedUnique = binds.some((b) => (mode === "borrowAll" || !b.own) && isPossiblyUnique(b.ty, allTps));
         if (hasBorrowedUnique) {
           emitBodyGuard(
@@ -1137,6 +1175,21 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
             }
             walkExpr(c.target);
           } else {
+            // 经 gc 路径的函数值被调者（如 g.cb(1)）：对齐 gen.ts:4849
+            if (e.callee.kind !== "ClosureExpr") {
+              const peeledCallee = peelLastGcEdge(ctx, e.callee);
+              if (peeledCallee !== null) {
+                emitBodyGuard(
+                  e.callee,
+                  "call_arg_read",
+                  printExpr(e.callee, 0, ""),
+                  peeledCallee.gcTy,
+                  ["KA", "KB_Read"],
+                  e.span,
+                  { peeled: peeledCallee },
+                );
+              }
+            }
             walkExpr(e.callee);
           }
 
@@ -1186,7 +1239,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
                   printExpr(side, 0, ""),
                   peeled.gcTy,
                   ["KA", "KB_Read"],
-                  side.span,
+                  e.span,
                   { peeled },
                 );
               }
@@ -1208,7 +1261,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
                 printExpr(e.operand, 0, ""),
                 peeled.gcTy,
                 ["KA", "KB_Read"],
-                e.operand.span,
+                e.span,
                 { peeled },
               );
             }
@@ -1218,7 +1271,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
         }
 
         case "IfExpr": {
-          checkNarrowCond(e.cond);
+          checkNarrowCond(e.cond, e.elseBranch !== null);
           walkExpr(e.cond);
           const condBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
           const collectCondIs = (c: Expr): void => {
@@ -1250,11 +1303,15 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
 
         case "MatchExpr": {
           walkExpr(e.scrutinee);
+          const scrutPeeled = peelLastGcEdge(ctx, e.scrutinee);
+          if (scrutPeeled !== null && !scrutPeeled.nullable) {
+            recordMatchAnchor(e.scrutinee, { ...(ownerImpl !== undefined ? { ownerImpl } : {}), peeled: scrutPeeled });
+          }
           for (const arm of e.arms) {
-            const bs = checkPatBorrow(arm, e.scrutinee, arm.pattern, arm.guard !== null ? "borrowAll" : "all", arm.span);
+            const bs = checkPatBorrow(arm, e.scrutinee, arm.pattern, arm.guard !== null ? "borrowAll" : "all", e.span);
             scopes.push(new Map(bs.map((b) => [b.name, b.ty])));
             if (arm.guard !== null) {
-              checkNarrowCond(arm.guard);
+              checkNarrowCond(arm.guard, false);
               walkExpr(arm.guard);
             }
             if (arm.body.kind === "Block") walkBlock(arm.body);
@@ -1270,7 +1327,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
         }
 
         case "ClosureExpr": {
-          // 栈闭包经 gc 路径的只读 / mut 借用捕获（排除 copy / own 与 arena mut）
+          // 栈闭包经 gc 路径的只读 / mut 借用捕获（排除 copy / own 与 arena mut；span 对齐 gen.ts:1894）
           if (!inBoxedNewClosure && closureHasGcBorrowCaptures(ctx, e)) {
             const arenaResolver = (x: Expr): TypeExpr | null => resolveExprArenaTyInCtx(ctx, x);
             for (const cap of e.captures) {
@@ -1287,7 +1344,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
                   printExpr(cap.init, 0, ""),
                   peeled.gcTy,
                   caps,
-                  cap.span,
+                  e.span,
                   { peeled },
                 );
               }
@@ -1433,21 +1490,21 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
           break;
         }
         case "GuardStmt": {
-          checkNarrowCond(s.cond);
+          checkNarrowCond(s.cond, false, s.span);
           walkExpr(s.cond);
           const guardBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
-          const collectGuardIs = (c: Expr): void => {
+          const collectGuardIs = (c: Expr, topLevel: boolean): void => {
             if (c.kind === "BinaryExpr" && c.op === "&&") {
-              collectGuardIs(c.left);
-              collectGuardIs(c.right);
+              collectGuardIs(c.left, false);
+              collectGuardIs(c.right, false);
               return;
             }
             if (c.kind === "IsTestExpr") {
-              const bs = checkPatBorrow(c, c.target, c.pattern, "all", c.span);
+              const bs = checkPatBorrow(c, c.target, c.pattern, "all", topLevel ? s.span : c.span);
               for (const b of bs) guardBinds.push({ name: b.name, ty: b.ty });
             }
           };
-          collectGuardIs(s.cond);
+          collectGuardIs(s.cond, true);
           scopes.push(new Map());
           walkBlock(s.elseBlock);
           scopes.pop();
@@ -1456,31 +1513,64 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
           break;
         }
         case "WhileStmt": {
-          checkNarrowCond(s.cond);
+          checkNarrowCond(s.cond, false, s.span);
           walkExpr(s.cond);
           const whileBinds: { readonly name: string; readonly ty: TypeExpr | null }[] = [];
-          if (s.cond.kind === "IsTestExpr") {
-            const bs = checkPatBorrow(s.cond, s.cond.target, s.cond.pattern, "all", s.cond.span);
-            for (const b of bs) whileBinds.push({ name: b.name, ty: b.ty });
-          }
+          const collectWhileIs = (c: Expr, topLevel: boolean): void => {
+            if (c.kind === "BinaryExpr" && c.op === "&&") {
+              collectWhileIs(c.left, false);
+              collectWhileIs(c.right, false);
+              return;
+            }
+            if (c.kind === "IsTestExpr") {
+              const bs = checkPatBorrow(c, c.target, c.pattern, "all", topLevel ? s.span : c.span);
+              for (const b of bs) whileBinds.push({ name: b.name, ty: b.ty });
+            }
+          };
+          collectWhileIs(s.cond, true);
           scopes.push(new Map(whileBinds.map((b) => [b.name, b.ty])));
           walkBlock(s.body);
           scopes.pop();
           break;
         }
         case "ForStmt": {
-          walkExpr(s.iter);
-          const itemTy = s.itemType ?? s.itemTy ?? inferIterElemType(ctx, s.iter);
+          // 解包 .iterate() / .enumerate() iter fn 调用（对齐 gen.ts:2646）
+          let iterTarget = s.iter;
+          if (
+            s.iterFn !== undefined && s.iterFn !== null &&
+            iterTarget.kind === "CallExpr" &&
+            iterTarget.callee.kind === "FieldExpr"
+          ) {
+            iterTarget = iterTarget.callee.target;
+          } else if (
+            !iterTarget.grouped &&
+            iterTarget.kind === "CallExpr" &&
+            iterTarget.args.length === 0 &&
+            iterTarget.callee.kind === "FieldExpr" &&
+            (iterTarget.callee.name === "iterate" || iterTarget.callee.name === "enumerate")
+          ) {
+            iterTarget = iterTarget.callee.target;
+          }
+          walkExpr(iterTarget);
+          const itemTy = s.itemType ?? s.itemTy ?? inferIterElemType(ctx, iterTarget);
           const secondTy = s.secondType ?? s.secondTy ?? null;
           if (s.iterMode !== "own" && s.itemMode !== "own") {
-            const peeled = peelGcForIter(ctx, s.iter);
+            const peeled = peelGcForIter(ctx, iterTarget);
             if (peeled !== null && !peeled.nullable) {
+              const prefix = peelGcForPrefix(ctx, peeled.gcExpr);
               const elemTyForUnique = s.second !== null ? (secondTy ?? itemTy) : itemTy;
-              if (isPossiblyUnique(elemTyForUnique, allTps)) {
+              const needsGuard = isPossiblyUnique(elemTyForUnique, allTps);
+              recordForIter(s, {
+                ...(ownerImpl !== undefined ? { ownerImpl } : {}),
+                peeled,
+                prefix,
+                needsGuard,
+              });
+              if (needsGuard) {
                 emitBodyGuard(
                   s,
                   "for_unique_iter",
-                  printExpr(s.iter, 0, ""),
+                  printExpr(iterTarget, 0, ""),
                   peeled.gcTy,
                   ["KA", "KB_Read"],
                   s.span,
@@ -1631,7 +1721,7 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
   };
 
   return {
-    guardSites: { sites: allSites, byNode, byFn, byDefaultMethod },
+    guardSites: { sites: allSites, byNode, byFn, byDefaultMethod, forGcIterByStmt, matchGcAnchorByExpr },
     guardAuditReport,
   };
 }
