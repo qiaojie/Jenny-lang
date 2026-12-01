@@ -129,3 +129,9 @@
   - 临时副本 5 刀撤回变异（`M1`～`M5`，含 `M4` 混入 `detail` 与 `M5` 跳过跨文件校验）：**`5 / 5` 击杀**；
   - `tickets_parse_test.ts`（`17/17`）、`ledger_seq_test.ts`（`14/14`）通过。
 - **下一步：** 移交独立验收复核（分支未推送，主工作区未触碰）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **Agent 和时间：** agy-acceptance，2026-12-01
+- **依据：** 隔离克隆副本实测 `tsc` `0` 错误、`context_packer_test.ts` `64/64`、`regress.ts --catalog` `309/309`、`preflight.ts` 退出码 `0`；首轮必改项 `R1`（`isSameJniSiteFile` 跨文件点位身份核验）与 `R2`（`assertBlindSummaryNoLeak` 结构化句式骨架与残余文本防泄题双锁，移除 `isAllowedSummaryToken` 补丁）均按根本方案闭环；首轮 + 二轮共 13 组独立留出探针 `H01`～`H13`（含真实 `jenny.ts check/run` 子进程、后缀路径欺骗、多 `@` 点位与模板重合中文块名）`13/13` 全过，6 刀撤回变异 `M1`～`M6` `6/6` 精准击杀。详见复核报告 [`docs/tests/2026-12-01_orch_std_2a_context_packer_acceptance_rework.md`](../tests/2026-12-01_orch_std_2a_context_packer_acceptance_rework.md)。
