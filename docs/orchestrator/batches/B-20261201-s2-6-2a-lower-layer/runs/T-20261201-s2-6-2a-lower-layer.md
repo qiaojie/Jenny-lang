@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-2a-lower-layer
-- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：1d1814f0
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h3m（Agent 46m5s + 测试 17m9s）；消耗：agy 625.8k · claude 13.97M ($6.23)
+- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：e55310b8
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h30m（Agent 1h13m + 测试 17m9s）；消耗：agy 1.06M · claude 13.97M ($6.23)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-01 11:16:28 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-2a-lower-layer |
 | 2026-12-01 11:41:05 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261201-s2-6-2a-lower-layer/decisions/T-20261201-s2-6-2a-lower-layer_Q1.md |
 | 2026-12-01 11:43:57 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
+| 2026-12-01 12:11:09 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 05d2e6e1 |
 
 ## 主控实测
 
@@ -36,6 +37,8 @@
 - 对非 gc 复合体的可空类型（含 heap? B / heap? dyn / heap? fn）统一生成 nullable 外包内层描述符，避免运行期空指针解包歧义，完全兼容 S2.6-2b 的 14 种 GcTypeDesc 契约。
 - 显式兼容检查器写入 NullExpr 的未注册哨兵类型 TypeName("null")（映射为 typeIdx=0 并跳过临时根），防止空字面量触发 FC-3 误报。
 - 在不删改设计卡 §3.1 既有字段的前提下，为 LowerGcInput 补充 3 个可选只读索引字段（缺省自动推导），为 LoweredGcProgram 补充 handlePayloadTypeIdx / allocTypeIdx / unsupportedHosts、为 FnShadowPlan 补充 nullifyPoints，供 E44 断言与 S2.6-3 消费。
+- 按人工决策 Q1=A，在不删改设计卡 §3.1 任何既有字段前提下，于 LoweredGcProgram 追加 3 个只读默认方法展开字段（defaultMethodPlans / defaultMethodClosurePlans / defaultMethodClosureEnvTypeIdx）、于 GcGuardSiteInfo 增加可选 ownerImpl、于 GcGuardSiteIndex 增加 byDefaultMethod、于 LowerGcInput 增加可选 implConstNames，供后续 S2.6-3 gen.ts 消费。
+- 沿用首轮已登记的过渡临时措施 T18（gen.ts 11 个旧纯分析方法与 lower/gc_guards.ts 过渡并存，待 S2.6-3 退役）；返工轮未新增临时措施或补丁，patch_census 全项 +0。
 
 ## 流程摩擦
 

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
+| T-20261201-s2-6-2a-lower-layer | S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261201-s2-6-2a-lower-layer | [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [流水](runs/T-20261201-s2-6-2a-lower-layer.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -94,6 +94,12 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261201-s2-6-2a-lower-layer/decisions/T-20261201-s2-6-2a-lower-layer_Q1.md](decisions/T-20261201-s2-6-2a-lower-layer_Q1.md)
+
+#### 步骤 5：返工修改（第 1 轮）（2026-12-01 12:11:09 +09:00）
+
+- **做了什么**：S2.6-2a 返工完成，已按人工决策 Q1=A 修复全部验收发现 F1～F4 并自检全绿。核心改动（提交 9a8d8466，文档收口 05d2e6e1）：(1) F1（Q1=A）按每个 impl 展开未覆写的 Trait 默认方法体（对齐 gen.ts emitImplBody），在 LoweredGcProgram 追加只读字段 defaultMethodPlans / defaultMethodClosurePlans / defaultMethodClosureEnvTypeIdx，GcGuardSiteInfo 增加 ownerImpl，GcGuardSiteIndex 增加 byDefaultMethod，buildLowerGcInput 二遍登记 viaDefault，并支持 Self 与泛型 trait 实参替换及多 impl 闭包隔离；(2) F2 让 gc_roots.ts hasTransitiveUserDrop 对齐 ownership_checker.ts containsUserDrop，递归检查类型实参、代入泛型字段并补齐 handle(own)，覆盖 Vec<Res>/SlotBuf<Res>/W<Res>/W<W<Res>>/OptWrap<Res> 析构安全点；(3) F3 在 E44 中对全部 8 类守卫点位（含 closure_capture 只读与 mut 对照）逐一精确断言 capabilities；(4) F4 将 call_arg 位置对齐 arg.value.span、拆分 impl 关联常量至 implConstNames 并补全 buildLowerGcInput 前置条件文档。干净导出副本实测 regress 44/44（E44 26/26、E43 22 文件 0 违规 29/29、E40 62 文件 0 绕过、E37 15/15）、--catalog 309/309、8 刀返工撤回变异（A5/A15/A18/A19/A20/M-F1/M-F2/M-F4）全红、preflight 8/8 通过（impact_scan 6777 文件 0 差异）。状态为自检通过，待独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m8s · 测试耗时 0s · Token 433.2k（in 347.1k / out 86.1k / think 18.7k / cache 13.24M） · 2 轮
+- **相关产出**：提交 `05d2e6e1` · [docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md](../../../log/tasks/T-20261201-s2-6-2a-lower-layer.md) · [docs/handoff/T-20261201-s2-6-2a-lower-layer.md](../../../handoff/T-20261201-s2-6-2a-lower-layer.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,15 +107,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-2a-lower-layer · S2.6-2a 共用降级层 backend/lower/（gc_typeinfo / gc_roots / gc_guards、守卫点位审计报告）与单测 E44
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h3m（Agent 46m5s + 测试 17m9s）
-- **累计 Token 与费用**：agy 625.8k · claude 13.97M ($6.23)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h30m（Agent 1h13m + 测试 17m9s）
+- **累计 Token 与费用**：agy 1.06M · claude 13.97M ($6.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-2a-lower-layer.md) · [交接单](../../../handoff/T-20261201-s2-6-2a-lower-layer.md) · [详细流水](runs/T-20261201-s2-6-2a-lower-layer.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 6 项）**：
   - 新登记过渡期临时措施 T18（gen.ts 11 个旧分析方法与 lower/gc_guards.ts 并存，代码已标 // TEMP(T18)），计划随 S2.6-3 接入 guardSites 时删除旧副本并退役。
   - 对非 gc 复合体的可空类型（含 heap? B / heap? dyn / heap? fn）统一生成 nullable 外包内层描述符，避免运行期空指针解包歧义，完全兼容 S2.6-2b 的 14 种 GcTypeDesc 契约。
   - 显式兼容检查器写入 NullExpr 的未注册哨兵类型 TypeName("null")（映射为 typeIdx=0 并跳过临时根），防止空字面量触发 FC-3 误报。
   - 在不删改设计卡 §3.1 既有字段的前提下，为 LowerGcInput 补充 3 个可选只读索引字段（缺省自动推导），为 LoweredGcProgram 补充 handlePayloadTypeIdx / allocTypeIdx / unsupportedHosts、为 FnShadowPlan 补充 nullifyPoints，供 E44 断言与 S2.6-3 消费。
+  - 按人工决策 Q1=A，在不删改设计卡 §3.1 任何既有字段前提下，于 LoweredGcProgram 追加 3 个只读默认方法展开字段（defaultMethodPlans / defaultMethodClosurePlans / defaultMethodClosureEnvTypeIdx）、于 GcGuardSiteInfo 增加可选 ownerImpl、于 GcGuardSiteIndex 增加 byDefaultMethod、于 LowerGcInput 增加可选 implConstNames，供后续 S2.6-3 gen.ts 消费。
+  - 沿用首轮已登记的过渡临时措施 T18（gen.ts 11 个旧纯分析方法与 lower/gc_guards.ts 过渡并存，待 S2.6-3 退役）；返工轮未新增临时措施或补丁，patch_census 全项 +0。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单 §5 第 6 条要求“patch_census 中 T 的增量与临时措施对应”，但 patch_census.py 的 T 列统计的是“以 AST 节点为键的旁注表”，跟台账临时措施编号无关，而且普查清单不含 backend/lower/，没法照字面核对；验收线改为分开核对：台账 T18 一行加 11 处 TEMP 注释，另行补测 lower 四个文件。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】主控事实块里的 fuzz 和 regress 覆盖不到还没有消费方的 lower/ 产物，验收线只能自己写“lower 报告 vs gen.ts 实际发射”的差分探针；为了截获 E20 源码，在 /tmp 临时副本里给 run.ts 的 parseSource 加了记录钩子，跑完已删除，没有进入提交。
