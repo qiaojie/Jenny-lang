@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-2b-jrt-audit | S2.6-2b jrt 审计模式与四项独立审计、jrt.ts 析构路径按 JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261201-s2-6-2b-jrt-audit | [交接单](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md) · [流水](runs/T-20261201-s2-6-2b-jrt-audit.md) |
+| T-20261201-s2-6-2b-jrt-audit | S2.6-2b jrt 审计模式与四项独立审计、jrt.ts 析构路径按 JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-2b-jrt-audit | [交接单](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md) · [流水](runs/T-20261201-s2-6-2b-jrt-audit.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,6 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261201-s2-6-2b-jrt-audit | S2.6-2b 验收：门禁 44/44 全绿，审计引擎与 FC-17 诊断隔离合格；但机制 4 在 res/enum 分：S2.6-2b 交接单 §2.3 第  | 低 | 已处理 | [issues/T-20261201-s2-6-2b-jrt-audit.md](issues/T-20261201-s2-6-2b-jrt-audit.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,6 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
+| Q01 | T-20261201-s2-6-2b-jrt-audit | 范围变更：S2.6-2b 验收：门禁 44/44 全绿，审计引擎与 FC-17 诊断隔离合格；但机制 4 在 res/enum 分 | 已拍板 | 选 A：按推荐 | [decisions/T-20261201-s2-6-2b-jrt-audit_Q1.md](decisions/T-20261201-s2-6-2b-jrt-audit_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -71,9 +73,57 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 步骤 1：编码与自检（2026-12-01 14:42:53 +09:00）
+
+- **做了什么**：本轮完成了托管堆运行时的独立审计引擎、按不变式重构的析构路径、共用标记拆边引擎以及标准黄金事件流格式，并接入了全部 24 条形式化审计向量回放。重构后原有运行时用例、端到端测试和差分模糊测试的行为完全不变，耗时与基线持平，新种子模糊测试和全部既有端到端测试在真值守恒校验下均零失配。九刀撤回变异逐一命中对应门禁，预检与提交态回归全部通过，现已交由独立验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 43m24s · 测试耗时 0s · Token 905.8k（in 719.4k / out 186.5k / think 64.8k / cache 41.64M） · 1 轮
+- **相关产出**：提交 `6be04139` · [docs/log/tasks/T-20261201-s2-6-2b-jrt-audit.md](../../../log/tasks/T-20261201-s2-6-2b-jrt-audit.md) · [docs/handoff/T-20261201-s2-6-2b-jrt-audit.md](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md)
+
+#### 步骤 2：主控预检与全量回归（2026-12-01 14:48:26 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-2b-jrt-audit。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m27s
+- **相关产出**：提交 `db6db037`
+
+#### 步骤 3：独立验收（健全性缺陷待用户裁定）（2026-12-01 15:09:12 +09:00）
+
+- **做了什么**：这一单给参考执行器加了 GC 审计能力，又重排了析构顺序。审计部分做得扎实，所有门禁都全绿。但交接单要求“零可观察变化”，这条被打破了：一个 Result 值复制给另一个变量后，副本先析构，再读原值时，新代码会误报“载荷已移出”。我写的 5 个合法程序在旧版通过，在新版报错。根子在旧版就有的毛病：Result 复制时不真复制，两个变量共用同一个对象（新登记 D329）。我在临时副本里试了约 4 行的根治改法，能全部修好，现有单测也都通过。但这等于顺手修了一个既有缺陷，超出本单范围，所以请您定：是并进本单返工，还是先另开小单。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m47s · 测试耗时 8m53s · Token 7.78M（in 112 / out 54.9k / think 20.7k / cache 7.53M） · $4.17 · 61 轮
+- **相关产出**：提交 `141c0a35` · [docs/tests/2026-12-01_s2_6_2b_jrt_audit_acceptance.md](../../../tests/2026-12-01_s2_6_2b_jrt_audit_acceptance.md) · [docs/tests/2026-12-01_s2_6_2b_jrt_audit_probes/h01_slotbuf_hook.jn](../../../tests/2026-12-01_s2_6_2b_jrt_audit_probes/h01_slotbuf_hook.jn)（共 18 个探针文件） · [docs/handoff/T-20261201-s2-6-2b-jrt-audit.md](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md)
+
+#### 步骤 4：人工决策 Q1（选 A）（2026-12-01 15:34:14 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261201-s2-6-2b-jrt-audit/decisions/T-20261201-s2-6-2b-jrt-audit_Q1.md](decisions/T-20261201-s2-6-2b-jrt-audit_Q1.md)
+
+#### 步骤 5：返工修改（第 1 轮）（2026-12-01 16:02:09 +09:00）
+
+- **做了什么**：按您的决策 Q1 选 A，本轮返工一并根治了 Result 值按引用共享包装且存储类恒判平凡的既有缺陷（D329）：现在复制 Result 会产出独立包装并复制载荷，存储类也改为按载荷判定（已移出时按平凡处理）。之前验收查出的全部 17 个探针在守恒校验模式下已全部通过且零失配，8 个核心探针与枚举/Result 移出标记单测也已落进回归测试，撤回任意一处都会立刻报红。提交态全量 44 项回归与新种子模糊测试均零健全性缺陷通过，预检零错误；另外在守恒校验模式下跑新种子时顺带发现自动驱动构参阶段还有在建托管对象暂存在 JS 局部变量的问题，已记入告知项留给 S2.6-3 改造驱动时一并处理。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 27m50s · 测试耗时 0s · Token 772.6k（in 715.8k / out 56.7k / think 25.0k / cache 5.10M） · 2 轮
+- **相关产出**：提交 `2c8f45dd` · [docs/log/tasks/T-20261201-s2-6-2b-jrt-audit.md](../../../log/tasks/T-20261201-s2-6-2b-jrt-audit.md) · [docs/handoff/T-20261201-s2-6-2b-jrt-audit.md](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-01 16:07:46 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-2b-jrt-audit。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m32s
+- **相关产出**：提交 `e7710c1b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
+#### T-20261201-s2-6-2b-jrt-audit · S2.6-2b jrt 审计模式与四项独立审计、jrt.ts 析构路径按 JRT-INV-1 重构、共用标记/拆边引擎、黄金事件流 v1 与 B2 24 向量回放
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h42m（Agent 1h23m + 测试 19m52s）
+- **累计 Token 与费用**：agy 1.68M · claude 7.78M ($4.17)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-2b-jrt-audit.md) · [交接单](../../../handoff/T-20261201-s2-6-2b-jrt-audit.md) · [详细流水](runs/T-20261201-s2-6-2b-jrt-audit.md)
+- **需你留意的任务事项（共 6 项）**：
+  - 记录载荷枚举变体在 jrt 中按位置数组存储，本单已在 defineEnum 元数据中预留可选 recordFields 映射，S2.6-3 在 gen.ts 发射含 gc 的记录载荷枚举时须同步填入，否则运行期追踪按失败关闭抛断言。
+  - 当域结束时已存在未释放隐式守卫，endGcDomain() 跳过域结束前安全点审计并优先按规范第 1 步报残留守卫失败，避免 S2.6-3 翻转默认 normal 时对既有手工泄漏守卫探针误报真值失配。
+  - 新增内部测试开关 gcTruthCheckOnly（及环境变量 JENNY_JRT_TRUTH_CHECK_ONLY=1）仅供检验 FC-17 真值守恒，未暴露为 CLI 开关且不改 gcAuditMode 三档语义，S2.6-3 可按需保留或移除。
+  - 既有临时措施 T17 按用户已定原样保留不动，待 S2.7 退役。
+  - 按决策 Q1 选 A 在本单返工一并根治基线既有缺陷 D329（jrt.ts copy()/storage() 的 res 分支），已更新 docs/ledger/compiler.md 中 D329 状态为“待独立验收”；E23（544 干净 / 282 违例 / 327 illtyped / 186 疑似误拒）与 E24（116 接受 / 564 拒绝）计数相对基线均 0 变化，8 个核心探针已落入 jrt_tests.ts 永久回归。
+  - 提醒 S2.6-3：返工新种子 217861002 与 E23 在 JENNY_JRT_TRUTH_CHECK_ONLY=1 下均触发 compiler/src/backend/js/run.ts 自动驱动 sampleValue/driveEx 构参阶段在建 Vec/struct/enum/多实参暂存 JS 局部变量未入 rt 宿主，报 GC_AUDIT_TRUTH_INCONSISTENT [漏记]；run.ts 属本单 §3 禁改范围且未在 jrt.ts 侧加绕过补丁，S2.6-3 翻转 gcAuditMode 默认值到 normal 前须同步纳入驱动作用域与根登记。
 <!-- ORCH:END:human_summary -->

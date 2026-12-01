@@ -1,0 +1,19 @@
+error Er { Bad(i64), Other }
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, r: HookRes, g2: gc Node }
+fn mk(k: gc Node) -> Wrap ! Er {
+  return Wrap { g: k, r: HookRes { tag: 1 }, g2: new gc Node { v: 2 } }
+}
+fn main() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val r: Wrap ! Er = mk(keep)
+  if r is ok(w) { return w.g.v + keep.v }
+  return 0
+}

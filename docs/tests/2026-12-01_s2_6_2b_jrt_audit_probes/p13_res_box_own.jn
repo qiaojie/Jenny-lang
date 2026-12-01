@@ -1,0 +1,14 @@
+error Er { Bad(i64), Other }
+struct Node { v: i64 }
+fn mk(n: i64) -> heap Node ! Er {
+  return new heap Node { v: n }
+}
+fn main() -> i64 {
+  val r: heap Node ! Er = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: heap Node ! Er = own r
+    if q is ok(g) { s = s + g.v }
+  }
+  return s
+}

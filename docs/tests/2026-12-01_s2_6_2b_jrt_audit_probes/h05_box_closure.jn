@@ -1,0 +1,16 @@
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+struct Wrap { g: gc Node, r: HookRes, g2: gc Node }
+fn main() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val b: heap Wrap = new heap Wrap { g: keep, r: HookRes { tag: 1 }, g2: new gc Node { v: 2 } }
+  val w: Wrap = Wrap { g: new gc Node { v: 3 }, r: HookRes { tag: 4 }, g2: keep }
+  val cb: heap fn() -> i64 = new heap fn[own w, copy keep]() -> i64 { return w.g.v + keep.v }
+  return cb() + b.g.v
+}

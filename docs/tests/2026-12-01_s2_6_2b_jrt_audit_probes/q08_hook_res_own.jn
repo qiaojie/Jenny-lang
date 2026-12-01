@@ -1,0 +1,21 @@
+error E { Bad(i64), Other }
+struct Node { v: i64 }
+struct Tick { n: i64 }
+impl Tick {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.n }
+    val _x: i64 = tmp.v
+  }
+}
+fn mk(n: i64) -> Tick ! E {
+  return Tick { n: n }
+}
+fn main() -> i64 {
+  val r: Tick ! E = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: Tick ! E = own r
+    if q is ok(t) { s = s + t.n }
+  }
+  return s
+}

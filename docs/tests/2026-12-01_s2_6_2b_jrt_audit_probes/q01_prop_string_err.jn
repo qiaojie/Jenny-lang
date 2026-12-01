@@ -1,0 +1,17 @@
+error E { Msg(String), Other }
+fn may(x: i64) -> i64 ! E {
+  if x < 0 { raise E.Msg("neg") }
+  return x * 2
+}
+fn prop(x: i64) -> i64 ! E {
+  val y: i64 = may(x)?
+  return y + 1
+}
+fn main() -> i64 {
+  val a: i64 = prop(3) catch e { 100 }
+  val b: i64 = prop(-1) catch e { 200 }
+  val r: i64 ! E = prop(-2)
+  var s: i64 = a + b
+  if r is err(E.Msg(m)) { s = s + m.len() }
+  return s
+}

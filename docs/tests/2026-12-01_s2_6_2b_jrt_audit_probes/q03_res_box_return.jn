@@ -1,0 +1,14 @@
+error E { Bad(i64), Other }
+struct Node { v: i64 }
+fn mk(n: i64) -> heap Node ! E {
+  return new heap Node { v: n }
+}
+fn pass_through(n: i64) -> heap Node ! E {
+  val r: heap Node ! E = mk(n)
+  return r
+}
+fn main() -> i64 {
+  val r: heap Node ! E = pass_through(4)
+  if r is ok(b) { return b.v }
+  return 0
+}

@@ -1,0 +1,16 @@
+struct Node { v: i64 }
+struct HookRes { tag: i64 }
+impl HookRes {
+  fn drop(own self) -> void {
+    val tmp: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = tmp.v
+  }
+}
+enum E { Two(gc Node, HookRes, gc Node, HookRes), Nil }
+fn main() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val e: E = E.Two(keep, HookRes { tag: 1 }, new gc Node { v: 5 }, HookRes { tag: 2 })
+  var e2: E = E.Two(new gc Node { v: 6 }, HookRes { tag: 3 }, keep, HookRes { tag: 4 })
+  e2 = E.Nil
+  return keep.v
+}

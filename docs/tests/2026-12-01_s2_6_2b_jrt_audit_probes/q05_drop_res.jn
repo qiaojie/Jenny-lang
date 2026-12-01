@@ -1,0 +1,13 @@
+error E { Bad(i64), Other }
+fn mk() -> String ! E {
+  return "abcd"
+}
+fn main() -> i64 {
+  val r: String ! E = mk()
+  val q: String ! E = mk()
+  var s: i64 = 0
+  if q is ok(t) { s = t.len() }
+  drop q
+  if r is ok(t2) { s = s + t2.len() }
+  return s
+}

@@ -1,0 +1,10 @@
+error E { Bad(i64), Other }
+struct Node { v: i64 }
+fn mk(n: i64) -> heap Node ! E {
+  return new heap Node { v: n }
+}
+fn main() -> i64 {
+  val r: heap Node ! E = mk(5)
+  if r is ok(own b) { return b.v }
+  return 0
+}

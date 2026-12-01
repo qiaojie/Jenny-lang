@@ -124,6 +124,8 @@
 | [**D326**](#d326) | 无 `Tapestry.toml` 仅含 `pkg.jni` 的依赖子目录单独跑 `jenny check` 时，`findPkgRoot` 向上逃逸至父包 `Tapestry.toml` 错报 `E0514` 别名冲突 | `T-20261129-d324-check-scope` 第 0 步原型实测（`exec_tests.ts:4334` 夹具形态） | module/package.ts `findPkgRoot` / `loadOne` | 🟡 Minor | 开放 | 待排期（`run` 经 `pkgAnchor` 已隔离，仅独立直检子目录文件触发） |
 | [**D327**](#d327) | `decl_check` 对一元解引用 `*<非引用标量>`（如 `1 +* 2`）未报类型错误且未写 `ty`，触发 `assertTyCoverage` `TyCoverageError` 崩溃 | `T-20261129-d324-check-scope` 第 0 步全仓配对扫描（`q05_both_parse_err/case.jn:3:31`，单文件独立复现） | verify/decl_check（`UnaryExpr *` 定型与错误报告） | 🟡 Minor | 开放 | 待排期（与 D324 根因独立，本单不修） |
 | [**D328**](#d328) | `tools/tests/preflight_hooks_tickets_test.ts` `case6` 注入锚点仍是 `checkFile` 旧签名，替换落空致 2 条 `impact_scan` 预测外断言失败 | `T-20261130-formal-b2-gc-cycle-audit` 验收（`2026-11-30_formal_b2_gc_cycle_audit_acceptance.md`，`JENNY_PHT_ONLY=6` 基线对照） | tools/tests（preflight 单测夹具锚点） | 🟡 Minor | 开放 | 待排期（基线既有，与 B2 根因独立） |
+| [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
+| [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 开放 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
 
 ## 条目详情
 
@@ -1734,6 +1736,35 @@
 - **修法 / 关闭条件**：锚点改为不依赖完整签名（例如匹配 `export function checkFile(` 前缀，或在函数体首行注入），替换失败时直接让测试报错，不再静默空操作；`JENNY_PHT_ONLY=6` 全过
 - **状态轨迹**：
   - 开放（🟡 Minor，基线既有，与 `T-20261130-formal-b2-gc-cycle-audit` 根因独立，本单不修，待排期）
+
+### D329
+
+> **`jrt` 的 `Result` 值存储类恒判 `trivial`、`copy()` 按引用共享包装对象，被接受程序在 `Result` 复制 / `own` 移交后误报内存违例**
+
+- **来源**：`T-20261201-s2-6-2b-jrt-audit` 独立验收（[`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`](../tests/2026-12-01_s2_6_2b_jrt_audit_acceptance.md) §3，探针目录 `2026-12-01_s2_6_2b_jrt_audit_probes/` 的 `p09` / `p11` / `p13`）
+- **归属**：`compiler/runtime/jrt.ts`：`storage()` 对 `k === "res"` 一律返回 `"trivial"`；`copy()` 无 `res` 分支，走 `default` 原样返回同一对象
+- **运行违例**：是（参考执行误报：检查器零诊断接受的程序被 `jrt` 判为内存违例，进差分即成假健全性缺陷）
+- **现象**：`val r: P ! Er = mk(3)` 后在内层作用域 `val q: P ! Er = r`，内层退出析构 `q` 会改写与 `r` 共享的包装（及其中 `struct` 的 `mv` 移出标记），外层再读 `r is ok(p2)` 报 `READ_MOVED`（`p09`）；载荷为 `gc Node` 时内层析构把共享的 `gc` 引用释放到 0，外层读报 `UAF`（`p11`）；载荷为 `heap Node` 时 `val q = own r` 因 `storage` 判 `trivial` 而按复制处理、源槽不置 `Moved`，两处出口各析构一次报 `DOUBLE_DROP`（`p13`）
+- **复现**：merge-base `29e9a665` 导出副本 `node compiler/src/jenny.ts run <探针> --fn main`：`p09` → `violation [READ_MOVED] 字段 P.x 已移出`；`p11` → `violation [UAF] 托管对象 Node#1 … 已析构（DEAD）`；`p13` → `violation [DOUBLE_DROP] 堆块 Node … 被重复释放`
+- **与 `S2.6-2b` 的关系**：本缺陷是基线既有；`S2.6-2b` 按设计卡 §4.2 A 机制 4 在 `dropValue` 的 `res` / `enum` 分支新增移出标记后，共享包装被改写的后果扩大到 `int` / `enum` 载荷（`p02` / `p04` / `p07` / `p08` / `p10` 由基线 `pass` 变为 `READ_MOVED`），`p13` 则被意外掩盖为 `pass`
+- **修法 / 关闭条件**：`copy()` 对 `res` 产出新包装并复制载荷；`storage()` 对 `res` 按载荷判定（已移出时 `trivial`）。验收线在 `/tmp` 副本原型实测：两处共约 4 行，`p02`～`p13` 全部 `pass`，`jrt_tests` 119、`exec_tests` 129、`ownership_tests` 15、`view_tests` 17 全过（未跑全量回归与 `fuzz`）
+- **状态轨迹**：
+  - 开放（🔴 Major，基线既有；与 `S2.6-2b` 机制 4 叠加后放大，是否并入该单返工待用户裁定）
+  - 2026-12-01 决策 Q1 拍板选 A：并入 `T-20261201-s2-6-2b-jrt-audit` 返工一并根治
+  - 待独立验收（2026-12-01，`T-20261201-s2-6-2b-jrt-audit` 返工提交 `a8ff6574`，**根本解决**：`jrt.ts` `copy()` 新增 `res` 分支产出独立包装并复制载荷、`storage()` 对 `res` 按载荷判定（已移出时 `trivial`）；`jrt_tests.ts` 补齐 `p02`/`p04`/`p07`/`p08`/`p09`/`p10`/`p11`/`p13` 回归与 `storage`/`copy` API 断言，17/17 留出探针全 `pass`，`regress` 44/44 全绿；自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md）**
+
+### D330
+
+> **`run.ts` 自动驱动构造形参样本时，在建容器里的 `gc` 对象没登记进 `rt` 的任何登记处，守恒校验 / 审计开启时报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]`**
+
+- **来源**：`T-20261201-s2-6-2b-jrt-audit` 返工轮实施方先报（任务日志“需留意事项（告知）”第 5 条，种子 `217861002` 与 `E23` 在 `JENNY_JRT_TRUTH_CHECK_ONLY=1` 下命中）；独立验收复现（[`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`](../tests/2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md) §4，探针 `2026-12-01_s2_6_2b_jrt_audit_probes/r01_driver_vec_gc.jn`）
+- **归属**：`compiler/src/backend/js/run.ts` `sampleValue`（`Vec` / `struct` / `enum` / 数组 / 切片 / 元组样本）与 `driveEx`（多个 `own` 实参）
+- **运行违例**：否（默认 `gcAuditMode = "off"` 且不开测试开关时零影响；只在守恒校验入口或审计开启时出假失配）
+- **现象**：`fn f(xs: Vec<gc Node>) -> i64 { return xs.len() }` 用 `jenny run --fn f` 自动驱动，默认模式与 merge-base 基线都 `pass`；`JENNY_JRT_TRUTH_CHECK_ONLY=1` 时报 `GC_AUDIT_TRUTH_INCONSISTENT: 对象 Node#1（分配于 <自动驱动>）rc=1 != TrueTotalInDeg=0 [漏记]`。原因是样本 `Vec` 在装配期间只存在于 JS 局部变量，第二次 `rt.gcAlloc` 的安全点看不到第一个元素的持有者
+- **修法 / 关闭条件**：`S2.6-3` 改造 `run.ts` 时把驱动构参中的在建容器与多实参登记到驱动作用域 / 临时槽（或 `inFlightOwners`），不在 `jrt.ts` 侧按 `<自动驱动>` 站点特判绕过；关闭条件为 `JENNY_JRT_TRUTH_CHECK_ONLY=1` 下 `E23` 与新种子 `fuzz` 0 失配，`r01_driver_vec_gc` 通过
+- **状态轨迹**：
+  - 开放（🟡 Minor，`S2.6-2b` 引入守恒校验后暴露的驱动侧缺口；`run.ts` 属 `S2.6-2b` 禁改范围，归 `S2.6-3` 在翻转 `gcAuditMode` 默认值前处理）
 
 ## 临时措施
 

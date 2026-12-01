@@ -1,0 +1,15 @@
+error E { Bad(i64), Other }
+fn mk() -> String ! E {
+  return "abc"
+}
+fn main() -> i64 {
+  val r: String ! E = mk()
+  val r2: String ! E = r
+  var xs: Vec<String ! E> = Vec.new()
+  xs.push(own r2)
+  xs.push(mk())
+  xs.truncate(1)
+  xs.clear()
+  if r is ok(t) { return t.len() }
+  return 0
+}
