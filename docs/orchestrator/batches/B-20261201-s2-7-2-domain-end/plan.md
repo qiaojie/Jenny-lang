@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 待处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
+| P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 已处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261201-s2-7-2-domain-end | 范围变更：完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与 | 待拍板 | — | [decisions/T-20261201-s2-7-2-domain-end_Q1.md](decisions/T-20261201-s2-7-2-domain-end_Q1.md) |
+| Q01 | T-20261201-s2-7-2-domain-end | 范围变更：完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与 | 已拍板 | 选 A：两项均按规范落地 | [decisions/T-20261201-s2-7-2-domain-end_Q1.md](decisions/T-20261201-s2-7-2-domain-end_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -76,6 +76,12 @@
 - **做了什么**：已完成 S2.7-2 第 0 步全仓盘点并提交设计卡，核实退役 T17 会让 5 个强环语料从失败转为通过（其中 4 个升入干净通过），全量 2879 个语料正常退出时零句柄残留。按交接单要求，我们在评估句柄表域结束接入时查出两处需要您拍板的取舍：一是每个测试结束是否真正销毁句柄表（能打通 gc 与主柄跨界环的端到端回收，但需把 1 行既有测试的裸函数调用改成标准测试入口），二是异常故障退出时是否顺带补上栈展开并一并关闭 D333。建议两项都选规范方案（选项 A），待您拍板后我再更新设计卡送核对线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m13s · 测试耗时 0s · Token 550.0k（in 480.5k / out 69.5k / think 37.4k / cache 10.66M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261201-s2-7-2-domain-end.md](../../../log/tasks/T-20261201-s2-7-2-domain-end.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-02 02:26:18 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：两项均按规范落地。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261201-s2-7-2-domain-end/decisions/T-20261201-s2-7-2-domain-end_Q1.md](decisions/T-20261201-s2-7-2-domain-end_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,7 +89,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：当前等待你拍板（范围变更：完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 14m13s（Agent 14m13s + 测试 0s）
 - **累计 Token 与费用**：agy 550.0k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
