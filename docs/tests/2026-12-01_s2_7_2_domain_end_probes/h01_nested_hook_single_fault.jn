@@ -1,0 +1,29 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Outer { id: i64 }
+impl Outer {
+  fn drop(own self) -> void {
+    val p: Plain = Plain { id: 1 }
+    val b: Bomb = Bomb { zero: 0 }
+  }
+}
+fn nested_hook_fault() -> i64 {
+  val q: Plain = Plain { id: 3 }
+  val o: Outer = Outer { id: 2 }
+  return 1
+}
+fn single_level_fault() -> i64 {
+  val p: Plain = Plain { id: 1 }
+  val b: Bomb = Bomb { zero: 0 }
+  return 1
+}

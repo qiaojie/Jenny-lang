@@ -198,12 +198,16 @@ export interface ArenaHost {
 // 全局分段 ArenaTable（单线程抽象机，挂载在 Runtime 实例上，零模块级状态）
 // ---------------------------------------------------------------------------
 
+export type ArenaTableMetaState = "Active" | "Released" | "Retained";
+
 export class GlobalArenaTable {
   readonly entries: ArenaEntry[] = [];
   /** 本地确定性 LIFO 空闲表项栈（next/04 §3.2） */
   readonly free: number[] = [];
   ownedArenaHead = -1;
   currentDomainId = 1n;
+  /** S2.7-2（next/03 §12 第 7 步 / K7-D9）：本域 arena 表元数据状态 */
+  arenaTableMeta: ArenaTableMetaState = "Active";
   readonly genCap: number;
   readonly borrowCap: number;
   readonly allocCap: number;
@@ -214,6 +218,18 @@ export class GlobalArenaTable {
     this.genCap = opts.arenaGenCap ?? 0xffff_ffff;
     this.borrowCap = opts.arenaBorrowCap ?? 0xffff_ffff;
     this.allocCap = opts.arenaAllocCap ?? Number.POSITIVE_INFINITY;
+  }
+
+  /** S2.7-2：新域启动时切换归属域并复位本域元数据状态 */
+  beginDomain(domainId: bigint): void {
+    this.currentDomainId = domainId;
+    this.arenaTableMeta = "Active";
+  }
+
+  /** S2.7-2（next/03 §12 第 7 步 / K7-D9）：按防御保留闭包是否可达 BumpArena 分流释放或保留 arena 表元数据 */
+  finishDomainMetadata(retain: boolean): "Released" | "Retained" {
+    this.arenaTableMeta = retain ? "Retained" : "Released";
+    return this.arenaTableMeta;
   }
 
   /** 仅限 `jrt_tests` 测试异域失配与撤回变异 M2 */

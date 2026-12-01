@@ -1,0 +1,54 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct OkHook { id: i64 }
+impl OkHook {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct HItem { a: OkHook, b: Bomb }
+struct HOk { a: OkHook }
+fn h_first_fault_continue() -> i64 {
+  val h1: handle(own) HItem = new handle HItem { a: OkHook { id: 1 }, b: Bomb { zero: 0 } }
+  val h2: handle(own) HOk = new handle HOk { a: OkHook { id: 2 } }
+  return 1
+}
+struct Cyc { h: Bomb, next: gc? Cyc }
+struct HCyc { b: Bomb, g: gc? Cyc2 }
+struct Cyc2 { k: OkHook, owner: handle(own)? HCyc }
+fn cross_phase_double() -> i64 {
+  val g: gc Cyc2 = new gc Cyc2 { k: OkHook { id: 9 }, owner: null }
+  val h: handle(own) HCyc = new handle HCyc { b: Bomb { zero: 0 }, g: g }
+  g.owner = own h
+  val a: gc Cyc = new gc Cyc { h: Bomb { zero: 0 }, next: null }
+  a.next = a
+  return 1
+}
+struct Ring { k: OkHook, next: gc? Ring }
+fn ring3_rc() -> i64 {
+  val a: gc Ring = new gc Ring { k: OkHook { id: 1 }, next: null }
+  val b: gc Ring = new gc Ring { k: OkHook { id: 2 }, next: a }
+  val c: gc Ring = new gc Ring { k: OkHook { id: 3 }, next: b }
+  a.next = c
+  val tail: gc Ring = new gc Ring { k: OkHook { id: 4 }, next: null }
+  b.next = tail
+  return 1
+}
+error E { Boom }
+fn boom() -> i64 ! E {
+  raise E.Boom
+}
+fn q_exit_with_handle() -> i64 ! E {
+  val h: handle(own) HOk = new handle HOk { a: OkHook { id: 5 } }
+  val _r: i64 = boom()?
+  return 0
+}
+fn handle_then_index_fault() -> i64 {
+  val h: handle(own) HOk = new handle HOk { a: OkHook { id: 6 } }
+  val v: Vec<i64> = Vec.new()
+  return v[3]
+}

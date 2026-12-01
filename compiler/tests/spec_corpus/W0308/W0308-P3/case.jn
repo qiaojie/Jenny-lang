@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: skip 正例构造闭包捕获强环，窗口 2 域结束按残余 gc 对象判 fail（台账 T17，随 S2.7 落地后备追踪后转真跑）
 
 module case
 struct Document { pages: Vec<gc Page> }

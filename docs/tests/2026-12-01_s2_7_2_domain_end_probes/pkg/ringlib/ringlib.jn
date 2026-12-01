@@ -1,0 +1,15 @@
+module ringlib
+
+pub struct Hook { pub id: i64 }
+impl Hook {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+pub struct Ring { pub h: Hook, pub next: gc? Ring }
+pub fn make_ring(id: i64) -> gc Ring {
+  val a: gc Ring = new gc Ring { h: Hook { id: id }, next: null }
+  val b: gc Ring = new gc Ring { h: Hook { id: id + 1 }, next: a }
+  a.next = b
+  return a
+}

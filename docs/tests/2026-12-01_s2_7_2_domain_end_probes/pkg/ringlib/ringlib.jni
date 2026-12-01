@@ -1,0 +1,7 @@
+```jenny_decl
+module ringlib
+
+pub struct Hook { pub id: i64 }
+pub struct Ring { pub h: Hook, pub next: gc? Ring }
+pub fn make_ring(id: i64) -> gc Ring
+```

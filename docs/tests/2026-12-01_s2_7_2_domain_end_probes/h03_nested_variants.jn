@@ -1,0 +1,33 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Outer { id: i64 }
+impl Outer {
+  fn drop(own self) -> void {
+    val p: Plain = Plain { id: 1 }
+    val b: Bomb = Bomb { zero: 0 }
+  }
+}
+struct GHold { o: Outer }
+fn gc_release_nested() -> i64 {
+  val g: gc GHold = new gc GHold { o: Outer { id: 2 } }
+  return 1
+}
+fn outer_only() -> i64 {
+  val o: Outer = Outer { id: 2 }
+  return 1
+}
+struct HHold { o: Outer, q: Plain }
+fn handle_nested() -> i64 {
+  val h: handle(own) HHold = new handle HHold { o: Outer { id: 2 }, q: Plain { id: 7 } }
+  return 1
+}

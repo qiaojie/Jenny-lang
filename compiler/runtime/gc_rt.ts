@@ -94,6 +94,10 @@ export interface GcDomainOptions {
   readonly gcAuditMode?: GcAuditMode;
   /** S2.6-2b 仅供测试：在每个静止安全点只跑 FC-17 守恒校验，不跑四项比对（不暴露为 CLI 开关） */
   readonly gcTruthCheckOnly?: boolean;
+  /** S2.7-2：--strict-gc-cycles，rc_only Debug 域结束检出残余强环时先清理再判测试失败（next/03 §13.4） */
+  readonly strictGcCycles?: boolean;
+  /** S2.7-2 仅限测试入口（绝不进 CLI）：模拟 rc_only Release 第 5 步空操作，专用于回放 K7-V16 */
+  readonly rcOnlyReleaseSimForTest?: boolean;
 }
 
 /**
@@ -118,7 +122,7 @@ export type RuntimeGcTypeDesc =
 
 export interface HandleEntryAuditView {
   readonly idx: number;
-  readonly state: "Free" | "Live" | "Deferred" | "Retired";
+  readonly state: "Free" | "Live" | "Deferred" | "DestroyingItem" | "Retained" | "Retired";
   readonly cell: Cell | null;
   readonly gcTypeIdx: number;
   readonly typeName: string;
@@ -293,10 +297,68 @@ export interface GcGuardV {
   released: boolean;
 }
 
+/** S2.7-2：域结束第 2～7 步第 1 层续点阶段（next/03 §12、GcTeardownK7.tla） */
+export type DomainTeardownPhase =
+  | "Idle"
+  | "S2_1"
+  | "S2_2"
+  | "S2_3"
+  | "S3"
+  | "S4"
+  | "S5"
+  | "S6"
+  | "S7"
+  | "Done"
+  | "Fatal";
+
+/** S2.7-2：域结束清扫子阶段 */
+export type DomainTeardownSubStep = "None" | "Mark" | "WeakInval" | "Detach" | "Teardown" | "Reset";
+
+/** S2.7-2：域结束三层续点游标（阶段 → 工作项 → 字段/边展开，挂在域实例上，零模块级状态） */
+export interface DomainTeardownCursor {
+  phase: DomainTeardownPhase;
+  subStep: DomainTeardownSubStep;
+  itemCursor: number;
+  fieldCursor: number;
+  teardownMode: "NormalEnd" | "FaultTeardown";
+  faultCount: number;
+  firstFault: Fault | null;
+  fatalCode: "NONE" | string;
+  fatalFault: Fault | null;
+  claimedFullCleanup: boolean;
+  step22Ran: boolean;
+  hadResidualAtS5: boolean;
+  cycleLeakDetected: boolean;
+  /** 有序公开诊断码日志（仅经 jrt 统一发射助手 emitTeardownDiag 写入，零平行状态） */
+  readonly diagnostics: string[];
+  /** 跨 S2.2 / S5 累计对存活目标释放强边次数（按目标 obj.id 聚合，供 K7 向量断言） */
+  readonly liveEdgeReleaseCounts: Map<number, number>;
+  /** 本域结束流程中已逐对象提交的白对象 ID 集合 */
+  readonly committedObjIds: Set<number>;
+  /** 第 6 步排空 pending_free 物理归还的对象 ID 集合 */
+  readonly freedObjIds: Set<number>;
+  /** 各白对象已完成的原生 teardown 次数（按 obj.id，供 K7 向量断言） */
+  readonly teardownCountsByObjId: Map<number, number>;
+}
+
+/** S2.7-2：rc_only Debug 第 5 步 Tarjan SCC 检出的强引用环分量（零裸地址，仅逻辑源码点位） */
+export interface RcOnlyCycleComponent {
+  readonly objIds: readonly number[];
+  readonly sites: readonly string[];
+  readonly typeNames: readonly string[];
+}
+
 export interface GcDomainEndReport {
   readonly residual: readonly GcObj[];
   readonly leakedGuards: readonly GcGuardV[];
   readonly residualAccessCount: number;
+  readonly terminalPhase: DomainTeardownPhase;
+  readonly fatalCode: "NONE" | string;
+  readonly fatalFault: Fault | null;
+  readonly firstFault: Fault | null;
+  readonly claimedFullCleanup: boolean;
+  readonly cycleLeakDetected: boolean;
+  readonly diagnostics: readonly string[];
 }
 
 export interface GcOverflowSnapshot {
@@ -373,6 +435,8 @@ export interface JnGcHeapDomain {
   readonly truthCheckOnly: boolean;
   readonly auditStats: GcAuditStats;
   readonly gcPolicy: GcRuntimePolicy;
+  readonly strictGcCycles: boolean;
+  readonly rcOnlyReleaseSimForTest: boolean;
   readonly initialCollectThreshold: number;
   readonly collectGrowthFactor: number;
   collectThreshold: number;
@@ -381,6 +445,10 @@ export interface JnGcHeapDomain {
   traceableLiveCount: number;
   sweepState: GcSweepState | null;
   readonly sweepStats: GcSweepStats;
+  /** S2.7-2：域结束第 4 步不可逆域入口封闭标志（next/03 §12 #4） */
+  sealed: boolean;
+  /** S2.7-2：域结束三层续点游标（挂在域实例上，零模块级可变状态） */
+  readonly teardownCursor: DomainTeardownCursor;
   allocCount: number;
   readonly liveObjs: Set<GcObj>;
   readonly allObjs: GcObj[];
@@ -393,6 +461,8 @@ export interface JnGcHeapDomain {
   destroying: boolean;
   inFinalizer: boolean;
   teardownFaulting: boolean;
+  /** 正在沿故障拆除退栈上抛的首个可恢复 Fault 实例引用，用于区分“同一在途故障续抛”与“新二次可恢复故障” */
+  inFlightTeardownFault: Fault | null;
   closed: boolean;
   lastOverflow: GcOverflowSnapshot | null;
 }
@@ -478,6 +548,8 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
       missedDetaches: 0,
     },
     gcPolicy,
+    strictGcCycles: opts.strictGcCycles ?? false,
+    rcOnlyReleaseSimForTest: opts.rcOnlyReleaseSimForTest ?? false,
     initialCollectThreshold,
     collectGrowthFactor,
     collectThreshold: initialCollectThreshold,
@@ -490,6 +562,27 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
       totalCollected: 0,
       lastWhiteCount: 0,
     },
+    sealed: false,
+    teardownCursor: {
+      phase: "Idle",
+      subStep: "None",
+      itemCursor: 0,
+      fieldCursor: 0,
+      teardownMode: "NormalEnd",
+      faultCount: 0,
+      firstFault: null,
+      fatalCode: "NONE",
+      fatalFault: null,
+      claimedFullCleanup: false,
+      step22Ran: false,
+      hadResidualAtS5: false,
+      cycleLeakDetected: false,
+      diagnostics: [],
+      liveEdgeReleaseCounts: new Map(),
+      committedObjIds: new Set(),
+      freedObjIds: new Set(),
+      teardownCountsByObjId: new Map(),
+    },
     allocCount: 0,
     liveObjs: new Set(),
     allObjs: [],
@@ -500,6 +593,7 @@ export function createGcDomain(id: number, opts: GcDomainOptions = {}): JnGcHeap
     destroying: false,
     inFinalizer: false,
     teardownFaulting: false,
+    inFlightTeardownFault: null,
     closed: false,
     lastOverflow: null,
   };
@@ -534,23 +628,9 @@ export function closeGcDomain(domain: JnGcHeapDomain): void {
   domain.destroying = false;
   domain.inFinalizer = false;
   domain.teardownFaulting = false;
+  domain.inFlightTeardownFault = null;
+  domain.sealed = true;
   domain.closed = true;
-}
-
-/**
- * 正常域结束（next/03 §12 第 1 步 + W2-1；过渡窗口 T17）：
- * 先快照残留守卫与侧表项，再排空 pending_free，检查主帧 LIFO 析构后仍存活的残余 gc 对象并关闭域。
- */
-export function endGcDomain(domain: JnGcHeapDomain): GcDomainEndReport {
-  const leakedGuards = [...domain.activeGuards];
-  const residualAccessCount = domain.accessTable.size;
-  // 第 6 步：排空待归还队列
-  domain.pendingFree.length = 0;
-  // TEMP(T17): S2.7 落地后备追踪与同步域结束第 2～7 步前，主帧 LIFO 析构后仍存活的 gc 对象（强环）一律按失败报告；随 S2.7 退役
-  const residual = [...domain.liveObjs].filter((o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && o.rc > 0);
-  // 第 7 步：清空元数据并封闭域
-  closeGcDomain(domain);
-  return { residual, leakedGuards, residualAccessCount };
 }
 
 export function gcDomainSnapshot(domain: JnGcHeapDomain): GcDomainSnapshot {
@@ -706,6 +786,8 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
 
   domain.destroying = true;
   domain.inFinalizer = true;
+  const prevTeardownFaulting = domain.teardownFaulting;
+  const prevInFlightTeardownFault = domain.inFlightTeardownFault;
   let firstFault: Fault | null = null;
   let escalatedTeardownFault: Fault | null = null;
   try {
@@ -731,9 +813,12 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
         if (err instanceof Fault) {
           // next/03 §4.2 末段四步处置：完成 cur 入待归还队列、转入故障拆除态、排空剩余析构队列，
           // 期间再次故障按 core/04 §7.6 升格为致命级 FAULT_DURING_TEARDOWN
-          if (firstFault === null) {
+          if (firstFault === null && (!prevTeardownFaulting || err === prevInFlightTeardownFault)) {
             firstFault = err;
             domain.teardownFaulting = true;
+            if (domain.inFlightTeardownFault === null) {
+              domain.inFlightTeardownFault = err;
+            }
           } else if (escalatedTeardownFault === null) {
             escalatedTeardownFault = new Fault(
               "FAULT_DURING_TEARDOWN",
@@ -757,7 +842,8 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
   } finally {
     domain.destroying = false;
     domain.inFinalizer = false;
-    domain.teardownFaulting = false;
+    domain.teardownFaulting = prevTeardownFaulting;
+    domain.inFlightTeardownFault = prevInFlightTeardownFault;
   }
   if (escalatedTeardownFault !== null) throw escalatedTeardownFault;
   if (firstFault !== null) throw firstFault;
@@ -2147,10 +2233,16 @@ export function detachByDesc(
 export function gcMarkFromRoots(
   host: GcHost,
   domain: JnGcHeapDomain,
-  opts: { readonly clearMarksAfter: boolean; readonly site?: string; readonly traceFilter?: GcTraceFilter },
+  opts: {
+    readonly clearMarksAfter: boolean;
+    readonly site?: string;
+    readonly traceFilter?: GcTraceFilter;
+    readonly retainedOnlyHandleRoots?: boolean;
+  },
 ): GcMarkResult {
   const site = opts.site ?? "<gcMarkFromRoots>";
   const filter = opts.traceFilter;
+  const retainedOnly = opts.retainedOnlyHandleRoots === true;
   const marked = new Set<GcObj>();
   const directRoots = new Set<GcObj>();
 
@@ -2176,8 +2268,15 @@ export function gcMarkFromRoots(
         if (filter?.omitAllHandles === true) continue;
         const ht = r.target as HandleTableAuditView;
         for (const e of ht.entries) {
-          if (e.state !== "Live" && e.state !== "Deferred") continue;
-          if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
+          // S2.7-2（核对补充 #1 / K7-D9）：唯一标记引擎按 GcTeardownK7.tla 口径处理 Retained / DestroyingItem
+          if (retainedOnly) {
+            if (e.state !== "Retained") continue;
+          } else {
+            if (e.state !== "Live" && e.state !== "Deferred" && e.state !== "DestroyingItem" && e.state !== "Retained") {
+              continue;
+            }
+            if (e.state === "Deferred" && filter?.omitDeferredHandles === true) continue;
+          }
           if (e.cell !== null && e.cell.state === "alive" && e.gcTypeIdx !== 0) {
             domain.markStack.push({
               kind: "custom",
@@ -2337,6 +2436,8 @@ export function assertTraceableLiveCountConsistent(
 export function shouldTriggerFallbackCollect(domain: JnGcHeapDomain): boolean {
   if (domain.gcPolicy !== "cyclic") return false;
   if (domain.closed || domain.destroying || domain.inFinalizer || domain.destroyQueue.length > 0) return false;
+  // S2.7-2（核对补充 #2 方案 a）：域结束续点非 Idle 期间（如第 2.1/2.3 步钩子内 new gc）禁止触发半途后备收集
+  if (domain.teardownCursor.phase !== "Idle") return false;
   if (domain.sweepState !== null) return false;
   if (domain.liveObjs.size === 0 || domain.traceableLiveCount <= 0) return false;
   return domain.allocsSinceCollect >= domain.collectThreshold;
@@ -2423,6 +2524,13 @@ function commitWhiteObj(
   domain.pendingFree.push(obj);
   plan.committed = true;
   state.committedObjs.add(obj);
+  if (domain.teardownCursor.phase !== "Idle") {
+    domain.teardownCursor.committedObjIds.add(obj.id);
+    domain.teardownCursor.teardownCountsByObjId.set(
+      obj.id,
+      (domain.teardownCursor.teardownCountsByObjId.get(obj.id) ?? 0) + 1,
+    );
+  }
   host.recordGoldenEvent?.({
     kind: "gc_dead",
     objId: obj.id,
@@ -2445,6 +2553,7 @@ export function gcSweepBegin(
     readonly traceFilter?: GcTraceFilter;
     readonly initialFaultCount?: number;
     readonly allowInFinalizer?: boolean;
+    readonly retainedOnlyHandleRoots?: boolean;
   },
 ): GcSweepState {
   if (domain.closed) {
@@ -2467,6 +2576,7 @@ export function gcSweepBegin(
     clearMarksAfter: false,
     site,
     ...(opts?.traceFilter !== undefined ? { traceFilter: opts.traceFilter } : {}),
+    ...(opts?.retainedOnlyHandleRoots === true ? { retainedOnlyHandleRoots: true } : {}),
   });
 
   // 冻结白集合 W = 未标记且未 DEAD 的存活对象（按 obj.id 升序确定性排列；绝不在此置 DEAD，G-48）
@@ -2618,6 +2728,12 @@ export function sweepDetachEdge(
     });
     const relKey = `${plan.obj.id}:${edgeIdx}->${target.id}`;
     state.liveEdgeReleaseCounts.set(relKey, (state.liveEdgeReleaseCounts.get(relKey) ?? 0) + 1);
+    if (domain.teardownCursor.phase !== "Idle") {
+      domain.teardownCursor.liveEdgeReleaseCounts.set(
+        target.id,
+        (domain.teardownCursor.liveEdgeReleaseCounts.get(target.id) ?? 0) + 1,
+      );
+    }
   } else {
     // K7-D7：指向 W 内白对象只清槽、绝不动 rc
     host.recordGoldenEvent?.({
@@ -2641,6 +2757,7 @@ export function sweepDetachEdge(
       state.faultCount = 1;
       state.firstFault = err;
       domain.teardownFaulting = true;
+      if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
       return { outcome: "RECOVERABLE_FAULT", fault: err };
     }
     state.faultCount = 2;
@@ -2782,6 +2899,7 @@ export function sweepTeardownField(
       state.faultCount = 1;
       state.firstFault = err;
       domain.teardownFaulting = true;
+      if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
       plan.teardownFieldCursor = fieldIdx;
       state.itemCursor = objId;
       state.fieldCursor = fieldIdx;
@@ -2877,8 +2995,9 @@ export function sweepResetFlags(
   assertTraceableLiveCountConsistent(host, domain, s);
 
   domain.inFinalizer = state.prevInFinalizer;
-  if (!state.prevInFinalizer) {
+  if (!state.prevInFinalizer && domain.teardownCursor.faultCount === 0) {
     domain.teardownFaulting = false;
+    domain.inFlightTeardownFault = null;
   }
   if (state.whiteList.length > 0) {
     host.recordGoldenEvent?.({
@@ -2960,4 +3079,228 @@ export function gcCollectCycles(
     throw state.firstFault;
   }
   return summary;
+}
+
+// ---------------------------------------------------------------------------
+// S2.7-2：域结束统一故障落点（K7-D4）与 rc_only Debug 第 5 步 Tarjan SCC（K7-D11 / FC-S272-1）
+// ---------------------------------------------------------------------------
+
+/**
+ * 统一故障落点（设计卡 §0.3 B / K7-D4）：全阶段（第 2.1 / 2.2 / 2.3 / 5 步）共用同一套首次/二次/致命判定。
+ * - 非 Fault（Violation / 断言）原样抛出、绝不吞掉或续做；
+ * - 自身致命级故障（JN_GC_FATAL_FAULT_CODES）立即置 phase="Fatal" 照报原名即停；
+ * - 首次可恢复故障置 faultCount=1 / teardownMode="FaultTeardown" / domain.teardownFaulting=true，保留三层续点；
+ * - 二次可恢复故障立即置 faultCount=2 / phase="Fatal" / fatalCode="FAULT_DURING_TEARDOWN" / claimedFullCleanup=false。
+ */
+export function recordTeardownFault(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  err: unknown,
+  site: string,
+  onFatalDiag?: (code: string, site: string) => void,
+): { readonly outcome: GcSweepStepOutcome; readonly fault: Fault } {
+  if (!(err instanceof Fault)) {
+    throw err;
+  }
+  const cursor = domain.teardownCursor;
+  if (isFatalSweepFault(host, err.fault)) {
+    cursor.phase = "Fatal";
+    cursor.fatalCode = err.fault;
+    cursor.fatalFault = err;
+    cursor.claimedFullCleanup = false;
+    if (err.fault === "FAULT_DURING_TEARDOWN" && cursor.faultCount < 2) {
+      cursor.faultCount = 2;
+    }
+    onFatalDiag?.(err.fault, site);
+    return { outcome: err.fault, fault: err };
+  }
+  if (cursor.faultCount === 0) {
+    cursor.faultCount = 1;
+    cursor.firstFault = err;
+    cursor.teardownMode = "FaultTeardown";
+    domain.teardownFaulting = true;
+    if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
+    return { outcome: "RECOVERABLE_FAULT", fault: err };
+  }
+  cursor.faultCount = 2;
+  cursor.phase = "Fatal";
+  cursor.fatalCode = "FAULT_DURING_TEARDOWN";
+  cursor.claimedFullCleanup = false;
+  cursor.fatalFault = new Fault(
+    "FAULT_DURING_TEARDOWN",
+    `域结束故障拆除期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
+    site,
+  );
+  onFatalDiag?.("FAULT_DURING_TEARDOWN", site);
+  return { outcome: "FAULT_DURING_TEARDOWN", fault: cursor.fatalFault };
+}
+
+/**
+ * S2.7-2（next/03 §13.4–§13.5 / K7-D11 / FC-S272-1）：
+ * 在排除防御保留闭包 M 后的残余子图上运行 Tarjan SCC，检出全部强引用环分量（含自环）。
+ * 构图唯一调用 detachByDesc 只读回调（绝不调 clearSlot()、绝不写第二套遍历），并校验构图前后 rc 零变动。
+ */
+export function detectRcOnlyResidualCycles(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  residualObjs: readonly GcObj[],
+  site: string,
+): RcOnlyCycleComponent[] {
+  if (residualObjs.length === 0) return [];
+  const ordered = [...residualObjs].sort((a, b) => a.id - b.id);
+  const residualSet = new Set<GcObj>(ordered);
+  const rcSnap = new Map<GcObj, number>();
+  const adj = new Map<GcObj, GcObj[]>();
+
+  for (const o of ordered) {
+    rcSnap.set(o, o.rc);
+    const outs: GcObj[] = [];
+    const desc = lookupGcTypeDesc(host, domain, o.typeIdx, site);
+    // FC-S272-1：唯一复用 detachByDesc 只读收集诱导子图强出边，绝不调 slot.clearSlot()
+    detachByDesc(
+      host,
+      domain,
+      o,
+      desc,
+      (slot) => {
+        if (residualSet.has(slot.target)) {
+          outs.push(slot.target);
+        }
+      },
+      site,
+    );
+    adj.set(o, outs);
+  }
+
+  // FC-S272-1：只读构图不得改写任何对象 rc
+  for (const o of ordered) {
+    if (o.rc !== rcSnap.get(o)) {
+      host.assertion(
+        `FC-S272-1：rc_only Tarjan SCC 只读构图误改了对象 ${o.typeName}#${o.id} 的 rc（${rcSnap.get(o)} -> ${o.rc}）@${site}`,
+      );
+    }
+  }
+
+  // 标准 Tarjan SCC（确定性按 obj.id 升序遍历）
+  let nextIndex = 0;
+  const indexMap = new Map<GcObj, number>();
+  const lowlink = new Map<GcObj, number>();
+  const onStack = new Set<GcObj>();
+  const stack: GcObj[] = [];
+  const rawSccs: GcObj[][] = [];
+
+  const strongConnect = (v: GcObj): void => {
+    indexMap.set(v, nextIndex);
+    lowlink.set(v, nextIndex);
+    nextIndex += 1;
+    stack.push(v);
+    onStack.add(v);
+
+    for (const w of adj.get(v) ?? []) {
+      if (!indexMap.has(w)) {
+        strongConnect(w);
+        lowlink.set(v, Math.min(lowlink.get(v)!, lowlink.get(w)!));
+      } else if (onStack.has(w)) {
+        lowlink.set(v, Math.min(lowlink.get(v)!, indexMap.get(w)!));
+      }
+    }
+
+    if (lowlink.get(v) === indexMap.get(v)) {
+      const comp: GcObj[] = [];
+      while (stack.length > 0) {
+        const w = stack.pop()!;
+        onStack.delete(w);
+        comp.push(w);
+        if (w === v) break;
+      }
+      rawSccs.push(comp);
+    }
+  };
+
+  for (const o of ordered) {
+    if (!indexMap.has(o)) strongConnect(o);
+  }
+
+  const cycles: RcOnlyCycleComponent[] = [];
+  for (const comp of rawSccs) {
+    const isCyclic =
+      comp.length > 1 ||
+      (comp.length === 1 && (adj.get(comp[0]!)?.includes(comp[0]!) === true));
+    if (!isCyclic) continue;
+    comp.sort((a, b) => a.id - b.id);
+    cycles.push({
+      objIds: comp.map((o) => o.id),
+      sites: comp.map((o) => o.site),
+      typeNames: comp.map((o) => o.typeName),
+    });
+  }
+  cycles.sort((a, b) => (a.objIds[0] ?? 0) - (b.objIds[0] ?? 0));
+  return cycles;
+}
+
+/**
+ * S2.7-2：域结束第 2.2 / 第 5 步自动推进当前活跃 GcSweepState（WeakInval → Detach → Teardown → Reset），
+ * 直接复用 S2.7-1 全部原语并把故障计数与 Fatal 状态实时同步回 domain.teardownCursor。
+ */
+export function runDomainSweepToReset(
+  host: GcHost,
+  domain: JnGcHeapDomain,
+  site: string,
+  onFatalDiag?: (code: string, site: string) => void,
+): void {
+  const state = domain.sweepState;
+  if (state === null) return;
+  const cursor = domain.teardownCursor;
+
+  const syncFromSweep = (): boolean => {
+    cursor.faultCount = state.faultCount;
+    if (state.firstFault !== null && cursor.firstFault === null) {
+      cursor.firstFault = state.firstFault;
+    }
+    if (cursor.faultCount >= 1) {
+      cursor.teardownMode = "FaultTeardown";
+    }
+    if (state.subStep === "Fatal" || state.fatalFault !== null) {
+      cursor.phase = "Fatal";
+      cursor.fatalCode = state.fatalCode;
+      cursor.fatalFault = state.fatalFault;
+      cursor.claimedFullCleanup = false;
+      if (state.fatalCode !== "NONE") onFatalDiag?.(state.fatalCode, site);
+      return true;
+    }
+    return false;
+  };
+
+  if (state.subStep === "WeakInval") {
+    sweepInvalidateWeak(host, domain, site);
+    cursor.subStep = "Detach";
+    // 第 1 遍：拆边遍
+    for (const o of state.whiteList) {
+      const plan = state.planById.get(o.id)!;
+      const slots = ensureDetachSlots(host, domain, plan, site);
+      for (let k = 1; k <= slots.length; k++) {
+        sweepDetachEdge(host, domain, o.id, k, { site });
+        if (syncFromSweep()) return;
+      }
+    }
+    sweepFinishDetachPass(host, domain, site);
+    cursor.subStep = "Teardown";
+    // 第 2 遍：原生 teardown 遍
+    for (const o of state.whiteList) {
+      const plan = state.planById.get(o.id)!;
+      const steps = ensureTeardownSteps(host, plan, site);
+      const count = Math.max(1, steps.length);
+      for (let f = 1; f <= count; f++) {
+        sweepTeardownField(host, domain, o.id, f, { site });
+        if (syncFromSweep()) return;
+      }
+    }
+    sweepFinishTeardownPass(host, domain, site);
+    cursor.subStep = "Reset";
+  }
+
+  if (state.subStep === "Reset") {
+    sweepResetFlags(host, domain, site);
+    cursor.subStep = "None";
+  }
 }

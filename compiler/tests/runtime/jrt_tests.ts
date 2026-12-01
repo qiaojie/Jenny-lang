@@ -1190,7 +1190,9 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
   // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
   const UNGATED: Record<string, string> = {
     normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
-    finishHandleDestroy: "句柄表项的合成析构与归还（主柄协议，next/05 §2.2），不是围栏根",
+    commitHandleEntry: "句柄表项的合成析构提交与归还（主柄协议，next/05 §2.2 / next/03 §12 第 2.1 步），不是围栏根",
+    domainTeardownS2_3DropTls: "域结束第 2.3 步 @tls 槽封闭与析构（next/03 §12 #2.3），第 1 步已结束，不是围栏根",
+    discardScopesAndTempsTo: "非可恢复异常出口或 Fatal 中止后的静默栈/临时水位复位（FC-S272-6），不运行用户代码",
     decl: "新建槽",
     allocStack: "新建帧栈缓冲区",
     stackRestore: "帧栈水位恢复",
@@ -3554,25 +3556,46 @@ test("S2.4-3 A16-P1 逐步 rc 守恒快照（核对补充 #9）+ 域结束强环
     assert.equal(rt.endGcDomain().residual.length, 0);
     rt.exit(S);
   }
-  // 2) 强环残余检测 + 关域后跨 test UAF
+  // 2) S2.7-2 退役 T17：强环在 cyclic 域结束自动回收（两对象均 DEAD）、rc_only Debug 报 GC_CYCLE_LEAK_DETECTED 后清理 + 关域跨 test UAF
   {
-    const rt = new Runtime(50_000, { gcAuditMode: "off" });
+    const rt = new Runtime(50_000, { gcAuditMode: "off", gcPolicy: "cyclic" });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Ring", fields: [{ name: "next", descIdx: 1 }] });
     rt.enter();
-    const a = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S);
-    const b = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S);
+    const a = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S, null, 2);
+    const b = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S, null, 2);
     (a.obj.cell.value as Rec).f.next = rt.gcRetain(b, S);
     (b.obj.cell.value as Rec).f.next = rt.gcRetain(a, S);
     rt.gcRelease(a, S);
     rt.gcRelease(b, S);
-    const { residual } = rt.endGcDomain();
-    assert.equal(residual.length, 2, "2 节点强环在域结束时须检出 2 个残余对象");
-    // 域已关闭：再访问残余引用必须报 UAF
+    const rep = rt.endGcDomain();
+    assert.equal(rep.residual.length, 0, "T17 退役后 cyclic 2 节点强环须在域结束自动回收");
+    assert.equal(rep.claimedFullCleanup, true);
+    assert.deepEqual(rt.gcSnapshot().deadIds, [a.obj.id, b.obj.id]);
+    // 域已关闭：再访问已析构引用必须报 UAF
     expectViolation("UAF", () => rt.deref(a, S));
     // 开启新域模拟下一个 test，旧域残留引用访问仍必报 UAF
     rt.beginGcDomain();
     expectViolation("UAF", () => rt.gcRetain(b, S));
     rt.closeGcDomain();
     rt.exit(S);
+
+    // rc_only Debug 对照：域结束第 5 步报 GC_CYCLE_LEAK_DETECTED 后拆边清理
+    const rtRc = new Runtime(50_000, { gcAuditMode: "off", gcPolicy: "rc_only" });
+    rtRc.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rtRc.defineGcType(2, { kind: "struct", typeKey: "Ring", fields: [{ name: "next", descIdx: 1 }] });
+    rtRc.enter();
+    const c = rtRc.gcAlloc("Ring", rtRc.rec("Ring", { next: null }, S), S, null, 2);
+    const d = rtRc.gcAlloc("Ring", rtRc.rec("Ring", { next: null }, S), S, null, 2);
+    (c.obj.cell.value as Rec).f.next = rtRc.gcRetain(d, S);
+    (d.obj.cell.value as Rec).f.next = rtRc.gcRetain(c, S);
+    rtRc.gcRelease(c, S);
+    rtRc.gcRelease(d, S);
+    const repRc = rtRc.endGcDomain();
+    assert.equal(repRc.residual.length, 0, "rc_only Debug 域结束须拆边清理残余强环");
+    assert.equal(repRc.cycleLeakDetected, true);
+    assert.ok(rtRc.minorEvents.some((e) => e.kind === "GC_CYCLE_LEAK_DETECTED"));
+    rtRc.exit(S);
   }
 });
 
@@ -6647,6 +6670,492 @@ test("S2.7-1 返工 2（补充 3 基线等价锁）：Vec / SlotBuf 元素钩子
     const leaks = rt.leaks();
     assert.equal(leaks.length, 2, `基线等价：SlotBuf 故障应留 2 条 LEAK（Boom#1 与 SlotBuf 缓冲），实得 ${JSON.stringify(leaks)}`);
     rt.closeGcDomain();
+  }
+});
+
+// ============================================================================
+// S2.7-2：形式化域结束向量回放（K7 16/16，0 跳过）与 A13-R M5 / 核对补充 #2 专项锁
+// ============================================================================
+
+test("S2.7 形式化域结束向量回放：gc_teardown_k7_vectors.json 全部 16 条（K7-V01～K7-V16，0 跳过）", () => {
+  interface K7Step {
+    readonly step: number;
+    readonly action: string;
+    readonly args: Record<string, unknown>;
+    readonly expectOutcome: string;
+    readonly expectObserve: {
+      readonly phase: string;
+      readonly handleTableState: string;
+      readonly domainSealed: boolean;
+      readonly inFinalizer: boolean;
+      readonly faultCount: number;
+      readonly fatalCode: string;
+      readonly diagnostics: readonly string[];
+      readonly handleStates: Readonly<Record<string, string>>;
+      readonly gcAlive: readonly number[];
+      readonly gcCommitted: readonly number[];
+      readonly gcMarked: readonly number[];
+      readonly gcLiveRc: Readonly<Record<string, number>>;
+      readonly liveEdgeReleaseCounts: Readonly<Record<string, number>>;
+      readonly handleOpResult: string;
+      readonly sweepCleanDeadObjs?: readonly number[];
+    };
+  }
+  interface K7Vector {
+    readonly id: string;
+    readonly policy: "cyclic" | "rc_only_debug" | "rc_only_release";
+    readonly initTopo: "standard" | "deferred_guard" | "retained_cross_live";
+    readonly steps: readonly K7Step[];
+    readonly finalExpect: {
+      readonly terminalPhase: string;
+      readonly fatalCode: string;
+      readonly claimedFullCleanup: boolean;
+      readonly diagnostics: readonly string[];
+      readonly handleTableMeta: string;
+      readonly arenaTableMeta: string;
+      readonly handleDestroyCounts: Readonly<Record<string, number>>;
+      readonly handleGenBumps: Readonly<Record<string, number>>;
+      readonly gcTeardownCounts: Readonly<Record<string, number>>;
+      readonly gcCommitted: readonly number[];
+      readonly gcDead: readonly number[] | null;
+      readonly gcMarked: readonly number[];
+      readonly gcLiveRc: Readonly<Record<string, number>>;
+      readonly liveEdgeReleaseCounts: Readonly<Record<string, number>>;
+      readonly inFinalizer: boolean;
+    };
+  }
+  interface K7File {
+    readonly schemaVersion: number;
+    readonly sentinelStepSemantics: Record<string, unknown>;
+    readonly vectors: readonly K7Vector[];
+  }
+
+  const vecPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "formal", "vectors", "gc_teardown_k7_vectors.json");
+  const data = JSON.parse(readFileSync(vecPath, "utf8")) as K7File;
+  assert.equal(data.schemaVersion, 1, "K7 向量文件 schemaVersion 须为 1");
+  assert.equal(data.vectors.length, 16, "K7 向量文件须含全部 16 条向量");
+
+  // FC-S272-5：前置校验 4 个哨兵键完整存在，驱动按零值硬路由、绝不二次推断
+  for (const key of [
+    "Sweep_DetachEdge(obj=0, edgeIdx=0)",
+    "Sweep_DetachEdge(obj>0, edgeIdx=0)",
+    "Sweep_TeardownField(obj=0, field=0)",
+    "Sweep_TeardownField(obj>0, field=0)",
+  ]) {
+    assert.ok(key in data.sentinelStepSemantics, `FC-S272-5：sentinelStepSemantics 缺少哨兵键 ${key}`);
+  }
+
+  let replayed = 0;
+  for (const vec of data.vectors) {
+    const S = `k7_${vec.id}:1:1`;
+    const rtOpts =
+      vec.policy === "cyclic"
+        ? { gcPolicy: "cyclic" as const, gcAuditMode: "off" as const, gcCollectThreshold: Number.POSITIVE_INFINITY }
+        : vec.policy === "rc_only_debug"
+          ? { gcPolicy: "rc_only" as const, gcAuditMode: "off" as const, gcCollectThreshold: Number.POSITIVE_INFINITY }
+          : {
+              gcPolicy: "rc_only" as const,
+              gcAuditMode: "off" as const,
+              gcCollectThreshold: Number.POSITIVE_INFINITY,
+              rcOnlyReleaseSimForTest: true,
+            };
+    const rt = new Runtime(200_000, rtOpts);
+    rt.enter();
+
+    // 注册非 gc 钩子与按 K7 小世界字段数对齐的宿主类型（fields 决定原生 teardown 步数：g1/g3 2 步，g2/g4 1 步，h1/h2 2 步，h3 1 步）
+    rt.defineType("K7Hook", { fields: ["tag"], hook: () => {} });
+    rt.defineType("K7Gc2", { fields: ["f2", "f1"], hook: null });
+    rt.defineType("K7Gc1", { fields: ["f1"], hook: null });
+    rt.defineType("K7H1", { fields: ["f2", "f1"], hook: null });
+    rt.defineType("K7H2", { fields: ["f2", "g"], hook: null });
+    rt.defineType("K7H3", { fields: ["f1"], hook: null });
+
+    // 注册真实 GC 类型描述符（idx 1: gc_ref; idx 2: K7Gc2/K7Gc1 含 e1/e2; idx 3: K7H2 含 g）
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, {
+      kind: "struct",
+      typeKey: "K7GcNode",
+      fields: [
+        { name: "e1", descIdx: 1 },
+        { name: "e2", descIdx: 1 },
+      ],
+    });
+    rt.defineGcType(3, {
+      kind: "struct",
+      typeKey: "K7H2",
+      fields: [{ name: "g", descIdx: 1 }],
+    });
+
+    const mkHook = (tag: string) => rt.rec("K7Hook", { tag: rt.literal(tag) }, S);
+    const g1 = rt.gcAlloc("K7Gc2", rt.rec("K7Gc2", { e1: null, e2: null, f1: mkHook("g1_f1"), f2: mkHook("g1_f2") }, `${vec.id}:g1`), `${vec.id}:g1`, null, 2);
+    const g2 = rt.gcAlloc("K7Gc1", rt.rec("K7Gc1", { e1: null, e2: null, f1: mkHook("g2_f1") }, `${vec.id}:g2`), `${vec.id}:g2`, null, 2);
+    const g3 = rt.gcAlloc("K7Gc2", rt.rec("K7Gc2", { e1: null, e2: null, f1: mkHook("g3_f1"), f2: mkHook("g3_f2") }, `${vec.id}:g3`), `${vec.id}:g3`, null, 2);
+    const g4 = rt.gcAlloc("K7Gc1", rt.rec("K7Gc1", { e1: null, e2: null, f1: mkHook("g4_f1") }, `${vec.id}:g4`), `${vec.id}:g4`, null, 2);
+    assert.deepEqual([g1.obj.id, g2.obj.id, g3.obj.id, g4.obj.id], [1, 2, 3, 4], `${vec.id}：gc 对象 ID 须为 1..4`);
+
+    // 建边：g1 <-> g2，g3 <-> g4；retained_cross_live 增加 g3.e2 -> g1
+    (g1.obj.cell.value as Rec).f.e1 = rt.gcRetain(g2, S);
+    (g2.obj.cell.value as Rec).f.e1 = rt.gcRetain(g1, S);
+    (g3.obj.cell.value as Rec).f.e1 = rt.gcRetain(g4, S);
+    (g4.obj.cell.value as Rec).f.e1 = rt.gcRetain(g3, S);
+    if (vec.initTopo === "retained_cross_live") {
+      (g3.obj.cell.value as Rec).f.e2 = rt.gcRetain(g1, S);
+    }
+
+    // 为全部 4 对象创建真实弱引用
+    const weaks = [
+      rt.gcWeakCreate(g1, S),
+      rt.gcWeakCreate(g2, S),
+      rt.gcWeakCreate(g3, S),
+      rt.gcWeakCreate(g4, S),
+    ];
+
+    // 句柄 h1..h3（表项 idx = 0, 1, 2 对应模型 1, 2, 3）
+    const h1 = rt.newHandle("K7H1", rt.rec("K7H1", { f1: mkHook("h1_f1"), f2: mkHook("h1_f2") }, S), S);
+    const h2Fields: Record<string, Value> = { g: rt.gcRetain(g1, S), f2: mkHook("h2_f2") };
+    if (vec.initTopo === "retained_cross_live") {
+      // h2ReachesArena = true：保留句柄 h2 可达真实 BumpArena
+      h2Fields.arena = rt.arenaNew(rt.int(64n, "isize"), S);
+    }
+    const h2 = rt.newHandle("K7H2", rt.rec("K7H2", h2Fields, S), S, null, 3);
+    const h3 = rt.newHandle("K7H3", rt.rec("K7H3", { f1: mkHook("h3_f1") }, S), S);
+    const handles = [h1, h2, h3];
+    assert.deepEqual([h1.idx, h2.idx, h3.idx], [0, 1, 2], `${vec.id}：句柄表项序号须为 0..2`);
+
+    // 活跃 guard 记录（供 S2_1_GuardRelease 按模型句柄号释放）
+    const activeGuards = new Map<number, Value>();
+    if (vec.initTopo === "deferred_guard" || vec.initTopo === "retained_cross_live") {
+      const h2Loc = slotOf(rt, "init_h2", h2);
+      const gr = rt.call(h2Loc, "get", [], S) as ResV;
+      assert.equal(gr.ok, true, `${vec.id}：构图期对 h2 取 guard 须成功`);
+      activeGuards.set(2, gr.v);
+      // 析构 h2 主柄使其真实进入 Deferred（genBumps = 1）
+      rt.dropValue(h2, S);
+      // 清空构图期预置 minor 事件（K7 Init 从已处于 Deferred 的状态起跑，diags = []）
+      rt.minorEvents.length = 0;
+    }
+
+    // 登记 @tls t1, t2（t2 持强边 -> g3 并挂进域复合根链表供第 2.2 步真实标记）
+    rt.registerTlsSlotForTest({ id: 1, hook: () => {}, site: S });
+    rt.registerTlsSlotForTest({ id: 2, gcRef: rt.gcRetain(g3, S), gcRefTypeIdx: 1, hook: () => {}, site: S });
+
+    // 释放构图临时局部引用，断言初始 rc 与 GcTeardownK7.tla InitGcObj 精确一致
+    rt.gcRelease(g1, S);
+    rt.gcRelease(g2, S);
+    rt.gcRelease(g3, S);
+    rt.gcRelease(g4, S);
+    const expectedInitRc =
+      vec.initTopo === "retained_cross_live" ? { 1: 3, 2: 1, 3: 2, 4: 1 } : { 1: 2, 2: 1, 3: 2, 4: 1 };
+    assert.deepEqual(rt.gcSnapshot().rcById, expectedInitRc, `${vec.id}：构图初始 rc 须与 TLA InitGcObj 一致`);
+
+    let firstCycleLeakStep = -1;
+    let firstS5DetachStep = -1;
+    const gcIds = [1, 2, 3, 4] as const;
+
+    for (const st of vec.steps) {
+      let actualOutcome = "OK";
+      switch (st.action) {
+        case "EnterS2_1":
+          actualOutcome = rt.domainTeardownEnterS2_1(S).outcome;
+          break;
+        case "S2_1_StartItem":
+          actualOutcome = rt.domainTeardownS2_1StartItem(Number(st.args.handle) - 1, S).outcome;
+          break;
+        case "S2_1_DropField":
+          actualOutcome = rt.domainTeardownS2_1DropField(Number(st.args.handle) - 1, Number(st.args.field), {
+            injectFault: st.args.injectFault === true,
+            site: S,
+          }).outcome;
+          break;
+        case "S2_1_CommitItem":
+          actualOutcome = rt.domainTeardownS2_1CommitItem(Number(st.args.handle) - 1, S).outcome;
+          break;
+        case "S2_1_HookTempGuardGet": {
+          const hid = Number(st.args.handle);
+          const hLoc = slotOf(rt, `tmp_g_${st.step}`, handles[hid - 1]!);
+          const res = rt.call(hLoc, "get", [], S) as ResV;
+          assert.equal(res.ok, true, `${vec.id} step ${st.step}: HookTempGuardGet 须成功`);
+          activeGuards.set(hid, res.v);
+          actualOutcome = "OK";
+          break;
+        }
+        case "S2_1_GuardRelease": {
+          const hid = Number(st.args.handle);
+          const gv = activeGuards.get(hid);
+          assert.ok(gv !== undefined, `${vec.id} step ${st.step}: 缺少句柄 ${hid} 的活跃 guard`);
+          activeGuards.delete(hid);
+          rt.dropValue(gv, S);
+          actualOutcome = "OK";
+          break;
+        }
+        case "S2_1_CascadeDropHandle": {
+          const target = Number(st.args.target);
+          rt.dropValue(handles[target - 1]!, S);
+          actualOutcome = "OK";
+          break;
+        }
+        case "S2_1_FinishToDrained":
+          actualOutcome = rt.domainTeardownS2_1FinishToDrained(S).outcome;
+          break;
+        case "S2_2_MarkAndFreeze":
+          actualOutcome = rt.domainTeardownS2_2MarkAndFreeze(S).outcome;
+          break;
+        case "Sweep_InvalidateWeak":
+          actualOutcome = rt.domainTeardownSweepInvalidateWeak(S).outcome;
+          break;
+        case "Sweep_DetachEdge": {
+          const obj = Number(st.args.obj);
+          const edgeIdx = Number(st.args.edgeIdx);
+          const injectFault = st.args.injectFault === true;
+          if (rt.getGcDomainForTest().teardownCursor.phase === "S5" && obj > 0 && edgeIdx > 0 && firstS5DetachStep === -1) {
+            firstS5DetachStep = st.step;
+          }
+          // 严格按 sentinelStepSemantics 零值硬路由，绝不二次推断
+          if (obj === 0 && edgeIdx === 0) {
+            actualOutcome = rt.domainTeardownSweepFinishDetachPass(S).outcome;
+          } else if (obj > 0 && edgeIdx === 0) {
+            actualOutcome = rt.domainTeardownSweepSkipNonWhiteDetach(obj, S).outcome;
+          } else {
+            actualOutcome = rt.domainTeardownSweepDetachEdge(obj, edgeIdx, { injectFault, site: S }).outcome;
+          }
+          break;
+        }
+        case "Sweep_TeardownField": {
+          const obj = Number(st.args.obj);
+          const field = Number(st.args.field);
+          const injectFault = st.args.injectFault === true;
+          // 严格按 sentinelStepSemantics 零值硬路由，绝不二次推断
+          if (obj === 0 && field === 0) {
+            actualOutcome = rt.domainTeardownSweepFinishTeardownPass(S).outcome;
+          } else if (obj > 0 && field === 0) {
+            actualOutcome = rt.domainTeardownSweepSkipNonWhiteTeardown(obj, S).outcome;
+          } else {
+            actualOutcome = rt.domainTeardownSweepTeardownField(obj, field, { injectFault, site: S }).outcome;
+          }
+          break;
+        }
+        case "Sweep_ResetFlags":
+          actualOutcome = rt.domainTeardownSweepResetFlags(S).outcome;
+          break;
+        case "S2_3_SealAndDropTls":
+          actualOutcome = rt.domainTeardownS2_3DropTls(Number(st.args.tlsId), {
+            injectFault: st.args.injectFault === true,
+            site: S,
+          }).outcome;
+          break;
+        case "S3_UnregisterRoots":
+          actualOutcome = rt.domainTeardownS3UnregisterRoots(S).outcome;
+          break;
+        case "S4_SealDomain":
+          actualOutcome = rt.domainTeardownS4SealDomain(S).outcome;
+          break;
+        case "S5_Dispatch":
+          actualOutcome = rt.domainTeardownS5Dispatch(S).outcome;
+          break;
+        case "S6_DrainPendingFree":
+          actualOutcome = rt.domainTeardownS6DrainPendingFree(S).outcome;
+          break;
+        case "S7_ReleaseMetadata":
+          actualOutcome = rt.domainTeardownS7ReleaseMetadata(S).outcome;
+          break;
+        case "ProbeHandleOp":
+          actualOutcome = rt.domainTeardownProbeHandleOp(handles[Number(st.args.handle) - 1]!, S).outcome;
+          break;
+        default:
+          assert.fail(`${vec.id} step ${st.step}: 未知动作 ${st.action}`);
+      }
+
+      if (firstCycleLeakStep === -1 && rt.minorEvents.some((e) => e.kind === "GC_CYCLE_LEAK_DETECTED")) {
+        firstCycleLeakStep = st.step;
+      }
+
+      assert.equal(actualOutcome, st.expectOutcome, `${vec.id} step ${st.step} (${st.action}) outcome 失配`);
+      const obs = rt.getDomainTeardownObservationForTest(3, gcIds);
+      const exp = st.expectObserve;
+      assert.equal(obs.phase, exp.phase, `${vec.id} step ${st.step}: phase 失配`);
+      assert.equal(obs.handleTableState, exp.handleTableState, `${vec.id} step ${st.step}: handleTableState 失配`);
+      assert.equal(obs.domainSealed, exp.domainSealed, `${vec.id} step ${st.step}: domainSealed 失配`);
+      assert.equal(obs.inFinalizer, exp.inFinalizer, `${vec.id} step ${st.step}: inFinalizer 失配`);
+      assert.equal(obs.faultCount, exp.faultCount, `${vec.id} step ${st.step}: faultCount 失配`);
+      assert.equal(obs.fatalCode, exp.fatalCode, `${vec.id} step ${st.step}: fatalCode 失配`);
+      assert.deepEqual(obs.diagnostics, [...exp.diagnostics], `${vec.id} step ${st.step}: diagnostics 失配`);
+      assert.deepEqual(obs.handleStates, exp.handleStates, `${vec.id} step ${st.step}: handleStates 失配`);
+      assert.deepEqual(obs.gcAlive, [...exp.gcAlive], `${vec.id} step ${st.step}: gcAlive 失配`);
+      assert.deepEqual(obs.gcCommitted, [...exp.gcCommitted], `${vec.id} step ${st.step}: gcCommitted 失配`);
+      assert.deepEqual(obs.gcMarked, [...exp.gcMarked], `${vec.id} step ${st.step}: gcMarked 失配`);
+      assert.deepEqual(obs.gcLiveRc, exp.gcLiveRc, `${vec.id} step ${st.step}: gcLiveRc 失配`);
+      assert.deepEqual(obs.liveEdgeReleaseCounts, exp.liveEdgeReleaseCounts, `${vec.id} step ${st.step}: liveEdgeReleaseCounts 失配`);
+      assert.equal(obs.handleOpResult, exp.handleOpResult, `${vec.id} step ${st.step}: handleOpResult 失配`);
+      if (exp.sweepCleanDeadObjs !== undefined) {
+        assert.deepEqual(obs.gcDead, [...exp.sweepCleanDeadObjs], `${vec.id} step ${st.step}: sweepCleanDeadObjs 失配`);
+      }
+      // 拆边与 teardown 阶段白对象弱引用必须已失效（A13-R9 / K7-D7）
+      if (st.action === "Sweep_InvalidateWeak") {
+        for (const wid of [1, 2, 3, 4]) {
+          const isWhite = !exp.gcMarked.includes(wid) && !exp.gcCommitted.includes(wid);
+          if (isWhite) {
+            assert.equal(rt.gcWeakLiveReadOnly(weaks[wid - 1]!), false, `${vec.id} step ${st.step}: 白对象 #${wid} 弱引用须已失效`);
+          }
+        }
+      }
+    }
+
+    // 终态全 15 字段逐项比对
+    const finalObs = rt.getDomainTeardownObservationForTest(3, gcIds);
+    const fe = vec.finalExpect;
+    assert.equal(finalObs.phase, fe.terminalPhase, `${vec.id} finalExpect.terminalPhase`);
+    assert.equal(finalObs.fatalCode, fe.fatalCode, `${vec.id} finalExpect.fatalCode`);
+    assert.equal(finalObs.claimedFullCleanup, fe.claimedFullCleanup, `${vec.id} finalExpect.claimedFullCleanup`);
+    assert.deepEqual(finalObs.diagnostics, [...fe.diagnostics], `${vec.id} finalExpect.diagnostics`);
+    assert.equal(finalObs.handleTableState, fe.handleTableMeta, `${vec.id} finalExpect.handleTableMeta`);
+    assert.equal(finalObs.arenaTableMeta, fe.arenaTableMeta, `${vec.id} finalExpect.arenaTableMeta`);
+    assert.deepEqual(finalObs.handleDestroyCounts, fe.handleDestroyCounts, `${vec.id} finalExpect.handleDestroyCounts`);
+    assert.deepEqual(finalObs.handleGenBumps, fe.handleGenBumps, `${vec.id} finalExpect.handleGenBumps`);
+    assert.deepEqual(finalObs.gcTeardownCounts, fe.gcTeardownCounts, `${vec.id} finalExpect.gcTeardownCounts`);
+    assert.deepEqual(finalObs.gcCommitted, [...fe.gcCommitted], `${vec.id} finalExpect.gcCommitted`);
+    if (fe.gcDead !== null) {
+      assert.deepEqual(finalObs.gcDead, [...fe.gcDead], `${vec.id} finalExpect.gcDead`);
+    }
+    assert.deepEqual(finalObs.gcMarked, [...fe.gcMarked], `${vec.id} finalExpect.gcMarked`);
+    assert.deepEqual(finalObs.gcLiveRc, fe.gcLiveRc, `${vec.id} finalExpect.gcLiveRc`);
+    assert.deepEqual(finalObs.liveEdgeReleaseCounts, fe.liveEdgeReleaseCounts, `${vec.id} finalExpect.liveEdgeReleaseCounts`);
+    assert.equal(finalObs.inFinalizer, fe.inFinalizer, `${vec.id} finalExpect.inFinalizer`);
+
+    // B3 日志第 3 条：GC_CYCLE_LEAK_DETECTED 断言至少出现 1 次且早于第 5 步拆边
+    if (fe.diagnostics.includes("GC_CYCLE_LEAK_DETECTED")) {
+      const cycCount = rt.minorEvents.filter((e) => e.kind === "GC_CYCLE_LEAK_DETECTED").length;
+      assert.ok(cycCount >= 1, `${vec.id}：GC_CYCLE_LEAK_DETECTED 须至少出现 1 次`);
+      assert.ok(
+        firstCycleLeakStep > 0 && (firstS5DetachStep === -1 || firstCycleLeakStep < firstS5DetachStep),
+        `${vec.id}：GC_CYCLE_LEAK_DETECTED（step ${firstCycleLeakStep}）必须早于第 5 步拆边（step ${firstS5DetachStep}）`,
+      );
+    }
+
+    rt.closeGcDomain();
+    replayed += 1;
+  }
+  assert.equal(replayed, 16, "FC-S272-5：必须完整回放全部 16 条 K7 向量（0 跳过）");
+});
+
+test("S2.7-2 专项防线锁：核对补充 #2 第 2.1 步钩子 new gc（stress 0 审计 0 UAF）、K7-D6 表级 Drained 优先、D333 同作用域双局部故障与 DOMAIN_SEALED_ACCESS", () => {
+  const S = "s272_guards:1:1";
+
+  // 1) 核对补充 #2 必做探针：第 2.1 步句柄析构钩子里执行 new gc（gcAuditMode: "stress", collectThreshold: 1）→ 0 审计报告、0 UAF、新分配 gc 干净回收
+  {
+    const rt = new Runtime(100_000, { gcPolicy: "cyclic", gcAuditMode: "stress", gcCollectThreshold: 1, gcCollectGrowthFactor: 1 });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "Ring", fields: [{ name: "next", descIdx: 1 }] });
+    let spawnedInHook = false;
+    rt.defineType("Spawner", {
+      fields: ["id"],
+      hook: () => {
+        // 第 2.1 步钩子内 new gc 构造一个孤立强环：在 stress + threshold=1 下不得触发安全点审计或半途后备收集，不得 UAF
+        const a = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S, null, 2);
+        const b = rt.gcAlloc("Ring", rt.rec("Ring", { next: null }, S), S, null, 2);
+        (a.obj.cell.value as Rec).f.next = rt.gcRetain(b, S);
+        (b.obj.cell.value as Rec).f.next = rt.gcRetain(a, S);
+        rt.gcRelease(a, S);
+        rt.gcRelease(b, S);
+        spawnedInHook = true;
+      },
+    });
+    rt.enter();
+    rt.newHandle("Spawner", rt.rec("Spawner", { id: rt.int(1n, "i64") }, S), S);
+    const safepointsBefore = rt.getGcDomainForTest().auditStats.safepointChecks;
+    const rep = rt.endGcDomain();
+    assert.equal(spawnedInHook, true, "第 2.1 步句柄钩子须运行并分配 gc 对象");
+    assert.equal(rep.terminalPhase, "Done");
+    assert.equal(rep.residual.length, 0, "钩子内新建的强环须在第 2.2/5 步被干净回收");
+    assert.equal(rt.getGcDomainForTest().auditStats.safepointChecks, safepointsBefore, "核对补充 #2：第 2.1 步钩子内 new gc 不得触发安全点审计");
+    assert.equal(rt.getGcDomainForTest().auditStats.missedRoots, 0);
+    assert.equal(rt.getGcDomainForTest().auditStats.danglingRoots, 0);
+    assert.equal(rt.getGcDomainForTest().auditStats.missedTraces, 0);
+    assert.equal(rt.getGcDomainForTest().auditStats.missedDetaches, 0);
+    rt.exit(S);
+  }
+
+  // 2) K7-D6 表级 Drained 优先（独立杀 W4）：表置 Drained 后即使表项仍处于 Live 形态，get / get_mut / is_borrowed / == 均须先判表级状态返回 Invalid / false / true
+  {
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
+    rt.enter();
+    const h = rt.newHandle("Box", rt.rec("Box", { v: rt.int(9n, "i64") }, S), S);
+    const w = rt.call(slotOf(rt, "h_w", h), "weak", [], S) as HandleV;
+    // 白盒强制置表为 Drained 而表项保留 Live，锁死 handleValid / handleGet 首行必检表级状态（防 W4 撤回）
+    (rt as unknown as { htab: { state: string } }).htab.state = "Drained";
+    assert.equal(errVariant(rt.call(slotOf(rt, "q1", w), "get", [], S) as ResV), "Invalid", "K7-D6：Drained 表上 get 必得 Invalid");
+    assert.equal(errVariant(rt.call(slotOf(rt, "q2", w), "get_mut", [], S) as ResV), "Invalid", "K7-D6：Drained 表上 get_mut 必得 Invalid");
+    assert.equal(rt.call(slotOf(rt, "q3", w), "is_borrowed", [], S), false, "K7-D6：Drained 表上 is_borrowed 必得 false");
+    assert.equal(rt.call(slotOf(rt, "q4", w), "eq", [null], S), true, "K7-D6：Drained 表上失效弱柄必等于 null");
+    rt.closeGcDomain();
+    rt.exit(S);
+  }
+
+  // 3) D333 同作用域双局部故障升格：局部 a 析构抛首次可恢复故障后继续展开同层局部 b，局部 b 再抛可恢复故障立即升格 FAULT_DURING_TEARDOWN
+  {
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
+    const seen: string[] = [];
+    rt.defineType("D333Bomb", {
+      fields: ["name"],
+      hook: (v) => {
+        const name = ((v as Rec).f.name as { sb: { text: string } }).sb.text;
+        seen.push(name);
+        throw new Fault("DIVIDE_BY_ZERO", `${name} boom`, S);
+      },
+    });
+    rt.enter();
+    rt.decl("b", rt.rec("D333Bomb", { name: rt.literal("b") }, S), true, S);
+    rt.decl("a", rt.rec("D333Bomb", { name: rt.literal("a") }, S), true, S);
+    expectFault("FAULT_DURING_TEARDOWN", () => rt.exit(S));
+    assert.deepEqual(seen, ["a", "b"], "D333：LIFO 先析构 a（首次故障）再展开 b（二次故障升格 FAULT_DURING_TEARDOWN）");
+    rt.closeGcDomain();
+  }
+
+  // 4) 第 2.3 步 @tls 封闭后访问报致命 DOMAIN_SEALED_ACCESS
+  {
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.registerTlsSlotForTest({ id: 1, hook: () => {}, site: S });
+    rt.domainTeardownEnterS2_1(S);
+    rt.domainTeardownS2_1FinishToDrained(S);
+    if (rt.getGcDomainForTest().teardownCursor.phase === "S2_2") {
+      rt.domainTeardownS2_2MarkAndFreeze(S);
+      rt.domainTeardownSweepResetFlags(S);
+    }
+    rt.domainTeardownS2_3DropTls(1, { site: S });
+    expectFault("DOMAIN_SEALED_ACCESS", () => rt.accessTlsSlotForTest(1, S));
+    rt.closeGcDomain();
+    rt.exit(S);
+  }
+
+  // 5) K7-D4 / recordTeardownFault 独立锁（杀 W2）：第 2.1 步句柄表内双字段/双表项二次故障 & 第 2.3 步 @tls 二次故障均须立即升格 FAULT_DURING_TEARDOWN
+  {
+    const rt = new Runtime(50_000, { gcAuditMode: "off" });
+    rt.defineType("K7Bomb", {
+      fields: ["tag"],
+      hook: () => {
+        throw new Fault("DIVIDE_BY_ZERO", "handle drop boom", S);
+      },
+    });
+    rt.enter();
+    rt.newHandle("K7Bomb", rt.rec("K7Bomb", { tag: rt.literal("h1") }, S), S);
+    rt.newHandle("K7Bomb", rt.rec("K7Bomb", { tag: rt.literal("h2") }, S), S);
+    const rep = rt.endGcDomain();
+    assert.equal(rep.terminalPhase, "Fatal", "第 2.1 步连续两次可恢复故障须立即进入 Fatal 终态");
+    assert.equal(rep.fatalCode, "FAULT_DURING_TEARDOWN", "recordTeardownFault 须升格为 FAULT_DURING_TEARDOWN");
+    assert.equal(rep.claimedFullCleanup, false);
+    assert.ok(rep.diagnostics.includes("FAULT_DURING_TEARDOWN"));
+    rt.exit(S);
+
+    // 第 2.3 步 @tls 逆序两项均抛可恢复故障 → 第二项停在 Sealed 并升格 FAULT_DURING_TEARDOWN
+    const rtTls = new Runtime(50_000, { gcAuditMode: "off" });
+    rtTls.enter();
+    rtTls.registerTlsSlotForTest({ id: 1, hook: () => { throw new Fault("DIVIDE_BY_ZERO", "tls1 boom", S); }, site: S });
+    rtTls.registerTlsSlotForTest({ id: 2, hook: () => { throw new Fault("DIVIDE_BY_ZERO", "tls2 boom", S); }, site: S });
+    const repTls = rtTls.endGcDomain();
+    assert.equal(repTls.terminalPhase, "Fatal");
+    assert.equal(repTls.fatalCode, "FAULT_DURING_TEARDOWN");
+    assert.equal(repTls.claimedFullCleanup, false);
+    rtTls.exit(S);
   }
 });
 
