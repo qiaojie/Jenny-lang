@@ -1,0 +1,118 @@
+# T-20261201-s2-6-2a-lower-layer：`S2.6-2a` 共用降级层 `backend/lower/` 与单测
+
+- **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261201-s2-6-2a-lower-layer`，一单，无依赖。也可以在本地独立 worktree 手动执行，再交独立验收。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 `S2.6` 第 2 单（与 `S2.6-2b` 并行，四单拆分见下文“用户已定”）。
+- **结构设计卡：** 已有，[`s2_6_lower_layer_design.md`](../plan/s2_6_lower_layer_design.md) v3（已验收，[复核报告](../tests/2026-11-30_s2_6_lower_design_acceptance_rework2.md)）。本单按其 §0 第 1 条、§3.1～§3.3、§3.5 第 5 条（只做“迁入 `lower/`”一半）、§4.5、§6 `FC-1`～`FC-7`、§7.1 `S2.6-2a` 行、§7.2 第 ①～⑲ 格（计划层断言）实施。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261201-s2-6-2a-lower-layer`（手动模式可用 `T-20261201-s2-6-2a-lower-layer`）。起点须已含 `S2.6-1`（合入 `f8d7c42c`）。
+- **工作位置：** 独立 worktree，不碰主工作区。
+- **第 0 步：** 不走（`step0_required: false`）。模块划分、对外 API、描述符代数与槽位模型已在设计卡 §3 冻结。
+- **规范变更级别：** 不改规范。`docs/design/specs/tests/regression_catalog.md` 新增 `E44` 登记行属于测试清单索引，不是语言规范条款。
+- **落地的提案：** 无。
+
+## 用户已定
+
+- **`S2.6` 四单拆分**（用户 2026-11-30 确认，按设计卡 §7.1）：`S2.6-1`（已合入 `f8d7c42c`，[复核报告](../tests/2026-11-30_s2_6_1_neutral_layer_acceptance_rework.md)）→ `S2.6-2a`（本单）与 `S2.6-2b`（[`T-20261201-s2-6-2b-jrt-audit`](./T-20261201-s2-6-2b-jrt-audit.md)）并行 → `S2.6-3`（`gen.ts` / `run.ts` 全量接入、审计默认翻转为 `"normal"`，2a、2b 都合入后起草）。
+- **设计卡请验收线确认项 1、2、4、5 已确认**（复核报告 §3）：中立层落在 `sema/`；导入方向守卫是 `E43`；`gen.ts` 里纯分析型的 `O` 定位与 `self` 模态判定迁入 `lower/gc_guards.ts`；四单拆分。
+- **形式化前置 `B2` 已合入**（`0c854b22`）。本单不消费 `gc_cycle_audit_cases.json`（归 `S2.6-2b`）。
+
+## 1. 必读
+
+- [设计卡](../plan/s2_6_lower_layer_design.md)：
+  - §0 第 1 条（`lower/` 是 JS 与 C99 后端唯一的 GC 降级真值源）。
+  - §3.1（目录、四文件划分、`LowerGcInput` / `LoweredGcProgram` / `lowerModuleGc` 签名）。
+  - §3.2（`ShadowSlotKind` 8 类、`FnShadowPlan`、规则 1～5：具名局部、`W2-4` 借用形参、`mayHitSafepoint` 与 6 类无名临时、死槽置 `NULL`、逐变量先析构后摘根）。
+  - §3.3（单一谓词、`GcTypeDesc` 14 种 `kind`、五类复合根宿主矩阵、擦除载体表）。
+  - §3.5 第 5 条（要迁入 `gc_guards.ts` 的 11 个函数清单）、§4.5（守卫点位审计报告 schema）。
+  - §6 `FC-1`～`FC-7`、§7.1 `S2.6-2a` 行、§7.2 20 格矩阵、§7.3 `M1`/`M2`/`M7`。
+- 规范依据：[`next/03`](../design/specs/next/03_gc_and_managed_heap.md) §3.1（第 1～7 条）、§3.2（复合根宿主）、§7（`trace_fn` / `detach_fn` 合成规则 1～7）、§8.6 第 1 条与第 10 条、§11 第 1 条（GC-16 单一谓词）。
+- [`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) §1（流水线分层），以及 `S2.6-1` 后 `E43` 对 `backend/lower/**` 的允许导入范围（设计卡 §3.4 表第 1 行）。
+- [实施 SOP](../rules/implementation_sop.md) §4.2（防线清单逐号回填）、§5（回归分档）。
+
+## 2. 要做什么
+
+### 2.1 新建 `compiler/src/backend/lower/` 四文件（设计卡 §3.1）
+
+1. `index.ts`：统一入口 `lowerModuleGc(input: LowerGcInput): LoweredGcProgram` 与公共类型再导出。签名按 §3.1。
+   - 实现中如发现 `LowerGcInput` 需要补字段（例如 `gen.ts` 现有私有方法依赖、但 §3.1 没列出的上下文），可以加只读字段，在任务日志逐项写明来由。`LoweredGcProgram` 已列字段不得删改。
+   - 单测要从真实程序构造 `LowerGcInput`。如果需要“已检查的模块 → `LowerGcInput`”的组装函数，放在 `lower/index.ts`（只用 `core/`、`sema/` 允许的导入），供 `S2.6-3` 的 `gen.ts` 复用，不要在测试里另写一份会和 `gen.ts` 分叉的收集逻辑。
+2. `gc_typeinfo.ts`（§3.3）：
+   - **单一谓词**：只调用 `sema/predicates.ts` 的 `mayContainStrongGcType`，`lower/` 内不得出现第二份“是否含 `gc`”递归（`FC-2`）。
+   - **描述符**：按 `next/03 §7` 规则 1～7 合成 `GcTypeDesc`，14 种 `kind`、字段名与 §3.3 B 代码块**逐字一致**（这是与 `S2.6-2b` 运行时 `RuntimeGcTypeDesc` 的共同契约，2b 并行按同一份实现）。`typeTable[0]` 固定为 `{ kind: "none" }`，按 `canonicalGcTypeKey` 去重，排序确定。
+   - **三值处理**：`"no"` → `typeIdx = 0`；`"yes"` → 合成并登记；`"deferred"` → 裸泛型形参生成 `type_param`，未解析具体关联投影、未注册名义类型、非穷尽 `TypeRef.ctor` 抛 `LowerUnsupportedError` 或内部断言（`FC-3`），绝不静默退化为 `"no"`。
+   - **白盒容器**：`switch (container)` 穷尽，`default` 抛内部断言（`FC-5`）。
+   - **范围外宿主**：第 2 类（`async fn` / `AwaitExpr`）、第 4 类（带 `@tls` 且可能含强 `gc` 的 `StaticDecl`，记 `unsupportedHost`）、第 6 类（`FiberLocal`）按 §3.3 C 失败关闭（`FC-4`）。
+   - **擦除载体与闭包环境**：`closure_env`、`erased_heap_dyn`、`erased_heap_fn` 按 §3.3 D；`closureEnvTypeIdx` 覆盖栈闭包、`heap fn`、`gc fn`。视图类型栈槽映射为 `none`。
+3. `gc_roots.ts`（§3.2）：
+   - 为全部 `FnDecl`（含 `impl` 方法）、`ClosureExpr`、`BlueprintTestBlock`、`BlueprintAssert` 生成 `FnShadowPlan`。任何一类漏生成都要能被单测发现（`FC-7`；`gen.ts` 侧的“缺计划即断言”归 `S2.6-3`）。
+   - 8 类 `ShadowSlotKind`、`compositeRoots`（`stack_local` / `stack_param` / `stack_temp` / `stack_closure_env`）、`returnTransitRoot`、`tempRootByExpr`、`safepoints` 全部按 §3.2 B 规则 1～4 产出。
+   - `W2-4`：`own`、默认只读借用、`mut`、`self` 形参只要是强 `gc` 就进本帧 `direct_param` 槽；`mut` 形参在计划里带 `isMutParam` 标记，供后端做写穿刷新（`FC-8` 的计划层部分）。
+   - `mayHitSafepoint` 按 §3.2 B 第 3 条的保守口径；6 类无名临时按 `core/02 §2.1` 从左到右求值序识别。
+   - 规则 5（先析构后摘根）是运行期行为，归 `S2.6-2b` 与 `S2.6-3`；本单的计划只要求为每个槽 / 复合根给出能让后端原位摘除的绑定信息（`astNode`、`slotIdx` / `rootSlotId`）。
+4. `gc_guards.ts`（§3.5 第 5 条、§4.5）：
+   - 把 `backend/js/gen.ts` 中下列 11 个私有方法的分析逻辑**原样迁移**为不依赖 `JsGen` 实例的纯函数（以 `LowerGcInput` 为上下文）：`asStrongGcForProjection`（`gen.ts:5218`）、`peelLastGcEdge`（`:5231`）、`peelGcForIter`（`:5331`）、`peelGcForPrefix`（`:5340`）、`resolveMethodSelfMode`（`:5440`）、`findTraitNamesMethodSelfMode`（`:5497`）、`advanceLValueTy`（`:5585`）、`peelLastGcEdgeInLValue`（`:5608`）、`isNarrowPlacePath`（`:5694`）、`extractGcNarrowTarget`（`:5712`）、`closureHasGcBorrowCaptures`（`:5763`）。行号以起草时 `develop` 为准。
+   - 迁移只改“取上下文的方式”（`this.xxx` → 参数），判定分支逐条保持一致；任务日志列出每个函数的新旧位置与改动点，便于验收逐段比对。
+   - 产出 `guardSites: GcGuardSiteIndex` 与 `guardAuditReport: GcGuardAuditReport`（`schemaVersion: 1`，8 种 `GcGuardSiteKind`、5 种能力；`v0.2` 一律 `elided: false`，`elideReason` 只用 `"v0.2_no_elision"` 或 `"e1_never_elided"`）。条目按确定性源码位置排序，`site` 用逻辑位置 `file:line:col`，不含地址（`C9`）。
+
+### 2.2 `gen.ts` 里的旧副本：登记过渡窗口临时措施
+
+本单只新建 `lower/`，`gen.ts` 仍用自己的 11 个私有方法；删除旧副本、改读 `guardSites` 归 `S2.6-3`（设计卡 §3.5 第 5 条）。这段时间同一份 `O` 定位逻辑有两份，按 [AGENTS.md](../../AGENTS.md) 铁律 5 登记为临时措施（沿用 `T15`～`T17` “Wave 2 拆分过渡窗口”的先例）：
+
+1. 用 `node tools/ledger_seq.ts alloc T --task T-20261201-s2-6-2a-lower-layer` 领号（预计 `T18`，以实际领到的为准），在 [`docs/ledger/compiler.md`](../ledger/compiler.md) 临时措施表追加一行：位置为 `gen.ts` 上述 11 个方法与 `lower/gc_guards.ts`；退役条件为“`S2.6-3` 让 `gen.ts` 改读 `guardSites` 并删除旧副本”；回归锁为 `gc_lower_tests.ts` 的守卫点位断言与 `E20` 既有 `S2.5` 守卫用例。
+2. 在 `lower/gc_guards.ts` 文件头与 `gen.ts` 每个旧方法上方各加一行 `// TEMP(T18)` 注释（编号随实际领号）。`gen.ts` 只允许加这些注释行，不改任何代码。
+
+### 2.3 单测 `compiler/tests/lower/gc_lower_tests.ts` 与回归 `E44`
+
+1. 先写红格再实现（[实施 SOP](../rules/implementation_sop.md) `plan → log → tests`）。测试从 `.jn` 源码走前端与检查得到 `LowerGcInput`，再断言 `LoweredGcProgram`。
+2. **矩阵覆盖（设计卡 §7.2 第 ①～⑲ 格，计划层断言）**：每格断言对应函数的 `directSlots`（槽名、`kind`、借用 / `mut` 标记）、`compositeRoots`（`hostKind` 与 `typeIdx` 所指描述符的结构）、`returnTransitRoot`、`tempRootByExpr` 与 `safepoints`。第 ⑯⑰ 格（句柄表 `Live` / `Deferred`）断言 `newHandle` 载荷的 `payloadGcTypeIdx` 与描述符；第 ⑳ 格只断言“带用户 `drop` 钩子的析构点被识别为安全点”，运行期正例归 `S2.6-2b` / `S2.6-3`。
+3. **描述符**：14 种 `kind` 每种至少一例，含 `heap_box` 穿透链、`enum` 只列 `GcTrace` 载荷、`result` 只追踪 `ok` 侧、`typeIdx = 0` 的 `heap dyn` 对照、`type_param`；同一类型多处出现只登记一次，两次运行 `typeTable` 逐字节一致（确定性）。
+4. **失败关闭**：`FC-2`～`FC-7` 每条至少一格（例如 `async fn` 抛 `LowerUnsupportedError`、`FiberLocal`、`@tls static` 含强 `gc` 记 `unsupportedHost`、未知 `TypeExpr.kind` 抛错、未知白盒容器名抛错）。
+5. **守卫点位报告**：8 种 `GcGuardSiteKind` 各至少一例，路径文本、目标类型、能力集合与 `elided: false` 逐项断言；与 `S2.5` 已有守卫语料（`compiler/tests/runtime/` 下 `KA` / `KB` 用例）中的点位逐条对得上。
+6. 接入 `compiler/tools/regress.ts` 为常驻项 **`E44`（共用降级层单测）**，并在 `regression_catalog.md` §1 登记。同步把现行口径里写死的“43 项 / E1–E43”改为 44（`regress.ts` 头注释与帮助文本、`MEMORY.md`、`regression_catalog.md`、`docs/rules/` 等；用 `grep -rn "43 项\|E1–E43\|E1-E43"` 全查，归档、历史日志与 `tools/orchestrator/` 不改，只在日志列出）。`S2.6-2b` 不改 `regress.ts`，两单仍零文件重叠。
+
+## 3. 不做什么
+
+- 不改 `gen.ts` / `run.ts` / `jenny.ts` 的任何代码（第 2.2 节的 `TEMP` 注释行除外），不让任何后端消费 `lower/`。这些归 `S2.6-3`。
+- 不改 `compiler/runtime/` 任何文件，不改 `tests/runtime/`。这些归 `S2.6-2b`。
+- 不实现范围外宿主（`async` 帧、`@tls static`、`FiberLocal`），只做失败关闭。
+- 不改规范、真值源、诊断，不改 `formal/`、`tools/orchestrator/`。
+- 不顺手修台账里的既有缺陷；实施中发现的问题按 [实施 SOP](../rules/implementation_sop.md) §4.3 登记。
+
+## 4. 需要停下来问（`NEED_HUMAN`）
+
+- 需要改动设计卡 §3.3 B 的 `GcTypeDesc` 形状（增删 `kind`、改字段名或语义）。这是与并行单 `S2.6-2b` 的共同契约，不得单方面改。
+- `gen.ts` 的 11 个方法依赖代码生成期状态（已发射的 JS 片段、临时变量编号等），无法在不改判定逻辑的前提下改成纯函数。
+- 规范条文（`next/03` §3、§7、§8.6）与设计卡在某格的期望上矛盾，或语料揭示现行编译器行为与设计卡不一致。
+
+## 5. 完成标准
+
+1. **零行为变化**：`impact_scan` 0 差异（本单不改任何检查或代码生成路径）；四个 `*-check` 零漂移。
+2. **回归**：
+   - `cd compiler && node tools/regress.ts` 44/44，其中 `E43` 必须在 `backend/lower/` 四文件已存在、已受管的前提下零违规；`E44` 全绿；`--catalog` 一致。
+   - 按 [实施 SOP](../rules/implementation_sop.md) §5，本单 G4 不跑 `--full` / `--with-cli`（不触例外）；主控 PREFLIGHT 会代跑。
+   - `cd compiler && npx tsc -p .` 与 `npm --prefix tools run typecheck` 均为 0。
+3. **撤回变异（在导出副本上做，不提交）**，每刀都必须让 `E44`（或注明的门禁）变红，日志记录每刀的输出行：
+   - **L1（对应 `M1`）：** 撤回 `W2-4` 借用形参进槽，或撤回某一类无名临时（如 `temp_ctor_field`）的登记。
+   - **L2（对应 `M2`）：** 撤回 `heap_box` 穿透，或撤回 `whitebox` 中 `SlotBuf` 的元素描述。
+   - **L3（`FC-3`）：** 让 `"deferred"` 的未解析投影静默返回 `typeIdx = 0`。
+   - **L4（`FC-4`）：** 去掉 `async fn` 的 `LowerUnsupportedError`。
+   - **L5（`M7`）：** 在 `lower/` 任一文件加 `import … from "../../verify/…"`，`E43` 变红。
+   - **L6（`FC-2`）：** 在 `gc_typeinfo.ts` 里用手写递归替换对 `mayContainStrongGcType` 的调用并故意漏一种容器，单测变红。
+4. **防线回填**：任务日志逐号对照设计卡 §6 `FC-1`～`FC-7` 填落地位置 `文件:行号`；`FC-8` 写明计划层已落地的部分与留给 2b / 3 的部分。
+5. **迁移比对表**：任务日志给出第 2.1 节第 4 条 11 个函数的“旧位置 → 新位置 → 改动点”表。
+6. **临时措施**：第 2.2 节的台账行与 `TEMP` 注释已落地，`patch_census` 中 `T` 的增量与之对应。
+7. `node tools/preflight.ts --task T-20261201-s2-6-2a-lower-layer --base origin/develop`（手动模式用 `--base develop`）退出码 `0`。
+8. **闭环**：补全任务日志，含 `## 需留意事项（告知）` 与 `## 流程摩擦`；在本交接单末尾追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 验收线核查要点（给 `claude-acceptance`）
+
+- **契约一致**：`GcTypeDesc` 的 14 种 `kind` 与字段名与设计卡 §3.3 B 逐字一致；如果 `S2.6-2b` 已先合入，对照其 `RuntimeGcTypeDesc` 校验器跑一遍本单 `typeTable` 的 JSON。
+- **迁移忠实**：对 11 个函数逐段比对 `gen.ts` 旧实现与 `gc_guards.ts` 新实现，确认只改了取上下文的方式。
+- **矩阵非空转**：独立再做至少 3 刀变异（建议包含一刀 `mut` 形参标记、一刀 `returnTransitRoot`、一刀守卫点位能力集合），确认 `E44` 变红。
+- **单一谓词**：`git grep` 确认 `lower/` 内没有第二份“是否含 `gc`”判定。
+- **影响面**：`impact_scan` 0、`regress --full --with-cli` 全绿（主控代跑）。本单不改运行时，新种子 `fuzz` 可不跑。
+
+## 完成后
+
+1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261201-s2-6-2a-lower-layer` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
