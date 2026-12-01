@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
+| T-20261201-s2-6-3-gen-integration | S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261201-s2-6-3-gen-integration | [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [流水](runs/T-20261201-s2-6-3-gen-integration.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,7 @@
 | P01 | T-20261201-s2-6-3-gen-integration | 【流程摩擦·claude-acceptance·独立验收与对齐基准】jenny run CLI 没有运行 .jni 测试区 test 块的入口（--all 只驱 | 低 | 已处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
 | P02 | T-20261201-s2-6-3-gen-integration | 验收线退回（含健全性缺陷 2 个，自主返工）：缺陷 A：无名临时（temp_arg 影子槽与 stack_temp 复合根）被 own 实参或 gc 字段覆写消 | 高 | 已处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
 | P03 | T-20261201-s2-6-3-gen-integration | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词要求长命令在前台跑完、不用后台任务，但 Bash 工具单条前台命令默认 120 秒 | 低 | 已处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
-| P04 | T-20261201-s2-6-3-gen-integration | S2.6-3 返工复核：缺陷 B（Vec 脱离元素镜像根）和缺陷 C（异常出口弹帧）已根治；缺陷 A 在关联函数 own：S2.6-3 首轮验收退回了三处缺陷： | 高 | 待处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
+| P04 | T-20261201-s2-6-3-gen-integration | S2.6-3 返工复核：缺陷 B（Vec 脱离元素镜像根）和缺陷 C（异常出口弹帧）已根治；缺陷 A 在关联函数 own：S2.6-3 首轮验收退回了三处缺陷： | 高 | 已处理 | [issues/T-20261201-s2-6-3-gen-integration.md](issues/T-20261201-s2-6-3-gen-integration.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -126,6 +126,12 @@
 - **做了什么**：按决策 Q1 选 A 完成了结构性修复：把“实参是否被 own 形参消耗”的判定彻底统一到检查器的调用解析出口，在调用节点上直接记录解析出的形参模态，并删除了降级层里原本按语法形状二次解析被调者的平行代码和裸名兜底。修复后，此前在复核中失败的关联函数、跨模块导入关联函数和同名异源调用全部消除漏判与误判，两轮验收探针目录对照基线全数通过，并已补齐关联函数、跨模块、同名异源回归锁，全量回归 44/44、preflight 与 stress 审计全部通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 25m41s · 测试耗时 0s · Token 512.0k（in 451.1k / out 60.9k / think 15.5k / cache 12.99M） · 3 轮
 - **相关产出**：提交 `70db2107` · [docs/log/tasks/T-20261201-s2-6-3-gen-integration.md](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [docs/handoff/T-20261201-s2-6-3-gen-integration.md](../../../handoff/T-20261201-s2-6-3-gen-integration.md)
+
+#### 步骤 9：主控预检与全量回归（2026-12-01 21:49:18 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-6-3-gen-integration。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m18s
+- **相关产出**：提交 `45520b4a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -133,8 +139,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-6-3-gen-integration · S2.6-3 gen.ts/run.ts 全量接入共用降级层（影子帧、复合根、类型索引、守卫改读 guardSites 退役 T18）、D330、GC_AUDIT_* 差分分类与审计默认翻转为 normal
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 5h2m（Agent 4h27m + 测试 35m54s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 5h10m（Agent 4h27m + 测试 43m12s）
 - **累计 Token 与费用**：agy 4.03M · claude 21.10M ($8.52)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-6-3-gen-integration.md) · [交接单](../../../handoff/T-20261201-s2-6-3-gen-integration.md) · [详细流水](runs/T-20261201-s2-6-3-gen-integration.md)
 - **需你留意的任务事项（共 5 项）**：

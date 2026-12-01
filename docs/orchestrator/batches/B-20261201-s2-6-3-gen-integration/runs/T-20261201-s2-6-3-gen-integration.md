@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-3-gen-integration.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-3-gen-integration
-- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：478e5a18
-- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 5h2m（Agent 4h27m + 测试 35m54s）；消耗：agy 4.03M · claude 21.10M ($8.52)
+- 工作分支：orch/T-20261201-s2-6-3-gen-integration；最新提交：45520b4a
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 5h10m（Agent 4h27m + 测试 43m12s）；消耗：agy 4.03M · claude 21.10M ($8.52)
 
 ## 状态迁移
 
@@ -22,12 +22,13 @@
 | 2026-12-01 21:15:05 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SOUNDNESS_REDLINE）；决策单 docs/orchestrator/batches/B-20261201-s2-6-3-gen-integration/decisions/T-20261201-s2-6-3-gen-integration_Q1.md |
 | 2026-12-01 21:16:10 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；结构性修复 |
 | 2026-12-01 21:41:54 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 70db2107 |
+| 2026-12-01 21:49:18 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-3-gen-integration |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 1m29s · regress 5m29s · regress --catalog 0s；合计 6m58s
+- 预检分步耗时：preflight 1m40s · regress 5m38s · regress --catalog 0s；合计 7m18s
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 9m4s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m22s · fuzz 22s；合计 10m50s
 - regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 60499605 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 66（-3） | 27（-1） | 9（+1） | 277 | 125（-1） | 39 | 10（+1） |
