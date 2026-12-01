@@ -159,9 +159,9 @@
 
 ## 8. 没做 / 交接
 
-- **实现提交**：首轮 `f9150afb`；返工轮 `9a8d8466`。
+- **实现提交**：首轮 `f9150afb`；返工 1 `9a8d8466`；返工 2 `6d0ec524`。
 - **修法性质汇总**：
-  - 根本解决（新模块单一真值源与返工结构修复）：`backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts` 与 `E44` 单测（含首轮 1 项 + 返工轮 F1～F4 4 项）；
+  - 根本解决（新模块单一真值源与两轮返工结构修复）：`backend/lower/{index,gc_typeinfo,gc_roots,gc_guards}.ts` 与 `E44` 单测（含首轮 1 项 + 返工 1 F1～F4 4 项 + 返工 2 R1～R3 3 项）；
   - 临时措施：`T18`（`gen.ts` 11 个旧分析方法与 `lower/gc_guards.ts` 过渡并存，计划随 `S2.6-3` 退役）；
   - 补丁：0 项；`patch_census` 增减全项 `+0`。
 - **台账说明**：首轮已登记 `T18`；返工轮未引入新临时措施、无需变更台账条目。
@@ -216,3 +216,45 @@
 | **`M-F1`** | `gc_roots.ts` 关闭 `ImplDecl` 内 Trait 默认方法展开 | `E44` | 退出码 `1`（25 通过，1 失败：#25 F1） |
 | **`M-F2`** | `gc_roots.ts` 关闭 `hasTransitiveUserDrop` 的 `typeArgs.some` | `E44` | 退出码 `1`（25 通过，1 失败：#26 F2） |
 | **`M-F4`** | `gc_guards.ts` 将 `call_arg_mut` 的 `span` 退回 `arg.span` | `E44` | 退出码 `1`（25 通过，1 失败：#23 `pos_all`） |
+
+---
+
+## 10. 返工第 2 轮（返工复核 R1～R3：FC-7 去占位与 B5/B6/B7/B9 测试锁）
+
+- **触发来源**：返工复核报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md`](../../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md)（`b7cfbce9`，`test_gap` 退回返工）。
+- **实现提交**：`6d0ec524`（`[agy-code] fix(compiler): S2.6-2a 返工 2——移除默认方法内闭包顶层占位条目（FC-7）并补齐 B5/B6/B7/B9 测试锁`）。
+
+### 10.1 G2 先红
+
+先在 `compiler/tests/lower/gc_lower_tests.ts` 补全 R1①（`cap_self` `fn[own a]` 捕获 `a: Self` 随 `PlainS`/`GcS` 变化）、R1②（`ka_ops` 3 个 `temp_ka_guard` 槽与 `byDefaultMethod` 逐一对应）、R1③（`gp.look()` 与 `gp.touch_mut()` 双向 `viaDefault` 能力）、R2（断言默认方法内闭包不进入顶层 `fnPlans` / `closureEnvTypeIdx`）与 R3（`handle(own) Res` 作用域退出 `user_drop_hook`），在删除占位写入前执行：
+
+- `cd compiler && node tests/lower/gc_lower_tests.ts`：退出码 `1`，**`25 通过，1 失败`**（`AssertionError: 默认方法内闭包不得写入顶层 fnPlans 占位条目`），确认先红。
+
+### 10.2 返工 2 修复明细（全部属根本解决，零临时补丁）
+
+| 项 | 问题 | 修法性质 | 改动位置与摘要 |
+| :-: | :--- | :-: | :--- |
+| **R2（FC-7）** | 默认方法内闭包首个 `impl` 被写入顶层 `fnPlans` / `closureEnvTypeIdx`，削弱 FC-7 失败关闭 | 根本解决 | 删除 `gc_roots.ts` 的 `if (!fnPlans.has(e)) fnPlans.set(e, clPlan)` 与 `gc_typeinfo.ts` 的 `if (!closureEnvTypeIdx.has(closure)) closureEnvTypeIdx.set(closure, idx)`；在 `index.ts` `LoweredGcProgram` 注释明确默认方法及其内层闭包仅入 `defaultMethod*` 索引；`E44` #25 断言 `program.fnPlans.has(cl) === false` 与 `program.closureEnvTypeIdx.has(cl) === false`。 |
+| **R1①（B5 锁）** | 多 `impl` 闭包环境隔离缺“捕获随 `Self` 变化”的区分用例 | 根本解决 | `E44` #25 新增 `Bump.cap_self(self, own a: Self)` 内含 `fn[own a]`，按 `PlainS`（先，无 gc）→ `GcS`（后，含 gc）顺序断言 `PlainS` 的 `defaultMethodClosureEnvTypeIdx === 0` 且无 `stack_closure_env`，`GcS` 非 0 且描述为 `closure_env{a: struct GcS}`。 |
+| **R1②（B9 锁）** | 默认方法计划的 `temp_ka_guard` 槽未锁定 | 根本解决 | `E44` #25 新增 `Bump.ka_ops(self, g: gc N)`（`g.wr()`、`bump_n(mut *g)`、`g.rd()`），断言 `PlainS`/`GcS` 各自 `defaultMethodPlans` 精确分配 3 个 `temp_ka_guard` 槽，且 `astNode` 顺序与 `byDefaultMethod` 3 处守卫点位逐一相等。 |
+| **R1③（B7 锁）** | `viaDefault` 调用侧缺只读默认方法断言 | 根本解决 | `E44` #25 新增只读默认方法 `Bump.look(self)`，断言 `gp.look()` 得 `["KA", "KB_Read"]`、`gp.touch_mut()` 得 `["KA", "KB_Reserve", "KB_Write"]`。 |
+| **R3（B6 锁）** | `handle(own)` 分支缺 `user_drop_hook` 测试锁 | 根本解决 | `E44` #26 新增 `handle_own_res_exit`（`val hh: handle(own) Res = new handle Res { id: 6 }`），断言作用域退出含 `scope_exit drop hh` `user_drop_hook` 安全点。 |
+
+### 10.3 返工 2 提交态实测（提交 `6d0ec524`，干净 `git archive HEAD` 导出副本）
+
+1. **全量回归与工具链类型检查**：
+   - 导出副本 `cd "$D/compiler" && node tools/regress.ts`：✅ **44 / 44 项通过**（总耗时 `331.7s`）：E1/E2/E3/E26 四 `*-check` 零漂移；E19 `tsc 0 错误`；E37 `15/15`；E40 `62 文件 0 绕过`；E42 `predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；E43 `22 文件 0 违规 (29/29)`；**E44 `26 通过，0 失败`**。
+   - 导出副本 `cd "$D/compiler" && node tools/regress.ts --catalog`：✅ 出处 `309` 个 ID，清单 `309` 个 ID，一致。
+   - `npm --prefix tools run typecheck`：✅ 0 错误。
+   - `patch_census`：合计全项 `+0`（无需更新台账）。
+2. **7 刀返工 2 撤回变异实测（导出副本逐刀执行，7 / 7 精准变红，已清理副本）**：
+
+| 变异 | 撤回内容 | 门禁 | 实测结果 |
+| :-: | :--- | :-: | :--- |
+| **`B5`** | `gc_typeinfo.ts` `registerClosureEnv` 对 `ownerImpl !== null` 复用首个 `impl` 缓存 | `E44` | 退出码 `1`（25 通过，1 失败：#25 `GcS 含 gc，cap_self 闭包的 defaultMethodClosureEnvTypeIdx 须非 0`） |
+| **`B6`** | `gc_roots.ts` 撤回 `handle(own)` 的 drop 传递分支 | `E44` | 退出码 `1`（25 通过，1 失败：#26 `handle_own_res_exit 期望至少 1 处 user_drop_hook 安全点，实得 0`） |
+| **`B7`** | `index.ts` 撤回 `buildLowerGcInput` 的 `viaDefault` 方法表登记 | `E44` | 退出码 `1`（25 通过，1 失败：#25 `gp.look() 调用只读默认方法须得 KA+KB_Read`） |
+| **`B9`** | `gc_roots.ts` 默认方法 KA 槽返回 `[]` | `E44` | 退出码 `1`（25 通过，1 失败：#25 `PlainS.ka_ops 计划须分配精确 3 个 temp_ka_guard 槽`） |
+| **`B9b`** | `gc_roots.ts` 默认方法 KA 槽改读全局 `byFn`（跨 impl 合并） | `E44` | 退出码 `1`（25 通过，1 失败：#25 `PlainS.ka_ops 计划须分配精确 3 个 temp_ka_guard 槽`） |
+| **`M-R2a`** | `gc_roots.ts` 恢复向顶层 `fnPlans` 写默认方法闭包首个 `impl` 占位 | `E44` | 退出码 `1`（25 通过，1 失败：#25 `默认方法内闭包不得写入顶层 fnPlans 占位条目`） |
+| **`M-R2b`** | `gc_typeinfo.ts` 恢复向顶层 `closureEnvTypeIdx` 写默认方法闭包首个 `impl` 占位 | `E44` | 退出码 `1`（25 通过，1 失败：#25 `默认方法内闭包不得写入顶层 closureEnvTypeIdx 占位条目`） |
