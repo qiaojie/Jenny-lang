@@ -165,3 +165,11 @@
   - `npm --prefix tools run typecheck`：0 错误；
   - 导出副本 8 刀返工撤回变异（`A5`/`A15`/`A18`/`A19`/`A20`/`M-F1`/`M-F2`/`M-F4`）：**8 / 8 全部精准变红**；
   - `patch_census.py`：全项 `+0`。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **复核方 / 日期：** `claude-acceptance`，2026-12-01；报告 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework.md)，探针在 [`2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/`](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework_probes/)
+- **通过的部分**：按决策 Q1=A 实现的 F1 逐 impl 展开、F2、F3、F4①②③ 经独立探针核对，产物都正确。默认方法的守卫点位跟 gen.ts 一一对应，覆盖本地多 impl、泛型 trait、模块限定、成员导入、同名异源、配对 `.jni`/`.jn`；每个 impl 的计划按 Self 正确区分；首轮存活的能力集合变异 5/5 变红；守卫差分回归面没有退化。
+- **退回原因（`test_gap`）**：R1，F1 有 3 个关键点没有测试锁，撤回后产物出错而 `E44` 仍然全绿（B5 闭包环境不按 impl 隔离导致含 gc 环境漏追踪；B9 默认方法的 KA 守卫槽丢失；B7 viaDefault 只读调用的能力变过严）。R2，`fnPlans` / `closureEnvTypeIdx` 里给默认方法内闭包写了首个 impl 的占位条目，会削弱 FC-7“缺计划即断言”，需要删除或注明并断言。R3，`handle(own)` drop 传递缺测试锁。
+- **台账**：本轮不追加 `T18` 的验收状态。
