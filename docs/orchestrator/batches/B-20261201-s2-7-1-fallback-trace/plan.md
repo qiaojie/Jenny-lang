@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
+| T-20261201-s2-7-1-fallback-trace | S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261201-s2-7-1-fallback-trace | [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [流水](runs/T-20261201-s2-7-1-fallback-trace.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -83,6 +83,12 @@
 - **做了什么**：这一步只审实施方的方案，还没写代码。方案打算在程序运行中途定期找出“没人再引用、彼此成环”的托管对象并回收，按规范分两遍清理：先拆掉互相的引用，再逐个释放资源，释放完一个才标成已死。这次没有用户需要拍板的规范问题，结构上也没有另起一套标记或拆边引擎，所以放行进入编码。附带提了几点要求：致命故障名单、gc 策略的取值都要从现有的唯一来源拿；拆分对象析构的步骤不能另写一套；还要补一次“每次分配都触发回收”的全语料零变化实测，因为现有 fuzz 根本不生成 gc 程序，测不到这块。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m21s · 测试耗时 0s · Token 4.42M（in 88 / out 34.1k / think 21.3k / cache 4.24M） · $2.67 · 46 轮
 - **相关产出**：提交 `4eaaa495` · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
+
+#### 步骤 3：编码与自检（2026-12-02 00:12:43 +09:00）
+
+- **做了什么**：S2.7-1 已按设计卡与第 0 步核对补充（补充 1～7）全部落地并自检通过，待独立验收：完成 G-48 规范与台账 6 处对齐、在 gc_rt.ts 落地复用唯一 gcMarkFromRoots/detachByDesc 引擎的 gcCollectCycles 两遍清扫状态机与 6 个 K7 驱动原语（含逐对象提交置 DEAD、续点游标与 Fatal 干净关域）、在 jrt.ts 接入 4 处分配安全点并抽离单一 buildValueTeardownSteps 步骤生成器、在 jenny.ts 统一透传 resolveEffectiveGcPolicy，并补齐 E18（+5 组，129 passed）、E20（+4 组，150 passed）及黄金夹具 04。提交态导出副本全量 regress 44/44、--catalog 309/309、impact_scan 0 差、zero_diff 6 组 0 差、patch_census 0 增量、V1–V7 7/7 必红、补充 5 阈值 1 零变化强探针全过，preflight 退出码 0。另通过 ledger_seq 登记了 D332（gcRelease vs gcCollectCycles 二次故障路径差异，待裁定）、D333（外层 rt.exit 栈展开二次故障升格缺口，点名交 S2.7-2 第 0 步第 2 条评估）与 D334（新种子 fuzz seed=538787000 暴露的基线既有审计缺陷，已在 origin/develop 1:1 复现，本单新增缺陷 0）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h5m · 测试耗时 0s · Token 653.0k（in 522.5k / out 130.5k / think 40.2k / cache 20.15M） · 2 轮
+- **相关产出**：提交 `ecb3d58f` · [docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [docs/handoff/T-20261201-s2-7-1-fallback-trace.md](../../../handoff/T-20261201-s2-7-1-fallback-trace.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -90,9 +96,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-1-fallback-trace · S2.7-1 jrt 后备追踪 gcCollectCycles 与两遍清扫（复用唯一标记/拆边引擎、逐对象提交置 DEAD、续点游标与 K7 驱动原语），落地 G-48
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 21m51s（Agent 21m51s + 测试 0s）
-- **累计 Token 与费用**：agy 454.4k · claude 4.42M ($2.67)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h27m（Agent 1h27m + 测试 0s）
+- **累计 Token 与费用**：agy 1.11M · claude 4.42M ($2.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-1-fallback-trace.md) · [交接单](../../../handoff/T-20261201-s2-7-1-fallback-trace.md) · [详细流水](runs/T-20261201-s2-7-1-fallback-trace.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 6 项）**：
+  - 留给 S2.7-2 的 9 个清扫/K7 驱动原语与 gcCollectCycles 签名及 GcSweepState/GcSweepObjPlan 续点游标结构已落地并详记于任务日志 §6，S2.7-2 可直接接入 formal/vectors/gc_teardown_k7_vectors.json 回放，无需重写清扫状态机。
+  - 新登记台账 D332（待裁定）：S2.4-3 gcRelease 归零级联遇二次可恢复故障仍排空剩余 destroyQueue（jrt_tests.ts:3524），与 core/04 §7.6 / B3 K7-D4 及 gcCollectCycles“二次故障立即升格中止”不一致，本单不动 gcRelease，待用户裁定。
+  - 新登记台账 D333（开放，点名交 S2.7-2 第 0 步第 2 条评估）：首次可恢复故障抛出后外层 rt.exit/tend 栈展开期间局部析构再发可恢复故障尚无单元级升格 FAULT_DURING_TEARDOWN。
+  - 新登记台账 D334（开放，基线既有）：实施期新种子 fuzz（seed=538787000，已登记至批次 fuzz_seeds.json，全局表未动）默认与 stress 两档均健全性缺陷 0/0，仅在检查器已拒变异体 E0345-P105.jn（形参模态→mut）上报 1 条 GC_AUDIT_DANGLING_ROOT，已在 origin/develop（f965b620）导出副本逐字 1:1 复现，非本单引入。
+  - 顺手连带修复（实施 SOP §4.3，核对补充 2）：compiler/src/jenny.ts:424 改用唯一入口 resolveEffectiveGcPolicy(pkg, gcCli.opts).effectivePolicy 同步透传至 load(...) 与 goldenHeader.gc_policy，并补 E20 #149 断言。
+  - P-12 待评审提案草案 docs/design/specs/proposal/runtime_library_architecture_proposal.md:83,:128 残留旧清扫次序措辞，按核对裁断本单未改，后续评审 P-12 时同步。
 <!-- ORCH:END:human_summary -->
