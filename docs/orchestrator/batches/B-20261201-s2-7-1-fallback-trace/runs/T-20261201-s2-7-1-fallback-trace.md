@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-7-1-fallback-trace.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-7-1-fallback-trace
-- 工作分支：orch/T-20261201-s2-7-1-fallback-trace；最新提交：3e436ae3
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h48m（Agent 1h30m + 测试 17m30s）；消耗：agy 1.11M · claude 8.35M ($5.01)
+- 工作分支：orch/T-20261201-s2-7-1-fallback-trace；最新提交：7391226f
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h3m（Agent 1h46m + 测试 17m30s）；消耗：agy 1.11M · claude 17.50M ($8.43)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-12-02 00:19:51 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-7-1-fallback-trace |
 | 2026-12-02 00:33:52 +09:00 | ACCEPTING | BLOCKED_HUMAN | claude 回执非法；决策单 docs/orchestrator/batches/B-20261201-s2-7-1-fallback-trace/decisions/T-20261201-s2-7-1-fallback-trace_Q1.md |
 | 2026-12-02 00:51:11 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q1：选 A，续跑（→ ACCEPTING）；用量受限了，恢复继续 |
+| 2026-12-02 01:06:33 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮）：验收线退回 |
 
 ## 主控实测
 
@@ -40,3 +41,8 @@
 - 新登记台账 D334（开放，基线既有）：实施期新种子 fuzz（seed=538787000，已登记至批次 fuzz_seeds.json，全局表未动）默认与 stress 两档均健全性缺陷 0/0，仅在检查器已拒变异体 E0345-P105.jn（形参模态→mut）上报 1 条 GC_AUDIT_DANGLING_ROOT，已在 origin/develop（f965b620）导出副本逐字 1:1 复现，非本单引入。
 - 顺手连带修复（实施 SOP §4.3，核对补充 2）：compiler/src/jenny.ts:424 改用唯一入口 resolveEffectiveGcPolicy(pkg, gcCli.opts).effectivePolicy 同步透传至 load(...) 与 goldenHeader.gc_policy，并补 E20 #149 断言。
 - P-12 待评审提案草案 docs/design/specs/proposal/runtime_library_architecture_proposal.md:83,:128 残留旧清扫次序措辞，按核对裁断本单未改，后续评审 P-12 时同步。
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求长命令一律前台跑完，但 Bash 工具默认 120 秒超时，A4 那一刀的 exec_tests 跑超时后被工具自动转成了后台任务；等它结束后读了输出，之后的长命令都显式加大超时在前台跑。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮因用量受限中途中断，按用户决策 Q1（选 A）恢复续跑；基线副本路径由 /tmp/jenny_orch_export_y2V3t1 变为 /tmp/jenny_orch_export_az3YGb，之后的基线对照都改用新路径。
