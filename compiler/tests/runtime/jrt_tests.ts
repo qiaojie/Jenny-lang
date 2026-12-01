@@ -6315,6 +6315,23 @@ test("S2.7-1 补充 6 / 补充 7 / 失败关闭：traceableLiveCount 守卫、Fa
     rt.gcRelease(host, S);
     assert.equal(allocInsideHookOk, true);
     assert.equal(rt.getGcDomainForTest().sweepStats.collections, beforeCols, "inFinalizer 期间分配绝不得触发收集");
+
+    // 独立锁死 V6：仅置 inFinalizer=true（destroying=false、sweepState=null、traceableLiveCount=1、allocs>=threshold）
+    const liveN = rt.gcAlloc("N", rt.rec("N", { n: null }, S), S, null, 2);
+    const dom = rt.getGcDomainForTest();
+    dom.allocsSinceCollect = dom.collectThreshold;
+    dom.inFinalizer = true;
+    assert.equal(dom.destroying, false);
+    assert.equal(dom.sweepState, null);
+    assert.equal(dom.traceableLiveCount, 1);
+    assert.equal(
+      shouldTriggerFallbackCollect(dom),
+      false,
+      "FC-S271-1 / V6：仅 inFinalizer=true 时也绝不得触发自动收集",
+    );
+    assert.throws(() => rt.gcSweepBegin(S), /FC-S271-1|inFinalizer/, "FC-S271-1：inFinalizer 期间手动 gcSweepBegin 必须失败关闭");
+    dom.inFinalizer = false;
+    rt.gcRelease(liveN, S);
     assert.equal(rt.endGcDomain().residual.length, 0);
     rt.exit(S);
 
