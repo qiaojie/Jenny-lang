@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-s2-6-2a-lower-layer.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-s2-6-2a-lower-layer
-- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：e9d07f89
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h14m（Agent 1h33m + 测试 41m28s）；消耗：agy 1.18M · claude 21.54M ($9.14)
+- 工作分支：orch/T-20261201-s2-6-2a-lower-layer；最新提交：84d7645c
+- 当前阶段：MERGED（已并入 develop）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h27m（Agent 1h35m + 测试 51m56s）；消耗：agy 1.18M · claude 24.56M ($10.16)
 
 ## 状态迁移
 
@@ -23,17 +23,18 @@
 | 2026-12-01 12:35:04 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：经五维探针核对，F1～F4 的实现产物都正确；剩下的是 3 处新功能缺测试锁（变异 B5/B7/B9 存活，已用区分程序确认非等价）、1 处 handle(own) 缺锁，外加删除或注明两处占位条目的小改动，都有明确的断言目标和变异验收点，实施线照做即可。和首轮 F3（守卫能力集合断言）不是同一根因。） |
 | 2026-12-01 12:48:38 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 a789fdad |
 | 2026-12-01 12:55:37 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-s2-6-2a-lower-layer |
+| 2026-12-01 13:08:22 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（c3e9ae54，未推送） |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m30s · regress 5m23s · regress --catalog 0s；合计 6m54s
 - preflight：退出码 0；regress 44/44；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m42s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m22s · fuzz 21s；合计 10m28s
-- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 74defb56 上的实测；E16x 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · E16x 交叉校验（--full --with-cli） 8m43s · regress --catalog 0s · 导出基准树 1s · patch_census 0s · impact_scan 1m22s · fuzz 21s；合计 10m28s
+- regress --full --with-cli：44/44（42 项复用 PREFLIGHT 在 e9d07f89 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 57 | 23 | 7 | 277 | 112 | 39 | 9 |
 - impact_scan：可比 6777 个，预测外 0 处
-- fuzz：种子 874191001，健全性缺陷 0/0
+- fuzz：种子 874191002，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -44,6 +45,12 @@
 - 按人工决策 Q1=A，在不删改设计卡 §3.1 任何既有字段前提下，于 LoweredGcProgram 追加 3 个只读默认方法展开字段（defaultMethodPlans / defaultMethodClosurePlans / defaultMethodClosureEnvTypeIdx）、于 GcGuardSiteInfo 增加可选 ownerImpl、于 GcGuardSiteIndex 增加 byDefaultMethod、于 LowerGcInput 增加可选 implConstNames，供后续 S2.6-3 gen.ts 消费。
 - 沿用首轮已登记的过渡临时措施 T18（gen.ts 11 个旧纯分析方法与 lower/gc_guards.ts 过渡并存，待 S2.6-3 退役）；返工轮未新增临时措施或补丁，patch_census 全项 +0。
 - 默认方法体内闭包不再向顶层 fnPlans 与 closureEnvTypeIdx 写首个 impl 占位条目，S2.6-3 发射默认方法体时须统一经 defaultMethodPlans / defaultMethodClosurePlans / defaultMethodClosureEnvTypeIdx / byDefaultMethod 取用，以保持 FC-7 失败关闭。
+- 交给 S2.6-3：默认方法体及其闭包只能经 defaultMethodPlans / defaultMethodClosurePlans / defaultMethodClosureEnvTypeIdx / byDefaultMethod 取用，通用 fnPlans、closureEnvTypeIdx 里已经没有这些条目，查不到时要断言失败（FC-7）。
+- match_pat_borrow、nullable_narrow、for_unique_iter 守卫的 site 列号仍跟 gen.ts 运行期 site 不同（同一行），S2.6-3 要统一。
+- lower 静态排除了非 UniqueMove 元素的运行期 isUniqueAt 守卫（这个收窄是健全的），S2.6-3 接入后这些判断不再发射，要列进 impact_scan 预测。
+- 配对 .jni/.jn 时，契约 impl 和实现 impl 会各展开一次默认方法，守卫条目成对出现（gen.ts 也一样），留给 S2.6-3 判断是否去重。
+- patch_census 普查清单不含 backend/lower/**，建议后续补上；S2.6-2b 还没合入，RuntimeGcTypeDesc 运行时校验器对照留到 2b 或 S2.6-3 合入时补跑。
+- 台账：compiler.md 的 T18 已追加“已验收（临时措施）”，计划随 S2.6-3 退役；本单没有新登记台账。
 
 ## 流程摩擦
 
