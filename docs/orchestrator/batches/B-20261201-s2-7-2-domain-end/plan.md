@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
+| T-20261201-s2-7-2-domain-end | S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-s2-7-2-domain-end | [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [流水](runs/T-20261201-s2-7-2-domain-end.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261201-s2-7-2-domain-end | 完成 S2.7-2 第 0 步全量现状核对与设计卡（含 K7 16 向量、rc_only 第 5 步、T17 清理清单与：S2.7-2 第 0 步设计卡（doc | 低 | 已处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
-| P02 | T-20261201-s2-7-2-domain-end | 验收线退回：R1：修正 compiler/runtime/jrt.ts 的 exit 与 tend 的二次故障判定，只有新发生的可恢复 Fault 才升格 FA | 低 | 待处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
+| P02 | T-20261201-s2-7-2-domain-end | 验收线退回：R1：修正 compiler/runtime/jrt.ts 的 exit 与 tend 的二次故障判定，只有新发生的可恢复 Fault 才升格 FA | 低 | 已处理 | [issues/T-20261201-s2-7-2-domain-end.md](issues/T-20261201-s2-7-2-domain-end.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -119,6 +119,12 @@
 - **做了什么**：完成 S2.7-2 返工轮 R1 根本修复与复验收口（提交 58670f7b + 文档收口 a4bc059a）：1) 在 JnGcHeapDomain 新增 inFlightTeardownFault: Fault | null 并在 Runtime 提取 isSecondRecoverableTeardownFault / markInFlightTeardownFault 统一覆盖 exit / tend / dropValue(rec 清扫分支) / unwindForFaultTeardown / endGcDomain 与 drainDestroyQueue，按故障对象同一性区分“同一在途可恢复故障沿嵌套析构帧上抛”与“新二次可恢复故障”，消除 H01/H08/H09 误升格 FAULT_DURING_TEARDOWN 且保持既有 D333 锁与 jrt_tests.ts:6571 基线不变；2) 在 exec_tests.ts 新增 E20 #154 覆盖 H01 nested_hook_fault、H08 outer_only、H09 handle_nested 与真二次嵌套故障 nested_double_fault，验收留出探针 H01～H16 实跑全绿；3) 导出副本撤回变异 W11 实测必红（退出码 1，被 E20 #154 捕获）；4) 导出副本 regress.ts 44/44、--catalog 309/309、tsc 与 tools typecheck 双 0 错误、patch_census S/F/T/R/W/G 均为 +0（仅既有 K +2）、preflight.ts 全部通过（退出码 0），交接单与任务日志已回填（待独立验收），D333 状态轨迹已追加。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m2s · 测试耗时 0s · Token 251.9k（in 204.7k / out 47.2k / think 21.5k / cache 6.78M） · 4 轮
 - **相关产出**：提交 `a4bc059a` · [docs/log/tasks/T-20261201-s2-7-2-domain-end.md](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [docs/handoff/T-20261201-s2-7-2-domain-end.md](../../../handoff/T-20261201-s2-7-2-domain-end.md)
+
+#### 步骤 9：主控预检与全量回归（2026-12-02 03:50:11 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261201-s2-7-2-domain-end。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 3m27s
+- **相关产出**：提交 `b936b4e5`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -126,8 +132,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-s2-7-2-domain-end · S2.7-2 jrt 同步域结束第 2～7 步三层续点、rc_only 第 5 步 GC_CYCLE_LEAK_DETECTED 与 --strict-gc-cycles、K7 16 向量与 35 号 A13-R M5 8 条、退役 T17
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h34m（Agent 1h26m + 测试 7m57s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h37m（Agent 1h26m + 测试 11m25s）
 - **累计 Token 与费用**：agy 2.15M · claude 11.13M ($6.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-s2-7-2-domain-end.md) · [交接单](../../../handoff/T-20261201-s2-7-2-domain-end.md) · [详细流水](runs/T-20261201-s2-7-2-domain-end.md)
 - **需你留意的任务事项（共 6 项）**：
