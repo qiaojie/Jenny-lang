@@ -1,0 +1,12 @@
+error E { Bad(i64), Other }
+fn mk(n: i64) -> i64 ! E {
+  return n
+}
+fn main() -> i64 {
+  val r: i64 ! E = mk(6)
+  var xs: Vec<i64 ! E> = Vec.new()
+  xs.push(r)
+  xs.clear()
+  if r is ok(w) { return w }
+  return 0
+}

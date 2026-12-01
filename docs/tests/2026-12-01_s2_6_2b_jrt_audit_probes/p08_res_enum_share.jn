@@ -1,0 +1,15 @@
+error Er { Bad(i64), Other }
+enum E { A(i64), B }
+fn mk(n: i64) -> E ! Er {
+  return E.A(n)
+}
+fn main() -> i64 {
+  val r: E ! Er = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: E ! Er = r
+    if q is ok(E.A(v)) { s = s + v }
+  }
+  if r is ok(E.A(w)) { s = s + w * 10 }
+  return s
+}

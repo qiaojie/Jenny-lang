@@ -1,0 +1,14 @@
+error E { Bad(i64), Other }
+fn mk(n: i64) -> i64 ! E {
+  raise E.Bad(n)
+}
+fn main() -> i64 {
+  val r: i64 ! E = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: i64 ! E = r
+    if q is err(E.Bad(k)) { s = s + k }
+  }
+  if r is err(E.Bad(k2)) { s = s + k2 * 10 }
+  return s
+}

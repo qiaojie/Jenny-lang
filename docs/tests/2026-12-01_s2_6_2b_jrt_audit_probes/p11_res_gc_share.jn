@@ -1,0 +1,15 @@
+error Er { Bad(i64), Other }
+struct Node { v: i64 }
+fn mk(n: i64) -> gc Node ! Er {
+  return new gc Node { v: n }
+}
+fn main() -> i64 {
+  val r: gc Node ! Er = mk(3)
+  var s: i64 = 0
+  if s == 0 {
+    val q: gc Node ! Er = r
+    if q is ok(g) { s = s + g.v }
+  }
+  if r is ok(g2) { s = s + g2.v * 10 }
+  return s
+}
