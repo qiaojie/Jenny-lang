@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,8 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261202-slice-c-solver-design | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告写到 docs/tests/<日期>_slice_c_sol | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
+| P02 | T-20261202-slice-c-solver-design | 切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的：切片 C 的定位是“不改语言语义”的检 | 低 | 待处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261202-slice-c-solver-design | 规范裁定：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的 | 待拍板 | — | [decisions/T-20261202-slice-c-solver-design_Q1.md](decisions/T-20261202-slice-c-solver-design_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -83,6 +84,12 @@
 - **做了什么**：主控预检通过；本单改动都是回归不读的文档，按批次开关 skip_regress 跳过全量 regress，已推送工作分支 orch/T-20261202-slice-c-solver-design。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
 - **相关产出**：提交 `ab05bd04`
+
+#### 步骤 3：独立验收（NEED_HUMAN）（2026-12-02 15:52:26 +09:00）
+
+- **做了什么**：这一单只写了切片 C 推导引擎重构的设计卡，没改代码。卡对现状的盘点做得扎实：行号、补丁统计、各个矩阵和语料的数字我都复跑核对过，全部对得上。问题出在“重构后语义完全不变”这一节：按卡里的合一规则手推了 20 个小程序，有 3 处推出的报错码或条数和现在的编译器不同；另外发现现在的编译器会放过 `id(null) == null` 这类规范要求拒绝的写法。卡里写“没有需要用户裁定的事项”，这和实测不符，所以停下来请你拍板：这两处分歧以现行行为为准还是按规范改正，之后再退回实施线修卡。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m54s · 测试耗时 2s · Token 6.60M（in 100 / out 49.4k / think 18.4k / cache 6.37M） · $3.67 · 51 轮
+- **相关产出**：提交 `3f5c29e5` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance.md) · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn](../../../tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn)（共 7 个探针文件） · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -90,9 +97,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 20m45s（Agent 20m39s + 测试 5s）
-- **累计 Token 与费用**：agy 566.9k
+- **结论**：当前等待你拍板（规范裁定：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的）。
+- **总耗时拆解**：总 30m41s（Agent 30m34s + 测试 7s）
+- **累计 Token 与费用**：agy 566.9k · claude 6.60M ($3.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)
 - **需你留意的任务事项（共 5 项）**：
   - r15-s4-accepted 标签在本仓库实测存在（9a19db58 → 3acaaf60，代码同 8b6fb48b），设计卡 A.3 已直接基于该标签实测 patch_census。
@@ -100,4 +107,6 @@
   - 候选台账中 D295 已随 G-41 验收待归档；D250 在 HEAD 上跑原探针已全报预期 E0340（疑由 post_inst.ts 顺手根治），建议后续核实关账。
   - A.5 实测确认 D282、D331、D327 三条 TyCoverageError 崩溃与本重构同根，建议随切片 C 一并关闭，避免另开小单重复修。
   - 刚合入的 S2.8-0 盘点方案在 Q1–Q4 取推荐方案时零编译器前端改动，设计卡 D.3 推荐切片 C 与 S2.8 并行推进以缩短 C99-0 关键路径。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告写到 docs/tests/<日期>_slice_c_solver_design_review.md，验收提示词固定为 docs/tests/2026-12-02_slice_c_solver_design_acceptance.md，两处口径冲突；本线按提示词（编排器收单口径）落盘。
 <!-- ORCH:END:human_summary -->

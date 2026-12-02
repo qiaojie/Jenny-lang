@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：ab05bd04
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 20m45s（Agent 20m39s + 测试 5s）；消耗：agy 566.9k
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：3f5c29e5
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 30m41s（Agent 30m34s + 测试 7s）；消耗：agy 566.9k · claude 6.60M ($3.67)
 
 ## 状态迁移
 
@@ -16,13 +16,16 @@
 | 2026-12-02 15:21:29 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261202-slice-c-solver-design 与独立 worktree，本单不需要第 0 步 |
 | 2026-12-02 15:42:13 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 420a8876 |
 | 2026-12-02 15:42:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（按批次开关跳过全量 regress），已推送 orch/T-20261202-slice-c-solver-design |
+| 2026-12-02 15:52:26 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 5s · regress --catalog 0s；合计 5s
 - skip_regress：生效：纯文档改动，主控未跑全量 regress
 - preflight：退出码 0；regress 跳过（skip_regress）；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 1s · regress --catalog 0s · 导出基准树 1s；合计 2s
+- regress --full --with-cli：（批次开关 skip_regress：改动 6 个文件都不在回归输入范围，主控未跑 42 项与 E16x）
 
 ## 任务告知与需留意事项
 
@@ -31,3 +34,7 @@
 - 候选台账中 D295 已随 G-41 验收待归档；D250 在 HEAD 上跑原探针已全报预期 E0340（疑由 post_inst.ts 顺手根治），建议后续核实关账。
 - A.5 实测确认 D282、D331、D327 三条 TyCoverageError 崩溃与本重构同根，建议随切片 C 一并关闭，避免另开小单重复修。
 - 刚合入的 S2.8-0 盘点方案在 Q1–Q4 取推荐方案时零编译器前端改动，设计卡 D.3 推荐切片 C 与 S2.8 并行推进以缩短 C99-0 关键路径。
+
+## 流程摩擦
+
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告写到 docs/tests/<日期>_slice_c_solver_design_review.md，验收提示词固定为 docs/tests/2026-12-02_slice_c_solver_design_acceptance.md，两处口径冲突；本线按提示词（编排器收单口径）落盘。
