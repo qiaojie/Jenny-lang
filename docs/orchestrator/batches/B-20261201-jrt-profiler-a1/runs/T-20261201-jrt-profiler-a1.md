@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-jrt-profiler-a1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-jrt-profiler-a1
-- 工作分支：orch/T-20261201-jrt-profiler-a1；最新提交：071810c7
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h24m（Agent 1h14m + 测试 9m36s）；消耗：agy 1.40M · claude 9.05M ($5.45)
+- 工作分支：orch/T-20261201-jrt-profiler-a1；最新提交：40b73ab6
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h36m（Agent 1h27m + 测试 9m36s）；消耗：agy 1.51M · claude 9.05M ($5.45)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-02 20:24:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5eceaeec |
 | 2026-12-02 20:28:29 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-jrt-profiler-a1 |
 | 2026-12-02 20:45:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-02 20:58:39 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e51bfc5d |
 
 ## 主控实测
 
