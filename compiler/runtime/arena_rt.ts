@@ -190,6 +190,13 @@ export interface ArenaHost {
   coerceCellWrite(c: Cell, v: Value, site: string): Value;
   coerceFieldWrite(r: Rec, key: string, v: Value, site: string): Value;
   recOfVal(v: Value, site: string): Rec;
+  /** JrtProfiler 切片 A1 旁路只读回调（默认未挂载，零常态开销） */
+  readonly onProfArenaNew?: (firstChunk: ArenaChunk) => void;
+  readonly onProfArenaBumpSlot?: (chunk: ArenaChunk, slot: number, val: Value) => void;
+  readonly onProfArenaBumpStr?: (chunk: ArenaChunk, text: string) => void;
+  readonly onProfArenaCheck?: () => void;
+  readonly onProfArenaAccess?: (chunk: ArenaChunk, slot: number) => void;
+  readonly onProfBoundsCheck?: () => void;
 }
 
 // 单次分配安全上限与前置条件校验统一复用 `./jrt.ts` 的 `BUILTIN_ALLOC_CAP` 与 `checkBuiltinPreconditions`（G-37 / D278）
@@ -404,6 +411,7 @@ export function arenaNew(host: ArenaHost, capVal: Value, site: string): BumpAren
   atab.ownedArenaHead = idx;
 
   const res = host.newRes("arena", "BumpArena", site);
+  host.onProfArenaNew?.(chunk);
   return { k: "arena", res, idx, gen: entry.gen, head: header };
 }
 
@@ -524,6 +532,7 @@ export function arenaAllocObj(
   const coerced = innerTy !== null ? host.coerceSlot(val, innerTy, site) : val;
   const cell = new Cell(host.nextCellId(), `arena<${typeName}>#${slot}`, coerced, "alive", false, site, innerTy);
   chunk.cells.push(cell);
+  host.onProfArenaBumpSlot?.(chunk, slot, coerced);
   return {
     k: "arena_ptr",
     mut: true,
@@ -560,6 +569,7 @@ export function arenaAllocStr(host: ArenaHost, aVal: Value, sVal: Value, site: s
   const chunk = currentChunk(arena, site);
   const sb: ArenaStrBuf = { res: chunk.res, text: txt, chunk, freed: false };
   chunk.strBufs.push(sb);
+  host.onProfArenaBumpStr?.(chunk, txt);
   return {
     k: "arena_ptr",
     mut: false,
@@ -606,6 +616,7 @@ export function arenaAllocSlice(
     const sc = srcCells[i]!;
     const copied = host.copy(host.lread({ k: "loc", cell: sc, gen: sc.gen, path: [] }, site));
     chunk.cells.push(new Cell(host.nextCellId(), `arena_slice[${i}]`, copied, "alive", false, site));
+    host.onProfArenaBumpSlot?.(chunk, base + i, copied);
   }
   return {
     k: "arena_ptr",
@@ -655,6 +666,7 @@ export function arenaAllocSliceFill(
   const base = chunk.cells.length;
   for (let i = 0; i < n; i++) {
     chunk.cells.push(new Cell(host.nextCellId(), `arena_slice[${i}]`, host.copy(fill), "alive", false, site));
+    host.onProfArenaBumpSlot?.(chunk, base + i, fill);
   }
   return {
     k: "arena_ptr",
@@ -758,6 +770,7 @@ export function arenaSubSlice(
   site: string,
 ): ArenaPtrV {
   const n = p === null ? 0n : BigInt(p.len);
+  host.onProfBoundsCheck?.();
   if (lo < 0n || lo > hi || hi > n) {
     throw new Fault("INDEX_OUT_OF_BOUNDS", `arena 切片区间 [${lo}, ${hi}) 不在 [0, ${n}]`, site);
   }
@@ -923,6 +936,7 @@ function resolveObjSlot(
     }
     const iv = host.val(opts.index, site);
     if (!isInt(iv)) throw new TypeConfusion(`jrt：arena 切片下标期望整数 @${site}`);
+    host.onProfBoundsCheck?.();
     if (iv.v < 0n || iv.v >= BigInt(ptr.len)) {
       throw new Fault("INDEX_OUT_OF_BOUNDS", `arena 切片下标 ${iv.v} 不在 [0, ${ptr.len})`, site);
     }
@@ -1020,6 +1034,14 @@ export function arenaAccess(
   const ptr = raw as ArenaPtrV | null;
 
   // 步骤 1：校验三条件（失效直接分流返回/抛 ARENA_STALE_ACCESS，先于越界与侧表）
+  if (
+    opts.elideCheck !== true ||
+    (opts.elideBorrow !== true && op !== "read_field") ||
+    op === "read_copy" ||
+    op === "write_single"
+  ) {
+    host.onProfArenaCheck?.();
+  }
   const vres = validateArenaPtr(host, ptr, track, opts, site);
   if (!vres.ok) return vres.result;
   const { entry, header } = vres.data;
@@ -1029,7 +1051,8 @@ export function arenaAccess(
   switch (op) {
     // 1) 单字段读取 p.f / s[i].f：不入 active_reads、不持 KR、不查 active_muts（A-S9）
     case "read_field": {
-      const { cell } = resolveObjSlot(host, p, opts, site);
+      const { chunk, slot, cell } = resolveObjSlot(host, p, opts, site);
+      host.onProfArenaAccess?.(chunk, slot);
       let cur: Value = cell.value;
       const fp = opts.fieldPath ?? [];
       for (const f of fp) cur = host.field(cur, f, site);
@@ -1040,10 +1063,11 @@ export function arenaAccess(
     //    查 active_muts 冲突，通过后按位复制立即结束临时借用，不留存 active_reads/KR（A-S9）；
     //    不登记侧表，elideBorrow 不跳过入口冲突检查（决策 Q1 B1-A）
     case "read_copy": {
-      const { cell, objId } = resolveObjSlot(host, p, opts, site);
+      const { chunk, slot, cell, objId } = resolveObjSlot(host, p, opts, site);
       if (hasReadConflictForObj(header, objId)) {
         return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 正被活跃 mut 借用，不能只读访问`, site);
       }
+      host.onProfArenaAccess?.(chunk, slot);
       const copied = host.copy(cell.value);
       return track === "default_err" ? host.ok(copied) : copied;
     }
@@ -1052,7 +1076,7 @@ export function arenaAccess(
     //    步骤 2 查 borrowCap → 步骤 3 查 active_muts → 步骤 4 KR++ 并入 active_reads；
     //    elideBorrow: true 仅跳过 borrowCap / KR++ / active_reads 登记，保留入口冲突检查（决策 Q1 B1-A）
     case "borrow_read_obj": {
-      const { cell, objId } = resolveObjSlot(host, p, opts, site);
+      const { chunk, slot, cell, objId } = resolveObjSlot(host, p, opts, site);
       if (!elideBorrow) checkBorrowCap(host.atab, entry, site);
       if (hasReadConflictForObj(header, objId)) {
         return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 正被活跃 mut 借用，不能建立只读借用`, site);
@@ -1061,6 +1085,7 @@ export function arenaAccess(
         entry.borrow++;
         header.activeReads.push(objId);
       }
+      host.onProfArenaAccess?.(chunk, slot);
       const at: Loc = { k: "loc", cell, gen: cell.gen, path: [] };
       const guard: ArenaGuardV = {
         k: "guard",
@@ -1120,7 +1145,7 @@ export function arenaAccess(
     //    步骤 2 查 borrowCap → 步骤 3 查全侧表 → 步骤 4 KR++ 并入 active_muts；
     //    elideBorrow: true 仅跳过 borrowCap / KR++ / active_muts 登记，保留入口冲突检查（决策 Q1 B1-A）
     case "borrow_mut_obj": {
-      const { cell, objId } = resolveObjSlot(host, p, opts, site);
+      const { chunk, slot, cell, objId } = resolveObjSlot(host, p, opts, site);
       if (!elideBorrow) checkBorrowCap(host.atab, entry, site);
       if (hasWriteConflictForObj(header, objId)) {
         return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 存在冲突的活跃读/写借用`, site);
@@ -1129,6 +1154,7 @@ export function arenaAccess(
         entry.borrow++;
         header.activeMuts.push(objId);
       }
+      host.onProfArenaAccess?.(chunk, slot);
       const at: Loc = { k: "loc", cell, gen: cell.gen, path: opts.fieldPath ? [...opts.fieldPath] : [] };
       const guard: ArenaGuardV = {
         k: "guard",
@@ -1186,10 +1212,11 @@ export function arenaAccess(
     // 7) 单次写入临时左值（写入口 6：p.set(v)? / p.f = v / *p = v / s[i] = v / s[i].f = v / op=）：
     //    不入 active_muts，不持 KR；写入前必过全侧表写检查点（先于破坏），按 next/03 §8.6 E-1 永不消除（决策 Q1 B1-A）
     case "write_single": {
-      const { cell, objId } = resolveObjSlot(host, p, opts, site);
+      const { chunk, slot, cell, objId } = resolveObjSlot(host, p, opts, site);
       if (hasWriteConflictForObj(header, objId)) {
         return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 存在冲突的活跃读/写借用，写入被拒`, site);
       }
+      host.onProfArenaAccess?.(chunk, slot);
       const fp = opts.fieldPath ?? [];
       const loc: Loc = { k: "loc", cell, gen: cell.gen, path: fp };
       let rhs = host.val(opts.rhs, site);
@@ -1249,6 +1276,7 @@ export function arenaSliceElemBorrowMut(
     host.assertion(`Arena 切片元素借用表项 idx=${info.idx} 不存在 @${site}`);
   }
   const id: ArenaObjId = { chunkId: info.chunk.id, slot: info.slot };
+  host.onProfArenaCheck?.();
   checkBorrowCap(host.atab, entry, site);
   if (hasWriteConflictForObj(info.header, id)) {
     throw new Fault(

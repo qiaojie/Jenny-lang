@@ -55,6 +55,7 @@ const USAGE = `jenny —— Spinning Jenny 编译器 CLI
                                     --gc-audit=<off|normal|stress>：覆盖运行期 GC 审计档位（默认 normal）。
                                     --gc-guard-audit：按确定性源码位置输出 GC 隐式守卫点位表（加 --json 写入严格 JSON）。
                                     --golden-events[=<out.ndjson>]：记录并导出黄金事件流 v1（写文件或标准输出）。
+                                    --profile：开启 jrt 旁路抽象机操作计数（T1/T2 参考指标，加 --json 输出完整报告）。
                                     --unchecked：内部入口，跳过 check 把程序直接送进 jrt（验收、
                                     工具把反例送进运行时用），结果不代表程序合法
   node src/jenny.ts type-terms <file...>
@@ -367,9 +368,31 @@ function formatGcGuardAuditTable(report: GcGuardAuditReport): string {
   return lines.join("\n");
 }
 
+function formatProfileSummary(outcomes: readonly TestOutcome[]): string {
+  const lines: string[] = [];
+  lines.push("profile（jrt 抽象机参考计数，costModelVersion=1，非原生硬件性能）：");
+  for (const o of outcomes) {
+    const rep = o.profile;
+    if (rep === undefined) continue;
+    const t1 = rep.wholeTest.t1;
+    const t2 = rep.wholeTest.t2;
+    const md = t2.memoryDomain;
+    const sp = md.spaceEfficiency === null ? "n/a" : md.spaceEfficiency.toFixed(3);
+    const loc = md.localityScore === null ? "n/a" : md.localityScore.toFixed(3);
+    const flags: string[] = [];
+    if (rep.aborted) flags.push("aborted");
+    if (rep.hasExternStubs) flags.push(`extern=${rep.externCalls}`);
+    const flagStr = flags.length > 0 ? ` [${flags.join(", ")}]` : "";
+    lines.push(
+      `  ${o.name}${flagStr}: T1(allocs=${t1.totalSemanticAllocs}, clones=${t1.traffic.explicitClones}, checks=${t1.safetyChecks.handleGuardAcquires + t1.safetyChecks.arenaRtChecks + t1.safetyChecks.fenceBorrows + t1.safetyChecks.gcKaGuards + t1.safetyChecks.gcKbGuards + t1.safetyChecks.boundsChecks}, topo=${t1.topology.l1WindowOrSeqHits}/${t1.topology.l2ContigRandomJumps}/${t1.topology.l3SingleHopChases}/${t1.topology.l4DoubleHopHandleChases}) T2(steps=${t2.abstractSteps}, vecRealloc=${t2.simVecReallocs}, space=${sp}, locality=${loc})`,
+    );
+  }
+  return lines.join("\n");
+}
+
 function cmdRun(args: string[]): number {
   const runUsage =
-    "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]]";
+    "用法：node src/jenny.ts run <file.jn|.jni> [--fn 名] [--all] [--json] [--profile] [--unchecked] [--strict-handles] [--strict-gc-cycles] [--elide-arena-checks] [--gc-policy=<cyclic|rc_only|forbid>] [--allow-gc-self-cycles] [--gc-audit=<off|normal|stress>] [--gc-guard-audit] [--golden-events[=<out.ndjson>]]";
   const gcCli = parseGcPolicyCliArgs(args);
   if (!gcCli.ok) {
     console.error(gcCli.error);
@@ -383,7 +406,7 @@ function cmdRun(args: string[]): number {
     return 1;
   }
   // FC-S272-2：拒绝未识别的 -- 开关（确保 Release 模拟等内部测试选项绝不进 CLI）
-  const knownRunFlags = new Set(["--fn", "--all", "--json", "--unchecked", "--strict-handles", "--elide-arena-checks"]);
+  const knownRunFlags = new Set(["--fn", "--all", "--json", "--profile", "--unchecked", "--strict-handles", "--elide-arena-checks"]);
   for (let i = 0; i < args.length; i += 1) {
     const a = args[i]!;
     if (!a.startsWith("--")) continue;
@@ -398,6 +421,7 @@ function cmdRun(args: string[]): number {
     return 1;
   }
   const json = args.includes("--json");
+  const profile = args.includes("--profile");
   const fnIdx = args.indexOf("--fn");
   const fnName = fnIdx >= 0 ? (args[fnIdx + 1] ?? null) : null;
   // 台账 D324（用户定范围 B，设计卡 FC-6）：装载清单与前置检查清单共用唯一入口 collectRunFiles(file)，
@@ -452,6 +476,7 @@ function cmdRun(args: string[]): number {
       ...(runCli.strictGcCycles ? { strictGcCycles: true } : {}),
       ...(runCli.gcAuditMode !== undefined ? { gcAuditMode: runCli.gcAuditMode } : {}),
       ...(runCli.goldenEvents ? { goldenStream: true } : {}),
+      ...(profile ? { profile: true } : {}),
     },
     { elideArenaChecks },
   );
@@ -499,6 +524,10 @@ function cmdRun(args: string[]): number {
       unsupported: ld.unsupported,
       outcomes,
     };
+    if (profile) {
+      payload.costModelVersion = 1;
+      payload.arenaStaticStats = ld.arenaStats;
+    }
     if (runCli.gcGuardAudit) payload.gcGuardAudit = guardReport;
     if (runCli.goldenEvents && runCli.goldenEventsPath === null && goldenHeader !== null) {
       payload.goldenHeader = goldenHeader;
@@ -519,6 +548,7 @@ function cmdRun(args: string[]): number {
         `${ld.unsupported.length > 0 ? `；不可执行的声明 ${ld.unsupported.length} 个` : ""}${args.includes("--unchecked") ? "；未经 check（--unchecked）" : ""}。`,
     );
     if (runCli.gcGuardAudit) console.log(formatGcGuardAuditTable(guardReport));
+    if (profile) console.log(formatProfileSummary(outcomes));
   }
   // 任何一项不是 pass，或有生成不了的声明（◇ 不可执行），都不能报成功
   return bad.length > 0 || ld.unsupported.length > 0 ? 1 : 0;

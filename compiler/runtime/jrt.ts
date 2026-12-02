@@ -153,6 +153,12 @@ import {
   type RuntimeAuditView,
 } from "./gc_audit.ts";
 import {
+  JrtProfiler,
+  type ProfileOutcomeKind,
+  type TestProfileReport,
+  type ValueByteSplit,
+} from "./profiler.ts";
+import {
   GoldenStreamRecorder,
   serializeGoldenStream,
   type GoldenStreamEvent,
@@ -771,11 +777,13 @@ export function checkBuiltinIndex(
   inclusive: boolean,
   label: string,
   site: string,
+  onBoundsCheck?: () => void,
 ): bigint {
   const i = isInt(v) ? v.v : typeof v === "bigint" ? v : null;
   if (i === null) {
     throw new TypeConfusion(`jrt：${label} 期望整数，得到 ${describe(v)} @${site}`);
   }
+  onBoundsCheck?.();
   if (i < 0n || (inclusive ? i > len : i >= len)) {
     throw new Fault("INDEX_OUT_OF_BOUNDS", `${label} 下标 ${i} 不在 [0, ${len}${inclusive ? "]" : ")"}`, site);
   }
@@ -820,6 +828,7 @@ export function checkBuiltinPreconditions(
   valOf: (v: Value, site: string) => Value,
   site: string,
   dropOwnArg?: (v: Value, site: string) => void,
+  onBoundsCheck?: () => void,
 ): void {
   const key = `${host}.${method}`;
   const entry = BUILTIN_PRECONDITIONS[key];
@@ -852,17 +861,17 @@ export function checkBuiltinPreconditions(
           });
           break;
         case "index_lt_len":
-          checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfLen(), false, `${key}(${r.paramName})`, site);
+          checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfLen(), false, `${key}(${r.paramName})`, site, onBoundsCheck);
           break;
         case "index_le_len":
-          checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfLen(), true, `${key}(${r.paramName})`, site);
+          checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfLen(), true, `${key}(${r.paramName})`, site, onBoundsCheck);
           break;
         case "slice_start_len": {
           const len = requireSelfLen();
           const n = checkBuiltinSize(valOf(args[r.lenIndex], site), `${key}(${r.lenParam})`, site, {
             maxCap: null,
           });
-          const s = checkBuiltinIndex(valOf(args[r.startIndex], site), len, true, `${key}(${r.startParam})`, site);
+          const s = checkBuiltinIndex(valOf(args[r.startIndex], site), len, true, `${key}(${r.startParam})`, site, onBoundsCheck);
           if (s + n > len) {
             throw new Fault("INDEX_OUT_OF_BOUNDS", `${key} 区间 [${s}, ${s + n}) 不在 [0, ${len}]`, site);
           }
@@ -911,6 +920,8 @@ export interface RuntimeOptions {
   readonly strictGcCycles?: boolean;
   /** S2.7-2 仅限测试入口（绝不进 CLI）：模拟 rc_only Release 第 5 步空操作，专用于回放 K7-V16 */
   readonly rcOnlyReleaseSimForTest?: boolean;
+  /** JrtProfiler 切片 A1：开启旁路抽象机操作计数（默认 false，零常态开销） */
+  readonly profile?: boolean;
 }
 
 /** 轻微级事件（next/08 §4 `HANDLE_DESTROY_WITH_LIVE_GUARD` / `GC_CYCLE_LEAK_DETECTED`）：点位用逻辑位置，不用地址（C9 / FC-S272-3） */
@@ -1031,6 +1042,8 @@ export class Runtime {
   private readonly inFlightOwners: InFlightOwner[] = [];
   /** S2.6（§4.6）：黄金事件流 v1 记录器（默认关闭，零常态开销） */
   private readonly goldenRecorder: GoldenStreamRecorder;
+  /** JrtProfiler 切片 A1：纯旁路抽象机计数分析器（默认 null，零语义入侵） */
+  private readonly prof: JrtProfiler | null;
   /** S2.6：记录载荷枚举变体字段顺序映射 */
   private readonly enumRecordFields = new Map<string, Readonly<Record<string, readonly string[]>>>();
   /** S2.6：暴露给 gc_audit.ts 的只读快照视图（护栏 G1） */
@@ -1047,6 +1060,7 @@ export class Runtime {
     this.borrowCap = opts.borrowCap ?? 0xffff_fffe;
     this.atab = new GlobalArenaTable(opts);
     this.goldenRecorder = new GoldenStreamRecorder(opts.goldenStream ?? false);
+    this.prof = opts.profile === true ? new JrtProfiler() : null;
     const truthCheckOnly = opts.gcTruthCheckOnly ?? (typeof process !== "undefined" && process.env?.JENNY_JRT_TRUTH_CHECK_ONLY === "1");
     this.gcOpts = {
       ...(opts.gcRcMax !== undefined ? { gcRcMax: opts.gcRcMax } : {}),
@@ -1113,6 +1127,14 @@ export class Runtime {
       withInFlightValue: (v, tag, site, fn) => self.withInFlightValue(v, tag, site, fn),
       isFatalFaultCode: (faultCode) => JN_GC_FATAL_FAULT_CODES.has(faultCode),
       emitTeardownDiag: (code, s) => self.emitTeardownDiag(code, s),
+      ...(this.prof !== null
+        ? {
+            onProfGcAlloc: (obj, val) => self.prof!.onGcAlloc(obj, obj.id, self.splitValueBytes(val)),
+            onProfGcFree: (objId) => self.prof!.onGcFree(objId),
+            onProfGcGuard: (hasKa, hasKb) => self.prof!.onGcGuardEnter(hasKa, hasKb),
+            onProfGcKbCheck: () => self.prof!.onGcKbCheck(),
+          }
+        : {}),
     };
     // 注册第 5 类域级句柄表复合根（next/03 §3.2 #5、FC-12）
     gcCompLink(this.gcDomain, this.htabAuditView, -1, "handle_table", "<handle_table>", "<init_domain>", this.gcHost);
@@ -1148,6 +1170,16 @@ export class Runtime {
       coerceCellWrite: (c, v, site) => self.coerceCellWrite(c, v, site),
       coerceFieldWrite: (r, key, v, site) => self.coerceFieldWrite(r, key, v, site),
       recOfVal: (v, site) => self.recOf(v, site),
+      ...(this.prof !== null
+        ? {
+            onProfArenaNew: (firstChunk) => self.prof!.onArenaNew(firstChunk, firstChunk.res.id),
+            onProfArenaBumpSlot: (chunk, slot, val) => self.prof!.onArenaBumpSlot(chunk, slot, self.splitValueBytes(val)),
+            onProfArenaBumpStr: (chunk, text) => self.prof!.onArenaBumpStr(chunk, text),
+            onProfArenaCheck: () => self.prof!.onArenaRtCheck(),
+            onProfArenaAccess: (chunk, slot) => self.prof!.onArenaSlotAccess(chunk, slot),
+            onProfBoundsCheck: () => self.prof!.onBoundsCheck(),
+          }
+        : {}),
     };
     this.errors.set("HandleError", {
       Invalid: { msg: "句柄为空、已失效或类型不符", rec: null },
@@ -1239,13 +1271,210 @@ export class Runtime {
     else list.push(def);
   }
 
-  tick(cost = 1): void {
+  /** 唯一安全预算推进入口：仅 Vec 最坏情况重分配惩罚直调本方法，不污染 T2.abstractSteps（FC-PROF-1 / FC-PROF-4） */
+  private tickBudgetOnly(cost: number): void {
     this.steps += cost;
+    if (this.prof !== null) this.prof.onBudgetStepOnly(cost);
     if (this.steps > this.budget) throw new StepLimit(`超出计步预算 ${this.budget}`);
+  }
+
+  tick(cost = 1): void {
+    if (this.prof !== null) this.prof.onAbstractStepOnly(cost);
+    this.tickBudgetOnly(cost);
   }
 
   get stepCount(): number {
     return this.steps;
+  }
+
+  /** JrtProfiler 单测级显式开始入口（由 run.ts runOneInner 调用） */
+  profBeginTest(name: string, tempMark0 = this.temps.length): void {
+    if (this.prof !== null) this.prof.beginTest(name, tempMark0);
+  }
+
+  /** JrtProfiler 单测级显式结算与清栈入口（单次测试最多结算一次） */
+  profEndTest(outcomeKind: ProfileOutcomeKind, externCalls: number): TestProfileReport | null {
+    return this.prof !== null ? this.prof.endTest(outcomeKind, externCalls) : null;
+  }
+
+  /** 显式 .clone() 唯一计数汇入入口（绝不与隐式 copy() 共用） */
+  private noteExplicitClone(): void {
+    if (this.prof !== null) this.prof.onExplicitClone();
+  }
+
+  private elemSizeFromDicts(dicts?: readonly Value[]): number {
+    const d0 = dicts?.[0];
+    if (d0 !== null && d0 !== undefined && typeof d0 === "object" && "k" in d0 && d0.k === "tdict") {
+      const sz = Number(d0.size);
+      if (Number.isFinite(sz) && sz > 0) return sz;
+    }
+    return 0;
+  }
+
+  private scalarSizeOfTag(tag: string): number {
+    switch (tag) {
+      case "bool":
+      case "i8":
+      case "u8":
+        return 1;
+      case "i16":
+      case "u16":
+        return 2;
+      case "i32":
+      case "u32":
+      case "f32":
+      case "char":
+        return 4;
+      case "i64":
+      case "u64":
+      case "isize":
+      case "usize":
+      case "f64":
+        return 8;
+      default:
+        return 0;
+    }
+  }
+
+  /** 64 位参考 ABI 值字节分解（纯只读旁路：不修改任何运行时状态，不递归穿透间接指针/容器堆载荷） */
+  private splitValueBytes(v: Value, declaredTy?: string | null): ValueByteSplit {
+    if (v === undefined) return { payload: 0, links: 0, padding: 0, slotStride: 0 };
+    if (v === null) {
+      if (declaredTy !== null && declaredTy !== undefined) {
+        const base = declaredTy.endsWith("?") ? declaredTy.slice(0, -1) : declaredTy;
+        const ssz = this.scalarSizeOfTag(base);
+        if (ssz > 0) {
+          const pad = ssz >= 8 ? 8 : ssz;
+          return { payload: ssz, links: 0, padding: pad, slotStride: ssz + pad };
+        }
+      }
+      // 非标量可空（heap? T / handle T / handle(own)? T / gc? T / gc(weak) T / arena? T）：8B 链接槽
+      return { payload: 0, links: 8, padding: 0, slotStride: 8 };
+    }
+    if (typeof v === "boolean") return { payload: 1, links: 0, padding: 0, slotStride: 1 };
+    if (typeof v === "number") {
+      const sz = declaredTy === "f32" ? 4 : 8;
+      return { payload: sz, links: 0, padding: 0, slotStride: sz };
+    }
+    if (typeof v === "bigint") return { payload: 8, links: 0, padding: 0, slotStride: 8 };
+    if (typeof v === "function") return { payload: 0, links: 8, padding: 0, slotStride: 8 };
+    if (typeof v !== "object" || !("k" in v)) return { payload: 8, links: 0, padding: 0, slotStride: 8 };
+    switch (v.k) {
+      case "int": {
+        const sz = v.w !== null ? this.scalarSizeOfTag(v.w) || 8 : 8;
+        return { payload: sz, links: 0, padding: 0, slotStride: sz };
+      }
+      case "char":
+        return { payload: 4, links: 0, padding: 0, slotStride: 4 };
+      case "view":
+        return { payload: 16, links: 0, padding: 0, slotStride: 16 };
+      case "str":
+        // 静态字面量视为 16B 视图载荷；动态 String 已在 onStringAlloc 独立记账，仅占位 24B 防外层误算 padding
+        return v.sb.res === null
+          ? { payload: 16, links: 0, padding: 0, slotStride: 16 }
+          : { payload: 0, links: 0, padding: 0, slotStride: 24 };
+      case "box":
+      case "handle":
+      case "gc":
+      case "gc_weak":
+        return { payload: 0, links: 8, padding: 0, slotStride: 8 };
+      case "arena_ptr": {
+        const sz = v.sub === "obj" ? 16 : 24;
+        return { payload: 0, links: sz, padding: 0, slotStride: sz };
+      }
+      case "vec":
+      case "slotbuf":
+      case "arena":
+        // 自身头与缓冲已在各自独立资源条目记账，此处仅报槽宽防外层 Rec 误计对齐空洞
+        return { payload: 0, links: 0, padding: 0, slotStride: 24 };
+      case "hfn": {
+        let payload = 0;
+        let links = 8;
+        let padding = 0;
+        let stride = 8;
+        for (const c of v.env) {
+          if (c.owned && c.state === "alive") {
+            const s = this.splitValueBytes(c.value, c.ty);
+            payload += s.payload;
+            links += s.links;
+            padding += s.padding;
+            stride += s.slotStride;
+          }
+        }
+        return { payload, links, padding, slotStride: stride };
+      }
+      case "res": {
+        const inner = this.splitValueBytes(v.v);
+        return {
+          payload: inner.payload,
+          links: inner.links,
+          padding: inner.padding + 8,
+          slotStride: Math.max(16, inner.slotStride + 8),
+        };
+      }
+      case "rec": {
+        if (v.t === "[]") {
+          let payload = 0;
+          let links = 0;
+          let padding = 0;
+          let stride = 0;
+          const keys = Object.keys(v.f);
+          for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]!;
+            const fTy = v.fieldTys?.[Number(k)] ?? v.elemTy ?? null;
+            const fs = this.splitValueBytes(v.f[k], fTy);
+            payload += fs.payload;
+            links += fs.links;
+            padding += fs.padding;
+            stride += fs.slotStride;
+          }
+          return { payload, links, padding, slotStride: stride };
+        }
+        const desc = this.types.get(v.t);
+        const meta = this.typeMeta.get(v.t);
+        const fields = desc?.fields ?? Object.keys(v.f);
+        let payload = 0;
+        let links = 0;
+        let padding = 0;
+        let rawSum = 0;
+        for (const fk of fields) {
+          const spec = desc?.fieldTypes?.[fk];
+          const fTy = typeof spec === "string" ? spec : null;
+          const fs = this.splitValueBytes(v.f[fk], fTy);
+          payload += fs.payload;
+          links += fs.links;
+          padding += fs.padding;
+          rawSum += fs.slotStride;
+        }
+        const metaSize = meta !== undefined ? Number(meta.size) : 0;
+        if (metaSize > rawSum) padding += metaSize - rawSum;
+        return { payload, links, padding, slotStride: Math.max(metaSize, rawSum) };
+      }
+      case "enum": {
+        const meta = this.typeMeta.get(v.t);
+        let payload = 0;
+        let links = 0;
+        let padding = 0;
+        let rawSum = 0;
+        for (const pv of v.p) {
+          const ps = this.splitValueBytes(pv);
+          payload += ps.payload;
+          links += ps.links;
+          padding += ps.padding;
+          rawSum += ps.slotStride;
+        }
+        const metaSize = meta !== undefined ? Number(meta.size) : rawSum + 1;
+        const extraPad = Math.max(1, metaSize - rawSum);
+        return {
+          payload,
+          links,
+          padding: padding + extraPad,
+          slotStride: Math.max(metaSize, rawSum + 1),
+        };
+      }
+      default:
+        return { payload: 0, links: 8, padding: 0, slotStride: 8 };
+    }
   }
 
   // ---- 句柄表与 guard（next/05 §1.2、§2；设计卡 S2.2-3 §2.3～§2.6） ---------------------
@@ -1308,6 +1537,9 @@ export class Runtime {
     e.lockSites = [];
     e.destroySteps = null;
     e.destroyFieldCursor = 0;
+    if (this.prof !== null) {
+      this.prof.onHandleAlloc(e.obj, e.obj.id, reuse !== undefined, this.splitValueBytes(val, norm));
+    }
     return { k: "handle", own: true, idx, gen: e.gen, tid };
   }
 
@@ -1368,6 +1600,7 @@ export class Runtime {
    * 弱柄失效 → 接收者槽位规范化后 `Invalid`；主柄校验失败而表是 `Open`（S-9 说不可能）→ 内部断言（FC-7）
    */
   private handleGet(recv: Value, h: HandleV | null, mut: boolean, site: string, expectTid?: bigint): Value {
+    if (this.prof !== null) this.prof.onHandleGuardAcquire();
     if (h === null) return this.err(this.enumv("HandleError", "Invalid", []));
     // 观测处的静态句柄类型（台账 D119）：句柄值带的类型与观测处声明的类型不符，同表项类型失配一样处理
     if (expectTid !== undefined && h.tid !== expectTid) return this.handleTypeMismatch(recv, h, site);
@@ -1412,6 +1645,9 @@ export class Runtime {
       idx: h.idx,
       gen0: ent.gen,
     };
+    if (this.prof !== null && ent.obj !== null) {
+      this.prof.onHandleGetSuccessAccess(ent.obj);
+    }
     return this.ok(g);
   }
 
@@ -3160,10 +3396,16 @@ export class Runtime {
     return d;
   }
 
+  private profGcPlaceLoc(ref: GcRefV, site: string, hostRoot: Cell | null = null): Loc {
+    const loc = gcPlaceLoc(ref, site, hostRoot);
+    if (this.prof !== null) this.prof.onSingleHopAccess(ref.obj);
+    return loc;
+  }
+
   /** 由已锚定 GcRefV 构造 O.cell 位置引用（gen.ts 零重复求值 + 跨两跳断边不悬垂） */
   gcPlaceLoc(v: Value, site: string): Loc {
     const d = this.gcRefVal(v, site);
-    return gcPlaceLoc(d, site);
+    return this.profGcPlaceLoc(d, site);
   }
 
   /** 进入托管对象隐式守卫（KA 先于 KB；失败同步回滚 KA） */
@@ -3435,6 +3677,7 @@ export class Runtime {
     }
     root.rbc++;
     if (token !== null) token.outstanding++;
+    if (this.prof !== null) this.prof.onFenceBorrow();
     return { k: "guard", chan: "fence", mode: "read", res: this.newRes("guard", `borrow ${root.name}`, site), at, root, token };
   }
 
@@ -3649,17 +3892,18 @@ export class Runtime {
 
   // ---- 资源 ------------------------------------------------------------------
 
-  private newRes(kind: ResKind, type: string, site: string): Res {
+  private newRes(kind: ResKind, type: string, site: string, _internalRealloc = false): Res {
     const r = new Res(this.nextId++, kind, type, site);
     this.res.push(r);
     return r;
   }
 
-  private release(r: Res, what: string, site: string): void {
+  private release(r: Res, what: string, site: string, internalRealloc = false): void {
     if (!r.live) throw new Violation("DOUBLE_DROP", `${what}（${r.type}，分配于 ${r.site}）被重复析构`, site);
     r.live = false;
     this.events.push({ what, type: r.type, site });
     this.goldenRecorder.record({ kind: "drop_event", what, type: r.type, site });
+    if (this.prof !== null && !internalRealloc) this.prof.onReleaseRes(r.id);
   }
 
   /** 泄漏检查：返回 since 之后分配、至今仍存活的资源（R0 §4；G3 字符串缓冲 rc > 0 亦算） */
@@ -3890,6 +4134,9 @@ export class Runtime {
       buf.cells.push(new Cell(this.nextId++, `<stack[${i}]>`, this.copy(fval), "alive", true, site, norm));
     }
     this.stackAllocs.push(buf);
+    if (this.prof !== null) {
+      this.prof.onStackAlloc(buf, buf.res.id, count, this.splitValueBytes(fval, norm));
+    }
     return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count };
   }
 
@@ -4004,7 +4251,10 @@ export class Runtime {
   /** 经位置引用写（覆写三步，作用于路径末端；R4 遇 arenaSliceElem 先过单元素写检查点；统一经 coerce 核对，设计卡 FC-5/FC-6） */
   lwrite(l: Loc, v: Value, site: string): void {
     this.checkLoc(l, site);
-    if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+    if (l.arenaSliceElem !== undefined) {
+      if (this.prof !== null) this.prof.onArenaRtCheck();
+      arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+    }
     this.writeGate(l, "write", site);
     const hostGc = this.resolveCellGcType(l.cell);
     if (l.path.length === 0) {
@@ -4140,7 +4390,10 @@ export class Runtime {
   swapWriteLoc(l0: Value, v: Value, site: string): Value {
     const l = this.resolveTargetLoc(l0, site);
     this.checkLoc(l, site);
-    if (l.arenaSliceElem !== undefined) arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+    if (l.arenaSliceElem !== undefined) {
+      if (this.prof !== null) this.prof.onArenaRtCheck();
+      arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+    }
     this.writeGate(l, "write", site);
     if (l.path.length === 0) {
       const old = l.cell.value;
@@ -4262,7 +4515,9 @@ export class Runtime {
     const cell = new Cell(this.nextId++, `heap ${t}`, val, "alive", true, site, norm);
     cell.gcElemTypeIdx = concreteGcTypeIdx;
     cell.gcElemTypeDicts = typeDicts;
-    return { k: "box", res, cell, gcTypeIdx: concreteGcTypeIdx, ...(typeDicts !== undefined ? { typeDicts } : {}) };
+    const b: Box = { k: "box", res, cell, gcTypeIdx: concreteGcTypeIdx, ...(typeDicts !== undefined ? { typeDicts } : {}) };
+    if (this.prof !== null) this.prof.onHeapBoxAlloc(b, res.id, this.splitValueBytes(val, norm));
+    return b;
   }
 
   /** 唯一 ArenaGuardV 解包入口（设计卡 FC-1 / FC-2）：保留守卫与底层块存活校验，不解包 handle/fence borrow guard 与 box/gc/arena_ptr */
@@ -4287,9 +4542,14 @@ export class Runtime {
     if (v !== null && typeof v === "object" && "k" in v) {
       if (v.k === "box") {
         if (!v.res.live) throw new Violation("UAF", `堆块 ${v.res.type}（分配于 ${v.res.site}）已释放`, site);
+        if (this.prof !== null) this.prof.onSingleHopAccess(v);
         return v.cell.value;
       }
-      if (v.k === "gc") return gcDerefVal(v, site);
+      if (v.k === "gc") {
+        const inner = gcDerefVal(v, site);
+        if (this.prof !== null) this.prof.onSingleHopAccess(v.obj);
+        return inner;
+      }
       if (v.k === "loc") return this.deref(this.lread(v, site), site);
       // guard 透明投射（§2.2）：Arena 守卫统一经 unwrapArenaGuard 解包，其余穿过 guard 落在被借对象上
       if (v.k === "guard") {
@@ -4303,6 +4563,7 @@ export class Runtime {
   /** 堆块内容的位置引用 */
   boxLoc(b: Box, site: string, host?: Value): Loc {
     if (!b.res.live) throw new Violation("UAF", `堆块 ${b.res.type} 已释放`, site);
+    if (this.prof !== null) this.prof.onSingleHopAccess(b);
     // 堆块内容的位置回指持有这个 `heap T` 的单元（RF-6）：围栏根是 `x: heap T` 时，经内容位置的写要被 `x` 上的计数拦住
     const root = host === undefined ? null : this.gateRoot(host);
     return root !== null && root !== b.cell ? { k: "loc", cell: b.cell, gen: b.cell.gen, path: [], root } : { k: "loc", cell: b.cell, gen: b.cell.gen, path: [] };
@@ -4711,15 +4972,19 @@ export class Runtime {
 
   // ---- 复制（R0 §1：TrivialCopy 按值，SharedValue 计数加一；复合值中途溢出原子回滚） ---
 
-  copy(v: Value, site = "<copy>"): Value {
+  copy(v: Value, site = "<copy>", depth = 0): Value {
     if (v === null || typeof v !== "object") return v;
     switch (v.k) {
       case "rec": {
         const entries = Object.entries(v.f);
+        if (this.prof !== null) {
+          if (depth === 0) this.prof.onAggCopyInstance();
+          this.prof.onAggCopyFields(entries.length);
+        }
         const copied: [string, Value][] = [];
         try {
           for (const [n, x] of entries) {
-            copied.push([n, this.copy(x, site)]);
+            copied.push([n, this.copy(x, site, depth + 1)]);
           }
         } catch (err) {
           // GC-D2 / FC-2：复合值复制中途触发 REFCOUNT_OVERFLOW 时回滚前序已 retain 的字段，零幽灵计数
@@ -4740,9 +5005,13 @@ export class Runtime {
         };
       }
       case "enum": {
+        if (this.prof !== null) {
+          if (depth === 0) this.prof.onAggCopyInstance();
+          this.prof.onAggCopyFields(v.p.length);
+        }
         const copied: Value[] = [];
         try {
-          for (const x of v.p) copied.push(this.copy(x, site));
+          for (const x of v.p) copied.push(this.copy(x, site, depth + 1));
         } catch (err) {
           for (let i = copied.length - 1; i >= 0; i--) {
             this.dropValue(copied[i], site);
@@ -4755,7 +5024,7 @@ export class Runtime {
         // 台账 D329：Result 复制产出独立包装并复制载荷，避免多槽按引用共享同一包装被移出标记交叉改写
         return v.mv === true
           ? { k: "res", ok: v.ok, v: v.v, mv: true }
-          : { k: "res", ok: v.ok, v: this.copy(v.v, site) };
+          : { k: "res", ok: v.ok, v: this.copy(v.v, site, depth + 1) };
       case "str":
         if (v.sb.res !== null) v.sb.res.rc++;
         return { k: "str", sb: v.sb };
@@ -4869,6 +5138,7 @@ export class Runtime {
             try {
               if (desc?.hook !== null && desc?.hook !== undefined) {
                 this.userDropHookCallsCount++;
+                if (this.prof !== null) this.prof.onUserDropHook();
                 desc.hook(v);
               }
             } finally {
@@ -4902,6 +5172,7 @@ export class Runtime {
             if (v.hooked === true) throw new Violation("DOUBLE_DROP", `${v.t}.${v.v} 被重复析构`, site);
             v.hooked = true;
             this.userDropHookCallsCount++;
+            if (this.prof !== null) this.prof.onUserDropHook();
             hook(v);
           });
         }
@@ -5088,7 +5359,9 @@ export class Runtime {
   }
 
   string(text: string, site: string): StrV {
-    return { k: "str", sb: { res: this.newRes("strbuf", "String", site), text } };
+    const res = this.newRes("strbuf", "String", site);
+    if (this.prof !== null) this.prof.onStringAlloc(res.id, text);
+    return { k: "str", sb: { res, text } };
   }
 
   private releaseStr(sb: StrBuf, site: string): void {
@@ -5149,7 +5422,12 @@ export class Runtime {
   // ---- Vec（surface/03 §2；R0 §6；最坏情况：每次 push 都重新分配） -------------
 
   vec(t: string, site: string, dicts?: readonly Value[], cap = 0): VecV {
-    return { k: "vec", t, buf: { res: this.newRes("buf", `Vec<${t}>`, site), cells: [] }, cap, dicts };
+    const buf: Buf = { res: this.newRes("buf", `Vec<${t}>`, site), cells: [] };
+    const v: VecV = { k: "vec", t, buf, cap, dicts };
+    if (this.prof !== null) {
+      this.prof.onVecNew(v, buf, buf.res.id, cap, this.elemSizeFromDicts(dicts));
+    }
+    return v;
   }
 
   private vecOf(v: Value, site: string): VecV {
@@ -5168,9 +5446,10 @@ export class Runtime {
     const rawVal = this.use(this.ownArg(item, site), site);
     const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
     const old = v.buf;
+    const oldLen = old.cells.length;
     const elemGc = this.resolveVecElemDesc(v, target);
-    // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
-    if (old.cells.length > 0) this.tick(old.cells.length);
+    // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数扣安全预算，不计入 T2.abstractSteps
+    if (oldLen > 0) this.tickBudgetOnly(oldLen);
     const cells = old.cells.map((c) => {
       const nc = new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty);
       nc.gcElemTypeIdx = c.gcElemTypeIdx > 0 ? c.gcElemTypeIdx : elemGc.typeIdx;
@@ -5181,14 +5460,17 @@ export class Runtime {
     pushedCell.gcElemTypeIdx = elemGc.typeIdx;
     pushedCell.gcElemTypeDicts = elemGc.typeDicts;
     cells.push(pushedCell);
-    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site, true), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
       c.dead = true;
       c.gen++;
     }
     old.cells.length = 0;
-    this.release(old.res, "buf", site);
+    this.release(old.res, "buf", site, true);
+    if (this.prof !== null) {
+      this.prof.onVecPush(v, v.buf, v.buf.res.id, oldLen, this.splitValueBytes(val, elemTy));
+    }
   }
 
   pop(target: Value, site: string): Value {
@@ -5196,6 +5478,7 @@ export class Runtime {
     const v = this.vecOf(target, site);
     const c = v.buf.cells.pop();
     if (c === undefined) return null;
+    if (this.prof !== null) this.prof.onVecPop(v);
     const out = c.value;
     c.state = "moved";
     c.dead = true;
@@ -5210,33 +5493,37 @@ export class Runtime {
     const old = v.buf;
     const elems = old.cells.splice(0, old.cells.length);
     this.dropDetachedCells(elems, site, false, elemGc.typeIdx, elemGc.typeDicts);
-    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells: [] };
-    this.release(old.res, "buf", site);
+    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site, true), cells: [] };
+    this.release(old.res, "buf", site, true);
+    if (this.prof !== null) this.prof.onVecClear(v, v.buf, v.buf.res.id);
   }
 
   reserveVec(target: Value, add0: Value, site: string): void {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const add = this.val(add0, site);
-    const needCap = v.buf.cells.length + (isInt(add) ? Number(add.v) : 0);
-    if (needCap > v.cap) v.cap = needCap;
+    const addNum = isInt(add) ? Number(add.v) : 0;
     const old = v.buf;
-    // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
-    if (old.cells.length > 0) this.tick(old.cells.length);
+    const oldLen = old.cells.length;
+    const needCap = oldLen + addNum;
+    if (needCap > v.cap) v.cap = needCap;
+    // Vec.reserve 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数扣安全预算，不计入 T2.abstractSteps
+    if (oldLen > 0) this.tickBudgetOnly(oldLen);
     const cells = old.cells.map((c) => {
       const nc = new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty);
       nc.gcElemTypeIdx = c.gcElemTypeIdx;
       nc.gcElemTypeDicts = c.gcElemTypeDicts;
       return nc;
     });
-    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site, true), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
       c.dead = true;
       c.gen++;
     }
     old.cells.length = 0;
-    this.release(old.res, "buf", site);
+    this.release(old.res, "buf", site, true);
+    if (this.prof !== null) this.prof.onVecReserve(v, v.buf, v.buf.res.id, oldLen, addNum);
   }
 
   truncateVec(target: Value, len0: Value, site: string): void {
@@ -5247,6 +5534,7 @@ export class Runtime {
     const elemGc = this.resolveVecElemDesc(v, target);
     const keep = Number(n.v);
     const dropped = v.buf.cells.splice(keep);
+    if (this.prof !== null) this.prof.onVecTruncate(v, keep);
     this.dropDetachedCells(dropped, site, true, elemGc.typeIdx, elemGc.typeDicts);
   }
 
@@ -5260,8 +5548,9 @@ export class Runtime {
     const idx = this.val(idx0, site);
     const idxNum = isInt(idx) ? Number(idx.v) : 0;
     const old = v.buf;
-    // Vec.push 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数计步，防止无限 push 循环（如 A16-N1）O(N^2) 挂死预算
-    if (old.cells.length > 0) this.tick(old.cells.length);
+    const oldLen = old.cells.length;
+    // Vec.insert 每次重分配复制 old.cells（为捕获 STALE_REF），按实际复制单元数扣安全预算，不计入 T2.abstractSteps
+    if (oldLen > 0) this.tickBudgetOnly(oldLen);
     const cells = old.cells.map((c) => {
       const nc = new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty);
       nc.gcElemTypeIdx = c.gcElemTypeIdx > 0 ? c.gcElemTypeIdx : elemGc.typeIdx;
@@ -5272,22 +5561,27 @@ export class Runtime {
     insertedCell.gcElemTypeIdx = elemGc.typeIdx;
     insertedCell.gcElemTypeDicts = elemGc.typeDicts;
     cells.splice(idxNum, 0, insertedCell);
-    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site), cells };
+    v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site, true), cells };
     if (cells.length > v.cap) v.cap = cells.length;
     for (const c of old.cells) {
       c.dead = true;
       c.gen++;
     }
     old.cells.length = 0;
-    this.release(old.res, "buf", site);
+    this.release(old.res, "buf", site, true);
+    if (this.prof !== null) {
+      this.prof.onVecInsert(v, v.buf, v.buf.res.id, oldLen, idxNum, this.splitValueBytes(val, elemTy));
+    }
   }
 
   removeVec(target: Value, idx0: Value, site: string): Value {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
     const idx = this.val(idx0, site);
-    const [removed] = v.buf.cells.splice(isInt(idx) ? Number(idx.v) : 0, 1);
+    const idxNum = isInt(idx) ? Number(idx.v) : 0;
+    const [removed] = v.buf.cells.splice(idxNum, 1);
     if (removed === undefined) throw new Error("jrt：remove 单元缺失");
+    if (this.prof !== null) this.prof.onVecRemove(v, idxNum);
     const out = removed.value;
     removed.state = "moved";
     removed.dead = true;
@@ -5403,6 +5697,7 @@ export class Runtime {
   /** 切片的子视图 s[i..j]（core/01 §2）：越界为故障 */
   subSlice(w: View, i: bigint, j: bigint, site: string): View {
     const n = BigInt(w.sb !== null ? this.text(w, site).length : this.viewCells(w, site).length);
+    if (this.prof !== null) this.prof.onBoundsCheck();
     if (i < 0n || i > j || j > n) throw new Fault("INDEX_OUT_OF_BOUNDS", `区间 [${i}, ${j}) 不在 [0, ${n}]`, site);
     if (w.sb !== null) {
       const txt = this.text(w, site);
@@ -5443,11 +5738,28 @@ export class Runtime {
   elemLoc(target: Value, i: bigint, site: string): Loc {
     const d = this.deref(target, site);
     const cells = isView(d) ? this.viewCells(d, site) : this.vecOf(d, site).buf.cells;
+    if (this.prof !== null) this.prof.onBoundsCheck();
     if (i < 0n || i >= BigInt(cells.length)) {
       throw new Fault("INDEX_OUT_OF_BOUNDS", `下标 ${i} 不在 [0, ${cells.length})`, site);
     }
     const c = cells[Number(i)];
     if (c === undefined) throw new Error("jrt：下标单元缺失");
+    if (this.prof !== null) {
+      const idx = Number(i);
+      if (isView(d)) {
+        if (d.arenaChunk !== undefined && d.arenaChunk !== null) {
+          const slot = (d.arenaSliceMut?.base ?? d.lo) + idx;
+          this.prof.onArenaSlotAccess(d.arenaChunk, slot);
+        } else if (d.buf !== null) {
+          this.prof.onContigBufAccess(d.buf, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
+        } else if (d.hostCell !== undefined) {
+          this.prof.onFixedArrayAccess(d.hostCell, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
+        }
+      } else {
+        const vv = d as VecV;
+        this.prof.onContigBufAccess(vv.buf, idx, this.elemSizeFromDicts(vv.dicts) || this.splitValueBytes(c.value, c.ty).slotStride || 8);
+      }
+    }
     if (isView(d) && d.arenaSliceMut !== undefined && d.arenaSliceMut.chunk !== null) {
       return {
         k: "loc",
@@ -5599,6 +5911,7 @@ export class Runtime {
     const c = new Cell(this.nextId++, "<临时>", v, "alive", true, site);
     c.stmtTemp = true;
     this.temps.push(c);
+    if (this.prof !== null) this.prof.onTempLength(this.temps.length);
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
 
@@ -5606,6 +5919,7 @@ export class Runtime {
   tmpBorrow(v: Value, site: string): Loc {
     const c = new Cell(this.nextId++, "<借用临时>", v, "alive", false, site);
     this.temps.push(c);
+    if (this.prof !== null) this.prof.onTempLength(this.temps.length);
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
 
@@ -5614,6 +5928,7 @@ export class Runtime {
     const c = new Cell(this.nextId++, "<右值临时>", v, "alive", true, site);
     c.rval = true;
     this.temps.push(c);
+    if (this.prof !== null) this.prof.onTempLength(this.temps.length);
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
 
@@ -5626,6 +5941,7 @@ export class Runtime {
     // R6-A2：`for own x in own a`——定长数组（含 heap [N]T）元素按字段移出
     const d0 = this.deref(this.val(place, site), site);
     if (d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "rec" && d0.t === "[]") {
+      if (this.prof !== null) this.prof.onBoundsCheck();
       if (!(String(i) in d0.f)) throw new Fault("INDEX_OUT_OF_BOUNDS", `定长数组消费下标 ${i} 越界`, site);
       return this.moveField(d0, String(i), site);
     }
@@ -5930,7 +6246,7 @@ export class Runtime {
     const place: Value = isBox(v0)
       ? this.boxLoc(v0, site, recv)
       : isGcRef(v0)
-        ? gcPlaceLoc(v0, site, this.gateRoot(recv))
+        ? this.profGcPlaceLoc(v0, site, this.gateRoot(recv))
         : recv;
     if (opDef.self === "own") {
       if (isGcRef(v0)) throw new TypeConfusion(`jrt：gc 对象禁止经 own self 消费 @${site}`);
@@ -6473,6 +6789,7 @@ export class Runtime {
       if (isText(base)) {
         const w = this.asStr(base, site);
         const txt = this.text(base, site);
+        if (this.prof !== null) this.prof.onBoundsCheck();
         if (lo < 0n || lo > hi || hi > BigInt(txt.length)) {
           throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串切片区间 [${lo}, ${hi}) 不在 [0, ${txt.length}]`, site);
         }
@@ -6487,6 +6804,7 @@ export class Runtime {
       }
       if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
         const n = BigInt(Object.keys(base.f).length);
+        if (this.prof !== null) this.prof.onBoundsCheck();
         if (lo < 0n || lo > hi || hi > n) {
           throw new Fault("INDEX_OUT_OF_BOUNDS", `数组切片区间 [${lo}, ${hi}) 不在 [0, ${n}]`, site);
         }
@@ -6516,6 +6834,7 @@ export class Runtime {
       if (!isInt(s) || !isInt(e)) throw new TypeConfusion(`jrt：区间端点须为整数 @${site}`);
       if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
       const n = e.v - s.v + (base.t === "RangeInclusive" ? 1n : 0n);
+      if (this.prof !== null) this.prof.onBoundsCheck();
       if (iv.v < 0n || iv.v >= n) throw new Fault("INDEX_OUT_OF_BOUNDS", `区间元素下标 ${iv.v} 不在 [0, ${n < 0n ? 0n : n})`, site);
       return this.tmpRval(this.int(s.v + iv.v, s.w), site);
     }
@@ -6523,6 +6842,7 @@ export class Runtime {
     // J8：`str`/`String`/str 视图的整数下标按 Unicode 标量取 char（for c in s 的元素位）
     if (isText(base)) {
       const chars = [...this.text(base, site)];
+      if (this.prof !== null) this.prof.onBoundsCheck();
       if (iv.v < 0n || iv.v >= BigInt(chars.length)) {
         throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串下标 ${iv.v} 不在 [0, ${chars.length})`, site);
       }
@@ -6530,8 +6850,14 @@ export class Runtime {
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
       const n = Object.keys(base.f).length;
+      if (this.prof !== null) this.prof.onBoundsCheck();
       if (iv.v < 0n || iv.v >= BigInt(n)) throw new Fault("INDEX_OUT_OF_BOUNDS", `下标 ${iv.v} 不在 [0, ${n})`, site);
       const root = isLoc(place) ? place : this.tmp(place, site);
+      if (this.prof !== null) {
+        const idx = Number(iv.v);
+        const elemStride = this.splitValueBytes(base.f[String(idx)], base.elemTy).slotStride || 8;
+        this.prof.onFixedArrayAccess(root.cell, idx, elemStride);
+      }
       return this.subLoc(root, String(iv.v));
     }
     return this.elemLoc(base, iv.v, site);
@@ -6634,6 +6960,11 @@ export class Runtime {
       const n = Object.keys(base.f).length;
       if (iv.v < 0n || iv.v >= BigInt(n)) throw new Violation("UNCHECKED_OOB", `uncheck 列出序列下标 ${iv.v} 不在 [0, ${n})（编译期证明与运行期观测不一致）`, site);
       const root = isLoc(place) ? place : this.tmp(place, site);
+      if (this.prof !== null) {
+        const idx = Number(iv.v);
+        const elemStride = this.splitValueBytes(base.f[String(idx)], base.elemTy).slotStride || 8;
+        this.prof.onFixedArrayAccess(root.cell, idx, elemStride);
+      }
       return this.subLoc(root, String(iv.v));
     }
     const d = base;
@@ -6643,6 +6974,21 @@ export class Runtime {
     }
     const c = cells[Number(iv.v)];
     if (c === undefined) throw new Error("jrt：下标单元缺失");
+    if (this.prof !== null) {
+      const idx = Number(iv.v);
+      if (isView(d)) {
+        if (d.arenaChunk !== undefined && d.arenaChunk !== null) {
+          this.prof.onArenaSlotAccess(d.arenaChunk, (d.arenaSliceMut?.base ?? d.lo) + idx);
+        } else if (d.buf !== null) {
+          this.prof.onContigBufAccess(d.buf, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
+        } else if (d.hostCell !== undefined) {
+          this.prof.onFixedArrayAccess(d.hostCell, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
+        }
+      } else {
+        const vv = d as VecV;
+        this.prof.onContigBufAccess(vv.buf, idx, this.elemSizeFromDicts(vv.dicts) || this.splitValueBytes(c.value, c.ty).slotStride || 8);
+      }
+    }
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
 
@@ -6987,11 +7333,21 @@ export class Runtime {
         : (dicts ?? []).slice(0, implN);
       const mdicts = viaDict ? (dicts ?? []) : (dicts ?? []).slice(implN);
       const lead = [...implDicts, ...mdicts, ...this.tsLead(user.impl, implDicts, mdicts, user.tsCands)];
+      if (name === "clone") this.noteExplicitClone();
       return user.fn(...lead, ...args);
     }
     const origDict: TypeDict | null = typeof t === "object" && t !== null && t.k === "tdict" ? t : null;
     t = head;
-    checkBuiltinPreconditions(t, name, args, null, (v, s) => this.val(v, s), site, (arg, s) => this.dropValue(arg, s));
+    checkBuiltinPreconditions(
+      t,
+      name,
+      args,
+      null,
+      (v, s) => this.val(v, s),
+      site,
+      (arg, s) => this.dropValue(arg, s),
+      this.prof !== null ? () => this.prof!.onBoundsCheck() : undefined,
+    );
     if (name === "default" && args.length === 0) {
       return this.defaultOfType(t, origDict, site, dicts);
     }
@@ -7007,14 +7363,19 @@ export class Runtime {
     if (t === "SlotBuf" && (name === "new" || name === "with_capacity")) {
       const cv = this.val(args[0], site);
       const cap = isInt(cv) ? Number(cv.v) : 0;
-      return {
+      const res = this.newRes("buf", "SlotBuf<?>", site);
+      const sb: SlotBufV = {
         k: "slotbuf",
         t: "?",
         cap,
-        res: this.newRes("buf", "SlotBuf<?>", site),
+        res,
         cells: Array.from({ length: cap }, () => null),
         dicts,
       };
+      if (this.prof !== null) {
+        this.prof.onSlotBufNew(sb, res.id, cap, this.elemSizeFromDicts(dicts));
+      }
+      return sb;
     }
     if (t === "String") {
       if (name === "new" || name === "with_capacity") return this.string("", site);
@@ -7074,18 +7435,30 @@ export class Runtime {
       R8：按接收者值的字典树做目标模式匹配选出唯一 impl——impl 层字典由匹配
       环境按 tps 序取回（`impl<X> Pr<i32,X>` 的 X 不再是位置切片，是模式绑定）；
       mdicts = 调用点注解的方法层字典；__ts 位 impl 层在前、方法层在后 */
-  call(recv: Value, name: string, args: readonly Value[], site: string, scalarHint?: string, mdicts?: readonly Value[]): Value {
+  call(
+    recv: Value,
+    name: string,
+    args: readonly Value[],
+    site: string,
+    scalarHint?: string,
+    mdicts?: readonly Value[],
+    internalClone = false,
+  ): Value {
     const v0 = this.val(recv, site);
     // P-31 #7A：heap T 的 Clone.clone(self) -> heap T 须在 deref 之前处理，深拷贝内层并分配新堆盒
     if (isBox(v0) && name === "clone" && args.length === 0) {
       if (!v0.res.live) throw new Violation("UAF", `堆对象（分配于 ${v0.res.site}）已释放`, site);
-      const innerClone = this.call(this.boxLoc(v0, site, recv), "clone", [], site);
+      if (!internalClone) this.noteExplicitClone();
+      const innerClone = this.call(this.boxLoc(v0, site, recv), "clone", [], site, undefined, undefined, true);
       return this.box(v0.res.type, innerClone, site);
     }
     // Q6 / FC-7：gc T / gc dyn / gc fn 优先匹配 GcRef 内建闭集 { weak, clone, eq, hash }
     if (isGcRef(v0)) {
       if (name === "weak" && args.length === 0) return gcWeakCreate(this.gcHost, v0, site);
-      if (name === "clone" && args.length === 0) return gcRetain(v0, site);
+      if (name === "clone" && args.length === 0) {
+        if (!internalClone) this.noteExplicitClone();
+        return gcRetain(v0, site);
+      }
       if (name === "eq" && args.length === 1) return this.eq(recv, args[0], site);
       if (name === "hash" && args.length === 0) return this.int(gcRefHash(v0, site), "u64");
       if (v0.obj.isFn) {
@@ -7094,7 +7467,7 @@ export class Runtime {
     }
     // Q6 / FC-7：gc(weak) T 只查内建闭集 { upgrade, is_alive, eq, clone }，不自动解引用
     if (isGcWeak(v0)) {
-      return this.builtin(recv, v0, name, args, site, scalarHint);
+      return this.builtin(recv, v0, name, args, site, scalarHint, internalClone);
     }
     const base = this.deref(v0, site);
     const node = this.recvNode(base);
@@ -7103,6 +7476,7 @@ export class Runtime {
       ? this.selectDef(this.methods.get(node.head)?.get(name), node)
       : null;
     if (sel !== null) {
+      if (name === "clone" && args.length === 0 && !internalClone) this.noteExplicitClone();
       const m = sel.m;
       const lead = this.leadOf(m, sel.env, mdicts, sel.node);
       // 先循环解开多层 Loc 链（如 `[2]dyn Tq` 数组元素外层 Loc 指向内层 dyn 胖指针 Loc，设计卡 FC-11）
@@ -7116,7 +7490,7 @@ export class Runtime {
       const place: Value = isBox(v0)
         ? this.boxLoc(v0, site, recvPlace)
         : isGcRef(v0)
-          ? gcPlaceLoc(v0, site, this.gateRoot(recvPlace))
+          ? this.profGcPlaceLoc(v0, site, this.gateRoot(recvPlace))
           : isGuard(v0)
             ? v0.at
             : recvPlace;
@@ -7141,7 +7515,7 @@ export class Runtime {
       }
       return m.fn(...lead, place, ...args);
     }
-    return this.builtin(recv, base, name, args, site, scalarHint);
+    return this.builtin(recv, base, name, args, site, scalarHint, internalClone);
   }
 
   /** 泛型形参 `x: T` 上的受约束方法分派（next/01 §3.4 JnWitnessDict）：校验方法属于 Trait 约束见证字典 */
@@ -7183,7 +7557,10 @@ export class Runtime {
     const v0 = this.val(recv, site);
     if (isGcRef(v0)) {
       if (name === "weak" && args.length === 0) return gcWeakCreate(this.gcHost, v0, site);
-      if (name === "clone" && args.length === 0) return gcRetain(v0, site);
+      if (name === "clone" && args.length === 0) {
+        this.noteExplicitClone();
+        return gcRetain(v0, site);
+      }
       if (name === "eq" && args.length === 1) return this.eq(recv, args[0], site);
       if (name === "hash" && args.length === 0) return this.int(gcRefHash(v0, site), "u64");
       if (v0.obj.isFn) {
@@ -7199,6 +7576,7 @@ export class Runtime {
       ? this.selectDef(this.methods.get(node.head)?.get(name), node)
       : null;
     if (sel !== null) {
+      if (name === "clone" && args.length === 0) this.noteExplicitClone();
       const m = sel.m;
       const lead = this.leadOf(m, sel.env, mdicts, sel.node);
       let recvPlace: Value = recv;
@@ -7210,7 +7588,7 @@ export class Runtime {
       const place: Value = isBox(v0)
         ? this.boxLoc(v0, site, recvPlace)
         : isGcRef(v0)
-          ? gcPlaceLoc(v0, site, this.gateRoot(recvPlace))
+          ? this.profGcPlaceLoc(v0, site, this.gateRoot(recvPlace))
           : isGuard(v0)
             ? v0.at
             : recvPlace;
@@ -7245,7 +7623,7 @@ export class Runtime {
   derefPlace(p: Value, site: string): Loc {
     const v = isLoc(p) ? this.lread(p, site) : p;
     if (isBox(v)) return this.boxLoc(v, site, p);
-    if (isGcRef(v)) return gcPlaceLoc(v, site, this.gateRoot(p));
+    if (isGcRef(v)) return this.profGcPlaceLoc(v, site, this.gateRoot(p));
     if (isGuard(v)) return v.at;
     throw new TypeConfusion(`jrt：解引用的操作数不是堆盒、gc 引用或 guard，得到 ${describe(v)} @${site}`);
   }
@@ -7290,6 +7668,7 @@ export class Runtime {
     const idx = base.cells.findIndex((c) => c === null);
     if (idx < 0) return this.enumv("SlotPut", "Full", [item]);
     base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site, elemTy);
+    if (this.prof !== null) this.prof.onSlotBufPut(base, idx, this.splitValueBytes(item, elemTy));
     return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
   }
 
@@ -7300,14 +7679,20 @@ export class Runtime {
     if (!isInt(i)) {
       throw new TypeConfusion(`jrt：SlotBuf.take 下标期望整数，得到 ${describe(i)} @${site}`);
     }
+    if (this.prof !== null) this.prof.onBoundsCheck();
     if (i.v < 0n || i.v >= BigInt(base.cap)) return null;
-    const c = base.cells[Number(i.v)] ?? null;
-    if (c === null) return null;
+    const idxNum = Number(i.v);
+    const c = base.cells[idxNum] ?? null;
+    if (c === null) {
+      if (this.prof !== null) this.prof.onSlotBufProbe(base, idxNum);
+      return null;
+    }
     const out = c.value;
     c.state = "moved";
     c.dead = true;
     c.gen++;
-    base.cells[Number(i.v)] = null;
+    base.cells[idxNum] = null;
+    if (this.prof !== null) this.prof.onSlotBufTake(base, idxNum);
     return out;
   }
 
@@ -7365,13 +7750,26 @@ export class Runtime {
           const cells = d.buf.cells.map(
             (c, idx) => new Cell(this.nextId++, `${d.t}[${idx}]`, this.valClone(c.value, site), "alive", true, site),
           );
-          return {
+          const buf: Buf = { res: this.newRes("buf", `Vec<${d.t}>`, site), cells };
+          const cloned: VecV = {
             k: "vec",
             t: d.t,
-            buf: { res: this.newRes("buf", `Vec<${d.t}>`, site), cells },
+            buf,
             cap: Math.max(d.cap, cells.length),
             ...(d.dicts ? { dicts: d.dicts } : {}),
           };
+          if (this.prof !== null) {
+            const elemTy = this.dictSlotTy(cloned.dicts?.[0]);
+            this.prof.onVecNew(
+              cloned,
+              buf,
+              buf.res.id,
+              cloned.cap,
+              this.elemSizeFromDicts(cloned.dicts),
+              cells.map((c) => this.splitValueBytes(c.value, elemTy)),
+            );
+          }
+          return cloned;
         }
         case "box": {
           if (!d.res.live) throw new Violation("UAF", `堆对象（分配于 ${d.res.site}）已释放`, site);
@@ -7487,10 +7885,27 @@ export class Runtime {
     if (host === null) return;
     if (BUILTIN_PRECONDITIONS[`${host}.${name}`] === undefined) return;
     const selfLen = this.builtinLenForPrecond(host, base, site);
-    checkBuiltinPreconditions(host, name, args, selfLen, (v, s) => this.val(v, s), site, (arg, s) => this.dropValue(arg, s));
+    checkBuiltinPreconditions(
+      host,
+      name,
+      args,
+      selfLen,
+      (v, s) => this.val(v, s),
+      site,
+      (arg, s) => this.dropValue(arg, s),
+      this.prof !== null ? () => this.prof!.onBoundsCheck() : undefined,
+    );
   }
 
-  private builtin(recv: Value, base: Value, name: string, args: readonly Value[], site: string, scalarHint?: string): Value {
+  private builtin(
+    recv: Value,
+    base: Value,
+    name: string,
+    args: readonly Value[],
+    site: string,
+    scalarHint?: string,
+    internalClone = false,
+  ): Value {
     const a0 = args[0];
     this.checkInstanceBuiltinPrecond(undefined, base, name, args, site);
     // BumpArena 闭集内建方法分派（FC-1 / FC-13：未知方法直接 TypeConfusion，不落兜底）
@@ -7525,6 +7940,7 @@ export class Runtime {
           return arenaPtrEq(this.atab, base, rhs);
         }
         case "clone":
+          if (!internalClone) this.noteExplicitClone();
           return { ...base };
         case "get":
           return arenaAccess(
@@ -7582,6 +7998,7 @@ export class Runtime {
           return this.eq(recv, a0, site);
         case "clone":
           if (args.length !== 0) throw new TypeConfusion(`jrt：gc(weak).clone 不接受实参 @${site}`);
+          if (!internalClone) this.noteExplicitClone();
           return base === null ? null : { k: "gc_weak", entryIdx: base.entryIdx, gen: base.gen, domain: base.domain };
         default:
           throw new TypeConfusion(`jrt：gc(weak) 上没有内建方法 ${name} @${site}`);
@@ -7598,7 +8015,9 @@ export class Runtime {
       return this.int(this.valHash(recv, site), "u64");
     }
     if (name === "clone" && args.length === 0) {
-      return this.valClone(recv, site);
+      const cloned = this.valClone(recv, site);
+      if (!internalClone) this.noteExplicitClone();
+      return cloned;
     }
     // dyn / heap dyn 的 .dyn_type_id(self) -> u64（next/01 §2.3）
     if (name === "dyn_type_id" && args.length === 0) {
@@ -7638,8 +8057,11 @@ export class Runtime {
           return this.int(BigInt(base.cap), "isize");
         case "is_occupied": {
           const i = this.val(a0, site);
+          if (this.prof !== null) this.prof.onBoundsCheck();
           if (!isInt(i) || i.v < 0n || i.v >= BigInt(base.cap)) return false;
-          return base.cells[Number(i.v)] !== null;
+          const idxNum = Number(i.v);
+          if (this.prof !== null) this.prof.onSlotBufProbe(base, idxNum);
+          return base.cells[idxNum] !== null;
         }
         case "put":
           return this.slotPut(recv, base, a0, site);
@@ -7688,6 +8110,7 @@ export class Runtime {
           const i = this.val(a0, site);
           const len = this.val(args[1], site);
           const n = this.len(recv, site);
+          if (this.prof !== null) this.prof.onBoundsCheck();
           if (!isInt(i) || !isInt(len) || i.v < 0n || len.v < 0n || i.v + len.v > n) {
             return this.err(this.enumv("BoundsError", "OutOfBounds", []));
           }
@@ -7699,6 +8122,7 @@ export class Runtime {
           const i = this.val(a0, site);
           const n = this.len(recv, site);
           const inRange = isInt(i) && i.v >= 0n && i.v < n;
+          if (!inRange && this.prof !== null) this.prof.onBoundsCheck();
           const got = inRange && isInt(i) ? this.use(this.elemLoc(base, i.v, site), site) : null;
           if (name === "get_opt") return got;
           return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
@@ -7791,6 +8215,7 @@ export class Runtime {
           const i = this.val(a0, site);
           const n = this.val(args[1], site);
           const txt = this.text(base, site);
+          if (this.prof !== null) this.prof.onBoundsCheck();
           if (!isInt(i) || !isInt(n) || i.v < 0n || n.v < 0n || i.v + n.v > BigInt(txt.length)) {
             return this.err(this.enumv("StrError", "OutOfBounds", []));
           }
@@ -7815,6 +8240,7 @@ export class Runtime {
         const i = this.val(a0, site);
         const cs = this.viewCells(base, site);
         const inRange = isInt(i) && i.v >= 0n && i.v < BigInt(cs.length);
+        if (!inRange && this.prof !== null) this.prof.onBoundsCheck();
         const got = inRange && isInt(i) ? this.use(this.elemLoc(base, i.v, site), site) : null;
         if (name === "get_opt") return got;
         return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
@@ -7835,7 +8261,13 @@ export class Runtime {
       if (name === "last") return n > 0n ? this.copy(base.f[String(n - 1n)]) : null;
       if (name === "get" || name === "at" || name === "get_opt") {
         const i = this.val(a0, site);
+        if (this.prof !== null) this.prof.onBoundsCheck();
         const inRange = isInt(i) && i.v >= 0n && i.v < n;
+        if (inRange && isInt(i) && this.prof !== null) {
+          const idxNum = Number(i.v);
+          const hostObj = isLoc(recv) ? recv.cell : base;
+          this.prof.onFixedArrayAccess(hostObj, idxNum, this.splitValueBytes(base.f[String(idxNum)], base.elemTy).slotStride || 8);
+        }
         const got = inRange && isInt(i) ? this.copy(base.f[String(i.v)]) : null;
         if (name === "get_opt") return got;
         return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
@@ -8306,7 +8738,7 @@ export class Runtime {
               out.push({ name: subPat.name, place: tp, own: subPat.own });
               return true;
             }
-            const subPlace = isBox(v) ? this.boxLoc(v, site) : isGcRef(v) ? gcPlaceLoc(v, site) : tp;
+            const subPlace = isBox(v) ? this.boxLoc(v, site) : isGcRef(v) ? this.profGcPlaceLoc(v, site) : tp;
             return this.matchAt(subPlace, subPat, out, site);
           }
           return false;

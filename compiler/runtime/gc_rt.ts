@@ -499,6 +499,11 @@ export interface GcHost {
   readonly isFatalFaultCode?: (faultCode: string) => boolean;
   /** D332：致命拆除中止时的单一诊断发射回调（由 jrt.ts emitTeardownDiag 提供，仅首次转入 Fatal 时调用） */
   readonly emitTeardownDiag?: (code: string, site: string) => void;
+  /** JrtProfiler 切片 A1 旁路只读回调（默认未挂载，零常态开销） */
+  readonly onProfGcAlloc?: (obj: GcObj, val: Value) => void;
+  readonly onProfGcFree?: (objId: number) => void;
+  readonly onProfGcGuard?: (hasKa: boolean, hasKb: boolean) => void;
+  readonly onProfGcKbCheck?: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -726,6 +731,7 @@ export function gcAlloc(
     rc: 1,
     site,
   });
+  host.onProfGcAlloc?.(obj, coerced);
   return { k: "gc", obj };
 }
 
@@ -799,6 +805,7 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
       if (domain.liveObjs.delete(cur) && cur.typeIdx > 0) {
         domain.traceableLiveCount -= 1;
       }
+      host.onProfGcFree?.(cur.id);
       host.recordGoldenEvent?.({
         kind: "gc_dead",
         objId: cur.id,
@@ -931,6 +938,7 @@ export function gcEnterGuard(host: GcHost, ref: GcRefV, mode: GcGuardMode, site:
     mode,
     site,
   });
+  host.onProfGcGuard?.(true, true);
   return guard;
 }
 
@@ -955,6 +963,7 @@ export function gcUpgradeGuard(host: GcHost, guard: GcGuardV, site: string): voi
   if (entry === undefined || entry.reads <= 0) {
     host.assertion(`gcUpgradeGuard 访问侧表状态不变量破坏：对象 #${guard.obj.id} @${site}`);
   }
+  host.onProfGcKbCheck?.();
   if (entry.write || entry.reads !== 1) {
     throw new Fault(
       "RUNTIME_BORROW_VIOLATION",
@@ -1038,6 +1047,7 @@ export function gcExitGuard(host: GcHost, guard: GcGuardV, site: string): void {
  */
 export function gcWriteCheck(host: GcHost, ref: GcRefV, site: string): GcObj {
   const obj = gcCheckAlive(ref, site);
+  host.onProfGcKbCheck?.();
   if ((obj.flags & JN_GC_FLAG_ACCESSED) === 0) return obj;
   const entry = obj.domain.accessTable.get(obj);
   if (entry === undefined) {
@@ -2529,6 +2539,7 @@ function commitWhiteObj(
   if (domain.liveObjs.delete(obj) && obj.typeIdx > 0) {
     domain.traceableLiveCount -= 1;
   }
+  host.onProfGcFree?.(obj.id);
   obj.cell.state = "moved";
   obj.cell.dead = true;
   obj.cell.gen++;
