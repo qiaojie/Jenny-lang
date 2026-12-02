@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
+| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,6 +22,8 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-d332-release-abort | 验收线退回：新增 E18（或 E20 .jn，要过检查器零诊断前置）用例，让出队对象的钩子故障不经 dropValue("rec")、直达 gcRelease  | 低 | 已处理 | [issues/T-20261202-d332-release-abort.md](issues/T-20261202-d332-release-abort.md) | — |
+| P02 | T-20261202-d332-release-abort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器 fuzz 基线重放脚本（tools/orchestrator/fuzz_replay | 低 | 已处理 | [issues/T-20261202-d332-release-abort.md](issues/T-20261202-d332-release-abort.md) | — |
+| P03 | T-20261202-d332-release-abort | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求“不用后台任务、长命令前台跑完”，但 Bash 工具默认 120 秒超时后会自 | 低 | 已处理 | [issues/T-20261202-d332-release-abort.md](issues/T-20261202-d332-release-abort.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -112,6 +114,24 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-d332-release-abort。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m28s
 - **相关产出**：提交 `e0b3e8d9`
+
+#### 步骤 8：验收前自动对齐最新基准（零冲突）（2026-12-02 14:01:05 +09:00）
+
+- **做了什么**：最新基准 develop（c6a3dc0a）已无冲突并入任务分支（6d9c585c）。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `6d9c585c`
+
+#### 步骤 9：独立返工复核（PASS_WITH_NOTES）（2026-12-02 14:21:07 +09:00）
+
+- **做了什么**：这一轮实施方没有动运行时代码，只补了测试：新用例能直接走到 gcRelease 里“第二次出错就中止”那段逻辑。我把这段代码故意改坏两种方式，新测试都报错了；改写后的端到端用例换成旧代码也会失败，说明它现在真能区分新旧行为。主控 fuzz 报了 1 个审计问题，我在改动前的基线上用同一个种子跑出了一模一样的程序和问题，属于早已登记的 D334（检查器本来就拒绝的程序被强行执行时的误报），和这一单无关。所以这一单通过，D332 关闭。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m10s · 测试耗时 13m49s · Token 5.36M（in 50 / out 14.1k / think 2.5k / cache 5.29M） · $1.81 · 26 轮
+- **相关产出**：提交 `fb025bfb` · [docs/tests/2026-12-02_d332_release_abort_acceptance_rework.md](../../../tests/2026-12-02_d332_release_abort_acceptance_rework.md) · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
+
+#### 步骤 10：合入本地 develop 并关闭（2026-12-02 14:21:10 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（2d8d7a63，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `2d8d7a63`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -119,13 +139,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d332-release-abort · D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h15m（Agent 57m40s + 测试 18m16s）
-- **累计 Token 与费用**：agy 893.3k · claude 7.75M ($5.12)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h35m（Agent 1h3m + 测试 32m5s）
+- **累计 Token 与费用**：agy 893.3k · claude 13.12M ($6.92)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d332-release-abort.md) · [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [详细流水](runs/T-20261202-d332-release-abort.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 同步收口 dropValue(rec) 在 inFinalizer && sweepState === null 下的 D332 遗留排空分支，并由 grep 自证旧分支与局部 escalated 变量清零。
   - 按实施 SOP §4.3 连带修复两项同触点问题：gcRelease 自身致命故障按 core/04 §7.6 C-45 照报原名立即中止，以及保存/恢复 prevInFinalizer 防止清扫期钩子内释放临时 gc 对象误清外层标志（已补 V5 撤回变异锁死）。
   - 按第 0 步核对补充 #2 口径说明：不改动正常执行期 gcCollectCycles 只抛 fatalFault 不写 teardownCursor 的既有实现；gcRelease 写入 Fatal 并记 1 条诊断是为确保直调后的 endGcDomain 跳过第 2.1～7 步与审计，两条路径故障名一致且 claimedFullCleanup 均为 false。
   - 本轮返工未改动任何运行时实现代码，仅补齐 E18 #136、改写 E20 #155 与更正任务日志/清单/台账。
+  - 主控 fuzz 种子 377809002 的 1 条审计缺陷（W0308-N16“实参模态 → own”，检查器按 E0211 拒绝，绕过检查器强跑时驱动持有槽的复合根未摘除）在 merge-base 基线上逐字复现，属已登记的 D334，与本单根因独立，未计入本单；已在 D334 状态轨迹补记，并说明只读形参同样会触发。
+  - 运行中途后备追踪（gcCollectCycles）中止时游标保持 Idle、不记诊断，gcRelease 中止时写 Fatal 并记 1 条诊断；两者故障名一致、都不宣称完整清理（交接单 §3 不改 gcCollectCycles）。
+  - 撤回变异 M6（致命中止时仍把 cur 推入 pendingFree）仍按等价变异处理：Fatal 终态关域会清空 pendingFree，对外不可观察。
+  - D332 台账已追加“已验收（根本）”，总览状态改为“已验收”。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排器 fuzz 基线重放脚本（tools/orchestrator/fuzz_replay.ts）只重放内存 / 类型缺陷，不处理 defects.json 里的 auditDefects，事实块因此只有“审计缺陷 1、退出码 1”，没有缺陷程序和基线证据；验收线在 /tmp 两侧副本各用同种子加 --out 重跑 fuzz，才拿到程序并完成基线对照。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收提示词要求“不用后台任务、长命令前台跑完”，但 Bash 工具默认 120 秒超时后会自动把命令转到后台；一条变异复测命令（M7 下跑 E20）因此被转后台，验收线随即手动停掉，该项改由 E18 结果裁断，之后的长命令都显式加大了超时。
 <!-- ORCH:END:human_summary -->
