@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：725a82ee
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h15m（Agent 1h2m + 测试 12m44s）；消耗：agy 1.66M · claude 9.31M ($6.59)
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：0c1487f7
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h19m（Agent 1h7m + 测试 12m44s）；消耗：agy 1.66M · claude 13.02M ($8.27)
 
 ## 状态迁移
 
@@ -24,6 +24,7 @@
 | 2026-12-02 18:05:16 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按复核报告修好 ?null 与数值字面量合流规则并手推 r01-r10/s01-s04；删掉 S-4 保持现行 2 条 E0345，不扩大范围 |
 | 2026-12-02 18:21:10 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 bb048bf8 |
 | 2026-12-02 18:27:37 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-slice-c-solver-design |
+| 2026-12-02 18:32:18 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md |
 
 ## 主控实测
 
