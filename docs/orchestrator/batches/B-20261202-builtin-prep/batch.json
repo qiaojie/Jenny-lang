@@ -1,0 +1,47 @@
+{
+  "batch_id": "B-20261202-builtin-prep",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261202-builtin-prep-1",
+      "title": "Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5）",
+      "handoff_path": "docs/handoff/T-20261202-builtin-prep-1.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261202-builtin-prep-2",
+      "title": "Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170）",
+      "handoff_path": "docs/handoff/T-20261202-builtin-prep-2.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261202-builtin-prep-1"
+      ]
+    },
+    {
+      "id": "T-20261202-builtin-prep-3",
+      "title": "Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）",
+      "handoff_path": "docs/handoff/T-20261202-builtin-prep-3.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261202-builtin-prep-2"
+      ]
+    }
+  ]
+}

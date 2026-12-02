@@ -1,0 +1,74 @@
+# 批次 `B-20261202-std-prep-frontend` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+> 本附录专门给项目负责人阅读。**附 1** 用人话讲清本批次的目标与方案；**附 2** 由编排器在每完成一步后自动追加人话过程、本地时间与耗时/Token 账单；**附 3** 汇总最终结果与需你留意的事。
+
+### 附 1. 任务目标、背景与实施方案
+
+本批次一单，落地 `P-36 v2` 拍板后的标准库开工前**纯前端静态清障切片 `Std-Prep-Frontend`**（原 `Std-Prep-DropEff` 中的 `D133` 已于 `6f53a97c` 独立验收合入，本批次聚焦红队实测新检出的 **`D339`** 与 **`D340`**）。实施 **`gemini-4-neon-high`**，验收 **`opus-high`**，带第 0 步。
+
+- **零冲突并行窗口：** 本批次完全不触碰 `compiler/runtime/*`（`jrt.ts`）与 `library/builtin/*.jni`，可与轨 B **`B-20261201-jrt-profiler-a1`** 及主线 `S2.8` **同时并行开跑**；抢在切片 C 大改 `decl_check/` 之前合入可避免后续合并冲突。
+
+#### 任务：`T-20261202-std-prep-frontend` —— 堵住白盒容器跨线程漏洞与标准库效果断边（`D339`），打通容器双 `impl` 配对与门面封装（`D340`）
+
+- **要解决什么问题？**
+  1. **白盒容器硬编码隐患（`D339` 前半）：** 编译器此前把尚未实现的 `"VecDeque"`、`"HashMap"`、`"LruCache"` 按名字硬编码进了内建白盒表 `WHITE_BOX`——不仅让内部持线程私有 `handle(own)` 的 `LruCache` 逃过跨线程 `Send` 检查，还会让未来装着 `gc` 对象的标准库 `HashMap` 落入 `jrt` 未实现的白盒分支触发内部断言崩溃。
+  2. **非宿主 `std.*` 模块效果断边（`D339` 后半）：** 效果推导器此前遇到不在 6 个系统模块名单里的 `import std.*`（如 `std.time`、`std.collections`）直接跳过，导致模块内真实发生的能力或句柄分配事实完全不往调用方传。
+  3. **标准库双轨容器与两级门面的三处编译障碍（`D340`）：** ① `HashMap` 在 `.jni` 和 `.jn` 同时写“任意 `V` 的 `with/modify`”与“`V: Clone` 专属的 `get`”两个 `impl` 块时，配对合并器因键不含约束把两边方法混在一起触发编译器崩溃；② 门面 `mod.jn` 私有导入子模块会把内部扩展 Trait 泄漏给外部包；③ 任何导入 `std.mem` 的包跑 `jenny run` 都会被 `std/mem/mod.jni` 的存量测试段卡红。
+- **打算怎么做？**
+  - 把 `WHITE_BOX`（及 `next/02 §5.1` 第 8 行、`gc_typeinfo`）严格收紧为仅内建 `Vec` 与 `SlotBuf`，让纯 `.jn` 标准库容器自然按字段归纳；
+  - 让效果推导器对非硬编码标签的 `std.*` 模块照常建立真实模块调用边，清理 `library/std/Tapestry.toml` 非规范旧标签；
+  - 为配对与代码生成实体键补上规范化泛型约束签名（同时保住 `.jni`/`.jn` 约束写错时的 `E0114` 报错），隔离私有 `import` 的扩展 `impl`，并修通 `std.mem` 测试段。
+
+#### 开跑
+
+推送本批次基准到 `origin/develop` 后，运行 `node tools/orchestrator.ts run B-20261202-std-prep-frontend`。
+
+#### 详细文档链接
+- 交接单：[T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+- 架构提案：[stdlib_architecture_and_rust_parity_proposal.md](../../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`P-36 v2`）
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+<!-- ORCH:END:human_summary -->
