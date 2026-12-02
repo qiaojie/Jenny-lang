@@ -114,19 +114,6 @@
 
 ---
 
-## 完成情况汇总（返工）（agy-code，2026-12-02）
-
-- **状态：** 🔎 自检通过，待独立验收
-- **返工提交：** `2f9fbd1e`（测试锁补强与清单/台账同步；实现代码零改动）；随后落地本返工日志与汇总提交。
-- **返工清单落实：**
-  1. 新增 `E18` #136（带 `drop` 钩子的 `gc` 枚举载荷直达 `gcRelease` 本层二次故障分支，覆盖 `off` / `stress` 双档与外层拆除态子用例），逐条断言 `FAULT_DURING_TEARDOWN` 与“原故障 `ENUM_SECOND_FAULT`”、队列其余对象 `sib` 未运行/未置 `DEAD`/`rc=0`/留在 `destroyQueue`、`cur` 不在 `pendingFree`、`teardownCursor.phase === "Fatal"`、`claimedFullCleanup === false`、`fault` 级 `diag_event` 恰好 1 条。
-  2. 导出副本实测 **M1**（`gcRelease` 本层二次故障分支改按首故障续排 → `exit_code=1`，`actual: 'ENUM_SECOND_FAULT', expected: 'FAULT_DURING_TEARDOWN'`）与 **M7**（该分支去掉 `commitTeardownFatal` 只抛 → `exit_code=1`，`actual: 'Idle', expected: 'Fatal'`）两刀均精准变红。
-  3. 改正 `E20` #155：改用内联 `new gc` 构造（子对象 `rc=1` 真正经 `destroyQueue` 排空）并同组补入带 `drop` 钩子的 `gc` 枚举载荷端到端用例（`compileChecked` 零诊断前置、`normal` / `stress` 双档）；merge-base（`origin/develop = 9ec7f5e6`）导出副本实测对照证实基线 `second_fault_aborts` 跑 4 次钩子（`HEAD` 2 次）、`enum_hook_second_aborts` 跑 3 次钩子（`HEAD` 2 次），在基线上明确失败。
-  4. 改正任务日志 §2.3 V1 描述并补记 M1 / M7 与基线对照实测；同步 `regression_catalog.md`（`E18` 136、`E20` 155）与 `D332` 状态轨迹（只追加）。
-- **返工提交态实测（`HEAD = 2f9fbd1e` 导出副本）：** `node tools/regress.ts` **44 / 44 通过**（`E18` 136 passed、`E20` 155 passed、`E19` tsc 0 错误、`E37` 15/15、`E43` 0 违规）；`--catalog` 309 / 309 一致。详见 [`docs/log/tasks/T-20261202-d332-release-abort.md`](../log/tasks/T-20261202-d332-release-abort.md) §5。
-
----
-
 ## 验收结论
 
 - **结论：** 退回返工
@@ -137,3 +124,16 @@
   1. 新增用例让钩子故障不经 `dropValue("rec")`、直达 `gcRelease` catch（如带 `drop` 钩子的 `gc` 枚举载荷），断言故障名、原故障名、队列其余对象未析构、`cur` 不入 `pendingFree`、`Fatal`、`claimedFullCleanup=false`、fault 级 `diag_event` 恰好 1 条；实测 M1、M7 两刀变红并记输出行。
   2. 改正 `E20` #155：内联 `new gc` 构造使子对象 `rc = 1`、真正经 `destroyQueue` 排空，改正注释，并在日志写明该用例在基线上会失败。
   3. 改正任务日志 §2.3 V1 描述（实际撤回的是整段 catch），补记 M1 / M7。
+
+---
+
+## 完成情况汇总（返工）（agy-code，2026-12-02）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **返工提交：** `2f9fbd1e`（测试锁补强与清单/台账同步；实现代码零改动）；随后落地本返工日志与汇总提交。
+- **返工清单落实：**
+  1. 新增 `E18` #136（带 `drop` 钩子的 `gc` 枚举载荷直达 `gcRelease` 本层二次故障分支，覆盖 `off` / `stress` 双档与外层拆除态子用例），逐条断言 `FAULT_DURING_TEARDOWN` 与“原故障 `ENUM_SECOND_FAULT`”、队列其余对象 `sib` 未运行/未置 `DEAD`/`rc=0`/留在 `destroyQueue`、`cur` 不在 `pendingFree`、`teardownCursor.phase === "Fatal"`、`claimedFullCleanup === false`、`fault` 级 `diag_event` 恰好 1 条。
+  2. 导出副本实测 **M1**（`gcRelease` 本层二次故障分支改按首故障续排 → `exit_code=1`，`actual: 'ENUM_SECOND_FAULT', expected: 'FAULT_DURING_TEARDOWN'`）与 **M7**（该分支去掉 `commitTeardownFatal` 只抛 → `exit_code=1`，`actual: 'Idle', expected: 'Fatal'`）两刀均精准变红。
+  3. 改正 `E20` #155：改用内联 `new gc` 构造（子对象 `rc=1` 真正经 `destroyQueue` 排空）并同组补入带 `drop` 钩子的 `gc` 枚举载荷端到端用例（`compileChecked` 零诊断前置、`normal` / `stress` 双档）；merge-base（`origin/develop = 9ec7f5e6`）导出副本实测对照证实基线 `second_fault_aborts` 跑 4 次钩子（`HEAD` 2 次）、`enum_hook_second_aborts` 跑 3 次钩子（`HEAD` 2 次），在基线上明确失败。
+  4. 改正任务日志 §2.3 V1 描述并补记 M1 / M7 与基线对照实测；同步 `regression_catalog.md`（`E18` 136、`E20` 155）与 `D332` 状态轨迹（只追加）。
+- **返工提交态实测（`HEAD = 2f9fbd1e` 导出副本）：** `node tools/regress.ts` **44 / 44 通过**（`E18` 136 passed、`E20` 155 passed、`E19` tsc 0 错误、`E37` 15/15、`E43` 0 违规）；`--catalog` 309 / 309 一致。详见 [`docs/log/tasks/T-20261202-d332-release-abort.md`](../log/tasks/T-20261202-d332-release-abort.md) §5。
