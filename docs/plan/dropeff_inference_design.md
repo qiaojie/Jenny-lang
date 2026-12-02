@@ -444,3 +444,21 @@ G4 时任务日志逐号填 `文件:行号`；省略任何一条先请示用户�
 - `trivialAssoc` 改经 `bound_alias.expandAssocTypeBounds` 读关联类型约束（`E40` 唯一入口）。
 
 单测经 `CheckReport.effects`（新增可选字段）读 `dropCalls` / `typeDropEff`。
+
+### 10.11 返工修订（2026-12-02 验收退回 `B1`～`B5`）
+
+验收报告：[`2026-12-02_dropeff_inference_acceptance.md`](../tests/2026-12-02_dropeff_inference_acceptance.md)。下面每条都是根本解决，没有按语法形状补丁。
+
+1. **`B1`：`own` 移出必须有去向。** `own <位置>` 把值从绑定移出，成为一个右值。之前它只在被 `drop` / 消费模式接管时记析构点，否则既不记、也没人认领。现在 `noteTemp` 把 `own <位置>` 与其他右值一样登记为语句级临时值，`claimTemp` 沿 `own` 链认领（`own <位置>` 登记在 `own` 节点上，冗余的 `own <右值>` 登记在内层右值上）。没被移交位认领的，在语句出口按 FC-6 记析构点。裸 `own r`、`(own h).fd`、`val _ = own r`、无 `own` 子绑定的解构、`if (own p) is …`、`match own p` 都落在同一条规则上。
+2. **`B2`：所有泛型调用形态走同一条 `recordGenericCall`。**
+   - 用户算符：decl_check 的 `opCallOf` 只有探查，没有写 `inst.call`（算符按运行期分派，`inst.call` 有多个后端读者）。新增 `Inst.opCall`，只由效果推导读，避免影响发射。`==` / `+` / 一元 `-` / `[]` / `[]=` / `op=` 都按它登记泛型调用边。
+   - 值位 `mod.fn`：与裸名作值同构，登记 `genericCalls`（实例化未知，按 FC-5 保守展开）。
+   - `mod.Type.f`：`modTypeAssoc` 按声明身份键（声明模块 + 类型名）查方法表，本模块没有时沿 `pub import` 重导出边找声明模块（与 `memberOf` 同口径）。首版拿裸类型名查，从未命中，一直落到按方法名兜底；包门面 `mid.Holder.eat(123)` 会把同包 `Other.eat` 也算进来，由 `E0204-P33` 见证。
+   - 兜底分支（接收者类型解不出时按同名方法全集）同样带 `x.inst?.call`。
+3. **`B3`：trait 默认体的 `Self` 是参数。** 默认方法节点（`implDecl === null && ownerType !== null`）体内 `Self` / `Self.Assoc` 的析构记为 `dropCalls`，不在 trait 声明包里展开成全部 impl 的钩子。
+   - 调用点按接收者实例化：`instTyMapping` 从 `inst.recvTy` 取 `Self`；约束方法调用经 `linkTraitDefault` 补带 `Self` 映射的边。
+   - impl 未覆写、继承默认方法时，在该 impl 上按 `Self = forType` 实例化。超出 trait 声明包授予的部分报 `E0506`，位置是 impl 声明。
+4. **`B4`：析构边记住类型的提供路径。** `DropCx.via` 记从被析构类型展开到钩子时经过的声明包，钩子与析构边都带这个集合。Gate 1b 对其中每个不是持有方本包的包，取持有方到它的直接依赖边核对。不是直接依赖的跳过，交给中间包自己的门禁。`std` 回退抽成 `dropEdgeGrant`，由单测 D133-9 见证；std 目前没有带钩子的类型，所以没有端到端语料。门面重导出仍按 `D344` 另行处理。
+5. **`B5`：撤回变异见证。**
+   - `W1`：D96 不变式（`decl_check/synth.ts` `rewriteOptChain`）在定型时已把 `T ! E` 上的 `?.` 改写成 `FieldExpr(PropagateExpr(x))`，`ownership_checker` 里 `optional && TypeResult` 两处分支不可达，所以撤回无观察效果。这两处已删去，失败边由 unwrap 分支记，由 `E0204-N61` 见证。
+   - `W2`～`W5` 各补见证语料或单测（`N62`、`P31`、D133-9、`N63`）。

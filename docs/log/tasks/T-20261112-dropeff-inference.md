@@ -52,12 +52,12 @@
 | FC-7 / FC-17 | `ownership_checker.ts:1237`、`:1243`（抛出） | 内建容器 `mut` / `own self` 方法缺 `drops` 契约标记即内部错误 |
 | FC-8 | `ownership_checker.ts:1643`（`never` 穷尽开关）+ `noteDrop` / `dropFrame` / `dropAll` 单一入口 | 新语句 / 出口形态漏接即编译失败 |
 | FC-9 | `ownership_checker.ts:1113`～`1115`（`bindingMayDrop`） | 钩子内 `self` 不重复计入 |
-| FC-10 | `ownership_checker.ts:1290`（`phiMoved`） | 汇合按 `some` 合并 `mayLive` |
+| FC-10 | `ownership_checker.ts:1302`（`phiMoved` 里的 `slot.mayLive = alts.some(…)`） | 汇合按 `some` 合并 `mayLive` |
 | FC-11 | `ownership_checker.ts:1099`（`dropAll` 岛下界）、`:1148`（`noteExitEdge`）、`:1570`（`checkClosureBody`） | 闭包体出口不析构外层帧（结构保证） |
 | FC-12 | `effect_inferencer.ts:1525`（`cx.seen`） | 递归类型展开去重 |
 | FC-13 | `effect_inferencer.ts:1397` | 钩子表从全部节点建，不漏跨包钩子 |
 | FC-14 | `effect_inferencer.ts:1971` | `@tls static` 类型分解的 gap 记跳过 |
-| FC-15 | `effect_inferencer.ts:1595` | 投影路径选不中成员即 gap |
+| FC-15 | `effect_inferencer.ts:1595` | 投影路径选不中成员时退回整个基类型 `t`，保守多计（不记 gap） |
 | FC-16 | `effect_inferencer.ts:1453` | 别名展开深度上限 |
 
 **计入点 `noteDrop` 站点：** 作用域 `ownership_checker.ts:1091` / `:1124`；临时值 `:1131` / `:1227`；`for own` `:1139`；出口边 `:1151` / `:1280`；擦除 `:1176`；`drops` `:1245`；覆写 `:1862`～`1864` / `:1996` / `:2018`；`drop` `:4813`；剩余部分 `:4817`；构造 `:4848` / `:4857` / `:4980`。推导器 Gate 2 文案 `effect_inferencer.ts:1899`；Gate 1b `:1956`；`@tls` `:1964`～`1976`。`check.ts`：收齐 `:141` / `:144`；补齐遍跳过 `:200`；`withStampRollback` `:217`；位置键 `:274`；实例化索引 `:286`～`298`；`sigma.entry` `:302`。
@@ -133,3 +133,69 @@
 4. 其余新登记：`D343` 并行的“传递钩子”判断（结构债）、`D344` Gate 1b 门面重导出边、`D345` 蓝图摘要对比工具缺失、`D346` 普通 `std` 方法调用 Gate 1b 缺口。
 5. 泛型钩子经约束方法调用再触及能力的组合未单独写语料（`dropCalls` 与约束方法边各自有覆盖）。
 6. 配对侧延后（偏离第 3 条）的边界待验收线确认是否可接受。
+
+## 返工（2026-12-02，验收退回 `B1`～`B5`）
+
+验收报告：[`2026-12-02_dropeff_inference_acceptance.md`](../../tests/2026-12-02_dropeff_inference_acceptance.md)。设计修订见[设计卡](../../plan/dropeff_inference_design.md) §10.11。下面每项都是**根本解决**，没有临时补丁。
+
+### 修了什么（行号对提交 `c213640d`）
+
+| 项 | 根因 | 修法 | 位置 |
+| :--- | :--- | :--- | :--- |
+| `B1` | `own <位置>` 移出后不是临时值，没被认领也不记析构点 | `noteTemp` 把它登记为语句级临时值，`claimTemp` 沿 `own` 链认领；未认领的在语句出口计入（FC-6 同一条规则） | `ownership_checker.ts:1191`、`:1218` |
+| `B2` ① | 用户算符没有 `inst.call`（运行期分派），推导器拿不到实例化 | decl_check 在算符调用点写 `Inst.opCall`（只有效果推导读，不碰后端的 `inst.call` 读者）；一元 / 二元 / `[]` / `[]=` / `op=` 都按它走 `recordGenericCall` | `decl_check/operators.ts:403`；`effect_inferencer.ts:1014`、`:1022`、`:1029`、`:1221`、`:1223` |
+| `B2` ② | 值位 `mod.fn` 没登记 `genericCalls` | 与裸名作值同构 | `effect_inferencer.ts` 值位 `FieldExpr` 的 `a.kind === "mod"` 分支 |
+| `B2` ③ | `mod.Type.f` 没有专门识别；兜底分支没传 `inst` | `modTypeAssoc` 按声明身份键查、沿 `pub import` 重导出边找声明模块；兜底分支传 `x.inst?.call` | `effect_inferencer.ts:1123`、`:1131`、`:1000` |
+| `B3` | trait 默认体按全部 impl 目标展开 `Self`，钩子挂到上游 trait 包 | `Self` 析构记 `dropCalls`；调用点按接收者实例化（`instTyMapping` 取 `recvTy`、`linkTraitDefault`）；继承默认方法的 impl 上按 `Self = forType` 核对 trait 声明包授予，超出报 `E0506` | `effect_inferencer.ts:822`、`:1521`、`:1539`、`:1579`、`:2141`～`2161` |
+| `B4` | Gate 1b 析构边只取钩子所在包的边 | 析构边带类型提供路径 `via`（展开时经过的声明包），逐个直接依赖边核对；`std` 回退抽成 `dropEdgeGrant` | `effect_inferencer.ts:1529`、`:1760`、`:2088` |
+| `W1` | D96 定型时已把 `T ! E` 上的 `?.` 改写成 `?` + 字段，`optional && TypeResult` 分支不可达 | 删去两处死分支，注释指向 unwrap 出口（`:4754`） | `ownership_checker.ts` `notePlaceFailEdges`、`case "field"` |
+
+**返工中自查发现并修掉的一处**：`modTypeAssoc` 首版拿裸类型名查方法表（表按声明身份键登记），从未命中，一直落到按方法名兜底。所以首轮变异 `B2c` 存活。经包门面的 `mid.Holder.eat(123)` 会把同包 `Other.eat` 的析构也算进来，误报 `E0204`。已改为声明身份键并沿重导出边查，由 `E0204-P33` 见证。
+
+### 新增见证
+
+- **语料**：`E0204-N44`～`N63`（20 条）、`P26`～`P34`（9 条）、`E0506-N2`、`P2`，共 31 条。
+  - 旧树（`9e9a30fd` 导出）上：`N44`～`N60` 全部漏报；`N58`、`N59` 少 `E0506`；`E0506-N2` 报成上游 `E0204`；`P28`、`P33`、`P34` 误报 `E0204`。
+  - `N61`～`N63`、`P30`、`P31` 是 W 刀的变异见证，旧树本来就对。
+- **单测**：D133-8（trait 默认体 `Self` 进 `dropCalls`）、D133-9（`dropEdgeGrant` 三种情形）、D133-10（`own` 链认领）。
+
+### 撤回变异（导出副本 `git archive 064c37f0`，逐刀改一处、跑 `spec_corpus` 与 `dropeff_tests`、复原）
+
+| 刀 | 撤回内容 | 变红 |
+| :--- | :--- | :--- |
+| W1′ | unwrap 失败边 `noteExitEdge`（`T ! E` 上 `?.` 现在走这里；原 W1 的分支已删） | `E0204-N22`、`N61` |
+| W2 | `placeCall` 覆写的三处 `noteDrop` | `N62` |
+| W3 | `catch` 的 `valueFromCond` 转发 → `tails` | `P31` |
+| W4 | `dropEdgeGrant` 的 `std` 回退 → `undefined` | 单测 D133-9（std 没有带钩子的类型，无端到端语料） |
+| W5 | `*g = v` 覆写路径上的 `{ kind: "deref" }` | `N63` |
+| B1a | `noteTemp` 的 `own` 分支 | `N44`～`N50` |
+| B1b | `claimTemp` 沿 `own` 链 | `P34`；单测 D133-10（首轮存活，补单测后变红） |
+| B2a | `opCall` 写入 | `P27`、`P32` |
+| B2b | `opCall` 读取 | `P32`（首轮存活：入口模块有位置键补齐，补了非入口正例） |
+| B2c / B2c′ / B2c″ | `modTypeAssoc` 整体 / 声明身份键 / 沿重导出边 | 各自 `P33`（首轮存活，见上） |
+| B2d | 值位 `mod.fn` 登记 | `N56` |
+| B2e | 兜底分支的 `inst` | `P34`（首轮存活：补 `if` 表达式作接收者的非入口正例） |
+| B3a | `linkTraitDefault` | `N59` |
+| B3b | 继承默认方法的 `E0506` 核对 | `N58`、`N59`、`E0506-N2` |
+| B3c | 默认体 `Self` 参数化 | `N58`、`N59`、`E0506-N2`；D133-8 |
+| B4 | `via` 路径 → 只取钩子包 | `N60` |
+
+首轮在 `c9b3250f` 导出副本上跑 16 刀：W1、B2b、B2c 存活；B1b、B2e 锚点没对上；W2 变异写法有语法错误，不计。补见证后，在 `064c37f0` / `c213640d` 上 18 刀全部变红。
+
+### G4 实测（导出 `c213640d` / `0155e23a`，链接 `node_modules`；基准 `cfec213f`；`0155e23a` 只比 `c213640d` 多删一行语料标注）
+
+| 项 | 结果 |
+| :--- | :--- |
+| `regress --full`（导出 `c213640d`） | 43/44。唯一红项是 E16 的 `E0204-P34`：`// exec:` 标注多余（实跑干净），已在 `0155e23a` 删去 |
+| `regress --full`（导出 `0155e23a`，返工最终态） | 44/44（含 `spec_corpus --cross-check`），总耗时 208.6 秒；E16 2875 条：run 2853/2853、gap 18、known 4 |
+| `regress --catalog` | 309/309 一致 |
+| `fuzz.ts --n 3000 --seed 20280032`（种子按 `fuzz_seeds.json` `next_seed` 领取并登记） | 变异体 1979：接受 312，健全性缺陷 0（内存）/ 0（类型），审计缺陷 0 |
+| `patch_census`（`python3 docs/tests/patch_census.py <当前>/compiler <基准>/compiler`） | 只有 `ownership_checker.ts` S +1，就是首轮已登记的 `??` 透传；返工没有新增 S / F / T / R / W / K / G |
+| `skip_gate --census` | 被接受单元四类完全相同（reported 6、gated 0、external 79、capability 0）。全部单元 capability 125 → 126：多出的一次在新语料 `E0204-N56`（被拒单元），是 decl_check 的 `typeSame/unbound`（泛型函数值对 `fn` 类型），不是本单代码 |
+| `impact_scan`（普通 / `--allow-vnext`） | 两档都是：可比 6878 个文件，新增拒绝 0、新增接受 0、其他变化 0 |
+
+影响面预测不变：新增 `E0204` / `E0506` 只出现在本单新语料上。
+
+```json impact-predict
+{"expected_new_reject": [], "expected_new_accept": [], "expected_other_change": []}
+```

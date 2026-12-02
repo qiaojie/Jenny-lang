@@ -69,3 +69,38 @@
   3. **`B3`（Major 跨包职责倒置 + `E0506` 漏报——Trait 默认方法体内 `Self` 析构污染上游包）**：`selfTypesOf` 将全包图所有 `impl` 目标的钩子直接挂到上游 `TraitDecl` 默认方法节点上，导致上游零依赖纯包 `tr`（`allow_effects = []`）定义 `fn consume(own self) -> void {}`、下游包写 `impl Sink for WrapRes {}` 时，不在下游 `impl` 报 `E0506`，反而在上游 `tr/pkg.jni` 错报 `E0204`。`Trait` 默认方法体的 `Self`（及 `Self.Assoc`）须按参数化 `dropCalls` 建模并在调用点与未覆写 `impl` 的 `E0506` 处实例化。
   4. **`B4`（Major 规范符合度——`core/04` §5.4 跨包门禁 1b 提供包取错）**：直接依赖 `mid` 自身定义公开复合类型 `pub struct OuterWrap { inner: lib.Res }`（非门面重导出），`app` 对 `mid` 依赖边授 `[]` 并析构 `mid.OuterWrap` 时，Gate 1b 查内层 `lib` 得 `undefined` 漏报 `E0204`。析构边须保留被析构类型的提供包身份，按“持有方 → 提供该类型的直接依赖边”核对配额。
   5. **`B5`（Major 撤回变异 5 刀存活）**：单点撤回 `W1`（`T ! E` 上 `?.` 失败出口边）、`W2`（`placeCall` `get_mut()?.f = v` 覆写）、`W3`（`CatchExpr` `valueFromCond` 临时值转发）、`W4`（Gate 1b 析构边 `stdGrant` 回退）、`W5`（`*g = v` 写穿覆写）在 `dropeff_tests` + 2844 条语料下全部存活；须逐分支补齐证人用例并在导出副本确认撤回变红（返工新 Fuzz 种子请从 `docs/tests/fuzz_seeds.json` 的 `next_seed` 领号）。
+
+---
+
+## 返工完成情况（claude-code，2026-12-02）
+
+- **状态：** 返工自检通过，待独立验收。详见[任务日志](../log/tasks/T-20261112-dropeff-inference.md)“返工”一节、[设计卡](../plan/dropeff_inference_design.md) §10.11。
+- **提交：**
+  - `c9b3250f`：B1～B4 修复；
+  - `bcc1266f`：语料与单测；
+  - `064c37f0`：`mod.Type.f` 声明身份键与重导出、删去 W1 不可达分支；
+  - `c213640d`：补见证 P34 与 D133-10；
+  - `0155e23a`：P34 标注；
+  - 本次 `docs` 提交。
+  - 未推送。
+- **B1～B5 逐项（全部为根本解决）：**
+  1. **`B1`**：`own <位置>` 移出后登记为语句级临时值，移交位沿 `own` 链认领，未认领的在语句出口计入。裸 `own r`、投影、无 `own` 子绑定的解构、`if (own p) is`、`match own p` 都走同一条规则（`E0204-N44`～`N50`，近邻正例 `P26`）。
+  2. **`B2`**：
+     - 用户算符的调用点由 decl_check 写 `Inst.opCall`。算符没有 `inst.call`，验收报告的前提与代码不符；另设字段，是为了不影响后端的 `inst.call` 读者。
+     - 值位 `mod.fn`、`mod.Type.f`、兜底分支都走 `recordGenericCall`（`N51`～`N57`；`P27`、`P28`、`P32`～`P34`）。
+     - 返工中自查发现 `mod.Type.f` 首版的键不对、从未命中，已修（`P33`）。
+  3. **`B3`**：trait 默认体的 `Self` 析构记 `dropCalls` 参数，调用点按接收者实例化。继承默认方法的 impl 按 `Self = forType` 核对 trait 声明包授予，超出报 `E0506`（`E0506-N2`、`P2`；`E0204-N58`、`N59`；单测 D133-8）。
+  4. **`B4`**：析构边带类型提供路径，Gate 1b 逐个直接依赖边核对（`N60`、`P29`）。`std` 回退抽成 `dropEdgeGrant`，由单测 D133-9 见证。std 目前没有带钩子的类型，所以没有端到端语料。
+  5. **`B5`**：
+     - W1 的分支经查不可达：D96 在定型时已把 `T ! E` 上的 `?.` 改写成 `?` + 字段。已删去，由 unwrap 出口记，撤回它时 `N61` 变红。
+     - W2～W5 与 B1～B4 新分支共 18 刀，在导出副本上全部变红。
+- **告知项已处理：**
+  - 日志 FC-10 改为 `:1302`，FC-15 措辞改为“退回整个基类型、保守多计”；
+  - fuzz 种子 `20280032` 已按 `next_seed` 领取并登记。
+- **G4（导出副本）：**
+  - `regress --full` 44/44（`0155e23a`）；
+  - `--catalog` 309/309；
+  - fuzz 缺陷 0 / 0、审计 0；
+  - `patch_census` 与首轮相同（只有已登记的 S +1）；
+  - `skip_gate --census` 被接受单元四类不变；
+  - `impact_scan` 两档 6878 个可比文件零变化。

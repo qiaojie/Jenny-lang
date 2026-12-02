@@ -28,7 +28,7 @@
 | [**D130**](#d130) | `W0202` 增量构建摘要差分缺少 CLI 驱动入口 | 规范待补清点 | 构建驱动 / CLI | ⚪ 能力缺口 | 开放 | 增量构建（待排期） |
 | [**D131**](#d131) | `async fn drop` 与钩子内 `.await` 未报 `E0222` | 规范待补清点 | sema / 钩子检查 | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
-| [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 待验收 | `T-20261112-dropeff-inference` 自检通过，待独立验收 |
+| [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 待验收 | `T-20261112-dropeff-inference` 验收退回后返工自检通过，待独立验收 |
 | [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 开放 | 推导引擎重构 |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 开放 | C99 后端前 |
@@ -363,6 +363,8 @@
   - 开放（已有交接单，等派发）
   - 开放（2026-12-02 `claude-code` 开工，结构设计卡 v1 [`dropeff_inference_design.md`](../plan/dropeff_inference_design.md) 待验收线评审；分支 `DropEff`）
   - → **已修，自检通过待独立验收**（2026-12-02 `claude-code`，[任务日志](../log/tasks/T-20261112-dropeff-inference.md)；根本解决：σ 析构点事实 + `DropEff` 分解 + `dropCalls` 实例化，`core/04` §5.4 第 6 行按用户裁定补“及栈闭包字面量”；语料 `E0204-N11`～`N43`、`P10`～`P25`，单测 `tests/sema/dropeff_tests.ts`）
+  - → 验收退回返工（2026-12-02 `agy-acceptance`，[验收报告](../tests/2026-12-02_dropeff_inference_acceptance.md)：`B1` 未认领 `own` / 无 `own` 子绑定的消费解构漏记，`B2` 用户算符 / 模块限定函数值 / `mod.Type.f` 未走泛型实例化管道，`B3` trait 默认体 `Self` 污染上游包且漏 `E0506`，`B4` Gate 1b 提供包取错，`B5` 撤回变异 5 刀存活）
+  - → **返工已修，自检通过待独立验收**（2026-12-02 `claude-code`，均为根本解决：`own` 移出未认领计临时值；算符调用点 `inst.opCall`；`mod.Type.f` 按声明身份键沿重导出边查；trait 默认体 `Self` 记 `dropCalls` 参数、调用点与继承 impl 实例化并报 `E0506`；析构边带类型提供包路径 `via` 逐边核对；`T ! E` 上 `?.` 的不可达分支删去。新增语料 `E0204-N44`～`N63`、`P26`～`P34`、`E0506-N2`、`P2`，单测 D133-8～10）
 
 ### D138
 
