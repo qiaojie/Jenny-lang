@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,9 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P02 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P03 | T-20261202-std-prep-frontend | 第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34：D340 #2 要求：门面 mod.j | 低 | 待处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — |
+| Q01 | T-20261202-std-prep-frontend | 规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34 | 待拍板 | — | [decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -73,6 +75,12 @@
 - **做了什么**：这一步只做了动手前的全面摸底与设计，没有写实现代码，也没有碰运行时或内建蓝图。我们把五个复现问题逐一实测确认，查清了全部根因，还在效果推导同一文件里顺带发现两处相邻同源缺口（模块限定类型关联调用被截胡、跨包调用标准库未回退标准库依赖配额），按规程一并纳入连带根治。整套零平行状态表的根治方案和影响面预测已写进任务日志并提交，没有待拍板的分歧，可以交验收线核对放行。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m14s · 测试耗时 0s · Token 455.5k（in 389.1k / out 66.3k / think 42.5k / cache 8.46M） · 1 轮
 - **相关产出**：提交 `cba0f28e` · [docs/log/tasks/T-20261202-std-prep-frontend.md](../../../log/tasks/T-20261202-std-prep-frontend.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-12-02 19:55:18 +09:00）
+
+- **做了什么**：这一步只读核对实施方的施工方案。白盒容器收紧、标准库效果传导、配对双 impl 的 ICE、std.mem 测试段这几块，方案方向对、触点也找全了。问题出在"私有 import 不得泄漏 Trait impl"这一项：实施方自己定了四条可见性规则，规范里没有对应条文，适用范围还从您拍板的"外部包"扩到了同一个包里的模块之间，并会影响泛型约束能否满足。这等于新增一条语言规则、扩大报错范围，所以请您先定下规则边界，再进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m · 测试耗时 0s · Token 2.76M（in 56 / out 22.1k / think 12.2k / cache 2.61M） · $1.95 · 30 轮
+- **相关产出**：[docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,9 +88,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 16m14s（Agent 16m14s + 测试 0s）
-- **累计 Token 与费用**：agy 455.5k
+- **结论**：当前等待你拍板（规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34）。
+- **总耗时拆解**：总 20m13s（Agent 20m13s + 测试 0s）
+- **累计 Token 与费用**：agy 455.5k · claude 2.76M ($1.95)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 §5.2，但铁律 3 要求受影响的规范同批切换，而 next/03 第 506、717 行和 core/05 第 89 行同样列出这三个容器为白盒，两条要求互相冲突；本轮在 step0_notes 中按铁律 3 裁断为同批同步措辞。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规则的规范落点，也没有安排规范条文更新；实施方因此只能自拟规则，同时把『待用户裁定项』写成『无』。验收线只能在第 0 步改判 NEED_HUMAN 补裁定。
 <!-- ORCH:END:human_summary -->
