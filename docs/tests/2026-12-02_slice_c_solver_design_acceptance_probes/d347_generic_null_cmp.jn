@@ -1,0 +1,9 @@
+// D347：null 实参落在泛型形参位、调用结果作比较操作数时零诊断放行
+// 规范：next/01 §3.5（D122）null 不参与类型实参推断；core/01 §1.1 `eqq(null, null)` 无法推出形参报 E0345
+// 期望（规范）：f1/f2/f3 各报 E0345；f4 为对照（直接 eqq(null, null) 已报 E0345）
+fn id<T>(x: T) -> T { return x }
+fn eqq<T: Eq>(a: T, b: T) -> bool { return a == b }
+fn f1() -> i64 { val b: bool = id(null) == null  return 0 }
+fn f2() -> i64 { val b: bool = id(null) == 5  return 0 }
+fn f3(o: i64?) -> i64 { val b: bool = id(null) == o  return 0 }
+fn f4() -> i64 { val b: bool = eqq(null, null)  return 0 }

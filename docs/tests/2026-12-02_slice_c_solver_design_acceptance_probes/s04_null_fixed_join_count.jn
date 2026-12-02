@@ -1,0 +1,3 @@
+// 设计卡合一表 `Free(?null) ⊔ Fixed(i64)` 写“报 E0345（与 HEAD 一致）”
+// HEAD 实测：E0345 ×2（臂间不相同 1 条 + null 进 i64 1 条），卡未写条数口径
+fn f(c: bool, x: i64) -> i64 { val b: bool = (if c { null } else { x }) == 1  return 0 }

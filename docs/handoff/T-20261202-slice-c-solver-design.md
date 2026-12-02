@@ -116,3 +116,12 @@
   - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态退出码 `0` 校验（见提交后实测）
   - A.3 / A.5 / A.6 基线实测数据均基于 `HEAD = b0381a12` 实跑记录于设计卡与任务日志，零源码改动。
 
+
+## 验收结论
+
+- **结论：** 待用户裁定
+- **验收方 / 日期：** `claude-acceptance`，2026-12-02；报告 [`2026-12-02_slice_c_solver_design_acceptance.md`](../tests/2026-12-02_slice_c_solver_design_acceptance.md)，留出探针 [`2026-12-02_slice_c_solver_design_acceptance_probes/`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/)
+- **通过的部分：** 抽查 35 处 `文件:行号` 全部准确；`patch_census`（对 `r15-s4-accepted`）、E27/E28/E29、`SH/` 88 格、`spec_corpus` 2,795 条、`D139` 544 项都与卡一致；A.5 分类抽查 7 条均同意；离线对拍、不在生产代码里双跑的方案同意。
+- **挂起原因：** 合一表手推与 HEAD 实测有分歧——① `?null` 与 `?int` 合流，卡写报 E0312，HEAD 与规范都报 E0345（卡错，需修）；② `(if c { (x, 1) } else { (2.5, 3) })`，卡的样例报 E0313，HEAD 报 E0345（现行实现自身不一致，要裁定以哪个为准）；③ `id(null) == null` 等，HEAD 零诊断接受，规范（`D122`）要求报 E0345（新登记 `D347`，要裁定是否随切片 C 改正）。卡写“待用户裁定项：无”不成立，按本交接单“需要停下来问”第 2 条停下。
+- **新登记台账：** `D347`、`D348`（基线既有，范围外）。
+- **返工清单（用户裁定后交实施线）：** 修 §3.1.3 合一表 `?null` 行（与 `?int` 合流报 E0345；`?null` 落在泛型形参位只报 E0345，不另报 E0312）；B.5 补条数口径（如 `s04` 的 2 条 E0345）；`noteCall` / `noteCtor` 计数改为 21；§2.2 `slots` 如实说明 `patch_census` 怎样计，不得写成绕开统计正则；把用户对 ② ③ 的裁定写进 `## 待用户裁定项` 的处理结果和 `C-2` / `C-3` 白名单；A.5 补 `D348` 的评估。

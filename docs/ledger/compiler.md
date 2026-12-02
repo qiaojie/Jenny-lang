@@ -137,6 +137,8 @@
 | [**D339**](#d339) | `predicates.ts` `WHITE_BOX` 硬编码 `"VecDeque"`/`"HashMap"`/`"LruCache"` 跳过字段归纳致含 `handle(own)` 容器误判 `Send=yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实漏传导 | `P-36` 红队评审探针 `R11b`/`R17`（`T-20261202-p36-p37-redteam-review`） | sema/predicates.ts + verify/effect_inferencer.ts | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批根治） |
 | [**D340**](#d340) | 配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉复制方法致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；`std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `run` | `P-36` 红队评审探针 `R09c`/`R01c`/`R11c`（`T-20261202-p36-p37-redteam-review`） | module/package.ts + call_sig.ts + library/std/mem/mod.jni | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批修复） |
 | [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
+| [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 开放 | 待用户裁定（是否随切片 C 白名单改正） |
+| [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 开放 | 推导引擎重构（切片 C，待设计卡纳入） |
 
 ## 条目详情
 
@@ -1944,6 +1946,32 @@
 - **修法 / 关闭条件**：若 `P-36` `Q3`（`BI1`）拍板采纳扩展 Trait 方案，在 `Builtin-Prep-3` 中一并打通 `TypeSlice` / `TypeArray` 的 `decl_index`、`member_access`（含 `BUILTIN_HOSTS` 默认方法查找）、`gen.ts` 静态字典直发与 `jrt.ts` 分派，并补齐模块限定函数值 `mod.fn` 的 `gen.ts` 代码生成
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `P-36` 红队评审检出；随 `BI1` 裁定纳入 `Builtin-Prep-3` 同批落地）
+
+### D347
+
+> **`null` 实参落在泛型形参位、调用结果作比较运算操作数时零诊断放行（违反 `D122` / `core/01` §1.1）**
+
+- **来源**：2026-12-02 `claude-acceptance` 验收 `T-20261202-slice-c-solver-design`（切片 C 结构设计卡）手推合一表时发现（[报告](../tests/2026-12-02_slice_c_solver_design_acceptance.md) §4；探针 [`d347_generic_null_cmp.jn`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn)）；merge-base `699aaf6a` 基线副本实测相同（本单纯文档，未改编译器）
+- **归属**：`compiler/src/verify/decl_check/`（比较运算操作数为泛型调用时的类型实参推断；`instantiateSig` 的 `D122` 规则在比较两侧未生效）
+- **运行违例**：否（误收：规范要求拒绝的程序被接受，`jrt` 可跑通；未见内存后果）
+- **现象**：`fn id<T>(x: T) -> T`，`val b: bool = id(null) == null`、`val b: bool = id(null) == 5`、`val b: bool = id(null) == o`（`o: i64?`）三处 `jenny check` 均零诊断；对照 `val b: bool = eqq(null, null)` 与 `val k: i64? = id(null)` 正确报 `E0345`。规范 next/01 §3.5（`D122`）：类型实参只能由 `null` 决定时必须显式写；core/01 §1.1“`eqq(null, null)` 无法推出形参仍报 `E0345`”
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn`（期望 4 条 `E0345`，实得 1 条，仅对照 `f4`）
+- **修法 / 关闭条件**：比较运算两侧的泛型调用与其他位置走同一条 `D122` 推断规则（`null` 不绑定类型形参，未定报 `E0345` 并附显式类型实参提示）；探针 `f1`～`f3` 各报 1 条 `E0345`；补 `spec_corpus` 反例。切片 C 设计卡 `FC-5` 按规范会自然改正此行为，属“现行实现与规范不一致”，是否计入切片 C 预期差异白名单待用户裁定
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
+
+### D348
+
+> **控制流壳直接作 `.as<T>()` 接收者时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`）**
+
+- **来源**：2026-12-02 `claude-acceptance` 验收 `T-20261202-slice-c-solver-design` 时写留出探针发现（[报告](../tests/2026-12-02_slice_c_solver_design_acceptance.md) §4；探针 [`d348_shell_cast_recv.jn`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn)）；merge-base `699aaf6a` 基线副本实测同样崩溃
+- **归属**：`compiler/src/verify/decl_check/`（`CastExpr` 接收者为无期望的 `if` / `match` 壳时的定型与 `ty` 写入）；覆盖断言 `verify/ty_coverage.ts`
+- **运行违例**：否（检查器内部崩溃，程序无法过检）
+- **现象**：`fn c1(c: bool) -> i64 { return (if c { 1 } else { 2 }).as<i64>() }` → `TyCoverageError: 内部错误：覆盖不变式不成立——decl_check 未报错，但 1 个值位置的表达式没有类型（CastExpr@…）`；`(if c { 1 } else { 2.5 }).as<i64>()`、`(if c { 1.5 } else { 2.5 }).as<i64>()` 同样崩溃；先绑定 `val y: i64 = if c { 1 } else { 2 }` 再 `y.as<i64>()`、以及 `(1 + 2.5).as<i64>()` 正常
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn`
+- **修法 / 关闭条件**：壳作 `CastExpr` 接收者时按无期望值位（自然型兜底）定型并写 `ty`，不得抛内部异常；`d348` 零诊断通过并能运行；补 `spec_corpus` 正例。与 `D282` / `D331` / `D327` 同属“值位节点漏写 `ty`”族，建议切片 C 设计卡 A.5 纳入评估
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
 
 ## 临时措施
 

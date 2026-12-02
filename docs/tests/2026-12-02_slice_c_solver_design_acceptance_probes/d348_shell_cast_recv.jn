@@ -1,0 +1,4 @@
+// D348：控制流壳直接作 `.as<T>()` 接收者时 check 抛 TyCoverageError（CastExpr 缺 ty）
+// 期望：零诊断通过（或稳定报码），不得抛内部异常；c3 为对照（先绑定再 .as 正常）
+fn c1(c: bool) -> i64 { return (if c { 1 } else { 2 }).as<i64>() }
+fn c3(c: bool) -> i64 { val y: i64 = if c { 1 } else { 2 }  return y.as<i64>() }
