@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
+| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261202-d332-release-abort | 验收线退回：新增 E18（或 E20 .jn，要过检查器零诊断前置）用例，让出队对象的钩子故障不经 dropValue("rec")、直达 gcRelease  | 低 | 待处理 | [issues/T-20261202-d332-release-abort.md](issues/T-20261202-d332-release-abort.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -94,6 +94,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-d332-release-abort。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m30s
 - **相关产出**：提交 `54dbe763`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-02 13:42:24 +09:00）
+
+- **做了什么**：这一单把 gc 对象引用归零连锁析构时“第二次出错就立即中止”落实了。我写了 16 个独立探针，覆盖导入、模块限定、同名遮蔽、蓝图配对和三条拆除路径，新代码全部按您的裁定在第二次故障处停下，也不再宣称已完整清理，没有发现安全问题。退回只是因为测试锁不住改动：故意把 gcRelease 里新写的“第二次故障就中止”那段改坏，现有两百多条测试仍然全部通过，只有我构造的“带析构钩子的枚举”探针能抓到。实施方新加的端到端用例换成旧代码也照样通过。请实施线补一条能真正走到这段代码的用例，并修正那条端到端用例，属于小返工。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m34s · 测试耗时 7m18s · Token 6.76M（in 106 / out 52.8k / think 21.7k / cache 6.52M） · $3.84 · 55 轮
+- **相关产出**：提交 `3a7370f3` · [docs/tests/2026-12-02_d332_release_abort_acceptance.md](../../../tests/2026-12-02_d332_release_abort_acceptance.md) · [docs/tests/2026-12-02_d332_release_abort_probes/README.md](../../../tests/2026-12-02_d332_release_abort_probes/README.md)（共 12 个探针文件） · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -101,9 +107,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d332-release-abort · D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 40m32s（Agent 34m2s + 测试 6m30s）
-- **累计 Token 与费用**：agy 765.6k · claude 997.1k ($1.27)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 57m24s（Agent 43m36s + 测试 13m48s）
+- **累计 Token 与费用**：agy 765.6k · claude 7.75M ($5.12)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d332-release-abort.md) · [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [详细流水](runs/T-20261202-d332-release-abort.md)
 - **需你留意的任务事项（共 3 项）**：
   - 同步收口 dropValue(rec) 在 inFinalizer && sweepState === null 下的 D332 遗留排空分支，并由 grep 自证旧分支与局部 escalated 变量清零。
