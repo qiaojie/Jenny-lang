@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
+| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,6 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-d342-shell-implicit-move | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 T-20261202-d342-shell-implicit-move.md / §用户已定第 2  | 低 | 已处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
 | P02 | T-20261202-d342-shell-implicit-move | 完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ：交接单 T-20261202-d342 | 低 | 已处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
+| P03 | T-20261202-d342-shell-implicit-move | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 五维探针表第 2 维要求构造 use pkg.{Item as Alia | 低 | 已处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -89,6 +90,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-d342-shell-implicit-move。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m52s
 - **相关产出**：提交 `dddfcf93`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-12-03 03:39:40 +09:00）
+
+- **做了什么**：这一单让编译器在 if/match/catch 和 ?? 的结果里遇到独占资源却没写 own 时直接报错。改之前这类代码能编译过，运行时会出现重复释放、读到已搬走的值等内存错误。我在基线和新版本上各跑了 40 组自己写的对抗用例，又把关键检查逐个撤掉验证测试能抓住，全部符合预期，也没有误伤正常写法，所以给通过。另外顺手发现一个老问题：分支里取 heap 闭包视图时少报一条 E0205，基线本来就有，和本单无关，已登记为 D363 留待以后排期。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m39s · 测试耗时 8m · Token 9.00M（in 134 / out 53.1k / think 12.1k / cache 8.77M） · $4.24 · 70 轮
+- **相关产出**：提交 `414c2b79` · [docs/tests/2026-12-02_d342_shell_implicit_move_acceptance.md](../../../tests/2026-12-02_d342_shell_implicit_move_acceptance.md) · [docs/tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md](../../../tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md)（共 64 个探针文件） · [docs/handoff/T-20261202-d342-shell-implicit-move.md](../../../handoff/T-20261202-d342-shell-implicit-move.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-03 03:39:43 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（6f66985f，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `6f66985f`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -96,15 +109,21 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d342-shell-implicit-move · 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h13m（Agent 1h8m + 测试 4m52s）
-- **累计 Token 与费用**：agy 803.7k · claude 3.36M ($1.97)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h36m（Agent 1h23m + 测试 12m53s）
+- **累计 Token 与费用**：agy 803.7k · claude 12.35M ($6.21)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d342-shell-implicit-move.md) · [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [详细流水](runs/T-20261202-d342-shell-implicit-move.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 语句丢弃位 catch 对 UniqueMove 具名绑定缺 own 静态报 E0211（E0211-N105），补齐 (own r) catch _ { own r2 }; 后正常运行 0 违例（E0211-P21），void ! E 与 i64 ! NErr 不受影响。
   - 同步更新了 compiler/tests/sema/run_tests.ts:825-875 中 2 条早期 M1 ?? return/break/continue 夹具（原夹具直接把只读 heap? Node 无 own 传入 ??，属 D342 漏洞形态），改用 own x / i64? 后保持原测试意图并恢复 E9 全绿。
   - && / || 逻辑短路分支强制 effDest="discard" 后不再向 D133 tmps 登记布尔分支 fwd 项，不影响析构记账；?? 真短路分支同步修复 (own o) ?? (own r2) 的 D133 E0204 漏报与 return if 双边/臂内局部返还的 2 处 E0204 误报。
   - 第 0 步外围审计新登记的 4 项基线独立 🔴 Major 台账 D359～D362（PropagateExpr、gen.ts 无分号嵌套丢弃块尾、val 解构临时、catch 栈 dyn 临时）未混入本单，请单独高优排期。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 新登记台账 D363（🟡 Minor，基线既有，与本单根因独立）：控制流壳臂尾的 *p（p: heap fn）绕过附录 C R3，漏报 E0205；merge-base 基线同样漏报，参考执行未观测到违例。
+  - 实施方第 0 步登记的 D359～D362（🔴 Major ×4，基线既有）仍为开放，需另单高优排期。
+  - 门禁覆盖面提醒：&&/|| 强制丢弃（isLogicBin）只有 E9 的 multi_left_chain 一条单测锁住，R4 E0322 去重只由 ownership_tests 精确计数锁住；isLogicBin 用源节点 BinaryExpr 判别，以后 IR 给 branch 加判别字段时可以替换。
+  - 口径补记（Q1=A）：catch 成功边在任何位置都要显式 own（含 return r catch … 与语句位 r catch _ { r2 };），return 位的 catch 臂尾免写 own；void ! E 与 i64 ! E 的 catch 不受影响。
+  - 顺带收益：return 壳各路径都返回同一拥有绑定时，基线误报的 E0204 已消除（H33、E0204-P35），单边移出仍准确报 E0204。
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 T-20261202-d342-shell-implicit-move.md / §用户已定第 2 条要求 return 位 catch 成功边免写 own 且 §3 禁止修改 gen.ts / 实测 gen.ts:4212-4213 对 CatchExpr.inner 恒发 rt.use 复制导致两条要求互斥且放行必现 [UAF] / 已在第 0 步写明实测证据并挂 Q1 触发 NEED_HUMAN 请用户拍板。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 五维探针表第 2 维要求构造 use pkg.{Item as Alias}，但现行文法 ImportDecl 没有 as 重命名，导入写法也是 import 而不是 use；第 4 维的局部遮蔽在 Jenny 里本身会报 E0316。验收线改用 type 别名承担重命名，遮蔽探针在带 E0316 的前提下比较遮蔽版和改名版结论是否一致。
 <!-- ORCH:END:human_summary -->
