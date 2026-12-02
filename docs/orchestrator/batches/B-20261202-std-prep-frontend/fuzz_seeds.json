@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261202-std-prep-frontend",
+  "seed_range": [
+    956296000,
+    956297000
+  ],
+  "allocations": [
+    {
+      "seed": 956296000,
+      "task_id": "T-20261202-std-prep-frontend",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-02T20:42:30+09:00"
+    }
+  ]
+}

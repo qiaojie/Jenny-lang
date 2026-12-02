@@ -134,14 +134,14 @@
 | [**D336**](#d336) | `jrt` 对定长数组 `[N]T` 经 `.as_slice()` 或 `a[i..j]` 派生的 `[]T` 创建了独立脱钩 `Cell`，导致经可变切片 `mut s: []T` 原地写元素无法回写原数组 `a` | `P-37` 基线探针 `p1a`/`p1d`（`T-20261202-p37-builtin-foundation-proposal`） | runtime/jrt.ts `demote` / 定长数组区间切片 | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
 | [**D337**](#d337) | 单点切片下标 `sliceExpr[i]` 派生的模式/位置借用绑定（含内联临时切片得空锁 `{}`）、栈 `dyn` 擦除及复合包裹/闭包捕获初值漏将 `Origin(sliceExpr)` 纳入元素级冻结，触发 `[UAF]`/`[STALE_REF]`/`illtyped` | `P-37` 红队评审探针 `R-01`～`R-04`（`T-20261202-p36-p37-redteam-review`） | verify/ownership_checker.ts（`hostLockTokens`/`erasedOrigin`/`elemFrozen`） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（与 `D335` 同批统一根治） |
 | [**D338**](#d338) | `decl_check` 调用内建方法时从不检查 `BuiltinSig.typeParamBounds`（致 `Vec<UniqueNoClone>.extend_from_slice` 漏放），且只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place` | `P-37` 红队评审探针 `R-06`/`R-07`/`R-09a`（`T-20261202-p36-p37-redteam-review`） | verify/decl_check（`call_sig.ts` / `check.ts`） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-1`（内建约束）与 `Builtin-Prep-3`（可变下标） |
-| [**D339**](#d339) | `predicates.ts` `WHITE_BOX` 硬编码 `"VecDeque"`/`"HashMap"`/`"LruCache"` 跳过字段归纳致含 `handle(own)` 容器误判 `Send=yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实漏传导 | `P-36` 红队评审探针 `R11b`/`R17`（`T-20261202-p36-p37-redteam-review`） | sema/predicates.ts + verify/effect_inferencer.ts | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批根治） |
-| [**D340**](#d340) | 配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉复制方法致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；`std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `run` | `P-36` 红队评审探针 `R09c`/`R01c`/`R11c`（`T-20261202-p36-p37-redteam-review`） | module/package.ts + call_sig.ts + library/std/mem/mod.jni | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批修复） |
+| [**D339**](#d339) | `predicates.ts` `WHITE_BOX` 硬编码 `"VecDeque"`/`"HashMap"`/`"LruCache"` 跳过字段归纳致含 `handle(own)` 容器误判 `Send=yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实漏传导 | `P-36` 红队评审探针 `R11b`/`R17`（`T-20261202-p36-p37-redteam-review`） | sema/predicates.ts + verify/effect_inferencer.ts | 🔴 Major | 已修，待验收线关闭 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
+| [**D340**](#d340) | 配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉复制方法致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；`std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `run` | `P-36` 红队评审探针 `R09c`/`R01c`/`R11c`（`T-20261202-p36-p37-redteam-review`） | module/package.ts + call_sig.ts + library/std/mem/mod.jni | 🟡 Minor | 已修，待验收线关闭 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
 | [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
 | [**D342**](#d342) | 控制流壳（`if` / `match` / `catch`）臂尾是不带 `own` 的 `UniqueMove` 具名绑定时，`consumeInit` / `checkReturn` 既不报 `E0211` 也不置 `moved`，`jrt` 运行期却移交该槽，后续使用报 `[READ_MOVED]`（基线既有） | `T-20261112-dropeff-inference` 第 0 步核对（需留意事项第 1 条） | ownership_checker 控制流壳消费语义 | 🔴 Major | 开放 | 用户 2026-12-02 定：另行排期，单开健全性小单 |
 | [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 开放 | 后端清债 |
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
-| [**D346**](#d346) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
+| [**D346**](#d346) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 已修，待验收线关闭 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
 | [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 开放 | 待用户裁定（是否随切片 C 白名单改正） |
 | [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 开放 | 推导引擎重构（切片 C，待设计卡纳入） |
 | [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 开放 | 待用户裁定（是否列入切片 C `C-2` 白名单） |
@@ -1926,6 +1926,7 @@
 - **修法 / 关闭条件**：在 `Std-Prep-DropEff` 前端清障单中一并根治：① 将 `WHITE_BOX` 收紧至真正的编译器内建原语 `"Vec"` 与 `"SlotBuf"`（并校验内建属主身份，同步核验 `next/02 §5.1` 与 `E42`），使纯 `.jn` 标准库容器诚实走字段归纳；② 修复 `effect_inferencer.ts` `aliasTable`，在 `e.target !== null` 时正常建立模块/成员调用边（支持同一 `std.time` 模块内纯 `Duration` 与带效时钟函数精确分流）
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-36` 红队评审检出；纳入 `Phase 1.1` 纯前端清障单 `Std-Prep-DropEff` 根治）
+  - 已修，待验收线关闭（2026-12-02 `T-20261202-std-prep-frontend` 提交 `415bdcc2`，根本修复：`WHITE_BOX` 收紧至内建 `Vec`/`SlotBuf` 并补 `isBuiltinWhiteBox` 用户遮蔽防线，同步清理 `gc_typeinfo`/`gc_guards`/`arena_elide`/`gc_cycle_graph`/`gc_roots` 与 `next/02 §5.1`、`next/03`、`core/05`；`effect_inferencer.ts` `aliasTable` 对非 `STD_TAGS` `std.*` 落回 `e.target` 并补 `mod.Type.f` 与成员导入类型关联调用、`library/std/Tapestry.toml` 收紧至 6 标签并同步 `core/04 §5.2`；新增 `E0704-N12/N13`、`E0515-N72/N73`、`E0317-N30`、`predicates`、`gc_lower`、`dropeff` 及 `exec_tests` #156 `HashMap<i64, gc Node>` stress 档回归；撤回变异 M1/M1b/M2 全红）
 
 ### D340
 
@@ -1942,6 +1943,7 @@
 - **修法 / 关闭条件**：随 `Std-Prep-DropEff` 前端清障单（及 `gen.ts` 小幅同步）修复：① 在配对合并键与 `implTagById` 中纳入规范化类型形参约束；② 收紧跨包可见 `impl` 收集范围至公开模块表面与显式 `pub import` 链；③ 修复同模块裸调 `std.mem.{swap,replace,take}` 的实例化注解与发射分支（并清理 `mod.jni:21` 冗余 `own 99` 警告）
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `P-36` 红队评审检出；阻塞 `std` 容器双轨 `get`/`with` 与 `std.mem` 依赖运行，纳入 `Phase 1.1` 清障）
+  - 已修，待验收线关闭（2026-12-02 `T-20261202-std-prep-frontend` 提交 `415bdcc2`，根本修复：① `sema/bound_alias.ts` 新增单源 `canonImplBoundsKey`/`canonImplBoundsSuffix` 贯通 `package.mergePairedAst`、`decl_index`、`impl_pat`、`borrow_cfg/build`、`gen`（延后 `collectImpl` 至 `classifyTypeAliases()` 之后）；② 按用户裁定 `Q1 = A` 在 `package.ts` 新增 `buildVisibleImplFilter` 仅对跨包 `Trait impl` 按 4 条规则隔离并同步 `surface/02 §4.3`；③ `call_sig.ts` `memCallKind` 补写 `noteCall`、`gen.ts` 识别 `std::std.mem:{swap,replace,take}`、`library/std/mem/mod.jni:21` 删除冗余 `own 99`；新增 `E0114-P25..P27/N46`、`E0339-N196/N197/P52..P54` 与 `exec_tests` #157 CLI 回归；撤回变异 M3/M4 全红）
 
 ### D341
 
@@ -2065,6 +2067,7 @@
 - **修法 / 关闭条件**：普通调用边与析构边同口径查 `std` 配额，补语料；先核对与现行授予模型（`stdGrantsByPkg`）是否一致
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+  - 已修，待验收线关闭（2026-12-02 `T-20261202-std-prep-frontend` 提交 `415bdcc2`，根本修复：`effect_inferencer.ts` Gate 1b 普通跨包调用边统一复用 `dropEdgeGrant` 在目标包为 `std` 时按 `[dependencies].std` 配额核对，新增 `dropeff_tests.ts` 正反例锁死收窄单报 `E0204` 不叠报、未收窄放行）
 
 ## 临时措施
 

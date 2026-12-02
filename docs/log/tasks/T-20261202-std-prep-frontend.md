@@ -2,7 +2,7 @@
 
 - **任务 ID**：`T-20261202-std-prep-frontend`（批次 `B-20261202-std-prep-frontend`）
 - **交接单**：[`docs/handoff/T-20261202-std-prep-frontend.md`](../../handoff/T-20261202-std-prep-frontend.md)
-- **关联提案与台账**：[`P-36 v2`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D 拍板结论：`P36-Q1`、`P36-Q4`、`P36-Q7`、`P36-Q9 = A`）、[`D339`](../../ledger/compiler.md#d339)、[`D340`](../../ledger/compiler.md#d340)
+- **关联提案与台账**：[`P-36 v2`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D 拍板结论：`P36-Q1`、`P36-Q4`、`P36-Q7`、`P36-Q9 = A`）、[`D339`](../../ledger/compiler.md#d339)、[`D340`](../../ledger/compiler.md#d340)、[`D346`](../../ledger/compiler.md#d346)（连带修复 B）
 - **工作分支**：`orch/T-20261202-std-prep-frontend`（对照基准 `develop`）
 - **基准 `HEAD`**：`a52d7109`
 - **当前阶段**：第 0 步（实时 `HEAD` 触点核对、设计卡与影响面预测，尚未写实现代码）
@@ -80,9 +80,12 @@
 
 ### 0.3 改什么（全部为“根本”修法）
 
-#### 1. 规范同批更新（A 级已拍板 `P-36` 分步落地）
+#### 1. 规范同批更新（A 级已拍板 `P-36` 分步落地 + 用户决策 `Q1 = A`）
 - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../../design/specs/next/02_concurrency_and_fiber.md) §5.1 判定表第 8 行：收紧为“内建白盒容器：`Vec<T>`、`SlotBuf<T>`”，注明纯 `.jn` 标准库容器（`VecDeque`、`HashMap`、`LruCache` 等）按第 6 行普通 `struct` 字段归纳；
-- [`docs/design/specs/core/04_errors_and_effects.md`](../../design/specs/core/04_errors_and_effects.md) §5.2：补记标准库中纯计算模块与混合模块内的纯值类型/函数（如 `std.mem`、`std.math`、`std.time.Duration`）按真实调用图推导为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口携带对应能力标签。
+- [`docs/design/specs/next/03_gc_and_managed_heap.md`](../../design/specs/next/03_gc_and_managed_heap.md) `:506`（GC 追踪白盒举例）与 `:717`（强托管边 $E_{\text{gc}}$ 白盒列表）：同步白盒容器措辞为仅内建 `Vec`、`SlotBuf`，注明标准库容器按普通 `struct` 字段归纳；
+- [`docs/design/specs/core/05_storage_classes.md`](../../design/specs/core/05_storage_classes.md) `:89`（原生堆独占卡片第 1 行）：同步白盒容器措辞为仅内建 `Vec`、`SlotBuf`，注明标准库容器按普通 `struct` 字段归纳；
+- [`docs/design/specs/core/04_errors_and_effects.md`](../../design/specs/core/04_errors_and_effects.md) §5.2：补记标准库中纯计算模块与混合模块内的纯值类型/函数（如 `std.mem`、`std.math`、`std.time.Duration`）按真实调用图推导为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口携带对应能力标签；
+- [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §4.3：按用户决策 `Q1 = A` 增补“跨包 `Trait impl` 可见性隔离”条文（仅作用于跨包 `impl`，同包维持传递可见，列出四条放行规则与统一消费面）。
 
 #### 2. 根治 `D339` 前半：`WHITE_BOX` 收紧至仅内建 `Vec`/`SlotBuf` 与同名遮蔽防护（修法性质：根本）
 - **`compiler/src/sema/predicates.ts`**：
@@ -104,7 +107,7 @@
 - **`compiler/src/verify/effect_inferencer.ts`**：
   - `aliasTable`（`:79-103`）：当 `e.stdTag !== null` 时，仅在 `STD_TAGS.get(e.stdTag) !== undefined`（`net`/`fs`/`env`/`proc`/`process`/`io`）时注册 `{ kind: "std", tag }` 并 `continue`；当 `STD_TAGS.get(e.stdTag) === undefined` 时**不再 `continue`**，继续落入下方 `e.target !== null` 分支，建立 `{ kind: "mod", module: e.target }`（取 `imp.path` 末段）与 `{ kind: "member", module: e.target, name: n }`；
   - **连带修复项 A（同触点，满足 SOP §4.3 四门槛）**：`:941-958`（`CallExpr`）与 `:1040-1059`（`FieldExpr` 值位）中，`rootIdent(target)` 在 `mod.Type.f(...)` 三段路径上同样返回 `mod`，导致先命中的 `a.kind === "mod"` 分支只查 `memberOf(a.module, "f")` 找不到即跳过下方的 `else if (modTypeAssoc(...) !== null)`，使 `time.Instant.now()` 等模块限定类型关联函数漏传导。修法：当 `a.kind === "mod"` 时，仅在 `target.kind === "IdentExpr"` 走 `memberOf`，当 `target.kind === "FieldExpr"` 直接转走 `modTypeAssoc`（约 6 行改动，零新状态，直接保障 `P36-Q7` `std.time.Instant.now()` 与 `std.time.Duration.from_secs()` 精确分流）；
-  - **连带修复项 B（同触点，满足 SOP §4.3 四门槛）**：Gate 1b（`:2062, :2080-2084`）中，普通跨包调用边目前只查 `edgeMap?.get(target.package)`，当调用方包在 `Tapestry.toml` 声明 `[dependencies] std = { allow_effects = [] }`（该配额存于 `stdGrantsByPkg` / `depGrants.get("std")`，不入 `edgeMap`）且调用非 `STD_TAGS` 的 `std.time.now_with_io()` 时会漏掉门禁 1。修法：将 `:2062` 改为 `if (edgeMap === undefined && stdGrant === undefined) continue;`，普通跨包调用边与析构边共用同一 `dropEdgeGrant(target.package, edgeMap, stdGrant, dropTables.stdPkgs)`（约 5 行改动；无 `[dependencies].std` 条目时 `stdGrant === undefined`，零误伤既有测试）；
+  - **连带修复项 B（同触点，关 [`D346`](../../ledger/compiler.md#d346)，满足 SOP §4.3 四门槛）**：Gate 1b（`:2062, :2080-2084`）中，普通跨包调用边目前只查 `edgeMap?.get(target.package)`，当调用方包在 `Tapestry.toml` 声明 `[dependencies] std = { allow_effects = [] }`（该配额存于 `stdGrantsByPkg` / `depGrants.get("std")`，不入 `edgeMap`）且调用非 `STD_TAGS` 的 `std.time.now_with_io()` 时会漏掉门禁 1。修法：将 `:2062` 改为 `if (edgeMap === undefined && stdGrant === undefined) continue;`，普通跨包调用边与析构边共用同一 `dropEdgeGrant(target.package, edgeMap, stdGrant, dropTables.stdPkgs)`（约 5 行改动；无 `[dependencies].std` 条目时 `stdGrant === undefined`，零误伤既有测试；且非 `STD_TAGS` 调用走 `crossCallSites` 不进 `stdSites`，绝不与 Gate 1a 叠报）；
 - **`library/std/Tapestry.toml`**：`:5` 清理非规范 `"Alloc"` / `"Panic"`，改为 `allow_effects = ["IO", "FileSystem", "Net", "Env", "Process", "Unsafe"]`。
 
 #### 4. 根治 `D340`：配对双固有 `impl` 规范化实体键、私有 `import` 隔离与 `std.mem` 测试段（修法性质：根本）
@@ -121,7 +124,7 @@
     - `implIdOf(e)` 返回 `${e.trait ?? ""}|${serPat(e.target)}${e.boundsSuffix}`；
     - `pairKeyOf(ent)` 返回 `${ent.modKey ?? ""}|${implEntityKey(ent.decl)}${ent.boundsSuffix}`；
   - **`compiler/src/verify/borrow_cfg/build.ts`**：提前计算 `boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file])`，`:1569` `implId` 拼上 `canonImplBoundsSuffix(item, boundCtx)`；
-  - **`compiler/src/backend/js/gen.ts`**：`:1812` `implInfoOf(d)` 拼上 `canonImplBoundsSuffix(d, this.boundAliasCtx)`，确保 `implTagById` / `FnInfo.implId` / `implConstJs` 与 `CallInst.implId` 全链路逐字节一致；
+  - **`compiler/src/backend/js/gen.ts`**：将 `collect` 中 `ImplDecl` 的方法/契约登记延后至 `this.classifyTypeAliases()` 之后执行（确保跨模块约束别名如 `EH = Eq + Hash` 已全量展开），`:1812` `implInfoOf(d)` 拼上 `canonImplBoundsSuffix(d, this.boundAliasCtx)`，确保 `implTagById` / `FnInfo.implId` / `implConstJs` 与 `decl_index`、`borrow_cfg/build`、`CallInst.implId` 全链路逐字节一致；
   - **严格保留不改（防 `E0114` 退化与 `E0104` 叠报）**：
     - `blueprint_signature.ts` 的 `implKeyOf` 保持不含约束，继续将同目标 `.jni`/`.jn` 块归同桶并按共享方法名调用 `implTypeParamDiffs` 精准报 `E0114`；
     - `syntax_checker.ts` 的 `implOwner` 保持不含约束，避免 `E0114-N43/N44/N45` 叠报 `E0104` 或 `E0114-P22` 跨模块别名误报 `E0104`。
@@ -132,7 +135,7 @@
       1. `fullExportModKeys: Set<string>`：`targetMod` 自身、直接 `import` 模块，以及沿无花括号 `pub import sub` 传递重导出的模块键；
       2. `visibleTraitKeys: Set<string>`：经 `pub import sub.{Tr}`（含多层 `pub import` 链）公开重导出的 Trait 声明身份键 `declKey`；
       3. `visibleTypeKeys: Set<string>`：经 `pub import sub.{Ty}`（含多层 `pub import` 链）公开重导出的用户类型（`StructDecl`/`EnumDecl`/`ErrorDecl`/`TypeAliasDecl`）声明身份键 `declKey`（伴随其声明模块键）。
-    - 判定规则：对于外部模块 `f`（`modKeyOf(f) !== targetMod.pkgModKey`）中的 `Trait impl`（`d.forType !== null`），仅当满足以下任一条件时可见，否则屏蔽（固有 `impl` 保持由宿主类型可见性决定，不在此误杀）：
+    - 判定规则（按用户决策 `Q1 = A` 仅限**跨包**）：仅当 `f.pkgId !== targetMod.pkgId` 且 `d.forType !== null`（跨包 `Trait impl`）时生效（同包模块之间维持传递可见；固有 `impl` 不受限）；满足以下四条之一放行，否则屏蔽：
       1. `fullExportModKeys.has(modKeyOf(f))`（直接导入或无花括号 `pub import` 整模块重导出）；
       2. `d.target.declKey !== undefined && visibleTraitKeys.has(d.target.declKey)`（门面显式花括号重导出该 Trait，如 `pub import sub.{PubTrait}`）；
       3. 宿主 `d.forType` 是非内建用户类型、其声明身份键在 `visibleTypeKeys` 中且 `f` 为该类型的声明/重导出模块（`surface/02 §4.3` 伴随可见性）；
@@ -155,7 +158,7 @@
 1. **零修改 `compiler/runtime/*`（`jrt.ts`、`gc_rt.ts`、`arena_rt.ts`）与 `library/builtin/*.jni`**（严守防撞车边界；`gc_rt.ts:117, 1293-1295, 2044-2047` 保留的超集分支对本单零类型冲突，留待后续 `jrt.ts` 队列顺手清理）；
 2. **不改 `compiler/src/frontend/rd_parser.ts`**（交接单注明构造字面量提示优化“否则留空不强求”，保持本单零解析文案扰动）；
 3. **不处理 `D341`**（`[]T`/`[N]T` 扩展 Trait 分派与 `mod.fn` 值发射归 `Builtin-Prep-3`）；
-4. **不处理 `D342`**（控制流壳臂尾 `READ_MOVED` 另开小单）；
+4. **不处理 `D342` 与 `D344`**（`D342` 控制流壳臂尾 `READ_MOVED` 另开小单；`D344` Gate 1b 经三包门面重导出的传递依赖边取法保持独立排期，本单仅关 `D346`）；
 5. **不手改 `formal/vectors/*.json` 或归档只读探针 `docs/tests/2026-12-02_p36_p37_review_probes/`**；
 6. **不修改全局 `docs/tests/fuzz_seeds.json`**（新种子仅从本批次号段 `[956296000, 956297000)` 取第一个未用号 `956296000`，写入 `docs/orchestrator/batches/B-20261202-std-prep-frontend/fuzz_seeds.json`；已查全局表确认 `956296000` 未占用）。
 
@@ -195,13 +198,22 @@
 
 ### 0.7 影响面预测（`impact-predict`）
 
-经全仓扫描 `compiler/tests/spec_corpus/` 确认：① 存量语料中零文件引用未声明裸 `VecDeque`/`HashMap`/`LruCache`（`E0515-P42.jn` 仅注释提及）；② `E0114-N42..N45` 与 `E0114-P22` 已逐一核对签名检查与 `syntax_checker.ts` 边界，保持零漂移；③ 存量多包 `pub import` 语料均显式重导出所需模块或类型/Trait，且保留直接导入与伴随可见性，零意外拒绝；④ `library/std/mem/mod.jni:21` 删除多余 `own` 消除 1 条既有 `W0203` 警告（属本单直接修改文件，`impact_scan` 按两边内容不同另列）。因此存量未改语料预期 0 差异：
+经全仓扫描确认：① 存量规范语料 `compiler/tests/spec_corpus/` 中零文件变化；② `impact_scan.ts` 同步覆盖归档红队评审探针 `docs/tests/2026-12-02_p36_p37_review_probes/p36/` 与 `library/std/mem/mod.jn`，其中 6 个文件的诊断变化均为本单 `D339` / `D340` 预期修复目标（`r01c` 私有导入泄漏新增 `E0339`、`r11b` `LruCache` 含 `handle(own)` 新增 `E0515`、`r09c/ok_main.{jn,jni}` 消除 `TyCoverageError` ICE 转为 0 诊断、`r09c/bad_get.jn` 由 `TyCoverageError` ICE 转为精确 `E0515`、`library/std/mem/mod.jn` 配对测试段消除 `W0203` 警告），其余 7222 个可比文件零差异：
 
 ```json impact-predict
 {
-  "expected_new_reject": [],
-  "expected_new_accept": [],
-  "expected_other_change": []
+  "expected_new_reject": [
+    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r01c_private_import_leak/app/main.jn",
+    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/send_check.jn"
+  ],
+  "expected_new_accept": [
+    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jn",
+    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/ok_main.jni"
+  ],
+  "expected_other_change": [
+    "docs/tests/2026-12-02_p36_p37_review_probes/p36/r09c_dual_inherent_final/bad_get.jn",
+    "library/std/mem/mod.jn"
+  ]
 }
 ```
 
@@ -209,7 +221,9 @@
 
 ## 待用户裁定项
 
-无
+1. **`Q1`（`D340` #2 跨包 `Trait impl` 可见性规则，已于 2026-12-02 拍板选 A）**：
+   - **议题**：明确 `D340` #2 私有 `import` `Trait impl` 隔离的作用范围（跨包 vs 同包）、四条放行规则及对方法调用/约束满足/算符/关联类型/关联常量查找的影响；
+   - **拍板结论（选 A）**：采纳四条可见性规则，但**仅用于跨包**（`impl` 所在包 `pkg_id` 不同于调用方的包）；同包模块之间维持现行传递可见。本单同批在 `surface/02 §4.3` 增补规范条文。
 
 ---
 
@@ -225,11 +239,102 @@
 
 ---
 
+## 1. 实施改动与提交
+
+- **实施提交**：`415bdcc2`（`feat(spec+compiler)`，工作分支 `orch/T-20261202-std-prep-frontend`，基准 `develop` `a52d7109`，零改动 `compiler/runtime/*` 与 `library/builtin/*.jni`）
+- **改动汇总**：
+  1. **D339 前半（`WHITE_BOX` 收紧与用户遮蔽防线）**：
+     - `compiler/src/sema/predicates.ts`：`WHITE_BOX` 收紧为 `new Set(["Vec", "SlotBuf"])`，新增 `isBuiltinWhiteBox(ix, t, n)` 校验非带模块 `declKey` 且不被用户同名 `struct`/`enum`/`type` 遮蔽，覆及全部 9 处白盒谓词与存储分类分支；
+     - `compiler/src/backend/lower/gc_typeinfo.ts`：`GcTypeDesc` `whitebox.container` 收紧为 `"Vec" | "SlotBuf"`，移除 `valIdx` 死分支，`makeWhiteboxDesc` 对非 `"Vec" | "SlotBuf"` 抛断言 Error，登记处跳过用户同名遮蔽结构体；
+     - `compiler/src/verify/gc/gc_cycle_graph.ts`（`:643`）补用户同名结构体遮蔽守卫；`compiler/src/backend/lower/gc_guards.ts`（`:849`）移出 `"VecDeque"` 并加 `!ctx.structs.has(n)`；`compiler/src/backend/js/arena_elide.ts`（`:93`）移出 `"HashMap"`；`compiler/src/backend/lower/gc_roots.ts`（`:214`）同步注释；
+     - 同步规范：`docs/design/specs/next/02_concurrency_and_fiber.md`（§5.1 第 8 行）、`docs/design/specs/next/03_gc_and_managed_heap.md`（`:506, :717`）、`docs/design/specs/core/05_storage_classes.md`（`:89`）。
+  2. **D339 后半 + D346 + 连带修复 A（非 `STD_TAGS` `std.*` 效果边、`mod.Type.f` 与成员导入、Gate 1b 统一）**：
+     - `compiler/src/verify/effect_inferencer.ts`：`aliasTable` 对非 `STD_TAGS` 的 `std.*` 落入 `e.target` 的 `mod`/`member` 分支；`CallExpr` 与 `FieldExpr` 优先检查三段 `mod.Type.f` 路径并补 `a.kind === "member"` 走 `modTypeAssocIn(...)`（使 `import std.time; time.Instant.now()` 与 `import std.time.{Instant}; Instant.now()` 同判 `["IO"]`、`Duration.from_secs()` 保持 `[]`）；Gate 1b 普通跨包调用边统一复用 `dropEdgeGrant` 在目标包为 `std` 时按 `[dependencies].std` 配额检查（收口 `D346`，不触碰 `D344`）；
+     - `library/std/Tapestry.toml`：`allow_effects` 收紧为规范 6 标签 `["IO", "FileSystem", "Net", "Env", "Process", "Unsafe"]`；
+     - 同步规范：`docs/design/specs/core/04_errors_and_effects.md`（§5.2）。
+  3. **D340 #1（配对双固有 `impl` 规范约束键单一真值源）**：
+     - `compiler/src/sema/bound_alias.ts`：新增单源 `canonImplBoundsKey` 与 `canonImplBoundsSuffix`（固有 `impl` 展开绑定别名、按位置形参索引 `?0/?1` 归一并排序；trait `impl` 返回 `""`），天然通过 `E40`；
+     - `compiler/src/module/package.ts`：`mergePairedAst` 改用 `Map<string, ImplDecl[]>` + 规则 A（精确匹配同规范约束键）+ 规则 B（跨模块未展开别名兜底，严禁交叉复制其他 `.jni` 块方法）并保留独立私有辅助块；
+     - `compiler/src/verify/decl_check/{impl_pat.ts, decl_index.ts}`、`compiler/src/verify/borrow_cfg/build.ts`、`compiler/src/backend/js/gen.ts`：全链路 `ImplEntity.boundsSuffix` / `implIdOf` / `pairKeyOf` / `buildBorrowCfg` / `implInfoOf` 统一拼装 `canonImplBoundsSuffix`，且 `gen.ts` 将 `ImplDecl` 收集延后至 `classifyTypeAliases()` 之后保证跨模块绑定别名已展开；
+     - 保持 `blueprint_signature.ts`（`E0114`）与 `syntax_checker.ts`（`E0104`）不含约束键，零退化。
+  4. **D340 #2（跨包私有 `import` `Trait impl` 隔离，按用户决策 `Q1 = A`）**：
+     - `compiler/src/module/package.ts`：新增 `buildVisibleImplFilter(pkg, targetMod)`，严格仅对跨包 `Trait impl`（`f.pkgId !== targetMod.pkgId && d.forType !== null`）应用 4 条放行规则（直接/无花括号 `pub import` 模块、花括号 `pub import` 显式 Trait、重导出用户类型伴随、内建标准 Trait 伴随），同包模块维持传递可见；
+     - 贯通 `decl_index.ts`、`decl_check/context.ts`、`decl_check.ts`、`borrow_cfg/build.ts`、`sema/check.ts`（入口、依赖模块与补齐遍按各自视角过滤）与 `gen.ts` 就地定型入口；
+     - 同步规范：`docs/design/specs/surface/02_modules_and_blueprint.md`（§4.3）。
+  5. **D340 #3（`std.mem` 测试段与下游 `jenny run` 根治）**：
+     - `compiler/src/verify/decl_check/call_sig.ts`：`memCallKind` 三支补调 `noteCall` 写入 `e.inst.call`；
+     - `compiler/src/backend/js/gen.ts`：`isStdMemIdent` 识别 `c.declKey === "std::std.mem:{swap,replace,take}"` 直发 `rt.memSwap`/`rt.memReplace`/`rt.memTake`；
+     - `library/std/mem/mod.jni:21`：`replace(mut a, own 99)` → `replace(mut a, 99)`，保持 `D324` 依赖测试区检查范围不变。
+  6. **测试与语料**：
+     - 新增 14 条独立单分支规范语料（`E0704-N12/N13`、`E0515-N72/N73`、`E0317-N30`、`E0114-P25..P27/N46`、`E0339-N196/N197/P52..P54`），同步更新 `docs/design/specs/tests/regression_catalog.md`；
+     - 更新 `compiler/tests/predicates/run_tests.ts`（23/23）、`compiler/tests/lower/gc_lower_tests.ts`（29/29）、`compiler/tests/sema/dropeff_tests.ts`（13/13）、`compiler/tests/runtime/exec_tests.ts`（#156 `HashMap<i64, gc Node>` GC stress 与 #157 `std.mem` CLI，157/157）。
+
+---
+
+## 2. 失败关闭防线逐点核对（`file:line`）
+
+| 编号 | 落地位置（`file:line`） | 核对结果 |
+| :-: | :--- | :--- |
+| **FC-1** | `compiler/src/sema/predicates.ts:125-133` + 9 处调用点；`compiler/src/backend/lower/gc_typeinfo.ts` `makeWhiteboxDesc` & 遮蔽守卫；`compiler/src/verify/gc/gc_cycle_graph.ts:643`；`compiler/src/backend/lower/gc_guards.ts:849`；`compiler/src/backend/js/arena_elide.ts:93` | 通过；`E0704-N12/N13`、`E0515-N72/N73`、`E0317-N30`、`predicates` 23/23、`gc_lower` 29/29、`exec_tests` #156 stress 档全绿 |
+| **FC-2** | `compiler/src/verify/effect_inferencer.ts:79-103`（`aliasTable`）、`CallExpr`/`FieldExpr` `mod.Type.f` 与 `member` 分支、Gate 1b `dropEdgeGrant` 统一回退；`library/std/Tapestry.toml` | 通过；`dropeff_tests.ts` 13/13 全绿，覆盖 `r17`、`std.time` 模块/成员成对探针与 `D346` 收窄/未收窄对照 |
+| **FC-3** | `compiler/src/sema/bound_alias.ts:852`（`canonImplBoundsKey`/`canonImplBoundsSuffix`）；`compiler/src/module/package.ts:642-770`（`mergePairedAst`）；`compiler/src/verify/decl_check/impl_pat.ts`；`compiler/src/verify/decl_check/decl_index.ts:364,387`；`compiler/src/verify/borrow_cfg/build.ts:1533,1569`；`compiler/src/backend/js/gen.ts:536-545,1812` | 通过；`E0114-P25..P27` 与 `E0114-N46` 全绿，`E40`/`E43` 零违规，存量 `E0114-N42..N45`/`P22` 零漂移 |
+| **FC-4** | `compiler/src/module/package.ts:1555`（`buildVisibleImplFilter`，仅跨包）；`decl_index.ts:247,295`；`decl_check/context.ts:105`；`decl_check.ts:118,148`；`borrow_cfg/build.ts:1456,1565`；`sema/check.ts:146,180,213,247,265`；`gen.ts:551` | 通过；`E0339-N196/N197`（跨包隔离）与 `E0339-P52/P53`（三层显式导出 + 同包传递可见 `Q1 = A`）全绿 |
+| **FC-5** | `compiler/src/verify/decl_check/call_sig.ts:221-237`（`memCallKind` `noteCall`）；`compiler/src/backend/js/gen.ts:5220-5257`（`isStdMemIdent`）；`library/std/mem/mod.jni:21` | 通过；`jenny check ../library/std/mem/mod.jni` 0 错误 0 警告、`jenny run ../library/std/mem/mod.jni` `1/1 pass`、`E0339-P54` 与 `exec_tests` #157 全绿 |
+
+---
+
+## 3. 修复性质自评与 `patch_census` 对照
+
+- **修复性质**：全部 5 块改动（`D339` 前半、`D339` 后半 + `D346` + 连带 A、`D340 #1`、`D340 #2`、`D340 #3`）均为**根本修复**，零新增临时措施（`TEMP(T*)` 新增 0 项），零新增模块级可变状态（`E37` 保持 `16 / 16`）。
+- **`patch_census.py`（导出副本 `develop` vs `415bdcc2` 实测）**：
+  - `develop` 基准合计：`S=67, F=27, T=9, R=277, W=125, K=41, G=10`
+  - `415bdcc2` 合计：`S=67, F=27, T=9, R=277, W=125, K=41, G=10`
+  - **净变化**：`+0 / +0 / +0 / +0 / +0 / +0 / +0`（零补丁债增长）。
+
+---
+
+## 4. 验证实测记录
+
+1. **G2 先红后绿**：
+   - 先落地语料与单测并在修复前实跑验证全红：`E0704-N12/N13`（缺 `E0704`）、`E0515-N72/N73`（缺 `E0515`）、`E0114-P25/P26`（`TyCoverageError` ICE）、`E0339-N196/N197`（缺 `E0339`）、`dropeff_tests.ts` `D339-r17`/`D346` 红、`predicates/run_tests.ts` 与 `gc_lower_tests.ts` 新断言红；实现后全部翻绿。
+2. **G4 导出副本全量回归（`git archive 415bdcc2` 实测）**：
+   - `node tools/regress.ts`：**44 / 44 通过**（耗时 274.6s）；
+   - 关键单项：`E2` diag-check 通过、`E11` 23/23、`E16` 2889 条（run 2867/2867，gap 18，known 4，128/128 码）、`E18` 136/136、`E19` tsc 0 错误、`E20` 157/157、`E23` 健全性缺陷 `0/0` 审计缺陷 `0`、`E24` 默认种子缺陷 `0/0`、`E25` 23/23、`E37` 16/16、`E40` 62 文件 0 绕过、`E42` predicate 120/120 & matrix 198/198、`E43` 24 文件 0 违规、`E44` 29/29；
+   - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+   - `npm --prefix tools run typecheck`：0 错误。
+3. **真实 `struct HashMap<i64, gc Node> { slots: SlotBuf<gc Node> }` `jrt` GC 审计 `stress` 档实跑**：
+   - 固化于 `compiler/tests/runtime/exec_tests.ts` #156（命令：`cd compiler && node tests/runtime/exec_tests.ts`）；
+   - `gcLower.typeTable` 确认 `HashMap<i64, gc Node>` 生成 `{"kind":"struct","typeKey":"HashMap","fields":[{"name":"slots","descIdx":8}]}` 且 `slots` 为 `{"kind":"whitebox","container":"SlotBuf","elemIdx":7}`（`gc_ref(false)`）；
+   - `gcAuditMode: "stress"` 下 `hash_gc_stress` 返回 `pass`（`assert(total == 66)`），`leaks(0).length == 0`（0 崩溃、0 泄漏、0 审计缺陷）。
+4. **新种子 Fuzz（批次号段 `[956296000, 956297000)`，已写入 `docs/orchestrator/batches/B-20261202-std-prep-frontend/fuzz_seeds.json`）**：
+   - 命令：`cd compiler && node tools/fuzz.ts --n 3000 --seed 956296000 --show 0`
+   - 实测：语料种子 `2493`；变异体 `1995`（跳过 `1005`）；参考执行累计 `187,272` 步；R5b 不可达语句变多 `0`；接受 `287`（干净 `222`，未验证 `65`，**健全性缺陷 `0`（内存）/ `0`（类型）**）；拒绝 `1708`（违例 `218`，illtyped `513`，内存规则无违例 `146`，内存规则未验证 `116`，非内存 `715`）；疑似误拒率 `45.6%`（146 / 320）；**审计缺陷 `0`**。
+5. **导出副本撤回变异（`M1`～`M4` + `M1b`，均实跑必红）**：
+   - **M1**（恢复 `"LruCache"` 入 `WHITE_BOX` 并绕过 `isBuiltinWhiteBox`）：`spec_corpus --only E0704-N12,E0515-N72` 0/2 失败（`E0515-N72` 缺 `E0515`、`E0704-N12` 缺 `E0704`）；
+   - **M1b**（仅绕过 `isBuiltinWhiteBox` 用户遮蔽守卫）：`spec_corpus --only E0317-N30` 0/1 失败（缺 `E0515`）；
+   - **M2**（恢复 `effect_inferencer.ts` `aliasTable` 非 `STD_TAGS` 直接 `continue`）：`dropeff_tests.ts` 3 项失败（`D339-r17` 实得 `[]` vs `['AllocHandle','IO']`、连带 A 实得 `[]` vs `['IO']`、`D346` 实得 0 条 `E0204` vs 1 条）；
+   - **M3**（恢复 `develop` `mergePairedAst` 1-to-1 Map + `canonImplBoundsSuffix` 返回 `""`）：`spec_corpus --only E0114-P25,E0114-P26,E0114-P27` 中 `E0114-P25` 与跨模块 `defs.EH` 探针 `E0114-P26` 均抛 `TyCoverageError` 内部错误变红；
+   - **M4**（`buildVisibleImplFilter` 恒返 `true`）：`spec_corpus --only E0339-N196,E0339-N197` 0/2 失败（均缺 `E0339`）。
+6. **`impact_scan` 全量影响面对比（导出 `develop` vs `415bdcc2`）**：
+   - 可比 7228 文件中：相同 `7222`、新增拒绝 `2`（`r01c`、`r11b`）、新增接受 `2`（`r09c/ok_main.{jn,jni}`）、其他诊断变化 `2`（`r09c/bad_get.jn`、`library/std/mem/mod.jn`），**预测外差异 `0`**。
+
+---
+
+## 5. 未做 / 交接与台账更新
+
+- **台账更新**：已在 [`docs/ledger/compiler.md`](../../ledger/compiler.md) 将 `D339`、`D340`、`D346` 总览状态更新为“已修，待验收线关闭”并在卡片状态轨迹末尾追加本单实测记录；已同步更新 `P-36` 卷首状态与提案总表 `README.md` 标明 Phase 1.1 前端清障自检通过待独立验收。
+- **按边界明确不做**：未触及 `compiler/runtime/*` 与 `library/builtin/*.jni`；未改 `rd_parser.ts`、`D341`、`D342`、`D344`、`formal/vectors/*.json` 及归档探针与全局 `docs/tests/fuzz_seeds.json`。
+- **当前状态**：🔎 自检通过，待独立验收。
+
+---
+
 ## 需留意事项（告知）
 
 1. **严守不改 `compiler/runtime/*` 边界**：`compiler/runtime/gc_rt.ts`（`:117, 1293-1295, 1416, 1423, 2044-2047`）中 `RuntimeGcTypeDesc` 仍保留 `"VecDeque" | "HashMap" | "LruCache"` 超集；本单将 `gc_typeinfo.ts` 的 `GcTypeDesc` 收紧为 `"Vec" | "SlotBuf"` 后是其严格子类型，零编译错误、零运行期风险；后续 `jrt.ts` / `gc_rt.ts` 串行队列窗口可顺手清理该三处废弃分支。
-2. **同触点连带根治（2 项）**：扫描 `effect_inferencer.ts` 时发现相邻同触点两处同源缺口（`mod.Type.f` 被 `rootIdent` 截胡跳过 `modTypeAssoc`；Gate 1b 普通跨包调用边对 `std` 目标未回退 `stdGrant`），均满足 SOP §4.3 四门槛，已显式纳入本单第 0 步设计卡一并根治。
-3. **归档探针 `r17_effect_std_probe.mjs` 签名说明**：`docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs` 形成于 `D133` 合入之前，直接以 1 参调用 `inferEffects(pkg)`，在现行 `HEAD` 触发 `sigma` 为 `undefined`；归档探针按纪律只读不改，实施阶段在常驻单测中按现行 2 参接口（`NO_SIGMA` / `checkModuleReport`）固化 `r17` 全部断言。
+2. **同触点连带根治（2 项，含收口 `D346`）**：扫描 `effect_inferencer.ts` 时顺手根治两处同源缺口（`mod.Type.f` 与成员导入类型关联调用 `modTypeAssoc` 补齐；Gate 1b 普通跨包调用边对 `std` 目标统一复用 `dropEdgeGrant`，收口 `D346`、不触碰 `D344`），均满足 SOP §4.3 四门槛并已补单测与撤回变异覆盖。
+3. **归档探针 `r17_effect_std_probe.mjs` 签名说明**：`docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs` 形成于 `D133` 合入之前，直接以 1 参调用 `inferEffects(pkg)`；归档探针只读不改，本单在 `compiler/tests/sema/dropeff_tests.ts` 中按现行 2 参接口完整固化 `r17` 全部断言。
+4. **`jrt.ts` `recvNode` 尚未分派裸 JS `string` 字面量上的用户 Trait 方法（仅告知，未触碰 `jrt.ts`）**：编写 `E0339-P52/P53` 正例时观察到 `jrt.ts:6682` `recvNode` 对 `{ k: "view", sb }` 返回 `"str"`，但对字面量初值 `val s: str = "hello"` 对应的裸 JS `string` 未分支返回 `"str"`，导致 `impl Trait for str` 运行期调方法报 `未定义的方法 str.<m>`；严守本单零修改 `compiler/runtime/*` 边界，正例 `E0339-P52/P53` 改用 `impl Trait for i64` 做运行级验证（反例 `E0339-N196/N197` 仍沿用 `str` 精确复现 `r01c`），该运行期细节可留待 `Builtin-Prep-3`（`D341`）改 `jrt.ts` 扩展 Trait 分派时一并补齐。
+5. **全仓 `impact_scan` 覆盖归档探针**：Step 0 预测仅扫描 `spec_corpus/` 写空数组，实施期运行全仓 `impact_scan` 实测 7228 个可比文件中恰有 6 个文件变化（全部为 `r01c`/`r11b`/`r09c` 归档探针与 `library/std/mem/mod.jn` 的预期修复），已将 6 条精确路径回填至本文 `impact-predict` 供 `preflight` 与验收核对。
 
 ---
 

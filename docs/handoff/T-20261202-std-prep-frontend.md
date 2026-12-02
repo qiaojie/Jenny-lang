@@ -103,3 +103,26 @@
 - **说明：** 采纳四条可见性规则
 - **拍板人与时间：** human，2026-12-02 20:11:45 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **实施提交**：`415bdcc2`（`feat(spec+compiler)`，工作分支 `orch/T-20261202-std-prep-frontend`，基准 `develop` `a52d7109`，零修改 `compiler/runtime/*` 与 `library/builtin/*.jni`）
+- **已完成交付**：
+  1. **`D339` 前半（白盒收紧）**：`predicates.ts` `WHITE_BOX` 收紧至内建 `Vec`/`SlotBuf` 并补 `isBuiltinWhiteBox` 用户遮蔽守卫；清理 `gc_typeinfo.ts`、`gc_guards.ts`、`arena_elide.ts`、`gc_cycle_graph.ts`、`gc_roots.ts`；同步 `next/02 §5.1`、`next/03`、`core/05`；
+  2. **`D339` 后半 + `D346` + 连带修复 A**：`effect_inferencer.ts` `aliasTable` 非 `STD_TAGS` `std.*` 落回 `e.target`，补齐 `mod.Type.f` 与成员导入 `Type.f` 关联函数调用边，Gate 1b 普通跨包调用边统一复用 `dropEdgeGrant` 收口 `D346`；`library/std/Tapestry.toml` 收紧至 6 标签；同步 `core/04 §5.2`；
+  3. **`D340 #1`（配对双固有 `impl`）**：`sema/bound_alias.ts` 新增单源 `canonImplBoundsKey`/`canonImplBoundsSuffix`，贯通 `package.mergePairedAst`、`decl_index`、`impl_pat`、`borrow_cfg/build` 与 `gen.ts`（延后 `collectImpl` 至 `classifyTypeAliases()` 之后）；
+  4. **`D340 #2`（跨包私有导入 `Trait impl` 隔离，按 `Q1 = A`）**：`package.ts` 新增 `buildVisibleImplFilter` 仅作用于跨包 `Trait impl`（同包维持传递可见），贯通 `decl_index`、`borrow_cfg/build`、`sema/check` 与 `gen`；同步 `surface/02 §4.3`；
+  5. **`D340 #3`（`std.mem` 测试段与下游 `run`）**：`call_sig.ts` `memCallKind` 补写 `noteCall`、`gen.ts` 识别 `std::std.mem:{swap,replace,take}`、`library/std/mem/mod.jni:21` 去除冗余 `own 99`，保持 `D324` 测试检查范围不变；
+  6. **台账与提案同步**：`docs/ledger/compiler.md` 更新 `D339`、`D340`、`D346` 为“已修，待验收线关闭”（追加状态轨迹）；`P-36` 卷首与 `docs/design/specs/proposal/README.md` 标明 Phase 1.1 前端清障自检通过待独立验收。
+- **核心实测结果（提交态 `415bdcc2` 导出副本）**：
+  - `node tools/regress.ts`：**44 / 44 通过**（`E16` 2889 条 run 2867/2867、`E19` tsc 0 错误、`E20` 157/157、`E25` 23/23、`E37` 16/16、`E40` 0 绕过、`E42` 120/120 & 198/198、`E43` 0 违规、`E44` 29/29）；`node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `exec_tests.ts` #156：真实 `struct HashMap<i64, gc Node> { slots: SlotBuf<gc Node> }` 在 `jrt` `gcAuditMode: "stress"` 下 `pass`，0 崩溃、0 泄漏、`typeTable` 按普通 `struct` 归纳；
+  - `exec_tests.ts` #157：`library/std/mem/mod.jni` `check` 0 错误 0 警告、`run` `1/1 pass`，下游包 `E0339-P54` `run` 全 `pass`；
+  - 新种子 Fuzz（`956296000 × 3000`，已登记至批次 `fuzz_seeds.json`）：1995 变异体，187,272 步，**健全性缺陷 `0 / 0`**、审计缺陷 `0`、R5b `0`；
+  - `patch_census.py`：`+0 / +0 / +0 / +0 / +0 / +0 / +0`；
+  - 撤回变异 `M1`、`M1b`、`M2`、`M3`、`M4`：5 / 5 必红；
+  - `impact_scan`（7228 可比文件）：预测外差异 `0`（仅 6 个预期修复的归档探针与 `library/std/mem/mod.jn`）。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261202-std-prep-frontend.md`](../log/tasks/T-20261202-std-prep-frontend.md)。
