@@ -1,0 +1,13 @@
+// case: E0204-P32
+// spec: core/04 §5.4 反例对照（N57）：非入口模块里同一组用户算符在 T = i64 上实例化（`inst.opCall` 读取路径；入口模块另有位置键补齐，非入口只靠它），算符体析构 Vec<i64> 为空（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+import sub
+pub fn root() -> i64 {
+  return sub.go()
+}

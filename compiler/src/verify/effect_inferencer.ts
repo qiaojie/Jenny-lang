@@ -950,9 +950,9 @@ function scanExpr(
               recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
             }
           }
-        } else if (modTypeAssoc(ctx, all, cal.target, cal.name) !== null) {
+        } else if (modTypeAssoc(pkg, ctx, all, cal.target, cal.name) !== null) {
           // 模块限定的类型关联函数调用 `mod.Type.f(...)`：与 `Type.f(...)` 同一条登记（返工 B2）
-          for (const t of modTypeAssoc(ctx, all, cal.target, cal.name)!) {
+          for (const t of modTypeAssoc(pkg, ctx, all, cal.target, cal.name)!) {
             addFullEdge(node, t, x.span);
             recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
           }
@@ -1050,9 +1050,9 @@ function scanExpr(
             if (needsInst(target)) node.genericCalls.push({ target, tpMapping: new Map(), span: x.span });
           }
         }
-      } else if (modTypeAssoc(ctx, all, x.target, x.name) !== null) {
+      } else if (modTypeAssoc(pkg, ctx, all, x.target, x.name) !== null) {
         // 模块限定的类型关联函数作值 `mod.Type.f`：与 `Type.f` 同构
-        for (const target of modTypeAssoc(ctx, all, x.target, x.name)!) {
+        for (const target of modTypeAssoc(pkg, ctx, all, x.target, x.name)!) {
           addFullEdge(node, target, x.span);
           if (needsInst(target)) node.genericCalls.push({ target, tpMapping: new Map(), span: x.span });
         }
@@ -1120,16 +1120,32 @@ function scanExpr(
 /**
  * `mod.Type.f` 的关联函数候选（返工 B2）：`target` 是“模块别名.类型名”时，在该模块的成员表里按类型名取；不是这个形状返回 null
  */
-function modTypeAssoc(ctx: ModCtx, all: Map<LoadedModule, ModCtx>, target: Expr, name: string): readonly FnNode[] | null {
+function modTypeAssoc(pkg: LoadedPackage, ctx: ModCtx, all: Map<LoadedModule, ModCtx>, target: Expr, name: string): readonly FnNode[] | null {
   if (target.kind !== "FieldExpr" || target.target.kind !== "IdentExpr") return null;
   const a = ctx.aliases.get(target.target.name);
   if (a === undefined || a.kind !== "mod") return null;
-  const mctx = all.get(a.module);
-  if (mctx === undefined) return null;
-  const head = mctx.typeAliases.get(target.name) ?? target.name;
-  const cands = mctx.methodsByType.get(`${head}.${name}`);
-  if (cands === undefined || cands.length === 0) return null;
-  return selectImplNodes(cands, { kind: "concrete", typeName: head, args: [] }, all);
+  return modTypeAssocIn(pkg, all, a.module, target.name, name, 0);
+}
+
+/** 在模块 `m` 里按类型名取关联函数；本模块没有就沿 `pub import` 重导出边找声明模块（与 memberOf 同口径，包门面 `mid.Type.f` 走这里） */
+function modTypeAssocIn(pkg: LoadedPackage, all: Map<LoadedModule, ModCtx>, m: LoadedModule, typeName: string, name: string, depth: number): readonly FnNode[] | null {
+  if (depth > 8) return null;
+  const mctx = all.get(m);
+  if (mctx !== undefined) {
+    // 方法表按声明身份键（声明所在模块 + 类型名）登记：在 `m` 里声明的类型取 `m` 的声明键，别名再展开一层
+    const dkey = declKeyOfDecl(moduleKeyOf(coreOf(m.file)), typeName);
+    const head = mctx.typeAliases.get(dkey) ?? dkey;
+    const cands = mctx.methodsByType.get(`${head}.${name}`);
+    if (cands !== undefined && cands.length > 0) return selectImplNodes(cands, { kind: "concrete", typeName: head, args: [] }, all);
+  }
+  // 门面（蓝图）模块可能不在函数体上下文表里：照样沿重导出边找
+  for (const e of pkg.edges.get(m) ?? []) {
+    if (e.decl.isPub && e.target !== null && (e.decl.names ?? []).includes(typeName)) {
+      const hit = modTypeAssocIn(pkg, all, e.target, typeName, name, depth + 1);
+      if (hit !== null) return hit;
+    }
+  }
+  return null;
 }
 
 function rootIdent(x: Expr): string | null {

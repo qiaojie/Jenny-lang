@@ -1154,14 +1154,17 @@ class Checker {
     this.noteForOwnExits(span, 0);
   }
 
-  /** D133：位置链上的 `?`（`own r?`、`r?.f`）与 `T ! E` 上的 `?.` 同样是函数出口边；位置不经 checkExpr 的 unwrap 分支，在读位置的入口补记 */
+  /**
+   * D133：位置链上的 `?`（`own r?`、`r?.f`）是函数出口边；位置不经 checkExpr 的 unwrap 分支，在读位置的入口补记。
+   * `T ! E` 上的 `?.` 不单设分支：D96 不变式（decl_check/synth.ts `rewriteOptChain`）在定型时已把它改写成 `FieldExpr(PropagateExpr(x))`，
+   * 到这里就是 unwrap（返工 B5 / W1：原 `optional && TypeResult` 分支不可达，撤回变异无观察效果，已删）
+   */
   private notePlaceFailEdges(e: BcExpr): void {
     for (let cur = e; ; ) {
       if (cur.kind === "unwrap") {
         if (cur.await !== true) this.noteExitEdge(cur.span, this.tmps.length);
         cur = cur.inner;
       } else if (cur.kind === "field") {
-        if (cur.optional && cur.target.src?.ty?.kind === "TypeResult") this.noteExitEdge(cur.span, this.tmps.length);
         cur = cur.target;
       } else if (cur.kind === "index") cur = cur.target;
       else if (cur.kind === "deref") cur = cur.inner;
@@ -4717,10 +4720,8 @@ class Checker {
           this.noteMoved(path, e.span);
           this.exclusivePlace(e, e.span);
         } else {
-          const tmpMark = this.tmps.length;
           this.checkExpr(e.target);
-          // D133 设计卡 §10.5 第 3 条：`T ! E` 上的 `?.` 失败边（`T?` 只在表达式内短路）
-          if (e.optional && e.target.src?.ty?.kind === "TypeResult") this.noteExitEdge(e.span, tmpMark);
+          // D133 设计卡 §10.5 第 3 条：`T ! E` 上的 `?.` 失败边由 D96 改写后的 unwrap 分支记（见 notePlaceFailEdges 注释）；`T?` 只在表达式内短路
         }
         break;
       }

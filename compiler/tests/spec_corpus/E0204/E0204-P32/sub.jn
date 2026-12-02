@@ -1,0 +1,11 @@
+module sub
+import lib.{Res, mk}
+import util.{Cell, mki}
+pub fn go() -> i64 {
+  val a: Cell<i64> = mki()
+  val b: Cell<i64> = mki()
+  var c: Cell<i64> = -(a + b)
+  c[0] = 3
+  if a == b { return c[0] }
+  return 0
+}

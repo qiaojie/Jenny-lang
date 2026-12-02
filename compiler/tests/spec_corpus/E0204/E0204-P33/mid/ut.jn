@@ -1,0 +1,12 @@
+module mid.ut
+import lib.{Res, mk}
+
+pub struct Holder { n: i64 }
+impl Holder {
+  pub fn eat<T>(own x: T) -> void { }
+}
+pub struct Other { n: i64 }
+impl Other {
+  pub fn eat(own x: Res) -> void { }
+}
+pub fn mkr() -> Res { return mk() }
