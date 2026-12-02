@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-s2-8-prep
-- 工作分支：orch/T-20261202-s2-8-4-next03-sync-closeout；最新提交：0804c0e0
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 12m46s（Agent 12m46s + 测试 0s）；消耗：agy 375.3k · claude 2.10M ($1.55)
+- 工作分支：orch/T-20261202-s2-8-4-next03-sync-closeout；最新提交：06db0f38
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 32m16s（Agent 32m16s + 测试 0s）；消耗：agy 551.6k · claude 2.10M ($1.55)
 
 ## 状态迁移
 
@@ -16,10 +16,17 @@
 | 2026-12-03 08:26:55 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261202-s2-8-4-next03-sync-closeout 与独立 worktree，先做第 0 步 |
 | 2026-12-03 08:37:01 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 79b70911 并推送 |
 | 2026-12-03 08:39:48 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-03 08:59:18 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 37217149 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- MEMORY_CODES（compiler/src/backend/js/corpus.ts:167）不以是否为绕检码划分（E0310 已在其中），经实测与核对线确认维持不变，避免把 13 条无别名刺激的静态反例误划入疑似误拒，三码运行期后果由 s2_8_bypass_tests.ts 独立闭环。
+- S2.8 目标四卷（next/07、05、04、03）受控五维已全清并由 ZERO_DEBT_VOLUMES 锁死（G-05 四卷子项标已修待验收），但四卷外旧卷实测仍存 6 处 ✅/❌ 混写块（core/02–04、next/00、02、06 各 1 处）及 spec_audit D3=13、D3f=26 残留，留后续专题清收。
+- 按第 0 步核对补充落实连带澄清：next/03 §3.2 L219 明确为源栈槽控制块原地清零（buf = NULL, len = 0）以实打实关闭 03/F-6，并同步 defect_ledger.md §C.5 已关闭条目状态格。
 
 ## 流程摩擦
 
