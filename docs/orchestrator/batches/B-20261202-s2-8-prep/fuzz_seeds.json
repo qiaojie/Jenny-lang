@@ -11,6 +11,12 @@
       "task_id": "T-20261202-s2-8-1-audit-next07",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-02T18:05:54.928Z"
+    },
+    {
+      "seed": 622118001,
+      "task_id": "T-20261202-s2-8-3-next04-cross-sync",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-02T20:18:22.826Z"
     }
   ]
 }
