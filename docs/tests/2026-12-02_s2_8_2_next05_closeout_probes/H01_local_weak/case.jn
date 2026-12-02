@@ -1,0 +1,7 @@
+// expect: E0348
+module case
+struct S { v: i64 }
+fn f() -> void ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  o.weak()?.v = 3
+}

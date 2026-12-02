@@ -1,0 +1,9 @@
+// expect: E0348
+module case
+struct S { v: i64 }
+impl S {
+  fn weak(self) -> S ! HandleError { return S { v: self.v } }
+}
+fn f(s: S) -> void ! HandleError {
+  s.weak()?.v = 3
+}

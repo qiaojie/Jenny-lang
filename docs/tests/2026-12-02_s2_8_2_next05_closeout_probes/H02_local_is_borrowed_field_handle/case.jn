@@ -1,0 +1,7 @@
+// expect: E0348
+module case
+struct S { v: i64 }
+struct Holder { h: handle(own) S }
+fn f(hd: Holder) -> void ! HandleError {
+  hd.h.is_borrowed()?.v = 3
+}

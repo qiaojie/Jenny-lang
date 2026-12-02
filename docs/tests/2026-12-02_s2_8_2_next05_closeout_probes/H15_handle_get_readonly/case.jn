@@ -1,0 +1,6 @@
+// expect: E0106
+module case
+struct S { v: i64 }
+fn f(o: handle(own) S) -> void ! HandleError {
+  o.get()?.v = 1
+}

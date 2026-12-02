@@ -73,3 +73,14 @@
   - `next/05` 全部 5 个 `expect=` 块经真实 CLI `node src/jenny.ts check` 复核精确匹配期望码；
   - 导出副本撤回变异 **M1a**（`expect=E0704` → `E0345`）、**M1b**（恢复 `待用户裁定`）与 **M2**（撤回 `E0335` `gc` 环泄漏源）均以退出码 `1` 变红。
 - **未做边界**：不改编译器语义检查代码，暂不翻转 `next/05` 卷首成熟度与 `next/08` 诊断码状态列（留 `S2.8-Z` 统一执行）。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线**：claude-acceptance，2026-12-03；验收对象 `fb746cab`；报告 [`docs/tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md`](../tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md)
+- **门禁**（主控事实块）：`regress --full --with-cli` 45/45；`--catalog` 一致；`impact_scan` 预测外变化 0；`E23`/`E24` 健全性缺陷 0/0。
+- **撤回变异**：V1～V7 共 10 刀全部变红（`spec_audit` 期望码 / 零债门禁 / `spec_audit_tests` 双重锁定、`call_sig.ts` 两条 `E0348` 分支、`jrt` 严格模式故障 / 轻微事件 / `FENCE_ESCAPE`、检查器 `E0335` 发码）。
+- **留出探针**：五维 21 条（[`2026-12-02_s2_8_2_next05_closeout_probes/`](../tests/2026-12-02_s2_8_2_next05_closeout_probes/)），待验树与基线两侧 21/21 都符合规范；`next/05` 12 个 `jenny` 块经真实 CLI 复核，与围栏期望一致。
+- **修法性质**：全部根本（规范回填追认现行行为、门禁纳管、语料与运行期用例锁定），无补丁或临时措施。
+- **台账**：`G-49`、`G-50`、`G-51` 已追加“已验收（根本）”；`G-05` 追加 `S2.8-2` 阶段已验收。
+- **告知**：`G-53`（Arena `p.get()?.f = v` 的 `E0324` / `E0106` 分歧）待用户裁定；`call_sig.ts` 文案与注释残留按 `G-50` 退役；`skip=m6` 块到 M6 放开时需补 `Session` 桩；`regression_catalog` `E16` 数字留波次出口刷新；`S2.8-4` 的 `RISK-1` 项已由本单完成。
