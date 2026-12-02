@@ -1,7 +1,7 @@
 # T-20261202-fuzz-gc-fault-ops：`fuzz` 增 `gc` 与故障注入算子（结构方案）
 
 - **Agent：** `agy-code`
-- **状态：** ⏸ 暂停（G2 先红、G3 阶段实现、撤回变异与 3×3000 实测完成；新算子在 `develop` 检出 6 条 🔴 Major 真缺陷 `D352`～`D357`，用户 2026-12-03 拍板先挂起，等 `D352`～`D357` 修复合入 `develop` 后继续接 `regress` 与完成 G4）
+- **状态：** 🔎 自检通过，待独立验收（按用户 2026-12-03 拍板选项 A + `T19` 门控收口交付第一单 `compiler/` 部分；待 `D352`～`D358` 修复合入 `develop` 后退役 `T19` 并随第二小单 `gates.ts` 开闸固定种子 `--gc-fault` 回归项）
 - **来源：** [交接单](../../handoff/T-20261202-fuzz-gc-fault-ops.md)、[Wave 2 出口核对报告](../../tests/2026-12-02_wave2_exit_check.md) §9.2 第 5 条、用户 2026-12-02 拍板（`bbe7ec05`）
 - **分支和起点：** `T-20261202-fuzz-gc-fault-ops`，worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261202-fuzz-gc-fault-ops`，起点 `develop` @ `3b0c1b13`（已含前置依赖 `T-20261202-orch-wave2-friction` `3dc45b29` 与 `T-20261202-orch-rate-limit-wait` `e93bedb1`）
 - **结构设计卡：** 本文件 §1～§9（铁律 5 触发，评审与用户确认通过前不编码）
@@ -241,35 +241,64 @@
 - 2026-12-03：
   1. 完成 G0 建独立 worktree 与分支 `T-20261202-fuzz-gc-fault-ops`（起点 `develop` @ `3b0c1b13`），起草第 0 步结构设计卡（`9a4e2ec1`），用户确认按推荐执行（Q1=A、Q2=A、Q3 同意校准并直接本分支继续）。
   2. 完成 G2 先红：`compiler/tests/runtime/fuzz_ops_tests.ts` 在基线实测前 13 项中 9 项精准变红（`FC-1a–1d` 4 红、`FC-5b/5d` 2 红、`FC-4b/4c` 2 红、`Q3` 1 红；后 3 项因旧 `fuzz.ts` 缺 `import.meta.main` 导入即退）。
-  3. 完成 G3 阶段实现（`e0eba0d6`）：落地 `run.ts` 故障后置泄漏守卫（`FC-4`）、`corpus.ts` `gcPolicy` 透传与 `unitOutcome` 预期故障白名单（`FC-5`）、`fuzz.ts` 7 个 GC 算子 + 5 个故障注入算子 + `rc_only` 30% 策略评估 + `FC-1`/`FC-2`/`FC-3`/`FC-6`/`FC-7`/`FC-8`、`fuzz_ops_tests.ts` 16/16 全绿。
-  4. 3×3,000 新种子（`202612031`～`202612033`）假阳性核实与 Wave 2 历史提交撤回变异实测完成；在 `develop` 基线上检出 6 条全新 🔴 Major 真缺陷（零假阳性），经 `ledger_seq.ts` 领号登记为 [`D352`～`D357`](../../ledger/compiler.md#d352) 后按交接单红线停下呈报用户，用户决定先挂起等修复后再继续收口。
+  3. 完成 G3 实施（`e0eba0d6`、`ca3f5ab3`、`8d93ce01`）：
+     - `compiler/src/backend/js/run.ts`：`runOneInner` 唯一入口落地 `FC-4` 可恢复故障拆除后置泄漏与残留守卫检查；因全局开启在 G4 中直接照出基线既有故障泄漏（`D354`、`D358`），经用户 2026-12-03 批准加 `// TEMP(T19)` `checkFaultLeaks` 门控（`--gc-fault` 与 `E46` 立即全开，常规默认态待 `D354`～`D358` 修复后翻转退役）；
+     - `compiler/src/backend/js/corpus.ts`：`checkerVerdict` 透传 `GcPolicyOptions`；`unitOutcome` 增可选 `{ acceptExpectedFaults, acceptCycleLeak }` 白名单，默认无参行为 100% 不变；
+     - `compiler/tools/fuzz.ts`：落地 7 个 `gc` 算子（G1–G7）+ 5 个故障注入算子（F1–F5）、`rc_only` 30% 策略评估与 `defects.json` `rc_only` 字段、`--ops` / `--gc-fault` / `--legacy-ops` 严格校验、`FC-2` 内部断言捕获、7 个 Wave 2 已验收探针目录白名单加载、逐算子统计与 `import.meta.main` 入口守卫；
+     - `compiler/tests/runtime/fuzz_ops_tests.ts`、`compiler/tools/regress.ts`、`docs/design/specs/tests/regression_catalog.md`：接入 `E46`（17/17）并同步 `E24` 基线；
+     - `docs/ledger/compiler.md`：经 `ledger_seq.ts` 领号登记 7 条新发现的 `develop` 既有 🔴 Major 真缺陷 [`D352`～`D358`](../../ledger/compiler.md#d352) 与 1 条临时措施 [`T19`](../../ledger/compiler.md#临时措施)。
+
+## 必做失败关闭防线逐号回填（G4）
+
+| 编号 | 落点（提交态 `8d93ce01`） | 核对结论 |
+| :-: | :--- | :--- |
+| **FC-1** | `compiler/tools/fuzz.ts:1157–1197`（`parseOpsCliArg`）、`:2092–2095`（失败返回退出码 `2`） | `E46` `FC-1a–1d` 真实 CLI 覆盖 + 撤回变异 M3（4 项变红） |
+| **FC-2** | `compiler/tools/fuzz.ts:1911–1914`（`classifyUncaughtRuntimeError`）、`:1952–1964`（`load` 非不支持内部断言）、`:1983–2005`（`drive`/`runOne` `try/catch`） | `E46` `FC-2` 单测 + `5e89e2e5` 撤回变异捕获 8 次 `gcShadowPop` 断言 |
+| **FC-3** | `compiler/tools/fuzz.ts:1454,1493,1533,1589,1621,1668,1702,1738,1754,1774,1785,1800,1824,1836`（全部 12 算子插入前调用 `afterTerminator`） | 3×3,000 `--gc-fault` 与 `202612030` × 3,000 `deadIntroduced = 0` |
+| **FC-4** | `compiler/src/backend/js/run.ts:340–360`（`runOneInner` 故障拆除后核查 `leakedGuards` / `residualAccessCount` 与 `claimedFullCleanup ? rt.leaks(mark)`；`// TEMP(T19)` 门控） | `E46` `FC-4a–4e` + 撤回变异 M1（2 项变红） |
+| **FC-5** | `compiler/src/backend/js/corpus.ts:213–262`（`EXPECTED_INJECTED_FAULTS`、`isCycleLeakFail`、`unitOutcome`）、`compiler/tools/fuzz.ts:1972–1977`（仅 `verdict === "accepted"` 放行） | `E46` `FC-5a–5d` + 撤回变异 M2（1 项变红） |
+| **FC-6** | `compiler/tools/fuzz.ts:1873–1877`（`mutateWithMode` 默认/legacy 走原 `mutate`）、`:2108–2150`（默认档种子池与 RNG 序列不变） | `E24` 与基线逐数字完全一致（种子 2493、692/308、接受 103、拒绝 589、误拒率 51.3%） |
+| **FC-7** | `compiler/tools/fuzz.ts:2280,2341–2352`（`defects.json` `rc_only` 条目附带 `gcPolicy` / `strictGcCycles`） | `E46` CLI smoke 验证清单 `schema: 1`；第二单 `fuzz_replay.ts` 承接旧树失败关闭 |
+| **FC-8** | `compiler/tools/fuzz.ts:1402–1437`（`makeFaultStmts` 4 种现行规范合法可恢复故障，无 `panic()` 与块级 `rc_only`） | `E46` 12 算子 `checkerVerdict` 校验通过 |
 
 ## 提交
 
 - `9a4e2ec1`：`[agy-code] docs(tasks): T-20261202-fuzz-gc-fault-ops 第 0 步结构设计卡——gc/故障注入算子方案、Wave 2 补种子实测与 Q1–Q3 待裁定项`
 - `e0eba0d6`：`[agy-code] feat(compiler): T-20261202-fuzz-gc-fault-ops 阶段实现——7 GC / 5 故障注入算子、故障后置泄漏守卫与 16/16 单测（待 D352–D357 修复后接 regress）`
+- `b3f47c37`：`[agy-code] docs(tasks): T-20261202-fuzz-gc-fault-ops 登记 D352–D357 并写入暂停态日志与交接汇总`
+- `ca3f5ab3`：`[agy-code] docs(regress): 接入 E46 差分模糊 GC/故障算子单测（16/16）并更新 E24 基线`
+- `8d93ce01`：`[agy-code] feat(compiler): 落地 T19 故障后置泄漏门控（checkFaultLeaks）、登记 D358 与补齐 E46 17/17 单测`
 
 ## 验证
 
-- **类型检查与单测（`e0eba0d6`）：** `npm run typecheck` 0 错误；`node tests/runtime/fuzz_ops_tests.ts` **16 / 16 通过**（覆盖 `FC-1`～`FC-8`、全部 12 算子、`R5b=0` 与真实 CLI 端到端）。
-- **`E24` 默认档对照（`e0eba0d6`）：** 种子 2,493、变异体 692 / 跳过 308、接受 103（干净 77 / 未验证 26 / 缺陷 0/0）与基线逐位一致；因 `FC-4` 在被拒变异体中额外抓出 1 条此前被 `fault` 掩盖的真实泄漏，`rejectedBad` 68 → 69（疑似误拒率 51.3% → 50.4%），审计缺陷 0。
+- **G4 导出副本全量回归（提交态 `8d93ce01`）：**
+  - `node tools/regress.ts`：**46 / 46 项通过**（耗时 250.7 秒；`E16` 2871/2871、`E18` 136 passed、`E19` tsc 0 错误、`E20` 157 passed、`E23` 接受干净 606 / 缺陷 0/0 / 审计 0、`E24` 接受 103 / 拒绝 589 / 误拒率 51.3% / 缺陷 0/0 / 审计 0、`E27` 1206 格异常 0、`E46` 17 passed）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `python3 docs/tests/patch_census.py`（相对 `develop`）：合计 `S 67 (0) / F 27 (0) / T 9 (0) / R 277 (0) / W 125 (0) / K 41 (0) / G 10 (0)`（全指标 0 增减）；
+  - 常规新种子 `node tools/fuzz.ts --n 3000 --seed 202612030 --show 0`：种子 2493、变异体 2005（跳过 995）、255,216 步、接受 318（干净 229 / 未验证 89）、**健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0、R5b 0**。
+- **G4 导出副本核心分支撤回变异（3/3 精准变红，测完已删）：**
+  - M1（关闭 `run.ts` `FC-4` 故障泄漏守卫）：`E46` `FC-4b`、`FC-4c` 变红（15 passed, 2 failed）；
+  - M2（关闭 `corpus.ts` `FC-5` `acceptExpectedFaults`）：`E46` `FC-5b` 变红（16 passed, 1 failed）；
+  - M3（关闭 `fuzz.ts` `FC-1` 参数退出码 2）：`E46` `FC-1a`～`FC-1d` 变红（13 passed, 4 failed）。
 - **Wave 2 历史提交撤回变异（`/tmp` 导出副本，无泄题盲测，测完已删）：**
   - `pre-D329`（`a8ff6574~1`）：`--ops=fault --n 400 --seed 888` 检出 **4 条 `D329` 内存健全性缺陷**（`[READ_MOVED] Result 的载荷已移出`，3 条由 F5 命中）；
   - `S2.6-3` 首轮（`5e89e2e5`，不含 `s2_6_3` 探针）：`--gc-fault --n 1500 --seed 777` 检出 **`S2.6-3` 缺陷 B（4 次 `[GC_AUDIT_MISSED_ROOT]`）** 与 **缺陷 C（8 次 `[INTERNAL_ASSERT] gcShadowPop 违反严格 LIFO 顺序`）**。
-- **3×3,000 新种子（`202612031`～`202612033`，`--gc-fault`）：** 单次 `--n 3000` 耗时约 29 秒（折合 `--n 1000` 约 10 秒），`R5b` 恒为 0，`rc_only` 单轮评估 ~150 次（检出预期残余强环 ~14 次）；全部检出缺陷 100% 聚类为 6 条 `develop` 真缺陷（`D352` 16 次、`D353` 42 次、`D354` 22 次、`D355` 27 次、`D356` 56 次、`D357` 8 次），零假阳性。
+- **3×3,000 新种子（`202612031`～`202612033`，`--gc-fault`）：** 单次 `--n 3000` 耗时约 29 秒（折合 `--n 1000` 约 10 秒），`R5b` 恒为 0，`rc_only` 单轮评估 ~150 次（检出预期残余强环 ~14 次）；全部检出缺陷 100% 聚类为 6 条 `develop` 真缺陷（`D352` 16 次、`D353` 42 次、`D354` 22 次、`D355` 27 次、`D356` 56 次、`D357` 8 次），零假阳性；G4 全局试跑另照出 `D358`（`E20` `NV-2` 整体覆写冲突泄漏右值）。
 
 ## 没做 / 交接
 
-- **当前状态：** `⏸ 暂停`（挂起等待 [`D352`～`D357`](../../ledger/compiler.md#d352) 修复合入 `develop`）。
-- **尚未做（恢复继续后补齐）：**
-  1. 待 `D352`～`D357` 在 `develop` 修复后，本分支对齐 `develop` 重跑 3×3,000 新种子确认 0 缺陷；
-  2. 将 `fuzz_ops_tests.ts` 与固定种子 `--gc-fault` 接进 `compiler/tools/regress.ts` 并同步更新 `docs/design/specs/tests/regression_catalog.md`；
-  3. 跑完 G4 导出副本全量 `regress` + `--catalog`、`patch_census` 与防线 `FC-1`～`FC-8` 逐号行号回填，转交独立验收；
-  4. 第一单验收合入后再开第二小单改 `tools/orchestrator/gates.ts` 与 `fuzz_replay.ts`。
+- **交付提交：** `8d93ce01`（实现）及本任务日志/交接单汇总提交；
+- **声称达成的验收项：** 设计卡经用户确认（Q1=A / Q2=A / Q3）并落地 12 个新增算子、`rc_only` 30% 策略评估、`E46` 17/17 单测、3 刀核心分支撤回变异 + Wave 2 历史缺陷撤回变异、3×3,000 新种子人工核实与 7 条台账登记、`regress` 46/46 与 `--catalog` 309/309 全绿；
+- **修法性质汇总：** 根本 4 项（`corpus.ts` `unitOutcome`/`checkerVerdict` 唯一入口扩展、`fuzz.ts` 算子与 `FC-1`/`FC-2`/`FC-7`、`run.ts` `FC-4` 故障后置泄漏守卫逻辑、`regress.ts` `E46` 接入）、补丁 0 项、临时措施 1 项（新登记 [`T19`](../../ledger/compiler.md#临时措施)：`run.ts` `checkFaultLeaks` 门控开关，经用户 2026-12-03 批准，计划随 `D354`～`D358` 清障单退役）；`patch_census` 增减全项为 `0`；
+- **已知未做（按 2026-12-02 / 2026-12-03 用户拍板分期）：**
+  1. 固定种子 `--gc-fault` 回归项（拟 `E47`）暂缓进默认 `regress`，待 `D352`～`D358` 清障合入 `develop` 后随 `T19` 退役一并开闸；
+  2. 第二小单（手动改 `tools/orchestrator/gates.ts` 与 `tools/orchestrator/fuzz_replay.ts`，在触及 GC / 故障 / `compiler/runtime/` 时主控加跑 `--gc-fault --n 1000` 并透传 `gcPolicy` 重放）待本单验收合入与 `D352`～`D358` 清障后实施；
+- **下一步：** 交 `claude-acceptance` 独立验收本单；同期可基于本单合入后的 `--gc-fault` 工具启动 `D352`～`D358` 故障拆除与 `gc? fn` 清障单。
 
 ## 需留意事项（告知）
 
-- 本单新算子在 `develop` @ `3b0c1b13` 上实测检出 6 条全新 🔴 Major 真缺陷，已通过 `ledger_seq.ts` 领号并登记进本分支 [compiler.md](../../ledger/compiler.md#d352)：`D352`（故障退栈影子帧早弹 `GC_AUDIT_MISSED_ROOT`）、`D353`（钩子故障中断后 `rc` 泄漏触发 `GC_AUDIT_TRUTH_INCONSISTENT`）、`D354`（故障路径 `new stack` `stackbuf` 泄漏）、`D355`（`Vec`/`SlotBuf` 钩子故障跳过释放 `buf`）、`D356`（用户钩子故障后未执行宿主剩余字段第 2 阶段合成析构，违背 `core/04 §7.6` 17/D-3）、`D357`（`gc? fn` 缺 `.take()` 报 `illtyped`）。因本分支暂挂起未合入 `develop`，起草这 6 条缺陷的修复单时可直接查阅或 cherry-pick 本分支的台账登记提交。
+- 本单新算子与 `FC-4` 故障后置泄漏守卫在 `develop` @ `3b0c1b13` 上共照出 **7 条全新 🔴 Major 真缺陷**，已全部经 `ledger_seq.ts` 领号并登记进 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d352)：`D352`（故障退栈影子帧早弹 `GC_AUDIT_MISSED_ROOT`）、`D353`（钩子故障中断后 `rc` 泄漏触发 `GC_AUDIT_TRUTH_INCONSISTENT`）、`D354`（故障路径 `new stack` `stackbuf` 泄漏）、`D355`（`Vec`/`SlotBuf` 钩子故障跳过释放 `buf`）、`D356`（用户钩子故障后未执行宿主剩余字段第 2 阶段合成析构）、`D357`（`gc? fn` 缺 `.take()` 报 `illtyped`）、`D358`（`NV-2` 整体覆写冲突未释放已求值右值）。
+- 新登记临时措施 `T19`（`run.ts` `checkFaultLeaks` 门控，2026-12-03 用户批准）：`fuzz --gc-fault` 与 `E46` 立即全功率开启以辅助修复 `D352`～`D358`，常规默认态待 `D354`～`D358` 修复后翻转并退役 `T19`。
 
 ## 流程摩擦
 

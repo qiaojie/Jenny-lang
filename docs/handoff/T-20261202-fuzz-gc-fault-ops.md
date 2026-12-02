@@ -82,3 +82,14 @@
 - **没做 / 遗留：** 未接 `regress.ts` / `regression_catalog.md`，未跑 G4 导出副本全量 `regress` 与 `--catalog`，未启动第二小单（`tools/orchestrator/gates.ts`）；卡在等待 `D352`～`D357` 修复合入 `develop`。
 - **下一步：** 先另开清障单修复 `D352`～`D357` 合入 `develop`；随后回到本分支对齐 `develop`、复测 3×3,000 零缺陷、接入 `regress` / 回测清单并完成 G4 转交 `claude-acceptance` 独立验收。
 - **任务日志：** [`T-20261202-fuzz-gc-fault-ops.md`](../log/tasks/T-20261202-fuzz-gc-fault-ops.md)
+
+### 收口更新（2026-12-03 选项 A + `T19` 门控方案）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** `agy-code`，2026-12-03
+- **结果：** 经用户 2026-12-03 确认转选项 A 收口交付第一单（`compiler/` 部分）：接入 `E46`（`tests/runtime/fuzz_ops_tests.ts` 17/17）并同步回测清单；`runOneInner` 故障后置泄漏守卫以 `// TEMP(T19)`（`checkFaultLeaks`）门控——`fuzz --gc-fault` 与 `E46` 立即全开以辅助修复 `D352`～`D358`，常规默认态待清障后翻转退役 `T19`；同步登记 G4 检出的第 7 条基线故障泄漏 `D358`。
+- **提交：** `9a4e2ec1`、`e0eba0d6`、`b3f47c37`、`ca3f5ab3`、`8d93ce01` 及本收口日志提交
+- **验证：** 提交态 `8d93ce01` 导出副本 `regress` **46 / 46 通过**（250.7s）、`regress --catalog` **309 / 309 一致**、`patch_census` 全指标增减 `0`、3 刀核心分支撤回变异（M1/M2/M3）全部精准击红 `E46`、常规新种子 `202612030` × 3,000 缺陷 `0/0` / 审计 `0` / `R5b 0`；Wave 2 历史提交撤回变异重现 `D329`（4 条）与 `S2.6-3` 缺陷 B（4 次）/ C（8 次）；3×3,000 `--gc-fault` 单次 ~29s、零假阳性、检出 `D352`～`D357`。
+- **没做 / 遗留：** 固定种子 `--gc-fault` 进默认 `regress`（拟 `E47`）待 `D352`～`D358` 修复后随 `T19` 退役一并开闸；第二小单（手动改 `tools/orchestrator/gates.ts` 与 `fuzz_replay.ts`）待本单验收合入与清障后推进。
+- **下一步：** 交 `claude-acceptance` 独立验收本单。
+- **任务日志：** [`T-20261202-fuzz-gc-fault-ops.md`](../log/tasks/T-20261202-fuzz-gc-fault-ops.md)
