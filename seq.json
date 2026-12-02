@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 362,
+    "D": 363,
     "T": 19,
     "G": 52,
     "AF": 1
@@ -575,6 +575,14 @@
       "task": "T-20261202-d342-shell-implicit-move",
       "at": "2026-12-02T17:13:21.154Z",
       "note": "step0 audit: PropagateExpr / nested discard block tail / val destruct temp UAF / catch dyn temp UAF"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D363"
+      ],
+      "task": "T-20261202-d342-shell-implicit-move",
+      "at": "2026-12-02T18:36:24.990Z"
     }
   ]
 }
