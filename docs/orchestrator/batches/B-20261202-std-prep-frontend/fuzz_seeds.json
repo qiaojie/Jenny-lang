@@ -17,6 +17,12 @@
       "task_id": "T-20261202-std-prep-frontend",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-02T12:26:41.137Z"
+    },
+    {
+      "seed": 956296002,
+      "task_id": "T-20261202-std-prep-frontend",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-02T14:49:55.017Z"
     }
   ]
 }
