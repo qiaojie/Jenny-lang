@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
-| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
+| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
 | T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
 | T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
@@ -26,7 +26,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-s2-8-1-audit-next07 | claude 撞上额度上限（You've hit your 5-hour limit · resets 3:20am (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261202-s2-8-1-audit-next07.md](issues/T-20261202-s2-8-1-audit-next07.md) | — |
 | P02 | T-20261202-s2-8-1-audit-next07 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词的台账收尾口径要求在交接单点名的台账条目末尾追加“已验收”，默认该条目由本单关闭； | 低 | 已处理 | [issues/T-20261202-s2-8-1-audit-next07.md](issues/T-20261202-s2-8-1-audit-next07.md) | — |
-| P03 | T-20261202-s2-8-2-next05-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 与“用户已定”第 2 条（来源是 s2_8_promotion_plan. | 低 | 待处理 | [issues/T-20261202-s2-8-2-next05-closeout.md](issues/T-20261202-s2-8-2-next05-closeout.md) | — |
+| P03 | T-20261202-s2-8-2-next05-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 与“用户已定”第 2 条（来源是 s2_8_promotion_plan. | 低 | 已处理 | [issues/T-20261202-s2-8-2-next05-closeout.md](issues/T-20261202-s2-8-2-next05-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -120,6 +120,18 @@
 - **做了什么**：本单全部改动已按第 0 步设计卡和核对线的 7 条补充全部落地并自检通过，未改动任何编译器语义检查代码。我们同批收口了 `next/05` 四项用户拍板、清理了全部旧标记与深层引用、拆清了三处混写代码块并把 `next/05` 锁进零债硬门禁，同时补齐了 `E0348` 负例语料和 `E0335` 绕检运行期后果验证。另外按核对补充实测发现 Arena 的 `.get()?` 左值前缀在规范与编译器间报码不一致，已按流程新登记为 `G-53` 留待后续裁定。导出副本全量回归 45/45 全过、三刀撤回变异全红、`preflight` 全部通过，现转交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m53s · 测试耗时 0s · Token 179.3k（in 131.6k / out 47.7k / think 6.7k / cache 8.70M） · 2 轮
 - **相关产出**：提交 `00dd08e7` · [docs/log/tasks/T-20261202-s2-8-2-next05-closeout.md](../../../log/tasks/T-20261202-s2-8-2-next05-closeout.md) · [docs/handoff/T-20261202-s2-8-2-next05-closeout.md](../../../handoff/T-20261202-s2-8-2-next05-closeout.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-03 04:02:37 +09:00）
+
+- **做了什么**：最新基准 develop（e26c5ba5）已无冲突并入任务分支（211227ac），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `211227ac`
+
+#### 步骤 5：主控预检与全量回归（2026-12-03 04:11:06 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-s2-8-2-next05-closeout。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m27s
+- **相关产出**：提交 `211227ac`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -146,8 +158,8 @@
 
 #### T-20261202-s2-8-2-next05-closeout · S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 31m12s（Agent 31m12s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 39m39s（Agent 31m12s + 测试 8m27s）
 - **累计 Token 与费用**：agy 532.8k · claude 2.48M ($1.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-2-next05-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [详细流水](runs/T-20261202-s2-8-2-next05-closeout.md)
 - **需你留意的任务事项（共 4 项）**：

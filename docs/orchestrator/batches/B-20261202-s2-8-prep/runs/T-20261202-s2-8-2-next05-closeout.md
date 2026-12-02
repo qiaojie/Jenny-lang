@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-s2-8-2-next05-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-s2-8-prep
-- 工作分支：orch/T-20261202-s2-8-2-next05-closeout；最新提交：a080bf4d
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 31m12s（Agent 31m12s + 测试 0s）；消耗：agy 532.8k · claude 2.48M ($1.71)
+- 工作分支：orch/T-20261202-s2-8-2-next05-closeout；最新提交：211227ac
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 39m39s（Agent 31m12s + 测试 8m27s）；消耗：agy 532.8k · claude 2.48M ($1.71)
 
 ## 状态迁移
 
@@ -17,10 +17,13 @@
 | 2026-12-03 03:39:49 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 17c1c09b 并推送 |
 | 2026-12-03 03:42:39 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-03 04:02:34 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 00dd08e7 |
+| 2026-12-03 04:11:06 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-s2-8-2-next05-closeout |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 2m8s · regress 6m19s · regress --catalog 0s；合计 8m27s
+- preflight：退出码 0；regress 45/45；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
