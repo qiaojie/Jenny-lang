@@ -1913,6 +1913,15 @@ export function classifyUncaughtRuntimeError(name: string, e: unknown): TestOutc
   return { name, kind: "violation", detail: `[INTERNAL_ASSERT] ${msg}` };
 }
 
+/** 设计卡 FC-2：执行一次驱动或测试函数，把运行期未归类内部断言直接归为 violation 缺陷，绝不吞掉或崩溃 fuzz 进程 */
+export function runGuarded(name: string, fn: () => TestOutcome): TestOutcome {
+  try {
+    return fn();
+  } catch (e) {
+    return classifyUncaughtRuntimeError(name, e);
+  }
+}
+
 /** 参考执行累计步数（计划 §7 指标 3：与 MVP 准出的 48,679 步门禁对照） */
 let totalSteps = 0;
 
@@ -1987,13 +1996,7 @@ export function evaluate(u: Unit, optsOrAudit?: GcAuditMode | EvalOptions): Eval
   };
   for (const decl of d.fns.values()) {
     for (let k = 0; k < VARIANTS; k++) {
-      let o: TestOutcome;
-      try {
-        o = drive(ld, decl, d, k);
-      } catch (e) {
-        // FC-2：运行期未归类内部断言（如 gcShadowPop LIFO 崩溃）直接归为 violation 缺陷，绝不吞掉或崩溃 fuzz 进程
-        o = classifyUncaughtRuntimeError(decl.name, e);
-      }
+      const o = runGuarded(decl.name, () => drive(ld, decl, d, k));
       outcomes.push(o);
       if (isGcAuditViolation(o)) return done(null, o);
       if (isBad(o)) return done(o);
@@ -2001,12 +2004,7 @@ export function evaluate(u: Unit, optsOrAudit?: GcAuditMode | EvalOptions): Eval
     }
   }
   for (const t of ld.tests) {
-    let o: TestOutcome;
-    try {
-      o = runOne(ld, t.name, t.fn);
-    } catch (e) {
-      o = classifyUncaughtRuntimeError(t.name, e);
-    }
+    const o = runGuarded(t.name, () => runOne(ld, t.name, t.fn));
     outcomes.push(o);
     if (isGcAuditViolation(o)) return done(null, o);
     if (isBad(o)) return done(o);
@@ -2026,6 +2024,73 @@ function withMain(u: Unit, mainName: string, text: string): Unit {
   // 变异体只在内存里：去掉磁盘位置，不按磁盘上的原文装载包（包级诊断会判到原文上）
   const { src: _disk, ...mem } = u;
   return { ...mem, files: u.files.map((f) => (f.name === mainName ? { name: f.name, text } : f)) };
+}
+
+/** files：缺陷单元的全部文件（主文件替换为最小化程序），供 --out 清单 defects.json 原样重放（同茎 .jni 配对种子不能只重放 .jn） */
+export interface DefectRec {
+  desc: string;
+  unit: string;
+  detail: string;
+  src: string;
+  main: string;
+  files: readonly { name: string; text: string }[];
+  gcPolicy?: GcRuntimePolicy;
+  strictGcCycles?: boolean;
+}
+
+export interface DefectManifestEntry {
+  id: string;
+  kind: "memory" | "type" | "audit";
+  unit: string;
+  desc: string;
+  detail: string;
+  main: string;
+  files: readonly { name: string; text: string }[];
+  gcPolicy?: GcRuntimePolicy;
+  strictGcCycles?: boolean;
+}
+
+export interface DefectsManifest {
+  schema: 1;
+  seed: number;
+  defects: DefectManifestEntry[];
+  auditDefects?: DefectManifestEntry[];
+}
+
+/** 设计卡 FC-7：组装单条缺陷记录；产自 rc_only 策略的记录必须附带 gcPolicy 与 strictGcCycles */
+export function buildDefectRecord(
+  base: Omit<DefectRec, "gcPolicy" | "strictGcCycles">,
+  useRcOnly: boolean,
+): DefectRec {
+  return useRcOnly ? { ...base, gcPolicy: "rc_only", strictGcCycles: true } : { ...base };
+}
+
+/** 设计卡 FC-7：组装 --out defects.json 清单（schema=1），保留 rc_only 策略元数据供独立重放 */
+export function buildDefectsManifest(
+  seed: number,
+  defects: readonly DefectRec[],
+  typeDefects: readonly DefectRec[],
+  auditDefects: readonly DefectRec[],
+): DefectsManifest {
+  const entry =
+    (kind: "memory" | "type" | "audit", prefix: string) =>
+    (d: DefectRec, i: number): DefectManifestEntry => ({
+      id: `${prefix}_${i + 1}`,
+      kind,
+      unit: d.unit,
+      desc: d.desc,
+      detail: d.detail,
+      main: d.main,
+      files: d.files,
+      ...(d.gcPolicy !== undefined ? { gcPolicy: d.gcPolicy } : {}),
+      ...(d.strictGcCycles === true ? { strictGcCycles: true } : {}),
+    });
+  return {
+    schema: 1,
+    seed,
+    defects: [...defects.map(entry("memory", "defect")), ...typeDefects.map(entry("type", "type_defect"))],
+    ...(auditDefects.length > 0 ? { auditDefects: auditDefects.map(entry("audit", "audit_defect")) } : {}),
+  };
 }
 
 /** 健全性缺陷最小化：逐条删语句，仍为“接受 ∧ （违例 | illtyped）”即保留删除 */
@@ -2162,17 +2227,6 @@ function main(argv: readonly string[]): number {
     rcOnlyRuns: 0,
     rcOnlyCycleLeaks: 0,
   };
-  /** files：缺陷单元的全部文件（主文件替换为最小化程序），供 --out 清单 defects.json 原样重放（同茎 .jni 配对种子不能只重放 .jn） */
-  interface DefectRec {
-    desc: string;
-    unit: string;
-    detail: string;
-    src: string;
-    main: string;
-    files: readonly { name: string; text: string }[];
-    gcPolicy?: GcRuntimePolicy;
-    strictGcCycles?: boolean;
-  }
   const defects: DefectRec[] = [];
   /** 类型健全性缺陷（接受 ∧ illtyped），与内存缺陷同规格对待：最小化并逐例归因（验收 M6） */
   const typeDefects: DefectRec[] = [];
@@ -2277,9 +2331,10 @@ function main(argv: readonly string[]): number {
       ill: ev.ill,
       unverified: ev.unverified,
     });
-    const policyMeta = useRcOnly ? { gcPolicy: "rc_only" as const, strictGcCycles: true } : {};
     if (bucket === "auditDefect") {
-      auditDefects.push({ desc, unit: sd.unit.id, detail: ev.audit!.detail, src: text, main: sd.main, files: mu.files, ...policyMeta });
+      auditDefects.push(
+        buildDefectRecord({ desc, unit: sd.unit.id, detail: ev.audit!.detail, src: text, main: sd.main, files: mu.files }, useRcOnly),
+      );
       continue;
     }
     if (ev.verdict === "accepted") {
@@ -2288,7 +2343,10 @@ function main(argv: readonly string[]): number {
       else if (bucket === "acceptedClean") stat.acceptedClean += 1;
       else {
         const minimized = minimize(mu, sd.main, parseSource(text, sd.main).inputs[0]?.ast ?? ast, evalOpts);
-        const d: DefectRec = { desc, unit: sd.unit.id, detail: (ev.bad ?? ev.ill)!.detail, src: minimized, main: sd.main, files: withMain(mu, sd.main, minimized).files, ...policyMeta };
+        const d = buildDefectRecord(
+          { desc, unit: sd.unit.id, detail: (ev.bad ?? ev.ill)!.detail, src: minimized, main: sd.main, files: withMain(mu, sd.main, minimized).files },
+          useRcOnly,
+        );
         (bucket === "memoryDefect" ? defects : typeDefects).push(d);
       }
     } else {
@@ -2345,23 +2403,7 @@ function main(argv: readonly string[]): number {
   // 缺陷清单（T-20261127-orch-fuzz-baseline-replay + 设计卡 FC-7）：给了 --out 就写（零缺陷也写空表），产自 rc_only 的条目附带 gcPolicy / strictGcCycles
   if (outDir !== null) {
     mkdirSync(outDir, { recursive: true });
-    const entry = (kind: "memory" | "type" | "audit", prefix: string) => (d: DefectRec, i: number) => ({
-      id: `${prefix}_${i + 1}`,
-      kind,
-      unit: d.unit,
-      desc: d.desc,
-      detail: d.detail,
-      main: d.main,
-      files: d.files,
-      ...(d.gcPolicy !== undefined ? { gcPolicy: d.gcPolicy } : {}),
-      ...(d.strictGcCycles === true ? { strictGcCycles: true } : {}),
-    });
-    const manifest = {
-      schema: 1,
-      seed,
-      defects: [...defects.map(entry("memory", "defect")), ...typeDefects.map(entry("type", "type_defect"))],
-      ...(auditDefects.length > 0 ? { auditDefects: auditDefects.map(entry("audit", "audit_defect")) } : {}),
-    };
+    const manifest = buildDefectsManifest(seed, defects, typeDefects, auditDefects);
     writeFileSync(join(outDir, "defects.json"), JSON.stringify(manifest, null, 2) + "\n");
   }
   for (const [i, sm] of samples.entries()) {

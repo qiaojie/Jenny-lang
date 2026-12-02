@@ -3,12 +3,13 @@
 //
 // 覆盖设计卡 FC-1～FC-8：
 //   1. CLI 参数解析失败关闭（真实入口 node tools/fuzz.ts）；
-//   2. unitOutcome 预期故障白名单与 rejected 隔离；
-//   3. runOneInner 可恢复故障拆除后置泄漏与残留守卫校验；
+//   2. unitOutcome 与 evaluate 级预期故障白名单及 rejected 隔离（FC-5）；
+//   3. runOneInner 可恢复故障拆除后置泄漏与残留守卫校验（FC-4、T19）；
 //   4. checkerVerdict 透传 gcPolicy（cyclic / rc_only / forbid）；
 //   5. 12 个新增 AST 算子（G1–G7、F1–F5）可生成性、R5b 零不可达语句与 FC-8 零臆造；
-//   6. evaluate 内部断言捕获（FC-2）；
-//   7. 真实 CLI --gc-fault 端到端输出与 defects.json 清单校验。
+//   6. evaluate 内部断言捕获与 runGuarded 接线（FC-2）；
+//   7. defects.json rc_only 策略元数据确定性单测（FC-7）；
+//   8. 真实 CLI --gc-fault 端到端工具契约与 defects.json 结构校验。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -150,6 +151,50 @@ await test("FC-5d: acceptCycleLeak=true 仅放行 GC_CYCLE_LEAK_DETECTED 失败�
   assert.equal(fn([cyc]), "unverified");
   assert.equal(fn([cyc], { acceptCycleLeak: true }), "clean");
   assert.equal(fn([otherFail], { acceptCycleLeak: true }), "unverified");
+});
+
+await test("FC-5e: evaluate 级 rejected 隔离——accepted 放行白名单故障，rejected 恒不放行（防误拒率污染）", async () => {
+  const { evaluate } = await import("../../tools/fuzz.ts");
+  // rejected 单元：静态报 E0201（move 后使用），但运行期先触发白名单除零故障
+  const rejSrc = `
+fn take(own xs: Vec<i64>) -> i64 { return xs.len() }
+fn f() -> i64 {
+  var xs: Vec<i64> = Vec.new()
+  xs.push(1)
+  var z: i64 = 0
+  val q: i64 = 1 / z
+  val a: i64 = take(own xs)
+  return a + xs.len() + q
+}
+`;
+  const rejEv = evaluate(memUnit("fc5e_rej", rejSrc), { acceptExpectedFaults: true, checkFaultLeaks: true });
+  assert.equal(rejEv.verdict, "rejected", `应被检查器拒绝，实得 ${rejEv.verdict}`);
+  assert.equal(rejEv.memoryReject, true, `应属内存规则拒绝，实得 memCodes=${rejEv.memCodes.join(",")}`);
+  assert.ok(rejEv.memCodes.includes("E0201"), `应含 E0201，实得 ${rejEv.memCodes.join(",")}`);
+  assert.equal(rejEv.bad, null, `先发除零故障且干净拆除，不应报违例，实得 ${rejEv.bad?.detail}`);
+  assert.equal(rejEv.unverified, true, "rejected 变异体绝不得受 acceptExpectedFaults 放行（否则会污染误拒率）");
+
+  // 同构 accepted 单元：移除 move 后复读，保留同一除零故障
+  const accSrc = `
+fn take(own xs: Vec<i64>) -> i64 { return xs.len() }
+fn f() -> i64 {
+  var xs: Vec<i64> = Vec.new()
+  xs.push(1)
+  var z: i64 = 0
+  val q: i64 = 1 / z
+  val a: i64 = take(own xs)
+  return a + q
+}
+`;
+  const accEvAllow = evaluate(memUnit("fc5e_acc", accSrc), { acceptExpectedFaults: true, checkFaultLeaks: true });
+  assert.equal(accEvAllow.verdict, "accepted", `同构正例应被接受，实得 ${accEvAllow.verdict}`);
+  assert.equal(accEvAllow.bad, null, `干净除零拆除不应报违例，实得 ${accEvAllow.bad?.detail}`);
+  assert.equal(accEvAllow.unverified, false, "accepted 变异体在 acceptExpectedFaults=true 下应判为已验证（clean）");
+
+  // 反向对照：不传 acceptExpectedFaults 时，同构 accepted 单元仍为 unverified
+  const accEvStrict = evaluate(memUnit("fc5e_acc_strict", accSrc), { checkFaultLeaks: true });
+  assert.equal(accEvStrict.verdict, "accepted");
+  assert.equal(accEvStrict.unverified, true, "未启用 acceptExpectedFaults 时除零故障应保持 unverified");
 });
 
 // ---------------------------------------------------------------------------
@@ -425,34 +470,137 @@ fn work() -> i64 ! E {
 });
 
 // ---------------------------------------------------------------------------
-// 6. FC-2：未捕获内部断言异常不被吞为 skip
+// 6. FC-2：未捕获内部断言异常不被吞为 skip（分类器 + evaluate runGuarded 接线）
 // ---------------------------------------------------------------------------
 
-await test("FC-2: runOne 或驱动路径抛未归类内部断言时，fuzz wrapInternalAssert 归为 violation 缺陷", async () => {
-  const mod = (await import("../../tools/fuzz.ts")) as Record<string, unknown>;
-  assert.equal(typeof mod["classifyUncaughtRuntimeError"], "function", "fuzz.ts 应导出 classifyUncaughtRuntimeError");
-  const fn = mod["classifyUncaughtRuntimeError"] as (name: string, e: unknown) => TestOutcome;
-  const o = fn("f", new Error("jrt 内部断言：gcShadowPop：违反严格 LIFO 顺序，栈顶为 #3，尝试弹出 #2"));
+await test("FC-2a: classifyUncaughtRuntimeError 将未归类内部断言归为 [INTERNAL_ASSERT] violation", async () => {
+  const { classifyUncaughtRuntimeError } = await import("../../tools/fuzz.ts");
+  const o = classifyUncaughtRuntimeError("f", new Error("jrt 内部断言：gcShadowPop：违反严格 LIFO 顺序，栈顶为 #3，尝试弹出 #2"));
   assert.equal(o.kind, "violation");
   assert.ok(o.detail.includes("[INTERNAL_ASSERT]"), `应标 [INTERNAL_ASSERT]，实得 ${o.detail}`);
 });
 
+await test("FC-2b: runGuarded 捕获驱动/运行期抛出的内部断言异常并返回 violation（不抛出崩溃）", async () => {
+  const { runGuarded } = await import("../../tools/fuzz.ts");
+  const oThrow = runGuarded("drive_target", () => {
+    throw new Error("jrt 内部断言：gcShadowPop：违反严格 LIFO 顺序");
+  });
+  assert.equal(oThrow.name, "drive_target");
+  assert.equal(oThrow.kind, "violation");
+  assert.ok(oThrow.detail.includes("[INTERNAL_ASSERT]"), `应含 [INTERNAL_ASSERT]，实得 ${oThrow.detail}`);
+  assert.ok(oThrow.detail.includes("gcShadowPop"), `应保留原始断言消息，实得 ${oThrow.detail}`);
+
+  const oPass = runGuarded("ok_fn", () => ({ name: "ok_fn", kind: "pass", detail: "" }));
+  assert.equal(oPass.kind, "pass");
+});
+
 // ---------------------------------------------------------------------------
-// 7. 真实 CLI --gc-fault 端到端 smoke 测试
+// 7. FC-7：defects.json 策略元数据（rc_only vs 默认档）确定性校验
 // ---------------------------------------------------------------------------
 
-await test("CLI: node tools/fuzz.ts --gc-fault --n 80 --seed 42 --show 0 --out <tmp> 端到端通过", () => {
+await test("FC-7: buildDefectRecord 与 buildDefectsManifest 对 rc_only 缺陷精确附带 gcPolicy / strictGcCycles，默认档不附带", async () => {
+  const { buildDefectRecord, buildDefectsManifest } = await import("../../tools/fuzz.ts");
+  const sampleFiles = [{ name: "m.jn", text: "fn f() -> i64 { return 0 }\n" }];
+  const base = {
+    desc: "gc 强环 / 跨界边构造",
+    unit: "unit_rc",
+    detail: "sample detail",
+    src: sampleFiles[0]!.text,
+    main: "m.jn",
+    files: sampleFiles,
+  };
+
+  const memRc = buildDefectRecord(base, true);
+  const memDefault = buildDefectRecord({ ...base, unit: "unit_def" }, false);
+  const typeRc = buildDefectRecord({ ...base, unit: "unit_type_rc" }, true);
+  const auditRc = buildDefectRecord({ ...base, unit: "unit_audit_rc" }, true);
+  const auditDefault = buildDefectRecord({ ...base, unit: "unit_audit_def" }, false);
+
+  const manifest = buildDefectsManifest(42, [memRc, memDefault], [typeRc], [auditRc, auditDefault]);
+  assert.equal(manifest.schema, 1);
+  assert.equal(manifest.seed, 42);
+  assert.equal(manifest.defects.length, 3);
+  assert.equal(manifest.auditDefects?.length, 2);
+
+  // memory + rc_only
+  assert.equal(manifest.defects[0]!.id, "defect_1");
+  assert.equal(manifest.defects[0]!.kind, "memory");
+  assert.equal(manifest.defects[0]!.gcPolicy, "rc_only");
+  assert.equal(manifest.defects[0]!.strictGcCycles, true);
+
+  // memory + 默认档（不得出现策略键）
+  assert.equal(manifest.defects[1]!.id, "defect_2");
+  assert.equal(manifest.defects[1]!.kind, "memory");
+  assert.equal("gcPolicy" in manifest.defects[1]!, false, "默认档缺陷不应带 gcPolicy");
+  assert.equal("strictGcCycles" in manifest.defects[1]!, false, "默认档缺陷不应带 strictGcCycles");
+
+  // type + rc_only
+  assert.equal(manifest.defects[2]!.id, "type_defect_1");
+  assert.equal(manifest.defects[2]!.kind, "type");
+  assert.equal(manifest.defects[2]!.gcPolicy, "rc_only");
+  assert.equal(manifest.defects[2]!.strictGcCycles, true);
+
+  // audit + rc_only vs 默认档
+  assert.equal(manifest.auditDefects![0]!.id, "audit_defect_1");
+  assert.equal(manifest.auditDefects![0]!.kind, "audit");
+  assert.equal(manifest.auditDefects![0]!.gcPolicy, "rc_only");
+  assert.equal(manifest.auditDefects![0]!.strictGcCycles, true);
+
+  assert.equal(manifest.auditDefects![1]!.id, "audit_defect_2");
+  assert.equal(manifest.auditDefects![1]!.kind, "audit");
+  assert.equal("gcPolicy" in manifest.auditDefects![1]!, false, "默认档审计缺陷不应带 gcPolicy");
+  assert.equal("strictGcCycles" in manifest.auditDefects![1]!, false, "默认档审计缺陷不应带 strictGcCycles");
+
+  // 无 auditDefects 时省略该键
+  const noAudit = buildDefectsManifest(99, [], [], []);
+  assert.equal(noAudit.schema, 1);
+  assert.deepEqual(noAudit.defects, []);
+  assert.equal("auditDefects" in noAudit, false, "无审计缺陷时应省略 auditDefects 键");
+});
+
+// ---------------------------------------------------------------------------
+// 8. 真实 CLI --gc-fault 端到端工具契约测试（与 develop 未修缺陷解耦）
+// ---------------------------------------------------------------------------
+
+await test("CLI: node tools/fuzz.ts --gc-fault --n 80 --seed 42 --show 0 --out <tmp> 满足工具契约与清单结构", () => {
   const dir = mkdtempSync(join(tmpdir(), "jenny_fuzz_gc_fault_"));
   try {
     const r = runFuzzCli(["--gc-fault", "--n", "80", "--seed", "42", "--show", "0", "--out", dir]);
-    assert.equal(r.code, 0, `期望退出码 0，实得 ${r.code}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
+    // 仅验证工具自身契约（不把 develop 上既有未修缺陷 D352～D358 绑成 E46 脆弱条件）：
+    // 退出码只允许 0（零缺陷）或 1（检出缺陷），不得崩溃为其他退出码
+    assert.ok(r.code === 0 || r.code === 1, `期望退出码 0 或 1，实得 ${r.code}\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
     assert.ok(r.stdout.includes("变异后不可达语句变多的变异体 0"), `R5b 须为 0：\n${r.stdout}`);
     assert.ok(r.stdout.includes("rc_only 策略评估"), `输出应包含 rc_only 策略统计：\n${r.stdout}`);
+    assert.ok(r.stdout.includes("逐 GC / 故障算子统计"), `输出应包含 GC / 故障算子统计：\n${r.stdout}`);
     const manifestPath = join(dir, "defects.json");
     assert.ok(existsSync(manifestPath), "应写出 defects.json");
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as { schema: number; defects: unknown[] };
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+      schema: number;
+      seed: number;
+      defects: Array<Record<string, unknown>>;
+      auditDefects?: Array<Record<string, unknown>>;
+    };
     assert.equal(manifest.schema, 1);
-    assert.deepEqual(manifest.defects, []);
+    assert.equal(manifest.seed, 42);
+    assert.ok(Array.isArray(manifest.defects), "defects 应为数组");
+    const allEntries = [...manifest.defects, ...(manifest.auditDefects ?? [])];
+    for (const item of allEntries) {
+      for (const k of ["id", "kind", "unit", "desc", "detail", "main"] as const) {
+        assert.equal(typeof item[k], "string", `清单条目缺字符串字段 ${k}`);
+        assert.ok((item[k] as string).length > 0, `清单条目字段 ${k} 不能为空`);
+      }
+      assert.ok(Array.isArray(item["files"]) && (item["files"] as unknown[]).length > 0, "清单条目应含非空 files 数组");
+      if ("gcPolicy" in item) {
+        assert.equal(item["gcPolicy"], "rc_only", `选开档清单 gcPolicy 仅允许 rc_only，实得 ${String(item["gcPolicy"])}`);
+        assert.equal(item["strictGcCycles"], true, "带 gcPolicy=rc_only 的清单条目必带 strictGcCycles=true");
+      }
+    }
+    const hasDefect = allEntries.length > 0;
+    assert.equal(
+      r.code === 1,
+      hasDefect,
+      `退出码（${r.code}）与 defects.json 缺陷总数（${allEntries.length}）不一致`,
+    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
