@@ -93,3 +93,27 @@
 - **没做 / 遗留：** 固定种子 `--gc-fault` 进默认 `regress`（拟 `E47`）待 `D352`～`D358` 修复后随 `T19` 退役一并开闸；第二小单（手动改 `tools/orchestrator/gates.ts` 与 `fuzz_replay.ts`）待本单验收合入与清障后推进。
 - **下一步：** 交 `claude-acceptance` 独立验收本单。
 - **任务日志：** [`T-20261202-fuzz-gc-fault-ops.md`](../log/tasks/T-20261202-fuzz-gc-fault-ops.md)
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线和时间：** `claude-acceptance`，2026-12-03
+- **验收对象：** `4f244559`（实现 `8d93ce01`），与本地 `develop` `6f7b51f4` 试合后在导出副本实测
+- **报告：** [`2026-12-03_fuzz_gc_fault_ops_acceptance.md`](../tests/2026-12-03_fuzz_gc_fault_ops_acceptance.md)
+- **门禁：** `regress --full` 46 / 46（`E16x` 差异 0）、`--catalog` 309 / 309、preflight 全部通过、`patch_census` 增减 0、`impact_scan` 零变化、新种子 `20280035` 默认档 fuzz 0 / 0 / 审计 0 / R5b 0、默认档 `E24` 与基线逐字节一致；留出探针 15 / 15。
+- **退回原因（`test_gap`）：**
+  1. `E46` 的 CLI 冒烟固定用种子 42、要求 `--gc-fault` 零缺陷。`D352`～`D358` 还开放，换种子 1～12 有 11 个变红；往白名单探针目录多放 1 个文件，`E46` 就被无关的 `D356` 打红。后续任何改动语料的单都会被误拦。
+  2. 撤回变异 X1（`FC-5` 被拒隔离）、X3（`FC-7` 清单 `rc_only` 字段）后 `E46` 仍全绿，这两条防线没有测试锁。
+- **必改清单：** 见报告“退回返工：必改清单”第 1～5 条，概括如下：
+  - `E46` 冒烟与开放缺陷解耦；
+  - 补 `FC-5` 的 `evaluate` 级测试锁；
+  - 补 `FC-7` 的清单字段测试锁；
+  - 补登记实施期用过的 fuzz 种子；
+  - 同步回测清单与日志。
+  只改测试与文档，实现代码不动。返工完成后在本文末追加 `## 返工完成情况汇总`。
+- **修法性质：**
+  - `corpus.ts`、`fuzz.ts` 为根本；
+  - `run.ts` 的 `FC-4` 门控为临时措施 `T19`，已登记且经用户批准，验收线同意。
+- **返工评估：** `kind: test_gap`，`same_root_cause: false`，`auto_rework_ok: true`。
