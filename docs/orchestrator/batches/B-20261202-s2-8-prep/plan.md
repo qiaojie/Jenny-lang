@@ -1,0 +1,52 @@
+# 批次 `B-20261202-s2-8-prep` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
+| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
+| T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
+| T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 决策单 | 所属任务 | 问题摘要 | 状态 | 结论 |
+| :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **这批做什么**：按用户 2026-12-02 拍板的 [`s2_8_promotion_plan.md`](../../../plan/s2_8_promotion_plan.md) §4.1（`Q1`～`Q8`）串行推进 `S2.8-1`～`S2.8-4` 四张准备切片——升级 `spec_audit.ts` 支持 `expect=` 负例机检与 `ZERO_DEBT_VOLUMES` 非零退出门禁，逐卷清零 `next/07`、`next/05`、`next/04`、`next/03` 的全部 37 处陈旧标记、`D3/D3f` 示例诊断与跨卷矛盾（`G-05`、`G-36`、`G-46`、`G-49`～`G-52`），并在独立文件 `s2_8_bypass_tests.ts` 补齐 5 条安全类诊断码（`E0310`/`E0335`/`E0208`/`E0213`/`E0215`）的绕检运行期后果验证。
+- **为什么把最后一站 `S2.8-Z` 拆到独立汇合批次**：按拍板的 `Q9 = B` 与 Wave 2 出口约定，正式盖章升格的 [`B-20261202-s2-8-z-closeout`](../B-20261202-s2-8-z-closeout/plan.md) 须等待本批次、[`B-20261202-d342-shell-implicit-move`](../B-20261202-d342-shell-implicit-move/plan.md) 及 [`B-20261202-builtin-prep`](../B-20261202-builtin-prep/plan.md)（关闭 `D335`/`D337`/`D338`）全部合入 `develop` 且开放 🔴 Major 清零后再启动，避免批内抢跑撞红牌门禁。
+- **零冲突并行性**：本批次不改编译器检查器、`gen.ts`、`jrt.ts` 或 `library/builtin/`，**现在即可与 `B-20261202-d342-shell-implicit-move` 及 `B-20261202-builtin-prep` 三线并行开跑**。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->

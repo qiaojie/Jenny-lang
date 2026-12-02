@@ -1,0 +1,65 @@
+# T-20261202-s2-8-z-promotion-closeout：`S2.8-Z` 汇合收官 —— `next/08` 状态翻转、全量复验与 `next/07`·`05`·`04` 三卷正式升格“现行”（Wave 3 出口）
+
+- **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，独立汇合批次 [`B-20261202-s2-8-z-closeout`](../orchestrator/batches/B-20261202-s2-8-z-closeout/plan.md)，一单，**带第 0 步（`step0_required: true`）**。
+- **硬前置门禁（开跑前必须全部合入 `origin/develop`，`Q9 = B`）**：
+  1. [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md) 四单（`S2.8-1`～`S2.8-4`）已全部合入；
+  2. [`B-20261202-d342-shell-implicit-move`](../orchestrator/batches/B-20261202-d342-shell-implicit-move/plan.md)（关 `D342`）已合入；
+  3. [`B-20261202-builtin-prep`](../orchestrator/batches/B-20261202-builtin-prep/plan.md) 三单（关 `D335`、`D337`、`D338` 等）已合入；
+  4. （若已排入前置）[`T-20261202-fuzz-gc-fault-ops`](./T-20261202-fuzz-gc-fault-ops.md) 算子部分已合入；
+  5. **`compiler.md` 中开放 🔴 Major 数量为 0**（若第 0 步检查发现仍有开放 🔴 Major，立即停单报 `NEED_HUMAN`）。
+- **所属计划：** [`s2_8_promotion_plan.md`](../plan/s2_8_promotion_plan.md) §3.2 `S2.8-Z`、§4.1（`Q7 = A`、`Q9 = B`），吸收 [`2026-12-02_s2_8_0_inventory_acceptance.md`](../tests/2026-12-02_s2_8_0_inventory_acceptance.md) §5 第 2 条更正（补入 `ARENA_STALE_ACCESS`），以及 [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §6 Wave 3 出口判据。
+- **分支和起点：** 编排器从全部前置合入后的最新 `origin/develop` 创建 `orch/T-20261202-s2-8-z-promotion-closeout`。
+- **工作位置：** 独立 worktree，不碰主工作区。
+- **规范变更级别：** B 级（`next/08` 诊断码与故障状态列 `vnext → 现行` 翻转 + `diag-sync` + 三卷成熟度升格“现行”）。
+- **落地的提案：** 无。
+- **台账：** 核验 `G-05`、`G-36`、`G-46`、`G-49`～`G-52` 及 Wave 2 延期的 5 条 🔴 Major（`D335`/`D337`/`D338`/`D339`/`D342`）均已关闭，`formal_lags = 0`，在用临时措施 `Txx = 0`。
+
+## 用户已定（2026-12-02 拍板 + 验收报告 §5 第 2 条更正）
+
+1. **`Q7 = A`（`next/08` 状态列统一翻转 + 补入 `ARENA_STALE_ACCESS`）**：
+   - 在 [`next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) 将三卷（`next/07`、`next/05`、`next/04`）归属的全部独有诊断码与故障名从 `vnext` 翻转为 **`现行`**：
+     - `next/05` 独有码与故障：`E0227`、`E0326`、`W0201`、`HANDLE_POOL_DESTROYING`、`HANDLE_DESTROY_WITH_LIVE_GUARD`；
+     - `next/04` 独有码与故障：`E0322`、`E0323`、`E0324`、`E0325`、`E0327`、`E0328`、`E0329`、`E0331`、`W0306`、以及 **`ARENA_STALE_ACCESS`**（`next/08` 故障表原为 `vnext`，验收报告 §4.2 检出补入！）；
+     - 跨卷共享且已有现行宿主实装的 4 项：**`E0335`**（`05`+`02`+`01`）、**`W0308`**（`05`+`03`）、**`RUNTIME_BORROW_VIOLATION`**（`05`+`04`+`03`）、**`BORROW_COUNT_OVERFLOW`**（`05`+`04`+`03`）统一翻为 **`现行`**，并在触发条件列保留说明“`next/03`/`next/02` 侧子分支随对应卷状态”；
+     - 纯归属仍在“候选”的 `next/03` / `next/02` 独有码与故障（如 `E0208`、`E0213`、`E0215`、`E0353`、`E0520`、`E0713`、`DOMAIN_SEALED_ACCESS`、`GC_CYCLE_LEAK_DETECTED`、`REFCOUNT_OVERFLOW` 等）维持 `vnext` 至 `v0.4`；
+   - 同批运行 `cd compiler && node src/jenny.ts diag-sync`，同步更新 `compiler/tests/diagnostics/run_tests.ts` 的状态断言表与 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 `E2`/`E11` 基线计数。
+2. **三卷成熟度升格“现行”与里程碑收口**：
+   - 将 [`next/07_stack_dynamic_alloc.md`](../design/specs/next/07_stack_dynamic_alloc.md)、[`next/05_handle_and_runtime_borrow.md`](../design/specs/next/05_handle_and_runtime_borrow.md)、[`next/04_arena.md`](../design/specs/next/04_arena.md) 卷首成熟度及 [`docs/design/specs/README.md`](../design/specs/README.md) §2 对应行更新为 **`现行（v0.2 S2.8 升格）`**；
+   - 更新 [`vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) §8（结清阶段 1、2b、3 历史“独立验收未通过”旧注记，写明经 20–39 号推演、K0 公理化、`S2.1`–`S2.8` 实现与复验已闭环）、[`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §6 Wave 3 收口段（严守铁律 6：实施方只写 `🔎 自检通过，待独立验收`，由独立验收线通过后写 `✅ 已验收`）与 [`MEMORY.md`](../../MEMORY.md) §1/§3（清理“完成前 next/04、05、07 不升现行”等过时句，正式解锁 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md) 与 `M0.2.3` C99 后端）。
+
+## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
+
+1. **前置清零核验**：逐一核查 `S2.8-1`～`4`、`D342`、`Builtin-Prep-1`～`3` 是否均在当前 `HEAD` 祖先中；扫描 `docs/ledger/compiler.md` 确认**开放 🔴 Major = 0、在用 `Txx` = 0**，扫描 `docs/ledger/formal.md` 与 `formal_diff.gaps.json` 确认 **`formal_lags = 0`**（任一项未满足立即报 `NEED_HUMAN`）；
+2. **逐码核对 `next/08` 状态翻转表**：列出本次从 `vnext` 翻为 `现行` 的精确码号与故障名全表（核对无遗漏、无误翻纯 `next/03`/`02` 独有码），并核查 `diagnostics/run_tests.ts` 受影响行；`## 待用户裁定项` 若为空写“无”。
+
+## 1. 要做什么
+
+1. 按第 0 步核准清单更新 `next/08_diagnostics_registry.md`，运行 `diag-sync`，更新 `compiler/tests/diagnostics/run_tests.ts` 与 `regression_catalog.md` §1 基线。
+2. 更新 `next/07`、`next/05`、`next/04` 卷首成熟度与 `docs/design/specs/README.md` §2 状态栏为“现行”，同步更新 `vnext_domain_maturation_plan.md` §8、`s2_closure_execution_plan.md` §6（标 `🔎 自检通过，待独立验收`）、`s2_8_promotion_plan.md` 状态行与 `MEMORY.md` §1。
+3. 执行波次出口级全量门禁实测：
+   - `cd compiler && node tools/regress.ts --full --with-cli` 与 `node tools/regress.ts --catalog`；
+   - `node tools/spec_audit.ts`（确认 `next/07`、`05`、`04`、`03` 四卷 `D1=D2=D3=D3f=D5=0`）；
+   - `node tools/docs_audit.ts`（确认核心文档体积与链接 0 违规）；
+   - 从本批次 `fuzz_seeds.json` 取新种子跑 `node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`（常规档 + `--gc-audit=stress` 档 + 若 `--gc-fault` 已合入则加跑一档），全部 0 健全性缺陷、0 审计缺陷。
+
+## 2. 不做什么
+
+- 不把 `next/03`、`next/02`、`next/06` 标为“现行”；
+- 不在本单提前执行 `v0.2-working-specs` 备份归档或净版重排（本单验收合入后即正式解锁 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md)）。
+
+## 3. 完成标准
+
+1. 四个 `*-check` 全部通过；`regress.ts --full --with-cli` 全项通过，`--catalog` 一致；`E34` `capability = 0`；`E42` `formal_lags = 0`；`spec_audit.ts` 退出码 `0`；`docs_audit.ts` 退出码 `0`。
+2. 新种子 `fuzz` 常规档与 `--gc-audit=stress` 档（及 `--gc-fault` 若已上线）均 `0` 缺陷。
+3. **撤回变异**：在导出副本将 `next/08` 中任一已翻转码改回 `vnext` 但不跑 `diag-sync`，确认 `E2`（`diag-check`）与 `E11`（`diagnostics/run_tests.ts`）立即变红。
+4. `node tools/preflight.ts --task T-20261202-s2-8-z-promotion-closeout --base origin/develop` 退出码 `0`；补齐任务日志与完成汇总（严守铁律 6，不自写“已验收”）。
+
+## 验收线核查要点（给 `claude-acceptance` —— 执掌正式升格印章）
+
+1. **五条升格硬判据与 Wave 3 出口独立复核**：
+   - 核实 `compiler.md` 开放 🔴 Major = 0、在用 `Txx` = 0、`formal_lags` = 0，`G-05`/`G-36`/`G-46`/`G-49`～`G-52` 均已闭环；
+   - 核实 `next/08` 状态翻转无遗漏（含 `ARENA_STALE_ACCESS`）且未误翻纯 `next/03`/`02` 码；
+2. **四域交叉留出探针（Stage 2 升格终验）**：
+   - 编写并实跑覆盖 **`new stack` × `BumpArena`（无品牌 `@safe` 直访 + `arena(mut) []T`）× `handle(own)`/`borrow`/`rcheck` × `gc`（含 `rc_only` 与 `KA`/`KB`）× `P-37` 可变切片 `elemFrozen`** 的多场景正反例留出探针集；
+3. **正式签发阶段 2 升格复验报告**：验收通过时在验收报告给出 Wave 3 / `S2.8` 正式准出结论，将 `s2_closure_execution_plan.md` §6 与 `s2_8_promotion_plan.md` 状态更新为 `✅ 已验收`。

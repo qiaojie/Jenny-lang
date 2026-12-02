@@ -1,6 +1,6 @@
 # `S2.8` 升格现状盘点与拆单方案（`next/07`、`next/05`、`next/04` 升格现行 + `next/03` 同步主体闭环）
 
-- **状态**：✅ 已由用户拍板（2026-12-02：§4 `Q1`–`Q9` 全部按推荐 + 吸收验收报告 §4 补正，确认 §3 拆单顺序 `S2.8-1 → S2.8-2 → S2.8-3 ∥ S2.8-4 → S2.8-Z`），待起草各实施单
+- **状态**：✅ 裁定已拍板且全套实施交接单已起草就绪（2026-12-02：准备批次 [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md) 含 [`S2.8-1`](../handoff/T-20261202-s2-8-1-audit-next07.md)～[`S2.8-4`](../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)，以及汇合收官批次 [`B-20261202-s2-8-z-closeout`](../orchestrator/batches/B-20261202-s2-8-z-closeout/plan.md) 含 [`S2.8-Z`](../handoff/T-20261202-s2-8-z-promotion-closeout.md)）
 - **任务单**：[`T-20261202-s2-8-0-inventory`](../handoff/T-20261202-s2-8-0-inventory.md)（任务日志：[`T-20261202-s2-8-0-inventory.md`](../log/tasks/T-20261202-s2-8-0-inventory.md)）
 - **所属波次**：[`s2_closure_execution_plan.md`](./s2_closure_execution_plan.md) Wave 3 `S2.8` 第 0 步；硬判据依据 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §3.3、§3.4、§4
 - **实测基线**：`origin/develop` 提交 **`3ef12c27`**（2026-12-02；工作树干净，不含任何未提交改动）
