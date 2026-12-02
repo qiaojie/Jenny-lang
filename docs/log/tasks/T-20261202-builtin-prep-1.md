@@ -2,7 +2,7 @@
 
 - **任务 ID**：`T-20261202-builtin-prep-1`（串行批次 `B-20261202-builtin-prep` 第 1 单）
 - **基准 `HEAD`**：`ea35c110`（分支 `orch/T-20261202-builtin-prep-1`，对照 `develop`）
-- **当前状态**：第 0 步设计卡已完成（Q1 已拍板选 A，待验收线独立核对）
+- **当前状态**：🔎 自检通过，待独立验收（实施提交 `1881bba2`）
 - **交接单**：[`docs/handoff/T-20261202-builtin-prep-1.md`](../../handoff/T-20261202-builtin-prep-1.md)
 - **落实提案**：[`P-37 v2`](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 第 1/3 步（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）
 - **关联台账**：关闭 [`BG4`](../../ledger/builtin_gaps.md#bg4)、[`BG5`](../../ledger/builtin_gaps.md#bg5)；推进 [`BG6`](../../ledger/builtin_gaps.md#bg6) 后半（`Vec.extend_from_slice`）与 [`D338`](../../ledger/compiler.md#d338) 前半（内建泛型约束通用检查；后半可变下标留 `Builtin-Prep-3` 收口关闭）
@@ -175,6 +175,95 @@
 3. **按交接单授权顺手清理 `gc_rt.ts` 残留死分支**：`gc_rt.ts` 4 处 `VecDeque`/`HashMap`/`LruCache` 死分支（`D339` 已从前端收紧移除、全仓 0 测试依赖）已纳入本单清理并由 `FC-10` 锁死失败关闭。
 4. **门禁守卫协同提醒**：`jrt_tests.ts:2432`（G-37 全键守卫）与 `:2539`（D283 宿主映射守卫）会随 `f32.clamp`/`f64.clamp` 入表自动检查，本单将同步扩充这两处守卫探针，并确保 `float_le` 前置校验先做 `number` 类型混淆拦截以保活 `jrt_tests.ts:2827`。
 5. **业务裁定补记（Q1 选 A）**：用户于 2026-12-03 拍板 `Q1 = A`，锁定 `f32`/`f64` 仅落实 `P-37 v2` §3.5 的 29 个数学方法、不新增 `signum`，并已同步修正交接单第 20 行笔误。
+6. **批次新种子 Fuzz 检出 1 例基线既有类型缺陷（与本单无关，已核实 `develop` 1:1 复现）**：批次新种子 `598707000` × 3000 次在种子 `E0339/E0339-P54`（`T-20261202-std-prep-frontend` 新增）经「删除实参」变异成 `val prev: i64 = replace(mut a)` 时报 `jrt：undefined 不能定型为 i64`。已在 `git archive develop` 导出副本上按 `checkerVerdict → load → drive` 1:1 复现（`DEVELOP checkerVerdict: accepted []`，`DEVELOP drive: illtyped jrt：undefined 不能定型为 i64`）：成因是 `fuzz.ts` `withMain` 剥离磁盘路径后 `import std.mem.{swap, replace}` 按未装载外部导入放行，而 `gen.ts` 仍将裸 `replace` 降级为 `rt.memReplace`（实参缺失 `undefined`），属基线既有、与本单根因独立且不在本单范围；本单未触碰 `fuzz.ts` 或 `std.mem` 降级，请验收线复核并按既有口径决定是否登记 `compiler.md`。
+
+---
+
+## 1. 做了什么
+
+按 `plan → log → tests → impl` 流程落实 [`P-37 v2`](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 第 1/3 步与第 0 步核对补充全部 7 项要求；全部修复均为**根本解决**，**新增临时补丁 0 项**：
+
+1. **整数位指令与有符号安全 `abs`（关闭 `BG4`，性质：根本）**：
+   - 真值源 [`library/builtin/scalars.jni`](../../../library/builtin/scalars.jni)：为 8 个定宽整数（`i8..i64`、`u8..u64`）补齐文档表与声明 `count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones`（统一返回 `isize`，`ensures 0 <= result && result <= W`）及 `rotate_left(self, n: u32) -> Self`、`rotate_right(self, n: u32) -> Self`；为 4 个有符号定宽整数（`i8..i64`）补齐 `checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`。
+   - 通用目标别名伴随映射：新增零依赖纯模块 [`compiler/src/sema/builtin_target_alias.ts`](../../../compiler/src/sema/builtin_target_alias.ts)（`companionTargetAliasOf`、`mapTargetAliasType`、`expandTargetAliasMethodSig`），由 [`builtin_sync.ts`](../../../compiler/src/sema/builtin_sync.ts) 与 [`builtin_index.ts`](../../../compiler/src/sema/builtin_index.ts) 共用，以 **64 位源声明位置为锚**（落实核对补充 FC-5），使 `isize.unsigned_abs()` 在 64 位与 32 位下均映射为 `usize`，同时保证 32 位 `usize` 移位/旋转的 `u32` 参数绝不误换为 `usize`。
+   - 运行时 [`compiler/runtime/jrt.ts`](../../../compiler/runtime/jrt.ts)：补齐 `leading_ones`/`trailing_ones`/`rotate_left`/`rotate_right`/`checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`，统一以 `BigInt.asUintN(bits, v)` 掩码杜绝符号位污染，位计数返 `isize`，`isize.unsigned_abs()` 返 `usize`，无符号调有符号 `abs` 抛 `TypeConfusion`。
+2. **浮点 `f32`/`f64` IEEE 754 数学原语与 `clamp` 前置条件管线（关闭 `BG5`，Q1=A，性质：根本）**：
+   - 真值源 [`library/builtin/scalars.jni`](../../../library/builtin/scalars.jni)：按 Q1=A 补齐 `f32`/`f64` 各 **29 个** IEEE 754 数学方法（不含 `signum`），其中 `clamp(self, min_val, max_val)` 声明 `requires min_val <= max_val`。
+   - 前置条件管线：[`compiler/src/core/builtin_precond_hosts.ts`](../../../compiler/src/core/builtin_precond_hosts.ts) 新增 `f32`/`f64` 宿主；[`builtin_sync.ts`](../../../compiler/src/sema/builtin_sync.ts) 新增 `float_le` 规则并限定**仅对 `f32`/`f64` 宿主识别**（落实核对补充 FC-6，其他宿主仍抛未识别错失败关闭）；[`jrt.ts`](../../../compiler/runtime/jrt.ts) 扩展 `builtinHostOf(base, scalarHint)` 与 `checkBuiltinPreconditions`（先验 `typeof === "number"` 抛 `TypeConfusion` 保活 `jrt_tests.ts:2827`，再判 `!(lo <= hi)` 含 `NaN` 抛 `CONTRACT_VIOLATION`）。
+   - 修正 `jrt.ts` 既有偏差：`round` 改精确 `floatRoundTiesToAway`（半值远离零 + `-0.0` 保留），`min`/`max` 改 IEEE 754 `minNum`/`maxNum`，`clamp` 修正 `NaN` 边界与 `self = NaN` 返 `NaN`，补齐全部 29 个方法且 `f32` 全路径 `Math.fround` 窄化；同源连带修复 [`compiler/src/backend/js/gen.ts:5520`](../../../compiler/src/backend/js/gen.ts#L5520) 为 `this.scalarOf(this.tyOf(c.target)) ?? this.exprScalar(c.target)` 保障链式/字段/下标/返回 `f32` 透传 `scalarHint = "f32"`。
+3. **`Vec<T: NonView + Clone>.extend_from_slice` 与 `D338` 前半内建泛型约束通用校验（推进 `BG6` 后半与 `D338` 前半，性质：根本）**：
+   - 真值源 [`library/builtin/vec.jni`](../../../library/builtin/vec.jni)：新增 `impl<T: NonView + Clone> Vec<T> { @builtin(method_meta, drops = "none") pub fn extend_from_slice(mut self, src: []T) ensures self.len() == old(self.len()) + src.len() }`。
+   - 静态检查：[`compiler/src/verify/decl_check/bounds.ts`](../../../compiler/src/verify/decl_check/bounds.ts) 新增统一入口 `checkBuiltinSigBounds`，经 `extractBounds`（走 `E40` 唯一约束展开入口）减去宿主自身声明约束、仅校验方法层额外约束（落实核对补充 #3，自然满足 `P-33 Q2-A` 豁免且既有语料 0 叠报），区分 `BUILTIN_TYPE_SET_ALIASES` → `satisfiesCandidateSet` 与 Trait → `satisfiesTrait`，不满足统一报 `E0515`；接入 [`call_sig.ts`](../../../compiler/src/verify/decl_check/call_sig.ts) 全部 5 处内建调用出口并收口 [`check.ts`](../../../compiler/src/verify/decl_check/check.ts) `ForStmt` `Range`/`RangeInclusive` `INT_SET` 硬编码（报错 span 维持 `iter.span` 且与 FC-1 不叠报，落实核对补充 FC-4）。
+   - 运行时与分析器：[`jrt.ts`](../../../compiler/runtime/jrt.ts) 实现 `extendVecFromSlice`（接入 `writeGate` 并登记 `jrt_tests.ts` FC-16 守卫；克隆期间通过 `inFlightOwners` + 镜像 `gcCompLink` 护住 GC 暂态根；第 $k$ 个元素 `valClone` 抛故障时经 `dropDetachedCells` 严格逆序 `k-1..0` 析构、0 泄漏且原 `Vec` 完好；全量成功后原子切 `v.buf` 天然支持自别名）；[`profiler.ts`](../../../compiler/runtime/profiler.ts) 新增 `onVecExtend`。
+4. **授权清理、规范卷、生成物与台账同步（性质：根本）**：
+   - 按交接单 §0 清理 [`compiler/runtime/gc_rt.ts`](../../../compiler/runtime/gc_rt.ts) 4 处已废弃 `VecDeque`/`HashMap`/`LruCache` 死分支（`ALLOWED_WHITEBOX_CONTAINERS` 收紧为 `{"Vec", "SlotBuf"}`）；
+   - 运行 `builtin-sync` 同步 `builtins.gen.ts`、`builtins_ast.gen.ts`、`next/10_builtins_registry.md`；
+   - 更新 `docs/design/specs/core/01_types.md` §1.3、`docs/design/specs/surface/03_stdlib_surface.md` §2、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/builtin_gaps.md`（`BG4`/`BG5` 改“已修，待验收线关闭”，`BG6` 记后半落地）、`docs/ledger/compiler.md`（`D338` 记前半落地、保持开放）与批次种子登记 `docs/orchestrator/batches/B-20261202-builtin-prep/fuzz_seeds.json`。
+
+### 1.1 失败关闭防线落点核对表（FC-1～FC-10）
+
+| 编号 | 落地位置（`文件:行号`） | 覆盖测试 / 守卫 |
+| :---: | :--- | :--- |
+| **FC-1** | `compiler/src/verify/decl_check/bounds.ts:327`、`call_sig.ts:517` | `E0515-N74`～`N77`、`E0515-P47`、撤回变异 M1 |
+| **FC-2** | `compiler/src/verify/decl_check/call_sig.ts:277`、`:794` | `checkBuiltinSigBounds` 统一入口 + `impact_scan` 0 误伤 |
+| **FC-3** | `compiler/src/verify/decl_check/call_sig.ts:1309`、`:1500` | `E0515-N78`（类型集 `Vec<i64> \| Vec<UniqueNoClone>`） |
+| **FC-4** | `compiler/src/verify/decl_check/check.ts:2452`、`:2490` | `E0515-N3`（行号零漂移）、`E0515-N79`（`r.iterate()` 单报 `E0515`） |
+| **FC-5** | `compiler/src/sema/builtin_target_alias.ts:13,40,68`、`builtin_sync.ts:1991`、`builtin_index.ts:339` | `jrt_tests.ts` #137（32/64 位 `isize`/`usize` 64 位源锚定）、撤回变异 M4 |
+| **FC-6** | `compiler/src/core/builtin_precond_hosts.ts`、`builtin_sync.ts:697,802-810,1000` | `jrt_tests.ts` G-37、D283、#138（非浮点 `<=` 仍抛错） |
+| **FC-7** | `compiler/src/backend/js/gen.ts:5520`、`compiler/runtime/jrt.ts:883,8403,9374` | `jrt_tests.ts` #138、`exec_tests.ts` #159、撤回变异 M2 |
+| **FC-8** | `compiler/runtime/jrt.ts:8644` | `jrt_tests.ts` #138、`exec_tests.ts` #158、`E0515-P48` |
+| **FC-9** | `compiler/runtime/jrt.ts:5603,8206` | `jrt_tests.ts` FC-16 + #138（自别名）、`exec_tests.ts` #160（`[13, 12]` 逆序回滚 + GC `stress`）、撤回变异 M3 |
+| **FC-10** | `compiler/runtime/gc_rt.ts:1300,1415` | `jrt_tests.ts` #138（拒 `VecDeque`/`HashMap`/`LruCache`） |
+
+---
+
+## 2. 提交
+
+- **`1881bba2`** — `[agy-code] feat(spec+compiler): Builtin-Prep-1 整数位指令与安全 abs、浮点 29 数学原语、Vec.extend_from_slice 与 D338 内建约束校验`（全部规范、真值源、生成物、编译器源码、运行时、语料、单测/端到端测试、台账与批次 `fuzz_seeds.json`）
+- 本次任务日志与交接汇总将单独以 `docs(tasks)` 提交记录。
+
+---
+
+## 3. 验证（提交态 `1881bba2` 导出副本实测）
+
+1. **G2 先红后绿（实测）**：
+   - 实现前新建 8 条单分支语料 `compiler/tests/spec_corpus/E0515/E0515-{N74..N79,P47,P48}.jn`，在基线代码跑 `spec_corpus.ts` 共 **7 / 8 项变红**（`N74`～`N78` 漏报 `E0515`，`P47`/`P48` 报未定义方法；`N79` 原本由旧 `INT_SET` 硬编码通过，迁移后由 `checkBuiltinSigBounds` 接管并通过）。
+   - 实现后 `E0515-N74`～`N79` 各精确单报 1 条 `E0515`，`E0515-P47`、`E0515-P48` 均 0 诊断通过。
+2. **提交态全量回归（`git archive 1881bba2` 导出副本，实测）**：
+   - `cd compiler && node tools/regress.ts`：**`45 / 45` 项全部通过**（总耗时 183.4s）：
+     - `E1` `grammar-check`、`E2` `diag-check`（144 码 / 28 别名 / 26 故障名）、`E3` `attr-check`（11 属性）、`E26` `builtin-check`（**56 类 / 3 错误 / 50 常量 / 511 方法**）全部零漂移；
+     - `E16` 规范语料：`2901 条：run 2879/2879 通过；gap 18；known 4`（覆盖 128/128 码）；
+     - `E18` `jrt_tests.ts`：**138 passed**；`E19` `tsc -p .`：**0 错误**（同步验证 `npm --prefix tools run typecheck` **0 错误**）；`E20` `exec_tests.ts`：**160 passed**；
+     - `E23` 参考执行·差分：接受且干净 608 / 未验证 241 / **健全性缺陷 0（内存）/ 0（类型）** / 审计缺陷 0；
+     - `E24` 差分模糊（默认种子 1 × 1000）：接受 115（干净 80 / 未验证 35）/ 拒绝 567 / **健全性缺陷 0 / 0** / 审计缺陷 0；
+     - `E34` 能力缺口门禁：2985 单元 / 接受 849 / capability 0；`E36` `typeOf` 写入冲突：7486 单元 / 708710 次求值 / 冲突 **0**；`E37` 状态守卫：`src` 16 / `runtime` 0 一致；`E40` 约束展开唯一入口守卫：63 文件 / **0 处未登记绕过**；`E42` 形式化预言机差分：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；`E43` 导入方向守卫：25 文件 / 0 违规（30/30 自检通过）；`E44` `gc_lower_tests` 29/29；`E45` `profiler_tests` 14/14。
+   - `cd compiler && node tools/regress.ts --catalog`：**309 / 309 一致**。
+3. **影响面对比 `impact_scan.ts`（`develop` vs `1881bba2` 导出副本，实测）**：
+   - `文件：当前树 7390 个；可比 7380 个；只在当前有 8（新增 E0515-N74..N79/P47/P48）；只在基准有 0；内容不同 2（scalars.jni、vec.jni）`
+   - **`结果：相同 7380；新增拒绝 0；新增接受 0；其他诊断变化 0`**（与第 0 步 `impact-predict` 100% 吻合，预测外差异 **0**）。
+4. **批次新种子 Fuzz（`seed = 598707000`, `n = 3000`，实测）**：
+   - 登记于 [`docs/orchestrator/batches/B-20261202-builtin-prep/fuzz_seeds.json`](../../orchestrator/batches/B-20261202-builtin-prep/fuzz_seeds.json)（`phase: "IMPLEMENTING"`）；
+   - 结果：语料种子 2501，变异体 2020，参考执行 305,670 步，接受 325（干净 256 / 未验证 68），拒绝 1695，审计缺陷 0，R5b 0；**本单健全性缺陷 0 / 0**；另检出 1 例基线既有类型缺陷（`E0339/E0339-P54` 变异「删除实参」：`replace(mut a)` → `jrt：undefined 不能定型为 i64`），已在 `develop` 导出副本 1:1 复现（见 `## 需留意事项（告知）` 第 6 条）。
+5. **补丁结构清点 `patch_census.py`（`1881bba2` vs `develop` 导出副本，实测）**：
+   - `develop` 合计：`S=67, F=27, T=9, R=277, W=125, K=41, G=10`；
+   - `1881bba2` 合计：`S=67, F=27, T=9, R=277, W=125, K=41, G=10`；
+   - 差量：**`ΔS=0, ΔF=0, ΔT=0, ΔR=0, ΔW=0, ΔK=0, ΔG=0`**（全零新增）。
+6. **4 刀撤回变异复核（全部在 `1881bba2` 导出副本上执行，每刀必红）**：
+   - **M1**（禁用 `call_sig.ts` `checkBuiltinSigBounds` 调用）：`node src/jenny.ts check tests/spec_corpus/E0515/E0515-N74.jn` 输出 `段 tests/spec_corpus/E0515/E0515-N74.jn（lineOffset=1）：2 顶层声明，17 AST 节点，0 诊断` / `check：零诊断通过。`（漏报 `E0515` 变红）。
+   - **M2**（将 `jrt.ts:8403` `round` 退回 `Math.round(x)`）：`exec_tests.ts:9675`（#159）失败：`AssertionError [ERR_ASSERTION]: actual: 'fail', expected: 'pass'`（`(-2.5).round() == -3.0` 断失败）。
+   - **M3**（删去 `jrt.ts` `extendVecFromSlice` 的 `dropDetachedCells` 回滚）：`exec_tests.ts:9687`（#160）失败：`AssertionError [ERR_ASSERTION]: { kind: 'LEAK', site: 'builtin_prep1_vec_extend_rb.jn:20:12' }`。
+   - **M4**（禁用 `builtin_target_alias.ts` `companionTargetAliasOf` 并 `builtin-sync`）：`jrt_tests.ts:7857`（#137）失败：`AssertionError [ERR_ASSERTION]: BUILTIN_METHODS_RAW isize.unsigned_abs.retOk 必须为 usize ('u64' !== 'usize')`。
+7. **第 0 步核对补充 #7 自别名探针实测记录**：
+   - 静态探针 `v.extend_from_slice(v.as_slice())` 在现行借用检查器下报 **`E0106_READONLY_PARAM_MUTATION`**（同根 `mut self` 与只读 `v.as_slice()` 冲突，静态拒绝，未新增语义）；
+   - `jrt` 底层直接自别名调用在 `jrt_tests.ts` #138 验证：先全量克隆再原子换 `v.buf`，扩展后长度翻倍、元素值精确且作用域退出 **0 泄漏**。
+
+---
+
+## 4. 没做 / 交接
+
+- 按分工边界未触碰：字符串 UTF-8 / `as_bytes` / `from_utf8` / `D170`（归第 2 单 `T-20261202-builtin-prep-2`）；`swap` / `as_mut_slice` / `D335`～`D337` / `SlotBuf` / `D338` 后半可变下标 / `D341` / `arena` `slice_range`（归第 3 单 `T-20261202-builtin-prep-3`）；`P-37` 提案总状态留第 3 单收口翻转。
+- 本单关闭 `BG4`、`BG5`（当前状态“已修，待验收线关闭”，验收通过后由验收线改“已验收”）；`BG6`、`D338` 已追加本单推进轨迹并保持开放供第 3 单收尾。
+- 批次新种子 `598707000` 检出的基线既有类型缺陷 `E0339-P54` `replace(mut a)` 已留证于 `## 需留意事项（告知）` 第 6 条，请验收线复核。
 
 ---
 

@@ -109,3 +109,20 @@
 - 【FC-5 32 位 usize 参数锚定】设计卡写“形参位只替换主别名 targetW”，但 usize 在 32 位下主别名就是 u32，和移位/旋转参数类型 `u32` 同名：按字面规则，`usize.rotate_left/rotate_right/wrapping_shl/wrapping_shr/checked_shl/checked_shr` 的 `n/rhs: u32` 会被误换成 usize，违背 FC-5 自己的要求。替换位置要以 64 位源声明为锚（64 位源里类型等于 target64 / 伴随 target64 的位置才替换），32 位单元测试除 isize 外还要覆盖 usize，并断言这几个方法的移位参数保持 `u32`。现行编译器只展开 target_64，32 位路径只用于纯函数单元测试，不要引入真实的 32 位目标。
 - 【FC-6 float_le 失败关闭】builtinPreconditionEntries 新增的 `ident <= ident` 形态只对 f32/f64 宿主识别为 float_le；其他宿主遇到同一形态仍走“未识别 requires 形态抛错”分支，以免将来整数方法的 `requires a <= b` 被误分类进 jrt 的 typeof number 校验，对 IntV 抛 TypeConfusion。
 - 【探针补充（只验证，不新增语义）】Vec.extend_from_slice 补一条自别名探针 `v.extend_from_slice(v.as_slice())`：如实记录现行借用规则下的静态结论；如果放行，jrt 侧“先建新 buf 再原子切换”要保证结果正确、零泄漏。fuzz 号段已核实：batchSeedRange("B-20261202-builtin-prep") = [598707000, 598708000)，首个种子 598707000 可用。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施提交**：`1881bba2`（分支 `orch/T-20261202-builtin-prep-1`，完整记录见 [`docs/log/tasks/T-20261202-builtin-prep-1.md`](../log/tasks/T-20261202-builtin-prep-1.md)）
+- **已完成交付（全部为根本修复，0 临时补丁）**：
+  1. **整数位操作与安全 `abs`（`BG4` → 已修，待验收线关闭）**：`scalars.jni` 登记 8 定宽整数位计数（`isize`）/`u32` 旋转与 4 有符号定宽整数安全 `abs`；新增 `sema/builtin_target_alias.ts` 实现 64 位源锚定的 `target_alias` 伴随映射（`isize.unsigned_abs() -> usize` 且 32 位 `usize` 移位/旋转参数保持 `u32`）；`jrt.ts` 补齐实现。
+  2. **浮点 IEEE 754 数学原语（`BG5` → 已修，待验收线关闭，Q1=A）**：`scalars.jni` 登记 `f32`/`f64` 29 个数学原语（不含 `signum`）；`builtin_precond_hosts.ts` + `builtin_sync.ts` 接入 `f32`/`f64` 专属 `float_le` 前置规则；`jrt.ts` 修正 `round`（`roundTiesToAway` + `-0.0`）、`min`/`max`（`minNum`/`maxNum`）、`clamp`（`!(lo <= hi)` 报 `CONTRACT_VIOLATION`）与 `f32` `Math.fround` 窄化；同源修复 `gen.ts:5520` 链式/字段/下标 `f32` `scalarHint` 透传。
+  3. **`Vec.extend_from_slice` 与 `D338` 前半（`BG6`/`D338` 推进，保持开放待第 3 单收口）**：`vec.jni` 新增 `impl<T: NonView + Clone> Vec<T> { extend_from_slice }`；`decl_check/bounds.ts` 新增唯一入口 `checkBuiltinSigBounds`（经 `extractBounds` 走 `E40`、仅校验方法层额外约束并报 `E0515`），接入 `call_sig.ts` 全部 5 处内建调用出口并收口 `check.ts` `Range` `INT_SET` 硬编码；`jrt.ts` 实现异常安全 `extendVecFromSlice`（GC 暂态根 + 克隆故障逆序回滚 0 泄漏 + 自别名安全）与 `profiler.ts` `onVecExtend`。
+  4. **授权清理与规范/生成物/台账同步**：清理 `gc_rt.ts` 4 处 `VecDeque`/`HashMap`/`LruCache` 死分支；同步 `core/01`、`surface/03`、`next/10`、`builtins*.gen.ts`、`regression_catalog.md`、`builtin_gaps.md`、`compiler.md` 与批次 `fuzz_seeds.json`。
+- **提交态实测（`1881bba2` 导出副本）**：
+  - `regress.ts` **45 / 45 通过**（含 `E1`/`E2`/`E3`/`E26` 四方零漂移、`E16` 2901 条 run 2879/2879、`E18` 138 passed、`E19` tsc 0、`E20` 160 passed、`E40` 63 文件 0 绕过、`E42` 120/120 & 198/198、`E43` 25 文件 0 违规）；`regress.ts --catalog` **309 / 309 一致**；`npm --prefix tools run typecheck` **0 错误**；
+  - `impact_scan.ts`（`develop` vs `1881bba2`）：可比 7380 文件 **相同 7380 / 新增拒绝 0 / 新增接受 0 / 其他诊断变化 0**；
+  - `patch_census.py` 差量全 0；4 刀撤回变异 `M1`～`M4` 全部命中变红；
+  - 批次新种子 `598707000` × 3000 次：本单健全性缺陷 **0 / 0**、审计缺陷 0、R5b 0（另检出 1 例基线既有类型缺陷 `E0339-P54` `replace(mut a)`，已在 `develop` 导出副本 1:1 复现，详见任务日志 `## 需留意事项（告知）` 第 6 条）。
