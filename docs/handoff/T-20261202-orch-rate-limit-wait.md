@@ -127,3 +127,15 @@
   2. v1 用例组 15 补：他单写的全局标记需等时长超上限 → 不调用 Agent、不 sleep，直接熔断 `RUNTIME_ERROR`；
   3. 任务日志撤回变异表追加 X3、X4 并确认变红。
 - **返工评估：** `test_gap`，非同根因，可自动返工；复核只核这 2 条断言与 2 刀变异。
+
+## 返工完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收复核
+- **实施线和时间：** `claude-code`，2026-12-03
+- **必改清单逐条：**
+  1. v1.1 用例组 28 已补：`is_error: false` 且带 `api_error_status: 429` / 只带 `api_error_type: "rate_limit_error"` 的信封 → `detectRateLimit` 返回 `undefined`；
+  2. v1 用例组 15 已补 (g)：他单写的全局标记需等 9 小时（超过默认 8 小时上限）→ 不调用 `agy`、不 sleep，进 `BLOCKED_HUMAN`（`RUNTIME_ERROR`），背景含“其他批次”；
+  3. 撤回变异 X3、X4 已在任务日志追加，两刀都只红新加的那一条断言。
+- **实测：** tsc 0 错误；v1 281 / 281、v1.1 230 / 230 全过；preflight 退出码 0（1–5 PASS，6–9 SKIP）。
+- **不改实现：** `tools/orchestrator/` 与 HEAD 一致。
+- **详情：** 任务日志 [`T-20261202-orch-rate-limit-wait.md`](../log/tasks/T-20261202-orch-rate-limit-wait.md)“返工第 1 轮（验收退回：补测试锁）”。

@@ -2804,6 +2804,11 @@ async function case28(): Promise<void> {
   const err500 = JSON.stringify({ type: "result", is_error: true, api_error_status: 500, result: "Internal error" });
   expect("detectRateLimit（claude）：正常信封（正文提到 429）、其他 API 错误（500）、非 JSON 输出都不算额度上限",
     detectRateLimit(okEnv, "", "claude", now) === undefined && detectRateLimit(err500, "", "claude", now) === undefined && detectRateLimit("Error: 429 rate limit", "", "claude", now) === undefined);
+  const notErr429 = JSON.stringify({ type: "result", is_error: false, api_error_status: 429, session_id: "s", result: "{}" });
+  const notErrType = JSON.stringify({ type: "result", is_error: false, api_error_type: "rate_limit_error", session_id: "s", result: "{}" });
+  expect("detectRateLimit（claude）：is_error 不为 true 时，带 api_error_status 429 或 api_error_type rate_limit_error 残留字段也不算额度上限",
+    detectRateLimit(notErr429, "", "claude", now) === undefined && detectRateLimit(notErrType, "", "claude", now) === undefined,
+    JSON.stringify([detectRateLimit(notErr429, "", "claude", now), detectRateLimit(notErrType, "", "claude", now)]));
   const d2 = detectRateLimit("", "some log\nError: 429 RESOURCE_EXHAUSTED: Quota exceeded for model\nmore", "agy", now);
   expect("detectRateLimit（agy 初版正则）：stderr 里的 429 / RESOURCE_EXHAUSTED 识别，提示取命中的那一行；无恢复时刻", d2?.message === "Error: 429 RESOURCE_EXHAUSTED: Quota exceeded for model" && d2.resetAt === undefined, JSON.stringify(d2));
   expect("detectRateLimit（agy）：普通失败输出不算", detectRateLimit("", "Error: invalid argument --foo", "agy", now) === undefined);

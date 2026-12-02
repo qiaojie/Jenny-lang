@@ -2271,6 +2271,18 @@ async function case15(): Promise<void> {
   const stF = formatStatus(f.ctx());
   expect("限额 (f) Store 重新加载保留 rateLimitWait；status 显示 claude 等待与次数",
     re?.tasks[TA]?.rateLimitWait?.waits === 2 && stF.includes("⏳ 等待额度恢复（claude，至 ") && stF.includes("第 2 次"), JSON.stringify(re?.tasks[TA]?.rateLimitWait) + stF);
+  // (g) 预先存在别的任务写的全局标记，需要等 9 小时（超过默认 8 小时上限）→ 不调用 agy、不 sleep，直接熔断
+  const g = makeEnv();
+  const cg = clockEnv();
+  const mkG = rateLimitMarkerPath(g.work, "agy");
+  mkdirSync(dirname(mkG), { recursive: true });
+  writeFileSync(mkG, JSON.stringify({ until: new Date(cg.clock.ms + 9 * H).toISOString(), message: "weekly", batchId: "B-20261121-other", taskId: "T-20261121-other", at: "x" }));
+  ctx = g.ctx(cg.opts);
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("限额 (g) 别的任务写的全局标记需等 9 小时（超过 8 小时上限）：不调用 agy、不 sleep，直接熔断 RUNTIME_ERROR 且背景写明“其他批次”",
+    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "RUNTIME_ERROR" && g.runner.calls.filter((x) => x.cli === "agy").length === 0 && cg.sleeps.length === 0 && (ta.block?.background ?? "").includes("其他批次"),
+    states(ctx) + " " + JSON.stringify([ta.block?.gate_type, ta.block?.background, cg.sleeps, g.runner.calls.length]));
 }
 
 async function main(): Promise<void> {

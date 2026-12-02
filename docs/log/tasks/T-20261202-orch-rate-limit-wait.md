@@ -93,3 +93,37 @@
 
 - `node tools/preflight.ts --task T-20261202-orch-rate-limit-wait --base develop`（HEAD `8aa3d0eb`）：退出码 0（1–5 PASS，6–9 SKIP：改动未触及 `compiler/`、`library/`、规范、台账与 `formal/`）。
 - 唯一一条 WARN 来自另一个批次 `B-20261202-std-prep-frontend` 的 `plan.md` 状态列（该批次正在后台运行），与本单无关，没有改。
+
+## 返工第 1 轮（验收退回：补测试锁）
+
+验收线（`claude-acceptance`，2026-12-03，报告 [`2026-12-03_orch_rate_limit_wait_acceptance.md`](../../tests/2026-12-03_orch_rate_limit_wait_acceptance.md) §3、§5）退回：撤回变异 X3、X4 在实施方测试里仍全绿，判漏测（`test_gap`）。本轮只补测试断言，**不改 `tools/orchestrator/` 下的实现**。
+
+**改了什么：**
+
+- `tools/tests/orchestrator_v1_1_test.ts` 用例组 28 新增 1 条：`claude` 信封 `is_error: false` 且带 `api_error_status: 429`，以及 `is_error: false` 且只带 `api_error_type: "rate_limit_error"` → `detectRateLimit` 都返回 `undefined`（参照探针 A H05 第 2 条）。
+- `tools/tests/orchestrator_v1_test.ts` 用例组 15 新增 (g)：预先存在别的任务写的 `agy` 全局标记，`until` 在 9 小时后（超过默认 `rate_limit_max_wait_sec` 8 小时）→ `runBatch` 后未调用 `agy`、未 sleep，任务进 `BLOCKED_HUMAN`，`block.gate_type === "RUNTIME_ERROR"`，背景含“其他批次”（照搬探针 B H08）。
+
+**实测（工作区，测试改动已落盘、实现与 HEAD 一致）：**
+
+| 项 | 命令 | 结果 |
+| :--- | :--- | :--- |
+| tools 类型检查 | `node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit` | 退出码 0，0 错误 |
+| 编排器单测 v1 | `node tools/tests/orchestrator_v1_test.ts` | 281 / 281 通过（原 280 + 新增 1），343 秒 |
+| 编排器单测 v1.1 | `node tools/tests/orchestrator_v1_1_test.ts` | 230 / 230 通过（原 229 + 新增 1），7.7 秒 |
+
+**撤回变异表追加（在本 worktree 临时改、跑完写回原文，`git diff -- tools/orchestrator/` 为空已核对）：**
+
+| 刀 | 改动 | 结果 | 变红断言 |
+| :--- | :--- | :--- | :--- |
+| X3 | `runner_local.ts` `detectRateLimit` 删掉 `if (env["is_error"] !== true) return undefined;` | v1.1 通过 229、失败 1，退出码 1 | “detectRateLimit（claude）：is_error 不为 true 时，带 api_error_status 429 或 api_error_type rate_limit_error 残留字段也不算额度上限”（只此 1 条） |
+| X4 | `state_machine.ts` `waitGlobalRateLimit` 把 `if (ms > lim.maxWaitMs) {` 改成 `if (false) {` | v1 通过 280、失败 1，退出码 1 | “限额 (g) 别的任务写的全局标记需等 9 小时（超过 8 小时上限）：不调用 agy、不 sleep，直接熔断 RUNTIME_ERROR 且背景写明“其他批次””（只此 1 条） |
+
+两刀都精准变红，且只红新加的那一条。
+
+| 项 | 命令 | 结果 |
+| :--- | :--- | :--- |
+| preflight | `node tools/preflight.ts --task T-20261202-orch-rate-limit-wait --base develop`（HEAD `a970897c`，与最终提交只差本行与交接单一行文档） | 退出码 0（1–5 PASS，6–9 SKIP；唯一 WARN 仍是另一批次 `B-20261202-std-prep-frontend` 的 `plan.md` 状态列，与本单无关） |
+
+说明：交接单新节标题用“## 返工完成情况汇总”而不是“## 返工完成情况”——preflight 第 2 项只认“完成情况汇总”字样的标题，用后者会判返工汇总缺失（首次提交 `c6d8de11` 实测第 2 项 FAIL），已改名。
+
+**修法性质：** 本轮是补测试锁，不改实现；原 3 项修复的性质不变（根本 3 / 补丁 0 / 临时措施 0）。
