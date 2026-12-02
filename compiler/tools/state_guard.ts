@@ -1,7 +1,8 @@
 // ============================================================================
 // state_guard —— 模块级状态登记守卫（regress E37；T-20261114-compiler-state-reset 第 3 步）
 //
-// 把 tools/state_scan.ts 扫出的 `compiler/src` 模块级可变状态，与 src/state_reset.ts 的登记表逐项比对：
+// 把 tools/state_scan.ts 扫出的 `compiler/src` 模块级可变状态与 src/state_reset.ts 的登记表逐项比对，
+// 并独立对 `compiler/runtime` 执行零模块级可变状态守卫（严守 E43：src/state_reset.ts 绝不导入 runtime/）：
 //   1. 扫到了、没登记      → 红（谁加了模块级状态却没接复位，当场拦住）
 //   2. 登记了、已不存在    → 红（状态删了或改名了，登记表要同步）
 //   3. 登记为“复位”的项，所属复位函数（登记表里写明函数名与文件）必须真的存在，且函数体里写到了这个变量
@@ -19,8 +20,17 @@ import ts from "typescript";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scanState, srcDir, type StateFinding } from "./state_scan.ts";
+import { runtimeDir, scanState, srcDir, type StateFinding } from "./state_scan.ts";
 import { STATE_REGISTRY } from "../src/state_reset.ts";
+
+/** `compiler/runtime/` 专属只读豁免表（原则上为空；严守 E43 不挂进 src/state_reset.ts） */
+export interface RuntimeStateExemption {
+  readonly file: string;
+  readonly name: string;
+  readonly reason: string;
+}
+
+export const RUNTIME_STATE_EXEMPTIONS: readonly RuntimeStateExemption[] = [];
 
 /** 函数体里被写到的标识符名：赋值左侧（含 `x.length = 0`、`x[k] = …` 的根）、`++/--`、`x.clear()` / `x.length = 0` */
 function writtenNames(fnBody: ts.Node): Set<string> {
@@ -85,6 +95,35 @@ export function guard(findings: readonly StateFinding[]): string[] {
   }
   for (const key of registered.keys()) {
     if (!found.has(key)) problems.push(`登记了但扫描不到：${key}（状态已删除或改名，同步登记表）`);
+  }
+  return problems;
+}
+
+/** `compiler/runtime/` 独立零模块级可变状态守卫（JrtProfiler 切片 A1） */
+export function guardRuntime(
+  findings: readonly StateFinding[],
+  exemptions: readonly RuntimeStateExemption[] = RUNTIME_STATE_EXEMPTIONS,
+): string[] {
+  const problems: string[] = [];
+  const exemptMap = new Map<string, string>();
+  for (const e of exemptions) {
+    const key = `${e.file}#${e.name}`;
+    if (exemptMap.has(key)) problems.push(`runtime 豁免重复：${key}`);
+    if (e.reason.trim() === "") problems.push(`runtime 豁免项 ${key} 没写理由`);
+    exemptMap.set(key, e.reason);
+  }
+  const found = new Map(findings.map((f) => [f.key, f]));
+  for (const f of findings) {
+    if (!exemptMap.has(f.key)) {
+      problems.push(
+        `runtime/ 禁止未豁免的模块级可变状态：runtime/${f.key}（${f.form}，行 ${f.line}；${f.detail}）——请迁入实例字段，或经评审写理由登记到 state_guard.ts RUNTIME_STATE_EXEMPTIONS`,
+      );
+    }
+  }
+  for (const key of exemptMap.keys()) {
+    if (!found.has(key)) {
+      problems.push(`runtime 豁免项已不存在：runtime/${key}（同步清理 RUNTIME_STATE_EXEMPTIONS）`);
+    }
   }
   return problems;
 }
@@ -168,7 +207,19 @@ function selfTest(): number {
     const probs = guard([fake]);
     if (!probs.some((p) => p.startsWith("未登记的模块级状态：no/such.ts#ghost"))) { failed += 1; console.log("❌ 守卫没有报出未登记项"); }
     if (STATE_REGISTRY.length > 0 && !probs.some((p) => p.startsWith("登记了但扫描不到："))) { failed += 1; console.log("❌ 守卫没有报出登记了但不存在的项"); }
-    console.log(failed === 0 ? `self-test：${want.length + 2} 项全部通过。` : `self-test：${failed} 项失败。`);
+    // runtime/ 守卫正反例：未豁免 let/container 必拦、空理由豁免必拦、陈旧豁免必拦、空表合法放行
+    const rtLeak: StateFinding = { key: "profiler.ts#leak", file: "profiler.ts", name: "leak", line: 1, form: "let", detail: "顶层 let / var" };
+    const rtProbs1 = guardRuntime([rtLeak], []);
+    if (!rtProbs1.some((p) => p.includes("runtime/profiler.ts#leak"))) { failed += 1; console.log("❌ runtime 守卫没有拦截未豁免顶层 let"); }
+    const rtProbs2 = guardRuntime([rtLeak], [{ file: "profiler.ts", name: "leak", reason: "   " }]);
+    if (!rtProbs2.some((p) => p.includes("没写理由"))) { failed += 1; console.log("❌ runtime 守卫没有拦截空理由豁免"); }
+    const rtProbs3 = guardRuntime([], [{ file: "profiler.ts", name: "ghost", reason: "测试陈旧豁免" }]);
+    if (!rtProbs3.some((p) => p.includes("已不存在"))) { failed += 1; console.log("❌ runtime 守卫没有拦截陈旧豁免"); }
+    const rtProbs4 = guardRuntime([], []);
+    if (rtProbs4.length !== 0) { failed += 1; console.log("❌ runtime 守卫对零状态目录误报"); }
+    const rtProbs5 = guardRuntime([rtLeak], [{ file: "profiler.ts", name: "leak", reason: "仅测试合法豁免" }]);
+    if (rtProbs5.length !== 0) { failed += 1; console.log("❌ runtime 守卫对合法带理由豁免误报"); }
+    console.log(failed === 0 ? `self-test：${want.length + 7} 项全部通过。` : `self-test：${failed} 项失败。`);
     return failed === 0 ? 0 : 1;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -177,15 +228,20 @@ function selfTest(): number {
 
 if (process.argv.includes("--self-test")) process.exit(selfTest());
 
-const findings = scanState();
-if (process.argv.includes("--list")) for (const f of findings) console.log(`${f.key}\t${f.form}\t${f.detail}`);
+const findings = scanState(srcDir);
+const rtFindings = scanState(runtimeDir);
+if (process.argv.includes("--list")) {
+  for (const f of findings) console.log(`src/${f.key}\t${f.form}\t${f.detail}`);
+  for (const f of rtFindings) console.log(`runtime/${f.key}\t${f.form}\t${f.detail}`);
+}
 const st = selfTest();
-const problems = guard(findings);
+const problems = [...guard(findings), ...guardRuntime(rtFindings)];
 for (const p of problems) console.log(`❌ ${p}`);
 const resetN = STATE_REGISTRY.filter((e) => e.kind === "reset").reduce((n, e) => n + e.vars.length, 0);
 const exemptN = STATE_REGISTRY.filter((e) => e.kind === "exempt").reduce((n, e) => n + e.vars.length, 0);
 console.log(
-  `状态登记守卫：扫描 ${findings.length} 项模块级状态，登记 ${resetN + exemptN} 项（复位 ${resetN}、豁免 ${exemptN}），` +
+  `状态登记守卫：src 扫描 ${findings.length} 项（登记 ${resetN + exemptN} 项：复位 ${resetN}、豁免 ${exemptN}），` +
+    `runtime 扫描 ${rtFindings.length} 项（豁免 ${RUNTIME_STATE_EXEMPTIONS.length} 项），` +
     `${problems.length === 0 ? "一致" : `${problems.length} 处不一致`}；扫描规则自检${st === 0 ? "通过" : "失败"}。`,
 );
 process.exit(problems.length === 0 && st === 0 ? 0 : 1);

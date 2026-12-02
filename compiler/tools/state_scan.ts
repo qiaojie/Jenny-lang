@@ -29,8 +29,8 @@
 //   3. 经 `require` / 动态 `import()` 取得的模块对象上的写入、对第三方对象（`process.env` 之外）的写入不扫。
 //   4. 只在加载时（顶层语句）写入、之后只读的状态（如 builtins.ts 的 `methodEntries`）不算——这类状态每次检查结果相同，
 //      不会带出跨检查差异；若某次改动让它在运行期被写，本扫描会立刻报出来。
-//   5. 写在 `tools/` / `tests/` / `runtime/` 里的状态不在本扫描范围（只扫 `compiler/src`）。`runtime/` 是参考执行运行时，
-//      每次执行自建上下文，不与检查器共享状态；`src/backend/js/` 在 src 里，照常扫描。
+//   5. 写在 `tools/` / `tests/` 里的状态不在本扫描范围（`state_guard.ts` 同时扫描 `compiler/src` 与 `compiler/runtime`）。
+//      `runtime/` 原则上必须零模块级可变状态（不接入 `src/state_reset.ts`，遵守 E43 导入方向约束）；`src/backend/js/` 在 src 里，照常扫描。
 //   6. 缓存挂在 AST 节点自己的字段上（`node.ty = …`）不是模块级状态；节点随每次检查重新解析，不跨检查。
 // ============================================================================
 
@@ -42,6 +42,7 @@ import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 export const compilerDir = join(here, "..");
 export const srcDir = join(compilerDir, "src");
+export const runtimeDir = join(compilerDir, "runtime");
 
 export type StateForm = "let" | "container" | "instance" | "iife" | "static" | "global";
 

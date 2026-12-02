@@ -14,7 +14,7 @@
 //
 // 规则矩阵（设计卡 §3.4）：
 //   1. src/backend/lower/**
-//   2. runtime/{gc_rt,gc_audit,golden_stream}.ts
+//   2. runtime/{gc_rt,gc_audit,golden_stream,profiler}.ts
 //   3. runtime/arena_rt.ts
 //   4. runtime/jrt.ts
 //   5. src/core/**
@@ -77,6 +77,7 @@ const RT_ISOLATED_FILES: ReadonlySet<string> = new Set([
   "runtime/gc_rt.ts",
   "runtime/gc_audit.ts",
   "runtime/golden_stream.ts",
+  "runtime/profiler.ts",
 ]);
 
 const BACKEND_JS_FORBIDDEN_VERIFY_RE = /^src\/verify\/(?:safe_attr|arena|ownership_checker|borrow_cfg|gc)(?:\/|\.ts$)/;
@@ -393,7 +394,7 @@ export function collectManagedFiles(compilerRoot: string): Map<string, string> {
   collectTsFiles(join(compilerRoot, "src", "backend", "lower"), paths);
   collectTsFiles(join(compilerRoot, "src", "core"), paths);
   collectTsFiles(join(compilerRoot, "src", "backend", "js"), paths);
-  for (const rel of ["runtime/gc_rt.ts", "runtime/gc_audit.ts", "runtime/golden_stream.ts", "runtime/arena_rt.ts", "runtime/jrt.ts"]) {
+  for (const rel of ["runtime/gc_rt.ts", "runtime/gc_audit.ts", "runtime/golden_stream.ts", "runtime/profiler.ts", "runtime/arena_rt.ts", "runtime/jrt.ts"]) {
     const abs = join(compilerRoot, rel);
     if (existsSync(abs)) paths.push(abs);
   }
@@ -491,6 +492,13 @@ const SELF_TESTS: readonly SelfTestCase[] = [
     file: "runtime/gc_audit.ts",
     code: `import { type GcObj } from "./gc_rt.ts";\nimport type { Runtime } from "./jrt.ts";\n`,
     expectViolations: 0,
+  },
+  {
+    name: "R2 正例：runtime/profiler.ts 禁止导入 src/（切片 A1 FC-PROF-7）",
+    file: "runtime/profiler.ts",
+    code: `import type { TypeExpr } from "../src/core/ast.ts";\n`,
+    expectViolations: 1,
+    expectRuleSubstr: "禁止导入 src/",
   },
 
   // ---- 规则 3：runtime/arena_rt.ts ----

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
+| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,6 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261201-jrt-profiler-a1 | 验收线退回：compiler/tests/runtime/profiler_tests.ts 新增 heap Vec<i64>.clone()（或 heap S | 低 | 已处理 | [issues/T-20261201-jrt-profiler-a1.md](issues/T-20261201-jrt-profiler-a1.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,6 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -66,9 +68,66 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-02 19:30:45 +09:00）
+
+- **做了什么**：已经把分析器第一阶段开工前的全部摸底和设计写进任务日志了。重点查了两个可能卡住的点：一是现有运行时目录干干净净，没有任何会串污染的全局可变状态；二是所有显式克隆调用和普通按值复制走的是完全分开的路径，不会混淆。同时把全套计数防线、异常清栈和回归号对齐成了 E45，没有需要负责人拍板的争议，只留了四条工程细节请核对线确认后就能直接写代码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m6s · 测试耗时 0s · Token 389.2k（in 347.0k / out 42.2k / think 27.7k / cache 5.18M） · 1 轮
+- **相关产出**：提交 `c9ee272d` · [docs/log/tasks/T-20261201-jrt-profiler-a1.md](../../../log/tasks/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-02 19:33:13 +09:00）
+
+- **做了什么**：这一步只审实施方的设计方案，没有改任何代码。我对照当前代码核实了方案里列的插桩位置、测试出口和回归编号：行号都对得上，运行时目录现在确实没有全局可变状态（我实际跑了扫描，结果是 0 项），整体结构也没有另建一套平行状态表。所以判为“通过附说明”：实施方提的 4 个口径问题都已答复，其中建议把新文件 profiler.ts 加进导入方向守卫，因为那份守卫的文件清单是写死的，不加就扫不到它。另外补了几条要求：不许碰事件流和泄漏表、计步惩罚逻辑只保留一份、测试收尾只能结算一次、用户定的评分阈值不许私自放宽。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m24s · 测试耗时 0s · Token 1.18M（in 34 / out 13.5k / think 7.0k / cache 1.08M） · $1.18 · 20 轮
+- **相关产出**：提交 `e33f0c4d` · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 3：编码与自检（2026-12-02 20:24:03 +09:00）
+
+- **做了什么**：已完成 JrtProfiler 切片 A1（功能提交 59a3fce7，落地日志与收口提交 5eceaeec），在 jrt 侧实现了零语义入侵的 T1/T2 抽象机旁路计数账本、Vec 旁路几何容量模型与二维内存域评分、runOneInner 全 13 出口异常清栈、jenny run --profile 开关以及 runtime/ 的 E37/E43 常驻守卫，完全未改动 gen.ts、arena_emit.ts、state_reset.ts 与语言规范。提交态实测：regress --full --with-cli 45/45 + E16x（2875 条×6 遍）全绿，E45 单测 12/12 通过且用户 Q5 二维评分阈值原样达标（Vec 0.9624/0.9846、heap 链表 0.2500/0.1255、handle 链表 0.1244/0.0855），impact_scan 7229 文件 0 差异，patch_census 零增量，关态 9 项 jrt 子集耗时 -0.55% user / -3.2% real，新种子 fuzz（339000000）0 缺陷，M1–M4 撤回变异 4/4 全红，preflight 全部通过，现移交 claude-acceptance 独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 50m49s · 测试耗时 0s · Token 1.01M（in 839.8k / out 168.5k / think 25.3k / cache 23.61M） · 2 轮
+- **相关产出**：提交 `5eceaeec` · [docs/log/tasks/T-20261201-jrt-profiler-a1.md](../../../log/tasks/T-20261201-jrt-profiler-a1.md) · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-02 20:24:05 +09:00）
+
+- **做了什么**：最新基准 develop（ffd195a7）已无冲突并入任务分支（8512d4c1），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `8512d4c1`
+
+#### 步骤 5：主控预检与全量回归（2026-12-02 20:28:29 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261201-jrt-profiler-a1。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m21s
+- **相关产出**：提交 `8512d4c1`
+
+#### 步骤 6：独立验收（REWORK）（2026-12-02 20:45:59 +09:00）
+
+- **做了什么**：这一单给 jrt 加了一个默认关闭的旁路计数器：加 --profile 时统计分配、复制、检查次数和内存局部性，不加时行为完全不变。我把全部 2875 个语料单元开关两种模式各跑了一遍，共 19028 条结果全部一致；不带 --profile 的命令行输出和基线逐字符相同；门禁和 fuzz 也全绿。退回的原因只有一个：有两处“防止重复计数”的逻辑删掉后，常驻测试照样全绿，以后有人改坏了也发现不了。实施线补两条精确断言就能收尾，不需要改实现。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m11s · 测试耗时 5m15s · Token 7.87M（in 100 / out 50.5k / think 13.7k / cache 7.60M） · $4.28 · 52 轮
+- **相关产出**：提交 `071810c7` · [docs/tests/2026-12-02_jrt_profiler_a1_acceptance.md](../../../tests/2026-12-02_jrt_profiler_a1_acceptance.md) · [docs/tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts](../../../tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts) · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 7：返工修改（第 1 轮）（2026-12-02 20:58:39 +09:00）
+
+- **做了什么**：已按验收线退回的 3 项返工清单补齐 E45 常驻单测防重计锁断言（补测提交 f20ea9ae，返工日志与汇总提交 e51bfc5d），未改动任何编译器或运行时实现代码。新增了堆装箱动态数组克隆不双计和嵌套结构体按值复制精确计数两组用例，并收紧了原有聚合复制断言；在导出副本上实测撤回 A2 与 A5 两处防重计守卫时 E45 均精准变红，且 45 项回归、目录覆盖校验和 preflight 全部通过，现重新移交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m36s · 测试耗时 0s · Token 108.0k（in 91.0k / out 17.0k / think 6.8k / cache 5.09M） · 3 轮
+- **相关产出**：提交 `e51bfc5d` · [docs/log/tasks/T-20261201-jrt-profiler-a1.md](../../../log/tasks/T-20261201-jrt-profiler-a1.md) · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 8：主控预检与全量回归（2026-12-02 21:03:54 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261201-jrt-profiler-a1。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m9s
+- **相关产出**：提交 `983406a2`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
+#### T-20261201-jrt-profiler-a1 · JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h41m（Agent 1h27m + 测试 14m45s）
+- **累计 Token 与费用**：agy 1.51M · claude 9.05M ($5.45)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261201-jrt-profiler-a1.md) · [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [详细流水](runs/T-20261201-jrt-profiler-a1.md)
+- **需你留意的任务事项（共 3 项）**：
+  - 交接单 §5 第 2 条括号中笔误写作“新增 E44”，按第 0 步核对裁断及当前 HEAD 实测统一登记为 E45，并已同步更新 regress.ts、regression_catalog.md 与 MEMORY.md §5。
+  - 按第 0 步核对补充第 4 条，将新建 compiler/runtime/profiler.ts 纳入 E43 lower_import_guard.ts（RT_ISOLATED_FILES、collectManagedFiles 与 1 条 --self-test 反例），由常驻门禁锁死 FC-PROF-7 零 src/ 导入防线。
+  - 实施阶段新种子 fuzz 已按本批次号段 [339000000, 339001000) 分配 339000000 并登记于 docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json（未修改全局 docs/tests/fuzz_seeds.json），验收轮请从 339000001 顺延。
 <!-- ORCH:END:human_summary -->
