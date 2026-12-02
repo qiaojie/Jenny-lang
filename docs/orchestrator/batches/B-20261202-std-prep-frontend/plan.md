@@ -38,7 +38,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261202-std-prep-frontend | 规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34 | 已拍板 | 选 A：采纳四条可见性规则 | [decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md) |
-| Q02 | T-20261202-std-prep-frontend | 运行异常：验收线写入越界（续接 1 次后仍未修正） | 待拍板 | — | [decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md) |
+| Q02 | T-20261202-std-prep-frontend | 运行异常：验收线写入越界（续接 1 次后仍未修正） | 已拍板 | 选 A：用量到上限了，恢复后继续 | [decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -110,6 +110,12 @@
 - **做了什么**：这一步只做了合并：把最新 develop 合进本单分支，两处冲突都在文档里，没碰代码和规范正文。回归目录里有三行两边都追加了新的测试记录，我按时间先后把两边的记录串在一起，一个数字都没删、没改；台账 D339 这条，两边新加的状态记录也都保留了，先写 Wave 2 出口延期获批，再写本单已修复、待验收。合并后的检查都通过，工作树干净。用户拍板的 Q1（四条可见性规则只用于跨包）在实施提交里已经补进 surface/02，条文是否到位留到正式验收时核对。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m10s · 测试耗时 0s · Token 1.11M（in 46 / out 10.6k / think 3.0k / cache 1.05M） · $0.80 · 24 轮
 - **相关产出**：提交 `69f9c491`
+
+#### 步骤 7：人工决策 Q2（选 A）（2026-12-02 22:22:11 +09:00）
+
+- **做了什么**：用户拍板选择 A（hold）：用量到上限了，恢复后继续。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
