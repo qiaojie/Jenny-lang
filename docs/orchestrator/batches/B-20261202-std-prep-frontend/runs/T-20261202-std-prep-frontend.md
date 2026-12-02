@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-std-prep-frontend.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-std-prep-frontend
-- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：36bd41cc
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h3m（Agent 1h47m + 测试 16m3s）；消耗：agy 1.34M · claude 19.86M ($10.49)
+- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：4f1d038e
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h8m（Agent 1h47m + 测试 21m4s）；消耗：agy 1.34M · claude 19.86M ($10.49)
 
 ## 状态迁移
 
@@ -24,10 +24,11 @@
 | 2026-12-02 22:59:26 +09:00 | BLOCKED_HUMAN | ACCEPTING | retry：从最近干净状态回到 ACCEPTING（保留 sessionId 与现场） |
 | 2026-12-02 23:11:49 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-02 23:23:17 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 effe1237 |
+| 2026-12-02 23:28:23 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-std-prep-frontend |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 1m27s · regress 6m26s · regress --catalog 0s；合计 7m53s
+- 预检分步耗时：preflight 1m9s · regress 3m52s · regress --catalog 0s；合计 5m1s
 - preflight：退出码 0；regress 44/44；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · regress --full --with-cli 7m7s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 51s · fuzz 11s；合计 8m10s

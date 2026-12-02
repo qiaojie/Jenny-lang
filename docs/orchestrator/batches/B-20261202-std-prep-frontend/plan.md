@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -30,7 +30,7 @@
 | P07 | T-20261202-std-prep-frontend | 验收线写入越界（续接 1 次后仍未修正）：验收线在 orch/T-20261202-std-prep-frontend-acc 上的提交未通过收单检查（与 pr | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P08 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮补充第 2 条要求按决策 Q2 处理验收线写入越界，但决策单 T-20261202-st | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P09 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 2 要求测 use pkg.{Item as Alias} 导入重 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
-| P10 | T-20261202-std-prep-frontend | 验收线退回：compiler/src/module/package.ts buildVisibleImplFilter：按 surface/02 §4.3 规则 | 低 | 待处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P10 | T-20261202-std-prep-frontend | 验收线退回：compiler/src/module/package.ts buildVisibleImplFilter：按 surface/02 §4.3 规则 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -137,6 +137,12 @@
 - **做了什么**：已完成验收退回的 4 项返工并自检通过，待独立验收复核：补齐了跨包 Trait 实现隔离规则 ③ 的模块位置条件，现在经门面重导出的用户类型只放行声明在定义模块或重导出链经过模块里的实现，私自放在第三私有模块里的实现会被准确拦截；同时新增了 4 条正反例语料（涵盖定义模块、重导出中间模块、私有第三模块拦截以及规则 ④ 内建 Clone 放行），4 组撤回变异全部变红，导出副本全量回归 44/44 与 preflight 全项通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m26s · 测试耗时 0s · Token 131.4k（in 106.7k / out 24.7k / think 7.5k / cache 8.24M） · 3 轮
 - **相关产出**：提交 `effe1237` · [docs/log/tasks/T-20261202-std-prep-frontend.md](../../../log/tasks/T-20261202-std-prep-frontend.md) · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+
+#### 步骤 11：主控预检与全量回归（2026-12-02 23:28:23 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-std-prep-frontend。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m1s
+- **相关产出**：提交 `4f1d038e`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -144,8 +150,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h3m（Agent 1h47m + 测试 16m3s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h8m（Agent 1h47m + 测试 21m4s）
 - **累计 Token 与费用**：agy 1.34M · claude 19.86M ($10.49)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
 - **需你留意的任务事项（共 9 项）**：
