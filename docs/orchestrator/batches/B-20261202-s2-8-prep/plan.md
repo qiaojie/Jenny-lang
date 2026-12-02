@@ -11,10 +11,10 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
-| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
-| T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
-| T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
+| T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
+| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
+| T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
+| T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,8 +32,9 @@
 <!-- ORCH:BEGIN:decisions_index -->
 > 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
 
-| 决策单 | 所属任务 | 问题摘要 | 状态 | 结论 |
-| :-- | :-- | :-- | :-- | :-- |
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -50,3 +52,45 @@
 <!-- ORCH:BEGIN:human_runs -->
 *尚未开始执行。*
 <!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+<!-- ORCH:END:human_log -->
+
+### 附 3. 最终结果与需你留意的事
+
+<!-- ORCH:BEGIN:human_summary -->
+#### T-20261202-s2-8-1-audit-next07 · S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试
+
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-1-audit-next07.md) · [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [详细流水](runs/T-20261202-s2-8-1-audit-next07.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261202-s2-8-2-next05-closeout · S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-2-next05-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [详细流水](runs/T-20261202-s2-8-2-next05-closeout.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261202-s2-8-3-next04-cross-sync · S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46）
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-3-next04-cross-sync.md) · [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [详细流水](runs/T-20261202-s2-8-3-next04-cross-sync.md)
+- **需你留意的任务事项**：无。
+
+#### T-20261202-s2-8-4-next03-sync-closeout · S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试
+
+- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **总耗时拆解**：0s
+- **累计 Token 与费用**：暂无遥测记录
+- **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [详细流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md)
+- **需你留意的任务事项**：无。
+<!-- ORCH:END:human_summary -->
