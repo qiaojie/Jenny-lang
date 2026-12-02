@@ -1,0 +1,5 @@
+```jenny_decl
+module case.defs
+
+pub type EH = Eq + Hash
+```

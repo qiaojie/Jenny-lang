@@ -1,0 +1,21 @@
+// case: E0515-N73
+// spec: next/02 §5.1 第 8 行（P-36 Q9 = A，台账 D339）：含 handle(own) 的 struct HashMap 不走 WHITE_BOX，传给 T: Send 泛型约束必报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0515 的反例，不执行
+
+struct MapEntry<K: NonView, V: NonView> {
+  key: K,
+  value: V,
+}
+
+struct HashMap<K: NonView, V: NonView> {
+  entries: Vec<handle(own) MapEntry<K, V>>,
+}
+
+fn require_send<T: Send>(own _x: T) {}
+
+pub fn test_send(own m: HashMap<i64, i64>) {
+  require_send(own m)
+}

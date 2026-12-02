@@ -219,14 +219,21 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
   if (mk !== null) {
     const t0 = e.args[0]?.value ? synth(dc, e.args[0].value, env) : null;
     if (mk === "swap") {
+      if (t0 !== null) noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: [t0], recvDicts: false }, [], expected);
       return {
         params: [t0, t0],
         paramModes: ["mut", "mut"],
           ret: { kind: "TypeName", path: ["void"], segArgs: [[]], span: e.span } as TypeExpr,
       };
-      }
+    }
     if (mk === "replace") {
+      if (t0 !== null) noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: [t0], recvDicts: false }, [], expected);
       return { params: [t0, t0], paramModes: ["mut", "own"], ret: t0 };
+    }
+    if (t0 !== null) {
+      const exp = expandTypeAlias(dc, t0) ?? t0;
+      const inner = exp.kind === "TypeNullable" ? exp.inner : null;
+      if (inner !== null) noteCall(dc, e, { recvTy: null, implArgs: [], dictArgs: [inner], recvDicts: false }, [], expected);
     }
     return { params: [t0], paramModes: ["mut"], ret: t0 };
   }

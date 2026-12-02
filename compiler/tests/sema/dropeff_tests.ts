@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
-import { loadPackage } from "../../src/module/package.ts";
+import { stampModuleIdentity, pkgModKeyOf } from "../../src/core/ast.ts";
+import { coreOf } from "../../src/core/lower.ts";
+import { loadPackage, STD_PKG_ID, type LoadedModule, type LoadedPackage } from "../../src/module/package.ts";
 import { checkModuleReport } from "../../src/sema/check.ts";
 import { dropEdgeGrant, inferEffects, NO_SIGMA, type EffectReport } from "../../src/verify/effect_inferencer.ts";
 import { resetSkips, skipEvents } from "../../src/verify/skip_audit.ts";
@@ -257,4 +259,161 @@ pub fn bareOwn() -> void {
   assert.deepEqual(setOf(eff, "bindOwnCall"), []);
   assert.deepEqual(setOf(eff, "retOwnCall"), []);
   assert.deepEqual(setOf(eff, "bareOwn"), ["IO"]);
+});
+
+function buildStdMemPkg(appCode: string, appGrant: string[], stdDepGrant?: string[]): LoadedPackage {
+  const parseMem = (code: string, filePath: string, pkgId: string): LoadedModule => {
+    const lx = lex(code, filePath);
+    const pr = parseTokens(lx.tokens, filePath);
+    assert.equal(lx.diagnostics.length, 0, `${filePath}: ${lx.diagnostics.map((d) => d.message).join(";")}`);
+    assert.equal(pr.diagnostics.length, 0, `${filePath}: ${pr.diagnostics.map((d) => d.message).join(";")}`);
+    const modPath = pr.file.module?.path.join(".") ?? "";
+    const pkgModKey = pkgModKeyOf(pkgId, modPath);
+    stampModuleIdentity(coreOf(pr.file), pkgId, pkgModKey);
+    return {
+      path: filePath,
+      module: modPath,
+      file: pr.file,
+      isBlueprint: false,
+      pkgDir: pkgId === STD_PKG_ID ? "/fake_std" : "/fake_app",
+      pkgId,
+      pkgModKey,
+      vis: "pub",
+    };
+  };
+  const stdIo = parseMem(
+    `module std.io\npub fn println(s: str) {}\n`,
+    "/fake_std/io/mod.jn",
+    STD_PKG_ID,
+  );
+  const stdCol = parseMem(
+    `module std.collections\npub struct Node { pub x: i64 }\npub fn mk_lru() -> handle(own) Node {\n  return new handle Node { x: 1 }\n}\n`,
+    "/fake_std/collections/mod.jn",
+    STD_PKG_ID,
+  );
+  const stdTime = parseMem(
+    `module std.time\nimport std.io\npub struct Duration { pub secs: i64 }\nimpl Duration {\n  pub fn from_secs(s: i64) -> Duration { return Duration { secs: s } }\n}\npub struct Instant { pub ticks: i64 }\nimpl Instant {\n  pub fn now() -> Instant {\n    io.println("clock")\n    return Instant { ticks: 1 }\n  }\n}\npub fn now_with_io() -> i64 {\n  io.println("clock")\n  return 1\n}\n`,
+    "/fake_std/time/mod.jn",
+    STD_PKG_ID,
+  );
+  const appMain = parseMem(appCode, "/fake_app/main.jn", "path:/fake_app");
+  const mods = [appMain, stdCol, stdTime, stdIo];
+  const byMod = new Map(mods.map((m) => [m.module, m]));
+  const byKey = new Map(mods.map((m) => [m.pkgModKey, m]));
+  const edges = new Map(
+    mods.map((m) => [
+      m,
+      m.file.items
+        .filter((it): it is Extract<typeof it, { kind: "ImportDecl" }> => it.kind === "ImportDecl")
+        .map((imp) => {
+          const isStd = imp.path[0] === "std";
+          return {
+            decl: imp,
+            target: byMod.get(imp.path.join(".")) ?? null,
+            stdTag: isStd ? (imp.path[1] ?? null) : null,
+          };
+        }),
+    ]),
+  );
+  const stdGrantsByPkg = new Map<string, Set<string>>();
+  if (stdDepGrant !== undefined) stdGrantsByPkg.set("/fake_app", new Set(stdDepGrant));
+  return {
+    rootDir: "/fake_app",
+    entry: appMain,
+    modules: mods,
+    catalogs: new Map(),
+    moduleByKey: byKey,
+    edges,
+    cAliases: new Set(),
+    grants: new Map([
+      ["/fake_app", new Set(appGrant)],
+      ["/fake_std", new Set(["IO", "FileSystem", "Net", "Env", "Process", "Unsafe"])],
+    ]),
+    depGrants: stdDepGrant !== undefined ? new Map([["std", new Set(stdDepGrant)]]) : new Map(),
+    stdGrantsByPkg,
+    depEdgeGrants: new Map([["/fake_app", new Map()]]),
+    rootPkgName: "app",
+    manifestDiags: [],
+    pkgNames: new Map([
+      ["/fake_app", "app"],
+      ["/fake_std", "std"],
+    ]),
+  };
+}
+
+test("D339-r17 非 STD_TAGS 的 std.* 模块与成员调用边精确传导 IO 与 AllocHandle（不丢边、不污染纯函数）", () => {
+  const pkg = buildStdMemPkg(
+    `module app.main
+import std.collections
+import std.collections.{mk_lru}
+import std.time
+pub fn caller_mod() -> handle(own) collections.Node {
+  val _t: i64 = time.now_with_io()
+  return collections.mk_lru()
+}
+pub fn caller_mem() -> handle(own) collections.Node {
+  return mk_lru()
+}
+`,
+    [],
+  );
+  const eff = inferEffects(pkg, NO_SIGMA);
+  assert.deepEqual(setOf(eff, "caller_mod"), ["AllocHandle", "IO"]);
+  assert.deepEqual(setOf(eff, "caller_mem"), ["AllocHandle"]);
+  assert.ok(eff.diags.some((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION"), "app allow_effects=[] 调 time.now_with_io 必报 E0204");
+});
+
+test("D339 连带修复 A：std.time 成对探针（模块限定 time.Instant.now / time.Duration.from_secs 与成员导入同判）", () => {
+  const pkgMod = buildStdMemPkg(
+    `module app.main
+import std.time
+pub fn pure_dur() -> time.Duration {
+  return time.Duration.from_secs(5)
+}
+pub fn dirty_now() -> time.Instant {
+  return time.Instant.now()
+}
+`,
+    ["IO"],
+  );
+  const effMod = inferEffects(pkgMod, NO_SIGMA);
+  assert.deepEqual(effMod.diags, []);
+  assert.deepEqual(setOf(effMod, "pure_dur"), []);
+  assert.deepEqual(setOf(effMod, "dirty_now"), ["IO"]);
+
+  const pkgMem = buildStdMemPkg(
+    `module app.main
+import std.time.{Duration, Instant}
+pub fn pure_dur() -> Duration {
+  return Duration.from_secs(5)
+}
+pub fn dirty_now() -> Instant {
+  return Instant.now()
+}
+`,
+    ["IO"],
+  );
+  const effMem = inferEffects(pkgMem, NO_SIGMA);
+  assert.deepEqual(effMem.diags, []);
+  assert.deepEqual(setOf(effMem, "pure_dur"), []);
+  assert.deepEqual(setOf(effMem, "dirty_now"), ["IO"]);
+});
+
+test("D346 连带修复 B：Gate 1b 普通跨包调用边回退 std 配额（收窄报 1 条 E0204 不叠报、未收窄不报）", () => {
+  const src = `module app.main
+import std.time
+pub fn use_clock() -> i64 {
+  return time.now_with_io()
+}
+`;
+  // 1) 负例：app [package] allow_effects=["IO"]，但 [dependencies].std allow_effects=[] → Gate 1b 必报恰好 1 条 E0204（不与 Gate 1a 叠报）
+  const pkgNarrow = buildStdMemPkg(src, ["IO"], []);
+  const effNarrow = inferEffects(pkgNarrow, NO_SIGMA);
+  const e204s = effNarrow.diags.filter((d) => d.code === "E0204_EFFECT_GRANT_VIOLATION");
+  assert.equal(e204s.length, 1, `收窄 [dependencies].std 后应报恰好 1 条 E0204，实得 ${e204s.length} 条：${e204s.map((d) => d.message).join(" | ")}`);
+
+  // 2) 正例：app [package] allow_effects=["IO"] 且 [dependencies].std allow_effects=["IO"] → 0 诊断
+  const pkgWide = buildStdMemPkg(src, ["IO"], ["IO"]);
+  const effWide = inferEffects(pkgWide, NO_SIGMA);
+  assert.deepEqual(effWide.diags, []);
 });

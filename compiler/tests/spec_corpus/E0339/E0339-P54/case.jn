@@ -1,0 +1,31 @@
+// case: E0339-P54
+// spec: surface/02 §1（台账 D340 #3，探针 r11c）：下游包 import std.mem（含 mem.take 与成员导入 swap/replace），check 零警告且 jenny run 连带 std.mem 测试段全项 pass
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import std.mem
+import std.mem.{swap, replace}
+
+fn extract_opt(own h: handle(own) NodeOpt) -> (heap BoxVal)? {
+  var g: borrow(mut) NodeOpt = h.get_mut() catch err { return null }
+  val out: (heap BoxVal)? = mem.take(mut g.val_field)
+  return own out
+}
+
+pub fn good() -> i64 {
+  var a: i64 = 10
+  var b: i64 = 20
+  swap(mut a, mut b)
+  val prev: i64 = replace(mut a, 30)
+  val n0: NodeOpt = NodeOpt { val_field: new heap BoxVal { v: 99 } }
+  val h: handle(own) NodeOpt = new handle own n0
+  val v: (heap BoxVal)? = extract_opt(own h)
+  var got: i64 = 0
+  if v != null {
+    got = v.v
+  }
+  assert(b == 10 && prev == 20 && a == 30 && got == 99)
+  return a + got
+}

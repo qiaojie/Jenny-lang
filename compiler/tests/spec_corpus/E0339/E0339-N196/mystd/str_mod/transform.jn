@@ -1,0 +1,4 @@
+module mystd.str_mod.transform
+impl SecretExt for str {
+  pub fn secret_head(self) -> str { return self[0..2] }
+}

@@ -88,8 +88,10 @@ function aliasTable(pkg: LoadedPackage, m: LoadedModule): Map<string, Alias> {
         } else {
           for (const n of imp.names) out.set(n, { kind: "std", tag });
         }
+        continue;
       }
-      continue;
+      // 台账 D339（P-36 Q7 = a，设计卡 FC-2）：非 STD_TAGS 的 std.*（如 std.mem / std.math / std.collections / std.time）
+      // 绝不得静默 continue 丢弃；继续落入下方 e.target 的 mod/member 分支按真实函数体精确传导
     }
     if (e.target === null) continue;
     if (imp.names === null) {
@@ -938,7 +940,7 @@ function scanExpr(
         const root = rootIdent(cal.target);
         if (root !== null && ctx.cAliases.has(root)) {
           siteC(root, x.span);
-        } else if (root !== null && ctx.aliases.has(root)) {
+        } else if (root !== null && ctx.aliases.has(root) && (ctx.aliases.get(root)!.kind === "std" || cal.target.kind === "IdentExpr")) {
           const a = ctx.aliases.get(root)!;
           if (a.kind === "std") {
             site(a.tag, x.span); // std 标签计入调用方包推导集（F7 验收 B2 口径：dep 事实并入调用方）
@@ -948,6 +950,12 @@ function scanExpr(
             if (target !== undefined) {
               addFullEdge(node, target, x.span);
               recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
+            }
+          } else if (a.kind === "member") {
+            // 成员导入类型关联函数调用：`import std.time.{Instant}; Instant.now()`（与 `time.Instant.now()` 成对同判）
+            for (const t of modTypeAssocIn(pkg, all, a.module, a.name, cal.name, 0) ?? []) {
+              addFullEdge(node, t, x.span);
+              recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
             }
           }
         } else if (modTypeAssoc(pkg, ctx, all, cal.target, cal.name) !== null) {
@@ -1037,7 +1045,7 @@ function scanExpr(
       const root = rootIdent(x.target);
       if (root !== null && ctx.cAliases.has(root)) {
         siteC(root, x.span);
-      } else if (root !== null && ctx.aliases.has(root)) {
+      } else if (root !== null && ctx.aliases.has(root) && (ctx.aliases.get(root)!.kind === "std" || x.target.kind === "IdentExpr")) {
         const a = ctx.aliases.get(root)!;
         if (a.kind === "std") {
           site(a.tag, x.span); // 值位 std 成员同样计入推导集 + stdSites 授予面
@@ -1047,6 +1055,11 @@ function scanExpr(
           if (target !== undefined) {
             addFullEdge(node, target, x.span);
             // 返工 B2：模块限定的泛型函数作值与裸名作值（IdentExpr 分支）同构——实例化未知，按保守分支展开
+            if (needsInst(target)) node.genericCalls.push({ target, tpMapping: new Map(), span: x.span });
+          }
+        } else if (a.kind === "member") {
+          for (const target of modTypeAssocIn(pkg, all, a.module, a.name, x.name, 0) ?? []) {
+            addFullEdge(node, target, x.span);
             if (needsInst(target)) node.genericCalls.push({ target, tpMapping: new Map(), span: x.span });
           }
         }
@@ -2057,9 +2070,9 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
   const seenEdge = new Set<string>();
   for (const n of nodes) {
     const edgeMap = pkg.depEdgeGrants?.get(n.package);
-    // D133 设计卡 §10.3：析构边进 std 的钩子时，配额回退到 std 依赖条目（与 Gate 1a 同一取法）；普通调用边沿用现行口径
+    // D133 + D346（设计卡 FC-2）：普通调用边与析构边统一经 dropEdgeGrant 查询直接依赖与 std 依赖条目配额
     const stdGrant = pkg.stdGrantsByPkg?.get(n.package) ?? (n.package === pkg.rootDir ? pkg.depGrants.get("std") : undefined);
-    if (edgeMap === undefined && (stdGrant === undefined || n.dropEdges.size === 0)) continue;
+    if (edgeMap === undefined && stdGrant === undefined) continue;
     const report = (depPkg: string, edgeGrant: ReadonlySet<string>, target: FnNode, span: SourceSpan, drop: { readonly what: string } | undefined): void => {
       for (const tag of sets.get(target) ?? new Set<string>()) {
         if (!CAP_TAGS.has(tag) || edgeGrant.has(tag)) continue;
@@ -2076,10 +2089,10 @@ export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SI
         });
       }
     };
-    // 普通跨包调用边：取持有方到被调函数所在包的边
+    // 普通跨包调用边：取持有方到被调函数所在包的边（std 目标回退 std 依赖条目配额，关 D346）
     for (const [target, callSpan] of n.crossCallSites) {
       if (n.dropEdges.has(target)) continue;
-      const edgeGrant = edgeMap?.get(target.package);
+      const edgeGrant = dropEdgeGrant(target.package, edgeMap, stdGrant, dropTables.stdPkgs);
       if (edgeGrant !== undefined) report(target.package, edgeGrant, target, callSpan, undefined);
     }
     // 析构边（返工 B4，core/04 §5.4）：取持有方到“提供该类型的直接依赖”的边——从被析构的类型展开到钩子，路径上经过的每个声明包

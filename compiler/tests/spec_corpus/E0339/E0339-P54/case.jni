@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+import std.mem
+pub struct BoxVal { pub v: i64 }
+pub struct NodeOpt {
+  pub val_field: (heap BoxVal)?,
+}
+pub fn good() -> i64
+  ensures result == 129
+```
+```jenny_test
+test "d340_std_mem_downstream" { assert(good() == 129) }
+```

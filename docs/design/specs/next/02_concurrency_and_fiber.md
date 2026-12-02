@@ -342,7 +342,7 @@ async fn consume(own pkt: heap Packet) -> void ! AnyError {
 | 7 | `shared(readonly) U`、`shared(rwlock) U` 及其 `weak` | $\iff \text{Send}(U) \land \text{Sync}(U)$ | 同左 |
 | 7′ | `shared(mutex) U` 及其 `weak` | $\iff \text{Send}(U)$ | 同左 |
 | 7″ | `shared(atomic) U` 及其 `weak`（weak 2026-10-26 补行，同 §6.5） | 是（`U` 限原子可用标量，[next/00 §1.7.1](./00_syntax_and_control_flow.md)） | 是 |
-| 8 | 标准库白盒容器：`Vec<T>`、`SlotBuf<T>`、`VecDeque<T>`、`HashMap<K, V>`、`LruCache<K, V>` | 按类型实参：`Send(T)`（`HashMap` / `LruCache` 为 `Send(K) ∧ Send(V)`）；内部缓冲指针不参与判定 | 按类型实参的 `Sync` |
+| 8 | 内建白盒容器：`Vec<T>`、`SlotBuf<T>`（`P-36` `Q9 = A`，2026-12-02 收紧；纯 `.jn` 标准库容器如 `VecDeque`、`HashMap`、`LruCache` 按第 6 行普通 `struct` 字段归纳） | 按类型实参：`Send(T)`；内部缓冲指针不参与判定（仅限未被用户同名类型遮蔽的内建容器） | 按类型实参的 `Sync` |
 | 9 | 擦除类型：`heap fn(A) -> B`、`heap dyn Trait` | 默认否；在内建投递入口的构造点逐个检查捕获项 / 具体类型，全部 `Send`，且被擦除体（闭包体；`dyn` 为该具体类型对该 trait 的全部方法实现）的推导集不含 `AllocGC`、`AllocHandle`、`AccessDomainLocal`（2026-10-28 M-K5-06），则放行 | 否（独占值，不被共享） |
 | 10 | `Fiber<T ! E>` | 零借用豁免（core/03 §1.1；否则按第 2 行否定，投递入口报 `E0205`）时 $\iff \text{Send}(\texttt{<Fn>\_Frame})$，帧类型按第 6 行归纳其活跃变量 | 否 |
 | 11 | `AnyError` | 是：寄存器载荷限定 `TrivialCopy ∧ Send`（[core/04 §2.2](../core/04_errors_and_effects.md)）；节点（`parent` 与 `String` / `literal` 字符串字段）为 `heap ErrorNode`，字段均 `Send`，按第 5 行可发送 | 是 |

@@ -9450,4 +9450,71 @@ fn enum_hook_second_aborts() -> i64 {
   }
 });
 
+test("D339 白盒收紧 GC stress：真实 struct HashMap<i64, gc Node> { slots: SlotBuf<gc Node> } 走 struct 聚合归纳，jrt stress 档 0 崩溃 0 漏根", () => {
+  const src = `
+struct Node { v: i64 }
+struct HashMap<K: NonView, V: NonView> {
+  slots: SlotBuf<V>,
+  key_sum: K,
+}
+
+impl<K: NonView, V: NonView> HashMap<K, V> {
+  fn new(own k0: K) -> HashMap<K, V> {
+    return HashMap<K, V> { slots: SlotBuf.new(4), key_sum: own k0 }
+  }
+  fn put_val(mut self, own v: V) -> isize {
+    match self.slots.put(own v) {
+      SlotPut.Placed(idx) -> { return idx }
+      SlotPut.Full(_v) -> { return -1 }
+    }
+  }
+}
+
+fn hash_gc_stress() -> i64 {
+  var m: HashMap<i64, gc Node> = HashMap.new(0)
+  val i0: isize = m.put_val(new gc Node { v: 11 })
+  val i1: isize = m.put_val(new gc Node { v: 22 })
+  val i2: isize = m.put_val(new gc Node { v: 33 })
+  val a: (gc Node)? = m.slots.take(i0)
+  val b: (gc Node)? = m.slots.take(i1)
+  val _i3: isize = m.put_val(new gc Node { v: 44 })
+  var total: i64 = 0
+  if a != null { total = total + a.v }
+  if b != null { total = total + b.v }
+  if m.slots.is_occupied(i2) {
+    val c: (gc Node)? = m.slots.take(i2)
+    if c != null { total = total + c.v }
+  }
+  assert(total == 66)
+  return total
+}
+`;
+  const ld = compileChecked(src, "d339_hashmap_gc_stress.jn", { gcAuditMode: "stress" });
+  const hmDesc = ld.gcLower?.typeTable.find((e) => e.desc.kind === "struct" && e.desc.typeKey === "HashMap");
+  assert.ok(hmDesc !== undefined, "HashMap<i64, gc Node> 必须按普通 struct 生成 GC 类型描述符，而非 whitebox");
+  const out = run(ld, "hash_gc_stress");
+  assert.equal(out.kind, "pass", `D339 GC stress 须 pass，实得 ${out.kind}: ${out.detail}`);
+  assert.equal(ld.rt.leaks(0).length, 0, "D339 GC stress 须 0 泄漏/漏根");
+});
+
+test("D340 #3 std.mem CLI：library/std/mem/mod.jni 直跑 check 0 警告且 run 全 pass，下游包 import std.mem run 全 pass", () => {
+  const jennyCli = join(compilerDir, "src/jenny.ts");
+  const stdMemJni = resolve(compilerDir, "..", "library/std/mem/mod.jni");
+  const cli = (args: readonly string[]) => {
+    const r = spawnSync(process.execPath, [jennyCli, ...args], { cwd: compilerDir, encoding: "utf8", timeout: 60_000 });
+    return { status: r.status ?? -1, stdout: r.stdout ?? "", stderr: r.stderr ?? "", out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+  };
+  const chk = cli(["check", stdMemJni]);
+  assert.equal(chk.status, 0, chk.out);
+  assert.ok(!chk.out.includes("W0203"), `std/mem/mod.jni check 不得含 W0203 警告：\n${chk.out}`);
+  const runStd = cli(["run", stdMemJni]);
+  assert.equal(runStd.status, 0, runStd.out);
+  assert.ok(runStd.out.includes("通过 1，未通过 0"), runStd.out);
+
+  const downJni = resolve(compilerDir, "tests/spec_corpus/E0339/E0339-P54/case.jni");
+  const runDown = cli(["run", downJni]);
+  assert.equal(runDown.status, 0, runDown.out);
+  assert.ok(runDown.out.includes("未通过 0"), runDown.out);
+});
+
 console.log(`\n${passed} passed`);

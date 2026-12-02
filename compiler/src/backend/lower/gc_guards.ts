@@ -846,7 +846,7 @@ export function inferIterElemType(ctx: GcGuardCtx, iterExpr: Expr): TypeExpr | n
   if (t.kind === "TypeArray" || t.kind === "TypeSlice") return resolveTypeInCtx(ctx, t.elem);
   if (t.kind === "TypeName") {
     const n = nomName(t);
-    if (n === "Vec" || n === "SlotBuf" || n === "VecDeque" || n === "Range" || n === "RangeInclusive") {
+    if (((n === "Vec" || n === "SlotBuf") && !ctx.structs.has(n)) || n === "Range" || n === "RangeInclusive") {
       return resolveTypeInCtx(ctx, t.segArgs[t.segArgs.length - 1]?.[0] ?? null);
     }
   }

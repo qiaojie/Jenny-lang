@@ -28,6 +28,7 @@ import { checkTypeWellformed } from "../type_wellformed.ts";
 import { type FixCode, FIX, E0345, E0519 } from "./codes.ts";
 import { isUnresolvedConcreteProj, scalarOf, type CandSet, SCALARS, STR_NAMES, BUILTIN_HOSTS } from "./type_utils.ts";
 import { type VariantInfo, buildIndex, resolveAssocChain, type DeclIndex } from "./decl_index.ts";
+import { type ImplVisibilityFilter } from "../../module/package.ts";
 import { canSeeInModule, type DeclRef } from "../../resolve/module_paths.ts";
 
 /**
@@ -93,6 +94,7 @@ export function createDeclCheckCtx(
   pkgLabels?: ReadonlyMap<string, string>,
   nameFiles?: readonly ModuleFile[],
   allowVnext = false,
+  implFilter?: ImplVisibilityFilter,
 ): DeclCheckCtx {
 const out: SemaDiagnostic[] = [];
 
@@ -102,7 +104,7 @@ const notes = {
   ctorInst: new Map<Expr, Noted<readonly TypeExpr[]>>(),
 };
 
-const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles);
+const idx = buildIndex([file, ...blueprints], pkgLabels, nameFiles, implFilter);
 
 /** 被检文件里声明的名字 → 唯一名（索引表按唯一名登记）；无清单单文件 `.jni` 的 `jenny_test` 段无 `module` 头时沿用同文件蓝图段的模块键 */
 const sameFileBp = file.pkgModKey === undefined && file.module === null

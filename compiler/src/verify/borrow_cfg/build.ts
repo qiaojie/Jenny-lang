@@ -17,7 +17,8 @@ import { type DropHost, hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { operatorOf, traitMemberOf } from "../../core/operator_attr.ts";
 import { downcastBindingType, dynDowncast } from "../dyn_downcast.ts";
 import { BUILTIN_ERRORS_ACTIVE, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
-import { buildBoundAliasContextFromFiles, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
+import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix, expandAssocTypeBounds, expandTraitSelfBounds, expandTypeParamConstraints, type BoundAliasContext } from "../../sema/bound_alias.ts";
+import type { ImplVisibilityFilter } from "../../module/package.ts";
 import { boundsExcludeView } from "../../sema/predicates.ts";
 import { buildIndex, resolveAssocChain, type DeclIndex } from "../decl_check/decl_index.ts";
 import { assocProjName, SCALARS } from "./types.ts";
@@ -1449,11 +1450,12 @@ export function buildBorrowCfg(
   nameFiles?: readonly ModuleFile[],
   pkgLabels?: ReadonlyMap<string, string>,
   sharedDeclIdx?: DeclIndex,
+  implFilter?: ImplVisibilityFilter,
 ): BcModule {
   opaquePaths = opaque;
   chainRefs = declRefs;
   // 复用 decl_check/decl_index.ts 单源声明索引（含 assocCands）；独立单测未传入时经同一 buildIndex 构造
-  declIdx = sharedDeclIdx ?? buildIndex([file, ...externalDecls], pkgLabels, nameFiles);
+  declIdx = sharedDeclIdx ?? buildIndex([file, ...externalDecls], pkgLabels, nameFiles, implFilter);
   // 类型表按声明的唯一名建（同名异源的类型各是一个条目，S2.1b-4 D56）；文件集与 decl_check 的索引相同则表相同。
   // 依赖模块的流摘要与被检单元用同一个文件集（`nameFiles`）建表，两处的唯一名一致，摘要的键才对得上（跨包同名函数 / 类型不串）
   installNameTable(nameFiles ?? [file, ...externalDecls], [], pkgLabels);
@@ -1530,6 +1532,8 @@ export function buildBorrowCfg(
     });
     enumNames.add(err.name);
   }
+  // 提前构造 boundAliasCtx（台账 D340 #1）：固有 impl 实体 ID 纳入规范约束后缀，与 decl_index / gen 单源同口径
+  const boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file]);
   // 第 1 遍：类型与签名（先扫外部/蓝图声明，再扫当前文件，使当前文件同名定义优先）
   for (const mod of [...externalDecls, file]) {
     const modPath = mod.module !== null ? mod.module.path.join(".") : null;
@@ -1562,11 +1566,12 @@ export function buildBorrowCfg(
           }
           break;
         case "ImplDecl": {
+          if (implFilter !== undefined && !implFilter(mod, item)) break;
           const target = implTarget(item);
           const owner = implBucket(target);
           const implTps = item.typeParams.filter((tp) => !tp.isConst).map((tp) => tp.name);
           const traitName = item.forType !== null ? nomName(item.target) : null;
-          const implId = `${traitName ?? ""}|${serCore(target)}`;
+          const implId = `${traitName ?? ""}|${serCore(target)}${canonImplBoundsSuffix(item, boundCtx)}`;
           implDecls.push({ d: item, owner, target, implTps, implId });
           const implTrait = traitName !== null ? traitDecls.get(traitName) : undefined;
           const selfAst = item.forType ?? item.target;
@@ -1604,7 +1609,6 @@ export function buildBorrowCfg(
       registerSig(tm, ie.owner, ie.target, { implId: ie.implId, target: ie.target, implTps: ie.implTps }, true, tab, null, "traitImpl", null, [], ie.d.forType ?? ie.d.target, nomName(ie.d.target));
     }
   }
-  const boundCtx = buildBoundAliasContextFromFiles([...externalDecls, file]);
   const assocBounds = new Map<string, readonly string[]>();
   for (const [trKey, td] of traitDecls) {
     for (const mem of td.members) {

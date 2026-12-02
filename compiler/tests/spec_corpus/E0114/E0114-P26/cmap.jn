@@ -1,0 +1,20 @@
+module case.cmap
+import case.defs.{EH}
+
+impl<K: NonView + EH, V: NonView> DualBox<K, V> {
+  pub fn mk(own k: K, own v: V) -> DualBox<K, V> {
+    return DualBox<K, V> { key: own k, val_v: own v }
+  }
+  pub fn tag_base(self) -> i64 {
+    return 10
+  }
+}
+
+impl<K: NonView + EH, V: NonView + Clone> DualBox<K, V> {
+  pub fn clone_val(self) -> V {
+    return self.val_v.clone()
+  }
+  pub fn tag_clone(self) -> i64 {
+    return 20
+  }
+}

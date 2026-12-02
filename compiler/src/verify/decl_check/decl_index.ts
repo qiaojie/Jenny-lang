@@ -22,12 +22,14 @@ import { declKeyOfDecl, installNameTable, modKeyIn, nomName, unameOfKey } from "
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ACTIVE, BUILTIN_TYPE_SET_ALIASES, PRELUDE_BUILTIN_NAMES } from "../../sema/builtins.ts";
 import { BASE_BUILTIN_INDEX } from "../../sema/builtin_index.ts";
 import {
+  canonImplBoundsSuffix,
   classifyTypeAliases,
   collectUserTraitSupertraits,
   expandTypeParamConstraints,
   type BoundAliasContext,
   type ResolvedBoundAlias,
 } from "../../sema/bound_alias.ts";
+import type { ImplVisibilityFilter } from "../../module/package.ts";
 import { expandAliasWithMap, isConcreteAssocProj, type ProjTraitLookup } from "../../sema/type_subst.ts";
 import { hostOfImpl, isDropHook } from "../../core/drop_hook.ts";
 import { hasOperatorAttr, operatorOf, ownOperatorOf, traitMemberOf } from "../../core/operator_attr.ts";
@@ -80,7 +82,12 @@ export interface DeclIndex {
   readonly typeQueryContext: TypeQueryContext;
 }
 
-export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap<string, string>, nameFiles?: readonly ModuleFile[]): DeclIndex {
+export function buildIndex(
+  files: readonly ModuleFile[],
+  pkgLabels?: ReadonlyMap<string, string>,
+  nameFiles?: readonly ModuleFile[],
+  implFilter?: ImplVisibilityFilter,
+): DeclIndex {
   // 键 → 唯一名表（见 type_names.ts）。无 `module` 头的文件（被检文件的配对蓝图）与第一个文件同模块；
   // 依赖实现定型时传入与被检单元一致的 `nameFiles`（与 borrow_cfg/build.ts 同口径），保证 `inst`/`implId` 唯一名一致
   const headKey = files[0] !== undefined ? moduleKeyOf(files[0]) : moduleKeyOf({ module: null });
@@ -237,6 +244,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
       } else if (d.kind === "StaticDecl") {
         idx.statics.set(U(f, d.name), d);
       } else if (d.kind === "ImplDecl") {
+        if (implFilter !== undefined && !implFilter(f, d)) continue;
         // S1.3：impl Trait for Type 的方法归在具体类型名下（与 desugar implOwner 同口径）；目标节点上的身份键随合成节点带过去
         const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
         const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : nomName(d.target);
@@ -284,6 +292,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
     for (const f of files) {
       for (const d of f.items) {
         if (d.kind !== "ImplDecl") continue;
+        if (implFilter !== undefined && !implFilter(f, d)) continue;
         const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
         const tpSet = new Set(d.typeParams.map((tp) => tp.name));
         const knownHead = (n: string): boolean =>
@@ -352,6 +361,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
           trait: d.forType !== null ? nomName(d.target) : null,
           forType: ownerT,
           modKey: modKeyOf(f),
+          boundsSuffix: canonImplBoundsSuffix(d, idx.boundAliasCtx),
         });
       }
     }
@@ -374,7 +384,7 @@ export function buildIndex(files: readonly ModuleFile[], pkgLabels?: ReadonlyMap
     // 已有 .jn 实现体的成员不重复登记 .jni 无体桩，避免关联函数多候选歧义吞掉定型与实例化注解；
     // .jn 省略声明属性 @operator 时仍沿用配对 .jni 蓝图桩上的 @operator（U1）；AssocTypeBinding 保持由 resolveAssocBindingResult 按绑定值去重（保留 D258 冲突检出）。
     const isJniEnt = (ent: ImplEntity): boolean => ent.decl.span.file.endsWith(".jni");
-    const pairKeyOf = (ent: ImplEntity): string => `${ent.modKey ?? ""}|${implEntityKey(ent.decl as unknown as SurfaceImplDecl)}`;
+    const pairKeyOf = (ent: ImplEntity): string => `${ent.modKey ?? ""}|${implEntityKey(ent.decl as unknown as SurfaceImplDecl)}${ent.boundsSuffix}`;
     const jnImplFns = new Set<string>();
     const bpStubFns = new Map<string, FnDecl>();
     for (const ent of idx.implEntities) {

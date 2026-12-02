@@ -1,0 +1,9 @@
+[package]
+name = "mystd"
+version = "0.1.0"
+edition = "2026"
+allow_effects = []
+
+[modules]
+"str_mod" = { path = "str_mod/mod.jni", vis = "pub" }
+"str_mod.transform" = { path = "str_mod/transform.jni", vis = "pkg" }

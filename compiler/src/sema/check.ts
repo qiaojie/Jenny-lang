@@ -23,7 +23,7 @@ import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
-import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedModule, type LoadedPackage } from "../module/package.ts";
+import { buildVisibleImplFilter, checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedModule, type LoadedPackage } from "../module/package.ts";
 import { inferEffects, type DropSigma, type EffectReport } from "../verify/effect_inferencer.ts";
 import { resolve as resolvePath } from "node:path";
 import type { SourceSpan } from "../frontend/span.ts";
@@ -143,16 +143,17 @@ export function checkModuleReport(
     if (dep.parseDiags !== undefined && dep.parseDiags.length > 0) continue;
     harvested.push(dep);
     const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
+    const depImplFilter = buildVisibleImplFilter(pkg!, dep);
     const depLoaded = allPkgCores.filter((f) => f !== coreOf(dep.file));
     const depBpRaw = dep.bpFile !== null && dep.bpFile !== undefined ? coreOf(dep.bpFile) : null;
     if (depBpRaw !== null && hasTraitDefaultBody(depBpRaw)) {
       const depBpFile = dep.implFile !== null && dep.implFile !== undefined ? pairedBpForImpl(depBpRaw, coreOf(dep.implFile)) : depBpRaw;
       const bpRes = resolveModule(depBpFile, [], depLoaded, scope);
       const bpIdx = !typedCore.has(depBpFile)
-        ? checkDeclRulesWithIndex(depBpFile, depSubMods, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles).idx
+        ? checkDeclRulesWithIndex(depBpFile, depSubMods, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, false, depImplFilter).idx
         : undefined;
       const bpOwn = checkOwnership(
-        buildBorrowCfg(traitDefaultOnly(depBpFile), bpRes.opaque, [depBpFile, ...depSubMods], bpRes.declRefs, nameFiles, pkgLabels, bpIdx),
+        buildBorrowCfg(traitDefaultOnly(depBpFile), bpRes.opaque, [depBpFile, ...depSubMods], bpRes.declRefs, nameFiles, pkgLabels, bpIdx, depImplFilter),
         externalImpls,
       );
       for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
@@ -166,25 +167,26 @@ export function checkModuleReport(
       // 台账 D72 根治：依赖实现须在真实定型的 Core AST 上推导 FlowImpl（写入 ty/coerce/inst 且用与被检单元一致的 nameFiles 建唯一名表），
       // 同一 LoadedPackage 内每份 depImpl 至多定型一次（typedCore 守卫）；依赖模块自身的不相关诊断不泄漏到调用方
       const depIdx = !typedCore.has(depImpl)
-        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles).idx
+        ? checkDeclRulesWithIndex(depImpl, depExtDecls, null, depRes.diagnostics, depRes.declRefs, pkgLabels, nameFiles, false, depImplFilter).idx
         : undefined;
       const depOwn = checkOwnership(
-        buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx),
+        buildBorrowCfg(depImpl, depRes.opaque, depExtDecls, depRes.declRefs, nameFiles, pkgLabels, depIdx, depImplFilter),
         externalImpls,
       );
       for (const [k, v] of depOwn.flowImpls) externalImpls.set(k, v);
       dropFacts.push(...depOwn.dropFacts);
     }
   }
+  const entryImplFilter = pkg !== null && pkg.entry !== null ? buildVisibleImplFilter(pkg, pkg.entry) : undefined;
   // 本模块配对 .jni 中带默认方法体的 TraitDecl（仅抽取 TraitDecl 默认体检查 K1-I0 与推导 FlowImpl，不泄漏也不重报 .jni 其余声明诊断）
   for (const bp of coreBps) {
     if (!hasTraitDefaultBody(bp)) continue;
     const bpRes = resolveModule(bp, [], loadedModules, scope);
     const bpIdx = !typedCore.has(bp)
-      ? checkDeclRulesWithIndex(bp, externalDecls, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, allowVnext).idx
+      ? checkDeclRulesWithIndex(bp, externalDecls, null, bpRes.diagnostics, bpRes.declRefs, pkgLabels, nameFiles, allowVnext, entryImplFilter).idx
       : undefined;
     const bpOwn = checkOwnership(
-      buildBorrowCfg(traitDefaultOnly(bp), bpRes.opaque, [bp, ...externalDecls], bpRes.declRefs, nameFiles, pkgLabels, bpIdx),
+      buildBorrowCfg(traitDefaultOnly(bp), bpRes.opaque, [bp, ...externalDecls], bpRes.declRefs, nameFiles, pkgLabels, bpIdx, entryImplFilter),
       externalImpls,
     );
     for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
@@ -209,6 +211,7 @@ export function checkModuleReport(
       const runBp = bpRaw !== null && hasTraitDefaultBody(bpRaw);
       if (!runImpl && !runBp) continue;
       const subMods = collectImportedModules(pkg, m).map((x) => coreOf(x.file));
+      const mImplFilter = buildVisibleImplFilter(pkg, m);
       const loaded = allPkgCores.filter((f) => f !== coreOf(m.file));
       const mark = skipMark();
       let reported = false;
@@ -219,18 +222,18 @@ export function checkModuleReport(
             const bpFile = implCore !== null ? pairedBpForImpl(bpRaw!, implCore) : bpRaw!;
             const names = [bpFile, ...subMods];
             const res = resolveModule(bpFile, [], loaded, scope);
-            const dr = !typedCore.has(bpFile) ? checkDeclRulesWithIndex(bpFile, subMods, null, res.diagnostics, res.declRefs, pkgLabels, names) : undefined;
+            const dr = !typedCore.has(bpFile) ? checkDeclRulesWithIndex(bpFile, subMods, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter) : undefined;
             if (dr !== undefined && dr.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) reported = true;
-            dropFacts.push(...checkOwnership(buildBorrowCfg(traitDefaultOnly(bpFile), res.opaque, names, res.declRefs, names, pkgLabels, dr?.idx), new Map(externalImpls)).dropFacts);
+            dropFacts.push(...checkOwnership(buildBorrowCfg(traitDefaultOnly(bpFile), res.opaque, names, res.declRefs, names, pkgLabels, dr?.idx, mImplFilter), new Map(externalImpls)).dropFacts);
           }
           if (runImpl) {
             const bp = bpRaw !== null ? [pairedBpForImpl(bpRaw, implCore!)] : [];
             const ext = [...bp, ...subMods];
             const names = [implCore!, ...ext];
             const res = resolveModule(implCore!, bp, loaded, scope);
-            const dr = !typedCore.has(implCore!) ? checkDeclRulesWithIndex(implCore!, ext, null, res.diagnostics, res.declRefs, pkgLabels, names) : undefined;
+            const dr = !typedCore.has(implCore!) ? checkDeclRulesWithIndex(implCore!, ext, null, res.diagnostics, res.declRefs, pkgLabels, names, false, mImplFilter) : undefined;
             if (dr !== undefined && dr.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) reported = true;
-            dropFacts.push(...checkOwnership(buildBorrowCfg(implCore!, res.opaque, ext, res.declRefs, names, pkgLabels, dr?.idx), new Map(externalImpls)).dropFacts);
+            dropFacts.push(...checkOwnership(buildBorrowCfg(implCore!, res.opaque, ext, res.declRefs, names, pkgLabels, dr?.idx, mImplFilter), new Map(externalImpls)).dropFacts);
           }
         });
       } finally {
@@ -243,7 +246,7 @@ export function checkModuleReport(
   const unstamped = [...resolved.unstamped, ...pkgUnstamped];
   assertTypeKeys(unstamped, "名字解析之后");
   // B-α：decl 检查先于借用控制流构造——注解表（iter 源宿主、运算定型宽）由 borrow_cfg/gen 消费；同份 DeclIndex 透传给 borrow_cfg 共用
-  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext);
+  const declRes = checkDeclRulesWithIndex(core, allExternalDecls, fileStem, resolved.diagnostics, resolved.declRefs, pkgLabels, undefined, allowVnext, entryImplFilter);
   const declDiags = declRes.diagnostics;
   // S5e（S5 设计 §3.3）：覆盖不变式断言——名字解析与 decl_check 都没有报错时，每个值位置的 Core 表达式都带 `ty`；
   // 命中门禁的模块（未放开的特性：产生式门禁或延迟属主类型名门禁，与 decl_check 的 moduleGated 同口径；
@@ -261,7 +264,7 @@ export function checkModuleReport(
     }
     assertTyCoverage(core, resolved.opaque, typeNames);
   }
-  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels, declRes.idx), externalImpls);
+  const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels, declRes.idx, entryImplFilter), externalImpls);
   entryFacts.push(...ownership.dropFacts);
   // 被检文件自身有错误时，入口模块的事实可能不全：按 reported 归类（FC-2 / FC-3）；命中门禁的入口本遍已报门禁错误，同样按 reported，
   // 只有放开 vNext 检查时（门禁不报）才按 gated

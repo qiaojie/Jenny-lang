@@ -1,0 +1,18 @@
+// case: E0704-N13
+// spec: next/02 §5.1 第 8 行（P-36 Q9 = A，台账 D339）：纯 .jn 标准库容器 HashMap 不在 WHITE_BOX，含 handle(own) 字段须按普通 struct 归纳为 !Send，放进 static shared(mutex) 报 E0704
+// expect: E0704
+// mode: run
+// milestone: M6
+// vnext: true
+// exec: skip 报 E0704 的反例，不执行
+
+struct MapEntry<K: NonView, V: NonView> {
+  key: K,
+  value: V,
+}
+
+struct HashMap<K: NonView, V: NonView> {
+  entries: Vec<handle(own) MapEntry<K, V>>,
+}
+
+static G_MAP: shared(mutex) HashMap<i64, i64> = new shared(mutex) HashMap<i64, i64> { entries: Vec.new() }
