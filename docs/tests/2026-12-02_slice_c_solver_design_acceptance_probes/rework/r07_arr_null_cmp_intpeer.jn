@@ -1,0 +1,3 @@
+// 对照：对侧对应元素是整数字面量
+// HEAD b0381a12 实测：E0345 ×1（数组元素：null 不能进入 i64 位置）
+fn f(c: bool, x: i64, o: i64?) -> i64 { val b: bool = [1, null] == [1, 2]  return 0 }

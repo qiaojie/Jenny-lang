@@ -1,0 +1,3 @@
+// 对照：对侧可空
+// HEAD b0381a12 实测：零诊断接受
+fn f(c: bool, x: i64, o: i64?) -> i64 { val b: bool = (if c { null } else { 1 }) == o  return 0 }

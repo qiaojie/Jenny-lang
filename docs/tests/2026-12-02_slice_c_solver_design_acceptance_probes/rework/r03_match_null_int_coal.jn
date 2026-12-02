@@ -1,0 +1,3 @@
+// 同 r01，match 壳
+// HEAD b0381a12 实测：零诊断接受
+fn f(c: bool, x: i64, o: i64?) -> i64 { return (match c { true -> { null } false -> { 1 } }) ?? 5 }

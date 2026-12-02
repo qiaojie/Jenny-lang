@@ -1959,6 +1959,7 @@
 - **修法 / 关闭条件**：比较运算两侧的泛型调用与其他位置走同一条 `D122` 推断规则（`null` 不绑定类型形参，未定报 `E0345` 并附显式类型实参提示）；探针 `f1`～`f3` 各报 1 条 `E0345`；补 `spec_corpus` 反例。切片 C 设计卡 `FC-5` 按规范会自然改正此行为，属“现行实现与规范不一致”，是否计入切片 C 预期差异白名单待用户裁定
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
+  - → 已裁定排期（2026-12-02 用户决策 `Q1` 选 A：按 `D122` 改正为报 `E0345`，随切片 C `C-3` 关闭；设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v2 已列入 `C-3` 预期差异白名单；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
 
 ### D348
 
@@ -1972,6 +1973,7 @@
 - **修法 / 关闭条件**：壳作 `CastExpr` 接收者时按无期望值位（自然型兜底）定型并写 `ty`，不得抛内部异常；`d348` 零诊断通过并能运行；补 `spec_corpus` 正例。与 `D282` / `D331` / `D327` 同属“值位节点漏写 `ty`”族，建议切片 C 设计卡 A.5 纳入评估
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
+  - → 已排期（2026-12-02 设计卡 v2 归入切片 C `C-2` 同根关闭清单，设计卡待复核通过；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
 
 ## 临时措施
 

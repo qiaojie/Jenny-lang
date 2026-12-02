@@ -155,3 +155,11 @@
   - 6/6 首轮验收留出探针（`run_probes.sh`）在 `HEAD = b0381a12` 全量复跑与根因行号复核一致；
   - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**；
   - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态复跑通过（退出码 `0`）；零源码改动，无需更新台账。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **复核方 / 日期：** `claude-acceptance`，2026-12-02（返工第 1 轮复核，对象 `8fa01e48`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)，探针 [`2026-12-02_slice_c_solver_design_acceptance_probes/rework/`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/)
+- **已落实：** `Q1` 选 A 两项（S-3 改报 E0313、`D347` 改报 E0345）已写进白名单、`FC-5` 和撤回刀；`noteCall` / `noteCtor` 计数改为 21；`slots` 计数已如实说明；A.5 补入 `D347` / `D348`；`?null` 落在泛型形参位不叠报 E0312。
+- **退回原因：** ① v2 的 `?null ⊔ ?int` 规则（兜底成 `i64` 后对 `null` 报 E0345）过宽，会把 HEAD 现在接受的 `(if c { null } else { 1 }) ?? 2` 等 3 个程序改判为拒绝，并把 `[null, 1] == [null, 1]` 等 3 处的 E0312 改成 E0345。HEAD 的实际口径是：兄弟字面量的自然型不约束 `null`，由外部约束决定结果（非可空数值约束报 E0345，可空去向接受，无约束报 E0312）。② 新增的 S-4“重复 E0345 2→1 收敛”不在用户批准范围内。③ `d348` 探针名、`D318` 描述有误。
+- **返工清单：** 见报告 §5。
