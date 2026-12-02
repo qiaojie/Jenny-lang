@@ -1,0 +1,23 @@
+// H39 维度1 误伤防线（catch 丢弃位升格 value）：void ! E 语句位 catch、i64 ! E（E 带 String 字段）值位 catch 与顶层 `val y = r` 同口径
+// 期望：新树与基线诊断完全相同（0 诊断），run 0 违例
+error MyErr { Fail }
+error NErr { Bad(String) }
+fn act(ok: bool) -> void ! MyErr { if ok { return } raise MyErr.Fail }
+fn num(ok: bool) -> i64 ! NErr { if ok { return 7 } raise NErr.Bad(String.from_str("m")) }
+fn s1(ok: bool) -> i64 {
+  val res: void ! MyErr = act(ok)
+  var hit: i64 = 0
+  res catch err { hit = 1 }
+  return hit
+}
+fn s2(ok: bool) -> i64 {
+  val r: i64 ! NErr = num(ok)
+  val y: i64 = r catch _ { 0 }
+  val z: i64 ! NErr = r
+  return y
+}
+fn entry() -> i64 {
+  assert(s1(true) == 0 && s1(false) == 1)
+  assert(s2(true) == 7 && s2(false) == 0)
+  return 0
+}

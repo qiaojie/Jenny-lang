@@ -1,0 +1,57 @@
+// case: E0211-P20
+// spec: core/02 §3.1 第 4–5 条（台账 D342 正例，第 0 步核对补充）：`(own o1) ?? (own r2)`、`return (own o1) ?? (own r2)`、`(own o1) ?? return`、`TrivialCopy`/`SharedValue`/`str` 可空 `??`
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+
+fn val_qq(has: bool) -> i64 {
+  val o1: Res? = if has { mk(30) } else { null }
+  val r2: Res = mk(40)
+  val y: Res = (own o1) ?? (own r2)
+  return peek(y)
+}
+
+fn ret_qq(has: bool) -> Res {
+  val o1: Res? = if has { mk(31) } else { null }
+  val r2: Res = mk(41)
+  return (own o1) ?? (own r2)
+}
+
+fn coal_ret(has: bool) -> i64 {
+  val o: Res? = if has { mk(32) } else { null }
+  val y: Res = (own o) ?? return 99
+  return peek(y)
+}
+
+fn ret_coal(has: bool) -> Res {
+  val o: Res? = if has { mk(33) } else { null }
+  return (own o) ?? return mk(88)
+}
+
+fn entry() -> i64 {
+  assert(val_qq(true) == 30)
+  assert(val_qq(false) == 40)
+  assert(peek(ret_qq(true)) == 31)
+  assert(peek(ret_qq(false)) == 41)
+  assert(coal_ret(true) == 32)
+  assert(coal_ret(false) == 99)
+  assert(peek(ret_coal(true)) == 33)
+  assert(peek(ret_coal(false)) == 88)
+
+  val oi: i64? = 7
+  val d_i: i64 = 9
+  assert((oi ?? d_i) == 7)
+  val os: String? = String.from_str("ab")
+  val d_s: String = String.from_str("cd")
+  val rs: String = os ?? d_s
+  assert(rs.len() == 2)
+  val s0: String = String.from_str("xyz")
+  val ov: str? = s0.as_str()
+  val rv: str = ov ?? "fallback"
+  assert(rv.len() == 3)
+  return 0
+}

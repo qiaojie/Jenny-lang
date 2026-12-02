@@ -1,0 +1,10 @@
+// H05 维度1：<T: TrivialCopy> 值位壳免 own 放行 → 0 诊断
+fn g<T: TrivialCopy>(a: T, b: T, c: bool) -> T {
+  val y: T = if c { a } else { b }
+  return y
+}
+fn k(a: i64, b: i64, c: bool) -> i64 {
+  val y: i64 = if c { a } else { b }
+  val z: i64 = match c { true -> a false -> b }
+  return y + z
+}

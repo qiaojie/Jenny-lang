@@ -1,0 +1,20 @@
+// 维度5（.jni 蓝图 + .jn 实现配对）：
+// H26 pick_ok：own 形参 return 壳免写 own → 0 诊断
+// H27 pick_bad：蓝图声明只读形参 a，实现里 return if 壳返回 a → E0211 ×1
+// H28 Res 的方法 pick_m(self, own o) 在 return 壳返回 self（只读接收者）→ E0211 ×1
+// H29 val_bad：值位 match 缺 own → E0211 ×1
+module pair_probe
+
+pub struct Res { p: heap i64 }
+impl Res {
+  fn pick_m(self, own o: Res, c: bool) -> Res { return if c { self } else { o } }
+}
+pub fn mk(n: i64) -> Res { return Res { p: new heap n } }
+pub fn pick_ok(own a: Res, own b: Res, c: bool) -> Res { return if c { a } else { b } }
+pub fn pick_bad(a: Res, own b: Res, c: bool) -> Res { return if c { a } else { b } }
+pub fn val_bad(c: bool) -> i64 {
+  val r1: Res = mk(1)
+  val y: Res = match c { true -> r1 false -> mk(2) }
+  return *y.p
+}
+pub fn entry() -> i64 { return 0 }
