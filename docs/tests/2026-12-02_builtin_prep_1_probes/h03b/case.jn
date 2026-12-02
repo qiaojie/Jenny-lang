@@ -1,0 +1,6 @@
+// H03b 跨包类型别名：pkga.NcVec（= Vec<NoClone>）→ E0515 ×1
+module case
+import pkga
+pub fn bad(mut d: pkga.NcVec, s: []pkga.NoClone) {
+  d.extend_from_slice(s)
+}

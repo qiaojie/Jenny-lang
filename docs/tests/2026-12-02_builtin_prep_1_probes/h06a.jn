@@ -1,0 +1,7 @@
+// H06a for 头显式 .iterate()：Range<char> 只报 1 个 E0515（FC-4，不与实例方法入口叠报）
+fn bad() -> i64 {
+  val r: Range<char> = Range<char> { start: 'a', end: 'd' }
+  var n: i64 = 0
+  for _c in r.iterate() { n = n + 1 }
+  return n
+}

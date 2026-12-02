@@ -1,0 +1,11 @@
+// H06c 正例：Range<u8>/RangeInclusive<isize> 迭代与 Range<char>.contains（Ord 宿主约束，非方法层额外约束）零诊断
+fn good() -> i64 {
+  var n: i64 = 0
+  val r: Range<u8> = Range<u8> { start: 1, end: 4 }
+  for _x in r { n = n + 1 }
+  for _y in 0..=2 { n = n + 10 }
+  val rc: Range<char> = Range<char> { start: 'a', end: 'd' }
+  assert(rc.contains('b'))
+  assert(n == 33)
+  return n
+}

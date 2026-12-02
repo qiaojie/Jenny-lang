@@ -1,0 +1,10 @@
+```jenny_decl
+module pkga
+pub struct NoClone { pub x: i64 }
+pub struct Pt { pub x: i64 }
+impl Clone for Pt {
+  pub fn clone(self) -> Pt
+    ensures result.x == self.x + 1
+}
+pub type NcVec = Vec<NoClone>
+```

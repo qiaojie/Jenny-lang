@@ -1,0 +1,14 @@
+// case: E0515-N74
+// spec: P-37 §3.6 / 台账 D338（M1 靶标）：Vec<T: NonView + Clone>.extend_from_slice 要求 T: Clone，未实现 Clone 的结构体报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0515 的反例，不执行
+
+struct UniqueNoClone {
+  x: i64,
+}
+
+fn bad(mut dst: Vec<UniqueNoClone>, src: []UniqueNoClone) {
+  dst.extend_from_slice(src)
+}

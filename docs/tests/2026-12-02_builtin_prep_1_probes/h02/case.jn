@@ -1,0 +1,7 @@
+// H02 成员导入 + 本地类型别名：import pkga.{NoClone}，type NV = Vec<NoClone> → E0515 ×1（Jenny 成员导入无 `as` 重命名写法，surface/02 §4，改用本地 type 别名覆盖“重命名”维度）
+module case
+import pkga.{NoClone}
+type NV = Vec<NoClone>
+pub fn bad(mut d: NV, s: []NoClone) {
+  d.extend_from_slice(s)
+}

@@ -17,7 +17,7 @@
    - 8 个定宽整数（`i8..i64`、`u8..u64`，经 `@builtin(target_alias)` 自动覆盖 `isize`/`usize`）统一新增：`count_ones(self) -> isize`、`count_zeros(self) -> isize`、`leading_zeros(self) -> isize`、`trailing_zeros(self) -> isize`、`leading_ones(self) -> isize`、`trailing_ones(self) -> isize`（统一返回 `isize`，`ensures 0 <= result`），以及无符号位移参数 **`rotate_left(self, n: u32) -> Self`**、**`rotate_right(self, n: u32) -> Self`**（对齐既有 `wrapping_shl(self, rhs: u32)`，全函数零负值故障）；
    - 有符号整数（`i8..i64`、`isize`）新增：`checked_abs(self) -> Self?`、`wrapping_abs(self) -> Self`、`saturating_abs(self) -> Self`、`unsigned_abs(self) -> UnsignedSelf`；其中 **`isize.unsigned_abs(self)` 返回类型须经 `builtin_sync.ts` / `builtin_index.ts` 的 `target_alias` 伴随映射展开为平台对称的 `usize`**（64 位对应 `u64`、32 位对应 `u32`，绝不可硬编码停留为 `u64`）。
 2. **`f32` / `f64` 直接挂载 IEEE 754 数学原语并修正 `jrt` 预埋偏差（`P37-Q5 = a`、`P37-Q9`）**：
-   - 在 `scalars.jni` `impl f32` / `impl f64` 补齐：`abs`、`floor`、`ceil`、`round`、`trunc`、`fract`、`signum`、`copysign`、`min`、`max`、`clamp(self, min_val, max_val)`（`requires min_val <= max_val`）、`sqrt`、`cbrt`、`hypot`、`exp`、`exp2`、`ln`、`log2`、`log10`、`powf`、`powi(self, n: i32)`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`is_sign_positive`、`is_sign_negative`；
+   - 在 `scalars.jni` `impl f32` / `impl f64` 补齐（共 29 个，按 Q1 选 A 对齐 `P-37 v2` §3.5，删去原笔误 `signum`）：`abs`、`floor`、`ceil`、`round`、`trunc`、`fract`、`copysign`、`min`、`max`、`clamp(self, min_val, max_val)`（`requires min_val <= max_val`）、`sqrt`、`cbrt`、`hypot`、`exp`、`exp2`、`ln`、`log2`、`log10`、`powf`、`powi(self, n: i32)`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`、`is_sign_positive`、`is_sign_negative`；
    - **严格锁定三项 IEEE 754 语义并修正 `jrt.ts` 既有偏差**：
      1. `round` 严格执行 **`roundTiesToAway`**（半值远离零：`(-2.5).round() == -3.0`、`(-0.2).round()` 保留 `-0.0` 符号位；严禁用 JS `Math.round(-2.5) === -2`）；
      2. `min` / `max` 严格执行 IEEE 754 **`minNum` / `maxNum`**（若一侧为 `NaN`，返回另一侧非 `NaN` 值；两侧均 `NaN` 返回 `NaN`；保留 `-0.0 < +0.0`）；
@@ -88,3 +88,60 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261202-builtin-prep-1` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-）
+
+- **选择：** A（(推荐) 按已拍板提案 P-37 v2 §3.5 落 29 个浮点方法（不新增 signum），修正交接单笔误）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-03 02:17:31 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-1_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行】验收线实测 `fn dup<T: Clone>(x: T) -> T` 传 `heap i64` 零诊断（scalars.jni:1079 的 `impl<T: Clone> Clone for HeapBox<T>` 加 :681 的 `impl Clone for i64`），所以 `Vec<heap i64>.extend_from_slice` 是合法正例。按铁律 1（真值源 / 现行规范优先于转述）裁断：交接单“验收线核查要点”里的留出探针 `Vec<S<heap i64>>` 改为 `Vec<S<UniqueNoClone>>`（仍用 `impl<T: Clone> Clone for S<T>`）；P-37 §3.6 里“拦截 Vec<heap i64>”的举例同样以真值源为准。E0515 反例（含 M1）用 UniqueNoClone、heap UniqueNoClone、S<UniqueNoClone>、handle(own) i64。
+- 【确认项 2 答复：放行】验收线实测 64 位下 u64 值赋给 usize 绑定零诊断（compat.ts:33 的 normScalar），交接单 M4 的端到端写法改为 `val x: isize = -5; val u: usize = x.unsigned_abs()`，只作正例；M4 撤回变异改由单元测试捕获：断言 `BUILTIN_METHODS.get("isize.unsigned_abs")` 的 retOk 和 BASE_BUILTIN_INDEX.methods["isize"] 里 unsigned_abs 的 decl 返回类型逐字都是 `usize`，两处都要断言。
+- 【确认项 3 答复：放行，并补去重口径】P-33 Q2-A 具体视图豁免照 bounds.ts:1284-1295 复用。另外：在合法代码里，宿主类型自带的约束（Vec/SlotBuf 的 NonView、Range/RangeInclusive 的 Ord）在类型形成处已经由 bounds.ts 全量检查过（impl 不继承结构体约束，已实测）。如果 checkBuiltinSigBounds 在每次调用时再查一遍，会在已经非法的语料里多报 E0515，位置在新行列：E0515-N38 的 `Vec.new()` / `SlotBuf.new(4)`（期望类型来自返回类型）、E0515-N47 的 `Vec.new()` / `v.push`、E0515-N57 的 `v.len()`。impact_scan 按“文件:行:列 码”多重集比对，会记为预测外的“其他诊断变化”。推荐做法：checkBuiltinSigBounds 只查方法层额外约束，也就是 typeParamBounds 减去宿主类型自身声明的约束（取 BASE_BUILTIN_INDEX.decls 中宿主泛型形参的 bounds），现阶段实际就是 Range*.iterate 的 Int 和 extend_from_slice 的 Clone，Q2-A 豁免也随之自然满足。如果坚持全量复查，就要在编码前把上述文件按实测补进 impact-predict 的 expected_other_change，不得事后补登。
+- 【FC-4 报错位置】删除 check.ts 中 Range INT_SET 硬编码、改走 checkBuiltinSigBounds 时，E0515 报错 span 仍用 iter.span（显式 `.iterate()` 和隐式 `for x in r` 两条路径都一样），保证 E0515-N3 等存量语料行列零漂移；同时保证 `for` 头里的 `.iterate()` 只由 FC-4 报一次，不和 FC-1 实例方法入口叠报。
+- 【FC-5 32 位 usize 参数锚定】设计卡写“形参位只替换主别名 targetW”，但 usize 在 32 位下主别名就是 u32，和移位/旋转参数类型 `u32` 同名：按字面规则，`usize.rotate_left/rotate_right/wrapping_shl/wrapping_shr/checked_shl/checked_shr` 的 `n/rhs: u32` 会被误换成 usize，违背 FC-5 自己的要求。替换位置要以 64 位源声明为锚（64 位源里类型等于 target64 / 伴随 target64 的位置才替换），32 位单元测试除 isize 外还要覆盖 usize，并断言这几个方法的移位参数保持 `u32`。现行编译器只展开 target_64，32 位路径只用于纯函数单元测试，不要引入真实的 32 位目标。
+- 【FC-6 float_le 失败关闭】builtinPreconditionEntries 新增的 `ident <= ident` 形态只对 f32/f64 宿主识别为 float_le；其他宿主遇到同一形态仍走“未识别 requires 形态抛错”分支，以免将来整数方法的 `requires a <= b` 被误分类进 jrt 的 typeof number 校验，对 IntV 抛 TypeConfusion。
+- 【探针补充（只验证，不新增语义）】Vec.extend_from_slice 补一条自别名探针 `v.extend_from_slice(v.as_slice())`：如实记录现行借用规则下的静态结论；如果放行，jrt 侧“先建新 buf 再原子切换”要保证结果正确、零泄漏。fuzz 号段已核实：batchSeedRange("B-20261202-builtin-prep") = [598707000, 598708000)，首个种子 598707000 可用。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施提交**：`1881bba2`（分支 `orch/T-20261202-builtin-prep-1`，完整记录见 [`docs/log/tasks/T-20261202-builtin-prep-1.md`](../log/tasks/T-20261202-builtin-prep-1.md)）
+- **已完成交付（全部为根本修复，0 临时补丁）**：
+  1. **整数位操作与安全 `abs`（`BG4` → 已修，待验收线关闭）**：`scalars.jni` 登记 8 定宽整数位计数（`isize`）/`u32` 旋转与 4 有符号定宽整数安全 `abs`；新增 `sema/builtin_target_alias.ts` 实现 64 位源锚定的 `target_alias` 伴随映射（`isize.unsigned_abs() -> usize` 且 32 位 `usize` 移位/旋转参数保持 `u32`）；`jrt.ts` 补齐实现。
+  2. **浮点 IEEE 754 数学原语（`BG5` → 已修，待验收线关闭，Q1=A）**：`scalars.jni` 登记 `f32`/`f64` 29 个数学原语（不含 `signum`）；`builtin_precond_hosts.ts` + `builtin_sync.ts` 接入 `f32`/`f64` 专属 `float_le` 前置规则；`jrt.ts` 修正 `round`（`roundTiesToAway` + `-0.0`）、`min`/`max`（`minNum`/`maxNum`）、`clamp`（`!(lo <= hi)` 报 `CONTRACT_VIOLATION`）与 `f32` `Math.fround` 窄化；同源修复 `gen.ts:5520` 链式/字段/下标 `f32` `scalarHint` 透传。
+  3. **`Vec.extend_from_slice` 与 `D338` 前半（`BG6`/`D338` 推进，保持开放待第 3 单收口）**：`vec.jni` 新增 `impl<T: NonView + Clone> Vec<T> { extend_from_slice }`；`decl_check/bounds.ts` 新增唯一入口 `checkBuiltinSigBounds`（经 `extractBounds` 走 `E40`、仅校验方法层额外约束并报 `E0515`），接入 `call_sig.ts` 全部 5 处内建调用出口并收口 `check.ts` `Range` `INT_SET` 硬编码；`jrt.ts` 实现异常安全 `extendVecFromSlice`（GC 暂态根 + 克隆故障逆序回滚 0 泄漏 + 自别名安全）与 `profiler.ts` `onVecExtend`。
+  4. **授权清理与规范/生成物/台账同步**：清理 `gc_rt.ts` 4 处 `VecDeque`/`HashMap`/`LruCache` 死分支；同步 `core/01`、`surface/03`、`next/10`、`builtins*.gen.ts`、`regression_catalog.md`、`builtin_gaps.md`、`compiler.md` 与批次 `fuzz_seeds.json`。
+- **提交态实测（`1881bba2` 导出副本）**：
+  - `regress.ts` **45 / 45 通过**（含 `E1`/`E2`/`E3`/`E26` 四方零漂移、`E16` 2901 条 run 2879/2879、`E18` 138 passed、`E19` tsc 0、`E20` 160 passed、`E40` 63 文件 0 绕过、`E42` 120/120 & 198/198、`E43` 25 文件 0 违规）；`regress.ts --catalog` **309 / 309 一致**；`npm --prefix tools run typecheck` **0 错误**；
+  - `impact_scan.ts`（`develop` vs `1881bba2`）：可比 7380 文件 **相同 7380 / 新增拒绝 0 / 新增接受 0 / 其他诊断变化 0**；
+  - `patch_census.py` 差量全 0；4 刀撤回变异 `M1`～`M4` 全部命中变红；
+  - 批次新种子 `598707000` × 3000 次：本单健全性缺陷 **0 / 0**、审计缺陷 0、R5b 0（另检出 1 例基线既有类型缺陷 `E0339-P54` `replace(mut a)`，已在 `develop` 导出副本 1:1 复现，详见任务日志 `## 需留意事项（告知）` 第 6 条）。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`，2026-12-03；报告 [`2026-12-02_builtin_prep_1_acceptance.md`](../tests/2026-12-02_builtin_prep_1_acceptance.md)；留出探针 [`2026-12-02_builtin_prep_1_probes/`](../tests/2026-12-02_builtin_prep_1_probes/README.md)
+- **验收对象：** 合并提交 `86b9ba94`（已合入 `develop` `788c23af`，解冲突清单见报告 §7）
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外 0，`patch_census` 差量 0，新种子 `598707001` fuzz 健全性缺陷 0/0
+- **对抗：** 验收线 5 刀撤回变异全部变红；37 个五维留出探针全部符合
+- **修法性质：** 全部为根本修复，无 `TEMP(`
+- **台账：** `BG4`、`BG5` → 已验收；`BG6` 后半、`D338` 前半记为已验收，两条仍开放，等 `Builtin-Prep-3` 收口；新登记 `D364`（fuzz 工具假阳性，基线既有，范围外）
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`，2026-12-03；报告 [`2026-12-02_builtin_prep_1_acceptance_rework.md`](../tests/2026-12-02_builtin_prep_1_acceptance_rework.md)
+- **起因：** 上一轮验收后 `develop` 前进到 `e26c5ba5`，在合并提交 `34b5c68f` 上复核；本单编译器源码与 `library/` 相对上一轮零改动，无返工条目
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外 0，`patch_census` 差量 0，新种子 `598707002` fuzz 0/0
+- **复核：** 37 个留出探针仍全部符合；撤回变异 V1、V3 复做均变红
+- **台账：** `BG4`、`BG5`、`BG6`（后半）、`D338`（前半）追加复核记录；`D364` 仍开放

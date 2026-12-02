@@ -1,0 +1,24 @@
+// case: E0515-N75
+// spec: P-37 §3.6 / 台账 D338：条件 Clone 泛型结构体 S<UniqueNoClone> 不满足 Clone，Vec<S<UniqueNoClone>>.extend_from_slice 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0515 的反例，不执行
+
+struct UniqueNoClone {
+  x: i64,
+}
+
+struct Wrap<T: NonView> {
+  inner: T,
+}
+
+impl<T: NonView + Clone> Clone for Wrap<T> {
+  pub fn clone(self) -> Wrap<T> {
+    return Wrap<T> { inner: self.inner.clone() }
+  }
+}
+
+fn bad(mut dst: Vec<Wrap<UniqueNoClone>>, src: []Wrap<UniqueNoClone>) {
+  dst.extend_from_slice(src)
+}

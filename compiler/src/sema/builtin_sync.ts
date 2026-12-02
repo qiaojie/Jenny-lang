@@ -13,7 +13,8 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { lookupBuiltinPrecondHost } from "../core/builtin_precond_hosts.ts";
+import { BUILTIN_PRECOND_HOST, lookupBuiltinPrecondHost } from "../core/builtin_precond_hosts.ts";
+import { expandTargetAliasMethodSig } from "./builtin_target_alias.ts";
 import { PANIC_LEVELS } from "../diagnostics/registry.gen.ts";
 import { printExpr, printType } from "../frontend/ast_printer.ts";
 import { extractSegments } from "../frontend/fence_extractor.ts";
@@ -691,6 +692,13 @@ export type BuiltinPrecondSpec =
       readonly lenIndex: number;
       readonly startParam: string;
       readonly lenParam: string;
+    }
+  | {
+      readonly kind: "float_le";
+      readonly lhsIndex: number;
+      readonly rhsIndex: number;
+      readonly lhsParam: string;
+      readonly rhsParam: string;
     };
 
 export interface BuiltinPrecondEntry {
@@ -787,6 +795,19 @@ export function builtinPreconditionEntries(reg: ParsedBuiltinRegistry): Record<s
             throw new Error(`builtin-sync：${key} 的 requires 参数 (${startParam}, ${lenParam}) 不在形参表 [${paramNames.join(", ")}] 中`);
           }
           rules.push({ kind: "slice_start_len", startIndex, lenIndex, startParam, lenParam });
+        } else if (
+          (host === BUILTIN_PRECOND_HOST.f32 || host === BUILTIN_PRECOND_HOST.f64) &&
+          (m = /^([A-Za-z_]\w*)\s*<=\s*([A-Za-z_]\w*)$/.exec(body)) !== null
+        ) {
+          // 设计卡 FC-6：ident <= ident 仅对 f32/f64 宿主识别为 float_le；其他宿主继续走下方失败关闭抛错
+          const lhsParam = m[1]!;
+          const rhsParam = m[2]!;
+          const lhsIndex = paramNames.indexOf(lhsParam);
+          const rhsIndex = paramNames.indexOf(rhsParam);
+          if (lhsIndex < 0 || rhsIndex < 0) {
+            throw new Error(`builtin-sync：${key} 的 requires 参数 (${lhsParam}, ${rhsParam}) 不在形参表 [${paramNames.join(", ")}] 中`);
+          }
+          rules.push({ kind: "float_le", lhsIndex, rhsIndex, lhsParam, rhsParam });
         } else {
           throw new Error(`builtin-sync：${key} 含未识别的内建 requires 形态 "${body}"，请在 builtinPreconditionEntries 中显式分类（G-37 失败关闭）`);
         }
@@ -975,7 +996,8 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  | { readonly kind: \"size_nonneg_unbounded\"; readonly argIndex: number; readonly paramName: string }",
     "  | { readonly kind: \"index_lt_len\"; readonly argIndex: number; readonly paramName: string }",
     "  | { readonly kind: \"index_le_len\"; readonly argIndex: number; readonly paramName: string }",
-    "  | { readonly kind: \"slice_start_len\"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string };",
+    "  | { readonly kind: \"slice_start_len\"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string }",
+    "  | { readonly kind: \"float_le\"; readonly lhsIndex: number; readonly rhsIndex: number; readonly lhsParam: string; readonly rhsParam: string };",
     "export interface GenBuiltinPrecondEntry {",
     "  readonly rules: readonly GenBuiltinPrecond[];",
     "  readonly ownArgs: readonly number[];",
@@ -1962,17 +1984,16 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
     checkUnused("方法", docTables.methods);
   }
 
-  // 展开 target_alias（isize/usize）继承的方法（排除定宽字节序方法）
+  // 展开 target_alias（isize/usize）继承的方法（排除定宽字节序方法；设计卡 FC-5 经 64 位源锚定伴随映射展开）
   for (const [aliasName, spec] of Object.entries(targetAliases)) {
     const srcMethods = methods.filter((m) => !m.isTargetAlias && m.host === spec.target64 && !FIXED_WIDTH_ONLY_METHODS.has(m.name));
     for (const m of srcMethods) {
-      const subst = (ty: string): string =>
-        ty === spec.target64 ? aliasName : ty === `${spec.target64}?` ? `${aliasName}?` : ty;
+      const mapped = expandTargetAliasMethodSig(m, m, aliasName, targetAliases, 64);
       methods.push({
         ...m,
         host: aliasName,
-        params: m.params.map((p) => ({ ...p, ty: subst(p.ty) })),
-        retOk: subst(m.retOk),
+        params: mapped.params,
+        retOk: mapped.retOk,
         isTargetAlias: true,
       });
     }
