@@ -171,3 +171,12 @@
   2. 收紧 `E45` 用例 **4b** 断言为精确 `aggCopyInstances === 2 && aggCopyFields === 4`，并新增用例 **4e**（嵌套结构体 `Outer { left: Inner, right: Inner, tag: i64 }` 构造对照与外层按值复制）：精确断言总计 `3` 实例 / `11` 子槽与增量 `ΔaggCopyInstances === 1` / `ΔaggCopyFields === 7`；在 `f20ea9ae` 导出副本撤回 **A5**（去掉 `copy()` `if (depth === 0)`）后 `E45` 变红（`exit=1`，`actual: 5, expected: 3`，`profiler_tests.ts:800`）；
   3. 已在任务日志 [`docs/log/tasks/T-20261201-jrt-profiler-a1.md`](../log/tasks/T-20261201-jrt-profiler-a1.md) §8 完整补记两刀撤回变异变红输出及返工实测结果。
 - **返工提交态实测（@ `f20ea9ae`）**：`cd compiler && node tools/regress.ts` **`45 / 45` 通过**（`E45` **`14 / 14` 通过**），`node tools/regress.ts --catalog` 一致（309/309）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核人 / 日期**：claude-acceptance，2026-12-02；验收对象 `0d9b2b10`（合并基准 `41148229` 后的提交；返工补测 `f20ea9ae`）
+- **报告**：[`docs/tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)（含 `## 合并解冲突清单`）
+- **门禁**（主控实测）：`regress --full --with-cli` 45/45（`E45` 14/14）+ `E16x` 差异 0；`--catalog` 一致；`impact_scan` 预测外 0；新种子 fuzz `339000002` 健全性缺陷 0 / 0；`patch_census` 合计不变。
+- **返工核对**：首轮漏测的撤回变异 A2（内建 `valClone` 防重计）、A5（嵌套聚合只计外层实例）本轮均精准变红，新增 A5b（漏计子层字段）也变红；A4、A6 回归确认仍变红；留出探针 13/13 通过（含全语料 19028 条关/开态零差异、基线 CLI 逐字符对照）。
+- **修法性质**：根本；本单无点名台账条目与落地提案，无需状态收尾；未发现需新登记的范围外缺陷。
