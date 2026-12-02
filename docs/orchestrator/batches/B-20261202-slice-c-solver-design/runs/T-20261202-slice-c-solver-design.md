@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：6923c722
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 53m10s（Agent 46m47s + 测试 6m23s）；消耗：agy 1.31M · claude 9.31M ($6.59)
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：5c7927d9
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h9m（Agent 1h2m + 测试 6m23s）；消耗：agy 1.66M · claude 9.31M ($6.59)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-12-02 17:50:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-slice-c-solver-design |
 | 2026-12-02 17:54:17 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工熔断（验收线判定不宜自动续返工（doc_fix）：两轮问题都出在设计卡对“null 与）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md |
 | 2026-12-02 18:05:16 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q2：选 A，续跑（→ IMPLEMENTING）；按复核报告修好 ?null 与数值字面量合流规则并手推 r01-r10/s01-s04；删掉 S-4 保持现行 2 条 E0345，不扩大范围 |
+| 2026-12-02 18:21:10 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 bb048bf8 |
 
 ## 主控实测
 
@@ -43,6 +44,10 @@
 - A.5 同根关闭清单随 D347（C-3）与 D348（C-2，CastExpr 四壳接收者 TyCoverageError）加入由 6 条更新为 8 条（D41/D139/D308/D282/D331/D327/D347/D348），严禁为这 5 条衍生项另开小单重复修。
 - 已在 C-3 预期差异白名单预先注记不同根 D318 的语句位预警：C-3 落地后 D318 语句位可能由 TyCoverageError 转为失败关闭 E0348，实施时须单独核对且不关闭 D318。
 - 纯文档返工未修改台账（D347/D348 已由首轮验收 3f5c29e5 登记在 docs/ledger/compiler.md，待 C-2/C-3 代码实施后关闭）；D250 实测已修与 D295 待归档同首轮告知项。
+- 按 Q2 选 A 已彻底删除未经批准的 S-4 条数收敛，C-2 白名单收口为 3 项（S-3、D327、D348），明确 s04 保持现行 2 条 E0345。
+- C-1 求解器单元测试（tests/sema/solver_tests.ts）与撤回刀 M1-3 已明确要求覆盖 rework/r01～r10 与 s01～s04 全部 14 格约束模型，确保 ?opt_int/?opt_float 无自然型门控不退化。
+- 已在 C-3 白名单第 4 项、§3.5 与任务日志修正 D318 描述为“类型集形参上的用户 impl 关联函数 T.mk(...)”，并在 C-2 白名单修正 d348 探针名为 d348_shell_cast_recv.jn。
+- 纯文档返工未修改台账（D347/D348 轨迹已由验收线 fe95f45c 补记，本单零源码改动）。
 
 ## 流程摩擦
 
