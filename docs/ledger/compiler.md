@@ -130,11 +130,11 @@
 | [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 待裁定 | 规范与编译器偏差待用户裁定 |
 | [**D333**](#d333) | 首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间若局部析构钩子再发生可恢复故障，尚未在域级升格为 `FAULT_DURING_TEARDOWN`（`next/02 §11.3` 第 1 条 / `core/04 §7.6`） | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/jrt.ts `exit` / `tend` + `gc_rt.ts` 域级故障拆除态 | 🟡 Minor | 开放 | 点名交 `S2.7-2` 第 0 步第 2 条评估 |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
-| [**D_NEW_1**](#d_new_1) | 控制流壳（`if` / `match` / `catch`）臂尾是不带 `own` 的 `UniqueMove` 具名绑定时，`consumeInit` / `checkReturn` 既不报 `E0211` 也不置 `moved`，`jrt` 运行期却移交该槽，后续使用报 `[READ_MOVED]`（基线既有） | `T-20261112-dropeff-inference` 第 0 步核对（需留意事项第 1 条） | ownership_checker 控制流壳消费语义 | 🔴 Major | 开放 | 请用户单独高优排期 |
-| [**D_NEW_2**](#d_new_2) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 开放 | 后端清债 |
-| [**D_NEW_3**](#d_new_3) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
-| [**D_NEW_4**](#d_new_4) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
-| [**D_NEW_5**](#d_new_5) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
+| [**D342**](#d342) | 控制流壳（`if` / `match` / `catch`）臂尾是不带 `own` 的 `UniqueMove` 具名绑定时，`consumeInit` / `checkReturn` 既不报 `E0211` 也不置 `moved`，`jrt` 运行期却移交该槽，后续使用报 `[READ_MOVED]`（基线既有） | `T-20261112-dropeff-inference` 第 0 步核对（需留意事项第 1 条） | ownership_checker 控制流壳消费语义 | 🔴 Major | 开放 | 用户 2026-12-02 定：另行排期，单开健全性小单 |
+| [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 开放 | 后端清债 |
+| [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
+| [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
+| [**D346**](#d346) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 
 ## 条目详情
 
@@ -1830,7 +1830,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-01 `S2.7-1` 实施期新种子 fuzz 发现并经 `origin/develop` 基线对照确认既有；与 `S2.7-1` 不同根因，独立登记待排期）
 
-### D_NEW_1
+### D342
 
 > **控制流壳臂尾隐式移交 `UniqueMove` 绑定未被检查器拦截，运行期 `[READ_MOVED]`（基线既有健全性缺陷）**
 
@@ -1841,9 +1841,10 @@
 - **复现**：核对报告中的最小复现（`struct Res { p: heap i64 }` + `bad(c)`）
 - **修法 / 关闭条件**：控制流壳值位的臂尾具名 `UniqueMove` 绑定按 `E0211` 拒绝（或按规范语义置 `moved`，先请用户确认口径），补正反例语料；`D133` 的 σ 透传别名项在同一处，修时一并回归 `E0204-N13` / `P14`
 - **状态轨迹**：
-  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；号码待发号器领取后替换占位）
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+  - 排期（2026-12-02 用户裁定：不随 `D133`，另行排期单开健全性小单；已记入[待办总表](../plan/todo.md) §1）
 
-### D_NEW_2
+### D343
 
 > **“传递带钩子”判断的平行实现（可统一）**
 
@@ -1854,9 +1855,9 @@
 - **复现**：——
 - **修法 / 关闭条件**：后端清债时以 `core/04` §5.4 的 `DropEff` 分解为唯一口径收敛为一个入口，另两处改为读它
 - **状态轨迹**：
-  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；号码待发号器领取后替换占位）
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
 
-### D_NEW_3
+### D344
 
 > **Gate 1b 经门面重导出的传递依赖边取错**
 
@@ -1867,9 +1868,9 @@
 - **复现**：构造三包门面重导出带 `IO` 钩子的类型，`A` 对 `B` 的依赖边不授予 `IO`
 - **修法 / 关闭条件**：按“持有方到直接依赖”的边求授予（沿导入链找到 `A` 的直接依赖），补跨三包语料
 - **状态轨迹**：
-  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；号码待发号器领取后替换占位）
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
 
-### D_NEW_4
+### D345
 
 > **蓝图摘要差分工具缺失（`DropEff` 契约变化无落点）**
 
@@ -1880,9 +1881,9 @@
 - **复现**：——
 - **修法 / 关闭条件**：实现 `.jnsum` 蓝图摘要差分时把 `typeDropEff` 纳入，补“私有成员钩子效果变化 → 公开类型摘要变化”用例
 - **状态轨迹**：
-  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；号码待发号器领取后替换占位）
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
 
-### D_NEW_5
+### D346
 
 > **普通 `std` 方法调用边的 Gate 1b 配额缺口**
 
@@ -1893,7 +1894,7 @@
 - **复现**：依赖边对 `std` 收窄授予的包里直接调用触及能力的 `std` 方法
 - **修法 / 关闭条件**：普通调用边与析构边同口径查 `std` 配额，补语料；先核对与现行授予模型（`stdGrantsByPkg`）是否一致
 - **状态轨迹**：
-  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；号码待发号器领取后替换占位）
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
 
 ## 临时措施
 
