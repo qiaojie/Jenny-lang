@@ -2,7 +2,7 @@
   "version": 1,
   "last": {
     "D": 358,
-    "T": 18,
+    "T": 19,
     "G": 52,
     "AF": 1
   },
@@ -554,6 +554,15 @@
       "task": "T-20261202-fuzz-gc-fault-ops",
       "at": "2026-12-02T16:55:38.993Z",
       "note": "NV-2 整体覆写撞围栏借用冲突抛 RUNTIME_BORROW_VIOLATION 时未释放已求值右值 buf Vec<T>"
+    },
+    {
+      "prefix": "T",
+      "ids": [
+        "T19"
+      ],
+      "task": "T-20261202-fuzz-gc-fault-ops",
+      "at": "2026-12-02T16:55:42.144Z",
+      "note": "runOneInner FC-4 故障后置泄漏守卫临时门控开关 checkFaultLeaks，待 D354-D358 修复后全量默认开启并退役"
     }
   ]
 }
