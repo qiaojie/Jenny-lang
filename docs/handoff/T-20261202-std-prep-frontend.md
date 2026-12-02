@@ -1,0 +1,96 @@
+# T-20261202-std-prep-frontend：`std` Phase 1.1 前端清障（`Std-Prep-Frontend`）—— 根治 `D339`（`WHITE_BOX` 收紧与 `std.*` 效果边）与 `D340`（配对双固有 `impl` ICE、门面私有导入隔离与 `std.mem` 测试段）
+
+- **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 [`B-20261202-std-prep-frontend`](../orchestrator/batches/B-20261202-std-prep-frontend/plan.md)，一单，无批内依赖，**带第 0 步（`step0_required: true`）**。亦可在本地独立 worktree 手动执行后交独立验收。
+- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Std-Prep-Frontend`；落实已拍板提案 [`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（附录 D：`P36-Q1`、`P36-Q4`、`P36-Q7`、`P36-Q9 = A`）的前置静态清障部分。
+- **防撞车边界：** 本单**完全不修改 `compiler/runtime/*`（`jrt.ts`、`gc_rt.ts`、`arena_rt.ts`）与 `library/builtin/*.jni`**，因此可与轨 B [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md) 及主线 `S2.8` **零冲突并行执行**；建议抢在重构 `verify/decl_check/` 全目录的切片 C（`C-2`/`C-3`）之前合入。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-std-prep-frontend`（起点须已含 `P-36`/`P-37` 拍板提交与 `D133` 合入提交 `6f53a97c`）。
+- **工作位置：** 独立 worktree，不碰主工作区。
+- **结构设计卡：** 不单独交；由第 0 步在任务日志开头完成实时 `HEAD` 触点核对与影响面预测。
+- **规范变更级别：** A 级已拍板提案分步落地（仅同步本单对应的 [`next/02 §5.1`](../design/specs/next/02_concurrency_and_fiber.md) 第 8 行与 [`core/04 §5.2`](../design/specs/core/04_errors_and_effects.md) 局部条文；`surface/03` 全卷架构更新留标准库模块落地单）。
+- **落地的提案：** [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §7.1–§7.2 Step 0a（部分落地，不改 `P-36` 整体状态为已完成，在状态行或台账补记 Step 0a 进度即可）。
+- **台账：** 关闭 [`D339`](../ledger/compiler.md#d339)、[`D340`](../ledger/compiler.md#d340)。
+
+## 用户已定（2026-12-02 `P-36` 附录 D 拍板结论）
+
+1. **`WHITE_BOX` 收紧至仅内建 `Vec` 与 `SlotBuf`（`P36-Q9 = A`，关 `D339` 前半）**：
+   - 将 `"VecDeque"`、`"HashMap"`、`"LruCache"` 从 [`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.1 第 8 行与 [`predicates.ts`](../../compiler/src/sema/predicates.ts) `WHITE_BOX`（以及同步消费 `WHITE_BOX` 或硬编码这三名的前端/降级层：`gc_typeinfo.ts`、`gc_guards.ts`、`arena_elide.ts`）移除；
+   - 确保只有真正的内建 `Vec` / `SlotBuf`（未被本模块同名用户 `struct` 遮蔽）走白盒规则，纯 `.jn` 标准库容器（`VecDeque`、`HashMap`、`LruCache`）一律走第 6 行普通 `struct` 字段递归归纳（既封死含 `handle(own)` 的 `struct LruCache` 误判 `Send = yes`，又消除未来 `HashMap<K, gc V>` 落入 `gc_typeinfo` `whitebox("HashMap")` 撞上 `gc_rt.ts:2047` 未实现断言的隐患！）。
+2. **`effect_inferencer.ts` 打通非 `STD_TAGS` 的 `std.*` 模块调用边（`P36-Q7 = a`，关 `D339` 后半）**：
+   - 在 [`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) `aliasTable`（`:79-103`）中：当 `e.stdTag !== null` 且命中 `STD_TAGS`（`net`/`fs`/`env`/`proc`/`process`/`io`）且目标模块仅为无体桩或需维持 Stage 1 宿主标签时保留原有 `{ kind: "std", tag }`，**但当 `STD_TAGS.get(e.stdTag) === undefined` 且 `e.target !== null` 时，绝不得直接 `continue` 丢弃！必须继续落入下方的 `{ kind: "mod", module: e.target }` / `{ kind: "member", module: e.target, name: n }` 分支**，使 `std.mem`、`std.math`、`std.cmp`、`std.collections`、`std.time` 等模块按真实函数体与调用图精确传导能力标签与域局部事实（`AllocHandle` / `AllocGC` / `IO` 等），保障 `std.time.Duration` 恒为 $\varepsilon = \emptyset$；
+   - 同步清理 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml) 中非规范的 `"Alloc"` / `"Panic"`，对齐规范 6 能力标签（`["IO", "FileSystem", "Net", "Env", "Process", "Unsafe"]`）。
+3. **配对 `.jni`+`.jn` 双固有 `impl` 规范化实体键、门面私有 `import` 隔离与 `std.mem` 测试段修复（`P36-Q1` & `P36-Q4`，关 `D340`）**：
+   - **配对双固有 `impl` 实体键（`D340` #1）**：当同一模块 `.jni` 与 `.jn` 声明多个同目标模式但泛型形参约束不同的固有 `impl` 块（如 `impl<K: NonView + Eq + Hash, V: NonView> HashMap<K, V>` 与 `impl<K: NonView + Eq + Hash, V: NonView + Clone> HashMap<K, V>`）时，配对键与代码生成实体键必须包含**按形参位置归一、约束集合展开去重排序后的规范化约束签名**，且在 [`surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts) `implEntityKey`（供 `package.ts` `mergePairedAst`、[`decl_index.ts:377`](../../compiler/src/verify/decl_check/decl_index.ts) `pairKeyOf` 共用）与 [`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts) `implIdOf` / [`gen.ts:1812`](../../compiler/src/backend/js/gen.ts) `implInfoOf` 保持同一键语义——**同时严守 `E0114` 配对签名校验不退化**（若 `.jni` 与 `.jn` 对同一个方法写出不一致的 `impl` 约束，仍必须准确报 `E0114` 拦截，绝不可因键不同而静默当成两个独立块放过！）；
+   - **私有 `import` `Trait impl` 跨包隔离（`D340` #2）**：门面模块 `mod.jn` 中的私有 `import sub` 不得把未经 `mod.jni` `pub import` 重导出的子模块内部私有扩展 `Trait impl` 泄漏给仅 `import pkg.mod` 的外部包调用点；
+   - **`library/std/mem/mod.jni` 测试段修复（`D340` #3）**：查明并根治下游包 `import std.mem` 后运行 `jenny run` 时，`library/std/mem/mod.jni` 的 `jenny_test` 块内裸调 `swap(mut a, mut b)` 缺少 `e.inst` 导致 `gen.ts` 报 `unrunnable` 的根因（同时确保 `node compiler/src/jenny.ts run library/std/mem/mod.jni` 与下游导入包 `jenny run` 均 0 诊断通过）。
+
+## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
+
+1. **实时 `HEAD` 触点全量核对**：
+   - `git grep -nE 'WHITE_BOX|VecDeque|HashMap|LruCache' compiler/src/ compiler/tests/`：核实 `predicates.ts`、`gc_typeinfo.ts`、`gc_guards.ts`、`arena_elide.ts` 及现有单测 `gc_lower_tests.ts`（`:778, 787, 898, 903`）、`predicates/run_tests.ts`（`:331`）的全部引用点，给出将上述单测中未声明的裸 `"HashMap"`/`"VecDeque"`/`"LruCache"` 改为显式声明真实 `struct HashMap<K, V> { slots: SlotBuf<(K, V)> }`（测试真实聚合归纳与降级）的精确方案，并确认完全不碰 `compiler/runtime/*`；
+   - `git grep -n 'implEntityKey' compiler/src/`：逐处核查 `package.ts`、`decl_index.ts`、`blueprint_signature.ts`、`syntax_checker.ts`、`gen.ts`，写出在区分合法双固有 `impl`（`r09c`）的同时 100% 保住 `.jni`/`.jn` 同名方法 `impl` 约束失配报 `E0114` 的精确匹配规则（注意约束别名如 `type EH = Eq + Hash` 或 `Ord` 隐含 `Eq` 在配对键上的归一边界）；
+   - 核查 `collectImportedModules` / `decl_index.ts` 中跨包可见 `ImplDecl` 的收集条件（为何 `r01c_private_import_leak` 会把 `.jn` 私有导入子模块的 `Trait impl` 暴露给外部包，而合法 `pub import` 门面导出仍须 100% 畅通）；
+   - 核查 `check_file.ts` / `run.ts` 对被导入依赖模块 `.jni` 内 `BlueprintTestBlock` 的检查与编译范围（为何 `r11c_lru_take_run` 中 `std/mem/mod.jni` 的 `jenny_test` 被送进 `gen.ts` 却未跑 `decl_check` 写入 `e.inst`，或依赖包的 `jenny_test` 是否本就不应随下游包的 `jenny run` 执行！给出根因判断：若依赖模块的 `jenny_test` 被意外编入了下游测试列表，或漏跑了检查，按规范确定根本修法）。
+2. **影响面预测（`impact-predict`）**：跑全仓预扫确认存量 `spec_corpus` 0 意外变化；列出新增/修改的单测清单；`## 待用户裁定项` 若为空写“无”。
+
+## 1. 必读
+
+- 提案与台账：[`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §1.1、§3.1、§7.1、附录 A/C/D；[`compiler.md`](../ledger/compiler.md) `#d339`、`#d340`。
+- 归档复现探针：[`docs/tests/2026-12-02_p36_p37_review_probes/p36/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`r11b_lru_clean`、`r17_effect_std_probe.mjs`、`r09c_dual_inherent_final`、`r01c_private_import_leak`、`r11c_lru_take_run`）。
+- 规范与源码：[`next/02 §5.1`](../design/specs/next/02_concurrency_and_fiber.md)、[`core/04 §5.1–§5.2`](../design/specs/core/04_errors_and_effects.md)、[`predicates.ts`](../../compiler/src/sema/predicates.ts)、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts)、[`package.ts`](../../compiler/src/module/package.ts)、[`blueprint_signature.ts`](../../compiler/src/frontend/blueprint_signature.ts)、[`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)。
+
+## 2. 要做什么
+
+1. **规范同批更新**：
+   - 更新 [`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.1 判定表第 8 行：收紧为“内建白盒容器：`Vec<T>`、`SlotBuf<T>`”，注明标准库容器（`VecDeque`、`HashMap`、`LruCache`）按第 6 行普通 `struct` 字段归纳；
+   - 在 [`core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.2 补一句澄清：标准库中纯计算模块与混合模块内的纯值类型/函数（如 `std.mem`、`std.math`、`std.time.Duration`）按真实调用图推导为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口携带对应能力标签。
+2. **根治 `D339`**：
+   - 在 `predicates.ts` 将 `WHITE_BOX` 收紧为 `new Set(["Vec", "SlotBuf"])` 并校验未被用户同名类型遮蔽；同步清理 `gc_typeinfo.ts`、`gc_guards.ts`、`arena_elide.ts` 中对 `"VecDeque"`/`"HashMap"`/`"LruCache"` 的白盒硬编码，更新 `gc_lower_tests.ts` 与 `predicates/run_tests.ts` 对应断言；
+   - 修复 `effect_inferencer.ts` `aliasTable` 非 `STD_TAGS` 的 `std.*` 模块边与成员边传导；同步清理 `library/std/Tapestry.toml` 的 `allow_effects`。
+3. **根治 `D340`（及构造字面量尾逗号诊断提示优化，若顺手只需数行）**：
+   - 统一 `surface_ast.ts` / `package.ts` / `decl_index.ts` / `blueprint_signature.ts` / `gen.ts` 对同目标多固有 `impl` 块的规范化约束键处理（既跑通 `r09c` 双固有 `impl` 的 `check` + `run`，又守住 `.jni`/`.jn` 同名方法约束不一致报 `E0114`）；
+   - 修复跨包模块导入中门面 `.jn` 私有 `import` 子模块的 `Trait impl` 泄漏（`r01c` 外部包未导入子模块且门面未 `pub import` 时须报 `E0339`；门面显式 `pub import` 时外部包点调用正常通过）；
+   - 修复 `r11c` 下游导入 `std.mem` 后 `jenny run` 因 `library/std/mem/mod.jni` 测试段失败的问题；
+   - 若解析器在结构体构造字面量或参数列表遇到多余/缺失分隔符时顺手可改进提示文案而不改任何接受/拒绝集合，可一并优化（否则留空不强求）。
+4. **常驻语料与单测固化**：
+   - 将红队探针 `r11b`（含 `handle(own)` 的 `struct LruCache` 跨线程 `Send` 必报 `E0704` + 用户同名伪造 `struct Vec { h: handle(own) i64 }` 必报 `E0704`）、`r17`（非 `STD_TAGS` 的 `std.*` 模块传导 `IO` / `AllocHandle` 与纯函数零污染）、`r09c`（配对 `.jni`+`.jn` 双固有 `impl` `get` + `with`/`modify` 端到端 `run` 通过 + 约束失配负例报 `E0114`）、`r01c`（私有 `import` 隔离负例 + `pub import` 门面正例）、`r11c`（导入 `std.mem` 执行 `jenny run` 通过）全部固化进 `compiler/tests/spec_corpus/` 或对应模块单测，并同步登记 `regression_catalog.md`。
+5. **台账更新**：在 `compiler.md` 将 `D339`、`D340` 状态更新为“已修，待验收线关闭”并在卡片 `- **状态轨迹**：` 追加本单记录（严守只追加）。
+
+## 3. 不做什么
+
+- **严禁修改 `compiler/runtime/*`（`jrt.ts`、`gc_rt.ts`、`arena_rt.ts`）或 `library/builtin/*.jni`**（避免与 `JrtProfiler A1` 及 `Builtin-Prep` 冲突）。
+- 不处理 `D341`（`[]T` / `[N]T` 扩展 Trait 分派归 `Builtin-Prep-3`）。
+- 不处理 `D342`（控制流壳臂尾 `READ_MOVED` 另开独立小单）。
+- 不手改 `formal/vectors/*.json`。
+
+## 4. 需要停下来问（`NEED_HUMAN`）
+
+- 第 0 步 `## 待用户裁定项` 非空，或发现存量已验收 `spec_corpus` 用例出现非预期接受/拒绝变化；
+- 改动导致 `E42`（`formal_diff.ts`）失配且原因属于规范歧义。
+
+## 5. 完成标准
+
+1. **影响面与真值源**：`impact_scan` 在存量语料上 **0 预测外差异**；四个 `*-check` 零漂移；`E42`（`node tools/formal_diff.ts`）零失配。
+2. **回归门禁**：`cd compiler && node tools/regress.ts` 全项通过，`--catalog` 一致；`npx tsc -p .` 与 `npm --prefix tools run typecheck` 0 错误（按实施 SOP §5 不要求实施方跑 `--full --with-cli`，由主控 PREFLIGHT 代跑）。
+3. **新种子 `fuzz`**：从本批次 `docs/orchestrator/batches/B-20261202-std-prep-frontend/fuzz_seeds.json` 号段取未用种子并追加进 `allocations`（`phase: "IMPLEMENTING"`），运行 `node tools/fuzz.ts --n 3000 --seed <新种子> --show 0`，健全性缺陷 `0 / 0`。
+4. **撤回变异（导出副本上做，每刀必红，记输出行）**：
+   - **M1**：把 `"LruCache"` 加回 `predicates.ts` `WHITE_BOX`，确认新语料 `LruCache` 持 `handle(own)` 负例漏报 `E0704` 变红；
+   - **M2**：恢复 `effect_inferencer.ts` `aliasTable` 对非 `STD_TAGS` `e.stdTag !== null` 直接 `continue`，确认 `std.*` 跨模块效果传导单测变红；
+   - **M3**：撤回双固有 `impl` 规范化约束键（或撤回同名方法 `E0114` 跨块失配检查），确认 `r09c` 正例 ICE 或 `E0114` 负例漏报变红；
+   - **M4**：撤回私有 `import` `Trait impl` 跨包隔离，确认 `r01c` 负例变红。
+5. `node tools/preflight.ts --task T-20261202-std-prep-frontend --base origin/develop` 退出码 `0`。
+6. **闭环**：补全任务日志（含第 0 步设计卡、修法性质独立自评、`## 需留意事项（告知）`、`## 流程摩擦`），在本交接单末尾追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 验收线核查要点（给 `claude-acceptance`）
+
+- **越界核查**：确认 `git diff --name-only` 中 `compiler/runtime/` 与 `library/builtin/` 改动数为 **0**；
+- **对抗留出探针**：
+  1. 用户自定义同名 `struct Vec<T> { h: handle(own) T }` 或嵌套 `HashMap<i64, handle(own) Node>` 跨线程 `Send` 校验（必报 `E0704`），以及真实 `struct HashMap<i64, gc Node> { slots: SlotBuf<gc Node> }` 在 `jrt` GC 审计 `stress` 档下运行（0 崩溃、0 漏根）；
+  2. 配对 `.jni`+`.jn` 中三组固有 `impl`（无约束、`T: Clone`、使用 `type EH = Eq + Hash` 约束别名）的方法调用与 `.jni`/`.jn` 故意写错约束时的 `E0114` 拦截；
+  3. 三层模块 `pkgA`（门面 `mod.jni` 只 `pub import sub.{PubTrait}`，不导出 `PrivTrait`；`mod.jn` 私有 `import sub`）被外部 `pkgB` 导入时的可见性边界。
+- **台账收尾**：验收通过时将 `D339`、`D340` 总览状态改为“已验收”并追加状态轨迹。
+
+## 完成后
+
+1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261202-std-prep-frontend` 与 `Co-Authored-By`（编排模式下勿手动 `git push`）。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写清 `human_note`。
