@@ -518,5 +518,5 @@ A-1～A-15：**已于 2026-10-25 全部拍板**（next/05 附录 A 拍板记录�
 
 | 编号 | 摘要 | 阶段 | 状态 | 证据 / 说明 |
 | :--- | :--- | :-: | :-: | :--- |
-| RISK-1 | 逃逸 guard 进入句柄对象 / `gc` 对象 / `shared` 载荷 / `@tls static` 可形成计数环，线程结束时句柄表计数无法归零（只能 abort 或泄漏）；`@tls static` 域结束是否析构、域内各存储的销毁顺序未定义 | P5 | 风险 | 2026-10-26 用户：“内存泄露的问题不致命，先把这个问题记入风险项，等对象模型的设计全都敲定了之后再推演”。登记于 next/05 附录 A 末；候选修复见 [abort 盘点提案](../../../plan/archive/abort_inventory_and_alternatives.md) §2.5 R13′；过渡处置（2026-10-26 故障分级落地）：按轻微级泄漏并记录，不再 abort；“`@tls static` 域结束时是否析构、域内销毁顺序”两项已由 gc 批量裁定 GC-19 / GC-19a 关闭（next/03 §12），计数环部分仍暂缓 |
+| RISK-1 | 逃逸 guard 进入句柄对象 / `gc` 对象 / `shared` 载荷 / `@tls static` 可形成计数环，线程结束时句柄表计数无法归零（只能 abort 或泄漏）；`@tls static` 域结束是否析构、域内各存储的销毁顺序未定义 | P5 | 已修 | 2026-10-26 全量推演 G6 拍板方案 A（[27 号](./27_w7_risk1_guard_cycles_dry_run.md)、[独立推演 W7](./independent/W7_risk1_guard_cycles.independent.md)）关闭：`next/05 §5.3` `TreeOnly` 非树存储禁令（`E0335_TREE_ONLY_IN_NON_TREE_STORAGE`，已在 `S2.2-1` / `S2.4-1` / `D301` 落地实现）在构造与擦除点截断无环顺序依赖链与 `gc ↔ borrow` 跨存储借用环；`@tls static` 域结束析构与域内销毁顺序由 `next/03 §12` 域结束协议关闭；`next/05 §2.2.1` 计数非零分支降为防御性分支（同步于 `next/05` 附录 A 与 `S2.8-2` `E0335` 绕检测试） |
 

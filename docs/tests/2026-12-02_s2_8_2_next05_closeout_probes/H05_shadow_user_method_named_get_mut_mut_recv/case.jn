@@ -1,0 +1,9 @@
+// expect: E0348
+module case
+struct S { v: i64 }
+impl S {
+  fn get_mut(mut self) -> S ! HandleError { return S { v: self.v } }
+}
+fn f(mut s: S) -> void ! HandleError {
+  s.get_mut()?.v = 3
+}

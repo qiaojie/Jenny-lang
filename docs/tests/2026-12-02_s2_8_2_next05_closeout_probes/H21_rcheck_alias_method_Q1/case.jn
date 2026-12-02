@@ -1,0 +1,14 @@
+// expect: E0345
+module case
+struct S { v: i64 }
+type Al = S
+struct W { s: S }
+impl W { fn get_s(self) -> Al { return S { v: self.s.v } } }
+fn f(w: W) -> i64 {
+  var r: i64 = 0
+  rcheck(w) {
+    val g: borrow Al = w.get_s()
+    r = g.v
+  }
+  return r
+}

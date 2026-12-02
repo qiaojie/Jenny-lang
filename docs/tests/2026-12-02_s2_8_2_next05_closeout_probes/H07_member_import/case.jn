@@ -1,0 +1,6 @@
+// expect: E0348
+module case
+import case.a.{S}
+fn f(o: handle(own) S) -> void ! HandleError {
+  o.weak()?.v = 3
+}

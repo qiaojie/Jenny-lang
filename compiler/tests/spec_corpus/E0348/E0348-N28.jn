@@ -1,0 +1,13 @@
+// case: E0348-N28
+// spec: core/02 §3.5（G-50，2026-12-02 拍板）：非句柄且非 Arena 接收者的自定义方法作位置调用前缀（`.foo()?`）统一报 E0348_TYPE_NOT_PROVABLE
+// expect: E0348
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+impl S {
+  fn foo(self) -> S ! HandleError { return S { v: self.v } }
+}
+fn f(s: S) -> void ! HandleError {
+  s.foo()?.v = 3
+}

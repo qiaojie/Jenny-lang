@@ -1,0 +1,12 @@
+// expect: -
+module case
+struct S { v: i64 }
+struct W { s: S }
+fn f(w: W) -> i64 {
+  var r: i64 = 0
+  rcheck(w) {
+    val g: borrow S = w.s
+    r = g.v
+  }
+  return r
+}

@@ -1,0 +1,8 @@
+// expect: -
+module case
+struct S { v: i64 }
+struct Holder { h: handle(own) S }
+fn f(hd: Holder) -> i64 ! HandleError {
+  hd.h.get_mut()?.v = 3
+  return hd.h.get()?.v
+}

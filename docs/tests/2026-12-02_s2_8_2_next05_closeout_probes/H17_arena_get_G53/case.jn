@@ -1,0 +1,6 @@
+// expect: E0324
+module case
+struct S { v: i64 }
+fn f(p: arena(mut) S) -> void ! ArenaError {
+  p.get()?.v = 1
+}

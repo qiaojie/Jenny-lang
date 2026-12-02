@@ -1,0 +1,10 @@
+// expect: E0348
+module case
+struct S { v: i64 }
+impl S {
+  fn foo(self) -> S ! HandleError { return S { v: self.v } }
+}
+type T = S
+fn f(s: T) -> void ! HandleError {
+  s.foo()?.v = 3
+}
