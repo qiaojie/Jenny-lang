@@ -1,0 +1,4 @@
+module pkga.sub
+impl PrivTrait for i64 {
+  pub fn tag(self) -> i64 { return 1 }
+}

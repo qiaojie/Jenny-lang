@@ -126,3 +126,16 @@
   - 撤回变异 `M1`、`M1b`、`M2`、`M3`、`M4`：5 / 5 必红；
   - `impact_scan`（7228 可比文件）：预测外差异 `0`（仅 6 个预期修复的归档探针与 `library/std/mem/mod.jn`）。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261202-std-prep-frontend.md`](../log/tasks/T-20261202-std-prep-frontend.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与对象**：`claude-acceptance`，合并后提交 `69f9c491`（基线 merge-base `41148229`）；报告 [`2026-12-02_std_prep_frontend_acceptance.md`](../tests/2026-12-02_std_prep_frontend_acceptance.md)，探针 [`2026-12-02_std_prep_frontend_acceptance_probes/`](../tests/2026-12-02_std_prep_frontend_acceptance_probes/README.md)
+- **合格项**：D339 前半与后半、D346、D340 #1、D340 #3 均核对合格（根本修法）；主控实测 `regress --full --with-cli` 44/44、`--catalog` 一致、`impact_scan` 预测外 0、fuzz `956296001` 缺陷 0/0；`compiler/runtime/` 与 `library/builtin/` 改动数 0
+- **退回原因（D340 #2）**：
+  1. `surface/02 §4.3` 规则 ③ 要求“该 `impl` 声明在 `Target` 的定义或重导出模块中”，`package.ts` `buildVisibleImplFilter` 没有核对 impl 所在模块：留出探针 `H01`（私有导入模块里的 `impl Secret for Foo`，`Foo` 经门面 `pub import` 重导出）外部包调用 0 诊断放行，规范要求报 `E0339`；
+  2. 规则 ③、④ 改为恒假后全量语料与 `exec_tests` 仍全绿，两条规则都没有测试锁住。
+- **返工清单**：见报告“必改清单”1～4（补规则 ③ 位置条件；按 `H01` / `H01p` 加规则 ③ 反例与正例；按 `H10` 加规则 ④ 正例；重跑规则 ③、④ 撤回变异并同步 `regression_catalog.md`）
+- **新登记台账（基线既有，不计入本单）**：`D350`（跨包同名 Trait 方法运行期分派错实现）、`D351`（字面量 `str` 上的用户 Trait 方法运行期未定义）

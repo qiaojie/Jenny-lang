@@ -1,0 +1,6 @@
+```jenny_decl
+module pkga
+pub import pkga.types.{Foo}
+pub fn ping() -> i64
+  ensures result == 1
+```

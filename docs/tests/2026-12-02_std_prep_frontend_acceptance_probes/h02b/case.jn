@@ -1,0 +1,15 @@
+module case
+import pkga
+
+trait Mine { fn tag(self) -> i64 }
+impl Mine for i64 {
+  fn tag(self) -> i64 { return 100 }
+}
+
+pub fn good() -> i64 {
+  val s: i64 = 1
+  val t: i64 = s.tag()
+  val p: i64 = pkga.ping()
+  assert(t == 100 && p == 1)
+  return t + p
+}

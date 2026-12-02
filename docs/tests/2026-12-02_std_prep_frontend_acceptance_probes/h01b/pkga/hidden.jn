@@ -1,0 +1,8 @@
+module pkga.hidden
+import pkga.types.{Foo}
+impl Secret for Foo {
+  pub fn secret(self) -> i64 { return self.x }
+}
+impl Secret for str {
+  pub fn secret(self) -> i64 { return 5 }
+}
