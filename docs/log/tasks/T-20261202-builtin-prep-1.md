@@ -2,7 +2,7 @@
 
 - **任务 ID**：`T-20261202-builtin-prep-1`（串行批次 `B-20261202-builtin-prep` 第 1 单）
 - **基准 `HEAD`**：`ea35c110`（分支 `orch/T-20261202-builtin-prep-1`，对照 `develop`）
-- **当前状态**：第 0 步设计卡已完成，含 1 项 `## 待用户裁定项`（触发 `NEED_HUMAN`，待用户拍板后继续）
+- **当前状态**：第 0 步设计卡已完成（Q1 已拍板选 A，待验收线独立核对）
 - **交接单**：[`docs/handoff/T-20261202-builtin-prep-1.md`](../../handoff/T-20261202-builtin-prep-1.md)
 - **落实提案**：[`P-37 v2`](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 第 1/3 步（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）
 - **关联台账**：关闭 [`BG4`](../../ledger/builtin_gaps.md#bg4)、[`BG5`](../../ledger/builtin_gaps.md#bg5)；推进 [`BG6`](../../ledger/builtin_gaps.md#bg6) 后半（`Vec.extend_from_slice`）与 [`D338`](../../ledger/compiler.md#d338) 前半（内建泛型约束通用检查；后半可变下标留 `Builtin-Prep-3` 收口关闭）
@@ -56,7 +56,7 @@
    - `compiler/runtime/jrt.ts`：
      - 补齐 `leading_ones`、`trailing_ones`、`rotate_left`、`rotate_right`、`checked_abs`、`wrapping_abs`、`saturating_abs`、`unsigned_abs`（`i8..i64`/`isize` 输出对应无符号 `u8..u64`/`usize`；位计数统一返回 `this.int(c, "isize")`；无符号调有符号专属 `abs` 抛 `TypeConfusion`；全部操作按 `BigInt.asUintN(Number(bits), base.v)` 严格掩码杜绝符号位污染）。
 2. **`f32` / `f64` IEEE 754 数学原语与前置条件管线（关闭 `BG5`）**：
-   - `library/builtin/scalars.jni`（文档表 + 声明蓝图）：按用户裁定结果补齐 `impl f32` / `impl f64` 数学方法（29 个或含 `signum` 共 30 个，见 `## 待用户裁定项`）；其中 `clamp(self, min_val, max_val)` 声明 `requires min_val <= max_val`。
+   - `library/builtin/scalars.jni`（文档表 + 声明蓝图）：按用户 Q1 拍板（选 A，对齐 `P-37 v2` §3.5，决策单 [`T-20261202-builtin-prep-1_Q1.md`](../../orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-1_Q1.md)）补齐 `impl f32` / `impl f64` 共 **29 个**数学方法（`is_sign_positive`、`is_sign_negative`、`abs`、`copysign`、`min`、`max`、`clamp`、`floor`、`ceil`、`trunc`、`round`、`fract`、`sqrt`、`cbrt`、`hypot`、`exp`、`exp2`、`ln`、`log2`、`log10`、`powf`、`powi`、`sin`、`cos`、`tan`、`asin`、`acos`、`atan`、`atan2`，**不新增 `signum`**）；其中 `clamp(self, min_val, max_val)` 声明 `requires min_val <= max_val`。
    - `compiler/src/core/builtin_precond_hosts.ts` + `compiler/src/sema/builtin_sync.ts` + `compiler/runtime/jrt.ts`：
      - 新增规范宿主 `BUILTIN_PRECOND_HOST.f32 = "f32"`、`BUILTIN_PRECOND_HOST.f64 = "f64"` 及 `NEXT10_HOST_TO_PRECOND_HOST` 映射；
      - `BuiltinPrecondSpec` 新增 `{ kind: "float_le"; lhsIndex: number; rhsIndex: number; lhsParam: string; rhsParam: string }`，在 `builtinPreconditionEntries` 识别 `^([A-Za-z_]\w*)\s*<=\s*([A-Za-z_]\w*)$`；
@@ -153,13 +153,7 @@
 
 ## 待用户裁定项
 
-1. **`f32` / `f64` 浮点数学方法清单是否包含 `signum`（提案 `P-37 v2` §3.5 与交接单冲突）**：
-   - **现状与冲突证据**：
-     - 用户于 2026-12-02 正式拍板的提案 [`P-37 v2` §3.5](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（`:302-333`，附录 D `P37-Q5 = a`）在 `impl f64` / `impl f32` 中声明了 **29 个**方法（`is_sign_positive`, `is_sign_negative`, `abs`, `copysign`, `min`, `max`, `clamp`, `floor`, `ceil`, `trunc`, `round`, `fract`, `sqrt`, `cbrt`, `hypot`, `exp`, `exp2`, `ln`, `log2`, `log10`, `powf`, `powi`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`），**不含 `signum`**；[`2026-12-01_std_modules_and_interfaces_plan.md`](../../plan/2026-12-01_std_modules_and_interfaces_plan.md) (`:84-85`) 亦未包含 `signum`；
-     - 本单交接单 [`docs/handoff/T-20261202-builtin-prep-1.md`](../../handoff/T-20261202-builtin-prep-1.md) (`:20`) 在“用户已定”第 2 点列出了 **30 个**方法，多出 `signum`，且全仓现行规范与 `P-37` 均未定义浮点 `signum` 在 `+0.0` / `-0.0` / `NaN` 上的语义（Rust/IEEE 754 `1.0.copysign(self)` 且 `NaN -> NaN` vs 数学符号函数 `±0.0 -> 0.0`）。
-   - **备选方案**：
-     - **选项 A（推荐）**：以已拍板提案 `P-37 v2` §3.5 为准，落 **29 个**浮点数学方法（不新增 `signum`），并修正交接单该处笔误；
-     - **选项 B**：按交接单补入 `signum(self) -> Self`（共 **30 个**），同时锁定 Rust / IEEE 754 语义：`NaN` 返回 `NaN`，非 `NaN` 按符号位返回 `1.0`（含 `+0.0`）或 `-1.0`（含 `-0.0`），并同步写入 `core/01 §1.3` 与 `P-37` 补注。
+无。（注：首轮提请的 Q1——`f32`/`f64` 是否新增 `signum`——已由用户于 2026-12-03 拍板**选 A**：严格按 `P-37 v2` §3.5 落 29 个方法、不新增 `signum`，并已同步修正交接单第 20 行笔误；详见 [`T-20261202-builtin-prep-1_Q1.md`](../../orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-1_Q1.md)。）
 
 ---
 
@@ -180,6 +174,7 @@
 2. **顺手同源修复 `gen.ts:5520` `f32` `scalarHint` 丢失**：原 `this.exprScalar(c.target)` 未优先读取前端已写入的 `this.tyOf(c.target)`，会导致链式调用/字段/下标/函数返回 `f32` 丢失 `scalarHint = "f32"`（漏掉 `Math.fround` 与 `f32` 前置宿主）；满足 SOP §4.3 四项门槛，已纳入本单同源根治。
 3. **按交接单授权顺手清理 `gc_rt.ts` 残留死分支**：`gc_rt.ts` 4 处 `VecDeque`/`HashMap`/`LruCache` 死分支（`D339` 已从前端收紧移除、全仓 0 测试依赖）已纳入本单清理并由 `FC-10` 锁死失败关闭。
 4. **门禁守卫协同提醒**：`jrt_tests.ts:2432`（G-37 全键守卫）与 `:2539`（D283 宿主映射守卫）会随 `f32.clamp`/`f64.clamp` 入表自动检查，本单将同步扩充这两处守卫探针，并确保 `float_le` 前置校验先做 `number` 类型混淆拦截以保活 `jrt_tests.ts:2827`。
+5. **业务裁定补记（Q1 选 A）**：用户于 2026-12-03 拍板 `Q1 = A`，锁定 `f32`/`f64` 仅落实 `P-37 v2` §3.5 的 29 个数学方法、不新增 `signum`，并已同步修正交接单第 20 行笔误。
 
 ---
 
