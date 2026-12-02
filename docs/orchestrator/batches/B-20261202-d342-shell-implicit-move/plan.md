@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
+| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-d342-shell-implicit-move | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 T-20261202-d342-shell-implicit-move.md / §用户已定第 2  | 低 | 已处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
-| P02 | T-20261202-d342-shell-implicit-move | 完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ：交接单 T-20261202-d342 | 低 | 已处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
+| P02 | T-20261202-d342-shell-implicit-move | 完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ：交接单 T-20261202-d342 | 低 | 待处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -71,6 +71,12 @@
 - **做了什么**：已按你拍板的选项 A 更新第 0 步设计卡：不动代码生成器 gen.ts，catch 左侧成功边即使在 return 里也要求显式写 own，catch 臂尾仍免写 own，待用户裁定项已清零。方案原型此前已在全仓 7,382 个文件上验证通过（0 新增误拒，仅 2 个既有负例探针补报漏检的 E0211），外围扫出的 4 项基线独立高危缺陷也已入账 D359～D362。现在交由验收线核对第 0 步，放行后即可直接编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m20s · 测试耗时 0s · Token 18.7k（in 14.5k / out 4.2k / think 1.1k / cache 1.50M） · 2 轮
 - **相关产出**：提交 `191bd91f` · [docs/log/tasks/T-20261202-d342-shell-implicit-move.md](../../../log/tasks/T-20261202-d342-shell-implicit-move.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-03 02:25:22 +09:00）
+
+- **做了什么**：这一步只审 D342 的修复方案：if/match/catch 和 ?? 这类“分支取值”写法会悄悄把资源搬走，运行时出现读已移走或重复释放。方案只改所有权检查器，把这些位置统一接到一个判定入口，用户 Q1 选的 A 也已落实，结构上没有问题，可以开工。我在 /tmp 用临时探针抽查了一下，发现一个回归风险：分支某臂是 die() 这类永不返回的调用时，原来按“到此为止”处理，新方案容易丢掉这个判断，导致后面的代码被误报。另外还有几项口径要写清楚，比如语句位的 catch 和 return 里的 ?? 都要写 own。这些都写进补充要求带给实施方，编码时一并验证。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m12s · 测试耗时 0s · Token 3.36M（in 72 / out 23.2k / think 14.6k / cache 3.22M） · $1.97 · 39 轮
+- **相关产出**：提交 `10d94ae3` · [docs/handoff/T-20261202-d342-shell-implicit-move.md](../../../handoff/T-20261202-d342-shell-implicit-move.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -78,9 +84,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d342-shell-implicit-move · 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 23m15s（Agent 23m15s + 测试 0s）
-- **累计 Token 与费用**：agy 526.0k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 27m27s（Agent 27m27s + 测试 0s）
+- **累计 Token 与费用**：agy 526.0k · claude 3.36M ($1.97)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d342-shell-implicit-move.md) · [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [详细流水](runs/T-20261202-d342-shell-implicit-move.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：
