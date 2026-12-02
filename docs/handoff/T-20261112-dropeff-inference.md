@@ -40,3 +40,18 @@
   4. **`R4`**：抽唯一状态转移助手补齐 `checkReturn:2026` 无 `own` 整变量 `return r` 的 `mayLive = false`；覆写（计入点 3）补齐 `placeCall`（`w.get_mut()?.r = v`）、`borrow(mut)` / `gc` / `heap` 穿透与 `*deref`、元组分量及内建下标；`OptChainExpr` 左侧为 `TypeResult` 时补 `?` 失败边；`CatchExpr` 与 `ForStmt` 的 `bind` 补 `srcTy` 防成片触发 `FC-3` `"capability"`。
   5. **`R5`**：计入点 6 按 `e.src?.kind === "NewExpr"` 与 `coerce`（`ToHeapDyn` / `gc dyn` 的 `ToDyn`）识别（`alloc` 仅用于 `new heap` 记录构造），闭包岛出口跳过 `capBinds`；语句级临时值补齐 `OwnExpr`、`unwrap` / `coalesce`、`NewExpr` 操作数及 `CatchExpr` 的 `branch.cond` 透传认领。
   6. **`R6`**：明确 `for own x in own v` 存在提前退出循环边时剩余元素析构的计入口径并补用例；另将核对新发现的基线既有控制流壳臂尾 `UniqueMove` `[READ_MOVED]` 健全性缺陷与设计卡 §8 三项一并在编码提交时顺延领号登记入 `docs/ledger/compiler.md`。
+
+---
+
+## 完成情况汇总（claude-code，2026-12-02）
+
+- **状态：** 自检通过，待独立验收。详见[任务日志](../log/tasks/T-20261112-dropeff-inference.md)。
+- **用户裁定：** 用户回复“已验收”，实施方理解为 Q1 = A（栈闭包 `own` 捕获在构造点计入，`core/04` §5.4 第 6 行同批补述）、Q2 = A（尾逗号 `E0105` 提示另开小单），请验收线复核这一理解。
+- **提交：** `e4fc3613`（编译器实现 + 单测 + 首批语料 + 规范 / 台账）、`1cdd1621`（补齐矩阵 14 条）、`9e9a30fd`（回退变异补强）及本次 `docs(tasks)`；未推送。
+- **完成标准逐项：**
+  1. 防线 FC-1～FC-17 逐号对到 `文件:行号`（日志“防线清单”表）。
+  2. 撤回变异 24 刀（M1～M21 含子刀），全部变红；首轮存活 4 刀（汇合 `some`、`drops`、带初值捕获、身份戳回滚）已补见证语料 / 单测后复验变红。
+  3. G4：导出副本 `regress --full` 44/44（耗时 184.0 秒 vs 基准 185.4 秒）、`--catalog` 309/309；`fuzz.ts --n 3000 --seed 1202133` 缺陷 0 / 0；补丁指标只有 S +1（设计卡已预测的 `??` 透传别名），T / W / F 不增；`skip_gate --census` 前后一致。
+  4. 影响面：基准 `cfec213f` vs 实现提交 6878 个可比文件零变化（两档）；新增 `E0204` 只出现在本单 49 条新语料上。
+- **偏离设计卡：** 入口模块 σ 改按位置键对上（`check_file` 另解析语法树所致）、补齐遍加身份戳回滚、配对另一侧延后到以其为入口的检查——均记入设计卡 §10.10，请验收线复核。
+- **交接：** 台账新登记 5 项用占位号 `D_NEW_1`～`D_NEW_5`（领号工具会推送，待用户 / 编排器处理）；`D_NEW_1` 分支臂尾 `READ_MOVED` 是 🔴 基线健全性缺陷，建议高优单独排期；尾逗号提示另开小单。
