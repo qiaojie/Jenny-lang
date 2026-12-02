@@ -33,7 +33,7 @@ import { extractFuzzDefects, parseRegressSuites, renderFacts } from "../orchestr
 import { promptAcceptMergeConflict, promptAccepting, promptAcceptWriteFix, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { ACCEPT_WRITE_RULES, checkAcceptanceChange, renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { hookPreCommit } from "../preflight.ts";
-import { CLAUDE_ALLOWED_TOOLS, CLAUDE_DISALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, TRANSCRIPT_FALLBACK_FRICTION, buildAgentInvocation, claudeTranscriptPath, lastStructuredOutput, parseAgentOutput, receiptFromTranscript } from "../orchestrator/runner_local.ts";
+import { CLAUDE_ALLOWED_TOOLS, CLAUDE_DISALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, TRANSCRIPT_FALLBACK_FRICTION, buildAgentInvocation, claudeTranscriptPath, detectRateLimit, lastStructuredOutput, parseAgentOutput, parseResetAt, receiptFromTranscript } from "../orchestrator/runner_local.ts";
 import {
   applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, decidedNotesForAccept, formatGlobalStatus, formatStatus, retryTask, runBatch,
 } from "../orchestrator/state_machine.ts";
@@ -2819,6 +2819,94 @@ function case27(): void {
   rmSync(root, { recursive: true, force: true });
 }
 
+// ---------------------------------------------------------------------------
+// 28 额度上限识别：恢复时刻解析、CLI 信封识别、会话记录兜底只认本次调用（T-20261202-orch-rate-limit-wait）
+// ---------------------------------------------------------------------------
+
+async function case28(): Promise<void> {
+  console.log("\n[28] 额度上限识别：恢复时刻解析、CLI 信封识别、会话记录兜底只认本次调用");
+  const now = new Date("2026-12-02T12:00:00Z"); // 东京 21:00
+  expect("parseResetAt：只给钟点（10:20pm 东京）→ 当天 13:20Z", parseResetAt("You've hit your 5-hour limit · resets 10:20pm (Asia/Tokyo)", now) === "2026-12-02T13:20:00.000Z", String(parseResetAt("resets 10:20pm (Asia/Tokyo)", now)));
+  expect("parseResetAt：钟点已过（8pm 东京，现在 21:00）→ 次日 11:00Z", parseResetAt("resets 8pm (Asia/Tokyo)", now) === "2026-12-03T11:00:00.000Z", String(parseResetAt("resets 8pm (Asia/Tokyo)", now)));
+  expect("parseResetAt：带月日（Dec 5, 3pm 东京）→ 2026-12-05T06:00Z", parseResetAt("You've hit your weekly limit · resets Dec 5, 3pm (Asia/Tokyo)", now) === "2026-12-05T06:00:00.000Z", String(parseResetAt("resets Dec 5, 3pm (Asia/Tokyo)", now)));
+  expect("parseResetAt：月日已过去一天以上（Jan 2, 9am 纽约）→ 次年 2027-01-02T14:00Z", parseResetAt("resets Jan 2, 9am (America/New_York)", now) === "2027-01-02T14:00:00.000Z", String(parseResetAt("resets Jan 2, 9am (America/New_York)", now)));
+  expect("parseResetAt：夏令时时区按当日偏移换算（7 月 1 日 3pm 洛杉矶 = 22:00Z）", parseResetAt("resets Jul 1, 3pm (America/Los_Angeles)", new Date("2026-06-30T00:00:00Z")) === "2026-07-01T22:00:00.000Z", String(parseResetAt("resets Jul 1, 3pm (America/Los_Angeles)", new Date("2026-06-30T00:00:00Z"))));
+  expect("parseResetAt：时区名无效或没有 resets 片段 → undefined", parseResetAt("resets 10pm (Mars/Base)", now) === undefined && parseResetAt("rate limited, try later", now) === undefined);
+
+  const envRl = JSON.stringify({ type: "result", subtype: "success", is_error: true, api_error_status: 429, api_error_type: "rate_limit_error", api_error: "usage_limit_reached", session_id: "s-rl", result: "You've hit your 5-hour limit · resets 10:20pm (Asia/Tokyo)" });
+  const d1 = detectRateLimit(envRl, "", "claude", now);
+  expect("detectRateLimit（claude）：is_error + 429 / rate_limit_error / usage_limit_reached → 识别，带原文与恢复时刻", d1?.message.includes("5-hour limit") === true && d1.resetAt === "2026-12-02T13:20:00.000Z", JSON.stringify(d1));
+  const onlyType = JSON.stringify({ is_error: true, api_error_type: "rate_limit_error", result: "" });
+  expect("detectRateLimit（claude）：只有 api_error_type 也识别；result 为空时用错误类型当提示", detectRateLimit(onlyType, "", "claude", now)?.message === "rate_limit_error", JSON.stringify(detectRateLimit(onlyType, "", "claude", now)));
+  const okEnv = JSON.stringify({ type: "result", is_error: false, session_id: "s", result: JSON.stringify({ verdict: "PASS", commit: null, summary: "提到 429 与 rate limit", unexpected_notes: [] }) });
+  const err500 = JSON.stringify({ type: "result", is_error: true, api_error_status: 500, result: "Internal error" });
+  expect("detectRateLimit（claude）：正常信封（正文提到 429）、其他 API 错误（500）、非 JSON 输出都不算额度上限",
+    detectRateLimit(okEnv, "", "claude", now) === undefined && detectRateLimit(err500, "", "claude", now) === undefined && detectRateLimit("Error: 429 rate limit", "", "claude", now) === undefined);
+  const notErr429 = JSON.stringify({ type: "result", is_error: false, api_error_status: 429, session_id: "s", result: "{}" });
+  const notErrType = JSON.stringify({ type: "result", is_error: false, api_error_type: "rate_limit_error", session_id: "s", result: "{}" });
+  expect("detectRateLimit（claude）：is_error 不为 true 时，带 api_error_status 429 或 api_error_type rate_limit_error 残留字段也不算额度上限",
+    detectRateLimit(notErr429, "", "claude", now) === undefined && detectRateLimit(notErrType, "", "claude", now) === undefined,
+    JSON.stringify([detectRateLimit(notErr429, "", "claude", now), detectRateLimit(notErrType, "", "claude", now)]));
+  const d2 = detectRateLimit("", "some log\nError: 429 RESOURCE_EXHAUSTED: Quota exceeded for model\nmore", "agy", now);
+  expect("detectRateLimit（agy 初版正则）：stderr 里的 429 / RESOURCE_EXHAUSTED 识别，提示取命中的那一行；无恢复时刻", d2?.message === "Error: 429 RESOURCE_EXHAUSTED: Quota exceeded for model" && d2.resetAt === undefined, JSON.stringify(d2));
+  expect("detectRateLimit（agy）：普通失败输出不算", detectRateLimit("", "Error: invalid argument --foo", "agy", now) === undefined);
+
+  const vb = (d: Record<string, unknown>): string[] => validateBatchSpec({ batch_id: "B-20261202-rl", base_branch: "origin/develop", mode: "serial", auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false, defaults: d, tasks: [{ id: "T-20261202-rl", title: "rl", handoff_path: "docs/handoff/T-20261202-rl.md", step0_required: false, depends_on: [] }] }).errors;
+  expect("validateBatchSpec：rate_limit_max_waits / rate_limit_max_wait_sec 可选，合法值通过，负数或非数字报错",
+    vb({}).length === 0 && vb({ rate_limit_max_waits: 0, rate_limit_max_wait_sec: 3600 }).length === 0 &&
+    vb({ rate_limit_max_waits: -1 }).some((x) => x.includes("rate_limit_max_waits")) && vb({ rate_limit_max_wait_sec: "8h" }).some((x) => x.includes("rate_limit_max_wait_sec")),
+    JSON.stringify([vb({}), vb({ rate_limit_max_waits: -1 }), vb({ rate_limit_max_wait_sec: "8h" })]));
+
+  // 会话记录兜底只认本次调用开始之后的 StructuredOutput
+  const tu = (input: unknown, ts?: string): string => JSON.stringify({ type: "assistant", ...(ts === undefined ? {} : { timestamp: ts }), message: { content: [{ type: "tool_use", name: "StructuredOutput", input }] } });
+  const oldRc = { verdict: "PASS", commit: "0ldc0mm1", summary: "上一步的回执", unexpected_notes: [] };
+  const newRc = { verdict: "PASS_WITH_NOTES", commit: "11ewc0mm", summary: "本步回执", unexpected_notes: [] };
+  const since = Date.parse("2026-12-02T12:00:00Z");
+  const hist = [tu(oldRc, "2026-12-02T11:00:00Z"), tu(oldRc)].join("\n");
+  expect("receiptFromTranscript（sinceMs）：只有早于本次调用或没有 timestamp 的回执 → undefined；不传 sinceMs 时仍按旧行为取最后一次",
+    receiptFromTranscript(hist, since) === undefined && receiptFromTranscript(hist)?.commit === "0ldc0mm1");
+  expect("receiptFromTranscript（sinceMs）：本次调用之后的回执照常取用", receiptFromTranscript(hist + "\n" + tu(newRc, "2026-12-02T12:00:05Z"), since)?.commit === "11ewc0mm");
+
+  // LocalRunner 真调 fake claude：撞限信封 → rateLimit，且不回退到会话记录里的旧回执
+  const dir = join(tmp, "rl28");
+  const binDir = join(dir, "bin");
+  const home = join(dir, "home");
+  const cwd = join(dir, "wt");
+  const repo = join(dir, "repo");
+  for (const p of [binDir, home, cwd, repo]) mkdirSync(p, { recursive: true });
+  writeFileSync(join(binDir, "claude"), [
+    "#!/usr/bin/env bash",
+    'case "$FAKE_MODE" in',
+    "  rl)",
+    "    cat <<'EOF'",
+    envRl,
+    "EOF",
+    "    exit 1 ;;",
+    "  text) echo '{\"type\":\"result\",\"session_id\":\"s-tx\",\"result\":\"普通文字总结\"}' ;;",
+    "esac",
+  ].join("\n") + "\n");
+  chmodSync(join(binDir, "claude"), 0o755);
+  const oldIso = new Date(Date.now() - 3600_000).toISOString();
+  for (const sid of ["s-rl", "s-tx"]) {
+    const tp = claudeTranscriptPath(cwd, sid, home);
+    mkdirSync(dirname(tp), { recursive: true });
+    writeFileSync(tp, tu(oldRc, oldIso) + "\n");
+  }
+  const mk = (mode: string): LocalRunner => new LocalRunner({ repoRoot: repo, worktreesRoot: join(dir, "wts"), env: { PATH: binDir + ":" + process.env["PATH"], HOME: home, FAKE_MODE: mode } });
+  const base = { cwd, prompt: "开工", schemaPath: "s.json", timeoutSec: 20, cli: "claude" as const, tag: { batchId: "B-20261202-rl", taskId: "T-20261202-rl", stage: "ACCEPTING" as const } };
+  const r1 = await mk("rl").runAgent({ ...base, sessionId: "s-rl" });
+  expect("LocalRunner（claude 撞限信封）：res.rateLimit 带原文与恢复时刻，没有回执，error 写“额度上限”，sessionId 保留；不拿会话记录里的旧回执",
+    r1.rateLimit?.message.includes("5-hour limit") === true && typeof r1.rateLimit.resetAt === "string" && r1.receipt === undefined && (r1.error ?? "").startsWith("额度上限") && r1.sessionId === "s-rl", JSON.stringify(r1));
+  writeFileSync(claudeTranscriptPath(cwd, "s-rl", home), tu(oldRc, oldIso) + "\n" + tu(newRc, new Date().toISOString()) + "\n");
+  const r1b = await mk("rl").runAgent({ ...base, sessionId: "s-rl" });
+  expect("LocalRunner（撞限前本次调用已交 StructuredOutput 回执）：照常收这份回执，不判额度上限", r1b.receipt?.commit === "11ewc0mm" && r1b.rateLimit === undefined, JSON.stringify(r1b));
+  const r2 = await mk("text").runAgent({ ...base, sessionId: "s-tx" });
+  expect("LocalRunner（最终输出是文字，会话记录里只有本次调用之前的回执）：不兜底，判回执无效", r2.receipt === undefined && r2.rateLimit === undefined && (r2.error ?? "").includes("回执无效"), JSON.stringify(r2));
+  writeFileSync(claudeTranscriptPath(cwd, "s-tx", home), tu(oldRc, oldIso) + "\n" + tu(newRc, new Date().toISOString()) + "\n");
+  const r3 = await mk("text").runAgent({ ...base, sessionId: "s-tx" });
+  expect("LocalRunner（会话记录里有本次调用之后的回执）：兜底取到本步回执并追加兜底说明", r3.receipt?.commit === "11ewc0mm" && (r3.receipt.process_friction ?? []).includes(TRANSCRIPT_FALLBACK_FRICTION), JSON.stringify(r3));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2848,6 +2936,7 @@ async function main(): Promise<void> {
   case25();
   case26();
   case27();
+  await case28();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

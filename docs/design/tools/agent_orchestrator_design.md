@@ -219,6 +219,8 @@ export interface BatchDefaults {
   impl_timeout_sec: number;        // 默认 1800（30 分钟）
   accept_timeout_sec: number;      // 默认 1500（25 分钟）
   timeout_grace_sec?: number;      // 软超时宽限期，默认 1800（30 分钟；0 = 立即硬超时）
+  rate_limit_max_waits?: number;   // 默认 4：同一次 Agent 调用连续撞额度上限、自动等待的最多次数；超出熔断（T-20261202-orch-rate-limit-wait）
+  rate_limit_max_wait_sec?: number; // 默认 28800（8 小时）：单次需要等待的最长时长；超出（如周额度）不等、直接熔断
   skip_regress?: boolean;          // 默认 false。true 时主控不跑全量 regress / regress --full --with-cli（文档设计类任务用，可 override 按单开）；
                                    // 改动有任一文件不在 isRegressNeutralPath 范围内时失败关闭、照常全量；需要额外测试由验收线自行判断（验收 SOP §2.2）
 }
@@ -330,6 +332,10 @@ export interface AgentReceipt {
 - 耗时由主控墙钟实测拆分为 `agentMs` 与 `testMs`；
 - Token 与费用按两端 `--resume` 实测特性去重：`agy` 同会话 `usage.*` 为单调累计值 → 按 `sessionId` 取差分；`claude` `usage.*` 为单次增量直接累加，而 `total_cost_usd` 为同会话累计值 → 按 `sessionId` 取差分。
 
+**回执兜底与额度上限识别**（`runner_local.ts` `runAgent`，T-20261202-orch-rate-limit-wait）：
+- **会话记录兜底只认本次调用**：`claude` 最终输出不是合法回执时，主控从会话记录（`~/.claude/projects/<cwd 编码>/<sessionId>.jsonl`，HOME 取子进程环境）里找最后一次 `StructuredOutput`，但只认 `timestamp` 不早于本次调用开始时刻（留 2 秒余量）的行，没有 `timestamp` 的行不认。续接会话时历史里有上一步的回执，不能拿来当本步回执（2026-12-02 `B-20261202-std-prep-frontend` 验收撞限后捡到合并解冲突那一步的旧回执，被误判“写入越界”）。
+- **额度上限识别**（`detectRateLimit`）：只在最终输出与会话记录兜底都没有本次回执时判断（本次已交回执就照常收单）。`claude`：信封 `is_error === true`，且 `api_error_status === 429` / `api_error_type === "rate_limit_error"` / `api_error === "usage_limit_reached"` 任一；从 `result` 解析恢复时刻（`parseResetAt`：`resets 10:20pm (Asia/Tokyo)`、`resets 8pm (…)`、`resets Dec 5, 3pm (…)`，按括号里的 IANA 时区换算，只给钟点时取下一个该钟点，解析不出就不带）。`agy`：尚无真实样本，初版按 `429` / `RESOURCE_EXHAUSTED` / `quota` / `rate limit` 匹配 stdout 与 stderr，收到样本后收紧。识别到时 `RunAgentResult.rateLimit = { message, resetAt? }`，自动等待见 §4.4 第 5 条。
+
 ### 4.4 后台运行、软超时宽限期与看门狗（`daemon.ts` / `runner_local.ts`）
 
 1. **默认脱离终端后台运行**：`run`、`decide`（非 `--no-run`）、`retry`（非 `--no-run`）先在主进程完成轻量静态预检（批次合法性、决策选项合法性、防双开检查），通过后以 `detached: true` + `--fg` 拉起后台进程，日志写入 `.orchestrator/logs/<batch-id>/daemon.log`；传 `--fg` 强制前台运行。主控在 PREFLIGHT / ACCEPTING 跑的每条命令（preflight、regress、E16x、patch_census、impact_scan、fuzz 与基线重放、probes、formal_check）以及导出副本，都在日志里写 `<任务>：[预检|验收事实] ▶ <步骤>：<命令>（目录 …）` 与 `✔/✘ <步骤>：退出码 N · 耗时 …`，另有 preflight 分项耗时、regress 最慢 5 项与一行“分步耗时”汇总；汇总同时写进 `runs/<任务>.md` 的“主控实测”（T-20261130-orch-step-timing）。
@@ -339,6 +345,13 @@ export interface AgentReceipt {
    - 若期间子进程自行完成，正常继续；
    - 若用户执行 `timeout <task-id> --extend [秒数]`，延长硬截止时间；
    - 若用户执行 `timeout <task-id> --kill` 或宽限期满无操作，终止进程组、**保留 worktree / 日志 / sessionId** 并进 `BLOCKED_HUMAN`。
+5. **额度上限自动等待续跑**（`state_machine.ts` `callAgent`，所有阶段的 Agent 调用都经这一个入口；T-20261202-orch-rate-limit-wait）：
+   - **调用前看全局标记**：`.orchestrator/rate_limit/<cli>.json`（`{ until, message, batchId, taskId, at }`）未到期就先等到 `until` 再调，避免多个批次轮流撞限；后台进程重启后也靠它接着等，不会立刻重发。
+   - **撞限后**：不算返工、不算预检重试、不进 `BLOCKED_HUMAN`。等待截止取恢复时刻 + 5 分钟缓冲（`RATE_LIMIT_BUFFER_MS`）；没有恢复时刻时取现在 + 30 分钟试探间隔（`RATE_LIMIT_PROBE_MS`）。写全局标记（只在比已有标记晚时覆盖）、任务记 `rateLimitWait = { cli, until, message, waits }`、加一条步骤记录“<阶段>（额度上限，自动等待）”与问题索引“额度上限”、日志一行、发 🟠 `rate_limit` 卡（§5.2）。等待用注入的 `OrchOptions.sleep`（默认 `setTimeout`），心跳由 `setInterval` 照常刷新；等待时长不计入 Agent 用时。
+   - **续跑**：有会话号时续接原会话，提示词为 `RATE_LIMIT_CONTINUE_PROMPT`（“额度已恢复，请继续完成上一条消息交给你的任务；如果还没开始，就按上一条消息从头执行……只输出一个 JSON 回执对象”）；没有会话号时原样重发原提示词。拿到回执后清掉 `rateLimitWait` 与本单写的、已到期的全局标记（别的任务写的不清）。
+   - **兜底上限**（`defaults.rate_limit_max_waits` 默认 4、`rate_limit_max_wait_sec` 默认 28800）：同一次调用连续撞限超过次数上限，或单次需要等待超过时长上限（如周额度），进 `BLOCKED_HUMAN`（`RUNTIME_ERROR`，标题“<cli> 额度上限（自动等待超限）”，背景写明原因、恢复时刻与已等次数；选项 A“到恢复时间后 retry 续跑”、B“终止本单”）。
+   - **可见性**：`status` 对等待中的任务显示“⏳ 等待额度恢复（<cli>，至 <本地时间>[，已到点][，第 N 次]）”。
+   - 不覆盖 `runner_chat.ts`（`std_factory` 的 HTTP 执行器已有 429 重试）；全局标记只在本机 `.orchestrator/` 下，不跨机器共享。
 
 ### 4.5 `WorkerRunner` 抽象接口（为 V3 多机预留）
 
@@ -392,12 +405,13 @@ flowchart LR
   2. `sanitizeLarkMd`：按尖括号深度扫描保护任意层嵌套泛型（如 `Vec<Option<T>>`、`<U: A | B>`）不被 `lark_md` 吞掉，同时保留 `<at>` / `<font>` / `<text_tag>` 标签；
   3. `redactDeep` + `fitText`：屏蔽所有 Webhook Token 与密钥，超 2500 字截断并附文档路径与行号定位。
 
-### 5.2 七类飞书卡片（`LarkMessage.kind`）
+### 5.2 八类飞书卡片（`LarkMessage.kind`）
 
 | `kind` | 颜色 / 触发时机 | 核心内容 |
 | :--- | :--- | :--- |
 | `start` | 🔵 开工卡（`PREPARE` 首次就绪） | 任务目标、模型与推理强度合写、`plan.md` 路径。 |
 | `handover` | 接手 / 交接通知 | Agent 接手某阶段时同步进度，显示本地时间（带时区偏移）。 |
+| `rate_limit` | 🟠 额度上限 · 自动等待（T-20261202-orch-rate-limit-wait） | Agent 撞额度上限时发：CLI 原始提示、“不算返工、不熔断”、自动续跑时刻与第几次等待（上限几次）、需要立即处理时停掉后台进程或 `abort` 的命令、`plan.md` 路径。超出兜底上限时改发 🔴 `meltdown`（`RUNTIME_ERROR`）。 |
 | `timeout_warn` | 🟠 软超时预警 | 到达 `timeoutSec` 未结束，给出 PID、已耗时、剩余宽限期与 `timeout --extend / --kill` 命令。 |
 | `decision` | 🟠 决策卡（`SPEC_RULING` / `SCOPE_CHANGE` / `UNEXPECTED_IMPACT` / `MERGE_APPROVAL`） | 直接由 `decisions/<TaskID>_Q<k>.md` 渲染 5 段完整信息 + 可复制 `decide` 命令。 |
 | `meltdown` | 🔴 熔断卡（`REWORK_LIMIT` / `SOUNDNESS_REDLINE` / `RUNTIME_ERROR`） | 同 5 段结构，标红醒目提示熔断原因与保留现场路径。 |
@@ -567,6 +581,7 @@ node tools/orchestrator.ts export-corpus <batch-id> [--out <dir>]
 
 | 日期 | 版本 / 提交 | 作者 | 变更要点 |
 | :--- | :--- | :--- | :--- |
+| 2026-12-02 | Agent 额度上限识别与自动等待续跑（`T-20261202-orch-rate-limit-wait`） | `claude-code` | 起因：`B-20261202-std-prep-frontend` 验收会话一启动就撞 Claude 5 小时额度（429），编排器没认出来，会话记录兜底又捡到上一步（合并解冲突）的旧回执，收单误判“写入越界”熔断，只能人工清状态缓存后 `retry`。① `runner_local.ts`：`lastStructuredOutput` / `receiptFromTranscript` 加 `sinceMs`，只认本次调用开始之后的 `StructuredOutput`（根治旧回执）；会话记录路径的 HOME 取子进程环境；新增 `parseResetAt`、`detectRateLimit`，`RunAgentResult.rateLimit`（§4.3）。② `state_machine.ts` `callAgent`：调用前看全局额度标记，撞限后不算返工、等到恢复 + 5 分钟（无时刻按 30 分钟试探）续接原会话，超出 `rate_limit_max_waits` / `rate_limit_max_wait_sec` 熔断 `RUNTIME_ERROR`；`OrchOptions.sleep` 注入；`status` 显示 ⏳（§4.4 第 5 条）。③ `BatchDefaults` 新增两个可选字段并校验非负（§4.1）；`notifier_lark.ts` 新增 🟠 `rate_limit` 卡（§5.2）。 |
 | 2026-12-02 | Wave 2 出口流程摩擦收口（`T-20261202-orch-wave2-friction`） | `claude-code` | 依据 [Wave 2 出口核对报告](../../tests/2026-12-02_wave2_exit_check.md) §9.2：① fuzz GC 审计缺陷进主控事实（`fuzz.auditDefects`）并独立做基线重放分流（`fuzz_replay.ts --kinds audit`、`fuzz.auditTriage`），未全部基线既有只列异常项、不进硬红线；修正审计缺陷让 fuzz 退出码 1 时误报“R5b 未通过”；② `runner_local` 给 `claude` 子进程补 Bash 工具超时变量，`COMMON_RULES` 要求长命令显式传超时、被转后台不重跑；③ 合并解冲突提示写出四大 `*-check` 完整命令；④ 验收提示：`impact_scan` 只有预测外变化才算异常，基准新带入文件补记预测放行；报告文件名以提示词为准；⑤ `decidedNotesForAccept` 按验收 worktree 判断决策单可见性，不在时给任务 worktree / `pending` 的绝对路径并内联原文（修 `S2.4-2` 续跑读不到决策单）。 |
 | 2026-12-01 | `std_factory` 流水线合拢与幂等语料导出（`T-20261201-orch-std-3-pipeline-corpus`，合拢 `Orch-Std-1`～`3`） | `agy-code` | 依据 [`2026-11-28_orchestrator_std_extension_plan.md`](../../plan/2026-11-28_orchestrator_std_extension_plan.md)（v3）合拢 `std_factory` 双工作流：① `accept_rules.ts` 新增 `STD_DESIGN_CONTEXT_FILE`（`jenny-std-design.json`）与 `FC-5` 范围守卫 `checkStdFactoryTaskScope`，`preflight.ts` `hookPreCommit` 接入 `DESIGNING` 阶段实时拦截；② `gates.ts` 新增 `runStdBlueprintGate`、`runStdPreflightGate` 与 `computeStdAcceptanceFacts`（内置配对 `jenny check --gc-policy=forbid`、`jenny run --strict-handles --json` 与可插拔 `std_test_cmd`，不跑全仓 `regress`）；③ `prompts.ts` 新增 `promptStdDesigning` / `promptStdAccepting` 与 `friction_items` / `rework_target` 契约，`plan_sync.ts` 汇总 `agy`/`claude`/`openai-chat` 三执行器并展示 `std_factory` Pass@1/自愈简报；④ `state_machine.ts` 接入 `PREPARE -> DESIGNING -> [BLUEPRINT_REVIEW] -> IMPLEMENTING(packed_loop) -> PREFLIGHT -> ACCEPTING -> MERGED`（批次共享 `EndpointSerialQueue` / `BatchCostTracker`、`extractBatchAllowedApiHosts`、`FC-3` `.jni` 零差断言、返工 `-rework<N>` 标签与 `rework_target` 分流），`compiler` 工作流 100% 零变化；⑤ `std_telemetry.ts` 新增防污染且逐字节幂等的 `exportBatchCorpus`，`orchestrator.ts` 新增 `export-corpus <batch-id> [--out <dir>]` 子命令并在 `MERGED` 收口时自动触发；⑥ 新增跨平台全链路集成测试 `tools/tests/orchestrator_std_factory_test.ts` 并同步正文 §2.2、§4.6、§5.3、§6.2。 |
 | 2026-11-30 | 批次开关 `skip_regress` 与 E16x 编译缓存（`T-20261130-skip-regress-switch`、`T-20261130-xcheck-compile-cache`） | `claude-code` | 起因：`B-20261129-s2-6-lower-design` 只改文档，主控仍跑了 3 轮全量 regress（共约 17 分钟）和一次 26 分钟的 E16x。① `BatchDefaults.skip_regress`（默认 false，可 `override` 按单开）：开启后 `PREFLIGHT` 不跑全量 regress、`ACCEPTING` 不跑 `regress --full --with-cli`，`preflight.ts` 与 `--catalog` 照跑；`gates.isRegressNeutralPath` 定义回归不读的路径，本单改动有任一文件超出时失败关闭、照常全量，并在日志与事实块写明；事实块交代额外测试由验收线自行判断（[验收 SOP](../../rules/acceptance_sop.md) §2.2）。② `spec_corpus.ts` 逐条起进程那一遍的子进程默认继承 `NODE_COMPILE_CACHE`（与 `regress.ts` 同目录）：编排器复用预检 42 项、只补跑 E16x 时直接调 `spec_corpus`，原先没有编译缓存。③ 回归结果沿用判据改为 `regressReusable`（`T-20261130-regress-reuse-docs`）：实测那棵树与目标树只差回归中性路径即沿用；返工只改文档时第 2 轮起 `PREFLIGHT` 不再全量 regress，`ACCEPTING` 的 42 项复用也从“只有 plan.md 同步提交”放宽到同一判据（formal 复用判据不变）。 |

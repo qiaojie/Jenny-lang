@@ -91,3 +91,59 @@
 ## 完成后
 
 提交到本单分支（主题带 `[claude-code]`，结尾带 `Agent:`、`Task:`、`Co-Authored-By`），**不推送、不合入**；交 `claude-acceptance` 独立验收。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-02
+- **结果：** “要做什么”1～4 全部完成：
+  - `claude` 撞限按信封结构化字段识别，解析恢复时刻（三种写法、IANA 时区、跨日 / 跨年）；`agy` 初版正则；
+  - 会话记录兜底只认本次调用开始之后的回执，根治捡到上一步旧回执；
+  - `callAgent` 调用前看全局额度标记；撞限不算返工，等到恢复 + 5 分钟（无时刻按 30 分钟试探）续接原会话；超出 `rate_limit_max_waits`（4）或 `rate_limit_max_wait_sec`（8 小时）熔断 `RUNTIME_ERROR`；
+  - 🟠 `rate_limit` 通知卡、步骤记录、`status` ⏳；编排设计同步。
+
+  修法性质：根本 3 / 补丁 0 / 临时措施 0。
+- **口径差异（请验收线确认）：** 交接单写“撞限时不走会话记录兜底”；实现改为先兜底（只认本次调用的回执），拿到本次回执就照常收单，拿不到才判撞限。理由见任务日志“需留意事项”第 2 条。
+- **提交：** `3eb24f82`（实现、单测与编排设计），随后 `docs(tasks)` 提交任务日志与本汇总。分支未推送、未合入。
+- **验证（提交态实测）：**
+  - `tsc` 0 错误；
+  - 单测 `v1` 280/280、`v1_1` 229/229、`preflight_hooks_tickets` 168/168；
+  - 导出副本 `regress` 45/45、`--catalog` 309/309；`docs_audit` 失效链接 0；
+  - 实现前红格：`v1` 9 条、`v1_1` 13 条；撤回变异 9 刀全部精准变红。
+- **没做 / 遗留：** 交接单范围内没有缩减。`agy` 撞限还没有真实样本，正则待收紧；真实 CLI 撞限未端到端实测（要等下次额度用尽）。
+- **下一步：** 交 `claude-acceptance` 独立验收；通过后由用户在编排器空闲时合入 `develop`（与 `T-20261202-orch-wave2-friction` 在 `runner_local.ts` 与两个测试文件有小冲突，后合入的一单解），并在 `todo.md` 勾选本单。
+- **任务日志：** [`docs/log/tasks/T-20261202-orch-rate-limit-wait.md`](../log/tasks/T-20261202-orch-rate-limit-wait.md)
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线和时间：** `claude-acceptance`，2026-12-03；验收对象 `1bfb2a97`（试合当前 `develop` `a50183cb` 无冲突）
+- **报告：** [`2026-12-03_orch_rate_limit_wait_acceptance.md`](../tests/2026-12-03_orch_rate_limit_wait_acceptance.md)
+- **实测：** tsc 0；单测 280 / 229 / 168 全过；preflight 退出码 0；导出副本 `regress --full` 45 / 45 + E16x、`--catalog` 309 / 309；docs_audit 失效链接 0；留出探针 28 / 28 通过（含真实撞限信封与事故会话记录回放）。
+- **修法性质：** 根本 3 / 补丁 0 / 临时措施 0（与实施方一致）。实施方提出的口径差异（先做只认本次调用的兜底，拿不到才判撞限）确认放行。
+- **退回原因：** 撤回变异 5 刀里有 2 刀在实施方测试中仍全绿（X3 去掉 `is_error` 守卫、X4 去掉“他单标记超出单次等待上限即熔断”），按验收 SOP §4 判漏测。
+- **必改清单：**
+  1. v1.1 用例组 28 补：`is_error: false` 且带 429 字段的信封不算撞限；
+  2. v1 用例组 15 补：他单写的全局标记需等时长超上限 → 不调用 Agent、不 sleep，直接熔断 `RUNTIME_ERROR`；
+  3. 任务日志撤回变异表追加 X3、X4 并确认变红。
+- **返工评估：** `test_gap`，非同根因，可自动返工；复核只核这 2 条断言与 2 刀变异。
+
+## 返工完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收复核
+- **实施线和时间：** `claude-code`，2026-12-03
+- **必改清单逐条：**
+  1. v1.1 用例组 28 已补：`is_error: false` 且带 `api_error_status: 429` / 只带 `api_error_type: "rate_limit_error"` 的信封 → `detectRateLimit` 返回 `undefined`；
+  2. v1 用例组 15 已补 (g)：他单写的全局标记需等 9 小时（超过默认 8 小时上限）→ 不调用 `agy`、不 sleep，进 `BLOCKED_HUMAN`（`RUNTIME_ERROR`），背景含“其他批次”；
+  3. 撤回变异 X3、X4 已在任务日志追加，两刀都只红新加的那一条断言。
+- **实测：** tsc 0 错误；v1 281 / 281、v1.1 230 / 230 全过；preflight 退出码 0（1–5 PASS，6–9 SKIP）。
+- **不改实现：** `tools/orchestrator/` 与 HEAD 一致。
+- **详情：** 任务日志 [`T-20261202-orch-rate-limit-wait.md`](../log/tasks/T-20261202-orch-rate-limit-wait.md)“返工第 1 轮（验收退回：补测试锁）”。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线和时间：** `claude-acceptance`，2026-12-03；返工提交 `b1915c00`，合入前对齐的合并提交 `4a2be901`（已含 `T-20261202-orch-wave2-friction`）
+- **报告：** [`2026-12-03_orch_rate_limit_wait_acceptance_rework.md`](../tests/2026-12-03_orch_rate_limit_wait_acceptance_rework.md)
+- **实测：** 合并树上 tsc 0；单测 299 / 236 / 168 全过；preflight 全部通过；导出副本 `regress --full --with-cli` 45 / 45 + E16x（6 遍差异 0）、`--catalog` 309 / 309；docs_audit 0；首轮探针 28 / 28；X3、X4 撤回变异均精准变红。
+- **修法性质：** 根本 3 / 补丁 0 / 临时措施 0。

@@ -30,7 +30,7 @@ import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWe
 import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.ts";
 import { redact } from "../orchestrator/redact.ts";
 import { AGENT_SHELL_TIMEOUTS, LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, withAgentShellTimeouts } from "../orchestrator/runner_local.ts";
-import { StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
+import { RATE_LIMIT_BUFFER_MS, RATE_LIMIT_CONTINUE_PROMPT, RATE_LIMIT_PROBE_MS, StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, rateLimitMarkerPath, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
 import { computeAcceptanceFacts, factsVerdict, isRegressNeutralPath, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { Store, allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
@@ -84,6 +84,8 @@ function commitIn(cwd: string, agent: string, task: string, subject: string): st
 
 interface QueueItem {
   receipt?: Partial<AgentReceipt>;
+  /** 模拟撞额度上限（T-20261202-orch-rate-limit-wait） */
+  rateLimit?: { message: string; resetAt?: string };
   /** 模拟 CLI 超时 */
   timedOut?: boolean;
   /** 模拟输出不是合法回执 */
@@ -203,6 +205,7 @@ class MockRunner extends LocalRunner {
     const sessionId = q.sessionId ?? opts.sessionId ?? "sess-" + field + "-1";
     if (q.timedOut === true) return { code: 124, timedOut: true, sessionId, rawLogPath, error: "模拟超时" };
     if (q.invalid === true) return { code: 0, rawLogPath, error: "回执无效：模拟非法 JSON（verdict 缺失）" };
+    if (q.rateLimit !== undefined) return { code: 1, sessionId, rawLogPath, rateLimit: q.rateLimit, error: "额度上限：" + q.rateLimit.message };
     const task = tag.taskId;
     const short = task.replace(/^T-\d{8}-/, "");
     let commit: string | null = null;
@@ -388,7 +391,7 @@ interface Env {
   notifier: MemoryNotifier;
   scn: Scn;
   log: string[];
-  ctx(opts?: { maxTransitions?: number }): OrchContext;
+  ctx(opts?: { maxTransitions?: number; now?: () => Date; sleep?: (ms: number) => Promise<void> }): OrchContext;
 }
 
 let envSeq = 0;
@@ -2357,6 +2360,102 @@ async function case14(): Promise<void> {
     ec.split("\n").filter((l) => l.startsWith("BASH_") || l.startsWith("EXTRA")).join(",") + " | agy:" + ea.split("\n").filter((l) => l.startsWith("BASH_")).join(","));
 }
 
+// ---------------------------------------------------------------------------
+// 15 Agent 额度上限：自动等待续跑、兜底熔断、全局标记、status（T-20261202-orch-rate-limit-wait）
+// ---------------------------------------------------------------------------
+
+async function case15(): Promise<void> {
+  console.log("\n[15] Agent 额度上限：自动等待续跑、兜底熔断、全局标记、status");
+  const H = 3600_000;
+  const states = (c: OrchContext): string => JSON.stringify(Object.fromEntries(Object.entries(c.state.tasks).map(([k, v]) => [k, v.state])));
+  const clockEnv = (): { clock: { ms: number }; sleeps: number[]; opts: { now: () => Date; sleep: (ms: number) => Promise<void> } } => {
+    const clock = { ms: Date.now() };
+    const sleeps: number[] = [];
+    return { clock, sleeps, opts: { now: () => new Date(clock.ms), sleep: async (ms: number) => { sleeps.push(ms); clock.ms += ms; } } };
+  };
+  // (a) 实施线撞限一次（给恢复时间）→ 等到恢复 + 缓冲后续接原会话，走完全程
+  const a = makeEnv();
+  const ca = clockEnv();
+  const resetA = new Date(ca.clock.ms + H).toISOString();
+  a.scn.queues.IMPLEMENTING = [{ rateLimit: { message: "You've hit your 5-hour limit · resets 10:20pm (Asia/Tokyo)", resetAt: resetA }, sessionId: "sess-rl" }];
+  let ctx = a.ctx(ca.opts);
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  const implA = a.runner.calls.filter((x) => x.stage === "IMPLEMENTING" && x.task === TA);
+  expect("限额 (a) 撞限一次：等待恢复时间 + 缓冲（1h + 5min）后续跑到 READY_TO_MERGE，不算返工、不进人工决策",
+    ta.state === "READY_TO_MERGE" && ta.reworkCount === 0 && ca.sleeps.length === 1 && ca.sleeps[0] === H + RATE_LIMIT_BUFFER_MS && !ta.decisionLog.some((x) => x.title.includes("额度")), states(ctx) + " " + JSON.stringify(ca.sleeps));
+  expect("限额 (a) 第二次调用续接原会话（sess-rl）并用续跑提示词",
+    implA.length === 2 && implA[1]!.sessionId === "sess-rl" && implA[1]!.prompt === RATE_LIMIT_CONTINUE_PROMPT && implA[0]!.prompt !== RATE_LIMIT_CONTINUE_PROMPT, JSON.stringify(implA.map((x) => [x.sessionId, x.prompt.slice(0, 40)])));
+  expect("限额 (a) 发 🟠 额度等待卡、记步骤与问题索引；拿到回执后清掉 rateLimitWait 与全局标记",
+    a.notifier.sent.some((m) => m.kind === "rate_limit" && cardText(m.payload).includes("额度上限") && cardText(m.payload).includes("自动续跑")) &&
+    (ta.stepLogs ?? []).some((x) => x.title.includes("额度上限，自动等待")) && ta.issues.some((x) => x.kind === "额度上限") &&
+    ta.rateLimitWait === undefined && !existsSync(rateLimitMarkerPath(a.work, "agy")), JSON.stringify([a.notifier.sent.map((m) => m.kind), ta.rateLimitWait, existsSync(rateLimitMarkerPath(a.work, "agy"))]));
+  // (b) 没有恢复时间 → 按试探间隔等
+  const b = makeEnv();
+  const cb = clockEnv();
+  b.scn.queues.IMPLEMENTING = [{ rateLimit: { message: "RESOURCE_EXHAUSTED: quota exceeded" } }];
+  ctx = b.ctx(cb.opts);
+  await runBatch(ctx);
+  expect("限额 (b) 没有恢复时间：按试探间隔（30 分钟）等待后续跑", ctx.state.tasks[TA]!.state === "READY_TO_MERGE" && cb.sleeps.length === 1 && cb.sleeps[0] === RATE_LIMIT_PROBE_MS, states(ctx) + " " + JSON.stringify(cb.sleeps));
+  // (c) 连续撞限超过 4 次 → 熔断（等过 4 次）
+  const c = makeEnv();
+  const cc = clockEnv();
+  let statusDuring = "";
+  let ctxC: OrchContext | undefined;
+  const rl = (): QueueItem => ({ rateLimit: { message: "You've hit your 5-hour limit", resetAt: new Date(cc.clock.ms + 10 * 60_000).toISOString() } });
+  c.scn.queues.IMPLEMENTING = [rl(), rl(), rl(), rl(), rl()];
+  ctxC = c.ctx({ ...cc.opts, sleep: async (ms: number) => { if (statusDuring === "" && ctxC !== undefined) statusDuring = formatStatus(ctxC); await cc.opts.sleep(ms); } });
+  ctx = ctxC;
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("限额 (c) 同一次调用连续撞限 5 次：等过 4 次后熔断 RUNTIME_ERROR“额度上限（自动等待超限）”，选项 A 为 retry 续跑",
+    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "RUNTIME_ERROR" && (ta.block?.title ?? "").includes("额度上限") && cc.sleeps.length === 4 &&
+    c.runner.calls.filter((x) => x.stage === "IMPLEMENTING").length === 5 && ta.block!.options[0]!.label.includes("retry") && ta.rateLimitWait === undefined,
+    states(ctx) + " " + JSON.stringify([cc.sleeps.length, ta.block?.title, ta.block?.options?.[0]?.label]));
+  expect("限额 (c) 等待期间 status 显示“⏳ 等待额度恢复（agy，至 …，第 1 次）”", statusDuring.includes("⏳ 等待额度恢复（agy，至 ") && statusDuring.includes("第 1 次"), statusDuring);
+  // (d) 需要等的时间超过单次上限（如周额度 10 小时）→ 不等，直接熔断
+  const dd = makeEnv();
+  const cd = clockEnv();
+  dd.scn.queues.IMPLEMENTING = [{ rateLimit: { message: "You've hit your weekly limit · resets Dec 9, 3pm (Asia/Tokyo)", resetAt: new Date(cd.clock.ms + 10 * H).toISOString() } }];
+  ctx = dd.ctx(cd.opts);
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("限额 (d) 需要等待 10 小时（超过 8 小时上限）：不等待，直接熔断并写明恢复时刻",
+    ta.state === "BLOCKED_HUMAN" && cd.sleeps.length === 0 && (ta.block?.background ?? "").includes("超过单次自动等待上限") && (ta.block?.evidence ?? "").includes("恢复时刻"), states(ctx) + " " + JSON.stringify([ta.block?.background, ta.block?.evidence]));
+  // (e) 预先存在别的批次写的未到期全局标记 → 先等再调；标记属于别的任务，不清
+  const e = makeEnv();
+  const ce = clockEnv();
+  const mk = rateLimitMarkerPath(e.work, "agy");
+  mkdirSync(dirname(mk), { recursive: true });
+  writeFileSync(mk, JSON.stringify({ until: new Date(ce.clock.ms + 20 * 60_000).toISOString(), message: "limit", batchId: "B-20261121-other", taskId: "T-20261121-other", at: "x" }));
+  let callsAtFirstSleep = -1;
+  ctx = e.ctx({ ...ce.opts, sleep: async (ms: number) => { if (callsAtFirstSleep < 0) callsAtFirstSleep = e.runner.calls.filter((x) => x.cli === "agy").length; await ce.opts.sleep(ms); } });
+  await runBatch(ctx);
+  expect("限额 (e) 全局标记未到期：调用 agy 之前先等 20 分钟，之后正常走完；别的任务写的标记不清",
+    ctx.state.tasks[TA]!.state === "READY_TO_MERGE" && ce.sleeps.length === 1 && ce.sleeps[0] === 20 * 60_000 && callsAtFirstSleep === 0 && existsSync(mk), states(ctx) + " " + JSON.stringify([ce.sleeps, callsAtFirstSleep]));
+  // (f) 状态缓存重新加载：rateLimitWait 字段保留（后台进程重启后 status 仍能显示）
+  const f = makeEnv();
+  ctx = f.ctx();
+  ctx.state.tasks[TA]!.rateLimitWait = { cli: "claude", until: new Date(Date.now() + H).toISOString(), message: "m", waits: 2 };
+  ctx.store.save(ctx.state, new Date().toISOString());
+  const re = new Store(f.work, BATCH).load();
+  const stF = formatStatus(f.ctx());
+  expect("限额 (f) Store 重新加载保留 rateLimitWait；status 显示 claude 等待与次数",
+    re?.tasks[TA]?.rateLimitWait?.waits === 2 && stF.includes("⏳ 等待额度恢复（claude，至 ") && stF.includes("第 2 次"), JSON.stringify(re?.tasks[TA]?.rateLimitWait) + stF);
+  // (g) 预先存在别的任务写的全局标记，需要等 9 小时（超过默认 8 小时上限）→ 不调用 agy、不 sleep，直接熔断
+  const g = makeEnv();
+  const cg = clockEnv();
+  const mkG = rateLimitMarkerPath(g.work, "agy");
+  mkdirSync(dirname(mkG), { recursive: true });
+  writeFileSync(mkG, JSON.stringify({ until: new Date(cg.clock.ms + 9 * H).toISOString(), message: "weekly", batchId: "B-20261121-other", taskId: "T-20261121-other", at: "x" }));
+  ctx = g.ctx(cg.opts);
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  expect("限额 (g) 别的任务写的全局标记需等 9 小时（超过 8 小时上限）：不调用 agy、不 sleep，直接熔断 RUNTIME_ERROR 且背景写明“其他批次”",
+    ta.state === "BLOCKED_HUMAN" && ta.block?.gate_type === "RUNTIME_ERROR" && g.runner.calls.filter((x) => x.cli === "agy").length === 0 && cg.sleeps.length === 0 && (ta.block?.background ?? "").includes("其他批次"),
+    states(ctx) + " " + JSON.stringify([ta.block?.gate_type, ta.block?.background, cg.sleeps, g.runner.calls.length]));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   console.log("临时目录：" + tmp);
@@ -2379,6 +2478,7 @@ async function main(): Promise<void> {
   await case12();
   await case13();
   await case14();
+  await case15();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(0) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;
