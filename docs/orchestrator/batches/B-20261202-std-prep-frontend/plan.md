@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 3/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 独立验收与对齐基准（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P02 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
-| P03 | T-20261202-std-prep-frontend | 第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34：D340 #2 要求：门面 mod.j | 低 | 待处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P03 | T-20261202-std-prep-frontend | 第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34：D340 #2 要求：门面 mod.j | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -93,6 +93,12 @@
 - **做了什么**：std Phase 1.1 前端清障（Std-Prep-Frontend）已完成编码并自检通过，待独立验收：彻底修复 D339（白盒容器收紧至 Vec/SlotBuf、用户遮蔽防线及非 STD_TAGS 的 std.* 效果边传导）、D340（配对双固有 impl 规范约束键、跨包私有导入 Trait impl 隔离 Q1=A、std.mem 测试段与下游 run）以及同触点连带 D346（Gate 1b 普通跨包调用边回退 std 配额）。未触碰 compiler/runtime/* 与 library/builtin/*.jni，导出副本全量回归 44/44、新种子 fuzz 956296000 零缺陷、preflight 全项通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 56m39s · 测试耗时 0s · Token 757.8k（in 610.8k / out 147.0k / think 36.3k / cache 31.70M） · 2 轮
 - **相关产出**：提交 `7c1f6a58` · [docs/log/tasks/T-20261202-std-prep-frontend.md](../../../log/tasks/T-20261202-std-prep-frontend.md) · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+
+#### 步骤 5：主控预检与全量回归（2026-12-02 21:16:26 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-std-prep-frontend。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m53s
+- **相关产出**：提交 `63844c1d`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -100,8 +106,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h16m（Agent 1h16m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h24m（Agent 1h16m + 测试 7m53s）
 - **累计 Token 与费用**：agy 1.21M · claude 2.76M ($1.95)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
 - **需你留意的任务事项（共 5 项）**：
