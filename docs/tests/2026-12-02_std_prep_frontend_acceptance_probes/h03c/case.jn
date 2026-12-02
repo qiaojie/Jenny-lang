@@ -1,0 +1,8 @@
+module case
+import pkga
+fn gen<T: pkga.PubTrait>(x: T) -> i64 { return x.pub_tag() }
+pub fn good() -> i64 {
+  val r: i64 = gen(1)
+  assert(r == 7)
+  return r
+}

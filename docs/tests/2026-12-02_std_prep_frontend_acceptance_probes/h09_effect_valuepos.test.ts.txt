@@ -1,0 +1,36 @@
+test("ACC-H09 留出：值位与成员导入（time.now_with_io 作值、成员导入裸调、Instant.now 作值）均传导 IO；纯 Duration.from_secs 作值为空", () => {
+  const pkg = buildStdMemPkg(
+    `module app.main
+import std.time
+import std.time.{now_with_io, Instant, Duration}
+pub fn v_mod() -> i64 {
+  val f: fn() -> i64 = time.now_with_io
+  return f()
+}
+pub fn m_call() -> i64 {
+  return now_with_io()
+}
+pub fn v_assoc() -> Instant {
+  val g: fn() -> Instant = Instant.now
+  return g()
+}
+pub fn v_assoc_mod() -> Instant {
+  val g: fn() -> Instant = time.Instant.now
+  return g()
+}
+pub fn pure_v() -> Duration {
+  val h: fn(i64) -> Duration = Duration.from_secs
+  return h(3)
+}
+`,
+    ["IO"],
+  );
+  const eff = inferEffects(pkg, NO_SIGMA);
+  console.log("H09 diags", eff.diags.map((d) => d.code));
+  for (const f of ["v_mod", "m_call", "v_assoc", "v_assoc_mod", "pure_v"]) console.log("H09", f, JSON.stringify(setOf(eff, f)));
+  assert.deepEqual(setOf(eff, "v_mod"), ["IO"]);
+  assert.deepEqual(setOf(eff, "m_call"), ["IO"]);
+  assert.deepEqual(setOf(eff, "v_assoc"), ["IO"]);
+  assert.deepEqual(setOf(eff, "v_assoc_mod"), ["IO"]);
+  assert.deepEqual(setOf(eff, "pure_v"), []);
+});

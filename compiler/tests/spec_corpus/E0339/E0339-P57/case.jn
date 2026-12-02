@@ -1,0 +1,15 @@
+// case: E0339-P57
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2 规则 ③ 重导出链模块正例）：pkga 经花括号 pub import pkga.mid.{Foo} → pkga.mid 经 pub import pkga.types.{Foo} 重导出，impl MidExt for Foo 写在重导出链中间模块 pkga.mid 中，外部包接受并 jrt 实跑断言返回值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import pkga.{Foo}
+
+pub fn good() -> i64 {
+  val f: Foo = Foo { x: 5 }
+  val r: i64 = f.mid_val()
+  assert(r == 15)
+  return r
+}

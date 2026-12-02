@@ -1,0 +1,8 @@
+```jenny_decl
+module pkga.hidden
+import pkga.types.{Foo}
+impl Clone for Foo {
+  pub fn clone(self) -> Foo
+    ensures result.x == self.x
+}
+```

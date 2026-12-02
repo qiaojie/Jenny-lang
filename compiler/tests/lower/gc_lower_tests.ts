@@ -765,7 +765,15 @@ fn f() -> i64 { return 0 }
     "FC-2：未知 TypeExpr.kind 必须抛内部断言",
   );
 
-  // 验证 5 种白盒容器通过 lookupTypeIdx（内部调用 mayContainStrongGcType）均能正确合成
+  // 验证 2 种内建白盒容器（Vec / SlotBuf）与 3 种纯 .jn 标准库容器（VecDeque / HashMap / LruCache）
+  // 在 D339 收紧后分别走 whitebox 与普通 struct 字段归纳
+  const { program: containerProg } = lowerOne(`
+struct Item { v: i64 }
+struct VecDeque<T: NonView> { buf: SlotBuf<T> }
+struct HashMap<K: NonView, V: NonView> { slots: SlotBuf<(K, V)> }
+struct LruCache<K: NonView, V: NonView> { slots: SlotBuf<(K, V)> }
+fn f(x: gc Item) -> i64 { return x.v }
+`);
   const fakeSpan = { file: "t.jn", startLine: 1, startCol: 1, endLine: 1, endCol: 1 };
   const gcItemTy: TypeExpr = {
     kind: "TypeRef",
@@ -775,24 +783,42 @@ fn f() -> i64 { return 0 }
     span: fakeSpan,
   };
   const i64Ty: TypeExpr = { kind: "TypeName", path: ["i64"], segArgs: [[]], span: fakeSpan };
-  for (const c of ["Vec", "SlotBuf", "VecDeque"] as const) {
+  for (const c of ["Vec", "SlotBuf"] as const) {
     const ty: TypeName = { kind: "TypeName", path: [c], segArgs: [[gcItemTy]], span: fakeSpan };
-    const idx = program.lookupTypeIdx(ty);
+    const idx = containerProg.lookupTypeIdx(ty);
     assert.ok(idx > 0, `${c}<gc Item> 须登记非 0 typeIdx`);
-    const d = descAt(program, idx);
+    const d = descAt(containerProg, idx);
     assert.equal(d.kind, "whitebox");
     assert.equal(d.container, c);
-    assert.deepEqual(descAt(program, d.elemIdx), { kind: "gc_ref", nullable: false });
+    assert.deepEqual(descAt(containerProg, d.elemIdx), { kind: "gc_ref", nullable: false });
+  }
+  {
+    const vdTy: TypeName = { kind: "TypeName", path: ["VecDeque"], segArgs: [[gcItemTy]], span: fakeSpan };
+    const idx = containerProg.lookupTypeIdx(vdTy);
+    assert.ok(idx > 0, "真实 struct VecDeque<gc Item> 须走 struct 字段归纳登记非 0 typeIdx");
+    const d = descAt(containerProg, idx);
+    assert.equal(d.kind, "struct");
+    assert.equal(d.typeKey, "VecDeque");
+    assert.equal(d.fields.length, 1);
+    const inner = descAt(containerProg, d.fields[0]!.descIdx);
+    assert.equal(inner.kind, "whitebox");
+    assert.equal(inner.container, "SlotBuf");
   }
   for (const c of ["HashMap", "LruCache"] as const) {
     const ty: TypeName = { kind: "TypeName", path: [c], segArgs: [[i64Ty, gcItemTy]], span: fakeSpan };
-    const idx = program.lookupTypeIdx(ty);
-    assert.ok(idx > 0, `${c}<i64, gc Item> 须登记非 0 typeIdx`);
-    const d = descAt(program, idx);
-    assert.equal(d.kind, "whitebox");
-    assert.equal(d.container, c);
-    assert.equal(d.elemIdx, 0, "i64 key 不含 gc，elemIdx 须为 0");
-    assert.ok(d.valIdx !== undefined && d.valIdx > 0, "gc Item val 须登记非 0 valIdx");
+    const idx = containerProg.lookupTypeIdx(ty);
+    assert.ok(idx > 0, `真实 struct ${c}<i64, gc Item> 须走 struct 字段归纳登记非 0 typeIdx`);
+    const d = descAt(containerProg, idx);
+    assert.equal(d.kind, "struct");
+    assert.equal(d.typeKey, c);
+    assert.equal(d.fields.length, 1);
+    const slotDesc = descAt(containerProg, d.fields[0]!.descIdx);
+    assert.equal(slotDesc.kind, "whitebox");
+    assert.equal(slotDesc.container, "SlotBuf");
+    const tupDesc = descAt(containerProg, slotDesc.elemIdx);
+    assert.equal(tupDesc.kind, "tuple");
+    assert.equal(tupDesc.items.length, 1);
+    assert.equal(tupDesc.items[0]!.index, 1);
   }
 });
 
@@ -894,23 +920,19 @@ fn f() -> i64 { return G_PLAIN }
   assert.equal(tlsProg.unsupportedHosts[0]!.name, "G_ITEM");
 });
 
-test("FC-5：白盒容器 switch 穷尽，未知白盒容器名抛内部断言", () => {
-  for (const c of ["Vec", "SlotBuf", "VecDeque"] as const) {
+test("FC-5：白盒容器 switch 穷尽（仅内建 Vec/SlotBuf），非内建容器名抛内部断言", () => {
+  for (const c of ["Vec", "SlotBuf"] as const) {
     const d = makeWhiteboxDesc(c, 1);
     assert.equal(d.kind, "whitebox");
     assert.equal(d.container, c);
   }
-  for (const c of ["HashMap", "LruCache"] as const) {
-    const d = makeWhiteboxDesc(c, 0, 1);
-    assert.equal(d.kind, "whitebox");
-    assert.equal(d.container, c);
-    assert.equal(d.valIdx, 1);
+  for (const bad of ["VecDeque", "HashMap", "LruCache", "UnknownContainer"] as const) {
+    assert.throws(
+      () => makeWhiteboxDesc(bad, 1),
+      /未知白盒容器/,
+      `FC-5：非内建白盒容器 ${bad} 必须抛内部断言`,
+    );
   }
-  assert.throws(
-    () => makeWhiteboxDesc("UnknownContainer", 1),
-    /未知白盒容器/,
-    "FC-5：未知白盒容器必须抛内部断言",
-  );
 });
 
 test("FC-7：FnDecl（自由函数 + impl 方法）、ClosureExpr、BlueprintTestBlock 与 BlueprintAssert 全覆盖生成 FnShadowPlan", () => {

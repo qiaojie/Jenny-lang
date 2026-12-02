@@ -1,0 +1,9 @@
+```jenny_decl
+module pkga.types
+pub struct Foo { pub x: i64 }
+pub trait Secret { pub fn secret(self) -> i64 }
+impl Secret for Foo {
+  pub fn secret(self) -> i64
+    ensures result == self.x
+}
+```

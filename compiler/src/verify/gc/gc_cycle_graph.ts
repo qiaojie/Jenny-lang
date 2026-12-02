@@ -639,8 +639,14 @@ export function checkGcStrongCycles(input: GcCycleCheckInput): GcCycleCheckResul
         const key = nomName(t);
         if (key === "BumpArena" || key === "String" || key === "str" || key === "literal" || key === "AnyError") return;
         const args = lastTypeArgs(t).filter((a) => a.kind !== "TypeConstArg");
-        // 白盒容器与结构化内建透明穿透（直接复用 predicates.ts 单一真值源）
-        if (WHITE_BOX.has(key) || STRUCTURAL_BUILTIN.has(key)) {
+        // 内建白盒容器（未被用户同名类型遮蔽）与结构化内建透明穿透（直接复用 predicates.ts 单一真值源，设计卡 FC-1）
+        const isBuiltinWb =
+          WHITE_BOX.has(key) &&
+          (t.declKey === undefined || !t.declKey.includes(":")) &&
+          !idx.structs.has(key) &&
+          !idx.onlyEnums.has(key) &&
+          !idx.typeAliases.has(key);
+        if (isBuiltinWb || STRUCTURAL_BUILTIN.has(key)) {
           for (const a of args) {
             extractTypeEdges(from, a, curKind, viaHandleOwn, label, span, depth, freeParams, recur + 1);
           }

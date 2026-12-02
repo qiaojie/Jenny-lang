@@ -1,0 +1,15 @@
+// case: E0339-P55
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2 规则 ③ 正例，对照 H01p）：门面 pub import pkga.types.{Foo} 且 impl Secret for Foo 写在 Foo 的定义模块 pkga.types 中，外部包接受并 jrt 实跑断言返回值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import pkga.{Foo}
+
+pub fn good() -> i64 {
+  val f: Foo = Foo { x: 4 }
+  val r: i64 = f.secret()
+  assert(r == 4)
+  return r
+}

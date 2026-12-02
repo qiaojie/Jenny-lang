@@ -1,0 +1,4 @@
+```jenny_decl
+module pkga.types
+pub struct Foo { pub x: i64 }
+```

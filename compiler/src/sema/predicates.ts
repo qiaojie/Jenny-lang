@@ -121,8 +121,16 @@ const SCALARS = new Set([
   "i8", "u8", "bool", "i16", "u16", "i32", "u32", "f32", "char",
   "i64", "u64", "f64", "isize", "usize", "Ordering", "FaultCode",
 ]);
-/** next/02 §5.1 第 8 行：白盒容器，Send / Sync 与 G_S 边穿透按类型实参，缓冲指针不参与 */
-export const WHITE_BOX: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "VecDeque", "HashMap", "LruCache"]);
+/** next/02 §5.1 第 8 行（P-36 Q9 = A，台账 D339）：内建白盒容器仅限 Vec / SlotBuf，纯 .jn 标准库容器（VecDeque / HashMap / LruCache）按第 6 行普通 struct 字段归纳 */
+export const WHITE_BOX: ReadonlySet<string> = new Set(["Vec", "SlotBuf"]);
+/** 设计卡 FC-1：仅未被用户同名声明遮蔽且非带模块 declKey 的内建白盒容器才走白盒规则 */
+function isBuiltinWhiteBox(ix: PredIndex, t: TypeName, n: string): boolean {
+  return WHITE_BOX.has(n)
+    && (t.declKey === undefined || !t.declKey.includes(":"))
+    && ix.struct(n) === undefined
+    && ix.enum(n) === undefined
+    && ix.typeAlias?.(n) === undefined;
+}
 /** 结构化复合内建类型（Structural(T)）：所有权、NeedsDrop 与 G_S 边穿透按类型实参递归归纳 */
 export const STRUCTURAL_BUILTIN: ReadonlySet<string> = new Set(["Option", "Result", "SlotPut", "Range", "RangeInclusive"]);
 /** 第 16‴ 行：锁守卫族（运行期守卫值；TreeOnly 基例只含 borrow / 冷 Fiber） */
@@ -425,7 +433,7 @@ const isView: P = (ctx, t) => {
       // 与通道端点 / 域槽均为拥有句柄（载荷经缓冲流动，非端点成员）
       if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
         || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
-      if (WHITE_BOX.has(n) || STRUCTURAL_BUILTIN.has(n)) {
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || STRUCTURAL_BUILTIN.has(n)) {
         return orAny(lastArgs(t).map((a) => isView(ctx, a)));
       }
       return foldNamed(ctx, t, isView, orAny);
@@ -457,7 +465,7 @@ const treeOnly: P = (ctx, t) => {
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
       if (n === "BumpArena" || LOCK_GUARDS.has(n)) return NO; // BumpArena 是域属主而非守卫；锁守卫未列入基例
-      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => treeOnly(ctx, a)));
       }
@@ -493,7 +501,7 @@ const domainBound: P = (ctx, t) => {
       if (LOCAL_CHANNEL_ENDS.has(n)) return YES; // §5.1 定义基例
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
-      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope" || LOCK_GUARDS.has(n)) {
         return orAny(lastArgs(t).map((a) => domainBound(ctx, a)));
       }
@@ -527,7 +535,7 @@ const mayContainStrongGc: P = (ctx, t) => {
       if (n === "Fiber") return NO; // §4.3 F：帧创建时自登记根
       if (SCALARS.has(n) || n === "str" || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || BUILTIN_ERRORS.has(n) || n === "BumpArena" || LOCAL_CHANNEL_ENDS.has(n) || LOCK_GUARDS.has(n)) return NO;
-      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || STRUCTURAL_BUILTIN.has(n) || n === "FiberScope") {
         return orAny(lastArgs(t).map((a) => mayContainStrongGc(ctx, a)));
       }
@@ -564,7 +572,7 @@ const needsDrop: P = (ctx, t) => {
       if (n === "String" || n === "AnyError") return YES; // RC / 错误节点链
       if (n === "BumpArena") return YES; // 域属主析构即域结束
       if (BUILTIN_ERRORS.has(n)) return NO; // 平凡载荷错误枚举
-      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return YES; // 拥有缓冲 / 端点 / 锁状态
       if (STRUCTURAL_BUILTIN.has(n)) return orAny(lastArgs(t).map((a) => needsDrop(ctx, a)));
       if (ctx.ix.hasUserDrop(n)) return YES; // 自定义 drop 优先于字段归纳
@@ -598,7 +606,7 @@ const arenaStorable: P = (ctx, t) => {
       if (n === "str" || n === "String" || n === "void" || n === "never") return NO;
       if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena") return NO;
       if (BUILTIN_ERRORS.has(n)) return YES;
-      if (WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return NO;
       if (STRUCTURAL_BUILTIN.has(n)) return andAll(lastArgs(t).map((a) => arenaStorable(ctx, a)));
       if (ctx.ix.hasUserDrop(n)) return NO; // 自定义 drop → NeedsDrop → 不可存
@@ -640,7 +648,7 @@ const send: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES; // 第 15 / 16 行
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)])); // 第 16″ 行
-      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
         return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 8 行白盒按实参
       }
       const en = ctx.ix.enum(n);
@@ -683,7 +691,7 @@ const sync: P = (ctx, t) => {
       if (SEND_SYNC_BUILTINS.has(n)) return YES;
       if (MUTEX_TYPES.has(n)) return andAll(lastArgs(t).map((a) => send(ctx, a))); // 第 16′ 行「⇔ Send(T)」
       if (n === "OsRwLock") return andAll(lastArgs(t).flatMap((a) => [send(ctx, a), sync(ctx, a)]));
-      if (WHITE_BOX.has(n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || SLOT_TYPES.has(n) || STRUCTURAL_BUILTIN.has(n)) {
         return andAll(lastArgs(t).map((a) => sync(ctx, a)));
       }
       return foldNamed(ctx, t, sync, andAll);
@@ -743,7 +751,7 @@ function classifyStorage(ctx: PredCtx, t: TypeExpr): StorageKind {
       if (SCALARS.has(n) || n === "literal" || n === "void" || n === "never" || BUILTIN_ERRORS.has(n)) return "trivial";
       if (n === "String") return "shared";
       if (n === "AnyError" || n === "Fiber" || n === "FiberScope" || n === "BumpArena"
-        || WHITE_BOX.has(n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
+        || isBuiltinWhiteBox(ctx.ix, t, n) || CHANNEL_ENDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || MUTEX_TYPES.has(n)
         || SEND_SYNC_BUILTINS.has(n) || LOCK_GUARDS.has(n) || SLOT_TYPES.has(n)) return "unique";
       if (STRUCTURAL_BUILTIN.has(n)) {
         return combineStorage(lastArgs(t).map((a) => classifyStorage(ctx, a)));

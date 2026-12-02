@@ -1,0 +1,44 @@
+struct Node { v: i64, next: gc? Node }
+struct HashMap<K: NonView, V: NonView> {
+  slots: SlotBuf<V>,
+  key_sum: K,
+}
+
+impl<K: NonView, V: NonView> HashMap<K, V> {
+  fn new(own k0: K) -> HashMap<K, V> {
+    return HashMap<K, V> { slots: SlotBuf.new(4), key_sum: own k0 }
+  }
+  fn put_val(mut self, own v: V) -> isize {
+    match self.slots.put(own v) {
+      SlotPut.Placed(idx) -> { return idx }
+      SlotPut.Full(_v) -> { return -1 }
+    }
+  }
+}
+
+fn probe() -> i64 {
+  var outer: Vec<HashMap<i64, gc Node>> = Vec.new()
+  var k: i64 = 0
+  while k < 3 {
+    var m: HashMap<i64, gc Node> = HashMap.new(k)
+    val a: gc Node = new gc Node { v: k * 10 + 1, next: null }
+    val b: gc Node = new gc Node { v: k * 10 + 2, next: a }
+    val _i0: isize = m.put_val(own b)
+    val _i1: isize = m.put_val(new gc Node { v: 100, next: null })
+    outer.push(own m)
+    k = k + 1
+  }
+  var total: i64 = 0
+  var j: i64 = 0
+  while j < 3 {
+    val idx: isize = j.as<isize>()
+    val got: (gc Node)? = outer[idx].slots.take(0)
+    if got != null {
+      total = total + got.v
+      if got.next != null { total = total + got.next.v }
+    }
+    j = j + 1
+  }
+  assert(total == 69)
+  return total
+}

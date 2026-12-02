@@ -1,0 +1,23 @@
+```jenny_decl
+module case.cmap
+import case.defs.{EH}
+
+pub struct DualBox<K: NonView + EH, V: NonView> {
+  pub key: K,
+  pub val_v: V,
+}
+
+impl<K: NonView + EH, V: NonView> DualBox<K, V> {
+  pub fn mk(own k: K, own v: V) -> DualBox<K, V>
+    ensures true
+  pub fn tag_base(self) -> i64
+    ensures result == 10
+}
+
+impl<K: NonView + EH, V: NonView + Clone> DualBox<K, V> {
+  pub fn clone_val(self) -> V
+    ensures true
+  pub fn tag_clone(self) -> i64
+    ensures result == 20
+}
+```

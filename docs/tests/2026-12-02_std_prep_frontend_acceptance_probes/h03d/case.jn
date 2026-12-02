@@ -1,0 +1,7 @@
+module case
+import pkga
+pub fn bad() -> i64 {
+  val s: i64 = 3
+  val r: i64 = s.priv_tag()
+  return r
+}

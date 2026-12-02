@@ -1,0 +1,19 @@
+// case: E0114-P26
+// spec: surface/02 §1（台账 D340 #1 核对补充 #5）：跨模块约束别名 defs.EH（Eq + Hash）用于配对 .jni+.jn 双固有 impl，check 与 run 均通过且分派返回值准确区分两个 impl 块
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.cmap.{DualBox}
+
+pub struct NoClone { pub x: i64 }
+
+pub fn good() -> i64 {
+  val b1: DualBox<i64, i64> = DualBox.mk(1, 42)
+  val r1: i64 = b1.tag_base() + b1.tag_clone() + b1.clone_val()
+  val b2: DualBox<i64, heap NoClone> = DualBox.mk(2, new heap NoClone { x: 5 })
+  val r2: i64 = b2.tag_base()
+  assert(r1 == 72 && r2 == 10)
+  return r1 + r2
+}

@@ -1,0 +1,13 @@
+```jenny_decl
+module pkga.sub
+pub trait PubTrait { pub fn pub_tag(self) -> i64 }
+pub trait PrivTrait { pub fn priv_tag(self) -> i64 }
+impl PubTrait for i64 {
+  pub fn pub_tag(self) -> i64
+    ensures result == 7
+}
+impl PrivTrait for i64 {
+  pub fn priv_tag(self) -> i64
+    ensures result == 1
+}
+```

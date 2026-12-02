@@ -1,0 +1,13 @@
+// case: E0339-N197
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2）：三层门面仅 pub import sub.{PubTrait} 不导出 PrivTrait、且 mod.jn 私有 import sub 时，外部包调用 PrivTrait 方法报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+// exec: skip 报 E0339 的反例，不执行
+
+module case
+import pkga
+
+pub fn bad(s: str) -> i64 {
+  return s.priv_tag()
+}

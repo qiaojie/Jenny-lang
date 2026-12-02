@@ -211,7 +211,7 @@ function hasTransitiveUserDrop(
       if (input.hasUserDrop(n)) return true;
       const rawArgs = r.segArgs[r.segArgs.length - 1] ?? [];
       const typeArgs = rawArgs.filter((a) => a.kind !== "TypeConstArg");
-      // 递归检查类型实参：覆盖 Vec/SlotBuf/HashMap 等白盒容器、Option/Result 等结构化内建及 W<W<Res>> 等嵌套同构泛型
+      // 递归检查类型实参：覆盖 Vec/SlotBuf 等内建白盒容器、Option/Result 等结构化内建及 W<W<Res>> 等嵌套同构泛型
       if (typeArgs.some((a) => hasTransitiveUserDrop(a, input, null, seen))) return true;
       if (seen.has(n)) return false;
       seen.add(n);

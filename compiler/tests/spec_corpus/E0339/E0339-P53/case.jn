@@ -1,0 +1,15 @@
+// case: E0339-P53
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2）：同包模块之间维持传递可见（mid 私有 import sub，同包 case 仍可见 sub 的 Trait impl），jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.mid
+
+pub fn good() -> i64 {
+  val s: i64 = 1
+  val v: i64 = s.local_tag() + mid.noop()
+  assert(v == 10)
+  return v
+}

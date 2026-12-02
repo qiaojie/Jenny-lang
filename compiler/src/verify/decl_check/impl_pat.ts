@@ -39,6 +39,8 @@ export interface ImplEntity {
   readonly malformed: string | null;
   /** 声明该 impl 所在的模块键（用于合并同模块配对 .jni/.jn 重复登记的同一绑定） */
   readonly modKey?: string;
+  /** 固有 impl 的规范化约束后缀（台账 D340 #1，设计卡 FC-3；trait impl 为空串） */
+  readonly boundsSuffix: string;
 }
 
 export interface ImplProvider {
@@ -295,7 +297,7 @@ export function patEq(a: ImplPatArg, b: ImplPatArg): boolean {
 }
 
 export function implIdOf(e: ImplEntity): string {
-  return `${e.trait ?? ""}|${serPat(e.target)}`;
+  return `${e.trait ?? ""}|${serPat(e.target)}${e.boundsSuffix}`;
 }
 
 /** 接收者 TypeExpr 的分桶键（与 patBucket 同口径） */
