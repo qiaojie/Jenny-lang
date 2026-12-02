@@ -72,7 +72,9 @@
 
 ---
 
-## 返工完成情况（claude-code，2026-12-02）
+## 完成情况汇总（返工）
+
+（claude-code，2026-12-02）
 
 - **状态：** 返工自检通过，待独立验收。详见[任务日志](../log/tasks/T-20261112-dropeff-inference.md)“返工”一节、[设计卡](../plan/dropeff_inference_design.md) §10.11。
 - **提交：**
