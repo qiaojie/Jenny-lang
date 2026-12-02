@@ -1867,6 +1867,7 @@
 - **修法 / 关闭条件**：`D233`（`Q1 = A`）仅在 `placeWriteError` 中检查了 `Origin(s)` 各根是否声明为可变（`checkOriginWritable`），未检查 `Origin(s)` 源根上是否存在因元素下标投影（`r[i]` 派生的子视图、`UniqueMove` 借用绑定、`for` 遍历或 `mut` 预订）产生的活跃冻结冲突；随 `P-37`（`BG1` / `Builtin-Prep-3`）补齐可变切片元素写入与 `mut` 出借对 `Origin(s)` 源根的元素级冻结冲突检查（统一报 `E0202_VIEW_INVALIDATION`，同时保持 `D233` 验收探针 [`h03_two_hop_mut_run.jn`](../tests/2026-11-22_d233_acceptance_probes/h03_two_hop_mut_run.jn) 纯切片描述符两跳转存写 `i64` 正例通过），并将 `p1g`、`p1k` 固化入规范语料 `E0202`
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-37` 基线探针检出；纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-3` 同批根治）
+  - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
 
 ### D336
 
@@ -1896,6 +1897,7 @@
 - **修法 / 关闭条件**：在 `P-37 v2` §3.1.2 与 `Builtin-Prep-3` 中与 `D335` 统一根治：凡穿过任意切片表达式 `sliceExpr[idx]`（单点下标）形成的子视图、`hostLockTokens` 位置/模式借用与窄化锁、`erasedOrigin` 栈 `dyn` 擦除及闭包捕获初值，一律并入 `Origin(sliceExpr)` 并给对应根令牌打上可传递的 `elemFrozen` 标记，双向拦截可变切片覆写/交换/`mut` 出借及宿主自身的写入/清空/移交；将 `r01`～`r04` 全部纳入常驻语料
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-37` 红队评审检出；与 `D335` 合并纳入 `Builtin-Prep-3` 统一根治）
+  - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
 
 ### D338
 
@@ -1911,6 +1913,7 @@
 - **修法 / 关闭条件**：① 在 `Builtin-Prep-1` 落地 `Vec.extend_from_slice` 时，在 `decl_check` 内建调用入口通用校验 `BuiltinSig.typeParamBounds`（不满足报 `E0515`，顺带收口 `Range.iterate` 硬编码特判）；② 在 `Builtin-Prep-3` 补齐 `mut` 实参、`mut self` 接收者与字段赋值左值前缀经过下标时的 `index_mut_place` / `@operator("[]=")` 存在性检查
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-37` 红队评审检出；分入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 根治）
+  - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
 
 ### D339
 
@@ -1926,6 +1929,7 @@
 - **修法 / 关闭条件**：在 `Std-Prep-DropEff` 前端清障单中一并根治：① 将 `WHITE_BOX` 收紧至真正的编译器内建原语 `"Vec"` 与 `"SlotBuf"`（并校验内建属主身份，同步核验 `next/02 §5.1` 与 `E42`），使纯 `.jn` 标准库容器诚实走字段归纳；② 修复 `effect_inferencer.ts` `aliasTable`，在 `e.target !== null` 时正常建立模块/成员调用边（支持同一 `std.time` 模块内纯 `Duration` 与带效时钟函数精确分流）
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-36` 红队评审检出；纳入 `Phase 1.1` 纯前端清障单 `Std-Prep-DropEff` 根治）
+  - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
   - 已修，待验收线关闭（2026-12-02 `T-20261202-std-prep-frontend` 提交 `415bdcc2`，根本修复：`WHITE_BOX` 收紧至内建 `Vec`/`SlotBuf` 并补 `isBuiltinWhiteBox` 用户遮蔽防线，同步清理 `gc_typeinfo`/`gc_guards`/`arena_elide`/`gc_cycle_graph`/`gc_roots` 与 `next/02 §5.1`、`next/03`、`core/05`；`effect_inferencer.ts` `aliasTable` 对非 `STD_TAGS` `std.*` 落回 `e.target` 并补 `mod.Type.f` 与成员导入类型关联调用、`library/std/Tapestry.toml` 收紧至 6 标签并同步 `core/04 §5.2`；新增 `E0704-N12/N13`、`E0515-N72/N73`、`E0317-N30`、`predicates`、`gc_lower`、`dropeff` 及 `exec_tests` #156 `HashMap<i64, gc Node>` stress 档回归；撤回变异 M1/M1b/M2 全红）
 
 ### D340
@@ -2015,6 +2019,7 @@
 - **状态轨迹**：
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
   - 排期（2026-12-02 用户裁定：不随 `D133`，另行排期单开健全性小单；已记入[待办总表](../plan/todo.md) §1）
+  - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
 
 ### D343
 

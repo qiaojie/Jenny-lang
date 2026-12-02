@@ -7,7 +7,7 @@
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
-| [**FM01**](#fm01) | `handle`/`handle(own)`/`borrow`/`borrow(mut)` 套 `dyn`/`fn` 在 Lean 侧按书面矩阵报 `E0304`，待 `D126` ① 规范回填后同步改为 `E0203` | `A1` 第 0 步核对（`T-20261127-formal-a1-f1-oracle`） | `formal/JennyCore/Predicates.lean` | 🟡 Minor | 已验收 | `T-20261128-next00-matrix-sync`（10 格清零，待验收） |
+| [**FM01**](#fm01) | `handle`/`handle(own)`/`borrow`/`borrow(mut)` 套 `dyn`/`fn` 在 Lean 侧按书面矩阵报 `E0304`，待 `D126` ① 规范回填后同步改为 `E0203` | `A1` 第 0 步核对（`T-20261127-formal-a1-f1-oracle`） | `formal/JennyCore/Predicates.lean` | 🟡 Minor | 已验收 | `T-20261128-next00-matrix-sync`（10 格清零，已验收） |
 
 ## 条目详情
 
