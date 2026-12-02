@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 336,
+    "D": 341,
     "T": 18,
     "G": 48
   },
@@ -451,6 +451,19 @@
       "task": "T-20261202-p37-builtin-foundation-proposal",
       "at": "2026-12-01T17:24:36.361Z",
       "note": "P-37 builtin probes: mutable slice sibling view UAF & [N]T slice writeback"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D337",
+        "D338",
+        "D339",
+        "D340",
+        "D341"
+      ],
+      "task": "T-20261202-p36-p37-redteam-review",
+      "at": "2026-12-02T03:27:38.488Z",
+      "note": "P-36 & P-37 independent red-team review findings"
     }
   ]
 }
