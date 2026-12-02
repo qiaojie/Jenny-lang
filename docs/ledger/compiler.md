@@ -362,7 +362,7 @@
 - **状态轨迹**：
   - 开放（已有交接单，等派发）
   - 开放（2026-12-02 `claude-code` 开工，结构设计卡 v1 [`dropeff_inference_design.md`](../plan/dropeff_inference_design.md) 待验收线评审；分支 `DropEff`）
-  - → **已修，自检通过待独立验收**（2026-12-02 `claude-code`，[任务日志](../log/tasks/T-20261112-dropeff-inference.md)；根本解决：σ 析构点事实 + `DropEff` 分解 + `dropCalls` 实例化，`core/04` §5.4 第 6 行按用户裁定补“及栈闭包字面量”；语料 `E0204-N11`～`N42`、`P10`～`P25`，单测 `tests/sema/dropeff_tests.ts`）
+  - → **已修，自检通过待独立验收**（2026-12-02 `claude-code`，[任务日志](../log/tasks/T-20261112-dropeff-inference.md)；根本解决：σ 析构点事实 + `DropEff` 分解 + `dropCalls` 实例化，`core/04` §5.4 第 6 行按用户裁定补“及栈闭包字面量”；语料 `E0204-N11`～`N43`、`P10`～`P25`，单测 `tests/sema/dropeff_tests.ts`）
 
 ### D138
 

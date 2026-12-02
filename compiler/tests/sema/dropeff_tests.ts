@@ -11,6 +11,10 @@ import { loadPackage } from "../../src/module/package.ts";
 import { checkModuleReport } from "../../src/sema/check.ts";
 import { inferEffects, NO_SIGMA, type EffectReport } from "../../src/verify/effect_inferencer.ts";
 import { resetSkips, skipEvents } from "../../src/verify/skip_audit.ts";
+import { checkFile } from "../../src/check_file.ts";
+import { resetCompilerState } from "../../src/state_reset.ts";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
 
 function test(name: string, fn: () => void): void {
   try {
@@ -116,9 +120,20 @@ pub fn bothSides(c: bool) -> Res {
   if c { return own r }
   return own r
 }
+pub fn joinOneSide(c: bool, mut v: Vec<Res>) -> void {
+  val r: Res = mk()
+  if c { v.push(own r) }
+}
+pub fn joinBothSides(c: bool, mut v: Vec<Res>) -> void {
+  val r: Res = mk()
+  if c { v.push(own r) } else { v.push(own r) }
+}
 `);
   assert.deepEqual(setOf(eff, "oneSide"), ["IO"]);
   assert.deepEqual(setOf(eff, "bothSides"), []);
+  // 两条路径都落到同一出口：汇合按“任一路径仍持有”（some），不是“全部路径仍持有”
+  assert.deepEqual(setOf(eff, "joinOneSide"), ["IO"]);
+  assert.deepEqual(setOf(eff, "joinBothSides"), []);
 });
 
 test("D133-4 dropCalls：泛型形参在被调方析构进摘要，交出的不进；调用点按实例化计入（T = Res 有、T = i64 无）", () => {
@@ -144,9 +159,7 @@ pub fn useVec() -> void {
 
 test("D133-5 drops(T)：Vec<Res>.clear 计入，Vec<i64>.clear 不计入", () => {
   const { eff } = run(`
-pub fn clearRes() -> void {
-  var v: Vec<Res> = Vec.new()
-  v.push(mk())
+pub fn clearRes(mut v: Vec<Res>) -> void {
   v.clear()
 }
 pub fn clearInt(own v: Vec<i64>) -> Vec<i64> {
@@ -172,4 +185,21 @@ test("D133-6 FC-1：不带 σ 时每个有函数体的节点记 capability 跳�
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("D133-7 补齐遍不留身份副作用：以未导入的配对蓝图为入口检查，E0114 配对判定与不带补齐遍时一致（withStampRollback）", () => {
+  const corpus = join(dirname(fileURLToPath(import.meta.url)), "..", "spec_corpus");
+  const codesOf = (rel: string): string[] => {
+    resetCompilerState();
+    const r = checkFile(join(corpus, rel), false);
+    const out: string[] = [];
+    for (const s of r.current.segs) for (const d of s.diagnostics) if (d.code !== null) out.push(d.code);
+    for (const p of r.paired) if (p.diag.code !== null) out.push(p.diag.code);
+    return out.filter((c) => c.startsWith("E0114"));
+  };
+  // E0114-N14：同名类型分属两个模块，配对实现签名确实不一致——两个兄弟蓝图入口都要报
+  for (const f of ["E0114/E0114-N14/a.jni", "E0114/E0114-N14/b.jni"]) assert.ok(codesOf(f).length > 0, `${f} 应报 E0114`);
+  // E0317-N21：配对签名一致——两个兄弟蓝图入口都不报
+  for (const f of ["E0317/E0317-N21/a.jni", "E0317/E0317-N21/b.jni"]) assert.deepEqual(codesOf(f), [], `${f} 不应报 E0114`);
+  resetCompilerState();
 });

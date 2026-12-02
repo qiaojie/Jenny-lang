@@ -1,5 +1,5 @@
 // case: E0204-N13
-// spec: core/04 §5.4 计入点第 1 行：一边 own 移走、另一边没有（MaybeMoved）——没移走的那边在块尾析构（台账 D133，T-20261112-dropeff-inference）
+// spec: core/04 §5.4 计入点第 1 行：一边 own 移走、另一边没有（MaybeMoved）——if 汇合后没移走的那边在块尾析构（容器是 mut 形参，自身不在本函数析构）（台账 D133，T-20261112-dropeff-inference）
 // expect: E0204
 // mode: run
 // milestone: M5
@@ -7,9 +7,7 @@
 module case
 import lib.{Res, mk}
 
-fn keep(own r: Res) -> Res { return own r }
-pub fn root(c: bool) -> Res? {
+pub fn root(c: bool, mut v: Vec<Res>) -> void {
   val r: Res = mk()
-  if c { return keep(own r) }
-  return null
+  if c { v.push(own r) }
 }
