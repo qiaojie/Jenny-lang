@@ -6,6 +6,10 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkFile } from "../../src/check_file.ts";
 import { load, type Loaded, parseSource, runOne, type TestOutcome } from "../../src/backend/js/run.ts";
 import type { Runtime, Value } from "../../runtime/jrt.ts";
 
@@ -291,6 +295,137 @@ fn f() {
 }
 `);
   assert.equal(runOne(ld, "f", () => ld.fns.f?.()).kind, "pass");
+});
+
+function checkSrcDiags(src: string, allowVnext = false): { errors: number; codes: string[] } {
+  const dir = mkdtempSync(join(tmpdir(), "jenny-own-test-"));
+  try {
+    const file = join(dir, "case.jn");
+    writeFileSync(file, src, "utf8");
+    const r = checkFile(file, allowVnext);
+    const codes: string[] = [];
+    for (const s of r.current.segs) for (const d of s.diagnostics) if (d.code !== null) codes.push(d.code);
+    return { errors: r.errors, codes };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test("D342：产值壳、return 壳、??/coalesce、catch 与臂尾 never 调用零诊断且 jrt 0 违例", () => {
+  const src = `
+struct Res { p: heap i64 }
+error MyErr { Fail }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn die() -> never { while true {} }
+
+fn f_val_if(c: bool) -> i64 {
+  val r1: Res = mk(10)
+  val r2: Res = mk(20)
+  val y: Res = if c { own r1 } else { own r2 }
+  return peek(y)
+}
+
+fn f_ret_if(c: bool) -> Res {
+  val r1: Res = mk(11)
+  val r2: Res = mk(22)
+  return if c { r1 } else { r2 }
+}
+
+fn f_qq_coal(has: bool) -> i64 {
+  val o1: Res? = if has { mk(30) } else { null }
+  val r2: Res = mk(40)
+  val y: Res = (own o1) ?? (own r2)
+  val o2: Res? = if has { mk(50) } else { null }
+  val z: Res = (own o2) ?? return peek(y)
+  return peek(y) + peek(z)
+}
+
+fn f_ret_catch() -> Res {
+  val r: Res ! MyErr = mk(77)
+  val r2: Res = mk(88)
+  return (own r) catch _ { r2 }
+}
+
+fn f_never_arm(c: bool) -> i64 {
+  val r1: Res = mk(91)
+  val y: Res = if c { own r1 } else { die() }
+  val o: Res? = mk(9)
+  val z: Res = (own o) ?? die()
+  return peek(y) + peek(z)
+}
+
+fn run_all() -> i64 {
+  assert(f_val_if(true) == 10 && f_val_if(false) == 20)
+  assert(peek(f_ret_if(true)) == 11 && peek(f_ret_if(false)) == 22)
+  assert(f_qq_coal(true) == 80 && f_qq_coal(false) == 40)
+  assert(peek(f_ret_catch()) == 77)
+  assert(f_never_arm(true) == 100)
+  return 100
+}
+`;
+  const chk = checkSrcDiags(src);
+  assert.equal(chk.errors, 0, `期望零静态诊断，实得 ${chk.codes.join(", ")}`);
+  const ld = compile(src);
+  assert.equal(runOne(ld, "run_all", () => ld.fns.run_all?.()).kind, "pass");
+});
+
+test("D342：return 壳 R4 局部 BumpArena E0322 去重与精确计数", () => {
+  const srcOuter = `
+struct Node { kind: i64 }
+fn bad(c: bool) -> arena Node {
+  var a1: BumpArena = BumpArena.new(64)
+  var a2: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a1) Node { kind: 1 }
+  val q: arena Node = new arena(a2) Node { kind: 2 }
+  return if c { p } else { q }
+}
+`;
+  const rOuter = checkSrcDiags(srcOuter, true);
+  assert.equal(rOuter.codes.filter((c) => c.startsWith("E0322")).length, 2, `期望恰好 2 条 E0322，实得 ${rOuter.codes.join(", ")}`);
+
+  const srcArmLocal = `
+struct Node { kind: i64 }
+fn bad(c: bool, ext: arena Node) -> arena Node {
+  return if c {
+    var a: BumpArena = BumpArena.new(64)
+    val p: arena Node = new arena(a) Node { kind: 3 }
+    p
+  } else {
+    ext
+  }
+}
+`;
+  const rArm = checkSrcDiags(srcArmLocal, true);
+  assert.equal(rArm.codes.filter((c) => c.startsWith("E0322")).length, 1, `期望恰好 1 条 E0322，实得 ${rArm.codes.join(", ")}`);
+
+  const srcCatch = `
+struct Node { kind: i64 }
+error E { Fail }
+fn bad(ext: arena Node) -> arena Node {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a) Node { kind: 4 }
+  val r: (arena Node) ! E = p
+  return r catch _ { ext }
+}
+`;
+  const rCatch = checkSrcDiags(srcCatch, true);
+  assert.equal(rCatch.codes.filter((c) => c.startsWith("E0322")).length, 1, `期望 catch 成功边恰好 1 条 E0322，实得 ${rCatch.codes.join(", ")}`);
+});
+
+test("D342：raise 壳视图臂尾仅报 E0203，不叠报 E0202 / E0207 / E0211", () => {
+  const src = `
+fn bad(c: bool) -> i64! {
+  val a: String = String.from_str("a")
+  val b: String = String.from_str("b")
+  val s1: str = a.as_str()
+  val s2: str = b.as_str()
+  raise if c { s1 } else { s2 }
+}
+`;
+  const r = checkSrcDiags(src);
+  assert.equal(r.codes.filter((c) => c.startsWith("E0203")).length, 1, `期望恰好 1 条 E0203，实得 ${r.codes.join(", ")}`);
+  assert.equal(r.codes.filter((c) => c.startsWith("E0202") || c.startsWith("E0207") || c.startsWith("E0211")).length, 0, `不得叠报 E0202/E0207/E0211，实得 ${r.codes.join(", ")}`);
 });
 
 console.log(`\n${passed} passed`);

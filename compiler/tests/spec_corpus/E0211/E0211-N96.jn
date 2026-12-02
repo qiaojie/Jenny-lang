@@ -1,0 +1,19 @@
+// case: E0211-N96
+// spec: core/02 §3.1 第 4–5 条（台账 D342）：值位 `match` 臂尾为未写 `own` 的 `UniqueMove` 具名绑定报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+enum Wrap { One(Res), Empty }
+fn mk() -> Res { return Res { p: new heap 42 } }
+fn peek(r: Res) -> i64 { return *r.p }
+
+fn bad(w: Wrap) -> i64 {
+  val r2: Res = mk()
+  val y: Res = match w {
+    Wrap.One(r) -> r
+    Wrap.Empty -> own r2
+  }
+  return peek(y)
+}

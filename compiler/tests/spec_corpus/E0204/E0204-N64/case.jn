@@ -1,0 +1,13 @@
+// case: E0204-N64
+// spec: core/04 §5.4 计入点第 1 行（台账 D342）：`return if c { r } else { mk() }` 单边移出 `r`，`else` 路径出口仍析构 `r` 计入 `DropEff` 报 E0204
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root(c: bool) -> Res {
+  val r: Res = mk()
+  return if c { r } else { mk() }
+}
