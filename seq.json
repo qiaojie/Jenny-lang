@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 357,
+    "D": 358,
     "T": 18,
     "G": 52,
     "AF": 1
@@ -545,6 +545,15 @@
       "task": "T-20261202-fuzz-gc-fault-ops",
       "at": "2026-12-02T16:38:32.412Z",
       "note": "fuzz gc/fault 算子实测发现 6 条 develop 既有缺陷（故障退栈影子帧/rc真值/stackbuf/Vec缓冲/宿主剩余字段/gc? fn take）"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D358"
+      ],
+      "task": "T-20261202-fuzz-gc-fault-ops",
+      "at": "2026-12-02T16:55:38.993Z",
+      "note": "NV-2 整体覆写撞围栏借用冲突抛 RUNTIME_BORROW_VIOLATION 时未释放已求值右值 buf Vec<T>"
     }
   ]
 }
