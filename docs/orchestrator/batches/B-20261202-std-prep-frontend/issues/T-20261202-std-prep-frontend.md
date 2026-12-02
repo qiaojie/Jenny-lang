@@ -37,3 +37,18 @@
 - 发现于：ACCEPTING，2026-12-02 21:31:28 +09:00
 - 现象：验收线写入越界（续接 1 次后仍未修正）：验收线在 orch/T-20261202-std-prep-frontend-acc 上的提交未通过收单检查（与 pre-commit 钩子同一份规则 accept_rules.ts）。已续接验收会话 1 次要求追加修正提交，仍不合规。任务
 
+## P8：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-02 23:11:49 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮补充第 2 条要求按决策 Q2 处理验收线写入越界，但决策单 T-20261202-std-prep-frontend_Q2.md 不在验收 worktree 中，看不到上一轮越界的具体文件，只能按提示词列出的可写范围逐项自查后提交。
+
+## P9：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-02 23:11:49 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 2 要求测 use pkg.{Item as Alias} 导入重命名，现行文法不支持（报 E0105），只能改测不带重命名的成员导入。
+
+## P10：验收返工
+
+- 发现于：ACCEPTING，2026-12-02 23:11:49 +09:00
+- 现象：验收线退回：compiler/src/module/package.ts buildVisibleImplFilter：按 surface/02 §4.3 规则 ③ 补位置条件——对每个经花括号 pub import 重导出的用户类型，同时记录其定义模块与重导出链上经过的模块，只有 impl 所在模块属于这组模块时才放行。；照留出探针 docs/tests/2026-12-02_std_prep_frontend_acceptance_probes/h01 加 spec_corpus 反例：impl 写在门面私有导入的第三个模块里，外部包调用须报 E0339；照 h01p 加正例：impl 写在类型的定义模块里，外部包接受且 run 断言返回值。；照留出探针 h10 加 spec_corpus 正例锁住规则 ④：私有导入模块里的 impl Clone for Foo，外部包 f.clone() 接受且 run 断言返回值（第 1 条修好后只能靠规则 ④ 放行）。；分别把规则 ③、④ 改为恒假做撤回变异，确认新语料变红并记进任务日志；同步更新 regression_catalog.md 的语料计数。
+

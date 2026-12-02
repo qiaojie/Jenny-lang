@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-std-prep-frontend.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-std-prep-frontend
-- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：a2966c01
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h39m（Agent 1h23m + 测试 16m3s）；消耗：agy 1.21M · claude 9.34M ($5.48)
+- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：7354fc0e
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h51m（Agent 1h35m + 测试 16m3s）；消耗：agy 1.21M · claude 19.86M ($10.49)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-12-02 21:31:28 +09:00 | ACCEPTING | BLOCKED_HUMAN | 验收线写入越界；决策单 docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q2.md |
 | 2026-12-02 22:22:11 +09:00 | BLOCKED_HUMAN | BLOCKED_HUMAN | 决策 Q2：选 A（保持暂停）；用量到上限了，恢复后继续 |
 | 2026-12-02 22:59:26 +09:00 | BLOCKED_HUMAN | ACCEPTING | retry：从最近干净状态回到 ACCEPTING（保留 sessionId 与现场） |
+| 2026-12-02 23:11:49 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 
 ## 主控实测
 
@@ -50,3 +51,5 @@
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 §5.2，但铁律 3 要求受影响的规范同批切换，而 next/03 第 506、717 行和 core/05 第 89 行同样列出这三个容器为白盒，两条要求互相冲突；本轮在 step0_notes 中按铁律 3 裁断为同批同步措辞。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规则的规范落点，也没有安排规范条文更新；实施方因此只能自拟规则，同时把『待用户裁定项』写成『无』。验收线只能在第 0 步改判 NEED_HUMAN 补裁定。
 - 【流程摩擦·claude-acceptance·独立验收与对齐基准】【流程摩擦·编排器】claude 最终输出不是合法回执（会话交回执后又继续了一轮），主控改用会话记录里最后一次 StructuredOutput 回执；该回执之后若还有提交，以工作分支实际 HEAD 为准。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮补充第 2 条要求按决策 Q2 处理验收线写入越界，但决策单 T-20261202-std-prep-frontend_Q2.md 不在验收 worktree 中，看不到上一轮越界的具体文件，只能按提示词列出的可写范围逐项自查后提交。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 2 要求测 use pkg.{Item as Alias} 导入重命名，现行文法不支持（报 E0105），只能改测不带重命名的成员导入。
