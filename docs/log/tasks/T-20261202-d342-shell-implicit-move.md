@@ -5,7 +5,8 @@
 - **关联规范与台账**：[`core/02 §3.1`](../../design/specs/core/02_ownership_and_borrowing.md)（第 4–6 条）、[`core/04 §5.4`](../../design/specs/core/04_errors_and_effects.md)（`DropEff`）、[`D342`](../../ledger/compiler.md#d342)（本单目标）；本步新登记外围基线 🔴 Major [`D359`](../../ledger/compiler.md#d359)～[`D362`](../../ledger/compiler.md#d362)
 - **工作分支**：`orch/T-20261202-d342-shell-implicit-move`（对照基准 `develop`）
 - **基准 `HEAD`**：`bb865254`
-- **当前阶段**：第 0 步（`Q1` 已由用户拍板选 A，设计卡定稿，待验收线第 0 步核对放行后进入编码）
+- **当前阶段**：编码与 G4 提交态自检完成（🔎 自检通过，待独立验收）
+- **实现提交**：`71e9ed96`（`feat(compiler)`）
 - **用户裁定记录**：[`Q1` 选 A](../../orchestrator/batches/B-20261202-d342-shell-implicit-move/decisions/T-20261202-d342-shell-implicit-move_Q1.md)（2026-12-03 `human` 拍板：不改 `gen.ts`，`catch` 成功边即使在 `return` 内亦要求显式 `own`，`catch` 臂尾仍免写 `own`）
 
 ---
@@ -224,7 +225,78 @@
    - **`D362`**：`CatchExpr` 擦除为栈 `dyn`（`val d: dyn Show = r catch _ { r2 }`）经语句临时 `$v` 调 `rt.dynOf`，触发 `[UAF]`。
 2. **`D133` `DropEff` 精度顺带收益**：统一收口 `return` 壳消费（`markMoved` + `phiMoved`）与 `??` 真短路分支后，实测消除 2 处基线 `E0204` 误报（`return if c { r } else { r }` 与臂内局部返还）及 1 处 `E0204` 漏报（`(own o) ?? (own r2)` 短路未移出 `r2`）。
 3. **`impact-predict` 2 个既有负例探针变化**：`docs/tests/2026-11-25_assoc_proj_category_probes/r07_two_traits_host_tc_ok.jn`（`1→2`）与 `docs/tests/2026-11-27_wave1_tail_mines_acceptance_probes/F_fnval/f1_local.jn`（`12→14`）均为基线已拒负例文件，补齐此前漏报的 `E0211`；全仓其余 7,380 个文件零变化（新增拒绝 `0`、新增接受 `0`）。
-4. **批次 Fuzz 种子规划**：本批次 `[684224000, 684225000)` 计划分配 `684224000` 写入 `docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json`（不改全局 `docs/tests/fuzz_seeds.json`）。
+4. **批次 Fuzz 种子登记**：已从本批次号段 `[684224000, 684225000)` 分配 `684224000` 写入 [`docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json`](../../orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json)（`phase: "IMPLEMENTING"`，未改全局 `docs/tests/fuzz_seeds.json`）。
+5. **语句丢弃位 `catch` 口径与回归用例**：`r catch _ { r2 };`（`UniqueMove` 具名绑定缺 `own`）因 `gen.ts:2913,4212` 恒按值求值并 `rt.discard`，静态统一报 `E0211`（`E0211-N105.jn`）；补齐 `(own r) catch _ { own r2 };` 后正常运行 0 违例（`E0211-P21.jn`），`void ! E` 与 `i64 ! NErr` 语句位 `catch` 零误伤。
+6. **既有 M1 单测夹具同步**：`compiler/tests/sema/run_tests.ts:825-875` 中 2 条早期 M1 `?? return/break/continue` 单测夹具此前把 `x: heap? Node`（只读 `UniqueMove` 形参）无 `own` 传入 `??`（恰属 `D342` 缺陷形态），已同步改写为 `own x: heap? Node` + `(own x) ?? return p` 与 `x: i64?`，保持原测试意图并恢复 `E9` 全绿。
+7. **`&&` / `||` 短路分支不登记 `D133` 临时透传**：`checkBranch` 中 `isLogicBin` 强制 `effDest = "discard"` 后不再向 `this.tmps` 写入布尔短路分支的 `fwd` 条目（仅涉 `bool`，不影响析构记账）。
+
+---
+
+## 实施与 G4 提交态自检记录（`71e9ed96`）
+
+### 1. 做了什么与修法性质汇总
+
+| 项目 | 根因类 | 同类路径全集 | 修法 | 修法性质 | 新增用例 |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| 值位控制流壳消费收口 | `checkBranch` 未下传非 `branch` 臂尾去向、`checkBlock`/`fence` 吞 `tailDest` | `if` / `match` / `catch` / `spin` 在绑定、赋值、字段、数组、只读实参、成员目标及任意层嵌套块 | `BranchDest` 经 `checkBlock`/`fence` 透传；所有非返回产值槽收敛至唯一入口 `evalProducedValue` | **根本**（唯一消费判定入口，零平行表） | `E0211-N95`～`N98`、`N102`、`N103`、`N105`、`N110`、`P18`、`P21`～`P23`、`E0201-N84` |
+| `return` / `raise` 壳臂尾消费与 R4 去重 | `checkReturn` 遇 `branch` 跳过臂尾所有权消费校验 | `return` / `raise` 下的 `if` / `match` / `catch` 及其嵌套块臂尾 | 顶层与臂尾共用唯一 `checkReturnConsume`；R4 `E0322` 由非 `branch` 顶层与臂尾/`catch.cond` 各查一次 | **根本**（与顶层 `checkReturn` 单一定义处合并） | `E0211-N99`～`N101`、`N104`、`N111`、`P19`、`P25`、`E0203-N60`、`E0322-N7`、`E0204-N64`/`P35`/`P36` |
+| `??` / `coalesce` 消费与短路 `mayLive` | `seq("??")` 顺序只读遍历、`checkCoalesce` 只读求 `e.left` | 二元 `a ?? b` 与发散 `o ?? return/break/continue` | 两侧与 `e.left` 统一调 `evalProducedValue`；`??` 右侧改为克隆栈 + `phiMoved`（发散 `isNeverCall` 不入汇合） | **根本**（消除顺序遍历与短路语义背离） | `E0211-N106`～`N109`、`P20`、`E0201-N85`、`E0204-N65` |
+| 臂尾 `never` 发散回归防线 | `case "expr"` 原仅在 `tailDest === undefined` 判 `never` 调用 | `value`/`ret`/`raise`/`discard` 臂尾与 `??` 右侧 `never` 调用 | 抽 `isNeverCall` 对全部去向臂尾及 `??` 右侧统一生效 | **根本**（单一谓词入口） | `E0211-P24`、`ownership_tests.ts` #16 |
+
+- **修法性质统计**：根本 4 项 / 补丁 0 项 / 临时措施 0 项（无新登记临时措施）。
+- **补丁指标（`python3 docs/tests/patch_census.py compiler <origin/develop>/compiler`）**：
+  - `verify/ownership_checker.ts`：`S 19（+2）`、`F 5（+0）`、`T 1（+0）`、`R 26（-1）`、`W 14（+0）`、`K 22（+0）`、`G 0（+0）`；
+  - 合计：`S 69（+2）`、`F 27（+0）`、`T 9（+0）`、`R 276（-1）`、`W 125（+0）`、`K 41（+0）`、`G 10（+0）`；
+  - `S +2` 理由：1 处 `isLogicBin`（`e.src?.kind === "BinaryExpr"` 区分布尔短路与产值分支，FC-6）与 1 处 `evalProducedValue` 中 `expr.kind === "branch"` / `expr.kind === "index"` 复用既有分支/下标算符入口；`T`/`W`/`F`/`K` 均为 `0`，`R` 净减 `1`。
+
+### 2. G2 先红与 G4 提交态实测数据
+
+- **G2 先写用例跑红（改动 `ownership_checker.ts` 前实测）**：
+  - 新增 33 条语料：`run 14/33 通过`，**19 条红**（`E0211-N95`～`N111` 共 17 条缺 `E0211`、`E0204-N65` 缺 `E0204`、`E0204-P35` 多 `E0204`）；
+  - `tests/runtime/ownership_tests.ts` 新增 3 组测试跑红（`R4` 臂内局部与 `catch` `E0322` 计数不符）。
+- **G4 提交态导出副本全量回归（`git archive 71e9ed96` 干净副本实测）**：
+  - `node tools/regress.ts`：**45 / 45 项通过**（总耗时 733.9s）：
+    - `E1`/`E2`/`E3`/`E26` 四个 `*-check`：零漂移；
+    - `E9` 语义：52/52 + 全部子套件通过（含 `FC-10 Checker`）；
+    - `E16` 规范语料：共 2926 条，`run 2904/2904 通过`（`gap 18`、`known 4`）；
+    - `E19` 类型检查：`tsc 0 错误`；
+    - `E21` 参考执行·所有权：`18 passed`；
+    - `E23` 参考执行·差分：健全性缺陷 `0（内存）/ 0（类型）`，审计缺陷 `0`；
+    - `E24` 差分模糊：健全性缺陷 `0（内存）/ 0（类型）`，审计缺陷 `0`；
+    - `E34` 能力缺口门禁：`3010 个单元，接受 859，capability 跳过 0 次`；
+    - `E36` `typeOf` 写入冲突：`冲突 0 个`；
+    - `E37` 状态登记守卫：`16 / 16 一致`；
+    - `E42` 形式化预言机差分：`predicate 120/120, matrix 198/198 (formal_lags=0)`。
+  - `node tools/regress.ts --catalog`：**出处 309 个 ID，清单 309 个 ID，一致**。
+- **新种子差分模糊实测（`seed = 684224000`，登记于批次 `fuzz_seeds.json`）**：
+  - `node tools/fuzz.ts --n 3000 --seed 684224000 --show 0`：变异体 1959，接受 333（干净 257，未验证 76），**健全性缺陷 `0（内存）/ 0（类型）`**，**审计缺陷 `0`**，R5b 不可达变多 `0`；
+  - `node tools/fuzz.ts --n 3000 --seed 684224000 --gc-audit=stress --show 0`：同种子 stress 审计 **健全性缺陷 `0 / 0`，审计缺陷 `0`**。
+- **G4 导出副本撤回变异（4 刀全红）**：
+  - **M1**（撤回 `evalProducedValue` 中 `copyPlace`）：`E0211-N95`、`E0211-N97` 均报 `❌ 失败（缺 E0211）`（`run 0/2`，退出码 `1`）；
+  - **M2**（撤回 `checkReturnArmTail` 分派）：`E0211-N99`、`E0211-N100`、`E0211-N101`、`E0211-N111` 均报 `❌ 失败（缺 E0211）`（`run 0/4`，退出码 `1`）；
+  - **M3**（撤回 `??` / `coalesce` 的 `evalProducedValue` 调用）：`E0211-N106`～`N109` 均报 `❌ 失败（缺 E0211）`（`run 0/4`，退出码 `1`）；
+  - **M4**（恢复 `isNeverCall` 的 `tailDest === undefined` 守卫）：`E0211-P24` 报 `❌ 失败（多 E0201）`（`run 0/1`，退出码 `1`）。
+
+### 3. 必做失败关闭防线逐号落点核对（`FC-1`～`FC-10`）
+
+| 编号 | 落点（`文件:行号`） | 核实结论 |
+| :-: | :--- | :--- |
+| **FC-1** | `ownership_checker.ts:1051` (`checkBlock`), `:1334-1375` (`checkBranch`), `:1615-1668` (`checkStmtBody`), `:2307-2336` (`evalProducedValue`) | 已落实，M1 变异验证有效 |
+| **FC-2** | `ownership_checker.ts:2339-2435` (`checkReturnArmTail` / `checkReturn` / `checkReturnConsume`) | 已落实，M2 变异验证有效 |
+| **FC-3** | `ownership_checker.ts:1338-1344` (`checkBranch` `e.valueFromCond === true`) | 已落实，`Q1 = A`，`E0211-N102`/`N104`/`N105` 覆盖 |
+| **FC-4** | `ownership_checker.ts:5067-5085` (`checkExpr` `seq` `e.op === "??"`) | 已落实，M3 变异与 `E0204-N65` / `E0201-N85` 验证有效 |
+| **FC-5** | `ownership_checker.ts:4747-4768` (`checkCoalesce`) | 已落实，M3 变异与 `E0211-N109` 验证有效 |
+| **FC-6** | `ownership_checker.ts:1336-1337` (`isLogicBin`) | 已落实，全仓 7,382 文件新增拒绝 0 |
+| **FC-7** | `ownership_checker.ts:2322-2335` (`toDyn` / `copyPlace`), `:1358` (`discarded`) | 已落实，`E0211-P22`/`P23` 运行通过 |
+| **FC-8** | `ownership_checker.ts:2318-2321` (`own` 走 `checkExpr` 保 `noteTemp`), `:1351-1354` (`fwd`) | 已落实，`E0204-P35`/`P36`、`E0204-N64`/`N65` 全过 |
+| **FC-9** | `ownership_checker.ts:2344-2353`, `:2359-2361`, `:1341-1343` | 已落实，`ownership_tests.ts` #17/#18 精确计数断言通过 |
+| **FC-10** | `ownership_checker.ts:231` (`BranchDest`), `:1657-1680` (`checkStmtBody` 穷尽) | 已落实，`tsc` 0 错误 |
+
+### 4. 没做 / 交接
+
+- **提交号**：实现提交 `71e9ed96`（`feat(compiler)`），本日志与交接汇总随 `docs(tasks)` 提交。
+- **声称关闭 / 达成**：[`D342`](../../ledger/compiler.md#d342)（已更新为“已修，待验收线关闭”）；全部第 0 步核对补充（7 项）与交接单完成标准 1～5 项均已落实。
+- **已知未做（范围外独立台账）**：外围基线 🔴 Major `D359`（`PropagateExpr` `o?` / `r?.n`）、`D360`（`gen.ts` 嵌套无分号丢弃块尾）、`D361`（`val` 解构借用语句临时）、`D362`（`CatchExpr` 栈 `dyn` 临时擦除）按 SOP §4.3 另单高优排期；本单状态为 **🔎 自检通过，待独立验收**。
 
 ---
 

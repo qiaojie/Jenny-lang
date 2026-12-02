@@ -90,3 +90,22 @@
 - 【确认项 3 答复·同意】R4 E0322 去重落点认可（arena_provenance.ts 的 r4LocalsOf 已遍历臂尾）。补探针：`return if c { p } else { q }`（p、q 为局部 BumpArena 产物）恰好报 2 条 E0322，每臂 1 条，不重复；臂内局部 BumpArena 与 catch 的 e.cond 各报 1 条；现有 E0322 语料零漂移。
 - 【补探针维度·误伤防线】需要零诊断且 run 0 违例的正例：①栈 dyn 擦除经实参位的壳 `use_d(if c { r1 } else { r2 })`（use_d 的形参为 dyn Show；验收线已在基线实测零诊断、run 通过。ToDyn 挂在各臂叶子上，必须保持不误报）；②core/04 §6 示例形态 `res catch err { ... }`（res 为 `void ! E` 的具名绑定，处在语句位）不受 catch 丢弃位升格影响；③`r: i64 ! NErr`（NErr 带 String 字段）写 `r catch _ { 0 }` 照常放行（基线 `val y = r` 也放行，口径一致）。
 - 【补负例 / 运行正例】return 位的 `??`：拥有的局部 o1 写 `return o1 ?? r2` 报 E0211；`return (own o1) ?? (own r2)`、`return (own o) ?? return 0` 进 mode: run 正例，jrt 0 违例。语句位 catch 的 `r catch _ { r2 };` 与 `(own r) catch _ { r2 };` 也要各有一例，分别覆盖缺 own 报 E0211 和补齐 own 后正常运行，并在任务日志“需留意事项”写明这两条口径。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 时间：** `agy-code`，2026-12-03
+- **实现提交：** `71e9ed96`（`feat(compiler)`，分支 `orch/T-20261202-d342-shell-implicit-move`）
+- **任务日志：** [`docs/log/tasks/T-20261202-d342-shell-implicit-move.md`](../log/tasks/T-20261202-d342-shell-implicit-move.md)
+- **核心交付：**
+  1. 在 [`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts) 统一收口 5 类产值控制流壳与可空短路的所有权消费（根本修复，零平行表）：扩展 `BranchDest` 含 `"raise"` 并经 `checkBlock`/`fence` 透传；抽出唯一消费入口 `evalProducedValue` 与 `checkReturnConsume`；按 `Q1 = A` 使 `catch` 成功边全位置显式 `own`、`catch` 臂尾在 `return` 位免 `own`；`&&`/`||` 强制 `"discard"` 防误伤；`??` 改为真短路分支（克隆栈 + `phiMoved`）守恒 `D133` `mayLive`；`isNeverCall` 覆盖全部臂尾与 `??` 右侧；`R4` `E0322` 去重不叠报。
+  2. 新增 33 条规范语料（`E0211-N95`～`N111`、`E0211-P18`～`P25`、`E0201-N84`～`N85`、`E0204-N64`～`N65` / `P35`～`P36`、`E0203-N60`、`E0322-N7`）与 3 组 `ownership_tests.ts` 运行/精确计数测试，并同步更新 2 条早期 M1 `sema/run_tests.ts` 夹具。
+  3. 台账 [`docs/ledger/compiler.md`](../ledger/compiler.md)：`D342` 更新为“已修，待验收线关闭”；第 0 步新登记外围基线 🔴 Major `D359`～`D362` 另单高优排期。
+  4. 批次 fuzz 登记：[`docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json`](../orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json) 追加种子 `684224000`。
+- **G4 提交态实测：**
+  - 导出副本 `regress.ts`：**45 / 45 通过**（`E16` `2904/2904`、`E19` `tsc 0 错误`、`E21` `18 passed`、`E34` `capability 0`、`E36` 冲突 `0`、`E37` `16/16`、`E42` `formal_lags=0`）；`--catalog` **309/309 一致**；
+  - 新种子 fuzz `684224000`（常规 + `--gc-audit=stress`，`n=3000`）：健全性缺陷 **0 / 0**，审计缺陷 **0**；
+  - 导出副本撤回变异 **M1～M4 全部变红**；
+  - `patch_census`：`T`/`W`/`F`/`K` 净增 `0`，`R -1`，`S +2`。
