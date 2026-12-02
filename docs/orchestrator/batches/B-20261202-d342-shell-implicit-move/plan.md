@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
+| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -22,7 +22,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-d342-shell-implicit-move | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 T-20261202-d342-shell-implicit-move.md / §用户已定第 2  | 低 | 已处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
-| P02 | T-20261202-d342-shell-implicit-move | 完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ：交接单 T-20261202-d342 | 低 | 待处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
+| P02 | T-20261202-d342-shell-implicit-move | 完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ：交接单 T-20261202-d342 | 低 | 已处理 | [issues/T-20261202-d342-shell-implicit-move.md](issues/T-20261202-d342-shell-implicit-move.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261202-d342-shell-implicit-move | 范围变更：完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及  | 待拍板 | — | [decisions/T-20261202-d342-shell-implicit-move_Q1.md](decisions/T-20261202-d342-shell-implicit-move_Q1.md) |
+| Q01 | T-20261202-d342-shell-implicit-move | 范围变更：完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及  | 已拍板 | 选 A：按推荐 | [decisions/T-20261202-d342-shell-implicit-move_Q1.md](decisions/T-20261202-d342-shell-implicit-move_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -59,6 +59,12 @@
 - **做了什么**：第 0 步已经把控制流壳和可空短路的所有消费点位盘查清楚，并在独立导出副本上验证了方案原型：全仓 7,382 个文件新增误拒为 0，原本的运行期违例全部挡住。不过实测暴露出一个无法绕开的口径冲突：交接单一边要求 return 里的 catch 成功边免写 own，另一边又禁止改代码生成器 gen.ts，而现行 gen.ts 对 catch 左侧只会复制不会移交，不改它就放行必然在运行期爆释放后使用（UAF）。请你在“推荐：不改 gen.ts、要求 catch 左侧写 own”和“扩单改 gen.ts”之间拍板；另外顺手扫出的 4 项基线独立高危内存漏洞（o?、嵌套丢弃块尾、val 解构临时、catch 转 dyn）已全部领号登记到台账 D359～D362 供单独排期。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 21m55s · 测试耗时 0s · Token 507.3k（in 402.0k / out 105.3k / think 55.7k / cache 13.55M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261202-d342-shell-implicit-move.md](../../../log/tasks/T-20261202-d342-shell-implicit-move.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-03 02:19:37 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/decisions/T-20261202-d342-shell-implicit-move_Q1.md](decisions/T-20261202-d342-shell-implicit-move_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -66,7 +72,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d342-shell-implicit-move · 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口
 
-- **结论**：当前等待你拍板（范围变更：完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 21m55s（Agent 21m55s + 测试 0s）
 - **累计 Token 与费用**：agy 507.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d342-shell-implicit-move.md) · [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [详细流水](runs/T-20261202-d342-shell-implicit-move.md)

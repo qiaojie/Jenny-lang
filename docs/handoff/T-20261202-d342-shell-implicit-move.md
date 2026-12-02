@@ -69,3 +69,12 @@
 
 - 重点用对抗留出探针攻击**多层嵌套组合**：`match` 内嵌 `if`、`if` 臂尾接 `??`、`(if c { own r1 } else { own r2 }).consume_own_self()`、泛型无约束 `T`（保守按 `UniqueMove` 判 `E0211`）vs `<T: TrivialCopy>` / `<T: SharedValue>` 放行、以及带用户 `drop`（含效果标签）在分支部分移出下的 `DropEff` 精度；
 - 验收通过时将 `compiler.md` 中 `D342` 总览状态改为“已验收”并追加状态轨迹。
+
+---
+
+## 人工决策记录（Q1：完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ）
+
+- **选择：** A（（推荐）不改 gen.ts，catch 成功边即使在 return 内也要求显式 own（catch 臂尾仍免写 own））；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-03 02:19:37 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/decisions/T-20261202-d342-shell-implicit-move_Q1.md`
