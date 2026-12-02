@@ -248,7 +248,7 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
     }
   });
 
-  test("spec_audit：真实仓库无参 & --json 退出 0，且 next/07 与 next/05 受控五维全为 0", () => {
+  test("spec_audit：真实仓库无参 & --json 退出 0，且 next/07、next/05 与 next/04 受控五维全为 0", () => {
     const plain = runAudit([]);
     assert.equal(plain.code, 0, `真实仓库无参 spec_audit 应退出 0：\n${plain.stderr}`);
     const js = runAudit(["--json"]);
@@ -257,6 +257,7 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
     for (const vol of [
       "docs/design/specs/next/07_stack_dynamic_alloc.md",
       "docs/design/specs/next/05_handle_and_runtime_borrow.md",
+      "docs/design/specs/next/04_arena.md",
     ]) {
       const bad = all.filter((f) => f.file === vol && ["D1", "D2", "D3", "D3f", "D5"].includes(f.dim));
       assert.deepEqual(bad, [], `${vol} 不得有受控维度违例：${JSON.stringify(bad)}`);
