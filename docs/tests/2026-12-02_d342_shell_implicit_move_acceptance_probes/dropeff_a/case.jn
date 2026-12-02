@@ -1,0 +1,8 @@
+// H31 DropEff 精度（根包 allow_effects=[]，Res.drop 带 IO）：值位 if 单边 own r，另一路径出口析构 r → 期望 E0204
+module case
+import lib.{Res, mk}
+pub fn f(c: bool) -> Res {
+  val r: Res = mk()
+  val y: Res = if c { own r } else { mk() }
+  return own y
+}

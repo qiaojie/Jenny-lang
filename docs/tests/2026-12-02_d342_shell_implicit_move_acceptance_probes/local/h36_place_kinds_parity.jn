@@ -1,0 +1,13 @@
+// H36 维度1 口径对照：壳臂尾与顶层同形态叶子诊断一致（deref / index / String / 可空 TrivialCopy / 视图可空）
+// top_* 与 sh_* 成对：sh_* 的诊断码必须与 top_* 相同（壳不得比顶层更宽或更严）
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn top_deref(h: heap Res) -> i64 { val y: Res = *h; return *y.p }
+fn sh_deref(h: heap Res, c: bool) -> i64 { val y: Res = if c { *h } else { mk(1) }; return *y.p }
+fn top_index(own a: [2]Res) -> i64 { val y: Res = a[0]; return *y.p }
+fn sh_index(own a: [2]Res, c: bool) -> i64 { val y: Res = if c { a[0] } else { mk(1) }; return *y.p }
+fn top_string(s0: String) -> i64 { val s: String = s0; return s.len() }
+fn sh_string(s0: String, c: bool) -> i64 { val s: String = if c { s0 } else { String.from_str("x") }; return s.len() }
+fn sh_qq_string(o: String?, s1: String) -> i64 { val s: String = o ?? s1; return s.len() }
+fn sh_qq_i64(o: i64?, c: bool) -> i64 { val n: i64 = if c { o ?? 3 } else { 4 }; return n }
+fn sh_qq_str(o: str?, d: str) -> i64 { val s: str = o ?? d; return s.len() }

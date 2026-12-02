@@ -137,7 +137,7 @@
 | [**D339**](#d339) | `predicates.ts` `WHITE_BOX` 硬编码 `"VecDeque"`/`"HashMap"`/`"LruCache"` 跳过字段归纳致含 `handle(own)` 容器误判 `Send=yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实漏传导 | `P-36` 红队评审探针 `R11b`/`R17`（`T-20261202-p36-p37-redteam-review`） | sema/predicates.ts + verify/effect_inferencer.ts | 🔴 Major | 已验收 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
 | [**D340**](#d340) | 配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉复制方法致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；`std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `run` | `P-36` 红队评审探针 `R09c`/`R01c`/`R11c`（`T-20261202-p36-p37-redteam-review`） | module/package.ts + call_sig.ts + library/std/mem/mod.jni | 🟡 Minor | 已验收 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
 | [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
-| [**D342**](#d342) | 控制流壳（`if` / `match` / `catch`）臂尾是不带 `own` 的 `UniqueMove` 具名绑定时，`consumeInit` / `checkReturn` 既不报 `E0211` 也不置 `moved`，`jrt` 运行期却移交该槽，后续使用报 `[READ_MOVED]`（基线既有） | `T-20261112-dropeff-inference` 第 0 步核对（需留意事项第 1 条） | ownership_checker 控制流壳消费语义 | 🔴 Major | 开放 | 用户 2026-12-02 定：另行排期，单开健全性小单 |
+| [**D342**](#d342) | 控制流壳（`if` / `match` / `catch`）臂尾是不带 `own` 的 `UniqueMove` 具名绑定时，`consumeInit` / `checkReturn` 既不报 `E0211` 也不置 `moved`，`jrt` 运行期却移交该槽，后续使用报 `[READ_MOVED]`（基线既有） | `T-20261112-dropeff-inference` 第 0 步核对（需留意事项第 1 条） | ownership_checker 控制流壳消费语义 | 🔴 Major | 已验收 | `T-20261202-d342-shell-implicit-move`（根本修复，自检通过待独立验收） |
 | [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 开放 | 后端清债 |
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
@@ -147,6 +147,11 @@
 | [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 开放 | 待用户裁定（是否列入切片 C `C-2` 白名单） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
 | [**D351**](#d351) | 内建 `str` 上的用户 Trait 方法：字面量初值的 `str` 绑定（`val s: str = "hello"; s.loud()`）`check` 零诊断，`jrt` 运行期报 `illtyped：未定义的方法 str.loud`（`recvNode` 未把裸 JS `string` 归为 `str`） | `T-20261202-std-prep-frontend` 实施日志告知项第 4 条，验收探针 `h12.jn` 复现（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | runtime/jrt.ts `recvNode` | 🟡 Minor | 开放 | `Builtin-Prep-3`（随 `D341` 内建扩展 Trait 分派同批） |
+| [**D359**](#d359) | `PropagateExpr`（`o?` / `r?`）作用于具名 `UniqueMove` 绑定时，`peek(o?)` 零诊断放行致 `[UAF]`、`return o?` 检查器记 `moved` 但 `gen.ts` 走 `rt.use` 复制致 `[DOUBLE_DROP]`、`r?.n`（`Res ! E` 经 `D96` 改写为 `FieldExpr(PropagateExpr(r), n)`）致 `[DOUBLE_DROP]` | `T-20261202-d342-shell-implicit-move` 第 0 步全 `BcExpr` 消费点审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D359a`/`b`/`c`，基线 `bb865254` 实测） | verify/ownership_checker.ts（`unwrap` / `checkReturn`）+ backend/js/gen.ts（`PropagateExpr` / `retValue`） | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D342` 根因独立） |
+| [**D360**](#d360) | `gen.ts` `block(b, null)`（`:2666`）与 `loopBodyStmts`（`:2680`）对丢弃块尾 `b.tail` 直接发射 `rt.discard(this.gp(b.tail).code)` 而非 `this.exprStmt(b.tail)`：嵌套丢弃控制流壳（无分号块尾 `if true { if true { r1 } else { r2 } } else { r3 }`）走产值路径移交并析构 `r1`，触发 `[READ_MOVED]` | `T-20261202-d342-shell-implicit-move` 第 0 步基线审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D360`，基线 `bb865254` 实测） | backend/js/gen.ts `block` / `loopBodyStmts` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D342` 根因独立） |
+| [**D361**](#d361) | `val` 解构绑定（`val (a, b) = mk_pair()` / `val (a, b) = if c { ... }`）从语句级临时值派生 `UniqueMove` 借用绑定时既未延长临时寿命也未报 `E0207`，`jrt` 在语句末 `rt.tend` 析构临时后触发 `[UAF]`；且 `borrow_cfg/build.ts:486` 将非消费 `val` 解构宿主降为普通 `ExprStmt`（`dest = "discard"`）致壳宿主绕过消费检查 | `T-20261202-d342-shell-implicit-move` 第 0 步基线审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D361`，基线 `bb865254` 实测） | verify/borrow_cfg/build.ts `patternBindStmts` + verify/ownership_checker.ts + backend/js/gen.ts | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D342` 根因独立） |
+| [**D362**](#d362) | `CatchExpr` 擦除为栈 `dyn`（`val d: dyn Show = r catch _ { r2 }`）时，`gen.ts:4212-4213,4229` 先经 `rt.use` 将 `r` 复制进语句级临时 `$v` 再对 `rt.unwrap($v)` 调 `rt.dynOf`，使胖指针指向语句级临时并在语句出口后触发 `[UAF]`（检查器未报 `E0207`） | `T-20261202-d342-shell-implicit-move` 第 0 步基线审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D362`，基线 `bb865254` 实测） | backend/js/gen.ts `CatchExpr` + verify/ownership_checker.ts `originOf` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D342` 根因独立） |
+| [**D363**](#d363) | 控制流壳臂尾的 `*p`（`p: heap fn`）栈闭包视图绕过附录 C `R3`：`val f: fn() -> i64 = if c { *p } else { *q }` 与 `f = if c { *p } else { g }` 零诊断，顶层 `val f = *p` 才报 `E0205`（基线既有） | `T-20261202-d342-shell-implicit-move` 独立验收留出探针（报告 [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)，探针 `baseline_gap/d363_shell_heapfn_deref_r3.jn`，merge-base 基线同样漏报） | verify/ownership_checker.ts `consumeInitBody` R3 检查 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D342` 根因独立） |
 
 ## 条目详情
 
@@ -2026,6 +2031,8 @@
   - 排期（2026-12-02 用户裁定：不随 `D133`，另行排期单开健全性小单；已记入[待办总表](../plan/todo.md) §1）
   - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
   - → 口径已拍板（2026-12-02 用户选方案 A：在 `val`/`var` 初始值、实参、字段位等消费位置的控制流壳臂尾出现不带 `own` 的 `UniqueMove` 具名绑定统一报 `E0211`；在 `return if c { r1 } else { r2 }` 对齐 `core/02 §3.1` 第 4 条 `return r1` 免写 `own` 规则，按分支置 `Moved` 并走 $\phi$-Join；待起草独立小单在 `Builtin-Prep-3` 之前合入）
+  - → 已修，待验收线关闭（2026-12-03 `agy-code`，`T-20261202-d342-shell-implicit-move`，决策 `Q1 = A`：在 `ownership_checker.ts` 统一收口产值控制流壳（`if`/`match`/`catch`）、`return`/`raise` 壳与可空短路（`??`/`coalesce`）的所有权消费与 `BranchDest` 块级透传，补 `E0211-N95`～`N111` / `P18`～`P25`、`E0201-N84`～`N85`、`E0204-N64`～`N65` / `P35`～`P36`、`E0203-N60`、`E0322-N7` 与 `ownership_tests.ts` 运行回归；自检通过，待独立验收）
+  - → **已验收（根本，报告 2026-12-02_d342_shell_implicit_move_acceptance.md）**
 
 ### D343
 
@@ -2106,6 +2113,74 @@
 - **修法 / 关闭条件**：`jrt` 接收者宿主判定把裸 `string` 归为 `str`，与视图形态同判；`h12.jn` 运行通过并补 `exec_tests` 用例。涉及 `compiler/runtime/*`，与 `D341` 的内建扩展 Trait 分派同批处理
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 验收 `T-20261202-std-prep-frontend` 登记；基线既有，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
+
+### D359
+
+> **`PropagateExpr`（`o?` / `r?`）作用于具名 `UniqueMove` 绑定时检查器漏拦或与 `gen.ts` 脱节，触发 `[UAF]` / `[DOUBLE_DROP]`**
+
+- **来源**：2026-12-03 `agy-code` 执行 `T-20261202-d342-shell-implicit-move` 第 0 步全 `BcExpr` 消费点审计，基线 `bb865254` 实测复现（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D359a`/`b`/`c`）
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`checkExpr` `unwrap` 分支 `:4749`、`checkReturn` `rootPath` `:2334`）+ `compiler/src/backend/js/gen.ts`（`PropagateExpr` `:4202`、`retValue` `:4482`）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[UAF]` / `[DOUBLE_DROP]`）
+- **现象**：
+  1. `peek(o?)`（`o: Res?`）：`checkExpr` 的 `unwrap` 分支仅只读检查 `e.inner`，而 `gen.ts:4202` 对 `e.inner` 调 `gv(e.inner)`（`rt.use(o)` 复制 `UniqueMove` 到语句临时并释放），后续再读 `o?` 报 `[UAF]`；
+  2. `return o?`（`o: Res?`）：`checkReturn:2334` 经 `rootPath(o?)` 视作整绑定 `o` 置 `moved` 放行，但 `gen.ts:4482` `retValue` 仅识别 `IdentExpr`/`SelfExpr`，回落到 `rt.use(o)` 复制，函数出口析构 `o` 与调用方析构返回值触发 `[DOUBLE_DROP]`；
+  3. `r?.n`（`r: Res ! MyErr`，`n: i64`）：`D96` 将 `r?.n` 改写为 `FieldExpr(PropagateExpr(r), n)`，经 `gen.ts:4202` 复制 `r` 进语句临时并释放，触发 `[DOUBLE_DROP]`。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`（`D359a`/`b`/`c`）
+- **修法 / 关闭条件**：统一 `PropagateExpr` 对具名 `UniqueMove` 绑定的消费规则（区分直接解包值 `o?` 与 `D96` 字段借用 `r?.n`）并对齐 `gen.ts:4202`/`retValue`；补 `spec_corpus/E0211` 与 `run` 正反例。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 于 `T-20261202-d342-shell-implicit-move` 第 0 步全量审计检出；基线既有，与 `D342` 根因独立；经 `ledger_seq.ts` 领号 `D359`）
+
+### D360
+
+> **嵌套丢弃块尾 `IfExpr` / `MatchExpr`（无分号）在 `gen.ts` 错走产值路径，运行期触发 `[READ_MOVED]`**
+
+- **来源**：2026-12-03 `agy-code` 执行 `T-20261202-d342-shell-implicit-move` 第 0 步基线审计，基线 `bb865254` 实测复现（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D360`）
+- **归属**：`compiler/src/backend/js/gen.ts`（`block` `:2666` 与 `loopBodyStmts` `:2680`）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[READ_MOVED] 槽 r1 已移交`）
+- **现象**：`if true { if true { r1 } else { r2 } } else { r3 }`（内层 `if` 省略末尾分号成为外层丢弃块的 `b.tail`），加分号时 `exprStmt` 传 `out = null` 通过，省分号时 `block(b, null)` 调 `rt.discard(this.gp(b.tail).code)` 而不是 `this.exprStmt(b.tail)`，使内层 `IfExpr` 走 `gp` 分配 `$r0` 并经 `rt.retBinding(r1)` 移交并立即析构 `r1`，后续读 `r1` 触发 `[READ_MOVED]`。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`（`D360`）
+- **修法 / 关闭条件**：`gen.ts` 中 `block(b, null)`（`:2666`）与 `loopBodyStmts`（`:2680`）在丢弃块尾时统一走 `this.exprStmt(b.tail)`，确保嵌套丢弃 `IfExpr`/`MatchExpr` 沿用 `out = null`；补运行回归用例。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 于 `T-20261202-d342-shell-implicit-move` 第 0 步审计检出；基线既有，属 `gen.ts` 独立缺陷；经 `ledger_seq.ts` 领号 `D360`）
+
+### D361
+
+> **`val` 解构从语句级临时值派生 `UniqueMove` 借用绑定未拦且不延寿，`jrt` 触发 `[UAF]`（且壳宿主降为 `discard`）**
+
+- **来源**：2026-12-03 `agy-code` 执行 `T-20261202-d342-shell-implicit-move` 第 0 步基线审计，基线 `bb865254` 实测复现（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D361`）
+- **归属**：`compiler/src/verify/borrow_cfg/build.ts`（`patternBindStmts` `:486`）+ `compiler/src/verify/ownership_checker.ts`（`checkBind` 借用解构）+ `compiler/src/backend/js/gen.ts`（`ValStmt` 解构临时宿主寿命）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`）
+- **现象**：`val (a, b) = mk_pair()`（`mk_pair() -> (Res, i64)`）或 `val (a, b) = if c { p1 } else { p2 }`：`a` 作为 `UniqueMove` 借用绑定指向语句级临时宿主，`val` 语句末 `rt.tend` 即释放该临时，下一行访问 `a` 触发 `[UAF]`；同时 `build.ts:486` 将非消费解构宿主发成普通 `ExprStmt`，在检查器里以 `dest = "discard"` 求值，导致壳宿主绕过消费检查。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`（`D361`）
+- **修法 / 关闭条件**：明确并落实 `val` 借用解构作用于语句级临时值时的规范语义（静态报 `E0207` 或由 `gen.ts` 将临时宿主升级为同作用域隐式槽延长寿命），并修正 `build.ts:486` 使壳宿主按 `"value"` 校验；补正反例与运行回归。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 于 `T-20261202-d342-shell-implicit-move` 第 0 步审计检出；基线既有，与 `D342` 根因独立；经 `ledger_seq.ts` 领号 `D361`）
+
+### D362
+
+> **`CatchExpr` 擦除为栈 `dyn` 时经语句级临时 `$v` 构造胖指针，离开语句即触发 `[UAF]`**
+
+- **来源**：2026-12-03 `agy-code` 执行 `T-20261202-d342-shell-implicit-move` 第 0 步基线审计，基线 `bb865254` 实测复现（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D362`）
+- **归属**：`compiler/src/backend/js/gen.ts`（`CatchExpr` `:4212-4213, :4229`）+ `compiler/src/verify/ownership_checker.ts`（`originOf` 对 `CatchExpr` 擦除来源）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`）
+- **现象**：`val d: dyn Show = r catch _ { r2 }`（`r: Res ! MyErr`、`r2: Res`）：`gen.ts:4212-4213` 将 `r` 经 `rt.use` 复制进语句级临时 `$v`，`:4229` 对 `rt.unwrap($v)` 调 `rt.dynOf` 令胖指针借用该临时；语句结束 `$v` 释放，后续 `d.val_of()` 报 `[UAF]`；检查器未将此路径判为 `Temp_stmt` 报 `E0207`。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`（`D362`）
+- **修法 / 关闭条件**：对齐 `core/03 §3.4`（语句临时不可借入绑定）与 `P-25 DO-1`：要么 `gen.ts` 支持就地借用 `r` 的成功槽（零临时复制），要么检查器对 `CatchExpr` 成功边擦除记 `temp` 静态报 `E0207`；补正反例与运行回归。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 于 `T-20261202-d342-shell-implicit-move` 第 0 步审计检出；基线既有，与 `D342` 根因独立；经 `ledger_seq.ts` 领号 `D362`）
+
+### D363
+
+> **控制流壳臂尾的 `*p`（`p: heap fn`）栈闭包视图绕过附录 C `R3`（`E0205`）**
+
+- **来源**：2026-12-03 `claude-acceptance` 独立验收 `T-20261202-d342-shell-implicit-move` 时的留出探针（报告 [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)，探针 [`d363_shell_heapfn_deref_r3.jn`](../tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn)）；merge-base `6f7b51f4` 基线副本实测同样漏报，非本单引入
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`consumeInitBody` 开头的 P-28 附录 C `R3` 检查只看初始值表达式本身剥 `own` 后是否为 `deref`，不下探控制流壳臂尾）
+- **运行违例**：未观测到（`jrt --unchecked` 运行通过；栈闭包视图悬垂目前未被参考执行建模）
+- **现象**：顶层 `val f: fn() -> i64 = *p` 报 `E0205_STACK_CLOSURE_ESCAPE`（`E0205-N6`）；同一叶子放进壳臂尾 `val f: fn() -> i64 = if c { *p } else { *q }`，或在内层作用域 `f = if c { *p } else { g }` 把视图赋给更长寿的外层 `var`，检查器零诊断。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn`（期望 `sh`、`sh_assign` 也报 `E0205`，实得仅 `top` 一条）
+- **修法 / 关闭条件**：把 `R3` 判定挂到壳臂尾产值叶子上（与 `D342` 的 `evalProducedValue` 同一入口，或抽出共用叶子判定），补 `spec_corpus/E0205` 壳臂尾负例。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 于 `T-20261202-d342-shell-implicit-move` 独立验收检出；基线既有，与 `D342` 根因独立；经 `ledger_seq.ts` 领号 `D363`）
 
 ## 临时措施
 

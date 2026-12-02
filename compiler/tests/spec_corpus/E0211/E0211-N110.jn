@@ -1,0 +1,10 @@
+// case: E0211-N110
+// spec: core/02 §3.1 第 4–5 条（台账 D342）：无约束泛型形参 `T` 在值位 `if` 臂尾保守按 `UniqueMove` 要求 `own`，缺 `own` 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn bad<T>(own a: T, own b: T, c: bool) -> T {
+  val y: T = if c { a } else { b }
+  return own y
+}

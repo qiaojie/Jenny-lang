@@ -827,8 +827,8 @@ test("M1 ?? return 的失败边消费不外溢，成功边一切照旧", () => {
     check(`
 struct Node { v: i64 }
 fn use(p: heap Node) {}
-fn good(own p: heap Node, x: heap? Node) {
-  val v: heap Node = x ?? return p
+fn good(own p: heap Node, own x: heap? Node) {
+  val v: heap Node = (own x) ?? return p
   use(p)
 }
 `),
@@ -837,7 +837,7 @@ fn good(own p: heap Node, x: heap? Node) {
   assert.deepEqual(
     check(`
 struct Node { v: i64 }
-fn bad(p: heap Node, x: heap? Node) {
+fn bad(p: heap Node, x: i64?) {
   x ?? return p
 }
 `),
@@ -850,9 +850,9 @@ test("M1 ?? break/continue：成功边不消费，失败边快照进目标循环
     check(`
 struct Node { v: i64 }
 fn use(p: heap Node) {}
-fn good(flag: bool, own p: heap Node, x: heap? Node) {
+fn good(flag: bool, own p: heap Node, x: i64?) {
   while flag {
-    val v: heap Node = x ?? break
+    val v: i64 = x ?? break
     use(p)
   }
 }
@@ -863,7 +863,7 @@ fn good(flag: bool, own p: heap Node, x: heap? Node) {
     check(`
 struct Node { v: i64 }
 fn take(own p: heap Node) {}
-fn bad(flag: bool, own p: heap Node, x: heap? Node) {
+fn bad(flag: bool, own p: heap Node, x: i64?) {
   while flag {
     take(own p)
     x ?? continue

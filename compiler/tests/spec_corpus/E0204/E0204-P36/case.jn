@@ -1,0 +1,14 @@
+// case: E0204-P36
+// spec: core/04 §5.4 反例对照（台账 D342）：`val y = if c { own r } else { own r }; return own y` 双边移出并由外层认领，零误报 E0204
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root(c: bool) -> Res {
+  val r: Res = mk()
+  val y: Res = if c { own r } else { own r }
+  return own y
+}

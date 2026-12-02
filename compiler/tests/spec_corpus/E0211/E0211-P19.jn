@@ -1,0 +1,58 @@
+// case: E0211-P19
+// spec: core/02 §3.1 第 4 条（台账 D342 正例）：`return` 位控制流壳（单层 `if`、嵌套块内 `if`、臂内局部绑定、`match` `own` 模式绑定）对拥有绑定免写 `own` 正常移交返回
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+enum Wrap { One(Res), Empty }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+
+fn ret_if(c: bool) -> Res {
+  val r1: Res = mk(11)
+  val r2: Res = mk(22)
+  return if c { r1 } else { r2 }
+}
+
+fn ret_nested(c1: bool, c2: bool) -> Res {
+  val r1: Res = mk(1)
+  val r2: Res = mk(2)
+  val r3: Res = mk(3)
+  return if c1 {
+    if c2 { r1 } else { r2 }
+  } else {
+    r3
+  }
+}
+
+fn ret_arm_local(c: bool) -> Res {
+  val r2: Res = mk(44)
+  return if c {
+    val x: Res = mk(33)
+    x
+  } else {
+    r2
+  }
+}
+
+fn ret_match_own(own w: Wrap) -> Res {
+  val r2: Res = mk(99)
+  return match w {
+    Wrap.One(own r) -> r
+    Wrap.Empty -> r2
+  }
+}
+
+fn entry() -> i64 {
+  assert(peek(ret_if(true)) == 11)
+  assert(peek(ret_if(false)) == 22)
+  assert(peek(ret_nested(true, true)) == 1)
+  assert(peek(ret_nested(true, false)) == 2)
+  assert(peek(ret_nested(false, true)) == 3)
+  assert(peek(ret_arm_local(true)) == 33)
+  assert(peek(ret_arm_local(false)) == 44)
+  assert(peek(ret_match_own(Wrap.One(mk(66)))) == 66)
+  assert(peek(ret_match_own(Wrap.Empty)) == 99)
+  return 0
+}

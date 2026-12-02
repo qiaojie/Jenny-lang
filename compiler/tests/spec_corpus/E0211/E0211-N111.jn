@@ -1,0 +1,9 @@
+// case: E0211-N111
+// spec: core/02 §3.1 第 4 条（台账 D342，第 0 步核对补充）：`raise if c { e1 } else { e2 }` 中只读错误形参 `e1` 不得当作拥有值抛出，报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn bad(e1: AnyError, own e2: AnyError, c: bool) -> i64! {
+  raise if c { e1 } else { e2 }
+}

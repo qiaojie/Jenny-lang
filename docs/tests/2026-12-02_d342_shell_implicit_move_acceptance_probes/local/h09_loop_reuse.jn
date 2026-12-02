@@ -1,0 +1,15 @@
+// H09 维度1：循环体内值位壳 own 外层绑定，第二轮再移交 → 期望 E0201 系（循环内移交外层绑定）
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn f(c: bool) -> i64 {
+  val r1: Res = mk(1)
+  var s: i64 = 0
+  var i: i64 = 0
+  while i < 2 {
+    val y: Res = if c { own r1 } else { mk(5) }
+    s = s + peek(y)
+    i = i + 1
+  }
+  return s
+}

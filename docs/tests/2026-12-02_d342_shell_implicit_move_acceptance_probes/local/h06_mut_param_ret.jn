@@ -1,0 +1,5 @@
+// H06 维度1：return 壳中 mut 形参（非拥有）→ 期望 E0211 ×1（r1）
+struct Res { p: heap i64 }
+fn f(mut r1: Res, own r2: Res, c: bool) -> Res {
+  return if c { r1 } else { r2 }
+}
