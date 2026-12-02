@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
+| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -82,6 +82,12 @@
 - **做了什么**：这一步只核对实施方的改造方案，还没有写代码。方案要把“垃圾对象连锁析构时第二次出错”改成立刻停下并报致命错，不再像以前那样把剩下的对象析构完。我对照实际代码核实了方案写的位置和行号，没有漏改的关键位置，也没有另起一套判断逻辑，所以放行。附带 6 条补充要求，最要紧的一条：方案里新加的“记录诊断”动作，碰到“退栈展开”和“域结束清扫”这两条已有路径时，同一个致命错会被记两次，编码时必须避免并补测试锁住。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m51s · 测试耗时 0s · Token 997.1k（in 28 / out 17.8k / think 12.4k / cache 886.8k） · $1.27 · 16 轮
 - **相关产出**：提交 `94589665` · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
+
+#### 步骤 3：编码与自检（2026-12-02 13:18:53 +09:00）
+
+- **做了什么**：已经把托管对象归零释放和结构体字段析构两处遗留的旧排空逻辑彻底收拢成同一套判定，现在只要拆除途中再遇二次故障就会立刻升格并停下来，不再继续跑剩余字段和队列里的用户钩子，对应的语言规范条款也同步改清楚了。按验收线第 0 步补充意见，顺手堵住了多层退栈重复记致命诊断的缝隙，也给清扫期临时释放场景和外层拆除态恢复补齐了单元测试与端到端锁。全量 44 项回归、新种子模糊测试两档、全部 6 刀撤回变异以及预检都实测通过，已经提交到任务分支，可以交由验收线独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m51s · 测试耗时 0s · Token 226.4k（in 170.4k / out 56.0k / think 14.9k / cache 14.49M） · 2 轮
+- **相关产出**：提交 `741126fa` · [docs/log/tasks/T-20261202-d332-release-abort.md](../../../log/tasks/T-20261202-d332-release-abort.md) · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -89,9 +95,12 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d332-release-abort · D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 14m11s（Agent 14m11s + 测试 0s）
-- **累计 Token 与费用**：agy 539.2k · claude 997.1k ($1.27)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 34m2s（Agent 34m2s + 测试 0s）
+- **累计 Token 与费用**：agy 765.6k · claude 997.1k ($1.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d332-release-abort.md) · [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [详细流水](runs/T-20261202-d332-release-abort.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - 同步收口 dropValue(rec) 在 inFinalizer && sweepState === null 下的 D332 遗留排空分支，并由 grep 自证旧分支与局部 escalated 变量清零。
+  - 按实施 SOP §4.3 连带修复两项同触点问题：gcRelease 自身致命故障按 core/04 §7.6 C-45 照报原名立即中止，以及保存/恢复 prevInFinalizer 防止清扫期钩子内释放临时 gc 对象误清外层标志（已补 V5 撤回变异锁死）。
+  - 按第 0 步核对补充 #2 口径说明：不改动正常执行期 gcCollectCycles 只抛 fatalFault 不写 teardownCursor 的既有实现；gcRelease 写入 Fatal 并记 1 条诊断是为确保直调后的 endGcDomain 跳过第 2.1～7 步与审计，两条路径故障名一致且 claimedFullCleanup 均为 false。
 <!-- ORCH:END:human_summary -->
