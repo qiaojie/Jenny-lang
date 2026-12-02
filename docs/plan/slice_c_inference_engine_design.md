@@ -1,17 +1,17 @@
 # 切片 C 结构设计卡：`D41` 局部双向约束求解器重构
 
-> **状态：** v2（`agy-code`，2026-12-02 第 1 轮返工修订，按用户决策 **`Q1` 选 A** 与[首轮评审报告](../tests/2026-12-02_slice_c_solver_design_acceptance.md)修订：落地 S-3 与 S-5/`D347` 预期差异白名单、修正合一表 `Free(?null)` 行与 `?null ⊔ ?T` 规则、补齐 B.5 条数口径、修正 `noteCall`/`noteCtor` 计数为 21、如实说明会话 `slots` 与 `patch_census` 计数、在 A.5 补入 `D347`/`D348` 与 `D318` 语句位预警），**待独立复核**（`claude-acceptance` `opus-high` 按[实施 SOP](../rules/implementation_sop.md) §4.2 对照 `HEAD` 复核）。评审通过并经用户确认拆单与实施窗口后，另行起草切片 C 各实施单。
+> **状态：** v3（`agy-code`，2026-12-02 第 2 轮返工修订，按用户决策 **`Q2` 选 A** 与[复核报告](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)修订：按 `HEAD` 与 `core/01 §1.1` 重写 `?null ⊔ ?int/?float` 为无自然型的“可空待定数值”`?opt_int`/`?opt_float` 并逐格手推 `rework/r01`～`r10` 与 `s01`～`s04`、删除未经批准的 S-4 条数收敛以保持 `s04` 现行 2 条 `E0345`、修正 `d348_shell_cast_recv.jn` 探针名与 `D318` 描述），**待独立复核**（`claude-acceptance` `opus-high` 按[实施 SOP](../rules/implementation_sop.md) §4.2 对照 `HEAD` 复核）。评审通过并经用户确认拆单与实施窗口后，另行起草切片 C 各实施单。
 > **基准 `HEAD`：** `b0381a12`（完整 `b0381a12deeb99791eb7a504e5b04dd0a287b5ee`，分支 `orch/T-20261202-slice-c-solver-design`，对照基准 `origin/develop` @ `699aaf6a`；本单未改任何源码，所有代码 `文件:行号` 断言与实测数字均基于 `b0381a12`）。
-> **任务交接、日志与决策：** 交接单 [`T-20261202-slice-c-solver-design.md`](../handoff/T-20261202-slice-c-solver-design.md) · 任务日志 [`T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（双向链接） · 用户决策单 [`Q1`（选 A，2026-12-02）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md)。
+> **任务交接、日志与决策：** 交接单 [`T-20261202-slice-c-solver-design.md`](../handoff/T-20261202-slice-c-solver-design.md) · 任务日志 [`T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（双向链接） · 用户决策单 [`Q1`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md) / [`Q2`（选 A）](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md)。
 > **规范与政策依据：** [`core/01`](../design/specs/core/01_types.md) §1.1 & §1.4（`G-41` 落地后现行文本）、[`next/01`](../design/specs/next/01_traits_and_generics.md)（§1.1、§1.2、§1.5 IT-2/IT-5、§2.1、§3.3～§3.5）、[`next/00`](../design/specs/next/00_syntax_and_control_flow.md) §2.1 & §3.8、[`spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) `G-41`。
 > **上级计划与先例：** [Wave 1 尾部加固方案](./2026-11-27_wave1_tail_hardening_plan.md)（§1、§2 切片 C、§3）、[`S2.8` 升格盘点与拆单方案](./s2_8_promotion_plan.md)、[`S2.6` 结构设计卡](./s2_6_lower_layer_design.md)、[R15 验收报告](../tests/2026-11-06_r15_acceptance.md) §6 & §11.5～§12、[B2a 验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)、[编译器架构指南](../rules/compiler_architecture_guide.md)。
-> **定位铁律：** 本重构定位为**不改语言语义的编译器内部架构重构 + 用户决策 `Q1` 选 A 批准的两项按规范与一致性改正**——除①用户 `Q1` 选 A 明确批准的两项改动（S-3 壳内含字面量元组与浮点字面量合流统一报 `E0313`；S-5 / `D347` 比较位泛型 `null` 实参按 `D122` 报 `E0345`）、②消除 4 处未捕获 `TyCoverageError` 内部崩溃（`D282`/`D331`/`D327`/`D348`）与③修正 `D308` 内部 AST 注解 `e.ty` 落点外，语言接受/拒绝集合与诊断码、位置、条数严格保持不变（重复级联条数口径见 §3.5）。切片 C 必须在 `M0.2.3` `C99-0` 开工前合入 `develop`。
+> **定位铁律：** 本重构定位为**不改语言语义的编译器内部架构重构 + 用户决策 `Q1` 选 A 批准的两项按规范与一致性改正**——除①用户 `Q1` 选 A 明确批准的两项改动（S-3 壳内含字面量元组与浮点字面量合流统一报 `E0313`；S-5 / `D347` 比较位泛型 `null` 实参按 `D122` 报 `E0345`）、②消除 4 处未捕获 `TyCoverageError` 内部崩溃（`D282`/`D331`/`D327`/`D348`）与③修正 `D308` 内部 AST 注解 `e.ty` 落点外，语言接受/拒绝集合与诊断码、位置、条数 **100% 保持不变**（含 `s04` 保持现行 2 条 `E0345`，不扩大改动范围）。切片 C 必须在 `M0.2.3` `C99-0` 开工前合入 `develop`。
 
 ---
 
 ## 0. 一页结论
 
-1. **用语句级局部双向约束求解器取代单趟试探 + 多趟归并**：在 `compiler/src/verify/decl_check/solver.ts` 建立语句/顶层表达式粒度的 `SolveSession`（局部推断变量 `?int` / `?float` / `?null` / `?T` + Union-Find 路径压缩 + 7 类约束定点求解 + 残余默认化与校验 + 一次性回写 AST 注解），**严格不向 Core AST 泄露任何推断变量**，零模块级可变状态（`E37` 安全），严格遵守 `next/00 §2.1` 声明处类型可见（无跨语句局部推断）。
+1. **用语句级局部双向约束求解器取代单趟试探 + 多趟归并**：在 `compiler/src/verify/decl_check/solver.ts` 建立语句/顶层表达式粒度的 `SolveSession`（局部推断变量 `?int` / `?float` / `?null` / `?opt_int` / `?opt_float` / `?T` + Union-Find 路径压缩 + 约束定点求解 + `hasNaturalType` 门控的残余默认化与校验 + 一次性回写 AST 注解），**严格不向 Core AST 泄露任何推断变量**，零模块级可变状态（`E37` 安全），严格遵守 `next/00 §2.1` 声明处类型可见（无跨语句局部推断）。
 2. **彻底退役 `FlexMask`（132 处）与 `D41` 四张跨趟归并记账表（`callInst`/`ctorInst`/`assocAmbig`/`assocOverlap`，38 处）**：将 `resolveExprTypeFlex` / `FlexMask` 的多遍试探合并与 `noteCall`/`noteCtor` 的优先级覆写全部收口为单趟约束收集 + 统一求解；模块末尾 `post_inst.ts` 改为直接遍历 Core AST 上已落定的 `e.inst`，不再依赖跨趟私有旁注表。
 3. **统一控制流四壳（`if`/`match`/`catch`/`??`）的值位合流与丢弃位模型**：以单一 `ShellContext`（`expected` / `value` / `discard`）取代散落在 `checkShellRules`、`checkNode`、`synthShell`、`resolveExprTypeFlexInner`、`commitValueTy`、`commitDiscardedTy` 的重复分派，100% 守住 `SH/` 矩阵全部 **88 格**（B2a 80 格 + B2b 8 浮点格）与转换链只挂叶子的铁律（坑 5）。
 4. **同根缺陷闭环（共 8 条）与 `D139` 显式栈根治**：重构关闭已纳入范围的 **`D41`**、**`D308`**（类型集泛型体内字面量 `e.ty` 落为 `T` 而非 `i64`）、**`D139`**（显式工作栈将左深二元树可检上限从实测 **544 项**提升至目标 **≥ 2,000 项**），用户决策 `Q1` 选 A 批准关闭的 **`D347`**（比较位泛型 `null` 实参按 `D122` 报 `E0345`），以及 4 条同根 `TyCoverageError` 崩溃缺陷 **`D282`**、**`D331`**、**`D327`**、**`D348`**；其余实测已关闭/已修（`D295`、`D250`）或不同根（`D318`、`D313`、`D293`、`D249`）条目清晰分流，不扩大重构边界。
@@ -231,7 +231,7 @@
 
 ### 3.1 B.1 局部推断变量、约束与合一规则（附规范语义保持证明）
 
-#### 3.1.1 内部类型表示与推断变量种类（封闭 4 类）
+#### 3.1.1 内部类型表示、推断变量种类与 `hasNaturalType`
 
 求解器内部定义 `InferTy`（仅存在于 `decl_check/solver.ts` 局部会话内，回写 AST 前经 `zonk()` 100% 消解为 `TypeExpr`）：
 
@@ -241,7 +241,9 @@ export type VarId = number;
 export type InferVarKind =
   | { readonly tag: "int"; readonly litExpr: Expr; readonly negLit?: { readonly negExpr: Expr; readonly digits: string } }
   | { readonly tag: "float"; readonly litExpr: Expr }
-  | { readonly tag: "null"; readonly expr: Expr }
+  | { readonly tag: "null"; readonly nullLeaves: readonly Expr[] }
+  /** 可空的待定数值（由 Free(?null) 与兄弟 Free(?int)/Free(?float) 在壳臂或数组元素内合流产生；无自然型，绝不在 Phase 2b 默认化） */
+  | { readonly tag: "opt_int" | "opt_float"; readonly nullLeaves: readonly Expr[]; readonly numVars: readonly VarId[] }
   | {
       readonly tag: "general";
       readonly expr: Expr;
@@ -260,18 +262,27 @@ export type InferTy =
   | { readonly kind: "InferNominal"; readonly base: TypeName; readonly args: readonly InferTy[] };
 ```
 
+递归谓词 **`hasNaturalType(t: InferTy): boolean`**（Phase 2b 兜底门控）：
+- `Fixed(_)` / `Free(?int)` / `Free(?float)` → **`true`**；
+- `Free(?null)` / `Free(?opt_int)` / `Free(?opt_float)` / `Free(empty_array_elem)` / `Free(generic_param)` → **`false`**；
+- `InferTuple(items)` → `items.every(hasNaturalType)`；`InferArray(_, elem)` → `hasNaturalType(elem)`；`InferNullable(inner)` → `hasNaturalType(inner)`；`InferResult(ok, _)` → `hasNaturalType(ok)`。
+
 > **设计要点**：
 > 1. `bool`、`char`、`string`（`literal`）字面量在产生点即有确定静态类型（`bool`/`char`/`literal`），不需要推断变量；`"abc"` 进 `str`/`String` 由 `Compat` 产生 `LitWiden` 转换链。
 > 2. 负整数字面量 `-N`（当 `!e.operand.grouped`，遵循 `core/01 §1.1 #3` 与 `next/00 §3.8`）与内层 `LiteralExpr(N)` 共享同一个 `?int` 变量，并携带 `negLit` 以在任意精度整数域按 `-N` 做 `E0313` 检查；加了括号的 `-(128)` 则为两个独立节点，内层 `128` 单独按正数检查 `E0313`。
-> 3. **为什么需要独立 `?null` 变量？** 因为 `null` 与 `?T` 有三项本质差异：① 无自然型（自由时报 `E0312`）；② 只能绑定到可空类型 `T?` 或 C15 内建空位构造器（`handle T`、`gc(weak) T`、`arena` 族）；③ 按 `next/01 §3.5`（`D122`）**不参与泛型形参推断**。单列 `?null` 使这三条规则全部内化到合一表里，无需任何形状特判。
+> 3. **为什么需要独立 `?null` 与 `?opt_int`/`?opt_float`？**
+>    - `null` 本身无自然型（自由时报 `E0312`），只能绑定到可空类型 `T?` 或 C15 内建空位构造器，且按 `next/01 §3.5`（`D122`）**不参与泛型形参推断**；
+>    - 按 `core/01 §1.1`“自然型只作兜底，不参与联合定型的排序，不抢占兄弟分支或兄弟元素的约束”，同一组兄弟里的数值字面量（壳的臂、数组元素）**绝不用自然型去约束 `null`**。合流产出“可空的待定数值”`?opt_int` / `?opt_float`（`hasNaturalType = false`），将其留在无自然型态，**交由外部约束决定最终结果**：被可空去向（`T?` 或带期望的 `??`）消费则接受并得 `T?`；被非可空数值约束则对 `null` 叶子报 `E0345`；无任何外部约束则对 `null` 叶子报 `E0312`。
 
-#### 3.1.2 约束种类（封闭 7 类）
+#### 3.1.2 约束种类（封闭约束集）
 
 ```ts
 export type Constraint =
   | { readonly kind: "Equal"; readonly a: InferTy; readonly b: InferTy; readonly span: SourceSpan; readonly where: string }
   | { readonly kind: "Compat"; readonly want: InferTy; readonly act: InferTy; readonly leaf: Expr; readonly where: string }
-  | { readonly kind: "Join"; readonly res: VarId; readonly members: readonly InferTy[]; readonly span: SourceSpan; readonly where: string }
+  | { readonly kind: "Join"; readonly res: VarId; readonly members: readonly InferTy[]; readonly shellForm?: "if" | "match"; readonly hasOuterWant: boolean; readonly span: SourceSpan; readonly where: string }
+  | { readonly kind: "PeerEq"; readonly lhs: InferTy; readonly rhs: InferTy; readonly lhsExpr: Expr; readonly rhsExpr: Expr; readonly span: SourceSpan }
+  | { readonly kind: "Coalesce"; readonly res: VarId; readonly left: InferTy; readonly right: InferTy; readonly leftExpr: Expr; readonly rightExpr: Expr; readonly span: SourceSpan }
   | { readonly kind: "Shift"; readonly res: VarId; readonly lhs: InferTy; readonly rhs: InferTy; readonly optWant: InferTy | null; readonly span: SourceSpan }
   | { readonly kind: "InstCall"; readonly call: Expr; readonly spec: CallInstSpec; readonly argTys: readonly InferTy[]; readonly expected: InferTy | null }
   | { readonly kind: "InstCtor"; readonly ctor: Expr; readonly spec: CtorInstSpec; readonly fieldTys: readonly (readonly [string, InferTy])[]; readonly expected: InferTy | null }
@@ -279,34 +290,77 @@ export type Constraint =
   | { readonly kind: "LiteralCheck"; readonly varId: VarId };
 ```
 
-#### 3.1.3 并查集与对称合一 / `Join` 格规则
+#### 3.1.3 并查集、对称合一 / `Join` 格、`PeerEq` / `??` 规则与 14 探针逐格手推
 
-每个等价类根 `root(v)` 维护状态 `Solved(ty)` 或 `Free(kind)`，且每个 `InferVar` 附带布尔标记 `errored: boolean`（该变量一旦在 Phase 2a/2c 已归责报出 `E0345`/`E0313`，则置为 `true`，防止 Phase 2c 重复叠报 `E0312`）。`unifyJoin(a, b)` 对任意两个 `InferTy` 满足**交换律与结合律**（严格顺序无关）：
+每个等价类根 `root(v)` 维护状态 `Solved(ty)` 或 `Free(kind)`，且每个 `null` 叶子（或变量）附带布尔标记 `errored: boolean`（一旦已在叶子位置归责报出 `E0345`/`E0313`，则置为 `true`，防止 Phase 2c 重复叠报 `E0312`）。
 
-| `a` \ `b` | `Free(?int)` | `Free(?float)` | `Free(?null)` | `Free(?T)` | `Fixed(S)` |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **`Free(?int)`** | 合并为 `?int` | 合并为 `?float`（整数字面量无损进浮点） | **延迟待决（Phase 2a 不立判 `E0312`）**：待 Phase 2b 数值变量兜底成 `i64` 后重跑 Phase 2a，转为 `Fixed(i64) ⊔ Free(?null)`，对每个 `null` 叶子报 **`E0345`** 并置 `errored = true`（`core/01 §1.1`：参与方存在有自然型的数值字面量时不报 `E0312`，精准匹配 `s01` `E0345 ×1`、`s02` `E0345 ×2`） | 合并为 `?int`（`?T` 指向 `?int`） | 若 `S ∈ INT_RANGES ∪ FLOATS`：绑定 `:= S`；若 `S` 为类型集形参 `T`：发 `TypeSetLit(T, ?int)` 并绑定 `:= T`；否则记录 `E0345` |
-| **`Free(?float)`** | 对称：合并为 `?float` | 合并为 `?float` | **延迟待决**：同上，待 Phase 2b 兜底成 `f64` 后对每个 `null` 叶子报 **`E0345`** 并置 `errored = true` | 合并为 `?float` | 若 `S ∈ FLOATS`：绑定 `:= S`；若 `S` 为类型集形参 `T`：发 `TypeSetLit(T, ?float)`；**若 `S ∈ INT_RANGES`：直接报 `E0313`（绝不把固定整型宽化为 `f64`，根绝 `S2`）**；否则报 `E0345` |
-| **`Free(?null)`** | 对称：延迟待决 → Phase 2b 后报 **`E0345`** | 对称：延迟待决 → Phase 2b 后报 **`E0345`** | 合并为 `?null`（仅当全组均无约束且无自然型时，在 Phase 2c 对未置 `errored` 的残余 `Free(?null)` 报 **`E0312`**） | 若 `?T` 为 `generic_param`：**按 `D122`（`FC-5`）不绑定 `?T`；若调用侧报 `E0345`（未定形参或已定非空），同步置该 `?null.errored = true`，绝不叠报 `E0312`**（确保 `eqq(null, null)`、`id(null) == null` 只报 `E0345`）；其余 `?T` 合并为 `?null` | 若 `literalCompat(S, "null")`（`T?`、弱柄、`gc(weak)`、`arena`）：绑定 `?null := S`；**否则（如非可空 `i64`）对 `null` 叶子报 `E0345` 并置 `errored = true`** |
-| **`Free(?T)`** | 对称 | 对称 | 对称 | 合并等价类（保留更具体 `origin`） | 发生出现检查（occurs check）通过后绑定 `?T := S` |
-| **`Fixed(A)`** | 对称 | 对称 | 对称 | 对称 | 常规无损拓宽 `joinCompatTy(A, B)`；若为同长 `InferTuple`/`InferArray` 则**逐分量/逐元素递归调用 `unifyJoin`**；`never` 为底元（`never ⊔ X = X`）；无公共类型报 `E0345` |
+**表 1：壳臂与容器元素内部合流 `unifyJoin(a, b)`（严格满足交换律与结合律，顺序无关）**：
+
+| `a` \ `b` | `Free(?int)` | `Free(?float)` | `Free(?null)` | `Free(?opt_int)` | `Free(?opt_float)` | `Free(?T)` | `Fixed(S)` |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **`Free(?int)`** | `?int` | `?float`（整数无损进浮点） | **`?opt_int`**（可空待定整数，**无自然型**，兄弟自然型不约束 `null`） | **`?opt_int`**（合并 `numVars`） | **`?opt_float`**（合并 `numVars`） | `?int`（`?T` 指向 `?int`） | `S ∈ Int ∪ Float` → `Fixed(S)`；`S` 为类型集 `T` → `TypeSetLit` 并绑 `T`；`S = U?` 且 `U ∈ Int ∪ Float` → `Fixed(S)`（叶子挂 `NullLift`）；否则 `E0345` |
+| **`Free(?float)`** | 对称：`?float` | `?float` | **`?opt_float`**（可空待定浮点，**无自然型**） | **`?opt_float`** | **`?opt_float`** | `?float` | `S ∈ Float` → `Fixed(S)`；类型集 `T` → `TypeSetLit`；`S = U?` 且 `U ∈ Float` → `Fixed(S)`（挂 `NullLift`）；**`S ∈ Int`（含 `U?` 且 `U ∈ Int`）→ 直接报 `E0313`（绝不宽化整型，根绝 `S2`）**；否则 `E0345` |
+| **`Free(?null)`** | 对称：**`?opt_int`** | 对称：**`?opt_float`** | `?null`（合并 `nullLeaves`，无自然型） | **`?opt_int`**（合并 `nullLeaves`） | **`?opt_float`**（合并 `nullLeaves`） | 若 `?T` 为 `generic_param`：**按 `D122`（`FC-5`）不绑定 `?T`，调用侧报 `E0345` 并置所涉 `null` 叶子 `errored = true`（不叠报 `E0312`）**；其余 `?T` 合并为 `?null` | 见下方 **规则 N（`?null`/`?opt_*` 遇 `Fixed(S)`）** |
+| **`Free(?opt_int)`** | 对称：**`?opt_int`** | 对称：**`?opt_float`** | 对称：**`?opt_int`** | **`?opt_int`** | **`?opt_float`** | 若 `?T` 为 `generic_param`：同 `?null`，**按 `D122` 不绑定 `?T`、报 `E0345` 且置 `errored = true`**；其余合并为 `?opt_int` | 见下方 **规则 N** |
+| **`Free(?opt_float)`** | 对称：**`?opt_float`** | 对称：**`?opt_float`** | 对称：**`?opt_float`** | 对称：**`?opt_float`** | **`?opt_float`** | 同上（遇 `generic_param` 按 `D122` 报 `E0345` 且置 `errored = true`） | 见下方 **规则 N** |
+| **`Free(?T)`** | 对称 | 对称 | 对称 | 对称 | 对称 | 合并等价类（保留更具体 `origin`） | occurs check 通过后绑定 `?T := S` |
+| **`Fixed(A)`** | 对称 | 对称 | 对称 | 对称 | 对称 | 对称 | `joinCompatTy(A, B)`；同长 `InferTuple`/`InferArray` **逐分量/逐元素递归调用 `unifyJoin`**；`never` 为底元；无公共类型报 `E0345` |
+
+**规则 N（`Free(?null | ?opt_int | ?opt_float)` 遇外部或同壳 `Fixed(S)`）**：
+1. **`S` 可空（`literalCompat(S, "null")`，如 `U?`、弱柄、`gc(weak)`、`arena`）**：
+   - 若为 `Free(?null)` → 绑定 `:= Fixed(S)`（零诊断）；
+   - 若为 `Free(?opt_int)` → 检查内层 `U` 兼容 `?int`（`U ∈ Int ∪ Float` 或满足对应类型集）→ 绑定为 **`Fixed(S)`**（每个 `null` 叶子得 `S`，每个整数叶子得 `U` 并挂 `NullLift` 转换链，跑 `LiteralCheck`）；不兼容则对数值叶子报 `E0345`；
+   - 若为 `Free(?opt_float)` → 检查内层 `U` 兼容 `?float`（`U ∈ Float` 绑定 `Fixed(S)` 并挂 `NullLift`；`U ∈ Int` 对浮点叶子报 `E0313`；其余报 `E0345`）。
+2. **`S` 非可空（如 `i64`、`f64`、`str`）**：
+   - **经外部约束 `Compat(Fixed(S), act)` 下推**（来自 `val`/`return`/调用实参/有外层 `want` 的壳/`PeerEq` 对侧下推等）：向内部全部叶子下推 `Fixed(S)`——每个 `null` 叶子报 **`E0345`**（如 `if 分支：null 不能进入 i64 位置`）并置 **`errored = true`**（Phase 2c 不叠报 `E0312`）；每个数值叶子继续按 `Fixed(S)` 求解并跑 `LiteralCheck`（如 `1.5` 遇 `i64` 另报 `E0313`）。
+   - **无外层 `want` 的 `if` 壳内部臂合流（`Join.shellForm === "if" && !hasOuterWant`，对应 `HEAD` `synth.ts:751` 与 `s04`）**：先在 `if` 壳 span 报 **`E0345`**（`if 两臂类型 \`S\` 与 \`null\` 不相同`），**不置 `null` 叶子 `errored`**，保留未定 `null` 叶子继续接受外层约束——若外层比较/去向再向 `if` 下推非可空 `i64`（如 `s04` `(if c { null } else { x }) == 1`），则 `null` 叶子再报第 2 条 `E0345`（**严格保持 `s04` 现行 2 条 `E0345`**）；若外层下推可空 `i64?`（如 `(if c { null } else { x }) == o`），则 `null` 叶子兼容不追加第 2 条（与 `HEAD` 实测 1 条 `E0345` 一致）；若无任何外层约束（如 `val a = if c { null } else { x }`），则 Phase 2c 在 `null` 叶子报 `E0312`（与 `HEAD` 实测一致）。无外层 `want` 的 `match` 壳与数组元素合流按 `HEAD` 不发壳级双报。
+
+**规则 P（比较运算 `PeerEq(L, R)` 与空合并 `Coalesce(res, left, right)`）**：
+1. **`PeerEq(L, R)`（`==` / `!=` / `<` / `<=` / `>` / `>=`）**：
+   - **Phase 2a**：若一侧为具体 `Fixed(T)`（可空或非可空），立即将 `Compat(Fixed(T), other)` 下推至另一侧（如 `r09` `o: i64?` 推动左侧 `Free(?opt_int)` 定型为 `i64?`）；若两侧均为有自然型的自由数值（`hasNaturalType(L) && hasNaturalType(R)`），按 `unifyJoin(L, R)` 合流（如 `1 == 1.5` 得 `?float`）；若至少一侧 `hasNaturalType === false` 且另一侧尚未具体化，则**暂不合并两侧**，留待 Phase 2b 按整侧 `hasNaturalType` 决定。
+   - **Phase 2b（整侧自然型门控兜底）**：**仅对 `hasNaturalType(side) === true` 的侧执行自然型默认化**（`?int → i64`、`?float → f64`），**绝不对 `hasNaturalType(side) === false` 的侧（含 `?null`、`?opt_int`、`?opt_float`、`empty_array_elem`）执行默认化**；默认化产出新的 `Fixed(T)` 后重跑 Phase 2a，将其通过 `Compat(Fixed(T), other)` 下推给对侧。
+     - 由此：一侧有自然型、另一侧含 `null`/`?opt_*`（`r07`/`r08`/`s01`/`s02`）→ 有自然型侧先兜底成非可空 `Fixed(i64)` / `Fixed([i64; 2])` 再下推至对侧 → 仅对侧 `null` 叶子报 **`E0345`** 并置 `errored = true`；
+     - 两侧均无自然型（`r04`/`r05`/`r06`）→ **两侧均不默认化** → 进入 Phase 2c 后两侧全部未置 `errored` 的 `null` 叶子各自报 **`E0312`**！
+2. **`Coalesce(res, left, right)`（`left ?? right`）**：
+   - 若外层已下推期望 `res := Fixed(T)`（来自 `return`、`val x: T = ...`、调用实参、或比较对侧如 `r01`～`r03`、`((if c { null } else { 1 }) ?? 2) == 3`）：向 `left` 下推 `Compat(Fixed(T?), left)`，向 `right` 下推 `Compat(Fixed(T), right)`；`left` 的 `Free(?opt_int)` / `Free(?opt_float)` / `Free(?null)` 经规则 N 第 1 条绑定为 `Fixed(T?)`，零诊断接受。
+   - 若 `leftExpr` 为纯字面量 `null`（`literalOnly(leftExpr)`，如 `r10` `(null ?? 1) == 1`）：`res` 直接复用 `right` 的 `InferTy`（`hasNaturalType` 随 `right`）；待 `res` 定型为 `T` 时回推 `Compat(Fixed(T?), left)`（`null` 得 `T?`）。
+   - 若既无外层期望且 `!literalOnly(leftExpr)`（如独立 `val a = (if c { null } else { 1 }) ?? 2`）：`left` 无外层约束（与 `HEAD` `synth.ts:425` & `check.ts:1905-1909` 一致），其 `Free(?opt_int)` 保持 `hasNaturalType = false` 并在 Phase 2c 对 `null` 叶子报 `E0312`。
 
 > **关键不变量**：
 > - **固定类型永不被自由变量有损篡改**：`Fixed(i64)` 遇 `Free(?float)` 必报 `E0313` 而非宽化为 `f64`；`Fixed(u8)` 遇 `Free(?int)` 必绑定 `?int := u8` 并由 `LiteralCheck` 在 `300` 上报 `E0313`。
 > - **递归容器精确到分量（含用户决策 `Q1` 选 A 的 S-3 统一）**：`(1, x) ⊔ (2.5, 3)`（`x: u8`）逐分量求得分量 0 为 `?int ⊔ ?float = ?float`（兜底 `f64`）、分量 1 为 `Fixed(u8) ⊔ ?int = u8`，最终得 `(f64, u8)`；而 `(x, 1) ⊔ (2.5, 3)`（`x: i64`，探针 `s03_tuple_lit_float_join.jn`）分量 0 为 `Fixed(i64) ⊔ ?float` 精准报 **`E0313`**（与矩阵格 `SH/if/noexp/mix_cont_bad_f` 保持一致，已由用户决策 `Q1` 选 A 批准由现行 `E0345` 统一改正为 `E0313`）。完全取代 `FlexMask` 的 5 文件 132 处补丁！
 
+**表 2：14 个复核探针逐格手推验证（`rework/r01`～`r10` + 首轮 `s01`～`s04`，全部在 `HEAD = b0381a12` 实测对照）**：
+
+| 探针 | 代码（摘核心表达式） | 求解器逐步推导 | 手推结果 | `HEAD = b0381a12` 实测 | 一致 |
+| :--- | :--- | :--- | :--- | :--- | :-: |
+| **`r01`** | `-> i64 { return (if c { null } else { 1 }) ?? 2 }` | `return` 推 `res = Fixed(i64)` 给 `??` → `??` 向 `left` 推 `Compat(Fixed(i64?), left)`、向 `right` 推 `Fixed(i64)`；`if` 内 `Free(?null) ⊔ Free(?int) = Free(?opt_int)`，由规则 N.1 绑定为 `Fixed(i64?)`（`null: i64?`、`1: i64` + `NullLift`），`2: i64` | 零诊断接受（壳 `i64?`） | 零诊断接受 | ✅ |
+| **`r02`** | `-> i64 { return (if c { 1 } else { null }) ?? 2 }` | `Free(?int) ⊔ Free(?null) = Free(?opt_int)`（严格交换律），余同 `r01` | 零诊断接受（壳 `i64?`） | 零诊断接受 | ✅ |
+| **`r03`** | `-> i64 { return (match c { true -> { null } false -> { 1 } }) ?? 5 }` | `match` 四壳统一路径，臂合流得 `Free(?opt_int)`，`??` 下推 `Fixed(i64?)` 绑定为 `Fixed(i64?)`，`5: i64` | 零诊断接受（壳 `i64?`） | 零诊断接受 | ✅ |
+| **`r04`** | `val b: bool = (if c { null } else { 1 }) == null` | `L = Free(?opt_int)`（`hasNaturalType = false`），`R = Free(?null)`（`hasNaturalType = false`）；`PeerEq` 在 Phase 2a/2b 两侧均不默认化；Phase 2c 两侧 2 个未置 `errored` 的 `null` 叶子各报 `E0312` | **`E0312 ×2`** | **`E0312 ×2`** | ✅ |
+| **`r05`** | `val b: bool = [null, 1] == [null, 1]` | `L = R = InferArray(2, Free(?opt_int))`（两侧 `hasNaturalType = false`）；Phase 2b 均不默认化；Phase 2c 2 个 `null` 叶子各报 `E0312` | **`E0312 ×2`** | **`E0312 ×2`** | ✅ |
+| **`r06`** | `val b: bool = [[null], [1]] == [[null], [1]]` | `[null]` 得 `InferArray(1, Free(?null))`、`[1]` 得 `InferArray(1, Free(?int))`，外层元素 `Join` 递归得 `InferArray(1, Free(?opt_int))`，故 `L = R = InferArray(2, InferArray(1, Free(?opt_int)))`（`hasNaturalType = false`）；Phase 2b 不默认化；Phase 2c 2 个 `null` 叶子各报 `E0312` | **`E0312 ×2`** | **`E0312 ×2`** | ✅ |
+| **`r07`** | `val b: bool = [1, null] == [1, 2]` | `L = InferArray(2, Free(?opt_int))`（`hasNaturalType = false`），`R = InferArray(2, Free(?int))`（`hasNaturalType = true`）；Phase 2b 仅 `R → Fixed([2]i64)`；重跑 Phase 2a `PeerEq` 下推 `Fixed([2]i64)` 至 `L` → 规则 N.2 对 `null` 叶子报 `E0345` 并置 `errored = true`（不叠报 `E0312`），`1: i64` | **`E0345 ×1`** | **`E0345 ×1`** | ✅ |
+| **`r08`** | `val b: bool = (if c { null } else { 1 }) == 1` | `L = Free(?opt_int)`（`hasNaturalType = false`），`R = Free(?int)`（`hasNaturalType = true`）；Phase 2b `R → Fixed(i64)`；重跑 Phase 2a 下推 `Fixed(i64)` 至 `L` → 规则 N.2 对 `null` 叶子报 `E0345` 并置 `errored = true`，`1: i64` | **`E0345 ×1`** | **`E0345 ×1`** | ✅ |
+| **`r09`** | `val b: bool = (if c { null } else { 1 }) == o`（`o: i64?`） | `L = Free(?opt_int)`，`R = Fixed(i64?)`；Phase 2a `PeerEq` 下推可空 `Fixed(i64?)` 至 `L` → 规则 N.1 绑定 `L := Fixed(i64?)`（`null: i64?`、`1: i64` + `NullLift`） | 零诊断接受 | 零诊断接受 | ✅ |
+| **`r10`** | `val b: bool = (null ?? 1) == 1` | `??` 左侧为纯字面量 `null`（`literalOnly = true`），`L` 复用右侧得 `Free(?int)`（`hasNaturalType = true`），`R = Free(?int)`；Phase 2b 两侧均默认化为 `Fixed(i64)`，回推 `Fixed(i64?)` 给 `null`、`Fixed(i64)` 给 `1` | 零诊断接受 | 零诊断接受 | ✅ |
+| **`s01`** | 同 `r08`：`(if c { null } else { 1 }) == 1` | 同 `r08` | **`E0345 ×1`** | **`E0345 ×1`** | ✅ |
+| **`s02`** | `val b: bool = (if c { null } else { null }) == 1` | `L = Free(?null)`（2 个 `null` 叶子，`hasNaturalType = false`），`R = Free(?int)`（`hasNaturalType = true`）；Phase 2b `R → Fixed(i64)`；重跑 Phase 2a 下推 `Fixed(i64)` 至 `L` → 2 个 `null` 叶子各报 `E0345` 并置 `errored = true`（不叠报 `E0312`） | **`E0345 ×2`** | **`E0345 ×2`** | ✅ |
+| **`s03`** | `val a = (if c { (x, 1) } else { (2.5, 3) }).p1`（`x: i64`） | 臂 1 `InferTuple(Fixed(i64), Free(?int))`，臂 2 `InferTuple(Free(?float), Free(?int))`；分量 0 `Fixed(i64) ⊔ Free(?float)` 依 `FC-3` 报 **`E0313`**（**`Q1` 选 A 批准改正**，对齐 `SH/if/noexp/mix_cont_bad_f`） | **`E0313 ×1`**（`Q1` 选 A） | `HEAD` `E0345 ×1`（`C-2` 白名单第 1 项） | ✅ (`Q1` 选 A) |
+| **`s04`** | `val b: bool = (if c { null } else { x }) == 1`（`x: i64`） | `if` 壳无外层 `want`，臂合流遇 `Free(?null) ⊔ Fixed(i64)` → 依规则 N.2 在 `if` 壳 span 报第 1 条 `E0345`（`if 两臂类型 i64 与 null 不相同`）且不置 `null` 叶子 `errored`；随后 `R = 1` 在 Phase 2b 默认化为 `Fixed(i64)` 并经 `PeerEq` 下推至 `if` 臂 → `null` 叶子再报第 2 条 `E0345`（`if 分支：null 不能进入 i64 位置`） | **`E0345 ×2`**（保持现行 2 条） | **`E0345 ×2`** | ✅ |
+
 #### 3.1.4 规范语义保持逐条对照表（`core/01 §1.1` & `next/01`）
 
 | 规范条款 | 规范要求 | 求解器对应规则 | 语义一致论证 |
 | :--- | :--- | :--- | :--- |
-| `core/01 §1.1` 13 种约束来源 | 绑定标注、形参、对侧操作数、返回、字段、分支合流、模式、下标 `isize`、类型构造、数组/元组、数组构造元素、变体载荷、区间端点（含 `.iterate()` 透传） | 全部 13 种来源在 `collect` 阶段统一注入 `Compat` / `Equal` / `Join` 约束 | 所有来源平等进入同一约束图，无一遗漏；`for x: T in (a..b).iterate()` 仍向 `a..b` 注入 `Range<T>` 期望 |
+| `core/01 §1.1` 13 种约束来源 | 绑定标注、形参、对侧操作数、返回、字段、分支合流、模式、下标 `isize`、类型构造、数组/元组、数组构造元素、变体载荷、区间端点（含 `.iterate()` 透传） | 全部 13 种来源在 `collect` 阶段统一注入 `Compat` / `Equal` / `Join` / `PeerEq` 约束 | 所有来源平等进入同一约束图，无一遗漏；`for x: T in (a..b).iterate()` 仍向 `a..b` 注入 `Range<T>` 期望 |
 | `core/01 §1.1 #2` 算术/位运算期望下推 | 外层数值期望 $T$ 向下传播到左右操作数；已定型操作数窄于 $T$ 时无损拓宽（`small(i8) + 200` 进 `i16`） | 数值期望 $T$ 作为算术/位运算的 `want`；当 `peer ⪯ T` 时两边按 $T$ 约束，否则按 `Join(lhs, rhs)` 定型后与外层做 `Compat`；非数值期望（如 `String`）不向 `literal + literal` 传播 | 与现行 `check.ts:458-459, 1232-1244` 逐例等价；`inst.binop` 写入最终求解标量名 |
 | `core/01 §1.1 #2` 移位运算 | 数值期望下推 `lhs`；`lhs` 整数类型下推 `rhs`；常量移位量静态查 $0 \le b < \text{bitwidth}(T)$（`E0313`） | 专用 `Shift` 约束先定 `lhs`，再把 `lhs` 整数类型作为 `rhs` 期望（若 `rhs` 含 `?int`），后置检查常量移位量（含 `1 << (-1)` 括号透明） | 精确复现 `check.ts:1250-1293` 全部规则 |
-| `core/01 §1.1 #2` 比较运算 | 外层 `bool` 不向下传；操作数先互相对侧定向，再兜底自然型；浮点仅标量例外，元组/数组浮点报 `E0339` | 比较运算给两侧发 `Join(cmpVar, [lhs, rhs])`，不向两侧传外层 `bool`；求解完成后按 `satisfiesTrait(Eq/Ord)` 校验（浮点标量 `hasBuiltinIeeeCmp` 例外） | 与现行 `check.ts:1121-1206` 与 `G-41` 全部语料逐格一致（其中比较位泛型 `null` 实参 `D347` 按 `Q1` 选 A 改正为报 `E0345`） |
-| `core/01 §1.1 #2` 分支合流与自然型兜底 | `never` 不参与；对侧/兄弟约束严格优先于自然型；求解结束后残余 `?int`→`i64`、`?float`→`f64`；仅**全部参与方均无约束且无自然型**时报 `E0312`；顺序无关 | 两阶段：Phase 2a 先定点消解非兜底约束（`?null` 遇 `?int`/`?float` 暂挂），Phase 2b 兜底 `?int`→`i64`、`?float`→`f64` 并重跑 Phase 2a（令 `s01`/`s02` 报 `E0345` 并置 `errored`），Phase 2c 仅对未置 `errored` 的残余 `?null` / 空数组 `?T` 报 `E0312` | 数学上可证：**约束优先于自然型**、**与顺序无关**，且与 `s01`/`s02`、`SH/` 与 `core/01 §1.1` 100% 一致；S-3 经 `Q1` 选 A 批准统一报 `E0313` |
+| `core/01 §1.1 #2` 比较运算 | 外层 `bool` 不向下传；操作数先互相对侧定向，再兜底自然型；浮点仅标量例外，元组/数组浮点报 `E0339` | 比较运算给两侧发 `PeerEq(lhs, rhs)`，不向两侧传外层 `bool`；Phase 2b 仅对 `hasNaturalType === true` 侧兜底后回推；求解完成后按 `satisfiesTrait(Eq/Ord)` 校验（浮点标量 `hasBuiltinIeeeCmp` 例外） | 与现行 `check.ts:1121-1206`、`r04`～`r10`、`s01`～`s04` 及 `G-41` 全部语料逐格一致（其中比较位泛型 `null` 实参 `D347` 按 `Q1` 选 A 改正为报 `E0345`） |
+| `core/01 §1.1 #2` 分支合流与自然型兜底 | `never` 不参与；自然型只作兜底，不抢占对侧/兄弟约束；求解结束后残余有自然型者 `?int`→`i64`、`?float`→`f64`；无约束且无自然型者报 `E0312`；顺序无关 | `Free(?null) ⊔ Free(?int/?float)` 产出无自然型的 `Free(?opt_int/?opt_float)`（兄弟自然型绝不抢占 `null`）；Phase 2a 先消解具体约束（含可空 `T?` / `??`）；Phase 2b 仅对 `hasNaturalType === true` 的独立表达式/比较侧兜底并重跑 Phase 2a；Phase 2c 对未置 `errored` 的残余 `?null`/`?opt_*`/`empty_array_elem` 的无自然型叶子报 `E0312` | 数学上可证：**约束优先于自然型**、**兄弟自然型不约束 `null`**、**与顺序无关**，与 `r01`～`r10`、`s01`～`s04`、`SH/` 与 `core/01 §1.1` 100% 一致；S-3 经 `Q1` 选 A 批准统一报 `E0313` |
 | `core/01 §1.1 #3–#4` 整数/浮点范围与精度 | `-N` 直接作用按任意精度负值查 `E0313`（`-(128)` 除外）；浮点进整型报 `E0313`；整数字面量进浮点需精确表示 | `LiteralCheck` 复用 `litRangeCheck` / `negLitRangeCheck`（任意精度 `BigInt` + `exactInFloat`）；`?float ⊔ Fixed(Int)` 报 `E0313` | 100% 复用既有精确数学判定 |
 | `next/01 §3.3`（`D86` + `D308`）类型集字面量 | 字面量进 `<T: A \| B>` 逐候选判，全过才接受，失败点名候选 | `TypeSetLit` 对每个候选 $\tau_i$ 运行 `literalCompatCo` + `litRangeCheck`，全过则绑定 `?int/?float := T`（根治 `D308`） | 外部接受/拒绝与诊断 100% 不变，仅内部 `e.ty` 从错误 `i64` 修正为 `T` |
-| `next/01 §3.5`（`D116`、`D122`、`D347`）泛型实参推断优先级 | 显式实参 > 非可空期望（剥 `! E`）> 实参合一（硬类型优先）> 剥 `?` 后期望后备 > 兜底自然型；`null` 不参与推断 | `InstCall`/`InstCtor` 严格按此 5 级序求解 `?T_i`；`?null` 遇 `generic_param` 不绑定，按 `D122` 报 `E0345` 并置 `errored = true`（不叠报 `E0312`） | 精确保持现行全部正反例，并按 **`Q1` 选 A** 改正比较位 `id(null) == null/5/o`（`D347`）漏报为 `E0345` |
+| `next/01 §3.5`（`D116`、`D122`、`D347`）泛型实参推断优先级 | 显式实参 > 非可空期望（剥 `! E`）> 实参合一（硬类型优先）> 剥 `?` 后期望后备 > 兜底自然型；`null` 不参与推断 | `InstCall`/`InstCtor` 严格按此 5 级序求解 `?T_i`；`?null`/`?opt_*` 遇 `generic_param` 不绑定，按 `D122` 报 `E0345` 并置 `errored = true`（不叠报 `E0312`） | 精确保持现行全部正反例，并按 **`Q1` 选 A** 改正比较位 `id(null) == null/5/o`（`D347`）漏报为 `E0345` |
 | `next/01 §1.5 IT-5` 多候选关联函数 | 无实参 `W.mk()` 按期望与返回模式筛选唯一提供者；不唯一报 `E0518`（两两重叠不叠报） | `InstCall` 在外层期望已就位时单趟匹配 `matchPat(retPat, want)`，唯一即绑 `implId`，否则当场判重叠并报 `E0518` | 彻底消除 `assocAmbig`/`assocOverlap` 延迟表且保持诊断完全一致 |
 
 ---
@@ -325,28 +379,33 @@ export type Constraint =
      ├─ 1. Phase 1（collect，单趟双向遍历，左深链走显式工作栈）
      │     • 为字面量/空数组/未定泛型槽/无期望壳分配 InferVar
      │     • 沿结构节点（四壳、own、同形元组/数组、new、泛型构造）下推 want 与 discarded
-     │     • 收集 Equal / Compat / Join / Shift / InstCall / InstCtor / TypeSetLit / LiteralCheck
+     │     • 收集 Equal / Compat / Join / PeerEq / Coalesce / Shift / InstCall / InstCtor / TypeSetLit / LiteralCheck
      │     • 产出语句局部会话映射（节点 → InferTy，语句末即销毁；实现口径见 §2.2）
      │
      ├─ 2. Phase 2a（定点约束求解）
-     │     • 迭代消解 Equal / Join / Shift / InstCall / InstCtor / Compat（硬类型与结构约束优先）
-     │     • Free(?null) 遇 Free(?int)/Free(?float) 暂挂，留待 Phase 2b 后再判
+     │     • 迭代消解 Equal / Join / PeerEq / Coalesce / Shift / InstCall / InstCtor / Compat（硬类型与结构约束优先）
+     │     • 壳臂/数组内 Free(?null) ⊔ Free(?int/?float) → Free(?opt_int/?opt_float)（无自然型，兄弟自然型不约束 null）
+     │     • 可空外部约束（T?、带期望的 ??）将 Free(?opt_int/?opt_float) 绑定为 Fixed(T?)（r01～r03、r09 接受）
+     │     • 无外层 want 的 if 壳遇 Fixed(non-Opt) ⊔ Free(?null) 依规则 N.2 在壳 span 报 E0345 且不置 null errored（保 s04）
      │     • 关联函数多候选在此阶段用已知 want 唯一选定 implId
      │
-     ├─ 3. Phase 2b（残余自由变量默认化，G-41 兜底）
-     │     • 所有仍 Free 的 ?int → i64、?float → f64
-     │     • 若有变量被默认化，再跑一轮 Phase 2a 使依赖该变量的 Join / InstCall / InstCtor 收敛
-     │       （含暂挂的 ?null vs i64/f64 → 对每个 null 叶子报 E0345 并置 errored = true）
+     ├─ 3. Phase 2b（整侧 hasNaturalType 门控的自然型默认化，G-41 兜底）
+     │     • 仅对满足 hasNaturalType === true 的独立表达式与 PeerEq 整侧执行默认化（?int → i64、?float → f64）
+     │     • 绝不对 Free(?null) / Free(?opt_int) / Free(?opt_float) 及含它们的容器整侧执行默认化
+     │       （因此 r04/r05/r06 两侧均不默认化；r07/r08/s01/s02 仅右侧有自然型侧默认化为 Fixed(i64)/Fixed([2]i64)）
+     │     • 若有变量被默认化，再跑一轮 Phase 2a 使依赖该变量的 PeerEq / Coalesce / InstCall / InstCtor 收敛
+     │       （r07/r08/s01/s02/s04 经 PeerEq 将非可空 Fixed 下推至左侧 null 叶子 → 报 E0345 并置 errored = true）
      │
      ├─ 4. Phase 2c（未解失败关闭 + 规则校验）
-     │     • 残余未置 errored 的 Free(?null) / Free(empty_array_elem) → 报 E0312
-     │     • 残余 Free(generic_param) → 报 E0345（同原 reportUndet 文案与去重；涉及的 ?null 置 errored = true，不叠报 E0312）
+     │     • 残余未置 errored 的 Free(?null) / Free(?opt_int) / Free(?opt_float) / Free(empty_array_elem)
+     │       → 对其内部每个未定 null 叶子或 [] 报 E0312（r04/r05/r06 各报 E0312 ×2）
+     │     • 残余 Free(generic_param) → 报 E0345（同原 reportUndet 文案与去重；涉及的 ?null/?opt_* 置 errored = true，不叠报 E0312）
      │     • 多候选关联函数未唯一选定（且非重叠）→ 报 E0518
      │     • 跑 LiteralCheck（E0313 / E0345）、Compat 叶子转换链 + 擦除校验（E0203/E0512/E0515/E0216）
      │     • 结算挂起的 E0348（已报实体错误如 E0339/E0515/E0518 时抑制级联）
      │
      └─ 5. Phase 2d（zonk + 一次性 commit）
-           • 将 slots 中每个 InferTy 经 zonk() 彻底消解为规范化 TypeExpr（断言零 InferVar 残留，FC-1）
+           • 将会话映射中每个 InferTy 经 zonk() 彻底消解为规范化 TypeExpr（断言零 InferVar 残留，FC-1）
            • 经唯一出口 effect() 一次性写入 e.ty、e.coerce、e.inst、e.ext（每节点只写 1 次，E36 = 0）
    ```
 
@@ -391,13 +450,13 @@ export type Constraint =
 
 ### 3.5 B.5 诊断不变清单与条数口径（含 `Q1` 选 A 批准的两项预期改正）
 
-本重构遵循“除用户 `Q1` 选 A 批准的两项改正与消除 4 处 `TyCoverageError` 崩溃外，诊断码、Span 位置与条数严格保持不变”原则：
+本重构遵循“除用户 `Q1` 选 A 批准的两项改正与消除 4 处 `TyCoverageError` 崩溃外，诊断码、Span 位置与条数 **100% 保持不变**”原则：
 
 | 诊断码 | 触发场景 | 保持不变（码 / Span / 条数）的机制 |
 | :--- | :--- | :--- |
-| **`E0312`** | 无约束 `null`、`[]`、含无约束无自然型元素的容器/壳 | Phase 2c 仅对未置 `errored` 的残余 `Free(?null)` 与 `Free(empty_array_elem)` 在原字面量 `e.span` 报 `E0312`；合流组存在有自然型成员（如 `s01`/`s02`）或已触发泛型 `D122` `E0345` 时已置 `errored = true`，不叠报 `E0312`；一侧已报实体错误（如 `E0347`）时对侧不级联 `E0312`（沿用 `D34`） |
+| **`E0312`** | 无约束 `null`、`[]`、含无约束无自然型元素的容器/壳 | Phase 2c 仅对未置 `errored` 的残余 `Free(?null)` / `Free(?opt_int)` / `Free(?opt_float)` / `Free(empty_array_elem)` 在原无自然型叶子 `e.span` 报 `E0312`（精准保住 `r04`～`r06` 各 `E0312 ×2` 及无期望 `val a = if c { null } else { 1 }`）；当外部非可空约束已报 `E0345`（如 `r07`/`r08`/`s01`/`s02`）或触发泛型 `D122` `E0345` 时已置 `errored = true`，不叠报 `E0312`；一侧已报实体错误（如 `E0347`）时对侧不级联 `E0312`（沿用 `D34`） |
 | **`E0313`** | 数值字面量越界、精度不足、浮点进整型、移位量越界 | `LiteralCheck` 在变量定型后复用原 `litRangeCheck`/`negLitRangeCheck`（含 `-(128)` 括号例外、类型集逐候选点名后缀、`?float ⊔ Fixed(Int)` 直接报 `E0313`）；**`Q1` 选 A 批准改正（S-3）**：壳内含字面量元组与浮点字面量合流（如 `s03` `(if c { (x, 1) } else { (2.5, 3) }).p1`）由现行 `E0345` 统一报 `E0313`，与 `SH/if/noexp/mix_cont_bad_f` 对齐 |
-| **`E0345`** | 类型不兼容、分支/数组/二元异族、泛型形参冲突/未定、`D122` `null` 进泛型、非引用 `*2` | `Compat`/`Join`/`InstCall` 保留既有位置前缀（`where`）与修复建议（含 `NULL_ARG_FIX`）；**`Q1` 选 A 批准改正（S-5 / `D347`）**：比较位泛型 `null` 实参（`id(null) == null/5/o`）由现行零诊断误收改为报 `E0345`（只报 `E0345`，不叠报 `E0312`）；`D327`（`*2`）由内部崩溃 `TyCoverageError` 转为 `E0345` |
+| **`E0345`** | 类型不兼容、分支/数组/二元异族、泛型形参冲突/未定、`D122` `null` 进泛型、非引用 `*2` | `Compat`/`Join`/`PeerEq`/`InstCall` 保留既有位置前缀（`where`）、报点与条数（含 `r07`/`r08`/`s01` ×1、`s02` ×2、无外层 `want` 的 `if` 壳 `s04` 保持 2 条 `E0345`）与修复建议（含 `NULL_ARG_FIX`）；**`Q1` 选 A 批准改正（S-5 / `D347`）**：比较位泛型 `null` 实参（`id(null) == null/5/o`）由现行零诊断误收改为报 `E0345`（只报 `E0345`，不叠报 `E0312`）；`D327`（`*2`）由内部崩溃 `TyCoverageError` 转为 `E0345` |
 | **`E0346`** | 实参个数不符、显式泛型实参个数不符 | `CallExpr` 在 `collect` 阶段沿用 `userCallee` + `genericArityOf` 校验 |
 | **`E0348`** | 能力缺口（`reportUnprovable`） | 保持 `pendingUnprovable` 挂起至 Phase 2c 结算，若同 `span` 已报 `E0339`/`E0515`/`E0518`/`E0345` 则不叠报（`D17`） |
 | **`E0305` / `E0340` / `E0515`** | 实例化后引用嵌套违例、视图 `typeid`、trait/类型集/Boxable 约束 | 实例化点 `E0515` 在 `InstCall`/`InstCtor` 求解后立判；两阶段 `E0305`/`E0340`/`E0515` 由 `post_inst.ts` 遍历已落盘 `e.inst` 完整复查 |
@@ -406,17 +465,17 @@ export type Constraint =
 | **`E0216` / `E0203` / `E0512`** | 隐式脱壳、视图进拥有容器、`dyn` 缺 `impl` | 全部在 Phase 2c 叶子 `Compat` 转换链产出时调用既有 `reportHeapUnbox` / `checkErasureLeaf` |
 | **`W0305` / `W0306` / `W0307`** | 丢弃位解引用告警、Arena 窄化、`@safe` 冗余 | `discard` 态叶子保留 `warnDiscardedDeref` 调用，不漏不增 |
 
-**诊断条数与重复级联口径（对应评审 S-4 `s04_null_fixed_join_count.jn`）**：
-1. **常规单错误位与多独立叶子位**：诊断码、Span 位置与**条数**严格保持与 `HEAD` 一致——例如 `s01` `(if c { null } else { 1 }) == 1` 报 `E0345 ×1`（`null` 处）、`s02` `(if c { null } else { null }) == 1` 报 `E0345 ×2`（两个 `null` 臂各 1 条）、`eqq(null, null)` 报 `E0345 ×1`。
-2. **现行多趟导致的同一冲突双报点（S-4 类）**：在 `s04` `(if c { null } else { x }) == 1`（`x: i64`）上，`HEAD` 实测报 2 条 `E0345`——第 1 条在壳 span `3:47`（`synth.ts:751` `synthShell` 侧向发“if 两臂类型 `i64` 与 `null` 不相同”），第 2 条在 `null` 叶子 `3:54`（`checkShellRules` 下推 `i64` 到 `null` 臂再发“if 分支：`null` 不能进入 `i64` 位置”）。新求解器统一为单趟后，删除了 `synthShell` 的侧向报错，对这类同一冲突**只保留 `null` 叶子上的 1 条主诊断 `E0345`**（与 `s01` 口径完全统一，拒绝结论与主报码不变）。若 `C-2` 在全仓 6,938 个文件跑 `impact_scan`（按 `文件:行:列 码` 多重集对比）时检出此类由 2 条收敛为 1 条的“其他诊断变化”，须逐条核实确为 `synthShell` 重复级联消除并记入任务日志；**绝不允许借此吞掉任何独立错误或改变接受/拒绝集合**。
+**诊断条数严格保持现状（含 `s04` 保持 2 条 `E0345`，按用户决策 `Q2` 选 A 不扩大范围）**：
+- 所有非白名单程序的诊断码、Span 位置与**条数**均须与 `HEAD` 100% 一致：`r04`～`r06` 各报 `E0312 ×2`、`r07`/`r08`/`s01` 各报 `E0345 ×1`、`s02` 报 `E0345 ×2`、`eqq(null, null)` 报 `E0345 ×1`；
+- 对 **`s04`**（`(if c { null } else { x }) == 1`，`x: i64`）：按 §3.1.3 规则 N.2，无外层 `want` 的 `if` 壳在 `Free(?null) ⊔ Fixed(i64)` 时于壳 span（`3:47`）报第 1 条 `E0345`（`if 两臂类型 i64 与 null 不相同`）且不置 `null` 叶子 `errored`，待 `PeerEq` 下推右侧 `i64` 至 `null` 臂时再于 `null` span（`3:54`）报第 2 条 `E0345`（`if 分支：null 不能进入 i64 位置`）——**精确保持现行 2 条 `E0345`，不引入任何未经批准的条数收敛**。
 
-**本切片全部预期诊断/行为差异封闭清单（仅 6 项，清单外差异必须为 0）**：
-1. **S-3（`Q1` 选 A，`C-2`）**：壳内含字面量元组与浮点字面量合流（`s03`）由 `E0345` → 统一报 `E0313`；
-2. **S-5 / `D347`（`Q1` 选 A，`C-3`）**：比较位泛型 `null` 实参（`d347` `f1`～`f3`）由零诊断误收 → 报 `E0345`；
+**本切片全部预期诊断/行为差异封闭清单（仅 5 项 + 1 项非关闭预警，清单外差异必须为 0）**：
+1. **S-3（`Q1` 选 A，`C-2`）**：壳内含字面量元组与浮点字面量合流（`s03_tuple_lit_float_join.jn`）由 `E0345` → 统一报 `E0313`；
+2. **S-5 / `D347`（`Q1` 选 A，`C-3`）**：比较位泛型 `null` 实参（`d347_generic_null_cmp.jn` `f1`～`f3`）由零诊断误收 → 报 `E0345`；
 3. **`D327`（`C-2`）**：`*2` 由内部崩溃 `TyCoverageError` → 稳定报 `E0345`；
-4. **`D348`（`C-2`）**：四壳作 `.as<T>()` 接收者（`d348`）由内部崩溃 `TyCoverageError` → 零诊断通过；
-5. **`D282` / `D331`（`C-3`）**：`new heap Vec.new()` 与 `Bag { items: Vec.new(), n: 1 }` 由内部崩溃 `TyCoverageError` → 零诊断通过；
-6. **S-4 重复级联收敛（`C-2`）** 与 **`D318` 语句位预警（`C-3`）**：分别对应上述重复 `E0345` 2→1 收敛与不同根 `D318` 语句位可能从 `TyCoverageError` 转为失败关闭 `E0348`（全仓已有 6,938 文件若零命中则实际差异 0）。
+4. **`D348`（`C-2`）**：四壳作 `.as<T>()` 接收者（`d348_shell_cast_recv.jn`）由内部崩溃 `TyCoverageError` → 零诊断通过；
+5. **`D282` / `D331` / `D308`（`C-3`）**：`new heap Vec.new()` 与 `Bag { items: Vec.new(), n: 1 }` 由内部崩溃 `TyCoverageError` → 零诊断通过；`D308` 仅修正类型集泛型体内字面量内部注解 `e.ty`（`i64` → `T`，外部诊断 0 变化）；
+- **非关闭预警项（`C-3`）**：不同根的 **`D318`**（类型集形参上的用户 `impl` 关联函数 `T.mk(...)`）在语句位若命中，可能由 `TyCoverageError` 转为失败关闭 `E0348`（全仓 6,938 文件若零命中则实际差异 0；命中须在 `C-3` 日志单独核对，不关闭 `D318`）。
 
 ---
 
@@ -456,8 +515,8 @@ export type Constraint =
 | **`FC-1`** | 零 `InferVar` 泄露入 AST | `SolveSession.commit()` 对每个写入 `e.ty`/`e.coerce`/`e.inst` 的类型先跑 `assertNoInferVar(ty)` | 抛内部错误 `Error("内部错误：未消解的 InferVar 泄露到 Core AST")` |
 | **`FC-2`** | 单节点单次提交不变式 | `commit()` 写入 `e.ty` 前检查冲突（与 `tyWriteAudit` / `E36` 对齐）；同一节点若已写入不同非空规范化类型立即中止 | 抛内部错误 + `E36 ty_audit --gate` 冲突 = 0 |
 | **`FC-3`** | 固定整型绝不向浮点隐式宽化 | `unifyJoin(Fixed(Int), Free(?float))` 禁止宽化为 `f64`，直接走范围/族错分支 | 稳定报 **`E0313`**，守住 `SH/*/mix_cont_bad` 与 `S2` 反例 |
-| **`FC-4`** | 无自然型字面量必报 `E0312`（且不叠报） | Phase 2c 仅对**未置 `errored`** 的残余 `Free(?null)` 与 `Free(empty_array_elem)` 报 `E0312`，不得回落 `void`/`OPAQUE`；若该变量已在与 `?int`/`?float` 延迟合流（`s01`/`s02`）或泛型 `D122` 中报过 `E0345` 并置 `errored = true`，严禁叠报 `E0312` | 稳定报 **`E0312`**（`null`、`[]`、`(null, 1)`、`[null]`、`[[]]`、`if c { null } else { null }` 等全覆盖），且与 `E0345` 零叠报 |
-| **`FC-5`** | `?null` 绝不参与泛型实参推断（含比较位 `D347`） | `InstCall`/`InstCtor` 遇到 `?null` 实参落在泛型形参位（含比较运算 `id(null) == null/5/o`，**`Q1` 选 A**）时禁止绑定或自绑定 `?T`，沿用 `D122` 报 `E0345` 并标记 `errored = true`（关闭 `D347`） | 稳定报 **`E0345`**（附 `NULL_ARG_FIX` 显式类型实参提示），且不叠报 `E0312` |
+| **`FC-4`** | 无自然型字面量必报 `E0312`（且不叠报） | Phase 2b 绝不对 `hasNaturalType === false` 的 `Free(?null)` / `Free(?opt_int)` / `Free(?opt_float)` / `Free(empty_array_elem)` 整侧默认化；Phase 2c 仅对**未置 `errored`** 的残余无自然型叶子报 `E0312`，不得回落 `void`/`OPAQUE`；若该叶子已在外部非可空约束（`r07`/`r08`/`s01`/`s02`）或泛型 `D122`（`d347`）中报过 `E0345` 并置 `errored = true`，严禁叠报 `E0312` | 稳定报 **`E0312`**（`null`、`[]`、`(null, 1)`、`[null]`、`[[]]`、`if c { null } else { null }`、`r04`～`r06` 等全覆盖），且与 `E0345` 零叠报 |
+| **`FC-5`** | `?null`/`?opt_*` 绝不参与泛型实参推断（含比较位 `D347`） | `InstCall`/`InstCtor` 遇到 `?null` / `?opt_int` / `?opt_float` 实参落在泛型形参位（含比较运算 `id(null) == null/5/o`，**`Q1` 选 A**）时禁止绑定或自绑定 `?T`，沿用 `D122` 报 `E0345` 并标记所涉 `null` 叶子 `errored = true`（关闭 `D347`） | 稳定报 **`E0345`**（附 `NULL_ARG_FIX` 显式类型实参提示），且不叠报 `E0312` |
 | **`FC-6`** | 丢弃位严格复位防漏检 | `ShellContext = discard` 只沿壳的值臂（块尾 & 表达式臂）向下透传；进入条件、被测式、守卫、二元/调用/构造等任何值位操作数时强制复位为 `value` | 若未复位将导致嵌套值位漏报 `E0345`/`E0313`，由 `SH/*/noexp/*` 与撤回刀锁死 |
 | **`FC-7`** | 转换链 `coerce` 仅挂叶子 | `checkShellRules` / `collectShell` 严禁在 `IfExpr`/`MatchExpr`/`CatchExpr`/`BinaryExpr("??")` 壳节点自身写 `ToDyn`/`ToHeapDyn`/`NullLift`/`ResultLift` | 转换链只写于各臂产生值的叶子；违者触发 `E32` 网格 `UAF`/`DOUBLE_DROP` 或 `E31` 断言 |
 | **`FC-8`** | `MatchExpr` 发散与 `never` 分离 | `MatchExpr` 仅在 `matchExhaustive === true` 且全非守卫臂为 `never` 时才定型为 `never`；`CatchExpr` 值类型恒为成功侧解包类型（架构指南坑 6） | 违者报 `E0345` 误拒或漏报 `E0336` |
@@ -487,18 +546,17 @@ export type Constraint =
 5. `E32` 转换网格 v2（3,143 格）；
 6. 至少 1 个新随机种子 `fuzz.ts --n 3000` 生成的全部程序。
 
-**允许差异白名单口径（已纳入 `Q1` 选 A 裁定与评审发现的封闭列表）**：
-- **`C-2` 白名单（仅 4 项）**：
+**允许差异白名单口径（已纳入 `Q1` / `Q2` 选 A 裁定的封闭列表）**：
+- **`C-2` 白名单（仅 3 项）**：
   1. **S-3（`Q1` 选 A）**：壳内含字面量元组与浮点字面量合流（如 `s03_tuple_lit_float_join.jn` `(if c { (x, 1) } else { (2.5, 3) }).p1`）由现行 `E0345` → 统一报 **`E0313`**（与 `SH/if/noexp/mix_cont_bad_f` 对齐）；
   2. **`D327`**：非引用解引用字面量 `*2` 由内部崩溃 `TyCoverageError` → 稳定报 **`E0345`**；
-  3. **`D348`**：四壳（`if`/`match`/`catch`/`??`）作 `.as<T>()` 接收者（`d348_cast_shell_receiver.jn`）由内部崩溃 `TyCoverageError` → 零诊断通过且接收者/转换节点 `e.ty` 落定；
-  4. **S-4 重复级联收敛**：仅限 `synthShell` 侧向报错导致的同一冲突双报 `E0345`（如 `s04_null_fixed_join_count.jn` 2→1）收敛为叶子主报 1 条；每例须在 `C-2` 任务日志逐条核实并登记，绝不改变接受/拒绝集合或吞掉独立错误。
-- **`C-3` 白名单（仅 4 项）**：
+  3. **`D348`**：四壳（`if`/`match`/`catch`/`??`）作 `.as<T>()` 接收者（`d348_shell_cast_recv.jn`）由内部崩溃 `TyCoverageError` → 零诊断通过且接收者/转换节点 `e.ty` 落定。
+- **`C-3` 白名单（仅 3 项 + 1 项非关闭预警）**：
   1. **S-5 / `D347`（`Q1` 选 A）**：比较运算位泛型 `null` 实参（`d347_generic_null_cmp.jn` `f1`～`f3`：`id(null) == null / 5 / o`）由现行零诊断误收 → 按 `next/01 §3.5`（`D122`）报 **`E0345`**（且不叠报 `E0312`）；
   2. **`D282` / `D331`**：`new heap Vec.new()` 与 `Bag { items: Vec.new(), n: 1 }` 由内部崩溃 `TyCoverageError` → 零诊断通过且 `e.ty` / `e.inst.ctor` 落定；
   3. **`D308`**：类型集泛型体内字面量 `e.ty` 由 `i64` → 类型集形参 `T`；
-  4. **`D318` 语句位预警（非关闭项）**：不同根的 `D318`（借用/非借用模式串语句位）若在 `solver_diff` / `impact_scan` 命中，可能从 `TyCoverageError` 崩溃变为失败关闭 `E0348`（若全仓 6,938 文件零命中则实际差异 0；若命中须在 `C-3` 日志单独注记，不关闭 `D318`）。
-- **白名单之外**：其余全部节点 `ty`/`coerce`/`inst` 与诊断差异必须为 **0**。
+  4. **`D318` 语句位预警（非关闭项）**：不同根的 `D318`（类型集形参上的用户 `impl` 关联函数 `T.mk(...)`）在语句位若命中 `solver_diff` / `impact_scan`，可能从 `TyCoverageError` 崩溃变为失败关闭 `E0348`（若全仓 6,938 文件零命中则实际差异 0；若命中须在 `C-3` 日志单独注记，不关闭 `D318`）。
+- **白名单之外**：其余全部节点 `ty`/`coerce`/`inst` 与诊断（含码、位置与条数，包括 `s04` 的 2 条 `E0345`）差异必须为 **0**。
 
 ---
 
@@ -536,7 +594,7 @@ export type Constraint =
 
 | 实施单 | 撤回刀（每刀只改一处） | 预期变红门禁 / 用例 |
 | :--- | :--- | :--- |
-| **`C-1`** | **M1-1**：把 `unifyJoin(Fixed(Int), Free(?float))` 改为宽化 `f64`；<br>**M1-2**：把 `Free(?null)` 遇 `generic_param` 改为直接绑定 `?T := ?null`（或取消 `errored = true` 导致叠报 `E0312`）；<br>**M1-3**：把 `Free(?null) ⊔ Free(?int)` 改为当场报 `E0312` 而非延后至 Phase 2b 报 `E0345`；<br>**M1-4**：在 `solver_diff.ts` 故意注入一处 `ty` 差异检查其退出码 | `M1-1` / `M1-2` / `M1-3` 令 `tests/sema/solver_tests.ts` 对应单元测试转红；`M1-4` 令 `solver_diff.ts` 退出非 0 |
+| **`C-1`** | **M1-1**：把 `unifyJoin(Fixed(Int), Free(?float))` 改为宽化 `f64`；<br>**M1-2**：把 `Free(?null)` 遇 `generic_param` 改为直接绑定 `?T := ?null`（或取消 `errored = true` 导致叠报 `E0312`）；<br>**M1-3**：把 `Free(?null) ⊔ Free(?int)` 改为“当场报 `E0312`”或“Phase 2b 兜底成 `i64` 后强报 `E0345`”（破坏 `Free(?opt_int)` 无自然型与 `hasNaturalType` 整侧门控）；<br>**M1-4**：在 `solver_diff.ts` 故意注入一处 `ty` 差异检查其退出码 | `M1-1` / `M1-2` / `M1-3` 令 `tests/sema/solver_tests.ts` 对应单元测试（含 `r01`～`r10` 与 `s01`～`s04` 14 格约束模型测试）转红；`M1-4` 令 `solver_diff.ts` 退出非 0 |
 | **`C-2`** | **M2-1**：撤回 `collectShell` 中 `discard` 态向嵌套值臂透传（改为始终传 `value`）；<br>**M2-2**：撤回 Phase 2b 残余 `?int`/`?float` 自然型默认化；<br>**M2-3**：撤回 `FC-9`（`UnaryExpr("*")` 对字面量跳过报错直接 `return`）；<br>**M2-4**：把 `Join` 对 `Fixed(Int) ⊔ Free(?float)` 改为宽化 `f64`（或回退到 `E0345`）；<br>**M2-5**：撤回 `FC-11` 中 `CastExpr` 经求解器向壳接收者传上下文并写 `e.ty`（回归 `D348`） | `M2-1` 令 `SH/*/nest_disc/cross_fam` 4 格变红；`M2-2` 令 `G-41` 正例语料与 `SH/*/noexp/lit` 变红；`M2-3` 令 `D327` 反例语料变红（`TyCoverageError`）；`M2-4` 令 `SH/*/noexp/mix_cont_bad_f` 与 `s03`（`Q1` 选 A）反例变红；`M2-5` 令 `D348` 正例语料变红（`TyCoverageError`） |
 | **`C-3`** | **M3-1**：撤回 `NewExpr` 向操作数下推 `expected.inner`（回归 `D282`）；<br>**M3-2**：撤回 `ConstructExpr` 提交自身 `e.ty`（回归 `D331`）；<br>**M3-3**：撤回 `TypeSetLit` 将 `?int` 绑定为 `T`（改回落 `i64`，回归 `D308`）；<br>**M3-4**：撤回 `InstCall` 多候选关联函数当场报 `E0518`；<br>**M3-5**：撤回 `FC-5` 比较位泛型 `null` 实参禁自绑定与 `D122` 报 `E0345`（回归 `D347`） | `M3-1` 令 `D282` 语料变红；`M3-2` 令 `D331` 语料变红；`M3-3` 令 `D308` 专项 AST 断言单测变红；`M3-4` 令 `E0518` 语料全红；`M3-5` 令 `D347`（`Q1` 选 A）反例语料变红（零诊断误收） |
 | **`C-4`** | **M4-1**：将左深二元树显式工作栈切回直接递归 `collectExpr(e.left)`；<br>**M4-2**：在 `settleOptChains` 切回递归并跑深链探针 | `M4-1` 令新增 `D139` 深度单测（≥ 1,500 项）报 `RangeError: Maximum call stack size exceeded`；`M4-2` 令深链单测爆栈或超限 |
@@ -549,7 +607,7 @@ export type Constraint =
 
 | 切片 ID | 范围与核心交付物 | 文件归属 | 依赖与并行性 | 预计规模（目标值，待实测） | 本单关闭台账 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`C-1`**<br>求解器底座 + 离线双树对拍工具 | ① 新建 `verify/decl_check/solver.ts`（`InferTy`、`InferVar`、Union-Find、7 类约束、对称 `unifyJoin`、定点求解、残余默认化、`zonk` 与 `FC-1`/`FC-3`/`FC-4`/`FC-5` 断言），不接入主流程；<br>② 补齐求解器独立单元测试 `tests/sema/solver_tests.ts`（覆盖格律交换律/结合律、容器嵌套、类型集、`D116`/`D122`）；<br>③ 新建只读离线对拍工具 `compiler/tools/solver_diff.ts`（覆盖 `spec_corpus`/35 号/`library`/`benchmarks`/`SH/`/网格/`fuzz`） | 新建：`verify/decl_check/solver.ts`、`tests/sema/solver_tests.ts`、`tools/solver_diff.ts`；微改：`tools/regress.ts`（接入求解器单测） | **前置首单**（与现行检查器零侵入，零行为变化） | 约 4 文件，~700 行（目标值，待实测） | —（铺垫） |
+| **`C-1`**<br>求解器底座 + 离线双树对拍工具 | ① 新建 `verify/decl_check/solver.ts`（`InferTy`、`InferVar` 含 `?opt_int`/`?opt_float`、`hasNaturalType`、Union-Find、封闭约束集、对称 `unifyJoin`、`PeerEq`/`Coalesce`、定点求解、门控残余默认化、`zonk` 与 `FC-1`/`FC-3`/`FC-4`/`FC-5` 断言），不接入主流程；<br>② 补齐求解器独立单元测试 `tests/sema/solver_tests.ts`（覆盖格律交换律/结合律、`r01`～`r10` 与 `s01`～`s04` 14 格约束模型、容器嵌套、类型集、`D116`/`D122`）；<br>③ 新建只读离线对拍工具 `compiler/tools/solver_diff.ts`（覆盖 `spec_corpus`/35 号/`library`/`benchmarks`/`SH/`/网格/`fuzz`） | 新建：`verify/decl_check/solver.ts`、`tests/sema/solver_tests.ts`、`tools/solver_diff.ts`；微改：`tools/regress.ts`（接入求解器单测） | **前置首单**（与现行检查器零侵入，零行为变化） | 约 4 文件，~700 行（目标值，待实测） | —（铺垫） |
 | **`C-2`**<br>字面量、容器与控制流四壳统一迁移 + 退役 `FlexMask` | ① 将标量/负号字面量、二元/移位/比较/区间、元组/数组字面量、`UnaryExpr("*")`（关 `D327`）、`CastExpr` 壳接收者（关 `D348`）与四壳（`if`/`match`/`catch`/`??` 统一 `ShellContext`）切入 `solver.ts`；<br>② 落实 **`Q1` 选 A（S-3）**：壳内含字面量元组与浮点字面量合流统一报 `E0313`；<br>③ 彻底删除 `FlexMask`/`FlexType`/`fixedFlex`/`joinFlexFallbackTy`/`unifyFlexForParam`/`resolveExprTypeFlex`（132 处清零）；<br>④ 全量跑 `solver_diff.ts` + `impact_scan.ts` + `SH/` 88 格，补齐 `D327` / `s03` 反例与 `D348` 正例语料 | `verify/decl_check/{solver,check,synth,compat,literals,operators,call_sig,unprovable}.ts`、`tests/spec_corpus/{E0313,E0345,pass}/` | 依赖 **`C-1`** | 约 9 文件，净变动约 -350 行（删旧补丁 > 新增，目标值，待实测） | **`D327`**、**`D348`** |
 | **`C-3`**<br>单趟实例化、退役 `D41` 四表 + 关 `D308`/`D282`/`D331`/`D347` | ① 将 `CallExpr`、`ConstructExpr`、`NewExpr`、单元变体 `FieldExpr`、泛型函数名作值 `IdentExpr` 切入单趟 `InstCall`/`InstCtor`；<br>② 落实 **`Q1` 选 A（S-5 / `D347`）**：比较位泛型 `null` 实参（`id(null) == null/5/o`）按 `D122` 报 `E0345` 且不叠报 `E0312`；<br>③ 彻底删除 `callInst`/`ctorInst`/`assocAmbig`/`assocOverlap` 四张记账表及 `noteCall`/`noteCtor`/`mergeArgs`/`NotePrio` 与 `decl_rules.ts:874-923` 延后结算；<br>④ `post_inst.ts` 改为直接遍历 Core AST `e.inst`；<br>⑤ 落地 `TypeSetLit` 将类型集泛型体内字面量 `e.ty` 提交为 `T`（关 `D308`）并核验 `gen.ts`；<br>⑥ 补 `D282`/`D331`/`D308` 正例与 `D347` 反例语料（一分支一文件）及 AST 断言单测 | `verify/decl_check/{solver,context,call_sig,operators,check,decl_rules,post_inst,probe_guard,unprovable}.ts`、`tests/spec_corpus/`、`tests/sema/` | 依赖 **`C-2`** | 约 11 文件，净变动约 -250 行（`D41` 四表 `4 → 0`，目标值，待实测） | **`D41`**、**`D308`**、**`D282`**、**`D331`**、**`D347`** |
 | **`C-4`**<br>显式工作栈根治 `D139` + 性能实测与收尾 | ① 将 `solver.ts` `collect` 主循环（二元链/字段链/方法链）、`settleOptChains`、`post_inst.ts` 遍历改为显式堆工作栈；<br>② 实测 `D139` 栈深极限（目标 `decl_check` ≥ 2,000 项）并补专项单测；<br>③ 实测 B.7 耗时/内存对照与 C.3 最终 `patch_census`；<br>④ 全量清理残留无用辅助函数与注释 | `verify/decl_check/{solver,synth,literals,post_inst}.ts`、`tests/sema/` | 依赖 **`C-3`** | 约 5 文件，~250 行（目标值，待实测） | **`D139`** |
@@ -589,14 +647,12 @@ export type Constraint =
 
 无。
 
-> **说明**：首轮独立评审提起的语义分歧 `Q1`（S-3 壳内含字面量元组与浮点合流报 `E0313` vs 保持 `E0345`；S-5 / `D347` 比较位泛型 `null` 实参报 `E0345` vs 保持误收）已由用户于 2026-12-02 拍板**选 A**（两处都按规范和一致性改正并记入 `C-2`/`C-3` 预期差异白名单，见 [`T-20261202-slice-c-solver-design_Q1.md`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md)），已全部落入本 v2 设计卡；除此外未发现新的规范空白或语义分歧。按交接单约定，**§6.1 拆单方案（`C-1`～`C-4`）与 §6.3 实施窗口选择（方案 1 vs 方案 2）**将在本 v2 设计卡通过独立评审复核后、起草切片 C 实施单前呈报用户确认，不阻塞本设计评审流程。
+> **说明**：首轮独立评审提起的语义分歧 `Q1`（S-3 壳内含字面量元组与浮点合流报 `E0313` vs 保持 `E0345`；S-5 / `D347` 比较位泛型 `null` 实参报 `E0345` vs 保持误收）已由用户于 2026-12-02 拍板**选 A**（见 [`Q1`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md)）；第 2 轮返工熔断 `Q2` 已由用户拍板**选 A**（按复核报告修好 `?null` 与数值字面量合流规则并手推 `r01`～`r10`/`s01`～`s04`；删掉 S-4 保持现行 2 条 `E0345`，不扩大范围，见 [`Q2`](../orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md)）。上述裁定已全部落入本 v3 设计卡，除此外未发现新的规范空白或语义分歧。按交接单约定，**§6.1 拆单方案（`C-1`～`C-4`）与 §6.3 实施窗口选择（方案 1 vs 方案 2）**将在本 v3 设计卡通过独立评审复核后、起草切片 C 实施单前呈报用户确认，不阻塞本设计评审流程。
 
 ## 请验收线确认项
 
-> v1 原 4 项（A.3 `r15-s4-accepted` 基线、A.5 原 6 条分类与 `D250` 核实、C.1 离线对拍零 `Txx`、C.3 分层补丁目标）已在首轮评审报告 [`2026-12-02_slice_c_solver_design_acceptance.md`](../tests/2026-12-02_slice_c_solver_design_acceptance.md) §8 确认。本轮 v2 返工请重点复核以下 5 项：
+> v1 原 4 项与 v2 已通过的 7 项（`Q1` 选 A 两项、`noteCall`/`noteCtor` 21、`slots` 诚实计账、`D347`/`D348` 归类、`?null ⊔ ?T` 不叠报 `E0312`）已在[`首轮评审报告`](../tests/2026-12-02_slice_c_solver_design_acceptance.md)与[`复核报告`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) §2 确认。本轮 v3 返工请重点复核以下 3 项：
 
-1. **`Q1` 选 A 两项裁定完整落位**：确认 S-3（`s03_tuple_lit_float_join.jn` 由 `E0345` → `E0313`，归 `C-2`）与 S-5 / `D347`（`d347_generic_null_cmp.jn` 由误收 → `E0345`，归 `C-3`）已一致落入 §3.1.3–3.1.4、§3.5、§4（`FC-5`）、§5.1 白名单、§5.4 撤回刀（`M2-4`/`M3-5`）与 §6.1 拆单表。
-2. **`Free(?null)` 合一行修复与 `errored` 防叠报**：确认 §3.1.3 与 §3.2 修订后的规则——`Free(?null) ⊔ Free(?int/?float)` 延后至 Phase 2b 按实测报 `E0345`（`s01` ×1、`s02` ×2）且置 `errored = true`、`Free(?null) ⊔ Free(?T generic_param)` 走 `D122` 报 `E0345` 且置 `errored = true`——既对齐 `core/01 §1.1` 与 `s01`/`s02` 探针，又彻底消除 Phase 2c 叠报 `E0312` 的矛盾。
-3. **B.5 诊断条数口径（S-4 `s04_null_fixed_join_count.jn`）**：确认 §3.5 与 §5.1 对 `synthShell` 侧向报错导致的同一冲突双报 `E0345`（2→1 收敛为叶子主报 1 条）的边界规定（须在 `C-2` 日志逐条核实，常规单/多独立叶子条数不变、绝不改变接受/拒绝集合）。
-4. **`D347` / `D348` 入账与 `D318` 语句位预警**：确认 A.5 盘点由 12 条扩展至 14 条（纳入关闭由 6 条更新为 **8 条**：`C-2` 关 `D327`/`D348`，`C-3` 关 `D41`/`D308`/`D282`/`D331`/`D347`，`C-4` 关 `D139`），且 §1.5 与 §5.1 白名单已预先注记不同根 `D318` 在语句位可能由 `TyCoverageError` 转为失败关闭 `E0348` 的预警。
-5. **实测计数勘误与 `patch_census` 诚实计账**：确认 §1.2 `noteCall`/`noteCtor` 实测调用点已由 24 修正为 **21**；§2.2 与 §5.3 已删除“规避 `patch_census` 正则计数”表述，如实给出 `Map<Expr, InferTy>`（`decl_check*` `T ≤ 1`、全仓 `T ≤ 6`，配 SOP §4.1 说明）与线性 `slots` 数组（纯性能/局部性考量，`decl_check*` `T = 0`、全仓 `T ≤ 5`）两套口径。
+1. **`Free(?null) ⊔ Free(?int/?float)` 重写为无自然型 `Free(?opt_int/?opt_float)` + 14 探针逐格手推**：确认 §3.1.1～§3.1.4、§3.2、§3.5、`FC-4` 与 `M1-3` 已完整落地“兄弟字面量自然型不约束 `null`、整侧 `hasNaturalType` 门控 Phase 2b 兜底、外部约束决定接受/`E0345`/`E0312`”三分支模型，且 §3.1.3 表 2 中 `rework/r01`～`r10` 与 `s01`～`s04` 全部 14 格手推结果与 `HEAD = b0381a12`（及 `s03` 的 `Q1` 选 A）逐格吻合。
+2. **删除未经批准的 S-4 条数收敛，保持 `s04` 现行 2 条 `E0345`**：确认卷首定位铁律、§3.1.3 规则 N.2、§3.5 B.5 与 §5.1 `C-2` 白名单已彻底移除 S-4，明确 `s04` 保持 2 条 `E0345`，不扩大本切片语义改动范围。
+3. **三处小误修正**：确认 §5.1 `C-2` 白名单第 3 项探针名已修正为 `d348_shell_cast_recv.jn`、§5.1 `C-3` 白名单第 4 项与 §3.5 中 `D318` 描述已修正为“类型集形参上的用户 `impl` 关联函数 `T.mk(...)`”，卷首定位铁律与封闭清单已同步收口。
