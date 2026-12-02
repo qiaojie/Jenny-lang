@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 独立验收与对齐基准（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,7 +24,7 @@
 | P01 | T-20261202-slice-c-solver-design | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告写到 docs/tests/<日期>_slice_c_sol | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
 | P02 | T-20261202-slice-c-solver-design | 切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的：切片 C 的定位是“不改语言语义”的检 | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
 | P03 | T-20261202-slice-c-solver-design | 第 2 轮验收仍要求返工，未满足自动续返工条件：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍要求返工：验收线退回。未自动续返工的 | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
-| P04 | T-20261202-slice-c-solver-design | 切片 C 设计卡 v3 复核：Q2 三项返工全部落实（14 探针与 HEAD 逐格一致，S-4 已删），但对抗探针发现基：切片 C 设计卡 v3 已完成用户 Q | 低 | 待处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
+| P04 | T-20261202-slice-c-solver-design | 切片 C 设计卡 v3 复核：Q2 三项返工全部落实（14 探针与 HEAD 逐格一致，S-4 已删），但对抗探针发现基：切片 C 设计卡 v3 已完成用户 Q | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -36,7 +36,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261202-slice-c-solver-design | 规范裁定：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的 | 已拍板 | 选 A：两处都按规范和一致性改正 | [decisions/T-20261202-slice-c-solver-design_Q1.md](decisions/T-20261202-slice-c-solver-design_Q1.md) |
 | Q02 | T-20261202-slice-c-solver-design | 返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件 | 已拍板 | 选 A：按复核报告修好 ?null 与数值字面量合流规则并手推 r01-r10/s01-s04；删掉 S-4 保持现行 2 条  | [decisions/T-20261202-slice-c-solver-design_Q2.md](decisions/T-20261202-slice-c-solver-design_Q2.md) |
-| Q03 | T-20261202-slice-c-solver-design | 规范裁定：切片 C 设计卡 v3 复核：Q2 三项返工全部落实（14 探针与 HEAD 逐格一致，S-4 已删），但对抗探针发现基 | 待拍板 | — | [decisions/T-20261202-slice-c-solver-design_Q3.md](decisions/T-20261202-slice-c-solver-design_Q3.md) |
+| Q03 | T-20261202-slice-c-solver-design | 规范裁定：切片 C 设计卡 v3 复核：Q2 三项返工全部落实（14 探针与 HEAD 逐格一致，S-4 已删），但对抗探针发现基 | 已拍板 | 选 A：本单收尾并批准 D349 按规范改正 | [decisions/T-20261202-slice-c-solver-design_Q3.md](decisions/T-20261202-slice-c-solver-design_Q3.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -142,6 +142,12 @@
 - **做了什么**：实施方按你的 Q2 决定重写了“null 和数字写在同一个 if 或数组里”的规则，删掉了未经批准的条数改动。我逐格复核的 14 个场景都和现行编译器一致，设计卡主体已经可以收尾。复核中又发现一个现有编译器的漏洞：`val r: i64? = if c { null } else { 1.5 }` 能通过检查，运行时才出类型错。新规则会顺手修好它，但它不在你批准的改动清单里，需要你点头。另外有一处报错条数还对不上，这块规则已经第三次在边角出偏差，我建议不再让设计卡逐条描述现行编译器的报错细节，改由实施时的逐节点对拍工具来兜底。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m35s · 测试耗时 0s · Token 3.71M（in 26 / out 25.9k / think 7.1k / cache 3.63M） · $1.68 · 14 轮
 - **相关产出**：提交 `0c1487f7` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/a3_null_shell_cmp_null.jn](../../../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/a3_null_shell_cmp_null.jn)（共 4 个探针文件） · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+
+#### 步骤 12：人工决策 Q3（选 A）（2026-12-02 18:35:21 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：本单收尾并批准 D349 按规范改正。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md](decisions/T-20261202-slice-c-solver-design_Q3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -149,7 +155,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：当前等待你拍板（规范裁定：切片 C 设计卡 v3 复核：Q2 三项返工全部落实（14 探针与 HEAD 逐格一致，S-4 已删），但对抗探针发现基）。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 1h19m（Agent 1h7m + 测试 12m44s）
 - **累计 Token 与费用**：agy 1.66M · claude 13.02M ($8.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)

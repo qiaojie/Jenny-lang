@@ -197,3 +197,12 @@
 - **复核方 / 日期：** `claude-acceptance`，2026-12-02（返工第 2 轮复核，对象 `533b7e25`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework2.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md)，探针 [`rework2/`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/)
 - **已落实：** `Q2` 三项返工全部到位：`?null` 合流改为无自然型的 `?opt_int` / `?opt_float` 加 `hasNaturalType` 门控；14 个探针手推与 HEAD 逐格一致（`s03` 按 `Q1` 改报 E0313）；S-4 已删，`s04` 保持 2 条；`d348` 探针名与 `D318` 描述已改正。
 - **挂起原因：** ① 新登记基线健全性缺陷 `D349`（`val r: i64? = if c { null } else { 1.5 }` 等，检查放行、`jrt` 运行期 `illtyped`）。v3 规则会自然修好它，但它不在用户批准的白名单内，需要用户点头。② `a3`（`(if c { null } else { x }) == null`）上 v3 规则比 HEAD 多报 E0312。这是 `?null` 建模第三次出现边角偏差，按铁律 5 建议不再让设计卡逐条枚举 HEAD 级联细节，改由实施单的 `solver_diff` 兜底。
+
+---
+
+## 人工决策记录（Q3：切片 C 设计卡 v3 复核：Q2 三项返工全部落实（14 探针与 HEAD 逐格一致，S-4 已删），但对抗探针发现基）
+
+- **选择：** A（本单收尾并批准 D349 按规范改正：设计卡 v3 按已验收收尾；D349 作为第 3 项按规范改正，列入 C-2 白名单并随 C-2 关闭；HEAD 级联条数细节（含 a3）不再要求设计卡枚举，由 C-2 的 solver_diff 零差异门禁兜底、实施中逐条对齐 HEAD；这三条写进交接单补充要求，起草 C-1/C-2 时同步更新设计卡）；动作：resume（→ ACCEPTING）
+- **说明：** 本单收尾并批准 D349 按规范改正
+- **拍板人与时间：** human，2026-12-02 18:35:21 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md`
