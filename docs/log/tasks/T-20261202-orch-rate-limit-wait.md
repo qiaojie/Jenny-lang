@@ -91,4 +91,5 @@
 
 ## preflight
 
-（见下）
+- `node tools/preflight.ts --task T-20261202-orch-rate-limit-wait --base develop`（HEAD `8aa3d0eb`）：退出码 0（1–5 PASS，6–9 SKIP：改动未触及 `compiler/`、`library/`、规范、台账与 `formal/`）。
+- 唯一一条 WARN 来自另一个批次 `B-20261202-std-prep-frontend` 的 `plan.md` 状态列（该批次正在后台运行），与本单无关，没有改。
