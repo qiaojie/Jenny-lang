@@ -497,6 +497,8 @@ export interface GcHost {
   readonly withInFlightValue?: <T>(v: Value, tag: string, site: string, fn: () => T) => T;
   /** S2.7-1（核对补充 1）：致命故障码判定（由 jrt.ts 提供并经 E18 与 registry.gen.ts PANIC_LEVELS 漂移守卫锁死） */
   readonly isFatalFaultCode?: (faultCode: string) => boolean;
+  /** D332：致命拆除中止时的单一诊断发射回调（由 jrt.ts emitTeardownDiag 提供，仅首次转入 Fatal 时调用） */
+  readonly emitTeardownDiag?: (code: string, site: string) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -785,11 +787,11 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
   if (domain.destroying) return;
 
   domain.destroying = true;
+  const prevInFinalizer = domain.inFinalizer;
   domain.inFinalizer = true;
   const prevTeardownFaulting = domain.teardownFaulting;
   const prevInFlightTeardownFault = domain.inFlightTeardownFault;
   let firstFault: Fault | null = null;
-  let escalatedTeardownFault: Fault | null = null;
   try {
     while (domain.destroyQueue.length > 0) {
       const cur = domain.destroyQueue.shift()!;
@@ -810,29 +812,39 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
           host.dropValue(cur.cell.value, site);
         }
       } catch (err) {
-        if (err instanceof Fault) {
-          // next/03 §4.2 末段四步处置：完成 cur 入待归还队列、转入故障拆除态、排空剩余析构队列，
-          // 期间再次故障按 core/04 §7.6 升格为致命级 FAULT_DURING_TEARDOWN
-          if (firstFault === null && (!prevTeardownFaulting || err === prevInFlightTeardownFault)) {
-            firstFault = err;
-            domain.teardownFaulting = true;
-            if (domain.inFlightTeardownFault === null) {
-              domain.inFlightTeardownFault = err;
-            }
-          } else if (escalatedTeardownFault === null) {
-            escalatedTeardownFault = new Fault(
-              "FAULT_DURING_TEARDOWN",
-              `析构队列故障拆除期间再次触发故障：${err.message}`,
-              site,
-            );
-          }
-        } else {
+        if (!(err instanceof Fault)) {
           cur.cell.state = "moved";
           cur.cell.dead = true;
           cur.cell.gen++;
           domain.pendingFree.push(cur);
           throw err;
         }
+        // FC-D332-2（core/04 §7.6 C-45）：自身已登记为致命级的故障（含内层 dropValue 已升格的 FAULT_DURING_TEARDOWN）
+        // 照报原名立即中止；cur 未完成析构故不推入 pendingFree，剩余队列保留在 destroyQueue
+        if (isFatalSweepFault(host, err.fault)) {
+          cur.cell.state = "moved";
+          cur.cell.dead = true;
+          cur.cell.gen++;
+          commitTeardownFatal(domain, err, site, host.emitTeardownDiag);
+          throw err;
+        }
+        // FC-D332-3（D332 / K7-D4）：经唯一入口判定二次可恢复故障 → 立即升格 FAULT_DURING_TEARDOWN 并中止，
+        // 不再析构当前对象剩余字段与队列其余对象，cur 不推入 pendingFree
+        if (isSecondRecoverableTeardownFault(domain, err, firstFault)) {
+          cur.cell.state = "moved";
+          cur.cell.dead = true;
+          cur.cell.gen++;
+          const fatal = new Fault(
+            "FAULT_DURING_TEARDOWN",
+            `析构队列故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
+            site,
+          );
+          commitTeardownFatal(domain, fatal, site, host.emitTeardownDiag);
+          throw fatal;
+        }
+        // next/03 §4.2 末段第 1～3 步（首次可恢复故障或同一在途故障续抛）：完成 cur 入待归还队列并转入故障拆除态继续排空
+        firstFault = err;
+        markInFlightTeardownFault(domain, err);
       }
       cur.cell.state = "moved";
       cur.cell.dead = true;
@@ -841,11 +853,10 @@ export function gcRelease(host: GcHost, ref: GcRefV, site: string): void {
     }
   } finally {
     domain.destroying = false;
-    domain.inFinalizer = false;
+    domain.inFinalizer = prevInFinalizer;
     domain.teardownFaulting = prevTeardownFaulting;
     domain.inFlightTeardownFault = prevInFlightTeardownFault;
   }
-  if (escalatedTeardownFault !== null) throw escalatedTeardownFault;
   if (firstFault !== null) throw firstFault;
 }
 
@@ -2756,8 +2767,7 @@ export function sweepDetachEdge(
     if (state.faultCount === 0) {
       state.faultCount = 1;
       state.firstFault = err;
-      domain.teardownFaulting = true;
-      if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
+      markInFlightTeardownFault(domain, err);
       return { outcome: "RECOVERABLE_FAULT", fault: err };
     }
     state.faultCount = 2;
@@ -2898,8 +2908,7 @@ export function sweepTeardownField(
     if (state.faultCount === 0) {
       state.faultCount = 1;
       state.firstFault = err;
-      domain.teardownFaulting = true;
-      if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
+      markInFlightTeardownFault(domain, err);
       plan.teardownFieldCursor = fieldIdx;
       state.itemCursor = objId;
       state.fieldCursor = fieldIdx;
@@ -3086,6 +3095,52 @@ export function gcCollectCycles(
 // ---------------------------------------------------------------------------
 
 /**
+ * 全运行时唯一二次可恢复故障判定入口（D332 / D333 根本收敛）：
+ * 区分“同一在途可恢复故障沿嵌套析构帧上抛”与“故障拆除态下新触发的二次可恢复故障”。
+ */
+export function isSecondRecoverableTeardownFault(
+  domain: JnGcHeapDomain,
+  err: Fault,
+  localFirstFault: Fault | null,
+): boolean {
+  if (localFirstFault !== null && err !== localFirstFault) return true;
+  return domain.teardownFaulting && err !== domain.inFlightTeardownFault;
+}
+
+/** 全运行时唯一在途故障拆除态登记入口 */
+export function markInFlightTeardownFault(domain: JnGcHeapDomain, err: Fault): void {
+  domain.teardownFaulting = true;
+  if (domain.inFlightTeardownFault === null) {
+    domain.inFlightTeardownFault = err;
+  }
+}
+
+/**
+ * 全运行时统一致命拆除落盘入口（FC-D332-2 / FC-D332-3 / 核对补充 #1）：
+ * 同步写入 teardownCursor Fatal 终态与 claimedFullCleanup=false；仅在首次从非 Fatal 转入 Fatal 时发射诊断，
+ * 避免内层 gcRelease 与外层 unwindForFaultTeardown / recordTeardownFault / syncCursorFromSweepStep 重复写 diag_event。
+ */
+export function commitTeardownFatal(
+  domain: JnGcHeapDomain,
+  fatal: Fault,
+  site: string,
+  onFatalDiag?: (code: string, site: string) => void,
+): void {
+  const cursor = domain.teardownCursor;
+  const firstFatal = cursor.phase !== "Fatal";
+  cursor.phase = "Fatal";
+  cursor.fatalCode = fatal.fault;
+  cursor.fatalFault = fatal;
+  cursor.claimedFullCleanup = false;
+  if (fatal.fault === "FAULT_DURING_TEARDOWN" && cursor.faultCount < 2) {
+    cursor.faultCount = 2;
+  }
+  if (firstFatal) {
+    onFatalDiag?.(fatal.fault, site);
+  }
+}
+
+/**
  * 统一故障落点（设计卡 §0.3 B / K7-D4）：全阶段（第 2.1 / 2.2 / 2.3 / 5 步）共用同一套首次/二次/致命判定。
  * - 非 Fault（Violation / 断言）原样抛出、绝不吞掉或续做；
  * - 自身致命级故障（JN_GC_FATAL_FAULT_CODES）立即置 phase="Fatal" 照报原名即停；
@@ -3104,35 +3159,23 @@ export function recordTeardownFault(
   }
   const cursor = domain.teardownCursor;
   if (isFatalSweepFault(host, err.fault)) {
-    cursor.phase = "Fatal";
-    cursor.fatalCode = err.fault;
-    cursor.fatalFault = err;
-    cursor.claimedFullCleanup = false;
-    if (err.fault === "FAULT_DURING_TEARDOWN" && cursor.faultCount < 2) {
-      cursor.faultCount = 2;
-    }
-    onFatalDiag?.(err.fault, site);
+    commitTeardownFatal(domain, err, site, onFatalDiag);
     return { outcome: err.fault, fault: err };
   }
   if (cursor.faultCount === 0) {
     cursor.faultCount = 1;
     cursor.firstFault = err;
     cursor.teardownMode = "FaultTeardown";
-    domain.teardownFaulting = true;
-    if (domain.inFlightTeardownFault === null) domain.inFlightTeardownFault = err;
+    markInFlightTeardownFault(domain, err);
     return { outcome: "RECOVERABLE_FAULT", fault: err };
   }
-  cursor.faultCount = 2;
-  cursor.phase = "Fatal";
-  cursor.fatalCode = "FAULT_DURING_TEARDOWN";
-  cursor.claimedFullCleanup = false;
-  cursor.fatalFault = new Fault(
+  const fatal = new Fault(
     "FAULT_DURING_TEARDOWN",
     `域结束故障拆除期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
     site,
   );
-  onFatalDiag?.("FAULT_DURING_TEARDOWN", site);
-  return { outcome: "FAULT_DURING_TEARDOWN", fault: cursor.fatalFault };
+  commitTeardownFatal(domain, fatal, site, onFatalDiag);
+  return { outcome: "FAULT_DURING_TEARDOWN", fault: fatal };
 }
 
 /**
@@ -3261,11 +3304,10 @@ export function runDomainSweepToReset(
       cursor.teardownMode = "FaultTeardown";
     }
     if (state.subStep === "Fatal" || state.fatalFault !== null) {
-      cursor.phase = "Fatal";
-      cursor.fatalCode = state.fatalCode;
-      cursor.fatalFault = state.fatalFault;
-      cursor.claimedFullCleanup = false;
-      if (state.fatalCode !== "NONE") onFatalDiag?.(state.fatalCode, site);
+      const fatal =
+        state.fatalFault ??
+        new Fault(state.fatalCode !== "NONE" ? state.fatalCode : "FAULT_DURING_TEARDOWN", "清扫致命终止", site);
+      commitTeardownFatal(domain, fatal, site, onFatalDiag);
       return true;
     }
     return false;

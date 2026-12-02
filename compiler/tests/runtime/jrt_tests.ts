@@ -3507,30 +3507,132 @@ test("S2.4-3 迭代式级联销毁（万级深链零栈溢出）、钩子前弱�
     assert.equal(rt.endGcDomain().residual.length, 0);
     rt.exit(S);
   }
-  // 4) 清理中二次钩子故障 → 升级 FAULT_DURING_TEARDOWN 且残余对象全部收尾
-  {
-    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+  // 4) D332：清理中二次钩子故障 → 立即升格 FAULT_DURING_TEARDOWN 并中止（不再析构当前对象剩余字段与队列其余对象）
+  for (const auditMode of ["off", "stress"] as const) {
+    const rt = new Runtime(100_000, { gcAuditMode: auditMode, goldenStream: true });
     rt.enter();
-    rt.defineType("BoomA", {
-      fields: ["b"],
+    const ranHooks: string[] = [];
+    rt.defineType("LeafWatch", {
+      fields: ["v"],
       hook: () => {
+        ranHooks.push("leaf");
+      },
+    });
+    rt.defineType("SibWatch", {
+      fields: ["v"],
+      hook: () => {
+        ranHooks.push("sib");
+      },
+    });
+    rt.defineType("BoomA", {
+      // 固定声明顺序 ["sib", "b"]：buildValueTeardownSteps 逆序析构，先 release b 入队[0]，再 release sib 入队[1]
+      fields: ["sib", "b"],
+      hook: () => {
+        ranHooks.push("a");
         throw new Fault("FIRST_FAULT", "首故障", S);
       },
     });
     rt.defineType("BoomB", {
       fields: ["leaf"],
       hook: () => {
+        ranHooks.push("b");
         throw new Fault("SECOND_FAULT", "清理期次故障", S);
       },
     });
-    const leaf = rt.gcAlloc("Leaf", rt.int(7n, "i64"), S);
-    const b = rt.gcAlloc("BoomB", rt.rec("BoomB", { leaf }, S), S);
-    const a = rt.gcAlloc("BoomA", rt.rec("BoomA", { b }, S), S);
-    expectFault("FAULT_DURING_TEARDOWN", () => rt.gcRelease(a, S));
-    assert.equal((a.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
-    assert.equal((b.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
-    assert.equal((leaf.obj.flags & JN_GC_FLAG_DEAD) !== 0, true, "二次故障升级后仍须把剩余队列与子边排空释放");
-    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "BoomB", fields: [{ name: "leaf", descIdx: 1 }] });
+    rt.defineGcType(3, {
+      kind: "struct",
+      typeKey: "BoomA",
+      fields: [
+        { name: "sib", descIdx: 1 },
+        { name: "b", descIdx: 1 },
+      ],
+    });
+    const sf = rt.gcShadowPush("d332_g4", 4, ["leaf", "sib", "b", "a"], S);
+    const leaf = rt.gcAlloc("LeafWatch", rt.rec("LeafWatch", { v: rt.int(7n, "i64") }, S), S);
+    const leafCell = rt.decl("leaf", leaf, true, S);
+    rt.gcShadowSet(sf, 0, leaf, S);
+    rt.gcShadowBindCell(sf, 0, leafCell, S);
+
+    const sib = rt.gcAlloc("SibWatch", rt.rec("SibWatch", { v: rt.int(9n, "i64") }, S), S);
+    const sibCell = rt.decl("sib", sib, true, S);
+    rt.gcShadowSet(sf, 1, sib, S);
+    rt.gcShadowBindCell(sf, 1, sibCell, S);
+    const wSib = rt.gcWeakCreate(sib, S);
+
+    const b = rt.gcAlloc("BoomB", rt.rec("BoomB", { leaf: rt.gcRetain(leaf, S) }, S), S, null, 2);
+    const bCell = rt.decl("b", b, true, S);
+    rt.gcShadowSet(sf, 2, b, S);
+    rt.gcShadowBindCell(sf, 2, bCell, S);
+    rt.dropCell(leafCell, S);
+
+    const a = rt.gcAlloc(
+      "BoomA",
+      rt.rec("BoomA", { sib: rt.gcRetain(sib, S), b: rt.gcRetain(b, S) }, S),
+      S,
+      null,
+      3,
+    );
+    const aCell = rt.decl("a", a, true, S);
+    rt.gcShadowSet(sf, 3, a, S);
+    rt.gcShadowBindCell(sf, 3, aCell, S);
+    rt.dropCell(sibCell, S);
+    rt.dropCell(bCell, S);
+
+    const dom = rt.getGcDomainForTest();
+    const auditChecksBeforeRelease = dom.auditStats.safepointChecks;
+    const movedA = rt.move(aCell, S) as GcRefV;
+    rt.gcShadowPop(sf, S);
+
+    let caught: Fault | null = null;
+    try {
+      rt.gcRelease(movedA, S);
+    } catch (e) {
+      assert.ok(e instanceof Fault, `期望抛出 Fault，实得 ${String(e)}`);
+      caught = e;
+    }
+    assert.ok(caught !== null, "gcRelease 二次可恢复故障必须抛出 FAULT_DURING_TEARDOWN");
+    assert.equal(caught.fault, "FAULT_DURING_TEARDOWN");
+    assert.ok(
+      caught.message.includes("SECOND_FAULT"),
+      `core/04 §7.6 C-45：升格报错消息须包含原故障名 SECOND_FAULT，实得：${caught.message}`,
+    );
+
+    assert.deepEqual(ranHooks, ["a", "b"], `D332(${auditMode})：b 二次故障立即中止，leaf 与 sib 钩子绝不得运行`);
+    assert.equal((a.obj.flags & JN_GC_FLAG_DEAD) !== 0, true, "前序已完成对象 a 须置 DEAD");
+    assert.equal(dom.pendingFree.includes(a.obj), true, "前序已完成对象 a 须进入 pendingFree");
+    assert.equal((b.obj.flags & JN_GC_FLAG_DEAD) !== 0, true, "正在析构对象 b 按 next/03 §4.3 析构开始即置 DEAD");
+    assert.equal(dom.pendingFree.includes(b.obj), false, "D332：未完成析构的 b 不得推入 pendingFree");
+    assert.equal((leaf.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "D332：b 剩余字段 leaf 不得被析构置 DEAD");
+    assert.equal(leaf.obj.rc, 1, "D332：b 剩余字段 leaf 强边未释放，rc 仍为 1");
+    assert.equal((sib.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "D332：队列未出队兄弟对象 sib 不得置 DEAD");
+    assert.equal(sib.obj.rc, 0, "D332：sib 归零入队，rc 为 0");
+    assert.equal(rt.gcWeakIsAlive(wSib, S), false, "D332：sib 入队时弱项已失效，不可复活");
+    assert.equal(dom.destroyQueue.includes(sib.obj), true, "D332：未处理队列对象 sib 保留在 destroyQueue");
+    assert.equal(dom.destroying, false, "FC-D332-5 / V4：致命中止后 destroying 必须复位为 false");
+    assert.equal(dom.inFinalizer, false, "FC-D332-5：致命中止后 inFinalizer 必须复位为 false");
+    assert.equal(dom.teardownFaulting, false, "致命中止后外层原非拆除态须恢复 teardownFaulting=false");
+    assert.equal(dom.inFlightTeardownFault, null, "致命中止后外层原无在途故障须恢复 inFlightTeardownFault=null");
+
+    // 致命关域路径：0 审计报告、0 UAF/DOUBLE_DROP、不宣称已清理、residual 含 leaf 与 sib
+    const rep = rt.endGcDomain();
+    assert.equal(rep.terminalPhase, "Fatal");
+    assert.equal(rep.fatalCode, "FAULT_DURING_TEARDOWN");
+    assert.equal(rep.claimedFullCleanup, false, "D332：致命中止不得宣称全部清理完成");
+    assert.ok(rep.diagnostics.includes("FAULT_DURING_TEARDOWN"));
+    assert.equal(rep.residual.includes(leaf.obj), true, "D332：未析构子对象 leaf 须计入 residual");
+    assert.equal(rep.residual.includes(sib.obj), true, "D332：滞留 destroyQueue 的 sib 须计入 residual");
+    assert.equal(rep.residual.includes(b.obj), false, "next/03 §4.3 #1：已置 DEAD 的 b 不计入 residual");
+    assert.equal((leaf.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "致命关域绝不得补跑 leaf 析构");
+    assert.equal((sib.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "致命关域绝不得补跑 sib 析构");
+    assert.deepEqual(ranHooks, ["a", "b"], "致命关域后仍不得运行任何后续用户钩子");
+    assert.equal(
+      dom.auditStats.safepointChecks,
+      auditChecksBeforeRelease,
+      `D332(${auditMode})：Fatal 终态关域必须跳过静止安全点审计（不新增安全点检查）`,
+    );
+    assert.equal(dom.closed, true);
     rt.exit(S);
   }
 });
@@ -7156,6 +7258,407 @@ test("S2.7-2 专项防线锁：核对补充 #2 第 2.1 步钩子 new gc（stress
     assert.equal(repTls.fatalCode, "FAULT_DURING_TEARDOWN");
     assert.equal(repTls.claimedFullCleanup, false);
     rtTls.exit(S);
+  }
+});
+
+test("D332：gcRelease/dropValue(rec) 二次故障即停、自身致命照报原名、MR4 外层态保存恢复与 prevInFinalizer 锁", () => {
+  const S = "d332_unit:1:1";
+
+  // 1) 同对象多字段二次故障立即中止（合并 dropValue("rec") 分叉锁）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const seen: string[] = [];
+    rt.defineType("FieldAfter", { fields: ["x"], hook: () => { seen.push("after"); } });
+    rt.defineType("FieldBoom1", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("f1");
+        throw new Fault("FIELD_FAULT_1", "首字段故障", S);
+      },
+    });
+    rt.defineType("FieldBoom2", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("f2");
+        throw new Fault("FIELD_FAULT_2", "次字段故障", S);
+      },
+    });
+    // 逆序析构：f1 -> f2 -> after
+    rt.defineType("MultiHost", { fields: ["after", "f2", "f1"], hook: null });
+    const host = rt.gcAlloc(
+      "MultiHost",
+      rt.rec(
+        "MultiHost",
+        {
+          after: rt.rec("FieldAfter", { x: rt.int(0n, "i64") }, S),
+          f2: rt.rec("FieldBoom2", { x: rt.int(2n, "i64") }, S),
+          f1: rt.rec("FieldBoom1", { x: rt.int(1n, "i64") }, S),
+        },
+        S,
+      ),
+      S,
+    );
+    let caught: Fault | null = null;
+    try {
+      rt.gcRelease(host, S);
+    } catch (e) {
+      assert.ok(e instanceof Fault);
+      caught = e;
+    }
+    assert.ok(caught !== null);
+    assert.equal(caught.fault, "FAULT_DURING_TEARDOWN");
+    assert.ok(caught.message.includes("FIELD_FAULT_2"), `应带原故障名 FIELD_FAULT_2，实得：${caught.message}`);
+    assert.deepEqual(seen, ["f1", "f2"], "同对象第二个字段抛二次故障后必须立即中止，after 不得运行");
+    assert.equal(rt.getGcDomainForTest().destroying, false);
+    assert.equal(rt.endGcDomain().terminalPhase, "Fatal");
+    rt.exit(S);
+  }
+
+  // 2) 自身致命故障（OUT_OF_MEMORY）照报原名立即中止，不改写为 FAULT_DURING_TEARDOWN、不续排队列
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    let childRan = false;
+    rt.defineType("OomChild", { fields: ["x"], hook: () => { childRan = true; } });
+    rt.defineType("OomParent", {
+      fields: ["c"],
+      hook: () => {
+        throw new Fault("OUT_OF_MEMORY", "析构中 OOM", S);
+      },
+    });
+    const child = rt.gcAlloc("OomChild", rt.rec("OomChild", { x: rt.int(1n, "i64") }, S), S);
+    const parent = rt.gcAlloc("OomParent", rt.rec("OomParent", { c: child }, S), S);
+    expectFault("OUT_OF_MEMORY", () => rt.gcRelease(parent, S));
+    assert.equal(childRan, false, "自身致命故障必须立即中止，子对象钩子不得运行");
+    assert.equal((child.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "自身致命故障不得释放剩余字段 child");
+    assert.equal(rt.getGcDomainForTest().destroying, false);
+    const rep = rt.endGcDomain();
+    assert.equal(rep.terminalPhase, "Fatal");
+    assert.equal(rep.fatalCode, "OUT_OF_MEMORY");
+    assert.equal(rep.claimedFullCleanup, false);
+    rt.exit(S);
+  }
+
+  // 3) 在途故障续抛不误升格：嵌套作用域退栈上抛同一首故障实例经 gcRelease，保留原故障名且完成剩余排空
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const seen: string[] = [];
+    rt.defineType("InnerBomb", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("inner_bomb");
+        throw new Fault("SAME_IN_FLIGHT", "嵌套内层唯一首故障", S);
+      },
+    });
+    rt.defineType("InnerSafe", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("inner_safe");
+      },
+    });
+    rt.defineType("OuterSafeChild", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("outer_child");
+      },
+    });
+    rt.defineType("OuterHost", {
+      fields: ["child"],
+      hook: () => {
+        seen.push("outer_host");
+        rt.enter();
+        rt.decl("s", rt.rec("InnerSafe", { x: rt.int(1n, "i64") }, S), true, S);
+        rt.decl("b", rt.rec("InnerBomb", { x: rt.int(2n, "i64") }, S), true, S);
+        // 内层 exit 先析构 b 抛 SAME_IN_FLIGHT，标记在途故障后继续析构 s，再重抛同一 Fault 实例给外层 gcRelease
+        rt.exit(S);
+      },
+    });
+    const child = rt.gcAlloc("OuterSafeChild", rt.rec("OuterSafeChild", { x: rt.int(3n, "i64") }, S), S);
+    const host = rt.gcAlloc("OuterHost", rt.rec("OuterHost", { child }, S), S);
+    expectFault("SAME_IN_FLIGHT", () => rt.gcRelease(host, S));
+    assert.deepEqual(
+      seen,
+      ["outer_host", "inner_bomb", "inner_safe", "outer_child"],
+      "同一在途故障续抛绝不得误升格，且外层首故障队列须完成排空",
+    );
+    assert.equal((child.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+
+  // 4) MR4 方向 A（杀 V3a）：外层已在故障拆除态时，gcRelease 本层遇新故障必须立即升格中止，不得析构剩余字段 leaf
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const seen: string[] = [];
+    rt.defineType("LeafV3a", { fields: ["x"], hook: () => { seen.push("leaf"); } });
+    rt.defineType("BombV3a", {
+      fields: ["leaf"],
+      hook: () => {
+        seen.push("bomb2");
+        throw new Fault("NEW_SECOND_FAULT", "外层拆除态内新故障", S);
+      },
+    });
+    rt.defineType("FirstLocalV3a", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("first_local");
+        throw new Fault("OUTER_FIRST_FAULT", "外层首故障", S);
+      },
+    });
+    const leaf = rt.gcAlloc("LeafV3a", rt.rec("LeafV3a", { x: rt.int(1n, "i64") }, S), S);
+    const gBomb = rt.gcAlloc("BombV3a", rt.rec("BombV3a", { leaf }, S), S);
+    // LIFO：先析构 first 抛 OUTER_FIRST_FAULT（进入域级故障拆除态），再析构 gBomb → gcRelease 本层立即升格中止
+    rt.decl("gBomb", gBomb, true, S);
+    rt.decl("first", rt.rec("FirstLocalV3a", { x: rt.int(0n, "i64") }, S), true, S);
+    expectFault("FAULT_DURING_TEARDOWN", () => rt.exit(S));
+    assert.deepEqual(seen, ["first_local", "bomb2"], "V3a：gcRelease 须感知外层拆除态在本层升格中止，leaf 钩子绝不得运行");
+    assert.equal((leaf.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "V3a：leaf 不得置 DEAD");
+    assert.equal(leaf.obj.rc, 1, "V3a：leaf 强边未释放，rc 仍为 1");
+    assert.equal(rt.endGcDomain().terminalPhase, "Fatal");
+  }
+
+  // 5) MR4 方向 B（杀 V3b）：外层故障拆除态下释放无故障 gc 对象后，必须恢复外层拆除态（后续外层局部再抛新故障仍须升格）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    const depth0 = 0;
+    const tmp0 = rt.tmark();
+    rt.enter();
+    const seen: string[] = [];
+    rt.defineType("OuterBombV3b", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("outer_bomb");
+        throw new Fault("OUTER_SECOND_FAULT", "外层局部二次故障", S);
+      },
+    });
+    rt.defineType("SafeGcV3b", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("safe_gc");
+      },
+    });
+    rt.decl("outerBomb", rt.rec("OuterBombV3b", { x: rt.int(1n, "i64") }, S), true, S);
+    rt.enter();
+    const safeGc = rt.gcAlloc("SafeGcV3b", rt.rec("SafeGcV3b", { x: rt.int(2n, "i64") }, S), S);
+    rt.decl("safeGc", safeGc, true, S);
+    // 第 1 步故障退栈：先退出内层作用域释放无故障 safeGc，再退出外层作用域析构 outerBomb
+    const out = rt.unwindForFaultTeardown(depth0, tmp0, new Fault("INITIAL_FAULT", "主代码首故障", S), S);
+    assert.equal(
+      out.fault,
+      "FAULT_DURING_TEARDOWN",
+      "V3b：无故障 gcRelease 退出时必须恢复外层 teardownFaulting/inFlightTeardownFault，外层 outerBomb 须升格 FAULT_DURING_TEARDOWN",
+    );
+    assert.deepEqual(seen, ["safe_gc", "outer_bomb"]);
+    rt.closeGcDomain();
+  }
+
+  // 6) 首次可恢复故障正向对照（首故障处置口径不变：完成 cur 剩余字段与全部队列排空）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    const seen: string[] = [];
+    rt.defineType("OkChild", { fields: ["tag"], hook: (v) => { seen.push(((v as Rec).f.tag as { sb: { text: string } }).sb.text); } });
+    rt.defineType("FirstOnlyHost", {
+      fields: ["sib", "b"],
+      hook: () => {
+        seen.push("host");
+        throw new Fault("ONLY_FIRST", "单次可恢复故障", S);
+      },
+    });
+    const sib = rt.gcAlloc("OkChild", rt.rec("OkChild", { tag: rt.literal("sib") }, S), S);
+    const b = rt.gcAlloc("OkChild", rt.rec("OkChild", { tag: rt.literal("b") }, S), S);
+    const a = rt.gcAlloc("FirstOnlyHost", rt.rec("FirstOnlyHost", { sib, b }, S), S);
+    expectFault("ONLY_FIRST", () => rt.gcRelease(a, S));
+    assert.deepEqual(seen, ["host", "b", "sib"], "首次故障后须完成剩余字段与全部队列排空");
+    assert.equal((b.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    assert.equal((sib.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    const dom = rt.getGcDomainForTest();
+    assert.equal(dom.destroying, false);
+    assert.equal(dom.inFinalizer, false);
+    assert.equal(dom.teardownFaulting, false);
+    assert.equal(dom.inFlightTeardownFault, null);
+    assert.equal(rt.endGcDomain().residual.length, 0);
+    rt.exit(S);
+  }
+
+  // 7) prevInFinalizer 锁（核对补充 #6 / 杀 V5）：清扫期钩子内释放临时 gc 对象后，inFinalizer 必须保持 true，
+  // 同一对象后续字段遇两次故障仍按拆除故障升格中止
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off", gcCollectThreshold: Number.POSITIVE_INFINITY });
+    rt.enter();
+    const seen: string[] = [];
+    let inFinalizerAfterTempRelease: boolean | null = null;
+    rt.defineType("DropTempGcV5", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("tmp_drop");
+        const tmp = rt.gcAlloc("PlainTmp", rt.int(42n, "i64"), S);
+        rt.gcRelease(tmp, S);
+        inFinalizerAfterTempRelease = rt.getGcDomainForTest().inFinalizer;
+      },
+    });
+    rt.defineType("V5Boom1", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("b1");
+        throw new Fault("V5_FAULT_1", "清扫字段首故障", S);
+      },
+    });
+    rt.defineType("V5Boom2", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("b2");
+        throw new Fault("V5_FAULT_2", "清扫字段次故障", S);
+      },
+    });
+    rt.defineType("V5After", { fields: ["x"], hook: () => { seen.push("after"); } });
+    // 逆序析构：tmpDrop -> b1 -> b2 -> after
+    rt.defineType("V5Holder", { fields: ["after", "b2", "b1", "tmpDrop"], hook: null });
+    rt.defineType("V5Ring", { fields: ["h", "next"], hook: null });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "V5Ring", fields: [{ name: "next", descIdx: 1 }] });
+
+    const holder = rt.rec(
+      "V5Holder",
+      {
+        after: rt.rec("V5After", { x: rt.int(0n, "i64") }, S),
+        b2: rt.rec("V5Boom2", { x: rt.int(2n, "i64") }, S),
+        b1: rt.rec("V5Boom1", { x: rt.int(1n, "i64") }, S),
+        tmpDrop: rt.rec("DropTempGcV5", { x: rt.int(3n, "i64") }, S),
+      },
+      S,
+    );
+    const ring = rt.gcAlloc("V5Ring", rt.rec("V5Ring", { h: holder, next: null }, S), S, null, 2);
+    (ring.obj.cell.value as Rec).f.next = rt.gcRetain(ring, S);
+    rt.gcRelease(ring, S);
+
+    expectFault("FAULT_DURING_TEARDOWN", () => rt.gcCollectNowForTest(S));
+    assert.equal(inFinalizerAfterTempRelease, true, "V5：清扫期钩子内 gcRelease 退出后必须保持外层 inFinalizer=true");
+    assert.deepEqual(
+      seen,
+      ["tmp_drop", "b1", "b2"],
+      "V5：inFinalizer 保持为 true 时 b1 首故障续做 b2、b2 二次故障立即升格中止（after 不得运行）",
+    );
+    rt.closeGcDomain();
+    rt.exit(S);
+  }
+});
+
+test("D332 核对补充 #1：三路径 gcRelease 中止时 fault 级 diag_event 恰好 1 条（零重复记录）", () => {
+  const S = "d332_diag_dedup:1:1";
+  const countFaultDiags = (rt: Runtime): readonly GoldenStreamEvent[] =>
+    rt.getGoldenEvents().filter((ev) => ev.kind === "diag_event" && ev.level === "fault");
+
+  // (a) 第 1 步退栈（unwindForFaultTeardown）时 gc 局部连锁析构遇二次故障
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off", goldenStream: true });
+    const depth0 = 0;
+    const tmp0 = rt.tmark();
+    rt.enter();
+    rt.defineType("DiagLeafA", { fields: ["x"], hook: null });
+    rt.defineType("DiagBombA", {
+      fields: ["leaf"],
+      hook: () => {
+        throw new Fault("STEP1_SECOND", "第 1 步退栈 gc 级联新故障", S);
+      },
+    });
+    const leaf = rt.gcAlloc("DiagLeafA", rt.rec("DiagLeafA", { x: rt.int(1n, "i64") }, S), S);
+    const g = rt.gcAlloc("DiagBombA", rt.rec("DiagBombA", { leaf }, S), S);
+    rt.decl("g", g, true, S);
+    const out = rt.unwindForFaultTeardown(depth0, tmp0, new Fault("STEP1_FIRST", "主代码首故障", S), S);
+    assert.equal(out.fault, "FAULT_DURING_TEARDOWN");
+    assert.equal((leaf.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "(a)：leaf 未析构");
+    const faultDiags = countFaultDiags(rt);
+    assert.equal(faultDiags.length, 1, `(a)：第 1 步退栈 gcRelease 中止时 fault 级 diag_event 须恰好 1 条，实得 ${faultDiags.length}`);
+    assert.equal(faultDiags[0]!.kind === "diag_event" ? faultDiags[0]!.code : "", "FAULT_DURING_TEARDOWN");
+    rt.closeGcDomain();
+  }
+
+  // (b) 域结束第 2.2 步清扫中，非 gc 字段的钩子释放了一个临时 gc 对象，连锁析构遇二次故障
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off", gcCollectThreshold: Number.POSITIVE_INFINITY, goldenStream: true });
+    rt.enter();
+    rt.defineType("TmpLeafB", { fields: ["x"], hook: null });
+    rt.defineType("TmpBoomB2", {
+      fields: ["leaf"],
+      hook: () => {
+        throw new Fault("S22_TMP_SECOND", "第 2.2 步临时 gc 次故障", S);
+      },
+    });
+    rt.defineType("TmpBoomB1", {
+      fields: ["b"],
+      hook: () => {
+        throw new Fault("S22_TMP_FIRST", "第 2.2 步临时 gc 首故障", S);
+      },
+    });
+    rt.defineType("S22Trigger", {
+      fields: ["x"],
+      hook: () => {
+        const tLeaf = rt.gcAlloc("TmpLeafB", rt.rec("TmpLeafB", { x: rt.int(1n, "i64") }, S), S);
+        const tB = rt.gcAlloc("TmpBoomB2", rt.rec("TmpBoomB2", { leaf: tLeaf }, S), S);
+        const tA = rt.gcAlloc("TmpBoomB1", rt.rec("TmpBoomB1", { b: tB }, S), S);
+        rt.gcRelease(tA, S);
+      },
+    });
+    rt.defineType("S22Ring", { fields: ["trig", "next"], hook: null });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, { kind: "struct", typeKey: "S22Ring", fields: [{ name: "next", descIdx: 1 }] });
+
+    const ring = rt.gcAlloc(
+      "S22Ring",
+      rt.rec("S22Ring", { trig: rt.rec("S22Trigger", { x: rt.int(0n, "i64") }, S), next: null }, S),
+      S,
+      null,
+      2,
+    );
+    (ring.obj.cell.value as Rec).f.next = rt.gcRetain(ring, S);
+    rt.gcRelease(ring, S);
+
+    const rep = rt.endGcDomain();
+    assert.equal(rep.terminalPhase, "Fatal");
+    assert.equal(rep.fatalCode, "FAULT_DURING_TEARDOWN");
+    assert.equal(rep.claimedFullCleanup, false);
+    const faultDiags = countFaultDiags(rt);
+    assert.equal(faultDiags.length, 1, `(b)：第 2.2 步清扫内 gcRelease 中止时 fault 级 diag_event 须恰好 1 条，实得 ${faultDiags.length}`);
+    assert.equal(faultDiags[0]!.kind === "diag_event" ? faultDiags[0]!.code : "", "FAULT_DURING_TEARDOWN");
+    rt.exit(S);
+  }
+
+  // (c) 第 2.1 步句柄载荷中的 gc 连锁析构遇二次故障
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off", goldenStream: true });
+    rt.enter();
+    rt.defineType("HLeafC", { fields: ["x"], hook: null });
+    rt.defineType("HBoomC2", {
+      fields: ["leaf"],
+      hook: () => {
+        throw new Fault("S21_GC_SECOND", "第 2.1 步句柄载荷 gc 次故障", S);
+      },
+    });
+    rt.defineType("HBoomC1", {
+      fields: ["b"],
+      hook: () => {
+        throw new Fault("S21_GC_FIRST", "第 2.1 步句柄载荷 gc 首故障", S);
+      },
+    });
+    rt.defineType("HPayloadC", { fields: ["g"], hook: null });
+    const leaf = rt.gcAlloc("HLeafC", rt.rec("HLeafC", { x: rt.int(1n, "i64") }, S), S);
+    const b = rt.gcAlloc("HBoomC2", rt.rec("HBoomC2", { leaf }, S), S);
+    const a = rt.gcAlloc("HBoomC1", rt.rec("HBoomC1", { b }, S), S);
+    rt.newHandle("HPayloadC", rt.rec("HPayloadC", { g: a }, S), S);
+
+    const rep = rt.endGcDomain();
+    assert.equal(rep.terminalPhase, "Fatal");
+    assert.equal(rep.fatalCode, "FAULT_DURING_TEARDOWN");
+    assert.equal(rep.claimedFullCleanup, false);
+    assert.equal((leaf.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "(c)：leaf 未析构");
+    const faultDiags = countFaultDiags(rt);
+    assert.equal(faultDiags.length, 1, `(c)：第 2.1 步句柄载荷 gcRelease 中止时 fault 级 diag_event 须恰好 1 条，实得 ${faultDiags.length}`);
+    assert.equal(faultDiags[0]!.kind === "diag_event" ? faultDiags[0]!.code : "", "FAULT_DURING_TEARDOWN");
+    rt.exit(S);
   }
 });
 

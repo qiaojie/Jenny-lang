@@ -9360,4 +9360,67 @@ fn nested_double_fault() -> i64 {
   );
 });
 
+test("D332 端到端：gcRelease 归零级联首次故障续排 vs 二次故障立即升格 FAULT_DURING_TEARDOWN 并中止（双审计档）", () => {
+  const src = `
+struct MayBoom { boom: bool }
+impl MayBoom {
+  fn drop(own self) -> void {
+    if self.boom {
+      val z: i64 = 0
+      val _r: i64 = 1 / z
+    }
+  }
+}
+struct Watch { id: i64 }
+impl Watch {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct LeafNode { w: Watch }
+struct MidNode { leaf: gc? LeafNode, h: MayBoom }
+struct RootNode { sib: gc? LeafNode, mid: gc? MidNode, h: MayBoom }
+
+fn first_fault_drains() -> i64 {
+  val leaf: gc LeafNode = new gc LeafNode { w: Watch { id: 1 } }
+  val sib: gc LeafNode = new gc LeafNode { w: Watch { id: 2 } }
+  val mid: gc MidNode = new gc MidNode { leaf: leaf, h: MayBoom { boom: false } }
+  val _root: gc RootNode = new gc RootNode { sib: sib, mid: mid, h: MayBoom { boom: true } }
+  return 0
+}
+
+fn second_fault_aborts() -> i64 {
+  val leaf: gc LeafNode = new gc LeafNode { w: Watch { id: 1 } }
+  val sib: gc LeafNode = new gc LeafNode { w: Watch { id: 2 } }
+  val mid: gc MidNode = new gc MidNode { leaf: leaf, h: MayBoom { boom: true } }
+  val _root: gc RootNode = new gc RootNode { sib: sib, mid: mid, h: MayBoom { boom: true } }
+  return 0
+}
+`;
+  for (const mode of ["normal", "stress"] as const) {
+    // 1) 首次故障：RootNode 逆序析构 h(boom=true -> DIVIDE_BY_ZERO) -> mid 入队 -> sib 入队；
+    //    排空队列运行 mid.h(boom=false) + leaf.w + sib.w，共 4 次用户钩子，最终报 DIVIDE_BY_ZERO
+    const ld1 = compileChecked(src, `d332_e2e_first_${mode}.jn`, { gcAuditMode: mode });
+    const before1 = ld1.rt.getUserDropHookCallsForTest();
+    assertFault(ld1, "first_fault_drains", "DIVIDE_BY_ZERO");
+    assert.equal(
+      ld1.rt.getUserDropHookCallsForTest() - before1,
+      4,
+      `D332(${mode}) 首故障须完成全部队列与子边析构（root.h + mid.h + leaf.w + sib.w = 4 钩子）`,
+    );
+
+    // 2) 二次故障：RootNode 析构 h(boom=true 首故障) -> mid 入队 -> sib 入队；
+    //    弹出 mid 析构 mid.h(boom=true 二次故障) → 立即升格 FAULT_DURING_TEARDOWN 并中止，
+    //    不再析构 mid.leaf（不运行 leaf.w）与队列中的 sib（不运行 sib.w），仅运行 2 次用户钩子！
+    const ld2 = compileChecked(src, `d332_e2e_second_${mode}.jn`, { gcAuditMode: mode });
+    const before2 = ld2.rt.getUserDropHookCallsForTest();
+    assertFault(ld2, "second_fault_aborts", "FAULT_DURING_TEARDOWN");
+    assert.equal(
+      ld2.rt.getUserDropHookCallsForTest() - before2,
+      2,
+      `D332(${mode}) 二次故障须立即中止，仅运行 root.h + mid.h = 2 钩子，leaf 与 sib 钩子绝不得运行`,
+    );
+  }
+});
+
 console.log(`\n${passed} passed`);
