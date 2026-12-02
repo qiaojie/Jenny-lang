@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 独立验收与对齐基准（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 等待用户决策（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -24,6 +24,10 @@
 | P01 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P02 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P03 | T-20261202-std-prep-frontend | 第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34：D340 #2 要求：门面 mod.j | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P04 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·独立验收与对齐基准】【流程摩擦·编排器】claude 最终输出不是合法回执（会话交回执后又继续了一轮），主控改用 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P05 | T-20261202-std-prep-frontend | 第 1 次收单未通过，已续接验收会话要求追加修正提交：本轮验收前已合并解冲突，但验收报告缺少“## 合并解冲突清单”章节，请补记各冲突文件的取舍依据 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P06 | T-20261202-std-prep-frontend | 验收线写入越界（续接 1 次后仍未修正）：本轮验收前已合并解冲突，但验收报告缺少“## 合并解冲突清单”章节，请补记各冲突文件的取舍依据 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P07 | T-20261202-std-prep-frontend | 验收线写入越界（续接 1 次后仍未修正）：验收线在 orch/T-20261202-std-prep-frontend-acc 上的提交未通过收单检查（与 pr | 低 | 待处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -34,6 +38,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261202-std-prep-frontend | 规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34 | 已拍板 | 选 A：采纳四条可见性规则 | [decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md) |
+| Q02 | T-20261202-std-prep-frontend | 运行异常：验收线写入越界（续接 1 次后仍未修正） | 待拍板 | — | [decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -99,6 +104,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-std-prep-frontend。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m53s
 - **相关产出**：提交 `63844c1d`
+
+#### 步骤 6：验收前合并基准并解冲突（2 个文件）（2026-12-02 21:18:41 +09:00）
+
+- **做了什么**：这一步只做了合并：把最新 develop 合进本单分支，两处冲突都在文档里，没碰代码和规范正文。回归目录里有三行两边都追加了新的测试记录，我按时间先后把两边的记录串在一起，一个数字都没删、没改；台账 D339 这条，两边新加的状态记录也都保留了，先写 Wave 2 出口延期获批，再写本单已修复、待验收。合并后的检查都通过，工作树干净。用户拍板的 Q1（四条可见性规则只用于跨包）在实施提交里已经补进 surface/02，条文是否到位留到正式验收时核对。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m10s · 测试耗时 0s · Token 1.11M（in 46 / out 10.6k / think 3.0k / cache 1.05M） · $0.80 · 24 轮
+- **相关产出**：提交 `69f9c491`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -106,17 +117,21 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h24m（Agent 1h16m + 测试 7m53s）
-- **累计 Token 与费用**：agy 1.21M · claude 2.76M ($1.95)
+- **结论**：当前等待你拍板（运行异常：验收线写入越界（续接 1 次后仍未修正））。
+- **总耗时拆解**：总 1h39m（Agent 1h23m + 测试 16m3s）
+- **累计 Token 与费用**：agy 1.21M · claude 9.34M ($5.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 严守不改 compiler/runtime/* 边界：compiler/runtime/gc_rt.ts 中 RuntimeGcTypeDesc 仍保留 VecDeque/HashMap/LruCache 超集，gc_typeinfo.ts 收紧为 Vec/SlotBuf 后为其严格子类型，留待后续 runtime 串行队列窗口清理。
   - 同触点连带根治 2 项（满足 SOP §4.3 四门槛）：effect_inferencer.ts 补齐 mod.Type.f 与成员导入类型关联调用 modTypeAssoc，并将 Gate 1b 普通跨包调用边统一复用 dropEdgeGrant 收口台账 D346（不触碰 D344）。
   - 归档只读探针 docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs 写于 D133 之前、以旧 1 参调用 inferEffects(pkg)；未改归档文件，已在 compiler/tests/sema/dropeff_tests.ts 按现行 2 参接口完整固化 r17 全部断言。
   - 编写 E0339-P52/P53 时发现 jrt.ts recvNode 对字面量 str（裸 JS string）尚未分派用户 Trait 方法；因本单严禁修改 compiler/runtime/*，P52/P53 正例改用 i64 做运行级断言（反例 N196/N197 仍沿用 str 复现 r01c），该运行期细节留待 Builtin-Prep-3（D341）一并处理。
   - 全仓 impact_scan（7228 可比文件）检出 6 个文件变化，全部为归档红队探针（r01c、r11b、r09c/ok_main.{jn,jni}、r09c/bad_get.jn）与 library/std/mem/mod.jn 的预期修复，已回填至任务日志 impact-predict 块并通过 preflight 第 6 项（预测外差异 0）。
-- **流程摩擦（供后续优化流程，共 2 项）**：
+  - 合并后回归目录里 E23/E25/E44 行的最新数字仍是本单在合并前测的（E23 接受且干净 603、E25 23 个测试、E44 29 个测试）；合并带进来的 develop 改动只有文档和 fuzz_seeds.json，这些数字要等合并后正式验收重跑来确认。
+  - develop 给 D335/D337/D338/D339/D342 五条台账加了“Wave 2 出口延期”状态；其中 D339 本单已修，合并后的状态轨迹是延期在前、已修（待验收线关闭）在后，验收关闭时要一起处理。
+  - 决策 Q1 选 A（四条可见性规则只用于跨包，同包维持传递可见），实施提交在 surface/02 新增了 8 行；本步没核对内容，留到正式验收。
+- **流程摩擦（供后续优化流程，共 3 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 §5.2，但铁律 3 要求受影响的规范同批切换，而 next/03 第 506、717 行和 core/05 第 89 行同样列出这三个容器为白盒，两条要求互相冲突；本轮在 step0_notes 中按铁律 3 裁断为同批同步措辞。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规则的规范落点，也没有安排规范条文更新；实施方因此只能自拟规则，同时把『待用户裁定项』写成『无』。验收线只能在第 0 步改判 NEED_HUMAN 补裁定。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】【流程摩擦·编排器】claude 最终输出不是合法回执（会话交回执后又继续了一轮），主控改用会话记录里最后一次 StructuredOutput 回执；该回执之后若还有提交，以工作分支实际 HEAD 为准。
 <!-- ORCH:END:human_summary -->

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-std-prep-frontend.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-std-prep-frontend
-- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：63844c1d
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h24m（Agent 1h16m + 测试 7m53s）；消耗：agy 1.21M · claude 2.76M ($1.95)
+- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：728b85bf
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h39m（Agent 1h23m + 测试 16m3s）；消耗：agy 1.21M · claude 9.34M ($5.48)
 
 ## 状态迁移
 
@@ -19,12 +19,18 @@
 | 2026-12-02 20:11:45 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；采纳四条可见性规则 |
 | 2026-12-02 21:08:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7c1f6a58 |
 | 2026-12-02 21:16:26 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-std-prep-frontend |
+| 2026-12-02 21:31:28 +09:00 | ACCEPTING | BLOCKED_HUMAN | 验收线写入越界；决策单 docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q2.md |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m27s · regress 6m26s · regress --catalog 0s；合计 7m53s
 - preflight：退出码 0；regress 44/44；catalog 一致
 - formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · regress --full --with-cli 7m7s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 51s · fuzz 11s；合计 8m10s
+- regress --full --with-cli：44/44
+- patch_census：| 合计 | 67 | 27 | 9 | 277 | 125 | 41 | 10 |
+- impact_scan：可比 7228 个，预测外 0 处
+- fuzz：种子 956296001，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -33,8 +39,12 @@
 - 归档只读探针 docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs 写于 D133 之前、以旧 1 参调用 inferEffects(pkg)；未改归档文件，已在 compiler/tests/sema/dropeff_tests.ts 按现行 2 参接口完整固化 r17 全部断言。
 - 编写 E0339-P52/P53 时发现 jrt.ts recvNode 对字面量 str（裸 JS string）尚未分派用户 Trait 方法；因本单严禁修改 compiler/runtime/*，P52/P53 正例改用 i64 做运行级断言（反例 N196/N197 仍沿用 str 复现 r01c），该运行期细节留待 Builtin-Prep-3（D341）一并处理。
 - 全仓 impact_scan（7228 可比文件）检出 6 个文件变化，全部为归档红队探针（r01c、r11b、r09c/ok_main.{jn,jni}、r09c/bad_get.jn）与 library/std/mem/mod.jn 的预期修复，已回填至任务日志 impact-predict 块并通过 preflight 第 6 项（预测外差异 0）。
+- 合并后回归目录里 E23/E25/E44 行的最新数字仍是本单在合并前测的（E23 接受且干净 603、E25 23 个测试、E44 29 个测试）；合并带进来的 develop 改动只有文档和 fuzz_seeds.json，这些数字要等合并后正式验收重跑来确认。
+- develop 给 D335/D337/D338/D339/D342 五条台账加了“Wave 2 出口延期”状态；其中 D339 本单已修，合并后的状态轨迹是延期在前、已修（待验收线关闭）在后，验收关闭时要一起处理。
+- 决策 Q1 选 A（四条可见性规则只用于跨包，同包维持传递可见），实施提交在 surface/02 新增了 8 行；本步没核对内容，留到正式验收。
 
 ## 流程摩擦
 
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 §5.2，但铁律 3 要求受影响的规范同批切换，而 next/03 第 506、717 行和 core/05 第 89 行同样列出这三个容器为白盒，两条要求互相冲突；本轮在 step0_notes 中按铁律 3 裁断为同批同步措辞。
 - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规则的规范落点，也没有安排规范条文更新；实施方因此只能自拟规则，同时把『待用户裁定项』写成『无』。验收线只能在第 0 步改判 NEED_HUMAN 补裁定。
+- 【流程摩擦·claude-acceptance·独立验收与对齐基准】【流程摩擦·编排器】claude 最终输出不是合法回执（会话交回执后又继续了一轮），主控改用会话记录里最后一次 StructuredOutput 回执；该回执之后若还有提交，以工作分支实际 HEAD 为准。
