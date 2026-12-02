@@ -1555,13 +1555,29 @@ export type ImplVisibilityFilter = (file: CoreModuleFile, impl: CoreImplDecl) =>
 export function buildVisibleImplFilter(pkg: LoadedPackage, targetMod: LoadedModule): ImplVisibilityFilter {
   const fullExportModKeys = new Set<string>([targetMod.pkgModKey]);
   const visibleTraitKeys = new Set<string>();
-  const visibleTypeKeys = new Set<string>();
+  /** surface/02 §4.3 规则 ③：经花括号 pub import 重导出的用户类型 → 允许声明伴随 impl 的模块集合（定义模块 + 重导出链经过模块） */
+  const visibleTypeMods = new Map<string, Set<string>>();
   const targetPkgId = targetMod.pkgId ?? "";
 
-  const recordExportedMember = (m: LoadedModule, name: string, seen: Set<string>): void => {
+  const addVisibleTypeMods = (typeKey: string, modKeys: readonly string[]): void => {
+    let set = visibleTypeMods.get(typeKey);
+    if (set === undefined) {
+      set = new Set<string>();
+      visibleTypeMods.set(typeKey, set);
+    }
+    for (const mk of modKeys) set.add(mk);
+  };
+
+  const recordExportedMember = (
+    m: LoadedModule,
+    name: string,
+    chain: readonly string[],
+    visiting: Set<string>,
+  ): void => {
     const visitKey = `${m.pkgModKey}:${name}`;
-    if (seen.has(visitKey)) return;
-    seen.add(visitKey);
+    if (visiting.has(visitKey)) return;
+    visiting.add(visitKey);
+    const nextChain = [...chain, m.pkgModKey];
     const core = coreOf(m.file);
     for (const it of core.items) {
       if (it.kind === "TraitDecl" && it.name === name) {
@@ -1570,15 +1586,16 @@ export function buildVisibleImplFilter(pkg: LoadedPackage, targetMod: LoadedModu
         (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TypeAliasDecl") &&
         it.name === name
       ) {
-        visibleTypeKeys.add(declKeyOf(m.pkgModKey, name));
+        addVisibleTypeMods(declKeyOf(m.pkgModKey, name), nextChain);
       }
     }
     for (const e of pkg.edges.get(m) ?? []) {
       if (!e.decl.isPub || e.target === null) continue;
       if (e.decl.names === null || e.decl.names.includes(name)) {
-        recordExportedMember(e.target, name, seen);
+        recordExportedMember(e.target, name, nextChain, visiting);
       }
     }
+    visiting.delete(visitKey);
   };
 
   const walkPubReexports = (m: LoadedModule, seenFull: Set<LoadedModule>): void => {
@@ -1591,7 +1608,7 @@ export function buildVisibleImplFilter(pkg: LoadedPackage, targetMod: LoadedModu
           walkPubReexports(e.target, seenFull);
         }
       } else {
-        for (const n of e.decl.names) recordExportedMember(e.target, n, new Set());
+        for (const n of e.decl.names) recordExportedMember(e.target, n, [m.pkgModKey], new Set());
       }
     }
   };
@@ -1602,7 +1619,7 @@ export function buildVisibleImplFilter(pkg: LoadedPackage, targetMod: LoadedModu
     if (e.decl.names === null) {
       walkPubReexports(e.target, new Set([e.target]));
     } else {
-      for (const n of e.decl.names) recordExportedMember(e.target, n, new Set());
+      for (const n of e.decl.names) recordExportedMember(e.target, n, [], new Set());
     }
   }
 
@@ -1617,9 +1634,10 @@ export function buildVisibleImplFilter(pkg: LoadedPackage, targetMod: LoadedModu
     // 规则 2：Trait 经门面花括号 pub import 重导出链对外可见
     const trKey = impl.target.declKey;
     if (trKey !== undefined && visibleTraitKeys.has(trKey)) return true;
-    // 规则 3：非内建用户类型经门面花括号 pub import 重导出，其伴随 impl 可见（surface/02 §4.3）
-    if (impl.forType.kind === "TypeName" && impl.forType.declKey !== undefined && visibleTypeKeys.has(impl.forType.declKey)) {
-      return true;
+    // 规则 3：非内建用户类型经门面花括号 pub import 重导出，且该 impl 声明在目标类型的定义或重导出模块中（surface/02 §4.3）
+    if (impl.forType.kind === "TypeName" && impl.forType.declKey !== undefined) {
+      const allowedMods = visibleTypeMods.get(impl.forType.declKey);
+      if (allowedMods !== undefined && allowedMods.has(fModKey)) return true;
     }
     // 规则 4：内建标准 Trait（Eq/Ord/Hash/Default/Clone）伴随非内建用户类型不中断
     const trBare = impl.target.path[impl.target.path.length - 1] ?? "";

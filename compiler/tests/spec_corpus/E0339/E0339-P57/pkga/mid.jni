@@ -1,0 +1,9 @@
+```jenny_decl
+module pkga.mid
+pub import pkga.types.{Foo}
+pub trait MidExt { pub fn mid_val(self) -> i64 }
+impl MidExt for Foo {
+  pub fn mid_val(self) -> i64
+    ensures result == self.x + 10
+}
+```
