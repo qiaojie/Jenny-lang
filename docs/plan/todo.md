@@ -8,7 +8,7 @@
 
 ## 1. 马上要做
 
-- [ ] `D342` 健全性小单（🔴 Major，基线既有）：控制流壳（`if` / `match` / `catch`）臂尾不带 `own` 的 `UniqueMove` 具名绑定，检查器既不报 `E0211` 也不置 `moved`，`jrt` 运行期报 `READ_MOVED`。`T-20261112-dropeff-inference` 第 0 步核对发现，用户 2026-12-02 定另行排期、不随 `D133`；修法口径（报 `E0211` 还是置 `moved`）开工前先请用户确认，修时回归 `E0204-N13` / `P14`。待起草交接单（[台账](../ledger/compiler.md#d342)）
+- [ ] `D342` 健全性小单（🔴 Major，基线既有，**2026-12-02 口径已拍板选 A**）：控制流壳（`if` / `match` / `catch`）臂尾不带 `own` 的 `UniqueMove` 具名绑定，在 `val`/`var` 初始值、实参、字段位报 `E0211`；在 `return if c { r1 } else { r2 }` 对齐 `return r1` 免写 `own` 并按分支置 `Moved` + $\phi$-Join（修时回归 `E0204-N13` / `P14`，与 `Builtin-Prep-3` 错开 `ownership_checker.ts`）。待起草交接单（[台账](../ledger/compiler.md#d342)）
 
 ## 2. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层
 
@@ -18,10 +18,20 @@
 
 - [ ] `S2.8` next/04、05、07 跨卷复审与 `G-05` 示例块拆分；阶段 2 复验报告；三卷升格现行，解锁 `M0.2.3` C99 后端
   - [x] `S2.8-0` 五条硬判据逐卷现状盘点与拆单方案（纯文档，交付 [`s2_8_promotion_plan.md`](./s2_8_promotion_plan.md)，含集中裁定表 `Q1`～`Q9`）：[交接单](../handoff/T-20261202-s2-8-0-inventory.md)，批次 [`B-20261202-s2-8-0-inventory`](../orchestrator/batches/B-20261202-s2-8-0-inventory/plan.md) ✅ 2026-12-02 · 合入 `3f6f3f9c`（收口 `699aaf6a`）· [验收报告](../tests/2026-12-02_s2_8_0_inventory_acceptance.md)（新登 `G-49`～`G-52`；起草 `S2.8-1`/`S2.8-Z` 时须带上报告 §4 的 2 项小更正：`E0109` CLI 复核命令与 `ARENA_STALE_ACCESS` 补入 `Q7` 状态翻转清单）
-  - [ ] **待用户拍板 [`s2_8_promotion_plan.md`](./s2_8_promotion_plan.md) §4 `Q1`～`Q9` 与 §3 拆单顺序（`S2.8-1` → `S2.8-2` / `S2.8-3` ∥ `S2.8-4` → `S2.8-Z`）**，拍板后起草各实施单
+  - [x] **用户拍板 [`s2_8_promotion_plan.md`](./s2_8_promotion_plan.md) §4.1 `Q1`～`Q9` 与 §3 拆单顺序**（`Q1=A, Q2=A, Q3=A, Q4=A, Q5=A, Q6=B, Q7=A[含 ARENA_STALE_ACCESS], Q8=A[含已升格卷硬门槛], Q9=B[5 条红牌在 S2.8-Z 前清零]`；顺序 `S2.8-1 → S2.8-2 → S2.8-3 ∥ S2.8-4 → S2.8-Z`） ✅ 2026-12-02
+  - [ ] 待起草并执行 `S2.8-1`～`S2.8-4` → `S2.8-Z` 交接单与批次
 - [ ] **推导引擎重构（切片 C，`D41` 局部双向约束求解器）**（2026-12-02 由 Wave 1 尾部转入主线；不改语言语义 + 用户 `Q1`/`Q3` 批准的 3 项按规范改正 S-3/`D347`/`D349`；共关闭 9 条同根台账：`D41`、`D139`、`D308`、`D282`、`D331`、`D327`、`D347`、`D348`、`D349`；**须在 `C99-0` 开工前合入**）：
   - [x] 结构设计卡 [`slice_c_inference_engine_design.md`](./slice_c_inference_engine_design.md) `v3`：[交接单](../handoff/T-20261202-slice-c-solver-design.md)，批次 [`B-20261202-slice-c-solver-design`](../orchestrator/batches/B-20261202-slice-c-solver-design/plan.md) ✅ 2026-12-02 · 合入 `0c416d2d`（收口 `02293b21`）· [第 3 轮复核报告](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)（决策 `Q1=A`/`Q2=A`/`Q3=A`；起草 `C-2` 时将 `D349` 同步补入卡内白名单）
-  - [ ] **待用户确认 `C-1`～`C-4` 四单串行拆法与实施窗口**（设计卡推荐方案 1：与零前端改动的 `S2.8` 并行推进；注：因 `C-2`/`C-3` 重构 `verify/decl_check/`，建议先让局部小改动的 `Std-Prep-Frontend` 与 `Builtin-Prep-1` 先行合入或与纯新增文件的 `C-1` 错峰避免 `decl_check/` 冲突），确认后起草 `C-1`～`C-4` 交接单
+  - [x] **用户确认 `C-1`～`C-4` 四单串行拆法与实施窗口**（与 `Std-Prep-Frontend` / `Builtin-Prep-1` 错峰避免 `decl_check/` 冲突，与纯文档的 `S2.8` / `Spec-Clean` 并行，在 `C99-0` 前合入） ✅ 2026-12-02
+  - [ ] 待起草 `C-1`～`C-4` 交接单
+- [ ] **Wave 2 流程摩擦收口与 `fuzz` 算子补强**（2026-12-02 依据 Wave 2 出口报告 §9.2 起草）：
+  - [ ] 流程摩擦收口手动单 [`T-20261202-orch-wave2-friction`](../handoff/T-20261202-orch-wave2-friction.md)（长命令超时、合并步 `*-check`、`impact_scan` 口径、`fuzz_replay` `auditDefects` 分流等）
+  - [ ] `fuzz` 增 `gc` 与故障注入算子结构方案单 [`T-20261202-fuzz-gc-fault-ops`](../handoff/T-20261202-fuzz-gc-fault-ops.md)（**2026-12-02 已确认 3 项开关**：`S2.8-Z` 复验前、选开档 `B` `--gc-fault`、拆为“`fuzz.ts` 算子编排单 + 主控 `gates.ts` 手动小单”，依赖上一单先合入）
+- [ ] **`v0.2` 规范底稿与已完成提案归档 + 正式规范章节重排净版誊清**（[四步方案](./2026-12-02_spec_archive_and_clean_rewrite_plan.md)，2026-12-02 已拍板 `SC-Q1=A`/`SC-Q2=A`/`SC-Q3=B`；**最佳排期：紧接 `S2.8-Z` 与 `Builtin-Prep-3` 双双合入之后，以纯文档轨与 `Slice C` / `Orch-Std-4` 完全并行推进，在 `M0.2.3` C99 后端主体铺开前完成切流收官**）：
+  - [ ] **第 1 单**（升级归档只读守卫 + 冻结备份 `archive/v0.2-working-specs/specs/` + 迁入 **20 份**已完成提案至 `proposals/` + **全仓 850+ 处历史记录目录链接全部修复至归档路径**）：[`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)（手动单，已就绪待 `S2.8-Z` + `Builtin-Prep-3` 合入后开跑）
+  - [ ] **第 2 单 `Spec-Clean-0`**：设计摆脱 `core/surface/next` 历史三分法的正式规范新章节大纲（涵盖现行 15 卷 + `next/03` 同步主体）与《旧卷每节 → 新章每节 100% 映射表》
+  - [ ] **第 3 批 `Spec-Clean-1`～`3`**：按新大纲分 3 单誊写干净正式规范并逐条独立验收零漏条（旧目录原位托底保门禁全绿）
+  - [ ] **第 4 单 `Spec-Clean-Cutover`**：切换编译器 6 处同步脚本路径与 `AGENTS.md`/`docs/rules/`/`regression_catalog.md` 等约 70 处活入口链接，随后 `git rm` 移除旧 `core/surface/next/`
 
 ## 4. AI 编码、`std_factory` 与 `std` 第一阶段任务线（与主线 Wave 2/3 并行）
 
@@ -57,7 +67,7 @@
 
 ### 4.4 轨 B —— 针对性轻量测试与 `JrtProfiler` 轨迹底座（切片 `A1` → `A2` → `B`）
 
-- [ ] **切片 `A1`** `jrt` 旁路 `T1/T2` 抽象机计数账本、`Vec` 几何扩容模拟、**内存域二维评分（空间效率 `spaceEfficiency` + 内存局部性 `localityScore`）**、单测异常隔离边界与 `runtime/` `E37` 守卫：[交接单](../handoff/T-20261201-jrt-profiler-a1.md)，批次 [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md)（带第 0 步；前置 `S2.6`、`S2.7` 与 `D332` 已全部合入 ✅，**交接单与批次已就绪，现在即可推送开跑**；**防撞车提醒**：与 §4.2 `Builtin-Prep-1～3` 共享 `jrt.ts`，两者按序串行即可）
+- [x] **切片 `A1`** `jrt` 旁路 `T1/T2` 抽象机计数账本、`Vec` 几何扩容模拟、**内存域二维评分（空间效率 `spaceEfficiency` + 内存局部性 `localityScore`）**、单测异常隔离边界与 `runtime/` `E37` 守卫：[交接单](../handoff/T-20261201-jrt-profiler-a1.md)，批次 [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md) ✅ 2026-12-02 · 合入 `9d8ca16d`（收口 `7cd72aa1`）· [返工复核报告](../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)（`jrt.ts` 车道已腾空，`B-20261202-builtin-prep` 可随时接力开跑）
 - [ ] **切片 `A2`** `gen.ts` 可选函数帧/循环标签后退栈钩子（默认零发射）、`targetInclusive`（含目标模块内部空间与局部性归属剥离）/ 热点归属与开/关语义零差异锁（待 `A1` 合入后起草，与改 `gen.ts` 的切片错峰）
 - [ ] **切片 `B`** `compiler/tools/std_test.ts` 五类契约轻量测试器（`C1`～`C4` 功能安全硬门禁 + `C5` `JrtProfiler` 性能轨迹纯记录零拦截 + `--stage` 留出隔离）与合成对抗自测（待 `A2` 合入后起草，接入 `Orch-Std-3/4` 的 `std_test_cmd`）
 
@@ -86,10 +96,10 @@
 - [ ] `D269`：`.jn` 里未声明用户 `assert` 时仍暂放行裸 `assert(c)`（用户 Q1 选 A 的过渡），随测试迁移按 surface/02 §2 收紧
 - [ ] `S2.3-3` 复核留下的两条非阻塞小问题（未登记台账，见[返工复核报告](../tests/2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md)）：`exactGatedOwnerOfTypeExpr` 的宿主名单未复用 `DEFERRED_HOSTS`（只影响 `gated` 归属标签）；E27～E29 “拒绝但码不符”只输出文字、不影响退出码
 - [x] `D301` 收口小单（用户 2026-11-28 裁定 A：`TreeOnly` 进句柄载荷 / `gc` 对象按类型位置统一判 `E0335`，`ThreadLocal` 补报 `E0713`；`S2.4-1` 中 `gc` 先与现行 `handle` 严格对齐）：`S2.4-1`、`S2.4-2` 均已合入，前置已满足：[交接单](../handoff/T-20261128-d301-tree-only-type-position.md)，批次 [`B-20261128-d301-tree-only-type-position`](../orchestrator/batches/B-20261128-d301-tree-only-type-position/plan.md)（2026-11-28 起草，起草实测 16 种写法确认现象；用户同日确认 `gc(weak) T` 同判 `E0335`；**可开跑**；改 `decl_check` / 规范 / 静态语料，与 `S2.5` 零文件重叠，可并行）（[裁定单](./2026-11-28_d301_tree_only_host_ruling.md)） ✅ 2026-11-28 · 收口 `9ce9e9a1` · [验收报告](../tests/2026-11-28_d301_tree_only_type_position_acceptance.md)（关 `D301`，根本解决；无新台账）
-- [ ] 2026-11-28 新登 Minor（`S2.4` 三单与 `D298` 验收，均为 🟡 / ⚪，无健全性缺陷）：`D313`（泛型结构体实例 `T` 字段赋浮点字面量误报 `E0313`）、`D317`（引用壳内建与内层同名方法冲突时，返回值错位的 `E0345` 不附 `(*p).m(...)` 提示）、`D318`（类型集泛型形参上用户 `impl` 关联函数 `T.f(...)` 未接 `call_sig.ts`，值位置误报 `E0348`、语句位置 `TyCoverageError` 崩溃）、`D319`（本模块有同名类型时模块限定下转型 `d is m.Btn(b)` 不命中，栈 / `heap` / `gc` 三族同样）；`G-46`（类型集形参直接字段访问的存在性 `E0339` 与跨候选字段类型一致 `E0345` 未写入规范，**待用户裁定**是否按现行实现回填 next/01 §3.3）。`D` 项建议并入上面的 Minor 清理批
+- [ ] 2026-11-28 新登 Minor（`S2.4` 三单与 `D298` 验收，均为 🟡 / ⚪，无健全性缺陷）：`D313`（泛型结构体实例 `T` 字段赋浮点字面量误报 `E0313`）、`D317`（引用壳内建与内层同名方法冲突时，返回值错位的 `E0345` 不附 `(*p).m(...)` 提示）、`D318`（类型集泛型形参上用户 `impl` 关联函数 `T.f(...)` 未接 `call_sig.ts`，值位置误报 `E0348`、语句位置 `TyCoverageError` 崩溃）、`D319`（本模块有同名类型时模块限定下转型 `d is m.Btn(b)` 不命中，栈 / `heap` / `gc` 三族同样）；`G-46`（类型集形参直接字段访问的存在性 `E0339` 与跨候选字段类型一致 `E0345` 未写入规范，**2026-12-02 已拍板按现行实现追认回填 next/01 §3.3**）。`D` 项建议并入上面的 Minor 清理批
 - [ ] 2026-11-29 新登规范缺口（`T-20261129-std-prep-jrt-fixes` 验收，同批 `D324` 已在 §4.2 完成）：`G-47`（`jenny_test` 单行断言 `=> err(...)` 操作数的静态校验规则和诊断码未定：不存在的变体、签名不会抛的错误类型、非错误类型；现在只在运行期判 `fail`），**待用户裁定**；`D318` 已确认不随 `std` 清障修，建议并入上面的 Minor 清理批
 - [ ] **编排器回归提速余项**（2026-11-30 分析，见 [`T-20261130-regress-speedup`](../log/tasks/T-20261130-regress-speedup.md)；第 1、2、5 项与“预检前对齐基准”已做，待独立验收；同日另做、待独立验收：运行日志分步耗时 [`T-20261130-orch-step-timing`](../log/tasks/T-20261130-orch-step-timing.md)、E16x 编译缓存 [`T-20261130-xcheck-compile-cache`](../log/tasks/T-20261130-xcheck-compile-cache.md)、批次开关 `skip_regress` [`T-20261130-skip-regress-switch`](../log/tasks/T-20261130-skip-regress-switch.md)、返工只改文档时沿用回归结果 [`T-20261130-regress-reuse-docs`](../log/tasks/T-20261130-regress-reuse-docs.md)）：
-  1. **验收阶段 E16x 交叉校验降频**（待用户拍板，会减少验收覆盖面）：主控验收的 `spec_corpus --cross-check --with-cli` 单项实测 598 秒（2795 条 × 6 遍，含“逐条起进程”一遍），是现在验收阶段耗时最大的一项。建议验收时只跑顺序加一次随机，“逐条起进程”与其余随机遍留到波次出口跑。
+  1. **验收阶段 E16x 交叉校验降频**（**2026-12-02 已拍板按推荐**：单次验收只跑顺序加一次随机，“逐条起进程”与其余随机遍留到波次出口跑，可并入 `T-20261202-orch-wave2-friction` 或独立小单落地）。
   2. **`regress` 各项共用一次检查结果**（结构改动，先出设计卡）：E36（69 秒）、E16、E34、E33、E23 等各自从解析起重复检查同一批语料，`impact_scan` 当前树一侧也一样。设想是进程内“文件 → 诊断”缓存或一次检查多处消费，须保证各项的判定口径与状态复位（E37）不变。
 - [ ] 文档线：P-30 `v2`；next/02～05 全卷复审（[vNext 存储域成熟化计划](./vnext_domain_maturation_plan.md)）
 

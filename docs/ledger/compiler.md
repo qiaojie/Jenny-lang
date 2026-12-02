@@ -2018,6 +2018,7 @@
   - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
   - 排期（2026-12-02 用户裁定：不随 `D133`，另行排期单开健全性小单；已记入[待办总表](../plan/todo.md) §1）
   - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
+  - → 口径已拍板（2026-12-02 用户选方案 A：在 `val`/`var` 初始值、实参、字段位等消费位置的控制流壳臂尾出现不带 `own` 的 `UniqueMove` 具名绑定统一报 `E0211`；在 `return if c { r1 } else { r2 }` 对齐 `core/02 §3.1` 第 4 条 `return r1` 免写 `own` 规则，按分支置 `Moved` 并走 $\phi$-Join；待起草独立小单在 `Builtin-Prep-3` 之前合入）
 
 ### D343
 

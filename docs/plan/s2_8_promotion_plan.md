@@ -1,6 +1,6 @@
 # `S2.8` 升格现状盘点与拆单方案（`next/07`、`next/05`、`next/04` 升格现行 + `next/03` 同步主体闭环）
 
-- **状态**：📋 盘点与拆单方案已起草，待用户确认裁定项（§4 `Q1`–`Q9`）与拆单顺序（§3）后再起草各实施单
+- **状态**：✅ 已由用户拍板（2026-12-02：§4 `Q1`–`Q9` 全部按推荐 + 吸收验收报告 §4 补正，确认 §3 拆单顺序 `S2.8-1 → S2.8-2 → S2.8-3 ∥ S2.8-4 → S2.8-Z`），待起草各实施单
 - **任务单**：[`T-20261202-s2-8-0-inventory`](../handoff/T-20261202-s2-8-0-inventory.md)（任务日志：[`T-20261202-s2-8-0-inventory.md`](../log/tasks/T-20261202-s2-8-0-inventory.md)）
 - **所属波次**：[`s2_closure_execution_plan.md`](./s2_closure_execution_plan.md) Wave 3 `S2.8` 第 0 步；硬判据依据 [`next_full_implementation_plan.md`](./next_full_implementation_plan.md) §3.3、§3.4、§4
 - **实测基线**：`origin/develop` 提交 **`3ef12c27`**（2026-12-02；工作树干净，不含任何未提交改动）
@@ -39,7 +39,7 @@
 
 [`vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) §8 仍写“阶段 1、2b、3 主体工作完成，独立验收未通过”，原因是 2026-10-26 独立评审（[`2026-10-25_vnext_maturation_stage_report.independent_review.md`](../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)）检出 5 🔴（`IR-B1`–`IR-B5`）、10 🟠（`IR-M1`–`IR-M10`）、6 🟡（`IR-N1`–`IR-N6`）并要求转入全量纸面推演。
 
-经核对 [`defect_ledger.md`](../design/specs/tests/defect_ledger.md) §A.19–§A.28 与后续收口报告（[28 号](../design/specs/tests/28_full_dry_run_summary.md)、[30 号](../design/specs/tests/30_fix_landing_redry.md)、[31 号](../design/specs/tests/31_reverify_consolidation.md)、[32 号](../design/specs/tests/32_axiom_round1_consolidation.md)、[34 号](../design/specs/tests/34_k0v4_rev1_directed_reverify.md)、[36–37 号](../design/specs/tests/36_p20_arena_safety_dry_run.md)、[39 号](../design/specs/tests/39_p07_arena_slice_mut_dry_run.md)）：
+经核对 [`defect_ledger.md`](../design/specs/tests/defect_ledger.md) §A.19–§A.28 与后续收口报告（[28 号](../design/specs/tests/28_full_dry_run_summary.md)、[30 号](../design/specs/tests/30_fix_landing_redry.md)、[31 号](../design/specs/tests/31_reverify_consolidation.md)、[32 号](../design/specs/tests/32_axiom_round1_consolidation.md)、[34 号](../design/specs/tests/34_k0v4_rev1_directed_reverify.md)、[36–37 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[39 号](../design/specs/tests/39_arena_alias_write_rederivation.md)）：
 
 - **全部 5 🔴（`IR-B1`–`IR-B5`）、9/10 🟠、全部 6 🟡 均已在台账标为 `已修`**；唯一状态为 `部分` 的 `IR-M5`（`type_id` 唯一性）在静态整程序范围已于 `next/05 §2.1.1` 关闭，跨动态库共享显式留阶段 4（`next/06 §B.5`）。
 - 随后的 W1–W8 全量推演（20–29 号）、根因分批修复（30 号）、多线复审与 K0 公理化（31–34 号）、B0–B7 规范落地及 `S2.1`–`S2.7` 编译器实现与独立验收均已完成；仅 `vnext_domain_maturation_plan.md` §8、各卷卷首（“全卷草案 / MVP 准出前编译器不实现 / 独立评审重开”）、[`docs/design/specs/README.md`](../design/specs/README.md) §2 状态栏，以及 `defect_ledger.md` 若干早期历史格（§A.4 `03/F-6`–`F-9`、§C.1 `#6`、§D `RISK-1`）未同步翻新。
@@ -183,6 +183,18 @@ flowchart LR
 | **`Q7`** | `next/08` 状态翻转口径 | `next/07`、`next/05`、`next/04` 升格现行后，其独有码（`E0227`/`E0326`/`W0201`、`E0322`–`E0329`/`E0331`/`W0306` 及句柄独有故障）应从 `vnext` 转“现行”；但有 4 个**跨卷共享码/故障**同时归属仍在“候选”的 `next/03` 或 `next/02`：`E0335`（`05`+`02`+`01`）、`W0308`（`05`+`03`）、`RUNTIME_BORROW_VIOLATION`（`05`+`04`+`03`）、`BORROW_COUNT_OVERFLOW`（`05`+`04`+`03`）。 | **A.** 凡**任一现行宿主卷**引用且同步路径已放开实装的共享码/故障，在 `S2.8-Z` 统一翻为“**现行**”（并在触发条件中注明 `next/03`/`next/02` 侧子分支随相应卷状态）；<br>**B.** 共享码维持 `vnext` 直到全部引用卷均升格现行（即等 v0.4）。 | **推荐 A**。编译器在现行代码下已实际触发 `E0335`/`W0308`/`RUNTIME_BORROW_VIOLATION`/`BORROW_COUNT_OVERFLOW`（例如仅使用现行 `next/05` + `next/04` 就会触发全部 4 项），翻为“现行”才符合 `next/08` 反映现行语言面貌的真值源定位。 |
 | **`Q8`** | `G-05` / `spec_audit.ts` 工具口径 | `spec_audit.ts` 当前不解析围栏块上的期望诊断声明，导致规范正文中任何合法拆出的负例块（如 `next/04` 段#4 `E0322`、段#8 `W0306`、`next/05` 段#6 `E0112`）都会被计为 `D3`，无法达成判据 4“按块标期望码、`spec_audit` 零意外诊断”。 | **A.** 在 `S2.8-1` 扩展 `spec_audit.ts`：识别围栏属性 `jenny expect=E0322`（或逗号分隔多码）与 `jenny skip=m6`（仅检查解析、跳过 M6 门禁语义），断言实际诊断码集合与 `expect` 一致——一致则 0 诊断，不一致/缺码/多码才报 `D3`；同时扩展 `D5` 正则覆盖 `待\s*dry-run` 与 `待用户裁定`；<br>**B.** 不改 `spec_audit.ts`，把负例块一律写成 `jenny fragment` 或 `text` 规避 `D3`。 | **推荐 A**。方案 B 会让负例彻底脱离编译器机检，违背 `G-05`“示例即规范”初衷；方案 A 改动极小（~80 行），与 `k0_axiom_examples.ts` 既有的 `expect=` 风格一致，且能一劳永逸把 `G-05` 纳入 `E15` 常驻回归门禁。 |
 | **`Q9`** | `S2.8-Z` 门禁与红队缺陷 `D335`/`D337`/`D338`/`D339` 的关系 | 2026-12-02 红队评审新登记 4 条 🔴 Major（[`compiler.md`](../ledger/compiler.md) `D335`/`D337`/`D338`/`D339`），已排入 `std` Phase 1.1 前置切片；其中 `D335`/`D337` 涉及可变切片 `[]T` 的元素冻结健全性（`new stack [n]T` 产出 `[]T`），`D339` 涉及 `handle(own)` 在 `WHITE_BOX` 容器中的 `Send` 判定。 | **A.** 保持现状：`D335`/`D337`/`D338`/`D339` 走既定 `std` Phase 1.1 前置切片，`S2.8` 不等待它们，但在 `S2.8-Z` 升格报告中明文列为“已知开放健全性台账，须在 `M0.2.3` C99 后端开工前清零”；<br>**B.** 把 `D335`/`D337`（可变切片冻结）设为 `S2.8-Z` 升格门禁前置，须先合并 `Builtin-Prep-3` 再出 `S2.8-Z` 复验报告。 | **推荐 B**（或若 `Builtin-Prep-3` 排期紧接在 `S2.8-1`–`S2.8-4` 并行窗口内，可直接同批收口）。`next/07` 升格现行后 `new stack` 返回的就是可变切片 `[]T`，在 `S2.8-Z` 全量留出探针前先合入 `D335`/`D337` 可避免“刚升格就带已知 `[STALE_REF]`/`[UAF]` 开放单”。若用户希望 `S2.8` 严格独立于 `P-37`，选 A 亦清晰可控。 |
+
+### 4.1 用户拍板结论（2026-12-02）
+
+- **`Q1` = A**（`G-49`：`rcheck` 隐式取读 guard 限清单对象的下标与字段路径，删去“只读方法调用”）；
+- **`Q2` = A**（`G-50`：非白名单 `PlaceCall` 作左值前缀追认现行 `E0348_INVALID_LVALUE`，回填 `core/02 §3.5` 与 `next/08`）；
+- **`Q3` = A**、**`Q4` = A**（`G-51`：撤除 `next/05` 未编号未落地的“只读借入写 guard 警告”与“禁 fallback 标注”旧承诺）；
+- **`Q5` = A**（`G-52`：删去 `next/00 §6.1` `arena fn（🔬…）` 残留，统一对齐 §1.7.1 `❌ E0304`）；
+- **`Q6` = B**（`next/07` 升格现行，跨 `.await` 条款标 `【v0.4/M6 生效】` 并向 35 号补 1 条同步 `new stack` 逃逸例）；
+- **`Q7` = A**（`S2.8-Z` 在 `next/08` 统一将独有码、[验收报告 §4.2](../tests/2026-12-02_s2_8_0_inventory_acceptance.md) 补列的 `ARENA_STALE_ACCESS` 及 4 个有现行宿主的共享码/故障翻为“现行”）；
+- **`Q8` = A**（`S2.8-1` 扩展 `spec_audit.ts` 支持 `expect=` 断言、扩口 `D5` 正则，并按[验收报告 §4.3](../tests/2026-12-02_s2_8_0_inventory_acceptance.md) 对已升格卷增加 `D3/D3f/D5 = 0` 硬门槛）；
+- **`Q9` = B（扩至全部 5 条红牌）**（与 Wave 2 出口核对裁定一致：`D335`/`D337`/`D338`/`D339`/`D342` 均在 `S2.8-Z` 出口复验前清零）；
+- **拆单顺序确认**：按 §3（`S2.8-1 → S2.8-2 → S2.8-3 ∥ S2.8-4 → S2.8-Z`）推进。
 
 ---
 
