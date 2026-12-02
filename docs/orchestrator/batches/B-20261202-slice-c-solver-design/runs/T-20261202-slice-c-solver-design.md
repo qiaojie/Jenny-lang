@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：699aaf6a
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：0s
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：b0381a12
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 20m39s（Agent 20m39s + 测试 0s）；消耗：agy 566.9k
 
 ## 状态迁移
 
@@ -14,7 +14,16 @@
 | 2026-12-02 15:21:26 +09:00 | — | PENDING | 从 plan.md 执行状态重建：待开工（开工前由脚本+异常智能体检核对） |
 | 2026-12-02 15:21:28 +09:00 | PENDING | PREPARE | 依赖已进入 develop，交接单就位 |
 | 2026-12-02 15:21:29 +09:00 | PREPARE | IMPLEMENTING | 建好 orch/T-20261202-slice-c-solver-design 与独立 worktree，本单不需要第 0 步 |
+| 2026-12-02 15:42:13 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 420a8876 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- r15-s4-accepted 标签在本仓库实测存在（9a19db58 → 3acaaf60，代码同 8b6fb48b），设计卡 A.3 已直接基于该标签实测 patch_census。
+- SH/ 控制流矩阵在 B2b 补入 8 个浮点族接受格后实测为 88 格全绿（源码注释仍写 80 格）。
+- 候选台账中 D295 已随 G-41 验收待归档；D250 在 HEAD 上跑原探针已全报预期 E0340（疑由 post_inst.ts 顺手根治），建议后续核实关账。
+- A.5 实测确认 D282、D331、D327 三条 TyCoverageError 崩溃与本重构同根，建议随切片 C 一并关闭，避免另开小单重复修。
+- 刚合入的 S2.8-0 盘点方案在 Q1–Q4 取推荐方案时零编译器前端改动，设计卡 D.3 推荐切片 C 与 S2.8 并行推进以缩短 C99-0 关键路径。

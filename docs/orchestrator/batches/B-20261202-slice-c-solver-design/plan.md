@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 1/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -72,7 +72,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：编码与自检（2026-12-02 15:42:13 +09:00）
+
+- **做了什么**：我已经写完切片 C“局部双向约束求解器重构”的完整结构设计卡，并对照最新主线基线逐项跑完了现状盘点、补丁指标、控制流矩阵和 12 条历史缺陷的实测分类。设计上改用语句级的局部约束求解器一次完成推导与实例化，能彻底清理掉 G-41 的掩码补丁和 D41 的四张多趟记账表，并用显式工作栈把深递归上限大幅拉高，同时保证语言语义和既有诊断不变。这份纯文档设计卡没有发现需要停下拍板的规范矛盾，预检和断链检查全部通过，现在交给验收线做独立设计评审；评审通过后再请您拍板四单拆解和与 S2.8 并行推进的窗口。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m39s · 测试耗时 0s · Token 566.9k（in 488.1k / out 78.8k / think 24.1k / cache 14.54M） · 1 轮
+- **相关产出**：提交 `420a8876` · [docs/log/tasks/T-20261202-slice-c-solver-design.md](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,9 +84,14 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 20m39s（Agent 20m39s + 测试 0s）
+- **累计 Token 与费用**：agy 566.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - r15-s4-accepted 标签在本仓库实测存在（9a19db58 → 3acaaf60，代码同 8b6fb48b），设计卡 A.3 已直接基于该标签实测 patch_census。
+  - SH/ 控制流矩阵在 B2b 补入 8 个浮点族接受格后实测为 88 格全绿（源码注释仍写 80 格）。
+  - 候选台账中 D295 已随 G-41 验收待归档；D250 在 HEAD 上跑原探针已全报预期 E0340（疑由 post_inst.ts 顺手根治），建议后续核实关账。
+  - A.5 实测确认 D282、D331、D327 三条 TyCoverageError 崩溃与本重构同根，建议随切片 C 一并关闭，避免另开小单重复修。
+  - 刚合入的 S2.8-0 盘点方案在 Q1–Q4 取推荐方案时零编译器前端改动，设计卡 D.3 推荐切片 C 与 S2.8 并行推进以缩短 C99-0 关键路径。
 <!-- ORCH:END:human_summary -->
