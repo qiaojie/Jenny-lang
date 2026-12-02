@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
+| T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
 | T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
@@ -24,7 +24,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-builtin-prep-1 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单编写口径与已拍板提案未核对一致：交接单 docs/handoff/T-20261202-builtin | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
-| P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
+| P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 待处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -95,6 +95,12 @@
 - **做了什么**：已按您的 Q1 拍板结论（选 A）删去交接单中多写的 signum 笔误，将 f32 与 f64 的数学方法范围精确锁定为已拍板提案的 29 个方法，并清空了设计卡里的待用户裁定项。其余全部触点、失败关闭防线、零误伤影响面预测以及请验收线确认的三项细节都已整理完毕并提交，现正式送交独立验收线核对放行。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m18s · 测试耗时 0s · Token 35.3k（in 30.8k / out 4.5k / think 1.1k / cache 1.51M） · 2 轮
 - **相关产出**：提交 `fd225172` · [docs/log/tasks/T-20261202-builtin-prep-1.md](../../../log/tasks/T-20261202-builtin-prep-1.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-03 02:23:26 +09:00）
+
+- **做了什么**：这一步只审实施方的施工方案，没改任何代码。整体方向对：整数位操作、浮点数学函数、Vec 批量追加和内建泛型约束检查的落点都找全了，用户已拍板的 29 个浮点方法也按原定范围写进了方案。我实测确认了实施方提的两处交接单偏差：heap i64 本来就能克隆，所以不能拿它当“不可克隆”的反例；64 位下 usize 和 u64 互相兼容，交接单写的那个变异测试红不了，改用单元测试锁住是对的。另外发现，新检查如果对 Vec 的每次方法调用都再查一遍元素约束，会在三份已有反例语料里多报一些重复错误，和“零影响”的预测对不上。这一条和另外几个小的工程补充点已写进补充要求，放行进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m28s · 测试耗时 0s · Token 3.01M（in 68 / out 24.4k / think 13.7k / cache 2.88M） · $1.91 · 36 轮
+- **相关产出**：提交 `5880209a` · [docs/handoff/T-20261202-builtin-prep-1.md](../../../handoff/T-20261202-builtin-prep-1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -102,9 +108,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-builtin-prep-1 · Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 15m43s（Agent 15m43s + 测试 0s）
-- **累计 Token 与费用**：agy 470.2k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 20m10s（Agent 20m10s + 测试 0s）
+- **累计 Token 与费用**：agy 470.2k · claude 3.01M ($1.91)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-1.md) · [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [详细流水](runs/T-20261202-builtin-prep-1.md)
 - **需你留意的任务事项**：无。
 - **流程摩擦（供后续优化流程，共 1 项）**：

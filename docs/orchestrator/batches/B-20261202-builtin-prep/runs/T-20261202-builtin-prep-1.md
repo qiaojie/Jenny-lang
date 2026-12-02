@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-builtin-prep-1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-builtin-prep
-- 工作分支：orch/T-20261202-builtin-prep-1；最新提交：52b1aebc
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 15m43s（Agent 15m43s + 测试 0s）；消耗：agy 470.2k
+- 工作分支：orch/T-20261202-builtin-prep-1；最新提交：5880209a
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 20m10s（Agent 20m10s + 测试 0s）；消耗：agy 470.2k · claude 3.01M ($1.91)
 
 ## 状态迁移
 
@@ -17,6 +17,7 @@
 | 2026-12-03 02:16:32 +09:00 | STEP0_IMPL | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-1_Q1.md |
 | 2026-12-03 02:17:31 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；按推荐 |
 | 2026-12-03 02:18:54 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 fd225172 并推送 |
+| 2026-12-03 02:23:26 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 
 ## 主控实测
 
