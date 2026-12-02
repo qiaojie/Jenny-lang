@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 等待用户决策（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -34,7 +34,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261202-slice-c-solver-design | 规范裁定：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的 | 已拍板 | 选 A：两处都按规范和一致性改正 | [decisions/T-20261202-slice-c-solver-design_Q1.md](decisions/T-20261202-slice-c-solver-design_Q1.md) |
-| Q02 | T-20261202-slice-c-solver-design | 返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件 | 待拍板 | — | [decisions/T-20261202-slice-c-solver-design_Q2.md](decisions/T-20261202-slice-c-solver-design_Q2.md) |
+| Q02 | T-20261202-slice-c-solver-design | 返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件 | 已拍板 | 选 A：按复核报告修好 ?null 与数值字面量合流规则并手推 r01-r10/s01-s04；删掉 S-4 保持现行 2 条  | [decisions/T-20261202-slice-c-solver-design_Q2.md](decisions/T-20261202-slice-c-solver-design_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -116,6 +116,12 @@
 - **做了什么**：实施方按你拍的 Q1 选 A 修了设计卡：两处改正、计数勘误、补登 D347/D348 都落实了。但“null 和数字字面量写在同一个 if 两臂或同一个数组里”这条规则改得过宽：照新卡实现，像 `(if c { null } else { 1 }) ?? 2` 这种现在合法、能跑通的程序会被判成错误，另有 3 处报错码会从 E0312 变成 E0345。另外卡里自己加了一项“重复报错 2 条收成 1 条”，这不在你批准的范围内。这是同一处规则第二次没写对，上一轮我给的返工指引也概括得太宽，这次已把现行编译器在各种场景下的实际行为整理成对照表和 10 个探针，退回实施线照着改。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m7s · 测试耗时 0s · Token 2.71M（in 24 / out 23.1k / think 9.9k / cache 2.44M） · $2.92 · 13 轮
 - **相关产出**：提交 `fe95f45c` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn](../../../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/r01_null_int_coal.jn)（共 11 个探针文件） · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_rework.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+
+#### 步骤 8：人工决策 Q2（选 A）（2026-12-02 18:05:16 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按复核报告修好 ?null 与数值字面量合流规则并手推 r01-r10/s01-s04；删掉 S-4 保持现行 2 条 E0345，不扩大范围。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md](decisions/T-20261202-slice-c-solver-design_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -123,7 +129,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：当前等待你拍板（返工上限：第 2 轮验收仍要求返工，未满足自动续返工条件）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 53m10s（Agent 46m47s + 测试 6m23s）
 - **累计 Token 与费用**：agy 1.31M · claude 9.31M ($6.59)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)
