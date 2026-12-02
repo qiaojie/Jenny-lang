@@ -9,7 +9,7 @@
 - **交接单**：[`docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md`](../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
 - **所属计划**：[`docs/plan/s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) §2.4、§3.2 `S2.8-4` 与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-05`
 - **规范变更级别**：C 级同步主体文书闭环与绕检测试补齐（不将 `next/03` 升格为“现行”，成熟度维持“候选（同步单线程主体已于 Wave 2 闭环验收，完整升格留 v0.4）”）
-- **状态**：📋 第 0 步设计卡完成，待核对线放行
+- **状态**：🔎 自检通过，待独立验收（实现提交 `e5138a05`）
 
 ---
 
@@ -81,7 +81,7 @@
      - `E0208`（10 条）：`bad=3`（N3/N4/N10，已在 `rejectedBad`）、`clean=5`（N1/N2/N5/N6/N8，无双别名二次访问）、`unverified=2`（N7/N9）；
      - `E0213`（9 条）：`unverified=8`（纯声明无入口）、`clean=1`（N7 无环/无拆边后访问）；
      - `E0215`（17 条）：`clean=7`（单函数无别名并发写容器）、`unverified=10`（含 `TypeDyn` 形参）。
-   - 结论：**维持 `MEMORY_CODES` 不变**（与 Handle/Arena 安全码 `E0335`/`E0227`/`E0322`–`E0329` 同口径均不入 `MEMORY_CODES`），避免把 13+ 条合理的无别名刺激静态反例误划进 `suspectedFalseReject`（污染 `E23` 误拒指标），三码的运行期后果统一由 `s2_8_bypass_tests.ts` 的双别名/成环绕检用例闭环锁定（详见“## 请验收线确认项” #1）。
+   - 结论：**维持 `MEMORY_CODES` 不变**。注（按第 0 步核对补充 #1 写准）：`E0310` 同为 `S2.8` 绕检码却已在 `MEMORY_CODES` 中，可见 `MEMORY_CODES` 并不以“是否为绕检码”划分——`E0310` 单函数即必触发 `LEAK`/`UAF`，而 `E0208`/`E0213`/`E0215`（以及 `E0335`/`E0227`/`E0322`–`E0329`）在单函数无双别名/成环刺激的静态反例上多跑 `clean`，纳入只会把 13+ 条合理的静态反例误划进 `suspectedFalseReject`（污染 `E23` 误拒指标）而不增强任何安全检测；三码的运行期后果统一由 `s2_8_bypass_tests.ts` 的双别名/成环绕检用例闭环锁定。
 
 ---
 
@@ -227,12 +227,103 @@
 
 ## 需留意事项（告知）
 
-1. **`MEMORY_CODES` 核查与口径**：实际定义位于 `compiler/src/backend/js/corpus.ts:167`（非 `tools/corpus.ts`）；经在 36 条 `E0208`/`E0213`/`E0215` 语料反例上实测，维持 `MEMORY_CODES` 不变（与 `E0335`/`E0227`/`E0322`–`E0329` 同口径），三码运行期后果由 `s2_8_bypass_tests.ts` 独立闭环。
-2. **`G-05` 全库残留提醒**：本单完成后 `S2.8` 目标四卷（`next/07`/`05`/`04`/`03`）全部清零并纳入 `ZERO_DEBT_VOLUMES` 硬门禁锁死，但全库其余旧卷（`core/01–04`、`surface/01,03`、`next/00–02,06`）仍存 `D3=13, D3f=26` 残留，需后续另排专题清债。
-3. **`03/F-6` 措辞顺手补齐**：核对 `03_gc_dry_run.md` 发现 `03/F-6` 尚余 `next/03 §3.2` L219“内部缓冲原地清零”易误读措辞，将在实现步一并澄清为“源栈槽控制块清零（`buf = NULL, len = 0`）”，使 `defect_ledger.md` §A.4 `03/F-6`–`F-9` 全部实打实闭环。
+1. **`MEMORY_CODES` 核查与口径**：实际定义位于 `compiler/src/backend/js/corpus.ts:167`（非 `tools/corpus.ts`）；`MEMORY_CODES` 不以“是否为绕检码”划分（`E0310` 已在其中），而是看单函数无双别名/成环刺激下是否容易误拉入 `suspectedFalseReject`。经在 36 条 `E0208`/`E0213`/`E0215` 语料反例上实测并获第 0 步核对线确认，维持 `MEMORY_CODES` 不变，三码运行期后果由 `s2_8_bypass_tests.ts` 独立闭环。
+2. **`G-05` 全库残留提醒**：本单完成后 `S2.8` 目标四卷（`next/07`/`05`/`04`/`03`）全部清零并纳入 `ZERO_DEBT_VOLUMES` 硬门禁锁死，但全库其余旧卷实测仍存 **6 处 `✅`/`❌` 混写块**（`core/02`、`core/03`、`core/04`、`next/00`、`next/02`、`next/06` 各 1 处）及 `spec_audit` **`D3=13, D3f=26`** 残留，已如实区分计量写入 `G-05`，留待后续专题盘点清收。
+3. **`03/F-6` 措辞连带澄清与 `defect_ledger.md` §C.5 同步**：按第 0 步核对补充 #3（`implementation_sop.md` §4.3 连带修复），已将 `next/03 §3.2` L219 澄清为“仅将 `v` 源栈槽的控制块原地清零（`buf = NULL, len = 0`，不释放已移交的缓冲区）”，同步关闭 `defect_ledger.md` §A.4 `03/F-6`–`F-9`、§C.1 `#6` 并同步 §C.5 `next/03 附录 B` #5/#6/#8/#9/#13/#14 状态格。
 
 ---
 
 ## 流程摩擦
 
-1. 交接单 `docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md` §用户已定 第 3 条要求核查 `tools/corpus.ts` 中的 `MEMORY_CODES`，但仓库中不存在 `compiler/tools/corpus.ts`，实际路径为 `compiler/src/backend/js/corpus.ts`；已通过全仓检索定位真实文件并完成实测核查。
+- **第 0 步已报**：交接单 `docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md` §用户已定 第 3 条要求核查 `tools/corpus.ts` 中的 `MEMORY_CODES`，但仓库中不存在 `compiler/tools/corpus.ts`，实际路径为 `compiler/src/backend/js/corpus.ts`；已通过全仓检索定位真实文件并完成实测核查。
+- **编码阶段新增**：无。
+
+---
+
+## 1. 实施记录（G2 先红 → G3 实现 → G4 导出副本自检）
+
+### 1.1 第 0 步核对补充 8 项逐条落地对照
+
+| 核对补充项 | 落地位置与结果 |
+| :--- | :--- |
+| 1. `MEMORY_CODES` 维持不变并修正口径表述 | 维持 `compiler/src/backend/js/corpus.ts:167` 不变；已在本文 §0.1 第 4 点与“需留意事项”写明 `E0310` 已在 `MEMORY_CODES` 中、`MEMORY_CODES` 不以“是否为绕检码”划分。 |
+| 2. `next/03` §8.4 段#1 仅写 `text` + 块前加半句说明；段#0 不动 | [`next/03` L542–L563](../../design/specs/next/03_gc_and_managed_heap.md#L542-L563)：块前加“（以下为编译器内部降级伪代码，`__` 前缀原语非用户可写）”，围栏头改 ```` ```text ````；段#0（L411 `DomNode`）保持 ```` ```jenny ```` 不动。 |
+| 3. `next/03` L219 措辞澄清 + `defect_ledger.md` §C.5 只同步状态格 | [`next/03` L219](../../design/specs/next/03_gc_and_managed_heap.md#L219) 澄清控制块清零；[`defect_ledger.md` L468–L477](../../design/specs/tests/defect_ledger.md#L468-L477) 保留编号与优先级前缀，第 13 条写 `L（已关闭：K4，首版不放宽，§8.5）`，第 14 条写 `P2a（已关闭：§7 规则 5 与 L515）`。 |
+| 4. `G-05` 区分“14 混写块”与 `D3/D3f` 两种计量如实落态 | [`spec_gap_ledger.md` L29](../../ledger/spec_gap_ledger.md#L29)：只追加状态列，写明 `S2.8` 四卷全清由 `ZERO_DEBT_VOLUMES` 锁死（已修，待验收），并单列四卷外实测 6 处 `✅`/`❌` 混写块（`core/02`、`03`、`04`、`next/00`、`02`、`06` 各 1 处）及 `spec_audit` `D3=13, D3f=26` 残留。 |
+| 5. `defect_ledger.md` §A.4 `F-6` / `F-9` 精确引现行原文、不为 `F-9` 增规范句 | [`defect_ledger.md` L86–L89](../../design/specs/tests/defect_ledger.md#L86-L89)：`F-6` 第 (ii) 项精准引 §2.2 L106/L108 与 §4.1“持有位置销毁”；`F-9` 精准引 §8.3 第 2 条、§8.4 `M-K3-04` 段及“双重安全收益”段，未向 `next/03` 新增规范语句。 |
+| 6. 绕检断言锁定错误细节与 `drop` 钩子内坐标 | [`s2_8_bypass_tests.ts` L361–L645](../../../compiler/tests/runtime/s2_8_bypass_tests.ts#L361-L645)：`E0213` `illtyped` 均用正则锁定 `期望记录，得到 null` / `gcRefVal 期望 gc 引用，得到 null` + `@<file>:5:` 钩子体内行号；`E0208`/`E0215` 均锁 `[READ_MOVED]`/`[UAF]`/`[STALE_REF]` + 字段/类型名；`E0215` 栈 `dyn` 锁 `RUNTIME_BORROW_VIOLATION` + `Holder#` + 写点行号 `@...:6:`。 |
+| 7. `next/03` 全卷零 `D5` 触发词 + L5 仅陈述已验收事实 | 全卷正则 `/🔬\|待拍板\|待裁定\|待\s*dry-run\|待用户裁定/` 实测 `0` 命中；L5 仅陈述 `S2.4`–`S2.7` 与 `D332` 同步单线程主体已验收，明确 M6 异步帧/并发耦合留 `v0.4`。 |
+| 8. 撤回变异拆解 M4a / M4b 并记实测退出码与首行 | 见 §1.3 实测表（M1、M2、M3×3、M4a、M4b 全部在 `e5138a05` 导出副本实跑并记录精确退出码与报错首行）。 |
+
+### 1.2 G2 先红实测
+
+在尚未修订 `next/03` 前，先将 `docs/design/specs/next/03_gc_and_managed_heap.md` 纳入 `spec_audit.ts` `ZERO_DEBT_VOLUMES` 与 `spec_audit_tests.ts` 断言并运行：
+- `cd compiler && node tools/spec_audit.ts`：退出码 **`1`**，stderr 精确报 **6 条 `[ZERO_DEBT]`**（`L545 [D3f]` 段#1 解析诊断 11 + `L7/L170/L348/L763/L765 [D5]` 5 条）；
+- `cd compiler && node tests/surface/run_tests.ts`：退出码 **`1`**（第 31 个真实仓库零债自检用例失败）。
+
+### 1.3 G4 提交态导出副本验证（提交 `e5138a05`）
+
+在独立 `git archive HEAD` 导出副本上执行全量自检：
+- **全量回归与清单校验**：`cd "$D/compiler" && node tools/regress.ts && node tools/regress.ts --catalog` → **45 / 45 项通过**（总耗时 280.5s），`--catalog` **310 / 310 ID 一致**；
+  - `E1` `grammar-check`、`E2` `diag-check`（144 码 / 28 别名 / 26 panic 名）、`E3` `attr-check`（11 属性）、`E26` `builtin-check`（56 类 / 3 错误 / 50 常量 / 511 方法）：**四项全部零漂移**；
+  - `E12` `tests/surface/run_tests.ts`：**31 通过**（含 `next/03` 违例副本与四卷真实仓库零债自检）；
+  - `E15` `tools/spec_audit.ts`：退出码 **`0`**，**177 条**（`D1=20, D2=0, D3=13, D3f=26, D4=68, D5=50`），目标四卷 `next/07`/`05`/`04`/`03` 受控五维全部 **`0`**（`next/03` 仅保留 9 条史证 `D4`）；
+  - `E19` `typecheck`：**tsc 0 错误**；
+  - `E20` `tests/runtime/exec_tests.ts`：**173 passed**（含 `s2_8_bypass_tests.ts` 全部 13 组，其中本单新增 #168–#173 共 6 组，覆盖 `E0208`/`E0213`/`E0215` 全部绕检与近邻正例）；
+  - `E23` `ref_exec.ts`：健全性缺陷 **0（内存）/ 0（类型）**、审计缺陷 **0**；`E24` `fuzz.ts --n 1000 --seed 1`：健全性缺陷 **0 / 0**、审计缺陷 **0**；
+  - `E37` `state_guard.ts`：src 16/16、runtime 0/0 一致（零新增模块级状态）。
+- **导出副本撤回变异实测（共 7 次运行，覆盖 M1 / M2 / M3×3 / M4a / M4b）**：
+
+| 变异编号 | 注入/撤回内容 | 验证项与实测退出码 | 实测报错首行 |
+| :-: | :--- | :--- | :--- |
+| **M1** | 仅向 `next/03` 末尾注入 `【待 dry-run 裁定】` | `E15` 无参 **exit 1**；`E15 --json` **exit 1**；`E12` **exit 1** | `[ZERO_DEBT] 受控零债卷存在 1 条违例，门禁失败（退出码 1）： \| [ZERO_DEBT] docs/design/specs/next/03_gc_and_managed_heap.md:861 [D5] 未决项未指明登记处` |
+| **M2** | 仅将 `next/03` §8.4 段#1 由 `text` 撤回为 `jenny fragment` | `E15` 无参 **exit 1**；`E15 --json` **exit 1** | `[ZERO_DEBT] 受控零债卷存在 1 条违例，门禁失败（退出码 1）： \| [ZERO_DEBT] docs/design/specs/next/03_gc_and_managed_heap.md:545 [D3f] 段#1 解析诊断 11` |
+| **M3 (`E0208`)** | 撤回 `s2_8_bypass_tests.ts` `E0208` 违例细节正则匹配 | `E20` **exit 1** | `AssertionError [ERR_ASSERTION]: heap字段移出后别名读 [gcAuditMode=normal] 违例细节不符：[READ_MOVED] 字段 Box.p 已移出 @s28_e0208_heap字段移出后别名读.jn:7:14` |
+| **M3 (`E0213`)** | 撤回 `s2_8_bypass_tests.ts` `E0213` `cyc.outcome.kind` 断言（`"illtyped"` → `"pass"`） | `E20` **exit 1** | `AssertionError [ERR_ASSERTION]: 成环Node自身drop读已拆空非空gc字段 [cyclic/normal] 应报 illtyped，实得 illtyped: jrt：期望记录，得到 null @s28_e0213_成环Node自身drop读已拆空非空gc字段.jn:5:18` |
+| **M3 (`E0215`)** | 撤回 `s2_8_bypass_tests.ts` `E0215` 栈 `dyn` 故障断言（`"fault"` → `"pass"`） | `E20` **exit 1** | `AssertionError [ERR_ASSERTION]: 栈 dyn 绕检 [normal] 应报 fault，实得 fault: RUNTIME_BORROW_VIOLATION: 写入托管对象 Holder#1 与活跃借用（s28_e0215_dyn_alias_write.jn:12:18，reads=1, write=false）冲突 @s28_e0215_dyn_alias_write.jn:6:3` |
+| **M4a** | 仅从 `spec_audit.ts` `ZERO_DEBT_VOLUMES` 移除 `next/03`（不注入 D5） | `E15` **exit 0**（文档干净）；`E12` **exit 1**（第 30 项违例副本自检拦下） | `AssertionError [ERR_ASSERTION]: The input did not match the regular expression /\[ZERO_DEBT\].*03_gc_and_managed_heap\.md.*\[D5\]/.` |
+| **M4b** | 从 `ZERO_DEBT_VOLUMES` 移除 `next/03` + 向 `next/03` 注入 `【待 dry-run 裁定】` | `E15` **exit 0**（反证移除后 `E15` 失守）；`E12` **exit 1**（兜底拦截） | `AssertionError [ERR_ASSERTION]: The input did not match the regular expression /\[ZERO_DEBT\].*03_gc_and_managed_heap\.md.*\[D5\]/.` |
+
+---
+
+## 2. 失败关闭防线逐号落点（FC-1 ～ FC-7）
+
+| 编号 | 落点（`文件:行号`） | 核验状态 |
+| :-: | :--- | :---: |
+| **FC-1** | `compiler/tools/spec_audit.ts:30-35`（`ZERO_DEBT_VOLUMES` 纳入全四卷）、`compiler/tests/surface/spec_audit_tests.ts:246-277`（违例副本双入口 + 真实仓库四卷五维断言） | ✅（M1/M2/M4a/M4b 实测） |
+| **FC-2** | `docs/design/specs/next/03_gc_and_managed_heap.md:3-12`（维持候选成熟度、只陈述已验收事实）、`L763-L785`（保留 L2/M6 边界说明，零 D5 触发词） | ✅（全文正则 0 命中） |
+| **FC-3** | `docs/design/specs/next/03_gc_and_managed_heap.md:411-425`（段#0 `jenny` 0 诊断）、`L542-L563`（段#1 `text` + 块前非用户原语说明） | ✅（`next/03` `D3=0, D3f=0`） |
+| **FC-4** | `compiler/tests/runtime/s2_8_bypass_tests.ts:403-407`（`E0208`）、`L518-L522` & `L566-L570`（`E0213`）、`L641-L645` & `L671-L675`（`E0215`）全部 `assert.deepEqual(checkCodes(...), [目标单码])` | ✅（`E20` 实跑） |
+| **FC-5** | `compiler/tests/runtime/s2_8_bypass_tests.ts:424-441`（`E0208` 正例）、`L587-L603`（`E0213` 正例）、`L691-L712`（`E0215` 正例）全部零诊断 + `value === "42"` + `minorKinds === []` | ✅（`E20` 实跑） |
+| **FC-6** | `compiler/tests/runtime/s2_8_bypass_tests.ts:409-711` 全部覆盖 `gcAuditMode: "normal" \| "stress"`，`E0213` 覆 `gcPolicy: "cyclic" \| "rc_only"` + `strictGcCycles` | ✅（`E20` 实跑） |
+| **FC-7** | `docs/design/specs/next/03_gc_and_managed_heap.md`、`README.md`、`defect_ledger.md` 相对链接 0 断链；四大 `*-check` 零漂移 | ✅（`E1`/`E2`/`E3`/`E26`/`E15` 全过） |
+
+---
+
+## 3. 提交与交付清单
+
+- **第 0 步设计卡**：`79b70911`（`docs/log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md`）
+- **实现提交**：`e5138a05`（8 文件，`+437 / -48`）：
+  - `docs/design/specs/next/03_gc_and_managed_heap.md`
+  - `docs/design/specs/README.md`
+  - `docs/design/specs/tests/defect_ledger.md`
+  - `compiler/tools/spec_audit.ts`
+  - `compiler/tests/surface/spec_audit_tests.ts`
+  - `compiler/tests/runtime/s2_8_bypass_tests.ts`
+  - `docs/ledger/spec_gap_ledger.md`
+  - `docs/design/specs/tests/regression_catalog.md`
+- **落地日志与完成汇总提交**：本提交（更新 `docs/log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md` 与 `docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md`）。
+
+---
+
+## 4. 没做 / 交接
+
+- **实现提交号**：`e5138a05`（第 0 步：`79b70911`）；
+- **声称达成的验收项**：① `next/03` 同步主体全部滞后清理（`README.md` L53、`next/03` L3/L5/L6/L7/L12/L20/L53/L170/L219/L348/L431/L490/L619/L643/L763/L765/L768/L782/L783、`defect_ledger.md` §A.4 `03/F-6`–`F-9` / §C.1 `#6` / §C.5 同步）；② `next/03` §8.4 段#1 改 `text` 且目标四卷（`next/07`/`05`/`04`/`03`）全部清零并锁入 `ZERO_DEBT_VOLUMES`（`G-05` 四卷子项标“已修，待验收”）；③ `s2_8_bypass_tests.ts` 补齐 `E0208`/`E0213`/`E0215` 6 组绕检与近邻正例（`S2.8-0` 盘点的 5 个绕检缺口全部闭环）；
+- **G2 / G4 实测**：G2 先红 `E15` exit 1（6 条 `[ZERO_DEBT]`）、`E12` exit 1；G4 导出副本 `regress` **45/45** 通过、`--catalog` **310/310** 一致、四项 `*-check` 零漂移、M1/M2/M3(×3)/M4a/M4b 撤回变异全部符合预期；
+- **修法性质汇总**：**根本解决 3 项**（`next/03` 与跨卷文书同步、`ZERO_DEBT_VOLUMES` 四卷硬门禁收口、`E0208`/`E0213`/`E0215` 绕检测试闭环）、**补丁 0 项**、**临时措施 0 项**（未改 `compiler/src/` 语义/降级/后端，无需跑 `patch_census.py`；无新登记或退役临时措施）；
+- **已知未做的内容（有意留后续切片）**：
+  - 不将 `next/03` 升格“现行”（留 `v0.4`）；
+  - 不翻转 `next/08` 状态列或 `next/07`/`05`/`04` 卷首“现行”（留 `S2.8-Z`）；
+  - `G-05` 其余旧卷（6 处混写块与 `D3=13, D3f=26`）留后续专题清收。
+- **状态**：🔎 **自检通过，待独立验收**。

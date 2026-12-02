@@ -59,3 +59,18 @@
 - 绕检断言要锁定来源：E0213 的 illtyped 用例除断言 kind=illtyped 外，还要用正则断言 detail 含“期望记录，得到 null”或“gcRefVal 期望 gc 引用”，并断言 @位置落在 drop 钩子体内的读写行（验收线探针实测为 @case.jn:8:18 这一类钩子内坐标），防止被无关的 illtyped 冒充。E0215 场景 4 的 fault 断言要匹配 RUNTIME_BORROW_VIOLATION 文本，E0208/E0215 的 violation 断言要匹配 [READ_MOVED]/[UAF]/[STALE_REF] 前缀加字段名或类型名，不能只断言 kind。
 - next/03 文字改写后，全卷任何一行都不得再出现 D5 触发词（🔬、待拍板、待裁定、待 dry-run、待用户裁定）。spec_audit 的 d5() 只要整行命中就记数，同行写了“已关闭”也照记。附录 B 导语、标题与第 2/3/4/7/10/11 条的实测档说明改写时要特别注意；L2 数字保留“目标值（待实测）”，该写法不触发 D5。卷首 L5 删去“MVP 准出前不实现”后，改写措辞只能陈述已验收事实（S2.4–S2.7、D332），不得暗示 M6/异步帧已实现。
 - 撤回变异 M4 的设计需要修正：spec_audit_tests.ts 的真实仓库用例会单独断言 next/03 五维为 0，所以即使不从 ZERO_DEBT_VOLUMES 移除 next/03，注入 D5 也会让 E12 变红，这一刀分不清是哪道防线起作用。请拆成两刀：①只从 ZERO_DEBT_VOLUMES 移除 next/03、不注入 D5，确认 E12 的四卷断言和 E15 不受影响或按设计变红；②只注入 D5，确认 E15 无参与 --json 两个入口都以退出码 1 输出 [ZERO_DEBT]，同时 E12 变红。日志记录每刀的实测退出码与报错首行。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **提交**：第 0 步设计卡 `79b70911`；实现提交 `e5138a05`；落地日志与汇总随本提交落地
+- **完成内容**：
+  1. **`next/03` 同步主体文书闭环**：更新 `docs/design/specs/README.md` L53；清理 `docs/design/specs/next/03_gc_and_managed_heap.md` 全部 5 处 `D5` 触发行（L7/L170/L348/L763/L765）、卷首/章节滞后注记、L219 控制块清零措辞（`03/F-6`）、L643 §10 场景 4 `gc dyn` retain 措辞及附录 B #13/#14 行内关闭注记（成熟度维持“候选（同步单线程主体已于 Wave 2 闭环验收，完整升格留 `v0.4`）”）；同步 `docs/design/specs/tests/defect_ledger.md` §A.4（`03/F-6`–`F-9` → 已修）、§C.1（`#6` → 已修）及 §C.5 指针状态格。
+  2. **四卷 `G-05` 零债锁死**：将 `next/03` §8.4 段#1 降级伪代码改为 `text` 并加非用户原语说明，将 `docs/design/specs/next/03_gc_and_managed_heap.md` 纳入 `compiler/tools/spec_audit.ts` `ZERO_DEBT_VOLUMES` 及 `compiler/tests/surface/spec_audit_tests.ts` 四卷零债与违例副本双入口断言；更新 `docs/ledger/spec_gap_ledger.md` `G-05`（标明 `S2.8` 四卷全清已修待验收，并单列其余旧卷 6 处混写块与 `D3=13, D3f=26` 残留）与 `docs/design/specs/tests/regression_catalog.md` §1 `E12`/`E15`/`E20`。
+  3. **`E0208`/`E0213`/`E0215` 绕检测试闭环**：在 `compiler/tests/runtime/s2_8_bypass_tests.ts` 追加 6 组绕检与近邻正例（#168–#173），全套锁定静态精确单码、`normal`/`stress` 双 GC 审计档（`E0213` 另覆 `cyclic`/`rc_only` + `strictGcCycles`）、精确违例/故障前缀与 `drop` 钩子内坐标；核查确认维持 `compiler/src/backend/js/corpus.ts` `MEMORY_CODES` 不变。
+- **提交态实测**：
+  - `e5138a05` 导出副本 `regress.ts` **45/45 通过**、`--catalog` **310/310 一致**、四大 `*-check` 零漂移；`spec_audit.ts` 退出码 `0`（177 条，`D1=20, D2=0, D3=13, D3f=26, D4=68, D5=50`，目标四卷受控五维全 `0`）；`E12` 31 通过、`E19` tsc 0 错误、`E20` 173 passed；
+  - 导出副本撤回变异 M1（注入 D5）、M2（段#1 撤回 `fragment`）、M3（`E0208`/`E0213`/`E0215` 逐码撤回断言）、M4a/M4b（移除 `next/03` 自 `ZERO_DEBT_VOLUMES`）全部按预期变红；
+  - 详见任务日志 [`docs/log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md`](../log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md)。
