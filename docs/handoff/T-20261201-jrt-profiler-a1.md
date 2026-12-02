@@ -115,3 +115,68 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标含 `Agent: agy-code`、`Task: T-20261201-jrt-profiler-a1` 与 `Co-Authored-By`（编排模式下勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执，用通俗人话写清 `human_note`。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：totalSemanticAllocs，同意】口径定为 heapBoxes + vecInstances + strBufs + slotBufs + stackBufs + arenaInstances + handleFreshSlots + handleReusedSlots + gcObjs。方案 v3 §3.3 没有给公式，这属于计数器的工程口径，不涉及语言语义。arenaChunks（BumpArena.new 时一起建的首块，以及之后长出的新块）都算分配器内部行为，不计入，与 Vec 内部重分配被剔除的思路一致。要求：在 profiler.ts 的 ProfileCounterSet 文档注释里写明这条公式和排除理由；单测断言一次 BumpArena.new() 只让 totalSemanticAllocs 加 1。
+- 【确认项 2 答复：strBufs 只计非空动态串，同意】方案 v3 §3.3 第 184 行原文就是“动态非空 String 缓冲新建数”。补充要求：jrt.ts 里 newRes("strbuf") 只有 Runtime.string 一处（:5091），请在这里按 text.length > 0 记账；releaseStr（:5098）在 rc 归零释放时，对没登记过的空串资源必须什么都不做，不能报错，也不能把存活字节扣成负数。arena 字符串（arenaAllocStr）只计 arenaBytes，不计 strBufs。
+- 【确认项 3 答复：两项防重复记账，同意】① 访问经过 Loc / guard 包装时不重复记拓扑访存；句柄访问只在 handleGet 成功借出时记一次 L4 或 L1。② call 里 isBox 分支（:7080–7083）内部递归调用 clone 时传内部标记，不重复计数，所以一次 heap T.clone() 只记 explicitClones += 1。另外确认：valClone 对嵌套元素调用户 clone 走的是 selectDef（:7385、:7399），不经过 call，所以 Vec<T>.clone() 只记外层 1 次；handle(weak).clone() 会落到 builtin :7600 的 valClone，已在覆盖范围内。valClone 递归新建的内层 Vec 和 heap 盒要计入 vecInstances 和 heapBoxes（这是语义新建），但不计 explicitClones。
+- 【确认项 4 答复：E43 要纳入 profiler.ts】lower_import_guard.ts 的 collectManagedFiles（:396）是写死的 5 个 runtime 文件，新文件不登记就根本不会被扫描，FC-PROF-7 写的“profiler.ts 零 src/ 导入”就没有常驻门禁守着。请把 "runtime/profiler.ts" 加进 RT_ISOLATED_FILES（只允许 runtime/*.ts 互相导入，以及 node: 的仅类型导入）和 collectManagedFiles，再补 1 条 --self-test 反例（profiler.ts 导入 src/ 时必须报违规）。这只是守卫登记的小改动，与本单的 E37/E43 防线是同一处触点，在 patch_census 里逐项说明即可。
+- 【交接单笔误裁断】交接单 §5 第 2 条写的“新增 E44”是笔误。按更具体的条文（头部排期与 §2.5 第 2 条）和实测（regress.ts 已用到 E44），统一用 E45。实施日志里的门禁表也按 E45 写。
+- 【FC-PROF-1 补齐禁止触碰清单】分析器分支除了不能动 nextId、gen、steps、budget、events、minorEvents，还不能读写 this.res（leaks() 靠它判泄漏）、Res.live / Res.rc，也不能往 this.goldenRecorder 的金标事件流（jrt.ts 里 14 处 goldenRecorder 引用）写东西。newRes / release 新增的 internalRealloc 参数只允许分析器使用：events 的写入、goldenRecorder.record 的调用、this.res 的写入顺序与内容都必须保持原样。单测①（关态与开态对照）请再加一项：两种模式下 rt.leaks(mark) 结果完全一致。
+- 【tickBudgetOnly 只能有一份预算逻辑】请写成 tick(cost) = tickBudgetOnly(cost) 加上分析器的 abstractSteps 记账，不要把 steps += cost 和 StepLimit 判断复制成两份。StepLimit 的报错文案和抛出时机都不能变。rawJrtBudgetSteps 在两条路径里都要在预算判断之前累加，这样它恒等于本条测试的 stepCount 增量。单测里（由测试代码通过公开 getter rt.stepCount 读取，分析器本身不读 steps）断言 rawJrtBudgetSteps === stepCount 的前后差值，覆盖 Vec.push 惩罚路径。
+- 【profEndTest 只能结算一次】finish() 和外层 try/finally 兜底同时存在时，profEndTest / JrtProfiler.endTest 必须只结算一次：finally 只在“已开始、还没结束”时才兜底清栈，不能覆盖已经挂到 outcome 上的报告。classifyException 最后的 throw e（未归类的内部断言）也要经 finally 清栈。aborted 按方案 v3 §3.3 第 249 行和 §3.1 第 118 行的口径，定为 outcomeKind !== "pass"（fail、leak、timeout、fault、illtyped、unrunnable 都标 true）。runOne（:262）合并 minor 时用的是展开写法，profile 字段会被保留，测试请覆盖带 minor 的那一类测试。
+- 【用户已定阈值不得私自放宽】交接单 §2.5 第 3 条的二维评分阈值（Vec 大于 0.85 / 大于 0.90，heap 链表小于 0.35 / 小于 0.25，handle 链表小于 0.25 / 小于 0.15）属于用户 Q5 已定的口径。实测达不到时，不要改阈值或调 ABI 定额去凑数字，按铁律 8 停下来上报 NEED_HUMAN。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施提交**：`59a3fce7`（`feat(compiler)`，含 `profiler.ts`、`jrt.ts`、`arena_rt.ts`、`gc_rt.ts`、`run.ts`、`jenny.ts`、`state_scan.ts`、`state_guard.ts`、`lower_import_guard.ts`、`regress.ts`、`profiler_tests.ts`、`regression_catalog.md`）
+- **任务日志**：[`docs/log/tasks/T-20261201-jrt-profiler-a1.md`](../log/tasks/T-20261201-jrt-profiler-a1.md)（含全部实测数据、FC-PROF-1～8 落点、关态耗时对照与 M1–M4 撤回变异记录）
+- **核心交付与第 0 步核对补充落实**：
+  1. 新建零模块级可变状态、零 `src/` 导入的 `compiler/runtime/profiler.ts`（1137 行），实现 `T1/T2` 分层账本、`Vec` 旁路几何容量模型（`WeakMap`）、64 位 ABI 存活字节分解与峰值原子水位、8 槽 LRU + 4 槽步进表 `L1`–`L4` 局部性分类器；
+  2. 在 `jrt.ts`、`arena_rt.ts`、`gc_rt.ts` 全部旁路咽喉点挂载 `if (this.prof !== null)`，零触碰 `nextId`/`gen`/`steps`/`budget`/`events`/`minorEvents`/`this.res`/`goldenRecorder`；`tick(cost)` 与 `Vec` 惩罚路径共用单一 `tickBudgetOnly` 逻辑；全 7 处 `.clone()` 汇入 `noteExplicitClone()` 且 `isBox` 内递归不双计；
+  3. `run.ts` `runOneInner` 全部 13 个出口统一走 `finish()` + `try/finally` 单次结算与异常清栈（`aborted = outcomeKind !== "pass"`），`runOne` 保留 `minor` 与 `profile`；`jenny.ts` 接入 `--profile`（`knownRunFlags` 登记）并保持未传 `--profile` 及前置 `check` 失败分支零差异；
+  4. `E37`（`state_scan.ts`/`state_guard.ts`）纳入 `compiler/runtime/` 零模块级可变状态守卫（自检 `27/27`，`runtime/` 实扫 `0` 项，不触碰 `src/state_reset.ts`）；`E43`（`lower_import_guard.ts`）纳入 `runtime/profiler.ts`（自检 `30/30`，扫描 25 文件 0 违规）；`regress.ts` 登记 **`E45`**（`tests/runtime/profiler_tests.ts`，`12/12` 通过），严守用户 Q5 阈值零放宽（实测 `Vec 0.9624/0.9846`、`heap 链表 0.2500/0.1255`、`handle 链表 0.1244/0.0855`、`pure_scalar null/null`）；
+  5. **未改范围**：完全未触碰 `gen.ts`、`arena_emit.ts`、`state_reset.ts`、语言规范、四大生成物、`formal/`、`tools/orchestrator/` 与全局 `docs/tests/fuzz_seeds.json`。
+- **提交态实测（@ `59a3fce7` 导出副本）**：
+  - `node tools/regress.ts --full --with-cli`：**`45 / 45` 通过 + `E16x`（2875 条 × 6 遍含逐条起进程，差异 0）**；`--catalog` 一致（309/309）；
+  - `node tools/impact_scan.ts`：7229 文件差异 **0**（命中空 `impact-predict`）；
+  - `patch_census.py`：全 7 项指标相对 `develop` **零增量**；
+  - 关态耗时对照：9 项 `jrt` 子集 `develop` `59.9s` vs `59a3fce7` `58.0s`（`-3.2%` real / `-0.55%` user）；`--full` 内 `E1–E45` `178.3s` vs `develop` `174.7s`（同口径 `E1–E44` `+0.80%`，优于 `< 3%` 目标）；
+  - 新种子 fuzz（`seed 339000000`, `n=3000`, 登记至 `docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json`）：2031 变异体，**健全性缺陷 0 / 审计缺陷 0 / R5b 0**；
+  - 4 刀撤回变异（M1–M4，导出副本执行）：**4 / 4 全部按预期变红**。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收人 / 日期**：claude-acceptance，2026-12-02；验收对象 `73d37612`
+- **报告**：[`docs/tests/2026-12-02_jrt_profiler_a1_acceptance.md`](../tests/2026-12-02_jrt_profiler_a1_acceptance.md)；留出探针 [`2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`](../tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts)（13 / 13 通过）
+- **门禁**（主控实测）：`regress --full --with-cli` 45/45 + `E16x` 差异 0；`--catalog` 一致；`impact_scan` 预测外 0；新种子 fuzz `339000001` 健全性缺陷 0 / 0；`patch_census` 合计与日志一致。
+- **已确认**：零语义入侵（代码逐行审阅 + 全 `spec_corpus` 2875 单元 × 4 驱动变体共 19028 条结果关/开态全等 + 不带 `--profile` 的 CLI 与基线逐字符一致）；修法性质均为根本；`E37` / `E43` 守卫撤回变异精准变红。
+- **退回原因（漏测，`test_gap`）**：撤回变异 A2（`builtin()` 内建 `valClone` 分支去掉 `!internalClone` 守卫，`heap Vec<T>.clone()` 双计）与 A5（`copy()` 去掉 `depth === 0`，嵌套聚合每层都计 `aggCopyInstances`）后 `E45` 仍 12/12 全绿。
+- **返工清单**：
+  1. `profiler_tests.ts` 新增 `heap Vec<i64>.clone()`（或 `heap String.clone()`）用例，精确断言 `explicitClones === 1`、`heapBoxes === 2`、`vecInstances === 2`，并实测撤回 A2 时变红；
+  2. 把 4b 的 `aggCopyInstances >= 1 && aggCopyFields >= 2` 改为（或新增）含嵌套结构体字段按值复制的精确断言，并实测撤回 A5 时变红；
+  3. 任务日志补记两刀撤回变异的变红输出。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工提交**：`f20ea9ae`（`feat(compiler)`，仅更新 `compiler/tests/runtime/profiler_tests.ts` 与 `docs/design/specs/tests/regression_catalog.md`）
+- **返工项逐条落实**：
+  1. 新增 `E45` 用例 **4d**（`heap Vec<i64>.clone()` 经 `isBox` → 内建 `valClone`）：精确断言 `explicitClones === 1`、`heapBoxes === 2`、`vecInstances === 2`；在 `f20ea9ae` 导出副本撤回 **A2**（去掉 `builtin()` 内建 `valClone` 分支 `if (!internalClone)`）后 `E45` 变红（`exit=1`，`actual: 2, expected: 1`，`profiler_tests.ts:758`）；
+  2. 收紧 `E45` 用例 **4b** 断言为精确 `aggCopyInstances === 2 && aggCopyFields === 4`，并新增用例 **4e**（嵌套结构体 `Outer { left: Inner, right: Inner, tag: i64 }` 构造对照与外层按值复制）：精确断言总计 `3` 实例 / `11` 子槽与增量 `ΔaggCopyInstances === 1` / `ΔaggCopyFields === 7`；在 `f20ea9ae` 导出副本撤回 **A5**（去掉 `copy()` `if (depth === 0)`）后 `E45` 变红（`exit=1`，`actual: 5, expected: 3`，`profiler_tests.ts:800`）；
+  3. 已在任务日志 [`docs/log/tasks/T-20261201-jrt-profiler-a1.md`](../log/tasks/T-20261201-jrt-profiler-a1.md) §8 完整补记两刀撤回变异变红输出及返工实测结果。
+- **返工提交态实测（@ `f20ea9ae`）**：`cd compiler && node tools/regress.ts` **`45 / 45` 通过**（`E45` **`14 / 14` 通过**），`node tools/regress.ts --catalog` 一致（309/309）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核人 / 日期**：claude-acceptance，2026-12-02；验收对象 `0d9b2b10`（合并基准 `41148229` 后的提交；返工补测 `f20ea9ae`）
+- **报告**：[`docs/tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md`](../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md)（含 `## 合并解冲突清单`）
+- **门禁**（主控实测）：`regress --full --with-cli` 45/45（`E45` 14/14）+ `E16x` 差异 0；`--catalog` 一致；`impact_scan` 预测外 0；新种子 fuzz `339000002` 健全性缺陷 0 / 0；`patch_census` 合计不变。
+- **返工核对**：首轮漏测的撤回变异 A2（内建 `valClone` 防重计）、A5（嵌套聚合只计外层实例）本轮均精准变红，新增 A5b（漏计子层字段）也变红；A4、A6 回归确认仍变红；留出探针 13/13 通过（含全语料 19028 条关/开态零差异、基线 CLI 逐字符对照）。
+- **修法性质**：根本；本单无点名台账条目与落地提案，无需状态收尾；未发现需新登记的范围外缺陷。
