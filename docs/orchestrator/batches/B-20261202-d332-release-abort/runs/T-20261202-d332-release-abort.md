@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-d332-release-abort.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-d332-release-abort
-- 工作分支：orch/T-20261202-d332-release-abort；最新提交：3a7370f3
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 57m24s（Agent 43m36s + 测试 13m48s）；消耗：agy 765.6k · claude 7.75M ($5.12)
+- 工作分支：orch/T-20261202-d332-release-abort；最新提交：153e19d3
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h11m（Agent 57m40s + 测试 13m48s）；消耗：agy 893.3k · claude 7.75M ($5.12)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-02 13:18:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 741126fa |
 | 2026-12-02 13:25:28 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-d332-release-abort |
 | 2026-12-02 13:42:24 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-02 13:56:30 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 98def62c |
 
 ## 主控实测
 
@@ -36,3 +37,4 @@
 - 同步收口 dropValue(rec) 在 inFinalizer && sweepState === null 下的 D332 遗留排空分支，并由 grep 自证旧分支与局部 escalated 变量清零。
 - 按实施 SOP §4.3 连带修复两项同触点问题：gcRelease 自身致命故障按 core/04 §7.6 C-45 照报原名立即中止，以及保存/恢复 prevInFinalizer 防止清扫期钩子内释放临时 gc 对象误清外层标志（已补 V5 撤回变异锁死）。
 - 按第 0 步核对补充 #2 口径说明：不改动正常执行期 gcCollectCycles 只抛 fatalFault 不写 teardownCursor 的既有实现；gcRelease 写入 Fatal 并记 1 条诊断是为确保直调后的 endGcDomain 跳过第 2.1～7 步与审计，两条路径故障名一致且 claimedFullCleanup 均为 false。
+- 本轮返工未改动任何运行时实现代码，仅补齐 E18 #136、改写 E20 #155 与更正任务日志/清单/台账。
