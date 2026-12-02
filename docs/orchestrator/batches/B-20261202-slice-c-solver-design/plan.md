@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,7 +23,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-slice-c-solver-design | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告写到 docs/tests/<日期>_slice_c_sol | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
 | P02 | T-20261202-slice-c-solver-design | 切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的：切片 C 的定位是“不改语言语义”的检 | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
-| P03 | T-20261202-slice-c-solver-design | 第 2 轮验收仍要求返工，未满足自动续返工条件：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍要求返工：验收线退回。未自动续返工的 | 低 | 待处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
+| P03 | T-20261202-slice-c-solver-design | 第 2 轮验收仍要求返工，未满足自动续返工条件：已返工 1 轮（基础自动额度 1 轮，返工总上限 3 轮）；第 2 轮验收仍要求返工：验收线退回。未自动续返工的 | 低 | 已处理 | [issues/T-20261202-slice-c-solver-design.md](issues/T-20261202-slice-c-solver-design.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -128,6 +128,12 @@
 - **做了什么**：已按您拍板的 Q2 选 A 和复核报告把切片 C 设计卡修订到 v3（9c78a3af），并同步补记了任务日志和交接汇总（bb048bf8）：① 按 HEAD 实际口径和 core/01 §1.1 把 null 与数值字面量合流重写成“无自然型的可空待定数值”，由外部约束决定接受、报 E0345 或报 E0312，并在卡中逐格手推了 r01～r10 和 s01～s04 全部 14 个对照探针（与 HEAD 实测逐格一致，另加 54 个边界用例验证）；② 删掉了未经批准的 S-4 条数收敛，明确 s04 保持现行 2 条 E0345，不扩大范围；③ 修正了 d348_shell_cast_recv.jn 探针名、D318 描述和卷首措辞。纯文档改动，docs_audit 零断链、preflight 全过，请交验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m50s · 测试耗时 0s · Token 355.1k（in 275.9k / out 79.2k / think 26.2k / cache 6.04M） · 3 轮
 - **相关产出**：提交 `bb048bf8` · [docs/log/tasks/T-20261202-slice-c-solver-design.md](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+
+#### 步骤 10：主控预检与全量回归（2026-12-02 18:27:37 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-slice-c-solver-design。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m21s
+- **相关产出**：提交 `725a82ee`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -135,8 +141,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h9m（Agent 1h2m + 测试 6m23s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h15m（Agent 1h2m + 测试 12m44s）
 - **累计 Token 与费用**：agy 1.66M · claude 9.31M ($6.59)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)
 - **需你留意的任务事项（共 13 项）**：
