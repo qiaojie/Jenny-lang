@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-jrt-profiler-a1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-jrt-profiler-a1
-- 工作分支：orch/T-20261201-jrt-profiler-a1；最新提交：40b73ab6
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h36m（Agent 1h27m + 测试 9m36s）；消耗：agy 1.51M · claude 9.05M ($5.45)
+- 工作分支：orch/T-20261201-jrt-profiler-a1；最新提交：983406a2
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h41m（Agent 1h27m + 测试 14m45s）；消耗：agy 1.51M · claude 9.05M ($5.45)
 
 ## 状态迁移
 
@@ -20,12 +20,13 @@
 | 2026-12-02 20:28:29 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-jrt-profiler-a1 |
 | 2026-12-02 20:45:59 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-02 20:58:39 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e51bfc5d |
+| 2026-12-02 21:03:54 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-jrt-profiler-a1 |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 1m20s · regress 3m1s · regress --catalog 0s；合计 4m21s
+- 预检分步耗时：preflight 1m27s · regress 3m42s · regress --catalog 0s；合计 5m9s
 - preflight：退出码 0；regress 45/45；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --with-cli） 4m11s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 52s · fuzz 11s；合计 5m15s
 - regress --full --with-cli：45/45（42 项复用 PREFLIGHT 在 8512d4c1 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 67 | 27 | 9 | 277 | 125 | 41 | 10 |
