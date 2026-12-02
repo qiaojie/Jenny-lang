@@ -84,3 +84,16 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261202-builtin-prep-2` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：0x0B 口径】按字面分别实现：trim 剥离首尾 0x09..=0x0D 与 0x20（含 0x0B，依据 P-36 附录 D/BI1 台账 §4.3 明文），char.is_ascii_whitespace 判定 {0x09,0x0A,0x0C,0x0D,0x20}（不含 0x0B，依据交接单“用户已定”#2）；在 core/01 同步写清两套集合不同，并在单测对 0x0B 两侧都显式覆测。不对齐 Rust trim_ascii。
+- 【确认项 2 答复：FC-4 载体】同意在 FlowImpl 同一记录上加可选 retRo/destsRo，不另建按名字索引的表；要求 ret 与 retRo、dests 与 destsRo 只经同一个写入辅助函数同步写，callApply 只在同一处消费。已核实 FlowImpl 跨模块经 sema/check.ts externalImpls 在内存中传递，.jnsum v1 只作构建产物与 W0202 差分，不需改序列化格式。若 retRo 按通用 !ro 记录，会同时堵住既有复合值视图字段（core/02 §3.5、S4 选项 a）经包装函数洗白的写入：须补一条 S4 包装函数探针对比基线与改后，在任务日志按 implementation_sop §4.3 登记为连带修复；impact_scan 出现无法解释的新 E0106 时停下转 NEED_HUMAN，不要静默扩大。checkOriginWritable 按 String/str/literal 根类型兜底拒写时，须补近邻正例确认无误报：结构体同时含 String 字段和 Vec<u8> 字段时经 Vec 字段 as_slice 写入、fn(s: str, mut buf: []u8) 写 buf，都要 0 诊断。
+- 【确认项 3 答复】同意在 core/builtin_precond_hosts.ts 登记 char 宿主（BUILTIN_PRECOND_HOST 与 NEXT10_HOST_TO_PRECOND_HOST 两处），并新增仅限 char 宿主的 slice_len_ge_self_utf8 规则（故障码 INDEX_OUT_OF_BOUNDS），其他宿主命中仍报错失败关闭；jrt_tests.ts 的 G-37/D283 全键守卫同步扩充。
+- 【确认项 4 答复】删除 jrt.ts 字符串分派中的 parse_int/parse_float 两个分支：它们构造真值源没有的 StrError.InvalidSyntax/Overflow，与 FC-6“严禁手写 StrError 变体”冲突，且 string.jni 未声明、静态报 E0339、全仓 0 引用。在日志按 §4.3 同触点连带修复登记；同分支里其余未声明方法（to_lowercase/repeat/replace 等）不动。
+- 【as_bytes 识别方式】callApply 给 as_bytes 结果打 !ro 时，按已解析的内建方法命中判定（hit.builtin 存在且宿主为 String/str/literal），不要只比被调方法名；补一条近邻正例：用户自定义结构体自带名为 as_bytes、返回可写 []u8 的方法，写元素不得新增 E0106。
+- 【ret_view = static 的放开范围与失败关闭】P-37 §3.2.1 只对 @builtin(builtin_fn) 放开 "static"；rd_parser.ts:1799-1805 里 builtin_fn 与 method_meta 共用一个分支，应按 kind 只给 builtin_fn 放开，或在日志说明 method_meta 一并放开的理由。builtin_sync.ts:1856 与 builtin_index.ts:311 目前会把未识别的 ret_view 静默映射成 null，两处都要扩到 "static"，并让 builtin-check 对非法值报错失败关闭；FC-1 回填时要列出这两处的行号。
+- 【旧码点下标路径失败关闭】核对线实测 str 单点下标 s[i] 静态报 E0339，jrt.ts:6944-6951 字符串整数下标按码点取 char 的路径在 forStmt 改用 strNextChar 后不再有合法发射方。不要保留码点语义作“向后兼容对照”，改为直接抛 TypeConfusion 或内部错误，避免运行时并存码点和字节两套坐标；M2 回退 gen.ts 后仍会变红，变红的输出行照实记录。
+- 【影响面补记】§0.1.2 新方法名碰撞扫描未覆盖 benchmarks/ 的调用点：benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn 已在用 payload.byte_at(...)（str），但该文件基线在 3:60 处 E0105 解析失败，预期 impact_scan 无差异；PREFLIGHT 若出现该文件差异，按 §6.1 补进 impact-predict。另外 gen.ts:3502 forOwn 不是字符串循环路径（for own 遍历 String 静态报 E0345，已实测），FC-9 的 3 条路径清单成立。
