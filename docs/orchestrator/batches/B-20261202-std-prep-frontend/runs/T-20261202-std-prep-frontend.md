@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-std-prep-frontend.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-std-prep-frontend
-- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：bb948c52
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261202-std-prep-frontend；最新提交：a2966c01
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 1h39m（Agent 1h23m + 测试 16m3s）；消耗：agy 1.21M · claude 9.34M ($5.48)
 
 ## 状态迁移
@@ -21,6 +21,7 @@
 | 2026-12-02 21:16:26 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-std-prep-frontend |
 | 2026-12-02 21:31:28 +09:00 | ACCEPTING | BLOCKED_HUMAN | 验收线写入越界；决策单 docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q2.md |
 | 2026-12-02 22:22:11 +09:00 | BLOCKED_HUMAN | BLOCKED_HUMAN | 决策 Q2：选 A（保持暂停）；用量到上限了，恢复后继续 |
+| 2026-12-02 22:59:26 +09:00 | BLOCKED_HUMAN | ACCEPTING | retry：从最近干净状态回到 ACCEPTING（保留 sessionId 与现场） |
 
 ## 主控实测
 

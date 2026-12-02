@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 等待用户决策（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 独立验收与对齐基准（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,7 +27,7 @@
 | P04 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·独立验收与对齐基准】【流程摩擦·编排器】claude 最终输出不是合法回执（会话交回执后又继续了一轮），主控改用 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P05 | T-20261202-std-prep-frontend | 第 1 次收单未通过，已续接验收会话要求追加修正提交：本轮验收前已合并解冲突，但验收报告缺少“## 合并解冲突清单”章节，请补记各冲突文件的取舍依据 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P06 | T-20261202-std-prep-frontend | 验收线写入越界（续接 1 次后仍未修正）：本轮验收前已合并解冲突，但验收报告缺少“## 合并解冲突清单”章节，请补记各冲突文件的取舍依据 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
-| P07 | T-20261202-std-prep-frontend | 验收线写入越界（续接 1 次后仍未修正）：验收线在 orch/T-20261202-std-prep-frontend-acc 上的提交未通过收单检查（与 pr | 低 | 待处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P07 | T-20261202-std-prep-frontend | 验收线写入越界（续接 1 次后仍未修正）：验收线在 orch/T-20261202-std-prep-frontend-acc 上的提交未通过收单检查（与 pr | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -38,7 +38,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261202-std-prep-frontend | 规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34 | 已拍板 | 选 A：采纳四条可见性规则 | [decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md) |
-| Q02 | T-20261202-std-prep-frontend | 运行异常：验收线写入越界（续接 1 次后仍未修正） | 已拍板 | 选 A：用量到上限了，恢复后继续 | [decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md) |
+| Q02 | T-20261202-std-prep-frontend | 运行异常：验收线写入越界（续接 1 次后仍未修正） | 已拍板 | 选 retry：人工 retry | [decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -116,6 +116,12 @@
 - **做了什么**：用户拍板选择 A（hold）：用量到上限了，恢复后继续。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md)
+
+#### 步骤 8：人工重试（回到 ACCEPTING）（2026-12-02 22:59:26 +09:00）
+
+- **做了什么**：用户触发 retry，保留现场与 sessionId 回到 ACCEPTING 重试。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q2.md](decisions/T-20261202-std-prep-frontend_Q2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -123,7 +129,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：当前等待你拍板（运行异常：验收线写入越界（续接 1 次后仍未修正））。
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
 - **总耗时拆解**：总 1h39m（Agent 1h23m + 测试 16m3s）
 - **累计 Token 与费用**：agy 1.21M · claude 9.34M ($5.48)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
