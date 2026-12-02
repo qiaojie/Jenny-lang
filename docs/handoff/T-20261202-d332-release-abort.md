@@ -83,3 +83,14 @@
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
 
 ---
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【必做，防止诊断重复记录】按设计卡，gcRelease 中止时经 commitTeardownFatal 记一次诊断，只在第一次转入 Fatal 时记；但另外两处已有代码不检查这一点、照样再记：jrt.ts:3838 unwindForFaultTeardown 的 catch，以及 jrt.ts:2026 syncCursorFromSweepStep 遇到 Fatal 时都会调 emitTeardownDiag。emitTeardownDiag 只对 cursor.diagnostics 去重，写黄金事件流 goldenRecorder 时不去重。所以第 1 步退栈展开、第 2.2 / 5 步清扫里一旦发生 gcRelease 中止，fault 级 diag_event 会记两次。修法二选一，要写进日志：让这两处也走 commitTeardownFatal 的“首次转入才记”判断；或者 gcRelease 只在 cursor.phase 原为 Idle 时记。不论哪种，已验收用例的黄金事件流必须逐字不变。另补 3 条探针，各断言 fault 级 diag_event 恰好 1 条：(a) 第 1 步退栈时 gc 局部连锁析构遇二次故障；(b) 域结束第 2.2 步清扫中，非 gc 字段的钩子释放了一个临时 gc 对象，连锁析构遇二次故障；(c) 第 2.1 步句柄载荷中的 gc 连锁析构遇二次故障。
+- 【口径说明】正常执行期 gcCollectCycles 中止时（gc_rt.ts:3070）只抛 fatalFault，不写 teardownCursor、不记诊断；本方案的 gcRelease 会写 Fatal 并记诊断。按交接单 §3 不改 gcCollectCycles；但请在任务日志“需留意事项”写明这处差异及理由（gcRelease 写 Fatal，是为了让直接调用后的 endGcDomain 跳过第 2.1～7 步），并保证两条路径的故障名一致、claimedFullCleanup 都为 false，供验收时做“口径一致”三类探针。
+- 【升格报错要带原故障名】按 core/04 §7.6 C-45“诊断中记录原故障名”，gcRelease 新升格的 FAULT_DURING_TEARDOWN 报错信息里要带“原故障 <err.fault>”，写法与 dropValue / recordTeardownFault 现有格式一致。现行 gcRelease 的升格信息不带原故障名。
+- 【规范措辞，仍属 §4.2 澄清范围】改 next/03 §4.2 第 3 步时，同时澄清紧随第 4 步的“否则当前对象既未析构完、也未进待归还队列……destroying 卡在 1”一句：写明它指首次故障直接展开、离开循环的情形。否则读者会把新增的致命中止终态（cur 不进待归还队列、队列中其余对象不析构）当成这句说的缺陷。另外写明致命中止时 destroying 同样会复位。不改其他卷。
+- 【第 4 组用例构造】要断言“队列中尚未出队的兄弟对象未置 DEAD、rc=0、仍在 destroyQueue”，需改造现有用例：例如给 BoomA 加第二个 gc 字段 sib，使 b 出错中止时 sib 已入队、尚未处理。用例里要固定字段析构顺序，保证结果确定；改造只限 jrt_tests.ts 第 4 组，不碰其他已验收用例。
+- 【答复请验收线确认项】第 1 项确认：判定入口集中到 gc_rt.ts 并抽出 commitTeardownFatal，符合交接单“单一判定入口、不导入 Runtime”；实现后用 grep 自证 gcRelease 中 prevTeardownFaulting 判定式与 escalatedTeardownFault、dropValue 中 escalated 与 sweepState 分叉均已清零。recordTeardownFault 仍按 faultCount 判首次/二次（S2.7-2 已验收的 K7 语义），不要改成别的判定。第 2 项确认：两项小修都满足 SOP §4.3 的 4 项门槛，可同批落地；但设计卡新增用例只覆盖了自身致命故障一项，还要补一条锁 prevInFinalizer 的用例（清扫期钩子内释放临时 gc 对象后，同一对象后续字段再出错仍按拆除故障处理），并加一刀撤回变异：finally 改回硬清 inFinalizer=false，这刀必须让该用例变红。第 3 项确认：residual 只在 Fatal 终态下放宽到 rc=0 的未 DEAD 对象；cur 已置 DEAD，按 next/03 §4.3 #1 不计入 residual，与“不宣称全部完成”不冲突，由 claimedFullCleanup=false 体现；实现后实测核对：现有 Fatal 用例的 domain_end residualCount 黄金值零变化。
