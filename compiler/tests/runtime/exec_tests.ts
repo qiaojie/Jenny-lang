@@ -9517,4 +9517,7 @@ test("D340 #3 std.mem CLI：library/std/mem/mod.jni 直跑 check 0 警告且 run
   assert.ok(runDown.out.includes("未通过 0"), runDown.out);
 });
 
+import { runS28BypassTests } from "./s2_8_bypass_tests.ts";
+runS28BypassTests(test);
+
 console.log(`\n${passed} passed`);

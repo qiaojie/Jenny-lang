@@ -14,7 +14,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { extractSegments, isBlueprintFence } from "../../compiler/src/frontend/fence_extractor.ts";
+import { extractSegments, isBlueprintFence, matchFenceClose, matchFenceOpen } from "../../compiler/src/frontend/fence_extractor.ts";
 import { lex } from "../../compiler/src/frontend/lexer.ts";
 import { parseTokens } from "../../compiler/src/frontend/rd_parser.ts";
 import type {
@@ -139,10 +139,6 @@ const FULL_SKILL_REL_PATHS: readonly string[] = [
 
 const SYNTAX_CARD_REL_PATH = "benchmarks/eval/jenny_syntax_card.md";
 
-/** 与 compiler/src/frontend/fence_extractor.ts 完全同源的围栏起止匹配规则 */
-const FENCE_OPEN_RE = /^\s*(`{3,})\s*([A-Za-z0-9_+-]*)(?:\s+([A-Za-z0-9_+-]+))?\s*$/;
-const FENCE_CLOSE_RE = /^\s*(`{3,})\s*$/;
-
 const REPORT_ISSUE_KIND_SET: ReadonlySet<string> = new Set(REPORT_ISSUE_KINDS);
 const VALID_OUTCOME_KINDS: ReadonlySet<string> = new Set([
   "pass",
@@ -182,21 +178,6 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 function isWarningCode(code: string | null): boolean {
   return code !== null && /^W\d/.test(code);
-}
-
-function matchFenceOpen(line: string): { readonly ticks: number; readonly info: string; readonly fragment: boolean } | null {
-  const m = FENCE_OPEN_RE.exec(line);
-  if (m === null) return null;
-  return {
-    ticks: m[1]!.length,
-    info: (m[2] ?? "").toLowerCase(),
-    fragment: (m[3] ?? "").toLowerCase() === "fragment",
-  };
-}
-
-function matchFenceClose(line: string, openTicks: number): boolean {
-  const m = FENCE_CLOSE_RE.exec(line);
-  return m !== null && m[1]!.length >= openTicks;
 }
 
 function unquoteStringLiteral(raw: string): string {
