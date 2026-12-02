@@ -9826,4 +9826,7 @@ fn extend_gc_stress() {
   assert.deepEqual(ldGc.rt.leaks(0), [], "Vec<gc GcNode>.extend_from_slice stress 后须 0 泄漏/漏根");
 });
 
+import { runS28BypassTests } from "./s2_8_bypass_tests.ts";
+runS28BypassTests(test);
+
 console.log(`\n${passed} passed`);

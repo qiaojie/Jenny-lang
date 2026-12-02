@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261202-s2-8-prep",
+  "seed_range": [
+    622118000,
+    622119000
+  ],
+  "allocations": [
+    {
+      "seed": 622118000,
+      "task_id": "T-20261202-s2-8-1-audit-next07",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-02T18:05:54.928Z"
+    }
+  ]
+}

@@ -28,6 +28,7 @@ import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { ABI_PATH, ACCEPTED_PATH, BASELINE_PATH, abiTable, exportCorpus, repoRootDir } from "./corpus.ts";
+import { runSpecAuditTests } from "./spec_audit_tests.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -322,5 +323,7 @@ test("门禁：new heap / new stack / new(...) 选项合法；其余类型头与
 test("new 上下文关键字：变量名 new、方法 Vec.new() 不受影响；前瞻不跨语句终结", () => {
   assert.deepEqual(parseDiags(M(`fn f() -> void {\n  val new = 1\n  val v = Vec.new()\n  val w = new + 1\n}`)), []);
 });
+
+runSpecAuditTests(test);
 
 console.log(`\n${passed} 个自检用例全部通过。`);
