@@ -1,0 +1,6 @@
+// expect: E0329
+fn bad(s: arena []i64) -> i64 {
+  var acc: i64 = 0
+  for x in s { acc = acc + x }
+  return acc
+}

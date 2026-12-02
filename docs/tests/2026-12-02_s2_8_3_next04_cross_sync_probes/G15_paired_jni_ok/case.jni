@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+
+pub struct A { pub x: i64 }
+pub struct B { pub x: i64 }
+pub fn get_x<T: A | B>(v: T) -> i64
+```
