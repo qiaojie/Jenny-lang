@@ -1,0 +1,26 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+enum EH { A(i64), B(i64) }
+impl EH {
+  fn drop(own self) -> void {
+    val z: i64 = 0
+    val _c: i64 = 1 / z
+  }
+}
+struct Leaf { p: Plain }
+struct Top { sib: gc? Leaf, e: gc? EH, b: Bomb }
+// H16：级联中出队对象为“带 drop 钩子的 gc 枚举载荷”，钩子故障不经结构体析构环节，直达 gcRelease 本层判定
+fn h16_enum_hook_second() -> i64 {
+  val _t: gc Top = new gc Top { sib: new gc Leaf { p: Plain { id: 2 } }, e: new gc EH.A(1), b: Bomb { zero: 0 } }
+  return 0
+}

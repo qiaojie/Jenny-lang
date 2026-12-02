@@ -1,0 +1,57 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Node { b: Bomb, p: Plain, next: gc? Node }
+struct Leaf { p: Plain }
+
+fn make_bomb_cycle() -> void {
+  val a: gc Node = new gc Node { b: Bomb { zero: 0 }, p: Plain { id: 1 }, next: null }
+  val b: gc Node = new gc Node { b: Bomb { zero: 0 }, p: Plain { id: 2 }, next: a }
+  a.next = b
+}
+// H06：运行中途后备追踪（gcCollectCycles）清扫内二次故障（opts gcCollectThreshold=1）
+fn h06_sweep_second_midrun() -> i64 {
+  make_bomb_cycle()
+  val t: gc Leaf = new gc Leaf { p: Plain { id: 3 } }
+  val t2: gc Leaf = new gc Leaf { p: Plain { id: 4 } }
+  return t.p.id + t2.p.id
+}
+// H07：域结束第 5 步（或第 2.2 步）清扫内二次故障：环存活到域结束
+fn h07_domain_end_sweep_second() -> i64 {
+  make_bomb_cycle()
+  return 0
+}
+
+// H08：清扫期字段钩子内释放临时 gc 对象，其级联在拆除态下新触发故障（gcRelease 嵌在清扫里）——fault 级 diag 恰好 1 条
+struct TmpBox { b: Bomb, p: Plain }
+struct Spawner { id: i64 }
+impl Spawner {
+  fn drop(own self) -> void {
+    val _tmp: gc TmpBox = new gc TmpBox { b: Bomb { zero: 0 }, p: Plain { id: self.id } }
+  }
+}
+struct SNode { s: Spawner, b: Bomb, next: gc? SNode }
+fn make_spawner_cycle() -> void {
+  val a: gc SNode = new gc SNode { s: Spawner { id: 1 }, b: Bomb { zero: 0 }, next: null }
+  a.next = a
+}
+fn h08_sweep_hook_temp_gc_second() -> i64 {
+  make_spawner_cycle()
+  return 0
+}
+// H09：第 1 步故障退栈时 gc 局部级联遇二次故障——fault 级 diag 恰好 1 条
+struct Top { sib: gc? Leaf, b2: Bomb, b1: Bomb }
+fn h09_unwind_cascade_second() -> i64 {
+  val _t: gc Top = new gc Top { sib: new gc Leaf { p: Plain { id: 2 } }, b2: Bomb { zero: 0 }, b1: Bomb { zero: 1 } }
+  val v: Vec<i64> = Vec.new()
+  return v[3]
+}

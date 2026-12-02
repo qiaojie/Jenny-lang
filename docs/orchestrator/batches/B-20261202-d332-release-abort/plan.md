@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始 | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
+| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,6 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| P01 | T-20261202-d332-release-abort | 验收线退回：新增 E18（或 E20 .jn，要过检查器零诊断前置）用例，让出队对象的钩子故障不经 dropValue("rec")、直达 gcRelease  | 低 | 已处理 | [issues/T-20261202-d332-release-abort.md](issues/T-20261202-d332-release-abort.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -30,6 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -69,9 +71,61 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-02 12:56:04 +09:00）
+
+- **做了什么**：第 0 步已经把运行时里所有析构和清理循环都查了一遍，除了已知的归零释放循环外，还顺手抓出结构体字段析构里留着的一处同类旧分支，两处会在实施时一起改为遇到二次故障立即升格中止。中止后没来得及析构的残余对象直接留在原析构队列里并把域标成致命终态，不用新建额外的状态表，后续关域时既不会误跑用户钩子也不会误报审计错误。整个方案完全符合之前拍板的口径，没有任何需要你额外拍板的事项，已经写进任务日志并提交，等验收线核对放行就可以动手写代码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m20s · 测试耗时 0s · Token 539.2k（in 483.4k / out 55.8k / think 38.2k / cache 3.71M） · 1 轮
+- **相关产出**：提交 `d894628e` · [docs/log/tasks/T-20261202-d332-release-abort.md](../../../log/tasks/T-20261202-d332-release-abort.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-02 12:59:01 +09:00）
+
+- **做了什么**：这一步只核对实施方的改造方案，还没有写代码。方案要把“垃圾对象连锁析构时第二次出错”改成立刻停下并报致命错，不再像以前那样把剩下的对象析构完。我对照实际代码核实了方案写的位置和行号，没有漏改的关键位置，也没有另起一套判断逻辑，所以放行。附带 6 条补充要求，最要紧的一条：方案里新加的“记录诊断”动作，碰到“退栈展开”和“域结束清扫”这两条已有路径时，同一个致命错会被记两次，编码时必须避免并补测试锁住。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m51s · 测试耗时 0s · Token 997.1k（in 28 / out 17.8k / think 12.4k / cache 886.8k） · $1.27 · 16 轮
+- **相关产出**：提交 `94589665` · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
+
+#### 步骤 3：编码与自检（2026-12-02 13:18:53 +09:00）
+
+- **做了什么**：已经把托管对象归零释放和结构体字段析构两处遗留的旧排空逻辑彻底收拢成同一套判定，现在只要拆除途中再遇二次故障就会立刻升格并停下来，不再继续跑剩余字段和队列里的用户钩子，对应的语言规范条款也同步改清楚了。按验收线第 0 步补充意见，顺手堵住了多层退栈重复记致命诊断的缝隙，也给清扫期临时释放场景和外层拆除态恢复补齐了单元测试与端到端锁。全量 44 项回归、新种子模糊测试两档、全部 6 刀撤回变异以及预检都实测通过，已经提交到任务分支，可以交由验收线独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m51s · 测试耗时 0s · Token 226.4k（in 170.4k / out 56.0k / think 14.9k / cache 14.49M） · 2 轮
+- **相关产出**：提交 `741126fa` · [docs/log/tasks/T-20261202-d332-release-abort.md](../../../log/tasks/T-20261202-d332-release-abort.md) · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-02 13:25:28 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-d332-release-abort。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 6m30s
+- **相关产出**：提交 `54dbe763`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-02 13:42:24 +09:00）
+
+- **做了什么**：这一单把 gc 对象引用归零连锁析构时“第二次出错就立即中止”落实了。我写了 16 个独立探针，覆盖导入、模块限定、同名遮蔽、蓝图配对和三条拆除路径，新代码全部按您的裁定在第二次故障处停下，也不再宣称已完整清理，没有发现安全问题。退回只是因为测试锁不住改动：故意把 gcRelease 里新写的“第二次故障就中止”那段改坏，现有两百多条测试仍然全部通过，只有我构造的“带析构钩子的枚举”探针能抓到。实施方新加的端到端用例换成旧代码也照样通过。请实施线补一条能真正走到这段代码的用例，并修正那条端到端用例，属于小返工。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m34s · 测试耗时 7m18s · Token 6.76M（in 106 / out 52.8k / think 21.7k / cache 6.52M） · $3.84 · 55 轮
+- **相关产出**：提交 `3a7370f3` · [docs/tests/2026-12-02_d332_release_abort_acceptance.md](../../../tests/2026-12-02_d332_release_abort_acceptance.md) · [docs/tests/2026-12-02_d332_release_abort_probes/README.md](../../../tests/2026-12-02_d332_release_abort_probes/README.md)（共 12 个探针文件） · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-02 13:56:30 +09:00）
+
+- **做了什么**：这轮返工只补了测试锁和文档说明，运行时实现一行未动。针对上次验收发现的两个测试缺口，我们在单元测试里新增了带析构钩子的托管枚举用例，让二次故障不经结构体层、直接打进归零释放本层分支，并且把端到端用例改成内联构造确保真正走析构队列；在导出副本上实测两刀撤回变异都精准变红，新端到端用例在基线上也会明确失败。全量 44 项回归、清单校验和预检都全部通过并已提交，可以交给验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m3s · 测试耗时 0s · Token 127.7k（in 99.6k / out 28.1k / think 6.2k / cache 13.64M） · 3 轮
+- **相关产出**：提交 `98def62c` · [docs/log/tasks/T-20261202-d332-release-abort.md](../../../log/tasks/T-20261202-d332-release-abort.md) · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
+
+#### 步骤 7：主控预检与全量回归（2026-12-02 14:01:02 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-d332-release-abort。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m28s
+- **相关产出**：提交 `e0b3e8d9`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
 
 <!-- ORCH:BEGIN:human_summary -->
+#### T-20261202-d332-release-abort · D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批）
+
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h15m（Agent 57m40s + 测试 18m16s）
+- **累计 Token 与费用**：agy 893.3k · claude 7.75M ($5.12)
+- **详细文档**：[任务日志](../../../log/tasks/T-20261202-d332-release-abort.md) · [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [详细流水](runs/T-20261202-d332-release-abort.md)
+- **需你留意的任务事项（共 4 项）**：
+  - 同步收口 dropValue(rec) 在 inFinalizer && sweepState === null 下的 D332 遗留排空分支，并由 grep 自证旧分支与局部 escalated 变量清零。
+  - 按实施 SOP §4.3 连带修复两项同触点问题：gcRelease 自身致命故障按 core/04 §7.6 C-45 照报原名立即中止，以及保存/恢复 prevInFinalizer 防止清扫期钩子内释放临时 gc 对象误清外层标志（已补 V5 撤回变异锁死）。
+  - 按第 0 步核对补充 #2 口径说明：不改动正常执行期 gcCollectCycles 只抛 fatalFault 不写 teardownCursor 的既有实现；gcRelease 写入 Fatal 并记 1 条诊断是为确保直调后的 endGcDomain 跳过第 2.1～7 步与审计，两条路径故障名一致且 claimedFullCleanup 均为 false。
+  - 本轮返工未改动任何运行时实现代码，仅补齐 E18 #136、改写 E20 #155 与更正任务日志/清单/台账。
 <!-- ORCH:END:human_summary -->

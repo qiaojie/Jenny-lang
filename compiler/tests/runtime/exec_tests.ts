@@ -9360,4 +9360,94 @@ fn nested_double_fault() -> i64 {
   );
 });
 
+test("D332 端到端：gcRelease 归零级联（内联 rc=1 经 destroyQueue）首次故障续排 vs 二次故障立即升格中止（含带钩子 gc 枚举载荷，双审计档）", () => {
+  const src = `
+struct MayBoom { boom: bool }
+impl MayBoom {
+  fn drop(own self) -> void {
+    if self.boom {
+      val z: i64 = 0
+      val _r: i64 = 1 / z
+    }
+  }
+}
+struct Watch { id: i64 }
+impl Watch {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+enum BoomEnum { A(i64), B(i64) }
+impl BoomEnum {
+  fn drop(own self) -> void {
+    val z: i64 = 0
+    val _r: i64 = 1 / z
+  }
+}
+struct LeafNode { w: Watch }
+struct MidNode { leaf: gc? LeafNode, h: MayBoom }
+struct RootNode { sib: gc? LeafNode, mid: gc? MidNode, h: MayBoom }
+struct EnumTopNode { sib: gc? LeafNode, e: gc? BoomEnum, h: MayBoom }
+
+fn first_fault_drains() -> i64 {
+  // 内联构造确保 sib / mid / leaf 均为 rc=1，全部在 _root 归零时经 destroyQueue 级联释放
+  val _root: gc RootNode = new gc RootNode { sib: new gc LeafNode { w: Watch { id: 2 } }, mid: new gc MidNode { leaf: new gc LeafNode { w: Watch { id: 1 } }, h: MayBoom { boom: false } }, h: MayBoom { boom: true } }
+  return 0
+}
+
+fn second_fault_aborts() -> i64 {
+  // 内联构造确保 sib / mid / leaf 均为 rc=1，_root 归零后 mid 与 sib 入 destroyQueue
+  val _root: gc RootNode = new gc RootNode { sib: new gc LeafNode { w: Watch { id: 2 } }, mid: new gc MidNode { leaf: new gc LeafNode { w: Watch { id: 1 } }, h: MayBoom { boom: true } }, h: MayBoom { boom: true } }
+  return 0
+}
+
+fn enum_hook_second_aborts() -> i64 {
+  // 带 drop 钩子的 gc 枚举载荷直达 gcRelease 本层 isSecondRecoverableTeardownFault 分支
+  val _root: gc EnumTopNode = new gc EnumTopNode { sib: new gc LeafNode { w: Watch { id: 2 } }, e: new gc BoomEnum.A(1), h: MayBoom { boom: true } }
+  return 0
+}
+`;
+  for (const mode of ["normal", "stress"] as const) {
+    // 1) 首次故障：_root(rc=1) 归零，逆序析构 h(boom=true -> DIVIDE_BY_ZERO) -> mid(rc=1) 入队 -> sib(rc=1) 入队；
+    //    排空队列运行 mid.h(boom=false) + leaf.w + sib.w，共 4 次用户钩子，最终报 DIVIDE_BY_ZERO
+    const ld1 = compileChecked(src, `d332_e2e_first_${mode}.jn`, { gcAuditMode: mode });
+    const before1 = ld1.rt.getUserDropHookCallsForTest();
+    assertFault(ld1, "first_fault_drains", "DIVIDE_BY_ZERO");
+    assert.equal(
+      ld1.rt.getUserDropHookCallsForTest() - before1,
+      4,
+      `D332(${mode}) 首故障须完成全部 destroyQueue 与子边析构（root.h + mid.h + leaf.w + sib.w = 4 钩子）`,
+    );
+
+    // 2) 二次故障：_root(rc=1) 归零，h(boom=true 首故障) -> mid(rc=1) 入队[0] -> sib(rc=1) 入队[1]；
+    //    出队 mid 析构 mid.h(boom=true 二次故障) → 立即升格 FAULT_DURING_TEARDOWN 并中止，
+    //    不再析构 mid.leaf（不运行 leaf.w）与队列中的 sib（不运行 sib.w），仅运行 2 次用户钩子（基线为 4 次）！
+    const ld2 = compileChecked(src, `d332_e2e_second_${mode}.jn`, { gcAuditMode: mode });
+    const before2 = ld2.rt.getUserDropHookCallsForTest();
+    assertFault(ld2, "second_fault_aborts", "FAULT_DURING_TEARDOWN");
+    assert.equal(
+      ld2.rt.getUserDropHookCallsForTest() - before2,
+      2,
+      `D332(${mode}) 二次故障须立即中止，仅运行 root.h + mid.h = 2 钩子，leaf 与 sib 钩子绝不得运行`,
+    );
+
+    // 3) 带 drop 钩子的 gc 枚举载荷：出队 e(BoomEnum.A) 钩子除零直达 gcRelease 本层二次故障分支，
+    //    立即升格 FAULT_DURING_TEARDOWN（带原故障 DIVIDE_BY_ZERO）并中止，sib.w 不运行（仅 2 次钩子，基线 3 次）！
+    const ld3 = compileChecked(src, `d332_e2e_enum_${mode}.jn`, { gcAuditMode: mode });
+    const before3 = ld3.rt.getUserDropHookCallsForTest();
+    const out3 = run(ld3, "enum_hook_second_aborts");
+    assert.equal(out3.kind, "fault", `D332(${mode}) 枚举钩子二次故障须归 fault，实得 ${out3.kind}: ${out3.detail}`);
+    assert.equal(out3.fault, "FAULT_DURING_TEARDOWN");
+    assert.ok(
+      out3.detail.includes("析构队列故障拆除期间再次触发故障") && out3.detail.includes("原故障 DIVIDE_BY_ZERO"),
+      `D332(${mode}) 枚举钩子须由 gcRelease 本层升格并带原故障名 DIVIDE_BY_ZERO，实得：${out3.detail}`,
+    );
+    assert.equal(
+      ld3.rt.getUserDropHookCallsForTest() - before3,
+      2,
+      `D332(${mode}) 枚举钩子二次故障须立即中止，仅运行 root.h + BoomEnum.drop = 2 钩子，sib.w 绝不得运行`,
+    );
+  }
+});
+
 console.log(`\n${passed} passed`);

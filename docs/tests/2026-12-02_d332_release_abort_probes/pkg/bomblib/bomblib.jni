@@ -1,0 +1,10 @@
+```jenny_decl
+module bomblib
+
+pub struct Bomb { pub zero: i64 }
+pub struct Plain { pub id: i64 }
+pub struct Leaf { pub p: Plain }
+pub struct Mid { pub leaf: gc? Leaf, pub b: Bomb }
+pub struct Top { pub sib: gc? Leaf, pub mid: gc? Mid, pub b: Bomb }
+pub fn make_chain(z1: i64, z2: i64) -> gc Top
+```

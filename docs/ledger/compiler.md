@@ -127,7 +127,7 @@
 | [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 | [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 已验收 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
 | [**D331**](#d331) | 泛型 `struct` 字面量的字段初值写 `Vec.new()`（`struct Bag<T: NonView> { items: Vec<T>, n: i64 }`，`Bag<i64>` 注解绑定 `Bag { items: Vec.new(), n: 1 }`）时 `check` 抛 `TyCoverageError` 崩溃（`ConstructExpr` 无类型） | `T-20261201-s2-6-3-gen-integration` 返工复核（`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`，探针 `k01_generic_struct_vecnew.jn`；merge-base 基线同样崩溃） | verify/decl_check（泛型 `struct` 字面量字段期望类型代入后的 `Vec.new()` 定型） | 🟡 Minor | 开放 | 待排期（基线既有，与 S2.6-3 根因独立；可能与 `D282` 同族，待排期时并查） |
-| [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 开放 | 用户 2026-12-02 裁定统一为“二次故障立即升格中止”；修复单 `T-20261202-d332-release-abort` |
+| [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 已验收 | 已修复（根本，`T-20261202-d332-release-abort`，待独立验收） |
 | [**D333**](#d333) | 首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间若局部析构钩子再发生可恢复故障，尚未在域级升格为 `FAULT_DURING_TEARDOWN`（`next/02 §11.3` 第 1 条 / `core/04 §7.6`） | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/jrt.ts `exit` / `tend` + `gc_rt.ts` 域级故障拆除态 | 🟡 Minor | 已验收 | `S2.7-2`（Q1 选 A 同单关闭） |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
 | [**D335**](#d335) | 经可变切片绑定（`var s: []T` / `mut s: []T`）写入元素或 `mut` 出借时未对 `Origin(s)` 源根校验其他活跃兄弟视图/借用的冻结冲突，漏报 `E0202` 致 `Vec<Vec<i64>>` 触发 `[STALE_REF]` 悬垂违例 | `P-37` 基线探针 `p1g`（`T-20261202-p37-builtin-foundation-proposal`） | verify/ownership_checker.ts（可变切片写入/出借对 `Origin` 源根冻结检查） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
@@ -1806,6 +1806,9 @@
 - **状态轨迹**：
   - 待裁定（🟡 Minor，2026-12-01 `S2.7-1` 登记；规范与编译器偏差待用户裁定，本单不动 `gcRelease` 既有行为）
   - → **已裁定（用户 2026-12-02）**：统一为“二次故障立即升格中止”，不保留继续排空的差异；同批改 `gcRelease`、`jrt_tests.ts` 第 4 组与 `next/03 §4.2` 末段第 3 步措辞，排入 [`T-20261202-d332-release-abort`](../handoff/T-20261202-d332-release-abort.md)（批次 `B-20261202-d332-release-abort`）
+  - → **已修复（根本，本单 `T-20261202-d332-release-abort`，待独立验收）**：单一判定入口 `isSecondRecoverableTeardownFault` / `markInFlightTeardownFault` 与统一致命落盘 `commitTeardownFatal` 收敛至 `gc_rt.ts`；`gcRelease` 与 `dropValue("rec")` 合并清除旧排空分支，遇二次可恢复故障立即升格 `FAULT_DURING_TEARDOWN`（带原故障名）并中止（`cur` 不入 `pendingFree`、剩余队列留 `destroyQueue`、同步写 `Fatal` 终态且仅首次转入发 1 条 `diag_event`、`finally` 必复位 `destroying` 与 `prevInFinalizer` 并恢复外层拆除态），自身致命故障照报原名即停；同批澄清 `next/03 §4.2` 末段第 3～4 步与说明句；改写 `jrt_tests.ts` 第 4 组并新增 `E18` #134/#135（含 `MR4` V3a/V3b、`prevInFinalizer` V5 与三路径 `diag_event` 去重）及 `E20` #155 端到端双审计档用例
+  - → **返工补锁（根本，待独立验收，2026-12-02 `T-20261202-d332-release-abort` 返工轮 R1）**：实现零改动；针对验收报告 `2026-12-02_d332_release_abort_acceptance.md` 指出的 `gcRelease` 本层二次故障分支漏测与 `E20` #155 非内联构造缺口，新增 `E18` #136（带 `drop` 钩子 `gc` 枚举载荷直达 `gcRelease` 本层分支，导出副本实测撤回变异 M1/M7 双红）并将 `E20` #155 改为内联 `new gc`（子对象 `rc=1` 经 `destroyQueue`）同时补入带钩子 `gc` 枚举载荷端到端锁（merge-base 基线对照明确失败）
+  - → **已验收（根本，报告 2026-12-02_d332_release_abort_acceptance_rework.md）**
 
 ### D333
 
@@ -1835,6 +1838,7 @@
 - **修法 / 关闭条件**：在 `jrt.ts` `move` 置 `cell.state = "moved"` 时（或对检查器已拒变异体的绕过执行路径）同步按 `unlinkCellGcRoot` 摘除/清零复合根（或在 `run.ts` 驱动侧统一 `gcCompLink` 与 `move` 的失活联动），补回归用例后验证 `seed=538787000` 审计缺陷归 0
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-01 `S2.7-1` 实施期新种子 fuzz 发现并经 `origin/develop` 基线对照确认既有；与 `S2.7-1` 不同根因，独立登记待排期）
+  - → 仍开放（2026-12-02 `T-20261202-d332-release-abort` 复核轮主控新种子 fuzz `377809002` 新复现同一机制：种子单元 `W0308/W0308-N16` 经「实参模态 → own」变异为只读形参 `c: gc Ctrl` 上执行 `make_cb(own c)`，检查器按 `E0211` 拒绝，绕过检查器强跑后 `<驱动持有 c>` 槽置 `moved` 但复合根未摘除，报 `[GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED]`；merge-base `c6a3dc0a` 副本同种子逐字复现同一程序与同一审计缺陷，与 `D332` 根因独立；说明本条不限于 `mut` 形参，只读形参同样触发；报告 `2026-12-02_d332_release_abort_acceptance_rework.md`）
 
 ### D335
 

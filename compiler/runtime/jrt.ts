@@ -62,6 +62,7 @@ import {
   JN_GC_WEAK_NULL_IDX,
   assertTraceableLiveCountConsistent,
   closeGcDomain,
+  commitTeardownFatal,
   createGcDomain,
   defineGcType,
   detectRcOnlyResidualCycles,
@@ -92,6 +93,8 @@ import {
   gcWeakIsLiveReadOnly,
   gcWeakUpgrade,
   gcWriteCheck,
+  isSecondRecoverableTeardownFault,
+  markInFlightTeardownFault,
   recordTeardownFault,
   resolvePathDescIdx,
   runDomainSweepToReset,
@@ -1109,6 +1112,7 @@ export class Runtime {
       buildTeardownSteps: (v, site) => self.buildValueTeardownSteps(v, site),
       withInFlightValue: (v, tag, site, fn) => self.withInFlightValue(v, tag, site, fn),
       isFatalFaultCode: (faultCode) => JN_GC_FATAL_FAULT_CODES.has(faultCode),
+      emitTeardownDiag: (code, s) => self.emitTeardownDiag(code, s),
     };
     // 注册第 5 类域级句柄表复合根（next/03 §3.2 #5、FC-12）
     gcCompLink(this.gcDomain, this.htabAuditView, -1, "handle_table", "<handle_table>", "<init_domain>", this.gcHost);
@@ -2019,11 +2023,10 @@ export class Runtime {
       cursor.itemCursor = st.itemCursor;
       cursor.fieldCursor = st.fieldCursor;
       if (st.subStep === "Fatal" || st.fatalFault !== null) {
-        cursor.phase = "Fatal";
-        cursor.fatalCode = st.fatalCode;
-        cursor.fatalFault = st.fatalFault;
-        cursor.claimedFullCleanup = false;
-        if (st.fatalCode !== "NONE") this.emitTeardownDiag(st.fatalCode, site);
+        const fatal =
+          st.fatalFault ??
+          new Fault(st.fatalCode !== "NONE" ? st.fatalCode : "FAULT_DURING_TEARDOWN", "清扫致命终止", site);
+        commitTeardownFatal(this.gcDomain, fatal, site, (code, s) => this.emitTeardownDiag(code, s));
       }
     }
     return res;
@@ -2463,7 +2466,9 @@ export class Runtime {
 
     // 核对补充 #6：U10 前置（第 1 步借用计数归零）不满足时不运行用户钩子，直接干净关域并清理元数据
     if (leakedGuards.length > 0 || residualAccessCount > 0) {
-      const residual = [...this.gcDomain.liveObjs].filter((o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && o.rc > 0);
+      const residual = [...this.gcDomain.liveObjs].filter(
+      (o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && (o.rc > 0 || this.teardownPhase() === "Fatal"),
+    );
       closeGcDomain(this.gcDomain);
       this.htab.state = "MetadataReleased";
       this.atab.finishDomainMetadata(false);
@@ -2605,7 +2610,9 @@ export class Runtime {
       closeGcDomain(this.gcDomain);
     }
 
-    const residual = [...this.gcDomain.liveObjs].filter((o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && o.rc > 0);
+    const residual = [...this.gcDomain.liveObjs].filter(
+      (o) => (o.flags & JN_GC_FLAG_DEAD) === 0 && (o.rc > 0 || this.teardownPhase() === "Fatal"),
+    );
     const outcome =
       cursor.fatalFault !== null || cursor.firstFault !== null
         ? "fault"
@@ -3697,18 +3704,14 @@ export class Runtime {
     return c;
   }
 
-  /** 区分“同一在途可恢复故障沿嵌套析构帧上抛”与“故障拆除态下新触发的二次可恢复故障”（D333 根本修复） */
+  /** 委托至 gc_rt.ts 唯一判定入口：区分“同一在途可恢复故障续抛”与“新二次可恢复故障”（D332 / D333 根本修复） */
   private isSecondRecoverableTeardownFault(err: Fault, localFirstFault: Fault | null): boolean {
-    if (localFirstFault !== null && err !== localFirstFault) return true;
-    return this.gcDomain.teardownFaulting && err !== this.gcDomain.inFlightTeardownFault;
+    return isSecondRecoverableTeardownFault(this.gcDomain, err, localFirstFault);
   }
 
-  /** 登记当前域唯一在途可恢复故障实例并进入故障拆除态 */
+  /** 委托至 gc_rt.ts 唯一登记入口：登记当前域唯一在途可恢复故障实例并进入故障拆除态 */
   private markInFlightTeardownFault(err: Fault): void {
-    this.gcDomain.teardownFaulting = true;
-    if (this.gcDomain.inFlightTeardownFault === null) {
-      this.gcDomain.inFlightTeardownFault = err;
-    }
+    markInFlightTeardownFault(this.gcDomain, err);
   }
 
   /** 作用域出口（JRT-INV-1 机制 1、FC-10；S2.7-2 关闭 D333）：先析构、再在 finally 中置 moved/dead/gen++、弹出并原位摘根 */
@@ -3828,14 +3831,7 @@ export class Runtime {
             `第 1 步故障退栈展开期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
             site,
           );
-      cursor.phase = "Fatal";
-      cursor.fatalCode = fatal.fault;
-      cursor.fatalFault = fatal;
-      cursor.claimedFullCleanup = false;
-      if (fatal.fault === "FAULT_DURING_TEARDOWN" && cursor.faultCount < 2) {
-        cursor.faultCount = 2;
-      }
-      this.emitTeardownDiag(fatal.fault, site);
+      commitTeardownFatal(this.gcDomain, fatal, site, (code, s) => this.emitTeardownDiag(code, s));
       this.discardScopesAndTempsTo(scopeDepth0, tempMark0);
       return fatal;
     }
@@ -5047,37 +5043,29 @@ export class Runtime {
       const steps = this.buildValueTeardownSteps(v, site);
       if (v.k === "rec") {
         let fieldFault: Fault | null = null;
-        let escalated: Fault | null = null;
         for (const step of steps) {
           try {
             step();
           } catch (err) {
             if (err instanceof Fault && this.gcDomain.inFinalizer) {
-              if (this.gcDomain.sweepState !== null) {
-                // 清扫期嵌套非 gc 结构体：自身致命故障照报原名即停，二次可恢复故障立即升格即停（K7-D4）
-                if (JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
-                if (this.isSecondRecoverableTeardownFault(err, fieldFault)) {
-                  throw new Fault(
-                    "FAULT_DURING_TEARDOWN",
-                    `字段析构故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
-                    site,
-                  );
-                }
-                fieldFault = err;
-                this.markInFlightTeardownFault(err);
-              } else {
-                // S2.4-3 gcRelease 既有排空行为保持不变（见台账 D332）
-                if (fieldFault === null) fieldFault = err;
-                else if (escalated === null) {
-                  escalated = new Fault("FAULT_DURING_TEARDOWN", `字段析构故障拆除期间再次触发故障：${err.message}`, site);
-                }
+              // 清扫期与 gcRelease 归零级联统一口径（D332 / K7-D4 / core/04 §7.6）：
+              // 自身致命故障照报原名即停，二次可恢复故障经唯一入口立即升格 FAULT_DURING_TEARDOWN 即停，
+              // 首次可恢复故障记录在途故障后完成当前对象剩余字段析构。
+              if (JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
+              if (this.isSecondRecoverableTeardownFault(err, fieldFault)) {
+                throw new Fault(
+                  "FAULT_DURING_TEARDOWN",
+                  `字段析构故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
+                  site,
+                );
               }
+              fieldFault = err;
+              this.markInFlightTeardownFault(err);
             } else {
               throw err;
             }
           }
         }
-        if (escalated !== null) throw escalated;
         if (fieldFault !== null) throw fieldFault;
         return;
       }
