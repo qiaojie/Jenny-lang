@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261202-d332-release-abort",
-  "seed_range": [377809000, 377810000],
+  "seed_range": [
+    377809000,
+    377810000
+  ],
   "allocations": [
     {
       "seed": 377809000,
       "task_id": "T-20261202-d332-release-abort",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-02T13:06:30+09:00"
+    },
+    {
+      "seed": 377809001,
+      "task_id": "T-20261202-d332-release-abort",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-02T04:32:31.577Z"
     }
   ]
 }
