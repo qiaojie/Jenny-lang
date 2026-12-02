@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
 | T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
-| T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
+| T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
 | T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -28,7 +28,7 @@
 | P02 | T-20261202-s2-8-1-audit-next07 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词的台账收尾口径要求在交接单点名的台账条目末尾追加“已验收”，默认该条目由本单关闭； | 低 | 已处理 | [issues/T-20261202-s2-8-1-audit-next07.md](issues/T-20261202-s2-8-1-audit-next07.md) | — |
 | P03 | T-20261202-s2-8-2-next05-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 与“用户已定”第 2 条（来源是 s2_8_promotion_plan. | 低 | 已处理 | [issues/T-20261202-s2-8-2-next05-closeout.md](issues/T-20261202-s2-8-2-next05-closeout.md) | — |
 | P04 | T-20261202-s2-8-2-next05-closeout | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §4 要求撤回变异精准变红，但 tests/runtime/exec_test | 低 | 已处理 | [issues/T-20261202-s2-8-2-next05-closeout.md](issues/T-20261202-s2-8-2-next05-closeout.md) | — |
-| P05 | T-20261202-s2-8-3-next04-cross-sync | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2 写不改四个 *-sync 生成物，但“用户已定 #3”要求删除 next/00 §6.1 L4 | 低 | 待处理 | [issues/T-20261202-s2-8-3-next04-cross-sync.md](issues/T-20261202-s2-8-3-next04-cross-sync.md) | — |
+| P05 | T-20261202-s2-8-3-next04-cross-sync | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2 写不改四个 *-sync 生成物，但“用户已定 #3”要求删除 next/00 §6.1 L4 | 低 | 已处理 | [issues/T-20261202-s2-8-3-next04-cross-sync.md](issues/T-20261202-s2-8-3-next04-cross-sync.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -178,6 +178,12 @@
 - **做了什么**：本单编码与自检已全部完成，正在等待独立验收。我们把 Arena 规范卷里的过期标记、4 处实质陈旧条文和全部 9 段示例代码一次性清零并锁进了零债门禁，同时把内存总纲、存储卡片、语法卷、泛型卷与诊断表里的跨卷矛盾和类型集字段访问规则全部对齐并补齐了一对缺失字段的正反例语料。按验收线核对意见，顺手在诊断表 E0345 说明列补了半句索引，并仅刷新了三份语法生成文件头部的校验和注释行（每份仅动 1 行）。干净导出副本上的 45 项全量回归、310 项目录对账、3 刀刻意破坏的撤回变异以及全仓影响面预检均一次性通过。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m · 测试耗时 0s · Token 163.5k（in 114.9k / out 48.7k / think 6.7k / cache 8.57M） · 2 轮
 - **相关产出**：提交 `173c72bf` · [docs/log/tasks/T-20261202-s2-8-3-next04-cross-sync.md](../../../log/tasks/T-20261202-s2-8-3-next04-cross-sync.md) · [docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-03 05:10:49 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-s2-8-3-next04-cross-sync。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m21s
+- **相关产出**：提交 `bf6e6182`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -230,8 +236,8 @@
 
 #### T-20261202-s2-8-3-next04-cross-sync · S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 27m6s（Agent 27m6s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 32m27s（Agent 27m6s + 测试 5m21s）
 - **累计 Token 与费用**：agy 830.1k · claude 1.35M ($1.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-3-next04-cross-sync.md) · [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [详细流水](runs/T-20261202-s2-8-3-next04-cross-sync.md)
 - **需你留意的任务事项（共 5 项）**：
