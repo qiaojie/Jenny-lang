@@ -97,3 +97,15 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-03 02:17:31 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-1_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：放行】验收线实测 `fn dup<T: Clone>(x: T) -> T` 传 `heap i64` 零诊断（scalars.jni:1079 的 `impl<T: Clone> Clone for HeapBox<T>` 加 :681 的 `impl Clone for i64`），所以 `Vec<heap i64>.extend_from_slice` 是合法正例。按铁律 1（真值源 / 现行规范优先于转述）裁断：交接单“验收线核查要点”里的留出探针 `Vec<S<heap i64>>` 改为 `Vec<S<UniqueNoClone>>`（仍用 `impl<T: Clone> Clone for S<T>`）；P-37 §3.6 里“拦截 Vec<heap i64>”的举例同样以真值源为准。E0515 反例（含 M1）用 UniqueNoClone、heap UniqueNoClone、S<UniqueNoClone>、handle(own) i64。
+- 【确认项 2 答复：放行】验收线实测 64 位下 u64 值赋给 usize 绑定零诊断（compat.ts:33 的 normScalar），交接单 M4 的端到端写法改为 `val x: isize = -5; val u: usize = x.unsigned_abs()`，只作正例；M4 撤回变异改由单元测试捕获：断言 `BUILTIN_METHODS.get("isize.unsigned_abs")` 的 retOk 和 BASE_BUILTIN_INDEX.methods["isize"] 里 unsigned_abs 的 decl 返回类型逐字都是 `usize`，两处都要断言。
+- 【确认项 3 答复：放行，并补去重口径】P-33 Q2-A 具体视图豁免照 bounds.ts:1284-1295 复用。另外：在合法代码里，宿主类型自带的约束（Vec/SlotBuf 的 NonView、Range/RangeInclusive 的 Ord）在类型形成处已经由 bounds.ts 全量检查过（impl 不继承结构体约束，已实测）。如果 checkBuiltinSigBounds 在每次调用时再查一遍，会在已经非法的语料里多报 E0515，位置在新行列：E0515-N38 的 `Vec.new()` / `SlotBuf.new(4)`（期望类型来自返回类型）、E0515-N47 的 `Vec.new()` / `v.push`、E0515-N57 的 `v.len()`。impact_scan 按“文件:行:列 码”多重集比对，会记为预测外的“其他诊断变化”。推荐做法：checkBuiltinSigBounds 只查方法层额外约束，也就是 typeParamBounds 减去宿主类型自身声明的约束（取 BASE_BUILTIN_INDEX.decls 中宿主泛型形参的 bounds），现阶段实际就是 Range*.iterate 的 Int 和 extend_from_slice 的 Clone，Q2-A 豁免也随之自然满足。如果坚持全量复查，就要在编码前把上述文件按实测补进 impact-predict 的 expected_other_change，不得事后补登。
+- 【FC-4 报错位置】删除 check.ts 中 Range INT_SET 硬编码、改走 checkBuiltinSigBounds 时，E0515 报错 span 仍用 iter.span（显式 `.iterate()` 和隐式 `for x in r` 两条路径都一样），保证 E0515-N3 等存量语料行列零漂移；同时保证 `for` 头里的 `.iterate()` 只由 FC-4 报一次，不和 FC-1 实例方法入口叠报。
+- 【FC-5 32 位 usize 参数锚定】设计卡写“形参位只替换主别名 targetW”，但 usize 在 32 位下主别名就是 u32，和移位/旋转参数类型 `u32` 同名：按字面规则，`usize.rotate_left/rotate_right/wrapping_shl/wrapping_shr/checked_shl/checked_shr` 的 `n/rhs: u32` 会被误换成 usize，违背 FC-5 自己的要求。替换位置要以 64 位源声明为锚（64 位源里类型等于 target64 / 伴随 target64 的位置才替换），32 位单元测试除 isize 外还要覆盖 usize，并断言这几个方法的移位参数保持 `u32`。现行编译器只展开 target_64，32 位路径只用于纯函数单元测试，不要引入真实的 32 位目标。
+- 【FC-6 float_le 失败关闭】builtinPreconditionEntries 新增的 `ident <= ident` 形态只对 f32/f64 宿主识别为 float_le；其他宿主遇到同一形态仍走“未识别 requires 形态抛错”分支，以免将来整数方法的 `requires a <= b` 被误分类进 jrt 的 typeof number 校验，对 IntV 抛 TypeConfusion。
+- 【探针补充（只验证，不新增语义）】Vec.extend_from_slice 补一条自别名探针 `v.extend_from_slice(v.as_slice())`：如实记录现行借用规则下的静态结论；如果放行，jrt 侧“先建新 buf 再原子切换”要保证结果正确、零泄漏。fuzz 号段已核实：batchSeedRange("B-20261202-builtin-prep") = [598707000, 598708000)，首个种子 598707000 可用。
