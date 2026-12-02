@@ -113,3 +113,17 @@
 - **没做 / 遗留：** 交接单范围内没有缩减。`agy` 撞限还没有真实样本，正则待收紧；真实 CLI 撞限未端到端实测（要等下次额度用尽）。
 - **下一步：** 交 `claude-acceptance` 独立验收；通过后由用户在编排器空闲时合入 `develop`（与 `T-20261202-orch-wave2-friction` 在 `runner_local.ts` 与两个测试文件有小冲突，后合入的一单解），并在 `todo.md` 勾选本单。
 - **任务日志：** [`docs/log/tasks/T-20261202-orch-rate-limit-wait.md`](../log/tasks/T-20261202-orch-rate-limit-wait.md)
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线和时间：** `claude-acceptance`，2026-12-03；验收对象 `1bfb2a97`（试合当前 `develop` `a50183cb` 无冲突）
+- **报告：** [`2026-12-03_orch_rate_limit_wait_acceptance.md`](../tests/2026-12-03_orch_rate_limit_wait_acceptance.md)
+- **实测：** tsc 0；单测 280 / 229 / 168 全过；preflight 退出码 0；导出副本 `regress --full` 45 / 45 + E16x、`--catalog` 309 / 309；docs_audit 失效链接 0；留出探针 28 / 28 通过（含真实撞限信封与事故会话记录回放）。
+- **修法性质：** 根本 3 / 补丁 0 / 临时措施 0（与实施方一致）。实施方提出的口径差异（先做只认本次调用的兜底，拿不到才判撞限）确认放行。
+- **退回原因：** 撤回变异 5 刀里有 2 刀在实施方测试中仍全绿（X3 去掉 `is_error` 守卫、X4 去掉“他单标记超出单次等待上限即熔断”），按验收 SOP §4 判漏测。
+- **必改清单：**
+  1. v1.1 用例组 28 补：`is_error: false` 且带 429 字段的信封不算撞限；
+  2. v1 用例组 15 补：他单写的全局标记需等时长超上限 → 不调用 Agent、不 sleep，直接熔断 `RUNTIME_ERROR`；
+  3. 任务日志撤回变异表追加 X3、X4 并确认变红。
+- **返工评估：** `test_gap`，非同根因，可自动返工；复核只核这 2 条断言与 2 刀变异。
