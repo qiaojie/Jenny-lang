@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：64e8b1fb
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 49m3s（Agent 42m40s + 测试 6m23s）；消耗：agy 1.31M · claude 6.60M ($3.67)
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：fe95f45c
+- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 53m10s（Agent 46m47s + 测试 6m23s）；消耗：agy 1.31M · claude 9.31M ($6.59)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-12-02 17:31:31 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；两处都按规范和一致性改正 |
 | 2026-12-02 17:43:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 07979496 |
 | 2026-12-02 17:50:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-slice-c-solver-design |
+| 2026-12-02 17:54:17 +09:00 | ACCEPTING | BLOCKED_HUMAN | 返工熔断（验收线判定不宜自动续返工（doc_fix）：两轮问题都出在设计卡对“null 与）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md |
 
 ## 主控实测
 
