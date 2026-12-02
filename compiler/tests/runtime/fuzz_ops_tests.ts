@@ -170,17 +170,17 @@ fn f() -> i64 {
 `;
   assertCheckClean(src, "fc4a");
   const ps = parseSource(src, "fc4a.jn");
-  const ld = load(ps.inputs);
+  const ld = load(ps.inputs, 1_000_000, null, { checkFaultLeaks: true });
   const o = runOne(ld, "f", () => ld.fns["f"]!());
   assert.equal(o.kind, "fault", `应为干净 fault，实得 ${o.kind}: ${o.detail}`);
   assert.equal(o.fault, "DIVIDE_BY_ZERO");
 });
 
-await test("FC-4b: 可恢复故障拆除后若残留未释放资源，runOne 必须报 leak 而非 fault", () => {
+await test("FC-4b: 可恢复故障拆除后若残留未释放资源，checkFaultLeaks=true 下 runOne 必须报 leak 而非 fault", () => {
   const src = `fn noop() -> i64 { return 0 }`;
   assertCheckClean(src, "fc4b");
   const ps = parseSource(src, "fc4b.jn");
-  const ld = load(ps.inputs);
+  const ld = load(ps.inputs, 1_000_000, null, { checkFaultLeaks: true });
   const o = runOne(ld, "leak_on_fault", () => {
     // 在 rt 中分配一个未绑定到任何作用域槽的堆盒（模拟故障拆除漏释资源），随后抛可恢复故障
     ld.rt.box("i64", ld.rt.int(1n, "i64"), "test:leak");
@@ -189,7 +189,7 @@ await test("FC-4b: 可恢复故障拆除后若残留未释放资源，runOne 必
   assert.equal(o.kind, "leak", `故障拆除后仍有未释资源应报 leak，实得 ${o.kind}: ${o.detail}`);
 });
 
-await test("FC-4c: 可恢复故障拆除后若残留未释放 gc 隐式守卫，runOne 必须报 leak 而非 fault", () => {
+await test("FC-4c: 可恢复故障拆除后若残留未释放 gc 隐式守卫，checkFaultLeaks=true 下 runOne 必须报 leak 而非 fault", () => {
   const src = `
 struct Node { v: i64 }
 fn mk() -> gc Node {
@@ -198,7 +198,7 @@ fn mk() -> gc Node {
 `;
   assertCheckClean(src, "fc4c");
   const ps = parseSource(src, "fc4c.jn");
-  const ld = load(ps.inputs);
+  const ld = load(ps.inputs, 1_000_000, null, { checkFaultLeaks: true });
   const o = runOne(ld, "leaked_guard_on_fault", () => {
     const ref = ld.fns["mk"]!();
     // 故意挂一个未释放的读守卫（KA+KB），然后触发可恢复故障
@@ -225,10 +225,22 @@ fn f() -> i64 {
 `;
   assertCheckClean(src, "fc4d");
   const ps = parseSource(src, "fc4d.jn");
-  const ld = load(ps.inputs);
+  const ld = load(ps.inputs, 1_000_000, null, { checkFaultLeaks: true });
   const o = runOne(ld, "f", () => ld.fns["f"]!());
   assert.equal(o.kind, "fault", `致命升格应报 fault 而非 leak，实得 ${o.kind}: ${o.detail}`);
   assert.equal(o.fault, "FAULT_DURING_TEARDOWN");
+});
+
+await test("FC-4e (T19): 默认未开 checkFaultLeaks 时保持既有 fault 口径（防 D354/D358 阻断常规回归；T19 退役时删除）", () => {
+  const src = `fn noop() -> i64 { return 0 }`;
+  assertCheckClean(src, "fc4e");
+  const ps = parseSource(src, "fc4e.jn");
+  const ld = load(ps.inputs);
+  const o = runOne(ld, "default_gate", () => {
+    ld.rt.box("i64", ld.rt.int(1n, "i64"), "test:t19");
+    throw new Fault("DIVIDE_BY_ZERO", "除数为 0", "test:div0");
+  });
+  assert.equal(o.kind, "fault", `T19 默认门控关闭态应返回 fault，实得 ${o.kind}: ${o.detail}`);
 });
 
 // ---------------------------------------------------------------------------

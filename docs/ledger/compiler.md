@@ -153,6 +153,7 @@
 | [**D355**](#d355) | `Vec` / `SlotBuf` 析构（`dropValue`）调用 `dropDetachedCells` 时底层缓冲区释放不在 `finally` 中（`jrt.ts:5211`），任一元素析构钩子抛可恢复故障即跳过释放 `buf`，导致容器缓冲区泄漏（`[LEAK] buf Vec<...>` / `SlotBuf`） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（27 次命中，如 `v6_vec_scope_exit` / `h01_slotbuf_hook`；`FC-4` 故障后置泄漏守卫检出，`develop` 基线既有） | runtime/jrt.ts `dropValue`（`vec`/`slotbuf` 缓冲区释放） | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
 | [**D356**](#d356) | 带用户 `drop` 钩子的结构体或句柄对象在钩子内抛可恢复故障时，`jrt` 直接跳出而未继续执行合成析构第 2 阶段释放剩余字段/堆盒/句柄载荷（`[LEAK] box`/`inst`/`hobj`），违背 `core/04 §7.6`（17/D-3） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（56 次命中，如 `E0517-P2.jn` / `h02_phases` / `h03_nested_variants` / `v8_array_scope_exit`；`FC-4` 故障后置泄漏守卫检出，`develop` 基线既有） | runtime/jrt.ts `dropValue` / 钩子异常后第 2 阶段字段合成析构 | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
 | [**D357**](#d357) | 可空托管闭包字段 `gc? fn() -> void` 调用 `.take()` 时 `jenny check` 零诊断接受，`jrt` 运行期报类型混淆 `illtyped：jrt：gc fn 上没有内建方法 take`（`jrt.ts:3455,7465,7567`） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（8 次命中，如 `W0308-P4`/`N12`/`N15`/`N16` 经 G2 变异；`develop` 基线既有） | runtime/jrt.ts `gc fn` 可空方法分派（`.take()`） | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
+| [**D358**](#d358) | 围栏借用冲突下整体覆写（`rcheck(v) { val g = v[0]; v = Vec.new() }`）先求值分配右值 `Vec.new()`，随后写入 `v` 抛 `RUNTIME_BORROW_VIOLATION` 时未释放已求值的右值 `buf Vec<T>` 导致泄漏 | `T-20261202-fuzz-gc-fault-ops` G4 回归 `E20` `exec_tests.ts:1621`（`NV-2 整体覆写` 经 `FC-4` 故障后置泄漏守卫检出；`develop` 基线既有） | runtime/jrt.ts `write` / 覆写冲突异常路径右值释放 | 🔴 Major | 开放 | 待用户排期（与 `D354`～`D356` 故障拆除清障同批） |
 
 ## 条目详情
 
@@ -2186,6 +2187,18 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
 
+### D358
+
+> **围栏借用冲突下整体覆写（`v = Vec.new()`）抛 `RUNTIME_BORROW_VIOLATION` 时泄漏已求值右值**
+
+- **来源**：2026-12-03 `agy-code` 在 `T-20261202-fuzz-gc-fault-ops` G4 回归实测 `E20` `exec_tests.ts:1621`（`NV-2 整体覆写`）时由 `FC-4` 故障后置泄漏守卫检出（`develop` @ `3b0c1b13` 基线既有）
+- **归属**：`compiler/runtime/jrt.ts` `write` / 整体覆写借用冲突异常退出路径
+- **运行违例**：是（内存泄漏：`[LEAK] buf Vec<T>（分配于 t.jn:17:7）结束时仍存活`）
+- **现象**：`rcheck(v) { val g: borrow T = v[0]; v = Vec.new(); ... }` 先求值右值 `Vec.new()` 分配底层缓冲区，随后 `write` 检测到 `v` 上有活跃围栏读借用并抛出可恢复故障 `RUNTIME_BORROW_VIOLATION`，但未对已求值的右值执行 `discard` / 暂存进 `rt.temps` 随退栈释放，导致右值 `buf Vec<T>` 永久泄漏
+- **修法 / 关闭条件**：在 `write` / `lwrite` 检测到借用冲突或写前检查失败抛异常之前，统一对已接管的右值做 `discard`（或由调用侧停放进 `rt.temps` 随 `unwindForFaultTeardown` 释放）；开启 `checkFaultLeaks` 下 `E20` `NV-2` 与 `E16`/`E27` 全绿并退役 `T19`
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
+
 ## 临时措施
 
 按[实施 SOP](../rules/implementation_sop.md) §4.1 登记：明知是补丁、根本解法在后续某段范围内的修法。到期未退役的由验收线在报告中单列；代码对应位置须标 `// TEMP(<编号>)`，由 `tools/preflight.ts` 第 4 项自动守卫。
@@ -2198,6 +2211,7 @@
 | **T12** | `T-20261119-p31-2`（`31f9f3b6`） | `decl_check/bounds.ts` `satisfiesTrait` 中的 `TypeTuple` 分支（代码标 `// TEMP(T12)`） | 匿名元组 `(T1, ..., Tn)` 按分量递归判 `Eq`/`Ord`/`Hash`/`Default`/`Clone` | 匿名元组是可变参数构造器，当前 `scalars.jni` 尚无 `Tuple<...T>` 声明，暂无法走 `BASE_BUILTIN_INDEX.traitImpls` | `P-29` 将 `Tuple<...T>` 的 5 个 `impl` 块并入 `scalars.jni` 后删除本分支 | 既有元组 `Eq`/`Ord`/`Hash` 语料与 `T25` | 在用（2026-11-19 验收线核对属实：`bounds.ts` 标 `TEMP(T12)`；随 `P-29` 退役） → 2026-11-23 用户裁定：转为正式规则（元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone`，写进 next/01 §1.2），随 P-29 第一步去掉 `TEMP(T12)` 标记并退役本条（P-29 附录 E 第 3 项） → **已转正退役（本单，`T-20261126-p29-tuple-step1`；按分量归纳写入 `next/01 §1.2`，已删 `bounds.ts` `// TEMP(T12)` 标记与 8 元上限，补 `E0515-P41`，待独立验收）** → **已验收（转正退役，报告 2026-11-26_p29_tuple_step1_acceptance_rework2.md）** |
 | **T14** | `T-20261125-s2-3-2a-arena-jrt-runtime`（第 0 步返工预登记，决策 Q1 A5(ii)） | `compiler/runtime/arena_rt.ts` `arenaNew` 的 `cap < 0` 分支（代码标 `// TEMP(T14)`） | `BumpArena.new(cap: isize)` 传入 `cap < 0` 时先按失败关闭抛 `Fault("OUT_OF_MEMORY")`，不静默吞负值 | 对应规范缺口 [`G-37`](./spec_gap_ledger.md)（`next/04 §3.4` 与 `arena.jni` 未定义负 `cap` 处置），用户尚未裁定，验收线与实施方均不得代为定规 | 用户裁定 `G-37` 后按拍板结果（定故障码 / 钳位 / 改签名为 `usize`）同步规范与 `arena_rt.ts`，并删除 `// TEMP(T14)` | 仅 `jrt_tests.ts` 内部临时失败关闭自检（**不写任何把负 `cap` 行为锁死为规范的语料**） | 预登记（2026-11-25 `S2.3-2a` 第 0 步返工，决策 Q1 批准按失败关闭临时措施落地；随 `G-37` 裁定退役） → 在用（2026-11-25 `T-20261125-s2-3-2a-arena-jrt-runtime` 已落地于 `compiler/runtime/arena_rt.ts:324`，仅 `jrt_tests.ts` 内部自检覆盖，未写规范语料，自检通过待独立验收） → **已验收（临时措施，报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）** → 2026-11-26 `G-37` 已拍板（负 `cap` 报统一故障 `BAD_LENGTH`），随 `T-20261126-builtin-size-index-faults` 退役 → **已退役（本单，`T-20261126-builtin-size-index-faults`；已删 `arena_rt.ts` `// TEMP(T14)`，统一经 `checkBuiltinPreconditions` 报 `BAD_LENGTH`，待独立验收）** → **已验收（退役，报告 2026-11-26_builtin_size_index_faults_acceptance_rework.md）** |
 | **T18** | `T-20261201-s2-6-2a-lower-layer`（`S2.6-2a → S2.6-3` 过渡窗口：交接单 §2.2） | `compiler/src/backend/js/gen.ts` 11 个旧分析方法（`asStrongGcForProjection` / `peelLastGcEdge` / `peelGcForIter` / `peelGcForPrefix` / `resolveMethodSelfMode` / `findTraitNamesMethodSelfMode` / `advanceLValueTy` / `peelLastGcEdgeInLValue` / `isNarrowPlacePath` / `extractGcNarrowTarget` / `closureHasGcBorrowCaptures`）与 `compiler/src/backend/lower/gc_guards.ts` 文件头（代码标 `// TEMP(T18)`） | `S2.6-2a` 将 11 个纯分析型 `O` 定位与方法 `self` 模态判定函数原样迁入 `backend/lower/gc_guards.ts` 供共用降级层消费，`gen.ts` 暂保留原 11 个私有方法副本不动以保证 `S2.6-2a` 与 `S2.6-2b` 并行零耦合 | 按 `S2.6` 四单拆分，`S2.6-2a` 不改 `gen.ts` 代码逻辑，使 `O` 定位逻辑在 `S2.6-2a` 与 `S2.6-3` 之间短暂并存两份 | `S2.6-3` 让 `gen.ts` 改读 `LoweredGcProgram.guardSites` 并删除 `gen.ts` 11 个旧副本与全部 `// TEMP(T18)` 注释 | `compiler/tests/lower/gc_lower_tests.ts`（`E44` 守卫点位断言与 `S2.5` 对照）与 `E20` 既有 `S2.5` 守卫用例 | 在用（2026-12-01 `T-20261201-s2-6-2a-lower-layer` 已落地于 `lower/gc_guards.ts` 与 `gen.ts` 11 处注释，自检通过待独立验收；计划随 `S2.6-3` 退役） → **已验收（临时措施，报告 2026-12-01_s2_6_2a_lower_layer_acceptance_rework2.md）** → **已退役（`S2.6-3`，`T-20261201-s2-6-3-gen-integration` 提交 `b8b6f1e1`：`gen.ts` 全量改读 `guardSites`，已删除 11 个旧方法及 `gen.ts`/`lower/gc_guards.ts` 全部 `// TEMP(T18)` 注释，`git grep 'TEMP(T18)' compiler/` 0 命中，`E20` U5 守卫报告与生成代码调用点 1:1 校验通过，待独立验收）** → **已验收（根本，报告 2026-12-01_s2_6_3_gen_integration_acceptance_rework2.md）** |
+| **T19** | `T-20261202-fuzz-gc-fault-ops`（2026-12-03 用户批准选项 A + 门控方案） | `compiler/src/backend/js/run.ts` `Loaded.checkFaultLeaks` 与 `runOneInner` 故障后置泄漏守卫（代码标 `// TEMP(T19)`） | `runOneInner` 可恢复故障拆除后的 `leakedGuards`/`rt.leaks(mark)` 守卫（`FC-4`）暂由 `ld.checkFaultLeaks === true` 门控：`fuzz.ts --gc-fault` 与 `E46` 显式开启，常规 `runOne` 默认关闭 | `develop` 基线尚存 `D354`（`new stack` `stackbuf` 泄漏）与 `D358`（`NV-2` 覆写冲突泄漏右值），全局默认开启会阻塞既有 `E16`（`E0106-P9`）、`E20`（`NV-2`）、`E27`（`new_stack`）；按选项 A 先交付 `--gc-fault` 供清障单使用 | `D354`～`D358` 故障拆除清障单合入 `develop` 后删除 `checkFaultLeaks` 门控与全部 `// TEMP(T19)`，全量默认开启故障后置泄漏守卫并同步开启固定种子 `--gc-fault` 回归项 | `compiler/tests/runtime/fuzz_ops_tests.ts`（`E46` `FC-4a`～`FC-4d` 测开启态、`FC-4e` 锁默认门控态，退役时删除 `FC-4e`） | 在用（2026-12-03 `T-20261202-fuzz-gc-fault-ops` 经用户批准落地，自检通过待独立验收；计划随 `D354`～`D358` 清障单退役） |
 
 ## 变更记录
 
