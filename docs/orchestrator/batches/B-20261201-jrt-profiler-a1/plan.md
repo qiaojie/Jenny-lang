@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
+| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -73,6 +73,12 @@
 - **做了什么**：已经把分析器第一阶段开工前的全部摸底和设计写进任务日志了。重点查了两个可能卡住的点：一是现有运行时目录干干净净，没有任何会串污染的全局可变状态；二是所有显式克隆调用和普通按值复制走的是完全分开的路径，不会混淆。同时把全套计数防线、异常清栈和回归号对齐成了 E45，没有需要负责人拍板的争议，只留了四条工程细节请核对线确认后就能直接写代码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m6s · 测试耗时 0s · Token 389.2k（in 347.0k / out 42.2k / think 27.7k / cache 5.18M） · 1 轮
 - **相关产出**：提交 `c9ee272d` · [docs/log/tasks/T-20261201-jrt-profiler-a1.md](../../../log/tasks/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-02 19:33:13 +09:00）
+
+- **做了什么**：这一步只审实施方的设计方案，没有改任何代码。我对照当前代码核实了方案里列的插桩位置、测试出口和回归编号：行号都对得上，运行时目录现在确实没有全局可变状态（我实际跑了扫描，结果是 0 项），整体结构也没有另建一套平行状态表。所以判为“通过附说明”：实施方提的 4 个口径问题都已答复，其中建议把新文件 profiler.ts 加进导入方向守卫，因为那份守卫的文件清单是写死的，不加就扫不到它。另外补了几条要求：不许碰事件流和泄漏表、计步惩罚逻辑只保留一份、测试收尾只能结算一次、用户定的评分阈值不许私自放宽。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m24s · 测试耗时 0s · Token 1.18M（in 34 / out 13.5k / think 7.0k / cache 1.08M） · $1.18 · 20 轮
+- **相关产出**：提交 `e33f0c4d` · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -80,9 +86,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-jrt-profiler-a1 · JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 9m6s（Agent 9m6s + 测试 0s）
-- **累计 Token 与费用**：agy 389.2k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 11m30s（Agent 11m30s + 测试 0s）
+- **累计 Token 与费用**：agy 389.2k · claude 1.18M ($1.18)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-jrt-profiler-a1.md) · [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [详细流水](runs/T-20261201-jrt-profiler-a1.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
