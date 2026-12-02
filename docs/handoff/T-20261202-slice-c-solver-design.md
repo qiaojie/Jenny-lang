@@ -134,3 +134,24 @@
 - **说明：** 两处都按规范和一致性改正
 - **拍板人与时间：** human，2026-12-02 17:31:31 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方 / 日期：** `agy-code`，2026-12-02（返工第 1 轮，按用户决策 `Q1` 选 A 与首轮评审报告全部修订）
+- **交付物与提交：**
+  - 结构设计卡 v2：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（提交 `061d7ce9`）
+  - 任务日志更新：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（本提交）
+- **返工项全部闭环：**
+  1. 落地 **`Q1` 选 A**：S-3（壳内含字面量元组与浮点合流 `s03`）统一报 `E0313` 并写入 `C-2` 白名单与 `M2-4` 撤回刀；S-5 / `D347`（比较位泛型 `null` 实参 `d347`）按 `D122` 报 `E0345` 并写入 `C-3` 白名单、`FC-5` 与 `M3-5` 撤回刀，随 `C-3` 关闭。
+  2. 修复 §3.1.3 / §3.2 合一表 `Free(?null)` 行与 `errored` 防叠报机制：`Free(?null) ⊔ Free(?int/?float)` 延后至 Phase 2b 按实测报 `E0345`（`s01` ×1、`s02` ×2）；`Free(?null) ⊔ Free(?T generic_param)` 走 `D122` 报 `E0345` 并置 `errored = true`，Phase 2c 不叠报 `E0312`（同步 §4 `FC-4`/`FC-5`）。
+  3. 补齐 §3.5 B.5 与 §5.1 诊断条数口径：单/多独立叶子严格保条数，明确 `synthShell` 侧向重复级联（S-4 `s04` 2→1）收敛为叶子主报 1 条且绝不改接受/拒绝集合。
+  4. §1.2 `noteCall`/`noteCtor` 实测调用点计数由 24 修正为 **21**。
+  5. §2.2 与 §5.3 删除“规避 `patch_census` 正则”动机表述，如实给出 `Map<Expr, InferTy>`（`decl_check*` `T ≤ 1`、全仓 `T ≤ 6`，配 SOP §4.1 说明）与线性 `slots` 数组（纯性能/局部性考量，`decl_check*` `T = 0`、全仓 `T ≤ 5`）两套计数口径。
+  6. A.5 盘点扩展至 14 条，纳入 `D347`（`C-3`）与 `D348`（`C-2`，同步 §4 `FC-11` 与 §5.4 `M2-5`），切片 C 预计关闭台账更新为 **8 条**，并在 `C-3` 白名单预先注记 `D318` 语句位预警。
+- **自检实测：**
+  - 6/6 首轮验收留出探针（`run_probes.sh`）在 `HEAD = b0381a12` 全量复跑与根因行号复核一致；
+  - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**；
+  - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态复跑通过（退出码 `0`）；零源码改动，无需更新台账。
