@@ -694,7 +694,8 @@ test "domains_and_checks" {
   assert.equal(w.t1.byDomain.gcObjs, 1);
   assert.equal(w.t1.byDomain.heapBoxes, 2, "原 heap Small + clone 出新 heap Small 共 2 个");
   assert.equal(w.t1.traffic.explicitClones, 1, "heap T.clone() 仅计 1 次 explicitClones，不双计内层");
-  assert.ok(w.t1.traffic.aggCopyInstances >= 1 && w.t1.traffic.aggCopyFields >= 2);
+  assert.equal(w.t1.traffic.aggCopyInstances, 2, "4b 内共 2 次 Small 按值复制（read_small(*g) 与 val sm2 = sm）");
+  assert.equal(w.t1.traffic.aggCopyFields, 4, "2 次 Small 复制 × 2 字段 = 4 个子槽");
   assert.equal(w.t1.traffic.userDropHooks, 1);
   assert.equal(w.t1.safetyChecks.handleGuardAcquires, 2);
   assert.ok(w.t1.safetyChecks.fenceBorrows >= 1);
@@ -727,6 +728,88 @@ test "no_extern" {
   assert.equal(o2.kind, "pass");
   assert.equal(o2.profile!.externCalls, 0);
   assert.equal(o2.profile!.hasExternStubs, false);
+});
+
+test("4d. heap Vec<i64>.clone() 经 isBox → 内建 valClone 防重计锁（FC-PROF-5 / 撤回变异 A2）", () => {
+  const spec = {
+    decl: `
+pub fn clone_any<T: Clone>(x: T) -> T
+`,
+    impl: `
+pub fn clone_any<T: Clone>(x: T) -> T {
+  return x.clone()
+}
+`,
+    tests: `
+test "heap_vec_clone_no_double_count" {
+  var inner: Vec<i64> = Vec.with_capacity(4)
+  inner.push(10)
+  inner.push(20)
+  val hv: heap Vec<i64> = new heap (own inner)
+  val hv2: heap Vec<i64> = clone_any(hv)
+  assert(hv2[0] == 10 && hv2[1] == 20)
+}
+`,
+  };
+  const ld = compileChecked(spec, { profile: true });
+  const o = runSingleTest(ld, 0);
+  assert.equal(o.kind, "pass", o.detail);
+  const w = o.profile!.wholeTest;
+  assert.equal(w.t1.traffic.explicitClones, 1, "heap Vec<i64>.clone() 仅计 1 次 explicitClones，不双计内建 valClone");
+  assert.equal(w.t1.byDomain.heapBoxes, 2, "原 heap + clone 新建 heap 共 2 个");
+  assert.equal(w.t1.byDomain.vecInstances, 2, "原 Vec + valClone 新建内层 Vec 共 2 个");
+  assertFootprintIdentity(w, "heap_vec_clone_no_double_count");
+});
+
+test("4e. 嵌套结构体按值复制精确断言：外层计 1 次实例、子槽计全层总数（FC-PROF-5 / 撤回变异 A5）", () => {
+  const spec = {
+    decl: `
+pub struct Inner {
+  pub a: i64,
+  pub b: i64,
+}
+pub struct Outer {
+  pub left: Inner,
+  pub right: Inner,
+  pub tag: i64,
+}
+`,
+    tests: `
+test "nested_construct_only" {
+  val o1: Outer = Outer { left: Inner { a: 1, b: 2 }, right: Inner { a: 3, b: 4 }, tag: 9 }
+  assert(o1.left.a + o1.right.b + o1.tag == 14)
+}
+test "nested_construct_and_copy" {
+  val o1: Outer = Outer { left: Inner { a: 1, b: 2 }, right: Inner { a: 3, b: 4 }, tag: 9 }
+  val o2: Outer = o1
+  assert(o2.left.a + o2.right.b + o2.tag == 14)
+}
+`,
+  };
+  const ld = compileChecked(spec, { profile: true });
+  const oBase = runSingleTest(ld, 0);
+  const oCopy = runSingleTest(ld, 1);
+  assert.equal(oBase.kind, "pass", oBase.detail);
+  assert.equal(oCopy.kind, "pass", oCopy.detail);
+  const wBase = oBase.profile!.wholeTest;
+  const wCopy = oCopy.profile!.wholeTest;
+  // 构造 Outer 时两个 TrivialCopy 临时字段（left/right）经 rt.take 各按值复制 1 次 Inner（2 实例 / 4 字段）
+  assert.equal(wBase.t1.traffic.aggCopyInstances, 2, "仅构造 Outer 时为 2 次 Inner 临时字段复制");
+  assert.equal(wBase.t1.traffic.aggCopyFields, 4, "2 次 Inner × 2 字段 = 4 个子槽");
+  // 再加一次外层 `val o2: Outer = o1` 按值复制：仅外层计 +1 实例，全层子槽计 +7（Outer 3 + left 2 + right 2）
+  assert.equal(wCopy.t1.traffic.aggCopyInstances, 3, "嵌套结构体外层按值复制 1 次后总计 aggCopyInstances === 3");
+  assert.equal(wCopy.t1.traffic.aggCopyFields, 11, "总子槽 4 + (3 + 2 + 2) = 11");
+  assert.equal(
+    wCopy.t1.traffic.aggCopyInstances - wBase.t1.traffic.aggCopyInstances,
+    1,
+    "外层按值复制 1 次精确增量 aggCopyInstances === 1（嵌套子聚合不重计实例）",
+  );
+  assert.equal(
+    wCopy.t1.traffic.aggCopyFields - wBase.t1.traffic.aggCopyFields,
+    7,
+    "外层按值复制 1 次精确增量 aggCopyFields === 7（Outer 3 + left 2 + right 2）",
+  );
+  assertFootprintIdentity(wCopy, "nested_construct_and_copy");
 });
 
 // ============================================================================
