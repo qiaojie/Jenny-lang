@@ -94,3 +94,12 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261202-std-prep-frontend` 与 `Co-Authored-By`（编排模式下勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写清 `human_note`。
+
+---
+
+## 人工决策记录（Q1：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34）
+
+- **选择：** A（（推荐）采纳四条可见性规则，但只用于跨包（impl 所在包不同于调用方的包）；同包模块之间维持现行传递可见。本单同批在 surface/02 §4.3 增补条文。）；动作：resume（→ IMPLEMENTING）
+- **说明：** 采纳四条可见性规则
+- **拍板人与时间：** human，2026-12-02 20:11:45 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q1.md`

@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -33,7 +33,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261202-std-prep-frontend | 规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34 | 待拍板 | — | [decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md) |
+| Q01 | T-20261202-std-prep-frontend | 规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34 | 已拍板 | 选 A：采纳四条可见性规则 | [decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -81,6 +81,12 @@
 - **做了什么**：这一步只读核对实施方的施工方案。白盒容器收紧、标准库效果传导、配对双 impl 的 ICE、std.mem 测试段这几块，方案方向对、触点也找全了。问题出在"私有 import 不得泄漏 Trait impl"这一项：实施方自己定了四条可见性规则，规范里没有对应条文，适用范围还从您拍板的"外部包"扩到了同一个包里的模块之间，并会影响泛型约束能否满足。这等于新增一条语言规则、扩大报错范围，所以请您先定下规则边界，再进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m · 测试耗时 0s · Token 2.76M（in 56 / out 22.1k / think 12.2k / cache 2.61M） · $1.95 · 30 轮
 - **相关产出**：[docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-12-02 20:11:45 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：采纳四条可见性规则。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -88,7 +94,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：当前等待你拍板（规范裁定：第 0 步核对结论：D339 与 D340 #1、#3 的方案方向和触点基本完整，可以放行，但要补几处同步和验证。D34）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 20m13s（Agent 20m13s + 测试 0s）
 - **累计 Token 与费用**：agy 455.5k · claude 2.76M ($1.95)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
