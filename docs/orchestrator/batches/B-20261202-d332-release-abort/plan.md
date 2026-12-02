@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
+| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -76,6 +76,12 @@
 - **做了什么**：第 0 步已经把运行时里所有析构和清理循环都查了一遍，除了已知的归零释放循环外，还顺手抓出结构体字段析构里留着的一处同类旧分支，两处会在实施时一起改为遇到二次故障立即升格中止。中止后没来得及析构的残余对象直接留在原析构队列里并把域标成致命终态，不用新建额外的状态表，后续关域时既不会误跑用户钩子也不会误报审计错误。整个方案完全符合之前拍板的口径，没有任何需要你额外拍板的事项，已经写进任务日志并提交，等验收线核对放行就可以动手写代码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m20s · 测试耗时 0s · Token 539.2k（in 483.4k / out 55.8k / think 38.2k / cache 3.71M） · 1 轮
 - **相关产出**：提交 `d894628e` · [docs/log/tasks/T-20261202-d332-release-abort.md](../../../log/tasks/T-20261202-d332-release-abort.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-02 12:59:01 +09:00）
+
+- **做了什么**：这一步只核对实施方的改造方案，还没有写代码。方案要把“垃圾对象连锁析构时第二次出错”改成立刻停下并报致命错，不再像以前那样把剩下的对象析构完。我对照实际代码核实了方案写的位置和行号，没有漏改的关键位置，也没有另起一套判断逻辑，所以放行。附带 6 条补充要求，最要紧的一条：方案里新加的“记录诊断”动作，碰到“退栈展开”和“域结束清扫”这两条已有路径时，同一个致命错会被记两次，编码时必须避免并补测试锁住。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m51s · 测试耗时 0s · Token 997.1k（in 28 / out 17.8k / think 12.4k / cache 886.8k） · $1.27 · 16 轮
+- **相关产出**：提交 `94589665` · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -83,9 +89,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d332-release-abort · D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 11m20s（Agent 11m20s + 测试 0s）
-- **累计 Token 与费用**：agy 539.2k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 14m11s（Agent 14m11s + 测试 0s）
+- **累计 Token 与费用**：agy 539.2k · claude 997.1k ($1.27)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d332-release-abort.md) · [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [详细流水](runs/T-20261202-d332-release-abort.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
