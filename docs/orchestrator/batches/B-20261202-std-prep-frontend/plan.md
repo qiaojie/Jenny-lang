@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 3/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -87,6 +87,12 @@
 - **做了什么**：用户拍板选择 A（resume）：采纳四条可见性规则。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q1.md](decisions/T-20261202-std-prep-frontend_Q1.md)
+
+#### 步骤 4：编码与自检（2026-12-02 21:08:28 +09:00）
+
+- **做了什么**：std Phase 1.1 前端清障（Std-Prep-Frontend）已完成编码并自检通过，待独立验收：彻底修复 D339（白盒容器收紧至 Vec/SlotBuf、用户遮蔽防线及非 STD_TAGS 的 std.* 效果边传导）、D340（配对双固有 impl 规范约束键、跨包私有导入 Trait impl 隔离 Q1=A、std.mem 测试段与下游 run）以及同触点连带 D346（Gate 1b 普通跨包调用边回退 std 配额）。未触碰 compiler/runtime/* 与 library/builtin/*.jni，导出副本全量回归 44/44、新种子 fuzz 956296000 零缺陷、preflight 全项通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 56m39s · 测试耗时 0s · Token 757.8k（in 610.8k / out 147.0k / think 36.3k / cache 31.70M） · 2 轮
+- **相关产出**：提交 `7c1f6a58` · [docs/log/tasks/T-20261202-std-prep-frontend.md](../../../log/tasks/T-20261202-std-prep-frontend.md) · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,11 +100,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 20m13s（Agent 20m13s + 测试 0s）
-- **累计 Token 与费用**：agy 455.5k · claude 2.76M ($1.95)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h16m（Agent 1h16m + 测试 0s）
+- **累计 Token 与费用**：agy 1.21M · claude 2.76M ($1.95)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 严守不改 compiler/runtime/* 边界：compiler/runtime/gc_rt.ts 中 RuntimeGcTypeDesc 仍保留 VecDeque/HashMap/LruCache 超集，gc_typeinfo.ts 收紧为 Vec/SlotBuf 后为其严格子类型，留待后续 runtime 串行队列窗口清理。
+  - 同触点连带根治 2 项（满足 SOP §4.3 四门槛）：effect_inferencer.ts 补齐 mod.Type.f 与成员导入类型关联调用 modTypeAssoc，并将 Gate 1b 普通跨包调用边统一复用 dropEdgeGrant 收口台账 D346（不触碰 D344）。
+  - 归档只读探针 docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs 写于 D133 之前、以旧 1 参调用 inferEffects(pkg)；未改归档文件，已在 compiler/tests/sema/dropeff_tests.ts 按现行 2 参接口完整固化 r17 全部断言。
+  - 编写 E0339-P52/P53 时发现 jrt.ts recvNode 对字面量 str（裸 JS string）尚未分派用户 Trait 方法；因本单严禁修改 compiler/runtime/*，P52/P53 正例改用 i64 做运行级断言（反例 N196/N197 仍沿用 str 复现 r01c），该运行期细节留待 Builtin-Prep-3（D341）一并处理。
+  - 全仓 impact_scan（7228 可比文件）检出 6 个文件变化，全部为归档红队探针（r01c、r11b、r09c/ok_main.{jn,jni}、r09c/bad_get.jn）与 library/std/mem/mod.jn 的预期修复，已回填至任务日志 impact-predict 块并通过 preflight 第 6 项（预测外差异 0）。
 - **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 §5.2，但铁律 3 要求受影响的规范同批切换，而 next/03 第 506、717 行和 core/05 第 89 行同样列出这三个容器为白盒，两条要求互相冲突；本轮在 step0_notes 中按铁律 3 裁断为同批同步措辞。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规则的规范落点，也没有安排规范条文更新；实施方因此只能自拟规则，同时把『待用户裁定项』写成『无』。验收线只能在第 0 步改判 NEED_HUMAN 补裁定。
