@@ -161,3 +161,13 @@
   1. `profiler_tests.ts` 新增 `heap Vec<i64>.clone()`（或 `heap String.clone()`）用例，精确断言 `explicitClones === 1`、`heapBoxes === 2`、`vecInstances === 2`，并实测撤回 A2 时变红；
   2. 把 4b 的 `aggCopyInstances >= 1 && aggCopyFields >= 2` 改为（或新增）含嵌套结构体字段按值复制的精确断言，并实测撤回 A5 时变红；
   3. 任务日志补记两刀撤回变异的变红输出。
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **返工提交**：`f20ea9ae`（`feat(compiler)`，仅更新 `compiler/tests/runtime/profiler_tests.ts` 与 `docs/design/specs/tests/regression_catalog.md`）
+- **返工项逐条落实**：
+  1. 新增 `E45` 用例 **4d**（`heap Vec<i64>.clone()` 经 `isBox` → 内建 `valClone`）：精确断言 `explicitClones === 1`、`heapBoxes === 2`、`vecInstances === 2`；在 `f20ea9ae` 导出副本撤回 **A2**（去掉 `builtin()` 内建 `valClone` 分支 `if (!internalClone)`）后 `E45` 变红（`exit=1`，`actual: 2, expected: 1`，`profiler_tests.ts:758`）；
+  2. 收紧 `E45` 用例 **4b** 断言为精确 `aggCopyInstances === 2 && aggCopyFields === 4`，并新增用例 **4e**（嵌套结构体 `Outer { left: Inner, right: Inner, tag: i64 }` 构造对照与外层按值复制）：精确断言总计 `3` 实例 / `11` 子槽与增量 `ΔaggCopyInstances === 1` / `ΔaggCopyFields === 7`；在 `f20ea9ae` 导出副本撤回 **A5**（去掉 `copy()` `if (depth === 0)`）后 `E45` 变红（`exit=1`，`actual: 5, expected: 3`，`profiler_tests.ts:800`）；
+  3. 已在任务日志 [`docs/log/tasks/T-20261201-jrt-profiler-a1.md`](../log/tasks/T-20261201-jrt-profiler-a1.md) §8 完整补记两刀撤回变异变红输出及返工实测结果。
+- **返工提交态实测（@ `f20ea9ae`）**：`cd compiler && node tools/regress.ts` **`45 / 45` 通过**（`E45` **`14 / 14` 通过**），`node tools/regress.ts --catalog` 一致（309/309）。

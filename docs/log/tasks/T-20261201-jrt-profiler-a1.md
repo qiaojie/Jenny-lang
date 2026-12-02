@@ -4,8 +4,8 @@
 - **交接单**：[`docs/handoff/T-20261201-jrt-profiler-a1.md`](../../handoff/T-20261201-jrt-profiler-a1.md)
 - **所属方案**：[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3
 - **工作分支**：`orch/T-20261201-jrt-profiler-a1`
-- **对照基准**：`develop`（`d5703bbe`）；本轮开工 `HEAD`：`9cf9e531`；功能实现提交：`59a3fce7`
-- **当前阶段**：实施完成（自检通过，待独立验收）
+- **对照基准**：`develop`（`d5703bbe`）；本轮开工 `HEAD`：`9cf9e531`；功能实现提交：`59a3fce7`；返工补测提交：`f20ea9ae`
+- **当前阶段**：返工完成（自检通过，待独立验收）
 - **状态**：🔎 自检通过，待独立验收
 
 ---
@@ -280,6 +280,33 @@
 
 - 按交接单 §3 边界，未修改 `compiler/src/backend/js/gen.ts` 与 `compiler/src/backend/js/arena_emit.ts`：`TestProfileReport.targetInclusive` 当前恒置 `null`、`topFunctions`/`topLoops` 恒置 `[]`、`inLoop*` 与 `arenaDynamicElidedHits` 保持 `0`，全部留待后续切片 `A2`（函数帧/循环钩子与 `targetInclusive` 归属隔离）与切片 `B`（`tools/std_test.ts`）启用。
 - 已完成本地自检与全量提交态验证，移交 `claude-acceptance` 独立验收。
+
+---
+
+## 8. 返工记录（提交 `f20ea9ae`，补齐 `E45` 两处防重计锁断言）
+
+- **退回来源**：[`2026-12-02_jrt_profiler_a1_acceptance.md`](../../tests/2026-12-02_jrt_profiler_a1_acceptance.md)（`claude-acceptance` `071810c7`：`test_gap`，撤回变异 `A2` / `A5` 下 `E45` 仍全绿）。
+- **改动性质**：根本补测（仅扩充 `compiler/tests/runtime/profiler_tests.ts` 与同步 `docs/design/specs/tests/regression_catalog.md`，无临时补丁，无需更新台账，未触碰任何编译器或运行时实现代码）。
+- **具体改动（`f20ea9ae`）**：
+  1. `compiler/tests/runtime/profiler_tests.ts` 用例 **4b**：将宽松断言 `aggCopyInstances >= 1 && aggCopyFields >= 2` 收紧为精确断言 `aggCopyInstances === 2`、`aggCopyFields === 4`（对应 `read_small(*g)` 与 `val sm2 = sm` 两次 `Small` 复制）；
+  2. 新增用例 **4d**（`heap Vec<i64>.clone()` 经 `isBox` → 内建 `valClone` 防重计锁）：通过泛型 `clone_any<T: Clone>` 触发 `heap Vec<i64>.clone()`，精确断言 `explicitClones === 1`、`heapBoxes === 2`、`vecInstances === 2` 与五分量求和恒等式；
+  3. 新增用例 **4e**（嵌套结构体按值复制精确断言）：构造 `Outer { left: Inner, right: Inner, tag: i64 }` 对照组（`nested_construct_only` vs `nested_construct_and_copy`），精确断言仅构造为 `2` 实例 / `4` 子槽（两个 `TrivialCopy` 临时字段经 `rt.take` 各复制 1 次 `Inner`）、再加外层 `val o2: Outer = o1` 后为 `3` 实例 / `11` 子槽，精确增量 `ΔaggCopyInstances === 1`、`ΔaggCopyFields === 7`（`Outer` 3 + `left` 2 + `right` 2）；
+  4. `docs/design/specs/tests/regression_catalog.md` `E45` 行同步为 `14 / 14`。
+
+### 8.1 返工撤回变异实测（@ `f20ea9ae` 临时导出副本执行，未改工作区）
+
+| 变异 | 注入内容 | 执行命令 | 实测结果 |
+| :-: | :--- | :--- | :--- |
+| **A2** | 将 `jrt.ts` `builtin()` 内建 `valClone` 分支 `if (!internalClone) this.noteExplicitClone();` 改为无条件 `this.noteExplicitClone();` | `node tests/runtime/profiler_tests.ts` | ✅ 预期变红（`exit=1`）：`AssertionError [ERR_ASSERTION]: heap Vec<i64>.clone() 仅计 1 次 explicitClones，不双计内建 valClone`（`actual: 2, expected: 1`，`profiler_tests.ts:758:10`） |
+| **A5** | 去掉 `jrt.ts` `copy()` 里的 `if (depth === 0)` 条件，改为无条件 `this.prof.onAggCopyInstance();` | `node tests/runtime/profiler_tests.ts` | ✅ 预期变红（`exit=1`）：`AssertionError [ERR_ASSERTION]: 嵌套结构体外层按值复制 1 次后总计 aggCopyInstances === 3`（`actual: 5, expected: 3`，`profiler_tests.ts:800:10`） |
+
+### 8.2 返工提交态回归实测（@ `f20ea9ae`）
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| `E45` 常驻单测 | `cd compiler && node tests/runtime/profiler_tests.ts` | ✅ **`14 / 14` 通过**（全部正例内置 `frontendRun` 零诊断通过） |
+| 实施期回归 | `cd compiler && node tools/regress.ts` | ✅ **`45 / 45` 通过**（`E19` `tsc 0 错误`、`E37` `src 16 / runtime 0` 一致、`E43` 25 文件 0 违规 / 自检 `30/30`、`E45` `14 / 14`；本轮仅改测试与目录，按实施 SOP §5 未重跑 `--full --with-cli`） |
+| 回测清单覆盖 | `cd compiler && node tools/regress.ts --catalog` | ✅ 出处 309 个 ID，清单 309 个 ID，一致 |
 
 ---
 
