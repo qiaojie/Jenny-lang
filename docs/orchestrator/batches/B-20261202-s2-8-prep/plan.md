@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
+| T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
 | T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
 | T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
 | T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
@@ -75,6 +75,12 @@
 - **做了什么**：本单已经全部开发和自检完成，正等待独立验收。我们把规范审计工具升级成了真正带硬退出码的零债门禁，并顺手消除了围栏匹配规则的两份重复代码；同时把栈动态分配卷里的 6 处过期标记、冲突表述和残缺示例全部清理补齐，补上了 35 号同步逃逸反例，以及验证动态栈禁放非平凡或视图元素的绕检测试。在干净导出副本上全量回归 45 项、目录对账、打包器单测和预检全部通过，三类刻意破坏的撤回变异也全部成功变红拦下。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 30m30s · 测试耗时 0s · Token 201.4k（in 145.3k / out 56.1k / think 13.5k / cache 11.53M） · 2 轮
 - **相关产出**：提交 `3333ddc3` · [docs/log/tasks/T-20261202-s2-8-1-audit-next07.md](../../../log/tasks/T-20261202-s2-8-1-audit-next07.md) · [docs/handoff/T-20261202-s2-8-1-audit-next07.md](../../../handoff/T-20261202-s2-8-1-audit-next07.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-03 02:51:14 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-s2-8-1-audit-next07。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 7m55s
+- **相关产出**：提交 `0e04a8c1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -82,8 +88,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-s2-8-1-audit-next07 · S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 45m18s（Agent 45m18s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 53m13s（Agent 45m18s + 测试 7m55s）
 - **累计 Token 与费用**：agy 531.4k · claude 3.48M ($2.26)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-1-audit-next07.md) · [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [详细流水](runs/T-20261202-s2-8-1-audit-next07.md)
 - **需你留意的任务事项（共 3 项）**：
