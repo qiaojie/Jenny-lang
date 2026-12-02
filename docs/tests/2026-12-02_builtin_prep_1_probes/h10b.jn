@@ -1,0 +1,6 @@
+// H10b usize.rotate_left 形参是 u32：传 usize 变量必须报类型不符
+fn bad() -> usize {
+  val x: usize = 5
+  val n: usize = 1
+  return x.rotate_left(n)
+}

@@ -1,0 +1,21 @@
+// H09c clamp 违约：每个函数都应以 CONTRACT_VIOLATION 故障结束
+fn clamp_rev() -> f64 {
+  val x: f64 = 1.0
+  return x.clamp(2.0, 1.0)
+}
+fn clamp_nan_lo() -> f64 {
+  val x: f64 = 1.0
+  val nan: f64 = 0.0 / 0.0
+  return x.clamp(nan, 1.0)
+}
+fn clamp_f32_nan_hi() -> f32 {
+  val x: f32 = 1.0
+  val z: f32 = 0.0
+  val nan: f32 = z / z
+  return x.clamp(0.0, nan)
+}
+fn clamp_f32_field() -> f32 {
+  val b: FB = FB { v: 1.0 }
+  return b.v.clamp(3.0, 2.0)
+}
+struct FB { v: f32 }

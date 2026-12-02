@@ -1,0 +1,32 @@
+// H08 整数位操作与安全 abs 运行（可区分值）
+fn ints() -> i64 {
+  val m1: i8 = -1
+  assert(m1.count_ones() == 8 && m1.leading_zeros() == 0 && m1.trailing_ones() == 8)
+  val a: i8 = -128
+  assert(a.unsigned_abs() == 128 && a.wrapping_abs() == -128 && a.saturating_abs() == 127)
+  assert(a.checked_abs() == null)
+  val b: i8 = -5
+  assert(b.checked_abs() == 5 && b.unsigned_abs() == 5)
+  val u: u8 = 0x81
+  assert(u.rotate_right(1) == 0xC0 && u.rotate_left(1) == 0x03 && u.rotate_left(8) == 0x81 && u.rotate_left(17) == 0x03)
+  val big: u64 = 0xFFFFFFFFFFFFFFFF
+  assert(big.leading_ones() == 64 && big.count_zeros() == 0)
+  val one: u64 = 1
+  assert(one.rotate_left(65) == 2 && one.rotate_right(1) == 0x8000000000000000)
+  val im: i64 = i64.MIN
+  assert(im.unsigned_abs() == 9223372036854775808 && im.trailing_zeros() == 63)
+  val sm: isize = isize.MIN
+  val ua: usize = sm.unsigned_abs()
+  assert(ua == isize.MAX.as<usize>() + 1)
+  val z: isize = 0
+  assert(z.leading_zeros() == 64 && z.count_ones() == 0)
+  val us: usize = 6
+  val sh: u32 = 1
+  assert(us.rotate_left(sh) == 12 && us.trailing_zeros() == 1)
+  val c: isize = us.count_ones()
+  val i32m: i32 = i32.MIN
+  assert(i32m.rotate_left(1) == 1 && i32m.leading_ones() == 1)
+  val u16v: u16 = 0x00F0
+  assert(u16v.leading_zeros() == 8 && u16v.trailing_zeros() == 4)
+  return c
+}

@@ -1,0 +1,9 @@
+// H11 自别名：v.extend_from_slice(v.as_slice())——记录现行借用规则结论；若放行，运行结果须正确且 0 泄漏
+fn self_alias() -> isize {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.extend_from_slice(v.as_slice())
+  assert(v.len() == 4 && v[2] == 1 && v[3] == 2)
+  return v.len()
+}

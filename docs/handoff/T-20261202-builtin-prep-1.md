@@ -126,3 +126,13 @@
   - `impact_scan.ts`（`develop` vs `1881bba2`）：可比 7380 文件 **相同 7380 / 新增拒绝 0 / 新增接受 0 / 其他诊断变化 0**；
   - `patch_census.py` 差量全 0；4 刀撤回变异 `M1`～`M4` 全部命中变红；
   - 批次新种子 `598707000` × 3000 次：本单健全性缺陷 **0 / 0**、审计缺陷 0、R5b 0（另检出 1 例基线既有类型缺陷 `E0339-P54` `replace(mut a)`，已在 `develop` 导出副本 1:1 复现，详见任务日志 `## 需留意事项（告知）` 第 6 条）。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`，2026-12-03；报告 [`2026-12-02_builtin_prep_1_acceptance.md`](../tests/2026-12-02_builtin_prep_1_acceptance.md)；留出探针 [`2026-12-02_builtin_prep_1_probes/`](../tests/2026-12-02_builtin_prep_1_probes/README.md)
+- **验收对象：** 合并提交 `86b9ba94`（已合入 `develop` `788c23af`，解冲突清单见报告 §7）
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外 0，`patch_census` 差量 0，新种子 `598707001` fuzz 健全性缺陷 0/0
+- **对抗：** 验收线 5 刀撤回变异全部变红；37 个五维留出探针全部符合
+- **修法性质：** 全部为根本修复，无 `TEMP(`
+- **台账：** `BG4`、`BG5` → 已验收；`BG6` 后半、`D338` 前半记为已验收，两条仍开放，等 `Builtin-Prep-3` 收口；新登记 `D364`（fuzz 工具假阳性，基线既有，范围外）

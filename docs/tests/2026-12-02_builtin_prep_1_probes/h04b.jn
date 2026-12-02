@@ -1,0 +1,5 @@
+// H04b 遮蔽：泛型形参名 NoClone 遮蔽外层同名结构体——规范禁止遮蔽，应只报 E0316，不得叠报 E0515
+struct NoClone { x: i64 }
+fn ext<NoClone: NonView + Clone>(mut d: Vec<NoClone>, s: []NoClone) {
+  d.extend_from_slice(s)
+}

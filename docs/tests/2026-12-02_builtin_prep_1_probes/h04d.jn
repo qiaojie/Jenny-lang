@@ -1,0 +1,4 @@
+// H04d 遮蔽反例：泛型形参 T 无 Clone 约束 → E0515 ×1
+fn ext<T: NonView>(mut d: Vec<T>, s: []T) {
+  d.extend_from_slice(s)
+}

@@ -1,0 +1,5 @@
+// H05n 配对 .jni/.jn 反例：蓝图只有 T: NonView，实现体 extend_from_slice 报 E0515 ×1
+module case
+pub fn ext<T: NonView>(mut d: Vec<T>, s: []T) {
+  d.extend_from_slice(s)
+}

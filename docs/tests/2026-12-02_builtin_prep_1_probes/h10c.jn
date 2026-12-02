@@ -1,0 +1,6 @@
+// H10c 无符号整数没有安全 abs：u8.checked_abs() 必须报错
+fn bad() -> i64 {
+  val x: u8 = 5
+  val r: u8? = x.checked_abs()
+  return 0
+}

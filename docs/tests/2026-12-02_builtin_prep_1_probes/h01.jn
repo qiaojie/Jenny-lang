@@ -1,0 +1,9 @@
+// H01 本地：S<T> 只有 impl<T: Clone> Clone，S<UniqueNoClone> 不满足 Clone → E0515 ×1
+struct UniqueNoClone { x: i64 }
+struct S<T: NonView> { inner: T }
+impl<T: NonView + Clone> Clone for S<T> {
+  pub fn clone(self) -> S<T> { return S<T> { inner: self.inner.clone() } }
+}
+fn bad(mut dst: Vec<S<UniqueNoClone>>, src: []S<UniqueNoClone>) {
+  dst.extend_from_slice(src)
+}
