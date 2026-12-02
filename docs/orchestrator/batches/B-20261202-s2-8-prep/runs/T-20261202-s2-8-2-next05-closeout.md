@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-s2-8-2-next05-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-s2-8-prep
-- 工作分支：orch/T-20261202-s2-8-2-next05-closeout；最新提交：341b4539
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 11m20s（Agent 11m20s + 测试 0s）；消耗：agy 353.6k · claude 2.48M ($1.71)
+- 工作分支：orch/T-20261202-s2-8-2-next05-closeout；最新提交：a080bf4d
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 31m12s（Agent 31m12s + 测试 0s）；消耗：agy 532.8k · claude 2.48M ($1.71)
 
 ## 状态迁移
 
@@ -16,10 +16,18 @@
 | 2026-12-03 03:31:10 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261202-s2-8-2-next05-closeout 与独立 worktree，先做第 0 步 |
 | 2026-12-03 03:39:49 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 17c1c09b 并推送 |
 | 2026-12-03 03:42:39 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-03 04:02:34 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 00dd08e7 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 交接单与计划文档将 E0348 全名误写为未登记名 E0348_INVALID_LVALUE 且漏写 `?`，已按 next/08 真值源与核对补充 #1 统一落地为 E0348_TYPE_NOT_PROVABLE 与 `.name()?` 形态，并在 spec_gap_ledger.md G-50 格注明拍板原文差异。
+- 本单严守“不改编译器语义检查代码”边界，未改动 call_sig.ts:960/971 仍含“规范未规定其余写法的诊断码”的报错文案，已按核对补充 #4 在 spec_gap_ledger.md G-50 格登记残留项与退役时机（下次触碰 call_sig.ts 时改为引用 core/02 §3.5）。
+- 按核对补充 #3 与全量语料实测评估，未将 E0335 纳入 corpus.ts MEMORY_CODES（纳入会造成 30 条既有静态语料误判 suspectedFalseReject），改由 s2_8_bypass_tests.ts 4 组默认/严格双模式用例覆盖 E0335 运行期后果。
+- 按核对补充 #5 实测发现 Arena 指针经 `.get()?` 作位置调用前缀（p.get()?.f = v）在现行编译器报 E0324，与 core/02 §3.5 写明的 E0106 不一致，已通过 ledger_seq.ts 取号新登记 spec_gap_ledger.md G-53 交用户裁定，本单不解决。
 
 ## 流程摩擦
 

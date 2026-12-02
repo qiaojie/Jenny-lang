@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
-| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
+| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
 | T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
 | T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
@@ -114,6 +114,12 @@
 - **做了什么**：这一单要把 next/05 里您 12 月 2 日拍板的四项裁定写进规范，同时把三处混写的示例代码拆成能自动检查的正例和反例，并给 E0335 补运行期后果测试。抽查确认交接单把 E0348 的全名写成了一个并不存在的名字。编译器和诊断登记表里只有 E0348_TYPE_NOT_PROVABLE，而且写法必须带问号（例如 h.weak()?.f = v）才会报这个码；不带问号的写法在语法层就报错。实施方按现有名字落地，码号没变，也没加新码，和您“追认现行、不新增码”的本意一致，所以放行。另外提醒实施方三件事：改 core/02 时不要顺手把 Arena 接收者的报错码写进规范，卷首不要夸大“已全部完成”，编译器里过时的提示文案要在台账里留痕。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m47s · 测试耗时 0s · Token 2.48M（in 56 / out 16.1k / think 7.8k / cache 2.35M） · $1.71 · 30 轮
 - **相关产出**：提交 `341b4539` · [docs/handoff/T-20261202-s2-8-2-next05-closeout.md](../../../handoff/T-20261202-s2-8-2-next05-closeout.md)
+
+#### 步骤 3：编码与自检（2026-12-03 04:02:34 +09:00）
+
+- **做了什么**：本单全部改动已按第 0 步设计卡和核对线的 7 条补充全部落地并自检通过，未改动任何编译器语义检查代码。我们同批收口了 `next/05` 四项用户拍板、清理了全部旧标记与深层引用、拆清了三处混写代码块并把 `next/05` 锁进零债硬门禁，同时补齐了 `E0348` 负例语料和 `E0335` 绕检运行期后果验证。另外按核对补充实测发现 Arena 的 `.get()?` 左值前缀在规范与编译器间报码不一致，已按流程新登记为 `G-53` 留待后续裁定。导出副本全量回归 45/45 全过、三刀撤回变异全红、`preflight` 全部通过，现转交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m53s · 测试耗时 0s · Token 179.3k（in 131.6k / out 47.7k / think 6.7k / cache 8.70M） · 2 轮
+- **相关产出**：提交 `00dd08e7` · [docs/log/tasks/T-20261202-s2-8-2-next05-closeout.md](../../../log/tasks/T-20261202-s2-8-2-next05-closeout.md) · [docs/handoff/T-20261202-s2-8-2-next05-closeout.md](../../../handoff/T-20261202-s2-8-2-next05-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -140,11 +146,15 @@
 
 #### T-20261202-s2-8-2-next05-closeout · S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 11m20s（Agent 11m20s + 测试 0s）
-- **累计 Token 与费用**：agy 353.6k · claude 2.48M ($1.71)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 31m12s（Agent 31m12s + 测试 0s）
+- **累计 Token 与费用**：agy 532.8k · claude 2.48M ($1.71)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-2-next05-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [详细流水](runs/T-20261202-s2-8-2-next05-closeout.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 交接单与计划文档将 E0348 全名误写为未登记名 E0348_INVALID_LVALUE 且漏写 `?`，已按 next/08 真值源与核对补充 #1 统一落地为 E0348_TYPE_NOT_PROVABLE 与 `.name()?` 形态，并在 spec_gap_ledger.md G-50 格注明拍板原文差异。
+  - 本单严守“不改编译器语义检查代码”边界，未改动 call_sig.ts:960/971 仍含“规范未规定其余写法的诊断码”的报错文案，已按核对补充 #4 在 spec_gap_ledger.md G-50 格登记残留项与退役时机（下次触碰 call_sig.ts 时改为引用 core/02 §3.5）。
+  - 按核对补充 #3 与全量语料实测评估，未将 E0335 纳入 corpus.ts MEMORY_CODES（纳入会造成 30 条既有静态语料误判 suspectedFalseReject），改由 s2_8_bypass_tests.ts 4 组默认/严格双模式用例覆盖 E0335 运行期后果。
+  - 按核对补充 #5 实测发现 Arena 指针经 `.get()?` 作位置调用前缀（p.get()?.f = v）在现行编译器报 E0324，与 core/02 §3.5 写明的 E0106 不一致，已通过 ledger_seq.ts 取号新登记 spec_gap_ledger.md G-53 交用户裁定，本单不解决。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 与“用户已定”第 2 条（来源是 s2_8_promotion_plan.md §4 Q2 拍板文本）点名要写“E0348_INVALID_LVALUE”，但 next/08 登记表没有这个名字，按铁律 2 也写不进规范。只读核对时按验收 SOP §6.1 的“交接单错漏裁断”放行，改用登记表里的现名；问题出在计划起草阶段：选项文本没有对照注册表核对全名，用户就按错的名字拍了板。
 
