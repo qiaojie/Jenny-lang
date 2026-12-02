@@ -7,3 +7,8 @@
 - 发现于：STEP0_IMPL，2026-12-03 04:47:29 +09:00
 - 现象：【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2 写不改四个 *-sync 生成物，但“用户已定 #3”要求删除 next/00 §6.1 L432 的 arena fn 残留且“完成标准 #2”要求 grammar-check 退出码 0；实际 ebnf_sync.ts 对整份 next/00 计算 sha256 写入三份生成物头部注释并做字节级比对，改非文法区也必须运行 grammar-sync 仅刷新头部 sha256 注释；已对照 git_commit.md §7 写入请验收线确认项 #1 处理。
 
+## P2：额度上限
+
+- 发现于：ACCEPTING，2026-12-03 05:24:16 +09:00
+- 现象：claude 撞上额度上限（You've hit your 5-hour limit · resets 8:20am (Asia/Tokyo)），自动等待至 2026-12-03 08:25:00 +09:00（第 1 次）
+
