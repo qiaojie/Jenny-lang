@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：545f9ca8
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h19m（Agent 1h7m + 测试 12m44s）；消耗：agy 1.66M · claude 13.02M ($8.27)
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：fd5c24f5
+- 当前阶段：MERGED（已并入 develop）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h20m（Agent 1h8m + 测试 12m44s）；消耗：agy 1.66M · claude 14.30M ($8.85)
 
 ## 状态迁移
 
@@ -26,6 +26,7 @@
 | 2026-12-02 18:27:37 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-slice-c-solver-design |
 | 2026-12-02 18:32:18 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md |
 | 2026-12-02 18:35:21 +09:00 | BLOCKED_HUMAN | ACCEPTING | 决策 Q3：选 A，续跑（→ ACCEPTING）；本单收尾并批准 D349 按规范改正 |
+| 2026-12-02 18:36:32 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（0c416d2d，未推送） |
 
 ## 主控实测
 
@@ -51,6 +52,11 @@
 - C-1 求解器单元测试（tests/sema/solver_tests.ts）与撤回刀 M1-3 已明确要求覆盖 rework/r01～r10 与 s01～s04 全部 14 格约束模型，确保 ?opt_int/?opt_float 无自然型门控不退化。
 - 已在 C-3 白名单第 4 项、§3.5 与任务日志修正 D318 描述为“类型集形参上的用户 impl 关联函数 T.mk(...)”，并在 C-2 白名单修正 d348 探针名为 d348_shell_cast_recv.jn。
 - 纯文档返工未修改台账（D347/D348 轨迹已由验收线 fe95f45c 补记，本单零源码改动）。
+- 切片 C 预期差异白名单按用户 Q1/Q3 共 3 项按规范改正（S-3 改报 E0313、D347 改报 E0345、D349 改报 E0313），起草 C-2 时须把 D349 补进设计卡封闭清单与白名单。
+- HEAD 的级联条数细节（含 a3）由 C-2 的 solver_diff 零差异门禁兜底，C-2 第 0 步须复跑验收探针目录 rework/、rework2/。
+- 切片 C 实施完成时应关闭 9 条台账：D41、D139、D308、D282、D331、D327、D347、D348、D349；本单是设计卡，对这些条目均未追加“已验收”。
+- D349 状态轨迹已补记用户 Q3 裁定（随 C-2 关闭）；D347、D348 仍开放。
+- 拆单（C-1～C-4）与实施窗口（与 S2.8 并行，还是排在 S2.8 之后）尚待用户确认，确认后再起草实施单。
 
 ## 流程摩擦
 
