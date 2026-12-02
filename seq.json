@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 358,
+    "D": 362,
     "T": 19,
     "G": 52,
     "AF": 1
@@ -563,6 +563,18 @@
       "task": "T-20261202-fuzz-gc-fault-ops",
       "at": "2026-12-02T16:55:42.144Z",
       "note": "runOneInner FC-4 故障后置泄漏守卫临时门控开关 checkFaultLeaks，待 D354-D358 修复后全量默认开启并退役"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D359",
+        "D360",
+        "D361",
+        "D362"
+      ],
+      "task": "T-20261202-d342-shell-implicit-move",
+      "at": "2026-12-02T17:13:21.154Z",
+      "note": "step0 audit: PropagateExpr / nested discard block tail / val destruct temp UAF / catch dyn temp UAF"
     }
   ]
 }
