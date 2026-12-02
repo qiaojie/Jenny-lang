@@ -94,3 +94,20 @@
 - 【规范措辞，仍属 §4.2 澄清范围】改 next/03 §4.2 第 3 步时，同时澄清紧随第 4 步的“否则当前对象既未析构完、也未进待归还队列……destroying 卡在 1”一句：写明它指首次故障直接展开、离开循环的情形。否则读者会把新增的致命中止终态（cur 不进待归还队列、队列中其余对象不析构）当成这句说的缺陷。另外写明致命中止时 destroying 同样会复位。不改其他卷。
 - 【第 4 组用例构造】要断言“队列中尚未出队的兄弟对象未置 DEAD、rc=0、仍在 destroyQueue”，需改造现有用例：例如给 BoomA 加第二个 gc 字段 sib，使 b 出错中止时 sib 已入队、尚未处理。用例里要固定字段析构顺序，保证结果确定；改造只限 jrt_tests.ts 第 4 组，不碰其他已验收用例。
 - 【答复请验收线确认项】第 1 项确认：判定入口集中到 gc_rt.ts 并抽出 commitTeardownFatal，符合交接单“单一判定入口、不导入 Runtime”；实现后用 grep 自证 gcRelease 中 prevTeardownFaulting 判定式与 escalatedTeardownFault、dropValue 中 escalated 与 sweepState 分叉均已清零。recordTeardownFault 仍按 faultCount 判首次/二次（S2.7-2 已验收的 K7 语义），不要改成别的判定。第 2 项确认：两项小修都满足 SOP §4.3 的 4 项门槛，可同批落地；但设计卡新增用例只覆盖了自身致命故障一项，还要补一条锁 prevInFinalizer 的用例（清扫期钩子内释放临时 gc 对象后，同一对象后续字段再出错仍按拆除故障处理），并加一刀撤回变异：finally 改回硬清 inFinalizer=false，这刀必须让该用例变红。第 3 项确认：residual 只在 Fatal 终态下放宽到 rc=0 的未 DEAD 对象；cur 已置 DEAD，按 next/03 §4.3 #1 不计入 residual，与“不宣称全部完成”不冲突，由 claimedFullCleanup=false 体现；实现后实测核对：现有 Fatal 用例的 domain_end residualCount 黄金值零变化。
+
+---
+
+## 完成情况汇总（agy-code，2026-12-02）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **提交：** `d894628e`（第 0 步设计卡）、`6700dfc2`（主实现与规范/测试/台账/批次 fuzz 种子）、`a8516e8d`（补强 V3b 外层拆除态恢复锁）；随后落地日志与本汇总提交。
+- **交付内容：**
+  1. **规范（`next/03 §4.2`）**：澄清末段钩子故障第 3 步（二次可恢复故障立即升格 `FAULT_DURING_TEARDOWN` 中止、不再析构剩余字段与队列、未完成项按 §12 保留并记录诊断，自身致命故障照报原名即停）、第 4 步（致命中止同样复位 `destroying`）与说明句适用范围；未改其他卷。
+  2. **运行时（`gc_rt.ts` / `jrt.ts`）**：将 `isSecondRecoverableTeardownFault`、`markInFlightTeardownFault` 与 `commitTeardownFatal`（首次转入 `Fatal` 才发诊断，覆盖全运行时 5 处致命落点）收敛至 `gc_rt.ts`；改写 `gcRelease` 并合并 `dropValue("rec")` 清除 `D332` 旧排空分支（`grep` 自证零残留）；保存/恢复 `prevInFinalizer`；`endGcDomain()` `Fatal` 终态 `residual` 纳入滞留 `destroyQueue` 的未 `DEAD` 对象。
+  3. **测试（`E18` / `E20`）**：改写 `jrt_tests.ts` 第 4 组（加 `sib` 兄弟对象、双审计档 `off`/`stress` 断言 0 审计报告与残余保留），新增 `E18` #134（多字段二次故障、自身致命 `OUT_OF_MEMORY`、在途故障续抛、`MR4` V3a/V3b、首次故障对照、`prevInFinalizer` V5）与 #135（三路径 `fault` 级 `diag_event` 恰好 1 条去重锁），新增 `E20` #155 端到端 `.jn` 双审计档用例；同步更新 `regression_catalog.md` 与 `D332` 台账轨迹。
+- **实测结果（提交态导出副本）：**
+  - `node tools/regress.ts`：**44 / 44 通过**（`E18` 135 passed、`E20` 155 passed、`E19` tsc 0 错误、`E37` 15/15、`E43` 0 违规）；`--catalog` 309 / 309 一致；`npm --prefix tools run typecheck` 0 错误；
+  - `patch_census.py`（对比 `origin/develop`）：`66 / 27 / 9 / 277 / 125 / 41 / 10`（全 7 项增量为 0）；
+  - 新种子 `fuzz`（`seed = 377809000`，登记在 `docs/orchestrator/batches/B-20261202-d332-release-abort/fuzz_seeds.json`）：默认档与 `--gc-audit=stress` 均 0 健全性缺陷、0 审计缺陷、R5b 0；
+  - 撤回变异（导出副本，测完即删）：**V1 / V2 / V3a / V3b / V4 / V5 共 6 / 6 精准变红**；
+  - 修法性质：根本 4 项、补丁 0 项、临时措施 0 项。详见 [`docs/log/tasks/T-20261202-d332-release-abort.md`](../log/tasks/T-20261202-d332-release-abort.md)。

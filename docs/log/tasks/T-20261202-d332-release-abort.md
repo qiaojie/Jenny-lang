@@ -6,7 +6,7 @@
 - **工作分支：** `orch/T-20261202-d332-release-abort`（对照基准：`develop` / `origin/develop` @ `9ec7f5e6`）
 - **规范变更级别：** B（规范与编译器不一致，用户 2026-12-02 已裁定统一为“二次故障立即升格中止”；仅澄清 `next/03 §4.2` 措辞，不改真值源、不新增诊断码）
 - **关闭台账：** [`D332`](../../ledger/compiler.md#d332)
-- **状态：** 📋 第 0 步设计卡待独立核对（尚未编写实现代码）
+- **状态：** 🔎 自检通过，待独立验收
 
 ---
 
@@ -249,10 +249,100 @@
 
 ---
 
+## 1. 实施记录与第 0 步核对补充逐条落实
+
+### 1.1 提交清单（工作分支 `orch/T-20261202-d332-release-abort`）
+
+- `d894628e`：第 0 步设计卡任务日志；
+- `6700dfc2`：主实现提交（`compiler/runtime/gc_rt.ts`、`compiler/runtime/jrt.ts`、`compiler/tests/runtime/jrt_tests.ts`、`compiler/tests/runtime/exec_tests.ts`、`docs/design/specs/next/03_gc_and_managed_heap.md`、`docs/design/specs/tests/regression_catalog.md`、`docs/ledger/compiler.md`、`docs/orchestrator/batches/B-20261202-d332-release-abort/fuzz_seeds.json`）；
+- `a8516e8d`：补强 `E18` #134 第 5 组外层拆除态恢复锁（精准杀伤撤回变异 V3b）。
+
+### 1.2 第 0 步核对补充（`94589665`）逐条落实
+
+1. **防止 `fault` 级 `diag_event` 重复记录**：采用方案 1——在 `gc_rt.ts:3123-3139` 抽出唯一落盘入口 `commitTeardownFatal(domain, fatal, site, onFatalDiag)`，仅在首次从非 `Fatal` 转入 `Fatal`（`firstFatal = cursor.phase !== "Fatal"`）时发射诊断；全部 5 处致命落点（`gcRelease` `gc_rt.ts:828, :843`、`recordTeardownFault` `gc_rt.ts:3162, :3178`、`runDomainSweepToReset` `gc_rt.ts:3310`、`syncCursorFromSweepStep` `jrt.ts:2029`、`unwindForFaultTeardown` `jrt.ts:3834`）统一收拢至该入口。新增 `E18` #135 覆盖 (a) 第 1 步退栈、(b) 第 2.2 步清扫内钩子释放临时 `gc`、(c) 第 2.1 步句柄载荷内 `gc` 三路径，均实测 `fault` 级 `diag_event` 恰好 1 条，既有黄金事件流 `01`～`04` 逐字不变。
+2. **升格报错带原故障名**：`gcRelease`（`gc_rt.ts:839`）升格消息改为 `` `析构队列故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}` ``，对齐 `core/04 §7.6 C-45` 与 `dropValue` / `recordTeardownFault`。
+3. **`next/03 §4.2` 澄清**：同步改写 `docs/design/specs/next/03_gc_and_managed_heap.md:309-316` 第 3 步、第 4 步（明写致命中止时 `destroying` 同样复位）及紧随说明句（明写该句针对首次故障直接展开离开循环的情形，致命中止按第 3 步保留未完成项并记录诊断）；未改其他规范卷。
+4. **第 4 组用例构造**：改写 `compiler/tests/runtime/jrt_tests.ts:3510-3625` 第 4 组，为 `BoomA` 固定 `fields: ["sib", "b"]`（逆序析构先 `b` 入队 `[0]`、后 `sib` 入队 `[1]`），并在 `off` 与 `stress` 两档下断言 `leaf` 未 `DEAD`（`rc=1`）、`sib` 留在 `destroyQueue` 且未 `DEAD`（`rc=0`、弱项已失效）、`b` 不入 `pendingFree`、域状态复位、关域 0 审计报告与 `residual` 含 `leaf` 与 `sib`。
+5. **`grep` 自证与两项连带修复锁**：
+   - `grep -nE "escalatedTeardownFault|!prevTeardownFaulting" compiler/runtime/gc_rt.ts` → **0 命中**；
+   - `grep -nE "let escalated|sweepState !== null" compiler/runtime/jrt.ts` → **0 命中**；
+   - `recordTeardownFault` 保持按 `cursor.faultCount` 判首次/二次的已验收 `K7` 语义；
+   - `E18` #134 第 7 组锁定 `prevInFinalizer`（清扫期钩子内 `gcRelease(tmp)` 后 `inFinalizer` 保持 `true`，后续字段两次故障仍按拆除故障升格），并通过撤回变异 V5 实测变红；
+   - `E18` #132（K7 16 向量含 Fatal 终态）与 `E20` #150（黄金事件流 v1 夹具 01～04）全绿，现有 Fatal 用例 `domain_end` `residualCount` 零变化。
+
+---
+
+## 2. G2 先红与 G4 提交态实测
+
+### 2.1 G2 先写用例跑红实测（实现前）
+
+- 执行 `cd compiler && node tests/runtime/jrt_tests.ts`：第 4 组精准跑红——
+  `AssertionError [ERR_ASSERTION]: D332(off)：b 二次故障立即中止，leaf 与 sib 钩子绝不得运行`（`actual: [ 'a', 'b', 'sib', 'leaf' ]`, `expected: [ 'a', 'b' ]`）。
+
+### 2.2 G4 提交态实测（`HEAD = a8516e8d` 导出副本）
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 导出副本全量回归 | `git archive HEAD` 导出副本 `node tools/regress.ts` | ✅ **44 / 44 通过**（240.5s）：`E1`～`E3`/`E26` 四个 `*-check` 零漂移；`E16` 2795（run 2773/2773）；`E18` **135 passed**（+2：改写第 4 组 + 新增 #134/#135）；`E19` tsc 0 错误；`E20` **155 passed**（+1：新增 #155 端到端双审计档）；`E23` 接受且干净 548 / 健全性 0/0 / 审计 0；`E24` 健全性 0/0 / 审计 0；`E37` 15/15；`E42` 120/120 + 198/198（`formal_lags=0`）；`E43` 扫描 24 文件 0 违规（自检 29/29） |
+| 导出副本清单校验 | `node tools/regress.ts --catalog` | ✅ 出处 309 个 ID，清单 309 个 ID，一致 |
+| 顶层工具类型检查 | `npm --prefix tools run typecheck` | ✅ 退出码 0（0 错误） |
+| 补丁指标对照 | `python3 docs/tests/patch_census.py`（`HEAD` vs `origin/develop`） | 合计 `S=66 / F=27 / T=9 / R=277 / W=125 / K=41 / G=10`（全 7 项 **增量均为 0**） |
+| 新种子 `fuzz` 默认档 | `node tools/fuzz.ts --n 3000 --seed 377809000 --show 0` | ✅ 退出码 0；变异体 2037（187793 步）；R5b 0；接受 301（干净 225）；健全性缺陷 **0 / 0**；审计缺陷 **0** |
+| 新种子 `fuzz` 压力档 | `node tools/fuzz.ts --n 3000 --seed 377809000 --show 0 --gc-audit=stress` | ✅ 退出码 0；变异体 2037（187793 步）；R5b 0；接受 301（干净 225）；健全性缺陷 **0 / 0**；审计缺陷 **0** |
+| 批次 `fuzz` 登记表 | `docs/orchestrator/batches/B-20261202-d332-release-abort/fuzz_seeds.json` | 已按号段 `[377809000, 377810000)` 登记 `seed: 377809000`（`phase: "IMPLEMENTING"`）；全局 `docs/tests/fuzz_seeds.json` 未改动 |
+
+### 2.3 撤回变异实测（全部在 `/tmp` 导出副本执行，测完即删，6 / 6 精准变红）
+
+| 编号 | 撤回内容 | 抓红用例 | 退出码与实测报错行 |
+| :-: | :--- | :--- | :--- |
+| **V1** | `gcRelease` 二次故障分支恢复为“记下升格后继续排空” | `jrt_tests.ts` 第 4 组 | `exit_code=1`：`AssertionError [ERR_ASSERTION]: D332(off)：b 二次故障立即中止，leaf 与 sib 钩子绝不得运行`（`actual: [ 'a', 'b', 'sib' ]`, `expected: [ 'a', 'b' ]`） |
+| **V2** | `gcRelease` 与 `dropValue("rec")` 二次故障分支不升格、只按首故障续做 | `jrt_tests.ts` 第 4 组 | `exit_code=1`：`AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: actual: 'SECOND_FAULT', expected: 'FAULT_DURING_TEARDOWN'` |
+| **V3a** | `gcRelease` 忽略外层故障拆除态（进入时清零 `teardownFaulting`/`inFlightTeardownFault`） | `jrt_tests.ts` #134 第 4 组（`MR4` 方向 A） | `exit_code=1`：`AssertionError [ERR_ASSERTION]: V3a：gcRelease 须感知外层拆除态在本层升格中止，leaf 钩子绝不得运行`（`actual: [ 'first_local', 'bomb2', 'leaf' ]`, `expected: [ 'first_local', 'bomb2' ]`） |
+| **V3b** | `gcRelease` 退出时强清 `teardownFaulting = false; inFlightTeardownFault = null`（不恢复外层态） | `jrt_tests.ts` #134 第 5 组（`MR4` 方向 B） | `exit_code=1`：`AssertionError [ERR_ASSERTION]: V3b：无故障 gcRelease 退出须恢复外层拆除态，outerBomb 在 exit 本层即升格中止，outerAfter 绝不得运行`（`actual: [ 'safe_gc', 'outer_bomb', 'outer_after' ]`, `expected: [ 'safe_gc', 'outer_bomb' ]`） |
+| **V4** | `gcRelease` 致命中止路径不复位 `domain.destroying` | `jrt_tests.ts` 第 4 组 | `exit_code=1`：`AssertionError [ERR_ASSERTION]: FC-D332-5 / V4：致命中止后 destroying 必须复位为 false`（`actual: true`, `expected: false`） |
+| **V5** | `gcRelease` `finally` 改回硬清 `domain.inFinalizer = false`（不恢复 `prevInFinalizer`） | `jrt_tests.ts` #134 第 7 组（核对补充 #6） | `exit_code=1`：`AssertionError [ERR_ASSERTION]: V5_FAULT_1: 清扫字段首故障 @d332_unit:1:1`（`actual: 'V5_FAULT_1'`, `expected: 'FAULT_DURING_TEARDOWN'`） |
+
+### 2.4 失败关闭防线清单逐号回填（`HEAD = a8516e8d`）
+
+| 编号 | 落地位置（`文件:行号`） |
+| :-: | :--- |
+| **`FC-D332-1`** | `compiler/runtime/gc_rt.ts:815-821`（非 `Fault` 异常原样抛出） |
+| **`FC-D332-2`** | `compiler/runtime/gc_rt.ts:824-830`（`gcRelease` `isFatalSweepFault` + `commitTeardownFatal`）；`compiler/runtime/jrt.ts:5054`（`dropValue("rec")` `JN_GC_FATAL_FAULT_CODES`） |
+| **`FC-D332-3`** | `compiler/runtime/gc_rt.ts:833-845, :3101-3108`（`gcRelease` + `isSecondRecoverableTeardownFault` + `commitTeardownFatal`）；`compiler/runtime/jrt.ts:5055-5061`（`dropValue("rec")`） |
+| **`FC-D332-4`** | `compiler/runtime/gc_rt.ts:790-793, :847-848, :856-858, :3111-3116`（保存/恢复 `prevInFinalizer`/`prevTeardownFaulting`/`prevInFlightTeardownFault` 与唯一 `markInFlightTeardownFault`）；`compiler/runtime/jrt.ts:3708-3715` |
+| **`FC-D332-5`** | `compiler/runtime/gc_rt.ts:854-859`（`finally` 无条件复位 `destroying = false` 与 `inFinalizer = prevInFinalizer`） |
+| **`FC-D332-6`** | `compiler/runtime/gc_rt.ts:3123-3139`（`commitTeardownFatal` 写 `Fatal` / `claimedFullCleanup=false` / 去重发诊断）；`compiler/runtime/gc_audit.ts:241-249`；`compiler/runtime/jrt.ts:2469-2471, :2609-2615` |
+| **`FC-D332-7`** | `compiler/runtime/gc_rt.ts:12-28, :501`；`E37`（15/15）与 `E43`（24 文件 0 违规）常驻守卫通过 |
+
+---
+
+## 3. 修法性质判定
+
+| 修复项 | 修法性质 | 依据与唯一定义处 |
+| :--- | :-: | :--- |
+| `gcRelease` 与 `dropValue("rec")` 二次可恢复故障立即升格中止、自身致命故障照报原名即停 | **根本** | 规则收敛到 `gc_rt.ts` 唯一入口 `isSecondRecoverableTeardownFault` / `markInFlightTeardownFault` / `commitTeardownFatal`，清零 `gcRelease` 旧判定与 `dropValue("rec")` `sweepState !== null` 分叉，`patch_census` 全 7 项增量为 0 |
+| `gcRelease` 保存/恢复 `prevInFinalizer` | **根本** | 直接修在 `gcRelease` 唯一入口/出口，无特判、无新增状态字段 |
+| `endGcDomain()` `Fatal` 终态 `residual` 纳入 `destroyQueue` 滞留项 | **根本** | 复用 `domain.liveObjs` + `domain.destroyQueue`，零新增平行残余集合 |
+| `next/03 §4.2` 末段第 3～4 步与说明句澄清 | **根本** | 规范与实现同批对齐，零其他卷漂移 |
+
+- **修法性质汇总**：根本 **4** 项、补丁 **0** 项、临时措施 **0** 项；补丁指标全 7 项增量 **0**；新增 `TEMP(` **0** 处。
+
+---
+
+## 4. 没做 / 交接
+
+- **实现提交**：`6700dfc2`、`a8516e8d`（主工作分支 `orch/T-20261202-d332-release-abort`，尚未推送）。
+- **声称关闭**：台账 `D332`（`docs/ledger/compiler.md` 已更新为“已修复（根本，本单 `T-20261202-d332-release-abort`，待独立验收）”）。
+- **验证摘要**：G2 跑红 1 组（第 4 组 `actual: ['a','b','sib','leaf']`）；G4 导出副本 `regress.ts` 44/44、`--catalog` 309/309、`E18` 135、`E20` 155、`fuzz` 种子 `377809000` 默认与 `stress` 两档健全性 0/0 审计 0、撤回变异 V1/V2/V3a/V3b/V4/V5 共 6/6 精准变红、`preflight` 退出码 0（见本提交之后实跑确认）。
+- **已知未做**：按交接单 §3 不改 `gcCollectCycles` 运行中途 `Fatal` 路径、不处理基线既有 `D334`、不跑 `--full` / `--with-cli`（由主控 PREFLIGHT / 验收线代跑）。
+
+---
+
 ## 需留意事项（告知）
 
-- 全仓扫描额外检出 `compiler/runtime/jrt.ts:5068-5074`（`dropValue` `v.k === "rec"` 在 `inFinalizer && sweepState === null` 下的 `D332` 遗留分支）仍保留“记下 `escalated` 后继续析构剩余字段”的旧行为，已纳入本单与 `gcRelease` 同批收口。
-- 本单第 0 步纳入两项满足实施 SOP §4.3 四项门槛的同触点小幅连带修复（`gcRelease` 自身致命故障按 `core/04 §7.6 C-45` 照报原名即停、`gcRelease` 保存/恢复 `prevInFinalizer`），无需扩大范围或停单。
+- 全仓扫描额外检出 `compiler/runtime/jrt.ts:5068-5074`（`dropValue` `v.k === "rec"` 在 `inFinalizer && sweepState === null` 下的 `D332` 遗留排空分支），已纳入本单与 `gcRelease` 同批合并收口并由 `grep` 自证清零。
+- 本单按实施 SOP §4.3 四项门槛纳入两项同触点小幅连带修复：`gcRelease` 遇自身致命故障照报原名立即中止（`core/04 §7.6 C-45`），以及保存/恢复 `prevInFinalizer` 防止清扫期钩子内嵌释放临时 `gc` 对象误清外层标志（已补 `E18` #134 第 2/7 组与撤回变异 V5 锁死）。
+- **`gcCollectCycles` 与 `gcRelease` 运行中途致命中止的 `teardownCursor` 差异说明（核对补充 #2）**：正常执行期 `gcCollectCycles` 中止时（`gc_rt.ts:3070`）只抛出 `fatalFault`、不写 `teardownCursor`、不记诊断（本单按交接单 §3 不改 `gcCollectCycles`）；而 `gcRelease` 遇致命中止会经 `commitTeardownFatal` 同步写 `teardownCursor.phase = "Fatal"` 并记 1 条诊断，理由是确保直调 `rt.gcRelease` 后紧接着调用 `rt.endGcDomain()` 时能可靠跳过第 2.1～7 步与静止安全点审计。两条路径的故障名均为 `FAULT_DURING_TEARDOWN`（自身致命照报原名）且 `claimedFullCleanup` 均为 `false`，在 `runOneInner` 驱动路径下行为完全一致。
 
 ## 流程摩擦
 
