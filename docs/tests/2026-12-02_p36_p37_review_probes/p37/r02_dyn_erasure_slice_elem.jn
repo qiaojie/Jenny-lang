@@ -1,0 +1,54 @@
+// R-02: D335 adversarial — stack `dyn Trait` erasure of slice element `r[0]`
+trait Peek {
+  fn peek(self) -> i64;
+}
+
+struct HoldVec {
+  v: Vec<i64>,
+}
+
+impl Peek for HoldVec {
+  fn peek(self) -> i64 {
+    return self.v[0];
+  }
+}
+
+fn wipe_hold(mut s: []HoldVec) -> void {
+  var empty: Vec<i64> = Vec.new();
+  empty.push(0);
+  s[0] = HoldVec { v: own empty };
+}
+
+pub fn dyn_via_two_slices() -> i64 {
+  var inner: Vec<i64> = Vec.new();
+  inner.push(99);
+  var outer: Vec<HoldVec> = Vec.new();
+  outer.push(HoldVec { v: own inner });
+
+  val r: []HoldVec = outer.as_slice();
+  val d: dyn Peek = r[0];
+  var s: []HoldVec = outer.as_slice();
+  wipe_hold(mut s);
+  return d.peek();
+}
+
+pub fn dyn_via_mut_slice_param(mut xs: []HoldVec) -> i64 {
+  val r: []HoldVec = xs;
+  val d: dyn Peek = r[0];
+  var empty: Vec<i64> = Vec.new();
+  empty.push(0);
+  xs[0] = HoldVec { v: own empty };
+  return d.peek();
+}
+
+test "r02_dyn_two_slices" {
+  assert(dyn_via_two_slices() == 99);
+}
+
+test "r02_dyn_mut_param" {
+  var inner: Vec<i64> = Vec.new();
+  inner.push(99);
+  var outer: Vec<HoldVec> = Vec.new();
+  outer.push(HoldVec { v: own inner });
+  assert(dyn_via_mut_slice_param(mut outer[0..1]) == 99);
+}

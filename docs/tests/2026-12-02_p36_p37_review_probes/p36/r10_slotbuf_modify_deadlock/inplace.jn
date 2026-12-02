@@ -1,0 +1,20 @@
+module r10.inplace
+
+pub struct Entry<V: NonView> {
+  pub value: V,
+}
+
+pub struct ReadonlyBuf<T: NonView> {
+  inner: Vec<T>,
+}
+
+impl<T: NonView> ReadonlyBuf<T> {
+  @operator("[]")
+  pub fn idx_read(self, i: isize) -> T {
+    return self.inner[i]
+  }
+}
+
+pub fn try_modify<V: NonView, R>(mut buf: ReadonlyBuf<Entry<V>>, f: fn(mut V) -> R) -> R {
+  return f(mut buf[0].value)
+}

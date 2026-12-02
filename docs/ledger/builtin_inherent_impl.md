@@ -1,13 +1,13 @@
 # 内建类型禁止外部固有 `impl` 现状评估与方案论证单（`BIxx`）
 
 > **定位：** 记录并论证“内建类型禁止外部包编写固有 `impl`（`E0513` / `E0105`）”对标准库（`library/std/`）接口形态、AI 首稿命中率及用户调用人体工学的影响面与候选解决方案（编号前缀 `BIxx`），由 [`tools/preflight.ts`](../../tools/preflight.ts) 第 7 项自动守卫。
-> **当前成熟度：** **待评审论证（未拍板）**。按 `AGENTS.md` §3 铁律第 3 条（“拍板前不改现行规范”），本文件仅汇总代码实测现状、影响面分级与候选方案利弊，供评审论证后裁定；裁定前不修改任何现行规范或编译器行为。
+> **当前成熟度：** **已拍板（2026-12-02 用户随 [`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3` 裁定选方案 C：9 个最高频零分配字符串/字符方法下沉 `library/builtin/` 免 `import` 即用 + 其余走 `std` 扩展 Trait + 保留同名模块自由函数双轨；随 `Builtin-Prep-2`/`3` 与 `std` Wave 1A 分步落地）**。
 
 ## 总览
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
-| [**BI1**](#bi1) | 内建类型禁止外部固有 `impl` 对标准库点调用的影响评估与绕过/演进方案定案 | `std` 架构设计 | 规范（`next/01`、`surface/03`）+ `library/std` | 🔴 Major | 待裁定 | `std` 模块划分前评审 |
+| [**BI1**](#bi1) | 内建类型禁止外部固有 `impl` 对标准库点调用的影响评估与绕过/演进方案定案 | `std` 架构设计 | 规范（`next/01`、`surface/03`）+ `library/builtin` + `library/std` | 🔴 Major | **已拍板（方案 C）** | `Builtin-Prep-2/3` & `Wave 1A` |
 
 ---
 
@@ -31,9 +31,10 @@
 | `impl String { ... }`<br>`impl<T> Vec<T> { ... }` | 内建名义类型（`String`、`Vec<T>`、`SlotBuf<T>`、`Range<T>`、`Ordering`、`AnyError` 等） | ❌ 语义期拦截，报 **`E0513_ORPHAN_IMPL`**（即使写在 `STD_PKG_ID = "std"` 内同样拦截） | [`decl_rules.ts`](../../compiler/src/verify/decl_check/decl_rules.ts) L537–L541；`next/01` §1.1 |
 | `impl str { ... }`<br>`impl i64 { ... }`<br>`impl<T> []T { ... }` | 原语关键字标量（`i8..u64`、`f32`/`f64`、`bool`、`char`、`str`）与切片构造器 `[]T` / `[N]T` | ❌ 解析期拦截，报 **`E0105_PARSE_ERROR`**（固有 `impl` 头语法只接受名义 `TypeName`） | `frontend/rd_parser.ts`；`next/01` §1.1 第 2 条 |
 | `impl BuiltinTrait for BuiltinType` | 内建协议/标记特征 × 内建类型 | ❌ 语义期拦截，报 **`E0513_ORPHAN_IMPL`** | [`decl_rules.ts`](../../compiler/src/verify/decl_check/decl_rules.ts) L544–L560 |
-| **`impl LocalTrait for str`**<br>**`impl LocalTrait for String`**<br>**`impl<T> LocalTrait<T> for []T`**<br>**`impl LocalTrait for char`** | **本包定义的 `Trait` × 任意内建类型（含 `str`、`String`、`literal`、`[]T`、`[N]T`、`Vec<T>`、全部标量）** | ✅ **现行已完全合法放行，且跨模块 `import` 后可直接用点号 `x.method()` 调用！** | `next/01` §1.1 第 3 条；[`impl_pat.ts`](../../compiler/src/verify/decl_check/impl_pat.ts) L116–L132；[`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts) L345–L355；[`member_access.ts`](../../compiler/src/verify/decl_check/member_access.ts) L170–L189、L250–L254 |
+| **`impl LocalTrait for str`**<br>**`impl LocalTrait for String`**<br>**`impl<T: NonView> LocalTrait<T> for Vec<T>`**<br>**`impl LocalTrait for char`** | **本包定义的 `Trait` × 名义内建类型、标量与 `str`** | ✅ **现行显式写出方法体时已打通跨模块 `import` 点调用**（注：未覆写 Trait 默认方法存在 `P4b` 查找遗漏） | `next/01` §1.1 第 3 条；[`impl_pat.ts`](../../compiler/src/verify/decl_check/impl_pat.ts) L116–L132；[`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts) L345–L355；[`member_access.ts`](../../compiler/src/verify/decl_check/member_access.ts) L170–L189、L250–L254 |
+| **`impl<T> LocalTrait<T> for []T`**<br>**`impl<T, const N: isize> LocalTrait<T> for [N]T`** | **本包定义的 `Trait` × 切片/定长数组构造器（`TypeSlice` / `TypeArray`）** | ⚠️ **声明端已合法，但调用点分派尚未打通**（2026-12-02 红队评审探针 `R03b`/`R04b` 实测：`check` 报 `E0339`、`gen.ts`/`jrt.ts` 未接通，已登记 [`D341`](./compiler.md#d341) 纳入 `Builtin-Prep-3`） | [`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts) L242；[`gen.ts`](../../compiler/src/backend/js/gen.ts) L372、L5138 |
 
-> **关键核实结论**：现行编译器只禁止“无 Trait 的外部固有 `impl`”，**并未封死点号方法扩展本身**。当 `std`（或任何用户包）声明本包 `pub trait` 并为 `str`、`String`、`[]T`、`Vec<T>`、`char` 等内建类型编写 `impl Trait for BuiltinType` 时，从目标模式解析、跨模块导入索引到点调用 `s.foo()` 派发的完整静态与运行期链路均已就绪。
+> **关键核实结论（2026-12-02 红队复核修正）**：现行编译器只禁止“无 Trait 的外部固有 `impl`”，`next/01 §1.1` 语法与目标模式层已允许本包 `pub trait` 为全体内建类型编写扩展 `impl`。其中 `str`、`String`、`literal`、`Vec<T>` 与标量的显式扩展方法链路已通；`[]T` / `[N]T` 调用分派与 `BUILTIN_HOSTS` 默认方法查找（[`D341`](./compiler.md#d341)）只需在 `Builtin-Prep-3` 小幅补齐即可全族贯通（注意门面模块重导出时须写显式花括号 `pub import sub.{StrExt, ...}`）。
 
 ---
 
@@ -69,10 +70,13 @@
 
 ### 4.1 方案 A：纯模块自由函数 + 管道算符 `|>`（零点号扩展）
 
-- **做法**：内建类型只保留最小底层原语（`len`、`as_bytes`、`slice` 等），`std.str` / `std.slice` 全部设计为模块自由函数；多步串联引导使用 Jenny 现成的占位符管道算符 `|>`：
+- **做法**：内建类型只保留最小底层原语（`len`、`as_bytes`、`slice` 等），`std.str` / `std.slice` 全部设计为模块自由函数；多步串联引导成员导入后使用 Jenny 现成的占位符管道算符 `|>`（注：现行解析器管道右侧要求成员导入后的裸函数调用 `|> trim(_)`，写限定名 `|> str.trim(_)` 报 `E0105`）：
   ```jenny
-  import std.str
-  val ok = line.as_str() |> str.trim(_) |> str.starts_with(_, "#")
+  import std.str.{trim, starts_with}
+
+  fn is_comment_line(line: String) -> bool {
+    return line.as_str() |> trim(_) |> starts_with(_, "#")
+  }
   ```
 - **优势**：编译器与 `builtin` 零改动；函数来源 100% 显式，无任何隐式方法解析成本。
 - **劣势**：
@@ -83,14 +87,14 @@
 
 - **做法**：完全利用现行 `next/01` §1.1 第 3 条已放行的孤儿规则正门，在对应 `std` 模块中声明公开扩展 Trait，并为内建族统一实现（通过 Trait 默认方法把逻辑收敛为单份纯 `.jn` 实现，零重复代码）：
   ```jenny
-  // library/std/str/mod.jni & mod.jn
+  // library/std/str/mod.jn（转发至同模块自由函数，只写一份核心算法）
   module std.str
 
   pub trait StrExt {
     fn as_view(self) -> str
-    fn trim(self) -> str { ... }                 // 默认方法：只写一份核心算法！
-    fn starts_with(self, pat: str) -> bool { ... }
-    fn find(self, pat: str) -> isize? { ... }
+    fn trim(self) -> str { return trim(self.as_view()) }
+    fn starts_with(self, pat: str) -> bool { return starts_with(self.as_view(), pat) }
+    fn find(self, pat: str) -> isize? { return find(self.as_view(), pat) }
   }
 
   impl StrExt for str     { pub fn as_view(self) -> str { return self } }
@@ -99,18 +103,21 @@
   ```
   调用方只需写 `import std.str`，即可对 `str`、`String`、`literal` 直接调用 `s.trim()`、`s.starts_with("#")`！同理 `std.slice` 可定义 `SliceExt<T>` 同时覆盖 `[]T`、`Vec<T>`、`[N]T`。
 - **优势**：
-  1. **零改编译器、零改语法、严格遵守包级孤儿规则**（第三方包也可定义自己的扩展 Trait，若两包扩展方法重名，按导入作用域显式消解，绝不破坏全局一致性）；
+  1. **零改语法、严格遵守包级孤儿规则**（第三方包也可定义自己的扩展 Trait，若两包扩展方法重名，按导入作用域显式消解，绝不破坏全局一致性；编译器仅需在 `Builtin-Prep-3` 小幅补齐 [`D341`](./compiler.md#d341) 的 `[]T`/`[N]T` 扩展分派与 `BUILTIN_HOSTS` 默认方法查找）；
   2. **100% 纯 `.jn` 实现**：全部算法留在 `library/std/`，可直接交给 `std_factory` 盲测流水线量产与形式化/测试验真，不膨胀编译器 `jrt.ts`；
   3. **彻底消除 `.as_str()` / `.as_slice()` 噪音**：`my_string.trim()` 与 `my_str.trim()` 体验完全一致（注：对 `String` 调用返回视图 `str` 的扩展方法时，需同步核验 `core/03` `FlowImpl` 对 `Place(self) → ret` 冻结源 `my_string` 的溯源精度，确保悬垂视图 `get_string().trim()` 照常被 `E0207` 拦截）。
 - **劣势 / 注意事项**：
   1. **需显式 `import` 模块**：未写 `import std.str` 的单文件直接调 `s.trim()` 仍报 `E0339`；
   2. **需核验返回视图的 `FlowImpl` 溯源**：在默认方法经 `self.as_view()` 转发时，必须实测确认 `String` 接收者的 `Place(self)` 令牌未因默认方法签名退化而绕过 `E0207` 或引发误拒（评审必测项）。
 
-### 4.3 方案 C：分层混合（极简高频 ~10 项下沉 `builtin` + 其余长尾走方案 B 扩展 Trait）
+### 4.3 方案 C（✅ 2026-12-02 用户拍板选定）：分层混合（封闭 9 项高频零分配方法下沉 `builtin` + 其余走方案 B 扩展 Trait）
 
-- **做法**：按调用频率二八分层：
-  - **第一层（进 `library/builtin/`，零 `import` 即用，严控在 ~10 个以内）**：仅挑单文件脚本几乎必写且无分配策略分歧的基础方法——例如字符串的 `trim`、`starts_with`、`ends_with`、`contains`、`find`（返回字节下标 `isize?`），`char` 的 `is_ascii_*`，序列的 `swap`（`BG1`）；
-  - **第二层（进 `library/std/`，按方案 B 扩展 Trait + 模块函数提供）**：涉及容器分配、闭包回调或复杂策略的算法（如 `split` -> `Vec<String>` 或迭代器、`replace`、`lines`、`sort_by`、`binary_search_by` 等）。
+- **做法**：按调用频率二八分层，严格封闭第一层名单以避免 `builtin` 蔓延：
+  - **第一层（进 `library/builtin/`，零 `import` 即用，严格封闭为以下 9 个零分配确定性方法 + `BG1` 序列 `swap`/`as_mut_slice`）**：
+    1. **字符串三族 `String` / `str` / `literal`（`string.jni`，5 项，随 `Builtin-Prep-2` 落地）**：`trim(self) -> str`（剥离首尾 ASCII 空白 `0x09..=0x0D` 与 `0x20`；`String` 标 `ret_view = "selfPlace"`、`str` 标 `ret_view = "selfIn"`、`literal` 标 `ret_view = "static"`）、`starts_with(self, prefix: str) -> bool`、`ends_with(self, suffix: str) -> bool`、`contains(self, pat: str) -> bool`、`find(self, pat: str) -> isize?`（返回首处匹配 UTF-8 字节偏移）；
+    2. **`char`（`scalars.jni`，4 项，随 `Builtin-Prep-2` 落地）**：`is_ascii(self) -> bool`、`is_ascii_digit(self) -> bool`、`is_ascii_alphabetic(self) -> bool`、`is_ascii_whitespace(self) -> bool`；
+    3. **序列三族 `Vec<T>` / `[]T` / `[N]T`（已由 `P-37` `BG1` 覆盖，随 `Builtin-Prep-3` 落地）**：`swap(mut self, i: isize, j: isize)` 与 `as_mut_slice(mut self) -> []T`；
+  - **第二层（进 `library/std/`，按方案 B 扩展 Trait `StrExt` / `SliceExt` / `CharExt` + 模块自由函数双轨提供，需 `import std.<domain>`，且在 `Builtin-Prep-3` 打通 [`D341`](./compiler.md#d341)）**：所有涉及堆分配、多变体切分、数值解析、闭包回调或复杂排序/二分策略的接口（`StrExt` / `CharExt` **不再重复声明已下沉第一层的同名方法**，彻底杜绝固有方法与扩展 Trait 重名冲突；`std.str` 仍导出同名模块自由函数 `pub fn trim(s: str) -> str` 等供成员导入管道 `|> trim(_)` 与高阶传参使用）。
 - **优势**：兼顾“单文件免 `import` 零摩擦（覆盖 80%+ AI 直觉点调用）”与“复杂算法纯 `.jn` 留标准库”。
 - **劣势**：
   1. 第一层 ~10 个方法需在 `jrt.ts` 与未来 C99/原生后端各实现一份；
@@ -135,7 +142,7 @@
 | :--- | :-: | :-: | :-: | :-: |
 | **全局一致性（防多包冲突）** | ✅ 极强 | ✅ 极强 | ✅ 极强 | ✅ 强（仅 `std` 特权） |
 | **语法与孤儿规则改动** | 零改动 | **零改动（现行已合法）** | 零语法改动（仅扩 `.jni` 表） | ❌ 需改语法器 + 孤儿规则特例 |
-| **编译器/`jrt` 实现负担** | 零 | **零（100% 纯 `.jn`）** | 中（~10 个方法进 `jrt`/C99） | 中（前端解析与合并逻辑改造） |
+| **编译器/`jrt` 实现负担** | 零 | **低（仅补 `D341` 分派，算法 100% 纯 `.jn`）** | 中（~10 个方法进 `jrt`/C99 + `D341`） | 中（前端解析与合并逻辑改造） |
 | **消除 `.as_str()` / `.as_slice()` 噪音** | ❌ 不能（处处撞 `E0345`） | ✅ 完全消除 | ✅ 完全消除 | ✅ 完全消除 |
 | **未写 `import` 时的首稿表现** | 撞 `E0339` | 撞 `E0339`（可由处方 1 轮自愈） | ✅ 高频操作零 `import` 直过 | 取决于是否全局预加载 `std` |
 | **写 `import` 后的点调用体验** | ❌ 不支持点调用 | ✅ 原生支持 `s.trim()` | ✅ 原生支持 `s.trim()` | ✅ 原生支持 `s.trim()` |
@@ -158,7 +165,7 @@
    - ⚠️ **默认方法查找细节（`P4b`）**：实测发现当方法仅写在 `Trait` 默认体而未在 `impl StrExt for str` / `String` 块中显式写出时，`member_access.ts` 对 `BUILTIN_HOSTS` 会漏查未覆写默认方法误报 `E0339`（在 `impl` 块内写单行转发则 100% 正常）。若拍板采纳方案 B/C，实施时顺带补齐该处默认方法查找即可。
 
 ### 5.3 决策点三：点方法与同名模块自由函数是否双轨并存？
-- 在提供扩展 Trait 点方法 `s.trim()` 的同时，`std.str` 是否仍导出同名模块自由函数 `str.trim(s: str)`（供管道 `s |> str.trim(_)` 或高阶函数传参 `items.map(str.trim)` 使用），还是遵循“单一正交入口”只保留一种形态？
+- 在提供扩展 Trait 点方法 `s.trim()` 的同时，`std.str` 是否仍导出模块自由函数（供成员导入后的管道 `s |> trim(_)` 或高阶函数传参 `apply(s, trim)` 使用；模块限定函数值 `str.trim` 发射同步归入 [`D341`](./compiler.md#d341) 补齐），还是遵循“单一正交入口”只保留一种形态？
 
 ---
 
@@ -182,3 +189,6 @@
 - **状态轨迹**：
   - 2026-12-01：待裁定（完成代码现状核实、影响面分级与 A/B/C/D 四方案对比立项，待评审论证后拍板）
   - → 2026-12-01：已在标准库提案 [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §1.2 完成探针 `P4`/`P4b`/`P5` 基线实测（确认 `Place(self) → ret` `E0207` 拦截健全，并定位 `BUILTIN_HOSTS` 默认方法查找小缺口），并入 `P-36` §8 `Q3` 等待独立评审与定案
+  - → 2026-12-02：完成独立红队多模块实测评审（[`P-36` 附录 A](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-a独立红队评审报告2026-12-02)）：补测发现 `[]T` / `[N]T` 扩展 Trait 分派尚未打通、管道右侧须用成员导入裸名（已登记 [`D341`](./compiler.md#d341) 并修正上文 §2/§4/§5 表述），随 `P-36 v2` 呈请拍板
+  - → 2026-12-02：`v2` 独立定点复核通过（[`P-36` 附录 C](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-c独立红队-v2-定点复核结论2026-12-02)），待用户拍板 `P36-Q3`
+  - → 2026-12-02：**用户拍板选定方案 C**（[`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3 = C`：字符串 5 项 `trim`/`starts_with`/`ends_with`/`contains`/`find` + `char` 4 项 `is_ascii*` 下沉 `builtin` 随 `Builtin-Prep-2` 落地；其余方法走 `std` 扩展 Trait + 模块自由函数双轨，在 `Builtin-Prep-3` 打通 `D341`；待随上述切片与 Wave 1A 落地后关闭）

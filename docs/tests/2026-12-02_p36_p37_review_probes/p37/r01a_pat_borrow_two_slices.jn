@@ -1,0 +1,28 @@
+// R-01a: D335 adversarial — pattern borrow `if r[0] is Boxed.Hold(v)` via slice
+enum Boxed {
+  Hold(Vec<i64>),
+  Empty,
+}
+
+fn wipe_boxed(mut s: []Boxed) -> void {
+  s[0] = Boxed.Empty;
+}
+
+pub fn case1_via_two_slices() -> i64 {
+  var inner: Vec<i64> = Vec.new();
+  inner.push(99);
+  var outer: Vec<Boxed> = Vec.new();
+  outer.push(Boxed.Hold(own inner));
+
+  val r: []Boxed = outer.as_slice();
+  if r[0] is Boxed.Hold(v) {
+    var s: []Boxed = outer.as_slice();
+    wipe_boxed(mut s);
+    return v[0];
+  }
+  return 0;
+}
+
+test "r01a_case1" {
+  assert(case1_via_two_slices() == 99);
+}

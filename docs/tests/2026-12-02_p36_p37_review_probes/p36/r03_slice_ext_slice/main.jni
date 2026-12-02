@@ -1,0 +1,10 @@
+```jenny_decl
+module r03.main
+import r03.ext
+
+pub fn test_slice() -> bool
+  ensures result == true
+```
+```jenny_test
+test "r03" { assert(test_slice()) }
+```

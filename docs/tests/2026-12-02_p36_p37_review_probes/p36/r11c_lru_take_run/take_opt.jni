@@ -1,0 +1,13 @@
+```jenny_decl
+module r11c.take_opt
+import std.mem
+pub struct BoxVal { pub v: i64 }
+pub struct NodeOpt {
+  pub val_field: (heap BoxVal)?,
+}
+pub fn test_lru_extract() -> bool
+  ensures result == true
+```
+```jenny_test
+test "r11c_opt" { assert(test_lru_extract()) }
+```

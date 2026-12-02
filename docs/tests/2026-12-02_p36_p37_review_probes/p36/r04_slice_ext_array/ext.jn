@@ -1,0 +1,12 @@
+module r04.ext
+
+impl<T: Eq, const N: isize> ArrayExt<T> for [N]T {
+  pub fn has_item(self, x: T) -> bool {
+    var i: isize = 0
+    while i < N {
+      if self[i] == x { return true }
+      i = i + 1
+    }
+    return false
+  }
+}

@@ -1,0 +1,13 @@
+// R-06b: Test `('a'..'d').iterate() |> sink()` pipe stream source!
+fn take_stream<S>(own _s: S) -> i64 {
+  return 1;
+}
+
+pub fn pipe_range_char() -> i64 {
+  val r = Range { start: 'a', end: 'd' };
+  return r.iterate() |> take_stream();
+}
+
+test "r06b_pipe_range_char" {
+  assert(pipe_range_char() == 1);
+}

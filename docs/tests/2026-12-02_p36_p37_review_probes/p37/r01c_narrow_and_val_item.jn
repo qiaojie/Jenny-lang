@@ -1,0 +1,34 @@
+// R-01c: D335 adversarial — `if r[0] is some(p)` nullable borrow & `val item = outer.as_slice()[0]` inline temp borrow!
+fn wipe_ptr(mut s: []heap? i64) -> void {
+  s[0] = null;
+}
+
+pub fn some_borrow_uaf() -> i64 {
+  var outer: Vec<heap? i64> = Vec.new();
+  outer.push(new heap 42);
+  val r: []heap? i64 = outer.as_slice();
+  if r[0] is some(p) {
+    var s: []heap? i64 = outer.as_slice();
+    wipe_ptr(mut s);
+    return *p;
+  }
+  return 0;
+}
+
+pub fn val_item_inline_temp_uaf() -> i64 {
+  var inner: Vec<i64> = Vec.new();
+  inner.push(55);
+  var outer: Vec<Vec<i64>> = Vec.new();
+  outer.push(own inner);
+  val item: Vec<i64> = outer.as_slice()[0];
+  outer.clear();
+  return item[0];
+}
+
+test "r01c_some_borrow" {
+  assert(some_borrow_uaf() == 42);
+}
+
+test "r01c_val_item_temp" {
+  assert(val_item_inline_temp_uaf() == 55);
+}

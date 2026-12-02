@@ -1,0 +1,10 @@
+module r03.main
+import r03.ext
+
+pub fn test_slice() -> bool {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  val s: []i64 = v.as_slice()
+  return s.has_item(20)
+}

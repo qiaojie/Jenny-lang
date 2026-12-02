@@ -1,0 +1,27 @@
+// R-07: Focus 3.3 — Read-only `@operator("[]")` without `@operator("[]=")` vs `mut` borrow (`f(mut x[0])`)
+struct ReadOnlySlots {
+  inner: Vec<i64>,
+}
+
+impl ReadOnlySlots {
+  @operator("[]")
+  fn idx(self, i: isize) -> i64 {
+    return self.inner[i];
+  }
+}
+
+fn bump(mut x: i64) -> void {
+  x = x + 1;
+}
+
+pub fn test_user_readonly_idx() -> i64 {
+  var v: Vec<i64> = Vec.new();
+  v.push(10);
+  var s = ReadOnlySlots { inner: own v };
+  bump(mut s[0]);
+  return s[0];
+}
+
+test "r07_readonly_idx_mut" {
+  assert(test_user_readonly_idx() == 11);
+}

@@ -1,0 +1,8 @@
+module r11b.direct_move
+pub struct Node<V: NonView> {
+  pub val_field: V,
+}
+pub fn extract_direct(own h: handle(own) Node<heap i64>) -> (heap i64)? {
+  var g: borrow(mut) Node<heap i64> = h.get_mut() catch err { return null }
+  return own g.val_field
+}

@@ -132,6 +132,11 @@
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
 | [**D335**](#d335) | 经可变切片绑定（`var s: []T` / `mut s: []T`）写入元素或 `mut` 出借时未对 `Origin(s)` 源根校验其他活跃兄弟视图/借用的冻结冲突，漏报 `E0202` 致 `Vec<Vec<i64>>` 触发 `[STALE_REF]` 悬垂违例 | `P-37` 基线探针 `p1g`（`T-20261202-p37-builtin-foundation-proposal`） | verify/ownership_checker.ts（可变切片写入/出借对 `Origin` 源根冻结检查） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
 | [**D336**](#d336) | `jrt` 对定长数组 `[N]T` 经 `.as_slice()` 或 `a[i..j]` 派生的 `[]T` 创建了独立脱钩 `Cell`，导致经可变切片 `mut s: []T` 原地写元素无法回写原数组 `a` | `P-37` 基线探针 `p1a`/`p1d`（`T-20261202-p37-builtin-foundation-proposal`） | runtime/jrt.ts `demote` / 定长数组区间切片 | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
+| [**D337**](#d337) | 单点切片下标 `sliceExpr[i]` 派生的模式/位置借用绑定（含内联临时切片得空锁 `{}`）、栈 `dyn` 擦除及复合包裹/闭包捕获初值漏将 `Origin(sliceExpr)` 纳入元素级冻结，触发 `[UAF]`/`[STALE_REF]`/`illtyped` | `P-37` 红队评审探针 `R-01`～`R-04`（`T-20261202-p36-p37-redteam-review`） | verify/ownership_checker.ts（`hostLockTokens`/`erasedOrigin`/`elemFrozen`） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（与 `D335` 同批统一根治） |
+| [**D338**](#d338) | `decl_check` 调用内建方法时从不检查 `BuiltinSig.typeParamBounds`（致 `Vec<UniqueNoClone>.extend_from_slice` 漏放），且只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place` | `P-37` 红队评审探针 `R-06`/`R-07`/`R-09a`（`T-20261202-p36-p37-redteam-review`） | verify/decl_check（`call_sig.ts` / `check.ts`） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-1`（内建约束）与 `Builtin-Prep-3`（可变下标） |
+| [**D339**](#d339) | `predicates.ts` `WHITE_BOX` 硬编码 `"VecDeque"`/`"HashMap"`/`"LruCache"` 跳过字段归纳致含 `handle(own)` 容器误判 `Send=yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实漏传导 | `P-36` 红队评审探针 `R11b`/`R17`（`T-20261202-p36-p37-redteam-review`） | sema/predicates.ts + verify/effect_inferencer.ts | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批根治） |
+| [**D340**](#d340) | 配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉复制方法致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；`std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `run` | `P-36` 红队评审探针 `R09c`/`R01c`/`R11c`（`T-20261202-p36-p37-redteam-review`） | module/package.ts + call_sig.ts + library/std/mem/mod.jni | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批修复） |
+| [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
 
 ## 条目详情
 
@@ -1858,6 +1863,83 @@
 - **修法 / 关闭条件**：随 `P-37`（`BG1` / `Builtin-Prep-3`）统一 `[N]T` 与 `SliceV` 的单元别名机制（使 `[N]T` 派生的 `SliceV` 对元素的原地写入与 `.swap(i, j)` 100% 实时反映到宿主 `[N]T` 并在含 `gc`/`NeedsDrop` 元素时保持根追踪与析构守恒），补齐 `p1a`、`p1d` 及 `UniqueMove` 定长数组切片原地排序/交换执行回归
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `P-37` 基线探针检出；阻塞 `std.slice` 在 `[N]T` 上的原地算法测试，纳入 `Builtin-Prep-3` 同批根治）
+
+### D337
+
+> **单点切片下标 `sliceExpr[i]` 派生的模式/位置借用绑定（含内联临时切片得空锁 `{}`）、栈 `dyn` 擦除及复合包裹/闭包捕获初值未将 `Origin(sliceExpr)` 纳入元素级冻结，触发 `[UAF]`/`[STALE_REF]`/`illtyped`**
+
+- **来源**：2026-12-02 `P-37` `v1` 独立红队评审对抗探针（[`2026-12-02_p36_p37_review_probes/p37/`](../tests/2026-12-02_p36_p37_review_probes/README.md) `r01a`～`r04`；由 `node tools/ledger_seq.ts alloc D 5 --task T-20261202-p36-p37-redteam-review --remote github` 领号登记）
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`hostLockTokens`、`erasedOrigin`、`originOf`、闭包捕获初值与 `elemFrozen` 传递）及 `core/02 §4.3`、`core/03 §3.2`
+- **运行违例**：**是（`violation [UAF]` / `[STALE_REF]` / 枚举载荷变体覆写后 `illtyped`，零 `@safe`/`@unsafe` 纯安全代码过检后崩溃）**
+- **现象**：
+  1. **`hostLockTokens` 漏穿透切片 `Origin` 与内联临时空锁（`r01a`、`r01b`、`r01c`）**：当载荷满足 `¬IsView`（如 `Vec<i64>`、`heap i64`）时，`if r[0] is Hold(v)`、`if r[0] is some(p)`、`val item = r[0]` 仅调 `placeRoots(r[0])` 锁住 `local:r` 而丢弃 `Origin(r)`（如 `in:xs` 或 `local:outer`），导致 `xs[0] = Empty` 或经另一切片 `s` 覆写零诊断放行；更严重的是内联临时切片 `if outer.as_slice()[0] is Hold(v)` 或 `val item = outer.as_slice()[0]` 因 `placeRoots` 得 `["temp"]` 被过滤使 `lockSrc = {}`，直接 `outer.clear()` / `outer[0] = Empty` 即触发 `[UAF]`；
+  2. **栈 `dyn` 擦除漏穿透切片 `Origin`（`r02`、`r04`）**：`erasedOrigin` 对 `val d: dyn Peek = r[0]` 仅取 `local:r` 丢弃 `Origin(r)`，后续覆写 `xs[0]` 或 `ArenaMutSlice` `m[0]` 触发 `[STALE_REF]` 或变体篡改；
+  3. **复合值包裹、闭包捕获初值与 `handle` 写守卫（`r03`、`r04`）**：`Holder { s: outer.as_slice() }.s[0].as_slice()`、元组 `t.p0[0].as_slice()`、`fn[ev = r[0].as_slice()]()` 及 `var g: borrow(mut) OuterWrap = h.get_mut()?` 下的双切片覆写均零诊断触发 `[UAF]` / `[STALE_REF]`。
+- **复现**：运行 `docs/tests/2026-12-02_p36_p37_review_probes/p37/r01a_pat_borrow_two_slices.jn` ～ `r04_handle_and_arena_slice.jn`
+- **修法 / 关闭条件**：在 `P-37 v2` §3.1.2 与 `Builtin-Prep-3` 中与 `D335` 统一根治：凡穿过任意切片表达式 `sliceExpr[idx]`（单点下标）形成的子视图、`hostLockTokens` 位置/模式借用与窄化锁、`erasedOrigin` 栈 `dyn` 擦除及闭包捕获初值，一律并入 `Origin(sliceExpr)` 并给对应根令牌打上可传递的 `elemFrozen` 标记，双向拦截可变切片覆写/交换/`mut` 出借及宿主自身的写入/清空/移交；将 `r01`～`r04` 全部纳入常驻语料
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-02 `P-37` 红队评审检出；与 `D335` 合并纳入 `Builtin-Prep-3` 统一根治）
+
+### D338
+
+> **`decl_check` 调用内建方法从不检查 `BuiltinSig.typeParamBounds`（致条件固有方法约束失效），且只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place`**
+
+- **来源**：2026-12-02 `P-37` `v1` 独立红队评审对抗探针（[`2026-12-02_p36_p37_review_probes/p37/`](../tests/2026-12-02_p36_p37_review_probes/README.md) `r06`、`r06b`、`r07` 及进程内探针 `R-09a`；由 `ledger_seq.ts` 领号登记）
+- **归属**：`compiler/src/verify/decl_check/{call_sig.ts, check.ts, member_access.ts}`
+- **运行违例**：是（若新增 `impl<T: NonView + Clone> Vec<T> { extend_from_slice }` 而未修本项，`Vec<heap i64>.extend_from_slice` 将 `0` 诊断过检并破坏 `UniqueMove` 唯一所有权；只读 `@operator("[]")` 作 `mut` 实参 `0` 诊断过检导致写修改静默丢弃或越权改写）
+- **现象**：
+  1. `builtin_sync.ts` 虽将内建 `ImplDecl` 上的类型形参约束写入 `BuiltinSig.typeParamBounds`，但 `decl_check` 在调用 `BUILTIN_METHODS` / `BUILTIN_FUNCS` 时完全未读取 `typeParamBounds` 做 `satisfiesTrait` 校验（存量唯一条件固有块 `impl<T: Int> Range<T>` 仅靠 `check.ts:2451` 在 `ForStmt` 处硬编码拦截）；
+  2. `check.ts:2260` 仅在直接赋值 `s[i] = v` 时检查 `index_mut_place` / `@operator("[]=")`，对仅实现只读 `@operator("[]")` 的类型写 `bump(mut s[0])`、`s[0].mut_method()` 零诊断放行（`r07`）。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-02_p36_p37_review_probes/p37/r07_readonly_idx_mut_borrow.jn` 及 `r06_inherent_impl_bounds_hole.jn`
+- **修法 / 关闭条件**：① 在 `Builtin-Prep-1` 落地 `Vec.extend_from_slice` 时，在 `decl_check` 内建调用入口通用校验 `BuiltinSig.typeParamBounds`（不满足报 `E0515`，顺带收口 `Range.iterate` 硬编码特判）；② 在 `Builtin-Prep-3` 补齐 `mut` 实参、`mut self` 接收者与字段赋值左值前缀经过下标时的 `index_mut_place` / `@operator("[]=")` 存在性检查
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-02 `P-37` 红队评审检出；分入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 根治）
+
+### D339
+
+> **`predicates.ts` `WHITE_BOX` 按裸名硬编码非内建容器名致含 `handle(own)` 的 `LruCache` 误判 `Send = yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实 100% 漏传导**
+
+- **来源**：2026-12-02 `P-36` `v1` 独立红队评审对抗探针（[`2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/`](../tests/2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/) 与 [`r17_effect_std_probe.mjs`](../tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs)；由 `ledger_seq.ts` 领号登记）
+- **归属**：`compiler/src/sema/predicates.ts`（`:125` `WHITE_BOX`）+ `next/02 §5.1` 第 8 行 + `compiler/src/verify/effect_inferencer.ts`（`:72-82` `aliasTable`）
+- **运行违例**：**是（并发跨线程移交线程私有 `handle(own)` 破坏 L0 内存安全，且绕过 `E0204` 能力门禁与 `AllocHandle` 域事实）**
+- **现象**：
+  1. `predicates.ts:125` 硬编码 `WHITE_BOX = new Set(["Vec", "SlotBuf", "VecDeque", "HashMap", "LruCache"])`，按裸名跳过结构体字段归纳（甚至连用户包自定义同名 `struct LruCache { h: handle(own) Node }` 亦被误判 `Send = yes`、0 诊断通过 `require_send`）；
+  2. `package.ts:1162` 对所有 `import std.<X>` 设非空 `stdTag`，而 `effect_inferencer.ts:72-82` 遇 `e.stdTag !== null` 且不在 `STD_TAGS`（如 `std.collections`、`std.time`、`std.str`）时直接 `continue` 丢弃 `e.target`，导致被调函数内部的宿主能力（如 `IO`）与域局部事实（如 `AllocHandle`）对外部调用方推导结果恒为空集 `[]`。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-02_p36_p37_review_probes/p36/r11b_lru_clean/app/main.jn` 与 `node docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs`
+- **修法 / 关闭条件**：在 `Std-Prep-DropEff` 前端清障单中一并根治：① 将 `WHITE_BOX` 收紧至真正的编译器内建原语 `"Vec"` 与 `"SlotBuf"`（并校验内建属主身份，同步核验 `next/02 §5.1` 与 `E42`），使纯 `.jn` 标准库容器诚实走字段归纳；② 修复 `effect_inferencer.ts` `aliasTable`，在 `e.target !== null` 时正常建立模块/成员调用边（支持同一 `std.time` 模块内纯 `Duration` 与带效时钟函数精确分流）
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-02 `P-36` 红队评审检出；纳入 `Phase 1.1` 纯前端清障单 `Std-Prep-DropEff` 根治）
+
+### D340
+
+> **配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉合并致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；存量 `std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `jenny run`**
+
+- **来源**：2026-12-02 `P-36` `v1` 独立红队评审对抗探针（[`2026-12-02_p36_p37_review_probes/p36/`](../tests/2026-12-02_p36_p37_review_probes/README.md) `r09c`、`r01c`、`r11c`；由 `ledger_seq.ts` 领号登记）
+- **归属**：`compiler/src/frontend/surface_ast.ts` `implEntityKey`、`compiler/src/module/package.ts`（`mergePairedAst` / `collectImportedModules`）、`compiler/src/verify/decl_check/call_sig.ts` 及 `library/std/mem/mod.jni`
+- **运行违例**：否（编译器 ICE 崩溃、可见性泄漏与测试运行阻断，直接阻塞 `std` 配对多模块建设）
+- **现象**：
+  1. **双固有 `impl` 配对 ICE（`r09c`）**：单文件下 `impl<K, V: NonView> MyMap<K, V>` 与 `impl<K, V: NonView + Clone> MyMap<K, V>`（无重名方法）工作正常，但在 `.jni`+`.jn` 配对模块下因 `implEntityKey` 不含泛型约束，两块产生相同键致 `mergePairedAst` 互相交叉复制方法并在下游调用 `MyMap.new()` 时抛未捕获 `TyCoverageError`（`gen.ts:1812` `implTagById` 亦有同键覆盖）；
+  2. **私有 `import` 泄漏扩展 `impl`（`r01c`）**：门面 `mod.jni` 未 `pub import` 子模块、仅 `mod.jn` 私有 `import` 子模块时，`collectImportedModules` 未按公开重导出过滤，使外部包能直接调用私有子模块内的扩展 Trait 方法；
+  3. **`std/mem/mod.jni` 测试段阻断下游 `run`（`r11c`）**：`D324` 使 `jenny run` 执行导入闭包内模块的 `jenny_test`，而 `library/std/mem/mod.jni:18` 裸调同模块泛型 `swap(mut a, mut b)` 未写 `e.inst` 且 `gen.ts:5222` 未走 `rt.memSwap`，导致任何 `import std.mem` 的模块运行测试必报 `unrunnable` 退出码 `1`。
+- **复现**：运行 `r09c_dual_inherent_final/app/main.jn`、`r01c_private_import_leak/app/main.jn`、`r11c_lru_take_run/app/main.jn`
+- **修法 / 关闭条件**：随 `Std-Prep-DropEff` 前端清障单（及 `gen.ts` 小幅同步）修复：① 在配对合并键与 `implTagById` 中纳入规范化类型形参约束；② 收紧跨包可见 `impl` 收集范围至公开模块表面与显式 `pub import` 链；③ 修复同模块裸调 `std.mem.{swap,replace,take}` 的实例化注解与发射分支（并清理 `mod.jni:21` 冗余 `own 99` 警告）
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-02 `P-36` 红队评审检出；阻塞 `std` 容器双轨 `get`/`with` 与 `std.mem` 依赖运行，纳入 `Phase 1.1` 清障）
+
+### D341
+
+> **内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在检查器、`gen.ts` 与 `jrt.ts` 全链路未接通点调用（连同 `P4b` 内建宿主默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable`**
+
+- **来源**：2026-12-02 `P-36` `v1` / `BI1` 独立红队评审对抗探针（[`2026-12-02_p36_p37_review_probes/p36/`](../tests/2026-12-02_p36_p37_review_probes/README.md) `r03`、`r04` 及 `R08b`、`P4b`；由 `ledger_seq.ts` 领号登记）
+- **归属**：`compiler/src/verify/decl_check/{decl_index.ts, member_access.ts}`、`compiler/src/backend/js/gen.ts`、`compiler/runtime/jrt.ts`
+- **运行违例**：否（能力未接通：`check` 报 `E0339`、`run` 报 `unrunnable`/`illtyped`）
+- **现象**：
+  1. `impl<T: Eq> SeqExt<T> for []T` 与 `impl<T: Eq, const N: isize> SeqExt<T> for [N]T` 声明本身过检，但 `decl_index.ts:242` 仅把 `TypeName` 目标挂入宿主方法表（`TypeSlice`/`TypeArray` 错挂在 Trait 名下），`member_access.ts` 既未对 `[]T`/`[N]T` 查扩展 `impl`、也未对 `BUILTIN_HOSTS` 查未覆写 Trait 默认方法（`P4b`），且 `gen.ts:5138` `emitGenericMethodCall` 跳过非 `TypeName` 接收者、`jrt.ts` 无 `view`/`rec` 扩展方法分派；
+  2. 将模块限定函数作为高阶函数值实参传递（如 `apply_fn("hi", str_mod.head2)`）过 `check` 但在 `gen.ts` 报 `unrunnable: 未定义的名字 str_mod`（仅成员导入裸名可执行）。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-02_p36_p37_review_probes/p36/r03_slice_ext_slice/app/main.jn` 与 `r04_slice_ext_array/app/main.jn`
+- **修法 / 关闭条件**：若 `P-36` `Q3`（`BI1`）拍板采纳扩展 Trait 方案，在 `Builtin-Prep-3` 中一并打通 `TypeSlice` / `TypeArray` 的 `decl_index`、`member_access`（含 `BUILTIN_HOSTS` 默认方法查找）、`gen.ts` 静态字典直发与 `jrt.ts` 分派，并补齐模块限定函数值 `mod.fn` 的 `gen.ts` 代码生成
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-02 `P-36` 红队评审检出；随 `BI1` 裁定纳入 `Builtin-Prep-3` 同批落地）
 
 ## 临时措施
 
