@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-s2-8-3-next04-cross-sync.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-s2-8-prep
-- 工作分支：orch/T-20261202-s2-8-3-next04-cross-sync；最新提交：51d191f6
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 12m6s（Agent 12m6s + 测试 0s）；消耗：agy 666.6k · claude 1.35M ($1.23)
+- 工作分支：orch/T-20261202-s2-8-3-next04-cross-sync；最新提交：8a5626f4
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 27m6s（Agent 27m6s + 测试 0s）；消耗：agy 830.1k · claude 1.35M ($1.23)
 
 ## 状态迁移
 
@@ -16,10 +16,19 @@
 | 2026-12-03 04:38:09 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261202-s2-8-3-next04-cross-sync 与独立 worktree，先做第 0 步 |
 | 2026-12-03 04:47:31 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 8f490071 并推送 |
 | 2026-12-03 04:50:22 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-03 05:05:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 173c72bf |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 按第 0 步核对补充 #2 与 SOP §4.3 顺手在 next/08 E0345 判定说明列补半句 G-46 / next/01 §3.3 索引，未动码号/全名/级别/状态列，registry.gen.ts 零字节变化、diag-check 零漂移。
+- 按第 0 步核对补充 #1 改 next/00 §6.1 后运行 grammar-sync 仅刷新三份生成物头部 sha256 注释行（各 +1/-1 行，正文零变化），grammar-check 零漂移。
+- 第 0 步新登记的基线既有 Minor D365（类型集赋值左值 v.x = n 未接入 resolveTypeSetField 误报 E0339）本单不改编译器，next/01 §3.3 已按核对补充 #3 中性注明其现行仍报 E0339 并由 D365 跟踪。
+- 补齐 G-46 缺失的 E0339 单分支语料 E0339-N199.jn 与 E0339-P58.jn（含 good() jrt 实跑断言 42），与既有 E0345-N368 / E0519-N38..N40 构成三码闭环。
+- 台账 G-05 仅追加 S2.8-3 next/04 清零进展注记、保持待落地状态，留待 S2.8-4 清零 next/03 后统一关闭。
 
 ## 流程摩擦
 

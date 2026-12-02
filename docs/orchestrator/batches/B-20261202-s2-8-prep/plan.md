@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
 | T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
-| T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
+| T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
 | T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
 
@@ -172,6 +172,12 @@
 - **做了什么**：这一单只改规范文字和示例：把 Arena 卷里过时的写法和“待拍板”标记清干净，并顺手对齐另外四卷。设计卡列的每处改动我都对照现行规范查过，依据都在（比如 W0204 已退役、冻结 Vec 已裁撤、E0706 已退役），没有改编译器，影响面预测为空。实施方提的两个确认项（只刷新文法生成物里的哈希注释、顺手在诊断登记卷补半句）都放行。另外发现一个要您留意的事：类型集泛型上能不能直接给字段赋值（v.x = n），现在编译器报错、规范也没写，已登记为 D365。我要求规范这次只照现状写，不预设以后一定放开，以后由您拍板。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m47s · 测试耗时 0s · Token 1.35M（in 36 / out 14.4k / think 8.4k / cache 1.25M） · $1.23 · 20 轮
 - **相关产出**：提交 `51d191f6` · [docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
+
+#### 步骤 3：编码与自检（2026-12-03 05:05:23 +09:00）
+
+- **做了什么**：本单编码与自检已全部完成，正在等待独立验收。我们把 Arena 规范卷里的过期标记、4 处实质陈旧条文和全部 9 段示例代码一次性清零并锁进了零债门禁，同时把内存总纲、存储卡片、语法卷、泛型卷与诊断表里的跨卷矛盾和类型集字段访问规则全部对齐并补齐了一对缺失字段的正反例语料。按验收线核对意见，顺手在诊断表 E0345 说明列补了半句索引，并仅刷新了三份语法生成文件头部的校验和注释行（每份仅动 1 行）。干净导出副本上的 45 项全量回归、310 项目录对账、3 刀刻意破坏的撤回变异以及全仓影响面预检均一次性通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 15m · 测试耗时 0s · Token 163.5k（in 114.9k / out 48.7k / think 6.7k / cache 8.57M） · 2 轮
+- **相关产出**：提交 `173c72bf` · [docs/log/tasks/T-20261202-s2-8-3-next04-cross-sync.md](../../../log/tasks/T-20261202-s2-8-3-next04-cross-sync.md) · [docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -224,11 +230,16 @@
 
 #### T-20261202-s2-8-3-next04-cross-sync · S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 12m6s（Agent 12m6s + 测试 0s）
-- **累计 Token 与费用**：agy 666.6k · claude 1.35M ($1.23)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 27m6s（Agent 27m6s + 测试 0s）
+- **累计 Token 与费用**：agy 830.1k · claude 1.35M ($1.23)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-3-next04-cross-sync.md) · [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [详细流水](runs/T-20261202-s2-8-3-next04-cross-sync.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按第 0 步核对补充 #2 与 SOP §4.3 顺手在 next/08 E0345 判定说明列补半句 G-46 / next/01 §3.3 索引，未动码号/全名/级别/状态列，registry.gen.ts 零字节变化、diag-check 零漂移。
+  - 按第 0 步核对补充 #1 改 next/00 §6.1 后运行 grammar-sync 仅刷新三份生成物头部 sha256 注释行（各 +1/-1 行，正文零变化），grammar-check 零漂移。
+  - 第 0 步新登记的基线既有 Minor D365（类型集赋值左值 v.x = n 未接入 resolveTypeSetField 误报 E0339）本单不改编译器，next/01 §3.3 已按核对补充 #3 中性注明其现行仍报 E0339 并由 D365 跟踪。
+  - 补齐 G-46 缺失的 E0339 单分支语料 E0339-N199.jn 与 E0339-P58.jn（含 good() jrt 实跑断言 42），与既有 E0345-N368 / E0519-N38..N40 构成三码闭环。
+  - 台账 G-05 仅追加 S2.8-3 next/04 清零进展注记、保持待落地状态，留待 S2.8-4 清零 next/03 后统一关闭。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2 写不改四个 *-sync 生成物，但“用户已定 #3”要求删除 next/00 §6.1 L432 的 arena fn 残留且“完成标准 #2”要求 grammar-check 退出码 0；实际 ebnf_sync.ts 对整份 next/00 计算 sha256 写入三份生成物头部注释并做字节级比对，改非文法区也必须运行 grammar-sync 仅刷新头部 sha256 注释；已对照 git_commit.md §7 写入请验收线确认项 #1 处理。
 
