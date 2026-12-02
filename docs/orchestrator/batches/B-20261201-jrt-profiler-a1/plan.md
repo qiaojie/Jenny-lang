@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
+| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -85,6 +85,18 @@
 - **做了什么**：已完成 JrtProfiler 切片 A1（功能提交 59a3fce7，落地日志与收口提交 5eceaeec），在 jrt 侧实现了零语义入侵的 T1/T2 抽象机旁路计数账本、Vec 旁路几何容量模型与二维内存域评分、runOneInner 全 13 出口异常清栈、jenny run --profile 开关以及 runtime/ 的 E37/E43 常驻守卫，完全未改动 gen.ts、arena_emit.ts、state_reset.ts 与语言规范。提交态实测：regress --full --with-cli 45/45 + E16x（2875 条×6 遍）全绿，E45 单测 12/12 通过且用户 Q5 二维评分阈值原样达标（Vec 0.9624/0.9846、heap 链表 0.2500/0.1255、handle 链表 0.1244/0.0855），impact_scan 7229 文件 0 差异，patch_census 零增量，关态 9 项 jrt 子集耗时 -0.55% user / -3.2% real，新种子 fuzz（339000000）0 缺陷，M1–M4 撤回变异 4/4 全红，preflight 全部通过，现移交 claude-acceptance 独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 50m49s · 测试耗时 0s · Token 1.01M（in 839.8k / out 168.5k / think 25.3k / cache 23.61M） · 2 轮
 - **相关产出**：提交 `5eceaeec` · [docs/log/tasks/T-20261201-jrt-profiler-a1.md](../../../log/tasks/T-20261201-jrt-profiler-a1.md) · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 4：预检前自动对齐最新基准（零冲突）（2026-12-02 20:24:05 +09:00）
+
+- **做了什么**：最新基准 develop（ffd195a7）已无冲突并入任务分支（8512d4c1），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `8512d4c1`
+
+#### 步骤 5：主控预检与全量回归（2026-12-02 20:28:29 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261201-jrt-profiler-a1。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m21s
+- **相关产出**：提交 `8512d4c1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -92,8 +104,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-jrt-profiler-a1 · JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h2m（Agent 1h2m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h6m（Agent 1h2m + 测试 4m21s）
 - **累计 Token 与费用**：agy 1.40M · claude 1.18M ($1.18)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-jrt-profiler-a1.md) · [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [详细流水](runs/T-20261201-jrt-profiler-a1.md)
 - **需你留意的任务事项（共 3 项）**：

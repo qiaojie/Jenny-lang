@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261201-jrt-profiler-a1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261201-jrt-profiler-a1
-- 工作分支：orch/T-20261201-jrt-profiler-a1；最新提交：cd53e0c1
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h2m（Agent 1h2m + 测试 0s）；消耗：agy 1.40M · claude 1.18M ($1.18)
+- 工作分支：orch/T-20261201-jrt-profiler-a1；最新提交：8512d4c1
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h6m（Agent 1h2m + 测试 4m21s）；消耗：agy 1.40M · claude 1.18M ($1.18)
 
 ## 状态迁移
 
@@ -17,10 +17,13 @@
 | 2026-12-02 19:30:48 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 c9ee272d 并推送 |
 | 2026-12-02 19:33:13 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-02 20:24:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5eceaeec |
+| 2026-12-02 20:28:29 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261201-jrt-profiler-a1 |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 1m20s · regress 3m1s · regress --catalog 0s；合计 4m21s
+- preflight：退出码 0；regress 45/45；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
