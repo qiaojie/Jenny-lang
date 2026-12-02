@@ -5517,7 +5517,7 @@ export class JsGen {
           return this.wrapCallWithGuards(`rt.boundViolation(${JSON.stringify(recvTp.name)}, ${JSON.stringify(c.name)}, ${st})`, guardVars, dynVar, st, reserveVars, dynReserveVars, mutRefreshSlots);
         }
       }
-      const sc = this.exprScalar(c.target);
+      const sc = this.scalarOf(this.tyOf(c.target)) ?? this.exprScalar(c.target);
       const scArg = sc === "f32" ? `, "f32"` : "";
       const recvTpIdx =
         c.target.kind === "IdentExpr"

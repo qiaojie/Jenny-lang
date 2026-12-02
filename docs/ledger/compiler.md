@@ -152,6 +152,7 @@
 | [**D361**](#d361) | `val` 解构绑定（`val (a, b) = mk_pair()` / `val (a, b) = if c { ... }`）从语句级临时值派生 `UniqueMove` 借用绑定时既未延长临时寿命也未报 `E0207`，`jrt` 在语句末 `rt.tend` 析构临时后触发 `[UAF]`；且 `borrow_cfg/build.ts:486` 将非消费 `val` 解构宿主降为普通 `ExprStmt`（`dest = "discard"`）致壳宿主绕过消费检查 | `T-20261202-d342-shell-implicit-move` 第 0 步基线审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D361`，基线 `bb865254` 实测） | verify/borrow_cfg/build.ts `patternBindStmts` + verify/ownership_checker.ts + backend/js/gen.ts | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D342` 根因独立） |
 | [**D362**](#d362) | `CatchExpr` 擦除为栈 `dyn`（`val d: dyn Show = r catch _ { r2 }`）时，`gen.ts:4212-4213,4229` 先经 `rt.use` 将 `r` 复制进语句级临时 `$v` 再对 `rt.unwrap($v)` 调 `rt.dynOf`，使胖指针指向语句级临时并在语句出口后触发 `[UAF]`（检查器未报 `E0207`） | `T-20261202-d342-shell-implicit-move` 第 0 步基线审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D362`，基线 `bb865254` 实测） | backend/js/gen.ts `CatchExpr` + verify/ownership_checker.ts `originOf` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D342` 根因独立） |
 | [**D363**](#d363) | 控制流壳臂尾的 `*p`（`p: heap fn`）栈闭包视图绕过附录 C `R3`：`val f: fn() -> i64 = if c { *p } else { *q }` 与 `f = if c { *p } else { g }` 零诊断，顶层 `val f = *p` 才报 `E0205`（基线既有） | `T-20261202-d342-shell-implicit-move` 独立验收留出探针（报告 [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)，探针 `baseline_gap/d363_shell_heapfn_deref_r3.jn`，merge-base 基线同样漏报） | verify/ownership_checker.ts `consumeInitBody` R3 检查 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D342` 根因独立） |
+| [**D364**](#d364) | `fuzz.ts` `withMain` 剥离包路径后，`import std.mem.{swap, replace}` 被检查器当作未装载外部导入放行，变异「删除实参」得到的 `replace(mut a)` 零诊断送进 `jrt`，报假阳性类型缺陷 `undefined 不能定型为 i64`（真实 `jenny check` 报 `E0346`） | `T-20261202-builtin-prep-1` 批次种子 `598707000` fuzz；验收 [报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) 复核登记 | 测试工具（`compiler/tools/fuzz.ts` 种子包装 / `corpus.ts` 检查器装载） | 🟡 Minor | 开放 | 待排期（与 `D253`/`D270` 同族） |
 
 ## 条目详情
 
@@ -1921,6 +1922,9 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-37` 红队评审检出；分入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 根治）
   - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
+  - 部分落地（2026-12-03 `T-20261202-builtin-prep-1`，根本修复前半：`decl_check/bounds.ts` 新增统一入口 `checkBuiltinSigBounds` 校验 `BuiltinSig.typeParamBounds` 方法层额外约束（经 `extractBounds` 走 `E40` 唯一约束展开入口，不满足报 `E0515`），接入 `call_sig.ts` 全部 5 处内建调用出口并收口 `check.ts` `ForStmt` `Range`/`RangeInclusive` `INT_SET` 硬编码；新增 `E0515-N74`～`N79`/`P47` 回归。本条保持开放，后半 `index_mut_place` 校验留 `Builtin-Prep-3` 补齐后关闭）
+  - → 2026-12-03：前半（内建方法 / 关联函数 / iter fn 泛型约束通用校验 `checkBuiltinSigBounds`）**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance.md）**；后半可变下标 `index_mut_place` 校验仍待 `Builtin-Prep-3`，条目保持开放
+  - → 2026-12-03：合并 `develop` `e26c5ba5` 后复核，前半 **已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance_rework.md）**；后半仍待 `Builtin-Prep-3`，条目保持开放
 
 ### D339
 
@@ -2181,6 +2185,19 @@
 - **修法 / 关闭条件**：把 `R3` 判定挂到壳臂尾产值叶子上（与 `D342` 的 `evalProducedValue` 同一入口，或抽出共用叶子判定），补 `spec_corpus/E0205` 壳臂尾负例。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 于 `T-20261202-d342-shell-implicit-move` 独立验收检出；基线既有，与 `D342` 根因独立；经 `ledger_seq.ts` 领号 `D363`）
+
+### D364
+
+> **`fuzz.ts` 去掉包路径后 `std.mem` 成员导入按未装载外部导入放行，删实参变异产出假阳性类型缺陷**
+
+- **来源**：`T-20261202-builtin-prep-1` 实施方批次种子 `598707000` × 3000 次 fuzz（任务日志“需留意事项（告知）”第 6 条，实施方观察，未登记）；2026-12-03 `claude-acceptance` 验收复核登记（[报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) “需留意事项（告知）”）
+- **归属**：测试工具（`compiler/tools/fuzz.ts` `withMain` 去掉 `Unit.src` 后 `corpus.ts` `checkerVerdict` 以无包上下文运行；`gen.ts` 仍把裸 `replace` 降级为 `rt.memReplace`）
+- **运行违例**：否（测试框架假阳性）。验收线把种子 `E0339/E0339-P54` 的 `replace(mut a, 30)` 改成 `replace(mut a)` 后，用真实 CLI `jenny check` 在 merge-base `788c23af` 基线副本与待验副本上都报 `E0346_ARG_COUNT_MISMATCH`（调用实参 1 个，签名要求 2 个）
+- **现象**：fuzz 变异「删除实参」把 `E0339-P54` 的 `val prev: i64 = replace(mut a, 30)` 变成 `replace(mut a)`；fuzz 包装后检查器看不到 `std.mem` 蓝图，把 `replace` 当未装载外部成员放行（`accepted []`），`jrt` 运行报 `illtyped：jrt：undefined 不能定型为 i64`，被记成类型健全性缺陷
+- **复现**：`node compiler/tools/fuzz.ts --n 3000 --seed 598707000 --show 0`（实施方在 `develop` 导出副本 1:1 复现，见任务日志）；真实入口对照：复制 `compiler/tests/spec_corpus/E0339/E0339-P54/` 到临时目录，删去 `replace` 第 2 个实参后跑 `jenny check case.jn`，报 `E0346`
+- **修法 / 关闭条件**：参照 `D253` / `D270`，让 fuzz 对含 `import std.*` 的种子保留包上下文（或在 `corpus.ts` 装载 `library/std` 蓝图），否则把这类种子移出种子池；补一条 fuzz 自检锁住“真实 `check` 拒绝的变异体不得记为缺陷”
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 验收 `T-20261202-builtin-prep-1` 登记；基线既有，测试工具假阳性，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
 
 ## 临时措施
 

@@ -1,0 +1,7 @@
+// H06b for 隐式遍历：Range<char> 只报 1 个 E0515
+fn bad() -> i64 {
+  val r: Range<char> = Range<char> { start: 'a', end: 'd' }
+  var n: i64 = 0
+  for _c in r { n = n + 1 }
+  return n
+}

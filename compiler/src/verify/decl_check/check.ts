@@ -110,6 +110,7 @@ import {
 import { showType, lenValOf, tyHasOpaque, fillOpaque, stripOpaque, normalizeTy, commitTy, evalConstVal } from "./ctfe.ts";
 import {
   abstractBoundsOf,
+  checkBuiltinSigBounds,
   checkErasureLeaf,
   checkRefCtorInnerBoxable,
   satisfiesOrd,
@@ -2447,12 +2448,8 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
         // S5b1-6：iterate 调用目标走 check——提示类型仅驱动字面量定向（gate=false 同旧无 compat）
         // 提示类型只向区间字面量传（P-23 §2.3 第 7 条），不是兼容位
         checkRules(dc, callee.target, hint, env);
-        // Range<T> 的 iterate 要求 T: Int（§2.3 第 5 条）
-        if ((iterInfo.hostKey === "Range" || iterInfo.hostKey === "RangeInclusive") && iterInfo.payloadTy !== null) {
-          if (!satisfiesCandidateSet(dc, iterInfo.payloadTy, INT_SET, dc.state.ctx.typeParamSets)) {
-            diag(dc, E0515, `区间迭代要求元素类型满足 \`Int\` 约束，实际为 \`${showType(dc, iterInfo.payloadTy)}\``, iter.span);
-          }
-        }
+        // 设计卡 FC-4（台账 D338）：统一经 checkBuiltinSigBounds 校验内建 iter fn 泛型约束（含 Range/RangeInclusive 的 T: Int），报错 span 保持 iter.span
+        checkBuiltinSigBounds(dc, iterInfo.builtinSig, iterInfo.hostKey, iterInfo.hostKey, callee.name, iterInfo.targs, iter.span, true);
         // 负载元数配对（§2.3 第 3 条）：声明返回顶层元组 ↔ 双绑定；非顶层元组 ↔ 单绑定
           if (iterInfo.binary && s.second === null) {
             diag(dc, E0345, `\`iter fn ${callee.name}\` 声明为二元负载，须双绑定（\`for i, x in ${"c." + callee.name + "()"}\`）`, iter.span);
@@ -2484,10 +2481,13 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
             diag(dc, E0345, `类型 \`${showType(dc, expandTypeAlias(dc, it0) ?? it0)}\` 不可迭代（for 迭代源须为区间、数组/切片、Vec、str 或拥有 \`iter fn iterate\` 的容器）`, iter.span);
         }
         elemTy = elemOf(dc, it0);
-        // P-23 §2.3 第 5 条：Range<T>/RangeInclusive<T> 隐式遍历（`for x in r`）同 `r.iterate()`，要求 T: Int
-        if (ru?.kind === "TypeName" && (nomName(ru) === "Range" || nomName(ru) === "RangeInclusive") && elemTy !== null) {
-          if (!satisfiesCandidateSet(dc, elemTy, INT_SET, dc.state.ctx.typeParamSets)) {
-            diag(dc, E0515, `区间迭代要求元素类型满足 \`Int\` 约束，实际为 \`${showType(dc, elemTy)}\``, iter.span);
+        // 设计卡 FC-4（台账 D338）：隐式遍历 `for x in r` 与 `r.iterate()` 同走 checkBuiltinSigBounds 统一约束入口，报错 span 保持 iter.span
+        if (ru?.kind === "TypeName") {
+          const rn = nomName(ru);
+          const iterB = BUILTIN_METHODS.get(`${rn}.iterate`);
+          if (iterB !== undefined && iterB.isIter) {
+            const ruArgs = ru.segArgs[ru.segArgs.length - 1] ?? [];
+            checkBuiltinSigBounds(dc, iterB, rn, showType(dc, ru), "iterate", ruArgs, iter.span, true);
           }
         }
       }

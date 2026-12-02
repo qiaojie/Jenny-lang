@@ -1,0 +1,14 @@
+// case: E0515-N76
+// spec: P-37 §3.6 / 台账 D338：heap UniqueNoClone 因内层未实现 Clone 不满足 HeapBox 的条件 Clone，Vec<heap UniqueNoClone>.extend_from_slice 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0515 的反例，不执行
+
+struct UniqueNoClone {
+  x: i64,
+}
+
+fn bad(mut dst: Vec<heap UniqueNoClone>, src: []heap UniqueNoClone) {
+  dst.extend_from_slice(src)
+}

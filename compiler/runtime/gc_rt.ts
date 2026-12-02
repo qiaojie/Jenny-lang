@@ -114,7 +114,7 @@ export type RuntimeGcTypeDesc =
   | { readonly kind: "enum"; readonly typeKey: string; readonly variants: readonly { readonly name: string; readonly payloadKind: "tuple" | "record"; readonly fields: readonly { readonly key: string | number; readonly descIdx: number }[] }[] }
   | { readonly kind: "nullable"; readonly innerIdx: number }
   | { readonly kind: "result"; readonly okIdx: number }
-  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf" | "VecDeque" | "HashMap" | "LruCache"; readonly elemIdx: number; readonly valIdx?: number }
+  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf"; readonly elemIdx: number; readonly valIdx?: number }
   | { readonly kind: "closure_env"; readonly closureId: string; readonly slots: readonly { readonly envIdx: number; readonly name: string; readonly descIdx: number }[] }
   | { readonly kind: "erased_heap_dyn"; readonly traitKey: string }
   | { readonly kind: "erased_heap_fn" }
@@ -1300,9 +1300,6 @@ export function gcRefHash(ref: GcRefV, site: string): bigint {
 const ALLOWED_WHITEBOX_CONTAINERS: ReadonlySet<string> = new Set([
   "Vec",
   "SlotBuf",
-  "VecDeque",
-  "HashMap",
-  "LruCache",
 ]);
 
 function assertNonNegDescIdx(v: unknown, label: string): number {
@@ -1423,14 +1420,14 @@ export function validateGcTypeDesc(raw: unknown): RuntimeGcTypeDesc {
         const valIdx = assertNonNegDescIdx(d.valIdx, "whitebox.valIdx");
         return {
           kind: "whitebox",
-          container: d.container as "Vec" | "SlotBuf" | "VecDeque" | "HashMap" | "LruCache",
+          container: d.container as "Vec" | "SlotBuf",
           elemIdx,
           valIdx,
         };
       }
       return {
         kind: "whitebox",
-        container: d.container as "Vec" | "SlotBuf" | "VecDeque" | "HashMap" | "LruCache",
+        container: d.container as "Vec" | "SlotBuf",
         elemIdx,
       };
     }
@@ -2051,10 +2048,6 @@ function walkDescSlotsIterative(
             }
             break;
           }
-          case "VecDeque":
-          case "HashMap":
-          case "LruCache":
-            host.assertion(`whitebox(${desc.container}) 尚未接入 jrt 原生载体，拒绝静默跳过 @${site}`);
         }
         break;
       }

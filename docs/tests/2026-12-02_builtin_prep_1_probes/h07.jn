@@ -1,0 +1,15 @@
+// H07 闭包体 + 字段接收者：Vec<UniqueNoClone> 经结构体字段调用 extend_from_slice → E0515 ×2（闭包内 1、字段 1）
+struct UniqueNoClone { x: i64 }
+struct Holder { items: Vec<UniqueNoClone> }
+fn bad_field(mut h: Holder, s: []UniqueNoClone) {
+  h.items.extend_from_slice(s)
+}
+fn bad_closure() -> i64 {
+  val f = fn() -> i64 {
+    var d: Vec<UniqueNoClone> = Vec.new()
+    var e: Vec<UniqueNoClone> = Vec.new()
+    d.extend_from_slice(e.as_slice())
+    return 1
+  }
+  return f()
+}

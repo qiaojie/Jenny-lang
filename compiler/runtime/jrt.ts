@@ -794,7 +794,10 @@ export function checkBuiltinIndex(
  * D283：按运行期接收者值形态求内建前置条件规范宿主名（取自 `core/builtin_precond_hosts.ts` 单一定义）。
  * 与 `builtin_sync.ts` 查 `NEXT10_HOST_TO_PRECOND_HOST` 共用同一套规范名常量。
  */
-export function builtinHostOf(base: Value): BuiltinPrecondHost | null {
+export function builtinHostOf(base: Value, scalarHint?: string): BuiltinPrecondHost | null {
+  if (typeof base === "number") {
+    return scalarHint === "f32" ? BUILTIN_PRECOND_HOST.f32 : BUILTIN_PRECOND_HOST.f64;
+  }
   if (isBumpArena(base)) return BUILTIN_PRECOND_HOST.BumpArena;
   if (isArenaPtr(base)) {
     if (base.sub === "slice") return base.mut ? BUILTIN_PRECOND_HOST.ArenaMutSlice : BUILTIN_PRECOND_HOST.ArenaSlice;
@@ -874,6 +877,23 @@ export function checkBuiltinPreconditions(
           const s = checkBuiltinIndex(valOf(args[r.startIndex], site), len, true, `${key}(${r.startParam})`, site, onBoundsCheck);
           if (s + n > len) {
             throw new Fault("INDEX_OUT_OF_BOUNDS", `${key} 区间 [${s}, ${s + n}) 不在 [0, ${len}]`, site);
+          }
+          break;
+        }
+        case "float_le": {
+          // 设计卡 FC-7：先验 JS number 抛 TypeConfusion（保活 jrt_tests 跨族守卫），再判 !(lo <= hi)（含 NaN）抛 CONTRACT_VIOLATION
+          const lv = valOf(args[r.lhsIndex], site);
+          const rv = valOf(args[r.rhsIndex], site);
+          if (typeof lv !== "number") {
+            throw new TypeConfusion(`jrt：浮点方法 ${key} 参数 ${r.lhsParam} 期望浮点，得到 ${describe(lv)} @${site}`);
+          }
+          if (typeof rv !== "number") {
+            throw new TypeConfusion(`jrt：浮点方法 ${key} 参数 ${r.rhsParam} 期望浮点，得到 ${describe(rv)} @${site}`);
+          }
+          const lo = host === BUILTIN_PRECOND_HOST.f32 ? Math.fround(lv) : lv;
+          const hi = host === BUILTIN_PRECOND_HOST.f32 ? Math.fround(rv) : rv;
+          if (!(lo <= hi)) {
+            throw new Fault("CONTRACT_VIOLATION", `${key} 违反前置条件 ${r.lhsParam} <= ${r.rhsParam}（${lo} vs ${hi}）`, site);
           }
           break;
         }
@@ -5574,6 +5594,87 @@ export class Runtime {
     }
   }
 
+  /**
+   * P-37 §3.6（设计卡 FC-9）：Vec<T: NonView + Clone>.extend_from_slice(mut self, src: []T)
+   * - 逐元素执行完整 valClone（含用户泛型 Clone 字典分派），暂态已克隆副本挂接 inFlightOwners + 镜像 GC 复合根防漏根；
+   * - 第 k 个元素克隆触发可恢复故障时，先摘除暂态根再经 dropDetachedCells 严格逆序析构 0..k-1 副本，保持原 Vec 长度与内容零改动；
+   * - 全部克隆成功后再一次性原子切换新 buf 并失效旧 cells，天然支持自别名安全。
+   */
+  extendVecFromSlice(target: Value, srcArg: Value, site: string): void {
+    this.writeGate(target, "write", site);
+    const v = this.vecOf(target, site);
+    const srcVal = this.val(srcArg, site);
+    if (!isView(srcVal) || srcVal.sb !== null) {
+      throw new TypeConfusion(`jrt：Vec.extend_from_slice 期望 []T 切片，得到 ${describe(srcVal)} @${site}`);
+    }
+    const srcCells = this.viewCells(srcVal, site);
+    if (srcCells.length === 0) return;
+    const elemTy = this.dictSlotTy(v.dicts?.[0]);
+    const elemGc = this.resolveVecElemDesc(v, target);
+    const clonedCells: Cell[] = [];
+    const inFlightEntry: InFlightOwner = { kind: "cells", cells: clonedCells, tag: "vec_extend_staging", site };
+    this.inFlightOwners.push(inFlightEntry);
+    const linkRoots = elemGc.typeIdx > 0 && !this.gcDomain.closed;
+    const mirrorRoots: JnGcCompositeRoot[] = [];
+    let committed = false;
+    const initLen = v.buf.cells.length;
+    try {
+      for (let i = 0; i < srcCells.length; i++) {
+        const sc = srcCells[i]!;
+        const clonedRaw = this.valClone({ k: "loc", cell: sc, gen: sc.gen, path: [] }, site);
+        const clonedVal = elemTy !== null ? this.coerce(clonedRaw, elemTy, site) : clonedRaw;
+        const nc = new Cell(this.nextId++, `${v.t}[${initLen + i}]`, clonedVal, "alive", true, site, elemTy);
+        nc.gcElemTypeIdx = elemGc.typeIdx;
+        nc.gcElemTypeDicts = elemGc.typeDicts;
+        clonedCells.push(nc);
+        if (linkRoots) {
+          mirrorRoots.push(
+            gcCompLink(this.gcDomain, nc, elemGc.typeIdx, "stack_temp", `<vec_extend[${i}]>`, site, this.gcHost, elemGc.typeDicts),
+          );
+        }
+      }
+      const old = v.buf;
+      const oldLen = old.cells.length;
+      if (oldLen > 0) this.tickBudgetOnly(oldLen);
+      const cells = old.cells.map((c) => {
+        const nc = new Cell(this.nextId++, c.name, c.value, c.state, true, site, c.ty);
+        nc.gcElemTypeIdx = c.gcElemTypeIdx > 0 ? c.gcElemTypeIdx : elemGc.typeIdx;
+        nc.gcElemTypeDicts = c.gcElemTypeDicts ?? elemGc.typeDicts;
+        return nc;
+      });
+      for (const c of clonedCells) {
+        cells.push(c);
+      }
+      v.buf = { res: this.newRes("buf", `Vec<${v.t}>`, site, true), cells };
+      if (cells.length > v.cap) v.cap = cells.length;
+      for (const c of old.cells) {
+        c.dead = true;
+        c.gen++;
+      }
+      old.cells.length = 0;
+      this.release(old.res, "buf", site, true);
+      committed = true;
+      if (this.prof !== null) {
+        this.prof.onVecExtend(
+          v,
+          v.buf,
+          v.buf.res.id,
+          oldLen,
+          clonedCells.map((c) => this.splitValueBytes(c.value, elemTy)),
+        );
+      }
+    } finally {
+      for (let i = mirrorRoots.length - 1; i >= 0; i--) {
+        gcCompUnlink(this.gcDomain, mirrorRoots[i]!, site, this.gcHost);
+      }
+      const idx = this.inFlightOwners.lastIndexOf(inFlightEntry);
+      if (idx >= 0) this.inFlightOwners.splice(idx, 1);
+      if (!committed && clonedCells.length > 0) {
+        this.dropDetachedCells(clonedCells, site, true, elemGc.typeIdx, elemGc.typeDicts);
+      }
+    }
+  }
+
   removeVec(target: Value, idx0: Value, site: string): Value {
     this.writeGate(target, "write", site);
     const v = this.vecOf(target, site);
@@ -7841,6 +7942,8 @@ export class Runtime {
       case BUILTIN_PRECOND_HOST.String:
       case BUILTIN_PRECOND_HOST.str:
       case BUILTIN_PRECOND_HOST.literal:
+      case BUILTIN_PRECOND_HOST.f32:
+      case BUILTIN_PRECOND_HOST.f64:
         return null;
       case BUILTIN_PRECOND_HOST.ArenaSlice:
       case BUILTIN_PRECOND_HOST.ArenaMutSlice:
@@ -7880,8 +7983,9 @@ export class Runtime {
     name: string,
     args: readonly Value[],
     site: string,
+    scalarHint?: string,
   ): void {
-    const host = hostOverride ?? builtinHostOf(base);
+    const host = hostOverride ?? builtinHostOf(base, scalarHint);
     if (host === null) return;
     if (BUILTIN_PRECONDITIONS[`${host}.${name}`] === undefined) return;
     const selfLen = this.builtinLenForPrecond(host, base, site);
@@ -7907,7 +8011,7 @@ export class Runtime {
     internalClone = false,
   ): Value {
     const a0 = args[0];
-    this.checkInstanceBuiltinPrecond(undefined, base, name, args, site);
+    this.checkInstanceBuiltinPrecond(undefined, base, name, args, site, scalarHint);
     // BumpArena 闭集内建方法分派（FC-1 / FC-13：未知方法直接 TypeConfusion，不落兜底）
     if (isBumpArena(base)) {
       switch (name) {
@@ -8098,6 +8202,9 @@ export class Runtime {
           return this.removeVec(recv, a0, site);
         case "as_slice":
           return this.asSlice(recv, site);
+        case "extend_from_slice":
+          this.extendVecFromSlice(recv, a0, site);
+          return undefined;
         case "first": {
           const n = this.len(recv, site);
           return n > 0n ? this.use(this.elemLoc(base, 0n, site), site) : null;
@@ -8275,44 +8382,67 @@ export class Runtime {
     }
     if (typeof base === "number") {
       const isF32 = scalarHint === "f32";
+      const nar = (x: number): number => (isF32 ? Math.fround(x) : x);
+      const x = nar(base);
       // 设计卡 FC-7：浮点方法拒绝非 number 跨族实参（total_cmp 仅放行无位宽 w===null 字面量）
-      const expectFlt = (x: Value, allowUntypedInt = false): number => {
-        if (typeof x === "number") return x;
-        if (allowUntypedInt && isInt(x) && x.w === null) return Number(x.v);
-        throw new TypeConfusion(`jrt：浮点方法 ${name} 期望浮点，得到 ${describe(x)} @${site}`);
+      const expectFlt = (v: Value, allowUntypedInt = false): number => {
+        if (typeof v === "number") return nar(v);
+        if (allowUntypedInt && isInt(v) && v.w === null) return nar(Number(v.v));
+        throw new TypeConfusion(`jrt：浮点方法 ${name} 期望浮点，得到 ${describe(v)} @${site}`);
       };
       switch (name) {
-        case "is_nan": return Number.isNaN(base);
-        case "is_infinite": return !Number.isFinite(base) && !Number.isNaN(base);
-        case "is_finite": return Number.isFinite(base);
-        case "abs": return Math.abs(base);
-        case "floor": return Math.floor(base);
-        case "ceil": return Math.ceil(base);
-        case "round": return Math.round(base);
-        case "trunc": return Math.trunc(base);
-        case "sqrt": return Math.sqrt(base);
-        case "min": {
-          const b = expectFlt(this.val(a0, site));
-          return Math.min(base, b);
+        case "is_nan": return Number.isNaN(x);
+        case "is_infinite": return !Number.isFinite(x) && !Number.isNaN(x);
+        case "is_finite": return Number.isFinite(x);
+        case "is_sign_positive": return !floatSignBit(x, isF32);
+        case "is_sign_negative": return floatSignBit(x, isF32);
+        case "abs": return nar(Math.abs(x));
+        case "copysign": return floatCopysign(x, expectFlt(this.val(a0, site)), isF32);
+        case "floor": return nar(Math.floor(x));
+        case "ceil": return nar(Math.ceil(x));
+        case "round": return floatRoundTiesToAway(x, isF32);
+        case "trunc": return nar(Math.trunc(x));
+        case "fract": return nar(x - Math.trunc(x));
+        case "sqrt": return nar(Math.sqrt(x));
+        case "cbrt": return nar(Math.cbrt(x));
+        case "hypot": return nar(Math.hypot(x, expectFlt(this.val(a0, site))));
+        case "exp": return nar(Math.exp(x));
+        case "exp2": return nar(Math.pow(2, x));
+        case "ln": return nar(Math.log(x));
+        case "log2": return nar(Math.log2(x));
+        case "log10": return nar(Math.log10(x));
+        case "powf": return nar(Math.pow(x, expectFlt(this.val(a0, site))));
+        case "powi": {
+          const nv = this.val(a0, site);
+          if (!isInt(nv)) throw new TypeConfusion(`jrt：浮点方法 powi 期望整数，得到 ${describe(nv)} @${site}`);
+          return nar(Math.pow(x, Number(nv.v)));
         }
-        case "max": {
-          const b = expectFlt(this.val(a0, site));
-          return Math.max(base, b);
-        }
+        case "sin": return nar(Math.sin(x));
+        case "cos": return nar(Math.cos(x));
+        case "tan": return nar(Math.tan(x));
+        case "asin": return nar(Math.asin(x));
+        case "acos": return nar(Math.acos(x));
+        case "atan": return nar(Math.atan(x));
+        case "atan2": return nar(Math.atan2(x, expectFlt(this.val(a0, site))));
+        case "min": return floatMinNum(x, expectFlt(this.val(a0, site)), isF32);
+        case "max": return floatMaxNum(x, expectFlt(this.val(a0, site)), isF32);
         case "clamp": {
           const lo = expectFlt(this.val(a0, site));
           const hi = expectFlt(this.val(args[1], site));
-          if (lo > hi) throw new Fault("CONTRACT_VIOLATION", "clamp min > max", site);
-          return Math.min(Math.max(base, lo), hi);
+          if (!(lo <= hi)) throw new Fault("CONTRACT_VIOLATION", "clamp min_val <= max_val violated", site);
+          if (Number.isNaN(x)) return x;
+          if (x < lo) return lo;
+          if (x > hi) return hi;
+          return x;
         }
         case "to_bits": {
           const buf = new ArrayBuffer(8);
           const dv = new DataView(buf);
           if (isF32) {
-            dv.setFloat32(0, Math.fround(base), true);
+            dv.setFloat32(0, x, true);
             return this.int(BigInt(dv.getUint32(0, true)), "u32");
           }
-          dv.setFloat64(0, base, true);
+          dv.setFloat64(0, x, true);
           return this.int(dv.getBigUint64(0, true), "u64");
         }
         case "to_le_bytes":
@@ -8321,19 +8451,19 @@ export class Runtime {
           const byteLen = isF32 ? 4 : 8;
           const buf = new ArrayBuffer(byteLen);
           const dv = new DataView(buf);
-          if (isF32) dv.setFloat32(0, Math.fround(base), le);
-          else dv.setFloat64(0, base, le);
+          if (isF32) dv.setFloat32(0, x, le);
+          else dv.setFloat64(0, x, le);
           const u8 = new Uint8Array(buf);
           return this.arr(Array.from(u8, (b) => this.int(BigInt(b), "u8")));
         }
         case "total_cmp": {
           const b = expectFlt(this.val(a0, site), true);
           if (isF32) {
-            const ka = floatTotalKey32(base);
+            const ka = floatTotalKey32(x);
             const kb = floatTotalKey32(b);
             return this.enumv("Ordering", ka < kb ? "Less" : ka > kb ? "Greater" : "Equal", []);
           }
-          const ka = floatTotalKey64(base);
+          const ka = floatTotalKey64(x);
           const kb = floatTotalKey64(b);
           return this.enumv("Ordering", ka < kb ? "Less" : ka > kb ? "Greater" : "Equal", []);
         }
@@ -8439,33 +8569,83 @@ export class Runtime {
           let u = BigInt.asUintN(Number(bits), base.v);
           let c = 0n;
           while (u > 0n) { u &= u - 1n; c++; }
-          return this.int(c, "i64");
+          return this.int(c, "isize");
         }
         case "count_zeros": {
           let u = BigInt.asUintN(Number(bits), base.v);
           let c = 0n;
           while (u > 0n) { u &= u - 1n; c++; }
-          return this.int(bits - c, "i64");
+          return this.int(bits - c, "isize");
         }
         case "leading_zeros": {
           const u = BigInt.asUintN(Number(bits), base.v);
-          if (u === 0n) return this.int(bits, "i64");
+          if (u === 0n) return this.int(bits, "isize");
           let c = 0n;
           for (let bit = bits - 1n; bit >= 0n; bit--) {
             if (((u >> bit) & 1n) !== 0n) break;
             c++;
           }
-          return this.int(c, "i64");
+          return this.int(c, "isize");
         }
         case "trailing_zeros": {
           const u = BigInt.asUintN(Number(bits), base.v);
-          if (u === 0n) return this.int(bits, "i64");
+          if (u === 0n) return this.int(bits, "isize");
           let c = 0n;
           for (let bit = 0n; bit < bits; bit++) {
             if (((u >> bit) & 1n) !== 0n) break;
             c++;
           }
-          return this.int(c, "i64");
+          return this.int(c, "isize");
+        }
+        case "leading_ones": {
+          const u = BigInt.asUintN(Number(bits), base.v);
+          let c = 0n;
+          for (let bit = bits - 1n; bit >= 0n; bit--) {
+            if (((u >> bit) & 1n) === 0n) break;
+            c++;
+          }
+          return this.int(c, "isize");
+        }
+        case "trailing_ones": {
+          const u = BigInt.asUintN(Number(bits), base.v);
+          let c = 0n;
+          for (let bit = 0n; bit < bits; bit++) {
+            if (((u >> bit) & 1n) === 0n) break;
+            c++;
+          }
+          return this.int(c, "isize");
+        }
+        case "rotate_left": {
+          const shift = bVal() & (bits - 1n);
+          const u = BigInt.asUintN(Number(bits), base.v);
+          const rot = shift === 0n ? u : BigInt.asUintN(Number(bits), (u << shift) | (u >> (bits - shift)));
+          return this.int(wrap(rot, w), w);
+        }
+        case "rotate_right": {
+          const shift = bVal() & (bits - 1n);
+          const u = BigInt.asUintN(Number(bits), base.v);
+          const rot = shift === 0n ? u : BigInt.asUintN(Number(bits), (u >> shift) | (u << (bits - shift)));
+          return this.int(wrap(rot, w), w);
+        }
+        case "checked_abs": {
+          if (!signed) throw new TypeConfusion(`jrt：无符号整数 ${w} 不支持 checked_abs @${site}`);
+          if (base.v === min) return null;
+          return this.int(base.v < 0n ? -base.v : base.v, w);
+        }
+        case "wrapping_abs": {
+          if (!signed) throw new TypeConfusion(`jrt：无符号整数 ${w} 不支持 wrapping_abs @${site}`);
+          return this.int(wrap(base.v < 0n ? -base.v : base.v, w), w);
+        }
+        case "saturating_abs": {
+          if (!signed) throw new TypeConfusion(`jrt：无符号整数 ${w} 不支持 saturating_abs @${site}`);
+          if (base.v === min) return this.int(max, w);
+          return this.int(base.v < 0n ? -base.v : base.v, w);
+        }
+        case "unsigned_abs": {
+          if (!signed) throw new TypeConfusion(`jrt：无符号整数 ${w} 不支持 unsigned_abs @${site}`);
+          const uw: IntTy =
+            w === "i8" ? "u8" : w === "i16" ? "u16" : w === "i32" ? "u32" : w === "isize" ? "usize" : "u64";
+          return this.int(base.v < 0n ? -base.v : base.v, uw);
         }
         case "is_power_of_two": {
           const u = BigInt.asUintN(Number(bits), base.v);
@@ -9159,6 +9339,68 @@ function floatTotalKey64(x: number): bigint {
   let bits = dv.getBigInt64(0, true);
   if (bits < 0n) bits ^= 0x7fffffffffffffffn;
   return bits;
+}
+
+/** IEEE 754 符号位读取（精确区分 +0.0/-0.0/+NaN/-NaN） */
+function floatSignBit(x: number, isF32: boolean): boolean {
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  if (isF32) {
+    dv.setFloat32(0, Math.fround(x), true);
+    return (dv.getUint32(0, true) & 0x80000000) !== 0;
+  }
+  dv.setFloat64(0, x, true);
+  return (dv.getUint32(4, true) & 0x80000000) !== 0;
+}
+
+/** IEEE 754 copysign：保留 mag 幅值位，复制 sign 符号位 */
+function floatCopysign(mag: number, sign: number, isF32: boolean): number {
+  const buf = new ArrayBuffer(8);
+  const dv = new DataView(buf);
+  const neg = floatSignBit(sign, isF32);
+  if (isF32) {
+    dv.setFloat32(0, Math.fround(mag), true);
+    const bits = (dv.getUint32(0, true) & 0x7fffffff) | (neg ? 0x80000000 : 0);
+    dv.setUint32(0, bits, true);
+    return dv.getFloat32(0, true);
+  }
+  dv.setFloat64(0, mag, true);
+  const hi = (dv.getUint32(4, true) & 0x7fffffff) | (neg ? 0x80000000 : 0);
+  dv.setUint32(4, hi, true);
+  return dv.getFloat64(0, true);
+}
+
+/** IEEE 754 roundTiesToAway（C99 round / Rust f64::round）：半值远离零，保留 -0.0，无 0.5-eps 双重舍入误差 */
+function floatRoundTiesToAway(x0: number, isF32: boolean): number {
+  const x = isF32 ? Math.fround(x0) : x0;
+  if (!Number.isFinite(x) || x === 0) return x;
+  const t = Math.trunc(x);
+  if (x > 0) {
+    const res = x - t >= 0.5 ? t + 1 : t;
+    return isF32 ? Math.fround(res) : res;
+  }
+  const res = t - x >= 0.5 ? t - 1 : t;
+  return isF32 ? Math.fround(res) : res;
+}
+
+/** IEEE 754-2008 minNum：单侧 NaN 返回非 NaN 侧，保留 -0.0 < +0.0 */
+function floatMinNum(a0: number, b0: number, isF32: boolean): number {
+  const a = isF32 ? Math.fround(a0) : a0;
+  const b = isF32 ? Math.fround(b0) : b0;
+  if (Number.isNaN(a)) return b;
+  if (Number.isNaN(b)) return a;
+  if (a === 0 && b === 0) return Object.is(a, -0) || Object.is(b, -0) ? -0 : 0;
+  return a < b ? a : b;
+}
+
+/** IEEE 754-2008 maxNum：单侧 NaN 返回非 NaN 侧，保留 -0.0 < +0.0 */
+function floatMaxNum(a0: number, b0: number, isF32: boolean): number {
+  const a = isF32 ? Math.fround(a0) : a0;
+  const b = isF32 ? Math.fround(b0) : b0;
+  if (Number.isNaN(a)) return b;
+  if (Number.isNaN(b)) return a;
+  if (a === 0 && b === 0) return Object.is(a, 0) || Object.is(b, 0) ? 0 : -0;
+  return a > b ? a : b;
 }
 
 const BUILTIN_ERR_NAMES = new Set(["BoundsError", "CastError", "StrError"]);

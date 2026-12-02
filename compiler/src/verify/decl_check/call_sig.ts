@@ -16,7 +16,7 @@ import { identName, nomName } from "../../sema/type_names.ts";
 import { isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { isGcRef, isGcWeak, isStrongGc } from "../../core/gc_type.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
-import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
+import { BUILTIN_FUNCS, BUILTIN_METHODS, NOMINAL_BUILTIN_TYPES, type BuiltinSig } from "../../sema/builtins.ts";
 import { lookupBuiltinOp, lookupBuiltinTraitImpl } from "../../sema/builtin_index.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { E0339, E0345, E0348, E0106 } from "./codes.ts";
@@ -46,7 +46,7 @@ import { recvBucketOf, type ImplProvider, matchPat, patOfType, unifyPat, implIdO
 import { assocTraitLookup, pickProvider, implInstOf } from "./decl_index.ts";
 import { expandTypeAlias, knownName, noteCall, modFnOf, diag, typeHostNameOf, resolveAssignTarget, resolveNominalHost, noteCtor, effect, type DeclCheckCtx } from "./context.ts";
 import { showType } from "./ctfe.ts";
-import { abstractBoundsOf, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
+import { abstractBoundsOf, checkBuiltinSigBounds, findTraitBoundMethodInSet, findTraitBoundMethodWithTrait, substCand, satisfiesTrait } from "./bounds.ts";
 import { literalCompat } from "./literals.ts";
 import { checkErrorChannel, derefOf, errorSpecSame, typeSame, type FlexType } from "./compat.ts";
 import { instantiateSig, boundMemberSig, memberCallSig, opCallOf } from "./operators.ts";
@@ -274,6 +274,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
     }
     const b = BUILTIN_FUNCS.get(c.name);
     if (b) {
+      checkBuiltinSigBounds(dc, b, "", "", c.name, e.typeArgs ?? [], e.span, true);
       const okRet = coreToTypeExprOpt(b.sig.ret, [], b.sig.typeParams, e.span);
       const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
       return {
@@ -511,7 +512,9 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       }
       const b = BUILTIN_METHODS.get(`${recvKey}.${c.name}`) ?? errorSynthMethod(dc, recvKey, c.name);
       if (b) {
-        const allTargs = [...recvTargs];
+        const allTargs = [...recvTargs, ...(e.typeArgs ?? [])];
+        const recvLabel = bt !== null && bt !== undefined ? showType(dc, bt) : recvKey;
+        checkBuiltinSigBounds(dc, b, recvKey, recvLabel, c.name, allTargs, e.span, true);
         const okRet = coreToTypeExprOpt(b.sig.ret, allTargs, b.sig.typeParams, e.span);
         const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
         return {
@@ -773,6 +776,7 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
       }
       const b = BUILTIN_FUNCS.get(`${host}.${c.name}`);
       if (b) {
+        let assocTargs: readonly TypeExpr[] = e.typeArgs ?? [];
         // R7-B2/R7-B5：Vec.new / Vec.with_capacity / SlotBuf.new 是泛型构造——元素实参记 ctorInst，
         // 显式 `Vec.new<i32>()` 或期望类型 `val v: Vec<i32>` 定向，否则不记（gen 侧 fail-closed）
           if ((host === "Vec" || host === "SlotBuf") && (c.name === "new" || c.name === "with_capacity")) {
@@ -782,8 +786,12 @@ export const sigOf = (dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, TypeEx
             ? expE.segArgs[expE.segArgs.length - 1]?.[0] ?? null
             : null;
           const elem = ea ?? expArg;
-          if (elem !== undefined && elem !== null) noteCtor(dc, e, [elem], [false], expected);
+          if (elem !== undefined && elem !== null) {
+            noteCtor(dc, e, [elem], [false], expected);
+            assocTargs = [elem];
+          }
         }
+        checkBuiltinSigBounds(dc, b, host, host, c.name, assocTargs, e.span, true);
         const okRet = coreToTypeExprOpt(b.sig.ret, [], b.sig.typeParams, e.span);
         const bNonSelf = b.sig.params.filter((p) => !p.isSelf);
         return {
@@ -1094,7 +1102,7 @@ export const elemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | null =
 export const iterCallInfo = (dc: DeclCheckCtx, 
   e: Expr,
   env: ReadonlyMap<string, TypeExpr>,
-): { payloadTy: TypeExpr | null; binary: boolean; hostKey: string } | null => {
+): { payloadTy: TypeExpr | null; binary: boolean; hostKey: string; builtinSig: BuiltinSig; targs: readonly TypeExpr[] } | null => {
     if (e.kind !== "CallExpr" || e.callee.kind !== "FieldExpr" || e.args.length !== 0) return null;
   const c = e.callee;
   const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
@@ -1115,6 +1123,8 @@ export const iterCallInfo = (dc: DeclCheckCtx,
     payloadTy: b.sig.ret === null ? null : coreToTypeExprOpt(b.sig.ret, targs, b.sig.typeParams, e.span),
     binary: b.sig.ret?.kind === "tuple",
     hostKey: key,
+    builtinSig: b,
+    targs,
   };
 };
 
@@ -1287,6 +1297,19 @@ function typeSetMethodSig(
   const head0 = typeHeadName(cand0);
   const builtins = cts.map((cand) => BUILTIN_METHODS.get(`${typeHeadName(cand)}.${methodName}`));
   if (builtins.every((b) => b !== undefined)) {
+    // 设计卡 FC-3：类型集形参调用内建方法前逐候选检查 BuiltinSig.typeParamBounds（任一候选不满足报 E0515 并返回 null）
+    let allCandBoundsOk = true;
+    for (let k = 0; k < cts.length; k++) {
+      const cand = cts[k]!;
+      const candArgs: readonly TypeExpr[] =
+        cand.kind === "TypeName" ? (cand.segArgs[cand.segArgs.length - 1] ?? [])
+        : cand.kind === "TypeSlice" || cand.kind === "TypeArray" ? [cand.elem]
+        : cand.kind === "TypeNullable" ? [cand.inner]
+        : [];
+      const res = checkBuiltinSigBounds(dc, builtins[k]!, typeHeadName(cand), showType(dc, cand), methodName, [...candArgs, ...(e.typeArgs ?? [])], e.span, true);
+      if (!res.ok) allCandBoundsOk = false;
+    }
+    if (!allCandBoundsOk) return { hit: true, sig: null };
     const b0 = builtins[0]!;
     const p0 = b0.sig.params.filter((p) => !p.isSelf);
     const selfMode0 = b0.sig.params.find((p) => p.isSelf)?.mode ?? null;
@@ -1465,6 +1488,19 @@ function typeSetAssocFuncSig(
   const cand0 = cts[0]!;
   const builtins = cts.map((cand) => BUILTIN_FUNCS.get(`${typeHeadName(cand)}.${funcName}`));
   if (!builtins.every((b) => b !== undefined)) return { hit: false };
+  // 设计卡 FC-3：类型集形参调用内建关联函数前逐候选检查 BuiltinSig.typeParamBounds
+  let allAssocBoundsOk = true;
+  for (let k = 0; k < cts.length; k++) {
+    const cand = cts[k]!;
+    const candArgs: readonly TypeExpr[] =
+      cand.kind === "TypeName" ? (cand.segArgs[cand.segArgs.length - 1] ?? [])
+      : cand.kind === "TypeSlice" || cand.kind === "TypeArray" ? [cand.elem]
+      : cand.kind === "TypeNullable" ? [cand.inner]
+      : [];
+    const res = checkBuiltinSigBounds(dc, builtins[k]!, typeHeadName(cand), showType(dc, cand), funcName, [...candArgs, ...(e.typeArgs ?? [])], e.span, true);
+    if (!res.ok) allAssocBoundsOk = false;
+  }
+  if (!allAssocBoundsOk) return { hit: true, sig: null };
   const b0 = builtins[0]!;
   const p0 = b0.sig.params.filter((p) => !p.isSelf);
   for (let k = 1; k < cts.length; k++) {
