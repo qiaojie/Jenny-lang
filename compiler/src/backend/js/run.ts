@@ -334,6 +334,25 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
           if (rep.fatalFault !== null) {
             return finish({ name, kind: "fault", detail: rep.fatalFault.message, fault: rep.fatalFault.fault });
           }
+          // 设计卡 FC-4：非致命可恢复故障完整拆除（Done）后须核查 gc 隐式守卫与资源泄漏，防止故障路径上的容器/拥有值泄漏被 fault 掩盖
+          if (rep.terminalPhase === "Done") {
+            if (rep.leakedGuards.length > 0 || rep.residualAccessCount > 0) {
+              const desc = rep.leakedGuards
+                .map((g) => `#${g.id}(${g.mode}@${g.site} -> ${g.obj.typeName}#${g.obj.id})`)
+                .join(", ");
+              return finish({
+                name,
+                kind: "leak",
+                detail: `故障拆除后存在 ${rep.leakedGuards.length} 个未释放 gc 隐式守卫（访问侧表残留 ${rep.residualAccessCount} 项）：${desc}`,
+              });
+            }
+            if (rep.claimedFullCleanup) {
+              const leaks = rt.leaks(mark);
+              if (leaks.length > 0) {
+                return finish({ name, kind: "leak", detail: `故障拆除后泄漏：${leaks.map((l) => l.message).join("; ")}` });
+              }
+            }
+          }
           return finish({ name, kind: "fault", detail: afterStep1.message, fault: afterStep1.fault });
         } catch (teardownErr) {
           rt.closeGcDomain();
