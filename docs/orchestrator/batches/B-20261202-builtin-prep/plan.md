@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
+| T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
 | T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
@@ -101,6 +101,12 @@
 - **做了什么**：这一步只审实施方的施工方案，没改任何代码。整体方向对：整数位操作、浮点数学函数、Vec 批量追加和内建泛型约束检查的落点都找全了，用户已拍板的 29 个浮点方法也按原定范围写进了方案。我实测确认了实施方提的两处交接单偏差：heap i64 本来就能克隆，所以不能拿它当“不可克隆”的反例；64 位下 usize 和 u64 互相兼容，交接单写的那个变异测试红不了，改用单元测试锁住是对的。另外发现，新检查如果对 Vec 的每次方法调用都再查一遍元素约束，会在三份已有反例语料里多报一些重复错误，和“零影响”的预测对不上。这一条和另外几个小的工程补充点已写进补充要求，放行进入编码。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m28s · 测试耗时 0s · Token 3.01M（in 68 / out 24.4k / think 13.7k / cache 2.88M） · $1.91 · 36 轮
 - **相关产出**：提交 `5880209a` · [docs/handoff/T-20261202-builtin-prep-1.md](../../../handoff/T-20261202-builtin-prep-1.md)
+
+#### 步骤 5：编码与自检（2026-12-03 03:26:21 +09:00）
+
+- **做了什么**：已完成 Builtin-Prep-1（实施提交 1881bba2，日志与交接汇总提交 dafb1077）：为 8 种定宽整数和 isize/usize 补齐位计数、无符号 u32 旋转及有符号安全 abs（确保 isize.unsigned_abs 返回 usize）；按你拍板的 Q1=A 为 f32/f64 补齐 29 个 IEEE 754 数学方法并修正运行时 round/min/max/clamp 的边界偏差；为 Vec 新增带 Clone 约束和异常逆序回滚保护的 extend_from_slice，并在编译器统一校验内建方法的泛型约束（补上 D338 前半）。提交态全量 45 项回归、影响面比对（7380 份既有文件 0 预测外变化）、4 项撤回变异和 preflight 检查均已通过。另在批次新种子 598707000 模糊测试中发现 1 条与本单无关的基线既有缺陷（E0339-P54 的 replace(mut a)，已在 develop 基线 1:1 复现），已如实记录交验收线处理。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h2m · 测试耗时 0s · Token 609.1k（in 484.5k / out 124.6k / think 29.6k / cache 20.89M） · 3 轮
+- **相关产出**：提交 `dafb1077` · [docs/log/tasks/T-20261202-builtin-prep-1.md](../../../log/tasks/T-20261202-builtin-prep-1.md) · [docs/handoff/T-20261202-builtin-prep-1.md](../../../handoff/T-20261202-builtin-prep-1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -108,11 +114,16 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-builtin-prep-1 · Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 20m10s（Agent 20m10s + 测试 0s）
-- **累计 Token 与费用**：agy 470.2k · claude 3.01M ($1.91)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h23m（Agent 1h23m + 测试 0s）
+- **累计 Token 与费用**：agy 1.08M · claude 3.01M ($1.91)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-1.md) · [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [详细流水](runs/T-20261202-builtin-prep-1.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 批次新种子 598707000 × 3000 次 fuzz 检出 1 例基线既有类型缺陷（种子 E0339/E0339-P54 经「删除实参」变异为 val prev: i64 = replace(mut a)，报 jrt：undefined 不能定型为 i64）：已在 git archive develop 导出副本按 checkerVerdict → load → drive 1:1 复现（DEVELOP checkerVerdict: accepted []，DEVELOP drive: illtyped），成因是 fuzz.ts withMain 剥离磁盘路径后 std.mem 未装载、gen.ts 仍将裸 replace 降级为 rt.memReplace，与本单根因独立且不在本单范围，已记入任务日志告知节供验收线按既有口径处理（不计入本单 soundness_defects）。
+  - 同源连带修复 compiler/src/backend/js/gen.ts:5520（this.scalarOf(this.tyOf(c.target)) ?? this.exprScalar(c.target)），保障链式/字段/下标/返回 f32 接收者透传 scalarHint = "f32"（不丢失 Math.fround 窄化与 f32.clamp 前置宿主）。
+  - 按交接单 §0 授权清理 compiler/runtime/gc_rt.ts 中 4 处已从前端移除的 VecDeque/HashMap/LruCache 白盒死分支，并在 jrt_tests.ts #138 锁定 ALLOWED_WHITEBOX_CONTAINERS 闭集拒绝。
+  - 第 0 步核对补充 #7 自别名探针实测记录：静态写法 v.extend_from_slice(v.as_slice()) 在现行借用规则下报 E0106_READONLY_PARAM_MUTATION（未新增语义）；jrt 底层直接自别名扩展在 jrt_tests.ts #138 验证长度翻倍、元素值精确且 0 泄漏。
+  - 业务裁定补记（Q1 = A）：f32/f64 按 P-37 v2 §3.5 落实 29 个数学方法、不新增 signum；BG4/BG5 状态已置“已修，待验收线关闭”，BG6 与 D338 已追加推进轨迹并保持开放待 Builtin-Prep-3 收口。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单编写口径与已拍板提案未核对一致：交接单 docs/handoff/T-20261202-builtin-prep-1.md 在转述 P-37 v2 时出现 3 处文本漂移（多写出未拍板的 signum 触发停单、将已有 Clone 实现的 heap i64 误举为非 Clone 反例、写了非 Jenny 语法的 (-5isize) 且未计入 64 位 usize/u64 透明等价对 M4 断言的影响），已将 signum 冲突升报待用户裁定并在请验收线确认项写明其余两处实测依据。
 

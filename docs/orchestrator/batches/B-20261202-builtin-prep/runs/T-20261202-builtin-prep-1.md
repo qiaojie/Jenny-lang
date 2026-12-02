@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-builtin-prep-1.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-builtin-prep
-- 工作分支：orch/T-20261202-builtin-prep-1；最新提交：5880209a
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 20m10s（Agent 20m10s + 测试 0s）；消耗：agy 470.2k · claude 3.01M ($1.91)
+- 工作分支：orch/T-20261202-builtin-prep-1；最新提交：8726a6c7
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h23m（Agent 1h23m + 测试 0s）；消耗：agy 1.08M · claude 3.01M ($1.91)
 
 ## 状态迁移
 
@@ -18,10 +18,19 @@
 | 2026-12-03 02:17:31 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；按推荐 |
 | 2026-12-03 02:18:54 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 fd225172 并推送 |
 | 2026-12-03 02:23:26 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-03 03:26:21 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 dafb1077 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 批次新种子 598707000 × 3000 次 fuzz 检出 1 例基线既有类型缺陷（种子 E0339/E0339-P54 经「删除实参」变异为 val prev: i64 = replace(mut a)，报 jrt：undefined 不能定型为 i64）：已在 git archive develop 导出副本按 checkerVerdict → load → drive 1:1 复现（DEVELOP checkerVerdict: accepted []，DEVELOP drive: illtyped），成因是 fuzz.ts withMain 剥离磁盘路径后 std.mem 未装载、gen.ts 仍将裸 replace 降级为 rt.memReplace，与本单根因独立且不在本单范围，已记入任务日志告知节供验收线按既有口径处理（不计入本单 soundness_defects）。
+- 同源连带修复 compiler/src/backend/js/gen.ts:5520（this.scalarOf(this.tyOf(c.target)) ?? this.exprScalar(c.target)），保障链式/字段/下标/返回 f32 接收者透传 scalarHint = "f32"（不丢失 Math.fround 窄化与 f32.clamp 前置宿主）。
+- 按交接单 §0 授权清理 compiler/runtime/gc_rt.ts 中 4 处已从前端移除的 VecDeque/HashMap/LruCache 白盒死分支，并在 jrt_tests.ts #138 锁定 ALLOWED_WHITEBOX_CONTAINERS 闭集拒绝。
+- 第 0 步核对补充 #7 自别名探针实测记录：静态写法 v.extend_from_slice(v.as_slice()) 在现行借用规则下报 E0106_READONLY_PARAM_MUTATION（未新增语义）；jrt 底层直接自别名扩展在 jrt_tests.ts #138 验证长度翻倍、元素值精确且 0 泄漏。
+- 业务裁定补记（Q1 = A）：f32/f64 按 P-37 v2 §3.5 落实 29 个数学方法、不新增 signum；BG4/BG5 状态已置“已修，待验收线关闭”，BG6 与 D338 已追加推进轨迹并保持开放待 Builtin-Prep-3 收口。
 
 ## 流程摩擦
 
