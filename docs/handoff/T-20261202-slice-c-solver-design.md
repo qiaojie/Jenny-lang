@@ -172,3 +172,21 @@
 - **说明：** 按复核报告修好 ?null 与数值字面量合流规则并手推 r01-r10/s01-s04；删掉 S-4 保持现行 2 条 E0345，不扩大范围
 - **拍板人与时间：** human，2026-12-02 18:05:16 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方 / 日期：** `agy-code`，2026-12-02（返工第 2 轮，按用户决策 `Q2` 选 A 与复核报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) 全部修订）
+- **交付物与提交：**
+  - 结构设计卡 v3：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（提交 `9c78a3af`）
+  - 任务日志更新：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（本提交）
+- **返工项全部闭环：**
+  1. **重写 `?null ⊔ ?int/?float` 规则 + 14 探针逐格手推**：§3.1.1～§3.1.4 与 §3.2 新增无自然型的 `Free(?opt_int)` / `Free(?opt_float)` 与 `hasNaturalType` 整侧门控，显式单列 `PeerEq` 与 `Coalesce`（兄弟字面量自然型不约束 `null`；由外部约束决定可空接受、非可空报 `E0345` 或无约束报 `E0312`），同步更新 §3.5、`FC-4`/`FC-5`、`M1-3` 与 `C-1` 单测清单，并在 §3.1.3 表 2 逐格手推 `rework/r01`～`r10` 与 `s01`～`s04` 共 14 个探针（与 `HEAD = b0381a12` 及 `s03` 的 `Q1` 选 A 逐格吻合）。
+  2. **删掉未经批准的 S-4 收敛，保持 `s04` 现行 2 条 `E0345`**：从卷首定位铁律、§3.5 封闭清单与 §5.1 `C-2` 白名单彻底移除 S-4，在 §3.1.3 规则 N.2 与 §3.5 明确无外层 `want` 的 `if` 壳保持壳级 + 叶子 2 条 `E0345`，不扩大本切片范围。
+  3. **修正三处小误**：`C-2` 白名单第 3 项探针名修正为 `d348_shell_cast_recv.jn`；`C-3` 白名单第 4 项、§3.5 与日志中 `D318` 描述修正为“类型集形参上的用户 `impl` 关联函数 `T.mk(...)`”；卷首定位铁律与封闭清单同步收口。
+- **自检实测：**
+  - `bash docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/run.sh`：10/10 探针在 `HEAD = b0381a12` 实测结果与设计卡 §3.1.3 表 2 完全一致，另补跑 54 个相关边界用例全部吻合；
+  - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**；
+  - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态复跑通过（退出码 `0`）；零源码改动，无需更新台账。
