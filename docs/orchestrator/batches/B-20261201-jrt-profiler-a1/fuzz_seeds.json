@@ -17,6 +17,12 @@
       "task_id": "T-20261201-jrt-profiler-a1",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-02T11:33:35.266Z"
+    },
+    {
+      "seed": 339000002,
+      "task_id": "T-20261201-jrt-profiler-a1",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-02T12:16:59.173Z"
     }
   ]
 }
