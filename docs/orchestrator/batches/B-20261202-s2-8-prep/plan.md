@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
-| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
+| T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
 | T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
 | T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
@@ -27,6 +27,7 @@
 | P01 | T-20261202-s2-8-1-audit-next07 | claude 撞上额度上限（You've hit your 5-hour limit · resets 3:20am (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261202-s2-8-1-audit-next07.md](issues/T-20261202-s2-8-1-audit-next07.md) | — |
 | P02 | T-20261202-s2-8-1-audit-next07 | 【流程摩擦·claude-acceptance·独立验收与对齐基准】编排提示词的台账收尾口径要求在交接单点名的台账条目末尾追加“已验收”，默认该条目由本单关闭； | 低 | 已处理 | [issues/T-20261202-s2-8-1-audit-next07.md](issues/T-20261202-s2-8-1-audit-next07.md) | — |
 | P03 | T-20261202-s2-8-2-next05-closeout | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 与“用户已定”第 2 条（来源是 s2_8_promotion_plan. | 低 | 已处理 | [issues/T-20261202-s2-8-2-next05-closeout.md](issues/T-20261202-s2-8-2-next05-closeout.md) | — |
+| P04 | T-20261202-s2-8-2-next05-closeout | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §4 要求撤回变异精准变红，但 tests/runtime/exec_test | 低 | 已处理 | [issues/T-20261202-s2-8-2-next05-closeout.md](issues/T-20261202-s2-8-2-next05-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -132,6 +133,30 @@
 - **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-s2-8-2-next05-closeout。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 8m27s
 - **相关产出**：提交 `211227ac`
+
+#### 步骤 6：独立验收（PASS_WITH_NOTES）（2026-12-03 04:24:41 +09:00）
+
+- **做了什么**：这一单把用户 12 月 2 日拍板的四项决定写进了规范，都是追认编译器现在的行为，没有改编译器：rcheck 里只认下标和字段取借用；句柄的 weak/is_borrowed 以及普通对象的方法不能当可写位置的前缀，统一报 E0348；两条没人实现的承诺从规范里删掉。同时 next/05 里的示例都改成了可以自动检查的形式，并加进零欠账门禁。我写了 21 个探针，覆盖本地、导入、模块限定、同名方法、蓝图配对等五个维度，都和规范一致。又故意把相关检查逐个撤掉，测了 10 次，每次都有测试报错，说明这些测试确实起作用。放行，但有几件事要留意：Arena 的 p.get()?.f = v 报哪个码（G-53）还要用户拍板；编译器里有一段报错文案没改，下次改到那个文件时一起改；回归清单里的语料条数要等波次出口时刷新。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 7m21s · 测试耗时 6m10s · Token 9.11M（in 130 / out 38.2k / think 8.7k / cache 8.90M） · $3.98 · 67 轮
+- **相关产出**：提交 `9a8b7012` · [docs/tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md](../../../tests/2026-12-02_s2_8_2_next05_closeout_acceptance.md) · [docs/tests/2026-12-02_s2_8_2_next05_closeout_probes/H01_local_weak/Tapestry.toml](../../../tests/2026-12-02_s2_8_2_next05_closeout_probes/H01_local_weak/Tapestry.toml)（共 49 个探针文件） · [docs/handoff/T-20261202-s2-8-2-next05-closeout.md](../../../handoff/T-20261202-s2-8-2-next05-closeout.md)
+
+#### 步骤 7：验收前合并基准并解冲突（1 个文件）（2026-12-03 04:28:04 +09:00）
+
+- **做了什么**：develop 合进来时只有回归清单这一份文档冲突。原因是本单和另一单（内建函数准备那一单）都在同几行开头写了自己的测试数字。我把两边的记录都留下了，并在合并后的代码上重跑了这几项，把实测数字写在最前面，比如运行测试现在是 167 个全过，包含两边新增的用例。合并没有改动任何代码或规范，四项一致性检查和类型检查都通过，可以进入正式验收。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m18s · 测试耗时 0s · Token 3.34M（in 30 / out 10.6k / think 3.1k / cache 3.29M） · $1.19 · 16 轮
+- **相关产出**：提交 `897a0ec5`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-12-03 04:38:03 +09:00）
+
+- **做了什么**：这一轮把最新的 develop 合进本单之后又查了一遍，实施方在上一轮验收后没有再改东西。合并只在回归清单这份文档上有冲突：两单都往同几格写了测试数字，两边都留下了，并补上了合并后重跑的数字。合并后全量回归 45 项都过；21 个探针仍然全部符合规范；我又故意撤掉两处检查，对应的测试都报错了，说明锁定还在。所以维持“已验收”。G-53 那条 Arena 报码分歧还等您拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m18s · 测试耗时 8m39s · Token 1.78M（in 14 / out 7.5k / think 783 / cache 1.75M） · $0.70 · 8 轮
+- **相关产出**：提交 `831c2b57` · [docs/tests/2026-12-02_s2_8_2_next05_closeout_acceptance_rework.md](../../../tests/2026-12-02_s2_8_2_next05_closeout_acceptance_rework.md) · [docs/handoff/T-20261202-s2-8-2-next05-closeout.md](../../../handoff/T-20261202-s2-8-2-next05-closeout.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-03 04:38:05 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（b727ddf0，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `b727ddf0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -158,17 +183,29 @@
 
 #### T-20261202-s2-8-2-next05-closeout · S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 39m39s（Agent 31m12s + 测试 8m27s）
-- **累计 Token 与费用**：agy 532.8k · claude 2.48M ($1.71)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h6m（Agent 43m9s + 测试 23m16s）
+- **累计 Token 与费用**：agy 532.8k · claude 16.72M ($7.59)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-2-next05-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [详细流水](runs/T-20261202-s2-8-2-next05-closeout.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 15 项）**：
   - 交接单与计划文档将 E0348 全名误写为未登记名 E0348_INVALID_LVALUE 且漏写 `?`，已按 next/08 真值源与核对补充 #1 统一落地为 E0348_TYPE_NOT_PROVABLE 与 `.name()?` 形态，并在 spec_gap_ledger.md G-50 格注明拍板原文差异。
   - 本单严守“不改编译器语义检查代码”边界，未改动 call_sig.ts:960/971 仍含“规范未规定其余写法的诊断码”的报错文案，已按核对补充 #4 在 spec_gap_ledger.md G-50 格登记残留项与退役时机（下次触碰 call_sig.ts 时改为引用 core/02 §3.5）。
   - 按核对补充 #3 与全量语料实测评估，未将 E0335 纳入 corpus.ts MEMORY_CODES（纳入会造成 30 条既有静态语料误判 suspectedFalseReject），改由 s2_8_bypass_tests.ts 4 组默认/严格双模式用例覆盖 E0335 运行期后果。
   - 按核对补充 #5 实测发现 Arena 指针经 `.get()?` 作位置调用前缀（p.get()?.f = v）在现行编译器报 E0324，与 core/02 §3.5 写明的 E0106 不一致，已通过 ledger_seq.ts 取号新登记 spec_gap_ledger.md G-53 交用户裁定，本单不解决。
-- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 新登台账 G-53（实施方经 ledger_seq 领号，验收线远端 peek 已核实归属本单，探针 H17 复现）：Arena 指针 p.get()?.f = v 现行编译器报 E0324，core/02 §3.5 写 E0106，两者不一致，待用户裁定。
+  - call_sig.ts placeCallType 两处 E0348 报错文案（L960/L971）和函数注释（L945–946）仍写“规范未规定诊断码 / 登记待用户裁定”，已记在 G-50，下次碰这个文件时改为引用 core/02 §3.5。
+  - next/05 段#7 的 skip=m6 块没有补 Session 桩；现在按 skip=m6 口径能通过，M6 放开后会多报 E0347，到时要补桩并改成 expect=E0704。
+  - regression_catalog.md §1 E16 的文字数字还是合入前的 2896 条（合入后实测 2929，develop 侧原本就写 2893，同样滞后）；--catalog 不核对数字，建议波次出口统一刷新。
+  - s2_8_promotion_plan S2.8-4 第 ③ 条的 defect_ledger RISK-1 清理本单已经做完，S2.8-4 开单时可以划掉。
+  - 实施日志里的 E16 2896 / E23 607 是合入 develop 前（7f8cc39a）的实测，事实块 2929 / 615 是合入后的数字；差额来自 develop 新增的 49 个语料文件，不是虚报。
+  - regression_catalog.md 的 E15/E16/E20/E23/E24 五行，在最前面补写了合并 b81bb302 之后的实测数字：E15 204 条，E16 2937 条（run 2915/2915），E20 167 通过（编号 #164～#167 是本单的 4 组用例），E23 接受且干净 617，E24 默认种子缺陷 0/0。这样也纠正了此前 E16 文字数字滞后的问题。
+  - G-53 还开着，等用户裁定：Arena 的 p.get()?.f = v，编译器现在报 E0324，core/02 §3.5 写的是 E0106。
+  - call_sig.ts 里的 E0348 报错文案和函数注释仍写“规范未规定”，按 G-50 定的时机退役：下次改这个文件时改为引用 core/02 §3.5。
+  - next/05 的 skip=m6 块还没补 Session 桩，等 M6 放开时要补桩并改成 expect=E0704。
+  - regression_catalog.md 的 E16 数字之前停在旧值，这次解冲突时已改成合并后实测的 2937 条，上一轮这条提醒可以关掉了。
+- **流程摩擦（供后续优化流程，共 2 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §1 与“用户已定”第 2 条（来源是 s2_8_promotion_plan.md §4 Q2 拍板文本）点名要写“E0348_INVALID_LVALUE”，但 next/08 登记表没有这个名字，按铁律 2 也写不进规范。只读核对时按验收 SOP §6.1 的“交接单错漏裁断”放行，改用登记表里的现名；问题出在计划起草阶段：选项文本没有对照注册表核对全名，用户就按错的名字拍了板。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §4 要求撤回变异精准变红，但 tests/runtime/exec_tests.ts 遇到第一个失败就退出。jrt 侧变异（V4/V5）先被更早的既有用例拦下，看不出本单新增用例是否独立锁住；验收线临时写了只跑 S2.8-2 四组用例的运行器复测（测完已删）。建议 exec_tests 支持按名字过滤或失败后继续。
 
 #### T-20261202-s2-8-3-next04-cross-sync · S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46）
 
