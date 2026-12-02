@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
+| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261202-d332-release-abort | 验收线退回：新增 E18（或 E20 .jn，要过检查器零诊断前置）用例，让出队对象的钩子故障不经 dropValue("rec")、直达 gcRelease  | 低 | 待处理 | [issues/T-20261202-d332-release-abort.md](issues/T-20261202-d332-release-abort.md) | — |
+| P01 | T-20261202-d332-release-abort | 验收线退回：新增 E18（或 E20 .jn，要过检查器零诊断前置）用例，让出队对象的钩子故障不经 dropValue("rec")、直达 gcRelease  | 低 | 已处理 | [issues/T-20261202-d332-release-abort.md](issues/T-20261202-d332-release-abort.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -106,6 +106,12 @@
 - **做了什么**：这轮返工只补了测试锁和文档说明，运行时实现一行未动。针对上次验收发现的两个测试缺口，我们在单元测试里新增了带析构钩子的托管枚举用例，让二次故障不经结构体层、直接打进归零释放本层分支，并且把端到端用例改成内联构造确保真正走析构队列；在导出副本上实测两刀撤回变异都精准变红，新端到端用例在基线上也会明确失败。全量 44 项回归、清单校验和预检都全部通过并已提交，可以交给验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m3s · 测试耗时 0s · Token 127.7k（in 99.6k / out 28.1k / think 6.2k / cache 13.64M） · 3 轮
 - **相关产出**：提交 `98def62c` · [docs/log/tasks/T-20261202-d332-release-abort.md](../../../log/tasks/T-20261202-d332-release-abort.md) · [docs/handoff/T-20261202-d332-release-abort.md](../../../handoff/T-20261202-d332-release-abort.md)
+
+#### 步骤 7：主控预检与全量回归（2026-12-02 14:01:02 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-d332-release-abort。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m28s
+- **相关产出**：提交 `e0b3e8d9`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -113,8 +119,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d332-release-abort · D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h11m（Agent 57m40s + 测试 13m48s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h15m（Agent 57m40s + 测试 18m16s）
 - **累计 Token 与费用**：agy 893.3k · claude 7.75M ($5.12)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d332-release-abort.md) · [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [详细流水](runs/T-20261202-d332-release-abort.md)
 - **需你留意的任务事项（共 4 项）**：
