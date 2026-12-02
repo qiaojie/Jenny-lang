@@ -27,7 +27,7 @@
 | 导出副本 `regress` | 45 / 45 通过（183.6 秒），退出码 0 |
 | 导出副本 `regress --catalog` | 309 / 309 一致，退出码 0 |
 | `docs_audit` | 失效链接 0（206 个文件） |
-| `preflight --task … --base develop` | 见文末“preflight”一节 |
+| `preflight --task … --base develop` | 退出码 0（详见文末） |
 
 **实现前红格**（`develop` @ `b6bd34cf` 导出副本 + 新测试文件；为了能加载测试，给旧代码补了只导出、不实现的桩：`withAgentShellTimeouts` 原样返回，`decidedNotesForAccept` 沿用旧逻辑）：`v1` 红 15 条（审计 a×3、b、c、d1、d2、e1、e2、f1、f2、f4、f5，超时 g1、g2），`v1_1` 红 6 条（用例组 27 全红）。旧代码上仍然通过的 3 条（d3、d4、f3）是防回归断言：健全性硬红线、R5b 不漏、不给 `--kinds` 时保持旧口径。
 
@@ -106,4 +106,5 @@
 
 ## preflight
 
-（待提交任务日志后实测）
+- `node tools/preflight.ts --task T-20261202-orch-wave2-friction --base develop`：首次退出码 1。第 2 项说交接单点名了 `D334`，但日志没写“无需更新台账”；补上这句后复跑，退出码 0（1–5 PASS，6–9 SKIP：改动未触及 `compiler/`、`library/`、规范与 `formal/`）。
+- 唯一一条 WARN 来自另一个批次 `B-20261202-std-prep-frontend` 的 `plan.md` 状态列，与本单无关，没有改。
