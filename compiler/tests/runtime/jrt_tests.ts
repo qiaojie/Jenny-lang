@@ -7420,13 +7420,20 @@ test("D332：gcRelease/dropValue(rec) 二次故障即停、自身致命照报原
     assert.equal(rt.endGcDomain().terminalPhase, "Fatal");
   }
 
-  // 5) MR4 方向 B（杀 V3b）：外层故障拆除态下释放无故障 gc 对象后，必须恢复外层拆除态（后续外层局部再抛新故障仍须升格）
+  // 5) MR4 方向 B（杀 V3b）：外层故障拆除态下释放无故障 gc 对象后，必须恢复外层拆除态
+  // （后续外层作用域析构 outerBomb 抛新故障时须在 exit 本层立即升格中止，outerAfter 绝不得运行）
   {
     const rt = new Runtime(100_000, { gcAuditMode: "off" });
     const depth0 = 0;
     const tmp0 = rt.tmark();
     rt.enter();
     const seen: string[] = [];
+    rt.defineType("OuterAfterV3b", {
+      fields: ["x"],
+      hook: () => {
+        seen.push("outer_after");
+      },
+    });
     rt.defineType("OuterBombV3b", {
       fields: ["x"],
       hook: () => {
@@ -7440,18 +7447,20 @@ test("D332：gcRelease/dropValue(rec) 二次故障即停、自身致命照报原
         seen.push("safe_gc");
       },
     });
+    rt.decl("outerAfter", rt.rec("OuterAfterV3b", { x: rt.int(0n, "i64") }, S), true, S);
     rt.decl("outerBomb", rt.rec("OuterBombV3b", { x: rt.int(1n, "i64") }, S), true, S);
     rt.enter();
     const safeGc = rt.gcAlloc("SafeGcV3b", rt.rec("SafeGcV3b", { x: rt.int(2n, "i64") }, S), S);
     rt.decl("safeGc", safeGc, true, S);
-    // 第 1 步故障退栈：先退出内层作用域释放无故障 safeGc，再退出外层作用域析构 outerBomb
+    // 第 1 步故障退栈：先退出内层作用域释放无故障 safeGc，再退出外层作用域析构 outerBomb；
+    // 若 gcRelease 退出误清 teardownFaulting，外层 exit 会把 outerBomb 当首故障并继续运行 outerAfter！
     const out = rt.unwindForFaultTeardown(depth0, tmp0, new Fault("INITIAL_FAULT", "主代码首故障", S), S);
-    assert.equal(
-      out.fault,
-      "FAULT_DURING_TEARDOWN",
-      "V3b：无故障 gcRelease 退出时必须恢复外层 teardownFaulting/inFlightTeardownFault，外层 outerBomb 须升格 FAULT_DURING_TEARDOWN",
+    assert.equal(out.fault, "FAULT_DURING_TEARDOWN");
+    assert.deepEqual(
+      seen,
+      ["safe_gc", "outer_bomb"],
+      "V3b：无故障 gcRelease 退出须恢复外层拆除态，outerBomb 在 exit 本层即升格中止，outerAfter 绝不得运行",
     );
-    assert.deepEqual(seen, ["safe_gc", "outer_bomb"]);
     rt.closeGcDomain();
   }
 
