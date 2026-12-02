@@ -55,3 +55,17 @@
   4. 影响面：基准 `cfec213f` vs 实现提交 6878 个可比文件零变化（两档）；新增 `E0204` 只出现在本单 49 条新语料上。
 - **偏离设计卡：** 入口模块 σ 改按位置键对上（`check_file` 另解析语法树所致）、补齐遍加身份戳回滚、配对另一侧延后到以其为入口的检查——均记入设计卡 §10.10，请验收线复核。
 - **交接：** 台账新登记 5 项已领号 `D342`～`D346`（用户 2026-12-02 同意领号）；`D342` 分支臂尾 `READ_MOVED` 是 🔴 基线健全性缺陷，用户定另行排期单开小单（已记入待办总表 §1）；尾逗号提示另开小单。
+
+---
+
+## 验收结论（agy-acceptance，2026-12-02）
+
+- **结论：** 退回返工
+- **验收报告：** [`docs/tests/2026-12-02_dropeff_inference_acceptance.md`](../tests/2026-12-02_dropeff_inference_acceptance.md)（基准 `cfec213f`，验收对象 `008803fc`，独立 Fuzz 种子 `20280031`）
+- **门禁与裁定复核：** `preflight`、`regress --catalog`（309/309）、`regress --full --with-cli`（44/44，`E16x` 2844×6 差异 0）、`impact_scan`（两档 6878 可比零变化）、`skip_gate --census`（四类零新增）、`fuzz --seed 20280031`（缺陷 0/0）及用户裁定 `Q1-A` / `Q2-A` 对齐均通过。
+- **阻断性返工 5 项（均按根因修，禁逐语法形状打补丁，复现探针见验收报告 §3～§5）：**
+  1. **`B1`（Major 健全性漏报——未被移交位认领的 `own` 与无 `own` 子绑定的消费解构漏记析构点）**：裸语句 `own r`、只读投影 `(own r).fd`、以及不含 `own` 子绑定的消费解构 `val _: Res = own r` / `val (x, _) = own t` / `val Box1 { v: _ } = own b` / `if (own p) is Pair.Two(n, _)` / `match own p` 均将源绑定置 `mayLive = false` 却未记 `DropFact`（`allow_effects = []` 下 `jenny check` 零诊断，`jenny run` 实跑触发 `Res.drop` 输出 `drop`）。须统一保证每次 `own` 移出要么由移交接收位认领，要么未认领整值及 `keep = []` 消费剩余计入析构点。
+  2. **`B2`（Major 健全性漏报 + 非入口误报——维 2 与维 3 泛型调用/函数值管道分叉）**：① `recordOpOrMethodOnRecv` 未读算符节点已有的 `inst.call` 登记 `genericCalls`，致 `==` / `+` / `-` / `[]` / `[]=` 等泛型 `@operator` 的 `dropCalls` 全漏（`a.eq(b)` 报 `E0204` 而 `a == b`、`s[0] = own r` 零诊断）；② 值位 `FieldExpr` 的 `mod.fn`（`val cb: fn(own lib.Res) -> void = lib.hold`）漏登 `genericCalls`（裸名 `hold` 报而 `lib.hold` 零诊断）；③ `CallExpr` 未识别 `mod.Type.fn(...)`（`lib.Holder.eat(123)`）且兜底分支漏传 `x.inst?.call`，在非入口子模块触发 FC-5 全钩子误报 `E0204`。
+  3. **`B3`（Major 跨包职责倒置 + `E0506` 漏报——Trait 默认方法体内 `Self` 析构污染上游包）**：`selfTypesOf` 将全包图所有 `impl` 目标的钩子直接挂到上游 `TraitDecl` 默认方法节点上，导致上游零依赖纯包 `tr`（`allow_effects = []`）定义 `fn consume(own self) -> void {}`、下游包写 `impl Sink for WrapRes {}` 时，不在下游 `impl` 报 `E0506`，反而在上游 `tr/pkg.jni` 错报 `E0204`。`Trait` 默认方法体的 `Self`（及 `Self.Assoc`）须按参数化 `dropCalls` 建模并在调用点与未覆写 `impl` 的 `E0506` 处实例化。
+  4. **`B4`（Major 规范符合度——`core/04` §5.4 跨包门禁 1b 提供包取错）**：直接依赖 `mid` 自身定义公开复合类型 `pub struct OuterWrap { inner: lib.Res }`（非门面重导出），`app` 对 `mid` 依赖边授 `[]` 并析构 `mid.OuterWrap` 时，Gate 1b 查内层 `lib` 得 `undefined` 漏报 `E0204`。析构边须保留被析构类型的提供包身份，按“持有方 → 提供该类型的直接依赖边”核对配额。
+  5. **`B5`（Major 撤回变异 5 刀存活）**：单点撤回 `W1`（`T ! E` 上 `?.` 失败出口边）、`W2`（`placeCall` `get_mut()?.f = v` 覆写）、`W3`（`CatchExpr` `valueFromCond` 临时值转发）、`W4`（Gate 1b 析构边 `stdGrant` 回退）、`W5`（`*g = v` 写穿覆写）在 `dropeff_tests` + 2844 条语料下全部存活；须逐分支补齐证人用例并在导出副本确认撤回变红（返工新 Fuzz 种子请从 `docs/tests/fuzz_seeds.json` 的 `next_seed` 领号）。
