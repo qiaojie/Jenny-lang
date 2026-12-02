@@ -1,0 +1,106 @@
+// 第 0 步基线复现探针（HEAD @ bb865254）
+// 覆盖 D342 全部 5 类产值壳/短路点位 + return r catch _ { r2 } 实测 [UAF] 冲突
+// 基线 check：零诊断通过；基线 run：以下测试全部触发 jrt 内存违例（[READ_MOVED] / [DOUBLE_DROP] / [UAF]）
+
+struct Res { p: heap i64 }
+error MyErr { Fail }
+enum Wrap { One(Res), Empty }
+fn mk() -> Res { return Res { p: new heap 42 } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn ret_if_ro(r1: Res, own r2: Res, c: bool) -> Res { return if c { r1 } else { r2 } }
+
+test "1_val_if_read_moved" {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val y: Res = if true { r1 } else { r2 }
+  assert(peek(y) + peek(r1) == 84)
+}
+
+test "2_peek_if_read_moved" {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val a: i64 = peek(if true { r1 } else { r2 })
+  assert(a + peek(r1) == 84)
+}
+
+test "3_ret_if_ro_double_drop" {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val y: Res = ret_if_ro(r1, own r2, true)
+  assert(peek(y) == 42)
+}
+
+fn ret_match_borrow(w: Wrap) -> Res {
+  val r2: Res = mk()
+  return match w {
+    Wrap.One(r) -> r
+    Wrap.Empty -> r2
+  }
+}
+
+test "4_ret_match_borrow_double_drop" {
+  val w: Wrap = Wrap.One(mk())
+  val y: Res = ret_match_borrow(w)
+  assert(peek(y) == 42)
+}
+
+fn ret_catch_owned() -> Res {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  return r catch _ { r2 }
+}
+
+test "5_ret_catch_owned_uaf_gen_conflict" {
+  val y: Res = ret_catch_owned()
+  assert(peek(y) == 42)
+}
+
+fn ret_qq_owned() -> Res {
+  val o1: Res? = mk()
+  val r2: Res = mk()
+  return o1 ?? r2
+}
+
+test "6_ret_qq_owned_uaf" {
+  val y: Res = ret_qq_owned()
+  assert(peek(y) == 42)
+}
+
+fn coalesce_twice() -> i64 {
+  val o: Res? = mk()
+  val a: Res = o ?? return 0
+  val b: Res = o ?? return 0
+  return peek(a) + peek(b)
+}
+
+test "7_coalesce_twice_double_drop" {
+  assert(coalesce_twice() == 84)
+}
+
+test "8_catch_no_own_cond_double_drop" {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  val y: Res = r catch _ { own r2 }
+  assert(peek(y) == 42)
+}
+
+test "9_discard_catch_double_drop" {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  r catch _ { r2 }
+  assert(true)
+}
+
+test "10_discard_qq_double_drop" {
+  val o1: Res? = mk()
+  val r2: Res = mk()
+  o1 ?? r2
+  assert(true)
+}
+
+test "11_field_on_if_read_moved" {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val x: i64 = *(if true { r1 } else { r2 }).p
+  assert(x + peek(r1) == 84)
+}
