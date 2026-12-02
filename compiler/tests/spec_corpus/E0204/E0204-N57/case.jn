@@ -1,0 +1,13 @@
+// case: E0204-N57
+// spec: core/04 §5.4 计入点第 5 行：非入口模块里的用户算符 `a == b`（T = Res）同样按实例化计入（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+import sub
+pub fn root() -> bool {
+  return sub.go()
+}

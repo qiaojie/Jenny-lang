@@ -9,7 +9,7 @@ import { lex } from "../../src/frontend/lexer.ts";
 import { parseTokens } from "../../src/frontend/rd_parser.ts";
 import { loadPackage } from "../../src/module/package.ts";
 import { checkModuleReport } from "../../src/sema/check.ts";
-import { inferEffects, NO_SIGMA, type EffectReport } from "../../src/verify/effect_inferencer.ts";
+import { dropEdgeGrant, inferEffects, NO_SIGMA, type EffectReport } from "../../src/verify/effect_inferencer.ts";
 import { resetSkips, skipEvents } from "../../src/verify/skip_audit.ts";
 import { checkFile } from "../../src/check_file.ts";
 import { resetCompilerState } from "../../src/state_reset.ts";
@@ -202,4 +202,39 @@ test("D133-7 补齐遍不留身份副作用：以未导入的配对蓝图为入�
   // E0317-N21：配对签名一致——两个兄弟蓝图入口都不报
   for (const f of ["E0317/E0317-N21/a.jni", "E0317/E0317-N21/b.jni"]) assert.deepEqual(codesOf(f), [], `${f} 不应报 E0114`);
   resetCompilerState();
+});
+
+test("D133-8 trait 默认体的 Self 析构是参数化依赖（返工 B3）：默认方法摘要 dropCalls 含 Self、推导集为空；调用点按接收者实例化", () => {
+  const { eff, codes } = run(`
+pub trait Sink {
+  fn consume(own self) -> void { }
+}
+pub struct WR { r: Res }
+pub struct WP { n: i64 }
+impl Sink for WR {}
+impl Sink for WP {}
+pub fn useWR() -> void {
+  val w: WR = WR { r: mk() }
+  w.consume()
+}
+pub fn useWP() -> void {
+  val w: WP = WP { n: 1 }
+  w.consume()
+}
+`);
+  assert.deepEqual(codes, []);
+  assert.deepEqual(dropCallsOf(eff, "consume"), ["Self"]);
+  assert.deepEqual(setOf(eff, "consume"), []);
+  assert.deepEqual(setOf(eff, "useWR"), ["IO"]);
+  assert.deepEqual(setOf(eff, "useWP"), []);
+});
+
+test("D133-9 门禁 1b 析构边配额（返工 B4 / W4）：提供包是直接依赖取该边；是 std 时回退到 std 依赖条目；都没有不核对", () => {
+  const edges = new Map([["mid", new Set<string>()]]);
+  const stdGrant = new Set(["IO"]);
+  const stdPkgs = new Set(["std"]);
+  assert.deepEqual([...(dropEdgeGrant("mid", edges, stdGrant, stdPkgs) ?? ["<none>"])], []);
+  assert.deepEqual([...(dropEdgeGrant("std", edges, stdGrant, stdPkgs) ?? ["<none>"])], ["IO"]);
+  assert.deepEqual([...(dropEdgeGrant("std", undefined, new Set<string>(), stdPkgs) ?? ["<none>"])], []);
+  assert.equal(dropEdgeGrant("lib", edges, stdGrant, stdPkgs), undefined);
 });

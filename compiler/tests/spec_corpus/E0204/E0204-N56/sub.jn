@@ -1,0 +1,5 @@
+module sub
+import util
+import lib.{Res, mk}
+
+pub fn z() -> void { }

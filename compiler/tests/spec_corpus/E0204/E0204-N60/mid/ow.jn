@@ -1,0 +1,5 @@
+module mid.ow
+import lib.{Res, mk}
+
+pub struct OuterWrap { inner: Res }
+pub fn mkow() -> OuterWrap { return OuterWrap { inner: mk() } }

@@ -1,0 +1,24 @@
+// case: E0204-P26
+// spec: core/04 §5.4 反例对照（N44～N50）：`own r` 进移交位（绑定初值、return、own 实参、结构体字段、容器 push）都被认领，不计析构点（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 驱动构造不出跨包私有字段类型 Res 的实参
+
+module case
+import lib.{Res, mk}
+
+struct Hold { fd: i64, r: Res }
+fn mkh() -> Hold { return Hold { fd: 1, r: mk() } }
+enum Pair { Two(i64, Res), One }
+fn keep(own r: Res) -> Res { return own r }
+pub fn root(mut v: Vec<Res>) -> Hold {
+  val a: Res = mk()
+  val b: Res = own a
+  v.push(own b)
+  val c: Res = mk()
+  val d: Res = keep(own c)
+  v.push(own d)
+  val e: Res = mk()
+  return Hold { fd: 1, r: own e }
+}

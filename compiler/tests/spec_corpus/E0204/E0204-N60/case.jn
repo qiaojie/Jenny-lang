@@ -1,0 +1,12 @@
+// case: E0204-N60
+// spec: core/04 §5.4 门禁 1b：直接依赖 mid 提供的公开类型 OuterWrap 含 lib.Res 成员（非重导出），析构点取持有方到 mid 的边（授予 []），私有成员的钩子也算（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import mid.{OuterWrap, mkow}
+
+pub fn root() -> void {
+  val w: OuterWrap = mkow()
+}

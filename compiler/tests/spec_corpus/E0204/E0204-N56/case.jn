@@ -1,0 +1,14 @@
+// case: E0204-N56
+// spec: core/04 §5.4 计入点第 5 行：模块限定的泛型函数作值 `util.hold` 与裸名作值同构，实例化未知按保守展开（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+import util
+pub fn root() -> void {
+  val cb: fn(own Res) -> void = util.hold
+  cb(mk())
+}

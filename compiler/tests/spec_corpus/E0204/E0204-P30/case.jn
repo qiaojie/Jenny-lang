@@ -1,0 +1,19 @@
+// case: E0204-P30
+// spec: core/04 §5.4 反例对照（N61）：`T?` 上的 `?.` 只在表达式内短路，不是函数出口（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+struct P { fd: i64 }
+fn getn(c: bool) -> P? {
+  if c { return null }
+  return P { fd: 1 }
+}
+pub fn root(c: bool) -> Res {
+  val r: Res = mk()
+  val x: i64? = getn(c)?.fd
+  return own r
+}

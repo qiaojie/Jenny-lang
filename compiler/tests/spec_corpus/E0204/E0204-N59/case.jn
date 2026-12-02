@@ -1,0 +1,19 @@
+// case: E0204-N59
+// spec: core/04 §5.4 计入点第 5 行：经约束调用 `t.consume()`（T: Sink）到达默认体，Self = T，再按调用点 T = WR 实例化（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204, E0506
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+import tr.{Sink}
+
+struct WR { r: Res }
+struct WP { n: i64 }
+impl Sink for WR {}
+impl Sink for WP {}
+fn mkwr() -> WR { return WR { r: mk() } }
+fn use<T: Sink>(own t: T) -> void { t.consume() }
+pub fn root() -> void {
+  use(mkwr())
+}

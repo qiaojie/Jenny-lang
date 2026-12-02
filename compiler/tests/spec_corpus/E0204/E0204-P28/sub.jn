@@ -1,0 +1,7 @@
+module sub
+import util
+import lib.{Res, mk}
+
+pub fn go() -> void {
+  util.Holder.eat(123)
+}

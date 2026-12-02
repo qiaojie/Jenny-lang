@@ -1,0 +1,14 @@
+// case: E0204-N63
+// spec: core/04 §5.4 计入点第 3 行：解引用写穿 `*g = …` 覆写句柄表项，旧 Hd（成员 Res）析构（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+struct Hd { r: Res }
+pub fn root(h: handle(own) Hd) -> void ! HandleError {
+  var g: borrow(mut) Hd = h.get_mut()?
+  *g = Hd { r: mk() }
+}
