@@ -1,0 +1,14 @@
+// case: E0204-N41
+// spec: core/04 §5.4 计入点第 4 行：Vec<T>.truncate 的 drops(T)，T = Res（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  var v: Vec<Res> = Vec.new()
+  v.push(mk())
+  v.truncate(0)
+}

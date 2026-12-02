@@ -1,0 +1,14 @@
+// case: E0204-N40
+// spec: core/04 §5.4 计入点第 5 行：两层泛型转发 fwd<U> → hold<T>，dropCalls 逐层实例化到 Res（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+fn hold<T>(own x: T) -> void { }
+fn fwd<U>(own y: U) -> void { hold(own y) }
+pub fn root() -> void {
+  fwd(mk())
+}

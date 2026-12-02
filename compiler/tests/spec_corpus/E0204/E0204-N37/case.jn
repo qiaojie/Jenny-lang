@@ -1,0 +1,12 @@
+// case: E0204-N37
+// spec: core/04 §5.4 DropEff 成员并：定长数组 [2]Res 的元素（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val a: [2]Res = [mk(), mk()]
+}

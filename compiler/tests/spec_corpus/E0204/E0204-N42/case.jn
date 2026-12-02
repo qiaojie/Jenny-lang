@@ -1,0 +1,10 @@
+// case: E0204-N42
+// spec: core/04 §5.4 补齐遍（设计卡 §10.2）：清单登记、入口未导入的本包模块 case.helper 里的块尾析构同样计入本包推导集（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> i64 { return 1 }

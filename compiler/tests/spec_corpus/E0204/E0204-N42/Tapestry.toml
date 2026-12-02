@@ -1,0 +1,9 @@
+# D133：根包授予为空；依赖包 lib 授予 IO。本包模块 helper 经 [modules] 登记、入口 case.jn 不导入它——它的析构点仍计入本包推导集
+[package]
+allow_effects = []
+
+[modules]
+helper = { path = "helper.jn", vis = "pkg" }
+
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }

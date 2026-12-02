@@ -1,0 +1,16 @@
+// case: E0204-N39
+// spec: core/04 §5.4 计入点第 1 行：闭包体内的局部在闭包体出口析构（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> i64 {
+  val f = fn() -> i64 {
+    val r: Res = mk()
+    return 1
+  }
+  return f()
+}

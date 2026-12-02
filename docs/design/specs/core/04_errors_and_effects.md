@@ -306,7 +306,7 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 
 现行编译器不把析构钩子计入效果推导：lib 授予 `IO`、根包授予 `[]` 时，持有 `lib.Res` 的函数零诊断，但钩子确实执行 `IO`。这是阶段 1 起就存在的 `E0204` 漏报（36 号 🟠-1），主柄 `handle(own) T` 让它更容易发生。本节补上这条规则，与 P-20 同批落地。
 
-> **落地状态（2026-12-02，台账 `D133`）**：计入点已在编译器实现（[`T-20261112-dropeff-inference`](../../../log/tasks/T-20261112-dropeff-inference.md)，设计见[设计卡](../../../plan/dropeff_inference_design.md)，自检通过，待独立验收）：所有权检查器沿控制流边记析构点事实（σ），`verify/effect_inferencer.ts` 按 `DropEff(T)` 把钩子并入推导集，泛型部分记 `dropCalls`，`E0204` 诊断写明经哪个析构点、哪个钩子引入。语料见 `spec_corpus/E0204` 的 `N11`～`N32`、`P10`～`P21`。
+> **落地状态（2026-12-02，台账 `D133`）**：计入点已在编译器实现（[`T-20261112-dropeff-inference`](../../../log/tasks/T-20261112-dropeff-inference.md)，设计见[设计卡](../../../plan/dropeff_inference_design.md)，自检通过，待独立验收）：所有权检查器沿控制流边记析构点事实（σ），`verify/effect_inferencer.ts` 按 `DropEff(T)` 把钩子并入推导集，泛型部分记 `dropCalls`，`E0204` 诊断写明经哪个析构点、哪个钩子引入。语料见 `spec_corpus/E0204` 的 `N11`～`N42`、`P10`～`P25`。
 > 此前（2026-11-12，`S2.2-0`）本节规则和 `next/10` 的 `drops(T)` / `drops(—)` 契约标记（`builtin-check` 已校验）先行落卷，编译器侧经用户裁定拆为独立任务，见 [`S2.2-0` 任务日志](../../../log/tasks/T-20261111-s2-2-0-p20-spec-landing.md)交接。
 
 **规则：一个析构点等于一次对 `DropEff(T)` 的调用。**
