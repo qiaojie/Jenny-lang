@@ -1,0 +1,36 @@
+// case: E0515-P47
+// spec: P-37 §3.6 / 台账 D338 正例：Vec<i64>、Vec<CloneStruct> 与 Vec<heap i64> 均满足 NonView + Clone，extend_from_slice 零诊断通过
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Point {
+  x: i64,
+  y: i64,
+}
+
+impl Clone for Point {
+  pub fn clone(self) -> Point {
+    return Point { x: self.x, y: self.y }
+  }
+}
+
+fn good() -> isize {
+  var a: Vec<i64> = Vec.new()
+  var b: Vec<i64> = Vec.new()
+  b.push(1)
+  b.push(2)
+  a.extend_from_slice(b.as_slice())
+
+  var ps: Vec<Point> = Vec.new()
+  var src: Vec<Point> = Vec.new()
+  src.push(Point { x: 3, y: 4 })
+  ps.extend_from_slice(src.as_slice())
+
+  var hs: Vec<heap i64> = Vec.new()
+  var hsrc: Vec<heap i64> = Vec.new()
+  hsrc.push(new heap 42)
+  hs.extend_from_slice(hsrc.as_slice())
+
+  return a.len() + ps.len() + hs.len()
+}

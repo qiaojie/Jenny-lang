@@ -22,6 +22,7 @@ import type {
   TypeParam,
 } from "../frontend/surface_ast.ts";
 import { BUILTIN_AST_MODULES } from "./builtins_ast.gen.ts";
+import { mapTargetAliasType, type TargetAliasSpec } from "./builtin_target_alias.ts";
 
 export interface BuiltinMethodInfo {
   readonly host: string;
@@ -164,7 +165,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
   const ieeeCmpTypes: string[] = [];
   const traitSupertraits: Record<string, readonly string[]> = {};
   const queryFns: string[] = [];
-  const targetAliases: { readonly alias: string; readonly target64: string }[] = [];
+  const targetAliases: Record<string, TargetAliasSpec> = {};
   const declStructs: Record<string, StructDecl> = {};
   const declEnums: Record<string, EnumDecl> = {};
   const declTraits: Record<string, TraitDecl> = {};
@@ -213,8 +214,9 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
         } else if (item.kind === "TypeAliasDecl") {
           const bAttr = attrOf(item.attrs, "builtin");
           if (bAttr?.args[0]?.text === "target_alias") {
+            const target32 = attrKv(bAttr, "target_32");
             const target64 = attrKv(bAttr, "target_64");
-            if (target64) targetAliases.push({ alias: item.name, target64 });
+            if (target32 && target64) targetAliases[item.name] = { target32, target64 };
           }
         } else if (item.kind === "TraitDecl") {
           declTraits[item.name] = item;
@@ -327,14 +329,41 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
     }
   }
 
-  // 平台字长透明别名（isize / usize）继承 target64 的常量、非定宽字节序方法、Trait 实现与运算符
-  for (const { alias, target64 } of targetAliases) {
+  // 平台字长透明别名（isize / usize）继承 target64 的常量、非定宽字节序方法、Trait 实现与运算符（设计卡 FC-5 伴随类型映射同步至 decl）
+  const rewriteAliasTypeExpr = (
+    te: TypeExpr,
+    aliasName: string,
+    allowCompanion: boolean,
+  ): TypeExpr => {
+    const printed = printType(te);
+    const mapped = mapTargetAliasType(printed, printed, aliasName, targetAliases, allowCompanion, 64);
+    if (mapped === printed) return te;
+    if (mapped.endsWith("?")) {
+      const innerName = mapped.slice(0, -1);
+      const innerNode: TypeName = { kind: "TypeName", path: [innerName], segArgs: [[]], span: te.span };
+      return Object.freeze({ kind: "TypeNullable", inner: Object.freeze(innerNode), span: te.span });
+    }
+    return Object.freeze({ kind: "TypeName", path: [mapped], segArgs: [[]], span: te.span } as TypeName);
+  };
+  const rewriteAliasFnDecl = (decl: FnDecl, aliasName: string): FnDecl => {
+    const newParams = decl.params.map((p) =>
+      p.isSelf || p.type === null ? p : Object.freeze({ ...p, type: rewriteAliasTypeExpr(p.type, aliasName, false) }),
+    );
+    const newRet =
+      decl.ret === null
+        ? null
+        : Object.freeze({ ...decl.ret, type: rewriteAliasTypeExpr(decl.ret.type, aliasName, true) });
+    return Object.freeze({ ...decl, params: Object.freeze(newParams), ret: newRet });
+  };
+
+  for (const [alias, spec] of Object.entries(targetAliases)) {
+    const target64 = spec.target64;
     for (const c of consts[target64] ?? []) {
       push(consts, alias, { ...c, host: alias, ty: c.ty === target64 ? alias : c.ty, isTargetAlias: true });
     }
     for (const m of methods[target64] ?? []) {
       if (FIXED_WIDTH_ONLY_METHODS.has(m.name)) continue;
-      push(methods, alias, { ...m, host: alias });
+      push(methods, alias, { ...m, host: alias, decl: rewriteAliasFnDecl(m.decl, alias) });
     }
     for (const ti of traitImpls[target64] ?? []) {
       push(traitImpls, alias, { ...ti, host: alias, isTargetAlias: true });

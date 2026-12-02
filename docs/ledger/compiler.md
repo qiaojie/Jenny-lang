@@ -1916,6 +1916,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-37` 红队评审检出；分入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 根治）
   - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
+  - 部分落地（2026-12-03 `T-20261202-builtin-prep-1`，根本修复前半：`decl_check/bounds.ts` 新增统一入口 `checkBuiltinSigBounds` 校验 `BuiltinSig.typeParamBounds` 方法层额外约束（经 `extractBounds` 走 `E40` 唯一约束展开入口，不满足报 `E0515`），接入 `call_sig.ts` 全部 5 处内建调用出口并收口 `check.ts` `ForStmt` `Range`/`RangeInclusive` `INT_SET` 硬编码；新增 `E0515-N74`～`N79`/`P47` 回归。本条保持开放，后半 `index_mut_place` 校验留 `Builtin-Prep-3` 补齐后关闭）
 
 ### D339
 

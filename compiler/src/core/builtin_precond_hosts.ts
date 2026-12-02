@@ -20,6 +20,8 @@ export const BUILTIN_PRECOND_HOST = {
   String: "String",
   str: "str",
   literal: "literal",
+  f32: "f32",
+  f64: "f64",
 } as const;
 
 export type BuiltinPrecondHost = (typeof BUILTIN_PRECOND_HOST)[keyof typeof BUILTIN_PRECOND_HOST];
@@ -48,6 +50,8 @@ export const NEXT10_HOST_TO_PRECOND_HOST: Readonly<Record<string, BuiltinPrecond
   "String": BUILTIN_PRECOND_HOST.String,
   "str": BUILTIN_PRECOND_HOST.str,
   "literal": BUILTIN_PRECOND_HOST.literal,
+  "f32": BUILTIN_PRECOND_HOST.f32,
+  "f64": BUILTIN_PRECOND_HOST.f64,
 };
 
 /** 查 next/10 宿主列写法对应的规范宿主名；未登记返回 `undefined` */

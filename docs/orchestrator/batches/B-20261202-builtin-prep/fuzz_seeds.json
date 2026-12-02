@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261202-builtin-prep",
+  "seed_range": [
+    598707000,
+    598708000
+  ],
+  "allocations": [
+    {
+      "seed": 598707000,
+      "task_id": "T-20261202-builtin-prep-1",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-03T03:08:00+09:00"
+    }
+  ]
+}

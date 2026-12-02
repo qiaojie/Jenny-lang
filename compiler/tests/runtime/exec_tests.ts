@@ -9517,4 +9517,313 @@ test("D340 #3 std.mem CLI：library/std/mem/mod.jni 直跑 check 0 警告且 run
   assert.ok(runDown.out.includes("未通过 0"), runDown.out);
 });
 
+test("Builtin-Prep-1（BG4）：8 定宽整数 + isize/usize 位计数/u32 旋转与有符号安全 abs 端到端实跑", () => {
+  const src = `
+fn int_bits_and_safe_abs() {
+  // i8 负值位掩码（绝无 64 位符号位污染）
+  val neg1_i8: i8 = -1
+  assert(neg1_i8.count_ones() == 8)
+  assert(neg1_i8.count_zeros() == 0)
+  assert(neg1_i8.leading_zeros() == 0)
+  assert(neg1_i8.trailing_zeros() == 0)
+  assert(neg1_i8.leading_ones() == 8)
+  assert(neg1_i8.trailing_ones() == 8)
+
+  val z_i8: i8 = 0
+  assert(z_i8.count_ones() == 0)
+  assert(z_i8.count_zeros() == 8)
+  assert(z_i8.leading_zeros() == 8)
+  assert(z_i8.trailing_zeros() == 8)
+  assert(z_i8.leading_ones() == 0)
+  assert(z_i8.trailing_ones() == 0)
+
+  val min_i8: i8 = i8.MIN
+  assert(min_i8.count_ones() == 1)
+  assert(min_i8.leading_ones() == 1)
+  assert(min_i8.trailing_zeros() == 7)
+  assert(min_i8.rotate_left(1) == 1)
+  assert(min_i8.rotate_left(9) == 1)
+  assert(min_i8.rotate_right(1) == 64)
+  assert(min_i8.checked_abs() == null)
+  assert(min_i8.wrapping_abs() == i8.MIN)
+  assert(min_i8.saturating_abs() == i8.MAX)
+  assert(min_i8.unsigned_abs() == 128)
+
+  // i16 / u16
+  val v_i16: i16 = -2
+  assert(v_i16.count_ones() == 15 && v_i16.trailing_zeros() == 1 && v_i16.leading_ones() == 15)
+  assert(i16.MIN.checked_abs() == null && i16.MIN.wrapping_abs() == i16.MIN && i16.MIN.saturating_abs() == i16.MAX)
+  assert(i16.MIN.unsigned_abs() == 32768)
+  val v_u16: u16 = 0x8001
+  assert(v_u16.count_ones() == 2 && v_u16.rotate_left(1) == 3 && v_u16.rotate_right(1) == 0xC000)
+
+  // i32 / u32
+  val v_i32: i32 = i32.MIN
+  assert(v_i32.checked_abs() == null && v_i32.wrapping_abs() == i32.MIN && v_i32.saturating_abs() == i32.MAX)
+  assert(v_i32.unsigned_abs() == 2147483648)
+  val v_u32: u32 = 0x0000_000F
+  assert(v_u32.trailing_ones() == 4 && v_u32.leading_zeros() == 28 && v_u32.rotate_right(4) == 0xF000_0000)
+
+  // i64 / u64 / isize / usize
+  val v_i64: i64 = i64.MIN
+  assert(v_i64.checked_abs() == null && v_i64.wrapping_abs() == i64.MIN && v_i64.saturating_abs() == i64.MAX)
+  assert(v_i64.unsigned_abs() == i64.MAX.as<u64>() + 1)
+  val v_u64: u64 = 1
+  assert(v_u64.rotate_left(63) == i64.MIN.unsigned_abs())
+}
+`;
+  const src2 = `
+fn isize_usize_bits_and_unsigned_abs() {
+  val x: isize = -5
+  val u: usize = x.unsigned_abs()
+  assert(u == 5)
+  val m: isize = isize.MIN
+  assert(m.checked_abs() == null)
+  assert(m.wrapping_abs() == isize.MIN)
+  assert(m.saturating_abs() == isize.MAX)
+  val mu: usize = m.unsigned_abs()
+  assert(mu == isize.MAX.as<usize>() + 1)
+  val k: usize = 1
+  assert(k.rotate_left(4) == 16)
+  assert(k.rotate_left(68) == 16)
+  assert(k.rotate_right(1) == mu)
+  assert(k.count_ones() == 1 && k.count_zeros() == 63 && k.leading_zeros() == 63 && k.trailing_zeros() == 0 && k.trailing_ones() == 1)
+  val u8v: u8 = 0xF0
+  assert(u8v.leading_ones() == 4 && u8v.trailing_zeros() == 4 && u8v.rotate_left(4) == 0x0F && u8v.rotate_right(4) == 0x0F)
+}
+`;
+  const ld1 = compileChecked(src, "builtin_prep1_int_bits.jn");
+  const out1 = run(ld1, "int_bits_and_safe_abs");
+  assert.equal(out1.kind, "pass", `${out1.kind}: ${out1.detail}`);
+
+  const ld2 = compileChecked(src2, "builtin_prep1_isize_abs.jn");
+  const out2 = run(ld2, "isize_usize_bits_and_unsigned_abs");
+  assert.equal(out2.kind, "pass", `${out2.kind}: ${out2.detail}`);
+});
+
+test("Builtin-Prep-1（BG5，M2 靶标）：f32/f64 29 个 IEEE 754 数学原语、roundTiesToAway、minNum/maxNum、clamp CONTRACT_VIOLATION 与链式 f32 窄化", () => {
+  const src = `
+struct F32Box {
+  v: f32,
+}
+
+fn mk_f32() -> f32 {
+  return 2.0
+}
+
+fn float_ieee754_math() {
+  // roundTiesToAway（M2 靶标）与 -0.0 符号保留
+  assert((-2.5).round() == -3.0)
+  assert((2.5).round() == 3.0)
+  assert((-0.2).round() == 0.0 && (-0.2).round().is_sign_negative())
+  assert((-0.0).round().is_sign_negative())
+  assert((0.49999999999999994).round() == 0.0)
+
+  // minNum / maxNum 与 -0.0 < +0.0
+  assert(f64.NAN.min(1.0) == 1.0)
+  assert((1.0).min(f64.NAN) == 1.0)
+  assert(f64.NAN.min(f64.NAN).is_nan())
+  assert((-0.0).min(0.0).is_sign_negative())
+  assert((-0.0).max(0.0).is_sign_positive())
+  assert(f64.NAN.max(-2.0) == -2.0)
+
+  // clamp 合法边界与 self = NaN 保留 NaN
+  assert((5.0).clamp(0.0, 3.0) == 3.0)
+  assert((-1.0).clamp(0.0, 3.0) == 0.0)
+  assert(f64.NAN.clamp(0.0, 3.0).is_nan())
+
+  // is_sign_* / copysign / abs / floor / ceil / trunc / fract / powi / 超越函数
+  assert((0.0).is_sign_positive() && !(-0.0).is_sign_positive() && (-0.0).is_sign_negative())
+  assert((0.0).copysign(-1.0).is_sign_negative())
+  assert((-3.5).abs() == 3.5 && (-3.5).floor() == -4.0 && (-3.5).ceil() == -3.0 && (-3.5).trunc() == -3.0)
+  assert((3.25).fract() == 0.25 && (-3.25).fract() == -0.25)
+  assert((9.0).sqrt() == 3.0 && (27.0).cbrt() == 3.0 && (3.0).hypot(4.0) == 5.0)
+  assert((0.0).exp() == 1.0 && (3.0).exp2() == 8.0 && (1.0).ln() == 0.0 && (8.0).log2() == 3.0 && (100.0).log10() == 2.0)
+  assert((2.0).powf(3.0) == 8.0 && (2.0).powi(10) == 1024.0 && (2.0).powi(-2) == 0.25)
+  assert((0.0).sin() == 0.0 && (0.0).cos() == 1.0 && (0.0).tan() == 0.0)
+  assert((0.0).asin() == 0.0 && (1.0).acos() == 0.0 && (0.0).atan() == 0.0 && (0.0).atan2(1.0) == 0.0)
+
+  // f32 链式 / 结构体字段 / 数组下标 / 函数返回均保持 binary32 窄化（gen.ts tyOf 连带修复）
+  val fb: F32Box = F32Box { v: 2.0 }
+  val fa: [1]f32 = [2.0]
+  val r_chain: f32 = mk_f32().sqrt()
+  val r_field: f32 = fb.v.sqrt()
+  val r_idx: f32 = fa[0].sqrt()
+  assert(r_chain.to_bits() == r_field.to_bits())
+  assert(r_chain.to_bits() == r_idx.to_bits())
+  val f32_neg_half: f32 = -2.5
+  assert(f32_neg_half.round() == -3.0)
+  val f32_zero: f32 = -0.2
+  assert(f32_zero.round().is_sign_negative())
+  assert(f32.NAN.min(1.0) == 1.0)
+}
+
+fn clamp_lo_gt_hi_fault() {
+  val _x: f64 = (0.5).clamp(2.0, 1.0)
+}
+
+fn clamp_nan_lo_fault() {
+  val _x: f64 = (0.5).clamp(f64.NAN, 1.0)
+}
+
+fn clamp_f32_nan_hi_fault() {
+  val v: f32 = 0.5
+  val _x: f32 = v.clamp(0.0, f32.NAN)
+}
+`;
+  const ld = compileChecked(src, "builtin_prep1_float_math.jn");
+  assert.equal(run(ld, "float_ieee754_math").kind, "pass");
+  const f1 = run(ld, "clamp_lo_gt_hi_fault");
+  assert.equal(f1.kind, "fault");
+  assert.ok(f1.detail.includes("CONTRACT_VIOLATION"), f1.detail);
+  const f2 = run(ld, "clamp_nan_lo_fault");
+  assert.equal(f2.kind, "fault");
+  assert.ok(f2.detail.includes("CONTRACT_VIOLATION"), f2.detail);
+  const f3 = run(ld, "clamp_f32_nan_hi_fault");
+  assert.equal(f3.kind, "fault");
+  assert.ok(f3.detail.includes("CONTRACT_VIOLATION"), f3.detail);
+});
+
+test("Builtin-Prep-1（BG6 后半，M3 靶标）：Vec.extend_from_slice 正常克隆、克隆中途故障严格逆序回滚 0 泄漏与 GC stress 0 漏根", () => {
+  const srcOkAndRollback = `
+struct Tracked {
+  id: i64,
+  fail_on_clone: bool,
+  payload: heap i64,
+}
+
+impl Tracked {
+  fn drop(own self) {
+    // 观察析构：正常析构路径验证堆载荷可读且无 DOUBLE_DROP / 泄漏
+    val _keep: i64 = *self.payload
+  }
+}
+
+impl Clone for Tracked {
+  fn clone(self) -> Tracked {
+    if self.fail_on_clone {
+      val z: i64 = 0
+      val _boom: i64 = 1 / z
+    }
+    return Tracked { id: self.id + 100, fail_on_clone: false, payload: new heap i64 { *self.payload + 100 } }
+  }
+}
+
+fn extend_normal_and_heap_i64() {
+  var dst: Vec<Tracked> = Vec.new()
+  dst.push(Tracked { id: 1, fail_on_clone: false, payload: new heap i64 { 10 } })
+  var src: Vec<Tracked> = Vec.new()
+  src.push(Tracked { id: 2, fail_on_clone: false, payload: new heap i64 { 20 } })
+  src.push(Tracked { id: 3, fail_on_clone: false, payload: new heap i64 { 30 } })
+  dst.extend_from_slice(src.as_slice())
+  assert(dst.len() == 3)
+  assert(dst[0].id == 1 && dst[1].id == 102 && dst[2].id == 103)
+  assert(*dst[1].payload == 120 && *dst[2].payload == 130)
+  // 原 src 不变
+  assert(src.len() == 2 && src[0].id == 2 && *src[0].payload == 20)
+
+  var hv: Vec<heap i64> = Vec.new()
+  hv.push(new heap i64 { 7 })
+  var hs: Vec<heap i64> = Vec.new()
+  hs.push(new heap i64 { 8 })
+  hs.push(new heap i64 { 9 })
+  hv.extend_from_slice(hs.as_slice())
+  assert(hv.len() == 3 && *hv[0] == 7 && *hv[1] == 8 && *hv[2] == 9)
+}
+
+fn extend_clone_fault_rollback() {
+  var dst: Vec<Tracked> = Vec.new()
+  dst.push(Tracked { id: 1, fail_on_clone: false, payload: new heap i64 { 11 } })
+  var src: Vec<Tracked> = Vec.new()
+  src.push(Tracked { id: 2, fail_on_clone: false, payload: new heap i64 { 22 } })
+  src.push(Tracked { id: 3, fail_on_clone: false, payload: new heap i64 { 33 } })
+  src.push(Tracked { id: 4, fail_on_clone: true, payload: new heap i64 { 44 } })
+  dst.extend_from_slice(src.as_slice())
+}
+`;
+  const ld = compileChecked(srcOkAndRollback, "builtin_prep1_vec_extend.jn");
+  const okRes = run(ld, "extend_normal_and_heap_i64");
+  assert.equal(okRes.kind, "pass", `${okRes.kind}: ${okRes.detail}`);
+  assert.deepEqual(ld.rt.leaks(0), [], "正常 extend_from_slice 后应 0 泄漏");
+
+  // M3 关键验证：克隆第 3 个元素抛故障后，前 2 个临时副本必须全部逆序析构、0 泄漏且原 Vec 完好
+  const dropOrder: number[] = [];
+  const ldRb = compileChecked(
+    `
+struct Ordered {
+  tag: i64,
+  boom: bool,
+  boxv: heap i64,
+}
+
+impl Ordered {
+  fn drop(own self) {
+    val _x: i64 = *self.boxv
+  }
+}
+
+impl Clone for Ordered {
+  fn clone(self) -> Ordered {
+    if self.boom {
+      val z: i64 = 0
+      val _boom: i64 = 1 / z
+    }
+    return Ordered { tag: self.tag + 10, boom: false, boxv: new heap i64 { *self.boxv + 10 } }
+  }
+}
+
+fn rollback_no_leak() {
+  var dst: Vec<Ordered> = Vec.new()
+  dst.push(Ordered { tag: 1, boom: false, boxv: new heap i64 { 1 } })
+  var src: Vec<Ordered> = Vec.new()
+  src.push(Ordered { tag: 2, boom: false, boxv: new heap i64 { 2 } })
+  src.push(Ordered { tag: 3, boom: false, boxv: new heap i64 { 3 } })
+  src.push(Ordered { tag: 4, boom: true, boxv: new heap i64 { 4 } })
+  dst.extend_from_slice(src.as_slice())
+}
+`,
+    "builtin_prep1_vec_extend_rb.jn",
+  );
+  // 包装 dropDispatch 捕获析构顺序（克隆出的 12, 13 须在退出作用域原对象 4, 3, 2, 1 之前严格按 13 -> 12 逆序析构）
+  const origDispatch = ldRb.rt.dropDispatch.bind(ldRb.rt);
+  ldRb.rt.dropDispatch = (self: Parameters<typeof origDispatch>[0], name: string, site: string) => {
+    const v = ldRb.rt.val(self, site) as { k?: string; f?: Record<string, { v?: bigint }> };
+    if (v?.k === "rec" && v.f?.tag?.v !== undefined) dropOrder.push(Number(v.f.tag.v));
+    return origDispatch(self, name, site);
+  };
+  const rbRes = run(ldRb, "rollback_no_leak");
+  assert.equal(rbRes.kind, "fault", `克隆故障应抛 Fault，实得 ${rbRes.kind}: ${rbRes.detail}`);
+  assert.ok(rbRes.detail.includes("DIVIDE_BY_ZERO"), rbRes.detail);
+  assert.deepEqual(ldRb.rt.leaks(0), [], "克隆故障回滚后必须 0 泄漏（M3）");
+  assert.deepEqual(
+    dropOrder.slice(0, 2),
+    [13, 12],
+    `克隆故障回滚须先按严格逆序析构本次已克隆的临时副本 [13, 12]，实得 ${JSON.stringify(dropOrder)}`,
+  );
+  // 原 dst 与 src 在作用域退出时才析构（原元素 tag 1 仍在 dst 中完好无损）
+  assert.ok(dropOrder.includes(1), `原 dst 元素 1 须保持完好并在作用域出口析构，实得 ${JSON.stringify(dropOrder)}`);
+
+  // GC 暂态根 stress 审计：Vec<gc Node>.extend_from_slice 在 stress 模式下 0 漏根
+  const srcGc = `
+struct GcNode {
+  val_n: i64,
+}
+
+fn extend_gc_stress() {
+  var dst: Vec<gc GcNode> = Vec.new()
+  dst.push(new gc GcNode { val_n: 1 })
+  var src: Vec<gc GcNode> = Vec.new()
+  src.push(new gc GcNode { val_n: 2 })
+  src.push(new gc GcNode { val_n: 3 })
+  dst.extend_from_slice(src.as_slice())
+  assert(dst.len() == 3)
+  assert(dst[0].val_n + dst[1].val_n + dst[2].val_n == 6)
+}
+`;
+  const ldGc = compileChecked(srcGc, "builtin_prep1_vec_extend_gc.jn", { gcAuditMode: "stress" });
+  const gcRes = run(ldGc, "extend_gc_stress");
+  assert.equal(gcRes.kind, "pass", `${gcRes.kind}: ${gcRes.detail}`);
+  assert.deepEqual(ldGc.rt.leaks(0), [], "Vec<gc GcNode>.extend_from_slice stress 后须 0 泄漏/漏根");
+});
+
 console.log(`\n${passed} passed`);

@@ -1,0 +1,15 @@
+// case: E0515-N79
+// spec: P-37 §3.6 / 台账 D338（设计卡 FC-4）：Range<char> 变量显式调用 .iterate() 经统一内建泛型约束检查报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0515 的反例，不执行
+
+fn bad() -> i64 {
+  val r: Range<char> = Range<char> { start: 'a', end: 'd' }
+  var count: i64 = 0
+  for _c in r.iterate() {
+    count = count + 1
+  }
+  return count
+}
