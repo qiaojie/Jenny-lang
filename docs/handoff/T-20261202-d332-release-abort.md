@@ -137,3 +137,13 @@
   3. 改正 `E20` #155：改用内联 `new gc` 构造（子对象 `rc=1` 真正经 `destroyQueue` 排空）并同组补入带 `drop` 钩子的 `gc` 枚举载荷端到端用例（`compileChecked` 零诊断前置、`normal` / `stress` 双档）；merge-base（`origin/develop = 9ec7f5e6`）导出副本实测对照证实基线 `second_fault_aborts` 跑 4 次钩子（`HEAD` 2 次）、`enum_hook_second_aborts` 跑 3 次钩子（`HEAD` 2 次），在基线上明确失败。
   4. 改正任务日志 §2.3 V1 描述并补记 M1 / M7 与基线对照实测；同步 `regression_catalog.md`（`E18` 136、`E20` 155）与 `D332` 状态轨迹（只追加）。
 - **返工提交态实测（`HEAD = 2f9fbd1e` 导出副本）：** `node tools/regress.ts` **44 / 44 通过**（`E18` 136 passed、`E20` 155 passed、`E19` tsc 0 错误、`E37` 15/15、`E43` 0 违规）；`--catalog` 309 / 309 一致。详见 [`docs/log/tasks/T-20261202-d332-release-abort.md`](../log/tasks/T-20261202-d332-release-abort.md) §5。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-02；验收对象 `6d9c585c`；报告 [`2026-12-02_d332_release_abort_acceptance_rework.md`](../tests/2026-12-02_d332_release_abort_acceptance_rework.md)。
+- **返工项：** 三条全部落实。`E18` #136 直达 `gcRelease` 本层二次故障分支，验收线复测撤回变异 M1、M7 均精准变红；改写后的 `E20` #155 放到基线上会变红（二次故障 4 个钩子，期望 2 个），能区分新旧行为；日志 V1 描述已改正。运行时代码本轮零改动，首轮修法判定（根本）不变。
+- **fuzz 异常项：** 种子 `377809002` 的 1 条审计缺陷属已登记的 `D334`（检查器已拒变异体，绕过检查器强跑时驱动持有槽复合根未摘除），merge-base 基线逐字复现，与本单无关，不计入；已在 `D334` 状态轨迹补记。
+- **台账：** `D332` 追加“已验收（根本）”，总览状态改为“已验收”。
