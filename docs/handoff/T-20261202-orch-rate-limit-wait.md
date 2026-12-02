@@ -139,3 +139,11 @@
 - **实测：** tsc 0 错误；v1 281 / 281、v1.1 230 / 230 全过；preflight 退出码 0（1–5 PASS，6–9 SKIP）。
 - **不改实现：** `tools/orchestrator/` 与 HEAD 一致。
 - **详情：** 任务日志 [`T-20261202-orch-rate-limit-wait.md`](../log/tasks/T-20261202-orch-rate-limit-wait.md)“返工第 1 轮（验收退回：补测试锁）”。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线和时间：** `claude-acceptance`，2026-12-03；返工提交 `b1915c00`，合入前对齐的合并提交 `4a2be901`（已含 `T-20261202-orch-wave2-friction`）
+- **报告：** [`2026-12-03_orch_rate_limit_wait_acceptance_rework.md`](../tests/2026-12-03_orch_rate_limit_wait_acceptance_rework.md)
+- **实测：** 合并树上 tsc 0；单测 299 / 236 / 168 全过；preflight 全部通过；导出副本 `regress --full --with-cli` 45 / 45 + E16x（6 遍差异 0）、`--catalog` 309 / 309；docs_audit 0；首轮探针 28 / 28；X3、X4 撤回变异均精准变红。
+- **修法性质：** 根本 3 / 补丁 0 / 临时措施 0。
