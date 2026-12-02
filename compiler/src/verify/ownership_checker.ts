@@ -1183,24 +1183,36 @@ class Checker {
    * 已作为透传别名登记过的节点（`??`）不再登记
    */
   private noteTemp(e: BcExpr): void {
-    const producer = e.kind === "call" || e.kind === "struct" || e.kind === "alloc" || e.kind === "arrlit" || e.kind === "seq" || (e.kind === "index" && this.indexOpCall(e) !== null);
+    // 返工 B1：`own <位置>` 把值从绑定移出成一个右值，与调用产出的新值同等——被移交位认领，否则语句出口析构（“移出即须有去向”）。
+    // `drop x` 与消费型模式宿主（带 keep）自己记析构点；`own <右值>` 由内层右值登记，不重复
+    let ownSrc: BcExpr | null = null;
+    if (e.kind === "own") {
+      if (e.drop === true || e.keep !== undefined) return;
+      for (let cur: BcExpr = e.inner; ; cur = cur.inner) {
+        if (this.tmps.some((t) => t.e === cur)) return;
+        if (cur.kind !== "own") { ownSrc = cur; break; }
+      }
+    }
+    const producer = ownSrc !== null || e.kind === "call" || e.kind === "struct" || e.kind === "alloc" || e.kind === "arrlit" || e.kind === "seq" || (e.kind === "index" && this.indexOpCall(e) !== null);
     if (!producer) return;
-    const ct = this.tyOf(e);
+    const ct = this.tyOf(e) ?? (ownSrc !== null ? this.tyOf(ownSrc) : null);
     if (ct === null || this.classify(ct) === "trivial") return;
     if (this.tmps.some((t) => t.e === e)) return;
-    this.tmps.push({ e, ty: e.src?.ty ?? null, claimed: false });
+    this.tmps.push({ e, ty: e.src?.ty ?? ownSrc?.src?.ty ?? null, claimed: false });
   }
 
   /** D133：移交位认领临时值（剥 `own`）；别名项连带认领其内层 */
   private claimTemp(e: BcExpr): void {
-    let cur = e;
-    while (cur.kind === "own") cur = cur.inner;
-    for (let i = this.tmps.length - 1; i >= 0; i--) {
-      const t = this.tmps[i]!;
-      if (t.e !== cur) continue;
-      t.claimed = true;
-      for (const f of t.fwd ?? []) this.claimTemp(f);
-      return;
+    // `own` 链上逐层找：`own <位置>` 登记在 `own` 节点上，`own <右值>` 登记在内层右值上
+    for (let cur: BcExpr = e; ; cur = cur.inner) {
+      for (let i = this.tmps.length - 1; i >= 0; i--) {
+        const t = this.tmps[i]!;
+        if (t.e !== cur) continue;
+        t.claimed = true;
+        for (const f of t.fwd ?? []) this.claimTemp(f);
+        return;
+      }
+      if (cur.kind !== "own") return;
     }
   }
 

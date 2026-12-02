@@ -1,5 +1,5 @@
 // decl_check/operators.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type Expr, type FnDecl, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
+import { type CallInst, type Expr, type FnDecl, type Inst, type TypeExpr, type TypeName, type TypeParam } from "../../core/ast.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
@@ -384,7 +384,7 @@ export function providerShapeBad(dc: DeclCheckCtx, p: ImplProvider, op: string):
  * `missing`（失败关闭：站点报 E0339，synth 给 null）、`tpOk`（类型形参的候选集全部支持）、`builtin`（交内建规则）、`opaque`（不判）。
  * 本函数自身不报诊断；唯一的诊断是 memberCallSig 的 E0515，`opts.probe` 时也关掉（附录 C `C-m1`，候选判定只判不报）。
  */
-export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, arity: 1 | 2 | 3, span: SourceSpan, opts?: { probe?: boolean }): OpResolution {
+export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, arity: 1 | 2 | 3, span: SourceSpan, opts?: { probe?: boolean; node?: { inst?: Inst } }): OpResolution {
   if (recv0 === null) return { k: "opaque" };
   const r1 = recv0.kind === "TypeRef" && recv0.ctor === "heap" ? recv0.inner : recv0;
   const recv = expandTypeAlias(dc, r1) ?? r1;
@@ -397,7 +397,11 @@ export function opCallOf(dc: DeclCheckCtx, recv0: TypeExpr | null, op: string, a
     if (sel.prov.fn.typeParams.length > 0) throw new Error(`内部错误：算符提供者 ${sel.prov.fn.name} 带方法级类型形参，签名形态谓词未拒绝`);
     const sig = memberCallSig(dc, sel, { ty: recv }, { node: null, typeArgs: undefined, argTys: () => [], expected: null }, span, opts?.probe !== true);
     if (sig === null) return { k: "missing", recv, why: "bound" };
-    return { k: "user", fn: sig.fn, params: sig.params, ret: sig.ret };
+    // 台账 D133 返工 B2：算符调用点的 impl 实例化记在 `inst.opCall`（效果推导的泛型调用边由它取 tyMapping；与 `call` 分开，发射不读）
+    const inst: CallInst = { recvTy: recv, implArgs: implInstOf(sel, span).implArgs, dictArgs: [], recvDicts: true, implId: implIdOf(sel.prov.entity) };
+    const node = opts?.node;
+    if (node !== undefined && opts?.probe !== true) effect(() => { node.inst = { ...node.inst, opCall: inst }; });
+    return { k: "user", fn: sig.fn, params: sig.params, ret: sig.ret, inst };
   }
   const name = nomName(recv);
   const absRecv = abstractBoundsOf(dc, recv);
@@ -455,8 +459,8 @@ export function missingOpMsg(dc: DeclCheckCtx, r: Extract<OpResolution, { k: "mi
  * 一元 `-` / `~` 的单一判定（设计卡 §3.5，M2）：synth 取 `ty`，checkRulesAt 报 `err`，两边出自同一次分类。
  * 用户名义类型无提供者 → ty 为 null 且报 E0339；内建接收者沿用现有内建规则（ty 为操作数类型）。
  */
-export function unaryOp(dc: DeclCheckCtx, ot: TypeExpr, op: "-" | "~", span: SourceSpan): { ty: TypeExpr | null; res: OpResolution; err: string | null } {
-  const res = opCallOf(dc, ot, op, 1, span);
+export function unaryOp(dc: DeclCheckCtx, ot: TypeExpr, op: "-" | "~", span: SourceSpan, node?: { inst?: Inst }): { ty: TypeExpr | null; res: OpResolution; err: string | null } {
+  const res = opCallOf(dc, ot, op, 1, span, node !== undefined ? { node } : undefined);
   const base = ot.kind === "TypeRef" && ot.ctor === "heap" ? ot.inner : ot;
   switch (res.k) {
     case "user": return { ty: res.ret, res, err: null };

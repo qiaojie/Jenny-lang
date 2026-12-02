@@ -290,8 +290,10 @@ export function checkModuleReport(
     if (v === null || typeof v !== "object" || seenNodes.has(v)) return;
     seenNodes.add(v);
     if (Array.isArray(v)) { for (const x of v) collectInst(x); return; }
-    const rec = v as { readonly span?: SourceSpan; readonly inst?: { readonly call?: CallInst } } & Record<string, unknown>;
-    if (rec.inst?.call !== undefined && rec.span !== undefined && !instByPos.has(spanKey(rec.span))) instByPos.set(spanKey(rec.span), rec.inst.call);
+    const rec = v as { readonly span?: SourceSpan; readonly inst?: { readonly call?: CallInst; readonly opCall?: CallInst } } & Record<string, unknown>;
+    // 调用点记在 `inst.call`，用户算符调用点记在 `inst.opCall`（返工 B2）
+    const ci = rec.inst?.call ?? rec.inst?.opCall;
+    if (ci !== undefined && rec.span !== undefined && !instByPos.has(spanKey(rec.span))) instByPos.set(spanKey(rec.span), ci);
     for (const [k, x] of Object.entries(rec)) if (!NON_CHILD_KEYS.has(k)) collectInst(x);
   };
   if (pkg !== null && pkg.entry !== null) for (const f of [core, ...coreBps]) collectInst(f);

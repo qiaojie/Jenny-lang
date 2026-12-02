@@ -81,6 +81,11 @@ export interface Inst {
   readonly binop?: string;
   /** 调用点经检查器（decl_check sigOf）解析出的被调签名形参模态（逐实参位 "mut" | "own" | null），供下游共用降级层直接消费 */
   readonly callParamModes?: readonly ("mut" | "own" | null)[];
+  /**
+   * 用户算符调用点（二元、一元、`[]`、`[]=`、复合赋值 `op=`）选中的 impl 提供者与 impl 形参实参（台账 D133 返工 B2）。
+   * 与 `call` 分开：算符在运行期按接收者值分派，下游发射不读它；只给效果推导的泛型调用边取 `tyMapping`
+   */
+  readonly opCall?: CallInst;
 }
 
 /**
@@ -761,6 +766,8 @@ export interface AssignStmt extends Node {
   readonly target: LValue;
   readonly op: string; // = += -= *= /= %=
   readonly value: Expr;
+  /** 只有 `opCall`：用户 `[]=` / 复合赋值 `op=` 的算符实例化（台账 D133 返工 B2，不是语法子树） */
+  readonly inst?: Inst;
 }
 export interface GuardStmt extends Node {
   readonly kind: "GuardStmt";
