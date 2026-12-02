@@ -1950,6 +1950,7 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `P-36` 红队评审检出；阻塞 `std` 容器双轨 `get`/`with` 与 `std.mem` 依赖运行，纳入 `Phase 1.1` 清障）
   - 已修，待验收线关闭（2026-12-02 `T-20261202-std-prep-frontend` 提交 `415bdcc2`，根本修复：① `sema/bound_alias.ts` 新增单源 `canonImplBoundsKey`/`canonImplBoundsSuffix` 贯通 `package.mergePairedAst`、`decl_index`、`impl_pat`、`borrow_cfg/build`、`gen`（延后 `collectImpl` 至 `classifyTypeAliases()` 之后）；② 按用户裁定 `Q1 = A` 在 `package.ts` 新增 `buildVisibleImplFilter` 仅对跨包 `Trait impl` 按 4 条规则隔离并同步 `surface/02 §4.3`；③ `call_sig.ts` `memCallKind` 补写 `noteCall`、`gen.ts` 识别 `std::std.mem:{swap,replace,take}`、`library/std/mem/mod.jni:21` 删除冗余 `own 99`；新增 `E0114-P25..P27/N46`、`E0339-N196/N197/P52..P54` 与 `exec_tests` #157 CLI 回归；撤回变异 M3/M4 全红）
+  - 返工补齐，待验收线关闭（2026-12-02 `T-20261202-std-prep-frontend` 返工提交 `1342aca4`，根本修复：在 `package.ts` `buildVisibleImplFilter` 中按 `surface/02 §4.3` 规则 ③ 以 `visibleTypeMods` 同时记录花括号 `pub import` 重导出用户类型的定义模块与重导出链经过模块，规则 ③ 仅当 `impl` 所在模块落在该集合内时放行；新增 `E0339-N198`（对照 `H01`）、`E0339-P55`（对照 `H01p`）、`E0339-P56`（对照 `H10` 规则 ④）与 `E0339-P57`（三层重导出链中间模块），规则 ③/④ 四组撤回变异全红）
 
 ### D341
 

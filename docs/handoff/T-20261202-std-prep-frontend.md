@@ -148,3 +148,19 @@
 - **说明：** 人工 retry
 - **拍板人与时间：** human，2026-12-02 22:59:26 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-std-prep-frontend/decisions/T-20261202-std-prep-frontend_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **当前状态**：🔎 自检通过，待独立验收
+- **返工提交**：`1342aca4`（`fix(compiler)`，零修改 `compiler/runtime/*` 与 `library/builtin/*.jni`）
+- **返工清单逐项完成**：
+  1. **`compiler/src/module/package.ts` `buildVisibleImplFilter` 补齐规则 ③ 位置条件**：以 `visibleTypeMods: Map<string, Set<string>>` 沿花括号 `pub import` 重导出链记录每个用户类型的定义模块与重导出链经过模块，规则 ③ 仅当 `impl` 所在模块属于该集合时放行（对齐 `surface/02 §4.3`，实测留出探针 `h01/case.jn` 报 `E0339`、`h01p/case.jn` 与 `h10/case.jn` `run` 全 `pass`）；
+  2. **新增 4 条独立单分支语料锁死规则 ③ 与 ④**：`E0339-N198`（对照 `H01`，第三私有模块 `impl Secret for Foo` 报 `E0339`）、`E0339-P55`（对照 `H01p`，定义模块 `impl Secret for Foo` 接受并 `run` 断言 `r == 4`）、`E0339-P56`（对照 `H10`，第三私有模块内建 `impl Clone for Foo` 凭规则 ④ 接受并 `run` 断言 `g.x == 6`）、`E0339-P57`（三层重导出链中间模块 `pkga.mid` `impl MidExt for Foo` 接受并 `run` 断言 `r == 15`）；
+  3. **撤回变异全红实测（导出副本）**：规则 ③ 改恒假（`E0339-P55` & `E0339-P57` 变红）、规则 ③ 去位置检查（`E0339-N198` 变红）、规则 ③ 漏记重导出链（`E0339-P57` 变红）、规则 ④ 改恒假（`E0339-P56` 变红）；
+  4. **回测清单与台账同步**：`docs/design/specs/tests/regression_catalog.md` 更新 `E16`（2893 条，run 2871/2871）与 `E23`（606 接受干净 / 1069 非内存拒绝），`docs/ledger/compiler.md` `D340` 状态轨迹追加返工记录。
+- **返工态实测（`1342aca4` 导出副本）**：
+  - `node tools/regress.ts`：**44 / 44 通过**（186.9s）；`node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `patch_census.py`：`67 / 27 / 9 / 277 / 125 / 41 / 10`（净变化 `+0`）；
+  - 详细记录见任务日志 [`docs/log/tasks/T-20261202-std-prep-frontend.md`](../log/tasks/T-20261202-std-prep-frontend.md) §6。

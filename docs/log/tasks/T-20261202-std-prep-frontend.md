@@ -328,6 +328,32 @@
 
 ---
 
+## 6. 返工轮 1（验收退回处理）
+
+- **退回根因与修复提交**：`1342aca4`（`fix(compiler)`，根治验收报告 [`2026-12-02_std_prep_frontend_acceptance.md`](../../tests/2026-12-02_std_prep_frontend_acceptance.md) 必改清单 1～4，零修改 `compiler/runtime/*` 与 `library/builtin/*`）
+- **改动内容（全部为根本修复，零临时补丁、零新增模块级可变状态）**：
+  1. `compiler/src/module/package.ts`（`buildVisibleImplFilter`，`:1555-1655`）：将 `visibleTypeKeys: Set<string>` 替换为 `visibleTypeMods: Map<string, Set<string>>`，`recordExportedMember` 沿公开 `pub import` 链传递路径数组 `chain`（以分支级 `visiting` 防环，保证菱形/多层重导出路径全部记录），对每个经花括号 `pub import` 重导出的用户类型同时登记其定义模块及重导出链经过的模块；规则 ③ 改为检查 `allowedMods !== undefined && allowedMods.has(fModKey)`，严格对齐 `surface/02 §4.3`；
+  2. 新增 4 条独立单分支规范语料（并同步更新 `docs/design/specs/tests/regression_catalog.md` E16 / E23 计数）：
+     - `compiler/tests/spec_corpus/E0339/E0339-N198/`（对照 `H01`，规则 ③ 反例：`pkga.hidden` 私有导入第三模块中 `impl Secret for Foo` 外部包调用报 `E0339`）；
+     - `compiler/tests/spec_corpus/E0339/E0339-P55/`（对照 `H01p`，规则 ③ 定义模块正例：`pkga.types` 中 `impl Secret for Foo` 外部包接受并 `jrt` 断言 `r == 4`）；
+     - `compiler/tests/spec_corpus/E0339/E0339-P56/`（对照 `H10`，规则 ④ 正例：`pkga.hidden` 私有第三模块中内建标准 Trait `impl Clone for Foo` 仅凭规则 ④ 对外部包可见并 `jrt` 断言 `g.x == 6`）；
+     - `compiler/tests/spec_corpus/E0339/E0339-P57/`（规则 ③ 三层重导出链中间模块正例：`pkga` → `pkga.mid` → `pkga.types`，`impl MidExt for Foo` 写在 `pkga.mid` 中，外部包接受并 `jrt` 断言 `r == 15`）。
+- **返工验证实测（提交态 `1342aca4` 导出副本）**：
+  1. **G2 先红后绿**：修前 `spec_corpus --only E0339-N198,E0339-P55,E0339-P56,E0339-P57` 实测 `E0339-N198` ❌ 失败（缺 `E0339`，run 3/4）；修后 `9/9`（含既有 `E0339-N196..P54`）全绿，且验收留出探针 `h01/case.jn` 报 `E0339`、`h01p/case.jn` 与 `h10/case.jn` `jenny run` 全 `pass`；
+  2. **G4 导出副本全量回归（`git archive 1342aca4`）**：
+     - `node tools/regress.ts`：**44 / 44 通过**（耗时 186.9s；`E16` 2893 条 run 2871/2871、gap 18、known 4，128/128 码；`E19` tsc 0 错误；`E20` 157 passed；`E23` 接受且干净 606、健全性缺陷 `0/0`、审计缺陷 `0`；`E24` 默认种子缺陷 `0/0`；`E25` 23/23；`E37` 16/16；`E40` 0 绕过；`E42` 120/120 & 198/198；`E43` 0 违规；`E44` 29/29）；
+     - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  3. **`patch_census.py`（`1342aca4` 导出副本）**：合计 `S=67, F=27, T=9, R=277, W=125, K=41, G=10`（相对 `develop` 净变化 `+0 / +0 / +0 / +0 / +0 / +0 / +0`）；
+  4. **导出副本规则 ③ / ④ 撤回变异（4 / 4 必红）**：
+     - `MR-R3-false`（规则 ③ 改为恒假）：`E0339-P55` ❌（多 `E0339`）、`E0339-P57` ❌（多 `E0339`），run 2/4；
+     - `MR-R3-noloc`（规则 ③ 删去 `allowedMods.has(fModKey)` 位置检查）：`E0339-N198` ❌（缺 `E0339`），run 3/4；
+     - `MR-R3-nochain`（规则 ③ 仅记定义模块 `[m.pkgModKey]`、不记重导出链中间模块）：`E0339-P57` ❌（多 `E0339`），run 3/4；
+     - `MR-R4-false`（规则 ④ 改为恒假）：`E0339-P56` ❌（多 `E0339`），run 3/4。
+- **台账同步**：已在 `docs/ledger/compiler.md` `D340` 卡片状态轨迹末尾追加返工实测记录。
+- **当前状态（返工后）**：🔎 自检通过，待独立验收。
+
+---
+
 ## 需留意事项（告知）
 
 1. **严守不改 `compiler/runtime/*` 边界**：`compiler/runtime/gc_rt.ts`（`:117, 1293-1295, 1416, 1423, 2044-2047`）中 `RuntimeGcTypeDesc` 仍保留 `"VecDeque" | "HashMap" | "LruCache"` 超集；本单将 `gc_typeinfo.ts` 的 `GcTypeDesc` 收紧为 `"Vec" | "SlotBuf"` 后是其严格子类型，零编译错误、零运行期风险；后续 `jrt.ts` / `gc_rt.ts` 串行队列窗口可顺手清理该三处废弃分支。
