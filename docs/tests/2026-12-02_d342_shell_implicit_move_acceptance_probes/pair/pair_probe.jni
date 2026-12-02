@@ -1,0 +1,10 @@
+```jenny_decl
+module pair_probe
+
+pub struct Res { p: heap i64 }
+pub fn mk(n: i64) -> Res
+pub fn pick_ok(own a: Res, own b: Res, c: bool) -> Res
+pub fn pick_bad(a: Res, own b: Res, c: bool) -> Res
+pub fn val_bad(c: bool) -> i64
+pub fn entry() -> i64
+```

@@ -1,0 +1,7 @@
+// H34 DropEff 精度：return match 嵌 if，其中一条臂返回 mk()，r 在该路径析构 → 期望 E0204
+module case
+import lib.{Res, mk}
+pub fn f(c: bool, k: i64) -> Res {
+  val r: Res = mk()
+  return match k { 0 -> if c { r } else { mk() } _ -> r }
+}

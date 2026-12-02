@@ -1,0 +1,7 @@
+// H33 DropEff 精度：return match 嵌 if，拥有局部 r 免 own，所有臂都返回 r → 期望 0 诊断
+module case
+import lib.{Res, mk}
+pub fn f(c: bool, k: i64) -> Res {
+  val r: Res = mk()
+  return match k { 0 -> if c { r } else { r } _ -> r }
+}

@@ -1,0 +1,26 @@
+// H14 维度1 正例：str 视图 / 栈 dyn / 只读实参 dyn 经 if / match 合流 → 0 诊断，run 0 违例
+struct Res { p: heap i64 }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn use_d(d: dyn Show) -> i64 { return d.val_of() }
+fn sv(c: bool) -> i64 {
+  val a: String = String.from_str("ab")
+  val b: String = String.from_str("xyz")
+  val s: str = if c { a.as_str() } else { b.as_str() }
+  return s.len()
+}
+fn dv(c: bool) -> i64 {
+  val r1: Res = mk(3)
+  val r2: Res = mk(4)
+  val d: dyn Show = if c { r1 } else { r2 }
+  val n: i64 = use_d(match c { true -> r1 false -> r2 })
+  return d.val_of() + n + *r1.p
+}
+fn entry() -> i64 {
+  assert(sv(true) == 2)
+  assert(sv(false) == 3)
+  assert(dv(true) == 9)
+  assert(dv(false) == 11)
+  return 0
+}

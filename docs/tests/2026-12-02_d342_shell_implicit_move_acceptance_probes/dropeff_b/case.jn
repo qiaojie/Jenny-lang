@@ -1,0 +1,8 @@
+// H32 DropEff 精度：match 两臂都 own r（嵌 if 两侧均 own r）→ r 所有路径已移出，y 返回 → 期望 0 诊断（不误报 E0204）
+module case
+import lib.{Res, mk}
+pub fn f(c: bool, k: i64) -> Res {
+  val r: Res = mk()
+  val y: Res = match k { 0 -> if c { own r } else { own r } _ -> own r }
+  return own y
+}

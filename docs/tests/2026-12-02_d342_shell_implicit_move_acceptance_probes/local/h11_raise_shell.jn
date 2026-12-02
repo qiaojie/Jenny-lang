@@ -1,0 +1,7 @@
+// H11 维度1：raise 壳嵌 match——只读错误形参经 match 臂尾 → E0211 ×1；拥有形参放行
+fn bad(e1: AnyError, own e2: AnyError, k: i64) -> i64! {
+  raise match k { 0 -> e1 _ -> e2 }
+}
+fn good(own e1: AnyError, own e2: AnyError, k: i64) -> i64! {
+  raise match k { 0 -> e1 _ -> e2 }
+}

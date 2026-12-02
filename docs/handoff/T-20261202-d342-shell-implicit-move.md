@@ -109,3 +109,16 @@
   - 新种子 fuzz `684224000`（常规 + `--gc-audit=stress`，`n=3000`）：健全性缺陷 **0 / 0**，审计缺陷 **0**；
   - 导出副本撤回变异 **M1～M4 全部变红**；
   - `patch_census`：`T`/`W`/`F`/`K` 净增 `0`，`R -1`，`S +2`。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 时间：** `claude-acceptance`，2026-12-03；验收对象 `4d2234a6`（实现 `71e9ed96`）
+- **报告：** [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)；留出探针 [`2026-12-02_d342_shell_implicit_move_acceptance_probes/`](../tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md)
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外变化 0，新种子 fuzz `684224001` 健全性 / 审计缺陷 0。
+- **修法性质：** 根本（值位壳、`return` / `raise` 壳、`catch` 成功边、`??`、`coalesce` 统一收口到 `evalProducedValue` / `checkReturnConsume`）；无补丁、无临时措施。
+- **撤回变异：** V1～V7 共 7 刀全部变红（V4 `isLogicBin` 由 `E9` `multi_left_chain` 锁住，V6 R4 去重由 `ownership_tests` 锁住）。
+- **留出探针：** 五维 + DropEff 精度 H01～H40 全部符合期望，无误伤回归。
+- **台账：** `D342` → 已验收（根本）；新登记基线既有 🟡 Minor `D363`（壳臂尾 `*p` 绕过附录 C `R3`，漏报 `E0205`，与本单根因独立）。
