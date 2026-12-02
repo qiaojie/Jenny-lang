@@ -103,3 +103,16 @@
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
 
 ---
+
+## 完成情况汇总（agy-code，2026-12-02）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **交付物：**
+  - 结构设计卡：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（基准 `HEAD = b0381a12`，完整覆盖交接单 A～E 与实施 SOP §4.2 四项必备内容；`## 待用户裁定项` 为“无”，`## 请验收线确认项` 4 项）
+  - 任务日志：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（含双向链接、实测命令与数字、需留意事项与流程摩擦）
+- **提交：** 设计卡 `c0a63db8`（570 行）；任务日志与本汇总（见最新提交）
+- **自检实测：**
+  - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**
+  - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态退出码 `0` 校验（见提交后实测）
+  - A.3 / A.5 / A.6 基线实测数据均基于 `HEAD = b0381a12` 实跑记录于设计卡与任务日志，零源码改动。
+
