@@ -1,0 +1,7 @@
+// expect: E0322
+struct N { k: i64 }
+fn bad() -> arena N {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) N = new arena(a) N { k: 1 }
+  return p
+}

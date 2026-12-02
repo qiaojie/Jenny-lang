@@ -1,0 +1,5 @@
+// expect: E0327
+struct N { k: Vec<i64> }
+fn bad(mut a: BumpArena) -> void {
+  val p: arena(mut) N = new arena(a) N { k: Vec.new() }
+}

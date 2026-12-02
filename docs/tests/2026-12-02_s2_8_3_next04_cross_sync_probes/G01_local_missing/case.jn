@@ -1,0 +1,4 @@
+// expect: E0339
+struct A { x: i64 }
+struct B { y: i64 }
+fn bad<T: A | B>(v: T) -> i64 { return v.x }

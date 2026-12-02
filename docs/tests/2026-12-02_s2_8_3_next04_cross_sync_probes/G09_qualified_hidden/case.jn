@@ -1,0 +1,4 @@
+// expect: E0519
+module case
+import case.a
+pub fn bad<T: a.A | a.B>(v: T) -> i64 { return v.hid }

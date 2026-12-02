@@ -1,0 +1,36 @@
+// case: E0339-P58
+// spec: next/01 §3.3（G-46，2026-12-02 拍板追认）：类型集泛型形参 `<T: A | B>` 全部候选均含同名可见同型字段 `x: i64` 时允许表达式位访问 `v.x`、`v?.x` 与 `mut v.x` 实参，含非泛型入口实跑断言
+// expect: -
+// mode: run
+// milestone: M3
+// exec: driver 含泛型辅助函数，入口为 good()
+
+struct A { x: i64 }
+struct B { x: i64 }
+
+fn get_x<T: A | B>(v: T) -> i64 {
+  return v.x
+}
+
+fn opt_x<T: A | B>(v: T?) -> i64 {
+  return v?.x ?? 0
+}
+
+fn add_ten(mut n: i64) -> void {
+  n = n + 10
+}
+
+fn bump_x<T: A | B>(mut v: T) -> void {
+  add_ten(mut v.x)
+}
+
+fn good() -> i64 {
+  var a: A = A { x: 2 }
+  val b: B = B { x: 30 }
+  bump_x(mut a)
+  val a_opt: A? = a
+  assert(opt_x(a_opt) == 12)
+  assert(get_x(a) == 12)
+  assert(get_x(b) == 30)
+  return get_x(a) + get_x(b)
+}

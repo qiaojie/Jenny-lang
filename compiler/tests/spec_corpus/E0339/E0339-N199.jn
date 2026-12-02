@@ -1,0 +1,12 @@
+// case: E0339-N199
+// spec: next/01 §3.3（G-46，2026-12-02 拍板追认）：类型集泛型形参 `<T: A | B>` 直接访问字段 `v.x`，候选 `B` 缺少字段 `x` 时报 E0339
+// expect: E0339
+// mode: run
+// milestone: M3
+
+struct A { x: i64 }
+struct B { y: i64 }
+
+fn bad<T: A | B>(v: T) -> i64 {
+  return v.x
+}
