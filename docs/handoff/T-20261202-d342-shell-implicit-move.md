@@ -78,3 +78,15 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-03 02:19:37 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/decisions/T-20261202-d342-shell-implicit-move_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【必补·回归防线】ownership_checker.ts 的 checkStmtBody 里 `case "expr"` 现在只在 `tailDest === undefined` 时，才把返回 never 的调用当作原子终止语句（置 flow="return"，依据 next/00 §2.2 第 1 条、决策 R5b）。设计卡把非 discard 的 effDest 下传给所有臂后，臂尾的 never 调用会拿到 tailDest，从而丢失发散判定。验收线已在基线实测：`val y: i64 = if c { die() } else { die() }` 后连写两次 `take(own r1)`，基线零诊断（两臂都发散，后续语句不可达，对齐 E0201-P11）；如果丢了判定，就会冒出新的 E0201 误报，D133 也会多记析构。实施时必须让 never 判定对 value / ret / raise 去向的臂尾同样生效，并把这一形态（含 `return if c { r } else { die() }`、`val y: Res = if c { own r1 } else { die() }`）加进正例语料和撤回变异。
+- 【必补】新增 BranchDest "raise" 后，逐处核对所有 `dest === "ret"` 的比较（checkBranch 的 toRet → blockExit 等），对 "raise" 要有明确处理。另补探针 `raise if c { e1 } else { e2 }`：拥有的局部错误绑定放行；借用 / 只读形参错误绑定报 E0211；臂尾是视图时只报 E0203，不叠报 E0202 / E0207。R4（E0322）在 raise 臂尾保持跳过。
+- 【确认项 1 答复·同意】&& / || 强制 effDest="discard" 成立：checkBranch 用 checkExpr 的默认 "value" 检查 e.cond；build.ts:625/636/741 的 && / || branch 都带 BinaryExpr src，右臂要么是 bool，要么是 is own 降级出来的宿主 ident，不是产值槽。日志里补记：逻辑短路 branch 不再登记 D133 tmps（fwd），因为只涉及 bool，不影响析构记账。
+- 【确认项 2 答复·同意】?? 改为真短路（克隆栈 + phiMoved）有规范依据：core/02 §2.1 求值顺序第 1 条写明“&& / || / ?? 的短路不变”。补探针：`(own o1) ?? (own r2)` 之后再用 r2 报 E0201（可能已移交）；`o ?? die()` 右侧发散时不并入 normal；`o: i64?` / `String?` / `str?` 照常放行。
+- 【确认项 3 答复·同意】R4 E0322 去重落点认可（arena_provenance.ts 的 r4LocalsOf 已遍历臂尾）。补探针：`return if c { p } else { q }`（p、q 为局部 BumpArena 产物）恰好报 2 条 E0322，每臂 1 条，不重复；臂内局部 BumpArena 与 catch 的 e.cond 各报 1 条；现有 E0322 语料零漂移。
+- 【补探针维度·误伤防线】需要零诊断且 run 0 违例的正例：①栈 dyn 擦除经实参位的壳 `use_d(if c { r1 } else { r2 })`（use_d 的形参为 dyn Show；验收线已在基线实测零诊断、run 通过。ToDyn 挂在各臂叶子上，必须保持不误报）；②core/04 §6 示例形态 `res catch err { ... }`（res 为 `void ! E` 的具名绑定，处在语句位）不受 catch 丢弃位升格影响；③`r: i64 ! NErr`（NErr 带 String 字段）写 `r catch _ { 0 }` 照常放行（基线 `val y = r` 也放行，口径一致）。
+- 【补负例 / 运行正例】return 位的 `??`：拥有的局部 o1 写 `return o1 ?? r2` 报 E0211；`return (own o1) ?? (own r2)`、`return (own o) ?? return 0` 进 mode: run 正例，jrt 0 违例。语句位 catch 的 `r catch _ { r2 };` 与 `(own r) catch _ { r2 };` 也要各有一例，分别覆盖缺 own 报 E0211 和补齐 own 后正常运行，并在任务日志“需留意事项”写明这两条口径。
