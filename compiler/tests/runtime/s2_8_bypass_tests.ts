@@ -2,14 +2,14 @@
 // s2_8_bypass_tests —— S2.8 绕检运行期后果验证（独立文件，由 exec_tests.ts 末尾挂载）
 //
 // 依据：docs/handoff/T-20261202-s2-8-1-audit-next07.md §用户已定 #3、
+//       docs/handoff/T-20261202-s2-8-2-next05-closeout.md §用户已定 #3、
+//       docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md §用户已定 #3、
 //       docs/tests/2026-12-02_s2_8_0_inventory_acceptance.md §4.4 / §5 第 3 条。
 //
-// 验证 E0310_NEW_STACK_ELEMENT_NOT_PLAIN 拦下的是真实运行期内存危险：
-//   - NeedsDrop 元素（String 临时值 / 具名绑定、heap i64、Vec<i64>、含 heap 结构体、自定义 drop）：
-//     帧出口 stackRestore 不执行逐元素析构 → jrt 确定性捕获 [LEAK]；
-//   - IsView 元素（str、含 str 字段结构体）：
-//     结果 Origin={LocalFrame} 丢弃填充源冻结，drop 源后读元素 → jrt 确定性捕获 [UAF]；
-//   - 近邻平凡正例（[]i64）：前置静态零诊断校验 + jrt pass + 可区分返回值（14n）。
+// 覆盖 S2.8-0 盘点出的全部 5 个绕检验证缺口：
+//   - S2.8-1 E0310：NeedsDrop 帧栈元素 LEAK + IsView 帧栈元素 UAF + 近邻正例；
+//   - S2.8-2 E0335：gc 强环 / 句柄顺序依赖链 / 反序析构 / rcheck 逃逸 + 近邻正例；
+//   - S2.8-4 E0208 / E0213 / E0215：共享 gc 移出（READ_MOVED / UAF）、含 gc 类型 drop 钩子两遍清扫拆空与 rc_only 环检出（illtyped / GC_CYCLE_LEAK_DETECTED）、gc 派生视图与栈 dyn 别名修改（STALE_REF / UAF / RUNTIME_BORROW_VIOLATION）+ 各自近邻正例。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -17,6 +17,7 @@ import { featureGate } from "../../src/frontend/feature_gate.ts";
 import { checkModule } from "../../src/sema/check.ts";
 import { resetCompilerState } from "../../src/state_reset.ts";
 import { collectDecls, driveRet, load, parseSource, type TestOutcome } from "../../src/backend/js/run.ts";
+import type { RuntimeOptions } from "../../runtime/jrt.ts";
 
 function checkCodes(src: string, file: string): string[] {
   resetCompilerState();
@@ -34,12 +35,13 @@ function runBypass(
   src: string,
   file: string,
   fnName: string,
-  strict = false,
+  optsOrStrict: boolean | RuntimeOptions = false,
 ): { outcome: TestOutcome; value: string | undefined; minorKinds: readonly string[] } {
   const parsed = parseSource(src, file);
   assert.deepEqual(parsed.parseErrors, [], `${file} 应无解析错误`);
   const inputs = parsed.inputs.map((i) => ({ file: i.file, ast: i.ast }));
-  const ld = load(inputs, 200_000, null, { strict });
+  const opts: RuntimeOptions = typeof optsOrStrict === "boolean" ? { strict: optsOrStrict } : optsOrStrict;
+  const ld = load(inputs, 200_000, null, opts);
   const decls = collectDecls(inputs.map((i) => i.ast));
   const fn = decls.fns.get(fnName);
   assert.ok(fn !== undefined, `${file} 缺少入口函数 ${fnName}`);
@@ -351,6 +353,380 @@ fn go() -> i64 {
       assert.equal(res.outcome.kind, "pass", `正例 [strict=${strict}] 应 pass，实得 ${res.outcome.kind}: ${res.outcome.detail}`);
       assert.equal(res.value, "42", `正例 [strict=${strict}] 返回值应为 42（21 + 21）`);
       assert.deepEqual(res.minorKinds, [], `正例 [strict=${strict}] 不应产生任何轻微诊断事件`);
+    }
+  });
+
+  // ---- S2.8-4：E0208 / E0213 / E0215 三条 GC 安全码绕检运行期后果验证 ----
+
+  test("S2.8-4 E0208 绕检：从共享 gc 移出 UniqueMove 字段或消费解盒，经共享别名读取稳定触发 READ_MOVED / UAF", () => {
+    const cases: readonly [string, string, RegExp][] = [
+      [
+        "heap字段移出后别名读",
+        `struct Box { p: heap i64 }
+fn take_p(own p: heap i64) -> i64 { return *p }
+fn bad() -> i64 {
+  val g1: gc Box = new gc Box { p: new heap i64 { 42 } }
+  val g2: gc Box = g1
+  val x: i64 = take_p(own g1.p)
+  return x + *g2.p
+}`,
+        /\[READ_MOVED\]\s+字段 Box\.p 已移出/,
+      ],
+      [
+        "String字段移出后别名读",
+        `struct Doc { s: String }
+fn take_s(own s: String) -> isize { return s.len() }
+fn bad() -> isize {
+  val g1: gc Doc = new gc Doc { s: String.from_str("hello") }
+  val g2: gc Doc = g1
+  val n: isize = take_s(own g1.s)
+  return n + g2.s.len()
+}`,
+        /\[READ_MOVED\]\s+字段 Doc\.s 已移出/,
+      ],
+      [
+        "解盒UniqueMove释放后别名读",
+        `struct Unique { p: heap i64 }
+fn bad() -> i64 {
+  val g1: gc Unique = new gc Unique { p: new heap i64 { 42 } }
+  val g2: gc Unique = g1
+  val u: Unique = *g1
+  drop u
+  return *g2.p
+}`,
+        /\[UAF\]\s+堆块 i64 已释放/,
+      ],
+    ];
+
+    for (const [label, src, wantDetail] of cases) {
+      const file = `s28_e0208_${label}.jn`;
+      // 设计卡 FC-4：先锁定静态检查器精确单报 E0208
+      assert.deepEqual(
+        checkCodes(src, file),
+        ["E0208_MOVE_OUT_OF_SHARED_GC"],
+        `${label} 静态应精确单报 E0208_MOVE_OUT_OF_SHARED_GC`,
+      );
+      // 设计卡 FC-6：normal 与 stress 两档 GC 审计双跑验证
+      for (const gcAuditMode of ["normal", "stress"] as const) {
+        const res = runBypass(src, file, "bad", { gcAuditMode });
+        assert.equal(
+          res.outcome.kind,
+          "violation",
+          `${label} [gcAuditMode=${gcAuditMode}] 应报 violation，实得 ${res.outcome.kind}: ${res.outcome.detail}`,
+        );
+        assert.match(res.outcome.detail, wantDetail, `${label} [gcAuditMode=${gcAuditMode}] 违例细节不符：${res.outcome.detail}`);
+      }
+    }
+  });
+
+  test("S2.8-4 E0208 近邻正例：经 gc 路径对 heap? 字段调用 take() 静态零诊断且双审计档返回 42", () => {
+    const src = `struct Holder { slot: heap? i64 }
+fn good() -> i64 {
+  val g1: gc Holder = new gc Holder { slot: new heap i64 { 31 } }
+  val g2: gc Holder = g1
+  val taken: heap? i64 = g1.slot.take()
+  var r: i64 = 0
+  if taken != null { r = *taken }
+  if g2.slot == null { r += 11 }
+  return r
+}`;
+    // 设计卡 FC-5 / SOP §5 G2 ③：近邻正例内置静态零诊断前置校验
+    assert.deepEqual(checkCodes(src, "s28_e0208_good.jn"), [], "E0208 近邻正例应零诊断");
+    for (const gcAuditMode of ["normal", "stress"] as const) {
+      const res = runBypass(src, "s28_e0208_good.jn", "good", { gcAuditMode });
+      assert.equal(res.outcome.kind, "pass", `正例 [gcAuditMode=${gcAuditMode}] 应 pass，实得 ${res.outcome.kind}: ${res.outcome.detail}`);
+      assert.equal(res.value, "42", `正例 [gcAuditMode=${gcAuditMode}] 返回值应为 42（31 + 11）`);
+      assert.deepEqual(res.minorKinds, [], `正例 [gcAuditMode=${gcAuditMode}] 不应有轻微诊断事件`);
+    }
+  });
+
+  test("S2.8-4 E0213 绕检：含强 gc 类型定义 drop 钩子在两遍清扫拆边后于钩子体内撞空槽（illtyped）并在 rc_only 触发 GC_CYCLE_LEAK_DETECTED", () => {
+    const detachCases: readonly [string, string, RegExp][] = [
+      [
+        "成环Node自身drop读已拆空非空gc字段",
+        `struct Leaf { v: i64 }
+struct Node { next: gc? Node, leaf: gc Leaf }
+impl Node {
+  fn drop(own self) {
+    val x: i64 = self.leaf.v
+  }
+}
+fn bad() -> i64 {
+  val lf: gc Leaf = new gc Leaf { v: 7 }
+  val a: gc Node = new gc Node { next: null, leaf: lf }
+  val b: gc Node = new gc Node { next: a, leaf: lf }
+  a.next = b
+  return 1
+}`,
+        /期望记录，得到 null @s28_e0213_成环Node自身drop读已拆空非空gc字段\.jn:5:/,
+      ],
+      [
+        "运行中途后备追踪清扫drop读已拆空非空gc字段",
+        `struct Leaf { v: i64 }
+struct Node { next: gc? Node, leaf: gc Leaf }
+impl Node {
+  fn drop(own self) {
+    val x: i64 = self.leaf.v
+  }
+}
+fn make_cycle() -> i64 {
+  val lf: gc Leaf = new gc Leaf { v: 7 }
+  val a: gc Node = new gc Node { next: null, leaf: lf }
+  val b: gc Node = new gc Node { next: a, leaf: lf }
+  a.next = b
+  return 1
+}
+fn bad() -> i64 {
+  val r1: i64 = make_cycle()
+  val t1: gc Leaf = new gc Leaf { v: 1 }
+  val t2: gc Leaf = new gc Leaf { v: 2 }
+  val t3: gc Leaf = new gc Leaf { v: 3 }
+  return r1 + t1.v + t2.v + t3.v
+}`,
+        /期望记录，得到 null @s28_e0213_运行中途后备追踪清扫drop读已拆空非空gc字段\.jn:5:/,
+      ],
+      [
+        "嵌套含gc包装体Wrap的drop读已拆空非空gc字段",
+        `struct Leaf { v: i64 }
+struct Wrap { target: gc Leaf }
+impl Wrap {
+  fn drop(own self) {
+    val x: i64 = self.target.v
+  }
+}
+struct Node { next: gc? Node, w: Wrap }
+fn bad() -> i64 {
+  val lf: gc Leaf = new gc Leaf { v: 42 }
+  val a: gc Node = new gc Node { next: null, w: Wrap { target: lf } }
+  val b: gc Node = new gc Node { next: a, w: Wrap { target: lf } }
+  a.next = b
+  return 1
+}`,
+        /期望记录，得到 null @s28_e0213_嵌套含gc包装体Wrap的drop读已拆空非空gc字段\.jn:5:/,
+      ],
+      [
+        "成环Node自身drop写已拆空非空gc字段",
+        `struct Leaf { v: i64 }
+struct Node { next: gc? Node, leaf: gc Leaf }
+impl Node {
+  fn drop(own self) {
+    self.leaf.v = 99
+  }
+}
+fn bad() -> i64 {
+  val lf: gc Leaf = new gc Leaf { v: 7 }
+  val a: gc Node = new gc Node { next: null, leaf: lf }
+  val b: gc Node = new gc Node { next: a, leaf: lf }
+  a.next = b
+  return 1
+}`,
+        /gcRefVal 期望 gc 引用，得到 null @s28_e0213_成环Node自身drop写已拆空非空gc字段\.jn:5:/,
+      ],
+    ];
+
+    for (const [label, src, wantDetail] of detachCases) {
+      const file = `s28_e0213_${label}.jn`;
+      // 设计卡 FC-4：静态精确单报 E0213
+      assert.deepEqual(
+        checkCodes(src, file),
+        ["E0213_DROP_HOOK_ON_GC_TYPE"],
+        `${label} 静态应精确单报 E0213_DROP_HOOK_ON_GC_TYPE`,
+      );
+      // 设计卡 FC-6：cyclic 与 rc_only 双策略 × normal/stress 双审计档
+      for (const gcAuditMode of ["normal", "stress"] as const) {
+        const cyc = runBypass(src, file, "bad", { gcPolicy: "cyclic", gcAuditMode, gcCollectThreshold: 2 });
+        assert.equal(
+          cyc.outcome.kind,
+          "illtyped",
+          `${label} [cyclic/${gcAuditMode}] 应报 illtyped，实得 ${cyc.outcome.kind}: ${cyc.outcome.detail}`,
+        );
+        assert.match(cyc.outcome.detail, wantDetail, `${label} [cyclic/${gcAuditMode}] 必须锁定 drop 钩子内空槽坐标：${cyc.outcome.detail}`);
+
+        const rco = runBypass(src, file, "bad", { gcPolicy: "rc_only", gcAuditMode });
+        assert.equal(
+          rco.outcome.kind,
+          "illtyped",
+          `${label} [rc_only/${gcAuditMode}] 拆边清理运行 drop 应报 illtyped，实得 ${rco.outcome.kind}: ${rco.outcome.detail}`,
+        );
+        assert.match(rco.outcome.detail, wantDetail, `${label} [rc_only/${gcAuditMode}] 必须锁定 drop 钩子内空槽坐标：${rco.outcome.detail}`);
+        assert.deepEqual(
+          rco.minorKinds,
+          ["GC_CYCLE_LEAK_DETECTED"],
+          `${label} [rc_only/${gcAuditMode}] 应先记 GC_CYCLE_LEAK_DETECTED`,
+        );
+      }
+    }
+
+    // 判空钩子绕过空槽解引用时，rc_only 默认记 GC_CYCLE_LEAK_DETECTED，strictGcCycles 升格失败拦截
+    const guardedCycleSrc = `struct Node { next: gc? Node, data: heap i64 }
+impl Node {
+  fn drop(own self) {
+    if self.next != null {
+      val v: i64 = *self.next.data
+    }
+  }
+}
+fn bad() -> i64 {
+  val a: gc Node = new gc Node { next: null, data: new heap i64 { 10 } }
+  val b: gc Node = new gc Node { next: a, data: new heap i64 { 20 } }
+  a.next = b
+  return 1
+}`;
+    assert.deepEqual(
+      checkCodes(guardedCycleSrc, "s28_e0213_rc_only_cycle.jn"),
+      ["E0213_DROP_HOOK_ON_GC_TYPE"],
+      "判空钩子强环静态应精确单报 E0213_DROP_HOOK_ON_GC_TYPE",
+    );
+    for (const gcAuditMode of ["normal", "stress"] as const) {
+      const lax = runBypass(guardedCycleSrc, "s28_e0213_rc_only_cycle.jn", "bad", { gcPolicy: "rc_only", gcAuditMode });
+      assert.deepEqual(lax.minorKinds, ["GC_CYCLE_LEAK_DETECTED"], `rc_only 默认模式 [${gcAuditMode}] 应记 GC_CYCLE_LEAK_DETECTED`);
+      const strict = runBypass(guardedCycleSrc, "s28_e0213_rc_only_cycle.jn", "bad", {
+        gcPolicy: "rc_only",
+        gcAuditMode,
+        strictGcCycles: true,
+      });
+      assert.equal(strict.outcome.kind, "fail", `rc_only strict [${gcAuditMode}] 应 fail，实得 ${strict.outcome.kind}: ${strict.outcome.detail}`);
+      assert.match(strict.outcome.detail, /GC_CYCLE_LEAK_DETECTED/, `rc_only strict [${gcAuditMode}] 应含 GC_CYCLE_LEAK_DETECTED`);
+      assert.deepEqual(strict.minorKinds, ["GC_CYCLE_LEAK_DETECTED"]);
+    }
+  });
+
+  test("S2.8-4 E0213 近邻正例：将 drop 钩子放入不含 gc 的包装字段 Res 静态零诊断且双审计档返回 42", () => {
+    const src = `struct Res { tag: i64 }
+impl Res {
+  fn drop(own self) {}
+}
+struct Node { next: gc? Node, res: Res, v: i64 }
+fn good() -> i64 {
+  val a: gc Node = new gc Node { next: null, res: Res { tag: 1 }, v: 19 }
+  val b: gc Node = new gc Node { next: a, res: Res { tag: 2 }, v: 23 }
+  a.next = b
+  return a.v + b.v
+}`;
+    // 设计卡 FC-5 / SOP §5 G2 ③：近邻正例内置静态零诊断前置校验
+    assert.deepEqual(checkCodes(src, "s28_e0213_good.jn"), [], "E0213 近邻正例应零诊断");
+    for (const gcAuditMode of ["normal", "stress"] as const) {
+      const res = runBypass(src, "s28_e0213_good.jn", "good", { gcPolicy: "cyclic", gcAuditMode, gcCollectThreshold: 2 });
+      assert.equal(res.outcome.kind, "pass", `正例 [gcAuditMode=${gcAuditMode}] 应 pass，实得 ${res.outcome.kind}: ${res.outcome.detail}`);
+      assert.equal(res.value, "42", `正例 [gcAuditMode=${gcAuditMode}] 返回值应为 42（19 + 23）`);
+      assert.deepEqual(res.minorKinds, [], `正例 [gcAuditMode=${gcAuditMode}] 不应有轻微诊断事件`);
+    }
+  });
+
+  test("S2.8-4 E0215 绕检：从 gc 派生切片/字符串视图或栈 dyn 后经共享别名改写宿主稳定触发 STALE_REF / UAF / RUNTIME_BORROW_VIOLATION", () => {
+    const violationCases: readonly [string, string, RegExp][] = [
+      [
+        "Vec切片视图经别名clear失效",
+        `struct Holder { items: Vec<i64> }
+fn bad() -> i64 {
+  val g1: gc Holder = new gc Holder { items: Vec.new() }
+  g1.items.push(10)
+  val g2: gc Holder = g1
+  val s: []i64 = g1.items.as_slice()
+  g2.items.clear()
+  return s[0]
+}`,
+        /\[STALE_REF\]\s+切片视图的缓冲区/,
+      ],
+      [
+        "Vec切片视图经别名push扩容失效",
+        `struct Holder { items: Vec<i64> }
+fn bad() -> i64 {
+  val g1: gc Holder = new gc Holder { items: Vec.new() }
+  g1.items.push(10)
+  val g2: gc Holder = g1
+  val s: []i64 = g1.items.as_slice()
+  g2.items.push(20)
+  return s[0]
+}`,
+        /\[STALE_REF\]\s+切片视图的缓冲区/,
+      ],
+      [
+        "str视图经别名覆写String释放触发UAF",
+        `struct Doc { title: String }
+fn bad() -> isize {
+  val g1: gc Doc = new gc Doc { title: String.from_str("hello") }
+  val g2: gc Doc = g1
+  val s: str = g1.title.as_str()
+  g2.title = String.from_str("world")
+  return s.len()
+}`,
+        /\[UAF\]\s+字符串缓冲/,
+      ],
+    ];
+
+    for (const [label, src, wantDetail] of violationCases) {
+      const file = `s28_e0215_${label}.jn`;
+      // 设计卡 FC-4：静态精确单报 E0215
+      assert.deepEqual(
+        checkCodes(src, file),
+        ["E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN"],
+        `${label} 静态应精确单报 E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`,
+      );
+      for (const gcAuditMode of ["normal", "stress"] as const) {
+        const res = runBypass(src, file, "bad", { gcAuditMode });
+        assert.equal(
+          res.outcome.kind,
+          "violation",
+          `${label} [gcAuditMode=${gcAuditMode}] 应报 violation，实得 ${res.outcome.kind}: ${res.outcome.detail}`,
+        );
+        assert.match(res.outcome.detail, wantDetail, `${label} [gcAuditMode=${gcAuditMode}] 违例细节不符：${res.outcome.detail}`);
+      }
+    }
+
+    // 经 gc 字段路径擦除为栈 dyn 后，函数内经共享别名覆写字段触发 RUNTIME_BORROW_VIOLATION
+    const dynSrc = `trait Show { fn val_of(self) -> i64 }
+struct Item { x: i64 }
+impl Show for Item { fn val_of(self) -> i64 { return self.x } }
+struct Holder { it: heap Item }
+fn use_dyn(d: dyn Show, g2: gc Holder) -> i64 {
+  g2.it = new heap Item { x: 99 }
+  return d.val_of()
+}
+fn bad() -> i64 {
+  val g1: gc Holder = new gc Holder { it: new heap Item { x: 7 } }
+  val g2: gc Holder = g1
+  return use_dyn(*g1.it, g2)
+}`;
+    assert.deepEqual(
+      checkCodes(dynSrc, "s28_e0215_dyn_alias_write.jn"),
+      ["E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN"],
+      "gc 字段擦除栈 dyn 静态应精确单报 E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN",
+    );
+    for (const gcAuditMode of ["normal", "stress"] as const) {
+      const res = runBypass(dynSrc, "s28_e0215_dyn_alias_write.jn", "bad", { gcAuditMode });
+      assert.equal(res.outcome.kind, "fault", `栈 dyn 绕检 [${gcAuditMode}] 应报 fault，实得 ${res.outcome.kind}: ${res.outcome.detail}`);
+      assert.equal(res.outcome.fault, "RUNTIME_BORROW_VIOLATION", `栈 dyn 绕检 [${gcAuditMode}] 故障码不符`);
+      assert.match(
+        res.outcome.detail,
+        /RUNTIME_BORROW_VIOLATION:.*Holder#.*@s28_e0215_dyn_alias_write\.jn:6:/,
+        `栈 dyn 绕检 [${gcAuditMode}] 故障明细应锁定写点行号与宿主：${res.outcome.detail}`,
+      );
+    }
+  });
+
+  test("S2.8-4 E0215 近邻正例：§8.4 槽位索引 for 遍历与 String 按值复制静态零诊断且双审计档返回 42", () => {
+    const src = `struct Holder { items: Vec<i64>, title: String }
+fn good() -> i64 {
+  val g1: gc Holder = new gc Holder { items: Vec.new(), title: String.from_str("hello") }
+  g1.items.push(15)
+  g1.items.push(22)
+  val g2: gc Holder = g1
+  var sum: i64 = 0
+  for x in g1.items {
+    sum += x
+  }
+  val t: String = g1.title
+  g2.title = String.from_str("hi")
+  return sum + t.len()
+}`;
+    // 设计卡 FC-5 / SOP §5 G2 ③：近邻正例内置静态零诊断前置校验
+    assert.deepEqual(checkCodes(src, "s28_e0215_good.jn"), [], "E0215 近邻正例应零诊断");
+    for (const gcAuditMode of ["normal", "stress"] as const) {
+      const res = runBypass(src, "s28_e0215_good.jn", "good", { gcAuditMode });
+      assert.equal(res.outcome.kind, "pass", `正例 [gcAuditMode=${gcAuditMode}] 应 pass，实得 ${res.outcome.kind}: ${res.outcome.detail}`);
+      assert.equal(res.value, "42", `正例 [gcAuditMode=${gcAuditMode}] 返回值应为 42（15 + 22 + 5）`);
+      assert.deepEqual(res.minorKinds, [], `正例 [gcAuditMode=${gcAuditMode}] 不应有轻微诊断事件`);
     }
   });
 }

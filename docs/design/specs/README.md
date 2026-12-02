@@ -50,7 +50,7 @@
 | [next/00 语法与控制流（文法真值源）](./next/00_syntax_and_control_flow.md) | 关键字表、优先级表、附录 A EBNF（编译器语法表由此生成）、完整语法 | **现行**（单一真值源；vNext 产生式以 `tier` 区分） |
 | [next/01 Traits 与泛型](./next/01_traits_and_generics.md) | trait、关联类型、`dyn` 三态、三位一体泛型编译、谓词封闭表（擦除载体上的类型谓词，§4.3） | **现行**（2026-11-01 `S1.5` 升格） |
 | [next/02 并发与纤程](./next/02_concurrency_and_fiber.md) | Fiber、`fiber.scope`、`SyncContext`、Send / Sync 封闭判定、`shared(mode) T` | 候选 |
-| [next/03 GC 与托管堆](./next/03_gc_and_managed_heap.md) | 非移动 mark-sweep、影子帧根、对象头 `root_rc`、写屏障 | 候选（推演结论“不通过”，见台账） |
+| [next/03 GC 与托管堆](./next/03_gc_and_managed_heap.md) | 统一 RC + 影子帧/复合根后备追踪、隐式守卫 `KA`/`KB`、两遍清扫与 `gc_policy` | 候选（同步单线程主体已完成，完整升格留 `v0.4`） |
 | [next/04 Arena](./next/04_arena.md) | `arena T` 运行期校验胖指针、全局 `ArenaTable`、派生借用计数（隐式守卫 KR）、`arena []T` / `arena str`（`P-35` 已移除品牌系统） | 候选（2026-10-25 由草案升级） |
 | [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T` 统一句柄表、`HandleError`、`borrow T`、`rcheck`、`TreeOnly` 非树宿主禁令 | 候选（2026-10-25 由草案升级） |
 | [next/06 域际边界](./next/06_domain_boundary.md) | 跨域迁移通道、外来内存 `raw T` | 草案 |
