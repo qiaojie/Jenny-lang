@@ -295,7 +295,9 @@
 
 | 编号 | 撤回内容 | 抓红用例 | 退出码与实测报错行 |
 | :-: | :--- | :--- | :--- |
-| **V1** | `gcRelease` 二次故障分支恢复为“记下升格后继续排空” | `jrt_tests.ts` 第 4 组 | `exit_code=1`：`AssertionError [ERR_ASSERTION]: D332(off)：b 二次故障立即中止，leaf 与 sib 钩子绝不得运行`（`actual: [ 'a', 'b', 'sib' ]`, `expected: [ 'a', 'b' ]`） |
+| **V1** | `gcRelease` 整段 `catch`（含自身致命分支与二次故障分支）一并恢复为“记下升格后继续排空”（注：首轮测试载荷全为结构体，故该刀主要经自身致命分支击红；纯 `gcRelease` 本层二次故障分支由下方返工新增的 **M1 / M7** 独立锁定） | `jrt_tests.ts` 第 4 组 | `exit_code=1`：`AssertionError [ERR_ASSERTION]: D332(off)：b 二次故障立即中止，leaf 与 sib 钩子绝不得运行`（`actual: [ 'a', 'b', 'sib' ]`, `expected: [ 'a', 'b' ]`） |
+| **M1（返工新增）** | 仅将 `gcRelease` 本层 `isSecondRecoverableTeardownFault` 分支改为按首故障续排（`if (false && isSecondRecoverableTeardownFault(domain, err, firstFault))`） | `jrt_tests.ts` #136（带 `drop` 钩子 `gc` 枚举载荷） | `exit_code=1`：`AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: actual: 'ENUM_SECOND_FAULT', expected: 'FAULT_DURING_TEARDOWN'` |
+| **M7（返工新增）** | 仅在 `gcRelease` 本层 `isSecondRecoverableTeardownFault` 分支去掉 `commitTeardownFatal(domain, fatal, site, host.emitTeardownDiag);`（只抛 `throw fatal;`） | `jrt_tests.ts` #136（带 `drop` 钩子 `gc` 枚举载荷） | `exit_code=1`：`AssertionError [ERR_ASSERTION]: M7：gcRelease 本层升格必须经 commitTeardownFatal 写入 Fatal 终态`（`actual: 'Idle', expected: 'Fatal'`） |
 | **V2** | `gcRelease` 与 `dropValue("rec")` 二次故障分支不升格、只按首故障续做 | `jrt_tests.ts` 第 4 组 | `exit_code=1`：`AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: actual: 'SECOND_FAULT', expected: 'FAULT_DURING_TEARDOWN'` |
 | **V3a** | `gcRelease` 忽略外层故障拆除态（进入时清零 `teardownFaulting`/`inFlightTeardownFault`） | `jrt_tests.ts` #134 第 4 组（`MR4` 方向 A） | `exit_code=1`：`AssertionError [ERR_ASSERTION]: V3a：gcRelease 须感知外层拆除态在本层升格中止，leaf 钩子绝不得运行`（`actual: [ 'first_local', 'bomb2', 'leaf' ]`, `expected: [ 'first_local', 'bomb2' ]`） |
 | **V3b** | `gcRelease` 退出时强清 `teardownFaulting = false; inFlightTeardownFault = null`（不恢复外层态） | `jrt_tests.ts` #134 第 5 组（`MR4` 方向 B） | `exit_code=1`：`AssertionError [ERR_ASSERTION]: V3b：无故障 gcRelease 退出须恢复外层拆除态，outerBomb 在 exit 本层即升格中止，outerAfter 绝不得运行`（`actual: [ 'safe_gc', 'outer_bomb', 'outer_after' ]`, `expected: [ 'safe_gc', 'outer_bomb' ]`） |
@@ -335,6 +337,32 @@
 - **声称关闭**：台账 `D332`（`docs/ledger/compiler.md` 已更新为“已修复（根本，本单 `T-20261202-d332-release-abort`，待独立验收）”）。
 - **验证摘要**：G2 跑红 1 组（第 4 组 `actual: ['a','b','sib','leaf']`）；G4 导出副本 `regress.ts` 44/44、`--catalog` 309/309、`E18` 135、`E20` 155、`fuzz` 种子 `377809000` 默认与 `stress` 两档健全性 0/0 审计 0、撤回变异 V1/V2/V3a/V3b/V4/V5 共 6/6 精准变红、`preflight` 退出码 0（见本提交之后实跑确认）。
 - **已知未做**：按交接单 §3 不改 `gcCollectCycles` 运行中途 `Fatal` 路径、不处理基线既有 `D334`、不跑 `--full` / `--with-cli`（由主控 PREFLIGHT / 验收线代跑）。
+
+---
+
+## 5. 返工轮（测试锁补强与基线对照实测）
+
+针对独立验收报告 [`2026-12-02_d332_release_abort_acceptance.md`](../../tests/2026-12-02_d332_release_abort_acceptance.md) 的 `test_gap` 返工清单，本轮**未改任何运行时实现代码**（`compiler/runtime/` 零改动），仅补强测试锁与文档对账（提交 `2f9fbd1e`）：
+
+### 5.1 返工项逐条落实
+
+1. **新增 `E18` #136 锁定 `gcRelease` 本层二次故障分支（`compiler/tests/runtime/jrt_tests.ts`）**：构造带 `drop` 钩子的 `gc` 枚举载荷（`EnumTop { sib, e: gc EnumBoom }`，固定 `fields: ["sib", "e"]`）及外层已拆除态枚举载荷两条子用例，钩子故障不经 `dropValue("rec")` 直达 `gcRelease` 本层 `isSecondRecoverableTeardownFault`。在 `off` 与 `stress` 审计档下逐条断言：`FAULT_DURING_TEARDOWN` 且消息含“析构队列故障拆除期间再次触发故障”与“原故障 `ENUM_SECOND_FAULT`”；`sib` 钩子未运行、未置 `DEAD`、`rc=0`、弱项已失效、留在 `destroyQueue`；`cur` 不在 `pendingFree`；`teardownCursor.phase === "Fatal"`、`claimedFullCleanup === false`；`fault` 级 `diag_event` 恰好 1 条（关域后仍 1 条、0 新增安全点审计）。
+2. **导出副本实测 M1 / M7 两刀撤回变异均变红**（基于 `HEAD = 2f9fbd1e` 导出副本，测完即删，详表见 §2.3）：
+   - **M1**：`exit_code=1`（`AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: actual: 'ENUM_SECOND_FAULT', expected: 'FAULT_DURING_TEARDOWN'`）；
+   - **M7**：`exit_code=1`（`AssertionError [ERR_ASSERTION]: M7：gcRelease 本层升格必须经 commitTeardownFatal 写入 Fatal 终态`：`actual: 'Idle', expected: 'Fatal'`）。
+3. **改正 `E20` #155 并实测 merge-base 基线对照（`compiler/tests/runtime/exec_tests.ts`）**：
+   - 将 `first_fault_drains` 与 `second_fault_aborts` 改写为内联 `new gc` 构造（子对象 `sib`/`mid`/`leaf` 均为 `rc=1`，真正经 `destroyQueue` 排空），改正注释，并在同组新增带 `drop` 钩子 `gc` 枚举载荷 `enum_hook_second_aborts`（三函数全部过 `compileChecked` 零诊断前置、`normal` 与 `stress` 双档）；
+   - **merge-base（`origin/develop = 9ec7f5e6`）vs `HEAD = 2f9fbd1e` 导出副本实测对照**（`gcAuditMode = "normal"`）：
+     - `first_fault_drains`：基线 `DIVIDE_BY_ZERO, hooks=4` vs `HEAD` `DIVIDE_BY_ZERO, hooks=4`（首故障口径不变）；
+     - `second_fault_aborts`：基线 `FAULT_DURING_TEARDOWN, hooks=4, faultDiag=[], phase=Idle`（继续排空 `LeafNode` × 2，在 #155 断言 `hooks === 2` 处**失败**）vs `HEAD` `FAULT_DURING_TEARDOWN, hooks=2, faultDiag=[FAULT_DURING_TEARDOWN], phase=Fatal, claimedFull=false`（带原故障名）；
+     - `enum_hook_second_aborts`：基线 `FAULT_DURING_TEARDOWN, hooks=3, faultDiag=[], phase=Idle`（继续排空 `sib`，在 #155 断言 `hooks === 2` 与带原故障名处**失败**）vs `HEAD` `FAULT_DURING_TEARDOWN, hooks=2, faultDiag=[FAULT_DURING_TEARDOWN], phase=Fatal, claimedFull=false`（消息为 `析构队列故障拆除期间再次触发故障（原故障 DIVIDE_BY_ZERO）`）。
+4. **更正 §2.3 V1 描述**：已明确首轮 V1 实际撤回的是整段 `catch`（含自身致命分支），并补记 M1 / M7 实测输出；同步更新 `regression_catalog.md`（`E18` 136 / `E20` 155）与 `docs/ledger/compiler.md` `D332` 状态轨迹（只追加）。
+
+### 5.2 返工提交态 G4 实测（`HEAD = 2f9fbd1e` 导出副本）
+
+- `node tools/regress.ts`：**44 / 44 通过**（163.2s）：`E18` **136 passed**（+1：返工新增 #136）、`E20` **155 passed**（改写 #155 内联 `new gc` + 带钩子 `gc` 枚举载荷）、`E19` tsc 0 错误、`E23` 接受且干净 548 / 健全性 0/0 / 审计 0、`E24` 健全性 0/0 / 审计 0、`E37` 15/15、`E43` 24 文件 0 违规；
+- `node tools/regress.ts --catalog`：**309 / 309 一致**；
+- `node tools/preflight.ts --task T-20261202-d332-release-abort --base origin/develop`：见本提交后实跑确认（退出码 0）。
 
 ---
 
