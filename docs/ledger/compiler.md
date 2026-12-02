@@ -127,7 +127,7 @@
 | [**D329**](#d329) | `jrt` 的 `Result` 值（`T ! E`）存储类恒判 `trivial` 且 `copy()` 按引用共享同一包装对象：被接受程序复制或 `own` 移交 `Result` 后，载荷为 `struct` / `gc` / `heap` 时误报 `READ_MOVED` / `UAF` / `DOUBLE_DROP` | `T-20261201-s2-6-2b-jrt-audit` 独立验收（`2026-12-01_s2_6_2b_jrt_audit_acceptance.md`，探针 `p09` / `p11` / `p13`；merge-base 基线复现） | runtime/jrt.ts `storage()` / `copy()` 的 `res` 分支 | 🔴 Major | 已验收 | `T-20261201-s2-6-2b-jrt-audit`（决策 Q1 选 A 并入返工根治，提交 `a8ff6574`，自检通过待独立验收） |
 | [**D330**](#d330) | `run.ts` 自动驱动构造形参样本（`sampleValue` / `driveEx`）时把在建容器里的 `gc` 对象暂存在 JS 局部变量、未登记进 `rt` 五处登记处：`gcTruthCheckOnly` 或审计非 `off` 时第二次 `rt.gcAlloc` 报 `GC_AUDIT_TRUTH_INCONSISTENT [漏记]` | `T-20261201-s2-6-2b-jrt-audit` 返工实施方先报（任务日志需留意事项第 5 条），独立验收复现（`2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md`，探针 `r01_driver_vec_gc`） | backend/js/run.ts `sampleValue` / `driveEx` | 🟡 Minor | 已验收 | `S2.6-3`（翻转 `gcAuditMode` 默认值前必修） |
 | [**D331**](#d331) | 泛型 `struct` 字面量的字段初值写 `Vec.new()`（`struct Bag<T: NonView> { items: Vec<T>, n: i64 }`，`Bag<i64>` 注解绑定 `Bag { items: Vec.new(), n: 1 }`）时 `check` 抛 `TyCoverageError` 崩溃（`ConstructExpr` 无类型） | `T-20261201-s2-6-3-gen-integration` 返工复核（`2026-12-01_s2_6_3_gen_integration_acceptance_rework.md`，探针 `k01_generic_struct_vecnew.jn`；merge-base 基线同样崩溃） | verify/decl_check（泛型 `struct` 字面量字段期望类型代入后的 `Vec.new()` 定型） | 🟡 Minor | 开放 | 待排期（基线既有，与 S2.6-3 根因独立；可能与 `D282` 同族，待排期时并查） |
-| [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 待裁定 | 规范与编译器偏差待用户裁定 |
+| [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 开放 | 用户 2026-12-02 裁定统一为“二次故障立即升格中止”；修复单 `T-20261202-d332-release-abort` |
 | [**D333**](#d333) | 首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间若局部析构钩子再发生可恢复故障，尚未在域级升格为 `FAULT_DURING_TEARDOWN`（`next/02 §11.3` 第 1 条 / `core/04 §7.6`） | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/jrt.ts `exit` / `tend` + `gc_rt.ts` 域级故障拆除态 | 🟡 Minor | 已验收 | `S2.7-2`（Q1 选 A 同单关闭） |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
 
@@ -1796,6 +1796,7 @@
 - **修法 / 关闭条件**：经用户裁定 `gcRelease` 归零级联二次故障是否统一改为“立即中止”（同步更新 `jrt_tests.ts:3524` 与 `next/03 §4.2` 第 3 条措辞），或明文保留 `destroyQueue` 排空差异
 - **状态轨迹**：
   - 待裁定（🟡 Minor，2026-12-01 `S2.7-1` 登记；规范与编译器偏差待用户裁定，本单不动 `gcRelease` 既有行为）
+  - → **已裁定（用户 2026-12-02）**：统一为“二次故障立即升格中止”，不保留继续排空的差异；同批改 `gcRelease`、`jrt_tests.ts` 第 4 组与 `next/03 §4.2` 末段第 3 步措辞，排入 [`T-20261202-d332-release-abort`](../handoff/T-20261202-d332-release-abort.md)（批次 `B-20261202-d332-release-abort`）
 
 ### D333
 

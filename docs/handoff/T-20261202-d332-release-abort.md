@@ -1,0 +1,85 @@
+# T-20261202-d332-release-abort：`D332` 收口——`gcRelease` 归零级联析构遇二次可恢复故障立即升格中止（规范与 `jrt` 同批）
+
+- **来自 / 交给：** claude-code（起草）→ agy-code → claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，批次 `B-20261202-d332-release-abort`，一单，**带第 0 步**。也可以在本地独立 worktree 手动执行，再交独立验收。
+- **所属波次：** [`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) Wave 2 收尾（Wave 2 出口核对前置单，见该计划 §5.1）。
+- **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-d332-release-abort`。起点须已含 `S2.7-2`（`8c52f119`）。
+- **工作位置：** 编排模式独立 worktree，不碰主工作区。
+- **结构设计卡：** 不单独交；由第 0 步设计卡承担（写在任务日志开头）。
+- **规范变更级别：** B（规范缺陷：规范与编译器不一致，已经用户裁定），按 [规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步同批落地。只改措辞澄清，不改真值源、不新增诊断码。
+- **落地的提案：** 无。
+- **台账：** 关闭 [`D332`](../ledger/compiler.md#d332)。
+
+## 用户已定
+
+- **`D332` 统一为“二次故障立即升格中止”**（用户 2026-12-02）：`gcRelease` 归零级联析构（`destroyQueue` 排空循环）在故障拆除态下再遇可恢复级故障时，与 `core/04 §7.6`、`next/02 §11.3` 第 4 步、`next/03 §12` 三层续点、`B3` `K7-D4` 及 `S2.7-1` `gcCollectCycles` 同一口径：**立即升格为致命级 `FAULT_DURING_TEARDOWN` 并中止**——不再继续当前对象剩余字段的析构，不再处理队列里其余对象，不运行任何后续用户钩子。不保留“继续排空”的差异。
+- **首次故障的处置不变**：`next/03 §4.2` 末段四步的第 1、2 步（完成 `cur` 剩余字段析构并入待归还队列、转入故障拆除态）和“在拆除态下继续排空”保持现状；本单只改“拆除态下再次故障”这一支。
+- **单一判定入口**：`S2.7-2` 已把“在途故障续抛”与“新二次故障”的区分收敛到 `jrt.ts` `isSecondRecoverableTeardownFault` / `markInFlightTeardownFault` 与 `gc_rt.ts` `recordTeardownFault`（`D333` 已验收，根本）。本单不得再写第三套判定。
+
+## 0. 第 0 步（写在任务日志开头，核对线放行后才编码）
+
+按 [实施 SOP](../rules/implementation_sop.md) §4.2 设计卡四项要求写，含 `## 待用户裁定项`（没有写“无”）与 `## 请验收线确认项`。至少回答：
+
+1. **现状核对（附实时 `HEAD` 的 `文件:行号`）**：`gc_rt.ts` `gcRelease`（起草时 `:758-850`，二次故障分支 `:822-828`，循环继续排空）；`jrt_tests.ts` 锁住“继续排空”的用例（起草时 `:3502-3527` 第 4 组“清理中二次钩子故障 → … 残余对象全部收尾”，断言 `leaf` 被置 `DEAD`）；`gcCollectCycles` 与 `recordTeardownFault` 的二次故障即停实现（起草时 `gc_rt.ts:2911-2921`、`:3095-3135`）；**全仓扫一遍其余“排空析构队列 / 待析构工作集”的循环**（如 `drainDestroyQueue`、`dropValue` 记录清扫分支、`endGcDomain` 各步），逐处标明遇二次故障时是“立即中止”还是“继续”，凡“继续”的都列入本单改动清单或写明不改的规范依据。
+2. **中止后的确定状态**：写清升格那一刻 `cur`（已置 `DEAD`、字段析构到一半）与队列中其余对象（`rc = 0`、弱项已失效、未置 `DEAD`）分别处于什么状态、放在哪里；`destroying` / `inFinalizer` / `teardownFaulting` / `inFlightTeardownFault` 如何复位。要求：之后 `jrt` 走致命关域路径时，0 审计报告、0 `UAF` / `DOUBLE_DROP` 误报，不对未完成对象宣称已清理（对齐 `next/03 §12`“未完成的项按确定规则保留并记录诊断，不宣称全部完成”）。给出“保留在 `destroyQueue` 由致命关域按残余处理”与“转入某个确定的残余集合”两种落点中的选择及理由；若两者都与现有致命关域路径冲突，列入 `## 待用户裁定项`。
+3. **判定复用方案**：`gcRelease` 二次故障分支如何改为复用现有单一判定入口（`recordTeardownFault` 或经 `GcHost` 回调到 `isSecondRecoverableTeardownFault`），保持 `gc_rt.ts` 不导入 `jrt.ts` 的方向约束（`E43` / `JRT-INV-1`）。
+4. **规范措辞**：给出 [`next/03 §4.2`](../design/specs/next/03_gc_and_managed_heap.md) 末段“钩子故障”第 3 步的改写原文（建议在“其间再有故障按 core/04 §7.6 处置”后补“：升格为致命级 `FAULT_DURING_TEARDOWN` 后立即中止，不再析构当前对象的剩余字段与队列中其余对象，未完成项按 §12 三层续点的规则保留并记录诊断”），以及是否需要同步 `runtime/04 §3` 的相应描述（起草时 `runtime/04` 未写二次故障继续排空，预计不改；以实测为准）。
+5. **可观察变化清单**：逐条列出改期望的现有用例（预计只有 `jrt_tests.ts` 第 4 组 `leaf` 的 `DEAD` 断言与 `endGcDomain().residual` 断言），以及 `E18` / `E20` 计数变化。**除这一组外还有其他已验收用例要改期望的，列入 `## 待用户裁定项`。**
+
+## 1. 必读
+
+- 规范：[`next/03`](../design/specs/next/03_gc_and_managed_heap.md) §4.2（含末段钩子故障四步）、§4.3、§12；[`core/04 §7.6`](../design/specs/core/04_errors_and_effects.md)；[`next/02 §11.3`](../design/specs/next/02_concurrency_and_fiber.md) 第 4 步。
+- 台账：[`D332`](../ledger/compiler.md#d332)、[`D333`](../ledger/compiler.md#d333)。
+- 形式化：[`formal/tla/README.md`](../../formal/tla/README.md) §5 `K7-D4`。
+- 前序报告：[`S2.7-1` 返工复核](../tests/2026-12-01_s2_7_1_fallback_trace_acceptance_rework.md)、[`S2.7-2` 返工复核](../tests/2026-12-01_s2_7_2_domain_end_acceptance_rework.md)（“需留意事项”第 1 条与撤回变异 `MR4`：`gcRelease` 返工改动没有单独测试锁住，本单补锁）。
+
+## 2. 要做什么
+
+1. **规范**：按第 0 步第 4 条改 `next/03 §4.2` 末段第 3 步措辞（同批改 `§4.2` 代码示意里的注释，如有）；不改其他卷。
+2. **`jrt`**：改 `gcRelease` 二次故障分支为立即升格中止，复用单一判定入口；第 0 步扫描列出的其他“继续排空”循环同口径修改。中止后的状态按第 0 步第 2 条落地。
+3. **测试（`E18`）**：
+   - 改写 `jrt_tests.ts` 第 4 组：断言 `FAULT_DURING_TEARDOWN`、`leaf` **未**被析构（钩子未运行、未置 `DEAD`）、域状态复位，且之后的致命关域路径 0 审计报告、0 `UAF` / `DOUBLE_DROP`；
+   - 新增“在途故障续抛不误升格”与“级联内新二次故障在 `gcRelease` 这一层就升格”两条用例，锁住 `S2.7-2` 返工的 `gcRelease` 进出保存 / 恢复外层故障拆除态（对应 `S2.7-2` 复核 `MR4`）；
+   - 新增“首次故障后继续排空”的正向用例仍通过（首故障口径不变）。
+4. **台账**：`D332` 状态轨迹追加“已修复（根本，本单，待独立验收）”。
+
+## 3. 不做什么
+
+- 不改首次可恢复故障的处置口径；不改 `gcCollectCycles`、域结束第 2～7 步的已验收语义（发现缺陷可修，标明修法性质并补锁；要改已验收口径就停下）。
+- 不改真值源、诊断码、`formal/`（含向量）、`tools/orchestrator/`、`golden_stream` schema；不新增常驻回归编号。
+- 不顺手处理 `D334`（`run.ts` 驱动绕检变异体的复合根审计误报，基线既有、根因独立）。
+
+## 4. 需要停下来问（`NEED_HUMAN`）
+
+- 第 0 步 `## 待用户裁定项` 非空。
+- 除 `jrt_tests.ts` 第 4 组外，现有测试或语料必须改期望才能通过。
+- 中止后的残余对象与现有致命关域路径冲突，需要改 `S2.7-2` 已验收的域结束口径。
+
+## 5. 完成标准
+
+1. **影响面**：`impact_scan` 0（不改检查器）；四个 `*-check` 零漂移；`E18` / `E20` 计数变化逐项解释。
+2. **回归**：`cd compiler && node tools/regress.ts` 全绿，`--catalog` 一致；`npx tsc -p .` 与 `npm --prefix tools run typecheck` 为 0。按 SOP §5 本单不跑 `--full` / `--with-cli`，由主控 PREFLIGHT 代跑。
+3. **新种子 `fuzz`**：从本批次 `docs/orchestrator/batches/B-20261202-d332-release-abort/fuzz_seeds.json` 号段取未用种子并追加进 `allocations`（`phase: "IMPLEMENTING"`）；`node tools/fuzz.ts --n 3000 --seed <新种子> --show 0` 默认档与 `--gc-audit=stress` 各一次，健全性缺陷 0、`auditDefects` 0。
+4. **撤回变异（导出副本上做，每刀必红，记输出行）**：
+   - **V1**：二次故障分支恢复为“记下升格后继续排空”（即 `D332` 原行为）；
+   - **V2**：二次故障分支不升格、只按首故障续做；
+   - **V3**：`gcRelease` 不保存 / 恢复外层故障拆除态（`S2.7-2` 复核 `MR4` 那一刀）；
+   - **V4**：中止后不复位 `destroying`（后续 `release` 全部提前返回）。
+   每刀写明被哪条用例抓到。
+5. `node tools/preflight.ts --task T-20261202-d332-release-abort --base origin/develop` 退出码 `0`。
+6. **闭环**：补全任务日志（含第 0 步设计卡、修法性质判定、`## 需留意事项（告知）`、`## 流程摩擦`）；交接单末尾追加 `## 完成情况汇总`（`🔎 自检通过，待独立验收`）。
+
+## 验收线核查要点（给 `claude-acceptance`）
+
+- **口径一致**：独立构造“`gcRelease` 级联内二次故障”“`gcCollectCycles` 清扫内二次故障”“域结束第 5 步内二次故障”三类探针，三者都在二次故障处立即中止、故障名一致、未完成对象未被宣称清理。
+- **无第三套判定**：二次故障判定只走单一入口。
+- **规范同批**：`next/03 §4.2` 措辞与实现一致；没有改其他卷。
+- **影响面**：可观察变化只限第 0 步列明的用例；新种子 `fuzz` 两档无新缺陷；`regress --full --with-cli` 全绿（主控代跑）。
+- **台账**：`D332` 判“已验收”时在状态轨迹追加，并把总览行状态改为“已验收”。
+
+## 完成后
+
+1. 全部改动提交到工作分支。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261202-d332-release-abort` 与 `Co-Authored-By` 三行连写在最后一段。编排模式下不要手动 `git push`。
+2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
+
+---
