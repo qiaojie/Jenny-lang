@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -131,6 +131,12 @@
 - **做了什么**：这一单清理 std 前端的几个老问题，大部分修得对：容器白盒收紧、std 效果传导、配对双固有 impl、std.mem 测试段都通过了留出探针，嵌套 HashMap 在 GC stress 档运行时，旧版崩溃、新版跑通。退回原因在“私有导入的 Trait impl 不让外部包看见”这条：规范写明，跟着重导出类型放行的 impl 必须写在该类型的定义或重导出模块里，代码没核对这个条件，私有模块里的 impl 照样漏给外部包。另外有两条放行规则删掉后所有测试仍然全绿，等于没有测试锁住。修法明确，改动只在一个函数里，加三条语料即可。顺带登记了两个旧版本就有、和本单无关的运行期问题（D350、D351）。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m19s · 测试耗时 0s · Token 10.53M（in 130 / out 55.0k / think 16.7k / cache 10.24M） · $5.01 · 67 轮
 - **相关产出**：提交 `20797b10` · [docs/tests/2026-12-02_std_prep_frontend_acceptance.md](../../../tests/2026-12-02_std_prep_frontend_acceptance.md) · [docs/tests/2026-12-02_std_prep_frontend_acceptance_probes/README.md](../../../tests/2026-12-02_std_prep_frontend_acceptance_probes/README.md)（共 89 个探针文件） · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+
+#### 步骤 10：返工修改（第 1 轮）（2026-12-02 23:23:17 +09:00）
+
+- **做了什么**：已完成验收退回的 4 项返工并自检通过，待独立验收复核：补齐了跨包 Trait 实现隔离规则 ③ 的模块位置条件，现在经门面重导出的用户类型只放行声明在定义模块或重导出链经过模块里的实现，私自放在第三私有模块里的实现会被准确拦截；同时新增了 4 条正反例语料（涵盖定义模块、重导出中间模块、私有第三模块拦截以及规则 ④ 内建 Clone 放行），4 组撤回变异全部变红，导出副本全量回归 44/44 与 preflight 全项通过。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m26s · 测试耗时 0s · Token 131.4k（in 106.7k / out 24.7k / think 7.5k / cache 8.24M） · 3 轮
+- **相关产出**：提交 `effe1237` · [docs/log/tasks/T-20261202-std-prep-frontend.md](../../../log/tasks/T-20261202-std-prep-frontend.md) · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -138,11 +144,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 1h51m（Agent 1h35m + 测试 16m3s）
-- **累计 Token 与费用**：agy 1.21M · claude 19.86M ($10.49)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 2h3m（Agent 1h47m + 测试 16m3s）
+- **累计 Token 与费用**：agy 1.34M · claude 19.86M ($10.49)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
-- **需你留意的任务事项（共 8 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 严守不改 compiler/runtime/* 边界：compiler/runtime/gc_rt.ts 中 RuntimeGcTypeDesc 仍保留 VecDeque/HashMap/LruCache 超集，gc_typeinfo.ts 收紧为 Vec/SlotBuf 后为其严格子类型，留待后续 runtime 串行队列窗口清理。
   - 同触点连带根治 2 项（满足 SOP §4.3 四门槛）：effect_inferencer.ts 补齐 mod.Type.f 与成员导入类型关联调用 modTypeAssoc，并将 Gate 1b 普通跨包调用边统一复用 dropEdgeGrant 收口台账 D346（不触碰 D344）。
   - 归档只读探针 docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs 写于 D133 之前、以旧 1 参调用 inferEffects(pkg)；未改归档文件，已在 compiler/tests/sema/dropeff_tests.ts 按现行 2 参接口完整固化 r17 全部断言。
@@ -151,6 +157,7 @@
   - 合并后回归目录里 E23/E25/E44 行的最新数字仍是本单在合并前测的（E23 接受且干净 603、E25 23 个测试、E44 29 个测试）；合并带进来的 develop 改动只有文档和 fuzz_seeds.json，这些数字要等合并后正式验收重跑来确认。
   - develop 给 D335/D337/D338/D339/D342 五条台账加了“Wave 2 出口延期”状态；其中 D339 本单已修，合并后的状态轨迹是延期在前、已修（待验收线关闭）在后，验收关闭时要一起处理。
   - 决策 Q1 选 A（四条可见性规则只用于跨包，同包维持传递可见），实施提交在 surface/02 新增了 8 行；本步没核对内容，留到正式验收。
+  - 在验收必改清单要求的三条语料（E0339-N198、E0339-P55、E0339-P56）之外，额外补齐了 E0339-P57 锁死规则 ③ 的三层重导出链中间模块场景（撤回重导出链仅保留定义模块时单独变红）。
 - **流程摩擦（供后续优化流程，共 5 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 §5.2，但铁律 3 要求受影响的规范同批切换，而 next/03 第 506、717 行和 core/05 第 89 行同样列出这三个容器为白盒，两条要求互相冲突；本轮在 step0_notes 中按铁律 3 裁断为同批同步措辞。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规则的规范落点，也没有安排规范条文更新；实施方因此只能自拟规则，同时把『待用户裁定项』写成『无』。验收线只能在第 0 步改判 NEED_HUMAN 补裁定。
