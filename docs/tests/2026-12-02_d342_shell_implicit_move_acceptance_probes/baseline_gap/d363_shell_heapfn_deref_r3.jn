@@ -1,0 +1,22 @@
+// D363 探针（基线既有，非本单引入）：附录 C R3——`*p`（p: heap fn）借出的栈闭包视图不得绑定存储 / 赋给更长寿位置（E0205）
+// top：顶层 `val f = *p` 报 E0205（基线 / 新树一致）；sh / sh_assign：同一叶子放在 if 壳臂尾，基线与新树均 0 诊断（漏报）
+// 实测：新树与 merge-base 基线诊断完全相同（仅 top 行 E0205）；jrt --unchecked 未观测到违例（视图悬垂未被参考执行建模）
+fn top() -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  val f: fn() -> i64 = *p
+  return f()
+}
+fn sh(c: bool) -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  val q: heap fn() -> i64 = new heap fn[]() -> i64 { return 6 }
+  val f: fn() -> i64 = if c { *p } else { *q }
+  return f()
+}
+fn sh_assign(c: bool, g: fn() -> i64) -> i64 {
+  var f: fn() -> i64 = g
+  if c {
+    val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+    f = if c { *p } else { g }
+  }
+  return f()
+}

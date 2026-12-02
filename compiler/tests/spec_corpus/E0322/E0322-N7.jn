@@ -1,0 +1,25 @@
+// case: E0322-N7
+// spec: next/04 §4.7、P-35 R4（台账 D342 第 0 步核对补充）：`return if c { p } else { q }` 与臂内局部 `BumpArena` 产物逃逸均精确报 E0322 且不重复叠报
+// expect: E0322
+// mode: run
+// milestone: M5
+
+struct Node { kind: i64 }
+
+fn bad_outer(c: bool) -> arena Node {
+  var a1: BumpArena = BumpArena.new(64)
+  var a2: BumpArena = BumpArena.new(64)
+  val p: arena Node = new arena(a1) Node { kind: 1 }
+  val q: arena Node = new arena(a2) Node { kind: 2 }
+  return if c { p } else { q }
+}
+
+fn bad_arm_local(c: bool, ext: arena Node) -> arena Node {
+  return if c {
+    var a: BumpArena = BumpArena.new(64)
+    val p: arena Node = new arena(a) Node { kind: 3 }
+    p
+  } else {
+    ext
+  }
+}

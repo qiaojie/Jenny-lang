@@ -1,0 +1,22 @@
+// case: E0204-P35
+// spec: core/04 §5.4 反例对照（台账 D342）：`return if c { r } else { r }` 双边均移出 `r`（`mayLive = false`）及臂内局部 `val x = mk(); x` 返还均不析构，零误报 E0204
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn both_ret(c: bool) -> Res {
+  val r: Res = mk()
+  return if c { r } else { r }
+}
+
+pub fn arm_local_ret(c: bool) -> Res {
+  return if c {
+    val x: Res = mk()
+    x
+  } else {
+    mk()
+  }
+}

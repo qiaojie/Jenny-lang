@@ -1,0 +1,28 @@
+// case: E0211-P25
+// spec: core/02 §3.1 第 4 条（台账 D342 第 0 步核对补充）：`raise if c { e1 } else { e2 }` 中拥有局部错误绑定免写 `own` 合法抛出
+// expect: -
+// mode: run
+// milestone: M5
+
+error E1 { A }
+error E2 { B }
+
+fn make_err1() -> i64! { raise E1.A }
+fn make_err2() -> i64! { raise E2.B }
+
+fn raise_shell(c: bool) -> i64! {
+  val a: i64 = make_err1() catch e1 {
+    val b: i64 = make_err2() catch e2 {
+      raise if c { e1 } else { e2 }
+    }
+    return b
+  }
+  return a
+}
+
+fn entry() -> i64 {
+  val x: i64 = raise_shell(true) catch _ { 10 }
+  val y: i64 = raise_shell(false) catch _ { 20 }
+  assert(x == 10 && y == 20)
+  return x + y
+}

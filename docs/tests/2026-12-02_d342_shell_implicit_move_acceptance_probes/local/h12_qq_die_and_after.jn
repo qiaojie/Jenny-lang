@@ -1,0 +1,16 @@
+// H12 维度1：`(own o1) ?? (own r2)` 之后再读 r2 → E0201；`o ?? die()` 右侧发散不并入 → 0 诊断（die 函数）
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn die() -> never { while true {} }
+fn a(has: bool) -> i64 {
+  val o1: Res? = if has { mk(1) } else { null }
+  val r2: Res = mk(2)
+  val y: Res = (own o1) ?? (own r2)
+  return peek(y) + peek(r2)
+}
+fn b(has: bool) -> i64 {
+  val o1: Res? = if has { mk(1) } else { null }
+  val y: Res = (own o1) ?? die()
+  return peek(y)
+}

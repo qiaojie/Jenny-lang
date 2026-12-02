@@ -1,0 +1,11 @@
+// H02 维度1 嵌套：值位 if 臂尾接 ??，左右均缺 own → 期望 E0211 ×2（o1、r2）
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn f(c: bool) -> i64 {
+  val o1: Res? = mk(1)
+  val r2: Res = mk(2)
+  val r3: Res = mk(3)
+  val y: Res = if c { o1 ?? r2 } else { own r3 }
+  return peek(y)
+}

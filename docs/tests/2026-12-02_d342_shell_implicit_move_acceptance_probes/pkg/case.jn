@@ -1,0 +1,43 @@
+// 维度2（成员导入与重命名）+ 维度3（模块限定路径）：
+// H21 成员导入 import lib.a.{Res, mk} + type R = Res（语言无 import as，重命名以 type 别名承担）：值位 if 缺 own → E0211 ×2
+// H22 type 别名 RA = lib.a.Res：只读实参 peek(if ...) 缺 own → E0211 ×2
+// H23 模块限定 lib.a.Res 形参只读、return match 壳 → E0211 ×1
+// H24 模块限定类型 + ?? 缺 own → E0211 ×1（r2）；coalesce 缺 own → E0211 ×1
+// H25 正例：重命名 / 限定路径下 own 齐全与 return 壳拥有局部 → 0 诊断
+module case
+import lib
+import lib.a.{Res, mk}
+
+type R = Res
+
+type RA = lib.a.Res
+
+fn h21(c: bool) -> i64 {
+  val r1: R = mk(1)
+  val r2: R = mk(2)
+  val y: R = if c { r1 } else { r2 }
+  return y.val_of()
+}
+fn h22(c: bool) -> i64 {
+  val r1: RA = lib.a.mk(1)
+  val r2: RA = lib.a.mk(2)
+  return lib.a.peek(if c { r1 } else { r2 })
+}
+fn h23(r1: lib.a.Res, own r2: lib.a.Res, k: i64) -> lib.a.Res {
+  return match k { 0 -> r1 _ -> r2 }
+}
+fn h24(has: bool) -> i64 {
+  val o1: lib.a.Res? = if has { lib.a.mk(1) } else { null }
+  val r2: lib.a.Res = lib.a.mk(2)
+  val y: lib.a.Res = (own o1) ?? r2
+  val o2: R? = if has { mk(3) } else { null }
+  val z: R = o2 ?? return 0
+  return y.val_of() + z.val_of()
+}
+fn h25(c: bool) -> R {
+  val r1: R = mk(1)
+  val r2: RA = lib.a.mk(2)
+  val y: lib.a.Res = if c { own r1 } else { own r2 }
+  val r3: R = mk(3)
+  return if c { y } else { r3 }
+}

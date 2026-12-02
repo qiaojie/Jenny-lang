@@ -1,0 +1,30 @@
+// H40b 正例：return 壳臂尾 (own o) ?? (own r2)、return (own o) ?? return mk(0)、左侧壳 own 齐全 → 0 诊断，run 0 违例
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn a(c: bool, has: bool) -> Res {
+  val o: Res? = if has { mk(1) } else { null }
+  val r2: Res = mk(2)
+  val r3: Res = mk(3)
+  return if c { (own o) ?? (own r2) } else { r3 }
+}
+fn b(has: bool) -> Res {
+  val o: Res? = if has { mk(1) } else { null }
+  return (own o) ?? return mk(0)
+}
+fn d(c: bool) -> i64 {
+  val o1: Res? = mk(1)
+  val o2: Res? = null
+  val r: Res = mk(2)
+  val y: Res = (if c { own o1 } else { own o2 }) ?? (own r)
+  return *y.p
+}
+fn entry() -> i64 {
+  val x1: Res = a(true, true)
+  val x2: Res = a(true, false)
+  val x3: Res = a(false, true)
+  val x4: Res = b(true)
+  val x5: Res = b(false)
+  assert(*x1.p == 1 && *x2.p == 2 && *x3.p == 3 && *x4.p == 1 && *x5.p == 0)
+  assert(d(true) == 1 && d(false) == 2)
+  return 0
+}

@@ -1,0 +1,9 @@
+// H35 DropEff 精度：coalesce `(own o) ?? return own r` —— 成功边 r 仍在出口析构 → 期望 E0204；
+module case
+import lib.{Res, mk}
+pub fn f(has: bool) -> Res {
+  val o: Res? = if has { mk() } else { null }
+  val r: Res = mk()
+  val y: Res = (own o) ?? return own r
+  return own y
+}

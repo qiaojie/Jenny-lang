@@ -1,0 +1,38 @@
+// case: E0211-P24
+// spec: next/00 §2.2 第 1 条、core/02 §3.1（台账 D342 第 0 步核对补充）：臂尾与 `??` 右侧 `never` 调用在 `value`/`ret` 去向下仍保持发散，双臂发散后不可达代码不误报 E0201
+// expect: -
+// mode: run
+// milestone: M5
+// exec: skip die() 是死循环（返回 never），驱动不直接调用（同 E0201-P11；执行断言见 ownership_tests.ts）
+
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn take(own r: Res) -> i64 { return *r.p }
+fn die() -> never { while true {} }
+
+fn both_diverge(c: bool) -> i64 {
+  val r1: Res = mk(1)
+  val y: i64 = if c { die() } else { die() }
+  val a: i64 = take(own r1)
+  val b: i64 = take(own r1)
+  return y + a + b
+}
+
+fn ret_one_diverge(c: bool) -> Res {
+  val r: Res = mk(42)
+  return if c { r } else { die() }
+}
+
+fn val_one_diverge(c: bool) -> i64 {
+  val r1: Res = mk(77)
+  val y: Res = if c { own r1 } else { die() }
+  return peek(y)
+}
+
+fn qq_right_diverge(has: bool) -> i64 {
+  val o: Res? = if has { mk(34) } else { null }
+  val r2: Res = mk(50)
+  val y: Res = (own o) ?? die()
+  return peek(y) + peek(r2)
+}

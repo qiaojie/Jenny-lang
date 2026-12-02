@@ -1,0 +1,8 @@
+// H04 维度1：无约束泛型 T 值位壳缺 own → 期望 E0211 ×2；return 壳对 own 形参免写 own → 0 诊断
+fn g<T>(own a: T, own b: T, c: bool) -> T {
+  val y: T = if c { a } else { b }
+  return own y
+}
+fn h<T>(own a: T, own b: T, c: bool) -> T {
+  return if c { a } else { b }
+}

@@ -69,3 +69,56 @@
 
 - 重点用对抗留出探针攻击**多层嵌套组合**：`match` 内嵌 `if`、`if` 臂尾接 `??`、`(if c { own r1 } else { own r2 }).consume_own_self()`、泛型无约束 `T`（保守按 `UniqueMove` 判 `E0211`）vs `<T: TrivialCopy>` / `<T: SharedValue>` 放行、以及带用户 `drop`（含效果标签）在分支部分移出下的 `DropEff` 精度；
 - 验收通过时将 `compiler.md` 中 `D342` 总览状态改为“已验收”并追加状态轨迹。
+
+---
+
+## 人工决策记录（Q1：完成 D342 第 0 步全 BcExpr 触点审计、结构设计卡、导出副本原型 7,382 文件预扫（0 新增拒绝）及 ）
+
+- **选择：** A（（推荐）不改 gen.ts，catch 成功边即使在 return 内也要求显式 own（catch 臂尾仍免写 own））；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-03 02:19:37 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/decisions/T-20261202-d342-shell-implicit-move_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【必补·回归防线】ownership_checker.ts 的 checkStmtBody 里 `case "expr"` 现在只在 `tailDest === undefined` 时，才把返回 never 的调用当作原子终止语句（置 flow="return"，依据 next/00 §2.2 第 1 条、决策 R5b）。设计卡把非 discard 的 effDest 下传给所有臂后，臂尾的 never 调用会拿到 tailDest，从而丢失发散判定。验收线已在基线实测：`val y: i64 = if c { die() } else { die() }` 后连写两次 `take(own r1)`，基线零诊断（两臂都发散，后续语句不可达，对齐 E0201-P11）；如果丢了判定，就会冒出新的 E0201 误报，D133 也会多记析构。实施时必须让 never 判定对 value / ret / raise 去向的臂尾同样生效，并把这一形态（含 `return if c { r } else { die() }`、`val y: Res = if c { own r1 } else { die() }`）加进正例语料和撤回变异。
+- 【必补】新增 BranchDest "raise" 后，逐处核对所有 `dest === "ret"` 的比较（checkBranch 的 toRet → blockExit 等），对 "raise" 要有明确处理。另补探针 `raise if c { e1 } else { e2 }`：拥有的局部错误绑定放行；借用 / 只读形参错误绑定报 E0211；臂尾是视图时只报 E0203，不叠报 E0202 / E0207。R4（E0322）在 raise 臂尾保持跳过。
+- 【确认项 1 答复·同意】&& / || 强制 effDest="discard" 成立：checkBranch 用 checkExpr 的默认 "value" 检查 e.cond；build.ts:625/636/741 的 && / || branch 都带 BinaryExpr src，右臂要么是 bool，要么是 is own 降级出来的宿主 ident，不是产值槽。日志里补记：逻辑短路 branch 不再登记 D133 tmps（fwd），因为只涉及 bool，不影响析构记账。
+- 【确认项 2 答复·同意】?? 改为真短路（克隆栈 + phiMoved）有规范依据：core/02 §2.1 求值顺序第 1 条写明“&& / || / ?? 的短路不变”。补探针：`(own o1) ?? (own r2)` 之后再用 r2 报 E0201（可能已移交）；`o ?? die()` 右侧发散时不并入 normal；`o: i64?` / `String?` / `str?` 照常放行。
+- 【确认项 3 答复·同意】R4 E0322 去重落点认可（arena_provenance.ts 的 r4LocalsOf 已遍历臂尾）。补探针：`return if c { p } else { q }`（p、q 为局部 BumpArena 产物）恰好报 2 条 E0322，每臂 1 条，不重复；臂内局部 BumpArena 与 catch 的 e.cond 各报 1 条；现有 E0322 语料零漂移。
+- 【补探针维度·误伤防线】需要零诊断且 run 0 违例的正例：①栈 dyn 擦除经实参位的壳 `use_d(if c { r1 } else { r2 })`（use_d 的形参为 dyn Show；验收线已在基线实测零诊断、run 通过。ToDyn 挂在各臂叶子上，必须保持不误报）；②core/04 §6 示例形态 `res catch err { ... }`（res 为 `void ! E` 的具名绑定，处在语句位）不受 catch 丢弃位升格影响；③`r: i64 ! NErr`（NErr 带 String 字段）写 `r catch _ { 0 }` 照常放行（基线 `val y = r` 也放行，口径一致）。
+- 【补负例 / 运行正例】return 位的 `??`：拥有的局部 o1 写 `return o1 ?? r2` 报 E0211；`return (own o1) ?? (own r2)`、`return (own o) ?? return 0` 进 mode: run 正例，jrt 0 违例。语句位 catch 的 `r catch _ { r2 };` 与 `(own r) catch _ { r2 };` 也要各有一例，分别覆盖缺 own 报 E0211 和补齐 own 后正常运行，并在任务日志“需留意事项”写明这两条口径。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方 / 时间：** `agy-code`，2026-12-03
+- **实现提交：** `71e9ed96`（`feat(compiler)`，分支 `orch/T-20261202-d342-shell-implicit-move`）
+- **任务日志：** [`docs/log/tasks/T-20261202-d342-shell-implicit-move.md`](../log/tasks/T-20261202-d342-shell-implicit-move.md)
+- **核心交付：**
+  1. 在 [`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts) 统一收口 5 类产值控制流壳与可空短路的所有权消费（根本修复，零平行表）：扩展 `BranchDest` 含 `"raise"` 并经 `checkBlock`/`fence` 透传；抽出唯一消费入口 `evalProducedValue` 与 `checkReturnConsume`；按 `Q1 = A` 使 `catch` 成功边全位置显式 `own`、`catch` 臂尾在 `return` 位免 `own`；`&&`/`||` 强制 `"discard"` 防误伤；`??` 改为真短路分支（克隆栈 + `phiMoved`）守恒 `D133` `mayLive`；`isNeverCall` 覆盖全部臂尾与 `??` 右侧；`R4` `E0322` 去重不叠报。
+  2. 新增 33 条规范语料（`E0211-N95`～`N111`、`E0211-P18`～`P25`、`E0201-N84`～`N85`、`E0204-N64`～`N65` / `P35`～`P36`、`E0203-N60`、`E0322-N7`）与 3 组 `ownership_tests.ts` 运行/精确计数测试，并同步更新 2 条早期 M1 `sema/run_tests.ts` 夹具。
+  3. 台账 [`docs/ledger/compiler.md`](../ledger/compiler.md)：`D342` 更新为“已修，待验收线关闭”；第 0 步新登记外围基线 🔴 Major `D359`～`D362` 另单高优排期。
+  4. 批次 fuzz 登记：[`docs/orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json`](../orchestrator/batches/B-20261202-d342-shell-implicit-move/fuzz_seeds.json) 追加种子 `684224000`。
+- **G4 提交态实测：**
+  - 导出副本 `regress.ts`：**45 / 45 通过**（`E16` `2904/2904`、`E19` `tsc 0 错误`、`E21` `18 passed`、`E34` `capability 0`、`E36` 冲突 `0`、`E37` `16/16`、`E42` `formal_lags=0`）；`--catalog` **309/309 一致**；
+  - 新种子 fuzz `684224000`（常规 + `--gc-audit=stress`，`n=3000`）：健全性缺陷 **0 / 0**，审计缺陷 **0**；
+  - 导出副本撤回变异 **M1～M4 全部变红**；
+  - `patch_census`：`T`/`W`/`F`/`K` 净增 `0`，`R -1`，`S +2`。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 时间：** `claude-acceptance`，2026-12-03；验收对象 `4d2234a6`（实现 `71e9ed96`）
+- **报告：** [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)；留出探针 [`2026-12-02_d342_shell_implicit_move_acceptance_probes/`](../tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/README.md)
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外变化 0，新种子 fuzz `684224001` 健全性 / 审计缺陷 0。
+- **修法性质：** 根本（值位壳、`return` / `raise` 壳、`catch` 成功边、`??`、`coalesce` 统一收口到 `evalProducedValue` / `checkReturnConsume`）；无补丁、无临时措施。
+- **撤回变异：** V1～V7 共 7 刀全部变红（V4 `isLogicBin` 由 `E9` `multi_left_chain` 锁住，V6 R4 去重由 `ownership_tests` 锁住）。
+- **留出探针：** 五维 + DropEff 精度 H01～H40 全部符合期望，无误伤回归。
+- **台账：** `D342` → 已验收（根本）；新登记基线既有 🟡 Minor `D363`（壳臂尾 `*p` 绕过附录 C `R3`，漏报 `E0205`，与本单根因独立）。
