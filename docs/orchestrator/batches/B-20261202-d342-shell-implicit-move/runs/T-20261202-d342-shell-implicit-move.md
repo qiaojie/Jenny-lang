@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-d342-shell-implicit-move.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-d342-shell-implicit-move
-- 工作分支：orch/T-20261202-d342-shell-implicit-move；最新提交：2cafc180
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h8m（Agent 1h8m + 测试 0s）；消耗：agy 803.7k · claude 3.36M ($1.97)
+- 工作分支：orch/T-20261202-d342-shell-implicit-move；最新提交：dddfcf93
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h13m（Agent 1h8m + 测试 4m52s）；消耗：agy 803.7k · claude 3.36M ($1.97)
 
 ## 状态迁移
 
@@ -19,10 +19,13 @@
 | 2026-12-03 02:21:03 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 191bd91f 并推送 |
 | 2026-12-03 02:25:22 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-03 03:06:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d21a71c7 |
+| 2026-12-03 03:11:49 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-d342-shell-implicit-move |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 1m19s · regress 3m33s · regress --catalog 0s；合计 4m52s
+- preflight：退出码 0；regress 45/45；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
