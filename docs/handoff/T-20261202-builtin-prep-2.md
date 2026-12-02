@@ -97,3 +97,18 @@
 - 【ret_view = static 的放开范围与失败关闭】P-37 §3.2.1 只对 @builtin(builtin_fn) 放开 "static"；rd_parser.ts:1799-1805 里 builtin_fn 与 method_meta 共用一个分支，应按 kind 只给 builtin_fn 放开，或在日志说明 method_meta 一并放开的理由。builtin_sync.ts:1856 与 builtin_index.ts:311 目前会把未识别的 ret_view 静默映射成 null，两处都要扩到 "static"，并让 builtin-check 对非法值报错失败关闭；FC-1 回填时要列出这两处的行号。
 - 【旧码点下标路径失败关闭】核对线实测 str 单点下标 s[i] 静态报 E0339，jrt.ts:6944-6951 字符串整数下标按码点取 char 的路径在 forStmt 改用 strNextChar 后不再有合法发射方。不要保留码点语义作“向后兼容对照”，改为直接抛 TypeConfusion 或内部错误，避免运行时并存码点和字节两套坐标；M2 回退 gen.ts 后仍会变红，变红的输出行照实记录。
 - 【影响面补记】§0.1.2 新方法名碰撞扫描未覆盖 benchmarks/ 的调用点：benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn 已在用 payload.byte_at(...)（str），但该文件基线在 3:60 处 E0105 解析失败，预期 impact_scan 无差异；PREFLIGHT 若出现该文件差异，按 §6.1 补进 impact-predict。另外 gen.ts:3502 forOwn 不是字符串循环路径（for own 遍历 String 静态报 E0345，已实测），FC-9 的 3 条路径清单成立。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收（注：实测全仓 `impact_scan` 检出 3 处第 0 步 `impact-predict` 之外的纯 `otherChange`，均来自 `str.trim`/`str.byte_at` 新增方法导致的 `E0339` 消退、新增拒绝 0 / 新增接受 0，按编排规则先行发起 `NEED_HUMAN` / `UNEXPECTED_IMPACT` 确认后补入预测清单再进 `PREFLIGHT`）
+- **实施者**：`agy-code`（2026-12-03）
+- **提交**：`6f936d36`（`feat(spec+compiler)` 实施与回归测试）+ 紧随其后的 `docs(tasks)` 闭环文档提交
+- **主要产出**：
+  1. **内建属性与蓝图真值**：仅对 `@builtin(builtin_fn)` 开放 `ret_view = "static"`（`method_meta` 与非法值三处失败关闭，补 `builtins` T32）；`library/builtin/string.jni` 登记 `StrError.InvalidUtf8`、`String.{from_utf8,from_utf8_lossy}` 与 `String`/`str`/`literal` 的 `as_bytes`/`byte_at`/`is_char_boundary`/`trim`/`starts_with`/`ends_with`/`contains`/`find`；`library/builtin/scalars.jni` `char` 登记 `from_u32`/`len_utf8`/`encode_utf8`（`slice_len_ge_self_utf8` 前置）/`is_ascii`/`is_ascii_digit`/`is_ascii_alphabetic`/`is_ascii_whitespace`；同步 `core/01_types.md`、`surface/03_stdlib_surface.md`、`next/09_attributes_registry.md`、`next/10_builtins_registry.md` 与 `builtins*.gen.ts`（`56 类 / 3 错误 / 50 常量 / 544 方法`，4 项 `*-check` 零漂移）。
+  2. **所有权与 `!ro` 不可写防线**：`ownership_checker.ts` 仅对已解析内建 `(String|str|literal).as_bytes` 恒打 `!ro`（不误伤用户同名 `MyBuf.as_bytes`），保留 `Place(s)` 冻结与 `literal` `ret_view = "static"`；经 `FlowImpl.retRo`/`destsRo` 单一写入/消费点跨函数透传 `!ro`（兼容 `T54` 61/61），并连带修复 S4 wrapper 漏报（`E0106-N81`）。
+  3. **根治 `D170` 与运行时实现**：`jrt.ts` + `arena_rt.ts` 统一四载体（`String`/`str`/`literal`/`ArenaStr`）UTF-8 字节长度与码点边界校验；`gen.ts` `forStmt` 三路径（`@safe arena`/`gc`/普通）改走 `rt.isTextVal` + `rt.strNextChar` UTF-8 字节游标；旧字符串单点整数下标以 `TypeConfusion` 失败关闭；`StrError` 从 `BUILTIN_ERRORS_ALL` 真值派生并清理死分支 `parse_int`/`parse_float`；纯函数实现 RFC 3629 `from_utf8`/`from_utf8_lossy`（保留 BOM，零模块状态，E37 一致）；落地 `BI1` 方案 C 9 项方法（含 `0x0B` 双口径）与连带修复 `gen.ts` `unquote` 转义解码。
+  4. **测试与门禁实测（提交 `6f936d36` 导出副本）**：新增 15 条独立单分支语料（`E0106-N73..N81/P24`、`E0202-N109..N110`、`E0207-N81..N82/P36`，基线 15/15 先红）、`builtins` T32、`jrt_tests` #139、`exec_tests` #161～#162；`tsc` 与 `tools` 类型检查 0 错误；导出副本 `regress.ts` **45/45 全绿**、`--catalog` **310/310 一致**；批次新种子 `598707003` × 3000 轮 fuzz 健全性缺陷 **0/0**、审计缺陷 **0**、R5b **0**；`patch_census` 7 列差量全为 **0**；M1–M4 导出副本撤回变异 **4/4 必红**。
+  5. **台账更新**：`BG2`（`builtin_gaps.md`）与 `D170`（`compiler.md`）推进至 `已修，待验收线关闭`；`BI1`（`builtin_inherent_impl.md`）追加第一层落地轨迹；批次 `fuzz_seeds.json` 登记 `598707003`；更新 `regression_catalog.md` §1。
+- **详细验证数据与需留意事项**：见 [`docs/log/tasks/T-20261202-builtin-prep-2.md`](../log/tasks/T-20261202-builtin-prep-2.md)。

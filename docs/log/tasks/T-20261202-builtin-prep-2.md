@@ -220,14 +220,98 @@
 
 ## 需留意事项（告知）
 
-1. **跨函数 `FlowImpl` `!ro` 透传缺口纳入 `FC-4`**：第 0 步系统清点 `ownership_checker.ts` 消费点时发现 `curImpl.ret`/`dests` 经 `tokRootForm` 剥离了 `!ro`，若不补透传，包装函数 `fn f(mut s: String) -> []u8 { return s.as_bytes() }` 会洗白 `!ro`；已纳入 `FC-4`（在 `FlowImpl` 附 `retRo`/`destsRo` 透传并保留 `ret`/`dests` 根形以兼容 `T54`）。
-2. **`gen.ts` `forStmt` 存在 3 条非区间循环路径**：除普通路径（`:3429`）外，还有 `@safe` `arena` 路径（`:3266`）与经 `gc` 路径（`:3318`），3 条路径均存在 `rt.len` 与 `rt.index` 耦合，实施时将一并升级为 UTF-8 解码游标步进并保证 `continue` 前推进游标。
-3. **`jrt.ts` 存量预埋字符串方法存在多处隐蔽偏差**：预埋的 `find`（误用 UTF-16 `indexOf`）、`trim`（误用 Unicode `.trim()` 且构造脱钩 `litStr` 丢失 `sb`/`arenaChunk` 存活追踪）、`slice`/`sub_string`（未查 UTF-8 边界且按 UTF-16 切分）以及 `decodeUtf8Bytes`（默认 `TextDecoder` 未设 `ignoreBOM: true` 会吞掉前导 `U+FEFF` 破坏 `ensures result.len() == bytes.len()`）均将在实施阶段彻底重写对齐规范。
+1. **第 0 步 `impact-predict` 遗漏 `docs/tests/` 与 `library/archive/v2.0_std/` 检索目录，实测 `impact_scan` 检出 3 处纯 `otherChange`（新增拒绝 0、新增接受 0）**：
+   - `docs/tests/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn`（错误 `1→1`）：源码为 `return s.as_str().trim()`，基准因 `str` 无 `trim` 报 `E0339`，现因 `str.trim` 已落地且 `ret_view = "selfIn"` 正确改报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`；
+   - `library/archive/v2.0_std/str/str_view.jn`（错误 `175→170`）：归档只读旧库调用 `str.byte_at` 的 8 处 `E0339` 消退，其中 3 处因旧库与 `i64` 比较露出 `E0345`；
+   - `library/archive/v2.0_std/time/clock.jn`（错误 `97→94`）：归档只读旧库调用 `str.byte_at` 的 3 处 `E0339` 消退。
+   - `benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn`（核对补充 #8 关注点）实测 **0 差异**。
+   - 按编排规则实施线不自行改写第 0 步已审 `impact-predict`，已通过 `NEED_HUMAN`（`UNEXPECTED_IMPACT`）呈请人类确认后补入 `expected_other_change`。
+2. **SOP §4.3 顺手同源连带修复（3 项，均在既有触点文件内）**：
+   - **S4 wrapper `!ro` 漏报**（`compiler/src/verify/ownership_checker.ts`）：核对补充 #2 指出 `FlowImpl.retRo`/`destsRo` 落地后顺带闭合既有 S4 wrapper 洗白漏洞（`wrap_and_unwrap` 经包装函数返回结构体切片字段），基线探针实测 `0 诊断` → 现由 `E0106-N81.jn` 稳定拦截报 `E0106`；
+   - **`jrt.ts` 死分支 `parse_int`/`parse_float` 清理**（`compiler/runtime/jrt.ts`）：按核对补充 #4 删除未在 `string.jni` 声明且构造不存在变体 `StrError.InvalidSyntax`/`Overflow` 的历史死分支；
+   - **`gen.ts` `unquote` 转义解码修复**（`compiler/src/backend/js/gen.ts:387-425`）：编码实测发现原 `unquote` 依赖 `JSON.parse` 会在 `\0`、`\'`、`\u{...}` 上抛异常退回原始文本（导致 `'\0'` 与 `'\u{1F980}'` 均被解码为 `'\\'`）；已改为严格按 `lexer.ts` `ESCAPE_MAP` + `\u{1..6 hex}` 手写解码，与词法器 1:1 对齐。
+3. **范围外既有问题告知（`lexer.ts:scanChar` UTF-16 代理对计数）**：
+   - 编码写 `exec_tests.ts` 时发现 `compiler/src/frontend/lexer.ts:386-412` `scanChar()` 按 UTF-16 码元逐个 `advance()`，对非 BMP 裸字符字面量 `'🦀'` 误报 `E0105 [词法] 字符字面量必须恰好 1 个字符（实得 2 个）`（而转义写法 `'\u{1F980}'` 合法）。因 `lexer.ts` 不在本单触点内，未扩大范围修改，`exec_tests.ts` 使用 `'\u{1F980}'` 验证 4 字节标量，留待后续词法清债单修复。
 4. **`char.encode_utf8` 可变字节切片载体边界**：因定长数组 `[N]u8` 切片写回缺陷 [`D336`](../../ledger/compiler.md#d336) 归第 3 单 `Builtin-Prep-3` 修复，本单 `char.encode_utf8` 的执行单测以 `Vec<u8>.as_slice()` 与 `new stack [N]u8` 作为可变 `[]u8` 载体。
-5. **本批次 Fuzz 种子规划**：拟于实施阶段向 `docs/orchestrator/batches/B-20261202-builtin-prep/fuzz_seeds.json` 追加分配首个未用种子 `598707003`（已与全局 `docs/tests/fuzz_seeds.json` 及本批次既有 `598707000`～`598707002` 去重）。
+5. **本批次 Fuzz 种子**：已向 `docs/orchestrator/batches/B-20261202-builtin-prep/fuzz_seeds.json` 追加登记 `598707003`（`phase: "IMPLEMENTING"`），未触动全局 `docs/tests/fuzz_seeds.json`。
 
 ---
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 1. 实施记录（`IMPLEMENTING`，2026-12-03）
+
+### 1.1 G2 先红基线（实现代码改动前实测）
+
+1. **新增 15 条独立单分支静态语料（每分支一文件）**：
+   - `E0106-N73.jn`～`E0106-N81.jn`、`E0106-P24.jn`（`String`/`str`/`literal` `as_bytes()` 元素写/复合赋值/`mut` 传参/子切片/重绑/`if`·`match` 壳合流/跨函数 `FlowImpl` 透传/S4 wrapper 漏报对照 + 合法只读与同名 `MyBuf.as_bytes()`/近邻 `Dual` 与 `fn(s: str, mut buf: []u8)` 正例）；
+   - `E0202-N109.jn`～`E0202-N110.jn`（`String.as_bytes()` / `String.trim()` 存活期冻结 `Place(s)` 拦截 `mut s` / `own s`）；
+   - `E0207-N81.jn`～`E0207-N82.jn`、`E0207-P36.jn`（局部 `String.as_bytes()` / `String.trim()` 返回逃逸 + `literal` `ret_view = "static"` 与形参 `str` 合法返回正例）。
+   - **基线红格实测**：在实现改动前运行 `node tools/spec_corpus.ts --only E0106,E0202,E0207`，新增 **15 / 15 全部变红**（`run 342/357`），其中 S4 wrapper 探针 `E0106-N81.jn` 在基线实测 `0 诊断`（确认基线漏报）。
+2. **`D170` 现成探针先红实测**：
+   - 运行 `node src/jenny.ts run docs/tests/2026-11-17_p31_v2_probes/p3_utf8_d170.jn`，基线实测 `fail 1`（`s.len()` 实得 `2` 而非 `3`，`s[0..1]` 越过码点边界未故障）。
+
+### 1.2 核心改动与 FC-1～FC-10 防线落点
+
+| 防线 / 项 | 落点（`file:line`） | 修法性质 | 要点 |
+| :--- | :--- | :---: | :--- |
+| **FC-1** `@builtin` `ret_view = "static"` 失败关闭 | `compiler/src/frontend/rd_parser.ts:1803-1812,1830-1831`<br>`compiler/src/sema/builtin_sync.ts:542-546,1876-1890`<br>`compiler/src/sema/builtin_index.ts:310-318`<br>`compiler/src/sema/builtins.ts` | 根本解决 | 仅 `builtin_fn` 开放 `ret_view = "static"`，`method_meta` 与未知枚举值在解析、同步、索引三处均失败关闭；新增 `builtins` T32 锁定 |
+| **FC-2** `as_bytes()` `!ro` 精确命中内建宿主 | `compiler/src/verify/ownership_checker.ts:3532-3542` | 根本解决 | 仅对已解析内建命中 `hit.builtin` 宿主属 `String`/`str`/`literal` 且方法名为 `as_bytes` 时置 `forceRo = true`，不误伤用户同名 `MyBuf.as_bytes()`；同时支持 `rv === "static"` |
+| **FC-3** `Place(s)` 冻结不因 `!ro` 丢失 | `compiler/src/verify/ownership_checker.ts:3506-3545` | 根本解决 | `as_bytes` 保持 `ret_view = "selfPlace"` / `"selfIn"` / `"static"` 令牌结构，`!ro` 仅附加不可写标记不剥离 `place:s` 冻结源 |
+| **FC-4** `FlowImpl` 跨函数 `!ro` 透传 | `compiler/src/verify/ownership_checker.ts:2466-2490,3549-3569,3851-3876` | 根本解决 | 单一写入入口 `recordFlowImplEdge` 维护 `FlowImpl.retRo`/`destsRo`（保持 `ret`/`dests` 根形兼容 `T54` 与 `.jnsum` v1），`callApply` 单一消费点透传 `!ro`；`checkOriginWritable` 同步增加字符串根纵深防线；连带修复 S4 wrapper 漏报（`E0106-N81`） |
+| **FC-5** `char.encode_utf8` 前置统一入管线 | `compiler/src/core/builtin_precond_hosts.ts`<br>`compiler/src/sema/builtin_sync.ts:708,830,1021`<br>`compiler/runtime/jrt.ts:903` | 根本解决 | 登记 `char` 前置宿主，新增仅限 `char` 宿主的 `slice_len_ge_self_utf8` 规则（`INDEX_OUT_OF_BOUNDS`），同步扩展 `jrt_tests.ts` G-37 / D283 全键守卫 |
+| **FC-6** `StrError` 单一真值派生与清理 | `compiler/runtime/jrt.ts:15,1242-1255` | 根本解决 | `StrError` 变体列表改从 `BUILTIN_ERRORS_ALL` 派生（含新增 `InvalidUtf8`）；按核对补充 #4 删除 `jrt.ts` 历史死分支 `parse_int`/`parse_float` |
+| **FC-7** RFC 3629 UTF-8 编解码与 BOM 保留 | `compiler/runtime/jrt.ts:7544-7550,9620-9710` | 根本解决 | 纯函数实现 `decodeUtf8ScalarAt` / `decodeUtf8Strict` / `decodeUtf8Lossy`（零模块级可变状态，严守 E37），拒绝过长编码/代理项 `0xD800..0xDFFF`/超 `0x10FFFF`、按最大非法前缀替换为单个 `U+FFFD`、完整保留前导 BOM |
+| **FC-8** `as_bytes` / `trim` 宿主存活追踪 | `compiler/runtime/jrt.ts`（`as_bytes` / `trim` / `staticStrView`） | 根本解决 | 字节视图与 `trim` 子串视图保留宿主 `Res` / `arenaChunk` / `strBuf` 存活引用，宿主 `drop`/失效后访问稳定触发 `UAF`/`STALE_REF` |
+| **FC-9** `D170` 四载体统一 UTF-8 字节真值与 `forStmt` 三路径游标 | `compiler/runtime/jrt.ts:5466,5480,5886,5915,7019,8461`<br>`compiler/runtime/arena_rt.ts:188,552,767,786,967`<br>`compiler/src/backend/js/gen.ts:3311,3322,3426-3427,3487,3499` | 根本解决 | `String`/`str`/`literal`/`ArenaStr` 全线统一按 UTF-8 字节计 `len` 与码点边界切分；`gen.ts` `forStmt` 三条非区间路径（`@safe arena`/`gc`/普通）改走 `rt.isTextVal` + `rt.strNextChar` 字节游标且在循环体前推进以兼容 `continue`；旧字符串单点整数下标在 `jrt.ts:7019` 以 `TypeConfusion` 失败关闭 |
+| **FC-10** `BI1` 方案 C 9 项高频方法与 `0x0B` 双口径 | `library/builtin/string.jni`、`library/builtin/scalars.jni`<br>`docs/design/specs/core/01_types.md`、`surface/03_stdlib_surface.md`、`next/09_attributes_registry.md`<br>`compiler/runtime/jrt.ts` | 根本解决 | `trim` 剥离 `0x09..=0x0D \| 0x20`（含 `0x0B`），`char.is_ascii_whitespace` 判定 `{0x09,0x0A,0x0C,0x0D,0x20}`（不含 `0x0B`），两端均在规范与 `exec_tests` #162 显式锁定 |
+| **连带修复** `gen.ts` `unquote` 转义解码 | `compiler/src/backend/js/gen.ts:387-425` | 根本解决 | 替换 `JSON.parse` 为与 `lexer.ts` `ESCAPE_MAP` + `\u{...}` 对齐的手写解码，修复 `\0`/`\'`/`\u{...}` 在字符与字符串字面量中的解码错误 |
+
+### 1.3 提交记录
+
+- `6f936d36`：`[agy-code] feat(spec+compiler): Builtin-Prep-2 字符串 UTF-8 字节视图、BI1 方案 C 9 项高频方法、char 编解码与根治 D170（关 BG2/D170）`（含蓝图、规范、生成物、检查器/后端/运行时、15 条单分支语料、`builtins` T32、`jrt_tests` #139、`exec_tests` #161～#162、台账 `BG2`/`D170`/`BI1`、回测清单与批次 fuzz 种子 `598707003`）。
+
+### 1.4 验证实测（全部为提交态 `6f936d36` 实测）
+
+1. **四大真值源与类型检查**：
+   - `npx tsc -p .`：0 错误；`npm --prefix tools run typecheck`：0 错误；
+   - `grammar-check` / `diag-check` / `attr-check`（11 属性） / `builtin-check`（**56 类 / 3 错误 / 50 常量 / 544 方法**）：4 / 4 零漂移。
+2. **G4 导出副本全量回归（`git archive 6f936d36` 独立临时目录实测）**：
+   - `node tools/regress.ts`：**45 / 45 项全部通过**（总耗时 276.7s）：
+     - `E16` 规范语料：`共 2949 条：run 2927/2927 通过；gap 18 条；known 4 条`
+     - `E18` `jrt_tests.ts`：`139 passed`
+     - `E20` `exec_tests.ts`：`165 passed`
+     - `E23` 差分：`接受且干净 618；接受但未验证 245；健全性缺陷 0（内存）/ 0（类型）；审计缺陷 0`
+     - `E24` 差分模糊（默认种子 1 × 1000）：`接受 103；健全性缺陷 0（内存）/ 0（类型）；审计缺陷 0`
+     - `E26` 内建登记：`56 类 / 3 错误 / 50 常量 / 544 方法`
+     - `E34` 能力缺口门禁：`3034 个单元，接受 863；capability 跳过 0 次`
+     - `E36` `typeOf` 写入冲突：`7535 个单元，冲突 0 个`
+     - `E37` 模块级状态登记守卫：`src 扫描 16 项，runtime 扫描 0 项，一致`
+     - `E42` 形式化预言机差分：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`
+   - `node tools/regress.ts --catalog`：**出处 310 个 ID，清单 310 个 ID，一致**。
+   - 专项复测：`tests/sema/flow_summary_tests.ts` **61/61 通过（含 T54）**；`tests/builtins/run_tests.ts` **32/32 通过（含 T32）**；`p3_utf8_d170.jn` **1/1 pass**。
+3. **批次新种子 Fuzz（`seed = 598707003`, `n = 3000`，登记于 `docs/orchestrator/batches/B-20261202-builtin-prep/fuzz_seeds.json`）**：
+   - `语料种子 2546；变异体 2032（跳过 968）；参考执行累计 440117 步；R5b 0`；
+   - `差分：接受 327（干净 245，未验证 82，健全性缺陷 0（内存）/ 0（类型））；拒绝 1705；审计缺陷 0`。
+4. **补丁结构清点 `patch_census.py`（`develop` vs 当前树）**：
+   - `develop` 合计：`S=69, F=27, T=9, R=276, W=125, K=41, G=10`；
+   - 当前树合计：`S=69, F=27, T=9, R=276, W=125, K=41, G=10`；
+   - 差量：**`ΔS=0, ΔF=0, ΔT=0, ΔR=0, ΔW=0, ΔK=0, ΔG=0`**（全零新增）。
+5. **4 刀撤回变异复核（全部在 `git archive 6f936d36` 独立 `/tmp` 导出副本执行，每刀必红）**：
+   - **M1**（撤回 `ownership_checker.ts` `as_bytes` `!ro` 标记）：`node src/jenny.ts check tests/spec_corpus/E0106/E0106-N79.jn` 输出 `check：零诊断通过。`（退出码 0，漏报 `E0106` 变红；同时 `E0106-N75.jn` 仍被纵深防线 `checkOriginWritable` 拦下）；
+   - **M2**（撤回 `gen.ts` `forStmt` UTF-8 游标分派）：`exec_tests.ts` #161 变红：`AssertionError [ERR_ASSERTION]: illtyped: jrt：字符串不支持单点整数下标（请使用区间切片 s[lo..hi]、byte_at(i) 或 for UTF-8 迭代）@builtin_prep2_utf8_d170.jn:91:3`；
+   - **M3**（撤回 `jrt.ts` `decodeUtf8ScalarAt` 代理项拒绝）：`exec_tests.ts` #162 变红：`AssertionError [ERR_ASSERTION]: fail: assert 失败 @builtin_prep2_methods.jn:42:3`；
+   - **M4**（撤回 `arena_rt.ts` `arenaAllocStr` `len: bytes.length` 至 `txt.length`）：`exec_tests.ts` #161 变红：`AssertionError [ERR_ASSERTION]: fail: assert 失败 @builtin_prep2_utf8_d170.jn:37:3`。
+6. **影响面对比 `impact_scan` 与 `preflight`**：
+   - 对照基准 `develop` 全仓扫描：新增拒绝 **0**、新增接受 **0**、其他诊断变化 **3**（见上方 `## 需留意事项（告知）` 第 1 条）；`benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn` **0 差异**；
+   - 提交本文档后运行 `node tools/preflight.ts --task T-20261202-builtin-prep-2 --base develop` 核实第 1～5、7～9 项全绿且第 6 项因上述 3 处 `otherChange` 退出码为 2，交由 `NEED_HUMAN`（`UNEXPECTED_IMPACT`）确认。
+
+### 1.5 没做 / 交接
+
+- 按交接单范围边界，未触动 `swap`、`as_mut_slice`、`D335`/`D336`/`D337`、`SlotBuf`、`arena.jni` `slice_range`、`D338` 后半与 `D341`（均留第 3 单 `Builtin-Prep-3`）；
+- 未提前翻转 `P-37` / `P-36` 提案卷首与总表总体状态（待全部前置切片落地后统一翻转）；
+- 待人类对 `impact_scan` 的 3 处 `otherChange` 确认后，将 3 路径补入 `impact-predict` 并过 `PREFLIGHT` 移交独立验收线关闭 `BG2` 与 `D170`。
