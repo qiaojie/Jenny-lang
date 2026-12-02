@@ -7671,4 +7671,160 @@ test("D332 核对补充 #1：三路径 gcRelease 中止时 fault 级 diag_event 
   }
 });
 
+test("D332 返工锁：带 drop 钩子的 gc 枚举载荷直达 gcRelease 本层二次故障分支（精准杀伤 M1 / M7）", () => {
+  const S = "d332_enum_gc_release:1:1";
+  const countFaultDiags = (rt: Runtime): readonly GoldenStreamEvent[] =>
+    rt.getGoldenEvents().filter((ev) => ev.kind === "diag_event" && ev.level === "fault");
+
+  // 1) 级联中出队对象为带 drop 钩子的 enum 载荷：不经 dropValue("rec")，直达 gcRelease catch 本层 isSecondRecoverableTeardownFault
+  for (const auditMode of ["off", "stress"] as const) {
+    const rt = new Runtime(100_000, { gcAuditMode: auditMode, goldenStream: true });
+    rt.enter();
+    const ranHooks: string[] = [];
+    rt.defineType("EnumSibWatch", {
+      fields: ["v"],
+      hook: () => {
+        ranHooks.push("sib");
+      },
+    });
+    rt.defineEnum("EnumBoom", {
+      variants: ["A"],
+      hook: () => {
+        ranHooks.push("enum_boom");
+        throw new Fault("ENUM_SECOND_FAULT", "枚举钩子二次故障", S);
+      },
+    });
+    rt.defineType("EnumTop", {
+      // 固定声明顺序 ["sib", "e"]：逆序析构先 release e 入队[0]，再 release sib 入队[1]
+      fields: ["sib", "e"],
+      hook: () => {
+        ranHooks.push("top");
+        throw new Fault("ENUM_FIRST_FAULT", "顶层首故障", S);
+      },
+    });
+    rt.defineGcType(1, { kind: "gc_ref", nullable: true });
+    rt.defineGcType(2, {
+      kind: "struct",
+      typeKey: "EnumTop",
+      fields: [
+        { name: "sib", descIdx: 1 },
+        { name: "e", descIdx: 1 },
+      ],
+    });
+
+    const sf = rt.gcShadowPush("d332_enum_g", 3, ["sib", "e", "top"], S);
+    const sib = rt.gcAlloc("EnumSibWatch", rt.rec("EnumSibWatch", { v: rt.int(2n, "i64") }, S), S);
+    const sibCell = rt.decl("sib", sib, true, S);
+    rt.gcShadowSet(sf, 0, sib, S);
+    rt.gcShadowBindCell(sf, 0, sibCell, S);
+    const wSib = rt.gcWeakCreate(sib, S);
+
+    const eObj = rt.gcAlloc("EnumBoom", rt.enumv("EnumBoom", "A", [rt.int(1n, "i64")]), S);
+    const eCell = rt.decl("e", eObj, true, S);
+    rt.gcShadowSet(sf, 1, eObj, S);
+    rt.gcShadowBindCell(sf, 1, eCell, S);
+
+    const top = rt.gcAlloc(
+      "EnumTop",
+      rt.rec("EnumTop", { sib: rt.gcRetain(sib, S), e: rt.gcRetain(eObj, S) }, S),
+      S,
+      null,
+      2,
+    );
+    const topCell = rt.decl("top", top, true, S);
+    rt.gcShadowSet(sf, 2, top, S);
+    rt.gcShadowBindCell(sf, 2, topCell, S);
+    rt.dropCell(sibCell, S);
+    rt.dropCell(eCell, S);
+
+    const dom = rt.getGcDomainForTest();
+    const auditChecksBefore = dom.auditStats.safepointChecks;
+    const movedTop = rt.move(topCell, S) as GcRefV;
+    rt.gcShadowPop(sf, S);
+
+    let caught: Fault | null = null;
+    try {
+      rt.gcRelease(movedTop, S);
+    } catch (err) {
+      assert.ok(err instanceof Fault, `期望抛出 Fault，实得 ${String(err)}`);
+      caught = err;
+    }
+    assert.ok(caught !== null, "gcRelease 本层二次故障必须抛出 FAULT_DURING_TEARDOWN");
+    assert.equal(caught.fault, "FAULT_DURING_TEARDOWN");
+    assert.ok(
+      caught.message.includes("析构队列故障拆除期间再次触发故障") && caught.message.includes("原故障 ENUM_SECOND_FAULT"),
+      `须由 gcRelease 本层升格并带原故障名 ENUM_SECOND_FAULT，实得：${caught.message}`,
+    );
+
+    assert.deepEqual(ranHooks, ["top", "enum_boom"], `M1(${auditMode})：gcRelease 本层升格中止，队列中 sib 钩子绝不得运行`);
+    assert.equal((top.obj.flags & JN_GC_FLAG_DEAD) !== 0, true);
+    assert.equal(dom.pendingFree.includes(top.obj), true);
+    assert.equal((eObj.obj.flags & JN_GC_FLAG_DEAD) !== 0, true, "正在析构的枚举对象 cur 须置 DEAD");
+    assert.equal(dom.pendingFree.includes(eObj.obj), false, "未完成析构的 cur 不得进入 pendingFree");
+    assert.equal((sib.obj.flags & JN_GC_FLAG_DEAD) !== 0, false, "队列其余对象 sib 不得置 DEAD");
+    assert.equal(sib.obj.rc, 0, "sib 已归零入队，rc 为 0");
+    assert.equal(rt.gcWeakIsAlive(wSib, S), false, "sib 弱项已失效");
+    assert.equal(dom.destroyQueue.includes(sib.obj), true, "sib 保留在 destroyQueue");
+    assert.equal(dom.destroying, false);
+    assert.equal(dom.inFinalizer, false);
+    assert.equal(dom.teardownFaulting, false);
+    assert.equal(dom.inFlightTeardownFault, null);
+    assert.equal(dom.teardownCursor.phase, "Fatal", "M7：gcRelease 本层升格必须经 commitTeardownFatal 写入 Fatal 终态");
+    assert.equal(dom.teardownCursor.claimedFullCleanup, false, "M7：claimedFullCleanup 必须为 false");
+    const faultDiagsBeforeEnd = countFaultDiags(rt);
+    assert.equal(faultDiagsBeforeEnd.length, 1, `M7：gcRelease 本层升格必须发射恰好 1 条 fault 级 diag_event，实得 ${faultDiagsBeforeEnd.length}`);
+    assert.equal(faultDiagsBeforeEnd[0]!.kind === "diag_event" ? faultDiagsBeforeEnd[0]!.code : "", "FAULT_DURING_TEARDOWN");
+
+    const rep = rt.endGcDomain();
+    assert.equal(rep.terminalPhase, "Fatal");
+    assert.equal(rep.fatalCode, "FAULT_DURING_TEARDOWN");
+    assert.equal(rep.claimedFullCleanup, false);
+    assert.equal(rep.residual.includes(sib.obj), true, "Fatal 终态 residual 须含滞留队列对象 sib");
+    assert.equal((sib.obj.flags & JN_GC_FLAG_DEAD) !== 0, false);
+    assert.equal(dom.auditStats.safepointChecks, auditChecksBefore, `(${auditMode}) Fatal 关域必须跳过静止安全点审计`);
+    assert.equal(countFaultDiags(rt).length, 1, "Fatal 关域不得重复发射 fault 级 diag_event");
+    rt.exit(S);
+  }
+
+  // 2) 外层已处于故障拆除态，释放带 drop 钩子的 gc 枚举载荷 → 直接在 gcRelease 本层升格并写入 Fatal + 1 条诊断
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off", goldenStream: true });
+    rt.enter();
+    rt.defineEnum("OuterEnumBoom", {
+      variants: ["A"],
+      hook: () => {
+        throw new Fault("OUTER_ENUM_SECOND", "外层拆除态枚举新故障", S);
+      },
+    });
+    rt.defineType("OuterFirstRec", {
+      fields: ["x"],
+      hook: () => {
+        throw new Fault("OUTER_FIRST_REC", "外层局部首故障", S);
+      },
+    });
+    const eObj = rt.gcAlloc("OuterEnumBoom", rt.enumv("OuterEnumBoom", "A", [rt.int(1n, "i64")]), S);
+    rt.decl("eObj", eObj, true, S);
+    rt.decl("first", rt.rec("OuterFirstRec", { x: rt.int(0n, "i64") }, S), true, S);
+
+    let caught: Fault | null = null;
+    try {
+      rt.exit(S);
+    } catch (err) {
+      assert.ok(err instanceof Fault);
+      caught = err;
+    }
+    assert.ok(caught !== null);
+    assert.equal(caught.fault, "FAULT_DURING_TEARDOWN");
+    assert.ok(
+      caught.message.includes("析构队列故障拆除期间再次触发故障") && caught.message.includes("原故障 OUTER_ENUM_SECOND"),
+      `外层拆除态下带钩子枚举须在 gcRelease 本层升格，实得：${caught.message}`,
+    );
+    const dom = rt.getGcDomainForTest();
+    assert.equal(dom.teardownCursor.phase, "Fatal");
+    assert.equal(dom.teardownCursor.claimedFullCleanup, false);
+    assert.equal(countFaultDiags(rt).length, 1);
+    rt.closeGcDomain();
+  }
+});
+
 console.log(`\n${passed} passed`);

@@ -1799,6 +1799,7 @@
   - 待裁定（🟡 Minor，2026-12-01 `S2.7-1` 登记；规范与编译器偏差待用户裁定，本单不动 `gcRelease` 既有行为）
   - → **已裁定（用户 2026-12-02）**：统一为“二次故障立即升格中止”，不保留继续排空的差异；同批改 `gcRelease`、`jrt_tests.ts` 第 4 组与 `next/03 §4.2` 末段第 3 步措辞，排入 [`T-20261202-d332-release-abort`](../handoff/T-20261202-d332-release-abort.md)（批次 `B-20261202-d332-release-abort`）
   - → **已修复（根本，本单 `T-20261202-d332-release-abort`，待独立验收）**：单一判定入口 `isSecondRecoverableTeardownFault` / `markInFlightTeardownFault` 与统一致命落盘 `commitTeardownFatal` 收敛至 `gc_rt.ts`；`gcRelease` 与 `dropValue("rec")` 合并清除旧排空分支，遇二次可恢复故障立即升格 `FAULT_DURING_TEARDOWN`（带原故障名）并中止（`cur` 不入 `pendingFree`、剩余队列留 `destroyQueue`、同步写 `Fatal` 终态且仅首次转入发 1 条 `diag_event`、`finally` 必复位 `destroying` 与 `prevInFinalizer` 并恢复外层拆除态），自身致命故障照报原名即停；同批澄清 `next/03 §4.2` 末段第 3～4 步与说明句；改写 `jrt_tests.ts` 第 4 组并新增 `E18` #134/#135（含 `MR4` V3a/V3b、`prevInFinalizer` V5 与三路径 `diag_event` 去重）及 `E20` #155 端到端双审计档用例
+  - → **返工补锁（根本，待独立验收，2026-12-02 `T-20261202-d332-release-abort` 返工轮 R1）**：实现零改动；针对验收报告 `2026-12-02_d332_release_abort_acceptance.md` 指出的 `gcRelease` 本层二次故障分支漏测与 `E20` #155 非内联构造缺口，新增 `E18` #136（带 `drop` 钩子 `gc` 枚举载荷直达 `gcRelease` 本层分支，导出副本实测撤回变异 M1/M7 双红）并将 `E20` #155 改为内联 `new gc`（子对象 `rc=1` 经 `destroyQueue`）同时补入带钩子 `gc` 枚举载荷端到端锁（merge-base 基线对照明确失败）
 
 ### D333
 
