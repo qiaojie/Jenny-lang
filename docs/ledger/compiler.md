@@ -145,6 +145,7 @@
 - **修法 / 关闭条件**：S6 改 `borrow_cfg` 节点表示时复测，T、W 不再高于基准
 - **状态轨迹**：
   - 部分关闭（`599c78d`；S6 验收（2026-11-09，报告 §12）复核：T 6、W 98，回到 `r15-s4-accepted` 的水平，S6 准出要求满足。G1 目标未达，余量是 `callInst` / `ctorInst` / `assocAmbig` / `assocOverlap` 这一族多趟求值的归并记账，转到 b-4 之后的推导引擎重构）
+  - → 已排期（2026-12-02，用户确认）：余项随切片 C“局部双向约束求解器重构”根治，须在 `M0.2.3` `C99-0` 开工前合入；结构设计卡单 [`T-20261202-slice-c-solver-design`](../handoff/T-20261202-slice-c-solver-design.md)（批次 `B-20261202-slice-c-solver-design`），实施窗口按 `S2.8-0` 盘点结果定
 
 ### D46
 
