@@ -111,3 +111,16 @@
   - 新种子 `fuzz`（`seed = 377809000`，登记在 `docs/orchestrator/batches/B-20261202-d332-release-abort/fuzz_seeds.json`）：默认档与 `--gc-audit=stress` 均 0 健全性缺陷、0 审计缺陷、R5b 0；
   - 撤回变异（导出副本，测完即删）：**V1 / V2 / V3a / V3b / V4 / V5 共 6 / 6 精准变红**；
   - 修法性质：根本 4 项、补丁 0 项、临时措施 0 项。详见 [`docs/log/tasks/T-20261202-d332-release-abort.md`](../log/tasks/T-20261202-d332-release-abort.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-02；验收对象 `62ae95c1`；报告 [`2026-12-02_d332_release_abort_acceptance.md`](../tests/2026-12-02_d332_release_abort_acceptance.md)，留出探针 [`2026-12-02_d332_release_abort_probes/`](../tests/2026-12-02_d332_release_abort_probes/README.md)。
+- **实现核对：** 16 条留出探针（五维 + 三路径口径一致）全部符合用户裁定；修法 6 项均判根本；无第三套判定；规范只改 `next/03 §4.2`；本单健全性缺陷 0。
+- **退回原因（漏测）：** `gcRelease` 本层二次故障分支没有测试锁住——撤回该分支（M1）或去掉该分支的 `commitTeardownFatal`（M7）后，`E18` 135 条、`E20` 155 条全绿；只有带 `drop` 钩子的 `gc` 枚举载荷（探针 H16）能到达该分支，撤回后原样复现 `D332` 且宣称完整清理。另外 `E20` #155 在 merge-base 基线上同样通过，不区分新旧行为。
+- **返工清单：**
+  1. 新增用例让钩子故障不经 `dropValue("rec")`、直达 `gcRelease` catch（如带 `drop` 钩子的 `gc` 枚举载荷），断言故障名、原故障名、队列其余对象未析构、`cur` 不入 `pendingFree`、`Fatal`、`claimedFullCleanup=false`、fault 级 `diag_event` 恰好 1 条；实测 M1、M7 两刀变红并记输出行。
+  2. 改正 `E20` #155：内联 `new gc` 构造使子对象 `rc = 1`、真正经 `destroyQueue` 排空，改正注释，并在日志写明该用例在基线上会失败。
+  3. 改正任务日志 §2.3 V1 描述（实际撤回的是整段 catch），补记 M1 / M7。

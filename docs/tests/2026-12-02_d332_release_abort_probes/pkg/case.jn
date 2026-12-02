@@ -1,0 +1,43 @@
+module case
+import bomblib
+import bomblib.{Top, Mid, Leaf, Bomb, Plain}
+type T = Top
+type B = Bomb
+type MidA = Mid
+
+// H10 成员导入 + 类型别名（T = Top、B = Bomb、MidA = Mid）
+pub fn d2_alias_second() -> i64 {
+  val _t: gc T = new gc T { sib: new gc Leaf { p: Plain { id: 2 } }, mid: new gc MidA { leaf: new gc Leaf { p: Plain { id: 1 } }, b: B { zero: 0 } }, b: B { zero: 0 } }
+  return 0
+}
+// H11 模块限定路径
+pub fn d3_qualified_second() -> i64 {
+  val _t: gc bomblib.Top = new gc bomblib.Top { sib: new gc bomblib.Leaf { p: bomblib.Plain { id: 2 } }, mid: new gc bomblib.Mid { leaf: new gc bomblib.Leaf { p: bomblib.Plain { id: 1 } }, b: bomblib.Bomb { zero: 0 } }, b: bomblib.Bomb { zero: 0 } }
+  return 0
+}
+// H12 同名遮蔽：内层块局部与外层同名
+pub fn d4_shadow_second() -> i64 {
+  val t: gc T = bomblib.make_chain(1, 1)
+  if t.b.zero == 1 {
+    val t: gc T = bomblib.make_chain(0, 0)
+  }
+  return 7
+}
+// H12b 遮蔽对照（改名无冲突版，结论须与 H12 一致）
+pub fn d4_noshadow_second() -> i64 {
+  val t: gc T = bomblib.make_chain(1, 1)
+  if t.b.zero == 1 {
+    val u: gc T = bomblib.make_chain(0, 0)
+  }
+  return 7
+}
+// H13 .jni/.jn 配对工厂返回的级联
+pub fn d5_paired_factory_second() -> i64 {
+  val _t: gc T = bomblib.make_chain(0, 0)
+  return 0
+}
+// H14 配对工厂、仅一次故障（首故障口径不变：全排空，报原名）
+pub fn d5_paired_factory_first() -> i64 {
+  val _t: gc T = bomblib.make_chain(0, 1)
+  return 0
+}

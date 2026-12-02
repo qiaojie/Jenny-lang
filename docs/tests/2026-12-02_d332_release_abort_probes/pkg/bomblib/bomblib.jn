@@ -1,0 +1,20 @@
+module bomblib
+
+pub struct Bomb { pub zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+pub struct Plain { pub id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+pub struct Leaf { pub p: Plain }
+pub struct Mid { pub leaf: gc? Leaf, pub b: Bomb }
+pub struct Top { pub sib: gc? Leaf, pub mid: gc? Mid, pub b: Bomb }
+pub fn make_chain(z1: i64, z2: i64) -> gc Top {
+  return new gc Top { sib: new gc Leaf { p: Plain { id: 2 } }, mid: new gc Mid { leaf: new gc Leaf { p: Plain { id: 1 } }, b: Bomb { zero: z2 } }, b: Bomb { zero: z1 } }
+}

@@ -1,0 +1,20 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+enum EB { Boom(Bomb), Calm(Plain) }
+struct Leaf { p: Plain }
+struct Top { sib: gc? Leaf, e: gc? EB, b: Bomb }
+// H15：级联中出队对象为 gc 枚举载荷（非结构体），其析构直接抛新故障，须由 gcRelease 本层升格中止
+fn h15_enum_payload_second() -> i64 {
+  val _t: gc Top = new gc Top { sib: new gc Leaf { p: Plain { id: 2 } }, e: new gc EB.Boom(Bomb { zero: 0 }), b: Bomb { zero: 0 } }
+  return 0
+}

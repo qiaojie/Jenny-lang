@@ -1,0 +1,50 @@
+struct Bomb { zero: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    val _c: i64 = 1 / self.zero
+  }
+}
+struct Plain { id: i64 }
+impl Plain {
+  fn drop(own self) -> void {
+    val _x: i64 = self.id
+  }
+}
+struct Leaf { p: Plain }
+struct Mid { leaf: gc? Leaf, b: Bomb }
+struct MidOk { leaf: gc? Leaf, p: Plain }
+struct Top { sib: gc? Leaf, mid: gc? Mid, b: Bomb }
+struct TopOk { sib: gc? Leaf, mid: gc? MidOk, b: Bomb }
+struct Pair3 { p: Plain, b1: Bomb, b2: Bomb }
+struct Holder { q: Plain, inner: Pair3 }
+struct Wrap { sib: gc? Leaf, h: gc? Holder, b: Bomb }
+
+// H01：gcRelease 级联内二次故障（子对象 rc=1，经 destroyQueue 排空）——须立即中止，leaf / sib 钩子不跑
+fn h01_cascade_second() -> i64 {
+  val _t: gc Top = new gc Top { sib: new gc Leaf { p: Plain { id: 2 } }, mid: new gc Mid { leaf: new gc Leaf { p: Plain { id: 1 } }, b: Bomb { zero: 0 } }, b: Bomb { zero: 0 } }
+  return 0
+}
+// H02：同结构仅一次故障——首故障口径不变：全部排空（Top.b + MidOk.p + leaf.p + sib.p = 4 钩子），报原故障
+fn h02_cascade_first_only() -> i64 {
+  val _t: gc TopOk = new gc TopOk { sib: new gc Leaf { p: Plain { id: 2 } }, mid: new gc MidOk { leaf: new gc Leaf { p: Plain { id: 1 } }, p: Plain { id: 3 } }, b: Bomb { zero: 0 } }
+  return 0
+}
+// H03：显式置空触发级联（非作用域出口），二次故障后不得再跑后续语句与外层局部钩子
+fn h03_reassign_second() -> i64 {
+  val keep: Plain = Plain { id: 9 }
+  var t: gc? Top = new gc Top { sib: new gc Leaf { p: Plain { id: 2 } }, mid: new gc Mid { leaf: new gc Leaf { p: Plain { id: 1 } }, b: Bomb { zero: 0 } }, b: Bomb { zero: 0 } }
+  t = null
+  val after: Plain = Plain { id: 10 }
+  return keep.id + after.id
+}
+// H04：级联中出队对象内嵌非 gc 结构体两次故障（dropValue rec 层），须在该对象内即停：Holder.q 不跑
+fn h04_nested_rec_second() -> i64 {
+  val _w: gc Wrap = new gc Wrap { sib: new gc Leaf { p: Plain { id: 2 } }, h: new gc Holder { q: Plain { id: 7 }, inner: Pair3 { p: Plain { id: 8 }, b1: Bomb { zero: 0 }, b2: Bomb { zero: 0 } } }, b: Bomb { zero: 1 } }
+  return 0
+}
+// H05：在途故障续抛不误升格——唯一一次故障发生在级联深处（Mid.b），其余全部析构，报原故障名
+struct TopNoBomb { sib: gc? Leaf, mid: gc? Mid, p: Plain }
+fn h05_single_deep_fault() -> i64 {
+  val _t: gc TopNoBomb = new gc TopNoBomb { sib: new gc Leaf { p: Plain { id: 2 } }, mid: new gc Mid { leaf: new gc Leaf { p: Plain { id: 1 } }, b: Bomb { zero: 0 } }, p: Plain { id: 3 } }
+  return 0
+}
