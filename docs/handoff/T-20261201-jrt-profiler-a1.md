@@ -115,3 +115,17 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标含 `Agent: agy-code`、`Task: T-20261201-jrt-profiler-a1` 与 `Co-Authored-By`（编排模式下勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执，用通俗人话写清 `human_note`。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-02）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：totalSemanticAllocs，同意】口径定为 heapBoxes + vecInstances + strBufs + slotBufs + stackBufs + arenaInstances + handleFreshSlots + handleReusedSlots + gcObjs。方案 v3 §3.3 没有给公式，这属于计数器的工程口径，不涉及语言语义。arenaChunks（BumpArena.new 时一起建的首块，以及之后长出的新块）都算分配器内部行为，不计入，与 Vec 内部重分配被剔除的思路一致。要求：在 profiler.ts 的 ProfileCounterSet 文档注释里写明这条公式和排除理由；单测断言一次 BumpArena.new() 只让 totalSemanticAllocs 加 1。
+- 【确认项 2 答复：strBufs 只计非空动态串，同意】方案 v3 §3.3 第 184 行原文就是“动态非空 String 缓冲新建数”。补充要求：jrt.ts 里 newRes("strbuf") 只有 Runtime.string 一处（:5091），请在这里按 text.length > 0 记账；releaseStr（:5098）在 rc 归零释放时，对没登记过的空串资源必须什么都不做，不能报错，也不能把存活字节扣成负数。arena 字符串（arenaAllocStr）只计 arenaBytes，不计 strBufs。
+- 【确认项 3 答复：两项防重复记账，同意】① 访问经过 Loc / guard 包装时不重复记拓扑访存；句柄访问只在 handleGet 成功借出时记一次 L4 或 L1。② call 里 isBox 分支（:7080–7083）内部递归调用 clone 时传内部标记，不重复计数，所以一次 heap T.clone() 只记 explicitClones += 1。另外确认：valClone 对嵌套元素调用户 clone 走的是 selectDef（:7385、:7399），不经过 call，所以 Vec<T>.clone() 只记外层 1 次；handle(weak).clone() 会落到 builtin :7600 的 valClone，已在覆盖范围内。valClone 递归新建的内层 Vec 和 heap 盒要计入 vecInstances 和 heapBoxes（这是语义新建），但不计 explicitClones。
+- 【确认项 4 答复：E43 要纳入 profiler.ts】lower_import_guard.ts 的 collectManagedFiles（:396）是写死的 5 个 runtime 文件，新文件不登记就根本不会被扫描，FC-PROF-7 写的“profiler.ts 零 src/ 导入”就没有常驻门禁守着。请把 "runtime/profiler.ts" 加进 RT_ISOLATED_FILES（只允许 runtime/*.ts 互相导入，以及 node: 的仅类型导入）和 collectManagedFiles，再补 1 条 --self-test 反例（profiler.ts 导入 src/ 时必须报违规）。这只是守卫登记的小改动，与本单的 E37/E43 防线是同一处触点，在 patch_census 里逐项说明即可。
+- 【交接单笔误裁断】交接单 §5 第 2 条写的“新增 E44”是笔误。按更具体的条文（头部排期与 §2.5 第 2 条）和实测（regress.ts 已用到 E44），统一用 E45。实施日志里的门禁表也按 E45 写。
+- 【FC-PROF-1 补齐禁止触碰清单】分析器分支除了不能动 nextId、gen、steps、budget、events、minorEvents，还不能读写 this.res（leaks() 靠它判泄漏）、Res.live / Res.rc，也不能往 this.goldenRecorder 的金标事件流（jrt.ts 里 14 处 goldenRecorder 引用）写东西。newRes / release 新增的 internalRealloc 参数只允许分析器使用：events 的写入、goldenRecorder.record 的调用、this.res 的写入顺序与内容都必须保持原样。单测①（关态与开态对照）请再加一项：两种模式下 rt.leaks(mark) 结果完全一致。
+- 【tickBudgetOnly 只能有一份预算逻辑】请写成 tick(cost) = tickBudgetOnly(cost) 加上分析器的 abstractSteps 记账，不要把 steps += cost 和 StepLimit 判断复制成两份。StepLimit 的报错文案和抛出时机都不能变。rawJrtBudgetSteps 在两条路径里都要在预算判断之前累加，这样它恒等于本条测试的 stepCount 增量。单测里（由测试代码通过公开 getter rt.stepCount 读取，分析器本身不读 steps）断言 rawJrtBudgetSteps === stepCount 的前后差值，覆盖 Vec.push 惩罚路径。
+- 【profEndTest 只能结算一次】finish() 和外层 try/finally 兜底同时存在时，profEndTest / JrtProfiler.endTest 必须只结算一次：finally 只在“已开始、还没结束”时才兜底清栈，不能覆盖已经挂到 outcome 上的报告。classifyException 最后的 throw e（未归类的内部断言）也要经 finally 清栈。aborted 按方案 v3 §3.3 第 249 行和 §3.1 第 118 行的口径，定为 outcomeKind !== "pass"（fail、leak、timeout、fault、illtyped、unrunnable 都标 true）。runOne（:262）合并 minor 时用的是展开写法，profile 字段会被保留，测试请覆盖带 minor 的那一类测试。
+- 【用户已定阈值不得私自放宽】交接单 §2.5 第 3 条的二维评分阈值（Vec 大于 0.85 / 大于 0.90，heap 链表小于 0.35 / 小于 0.25，handle 链表小于 0.25 / 小于 0.15）属于用户 Q5 已定的口径。实测达不到时，不要改阈值或调 ABI 定额去凑数字，按铁律 8 停下来上报 NEED_HUMAN。
