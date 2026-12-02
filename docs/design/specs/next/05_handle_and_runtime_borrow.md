@@ -1,21 +1,21 @@
 # Jenny vNext 规范 · 05：Handle 与运行期借用（主柄 `handle(own) T` / 弱柄 `handle T` + `borrow T` 运行期借用 fallback）
 
-> **成熟度**：候选（2026-10-25 附录 A 全部拍板、07 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
-> **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。**
-> **验证状态**：**全卷草案**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，处置计划 §6 的拍板结论已落地；升现行前须完成全量纸面推演（含全卷复审，[收口裁定单](../../../plan/archive/memory_closure_decisions.md)））——本卷是**评审与纸面推演对象，不是实现依据**。已落锤裁定（标注 ✅ 落锤）忠实固化自权威方案文本；推演报告中的全部"建议/修复建议"一律标 **`【待拍板】`**（🔬），本卷不发明任何新语义；L2 性能措辞一律为**目标值（待实测）**；每章附本节验证状态行。
+> **成熟度**：候选（同步条款已闭环，待 `S2.8-Z` 正式升格现行；2026-10-25 附录 A 全部拍板、07 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
+> **层级**：vNext 候选（同步条款已随 `S2.2-1`～`S2.2-3` 与 `D301` 放开门禁并落地实现），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。
+> **验证状态**：阶段 3 推演（04 号、07 号、W2/W6/W7、K0 公理化）与 `S2.2` 实现均已闭环，仅待 `S2.8-Z` 全量复验后正式升格现行；2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开条目均已关闭（`IR-M5` 静态整程序域关闭，跨动态库留阶段 4）。已落锤裁定（标注 ✅ 落锤）忠实固化自权威方案文本与后续用户拍板；L2 性能措辞一律为**目标值（待实测）**；每章附本节验证状态行。
 > **2026-10-24 用户拍板**：`handle T` 内建空值与观测规范化（C15）——空值与失效值对用户不可区分，观测发现 gen 失效时当前槽位规范化为 null；运行时内部写回不向用户暴露 `unsafe`、不要求 `get(mut self)`。本条取代原“恒非空”与 `handle? T` 空位候选，实施计划见 [`../../../plan/archive/handle_observation_collapse_plan.md`](../../../plan/archive/handle_observation_collapse_plan.md)。
 > **权威方案来源（已落锤部分写死）**：[`docs/plan/archive/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7（`handle T`，含 §7.1 借用锁机制，下称"方案 §7"）与 §8（运行期借用 fallback，含 §8.1–§8.6，下称"方案 §8"）——2026-10-22 评估完毕、已落锤 vNext。
 > **推演出处**（建议部分已于 2026-10-25 拍板）：[`docs/design/specs/tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（下称"04 推演"；结论：有条件通过，0 🔴 / 4 🟠 / 7 🟡）。
-> **内存模型定位来源**：[`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §6（动态借用轨道五条定位）、§2.3（静态/动态边界）、§3.2（表示矩阵 Handle/BorrowGuard 行）、附录 B 第 4 条（对象元信息三通道）与第 8 条（Handle 裁定点待拍板登记）。
+> **内存模型定位来源**：[`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §6（动态借用轨道五条定位）、§2.3（静态/动态边界）、§3.2（表示矩阵 Handle/BorrowGuard 行）、附录 B 第 4 条（对象元信息三通道）与第 8 条（Handle 裁定记录，已于 2026-10-25 关闭）。
 > **旧卷先例（只读证据，非选材）**：旧 `JnGcHandlePool` 被拒的记录见 [`archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md`](../../archive/v2.0/specs/16_immix_gc_and_managed_heap_architecture.md) 与 [`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md) §0.1（放弃句柄/裸指针双表示）；`handle T` 是用户显式选择的独立类型，与旧"普遍表示"问题无关（方案 §7）。
 > **2026-10-25 批量裁定**（[handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md)）：附录 A 全部拍板；池结构改为**每域一张统一句柄表**（方案二，用户提出）；handle 通道的失败改为**返回 `HandleError`**（用户提出），普通对象通道的隐式冲突仍为 abort；普通对象 guard 可经 `return` / 容器 / 闭包 / `.await` 逃逸，冲突由根对象的操作在运行期检查（H-3）；堆对象侧计数载体 (a) / (b) 并列为实现候选，源码层不要求类型标记。
-> **回归前置条件**：① ~~附录 A 全部 🔬 项拍板~~（2026-10-25 已完成）；② 拍板结论回填 [`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §6 与附录 B 第 8 条；③ 持证据回写 `mvp/specs/` 定稿。本卷在此之前仅为评审与推演对象。
+> **回归前置条件**：① 附录 A 全部项已于 2026-10-25 拍板关闭；② [`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §6 与附录 B 第 8 条已于 2026-10-25 关闭；③ 持证据回写定稿：随 `S2.8-Z` 升格现行时收口。
 > **MVP 边界衔接**：MVP 无 `handle T`/`borrow T`；本卷引用 MVP 公理层条文（σ 状态机、级联析构、特征四分法）而不复制，凡冲突以 MVP 裁定为准。
 > **记号约定**：命名统一提案（[`docs/plan/backlog/naming_unification_proposal.md`](../../../plan/backlog/naming_unification_proposal.md)）已于 2026-10-24 拍板并完成 N2 迁移：本卷记号为 `heap T`、`gc T`、`handle T`、`borrow T` / `borrow(mut) T`（旧写法 `*T` / `^T` / `Handle<T>` / `BorrowGuard<T>` / `MutBorrowGuard<T>` 仅见于历史记录）。
 
-> **2026-11-12 门禁放开（`S2.2-1`）**：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 类型头、`new handle`、`rcheck` 围栏、`PlaceCall` 位置调用前缀不再被 E0109 门禁拦下，检查器给出完整类型：`new handle T { … }` 是 `handle(own) T`，`.weak()` / `get()` / `get_mut()` / `is_borrowed()` 的签名按 [next/10](./10_builtins_registry.md) 表 4（检查器的闭集表与登记逐项对照，`tests/builtins`），句柄不自动脱壳（`E0339`），`borrow T` 透明投射成员，主柄与弱柄、只读与写 guard 之间没有隐式转换（`E0345`），guard 拷贝 `E0211`、二次 `own` 移交 `E0201`，含 guard 的类型擦除为 `heap dyn` 或作句柄载荷报 `E0335`，载荷是视图报 `E0203`。guard 的接收者权限（经 guard 调 `mut self` / `own self`、写字段）在 `S2.2-1` 返工里补齐：只读 guard `borrow T` 不可写（`E0106`），写 guard 随绑定（`val` / 默认只读形参不可写，`var` / `mut` / `own` 可写），经任何 guard 调 `own self` 报 `E0211`，字段写入与方法调用共用同一处判定。**`rcheck` 与 `PlaceCall` 的检查规则（`E0326`、`E0227`、`W0201`、`@safe`、位置调用白名单）2026-11-14 随 `S2.2-2` 落地（`rcheck` 围栏体与 `h.get_mut()?.f = v` 不再失败关闭），主柄位置锁与 `P20-R5` 的 `E0202`、形参 `mut g: borrow T` 的 `E0106`（`P20-R8`）同批落地；`@safe` 属性转现行（next/09）；`jrt` 属 `S2.2-3`。** 仍然失败关闭、规范没有给诊断码的两处写法见 core/02 §3.5 末段与 §5.1 第 2 条的“待裁定”。
+> **2026-11-12 门禁放开（`S2.2-1`）**：`handle` / `handle(own)` / `borrow` / `borrow(mut)` 类型头、`new handle`、`rcheck` 围栏、`PlaceCall` 位置调用前缀不再被 E0109 门禁拦下，检查器给出完整类型：`new handle T { … }` 是 `handle(own) T`，`.weak()` / `get()` / `get_mut()` / `is_borrowed()` 的签名按 [next/10](./10_builtins_registry.md) 表 4（检查器的闭集表与登记逐项对照，`tests/builtins`），句柄不自动脱壳（`E0339`），`borrow T` 透明投射成员，主柄与弱柄、只读与写 guard 之间没有隐式转换（`E0345`），guard 拷贝 `E0211`、二次 `own` 移交 `E0201`，含 guard 的类型擦除为 `heap dyn` 或作句柄载荷报 `E0335`，载荷是视图报 `E0203`。guard 的接收者权限（经 guard 调 `mut self` / `own self`、写字段）在 `S2.2-1` 返工里补齐：只读 guard `borrow T` 不可写（`E0106`），写 guard 随绑定（`val` / 默认只读形参不可写，`var` / `mut` / `own` 可写），经任何 guard 调 `own self` 报 `E0211`，字段写入与方法调用共用同一处判定。**`rcheck` 与 `PlaceCall` 的检查规则（`E0326`、`E0227`、`W0201`、`@safe`、位置调用白名单）2026-11-14 随 `S2.2-2` 落地（`rcheck` 围栏体与 `h.get_mut()?.f = v` 不再失败关闭），主柄位置锁与 `P20-R5` 的 `E0202`、形参 `mut g: borrow T` 的 `E0106`（`P20-R8`）同批落地；`@safe` 属性转现行（next/09）；`jrt` 属 `S2.2-3`。** 2026-12-02 拍板收口两处边界（`G-49` / `G-50`）：`rcheck` 隐式取读 guard 限清单对象的下标与字段访问路径（§5.1 第 2 条，只读方法调用不自动包装为 guard）；非白名单 `PlaceCall` 左值前缀（句柄上的 `weak` / `is_borrowed`，或非句柄且非 Arena 接收者的 `.name()?`）统一报 `E0348_TYPE_NOT_PROVABLE`（core/02 §3.5）。
 >
-> **2026-11-12 P-20 已合入（`S2.2-0`）**：主柄 `handle(own) T` / 弱柄 `handle T` 双轨取代“无主 `handle T` + `invalidate()` 方法”；`invalidate()` 整体删除，销毁只经主柄析构（作用域出口、覆写、容器移除）或 `drop`；新增主柄位置锁、`Deferred` 延迟析构、`.weak()`、`is_borrowed()`、弱柄 `Eq`、可空主柄 `handle(own)? T`。依据 [P-20 v3.1](../proposal/handle_unique_ownership_and_weak_split_proposal.md) 正文与附录 F（两者不一致以附录 F 为准，裁定全文见[终检报告](../../../tests/2026-11-11_p20_precheck_report.md) §7）。**本次只改规范，不放开门禁**：`handle`、`borrow` 现行仍报 `E0109`；本卷成熟度不变（候选）。下文凡标注“（P-20）”的条文来自该合入；旧条文中与之冲突者已改写。
+> **2026-11-12 P-20 已合入（`S2.2-0`）**：主柄 `handle(own) T` / 弱柄 `handle T` 双轨取代“无主 `handle T` + `invalidate()` 方法”；`invalidate()` 整体删除，销毁只经主柄析构（作用域出口、覆写、容器移除）或 `drop`；新增主柄位置锁、`Deferred` 延迟析构、`.weak()`、`is_borrowed()`、弱柄 `Eq`、可空主柄 `handle(own)? T`。依据 [P-20 v3.1](../proposal/handle_unique_ownership_and_weak_split_proposal.md) 正文与附录 F（两者不一致以附录 F 为准，裁定全文见[终检报告](../../../tests/2026-11-11_p20_precheck_report.md) §7）。当时只改规范；门禁已于 `S2.2-1` 放开（见上条），本卷成熟度维持候选至 `S2.8-Z` 升格。下文凡标注“（P-20）”的条文来自该合入；旧条文中与之冲突者已改写。
 >
 > **公理层落地**（2026-10-28，[落地批次](../../../plan/archive/k5_landing_batches_plan.md) B6c）：§2.2 代际号饱和即退役；§2.2.1 句柄表 `Destroying` → `Drained`，表头保留到域结束第 7 步；§5.1 显式声明制改为“存储类别即声明”；§5.2 逃逸警告定码 `W0201`、`rcheck` guard 不得逃逸出围栏块（`E0227`）；§5.3 `ContainsGuard` 并入 `TreeOnly`，`E0335` 改名；§6 引用判定分层。公理见 [core/00](../core/00_memory_model.md) §11（A9、A10、A11、A13、A15），句柄卡片见 [core/05](../core/05_storage_classes.md) §8。
 ---
@@ -49,7 +49,7 @@
 
 | C19 | **主柄 / 弱柄分离**（P-20，2026-11-02 v3.1；2026-11-11 整案拍板含附录 F）：`handle(own) T` 为唯一所有权主柄，`handle T` 为可拷贝弱柄；弱柄只经主柄显式 `.weak()` 派生，**无隐式退化**（互入报 `E0345`）；`invalidate()` 方法 删除，销毁只经主柄析构或 `drop`；主柄析构撞存活 guard 时延迟析构（`Deferred`）并记轻微级事件；弱柄开放 C15 规范化 `Eq`，`Ord` / `Hash` 仍禁；可空主柄 `handle(own)? T` 与 `heap? T` 同构 | P-20 v3.1 + 附录 F；§1–§3 |
 
-### 0.2 待拍板裁定
+### 0.2 历史裁定收口
 
 附录 A 全部条目已于 2026-10-25 拍板（[handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md)），附录 A 改为拍板记录。
 
@@ -125,7 +125,7 @@ core/00 §6 确立的动态借用轨道五条定位（Handle 语义、guard 首�
 1. **显式派生**：`handle(own) T` 提供内建实例方法 `h.weak(self) -> handle T`（与 `gc T` 的 `.weak()` 对称）；只复制 `8B { idx, gen }`，不访问句柄表，没有运行期失败分支，也不移动 `h` 的所有权。
 2. **没有隐式退化**（2026-11-02 用户裁定）：`handle(own) T` 与 `handle T` 是两个类型，主柄值进入弱柄位置报 `E0345`，修复建议提示写 `.weak()`；反向同样不成立（`handle T` 不能进入 `handle(own) T` 位置）。理由：隐式退化会让 `val h: handle S = new handle S { ... }`（临时主柄立即析构）、`return o`（局部主柄退出即析构）、`g(mut owner)`（经弱柄改写主柄）静默通过；也与 `heap T` 不隐式转 `T`（`E0216`）的立场一致。
 
-```jenny fragment
+```jenny
 struct Node {
     id: i64
     parent: handle Node              // 默认弱柄（内建 null，TrivialCopy）
@@ -153,7 +153,8 @@ fn example() -> void ! HandleError {
 2. **无 `?.` 方法调用**：`o?.weak()` 不合法；对 `o: handle(own)? T` 直接调用 `.weak()` / `.get()` / `.get_mut()` / `.is_borrowed()` 报类型错误。经 `if o != null { ... }` 或 `guard o != null else { ... }` 窄化为 `handle(own) T` 后才可调用；**窄化区内受 core/02 §4.3 窄化锁约束：禁止 `own o`、`mut o` 或对 `o` 重新赋值，违者报 `E0202`**。
 3. **槽位腾空与消费解包**：可变槽位（结构体字段 `s.slot` 或 `var o`）腾空直接复用 [next/10](./10_builtins_registry.md) §4 既有泛型内建 `T?.take(mut self) -> T?`（原地留 `null` 并返回 `handle(own)? T`，不在 next/10 重复登记专行）；剥离可空层得到非空 `handle(own) T` 走 [core/01 §6](../core/01_types.md) 第 4 条与 core/02 §4.3 的消费解包三通道：`if o is some(own h)` / `match o { some(own h) -> ... }`（字段写 `if s.slot.take() is some(own h)`）、`o ?? fallback`、`o?`（局部空位变量解包后置 `null` / `Moved`）。
 
-```jenny fragment
+```jenny
+struct Session { id: i64 }
 struct Slot { cur: handle(own)? Session }
 
 fn release_current(mut s: Slot) -> void {
@@ -243,7 +244,7 @@ fn release_current(mut s: Slot) -> void {
 
 ### 2.3 `get()` / `get_mut()`：返回 guard 或错误（2026-10-25 改写）
 
-```jenny fragment
+```text
 pub error HandleError {
     Invalid = "句柄无效（空句柄或已失效）"
     Borrowed = "句柄所指对象正被借用，与本次操作冲突"
@@ -315,19 +316,55 @@ h.get_mut() -> borrow(mut) Session ! HandleError   // 写借用：校验 + 写�
 5. **局部主柄的 guard 经块尾或 `return` 逃出（P20-R5）**：同函数内词法可判的局部主柄 `o: handle(own) T`（或窄化后的局部 `handle(own)? T`）所派生的 guard（含同块 `o.weak().get()?` 链式可判情形），经词法块尾表达式或 `return` 逃出 `o` 所在词法作用域、导致 `o` 在块 / 函数出口先析构的，静态报 **`E0202`**；形参、容器动态元素、结构体字段或 `heap` 间接持有的主柄仍按 §2.2 `Deferred` 协议兜底；
 6. **不拦截，走 §2.2**：动态下标与容器方法（`v[i].get()?` 不加锁，所以 `v.push`、`v[j].get_mut()`、`v.clear()` 都不报静态错误，P-20 §6.1）；`mut` 传递（`reset(mut s)`、`self.touch()`：被调方是否销毁主柄不可判，且 guard 指向句柄表项不会悬垂，这与普通对象通道 A-12 的 `mut` 规则不同，那里 `mut` 可能搬移缓冲区）；没有绑定的 guard（临时 guard、经弱柄取的 guard、`@safe` 逃逸的 guard、经函数返回的 guard、已移交出本函数的 guard）。
 
-```jenny fragment
-val g: borrow T = self.owner.get()?
-self.owner = new handle T { v: 1 }   // E0202：覆写被锁路径
+正例（动态下标不加锁，冲突走 §2.2 `Deferred`）：
 
-val h: borrow T = pair.owner.get()?
-consume(own pair)                    // E0202：移走持有前缀
+```jenny
+struct T { v: i64 }
 
-val k: borrow T = v[i].get()?
-v.clear()                            // 合法：动态下标不加锁，撞 guard 时走 §2.2 Deferred
+fn dynamic_index_ok(mut v: Vec<handle(own) T>, i: isize) -> i64 ! HandleError {
+    val k: borrow T = v[i].get()?
+    v.clear()                            // 合法：动态下标不加锁，撞 guard 时走 §2.2 Deferred
+    return k.v
+}
+```
+
+反例 1（覆写被锁路径，报 `E0202`）：
+
+```jenny expect=E0202
+struct T { v: i64 }
+struct Holder { owner: handle(own) T }
+
+impl Holder {
+    fn overwrite_locked(mut self) -> i64 ! HandleError {
+        val g: borrow T = self.owner.get()?
+        self.owner = new handle T { v: 1 }   // E0202：覆写被锁路径
+        return g.v
+    }
+}
+```
+
+反例 2（移走持有前缀，报 `E0202`）：
+
+```jenny expect=E0202
+struct T { v: i64 }
+struct Pair { owner: handle(own) T }
+fn consume(own p: Pair) -> void {}
+
+fn move_locked_prefix(own pair: Pair) -> i64 ! HandleError {
+    val h: borrow T = pair.owner.get()?
+    consume(own pair)                        // E0202：移走持有前缀
+    return h.v
+}
+```
+
+反例 3（局部主柄的 guard 经 `return` 逃出，报 `E0202`）：
+
+```jenny expect=E0202
+struct T { v: i64 }
 
 fn escape() -> borrow T ! HandleError {
     val o: handle(own) T = new handle T { v: 1 }
-    return o.get()?                  // E0202：局部主柄的 guard 经 return 逃出，o 先析构
+    return o.get()?                          // E0202：局部主柄的 guard 经 return 逃出，o 先析构
 }
 ```
 
@@ -339,9 +376,9 @@ fn escape() -> borrow T ! HandleError {
 
 ### 4.1 类型谓词与定位
 
-- **`UniqueMove`、`!Copy`、`!Send`**（方案 §8.4-3 落锤）：guard 拷贝由 core/02 §3.1.5 `E0211` 拦截；`own g` 易主由 σ 照常跟踪。
+- **`UniqueMove`、`!Copy`、`!Send`**（方案 §8.4-3 落锤）：guard 拷贝由 core/02 §3.1 第 5 条 `E0211` 拦截；`own g` 易主由 σ 照常跟踪。
 - **存在理由**（方案 §8.1 关键分岔）：「静态证明不了」分两种——**别名不确定**（句柄副本、擦除载荷、运行期下标 `v[i]`）借用区间仍词法可知，运行期锁直接有效；**区间不确定**（借用要逃逸出词法作用域：`return`、存容器）连何时解锁都不知道 ⟹ 必须把借用**具现为首等值**。fallback 的实质 = 把「`T` 的借用不确定性」转化为「guard 的所有权确定性」——这是它能并入现有体系而不破坏状态机的根本原因（04 推演 §2.6 验证成立）。
-- **写权限随 guard 绑定权限（2026-10-24 命名提案 §9 第 4 条拍板，候选 A）**：经 `borrow(mut) T` 写 `T` 须对 guard 持有 `mut` 或 `own` 权限——`mut g: borrow(mut) T`、`own g: borrow(mut) T` 形参可写，局部绑定按 core/02 现行 `val`/`var` 规则（与 `heap T` 局部绑定同口径）；默认只读借入的 `g: borrow(mut) T` 只能读 `T`，与 core/02 参数默认只读借用总则一致，不设例外。只读借入写 guard 而从未写入给出警告（建议改为 `borrow T` 或调整参数模式），警告码随 vNext 警告码族编号定。
+- **写权限随 guard 绑定权限（2026-10-24 命名提案 §9 第 4 条拍板，候选 A）**：经 `borrow(mut) T` 写 `T` 须对 guard 持有 `mut` 或 `own` 权限——`mut g: borrow(mut) T`、`own g: borrow(mut) T` 形参可写，局部绑定按 core/02 现行 `val`/`var` 规则（与 `heap T` 局部绑定同口径）；默认只读借入的 `g: borrow(mut) T` 只能读 `T`，与 core/02 参数默认只读借用总则一致，不设例外。
 - **只读 guard 不接受 `mut` 授权（P20-R8）**：`borrow T` 不可经 `mut` 授权写，形参写 `mut g: borrow T` 无意义，报 **`E0106`**（guard 变体）；`borrow T` 形参只允许默认只读借入或 `own` 易主（`borrow(mut) T` 形参的 `mut` / `own` 授权照上条）。
 - **句柄不自动脱壳，guard 透明投射成员（P20-R4）**：
   - `handle(own) T` 与 `handle T` **不参与** core/02 §2.5 的接收者自动脱壳：对句柄直接访问 `T` 的字段或方法（`h.id`、`h.m()`）报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**，修复建议提示先 `h.get()?` 或 `h.get_mut()?`；
@@ -357,22 +394,27 @@ guard 是普通 `NeedsDrop`/`UniqueMove` 绑定，σ 五态（Alive/Borrowed/Mut
 
 **出口完备性**（04 推演 §2.6）：`return`、`?` 提前传播、`??`、`break`/`continue`/`raise`、分支汇合——**全部词法块出口由 core/04 §4 明文承接的 LIFO 级联析构解锁**，恰好一次：
 
-```jenny fragment
+```jenny
+struct Session { user_id: i64, quota: i64 }
+struct Quota { limit: i64 }
+error DbError { Fail }
+fn load_quota(g: borrow Session) -> Quota ! DbError { return Quota { limit: g.quota } }
+
 fn all_exits(h: handle Session, flag: bool) -> i64 ! DbError {
     val g: borrow Session = h.get() catch e { return 0 }   // 出口 1：失败就地返回，g 未诞生
     if flag {
-        return g.user_id                          // 出口 2：return —— LIFO 析构 g → 解锁
+        return g.user_id                                   // 出口 2：return —— LIFO 析构 g → 解锁
     }
-    val q: Quota = load_quota(g)?                 // 出口 3：? 传播 —— 词法块出口同样触发级联析构
-    val g2: borrow Session = own g                // own 易主：σ(g) := Moved，解锁义务随 g2
-    return g2.quota                               // 出口 4：g2 析构 → 解锁（恰好一次）
+    val q: Quota = load_quota(g)?                          // 出口 3：? 传播 —— 词法块出口同样触发级联析构
+    val g2: borrow Session = own g                         // own 易主：σ(g) := Moved，解锁义务随 g2
+    return g2.quota + q.limit                              // 出口 4：g2 析构 → 解锁（恰好一次）
 }
 ```
 
 - **`drop g` 提前解锁**（2026-10-25 表面统一 S5）：guard 是普通 `UniqueMove` 绑定，`drop g` 即提前执行其出口动作（读计数 −1 / 写锁复位），σ(g) = Moved，出口不再解锁。
 - **围栏 guard 存活期内对清单根对象的冲突操作（2026-11-14 用户裁定，依据本条与 §6 A-12）**：`rcheck` 取出的 guard 存活期间，同函数内对它的根对象（或持有前缀、内部，锁粒度是根对象，§6 条件 4）做 `own` 移交、`drop`、整体 / 内部覆写、`mut` 出借（含 `mut self` 方法，如 `v.clear()`、`v.push(…)`）静态报 `E0202`。这里 `mut` 也拦，与主柄位置锁（§3.5 第 6 条：不拦 `mut`）不同——普通对象通道的 `mut` 可能搬移缓冲区使 guard 悬垂；guard 死亡（作用域出口、`drop g`、易主）后解除，只读使用不受影响。
 - **借出期间对根对象写 `drop`**：guard 的 Live 词法可判时（同函数内对同源绑定 `drop`；经主柄取的 guard 见 §3.5 主柄位置锁）为编译错误（σ 上为 `Borrowed`，`E0202`）；guard 经 `@safe` 申明逃逸后别名不可词法判定，销毁时计数 ≠ 0 按 §7 运行期检查，为可恢复级故障——作用域出口与 `drop x` 同一检查（A-12）。
-- **无双解**：`own g` 移交净零（core/02 §2.2 易主公理），旧主 Moved 出口跳过、新主析构一次；分支汇合由 core/02 §3.1.6 φ-join 统一为 Moved。
+- **无双解**：`own g` 移交净零（core/02 §2.2 易主公理），旧主 Moved 出口跳过、新主析构一次；分支汇合由 core/02 §3.1 第 6 条 φ-join 统一为 Moved。
 - **故障路径**（2026-10-26）：开发配置下进程终止，无需解锁；生产配置下隔离拆除按 LIFO 析构 guard，照常解锁（next/02 §11.3）——guard 所在的单元被整体丢弃，解锁只为保持计数一致，供同域销毁协议使用。
 - **先例**：next/02 §6.3「闭包以错误退出时同样织入解锁」是同一义务在锁守卫上的既有先例。
 
@@ -390,19 +432,21 @@ guard 经 `idx` 寻址句柄表项（Handle 通道）或编译期槽位 / 堆对
 
 ## 5. 显式声明制（L1 表面 / L0 裁定）
 
-> **本节验证状态**：C12 落锤（显式声明 + 逃逸警告 + 强制申明）；04 推演 §2.8 核验闭环；`rcheck` 定名（A-11）与 `@safe` 接入诊断（A-10）于 2026-10-25 拍板；逃逸警告码编号随规范修订定。
+> **本节验证状态**：C12 落锤（显式声明 + 逃逸警告 + 强制申明）；04 推演 §2.8 核验闭环；`rcheck` 定名（A-11）与 `@safe` 接入诊断（A-10）于 2026-10-25 拍板；逃逸警告码已定为 `W0201_GUARD_ESCAPE`（2026-10-28 B6c 落地）。
 
 ### 5.1 两种声明形态
 
 1. **声明即类型**：`h.get()` 等返回 `borrow T`——guard 类型本身即声明，源码可检索、可入审计报告（方案 §8.6-1）。
 2. **普通对象的运行期借用须显式围栏标记**（A-11，2026-10-25 拍板）：`rcheck(x, ...) { ... }`，括号内列出被借的根对象：
-   - `rcheck` 为**上下文关键字**，只在语句开头、其后紧跟 `(` 时生效（保留字仍为 49 个），文法 `RcheckStmt`（next/00 附录 A，deferred）；
+   - `rcheck` 为**上下文关键字**，只在语句开头、其后紧跟 `(` 时生效（保留字仍为 49 个），文法 `RcheckStmt`（next/00 附录 A，已随 `S2.2-1` / `S2.2-2` 放开门禁并落地）；
    - 与 `uncheck(seq1, ..., seqN)` 的“列出集合 = 义务全集”（core/04 §5.3）反向对偶；计数在被借对象上，围栏列出的正是被借对象集合；
-   - **围栏内取 guard 的形态**：对清单内对象的下标、字段访问与只读方法调用，在围栏内产生运行期**读**借用，绑定须写明 `borrow T`（声明处类型可见本就要求标注）；
-   - **围栏内取 guard 的路径（S2.2-2 实现口径）**：清单对象的**下标与字段路径**（`v[i]`、`v.f`、`v.f[i].g`）进 `borrow T` 位时产生读借用；清单对象上的**只读方法调用**（上一条也提到）规范没有写出它的返回类型怎样变成 guard，检查器不识别，落到普通兼容判定（`borrow T` 位置收到裸值报 `E0345`，失败关闭）——**待用户裁定**，裁定前不自行补规则；
+   - **围栏内取 guard 的路径（`G-49`，2026-12-02 拍板）**：对清单内对象的**下标与字段访问路径**（`v[i]`、`v.f`、`v.f[i].g`），在围栏内进入 `borrow T` 绑定位置时产生运行期**读**借用，绑定须写明 `borrow T`（声明处类型可见本就要求标注）；清单对象上的只读方法调用不自动包装为 guard，传入 `borrow T` 位置按普通类型兼容判定报 `E0345`；
    - **只允许读借用**（2026-10-25 用户裁定：运行期借用是逃生手段，不宜添加过多特性）：`rcheck` 内不产生 `borrow(mut) T`（绑定写成 `borrow(mut) T` 报 `E0326`），普通对象的修改走静态 `mut`；因此本通道计数只有读者，读者之间不冲突，只剩根对象的析构、`own` 移交、`mut` 改写与存活 guard 的冲突（§3.1 第 3 条、§7）。`borrow(mut) T` 只由 handle 的 `get_mut()` 产生——handle 是规范指定的可变图机制。
 
-```jenny fragment
+```jenny
+struct Session { user_id: i64 }
+fn print(x: i64) -> void {}
+
 fn coherence(v: Vec<Session>, i: i64) -> void {
     rcheck(v) {                              // 显式对象清单 = 被借对象集合
         val g: borrow Session = v[i]         // 动态下标：静态知识缺席，运行期借用启用
@@ -417,16 +461,26 @@ fn coherence(v: Vec<Session>, i: i64) -> void {
 
 - **逃逸即默认警告**：guard 被 `return` / 存入堆或更长寿的树形结构（非树存储直接拒绝，§5.3）/ **被闭包捕获 / 跨越 `.await` 存活于续体帧**（后两种 2026-10-25 补明，用户：“闭包和 continuation 中 borrow 也会跨越围栏”）即触发默认警告 **`W0201_GUARD_ESCAPE`**（2026-10-28 定码）——这是有意的表达力红利（方案 §8.3）：现行 `E0203`/`E0207` 的硬拒绝变为「运行期检查 + 可观测成本」，非词法借用首次可表示。
 - **`rcheck` guard 不得逃逸出围栏块**（2026-10-28 落地，M-K3-08；core/00 A9、A10）：`rcheck` 产出的普通对象 guard（以及任何装着它的值：结构体、元组、枚举、数组、捕获它的闭包）被 `return`、存入围栏外的位置、经 `own` 实参交给被调函数（自由函数、方法、内建容器方法；被调方把它存到哪里调用方看不到，2026-11-14 用户裁定；只读传参不算）、被围栏外存活的闭包捕获，报 **`E0227_RCHECK_GUARD_ESCAPES_FENCE`**，`@safe` 不豁免——普通对象的计数槽是函数内的编译期槽位（§7），guard 离开围栏后调用方的析构、`own`、`mut` 看不到它。需要跨函数或入容器持有时改用 `handle T`。上面的逃逸警告只适用于句柄 guard；
-- **消警须标注 + 必填申明文字（统一协议见 [`next/09`](./09_attributes_registry.md) 与 [`next/00` 附录 A `AnnotatedStmt`](./00_syntax_and_control_flow.md)，`P-07 §3.4` 2026-11-22 合入）**：`@safe("guard 寿命受 session 表约束：析构主柄前全部归还")`——**申明文字为必填非空字符串，空标注 `@safe` 或空串 `@safe("")` 均报 `E0112`**；可消除警告为封闭集合（`W0201` / `W0204` / `W0306`），覆盖范围内无任何可消除警告时报 `W0307_UNUSED_SAFE_ATTR`；支持函数级（`FnDecl` 现行）与语句级（`Stmt`，仅覆盖紧跟的一条简单语句，不进入闭包体、禁附着 `if`/`match`/`while`/`for`/`guard` 与块尾表达式，违者报 `E0112`；语句级随 `S2.3` 放开）。警告可压、责任不可隐。
-- **审计聚合**：全部 guard 点位 + 逃逸点位 + 各自安全性申明汇入诊断/审计报告，供两阶段迭代的评审环节消费（方案 §8.6-4）；另设禁 fallback 标注供性能关键区强制静态（与 `uncheck` 反向对偶，方案 §8.3 刹车）。
+- **消警须标注 + 必填申明文字（统一协议见 [`next/09`](./09_attributes_registry.md) 与 [`next/00` 附录 A `AnnotatedStmt`](./00_syntax_and_control_flow.md)，`P-07 §3.4` 2026-11-22 合入）**：`@safe("guard 寿命受 session 表约束：析构主柄前全部归还")`——**申明文字为必填非空字符串，空标注 `@safe` 或空串 `@safe("")` 均报 `E0112`**；可消除警告为封闭集合（`W0201` / `W0306`；原 Arena 逃逸警告 `W0204` 已随 `P-35` 退役），覆盖范围内无任何可消除警告时报 `W0307_UNUSED_SAFE_ATTR`；支持函数级（`FnDecl` 现行）与语句级（`Stmt`，仅覆盖紧跟的一条简单语句，不进入闭包体、禁附着 `if`/`match`/`while`/`for`/`guard` 与块尾表达式，违者报 `E0112`；语句级已随 `S2.3` 放开）。警告可压、责任不可隐。
+- **审计聚合**：全部 guard 点位 + 逃逸点位 + 各自安全性申明汇入诊断/审计报告，供两阶段迭代的评审环节消费（方案 §8.6-4）。
+
+正例（带必填非空申明文字消除 `W0201`）：
 
 ```jenny
+struct Session { id: i64 }
+
 @safe("guard 寿命受 session 表约束：连接关闭时先归还全部 guard 再析构主柄")
 fn checkout_ok(h: handle Session) -> borrow Session ! HandleError {
     return h.get()?                                // 标注带必填申明文字 → 消警
 }
+```
 
-@safe                                            // ❌ 空标注：缺少必填申明文字，报 E0112（next/09 参数形态不符；2026-10-25 用户确认，比原协议“不消警”更严）
+反例（空 `@safe` 缺少必填申明文字，报 `E0112`，且 `W0201` 不被消除）：
+
+```jenny expect=E0112,W0201
+struct Session { id: i64 }
+
+@safe                                            // ❌ 空标注：缺少必填申明文字，报 E0112，且 W0201 不被消除（next/09 参数形态不符）
 fn checkout_bad(h: handle Session) -> borrow Session ! HandleError {
     return h.get()?
 }
@@ -519,7 +573,9 @@ fn checkout_bad(h: handle Session) -> borrow Session ! HandleError {
 3. **StrandSerial 迁移一致性**：`@tls static` 域局部、随域迁移（next/02 §2.1）；句柄表同为域级 ⟹ 域随 Strand 迁移时一并走，挂起帧内的 Handle / guard 不失效。**`WorkStealing` 任务没有堆域**：句柄分配作为推导诊断事实（`AllocHandle`，core/04 §5.1）出现在推导集中，`spawn_parallel` 投递入口与 `AllocGC` 同样拦截（2026-10-25，台账 H-1）；句柄值与 guard 本身 `!Send`，入口同时拦截。
 4. **跨线程共享的唯一合法出路**：`shared(mode) T`（原子 RC / 锁，按 Mode 裁定）通道——见 [`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md) §5 与 next/03 §2.4「跨线程唯一合法路径」清单（04 推演 §2.7-4 兼容确认）。
 
-```jenny
+反例 1（跨线程借用 guard，`E0704`；依赖 M6 `async fn` / `fiber.scope`，当前处于 `E0109` 门禁内）：
+
+```jenny skip=m6
 // ❌ 反例 1：跨线程借用 guard（E0704；2026-10-25 改写：原示例把 heap fn 传给接收 Fiber 的 SyncContext.spawn_parallel）
 async fn leak(h: handle Session) -> void ! AnyError {
     val g: borrow Session = h.get()?
@@ -528,6 +584,12 @@ async fn leak(h: handle Session) -> void ! AnyError {
     }).await?
     return
 }
+```
+
+反例 2（全局 `static` 持有 Handle，报 `E0704`）：
+
+```jenny expect=E0704
+struct Session { id: i64 }
 
 // ❌ 反例 2：全局 static 持有 Handle（E0704 static 分流）
 static SESSION: handle Session = null   // 拒：全局 static 仅允许常量或 shared(mode) T
@@ -546,7 +608,7 @@ static SESSION: handle Session = null   // 拒：全局 static 仅允许常量�
 
 ---
 
-## 附录 A：拍板记录（2026-10-25，原待拍板清单）
+## 附录 A：拍板记录（2026-10-25）
 
 > 全部条目于 2026-10-25 按 [handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md) 拍板；落点为本卷正文。原 A-6 由 2026-10-24 C15 解决。
 
@@ -596,4 +658,4 @@ static SESSION: handle Session = null   // 拒：全局 static 仅允许常量�
 
 - 上游公理层（引用不复制）：[`../../mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md)（§2.3 静态/动态边界、§3.2 表示矩阵、§6 五条定位、附录 B 第 4/8 条）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（σ 状态机、易主公理、φ-join、LIFO 级联析构）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（`catch`/`?` 出口析构、Tier-1 载荷、`uncheck` 围栏）。
 - 平级 vNext 卷：[`./00_syntax_and_control_flow.md`](./00_syntax_and_control_flow.md)（关键字表、`dyn` 占用）、[`./02_concurrency_and_fiber.md`](./02_concurrency_and_fiber.md)（`Send`/`Sync`、`E0704`、static 分流、`DeterministicSim`）、[`./03_gc_and_managed_heap.md`](./03_gc_and_managed_heap.md)（`JnGcHeapDomain`、weak 侧表 ABA、`GcTrace` 白盒清单）。
-- 方案与推演：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7/§8（权威落锤文本）、[`../tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（纸面推演，全部建议待拍板）。
+- 方案与推演：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7/§8（权威落锤文本）、[`../tests/04_handle_runtime_borrow_dry_run.md`](../tests/04_handle_runtime_borrow_dry_run.md)（纸面推演，全部建议已于 2026-10-25 拍板并落地）。
