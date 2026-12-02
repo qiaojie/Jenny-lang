@@ -1,0 +1,19 @@
+// case: E0114-P27
+// spec: surface/02 §1（台账 D340 #1 核对补充 #5）：配对双固有 impl 中 .jni 写跨模块约束别名 EH、.jn 写展开形 Hash + Eq（含形参改名与顺序互换），规范化约束键逐字节一致，不报 E0114 且 run 区分两个 impl 块
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.cmap.{DualBox}
+
+pub struct NoClone { pub x: i64 }
+
+pub fn good() -> i64 {
+  val b1: DualBox<i64, i64> = DualBox.mk(1, 30)
+  val r1: i64 = b1.tag_base() + b1.tag_clone() + b1.clone_val()
+  val b2: DualBox<i64, heap NoClone> = DualBox.mk(2, new heap NoClone { x: 9 })
+  val r2: i64 = b2.tag_base()
+  assert(r1 == 63 && r2 == 11)
+  return r1 + r2
+}

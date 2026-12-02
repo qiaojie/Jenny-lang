@@ -1,0 +1,12 @@
+// case: E0339-N198
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2 规则 ③ 反例，对照 H01）：门面 pub import pkga.types.{Foo} 但 impl Secret for Foo 写在门面私有导入的第三模块 pkga.hidden 中，外部包调用须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+module case
+import pkga.{Foo}
+
+pub fn bad(f: Foo) -> i64 {
+  return f.secret()
+}

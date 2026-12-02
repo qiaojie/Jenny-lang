@@ -1,0 +1,5 @@
+module pkga.other
+import pkga.types.{Foo}
+impl Secret for Foo {
+  pub fn secret(self) -> i64 { return self.x }
+}

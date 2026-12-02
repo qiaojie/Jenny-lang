@@ -1,0 +1,3 @@
+module case.mid
+import case.sub
+pub fn noop() -> i64 { return 1 }

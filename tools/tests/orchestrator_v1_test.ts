@@ -16,6 +16,7 @@
 //   7b 冲突后用户已手动合入：status / retry / MERGE_GATE 直接收口   8 plan_sync 与 tickets.ts 零偏差
 //   9 Lark 卡片快照、Token 脱敏、防代码外泄、HMAC 签名   10 分支推送守卫与 fuzz 种子单调分配
 //   11 A-gate：主控 fuzz 缺陷基线重放分流（基线既有不返工、失败关闭、reworkCount 不减、fuzz_replay.ts 真实脚本）
+//   14 Wave 2 出口摩擦（T-20261202-orch-wave2-friction）：fuzz GC 审计缺陷进事实块与独立基线分流、fuzz_replay --kinds audit、claude CLI Bash 超时变量
 //   12 formal_check 事实：PREFLIGHT 第 9 项摘要持久化（lastPreflightFormal）、ACCEPTING 同提交复用 / 新合并提交重跑 / 未触及不跑、Store 兼容（T-20261127-formal-a2-pipeline-gates）
 // ============================================================================
 
@@ -28,7 +29,7 @@ import { main as cli } from "../orchestrator.ts";
 import { LarkNotifier, MemoryNotifier, cardText, fitText, larkSign, parseAgentWebhooks, renderDecisionCard, renderDoneCard, stripCodeAndDiff } from "../orchestrator/notifier_lark.ts";
 import { parseDecisionDoc, renderDecisionDoc } from "../orchestrator/plan_sync.ts";
 import { redact } from "../orchestrator/redact.ts";
-import { LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput } from "../orchestrator/runner_local.ts";
+import { AGENT_SHELL_TIMEOUTS, LocalRunner, assertWorkBranch, buildAgentInvocation, buildPushArgs, parseAgentOutput, withAgentShellTimeouts } from "../orchestrator/runner_local.ts";
 import { RATE_LIMIT_BUFFER_MS, RATE_LIMIT_CONTINUE_PROMPT, RATE_LIMIT_PROBE_MS, StopSignal, applyDecision, abortTask, buildDeltaSummary, createContext, decideTask, formatStatus, rateLimitMarkerPath, retryTask, runBatch, stepTask, type OrchContext } from "../orchestrator/state_machine.ts";
 import { computeAcceptanceFacts, factsVerdict, isRegressNeutralPath, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
@@ -138,6 +139,8 @@ interface Scn {
   replay?: (side: "candidate" | "base", tree: string, out: string) => CmdItem;
   /** A-gate：重放命令记录（side:tree） */
   replays?: string[];
+  /** A-gate：重放命令原文（核对 --kinds） */
+  replayCmds?: string[];
   /** 用例组 12：这些任务的实施改动落在 formal/JennyCore/ 下（触发 preflight 第 9 项 --mode lean） */
   touchFormal: Set<string>;
   /** 每次 impact_scan 调用依次取一个结果列表（不给则为空数组） */
@@ -325,6 +328,7 @@ class MockRunner extends LocalRunner {
       const src = join(tree, "compiler/src");
       const side = existsSync(src) && readdirSync(src).some((f) => f.startsWith("zz_")) ? "candidate" : "base";
       (this.scn.replays ??= []).push(side);
+      (this.scn.replayCmds ??= []).push(cmd);
       const r = this.scn.replay(side, tree, out);
       return { code: r.code, stdout: r.stdout, stderr: r.stderr ?? "" };
     }
@@ -1609,7 +1613,7 @@ async function case10(): Promise<void> {
 // 11 A-gate：主控 fuzz 缺陷先在基线上重放，基线既有缺陷不触发返工（T-20261127-orch-fuzz-baseline-replay）
 // ---------------------------------------------------------------------------
 
-type RSide = { verdict: "reproduced" | "not_reproduced" | "error"; cls?: "memory" | "type" };
+type RSide = { verdict: "reproduced" | "not_reproduced" | "error"; cls?: "memory" | "type" | "audit" };
 const REP: RSide = { verdict: "reproduced", cls: "memory" };
 const REPT: RSide = { verdict: "reproduced", cls: "type" };
 const NOREP: RSide = { verdict: "not_reproduced" };
@@ -2190,6 +2194,173 @@ function caseTiming(): void {
 }
 
 // ---------------------------------------------------------------------------
+// 14 Wave 2 出口摩擦：fuzz GC 审计缺陷与 claude CLI 超时变量（T-20261202-orch-wave2-friction）
+// ---------------------------------------------------------------------------
+
+const REPA: RSide = { verdict: "reproduced", cls: "audit" };
+
+/** fuzz 桩输出：只有 GC 审计缺陷（fuzz.ts 有审计缺陷即退出码 1），可带健全性缺陷与 R5b */
+const auditOut = (n: number, m = 0, r5b = 0): CmdItem => ({
+  code: 1,
+  stdout: "❌ 编译器/运行时 GC 审计缺陷 #1：种子 E0301/x.jn，变异「借用期间改 gc 字段」：GC_AUDIT_EDGE_LOST\n--- 触发源码 ---\nfn trig_audit() {}\n\n" +
+    (m > 0 ? "❌ 内存健全性缺陷 #1：种子 E0106/E0106-P9.jn，变异「形参模态 → mut」：[LEAK] buf\n--- 最小化后 ---\nfn take(mut v: Vec<i64>) -> i64 { return v[0] }\n\n" : "") +
+    "差分：接受 10（干净 9，未验证 0，健全性缺陷 " + m + "（内存）/ 0（类型））\n" + (r5b > 0 ? "变异后不可达语句变多的变异体 " + r5b + "（R5b，须为 0）。\n" : "") +
+    "疑似误拒率 0.0%（0 / 3）；审计缺陷 " + n + "。\n",
+});
+
+/** 缺陷清单写入器：健全性缺陷 + 审计缺陷 */
+const manifestAudit = (sound: [string, "memory" | "type"][], audits: string[]) => (outDir: string): void => {
+  mkdirSync(outDir, { recursive: true });
+  const row = (id: string, kind: string) => ({ id, kind, unit: "E0301/x.jn", desc: "d", detail: "x", main: "case.jn", files: [{ name: "case.jn", text: "fn p_" + id + "() {}" }] });
+  writeFileSync(join(outDir, "defects.json"), JSON.stringify({ schema: 1, seed: 1, defects: sound.map(([id, k]) => row(id, k)), ...(audits.length > 0 ? { auditDefects: audits.map((id) => row(id, "audit")) } : {}) }));
+};
+
+async function case14(): Promise<void> {
+  console.log("\n[14] Wave 2 出口摩擦：fuzz GC 审计缺陷事实与基线分流、fuzz_replay --kinds audit、claude CLI 超时变量");
+  // (a) 只有审计缺陷、两侧都复现：不报“R5b 未通过”，不列异常项，事实块有审计分流段，走到 READY_TO_MERGE
+  const a = agateEnv({ fuzz: [auditOut(1)], fuzzOut: [manifestAudit([], ["audit_defect_1"])], replay: replayBy({ audit_defect_1: REPA }, { audit_defect_1: REPA }) });
+  let ctx = a.ctx();
+  await runBatch(ctx);
+  let ta = ctx.state.tasks[TA]!;
+  const pa = accCalls(a)[0]?.prompt ?? "";
+  expect("审计 (a) 只有审计缺陷且基线既有：fuzz 行写“GC 审计缺陷 1”，不误报“R5b 未通过”，无异常项，READY_TO_MERGE、0 返工",
+    ta.state === "READY_TO_MERGE" && ta.reworkCount === 0 && pa.includes("GC 审计缺陷 1") && !pa.includes("新种子 fuzz 未通过") && !pa.includes("主控实测发现以下异常项"), states(ctx) + " " + pa.slice(0, 1500));
+  expect("审计 (a) 审计缺陷单独重放：两侧各 1 次且带 --kinds audit；事实块含“主控基线重放·GC 审计缺陷”、逐条结论与触发程序、查台账口径",
+    JSON.stringify(a.scn.replays) === JSON.stringify(["candidate", "base"]) && (a.scn.replayCmds ?? []).every((c) => c.includes("--kinds audit")) &&
+    pa.includes("主控基线重放·GC 审计缺陷") && pa.includes("audit_defect_1（GC 审计") && pa.includes("fn p_audit_defect_1") && pa.includes("ledger_seq.ts alloc"), JSON.stringify(a.scn.replayCmds) + " " + pa.slice(0, 1500));
+  expect("审计 (a) fuzz 实测摘要带审计缺陷与分流计数", (ta.measurements["fuzz"] ?? "").includes("GC 审计缺陷 1（基线重放：基线既有 1"), JSON.stringify(ta.measurements));
+  // (b) 审计缺陷只在待验侧复现：列异常项（非硬红线），验收线可 PASS_WITH_NOTES 不被收单硬底线拦
+  const b = agateEnv({ fuzz: [auditOut(1)], fuzzOut: [manifestAudit([], ["audit_defect_1"])], replay: replayBy({ audit_defect_1: REPA }, { audit_defect_1: NOREP }), accept: [{ receipt: { verdict: "PASS_WITH_NOTES", summary: "审计缺陷已核实为并行单基线变化", unexpected_notes: ["审计缺陷已登记"] } }] });
+  ctx = b.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const pb = accCalls(b)[0]?.prompt ?? "";
+  expect("审计 (b) 非基线审计缺陷：列为异常项（不标【硬红线】），验收线核实后 PASS_WITH_NOTES 直接 READY_TO_MERGE",
+    ta.state === "READY_TO_MERGE" && pb.includes("新种子 fuzz 存在未确认基线既有的 GC 审计缺陷") && !pb.includes("【硬红线】新种子 fuzz 存在未确认基线既有的 GC") && pb.includes("本单新引入 1 个（audit_defect_1）"), states(ctx) + " " + pb.slice(0, 1500));
+  // (c) 健全性缺陷全基线 + 审计缺陷非基线：两次分流互不影响（无健全性硬红线、基线分流计 1、有审计异常项）
+  const c = agateEnv({ fuzz: [auditOut(1, 1)], fuzzOut: [manifestAudit([["defect_1", "memory"]], ["audit_defect_1"])], replay: replayBy({ defect_1: REP, audit_defect_1: REPA }, { defect_1: REP, audit_defect_1: NOREP }), accept: [{ receipt: { verdict: "PASS_WITH_NOTES", summary: "已核实", unexpected_notes: ["x"] } }] });
+  ctx = c.ctx();
+  await runBatch(ctx);
+  ta = ctx.state.tasks[TA]!;
+  const pc = accCalls(c)[0]?.prompt ?? "";
+  expect("审计 (c) 健全性全基线 + 审计非基线：重放 4 次、健全性无硬红线（基线分流 1）、审计列异常项，PASS_WITH_NOTES 收单通过",
+    (c.scn.replays ?? []).length === 4 && ta.baselineTriageRounds === 1 && ta.state === "READY_TO_MERGE" && !pc.includes("【硬红线】新种子 fuzz 存在未确认基线既有的健全性缺陷") && pc.includes("未确认基线既有的 GC 审计缺陷"), states(ctx) + " " + JSON.stringify(c.scn.replays) + " " + pc.slice(0, 1200));
+
+  // (d) factsVerdict 直测
+  const fz = (o: Partial<AcceptanceFacts["fuzz"]>): AcceptanceFacts => ({ tip: "abc", mergeBase: "def", changedFiles: [], exportDir: "x", regressFull: { code: 0, summary: "40/40" }, catalog: { code: 0 }, census: { ran: false }, impact: { ran: false, unexpected: [] }, fuzz: { ran: true, seed: 9, ...o }, probes: { ran: false }, notes: [] });
+  const triOf = (outcome: "all_baseline" | "not_all_baseline", kind: string) => ({ outcome, reason: outcome === "all_baseline" ? "" : "x", items: [{ id: kind + "_1", kind, unit: "U", desc: "d", program: "fn q() {}", candidate: "复现", base: outcome === "all_baseline" ? "复现" : "未复现", cls: (outcome === "all_baseline" ? "baseline" : "new") as "baseline" | "new" }] });
+  const v1 = factsVerdict(fz({ code: 1, memoryDefects: 0, typeDefects: 0, auditDefects: 1 }));
+  const v2 = factsVerdict(fz({ code: 1, memoryDefects: 0, typeDefects: 0, auditDefects: 1, auditTriage: triOf("all_baseline", "audit") }));
+  const v3 = factsVerdict(fz({ code: 1, memoryDefects: 1, typeDefects: 0, auditDefects: 1, triage: triOf("not_all_baseline", "memory"), auditTriage: triOf("all_baseline", "audit") }));
+  const v4 = factsVerdict(fz({ code: 1, memoryDefects: 0, typeDefects: 0, auditDefects: 1, auditTriage: triOf("all_baseline", "audit"), deadIntroduced: 2 }));
+  expect("审计 (d1) factsVerdict：未分流的审计缺陷 → 审计异常项、不进 hardBlockers、不误报 R5b",
+    v1.reworkItems.length === 1 && v1.reworkItems[0]!.includes("GC 审计缺陷") && v1.hardBlockers.length === 0 && !v1.reworkItems.some((x) => x.includes("fuzz 未通过")), JSON.stringify(v1));
+  expect("审计 (d2) 审计缺陷全基线 → 无异常项", v2.reworkItems.length === 0 && v2.hardBlockers.length === 0, JSON.stringify(v2));
+  expect("审计 (d3) 健全性非基线 + 审计全基线 → 健全性硬红线照旧，无审计异常项", v3.hardBlockers.some((x) => x.includes("健全性缺陷")) && !v3.reworkItems.some((x) => x.includes("审计")), JSON.stringify(v3));
+  expect("审计 (d4) 审计全基线但 R5b = 2 → R5b 异常项不漏", v4.reworkItems.some((x) => x.includes("R5b") && x.includes("2")), JSON.stringify(v4));
+
+  // (e) triageFuzzDefects 直测：--kinds audit、独立结果文件、条数核对失败关闭
+  const tdir = mkdtempSync(join(tmp, "audit_tri_"));
+  manifestAudit([["defect_1", "memory"]], ["audit_defect_1"])(tdir);
+  const seen: string[] = [];
+  const okRunner = { runCommand: async (_cwd: string, cmd: string) => {
+    seen.push(cmd);
+    const out = /--json '([^']+)'/.exec(cmd)?.[1] ?? "";
+    writeFileSync(out, JSON.stringify({ ok: true, results: [{ id: "audit_defect_1", verdict: "reproduced", cls: "audit", outcome: "rejected/audit", detail: "GC_AUDIT" }] }));
+    return { code: 0, stdout: "", stderr: "" };
+  } } as unknown as Parameters<typeof triageFuzzDefects>[0]["runner"];
+  const tr = await triageFuzzDefects({ runner: okRunner, repoRoot: tmp }, { exportDir: tdir, baseDir: tdir, defectsDir: tdir, expected: { memory: 0, type: 0, audit: 1 }, kinds: "audit", timeoutSec: 5 });
+  expect("审计 (e1) 审计分流：命令带 --kinds audit、结果写 replay_audit_*.json，两侧复现判基线既有",
+    tr.outcome === "all_baseline" && tr.items.length === 1 && tr.items[0]!.kind === "audit" && seen.length === 2 && seen.every((x) => x.includes("--kinds audit") && x.includes("replay_audit_")), JSON.stringify([tr, seen]));
+  const tr2 = await triageFuzzDefects({ runner: okRunner, repoRoot: tmp }, { exportDir: tdir, baseDir: tdir, defectsDir: tdir, expected: { memory: 0, type: 0, audit: 2 }, kinds: "audit", timeoutSec: 5 });
+  manifestAudit([], [])(tdir);
+  const tr3 = await triageFuzzDefects({ runner: okRunner, repoRoot: tmp }, { exportDir: tdir, baseDir: tdir, defectsDir: tdir, expected: { memory: 0, type: 0, audit: 1 }, kinds: "audit", timeoutSec: 5 });
+  expect("审计 (e2) 清单审计条数与汇总不符、清单缺 auditDefects 字段：都不重放、失败关闭",
+    tr2.outcome === "not_all_baseline" && tr2.reason.includes("不符") && tr3.outcome === "not_all_baseline" && tr3.reason.includes("不符") && seen.length === 2, JSON.stringify([tr2.reason, tr3.reason, seen.length]));
+  rmSync(tdir, { recursive: true, force: true });
+
+  // (f) fuzz_replay.ts 真实脚本：桩树验证审计判定口径
+  const stub = mkdtempSync(join(tmp, "audit_stub_"));
+  const corpusStub = (withAudit: boolean): string => [
+    "export function checkerVerdict(u: { files: { text: string }[] }) { const t = u.files.map((f) => f.text).join(\"\\n\"); return { verdict: t.includes(\"REJECT\") ? \"rejected\" : \"accepted\", codes: t.includes(\"REJECT\") ? [\"E0201-x\"] : [], asts: [{ span: { file: \"case.jn\" }, text: t }] }; }",
+    "export function isBad(o: { kind: string }) { return o.kind === \"violation\" || o.kind === \"leak\"; }",
+    "export function unitOutcome(os: { kind: string }[]) { if (os.some(isBad)) return \"bad\"; return os.length === 0 ? \"unverified\" : \"clean\"; }",
+    ...(withAudit ? ["export function isGcAuditViolation(o: { kind: string }) { return o.kind === \"audit\"; }"] : []),
+  ].join("\n");
+  const runStub = [
+    "export const VARIANTS = 2;",
+    "export function load(inputs: { ast: { text: string } }[], _b: number, _x?: unknown, o?: { gcAuditMode?: string }) { return { text: inputs.map((i) => i.ast.text).join(\"\\n\"), mode: o?.gcAuditMode ?? \"default\", tests: [] }; }",
+    "export function collectDecls() { return { fns: new Map([[\"f\", {}]]) }; }",
+    "export function drive(ld: { text: string; mode: string }) { if (ld.text.includes(\"LEAK\")) return { name: \"f\", kind: \"leak\", detail: \"[LEAK] x\" }; if (ld.text.includes(\"AUDIT\") || (ld.text.includes(\"STRESSONLY\") && ld.mode === \"stress\")) return { name: \"f\", kind: \"audit\", detail: \"GC_AUDIT_EDGE_LOST\" }; return { name: \"f\", kind: \"pass\", detail: \"\" }; }",
+    "export function runOne() { return { name: \"t\", kind: \"pass\", detail: \"\" }; }",
+  ].join("\n");
+  put(stub, "full/compiler/src/backend/js/corpus.ts", corpusStub(true));
+  put(stub, "full/compiler/src/backend/js/run.ts", runStub);
+  put(stub, "old/compiler/src/backend/js/corpus.ts", corpusStub(false));
+  put(stub, "old/compiler/src/backend/js/run.ts", runStub);
+  const man = join(stub, "defects.json");
+  const fileOf = (text: string) => [{ name: "case.jn", text }];
+  writeFileSync(man, JSON.stringify({ schema: 1, defects: [{ id: "d_leak", kind: "memory", files: fileOf("LEAK") }], auditDefects: [
+    { id: "a_rej", kind: "audit", files: fileOf("REJECT AUDIT") }, { id: "a_acc", kind: "audit", files: fileOf("AUDIT") },
+    { id: "a_clean", kind: "audit", files: fileOf("ok") }, { id: "a_bad", kind: "audit", files: fileOf("LEAK AUDIT") }, { id: "a_stress", kind: "audit", files: fileOf("STRESSONLY") },
+  ] }));
+  type Rep = { ok: boolean; reason?: string; results: { id: string; kind: string; verdict: string; cls: string | null; outcome: string; detail: string }[] };
+  const runReplayCli = (tree: string, extra: string[], tag: string): { status: number | null; rep: Rep | null; out: string } => {
+    const o = join(stub, "out_" + tag + ".json");
+    const r = spawnSync(process.execPath, [REPLAY_SCRIPT, "--tree", join(stub, tree), "--manifest", man, ...extra, "--json", o], { encoding: "utf8" });
+    return { status: r.status, rep: existsSync(o) ? JSON.parse(readFileSync(o, "utf8")) as Rep : null, out: (r.stdout ?? "") + (r.stderr ?? "") };
+  };
+  const ra = runReplayCli("full", ["--kinds", "audit"], "a");
+  const at = (id: string) => ra.rep?.results.find((x) => x.id === id);
+  expect("审计 (f1) fuzz_replay --kinds audit：只重放 auditDefects；被拒程序与接受程序出审计违例都复现（cls audit），干净未复现，先出健全性违例未复现，默认档不出 stress 专属违例",
+    ra.status === 0 && ra.rep?.ok === true && ra.rep.results.length === 5 && !ra.rep.results.some((x) => x.id === "d_leak") &&
+    at("a_rej")?.verdict === "reproduced" && at("a_rej")?.cls === "audit" && at("a_rej")?.outcome === "rejected/audit" && at("a_acc")?.outcome === "accepted/audit" &&
+    at("a_clean")?.verdict === "not_reproduced" && at("a_bad")?.verdict === "not_reproduced" && at("a_bad")?.outcome === "accepted/bad" && at("a_stress")?.verdict === "not_reproduced",
+    ra.out + JSON.stringify(ra.rep));
+  const rs = runReplayCli("full", ["--kinds", "audit", "--gc-audit", "stress"], "s");
+  expect("审计 (f2) --gc-audit stress 透传到 load：stress 专属违例复现", rs.status === 0 && rs.rep?.results.find((x) => x.id === "a_stress")?.verdict === "reproduced", rs.out + JSON.stringify(rs.rep));
+  const rd = runReplayCli("full", [], "d");
+  expect("审计 (f3) 不给 --kinds：只重放 defects（d_leak 复现），与旧口径一致", rd.status === 0 && rd.rep?.results.length === 1 && rd.rep.results[0]!.id === "d_leak" && rd.rep.results[0]!.verdict === "reproduced", rd.out + JSON.stringify(rd.rep));
+  const ro = runReplayCli("old", ["--kinds", "audit"], "o");
+  const rod = runReplayCli("old", [], "od");
+  expect("审计 (f4) 旧树没有 isGcAuditViolation：审计条全部 error（点名缺导出），内存 / 类型条照常判定",
+    ro.status === 0 && ro.rep?.ok === true && ro.rep.results.every((x) => x.verdict === "error" && x.detail.includes("isGcAuditViolation")) && rod.status === 0 && rod.rep?.results[0]?.verdict === "reproduced",
+    ro.out + JSON.stringify([ro.rep, rod.rep]));
+  writeFileSync(man, JSON.stringify({ schema: 1, defects: [], auditDefects: [{ id: "a_x", kind: "memory", files: fileOf("AUDIT") }] }));
+  const rbad = runReplayCli("full", ["--kinds", "audit"], "bad");
+  const rk = spawnSync(process.execPath, [REPLAY_SCRIPT, "--tree", join(stub, "full"), "--manifest", man, "--kinds", "nope", "--json", join(stub, "k.json")], { encoding: "utf8" });
+  expect("审计 (f5) auditDefects 条目 kind 不是 audit：读清单失败、退出码 2；--kinds 非法：退出码 1",
+    rbad.status === 2 && rbad.rep?.ok === false && (rbad.rep?.reason ?? "").includes("auditDefects") && rk.status === 1, rbad.out + JSON.stringify(rbad.rep) + " kinds:" + rk.status);
+  rmSync(stub, { recursive: true, force: true });
+
+  // (g) claude CLI 子进程 Bash 超时变量
+  const g1 = withAgentShellTimeouts("claude", { PATH: "/bin" });
+  const g2 = withAgentShellTimeouts("agy", { PATH: "/bin" });
+  const g3 = withAgentShellTimeouts("claude", { BASH_DEFAULT_TIMEOUT_MS: "5000" });
+  expect("超时 (g1) claude 补 BASH_DEFAULT_TIMEOUT_MS / BASH_MAX_TIMEOUT_MS；agy 不补；已有值不覆盖",
+    g1["BASH_DEFAULT_TIMEOUT_MS"] === AGENT_SHELL_TIMEOUTS["BASH_DEFAULT_TIMEOUT_MS"] && g1["BASH_MAX_TIMEOUT_MS"] === AGENT_SHELL_TIMEOUTS["BASH_MAX_TIMEOUT_MS"] && Number(g1["BASH_DEFAULT_TIMEOUT_MS"]) > 120000 &&
+    g2["BASH_DEFAULT_TIMEOUT_MS"] === undefined && g3["BASH_DEFAULT_TIMEOUT_MS"] === "5000" && g3["BASH_MAX_TIMEOUT_MS"] === AGENT_SHELL_TIMEOUTS["BASH_MAX_TIMEOUT_MS"], JSON.stringify([g1["BASH_DEFAULT_TIMEOUT_MS"], g2, g3]));
+  const e = makeEnv();
+  const dir = join(tmp, "bin_envdump");
+  mkdirSync(dir, { recursive: true });
+  const receipt = JSON.stringify({ verdict: "PASS", commit: null, summary: "env", unexpected_notes: [] });
+  for (const name of ["claude", "agy"]) {
+    writeFileSync(join(dir, name), "#!/usr/bin/env bash\nenv > \"$FAKE_ENV_\"" + name + "\necho '{\"session_id\":\"s\",\"structured_output\":" + receipt + "}'\n");
+    chmodSync(join(dir, name), 0o755);
+  }
+  const envBase = join(tmp, "envdump_");
+  const lr = new LocalRunner({ repoRoot: e.work, worktreesRoot: e.wtRoot, env: { PATH: dir + ":" + process.env["PATH"], FAKE_ENV_: envBase } });
+  const base = { cwd: e.work, prompt: "p", schemaPath: "s.json", timeoutSec: 20, tag: { batchId: BATCH, taskId: TA, stage: "ACCEPTING" as TaskState } };
+  await lr.runAgent({ ...base, cli: "claude", env: { EXTRA_X: "1" } });
+  await lr.runAgent({ ...base, cli: "agy" });
+  const ec = existsSync(envBase + "claude") ? readFileSync(envBase + "claude", "utf8") : "";
+  const ea = existsSync(envBase + "agy") ? readFileSync(envBase + "agy", "utf8") : "";
+  expect("超时 (g2) LocalRunner 真调 fake CLI：claude 子进程环境含 BASH_DEFAULT_TIMEOUT_MS=" + AGENT_SHELL_TIMEOUTS["BASH_DEFAULT_TIMEOUT_MS"] + " 且保留 opts.env；agy 子进程没有",
+    ec.includes("BASH_DEFAULT_TIMEOUT_MS=" + AGENT_SHELL_TIMEOUTS["BASH_DEFAULT_TIMEOUT_MS"]) && ec.includes("BASH_MAX_TIMEOUT_MS=") && ec.includes("EXTRA_X=1") && ea !== "" && !ea.includes("BASH_DEFAULT_TIMEOUT_MS="),
+    ec.split("\n").filter((l) => l.startsWith("BASH_") || l.startsWith("EXTRA")).join(",") + " | agy:" + ea.split("\n").filter((l) => l.startsWith("BASH_")).join(","));
+}
+
+// ---------------------------------------------------------------------------
 // 15 Agent 额度上限：自动等待续跑、兜底熔断、全局标记、status（T-20261202-orch-rate-limit-wait）
 // ---------------------------------------------------------------------------
 
@@ -2306,6 +2477,7 @@ async function main(): Promise<void> {
   await case11();
   await case12();
   await case13();
+  await case14();
   await case15();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(0) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);

@@ -14,6 +14,7 @@
 
 import {
   moduleKeyOf,
+  type ImplDecl,
   type ModuleFile,
   type TraitDecl,
   type TypeAliasDecl,
@@ -760,4 +761,99 @@ export function resolveAbstractTypeBounds(
     return resolveAssocProjBounds(rootBs, t.path.slice(1), traits, ctx, t.projTrait);
   }
   return null;
+}
+
+const FALLBACK_IMPL_BOUNDS_CTX: BoundAliasContext = {
+  typeSets: DEFAULT_BUILTIN_TYPE_SETS,
+  boundAliases: new Map(),
+  valueAliases: new Map(),
+  isTraitKey: (k) => BUILTIN_TRAITS.has(k) || AUTO_MARKER_TRAITS.has(k),
+};
+
+function serImplBoundType(t: TypeExpr, posMap: ReadonlyMap<string, string>): string {
+  switch (t.kind) {
+    case "TypeName": {
+      if (t.declKey === undefined && t.path.length === 1 && (t.segArgs[0]?.length ?? 0) === 0) {
+        const hit = posMap.get(t.path[0]!);
+        if (hit !== undefined) return hit;
+      }
+      const head = t.declKey !== undefined ? nomName(t) : t.path.join(".");
+      const args = t.segArgs[t.path.length - 1] ?? [];
+      return args.length === 0 ? head : `${head}<${args.map((a) => serImplBoundType(a, posMap)).join(",")}>`;
+    }
+    case "TypeNullable":
+      return `?(${serImplBoundType(t.inner, posMap)})`;
+    case "TypeRef":
+      return `${t.ctor}${t.params.length > 0 ? `(${t.params.join(",")})` : ""} ${serImplBoundType(t.inner, posMap)}`;
+    case "TypeArray":
+      return `[${t.len}]${serImplBoundType(t.elem, posMap)}`;
+    case "TypeSlice":
+      return `[]${serImplBoundType(t.elem, posMap)}`;
+    case "TypeTuple":
+      return `(${t.items.map((x) => serImplBoundType(x, posMap)).join(",")})`;
+    case "TypeDyn":
+      return `${t.mode !== null ? "mut " : ""}dyn ${serImplBoundType(t.target, posMap)}`;
+    case "TypeFn":
+      return `fn(${t.params.map((p) => serImplBoundType(p, posMap)).join(",")})->${serImplBoundType(t.ret.type, posMap)}`;
+    case "TypeResult":
+      return `${serImplBoundType(t.ok, posMap)}!`;
+    case "TypeConstArg":
+      return `#${printType(t)}`;
+  }
+}
+
+/**
+ * 固有 impl 泛型形参约束规范化签名（台账 D340 #1，设计卡 FC-3 唯一真值源）：
+ * 按形参位置 0..n-1 归一、经 `expandTypeParamConstraints` 展开约束别名与内建/用户超 trait 闭包后去重排序。
+ * 供 `package.ts` / `decl_index.ts` / `borrow_cfg/build.ts` / `backend/js/gen.ts` 四处统一复用，确保同实体逐字节同键且零绕过 E40。
+ */
+export function canonImplBoundsKey(
+  typeParams: readonly TypeParam[],
+  boundCtx?: BoundAliasContext,
+): string {
+  if (typeParams.length === 0) return "";
+  const ctx = boundCtx ?? FALLBACK_IMPL_BOUNDS_CTX;
+  const posMap = new Map<string, string>(typeParams.map((tp, i) => [tp.name, `?${i}`] as const));
+  const parts: string[] = [];
+  for (let i = 0; i < typeParams.length; i++) {
+    const tp = typeParams[i]!;
+    if (tp.isPack === true) {
+      parts.push(`${i}:...`);
+      continue;
+    }
+    if (tp.isConst === true) {
+      parts.push(`${i}:const:${tp.constType ? serImplBoundType(tp.constType, posMap) : ""}`);
+      continue;
+    }
+    const exp = expandTypeParamConstraints(tp, ctx);
+    const traitSet = new Set<string>();
+    for (const tr of exp.traits) {
+      const args = tr.node.segArgs[tr.node.path.length - 1] ?? [];
+      traitSet.add(args.length === 0 ? tr.key : `${tr.key}<${args.map((a) => serImplBoundType(a, posMap)).join(",")}>`);
+    }
+    const traits = [...traitSet].sort().join("+");
+    const unionSet = new Set<string>();
+    for (const u of exp.rawUnionTypes ?? []) {
+      unionSet.add(serImplBoundType(u, posMap));
+    }
+    const unions = [...unionSet].sort().join("|");
+    if (traits !== "" || unions !== "") {
+      parts.push(`${i}:${traits}${unions !== "" ? `=${unions}` : ""}`);
+    }
+  }
+  return parts.join(";");
+}
+
+/**
+ * impl 实体的规范化约束后缀（台账 D340 #1，设计卡 FC-3）：
+ * - Trait impl（`forType !== null`）返回 `""`（P-24 IT-4 禁止同目标重复 trait impl，保留 E0317 与 ownership_checker trait 前缀口径）；
+ * - 固有 impl（`forType === null`）无约束返回 `""`，有约束返回 `|<canonImplBoundsKey>`。
+ */
+export function canonImplBoundsSuffix(
+  decl: Pick<ImplDecl, "forType" | "typeParams">,
+  boundCtx?: BoundAliasContext,
+): string {
+  if (decl.forType !== null) return "";
+  const k = canonImplBoundsKey(decl.typeParams, boundCtx);
+  return k === "" ? "" : `|${k}`;
 }

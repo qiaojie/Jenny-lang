@@ -503,7 +503,7 @@ static void jn_gc_visit_slot(void** slot_addr) {
 2. **独占原生盒（`heap B` / `heap? B`）—— 显式工作栈防 C 栈溢出**：严禁 C 栈递归调用 `B_trace(self->b, visit)`；非空时 `jn_gc_mark_stack_push_custom(self->b, B_trace)` 压入 `MarkStack` 立即返回（绝不对 `malloc` 的 `heap B` 本体地址调 `visit`——其前方无 `JnGcHeader`）；
 3. **内联结构体/元组/定长数组**：对内部所有 `GcTrace` 成员依次调用各自 `trace_fn`（嵌套层数编译期有限，C 栈深度 $O(1)$）；
 4. **带标签 `enum` / `Option<T>` / `Result<T, E>`**：先读判别式，仅追踪当前活跃变体中含 `GcTrace` 的载荷字段；
-5. **标准库白盒类型（举例：`Vec<T>` / `VecDeque<T>` / `HashMap<K, V>` / `LruCache<K, V>` / `SlotBuf<T>`，以及 `CompletionFuture` / `CompletionSender` 的结果槽、`LocalChannel` 的环形缓冲——next/02 §3、§7.1）**：遍历活跃 `[0..len)` 元素（或已占用桶位）：元素为 `gc U` 时 `visit(&buf[i])`；元素为嵌套复合类型时将元素工作项压入 `MarkStack`（或扁平内联类型直接内联展开），严禁把内层容器结构体头当成托管对象指针传给 `visit`。
+5. **内建白盒类型（举例：`Vec<T>` / `SlotBuf<T>`，以及 `CompletionFuture` / `CompletionSender` 的结果槽、`LocalChannel` 的环形缓冲——next/02 §3、§7.1；纯 `.jn` 标准库容器如 `VecDeque<T>` / `HashMap<K, V>` / `LruCache<K, V>` 按规则 3 普通 `struct` 字段归纳）**：遍历活跃 `[0..len)` 元素（或已占用槽位）：元素为 `gc U` 时 `visit(&buf[i])`；元素为嵌套复合类型时将元素工作项压入 `MarkStack`（或扁平内联类型直接内联展开），严禁把内层容器结构体头当成托管对象指针传给 `visit`。
 
 6. **栈闭包环境**（2026-10-25，06 号推演 R4）：编译器生成的环境结构按其捕获项逐项适用规则 1–5；含 `gc` 捕获时环境登记为复合根（§3.2 栈闭包环境）。
 7. **擦除类型**（2026-10-25，06 号推演 R4；合并 01 推演 🟠-5；2026-10-26 补 `detach_fn`，C-08）：`heap fn` 的环境盒头部与 `heap dyn Trait` 的 vtable 头部携带具体类型的 `trace_fn` 与 `detach_fn`（不含 `gc` 时均为 null，零成本）；持有擦除类型值的位置一律按“可能含 `gc`”处理，经头部描述符追踪（next/01 §2.2 vtable 头部表）。
@@ -714,7 +714,7 @@ while __slot < gc_obj.table.__slot_cap() {
 编译器在单态化后构造强引用有向图 $G_S = (V, E_{\text{gc}} \cup E_{\text{own}})$：
 
 - **顶点集 $V$**：全部单态化具名复合类型实例（`struct` / `enum`）及四类擦除载体（`gc fn(Sig)`、`heap fn(Sig)`、`gc dyn Trait`、`heap dyn Trait`）；
-- **强托管边 $E_{\text{gc}}$**：类型持有 `gc U` / `gc? U` / `gc fn(Sig)` / `gc dyn Trait`（含经元组、`[N]X`、`X?`、`X ! E` 与白盒容器 `Vec`/`SlotBuf`/`VecDeque`/`HashMap`/`LruCache`），以及每处 `new gc fn[copy/own caps](...)` 捕获点与 `gc dyn Trait` 擦除点指向其强持有目标的边；
+- **强托管边 $E_{\text{gc}}$**：类型持有 `gc U` / `gc? U` / `gc fn(Sig)` / `gc dyn Trait`（含经元组、`[N]X`、`X?`、`X ! E` 与内建白盒容器 `Vec`/`SlotBuf`；纯 `.jn` 标准库容器如 `VecDeque`/`HashMap`/`LruCache` 按普通 `struct` 字段归纳），以及每处 `new gc fn[copy/own caps](...)` 捕获点与 `gc dyn Trait` 擦除点指向其强持有目标的边；
 - **强拥有穿透边 $E_{\text{own}}$**：类型经内联字段/载荷、元组、`[N]X`、`X?`、`X ! E`、`heap U`/`heap? U`、**主柄 `handle(own) U` / `handle(own)? U`**（尽管 `MayContainStrongGc(handle(own) U) = false`，主柄仍是唯一所有权强边）或白盒容器、以及 `heap fn` / `heap dyn` 捕获/擦除点指向 $U$ 的边；
 - **非强边（不入 $E$）**：`gc(weak) U`、弱柄 `handle U`、`arena` 族与 `BumpArena`、`raw U`、`shared(mode, weak) U`。
 

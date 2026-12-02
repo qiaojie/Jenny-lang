@@ -1,0 +1,4 @@
+module case.sub
+impl LocalExt for i64 {
+  pub fn local_tag(self) -> i64 { return 9 }
+}

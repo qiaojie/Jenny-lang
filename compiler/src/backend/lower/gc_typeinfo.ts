@@ -70,7 +70,7 @@ export type GcTypeDesc =
   | { readonly kind: "enum"; readonly typeKey: string; readonly variants: readonly { readonly name: string; readonly payloadKind: "tuple" | "record"; readonly fields: readonly { readonly key: string | number; readonly descIdx: number }[] }[] }
   | { readonly kind: "nullable"; readonly innerIdx: number }
   | { readonly kind: "result"; readonly okIdx: number }
-  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf" | "VecDeque" | "HashMap" | "LruCache"; readonly elemIdx: number; readonly valIdx?: number }
+  | { readonly kind: "whitebox"; readonly container: "Vec" | "SlotBuf"; readonly elemIdx: number }
   | { readonly kind: "closure_env"; readonly closureId: string; readonly slots: readonly { readonly envIdx: number; readonly name: string; readonly descIdx: number }[] }
   | { readonly kind: "erased_heap_dyn"; readonly traitKey: string }
   | { readonly kind: "erased_heap_fn" }
@@ -140,20 +140,15 @@ export interface GcTypeInfoRegistry {
   scanStaticDecls(): void;
 }
 
-/** 穷尽构造白盒容器描述符（设计卡 FC-5：未知白盒容器名必须抛内部断言，防新增容器漏追踪） */
+/** 穷尽构造内建白盒容器描述符（设计卡 FC-5 / D339：仅限内建 Vec / SlotBuf，未知或非内建容器名必须抛内部断言） */
 export function makeWhiteboxDesc(
   container: string,
   elemIdx: number,
-  valIdx?: number,
 ): Extract<GcTypeDesc, { kind: "whitebox" }> {
   switch (container) {
     case "Vec":
     case "SlotBuf":
-    case "VecDeque":
       return { kind: "whitebox", container, elemIdx };
-    case "HashMap":
-    case "LruCache":
-      return { kind: "whitebox", container, elemIdx, valIdx: valIdx ?? 0 };
     default:
       throw new Error(`gc_typeinfo: 未知白盒容器 ${container}（FC-5 失败关闭）`);
   }
@@ -508,14 +503,14 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
         const n = nomName(r);
         const args = lastTypeArgs(r);
 
-        // 规则 5：白盒容器（switch 穷尽，FC-5）
-        if (WHITE_BOX.has(n)) {
-          if (n === "HashMap" || n === "LruCache") {
-            const kIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView: false, selfTy });
-            const vIdx = registerTypeDesc(args[1] ?? null, typeParams, { allowStackView: false, selfTy });
-            if (kIdx === 0 && vIdx === 0) return 0;
-            return commitDesc(key, makeWhiteboxDesc(n, kIdx, vIdx));
-          }
+        // 规则 5：内建白盒容器（switch 穷尽，FC-5；设计卡 FC-1：被用户同名声明遮蔽时落入下方 struct/enum 字段归纳）
+        const isBuiltinWb =
+          WHITE_BOX.has(n) &&
+          (r.declKey === undefined || !r.declKey.includes(":")) &&
+          !input.structs.has(n) &&
+          !input.enums.has(n) &&
+          !input.typeAliases.has(n);
+        if (isBuiltinWb) {
           const elemIdx = registerTypeDesc(args[0] ?? null, typeParams, { allowStackView: false, selfTy });
           if (elemIdx === 0) return 0;
           return commitDesc(key, makeWhiteboxDesc(n, elemIdx));

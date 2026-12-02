@@ -1,0 +1,6 @@
+module pkga
+import pkga.sub
+pub fn ping() -> i64 {
+  val s: str = "ok"
+  return s.priv_tag()
+}

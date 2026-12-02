@@ -1,0 +1,18 @@
+```jenny_decl
+module case
+
+pub struct W<K: NonView + Eq, V: NonView> {
+  pub k: K,
+  pub v: V,
+}
+
+impl<K: NonView + Eq, V: NonView> W<K, V> {
+  pub fn base_tag(self) -> i64
+    ensures result == 1
+}
+
+impl<K: NonView + Eq, V: NonView + Clone> W<K, V> {
+  pub fn clone_tag(self) -> i64
+    ensures result == 2
+}
+```

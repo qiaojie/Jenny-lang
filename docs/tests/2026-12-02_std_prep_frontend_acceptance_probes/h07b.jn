@@ -1,0 +1,8 @@
+struct Node { v: i64 }
+struct HashMap<K: NonView, V: NonView> {
+  slots: SlotBuf<(K, V)>,
+}
+fn require_send<T: Send>(own _x: T) {}
+fn ok(own v: Vec<HashMap<i64, i64>>) {
+  require_send(own v)
+}

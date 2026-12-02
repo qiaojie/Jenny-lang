@@ -1,0 +1,16 @@
+// case: E0339-P52
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2）：三层门面显式 pub import sub.{PubTrait} 时外部包可调用 PubTrait 方法，且 pkga 内部 mod.jn 私有导入仍可使用 PrivTrait，jrt 实跑断言
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import pkga
+
+pub fn good() -> i64 {
+  val s: i64 = 1
+  val a: i64 = s.pub_tag()
+  val b: i64 = pkga.ping()
+  assert(a == 7 && b == 1)
+  return a + b
+}

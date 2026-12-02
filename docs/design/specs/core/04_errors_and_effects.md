@@ -245,9 +245,10 @@ pub fn login_handler(store: UserStore, token: String) -> i64! {
 
 **未消解 `Unsafe` 的边界处理**：推导集中残留的 `Unsafe` 与能力类标签同构——模块 grant 须显式包含 `Unsafe`，否则报 `E0204`；`mask [Unsafe]` / `uncheck` 围栏是把 `Unsafe` 从推导集中消除的仅有途径。
 
-**阶段 1 标准库（`std`）固定 5+1 能力标签映射表（2026-10-31 `S1.4b-4` 回填，`G-20`）**：
+**阶段 1 标准库（`std`）固定 5+1 能力标签映射表（2026-10-31 `S1.4b-4` 回填，`G-20`；2026-12-02 `P-36` `Q7 = a` 补充）**：
 - 宿主能力子模块：`std.io` → `{IO}`、`std.fs` → `{FileSystem}`、`std.net` → `{Net}`、`std.env` → `{Env}`、`std.process` → `{Process}`；
-- 纯计算子模块与预导入核心表面：`std.math` 及 `Vec<T>` / `String` / `str` / `[]T` 的能力标签集恒为 `{}`。
+- 纯计算子模块与预导入核心表面：`std.math`、`std.mem` 及 `Vec<T>` / `String` / `str` / `[]T` 的能力标签集恒为 `{}`；
+- 非固定映射的 `std.*` 模块（纯计算模块与混合模块，如 `std.collections`、`std.time` 等）按真实函数体与调用图精确推导能力标签与域局部事实，绝不对整模块一刀切打标：混合模块内的纯值类型与纯函数（如 `std.time.Duration`）恒为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口（如系统时钟读取）携带对应能力标签并受包自身与 `[dependencies].std` 双重门禁约束。
 
 **原生 C 外部接口（`import c`）的 `[ffi]` 强制显式登记与双轨校验（`E0505_UNDECLARED_FFI_IMPORT`，2026-10-31 `S1.4b-4` 回填）**：
 1. **强制显式登记（零静默空权限漏洞）**：

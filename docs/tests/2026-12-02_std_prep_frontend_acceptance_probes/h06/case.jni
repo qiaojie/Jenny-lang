@@ -1,0 +1,24 @@
+```jenny_decl
+module case
+
+pub type EH = Eq + Hash
+
+pub struct Box3<T: NonView> {
+  pub v: T,
+}
+
+impl<T: NonView> Box3<T> {
+  pub fn a(self) -> i64
+    ensures result == 1
+}
+
+impl<T: NonView + Clone> Box3<T> {
+  pub fn b(self) -> i64
+    ensures result == 20
+}
+
+impl<T: NonView + EH> Box3<T> {
+  pub fn c(self) -> i64
+    ensures result == 300
+}
+```

@@ -1,0 +1,7 @@
+```jenny_decl
+module pkga.sub
+pub trait PrivTrait { pub fn tag(self) -> i64 }
+impl PrivTrait for i64 {
+  pub fn tag(self) -> i64
+}
+```

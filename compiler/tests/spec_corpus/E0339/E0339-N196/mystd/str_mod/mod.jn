@@ -1,0 +1,3 @@
+module mystd.str_mod
+import mystd.str_mod.transform
+pub fn dummy() -> i64 { return 1 }

@@ -135,6 +135,14 @@ warn_gc_self_cycles = true
   - `pkg` 级符号与 `vis = "pkg"` 子模块的同包判定、以及 `next/01 §1.4` 包级孤儿规则（`E0513_ORPHAN_IMPL`）严格比较 `pkg_id` 相等性，不同路径的同名包互不穿透。
 - **`pub import` 门面重导出的伴随可见性**：
   - 当门面模块通过 `pub import sub.mod.{MyStruct, MyError, my_fn}` 重导出符号时，下游导入 `pkg.{MyStruct, MyError, my_fn}` 同时获得 `my_fn` 的函数签名与 `FlowImpl` 摘要、`MyStruct` 按 §1.1 规则对其可见的字段（保持原声明模块身份，不因重导出放宽）及其在被重导出模块中声明的全部 `pub fn` 固有方法与 `impl Trait for MyStruct` 实例、以及 `MyError` / `enum` 的全部变体构造器。
+- **跨包 `Trait impl` 可见性隔离（2026-12-02 裁定 `Q1 = A`，`D340` #2）**：
+  - **作用范围**：本规则仅作用于**跨包**声明的 `Trait impl`（`impl` 所在模块的 `pkg_id` 不同于调用方模块所在包的 `pkg_id`）；**同包模块之间**维持传递可见；固有 `impl` 仍随宿主类型可见性决定。
+  - **四条放行规则**：跨包模块 `M` 中的 `impl Trait for Target` 对调用方模块可见，当且仅当满足以下任一条件（其余经由依赖包门面 `.jn` 私有 `import` 引入、未公开重导出的子模块 `Trait impl` 一律对外部包不可见）：
+    1. `M` 是调用方直接 `import` 的模块，或经直接导入模块沿无花括号 `pub import` 链整模块重导出的公开模块；
+    2. `Trait`（按声明身份键）经直接导入模块的花括号 `pub import sub.{Trait}` 重导出链对外可见；
+    3. `Target` 为非内建用户类型、其声明身份键经直接导入模块的花括号 `pub import sub.{Target}` 重导出链对外可见，且该 `impl` 声明在 `Target` 的定义或重导出模块中（承接上述伴随可见性）；
+    4. `Trait` 为内建标准 Trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）且 `Target` 为非内建用户类型（伴随标准协议不中断）。
+  - **统一消费面**：上述可见性判定统一作用于跨包方法调用、Trait 约束满足判定、用户算符 `@operator` 解析、关联类型投影与关联常量查找；不可见的跨包 `Trait impl` 成员调用报 **`E0339_UNKNOWN_MEMBER_OR_METHOD`**，不可见的 Trait 约束满足判定报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。
 - **全包能力上限、跨包双重门禁与 `[ffi]` 强制登记（`E0204` / `E0505` / `E0514`，2026-10-31 `S1.4b-4` 回填）**：
   1. **全包 `[package] allow_effects`**：所有包（应用根包与库包）均通过 `[package] allow_effects` 声明自身能力上限（缺省 `[]`），库包可独立执行 `jenny check`；
   2. **跨包双重门禁**：包 `P` 调用直接依赖包 `D`（含 `std`）的函数时，触及的能力标签既须 $\subseteq P.\text{dependencies}[D].\text{allow\_effects}$（门禁 1），又传递并入 `P` 的调用函数推导集并须 $\subseteq P.\text{package}.\text{allow\_effects}$（门禁 2），任一违反均报 **`E0204_EFFECT_GRANT_VIOLATION`**；传递依赖 `A → B → C` 中 `A` 仅需声明直接依赖 `B`，高阶回调闭包的能力归属闭包构造点所在包；

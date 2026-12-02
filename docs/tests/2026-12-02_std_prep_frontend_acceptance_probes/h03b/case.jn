@@ -1,0 +1,6 @@
+module case
+import pkga.{PubTrait}
+pub fn bad() -> i64 {
+  val s: i64 = 1
+  return s.priv_tag()
+}

@@ -15,7 +15,7 @@
 
 import { armValue, declKeyOf, moduleKeyOf, NON_CHILD_KEYS, parseTupleFieldIndex, shellOf, splitDeclKey } from "../../core/ast.ts";
 import { stampInputs } from "../../resolve/stamp_package.ts";
-import type { LoadedPackage } from "../../module/package.ts";
+import { buildVisibleImplFilter, type LoadedPackage } from "../../module/package.ts";
 import { declKeyOfDecl, getActiveNames, identName, installNameTable, modKeyIn, nomName, setActiveNames, unameOfKey, variantPathOf } from "../../sema/type_names.ts";
 import type {
   Block,
@@ -46,6 +46,7 @@ import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SE
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
 import {
+  canonImplBoundsSuffix,
   classifyTypeAliases,
   collectUserTraitSupertraits,
   expandTypeParamConstraints,
@@ -533,11 +534,16 @@ export class JsGen {
     const genKeys = referencedKeys(genFiles);
     installNameTable(genFiles, genKeys);
     this.initBuiltins();
+    const pendingImpls: ImplDecl[] = [];
     for (const inp of inputs) {
-      this.collect(inp, modHead);
+      this.collect(inp, modHead, pendingImpls);
       this.arenaEmit.registerFile(inp.file, inp.ast);
     }
     this.classifyTypeAliases();
+    // 台账 D340 #1：ImplDecl 登记延后至 classifyTypeAliases() 之后，保证 implInfoOf() 读到完整 boundAliasCtx（含跨模块绑定别名展开）
+    for (const it of pendingImpls) {
+      this.collectImpl(it);
+    }
     // 台账 D217 返工：先为所有未定型输入运行就地检查器（写 ty/coerce/inst/implId），再发射顶层常量、impl 关联常量与函数，
     // 确保常量初值中引用另一关联常量（如 `pub const B: i64 = Lim.A * 2`）时 `e.inst.call.implId` 已就绪
     for (const inp of inputs) {
@@ -545,7 +551,9 @@ export class JsGen {
         // R7-B4：`jenny run` / `load` 路径不经 checkModuleReport——就地跑检查器给 Core 定型
         // （忽略诊断）；检查器自身异常不阻断生成，缺实例化的泛型调用走 unrunnable
         try {
-          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast));
+          const targetMod = pkg !== null ? pkg.moduleByKey.get(moduleKeyOf(inp.ast)) : undefined;
+          const implFilter = pkg !== null && targetMod !== undefined ? buildVisibleImplFilter(pkg, targetMod) : undefined;
+          checkDeclRules(inp.ast, this.declsSeenBy(inp.ast, inputs.map((x) => x.ast), pkg), null, [], stamped.declRefs.get(inp.ast), undefined, undefined, false, implFilter);
         } catch {
           // 忽略：拿不到实例化的调用点按缺实例化处理
         }
@@ -727,7 +735,7 @@ export class JsGen {
     }
   }
 
-  private collect(inp: CoreGenInput, modHead: string): void {
+  private collect(inp: CoreGenInput, modHead: string, pendingImpls: ImplDecl[]): void {
     for (const it of inp.ast.items) {
       // 声明的身份键与唯一名（标签）；其余各表按唯一名登记、按类型名节点的身份查
       let un = "";
@@ -783,36 +791,40 @@ export class JsGen {
           this.importAliases.add(it.alias);
           break;
         case "ImplDecl": {
-          const owner = implOwner(it);
-          for (const m of it.members) {
-            if (m.kind === "ConstDecl") {
-              // P-24：impl 常量按实体分发射体——`impl W<i32>.K`/`impl W<u8>.K` 不同值
-              this.implConstList.push({ impl: it, decl: m });
-              continue;
-            }
-            if (m.kind !== "FnDecl") continue;
-            if (m.body === null) {
-              const ie = this.implInfoOf(it);
-              this.contracts.set(`${owner}.${m.name}`, m);
-              this.contracts.set(`${ie.id}#${m.name}`, m);
-              continue;
-            }
-            let tbl = this.methods.get(owner);
-            if (tbl === undefined) {
-              tbl = new Map();
-              this.methods.set(owner, tbl);
-            }
-            const ie = this.implInfoOf(it);
-            const list = tbl.get(m.name);
-            const fi: FnInfo = { decl: m, owner, js: this.claimJs(`M_${ie.tag}_${ident(m.name)}`, `${ie.id}#${m.name}`), implDecl: it, implId: ie.id };
-            if (list === undefined) tbl.set(m.name, [fi]);
-            else list.push(fi);
-          }
+          pendingImpls.push(it);
           break;
         }
         default:
           break;
       }
+    }
+  }
+
+  private collectImpl(it: ImplDecl): void {
+    const owner = implOwner(it);
+    for (const m of it.members) {
+      if (m.kind === "ConstDecl") {
+        // P-24：impl 常量按实体分发射体——`impl W<i32>.K`/`impl W<u8>.K` 不同值
+        this.implConstList.push({ impl: it, decl: m });
+        continue;
+      }
+      if (m.kind !== "FnDecl") continue;
+      if (m.body === null) {
+        const ie = this.implInfoOf(it);
+        this.contracts.set(`${owner}.${m.name}`, m);
+        this.contracts.set(`${ie.id}#${m.name}`, m);
+        continue;
+      }
+      let tbl = this.methods.get(owner);
+      if (tbl === undefined) {
+        tbl = new Map();
+        this.methods.set(owner, tbl);
+      }
+      const ie = this.implInfoOf(it);
+      const list = tbl.get(m.name);
+      const fi: FnInfo = { decl: m, owner, js: this.claimJs(`M_${ie.tag}_${ident(m.name)}`, `${ie.id}#${m.name}`), implDecl: it, implId: ie.id };
+      if (list === undefined) tbl.set(m.name, [fi]);
+      else list.push(fi);
     }
   }
 
@@ -1809,7 +1821,7 @@ export class JsGen {
     const tpSet = new Set(d.typeParams.map((tp) => tp.name));
     const pat = patOfType(ownerT, tpSet, this.rawTypeAliases, (n) => this.knownImplHead(n));
     const trait = d.forType !== null ? nomName(d.target) : "";
-    const id = `${trait}|${serPat(pat)}`;
+    const id = `${trait}|${serPat(pat)}${canonImplBoundsSuffix(d, this.boundAliasCtx)}`;
     const tag = `i${this.implEntityN++}`;
     const topArgs = pat.k === "t" ? pat.args : [];
     const tpPos = this.implTypeParamsOf(d).map((tp, i) =>
@@ -5217,9 +5229,14 @@ export class JsGen {
           this.lookup(c.target.target.name) === null &&
           c.target.target.name === "std" &&
           c.target.name === "mem"));
+    const isStdMemIdent = (name: "swap" | "replace" | "take"): boolean =>
+      c.kind === "IdentExpr" &&
+      this.lookup(c.name) === null &&
+      (c.name === `__jn_mem_${name}` ||
+        (c.name === name && (c.declKey === `std::std.mem:${name}` || !this.fns.has(name))));
     if (
       (isMemPath && c.kind === "FieldExpr" && c.name === "swap") ||
-      (c.kind === "IdentExpr" && this.lookup(c.name) === null && (c.name === "__jn_mem_swap" || (c.name === "swap" && !this.fns.has("swap"))))
+      isStdMemIdent("swap")
     ) {
       const guardVars: string[] = [];
       const reserveVars: string[] = [];
@@ -5232,7 +5249,7 @@ export class JsGen {
     }
     if (
       (isMemPath && c.kind === "FieldExpr" && c.name === "replace") ||
-      (c.kind === "IdentExpr" && this.lookup(c.name) === null && (c.name === "__jn_mem_replace" || (c.name === "replace" && !this.fns.has("replace"))))
+      isStdMemIdent("replace")
     ) {
       const guardVars: string[] = [];
       const reserveVars: string[] = [];
@@ -5245,7 +5262,7 @@ export class JsGen {
     }
     if (
       (isMemPath && c.kind === "FieldExpr" && c.name === "take") ||
-      (c.kind === "IdentExpr" && this.lookup(c.name) === null && (c.name === "__jn_mem_take" || (c.name === "take" && !this.fns.has("take"))))
+      isStdMemIdent("take")
     ) {
       const guardVars: string[] = [];
       const reserveVars: string[] = [];

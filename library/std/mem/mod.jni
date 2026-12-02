@@ -18,7 +18,7 @@ test "std.mem swap, replace, and take" {
   swap(mut a, mut b)
   assert(a == 20 && b == 10)
 
-  val old_a: i64 = replace(mut a, own 99)
+  val old_a: i64 = replace(mut a, 99)
   assert(old_a == 20 && a == 99)
 
   var opt: i64? = 42

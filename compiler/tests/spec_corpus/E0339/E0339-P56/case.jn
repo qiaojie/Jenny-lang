@@ -1,0 +1,15 @@
+// case: E0339-P56
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2 规则 ④ 正例，对照 H10）：私有导入模块 pkga.hidden 中的内建标准 Trait impl Clone for Foo 仅凭规则 ④ 对外部包可见并 jrt 实跑断言返回值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import pkga.{Foo}
+
+pub fn good() -> i64 {
+  val f: Foo = Foo { x: 6 }
+  val g: Foo = f.clone()
+  assert(g.x == 6)
+  return g.x
+}
