@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -68,7 +68,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-02 19:51:13 +09:00）
+
+- **做了什么**：这一步只做了动手前的全面摸底与设计，没有写实现代码，也没有碰运行时或内建蓝图。我们把五个复现问题逐一实测确认，查清了全部根因，还在效果推导同一文件里顺带发现两处相邻同源缺口（模块限定类型关联调用被截胡、跨包调用标准库未回退标准库依赖配额），按规程一并纳入连带根治。整套零平行状态表的根治方案和影响面预测已写进任务日志并提交，没有待拍板的分歧，可以交验收线核对放行。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 16m14s · 测试耗时 0s · Token 455.5k（in 389.1k / out 66.3k / think 42.5k / cache 8.46M） · 1 轮
+- **相关产出**：提交 `cba0f28e` · [docs/log/tasks/T-20261202-std-prep-frontend.md](../../../log/tasks/T-20261202-std-prep-frontend.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -76,9 +80,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 16m14s（Agent 16m14s + 测试 0s）
+- **累计 Token 与费用**：agy 455.5k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
