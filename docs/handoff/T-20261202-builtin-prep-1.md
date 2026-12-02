@@ -88,3 +88,12 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261202-builtin-prep-1` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-）
+
+- **选择：** A（(推荐) 按已拍板提案 P-37 v2 §3.5 落 29 个浮点方法（不新增 signum），修正交接单笔误）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-03 02:17:31 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-1_Q1.md`

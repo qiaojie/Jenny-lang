@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
+| T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
 | T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
@@ -24,7 +24,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-builtin-prep-1 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单编写口径与已拍板提案未核对一致：交接单 docs/handoff/T-20261202-builtin | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
-| P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 待处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
+| P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -34,7 +34,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261202-builtin-prep-1 | 规范裁定：完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC- | 待拍板 | — | [decisions/T-20261202-builtin-prep-1_Q1.md](decisions/T-20261202-builtin-prep-1_Q1.md) |
+| Q01 | T-20261202-builtin-prep-1 | 规范裁定：完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC- | 已拍板 | 选 A：按推荐 | [decisions/T-20261202-builtin-prep-1_Q1.md](decisions/T-20261202-builtin-prep-1_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -83,6 +83,12 @@
 - **做了什么**：已完成 Builtin-Prep-1 第 0 步全部触点扫描并提交了设计卡，确认无新增平行状态表、存量语料预计零误伤，同时还顺手定位并规划根治了 32 位浮点链式调用丢精度提示、残留死分支清理和具体视图去重等关键隐患。停下来请您拍板的原因只有一处：本单交接单比您 12 月 2 日拍板的 P-37 提案多写了一个浮点 signum 方法，且规范里尚未定义它在正负零和 NaN 上的行为，按铁律不能私自删减或补增。请您在“按原提案落 29 个方法”或“补入 signum 并锁定 Rust 风格语义”中二选一，拍板后我立刻更新设计卡并送独立核对线放行开写。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 14m25s · 测试耗时 0s · Token 434.9k（in 376.7k / out 58.2k / think 36.2k / cache 9.80M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261202-builtin-prep-1.md](../../../log/tasks/T-20261202-builtin-prep-1.md)
+
+#### 步骤 2：人工决策 Q1（选 A）（2026-12-03 02:17:31 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-1_Q1.md](decisions/T-20261202-builtin-prep-1_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -90,7 +96,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-builtin-prep-1 · Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5）
 
-- **结论**：当前等待你拍板（规范裁定：完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 14m25s（Agent 14m25s + 测试 0s）
 - **累计 Token 与费用**：agy 434.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-1.md) · [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [详细流水](runs/T-20261202-builtin-prep-1.md)
