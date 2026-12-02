@@ -104,6 +104,10 @@ export interface BatchDefaults {
   accept_timeout_sec: number;
   /** 超时后先发消息预警并宽限等待用户操作，超时无操作再自动熔断（默认 1800 秒 = 30 分钟；0 = 立即硬超时） */
   timeout_grace_sec?: number;
+  /** Agent 撞额度上限后同一次调用最多自动等待几次，超出熔断（默认 4；T-20261202-orch-rate-limit-wait） */
+  rate_limit_max_waits?: number;
+  /** 单次额度等待的最长秒数，需要等更久（如周额度）直接熔断（默认 28800 = 8 小时） */
+  rate_limit_max_wait_sec?: number;
   /**
    * 关闭主控回归（T-20261130-skip-regress-switch，用户 2026-11-30 要求）：为 true 时 PREFLIGHT 不跑全量 regress、ACCEPTING 不跑
    * regress --full --with-cli / E16x（preflight 与 --catalog 照跑），供文档设计类任务使用；需要额外测试由验收线自行判断、在报告写明。
@@ -438,7 +442,7 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
   if (!isObj(dIn)) errors.push("defaults 必须是对象");
   else {
     if (isStd) scanPlaintextSecrets(dIn, "defaults", errors);
-    for (const k of ["max_preflight_retries", "max_auto_rework", "max_rework_rounds", "impl_timeout_sec", "accept_timeout_sec", "timeout_grace_sec"] as const) {
+    for (const k of ["max_preflight_retries", "max_auto_rework", "max_rework_rounds", "impl_timeout_sec", "accept_timeout_sec", "timeout_grace_sec", "rate_limit_max_waits", "rate_limit_max_wait_sec"] as const) {
       const v = dIn[k];
       if (v === undefined) continue;
       if (typeof v !== "number" || !Number.isFinite(v) || v < 0) errors.push("defaults." + k + " 必须是非负数字");
@@ -931,6 +935,8 @@ export interface TaskRunState {
    * 只增；与 reworkCount 解耦，不参与 decideAutoRework() 额度计算（铁律 7：reworkCount 永不事后减回）
    */
   baselineTriageRounds?: number;
+  /** 正在等待 Agent 额度恢复（status 显示；拿到回执后清掉；T-20261202-orch-rate-limit-wait） */
+  rateLimitWait?: { cli: string; until: string; message: string; waits: number };
   implSessionId?: string;
   reviewSessionId?: string;
   acceptSessionId?: string;
@@ -1382,6 +1388,8 @@ export interface RunAgentResult {
   timedOutByUser?: boolean;
   /** 回执解析 / 校验失败或进程异常的说明 */
   error?: string;
+  /** Agent CLI 撞上额度上限（没有回执时才判定；T-20261202-orch-rate-limit-wait） */
+  rateLimit?: { message: string; resetAt?: string };
 }
 
 export interface CommandResult {
@@ -1432,7 +1440,7 @@ export interface LarkCard {
 export interface LarkMessage {
   /** 用哪个 Agent 的 webhook 发（协作规范 Agent 表 lark-webhook 列） */
   agentId: string;
-  kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog" | "timeout_warn";
+  kind: "decision" | "meltdown" | "done" | "start" | "handover" | "watchdog" | "timeout_warn" | "rate_limit";
   taskId: string;
   payload: LarkCard;
 }

@@ -326,6 +326,30 @@ export function renderTimeoutWarningCard(o: TimeoutWarningCardOpts): LarkCard {
   return card("【运行超时预警 / 🟠】" + o.taskId + " · " + o.stageLabel, "orange", [md(lines.join("\n"))]);
 }
 
+export interface RateLimitCardOpts {
+  taskId: string;
+  stageLabel: string;
+  agentSummary: string;
+  /** CLI 原始提示 */
+  message: string;
+  /** 自动续跑时刻（本地时间文本） */
+  untilText: string;
+  waits: number;
+  maxWaits: number;
+  planPath: string;
+}
+
+/** 额度上限 🟠 等待卡（T-20261202-orch-rate-limit-wait）：不熔断，到点自动续跑 */
+export function renderRateLimitCard(o: RateLimitCardOpts): LarkCard {
+  const lines = [
+    "**当前状态**：" + o.agentSummary + " 撞上额度上限（" + stripCodeAndDiff(o.message).text.replace(/\n/g, " ") + "），已暂停调用，**不算返工、不熔断**。",
+    "**自动续跑**：编排器将在 **" + o.untilText + "** 后续接原会话继续（第 " + o.waits + " 次等待，上限 " + o.maxWaits + " 次）。",
+    "**需要立即处理**：停掉后台进程，或 `node tools/orchestrator.ts abort " + o.taskId + " --reason \"…\"`。",
+    "**实时进度**：" + o.planPath,
+  ];
+  return card("【额度上限 · 自动等待 / 🟠】" + o.taskId + " · " + o.stageLabel, "orange", [md(lines.join("\n"))]);
+}
+
 /** 看门狗 / 崩溃 🔴 报警卡 */
 export function renderWatchdogCard(o: WatchdogCardOpts): LarkCard {
   const lines = [

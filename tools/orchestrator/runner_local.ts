@@ -198,13 +198,22 @@ export function claudeTranscriptPath(cwd: string, sessionId: string, home: strin
   return join(home, ".claude", "projects", cwd.replace(/[^A-Za-z0-9]/g, "-"), sessionId + ".jsonl");
 }
 
-/** 从 claude 会话记录（JSONL）里取最后一次 StructuredOutput 工具调用的入参；没有返回 undefined */
-export function lastStructuredOutput(jsonl: string): unknown {
+/**
+ * 从 claude 会话记录（JSONL）里取最后一次 StructuredOutput 工具调用的入参；没有返回 undefined。
+ * sinceMs：只认 timestamp 不早于该时刻的行（本次调用开始时刻），没有 timestamp 的行不认——
+ * 续接会话时历史里有上一步的回执，不能拿来当本步回执（T-20261202-orch-rate-limit-wait）。
+ */
+export function lastStructuredOutput(jsonl: string, sinceMs?: number): unknown {
   let last: unknown;
   for (const line of jsonl.split("\n")) {
     if (!line.includes("StructuredOutput")) continue;
     const m = tryJson(line);
     if (typeof m !== "object" || m === null) continue;
+    if (sinceMs !== undefined) {
+      const ts = (m as Record<string, unknown>)["timestamp"];
+      const at = typeof ts === "string" ? Date.parse(ts) : NaN;
+      if (!Number.isFinite(at) || at < sinceMs) continue;
+    }
     const msg = (m as Record<string, unknown>)["message"];
     const content = typeof msg === "object" && msg !== null ? (msg as Record<string, unknown>)["content"] : undefined;
     if (!Array.isArray(content)) continue;
@@ -221,12 +230,100 @@ export const TRANSCRIPT_FALLBACK_FRICTION = "【流程摩擦·编排器】claude
  * 回执兜底：最终输出解析失败时，按会话记录找最后一次 StructuredOutput 回执（只用于 claude，且要有 sessionId）。
  * 成功时在 process_friction 末尾追加一条说明，便于用户与验收线看到这次回退。
  */
-export function receiptFromTranscript(jsonl: string): AgentReceipt | undefined {
-  const raw = lastStructuredOutput(jsonl);
+export function receiptFromTranscript(jsonl: string, sinceMs?: number): AgentReceipt | undefined {
+  const raw = lastStructuredOutput(jsonl, sinceMs);
   if (raw === undefined) return undefined;
   const n = normalizeReceipt(raw);
   if (n.receipt === undefined) return undefined;
   return { ...n.receipt, process_friction: [...(n.receipt.process_friction ?? []), TRANSCRIPT_FALLBACK_FRICTION] };
+}
+
+// ---------------------------------------------------------------------------
+// 额度上限识别（T-20261202-orch-rate-limit-wait）
+// ---------------------------------------------------------------------------
+
+export interface RateLimitInfo {
+  /** CLI 给出的原始提示（如 “You've hit your 5-hour limit · resets 10:20pm (Asia/Tokyo)”） */
+  message: string;
+  /** 解析出的恢复时刻（ISO）；解析不出时缺省 */
+  resetAt?: string;
+}
+
+const MONTHS: Readonly<Record<string, number>> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+
+/** 某时区在 UTC 时刻 t 的墙钟（年月日时分），用来算时区偏移 */
+function wallParts(t: number, tz: string): { y: number; mo: number; d: number; h: number; mi: number } {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(t));
+  const g = (k: string): number => Number(parts.find((p) => p.type === k)?.value);
+  return { y: g("year"), mo: g("month"), d: g("day"), h: g("hour"), mi: g("minute") };
+}
+
+/** 时区 tz 的墙钟时刻 → UTC 毫秒（按偏移两次校正，覆盖夏令时切换） */
+function wallToUtc(y: number, mo: number, d: number, h: number, mi: number, tz: string): number {
+  const guess = Date.UTC(y, mo - 1, d, h, mi);
+  const off = (t: number): number => { const w = wallParts(t, tz); return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi) - t; };
+  let t = guess - off(guess);
+  t = guess - off(t);
+  return t;
+}
+
+/**
+ * 解析 “resets 10:20pm (Asia/Tokyo)” / “resets 8pm (Asia/Tokyo)” / “resets Dec 5, 3pm (Asia/Tokyo)”。
+ * 只给钟点时取 now 之后最近的那个时刻；给了月日时取不早于 now 前一天的那一年。解析不出（含时区名无效）返回 undefined。
+ */
+export function parseResetAt(text: string, now: Date): string | undefined {
+  const m = /resets\s+(?:([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([^)]+)\)/i.exec(text);
+  if (m === null) return undefined;
+  let h = Number(m[3]) % 12;
+  if (m[5]!.toLowerCase() === "pm") h += 12;
+  const mi = m[4] === undefined ? 0 : Number(m[4]);
+  const tz = m[6]!.trim();
+  try {
+    const nowMs = now.getTime();
+    const w = wallParts(nowMs, tz);
+    if (m[1] !== undefined) {
+      const mo = MONTHS[m[1].toLowerCase()];
+      if (mo === undefined) return undefined;
+      const d = Number(m[2]);
+      let t = wallToUtc(w.y, mo, d, h, mi, tz);
+      if (t < nowMs - 86_400_000) t = wallToUtc(w.y + 1, mo, d, h, mi, tz);
+      return new Date(t).toISOString();
+    }
+    let t = wallToUtc(w.y, w.mo, w.d, h, mi, tz);
+    if (t <= nowMs) t = wallToUtc(w.y, w.mo, w.d + 1, h, mi, tz);
+    return new Date(t).toISOString();
+  } catch {
+    return undefined;
+  }
+}
+
+/** agy（Gemini）额度提示的初版匹配：尚无真实样本，收到后再收紧 */
+const AGY_RATE_LIMIT_RE = /\b429\b|RESOURCE_EXHAUSTED|quota|rate[ _-]?limit/i;
+
+/**
+ * 识别 Agent CLI 的额度上限。只在没有解析出合法回执时调用（回执正文里提到 429 不算）。
+ * claude：信封 is_error 且 api_error_status 429 / api_error_type rate_limit_error / api_error usage_limit_reached 任一。
+ */
+export function detectRateLimit(stdout: string, stderr: string, cli: AgentCli, now: Date): RateLimitInfo | undefined {
+  if (cli !== "claude" && cli !== "agy") return undefined;
+  if (cli === "claude") {
+    const j = extractJson(stdout);
+    if (typeof j !== "object" || j === null) return undefined;
+    const env = j as Record<string, unknown>;
+    if (env["is_error"] !== true) return undefined;
+    const hit = env["api_error_status"] === 429 || env["api_error_type"] === "rate_limit_error" || env["api_error"] === "usage_limit_reached";
+    if (!hit) return undefined;
+    const message = typeof env["result"] === "string" && env["result"] !== "" ? env["result"] : String(env["api_error"] ?? env["api_error_type"] ?? "rate_limit");
+    const resetAt = parseResetAt(message, now);
+    return { message, ...(resetAt === undefined ? {} : { resetAt }) };
+  }
+  const text = stdout + "\n" + stderr;
+  const m = AGY_RATE_LIMIT_RE.exec(text);
+  if (m === null) return undefined;
+  const line = text.split("\n").find((l) => AGY_RATE_LIMIT_RE.test(l)) ?? m[0];
+  const message = line.trim().slice(0, 300);
+  const resetAt = parseResetAt(text, now);
+  return { message, ...(resetAt === undefined ? {} : { resetAt }) };
 }
 
 // ---------------------------------------------------------------------------
@@ -431,6 +528,8 @@ export class LocalRunner implements WorkerRunner {
       return { code: 127, rawLogPath, error: "找不到命令 " + opts.cli + "（PATH 与 ~/.local/bin 里都没有）" };
     }
     const inv = buildAgentInvocation(opts, bin);
+    // 会话记录兜底只认本次调用开始之后的回执（留 2 秒余量给时钟取整）
+    const startedMs = Date.now() - 2000;
     if (tag?.taskId !== undefined) clearTimeoutAction(this.repoRoot, tag.taskId);
     const pollFn = opts.pollTimeoutAction ?? (tag?.taskId !== undefined ? () => consumeTimeoutAction(this.repoRoot, tag.taskId) : undefined);
     const r = await capture(inv.bin, inv.args, {
@@ -446,12 +545,15 @@ export class LocalRunner implements WorkerRunner {
     const parsed = parseAgentOutput(r.stdout, opts.cli);
     const sidForFallback = parsed.sessionId ?? opts.sessionId;
     if (parsed.receipt === undefined && !r.timedOut && opts.cli === "claude" && sidForFallback !== undefined) {
-      const tp = claudeTranscriptPath(opts.cwd, sidForFallback);
+      // 会话记录在子进程的 HOME 下（与 claude 自身一致；测试可经 env.HOME 指向临时目录）
+      const tp = claudeTranscriptPath(opts.cwd, sidForFallback, this.env["HOME"] ?? homedir());
       if (existsSync(tp)) {
-        const fb = receiptFromTranscript(readFileSync(tp, "utf8"));
+        const fb = receiptFromTranscript(readFileSync(tp, "utf8"), startedMs);
         if (fb !== undefined) { parsed.receipt = fb; parsed.errors = []; }
       }
     }
+    // 额度上限：只在既没有最终回执、也没有本次调用内的会话记录回执时认定（本次已交回执就照常收单，不再等待）
+    const rateLimit = parsed.receipt === undefined && !r.timedOut ? detectRateLimit(r.stdout, r.stderr, opts.cli, new Date()) : undefined;
     if (parsed.receipt !== undefined) writeFileSync(base + ".receipt.json", redact(JSON.stringify(parsed.receipt, null, 2)) + "\n");
     const res: RunAgentResult = { code: r.code, rawLogPath };
     if (parsed.sessionId !== undefined) res.sessionId = parsed.sessionId;
@@ -466,6 +568,7 @@ export class LocalRunner implements WorkerRunner {
       return res;
     }
     if (parsed.receipt !== undefined) res.receipt = parsed.receipt;
+    else if (rateLimit !== undefined) { res.rateLimit = rateLimit; res.error = "额度上限：" + rateLimit.message; }
     else res.error = r.code !== 0 ? "进程退出码 " + r.code + "；" + parsed.errors.join("；") : "回执无效：" + parsed.errors.join("；");
     return res;
   }
