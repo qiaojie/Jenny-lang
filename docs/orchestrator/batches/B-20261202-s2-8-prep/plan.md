@@ -14,7 +14,7 @@
 | T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
 | T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
 | T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
-| T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
+| T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -275,7 +275,7 @@
 
 #### T-20261202-s2-8-4-next03-sync-closeout · S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：0s
 - **累计 Token 与费用**：暂无遥测记录
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [详细流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md)
