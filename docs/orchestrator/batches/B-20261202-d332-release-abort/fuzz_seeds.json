@@ -17,6 +17,12 @@
       "task_id": "T-20261202-d332-release-abort",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-02T04:32:31.577Z"
+    },
+    {
+      "seed": 377809002,
+      "task_id": "T-20261202-d332-release-abort",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-02T05:14:32.447Z"
     }
   ]
 }
