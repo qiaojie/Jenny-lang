@@ -3,7 +3,8 @@
   "last": {
     "D": 341,
     "T": 18,
-    "G": 48
+    "G": 48,
+    "AF": 1
   },
   "allocations": [
     {
@@ -464,6 +465,15 @@
       "task": "T-20261202-p36-p37-redteam-review",
       "at": "2026-12-02T03:27:38.488Z",
       "note": "P-36 & P-37 independent red-team review findings"
+    },
+    {
+      "prefix": "AF",
+      "ids": [
+        "AF1"
+      ],
+      "task": "T-20261202-p36-p37-redteam-review",
+      "at": "2026-12-02T04:24:05.454Z",
+      "note": "P37-Q1 as_slice跟随宿主可变权限与as_mut_slice并存语法摩擦观察项"
     }
   ]
 }
