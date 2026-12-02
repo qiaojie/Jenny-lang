@@ -8,6 +8,8 @@
 
 ## 1. 马上要做
 
+- [ ] Wave 2 流程摩擦收口（手动工具单，[交接单](../handoff/T-20261202-orch-wave2-friction.md)，2026-12-02 用户确认“补充门禁，优化提示词和 SOP”）：fuzz GC 审计缺陷进主控事实与基线重放、长命令超时、合并步 `*-check` 命令、`impact_scan` 预测口径、交接单与工具口径、验收工作树外的决策单、钩子克隆分支。`claude-code` 已在分支 `T-20261202-orch-wave2-friction`（`0e6b100c`）自检通过，**待 `claude-acceptance` 独立验收**；验收通过后由用户在编排器空闲时合入 `develop`
+- [ ] `fuzz` 增 `gc` 与故障注入算子（铁律 5 结构方案，[交接单](../handoff/T-20261202-fuzz-gc-fault-ops.md)）：**开跑前待用户确认** 3 项（时间放在 `S2.8` 复验前还是后、默认档还是选开档、执行方），依赖上一单合入
 - [ ] `D342` 健全性小单（🔴 Major，基线既有）：控制流壳（`if` / `match` / `catch`）臂尾不带 `own` 的 `UniqueMove` 具名绑定，检查器既不报 `E0211` 也不置 `moved`，`jrt` 运行期报 `READ_MOVED`。`T-20261112-dropeff-inference` 第 0 步核对发现，用户 2026-12-02 定另行排期、不随 `D133`；修法口径（报 `E0211` 还是置 `moved`）开工前先请用户确认，修时回归 `E0204-N13` / `P14`。待起草交接单（[台账](../ledger/compiler.md#d342)）
 
 ## 2. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层
