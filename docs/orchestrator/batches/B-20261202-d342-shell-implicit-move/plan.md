@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
+| T-20261202-d342-shell-implicit-move | 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-d342-shell-implicit-move | [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [流水](runs/T-20261202-d342-shell-implicit-move.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -77,6 +77,12 @@
 - **做了什么**：这一步只审 D342 的修复方案：if/match/catch 和 ?? 这类“分支取值”写法会悄悄把资源搬走，运行时出现读已移走或重复释放。方案只改所有权检查器，把这些位置统一接到一个判定入口，用户 Q1 选的 A 也已落实，结构上没有问题，可以开工。我在 /tmp 用临时探针抽查了一下，发现一个回归风险：分支某臂是 die() 这类永不返回的调用时，原来按“到此为止”处理，新方案容易丢掉这个判断，导致后面的代码被误报。另外还有几项口径要写清楚，比如语句位的 catch 和 return 里的 ?? 都要写 own。这些都写进补充要求带给实施方，编码时一并验证。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m12s · 测试耗时 0s · Token 3.36M（in 72 / out 23.2k / think 14.6k / cache 3.22M） · $1.97 · 39 轮
 - **相关产出**：提交 `10d94ae3` · [docs/handoff/T-20261202-d342-shell-implicit-move.md](../../../handoff/T-20261202-d342-shell-implicit-move.md)
+
+#### 步骤 5：编码与自检（2026-12-03 03:06:53 +09:00）
+
+- **做了什么**：已按你拍板的方案 A 根治 D342：所有产值控制流壳（if / match / catch）和可空短路（?? / coalesce）都已收口到同一套所有权消费规则，漏写 own 或返回借用绑定会被静态拦住，return 里的拥有绑定仍免写 own，同时还把 ?? 改成真正的短路合流，顺带堵住了自定义 drop 效果推导的一处漏报和两处误报。提交态干净导出副本上全量回归 45/45 全绿、全仓 7,382 个文件影响面预扫 0 预测外变化、新种子 684224000 常规与压力模糊测试 0 缺陷，4 刀撤回变异全部变红，preflight 退出码 0，已移交独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 41m25s · 测试耗时 0s · Token 277.8k（in 215.2k / out 62.6k / think 19.1k / cache 30.97M） · 3 轮
+- **相关产出**：提交 `d21a71c7` · [docs/log/tasks/T-20261202-d342-shell-implicit-move.md](../../../log/tasks/T-20261202-d342-shell-implicit-move.md) · [docs/handoff/T-20261202-d342-shell-implicit-move.md](../../../handoff/T-20261202-d342-shell-implicit-move.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -84,11 +90,15 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d342-shell-implicit-move · 根治 D342（🔴 Major）：控制流壳（if/match/catch）与可空短路（?? / coalesce）隐式移交 UniqueMove 绑定的所有权消费收口
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 27m27s（Agent 27m27s + 测试 0s）
-- **累计 Token 与费用**：agy 526.0k · claude 3.36M ($1.97)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h8m（Agent 1h8m + 测试 0s）
+- **累计 Token 与费用**：agy 803.7k · claude 3.36M ($1.97)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d342-shell-implicit-move.md) · [交接单](../../../handoff/T-20261202-d342-shell-implicit-move.md) · [详细流水](runs/T-20261202-d342-shell-implicit-move.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - 语句丢弃位 catch 对 UniqueMove 具名绑定缺 own 静态报 E0211（E0211-N105），补齐 (own r) catch _ { own r2 }; 后正常运行 0 违例（E0211-P21），void ! E 与 i64 ! NErr 不受影响。
+  - 同步更新了 compiler/tests/sema/run_tests.ts:825-875 中 2 条早期 M1 ?? return/break/continue 夹具（原夹具直接把只读 heap? Node 无 own 传入 ??，属 D342 漏洞形态），改用 own x / i64? 后保持原测试意图并恢复 E9 全绿。
+  - && / || 逻辑短路分支强制 effDest="discard" 后不再向 D133 tmps 登记布尔分支 fwd 项，不影响析构记账；?? 真短路分支同步修复 (own o) ?? (own r2) 的 D133 E0204 漏报与 return if 双边/臂内局部返还的 2 处 E0204 误报。
+  - 第 0 步外围审计新登记的 4 项基线独立 🔴 Major 台账 D359～D362（PropagateExpr、gen.ts 无分号嵌套丢弃块尾、val 解构临时、catch 栈 dyn 临时）未混入本单，请单独高优排期。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 T-20261202-d342-shell-implicit-move.md / §用户已定第 2 条要求 return 位 catch 成功边免写 own 且 §3 禁止修改 gen.ts / 实测 gen.ts:4212-4213 对 CatchExpr.inner 恒发 rt.use 复制导致两条要求互斥且放行必现 [UAF] / 已在第 0 步写明实测证据并挂 Q1 触发 NEED_HUMAN 请用户拍板。
 <!-- ORCH:END:human_summary -->

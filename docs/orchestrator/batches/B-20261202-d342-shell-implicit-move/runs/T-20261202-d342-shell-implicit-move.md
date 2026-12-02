@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-d342-shell-implicit-move.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-d342-shell-implicit-move
-- 工作分支：orch/T-20261202-d342-shell-implicit-move；最新提交：10d94ae3
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 27m27s（Agent 27m27s + 测试 0s）；消耗：agy 526.0k · claude 3.36M ($1.97)
+- 工作分支：orch/T-20261202-d342-shell-implicit-move；最新提交：2cafc180
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h8m（Agent 1h8m + 测试 0s）；消耗：agy 803.7k · claude 3.36M ($1.97)
 
 ## 状态迁移
 
@@ -18,10 +18,18 @@
 | 2026-12-03 02:19:37 +09:00 | BLOCKED_HUMAN | STEP0_IMPL | 决策 Q1：选 A，续跑（→ STEP0_IMPL）；按推荐 |
 | 2026-12-03 02:21:03 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 191bd91f 并推送 |
 | 2026-12-03 02:25:22 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-03 03:06:53 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d21a71c7 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 语句丢弃位 catch 对 UniqueMove 具名绑定缺 own 静态报 E0211（E0211-N105），补齐 (own r) catch _ { own r2 }; 后正常运行 0 违例（E0211-P21），void ! E 与 i64 ! NErr 不受影响。
+- 同步更新了 compiler/tests/sema/run_tests.ts:825-875 中 2 条早期 M1 ?? return/break/continue 夹具（原夹具直接把只读 heap? Node 无 own 传入 ??，属 D342 漏洞形态），改用 own x / i64? 后保持原测试意图并恢复 E9 全绿。
+- && / || 逻辑短路分支强制 effDest="discard" 后不再向 D133 tmps 登记布尔分支 fwd 项，不影响析构记账；?? 真短路分支同步修复 (own o) ?? (own r2) 的 D133 E0204 漏报与 return if 双边/臂内局部返还的 2 处 E0204 误报。
+- 第 0 步外围审计新登记的 4 项基线独立 🔴 Major 台账 D359～D362（PropagateExpr、gen.ts 无分号嵌套丢弃块尾、val 解构临时、catch 栈 dyn 临时）未混入本单，请单独高优排期。
 
 ## 流程摩擦
 
