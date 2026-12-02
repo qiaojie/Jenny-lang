@@ -52,3 +52,8 @@
 - 发现于：ACCEPTING，2026-12-02 23:11:49 +09:00
 - 现象：验收线退回：compiler/src/module/package.ts buildVisibleImplFilter：按 surface/02 §4.3 规则 ③ 补位置条件——对每个经花括号 pub import 重导出的用户类型，同时记录其定义模块与重导出链上经过的模块，只有 impl 所在模块属于这组模块时才放行。；照留出探针 docs/tests/2026-12-02_std_prep_frontend_acceptance_probes/h01 加 spec_corpus 反例：impl 写在门面私有导入的第三个模块里，外部包调用须报 E0339；照 h01p 加正例：impl 写在类型的定义模块里，外部包接受且 run 断言返回值。；照留出探针 h10 加 spec_corpus 正例锁住规则 ④：私有导入模块里的 impl Clone for Foo，外部包 f.clone() 接受且 run 断言返回值（第 1 条修好后只能靠规则 ④ 放行）。；分别把规则 ③、④ 改为恒假做撤回变异，确认新语料变红并记进任务日志；同步更新 regression_catalog.md 的语料计数。
 
+## P11：流程摩擦
+
+- 发现于：ACCEPTING，2026-12-02 23:54:01 +09:00
+- 现象：【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在提案卷首最新一条“> **状态**”行末尾追加已验收，但 P-36 卷首的状态行是列表项“- **状态（…）：**”，而 accept_rules.ts 只允许改以“> **状态”开头的行；改了会被判越界，所以只改了提案总表一行，卷首留给波次出口核对。
+

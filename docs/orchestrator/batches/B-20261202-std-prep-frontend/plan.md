@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
+| T-20261202-std-prep-frontend | std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261202-std-prep-frontend | [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [流水](runs/T-20261202-std-prep-frontend.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -31,6 +31,7 @@
 | P08 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮补充第 2 条要求按决策 Q2 处理验收线写入越界，但决策单 T-20261202-st | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P09 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 2 要求测 use pkg.{Item as Alias} 导入重 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 | P10 | T-20261202-std-prep-frontend | 验收线退回：compiler/src/module/package.ts buildVisibleImplFilter：按 surface/02 §4.3 规则 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
+| P11 | T-20261202-std-prep-frontend | 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在提案卷首最新一条“> **状态**”行末尾追加已验收，但 P-36 卷首的状态行 | 低 | 已处理 | [issues/T-20261202-std-prep-frontend.md](issues/T-20261202-std-prep-frontend.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -143,6 +144,24 @@
 - **做了什么**：主控预检与全量 regress 全部通过（44/44），已推送工作分支 orch/T-20261202-std-prep-frontend。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m1s
 - **相关产出**：提交 `4f1d038e`
+
+#### 步骤 12：验收前合并基准并解冲突（1 个文件）（2026-12-02 23:31:29 +09:00）
+
+- **做了什么**：develop 分支新合入了运行期计数分析器（JrtProfiler A1）。合并时只有回归门禁清单 regression_catalog.md 冲突，而且两边改的是不同行。E43（导入方向守卫）这行本单没动，用 develop 的新数字（扫描 25 个文件、自检 30 项）；E44（降级层单测）这行 develop 没动，保留本单补的 D339 实测记录；develop 新加的 E45 行原样保留。合并后自己跑了类型检查、四个一致性检查、规范语料、运行测试和守卫，全部通过，可以交主控做全量实测。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m1s · 测试耗时 0s · Token 2.25M（in 18 / out 4.1k / think 325 / cache 2.23M） · $0.69 · 10 轮
+- **相关产出**：提交 `da97488f`
+
+#### 步骤 13：独立返工复核（PASS_WITH_NOTES）（2026-12-02 23:54:02 +09:00）
+
+- **做了什么**：上一轮退回的问题已修好：隐藏模块里给公开类型写的 Trait 实现，现在外部包确实看不到了。实施方补了 4 条测试，我把对应规则逐条撤掉，每次都有测试准确报错，说明这些规则被锁住了。我另写了 3 个新场景（整体导入、另一条重导出路径、整模块重导出），表现都和规范一致，全量回归 45 项也全部通过。本单按已验收收尾；上一轮登记的两个旧问题（D350、D351）与本单无关，仍留在台账等后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m24s · 测试耗时 19m7s · Token 5.52M（in 38 / out 17.9k / think 3.2k / cache 5.45M） · $1.88 · 21 轮
+- **相关产出**：提交 `3c0be575` · [docs/tests/2026-12-02_std_prep_frontend_acceptance_probes/rework/r1/Tapestry.toml](../../../tests/2026-12-02_std_prep_frontend_acceptance_probes/rework/r1/Tapestry.toml)（共 31 个探针文件） · [docs/tests/2026-12-02_std_prep_frontend_acceptance_rework.md](../../../tests/2026-12-02_std_prep_frontend_acceptance_rework.md) · [docs/handoff/T-20261202-std-prep-frontend.md](../../../handoff/T-20261202-std-prep-frontend.md)
+
+#### 步骤 14：合入本地 develop 并关闭（2026-12-02 23:54:04 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（cdea73ab，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `cdea73ab`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -150,11 +169,11 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-std-prep-frontend · std Phase 1.1 前端清障（Std-Prep-Frontend）：根治 D339（WHITE_BOX 收紧与非 STD_TAGS std.* 效果边）与 D340（配对双固有 impl 实体键 ICE、门面私有导入隔离与 std.mem 测试段）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h8m（Agent 1h47m + 测试 21m4s）
-- **累计 Token 与费用**：agy 1.34M · claude 19.86M ($10.49)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h33m（Agent 1h53m + 测试 40m11s）
+- **累计 Token 与费用**：agy 1.34M · claude 27.64M ($13.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-std-prep-frontend.md) · [交接单](../../../handoff/T-20261202-std-prep-frontend.md) · [详细流水](runs/T-20261202-std-prep-frontend.md)
-- **需你留意的任务事项（共 9 项）**：
+- **需你留意的任务事项（共 15 项）**：
   - 严守不改 compiler/runtime/* 边界：compiler/runtime/gc_rt.ts 中 RuntimeGcTypeDesc 仍保留 VecDeque/HashMap/LruCache 超集，gc_typeinfo.ts 收紧为 Vec/SlotBuf 后为其严格子类型，留待后续 runtime 串行队列窗口清理。
   - 同触点连带根治 2 项（满足 SOP §4.3 四门槛）：effect_inferencer.ts 补齐 mod.Type.f 与成员导入类型关联调用 modTypeAssoc，并将 Gate 1b 普通跨包调用边统一复用 dropEdgeGrant 收口台账 D346（不触碰 D344）。
   - 归档只读探针 docs/tests/2026-12-02_p36_p37_review_probes/p36/r17_effect_std_probe.mjs 写于 D133 之前、以旧 1 参调用 inferEffects(pkg)；未改归档文件，已在 compiler/tests/sema/dropeff_tests.ts 按现行 2 参接口完整固化 r17 全部断言。
@@ -164,10 +183,17 @@
   - develop 给 D335/D337/D338/D339/D342 五条台账加了“Wave 2 出口延期”状态；其中 D339 本单已修，合并后的状态轨迹是延期在前、已修（待验收线关闭）在后，验收关闭时要一起处理。
   - 决策 Q1 选 A（四条可见性规则只用于跨包，同包维持传递可见），实施提交在 surface/02 新增了 8 行；本步没核对内容，留到正式验收。
   - 在验收必改清单要求的三条语料（E0339-N198、E0339-P55、E0339-P56）之外，额外补齐了 E0339-P57 锁死规则 ③ 的三层重导出链中间模块场景（撤回重导出链仅保留定义模块时单独变红）。
-- **流程摩擦（供后续优化流程，共 5 项）**：
+  - 这次合入的 develop 带进了 compiler/runtime（jrt.ts、gc_rt.ts、arena_rt.ts、新增 profiler.ts）的改动，都是 JrtProfiler A1 的内容，本单自己的提交没有改 runtime；做越界核查时要按“相对 merge-base、只看本单提交”的口径判断。
+  - 合并后语料数从 2889 条变成 2893 条（run 2871/2871），增加的语料来自本单返工补的规则 ③/④ 语料锁和 develop 侧的变化，正式验收时以主控实测为准。
+  - D350（跨包同名 Trait 方法运行期分派错实现）与 D351（字面量 str 上的用户 Trait 方法运行期未定义）是上一轮登记的基线既有缺陷，仍开放，留后续单。
+  - D346 交接单没有点名，但它由本单连带根治，台账也写着“待验收线关闭”，本轮一并按“已验收（根本）”收尾。
+  - P-36 只在提案总表一行追加了已验收；卷首状态行是列表项格式，不在可写范围内，需在波次出口核对时补写。
+  - 提醒：规则 ③ 的重导出链遍历在菱形重导出图上会重复走路径，目前没有可见耗时，门面层级变深后可考虑记忆化。
+- **流程摩擦（供后续优化流程，共 6 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单『规范变更级别』写明只同步 next/02 §5.1 第 8 行和 core/04 §5.2，但铁律 3 要求受影响的规范同批切换，而 next/03 第 506、717 行和 core/05 第 89 行同样列出这三个容器为白盒，两条要求互相冲突；本轮在 step0_notes 中按铁律 3 裁断为同批同步措辞。
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单把 D340 #2 的私有 import 隔离写成『用户已定』，但没有给出可见性规则的规范落点，也没有安排规范条文更新；实施方因此只能自拟规则，同时把『待用户裁定项』写成『无』。验收线只能在第 0 步改判 NEED_HUMAN 补裁定。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】【流程摩擦·编排器】claude 最终输出不是合法回执（会话交回执后又继续了一轮），主控改用会话记录里最后一次 StructuredOutput 回执；该回执之后若还有提交，以工作分支实际 HEAD 为准。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】本轮补充第 2 条要求按决策 Q2 处理验收线写入越界，但决策单 T-20261202-std-prep-frontend_Q2.md 不在验收 worktree 中，看不到上一轮越界的具体文件，只能按提示词列出的可写范围逐项自查后提交。
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §3 维度 2 要求测 use pkg.{Item as Alias} 导入重命名，现行文法不支持（报 E0105），只能改测不带重命名的成员导入。
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】提示词要求在提案卷首最新一条“> **状态**”行末尾追加已验收，但 P-36 卷首的状态行是列表项“- **状态（…）：**”，而 accept_rules.ts 只允许改以“> **状态”开头的行；改了会被判越界，所以只改了提案总表一行，卷首留给波次出口核对。
 <!-- ORCH:END:human_summary -->
