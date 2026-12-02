@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
+| T-20261201-jrt-profiler-a1 | JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261201-jrt-profiler-a1 | [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [流水](runs/T-20261201-jrt-profiler-a1.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -115,6 +115,24 @@
 - **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261201-jrt-profiler-a1。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5m9s
 - **相关产出**：提交 `983406a2`
+
+#### 步骤 9：验收前合并基准并解冲突（1 个文件）（2026-12-02 21:05:12 +09:00）
+
+- **做了什么**：验收前要先把最新的 develop 合进本单分支，只有回归清单文档一处冲突：双方都在同几行表格里补了说明或实测记录。我把两边的内容都留下了：本单新加的说明（守卫扩展到 runtime 目录、新增 E45 分析器单测）保留，develop 新登记的 Wave 2 出口实测记录也保留，按时间顺序排好。develop 这次合进来的全是文档和台账，没有代码改动。合并后清单核对、四个真值源检查、两道守卫和分析器单测（14/14）都通过。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 1m15s · 测试耗时 0s · Token 2.40M（in 20 / out 5.5k / think 1.2k / cache 2.37M） · $0.82 · 11 轮
+- **相关产出**：提交 `0d9b2b10`
+
+#### 步骤 10：独立返工复核（PASS_WITH_NOTES）（2026-12-02 21:19:18 +09:00）
+
+- **做了什么**：上一轮退回，是因为有两处“防止重复计数”的逻辑删掉后测试照样全绿。这轮实施线只补了测试、没改实现，我把这两处逻辑重新删掉试了一遍，现在测试都会立刻报错，说明锁住了。全量回归 45 项、新种子模糊测试、全语料开关对照和命令行逐字符对照也都通过，所以这单验收通过。还有几条要留意的事，不影响合入：同一次运行里一条测试超时会把共享的计步预算用完，后面的测试也会跟着超时，后续做测试工具时要考虑。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m7s · 测试耗时 11m57s · Token 1.90M（in 14 / out 9.4k / think 657 / cache 1.86M） · $0.80 · 8 轮
+- **相关产出**：提交 `35e494ec` · [docs/tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md](../../../tests/2026-12-02_jrt_profiler_a1_acceptance_rework.md) · [docs/handoff/T-20261201-jrt-profiler-a1.md](../../../handoff/T-20261201-jrt-profiler-a1.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-02 21:19:20 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（9d8ca16d，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `9d8ca16d`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -122,12 +140,17 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261201-jrt-profiler-a1 · JrtProfiler 切片 A1：jrt 旁路 T1/T2 抽象机计数账本（含 Vec 几何容量模型）、runOneInner 异常隔离边界、jenny run --profile 与 runtime/ E37 状态守卫
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h41m（Agent 1h27m + 测试 14m45s）
-- **累计 Token 与费用**：agy 1.51M · claude 9.05M ($5.45)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h57m（Agent 1h30m + 测试 26m42s）
+- **累计 Token 与费用**：agy 1.51M · claude 13.35M ($7.07)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261201-jrt-profiler-a1.md) · [交接单](../../../handoff/T-20261201-jrt-profiler-a1.md) · [详细流水](runs/T-20261201-jrt-profiler-a1.md)
-- **需你留意的任务事项（共 3 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 交接单 §5 第 2 条括号中笔误写作“新增 E44”，按第 0 步核对裁断及当前 HEAD 实测统一登记为 E45，并已同步更新 regress.ts、regression_catalog.md 与 MEMORY.md §5。
   - 按第 0 步核对补充第 4 条，将新建 compiler/runtime/profiler.ts 纳入 E43 lower_import_guard.ts（RT_ISOLATED_FILES、collectManagedFiles 与 1 条 --self-test 反例），由常驻门禁锁死 FC-PROF-7 零 src/ 导入防线。
   - 实施阶段新种子 fuzz 已按本批次号段 [339000000, 339001000) 分配 339000000 并登记于 docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json（未修改全局 docs/tests/fuzz_seeds.json），验收轮请从 339000001 顺延。
+  - 这次合进来的 develop 改动只有文档、台账、提案状态和 fuzz 种子登记，没有改 compiler/，所以合并不影响本单代码。
+  - 同一次 jenny run 里所有测试共享一个计步预算（基线既有设计），一条超时会让后面需要计步的测试全部超时；切片 B 做测试工具时需要另行决定是否给每条测试单独预算。
+  - 触发宿主栈溢出的测试，累计步数会随 JIT 栈深浮动 1 层（基线同样如此），它们的 profile 步数不保证逐字段确定。
+  - aggCopyInstances 的口径已由 E45 用例 4e 锁定：外层按值复制计 1 次，子槽数计全部层级；以后要改口径时，需要同步改这条测试。
+  - 本单没有点名台账或落地提案，不需要做状态收尾，也没有新登记的台账。
 <!-- ORCH:END:human_summary -->
