@@ -164,3 +164,13 @@
   - `node tools/regress.ts`：**44 / 44 通过**（186.9s）；`node tools/regress.ts --catalog`：**309 / 309 一致**；
   - `patch_census.py`：`67 / 27 / 9 / 277 / 125 / 41 / 10`（净变化 `+0`）；
   - 详细记录见任务日志 [`docs/log/tasks/T-20261202-std-prep-frontend.md`](../log/tasks/T-20261202-std-prep-frontend.md) §6。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核对象**：待验提交 `49093ba4`（返工实现 `1342aca4`，合并 develop `c9c62652` 的合并提交 `da97488f`）；报告 [`2026-12-02_std_prep_frontend_acceptance_rework.md`](../tests/2026-12-02_std_prep_frontend_acceptance_rework.md)
+- **返工核对**：上一轮必改清单 1～4 全部完成。规则 ③ 已按 `surface/02 §4.3` 补上“impl 在类型的定义或重导出模块中”的条件；新增 `E0339-N198`、`E0339-P55`、`E0339-P56`、`E0339-P57` 四条语料，撤回变异 4 刀都准确变红；首轮探针 H01 现报 `E0339`，复核新增探针 R1～R3 都符合规范
+- **门禁（主控实测）**：`regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外 0，fuzz `956296002` 缺陷 0/0
+- **收尾**：`D339`、`D340`、`D346` 已追加“已验收（根本）”；`P-36` 已在提案总表一行追加；`D350`、`D351`（基线既有）仍开放

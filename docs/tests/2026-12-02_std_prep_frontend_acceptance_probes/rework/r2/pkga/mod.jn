@@ -1,0 +1,7 @@
+module pkga
+import pkga.other
+import pkga.types.{Foo}
+pub fn ping() -> i64 {
+  val f: Foo = Foo { x: 1 }
+  return f.secret()
+}
