@@ -13,6 +13,7 @@
 //   8 accept_rules：checkAcceptanceChange 单元（缓存与源码越界、台账只追加、交接单只许追加、提案状态行）、验收分支 pre-commit 钩子当场拒绝、提示词与规则一致
 //   23～26 Wave 1 出口流程摩擦（T-20261128-orch-wave1-friction）：开跑前待确认标记与 validate / doPending 拦截、PENDING 决策单同步进 worktree 与 choiceLabel、
 //          设计卡两节提示词与铁律 5 刹车、patch_census R 列设计卡条款号列表
+//   27 Wave 2 出口流程摩擦（T-20261202-orch-wave2-friction）：长命令显式超时、合并步 *-check 命令、impact_scan 基准新带入文件、报告名、验收工作树外的决策单
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
@@ -34,7 +35,7 @@ import { ACCEPT_WRITE_RULES, checkAcceptanceChange, renderAcceptWriteRules } fro
 import { hookPreCommit } from "../preflight.ts";
 import { CLAUDE_ALLOWED_TOOLS, CLAUDE_DISALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, TRANSCRIPT_FALLBACK_FRICTION, buildAgentInvocation, claudeTranscriptPath, lastStructuredOutput, parseAgentOutput, receiptFromTranscript } from "../orchestrator/runner_local.ts";
 import {
-  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
+  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, decidedNotesForAccept, formatGlobalStatus, formatStatus, retryTask, runBatch,
 } from "../orchestrator/state_machine.ts";
 import * as storeNs from "../orchestrator/store.ts";
 import { batchSeedRange, detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
@@ -2781,6 +2782,43 @@ function case26(): void {
   expect("真正的轮次标记与列表之外的编号 " + counted.length + " 例均计 1", miss.length === 0, JSON.stringify(miss));
 }
 
+function case27(): void {
+  console.log("\n[27] Wave 2 出口摩擦：长命令显式超时、合并步 *-check 命令、impact_scan 基准新带入文件、报告名、验收工作树外的决策单");
+  const pCtx = {
+    batchId: "B-20261202-p", task: { id: "T-20261202-p", title: "p", handoff_path: "docs/handoff/T-20261202-p.md", step0_required: true, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261202-p.md", logPath: "docs/log/tasks/T-20261202-p.md", branch: "orch/T-20261202-p", baseRef: "origin/develop", agentId: "claude-acceptance",
+  };
+  const impl = promptImplementing({ ...pCtx, agentId: "agy-code" }, { rework: false });
+  const merge = promptAcceptMergeConflict(pCtx, { workDir: "/tmp/acc", accBranch: "orch/T-20261202-p-acc", accTip: "abc", baseRef: "origin/develop", mergeTarget: "def", conflictFiles: ["a.ts"] });
+  const acc = promptAccepting(pCtx, { workDir: "/tmp/acc", accBranch: "orch/T-20261202-p-acc", accTip: "abc", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "2026-12-02_p_acceptance.md" });
+  expect("通用规则：长命令显式传超时参数，被转后台时等它结束、不重跑同一条命令",
+    impl.includes("显式传超时参数") && impl.includes("不要重跑同一条命令") && acc.includes("显式传超时参数") && !impl.includes("单条命令超时上限不够就拆小）"), impl.slice(0, 2500));
+  expect("合并解冲突第 3 步写出四大一致性检查完整命令",
+    merge.includes("cd compiler && node src/jenny.ts grammar-check && node src/jenny.ts diag-check && node src/jenny.ts attr-check && node src/jenny.ts builtin-check") && !merge.includes("运行相关 `*-check`"), merge);
+  expect("验收提示：impact_scan 只有预测外变化才算异常；基准新带入文件补记预测、PASS_WITH_NOTES 放行",
+    acc.includes("只有预测外变化才算异常") && acc.includes("由基准新带入的文件") && /补记预测[^。]*PASS_WITH_NOTES/.test(acc), acc.slice(0, 200));
+  expect("验收提示：报告文件名以提示词为准", acc.includes("docs/tests/2026-12-02_p_acceptance.md（文件名以本提示词为准"), acc.slice(0, 200));
+
+  // 决策单不在验收 worktree、但在任务 worktree：给绝对路径并内联原文；三处都没有时内联结论；在验收 worktree 时写相对路径
+  const root = mkdtempSync(join(tmp, "c27_"));
+  const accDir = join(root, "acc"), taskWt = join(root, "task"), pend = join(root, "pending");
+  const f1 = "docs/orchestrator/batches/B/decisions/T_Q1.md", f2 = "docs/orchestrator/batches/B/decisions/T_Q2.md", f3 = "docs/orchestrator/batches/B/decisions/T_Q3.md", f4 = "docs/orchestrator/batches/B/decisions/T_Q4.md";
+  put(accDir, f1, "# Q1 原文\n");
+  put(taskWt, f2, "# Q2 原文\n背景：验收会话无回执\n");
+  put(pend, f3, "# Q3 原文\n");
+  const entry = (q: number, file: string) => ({ question: q, gate_type: "RUNTIME_ERROR" as const, title: "t" + q, file, status: "已拍板" as const, choice: "A", choiceLabel: "A：续跑" });
+  const t = { decisionLog: [entry(1, f1), entry(2, f2), entry(3, f3), entry(4, f4), { ...entry(5, f1), status: "待拍板" as const }] } as unknown as Parameters<typeof decidedNotesForAccept>[0];
+  const notes = decidedNotesForAccept(t, { accDir, taskWt, pendingDir: pend });
+  expect("decidedNotesForAccept：验收 worktree 里有 → 相对路径；只在任务 worktree / pending → 绝对路径 + 原文；都没有 → 内联结论；待拍板不列",
+    notes.length === 4 && notes[0]!.endsWith("；详见 " + f1) && notes[1]!.includes(join(taskWt, f2)) && notes[1]!.includes("背景：验收会话无回执") && notes[1]!.includes("只读参考") &&
+    notes[2]!.includes(join(pend, f3)) && notes[2]!.includes("# Q3 原文") && notes[3]!.includes("决策单未在工作树内，以上已内联选项结论") && notes.every((n) => n.includes("选 A——A：续跑")),
+    JSON.stringify(notes));
+  put(taskWt, f4, "x".repeat(5000));
+  const big = decidedNotesForAccept(t, { accDir, taskWt, pendingDir: pend })[3] ?? "";
+  expect("决策单原文过长时截断并注明", big.includes("已截断") && big.length < 4600, String(big.length));
+  rmSync(root, { recursive: true, force: true });
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2809,6 +2847,7 @@ async function main(): Promise<void> {
   await case24();
   case25();
   case26();
+  case27();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

@@ -3,7 +3,7 @@
 // fuzz_replay —— 主控 fuzz 缺陷程序在指定源码树上重放判定（T-20261127-orch-fuzz-baseline-replay，A-gate）
 //
 // 用法：
-//   node tools/orchestrator/fuzz_replay.ts --tree <树根> --manifest <defects.json> --json <结果.json>
+//   node tools/orchestrator/fuzz_replay.ts --tree <树根> --manifest <defects.json> [--kinds soundness|audit] [--gc-audit <off|normal|stress>] --json <结果.json>
 //   node tools/orchestrator/fuzz_replay.ts --tree <树根> --file <a.jn> [--file <b.jn> ...] --json <结果.json>
 //
 // 脚本随编排器走（基线导出树里不一定有它），判定一律用 --tree 那棵树**自己的**检查器与参考执行：
@@ -15,6 +15,10 @@
 // 两侧类是否一致由调用方（gates.ts triageFuzzDefects）判：基线侧要与待验侧实测的类一致才算基线既有。
 // fuzz 记 skip 的情形（TyCoverageError、parse / vnext、load 抛异常）：parse / vnext 记 not_reproduced，抛异常记 error。
 // 每条缺陷独立 try/catch（抛异常记 error）；树的接口加载失败或导出不全，整体写 { ok: false, reason } 并以 2 退出。
+// --kinds audit（T-20261202-orch-wave2-friction）：只重放清单 auditDefects[]（GC 审计缺陷，程序未最小化），照抄 evaluate() 的审计口径——
+//   检查器结论为 accepted 或 rejected 都装载（D334 类缺陷来自被拒程序），load 透传 gcAuditMode（不给 --gc-audit 时与 fuzz 默认同口径），
+//   逐函数 / 逐测试运行，先查 isGcAuditViolation（复现，cls = audit），再查 isBad（停下，未复现）。
+//   树没有 isGcAuditViolation 导出时只把审计条判 error（失败关闭），不连累内存 / 类型条。
 // 一棵树一个进程：两棵树的模块图互不污染，超时由调用方（runner.runCommand）兜底。
 // ============================================================================
 
@@ -22,7 +26,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export type DefectKind = "memory" | "type";
+export type DefectKind = "memory" | "type" | "audit";
 export interface ReplayDefect { readonly id: string; readonly kind: DefectKind | "any"; readonly files: readonly { name: string; text: string }[] }
 export interface ReplayResult {
   readonly id: string;
@@ -51,11 +55,13 @@ interface TreeApi {
   checkerVerdict: (u: unknown) => { verdict: string; codes: string[]; asts: { span: { file: string } }[] };
   unitOutcome: (o: readonly unknown[]) => string;
   isBad: (o: unknown) => boolean;
-  load: (inputs: unknown[], budget: number) => { tests: { name: string; fn: unknown }[] };
+  load: (inputs: unknown[], budget: number, ext?: unknown, opts?: { gcAuditMode?: string }) => { tests: { name: string; fn: unknown }[] };
   collectDecls: (asts: unknown[]) => { fns: Map<string, unknown> };
   drive: (ld: unknown, decl: unknown, d: unknown, k: number) => { kind: string; detail: string };
   runOne: (ld: unknown, name: string, fn: unknown) => { kind: string; detail: string };
   VARIANTS: number;
+  /** 旧树可能没有（审计条判 error） */
+  isGcAuditViolation?: (o: unknown) => boolean;
 }
 
 export async function loadTreeApi(tree: string): Promise<TreeApi> {
@@ -74,11 +80,48 @@ export async function loadTreeApi(tree: string): Promise<TreeApi> {
     checkerVerdict: corpus["checkerVerdict"] as TreeApi["checkerVerdict"], unitOutcome: corpus["unitOutcome"] as TreeApi["unitOutcome"], isBad: corpus["isBad"] as TreeApi["isBad"],
     load: run["load"] as TreeApi["load"], collectDecls: run["collectDecls"] as TreeApi["collectDecls"], drive: run["drive"] as TreeApi["drive"], runOne: run["runOne"] as TreeApi["runOne"],
     VARIANTS: run["VARIANTS"] as number,
+    ...(typeof corpus["isGcAuditViolation"] === "function" ? { isGcAuditViolation: corpus["isGcAuditViolation"] as (o: unknown) => boolean } : {}),
   };
 }
 
+/** 照抄 fuzz evaluate() 的审计判定：接受或拒绝都装载运行，遇审计违例即复现 */
+function judgeAudit(api: TreeApi, d: ReplayDefect, gcAuditMode: string | undefined): ReplayResult {
+  const base = { id: d.id, kind: d.kind, cls: null };
+  const isAudit = api.isGcAuditViolation;
+  if (isAudit === undefined) return { ...base, verdict: "error", outcome: "error", detail: "树的 corpus.ts 没有 isGcAuditViolation 导出，无法判定 GC 审计缺陷" };
+  try {
+    const unit = { id: "replay/" + d.id, corpus: "spec_corpus", files: d.files.map((f) => ({ name: f.name, text: f.text })), knownGap: false };
+    const cv = api.checkerVerdict(unit);
+    if (cv.verdict !== "accepted" && cv.verdict !== "rejected") return { ...base, verdict: "not_reproduced", outcome: cv.verdict, detail: "检查器结论 " + cv.verdict + "（fuzz 记跳过）" };
+    const asts = cv.asts;
+    const ld = api.load(asts.map((ast) => ({ file: ast.span.file, ast })), STEP_BUDGET, null, gcAuditMode !== undefined ? { gcAuditMode } : {});
+    if (!Array.isArray(ld.tests)) throw new Error("load() 结果没有 tests 数组，与 fuzz 口径不符");
+    const decls = api.collectDecls(asts);
+    const check = (o: { kind: string; detail: string }): ReplayResult | "bad" | null => {
+      if (isAudit(o)) return { ...base, cls: "audit", verdict: "reproduced", outcome: cv.verdict + "/audit", detail: o.detail };
+      return api.isBad(o) ? "bad" : null;
+    };
+    for (const decl of decls.fns.values()) {
+      for (let k = 0; k < api.VARIANTS; k++) {
+        const r = check(api.drive(ld, decl, decls, k));
+        if (r === "bad") return { ...base, verdict: "not_reproduced", outcome: cv.verdict + "/bad", detail: "参考执行先出健全性违例，未出审计违例" };
+        if (r !== null) return r;
+      }
+    }
+    for (const t of ld.tests) {
+      const r = check(api.runOne(ld, t.name, t.fn));
+      if (r === "bad") return { ...base, verdict: "not_reproduced", outcome: cv.verdict + "/bad", detail: "参考执行先出健全性违例，未出审计违例" };
+      if (r !== null) return r;
+    }
+    return { ...base, verdict: "not_reproduced", outcome: cv.verdict + "/no-audit", detail: "检查器" + (cv.verdict === "accepted" ? "接受" : "拒绝") + "，参考执行未出审计违例" };
+  } catch (e) {
+    return { ...base, verdict: "error", outcome: "error", detail: "判定抛异常：" + String((e as Error)?.message ?? e).split("\n")[0]!.slice(0, 300) };
+  }
+}
+
 /** 照抄 fuzz evaluate() 的单条判定 */
-export function judgeOne(api: TreeApi, d: ReplayDefect): ReplayResult {
+export function judgeOne(api: TreeApi, d: ReplayDefect, o: { gcAuditMode?: string } = {}): ReplayResult {
+  if (d.kind === "audit") return judgeAudit(api, d, o.gcAuditMode);
   const base = { id: d.id, kind: d.kind, cls: null };
   try {
     // 内存单元：不带 src（fuzz withMain 去掉磁盘位置，checkerVerdict 以 pkg = null 运行）
@@ -116,19 +159,24 @@ export function judgeOne(api: TreeApi, d: ReplayDefect): ReplayResult {
   }
 }
 
-export function readManifest(path: string): ReplayDefect[] {
-  const m = JSON.parse(readFileSync(path, "utf8")) as { defects?: { id?: unknown; kind?: unknown; files?: unknown }[] };
+export function readManifest(path: string, kinds: "soundness" | "audit" = "soundness"): ReplayDefect[] {
+  type Row = { id?: unknown; kind?: unknown; files?: unknown };
+  const m = JSON.parse(readFileSync(path, "utf8")) as { defects?: Row[]; auditDefects?: Row[] };
   if (!Array.isArray(m.defects)) throw new Error("清单缺少 defects 数组：" + path);
-  return m.defects.map((x, i) => {
-    if (typeof x.id !== "string" || (x.kind !== "memory" && x.kind !== "type") || !Array.isArray(x.files)) throw new Error("清单第 " + (i + 1) + " 条格式不对（要 id / kind / files）");
+  // 零审计缺陷时 fuzz 不写 auditDefects 字段，按空表
+  const rows = kinds === "audit" ? (m.auditDefects === undefined ? [] : m.auditDefects) : m.defects;
+  if (!Array.isArray(rows)) throw new Error("清单 auditDefects 不是数组：" + path);
+  const okKind = (k: unknown): k is DefectKind => (kinds === "audit" ? k === "audit" : k === "memory" || k === "type");
+  return rows.map((x, i) => {
+    if (typeof x.id !== "string" || !okKind(x.kind) || !Array.isArray(x.files)) throw new Error("清单" + (kinds === "audit" ? " auditDefects" : "") + "第 " + (i + 1) + " 条格式不对（要 id / kind / files）");
     return { id: x.id, kind: x.kind, files: (x.files as { name: string; text: string }[]).map((f) => ({ name: String(f.name), text: String(f.text) })) };
   });
 }
 
-export async function replay(tree: string, defects: readonly ReplayDefect[]): Promise<ReplayReport> {
+export async function replay(tree: string, defects: readonly ReplayDefect[], o: { gcAuditMode?: string } = {}): Promise<ReplayReport> {
   let api: TreeApi;
   try { api = await loadTreeApi(tree); } catch (e) { return { ok: false, tree, reason: String((e as Error)?.message ?? e).split("\n")[0]!, results: [] }; }
-  return { ok: true, tree, results: defects.map((d) => judgeOne(api, d)) };
+  return { ok: true, tree, results: defects.map((d) => judgeOne(api, d, o)) };
 }
 
 export async function main(argv: readonly string[]): Promise<number> {
@@ -136,21 +184,24 @@ export async function main(argv: readonly string[]): Promise<number> {
   const out = argList(argv, "--json")[0];
   const manifest = argList(argv, "--manifest")[0];
   const files = argList(argv, "--file");
+  const kindsArg = argList(argv, "--kinds")[0] ?? "soundness";
+  const gcAuditMode = argList(argv, "--gc-audit")[0];
   if (tree === undefined || out === undefined || (manifest === undefined && files.length === 0)) {
-    console.error("用法：node tools/orchestrator/fuzz_replay.ts --tree <树根> (--manifest <defects.json> | --file <x.jn>...) --json <结果.json>");
+    console.error("用法：node tools/orchestrator/fuzz_replay.ts --tree <树根> (--manifest <defects.json> [--kinds soundness|audit] | --file <x.jn>...) [--gc-audit <off|normal|stress>] --json <结果.json>");
     return 1;
   }
+  if (kindsArg !== "soundness" && kindsArg !== "audit") { console.error("--kinds 只能是 soundness 或 audit：" + kindsArg); return 1; }
   const absTree = resolve(tree);
   let defects: ReplayDefect[];
   try {
-    defects = manifest !== undefined ? readManifest(manifest) : files.map((f) => ({ id: basename(f), kind: "any" as const, files: [{ name: basename(f), text: readFileSync(f, "utf8") }] }));
+    defects = manifest !== undefined ? readManifest(manifest, kindsArg) : files.map((f) => ({ id: basename(f), kind: "any" as const, files: [{ name: basename(f), text: readFileSync(f, "utf8") }] }));
   } catch (e) {
     const rep: ReplayReport = { ok: false, tree: absTree, reason: String((e as Error)?.message ?? e), results: [] };
     writeFileSync(out, JSON.stringify(rep, null, 2) + "\n");
     console.log("重放失败：" + rep.reason);
     return 2;
   }
-  const rep = await replay(absTree, defects);
+  const rep = await replay(absTree, defects, gcAuditMode !== undefined ? { gcAuditMode } : {});
   writeFileSync(out, JSON.stringify(rep, null, 2) + "\n");
   if (!rep.ok) { console.log("重放失败：" + rep.reason); return 2; }
   for (const r of rep.results) console.log((r.verdict === "reproduced" ? "复现" : r.verdict === "error" ? "出错" : "未复现") + " " + r.id + "（" + r.kind + "）：" + r.outcome + " · " + r.detail);
