@@ -5,7 +5,8 @@
 - **关联规范与台账**：[`core/02 §3.1`](../../design/specs/core/02_ownership_and_borrowing.md)（第 4–6 条）、[`core/04 §5.4`](../../design/specs/core/04_errors_and_effects.md)（`DropEff`）、[`D342`](../../ledger/compiler.md#d342)（本单目标）；本步新登记外围基线 🔴 Major [`D359`](../../ledger/compiler.md#d359)～[`D362`](../../ledger/compiler.md#d362)
 - **工作分支**：`orch/T-20261202-d342-shell-implicit-move`（对照基准 `develop`）
 - **基准 `HEAD`**：`bb865254`
-- **当前阶段**：第 0 步（触点核对、设计卡、原型验证与影响面预测；存在 1 项交接单内部实测互斥待用户裁定 `Q1`，`NEED_HUMAN` 停单）
+- **当前阶段**：第 0 步（`Q1` 已由用户拍板选 A，设计卡定稿，待验收线第 0 步核对放行后进入编码）
+- **用户裁定记录**：[`Q1` 选 A](../../orchestrator/batches/B-20261202-d342-shell-implicit-move/decisions/T-20261202-d342-shell-implicit-move_Q1.md)（2026-12-03 `human` 拍板：不改 `gen.ts`，`catch` 成功边即使在 `return` 内亦要求显式 `own`，`catch` 臂尾仍免写 `own`）
 
 ---
 
@@ -74,7 +75,7 @@
 | 2 | `build.ts:741` | `\|\|` | — | `false` | **`"discard"`**（`isLogicBin`：布尔短路） |
 | 3 | `build.ts:858` | `IfExpr` | — | `else === null` | 沿用入参 `dest`（`"discard"` / `"value"` / `"ret"` / `"raise"`） |
 | 4 | `build.ts:863` | `MatchExpr` | — | `false` | 沿用入参 `dest` |
-| 5 | `build.ts:903` | `CatchExpr` | `true` | `true` | 成功边 `e.cond` 走 `evalProducedValue`（**受 `Q1` 裁定**）；臂尾在 `dest === "discard"` 时升为 `"value"`（与 `gen.ts:2913,4223` 始终求值一致），其余沿用 `dest` |
+| 5 | `build.ts:903` | `CatchExpr` | `true` | `true` | 成功边 `e.cond` 走 `evalProducedValue`（`Q1 = A` 已拍板：含 `return` 内亦要求显式 `own`）；臂尾在 `dest === "discard"` 时升为 `"value"`（与 `gen.ts:2913,4223` 始终求值一致），其余沿用 `dest`（`return` 内臂尾仍免写 `own`） |
 | 6 | `build.ts:960` | `SpinExpr` | — | `else === null` | 沿用入参 `dest` |
 | 7 | `build.ts:1110` | `GuardStmt` | — | `true` | 恒为语句位 `"discard"`（`elseBlock` 发散） |
 
@@ -84,7 +85,7 @@
 - **`verify/borrow_cfg/`（`ir.ts` / `build.ts` / `types.ts`）**：零改动；
 - **`verify/ownership_checker.ts`**：唯一修改文件。不新增模块级可变状态（`E37` `state_guard` 登记数不变），不新增平行状态表、旁注表或侧信道字段（`patch_census` `T`/`K`/`W` 预期净增 `0`）；仅通过 `BranchDest` 传参下推消费语义并收敛至唯一消费助手 `evalProducedValue` 与 `checkReturnConsume`；
 - **`verify/effect_inferencer.ts`**：零改动，自动受益于更精确的 `DropFact`（`mayLive` 与 `fwd` 认领）；
-- **`backend/js/gen.ts` 与 `runtime/jrt.ts`**：方案 A 下零改动（若用户拍板 `Q1` 选 B，则补充 `gen.ts:4212` 修改设计后再进编码）。
+- **`backend/js/gen.ts` 与 `runtime/jrt.ts`**：按 `Q1 = A` 零改动。
 
 ---
 
@@ -95,7 +96,7 @@
 1. **`BranchDest` 扩展与全路径透传（`ownership_checker.ts:231, :1051, :1334, :1603-1646`）**：
    - `type BranchDest = "discard" | "value" | "ret" | "raise";`
    - `checkBlock(stmts, tailDest?: BranchDest)` 透传 `tailDest` 至 `checkStmts(stmts, tailDest)`；`case "block"` 与 `case "fence"` 同步传 `tailDest`，彻底根治嵌套块内控制流壳（如 `if c1 { if c2 { r1 } else { r2 } } else { r3 }`、`match x { A -> { r1 } }`、`rcheck(v) { ... }`）丢失外层去向的问题；
-   - `checkBranch` 对 `isLogicBin`（`&&` / `||`）强制 `effDest = "discard"`；对 `e.valueFromCond === true`（`CatchExpr`），在 `dest === "discard"` 时升格 `effDest = "value"`（匹配 `gen.ts:2913,4223`），且对 `e.cond` 走 `evalProducedValue`（**待 `Q1` 拍板确认**）；将 `effDest`（非 `"discard"` 时）统一传给 `checkStmts(arm, ...)`，不再局限于 `tail.kind === "branch"`。
+   - `checkBranch` 对 `isLogicBin`（`&&` / `||`）强制 `effDest = "discard"`；对 `e.valueFromCond === true`（`CatchExpr`），在 `dest === "discard"` 时升格 `effDest = "value"`（匹配 `gen.ts:2913,4223`），且按 `Q1 = A` 对 `e.cond` 统一走 `evalProducedValue`；将 `effDest`（非 `"discard"` 时）统一传给 `checkStmts(arm, ...)`，不再局限于 `tail.kind === "branch"`。
 2. **非返回产值消费统一入口 `evalProducedValue(expr)`（与 `consumeInitBody` 同口径、保 `D133` 临时认领）**：
    - `expr.kind === "branch"` → `this.checkExpr(expr, "value")`；
    - `peelOwn(expr)` → 命中 `redundantOwn` 报 `W0203` 并按无 `own` 继续；否则 `this.checkExpr(expr, "value")`（同时执行 `ownPlace`、`noteStmtHook`、`noteErasure`、`noteTemp`，使外层 `fwd` 精确区分 `val y = ...` 认领与 `peek(...)` 语句末析构）；
@@ -121,7 +122,7 @@
 
 - 不改任何语言规范卷、文法/诊断/属性/内建真值源或生成物；
 - 不碰 `ownership_checker.ts` 中 `elemFrozen` / `D335` / `D337`（归 `Builtin-Prep-3`）；
-- 方案 A 下不改 `compiler/src/backend/js/gen.ts` 与 `compiler/runtime/jrt.ts`；
+- 不改 `compiler/src/backend/js/gen.ts` 与 `compiler/runtime/jrt.ts`（`Q1 = A` 已锁定）；
 - 外围基线独立 🔴 Major 缺陷 `D359`（`PropagateExpr` `o?` / `r?.n`）、`D360`（`gen.ts` 无分号嵌套丢弃块尾）、`D361`（`val` 解构借用语句临时）、`D362`（`CatchExpr` 栈 `dyn` 临时擦除）不混入本单，已全部领号入账呈报高优排期。
 
 ---
@@ -202,14 +203,7 @@
 
 ## 待用户裁定项
 
-1. **`Q1`（交接单条款实测互斥：`return r catch _ { r2 }` 中 `catch` 成功边 `e.cond` 是否要求显式 `own`，及是否允许改 `gen.ts`）**：
-   - **矛盾事实**：
-     - 交接单 [`T-20261202-d342-shell-implicit-move.md`](../../handoff/T-20261202-d342-shell-implicit-move.md) §“用户已定”第 2 条写明：`return` 位置的控制流壳中，各臂尾表达式**“（及 `catch` 成功边）”**走与顶层 `checkReturn` 一致的免写 `own` 判定（本地拥有绑定置 `Moved`）；
-     - 同时交接单 §3“不做什么”写明：**“不改 `jrt.ts` 或 `gen.ts`”**；
-     - 基线 `bb865254` 实测 [`baseline_d342_repro.jn`](../../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_d342_repro.jn) `5_ret_catch_owned_uaf_gen_conflict` 证明：`compiler/src/backend/js/gen.ts:4212-4213` 对 `CatchExpr.inner` 恒发射 `rt.use(vr.code)`（复制、不移交）；若不改 `gen.ts` 而按第 2 条放行 `return r catch _ { r2 }`，则 `check` 零诊断通过但 `jenny run` 必报 **`violation [UAF] 堆块 ? 已释放`**（🔴 健全性漏洞）。对照 `return (own r) catch _ { r2 }`（`catch` 臂尾 `r2` 仍免写 `own`，因 `gen.ts:4223-4224` 经 `armTail`/`retValue` 调 `rt.retBinding`）在 `jrt` 实测 0 违例通过。
-   - **可选方案**：
-     - **选项 A（推荐，不动 `gen.ts`、收紧 `catch` 成功边）**：`catch` 成功边（`e.cond`）本质是解包 `T ! E`（失败时还须拆出 `err`），与 `??` / `coalesce` 左侧同属解包消费位，即使位于 `return` 内也要求对 `UniqueMove` 具名绑定显式写 `own`（即 `return (own r) catch _ { r2 }` 合法、`return r catch _ { r2 }` 报 `E0211`），`catch` 臂尾 `r2` 仍按 `return` 规则免写 `own`。优点：完全遵守“不改 `gen.ts`”边界、0 跨批次文件冲突、语义与 `??` 一致、原型全仓 7,382 文件 `impact_scan` 新增拒绝为 `0`；缺点：与交接单 §“用户已定”第 2 条括号内的“（及 `catch` 成功边）”字面有收紧。
-     - **选项 B（扩单改 `gen.ts`、保留 `return r catch _ { r2 }` 免写 `own`）**：放开本单修改 `compiler/src/backend/js/gen.ts`（在 `CatchExpr` 处于 `return` 位置时对拥有绑定 `e.inner` 改走 `rt.retBinding` 移交，保持与检查器同步），严格落实第 2 条字面。缺点：扩大修改范围至 `gen.ts`，需重跑 `gen.ts` 侧第 0 步设计核对并注意与其他批次 `gen.ts` 改动的合入顺序。
+无。（原 `Q1` 已于 2026-12-03 经用户拍板选 A——不改 `gen.ts`，`catch` 成功边即使在 `return` 内亦要求显式 `own`，`catch` 臂尾仍免写 `own`；详见决策单 [`T-20261202-d342-shell-implicit-move_Q1.md`](../../orchestrator/batches/B-20261202-d342-shell-implicit-move/decisions/T-20261202-d342-shell-implicit-move_Q1.md)。）
 
 ---
 
