@@ -1,0 +1,16 @@
+fn bad_callee(mut xs: []Vec<i64>) {
+  val elem_view: []i64 = xs[0].as_slice()
+  var b: []Vec<i64> = xs
+  var empty: Vec<i64> = Vec.new()
+  b[0] = own empty
+  assert(elem_view[0] == 777)
+}
+
+test "uaf_inside_mut_slice_rebind" {
+  var outer: Vec<Vec<i64>> = Vec.new()
+  var inner: Vec<i64> = Vec.new()
+  inner.push(777)
+  outer.push(own inner)
+  var s: []Vec<i64> = outer.as_slice()
+  bad_callee(mut s)
+}

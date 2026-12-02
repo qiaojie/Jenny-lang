@@ -130,6 +130,8 @@
 | [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 开放 | 用户 2026-12-02 裁定统一为“二次故障立即升格中止”；修复单 `T-20261202-d332-release-abort` |
 | [**D333**](#d333) | 首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间若局部析构钩子再发生可恢复故障，尚未在域级升格为 `FAULT_DURING_TEARDOWN`（`next/02 §11.3` 第 1 条 / `core/04 §7.6`） | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/jrt.ts `exit` / `tend` + `gc_rt.ts` 域级故障拆除态 | 🟡 Minor | 已验收 | `S2.7-2`（Q1 选 A 同单关闭） |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
+| [**D335**](#d335) | 经可变切片绑定（`var s: []T` / `mut s: []T`）写入元素或 `mut` 出借时未对 `Origin(s)` 源根校验其他活跃兄弟视图/借用的冻结冲突，漏报 `E0202` 致 `Vec<Vec<i64>>` 触发 `[STALE_REF]` 悬垂违例 | `P-37` 基线探针 `p1g`（`T-20261202-p37-builtin-foundation-proposal`） | verify/ownership_checker.ts（可变切片写入/出借对 `Origin` 源根冻结检查） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
+| [**D336**](#d336) | `jrt` 对定长数组 `[N]T` 经 `.as_slice()` 或 `a[i..j]` 派生的 `[]T` 创建了独立脱钩 `Cell`，导致经可变切片 `mut s: []T` 原地写元素无法回写原数组 `a` | `P-37` 基线探针 `p1a`/`p1d`（`T-20261202-p37-builtin-foundation-proposal`） | runtime/jrt.ts `demote` / 定长数组区间切片 | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
 
 ## 条目详情
 
@@ -555,6 +557,7 @@
 - **修法 / 关闭条件**：`jrt` 字符串长度与切片偏移改为按 UTF-8 字节计，非码点边界切片报故障；补非 ASCII 正反例（P-31 #15A `jrt` 实测前置）
 - **状态轨迹**：
   - 开放（用户 2026-11-17：暂不修，挂账；原表行缺列截断于“否”，2026-11-26 整理台账补全）
+  - → 2026-12-02：随标准库前置内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（`BG2`）纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-2` 同批排期（待 `P-37` 拍板后与 `as_bytes` / `from_utf8` 一并修复关闭）
 
 ### D190
 
@@ -1827,6 +1830,34 @@
 - **修法 / 关闭条件**：在 `jrt.ts` `move` 置 `cell.state = "moved"` 时（或对检查器已拒变异体的绕过执行路径）同步按 `unlinkCellGcRoot` 摘除/清零复合根（或在 `run.ts` 驱动侧统一 `gcCompLink` 与 `move` 的失活联动），补回归用例后验证 `seed=538787000` 审计缺陷归 0
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-01 `S2.7-1` 实施期新种子 fuzz 发现并经 `origin/develop` 基线对照确认既有；与 `S2.7-1` 不同根因，独立登记待排期）
+
+### D335
+
+> **经可变切片绑定（`var s: []T` / `mut s: []T`）写入元素或 `mut` 出借时未校验 `Origin(s)` 源根上的元素借用/子视图冻结冲突，漏报 `E0202` 致 `Vec<Vec<i64>>` 触发 `[STALE_REF]` 悬垂违例**
+
+- **来源**：2026-12-02 起草标准库内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 基线实测探针（[`2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn`](../tests/2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn)、[`p1k_callee_rebind_uaf.jn`](../tests/2026-12-02_p37_builtin_probes/p1k_callee_rebind_uaf.jn)；由 `node tools/ledger_seq.ts alloc D 2 --task T-20261202-p37-builtin-foundation-proposal --remote github` 领号登记）
+- **归属**：`compiler/src/verify/ownership_checker.ts`（可变切片元素写入 `s[i] = rhs`、`mut self` 方法与 `f(mut s)` 出借对 `Origin(s)` 源根的元素级冻结冲突检查）及 `core/03 §3.2`
+- **运行违例**：**是（`violation [STALE_REF]`，无任何 `@safe` / `@unsafe` 的纯安全代码过 `jenny check` 后在 `jrt` 触发悬垂切片访问）**
+- **现象**：
+  1. **`local` 根形态（`p1g`）**：`var outer: Vec<Vec<i64>>` 先经 `val r = outer.as_slice(); val elem_view: []i64 = r[0].as_slice()` 借出指向第 0 个元素内部堆缓冲的视图 `elem_view`（`Origin(elem_view) = {outer}`），随后建立可变切片绑定 `var s: []Vec<i64> = outer.as_slice()` 并调用 `replace_elem(mut s)` 执行 `s[0] = own empty`。对比直接在根上写 `replace_elem(mut outer[0..1])`（`p1i`）能准确报 `E0202_VIEW_INVALIDATION`，经 `var s` 中转后 `jenny check` 零诊断放行，`jenny run` 在读取 `elem_view[0]` 时触发 `violation [STALE_REF]`；
+  2. **`in:xs` 形参根形态（`p1k`）**：在 `fn bad_callee(mut xs: []Vec<i64>)` 内先取 `val elem_view: []i64 = xs[0].as_slice()`（此时直接写 `xs[0] = own empty` 能报 `E0202`），但一旦加一行转存 `var b: []Vec<i64> = xs; b[0] = own empty` 即绕过 `xs` 的冻结检查，零诊断放行并触发同样的 `violation [STALE_REF]`。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn` 与 `p1k_callee_rebind_uaf.jn`
+- **修法 / 关闭条件**：`D233`（`Q1 = A`）仅在 `placeWriteError` 中检查了 `Origin(s)` 各根是否声明为可变（`checkOriginWritable`），未检查 `Origin(s)` 源根上是否存在因元素下标投影（`r[i]` 派生的子视图、`UniqueMove` 借用绑定、`for` 遍历或 `mut` 预订）产生的活跃冻结冲突；随 `P-37`（`BG1` / `Builtin-Prep-3`）补齐可变切片元素写入与 `mut` 出借对 `Origin(s)` 源根的元素级冻结冲突检查（统一报 `E0202_VIEW_INVALIDATION`，同时保持 `D233` 验收探针 [`h03_two_hop_mut_run.jn`](../tests/2026-11-22_d233_acceptance_probes/h03_two_hop_mut_run.jn) 纯切片描述符两跳转存写 `i64` 正例通过），并将 `p1g`、`p1k` 固化入规范语料 `E0202`
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-02 `P-37` 基线探针检出；纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-3` 同批根治）
+
+### D336
+
+> **`jrt` 对定长数组 `[N]T` 经 `.as_slice()` 或区间切片 `a[i..j]` 派生的 `[]T` 创建了独立脱钩 `Cell`，导致经可变切片 `mut s: []T` 原地写元素无法回写原数组 `a`**
+
+- **来源**：2026-12-02 起草标准库内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 基线实测探针（[`2026-12-02_p37_builtin_probes/p1a_arr_slice_writeback.jn`](../tests/2026-12-02_p37_builtin_probes/p1a_arr_slice_writeback.jn)、[`p1d_arr_range_slice_writeback.jn`](../tests/2026-12-02_p37_builtin_probes/p1d_arr_range_slice_writeback.jn)；由 `node tools/ledger_seq.ts alloc D 2 --task T-20261202-p37-builtin-foundation-proposal --remote github` 领号登记）
+- **归属**：`compiler/runtime/jrt.ts`（`:3882` `demote` 及定长数组 `subSlice` 的底层单元共享机制）
+- **运行违例**：否（语义写回丢失：`jenny check` 零诊断通过，`jenny run` 断言原定长数组元素已更新时 `fail`）
+- **现象**：`var a: [2]i64 = [1, 2]; var s: []i64 = a.as_slice(); write_slice(mut s)`（或 `write_slice(mut a[0..2])`，其中 `write_slice` 执行 `s[0] = 42`）通过静态检查，但执行后 `a[0]` 仍为 `1`（对比 `Vec<i64>` 因 `SliceV.cells` 直接引用 `VecV.cells` 元素单元而回写正常）。根因是 `jrt.ts` 中定长数组以 `Rec`（`f["0"]`、`f["1"]` 值映射）表示，`demote` 时新建了独立的 `new Cell(...)` 快照，未与原 `Rec.f[k]` 建立双向同步或共享 `Cell` 存储
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-02_p37_builtin_probes/p1a_arr_slice_writeback.jn` 与 `p1d_arr_range_slice_writeback.jn`
+- **修法 / 关闭条件**：随 `P-37`（`BG1` / `Builtin-Prep-3`）统一 `[N]T` 与 `SliceV` 的单元别名机制（使 `[N]T` 派生的 `SliceV` 对元素的原地写入与 `.swap(i, j)` 100% 实时反映到宿主 `[N]T` 并在含 `gc`/`NeedsDrop` 元素时保持根追踪与析构守恒），补齐 `p1a`、`p1d` 及 `UniqueMove` 定长数组切片原地排序/交换执行回归
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-02 `P-37` 基线探针检出；阻塞 `std.slice` 在 `[N]T` 上的原地算法测试，纳入 `Builtin-Prep-3` 同批根治）
 
 ## 临时措施
 

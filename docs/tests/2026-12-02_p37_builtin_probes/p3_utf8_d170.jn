@@ -1,0 +1,4 @@
+test "utf8_d170_byte_len" {
+  val s: str = "éa"
+  assert(s.len() == 3)
+}

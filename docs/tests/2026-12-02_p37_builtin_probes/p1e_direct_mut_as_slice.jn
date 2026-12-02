@@ -1,0 +1,10 @@
+fn write_slice(mut s: []i64) {
+  s[0] = 42
+}
+
+test "direct_arg_mut_as_slice" {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  write_slice(mut v.as_slice())
+  assert(v[0] == 42)
+}

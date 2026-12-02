@@ -40,6 +40,7 @@
   3. 补齐 `UniqueMove` 元素原地 `swap` 与可写切片排序的回归正反例。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.1（基线探针同步检出可变切片别名悬垂 [`D335`](./compiler.md#d335) 与 `[N]T` 切片写回缺陷 [`D336`](./compiler.md#d336)，一并纳入 `Builtin-Prep-3` 待拍板落地）
 
 ### BG2
 
@@ -60,6 +61,7 @@
   4. 同步修复并关闭 [`compiler.md`](./compiler.md) `D170`（`jrt` 字符串 UTF-8 字节长度与码点边界切片校验）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单；须与 `D170` 同批关闭）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.2（纳入 `Builtin-Prep-2` 待拍板与 `D170` 同批落地）
 
 ### BG3
 
@@ -77,6 +79,7 @@
   3. 可选补充槽间原地交换 `swap_slots(mut self, i: isize, j: isize)`（支持两槽含空槽或满槽时的 $O(1)$ Robin-Hood 探测置换，零析构）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.3（纳入 `Builtin-Prep-3` 待拍板落地）
 
 ### BG4
 
@@ -93,6 +96,7 @@
   2. 为有符号整数补充 `checked_abs(self) -> Self?`、`wrapping_abs(self) -> Self`（或 `saturating_abs(self) -> Self`）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
 
 ### BG5
 
@@ -109,6 +113,7 @@
   2. 为 `std.math` 提供受控确定性的 `f64`/`f32` 超越函数底层桥接（纯计算 `Pure` 零效果标签），严格保证 IEEE 754 `NaN` / `±Inf` / `-0.0` 边界语义一致。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
 
 ### BG6
 
@@ -125,6 +130,7 @@
   2. 在 `vec.jni` 中为 `Vec<T>` 补充 `extend_from_slice`（要求 `T: NonView + Clone`，对 `TrivialCopy` 走底层块拷贝快路径）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
 
 ### BG7
 

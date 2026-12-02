@@ -1,0 +1,14 @@
+fn replace_elem(mut s: []Vec<i64>) {
+  var empty: Vec<i64> = Vec.new()
+  s[0] = own empty
+}
+
+test "range_mut_slice_frozen_check" {
+  var outer: Vec<Vec<i64>> = Vec.new()
+  var inner: Vec<i64> = Vec.new()
+  inner.push(777)
+  outer.push(own inner)
+  val elem_view: []i64 = outer[0].as_slice()
+  replace_elem(mut outer[0..1])
+  assert(elem_view[0] == 777)
+}
