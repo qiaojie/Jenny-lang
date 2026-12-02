@@ -13,22 +13,33 @@
 //   - E0506：impl 成员推导集超出 trait 声明包（P_t）的授予上界。
 // ============================================================================
 
-import { keyOf, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
+import { keyOf, lastTypeArgs, moduleKeyOf, NON_CHILD_KEYS } from "../core/ast.ts";
+import { isDropHook } from "../core/drop_hook.ts";
+import { skip } from "./skip_audit.ts";
+import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
+import { PRELUDE_BUILTIN_NAMES } from "../sema/builtins.ts";
+import type { DropStep, FnDropFacts } from "./ownership_checker.ts";
+import type { BindSel } from "./borrow_cfg/ir.ts";
 import { declKeyOfDecl } from "../sema/type_names.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_TRAITS } from "../sema/builtins.ts";
-import { classifyTypeAliases, collectUserTraitSupertraits, expandTypeParamConstraints, type BoundAliasContext } from "../sema/bound_alias.ts";
+import { classifyTypeAliases, collectUserTraitSupertraits, expandAssocTypeBounds, expandTypeParamConstraints, type BoundAliasContext } from "../sema/bound_alias.ts";
 import { stampPackage } from "../resolve/stamp_package.ts";
 import { coreOf } from "../core/lower.ts";
 import { operatorOf, traitMemberOf } from "../core/operator_attr.ts";
 import type {
   Block,
+  CallInst,
+  EnumDecl,
+  ErrorDecl,
   Expr,
   FnDecl,
   ImplDecl,
   ModuleFile,
   Stmt,
+  StructDecl,
   TopDecl,
   TraitDecl,
+  TypeAliasDecl,
   TypeExpr,
   TypeName,
   TypeParam,
@@ -129,8 +140,14 @@ interface FnNode {
   readonly genericCalls: {
     readonly target: FnNode;
     readonly tpMapping: ReadonlyMap<string, InferredType>;
+    /** D133 设计卡 §10.4：调用点的类型实参（`CallExpr.inst.call`，或泛型钩子按 impl 目标匹配所得），`dropCalls` 实例化只读它 */
+    readonly tyMapping?: ReadonlyMap<string, TypeExpr>;
     readonly span: SourceSpan;
   }[];
+  /** D133：参数化析构依赖——本函数析构的值的类型里含的类型形参或关联类型投影（`T` / `T.Item`），在调用点按实参实例化（与 boundCalls 同口径） */
+  readonly dropCalls: { readonly tp: string; readonly span: SourceSpan }[];
+  /** D133 设计卡 §10.3：经析构点到达的钩子节点 → 首个析构点（门禁落点与文案用） */
+  readonly dropEdges: Map<FnNode, { readonly span: SourceSpan; readonly what: string }>;
 }
 
 type InferredType =
@@ -323,6 +340,8 @@ function collectNodes(pkg: LoadedPackage): {
         domain: [],
         boundCalls: [],
         genericCalls: [],
+        dropCalls: [],
+        dropEdges: new Map(),
       };
       if (stdIntrinsicCap !== undefined) {
         n.local.add(stdIntrinsicCap);
@@ -771,6 +790,7 @@ function recordGenericCall(
   env: TypeEnv,
   typeParams: ReadonlySet<string>,
   recv: InferredType | null = null,
+  inst: CallInst | undefined = undefined,
 ): void {
   if (target.typeParams.length === 0) return;
   const raw = callMapping(target, recv, args, ctx, all, pkg, env, typeParams);
@@ -783,7 +803,22 @@ function recordGenericCall(
         : ty,
     );
   }
-  node.genericCalls.push({ target, tpMapping, span });
+  const tyMapping = instTyMapping(target, inst);
+  node.genericCalls.push(tyMapping !== null ? { target, tpMapping, tyMapping, span } : { target, tpMapping, span });
+}
+
+/**
+ * D133 设计卡 §10.4：调用点类型实参 → 被调方类型形参的 `TypeExpr` 映射。`implArgs` 按 impl 头形参序、`dictArgs` 按函数自身形参序
+ * （含常量形参位，只取类型形参）；长度对不上的一层不给（实例化时按 FC-5 保守展开）
+ */
+function instTyMapping(target: FnNode, inst: CallInst | undefined): Map<string, TypeExpr> | null {
+  if (inst === undefined) return null;
+  const m = new Map<string, TypeExpr>();
+  const own = target.decl.typeParams;
+  if (inst.dictArgs.length === own.length) own.forEach((tp, i) => { if (tp.isConst !== true) m.set(tp.name, inst.dictArgs[i]!); });
+  const outer = target.implDecl?.typeParams ?? [];
+  if (outer.length > 0 && inst.implArgs.length === outer.length) outer.forEach((tp, i) => { if (tp.isConst !== true) m.set(tp.name, inst.implArgs[i]!); });
+  return m.size > 0 ? m : null;
 }
 
 function recordOpOrMethodOnRecv(
@@ -878,7 +913,7 @@ function scanExpr(
         const target = ctx.fnByName.get(cal.name);
         if (target !== undefined) {
           addFullEdge(node, target, x.span);
-          recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams);
+          recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
         }
         const a = ctx.aliases.get(cal.name);
         if (a !== undefined && a.kind === "std") {
@@ -900,7 +935,7 @@ function scanExpr(
             const target = memberOf(pkg, all, a.module, cal.name, 0);
             if (target !== undefined) {
               addFullEdge(node, target, x.span);
-              recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams);
+              recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
             }
           }
         } else if (cal.target.kind === "IdentExpr" && !env.has(cal.target.name)) {
@@ -918,7 +953,7 @@ function scanExpr(
             };
             for (const t of selectImplNodes(ctx.methodsByType.get(`${head}.${cal.name}`) ?? [], assocRecv, all)) {
               addFullEdge(node, t, x.span);
-              recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams);
+              recordGenericCall(node, t, x.args, x.span, ctx, all, pkg, env, typeParams, null, x.inst?.call);
             }
           }
         } else {
@@ -930,7 +965,7 @@ function scanExpr(
               const recvForMatch = resolvedName !== recvTy.typeName ? { ...recvTy, typeName: resolvedName } : recvTy;
               for (const target of selectImplNodes(ctx.methodsByType.get(`${resolvedName}.${cal.name}`) ?? [], recvForMatch, all)) {
                 addFullEdge(node, target, x.span);
-                recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, recvTy);
+                recordGenericCall(node, target, x.args, x.span, ctx, all, pkg, env, typeParams, recvTy, x.inst?.call);
               }
             } else if (recvTy.kind === "dyn") {
               addDynCallEffects(recvTy.traitName, x.span, ctx, pkg, site);
@@ -1185,6 +1220,559 @@ function scanNode(node: FnNode, ctx: ModCtx, all: Map<LoadedModule, ModCtx>, pkg
 }
 
 // ---------------------------------------------------------------------------
+// DropEff（core/04 §5.4，台账 D133）：析构点事实 → 钩子边 / 参数化析构依赖
+// σ（哪里析构了什么类型的值）只在所有权检查器算，由 check.ts 收齐传入；DropEff(T) 的类型分解只在这里做（按 declKey）。
+// ---------------------------------------------------------------------------
+
+/** σ：所有权检查器产出的析构点事实（按函数体对象身份）与模块状态（D133 设计卡 §10.2） */
+export interface DropSigma {
+  readonly facts: readonly FnDropFacts[];
+  /** 缺事实时的归类：有解析期 / 声明期错误的模块记 reported，命中门禁的记 gated（FC-2 / FC-3） */
+  readonly status: readonly { readonly module: LoadedModule; readonly status: "reported" | "gated" }[];
+  /**
+   * 入口模块（设计卡 §10.2 v2 修订）：被检文件按物理坐标另解析一份语法树，主遍事实的函数体与包内入口语法树不是同一对象，
+   * 按函数体位置键对上（键由调用方归一路径后给出）；`covered` 为假的函数体在配对侧（同一次 check 的另一遍 checkModule）取事实，此遍不计也不记跳过
+   */
+  readonly entry?: {
+    readonly module: LoadedModule;
+    readonly byPos: ReadonlyMap<string, readonly FnDropFacts[]>;
+    readonly posKey: (s: SourceSpan) => string;
+    readonly covered: (s: SourceSpan) => boolean;
+    /** 被检文件已定型语法树上调用点的实例化（按调用式位置键）；包内入口语法树未定型，泛型调用边的 `tyMapping` 由它补（§10.4 v2 修订） */
+    readonly instAt: (s: SourceSpan) => CallInst | undefined;
+  };
+}
+
+/** 不带 σ（只测其他推导事实的单测、`inferSingle`）：析构点不计，每个有函数体的节点记 capability 跳过（FC-1）；`check.ts` 路径永不传它 */
+export const NO_SIGMA: unique symbol = Symbol("NO_SIGMA");
+
+interface DropTables {
+  /** 结构体 / 枚举 / 错误声明（按 declKey；含私有成员） */
+  readonly decls: Map<string, StructDecl | EnumDecl | ErrorDecl>;
+  readonly aliases: Map<string, TypeAliasDecl>;
+  /** 固有 impl 上的钩子（`isDropHook` 唯一认定）：宿主 declKey → 钩子节点与 impl 目标模式 */
+  readonly hooks: Map<string, { readonly node: FnNode; readonly target: TypeExpr; readonly tps: ReadonlySet<string> }[]>;
+  readonly allHooks: FnNode[];
+  /** impl 关联类型绑定：`C<args>.Item` 按 impl 目标匹配取绑定类型 */
+  readonly assoc: { readonly target: TypeExpr; readonly tps: ReadonlySet<string>; readonly name: string; readonly bound: TypeExpr }[];
+  /** trait 键 → 各 impl 目标（trait 默认体里的 `Self` 取它们的并） */
+  readonly traitTargets: Map<string, { readonly target: TypeExpr; readonly tps: ReadonlySet<string> }[]>;
+  readonly boundCtx: BoundAliasContext;
+  readonly traitDecls: ModCtx["traitDecls"];
+}
+
+/** 一次 `dropEffOf` 的结果：钩子（带 impl 形参的类型实参）、调用方的参数化依赖、跳过分类、是否需要保守展开（FC-5） */
+interface DropEff {
+  readonly hooks: { readonly hook: FnNode; readonly tyMapping: ReadonlyMap<string, TypeExpr> }[];
+  readonly params: string[];
+  readonly gaps: ("external" | "capability")[];
+  any: boolean;
+}
+
+interface DropCx {
+  readonly node: FnNode | null;
+  readonly tps: ReadonlySet<string>;
+  readonly tables: DropTables;
+  readonly depth: number;
+  readonly seen: readonly string[];
+}
+
+const DROP_DEPTH_CAP = 64;
+/** 保守展开的占位类型：trait 默认体 `Self` 的 impl 形参等推不出的位置（`dropEffOf` 见到它即置 `any`，FC-5） */
+const ANY_TYPE_NAME = "<any>";
+const BUILTIN_TYPE_NAMES: ReadonlySet<string> = new Set([
+  ...PRELUDE_BUILTIN_NAMES,
+  ...Object.keys(BASE_BUILTIN_INDEX.decls.structs),
+  ...Object.keys(BASE_BUILTIN_INDEX.decls.enums),
+  ...Object.keys(BUILTIN_TYPE_SET_ALIASES),
+  "void", "never", "isize", "usize", "unit",
+]);
+
+function newDropEff(): DropEff {
+  return { hooks: [], params: [], gaps: [], any: false };
+}
+
+function tyKeyOf(t: TypeExpr): string {
+  if (t.kind === "TypeName") return keyOf(t) + t.path.slice(1).join(".") + "<" + t.segArgs.map((as) => as.map(tyKeyOf).join(",")).join(";") + ">";
+  if (t.kind === "TypeNullable") return tyKeyOf(t.inner) + "?";
+  if (t.kind === "TypeRef") return t.ctor + "(" + t.params.join(",") + ")" + tyKeyOf(t.inner);
+  if (t.kind === "TypeArray") return "[" + t.len + "]" + tyKeyOf(t.elem);
+  if (t.kind === "TypeSlice") return "[]" + tyKeyOf(t.elem);
+  if (t.kind === "TypeTuple") return "(" + t.items.map(tyKeyOf).join(",") + ")";
+  if (t.kind === "TypeResult") return tyKeyOf(t.ok) + "!";
+  return t.kind;
+}
+
+/** 关联类型投影：具体类型 `C<args>` 后接成员段 `Item`（与 `std.codec.Foo<i64>.Output` 同形） */
+function projOf(base: TypeExpr, rest: readonly string[]): TypeExpr {
+  if (base.kind !== "TypeName") return { kind: "TypeName", path: [ANY_TYPE_NAME], segArgs: [[]], span: base.span };
+  return {
+    ...base,
+    path: [...base.path, ...rest],
+    segArgs: [...base.segArgs, ...rest.map(() => [])],
+    ...(base.declKey !== undefined ? { declSegs: base.declSegs ?? base.path.length } : {}),
+  };
+}
+
+/** 类型形参代换（值已是闭合类型）；投影 `T.Item` 的头代换后成为 `C<args>.Item` */
+function substTy(t: TypeExpr, map: ReadonlyMap<string, TypeExpr>): TypeExpr {
+  if (map.size === 0) return t;
+  if (t.kind === "TypeName") {
+    const head = t.path[0] ?? "";
+    const hit = t.declKey === undefined && (t.segArgs[0]?.length ?? 0) === 0 ? map.get(head) : undefined;
+    if (hit !== undefined) return t.path.length === 1 ? hit : projOf(hit, t.path.slice(1));
+    return { ...t, segArgs: t.segArgs.map((as) => as.map((a) => substTy(a, map))) };
+  }
+  if (t.kind === "TypeNullable" || t.kind === "TypeRef") return { ...t, inner: substTy(t.inner, map) };
+  if (t.kind === "TypeArray" || t.kind === "TypeSlice") return { ...t, elem: substTy(t.elem, map) };
+  if (t.kind === "TypeTuple") return { ...t, items: t.items.map((x) => substTy(x, map)) };
+  if (t.kind === "TypeResult") return { ...t, ok: substTy(t.ok, map) };
+  return t;
+}
+
+/** 声明形参 → 类型实参（按位置；常量形参位跳过） */
+function declArgMap(tps: readonly TypeParam[], args: readonly TypeExpr[]): Map<string, TypeExpr> {
+  const m = new Map<string, TypeExpr>();
+  tps.forEach((tp, i) => {
+    const a = args[i];
+    if (tp.isConst !== true && a !== undefined) m.set(tp.name, a);
+  });
+  return m;
+}
+
+/**
+ * impl 目标模式与实例类型的结构匹配，绑定 impl 形参。实参是调用方类型形参或推不出时保守视为匹配（宁多勿缺）；
+ * 结构确定不同（特化 impl 不适用）返回 null
+ */
+function unifyImplTarget(p: TypeExpr, a: TypeExpr, tps: ReadonlySet<string>, callerTps: ReadonlySet<string>, out: Map<string, TypeExpr>): boolean {
+  if (p.kind === "TypeName" && p.declKey === undefined && p.path.length === 1 && tps.has(p.path[0]!) && (p.segArgs[0]?.length ?? 0) === 0) {
+    const prev = out.get(p.path[0]!);
+    if (prev === undefined) { out.set(p.path[0]!, a); return true; }
+    return tyKeyOf(prev) === tyKeyOf(a);
+  }
+  if (a.kind === "TypeName" && a.declKey === undefined && a.path.length === 1 && (callerTps.has(a.path[0]!) || a.path[0] === ANY_TYPE_NAME)) return true;
+  if (p.kind === "TypeName" && a.kind === "TypeName") {
+    if (keyOf(p) !== keyOf(a)) return false;
+    const pa = lastTypeArgs(p);
+    const aa = lastTypeArgs(a);
+    return pa.length !== aa.length || pa.every((x, i) => unifyImplTarget(x, aa[i]!, tps, callerTps, out));
+  }
+  if (p.kind === "TypeNullable" && a.kind === "TypeNullable") return unifyImplTarget(p.inner, a.inner, tps, callerTps, out);
+  if (p.kind === "TypeRef" && a.kind === "TypeRef") return p.ctor === a.ctor && unifyImplTarget(p.inner, a.inner, tps, callerTps, out);
+  if ((p.kind === "TypeArray" || p.kind === "TypeSlice") && (a.kind === "TypeArray" || a.kind === "TypeSlice")) return unifyImplTarget(p.elem, a.elem, tps, callerTps, out);
+  if (p.kind === "TypeTuple" && a.kind === "TypeTuple") return p.items.length === a.items.length && p.items.every((x, i) => unifyImplTarget(x, a.items[i]!, tps, callerTps, out));
+  return p.kind === a.kind || p.kind === "TypeDyn" || a.kind === "TypeDyn";
+}
+
+function buildDropTables(pkg: LoadedPackage, modCtx: Map<LoadedModule, ModCtx>): DropTables {
+  const decls = new Map<string, StructDecl | EnumDecl | ErrorDecl>();
+  const aliases = new Map<string, TypeAliasDecl>();
+  for (const m of pkg.modules) {
+    const mk = moduleKeyOf(coreOf(m.file));
+    for (const it of coreOf(m.file).items) {
+      if (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl") decls.set(declKeyOfDecl(mk, it.name), it);
+      if (it.kind === "TypeAliasDecl") aliases.set(declKeyOfDecl(mk, it.name), it);
+    }
+  }
+  const hooks = new Map<string, { readonly node: FnNode; readonly target: TypeExpr; readonly tps: ReadonlySet<string> }[]>();
+  const allHooks: FnNode[] = [];
+  const assoc: DropTables["assoc"][number][] = [];
+  const traitTargets = new Map<string, { readonly target: TypeExpr; readonly tps: ReadonlySet<string> }[]>();
+  let boundCtx: BoundAliasContext | null = null;
+  let traitDecls: ModCtx["traitDecls"] | null = null;
+  for (const ctx of modCtx.values()) {
+    boundCtx = ctx.boundCtx;
+    traitDecls = ctx.traitDecls;
+    for (const im of ctx.impls) {
+      const tps = implTpNames(im.decl);
+      const target = im.decl.forType ?? im.decl.target;
+      for (const mem of im.decl.members) if (mem.kind === "AssocTypeBinding") assoc.push({ target, tps, name: mem.name, bound: mem.bound });
+      if (im.trait !== "") {
+        const arr = traitTargets.get(im.trait) ?? [];
+        arr.push({ target, tps });
+        traitTargets.set(im.trait, arr);
+        continue;
+      }
+      for (const n of im.members) {
+        if (!isDropHook(n.decl, "inherent")) continue;
+        const k = keyOf(im.decl.target);
+        const arr = hooks.get(k) ?? [];
+        arr.push({ node: n, target: im.decl.target, tps });
+        hooks.set(k, arr);
+        allHooks.push(n);
+      }
+    }
+  }
+  return {
+    decls, aliases, hooks, allHooks, assoc, traitTargets,
+    boundCtx: boundCtx ?? { typeSets: new Map(), boundAliases: new Map(), valueAliases: new Map(), isTraitKey: () => false, userTraitSupertraits: new Map(), keyOfTypeName: keyOf },
+    traitDecls: traitDecls ?? new Map(),
+  };
+}
+
+/** 类型形参的约束含 `TrivialCopy`（含全标量类型集）：析构为空 */
+function trivialBound(tp: TypeParam | undefined, tables: DropTables): boolean {
+  if (tp === undefined) return false;
+  const exp = expandTypeParamConstraints(tp, tables.boundCtx);
+  if (exp.markerNames.has("TrivialCopy") || exp.traitKeys.has("TrivialCopy")) return true;
+  return exp.rawUnionTypes !== null && exp.rawUnionTypes.length > 0 && exp.rawUnionTypes.every((c) => c.kind === "TypeName" && c.declKey === undefined && c.path.length === 1 && BUILTIN_TYPE_NAMES.has(c.path[0]!) && lastTypeArgs(c).length === 0);
+}
+
+/** `T.Item` 的声明约束（T 的各 trait 里 `type Item: …`）含 `TrivialCopy` */
+function trivialAssoc(tp: TypeParam | undefined, assoc: string, tables: DropTables): boolean {
+  if (tp === undefined) return false;
+  for (const tr of expandTypeParamConstraints(tp, tables.boundCtx).traits) {
+    const td = tables.traitDecls.get(tr.key)?.decl;
+    for (const mem of td?.members ?? []) {
+      if (mem.kind !== "AssocTypeDecl" || mem.name !== assoc) continue;
+      const exp = expandAssocTypeBounds(mem, tables.boundCtx);
+      if (exp.markerNames.has("TrivialCopy") || exp.traitKeys.has("TrivialCopy")) return true;
+    }
+  }
+  return false;
+}
+
+function deeper(cx: DropCx, seenKey?: string): DropCx {
+  return { ...cx, depth: cx.depth + 1, ...(seenKey !== undefined ? { seen: [...cx.seen, seenKey] } : {}) };
+}
+
+/** `Self` 的候选类型：impl 体取 impl 目标；trait 默认体取该 trait 全部 impl 目标（impl 形参推不出，以保守占位代入） */
+function selfTypesOf(cx: DropCx): TypeExpr[] | null {
+  const n = cx.node;
+  if (n === null) return null;
+  if (n.implDecl !== null) return [n.implDecl.forType ?? n.implDecl.target];
+  if (n.ownerType === null || !cx.tables.traitDecls.has(n.ownerType)) return null;
+  return (cx.tables.traitTargets.get(n.ownerType) ?? []).map((it) => {
+    const any: TypeExpr = { kind: "TypeName", path: [ANY_TYPE_NAME], segArgs: [[]], span: it.target.span };
+    return substTy(it.target, new Map([...it.tps].map((tp) => [tp, any])));
+  });
+}
+
+/** DropEff(t) 的唯一定义处（core/04 §5.4 表）。if 链按类型种类分解，不新增 `switch` */
+function dropEffOf(t: TypeExpr, cx: DropCx, out: DropEff): void {
+  if (cx.depth > DROP_DEPTH_CAP) { out.gaps.push("capability"); return; } // FC-16：多态递归展开过深，不截断成空
+  if (t.kind === "TypeNullable") { dropEffOf(t.inner, deeper(cx), out); return; }
+  if (t.kind === "TypeRef") {
+    // heap U、handle(own) U → U；gc / gc(weak) / shared / borrow / arena / 弱句柄 / raw → 空
+    if (t.ctor === "heap" || (t.ctor === "handle" && t.params.includes("own"))) dropEffOf(t.inner, deeper(cx), out);
+    return;
+  }
+  if (t.kind === "TypeArray") { dropEffOf(t.elem, deeper(cx), out); return; }
+  if (t.kind === "TypeTuple") { for (const x of t.items) dropEffOf(x, deeper(cx), out); return; }
+  if (t.kind === "TypeResult") { dropEffOf(t.ok, deeper(cx), out); return; } // E 侧是错误载荷（平凡值），为空
+  if (t.kind === "TypeName") dropEffOfName(t, cx, out);
+  // 视图 []T、fn 擦除、dyn、常量实参：空
+}
+
+function dropEffOfName(t: TypeName, cx: DropCx, out: DropEff): void {
+  const head = t.path[0] ?? "";
+  if (head === ANY_TYPE_NAME) { out.any = true; return; }
+  if (t.declKey === undefined) {
+    const tpDecl = cx.node?.typeParamDecls.find((tp) => tp.name === head);
+    if (cx.tps.has(head)) {
+      if (t.path.length >= 2) { if (!trivialAssoc(tpDecl, t.path[1]!, cx.tables)) pushParam(out, t.path.join(".")); }
+      else if (!trivialBound(tpDecl, cx.tables)) pushParam(out, head);
+      return;
+    }
+    if (head === "Self") {
+      const sts = selfTypesOf(cx);
+      if (sts === null) { out.gaps.push("capability"); return; }
+      for (const st of sts) dropEffOf(t.path.length >= 2 ? projOf(st, t.path.slice(1)) : st, deeper(cx), out);
+      return;
+    }
+    if (t.path.length === 1 && BUILTIN_TYPE_NAMES.has(head)) {
+      // 内建结构化类型（Vec<U>、SlotBuf<U>、SlotPut<…>、Range<…>、Result<…> …）取各实参的并；标量、str、String、AnyError、BumpArena 等无实参，为空
+      for (const a of lastTypeArgs(t)) dropEffOf(a, deeper(cx), out);
+      return;
+    }
+    out.gaps.push("capability"); // FC-4
+    return;
+  }
+  const key = t.declKey;
+  if (key.startsWith("?")) { out.gaps.push("external"); return; }
+  const declSegs = t.declSegs ?? t.path.length;
+  if (declSegs < t.path.length) {
+    // 具体类型上的关联类型投影 C<args>.Item：按 impl 的 AssocTypeBinding 取绑定类型
+    const base: TypeName = { ...t, path: t.path.slice(0, declSegs), segArgs: t.segArgs.slice(0, declSegs) };
+    const member = t.path[declSegs]!;
+    let hit = false;
+    for (const ab of cx.tables.assoc) {
+      if (ab.name !== member) continue;
+      const m = new Map<string, TypeExpr>();
+      if (!unifyImplTarget(ab.target, base, ab.tps, cx.tps, m)) continue;
+      hit = true;
+      dropEffOf(substTy(ab.bound, m), deeper(cx), out);
+    }
+    if (!hit) out.gaps.push("capability");
+    return;
+  }
+  const alias = cx.tables.aliases.get(key);
+  if (alias !== undefined) {
+    // 别名（含泛型别名）代换后展开；类型集别名不是具体类型，为空；展开链有环保护
+    if (alias.targets.length !== 1) return;
+    if (cx.seen.includes("alias:" + key)) { out.gaps.push("capability"); return; }
+    dropEffOf(substTy(alias.targets[0]!, declArgMap(alias.typeParams, lastTypeArgs(t))), deeper(cx, "alias:" + key), out);
+    return;
+  }
+  const decl = cx.tables.decls.get(key);
+  if (decl === undefined) {
+    if (!cx.tables.traitDecls.has(key)) out.gaps.push("capability");
+    return;
+  }
+  if (decl.kind === "ErrorDecl") return; // 错误类型：载荷限平凡值（core/04 §2.3），为空
+  const args = lastTypeArgs(t);
+  const visit = key + "<" + args.map(tyKeyOf).join(",") + ">";
+  if (cx.seen.includes(visit)) return; // 递归类型：同一实例已在展开链上（钩子与成员已由外层计入，最小不动点）
+  const cx2 = deeper(cx, visit);
+  for (const h of cx.tables.hooks.get(key) ?? []) {
+    const m = new Map<string, TypeExpr>();
+    if (unifyImplTarget(h.target, t, h.tps, cx.tps, m)) out.hooks.push({ hook: h.node, tyMapping: m });
+  }
+  const sub = declArgMap(decl.typeParams, args);
+  for (const mt of declMemberTypes(decl)) dropEffOf(substTy(mt, sub), cx2, out);
+}
+
+function declMemberTypes(d: StructDecl | EnumDecl): TypeExpr[] {
+  if (d.kind === "StructDecl") return d.members.flatMap((m) => (m.kind === "FieldDecl" ? [m.type] : []));
+  return d.variants.flatMap((v) => [...(v.tuplePayload ?? []), ...(v.recordPayload ?? []).map((f) => f.type)]);
+}
+
+function pushParam(out: DropEff, p: string): void {
+  if (!out.params.includes(p)) out.params.push(p);
+}
+
+const UNIT_TYPE = (span: SourceSpan): TypeExpr => ({ kind: "TypeName", path: ["void"], segArgs: [[]], span });
+
+/** 别名展开一层（选择路径前用） */
+function unaliasTy(t: TypeExpr, tables: DropTables, depth = 0): TypeExpr {
+  if (depth > 16 || t.kind !== "TypeName" || t.declKey === undefined) return t;
+  const al = tables.aliases.get(t.declKey);
+  if (al === undefined || al.targets.length !== 1) return t;
+  return unaliasTy(substTy(al.targets[0]!, declArgMap(al.typeParams, lastTypeArgs(t))), tables, depth + 1);
+}
+
+/** 沿选择路径下钻一步：自动穿过引用壳（heap / gc / borrow / arena / handle）；走不通返回 null（调用方退回整个基类型，FC-15） */
+function selectStep(t0: TypeExpr, s: DropStep, tables: DropTables): TypeExpr | null {
+  if (s.kind === "whole") return t0;
+  if (s.kind === "deref") return t0.kind === "TypeRef" ? t0.inner : t0;
+  let t = unaliasTy(t0, tables);
+  while (t.kind === "TypeRef") t = unaliasTy(t.inner, tables);
+  if (s.kind === "index" || s.kind === "err") return UNIT_TYPE(t.span);
+  if (s.kind === "elem") {
+    if (t.kind === "TypeArray" || t.kind === "TypeSlice") return t.elem;
+    if (t.kind === "TypeNullable") return t.inner;
+    if (t.kind === "TypeName" && t.declKey === undefined) return lastTypeArgs(t)[0] ?? null;
+    return null;
+  }
+  if (s.kind === "some") return t.kind === "TypeNullable" ? t.inner : null;
+  if (s.kind === "ok") return t.kind === "TypeResult" ? t.ok : t.kind === "TypeName" && t.declKey === undefined ? (lastTypeArgs(t)[0] ?? null) : null;
+  if (s.kind === "tupleIndex") return t.kind === "TypeTuple" ? (t.items[s.index] ?? null) : null;
+  if (t.kind !== "TypeName") return null;
+  if (t.declKey === undefined) {
+    // 内建枚举的变体载荷（Result.Ok / Err）
+    if (s.kind === "variantIndex" && keyOf(t) === "Result") return s.variant === "Ok" ? (lastTypeArgs(t)[0] ?? null) : UNIT_TYPE(t.span);
+    return null;
+  }
+  const decl = tables.decls.get(t.declKey);
+  if (decl === undefined || decl.kind === "ErrorDecl") return decl === undefined ? null : UNIT_TYPE(t.span);
+  const sub = declArgMap(decl.typeParams, lastTypeArgs(t));
+  if (decl.kind === "StructDecl") {
+    if (s.kind !== "variantField") return null;
+    const f = decl.members.find((m) => m.kind === "FieldDecl" && m.name === s.field);
+    return f !== undefined && f.kind === "FieldDecl" ? substTy(f.type, sub) : null;
+  }
+  const v = decl.variants.find((x) => x.name === s.variant);
+  if (v === undefined) return null;
+  if (s.kind === "variantIndex") { const p = v.tuplePayload?.[s.index]; return p !== undefined ? substTy(p, sub) : null; }
+  const rf = v.recordPayload?.find((f) => f.name === s.field);
+  return rf !== undefined ? substTy(rf.type, sub) : null;
+}
+
+function selectPath(t: TypeExpr, path: readonly DropStep[], tables: DropTables): TypeExpr {
+  let cur: TypeExpr = t;
+  for (const s of path) {
+    const next = selectStep(cur, s, tables);
+    if (next === null) return t; // FC-15：路径在类型上走不通，退回整个基类型（多计）
+    cur = next;
+  }
+  return cur;
+}
+
+/** 选择步是否命中这一分量（结构体字段按字段名，不看变体名写法） */
+function selHits(sel: BindSel, child: BindSel): boolean {
+  if (sel.kind !== child.kind) return false;
+  if (sel.kind === "tupleIndex" && child.kind === "tupleIndex") return sel.index === child.index;
+  if (sel.kind === "variantIndex" && child.kind === "variantIndex") return sel.variant === child.variant && sel.index === child.index;
+  if (sel.kind === "variantField" && child.kind === "variantField") return sel.field === child.field && (child.variant === "" || sel.variant === child.variant || sel.variant === "");
+  return true;
+}
+
+/**
+ * 消费型模式宿主的“剩余”（D133 设计卡 §10.6）：宿主类型减去被 own 绑定拿走的部分。逐层分解宿主，
+ * 没被拿走的分量整份计入，被拿走路径上的分量递归；分解不了的退回整个类型（多计）
+ */
+function residualEff(t0: TypeExpr, keeps: readonly (readonly BindSel[])[], cx: DropCx, out: DropEff): void {
+  if (keeps.some((k) => k.length === 0 || k[0]!.kind === "whole")) return;
+  if (cx.depth > DROP_DEPTH_CAP) { out.gaps.push("capability"); return; }
+  let t = unaliasTy(t0, cx.tables);
+  while (t.kind === "TypeRef" && (t.ctor === "heap" || (t.ctor === "handle" && t.params.includes("own")))) t = unaliasTy(t.inner, cx.tables);
+  const children: { readonly sel: BindSel; readonly ty: TypeExpr }[] = [];
+  if (t.kind === "TypeNullable") children.push({ sel: { kind: "some" }, ty: t.inner });
+  else if (t.kind === "TypeResult") children.push({ sel: { kind: "ok" }, ty: t.ok });
+  else if (t.kind === "TypeTuple") t.items.forEach((x, i) => children.push({ sel: { kind: "tupleIndex", index: i }, ty: x }));
+  else if (t.kind === "TypeName" && t.declKey !== undefined && cx.tables.decls.get(t.declKey)?.kind !== "ErrorDecl" && cx.tables.decls.has(t.declKey)) {
+    const decl = cx.tables.decls.get(t.declKey) as StructDecl | EnumDecl;
+    const sub = declArgMap(decl.typeParams, lastTypeArgs(t));
+    // 宿主自身的钩子：带钩子的类型不能解构移出（E0214），保守照计
+    for (const h of cx.tables.hooks.get(t.declKey) ?? []) {
+      const m = new Map<string, TypeExpr>();
+      if (unifyImplTarget(h.target, t, h.tps, cx.tps, m)) out.hooks.push({ hook: h.node, tyMapping: m });
+    }
+    if (decl.kind === "StructDecl") {
+      for (const m of decl.members) if (m.kind === "FieldDecl") children.push({ sel: { kind: "variantField", variant: "", field: m.name }, ty: substTy(m.type, sub) });
+    } else {
+      for (const v of decl.variants) {
+        (v.tuplePayload ?? []).forEach((p, i) => children.push({ sel: { kind: "variantIndex", variant: v.name, index: i }, ty: substTy(p, sub) }));
+        for (const f of v.recordPayload ?? []) children.push({ sel: { kind: "variantField", variant: v.name, field: f.name }, ty: substTy(f.type, sub) });
+      }
+    }
+  } else if (t.kind === "TypeName" && t.declKey === undefined && keyOf(t) === "Result") {
+    children.push({ sel: { kind: "variantIndex", variant: "Ok", index: 0 }, ty: lastTypeArgs(t)[0] ?? UNIT_TYPE(t.span) });
+  } else {
+    dropEffOf(t0, cx, out);
+    return;
+  }
+  for (const c of children) {
+    const sub = keeps.filter((k) => selHits(k[0]!, c.sel)).map((k) => k.slice(1));
+    if (sub.length === 0) dropEffOf(c.ty, deeper(cx), out);
+    else residualEff(c.ty, sub, deeper(cx), out);
+  }
+}
+
+function dropCxOf(node: FnNode | null, tables: DropTables): DropCx {
+  return { node, tps: new Set(node?.typeParams ?? []), tables, depth: 0, seen: [] };
+}
+
+function addDropEdge(node: FnNode, hook: FnNode, span: SourceSpan, what: string): boolean {
+  const before = node.full.length;
+  addFullEdge(node, hook, span);
+  if (!node.dropEdges.has(hook) && hook !== node) node.dropEdges.set(hook, { span, what });
+  return node.full.length > before;
+}
+
+/** 把一次 DropEff 结果并进节点：钩子 → 调用边（泛型钩子另登 genericCalls），形参 → dropCalls，缺口 → skip；返回是否有新增 */
+function applyDropEff(node: FnNode, eff: DropEff, span: SourceSpan, what: string, tables: DropTables, gapClass: "reported" | "gated" | null): boolean {
+  let grew = false;
+  const hooks = eff.any ? [...eff.hooks, ...tables.allHooks.map((hook) => ({ hook, tyMapping: new Map<string, TypeExpr>() }))] : eff.hooks;
+  for (const h of hooks) {
+    if (addDropEdge(node, h.hook, span, what)) grew = true;
+    if (h.hook.typeParams.length === 0) continue;
+    const mk = [...h.tyMapping].map(([k, v]) => k + "=" + tyKeyOf(v)).join(";");
+    if (node.genericCalls.some((g) => g.target === h.hook && g.tyMapping !== undefined && [...g.tyMapping].map(([k, v]) => k + "=" + tyKeyOf(v)).join(";") === mk)) continue;
+    const tps = new Set(node.typeParams);
+    const tpMapping = new Map<string, InferredType>();
+    for (const [k, v] of h.tyMapping) {
+      const it = typeExprToInferred(v, tps);
+      if (it !== null) tpMapping.set(k, it);
+    }
+    node.genericCalls.push({ target: h.hook, tpMapping, tyMapping: h.tyMapping, span });
+    grew = true;
+  }
+  for (const p of eff.params) {
+    if (node.dropCalls.some((d) => d.tp === p)) continue;
+    node.dropCalls.push({ tp: p, span });
+    grew = true;
+  }
+  for (const g of eff.gaps) skip("E0204-dropeff", g === "external" ? "external" : (gapClass ?? "capability"), `${span.file}:${span.startLine} [${what}]`);
+  return grew;
+}
+
+/** 节点的析构点事实并进图（scanNode 之后、实例化之前）；FC-1 / FC-2 / FC-3 */
+function applyNodeDropFacts(node: FnNode, sigma: DropSigma | typeof NO_SIGMA, tables: DropTables): void {
+  const body = node.decl.body;
+  if (body === null) return;
+  const site = `${node.decl.span.file}:${node.decl.span.startLine}`;
+  if (sigma === NO_SIGMA) { skip("E0204-dropeff", "capability", `${site} [不带 σ]`); return; }
+  const status = sigma.status.find((s) => s.module === node.module)?.status ?? null;
+  const own = sigma.facts.filter((f) => f.body === body);
+  const atEntry = own.length === 0 && sigma.entry !== undefined && sigma.entry.module === node.module;
+  const entries = atEntry ? (sigma.entry!.byPos.get(sigma.entry!.posKey(body.span)) ?? []) : own;
+  if (entries.length === 0) {
+    if (atEntry && !sigma.entry!.covered(body.span)) return;
+    if (status !== null) { skip("E0204-dropeff", status, `${site} [${gatedOwner(status)}模块未取到析构点事实]`); return; }
+    throw new Error(`内部错误：函数 ${node.decl.name} 有函数体却没有析构点事实（D133 FC-2，${site}）`);
+  }
+  const cx = dropCxOf(node, tables);
+  for (const e of entries) {
+    for (const f of e.facts) {
+      if (f.ty === null) { skip("E0204-dropeff", status ?? "capability", `${f.span.file}:${f.span.startLine} [${gatedOwner(status)}析构点类型缺失：${f.what}]`); continue; }
+      const eff = newDropEff();
+      const base = selectPath(f.ty, f.path, tables);
+      if (f.keep !== undefined) residualEff(base, f.keep, cx, eff);
+      else dropEffOf(base, cx, eff);
+      applyDropEff(node, eff, f.span, f.what, tables, status);
+    }
+  }
+}
+
+/** 入口模块的泛型调用边：包内入口语法树未定型（`inst` 缺），按调用式位置取被检文件已定型语法树上的实例化补 `tyMapping` */
+function backfillEntryInst(nodes: readonly FnNode[], entry: NonNullable<DropSigma["entry"]>): void {
+  for (const n of nodes) {
+    if (n.module !== entry.module) continue;
+    n.genericCalls.forEach((gc, i) => {
+      if (gc.tyMapping !== undefined) return;
+      const m = instTyMapping(gc.target, entry.instAt(gc.span));
+      if (m !== null) n.genericCalls[i] = { ...gc, tyMapping: m };
+    });
+  }
+}
+
+/** 门禁内跳过要写明由哪一片放开（skip_gate 归属切片口径）；模块命中的是未放开存储域 / 延迟域特性，与 bind-ann 同一兜底归属 */
+function gatedOwner(status: "reported" | "gated" | null): string {
+  return status === "gated" ? "S2.4–S4.1：模块命中特性门禁，随对应切片放开补事实；" : "";
+}
+
+/** dropCalls 在一条泛型调用边上的实例化（与 boundCalls 同一循环、同一收敛判据）；返回是否有新增 */
+function instantiateDropCalls(n: FnNode, gc: FnNode["genericCalls"][number], tables: DropTables): boolean {
+  let grew = false;
+  for (const dc of gc.target.dropCalls) {
+    const parts = dc.tp.split(".");
+    const head = parts[0]!;
+    const mapped = gc.tyMapping?.get(head);
+    const eff = newDropEff();
+    if (mapped === undefined) {
+      // FC-5：映射未知——约束含 TrivialCopy 为空，否则按全部钩子保守展开（不允许为空）
+      const tpDecl = gc.target.typeParamDecls.find((tp) => tp.name === head);
+      if (parts.length === 1 ? trivialBound(tpDecl, tables) : trivialAssoc(tpDecl, parts[1]!, tables)) continue;
+      eff.any = true;
+    } else {
+      dropEffOf(parts.length > 1 ? projOf(mapped, parts.slice(1)) : mapped, dropCxOf(n, tables), eff);
+    }
+    if (applyDropEff(n, eff, gc.span, "generic", tables, null)) grew = true;
+  }
+  return grew;
+}
+
+/** 钩子集合经各自 dropCalls 实例化后的能力标签并（@tls static 用；深度受限） */
+function hookTags(eff: DropEff, sets: Map<FnNode, Set<string>>, tables: DropTables, depth = 0): Set<string> {
+  const out = new Set<string>();
+  const hooks = eff.any ? tables.allHooks.map((hook) => ({ hook, tyMapping: new Map<string, TypeExpr>() })) : eff.hooks;
+  for (const h of hooks) {
+    for (const t of sets.get(h.hook) ?? []) out.add(t);
+    if (depth > 8) continue;
+    for (const dc of h.hook.dropCalls) {
+      const parts = dc.tp.split(".");
+      const mapped = h.tyMapping.get(parts[0]!);
+      const sub = newDropEff();
+      if (mapped === undefined) sub.any = true;
+      else dropEffOf(parts.length > 1 ? projOf(mapped, parts.slice(1)) : mapped, dropCxOf(null, tables), sub);
+      for (const t of hookTags(sub, sets, tables, depth + 1)) out.add(t);
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
 // 不动点传播与诊断
 // ---------------------------------------------------------------------------
 
@@ -1192,12 +1780,20 @@ export interface EffectReport {
   readonly diags: PkgDiag[];
   readonly sets: Map<FnDecl, Set<string>>;
   readonly setCalls?: Map<FnDecl, readonly { readonly tpName: string; readonly method: string }[]>;
+  /** D133：参数化析构依赖（类型形参 / 关联类型投影名），与 setCalls 并列，是规范所说进摘要的 `dropCalls` */
+  readonly dropCalls: Map<FnDecl, readonly string[]>;
+  /** D133：每个结构体 / 枚举声明身份的 DropEff 能力标签（钩子可达的才列出；类型形参部分不在其中，见 dropCalls） */
+  readonly typeDropEff: Map<string, ReadonlySet<string>>;
 }
 
-export function inferEffects(pkg: LoadedPackage): EffectReport {
+export function inferEffects(pkg: LoadedPackage, sigma: DropSigma | typeof NO_SIGMA): EffectReport {
   stampPackage(pkg); // 表按类型身份建、按身份查（S2.1b-4 D56）：节点上要有 declKey，不依赖谁先跑了检查
   const { nodes, modCtx } = collectNodes(pkg);
   for (const n of nodes) scanNode(n, modCtx.get(n.module)!, modCtx, pkg);
+  if (sigma !== NO_SIGMA && sigma.entry !== undefined) backfillEntryInst(nodes, sigma.entry);
+  // D133：析构点事实（σ）按函数体身份并进图：钩子成调用边，类型形参成 dropCalls
+  const dropTables = buildDropTables(pkg, modCtx);
+  for (const n of nodes) applyNodeDropFacts(n, sigma, dropTables);
 
   // 01/🟠-2 & P-17 §2.4 规则 5：参数化 EffectSummary 泛型约束调用与类型集调用（boundCalls / setCalls）实例化
   for (const n of nodes) {
@@ -1219,7 +1815,11 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
     bcChanged = false;
     for (const n of nodes) {
       const ctx = modCtx.get(n.module)!;
-      for (const gc of n.genericCalls) {
+      // 实例化会给 n 追加泛型钩子边（genericCalls），按下标遍历让新边在本轮就参与
+      for (let gi = 0; gi < n.genericCalls.length; gi++) {
+        const gc = n.genericCalls[gi]!;
+        // D133 设计卡 §10.4：dropCalls 只读 TypeExpr 映射实例化
+        if (instantiateDropCalls(n, gc, dropTables)) bcChanged = true;
         for (const bc of gc.target.boundCalls) {
           const mapped = gc.tpMapping.get(bc.tpName);
           if (mapped?.kind === "concrete") {
@@ -1288,8 +1888,22 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
       const set = sets.get(n)!;
       for (const tag of set) {
         if (!CAP_TAGS.has(tag) || grant.has(tag) || seen.has(tag)) continue;
-        // 落点优先取本包内引入点，否则取全局引入点
-        const origin = fns.find((x) => x.sites.has(tag)) ?? nodes.find((x) => x.sites.has(tag));
+        // 落点优先取本包内引入点；D133 设计卡 §10.3：本包没有直接引入点而经析构点到达带该能力的钩子时，落在本包的析构点；否则取全局引入点
+        const local = fns.find((x) => x.sites.has(tag));
+        const dropFrom = local === undefined ? fns.find((x) => [...x.dropEdges.keys()].some((h) => sets.get(h)?.has(tag) === true)) : undefined;
+        const dropHook = dropFrom !== undefined ? [...dropFrom.dropEdges].find(([h]) => sets.get(h)?.has(tag) === true) : undefined;
+        if (dropFrom !== undefined && dropHook !== undefined) {
+          const [hook, info] = dropHook;
+          diags.push({
+            code: E0204,
+            message: `包 ${pkgDisplayName(pkg, name)} 推导效果集含 ${tag}，超出 Tapestry.toml [package] allow_effects 授予 {${[...grant].join(", ")}}（经析构点引入：${dropWhatLabel(info.what)}，钩子 ${hookLabel(hook)}，由包 ${pkgDisplayName(pkg, hook.package)} 提供）`,
+            fixRecipe: FIX_E0204,
+            span: info.span,
+          });
+          seen.add(tag);
+          continue;
+        }
+        const origin = local ?? nodes.find((x) => x.sites.has(tag));
         const site = origin?.sites.get(tag) ?? n.decl.span;
         const via = origin !== undefined && origin !== n ? `（由 ${pkgDisplayName(pkg, origin.package)}/${origin.decl.name} 引入，经调用传入）` : `（fn ${origin?.decl.name ?? n.decl.name} 引入）`;
         diags.push({
@@ -1322,10 +1936,13 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
   const seenEdge = new Set<string>();
   for (const n of nodes) {
     const edgeMap = pkg.depEdgeGrants?.get(n.package);
-    if (edgeMap === undefined) continue;
+    // D133 设计卡 §10.3：析构边进 std 的钩子时，配额回退到 std 依赖条目（与 Gate 1a 同一取法）；普通调用边沿用现行口径
+    const stdGrant = pkg.stdGrantsByPkg?.get(n.package) ?? (n.package === pkg.rootDir ? pkg.depGrants.get("std") : undefined);
+    if (edgeMap === undefined && (stdGrant === undefined || n.dropEdges.size === 0)) continue;
     for (const [target, callSpan] of n.crossCallSites) {
       const depPkg = target.package;
-      const edgeGrant = edgeMap.get(depPkg);
+      const drop = n.dropEdges.get(target);
+      const edgeGrant = edgeMap?.get(depPkg) ?? (drop !== undefined && target.module.module.split(".")[0] === "std" ? stdGrant : undefined);
       if (edgeGrant === undefined) continue;
       const tSet = sets.get(target) ?? new Set<string>();
       for (const tag of tSet) {
@@ -1335,9 +1952,30 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
         seenEdge.add(key);
         diags.push({
           code: E0204,
-          message: `跨包调用 ${pkgDisplayName(pkg, depPkg)}.${target.decl.name} 引入能力 ${tag}，超出包 ${pkgDisplayName(pkg, n.package)} 的 [dependencies] 对 ${pkgDisplayName(pkg, depPkg)} 的授予 {${[...edgeGrant].join(", ")}}`,
+          message: drop !== undefined
+            ? `析构点（${dropWhatLabel(drop.what)}）经钩子 ${hookLabel(target)} 引入能力 ${tag}，超出包 ${pkgDisplayName(pkg, n.package)} 的 [dependencies] 对 ${pkgDisplayName(pkg, depPkg)} 的授予 {${[...edgeGrant].join(", ")}}`
+            : `跨包调用 ${pkgDisplayName(pkg, depPkg)}.${target.decl.name} 引入能力 ${tag}，超出包 ${pkgDisplayName(pkg, n.package)} 的 [dependencies] 对 ${pkgDisplayName(pkg, depPkg)} 的授予 {${[...edgeGrant].join(", ")}}`,
           fixRecipe: FIX_E0204,
-          span: callSpan,
+          span: drop !== undefined ? drop.span : callSpan,
+        });
+      }
+    }
+  }
+  // D133 计入点 7：`@tls static` 在线程退出时析构，其 DropEff 的能力须在声明包的授予内（全局 static 永不析构，不计）
+  for (const m of pkg.modules) {
+    const grant = pkg.grants.get(packageOf(m)) ?? new Set<string>();
+    for (const it of coreOf(m.file).items) {
+      if (it.kind !== "StaticDecl" || !it.attrs.some((a) => a.name === "tls")) continue;
+      const eff = newDropEff();
+      dropEffOf(it.type, dropCxOf(null, dropTables), eff);
+      for (const g of eff.gaps) skip("E0204-dropeff", g === "external" ? "external" : "capability", `${it.span.file}:${it.span.startLine} [@tls static]`);
+      const excess = [...hookTags(eff, sets, dropTables)].filter((t) => CAP_TAGS.has(t) && !grant.has(t));
+      if (excess.length > 0) {
+        diags.push({
+          code: E0204,
+          message: `@tls static ${it.name} 在线程退出时析构，经钩子引入能力 {${excess.join(", ")}}，超出包 ${pkgDisplayName(pkg, packageOf(m))} 的 allow_effects 授予 {${[...grant].join(", ")}}`,
+          fixRecipe: FIX_E0204,
+          span: it.span,
         });
       }
     }
@@ -1367,6 +2005,7 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
   }
   const out = new Map<FnDecl, Set<string>>();
   const outSetCalls = new Map<FnDecl, readonly { readonly tpName: string; readonly method: string }[]>();
+  const outDropCalls = new Map<FnDecl, readonly string[]>();
   for (const [n, s] of sets) {
     out.set(n.decl, s);
     if (n.boundCalls.length > 0) {
@@ -1375,8 +2014,31 @@ export function inferEffects(pkg: LoadedPackage): EffectReport {
         n.boundCalls.map((bc) => ({ tpName: bc.tpName, method: bc.method })),
       );
     }
+    if (n.dropCalls.length > 0) outDropCalls.set(n.decl, n.dropCalls.map((d) => d.tp));
   }
-  return { diags, sets: out, setCalls: outSetCalls };
+  const typeDropEff = new Map<string, ReadonlySet<string>>();
+  for (const [key, d] of dropTables.decls) {
+    if (d.kind === "ErrorDecl") continue;
+    const own = d.typeParams.filter((tp) => tp.isConst !== true);
+    const eff = newDropEff();
+    dropEffOf({ kind: "TypeName", path: [d.name], segArgs: [own.map((tp): TypeExpr => ({ kind: "TypeName", path: [tp.name], segArgs: [[]], span: d.span }))], declKey: key, declSegs: 1, span: d.span }, { ...dropCxOf(null, dropTables), tps: new Set(own.map((tp) => tp.name)) }, eff);
+    if (eff.hooks.length === 0) continue;
+    typeDropEff.set(key, new Set([...hookTags(eff, sets, dropTables)].filter((t) => CAP_TAGS.has(t))));
+  }
+  return { diags, sets: out, setCalls: outSetCalls, dropCalls: outDropCalls, typeDropEff };
+}
+
+function hookLabel(hook: FnNode): string {
+  const owner = hook.implDecl !== null ? keyOf(hook.implDecl.target) : (hook.ownerType ?? "");
+  return `${owner.slice(owner.lastIndexOf(":") + 1)}.${hook.decl.name}`;
+}
+
+function dropWhatLabel(what: string): string {
+  const labels: Record<string, string> = {
+    scope: "作用域出口", exit: "提前出口", temp: "语句级临时值", overwrite: "覆写旧值", drop: "drop 语句", drops: "容器方法 drops(T)",
+    construct: "构造点", residual: "消费型模式的剩余部分", forOwn: "for own 剩余元素", generic: "泛型实例化",
+  };
+  return labels[what] ?? what;
 }
 
 /** 供 jenny.ts run/drive 的便捷入口：单文件伪包 */
@@ -1404,5 +2066,5 @@ export function inferSingle(file: ModuleFile): EffectReport {
     rootPkgName: "<single>",
     manifestDiags: [],
   };
-  return inferEffects(pkg);
+  return inferEffects(pkg, NO_SIGMA);
 }

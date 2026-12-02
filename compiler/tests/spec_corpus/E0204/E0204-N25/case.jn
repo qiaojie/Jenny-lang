@@ -1,0 +1,14 @@
+// case: E0204-N25
+// spec: core/04 §5.4 计入点第 6 行（用户 2026-12-02 裁定 Q1-A）：栈闭包字面量 own 捕获 Res，在构造点计入（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> i64 {
+  val r: Res = mk()
+  val f = fn[own r]() -> i64 { return 1 }
+  return f()
+}

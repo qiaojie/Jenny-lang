@@ -1,0 +1,12 @@
+// case: E0204-N21
+// spec: core/04 §5.4 泛型类型上的钩子 impl<T> GRes<T> 的 drop：GRes<i64> 按 impl 目标匹配命中（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{GRes, mkg}
+
+pub fn root() -> void {
+  val g: GRes<i64> = mkg()
+}

@@ -1,0 +1,13 @@
+// case: E0204-N15
+// spec: core/04 §5.4 计入点第 2 行：drop x 显式析构（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val r: Res = mk()
+  drop r
+}

@@ -1,0 +1,19 @@
+// case: E0204-P17
+// spec: core/04 §5.4 反例对照（N22）：`?` 失败边上没有仍持有的值（只有平凡的 i64）（台账 D133，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+error Bad { X }
+fn may(c: bool) -> i64 ! Bad {
+  if c { raise Bad.X }
+  return 1
+}
+pub fn root(c: bool) -> Res ! Bad {
+  val n: i64 = may(c)?
+  val r: Res = mk()
+  return own r
+}

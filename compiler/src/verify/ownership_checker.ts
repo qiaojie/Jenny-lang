@@ -27,14 +27,16 @@
 // ============================================================================
 
 import type { SourceSpan } from "../frontend/span.ts";
-import type { Expr as CoreExpr, TypeExpr } from "../core/ast.ts";
+import type { Block as CoreBlock, Expr as CoreExpr, TypeExpr } from "../core/ast.ts";
+import { keyOf } from "../core/ast.ts";
+import { BASE_BUILTIN_INDEX } from "../sema/builtin_index.ts";
 import {
   classifyArenaGetRole,
   matchArenaBorrowCall,
   type ArenaGetParent,
 } from "../core/arena_access.ts";
 import type { CoreType, FnSig, ParamMode } from "../core/types.ts";
-import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule } from "../verify/borrow_cfg/ir.ts";
+import type { BcArg, BcExpr, BcFn, BcParam, BcStmt, BcModule, BindSel } from "../verify/borrow_cfg/ir.ts";
 import { armTailExpr } from "../verify/borrow_cfg/ir.ts";
 import { expandSurfaceTypeAlias, toCoreType } from "../verify/borrow_cfg/build.ts";
 import { exprCrossesGcEdge, exprInvolvesGc, isStrongGcCore, pathCrossesGcEdge } from "./gc/gc_ownership.ts";
@@ -207,6 +209,11 @@ interface LoopExits {
   label: string | null;
   breaks: Binding[][][];
   continues: Binding[][][];
+  /** D133：循环体帧的起始栈深（`break` / `continue` 离开的帧从这里往上）与进循环时的语句级临时值水位 */
+  depth: number;
+  tmpBase: number;
+  /** D133 设计卡 §10.7：`for own` 的源容器类型；提前离开时剩余元素在出口析构 */
+  ownIter: { readonly ty: TypeExpr | null } | null;
 }
 
 /** C3.3 同根预约域：嵌套调用经 parent 链向上可见外层借用（core/02 §5） */
@@ -229,6 +236,13 @@ interface Binding {
   owned: boolean;
   storage: Storage;
   state: "alive" | "moved";
+  /**
+   * D133（设计卡 §2.2）：σ 的 may-alive 分量——存在一条到达此处的路径上该绑定仍持有值。与 `state` 合成三点格：
+   * `alive`（`mayLive` 必真）、MaybeMoved（`moved` ∧ `mayLive`）、Moved。只有析构点读它，`E0201` 一类判定仍读 `state`
+   */
+  mayLive: boolean;
+  /** D133：被析构值的 Core 类型来源（类型 + 从它往下选的路径）与绑定位置；析构点事实按它计入 `DropEff` */
+  dropSrc: DropSrc;
   ty: CoreType | null;
   /** 视图源令牌集；非视图绑定为空集 */
   origin: Set<string>;
@@ -260,6 +274,55 @@ interface Binding {
   arenaMutObj?: boolean;
   /** S2.4-1（G-43 / next/03 §8.4）：由经 `gc` 路径的 `match *g` / `if *g is` / `for`（`UniqueMove` 元素）产出的借用绑定 */
   fromGc?: boolean;
+}
+
+/** 析构点事实的选择步（D133）：模式选择路径的一步，或写穿壳（`*p = v`） */
+export type DropStep = BindSel | { readonly kind: "deref" };
+
+/** 绑定的析构类型来源（D133） */
+interface DropSrc {
+  readonly ty: TypeExpr | null;
+  readonly path: readonly DropStep[];
+  readonly span: SourceSpan;
+}
+
+/**
+ * 析构点事实（core/04 §5.4 计入点，D133 设计卡 §2.3 / §10）：在 `span` 处可能析构一个类型为 `ty` 沿 `path` 选出的值（may 事实，多记只会多计效果）。
+ * `site` 是规范计入点表的行号（1 受控出口 / 临时值，2 `drop x`，3 覆写，4 `drops(T)`，6 构造点）；`keep` 只在消费型模式的“剩余”事实上，
+ * 是被 `own` 绑定拿走、不在此处析构的部分。`DropEff` 的类型分解只在效果推导器做
+ */
+export interface DropFact {
+  readonly site: 1 | 2 | 3 | 4 | 6;
+  readonly what: "scope" | "exit" | "temp" | "overwrite" | "drop" | "drops" | "construct" | "residual" | "forOwn";
+  readonly span: SourceSpan;
+  readonly ty: TypeExpr | null;
+  readonly path: readonly DropStep[];
+  readonly keep?: readonly (readonly BindSel[])[];
+}
+
+/** 一个函数体（含其中的闭包岛）的析构点事实；按 Core 函数体 `Block` 的对象身份交给推导器（D133 设计卡 §10.2） */
+export interface FnDropFacts {
+  readonly body: CoreBlock;
+  readonly facts: readonly DropFact[];
+}
+
+/** 语句级临时值登记项（D133 设计卡 §10.6）：产出新值的右值，或透传别名（`fwd`：认领本项即认领这些内层表达式） */
+interface TmpEntry {
+  readonly e: BcExpr;
+  readonly ty: TypeExpr | null;
+  claimed: boolean;
+  readonly fwd?: readonly BcExpr[];
+}
+
+/** 内建容器宿主名（`builtin_index` 的方法表键）：剥掉引用壳后的 `Vec` / `SlotBuf` / `T?`；用户同名类型带 `declKey`，不算 */
+function builtinContainerHost(t: TypeExpr | null): string | null {
+  let cur = t;
+  while (cur !== null && cur.kind === "TypeRef") cur = cur.inner;
+  if (cur === null) return null;
+  if (cur.kind === "TypeNullable") return "T?";
+  if (cur.kind !== "TypeName" || cur.declKey !== undefined) return null;
+  const k = keyOf(cur);
+  return k === "Vec" || k === "SlotBuf" ? k : null;
 }
 
 /** 每函数 FlowImpl：形参令牌 → ret / mut 去向（K1 §5，C3.5 落地产物序列化） */
@@ -352,7 +415,13 @@ class Checker {
    * 外层绑定且未列入捕获清单，即隐式捕获（next/00 §6.1）。
    * depth 为进入岛时的栈深；allowed 为捕获名；reported 去重。
    */
-  private closureBoundary: { depth: number; allowed: ReadonlySet<string>; reported: Set<string>; entrySeq?: number } | null = null;
+  private closureBoundary: { depth: number; allowed: ReadonlySet<string>; reported: Set<string>; entrySeq?: number; tmpBase?: number } | null = null;
+  /** D133：当前函数（含闭包岛）的析构点事实；`loopRollbackPoint` 按长度回滚 */
+  private readonly dropLog: DropFact[] = [];
+  /** D133：语句级临时值登记表，按语句结算；`loopRollbackPoint` 按长度回滚 */
+  private readonly tmps: TmpEntry[] = [];
+  /** D133：各函数体的析构点事实（产物，只在 `checkFn` 末尾追加） */
+  readonly dropFacts: FnDropFacts[] = [];
   /** 正在检查的 `rcheck` 围栏（由外向内）：入口时的声明序水位与清单根的声明序（结构设计卡 §2.6 末段；“围栏外的位置”判定用） */
   private fences: { readonly startSeq: number; readonly rootSeqs: ReadonlyMap<string, number> }[] = [];
   /**
@@ -872,6 +941,8 @@ class Checker {
       owned: p.mode === "own",
       storage: this.classify(p.ty),
       state: "alive" as const,
+      mayLive: true,
+      dropSrc: { ty: p.srcTy ?? null, path: [], span: p.span },
       ty: p.ty,
       origin: view ? new Set([this.isCompositeViewHolder(p.ty) ? `in:${p.name}@${seq}!ro` : `in:${p.name}@${seq}`]) : new Set(),
       lockSrc: new Set(),
@@ -897,6 +968,8 @@ class Checker {
       }),
     );
     this.curImpl = { ret: new Set(), dests: new Map() };
+    this.dropLog.length = 0;
+    this.tmps.length = 0;
     this.seqCounter = fn.params.length;
     this.frameScopeSeqs = [0];
     // self 形参的类型来自 impl 目标模式，其中的 impl 形参由已构造的接收者绑定
@@ -924,6 +997,8 @@ class Checker {
           owned: false,
           storage: this.classify(ty),
           state: "alive",
+          mayLive: false,
+          dropSrc: { ty: null, path: [], span: fn.span },
           ty,
           origin: new Set(["static"]),
           lockSrc: new Set(),
@@ -948,6 +1023,7 @@ class Checker {
     // checkStmt 经 this 改写 flow；TS 不跟踪方法副作用，显式取当前值
     const endFlow: Flow = this.flow as Flow;
     if (endFlow !== "return") this.dropFrame(0);
+    if (fn.srcBody !== undefined) this.dropFacts.push({ body: fn.srcBody, facts: [...this.dropLog] });
     const key = fn.implKey ?? (fn.owner !== null ? `${fn.owner}.${fn.name}` : fn.name);
     this.impls.set(key, this.curImpl);
     this.stack = [];
@@ -1002,30 +1078,192 @@ class Checker {
     return b.owned && b.storage !== "trivial" && b.state === "alive";
   }
 
-  /** 声明逆序。已经 Moved 的跳过，避免和显式 own / drop 双重释放。 */
-  private dropFrame(i: number): void {
+  /**
+   * 声明逆序。已经 Moved 的跳过，避免和显式 own / drop 双重释放。
+   * D133：`record` 时把可能仍持有值的绑定记成析构点（`span` 缺省取绑定位置）；闭包岛内的 `return` 不记岛外的帧
+   */
+  private dropFrame(i: number, span?: SourceSpan, record = true): void {
     const frame = this.stack[i];
     if (frame === undefined) return;
     for (let j = frame.length - 1; j >= 0; j--) {
       const b = frame[j];
-      if (b !== undefined && this.needsDrop(b)) b.state = "moved";
+      if (b === undefined) continue;
+      if (record) this.noteBindingDrop(b, "scope", span);
+      if (this.needsDrop(b)) this.markMoved(b);
+      else b.mayLive = false;
     }
   }
 
-  private dropAll(): void {
-    for (let i = this.stack.length - 1; i >= 0; i--) this.dropFrame(i);
+  /** 函数出口（`return` / `raise` / `never` 调用 / `?? return`）。D133：岛内只记岛边界以上的帧，另记本岛 `tmpEnd` 之前未认领的临时值与越过的 `for own` */
+  private dropAll(span: SourceSpan, tmpEnd: number = this.tmps.length): void {
+    const floor = this.closureBoundary?.depth ?? 0;
+    this.noteExitTemps(span, this.closureBoundary?.tmpBase ?? 0, tmpEnd);
+    this.noteForOwnExits(span, 0);
+    for (let i = this.stack.length - 1; i >= 0; i--) this.dropFrame(i, span, i >= floor);
+  }
+
+  /** D133：只此一处改“已移走”——`state` 与 may-alive 分量 `mayLive` 一起置（设计卡 §10.5 第 1 条） */
+  private markMoved(b: Binding): void {
+    b.state = "moved";
+    b.mayLive = false;
+  }
+
+  /**
+   * D133：这个绑定在当前点析构要不要记析构点——拥有、非平凡、某条路径上仍持有值（`mayLive`）。
+   * 析构钩子里的 `self` 不记（FC-9：第 2 阶段的成员析构已由 `DropEff(T)` 的成员分量计入）
+   */
+  private bindingMayDrop(b: Binding): boolean {
+    return b.owned && b.storage !== "trivial" && b.mayLive && !(this.inDrop && b.isParam && b.name === "self");
+  }
+
+  private noteDrop(site: DropFact["site"], what: DropFact["what"], span: SourceSpan, ty: TypeExpr | null, path: readonly DropStep[] = [], keep?: readonly (readonly BindSel[])[]): void {
+    this.dropLog.push(keep !== undefined ? { site, what, span, ty, path, keep } : { site, what, span, ty, path });
+  }
+
+  private noteBindingDrop(b: Binding, what: DropFact["what"], span?: SourceSpan): void {
+    if (this.bindingMayDrop(b)) this.noteDrop(1, what, span ?? b.dropSrc.span, b.dropSrc.ty, b.dropSrc.path);
+  }
+
+  /** D133：`[from, to)` 里未认领的语句级临时值在出口边 `span` 析构 */
+  private noteExitTemps(span: SourceSpan, from: number, to: number): void {
+    for (let i = from; i < to && i < this.tmps.length; i++) {
+      const t = this.tmps[i]!;
+      if (!t.claimed && t.fwd === undefined) this.noteDrop(1, "temp", span, t.ty);
+    }
+  }
+
+  /** D133 设计卡 §10.7：出口越过的 `for own` 循环（`this.loops` 自 `fromLoop` 起）剩余元素在出口析构 */
+  private noteForOwnExits(span: SourceSpan, fromLoop: number): void {
+    for (let i = fromLoop; i < this.loops.length; i++) {
+      const it = this.loops[i]!.ownIter;
+      if (it !== null) this.noteDrop(1, "forOwn", span, it.ty);
+    }
+  }
+
+  /**
+   * D133：不改 σ 的函数出口边（`?` / `?.` 失败边）——在当前状态上把岛边界以上仍可能持有值的绑定、本岛 `tmpEnd` 之前登记未认领的临时值、
+   * 越过的 `for own` 剩余元素记成析构点
+   */
+  private noteExitEdge(span: SourceSpan, tmpEnd: number): void {
+    const floor = this.closureBoundary?.depth ?? 0;
+    for (let i = this.stack.length - 1; i >= floor; i--) {
+      const frame = this.stack[i]!;
+      for (let j = frame.length - 1; j >= 0; j--) this.noteBindingDrop(frame[j]!, "exit", span);
+    }
+    this.noteExitTemps(span, this.closureBoundary?.tmpBase ?? 0, tmpEnd);
+    this.noteForOwnExits(span, 0);
+  }
+
+  /** D133：位置链上的 `?`（`own r?`、`r?.f`）与 `T ! E` 上的 `?.` 同样是函数出口边；位置不经 checkExpr 的 unwrap 分支，在读位置的入口补记 */
+  private notePlaceFailEdges(e: BcExpr): void {
+    for (let cur = e; ; ) {
+      if (cur.kind === "unwrap") {
+        if (cur.await !== true) this.noteExitEdge(cur.span, this.tmps.length);
+        cur = cur.inner;
+      } else if (cur.kind === "field") {
+        if (cur.optional && cur.target.src?.ty?.kind === "TypeResult") this.noteExitEdge(cur.span, this.tmps.length);
+        cur = cur.target;
+      } else if (cur.kind === "index") cur = cur.target;
+      else if (cur.kind === "deref") cur = cur.inner;
+      else return;
+    }
+  }
+
+  /** D133 计入点 6（擦除）：擦除为 `heap dyn` / `gc dyn` 时计入擦除前的值（擦除后的类型 `DropEff` 为空）；剥 `own` 逐层查 */
+  private noteErasure(e: BcExpr): void {
+    for (let cur: BcExpr | null = e; cur !== null; cur = cur.kind === "own" ? cur.inner : null) {
+      for (const c of cur.src?.coerce ?? []) {
+        if (c.kind === "ToHeapDyn" || (c.kind === "ToDyn" && c.to.kind === "TypeRef" && c.to.ctor === "gc")) this.noteDrop(6, "construct", cur.span, c.eraseTy);
+      }
+    }
+  }
+
+  /**
+   * D133 语句级临时值登记（设计卡 §10.6）：产出新值、类型非平凡的右值进本语句的列表；之后被移交位认领，否则语句出口析构。
+   * 已作为透传别名登记过的节点（`??`）不再登记
+   */
+  private noteTemp(e: BcExpr): void {
+    const producer = e.kind === "call" || e.kind === "struct" || e.kind === "alloc" || e.kind === "arrlit" || e.kind === "seq" || (e.kind === "index" && this.indexOpCall(e) !== null);
+    if (!producer) return;
+    const ct = this.tyOf(e);
+    if (ct === null || this.classify(ct) === "trivial") return;
+    if (this.tmps.some((t) => t.e === e)) return;
+    this.tmps.push({ e, ty: e.src?.ty ?? null, claimed: false });
+  }
+
+  /** D133：移交位认领临时值（剥 `own`）；别名项连带认领其内层 */
+  private claimTemp(e: BcExpr): void {
+    let cur = e;
+    while (cur.kind === "own") cur = cur.inner;
+    for (let i = this.tmps.length - 1; i >= 0; i--) {
+      const t = this.tmps[i]!;
+      if (t.e !== cur) continue;
+      t.claimed = true;
+      for (const f of t.fwd ?? []) this.claimTemp(f);
+      return;
+    }
+  }
+
+  /**
+   * D133 语句级临时值结算（设计卡 §10.6）：本语句（`mark` 之后）登记的项里，经外层别名可达的（取值分支的臂尾、`?` / `??` 的内层）留给外层语句；
+   * 其余未认领的右值在语句出口析构
+   */
+  private settleTemps(mark: number): void {
+    if (this.tmps.length <= mark) return;
+    const reach: BcExpr[] = [];
+    for (let i = 0; i < mark; i++) for (const f of this.tmps[i]!.fwd ?? []) reach.push(f);
+    for (let grew = reach.length > 0; grew; ) {
+      grew = false;
+      for (let i = mark; i < this.tmps.length; i++) {
+        const t = this.tmps[i]!;
+        if (t.fwd === undefined || !reach.includes(t.e)) continue;
+        for (const f of t.fwd) if (!reach.includes(f)) { reach.push(f); grew = true; }
+      }
+    }
+    const kept: TmpEntry[] = [];
+    for (let i = mark; i < this.tmps.length; i++) {
+      const t = this.tmps[i]!;
+      if (reach.includes(t.e)) kept.push(t);
+      else if (!t.claimed && t.fwd === undefined) this.noteDrop(1, "temp", t.e.span, t.ty);
+    }
+    this.tmps.length = mark;
+    this.tmps.push(...kept);
+  }
+
+  /**
+   * D133 计入点 4：内建容器方法的 `drops(T)` 契约（next/10，真值源 `builtin_index`）。`"T"` 记接收者的元素；
+   * 元素可能 NeedsDrop 的内建容器上 `mut self` / `own self` 方法缺标记说明索引与真值源不一致，抛内部断言（设计卡 FC-7 / FC-17）
+   */
+  private noteBuiltinDrops(name: string, target: BcExpr, span: SourceSpan): void {
+    const host = builtinContainerHost(target.src?.ty ?? null);
+    if (host === null) return;
+    const m = BASE_BUILTIN_INDEX.methods[host]?.find((x) => x.name === name);
+    if (m === undefined) return;
+    if (m.drops === null && (m.recvMode === "mut" || m.recvMode === "own")) {
+      throw new Error(`内部错误：内建容器方法 ${host}.${name} 是 ${m.recvMode} self，却没有 drops 契约标记（FC-17，${span.file}:${span.startLine}）`);
+    }
+    if (m.drops === "T") this.noteDrop(4, "drops", span, target.src?.ty ?? null, [{ kind: "elem" }]);
+  }
+
+  /** 到达去向的类型（`coerce` 末项的 `to`，否则 `ty`）；D133 绑定的析构类型来源 */
+  private reachTy(e: BcExpr): TypeExpr | null {
+    const s = e.src;
+    if (s !== undefined && s.ty !== undefined) return s.coerce?.at(-1)?.to ?? s.ty;
+    return e.kind === "own" ? this.reachTy(e.inner) : null;
   }
 
   /** 无标号投最内层；有标号从内向外找匹配循环，找不到就忽略（解析器已拦）。 */
-  private jumpLoop(kind: "break" | "continue", label: string | null): void {
+  private jumpLoop(kind: "break" | "continue", label: string | null, span: SourceSpan, tmpEnd: number = this.tmps.length): void {
     let loop: LoopExits | undefined;
+    let at = this.loops.length - 1;
     if (label === null) {
-      loop = this.loops[this.loops.length - 1];
+      loop = this.loops[at];
     } else {
       for (let i = this.loops.length - 1; i >= 0; i--) {
         const candidate = this.loops[i];
         if (candidate !== undefined && candidate.label === label) {
           loop = candidate;
+          at = i;
           break;
         }
       }
@@ -1034,6 +1272,17 @@ class Checker {
     const shot = this.cloneOf(this.stack);
     if (kind === "break") loop.breaks.push(shot);
     else loop.continues.push(shot);
+    // D133：离开的循环体帧（含分支臂里的跳转，臂栈不回卷到循环体帧）、本循环体内登记未认领的临时值、越过的 for own 剩余元素在这条边析构；
+    // 记过的置 mayLive = false，回卷时不再重记（快照已先取，汇合只看循环外的帧）
+    for (let i = this.stack.length - 1; i >= loop.depth; i--) {
+      const frame = this.stack[i]!;
+      for (let j = frame.length - 1; j >= 0; j--) {
+        this.noteBindingDrop(frame[j]!, "exit", span);
+        frame[j]!.mayLive = false;
+      }
+    }
+    this.noteExitTemps(span, loop.tmpBase, tmpEnd);
+    this.noteForOwnExits(span, kind === "break" ? at : at + 1);
     this.flow = kind;
   }
 
@@ -1049,6 +1298,8 @@ class Checker {
         const states = alts.map((alt) => alt[i]?.[j]?.state ?? "moved");
         if (states.some((s) => s === "moved")) slot.state = "moved";
         else if (states.every((s) => s === "alive")) slot.state = "alive";
+        // D133：may-alive 按“任一路径仍持有”汇合（一边移走另一边没有的绑定，出口仍要记析构点）
+        slot.mayLive = alts.some((alt) => alt[i]?.[j]?.mayLive === true);
         const movedFields = new Set<string>();
         for (const alt of alts) for (const f of alt[i]?.[j]?.movedFields ?? []) movedFields.add(f);
         if (movedFields.size > 0) slot.movedFields = movedFields;
@@ -1068,6 +1319,11 @@ class Checker {
   private checkBranch(e: Extract<BcExpr, { kind: "branch" }>, dest: BranchDest): void {
     this.checkExpr(e.cond);
     if (this.flow !== "fall") return;
+    // D133：取值的分支是透传别名——认领分支即认领各臂尾（catch 的成功值即 cond）；先于各臂登记，臂尾语句结算时据此留给外层
+    if (dest !== "discard") {
+      const tails = e.arms.map((a) => armTailExpr(a)).filter((t): t is BcExpr => t !== null);
+      this.tmps.push({ e, ty: null, claimed: false, fwd: e.valueFromCond === true ? [e.cond, ...tails] : tails });
+    }
     const parent = this.stack;
     const saved = this.flow;
     const normal: Binding[][][] = [];
@@ -1147,7 +1403,10 @@ class Checker {
       this.checkExpr(e.cond);
       // while 条件里的钩子临时值在本轮条件求值后析构；for 的迭代源不在这里。
       if (!iterOnce) this.stmtHooks.length = mark;
+      // D133：`for own x in own e` 的源由循环接管（逐个移交给循环变量）
+      if (iterOnce && e.cond.kind === "own") this.claimTemp(e.cond);
     }
+    const ownIter = iterOnce && e.cond !== null && e.cond.kind === "own" ? { ty: e.cond.inner.src?.ty ?? null } : null;
     if (this.flow !== "fall") {
       if (!iterOnce) this.frameScopeSeqs.pop();
       return;
@@ -1163,7 +1422,7 @@ class Checker {
     let bodyStack: Binding[][];
     let backEdges: Binding[][][];
     for (let pass = 1; ; pass++) {
-      bucket = { label: e.label, breaks: [], continues: [] };
+      bucket = { label: e.label, breaks: [], continues: [], depth: parent.length, tmpBase: this.tmps.length, ownIter };
       this.loops.push(bucket);
       const saved: Flow = this.flow;
       this.stack = this.cloneOf(aug);
@@ -1210,7 +1469,12 @@ class Checker {
     const frames = [...this.frameScopeSeqs];
     const reported = this.closureBoundary !== null ? [...this.closureBoundary.reported] : null;
     const contract = this.contractAccum !== null ? [...this.contractAccum] : null;
+    // D133：析构点事实与语句级临时值只增（结算把本语句的项换成保留项，长度不低于进循环时）；按长度回滚
+    const nDrops = this.dropLog.length;
+    const nTmps = this.tmps.length;
     return () => {
+      this.dropLog.length = nDrops;
+      this.tmps.length = nTmps;
       this.diagnostics.length = nDiag;
       this.unknownSites = nUnknown;
       skipRollback(skips);
@@ -1302,6 +1566,8 @@ class Checker {
     this.loops = [];
     this.frameScopeSeqs.push(this.seqCounter);
     this.checkStmts(body);
+    // D133：闭包体正常走完（没有 return），岛边界以上的帧（形参、体内局部；环境盒绑定不可能仍持有：own 捕获已在构造点计入）在体末析构
+    if (this.flow === "fall") for (let i = this.stack.length - 1; i >= savedStack.length; i--) this.dropFrame(i);
     this.frameScopeSeqs.pop();
     this.stack = savedStack;
     this.flow = savedFlow;
@@ -1310,7 +1576,9 @@ class Checker {
 
   private checkStmt(st: BcStmt, tailDest?: BranchDest): void {
     this.stmtHookMarks.push(this.stmtHooks.length);
+    const tmpMark = this.tmps.length;
     this.checkStmtBody(st, tailDest);
+    this.settleTemps(tmpMark);
     const mark = this.stmtHookMarks.pop();
     if (mark !== undefined) this.stmtHooks.length = mark;
   }
@@ -1338,7 +1606,8 @@ class Checker {
         break;
       case "return":
         this.checkReturn(st.value, st.span);
-        this.dropAll();
+        if (st.value !== null) this.claimTemp(st.value);
+        this.dropAll(st.span);
         this.flow = "return";
         break;
       case "raise":
@@ -1348,14 +1617,15 @@ class Checker {
         }
         // 与 return 同构：投递值按返回规则消费，随后全量析构并发散。
         this.checkReturn(st.value, st.span, true, true);
-        this.dropAll();
+        if (st.value !== null) this.claimTemp(st.value);
+        this.dropAll(st.span);
         this.flow = "return";
         break;
       case "break":
-        this.jumpLoop("break", st.label);
+        this.jumpLoop("break", st.label, st.span);
         break;
       case "continue":
-        this.jumpLoop("continue", st.label);
+        this.jumpLoop("continue", st.label, st.span);
         break;
       case "expr":
         this.checkExpr(st.expr, tailDest ?? "discard");
@@ -1364,7 +1634,7 @@ class Checker {
         if (tailDest === undefined && this.flow === "fall" && st.expr.kind === "call") {
           const ty = st.expr.src?.ty;
           if (ty !== undefined && ty.kind === "TypeName" && ty.path.length === 1 && ty.path[0] === "never") {
-            this.dropAll();
+            this.dropAll(st.span);
             this.flow = "return";
           }
         }
@@ -1454,6 +1724,10 @@ class Checker {
         owned: st.borrow === "consume" || storage !== "unique",
         storage,
         state: "alive",
+        mayLive: true,
+        dropSrc: st.dropSrc !== undefined
+          ? { ty: st.dropSrc.ty, path: st.dropSrc.sel, span: st.span }
+          : { ty: this.reachTy(st.host), path: st.sel ?? [], span: st.span },
         ty,
         origin,
         lockSrc: needLock ? this.hostLockTokens(st.host) : new Set(),
@@ -1531,6 +1805,8 @@ class Checker {
       owned: true,
       storage: this.classify(ty),
       state: "alive",
+      mayLive: true,
+      dropSrc: { ty: st.dropSrc?.ty ?? st.srcStmt?.typeAnn ?? this.reachTy(st.init), path: st.dropSrc?.sel ?? [], span: st.span },
       ty,
       origin,
       lockSrc: new Set(),
@@ -1576,6 +1852,17 @@ class Checker {
       for (const ix of st.indexes) this.checkExpr(ix);
       this.consumeInit(st.value, false, null);
       this.callReserve = saved;
+      // D133 计入点 3：guard 覆盖位置里的旧值被覆写析构（类型 = 接收者穿过句柄壳 + 调用之后的路径）
+      // 写入值的类型平凡时旧值也平凡（同一位置类型），不记；接收者无类型注记（形参 / 局部标识符）时取其绑定的析构来源，再不行退到右值类型
+      if ((st.op === undefined || st.op === "=") && this.classify(this.tyOf(st.value)) !== "trivial") {
+        const after: DropStep[] = st.placeCall.afterPath.map((s): DropStep => (s.kind === "field" ? { kind: "variantField", variant: "", field: s.name } : { kind: "elem" }));
+        const recv = st.placeCall.recv;
+        const recvTy = this.reachTy(recv);
+        const rb = recvTy === null && recv.kind === "ident" ? this.lookup(recv.name) : null;
+        if (recvTy !== null) this.noteDrop(3, "overwrite", st.span, recvTy, [{ kind: "deref" }, ...after]);
+        else if (rb != null && rb.dropSrc.ty !== null) this.noteDrop(3, "overwrite", st.span, rb.dropSrc.ty, [...rb.dropSrc.path, { kind: "deref" }, ...after]);
+        else this.noteDrop(3, "overwrite", st.span, this.reachTy(st.value), []);
+      }
       this.noteFenceStore(st, b);
       // P-35 R4：经句柄 `h.get_mut()?.f = p` 存入当前函数局部必死 BumpArena 产物 → E0322（W0204 已退役）
       const pcRecvTy = this.tyOf(st.placeCall.recv);
@@ -1704,7 +1991,12 @@ class Checker {
       // 右值用 own 消费了左值时，状态已是 Moved，不再析构旧值，直接标回 Alive。
       // 进入前已 Moved、右值又撞上它并新报了错的，不复活。
       if (before === "moved" && b.state === "moved" && this.diagnostics.length > n0) return;
+      // D133 计入点 3：旧值可能仍持有（含一边移走的 MaybeMoved、mut 形参里调用方的值）就在覆写处析构
+      if ((st.op === undefined || st.op === "=") && b.mayLive && (b.owned || b.mode === "mut") && b.storage !== "trivial") {
+        this.noteDrop(3, "overwrite", st.span, b.dropSrc.ty, b.dropSrc.path);
+      }
       b.state = "alive";
+      b.mayLive = true;
       // P-35 R4：局部 var 绑定重赋值同步传播 R4 局部来源与 Arena 域锁
       const newDom = this.arenaDomainOfExpr(this.peelOwn(st.value).expr);
       if (newDom !== null) b.arenaDomainSrc = newDom;
@@ -1719,6 +2011,11 @@ class Checker {
     if (b.state === "moved") {
       this.err(E0201, st.span, `绑定 ${st.base} 已移交，不能再写它的字段`);
       return;
+    }
+    // D133 计入点 3：字段 / 元素 / 写穿壳的旧值在覆写处析构（基绑定类型 + 写入路径；基绑定是否拥有不影响，写穿的是壳里或调用方的值）
+    if ((st.op === undefined || st.op === "=") && destTy !== null && this.classify(destTy) !== "trivial") {
+      const steps: DropStep[] = st.path.map((s): DropStep => (s.kind === "field" ? { kind: "variantField", variant: "", field: s.name } : { kind: "elem" }));
+      this.noteDrop(3, "overwrite", st.span, b.dropSrc.ty, [...b.dropSrc.path, ...steps, ...(st.deref === true ? [{ kind: "deref" as const }] : [])]);
     }
     const fieldLocks = this.arenaDomainLocksOfExpr(this.peelOwn(st.value).expr, false);
     if (fieldLocks.length > 0) {
@@ -1936,6 +2233,13 @@ class Checker {
    * 纯路径按复制规则，其余只检查内部调用。
    */
   private consumeInit(expr: BcExpr, consuming: boolean, destTy: CoreType | null = null): void {
+    this.noteErasure(expr);
+    this.consumeInitBody(expr, consuming, destTy);
+    // D133：绑定初值、赋值右值、字面量字段 / 元素 / 载荷都是移交位，认领临时值
+    this.claimTemp(expr);
+  }
+
+  private consumeInitBody(expr: BcExpr, consuming: boolean, destTy: CoreType | null): void {
     // P-28 附录 C `R3`：`heap fn` 上的 `*p` 只读借出栈闭包视图（Origin = PlaceRoot(p)），只能进实参位；绑定 / 赋值存储它报 E0205
     {
       let x = expr;
@@ -1964,6 +2268,7 @@ class Checker {
 
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false, isRaise = false): void {
     if (value === null) return;
+    this.noteErasure(value);
     // P-35 R4：局部必死 BumpArena 产物经 return 离开当前函数 → E0322（@safe 不可豁免；W0204 已退役）
     if (!isRaise && this.curFn !== null) {
       emitLocalArenaEscapeIfUnmoved(this.arenaEmit, span, "return", this.r4LocalsOf(value), this.movedOutLocalArenas);
@@ -2023,7 +2328,7 @@ class Checker {
           this.err(E0211, span, `不能把借用的 ${this.bindLabel(path.name, b.isStatic)} 当作拥有值返回`);
           return;
         }
-        b.state = "moved";
+        this.markMoved(b);
       }
       return;
     }
@@ -3239,6 +3544,7 @@ class Checker {
       this.checkExpr(e);
       return;
     }
+    this.notePlaceFailEdges(e);
     const b = this.lookup(path.name);
     if (b === null) return;
     if (b.state === "moved") {
@@ -3305,6 +3611,7 @@ class Checker {
       this.checkExpr(cur);
       return;
     }
+    this.notePlaceFailEdges(cur);
     const b = this.lookup(path.name);
     if (b === null) return;
     if (b.state === "moved") {
@@ -3370,7 +3677,7 @@ class Checker {
       return;
     }
     if (b.storage === "trivial") return;
-    b.state = "moved";
+    this.markMoved(b);
   }
 
   private alreadyMoved(e: BcExpr): boolean {
@@ -3712,6 +4019,7 @@ class Checker {
   }
 
   private checkArg(arg: BcArg, param: FnSig["params"][number]): void {
+    this.noteErasure(arg.expr);
     if (arg.mode === "mut" && arg.expr.kind === "own") {
       this.err(E0211, arg.span, "同一个实参不能既写 mut 又写 own");
       return;
@@ -3736,6 +4044,8 @@ class Checker {
         // 值照样交给 own 形参：装着 guard 的临时值（`Hold { slot: g }`）逃出词法区间的判定与写不写 own 无关
         this.noteGuardOwnArg(eff.expr, arg.span);
         readArg();
+        // D133：值交给 own 形参，临时值由被调方接管
+        this.claimTemp(eff.expr);
         return;
       }
       if (eff.mode !== "own") {
@@ -3748,6 +4058,7 @@ class Checker {
       this.ownHitsReserve(eff.expr, arg.span);
       this.noteGuardOwnArg(eff.expr, arg.span);
       this.ownPlace(eff.expr);
+      this.claimTemp(eff.expr);
       this.reserveOriginRoots(eff.expr);
       return;
     }
@@ -4139,9 +4450,10 @@ class Checker {
       if (this.rootPath(cur) !== null) {
         this.ownHitsReserve(cur, expr.span);
         this.ownPlace(expr);
-      }
+      } else this.claimTemp(cur); // D133：临时值接收者交给 own self 方法
       return;
     }
+    if (this.rootPath(expr) !== null) this.notePlaceFailEdges(expr);
     if (mode === "mut") {
       // S2.3-1a：整段可写 arena 切片严禁作为 `mut self` 接收者交出（E0325，next/04 §6.6）
       if (this.isWholeArenaMutSlice(expr)) {
@@ -4256,6 +4568,7 @@ class Checker {
           this.err(E0220, call.span, `不得直接调用 ${t.kind === "name" ? t.name : "?"}.drop 钩子；写 drop x 提前析构`);
         }
       }
+      if (call.callee.kind === "field" && target !== null) this.noteBuiltinDrops(call.callee.name, target, call.span);
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
       if (target !== null && this.rootPath(target) === null) this.checkExpr(target);
       // C3.3：本次调用的同根借用预约域——接收者先入，实参按序判定
@@ -4284,6 +4597,8 @@ class Checker {
               isParam: false,
               mode: null,
               state: "alive",
+              mayLive: false,
+              dropSrc: { ty: null, path: [], span: call.span },
               origin: new Set(),
               lockSrc: new Set(),
               arenaDomainLocks: tempArenaLocks,
@@ -4339,6 +4654,8 @@ class Checker {
 
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */
   private checkCoalesce(e: Extract<BcExpr, { kind: "coalesce" }>): void {
+    // D133：失败边上左侧为空，不析构左侧求值登记的临时值（只记它之前登记的）
+    const tmpMark = this.tmps.length;
     this.checkExpr(e.left);
     const savedStack = this.stack;
     const savedFlow = this.flow;
@@ -4346,12 +4663,15 @@ class Checker {
     this.flow = "fall";
     if (e.form === "return") {
       this.checkReturn(e.value, e.span);
-      this.dropAll();
+      if (e.value !== null) this.claimTemp(e.value);
+      this.dropAll(e.span, tmpMark);
     } else {
-      this.jumpLoop(e.form, e.label);
+      this.jumpLoop(e.form, e.label, e.span, tmpMark);
     }
     this.stack = savedStack;
     this.flow = savedFlow;
+    // 成功边的值就是左侧的值：透传别名
+    this.tmps.push({ e, ty: null, claimed: false, fwd: [e.left] });
   }
 
   private checkExpr(e: BcExpr, dest: BranchDest = "value"): void {
@@ -4381,9 +4701,15 @@ class Checker {
       case "field": {
         const path = this.rootPath(e);
         if (path !== null) {
+          this.notePlaceFailEdges(e);
           this.noteMoved(path, e.span);
           this.exclusivePlace(e, e.span);
-        } else this.checkExpr(e.target);
+        } else {
+          const tmpMark = this.tmps.length;
+          this.checkExpr(e.target);
+          // D133 设计卡 §10.5 第 3 条：`T ! E` 上的 `?.` 失败边（`T?` 只在表达式内短路）
+          if (e.optional && e.target.src?.ty?.kind === "TypeResult") this.noteExitEdge(e.span, tmpMark);
+        }
         break;
       }
       case "index": {
@@ -4407,10 +4733,15 @@ class Checker {
         this.checkExpr(e.index);
         break;
       }
-      case "unwrap":
+      case "unwrap": {
+        const tmpMark = this.tmps.length;
         this.checkExpr(e.inner);
         if (e.await === true) this.noteAwaitWithGuards(e.span);
+        // D133：`?` 失败边是函数出口——不改 σ，在当前状态上记析构点（可失败的内层本身不在失败边析构）
+        else this.noteExitEdge(e.span, tmpMark);
+        this.tmps.push({ e, ty: null, claimed: false, fwd: [e.inner] });
         break;
+      }
       case "deref":
         // P-28：`*e` 作为值 / 实参使用时，位置语义随 `e`（读 e 的位置）；类型是内层 T（节点 src 的类型），复制 / 移出的判定按 T 走
         this.checkExpr(e.inner);
@@ -4478,8 +4809,13 @@ class Checker {
             this.err(E0221, e.span, "drop 的对象必须是 NeedsDrop 值，TrivialCopy 与视图没有要释放的所有权");
             break;
           }
+          // D133 计入点 2：`drop x` 在此析构
+          this.noteDrop(2, "drop", e.span, e.inner.src?.ty ?? null);
         }
         this.ownPlace(e.inner);
+        // D133：消费型模式的宿主——`own` 绑定拿走的部分之外，其余在此析构（设计卡 §10.6）
+        if (e.keep !== undefined) this.noteDrop(1, "residual", e.span, e.inner.src?.ty ?? null, [], e.keep);
+        if (e.drop === true || e.keep !== undefined) this.claimTemp(e.inner);
         break;
       case "call":
         this.checkCall(e);
@@ -4506,13 +4842,21 @@ class Checker {
                 this.err(E0225, c.span, `copy 捕获的值不是 TrivialCopy / SharedValue 类型`);
               }
             }
-            if (c.mode === "own") this.ownPlace(c.init);
-            else this.checkExpr(c.init);
+            if (c.mode === "own") {
+              // D133 计入点 6（Q1-A）：闭包构造点并入 own 捕获值的 DropEff
+              this.ownPlace(c.init);
+              this.noteDrop(6, "construct", c.span, c.init.src?.ty ?? null);
+              this.claimTemp(c.init);
+            } else this.checkExpr(c.init);
             continue;
           }
           const capSrc = c.srcName ?? c.name;
           const ident: BcExpr = { kind: "ident", name: capSrc, span: c.span };
-          if (c.mode === "own") this.ownPlace(ident);
+          if (c.mode === "own") {
+            const cb = this.lookup(capSrc);
+            if (cb !== null) this.noteDrop(6, "construct", c.span, cb.dropSrc.ty, cb.dropSrc.path);
+            this.ownPlace(ident);
+          }
           else if (c.mode === "mut") {
             if (this.alreadyMoved(ident)) this.err(E0201, c.span, "捕获目标已移交");
             else if (this.isWholeArenaMutSlice(ident)) emitArenaMutSlicePassForbidden(this.arenaEmit, c.span, "mut_capture");
@@ -4574,6 +4918,7 @@ class Checker {
           depth: this.stack.length,
           allowed: new Set(e.captures.map((c) => c.name)),
           reported: new Set(),
+          tmpBase: this.tmps.length,
         };
         // own / copy 捕获在体内是闭包环境盒中的独立绑定（m-2 修复）：
         // 外层位已移交 / 复制，体内名重新绑定为 Alive 的闭包自有值；
@@ -4601,6 +4946,9 @@ class Checker {
             owned: c.mode === "own",
             storage: b?.storage ?? (ty !== null ? this.classify(ty) : "shared"),
             state: "alive",
+            // D133（Q1-A）：环境盒里的 own 捕获值已在构造点计入，闭包岛出口不再记
+            mayLive: false,
+            dropSrc: { ty: null, path: [], span: c.span },
             ty,
             origin: b !== null ? new Set(b.origin) : new Set(),
             lockSrc: new Set(),
@@ -4626,6 +4974,10 @@ class Checker {
         break;
       }
       case "seq": {
+        // D133：`a ?? b` 的值是左侧载荷或右侧：透传别名
+        if (e.op === "??") this.tmps.push({ e, ty: null, claimed: false, fwd: [...e.exprs] });
+        // D133 计入点 6：`new gc` / `new shared` 在构造点计入操作数的 DropEff（`gc U` / `shared U` 自身为空）
+        if (e.src?.kind === "NewExpr" && (e.src.head.ctor === "gc" || e.src.head.ctor === "shared")) this.noteDrop(6, "construct", e.span, e.src.operand.ty ?? null);
         if (e.op !== undefined && e.exprs.length === 1) {
           const opnd = e.exprs[0]!;
           const ot = this.tyOf(opnd.kind === "own" ? opnd.inner : opnd);
@@ -4714,6 +5066,9 @@ class Checker {
     }
     // 表达式求值出口：带用户 drop 且 Origin 非空的值活到当前语句结束，与语法形态无关。
     this.noteStmtHook(e);
+    // D133：擦除构造点与语句级临时值登记
+    this.noteErasure(e);
+    this.noteTemp(e);
   }
 }
 
@@ -4723,12 +5078,14 @@ export interface OwnershipReport {
   readonly unknownSites: number;
   /** C3.5 构建产物：每函数 FlowImpl 摘要（K-1 两层摘要实现侧，core/03 §3.6） */
   readonly flowImpls: ReadonlyMap<string, FlowImpl>;
+  /** D133：每个有源函数体的函数的析构点事实（σ 的唯一产出，效果推导器按函数体身份取） */
+  readonly dropFacts: readonly FnDropFacts[];
 }
 
 export function checkOwnership(model: BcModule, externalImpls?: ReadonlyMap<string, FlowImpl>): OwnershipReport {
   const checker = new Checker(model, externalImpls);
   checker.run();
-  return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites, flowImpls: checker.impls };
+  return { diagnostics: checker.diagnostics, unknownSites: checker.unknownSites, flowImpls: checker.impls, dropFacts: checker.dropFacts };
 }
 
 /** 类型里有 deferred 构造器（gc / shared / handle / arena 等）留下的 `unknown` 形态；类型形参不算（与 hasUnknown 不同） */

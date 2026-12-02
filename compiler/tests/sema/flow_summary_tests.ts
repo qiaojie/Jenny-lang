@@ -16,7 +16,7 @@ import { checkModule, checkModuleReport } from "../../src/sema/check.ts";
 import { checkFile, frontendRunAll } from "../../src/check_file.ts";
 import { resetSkips, skipEvents } from "../../src/verify/skip_audit.ts";
 import { collectDecls, dependencyInputs, drive, load, parseSource } from "../../src/backend/js/run.ts";
-import { inferEffects } from "../../src/verify/effect_inferencer.ts";
+import { inferEffects, NO_SIGMA } from "../../src/verify/effect_inferencer.ts";
 import { resolveModule } from "../../src/resolve/resolver.ts";
 import { checkDeclRules } from "../../src/verify/decl_check.ts";
 import { buildBorrowCfg } from "../../src/verify/borrow_cfg/build.ts";
@@ -733,7 +733,7 @@ pub fn call_io(a: IoAct) -> i64 {
 }
 `;
     writeFileSync(entry, src);
-    const rep = inferEffects(loadPackage(entry));
+    const rep = inferEffects(loadPackage(entry), NO_SIGMA);
     const byName = new Map<string, Set<string>>();
     for (const [fn, set] of rep.sets) byName.set(fn.name, set);
     assert.deepEqual([...(byName.get("run_generic") ?? [])], []);
@@ -759,7 +759,7 @@ pub fn call_dyn(d: dyn LoggerTrait) -> i64 {
 `;
     writeFileSync(entry, src);
     const pkg = loadPackage(entry);
-    const pkgRep = inferEffects(pkg);
+    const pkgRep = inferEffects(pkg, NO_SIGMA);
     const byName = new Map<string, Set<string>>();
     for (const [fn, set] of pkgRep.sets) byName.set(fn.name, set);
     assert.deepEqual([...(byName.get("call_dyn") ?? [])], ["IO"]);

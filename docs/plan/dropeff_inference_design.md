@@ -1,6 +1,6 @@
 # `T-20261112-dropeff-inference` 结构设计卡：析构钩子效果 `DropEff` 计入效果推导（台账 `D133`）
 
-> **状态：** v1（`claude-code`，2026-12-02），**待验收线评审**（[实施 SOP](../rules/implementation_sop.md) §4.2：评审通过前不编码）。
+> **状态：** v2（`claude-code`，2026-12-02）。v1 经验收线第 0 步核对（[核对报告](../tests/2026-12-02_dropeff_inference_step0_check.md)，大方向通过）；用户 2026-12-02 回复“已验收”，两项待裁定按建议执行（§10.1）；本版按核对报告补齐 `R1`～`R6`（§10.2～§10.7），据此直接编码。**v1 正文（§0～§9）保留原文，与 §10 冲突处以 §10 为准。**
 > **基准 `HEAD`：** `cfec213f`（`develop`）。工作分支 `DropEff`，并行小单，在 worktree `/home/ubuntu/workspace/.worktrees/jenny/DropEff` 上做（主线 `S2.7` 在编排器工作树里跑，互不占用主工作区）。本卡只加文档与基线探针，代码相对 `cfec213f` 零变动。
 > **交接与日志：** [交接单](../handoff/T-20261112-dropeff-inference.md) · [任务日志](../log/tasks/T-20261112-dropeff-inference.md)。
 > **规范依据：** [`core/04`](../design/specs/core/04_errors_and_effects.md) §5.1（推导制、两道门禁、`boundCalls` / `setCalls`）、§5.4（`DropEff` 全规则，本卡的唯一规则来源）、§2.3（错误载荷）、§7（故障路径不计入）；[`next/10`](../design/specs/next/10_builtins_registry.md) 的 `drops(T)` / `drops(—)` 契约标记。
@@ -335,3 +335,112 @@ G4 时任务日志逐号填 `文件:行号`；省略任何一条先请示用户�
 3. **`T ! E` 的 `E` 侧 `DropEff` 记为空**，依据 core/04 §2.3（错误载荷限 `TrivialCopy ∧ Send`，节点只由 `drop_payload_fn` 释放，没有用户钩子）。
 4. **补齐遍的成本**：只对环形导入与清单登记未导入的模块多跑一次所有权检查（每份实现至多定型一次）；正常导入闭包不增加工作量。若 `regress` 耗时明显上升，日志给出实测。
 5. **键用函数体 `Block` 的对象身份**（§2.5）：依据 A14；这与 `EffectReport.sets` 以 `FnDecl` 对象为键的现行做法同类，不是按名字或 span 拼键的第二张表。
+
+---
+
+## 10. v2 修订（第 0 步核对 `R1`～`R6` 与两项裁定）
+
+### 10.1 两项裁定的执行口径
+
+- **Q1（栈闭包 `own` 捕获）按建议 A：** 所有闭包字面量（栈闭包、`new heap fn`、`new gc fn`）都在**闭包构造点**并入各 `own` 捕获值的 `DropEff`。闭包岛出口不再计入环境盒绑定（捕获值已在构造点计过），只计闭包形参与体内局部。规范同批改 `core/04` §5.4 第 6 行，加“及栈闭包字面量”，按规范变更 SOP 的 B 级（规则漏写，用户已裁定）走第 3～5 步。
+- **Q2（结构体字面量尾逗号 `E0105` 提示）按建议 A：** 不随本单做，拆成独立小单。本单在任务日志“没做 / 交接”里登记，不改 `rd_parser.ts`。
+
+### 10.2 `R1`：σ 的收齐面向 `pkg.modules` 全集
+
+- **键仍是 Core 函数体 `Block` 的对象身份**（请确认项 #5），但事实一律取自**同一次 `loadPackage`** 的模块文件：`m.implFile`（纯 `.jn` 模块的 `m.file` 就是它），以及 `m.bpFile` 里的 trait 默认体。被检文件本身（`check_file` 另行解析的 `core` / `coreBps`）的所有权结果只用于诊断，不进 σ。
+- **`check.ts` 新增唯一助手 `dropSigmaOf`**：对 `pkg.modules` 中每个模块，按依赖实现的同一流程（名字解析、`typedCore` 守卫的定型、`buildBorrowCfg`、`checkOwnership`）取事实。导入闭包里的依赖模块复用现有那一遍，不重跑。其余模块（入口模块本身、环形导入、清单登记未导入的、`std` 未导入的子模块）各跑一遍。
+- **隔离：** 补跑的这几遍用 `skipMark` / `skipRollback` 包住，`skip()` 不写进本次审计；`FlowImpl` 写进副本，不回写主表；诊断丢弃。补跑在主遍之前做（与依赖遍同一位置），主遍的名字表随后照常重装。
+- **模块状态：** 每个模块记 `ok` / `reported`（有解析期错误，或补跑遍出现错误级诊断）/ `gated`（`moduleGateDiags` 非空）。`FC-2`、`FC-3` 按这个状态分别归 `reported` / `gated`，不再抛断言、也不记 `capability`；只有状态为 `ok` 却查不到函数体事实时才抛内部断言。
+- **耗时：** G4 报全量 `regress` 与 `E16` 的墙钟对比（请确认项 #4 的条件）。
+
+### 10.3 `R2`：门禁落点与 `std` 配额
+
+- **Gate 1b 的 `std` 回退：** 析构边（且只有析构边）的目标钩子位于 `std` 包时，配额取 `pkg.stdGrantsByPkg?.get(调用方包) ?? (调用方是根包 ? depGrants.get("std") : 无)`。普通调用边沿用现行口径，不在本单扩大（普通 `std` 方法调用经 Gate 1b 的既有缺口登记台账）。
+- **析构边元数据：** `FnNode` 增加 `dropEdges`（钩子节点 → `{ span, what, hook }`，首个析构点为准）。
+- **Gate 2 落点：** 本包内没有直接引入点时，若本包某节点经析构边到达的钩子集合含该能力，诊断落在**本包的析构点**，文案为“经析构点引入：`<种类>`（钩子 `Res.drop`，由包 `lib` 提供）”。钩子经私有辅助函数触及能力的情况同样命中，因为判据是钩子节点的不动点集合，不是 `sites`。其余情况沿用现行落点与文案。
+- **Gate 1b 文案：** 目标是经析构边到达的钩子时，写“析构点经钩子 `Res.drop` 引入能力 …”，落在析构点。
+
+### 10.4 `R3`：`dropCalls` 实例化与 `dropEffOf` 的覆盖
+
+- **实例化映射用 `TypeExpr`：** `genericCalls` 每条记录增加 `tyMapping`（类型形参 → `TypeExpr`），取自调用点 `CallExpr.inst.call`（`implArgs` 对 impl 层形参，`dictArgs` 对函数自身形参，长度对不上就不给）。泛型钩子边的 `tyMapping` 由 `dropEffOf` 按 impl 目标模式匹配得到。`dropCalls` 只读 `tyMapping`，**不再读 `InferredType`**。没有 `tyMapping` 的才走 `FC-5`。请确认项 #2 按验收线意见撤回。
+- **别名：** `dropEffOf` 入口按 `declKey` 查 `TypeAliasDecl`，按别名形参代换实参后展开（含泛型别名、目标为 `Res?` / `heap Res` / 元组 / 数组的别名），展开链有环保护。
+- **内建类型：** 没有 `declKey` 的内建名，带类型实参的一律取各实参 `DropEff` 的并（覆盖 `Vec`、`SlotBuf`、`SlotPut`、`Range`、`RangeInclusive`、`Result` 等全部 `Structural` 内建），不带实参的为空（标量、`str`、`String`、`AnyError`、`BumpArena` 等）。所以不再需要导出 `DROPS_CONTAINER_HOSTS`。
+- **关联类型投影 `T.Item`：** 首段是类型形参时，若该关联类型的声明约束含 `TrivialCopy` 则为空；否则记入 `dropCalls`（名字是 `T.Item`）。实例化时 `T` 映射到具体类型，按 impl 的 `AssocTypeBinding` 取绑定类型再算；取不到走 `FC-5`。
+- **`Self`：** impl 体内取 impl 目标类型；trait 默认体内取该 trait 全部 impl 目标类型的并。
+
+### 10.5 `R4`：检查器侧的四处补齐
+
+1. **唯一状态转移助手 `markMoved(b)`：** 同时置 `state = "moved"` 与 `mayLive = false`。`checkReturn` 的整变量 `return r`、`ownPlace`、`dropFrame` 三处写点都改走它。只有 `noteBackEdges` 的回边保留 `mayLive`。
+2. **覆写（计入点 3）：** 只对 `op === "="` 计。
+   - 整变量：右值求值之后，旧值若 `mayLive` 就计入；`mut` 形参整体覆写同样计入，旧值属于调用方。
+   - 字段、下标、元组分量、`*` 写穿、`placeCall` 之后的路径：都按“基绑定的 Core 类型 + 选择路径”计。路径步骤是 `field` / `elem` / `deref`；推导器做选择时自动穿过 `heap` / `gc` / `borrow` / `arena` / `handle` 壳。
+   - 基绑定自身是否拥有不影响计入，因为写穿的是壳里的旧值。
+3. **`?.` 失败边：** `field` 节点 `optional` 且接收者 Core 类型是 `T ! E` 时，按 `?` 失败边记（`T?` 只在表达式内短路，不记）。
+4. **绑定类型来源：**
+   - `bind` 语句增加 `srcTy`（Core `TypeExpr`）。`val` / `var` 取注解，否则取初值到达类型（`coerce` 末项的 `to` ?? `ty`）。
+   - 模式绑定取向下转型类型，否则取宿主 Core 类型加选择路径。
+   - `for` 绑定取 `itemType ?? itemTy` / `secondType ?? secondTy`；`catch` 绑定取 `binderTy`。
+   - 形参由 `BcParam.srcTy` 给出，`self` 取 impl 目标，trait 默认体取 `Self`。
+
+### 10.6 `R5`：构造点与语句级临时值
+
+- **构造点（第 6 行）都在 `checkExpr` 既有分支里记，不另写遍历：**
+  - 闭包分支：每个 `own` 捕获记一条。
+  - `seq` 分支：`src` 是 `NewExpr` 且构造器是 `gc` / `shared` 时，记操作数类型。`new heap` / `new handle` 的值类型自身已带 `DropEff`，不在构造点计。
+  - 擦除：表达式的 `coerce` 含 `ToHeapDyn`，或含目标为 `gc dyn` 的 `ToDyn` 时，记擦除前类型。在 `checkExpr`、`consumeInit`、`checkArg`、`checkReturn` 四个入口查（含剥掉 `own` 的内层）。
+- **临时值登记 / 认领 / 结算（替换 v1 §2.4 的实现方式，规则不变）：**
+  - **登记：** `checkExpr` 出口处，产出新值的节点（`call`、`struct`、`alloc`、`arrlit`、无算符的 `seq`、带算符的 `seq`、用户下标算符）登记进语句级列表，条件是类型非 `trivial`。
+  - **透传：** `unwrap`、`coalesce`、`own` 和取值的 `branch` 登记“别名项”（外层 → 内层表达式）。别名在内层求值时登记，所以 `branch` 的臂尾即使先结算，也会因为被外层别名引用而转交外层，不会在臂尾语句计入。
+    - `catch` 降级的 `branch` 由 `build.ts` 标记 `valueFromCond`，外层认领时连 `cond`（成功路径值）一并认领。
+    - `a ?? b`（非发散）认领两侧。
+  - **认领位：** `consumeInit`（绑定初值、赋值右值、字面量字段 / 元素 / 载荷、`new` 的操作数）、`own` 形参实参、`own self` 接收者、`return` / `raise` 值、`own` 捕获初值、消费型 `match` 的宿主（`own` 宿主语句）。
+  - **结算：** 语句出口把本语句未认领、也没被外层别名引用的项记为析构点。
+  - **出口边：** 函数出口边（`?`、`?.`、`?? return`、`return` / `raise` / `never` 调用）把闭包岛水位以上、外层语句已登记的临时值一并计入（`?` 类同时计入本语句此前登记的项，排除可失败的内层本身）。这是 may 事实，多计只会让效果集变大。
+  - 列表与 `mayLive` 一样在 `loopRollbackPoint` 回滚。
+- **消费型模式的剩余部分：** `build.ts` 给 `own` 宿主语句的 `own` 节点带 `keep`（本模式里 `own` 绑定拿走的选择路径）。宿主被移交时，计一条“剩余”事实：宿主类型减去 `keep` 拿走的部分，其余分量（`_` 丢弃的载荷等）计入。
+
+### 10.7 `R6`：`for own` 提前退出
+
+`LoopExits` 增加 `ownIter`（`for own` 的源容器 Core 类型与位置）。`break`、`continue 外层`、`?? break/continue` 以及全部函数出口边，若越过一个 `ownIter` 非空的循环，就在该出口记一条“容器剩余元素”事实，类型取源容器类型。正常跑完不计，因为元素已逐个移交给循环变量，由循环变量的析构点计。
+
+### 10.8 新增与修订的失败关闭防线
+
+| # | 场景 | 处置 |
+| :-: | :-- | :-- |
+| FC-2（修订） | `check.ts` 路径下有函数体的节点查不到事实 | 模块状态 `reported` / `gated` → 同名分类跳过；`ok` → 抛内部断言 |
+| FC-3（修订） | 析构点类型缺失 | 模块状态 `reported` / `gated` → 同名分类；类型键是未装载的外部键（`?` 前缀）→ `external`；其余 → `capability` |
+| FC-15 | 选择路径在类型上走不通（字段名查不到、变体不存在） | 退回取整个基类型的 `DropEff`（多计），不记空 |
+| FC-16 | 多态递归类型展开超过 64 层 | 记 `capability` 跳过，不截断成空 |
+| FC-17 | 内建容器宿主上 `mut self` / `own self` 方法查不到 `drops` 标记 | 抛内部断言（即 v1 的 FC-7） |
+
+### 10.9 指标与登记（实测以 G4 为准）
+
+- **指标：**
+  - `T`：不新增以 AST 为键的表。σ 用 `{ body, facts }` 数组，推导器按身份线性查找。
+  - `W`：`dropEffOf` 用 `if` 链，不新增 `switch (x.kind)`。
+  - `S`：`a ?? b` 的认领在 `checkExpr` 里多一行算符判断，`F` 不增。
+  - `K`：临时值列表与事实列表都是 `private readonly` 数组（只原地截断）。
+- **台账：** 按 `HEAD` 最大号顺延领号，登记以下五条：
+  - 核对报告“需留意事项”第 1 条，即分支臂尾 `UniqueMove` 的 `[READ_MOVED]` 健全性缺陷，请用户单独高优排期；
+  - v1 §8 的三项：两处“传递带钩子”判断可统一、门面重导出时 Gate 1 的传递边、蓝图摘要差分工具；
+  - 本节 §10.3 的普通 `std` 方法调用在 Gate 1b 的既有缺口。
+
+### 10.10 v3 修订（实施中实测发现，自检阶段）
+
+下面四条偏离 §10.2 / §10.4 的原写法，都由回归或影响面扫描实测触发，均为根本解决：
+
+1. **入口模块的事实不再补跑取，改按位置键对上（偏离 §10.2 “被检文件本身的所有权结果只用于诊断，不进 σ”）。**
+   - 触发：`E16` 的 `E0114-N14` 缺 `E0114`、`E0317-N21` 多 `E0114`。补齐遍对包内入口语法树做名字解析，改写了配对一致性检查（`E0114`）读的类型身份戳。
+   - 做法：`check_file` 按物理坐标另解析被检文件，主遍与本模块蓝图默认体那一遍的事实键是这份语法树的函数体。`check.ts` 把它们按“归一路径 + 起始行列”位置键交给推导器（`DropSigma.entry.byPos`），推导器先按身份查、查不到再按位置键查。
+   - 同一次 `check` 里配对另一侧（`.jni` 入口时的 `.jn` 实现体）由 `checkPairedSide` 那一遍取事实；本遍不覆盖的入口函数体（`DropSigma.entry.covered` 为假）不计、不记跳过。只有配对另一侧不干净时它才不跑，那时本次检查已报错误。登记为已接受边界。
+2. **入口模块泛型调用边的类型实参取自被检文件的已定型语法树（补 §10.4）。** 包内入口语法树不再被定型，`CallExpr.inst` 缺失，`hold(5)` 会按 FC-5 全部钩子展开误报（实测 `E0204-P13`）。`check.ts` 在已定型语法树上按调用式起止位置收 `inst.call`（`DropSigma.entry.instAt`），推导器在 `scanNode` 后为入口模块的泛型调用边补 `tyMapping`（`backfillEntryInst`）。
+3. **补齐遍不留身份副作用。** 触发：影响面扫描中 `E0114-N14/{a,b}.jni` 新增接受、`E0317-N21/{a,b}.jni` 新增拒绝。入口是子模块时，配对模块 `case` 未被导入而进补齐遍，同样被改写身份戳。`core/ast.ts` 的三个身份写入点（`stampDeclKey` / `stampIdentKey` / `stampFieldKey`）接入写入日志，`withStampRollback` 结束时逆序恢复。补齐遍整体包在其中，模块级变量 `stampJournal` 登记到 `state_reset.ts`（`E37`）。修后影响面扫描（含 `--allow-vnext`）6878 个可比文件全部相同。
+4. **模块状态与跳过归属。**
+   - 入口命中门禁时，本遍已报门禁错误，按 `reported`；只有 `--allow-vnext`（门禁不报）时按 `gated`。入口的所有权检查有错误级诊断时也按 `reported`。
+   - `gated` 跳过的站点文本带归属切片 `[S2.4–S4.1：…]`，与 `bind-ann` 同一兜底归属（`E34` 要求）。
+
+另有两处实现细节：
+- `placeCall` 覆写在写入值类型平凡时不记；接收者无类型注记时，退到接收者绑定的析构来源，再退到右值类型，以消除 `E34` 的“析构点类型缺失：overwrite”。
+- `trivialAssoc` 改经 `bound_alias.expandAssocTypeBounds` 读关联类型约束（`E40` 唯一入口）。
+
+单测经 `CheckReport.effects`（新增可选字段）读 `dropCalls` / `typeDropEff`。

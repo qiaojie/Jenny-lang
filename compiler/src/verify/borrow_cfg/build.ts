@@ -436,7 +436,9 @@ function patternBinds(p: Pattern, base: readonly BindSel[], out: ProducedBind[],
   }
 }
 
-function bindStmt(b: ProducedBind, host: BcExpr, hostConsumed = false): BcStmt {
+function bindStmt(b: ProducedBind, host: BcExpr, hostConsumed = false, itemTy?: TypeExpr | null): BcStmt {
+  // 析构点的类型来源（D133）：向下转型取还原后的类型；`for` 元组模式取元素类型、去掉打头的 `elem`；其余由检查器按宿主类型加 sel 推
+  const dropSrc = b.ty !== undefined ? { ty: b.ty, sel: [] } : itemTy !== undefined ? { ty: itemTy, sel: b.sel.slice(1) } : undefined;
   return {
     kind: "bind",
     name: b.name,
@@ -449,14 +451,17 @@ function bindStmt(b: ProducedBind, host: BcExpr, hostConsumed = false): BcStmt {
     sel: b.sel,
     ty: b.ty !== undefined ? toCoreType(b.ty) : null,
     init: opaque(b.span),
+    ...(dropSrc !== undefined ? { dropSrc } : {}),
     span: b.span,
   };
 }
 
 /** 含消费绑定时按 F3 前置一条 own 宿主语句（被匹配值整体置 Moved） */
 function ownHostStmt(binds: readonly ProducedBind[], host: BcExpr, span: SourceSpan): BcStmt[] {
-  return binds.some((b) => b.borrow === "consume")
-    ? [{ kind: "expr", expr: { kind: "own", inner: host, span }, span }]
+  // keep：own 绑定拿走的部分；宿主其余部分在这里析构（D133 设计卡 §10.6）
+  const keep = binds.filter((b) => b.borrow === "consume").map((b) => b.sel);
+  return keep.length > 0
+    ? [{ kind: "expr", expr: { kind: "own", inner: host, keep, span }, span }]
     : [];
 }
 
@@ -889,6 +894,7 @@ function buildBcExprNode(e: Expr): BcExpr {
           sel: null,
           ty: toCoreType(e.binderTy ?? null),
           init: opaque(e.span),
+          dropSrc: { ty: e.binderTy ?? null, sel: [] },
           span: e.span,
         });
       }
@@ -897,6 +903,7 @@ function buildBcExprNode(e: Expr): BcExpr {
         cond: buildBcExpr(e.inner),
         arms: [body],
         fallthrough: true,
+        valueFromCond: true,
         span: e.span,
       };
     }
@@ -920,6 +927,7 @@ function buildBcExprNode(e: Expr): BcExpr {
         isSelf: p.isSelf,
         mode: p.mode,
         ty: coreType(p.type),
+        srcTy: p.type,
         span: p.span,
       }));
       const cbody = armStmts(e.body);
@@ -1142,7 +1150,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
         patternBinds(s.itemPattern, [{ kind: "elem" }], pbinds);
         const forceConsume = s.itemMode === "own";
         for (const b of pbinds) {
-          binds.push(bindStmt(forceConsume ? { ...b, borrow: "consume" } : b, iterExpr));
+          binds.push(bindStmt(forceConsume ? { ...b, borrow: "consume" } : b, iterExpr, false, s.itemType ?? s.itemTy ?? null));
         }
       } else if (isRange && s.item !== null) {
         // 区间迭代：下标为 i64 按值绑定（非借用）
@@ -1169,6 +1177,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           sel: [{ kind: "elem" }],
           ty: coreType(s.itemType) ?? toCoreType(s.itemTy ?? null),
           init: opaque(s.span),
+          dropSrc: { ty: s.itemType ?? s.itemTy ?? null, sel: [] },
           span: s.span,
         });
       } else if (s.item !== null && s.second !== null) {
@@ -1195,6 +1204,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           sel: [{ kind: "elem" }],
           ty: coreType(s.secondType) ?? toCoreType(s.secondTy ?? null),
           init: opaque(s.span),
+          dropSrc: { ty: s.secondType ?? s.secondTy ?? null, sel: [] },
           span: s.span,
         });
       }
@@ -1335,6 +1345,7 @@ function registerSig(
       isSelf: p.isSelf,
       mode: p.mode,
       ty: p.isSelf && selfTy !== null ? selfTy : coreType(p.type),
+      srcTy: paramSrcTy(p, selfAst),
       span: p.span,
     }));
     const ret = coreType(fn.ret !== null ? fn.ret.type : null);
@@ -1375,6 +1386,12 @@ function expandedBoundsList(exp: ReturnType<typeof expandTypeParamConstraints>):
   return bs;
 }
 
+/** 形参的 Core 类型（D133 析构点用）：`self` 取 impl 目标；trait 默认体没有目标，取 `Self`（推导器按该 trait 的全部 impl 目标展开） */
+function paramSrcTy(p: Param, selfAst: TypeExpr | null): TypeExpr | null {
+  if (!p.isSelf) return p.type;
+  return selfAst ?? p.type ?? { kind: "TypeName", path: ["Self"], segArgs: [[]], span: p.span };
+}
+
 /** 第 2 遍：脱糖函数体；implKey = impl 实体方法的 FlowImpl 键 */
 function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, ownerTypeParams: readonly TypeParam[], fns: BcFn[], boundCtx: BoundAliasContext, implKey: string | null = null, host: DropHost | null = null, traitSelfBounds?: readonly string[], selfAst: TypeExpr | null = null, selfTraitKey: string | null = null): void {
   if (fn.body === null) return;
@@ -1386,6 +1403,7 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
       isSelf: p.isSelf,
       mode: p.mode,
       ty: p.isSelf && selfTy !== null ? selfTy : coreType(p.type),
+      srcTy: paramSrcTy(p, selfAst),
       span: p.span,
     }));
     const isDrop = owner !== null && isDropHook(fn, host);
@@ -1411,6 +1429,7 @@ function pushFn(fn: FnDecl, owner: string | null, selfTy: CoreType | null, owner
       params,
       ret: coreType(fn.ret !== null ? fn.ret.type : null),
       body: desugarBlock(fn.body),
+      srcBody: fn.body,
       span: fn.span,
     });
   } finally {

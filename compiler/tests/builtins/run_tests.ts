@@ -30,7 +30,7 @@ import { OWNER_HANDLE_METHODS, WEAK_HANDLE_METHODS } from "../../src/verify/hand
 import { BUILTIN_ERRORS_ACTIVE, STAGE2_OPENED_ERRORS } from "../../src/sema/builtins.ts";
 import { BUILTIN_ERRORS_ALL, FAULT_CODE_VARIANTS } from "../../src/sema/builtins.gen.ts";
 import { baseIndex, predicate, sharedValueType, trivialCopyType, uniqueMoveType, withTypeParams } from "../../src/sema/predicates.ts";
-import { inferEffects } from "../../src/verify/effect_inferencer.ts";
+import { inferEffects, NO_SIGMA } from "../../src/verify/effect_inferencer.ts";
 import { buildBoundAliasContextFromFiles, expandTypeParamConstraints } from "../../src/sema/bound_alias.ts";
 import { buildIndex } from "../../src/verify/decl_check/decl_index.ts";
 import { loadPackage } from "../../src/module/package.ts";
@@ -532,7 +532,7 @@ pub fn entry_io(w: IoWorker) -> i64 {
 `,
     );
     const pkg = loadPackage(entry);
-    const rep = inferEffects(pkg);
+    const rep = inferEffects(pkg, NO_SIGMA);
     const byName = new Map<string, Set<string>>();
     for (const [fn, set] of rep.sets) byName.set(fn.name, set);
     assert.deepEqual([...(byName.get("entry_pure") ?? [])], []);
@@ -1490,7 +1490,7 @@ test("P32-1 T28（跨子系统集成 + r2_05 segArgs 保留）：type CopyHash =
       ].join("\n"),
     );
     const pkg = loadPackage(entry);
-    const rep = inferEffects(pkg);
+    const rep = inferEffects(pkg, NO_SIGMA);
     const byName = new Map<string, Set<string>>();
     for (const [fn, set] of rep.sets) byName.set(fn.name, set);
     assert.deepEqual([...(byName.get("entry_io") ?? [])], ["IO"], "effect_inferencer 应经约束别名传播 IO 效果");
