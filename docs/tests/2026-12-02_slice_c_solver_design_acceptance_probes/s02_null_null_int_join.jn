@@ -1,0 +1,3 @@
+// 设计卡合一表 `?null ⊔ ?null` 再与 `?int` 合流写“冲突（E0312）”
+// HEAD 实测：E0345 ×2（每个 null 臂各一条）
+fn f(c: bool) -> i64 { val b: bool = (if c { null } else { null }) == 1  return 0 }

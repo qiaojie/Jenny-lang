@@ -1,0 +1,3 @@
+// 设计卡 v3 规则 N.2 + 规则 P：壳报第 1 条 E0345 后不置 null 叶子 errored；对侧是 null（无自然型），无外部约束 → 按卡应在 Phase 2c 再报 E0312
+// HEAD b0381a12 实测：只有 E0345 ×1（if 两臂类型 `i64` 与 `null` 不相同），两个 null 都不再报
+fn f(c: bool, x: i64) -> i64 { val b: bool = (if c { null } else { x }) == null  return 0 }

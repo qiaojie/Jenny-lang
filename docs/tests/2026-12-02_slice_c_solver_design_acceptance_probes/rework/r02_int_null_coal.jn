@@ -1,0 +1,3 @@
+// 同 r01，臂顺序互换
+// HEAD b0381a12 实测：零诊断接受
+fn f(c: bool, x: i64, o: i64?) -> i64 { return (if c { 1 } else { null }) ?? 2 }

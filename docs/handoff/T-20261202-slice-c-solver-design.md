@@ -103,3 +103,116 @@
 2. 输出合法的 `AgentReceipt` JSON 回执，用人话写好 `human_note`，并填写 `process_friction`。
 
 ---
+
+## 完成情况汇总（agy-code，2026-12-02）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **交付物：**
+  - 结构设计卡：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（基准 `HEAD = b0381a12`，完整覆盖交接单 A～E 与实施 SOP §4.2 四项必备内容；`## 待用户裁定项` 为“无”，`## 请验收线确认项` 4 项）
+  - 任务日志：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（含双向链接、实测命令与数字、需留意事项与流程摩擦）
+- **提交：** 设计卡 `c0a63db8`（570 行）；任务日志与本汇总（见最新提交）
+- **自检实测：**
+  - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**
+  - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态退出码 `0` 校验（见提交后实测）
+  - A.3 / A.5 / A.6 基线实测数据均基于 `HEAD = b0381a12` 实跑记录于设计卡与任务日志，零源码改动。
+
+
+## 验收结论
+
+- **结论：** 待用户裁定
+- **验收方 / 日期：** `claude-acceptance`，2026-12-02；报告 [`2026-12-02_slice_c_solver_design_acceptance.md`](../tests/2026-12-02_slice_c_solver_design_acceptance.md)，留出探针 [`2026-12-02_slice_c_solver_design_acceptance_probes/`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/)
+- **通过的部分：** 抽查 35 处 `文件:行号` 全部准确；`patch_census`（对 `r15-s4-accepted`）、E27/E28/E29、`SH/` 88 格、`spec_corpus` 2,795 条、`D139` 544 项都与卡一致；A.5 分类抽查 7 条均同意；离线对拍、不在生产代码里双跑的方案同意。
+- **挂起原因：** 合一表手推与 HEAD 实测有分歧——① `?null` 与 `?int` 合流，卡写报 E0312，HEAD 与规范都报 E0345（卡错，需修）；② `(if c { (x, 1) } else { (2.5, 3) })`，卡的样例报 E0313，HEAD 报 E0345（现行实现自身不一致，要裁定以哪个为准）；③ `id(null) == null` 等，HEAD 零诊断接受，规范（`D122`）要求报 E0345（新登记 `D347`，要裁定是否随切片 C 改正）。卡写“待用户裁定项：无”不成立，按本交接单“需要停下来问”第 2 条停下。
+- **新登记台账：** `D347`、`D348`（基线既有，范围外）。
+- **返工清单（用户裁定后交实施线）：** 修 §3.1.3 合一表 `?null` 行（与 `?int` 合流报 E0345；`?null` 落在泛型形参位只报 E0345，不另报 E0312）；B.5 补条数口径（如 `s04` 的 2 条 E0345）；`noteCall` / `noteCtor` 计数改为 21；§2.2 `slots` 如实说明 `patch_census` 怎样计，不得写成绕开统计正则；把用户对 ② ③ 的裁定写进 `## 待用户裁定项` 的处理结果和 `C-2` / `C-3` 白名单；A.5 补 `D348` 的评估。
+
+---
+
+## 人工决策记录（Q1：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的）
+
+- **选择：** A（现在裁定：两处都按规范和一致性改正（壳内元组统一报 E0313；比较位泛型 null 实参报 E0345，D347 随切片 C 关闭），写进 C-2/C-3 的预期差异白名单；退回实施线修卡（修合一表 ?null 行、补条数口径、noteCall 计数改为 21、如实说明 slots 计数、A.5 补 D348），修完再复核）；动作：resume（→ IMPLEMENTING）
+- **说明：** 两处都按规范和一致性改正
+- **拍板人与时间：** human，2026-12-02 17:31:31 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方 / 日期：** `agy-code`，2026-12-02（返工第 1 轮，按用户决策 `Q1` 选 A 与首轮评审报告全部修订）
+- **交付物与提交：**
+  - 结构设计卡 v2：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（提交 `061d7ce9`）
+  - 任务日志更新：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（本提交）
+- **返工项全部闭环：**
+  1. 落地 **`Q1` 选 A**：S-3（壳内含字面量元组与浮点合流 `s03`）统一报 `E0313` 并写入 `C-2` 白名单与 `M2-4` 撤回刀；S-5 / `D347`（比较位泛型 `null` 实参 `d347`）按 `D122` 报 `E0345` 并写入 `C-3` 白名单、`FC-5` 与 `M3-5` 撤回刀，随 `C-3` 关闭。
+  2. 修复 §3.1.3 / §3.2 合一表 `Free(?null)` 行与 `errored` 防叠报机制：`Free(?null) ⊔ Free(?int/?float)` 延后至 Phase 2b 按实测报 `E0345`（`s01` ×1、`s02` ×2）；`Free(?null) ⊔ Free(?T generic_param)` 走 `D122` 报 `E0345` 并置 `errored = true`，Phase 2c 不叠报 `E0312`（同步 §4 `FC-4`/`FC-5`）。
+  3. 补齐 §3.5 B.5 与 §5.1 诊断条数口径：单/多独立叶子严格保条数，明确 `synthShell` 侧向重复级联（S-4 `s04` 2→1）收敛为叶子主报 1 条且绝不改接受/拒绝集合。
+  4. §1.2 `noteCall`/`noteCtor` 实测调用点计数由 24 修正为 **21**。
+  5. §2.2 与 §5.3 删除“规避 `patch_census` 正则”动机表述，如实给出 `Map<Expr, InferTy>`（`decl_check*` `T ≤ 1`、全仓 `T ≤ 6`，配 SOP §4.1 说明）与线性 `slots` 数组（纯性能/局部性考量，`decl_check*` `T = 0`、全仓 `T ≤ 5`）两套计数口径。
+  6. A.5 盘点扩展至 14 条，纳入 `D347`（`C-3`）与 `D348`（`C-2`，同步 §4 `FC-11` 与 §5.4 `M2-5`），切片 C 预计关闭台账更新为 **8 条**，并在 `C-3` 白名单预先注记 `D318` 语句位预警。
+- **自检实测：**
+  - 6/6 首轮验收留出探针（`run_probes.sh`）在 `HEAD = b0381a12` 全量复跑与根因行号复核一致；
+  - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**；
+  - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态复跑通过（退出码 `0`）；零源码改动，无需更新台账。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **复核方 / 日期：** `claude-acceptance`，2026-12-02（返工第 1 轮复核，对象 `8fa01e48`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)，探针 [`2026-12-02_slice_c_solver_design_acceptance_probes/rework/`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/)
+- **已落实：** `Q1` 选 A 两项（S-3 改报 E0313、`D347` 改报 E0345）已写进白名单、`FC-5` 和撤回刀；`noteCall` / `noteCtor` 计数改为 21；`slots` 计数已如实说明；A.5 补入 `D347` / `D348`；`?null` 落在泛型形参位不叠报 E0312。
+- **退回原因：** ① v2 的 `?null ⊔ ?int` 规则（兜底成 `i64` 后对 `null` 报 E0345）过宽，会把 HEAD 现在接受的 `(if c { null } else { 1 }) ?? 2` 等 3 个程序改判为拒绝，并把 `[null, 1] == [null, 1]` 等 3 处的 E0312 改成 E0345。HEAD 的实际口径是：兄弟字面量的自然型不约束 `null`，由外部约束决定结果（非可空数值约束报 E0345，可空去向接受，无约束报 E0312）。② 新增的 S-4“重复 E0345 2→1 收敛”不在用户批准范围内。③ `d348` 探针名、`D318` 描述有误。
+- **返工清单：** 见报告 §5。
+
+---
+
+## 人工决策记录（Q2：第 2 轮验收仍要求返工，未满足自动续返工条件）
+
+- **选择：** A（A（推荐）：按建议处理后续跑）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按复核报告修好 ?null 与数值字面量合流规则并手推 r01-r10/s01-s04；删掉 S-4 保持现行 2 条 E0345，不扩大范围
+- **拍板人与时间：** human，2026-12-02 18:05:16 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q2.md`
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **执行方 / 日期：** `agy-code`，2026-12-02（返工第 2 轮，按用户决策 `Q2` 选 A 与复核报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md) 全部修订）
+- **交付物与提交：**
+  - 结构设计卡 v3：[`docs/plan/slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md)（提交 `9c78a3af`）
+  - 任务日志更新：[`docs/log/tasks/T-20261202-slice-c-solver-design.md`](../log/tasks/T-20261202-slice-c-solver-design.md)（本提交）
+- **返工项全部闭环：**
+  1. **重写 `?null ⊔ ?int/?float` 规则 + 14 探针逐格手推**：§3.1.1～§3.1.4 与 §3.2 新增无自然型的 `Free(?opt_int)` / `Free(?opt_float)` 与 `hasNaturalType` 整侧门控，显式单列 `PeerEq` 与 `Coalesce`（兄弟字面量自然型不约束 `null`；由外部约束决定可空接受、非可空报 `E0345` 或无约束报 `E0312`），同步更新 §3.5、`FC-4`/`FC-5`、`M1-3` 与 `C-1` 单测清单，并在 §3.1.3 表 2 逐格手推 `rework/r01`～`r10` 与 `s01`～`s04` 共 14 个探针（与 `HEAD = b0381a12` 及 `s03` 的 `Q1` 选 A 逐格吻合）。
+  2. **删掉未经批准的 S-4 收敛，保持 `s04` 现行 2 条 `E0345`**：从卷首定位铁律、§3.5 封闭清单与 §5.1 `C-2` 白名单彻底移除 S-4，在 §3.1.3 规则 N.2 与 §3.5 明确无外层 `want` 的 `if` 壳保持壳级 + 叶子 2 条 `E0345`，不扩大本切片范围。
+  3. **修正三处小误**：`C-2` 白名单第 3 项探针名修正为 `d348_shell_cast_recv.jn`；`C-3` 白名单第 4 项、§3.5 与日志中 `D318` 描述修正为“类型集形参上的用户 `impl` 关联函数 `T.mk(...)`”；卷首定位铁律与封闭清单同步收口。
+- **自检实测：**
+  - `bash docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/run.sh`：10/10 探针在 `HEAD = b0381a12` 实测结果与设计卡 §3.1.3 表 2 完全一致，另补跑 54 个相关边界用例全部吻合；
+  - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**；
+  - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态复跑通过（退出码 `0`）；零源码改动，无需更新台账。
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **复核方 / 日期：** `claude-acceptance`，2026-12-02（返工第 2 轮复核，对象 `533b7e25`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework2.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md)，探针 [`rework2/`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/)
+- **已落实：** `Q2` 三项返工全部到位：`?null` 合流改为无自然型的 `?opt_int` / `?opt_float` 加 `hasNaturalType` 门控；14 个探针手推与 HEAD 逐格一致（`s03` 按 `Q1` 改报 E0313）；S-4 已删，`s04` 保持 2 条；`d348` 探针名与 `D318` 描述已改正。
+- **挂起原因：** ① 新登记基线健全性缺陷 `D349`（`val r: i64? = if c { null } else { 1.5 }` 等，检查放行、`jrt` 运行期 `illtyped`）。v3 规则会自然修好它，但它不在用户批准的白名单内，需要用户点头。② `a3`（`(if c { null } else { x }) == null`）上 v3 规则比 HEAD 多报 E0312。这是 `?null` 建模第三次出现边角偏差，按铁律 5 建议不再让设计卡逐条枚举 HEAD 级联细节，改由实施单的 `solver_diff` 兜底。
+
+---
+
+## 人工决策记录（Q3：切片 C 设计卡 v3 复核：Q2 三项返工全部落实（14 探针与 HEAD 逐格一致，S-4 已删），但对抗探针发现基）
+
+- **选择：** A（本单收尾并批准 D349 按规范改正：设计卡 v3 按已验收收尾；D349 作为第 3 项按规范改正，列入 C-2 白名单并随 C-2 关闭；HEAD 级联条数细节（含 a3）不再要求设计卡枚举，由 C-2 的 solver_diff 零差异门禁兜底、实施中逐条对齐 HEAD；这三条写进交接单补充要求，起草 C-1/C-2 时同步更新设计卡）；动作：resume（→ ACCEPTING）
+- **说明：** 本单收尾并批准 D349 按规范改正
+- **拍板人与时间：** human，2026-12-02 18:35:21 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md`
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方 / 日期：** `claude-acceptance`，2026-12-02（用户 `Q3` 选 A 后收尾，对象 `8e5c44ad`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework3.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)
+- **验收范围：** 设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v3。现状盘点、求解器模型、迁移与拆单方案都已通过；`D41` / `D139` / `D308` 等台账条目要等实施单落地才关闭，本单不追加“已验收”。
+- **补充要求（用户 `Q3` 选 A，起草切片 C 实施单时必须落实）：**
+  1. `D349`（`null` 与浮点字面量同壳合流后进入 `i64?` 或经 `??` 产 `i64` 时应报 E0313）作为第 3 项按规范改正，列入 `C-2` 预期差异白名单和关闭清单；起草 `C-2` 时同步更新设计卡 §0、§1.5、§3.5 封闭清单、§5.1 白名单、§5.4 撤回刀。
+  2. HEAD 的级联条数细节（含 `a3`：`(if c { null } else { x }) == null` 只报壳级 E0345 ×1）不要求设计卡枚举，由 `C-2` 的 `solver_diff` 零差异门禁兜底。`C-2` 第 0 步要复跑 `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/` 下 `rework/`、`rework2/` 的全部探针，实施中逐条对齐 HEAD，对齐规则回写设计卡。
+  3. 拆单与实施窗口（方案 1 与 `S2.8` 并行，或方案 2 排在 `S2.8` 之后、`C99-0` 之前）呈报用户确认后，再起草 `C-1` 实施单。
