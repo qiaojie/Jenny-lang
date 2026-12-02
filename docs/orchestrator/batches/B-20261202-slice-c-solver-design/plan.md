@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 2/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -77,6 +77,12 @@
 - **做了什么**：我已经写完切片 C“局部双向约束求解器重构”的完整结构设计卡，并对照最新主线基线逐项跑完了现状盘点、补丁指标、控制流矩阵和 12 条历史缺陷的实测分类。设计上改用语句级的局部约束求解器一次完成推导与实例化，能彻底清理掉 G-41 的掩码补丁和 D41 的四张多趟记账表，并用显式工作栈把深递归上限大幅拉高，同时保证语言语义和既有诊断不变。这份纯文档设计卡没有发现需要停下拍板的规范矛盾，预检和断链检查全部通过，现在交给验收线做独立设计评审；评审通过后再请您拍板四单拆解和与 S2.8 并行推进的窗口。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 20m39s · 测试耗时 0s · Token 566.9k（in 488.1k / out 78.8k / think 24.1k / cache 14.54M） · 1 轮
 - **相关产出**：提交 `420a8876` · [docs/log/tasks/T-20261202-slice-c-solver-design.md](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+
+#### 步骤 2：主控预检（按批次开关跳过回归）（2026-12-02 15:42:24 +09:00）
+
+- **做了什么**：主控预检通过；本单改动都是回归不读的文档，按批次开关 skip_regress 跳过全量 regress，已推送工作分支 orch/T-20261202-slice-c-solver-design。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 5s
+- **相关产出**：提交 `ab05bd04`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -84,8 +90,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 20m39s（Agent 20m39s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 20m45s（Agent 20m39s + 测试 5s）
 - **累计 Token 与费用**：agy 566.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)
 - **需你留意的任务事项（共 5 项）**：
