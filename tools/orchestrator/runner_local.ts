@@ -335,6 +335,19 @@ export interface LocalRunnerOptions {
   env?: NodeJS.ProcessEnv;
 }
 
+/**
+ * Claude Code 的 Bash 工具单条前台命令默认 120 秒超时，过时自动转入后台，与“长命令前台跑完”冲突（Wave 2 出口 §9.2 第 1 条）。
+ * 给 claude CLI 子进程补默认 / 上限超时（已设置的不覆盖，其他 CLI 不加）；提示词另要求长命令显式传超时。
+ */
+export const AGENT_SHELL_TIMEOUTS: Readonly<Record<string, string>> = { BASH_DEFAULT_TIMEOUT_MS: "1200000", BASH_MAX_TIMEOUT_MS: "3600000" };
+
+export function withAgentShellTimeouts(cli: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (cli !== "claude") return env;
+  const add: Record<string, string> = {};
+  for (const [k, v] of Object.entries(AGENT_SHELL_TIMEOUTS)) if (env[k] === undefined || env[k] === "") add[k] = v;
+  return Object.keys(add).length === 0 ? env : { ...env, ...add };
+}
+
 export class LocalRunner implements WorkerRunner {
   readonly name: string = "local";
   readonly repoRoot: string;
@@ -419,6 +432,7 @@ export class LocalRunner implements WorkerRunner {
   }
 
   async runAgent(opts: RunAgentOpts): Promise<RunAgentResult> {
+    const env0 = opts.env === undefined ? this.env : { ...this.env, ...opts.env };
     const tag = opts.tag;
     const logDir = join(orchDir(this.repoRoot), "logs", tag?.batchId ?? "_untagged", tag?.taskId ?? "_untagged");
     mkdirSync(logDir, { recursive: true });
@@ -434,7 +448,7 @@ export class LocalRunner implements WorkerRunner {
     if (tag?.taskId !== undefined) clearTimeoutAction(this.repoRoot, tag.taskId);
     const pollFn = opts.pollTimeoutAction ?? (tag?.taskId !== undefined ? () => consumeTimeoutAction(this.repoRoot, tag.taskId) : undefined);
     const r = await capture(inv.bin, inv.args, {
-      cwd: opts.cwd, env: opts.env === undefined ? this.env : { ...this.env, ...opts.env }, timeoutSec: opts.timeoutSec,
+      cwd: opts.cwd, env: withAgentShellTimeouts(opts.cli, env0), timeoutSec: opts.timeoutSec,
       ...(opts.timeoutGraceSec === undefined ? {} : { graceSec: opts.timeoutGraceSec }),
       ...(opts.onSoftTimeout === undefined ? {} : { onSoftTimeout: opts.onSoftTimeout }),
       ...(pollFn === undefined ? {} : { pollTimeoutAction: pollFn }),

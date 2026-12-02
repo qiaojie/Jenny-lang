@@ -1426,12 +1426,28 @@ async function handleRework(
 }
 
 /** 给验收线的已拍板决策摘要：内联所选选项标签；只在决策单确实在工作树里时给路径 */
-function decidedNotesForAccept(t: TaskRunState, wt: string | null): string[] {
+/** 决策单原文内联上限（字符）：验收工作树里没有决策单时把原文附进提示词 */
+const DECISION_INLINE_MAX = 4000;
+
+/**
+ * 验收提示里的已拍板决策。accDir 是验收线的工作目录（验收 worktree）：决策单在里面就写相对路径；
+ * 不在（如 ACCEPTING 期间挂起的决策单写在任务 worktree，而续跑沿用的验收 worktree 起点更早，S2.4-2）时，
+ * 到任务 worktree、.orchestrator/pending/ 找原文，写绝对路径并内联原文（验收线不必越出工作目录读文件）。
+ */
+export function decidedNotesForAccept(t: TaskRunState, o: { accDir: string | null; taskWt: string | null; pendingDir: string | null }): string[] {
   return t.decisionLog
     .filter((x) => x.status === "已拍板")
-    .map((x) => "用户已拍板决策 Q" + x.question + "（" + GATE_LABEL[x.gate_type] + " · " + x.title + "）：选 " + (x.choice ?? "—") +
-      (x.choiceLabel === undefined ? "" : "——" + x.choiceLabel) + (x.note !== undefined && x.note !== "" ? "，说明：" + x.note : "") +
-      (wt !== null && existsSync(join(wt, x.file)) ? "；详见 " + x.file : "（决策单未在工作树内，以上已内联选项结论）"));
+    .map((x) => {
+      const head = "用户已拍板决策 Q" + x.question + "（" + GATE_LABEL[x.gate_type] + " · " + x.title + "）：选 " + (x.choice ?? "—") +
+        (x.choiceLabel === undefined ? "" : "——" + x.choiceLabel) + (x.note !== undefined && x.note !== "" ? "，说明：" + x.note : "");
+      if (o.accDir !== null && existsSync(join(o.accDir, x.file))) return head + "；详见 " + x.file;
+      const alt = [o.taskWt, o.pendingDir].filter((d): d is string => d !== null).map((d) => join(d, x.file)).find((p) => existsSync(p));
+      if (alt === undefined) return head + "（决策单未在工作树内，以上已内联选项结论）";
+      let text = "";
+      try { text = readFileSync(alt, "utf8"); } catch { return head + "；决策单原文在 " + alt + "（不在验收工作树内，只读参考）"; }
+      const body = text.length > DECISION_INLINE_MAX ? text.slice(0, DECISION_INLINE_MAX) + "\n…（已截断，全文见上述路径）" : text;
+      return head + "；决策单原文在 " + alt + "（不在验收工作树内，只读参考），内容如下：\n" + body.replace(/\s+$/, "");
+    });
 }
 
 function nextAcceptanceReportName(wt: string, date: string, taskId: string, isRework: boolean): string {
@@ -1530,7 +1546,7 @@ async function alignBaseBeforeAccept(ctx: OrchContext, t: TaskRunState, effBase:
   // 有合并冲突：交由验收线在 orch/<TaskID>-acc 上解冲突并做成单独一笔 Merge commit
   const run = await prepareAcceptWorktree(ctx, t, resumeMergeRun ? t.accRun!.tip : headOf(wt), { target: targetSha, conflictFiles });
   if (run === null) return "stop";
-  const pctx = promptCtx(ctx, t, d.accept_agent_id, decidedNotesForAccept(t, wt));
+  const pctx = promptCtx(ctx, t, d.accept_agent_id, decidedNotesForAccept(t, { accDir: run.path, taskWt: wt, pendingDir: join(orchDir(ctx.root), "pending") }));
   const accOpts = {
     cli: d.accept_cli, cwd: run.path, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId" as const, resume: "ACCEPTING" as TaskState,
     ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
@@ -1728,7 +1744,8 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       t.measurements["regress --full --with-cli"] = facts.regressFull.summary === "" ? "退出码 " + facts.regressFull.code : facts.regressFull.summary;
       if (facts.census.total !== undefined) t.measurements["patch_census"] = facts.census.total;
       if (facts.impact.ran) t.measurements["impact_scan"] = "可比 " + (facts.impact.compared ?? "?") + " 个，预测外 " + facts.impact.unexpected.length + " 处";
-      if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0) + (facts.fuzz.triage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.triage) + "）");
+      if (facts.fuzz.ran) t.measurements["fuzz"] = "种子 " + facts.fuzz.seed + "，健全性缺陷 " + (facts.fuzz.memoryDefects ?? 0) + "/" + (facts.fuzz.typeDefects ?? 0) + (facts.fuzz.triage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.triage) + "）") +
+        (facts.fuzz.auditDefects === undefined || facts.fuzz.auditDefects === 0 ? "" : "，GC 审计缺陷 " + facts.fuzz.auditDefects + (facts.fuzz.auditTriage === undefined ? "" : "（基线重放：" + triageCounts(facts.fuzz.auditTriage) + "）"));
       if (facts.formal !== undefined && facts.formal.source !== "skipped") t.measurements["formal"] = formalMeasurement(facts.formal);
       save(ctx, t);
       if (facts.fuzz.seed !== undefined) commitPaths(ctx, t, d.accept_agent_id, "docs(tests): 登记 fuzz 种子 " + facts.fuzz.seed, [seedRel]);
@@ -1762,11 +1779,12 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
     }
     const isRework = t.reworkCount > 0 || concBefore > 0;
     const reportName = nextAcceptanceReportName(wt, dateOf(ctx), t.id, isRework);
-    const decisionNotes = decidedNotesForAccept(t, wt);
-    const pctx = promptCtx(ctx, t, d.accept_agent_id, decisionNotes);
     // 验收 worktree：起点取登记 fuzz 种子并提交之后的任务分支提交（中断恢复时沿用 accRun 记录的起点）
     const run = await prepareAcceptWorktree(ctx, t, resumeRun ? t.accRun!.tip : headOf(wt));
     if (run === null) return "stop";
+    // 决策单是否可见按验收线实际工作目录（验收 worktree）判断，不按任务 worktree
+    const decisionNotes = decidedNotesForAccept(t, { accDir: run.path, taskWt: wt, pendingDir: join(orchDir(ctx.root), "pending") });
+    const pctx = promptCtx(ctx, t, d.accept_agent_id, decisionNotes);
     const accOpts = {
       cli: d.accept_cli, cwd: run.path, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId" as const, resume: "ACCEPTING" as TaskState,
       ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
@@ -2816,7 +2834,7 @@ export function applyDecision(stateIn: BatchState, taskId: string, d: DecisionIn
     t.history.push({ at: nowIso, from: prevState, to: "ABORTED", note: "决策 Q" + t.block.question + "：选 " + opt.key + "（终止）" + (note === "" ? "" : "；" + note) });
     t.state = "ABORTED";
   } else {
-    t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note));
+    t.pendingNotes.push("用户决策 Q" + t.block.question + "（" + GATE_LABEL[t.block.gate_type] + "）：选 " + opt.key + "——" + opt.label + (note === "" ? "" : "。说明：" + note) + "（决策单 " + t.block.decisionFile + "）");
     const resume = opt.resume ?? t.block.resume;
     if (resume === "PENDING" && t.block.keepPrestartChecks !== true) t.prestartApproved = true;
     // 验收阶段挂起后由人工决策退回实施/设计（如 SOUNDNESS_REDLINE / 验收挂红）：推进返工轮次并清零预检重试，确保复核轮写“## 复核结论”与 _rework 报告（P27）。
