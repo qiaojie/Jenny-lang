@@ -1,0 +1,16 @@
+// case: E0114-N46
+// spec: surface/02 §1（台账 D340 #1）：配对双固有 impl 中第二个块 .jn 故意写错约束（.jni V: NonView + Clone vs .jn V: NonView + Eq），规范化实体键绝不绕过配对校验，仍准确报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+impl<K: NonView + Eq, V: NonView> W<K, V> {
+  pub fn base_tag(self) -> i64 { return 1 }
+}
+
+impl<K: NonView + Eq, V: NonView + Eq> W<K, V> {
+  pub fn clone_tag(self) -> i64 { return 2 }
+}

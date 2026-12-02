@@ -1,0 +1,6 @@
+struct Node { v: i64 }
+struct VecDeque<T: NonView> { buf: SlotBuf<T>, extra: handle(own) Node }
+fn require_send<T: Send>(own _x: T) {}
+fn bad(own q: VecDeque<i64>) {
+  require_send(own q)
+}

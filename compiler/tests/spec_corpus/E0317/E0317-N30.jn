@@ -1,0 +1,16 @@
+// case: E0317-N30
+// spec: surface/02 §4.5、next/02 §5.1 第 8 行（P-36 Q9 = A，台账 D339）：用户顶层重定义内建白盒名 struct Vec 含 handle(own) 被 resolver 拦报 E0317，且 isBuiltinWhiteBox 遮蔽防线落入字段归纳继报 E0515
+// expect: E0317, E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0317 的反例，不执行
+
+struct Vec<T: Boxable> {
+  h: handle(own) T,
+}
+
+fn require_send<T: Send>(own _x: T) {}
+
+pub fn bad(own v: Vec<i64>) {
+  require_send(own v)
+}

@@ -1,0 +1,9 @@
+```jenny_decl
+module pkga.hidden
+import pkga.types.{Foo}
+pub trait Secret { pub fn secret(self) -> i64 }
+impl Secret for Foo {
+  pub fn secret(self) -> i64
+    ensures result == self.x
+}
+```

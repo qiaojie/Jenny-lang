@@ -109,3 +109,41 @@ Wave 2 出口报告 §9.2 列出 8 组仍未解决的流程摩擦。逐项对照
 
 1. 提交到 `T-20261202-orch-wave2-friction` 分支（主题带 `[claude-code]`，结尾带 `Agent:`、`Task:`、`Co-Authored-By`），**不推送、不合入**。
 2. 交 `claude-acceptance` 独立验收；通过后由用户在编排器空闲时合入 `develop`，并在 `docs/plan/todo.md` 勾选本单。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** claude-code，2026-12-02
+- **结果：** “要做什么”1～8 全部完成：
+  - 长命令超时：`claude` 子进程补环境变量，提示词要求显式传超时；
+  - 合并步写出四条 `*-check` 命令；
+  - `impact_scan`“预测外变化才停单”，提示词、验收 SOP、协作规范三处统一；
+  - 报告名、工具口径进起草自查清单；
+  - fuzz GC 审计缺陷进事实块并独立做基线重放（`fuzz_replay --kinds audit`），改掉误报“R5b 未通过”；
+  - 验收工作树外的决策单给绝对路径并内联原文；
+  - 钩子克隆从非 `-acc` 分支建；
+  - 编排设计同步。
+
+  修法性质：根本 7 / 补丁 0 / 临时措施 0。
+- **提交：** `f68a7e5b`（实现与 SOP），随后 `docs(tasks)` 提交任务日志与本汇总。分支未推送、未合入。
+- **验证（提交态实测）：**
+  - `tsc` 0 错误；
+  - 单测 `v1` 289/289、`v1_1` 217/217、`preflight_hooks_tickets` 168/168；
+  - 导出副本 `regress` 45/45、`--catalog` 309/309；`docs_audit` 失效链接 0；
+  - 实现前红格：`v1` 15 条、`v1_1` 6 条；撤回变异 6 刀全部精准变红；
+  - 真实入口：`D334` 原种子 `538787000` 经 `fuzz --out` 产出 `auditDefects` 1 条，`fuzz_replay --kinds audit` 在真实源码树上复现为 `rejected/audit`，加 `--gc-audit off` 后不复现。
+- **没做 / 遗留：** 交接单范围内没有缩减。`BASH_*_TIMEOUT_MS` 在真实 `claude` 会话里是否生效没有实测，请验收线确认（任务日志“需留意事项”第 1 条）。
+- **下一步：** 交 `claude-acceptance` 独立验收；通过后由用户在编排器空闲时合入 `develop`，并在 `todo.md` 勾选本单。
+- **任务日志：** [`docs/log/tasks/T-20261202-orch-wave2-friction.md`](../log/tasks/T-20261202-orch-wave2-friction.md)
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线和时间：** `claude-acceptance`，2026-12-03；验收对象 `0e6b100c`（试合当前 `develop` `a50183cb` 无冲突）
+- **报告：** [`2026-12-03_orch_wave2_friction_acceptance.md`](../tests/2026-12-03_orch_wave2_friction_acceptance.md)
+- **实测：** tsc 0；单测 289 / 217 / 168 全过；preflight 全部通过；导出副本 `regress --full` 45 / 45 + E16x、`--catalog` 309 / 309；docs_audit 失效链接 0；留出探针 20 / 20（含真实 fuzz 审计清单两侧重放、真实 `LocalRunner` 子进程环境）；撤回变异 6 刀：锁住 4、等价 1、非关键未锁 1。
+- **修法性质：** 根本 7 / 补丁 0 / 临时措施 0（与实施方一致）。
+- **请验收线确认项：** `BASH_DEFAULT_TIMEOUT_MS` 在本机 `claude` 2.1.334 上实测生效（设 4 秒时 `sleep 10` 超时，不设时正常完成），口径确认。
+- **告知：** `applyDecision` 续跑说明附的决策单路径是相对路径且无测试锁（判非关键，验收线可见性由 `decidedNotesForAccept` 保证）；`D334` 原种子在当前 `develop` 上不再触发（语料变化），台账仍开放。

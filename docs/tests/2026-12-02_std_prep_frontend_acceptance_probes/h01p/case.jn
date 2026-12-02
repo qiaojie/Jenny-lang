@@ -1,0 +1,9 @@
+module case
+import pkga.{Foo}
+
+pub fn good() -> i64 {
+  val f: Foo = Foo { x: 4 }
+  val r: i64 = f.secret()
+  assert(r == 4)
+  return r
+}

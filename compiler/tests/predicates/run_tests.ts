@@ -55,6 +55,9 @@ pub struct Holder { n: i64, link: Link }
 pub struct GcCell { ptr: gc Vec3 }
 pub struct WeakRef { p: gc(weak) Vec3 }
 pub struct WithDrop { fd: i64 }
+pub struct HashMap<K, V> { slots: SlotBuf<(K, V)> }
+pub struct LruNode<K, V> { key: K, val_v: V, prev: handle LruNode<K, V> }
+pub struct LruCache<K, V> { nodes: Vec<handle(own) LruNode<K, V>> }
 pub enum Opt<T> { some(T), none }
 pub enum Shape { Pt(Vec3), Seg(i64, i64) }
 pub enum Viewy { Text(str), Num(i64) }
@@ -328,7 +331,9 @@ test("Send/Sync 第 5–8 行：heap、聚合、shared、白盒", () => {
   expect("send", "shared(atomic) i64", "yes"); expect("sync", "shared(atomic) i64", "yes");
   expect("send", "shared(mutex, weak) i64", "yes");
   expect("send", "Vec<i64>", "yes"); expect("send", "Vec<gc Vec3>", "no"); // 第 8 行白盒
-  expect("send", "HashMap<String, gc Vec3>", "no");
+  expect("send", "SlotBuf<i64>", "yes"); expect("send", "SlotBuf<gc Vec3>", "no"); // 第 8 行白盒
+  expect("send", "HashMap<String, i64>", "yes"); expect("send", "HashMap<String, gc Vec3>", "no"); // 第 6 行聚合归纳
+  expect("send", "LruCache<i64, i64>", "no"); // 第 6 行聚合归纳：含 handle(own) 必为 !Send（D339）
   expect("sync", "Vec<i64>", "yes"); expect("sync", "Vec<str>", "no");
 });
 
@@ -608,6 +613,34 @@ pub trait OuterRaw { type It: GtRaw }
   assert.equal(nonViewType(ixMultiRaw, parseType("T.It.Link"), true), "no");
   assert.equal(trivialCopyType(ixMultiRaw, parseType("T.It.Link")), "no");
   assert.equal(trivialCopyBlame(ixMultiRaw, parseType("T.It.Link"))?.reason, "param");
+});
+
+test("D339 WHITE_BOX 仅限内建 Vec/SlotBuf 且防用户同名遮蔽（P-36 Q9 = A）", () => {
+  // 1) 未声明裸名 VecDeque / HashMap / LruCache 不再命中 WHITE_BOX（按未知类型推迟为 deferred）
+  const emptyIx: PredIndex = { struct: () => undefined, enum: () => undefined, hasUserDrop: () => false, typeParams: new Map() };
+  assert.equal(predicate(emptyIx, "send", parseType("VecDeque<i64>")), "deferred");
+  assert.equal(predicate(emptyIx, "send", parseType("HashMap<i64, i64>")), "deferred");
+  assert.equal(predicate(emptyIx, "send", parseType("LruCache<i64, i64>")), "deferred");
+  assert.equal(predicate(emptyIx, "send", parseType("Vec<i64>")), "yes");
+  assert.equal(predicate(emptyIx, "send", parseType("SlotBuf<i64>")), "yes");
+
+  // 2) 用户同名伪造 struct Vec<T> { h: handle(own) T } / struct SlotBuf<T> { h: handle(own) T }
+  //    必须走普通 struct 字段归纳，Send = no、DomainBound = yes（isBuiltinWhiteBox 遮蔽防线）
+  const fakeSrc = `
+pub struct Vec<T> { h: handle(own) T }
+pub struct SlotBuf<T> { h: handle(own) T }
+`;
+  const r = parseTokens(lex(fakeSrc, "shadow.jn").tokens, "shadow.jn");
+  assert.equal(r.diagnostics.length, 0);
+  const fakeStructs = new Map<string, StructDecl>();
+  for (const d of coreOf(r.file).items) {
+    if (d.kind === "StructDecl") fakeStructs.set(d.name, d);
+  }
+  const shadowIx = baseIndex({ structs: fakeStructs, enums: new Map(), methods: new Map() });
+  assert.equal(predicate(shadowIx, "send", parseType("Vec<i64>")), "no");
+  assert.equal(predicate(shadowIx, "domainBound", parseType("Vec<i64>")), "yes");
+  assert.equal(predicate(shadowIx, "send", parseType("SlotBuf<i64>")), "no");
+  assert.equal(predicate(shadowIx, "domainBound", parseType("SlotBuf<i64>")), "yes");
 });
 
 console.log(`\n${passed} 个测试全部通过`);

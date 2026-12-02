@@ -1,0 +1,7 @@
+module pkga.sub
+impl PubTrait for str {
+  pub fn pub_tag(self) -> i64 { return 7 }
+}
+impl PrivTrait for str {
+  pub fn priv_tag(self) -> i64 { return 1 }
+}

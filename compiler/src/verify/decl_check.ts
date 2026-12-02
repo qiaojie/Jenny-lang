@@ -27,6 +27,7 @@ import type { ImplDecl, ModuleFile } from "../core/ast.ts";
 import type { SemaDiagnostic } from "./ownership_checker.ts";
 
 import type { DeclRef } from "../resolve/module_paths.ts";
+import type { ImplVisibilityFilter } from "../module/package.ts";
 
 import { E0317, FIX } from "./decl_check/codes.ts";
 import { type ImplEntity, serPat, unifyPat, type ImplProvider } from "./decl_check/impl_pat.ts";
@@ -114,8 +115,9 @@ export function checkDeclRulesWithIndex(
   pkgLabels?: ReadonlyMap<string, string>,
   nameFiles?: readonly ModuleFile[],
   allowVnext = false,
+  implFilter?: ImplVisibilityFilter,
 ): { readonly diagnostics: SemaDiagnostic[]; readonly idx: DeclIndex } {
-  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext);
+  const dc = createDeclCheckCtx(file, blueprints, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter);
   // B-α：检查器注解表——iter 调用 for 源与二元运算定型宽记入，desugar/gen 只消费不推导
   typedCore.add(dc.in.file);
   checkAliasCycles(dc);
@@ -144,6 +146,8 @@ export function checkDeclRules(
   nameFiles?: readonly ModuleFile[],
   /** `--allow-vnext` 越门禁检查模式（默认 false；为 true 时不发 E0109） */
   allowVnext = false,
+  /** 跨包 Trait impl 可见性过滤器（台账 D340 #2，surface/02 §4.3） */
+  implFilter?: ImplVisibilityFilter,
 ): SemaDiagnostic[] {
-  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext).diagnostics;
+  return checkDeclRulesWithIndex(file, blueprints, fileStem, priorDiags, declRefs, pkgLabels, nameFiles, allowVnext, implFilter).diagnostics;
 }

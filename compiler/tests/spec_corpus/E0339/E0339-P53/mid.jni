@@ -1,0 +1,5 @@
+```jenny_decl
+module case.mid
+pub fn noop() -> i64
+  ensures result == 1
+```

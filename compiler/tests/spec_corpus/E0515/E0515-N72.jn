@@ -1,0 +1,23 @@
+// case: E0515-N72
+// spec: next/02 §5.1 第 8 行（P-36 Q9 = A，台账 D339，探针 r11b）：含 handle(own) 的 struct LruCache 不走 WHITE_BOX，传给 T: Send 泛型约束必报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0515 的反例，不执行
+
+struct LruNode<K: NonView, V: NonView> {
+  key: K,
+  value: V?,
+  prev: handle LruNode<K, V>,
+  next: handle LruNode<K, V>,
+}
+
+struct LruCache<K: NonView, V: NonView> {
+  nodes: Vec<handle(own) LruNode<K, V>>,
+}
+
+fn require_send<T: Send>(own _x: T) {}
+
+pub fn test_send(own c: LruCache<i64, i64>) {
+  require_send(own c)
+}

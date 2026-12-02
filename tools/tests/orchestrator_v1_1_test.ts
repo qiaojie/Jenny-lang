@@ -13,6 +13,7 @@
 //   8 accept_rules：checkAcceptanceChange 单元（缓存与源码越界、台账只追加、交接单只许追加、提案状态行）、验收分支 pre-commit 钩子当场拒绝、提示词与规则一致
 //   23～26 Wave 1 出口流程摩擦（T-20261128-orch-wave1-friction）：开跑前待确认标记与 validate / doPending 拦截、PENDING 决策单同步进 worktree 与 choiceLabel、
 //          设计卡两节提示词与铁律 5 刹车、patch_census R 列设计卡条款号列表
+//   27 Wave 2 出口流程摩擦（T-20261202-orch-wave2-friction）：长命令显式超时、合并步 *-check 命令、impact_scan 基准新带入文件、报告名、验收工作树外的决策单
 // ============================================================================
 
 import { spawnSync } from "node:child_process";
@@ -32,9 +33,9 @@ import { extractFuzzDefects, parseRegressSuites, renderFacts } from "../orchestr
 import { promptAcceptMergeConflict, promptAccepting, promptAcceptWriteFix, promptImplementing, promptStep0Impl, promptStep0Review } from "../orchestrator/prompts.ts";
 import { ACCEPT_WRITE_RULES, checkAcceptanceChange, renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { hookPreCommit } from "../preflight.ts";
-import { CLAUDE_ALLOWED_TOOLS, CLAUDE_DISALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, TRANSCRIPT_FALLBACK_FRICTION, buildAgentInvocation, claudeTranscriptPath, lastStructuredOutput, parseAgentOutput, receiptFromTranscript } from "../orchestrator/runner_local.ts";
+import { CLAUDE_ALLOWED_TOOLS, CLAUDE_DISALLOWED_TOOLS, CLAUDE_READONLY_TOOLS, CLAUDE_STEP0_REVIEW_TOOLS, LocalRunner, TRANSCRIPT_FALLBACK_FRICTION, buildAgentInvocation, claudeTranscriptPath, detectRateLimit, lastStructuredOutput, parseAgentOutput, parseResetAt, receiptFromTranscript } from "../orchestrator/runner_local.ts";
 import {
-  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, formatGlobalStatus, formatStatus, retryTask, runBatch,
+  applyDecision, applyTelemetryDelta, buildDeltaSummary, createContext, decideTask, decidedNotesForAccept, formatGlobalStatus, formatStatus, retryTask, runBatch,
 } from "../orchestrator/state_machine.ts";
 import * as storeNs from "../orchestrator/store.ts";
 import { batchSeedRange, detectPrestartAnomalies, parsePlanExecStatuses, planTaskIds, rebuildBatchState, validateBatchDir } from "../orchestrator/store.ts";
@@ -2781,6 +2782,131 @@ function case26(): void {
   expect("真正的轮次标记与列表之外的编号 " + counted.length + " 例均计 1", miss.length === 0, JSON.stringify(miss));
 }
 
+function case27(): void {
+  console.log("\n[27] Wave 2 出口摩擦：长命令显式超时、合并步 *-check 命令、impact_scan 基准新带入文件、报告名、验收工作树外的决策单");
+  const pCtx = {
+    batchId: "B-20261202-p", task: { id: "T-20261202-p", title: "p", handoff_path: "docs/handoff/T-20261202-p.md", step0_required: true, depends_on: [] },
+    handoffPath: "docs/handoff/T-20261202-p.md", logPath: "docs/log/tasks/T-20261202-p.md", branch: "orch/T-20261202-p", baseRef: "origin/develop", agentId: "claude-acceptance",
+  };
+  const impl = promptImplementing({ ...pCtx, agentId: "agy-code" }, { rework: false });
+  const merge = promptAcceptMergeConflict(pCtx, { workDir: "/tmp/acc", accBranch: "orch/T-20261202-p-acc", accTip: "abc", baseRef: "origin/develop", mergeTarget: "def", conflictFiles: ["a.ts"] });
+  const acc = promptAccepting(pCtx, { workDir: "/tmp/acc", accBranch: "orch/T-20261202-p-acc", accTip: "abc", baseDir: "/tmp/base", facts: "facts", rework: false, reportName: "2026-12-02_p_acceptance.md" });
+  expect("通用规则：长命令显式传超时参数，被转后台时等它结束、不重跑同一条命令",
+    impl.includes("显式传超时参数") && impl.includes("不要重跑同一条命令") && acc.includes("显式传超时参数") && !impl.includes("单条命令超时上限不够就拆小）"), impl.slice(0, 2500));
+  expect("合并解冲突第 3 步写出四大一致性检查完整命令",
+    merge.includes("cd compiler && node src/jenny.ts grammar-check && node src/jenny.ts diag-check && node src/jenny.ts attr-check && node src/jenny.ts builtin-check") && !merge.includes("运行相关 `*-check`"), merge);
+  expect("验收提示：impact_scan 只有预测外变化才算异常；基准新带入文件补记预测、PASS_WITH_NOTES 放行",
+    acc.includes("只有预测外变化才算异常") && acc.includes("由基准新带入的文件") && /补记预测[^。]*PASS_WITH_NOTES/.test(acc), acc.slice(0, 200));
+  expect("验收提示：报告文件名以提示词为准", acc.includes("docs/tests/2026-12-02_p_acceptance.md（文件名以本提示词为准"), acc.slice(0, 200));
+
+  // 决策单不在验收 worktree、但在任务 worktree：给绝对路径并内联原文；三处都没有时内联结论；在验收 worktree 时写相对路径
+  const root = mkdtempSync(join(tmp, "c27_"));
+  const accDir = join(root, "acc"), taskWt = join(root, "task"), pend = join(root, "pending");
+  const f1 = "docs/orchestrator/batches/B/decisions/T_Q1.md", f2 = "docs/orchestrator/batches/B/decisions/T_Q2.md", f3 = "docs/orchestrator/batches/B/decisions/T_Q3.md", f4 = "docs/orchestrator/batches/B/decisions/T_Q4.md";
+  put(accDir, f1, "# Q1 原文\n");
+  put(taskWt, f2, "# Q2 原文\n背景：验收会话无回执\n");
+  put(pend, f3, "# Q3 原文\n");
+  const entry = (q: number, file: string) => ({ question: q, gate_type: "RUNTIME_ERROR" as const, title: "t" + q, file, status: "已拍板" as const, choice: "A", choiceLabel: "A：续跑" });
+  const t = { decisionLog: [entry(1, f1), entry(2, f2), entry(3, f3), entry(4, f4), { ...entry(5, f1), status: "待拍板" as const }] } as unknown as Parameters<typeof decidedNotesForAccept>[0];
+  const notes = decidedNotesForAccept(t, { accDir, taskWt, pendingDir: pend });
+  expect("decidedNotesForAccept：验收 worktree 里有 → 相对路径；只在任务 worktree / pending → 绝对路径 + 原文；都没有 → 内联结论；待拍板不列",
+    notes.length === 4 && notes[0]!.endsWith("；详见 " + f1) && notes[1]!.includes(join(taskWt, f2)) && notes[1]!.includes("背景：验收会话无回执") && notes[1]!.includes("只读参考") &&
+    notes[2]!.includes(join(pend, f3)) && notes[2]!.includes("# Q3 原文") && notes[3]!.includes("决策单未在工作树内，以上已内联选项结论") && notes.every((n) => n.includes("选 A——A：续跑")),
+    JSON.stringify(notes));
+  put(taskWt, f4, "x".repeat(5000));
+  const big = decidedNotesForAccept(t, { accDir, taskWt, pendingDir: pend })[3] ?? "";
+  expect("决策单原文过长时截断并注明", big.includes("已截断") && big.length < 4600, String(big.length));
+  rmSync(root, { recursive: true, force: true });
+}
+
+// ---------------------------------------------------------------------------
+// 28 额度上限识别：恢复时刻解析、CLI 信封识别、会话记录兜底只认本次调用（T-20261202-orch-rate-limit-wait）
+// ---------------------------------------------------------------------------
+
+async function case28(): Promise<void> {
+  console.log("\n[28] 额度上限识别：恢复时刻解析、CLI 信封识别、会话记录兜底只认本次调用");
+  const now = new Date("2026-12-02T12:00:00Z"); // 东京 21:00
+  expect("parseResetAt：只给钟点（10:20pm 东京）→ 当天 13:20Z", parseResetAt("You've hit your 5-hour limit · resets 10:20pm (Asia/Tokyo)", now) === "2026-12-02T13:20:00.000Z", String(parseResetAt("resets 10:20pm (Asia/Tokyo)", now)));
+  expect("parseResetAt：钟点已过（8pm 东京，现在 21:00）→ 次日 11:00Z", parseResetAt("resets 8pm (Asia/Tokyo)", now) === "2026-12-03T11:00:00.000Z", String(parseResetAt("resets 8pm (Asia/Tokyo)", now)));
+  expect("parseResetAt：带月日（Dec 5, 3pm 东京）→ 2026-12-05T06:00Z", parseResetAt("You've hit your weekly limit · resets Dec 5, 3pm (Asia/Tokyo)", now) === "2026-12-05T06:00:00.000Z", String(parseResetAt("resets Dec 5, 3pm (Asia/Tokyo)", now)));
+  expect("parseResetAt：月日已过去一天以上（Jan 2, 9am 纽约）→ 次年 2027-01-02T14:00Z", parseResetAt("resets Jan 2, 9am (America/New_York)", now) === "2027-01-02T14:00:00.000Z", String(parseResetAt("resets Jan 2, 9am (America/New_York)", now)));
+  expect("parseResetAt：夏令时时区按当日偏移换算（7 月 1 日 3pm 洛杉矶 = 22:00Z）", parseResetAt("resets Jul 1, 3pm (America/Los_Angeles)", new Date("2026-06-30T00:00:00Z")) === "2026-07-01T22:00:00.000Z", String(parseResetAt("resets Jul 1, 3pm (America/Los_Angeles)", new Date("2026-06-30T00:00:00Z"))));
+  expect("parseResetAt：时区名无效或没有 resets 片段 → undefined", parseResetAt("resets 10pm (Mars/Base)", now) === undefined && parseResetAt("rate limited, try later", now) === undefined);
+
+  const envRl = JSON.stringify({ type: "result", subtype: "success", is_error: true, api_error_status: 429, api_error_type: "rate_limit_error", api_error: "usage_limit_reached", session_id: "s-rl", result: "You've hit your 5-hour limit · resets 10:20pm (Asia/Tokyo)" });
+  const d1 = detectRateLimit(envRl, "", "claude", now);
+  expect("detectRateLimit（claude）：is_error + 429 / rate_limit_error / usage_limit_reached → 识别，带原文与恢复时刻", d1?.message.includes("5-hour limit") === true && d1.resetAt === "2026-12-02T13:20:00.000Z", JSON.stringify(d1));
+  const onlyType = JSON.stringify({ is_error: true, api_error_type: "rate_limit_error", result: "" });
+  expect("detectRateLimit（claude）：只有 api_error_type 也识别；result 为空时用错误类型当提示", detectRateLimit(onlyType, "", "claude", now)?.message === "rate_limit_error", JSON.stringify(detectRateLimit(onlyType, "", "claude", now)));
+  const okEnv = JSON.stringify({ type: "result", is_error: false, session_id: "s", result: JSON.stringify({ verdict: "PASS", commit: null, summary: "提到 429 与 rate limit", unexpected_notes: [] }) });
+  const err500 = JSON.stringify({ type: "result", is_error: true, api_error_status: 500, result: "Internal error" });
+  expect("detectRateLimit（claude）：正常信封（正文提到 429）、其他 API 错误（500）、非 JSON 输出都不算额度上限",
+    detectRateLimit(okEnv, "", "claude", now) === undefined && detectRateLimit(err500, "", "claude", now) === undefined && detectRateLimit("Error: 429 rate limit", "", "claude", now) === undefined);
+  const notErr429 = JSON.stringify({ type: "result", is_error: false, api_error_status: 429, session_id: "s", result: "{}" });
+  const notErrType = JSON.stringify({ type: "result", is_error: false, api_error_type: "rate_limit_error", session_id: "s", result: "{}" });
+  expect("detectRateLimit（claude）：is_error 不为 true 时，带 api_error_status 429 或 api_error_type rate_limit_error 残留字段也不算额度上限",
+    detectRateLimit(notErr429, "", "claude", now) === undefined && detectRateLimit(notErrType, "", "claude", now) === undefined,
+    JSON.stringify([detectRateLimit(notErr429, "", "claude", now), detectRateLimit(notErrType, "", "claude", now)]));
+  const d2 = detectRateLimit("", "some log\nError: 429 RESOURCE_EXHAUSTED: Quota exceeded for model\nmore", "agy", now);
+  expect("detectRateLimit（agy 初版正则）：stderr 里的 429 / RESOURCE_EXHAUSTED 识别，提示取命中的那一行；无恢复时刻", d2?.message === "Error: 429 RESOURCE_EXHAUSTED: Quota exceeded for model" && d2.resetAt === undefined, JSON.stringify(d2));
+  expect("detectRateLimit（agy）：普通失败输出不算", detectRateLimit("", "Error: invalid argument --foo", "agy", now) === undefined);
+
+  const vb = (d: Record<string, unknown>): string[] => validateBatchSpec({ batch_id: "B-20261202-rl", base_branch: "origin/develop", mode: "serial", auto_push_work_branch: true, auto_merge_develop: false, auto_push_develop: false, defaults: d, tasks: [{ id: "T-20261202-rl", title: "rl", handoff_path: "docs/handoff/T-20261202-rl.md", step0_required: false, depends_on: [] }] }).errors;
+  expect("validateBatchSpec：rate_limit_max_waits / rate_limit_max_wait_sec 可选，合法值通过，负数或非数字报错",
+    vb({}).length === 0 && vb({ rate_limit_max_waits: 0, rate_limit_max_wait_sec: 3600 }).length === 0 &&
+    vb({ rate_limit_max_waits: -1 }).some((x) => x.includes("rate_limit_max_waits")) && vb({ rate_limit_max_wait_sec: "8h" }).some((x) => x.includes("rate_limit_max_wait_sec")),
+    JSON.stringify([vb({}), vb({ rate_limit_max_waits: -1 }), vb({ rate_limit_max_wait_sec: "8h" })]));
+
+  // 会话记录兜底只认本次调用开始之后的 StructuredOutput
+  const tu = (input: unknown, ts?: string): string => JSON.stringify({ type: "assistant", ...(ts === undefined ? {} : { timestamp: ts }), message: { content: [{ type: "tool_use", name: "StructuredOutput", input }] } });
+  const oldRc = { verdict: "PASS", commit: "0ldc0mm1", summary: "上一步的回执", unexpected_notes: [] };
+  const newRc = { verdict: "PASS_WITH_NOTES", commit: "11ewc0mm", summary: "本步回执", unexpected_notes: [] };
+  const since = Date.parse("2026-12-02T12:00:00Z");
+  const hist = [tu(oldRc, "2026-12-02T11:00:00Z"), tu(oldRc)].join("\n");
+  expect("receiptFromTranscript（sinceMs）：只有早于本次调用或没有 timestamp 的回执 → undefined；不传 sinceMs 时仍按旧行为取最后一次",
+    receiptFromTranscript(hist, since) === undefined && receiptFromTranscript(hist)?.commit === "0ldc0mm1");
+  expect("receiptFromTranscript（sinceMs）：本次调用之后的回执照常取用", receiptFromTranscript(hist + "\n" + tu(newRc, "2026-12-02T12:00:05Z"), since)?.commit === "11ewc0mm");
+
+  // LocalRunner 真调 fake claude：撞限信封 → rateLimit，且不回退到会话记录里的旧回执
+  const dir = join(tmp, "rl28");
+  const binDir = join(dir, "bin");
+  const home = join(dir, "home");
+  const cwd = join(dir, "wt");
+  const repo = join(dir, "repo");
+  for (const p of [binDir, home, cwd, repo]) mkdirSync(p, { recursive: true });
+  writeFileSync(join(binDir, "claude"), [
+    "#!/usr/bin/env bash",
+    'case "$FAKE_MODE" in',
+    "  rl)",
+    "    cat <<'EOF'",
+    envRl,
+    "EOF",
+    "    exit 1 ;;",
+    "  text) echo '{\"type\":\"result\",\"session_id\":\"s-tx\",\"result\":\"普通文字总结\"}' ;;",
+    "esac",
+  ].join("\n") + "\n");
+  chmodSync(join(binDir, "claude"), 0o755);
+  const oldIso = new Date(Date.now() - 3600_000).toISOString();
+  for (const sid of ["s-rl", "s-tx"]) {
+    const tp = claudeTranscriptPath(cwd, sid, home);
+    mkdirSync(dirname(tp), { recursive: true });
+    writeFileSync(tp, tu(oldRc, oldIso) + "\n");
+  }
+  const mk = (mode: string): LocalRunner => new LocalRunner({ repoRoot: repo, worktreesRoot: join(dir, "wts"), env: { PATH: binDir + ":" + process.env["PATH"], HOME: home, FAKE_MODE: mode } });
+  const base = { cwd, prompt: "开工", schemaPath: "s.json", timeoutSec: 20, cli: "claude" as const, tag: { batchId: "B-20261202-rl", taskId: "T-20261202-rl", stage: "ACCEPTING" as const } };
+  const r1 = await mk("rl").runAgent({ ...base, sessionId: "s-rl" });
+  expect("LocalRunner（claude 撞限信封）：res.rateLimit 带原文与恢复时刻，没有回执，error 写“额度上限”，sessionId 保留；不拿会话记录里的旧回执",
+    r1.rateLimit?.message.includes("5-hour limit") === true && typeof r1.rateLimit.resetAt === "string" && r1.receipt === undefined && (r1.error ?? "").startsWith("额度上限") && r1.sessionId === "s-rl", JSON.stringify(r1));
+  writeFileSync(claudeTranscriptPath(cwd, "s-rl", home), tu(oldRc, oldIso) + "\n" + tu(newRc, new Date().toISOString()) + "\n");
+  const r1b = await mk("rl").runAgent({ ...base, sessionId: "s-rl" });
+  expect("LocalRunner（撞限前本次调用已交 StructuredOutput 回执）：照常收这份回执，不判额度上限", r1b.receipt?.commit === "11ewc0mm" && r1b.rateLimit === undefined, JSON.stringify(r1b));
+  const r2 = await mk("text").runAgent({ ...base, sessionId: "s-tx" });
+  expect("LocalRunner（最终输出是文字，会话记录里只有本次调用之前的回执）：不兜底，判回执无效", r2.receipt === undefined && r2.rateLimit === undefined && (r2.error ?? "").includes("回执无效"), JSON.stringify(r2));
+  writeFileSync(claudeTranscriptPath(cwd, "s-tx", home), tu(oldRc, oldIso) + "\n" + tu(newRc, new Date().toISOString()) + "\n");
+  const r3 = await mk("text").runAgent({ ...base, sessionId: "s-tx" });
+  expect("LocalRunner（会话记录里有本次调用之后的回执）：兜底取到本步回执并追加兜底说明", r3.receipt?.commit === "11ewc0mm" && (r3.receipt.process_friction ?? []).includes(TRANSCRIPT_FALLBACK_FRICTION), JSON.stringify(r3));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   await case1();
@@ -2809,6 +2935,8 @@ async function main(): Promise<void> {
   await case24();
   case25();
   case26();
+  case27();
+  await case28();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(1) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

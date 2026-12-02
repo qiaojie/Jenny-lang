@@ -1,0 +1,5 @@
+module pkga.mid
+import pkga.types.{Foo}
+impl MidExt for Foo {
+  pub fn mid_val(self) -> i64 { return self.x + 10 }
+}

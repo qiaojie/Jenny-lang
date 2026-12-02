@@ -1,0 +1,6 @@
+module case
+import pkga
+
+pub fn bad(f: pkga.types.Foo) -> i64 {
+  return f.secret()
+}

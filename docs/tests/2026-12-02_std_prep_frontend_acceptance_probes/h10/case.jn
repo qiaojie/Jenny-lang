@@ -1,0 +1,9 @@
+module case
+import pkga.{Foo}
+
+pub fn good() -> i64 {
+  val f: Foo = Foo { x: 6 }
+  val g: Foo = f.clone()
+  assert(g.x == 6)
+  return g.x
+}

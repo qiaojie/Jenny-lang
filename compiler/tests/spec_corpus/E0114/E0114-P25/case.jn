@@ -1,0 +1,25 @@
+// case: E0114-P25
+// spec: surface/02 §1（P-36 Q4，台账 D340 #1，探针 r09c）：配对 .jni+.jn 同目标不同约束双固有 impl（V: NonView vs V: NonView + Clone）不交叉复制方法、不触发 TyCoverageError，端到端 check 与 run 通过并断言双块返回值
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.cmap.{MyMap}
+
+pub struct BoxVal { pub v: i64 }
+
+pub fn good() -> i64 {
+  var m1: MyMap<i64, i64> = MyMap.new()
+  m1.insert(1, 100)
+  val g1: i64? = m1.get(1)
+
+  var m2: MyMap<i64, heap BoxVal> = MyMap.new()
+  m2.insert(2, new heap BoxVal { v: 50 })
+  val r2: i64? = m2.modify(2, fn(mut p: heap BoxVal) -> i64 {
+    p.v = p.v + 7
+    return p.v
+  })
+  assert(g1 == 100 && r2 == 57)
+  return 157
+}

@@ -58,12 +58,12 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 
 1. **提交前查漏**：`node tools/preflight.ts --task <TaskID> --base develop`（核验 9 项：四大 `*-check`、三件套闭环、防越界与历史提交密钥扫描、`TEMP(` 登记、提交尾标、`impact_scan` 预测比对、R15 台账只追加、`patch_census` 双目录实跑、**形式化门禁**）。第 9 项形式化门禁：改动未触及 `formal/` 触发路径时 `SKIP`；触及时按命中路径跑 `node tools/formal_check.ts check --mode lean|tla|all`（Lean 轨 `X1`–`X5` 需 `lake`，TLA+ 轨 `X6` 需 TLC，缺工具判失败，不静默放行）。手动验收在导出副本上跑同一条命令；编排模式下这项事实由主控复用 `PREFLIGHT` 同提交结果或代跑（见上方编排模式提示）。`formal/README.md`、`formal/docs/`、`docs/ledger/formal.md`、`compiler/tools/formal_diff.gaps.json` 等纯文档或豁免表改动不触发。
 2. **补丁普查（`patch_census`）**：必须传入**两个解压目录** `python3 docs/tests/patch_census.py <当前副本>/compiler <基准副本>/compiler`（严禁误传 git 提交区间导致 7 列假 `0`），核对 `S / F / T / R / W / K / G` 增减是否与实施日志一致。
-3. **全仓诊断影响面（`impact_scan`）**：`node compiler/tools/impact_scan.ts <基准副本> <当前副本>`，与任务日志 ` ```json impact-predict ` 清单逐项核对；`library/`、`benchmarks/` 与既有规范语料出现任何未预测变化时立即拦截。
+3. **全仓诊断影响面（`impact_scan`）**：`node compiler/tools/impact_scan.ts <基准副本> <当前副本>`，与任务日志 ` ```json impact-predict ` 清单逐项核对；`library/`、`benchmarks/` 与既有规范语料出现**预测外**变化时立即拦截。**只有预测外变化才拦截**（2026-12-02 用户定，起因 `S2.4-1`）：实施方的预测写在合并基准之前，主控在合并后才跑 `impact_scan`；合并后由基准新带入的文件（merge-base 之后基准侧新增或改动的语料）受本单预期改动影响而变化的，验收线核实与设计卡意图一致后在报告补记预测、按 `PASS_WITH_NOTES` 放行，不按退回处理。
 4. **新种子差分模糊（`fuzz`）**：改动检查器或 `jrt` 时，从 [`docs/tests/fuzz_seeds.json`](../tests/fuzz_seeds.json) 取**从未使用过的新种子**（单调递增 `next_seed` 并跳过 `historical_used_seeds`），在导出副本跑：
    ```bash
    node tools/fuzz.ts --n 3000 --seed <新种子> --show 0
    ```
-   健全性缺陷（内存 / 类型）必须为 **`0 / 0`**（编排模式下主控 fuzz 带 `--out` 写出缺陷清单 `defects.json`，有缺陷时先在 merge-base 基线副本与待验副本上逐条重放缺陷程序：全部两侧复现的判为基线既有，不退回返工、不计返工轮次，事实块“主控基线重放”附逐条证据，验收线按 §5 第 4 条查台账登记或引用，不计入 `soundness_defects`；有任一条只在待验侧复现、待验侧不复现或重放失败时，照常按本单缺陷退回或熔断）；用过的种子登记进 `fuzz_seeds.json`（手动验收随验收报告一并更新；编排模式下由主控按 `batch_id` 派生的号段分配，登记进本批次 `docs/orchestrator/batches/<batch-id>/fuzz_seeds.json`，不改全局登记表）。
+   健全性缺陷（内存 / 类型）必须为 **`0 / 0`**，GC 审计缺陷（汇总行“审计缺陷 N。”）也须为 0 或经基线确认既有（编排模式下主控对审计缺陷另做一次独立的基线重放，`fuzz_replay.ts --kinds audit`；审计缺陷可来自被检查器拒绝的程序，未全部基线既有时列异常项交验收线判断，不进硬红线）（编排模式下主控 fuzz 带 `--out` 写出缺陷清单 `defects.json`，有缺陷时先在 merge-base 基线副本与待验副本上逐条重放缺陷程序：全部两侧复现的判为基线既有，不退回返工、不计返工轮次，事实块“主控基线重放”附逐条证据，验收线按 §5 第 4 条查台账登记或引用，不计入 `soundness_defects`；有任一条只在待验侧复现、待验侧不复现或重放失败时，照常按本单缺陷退回或熔断）；用过的种子登记进 `fuzz_seeds.json`（手动验收随验收报告一并更新；编排模式下由主控按 `batch_id` 派生的号段分配，登记进本批次 `docs/orchestrator/batches/<batch-id>/fuzz_seeds.json`，不改全局登记表）。
 
 ---
 
@@ -79,7 +79,7 @@ ln -s /home/ubuntu/workspace/jenny/compiler/node_modules "$TMP/compiler/node_mod
 | **4. 同名异源与局部遮蔽** | 局部 `val`/`var`、形参、泛型形参或内层声明与外层 `trait`/类型/模块同名 | **成对同构探针**：局部遮蔽版 vs 改名无冲突版结论必须一致，严禁按名字字符串误杀合法局部绑定 |
 | **5. `.jni` 蓝图与 `.jn` 配对边界** | `.jni` 签名 + `.jn` `impl` 方法/关联函数、`struct` 的 `invariant` 子句、闭包体、泛型类型集约束 `<T: A \| B>` | 多入口上下文切换是否全部同步（如 `D205`/`D209` 在 `visitFn`、`ClosureExpr`、`invariant`、`checkTraitImpl` 四处切换状态） |
 
-> 纯工具或工程脚本任务（如 `preflight.ts`、`orchestrator.ts`）将上述五维映射为对应的**环境与边界盲测**：无 `.git` 纯导出目录、分支中间提交增删、多段空行尾标、未追踪子目录、异常/超时中断恢复等；**涉及 git 钩子或 CLI 入口的，至少经真实入口跑一次**（命令行入口，钩子经壳脚本触发真实 `git commit`），只以 `import` 方式调用函数不算（2026-11-26 用户定，见[协作规范](./agent_collaboration.md) §4 起草自查清单第 5 条）。需要 `.git` 仓库的真实 CLI 入口（如 `orchestrator.ts status` / `validate`）与 git 钩子实测，改用 `git clone --shared -b <分支> <仓库> <临时目录>` 临时克隆执行，不用无 `.git` 的 `git archive` 导出副本；克隆后补链 `compiler/node_modules`（并写进克隆的 `.git/info/exclude`）；要跑 `preflight --base develop` 时，克隆里没有本地 `develop`，先 `git branch -f develop origin/develop`。这是 §1 第 2 条导出副本口径的例外，临时克隆同样测完即删、不推送。
+> 纯工具或工程脚本任务（如 `preflight.ts`、`orchestrator.ts`）将上述五维映射为对应的**环境与边界盲测**：无 `.git` 纯导出目录、分支中间提交增删、多段空行尾标、未追踪子目录、异常/超时中断恢复等；**涉及 git 钩子或 CLI 入口的，至少经真实入口跑一次**（命令行入口，钩子经壳脚本触发真实 `git commit`），只以 `import` 方式调用函数不算（2026-11-26 用户定，见[协作规范](./agent_collaboration.md) §4 起草自查清单第 5 条）。需要 `.git` 仓库的真实 CLI 入口（如 `orchestrator.ts status` / `validate`）与 git 钩子实测，改用 `git clone --shared -b <分支> <仓库> <临时目录>` 临时克隆执行，不用无 `.git` 的 `git archive` 导出副本；克隆后补链 `compiler/node_modules`（并写进克隆的 `.git/info/exclude`）；要跑 `preflight --base develop` 时，克隆里没有本地 `develop`，先 `git branch -f develop origin/develop`。钩子实测的临时克隆须从**非 `-acc`** 分支建（如 `git clone --shared -b orch/<TaskID>`）：`-acc` 分支受验收线可写范围约束，钩子会先按可写范围拒掉，看不到目标报错（`B3` 实例）。这是 §1 第 2 条导出副本口径的例外，临时克隆同样测完即删、不推送。
 >
 > **返工复核轮留出探针归属**：复核轮新增的验证格直接追加到首轮同一 `docs/tests/<日期>_<短名>_probes/` 目录的脚本中，并在复核报告写明新增格编号与期望调整理由，不另开重复目录。
 

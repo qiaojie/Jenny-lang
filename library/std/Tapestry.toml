@@ -2,7 +2,7 @@
 name = "std"
 version = "0.1.0"
 edition = "2026"
-allow_effects = ["Alloc", "IO", "FileSystem", "Net", "Env", "Process", "Panic"]
+allow_effects = ["IO", "FileSystem", "Net", "Env", "Process", "Unsafe"]
 
 [modules]
 io = { vis = "pub" }

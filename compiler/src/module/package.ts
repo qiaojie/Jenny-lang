@@ -28,7 +28,9 @@ import { ATTRIBUTES } from "../attributes/registry.gen.ts";
 import { makeSpan, type SourceSpan } from "../frontend/span.ts";
 import { E0501, FIX_E0105, parseErrorCode } from "../frontend/forbid.ts";
 import { coreOf } from "../core/lower.ts";
-import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
+import { declKeyOf, moduleKeyOf, pkgModKeyOf, stampModuleIdentity, type ImplDecl as CoreImplDecl, type ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import { buildBoundAliasContextFromFiles, canonImplBoundsSuffix } from "../sema/bound_alias.ts";
+import { BUILTIN_TRAITS } from "../sema/builtins.ts";
 
 export const E0502 = "E0502_CIRCULAR_DEPENDENCY";
 export const E0504 = "E0504_UNEXPORTED_MODULE";
@@ -636,26 +638,54 @@ function mergeFnAttrs(bpAttrs: readonly Attribute[], imAttrs: readonly Attribute
   return implOnly.length === 0 ? bpAttrs : [...bpAttrs, ...implOnly];
 }
 
-/** 合并同干 .jni 蓝图与 .jn 实现（台账 D195～D197、U1）：统一以 .jni 为准，合并只取 .jn 的函数体、实现属性与私有辅助项 */
+/** 合并同干 .jni 蓝图与 .jn 实现（台账 D195～D197、U1、D340 #1）：统一以 .jni 为准，按规范化约束键精确配对合并，严禁同目标多固有 impl 交叉复制方法 */
 function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, primaryPath: string): ModuleFile {
   if (bpFile === null && implFile !== null) return implFile;
   if (implFile === null && bpFile !== null) return bpFile;
   const bp = bpFile!;
   const im = implFile!;
+  const boundCtx = buildBoundAliasContextFromFiles([coreOf(bp), coreOf(im)]);
+  const fullKeyOf = (d: ImplDecl): string => `${implEntityKey(d)}${canonImplBoundsSuffix(coreOf({ kind: "ModuleFile", module: null, items: [d], span: d.span }).items[0] as CoreImplDecl, boundCtx)}`;
   const imFnBodies = new Map<string, FnDecl>();
-  const imImpls = new Map<string, ImplDecl[]>();
+  const imImplsByBase = new Map<string, ImplDecl[]>();
+  const imFullKey = new Map<ImplDecl, string>();
   for (const it of im.items) {
     if (it.kind === "FnDecl" && it.body !== null) imFnBodies.set(it.name, it);
     else if (it.kind === "ImplDecl") {
-      const k = implEntityKey(it);
-      const list = imImpls.get(k) ?? [];
+      const base = implEntityKey(it);
+      const list = imImplsByBase.get(base) ?? [];
       list.push(it);
-      imImpls.set(k, list);
+      imImplsByBase.set(base, list);
+      imFullKey.set(it, fullKeyOf(it));
+    }
+  }
+  const allBpMemByBase = new Map<string, Set<string>>();
+  const bpFullKeys = new Set<string>();
+  for (const it of bp.items) {
+    if (it.kind !== "ImplDecl") continue;
+    const base = implEntityKey(it);
+    bpFullKeys.add(fullKeyOf(it));
+    let set = allBpMemByBase.get(base);
+    if (set === undefined) {
+      set = new Set<string>();
+      allBpMemByBase.set(base, set);
+    }
+    for (const m of it.members) {
+      if (m.kind === "FnDecl") set.add(m.name);
     }
   }
   const bpFnNames = new Set<string>();
   const bpTypeNames = new Set<string>();
-  const bpImplKeys = new Set<string>();
+  const consumedImFns = new Map<ImplDecl, Set<string>>();
+  const fullyConsumedImImpls = new Set<ImplDecl>();
+  const markConsumed = (blk: ImplDecl, fnName: string): void => {
+    let set = consumedImFns.get(blk);
+    if (set === undefined) {
+      set = new Set<string>();
+      consumedImFns.set(blk, set);
+    }
+    set.add(fnName);
+  };
   const items: TopDecl[] = [];
   for (const it of bp.items) {
     if (it.kind === "FnDecl") {
@@ -666,26 +696,48 @@ function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, 
       bpTypeNames.add(it.name);
       items.push(it);
     } else if (it.kind === "ImplDecl") {
-      const owner = implEntityKey(it);
-      bpImplKeys.add(owner);
-      const imBlocks = imImpls.get(owner) ?? [];
-      const imMemByName = new Map<string, FnDecl>();
-      for (const blk of imBlocks) {
+      const base = implEntityKey(it);
+      const fk = fullKeyOf(it);
+      const allBpMems = allBpMemByBase.get(base) ?? new Set<string>();
+      const allImForBase = imImplsByBase.get(base) ?? [];
+      // 规则 A：优先精确匹配同规范化约束键的 .jn impl 块
+      const exactBlocks = allImForBase.filter((blk) => imFullKey.get(blk) === fk);
+      // 规则 B（跨模块未展开约束别名兜底）：仅在未按规则 A 匹配任何 .jni 块的同目标 .jn 块中，按本块声明的方法名合入函数体，绝不交叉复制其他 .jni 块方法
+      const fallbackBlocks = allImForBase.filter((blk) => !bpFullKeys.has(imFullKey.get(blk) ?? ""));
+      const exactMemByName = new Map<string, { blk: ImplDecl; fn: FnDecl }>();
+      for (const blk of exactBlocks) {
         for (const m of blk.members) {
-          if (m.kind === "FnDecl" && m.body !== null) imMemByName.set(m.name, m);
+          if (m.kind === "FnDecl" && m.body !== null && !exactMemByName.has(m.name)) {
+            exactMemByName.set(m.name, { blk, fn: m });
+          }
         }
       }
-      const bpMemNames = new Set<string>();
+      const fallbackMemByName = new Map<string, { blk: ImplDecl; fn: FnDecl }>();
+      for (const blk of fallbackBlocks) {
+        for (const m of blk.members) {
+          if (m.kind === "FnDecl" && m.body !== null && !fallbackMemByName.has(m.name)) {
+            fallbackMemByName.set(m.name, { blk, fn: m });
+          }
+        }
+      }
       const members = it.members.map((m) => {
         if (m.kind !== "FnDecl") return m;
-        bpMemNames.add(m.name);
-        const imM = imMemByName.get(m.name);
-        return imM !== undefined ? ({ ...m, attrs: mergeFnAttrs(m.attrs, imM.attrs), body: imM.body } as FnDecl) : m;
+        const hit = exactMemByName.get(m.name) ?? fallbackMemByName.get(m.name);
+        if (hit !== undefined) {
+          markConsumed(hit.blk, m.name);
+          return { ...m, attrs: mergeFnAttrs(m.attrs, hit.fn.attrs), body: hit.fn.body } as FnDecl;
+        }
+        return m;
       });
-      // 保留 .jn 同 impl 块里的私有辅助方法（不在 .jni 声明中）
-      for (const blk of imBlocks) {
+      // 仅从规则 A 精确匹配的同约束块合入模块私有辅助方法（不在该目标任一 .jni 块声明中），防止跨约束块污染或重复复制
+      for (const blk of exactBlocks) {
+        fullyConsumedImImpls.add(blk);
+        const already = consumedImFns.get(blk);
         for (const m of blk.members) {
-          if (m.kind === "FnDecl" && !bpMemNames.has(m.name)) members.push(m);
+          if (m.kind === "FnDecl" && !allBpMems.has(m.name) && !(already?.has(m.name) ?? false)) {
+            markConsumed(blk, m.name);
+            members.push(m);
+          }
         }
       }
       items.push({ ...it, members } as ImplDecl);
@@ -696,7 +748,17 @@ function mergePairedAst(bpFile: ModuleFile | null, implFile: ModuleFile | null, 
   for (const it of im.items) {
     if (it.kind === "FnDecl" && bpFnNames.has(it.name)) continue;
     if ((it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TraitDecl" || it.kind === "TypeAliasDecl") && bpTypeNames.has(it.name)) continue;
-    if (it.kind === "ImplDecl" && bpImplKeys.has(implEntityKey(it))) continue;
+    if (it.kind === "ImplDecl") {
+      if (fullyConsumedImImpls.has(it)) continue;
+      const consumed = consumedImFns.get(it);
+      if (consumed === undefined || consumed.size === 0) {
+        items.push(it);
+      } else {
+        const remaining = it.members.filter((m) => !(m.kind === "FnDecl" && consumed.has(m.name)));
+        if (remaining.length > 0) items.push({ ...it, members: remaining } as ImplDecl);
+      }
+      continue;
+    }
     items.push(it);
   }
   return {
@@ -1478,6 +1540,118 @@ export function collectImportedModules(pkg: LoadedPackage, targetMod: LoadedModu
   };
   dfs(targetMod);
   return postOrder;
+}
+
+/** 跨包 Trait impl 可见性过滤器（surface/02 §4.3，Q1 = A，台账 D340 #2，设计卡 FC-4） */
+export type ImplVisibilityFilter = (file: CoreModuleFile, impl: CoreImplDecl) => boolean;
+
+/**
+ * 构造目标模块 `targetMod` 的跨包 Trait impl 可见性过滤器（零平行状态表，纯图计算）：
+ * - 仅作用于跨包 `Trait impl`（`file.pkgId !== targetMod.pkgId && impl.forType !== null`）；
+ * - 同包模块之间维持传递可见，固有 `impl` 不受限；
+ * - 跨包放行四条规则：① 直接导入或经无花括号 `pub import` 整模块导出；② Trait 经花括号 `pub import` 链重导出；
+ *   ③ 非内建用户类型经花括号 `pub import` 链重导出的伴随 `impl`；④ 内建标准 Trait（Eq/Ord/Hash/Default/Clone）伴随非内建用户类型。
+ */
+export function buildVisibleImplFilter(pkg: LoadedPackage, targetMod: LoadedModule): ImplVisibilityFilter {
+  const fullExportModKeys = new Set<string>([targetMod.pkgModKey]);
+  const visibleTraitKeys = new Set<string>();
+  /** surface/02 §4.3 规则 ③：经花括号 pub import 重导出的用户类型 → 允许声明伴随 impl 的模块集合（定义模块 + 重导出链经过模块） */
+  const visibleTypeMods = new Map<string, Set<string>>();
+  const targetPkgId = targetMod.pkgId ?? "";
+
+  const addVisibleTypeMods = (typeKey: string, modKeys: readonly string[]): void => {
+    let set = visibleTypeMods.get(typeKey);
+    if (set === undefined) {
+      set = new Set<string>();
+      visibleTypeMods.set(typeKey, set);
+    }
+    for (const mk of modKeys) set.add(mk);
+  };
+
+  const recordExportedMember = (
+    m: LoadedModule,
+    name: string,
+    chain: readonly string[],
+    visiting: Set<string>,
+  ): void => {
+    const visitKey = `${m.pkgModKey}:${name}`;
+    if (visiting.has(visitKey)) return;
+    visiting.add(visitKey);
+    const nextChain = [...chain, m.pkgModKey];
+    const core = coreOf(m.file);
+    for (const it of core.items) {
+      if (it.kind === "TraitDecl" && it.name === name) {
+        visibleTraitKeys.add(declKeyOf(m.pkgModKey, name));
+      } else if (
+        (it.kind === "StructDecl" || it.kind === "EnumDecl" || it.kind === "ErrorDecl" || it.kind === "TypeAliasDecl") &&
+        it.name === name
+      ) {
+        addVisibleTypeMods(declKeyOf(m.pkgModKey, name), nextChain);
+      }
+    }
+    for (const e of pkg.edges.get(m) ?? []) {
+      if (!e.decl.isPub || e.target === null) continue;
+      if (e.decl.names === null || e.decl.names.includes(name)) {
+        recordExportedMember(e.target, name, nextChain, visiting);
+      }
+    }
+    visiting.delete(visitKey);
+  };
+
+  const walkPubReexports = (m: LoadedModule, seenFull: Set<LoadedModule>): void => {
+    for (const e of pkg.edges.get(m) ?? []) {
+      if (!e.decl.isPub || e.target === null) continue;
+      if (e.decl.names === null) {
+        fullExportModKeys.add(e.target.pkgModKey);
+        if (!seenFull.has(e.target)) {
+          seenFull.add(e.target);
+          walkPubReexports(e.target, seenFull);
+        }
+      } else {
+        for (const n of e.decl.names) recordExportedMember(e.target, n, [m.pkgModKey], new Set());
+      }
+    }
+  };
+
+  for (const e of pkg.edges.get(targetMod) ?? []) {
+    if (e.target === null) continue;
+    fullExportModKeys.add(e.target.pkgModKey);
+    if (e.decl.names === null) {
+      walkPubReexports(e.target, new Set([e.target]));
+    } else {
+      for (const n of e.decl.names) recordExportedMember(e.target, n, [], new Set());
+    }
+  }
+
+  return (file: CoreModuleFile, impl: CoreImplDecl): boolean => {
+    // 固有 impl 不受限
+    if (impl.forType === null) return true;
+    // Q1 = A：仅作用于跨包（同包模块之间维持现行传递可见）
+    if ((file.pkgId ?? "") === targetPkgId) return true;
+    const fModKey = moduleKeyOf(file);
+    // 规则 1：直接导入模块或经无花括号 pub import 整模块重导出
+    if (fullExportModKeys.has(fModKey)) return true;
+    // 规则 2：Trait 经门面花括号 pub import 重导出链对外可见
+    const trKey = impl.target.declKey;
+    if (trKey !== undefined && visibleTraitKeys.has(trKey)) return true;
+    // 规则 3：非内建用户类型经门面花括号 pub import 重导出，且该 impl 声明在目标类型的定义或重导出模块中（surface/02 §4.3）
+    if (impl.forType.kind === "TypeName" && impl.forType.declKey !== undefined) {
+      const allowedMods = visibleTypeMods.get(impl.forType.declKey);
+      if (allowedMods !== undefined && allowedMods.has(fModKey)) return true;
+    }
+    // 规则 4：内建标准 Trait（Eq/Ord/Hash/Default/Clone）伴随非内建用户类型不中断
+    const trBare = impl.target.path[impl.target.path.length - 1] ?? "";
+    if (
+      (trKey === undefined || !trKey.includes(":")) &&
+      BUILTIN_TRAITS.has(trBare) &&
+      impl.forType.kind === "TypeName" &&
+      impl.forType.declKey !== undefined &&
+      impl.forType.declKey.includes(":")
+    ) {
+      return true;
+    }
+    return false;
+  };
 }
 
 function localCandidateExists(dir: string, pathSegs: readonly string[]): boolean {

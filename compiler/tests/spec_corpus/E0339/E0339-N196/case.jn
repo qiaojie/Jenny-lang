@@ -1,0 +1,13 @@
+// case: E0339-N196
+// spec: surface/02 §4.3（Q1 = A，台账 D340 #2，探针 r01c）：依赖包门面 mod.jni 未 pub import 子模块，仅 mod.jn 私有 import 子模块时，子模块内扩展 Trait impl 绝不跨包泄漏给外部包调用方，报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+// exec: skip 报 E0339 的反例，不执行
+
+module case
+import mystd.str_mod
+
+pub fn caller(s: str) -> str {
+  return s.secret_head()
+}
