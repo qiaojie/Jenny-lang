@@ -13,12 +13,12 @@
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
-| [**BG1**](#bg1) | 序列原地元素交换 `.swap(i, j)` 与 `Vec`/`[N]T` 可写切片借出缺口 | `std` 设计清点 | `vec.jni` / `scalars.jni` / `jrt` | 🔴 Major | 开放 | `std` Phase 1 前置（P0） |
-| [**BG2**](#bg2) | 字符串族 UTF-8 只读字节视图（`as_bytes`）与字节构造（`from_utf8`/追加）缺口 | `std` 设计清点 | `string.jni` / `scalars.jni` / `jrt` | 🔴 Major | 开放 | `std` Phase 1 前置（P0） |
-| [**BG3**](#bg3) | `SlotBuf<T>` 缺定点槽位写入与只读访问，阻塞 `HashMap` 与 `RingDeque` | `std` 设计清点 | `slots.jni` / `jrt` / `decl_check` | 🔴 Major | 开放 | `std` Phase 1 前置（P0） |
-| [**BG4**](#bg4) | 整数标量缺单指令位操作（`count_ones`/`leading_zeros`/移位旋转）与安全 `abs` | `std` 设计清点 | `scalars.jni` / `jrt` | 🟡 Minor | 开放 | `std` Phase 1 补齐（P1） |
-| [**BG5**](#bg5) | 浮点标量 `f32`/`f64` 缺 IEEE 754 基础数学指令（`abs`/`sqrt`/取整） | `std` 设计清点 | `scalars.jni` / `std.math` / `jrt` | 🟡 Minor | 开放 | `std` Phase 1 补齐（P1） |
-| [**BG6**](#bg6) | `arena str`/`arena []T` 缺 `slice_range` 登记且 `Vec<T>` 缺批量追加切片 | `std` 设计清点 | `arena.jni` / `vec.jni` / `jrt` | 🟡 Minor | 开放 | `std` Phase 1 补齐（P1） |
+| [**BG1**](#bg1) | 序列原地元素交换 `.swap(i, j)` 与 `Vec`/`[N]T` 可写切片借出缺口 | `std` 设计清点 | `vec.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已拍板（P-37）** | `Builtin-Prep-3` |
+| [**BG2**](#bg2) | 字符串族 UTF-8 只读字节视图（`as_bytes`）、高频查询与字节构造（`from_utf8`）缺口 | `std` 设计清点 | `string.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已拍板（P-37/P-36）** | `Builtin-Prep-2` |
+| [**BG3**](#bg3) | `SlotBuf<T>` 缺定点槽位写入与已占用槽读写下标，阻塞 `HashMap` / `VecDeque` / `LruCache` | `std` 设计清点 | `slots.jni` / `jrt` / `decl_check` | 🔴 Major | **已拍板（P-37）** | `Builtin-Prep-3` |
+| [**BG4**](#bg4) | 整数标量缺单指令位操作（`count_ones`/`leading_zeros`/移位旋转）与安全 `abs` | `std` 设计清点 | `scalars.jni` / `jrt` | 🟡 Minor | **已拍板（P-37）** | `Builtin-Prep-1` |
+| [**BG5**](#bg5) | 浮点标量 `f32`/`f64` 缺 IEEE 754 数学指令（取整/`abs`/`sqrt` 与超越函数） | `std` 设计清点 | `scalars.jni` / `std.math` / `jrt` | 🟡 Minor | **已拍板（P-37）** | `Builtin-Prep-1` |
+| [**BG6**](#bg6) | `arena str`/`arena []T` 缺 `slice_range` 登记且 `Vec<T>` 缺批量追加切片 | `std` 设计清点 | `arena.jni` / `vec.jni` / `jrt` | 🟡 Minor | **已拍板（P-37）** | `Builtin-Prep-1` / `3` |
 | [**BG7**](#bg7) | `std` 专属宿主系统桥接原语缺失（现行 `io`/`fs`/`net`/`env`/`process` 仅为空桩） | `std` 设计清点 | `STD_PKG_ID` 宿主桥接 / `jrt` | ⚪ 能力缺口 | 开放 | `std` Phase 2 前置 |
 
 ## 条目详情
@@ -36,10 +36,12 @@
   3. **可写切片借出通道缺失**：[`01_types.md`](../design/specs/core/01_types.md) §1.4 禁止 `Vec<T>` / `[N]T` 隐式转为 `[]T`；目前 `Vec<T>` 与 `[N]T` 仅声明了只读 `as_slice(self) -> []T`（且 `jrt.ts` 中 `demote` 对 `[N]T.as_slice()` 创建了独立快照单元而非共享原数组单元），缺少将 `var v: Vec<T>` 或 `var a: [N]T` 作为可写 `[]T` 传入原地切片算法（`fn sort<T: Ord>(mut s: []T)`）的合法借用入口（对比 [`arena.jni`](../../library/builtin/arena.jni) 已为 `ArenaMutSlice<T>` 提供 `get_mut(self) -> []T`）。
 - **拟补方案与关闭条件**：
   1. 为 `Vec<T>`、`[N]T`、`[]T` 补充内建方法 `pub fn swap(mut self, i: isize, j: isize)`（`@builtin(method_meta, drops = "none")`，契约 `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`，越界触发 `INDEX_OUT_OF_BOUNDS` 故障，`i == j` 为安全空操作，不触发元素析构或拷贝）；
-  2. 明确并补齐 `Vec<T>` 与 `[N]T` 借出可写 `[]T` 的统一入口（如 `as_mut_slice(mut self) -> []T`，`ret_view = "selfPlace"`，独占冻结宿主至切片死亡），并修正 `jrt.ts` 中 `[N]T` 可写切片单元的回写语义；
+  2. 明确并补齐 `Vec<T>` 与 `[N]T` 借出可写 `[]T` 的统一入口（`as_mut_slice(mut self) -> []T`，`ret_view = "selfPlace"`：内联 `mut v.as_mut_slice()` 经 `rootPath` 穿透建立调用期独占预订，赋给局部绑定 `var s` 后宿主进入 `FrozenByView(s)` 且受 `elemFrozen` 双向冻结保护），并修正 `jrt.ts` 中 `[N]T` 可写切片单元的回写语义；
   3. 补齐 `UniqueMove` 元素原地 `swap` 与可写切片排序的回归正反例。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.1（基线探针同步检出可变切片别名悬垂 [`D335`](./compiler.md#d335) 与 `[N]T` 切片写回缺陷 [`D336`](./compiler.md#d336)，一并纳入 `Builtin-Prep-3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q1 = 1A`：新增 `swap` 与 `as_mut_slice`（`rootPath` 穿透），`as_slice` 维持跟随宿主可变权限不打 `!ro` 并登记观察项 [`AF1`](./ai_friction.md#af1)，同批落地 `elemFrozen` 根治 `D335`/`D337` 及 `D336` 回写；排入 `Builtin-Prep-3`）
 
 ### BG2
 
@@ -60,6 +62,8 @@
   4. 同步修复并关闭 [`compiler.md`](./compiler.md) `D170`（`jrt` 字符串 UTF-8 字节长度与码点边界切片校验）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单；须与 `D170` 同批关闭）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.2（纳入 `Builtin-Prep-2` 待拍板与 `D170` 同批落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q2` + [`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3 = C`：落地 `as_bytes`(`!ro`)/`byte_at`/`is_char_boundary`/`from_utf8*`、`char` UTF-8 编解码及方案 C 下沉的 9 个零分配高频方法，同批关闭 `D170`；排入 `Builtin-Prep-2`）
 
 ### BG3
 
@@ -77,6 +81,8 @@
   3. 可选补充槽间原地交换 `swap_slots(mut self, i: isize, j: isize)`（支持两槽含空槽或满槽时的 $O(1)$ Robin-Hood 探测置换，零析构）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.3（纳入 `Builtin-Prep-3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q3` & `P37-Q8 = A`：落地 `set`/`swap_slots`/`clear` 及已占用槽 `index_place` + `index_mut_place`；排入 `Builtin-Prep-3`）
 
 ### BG4
 
@@ -93,6 +99,8 @@
   2. 为有符号整数补充 `checked_abs(self) -> Self?`、`wrapping_abs(self) -> Self`（或 `saturating_abs(self) -> Self`）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
 
 ### BG5
 
@@ -109,6 +117,8 @@
   2. 为 `std.math` 提供受控确定性的 `f64`/`f32` 超越函数底层桥接（纯计算 `Pure` 零效果标签），严格保证 IEEE 754 `NaN` / `±Inf` / `-0.0` 边界语义一致。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
 
 ### BG6
 
@@ -125,6 +135,8 @@
   2. 在 `vec.jni` 中为 `Vec<T>` 补充 `extend_from_slice`（要求 `T: NonView + Clone`，对 `TrivialCopy` 走底层块拷贝快路径）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
 
 ### BG7
 

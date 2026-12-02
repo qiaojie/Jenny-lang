@@ -7,7 +7,21 @@
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
+| [**AF1**](#af1) | `Vec`/`[N]T.as_slice()` 跟随宿主可变权限（不打 `!ro`）与 `as_mut_slice()` 双轨并存是否造成 Rust 先验语法摩擦 | `P-37` `Q1` 用户拍板留观 | `SPEC_FRICTION` / `DIAG_RECIPE_WEAK` | 🟡 Minor | 观察中 | `Orch-Std-4` & `Wave 1A` 实跑复盘 |
 
 ## 条目详情
 
-（当前暂无已登记条目；新增条目时须同步在上方 `## 总览` 补行并在本节末尾追加 `### AF<N>` 卡片及非空 `- **状态轨迹**：`。）
+### AF1
+
+> **`Vec<T>` / `[N]T` 的 `as_slice(self)` 跟随宿主可变权限（维持 `D233 Q1=A` 不打 `!ro`）与新增 `as_mut_slice(mut self)` 并存的设计摩擦观察**
+
+- **来源**：2026-12-02 用户拍板 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q1` 时指示登记观察
+- **归属**：`SPEC_FRICTION` / `DIAG_RECIPE_WEAK`（涉及 `core/02 §3.5`、`vec.jni`、`scalars.jni`、`ownership_checker.ts` 诊断处方与 `jenny-coding` Skill）
+- **背景与当前设计裁定**：
+  - 按 `D233`（`Q1 = A`）与本次 `P37-Q1` 拍板，Jenny 不拆分 `&[T]` / `&mut [T]` 两种切片类型：局部绑定 `var s: []T = v.as_slice()` 是否允许写元素自动跟随宿主 `Origin(v)` 的可变权限（`var v` / `mut v` 可写，`val v` / 只读形参自动报 `E0106`，保活 `E0106-P3/P8/P9/P10/P12/P13`）；同时新增 `as_mut_slice(mut self) -> []T` 专解内联直传 `sort(mut v.as_mut_slice())` 场景并贴合 Rust 命名习惯（而 `String/str.as_bytes()` 恒打 `!ro` 保护 UTF-8 不变式）。
+- **待实证观察点与评估判据**：
+  1. 在 `Orch-Std-4` Pilot 与 `Wave 1A`（尤其是 Batch 1A-2 `std.slice`、Batch 1A-6 `std.collections`）盲写期间，统计快模型与验收线是否在内联可变传参处高频误写 `f(mut v.as_slice())` 撞 `E0106`（要求编译器对该形态精确输出 `fixRecipe`：提示改写为 `f(mut v.as_mut_slice())`），以及自愈是否 1 轮收敛；
+  2. 观察是否存在因“习惯 Rust `as_slice` 必只读”而误判 `var s = v.as_slice()` 别名写权限的真实缺陷或理解摩擦；
+  3. **收口出口**：`Wave 1A` 结束复盘时，凭 `std_telemetry` 实测数据决定维持现行低心智跟随规则，还是切为严格 Rust 式 `as_slice(!ro)` / `as_mut_slice` 分离。
+- **状态轨迹**：
+  - 2026-12-02：观察中（随 `P-37` `P37-Q1` 拍板立项，纳入 `Builtin-Prep-3` 诊断提示与 `Orch-Std-4` / `Wave 1A` 遥测观察清单）

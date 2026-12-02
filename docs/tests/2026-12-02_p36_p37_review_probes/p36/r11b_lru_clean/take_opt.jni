@@ -1,0 +1,12 @@
+```jenny_decl
+module r11b.take_opt
+import std.mem
+pub struct NodeOpt<V: NonView> {
+  pub val_field: V?,
+}
+pub fn test_lru_extract() -> bool
+  ensures result == true
+```
+```jenny_test
+test "r11b_opt" { assert(test_lru_extract()) }
+```

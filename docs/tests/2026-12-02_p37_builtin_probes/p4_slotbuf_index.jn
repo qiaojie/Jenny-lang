@@ -1,0 +1,6 @@
+test "slotbuf_readonly_index" {
+  var sb: SlotBuf<i64> = SlotBuf.new(4)
+  val _ = sb.put(10)
+  val x: i64 = sb[0]
+  assert(x == 10)
+}

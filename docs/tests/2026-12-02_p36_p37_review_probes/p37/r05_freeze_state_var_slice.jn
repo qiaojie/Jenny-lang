@@ -1,0 +1,15 @@
+// R-05: Focus 2B — Local freeze state of `ret_view = "selfPlace"` (`FrozenByView`, NOT `MutBorrowed`)
+pub fn read_host_during_mut_slice_binding() -> i64 {
+  var v: Vec<i64> = Vec.new();
+  v.push(10);
+  v.push(20);
+  var s: []i64 = v[0..2];
+  val before: i64 = v[0];
+  s[0] = 99;
+  val after: i64 = v[0];
+  return before * 100 + after + s[1];
+}
+
+test "r05_read_host_while_var_slice_alive" {
+  assert(read_host_during_mut_slice_binding() == 1119);
+}

@@ -1,0 +1,12 @@
+```jenny_decl
+module r04.ext
+
+pub trait ArrayExt<T> {
+  pub fn has_item(self, x: T) -> bool
+}
+
+impl<T: Eq, const N: isize> ArrayExt<T> for [N]T {
+  pub fn has_item(self, x: T) -> bool
+    ensures result == true || result == false
+}
+```

@@ -1,0 +1,10 @@
+fn write_slice(mut s: []i64) {
+  s[0] = 42
+}
+
+test "arr_as_slice_writeback" {
+  var a: [2]i64 = [1, 2]
+  var s: []i64 = a.as_slice()
+  write_slice(mut s)
+  assert(a[0] == 42)
+}

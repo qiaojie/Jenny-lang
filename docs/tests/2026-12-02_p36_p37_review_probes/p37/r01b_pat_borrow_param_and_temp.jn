@@ -1,0 +1,38 @@
+// R-01b: D335 adversarial — pattern borrow on `mut xs: []Boxed` via `val r = xs` OR inline `outer.as_slice()[0]`!
+enum Boxed {
+  Hold(Vec<i64>),
+  Empty,
+}
+
+fn overwrite_via_mut_param(mut xs: []Boxed) -> i64 {
+  val r: []Boxed = xs;
+  if r[0] is Boxed.Hold(v) {
+    xs[0] = Boxed.Empty;
+    return v[0];
+  }
+  return 0;
+}
+
+pub fn inline_temp_slice_pat_borrow() -> i64 {
+  var inner: Vec<i64> = Vec.new();
+  inner.push(77);
+  var outer: Vec<Boxed> = Vec.new();
+  outer.push(Boxed.Hold(own inner));
+  if outer.as_slice()[0] is Boxed.Hold(v) {
+    outer[0] = Boxed.Empty;
+    return v[0];
+  }
+  return 0;
+}
+
+test "r01b_mut_param" {
+  var inner: Vec<i64> = Vec.new();
+  inner.push(88);
+  var outer: Vec<Boxed> = Vec.new();
+  outer.push(Boxed.Hold(own inner));
+  assert(overwrite_via_mut_param(mut outer[0..1]) == 88);
+}
+
+test "r01b_inline_temp" {
+  assert(inline_temp_slice_pat_borrow() == 77);
+}

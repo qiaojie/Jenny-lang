@@ -1,0 +1,19 @@
+module r03.ext
+
+impl<T: Eq> SliceExt<T> for []T {
+  pub fn has_item(self, x: T) -> bool {
+    var i: isize = 0
+    while i < self.len() {
+      if self[i] == x { return true }
+      i = i + 1
+    }
+    return false
+  }
+  pub fn tail_opt(self) -> []? T {
+    if self.len() == 0 { return null }
+    return self[1..self.len()]
+  }
+  pub fn zero_first(mut self, v: T) {
+    if self.len() > 0 { self[0] = v }
+  }
+}

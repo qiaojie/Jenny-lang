@@ -1,0 +1,18 @@
+module r11c.take_opt
+import std.mem
+
+fn extract_opt(own h: handle(own) NodeOpt) -> (heap BoxVal)? {
+  var g: borrow(mut) NodeOpt = h.get_mut() catch err { return null }
+  val out: (heap BoxVal)? = mem.take(mut g.val_field)
+  return own out
+}
+
+pub fn test_lru_extract() -> bool {
+  val n0: NodeOpt = NodeOpt { val_field: new heap BoxVal { v: 99 } }
+  val h: handle(own) NodeOpt = new handle own n0
+  val v: (heap BoxVal)? = extract_opt(own h)
+  if v != null {
+    return v.v == 99
+  }
+  return false
+}

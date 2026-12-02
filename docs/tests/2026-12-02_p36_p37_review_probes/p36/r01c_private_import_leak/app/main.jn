@@ -1,0 +1,5 @@
+module app.main
+import mystd.str_mod
+pub fn caller(s: str) -> str {
+  return s.secret_head()
+}

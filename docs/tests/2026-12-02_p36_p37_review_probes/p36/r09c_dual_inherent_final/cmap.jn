@@ -1,0 +1,36 @@
+module r09c.cmap
+
+impl<K: NonView + Eq, V: NonView> MyMap<K, V> {
+  pub fn new() -> MyMap<K, V> {
+    return MyMap<K, V> { entries: Vec.new() }
+  }
+  pub fn len(self) -> isize {
+    return self.entries.len()
+  }
+  pub fn insert(mut self, own k: K, own v: V) {
+    self.entries.push(Entry<K, V> { key: own k, value: own v })
+  }
+  pub fn modify<R>(mut self, k: K, f: fn(mut V) -> R) -> R? {
+    var i: isize = 0
+    while i < self.entries.len() {
+      if self.entries[i].key == k {
+        return f(mut self.entries[i].value)
+      }
+      i = i + 1
+    }
+    return null
+  }
+}
+
+impl<K: NonView + Eq, V: NonView + Clone> MyMap<K, V> {
+  pub fn get(self, k: K) -> V? {
+    var i: isize = 0
+    while i < self.entries.len() {
+      if self.entries[i].key == k {
+        return self.entries[i].value.clone()
+      }
+      i = i + 1
+    }
+    return null
+  }
+}

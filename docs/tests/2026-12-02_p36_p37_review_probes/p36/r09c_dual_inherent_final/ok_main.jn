@@ -1,0 +1,16 @@
+module r09c.ok_main
+import r09c.cmap.{MyMap}
+
+pub fn run_ok() -> bool {
+  var m1: MyMap<i64, i64> = MyMap.new()
+  m1.insert(1, 100)
+  val g1: i64? = m1.get(1)
+
+  var m2: MyMap<i64, heap BoxVal> = MyMap.new()
+  m2.insert(2, new heap BoxVal { v: 50 })
+  val r2: i64? = m2.modify(2, fn(mut p: heap BoxVal) -> i64 {
+    p.v = p.v + 7
+    return p.v
+  })
+  return g1 == 100 && r2 == 57
+}

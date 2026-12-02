@@ -1,0 +1,8 @@
+```jenny_decl
+module mystd.str_mod.transform
+pub trait SecretExt { pub fn secret_head(self) -> str }
+impl SecretExt for str {
+  pub fn secret_head(self) -> str
+    ensures result.len() <= 2
+}
+```

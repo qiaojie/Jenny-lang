@@ -1,0 +1,14 @@
+module r11b.send_check
+pub struct LruNode<K: NonView, V: NonView> {
+  pub key: K,
+  pub value: V?,
+  pub prev: handle LruNode<K, V>,
+  pub next: handle LruNode<K, V>,
+}
+pub struct LruCache<K: NonView, V: NonView> {
+  nodes: Vec<handle(own) LruNode<K, V>>,
+}
+fn require_send<T: Send>(own _x: T) {}
+pub fn test_send(own c: LruCache<i64, i64>) {
+  require_send(own c)
+}

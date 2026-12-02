@@ -1,0 +1,8 @@
+module r09c.bad_get
+import r09c.cmap.{MyMap}
+pub struct BoxVal { pub v: i64 }
+pub fn run_bad() -> (heap BoxVal)? {
+  var m2: MyMap<i64, heap BoxVal> = MyMap.new()
+  m2.insert(2, new heap BoxVal { v: 50 })
+  return m2.get(2)
+}

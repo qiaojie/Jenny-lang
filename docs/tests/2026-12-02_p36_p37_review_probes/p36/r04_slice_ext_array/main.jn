@@ -1,0 +1,7 @@
+module r04.main
+import r04.ext
+
+pub fn test_arr() -> bool {
+  val a: [3]i64 = [10, 20, 30]
+  return a.has_item(20)
+}

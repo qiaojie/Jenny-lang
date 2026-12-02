@@ -1,0 +1,10 @@
+```jenny_decl
+module r09c.ok_main
+import r09c.cmap.{MyMap}
+pub struct BoxVal { pub v: i64 }
+pub fn run_ok() -> bool
+  ensures result == true
+```
+```jenny_test
+test "r09c_ok" { assert(run_ok()) }
+```
