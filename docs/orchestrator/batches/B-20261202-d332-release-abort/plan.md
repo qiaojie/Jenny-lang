@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
+| T-20261202-d332-release-abort | D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-d332-release-abort | [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [流水](runs/T-20261202-d332-release-abort.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -71,7 +71,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-02 12:56:04 +09:00）
+
+- **做了什么**：第 0 步已经把运行时里所有析构和清理循环都查了一遍，除了已知的归零释放循环外，还顺手抓出结构体字段析构里留着的一处同类旧分支，两处会在实施时一起改为遇到二次故障立即升格中止。中止后没来得及析构的残余对象直接留在原析构队列里并把域标成致命终态，不用新建额外的状态表，后续关域时既不会误跑用户钩子也不会误报审计错误。整个方案完全符合之前拍板的口径，没有任何需要你额外拍板的事项，已经写进任务日志并提交，等验收线核对放行就可以动手写代码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 11m20s · 测试耗时 0s · Token 539.2k（in 483.4k / out 55.8k / think 38.2k / cache 3.71M） · 1 轮
+- **相关产出**：提交 `d894628e` · [docs/log/tasks/T-20261202-d332-release-abort.md](../../../log/tasks/T-20261202-d332-release-abort.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -79,9 +83,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-d332-release-abort · D332 收口：gcRelease 归零级联析构遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 并中止（next/03 §4.2 与 jrt 同批）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 11m20s（Agent 11m20s + 测试 0s）
+- **累计 Token 与费用**：agy 539.2k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-d332-release-abort.md) · [交接单](../../../handoff/T-20261202-d332-release-abort.md) · [详细流水](runs/T-20261202-d332-release-abort.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
