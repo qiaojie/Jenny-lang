@@ -1,0 +1,10 @@
+module sub
+import util
+import lib.{Res, mk}
+
+import util.{Cell, mkc}
+pub fn go() -> bool {
+  val a: Cell<Res> = mkc()
+  val b: Cell<Res> = mkc()
+  return a == b
+}

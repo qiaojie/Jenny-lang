@@ -1,0 +1,12 @@
+// case: E0204-N12
+// spec: core/04 §5.4 计入点第 1 行：语句级临时值（未绑定的调用结果）在语句末析构（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  mk()
+}

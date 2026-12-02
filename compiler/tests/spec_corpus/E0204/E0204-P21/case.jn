@@ -1,0 +1,19 @@
+// case: E0204-P21
+// spec: core/04 §5.4 反例对照（N25）：栈闭包只读捕获（不是 own 捕获）不计入构造点；被捕获的是只读形参，不归本函数析构（台账 D133，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 驱动构造不出跨包私有字段类型 Res 的实参
+
+module case
+import lib.{Res, mk}
+
+fn look(r: Res) -> i64 {
+  val f = fn[r]() -> i64 { return 1 }
+  return f()
+}
+pub fn root() -> Res {
+  val r: Res = mk()
+  val n: i64 = look(r)
+  return own r
+}

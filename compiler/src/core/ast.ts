@@ -81,6 +81,11 @@ export interface Inst {
   readonly binop?: string;
   /** 调用点经检查器（decl_check sigOf）解析出的被调签名形参模态（逐实参位 "mut" | "own" | null），供下游共用降级层直接消费 */
   readonly callParamModes?: readonly ("mut" | "own" | null)[];
+  /**
+   * 用户算符调用点（二元、一元、`[]`、`[]=`、复合赋值 `op=`）选中的 impl 提供者与 impl 形参实参（台账 D133 返工 B2）。
+   * 与 `call` 分开：算符在运行期按接收者值分派，下游发射不读它；只给效果推导的泛型调用边取 `tyMapping`
+   */
+  readonly opCall?: CallInst;
 }
 
 /**
@@ -237,9 +242,45 @@ export function keyOf(t: TypeName): string {
   return t.declKey ?? t.path[t.path.length - 1] ?? "";
 }
 
+/**
+ * 身份戳写入日志（D133 设计卡 §10.2 v2 修订）：`withStampRollback` 期间三个身份写入点（`stampDeclKey` / `stampIdentKey` / `stampFieldKey`）
+ * 每写一次都先记下旧值，结束时逆序恢复——析构点事实补齐遍对导入闭包之外的模块做名字解析，不得改写包内语法树上已有的身份戳
+ * （配对一致性检查 E0114 按这些戳比较）。日志外（null）写入照常、不记
+ */
+let stampJournal: { readonly obj: Record<string, unknown>; readonly key: string; readonly had: boolean; readonly prev: unknown }[] | null = null;
+
+export function resetStampJournalState(): void {
+  stampJournal = null;
+}
+
+function journalStamp(obj: object, key: string): void {
+  if (stampJournal === null) return;
+  const o = obj as Record<string, unknown>;
+  stampJournal.push({ obj: o, key, had: Object.prototype.hasOwnProperty.call(o, key), prev: o[key] });
+}
+
+/** 在身份戳写入日志下运行 `fn`，结束（含抛异常）时把期间写过的身份戳原样恢复；可嵌套 */
+export function withStampRollback<T>(fn: () => T): T {
+  const outer = stampJournal;
+  const mine: NonNullable<typeof stampJournal> = [];
+  stampJournal = mine;
+  try {
+    return fn();
+  } finally {
+    stampJournal = outer;
+    for (let i = mine.length - 1; i >= 0; i--) {
+      const e = mine[i]!;
+      if (e.had) e.obj[e.key] = e.prev;
+      else delete e.obj[e.key];
+    }
+  }
+}
+
 /** 名字解析在 `TypeName` 上写身份（唯一的写入点；字段对其余各层只读） */
 export function stampDeclKey(t: TypeName, key: string, segs: number): void {
   const w = t as { declKey?: string; declSegs?: number };
+  journalStamp(w, "declKey");
+  journalStamp(w, "declSegs");
   w.declKey = key;
   w.declSegs = segs;
 }
@@ -386,6 +427,7 @@ export interface IdentExpr extends ExprBase {
 
 /** 名字解析在 `IdentExpr` 上写身份（唯一的写入点） */
 export function stampIdentKey(e: IdentExpr, key: string): void {
+  journalStamp(e, "declKey");
   (e as { declKey?: string }).declKey = key;
 }
 /**
@@ -467,6 +509,7 @@ export interface FieldExpr extends ExprBase {
 
 /** 名字解析在 `FieldExpr` 上写值成员的身份（唯一的写入点） */
 export function stampFieldKey(e: FieldExpr, key: string): void {
+  journalStamp(e, "declKey");
   (e as { declKey?: string }).declKey = key;
 }
 export interface OptChainExpr extends ExprBase {
@@ -723,6 +766,8 @@ export interface AssignStmt extends Node {
   readonly target: LValue;
   readonly op: string; // = += -= *= /= %=
   readonly value: Expr;
+  /** 只有 `opCall`：用户 `[]=` / 复合赋值 `op=` 的算符实例化（台账 D133 返工 B2，不是语法子树） */
+  readonly inst?: Inst;
 }
 export interface GuardStmt extends Node {
   readonly kind: "GuardStmt";

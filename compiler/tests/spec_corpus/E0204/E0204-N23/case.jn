@@ -1,0 +1,20 @@
+// case: E0204-N23
+// spec: core/04 §5.4 计入点第 1 行：break 出口边——跳出循环时离开的循环体帧里仍持有的值析构（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+fn give(own r: Res) -> Res { return own r }
+pub fn root(c: bool) -> Res? {
+  var out: Res? = null
+  while true {
+    val r: Res = mk()
+    if c { break }
+    out = give(own r)
+    break
+  }
+  return own out
+}

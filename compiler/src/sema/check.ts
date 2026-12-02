@@ -9,11 +9,13 @@
 import type { ModuleFile } from "../frontend/surface_ast.ts";
 import { coreOf } from "../core/lower.ts";
 import { pkgModKeyOf, stampModuleIdentity } from "../core/ast.ts";
-import type { ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import type { CallInst, ModuleFile as CoreModuleFile } from "../core/ast.ts";
+import { NON_CHILD_KEYS, withStampRollback } from "../core/ast.ts";
 import { buildBorrowCfg } from "../verify/borrow_cfg/build.ts";
 import { assertTypeKeys, resolveModule } from "../resolve/resolver.ts";
 import { pairedBpForImpl, scopeForPkg, stampPackage } from "../resolve/stamp_package.ts";
-import { checkOwnership, type FlowImpl, type SemaDiagnostic } from "../verify/ownership_checker.ts";
+import { checkOwnership, type FlowImpl, type FnDropFacts, type SemaDiagnostic } from "../verify/ownership_checker.ts";
+import { skipMark, skipRollback } from "../verify/skip_audit.ts";
 import { checkForbiddenTypes, checkMissingEnsures, checkMissingImpls, checkPrivateInBlueprint } from "../verify/syntax_checker.ts";
 import { checkTypeWellformed, isWarningCode } from "../verify/type_wellformed.ts";
 import { checkDeclRules, checkDeclRulesWithIndex, checkPackageImplOverlap, typedCore } from "../verify/decl_check.ts";
@@ -21,8 +23,10 @@ import { assertTyCoverage } from "../verify/ty_coverage.ts";
 import { featureGate } from "../frontend/feature_gate.ts";
 import { blueprintSignatureMismatches } from "../frontend/blueprint_signature.ts";
 import { checkBounds } from "../verify/bounds_prover.ts";
-import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedPackage } from "../module/package.ts";
-import { inferEffects } from "../verify/effect_inferencer.ts";
+import { checkModuleGraph, checkOrphanImpls, collectImportedModules, packageOf, pkgLabelsFor, type LoadedModule, type LoadedPackage } from "../module/package.ts";
+import { inferEffects, type DropSigma, type EffectReport } from "../verify/effect_inferencer.ts";
+import { resolve as resolvePath } from "node:path";
+import type { SourceSpan } from "../frontend/span.ts";
 import { applySafeSuppressions } from "../verify/safe_attr.ts";
 import {
   checkGcForbidPolicy,
@@ -56,6 +60,8 @@ export interface CheckReport {
   readonly unknownSites: number;
   /** C3.5 构建产物：每函数 FlowImpl 摘要（K-1 两层摘要实现侧） */
   readonly flowImpls: ReadonlyMap<string, FlowImpl>;
+  /** 有包图时本次检查的效果推导结果（D133：含 dropCalls / typeDropEff，单测读它） */
+  readonly effects?: EffectReport;
 }
 
 export function checkModule(
@@ -128,8 +134,14 @@ export function checkModuleReport(
     items: f.items.filter((it) => it.kind === "TraitDecl" && it.members.some((m) => m.kind === "FnDecl" && m.body !== null)),
   });
   const depBpOwnDiags: SemaDiagnostic[] = [];
+  // D133 设计卡 §10.2：σ（析构点事实）面向 pkg.modules 全集收齐，键是函数体 Block 的对象身份；依赖实现这一遍顺带收下
+  const dropFacts: FnDropFacts[] = [];
+  // 入口模块的事实来自主遍与本模块蓝图默认体那一遍（被检文件另解析的物理坐标语法树），按位置键对到包内入口语法树（§10.2 v2 修订）
+  const entryFacts: FnDropFacts[] = [];
+  const harvested: LoadedModule[] = [];
   for (const dep of depMods) {
     if (dep.parseDiags !== undefined && dep.parseDiags.length > 0) continue;
+    harvested.push(dep);
     const depSubMods = collectImportedModules(pkg!, dep).map((m) => coreOf(m.file));
     const depLoaded = allPkgCores.filter((f) => f !== coreOf(dep.file));
     const depBpRaw = dep.bpFile !== null && dep.bpFile !== undefined ? coreOf(dep.bpFile) : null;
@@ -144,6 +156,7 @@ export function checkModuleReport(
         externalImpls,
       );
       for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
+      dropFacts.push(...bpOwn.dropFacts);
     }
     if (dep.implFile !== null && dep.implFile !== undefined) {
       const depImpl = coreOf(dep.implFile);
@@ -160,6 +173,7 @@ export function checkModuleReport(
         externalImpls,
       );
       for (const [k, v] of depOwn.flowImpls) externalImpls.set(k, v);
+      dropFacts.push(...depOwn.dropFacts);
     }
   }
   // 本模块配对 .jni 中带默认方法体的 TraitDecl（仅抽取 TraitDecl 默认体检查 K1-I0 与推导 FlowImpl，不泄漏也不重报 .jni 其余声明诊断）
@@ -175,6 +189,55 @@ export function checkModuleReport(
     );
     for (const [k, v] of bpOwn.flowImpls) externalImpls.set(k, v);
     for (const d of bpOwn.diagnostics) depBpOwnDiags.push(d);
+    entryFacts.push(...bpOwn.dropFacts);
+  }
+  // D133 设计卡 §10.2：补齐遍——导入闭包之外的模块（清单登记未导入的、未导入的 std 子模块）各取一遍析构点事实。
+  // 诊断丢弃、skip() 回滚、FlowImpl 写进副本。模块状态供推导器把缺事实的节点归类（FC-2 / FC-3）。
+  // 入口模块不在这里跑：对包内入口语法树做名字解析会改写它的类型身份戳，配对一致性检查（E0114）读的正是这些戳
+  const moduleStatus: { readonly module: LoadedModule; readonly status: "reported" | "gated" }[] = [];
+  if (pkg !== null) {
+    for (const m of pkg.modules) {
+      if (harvested.includes(m) || m === pkg.entry) continue;
+      if (m.parseDiags !== undefined && m.parseDiags.length > 0) { moduleStatus.push({ module: m, status: "reported" }); continue; }
+      if ([m.file, m.implFile, m.bpFile].some((f) => f != null && moduleGateDiags(f).length > 0)) {
+        moduleStatus.push({ module: m, status: "gated" });
+        continue;
+      }
+      const implCore = m.implFile != null ? coreOf(m.implFile) : null;
+      const bpRaw = m.bpFile != null ? coreOf(m.bpFile) : null;
+      const runImpl = implCore !== null;
+      const runBp = bpRaw !== null && hasTraitDefaultBody(bpRaw);
+      if (!runImpl && !runBp) continue;
+      const subMods = collectImportedModules(pkg, m).map((x) => coreOf(x.file));
+      const loaded = allPkgCores.filter((f) => f !== coreOf(m.file));
+      const mark = skipMark();
+      let reported = false;
+      // 名字解析写下的身份戳在本遍结束时恢复（见 withStampRollback）：补齐遍对包内语法树不留身份副作用
+      try {
+        withStampRollback(() => {
+          if (runBp) {
+            const bpFile = implCore !== null ? pairedBpForImpl(bpRaw!, implCore) : bpRaw!;
+            const names = [bpFile, ...subMods];
+            const res = resolveModule(bpFile, [], loaded, scope);
+            const dr = !typedCore.has(bpFile) ? checkDeclRulesWithIndex(bpFile, subMods, null, res.diagnostics, res.declRefs, pkgLabels, names) : undefined;
+            if (dr !== undefined && dr.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) reported = true;
+            dropFacts.push(...checkOwnership(buildBorrowCfg(traitDefaultOnly(bpFile), res.opaque, names, res.declRefs, names, pkgLabels, dr?.idx), new Map(externalImpls)).dropFacts);
+          }
+          if (runImpl) {
+            const bp = bpRaw !== null ? [pairedBpForImpl(bpRaw, implCore!)] : [];
+            const ext = [...bp, ...subMods];
+            const names = [implCore!, ...ext];
+            const res = resolveModule(implCore!, bp, loaded, scope);
+            const dr = !typedCore.has(implCore!) ? checkDeclRulesWithIndex(implCore!, ext, null, res.diagnostics, res.declRefs, pkgLabels, names) : undefined;
+            if (dr !== undefined && dr.diagnostics.some((d) => d.code !== null && !isWarningCode(d.code))) reported = true;
+            dropFacts.push(...checkOwnership(buildBorrowCfg(implCore!, res.opaque, ext, res.declRefs, names, pkgLabels, dr?.idx), new Map(externalImpls)).dropFacts);
+          }
+        });
+      } finally {
+        skipRollback(mark);
+      }
+      if (reported) moduleStatus.push({ module: m, status: "reported" });
+    }
   }
   const resolved = resolveModule(core, coreBps, loadedModules, scope);
   const unstamped = [...resolved.unstamped, ...pkgUnstamped];
@@ -199,11 +262,54 @@ export function checkModuleReport(
     assertTyCoverage(core, resolved.opaque, typeNames);
   }
   const ownership = checkOwnership(buildBorrowCfg(core, resolved.opaque, allExternalDecls, resolved.declRefs, nameFiles, pkgLabels, declRes.idx), externalImpls);
+  entryFacts.push(...ownership.dropFacts);
+  // 被检文件自身有错误时，入口模块的事实可能不全：按 reported 归类（FC-2 / FC-3）；命中门禁的入口本遍已报门禁错误，同样按 reported，
+  // 只有放开 vNext 检查时（门禁不报）才按 gated
+  const isErr = (d: SemaDiagnostic): boolean => d.code !== null && !isWarningCode(d.code);
+  if (pkg !== null && pkg.entry !== null) {
+    if (preFiltered.some(isErr) || resolved.diagnostics.length > 0 || ownership.diagnostics.some(isErr)) moduleStatus.push({ module: pkg.entry, status: "reported" });
+    else if (moduleGated) moduleStatus.push({ module: pkg.entry, status: allowVnext ? "gated" : "reported" });
+  }
+  const posKey = (s: SourceSpan): string => `${resolvePath(s.file)}:${s.startLine}:${s.startCol}`;
+  const byPos = new Map<string, FnDropFacts[]>();
+  for (const f of entryFacts) {
+    const k = posKey(f.body.span);
+    byPos.set(k, [...(byPos.get(k) ?? []), f]);
+  }
+  // 本遍覆盖的入口函数体：落在被检文件或其配对蓝图某个顶层声明的行区间内
+  const coveredItems = [core, ...coreBps].flatMap((f) => f.items.map((it) => ({ file: resolvePath(it.span.file), span: it.span })));
+  const covered = (s: SourceSpan): boolean => {
+    const fp = resolvePath(s.file);
+    return coveredItems.some((c) => c.file === fp && c.span.startLine <= s.startLine && s.endLine <= c.span.endLine);
+  };
+  // 被检文件已定型语法树上的调用点实例化（按调用式起止位置），供推导器补入口模块泛型调用边的类型实参
+  const instByPos = new Map<string, CallInst>();
+  const spanKey = (s: SourceSpan): string => `${posKey(s)}-${s.endLine}:${s.endCol}`;
+  const seenNodes = new Set<object>();
+  const collectInst = (v: unknown): void => {
+    if (v === null || typeof v !== "object" || seenNodes.has(v)) return;
+    seenNodes.add(v);
+    if (Array.isArray(v)) { for (const x of v) collectInst(x); return; }
+    const rec = v as { readonly span?: SourceSpan; readonly inst?: { readonly call?: CallInst; readonly opCall?: CallInst } } & Record<string, unknown>;
+    // 调用点记在 `inst.call`，用户算符调用点记在 `inst.opCall`（返工 B2）
+    const ci = rec.inst?.call ?? rec.inst?.opCall;
+    if (ci !== undefined && rec.span !== undefined && !instByPos.has(spanKey(rec.span))) instByPos.set(spanKey(rec.span), ci);
+    for (const [k, x] of Object.entries(rec)) if (!NON_CHILD_KEYS.has(k)) collectInst(x);
+  };
+  if (pkg !== null && pkg.entry !== null) for (const f of [core, ...coreBps]) collectInst(f);
+  const instAt = (s: SourceSpan): CallInst | undefined => instByPos.get(spanKey(s));
+  const sigma: DropSigma = {
+    facts: dropFacts,
+    status: moduleStatus,
+    ...(pkg !== null && pkg.entry !== null ? { entry: { module: pkg.entry, byPos, posKey, covered, instAt } } : {}),
+  };
   const pkgDiags: SemaDiagnostic[] = [];
+  let effects: EffectReport | undefined;
   if (pkg !== null) {
+    effects = inferEffects(pkg, sigma);
     // 包级诊断不按当前文件过滤：装载闭包内任何模块的违规都计入（jenny.ts 按 span 去重，
     // 跨文件落点由 paired 通道用目标文件行渲染）
-    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg, (m) => coreOf(m.file).items), ...inferEffects(pkg).diags]) {
+    for (const d of [...checkModuleGraph(pkg), ...checkOrphanImpls(pkg, (m) => coreOf(m.file).items), ...effects.diags]) {
       pkgDiags.push({ code: d.code, message: d.message, fixRecipe: d.fixRecipe, span: d.span });
     }
     // R9-M3：IT-4 不相交判定按包（同一 pkg_id 下的全部模块）
@@ -268,5 +374,6 @@ export function checkModuleReport(
     diagnostics: applySafeSuppressions(core, rawDiags, { enableStmt: true, emitUnused: true }),
     unknownSites: ownership.unknownSites,
     flowImpls: ownership.flowImpls,
+    ...(effects !== undefined ? { effects } : {}),
   };
 }

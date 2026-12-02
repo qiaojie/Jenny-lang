@@ -1200,6 +1200,9 @@ await import("./handle_effect_tests.ts");
 // S2.4-2：`gc_policy` CLI 覆盖、无清单单文件、入口无关性与多态递归截断保护（next/03 §13）
 await import("./gc_policy_tests.ts");
 
+// D133 析构点计入效果推导（T-20261112-dropeff-inference）：dropCalls / typeDropEff / MaybeMoved / 入口位置键 / FC-1
+await import("./dropeff_tests.ts");
+
 // S1.4c-1 内建类型、常量、方法与第四单一真值源自检（P-14 v5）
 await import("../builtins/run_tests.ts");
 
@@ -1223,7 +1226,9 @@ test("FC-10 Checker 可变成员字段都已归入“回滚点覆盖 / 明确无
   // 明确无需回滚（理由见结构设计卡 §2.5 第 5 条）：栈与控制流由 checkLoop 自己还原；curImpl 只增并集；函数级字段只在 checkFn / 闭包出入口成对设定；
   // erasing / callReserve / fences（围栏帧）进出成对保存恢复；impls 只在 checkFn 末尾写；model / env 不变
   const exempt = ["stack", "flow", "loops", "curImpl", "inDrop", "selfType", "curSafe", "curFn", "movedOutLocalArenas", "curRet", "curTypeParams", "viewParams",
-    "legalRet", "erasing", "callReserve", "fences", "impls", "model", "env"];
+    "legalRet", "erasing", "callReserve", "fences", "impls", "model", "env",
+    // D133：dropFacts 只在 checkFn 末尾整函数追加一次（循环不动点重跑不经过它）；dropLog / tmps 在 loopRollbackPoint 截断（private readonly，不被本扫描识别）
+    "dropFacts"];
   const unclassified = [...fields].filter((f) => !covered.includes(f) && !exempt.includes(f));
   assert.deepEqual(unclassified, []);
 });

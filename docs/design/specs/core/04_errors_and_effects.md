@@ -306,7 +306,8 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 
 现行编译器不把析构钩子计入效果推导：lib 授予 `IO`、根包授予 `[]` 时，持有 `lib.Res` 的函数零诊断，但钩子确实执行 `IO`。这是阶段 1 起就存在的 `E0204` 漏报（36 号 🟠-1），主柄 `handle(own) T` 让它更容易发生。本节补上这条规则，与 P-20 同批落地。
 
-> **落地状态（2026-11-12，`S2.2-0`）**：本节规则和 `next/10` 的 `drops(T)` / `drops(—)` 契约标记（`builtin-check` 已校验）已落卷；`verify/effect_inferencer.ts` 里的 `DropEff` 计入点（需要逐出口边的 σ 是否 `Moved`）**尚未实现**（台账 `D133`），编译器仍不把析构钩子计入效果推导，现行 `E0204` 漏报照旧。经用户裁定（2026-11-12）拆为独立编译器任务，见 [`S2.2-0` 任务日志](../../../log/tasks/T-20261111-s2-2-0-p20-spec-landing.md)交接。
+> **落地状态（2026-12-02，台账 `D133`）**：计入点已在编译器实现（[`T-20261112-dropeff-inference`](../../../log/tasks/T-20261112-dropeff-inference.md)，设计见[设计卡](../../../plan/dropeff_inference_design.md)，自检通过，待独立验收）：所有权检查器沿控制流边记析构点事实（σ），`verify/effect_inferencer.ts` 按 `DropEff(T)` 把钩子并入推导集，泛型部分记 `dropCalls`，`E0204` 诊断写明经哪个析构点、哪个钩子引入。语料见 `spec_corpus/E0204` 的 `N11`～`N63`、`P10`～`P34`，以及 `spec_corpus/E0506` 的 `N2`、`P2`（impl 继承 trait 默认方法时，默认体里 `Self` 的析构按该 impl 的目标类型计入并对 trait 声明包核对）。2026-12-02 验收退回返工（`B1`～`B5`）后已修，返工自检通过，待独立验收。
+> 此前（2026-11-12，`S2.2-0`）本节规则和 `next/10` 的 `drops(T)` / `drops(—)` 契约标记（`builtin-check` 已校验）先行落卷，编译器侧经用户裁定拆为独立任务，见 [`S2.2-0` 任务日志](../../../log/tasks/T-20261111-s2-2-0-p20-spec-landing.md)交接。
 
 **规则：一个析构点等于一次对 `DropEff(T)` 的调用。**
 
@@ -326,7 +327,7 @@ pub fn sum_prefix(buf: []i64, n: i64) -> i64 {
 | 3 | 覆写 | `x = v`、`s.f = v`、`v[i] = e` 的旧值 |
 | 4 | 内建容器方法 | [next/10](../next/10_builtins_registry.md) 契约列标记 `drops(T)` 的方法（`clear`、`truncate`、不返回元素的移除）。元素可能 `NeedsDrop` 的容器，其 `mut self` 方法必须写明 `drops(T)` 或 `drops(—)`，漏写由 `builtin-check` 拒绝（37 号 🟠-3） |
 | 5 | 泛型 | `T` 未定时在摘要记 `dropCalls: [T]`，实例化时按 `DropEff(具体类型)` 并入调用方，与 `boundCalls` 同构 |
-| 6 | 释放点不可追踪的构造 | `new gc`、`new shared`、擦除为 `heap dyn` / `gc dyn`、构造 `heap fn` / `gc fn`：被包裹类型或捕获值的 `DropEff` 在**构造点**并入，与“擦除点并入”和闭包的责任归属同理 |
+| 6 | 释放点不可追踪的构造 | `new gc`、`new shared`、擦除为 `heap dyn` / `gc dyn`、构造 `heap fn` / `gc fn` 及栈闭包字面量：被包裹类型或 `own` 捕获值的 `DropEff` 在**构造点**并入，与“擦除点并入”和闭包的责任归属同理（栈闭包一并在构造点计入，闭包析构时不再重复计入，2026-12-02 用户裁定） |
 | 7 | `@tls static` | 声明包的 `allow_effects` 须包含其 `DropEff`，违者报在声明处；全局 `static` 永不析构，不计 |
 
 **跨包**：等同于调用钩子。`DropEff` 中的能力标签适用 §5.1 的两道门禁，门禁 1 取持有方到提供该类型的直接依赖的边。私有成员的钩子也算，所以 `DropEff` 作为类型摘要进 `.jnsum`；公开类型的 `DropEff` 属于模块对外契约，变化要出现在蓝图摘要差分中。

@@ -9,7 +9,7 @@
 
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { CoreType, EnumInfo, FnSig, MethodSig, ParamMode, StructInfo } from "../../core/types.ts";
-import type { Expr as CoreExpr, ValStmt as CoreValStmt, VarStmt as CoreVarStmt } from "../../core/ast.ts";
+import type { Block as CoreBlock, Expr as CoreExpr, TypeExpr as CoreTypeExpr, ValStmt as CoreValStmt, VarStmt as CoreVarStmt } from "../../core/ast.ts";
 
 export interface BcArg {
   readonly mode: ParamMode;
@@ -26,8 +26,11 @@ type BcExprNode =
   | { readonly kind: "ident"; readonly name: string; readonly span: SourceSpan }
   | { readonly kind: "self"; readonly span: SourceSpan }
   | { readonly kind: "literal"; readonly lit: "int" | "float" | "string" | "char" | "bool" | "null" | "other"; readonly span: SourceSpan }
-  /** `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分 */
-  | { readonly kind: "own"; readonly inner: BcExpr; readonly drop?: boolean; readonly span: SourceSpan }
+  /**
+   * `drop x` 脱糖为带 drop 标记的 own：E0221 依此与显式 own 区分。
+   * `keep`：消费型模式的宿主语句（`ownHostStmt`）才有——本模式里 `own` 绑定拿走的选择路径；宿主其余部分在这里析构（core/04 §5.4，D133 设计卡 §10.6）
+   */
+  | { readonly kind: "own"; readonly inner: BcExpr; readonly drop?: boolean; readonly keep?: readonly (readonly BindSel[])[]; readonly span: SourceSpan }
   /**
    * P-28：显式顶层解引用 `*e`（core/02 §2.3、§3.5）。位置语义与 `e` 相同（根、冻结、来源都沿用 `e` 的），类型是 `e` 的内层 `T`
    * （取自节点的 `src` 类型）；`own *e` 是消费式拆盒。与 `unwrap` 一样对路径透明，但没有错误传播边。
@@ -77,6 +80,8 @@ type BcExprNode =
       readonly arms: readonly (readonly BcStmt[])[];
       /** 真：还有一条保持进入时状态的落空路径 */
       readonly fallthrough: boolean;
+      /** `catch` 降级的分支：成功路径的值就是 `cond` 的值（语句级临时值认领时连 `cond` 一并认领，D133 设计卡 §10.6） */
+      readonly valueFromCond?: true;
       readonly span: SourceSpan;
     }
   | {
@@ -152,6 +157,11 @@ export type BcStmt =
       readonly init: BcExpr;
       /** S2.3-2 R3 方案 (a)：源 Core `ValStmt`/`VarStmt` 供 `ownership_checker` 经中立层 `classifyArenaGetRole` 统一判定 */
       readonly srcStmt?: CoreValStmt | CoreVarStmt;
+      /**
+       * 绑定值的 Core 类型来源（析构点计入 `DropEff` 用，D133）：build 直接知道类型时给出（向下转型、`for` 元素、`catch` 绑定），
+       * `sel` 是从 `ty` 再往下选的路径；缺省时检查器按注解 / 初值到达类型 / 宿主类型加 `sel` 推出
+       */
+      readonly dropSrc?: { readonly ty: CoreTypeExpr | null; readonly sel: readonly BindSel[] };
       readonly span: SourceSpan;
     }
   | {
@@ -206,6 +216,8 @@ export interface BcParam {
   readonly isSelf: boolean;
   readonly mode: ParamMode;
   readonly ty: CoreType | null;
+  /** 形参的 Core 类型（`self` 取 impl 目标，trait 默认体取 `Self`）；析构点计入 `DropEff` 用（D133） */
+  readonly srcTy?: CoreTypeExpr | null;
   readonly span: SourceSpan;
 }
 
@@ -222,6 +234,8 @@ export interface BcFn {
   readonly params: readonly BcParam[];
   readonly ret: CoreType | null;
   readonly body: BcStmt;
+  /** 源 Core 函数体：析构点事实按它的对象身份交给效果推导器（D133 设计卡 §10.2）；测试块等合成函数没有 */
+  readonly srcBody?: CoreBlock;
   readonly span: SourceSpan;
 }
 

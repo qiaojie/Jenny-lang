@@ -1,0 +1,4 @@
+```jenny_decl
+module lib
+pub import lib.io.{Res, Plain, Box1, Wrap, Slot, GRes, Tag, mk, mkplain, mkbox, mkwrap, mkslot, mkg}
+```

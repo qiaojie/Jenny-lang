@@ -1,0 +1,15 @@
+// case: E0204-N24
+// spec: core/04 §5.4 计入点第 3 行：字段覆写——旧字段值（Res）在覆写处析构（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+struct Holder { r: Res, n: i64 }
+pub fn root() -> Holder {
+  var h: Holder = Holder { r: mk(), n: 1 }
+  h.r = mk()
+  return own h
+}

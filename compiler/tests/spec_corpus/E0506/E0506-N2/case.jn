@@ -1,0 +1,16 @@
+// case: E0506-N2
+// spec: core/04 §5.4 与 E0506：impl 继承 trait 默认方法，默认体析构 Self（Self = WR，成员 Res 的钩子触及 IO），超出 trait 声明包 tr 的授予，报在该 impl 上，不在 tr 包里报 E0204（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0506
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+import tr.{Sink}
+
+struct WR { r: Res }
+struct WP { n: i64 }
+impl Sink for WR {}
+impl Sink for WP {}
+fn mkwr() -> WR { return WR { r: mk() } }
+pub fn root() -> void { }

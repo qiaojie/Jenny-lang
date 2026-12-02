@@ -1,0 +1,12 @@
+// case: E0204-N11
+// spec: core/04 §5.4 计入点第 1 行：块尾作用域出口析构仍持有的 Res，钩子 Res.drop 触及 IO，本包未授予（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val r: Res = mk()
+}

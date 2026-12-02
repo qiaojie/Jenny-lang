@@ -1,0 +1,12 @@
+// case: E0204-N30
+// spec: core/04 §5.4 Gate 1b（next/01 §1.4.3）：析构点引入的依赖包钩子效果超出依赖边授予（根包自身授予 IO 也不放行）（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val r: Res = mk()
+}

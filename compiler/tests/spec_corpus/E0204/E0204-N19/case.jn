@@ -1,0 +1,12 @@
+// case: E0204-N19
+// spec: core/04 §5.4 DropEff 成员并含私有成员：Wrap 的私有字段 r: Res（跨包不可见也计入）（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Wrap, mkwrap}
+
+pub fn root() -> void {
+  val w: Wrap = mkwrap()
+}

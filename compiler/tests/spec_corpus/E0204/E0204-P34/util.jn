@@ -1,0 +1,10 @@
+module util
+import lib.{Res, mk}
+
+pub struct Holder { n: i64 }
+impl Holder {
+  pub fn eat<T>(self, own x: T) -> void { }
+}
+pub fn mkh() -> Holder { return Holder { n: 1 } }
+pub struct Wrap<T> { inner: T }
+pub fn mkw() -> Wrap<Holder> { return Wrap { inner: mkh() } }

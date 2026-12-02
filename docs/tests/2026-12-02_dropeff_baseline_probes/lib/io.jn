@@ -1,0 +1,12 @@
+module lib.io
+import std.io
+
+pub struct Res { fd: i64 }
+impl Res {
+  pub fn drop(own self) -> void {
+    io.println("x")
+  }
+}
+pub struct Box1<T> { inner: T }
+pub fn mk() -> Res { return Res { fd: 1 } }
+pub fn mkbox() -> Box1<Res> { return Box1 { inner: Res { fd: 2 } } }

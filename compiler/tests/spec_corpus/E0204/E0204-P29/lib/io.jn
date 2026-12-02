@@ -1,0 +1,29 @@
+module lib.io
+import std.io
+
+pub struct Res { fd: i64 }
+impl Res {
+  pub fn drop(own self) -> void {
+    io.println("x")
+  }
+}
+pub struct Plain { n: i64, s: String }
+pub struct Box1<T> { inner: T }
+pub struct Wrap { r: Res }
+pub enum Slot { Full(Res), Empty }
+pub struct GRes<T> { v: T }
+impl<T> GRes<T> {
+  pub fn drop(own self) -> void {
+    io.println("g")
+  }
+}
+pub fn mk() -> Res { return Res { fd: 1 } }
+pub fn mkplain() -> Plain { return Plain { n: 1, s: String.from_str("p") } }
+pub fn mkbox() -> Box1<Res> { return Box1 { inner: Res { fd: 2 } } }
+pub fn mkwrap() -> Wrap { return Wrap { r: Res { fd: 3 } } }
+pub fn mkslot() -> Slot { return Slot.Full(Res { fd: 4 }) }
+pub fn mkg() -> GRes<i64> { return GRes { v: 5 } }
+pub trait Tag { fn tag(self) -> i64 }
+impl Tag for Res {
+  fn tag(self) -> i64 { return self.fd }
+}

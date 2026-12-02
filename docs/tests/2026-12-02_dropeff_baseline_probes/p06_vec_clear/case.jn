@@ -1,0 +1,8 @@
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  var v: Vec<Res> = Vec.new()
+  v.push(mk())
+  v.clear()
+}

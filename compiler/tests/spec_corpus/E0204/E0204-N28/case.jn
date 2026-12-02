@@ -1,0 +1,12 @@
+// case: E0204-N28
+// spec: core/04 §5.4 计入点第 6 行：擦除到 heap dyn 的构造点计入具体类型 Res 的 DropEff（之后 dyn 的析构为空）（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, Tag, mk}
+
+pub fn root() -> heap dyn Tag {
+  return new heap mk()
+}

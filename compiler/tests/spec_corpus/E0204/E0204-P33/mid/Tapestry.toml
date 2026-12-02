@@ -1,0 +1,6 @@
+[package]
+name = "mid"
+allow_effects = ["IO"]
+
+[dependencies]
+lib = { path = "../lib", allow_effects = ["IO"] }

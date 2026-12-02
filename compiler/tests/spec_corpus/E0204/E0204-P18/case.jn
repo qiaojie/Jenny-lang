@@ -1,0 +1,15 @@
+// case: E0204-P18
+// spec: core/04 §5.4 反例对照（N29）：消费型模式拿走 a，丢弃的剩余分量 n 平凡，不析构 Res（台账 D133，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+struct One { a: Res, n: i64 }
+pub fn root() -> Res {
+  val t: One = One { a: mk(), n: 1 }
+  val One { own a, n: _ } = t
+  return own a
+}

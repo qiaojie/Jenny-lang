@@ -1,0 +1,12 @@
+// case: E0204-N18
+// spec: core/04 §5.4 DropEff 成员并：Box1<Res> 无钩子，成员 inner: Res 带钩子（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, Box1, mkbox}
+
+pub fn root() -> void {
+  val b: Box1<Res> = mkbox()
+}

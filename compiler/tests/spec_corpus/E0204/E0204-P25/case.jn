@@ -1,0 +1,15 @@
+// case: E0204-P25
+// spec: core/04 §5.4 反例对照（N39）：外层持有的 r 经 return own 交出；闭包体内的 return 只析构闭包岛内的帧，不把外层绑定算进闭包出口（台账 D133，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> Res {
+  val r: Res = mk()
+  val f = fn() -> i64 { return 1 }
+  val n: i64 = f()
+  return own r
+}

@@ -1,0 +1,12 @@
+// case: E0204-N20
+// spec: core/04 §5.4 DropEff 成员并：enum Slot 的变体载荷 Full(Res)（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Slot, mkslot}
+
+pub fn root() -> void {
+  val s: Slot = mkslot()
+}

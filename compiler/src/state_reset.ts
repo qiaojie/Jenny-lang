@@ -20,6 +20,7 @@ import { resetBoundsProverState } from "./verify/bounds_prover.ts";
 import { resetSkipAuditState } from "./verify/skip_audit.ts";
 import { resetTypeNamesState } from "./sema/type_names.ts";
 import { resetParserRegistry } from "./frontend/rd_parser.ts";
+import { resetStampJournalState } from "./core/ast.ts";
 
 export interface StateRegistration {
   /** 相对 `compiler/src` 的文件路径 */
@@ -52,6 +53,7 @@ export const STATE_REGISTRY: readonly StateRegistration[] = [
     reason: "",
   },
   { file: "frontend/rd_parser.ts", vars: ["defaultRegistry"], kind: "reset", resetName: "resetParserRegistry", reset: resetParserRegistry, reason: "" },
+  { file: "core/ast.ts", vars: ["stampJournal"], kind: "reset", resetName: "resetStampJournalState", reset: resetStampJournalState, reason: "" },
   { file: "core/lower.ts", vars: ["memo"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },
   { file: "verify/decl_check.ts", vars: ["typedCore"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },
   { file: "resolve/stamp_package.ts", vars: ["stamped"], kind: "exempt", reason: WEAK_BY_PER_CHECK_OBJECT },

@@ -16,7 +16,7 @@ import { loadPackage } from "../../src/module/package.ts";
 import { checkModuleReport } from "../../src/sema/check.ts";
 import { canonicalTypeParts, evalTypeId } from "../../src/sema/type_id.ts";
 import { parseSource } from "../../src/backend/js/run.ts";
-import { inferEffects } from "../../src/verify/effect_inferencer.ts";
+import { inferEffects, NO_SIGMA } from "../../src/verify/effect_inferencer.ts";
 
 function test(name: string, fn: () => void): void {
   try {
@@ -67,7 +67,7 @@ import app.b
 pub fn run(h: a.Holder) -> i64 { return h.l.go() }
 pub fn run2(h: b.Holder) -> i64 { return h.l.go() }
 `);
-    const rep = inferEffects(loadPackage(entry));
+    const rep = inferEffects(loadPackage(entry), NO_SIGMA);
     const byName = new Map<string, Set<string>>();
     for (const [fn, set] of rep.sets) byName.set(fn.name, set);
     assert.deepEqual([...(byName.get("run") ?? [])], ["IO"]);

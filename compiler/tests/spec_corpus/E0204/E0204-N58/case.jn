@@ -1,0 +1,19 @@
+// case: E0204-N58
+// spec: core/04 §5.4 计入点第 5 行：trait 默认体的 Self 析构按参数化依赖在调用点实例化——`w.consume()`（Self = WR）在调用方计入（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204, E0506
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+import tr.{Sink}
+
+struct WR { r: Res }
+struct WP { n: i64 }
+impl Sink for WR {}
+impl Sink for WP {}
+fn mkwr() -> WR { return WR { r: mk() } }
+pub fn root() -> void {
+  val w: WR = mkwr()
+  w.consume()
+}

@@ -1,0 +1,12 @@
+// case: E0204-P11
+// spec: core/04 §5.4 反例对照：Plain 无钩子（成员 String 的析构 DropEff 为空），块尾析构不引入效果（台账 D133，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Plain, mkplain}
+
+pub fn root() -> void {
+  val p: Plain = mkplain()
+}

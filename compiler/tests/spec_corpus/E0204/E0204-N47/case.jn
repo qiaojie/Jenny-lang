@@ -1,0 +1,13 @@
+// case: E0204-N47
+// spec: core/04 §5.4 计入点第 1 行：消费解构 `val (x, _) = own t` 只复制出平凡分量，丢弃的 Res 分量在模式处析构（无 own 子绑定）（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root(own t: (i64, Res)) -> i64 {
+  val (x, _) = own t
+  return x
+}

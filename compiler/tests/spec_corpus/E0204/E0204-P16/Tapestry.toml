@@ -1,0 +1,6 @@
+# D133：根包授予 ["IO"]；依赖包 lib 授予 IO——lib.io.Res 的 drop 钩子触及 IO，在本包析构点被计入时并入本包推导集
+[package]
+allow_effects = ["IO"]
+
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }

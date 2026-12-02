@@ -1,5 +1,5 @@
 // decl_check/impl_pat.ts —— 自 verify/decl_check.ts 搬出（T-20261119-decl-check-split-impl 第 1 段；设计卡 docs/plan/archive/decl_check_split_design.md §3.2）。
-import { type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
+import { type CallInst, type FnDecl, type ImplDecl, type TypeAliasDecl, type TypeExpr } from "../../core/ast.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandAliasWithMap, isAbstractAssocProj, isConcreteAssocProj } from "../../sema/type_subst.ts";
 import { lastTypeArgs } from "../../core/ast.ts";
@@ -314,7 +314,7 @@ export function recvBucketOf(t: TypeExpr, aliases: ReadonlyMap<string, TypeAlias
 
 /** 用户算符调用的分类（用户算符调用统一判定设计卡 §3.3） */
 export type OpResolution =
-  | { readonly k: "user"; readonly fn: FnDecl; readonly params: readonly (TypeExpr | null)[]; readonly ret: TypeExpr | null }
+  | { readonly k: "user"; readonly fn: FnDecl; readonly params: readonly (TypeExpr | null)[]; readonly ret: TypeExpr | null; readonly inst?: CallInst }
   | { readonly k: "declBad" }
   | { readonly k: "missing"; readonly recv: TypeExpr; readonly why: "none" | "inst" | "bound" | "tp" }
   | { readonly k: "tpOk" }

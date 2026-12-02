@@ -1,0 +1,5 @@
+[package]
+allow_effects = ["IO"]
+
+[dependencies]
+mid = { path = "mid", allow_effects = [] }

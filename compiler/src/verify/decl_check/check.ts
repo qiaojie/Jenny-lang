@@ -1002,7 +1002,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       }
       const ot = valueOperand(dc, e.operand, synth(dc, e.operand, env), `运算符 \`${e.op}\` 操作数`);
       // 设计卡 §3.5（M2）：一元 `-` / `~` 的报码与 synth 共用 unaryOp（同一次 opCallOf 分类），按展开别名后的接收者判
-      const ures = ot !== null && (e.op === "-" || e.op === "~") ? unaryOp(dc, ot, e.op, e.span) : null;
+      const ures = ot !== null && (e.op === "-" || e.op === "~") ? unaryOp(dc, ot, e.op, e.span, e) : null;
       if (ures !== null && ures.err !== null) diag(dc, E0339, ures.err, e.span);
       checkRules(dc, e.operand, expected, env);
       // S5e（覆盖不变式）：`-x`、`~x` 命中用户算符时取其返回类型，内建时与操作数同型（`-0.0` 等浮点字面量取反）；
@@ -1081,7 +1081,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       const { lt0, ltC, rtC, lt1, rt1 } = resolveBinaryOperands(dc, e, expected, env);
         const lt = valueOperand(dc, e.left, lt1, `运算符 \`${e.op}\` 左操作数`);
       // 设计卡 §3.3 / §3.5：用户算符经唯一入口 opCallOf，**先于**一切内建拦截（切片拼接、公共类型判定、内建算符表判定、比较判定）——关闭 D179
-      const opr = opCallOf(dc, lt, e.op, 2, e.span);
+      const opr = opCallOf(dc, lt, e.op, 2, e.span, { node: e });
         const rt = valueOperand(dc, e.right, rt1, `运算符 \`${e.op}\` 右操作数`, opr.k === "user" ? (opr.params[0] ?? null) : null);
       if (opr.k === "user") {
         checkRules(dc, e.left, lt === null ? null : (expandTypeAlias(dc, lt) ?? lt), env);
@@ -1675,7 +1675,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
       if (bt?.kind === "TypeName") {
         const tname = nomName(bt);
         // 设计卡 §3.5：用户 `[]` 经唯一入口 opCallOf
-        const ir = opCallOf(dc, bt, "[]", 2, e.span);
+        const ir = opCallOf(dc, bt, "[]", 2, e.span, { node: e });
         if (ir.k === "user") {
             // S5e：用户 `[]` 算符的下标是算符调用的实参（S5 设计 §4 表第 5 类，core/01 §1.4 第 1 条），与 `[]=`（D32）同样
           // 走 check：兼容判定、定型都在这里
@@ -2246,7 +2246,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           if (ct?.kind === "TypeName") {
           const tname = nomName(ct);
           // 设计卡 §3.5：用户 `[]=` 经唯一入口 opCallOf
-          const sr = opCallOf(dc, ct, "[]=", 3, s.span);
+          const sr = opCallOf(dc, ct, "[]=", 3, s.span, { node: s });
             if (sr.k === "user" || sr.k === "declBad") {
             for (const seg of prefixPath) if (seg.kind === "index") checkIndexExpr(dc, seg.index, env);
             // S5b1-9（台账 D32）：[]= 重载的下标与赋值值是算符调用的实参位（core/01 §1.4 第 1 条
@@ -2274,7 +2274,7 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           if (lt?.kind === "TypeName") {
           const tname = nomName(lt);
           // 设计卡 §3.5：用户 `op` 经唯一入口 opCallOf
-          const cr = opCallOf(dc, lt, binOp, 2, s.span);
+          const cr = opCallOf(dc, lt, binOp, 2, s.span, { node: s });
           if (cr.k === "user") {
             if (cr.fn.params[0]?.mode === "own") {
               diag(dc, 

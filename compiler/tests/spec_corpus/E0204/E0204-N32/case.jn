@@ -1,0 +1,13 @@
+// case: E0204-N32
+// spec: core/04 §5.4 计入点第 7 行：@tls static 的类型 DropEff 含钩子 Res.drop（线程退出时析构），触及 IO 而本包未授予（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M6
+// vnext: true
+
+module case
+import lib.{Res, mk}
+
+struct H { r: Res }
+@tls static T_H: H = H { r: mk() }
+pub fn root() -> i64 { return 1 }

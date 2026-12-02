@@ -1,0 +1,20 @@
+// case: E0204-N61
+// spec: core/04 §5.4 计入点第 1 行：`T ! E` 上 `?.` 的失败出口边——正常路径把 r 交出，失败边上 r 在出口析构（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+error Bad { X }
+struct P { fd: i64 }
+fn get(c: bool) -> P ! Bad {
+  if c { raise Bad.X }
+  return P { fd: 1 }
+}
+pub fn root(c: bool) -> Res ! Bad {
+  val r: Res = mk()
+  val x: i64 = get(c)?.fd
+  return own r
+}

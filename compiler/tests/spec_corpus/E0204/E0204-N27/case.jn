@@ -1,0 +1,12 @@
+// case: E0204-N27
+// spec: core/04 §5.4 DropEff(handle(own) U) = DropEff(U)：主柄在块尾析构时计入 Res.drop（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val h: handle(own) Res = new handle mk()
+}

@@ -28,7 +28,7 @@
 | [**D130**](#d130) | `W0202` 增量构建摘要差分缺少 CLI 驱动入口 | 规范待补清点 | 构建驱动 / CLI | ⚪ 能力缺口 | 开放 | 增量构建（待排期） |
 | [**D131**](#d131) | `async fn drop` 与钩子内 `.await` 未报 `E0222` | 规范待补清点 | sema / 钩子检查 | 🟡 Minor | 开放 | 随 vNext（next/02） |
 | [**D132**](#d132) | `E0224` 未实现（依赖 `std.fiber`） | 规范待补清点 | sema / 并发检查 | 🟡 Minor | 开放 | 随 vNext（S3 并发库） |
-| [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 开放 | 已有交接单（暂缓主线外） |
+| [**D133**](#d133) | `DropEff` 未计入效果推导 | 规范待补清点 | effect_inferencer.ts | 🟡 Minor | 已验收 | `T-20261112-dropeff-inference` |
 | [**D138**](#d138) | 结构体字段模式 `is` 测试在 `jrt` 不可执行 | 检查器小单验收 | backend/js/gen.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D139**](#d139) | `checkRulesAt` 左深二元树递归栈深余量小 | 检查器小单验收 | decl_check / 单趟重构 | ⚪ 结构债 | 开放 | 推导引擎重构 |
 | [**D143**](#d143) | 评估 `Hash.hash()` 返回类型由 `u64` 改为 `u32` | Batch 2 验收讨论 | 规范（提案） | ⚪ 议题 | 开放 | C99 后端前 |
@@ -137,6 +137,11 @@
 | [**D339**](#d339) | `predicates.ts` `WHITE_BOX` 硬编码 `"VecDeque"`/`"HashMap"`/`"LruCache"` 跳过字段归纳致含 `handle(own)` 容器误判 `Send=yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实漏传导 | `P-36` 红队评审探针 `R11b`/`R17`（`T-20261202-p36-p37-redteam-review`） | sema/predicates.ts + verify/effect_inferencer.ts | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批根治） |
 | [**D340**](#d340) | 配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉复制方法致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；`std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `run` | `P-36` 红队评审探针 `R09c`/`R01c`/`R11c`（`T-20261202-p36-p37-redteam-review`） | module/package.ts + call_sig.ts + library/std/mem/mod.jni | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Std-Prep-DropEff`（纯前端清障单同批修复） |
 | [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
+| [**D342**](#d342) | 控制流壳（`if` / `match` / `catch`）臂尾是不带 `own` 的 `UniqueMove` 具名绑定时，`consumeInit` / `checkReturn` 既不报 `E0211` 也不置 `moved`，`jrt` 运行期却移交该槽，后续使用报 `[READ_MOVED]`（基线既有） | `T-20261112-dropeff-inference` 第 0 步核对（需留意事项第 1 条） | ownership_checker 控制流壳消费语义 | 🔴 Major | 开放 | 用户 2026-12-02 定：另行排期，单开健全性小单 |
+| [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 开放 | 后端清债 |
+| [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
+| [**D345**](#d345) | 蓝图摘要差分工具不存在，`core/04` §5.4 “公开类型 `DropEff` 变化出现在蓝图摘要差分中”无落点（`typeDropEff` 已产出） | `T-20261112-dropeff-inference` 设计卡 §8 | 构建驱动 / 摘要工具 | ⚪ 能力缺口 | 开放 | 随 `.jnsum` / 增量构建（与 `D130` 同批） |
+| [**D346**](#d346) | 普通 `std` 方法调用边不进 Gate 1b 的 `std` 配额检查（只有析构边按 `stdGrantsByPkg` 回退） | `T-20261112-dropeff-inference` 设计卡 §10.3 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
 | [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 开放 | 待用户裁定（是否随切片 C 白名单改正） |
 | [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 开放 | 推导引擎重构（切片 C，待设计卡纳入） |
 | [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 开放 | 待用户裁定（是否列入切片 C `C-2` 白名单） |
@@ -367,6 +372,11 @@
 - **修法 / 关闭条件**：交接单“准出”各条
 - **状态轨迹**：
   - 开放（已有交接单，等派发）
+  - 开放（2026-12-02 `claude-code` 开工，结构设计卡 v1 [`dropeff_inference_design.md`](../plan/dropeff_inference_design.md) 待验收线评审；分支 `DropEff`）
+  - → **已修，自检通过待独立验收**（2026-12-02 `claude-code`，[任务日志](../log/tasks/T-20261112-dropeff-inference.md)；根本解决：σ 析构点事实 + `DropEff` 分解 + `dropCalls` 实例化，`core/04` §5.4 第 6 行按用户裁定补“及栈闭包字面量”；语料 `E0204-N11`～`N43`、`P10`～`P25`，单测 `tests/sema/dropeff_tests.ts`）
+  - → 验收退回返工（2026-12-02 `agy-acceptance`，[验收报告](../tests/2026-12-02_dropeff_inference_acceptance.md)：`B1` 未认领 `own` / 无 `own` 子绑定的消费解构漏记，`B2` 用户算符 / 模块限定函数值 / `mod.Type.f` 未走泛型实例化管道，`B3` trait 默认体 `Self` 污染上游包且漏 `E0506`，`B4` Gate 1b 提供包取错，`B5` 撤回变异 5 刀存活）
+  - → **返工已修，自检通过待独立验收**（2026-12-02 `claude-code`，均为根本解决：`own` 移出未认领计临时值；算符调用点 `inst.opCall`；`mod.Type.f` 按声明身份键沿重导出边查；trait 默认体 `Self` 记 `dropCalls` 参数、调用点与继承 impl 实例化并报 `E0506`；析构边带类型提供包路径 `via` 逐边核对；`T ! E` 上 `?.` 的不可达分支删去。新增语料 `E0204-N44`～`N63`、`P26`～`P34`、`E0506-N2`、`P2`，单测 D133-8～10）
+  - → **已验收（根本，报告 [2026-12-02_dropeff_inference_acceptance_rework.md](../tests/2026-12-02_dropeff_inference_acceptance_rework.md)）**（2026-12-02 `agy-acceptance` 复验通过）
 
 ### D138
 
@@ -1989,6 +1999,72 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡 v3 复核检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已裁定排期（2026-12-02 用户决策 `Q3` 选 A：按规范改正为报 `E0313`，列入切片 C `C-2` 预期差异白名单并随 `C-2` 关闭；`claude-acceptance` 补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework3.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)）
+
+### D342
+
+> **控制流壳臂尾隐式移交 `UniqueMove` 绑定未被检查器拦截，运行期 `[READ_MOVED]`（基线既有健全性缺陷）**
+
+- **来源**：`T-20261112-dropeff-inference` 第 0 步核对（[核对报告](../tests/2026-12-02_dropeff_inference_step0_check.md)“需留意事项”第 1 条），基线 `cfec213f` 实测
+- **归属**：编译器（`ownership_checker.ts` 的 `consumeInit` / `checkReturn` 遇 `branch` 值）；与 `D133` 根因独立，未混入该单
+- **运行违例**：**是**（检查器接受、`jrt` 报 `READ_MOVED`）
+- **现象**：`val y: Res = if c { r1 } else { r2 }` 之后再 `own r1`：`check` 零诊断，`jenny run` 报 `violation [READ_MOVED] 槽 r1 已移交`。臂尾不带 `own` 的 `UniqueMove` 具名绑定按规范应报 `E0211`（隐式移交禁止），检查器既不报也不更新状态
+- **复现**：核对报告中的最小复现（`struct Res { p: heap i64 }` + `bad(c)`）
+- **修法 / 关闭条件**：控制流壳值位的臂尾具名 `UniqueMove` 绑定按 `E0211` 拒绝（或按规范语义置 `moved`，先请用户确认口径），补正反例语料；`D133` 的 σ 透传别名项在同一处，修时一并回归 `E0204-N13` / `P14`
+- **状态轨迹**：
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+  - 排期（2026-12-02 用户裁定：不随 `D133`，另行排期单开健全性小单；已记入[待办总表](../plan/todo.md) §1）
+
+### D343
+
+> **“传递带钩子”判断的平行实现（可统一）**
+
+- **来源**：`T-20261112-dropeff-inference` 设计卡 §8 / §2.7
+- **归属**：编译器（`containsUserDrop`、`verify/gc/gc_roots.ts` `hasTransitiveUserDrop`、`effect_inferencer.ts` `dropEffOf`）
+- **运行违例**：否（结构债）
+- **现象**：三处都沿成员递归判断类型是否带用户钩子，但口径不同（引用构造器、擦除类型、泛型形参的处理各异），改一处规则要同步三处
+- **复现**：——
+- **修法 / 关闭条件**：后端清债时以 `core/04` §5.4 的 `DropEff` 分解为唯一口径收敛为一个入口，另两处改为读它
+- **状态轨迹**：
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+
+### D344
+
+> **Gate 1b 经门面重导出的传递依赖边取错**
+
+- **来源**：`T-20261112-dropeff-inference` 设计卡 §8
+- **归属**：编译器（`effect_inferencer.ts` Gate 1b 的 `edgeMap` 查找）
+- **运行违例**：否（可能漏报 `E0204` 门禁 1）
+- **现象**：`A → B（门面，重导出 C 的类型 / 函数）→ C` 时，Gate 1b 对 `C` 的节点按 `edgeMap.get(C)` 查授予，查不到就跳过；规范“门禁 1 取持有方到提供该类型的直接依赖的边”在重导出时应取 `A → B`。调用边既有此行为，`D133` 的析构边沿用
+- **复现**：构造三包门面重导出带 `IO` 钩子的类型，`A` 对 `B` 的依赖边不授予 `IO`
+- **修法 / 关闭条件**：按“持有方到直接依赖”的边求授予（沿导入链找到 `A` 的直接依赖），补跨三包语料
+- **状态轨迹**：
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+
+### D345
+
+> **蓝图摘要差分工具缺失（`DropEff` 契约变化无落点）**
+
+- **来源**：`T-20261112-dropeff-inference` 设计卡 §8
+- **归属**：构建驱动 / 摘要工具（与 `D130` 同域）
+- **运行违例**：否（能力缺口）
+- **现象**：`core/04` §5.4 要求公开类型的 `DropEff` 属于模块对外契约、变化出现在蓝图摘要差分中；仓库没有蓝图摘要差分工具。`D133` 已在 `EffectReport.typeDropEff` 产出每个类型的 `DropEff` 标签，供将来读取
+- **复现**：——
+- **修法 / 关闭条件**：实现 `.jnsum` 蓝图摘要差分时把 `typeDropEff` 纳入，补“私有成员钩子效果变化 → 公开类型摘要变化”用例
+- **状态轨迹**：
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
+
+### D346
+
+> **普通 `std` 方法调用边的 Gate 1b 配额缺口**
+
+- **来源**：`T-20261112-dropeff-inference` 设计卡 §10.3
+- **归属**：编译器（`effect_inferencer.ts` Gate 1b）
+- **运行违例**：否（可能漏报 `E0204` 门禁 1）
+- **现象**：`D133` 只给析构边（目标钩子在 `std` 包）补了 `stdGrantsByPkg` 配额回退；普通的 `std` 方法调用边沿用现行口径，不查 `std` 依赖边配额
+- **复现**：依赖边对 `std` 收窄授予的包里直接调用触及能力的 `std` 方法
+- **修法 / 关闭条件**：普通调用边与析构边同口径查 `std` 配额，补语料；先核对与现行授予模型（`stdGrantsByPkg`）是否一致
+- **状态轨迹**：
+  - 开放（2026-12-02 `claude-code` 随 `T-20261112-dropeff-inference` 登记；2026-12-02 经发号器 `origin/meta/ledger-seq` 领号）
 
 ## 临时措施
 

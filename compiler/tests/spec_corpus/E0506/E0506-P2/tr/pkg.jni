@@ -1,0 +1,6 @@
+```jenny_decl
+module tr
+pub trait Sink {
+  fn consume(own self) -> void { }
+}
+```

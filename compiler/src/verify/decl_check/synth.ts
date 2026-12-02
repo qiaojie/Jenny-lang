@@ -808,7 +808,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       if (e.op === "-" || e.op === "~") {
         const ot0 = synth(dc, e.operand, env);
         // 设计卡 §3.5（M2）：与 checkRulesAt 共用 unaryOp，失败关闭时给 null，不回退成操作数类型
-        return ot0 === null ? null : unaryOp(dc, ot0, e.op, e.span).ty;
+        return ot0 === null ? null : unaryOp(dc, ot0, e.op, e.span, e).ty;
       }
       if (e.op === "*") {
         // P-28：`*e` 的类型是 `heap T` / `borrow T` 的内层 `T`；操作数不可解引用时失败关闭（诊断在 checkRules 报一次）
@@ -832,7 +832,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         const lt = lt0?.kind === "TypeRef" && lt0.ctor === "heap" ? lt0.inner : lt0;
       if (lt?.kind === "TypeName") {
         // 设计卡 §3.5：用户算符经唯一入口 opCallOf；失败关闭时给 null
-        const r = opCallOf(dc, lt, e.op, 2, e.span);
+        const r = opCallOf(dc, lt, e.op, 2, e.span, { node: e });
         if (r.k === "user") return r.ret;
         if (r.k === "declBad") return OPAQUE;
         if (r.k === "missing") return null;
@@ -959,7 +959,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       const bt = bt0?.kind === "TypeRef" && (bt0.ctor === "heap" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
       if (bt?.kind === "TypeName") {
         // 设计卡 §3.5：用户 `[]` 经唯一入口 opCallOf
-        const r = opCallOf(dc, bt, "[]", 2, e.span);
+        const r = opCallOf(dc, bt, "[]", 2, e.span, { node: e });
         if (r.k === "user") return r.ret;
         if (r.k === "declBad") return OPAQUE;
         if (r.k === "missing") return null;

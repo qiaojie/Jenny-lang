@@ -1,0 +1,5 @@
+module sub
+import util.{Holder, mkh}
+pub fn go(c: bool) -> void {
+  (if c { mkh() } else { mkh() }).eat(1)
+}

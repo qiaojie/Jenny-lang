@@ -1,0 +1,16 @@
+// case: E0204-N49
+// spec: core/04 §5.4 计入点第 1 行：`if (own p) is Pair.Two(n, _)` 被检值移出、模式不含 own 子绑定，被检值整体析构（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+struct Hold { fd: i64, r: Res }
+fn mkh() -> Hold { return Hold { fd: 1, r: mk() } }
+enum Pair { Two(i64, Res), One }
+pub fn root(own p: Pair) -> i64 {
+  if (own p) is Pair.Two(n, _) { return n }
+  return 0
+}

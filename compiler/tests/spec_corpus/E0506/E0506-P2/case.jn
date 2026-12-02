@@ -1,0 +1,16 @@
+// case: E0506-P2
+// spec: E0506 反例对照（N2）：Self = WP 无钩子，继承默认体不引入能力（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+import tr.{Sink}
+
+struct WP { n: i64 }
+impl Sink for WP {}
+pub fn root() -> void {
+  val w: WP = WP { n: 1 }
+  w.consume()
+}

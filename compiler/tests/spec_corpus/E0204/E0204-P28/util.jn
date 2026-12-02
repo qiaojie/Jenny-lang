@@ -1,0 +1,8 @@
+module util
+import lib.{Res}
+
+pub fn hold<T>(own x: T) -> void { }
+pub struct Holder { n: i64 }
+impl Holder {
+  pub fn eat<T>(own x: T) -> void { }
+}

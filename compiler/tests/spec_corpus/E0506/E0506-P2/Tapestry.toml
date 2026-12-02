@@ -1,0 +1,6 @@
+[package]
+allow_effects = []
+
+[dependencies]
+lib = { path = "lib", allow_effects = ["IO"] }
+tr = { path = "tr", allow_effects = [] }

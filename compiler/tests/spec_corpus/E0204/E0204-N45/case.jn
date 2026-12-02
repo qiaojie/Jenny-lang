@@ -1,0 +1,16 @@
+// case: E0204-N45
+// spec: core/04 §5.4 计入点第 1 行：`(own h).fd` 只读投影，移出的 Hold 没有被认领，语句出口析构（成员 Res 的钩子）（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+struct Hold { fd: i64, r: Res }
+fn mkh() -> Hold { return Hold { fd: 1, r: mk() } }
+enum Pair { Two(i64, Res), One }
+pub fn root() -> i64 {
+  val h: Hold = mkh()
+  return (own h).fd
+}

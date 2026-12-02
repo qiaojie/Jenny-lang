@@ -1,0 +1,12 @@
+// case: E0204-N36
+// spec: core/04 §5.4 DropEff 成员并：元组 (Res, i64) 的分量（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val t: (Res, i64) = (mk(), 1)
+}

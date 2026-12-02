@@ -1,0 +1,6 @@
+# D133：根包自身授予 IO，但依赖边只授予 lib 空集——lib.io.Res 的 drop 钩子触及 IO，在本包析构点被计入时超出依赖边授予
+[package]
+allow_effects = ["IO"]
+
+[dependencies]
+lib = { path = "lib", allow_effects = [] }

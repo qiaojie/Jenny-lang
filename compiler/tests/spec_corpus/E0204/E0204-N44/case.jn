@@ -1,0 +1,13 @@
+// case: E0204-N44
+// spec: core/04 §5.4 计入点第 1 行（语句级临时值）：裸语句 `own r` 把值移出成右值，没有移交位认领，语句出口析构（台账 D133 返工，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root() -> void {
+  val r: Res = mk()
+  own r
+}

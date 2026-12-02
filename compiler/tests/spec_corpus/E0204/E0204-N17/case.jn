@@ -1,0 +1,13 @@
+// case: E0204-N17
+// spec: core/04 §5.4 计入点第 5 行：泛型被调方 hold<T> 在作用域出口析构 T（dropCalls = {T}），调用点实例化 T = Res（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+fn hold<T>(own x: T) -> void { }
+pub fn root() -> void {
+  hold(mk())
+}

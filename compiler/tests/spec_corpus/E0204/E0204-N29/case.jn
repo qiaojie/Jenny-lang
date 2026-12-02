@@ -1,0 +1,15 @@
+// case: E0204-N29
+// spec: core/04 §5.4 消费型模式（core/02 §4.3 F3）：val Two { own a, b: _ } = t 只拿走 a，宿主整体 Moved，丢弃的 b 在模式处同步析构（台账 D133，T-20261112-dropeff-inference）
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+struct Two { a: Res, b: Res }
+pub fn root() -> Res {
+  val t: Two = Two { a: mk(), b: mk() }
+  val Two { own a, b: _ } = t
+  return own a
+}
