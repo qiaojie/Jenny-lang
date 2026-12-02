@@ -9,7 +9,7 @@
 - **交接单**：[`docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md`](../../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
 - **所属计划**：[`docs/plan/s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) §2.3、§2.5、§3.2 `S2.8-3`、§4.1（`Q5 = A`）与 [`spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md) `G-36` / `G-52` / `G-46` / `G-05`
 - **规范变更级别**：B 级跨卷滞后与矛盾纠正（全部依据已拍板落地的 `P-07 §3.3`、`P-35`、`G-04`、`P-33 §9`、`Q5=A` 及 `G-46` 追认，零编译器行为变更）
-- **状态**：第 0 步设计卡完成，待核对线放行
+- **状态**：🔎 自检通过，待独立验收（实现提交 `1b584505`）
 
 ---
 
@@ -234,12 +234,114 @@
 
 ## 需留意事项（告知）
 
-1. **新登记基线既有 Minor 台账 `D365`**：第 0 步核查 `G-46` 现行编译器行为时实测发现，类型集泛型形参 `<T: A | B>` 上所有候选均含同名可见同型字段时，表达式位 `v.x` / `v?.x` / `inc(mut v.x)`（走 `member_access.ts:407` `resolveTypeSetField`）均零诊断，但赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 而误报 `E0339`。已按实施 SOP §4.3 经 `ledger_seq.ts` 领号登记至 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d365)（`D365`），本单不修改编译器源码；`next/01 §3.3` 拟精准限定为“表达式位置直接访问字段 `x.f`（含 `x?.f` 与 `mut x.f` 实参）”并注明赋值左值 `x.f = v` 尚未接入（`D365`）。
-2. **`G-46` `spec_corpus` 缺口确认**：全量核查 `compiler/tests/spec_corpus/{E0339,E0345,E0519}/` 后确认 `E0345`（`E0345-N368`/`P99`）与 `E0519`（`E0519-N38..N40`/`P5`）均已有类型集字段访问用例，但 `E0339/` 缺少类型集任一候选缺失字段的反例；实施期拟补齐 `E0339-N199.jn` 与 `E0339-P58.jn`（含 `jrt` 实跑断言）1 对单分支语料。
-3. **`G-05` 阶段推进不关闭**：本单将 `next/04` 清零并纳入 `ZERO_DEBT_VOLUMES` 后，`G-05` 仍保持“待落地”状态（仅追加 `S2.8-3` 进展注记），待 `S2.8-4` 清零 `next/03` 后统一关闭。
+1. **新登记基线既有 Minor 台账 `D365`**：第 0 步核查 `G-46` 现行编译器行为时实测发现，类型集泛型形参 `<T: A | B>` 上所有候选均含同名可见同型字段时，表达式位 `v.x` / `v?.x` / `inc(mut v.x)`（走 `member_access.ts:407` `resolveTypeSetField`）均零诊断，但赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 而误报 `E0339`。已按实施 SOP §4.3 经 `ledger_seq.ts` 领号登记至 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d365)（`D365`），本单不修改编译器源码；`next/01 §3.3` 已按第 0 步核对补充 #3 写为第 1 条的例外（限定表达式位 `x.f` / `x?.f` / `mut x.f` 实参），并用中性措辞注明赋值左值 `x.f = v` 现行仍按第 1 条报 `E0339`、是否放开另由 `D365` 跟踪。
+2. **按第 0 步核对补充 #2 与实施 SOP §4.3 完成 1 项同触点连带修复**：在 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md#L126) `E0345` 行第 6 列（判定说明）末尾补半句 `G-46` / `next/01 §3.3` 字段类型不一致索引，不动码号、全名、级别、状态列，不动 `E0339` 行；`compiler/src/diagnostics/registry.gen.ts` 零字节变化，`diag-check` 退出码 `0`。
+3. **改 `next/00 §6.1` 后经 `grammar-sync` 仅刷新 3 份生成物头部 sha256 注释（按核对补充 #1 放行）**：实测 `git diff 8a5626f4..1b584505` 对三份生成物各仅 1 行增 / 1 行删（`compiler/GRAMMAR_CHECKLIST.md:4`、`compiler/src/grammar/jenny_grammar.spec.ts:3`、`compiler/src/syntax/index.gen.ts:3`，均为 `516835907524` → `76c39adf0626`），正文零字节变化。
+4. **`G-46` `spec_corpus` 缺口已补齐**：新增 `compiler/tests/spec_corpus/E0339/E0339-N199.jn`（类型集候选 `B` 缺字段 `x` 精确单报 `E0339`）与 `E0339-P58.jn`（全候选同名可见同型字段 `v.x`/`v?.x`/`mut v.x` 实参，`good()` 实跑断言 `42`），与既有 `E0345-N368`/`P99`、`E0519-N38..N40`/`P5` 构成三码闭环。
+5. **`G-05` 阶段推进不关闭**：本单将 `next/04` 清零并纳入 `ZERO_DEBT_VOLUMES` 后，`G-05` 保持“待落地”状态（仅追加 `S2.8-3` 进展注记），留待 `S2.8-4` 清零 `next/03` 后统一关闭。
 
 ---
 
 ## 流程摩擦
 
-1. **交接单 §2“不改四个 `*-sync` 生成物”与“改 `next/00 §6.1` 且 `grammar-check` 退出码 0”存在工具链口径冲突**：交接单 §2 要求不改四个 `*-sync` 生成物，但“用户已定 #3”要求删除 `next/00 §6.1 L432` 的 `arena fn（🔬…）` 且“完成标准 #2”要求 `grammar-check` 退出码 `0`；实际 `compiler/src/grammar/ebnf_sync.ts:488 & 1027` 对整份 `next/00` 计算 SHA-256 写入三份生成物头部注释并做字节级比对，改非文法区也必须运行 `grammar-sync` 刷新头部 sha256 注释。本步已对照 `git_commit.md` §7 写入“请验收线确认项 #1”请核对线放行此工程口径。
+1. **交接单 §2“不改四个 `*-sync` 生成物”与“改 `next/00 §6.1` 且 `grammar-check` 退出码 0”存在工具链口径冲突**（已于第 0 步上报，实施期按核对补充 #1 放行口径完成，本轮不重复上报）：`ebnf_sync.ts` 对整份 `next/00` 计算 sha256 写入三份生成物头部注释，已通过 `grammar-sync` 仅刷新头部 sha 注释解决。
+
+---
+
+## 1. 实施记录（遵循第 0 步设计卡与核对补充 #1～#6）
+
+### 1.1 提交清单
+
+| 提交短哈希 | 类型 | 内容概要 |
+| :---: | :--- | :--- |
+| `8f490071` | `docs(tasks)` | 第 0 步设计卡落盘 + 新登基线既有 Minor [`D365`](../../ledger/compiler.md#d365) |
+| `1b584505` | `docs(spec)` | 主变更实现：`next/04` 清理与 9 段规范化（拆段#8 为 2 块）+ `ZERO_DEBT_VOLUMES` 与 `spec_audit_tests.ts` 锁死 + `core/00`/`core/05`/`next/00 §6.1`/`next/01 §3.3`/`next/08 E0345` 跨卷对齐 + `grammar-sync` 仅刷 sha256 头 + `E0339-N199/P58` 语料 + `spec_gap_ledger.md` 与 `regression_catalog.md` 更新 |
+
+### 1.2 第 0 步核对补充落实逐条核对
+
+1. **核对补充 #1（`grammar-sync` 仅刷新三份生成物头部 sha256 注释）**：
+   - 仅修改 `docs/design/specs/next/00_syntax_and_control_flow.md` §6.1 L432（未碰 §1.2、§1.5、附录 A）；
+   - 运行 `cd compiler && node src/jenny.ts grammar-sync`，实测三份生成物 diff 行数：
+     - `compiler/GRAMMAR_CHECKLIST.md`：`+1 / -1`（仅第 4 行 `516835907524` → `76c39adf0626`）；
+     - `compiler/src/grammar/jenny_grammar.spec.ts`：`+1 / -1`（仅第 3 行 `516835907524` → `76c39adf0626`）；
+     - `compiler/src/syntax/index.gen.ts`：`+1 / -1`（仅第 3 行 `516835907524` → `76c39adf0626`）；
+   - 合计 `+3 / -3` 行，正文零字节变化，`grammar-check` 退出码 `0`。
+2. **核对补充 #2（SOP §4.3 连带修复 `next/08` `E0345` 判定列）**：
+   - 仅修改 `docs/design/specs/next/08_diagnostics_registry.md:126` `E0345` 行第 6 列末尾，追加“或表达式位置直接访问同名字段各候选字段类型不一致（`next/01 §3.3`，`D298` / `G-46`，2026-11-28 / 2026-12-02）”；不动码号、全名、级别、状态列，不动 `E0339` 行；`registry.gen.ts` 零变更，`diag-check` 退出码 `0`。
+3. **核对补充 #3（`next/01 §3.3` 措辞防矛盾与中性表述）**：
+   - 第 1 条加回指“（类型集约束形参 `<T: A | B>` 的表达式位字段投影例外见本节第 3 条）”；
+   - 第 3 条明确写成“本节第 1 条的例外”，限定表达式位 `x.f`、`x?.f`、`mut x.f` 实参，并对左值赋值 `x.f = v` 采用中性措辞“现行仍按本节第 1 条报 `E0339_UNKNOWN_MEMBER_OR_METHOD`，是否放开另由编译器台账 `D365` 跟踪”，零 `D5` 关键词。
+4. **核对补充 #4（`next/04 §6.6` `G-36` 补齐写入情形）**：
+   - 明确覆盖：① 直接对 `arena []T` / `arena(mut) []T` 的 `s[i]`、`for x in s`、`s[i] = v`、`s[i].f = v` 及单元素 `mut` 借用均须合法 `@safe("非空理由")`（否则 `E0329`，无前端 L0 免检），`for x in s` 登记 `active_slice_reads` 并持 `KR`；② 经 `s.get_mut()?` 得到的局部绑定 `m` 上 `m[i] = v` / `m[i].f = v` 及单元素 `mut` 借用走默认轨无需 `@safe`。
+5. **核对补充 #5（`core/00` `E0706` 退役注记与矩阵提示）**：
+   - L182、L503 移出 `E0706` 并注明原 `E0706` 已随 2026-11-22 `G-04` 退役、由 `E0709`（非 async 访问闭包返回禁视图）与 `E0704` 完整覆盖；L580 参照 L567/L583 改为退役划线行并注明码号不复用；
+   - §4.1 矩阵 `arena T` / `arena str` 各格翻 `✅` 时均保留“访问须 `get()?` 或 `@safe` 直访（next/04 §4.1）”提示；未动 `heap T` 行 `guard borrow T` 列 `⚠️` 及表头图例。
+6. **核对补充 #6（撤回变异 M2 定死）**：已按要求将段#8b（拆分后段#9）`expect=W0306` 改为 `expect=E0322` 并实测退出码 `1`，详见 §3.3。
+
+---
+
+## 2. 必做失败关闭防线清单落点对照（G4）
+
+| 编号 | 落点（文件:行号） | G4 提交态验证结论 |
+| :---: | :--- | :--- |
+| **FC-1** | `docs/design/specs/next/00_syntax_and_control_flow.md:432`；`compiler/GRAMMAR_CHECKLIST.md:4`、`compiler/src/grammar/jenny_grammar.spec.ts:3`、`compiler/src/syntax/index.gen.ts:3` | 三份生成物仅头部 sha 注释行各 `+1/-1`；`E1 grammar-check` 退出码 `0`（零漂移）；M3 撤回变异退出码 `1`。 |
+| **FC-2** | `docs/design/specs/next/08_diagnostics_registry.md:126` 及 5 卷规范 | `E2 diag-check`、`E3 attr-check`、`E26 builtin-check`、`E15 D2` 全为 `0` 违例。 |
+| **FC-3** | 5 卷规范全部章节号保持不变 | `E15 D1 = 20`（与基线 `20` 严格相等，零新增）；`next/04` `D1 = 0`。 |
+| **FC-4** | `docs/design/specs/next/04_arena.md` 全部 10 个代码块（段#0–#9，零 `fragment`） | 8 个正例块零诊断，段#4 `expect=E0322`、段#9 `expect=W0306` 严格匹配；`next/04` `D3 = 0, D3f = 0`；M1 / M2 撤回变异均退出码 `1`。 |
+| **FC-5** | `docs/design/specs/next/04_arena.md` 全文、`docs/design/specs/core/05_storage_classes.md:152`、`docs/design/specs/next/00_syntax_and_control_flow.md:432` | `next/04` `D5 = 0`（原 12）、`core/05` `D5 = 0`（原 1）、`next/00` §6.1 不再命中 `D5`（全库 `D5 69 → 55`）。 |
+| **FC-6** | `compiler/tools/spec_audit.ts:30-34`、`compiler/tests/surface/spec_audit_tests.ts:251-265` | `ZERO_DEBT_VOLUMES` 锁死 `next/07`/`next/05`/`next/04` 三卷；无参 & `--json` 均退出码 `0`；`E12` 31/31 全过。 |
+| **FC-7** | `compiler/tests/spec_corpus/E0339/E0339-N199.jn`、`compiler/tests/spec_corpus/E0339/E0339-P58.jn` | `E16 spec_corpus --strict` 2939 条（run `2917/2917` 通过）；`E0339-P58.jn` `jenny run --fn good` 实跑 `pass`。 |
+
+---
+
+## 3. 验证实测记录
+
+### 3.1 G2 先红实测（实现前加入零债门禁与语料）
+
+- `cd compiler && node tools/spec_audit.ts`：退出码 **`1`**，精准报告 `docs/design/specs/next/04_arena.md` **19 条** `[ZERO_DEBT]` 违例（`D3=6, D3f=1, D5=12`）；
+- `cd compiler && node tests/surface/run_tests.ts`：退出码 **`1`**（30/31 通过，第 31 项真实仓库零债自检按预期失败）；
+- `cd compiler && node tools/spec_corpus.ts --only E0339`：255 条命中，run `254/254` 通过；`node src/jenny.ts run tests/spec_corpus/E0339/E0339-P58.jn --fn good`：`✓ good：pass`。
+
+### 3.2 G4 提交态导出副本全量回归（提交 `1b584505`）
+
+在 `git archive HEAD` 干净导出副本执行 `(cd "$D/compiler" && node tools/regress.ts && node tools/regress.ts --catalog)`：
+
+- **全量 `regress.ts`**：**45 / 45 项全部通过**（总耗时 280.8 秒）：
+  - `E1` 文法真值源：`grammar-check` 通过，零漂移；
+  - `E2` 诊断登记：`diag-check` 通过（144 码 / 28 别名 / 26 panic 名）；
+  - `E3` 属性登记：`attr-check` 通过（11 属性）；
+  - `E12` 表面基线：**31 / 31** 通过；
+  - `E15` 规范审计：退出码 `0`，**183 条**（`D1 20、D2 0、D3 13、D3f 27、D4 68、D5 55`；`next/07`、`next/05`、`next/04` 三卷全部 `D1=D2=D3=D3f=D5=0`）；
+  - `E16` 规范语料：**2939 条**（run `2917/2917` 通过，gap 18，known 4，128/128 码覆盖）；
+  - `E19` 类型检查：`tsc 0 错误`；
+  - `E23` 参考执行·差分：接受且干净 617，健全性缺陷 `0（内存）/ 0（类型）`，审计缺陷 `0`；
+  - `E24` 差分模糊：健全性缺陷 `0（内存）/ 0（类型）`，审计缺陷 `0`；
+  - `E26` 内建登记：`builtin-check` 通过（56 类 / 3 错误 / 50 常量 / 511 方法）；
+  - `E37` 模块级状态守卫：16/16 一致；`E41` Arena 检查消除差分对抗：75 例分歧 0；`E42` 形式化预言机差分：`predicate 120/120, matrix 198/198 (formal_lags=0)`。
+- **`regress.ts --catalog`**：出处 310 个 ID，清单 310 个 ID，一致。
+
+### 3.3 G4 撤回变异实测（提交 `1b584505` 导出副本，3/3 全红）
+
+| 编号 | 变异动作（在 `git archive HEAD` 副本上执行） | 验证命令 | 实测退出码与摘要 |
+| :-: | :--- | :--- | :--- |
+| **M1** | 在 `next/04` 段#6 `fn intern_ident` 前恢复过时 `@safe("返回的 arena str 属于调用方持有的 arena")` | `cd "$D/compiler" && node tools/spec_audit.ts` | 退出码 **`1`**（`[ZERO_DEBT] docs/design/specs/next/04_arena.md:561 [D3] 段#6 干净解析但语义诊断 1 :: L566 W0307_UNUSED_SAFE_ATTR`） |
+| **M2** | 将 `next/04` 段#8b（拆分后段#9）围栏 `expect=W0306` 改为 `expect=E0322` | `cd "$D/compiler" && node tools/spec_audit.ts` | 退出码 **`1`**（`[ZERO_DEBT] docs/design/specs/next/04_arena.md:651 [D3] 段#9 expect 断言不符 :: 期望=[E0322] 实得=[W0306_ARENA_MUT_SLICE_NARROWING]`） |
+| **M3** | 篡改 `next/00 §6.1` L432 后不运行 `grammar-sync` | `cd "$D/compiler" && node src/jenny.ts grammar-check` | 退出码 **`1`**（报 3 份生成物头部 sha256 漂移：`jenny_grammar.spec.ts`、`index.gen.ts`、`GRAMMAR_CHECKLIST.md`） |
+
+---
+
+## 4. 修法性质汇总与没做 / 交接
+
+- **实现提交**：`1b584505`（第 0 步设计卡 + `D365` 登记：`8f490071`）
+- **声称关闭的台账与达成项**：
+  - `G-36`、`G-52`、`G-46`：已更新为“已修，待验收”（待验收线独立验收后标“已验收”）；
+  - `G-05`：已追加 `S2.8-3` `next/04` 清零进展注记，仍保持“待落地”至 `S2.8-4` 四卷全清后关闭；
+  - `next/04` 全部 15 处类①旧标与实质滞后条文清理、全部 9 段（拆分后 10 段）规范化并纳入 `ZERO_DEBT_VOLUMES`（受控五维全 `0`）；`core/00`、`core/05`、`next/00 §6.1`、`next/01 §3.3`、`next/08 E0345` 跨卷同步与 `E0339-N199/P58` 补齐。
+- **修法性质汇总**：
+  - **根本**：全部（5 项：直接修正各规范卷真值源条文与示例、由 `ZERO_DEBT_VOLUMES` 硬门禁锁死零回退、`grammar-sync` 自动同步真值源 sha、`E0339` 独立单分支语料锁死）；
+  - **补丁**：0 项；**临时措施**：0 项（无新增/退役临时措施）；
+  - **补丁指标**：本单未修改 `compiler/src/` 语义、降级或后端通道源码，按实施 SOP §4.1 第 4 条不适用 `patch_census.py`。
+- **已知未做的内容（按交接单 §2 边界）**：
+  - 未修改编译器源码，基线既有 Minor `D365`（类型集字段赋值左值 `v.x = n`）留后续排期；
+  - 未提前翻转 `next/04` 卷首成熟度为“现行”或翻转 `next/08` 诊断码状态列（留 `S2.8-Z`）。
+- **结论**：🔎 **自检通过，待独立验收**。
