@@ -1,0 +1,9 @@
+// case: E0207-N82
+// spec: core/01 §3、core/03 §3.3（P-37 BG2 / FC-3）：临时 String.from_str("hi").as_bytes() 返回视图逃逸报 E0207
+// expect: E0207
+// mode: run
+// milestone: M2
+
+fn bad() -> []u8 {
+  return String.from_str("hi").as_bytes()
+}

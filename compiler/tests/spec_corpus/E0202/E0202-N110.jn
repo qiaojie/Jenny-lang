@@ -1,0 +1,12 @@
+// case: E0202-N110
+// spec: core/01 §3、core/03 §3.2（BI1 方案 C / FC-3）：String.trim() 返回 str 视图保留 Place(s) 宿主冻结，t 存活期调用 s.clear 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M2
+
+fn bad() -> isize {
+  var s: String = String.from_str(" hi ")
+  val t: str = s.trim()
+  s.clear()
+  return t.len()
+}

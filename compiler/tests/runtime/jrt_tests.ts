@@ -2529,6 +2529,38 @@ test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口�
         rt.call(0.5, "clamp", [2.0, 1.0], S);
       },
     },
+    "String.byte_at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const s = rt.loc(rt.decl("s", rt.string("éa", S), true, S), [], S);
+        rt.call(s, "byte_at", [rt.int(3n, "isize")], S);
+      },
+    },
+    "str.byte_at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const s = rt.loc(rt.decl("s", rt.string("éa", S), true, S), [], S);
+        const sv = rt.asStr(s, S);
+        rt.call(sv, "byte_at", [rt.int(-1n, "isize")], S);
+      },
+    },
+    "literal.byte_at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const lit = rt.literal("🦀");
+        rt.call(lit, "byte_at", [rt.int(4n, "isize")], S);
+      },
+    },
+    "char.encode_utf8": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("u8", S), true, S), [], S);
+        rt.call(v, "push", [rt.int(0n, "u8")], S);
+        rt.call(v, "push", [rt.int(0n, "u8")], S);
+        const dst = rt.call(v, "as_slice", [], S);
+        rt.call(rt.char("🦀"), "encode_utf8", [dst], S);
+      },
+    },
   };
 
   const actualKeys = Object.keys(BUILTIN_PRECONDITIONS).sort();
@@ -2603,6 +2635,7 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
     "literal": { val: lit },
     "f32": { val: 1.5, hint: "f32" },
     "f64": { val: 1.5 },
+    "char": { val: rt.char("a") },
   };
 
   assert.deepEqual(
@@ -7995,6 +8028,98 @@ test("P-37 设计卡 FC-6/FC-7/FC-8/FC-9/FC-10：float_le 宿主失败关闭、I
       `gc_rt.defineGcType 必须拒绝已移除的 whitebox 容器 ${dead}`,
     );
   }
+});
+
+test("Builtin-Prep-2（FC-1/FC-5/FC-6/FC-7/FC-8/FC-9/FC-10）：StrError 真值派生、UTF-8 边界与 UAF/STALE_REF、char 前置失败关闭、旧字符串整数下标拒放", () => {
+  const rt = new Runtime();
+  rt.enter();
+
+  // FC-6：StrError 4 变体全由 BUILTIN_ERRORS_ALL 派生，declared_message / variant_name / error_code 准确
+  const expectedStrMsgs: Record<string, string> = {
+    InvalidUtf8: "byte sequence is not valid UTF-8",
+    InvalidUtf8Boundary: "byte range does not land on UTF-8 char boundary",
+    OutOfBounds: "byte slice range out of bounds",
+    DynamicLiteralPoolDisabled: "dynamic literal pool is not enabled",
+  };
+  for (const [vName, msg] of Object.entries(expectedStrMsgs)) {
+    const ev = rt.enumv("StrError", vName, []);
+    assert.equal(rt.text(rt.call(ev, "variant_name", [], S), S), vName);
+    assert.equal(rt.text(rt.call(ev, "declared_message", [], S), S), msg);
+    const code = rt.call(ev, "error_code", [], S) as { k: string; v: bigint };
+    assert.equal(code.k, "int");
+    assert.notEqual(code.v, 0n);
+  }
+
+  // FC-8：as_bytes() / trim() 保留宿主缓冲与 ArenaChunk 追踪，宿主失效后访问必抛 STALE_REF / UAF
+  const sLoc = rt.loc(rt.decl("s", rt.string(" é🦀a ", S), true, S), [], S);
+  const bView = rt.call(sLoc, "as_bytes", [], S);
+  const tView = rt.call(sLoc, "trim", [], S);
+  assert.equal((rt.call(bView, "len", [], S) as { v: bigint }).v, 9n);
+  assert.equal(rt.text(tView, S), "é🦀a");
+  assert.equal((rt.call(tView, "len", [], S) as { v: bigint }).v, 7n);
+  rt.call(sLoc, "clear", [], S);
+  expectViolation("STALE_REF", () => rt.call(bView, "len", [], S));
+  expectViolation("UAF", () => rt.text(tView, S));
+
+  rt.enter();
+  const aLoc = rt.loc(rt.decl("a", rt.arenaNew(rt.int(128n, "isize"), S), true, S), [], S);
+  const aStr = rt.call(aLoc, "alloc_str", [rt.literal(" 🦀 ")], S);
+  assert.equal((rt.call(aStr, "len", [], S) as { v: bigint }).v, 6n);
+  const aStrRes = rt.call(aStr, "get", [], S) as { ok: boolean; v: unknown };
+  assert.equal(aStrRes.ok, true);
+  const aGuard = rt.decl("ag", aStrRes.v as never, true, S);
+  const aStrView = rt.loc(aGuard, [], S);
+  const aBytes = rt.call(aStrView, "as_bytes", [], S);
+  const aTrim = rt.call(aStrView, "trim", [], S);
+  assert.equal((rt.call(aBytes, "len", [], S) as { v: bigint }).v, 6n);
+  assert.equal((rt.call(aTrim, "len", [], S) as { v: bigint }).v, 4n);
+  // 退出内层作用域 LIFO 释放 guard 与 arena，再读逃逸出的 aBytes / aTrim 须触发 UAF
+  rt.exit(S);
+  expectViolation("UAF", () => rt.call(aBytes, "len", [], S));
+  expectViolation("UAF", () => rt.text(aTrim, S));
+
+  // FC-9（核对补充）：字符串旧整数下标路径直接抛 TypeConfusion，严禁并存码点坐标
+  expectTypeConfusion(() => rt.index(rt.literal("é🦀a"), rt.int(0n, "isize"), S), "str[0]");
+
+  // FC-5：char.encode_utf8 对非切片 dst 抛 TypeConfusion，对不足缓冲抛 INDEX_OUT_OF_BOUNDS
+  expectTypeConfusion(() => rt.call(rt.char("🦀"), "encode_utf8", [rt.int(1n, "i64")], S), "char.encode_utf8(i64)");
+  // builtinPreconditionEntries 对非 char 宿主使用 dst.len() >= self.len_utf8() 须失败关闭
+  assert.throws(
+    () =>
+      builtinPreconditionEntries({
+        types: [],
+        errors: [],
+        consts: [],
+        constRows: [],
+        methods: [],
+        methodRows: [
+          {
+            rawHost: "`String`",
+            rawMethods: ["fake_enc"],
+            status: "`现行`",
+            stageText: "阶段 1",
+            stage: 1,
+            jniFile: "string.jni",
+            rawTypeParams: "—",
+            rawParams: "`(self, mut dst: []u8)`",
+            rawRet: "`isize`",
+            retView: null,
+            rawKind: "—",
+            rawContracts: "`requires dst.len() >= self.len_utf8()`",
+            contracts: ["requires dst.len() >= self.len_utf8()"],
+            specRef: "test",
+          },
+        ],
+        violations: [],
+      }),
+    /未识别的内建 requires 形态/,
+  );
+
+  // FC-7：String.from_utf8 对非切片抛 TypeConfusion
+  expectTypeConfusion(() => rt.callStatic("String", "from_utf8", [rt.int(1n, "i64")], S), "String.from_utf8(i64)");
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(0), [], "Builtin-Prep-2 jrt 单测退出应 0 泄漏");
 });
 
 console.log(`\n${passed} passed`);

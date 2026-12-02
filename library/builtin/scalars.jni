@@ -448,6 +448,13 @@
 | `char.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `char.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `char.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `char.from_u32` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `char.len_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `char.encode_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `char.is_ascii` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
+| `char.is_ascii_digit` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
+| `char.is_ascii_alphabetic` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
+| `char.is_ascii_whitespace` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
 | `[]T.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
 | `[]T.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
 | `[]T.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
@@ -1307,6 +1314,16 @@ impl char {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
+  pub fn from_u32(v: u32) -> char?
+  pub fn len_utf8(self) -> isize
+    ensures 1 <= result && result <= 4
+  pub fn encode_utf8(self, mut dst: []u8) -> isize
+    requires dst.len() >= self.len_utf8()
+    ensures result == self.len_utf8()
+  pub fn is_ascii(self) -> bool
+  pub fn is_ascii_digit(self) -> bool
+  pub fn is_ascii_alphabetic(self) -> bool
+  pub fn is_ascii_whitespace(self) -> bool
 }
 
 impl Eq for char { pub fn eq(self, other: char) -> bool }

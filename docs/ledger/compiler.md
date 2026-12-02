@@ -42,7 +42,7 @@
 | [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步，含 D276） |
 | [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 开放 | 与 D161/D162/D241 同单 |
 | [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步） |
-| [**D170**](#d170) | `jrt` 字符串长度与切片偏移按标量而非 UTF-8 字节计 | P-31 v2 复审 | runtime/jrt.ts | 🟡 Minor | 暂缓 | C99 后端前（挂账） |
+| [**D170**](#d170) | `jrt` 字符串长度与切片偏移按标量而非 UTF-8 字节计 | P-31 v2 复审 | runtime/jrt.ts | 🟡 Minor | 已修，待验收线关闭 | `Builtin-Prep-2` |
 | [**D190**](#d190) | 用户算符调用无 `implId` 注解，检查器外三处各自选提供者 | 用户算符设计卡 R2 | borrow_cfg / gen / jrt | ⚪ 结构债 | 开放 | 跟踪项（未派单） |
 | [**D218**](#d218) | 类型实参位关联常量被拒时一律报 `E0347`，原因不准 | D217 返工验收 | resolve/resolver.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D223**](#d223) | 泛型 trait 的 `impl` 方法签名未代入 trait 形参被误拒 | P-32 起草实测 | decl_rules.ts sigCompat | 🟡 Minor | 开放 | 另案（待排期） |
@@ -584,6 +584,7 @@
 - **状态轨迹**：
   - 开放（用户 2026-11-17：暂不修，挂账；原表行缺列截断于“否”，2026-11-26 整理台账补全）
   - → 2026-12-02：随标准库前置内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（`BG2`）纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-2` 同批排期（待 `P-37` 拍板后与 `as_bytes` / `from_utf8` 一并修复关闭）
+  - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-2`，根本修复：`jrt.ts` `StrBuf.bytes` + `arena_rt.ts` `ArenaStr.len` 全线统一为 UTF-8 字节长度与 UTF-8 码点边界校验（含 `len`/`builtinLenForPrecond`/`subSlice`/`slice`/`sub_string`/`arenaAllocStr`/`arenaSubSlice`/`makeSliceView`），`gen.ts` `forStmt` 三路径（`@safe arena`/`gc`/普通）改走 `rt.isTextVal` + `rt.strNextChar` UTF-8 字节游标，旧字符串整数下标路径以 `TypeConfusion` 失败关闭，`StrError` 改由 `BUILTIN_ERRORS_ALL` 单一真值派生；`p3_utf8_d170.jn` 与 `jrt_tests` #139、`exec_tests` #161～#162 全绿）
 
 ### D190
 

@@ -30,7 +30,7 @@ export interface BuiltinMethodInfo {
   readonly isAssocFn: boolean;
   readonly recvMode: "mut" | "own" | null;
   readonly isIter: boolean;
-  readonly retView: "selfIn" | "selfPlace" | null;
+  readonly retView: "selfIn" | "selfPlace" | "static" | null;
   readonly drops: "T" | "none" | null;
   readonly typeParams: readonly string[];
   readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
@@ -308,7 +308,14 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
             const isAssocFn = !(first?.isSelf === true);
             const recvMode = isAssocFn ? null : (first.mode ?? null);
             const rv = attrKv(bAttr, "ret_view");
-            const retView: "selfIn" | "selfPlace" | null = rv === "selfIn" || rv === "selfPlace" ? rv : null;
+            let retView: "selfIn" | "selfPlace" | "static" | null = null;
+            if (rv !== null) {
+              if (rv === "selfIn" || rv === "selfPlace" || rv === "static") {
+                retView = rv;
+              } else {
+                throw new Error(`builtin_index：方法 ${host}.${m.name} 含非法 ret_view = "${rv}"`);
+              }
+            }
             const drops = attrKv(bAttr, "drops") as "T" | "none" | null;
             const { typeParams, typeParamBounds } = extractBounds([...item.typeParams, ...m.typeParams]);
             push(methods, host, {

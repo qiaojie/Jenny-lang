@@ -60,8 +60,8 @@ export interface BuiltinSig {
   readonly sig: FnSig;
   /** 错误通道名（如 "BoundsError" / "StrError" / "CastError"），无错误通道为 null */
   readonly err: string | null;
-  /** 返回视图源："selfIn"=接收者带入视图源 / "selfPlace"=接收者自身位置；非视图返回为 null */
-  readonly retView: "selfIn" | "selfPlace" | null;
+  /** 返回视图源："selfIn"=接收者带入视图源 / "selfPlace"=接收者自身位置 / "static"=静态池；非视图返回为 null */
+  readonly retView: "selfIn" | "selfPlace" | "static" | null;
   /** 泛型类型形参的 Trait 约束（如 { T: ["Ord"] }） */
   readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
   readonly doc: string; // 规范出处

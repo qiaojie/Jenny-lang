@@ -1,0 +1,13 @@
+// case: E0106-N75
+// spec: core/01 §3、core/02 §3.5（P-37 BG2 / FC-2）：str.as_bytes()（含经 var String.as_str() 派生）产物带 !ro，写元素报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn bad() -> u8 {
+  var s: String = String.from_str("hi")
+  val v: str = s.as_str()
+  var b: []u8 = v.as_bytes()
+  b[0] = 65
+  return b[0]
+}

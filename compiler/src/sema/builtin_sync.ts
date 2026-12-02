@@ -102,7 +102,7 @@ export interface BuiltinMethodRow {
   readonly rawTypeParams: string;
   readonly rawParams: string;
   readonly rawRet: string;
-  readonly retView: "selfIn" | "selfPlace" | null;
+  readonly retView: "selfIn" | "selfPlace" | "static" | null;
   readonly rawKind: string;
   readonly rawContracts: string;
   readonly contracts: readonly string[];
@@ -122,7 +122,7 @@ export interface BuiltinMethodEntry {
   readonly params: readonly BuiltinParamSpec[];
   readonly retOk: string;
   readonly retErr: string | null;
-  readonly retView: "selfIn" | "selfPlace" | null;
+  readonly retView: "selfIn" | "selfPlace" | "static" | null;
   readonly contracts: readonly string[];
   readonly specRef: string;
   readonly isTargetAlias?: boolean;
@@ -539,8 +539,12 @@ export function parseBuiltinRegistry(md: string): ParsedBuiltinRegistry {
     const rawParams = r[6];
     const rawRet = r[7];
     const rvRaw = stripBackticks(r[8]);
-    const retView: "selfIn" | "selfPlace" | null =
-      rvRaw === "selfIn" ? "selfIn" : rvRaw === "selfPlace" ? "selfPlace" : null;
+    let retView: "selfIn" | "selfPlace" | "static" | null = null;
+    if (rvRaw === "selfIn" || rvRaw === "selfPlace" || rvRaw === "static") {
+      retView = rvRaw;
+    } else if (rvRaw !== "" && rvRaw !== "—") {
+      violations.push(`BUILTIN_METHODS ${r[0]}.${rawMethods.join("/")}：非法 retView 值 "${rvRaw}"`);
+    }
     const rawKind = stripBackticks(r[9]);
     const isIter = rawKind === "iter";
     const rawContracts = r[10];
@@ -699,6 +703,11 @@ export type BuiltinPrecondSpec =
       readonly rhsIndex: number;
       readonly lhsParam: string;
       readonly rhsParam: string;
+    }
+  | {
+      readonly kind: "slice_len_ge_self_utf8";
+      readonly argIndex: number;
+      readonly paramName: string;
     };
 
 export interface BuiltinPrecondEntry {
@@ -808,6 +817,17 @@ export function builtinPreconditionEntries(reg: ParsedBuiltinRegistry): Record<s
             throw new Error(`builtin-sync：${key} 的 requires 参数 (${lhsParam}, ${rhsParam}) 不在形参表 [${paramNames.join(", ")}] 中`);
           }
           rules.push({ kind: "float_le", lhsIndex, rhsIndex, lhsParam, rhsParam });
+        } else if (
+          host === BUILTIN_PRECOND_HOST.char &&
+          (m = /^([A-Za-z_]\w*)\.len\(\)\s*>=\s*self\.len_utf8\(\)$/.exec(body)) !== null
+        ) {
+          // 设计卡 FC-5：dst.len() >= self.len_utf8() 仅对 char 宿主识别；其他宿主继续失败关闭抛错
+          const pName = m[1]!;
+          const argIndex = paramNames.indexOf(pName);
+          if (argIndex < 0) {
+            throw new Error(`builtin-sync：${key} 的 requires 参数 ${pName} 不在形参表 [${paramNames.join(", ")}] 中`);
+          }
+          rules.push({ kind: "slice_len_ge_self_utf8", argIndex, paramName: pName });
         } else {
           throw new Error(`builtin-sync：${key} 含未识别的内建 requires 形态 "${body}"，请在 builtinPreconditionEntries 中显式分类（G-37 失败关闭）`);
         }
@@ -944,7 +964,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  readonly params: readonly GenBuiltinParam[];",
     "  readonly retOk: string;",
     "  readonly retErr: string | null;",
-    "  readonly retView: \"selfIn\" | \"selfPlace\" | null;",
+    "  readonly retView: \"selfIn\" | \"selfPlace\" | \"static\" | null;",
     "  readonly contracts: readonly string[];",
     "  readonly specRef: string;",
     "  readonly isTargetAlias?: boolean;",
@@ -997,7 +1017,8 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  | { readonly kind: \"index_lt_len\"; readonly argIndex: number; readonly paramName: string }",
     "  | { readonly kind: \"index_le_len\"; readonly argIndex: number; readonly paramName: string }",
     "  | { readonly kind: \"slice_start_len\"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string }",
-    "  | { readonly kind: \"float_le\"; readonly lhsIndex: number; readonly rhsIndex: number; readonly lhsParam: string; readonly rhsParam: string };",
+    "  | { readonly kind: \"float_le\"; readonly lhsIndex: number; readonly rhsIndex: number; readonly lhsParam: string; readonly rhsParam: string }",
+    "  | { readonly kind: \"slice_len_ge_self_utf8\"; readonly argIndex: number; readonly paramName: string };",
     "export interface GenBuiltinPrecondEntry {",
     "  readonly rules: readonly GenBuiltinPrecond[];",
     "  readonly ownArgs: readonly number[];",
@@ -1853,7 +1874,22 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       }
     }
     const rv = getAttrKv(bAttr, "ret_view");
-    const retView: "selfIn" | "selfPlace" | null = rv === "selfIn" || rv === "selfPlace" ? rv : null;
+    let retView: "selfIn" | "selfPlace" | "static" | null = null;
+    if (rv !== null) {
+      if (rv === "selfIn" || rv === "selfPlace" || rv === "static") {
+        retView = rv;
+        const isViewHost = meta?.ownership === "View";
+        const isLiteralHost = meta?.kind === "literal_str";
+        if (isViewHost && rv === "selfPlace") {
+          violations.push(`${fileName}: View 类型 ${fnLabel} 不得标 ret_view = "selfPlace"（应为 "selfIn"）`);
+        }
+        if (!isViewHost && !isLiteralHost && rv === "selfIn") {
+          violations.push(`${fileName}: 拥有容器 ${fnLabel} 不得标 ret_view = "selfIn"（应为 "selfPlace"）`);
+        }
+      } else {
+        violations.push(`${fileName}: 方法 ${fnLabel} 的 ret_view = "${rv}" 非法（仅限 "selfIn" | "selfPlace" | "static"）`);
+      }
+    }
     const dropsAttr = getAttrKv(bAttr, "drops");
 
     const typeParams: string[] = [];
