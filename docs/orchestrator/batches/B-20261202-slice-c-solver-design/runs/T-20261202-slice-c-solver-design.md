@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：64c7ddfc
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 42m47s（Agent 42m40s + 测试 7s）；消耗：agy 1.31M · claude 6.60M ($3.67)
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：64e8b1fb
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 49m3s（Agent 42m40s + 测试 6m23s）；消耗：agy 1.31M · claude 6.60M ($3.67)
 
 ## 状态迁移
 
@@ -19,13 +19,14 @@
 | 2026-12-02 15:52:26 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md |
 | 2026-12-02 17:31:31 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；两处都按规范和一致性改正 |
 | 2026-12-02 17:43:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 07979496 |
+| 2026-12-02 17:50:03 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-slice-c-solver-design |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 5s · regress --catalog 0s；合计 5s
-- skip_regress：生效：纯文档改动，主控未跑全量 regress
-- preflight：退出码 0；regress 跳过（skip_regress）；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- 预检分步耗时：preflight 6s · regress 6m10s · regress --catalog 0s；合计 6m16s
+- skip_regress：开关失效：skip_regress 已打开，但改动触及回归输入（8 个：docs/ledger/compiler.md、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d348_shell_cast_recv.jn、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/run_probes.sh、docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/s01_null_int_join.jn…），照常跑全量
+- preflight：退出码 0；regress 44/44；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 1s · regress --catalog 0s · 导出基准树 1s；合计 2s
 - regress --full --with-cli：（批次开关 skip_regress：改动 6 个文件都不在回归输入范围，主控未跑 42 项与 E16x）
 
