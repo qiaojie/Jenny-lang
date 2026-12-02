@@ -57,3 +57,19 @@
 - 【core/02 §3.5 措辞边界】只把末尾的“待用户裁定”一句替换成 Q2=A 的正式条款：句柄上的 weak/is_borrowed，以及既不是句柄、也不是 Arena 的接收者，作位置调用前缀 `.name()?` 时报 E0348_TYPE_NOT_PROVABLE。设计卡括注里打算写进的 Arena 接收者分流码（“p.get()?.f = v 报 E0324、其余方法报 E0339、arena str 报 E0323”）不要写进规范。现行条文只写了“经 get() 的只读借用不形成可写位置报 E0106”和“经只读 arena T 调 get_mut() 报 E0324”，把 arenaPlaceCallType 的实现行为写成规范，超出了 Q2 的裁定范围。如果实测发现规范和编译器在 Arena `get()?` 前缀上不一致，在 spec_gap_ledger 登记新条目交用户裁定，本单不解决。“不带 ? 报 E0105”可以写成说明性括注，前提是注明出处是 next/00 的 LValue/PlaceCall 文法。
 - 【卷首清理不要夸大】L12 的“回归前置条件”改写只写能核实的事实：① 附录 A 已拍板；② core/00 §6 与附录 B 第 8 条已关闭（core/00 附录 B 第 8 条已标 2026-10-25 关闭）。第 ③ 项“持证据回写定稿”写成“随 S2.8-Z 升格现行时收口”，不要说已经完成。L18“本次只改规范，不放开门禁”建议改成历史口吻（例如“当时只改规范；门禁已于 S2.2-1 放开，见上条”），不要整句删掉，这样 P-20 合入记录才完整。卷首成熟度仍写“候选”。
 - 【探针补充】spec_audit 门禁之外，用 `node src/jenny.ts check` 对段#3 的三个 E0202 反例和段#7 的 `expect=E0704` 块各跑一次真实 CLI，确认只报期望的码（例如 escape 不再额外带出 W0201）。E0348-N27、N28 和 P5 的头部注释写明 `spec: core/02 §3.5（G-50，2026-12-02 拍板）`，不要再引用“待用户裁定”。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实现提交**：`7f8cc39a`（`feat(spec+compiler)`）；任务日志：[`docs/log/tasks/T-20261202-s2-8-2-next05-closeout.md`](../log/tasks/T-20261202-s2-8-2-next05-closeout.md)
+- **核心产出**：
+  1. 同批落地 `Q1=A`～`Q4=A`（`G-49`～`G-51`）：修订 `next/05`（§5.1/§4.1/§5.2/卷首及全部 10 处类 ① 旧标 + 2 处 `D1` 引用）、`core/02 §3.5`、`next/08` `E0348`（按核对补充 #1/#5 维持注册表唯一全名 `E0348_TYPE_NOT_PROVABLE` 与 `.name()?` 语法，不越界写 Arena 分流码），运行 `diag-sync` 幂等，刷新 `E0348-N25`/`N26` 并新增 `E0348-N27`/`N28`/`P5`；同步 `defect_ledger.md` §D `RISK-1` 为 `已修`。
+  2. 完成 `next/05` 全部 8 段代码块拆分与补桩清零（段#3 拆 1 正例 + 3 独立 `expect=E0202`、段#6 拆 `checkout_ok` + `expect=E0112,W0201`、段#7 拆 `skip=m6` + `expect=E0704`、段#2 改 `text`、段#0/#1/#4/#5 正式化），将 `next/05` 纳入 `spec_audit.ts` `ZERO_DEBT_VOLUMES` 硬门禁并在 `spec_audit_tests.ts` 同步断言受控五维全 `0`。
+  3. 在 `compiler/tests/runtime/s2_8_bypass_tests.ts` 追加 4 组 `E0335` 绕检运行期后果测试与近邻正例（通过 `RuntimeOptions.strict` 切换默认/严格双模式，验证 `HANDLE_DESTROY_WITH_LIVE_GUARD`、`[LEAK] hobj S`、`FAULT_DURING_TEARDOWN`、`[FENCE_ESCAPE]` 及弱柄正例返回值 `"42"`）；经实测评估不将 `E0335` 纳入 `corpus.ts` `MEMORY_CODES`。
+  4. 更新 `spec_gap_ledger.md`（`G-49`～`G-51` 标“已修，待验收”并在 `G-50` 登记 `E0348_INVALID_LVALUE` 笔误纠偏与 `call_sig.ts:960/971` 文案残留退役时机；推进 `G-05`、`G-52`；按核对补充 #5 实测新登记 `G-53` Arena `p.get()?.f = v` `E0106` vs `E0324` 不一致交用户裁定）与 `regression_catalog.md` §1 基线。
+- **提交态验证实测（`7f8cc39a` 导出副本）**：
+  - 四个 `*-check` 全部零漂移；`spec_audit.ts` 退出码 `0`（全库 `204` 条，`next/05` `D1=0, D2=0, D3=0, D3f=0, D5=0`）；
+  - `node tools/regress.ts` **45 / 45 全部通过**（`E12` 31、`E15` 204、`E16` 2896 / `run 2874/2874`、`E19` 0 错误、`E20` 164、`E23`/`E24` 健全性缺陷 `0/0`），`--catalog` **310 / 310 一致**；
+  - `next/05` 全部 5 个 `expect=` 块经真实 CLI `node src/jenny.ts check` 复核精确匹配期望码；
+  - 导出副本撤回变异 **M1a**（`expect=E0704` → `E0345`）、**M1b**（恢复 `待用户裁定`）与 **M2**（撤回 `E0335` `gc` 环泄漏源）均以退出码 `1` 变红。
+- **未做边界**：不改编译器语义检查代码，暂不翻转 `next/05` 卷首成熟度与 `next/08` 诊断码状态列（留 `S2.8-Z` 统一执行）。

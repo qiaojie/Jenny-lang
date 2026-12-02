@@ -9,7 +9,7 @@
 - **交接单**：[`docs/handoff/T-20261202-s2-8-2-next05-closeout.md`](../../handoff/T-20261202-s2-8-2-next05-closeout.md)
 - **所属计划**：[`docs/plan/s2_8_promotion_plan.md`](../../plan/s2_8_promotion_plan.md) §2.2、§3.2 `S2.8-2`、§4.1（`Q1=A`、`Q2=A`、`Q3=A`、`Q4=A`）
 - **规范变更级别**：B 级规范缺陷裁定回填（`G-49`/`G-50`/`G-51` 已于 2026-12-02 由用户拍板，追认现行已验收编译器行为；同批更新 `next/05`、`core/02 §3.5`、`next/08` `E0348` 并跑 `diag-sync` + 补 `spec_corpus/E0348`；**不修改 `next/05` 卷首成熟度与 `next/08` 诊断码状态列**，留 `S2.8-Z` 统一翻转）
-- **状态**：第 0 步设计卡完成，待核对线放行
+- **状态**：🔎 自检通过，待独立验收（实现提交 `7f8cc39a`）
 
 ---
 
@@ -221,10 +221,93 @@
 
 ## 需留意事项（告知）
 
-1. **交接单/计划 `E0348` 全名与 `PlaceCall` 语法笔误纠偏**：`docs/plan/s2_8_promotion_plan.md` §4 `Q2`、`docs/ledger/spec_gap_ledger.md` `G-50` 与交接单将 `E0348` 误记为未登记全名 `E0348_INVALID_LVALUE` 且 `PlaceCall` 样例漏写 `?`；现行注册表（`next/08` L129）与编译器实际发出的是 `E0348_TYPE_NOT_PROVABLE`，且仅 `.name()?` 走 `PlaceCall`（无 `?` 报 `E0105`）。本单按真值源落地 `E0348_TYPE_NOT_PROVABLE` 与 `.name()?` 形态，不修改 `s2_8_promotion_plan.md` 历史拍板文本。
-2. **`MEMORY_CODES` 评估结论**：经全量语料实测（40 条 `E0335` 语料中 30 条将落入 `suspectedFalseReject`），`E0335` 不适合纳入 `compiler/src/backend/js/corpus.ts` 的 `MEMORY_CODES`，保留于 `s2_8_bypass_tests.ts` 专项验证。
-3. **`call_sig.ts:960/971` 历史文案残留**：本单严守“不改编译器语义检查代码”边界，未改动 `call_sig.ts:960/971` 中仍含“规范未规定其余写法的诊断码”的提示文案，留待后续触碰 `call_sig.ts` 时顺手改为引用 `core/02 §3.5`（`G-50`）。
+1. **交接单/计划 `E0348` 全名与 `PlaceCall` 语法笔误纠偏**：`docs/plan/s2_8_promotion_plan.md` §4 `Q2`、`docs/ledger/spec_gap_ledger.md` `G-50` 与交接单将 `E0348` 误记为未登记全名 `E0348_INVALID_LVALUE` 且 `PlaceCall` 样例漏写 `?`；现行注册表（`next/08` L129）与编译器实际发出的是 `E0348_TYPE_NOT_PROVABLE`，且仅 `.name()?` 走 `PlaceCall`（无 `?` 报 `E0105`）。本单按真值源与核对补充 #1 落地 `E0348_TYPE_NOT_PROVABLE` 与 `.name()?` 形态，并在 `G-50` 台账格内注明拍板原文差异，不修改 `s2_8_promotion_plan.md` 历史拍板文本。
+2. **`MEMORY_CODES` 评估结论**：经全量语料实测（40 条 `E0335` 语料中 30 条将落入 `suspectedFalseReject`），`E0335` 不适合纳入 `compiler/src/backend/js/corpus.ts` 的 `MEMORY_CODES`，保留于 `s2_8_bypass_tests.ts` 专项验证（核对补充 #3 同意）。
+3. **`call_sig.ts:960/971` 历史文案残留**：本单严守“不改编译器语义检查代码”边界，未改动 `call_sig.ts:960/971` 中仍含“规范未规定其余写法的诊断码”的提示文案，已按核对补充 #4 同步登记在 `spec_gap_ledger.md` `G-50` 格中，退役时机为下次触碰 `call_sig.ts` 时顺手改为引用 `core/02 §3.5`。
+4. **新登记规范缺口台账 `G-53`（Arena `p.get()?.f = v` 诊断码不一致）**：按核对补充 #5 实测，`p.get()?.f = 1`（`p: arena(mut) S` 与 `p: arena S`）在现行编译器 `compiler/src/verify/arena/arena_typing.ts:277–286`（`arenaPlaceCallType`）均报 `E0324_ARENA_WRITE_THROUGH_READONLY`，与 `core/02 §3.5` L297“经 `get()` 的只读借用不形成可写位置（`E0106`）”存在不一致（另 `arena` 非 `get_mut`/`get` 方法报 `E0339`、`arena str` 调 `.get_mut()?` 报 `E0323`）。已通过 `node tools/ledger_seq.ts alloc G 1 --task T-20261202-s2-8-2-next05-closeout` 领号登记为 **`G-53`** 交用户裁定，本单不解决。
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 1. 做了什么（含第 0 步核对补充全部 7 条落实）
+
+1. **`Q1=A`～`Q4=A` 裁定同批落地与 `next/05` 全量清理拆块（根本）**：
+   - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md)：
+     - 落实 `Q1=A`（`G-49`）：§5.1 第 2 条与卷首 L16 删去“`rcheck` 内只读方法调用”表述，明确隐式取读 guard 仅限清单对象的下标与字段访问路径，只读方法调用落入普通类型兼容判定报 `E0345`；
+     - 落实 `Q2=A`（`G-50`）：卷首 L16 按核对补充 #1 写明非白名单 `PlaceCall` 左值前缀统一报 `E0348_TYPE_NOT_PROVABLE`；
+     - 落实 `Q3=A`、`Q4=A`（`G-51`）：删去 §4.1 未编号的“只读借入写 guard 从未写入给出警告”承诺，撤出 §5.2 无设计的“另设禁 fallback 标注”语句；
+     - 清理全部 10 处类 ① 旧标（L4–5、L9、L12 第 ③ 项按核对补充 #6 写“随 `S2.8-Z` 升格现行时收口”、L18 按核对补充 #6 改为历史口吻保留完整 P-20 记录、L52、L393、L399、L420 删去已退役 `W0204`、L549、L599）与 2 处 `D1` 深层列表项引用（L342 改 `core/02 §3.1 第 5 条`、L375 改 `core/02 §3.1 第 6 条`）；卷首成熟度保持“候选”；
+     - 全部 8 个代码块清零：段#0 升格正式 `jenny`；段#1/#4/#5 补最小桩升格 `jenny`；段#2 伪签名改为 `text`；段#3 混写块拆为 1 个 `jenny` 正例 + 3 个独立 `jenny expect=E0202` 反例并包入函数体；段#6 混写块补桩拆为 `jenny` 正例 `checkout_ok` + `jenny expect=E0112,W0201` 反例 `checkout_bad`（按核对补充 #2 行内注释同步写明“报 `E0112`，且 `W0201` 不被消除”）；段#7 混写块拆为 `jenny skip=m6`（`async fn leak`）+ `jenny expect=E0704`（补桩 `static SESSION: handle Session = null`）。
+   - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md)：§3.5 L297 严格按核对补充 #5 措辞边界，仅将末尾“待用户裁定”替换为 `Q2=A` 正式条款（报 `E0348_TYPE_NOT_PROVABLE`，`.name()?` 形态，括注无 `?` 按 `next/00` 附录 A 报 `E0105`），不写入超出 `Q2` 范围的 Arena 接收者分流码。
+   - [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md)：L129 `E0348` 维持唯一全名 `E0348_TYPE_NOT_PROVABLE` 与状态 `现行` 不变，定义处补 `core/02 §3.5`，判定列补非白名单 `PlaceCall` 左值前缀条款；运行 `node src/jenny.ts diag-sync` 幂等，四项 `*-check` 全部零漂移。
+   - [`compiler/tests/spec_corpus/E0348/`](../../../compiler/tests/spec_corpus/E0348/)：刷新 `E0348-N25.jn`/`E0348-N26.jn` 头部注释，新增单分支语料 `E0348-N27.jn`（`o.weak()?.v = 3`）、`E0348-N28.jn`（`s.foo()?.v = 3`）及近邻合法正例 `E0348-P5.jn`（`o.get_mut()?.v = 9` 真跑断言 `r == 9`）。
+2. **`spec_audit` 硬门禁纳管与 `E0335` 绕检测试（根本）**：
+   - [`compiler/tools/spec_audit.ts`](../../../compiler/tools/spec_audit.ts)（L32）：`ZERO_DEBT_VOLUMES` 追加 `"docs/design/specs/next/05_handle_and_runtime_borrow.md"`。
+   - [`compiler/tests/surface/spec_audit_tests.ts`](../../../compiler/tests/surface/spec_audit_tests.ts)（L251–264）：真实仓库零债自检用例同步断言 `next/05` 受控五维全 `0`。
+   - [`compiler/tests/runtime/s2_8_bypass_tests.ts`](../../../compiler/tests/runtime/s2_8_bypass_tests.ts)（L33–49, L174–357）：通过 `load(..., { strict })` 切换严格模式（零新增模块级状态），追加 4 组 `E0335` 绕检运行期后果与近邻正例测试，覆盖 `gc` 强环（`W7 S6`）、句柄表顺序依赖链（`27/D-1`）、句柄载荷与 `heap dyn` 擦除反序析构、`rcheck` guard 入非树载体 `[FENCE_ESCAPE]` 及改存弱柄 `handle S` 近邻正例（返回 `"42"`）。
+3. **台账与回测清单同步**：
+   - [`docs/design/specs/tests/defect_ledger.md`](../../design/specs/tests/defect_ledger.md)（L521）：§D `RISK-1` 状态由 `风险` 更新为 `已修`。
+   - [`docs/ledger/spec_gap_ledger.md`](../../ledger/spec_gap_ledger.md)：`G-49`、`G-50`（含拍板原文笔误说明及 `call_sig.ts:960/971` 文案残留退役时机）、`G-51` 追加“已修，待验收”；`G-05`、`G-52` 追加 `S2.8-2` 推进记录；新登 `G-53`（Arena `p.get()?.f = v` `E0106` vs `E0324` 不一致，待用户裁定）。
+   - [`docs/design/specs/tests/regression_catalog.md`](../../design/specs/tests/regression_catalog.md)：同步 §1 `E2`、`E12`、`E15`、`E16`、`E20`、`E23`、`E24` 提交态实测基线。
+
+---
+
+## 2. 失败关闭防线逐号落点核对
+
+| 编号 | 落点（`文件:行号`） | 核验状态 |
+| :---: | :--- | :---: |
+| **FC-1** | `docs/design/specs/next/08_diagnostics_registry.md:129`、`core/02_ownership_and_borrowing.md:297`、`next/05_handle_and_runtime_borrow.md:16` | ✅ `diag-sync` 幂等，`diag-check` 与 `spec_audit` `D2=0` |
+| **FC-2** | `docs/design/specs/next/05_handle_and_runtime_borrow.md:386,423` | ✅ `spec_audit` `next/05` `D1=0` |
+| **FC-3** | `docs/design/specs/next/05_handle_and_runtime_borrow.md:128..595`（12 个 `jenny` 块 + 1 个 `text` 块） | ✅ `spec_audit` `next/05` `D3=0, D3f=0`；5 个 `expect=` 块真实 CLI 复核精确匹配 |
+| **FC-4** | `docs/design/specs/next/05_handle_and_runtime_borrow.md:4..660`、`core/02_ownership_and_borrowing.md:297` | ✅ `spec_audit` `next/05` `D5=0`、`core/02` `D5=0` |
+| **FC-5** | `compiler/tools/spec_audit.ts:30-33`、`compiler/tests/surface/spec_audit_tests.ts:251-264` | ✅ 无参/`--json` 退出码 `0`，M1a/M1b 变异退出码 `1` |
+| **FC-6** | `compiler/tests/spec_corpus/E0348/E0348-{N25,N26,N27,N28,P5}.jn` | ✅ 一分支一文件，`E16` 2896 条（`run 2874/2874`）全过 |
+| **FC-7** | `compiler/tests/runtime/s2_8_bypass_tests.ts:33-49,174-357` | ✅ 双前置校验 + 默认/严格双模式断言，`E20` 164 通过，M2 变异退出码 `1` |
+
+---
+
+## 3. 验证实测记录
+
+1. **G2 先红验证**（加入 `ZERO_DEBT_VOLUMES` 与 `spec_audit_tests.ts` 断言、未改 `next/05` 时）：
+   - `cd compiler && node tools/spec_audit.ts` → 退出码 **`1`**，`[ZERO_DEBT]` 精确拦截 `next/05` 17 条违例（`D1=2, D3=2, D3f=5, D5=8`）；
+   - `cd compiler && node tests/surface/run_tests.ts` → 退出码 **`1`**（第 31 项真实仓库零债断言失败）。
+2. **核对补充 #7 真实 CLI 复核（`node src/jenny.ts check`）**：
+   - `next/05` 全部 5 个 `expect=` 块：
+     - 段#3 `overwrite_locked`（`expect=E0202`）→ `exit=1, actual=[E0202_VIEW_INVALIDATION]`；
+     - 段#4 `move_locked_prefix`（`expect=E0202`）→ `exit=1, actual=[E0202_VIEW_INVALIDATION]`；
+     - 段#5 `escape`（`expect=E0202`）→ `exit=1, actual=[E0202_VIEW_INVALIDATION]`（确认不带出 `W0201`）；
+     - 段#9 `checkout_bad`（`expect=E0112,W0201`）→ `exit=1, actual=[E0112_UNKNOWN_ATTRIBUTE,W0201_GUARD_ESCAPE]`；
+     - 段#11 `static SESSION`（`expect=E0704`）→ `exit=1, actual=[E0704_CROSS_DOMAIN_SEND]`。
+3. **G4 导出副本提交态全量自检（实现提交 `7f8cc39a`）**：
+   - 命令：`D=$(mktemp -d) && git archive HEAD | tar -x -C "$D" && ln -s "$PWD/compiler/node_modules" "$D/compiler/node_modules" && (cd "$D/compiler" && node tools/regress.ts && node tools/regress.ts --catalog)`
+   - 结果：**45 / 45 项全部通过**（总耗时 208.5s），`--catalog` **310 / 310 一致**：
+     - `E1` `grammar-check`、`E2` `diag-check`（144 码 / 28 别名 / 26 panic 名）、`E3` `attr-check`（11 属性）、`E26` `builtin-check`（56 类 / 3 错误 / 50 常量 / 352 方法）：全部零漂移；
+     - `E12` `surface`：**31 通过**；
+     - `E15` `spec_audit`：退出码 `0`，**204 条**（`D1=20, D2=0, D3=19, D3f=28, D4=68, D5=69`），`next/05` 受控五维全 `0`（`D1=0, D2=0, D3=0, D3f=0, D5=0`）；
+     - `E16` `spec_corpus --strict`：**2896 条**（`run 2874/2874`、`gap 18`、`known 4`，覆盖 128/128 码）；
+     - `E19` `tsc`：0 错误；
+     - `E20` `exec_tests`：**164 通过**；
+     - `E23` `ref_exec`：接受且干净 607，健全性缺陷 `0/0`，审计缺陷 `0`；
+     - `E24` `fuzz`（种子 1 × 1000）：健全性缺陷 `0/0`，审计缺陷 `0`；
+     - `E37` `state_guard`：16 项一致，0 新增模块级状态。
+4. **撤回变异（导出副本上实测，每刀必红）**：
+   - **M1a**：将导出副本 `next/05` `expect=E0704` 改错为 `expect=E0345`，跑 `node tools/spec_audit.ts` → 退出码 **`1`**（`E15` 变红）；
+   - **M1b**：在导出副本 `next/05` 恢复 `此处待用户裁定`，跑 `node tools/spec_audit.ts` → 退出码 **`1`**（`E15` 变红）；
+   - **M2**：在导出副本 `s2_8_bypass_tests.ts` 注释掉 `a.next = a`（消除 `gc` 强环泄漏），跑 `node tests/runtime/exec_tests.ts` → 退出码 **`1`**（`E20` 变红）。
+5. **补丁指标**：本单未修改 `compiler/src/` 下的语义、降级或后端通道源码，按实施 SOP §4.1 第 4 条免跑 `patch_census.py`。
+
+---
+
+## 4. 没做 / 交接
+
+- **实现提交**：`7f8cc39a`（`feat(spec+compiler)`），后续日志与交接单汇总提交紧随其后。
+- **声称达成与关闭**：`G-49`、`G-50`、`G-51` 标为“已修，待验收”（待验收通过后由验收线标为“已验收”）；`G-05` 推进 `next/05` 清零并锁入 `ZERO_DEBT_VOLUMES`；`defect_ledger.md` §D `RISK-1` 翻为 `已修`；新登记 `G-53`（Arena `p.get()?.f = v` 诊断码不一致，待用户裁定）。
+- **修法性质汇总**：根本 3 项（规范裁定回填与真值源同步、`spec_audit` 硬门禁纳管、`E0335` 绕检双模式验证），补丁 0 项，临时措施 0 项（无新登记、无退役）。
+- **已知未做（按交接单 §2 范围边界留待后续切片）**：
+  - `next/05` 卷首成熟度仍为“候选”，`next/08` 中 `E0227`/`E0326`/`E0335`/`W0201`/`W0308` 与运行期故障状态列留 `S2.8-Z` 统一翻转；
+  - `call_sig.ts:960/971` 旧报错文案留待下次触碰该文件时同步改为引用 `core/02 §3.5`（已登记在 `G-50`）；
+  - 新登记 `G-53` 留待用户裁定后单独排期处理。
+
