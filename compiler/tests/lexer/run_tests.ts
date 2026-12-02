@@ -328,4 +328,29 @@ test("fence：.jn 文件整块作为代码段（无围栏，lineOffset=1）", ()
   assert.equal(r.segments[0].lineOffset, 1);
 });
 
+test("fence：S2.8-1 解析 expect= / expect=- / skip=m6 与非法属性落 unknownAttrs", () => {
+  const md = [
+    "```jenny expect=E0322,W0306",
+    "val a = 1",
+    "```",
+    "```jenny expect=-",
+    "val b = 2",
+    "```",
+    "```jenny skip=m6",
+    "async fn c() -> void {}",
+    "```",
+    "```jenny foo=bar skip=m99 expect=",
+    "val d = 4",
+    "```",
+  ].join("\n");
+  const r = extractSegments(md, "spec.md");
+  assert.deepEqual(r.diagnostics, []);
+  assert.equal(r.segments.length, 4);
+  assert.deepEqual(r.segments[0].expect, ["E0322", "W0306"]);
+  assert.equal(r.segments[0].unknownAttrs, undefined);
+  assert.deepEqual(r.segments[1].expect, []);
+  assert.equal(r.segments[2].skip, "m6");
+  assert.deepEqual(r.segments[3].unknownAttrs, ["foo=bar", "skip=m99", "expect="]);
+});
+
 console.log(`\n${passed} 个自检用例全部通过。`);

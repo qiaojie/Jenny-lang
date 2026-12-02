@@ -1,15 +1,15 @@
 # Jenny vNext 规范 · 07：栈动态分配（`new stack [n]T { fill: v }` → `[]T`：栈域动态尺寸扩展 / `alloca` 替代物）
 
-> **成熟度**：候选（2026-10-25 附录第 3、5 条拍板、08 号增量推演 0 🔴 后由草案升级；目录不代表成熟度，汇总见[总索引](../README.md) §2）
-> **2026-10-25 批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md)）：切片不可扩容；帧栈 `local_arena` 可扩容（64 位大段虚拟保留、按需提交；32 位按页追加）；只有内存耗尽与超过单次分配上限时 abort；`new stack` 视图不得跨 `.await`，`async fn` 的水位标记区间不得包含挂起点（ST-1）。
-> **层级**：vNext 候选（deferred 特性回归时的目标文本），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。**MVP 准出前编译器不实现本卷任何特性。本卷是评审与纸面推演对象，不是实现依据。**（**2026-11-02 例外**：总计划 [`../../../plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) 的 S2.1 条目授权实现本卷 §2、§3.1 同步函数部分、§4 与 §5 静态规则；§3.1 第 4 条 `async fn` 织入与 §5.1 跨 `.await` 检查随 S3.1，跨域/句柄交互随对应卷。）
-> **验证状态**：**全卷草案（slim 卷）**（历史记录；当前成熟度见上行“候选”。2026-10-26 [阶段报告独立评审](../../../tests/2026-10-25_vnext_maturation_stage_report.independent_review.md)重开本卷条目，处置计划 §6 的拍板结论已落地；升现行前须完成全量纸面推演（含全卷复审，[收口裁定单](../../../plan/archive/memory_closure_decisions.md)））——2026-10-23 第二轮用户拍板：local arena 从 Arena 概念中彻底移除、**蒸发为零新类型构造器**，原 [`./04_arena.md`](./04_arena.md) local 轨内容迁入本卷重述；帧级 save/restore 织入机制与循环迭代级折叠为誊写保留，API 形态与预算数值 🔬。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
+> **成熟度**：候选（同步条款已闭环，待 `S2.8-Z` 正式升格现行；跨 `.await` 条款随 v0.4 / M6 `async fn` 放开后生效；目录不代表成熟度，汇总见[总索引](../README.md) §2）
+> **2026-10-25 批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md)）：切片不可扩容；帧栈 `local_arena` 可扩容（64 位大段虚拟保留、按需提交；32 位按页追加）；原裁定写“内存耗尽与超过单次分配上限时 abort”（**2026-11-26 `G-37` 修订**：超单次分配上限与 `n < 0` 统一归入可恢复级故障 `BAD_LENGTH`，仅内存耗尽 `OUT_OF_MEMORY` 为致命级 abort，以 §2 第 4 条为准）；`new stack` 视图不得跨 `.await`，`async fn` 的水位标记区间不得包含挂起点（ST-1）。
+> **层级**：vNext 候选（同步子集已闭环），节内标注 L0（公理）/ L1（表面）/ L2（性能目标）。总计划 [`../../../plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md) `S2.1`（及 `G-37`）已完成本卷同步条款（§0–§2、§3.1 第 1–3 条、§3.2、§4、§5 同步部分、§6）的编译器实现与独立验收；§3.1 第 4 条 `async fn` 织入与 §5.1 跨 `.await` 检查【v0.4 / M6 `async fn` 放开后生效，当前处于 `E0109` 门禁内】，跨域/句柄交互随对应卷。
+> **验证状态**：同步条款已闭环（08 号推演、W1/W2 全量推演、K0 公理化与 `S2.1` 编译器实现均已独立验收；待 `S2.8-Z` 统一验收升格现行）。2026-10-23 第二轮用户拍板：local arena 从 Arena 概念中彻底移除、**蒸发为零新类型构造器**，原 [`./04_arena.md`](./04_arena.md) local 轨内容迁入本卷重述；帧级 save/restore 织入机制与循环迭代级折叠为誊写保留，定名、初始化语义与容量/失败处置均已关闭（见附录）。L2 性能数字一律为**目标值（待实测）**；每章附本节验证状态行。
 > **机制权威出处**：
 > - 拍板裁定：2026-10-23 第二轮第 1 条（local arena 蒸发为零新类型构造器，见 [`./04_arena.md`](./04_arena.md) §0.1 第 6 条）；
 > - 内存模型定位：[`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) §1 域表**栈行**（词法出口 LIFO 级联析构、σ 状态机零运行期成本、帧私有）——本卷不是独立存储域，是栈域的动态尺寸扩展；
 > - 视图公理承载：[`mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3（五条静态封锁公理）——逃逸/返回/冻结全部为其推论（§5），本卷不单独立法；
 > - 旧卷机制史证：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 轨道 1（`*in(local) T` 对比表、save/restore 织入、循环折叠）——只读证据存档，类型构造器形态已废止。
-> **回归前置条件**：① ~~本卷附录 🔬 清单逐项拍板~~（2026-10-25 完成；帧容量预算数值不再是语义项，入实测档）；② 跨 `.await` 规则经 08 号推演核验（2026-10-25）。
+> **回归前置条件**：① 附录 5 项已于 2026-10-25 全部拍板关闭（帧容量预算数值不再是语义项，入实测档）；② 跨 `.await` 规则经 08 号推演核验（2026-10-25），随 v0.4 / M6 `async fn` 放开后生效。
 > **MVP 边界衔接**：MVP 无栈动态分配（栈槽位尺寸编译期可知）；本卷与 MVP 不一致处以 MVP 裁定为准。
 > **命名纪律**：定名已由 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §4.1 拍板（2026-10-24，2026-10-25 S4 落地）：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头（上下文关键字），结果类型 `[]T` 是现行切片记号；附录第 1 条关闭。旧候选形态 `stack.alloc<T>(n)` 仅作史证。
 
@@ -36,12 +36,31 @@ core/00 §1 栈域行的分配前提是"槽位尺寸编译期可知"。本卷承
 - **动态尺寸批量临时存储**（大缓冲、变长 scratch、解析工作台）：`new stack [n]T { fill: v }` 产出 `[]T` 切片视图——分配在 TLS 线性帧栈 `local_arena` 上（可扩容，§3.1；替代危险的 `alloca` 并防止硬件调用栈溢出），词法寿命、LIFO 死亡、帧私有，与普通栈绑定同权；
 - **不是独立存储域**：无域级元数据结构、无运行期清理链、无复位 API；死亡触发 = 帧返回（§3 织入），死亡确定性谱系位置 = 栈域本档（core/00 §1 词法确定性最左端）。
 
-```jenny fragment
+```jenny
+struct Request {
+    hint: isize
+    body: []u8
+}
+struct Response {
+    code: u8
+}
+error ProcessError {
+    Invalid
+}
+fn fill_scratch(mut buf: []u8, body: []u8) -> void ! ProcessError {
+    if buf.len() > 0 && body.len() > 0 {
+        buf[0] = body[0]
+    }
+    return
+}
+fn build_response(buf: []u8) -> Response {
+    return Response { code: buf[0] }
+}
 fn process_request(req: Request) -> Response ! ProcessError {
     // 尺寸运行期可知的帧内临时缓冲：零新类型，产物是普通切片视图
-    val scratch: []u8 = new stack [req.hint]u8 { fill: 0 }   // Origin(scratch) = {LocalFrame}
-    fill_scratch(scratch, req.body)?
-    return build_response(scratch)                  // scratch 作只读实参：借用传参，合法
+    var scratch: []u8 = new stack [req.hint]u8 { fill: 0 }   // Origin(scratch) = {LocalFrame}
+    fill_scratch(mut scratch, req.body)?                     // 可写绑定经 mut 传参写入（§2 第 6 条）
+    return build_response(scratch)                           // scratch 作只读实参：借用传参，合法
 } // <--- 帧出口织入 jn_local_arena_restore(__mark)（§3）
 ```
 
@@ -72,17 +91,17 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 ### 3.1 帧级织入
 
-1. **物理载体**：每 OS 线程一条 TLS 线性帧栈 `local_arena`；分配 = 碰撞推指针（目标值：3 条指令，待实测）；
+1. **物理载体**：每 OS 线程一条 TLS 线性帧栈 `local_arena`；分配 = 碰撞推指针（3 条指令，目标值（待实测））；
    - **可扩容**（2026-10-25 用户裁定）：64 位目标保留一大段虚拟地址空间、按需提交物理页；32 位目标地址空间不足，按页追加，帧出口回拨时释放标记之后追加的页，并保留一页备用，避免在边界上反复申请释放；保留大小、页大小与备用策略入实测档；
 2. **入口织入**：编译器检测到函数体含 `new stack` 时，函数入口织入 `__mark = jn_local_arena_save()`；
 3. **出口织入**：全部退出边（`return` / `?` / 分支汇合）织入 `jn_local_arena_restore(__mark)`——整帧回拨，0 逐对象指令（追加页的释放见第 1 条）；子函数各自织入嵌套 `__mark_child`，返回时回拨，不破坏父帧水位（LIFO 天然嵌套）。
-4. **`async fn` 的标记区间不得包含挂起点**（2026-10-25，ST-1）：挂起期间同线程上其他纤程照常使用 `local_arena`，`StrandSerial` 纤程恢复时可能在另一 OS 线程；若出口才回拨，会把线程 1 的水位写到线程 2 的 `local_arena` 上。因此编译器在每个 `.await` **之前**回拨到本函数的标记（此时不可能有活的 `new stack` 视图，§5.1），恢复后重新取标记；同步函数不受影响。
+4. **`async fn` 的标记区间不得包含挂起点**（2026-10-25，ST-1；【v0.4 / M6 `async fn` 放开后生效，当前处于 `E0109` 门禁内】）：挂起期间同线程上其他纤程照常使用 `local_arena`，`StrandSerial` 纤程恢复时可能在另一 OS 线程；若出口才回拨，会把线程 1 的水位写到线程 2 的 `local_arena` 上。因此编译器在每个 `.await` **之前**回拨到本函数的标记（此时不可能有活的 `new stack` 视图，§5.1），恢复后重新取标记；同步函数不受影响。
 
 ### 3.2 `NeedsDrop` 元素的逐元素析构（2026-10-25 关闭：元素已限定 `TrivialCopy`）
 
-> **关闭说明**（2026-10-25 表面统一 S5）：§2 第 5 条把元素限定为 `TrivialCopy ∧ ¬IsView`，`NeedsDrop` 元素不再可能，下文的织入义务讨论仅作史证；帧出口恒为零析构指令。
+> **关闭说明**（2026-10-25 表面统一 S5）：§2 第 5 条把元素限定为 `TrivialCopy ∧ ¬IsView`，`NeedsDrop` 元素不再可能，帧出口恒为零析构指令。
 
-`TrivialCopy(T)`（如 `[]u8` scratch）出口零析构指令。`NeedsDrop(T)`（如 `new stack [n]String { fill: s }`）时，帧出口须在 `restore` 之前对 `[0..len)` 元素**逆序逐元素织入析构**——但 `len` 是运行期值，织入形态（运行期回 loop vs 逐 `new stack` 位点登记清理节点）为 🔬（附录第 4 条）。拍板前的规范口径：**允许 `NeedsDrop` 元素类型，析构义务存在，机制待定**。
+现行规范已将 `new stack` 元素限定为 `TrivialCopy(T) ∧ ¬IsView(T)`（§2 第 5 条），非平凡或含视图元素在编译期统一报 `E0310_NEW_STACK_ELEMENT_NOT_PLAIN` 拒绝。因此 `NeedsDrop(T)` 元素在合法程序中不可出现，帧出口 `jn_local_arena_restore(__mark)` 恒为零逐元素析构指令（2026-10-25 表面统一 S5 已拍板关闭原“运行期逆序逐元素织入析构”候选方案，见附录第 4 条）。
 
 ---
 
@@ -96,7 +115,7 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 ## 5. `Origin = {LocalFrame}` 与既有视图公理的覆盖论证（L0）
 
-> **本节验证状态**：覆盖论证按 2026-10-23 拍板（"逃逸禁令由 core/03 既有公理全覆盖"）书写；跨 `.await` 论证待 dry-run 对抗核验（附录第 5 条）。
+> **本节验证状态**：同步覆盖论证已随 `S2.1` 编译器实装与 35 号公理语料（`A6-N4`）闭环；跨 `.await` 规则已由 08 号推演核验关闭（2026-10-25，附录第 5 条），【v0.4 / M6 `async fn` 放开后生效，当前处于 `E0109` 门禁内】。
 
 旧 `E0209_LOCAL_ARENA_ESCAPE` 的四项禁令全部为推论，无需任何新规则：
 
@@ -107,9 +126,9 @@ fn process_request(req: Request) -> Response ! ProcessError {
 | 禁 `own` 移交外部容器 | 同上 + 范畴事实 | 切片视图是借用，无 `own` 形态 |
 | 禁跨 `.await` 挂起点 | **直接规则**（2026-10-25，ST-1）：`new stack` 视图不得跨 `.await` 存活，`E0203` | 见 §5.1 |
 
-### 5.1 跨 `.await`（2026-10-25 改为直接规则，08 号推演核验）
+### 5.1 跨 `.await`（2026-10-25 改为直接规则，08 号推演核验；【v0.4 / M6 `async fn` 放开后生效，当前处于 `E0109` 门禁内】）
 
-**规则**：`Origin` 含 `LocalFrame`（来自 `new stack`）的视图不得跨 `.await` 存活，违者报 `E0203`。原先把它当作寿命比较的推论，但 `new stack` 的内存在线程的 `local_arena` 上而不在帧内，视图与其他局部变量一起搬入异步帧时寿命比较并不必然失败，故写成直接规则。配套织入规则见 §3.1 第 4 条。
+**规则**（【v0.4 / M6 `async fn` 放开后生效，当前处于 `E0109` 门禁内】）：`Origin` 含 `LocalFrame`（来自 `new stack`）的视图不得跨 `.await` 存活，违者报 `E0203`。原先把它当作寿命比较的推论，但 `new stack` 的内存在线程的 `local_arena` 上而不在帧内，视图与其他局部变量一起搬入异步帧时寿命比较并不必然失败，故写成直接规则。配套织入规则见 §3.1 第 4 条。
 
 **背景论证**：跨越 `.await` 挂起点存活的局部变量必须搬入异步状态机帧 `<Fn>_Frame`（next/03 §3.3）——该帧的寿命**超过**当前 C 栈帧水位（挂起期间纤程让出，恢复时可能处于不同 OS 线程与不同 TLS `local_arena` 水位）。因此"让 `new stack` 视图跨 `.await` 存活"等价于"把 `Origin = {LocalFrame}` 的视图存入比源更长寿的位置（`<Fn>_Frame` 字段）"，由 `E0203` 寿命比较禁令**静态拒绝**。另有两条独立加固：(a) 恢复点所在线程的 `local_arena` 与分配时可能不是同一实例（纤程迁移），指针物理失效；(b) 挂起期间父帧链可能已返回并回拨水位，指向已回收区间。已由 08 号推演核验（附录第 5 条关闭）。
 
@@ -124,14 +143,14 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 ---
 
-## 附录：待拍板清单（🔬 汇总）
+## 附录：历史议题关闭记录
 
 > 全部条目指回 [`mvp/specs/core/00_memory_model.md`](../core/00_memory_model.md) 附录 B **第 3 条**（Arena 卷缺位登记的 local 轨残余）与**第 7 条**（视图 `Send` 归纳缺口）；[`./04_arena.md`](./04_arena.md) 附录 C 留有指向本卷的回链。2026-10-25 全部关闭。
 
-| # | 位置 | 待拍板项 |
+| # | 位置 | 议题与拍板关闭结论 |
 | :---: | :--- | :--- |
 | 1 | §2 / 页首 | ~~**定名与命名空间**~~ **已关闭（2026-10-24 `new` 提案拍板，2026-10-25 S4 落地）**：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头；旧候选 `stack.alloc<T>(n)`（intrinsic vs `std` 库函数之争）随之消解 |
-| 2 | §2.3 | ~~不再是语义项（2026-10-25）~~：帧栈可扩容后预算只剩单次分配上限（项目配置）；保留大小等入实测档。原文：**帧容量预算数值**：`local_arena` 虚拟预留大小（旧卷 64MB 仅为史证）、按需提交粒度、单帧/帧链预算上限——目标值待实测，指向 core/00 附录 B 第 3 条 |
-| 3 | §2.4/§2.5 | ~~已关闭（2026-10-25 用户裁定）~~：切片不可扩容、帧栈可扩容，内存耗尽与超上限 abort（§2 第 4 条）。原文：**超帧预算错误通道形态**：panic vs 签名错误通道 vs 编译期容量承诺（§2 候选 (a)/(b)/(c)），指向 core/00 附录 B 第 3 条。（后半“元素初始化语义”已于 2026-10-25 关闭：填充值必写，§2 第 5 条） |
-| 4 | §3.2 | ~~**`NeedsDrop` 元素帧出口逆序逐元素析构的织入义务**~~ **已关闭（2026-10-25）**：元素限定 `TrivialCopy ∧ ¬IsView`，`NeedsDrop` 元素不再可能 |
-| 5 | §5.1 | ~~已关闭（2026-10-25）~~：改为直接规则 + `async fn` 挂起点前回拨（§3.1 第 4 条、§5.1），08 号推演核验。原文：**与异步帧的交互（跨 `.await`）**：论证已写明（§5.1：`E0203` 寿命比较 + 帧绑定性 + TLS 水位失效三重拒绝），待下一轮 dry-run 构造对抗场景（挂起点跨 alloc、纤程迁移后恢复访问）核验静态拦截无漏，指向 core/00 附录 B 第 3 条 |
+| 2 | §2.3 | ~~不再是语义项（2026-10-25）~~：帧栈可扩容后预算只剩单次分配上限（项目配置）；保留大小等入实测档。原文：**帧容量预算数值**：`local_arena` 虚拟预留大小（旧卷 64MB 仅为史证）、按需提交粒度、单帧/帧链预算上限——目标值（待实测），指向 core/00 附录 B 第 3 条 |
+| 3 | §2.4/§2.5 | ~~已关闭（2026-10-25 用户裁定）~~：切片不可扩容、帧栈可扩容，失败按 §2 第 4 条分级（内存耗尽 `OUT_OF_MEMORY` abort，超上限/`n < 0` 报可恢复级 `BAD_LENGTH`，2026-11-26 `G-37` 统一）。原文：**超帧预算错误通道形态**：panic vs 签名错误通道 vs 编译期容量承诺（§2 候选 (a)/(b)/(c)），指向 core/00 附录 B 第 3 条。（后半“元素初始化语义”已于 2026-10-25 关闭：填充值必写，§2 第 5 条） |
+| 4 | §3.2 | ~~**`NeedsDrop` 元素帧出口逆序逐元素析构的织入义务**~~ **已关闭（2026-10-25）**：元素限定 `TrivialCopy ∧ ¬IsView`，`NeedsDrop` 元素不再可能（编译期报 `E0310`） |
+| 5 | §5.1 | ~~已关闭（2026-10-25）~~：改为直接规则 + `async fn` 挂起点前回拨（§3.1 第 4 条、§5.1），已由 08 号推演核验关闭（【v0.4 / M6 `async fn` 放开后生效，当前处于 `E0109` 门禁内】）。原文：**与异步帧的交互（跨 `.await`）**：论证已写明（§5.1：`E0203` 寿命比较 + 帧绑定性 + TLS 水位失效三重拒绝），指向 core/00 附录 B 第 3 条 |
