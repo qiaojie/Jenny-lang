@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：e3a8e49b
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 30m41s（Agent 30m34s + 测试 7s）；消耗：agy 566.9k · claude 6.60M ($3.67)
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：64c7ddfc
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 42m47s（Agent 42m40s + 测试 7s）；消耗：agy 1.31M · claude 6.60M ($3.67)
 
 ## 状态迁移
 
@@ -18,6 +18,7 @@
 | 2026-12-02 15:42:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（按批次开关跳过全量 regress），已推送 orch/T-20261202-slice-c-solver-design |
 | 2026-12-02 15:52:26 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md |
 | 2026-12-02 17:31:31 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；两处都按规范和一致性改正 |
+| 2026-12-02 17:43:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 07979496 |
 
 ## 主控实测
 
@@ -35,6 +36,10 @@
 - 候选台账中 D295 已随 G-41 验收待归档；D250 在 HEAD 上跑原探针已全报预期 E0340（疑由 post_inst.ts 顺手根治），建议后续核实关账。
 - A.5 实测确认 D282、D331、D327 三条 TyCoverageError 崩溃与本重构同根，建议随切片 C 一并关闭，避免另开小单重复修。
 - 刚合入的 S2.8-0 盘点方案在 Q1–Q4 取推荐方案时零编译器前端改动，设计卡 D.3 推荐切片 C 与 S2.8 并行推进以缩短 C99-0 关键路径。
+- 用户决策 Q1 选 A 两项改正已落入预期差异白名单：S-3（s03 壳内元组+浮点合流 E0345→E0313）归 C-2，S-5 / D347（比较位泛型 null 实参误收→E0345）归 C-3。
+- A.5 同根关闭清单随 D347（C-3）与 D348（C-2，CastExpr 四壳接收者 TyCoverageError）加入由 6 条更新为 8 条（D41/D139/D308/D282/D331/D327/D347/D348），严禁为这 5 条衍生项另开小单重复修。
+- 已在 C-3 预期差异白名单预先注记不同根 D318 的语句位预警：C-3 落地后 D318 语句位可能由 TyCoverageError 转为失败关闭 E0348，实施时须单独核对且不关闭 D318。
+- 纯文档返工未修改台账（D347/D348 已由首轮验收 3f5c29e5 登记在 docs/ledger/compiler.md，待 C-2/C-3 代码实施后关闭）；D250 实测已修与 D295 待归档同首轮告知项。
 
 ## 流程摩擦
 

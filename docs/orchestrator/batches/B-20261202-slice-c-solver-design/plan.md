@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -96,6 +96,12 @@
 - **做了什么**：用户拍板选择 A（resume）：两处都按规范和一致性改正。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md](decisions/T-20261202-slice-c-solver-design_Q1.md)
+
+#### 步骤 5：返工修改（第 1 轮）（2026-12-02 17:43:42 +09:00）
+
+- **做了什么**：已按您拍板的 Q1 选 A 和首轮评审意见把切片 C 设计卡修订到 v2（061d7ce9），并同步更新了任务日志和交接汇总（07979496）：① S-3（壳内元组+浮点合流统一报 E0313）归入 C-2 白名单，S-5 / D347（比较位泛型 null 实参报 E0345）归入 C-3 白名单并随 C-3 关闭；② 修好了合一表 ?null 行与 errored 防叠报规则，对齐 s01/s02 实测且不再叠报 E0312；③ 补齐了 B.5 诊断条数口径（含 s04 重复级联 2→1 的核实边界）；④ 把 noteCall/noteCtor 计数改回了实测的 21，删除了“规避 patch_census 正则”的表述并如实写出 Map / 线性数组两套计账口径；⑤ 在 A.5 补入 D347 与 D348（随 C-2 关闭，切片 C 预计关闭台账更新为 8 条），并预先在 C-3 白名单注记 D318 语句位预警。纯文档改动，docs_audit 零断链、preflight 全过，请交验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m6s · 测试耗时 0s · Token 739.3k（in 678.0k / out 61.3k / think 13.9k / cache 4.40M） · 2 轮
+- **相关产出**：提交 `07979496` · [docs/log/tasks/T-20261202-slice-c-solver-design.md](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -103,16 +109,20 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 30m41s（Agent 30m34s + 测试 7s）
-- **累计 Token 与费用**：agy 566.9k · claude 6.60M ($3.67)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 42m47s（Agent 42m40s + 测试 7s）
+- **累计 Token 与费用**：agy 1.31M · claude 6.60M ($3.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - r15-s4-accepted 标签在本仓库实测存在（9a19db58 → 3acaaf60，代码同 8b6fb48b），设计卡 A.3 已直接基于该标签实测 patch_census。
   - SH/ 控制流矩阵在 B2b 补入 8 个浮点族接受格后实测为 88 格全绿（源码注释仍写 80 格）。
   - 候选台账中 D295 已随 G-41 验收待归档；D250 在 HEAD 上跑原探针已全报预期 E0340（疑由 post_inst.ts 顺手根治），建议后续核实关账。
   - A.5 实测确认 D282、D331、D327 三条 TyCoverageError 崩溃与本重构同根，建议随切片 C 一并关闭，避免另开小单重复修。
   - 刚合入的 S2.8-0 盘点方案在 Q1–Q4 取推荐方案时零编译器前端改动，设计卡 D.3 推荐切片 C 与 S2.8 并行推进以缩短 C99-0 关键路径。
+  - 用户决策 Q1 选 A 两项改正已落入预期差异白名单：S-3（s03 壳内元组+浮点合流 E0345→E0313）归 C-2，S-5 / D347（比较位泛型 null 实参误收→E0345）归 C-3。
+  - A.5 同根关闭清单随 D347（C-3）与 D348（C-2，CastExpr 四壳接收者 TyCoverageError）加入由 6 条更新为 8 条（D41/D139/D308/D282/D331/D327/D347/D348），严禁为这 5 条衍生项另开小单重复修。
+  - 已在 C-3 预期差异白名单预先注记不同根 D318 的语句位预警：C-3 落地后 D318 语句位可能由 TyCoverageError 转为失败关闭 E0348，实施时须单独核对且不关闭 D318。
+  - 纯文档返工未修改台账（D347/D348 已由首轮验收 3f5c29e5 登记在 docs/ledger/compiler.md，待 C-2/C-3 代码实施后关闭）；D250 实测已修与 D295 待归档同首轮告知项。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线评审要点”要求报告写到 docs/tests/<日期>_slice_c_solver_design_review.md，验收提示词固定为 docs/tests/2026-12-02_slice_c_solver_design_acceptance.md，两处口径冲突；本线按提示词（编排器收单口径）落盘。
 <!-- ORCH:END:human_summary -->
