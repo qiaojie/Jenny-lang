@@ -147,6 +147,12 @@
 | [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 开放 | 待用户裁定（是否列入切片 C `C-2` 白名单） |
 | [**D350**](#d350) | 两个包对同一类型各自实现不同 Trait 的同名方法（调用方包 `impl Mine for i64 { fn tag }` 与依赖包 `impl PrivTrait for i64 { fn tag }`）时 `check` 零诊断，`jrt` 运行期按“宿主类型 + 方法名”分派到错误实现（依赖包内部调用取到调用方包的方法），`.jni` 契约也套到另一实现上；单包内同形写法报 `E0317` | `T-20261202-std-prep-frontend` 验收探针 `h02` / `h02b` / `h02c`（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | backend/js/gen.ts 方法表与调用分派、decl_check 跨包重叠判定 | 🟡 Minor | 开放 | 待排期（与 `D341` 扩展 Trait 分派同簇） |
 | [**D351**](#d351) | 内建 `str` 上的用户 Trait 方法：字面量初值的 `str` 绑定（`val s: str = "hello"; s.loud()`）`check` 零诊断，`jrt` 运行期报 `illtyped：未定义的方法 str.loud`（`recvNode` 未把裸 JS `string` 归为 `str`） | `T-20261202-std-prep-frontend` 实施日志告知项第 4 条，验收探针 `h12.jn` 复现（[报告](../tests/2026-12-02_std_prep_frontend_acceptance.md)） | runtime/jrt.ts `recvNode` | 🟡 Minor | 开放 | `Builtin-Prep-3`（随 `D341` 内建扩展 Trait 分派同批） |
+| [**D352**](#d352) | 故障退栈期外层函数 `try/finally` 已弹影子帧（`gcShadowPop`），但外层 `rt.scopes` 里的 `gc` 局部槽尚未由 `unwindForFaultTeardown` 析构；后续析构钩子内 `new gc` 触发安全点审计时，报 `[GC_AUDIT_MISSED_ROOT]`（真实追踪式 GC 下会误回收外层存活 `gc` 对象导致 UAF） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（16 次命中，如 `x1_hook_fault_epilogue` / `p7` / `h07_lwrite_field` / `h02_handle_hook`；`develop` 基线既有） | backend/js/gen.ts 异常出口弹帧时机与 `run.ts`/`jrt.ts` 故障退栈次序 | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
+| [**D353**](#d353) | 析构钩子在 `dropDetachedCells` / 字段覆写 / 句柄析构路径抛可恢复故障中断时，某 `gc` 对象未释放 `rc` 却已脱离 `inFlightOwners`，后续析构钩子再 `new gc` 触发审计报内部断言 `GC_AUDIT_TRUTH_INCONSISTENT [漏记(TrueTotalInDeg < rc)]` | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（42 次命中，如 `v1_stack_truncate` / `h05_box_closure` / `h02_handle_hook` / `p03_ret_ensures`；`develop` 基线既有） | runtime/jrt.ts `dropDetachedCells` / 异常退出 `inFlightOwners` 与 `rc` 释放 | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
+| [**D354**](#d354) | 故障路径 `new stack` 帧栈缓冲 `stackbuf` 未随 `unwindForFaultTeardown` 释放，可恢复故障完整拆除后泄漏（`[LEAK] stackbuf stack[]`） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（22 次命中，如 `E0106-P9.jn`；`FC-4` 故障后置泄漏守卫检出，`develop` 基线既有） | runtime/jrt.ts `unwindForFaultTeardown` / `stackbuf` 帧栈回滚 | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
+| [**D355**](#d355) | `Vec` / `SlotBuf` 析构（`dropValue`）调用 `dropDetachedCells` 时底层缓冲区释放不在 `finally` 中（`jrt.ts:5211`），任一元素析构钩子抛可恢复故障即跳过释放 `buf`，导致容器缓冲区泄漏（`[LEAK] buf Vec<...>` / `SlotBuf`） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（27 次命中，如 `v6_vec_scope_exit` / `h01_slotbuf_hook`；`FC-4` 故障后置泄漏守卫检出，`develop` 基线既有） | runtime/jrt.ts `dropValue`（`vec`/`slotbuf` 缓冲区释放） | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
+| [**D356**](#d356) | 带用户 `drop` 钩子的结构体或句柄对象在钩子内抛可恢复故障时，`jrt` 直接跳出而未继续执行合成析构第 2 阶段释放剩余字段/堆盒/句柄载荷（`[LEAK] box`/`inst`/`hobj`），违背 `core/04 §7.6`（17/D-3） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（56 次命中，如 `E0517-P2.jn` / `h02_phases` / `h03_nested_variants` / `v8_array_scope_exit`；`FC-4` 故障后置泄漏守卫检出，`develop` 基线既有） | runtime/jrt.ts `dropValue` / 钩子异常后第 2 阶段字段合成析构 | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
+| [**D357**](#d357) | 可空托管闭包字段 `gc? fn() -> void` 调用 `.take()` 时 `jenny check` 零诊断接受，`jrt` 运行期报类型混淆 `illtyped：jrt：gc fn 上没有内建方法 take`（`jrt.ts:3455,7465,7567`） | `T-20261202-fuzz-gc-fault-ops` 3×3000 `--gc-fault` 实测（8 次命中，如 `W0308-P4`/`N12`/`N15`/`N16` 经 G2 变异；`develop` 基线既有） | runtime/jrt.ts `gc fn` 可空方法分派（`.take()`） | 🔴 Major | 开放 | 待用户排期（Wave 3 / `S2.8-Z` 前清障） |
 
 ## 条目详情
 
@@ -2106,6 +2112,79 @@
 - **修法 / 关闭条件**：`jrt` 接收者宿主判定把裸 `string` 归为 `str`，与视图形态同判；`h12.jn` 运行通过并补 `exec_tests` 用例。涉及 `compiler/runtime/*`，与 `D341` 的内建扩展 Trait 分派同批处理
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 验收 `T-20261202-std-prep-frontend` 登记；基线既有，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
+
+### D352
+
+> **故障退栈期外层影子帧早于 `rt.scopes` 弹出，后续钩子分配触发 `GC_AUDIT_MISSED_ROOT`**
+
+- **来源**：2026-12-03 `agy-code` 在 `T-20261202-fuzz-gc-fault-ops` 实施期跑 3×3000 `--gc-fault` 新种子实测检出（16 次命中，种子含 `x1_hook_fault_epilogue.jn`、`p7.jn`、`h07_lwrite_field.jn`、`h02_handle_hook.jn`；`develop` @ `3b0c1b13` 基线既有）
+- **归属**：`compiler/src/backend/js/gen.ts`（函数体 `try/finally` 异常退出立即 `gcShadowPop`）与 `compiler/src/backend/js/run.ts` / `runtime/jrt.ts`（外层局部槽延至 `runOneInner` 捕获异常后才经 `unwindForFaultTeardown` 逐帧析构）的时序脱节
+- **运行违例**：是（GC 审计违例 `[GC_AUDIT_MISSED_ROOT]`；真实追踪式 GC 下会在钩子分配安全点漏扫外层存活 `gc` 槽导致误回收 / UAF）
+- **现象**：外层函数持有 `gc` 局部槽（如 `anchor` / `k` / `keep`），子调用或局部析构抛可恢复故障时，外层函数 `finally` 先弹出影子帧，随后故障展开期间内层或同层析构钩子执行 `new gc` 触发审计，真值侧发现外层 `scope[3].anchor` 仍存活但影子帧已不存在，报 `[GC_AUDIT_MISSED_ROOT] 直接根对象 ...（真实持有槽 scope[3].anchor）未被影子帧或复合根登记`
+- **修法 / 关闭条件**：统一故障展开与影子帧弹出次序——本帧 `unwindTo`（或局部析构展开）必须先于本帧 `gcShadowPop` 完成，保证任意钩子分配安全点上凡仍在 `rt.scopes` 存活的 `gc` 槽必在对应影子帧中；补 `E20` 回归锁，并用 `fuzz --gc-fault` 复测清零
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
+
+### D353
+
+> **析构钩子抛故障中断 `dropDetachedCells`/覆写后 `gc` 对象未释 `rc` 且脱离 `inFlightOwners`，后续审计报 `GC_AUDIT_TRUTH_INCONSISTENT`**
+
+- **来源**：2026-12-03 `agy-code` 在 `T-20261202-fuzz-gc-fault-ops` 实施期跑 3×3000 `--gc-fault` 新种子实测检出（42 次命中，种子含 `v1_stack_truncate.jn`、`h05_box_closure.jn`、`h02_handle_hook.jn`、`p03_ret_ensures.jn`；`develop` @ `3b0c1b13` 基线既有）
+- **归属**：`compiler/runtime/jrt.ts` `dropDetachedCells` / 覆写与句柄析构异常退出路径
+- **运行违例**：是（`jrt` 内部断言崩溃：`GC_AUDIT_TRUTH_INCONSISTENT: 对象 Node#2 rc=1 != TrueTotalInDeg=0 [漏记(TrueTotalInDeg < rc)]`，实质为故障中断后 `rc` 永久泄漏与真值不变量破坏）
+- **现象**：包含 `gc` 字段与带钩子字段的聚合值在 `Vec.truncate` / 局部析构 / 句柄析构中，钩子抛出可恢复故障导致后续同批或同对象其余 `gc` 字段未完成 `gcRelease`，但承载它们的 `inFlightOwners` 帧已被 `finally` 弹出，后续再进入 `new gc` 审计点即触发真值守恒内部断言
+- **修法 / 关闭条件**：保证在单次可恢复故障中断时，所有尚未析构的脱离元素与同宿主剩余 `gc` 字段继续按 `core/04 §7.6` 完成清理释放（并在清理期间保持 `inFlightOwners` 镜像登记直到释放结束，二次故障才立即中止），补 `E18`/`E20` 锁并用 `fuzz --gc-fault` 复测清零
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
+
+### D354
+
+> **故障路径 `new stack` 帧栈缓冲 `stackbuf` 未随 `unwindForFaultTeardown` 释放**
+
+- **来源**：2026-12-03 `agy-code` 在 `T-20261202-fuzz-gc-fault-ops` 实施期跑 3×3000 `--gc-fault` 新种子实测检出（22 次命中，种子 `E0106/E0106-P9.jn` 经 F1/F4/F5 故障注入；由 `FC-4` 故障后置泄漏守卫捕获，`develop` @ `3b0c1b13` 基线既有）
+- **归属**：`compiler/runtime/jrt.ts` `unwindForFaultTeardown`（`:4055`）与 `stackbuf` 帧栈分配（`:4132`）
+- **运行违例**：是（内存泄漏：`[LEAK] stackbuf stack[] 结束时仍存活`）
+- **现象**：函数内通过 `new stack [n]i64 { fill: 0 }` 分配帧栈缓冲后触发可恢复故障（如除零、越界、溢出），故障展开调用 `unwindForFaultTeardown` 时未回收作用域关联的 `stackbuf` 资源，导致可恢复故障完整拆除后 `stackbuf` 泄漏
+- **修法 / 关闭条件**：让 `unwindForFaultTeardown` 与正常 `exit()` 共用同一作用域资源释放入口回收 `stackbuf`（含关联视图失效标记），补 `E18`/`E20` 用例验证故障路径 0 `stackbuf` 泄漏
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
+
+### D355
+
+> **`Vec` / `SlotBuf` 元素析构钩子抛故障时跳过释放底层缓冲区 `buf`**
+
+- **来源**：2026-12-03 `agy-code` 在 `T-20261202-fuzz-gc-fault-ops` 实施期跑 3×3000 `--gc-fault` 新种子实测检出（27 次命中，种子含 `v6_vec_scope_exit.jn`、`h01_slotbuf_hook.jn`；由 `FC-4` 故障后置泄漏守卫捕获，`develop` @ `3b0c1b13` 基线既有）
+- **归属**：`compiler/runtime/jrt.ts` `dropValue` 的 `vec`/`slotbuf` 分支（`:5211`）
+- **运行违例**：是（内存泄漏：`[LEAK] buf Vec<Wrap> 结束时仍存活` / `[LEAK] buf SlotBuf<?> 结束时仍存活`）
+- **现象**：`jrt.ts:5211` 在 `dropDetachedCells` 之后释放 `Vec`/`SlotBuf` 缓冲区但未包 `finally`，当元素析构钩子抛出可恢复故障时，异常直接跳出 `dropValue` 导致容器底层堆缓冲区永久泄漏
+- **修法 / 关闭条件**：在保持“先析构脱离元素、再释放底层缓冲区”正常次序不变的前提下，对非致命可恢复故障异常退出补足底层缓冲区 `freeRes`（二次致命故障仍立即中止），补 `E18`/`E20` 回归锁
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
+
+### D356
+
+> **用户 `drop` 钩子内抛可恢复故障后宿主剩余字段/堆盒/句柄载荷未进入合成析构第 2 阶段**
+
+- **来源**：2026-12-03 `agy-code` 在 `T-20261202-fuzz-gc-fault-ops` 实施期跑 3×3000 `--gc-fault` 新种子实测检出（56 次命中，种子含 `E0517-P2.jn`、`h02_phases.jn`、`h03_nested_variants.jn`、`v8_array_scope_exit.jn`；由 `FC-4` 故障后置泄漏守卫捕获，`develop` @ `3b0c1b13` 基线既有）
+- **归属**：`compiler/runtime/jrt.ts` `dropValue`（带用户钩子的记录与句柄对象析构路径）
+- **运行违例**：是（内存泄漏：`[LEAK] box i64` / `[LEAK] inst ...` / `[LEAK] hobj ...`；违背 `core/04 §7.6` 17/D-3“析构钩子内发生故障不在拆除过程中时，该对象尚未析构的字段随后照常按合成析构第 2 阶段析构”）
+- **现象**：如 `E0517-P2.jn` 中 `struct Pr<heap i64, i64>` 的 `drop` 钩子在 `drop self.a` 之前抛可恢复故障，`jrt` 抛异常直接跳过宿主尚未析构的 `self.a`（`box i64`），导致资源泄漏；同样现象出现在含钩子字段的数组、结构体与句柄对象中
+- **修法 / 关闭条件**：在用户 `drop` 钩子抛首次可恢复故障后，严格按 `core/04 §7.6`（17/D-3）与 `D332` 口径继续执行该宿主尚未析构字段的合成析构第 2 阶段（其间若发生二次故障则升格 `FAULT_DURING_TEARDOWN` 立即中止），补 `E18`/`E20` 回归锁
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
+
+### D357
+
+> **可空托管闭包字段 `gc? fn() -> void` 调用 `.take()` 检查器接受但 `jrt` 报 `illtyped`**
+
+- **来源**：2026-12-03 `agy-code` 在 `T-20261202-fuzz-gc-fault-ops` 实施期跑 3×3000 `--gc-fault` 新种子实测检出（8 次命中，种子 `W0308-P4`/`N12`/`N15`/`N16` 经 G2「借用期间写 gc 字段」变异；`develop` @ `3b0c1b13` 基线既有）
+- **归属**：`compiler/runtime/jrt.ts` `gc fn` 可空方法分派（`:3455, 7465, 7567`）
+- **运行违例**：是（类型健全性缺陷：`jenny check` 零诊断接受，`jrt` 运行期报 `TypeConfusion: jrt：gc fn 上没有内建方法 take`）
+- **现象**：对 `struct Ctrl { on_ev: gc? fn() -> void = null }` 经 `gc Ctrl` 路径调用 `c.on_ev.take()`，检查器按 `Nullable<T>.take` 零诊断放行，但 `jrt` 解引用到非空 `gc fn` 值后在 `gc fn` 方法分派处未处理 `.take()` 而抛 `TypeConfusion`
+- **最小复现**：`struct Ctrl { cb: gc? fn() -> void }`，`fn wire(c: gc Ctrl) -> void { c.cb.take(); }`（检查器接受，驱动构造非空 `cb` 后运行期报 `illtyped`）
+- **修法 / 关闭条件**：在 `jrt.ts` 可空位置方法分派（含 `gc` 写检查点与 `gc fn` 载荷）统一承接 `Nullable.take()`（与 `gc? T` / `heap? T` 同口径走 `next/03 §8.6 第 8 条` 写检查），补 `E20` 回归锁
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `agy-code` 随 `T-20261202-fuzz-gc-fault-ops` 检出登记；经 `ledger_seq.ts` 领号）
 
 ## 临时措施
 
