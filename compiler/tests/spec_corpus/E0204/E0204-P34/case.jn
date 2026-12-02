@@ -3,7 +3,6 @@
 // expect: -
 // mode: run
 // milestone: M5
-// exec: driver 只传 bool 实参
 
 module case
 
