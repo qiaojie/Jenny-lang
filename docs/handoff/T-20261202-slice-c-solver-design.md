@@ -206,3 +206,13 @@
 - **说明：** 本单收尾并批准 D349 按规范改正
 - **拍板人与时间：** human，2026-12-02 18:35:21 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q3.md`
+
+## 复核结论
+
+- **结论：** 已验收
+- **复核方 / 日期：** `claude-acceptance`，2026-12-02（用户 `Q3` 选 A 后收尾，对象 `8e5c44ad`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework3.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)
+- **验收范围：** 设计卡 [`slice_c_inference_engine_design.md`](../plan/slice_c_inference_engine_design.md) v3。现状盘点、求解器模型、迁移与拆单方案都已通过；`D41` / `D139` / `D308` 等台账条目要等实施单落地才关闭，本单不追加“已验收”。
+- **补充要求（用户 `Q3` 选 A，起草切片 C 实施单时必须落实）：**
+  1. `D349`（`null` 与浮点字面量同壳合流后进入 `i64?` 或经 `??` 产 `i64` 时应报 E0313）作为第 3 项按规范改正，列入 `C-2` 预期差异白名单和关闭清单；起草 `C-2` 时同步更新设计卡 §0、§1.5、§3.5 封闭清单、§5.1 白名单、§5.4 撤回刀。
+  2. HEAD 的级联条数细节（含 `a3`：`(if c { null } else { x }) == null` 只报壳级 E0345 ×1）不要求设计卡枚举，由 `C-2` 的 `solver_diff` 零差异门禁兜底。`C-2` 第 0 步要复跑 `docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/` 下 `rework/`、`rework2/` 的全部探针，实施中逐条对齐 HEAD，对齐规则回写设计卡。
+  3. 拆单与实施窗口（方案 1 与 `S2.8` 并行，或方案 2 排在 `S2.8` 之后、`C99-0` 之前）呈报用户确认后，再起草 `C-1` 实施单。

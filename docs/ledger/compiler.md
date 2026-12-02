@@ -1988,6 +1988,7 @@
 - **修法 / 关闭条件**：可空整数去向（`i64?`、`??` 产整数）下推到壳臂时，浮点字面量按 core/01 §1.1 第 4 条报 `E0313`；探针 `f1`～`f3` 各报 1 条 `E0313`；补 `spec_corpus` 反例。切片 C 设计卡 v3 规则 N.1（`?opt_float` 遇 `i64?` 对浮点叶子报 `E0313`）会自然改正此行为，是否列入 `C-2` 预期差异白名单待用户裁定
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡 v3 复核检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
+  - → 已裁定排期（2026-12-02 用户决策 `Q3` 选 A：按规范改正为报 `E0313`，列入切片 C `C-2` 预期差异白名单并随 `C-2` 关闭；`claude-acceptance` 补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework3.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)）
 
 ## 临时措施
 
