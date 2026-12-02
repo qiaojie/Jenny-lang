@@ -106,3 +106,14 @@
   - `patch_census` 与首轮相同（只有已登记的 S +1）；
   - `skip_gate --census` 被接受单元四类不变；
   - `impact_scan` 两档 6878 个可比文件零变化。
+
+---
+
+## 复核结论（agy-acceptance，2026-12-02）
+
+- **结论：** 已验收
+- **复验报告：** [`docs/tests/2026-12-02_dropeff_inference_acceptance_rework.md`](../tests/2026-12-02_dropeff_inference_acceptance_rework.md)（基准 `cfec213f`，复验对象 `f4e2daa8`，独立 Fuzz 种子 `20280033`）
+- **核验摘要：**
+  1. 导出副本确定性门禁全绿：`preflight` 通过，`patch_census` 返工零新增指标（总计仅首轮已登记的 `S=+1`），`regress --catalog` 309/309，`regress --full --with-cli` 44/44 全过（`E16` 2875 条、`E16x` 2875×6 含逐条 CLI 进程差异 0），`impact_scan` 默认与 `--allow-vnext` 两档 6878 可比文件零变化，`skip_gate --census` 被接受单元四类零新增，`fuzz --n 3000 --seed 20280033 --show 0` 内存/类型健全性缺陷 `0 / 0`、审计缺陷 `0`。
+  2. 首轮退回的 `B1`～`B5` 经代码逐行审计、28 项五维留出探针（含 12 项二阶对抗探针）与 9 刀独立撤回变异全部验证闭合；全部修法独立判定为**根本解决**。
+  3. 已同步回写 `docs/ledger/compiler.md` 中 `D133` 的“已验收”状态与 `docs/tests/fuzz_seeds.json` 种子 `20280033`（范围外基线既有问题与合流文档合并点见复验报告“需留意事项”）。
