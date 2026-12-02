@@ -139,6 +139,7 @@
 | [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
 | [**D347**](#d347) | `null` 实参落泛型形参位、调用结果作比较操作数（`id(null) == null` / `id(null) == 5` / `id(null) == o`）零诊断放行，违反 `D122` | 切片 C 设计卡验收探针 `d347_generic_null_cmp.jn`（`T-20261202-slice-c-solver-design`） | decl_check 泛型实例化 / 比较运算 | 🟡 Minor | 开放 | 待用户裁定（是否随切片 C 白名单改正） |
 | [**D348**](#d348) | 控制流壳直接作 `.as<T>()` 接收者（`(if c { 1 } else { 2 }).as<i64>()`）时 `check` 抛 `TyCoverageError`（`CastExpr` 缺 `ty`） | 切片 C 设计卡验收探针 `d348_shell_cast_recv.jn`（`T-20261202-slice-c-solver-design`） | decl_check `CastExpr` / 四壳值位 | 🟡 Minor | 开放 | 推导引擎重构（切片 C，待设计卡纳入） |
+| [**D349**](#d349) | `null` 与浮点字面量同壳合流后进入可空整数去向（`val r: i64? = if c { null } else { 1.5 }`、`(if c { null } else { 1.5 }) ?? 2` 进 `i64`）`check` 零诊断，`jrt` 运行期 `illtyped` | 切片 C 设计卡复核探针 `rework2/d349_null_float_into_nullable_int.jn`（`T-20261202-slice-c-solver-design`） | decl_check 字面量定型 / 四壳合流 | 🟡 Minor | 开放 | 待用户裁定（是否列入切片 C `C-2` 白名单） |
 
 ## 条目详情
 
@@ -1974,6 +1975,19 @@
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡验收检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
   - → 已排期（2026-12-02 设计卡 v2 归入切片 C `C-2` 同根关闭清单，设计卡待复核通过；`claude-acceptance` 复核补记，报告 [`2026-12-02_slice_c_solver_design_acceptance_rework.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework.md)）
+
+### D349
+
+> **`null` 与浮点字面量同壳合流后进入可空整数去向时 `check` 零诊断放行，`jrt` 运行期 `illtyped`**
+
+- **来源**：2026-12-02 `claude-acceptance` 复核 `T-20261202-slice-c-solver-design`（切片 C 设计卡 v3）对抗探针（[报告](../tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md) §3；探针 [`d349_null_float_into_nullable_int.jn`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn)）；merge-base 基线副本实测相同（本单纯文档，未改编译器）
+- **归属**：`compiler/src/verify/decl_check/`（壳臂合流 `null` 与浮点字面量后按可空整数期望定型时，浮点字面量漏查 `E0313`）
+- **运行违例**：是（类型层：检查放行后 `jrt` 报 `illtyped：number 不能定型为 i64`；未见内存后果）
+- **现象**：`val r: i64? = if c { null } else { 1.5 }`、`return (if c { null } else { 1.5 }) ?? 2`（函数返回 `i64`）、`match` 臂同形，`jenny check` 均零诊断；走到 `1.5` 分支时 `jrt` 报 `illtyped`。对照：`val r: i64 = if c { 1 } else { 1.5 }`、`o ?? 1.5`（`o: i64?`）正确报 `E0313`；臂顺序互换（`if c { 1.5 } else { null }`）同样漏报
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/d349_null_float_into_nullable_int.jn`（期望 3 条 `E0313`，实得 0）；`run` 同文件 `illtyped`
+- **修法 / 关闭条件**：可空整数去向（`i64?`、`??` 产整数）下推到壳臂时，浮点字面量按 core/01 §1.1 第 4 条报 `E0313`；探针 `f1`～`f3` 各报 1 条 `E0313`；补 `spec_corpus` 反例。切片 C 设计卡 v3 规则 N.1（`?opt_float` 遇 `i64?` 对浮点叶子报 `E0313`）会自然改正此行为，是否列入 `C-2` 预期差异白名单待用户裁定
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-02 `claude-acceptance` 切片 C 设计卡 v3 复核检出；基线既有，与本单（纯文档）无关，不计入本单 `soundness_defects`）
 
 ## 临时措施
 

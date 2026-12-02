@@ -190,3 +190,10 @@
   - `bash docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework/run.sh`：10/10 探针在 `HEAD = b0381a12` 实测结果与设计卡 §3.1.3 表 2 完全一致，另补跑 54 个相关边界用例全部吻合；
   - `cd compiler && node tools/docs_audit.ts`：核心文档失效链接 **0 个（200 个文件）**；
   - `node tools/preflight.ts --task T-20261202-slice-c-solver-design --base origin/develop`：提交态复跑通过（退出码 `0`）；零源码改动，无需更新台账。
+
+## 复核结论
+
+- **结论：** 待用户裁定
+- **复核方 / 日期：** `claude-acceptance`，2026-12-02（返工第 2 轮复核，对象 `533b7e25`）；报告 [`2026-12-02_slice_c_solver_design_acceptance_rework2.md`](../tests/2026-12-02_slice_c_solver_design_acceptance_rework2.md)，探针 [`rework2/`](../tests/2026-12-02_slice_c_solver_design_acceptance_probes/rework2/)
+- **已落实：** `Q2` 三项返工全部到位：`?null` 合流改为无自然型的 `?opt_int` / `?opt_float` 加 `hasNaturalType` 门控；14 个探针手推与 HEAD 逐格一致（`s03` 按 `Q1` 改报 E0313）；S-4 已删，`s04` 保持 2 条；`d348` 探针名与 `D318` 描述已改正。
+- **挂起原因：** ① 新登记基线健全性缺陷 `D349`（`val r: i64? = if c { null } else { 1.5 }` 等，检查放行、`jrt` 运行期 `illtyped`）。v3 规则会自然修好它，但它不在用户批准的白名单内，需要用户点头。② `a3`（`(if c { null } else { x }) == null`）上 v3 规则比 HEAD 多报 E0312。这是 `?null` 建模第三次出现边角偏差，按铁律 5 建议不再让设计卡逐条枚举 HEAD 级联细节，改由实施单的 `solver_diff` 兜底。

@@ -1,0 +1,5 @@
+// 对照：卡中规则 P 第 2 条（Coalesce）三种情形，HEAD 实测均与卡一致
+// g1（比较对侧兜底后下推）零诊断；g3 外部可空实参 → 零诊断（语句位无期望情形见报告 §3 a7：E0312 ×1）
+fn h(v: i64?) -> i64 { return 0 }
+fn g1(c: bool) -> i64 { val b: bool = ((if c { null } else { 1 }) ?? 2) == 3  return 0 }
+fn g3(c: bool) -> i64 { return h(if c { null } else { 1 }) }
