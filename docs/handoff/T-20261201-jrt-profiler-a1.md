@@ -129,3 +129,22 @@
 - 【tickBudgetOnly 只能有一份预算逻辑】请写成 tick(cost) = tickBudgetOnly(cost) 加上分析器的 abstractSteps 记账，不要把 steps += cost 和 StepLimit 判断复制成两份。StepLimit 的报错文案和抛出时机都不能变。rawJrtBudgetSteps 在两条路径里都要在预算判断之前累加，这样它恒等于本条测试的 stepCount 增量。单测里（由测试代码通过公开 getter rt.stepCount 读取，分析器本身不读 steps）断言 rawJrtBudgetSteps === stepCount 的前后差值，覆盖 Vec.push 惩罚路径。
 - 【profEndTest 只能结算一次】finish() 和外层 try/finally 兜底同时存在时，profEndTest / JrtProfiler.endTest 必须只结算一次：finally 只在“已开始、还没结束”时才兜底清栈，不能覆盖已经挂到 outcome 上的报告。classifyException 最后的 throw e（未归类的内部断言）也要经 finally 清栈。aborted 按方案 v3 §3.3 第 249 行和 §3.1 第 118 行的口径，定为 outcomeKind !== "pass"（fail、leak、timeout、fault、illtyped、unrunnable 都标 true）。runOne（:262）合并 minor 时用的是展开写法，profile 字段会被保留，测试请覆盖带 minor 的那一类测试。
 - 【用户已定阈值不得私自放宽】交接单 §2.5 第 3 条的二维评分阈值（Vec 大于 0.85 / 大于 0.90，heap 链表小于 0.35 / 小于 0.25，handle 链表小于 0.25 / 小于 0.15）属于用户 Q5 已定的口径。实测达不到时，不要改阈值或调 ABI 定额去凑数字，按铁律 8 停下来上报 NEED_HUMAN。
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施提交**：`59a3fce7`（`feat(compiler)`，含 `profiler.ts`、`jrt.ts`、`arena_rt.ts`、`gc_rt.ts`、`run.ts`、`jenny.ts`、`state_scan.ts`、`state_guard.ts`、`lower_import_guard.ts`、`regress.ts`、`profiler_tests.ts`、`regression_catalog.md`）
+- **任务日志**：[`docs/log/tasks/T-20261201-jrt-profiler-a1.md`](../log/tasks/T-20261201-jrt-profiler-a1.md)（含全部实测数据、FC-PROF-1～8 落点、关态耗时对照与 M1–M4 撤回变异记录）
+- **核心交付与第 0 步核对补充落实**：
+  1. 新建零模块级可变状态、零 `src/` 导入的 `compiler/runtime/profiler.ts`（1137 行），实现 `T1/T2` 分层账本、`Vec` 旁路几何容量模型（`WeakMap`）、64 位 ABI 存活字节分解与峰值原子水位、8 槽 LRU + 4 槽步进表 `L1`–`L4` 局部性分类器；
+  2. 在 `jrt.ts`、`arena_rt.ts`、`gc_rt.ts` 全部旁路咽喉点挂载 `if (this.prof !== null)`，零触碰 `nextId`/`gen`/`steps`/`budget`/`events`/`minorEvents`/`this.res`/`goldenRecorder`；`tick(cost)` 与 `Vec` 惩罚路径共用单一 `tickBudgetOnly` 逻辑；全 7 处 `.clone()` 汇入 `noteExplicitClone()` 且 `isBox` 内递归不双计；
+  3. `run.ts` `runOneInner` 全部 13 个出口统一走 `finish()` + `try/finally` 单次结算与异常清栈（`aborted = outcomeKind !== "pass"`），`runOne` 保留 `minor` 与 `profile`；`jenny.ts` 接入 `--profile`（`knownRunFlags` 登记）并保持未传 `--profile` 及前置 `check` 失败分支零差异；
+  4. `E37`（`state_scan.ts`/`state_guard.ts`）纳入 `compiler/runtime/` 零模块级可变状态守卫（自检 `27/27`，`runtime/` 实扫 `0` 项，不触碰 `src/state_reset.ts`）；`E43`（`lower_import_guard.ts`）纳入 `runtime/profiler.ts`（自检 `30/30`，扫描 25 文件 0 违规）；`regress.ts` 登记 **`E45`**（`tests/runtime/profiler_tests.ts`，`12/12` 通过），严守用户 Q5 阈值零放宽（实测 `Vec 0.9624/0.9846`、`heap 链表 0.2500/0.1255`、`handle 链表 0.1244/0.0855`、`pure_scalar null/null`）；
+  5. **未改范围**：完全未触碰 `gen.ts`、`arena_emit.ts`、`state_reset.ts`、语言规范、四大生成物、`formal/`、`tools/orchestrator/` 与全局 `docs/tests/fuzz_seeds.json`。
+- **提交态实测（@ `59a3fce7` 导出副本）**：
+  - `node tools/regress.ts --full --with-cli`：**`45 / 45` 通过 + `E16x`（2875 条 × 6 遍含逐条起进程，差异 0）**；`--catalog` 一致（309/309）；
+  - `node tools/impact_scan.ts`：7229 文件差异 **0**（命中空 `impact-predict`）；
+  - `patch_census.py`：全 7 项指标相对 `develop` **零增量**；
+  - 关态耗时对照：9 项 `jrt` 子集 `develop` `59.9s` vs `59a3fce7` `58.0s`（`-3.2%` real / `-0.55%` user）；`--full` 内 `E1–E45` `178.3s` vs `develop` `174.7s`（同口径 `E1–E44` `+0.80%`，优于 `< 3%` 目标）；
+  - 新种子 fuzz（`seed 339000000`, `n=3000`, 登记至 `docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json`）：2031 变异体，**健全性缺陷 0 / 审计缺陷 0 / R5b 0**；
+  - 4 刀撤回变异（M1–M4，导出副本执行）：**4 / 4 全部按预期变红**。

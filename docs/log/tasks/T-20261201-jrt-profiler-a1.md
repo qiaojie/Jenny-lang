@@ -4,9 +4,9 @@
 - **交接单**：[`docs/handoff/T-20261201-jrt-profiler-a1.md`](../../handoff/T-20261201-jrt-profiler-a1.md)
 - **所属方案**：[`docs/plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md`](../../plan/2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md)（`v3` 定稿）§1.2～§1.3、§3.1～§3.3、§3.6、§6.1 切片 `A1`、§6.3
 - **工作分支**：`orch/T-20261201-jrt-profiler-a1`
-- **对照基准**：`develop`（`d5703bbe`）；本轮开工 `HEAD`：`9cf9e531`
-- **当前阶段**：第 0 步（触点扫描与设计卡，未写实现代码）
-- **状态**：📝 第 0 步设计卡待核对
+- **对照基准**：`develop`（`d5703bbe`）；本轮开工 `HEAD`：`9cf9e531`；功能实现提交：`59a3fce7`
+- **当前阶段**：实施完成（自检通过，待独立验收）
+- **状态**：🔎 自检通过，待独立验收
 
 ---
 
@@ -175,10 +175,119 @@
 
 ---
 
+## 4. 实施详情与第 0 步核对补充落实（提交 `59a3fce7`）
+
+- **改动性质**：根本实现（无临时补丁，无需登记退役计划）。
+- **台账同步**：无需更新台账（本单不涉及既有 `D`/`T`/`G` 台账编号）。
+- **提案同步**：无（本单落地的是工程方案 `2026-11-29_std_lightweight_test_and_jrt_profiler_plan.md` v3，非 `docs/design/specs/proposal/` 提案）。
+
+### 4.1 交付清单
+
+| 文件 | 变更 | 说明 |
+| :--- | :--- | :--- |
+| `compiler/runtime/profiler.ts` | 新增（1137 行） | 纯旁路 `JrtProfiler` 账本模块：零模块级可变状态、零 `src/` 导入、零 `node:*` 值导入；导出 `ProfileCounterSet`、`FnHotspotEntry`、`LoopHotspotEntry`、`TestProfileReport`（`costModelVersion: 1`）与 `JrtProfiler`；含 `Vec` 旁路几何容量状态机（`WeakMap<object, VecSimState>`）、64 位 ABI 存活字节分解与整组原子峰值水位（含 `fp === peakFootprint && curPayload > peakPayload` 同水位重载优先刷新）、纯 JS 确定性 `utf8ByteLength`、8 槽 `(blockId, line64)` LRU 滑动窗口 + 4 槽连续块流步进表 `L1`–`L4` 分类器 |
+| `compiler/runtime/jrt.ts` | 修改（+546 / -...） | `RuntimeOptions` 新增 `profile?: boolean`；新增 `private readonly prof`、`tickBudgetOnly`（单份预算逻辑，`tick` 复用之）、`profBeginTest`/`profEndTest`、`noteExplicitClone`、`splitValueBytes`；`newRes`/`release` 增 `internalRealloc` 参数仅作旁路剥离，零修改 `this.res`/`events`/`goldenRecorder`；在全部分域分配/更新/释放、访问拓扑、`copy`、用户 `drop`、边界检查、围栏借用、全部 7 处 `.clone()` 分派点挂载 `if (this.prof !== null)` |
+| `compiler/runtime/arena_rt.ts` | 修改（+38 / -...） | `ArenaHost` 新增可选旁路回调 `onProfArenaNew`/`Chunk`/`Alloc`/`Drop`/`Access`/`RtCheck` 与 `onProfBoundsCheck`；在 `arenaNew`/`arenaAllocObj`/`arenaAllocStr`/`arenaAllocSlice`/`arenaAllocSliceFill`/`arenaSubSlice`/`resolveObjSlot`/`arenaAccess`/`arenaSliceElemBorrowMut` 挂载 |
+| `compiler/runtime/gc_rt.ts` | 修改（+11） | `GcHost` 新增可选旁路回调 `onProfGcAlloc`/`Drop`/`Guard`；在 `gcAlloc`、`gcRelease` + `commitWhiteObj`（双释放路径）、`gcEnterGuard`、`gcUpgradeGuard`、`gcWriteCheck` 挂载 |
+| `compiler/src/backend/js/run.ts` | 修改 | `TestOutcome` 新增 `readonly profile?: TestProfileReport`；`runOneInner` 入口调 `rt.profBeginTest(name, tempMark0)`，全部 13 个 `return` 路径收口到局部 `finish(outcome)`，外层 `try/finally` 以 `profFinalized` 守卫保证单次结算与未归类异常兜底清栈；`runOne` 展开保留 `minor` 与 `profile` |
+| `compiler/src/jenny.ts` | 修改 | `USAGE`/`runUsage`/`knownRunFlags`（`FC-S272-2`）新增 `--profile`；`cmdRun` 透传 `profile: true` 给 `load`；`--json --profile` 附加顶层 `costModelVersion: 1`、`arenaStaticStats: ld.arenaStats` 与每项 `outcomes[i].profile`；终端 `--profile` 打印精简 `T1/T2` 参考摘要（注明非原生硬件性能）；不带 `--profile` 及前置 `check` 失败分支输出零差异 |
+| `compiler/tools/state_scan.ts` | 修改 | 导出 `runtimeDir = join(compilerDir, "runtime")` 并更新顶部扫描范围注释 |
+| `compiler/tools/state_guard.ts` | 修改 | 新增 `RuntimeStateExemption`、`RUNTIME_STATE_EXEMPTIONS = []`、`guardRuntime()` 与 5 条 `runtime/` 守卫 `--self-test` 正反例（共 27 项）；主流程独立扫描 `scanState(runtimeDir)`，**不修改 `src/state_reset.ts`** |
+| `compiler/tools/lower_import_guard.ts` | 修改 | 按第 0 步核对补充第 4 条，将 `"runtime/profiler.ts"` 加入 `RT_ISOLATED_FILES` 与 `collectManagedFiles`，并新增 1 条 `--self-test` 反例（共 30 项） |
+| `compiler/tools/regress.ts` | 修改 | 末尾新增 **`E45`**（`jrt 旁路计数分析器` → `tests/runtime/profiler_tests.ts`），同步总项数说明 `E1–E45` |
+| `compiler/tests/runtime/profiler_tests.ts` | 新增（935 行） | 12 组端到端单测（全部正例内置 `frontendRun` 零诊断过检校验），覆盖全部 7 大探针维度与第 0 步核对补充 |
+| `docs/design/specs/tests/regression_catalog.md` | 修改 | 登记 `E45` 行，同步 `E37`/`E43` 守卫扩展与 `E1–E45` 说明 |
+
+### 4.2 第 0 步核对补充逐项落实（`claude-acceptance` `e33f0c4d`）
+
+1. **`totalSemanticAllocs` 口径**：已在 `profiler.ts` `ProfileCounterSet` 注释中明确公式 `heapBoxes + vecInstances + strBufs + slotBufs + stackBufs + arenaInstances + handleFreshSlots + handleReusedSlots + gcObjs` 及排除 `arenaChunks`/`stackSlots`/`arenaBytes` 的理由；单测 #5 硬断言一次 `BumpArena.new()` 仅使 `totalSemanticAllocs` 加 `1`。
+2. **`strBufs` 非空动态串口径**：`Runtime.string` 仅在 `text.length > 0` 时计 `strBufs` 与存活字节；`releaseStr` 对未登记空串静默忽略；`arenaAllocStr` 仅计 `arenaBytes`；单测 #6 覆盖 `String.from_str("")` 空串零计数与释放不扣负。
+3. **两项防重复记账**：穿透 `Loc`/`guard` 不重复记拓扑（`handleGet` 仅在成功借出点记一次 `L4`/`L1`）；`call` `isBox` 分支内部递归传 `internalClone = true` 保证单次 `heap Small.clone()` 只计 `explicitClones === 1`；`valClone` 内层新建 `Vec`/`heap` 仍计 `vecInstances`/`heapBoxes` 而不计 `explicitClones`；单测 #8 实测覆盖。
+4. **`E43` 纳入 `runtime/profiler.ts`**：已加入 `RT_ISOLATED_FILES` 与 `collectManagedFiles`，补 1 条 `--self-test` 反例（`30/30` 通过）。
+5. **回归项号 `E45`**：已统一按 `E45` 登记到 `regress.ts`、`regression_catalog.md` 与 `MEMORY.md` §5。
+6. **`FC-PROF-1` 扩展禁触清单**：所有分析器分支不读写 `this.res`、`Res.live`/`Res.rc` 与 `this.goldenRecorder`；`internalRealloc` 仅作用于 `if (this.prof !== null)` 分支；单测 #1 额外断言 `rt.leaks(mark)` 在关态与开态完全一致。
+7. **`tickBudgetOnly` 单份预算逻辑**：`tick(cost)` 先记 `onAbstractStepOnly(cost)` 再调用 `tickBudgetOnly(cost)`，`rawJrtBudgetSteps` 在预算判断前累加；单测 #2 断言 `rawJrtBudgetSteps === rt.stepCount` 差值（覆盖 `Vec.push` 惩罚路径）。
+8. **`profEndTest` 单次结算**：`runOneInner` 同时具备 `profFinalized` 守卫与 `JrtProfiler.active` 守卫；`aborted = outcomeKind !== "pass"`；单测 #1 覆盖带 `minor: 1` 的弱柄测试同时保留 `minor` 与 `profile`。
+9. **用户已定 Q5 阈值零放宽**：严格保留 `Vec (> 0.85, > 0.90)`、`heap 链表 (< 0.35, < 0.25)`、`handle 链表 (< 0.25, < 0.15)` 原阈值实测通过。
+
+---
+
+## 5. 失败关闭防线落点核对（`FC-PROF-1`～`FC-PROF-8`）
+
+| 编号 | 落点（`文件:行号`） | 核对结论 |
+| :-: | :--- | :--- |
+| **`FC-PROF-1`** | `compiler/runtime/jrt.ts:1275-1305`、`3895-3908` 及全部 `if (this.prof !== null)` 旁路点；`arena_rt.ts` / `gc_rt.ts` 可选回调 | 零修改 `nextId`/`gen`/`steps`/`budget`/`events`/`minorEvents`/`this.res`/`goldenRecorder`；单测 #1 关态/开态逐字段 + `leaks` 全等 |
+| **`FC-PROF-2`** | `compiler/runtime/jrt.ts:1066`（默认 `prof = null`）；`compiler/src/jenny.ts:424,442,479,527-530,541` | 不传 `--profile` 输出与基线逐字符零差异；前置 `check` 失败分支 JSON 保持原样；关态 9 项 `jrt` 子集耗时实测 `-0.55%` user / `-3.2%` real |
+| **`FC-PROF-3`** | `compiler/src/backend/js/run.ts:279-286,331-394`；`compiler/runtime/profiler.ts:310-375` | `runOneInner` 全部 13 个出口走 `finish()` + `try/finally` 单次兜底清栈；异常 `aborted: true`；撤回变异 M2 变红 |
+| **`FC-PROF-4`** | `compiler/runtime/jrt.ts:5452,5511,5553`（`tickBudgetOnly`）、`3895-3908`（`internalRealloc`）、`5463-5572`（`rebindVecRes`）；`compiler/runtime/profiler.ts` `VecSimState` | 内部伪造重分配 `Res` 与惩罚步数完全剥离出 `T1`/`T2.abstractSteps`；`rawJrtBudgetSteps === ΔstepCount`；撤回变异 M3 变红 |
+| **`FC-PROF-5`** | `compiler/runtime/jrt.ts:7336,7451,7459,7479,7561,7579,7943,8001,8019`（全 7 处 `.clone()` 汇入 `noteExplicitClone`）；`gc_rt.ts` `gcRelease` + `commitWhiteObj`；`profiler.ts` 峰值整组原子快照（同水位重载优先） | 无重计、无漏计；`simPeakFootprintBytes === sum(5)` 单测硬断言；撤回变异 M4a 变红 |
+| **`FC-PROF-6`** | `compiler/runtime/profiler.ts` `beginTest`/`resetPerTestState`（重置 `nextBlockId = 1`、8 槽窗口、4 槽流表、存活表与 `WeakMap`） | 同测连续运行两次 `JSON.stringify(p1) === JSON.stringify(p2)`（单测 #11 通过） |
+| **`FC-PROF-7`** | `compiler/tools/state_scan.ts:32,44`；`compiler/tools/state_guard.ts:33,103-130,212-244`；`compiler/tools/lower_import_guard.ts:80,397,497` | `E37` 扫 `runtime/` 0 项（自检 27/27）；`E43` 扫 25 文件 0 违规（自检 30/30）；`src/state_reset.ts` 未修改；撤回变异 M1 变红 |
+| **`FC-PROF-8`** | `compiler/src/jenny.ts:395,409-417` | 仅将 `"--profile"` 加入 `knownRunFlags`，未知 `--xxx` 照旧退出码 `1` 拒绝（单测 #12 验证） |
+
+---
+
+## 6. 提交态实测与门禁验证（@ `59a3fce7`，导出副本执行）
+
+### 6.1 G2 先写用例跑红记录
+- 实现代码未合入前，先编写 `compiler/tests/runtime/profiler_tests.ts`（全部正例经内置 `frontendRun` 零诊断通过），首跑在用例 1 即按预期转红：`AssertionError: profile: true 必须挂 profile`。
+
+### 6.2 `E45` 单测与 Q5 二维内存域实测数值
+- `cd compiler && node tests/runtime/profiler_tests.ts`：**`12 / 12` 通过**（耗时 `1.1s`）。
+- 用例 3（$N = 128$ 个 `i64`）实测二维评分（均严守用户 Q5 原阈值，未放宽）：
+
+| 对比组（$N = 128$） | `spaceEfficiency`（阈值） | `localityScore`（阈值） | 峰值字节分解（`payload / links / headerTax / slack / padding = footprint`） | 拓扑分布（`L1 / L2 / L3 / L4`） |
+| :--- | :---: | :---: | :--- | :--- |
+| `bench_vec_128`（`Vec<i64>`） | **`0.9624`**（`> 0.85` ✅） | **`0.9846`**（`> 0.90` ✅） | `1024 / 0 / 40 / 0 / 0 = 1064` | `127 / 1 / 0 / 0` |
+| `bench_heap_list_128`（`heap` 单向链表） | **`0.2500`**（`< 0.35` ✅） | **`0.1255`**（`< 0.25` ✅） | `1024 / 1024 / 2048 / 0 / 0 = 4096` | `172 / 0 / 40852 / 0` |
+| `bench_handle_dlist_128`（`handle` 双向链表） | **`0.1244`**（`< 0.25` ✅） | **`0.0855`**（`< 0.15` ✅） | `1024 / 3064 / 4136 / 8 / 0 = 8232` | `7 / 0 / 0 / 248` |
+| `pure_scalar`（纯标量算术） | **`null`** ✅ | **`null`** ✅ | `0 / 0 / 0 / 0 / 0 = 0` | `0 / 0 / 0 / 0` |
+
+### 6.3 回归门禁、守卫自检、影响面、补丁普查与模糊测试（全部在 `59a3fce7` 导出副本上实测）
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| `E37` 自检 | `node tools/state_guard.ts --self-test` | ✅ `27 / 27` 通过（+5 条 `runtime/` 守卫正反例） |
+| `E43` 自检与守卫 | `node tools/lower_import_guard.ts` | ✅ 扫描 25 个文件（含 `runtime/profiler.ts`），0 处违规（白名单 2 项命中 2 处）；自检 `30 / 30` 通过 |
+| 回测清单覆盖 | `node tools/regress.ts --catalog` | ✅ 出处 309 个 ID，清单 309 个 ID，一致 |
+| 全量回归 + CLI 交叉校验 | `node tools/regress.ts --full --with-cli` | ✅ **`45 / 45` 通过 + `E16x`（2875 条 × 6 遍含逐条起进程，差异 0，232.3s）**；总耗时 `410.6s`（其中 `E1–E45` `178.3s`；四大真值源 `E1`/`E2`/`E3`/`E26` 零漂移，`E19` `tsc 0 错误`，`E37` `src 16 / runtime 0` 一致，`E43` `0 违规`，`E45` `12/12`） |
+| 影响面扫描 | `node tools/impact_scan.ts <develop> <59a3fce7>` | ✅ 可比文件 `7229 / 7229` 相同，新增拒绝 `0`、新增接受 `0`、其他变化 `0`（与空 `impact-predict` 完全吻合） |
+| 补丁普查 | `python3 docs/tests/patch_census.py`（`develop` vs `59a3fce7`） | ✅ **全 7 项指标零增量**：合计 `S=67, F=27, T=9, R=277, W=125, K=41, G=10` 与 `develop` 完全一致（`runtime/jrt.ts` `0/0/0/65/1/9/0` 无变化；`compiler/src/` 仅薄接入 `run.ts` 与 `jenny.ts`） |
+| 新种子模糊测试 | `node tools/fuzz.ts --n 3000 --seed 339000000 --show 0` | ✅ 变异体 `2031`（跳过 `969`），参考执行 `105569` 步，R5b 不可达变多 `0`，接受 `328`（干净 `267`、未验证 `61`），**健全性缺陷 `0`（内存）/ `0`（类型）、审计缺陷 `0`**；已登记至 `docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json`（号段 `[339000000, 339001000)`，`phase: "IMPLEMENTING"`） |
+
+### 6.4 关态墙钟耗时对照实测（`develop` `d5703bbe` vs `59a3fce7`，双导出副本）
+- **专项 `jrt` 执行子集（9 项：`E18,E20,E21,E22,E23,E24,E32,E33,E41`，最直接反映 `jrt` 关态路径开销）**：
+  - `develop`（`d5703bbe`）：`59.9s`（`real 60.01s`, `user 76.36s`, `sys 4.16s`）
+  - `59a3fce7`：**`58.0s`**（`real 58.06s`, `user 75.94s`, `sys 4.08s`）→ **`-3.2%` real / `-0.55%` user**（关态零可测开销，远优于 `< 3%` 目标）。
+- **全套默认 `node tools/regress.ts`**：
+  - `develop`（`E1–E44`）：`174.7s`（`real 174.84s`, `user 232.89s`）
+  - `59a3fce7`（`E1–E45`，含新增 `E45` `1.1s–1.2s` 与 `E37` 新增 `runtime/` 扫描 + 5 自检 `+1.1s–1.2s`）：
+    - 独立运行一次：`188.9s`（`real 189.04s`, `user 240.25s`，该次纯检查器项 `E16`/`E9` 受宿主机抖动偏高 `+6.6s`；剔除 `E45` 与 `E37` 新增项后 `user` 增量 `+2.1%`）；
+    - `--full --with-cli` 轮内 `E1–E45` 分段合计：`178.3s`（含 `E45` `1.1s` 与 `E37` 增量 `+1.1s`，总增量 `+2.06%`，同口径 `E1–E44` 增量 **`+0.80%`**）。
+
+### 6.5 撤回变异实测（全 4 刀在临时导出副本执行，未改工作区）
+
+| 变异 | 注入内容 | 执行命令 | 实测结果 |
+| :-: | :--- | :--- | :--- |
+| **M1** | 在 `compiler/runtime/profiler.ts` 顶部追加 `let leak = 0;` | `node tools/state_guard.ts` | ✅ 预期变红（`exit=1`）：`❌ runtime/ 禁止未豁免的模块级可变状态：runtime/profiler.ts#leak（let，行 1139；顶层 let / var）` |
+| **M2** | 注释掉 `runOneInner` `catch` 与 `finally` 的 `profEndTest` | `node tests/runtime/profiler_tests.ts` | ✅ 预期变红（`exit=1`）：`AssertionError: profile: true 必须挂 profile`（`profiler_tests.ts:163`） |
+| **M3** | `onVecPush` 跳过 `oldLen + 1 > st.simCap` 判定恒记扩容 | `node tests/runtime/profiler_tests.ts` | ✅ 预期变红（`exit=1`）：`with_capacity(64)` `simVecReallocs` `actual: 64, expected: 0`（`profiler_tests.ts:358`） |
+| **M4** | 将 `onSingleHopAccess`/`onDoubleHopHandleAccess` 的 `L3`/`L4` 错归为 `L1` | `node tests/runtime/profiler_tests.ts` | ✅ 预期变红（`exit=1`）：`AssertionError: heap 链表 localityScore 应 < 0.25，实为 1`（`profiler_tests.ts:542`） |
+
+---
+
+## 7. 没做 / 交接
+
+- 按交接单 §3 边界，未修改 `compiler/src/backend/js/gen.ts` 与 `compiler/src/backend/js/arena_emit.ts`：`TestProfileReport.targetInclusive` 当前恒置 `null`、`topFunctions`/`topLoops` 恒置 `[]`、`inLoop*` 与 `arenaDynamicElidedHits` 保持 `0`，全部留待后续切片 `A2`（函数帧/循环钩子与 `targetInclusive` 归属隔离）与切片 `B`（`tools/std_test.ts`）启用。
+- 已完成本地自检与全量提交态验证，移交 `claude-acceptance` 独立验收。
+
+---
+
 ## 需留意事项（告知）
 
-- 交接单 §5 第 2 条括号中笔误写作“（含 `E37`、`E43` 及新增 `E44`）”，而交接单头部“排期与防撞车顺序”与 §2.5 第 2 条均明确为 **`E45`**；实测当前 `HEAD`（`9cf9e531`）`regress.ts` 已用至 `E44`（`S2.6-2a` 共用降级层单测），本单登记号核准为 **`E45`**。
-- 实施阶段新种子 fuzz 已按批次 `B-20261201-jrt-profiler-a1` 号段 `[339000000, 339001000)` 核实全局 `docs/tests/fuzz_seeds.json` 未使用 `339000000`，将于实施阶段运行并写入本批次 `docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json`。
+- 交接单 §5 第 2 条括号中笔误写作“（含 `E37`、`E43` 及新增 `E44`）”，经第 0 步核对裁断并按实测统一登记为 **`E45`**，已同步更新 `regress.ts`、`regression_catalog.md` 与 `MEMORY.md` §5。
+- 按第 0 步核对补充第 4 条，顺手将新建 `compiler/runtime/profiler.ts` 纳入 `E43` `compiler/tools/lower_import_guard.ts`（`RT_ISOLATED_FILES`、`collectManagedFiles` 与 1 条 `--self-test` 反例），确保 `FC-PROF-7` 零 `src/` 导入防线由常驻门禁硬守。
+- 实施阶段新种子 fuzz 已按批次 `B-20261201-jrt-profiler-a1` 号段 `[339000000, 339001000)` 分配 `339000000` 并登记在 `docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json`（未碰全局 `docs/tests/fuzz_seeds.json`），后续验收轮取号请从 `339000001` 顺延。
 
 ---
 
