@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
   "batch_id": "B-20261202-d342-shell-implicit-move",
-  "seed_range": [684224000, 684225000],
+  "seed_range": [
+    684224000,
+    684225000
+  ],
   "allocations": [
     {
       "seed": 684224000,
       "task_id": "T-20261202-d342-shell-implicit-move",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-03T02:36:00.000Z"
+    },
+    {
+      "seed": 684224001,
+      "task_id": "T-20261202-d342-shell-implicit-move",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-02T18:19:34.329Z"
     }
   ]
 }
