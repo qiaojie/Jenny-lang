@@ -148,3 +148,16 @@
   - 关态耗时对照：9 项 `jrt` 子集 `develop` `59.9s` vs `59a3fce7` `58.0s`（`-3.2%` real / `-0.55%` user）；`--full` 内 `E1–E45` `178.3s` vs `develop` `174.7s`（同口径 `E1–E44` `+0.80%`，优于 `< 3%` 目标）；
   - 新种子 fuzz（`seed 339000000`, `n=3000`, 登记至 `docs/orchestrator/batches/B-20261201-jrt-profiler-a1/fuzz_seeds.json`）：2031 变异体，**健全性缺陷 0 / 审计缺陷 0 / R5b 0**；
   - 4 刀撤回变异（M1–M4，导出副本执行）：**4 / 4 全部按预期变红**。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收人 / 日期**：claude-acceptance，2026-12-02；验收对象 `73d37612`
+- **报告**：[`docs/tests/2026-12-02_jrt_profiler_a1_acceptance.md`](../tests/2026-12-02_jrt_profiler_a1_acceptance.md)；留出探针 [`2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts`](../tests/2026-12-02_jrt_profiler_a1_probes/holdout_probes.ts)（13 / 13 通过）
+- **门禁**（主控实测）：`regress --full --with-cli` 45/45 + `E16x` 差异 0；`--catalog` 一致；`impact_scan` 预测外 0；新种子 fuzz `339000001` 健全性缺陷 0 / 0；`patch_census` 合计与日志一致。
+- **已确认**：零语义入侵（代码逐行审阅 + 全 `spec_corpus` 2875 单元 × 4 驱动变体共 19028 条结果关/开态全等 + 不带 `--profile` 的 CLI 与基线逐字符一致）；修法性质均为根本；`E37` / `E43` 守卫撤回变异精准变红。
+- **退回原因（漏测，`test_gap`）**：撤回变异 A2（`builtin()` 内建 `valClone` 分支去掉 `!internalClone` 守卫，`heap Vec<T>.clone()` 双计）与 A5（`copy()` 去掉 `depth === 0`，嵌套聚合每层都计 `aggCopyInstances`）后 `E45` 仍 12/12 全绿。
+- **返工清单**：
+  1. `profiler_tests.ts` 新增 `heap Vec<i64>.clone()`（或 `heap String.clone()`）用例，精确断言 `explicitClones === 1`、`heapBoxes === 2`、`vecInstances === 2`，并实测撤回 A2 时变红；
+  2. 把 4b 的 `aggCopyInstances >= 1 && aggCopyFields >= 2` 改为（或新增）含嵌套结构体字段按值复制的精确断言，并实测撤回 A5 时变红；
+  3. 任务日志补记两刀撤回变异的变红输出。
