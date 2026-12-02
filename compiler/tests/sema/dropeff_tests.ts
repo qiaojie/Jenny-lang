@@ -238,3 +238,23 @@ test("D133-9 门禁 1b 析构边配额（返工 B4 / W4）：提供包是直接�
   assert.deepEqual([...(dropEdgeGrant("std", undefined, new Set<string>(), stdPkgs) ?? ["<none>"])], []);
   assert.equal(dropEdgeGrant("lib", edges, stdGrant, stdPkgs), undefined);
 });
+
+test("D133-10 own 链认领（返工 B1）：冗余 `own <临时值>`（W0203 空操作）在移交位被认领，不计析构点；裸 `own r` 未认领计入", () => {
+  const { eff, codes } = run(`
+pub fn bindOwnCall() -> Res {
+  val a: Res = own mk()
+  return own a
+}
+pub fn retOwnCall() -> Res {
+  return own mk()
+}
+pub fn bareOwn() -> void {
+  val r: Res = mk()
+  own r
+}
+`);
+  assert.ok(codes.every((c) => c.startsWith("W0203")), codes.join(","));
+  assert.deepEqual(setOf(eff, "bindOwnCall"), []);
+  assert.deepEqual(setOf(eff, "retOwnCall"), []);
+  assert.deepEqual(setOf(eff, "bareOwn"), ["IO"]);
+});
