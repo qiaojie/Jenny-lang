@@ -3,8 +3,8 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-slice-c-solver-design.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-slice-c-solver-design
-- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：3f5c29e5
-- 当前阶段：BLOCKED_HUMAN（等待用户决策）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 工作分支：orch/T-20261202-slice-c-solver-design；最新提交：e3a8e49b
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
 - 耗时拆解：总 30m41s（Agent 30m34s + 测试 7s）；消耗：agy 566.9k · claude 6.60M ($3.67)
 
 ## 状态迁移
@@ -17,6 +17,7 @@
 | 2026-12-02 15:42:13 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 420a8876 |
 | 2026-12-02 15:42:24 +09:00 | PREFLIGHT | ACCEPTING | preflight 通过（按批次开关跳过全量 regress），已推送 orch/T-20261202-slice-c-solver-design |
 | 2026-12-02 15:52:26 +09:00 | ACCEPTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（SPEC_RULING）；决策单 docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md |
+| 2026-12-02 17:31:31 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；两处都按规范和一致性改正 |
 
 ## 主控实测
 

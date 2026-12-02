@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 等待用户决策（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
+| T-20261202-slice-c-solver-design | 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档） | — | agy-code → claude-acceptance | 实施中 | 暂停 | 编码与自检（进度 3/5） | orch/T-20261202-slice-c-solver-design | [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [流水](runs/T-20261202-slice-c-solver-design.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -32,7 +32,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261202-slice-c-solver-design | 规范裁定：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的 | 待拍板 | — | [decisions/T-20261202-slice-c-solver-design_Q1.md](decisions/T-20261202-slice-c-solver-design_Q1.md) |
+| Q01 | T-20261202-slice-c-solver-design | 规范裁定：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的 | 已拍板 | 选 A：两处都按规范和一致性改正 | [decisions/T-20261202-slice-c-solver-design_Q1.md](decisions/T-20261202-slice-c-solver-design_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -90,6 +90,12 @@
 - **做了什么**：这一单只写了切片 C 推导引擎重构的设计卡，没改代码。卡对现状的盘点做得扎实：行号、补丁统计、各个矩阵和语料的数字我都复跑核对过，全部对得上。问题出在“重构后语义完全不变”这一节：按卡里的合一规则手推了 20 个小程序，有 3 处推出的报错码或条数和现在的编译器不同；另外发现现在的编译器会放过 `id(null) == null` 这类规范要求拒绝的写法。卡里写“没有需要用户裁定的事项”，这和实测不符，所以停下来请你拍板：这两处分歧以现行行为为准还是按规范改正，之后再退回实施线修卡。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 9m54s · 测试耗时 2s · Token 6.60M（in 100 / out 49.4k / think 18.4k / cache 6.37M） · $3.67 · 51 轮
 - **相关产出**：提交 `3f5c29e5` · [docs/tests/2026-12-02_slice_c_solver_design_acceptance.md](../../../tests/2026-12-02_slice_c_solver_design_acceptance.md) · [docs/tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn](../../../tests/2026-12-02_slice_c_solver_design_acceptance_probes/d347_generic_null_cmp.jn)（共 7 个探针文件） · [docs/handoff/T-20261202-slice-c-solver-design.md](../../../handoff/T-20261202-slice-c-solver-design.md)
+
+#### 步骤 4：人工决策 Q1（选 A）（2026-12-02 17:31:31 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：两处都按规范和一致性改正。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-slice-c-solver-design/decisions/T-20261202-slice-c-solver-design_Q1.md](decisions/T-20261202-slice-c-solver-design_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -97,7 +103,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-slice-c-solver-design · 切片 C 结构设计卡：D41 局部双向约束求解器重构（纯文档）
 
-- **结论**：当前等待你拍板（规范裁定：切片 C 设计卡的现状盘点经抽查准确（35 处行号；patch_census、矩阵、spec_corpus、D139 的）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 30m41s（Agent 30m34s + 测试 7s）
 - **累计 Token 与费用**：agy 566.9k · claude 6.60M ($3.67)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-slice-c-solver-design.md) · [交接单](../../../handoff/T-20261202-slice-c-solver-design.md) · [详细流水](runs/T-20261202-slice-c-solver-design.md)
