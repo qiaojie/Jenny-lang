@@ -117,3 +117,26 @@
   - `corpus.ts`、`fuzz.ts` 为根本；
   - `run.ts` 的 `FC-4` 门控为临时措施 `T19`，已登记且经用户批准，验收线同意。
 - **返工评估：** `kind: test_gap`，`same_root_cause: false`，`auto_rework_ok: true`。
+
+---
+
+## 返工完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** `agy-code`，2026-12-03
+- **结果：** 按独立验收报告 [`2026-12-03_fuzz_gc_fault_ops_acceptance.md`](../tests/2026-12-03_fuzz_gc_fault_ops_acceptance.md) 完成全部 5 项必改及 1 项可选建议（不动 `run.ts` 与 `corpus.ts` 实现）：
+  1. **必改 1：** `E46`（`compiler/tests/runtime/fuzz_ops_tests.ts`）CLI `--gc-fault` 冒烟改为仅校验工具契约与 `defects.json` schema/字段/退出码一致性，与 `develop` 未修缺陷 `D352`～`D358` 彻底解耦；
+  2. **必改 2：** 补齐 `FC-5e`（`evaluate` 级 `rejected` 隔离正反对照），锁死 `verdict === "accepted"` 守卫；
+  3. **必改 3：** 从 `fuzz.ts` 纯抽离并导出 `buildDefectRecord` / `buildDefectsManifest`（`main` 直接复用），补齐 `FC-7` 确定性单测（覆盖 `memory`/`type`/`audit` × `rc_only`/默认档）；
+  4. **建议 1：** 从 `fuzz.ts` 纯抽离并导出 `runGuarded`（`evaluate` 两处驱动/测试调用直接复用），补齐 `FC-2b` 内部断言捕获接线单测；
+  5. **必改 4 & 5：** 在 [`docs/tests/fuzz_seeds.json`](../tests/fuzz_seeds.json) `historical_used_seeds` 升序补录实施期 7 个种子（`42`、`777`、`888`、`202612030`～`202612033`，不改 `next_seed` 与 `allocations`），同步更新 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) `E46`（20 / 20）与任务日志。
+- **返工提交：** `32dfc50b`（返工测试、纯辅助抽离、种子登记与回测清单）及本返工日志/交接汇总提交
+- **验证（提交态 `32dfc50b` 导出副本实测）：**
+  - `node tools/regress.ts`：**46 / 46 项通过**（`E24` 与基线逐数字不变，`E46` **20 / 20 通过**）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `python3 docs/tests/patch_census.py`（相对 `develop`）：`S 67 (0) / F 27 (0) / T 9 (0) / R 277 (0) / W 125 (0) / K 41 (0) / G 10 (0)`；
+  - **必改 1 自证：** 往 Wave 2 探针目录复制 1 份 `.jn` 副本扰动种子池后 `E46` 仍 **20 / 20 通过**；额外 3 个已登记种子（`777` `exit=1` 2+1 缺陷、`888` `exit=0` 0 缺陷、`202612031` `exit=1` 3+0 缺陷）工具契约全部 `CONTRACT_PASS`；
+  - **撤回变异（3/3 精准击红 `E46`）：** `X1` 击红 `FC-5e`、`X3` 击红 `FC-7`、`X4` 击红 `FC-2b`（均 `19 passed, 1 failed`）。
+- **修法性质：** 本轮返工 6 项均为根本解决（无新增补丁或临时措施）。
+- **下一步：** 交 `claude-acceptance` 独立验收复验。
+- **任务日志：** [`T-20261202-fuzz-gc-fault-ops.md`](../log/tasks/T-20261202-fuzz-gc-fault-ops.md)

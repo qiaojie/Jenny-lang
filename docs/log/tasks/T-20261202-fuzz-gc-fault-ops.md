@@ -250,15 +250,15 @@
 
 ## 必做失败关闭防线逐号回填（G4）
 
-| 编号 | 落点（提交态 `8d93ce01`） | 核对结论 |
+| 编号 | 落点（返工提交态 `32dfc50b`） | 核对结论 |
 | :-: | :--- | :--- |
-| **FC-1** | `compiler/tools/fuzz.ts:1157–1197`（`parseOpsCliArg`）、`:2092–2095`（失败返回退出码 `2`） | `E46` `FC-1a–1d` 真实 CLI 覆盖 + 撤回变异 M3（4 项变红） |
-| **FC-2** | `compiler/tools/fuzz.ts:1911–1914`（`classifyUncaughtRuntimeError`）、`:1952–1964`（`load` 非不支持内部断言）、`:1983–2005`（`drive`/`runOne` `try/catch`） | `E46` `FC-2` 单测 + `5e89e2e5` 撤回变异捕获 8 次 `gcShadowPop` 断言 |
+| **FC-1** | `compiler/tools/fuzz.ts:1157–1197`（`parseOpsCliArg`）、`:2156–2159`（失败返回退出码 `2`） | `E46` `FC-1a–1d` 真实 CLI 覆盖 + 撤回变异 M3（4 项变红） |
+| **FC-2** | `compiler/tools/fuzz.ts:1911–1924`（`classifyUncaughtRuntimeError`、`runGuarded`）、`:1965–1977`（`load` 非不支持内部断言）、`:1999,2007`（`drive`/`runOne` 经 `runGuarded`） | `E46` `FC-2a`/`FC-2b` 单测 + 撤回变异 X4（`FC-2b` 变红）+ `5e89e2e5` 撤回变异捕获 8 次 `gcShadowPop` 断言 |
 | **FC-3** | `compiler/tools/fuzz.ts:1454,1493,1533,1589,1621,1668,1702,1738,1754,1774,1785,1800,1824,1836`（全部 12 算子插入前调用 `afterTerminator`） | 3×3,000 `--gc-fault` 与 `202612030` × 3,000 `deadIntroduced = 0` |
 | **FC-4** | `compiler/src/backend/js/run.ts:340–360`（`runOneInner` 故障拆除后核查 `leakedGuards` / `residualAccessCount` 与 `claimedFullCleanup ? rt.leaks(mark)`；`// TEMP(T19)` 门控） | `E46` `FC-4a–4e` + 撤回变异 M1（2 项变红） |
-| **FC-5** | `compiler/src/backend/js/corpus.ts:213–262`（`EXPECTED_INJECTED_FAULTS`、`isCycleLeakFail`、`unitOutcome`）、`compiler/tools/fuzz.ts:1972–1977`（仅 `verdict === "accepted"` 放行） | `E46` `FC-5a–5d` + 撤回变异 M2（1 项变红） |
-| **FC-6** | `compiler/tools/fuzz.ts:1873–1877`（`mutateWithMode` 默认/legacy 走原 `mutate`）、`:2108–2150`（默认档种子池与 RNG 序列不变） | `E24` 与基线逐数字完全一致（种子 2493、692/308、接受 103、拒绝 589、误拒率 51.3%） |
-| **FC-7** | `compiler/tools/fuzz.ts:2280,2341–2352`（`defects.json` `rc_only` 条目附带 `gcPolicy` / `strictGcCycles`） | `E46` CLI smoke 验证清单 `schema: 1`；第二单 `fuzz_replay.ts` 承接旧树失败关闭 |
+| **FC-5** | `compiler/src/backend/js/corpus.ts:213–262`（`EXPECTED_INJECTED_FAULTS`、`isCycleLeakFail`、`unitOutcome`）、`compiler/tools/fuzz.ts:1986–1993`（仅 `verdict === "accepted"` 放行） | `E46` `FC-5a–5e`（含 `evaluate` 级 rejected 隔离）+ 撤回变异 M2（`FC-5b` 变红）+ 撤回变异 X1（`FC-5e` 变红） |
+| **FC-6** | `compiler/tools/fuzz.ts:1873–1877`（`mutateWithMode` 默认/legacy 走原 `mutate`）、`:2172–2215`（默认档种子池与 RNG 序列不变） | `E24` 与基线逐数字完全一致（种子 2493、692/308、接受 103、拒绝 589、误拒率 51.3%） |
+| **FC-7** | `compiler/tools/fuzz.ts:2061–2095`（`buildDefectRecord`、`buildDefectsManifest`）、`:2336,2346,2406`（`main` 直接复用写出 `defects.json`） | `E46` `FC-7` 确定性单测（`memory`/`type`/`audit` × `rc_only`/默认档）+ 撤回变异 X3（`FC-7` 变红）；第二单 `fuzz_replay.ts` 承接旧树失败关闭 |
 | **FC-8** | `compiler/tools/fuzz.ts:1402–1437`（`makeFaultStmts` 4 种现行规范合法可恢复故障，无 `panic()` 与块级 `rc_only`） | `E46` 12 算子 `checkerVerdict` 校验通过 |
 
 ## 提交
@@ -298,6 +298,48 @@
 ## 需留意事项（告知）
 
 - 本单新算子与 `FC-4` 故障后置泄漏守卫在 `develop` @ `3b0c1b13` 上共照出 **7 条全新 🔴 Major 真缺陷**，已全部经 `ledger_seq.ts` 领号并登记进 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d352)：`D352`（故障退栈影子帧早弹 `GC_AUDIT_MISSED_ROOT`）、`D353`（钩子故障中断后 `rc` 泄漏触发 `GC_AUDIT_TRUTH_INCONSISTENT`）、`D354`（故障路径 `new stack` `stackbuf` 泄漏）、`D355`（`Vec`/`SlotBuf` 钩子故障跳过释放 `buf`）、`D356`（用户钩子故障后未执行宿主剩余字段第 2 阶段合成析构）、`D357`（`gc? fn` 缺 `.take()` 报 `illtyped`）、`D358`（`NV-2` 整体覆写冲突未释放已求值右值）。
+
+---
+
+## 独立验收退回返工（2026-12-03）
+
+依据独立验收报告 [`2026-12-03_fuzz_gc_fault_ops_acceptance.md`](../../tests/2026-12-03_fuzz_gc_fault_ops_acceptance.md)（`11acb8ef`，`退回返工` / `kind: test_gap`），不动 `run.ts` 与 `corpus.ts` 实现，逐条完成全部 5 项必改与 1 项可选建议。
+
+### 返工修法明细（实施 SOP §4.1）
+
+| 来源条目 | 问题摘要 | 修法落地 | 修法性质 |
+| :--- | :--- | :--- | :--- |
+| 必改 1 | `E46` CLI smoke（seed 42）断言 `r.code === 0` 与 `defects === []`，与 `develop` 未修缺陷 `D352`～`D358` 耦合，种子池扰动即误红 | `fuzz_ops_tests.ts` 改为仅校验工具契约（退出码 `0 \| 1`、R5b=0、`rc_only` 与 GC/故障统计行、`defects.json` `schema===1`、全部条目必填字段与 `rc_only`/`strictGcCycles` 约束、`(defects + auditDefects > 0) === (code === 1)`） | 根本 |
+| 必改 2 | 撤回变异 X1（去 `evaluate` 中 `verdict === "accepted"` 守卫）未击红 `E46` | `fuzz_ops_tests.ts` 新增 `FC-5e`：`evaluate` 级 rejected（`E0201` + 先发除零）vs 同构 accepted 正反双向对照，直接锁死 `verdict === "accepted"` 守卫 | 根本 |
+| 必改 3 | 撤回变异 X3（清空 `defects.json` `rc_only` 元数据）未击红 `E46` | `fuzz.ts` 纯抽离并导出 `buildDefectRecord` / `buildDefectsManifest`（`main` 直接复用，零重复逻辑），`fuzz_ops_tests.ts` 新增 `FC-7` 确定性覆盖 `memory`/`type`/`audit` × `rc_only`/默认档 | 根本 |
+| 必改 4 | 实施期使用的 fuzz 种子未写入 `docs/tests/fuzz_seeds.json` | 在 `docs/tests/fuzz_seeds.json` `historical_used_seeds` 升序补录 `42`、`777`、`888`、`202612030`、`202612031`、`202612032`、`202612033`（不改 `next_seed: 20280037` 与 `allocations`；本单全量种子见下） | 根本 |
+| 必改 5 | `regression_catalog.md`、任务日志、交接单需同步返工态 | 同步更新 `regression_catalog.md` `E46`（20/20）、本任务日志，并在交接单文末追加 `## 返工完成情况汇总` | 根本 |
+| 建议 1（非阻塞） | 撤回变异 X4（`evaluate` 驱动异常捕获接线）未直接由 `E46` 覆盖 | `fuzz.ts` 纯抽离并导出 `runGuarded`（`evaluate` 两处 `drive`/`runOne` 直接复用），`fuzz_ops_tests.ts` 新增 `FC-2b` 验证异常捕获返回 `[INTERNAL_ASSERT]` `violation` | 根本 |
+
+### 本单已使用 fuzz 种子登记全清单
+
+- **实施期（已补录 `docs/tests/fuzz_seeds.json` `historical_used_seeds`）：** `42`、`777`、`888`、`202612030`、`202612031`、`202612032`、`202612033`；
+- **验收期（`11acb8ef` 由 `claude-acceptance` 登记于 `allocations`）：** `20280035`、`20280036`；
+- **返工期额外 3 种子契约校验：** 复用已登记历史种子 `777`、`888`、`202612031`（未新增未登记种子）。
+
+### 返工提交
+
+- `32dfc50b`：`[agy-code] test(compiler): T-20261202-fuzz-gc-fault-ops 验收返工——E46 解耦工具契约、补齐 FC-5e/FC-7/FC-2b 20/20 与登记历史种子`
+
+### 返工 G4 导出副本实测（提交态 `32dfc50b`）
+
+- **`node tools/regress.ts`：** **46 / 46 项通过**（`E24` 接受 103 / 拒绝 589 / 误拒率 51.3% / 缺陷 0/0 / 审计 0，与基线逐数字不变；`E46` **20 passed, 0 failed**）；
+- **`node tools/regress.ts --catalog`：** **309 / 309 一致**；
+- **`python3 docs/tests/patch_census.py`（对比 `develop`）：** 合计 `S 67 (0) / F 27 (0) / T 9 (0) / R 277 (0) / W 125 (0) / K 41 (0) / G 10 (0)`（全项 0 增减）；
+- **必改 1 种子池扰动自证（导出副本）：** 向 `docs/tests/2026-12-02_d332_release_abort_probes/` 复制 1 份 `.jn` 副本后跑 `node tests/runtime/fuzz_ops_tests.ts` → **20 passed, 0 failed**；
+- **必改 1 额外 3 种子工具契约校验（导出副本 `--gc-fault --n 80 --show 0 --out <tmp>`）：**
+  - `seed=777`：`exit=1`，`defects=2`，`auditDefects=1` → `CONTRACT_PASS`；
+  - `seed=888`：`exit=0`，`defects=0`，`auditDefects=0` → `CONTRACT_PASS`；
+  - `seed=202612031`：`exit=1`，`defects=3`，`auditDefects=0` → `CONTRACT_PASS`；
+- **撤回变异（导出副本，3/3 精准击红，测完已删）：**
+  - `X1`（去掉 `fuzz.ts` `evaluate` 中 `verdict === "accepted"` 守卫）：`E46` `FC-5e` 变红（`19 passed, 1 failed`）；
+  - `X3`（`buildDefectRecord` 去掉 `rc_only` 策略字段）：`E46` `FC-7` 变红（`19 passed, 1 failed`）；
+  - `X4`（`runGuarded` 去掉 `try/catch` 直接执行 `fn()`）：`E46` `FC-2b` 变红（`19 passed, 1 failed`）。
 - 新登记临时措施 `T19`（`run.ts` `checkFaultLeaks` 门控，2026-12-03 用户批准）：`fuzz --gc-fault` 与 `E46` 立即全功率开启以辅助修复 `D352`～`D358`，常规默认态待 `D354`～`D358` 修复后翻转并退役 `T19`。
 
 ## 流程摩擦
