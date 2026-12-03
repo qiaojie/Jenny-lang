@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 371,
+    "D": 372,
     "T": 19,
     "G": 53,
     "AF": 1
@@ -641,6 +641,15 @@
       ],
       "task": "T-20261203-jrt-fault-teardown-fixes",
       "at": "2026-12-03T15:29:52.520Z"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D372"
+      ],
+      "task": "T-20261203-jrt-fault-teardown-fixes",
+      "at": "2026-12-03T16:23:11.429Z",
+      "note": "gc? T / gc? fn 非 gc 宿主位置 .take() 被按 gc 载荷方法降级报 illtyped（验收留出探针 H05）"
     }
   ]
 }
