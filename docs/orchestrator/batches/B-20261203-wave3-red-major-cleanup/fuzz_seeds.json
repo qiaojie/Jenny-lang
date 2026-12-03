@@ -53,6 +53,12 @@
       "task_id": "T-20261203-controlflow-consume-fixes",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-03T18:09:34.602Z"
+    },
+    {
+      "seed": 675988008,
+      "task_id": "T-20261203-controlflow-consume-fixes",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-03T18:45:20.285Z"
     }
   ]
 }
