@@ -167,7 +167,7 @@
 | **FC-6** | `ownership_checker.ts` 内联单点切片下标 `UniqueMove` 按值复制消费点 | `consumeInitBody` / `evalProducedValue` / `checkReturnConsume` 对 `rootPath === null` 但经单点切片下标（`singleSliceIndexBase(e) !== null`，如 `val item: Vec<i64> = outer.as_slice()[0]`）的 `UniqueMove` 位置统一走 `copyPlace` 报 `E0211`（穿过 `gc` 报 `E0208`），绝不当成新构造右值放行。 |
 | **FC-7** | `jrt.ts` `[N]T` 切片共享 `Cell` 回写（`D336`）与序列 `swap` 不变量 | ① `a.as_slice()`、`a.as_mut_slice()` 与 `a[lo..hi]` 共用 `demote` 懒缓存的 `Rec.elemCells` 双向代理，写元素与 `swap` 实时反映到原 `Rec.f[k]`，`copy(rec)` 不共享 `elemCells`，`NeedsDrop`/`gc` 元素经 `withTransientCompositeRoot` 精确析构且 0 双析构、0 漏根；② `Vec.swap` / `Slice.swap` 必须交换既有 `Cell.value` 并递增两端 `Cell.gen++`（严禁替换 `Cell` 对象引用），`ArenaMutSlice` 上对 `i`/`j` 两端调 `arenaSliceElemWriteCheck`。 |
 | **FC-8** | `jrt.ts` `SlotBuf` 新原语与已占用槽下标安全边界 | ① `elemLoc` / `uindexAt` 对 `SlotBuf` 越界或命中未占用空槽一律分别抛 `Fault("INDEX_OUT_OF_BOUNDS")` / `Violation("UNCHECKED_OOB")`；② 已占用槽覆写与字段 `mut` 借用保持 `len` 与占用位图恒定，闭包抛可恢复故障时槽位仍完好；③ `set` 替换满槽旧值与 `clear` 清空槽位在含 `gc` 载荷时全程经 `withTransientCompositeRoot` 保活防 `GC_AUDIT_MISSED_ROOT`，`clear` 先摘槽再析构防重入双析构；④ `for x in sb` 仍报 `E0345`、`sb[0..1]` 仍报 `E0339`。 |
-| **FC-9** | `decl_check/check.ts` `checkWritableIndexChain` 只读下标 `mut` 拦截（`D338` 后半） | 覆盖全部 7 类写位置消费点（`AssignStmt` 非末尾下标 `x[i].f = v`、复合赋值 `x[i] += v`、`CallExpr` `mut` 实参 `f(mut x[i])`、管道合成 `mut`、`mut self` 接收者 `x[i].mut_m()`、`mut dyn` 擦除、`mut` 捕获）：凡前缀经非区间单点下标且宿主为既无 `index_mut_place` 也无 `@operator("[]=")` 的具体类型，一律静默外拒绝报 `E0339`。 |
+| **FC-9** | `decl_check/check.ts` `checkWritableIndexChain` 只读下标 `mut` 拦截（`D338` 后半） | 覆盖全部 7 类写位置消费点（`AssignStmt` 非末尾下标 `x[i].f = v`、复合赋值 `x[i] += v`、`CallExpr` `mut` 实参 `f(mut x[i])`、管道合成 `mut`、`mut self` 接收者 `x[i].mut_m()`、`mut dyn` 擦除、`mut` 捕获）：凡前缀经非区间单点下标且宿主为既无 `index_mut_place` 也无 `@operator("[]=")` 的具体类型，一律拒绝报 `E0339`。 |
 | **FC-10** | `decl_index` / `member_access` / `borrow_cfg` / `gen` / `jrt` `D341` `[]T`&`[N]T` 扩展分派与 `P4b` | ① `member_access.ts` 对 `TypeSlice`/`TypeArray`/`BUILTIN_HOSTS` 统一经 `pickProvider`（覆写与未覆写 Trait 默认方法同路径），`borrow_cfg/build.ts` 同步登记 `"[]T"`/`"[N]T"` 保证 `mut self` 与返回视图 `FlowImpl` 生效；② `gen.ts` `implOwner` / `emitGenericMethodCall` 与 `jrt.ts` `recvNode` 对 `[]T` 统一头 `"[]"`、对 `[N]T` 统一头 `"arr"`（含 `const N` 实参字典与 `arrLen`），跨模块与包外可见性仍受 `D340` `buildVisibleImplFilter` 守卫。 |
 | **FC-11** | `gen.ts:4836` `staticPath` & `check.ts:280` `mod.fn` 函数值发射 | 模块限定自由函数作值（如 `apply(s, mod.head2)`、赋值/返回函数值、以及泛型 `apply(x, mod.id)`）按 `e.declKey` / `importAliases` 解析到 `this.fns`，非泛型直发 `f.js`，泛型按 `noteGenericFnValue` 注解经 `genericFnLead` 包装；未解析或非函数成员继续失败关闭不静默放行。 |
 | **FC-12** | `P-37` 全案收官门禁与零漂移 | `builtin-check` / `attr-check` / `grammar-check` / `diag-check` 四项零漂移，`E42` 通过，`regress` 与 `--catalog` 一致，`impact_scan` 0 预测外差异，`fuzz` 默认与 `--gc-audit=stress` 双档 0 健全性缺陷。 |
@@ -220,7 +220,7 @@
 
 ### 0.7 影响面预测（`impact-predict`）
 
-说明：`compiler/tools/impact_scan.ts` 扫描全仓（含 `docs/tests/` 归档探针，排除 `docs/design/archive/`），仅对两树内容相同的 `.jn`/`.jni` 做诊断前后比对。**存量 `compiler/tests/spec_corpus/` 预期 0 预测外变化**（`E0339-N164`/`N165` 因内容同步更新将被 `impact_scan` 归入“两边内容不同”跳过）；下列 17 份均为 `docs/tests/` 下针对本单修复缺陷（`D335`/`D337`/`D338`/`D341`/`BG3`）的既有只读归档探针：
+说明：`compiler/tools/impact_scan.ts` 扫描全仓（含 `docs/tests/` 归档探针，排除 `docs/design/archive/`），仅对两树内容相同的 `.jn`/`.jni` 做诊断前后比对。**存量 `compiler/tests/spec_corpus/`、`library/builtin/`、`library/std/`、`benchmarks/` 均为 0 预测外变化**（`E0339-N164`/`N165` 因随 `P-37 Q8=A` 同步更新归入“两边内容不同”）。第 0 步初列 17 份历史归档探针（`expected_new_reject` 9 + `expected_new_accept` 5 + `expected_other_change` 3）；实施期全仓 `impact_scan` 实测 `expected_new_reject` 9/9 与 `expected_new_accept` 5/5 100% 精确命中，`other_change` 另检出 4 份原含错误的历史只读探针/v2.0 归档文件（均精确命中本单设计卡项：`widen_closure.jn` 与 `b13_closure_mut_capture.jn` 命中连带修复 `fn[mut]` `checkFrozen` 补出 `E0202`、`u19_trait_default_self.jn` 命中 `D341`/`P4b` 消除 `i64.mk` 多余 `E0339`、`library/archive/v2.0_std/slice/sort.jn` 命中 `elemFrozen` 补出 5 条 `E0202`），已一并补列至 `expected_other_change`：
 
 ```json impact-predict
 {
@@ -243,20 +243,112 @@
     "docs/tests/2026-12-02_p36_p37_review_probes/p36/r04_slice_ext_array/main.jn"
   ],
   "expected_other_change": [
+    "docs/tests/2026-11-14_d105_acceptance_probes/widen_closure.jn",
+    "docs/tests/2026-11-14_s2_2_2_batch2_rework_probes/b13_closure_mut_capture.jn",
     "docs/tests/2026-11-22_d233_acceptance_probes/h06_own_self_view.jn",
+    "docs/tests/2026-11-27_jrt_slot_family_tags_acceptance_probes/unchk/u19_trait_default_self.jn",
     "docs/tests/2026-12-02_p36_p37_review_probes/p36/r10_slotbuf_modify_deadlock/inplace.jn",
-    "docs/tests/2026-12-02_p37_builtin_probes/p4_slotbuf_index.jn"
+    "docs/tests/2026-12-02_p37_builtin_probes/p4_slotbuf_index.jn",
+    "library/archive/v2.0_std/slice/sort.jn"
   ]
 }
 ```
 
 ---
 
+## 实施记录（2026-12-03）
+
+- **实施提交**：`063d740e`（代码、内建真值、生成物、规范卷、语料、单测、提案状态、台账、批次 fuzz 种子与 `regression_catalog.md`）
+- **状态**：🔎 自检通过，待独立验收（全部改动均为**根本解决**，零临时补丁、零新增平行侧表）
+
+### 1. 做了什么
+
+1. **内建真值源、前置条件管线与核心规范同批收官（根本解决，`BG1` / `BG3` / `BG6`）**：
+   - `compiler/src/frontend/rd_parser.ts:1830-1835`、`compiler/src/sema/builtin_sync.ts:1822`、`compiler/src/sema/builtin_index.ts`、`docs/design/specs/next/09_attributes_registry.md:29`：开放 `@builtin(builtin_op, op = "slice_range", ret_view = "none")` 且严格限定仅 `meta.kind === "ref_ctor"` 宿主使用；`STRING_FAMILY_HOSTS` 纳入 `"ArenaStr"`；
+   - `compiler/src/sema/builtin_sync.ts:754-880`：扩展 `builtinPreconditionEntries` 识别 `swap` 双下标（`Vec`/`Slice` `< self.len()`、`Array` `< N`）与 `SlotBuf` 单/双下标 `index_lt_cap`（`< self.cap()`）；
+   - `library/builtin/{vec,scalars,slots,arena}.jni`：登记 `Vec`/`[]T`/`[N]T.swap`（`drops = "none"`）、`Vec`/`[N]T.as_mut_slice`（`ret_view = "selfPlace"`）、`SlotBuf.{set,swap_slots,clear}` 与已占用槽 `index_place`/`index_mut_place`、`ArenaStr`/`ArenaSlice`/`ArenaMutSlice` `slice_range`（`ArenaStr` 带 `utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS"`）；执行 `builtin-sync` 与 `attr-sync` 同步 `builtins.gen.ts`、`builtins_ast.gen.ts`、`next/10_builtins_registry.md`（56 类 / 3 错误 / 50 常量 / 553 方法，11 属性）；
+   - 同步核心规范卷：`core/01_types.md` §2、`core/02_ownership_and_borrowing.md` §3.5 / §4.3（按核对补充 #2a 明文覆盖 `Vec`/`[N]T`/`SlotBuf` 单点下标与 `for` 元素借用，注明依据 `core/02 §4.4`、`core/03 §3.2`、`D335`）、`core/03_views_and_origin.md` §3.2 / §3.3、`surface/03_stdlib_surface.md` §2–§3。
+2. **序列 `as_mut_slice`、`AF1` 诊断处方与 `elemFrozen`（`!ef`）根治 `D335`/`D337`（根本解决）**：
+   - `compiler/src/verify/arena/arena_ownership.ts` + `compiler/src/verify/ownership_checker.ts`：引入正交令牌标志 `!ef`（与 `!ro` 并列支持 `[!ro][!ef]`，零平行侧表），经 `FlowImpl.retEf`/`destsEf` 跨函数透传；`placeRoots`（变异锚点 M1）对切片单点下标 `s[i]`/`outer.as_slice()[0]` 透传 `originOf(cur.target)` 并盖 `!ef`、对容器单点下标与 `ForStmt` 源根同样盖 `!ef`；`elemFrozenHit` + `frozenPlace`（除整变量切片重绑外）在可变切片元素写/复合写/字段写/方法 `mut self`/`mut` 实参/`mut dyn`/`mut` 捕获双向校验 `!ef`，`frozenHit` 放行 `in:` 与 `arena_tok:bind:` 携带 `!ef` 时命中；100% 保活 `D233` 正例；
+   - `ownership_checker.ts:908,4221`（变异锚点 M2）：`rootPath(e, allowAsMutSlice)` 与 `placeWriteError` 穿透内建 `(Vec | [N]T).as_mut_slice()`；`err()` 增可选 `fixRecipe`，为 `f(mut v.as_slice())` / `v.as_slice().swap(...)` 输出 `AF1` 针对性修复建议；
+   - `ownership_checker.ts:2364`（FC-6）：新增 `copyTempSliceIndex` 拦截内联单点切片下标 `val item = outer.as_slice()[0]` 报 `E0211`（与 `r[0]`/`outer[0]` 统一口径）；
+   - **连带修复项 2（SOP §4.3，根本解决）**：`ownership_checker.ts` `closure` `c.mode === "mut"` 补调 `this.checkFrozen(ident, c.span, "mut 捕获")`（依据 `core/02 §4.6`）。
+3. **`SlotBuf` 已占用槽下标（`BG3`）、`D338` 后半与 `D341` 扩展 Trait / `mod.fn`（根本解决）**：
+   - `decl_check/call_sig.ts` + `synth.ts`：新增 `indexElemOf` 独立承接 `SlotBuf` 单点下标（不污染 `ForStmt`），在 `synth.ts` 前置查 `lookupBuiltinOp` 避免 `sb[0..1]` 叠报 `E0345`；
+   - `decl_check/check.ts:300`（变异锚点 M5）：新增 `checkWritableIndexHost`（FC-9 显式排除 `[]T`/`[N]T`/`Vec`/`SlotBuf`/`arena` 防误杀）与 `checkWritableIndexChain`，在 7 类可写消费点校验 `@operator("[]=")`/`index_mut_place` 存在性（缺报 `E0339`），并同步更新 `ownership_checker.ts` `placeWriteError` 避免 `s[0].x = 2` 叠报 `E0106`；
+   - `decl_check/{decl_index,member_access}.ts` + `borrow_cfg/build.ts` + `gen.ts` + `jrt.ts`：打通 `[]T`/`[N]T`（含 `const N`）扩展 Trait 索引、查找、借用流分析、静态直发与运行期 `recvNode` `{ head: "arr", args, arrLen }` 分派，并补齐 `BUILTIN_HOSTS` 未覆写 Trait 默认方法（`P4b`）及 `staticPath` 模块限定函数值 `mod.fn` 发射；
+   - **连带修复项 1（SOP §4.3，根本解决）**：`decl_check/{check,post_inst,unprovable}.ts` 经 `modFnOf` 支持泛型 `mod.fn` 作高阶函数值。
+4. **`jrt.ts` 定长数组双向回写（`D336`）、序列 `swap` 与 `SlotBuf` 运行时原语（根本解决）**：
+   - `jrt.ts:5838`：`Rec.elemCells` + `Cell.arrayBacking` + `ensureArrayElemCells` 实现 `[N]T` 切片双向同步（`copy(rec)` 不拷贝 `elemCells`）；
+   - `jrt.ts:7993`（变异锚点 M3）：`swapVec`（交换 `Cell.value` + `gen++` 保持外切片同步）、`swapSlice`（含 `arenaSliceElemWriteCheck`）、`swapArray` 与 `as_mut_slice`；
+   - `jrt.ts:5986,7927`（变异锚点 M4）：`slotSet` / `slotSwapSlots` / `slotClear`（维护 `gcElemTypeIdx`/`gcElemTypeDicts` 与 `withTransientCompositeRoot` 保活）与 `elemLoc`/`uindexAt` 已占用槽读写（空槽/越界抛 `INDEX_OUT_OF_BOUNDS`/`UNCHECKED_OOB`）。
+5. **语料、单测、台账与提案同步**：
+   - 新增 42 条独立单分支语料（`E0106-N82..N86/P25..P26`、`E0202-N111..N131/P30..P31`、`E0207-N83`、`E0211-N112`、`E0339-N200..N204/P59..P63`）并按核对补充 #3 更新 `E0339-N164`/`N165` 至 `Range<i64>`；
+   - 更新 `builtins/run_tests.ts`（32/32）、`jrt_tests.ts`（140/140，含 FC-16 / G-37 守卫与 #140 M3/M4 靶标）、`exec_tests.ts`（180/180，新增 #176～#180 含 `--gc-audit=stress` 0 漏根与 `AF1` `fixRecipe`）；
+   - 更新 `P-37` 提案卷首与 `proposal/README.md` 状态、`BG1`/`BG3`/`BG6`/`D335`～`D338`/`D341`/`BI1`/`AF1` 台账轨迹、`regression_catalog.md` 与批次 `fuzz_seeds.json`（登记 `598707005`）。
+
+### 2. 失败关闭防线（FC-1～FC-12）代码回填
+
+| 编号 | 落点（`文件:行号`） | 核验状态 |
+| :---: | :--- | :---: |
+| **FC-1** | `compiler/src/frontend/rd_parser.ts:1830-1835`、`compiler/src/sema/builtin_sync.ts:1822` | ✅ 已由 `builtin-check` + `builtins/run_tests.ts` T32 验证 |
+| **FC-2** | `compiler/src/sema/builtin_sync.ts:754-880`、`compiler/runtime/jrt.ts` `checkBuiltinPreconditions` + `jrt_tests.ts` G-37 守卫 | ✅ 全部 5 新键纳入 G-37 全键守卫 |
+| **FC-3** | `compiler/src/verify/ownership_checker.ts:856,908,4221` + `checkPlaceWritable` `fixRecipe` | ✅ `E0106-N82..N86/P25..P26`、`exec_tests` #180、变异 M2 |
+| **FC-4** | `compiler/src/verify/ownership_checker.ts:2909` + `originOfCore`/`erasedOrigin`/`hostLockTokens`/`ForStmt`/`FlowImpl` + `arena_ownership.ts` | ✅ `E0202-N111..N131`、变异 M1 |
+| **FC-5** | `compiler/src/verify/ownership_checker.ts:3130` `elemFrozenHit` + `frozenHit`/`frozenPlace` | ✅ `E0202-N111..N131/P30..P31`、`D233` 全绿 |
+| **FC-6** | `compiler/src/verify/ownership_checker.ts:2364` `copyTempSliceIndex` | ✅ `E0211-N112`（`r01c` 内联单点切片复制） |
+| **FC-7** | `compiler/runtime/jrt.ts:5838` `ensureArrayElemCells` + `:7993` `swapVec`/`swapSlice`/`swapArray` | ✅ `jrt_tests` #140、`exec_tests` #176、变异 M3 |
+| **FC-8** | `compiler/runtime/jrt.ts:5986` `elemLoc` + `:7927` `slotSet`/`slotSwapSlots`/`slotClear` | ✅ `jrt_tests` #140、`exec_tests` #177/#178（stress 档）、变异 M4 |
+| **FC-9** | `compiler/src/verify/decl_check/check.ts:300` `checkWritableIndexChain` + `checkWritableIndexHost` | ✅ `E0339-N200..N203`、`E0106-P25`/`E0339-P59`、变异 M5 |
+| **FC-10** | `decl_check/{decl_index,member_access}.ts`、`borrow_cfg/build.ts`、`gen.ts:1885`、`jrt.ts:7373` | ✅ `E0207-N83`、`E0339-P60..P62` |
+| **FC-11** | `compiler/src/backend/js/gen.ts` `staticPath` + `decl_check/{check,post_inst,unprovable}.ts` | ✅ `E0339-P63`（非泛型 + 泛型 `mod.fn` 实跑） |
+| **FC-12** | 四大 `*-check` + G4 `063d740e` 导出副本 `regress.ts` + `--catalog` + `impact_scan` + 双档 `fuzz` | ✅ 全绿 |
+
+### 3. 验证实测（全部为提交态实测数字）
+
+1. **G2 写用例跑红基线（未改编译器前）**：
+   - `cd compiler && node tools/spec_corpus.ts`：`共 2996 条：run 2935/2974 通过`（新增 42 + 更新 2 条中 39 条在基线上变红，存量 0 回归）。
+2. **G4 独立导出副本全量回归（提交 `063d740e`，`git archive 063d740e` 导出至 `/tmp/jenny-g4-bp3`）**：
+   - `cd /tmp/jenny-g4-bp3/compiler && node tools/regress.ts`：**45 / 45 项通过**（耗时 195.4 秒）：
+     - `E1` grammar-check / `E2` diag-check（144 码 / 28 别名 / 26 panic） / `E3` attr-check（11 属性） / `E26` builtin-check（56 类 / 3 错误 / 50 常量 / 553 方法）：零漂移通过；
+     - `E15` 规范审计：178 条（D1 20、D2 0、D3 13、D3f 26、D4 69、D5 50；`ZERO_DEBT_VOLUMES` 0 违例）；
+     - `E16` 规范语料：共 2996 条，`run 2974/2974` 通过，gap 18，known 4；
+     - `E18` `jrt_tests.ts`：140 passed；`E19` `tsc -p .`：0 错误；`E20` `exec_tests.ts`：180 passed；
+     - `E23` 差分：接受且干净 628，未验证 245，健全性缺陷 `0（内存）/ 0（类型）`，审计缺陷 `0`；
+     - `E24` 默认 fuzz（seed 1 × 1000）：接受 99，拒绝 597，健全性缺陷 `0 / 0`，审计缺陷 `0`；
+     - `E27` 视图逃逸矩阵 1206 格 0 异常；`E28` 类型矩阵 0 异常；`E29` 规则矩阵 960 格 0 异常；`E34` 能力缺口门禁 3081 单元 / 接受 873 / capability 跳过 0；`E42` 形式化差分 `predicate 120/120, matrix 198/198`。
+   - `node tools/regress.ts --catalog`：**310 / 310 ID 一致**；
+   - `npm --prefix tools run typecheck`：**0 错误**；`compiler/tests/builtins/run_tests.ts`：**32 / 32 通过**。
+3. **全仓 `impact_scan`（基准 `develop` 导出副本 vs 当前树）**：
+   - 当前树 7707 文件；可比 7653；只在当前 48（新增语料）；内容不同 6（`E0339-N164/N165` + 4 `.jni`）；
+   - 结果：相同 7632；新增拒绝 9（9/9 全部在 `expected_new_reject`）；新增接受 5（5/5 全部在 `expected_new_accept`）；其他诊断变化 7（7/7 全部在 `expected_other_change`，含实施期补列的 4 份原含错误的历史只读探针/v2.0 归档文件）；`library/builtin`、`library/std`、`benchmarks/` 与存量 `spec_corpus/` **0 预测外变化**；
+   - 核对补充 #6 确认：`p36/r03_slice_ext_slice/ext.jn(.jni)` 与 `p36/r04_slice_ext_array/ext.jn(.jni)` 诊断未变化。
+4. **双档 `fuzz`（批次种子 `598707005`，`--n 3000 --show 0`）**：
+   - **默认档**：`语料种子 2590；变异体 2056（跳过 944）；参考执行累计 341375 步；R5b 不可达语句变多 0；接受 335（干净 245，未验证 90，健全性缺陷 0（内存）/ 0（类型））；拒绝 1721；审计缺陷 0`；
+   - **`--gc-audit=stress` 档**：`语料种子 2590；变异体 2056（跳过 944）；参考执行累计 341375 步；R5b 不可达语句变多 0；接受 335（干净 245，未验证 90，健全性缺陷 0（内存）/ 0（类型））；拒绝 1721；审计缺陷 0`。
+5. **`patch_census.py`（对照 `develop` 导出副本）**：
+   - 合计：`S 69 (+0) | F 27 (+0) | T 9 (+0) | R 275 (-1) | W 125 (+0) | K 41 (+0) | G 11 (+1, decl_check/check.ts)`；新增代码注释 0 个裸 `R<数字>` 标记。
+6. **导出副本 5 组撤回变异（`/tmp/jenny-mut-bp3`，执行完毕已删除，全部变红）**：
+   - **M1**（撤回 `ownership_checker.ts:2911` `placeRoots` 切片单点下标 `Origin` + `!ef`）：`spec_corpus.ts --only=E0202-N115,E0202-N116` → `exit=1`，`E0202-N115`（`r01b`）与 `E0202-N116`（`r01c` `some(p)`）**双双失败（均缺 `E0202`，`run 0/2`）**；
+   - **M2**（撤回 `ownership_checker.ts:922,4221` `as_mut_slice` 穿透）：`spec_corpus.ts --only=E0106-P25,E0106-N85,E0106-N86` → `exit=1`，`E0106-P25` 失败（多 `E0106`）；
+   - **M3**（`jrt.ts:8003` `swapVec` 改为交换 `Cell` 引用而非交换 `.value`）：`jrt_tests.ts` → `exit=1`，`jrt_tests.ts:8175` 断言失败 `10n !== 20n`；
+   - **M4**（`jrt.ts:5987` `elemLoc` 撤回 `SlotBuf` 空槽 `INDEX_OUT_OF_BOUNDS`）：`jrt_tests.ts` → `exit=1`，`jrt_tests.ts:8190` 断言失败 `Missing expected exception: SlotBuf 空槽下标须抛 INDEX_OUT_OF_BOUNDS`；
+   - **M5**（`decl_check/check.ts:300` 撤回 `checkWritableIndexChain`）：`spec_corpus.ts --only=E0339-N200,E0339-N201,E0339-N202` → `exit=1`，`E0339-N200` 与 `E0339-N201` 双双失败（均缺 `E0339`）。
+
+### 4. 没做 / 交接
+
+- 按范围排除：未给 `as_slice(self)` 打 `!ro`（留观 `AF1`）、未编写 `library/std/` 业务模块（留 `std_factory`）、未改全局 `docs/tests/fuzz_seeds.json`、未触碰基线既有 `D351`（裸 JS `string` 调用户 `str` Trait 方法 `recvNode`，交接单未列入本单）。
+- 留待验收线收尾：验收通过后将 `P-37` 卷首、`proposal/README.md` 与台账 `BG1`/`BG3`/`BG6`/`D335`～`D338`/`D341` 推进至“已验收”。
+
+---
+
 ## 需留意事项（告知）
 
-1. **历史归档探针在 `impact_scan` 中的预期翻转（17 份）**：全仓检索确认 `docs/tests/2026-11-17_p31_builtin_probes/cases/t08_slotbuf_index_read.jn`、`t09_slotbuf_index_write.jn`（原验证 `SlotBuf` 无下标）、`docs/tests/2026-11-22_d233_acceptance_probes/h06_own_self_view.jn`（`D341` 打通 `[]T` 扩展 Trait 后去掉多余的 `E0339`，保留 `E0106`+`E0211`），以及 `2026-12-02_p37_builtin_probes` / `2026-12-02_p36_p37_review_probes` 中复现本单缺陷的 14 份探针将随本单修复预期变化，均已准确列入 `impact-predict`；存量 `spec_corpus` 除随 `P-37` 同步更新的 `E0339-N164.jn`/`E0339-N165.jn` 外预期 0 变化。
-2. **`borrow_cfg/build.ts` 与 `arena_ownership.ts` 隐藏触点已提前纳入**：扫描确认 `borrow_cfg/build.ts:236` `typeNameOf` 缺 `TypeSlice`/`TypeArray`（会致 `ownership_checker` 看不见 `[]T`/`[N]T` 扩展 Trait 的 `mut self` 与返回视图 `FlowImpl`），且 `arena_ownership.ts:71-94` 4 个令牌助手仅剥 `!ro` 未剥 `!ef`；两处均已纳入设计卡，避免实施期漏网。
-3. **两项 SOP §4.3 门槛内同触点连带修复已单列**：`decl_check/check.ts:280` 补泛型 `mod.fn` 作值 `noteGenericFnValue`，`ownership_checker.ts:4995` 补 `mut` 闭包捕获 `checkFrozen`。
+1. **历史归档探针与 v2.0 归档在 `impact_scan` 中的预期变化（21 份，含 4 份实施期实测补列 `other_change`）**：全仓 `impact_scan` 实测 `expected_new_reject` 9/9 与 `expected_new_accept` 5/5 与第 0 步预测完全一致；`other_change` 较第 0 步初列多出 4 份原本即含错误的历史只读探针/v2.0 归档文件（`widen_closure.jn`、`b13_closure_mut_capture.jn`、`u19_trait_default_self.jn`、`library/archive/v2.0_std/slice/sort.jn`），均精确对应本单设计卡条款，已透明补列入 `expected_other_change`。`library/builtin`、`library/std`、`benchmarks/` 与存量 `spec_corpus/` 均为 0 预测外变化。
+2. **`var s = v.as_slice(); for x in v { s[0] = x }` 行为收紧（核对补充 #2c）**：因 `for` 元素借用统一对源根打 `!ef`（依据 `core/02 §4.4` 与 `core/03 §3.2`），即使元素为平凡标量 `i64`，在 `for x in v` 循环体内经同源切片 `s` 写入元素现统一报 `E0202`（基线 `check`/`run` 原均通过）；已固化为显式反例 `E0202-N128.jn` 及 `exec_tests` #180，全仓活跃代码与存量语料 0 新增拒绝。
+3. **`.jnsum`（`flow_summary.ts`）暂不序列化 `ro`/`ef` 标记（核对补充 #8）**：`FlowImpl` 的 `retRo`/`destsRo` 与本单新增同构字段 `retEf`/`destsEf` 目前仅存于内存分析态，`.jnsum` 尚未序列化上述标记且当前无消费方；未来接通跨包预编译 `.jnsum` 消费时需一并补齐字段序列化。
+4. **两项 SOP §4.3 同触点连带修复（均为根本解决）**：① `decl_check/{check,post_inst,unprovable}.ts` 经 `modFnOf` 支持泛型 `mod.fn` 作值（`next/01 §3.4`）；② `ownership_checker.ts` `fn[mut]` 捕获补 `checkFrozen`（`core/02 §4.6`）。
+5. **台账留观项**：`AF1` 保持“观察中”（已落地 `as_mut_slice` 与 `mut v.as_slice()` 的 `E0106` `fixRecipe`，待 `Orch-Std-4` / `Wave 1A` 遥测复盘）；`BI1` 保持“开放”（第一层序列收尾与 `D341` 已就绪，待 Wave 1A 落地 `StrExt`/`SliceExt`/`CharExt` 后关闭）；`D351`（`jrt.ts` `recvNode` 裸 JS `string` 调用户 `str` Trait 方法）不在本单交接清单内，保持开放留后续单。
 
 ## 流程摩擦
 

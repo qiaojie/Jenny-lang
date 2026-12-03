@@ -102,3 +102,22 @@
 - impact-predict 补核：p36/r03_slice_ext_slice/ext.jn 和 ext.jni 在基线已报 E0211（ext.jn:17:35）；borrow_cfg/build.ts 的 typeNameOf 补上 "[]T" 后，ext 侧诊断可能变化。r04_slice_ext_array 的 ext.jn/.jni 同理。原型阶段请重跑 impact_scan，有变化就补进 expected_other_change。
 - 撤回变异 M1：设计卡已把内联临时切片的 Origin 穿透收拢到 placeRoots 一处，M1 的刀口应落在 placeRoots 的单点切片下标分支，并同时确认 r01b 和 r01c（some(p) 窄化锁）两条固化用例都变红。
 - FlowImpl 新增的 retEf/destsEf 与 retRo/destsRo 同构，可以接受；请在任务日志的告知节注明 .jnsum（flow_summary.ts）目前不序列化 ro/ef 标记，且现在没有消费方。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施提交：** `063d740e`（代码/规范/真值生成物/语料/单测/提案状态/台账/批次 fuzz 种子）及后续收尾文档提交
+- **任务日志：** [`docs/log/tasks/T-20261202-builtin-prep-3.md`](../log/tasks/T-20261202-builtin-prep-3.md)
+- **核心落地（全部为根本解决，零临时补丁、零平行侧表）：**
+  1. **序列 `swap` / `as_mut_slice`、`AF1` 诊断处方与 `D336` `[N]T` 双向回写（`BG1`、`D336`）**：`vec.jni`/`scalars.jni` 登记并经 `builtin-sync` 同步，`ownership_checker` 穿透 `as_mut_slice` 并为 `mut v.as_slice()` 发出 `AF1` 专属 `E0106` `fixRecipe`，`jrt.ts` 实现 `swapVec`（交换 `Cell.value` + `gen++` 保持外切片同步）/`swapSlice`/`swapArray` 与 `Rec.elemCells` 双向代理写回；
+  2. **`elemFrozen`（`!ef`）根治 `D335`/`D337`**：零平行侧表扩展令牌后缀 `[!ro][!ef]` 与 `FlowImpl.retEf`/`destsEf`，覆盖切片/容器单点下标、`for` 元素借用、`dyn` 擦除、复合包裹、闭包与 `ArenaMutSlice`，补 FC-6 `copyTempSliceIndex`（`E0211`）与连带修复 `fn[mut]` `checkFrozen`，100% 保活 `D233` 正例；
+  3. **`SlotBuf` 已占用槽读写下标（`BG3`）、`D338` 后半与 `arena` `slice_range`（`BG6`）**：`slots.jni` 登记 `set`/`swap_slots`/`clear` 与 `index_place`/`index_mut_place`，`decl_check` 补 `indexElemOf` 与 `checkWritableIndexChain`（FC-9 防误杀），`arena.jni` 开放 `ref_ctor` 专属 `ret_view = "none"` 并登记三类 `slice_range`；
+  4. **`D341` 扩展 Trait 分派与模块函数值**：打通 `[]T`/`[N]T`（含 `const N`）扩展 Trait 全链路、`BUILTIN_HOSTS` 未覆写默认方法（`P4b`）及非泛型/泛型 `mod.fn` 函数值发射；
+  5. **规范、提案与台账同步**：更新 `core/01`、`core/02`、`core/03`、`surface/03`、`next/09`、`next/10`、`P-37` + `proposal/README.md` 与 `BG1`/`BG3`/`BG6`/`D335`～`D338`/`D341`/`BI1`/`AF1` 台账。
+- **关键实测结果（提交态 `063d740e` 导出副本）：**
+  - `regress.ts`：**45 / 45 通过**（`E16` `2974/2974`，`E18` `140 passed`，`E19` `tsc 0 错误`，`E20` `180 passed`，`E26` `56 类 / 3 错误 / 50 常量 / 553 方法`，`E42` `120/120 & 198/198`）；`--catalog`：**310 / 310 一致**；`tools typecheck`：**0 错误**；
+  - `impact_scan`（vs `develop`）：`expected_new_reject` 9/9、`expected_new_accept` 5/5、`expected_other_change` 7/7（含实施期补列 4 份历史只读探针/v2.0 归档），`library/builtin`、`library/std`、`benchmarks/` 与存量 `spec_corpus` **0 预测外变化**；
+  - 双档 `fuzz`（批次种子 `598707005`，`--n 3000`）：默认档与 `--gc-audit=stress` 档均 `2056` 变异体、`341375` 步、健全性缺陷 `0 / 0`、审计缺陷 `0`、R5b `0`；
+  - 导出副本 5 组撤回变异（M1～M5）：**5 / 5 全部精准变红**（M1 使 `E0202-N115`/`N116` 双红）。
