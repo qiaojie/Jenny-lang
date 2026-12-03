@@ -155,6 +155,8 @@
 | [**D364**](#d364) | `fuzz.ts` `withMain` 剥离包路径后，`import std.mem.{swap, replace}` 被检查器当作未装载外部导入放行，变异「删除实参」得到的 `replace(mut a)` 零诊断送进 `jrt`，报假阳性类型缺陷 `undefined 不能定型为 i64`（真实 `jenny check` 报 `E0346`） | `T-20261202-builtin-prep-1` 批次种子 `598707000` fuzz；验收 [报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) 复核登记 | 测试工具（`compiler/tools/fuzz.ts` 种子包装 / `corpus.ts` 检查器装载） | 🟡 Minor | 开放 | 待排期（与 `D253`/`D270` 同族） |
 | [**D365**](#d365) | 类型集泛型形参 `<T: A \| B>` 上所有候选均含同名可见同型字段时，赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 误报 `E0339`，与表达式位 `v.x` / `v?.x` / `inc(mut v.x)` 零诊断不对称 | `T-20261202-s2-8-3-next04-cross-sync` 第 0 步 `G-46` 触点实测（基线 `53701647` 复现） | verify/decl_check/check.ts（`AssignStmt`）+ call_sig.ts（`lvalueType`） | 🟡 Minor | 开放 | 待排期（基线既有，不改编译器源码的 `S2.8-3` 不纳入） |
 | [**D366**](#d366) | 非 BMP 裸字符字面量（`'🦀'`）被词法 `scanChar` 按 UTF-16 码元计数，误报 `E0105`“字符字面量必须恰好 1 个字符（实得 2 个）”，转义写法 `'\u{1F980}'` 则合法 | `T-20261202-builtin-prep-2` 实施日志告知项第 3 条；验收探针 `baseline_gap_d366_non_bmp_char_literal.jn` 复现（[报告](../tests/2026-12-03_builtin_prep_2_acceptance.md)） | frontend/lexer.ts `scanChar` | 🟡 Minor | 开放 | 待排期（基线既有，与 `D170`/`BG2` 根因独立） |
+| [**D367**](#d367) | 只读切片形参与 `mut` 切片形参同源别名传入同一调用（`val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`），被调方内 `r[0].as_slice()` 元素视图存活期经 `s[0] = …` 覆写元素：`check` 零诊断，`jrt` 报 `[STALE_REF]`（被调方按形参互不别名分析，调用点不按 `Origin` 判两切片实参别名） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d367_param_slices_alias.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | verify/ownership_checker.ts 调用点实参排他（`borrowRoots` / 视图实参 `Origin` 重叠）+ core/02 §3.5 / D233 口径 | 🔴 Major | 开放 | 待裁定后排期（基线既有，与 `D335`/`D337` 过程内 `elemFrozen` 根因独立；涉及 `D233` Q1=A 多切片口径，需用户裁定调用点规则） |
+| [**D368**](#d368) | 用户类型同时声明 `@operator("[]")` 与 `@operator("[]=")` 时，复合赋值 `s[0] += 2` 运行期不回写（`check` 零诊断，`jrt` 执行后 `s[0]` 仍为原值；直接赋值 `s[0] = 5` 正常） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d368_user_index_op_compound_assign.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | backend/js/gen.ts 复合赋值对用户下标算符左值的降级 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D338` 只读下标静态检查根因独立） |
 
 ## 条目详情
 
@@ -2233,6 +2235,32 @@
 - **修法 / 关闭条件**：`scanChar` 按码点（`codePointAt` / 代理对合并）计数；补非 BMP 裸字符字面量正例（解析 + `jrt` 实跑断言 `.as<u32>() == 0x1F980`）与多字符反例。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-2` 独立验收复现登记；基线既有，与 `D170`/`BG2` 根因独立；经 `ledger_seq.ts alloc D 1` 领号 `D366`）
+
+### D367
+
+> **同源只读切片与 `mut` 切片作为两个形参传入同一调用，被调方元素视图 + 覆写触发 `[STALE_REF]`**
+
+- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-3` 独立验收留出探针检出（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)，探针 `docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn`）；merge-base 基线副本（`d497e46b`）与待验提交（`ddecaa36`）同样 `check` 零诊断、`run` 报 `[STALE_REF]`
+- **归属**：`compiler/src/verify/ownership_checker.ts` 调用点实参排他检查（`borrowRoots` 只按实参表达式的根绑定判 `mut×read` 冲突，不比较两个视图实参的 `Origin`）；规范侧 `core/02 §3.5`（`D233` Q1=A 允许同源多切片并存）与 §2 第 2 条调用内同根冲突口径
+- **运行违例**：**是（`violation [STALE_REF]`，无 `@safe` / `@unsafe` 的纯安全代码过检后悬垂访问）**
+- **现象**：`fn g(r: []Vec<i64>, mut s: []Vec<i64>) -> i64 { val ev: []i64 = r[0].as_slice(); s[0] = own e; return ev[0] }`；调用方 `val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`。被调方内 `r`、`s` 是两个不同形参根（`in:r` / `in:s`），`P-37` 的过程内 `elemFrozen`（`in:r!ef`）不会与经 `s` 的写入相撞；调用点 `r`、`s` 是两个不同绑定，排他检查不看它们同源 `Origin = {outer}`，于是放行。直传 `g(outer.as_slice(), mut outer.as_mut_slice())` 能报 `E0106`（`as_mut_slice` 穿透），经具名切片绑定转手即漏。元素为 `i64` 等平凡值时只是别名可见，不构成内存违例；元素 `NeedsDrop`（`Vec`、`heap`、含 `drop` 的结构体）时成为悬垂。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn --fn bad`
+- **修法 / 关闭条件**：需先请用户裁定调用点规则（候选：① 同一调用内 `mut` 视图实参与其他视图实参 `Origin` 重叠即报 `E0106`，可按元素 `NeedsDrop` 收窄以保活 `D233` 平凡元素多切片写法；② 被调方保守假定同类型视图形参可能别名，把 `!ef` 按类型扩散到同元素类型的 `mut` 视图形参）；落地后补正反例（含平凡元素多切片 `D233` 正例不回归）
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-3` 独立验收检出；基线既有，与 `D335`/`D337` 过程内 `elemFrozen` 根因独立，需用户裁定调用点口径；经 `ledger_seq.ts alloc D 2` 领号 `D367`）
+
+### D368
+
+> **用户 `@operator("[]")` + `@operator("[]=")` 宿主上的复合赋值 `s[i] op= v` 运行期不回写**
+
+- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-3` 独立验收编写 `D338` 正例时检出（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)，探针 `docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d368_user_index_op_compound_assign.jn`）；merge-base 基线副本（`d497e46b`）与待验提交（`ddecaa36`）行为相同
+- **归属**：`compiler/src/backend/js/gen.ts` 复合赋值（`AssignStmt` 带 `op`）对用户下标算符左值的降级（疑似只经 `[]` 读出临时值后改写临时值，未调用 `[]=` 写回）
+- **运行违例**：否（静默错误结果：`check` 零诊断，`run` 断言失败）
+- **现象**：`struct RW { inner: Vec<i64> }` 声明 `@operator("[]") fn idx(self, i: isize) -> i64` 与 `@operator("[]=") fn set_idx(mut self, i: isize, v: i64)`；`var s = RW { … }; s[0] += 2` 后 `s[0]` 仍为原值 `1`（期望 `3`）；直接赋值 `s[0] = 5` 正常回写。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d368_user_index_op_compound_assign.jn --fn a2`
+- **修法 / 关闭条件**：复合赋值左值为用户下标算符时按 `s.[]=(i, s.[](i) op v)` 降级（下标表达式只求值一次）；补执行正例（`+=`、`-=`、字段复合赋值不适用时的诊断）
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-3` 独立验收检出；基线既有，与 `D338` 只读下标静态检查根因独立；经 `ledger_seq.ts alloc D 2` 领号 `D368`）
 
 ## 临时措施
 

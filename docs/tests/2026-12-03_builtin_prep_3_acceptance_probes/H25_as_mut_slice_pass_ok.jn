@@ -1,0 +1,13 @@
+// expect: -
+// run: good=pass
+fn bump(mut s: []i64) { s[0] = s[0] + 1 }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var a: [2]i64 = [10, 20]
+  bump(mut v.as_mut_slice())
+  bump(mut a.as_mut_slice())
+  a.swap(0, 1)
+  v.as_mut_slice().swap(0, 0)
+  return v[0] + a[0]
+}

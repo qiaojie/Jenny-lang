@@ -1,0 +1,19 @@
+// expect: E0202
+struct H { e: []i64 }
+fn put(r: []Vec<i64>, mut h: H) {
+  h.e = r[0].as_slice()
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  var z: Vec<i64> = Vec.new()
+  z.push(1)
+  var h = H { e: z.as_slice() }
+  put(outer.as_slice(), mut h)
+  var s: []Vec<i64> = outer.as_slice()
+  var e: Vec<i64> = Vec.new()
+  s[0] = own e
+  return h.e[0]
+}

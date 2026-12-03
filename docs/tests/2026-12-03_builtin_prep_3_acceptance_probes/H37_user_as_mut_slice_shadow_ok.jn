@@ -1,0 +1,12 @@
+// expect: -
+struct Grid { cells: Vec<i64> }
+impl Grid {
+  fn as_mut_slice(self) -> i64 { return self.cells.len() }
+}
+fn two(a: i64, b: i64) -> i64 { return a + b }
+pub fn good() -> i64 {
+  var c: Vec<i64> = Vec.new()
+  c.push(1)
+  val g = Grid { cells: own c }
+  return two(g.as_mut_slice(), g.as_mut_slice())
+}

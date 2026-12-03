@@ -1,0 +1,5 @@
+// expect: E0106
+pub fn bad() -> isize {
+  val v: Vec<i64> = Vec.new()
+  return v.as_mut_slice().len()
+}

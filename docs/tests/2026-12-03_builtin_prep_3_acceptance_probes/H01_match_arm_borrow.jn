@@ -1,0 +1,24 @@
+// expect: E0202
+enum Boxed {
+  Hold(Vec<i64>),
+  Empty,
+}
+fn wipe(mut s: []Boxed) {
+  s[0] = Boxed.Empty
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(99)
+  var outer: Vec<Boxed> = Vec.new()
+  outer.push(Boxed.Hold(own inner))
+  val r: []Boxed = outer.as_slice()
+  match r[0] {
+    Boxed.Hold(v) -> {
+      var s: []Boxed = outer.as_slice()
+      wipe(mut s)
+      return v[0]
+    }
+    Boxed.Empty -> { return 0 }
+  }
+  return 0
+}

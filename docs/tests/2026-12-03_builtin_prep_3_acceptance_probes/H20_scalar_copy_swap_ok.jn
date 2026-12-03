@@ -1,0 +1,13 @@
+// expect: -
+// run: good=pass
+pub fn good() -> i64 {
+  var outer: Vec<i64> = Vec.new()
+  outer.push(1)
+  outer.push(2)
+  val r: []i64 = outer.as_slice()
+  val x: i64 = r[0]
+  var s: []i64 = outer.as_slice()
+  s[0] = 40
+  s.swap(0, 1)
+  return x + r[0] + r[1]
+}

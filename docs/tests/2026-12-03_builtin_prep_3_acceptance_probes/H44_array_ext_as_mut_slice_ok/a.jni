@@ -1,0 +1,11 @@
+```jenny_decl
+module case.a
+
+pub trait Total {
+  pub fn total(self) -> i64
+}
+
+impl<const N: isize> Total for [N]i64 {
+  pub fn total(self) -> i64
+}
+```

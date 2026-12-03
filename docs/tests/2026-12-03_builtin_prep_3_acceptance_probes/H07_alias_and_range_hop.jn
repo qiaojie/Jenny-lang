@@ -1,0 +1,18 @@
+// expect: E0202
+fn wipe(mut s: []Vec<i64>) {
+  var e: Vec<i64> = Vec.new()
+  s[0] = own e
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val r: []Vec<i64> = outer.as_slice()
+  val r2: []Vec<i64> = r
+  val r3: []Vec<i64> = r2[0..1]
+  val ev: []i64 = r3[0].as_slice()
+  var s: []Vec<i64> = outer.as_slice()
+  wipe(mut s)
+  return ev[0]
+}

@@ -1,0 +1,4 @@
+module case.a
+impl FirstView for []Vec<i64> {
+  pub fn first_view(self) -> []i64 { return self[0].as_slice() }
+}

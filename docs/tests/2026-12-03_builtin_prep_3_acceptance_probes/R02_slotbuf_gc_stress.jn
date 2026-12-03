@@ -1,0 +1,33 @@
+// run: gc_churn=pass gc_fault_mid=DIVIDE_BY_ZERO
+struct Node { v: i64 }
+struct Entry { k: i64, node: gc Node }
+fn relink(mut e: Entry, v: i64, d: i64) {
+  e.node = new gc Node { v: v }
+  val q: i64 = 10 / d
+  e.k = q
+}
+pub fn gc_churn() -> i64 {
+  var sb: SlotBuf<Entry> = SlotBuf.new(3)
+  var i: i64 = 0
+  var acc: i64 = 0
+  while i < 20 {
+    val o: Entry? = sb.set(1, Entry { k: i, node: new gc Node { v: i } })
+    if o is some(e) { acc = acc + e.node.v }
+    relink(mut sb[1], i * 2, 1)
+    sb[1].node = new gc Node { v: i * 3 }
+    sb.swap_slots(1, 2)
+    sb.swap_slots(2, 1)
+    i = i + 1
+  }
+  acc = acc + sb[1].node.v
+  sb.clear()
+  assert(sb.len() == 0)
+  assert(acc == 513 + 57)
+  return acc
+}
+pub fn gc_fault_mid() -> i64 {
+  var sb: SlotBuf<Entry> = SlotBuf.new(2)
+  val o: Entry? = sb.set(0, Entry { k: 1, node: new gc Node { v: 1 } })
+  relink(mut sb[0], 5, 0)
+  return sb[0].k
+}

@@ -1,0 +1,15 @@
+// expect: E0339
+struct P { x: i64 }
+impl P { fn inc(mut self) { self.x = self.x + 1 } }
+struct RO { inner: Vec<P> }
+impl RO {
+  @operator("[]")
+  fn idx(self, i: isize) -> P { return P { x: self.inner[i].x } }
+}
+pub fn bad() -> i64 {
+  var v: Vec<P> = Vec.new()
+  v.push(P { x: 1 })
+  var s = RO { inner: own v }
+  s[0].x += 5
+  return s[0].x
+}

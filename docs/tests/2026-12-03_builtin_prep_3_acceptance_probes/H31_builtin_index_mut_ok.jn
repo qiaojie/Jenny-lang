@@ -1,0 +1,31 @@
+// expect: -
+// run: good=pass
+struct P { x: i64, v: Vec<i64> }
+impl P { fn inc(mut self) { self.x = self.x + 1 } }
+fn bump(mut x: i64) { x = x + 1 }
+fn bumpp(mut p: P) { p.x = p.x + 1 }
+pub fn good() -> i64 {
+  var v: Vec<P> = Vec.new()
+  v.push(P { x: 1, v: Vec.new() })
+  bump(mut v[0].x)
+  bumpp(mut v[0])
+  v[0].inc()
+  v[0].x += 1
+  v[0].v.push(3)
+  var s: []P = v.as_slice()
+  bumpp(mut s[0])
+  s[0].inc()
+  s[0].x = 10
+  var a: [1]P = [P { x: 1, v: Vec.new() }]
+  bumpp(mut a[0])
+  a[0].inc()
+  a[0].x += 1
+  var sb: SlotBuf<P> = SlotBuf.new(2)
+  val o: P? = sb.set(0, P { x: 0, v: Vec.new() })
+  bumpp(mut sb[0])
+  sb[0].inc()
+  sb[0].x += 1
+  sb[0].v.push(1)
+  assert(v[0].x == 10 && a[0].x == 4 && sb[0].x == 3 && sb[0].v.len() == 1 && v[0].v.len() == 1)
+  return v[0].x + a[0].x + sb[0].x
+}

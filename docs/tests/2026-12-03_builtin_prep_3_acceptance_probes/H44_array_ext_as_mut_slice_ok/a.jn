@@ -1,0 +1,12 @@
+module case.a
+impl<const N: isize> Total for [N]i64 {
+  pub fn total(self) -> i64 {
+    var t: i64 = 0
+    var i: isize = 0
+    while i < N {
+      t = t + self[i]
+      i = i + 1
+    }
+    return t
+  }
+}

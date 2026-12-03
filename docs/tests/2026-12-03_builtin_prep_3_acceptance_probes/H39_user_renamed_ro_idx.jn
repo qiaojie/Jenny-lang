@@ -1,0 +1,14 @@
+// expect: E0339
+struct RoBuf { inner: Vec<i64> }
+impl RoBuf {
+  @operator("[]")
+  fn idx(self, i: isize) -> i64 { return self.inner[i] }
+}
+fn bump(mut x: i64) { x = x + 1 }
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  var s = RoBuf { inner: own v }
+  bump(mut s[0])
+  return s[0]
+}

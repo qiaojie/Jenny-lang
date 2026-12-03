@@ -1,0 +1,14 @@
+// expect: E0202
+module case
+import case.a.{Picker}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val p = Picker { k: 0 }
+  val ev: []i64 = p.pick(outer.as_slice())
+  var s: []Vec<i64> = outer.as_slice()
+  s.swap(0, 0)
+  return ev[0]
+}

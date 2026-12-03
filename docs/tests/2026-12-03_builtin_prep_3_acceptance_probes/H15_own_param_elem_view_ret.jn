@@ -1,0 +1,5 @@
+// expect: E0207
+fn leak(own v: Vec<Vec<i64>>) -> []i64 {
+  val r: []Vec<i64> = v.as_slice()
+  return r[0].as_slice()
+}

@@ -1,0 +1,8 @@
+// expect: E0106
+fn rm(a: []i64, mut b: []i64) { b[0] = a[0] }
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  rm(v.as_slice(), mut v.as_mut_slice())
+  return v[0]
+}

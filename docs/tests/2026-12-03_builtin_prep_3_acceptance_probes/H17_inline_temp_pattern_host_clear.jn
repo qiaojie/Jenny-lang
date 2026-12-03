@@ -1,0 +1,16 @@
+// expect: E0202
+enum Boxed {
+  Hold(Vec<i64>),
+  Empty,
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(99)
+  var outer: Vec<Boxed> = Vec.new()
+  outer.push(Boxed.Hold(own inner))
+  if outer.as_slice()[0] is Boxed.Hold(v) {
+    outer.clear()
+    return v[0]
+  }
+  return 0
+}

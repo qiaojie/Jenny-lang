@@ -1,0 +1,11 @@
+```jenny_decl
+module case.a
+
+pub trait FirstView {
+  pub fn first_view(self) -> []i64
+}
+
+impl FirstView for []Vec<i64> {
+  pub fn first_view(self) -> []i64
+}
+```

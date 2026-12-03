@@ -121,3 +121,19 @@
   - `impact_scan`（vs `develop`）：`expected_new_reject` 9/9、`expected_new_accept` 5/5、`expected_other_change` 7/7（含实施期补列 4 份历史只读探针/v2.0 归档），`library/builtin`、`library/std`、`benchmarks/` 与存量 `spec_corpus` **0 预测外变化**；
   - 双档 `fuzz`（批次种子 `598707005`，`--n 3000`）：默认档与 `--gc-audit=stress` 档均 `2056` 变异体、`341375` 步、健全性缺陷 `0 / 0`、审计缺陷 `0`、R5b `0`；
   - 导出副本 5 组撤回变异（M1～M5）：**5 / 5 全部精准变红**（M1 使 `E0202-N115`/`N116` 双红）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-03；验收对象 `ddecaa36`；报告 [`2026-12-03_builtin_prep_3_acceptance.md`](../tests/2026-12-03_builtin_prep_3_acceptance.md)，留出探针 [`2026-12-03_builtin_prep_3_acceptance_probes/`](../tests/2026-12-03_builtin_prep_3_acceptance_probes/)（71 格全部符合）。
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45、`--catalog` 一致、`impact_scan` 0 预测外、新种子 `598707006` fuzz 健全性 0/0、审计 0。
+- **判定依据：** 9 项修复实现正确、均为根本解决；但 `core/03 §3.3` 新增“`elemFrozen` 跨调用传播”（`FlowImpl.retEf` / `destsEf`）撤回后全仓门禁仍绿（验收线变异 V2 / V2b），属漏测（SOP §4 第 3 条）。
+- **返工清单：**
+  1. `spec_corpus/E0202/` 补反例锁 `retEf`（单模块包装返回 `return r[0].as_slice()` + 调用方别名切片写；跨模块限定或成员导入包装各一条）与 `destsEf`（`put(r, mut h)` 内 `h.e = r[0].as_slice()` 后别名切片写）；
+  2. 补正例锁“从只读切片形参返回元素视图”合法（基线误报 `E0207`）并实跑断言；
+  3. 导出副本重做撤回 `retEf`、撤回 `destsEf` 两刀变异，各自让新增用例变红，输出行记入任务日志；
+  4. 任务日志 FC-4 回填与 `D335` 状态轨迹“跨函数”覆盖说法按实补正（台账只追加更正子项），同步 `regression_catalog.md`。
+- **新登记台账（基线既有，不计本单）：** `D367`（🔴 同源读 / `mut` 切片双形参别名致 `[STALE_REF]`，需用户裁定调用点规则）、`D368`（🟡 用户下标算符复合赋值不回写）。
+- **台账 / 提案收尾：** 本轮退回，未追加“已验收”。
