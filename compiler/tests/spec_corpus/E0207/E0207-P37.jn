@@ -1,0 +1,22 @@
+// case: E0207-P37
+// spec: core/03 §3.2 + §3.3（P-37 D335/D337 正例）：从只读切片形参返回 r[0].as_slice() 具有合法形参来源 Origin(r)，零诊断通过且实跑断言值（基线误报 E0207，防回退）
+// expect: -
+// mode: run
+// milestone: M5
+
+fn first(r: []Vec<i64>) -> []i64 {
+  return r[0].as_slice()
+}
+
+pub fn good() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(42)
+  inner.push(99)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val ev: []i64 = first(outer.as_slice())
+  assert(ev.len() == 2)
+  assert(ev[0] == 42)
+  assert(ev[1] == 99)
+  return ev[0]
+}

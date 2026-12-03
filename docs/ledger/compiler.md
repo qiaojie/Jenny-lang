@@ -1883,6 +1883,7 @@
   - 开放（🔴 Major，2026-12-02 `P-37` 基线探针检出；纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-3` 同批根治）
   - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：在 `ownership_checker.ts` + `arena_ownership.ts` 引入零平行侧表的正交令牌标志 `!ef`（与 `!ro` 并列支持 `[!ro][!ef]`），经 `FlowImpl.retEf`/`destsEf` 跨函数传递、`placeRoots`/`originOfCore`/`erasedOrigin`/`hostLockTokens`/`ForStmt` 统一给单点切片与容器元素下标、元素 `for` 借用盖 `!ef`；新增 `elemFrozenHit` 在可变切片元素写/交换/`mut` 借出/方法 `mut self`（除整变量切片重绑外）双向校验 `Origin` 源根 `!ef` 冻结，覆盖 `local:`、`in:`、`arena_tok:bind:`、`hguard:` 等全部令牌且 100% 保活 `D233` 正例；补 `E0202-N111..N131`/`P30..P31` 固化 `p1g`/`p1k` 及控制流壳/跨函数/同构正例，撤回变异 M1 变红）
+  - → 2026-12-03：**返工补锁跨函数用例，待验收线复核关闭**（`T-20261202-builtin-prep-3` 返工补正：上条所述首轮 `E0202-N111..N131` 实际未覆盖 `FlowImpl.retEf`/`destsEf` 跨调用传播边；本轮补入 `E0202-N132` [单模块包装返回 `retEf`]、`E0202-N133/` [跨模块限定 `a.first_view(r)` `retEf`]、`E0202-N134` [`mut` 去向 `destsEf`] 与正例 `E0207-P37` [从只读切片形参合法返回 `r[0].as_slice()` 并实跑断言值，防回退至基线误报 `E0207`]；导出副本撤回 `recordFlowImplEdge` 写 `retEf` 使 `E0202-N132`/`N133` 双红、撤回写 `destsEf` 使 `E0202-N134` 变红）
 
 ### D336
 
