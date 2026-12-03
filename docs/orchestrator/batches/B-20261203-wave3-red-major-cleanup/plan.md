@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
-| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
+| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -23,6 +23,9 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261203-jrt-fault-teardown-fixes | 已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条：本单（T-20261203-jrt-f | 高 | 已处理 | [issues/T-20261203-jrt-fault-teardown-fixes.md](issues/T-20261203-jrt-fault-teardown-fixes.md) | — |
+| P02 | T-20261203-controlflow-consume-fixes | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“检索方法”一节给出的复核命令都是 git grep，但只读核对用的导出副本没有  | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
+| P03 | T-20261203-controlflow-consume-fixes | 第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依：D362：`val d: dyn Sh | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
+| P04 | T-20261203-controlflow-consume-fixes | 验收线退回：R1（D359 泛型漏路径）：泛型函数里拥有绑定的 return o?（own o: T? 形参、T? 或 T ! E 拥有局部），以及返回臂尾 r | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -33,6 +36,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261203-jrt-fault-teardown-fixes | 健全性红线：已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条 | 已拍板 | 选 A：按推荐 | [decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md](decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md) |
+| Q02 | T-20261203-controlflow-consume-fixes | 规范裁定：第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依 | 已拍板 | 选 A：按推荐 | [decisions/T-20261203-controlflow-consume-fixes_Q1.md](decisions/T-20261203-controlflow-consume-fixes_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -98,6 +102,62 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a7f64f97，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `a7f64f97`
+
+#### 任务 T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-04 02:14:42 +09:00）
+
+- **做了什么**：第 0 步设计方案已完成并通过了临时副本上的全仓预扫验证，核心思路是给后端补上“就地解包位置”原语并把丢弃块尾统一收口，既能一次根治四条控制流与解包相关的内存安全隐患，又把临近的堆闭包壳漏报顺手纳入，全仓近八千个文件除缺陷复现样本外没有任何意外误伤。另外按要求做全表达式盘点时，又多挖出了三条之前就埋在基线里的严重内存隐患（循环模式条件提前释放临时、可空链浅复制或漏释放、带初值堆闭包捕获错走复制），已全部领号入账并存好复现用例，留待后续单独立项修复，不扩大本单范围。现在提交设计卡请验收线核对放行，通过后即可正式动手实现。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 48m33s · 测试耗时 0s · Token 3.48M（in 3.37M / out 113.6k / think 61.8k / cache 13.82M） · 1 轮
+- **相关产出**：提交 `a2760f6e` · [docs/log/tasks/T-20261203-controlflow-consume-fixes.md](../../../log/tasks/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 2：第 0 步独立核对（NEED_HUMAN）（2026-12-04 02:18:47 +09:00）
+
+- **做了什么**：这一步只看实施方的修复方案，没有改代码。4 个缺陷里，3 个的修法有规范明文支撑：`peek(o?)` 补报错、嵌套丢弃块改走统一入口、`val (a, b) = mk_pair()` 报 E0207。顺带修 D363 也符合连带修复的门槛。剩下 D362 是个口径问题：写 `val d: dyn Show = r catch _ { r2 }` 时，是让胖指针直接借用 `r`（实施方的方案，编译器检查器目前就是这么认的），还是按规范字面判成借用了临时值、报 E0207。规范列出的擦除壳只有括号、if、match、??，没有 catch，`o?` 也不在规范列出的位置形态里。交接单要求这种情况由您二选一，所以先停下请您裁定；其他部分已经可以放行。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m · 测试耗时 0s · Token 2.61M（in 60 / out 25.3k / think 12.0k / cache 2.46M） · $1.98 · 32 轮
+- **相关产出**：[docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-12-04 02:28:09 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-controlflow-consume-fixes_Q1.md](decisions/T-20261203-controlflow-consume-fixes_Q1.md)
+
+#### 步骤 4：编码与自检（2026-12-04 02:59:26 +09:00）
+
+- **做了什么**：已完成 D359～D362（4 条 🔴 Major）及连带项 D363（🟡 Minor）与同源 guard is 临时宿主逃逸的根本修复，并按人工裁定 Q1=A 同步了 core/03 §3.1 第 2 条壳清单。提交态导出副本实测全量回归 46/46 通过、catalog 310/310 一致、7800 文件全仓 impact_scan 0 预测外变化、批次种子 675988006 三档 fuzz（含 --gc-audit=stress 与 --gc-fault）均 0 健全性缺陷 / 0 审计缺陷 / 0 R5b、8 刀独立撤回变异全部翻红且 preflight 全部通过。台账 D359～D363 已推进至“已修，待验收线关闭”，现移交独立验收线核验。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 31m14s · 测试耗时 0s · Token 1.88M（in 1.80M / out 77.3k / think 19.5k / cache 14.18M） · 2 轮
+- **相关产出**：提交 `0db934ec` · [docs/log/tasks/T-20261203-controlflow-consume-fixes.md](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 5：预检前自动对齐最新基准（零冲突）（2026-12-04 02:59:28 +09:00）
+
+- **做了什么**：最新基准 develop（7509b578）已无冲突并入任务分支（2d132838），预检实测的就是将要验收的树。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `2d132838`
+
+#### 步骤 6：主控预检与全量回归（2026-12-04 03:04:11 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261203-controlflow-consume-fixes。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m40s
+- **相关产出**：提交 `2d132838`
+
+#### 步骤 7：独立验收（REWORK）（2026-12-04 03:22:03 +09:00）
+
+- **做了什么**：这一单修的是“?”解包、丢弃位置的嵌套 if、临时值解构和 catch 擦成 dyn 这几处检查器放行但运行时内存出错的问题。实测基线上这些写法都会出现释放后使用或重复释放，新代码下全部消失，撤回任何一处修复都会被测试抓到。退回的原因只有一个：在泛型函数里，把自己拥有的可空值用 `return o?` 返回，现在会被误报“不能隐式复制”，可同一函数里的 `return o` 和具体类型下的 `return o?` 都能通过，这不符合交接单“与 return r 对齐”的要求。这个问题不涉及内存安全，修复范围小，可以由实施线直接改。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m16s · 测试耗时 5m32s · Token 9.54M（in 120 / out 71.1k / think 29.6k / cache 9.24M） · $5.11 · 62 轮
+- **相关产出**：提交 `4f33207e` · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance.md) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)（共 23 个探针文件） · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 8：返工修改（第 1 轮）（2026-12-04 03:35:42 +09:00）
+
+- **做了什么**：已完成首轮验收退回项 R1（泛型拥有绑定 return o? 与返回臂尾误报 E0211）的根本修复，并补齐泛型正反例语料与运行时实跑。修复后验收锁定探针 h02b_ret_prop_generic.jn 零诊断且运行通过，提交态导出副本全量回归 46/46 通过、catalog 310/310 一致、7800 文件全仓 impact_scan 零预测外变化、patch_census 零新增标记、撤回变异 M1c 翻红且 preflight 全部通过，现重新移交独立验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m37s · 测试耗时 0s · Token 162.7k（in 124.5k / out 38.3k / think 23.5k / cache 5.97M） · 3 轮
+- **相关产出**：提交 `e8368f33` · [docs/log/tasks/T-20261203-controlflow-consume-fixes.md](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 9：主控预检与全量回归（2026-12-04 03:39:59 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261203-controlflow-consume-fixes。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m12s
+- **相关产出**：提交 `529c37c0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,9 +181,16 @@
 
 #### T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h4m（Agent 1h49m + 测试 14m25s）
+- **累计 Token 与费用**：agy 5.53M · claude 12.15M ($7.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [详细流水](runs/T-20261203-controlflow-consume-fixes.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 5 项）**：
+  - 按用户裁定 Q1=A 同批更新 docs/design/specs/core/03_views_and_origin.md §3.1 第 2 条，在栈 dyn 擦除壳清单中补入 catch 与后缀 ?。
+  - 实施发现 jrt.place(只读形参) 透传调用方 owned Loc，propagate 统一对位置实参走 this.copy 并在 copy enum 保留 anyError: true，已由 ownership_tests.ts #19 实测覆盖 String 与 AnyError+parent 错误路径，且完全未触碰第 1 单故障拆除链。
+  - 第 0 步全 BcExpr 审计新登记的 3 条基线既有独立 🔴 Major（D373 while...is 临时宿主提前释放、D374 T? 可选链浅复制/泄漏、D375 带初值 heap fn own 捕获浅复制）属本单界外，保持开放待后续排期；E0207-P38.jn 中 while mk_opt() is some(c) 因运行时命中 D373 暂包于 if false 仅做静态核验。
+  - 按 SOP §4.3 连带修复近邻 🟡 Minor D363，并在 D361 同一 outlivesStmt 机制下同步闭合 guard is 临时宿主逃逸；批次 Fuzz 去重种子 675988006 已登记至 B-20261203-wave3-red-major-cleanup/fuzz_seeds.json（未改全局 fuzz_seeds.json）。
+  - 返工轮 1 未新增范围外变更、未触碰规范或 jrt.ts；前序告知项（Q1=A 同步 core/03 §3.1、D373～D375 界外基线 🔴 Major 保持开放、连带修复 D363 与批次种子 675988006）不变。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“检索方法”一节给出的复核命令都是 git grep，但只读核对用的导出副本没有 .git，没法照原命令复核，改用 grep/rg 做等价检索；这次核对没有受影响。
 <!-- ORCH:END:human_summary -->

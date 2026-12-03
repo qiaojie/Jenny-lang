@@ -1,0 +1,14 @@
+module lib.a
+
+pub struct Res { pub p: heap i64, pub n: i64 }
+pub error MyErr { Fail }
+pub trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+impl Res {
+  pub fn get(self) -> i64 { return *self.p + self.n }
+}
+pub fn mk(n: i64) -> Res { return Res { p: new heap n, n: 1 } }
+pub fn mk_pair() -> (Res, i64) { return (mk(1), 2) }
+pub fn mk_opt() -> Res? { return mk(3) }
+pub fn mkr(ok: bool) -> Res ! MyErr { if ok { return mk(10) } raise MyErr.Fail }
+pub fn peek(r: Res) -> i64 { return *r.p }

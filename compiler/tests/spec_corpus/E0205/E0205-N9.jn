@@ -1,0 +1,14 @@
+// case: E0205-N9
+// spec: core/02 §2.3.1 第 6 条（台账 D363）：`if` 壳臂尾 `*p`（p: heap fn）赋给外层 `var` 报 E0205
+// expect: E0205
+// mode: run
+// milestone: M5
+
+pub fn bad(c: bool, g: fn() -> i64) -> i64 {
+  var f: fn() -> i64 = g
+  if c {
+    val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+    f = if c { *p } else { g }
+  }
+  return f()
+}

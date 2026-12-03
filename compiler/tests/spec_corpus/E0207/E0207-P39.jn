@@ -1,0 +1,31 @@
+// case: E0207-P39
+// spec: core/03 §3.1 第 2 条（台账 D362 + 裁定 Q1=A 正例）：catch 成功边与后缀 `?` 作用于具名位置时擦除为栈 dyn 就地借用宿主，零诊断
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+error MyErr { Fail }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk() -> Res { return Res { p: new heap 42 } }
+
+pub fn good_catch_dyn() -> i64 {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  val d1: dyn Show = r catch _ { r2 }
+  val d2: dyn Show = r catch r2
+  return d1.val_of() + d2.val_of()
+}
+
+pub fn good_prop_dyn_opt() -> i64? {
+  val o: Res? = mk()
+  val d: dyn Show = o?
+  return d.val_of()
+}
+
+pub fn good_prop_dyn_res() -> i64 ! MyErr {
+  val r: Res ! MyErr = mk()
+  val d: dyn Show = r?
+  return d.val_of()
+}

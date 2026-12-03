@@ -1,0 +1,62 @@
+// H05 维度1 正例（Q1=A 就地借用）：catch 带 binder 的块臂 / 失败路径 / String 错误载荷 / 外包 if 壳 / 实参擦除 show(r catch ...) / show(o?) 两次
+// 期望 check 0 错误，run 0 违例，断言取值来自正确宿主
+struct Res { p: heap i64 }
+error MyErr { Fail }
+error StrErr { Msg(String) }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn mkr(ok: bool) -> Res ! MyErr { if ok { return mk(10) } raise MyErr.Fail }
+fn mks(ok: bool) -> Res ! StrErr { if ok { return mk(20) } raise StrErr.Msg(String.from_str("boom")) }
+fn show(d: dyn Show) -> i64 { return d.val_of() }
+fn elen(e: StrErr) -> i64 { return 0 }
+fn c1(ok: bool) -> i64 {
+  val r: Res ! MyErr = mkr(ok)
+  val r2: Res = mk(2)
+  val d: dyn Show = r catch e { r2 }
+  return d.val_of() + d.val_of()
+}
+fn c2(ok: bool, c: bool) -> i64 {
+  val r: Res ! MyErr = mkr(ok)
+  val r2: Res = mk(2)
+  val r3: Res = mk(3)
+  val d: dyn Show = if c { r catch _ { r2 } } else { r3 }
+  return d.val_of()
+}
+fn c3(ok: bool) -> i64 {
+  val r: Res ! MyErr = mkr(ok)
+  val r2: Res = mk(2)
+  return show(r catch _ { r2 }) + show(r catch _ { r2 })
+}
+fn c4() -> i64? {
+  val o: Res? = mk(4)
+  val x: i64 = show(o?)
+  return x + show(o?)
+}
+fn c5(ok: bool) -> i64 {
+  val r: Res ! StrErr = mks(ok)
+  val r2: Res = mk(2)
+  val d: dyn Show = r catch e { val z: i64 = elen(e)
+    r2 }
+  return d.val_of()
+}
+fn c6(ok: bool) -> i64 ! MyErr {
+  val r: Res ! MyErr = mkr(ok)
+  val d: dyn Show = r?
+  return d.val_of() + show(r?)
+}
+fn entry() -> i64 {
+  assert(c1(true) == 20)
+  assert(c1(false) == 4)
+  assert(c2(true, true) == 10)
+  assert(c2(false, true) == 2)
+  assert(c2(true, false) == 3)
+  assert(c3(true) == 20)
+  assert(c3(false) == 4)
+  assert((c4() ?? -1) == 8)
+  assert(c5(true) == 20)
+  assert(c5(false) == 2)
+  assert((c6(true) catch _ { -1 }) == 20)
+  assert((c6(false) catch _ { -1 }) == -1)
+  return 0
+}

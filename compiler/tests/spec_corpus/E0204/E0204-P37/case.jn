@@ -1,0 +1,13 @@
+// case: E0204-P37
+// spec: core/04 §5.4 计入点第 1 行（台账 D359 + D133 正例）：`val y: Res = (own o)?; return own y` 中解包移交值被绑定认领并返回，无本函数析构点，不报 E0204
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res}
+
+pub fn root(own o: Res?) -> Res? {
+  val y: Res = (own o)?
+  return own y
+}

@@ -1,0 +1,39 @@
+// case: E0211-P26
+// spec: core/01 §6 第 4 条（台账 D359 正例）：TrivialCopy（i64）与 SharedValue（String）载荷的 o? / r? 在实参、丢弃位、match、if is 与 return 下零诊断不误报
+// expect: -
+// mode: run
+// milestone: M5
+
+error MyErr { Fail }
+type Id<T> = T
+fn use_i(x: i64) -> i64 { return x }
+fn use_s(s: String) -> isize { return s.len() }
+
+pub fn good_opt(oi: i64?, os: String?) -> i64? {
+  oi?;
+  os?;
+  val a: i64 = use_i(oi?)
+  val b: isize = use_s(os?)
+  val c: i64 = match oi? {
+    0 -> 1
+    n -> n
+  }
+  val os2: String? = String.from_str("hi")
+  if os2? is _ {
+    if b >= 0 {
+      return a + c
+    }
+  }
+  return oi?
+}
+
+pub fn good_res() -> String ! MyErr {
+  val ri: i64 ! MyErr = 7
+  val rs: String ! MyErr = String.from_str("ok")
+  ri?;
+  rs?;
+  val _a: i64 = use_i(ri?)
+  val _b: isize = use_s(rs?)
+  val out: String = rs?
+  return out
+}

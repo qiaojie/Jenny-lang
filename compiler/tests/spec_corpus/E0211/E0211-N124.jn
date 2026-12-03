@@ -1,0 +1,12 @@
+// case: E0211-N124
+// spec: core/01 §6 第 4 条、core/02 §3.1 第 4 条（台账 D359 返工 R1 反例）：泛型只读形参 Id<T ! MyErr> 的 return r? 仍须报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+error MyErr { Fail }
+type Id<T> = T
+
+pub fn bad_generic_ro_res<T>(r: Id<T ! MyErr>) -> T ! MyErr {
+  return r?
+}

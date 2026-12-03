@@ -1,0 +1,56 @@
+// case: E0211-P28
+// spec: core/01 §6 第 4 条、core/02 §3.1 第 4 条（台账 D359 返工 R1 正例）：泛型函数拥有绑定 return o?、返回壳臂尾（if / match / catch）o?、T ! E 拥有局部 return r? 与视图 str? return s? 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型函数，驱动不直接合成泛型实参；对应运行时行为已由 ownership_tests.ts #19 覆盖
+
+struct Res { p: heap i64 }
+error MyErr { Fail }
+
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+
+fn ret_generic_opt<T>(own o: T?) -> T? {
+  return o?
+}
+
+fn ret_generic_opt_if<T>(own o: T?, c: bool) -> T? {
+  return if c { o? } else { null }
+}
+
+fn ret_generic_opt_match<T>(own o: T?, c: bool) -> T? {
+  return match c {
+    true -> o?
+    false -> null
+  }
+}
+
+fn ret_generic_opt_local<T>(own x: T) -> T? {
+  val o: T? = own x
+  return o?
+}
+
+fn ret_generic_res_local<T>(own x: T) -> T ! MyErr {
+  val r: T ! MyErr = own x
+  return r?
+}
+
+fn ret_generic_res_catch<T>(own x: T, own y: T, fail: bool) -> T ! MyErr {
+  val r1: T ! MyErr = if fail { raise MyErr.Fail } else { own x }
+  val r2: T ! MyErr = own y
+  return (own r1) catch _ { r2? }
+}
+
+pub fn ret_str_opt(s: str?) -> str? {
+  return s?
+}
+
+pub fn entry() -> i64 {
+  val a: Res? = ret_generic_opt(mk(1))
+  val b: Res? = ret_generic_opt_if(mk(2), true)
+  val c: Res? = ret_generic_opt_match(mk(3), true)
+  val d: Res? = ret_generic_opt_local(mk(4))
+  val e: Res = ret_generic_res_local(mk(5)) catch _ { mk(0) }
+  val f: Res = ret_generic_res_catch(mk(6), mk(7), true) catch _ { mk(0) }
+  return 0
+}

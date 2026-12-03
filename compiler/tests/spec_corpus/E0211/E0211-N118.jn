@@ -1,0 +1,11 @@
+// case: E0211-N118
+// spec: core/02 §1（无约束泛型 T 保守按 UniqueMove）+ core/01 §6 第 4 条（台账 D359）：泛型 `o: T?` 直接解包传参缺 own 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+fn touch<T>(x: T) -> i64 { return 1 }
+
+pub fn bad<T>(own o: T?) -> i64? {
+  return touch(o?)
+}

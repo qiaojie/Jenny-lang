@@ -4552,7 +4552,14 @@ export class Runtime {
       let host: Value = l.cell.value;
       for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
       const last = l.path[l.path.length - 1] ?? "";
-      r = this.recOf(this.deref(host, site), site);
+      const dhost = this.deref(host, site);
+      if (dhost !== null && typeof dhost === "object" && "k" in dhost && dhost.k === "res" && last === "0") {
+        const oldRes = dhost.v;
+        (dhost as { v: Value }).v = v;
+        this.dropValue(oldRes, site);
+        return;
+      }
+      r = this.recOf(dhost, site);
       rk = resolveRecKey(r, last);
       old = r.f[rk];
       next = this.coerceFieldWrite(r, rk, v, site);
@@ -4713,7 +4720,14 @@ export class Runtime {
       let host: Value = l.cell.value;
       for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
       const last = l.path[l.path.length - 1] ?? "";
-      r = this.recOf(this.deref(host, site), site);
+      const dhost = this.deref(host, site);
+      if (dhost !== null && typeof dhost === "object" && "k" in dhost && dhost.k === "res" && last === "0") {
+        const oldRes = dhost.v;
+        (dhost as { v: Value }).v = v;
+        this.dropValue(oldRes, site);
+        return;
+      }
+      r = this.recOf(dhost, site);
       rk = resolveRecKey(r, last);
       if (r.mv.has(rk)) throw new Violation("READ_MOVED", `字段 ${r.t}.${rk} 已移出`, site);
       old = r.f[rk];
@@ -5342,7 +5356,15 @@ export class Runtime {
           }
           throw err;
         }
-        return { k: "enum", t: v.t, v: v.v, p: copied, dicts: v.dicts, ...(v.mv !== undefined ? { mv: new Set(v.mv) } : {}) };
+        return {
+          k: "enum",
+          t: v.t,
+          v: v.v,
+          p: copied,
+          dicts: v.dicts,
+          ...(v.mv !== undefined ? { mv: new Set(v.mv) } : {}),
+          ...(v.anyError === true ? { anyError: true } : {}),
+        };
       }
       case "res":
         // 台账 D329：Result 复制产出独立包装并复制载荷，避免多槽按引用共享同一包装被移出标记交叉改写
@@ -9844,11 +9866,18 @@ export class Runtime {
     return v;
   }
 
-  /** `?` 提前返回的值：Result 原样转交；T? 的 null 按当前函数是否可失败包装 */
+  /** ? / catch 在位置上就地解包为内层位置（T ! E 取 subLoc("0")，非空 T? 保原 Loc，零复制；设计卡 FC-3 / FC-8） */
+  unwrapLoc(l: Loc, site: string): Loc {
+    const v = this.lread(l, site);
+    if (v !== null && typeof v === "object" && "k" in v && v.k === "res") return this.subLoc(l, "0");
+    return l;
+  }
+
+  /** `?` 提前返回的值：Result 按位置复制（不移交调用方只读实参，防 READ_MOVED/DOUBLE_DROP）；右值原样转交；T? 的 null 按当前函数是否可失败包装 */
   propagate(v0: Value, fallible: boolean, site: string): Value {
     const v = this.val(v0, site);
     if (v === null) return fallible ? this.ok(null) : null;
-    return v;
+    return isLoc(v0) ? this.copy(v, site) : v;
   }
 
   /** .as<T>() / .try_as<T>()（core/01 §1.3 第 7、8 条） */

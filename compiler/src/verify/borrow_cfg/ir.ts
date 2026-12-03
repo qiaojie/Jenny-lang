@@ -149,6 +149,8 @@ export type BcStmt =
       readonly deferredOwn?: boolean;
       /** P-29 / Q1=B（core/02 §4.3）：同模式已有 own 绑定将宿主整体置 Moved；其余非 own 的 UniqueMove 兄弟分量统一报 E0201 */
       readonly hostConsumed?: true;
+      /** D361（设计卡 FC-7）：val 解构 / guard is 绑定存活超出当前语句进入外层块，禁从 Temp_stmt 借用（E0207） */
+      readonly outlivesStmt?: true;
       /** 借用绑定的宿主表达式（scrutinee / 容器）；普通绑定为 null */
       readonly host: BcExpr | null;
       /** 从宿主类型下钻到绑定类型的选择路径（普通绑定为 null） */
@@ -194,7 +196,7 @@ export type BcStmt =
   | { readonly kind: "raise"; readonly value: BcExpr | null; readonly span: SourceSpan }
   | { readonly kind: "break"; readonly label: string | null; readonly span: SourceSpan }
   | { readonly kind: "continue"; readonly label: string | null; readonly span: SourceSpan }
-  | { readonly kind: "expr"; readonly expr: BcExpr; readonly span: SourceSpan }
+  | { readonly kind: "expr"; readonly expr: BcExpr; readonly produced?: true; readonly span: SourceSpan }
   | { readonly kind: "block"; readonly stmts: readonly BcStmt[]; readonly span: SourceSpan }
   /**
    * `rcheck(names) { body }` 运行期借用围栏（next/05 §5.1）：与 block 一样在当前栈上检查（围栏是词法块，next/00 §2.2 第 5 条）；

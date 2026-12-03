@@ -1,0 +1,50 @@
+// H01 维度1 正例：r?.n / r?.m() / peek_box(r?.p) 嵌在 if / match / ?? 壳内，同一局部 r 多次投影复用；
+// 失败路径（MyErr / String 载荷 StrErr）；r?.bump()（mut self）后读回；只读形参 o: Res? 的 (o?).n / (o?).m() 投影。
+// 期望 check 0 错误，run 0 违例且断言计算值
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail }
+error StrErr { Msg(String) }
+impl Res {
+  fn val_of(self) -> i64 { return *self.p + self.n }
+  fn bump(mut self) -> void { self.n = self.n + 1 }
+}
+fn mk(n: i64) -> Res { return Res { p: new heap n, n: 1 } }
+fn mkr(ok: bool) -> Res ! MyErr { if ok { return mk(10) } raise MyErr.Fail }
+fn mks(ok: bool) -> Res ! StrErr { if ok { return mk(20) } raise StrErr.Msg(String.from_str("boom")) }
+fn peek_box(p: heap i64) -> i64 { return *p }
+
+fn shells(ok: bool, k: i64, c: bool) -> i64 ! MyErr {
+  val r: Res ! MyErr = mkr(ok)
+  val a: i64 = if c { r?.n } else { r?.val_of() }
+  val b: i64 = match k { 0 -> peek_box(r?.p) _ -> r?.n }
+  val o: i64? = if c { r?.n } else { null }
+  val d: i64 = o ?? r?.val_of()
+  return a + b + d
+}
+fn str_path(ok: bool) -> i64 ! StrErr {
+  val r: Res ! StrErr = mks(ok)
+  return r?.n + r?.val_of()
+}
+fn mut_path() -> i64 ! MyErr {
+  var r: Res ! MyErr = mkr(true)
+  r?.bump()
+  r?.bump()
+  return r?.n + r?.val_of()
+}
+fn ro_opt(o: Res?) -> i64? {
+  return (o?).n + (o?).val_of()
+}
+fn entry() -> i64 {
+  assert((shells(true, 0, true) catch _ { -1 }) == 12)
+  assert((shells(true, 1, false) catch _ { -1 }) == 23)
+  assert((shells(false, 0, true) catch _ { -1 }) == -1)
+  assert((str_path(true) catch _ { -1 }) == 22)
+  assert((str_path(false) catch _ { -1 }) == -1)
+  assert((mut_path() catch _ { -1 }) == 16)
+  val o1: Res? = mk(5)
+  val o2: Res? = null
+  assert((ro_opt(o1) ?? -1) == 7)
+  assert((ro_opt(o1) ?? -1) == 7)
+  assert((ro_opt(o2) ?? -1) == -1)
+  return 0
+}

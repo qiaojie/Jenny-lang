@@ -1,0 +1,55 @@
+// H08 维度1 正例（D361 不误伤）：val (own a, b) = mk_pair()、具名宿主借用解构、先绑 tmp 再解构、if is / match 语句内临时借用、
+// 全 TrivialCopy 临时解构、字符串字面量视图分量、guard ... is some(own a)、壳宿主 own 臂。期望 check 0 错误、run 0 违例
+struct Res { p: heap i64, n: i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n, n: 1 } }
+fn mk_pair() -> (Res, i64) { return (mk(1), 2) }
+fn mk_ints() -> (i64, i64) { return (3, 4) }
+fn mk_opt() -> Res? { return mk(5) }
+fn peek(r: Res) -> i64 { return *r.p }
+fn g1() -> i64 {
+  val (own a, b) = mk_pair()
+  return peek(a) + b
+}
+fn g2() -> i64 {
+  val pp: (Res, i64) = mk_pair()
+  val (a, b) = pp
+  return peek(a) + b + peek(pp.p0)
+}
+fn g3() -> i64 {
+  if mk_opt() is some(a) { return peek(a) }
+  return -1
+}
+fn g4() -> i64 {
+  return match mk_pair() { (a, b) -> peek(a) + b }
+}
+fn g5() -> i64 {
+  val (x, y) = mk_ints()
+  return x + y
+}
+fn g6() -> i64 {
+  val (s, n): (str, i64) = ("lit", 1)
+  if s == "lit" { return n + 3 }
+  return -1
+}
+fn g7() -> i64 {
+  guard mk_opt() is some(own a) else { return -1 }
+  return peek(a)
+}
+fn g8(c: bool) -> i64 {
+  val p1: (Res, i64) = mk_pair()
+  val p2: (Res, i64) = (mk(7), 8)
+  val (own a, b) = if c { own p1 } else { own p2 }
+  return peek(a) + b
+}
+fn entry() -> i64 {
+  assert(g1() == 3)
+  assert(g2() == 4)
+  assert(g3() == 5)
+  assert(g4() == 3)
+  assert(g5() == 7)
+  assert(g6() == 4)
+  assert(g7() == 5)
+  assert(g8(true) == 3)
+  assert(g8(false) == 15)
+  return 0
+}

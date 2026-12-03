@@ -1,0 +1,41 @@
+// H02 维度1 正例：return o? 嵌在 if 早返 / if 臂 / match 臂 / own 形参 / null 路径 / 失败路径（泛型变体见 h02b）；两条分支都跑，0 泄漏 0 双释
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail }
+fn mk(n: i64) -> Res { return Res { p: new heap n, n: 1 } }
+fn mkr(ok: bool) -> Res ! MyErr { if ok { return mk(10) } raise MyErr.Fail }
+fn peek(r: Res) -> i64 { return *r.p }
+fn ret_if(c: bool) -> Res? {
+  val o: Res? = mk(5)
+  if c { return o? }
+  return null
+}
+fn ret_arm(c: bool) -> Res? {
+  val o: Res? = mk(6)
+  return if c { o? } else { mk(7) }
+}
+fn ret_match(k: i64) -> Res ! MyErr {
+  val r: Res ! MyErr = mkr(k != 2)
+  return match k { 0 -> r? _ -> mk(8) }
+}
+fn ret_null() -> Res? {
+  val o: Res? = null
+  return o?
+}
+fn ret_own_param(own o: Res?) -> Res? { return o? }
+fn val_of(o: Res?) -> i64 { if o is some(x) { return peek(x) } return -1 }
+fn entry() -> i64 {
+  assert(val_of(ret_if(true)) == 5)
+  assert(val_of(ret_if(false)) == -1)
+  assert(val_of(ret_arm(true)) == 6)
+  assert(val_of(ret_arm(false)) == 7)
+  val m0: Res = ret_match(0) catch _ { mk(-1) }
+  val m1: Res = ret_match(1) catch _ { mk(-1) }
+  val m2: Res = ret_match(2) catch _ { mk(-1) }
+  assert(peek(m0) == 10)
+  assert(peek(m1) == 8)
+  assert(peek(m2) == 8)
+  assert(val_of(ret_null()) == -1)
+  val h: Res? = mk(11)
+  assert(val_of(ret_own_param(own h)) == 11)
+  return 0
+}

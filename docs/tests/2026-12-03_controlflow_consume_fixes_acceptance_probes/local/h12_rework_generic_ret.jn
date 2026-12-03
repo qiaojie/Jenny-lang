@@ -1,0 +1,43 @@
+// H12（复核轮新增）维度1/5：返工 R1 修法的对抗——泛型视图返回分支新开的整绑定判定不得放松其他规则
+// v1 局部 String 派生的 str? 视图 return s? → E0207（返回局部视图）；v2 只读形参 str? 的 return s? → 0 诊断
+// g1 泛型 own o 先 own 移走再 return o? → E0201；g2 泛型 if c { return o? } 早返后 return o → 0 诊断（run 两路径 0 违例）
+// g3 泛型 struct 的 impl 方法（mut self，.take() 取出）里拥有局部 return o? → 0 诊断；g4 泛型只读形参 return o? 嵌在 match 臂 → E0211
+// g5 泛型 own o 的 return o? 之后同函数不可达分支外再用 → 由 g2 覆盖；g6 泛型只读 self 方法 return self.v?（投影）→ E0211
+struct Res { p: heap i64 }
+struct Box1<T> { v: T? }
+impl<T> Box1<T> {
+  fn take_out(mut self) -> T? {
+    val o: T? = self.v.take()
+    return o?
+  }
+  fn peek_v(self) -> T? { return self.v? }
+}
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn v1() -> str? {
+  val st: String = String.from_str("x")
+  val s: str? = st.as_str()
+  return s?
+}
+fn v2(s: str?) -> str? { return s? }
+fn g1<T>(own o: T?) -> T? {
+  val x: T? = own o
+  return o?
+}
+fn g2<T>(own o: T?, c: bool) -> T? {
+  if c { return o? }
+  return o
+}
+fn g4<T>(o: T?, k: i64) -> T? {
+  return match k { 0 -> o? _ -> null }
+}
+fn val_of(o: Res?) -> i64 { if o is some(x) { return peek(x) } return -1 }
+fn entry() -> i64 {
+  val a: Res? = mk(1)
+  assert(val_of(g2(own a, true)) == 1)
+  val b: Res? = mk(2)
+  assert(val_of(g2(own b, false)) == 2)
+  var bx: Box1<Res> = Box1 { v: mk(3) }
+  assert(val_of(bx.take_out()) == 3)
+  return 0
+}

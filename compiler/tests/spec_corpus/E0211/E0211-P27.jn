@@ -1,0 +1,49 @@
+// case: E0211-P27
+// spec: core/01 §6 第 4 条、next/00 §3.4 D96（台账 D359 正例）：(own o)?、拥有绑定 return o?、r?.n / r?.m() / r?.p / *(r?) / r?[0] 与泛型 (own o)? 零诊断
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含泛型函数 touch / good_generic，驱动不直接合成泛型实参；对应运行时行为已由 ownership_tests.ts #19 覆盖
+
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail }
+impl Res {
+  fn val_of(self) -> i64 { return *self.p + self.n }
+}
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn peek_box(p: heap i64) -> i64 { return *p }
+fn touch<T>(x: T) -> i64 { return 1 }
+
+pub fn good_own_opt() -> i64? {
+  val o: Res? = mk()
+  return peek((own o)?)
+}
+
+pub fn good_ret_owned() -> Res? {
+  val o: Res? = mk()
+  return o?
+}
+
+pub fn good_d96_and_proj() -> i64 ! MyErr {
+  val r: Res ! MyErr = mk()
+  val a: i64 = r?.n
+  val b: i64 = r?.val_of()
+  val c: i64 = peek_box(r?.p)
+  val rp: (heap i64) ! MyErr = new heap 10
+  val d: i64 = *(rp?)
+  var v: Vec<Res> = Vec.new()
+  v.push(mk())
+  val rv: Vec<Res> ! MyErr = own v
+  val e: i64 = peek(rv?[0])
+  return a + b + c + d + e
+}
+
+fn good_generic<T>(own o: T?) -> i64? {
+  return touch((own o)?)
+}
+
+pub fn run_generic() -> i64? {
+  val o: Res? = mk()
+  return good_generic(own o)
+}

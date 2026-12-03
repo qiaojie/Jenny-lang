@@ -1,0 +1,11 @@
+```jenny_decl
+module pair_probe
+
+pub struct Res { p: heap i64, n: i64 }
+pub error MyErr { Fail }
+pub fn mk(n: i64) -> Res
+pub fn ret_bad(o: Res?) -> Res?
+pub fn ret_ok(own o: Res?) -> Res?
+pub fn destr_bad() -> i64
+pub fn entry() -> i64
+```

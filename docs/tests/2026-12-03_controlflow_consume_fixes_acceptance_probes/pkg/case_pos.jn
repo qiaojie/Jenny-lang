@@ -1,0 +1,37 @@
+// 维度2/3 正例：限定路径下 r?.n / r?.get() / dyn Show（导入）与 dyn lib.a.Show（限定）的 catch 就地借用、
+// return o?（拥有）、val (own a, b) = lib.a.mk_pair() → 0 诊断，run 0 违例
+module case_pos
+import lib
+import lib.a.{Res, Show}
+
+type R = Res
+
+fn proj(ok: bool) -> i64 ! lib.a.MyErr {
+  val r: lib.a.Res ! lib.a.MyErr = lib.a.mkr(ok)
+  return r?.n + r?.get()
+}
+fn cat(ok: bool) -> i64 {
+  val r: R ! lib.a.MyErr = lib.a.mkr(ok)
+  val r2: R = lib.a.mk(2)
+  val d: dyn lib.a.Show = r catch _ { r2 }
+  val e: dyn Show = r catch _ { r2 }
+  return d.val_of() + e.val_of()
+}
+fn ret() -> R? {
+  val o: R? = lib.a.mk(4)
+  return o?
+}
+fn own_destr() -> i64 {
+  val (own a, b) = lib.a.mk_pair()
+  return lib.a.peek(a) + b
+}
+fn entry() -> i64 {
+  assert((proj(true) catch _ { -1 }) == 12)
+  assert((proj(false) catch _ { -1 }) == -1)
+  assert(cat(true) == 20)
+  assert(cat(false) == 4)
+  val o: R? = ret()
+  assert(o != null)
+  assert(own_destr() == 3)
+  return 0
+}

@@ -1,0 +1,64 @@
+// 第 0 步全 BcExpr 审计新检出 3 项基线既有独立 🔴 Major 复现探针（HEAD @ b76fa84e）
+// 对应新登记台账 D373 / D374 / D375（与 D359～D362 根因独立，本单不改）
+// 基线 check：零诊断通过；基线 run：全部触发 jrt 内存违例或泄漏
+
+struct Res { p: heap i64, n: i64 }
+struct Wrap { r: Res, opt: Res?, n: i64 }
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn mk_opt() -> Res? { return mk() }
+fn mk_wrap() -> Wrap? { return Wrap { r: mk(), opt: mk(), n: 9 } }
+fn one() -> i64 { return 1 }
+fn peek(r: Res) -> i64 { return *r.p }
+fn peek_opt(r: Res?) -> i64 {
+  if r is some(x) { return peek(x) }
+  return 0
+}
+
+// D373a: while mk_opt() is some(a) -> gen.ts:3139 在 declareMatches 与循环体前执行 rt.tend(m) -> [UAF]
+test "D373a_while_is_temp_borrow_uaf" {
+  var cnt: i64 = 0
+  while mk_opt() is some(a) {
+    cnt = cnt + peek(a)
+    break
+  }
+  assert(cnt == 42)
+}
+
+// D373b: while mk_opt() is some(own a) -> 同样先 rt.tend(m) 再 declareMatches -> [UAF]
+test "D373b_while_is_temp_own_uaf" {
+  var cnt: i64 = 0
+  while mk_opt() is some(own a) {
+    cnt = cnt + peek(a)
+    break
+  }
+  assert(cnt == 42)
+}
+
+// D373c: while true && (mk(), one()) is (a, _) -> gen.ts:3158 在循环体前执行 rt.tend(m) -> [UAF]
+test "D373c_while_and_temp_uaf" {
+  var cnt: i64 = 0
+  while true && (mk(), one()) is (a, _) {
+    cnt = cnt + peek(a)
+    break
+  }
+  assert(cnt == 42)
+}
+
+// D374a: peek_opt(w?.r)（T? 可选链读 UniqueMove 字段进只读实参）-> jrt.optChain 浅复制 UniqueMove -> [DOUBLE_DROP]
+test "D374a_optchain_unique_arg_double_drop" {
+  val w: Wrap? = Wrap { r: mk(), opt: null, n: 1 }
+  assert(peek_opt(w?.r) + peek_opt(w?.r) == 84)
+}
+
+// D374b: mk_wrap()?.n（T? 可选链作用于临时宿主）-> gen.ts:4214 调 gp 而非 gplace，临时宿主未入 rt.tmp -> [LEAK]
+test "D374b_optchain_temp_leak" {
+  val x: i64? = mk_wrap()?.n
+  assert((x ?? 0) == 9)
+}
+
+// D375: new heap fn[own x = r]()（带初值的 own 捕获）-> gen.ts:2323 调 this.gv(c.init) 浅复制而非 rt.take -> [DOUBLE_DROP]
+test "D375_heap_closure_own_init_double_drop" {
+  val r: Res = mk()
+  val f: heap fn() -> i64 = new heap fn[own x = r]() -> i64 { return peek(x) }
+  assert(f() == 42)
+}

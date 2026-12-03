@@ -1,0 +1,48 @@
+// H09 维度1/5（D363）：壳臂尾 *p（p: heap fn）存储位 → E0205；实参位放行
+// b1 方法体内 val f = if c { *p } else { g } → E0205；b2 嵌套 if 套 match 臂尾 → E0205；b3 赋值 f = match ... → E0205
+// b4 catch 恢复臂 *p → E0205；b5 闭包体内 → E0205；b6 实参位 call_it(if c { *p } else { g }) → 0 诊断
+// b7 括号包裹 val f = (if c { *p } else { g }) → E0205
+error MyErr { Fail }
+struct S { n: i64 }
+fn call_it(f: fn() -> i64) -> i64 { return f() }
+fn mkf(ok: bool) -> (fn() -> i64) ! MyErr { raise MyErr.Fail }
+impl S {
+  fn b1(self, c: bool, g: fn() -> i64) -> i64 {
+    val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+    val f: fn() -> i64 = if c { *p } else { g }
+    return f()
+  }
+}
+fn b2(c: bool, k: i64, g: fn() -> i64) -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  val f: fn() -> i64 = if c { match k { 0 -> *p _ -> g } } else { g }
+  return f()
+}
+fn b3(k: i64, g: fn() -> i64) -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  var f: fn() -> i64 = g
+  f = match k { 0 -> *p _ -> g }
+  return f()
+}
+fn b4(g: fn() -> i64) -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  val f: fn() -> i64 = mkf(true) catch _ { *p }
+  return f()
+}
+fn b5(c: bool, g: fn() -> i64) -> i64 {
+  val h = fn[g, c]() -> i64 {
+    val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+    val f: fn() -> i64 = if c { *p } else { g }
+    return f()
+  }
+  return h()
+}
+fn b6(c: bool, g: fn() -> i64) -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  return call_it(if c { *p } else { g })
+}
+fn b7(c: bool, g: fn() -> i64) -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  val f: fn() -> i64 = (if c { *p } else { g })
+  return f()
+}

@@ -41,6 +41,24 @@
       "task_id": "T-20261203-jrt-fault-teardown-fixes",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-03T16:03:54.080Z"
+    },
+    {
+      "seed": 675988006,
+      "task_id": "T-20261203-controlflow-consume-fixes",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T02:46:00+09:00"
+    },
+    {
+      "seed": 675988007,
+      "task_id": "T-20261203-controlflow-consume-fixes",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-03T18:09:34.602Z"
+    },
+    {
+      "seed": 675988008,
+      "task_id": "T-20261203-controlflow-consume-fixes",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-03T18:45:20.285Z"
     }
   ]
 }

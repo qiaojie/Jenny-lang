@@ -1,0 +1,24 @@
+// 维度5（.jni 蓝图 + .jn 实现配对）：
+// p1 蓝图声明只读形参 o，实现 return o? → E0211 ×1；p2 own 形参 return o? → 0 诊断
+// p3 destr_bad：val (a, b) = mk_pair() → E0207 ×1；p4 impl 方法 self.r?.n（字段为 T ! E 不可写，改用局部）略
+// p5 impl 方法 fn m(self) -> i64? { val o: Res? = mk(1) return peek(o?) } → E0211 ×1
+module pair_probe
+
+pub struct Res { p: heap i64, n: i64 }
+pub error MyErr { Fail }
+impl Res {
+  fn m(self) -> i64? {
+    val o: Res? = mk(1)
+    return peek(o?)
+  }
+}
+fn peek(r: Res) -> i64 { return *r.p }
+fn mk_pair() -> (Res, i64) { return (mk(1), 2) }
+pub fn mk(n: i64) -> Res { return Res { p: new heap n, n: 1 } }
+pub fn ret_bad(o: Res?) -> Res? { return o? }
+pub fn ret_ok(own o: Res?) -> Res? { return o? }
+pub fn destr_bad() -> i64 {
+  val (a, b) = mk_pair()
+  return peek(a) + b
+}
+pub fn entry() -> i64 { return 0 }

@@ -484,11 +484,20 @@ function patternBindStmts(
   if (binds.some((b) => b.borrow === "consume")) {
     return [
       ...ownHostStmt(binds, host, patSpan),
-      ...binds.map((b) => bindStmt(b, host, true)),
+      ...binds.map((b) => {
+        const bs = bindStmt(b, host, true);
+        return evalHostIfNonConsuming ? { ...bs, outlivesStmt: true as const } : bs;
+      }),
     ];
   }
-  const head: BcStmt[] = evalHostIfNonConsuming ? [{ kind: "expr", expr: host, span: patSpan }] : [];
-  return [...head, ...binds.map((b) => bindStmt(b, host, false))];
+  const head: BcStmt[] = evalHostIfNonConsuming ? [{ kind: "expr", expr: host, produced: true, span: patSpan }] : [];
+  return [
+    ...head,
+    ...binds.map((b) => {
+      const bs = bindStmt(b, host, false);
+      return evalHostIfNonConsuming ? { ...bs, outlivesStmt: true as const } : bs;
+    }),
+  ];
 }
 
 type ProducedBindWithHost = ProducedBind & { hostExpr: BcExpr };
@@ -1001,7 +1010,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
       // 解构绑定（`val (a, b) = pair` / `val H { own v, n } = h`）：复用单一绑定产生点 patternBindStmts（关 D165/D276/D167）
       const binds: ProducedBind[] = [];
       patternBinds(s.pattern, [], binds, s.value.ty ?? null);
-      if (binds.length === 0) return [{ kind: "expr", expr: init, span: s.span }];
+      if (binds.length === 0) return [{ kind: "expr", expr: init, produced: true, span: s.span }];
       return patternBindStmts(binds, init, s.span, true);
     }
     case "VarStmt":
@@ -1119,7 +1128,7 @@ function desugarStmt(s: Stmt): BcStmt[] {
           },
           span: s.span,
         },
-        ...trueStmts,
+        ...trueStmts.map((st) => (st.kind === "bind" ? { ...st, outlivesStmt: true as const } : st)),
       ];
     }
     case "WhileStmt": {
