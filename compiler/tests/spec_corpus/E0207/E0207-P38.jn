@@ -1,0 +1,47 @@
+// case: E0207-P38
+// spec: core/02 §4.1/§4.3、core/03 §3.2/§3.4（台账 D361 正例）：val/guard 的 own 移交与具名宿主借用、TrivialCopy/SharedValue 临时解构，以及 if/match/while 本语句内临时借用均零诊断不误伤
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+fn mk() -> Res { return Res { p: new heap 42 } }
+fn mk_opt() -> Res? { return mk() }
+fn mk_pair() -> (Res, i64) { return (mk(), 1) }
+fn mk_ts() -> (i64, String) { return (7, String.from_str("ok")) }
+fn peek(r: Res) -> i64 { return *r.p }
+
+pub fn good_val_and_guard() -> i64 {
+  val (own a, b) = mk_pair()
+  val tmp: (Res, i64) = mk_pair()
+  val (c, d) = tmp
+  val (x, y) = mk_ts()
+  guard mk_opt() is some(own g1) else { return 0 }
+  val o: Res? = mk()
+  guard o is some(g2) else { return 0 }
+  return peek(a) + b + peek(c) + d + x + peek(g1) + peek(g2) + (if y.len() == 2 { 1 } else { 0 })
+}
+
+pub fn good_stmt_scoped_temp_match() -> i64 {
+  var acc: i64 = 0
+  if mk_opt() is some(a) {
+    acc = acc + peek(a)
+  }
+  acc = acc + match mk_opt() {
+    some(b) -> peek(b)
+    null -> 0
+  }
+  return acc
+}
+
+// while mk_opt() is some(c) 运行期归独立台账 D373，此处受 if false 保护仅作静态检查正例，确保不被 E0207 误伤
+pub fn good_while_temp_check_only() -> i64 {
+  var acc: i64 = 0
+  if false {
+    while mk_opt() is some(c) {
+      acc = acc + peek(c)
+      break
+    }
+  }
+  return acc
+}

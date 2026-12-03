@@ -1721,6 +1721,7 @@ class Checker {
       case "expr":
         if (tailDest === "value") this.evalProducedValue(st.expr);
         else if (tailDest === "ret" || tailDest === "raise") this.checkReturnArmTail(st.expr, tailDest === "raise");
+        else if (st.produced === true) this.checkExpr(st.expr, "value");
         else this.checkExpr(st.expr, "discard");
         // 返回 `never` 的调用是原子终止语句（next/00 §2.2 第 1 条）：含非丢弃壳臂尾在内的全部去向均生效，
         // 避免产值/返回壳臂尾的发散调用丢失不可达判定
@@ -1808,6 +1809,22 @@ class Checker {
       const bindFromGc = st.borrow === "borrow" && (storage === "unique" || seg0 === "whole") && this.gcCrossesEdge(st.host);
       const seq = this.seqCounter++;
       stampArenaGuardOrigin(origin, st.name, seq);
+      // D361（core/02 §4.2 第 3 条、§4.7、core/03 §3.4，设计卡 FC-7）：val 解构与 guard is 绑定存活超当前语句，禁止从 Temp_stmt 借用或派生视图
+      if (st.borrow === "borrow" && st.outlivesStmt === true) {
+        if (storage === "unique" && this.placeRootsOrTemp(st.host).some((t) => this.stripTokFlags(t) === "temp")) {
+          this.err(
+            E0207,
+            st.span,
+            `借用绑定 ${st.name} 来自语句级临时对象，分号处即销毁；改用 own ${st.name} 移交所有权（如 val (own ${st.name}, ...) = ...），或先将宿主绑定到局部变量（val tmp = ...）再解构`,
+          );
+        } else if (this.isViewTy(ty) && [...origin].some((t) => this.stripTokFlags(t) === "temp")) {
+          this.err(
+            E0207,
+            st.span,
+            `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先将宿主绑定到局部变量（val tmp = ...）再解构`,
+          );
+        }
+      }
       const lockSrc = needLock ? this.hostLockTokens(st.host) : new Set<string>();
       // P37 / D335（core/02 §4.3 + §4.4）：`for` 元素借用锁定整个宿主并进入 elemFrozen，防止循环期内经别名切片写元素
       if (st.borrow === "borrow" && firstSel === "elem" && lockSrc.size > 0) {
@@ -2332,18 +2349,36 @@ class Checker {
     this.claimTemp(expr);
   }
 
-  private consumeInitBody(expr: BcExpr, consuming: boolean, destTy: CoreType | null): void {
-    // P-28 附录 C `R3`：`heap fn` 上的 `*p` 只读借出栈闭包视图（Origin = PlaceRoot(p)），只能进实参位；绑定 / 赋值存储它报 E0205
-    {
-      let x = expr;
-      while (x.kind === "own") x = x.inner;
-      if (x.kind === "deref") {
-        const ot = this.tyOf(x.inner);
-        if (ot !== null && ot.kind === "star" && ot.inner.kind === "closure") {
-          this.err(E0205, expr.span, "`*p`（p: heap fn）借出的是栈闭包视图，不得绑定存储或赋给更长寿的位置（只能直接作实参，如 call_it(*p)）");
-        }
+  /** P28-R3（含 D363 壳臂尾，设计卡 FC-9）：存储位（含控制流壳臂尾）不得存入 `*p`（p: heap fn）借出的栈闭包视图（E0205） */
+  private checkStoredHeapFnDeref(expr: BcExpr): void {
+    let x = expr;
+    while (x.kind === "own") x = x.inner;
+    if (x.kind === "deref") {
+      const ot = this.tyOf(x.inner);
+      if (ot !== null && ot.kind === "star" && ot.inner.kind === "closure") {
+        this.err(E0205, x.span, "`*p`（p: heap fn）借出的是栈闭包视图，不得绑定存储或赋给更长寿的位置（只能直接作实参，如 call_it(*p)）");
       }
+      return;
     }
+    if (x.kind === "branch") {
+      if (x.valueFromCond === true) this.checkStoredHeapFnDeref(x.cond);
+      for (const arm of x.arms) {
+        const t = armTailExpr(arm);
+        if (t !== null) this.checkStoredHeapFnDeref(t);
+      }
+      return;
+    }
+    if (x.kind === "seq" && x.op === "??") {
+      for (const item of x.exprs) this.checkStoredHeapFnDeref(item);
+      return;
+    }
+    if (x.kind === "coalesce") {
+      this.checkStoredHeapFnDeref(x.left);
+    }
+  }
+
+  private consumeInitBody(expr: BcExpr, consuming: boolean, destTy: CoreType | null): void {
+    this.checkStoredHeapFnDeref(expr);
     let peeled = this.peelOwn(expr);
     // D114：`val y = own x` / `val own y = x` 里多写的 own 是空操作（W0203），按复制处理
     if ((consuming || peeled.owned) && this.redundantOwn(peeled.expr, expr.span)) {
@@ -5139,24 +5174,44 @@ class Checker {
         if (isRangeIdx && this.gcInvolves(e.target)) {
           this.errGcView(e.span, "禁止对经 `gc` 路径到达的容器或字符串做区间切片创建视图（next/03 §8.1）");
         }
-        // 下标位置不是字段链：容器与下标各自求值
-        this.checkExpr(e.target);
+        // 下标位置：目标为路径（含 r?[0]）按位置只读，不误触发 unwrap 消费（设计卡 FC-4）；否则正常求值
+        const tpath = this.rootPath(e.target);
+        if (!isRangeIdx && tpath !== null) {
+          this.notePlaceFailEdges(e.target);
+          this.noteMoved(tpath, e.target.span);
+          this.exclusivePlace(e.target, e.target.span);
+        } else {
+          this.checkExpr(e.target);
+        }
         this.checkExpr(e.index);
         break;
       }
       case "unwrap": {
         const tmpMark = this.tmps.length;
-        this.checkExpr(e.inner);
-        if (e.await === true) this.noteAwaitWithGuards(e.span);
-        // D133：`?` 失败边是函数出口——不改 σ，在当前状态上记析构点（可失败的内层本身不在失败边析构）
-        else this.noteExitEdge(e.span, tmpMark);
+        // D359（core/01 §6 第 4 条，设计卡 FC-1）：直接对具名位置解包产值（非 await、非栈 dyn 借用擦除）按消费位校验
+        if (e.await !== true && this.toDyn(e) === null && this.rootPath(e.inner) !== null) {
+          this.copyPlace(e);
+        } else {
+          this.checkExpr(e.inner);
+          if (e.await === true) this.noteAwaitWithGuards(e.span);
+          // D133：`?` 失败边是函数出口——不改 σ，在当前状态上记析构点（可失败的内层本身不在失败边析构）
+          else this.noteExitEdge(e.span, tmpMark);
+        }
         this.tmps.push({ e, ty: null, claimed: false, fwd: [e.inner] });
         break;
       }
-      case "deref":
-        // P-28：`*e` 作为值 / 实参使用时，位置语义随 `e`（读 e 的位置）；类型是内层 T（节点 src 的类型），复制 / 移出的判定按 T 走
-        this.checkExpr(e.inner);
+      case "deref": {
+        // P-28 + D359（设计卡 FC-4）：`*e` 路径目标（如 *(r?)）按位置只读，不误触发 unwrap 消费；noteMoved 保持 e.inner.span
+        const dpath = this.rootPath(e);
+        if (dpath !== null) {
+          this.notePlaceFailEdges(e);
+          this.noteMoved(dpath, e.inner.span);
+          this.exclusivePlace(e, e.span);
+        } else {
+          this.checkExpr(e.inner);
+        }
         break;
+      }
       case "unscopedOwn":
         // 台账 D159（core/02 §4.3）：这个位置没有 is 绑定的作用域，own 只会消费被测值
         this.err(E0211, e.span, "这里的 own 绑定没有作用域：own 只会消费被测值。own 绑定只能写在 match 臂的模式里，或 if / while / guard 条件的顶层、&& 链里；写在 ||、! 之内、值位置、match 臂守卫里时，改成不带 own 的借用绑定，或把 is 挪到有作用域的条件里");

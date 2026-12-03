@@ -428,4 +428,236 @@ fn bad(c: bool) -> i64! {
   assert.equal(r.codes.filter((c) => c.startsWith("E0202") || c.startsWith("E0207") || c.startsWith("E0211")).length, 0, `不得叠报 E0202/E0207/E0211，实得 ${r.codes.join(", ")}`);
 });
 
+test("D359：PropagateExpr 消费移交、D96 链式借用、只读形参错误路径(String/AnyError)、replace_self 与 o?/r? dyn 擦除", () => {
+  const src = `
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail }
+error StrErr { Msg(String) }
+error WrapErr { Wrap { parent: AnyError } }
+type Id<T> = T
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+impl Res {
+  fn bump(mut self) -> void { self.n = self.n + 1 }
+  fn replace_self(mut self) -> void { self = Res { p: new heap 99, n: 9 } }
+  fn consume(own self) -> i64 { return *self.p }
+}
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn peek_box(p: heap i64) -> i64 { return *p }
+fn raise_str() -> Res ! StrErr { raise StrErr.Msg(String.from_str("boom")) }
+fn raise_str_any() -> Res! { raise StrErr.Msg(String.from_str("boom")) }
+fn raise_any() -> Res! {
+  val _y: Res = raise_str_any() catch e {
+    raise WrapErr.Wrap { parent: own e }
+  }
+  return own _y
+}
+
+fn d359a_own_opt() -> i64? {
+  val o: Res? = mk()
+  return peek((own o)?)
+}
+
+fn d359b_ret_owned() -> Res? {
+  val o: Res? = mk()
+  return o?
+}
+
+fn d359c_all() -> i64 ! MyErr {
+  var r: Res ! MyErr = mk()
+  val a: i64 = r?.n
+  val b: i64 = r?.val_of()
+  val c: i64 = peek_box(r?.p)
+  r?.bump()
+  val d: i64 = r?.n
+  r?.replace_self()
+  val e: i64 = r?.consume()
+  val rp: (heap i64) ! MyErr = new heap 10
+  val f: i64 = *(rp?)
+  var v: Vec<Res> = Vec.new()
+  v.push(mk())
+  val rv: Vec<Res> ! MyErr = own v
+  val g: i64 = peek(rv?[0])
+  return a + b + c + d + e + f + g
+}
+
+fn ro_err_str(r: Id<Res ! StrErr>) -> i64 ! StrErr {
+  return r?.n
+}
+
+fn ro_err_any(r: Id<Res ! AnyError>) -> i64! {
+  return r?.n
+}
+
+fn dyn_prop_opt() -> i64? {
+  val o: Res? = mk()
+  val d: dyn Show = o?
+  return d.val_of()
+}
+
+fn dyn_prop_res() -> i64 ! MyErr {
+  val r: Res ! MyErr = mk()
+  val d: dyn Show = r?
+  return d.val_of()
+}
+
+pub fn run_all() -> i64 {
+  assert((d359a_own_opt() ?? 0) == 42)
+  val ret_o: Res? = d359b_ret_owned()
+  assert(ret_o != null)
+  assert((d359c_all() catch _ { 0 }) == 250)
+  // 只读形参 r 走 r?.n 错误路径（String 载荷），调用方 r 仍存活
+  val r_str: Res ! StrErr = raise_str()
+  val s_len: i64 = ro_err_str(r_str) catch e {
+    match e {
+      StrErr.Msg(s) -> if s.len() == 4 { 4 } else { 0 }
+    }
+  }
+  assert(s_len == 4)
+  val s_len2: i64 = ro_err_str(r_str) catch e {
+    match e {
+      StrErr.Msg(s) -> if s.len() == 4 { 4 } else { 0 }
+    }
+  }
+  assert(s_len2 == 4)
+  // 只读形参 r 走 r?.n 错误路径（AnyError + parent 载荷），调用方 r 仍存活
+  val r_any: Res ! AnyError = raise_any()
+  val a1: i64 = ro_err_any(r_any) catch _ { 77 }
+  val a2: i64 = ro_err_any(r_any) catch _ { 88 }
+  assert(a1 == 77 && a2 == 88)
+  assert((dyn_prop_opt() ?? 0) == 42)
+  assert((dyn_prop_res() catch _ { 0 }) == 42)
+  return 250
+}
+`;
+  const chk = checkSrcDiags(src);
+  assert.equal(chk.errors, 0, `期望零静态诊断，实得 ${chk.codes.join(", ")}`);
+  const ld = compile(src);
+  const res = runOne(ld, "run_all", () => ld.fns.run_all?.());
+  assert.equal(res.kind, "pass", `D359 运行失败: ${res.kind} ${res.detail ?? ""}`);
+});
+
+test("D360：多层嵌套无分号丢弃块尾（if / match / while / void 函数）不移交外部绑定", () => {
+  const src = `
+struct Res { p: heap i64 }
+fn mk(v: i64) -> Res { return Res { p: new heap v } }
+fn peek(r: Res) -> i64 { return *r.p }
+
+fn void_tail_discard(c: bool, r1: Res, r2: Res) -> void {
+  if c {
+    if c { r1 } else { r2 }
+  } else {
+    match 0 {
+      0 -> { r1 }
+      _ -> { r2 }
+    }
+  }
+}
+
+pub fn run_all() -> i64 {
+  val r1: Res = mk(10)
+  val r2: Res = mk(20)
+  val r3: Res = mk(30)
+  if true {
+    if true { r1 } else { r2 }
+  } else {
+    r3
+  }
+  match 1 {
+    1 -> {
+      if true { r1 } else { r2 }
+    }
+    _ -> { r3 }
+  }
+  var k: i64 = 0
+  while k < 2 {
+    k = k + 1
+    if true { r1 } else { r2 }
+  }
+  void_tail_discard(true, r1, r2)
+  void_tail_discard(false, r1, r2)
+  assert(peek(r1) + peek(r2) + peek(r3) == 60)
+  return 60
+}
+`;
+  const chk = checkSrcDiags(src);
+  assert.equal(chk.errors, 0, `期望零静态诊断，实得 ${chk.codes.join(", ")}`);
+  const ld = compile(src);
+  const res = runOne(ld, "run_all", () => ld.fns.run_all?.());
+  assert.equal(res.kind, "pass", `D360 运行失败: ${res.kind} ${res.detail ?? ""}`);
+});
+
+test("D361：val 解构与 guard is 合法写法及 if / match 临时借用实跑（0 违例 0 泄漏）", () => {
+  const src = `
+struct Res { p: heap i64 }
+fn mk(v: i64) -> Res { return Res { p: new heap v } }
+fn mk_opt(v: i64) -> Res? { return mk(v) }
+fn mk_pair(v: i64) -> (Res, i64) { return (mk(v), 5) }
+fn mk_ts() -> (i64, String) { return (3, String.from_str("hi")) }
+fn peek(r: Res) -> i64 { return *r.p }
+
+fn f_guard() -> i64 {
+  guard mk_opt(11) is some(own a) else { return 0 }
+  val o: Res? = mk(22)
+  guard o is some(b) else { return 0 }
+  return peek(a) + peek(b)
+}
+
+pub fn run_all() -> i64 {
+  val (own a, b) = mk_pair(10)
+  val tmp: (Res, i64) = mk_pair(20)
+  val (c, d) = tmp
+  val (x, y) = mk_ts()
+  var acc: i64 = peek(a) + b + peek(c) + d + x + (if y.len() == 2 { 1 } else { 0 }) + f_guard()
+  if mk_opt(7) is some(m1) {
+    acc = acc + peek(m1)
+  }
+  acc = acc + match mk_opt(8) {
+    some(m2) -> peek(m2)
+    null -> 0
+  }
+  assert(acc == 92)
+  return acc
+}
+`;
+  const chk = checkSrcDiags(src);
+  assert.equal(chk.errors, 0, `期望零静态诊断，实得 ${chk.codes.join(", ")}`);
+  const ld = compile(src);
+  const res = runOne(ld, "run_all", () => ld.fns.run_all?.());
+  assert.equal(res.kind, "pass", `D361 运行失败: ${res.kind} ${res.detail ?? ""}`);
+});
+
+test("D362 + D363：CatchExpr 栈 dyn 就地借用（ok/err、块/表达式臂）与调用位壳 *p(heap fn) 实跑", () => {
+  const src = `
+struct Res { p: heap i64 }
+error MyErr { Fail }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk(v: i64) -> Res { return Res { p: new heap v } }
+fn fail_my() -> Res ! MyErr { raise MyErr.Fail }
+fn call_it(f: fn() -> i64) -> i64 { return f() }
+
+pub fn run_all() -> i64 {
+  val r_ok: Res ! MyErr = mk(42)
+  val r_err: Res ! MyErr = fail_my()
+  val r2: Res = mk(10)
+  val d1: dyn Show = r_ok catch _ { r2 }
+  val d2: dyn Show = r_err catch _ { r2 }
+  val d3: dyn Show = r_ok catch r2
+  val d4: dyn Show = r_err catch r2
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  val q: heap fn() -> i64 = new heap fn[]() -> i64 { return 6 }
+  val v: i64 = d1.val_of() + d2.val_of() + d3.val_of() + d4.val_of() + call_it(if true { *p } else { *q }) + call_it(if false { *p } else { *q })
+  assert(v == 42 + 10 + 42 + 10 + 5 + 6)
+  return v
+}
+`;
+  const chk = checkSrcDiags(src);
+  assert.equal(chk.errors, 0, `期望零静态诊断，实得 ${chk.codes.join(", ")}`);
+  const ld = compile(src);
+  const res = runOne(ld, "run_all", () => ld.fns.run_all?.());
+  assert.equal(res.kind, "pass", `D362+D363 运行失败: ${res.kind} ${res.detail ?? ""}`);
+});
+
 console.log(`\n${passed} passed`);

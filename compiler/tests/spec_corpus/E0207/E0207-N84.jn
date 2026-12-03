@@ -1,0 +1,14 @@
+// case: E0207-N84
+// spec: core/02 §4.2 第 3 条、§4.7、core/03 §3.4（台账 D361）：val 解构从语句级临时值派生 UniqueMove 借用绑定报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+fn mk_pair() -> (Res, i64) { return (Res { p: new heap 42 }, 1) }
+fn peek(r: Res) -> i64 { return *r.p }
+
+pub fn bad() -> i64 {
+  val (a, b) = mk_pair()
+  return peek(a) + b
+}

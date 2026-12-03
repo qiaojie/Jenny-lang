@@ -2677,7 +2677,7 @@ export class JsGen {
       const m = `$m${this.tmpN++}`;
       this.emit(`const ${m} = rt.tmark();`);
       if (out !== null) this.emit(`${out} = ${this.armTail(b.tail, tailWant)};`);
-      else this.emit(`rt.discard(${this.gp(b.tail).code}, ${this.site(b.tail.span)});`);
+      else this.exprStmt(b.tail);
       this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
     }
     this.popScope();
@@ -2691,7 +2691,7 @@ export class JsGen {
     if (b.tail !== null) {
       const m = `$m${this.tmpN++}`;
       this.emit(`const ${m} = rt.tmark();`);
-      this.emit(`rt.discard(${this.gp(b.tail).code}, ${this.site(b.tail.span)});`);
+      this.exprStmt(b.tail);
       this.emit(`rt.tend(${m}, ${this.site(b.tail.span)});`);
     }
   }
@@ -4247,18 +4247,21 @@ export class JsGen {
         // S5d（台账 T5）：管道去糖后就是普通调用（next/00 §8.1）；左端模态不合成 own，mut 与只读同样传位置
         return { code: this.call(e, want), isPlace: false };
       case "PropagateExpr": {
-        const v = this.gv(e.inner);
+        const vr = this.gp(e.inner);
+        const v = vr.code;
         this.open(`if (rt.isFail(${v}, ${st}))`);
         this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
         this.emitFnExitUnwind(st, "$pv");
         this.emit(`return $pv;`);
         this.close();
+        if (vr.isPlace) return { code: this.tmp(`rt.unwrapLoc(${v}, ${st})`), isPlace: true };
         return { code: this.tmp(`rt.unwrap(${v}, ${st})`), isPlace: false };
       }
       case "CatchExpr": {
-        // S5e：被检式的 ToDyn 作用于剥出来的成功值，不作用于 `T ! E` 本身：先按值取出，成功侧再擦除
+        // 裁定 Q1=A（设计卡 FC-8）：被检式为位置且成功边带 ToDyn 时就地借用成功槽（rt.unwrapLoc），不经 rt.use 复制进语句临时
         const vr = this.gp(e.inner);
-        const v = vr.isPlace ? this.tmp(`rt.use(${vr.code}, ${st})`) : vr.code;
+        const inPlaceDyn = this.leafDyn(e.inner) !== null && vr.isPlace;
+        const v = !inPlaceDyn && vr.isPlace ? this.tmp(`rt.use(${vr.code}, ${st})`) : vr.code;
         const out = `$r${this.tmpN++}`;
         this.emit(`let ${out};`);
         this.open(`if (rt.isFail(${v}, ${st}))`);
@@ -4266,15 +4269,17 @@ export class JsGen {
         this.pushScope();
         if (e.binder !== null) {
           const js = this.bind(e.binder);
-          this.emit(`const ${js} = rt.decl(${JSON.stringify(e.binder)}, rt.unwrap(${v}, ${st}), true, ${st});`);
+          const errVal = inPlaceDyn ? `rt.copy(rt.unwrap(${v}, ${st}), ${st})` : `rt.unwrap(${v}, ${st})`;
+          this.emit(`const ${js} = rt.decl(${JSON.stringify(e.binder)}, ${errVal}, true, ${st});`);
         }
         if (e.body.kind === "Block") this.block(e.body, out);
-        else this.emit(`${out} = ${this.retValue(e.body)};`);
+        else this.emit(`${out} = ${this.armTail(e.body)};`);
         this.popScope();
         this.emit(`rt.exit(${st});`);
         this.close(" else {");
         this.indent++;
-        if (this.leafDyn(e.inner) !== null) this.emit(`${out} = rt.dynOf(rt.unwrap(${v}, ${st}), ${st}${this.dynHintArg(e.inner)});`);
+        if (inPlaceDyn) this.emit(`${out} = rt.dynOf(rt.unwrapLoc(${v}, ${st}), ${st}${this.dynHintArg(e.inner)});`);
+        else if (this.leafDyn(e.inner) !== null) this.emit(`${out} = rt.dynOf(rt.unwrap(${v}, ${st}), ${st}${this.dynHintArg(e.inner)});`);
         else this.emit(`${out} = rt.unwrap(${v}, ${st});`);
         this.close();
         return { code: out, isPlace: false };
@@ -4527,6 +4532,28 @@ export class JsGen {
   private retValue(e: Expr, want: TypeExpr | null = null): string {
     // `-> dyn Trait` 返回的是借用胖指针：dynOf 解出视图值 / 形参位的内层位置直通（M4）。S5c-5：按 coerce / ty 判定
     if (this.isDynValue(e)) return this.gv(e);
+    if (e.kind === "PropagateExpr" && (e.inner.kind === "IdentExpr" || e.inner.kind === "SelfExpr")) {
+      const pName = e.inner.kind === "SelfExpr" ? "self" : e.inner.name;
+      const pc = this.lookup(pName);
+      if (pc !== null) {
+        const st = this.site(e.span);
+        const v = this.tmp(`rt.retBinding(${pc}, ${st})`);
+        const ref = this.lookupBindSlot(pName);
+        if (ref !== null) {
+          if (ref.kind === "direct" && this.fn?.sfVar !== null && this.fn !== null) {
+            this.emit(`if (${pc}.state === "moved") rt.gcShadowSet(${this.fn.sfVar}, ${ref.slotIdx}, null, ${st});`);
+          } else if (ref.kind === "composite") {
+            this.emit(`if (${pc}.state === "moved") J.compUnlink(rt, ${pc}, ${st});`);
+          }
+        }
+        this.open(`if (rt.isFail(${v}, ${st}))`);
+        this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
+        this.emitFnExitUnwind(st, "$pv");
+        this.emit(`return $pv;`);
+        this.close();
+        return this.tmp(`rt.unwrap(${v}, ${st})`);
+      }
+    }
     const name = e.kind === "IdentExpr" ? e.name : e.kind === "SelfExpr" ? "self" : null;
     const c = name !== null ? this.lookup(name) : null;
     if (c !== null) {
