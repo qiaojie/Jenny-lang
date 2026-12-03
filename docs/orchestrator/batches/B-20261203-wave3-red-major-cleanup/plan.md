@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
-| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
+| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -98,6 +98,14 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a7f64f97，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `a7f64f97`
+
+#### 任务 T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-04 02:14:42 +09:00）
+
+- **做了什么**：第 0 步设计方案已完成并通过了临时副本上的全仓预扫验证，核心思路是给后端补上“就地解包位置”原语并把丢弃块尾统一收口，既能一次根治四条控制流与解包相关的内存安全隐患，又把临近的堆闭包壳漏报顺手纳入，全仓近八千个文件除缺陷复现样本外没有任何意外误伤。另外按要求做全表达式盘点时，又多挖出了三条之前就埋在基线里的严重内存隐患（循环模式条件提前释放临时、可空链浅复制或漏释放、带初值堆闭包捕获错走复制），已全部领号入账并存好复现用例，留待后续单独立项修复，不扩大本单范围。现在提交设计卡请验收线核对放行，通过后即可正式动手实现。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 48m33s · 测试耗时 0s · Token 3.48M（in 3.37M / out 113.6k / think 61.8k / cache 13.82M） · 1 轮
+- **相关产出**：提交 `a2760f6e` · [docs/log/tasks/T-20261203-controlflow-consume-fixes.md](../../../log/tasks/T-20261203-controlflow-consume-fixes.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -121,9 +129,9 @@
 
 #### T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 48m33s（Agent 48m33s + 测试 0s）
+- **累计 Token 与费用**：agy 3.48M
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [详细流水](runs/T-20261203-controlflow-consume-fixes.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
