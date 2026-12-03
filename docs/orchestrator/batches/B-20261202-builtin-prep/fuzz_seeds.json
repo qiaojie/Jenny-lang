@@ -47,6 +47,12 @@
       "task_id": "T-20261202-builtin-prep-3",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-03T06:53:17.215Z"
+    },
+    {
+      "seed": 598707007,
+      "task_id": "T-20261202-builtin-prep-3",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-03T07:31:30.817Z"
     }
   ]
 }
