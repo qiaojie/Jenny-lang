@@ -13,12 +13,12 @@
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
-| [**BG1**](#bg1) | 序列原地元素交换 `.swap(i, j)` 与 `Vec`/`[N]T` 可写切片借出缺口 | `std` 设计清点 | `vec.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已修，待验收线关闭** | `Builtin-Prep-3` |
+| [**BG1**](#bg1) | 序列原地元素交换 `.swap(i, j)` 与 `Vec`/`[N]T` 可写切片借出缺口 | `std` 设计清点 | `vec.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已验收** | `Builtin-Prep-3` |
 | [**BG2**](#bg2) | 字符串族 UTF-8 只读字节视图（`as_bytes`）、高频查询与字节构造（`from_utf8`）缺口 | `std` 设计清点 | `string.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已验收** | `Builtin-Prep-2` |
-| [**BG3**](#bg3) | `SlotBuf<T>` 缺定点槽位写入与已占用槽读写下标，阻塞 `HashMap` / `VecDeque` / `LruCache` | `std` 设计清点 | `slots.jni` / `jrt` / `decl_check` | 🔴 Major | **已修，待验收线关闭** | `Builtin-Prep-3` |
+| [**BG3**](#bg3) | `SlotBuf<T>` 缺定点槽位写入与已占用槽读写下标，阻塞 `HashMap` / `VecDeque` / `LruCache` | `std` 设计清点 | `slots.jni` / `jrt` / `decl_check` | 🔴 Major | **已验收** | `Builtin-Prep-3` |
 | [**BG4**](#bg4) | 整数标量缺单指令位操作（`count_ones`/`leading_zeros`/移位旋转）与安全 `abs` | `std` 设计清点 | `scalars.jni` / `jrt` | 🟡 Minor | **已验收** | `Builtin-Prep-1` |
 | [**BG5**](#bg5) | 浮点标量 `f32`/`f64` 缺 IEEE 754 数学指令（取整/`abs`/`sqrt` 与超越函数） | `std` 设计清点 | `scalars.jni` / `std.math` / `jrt` | 🟡 Minor | **已验收** | `Builtin-Prep-1` |
-| [**BG6**](#bg6) | `arena str`/`arena []T` 缺 `slice_range` 登记且 `Vec<T>` 缺批量追加切片 | `std` 设计清点 | `arena.jni` / `vec.jni` / `jrt` | 🟡 Minor | **已修，待验收线关闭** | `Builtin-Prep-1` / `3` |
+| [**BG6**](#bg6) | `arena str`/`arena []T` 缺 `slice_range` 登记且 `Vec<T>` 缺批量追加切片 | `std` 设计清点 | `arena.jni` / `vec.jni` / `jrt` | 🟡 Minor | **已验收** | `Builtin-Prep-1` / `3` |
 | [**BG7**](#bg7) | `std` 专属宿主系统桥接原语缺失（现行 `io`/`fs`/`net`/`env`/`process` 仅为空桩） | `std` 设计清点 | `STD_PKG_ID` 宿主桥接 / `jrt` | ⚪ 能力缺口 | 开放 | `std` Phase 2 前置 |
 
 ## 条目详情
@@ -43,6 +43,7 @@
   - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.1（基线探针同步检出可变切片别名悬垂 [`D335`](./compiler.md#d335) 与 `[N]T` 切片写回缺陷 [`D336`](./compiler.md#d336)，一并纳入 `Builtin-Prep-3` 待拍板落地）
   - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q1 = 1A`：新增 `swap` 与 `as_mut_slice`（`rootPath` 穿透），`as_slice` 维持跟随宿主可变权限不打 `!ro` 并登记观察项 [`AF1`](./ai_friction.md#af1)，同批落地 `elemFrozen` 根治 `D335`/`D337` 及 `D336` 回写；排入 `Builtin-Prep-3`）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：`vec.jni`/`scalars.jni` 登记 `Vec`/`[]T`/`[N]T.swap(mut self, i, j)`（`drops = "none"`，契约 `0 <= i < len && 0 <= j < len`）与 `Vec`/`[N]T.as_mut_slice(mut self) -> []T`（`ret_view = "selfPlace"`）；`ownership_checker.ts` 经 `rootPath(allowAsMutSlice)` 与 `placeWriteError` 穿透 `as_mut_slice()` 并为 `mut v.as_slice()` 发出 `AF1` 针对性 `E0106` `fixRecipe`，同批落地 `!ef` 令牌标记根治 `D335`/`D337`；`jrt.ts` 实现 `swapVec`（交换 `Cell.value` + `gen++` 保持外切片同步）、`swapSlice`（含 `arenaSliceElemWriteCheck`）、`swapArray` 及 `D336` `[N]T` `elemCells` 双向同步回写；同步 `core/01 §2`、`core/02 §3.5/§4.3`、`core/03 §3.2/§3.3`、`surface/03`、`next/10`、`builtins*.gen.ts` 与 `E0106-N82..N86/P25..P26`、`jrt_tests`、`exec_tests` #176/#180）
+  - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_3_acceptance_rework.md）**（`claude-acceptance` 返工复核：待验提交 `8fe712f3`，主控实测 `regress --full --with-cli` 45/45、`impact_scan` 0 预测外、fuzz 种子 `598707007` 健全性 0/0；首轮 71 格留出探针复跑全部符合）
 
 ### BG2
 
@@ -87,6 +88,7 @@
   - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.3（纳入 `Builtin-Prep-3` 待拍板落地）
   - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q3` & `P37-Q8 = A`：落地 `set`/`swap_slots`/`clear` 及已占用槽 `index_place` + `index_mut_place`；排入 `Builtin-Prep-3`）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：`slots.jni` 登记 `set(mut self, idx, own item) -> T?`（`drops = "none"`）、`swap_slots(mut self, i, j)`（`drops = "none"`）、`clear(mut self)`（`drops = "T"`）与已占用槽 `index_place`/`index_mut_place`（不开放 `slice_range`）；`builtin_sync.ts` 扩 `index_lt_cap` 单/双下标前置契约表；`decl_check/{call_sig,synth}.ts` 新增 `indexElemOf` 独立承接 `SlotBuf` 单点下标而不污染 `ForStmt` 迭代；`gen.ts` 补齐 3 处 `SlotBuf` 左值元素类型识别；`jrt.ts` 实现 `slotSet`/`slotSwapSlots`/`slotClear` 与 `elemLoc`/`uindexAt` 已占用槽读写（空槽/越界均抛 `INDEX_OUT_OF_BOUNDS`/`UNCHECKED_OOB`）并维护 `gcElemTypeIdx`/`gcElemTypeDicts`；补 `E0339-N204`/`P59`、`builtins` T32、`jrt_tests` M4 与 `exec_tests` #177/#178（含 `HashMap.modify` 故障安全与 `--gc-audit=stress` 0 漏根））
+  - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_3_acceptance_rework.md）**（`claude-acceptance` 返工复核：待验提交 `8fe712f3`，主控实测 `regress --full --with-cli` 45/45、`impact_scan` 0 预测外、fuzz 种子 `598707007` 健全性 0/0；首轮 71 格留出探针复跑全部符合）
 
 ### BG4
 
@@ -151,6 +153,7 @@
   - → 2026-12-03：后半（`Vec.extend_from_slice`）**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance.md）**；前半 `arena` `slice_range` 仍待 `Builtin-Prep-3`，条目保持开放
   - → 2026-12-03：合并 `develop` `e26c5ba5` 后复核，后半（`Vec.extend_from_slice`）**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance_rework.md）**；前半仍待 `Builtin-Prep-3`，条目保持开放
   - → 2026-12-03：**前半已修，整条待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：`rd_parser.ts` + `builtin_sync.ts` + `builtin_index.ts` + `next/09:29` 开放 `ret_view = "none"`（限定仅用于 `meta.kind === "ref_ctor"` 胖指针），`arena.jni` 为 `ArenaStr`、`ArenaSlice<T>`、`ArenaMutSlice<T>` 登记 `slice_range`（`ArenaStr` 带 `utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS"`）并同步 `STRING_FAMILY_HOSTS`、`builtins*.gen.ts` 与 `next/10`；补 `builtins/run_tests.ts` T32 与 `exec_tests` #179 实跑子切片及 UTF-8 非法切分故障验证）
+  - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_3_acceptance_rework.md）**（`claude-acceptance` 返工复核：待验提交 `8fe712f3`，主控实测 `regress --full --with-cli` 45/45、`impact_scan` 0 预测外、fuzz 种子 `598707007` 健全性 0/0；首轮 71 格留出探针复跑全部符合）
 
 ### BG7
 
