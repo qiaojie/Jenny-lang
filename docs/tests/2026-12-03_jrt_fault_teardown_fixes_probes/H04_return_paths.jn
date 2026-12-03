@@ -1,0 +1,95 @@
+struct Node { v: i64 }
+struct Boxed { b: heap i64 }
+struct Bomb { id: i64 }
+impl Bomb {
+  fn drop(own self) -> void {
+    var z: i64 = 0
+    val _r: i64 = self.id / z
+  }
+}
+struct AllocHook { tag: i64 }
+impl AllocHook {
+  fn drop(own self) -> void {
+    val t: gc Node = new gc Node { v: self.tag }
+    val _u: i64 = t.v
+  }
+}
+error E { Bad }
+fn id_own(own x: Boxed) -> Boxed
+  ensures *result.b > 100
+{
+  val ah: AllocHook = AllocHook { tag: 1 }
+  return x
+}
+fn r_own_param() -> i64 {
+  val y: Boxed = id_own(own Boxed { b: new heap i64 { 3 } })
+  return *y.b
+}
+fn pass_gc(n: gc Node) -> gc Node
+  ensures result.v > 100
+{
+  val ah: AllocHook = AllocHook { tag: 2 }
+  return n.clone()
+}
+fn r_gc_param() -> i64 {
+  val keep: gc Node = new gc Node { v: 5 }
+  val r: gc Node = pass_gc(keep)
+  return r.v + keep.v
+}
+fn ret_heap_fn() -> heap fn() -> i64
+  ensures false
+{
+  val g: gc Node = new gc Node { v: 9 }
+  return new heap fn[copy g]() -> i64 { return g.v }
+}
+fn r_heap_fn() -> i64 {
+  val f: heap fn() -> i64 = ret_heap_fn()
+  return f()
+}
+fn fallible_ret(k: i64) -> Boxed ! E
+  ensures *result.b > 100
+{
+  val ah: AllocHook = AllocHook { tag: 3 }
+  if k < 0 { raise E.Bad }
+  return Boxed { b: new heap i64 { k } }
+}
+fn r_fallible() -> i64 ! E {
+  val b: Boxed = fallible_ret(4)?
+  return *b.b
+}
+// 返回路径析构局部时钩子故障（unwindTo 抛首故障）后清理返值
+fn ret_with_bomb() -> Boxed {
+  val bm: Bomb = Bomb { id: 1 }
+  val ah: AllocHook = AllocHook { tag: 4 }
+  return Boxed { b: new heap i64 { 6 } }
+}
+fn r_unwind_fault() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val b: Boxed = ret_with_bomb()
+  return *b.b + keep.v
+}
+// ? 传播路径析构局部时钩子故障：unwindToWithHeld
+fn may_fail(k: i64) -> i64 ! E {
+  if k > 0 { raise E.Bad }
+  return k
+}
+fn prop_with_bomb() -> i64 ! E {
+  val bm: Bomb = Bomb { id: 2 }
+  val bx: Boxed = Boxed { b: new heap i64 { 1 } }
+  val x: i64 = may_fail(1)?
+  return x + *bx.b
+}
+fn r_prop_fault() -> i64 {
+  val r: i64 = prop_with_bomb() catch e { 0 }
+  return r
+}
+// raise 路径同理
+fn raise_with_bomb() -> i64 ! E {
+  val bx: Boxed = Boxed { b: new heap i64 { 1 } }
+  val bm: Bomb = Bomb { id: 3 }
+  raise E.Bad
+}
+fn r_raise_fault() -> i64 {
+  val r: i64 = raise_with_bomb() catch e { 0 }
+  return r
+}

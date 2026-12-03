@@ -1,0 +1,20 @@
+struct Node { v: i64 }
+fn t_gc_t_local() -> i64 {
+  var f: gc? Node = new gc Node { v: 3 }
+  val t: gc? Node = f.take()
+  val a: i64 = if t != null { t.v } else { -1 }
+  val b: i64 = if f != null { 100 } else { 10 }
+  return a + b
+}
+fn t_heap_fn_local() -> i64 {
+  var f: heap? fn() -> i64 = new heap fn() -> i64 { return 3 }
+  val t: heap? fn() -> i64 = f.take()
+  val a: i64 = if t != null { t() } else { -1 }
+  val b: i64 = if f != null { 100 } else { 10 }
+  return a + b
+}
+fn t_gc_fn_null_local() -> i64 {
+  var f: gc? fn() -> i64 = null
+  val t: gc? fn() -> i64 = f.take()
+  return if t == null { 1 } else { 0 }
+}

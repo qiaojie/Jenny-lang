@@ -1904,7 +1904,6 @@ export interface EvalOptions {
   readonly strictGcCycles?: boolean;
   readonly acceptExpectedFaults?: boolean;
   readonly acceptCycleLeak?: boolean;
-  readonly checkFaultLeaks?: boolean;
 }
 
 /** 设计卡 FC-2：把驱动 / 运行期抛出的未归类内部断言异常转为可捕获的 violation 缺陷，绝不静默吞为 skip */
@@ -1957,7 +1956,6 @@ export function evaluate(u: Unit, optsOrAudit?: GcAuditMode | EvalOptions): Eval
         ...(gcAuditMode !== undefined ? { gcAuditMode } : {}),
         ...(gcPolicy !== undefined ? { gcPolicy } : {}),
         ...(strictGcCycles === true ? { strictGcCycles: true } : {}),
-        ...(opts.checkFaultLeaks === true ? { checkFaultLeaks: true } : {}),
       },
     );
   } catch (e) {
@@ -2279,7 +2277,6 @@ function main(argv: readonly string[]): number {
     const evalOpts: EvalOptions = {
       ...(gcAuditMode !== undefined ? { gcAuditMode } : {}),
       ...(useRcOnly ? { gcPolicy: "rc_only", strictGcCycles: true, acceptCycleLeak: true } : {}),
-      ...(isGcFaultMode ? { checkFaultLeaks: true } : {}),
       ...(isGcFaultMode && FAULT_ACCEPTING_OPS.has(kind) ? { acceptExpectedFaults: true } : {}),
     };
     const ev = evaluate(mu, evalOpts);

@@ -1,0 +1,28 @@
+struct Ctrl { cb: gc? fn() -> i64 }
+struct Plain { cb: gc? fn() -> i64 }
+fn t_local() -> i64 {
+  var f: gc? fn() -> i64 = new gc fn() -> i64 { return 3 }
+  val t: gc? fn() -> i64 = f.take()
+  val a: i64 = if t != null { t() } else { -1 }
+  val b: i64 = if f != null { 100 } else { 10 }
+  return a + b
+}
+fn t_plain_field() -> i64 {
+  var p: Plain = Plain { cb: new gc fn() -> i64 { return 4 } }
+  val t: gc? fn() -> i64 = p.cb.take()
+  val a: i64 = if t != null { t() } else { -1 }
+  val b: i64 = if p.cb != null { 100 } else { 10 }
+  return a + b
+}
+fn t_gc_field() -> i64 {
+  val c: gc Ctrl = new gc Ctrl { cb: new gc fn() -> i64 { return 5 } }
+  val t: gc? fn() -> i64 = c.cb.take()
+  val a: i64 = if t != null { t() } else { -1 }
+  val b: i64 = if c.cb != null { 100 } else { 10 }
+  return a + b
+}
+fn t_null_take() -> i64 {
+  var f: gc? fn() -> i64 = null
+  val t: gc? fn() -> i64 = f.take()
+  return if t == null { 1 } else { 0 }
+}

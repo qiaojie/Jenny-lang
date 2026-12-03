@@ -1,0 +1,33 @@
+import dep
+import dep.{Holder, AllocHook}
+type Hd = Holder
+type AH = AllocHook
+struct Bomb { id: i64 }
+impl Bomb {
+  fn drop(own self) -> void {}
+}
+// 维度3：模块限定 dep.Holder，第 2 阶段 heap/gc 字段在首故障后仍释放
+fn q_qualified() -> i64 {
+  val keep: gc dep.Node = new gc dep.Node { v: 1 }
+  val h: dep.Holder = dep.mk_holder(3)
+  val ah: dep.AllocHook = dep.AllocHook { tag: 5 }
+  return keep.v
+}
+// 维度2：成员导入重命名 Hd / AH，放进 Vec 走 dropDetachedCells
+fn q_alias_vec() -> i64 {
+  var xs: Vec<Hd> = Vec.new()
+  xs.push(dep.mk_holder(1))
+  xs.push(dep.mk_holder(2))
+  val ah: AH = AH { tag: 7 }
+  return xs.len()
+}
+// 维度4：同名异源，本地 Bomb 钩子不故障，应干净通过
+fn q_local_same_name() -> i64 {
+  val b: Bomb = Bomb { id: 1 }
+  var xs: Vec<Bomb> = Vec.new()
+  xs.push(Bomb { id: 2 })
+  return b.id
+}
+test "q_qualified" { assert(q_qualified() == 1) }
+test "q_alias_vec" { assert(q_alias_vec() == 2) }
+test "q_local_same_name" { assert(q_local_same_name() == 1) }

@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261203-wave3-red-major-cleanup",
+  "seed_range": [
+    675988000,
+    675989000
+  ],
+  "allocations": [
+    {
+      "seed": 675988000,
+      "task_id": "T-20261203-jrt-fault-teardown-fixes",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T00:26:30+09:00"
+    },
+    {
+      "seed": 675988001,
+      "task_id": "T-20261203-jrt-fault-teardown-fixes",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T00:26:30+09:00"
+    },
+    {
+      "seed": 675988002,
+      "task_id": "T-20261203-jrt-fault-teardown-fixes",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T00:26:30+09:00"
+    },
+    {
+      "seed": 675988003,
+      "task_id": "T-20261203-jrt-fault-teardown-fixes",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T00:26:30+09:00"
+    },
+    {
+      "seed": 675988004,
+      "task_id": "T-20261203-jrt-fault-teardown-fixes",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T00:26:30+09:00"
+    },
+    {
+      "seed": 675988005,
+      "task_id": "T-20261203-jrt-fault-teardown-fixes",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-03T16:03:54.080Z"
+    }
+  ]
+}

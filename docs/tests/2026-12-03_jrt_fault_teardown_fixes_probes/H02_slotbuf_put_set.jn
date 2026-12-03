@@ -1,0 +1,20 @@
+struct Boxed { b: heap i64 }
+fn mk(v: i64) -> Boxed { return Boxed { b: new heap i64 { v } } }
+fn h_slot_set_rcheck() -> i64 {
+  var sb: SlotBuf<Boxed> = SlotBuf.new(2)
+  val _p: SlotPut<Boxed> = sb.put(own mk(1))
+  rcheck(sb) {
+    val g: borrow Boxed = sb[0]
+    val _old: Boxed? = sb.set(0, own mk(2))
+    return 0
+  }
+}
+fn h_slot_put_rcheck() -> i64 {
+  var sb: SlotBuf<Boxed> = SlotBuf.new(2)
+  val _p0: SlotPut<Boxed> = sb.put(own mk(1))
+  rcheck(sb) {
+    val g: borrow Boxed = sb[0]
+    val _p: SlotPut<Boxed> = sb.put(own mk(2))
+    return 0
+  }
+}

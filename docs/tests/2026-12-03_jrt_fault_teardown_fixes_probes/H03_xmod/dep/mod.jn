@@ -1,0 +1,20 @@
+module dep
+pub struct Node { pub v: i64 }
+pub struct Bomb { pub id: i64 }
+impl Bomb {
+  pub fn drop(own self) -> void {
+    var z: i64 = 0
+    val _r: i64 = self.id / z
+  }
+}
+pub struct AllocHook { pub tag: i64 }
+impl AllocHook {
+  pub fn drop(own self) -> void {
+    val t: gc Node = new gc Node { v: self.tag }
+    val _u: i64 = t.v
+  }
+}
+pub struct Holder { pub a: heap i64, pub b: Bomb, pub g: gc Node }
+pub fn mk_holder(v: i64) -> Holder {
+  return Holder { a: new heap i64 { v }, b: Bomb { id: v }, g: new gc Node { v: v } }
+}

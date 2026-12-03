@@ -54,3 +54,55 @@
 - 重点验证**二次故障升格边界（`D332` + `D356`）**：首次钩子抛可恢复故障后进入第 2 阶段合成析构期间，若第 2 个字段的钩子**再次**抛可恢复故障，必须立即升格 `FAULT_DURING_TEARDOWN` 中止（不得吞掉或无限循环）；
 - 在合并工作树上跑独立新种子 `--gc-fault --n 3000`，确认 `D352`～`D358` 清零且 `T19` 彻底退役；
 - 验收通过时将 `compiler.md` 中 `D352`～`D358` 更新为“已验收”、`T19` 更新为“已验收（退役）”。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-03）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【答复确认项 1】同意纳入。core/04 §7.6 末条明文规定：析构钩子内发生故障（不在拆除过程中）时，“钩子帧与其他帧一样展开”，宿主尚未析构的字段随后照常按合成析构第 2 阶段析构。台账 D353 的来源样本也包含 p03_ret_ensures.jn，所以钩子帧展开（invokeUserDropHook）和返回路径析构未交出返值（abortReturnOnFault）都属于 D352/D353 的同根触点，不涉及新语义。要求：生成代码里只在 emitReturnCode 加这一处 catch，并统一委托给 rt.abortReturnOnFault；emitFnExitUnwind 携带 ?/raise/requires else 错误值时的防漏也走同一个辅助函数，不另写 catch。
+- 【答复确认项 2】同意 E46 按 20/20 → 19/19 下调。另须同步改写 regression_catalog.md E46 行的说明文字：删去“开启态 4 例 + T19 默认门控态 1 例”和“与 develop 未修缺陷 D352～D358 解耦”的表述，保留“固定种子 --gc-fault 回归项随后续 gates.ts 小单开闸”；fuzz_ops_tests.ts 文件头第 7 行的 T19 字样一并清除。
+- 【补触点·FC-7】写前检查点清单漏了 Vec.insert：jrt.ts:5672 的 insertVec 先过 writeGate，再经 ownArg 接管 item，围栏或借用冲突时 item 会泄漏，与 push、slotPut、slotSet 同类。须把 insertVec 接入 discardValuesOnRecoverableFault，并在 D358 测试矩阵补一条 rcheck 下 xs.insert(0, own b) 的用例（断言 fault 且零泄漏）。实施时以 grep 全部 this.ownArg( 调用点（目前为 push、insertVec、stabilizeOwn、slotPut、slotSet）加写路径作为消费点全集来核对，不要靠手列清单。
+- 【单一所有者不变量】holdRhs 停放到 rt.temps 的右值，同一时刻只能由一条清理路径负责：要么仍以 Loc 留在临时槽里，随退栈析构；要么已经 rt.take 取出，由 discardValuesOnRecoverableFault 析构，不能两条路径都跑。须补两条探针并断言零 DOUBLE_DROP、零泄漏：①右值仍在临时槽时左值下标越界（xs[99] = own b）；②take 之后 writeGate 失败（rcheck 下 xs[0] = own b）。
+- 【影子帧乱序兜底】jrt.ts:4105 的 exit() 在 finally 里会用 lastIndexOf 把 top 从栈中间摘掉，即使 top 不在栈顶。新设计规定只在 scopes 栈顶等于 top 时弹出影子帧，因此 discardScopesAndTempsTo 必须对它丢弃的每个作用域按 LIFO 弹出（或标记）shadowFrame，并执行 stackMark0 的栈缓冲回收兜底。另须保证在可恢复故障路径上，exit() 永远不会遇到 top 不在栈顶的情况（该情况应由 invokeUserDropHook 先展开钩子帧来排除）。补一条探针：带 gc 槽的函数内抛 Violation 或 TypeConfusion，之后在同一个 ld 上再跑一次 runOne（gcAudit=stress），断言不出 gcShadowPop LIFO 内部断言，也不出 GC_AUDIT 违例。
+- 【二次故障边界补维度】D356④ 已覆盖“第 2 阶段第 2 个字段钩子再故障”，还须补钩子帧展开期间的二次故障：钩子内的局部变量带有会抛故障的 drop 钩子，钩子本体抛首次可恢复故障后，展开钩子帧时该局部再次故障，断言立即升格 FAULT_DURING_TEARDOWN（报告中带原故障名），且宿主剩余字段的钩子没有执行。这也是交接单“验收线核查要点”第 1 条的同类边界。
+- 【黄金事件流】slotbuf 析构改为委托 dropDetachedCells（会给 gc 元素新增 stack_temp 镜像复合根）、holdRhs 从只处理 PlaceCall 放宽到 t.path.length > 0（会新增临时槽），都可能改变正常路径的 golden 事件。G4 须单独跑 S2.6/S2.7 黄金事件比对和 K7 16/16，在任务日志逐项记录有无差异；凡出现差异，按交接单“正常路径析构序 100% 守恒”的要求，须停下说明原因，不得直接改写黄金基准。
+- 【台账口径】T19 推进为“已退役，待验收线确认”时，须在轨迹里写明：退役条件中的“同步开启固定种子 --gc-fault 回归项”按交接单 §3 由后续 gates.ts 手动小单承接，本单未做。同时把基线检索口径更正为实测 19 行（run.ts 6、fuzz.ts 3、fuzz_ops_tests.ts 10）。
+- 【撤回变异补刀】M3 外再补一刀：撤回 insertVec 的右值析构，确认对应用例报 [LEAK] 变红；M2 中撤回“钩子帧展开”（invokeUserDropHook 不展开钩子帧），确认 p03_ret_ensures 同构用例报 GC_AUDIT_MISSED_ROOT 变红。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收（注：常规档新种子 fuzz 命中范围外基线既有 🔴 Major `D371`，已登记台账并按 §2.4 呈报 `NEED_HUMAN` 请示放行进入独立验收）
+- **核心提交：** `92b6235b`（第 0 步设计卡）、`41f66207`（四簇根治 `D352`～`D358` + 退役 `T19` + 回归用例与台账更新）、收尾文档提交（见任务日志）
+- **完成内容（全部根本解决，零新增临时补丁）：**
+  1. 根本修复 `D352`～`D358` 共 7 条 🔴 Major，并全部落实第 0 步核对补充的 9 条工程要求（含 `invokeUserDropHook` 钩子帧展开与二次故障升格、`abortReturnOnFault`/`unwindToWithHeld` 统一返回/错误传播清理、`insertVec` 全量 `ownArg` 写前清理、单一所有者不变量、非可恢复异常后 LIFO 弹影子帧与同 `ld` 复跑、`slotbuf` 原位续拆保黄金事件流 0 差异）；
+  2. 正式退役 `T19`：删除 `run.ts` / `fuzz.ts` / `fuzz_ops_tests.ts` 全部 `checkFaultLeaks`、`// TEMP(T19)` 与 `FC-4e` 用例（`git grep -E 'TEMP\(T19\)|checkFaultLeaks' compiler/` 0 命中），更新 `regression_catalog.md` `E46` 为 `19 / 19`；
+  3. 更新 `docs/ledger/compiler.md`：`D352`～`D358` 推进为“已修，待验收线关闭”，`T19` 推进为“已退役，待验收线确认”（注明 `gates.ts` 后续承接固定种子 `--gc-fault` 回归项），登记常规档新种子撞出的基线既有 🔴 Major **`D371`** 并追加既有 `D334` 观察记录；登记批次种子文件 `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json`（`675988000`～`675988004`）。
+- **实测验证（导出副本 `41f66207`）：**
+  - `npm run typecheck` 0 错误；4 × `*-check` 0 漂移；`patch_census` `R -2`（其余零增）；
+  - `cd compiler && node tools/regress.ts` **46 / 46 PASS**（`E16` 2978/2978 含 `E0106-P9`、`E18` 141 含 `K7` 16/16、`E20` 184 含 `NV-2` / `D332` / 黄金 `01`～`04` 零差异、`E23`/`E24` 0/0、`E27` 1206/1206、`E43` 0 违例、`E46` 19/19），`--catalog` **310 / 310 一致**；
+  - 3 × 3000 `--gc-fault`（种子 `675988002`、`675988003`、`675988004`）全部 **EXIT 0**：健全性缺陷 **0 / 0**、GC 审计缺陷 **0**、R5b **0**；
+  - 常规档 `675988000` 检出基线既有 🔴 Major `D371`（`ownership_checker.ts`，基准 `6b248469` 1:1 复现），`--gc-audit=stress` `675988001` 命中既开放 🟡 Minor `D334`（基准 `6b248469` 1:1 复现）；
+  - 导出副本 9 刀撤回变异（`M1`、`M2a`～`M2d`、`M3a`～`M3c`、`M4`）**9 / 9 全部必红被杀**。
+- **详细记录：** [任务日志](../log/tasks/T-20261203-jrt-fault-teardown-fixes.md)
+
+---
+
+## 人工决策记录（Q1：已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条）
+
+- **选择：** A（确认 D371 与 D334 为范围外基线既有缺陷，D371 另案高优排期，本单直接放行进入独立验收（推荐））；动作：resume（→ ACCEPTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-04 00:54:02 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md`
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** claude-acceptance，2026-12-04；验收对象 `386adafd`（已合并基准 `develop` `50757e0e`）
+- **报告：** [`2026-12-03_jrt_fault_teardown_fixes_acceptance.md`](../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md)
+- **要点：**
+  - `D352`～`D358` 全部根本修复，`T19` 已退役；
+  - 主控实测 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外变化 0、新种子 fuzz `675988005` 健全性缺陷 0/0、审计缺陷 0；
+  - 验收线撤回变异 14 刀，12 刀变红，2 刀未红已查明原因（冗余防线 / 只能经 `D372` 路径到达）；
+  - 五维留出探针 `H01`～`H06` 在待验树上全部符合预期；
+  - 二次故障升格边界（第 2 阶段字段与钩子帧展开期两种）已核实。
+- **台账：** `D352`～`D358` 追加“已验收（根本）”，`T19` 追加“已验收（退役）”；新登记基线既有 🔴 Major **`D372`**（非 `gc` 宿主位置上的 `gc? T` / `gc? fn` `.take()` 报 `illtyped`，与本单根因独立，留后续排期）。
