@@ -1049,7 +1049,7 @@ export const lvalueType = (
           continue;
         }
       }
-      cur = elemOf(dc, cur);
+      cur = indexElemOf(dc, cur);
     } else {
       return null;
     }
@@ -1095,6 +1095,16 @@ export const elemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | null =
       return { kind: "TypeName", path: ["char"], segArgs: [[]], span: t.span } as TypeExpr;
   }
   return null;
+};
+
+/** 单元素下标元素类型（P-37 Q8=A）：涵盖 `SlotBuf<T>` 与全部可索引容器，不扩入 `elemOf` 以免污染 `for` 迭代判定 */
+export const indexElemOf = (dc: DeclCheckCtx, t0: TypeExpr | null): TypeExpr | null => {
+  let t = expandTypeAlias(dc, t0);
+  if (t?.kind === "TypeRef") t = expandTypeAlias(dc, t.inner);
+  if (t !== null && t.kind === "TypeName" && nomName(t) === "SlotBuf") {
+    return expandTypeAlias(dc, t.segArgs[t.segArgs.length - 1]?.[0] ?? null);
+  }
+  return elemOf(dc, t0);
 };
 
 /** P-23 §2.3 第 6 条：`<recv>.<name>()` 是否命中 `iter fn` 声明——按登记表 `isIter`

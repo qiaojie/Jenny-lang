@@ -1,0 +1,29 @@
+// case: E0202-P31
+// spec: core/02 §4.3 + core/03 §3.2（D335 + r05 正例）：内层块元素视图结束后再经切片改写，以及值拷贝 val before = v[0] 后写 s[0] 均放行
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  var s: []i64 = v.as_slice()
+  val before: i64 = v[0]
+  s[0] = 99
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  var sum: i64 = before + s[0]
+  if true {
+    val r: []Vec<i64> = outer.as_slice()
+    val ev: []i64 = r[0].as_slice()
+    sum = sum + ev[0]
+  }
+  var s2: []Vec<i64> = outer.as_slice()
+  var rep: Vec<i64> = Vec.new()
+  rep.push(3)
+  s2[0] = own rep
+  return sum + outer[0][0]
+}

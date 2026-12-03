@@ -18,6 +18,9 @@
 | `SlotBuf<T>.new` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
 | `SlotBuf<T>.put` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
 | `SlotBuf<T>.take` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
+| `SlotBuf<T>.set` | `现行` | 阶段 1 (`P-37`) | 按槽下标直接写入 `own item` 并返回该槽原值 `T?`（原空则 `len + 1` 返回 `null`，原满则 `len` 不变返回旧值）；`idx` 越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §3` |
+| `SlotBuf<T>.swap_slots` | `现行` | 阶段 1 (`P-37`) | 交换两槽位（占/空组合均合法，`i == j` 无操作，`len` 不变，占位位图随值同步交换）；越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §3` |
+| `SlotBuf<T>.clear` | `现行` | 阶段 1 (`P-37`) | 释放所有已占用槽并清零位图与 `len`，保留原 `cap` | `surface/03 §3` |
 | `SlotBuf<T>.is_occupied` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
 | `SlotBuf<T>.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
 | `SlotBuf<T>.cap` | `现行` | 阶段 1 (MVP) | — | `surface/03 §3` |
@@ -52,10 +55,25 @@ impl<T: NonView> SlotBuf<T> {
   @builtin(method_meta, drops = "none")
   pub fn take(mut self, idx: isize) -> T?
     ensures self.len() <= old(self.len())
+  @builtin(method_meta, drops = "none")
+  pub fn set(mut self, idx: isize, own item: T) -> T?
+    requires 0 <= idx && idx < self.cap()
+    ensures self.len() <= self.cap()
+  @builtin(method_meta, drops = "none")
+  pub fn swap_slots(mut self, i: isize, j: isize)
+    requires 0 <= i && i < self.cap() && 0 <= j && j < self.cap()
+    ensures self.len() == old(self.len())
+  @builtin(method_meta, drops = "T")
+  pub fn clear(mut self)
+    ensures self.len() == 0 && self.cap() == old(self.cap())
   pub fn is_occupied(self, idx: isize) -> bool
   pub fn len(self) -> isize
     ensures 0 <= result && result <= self.cap()
   pub fn cap(self) -> isize
     ensures result >= 0
+  @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn (self, idx: isize) -> T
+  @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
+  pub fn (mut self, idx: isize, item: T)
 }
 ```

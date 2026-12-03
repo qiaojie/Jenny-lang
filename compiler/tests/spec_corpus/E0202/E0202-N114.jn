@@ -1,0 +1,16 @@
+// case: E0202-N114
+// spec: core/02 §4.3、core/03 §3.2（P-37 / D337，固化 r01b 形参支）：mut xs: []Boxed 转存 val r = xs 后 if r[0] is Hold(v) 期间写 xs[0] 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+enum Boxed { Hold(Vec<i64>), Empty }
+
+fn bad(mut xs: []Boxed) -> i64 {
+  val r: []Boxed = xs
+  if r[0] is Boxed.Hold(v) {
+    xs[0] = Boxed.Empty
+    return v[0]
+  }
+  return 0
+}

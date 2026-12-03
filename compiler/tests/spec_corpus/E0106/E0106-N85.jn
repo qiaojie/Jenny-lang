@@ -1,0 +1,12 @@
+// case: E0106-N85
+// spec: core/02 §3.5 + P-37 Q1=1A：不可变 val v 链式调用 v.as_mut_slice().len() 仍须校验 mut self 并报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+pub fn bad() -> isize {
+  var tmp: Vec<i64> = Vec.new()
+  tmp.push(10)
+  val v: Vec<i64> = own tmp
+  return v.as_mut_slice().len()
+}

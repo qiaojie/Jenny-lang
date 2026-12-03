@@ -1,11 +1,11 @@
 // case: E0339-N164
-// spec: P-31 §5 #19（t08）：SlotBuf<T> 未声明 index_place，下标读取报 E0339（非 E0348）
+// spec: P-31 §5 #19 + P-37 Q8=A（t08）：Range<i64> 未声明 index_place，下标读取报 E0339（非 E0348；SlotBuf<T> 已按 P-37 Q8=A 补齐下标后改用 Range<i64> 维持覆盖）
 // expect: E0339
 // mode: run
 // milestone: M5
 
 fn bad() -> i64 {
-  val sb: SlotBuf<i64> = SlotBuf.with_cap(4)
-  val x: i64 = sb[0]
+  val r: Range<i64> = 0..4
+  val x: i64 = r[0]
   return x
 }

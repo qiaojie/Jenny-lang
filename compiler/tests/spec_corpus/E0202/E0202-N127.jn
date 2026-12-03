@@ -1,0 +1,20 @@
+// case: E0202-N127
+// spec: core/02 §4.3 + core/03 §3.2（D335 + P-37 swap）：元素切片视图存活期间经别名切片调用 s.swap(0, 1) 须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(11)
+  var b: Vec<i64> = Vec.new()
+  b.push(22)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own a)
+  outer.push(own b)
+  val r: []Vec<i64> = outer.as_slice()
+  val ev: []i64 = r[0].as_slice()
+  var s: []Vec<i64> = outer.as_slice()
+  s.swap(0, 1)
+  return ev[0]
+}

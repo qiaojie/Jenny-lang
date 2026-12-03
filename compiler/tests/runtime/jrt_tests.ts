@@ -1195,7 +1195,7 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
     if (write.test(text)) found.set(st.name, text.includes("writeGate("));
   });
   // 接入：方法体里必须有 writeGate 调用（设计卡 §2.7.2 表“接入”各行；store / indexSet / lwriteDyn 经 lwrite / assign 过关口，本身无直接写）
-  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "extendVecFromSlice", "removeVec", "tend", "drainAt", "use", "take", "consumeMatchHost", "compoundAssign", "slotPut", "slotTake", "pushStr", "clearStr"];
+  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "extendVecFromSlice", "removeVec", "tend", "drainAt", "use", "take", "consumeMatchHost", "compoundAssign", "slotPut", "slotTake", "slotSet", "slotSwapSlots", "slotClear", "swapVec", "swapSlice", "swapArray", "pushStr", "clearStr"];
   // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
   const UNGATED: Record<string, string> = {
     normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
@@ -1209,7 +1209,6 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
     buildValueTeardownSteps: "单一析构步骤生成器（dropValue 与 S2.7-1 后备追踪清扫共用）；外层原语（exit / dropCell / tend / gcSweep …）已查过",
     dropDetachedCells: "批量脱离容器单元的统一析构入口（JRT-INV-1 机制 2）；调用方 dropValue / clearVec / truncateVec 已过关口",
     dynOf: "栈 dyn 擦除位的静态串规范化（P-25 DO-3），不是用户改写",
-    indexAt: "只读定位；构造数组视图单元（新建）",
     unbox: "heap 壳移出内容；调用方 take 已过关口",
   };
   for (const [name, gated] of found) {
@@ -2477,6 +2476,14 @@ test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口�
         rt.call(v, "remove", [rt.int(0n, "isize")], S);
       },
     },
+    "Vec.swap": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "push", [rt.int(1n, "i64")], S);
+        rt.call(v, "swap", [rt.int(0n, "isize"), rt.int(1n, "isize")], S);
+      },
+    },
     "Slice.slice": {
       fault: "BAD_LENGTH",
       run: (rt) => {
@@ -2485,9 +2492,40 @@ test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口�
         rt.call(sl, "slice", [rt.int(0n, "isize"), rt.int(-1n, "isize")], S);
       },
     },
+    "Slice.swap": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "push", [rt.int(1n, "i64")], S);
+        const sl = rt.loc(rt.decl("sl", rt.call(v, "as_mut_slice", [], S), true, S), [], S);
+        rt.call(sl, "swap", [rt.int(0n, "isize"), rt.int(2n, "isize")], S);
+      },
+    },
+    "Array.swap": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const a = rt.loc(rt.decl("a", rt.rec("[]", { "0": rt.int(1n, "i64"), "1": rt.int(2n, "i64") }, S), true, S), [], S);
+        rt.call(a, "swap", [rt.int(0n, "isize"), rt.int(2n, "isize")], S);
+      },
+    },
     "SlotBuf.new": {
       fault: "BAD_LENGTH",
       run: (rt) => { rt.callStatic("SlotBuf", "new", [rt.int(-1n, "isize")], S); },
+    },
+    "SlotBuf.set": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const sb = rt.loc(rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(2n, "isize")], S), true, S), [], S);
+        const s = rt.string("leak_check_slot_set", S);
+        rt.call(sb, "set", [rt.int(2n, "isize"), s], S);
+      },
+    },
+    "SlotBuf.swap_slots": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const sb = rt.loc(rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(2n, "isize")], S), true, S), [], S);
+        rt.call(sb, "swap_slots", [rt.int(0n, "isize"), rt.int(2n, "isize")], S);
+      },
     },
     "BumpArena.new": {
       fault: "BAD_LENGTH",
@@ -8120,6 +8158,43 @@ test("Builtin-Prep-2（FC-1/FC-5/FC-6/FC-7/FC-8/FC-9/FC-10）：StrError 真值�
 
   rt.exit(S);
   assert.deepEqual(rt.leaks(0), [], "Builtin-Prep-2 jrt 单测退出应 0 泄漏");
+});
+
+test("Builtin-Prep-3（P-37 收官 jrt 靶标 M3/M4）：Vec.swap 外部切片观察、D336 数组双向同步与 SlotBuf 空槽故障", () => {
+  const rt = new Runtime();
+  rt.enter();
+
+  // M3 锚点：Vec.swap 必须交换 Cell.value 而非替换 Cell 引用，外部已取切片应实时看到交换后的值
+  const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+  rt.call(v, "push", [rt.int(10n, "i64")], S);
+  rt.call(v, "push", [rt.int(20n, "i64")], S);
+  const extView = rt.call(v, "as_slice", [], S);
+  rt.call(v, "swap", [rt.int(0n, "isize"), rt.int(1n, "isize")], S);
+  const obs0 = rt.val(rt.index(extView, rt.int(0n, "isize"), S), S) as { k: "int"; v: bigint };
+  const obs1 = rt.val(rt.index(extView, rt.int(1n, "isize"), S), S) as { k: "int"; v: bigint };
+  assert.equal(obs0.v, 20n, "Vec.swap 后外部切片 [0] 应同步观察到 20");
+  assert.equal(obs1.v, 10n, "Vec.swap 后外部切片 [1] 应同步观察到 10");
+
+  // D336：定长数组与切片视图双向实时同步
+  const a = rt.loc(rt.decl("a", rt.rec("[]", { "0": rt.int(1n, "i64"), "1": rt.int(2n, "i64") }, S), true, S), [], S);
+  const sa = rt.loc(rt.decl("sa", rt.call(a, "as_mut_slice", [], S), true, S), [], S);
+  rt.indexSet(sa, rt.int(0n, "isize"), rt.int(99n, "i64"), false, S);
+  assert.equal((rt.val(rt.index(a, rt.int(0n, "isize"), S), S) as { k: "int"; v: bigint }).v, 99n);
+  rt.indexSet(a, rt.int(1n, "isize"), rt.int(88n, "i64"), false, S);
+  assert.equal((rt.val(rt.index(sa, rt.int(1n, "isize"), S), S) as { k: "int"; v: bigint }).v, 88n);
+
+  // M4 锚点：SlotBuf 空槽下标必须抛 INDEX_OUT_OF_BOUNDS
+  const sb = rt.loc(rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(3n, "isize")], S), true, S), [], S);
+  rt.call(sb, "set", [rt.int(1n, "isize"), rt.int(42n, "i64")], S);
+  assert.equal((rt.val(rt.index(sb, rt.int(1n, "isize"), S), S) as { k: "int"; v: bigint }).v, 42n);
+  assert.throws(
+    () => rt.index(sb, rt.int(0n, "isize"), S),
+    (e: unknown) => e instanceof Fault && e.fault === "INDEX_OUT_OF_BOUNDS",
+    "SlotBuf 空槽下标须抛 INDEX_OUT_OF_BOUNDS",
+  );
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(0), [], "Builtin-Prep-3 jrt 单测退出应 0 泄漏");
 });
 
 console.log(`\n${passed} passed`);

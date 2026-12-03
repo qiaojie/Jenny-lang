@@ -1,6 +1,7 @@
 # P-37：面向标准库自举的内建底座（`library/builtin/`）补缺、可变切片别名冻结收口与 UTF-8 字节真值对齐提案
 
 - **编号：** P-37
+> **状态（2026-12-03 实施完成）**：全部切片（`Builtin-Prep-1` / `Builtin-Prep-2` / `Builtin-Prep-3`）已落地，实施单 `T-20261202-builtin-prep-3` 自检通过，待独立验收。
 - **状态：** **已拍板（`v2` + [附录 D](#附录-d用户拍板结论2026-12-02)，2026-12-02：初审见[附录 A](#附录-a独立红队评审报告2026-12-02)，修订对账见[附录 B](#附录-bv2-修订逐项对账表2026-12-02)，定点复核见[附录 C](#附录-c独立红队-v2-定点复核结论2026-12-02)；`P37-Q1`～`Q9` 全部拍板定案，待按 `Builtin-Prep-1`～`3` 分步落地）**
 - **级别：** A 级内建真值源与 L0 安全边界补缺变更（一次性覆盖 [`builtin_gaps.md`](../../../ledger/builtin_gaps.md) `BG1`～`BG6` 全部标准库 Phase 1 前置缺口，并同批关闭 [`compiler.md`](../../../ledger/compiler.md) 挂账 [`D170`](../../../ledger/compiler.md#d170) 及实测检出的 L0 健全性缺陷 [`D335`](../../../ledger/compiler.md#d335)、[`D337`](../../../ledger/compiler.md#d337)、[`D338`](../../../ledger/compiler.md#d338) 与 `jrt` 写回缺陷 [`D336`](../../../ledger/compiler.md#d336)）
 - **来源：** 2026-12-01～12-02 标准库前置清障与内建真值清点（对接 [`P-36`](./stdlib_architecture_and_rust_parity_proposal.md) 与 [`2026-11-28_phase1_std_construction_plan.md`](../../../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 `Phase 1.1`）

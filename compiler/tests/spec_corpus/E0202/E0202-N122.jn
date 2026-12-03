@@ -1,0 +1,29 @@
+// case: E0202-N122
+// spec: core/02 §4.3 + core/03 §3.2（D335 r04）：handle borrow(mut) guard 字段切片经 r[0].as_slice() 进入 elemFrozen，同宿主别名切片改写须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn replace_elem(mut s: []Vec<i64>) -> void {
+  var empty: Vec<i64> = Vec.new()
+  empty.push(0)
+  s[0] = own empty
+}
+
+struct OuterWrap {
+  v: Vec<Vec<i64>>,
+}
+
+pub fn bad() -> i64 ! HandleError {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(99)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val h: handle(own) OuterWrap = new handle OuterWrap { v: own outer }
+  var g: borrow(mut) OuterWrap = h.get_mut()?
+  val r: []Vec<i64> = g.v.as_slice()
+  val ev: []i64 = r[0].as_slice()
+  var s: []Vec<i64> = g.v.as_slice()
+  replace_elem(mut s)
+  return ev[0]
+}

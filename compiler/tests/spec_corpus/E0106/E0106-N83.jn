@@ -1,0 +1,16 @@
+// case: E0106-N83
+// spec: core/02 §3.5 + P-37 Q1=1A：同一宿主 v 同时作为只读参数与 mut v.as_mut_slice() 发生 read×mut 冲突须报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn read_and_mut(v: Vec<i64>, mut s: []i64) -> i64 {
+  s[0] = 2
+  return v[0]
+}
+
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  return read_and_mut(v, mut v.as_mut_slice())
+}

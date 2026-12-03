@@ -76,7 +76,14 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         return;
       }
       const hasDefault = c.name === "default" && lookupBuiltinTraitImpl(host, "Default") !== undefined;
-      if (!hasDefault && !BUILTIN_FUNCS.has(`${host}.${c.name}`) && !dc.in.idx.methods.has(`${host}.${c.name}`) && !dc.in.idx.variants.has(`${host}.${c.name}`)) {
+      const hostTy: TypeExpr = { kind: "TypeName", path: [host], segArgs: [[]], span: c.span } as TypeExpr;
+      if (
+        !hasDefault &&
+        !BUILTIN_FUNCS.has(`${host}.${c.name}`) &&
+        !dc.in.idx.methods.has(`${host}.${c.name}`) &&
+        !dc.in.idx.variants.has(`${host}.${c.name}`) &&
+        pickProvider(dc.in.idx, { kind: "member", name: c.name }, hostTy) === null
+      ) {
         diag(dc, E0339, `内建类型 \`${host}\` 没有关联函数 \`${c.name}\``, c.span);
       }
     } else if (dc.in.idx.structs.has(host) || dc.in.idx.enums.has(host)) {
@@ -168,35 +175,41 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
   // `borrow T`（guard）与强 `gc T` / `gc dyn` 透明投射：未命中内建闭集时成员查找落到内层一层
   const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
   if (bt.kind === "TypeSlice") {
-      if (
-        !BUILTIN_METHODS.has(`[]T.${c.name}`) &&
-        !dc.in.idx.methods.has(`[]T.${c.name}`) &&
+    if (
+      !BUILTIN_METHODS.has(`[]T.${c.name}`) &&
+      !dc.in.idx.methods.has(`[]T.${c.name}`) &&
+      pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt) === null &&
       !isTraitValueMethodAllowed(dc, bt0, c.name)
-      ) {
-        diag(dc, E0339, `切片类型 \`[]T\` 没有方法 \`${c.name}\``, c.span);
+    ) {
+      diag(dc, E0339, `切片类型 \`[]T\` 没有方法 \`${c.name}\``, c.span);
     }
-      return;
+    return;
   }
   if (bt.kind === "TypeArray") {
-      if (
-        !BUILTIN_METHODS.has(`[N]T.${c.name}`) &&
-        !dc.in.idx.methods.has(`[N]T.${c.name}`) &&
+    if (
+      !BUILTIN_METHODS.has(`[N]T.${c.name}`) &&
+      !dc.in.idx.methods.has(`[N]T.${c.name}`) &&
+      pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt) === null &&
       !isTraitValueMethodAllowed(dc, bt0, c.name)
-      ) {
-        diag(dc, E0339, `定长数组类型 \`[N]T\` 没有方法 \`${c.name}\``, c.span);
-      }
-      return;
+    ) {
+      diag(dc, E0339, `定长数组类型 \`[N]T\` 没有方法 \`${c.name}\``, c.span);
+    }
+    return;
   }
   if (bt.kind === "TypeTuple") {
-    if (!isTraitValueMethodAllowed(dc, bt0, c.name)) {
+    if (pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt) === null && !isTraitValueMethodAllowed(dc, bt0, c.name)) {
       diag(dc, E0339, `类型 \`${showType(dc, bt)}\` 没有方法 \`${c.name}\``, c.span);
-      }
-      return;
+    }
+    return;
   }
   if (bt.kind === "TypeNullable") {
-    if (!BUILTIN_METHODS.has(`T?.${c.name}`) && !isTraitValueMethodAllowed(dc, bt0, c.name)) {
+    if (
+      !BUILTIN_METHODS.has(`T?.${c.name}`) &&
+      pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt) === null &&
+      !isTraitValueMethodAllowed(dc, bt0, c.name)
+    ) {
       diag(dc, E0339, `可空类型 \`T?\` 没有方法 \`${c.name}\``, c.span);
-      }
+    }
     return;
   }
   if (bt.kind === "TypeDyn") {
@@ -250,6 +263,7 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
     if (BUILTIN_HOSTS.has(tname)) {
       const ok = BUILTIN_METHODS.has(`${tname}.${c.name}`)
         || dc.in.idx.methods.has(`${tname}.${c.name}`)
+        || pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt) !== null
         || isTraitValueMethodAllowed(dc, bt0, c.name)
         || errorSynthMethod(dc, tname, c.name) !== undefined;
       if (!ok) {

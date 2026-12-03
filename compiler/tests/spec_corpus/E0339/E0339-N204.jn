@@ -1,0 +1,12 @@
+// case: E0339-N204
+// spec: P-37 Q8=A（BG3）：SlotBuf<T> 仅支持单元素下标，未声明 slice_range，区间切片 sb[0..1] 须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+pub fn bad() -> isize {
+  var sb: SlotBuf<i64> = SlotBuf.new(4)
+  val _old: i64? = sb.set(0, 10)
+  val s: []i64 = sb[0..1]
+  return s.len()
+}

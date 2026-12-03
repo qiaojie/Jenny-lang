@@ -1,0 +1,19 @@
+// case: E0202-N116
+// spec: core/02 §4.3、core/03 §3.2（P-37 / D337，固化 r01c some(p) 支，M1 变异锚点）：if r[0] is some(p) 窄化借用存活期经同源可变切片覆写报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn wipe_ptr(mut s: []heap? i64) { s[0] = null }
+
+fn bad() -> i64 {
+  var outer: Vec<heap? i64> = Vec.new()
+  outer.push(new heap 42)
+  val r: []heap? i64 = outer.as_slice()
+  if r[0] is some(p) {
+    var s: []heap? i64 = outer.as_slice()
+    wipe_ptr(mut s)
+    return *p
+  }
+  return 0
+}

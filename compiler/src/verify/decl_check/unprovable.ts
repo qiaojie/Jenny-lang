@@ -215,7 +215,7 @@ export const reportUnprovable = (dc: DeclCheckCtx, want: TypeExpr | null, e: Exp
 
 /** R9-M5（next/01 §3.4）：泛型函数名作值。期望须是 fn 类型；形参逐位合一得类型实参（约束照常校验），
     代入后的签名须与期望逐位相同；绑不出的形参由实例化结算报 E0345 */
-export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "IdentExpr" }>, fd: FnDecl, want: TypeExpr, where: string): void {
+export function noteGenericFnValue(dc: DeclCheckCtx, e: Extract<Expr, { kind: "IdentExpr" | "FieldExpr" }>, fd: FnDecl, want: TypeExpr, where: string): void {
   const w = expandTypeAlias(dc, want);
   if (w === null || w.kind !== "TypeFn") {
       diag(dc, E0345, `${where}：泛型函数 \`${e.name}\` 作值只能进入 fn 类型位置（当前期望 \`${showType(dc, want)}\`）`, e.span);

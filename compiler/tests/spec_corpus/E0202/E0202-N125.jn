@@ -1,0 +1,29 @@
+// case: E0202-N125
+// spec: core/02 §4.3 + core/03 §3.2（D335）：切片元素冻结期间经别名切片写元素字段 s[0].x = 2 须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Peek {
+  fn peek(self) -> i64
+}
+
+struct Counter {
+  x: i64,
+}
+
+impl Peek for Counter {
+  fn peek(self) -> i64 {
+    return self.x
+  }
+}
+
+pub fn bad() -> i64 {
+  var v: Vec<Counter> = Vec.new()
+  v.push(Counter { x: 10 })
+  val r: []Counter = v.as_slice()
+  val d: dyn Peek = r[0]
+  var s: []Counter = v.as_slice()
+  s[0].x = 2
+  return d.peek()
+}

@@ -117,6 +117,8 @@ impl ArenaStr {
   pub fn get_opt(self) -> str?
   pub fn len(self) -> isize
   pub fn eq(self, other: arena str) -> bool
+  @builtin(builtin_op, op = "slice_range", ret_view = "none", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> arena str
 }
 
 impl Eq for ArenaStr { pub fn eq(self, other: arena str) -> bool }
@@ -137,6 +139,8 @@ impl<T> ArenaSlice<T> {
   pub fn at(self, i: isize) -> arena T
     requires 0 <= i && i < self.len()
   pub fn eq(self, other: arena []T) -> bool
+  @builtin(builtin_op, op = "slice_range", ret_view = "none", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> arena []T
 }
 
 impl<T> Eq for ArenaSlice<T> { pub fn eq(self, other: arena []T) -> bool }
@@ -158,6 +162,8 @@ impl<T> ArenaMutSlice<T> {
   pub fn at(self, i: isize) -> arena(mut) T
     requires 0 <= i && i < self.len()
   pub fn eq(self, other: arena(mut) []T) -> bool
+  @builtin(builtin_op, op = "slice_range", ret_view = "none", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> arena(mut) []T
 }
 
 impl<T> Eq for ArenaMutSlice<T> { pub fn eq(self, other: arena(mut) []T) -> bool }

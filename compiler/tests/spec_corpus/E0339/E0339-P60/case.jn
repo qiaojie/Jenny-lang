@@ -1,0 +1,24 @@
+// case: E0339-P60
+// spec: surface/02 §4.3 + D341（r03 正例）：[]T 跨模块扩展 Trait 方法（含 self / mut self 与切片返回）全链路校验与执行通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.ext
+
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  var s: []i64 = v.as_mut_slice()
+  assert(s.has_item(20))
+  s.zero_first(99)
+  assert(v[0] == 99)
+  val tail: []? i64 = s.tail_opt()
+  if tail is some(t) {
+    assert(t.len() == 1 && t[0] == 20)
+    return t[0] + v[0]
+  }
+  return 0
+}

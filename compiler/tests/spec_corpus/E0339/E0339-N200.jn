@@ -1,0 +1,28 @@
+// case: E0339-N200
+// spec: core/01 + P-37（D338 后半段 r07，M5 锚点）：只实现 @operator("[]") 未实现 @operator("[]=") 的用户类型传 mut s[0] 须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct ReadOnlySlots {
+  inner: Vec<i64>,
+}
+
+impl ReadOnlySlots {
+  @operator("[]")
+  fn idx(self, i: isize) -> i64 {
+    return self.inner[i]
+  }
+}
+
+fn bump(mut x: i64) -> void {
+  x = x + 1
+}
+
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  var s = ReadOnlySlots { inner: own v }
+  bump(mut s[0])
+  return s[0]
+}

@@ -1,0 +1,24 @@
+// case: E0339-N203
+// spec: core/01 + P-37（D338 后半段）：只读下标类型复合赋值 s[0] += 1 须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct ReadOnlySlots {
+  inner: Vec<i64>,
+}
+
+impl ReadOnlySlots {
+  @operator("[]")
+  fn idx(self, i: isize) -> i64 {
+    return self.inner[i]
+  }
+}
+
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  var s = ReadOnlySlots { inner: own v }
+  s[0] += 1
+  return s[0]
+}

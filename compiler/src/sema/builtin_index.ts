@@ -30,7 +30,7 @@ export interface BuiltinMethodInfo {
   readonly isAssocFn: boolean;
   readonly recvMode: "mut" | "own" | null;
   readonly isIter: boolean;
-  readonly retView: "selfIn" | "selfPlace" | "static" | null;
+  readonly retView: "selfIn" | "selfPlace" | "static" | "none" | null;
   readonly drops: "T" | "none" | null;
   readonly typeParams: readonly string[];
   readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
@@ -68,7 +68,7 @@ export interface BuiltinOpInfo {
   readonly host: string;
   readonly op: "index_place" | "index_mut_place" | "slice_range";
   readonly elemMode: "trifurcate" | "value" | null;
-  readonly retView: "selfIn" | "selfPlace" | "static" | null;
+  readonly retView: "selfIn" | "selfPlace" | "static" | "none" | null;
   readonly fault: string | null;
   readonly utf8BoundaryFault: string | null;
   readonly drops: "T" | "none" | null;
@@ -288,7 +288,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
             if (bKind === "builtin_op" && bAttr !== undefined) {
               const op = attrKv(bAttr, "op") as "index_place" | "index_mut_place" | "slice_range";
               const elemMode = attrKv(bAttr, "elem_mode") as "trifurcate" | "value" | null;
-              const retView = attrKv(bAttr, "ret_view") as "selfIn" | "selfPlace" | "static" | null;
+              const retView = attrKv(bAttr, "ret_view") as "selfIn" | "selfPlace" | "static" | "none" | null;
               const fault = attrKv(bAttr, "fault");
               const utf8BoundaryFault = attrKv(bAttr, "utf8_boundary_fault");
               const drops = attrKv(bAttr, "drops") as "T" | "none" | null;

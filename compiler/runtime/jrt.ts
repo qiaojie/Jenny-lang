@@ -341,9 +341,16 @@ export class Cell {
   gcCompRoot: JnGcCompositeRoot | null = null;
   /** S2.6：若本单元为 GcObj 载荷单元，反向指向所属 GcObj（供 lwrite 与 Vec 脱离析构解析字段/元素描述符） */
   gcOwnerObj: GcObj | null = null;
-  /** S2.6：若本单元为 Box / Handle / Vec 元素载荷单元，记录其载荷描述符下标与类型字典（供 lwrite 瞬态镜像根复用） */
+  /** S2.6：若本单元为 Box / Handle / Vec / SlotBuf 元素载荷单元，记录其载荷描述符下标与类型字典（供 lwrite 瞬态镜像根复用） */
   gcElemTypeIdx = 0;
   gcElemTypeDicts?: readonly Value[];
+  /** P37 / D336：定长数组 `[N]T` 切片视图的双向回写锚点（经切片写/swap 同步回写 `rec.f[key]`，直写数组同步刷新切片单元） */
+  arrayBacking?: {
+    readonly rec: Rec;
+    readonly key: string;
+    readonly hostCell: Cell;
+    readonly hostPath: readonly string[];
+  };
   constructor(id: number, name: string, value: Value, state: CellState, owned: boolean, site: string, ty: string | null = null) {
     this.id = id;
     this.name = name;
@@ -374,6 +381,8 @@ export interface Rec {
   readonly fieldTys?: readonly (string | null)[];
   /** B2b：定长数组 `[N]T` 的精确元素族标签（`core/01 §1.4` 定长数组元素不按拓宽转换） */
   readonly elemTy?: string | null;
+  /** P37 / D336：定长数组 `[N]T` 共享切片代理单元表（不随 `copy()` 复制，保证各切片与原数组双向实时同步） */
+  elemCells?: Cell[];
 }
 export interface EnumV {
   readonly k: "enum";
@@ -835,6 +844,7 @@ export function checkBuiltinPreconditions(
   dropOwnArg?: (v: Value, site: string) => void,
   onBoundsCheck?: () => void,
   sliceLenOf?: (v: Value, site: string) => bigint,
+  selfCap?: bigint | null,
 ): void {
   const key = `${host}.${method}`;
   const entry = BUILTIN_PRECONDITIONS[key];
@@ -846,6 +856,12 @@ export function checkBuiltinPreconditions(
       );
     }
     return selfLen;
+  };
+  const requireSelfCap = (): bigint => {
+    if (selfCap === null || selfCap === undefined) {
+      throw new Error(`jrt 内部错误：内建前置条件 ${key} 需要 self.cap()，但宿主 ${host} 未提供容量 @${site}`);
+    }
+    return selfCap;
   };
   try {
     for (const r of entry.rules) {
@@ -871,6 +887,9 @@ export function checkBuiltinPreconditions(
           break;
         case "index_le_len":
           checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfLen(), true, `${key}(${r.paramName})`, site, onBoundsCheck);
+          break;
+        case "index_lt_cap":
+          checkBuiltinIndex(valOf(args[r.argIndex], site), requireSelfCap(), false, `${key}(${r.paramName})`, site, onBoundsCheck);
           break;
         case "slice_start_len": {
           const len = requireSelfLen();
@@ -3200,7 +3219,7 @@ export class Runtime {
   }
 
   /** 解析 Vec 元素类型的 GC 描述符（优先取 Vec.dicts[0].gcDesc，缺省时沿宿主 Loc 描述符路径查 whitebox(Vec).elemIdx） */
-  private resolveVecElemDesc(v: VecV, targetLoc?: Value): { readonly typeIdx: number; readonly typeDicts?: readonly Value[] } {
+  private resolveVecElemDesc(v: VecV | SlotBufV, targetLoc?: Value): { readonly typeIdx: number; readonly typeDicts?: readonly Value[] } {
     const d0 = v.dicts?.[0];
     if (d0 !== undefined && d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "tdict") {
       if (typeof d0.gcDesc === "number" && d0.gcDesc > 0) {
@@ -3233,7 +3252,7 @@ export class Runtime {
             }
             break;
           }
-          if (desc.kind === "whitebox" && desc.container === "Vec" && desc.elemIdx > 0) {
+          if (desc.kind === "whitebox" && (desc.container === "Vec" || desc.container === "SlotBuf") && desc.elemIdx > 0) {
             const outDicts = v.dicts ?? curDicts;
             return { typeIdx: desc.elemIdx, ...(outDicts !== undefined ? { typeDicts: outDicts } : {}) };
           }
@@ -3241,8 +3260,9 @@ export class Runtime {
         }
       }
     }
-    for (const c of v.buf.cells) {
-      if (c.gcElemTypeIdx > 0) {
+    const scanCells = v.k === "vec" ? v.buf.cells : v.cells;
+    for (const c of scanCells) {
+      if (c !== null && c.gcElemTypeIdx > 0) {
         const outDicts = c.gcElemTypeDicts ?? v.dicts;
         return { typeIdx: c.gcElemTypeIdx, ...(outDicts !== undefined ? { typeDicts: outDicts } : {}) };
       }
@@ -4290,7 +4310,7 @@ export class Runtime {
   /** 经位置引用读 */
   lread(l: Loc, site: string): Value {
     this.checkLoc(l, site);
-    let v: Value = l.cell.value;
+    let v: Value = l.cell.arrayBacking !== undefined ? l.cell.arrayBacking.rec.f[l.cell.arrayBacking.key] : l.cell.value;
     for (const f of l.path) v = this.field(v, f, site);
     return v;
   }
@@ -4302,12 +4322,18 @@ export class Runtime {
       if (this.prof !== null) this.prof.onArenaRtCheck();
       arenaSliceElemWriteCheck(l.arenaSliceElem, site);
     }
+    const ab = l.cell.arrayBacking;
+    if (ab !== undefined) {
+      this.writeGate({ k: "loc", cell: ab.hostCell, gen: ab.hostCell.gen, path: ab.hostPath }, "write", site);
+      l.cell.value = ab.rec.f[ab.key];
+    }
     this.writeGate(l, "write", site);
     const hostGc = this.resolveCellGcType(l.cell);
     if (l.path.length === 0) {
       const next = this.coerceCellWrite(l.cell, v, site);
       const old = l.cell.value;
       l.cell.value = next;
+      if (ab !== undefined) ab.rec.f[ab.key] = next;
       this.syncDirectShadowBindings(l.cell, next, site);
       this.withTransientCompositeRoot(old, hostGc.typeIdx, `<lwrite_old ${l.cell.name}>`, site, () => {
         this.dropValue(old, site);
@@ -4322,6 +4348,12 @@ export class Runtime {
     const old = r.f[rk];
     const next = this.coerceFieldWrite(r, rk, v, site);
     r.f[rk] = next;
+    if (r.elemCells !== undefined) {
+      const idx = Number(rk);
+      if (Number.isInteger(idx) && idx >= 0 && idx < r.elemCells.length) {
+        r.elemCells[idx]!.value = next;
+      }
+    }
     const fieldTypeIdx = hostGc.typeIdx > 0 ? resolvePathDescIdx(this.gcDomain, hostGc.typeIdx, l.path, hostGc.typeDicts) : 0;
     this.withTransientCompositeRoot(old, fieldTypeIdx, `<lwrite_old ${l.cell.name}.${l.path.join(".")}>`, site, () => {
       this.dropValue(old, site);
@@ -5791,29 +5823,49 @@ export class Runtime {
   /** v.as_slice()：视图持有当前缓冲区与代际号 */
   asSlice(target: Value, site: string): View {
     const v = this.vecOf(target, site);
-    return { k: "view", sb: null, buf: v.buf, cells: [...v.buf.cells], lo: 0, hi: v.buf.cells.length };
+    return {
+      k: "view",
+      sb: null,
+      buf: v.buf,
+      cells: [...v.buf.cells],
+      lo: 0,
+      hi: v.buf.cells.length,
+      ...(v.dicts !== undefined ? { dicts: v.dicts } : {}),
+    };
+  }
+
+  /** P37 / D336：为定长数组 `[N]T` 惰性创建并复用双向同步的代理单元表 */
+  private ensureArrayElemCells(rec: Rec, root: Loc, site: string): Cell[] {
+    if (rec.elemCells !== undefined) return rec.elemCells;
+    const keys = Object.keys(rec.f);
+    const cells: Cell[] = keys.map((k) => {
+      const c = new Cell(this.nextId++, `arr[${k}]`, rec.f[k], "alive", false, site, rec.elemTy ?? null);
+      c.arrayBacking = { rec, key: k, hostCell: root.cell, hostPath: root.path };
+      return c;
+    });
+    rec.elemCells = cells;
+    return cells;
   }
 
   /**
-   * [N]T 整体取切片视图（`a.as_slice()`，P-25 VC-3；切片形参入槽也经此读值）：视图指向数组宿主存储（与 a[0..N] 同一建模），
-   * 宿主帧出边或宿主被覆写后访问即 UAF/STALE_REF；非数组目标原样读值通过
+   * [N]T 整体取切片视图（`a.as_slice()` / `a.as_mut_slice()`，P-25 VC-3 + P-37 D336）：
+   * 视图与原数组共享双向回写代理单元，宿主帧出边或宿主被覆写后访问即 UAF/STALE_REF；非数组目标原样读值通过
    */
   demote(place: Value, site: string): Value {
     const base = this.deref(this.val(place, site), site);
     if (base !== null && typeof base === "object" && base.k === "rec" && base.t === "[]") {
       const root = isLoc(place) ? place : this.tmp(place, site);
-      const cells: Cell[] = Object.keys(base.f).map(
-        (k) => new Cell(this.nextId++, `arr[${k}]`, base.f[k], "alive", false, site),
-      );
+      const cells = this.ensureArrayElemCells(base, root, site);
       return {
         k: "view",
         sb: null,
         buf: null,
-        cells,
+        cells: [...cells],
         lo: 0,
         hi: cells.length,
         hostCell: root.cell,
         hostGen: root.cell.gen,
+        ...(base.dicts !== undefined ? { dicts: base.dicts } : {}),
       };
     }
     return isLoc(place) ? this.use(place, site) : place;
@@ -5906,6 +5958,7 @@ export class Runtime {
       hi: w.lo + Number(j),
       ...(w.hostCell !== undefined ? { hostCell: w.hostCell, hostGen: w.hostGen } : {}),
       ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+      ...(w.dicts !== undefined ? { dicts: w.dicts } : {}),
       ...(w.arenaSliceMut !== undefined
         ? { arenaSliceMut: { ...w.arenaSliceMut, base: w.arenaSliceMut.base + Number(i) } }
         : {}),
@@ -5918,9 +5971,24 @@ export class Runtime {
     }
   }
 
-  /** 下标的元素位置（core/01 §2）：越界为故障，先于访问 */
+  /** 下标的元素位置（core/01 §2 + P-37 Q8=A SlotBuf 已占用槽）：越界或空槽为故障，先于访问 */
   elemLoc(target: Value, i: bigint, site: string): Loc {
     const d = this.deref(target, site);
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "slotbuf") {
+      if (!d.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${d.res.site}）已释放`, site);
+      if (this.prof !== null) this.prof.onBoundsCheck();
+      if (i < 0n || i >= BigInt(d.cap)) {
+        throw new Fault("INDEX_OUT_OF_BOUNDS", `SlotBuf 下标 ${i} 不在 [0, ${d.cap})`, site);
+      }
+      const idx = Number(i);
+      if (this.prof !== null) this.prof.onSlotBufProbe(d, idx);
+      const c = d.cells[idx] ?? null;
+      // 变异锚点 M4（P37 Q8=A）：SlotBuf 空槽下标必须抛 INDEX_OUT_OF_BOUNDS
+      if (c === null) {
+        throw new Fault("INDEX_OUT_OF_BOUNDS", `SlotBuf 槽位 ${i} 未占用`, site);
+      }
+      return { k: "loc", cell: c, gen: c.gen, path: [] };
+    }
     const cells = isView(d) ? this.viewCells(d, site) : this.vecOf(d, site).buf.cells;
     if (this.prof !== null) this.prof.onBoundsCheck();
     if (i < 0n || i >= BigInt(cells.length)) {
@@ -6980,27 +7048,9 @@ export class Runtime {
         return this.tmpRval(this.subSlice(this.asSlice(base, site), lo, hi, site), site);
       }
       if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
-        const n = BigInt(Object.keys(base.f).length);
-        if (this.prof !== null) this.prof.onBoundsCheck();
-        if (lo < 0n || lo > hi || hi > n) {
-          throw new Fault("INDEX_OUT_OF_BOUNDS", `数组切片区间 [${lo}, ${hi}) 不在 [0, ${n}]`, site);
-        }
-        const root = isLoc(place) ? place : this.tmp(place, site);
-        const cells: Cell[] = [];
-        for (let k = Number(lo); k < Number(hi); k++) {
-          cells.push(new Cell(this.nextId++, `arr[${k}]`, base.f[String(k)], "alive", false, site));
-        }
-        const view: View = {
-          k: "view",
-          sb: null,
-          buf: null,
-          cells,
-          lo: Number(lo),
-          hi: Number(hi),
-          hostCell: root.cell,
-          hostGen: root.cell.gen,
-        };
-        return this.tmpRval(view, site);
+        // P37 / D336：定长数组区间切片复用 demote 共享代理单元，写经子切片实时回写原数组
+        const fullView = this.demote(place, site) as View;
+        return this.tmpRval(this.subSlice(fullView, lo, hi, site), site);
       }
       throw new TypeConfusion(`jrt：不支持区间切片的目标 ${describe(base)} @${site}`);
     }
@@ -7140,6 +7190,17 @@ export class Runtime {
       return this.subLoc(root, String(iv.v));
     }
     const d = base;
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "slotbuf") {
+      if (!d.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${d.res.site}）已释放`, site);
+      if (iv.v < 0n || iv.v >= BigInt(d.cap)) {
+        throw new Violation("UNCHECKED_OOB", `uncheck SlotBuf 下标 ${iv.v} 不在 [0, ${d.cap})`, site);
+      }
+      const c = d.cells[Number(iv.v)] ?? null;
+      if (c === null) {
+        throw new Violation("UNCHECKED_OOB", `uncheck SlotBuf 槽位 ${iv.v} 未占用`, site);
+      }
+      return { k: "loc", cell: c, gen: c.gen, path: [] };
+    }
     const cells = isView(d) ? this.viewCells(d, site) : this.vecOf(d, site).buf.cells;
     if (iv.v < 0n || iv.v >= BigInt(cells.length)) {
       throw new Violation("UNCHECKED_OOB", `uncheck 列出序列下标 ${iv.v} 不在 [0, ${cells.length})（编译期证明与运行期观测不一致）`, site);
@@ -7201,11 +7262,30 @@ export class Runtime {
     if (base !== null && typeof base === "object" && "k" in base) {
       if (base.k === "rec" || base.k === "enum") {
         if (base.t === "[]") {
-          // 元组/定长数组：构造方若下发整体字典（dicts[0] 为 tdict），按其形态分派
+          // 元组/定长数组：构造方若下发整体字典（dicts[0] 为 tdict），按其形态分派；
+          // 否则定长数组（无 fieldTys 元组分量表）按 head="arr" + arrLen 匹配 `impl<T, const N> ... for [N]T`（D341）
           const w = (base as { dicts?: readonly Value[] }).dicts;
           const d0 = w?.[0];
           if (w?.length === 1 && d0 !== null && typeof d0 === "object" && "k" in d0 && d0.k === "tdict") {
             return this.dictNode(d0);
+          }
+          if (base.k === "rec" && base.fieldTys === undefined) {
+            let elemArgs: readonly Value[] = w ?? [];
+            if (elemArgs.length === 0) {
+              if (base.elemTy !== undefined && base.elemTy !== null) {
+                elemArgs = [this.dictOfType(base.elemTy, "<recvNode>")];
+              } else if ("0" in base.f) {
+                const elemNode = this.recvNode(base.f["0"]);
+                if (elemNode !== null) {
+                  elemArgs = [
+                    elemNode.args.length > 0
+                      ? this.dictOfInst(elemNode.head, [...elemNode.args], "<recvNode>")
+                      : this.dictOfType(elemNode.head, "<recvNode>"),
+                  ];
+                }
+              }
+            }
+            return { head: "arr", args: elemArgs, arrLen: BigInt(Object.keys(base.f).length) };
           }
           return { head: "[]", args: w ?? [] };
         }
@@ -7825,18 +7905,184 @@ export class Runtime {
     return this.valCmp(a0, b0, site) === "Less";
   }
 
-  /** `SlotBuf.put`（改写存储：过写入关口，设计卡 §2.7.2；入槽经 coerce 核对并记录元素族标签，设计卡 FC-7） */
+  /** `SlotBuf.put`（改写存储：过写入关口，设计卡 §2.7.2；入槽经 coerce 核对并记录元素族与 GC 描述符，设计卡 FC-7） */
   private slotPut(recv: Value, base: SlotBufV, a0: Value, site: string): Value {
     this.writeGate(recv, "write", site);
     const elemTy = this.dictSlotTy(base.dicts?.[0]);
+    const elemGc = this.resolveVecElemDesc(base, recv);
     // own 形参：调用点对 TrivialCopy / 临时值不写 own（D114），实参以位置引用到达；入槽前归一成值（与 push 同口径）
     const rawItem = this.use(this.ownArg(a0, site), site);
     const item = elemTy !== null ? this.coerce(rawItem, elemTy, site) : rawItem;
     const idx = base.cells.findIndex((c) => c === null);
     if (idx < 0) return this.enumv("SlotPut", "Full", [item]);
-    base.cells[idx] = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site, elemTy);
+    const cell = new Cell(this.nextId++, `SlotBuf[${idx}]`, item, "alive", true, site, elemTy);
+    cell.gcElemTypeIdx = elemGc.typeIdx;
+    if (elemGc.typeDicts !== undefined) cell.gcElemTypeDicts = elemGc.typeDicts;
+    base.cells[idx] = cell;
     if (this.prof !== null) this.prof.onSlotBufPut(base, idx, this.splitValueBytes(item, elemTy));
     return this.enumv("SlotPut", "Placed", [this.int(BigInt(idx), "isize")]);
+  }
+
+  /** `SlotBuf.set(mut self, idx, own item) -> T?`（P-37 Q8=A）：按槽下标直接写入并返回原槽值（原空返 null，原满返旧值不析构） */
+  private slotSet(recv: Value, base: SlotBufV, a0: Value, a1: Value, site: string): Value {
+    this.writeGate(recv, "write", site);
+    const idxVal = this.val(a0, site);
+    if (!isInt(idxVal)) {
+      throw new TypeConfusion(`jrt：SlotBuf.set 下标期望整数，得到 ${describe(idxVal)} @${site}`);
+    }
+    const idxNum = Number(idxVal.v);
+    const elemTy = this.dictSlotTy(base.dicts?.[0]);
+    const elemGc = this.resolveVecElemDesc(base, recv);
+    const rawItem = this.use(this.ownArg(a1, site), site);
+    const item = elemTy !== null ? this.coerce(rawItem, elemTy, site) : rawItem;
+    const oldCell = base.cells[idxNum] ?? null;
+    if (oldCell !== null) {
+      const oldVal = oldCell.value;
+      oldCell.value = item;
+      oldCell.gen++;
+      if (oldCell.gcElemTypeIdx === 0 && elemGc.typeIdx > 0) {
+        oldCell.gcElemTypeIdx = elemGc.typeIdx;
+        if (elemGc.typeDicts !== undefined) oldCell.gcElemTypeDicts = elemGc.typeDicts;
+      }
+      if (this.prof !== null) this.prof.onSlotBufPut(base, idxNum, this.splitValueBytes(item, elemTy));
+      return oldVal;
+    }
+    const cell = new Cell(this.nextId++, `SlotBuf[${idxNum}]`, item, "alive", true, site, elemTy);
+    cell.gcElemTypeIdx = elemGc.typeIdx;
+    if (elemGc.typeDicts !== undefined) cell.gcElemTypeDicts = elemGc.typeDicts;
+    base.cells[idxNum] = cell;
+    if (this.prof !== null) this.prof.onSlotBufPut(base, idxNum, this.splitValueBytes(item, elemTy));
+    return null;
+  }
+
+  /** `SlotBuf.swap_slots(mut self, i, j)`（P-37 Q8=A）：交换两槽位及其占用状态（占/空任意组合合法，i == j 无操作，len 不变） */
+  private slotSwapSlots(recv: Value, base: SlotBufV, a0: Value, a1: Value, site: string): void {
+    this.writeGate(recv, "write", site);
+    const iv = this.val(a0, site);
+    const jv = this.val(a1, site);
+    if (!isInt(iv) || !isInt(jv)) {
+      throw new TypeConfusion(`jrt：SlotBuf.swap_slots 下标期望整数 @${site}`);
+    }
+    const ii = Number(iv.v);
+    const jj = Number(jv.v);
+    if (ii === jj) return;
+    const ci = base.cells[ii] ?? null;
+    const cj = base.cells[jj] ?? null;
+    base.cells[ii] = cj;
+    base.cells[jj] = ci;
+    if (ci !== null) ci.gen++;
+    if (cj !== null) cj.gen++;
+  }
+
+  /** `SlotBuf.clear(mut self)`（P-37 Q8=A）：按完整性公理先摘槽清位再逐活槽析构（挂瞬态镜像根保 GC 零漏根） */
+  private slotClear(recv: Value, base: SlotBufV, site: string): void {
+    this.writeGate(recv, "write", site);
+    const elemGc = this.resolveVecElemDesc(base, recv);
+    const detached: Cell[] = [];
+    for (let k = 0; k < base.cells.length; k++) {
+      const c = base.cells[k] ?? null;
+      if (c !== null) {
+        base.cells[k] = null;
+        detached.push(c);
+      }
+    }
+    this.dropDetachedCells(detached, site, false, elemGc.typeIdx, elemGc.typeDicts);
+  }
+
+  /** `Vec.swap(mut self, i, j)`（P-37，变异锚点 M3）：原地交换两槽 `.value` 并 `gen++`，不替换 `Cell` 引用以便外部切片同步观察 */
+  private swapVec(recv: Value, base: VecV, a0: Value, a1: Value, site: string): void {
+    this.writeGate(recv, "write", site);
+    const iv = this.val(a0, site);
+    const jv = this.val(a1, site);
+    if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：Vec.swap 下标期望整数 @${site}`);
+    const ii = Number(iv.v);
+    const jj = Number(jv.v);
+    if (ii === jj) return;
+    const ci = base.buf.cells[ii]!;
+    const cj = base.buf.cells[jj]!;
+    const tmp = ci.value;
+    ci.value = cj.value;
+    cj.value = tmp;
+    ci.gen++;
+    cj.gen++;
+  }
+
+  /** `[]T.swap(mut self, i, j)`（P-37 + D336）：原地交换切片底槽 `.value` 并过 arena 写检查点 / 回写定长数组宿主 */
+  private swapSlice(recv: Value, base: View, a0: Value, a1: Value, site: string): void {
+    this.writeGate(recv, "write", site);
+    const iv = this.val(a0, site);
+    const jv = this.val(a1, site);
+    if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：Slice.swap 下标期望整数 @${site}`);
+    const cs = this.viewCells(base, site);
+    const ii = Number(iv.v);
+    const jj = Number(jv.v);
+    if (base.arenaSliceMut !== undefined && base.arenaSliceMut.chunk !== null) {
+      if (this.prof !== null) {
+        this.prof.onArenaRtCheck();
+        this.prof.onArenaRtCheck();
+      }
+      arenaSliceElemWriteCheck(
+        {
+          idx: base.arenaSliceMut.idx,
+          gen: base.arenaSliceMut.gen,
+          header: base.arenaSliceMut.header,
+          chunk: base.arenaSliceMut.chunk,
+          slot: base.arenaSliceMut.base + ii,
+        },
+        site,
+      );
+      arenaSliceElemWriteCheck(
+        {
+          idx: base.arenaSliceMut.idx,
+          gen: base.arenaSliceMut.gen,
+          header: base.arenaSliceMut.header,
+          chunk: base.arenaSliceMut.chunk,
+          slot: base.arenaSliceMut.base + jj,
+        },
+        site,
+      );
+    }
+    const ci = cs[ii]!;
+    const cj = cs[jj]!;
+    if (ci.arrayBacking !== undefined) {
+      const ab = ci.arrayBacking;
+      this.writeGate({ k: "loc", cell: ab.hostCell, gen: ab.hostCell.gen, path: ab.hostPath }, "write", site);
+      ci.value = ab.rec.f[ab.key];
+    }
+    if (cj.arrayBacking !== undefined) {
+      const ab = cj.arrayBacking;
+      cj.value = ab.rec.f[ab.key];
+    }
+    if (ii === jj) return;
+    const tmp = ci.value;
+    ci.value = cj.value;
+    cj.value = tmp;
+    ci.gen++;
+    cj.gen++;
+    if (ci.arrayBacking !== undefined) ci.arrayBacking.rec.f[ci.arrayBacking.key] = ci.value;
+    if (cj.arrayBacking !== undefined) cj.arrayBacking.rec.f[cj.arrayBacking.key] = cj.value;
+  }
+
+  /** `[N]T.swap(mut self, i, j)`（P-37 + D336）：原地交换定长数组元素并同步已有切片代理单元 */
+  private swapArray(recv: Value, base: Rec, a0: Value, a1: Value, site: string): void {
+    this.writeGate(recv, "write", site);
+    const iv = this.val(a0, site);
+    const jv = this.val(a1, site);
+    if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：Array.swap 下标期望整数 @${site}`);
+    const ii = Number(iv.v);
+    const jj = Number(jv.v);
+    if (ii === jj) return;
+    const ki = String(ii);
+    const kj = String(jj);
+    const tmp = base.f[ki];
+    base.f[ki] = base.f[kj];
+    base.f[kj] = tmp;
+    if (base.elemCells !== undefined) {
+      const ci = base.elemCells[ii];
+      const cj = base.elemCells[jj];
+      if (ci !== undefined) { ci.value = base.f[ki]; ci.gen++; }
+      if (cj !== undefined) { cj.value = base.f[kj]; cj.gen++; }
+    }
   }
 
   /** `SlotBuf.take`（改写存储：过写入关口；surface/03 §3 明文：空槽或越界返回 `null`） */
@@ -8046,6 +8292,14 @@ export class Runtime {
     }
   }
 
+  private builtinCapForPrecond(host: BuiltinPrecondHost, base: Value, site: string): bigint | null {
+    if (host === BUILTIN_PRECOND_HOST.SlotBuf && base !== null && typeof base === "object" && "k" in base && base.k === "slotbuf") {
+      if (!base.res.live) throw new Violation("UAF", `SlotBuf 缓冲区（分配于 ${base.res.site}）已释放`, site);
+      return BigInt(base.cap);
+    }
+    return null;
+  }
+
   private checkInstanceBuiltinPrecond(
     hostOverride: BuiltinPrecondHost | undefined,
     base: Value,
@@ -8058,6 +8312,7 @@ export class Runtime {
     if (host === null) return;
     if (BUILTIN_PRECONDITIONS[`${host}.${name}`] === undefined) return;
     const selfLen = this.builtinLenForPrecond(host, base, site);
+    const selfCap = this.builtinCapForPrecond(host, base, site);
     checkBuiltinPreconditions(
       host,
       name,
@@ -8074,6 +8329,7 @@ export class Runtime {
         }
         return BigInt(this.viewCells(d, s).length);
       },
+      selfCap,
     );
   }
 
@@ -8247,6 +8503,14 @@ export class Runtime {
           return this.slotPut(recv, base, a0, site);
         case "take":
           return this.slotTake(recv, base, a0, site);
+        case "set":
+          return this.slotSet(recv, base, a0, args[1], site);
+        case "swap_slots":
+          this.slotSwapSlots(recv, base, a0, args[1], site);
+          return undefined;
+        case "clear":
+          this.slotClear(recv, base, site);
+          return undefined;
       }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") {
@@ -8277,7 +8541,11 @@ export class Runtime {
         case "remove":
           return this.removeVec(recv, a0, site);
         case "as_slice":
+        case "as_mut_slice":
           return this.asSlice(recv, site);
+        case "swap":
+          this.swapVec(recv, base, a0, args[1], site);
+          return undefined;
         case "extend_from_slice":
           this.extendVecFromSlice(recv, a0, site);
           return undefined;
@@ -8500,13 +8768,21 @@ export class Runtime {
         const len = this.val(args[1], site) as IntV;
         return this.subSlice(base, i.v, i.v + len.v, site);
       }
+      if (name === "swap") {
+        this.swapSlice(recv, base, a0, args[1], site);
+        return undefined;
+      }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
       const n = BigInt(Object.keys(base.f).length);
       if (name === "len") return this.int(n, "i64");
       if (name === "is_empty") return n === 0n;
-      // P-25 VC-3：`[N]T.as_slice()` 产出指向宿主数组存储的视图（与 a[0..N] 同一建模；宿主析构 UAF、覆写 STALE_REF）
-      if (name === "as_slice") return this.demote(recv, site);
+      // P-25 VC-3 + P-37 D336：`[N]T.as_slice()` / `.as_mut_slice()` 产出指向宿主数组存储的视图（双向回写）
+      if (name === "as_slice" || name === "as_mut_slice") return this.demote(recv, site);
+      if (name === "swap") {
+        this.swapArray(recv, base, a0, args[1], site);
+        return undefined;
+      }
       if (name === "first") return n > 0n ? this.copy(base.f["0"]) : null;
       if (name === "last") return n > 0n ? this.copy(base.f[String(n - 1n)]) : null;
       if (name === "get" || name === "at" || name === "get_opt") {

@@ -1,0 +1,20 @@
+// case: E0339-P63
+// spec: surface/02 + D341（mod.fn 函数值正例）：跨模块限定函数名 ops.add_one 与泛型函数名 ops.id 作为一等函数值传入高阶函数
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.ops
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64 {
+  return f(x)
+}
+
+pub fn good() -> i64 {
+  val a: i64 = apply(ops.add_one, 10)
+  val b: i64 = apply(ops.id, 30)
+  assert(a == 11)
+  assert(b == 30)
+  return a + b
+}

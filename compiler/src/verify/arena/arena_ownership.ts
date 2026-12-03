@@ -43,16 +43,33 @@ export function makeFreshArenaMutSliceTok(tag: string): string {
   return `${ARENA_MSLICE_PREFIX}${ARENA_FRESH_TAG}${tag}`;
 }
 
+/** 拆出 arena 令牌尾部标志（规范顺序 `[!ro][!ef]`） */
+function splitArenaTokSuffix(tok: string): {
+  readonly bare: string;
+  readonly ro: boolean;
+  readonly ef: boolean;
+  readonly suffix: string;
+} {
+  let bare = tok;
+  let ro = false;
+  let ef = false;
+  for (;;) {
+    if (bare.endsWith("!ef")) { ef = true; bare = bare.slice(0, -3); }
+    else if (bare.endsWith("!ro")) { ro = true; bare = bare.slice(0, -3); }
+    else break;
+  }
+  const suffix = `${ro ? "!ro" : ""}${ef ? "!ef" : ""}`;
+  return { bare, ro, ef, suffix };
+}
+
 /**
- * 将新鲜 arena 守卫令牌盖戳为归属局部绑定 `ownerName@ownerSeq`（保留 `|<tag>` 供多 Arena 合流 S5 逐源配对，保留尾部 `!ro`）；
+ * 将新鲜 arena 守卫令牌盖戳为归属局部绑定 `ownerName@ownerSeq`（保留 `|<tag>` 供多 Arena 合流 S5 逐源配对，保留尾部 `[!ro][!ef]`）；
  * 已经带 `bind:` 前缀的令牌（从外层已有守卫派生）保持原宿主不变（设计卡 D304 / Q1 选 A）。
  */
 export function stampArenaGuardOrigin(origin: Set<string>, ownerName: string, ownerSeq: number): void {
   const rewrites: [string, string][] = [];
   for (const tok of origin) {
-    const ro = tok.endsWith("!ro");
-    const bare = ro ? tok.slice(0, -3) : tok;
-    const suffix = ro ? "!ro" : "";
+    const { bare, suffix } = splitArenaTokSuffix(tok);
     if (bare.startsWith(`${ARENA_TOK_PREFIX}${ARENA_FRESH_TAG}`)) {
       const tag = bare.slice(ARENA_TOK_PREFIX.length + ARENA_FRESH_TAG.length);
       rewrites.push([tok, `${ARENA_TOK_PREFIX}${ARENA_BIND_TAG}${ownerName}@${ownerSeq}|${tag}${suffix}`]);
@@ -67,10 +84,11 @@ export function stampArenaGuardOrigin(origin: Set<string>, ownerName: string, ow
   }
 }
 
-/** 解析已归属到具体局部守卫绑定的 arena 令牌 `arena_tok:bind:<name>@<seq>|<tag>[!ro]`；新鲜或非 arena 令牌返回 null */
-export function parseArenaGuardBind(tok: string): { readonly name: string; readonly seq: number; readonly ro: boolean } | null {
-  const ro = tok.endsWith("!ro");
-  const bare = ro ? tok.slice(0, -3) : tok;
+/** 解析已归属到具体局部守卫绑定的 arena 令牌 `arena_tok:bind:<name>@<seq>|<tag>[!ro][!ef]`；新鲜或非 arena 令牌返回 null */
+export function parseArenaGuardBind(
+  tok: string,
+): { readonly name: string; readonly seq: number; readonly ro: boolean; readonly ef: boolean } | null {
+  const { bare, ro, ef } = splitArenaTokSuffix(tok);
   const prefix = `${ARENA_TOK_PREFIX}${ARENA_BIND_TAG}`;
   if (!bare.startsWith(prefix)) return null;
   const rest = bare.slice(prefix.length);
@@ -80,17 +98,15 @@ export function parseArenaGuardBind(tok: string): { readonly name: string; reado
   if (at < 0) return null;
   const seq = Number(head.slice(at + 1));
   if (!Number.isFinite(seq)) return null;
-  return { name: head.slice(0, at), seq, ro };
+  return { name: head.slice(0, at), seq, ro, ef };
 }
 
 export function isArenaTokOrigin(tok: string): boolean {
-  const bare = tok.endsWith("!ro") ? tok.slice(0, -3) : tok;
-  return bare.startsWith(ARENA_TOK_PREFIX);
+  return splitArenaTokSuffix(tok).bare.startsWith(ARENA_TOK_PREFIX);
 }
 
 export function isArenaMutSliceOrigin(tok: string): boolean {
-  const bare = tok.endsWith("!ro") ? tok.slice(0, -3) : tok;
-  return bare.startsWith(ARENA_MSLICE_PREFIX);
+  return splitArenaTokSuffix(tok).bare.startsWith(ARENA_MSLICE_PREFIX);
 }
 
 export function isArenaPtrType(ty: CoreType | null): boolean {

@@ -1,0 +1,15 @@
+// case: E0339-P61
+// spec: surface/02 §4.3 + D341（r04 正例）：[N]T 含 const N 泛型跨模块扩展 Trait 全链路校验与执行通过
+// expect: -
+// mode: run
+// milestone: M5
+
+module case
+import case.ext
+
+pub fn good() -> bool {
+  val a: [3]i64 = [10, 20, 30]
+  assert(a.has_item(20))
+  assert(!a.has_item(99))
+  return a.has_item(20)
+}

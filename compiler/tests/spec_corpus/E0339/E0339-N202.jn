@@ -1,0 +1,28 @@
+// case: E0339-N202
+// spec: core/01 + P-37（D338 后半段）：只读下标类型写元素字段 s[0].x = 2 须报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+struct Counter {
+  x: i64,
+}
+
+struct ReadOnlyBoxes {
+  inner: Vec<Counter>,
+}
+
+impl ReadOnlyBoxes {
+  @operator("[]")
+  fn idx(self, i: isize) -> Counter {
+    return self.inner[i]
+  }
+}
+
+pub fn bad() -> i64 {
+  var v: Vec<Counter> = Vec.new()
+  v.push(Counter { x: 10 })
+  var s = ReadOnlyBoxes { inner: own v }
+  s[0].x = 2
+  return s[0].x
+}

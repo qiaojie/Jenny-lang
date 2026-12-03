@@ -1,0 +1,19 @@
+// case: E0202-N115
+// spec: core/02 §4.3、core/03 §3.2（P-37 / D337，固化 r01b 内联临时切片支，M1 变异锚点）：if outer.as_slice()[0] is Hold(v) 不得退化为空锁，块内覆写 outer[0] 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+enum Boxed { Hold(Vec<i64>), Empty }
+
+fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(77)
+  var outer: Vec<Boxed> = Vec.new()
+  outer.push(Boxed.Hold(own inner))
+  if outer.as_slice()[0] is Boxed.Hold(v) {
+    outer[0] = Boxed.Empty
+    return v[0]
+  }
+  return 0
+}

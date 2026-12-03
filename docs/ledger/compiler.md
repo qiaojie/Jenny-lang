@@ -130,13 +130,13 @@
 | [**D332**](#d332) | `gcRelease` 归零级联析构遇二次可恢复故障后仍继续排空剩余 `destroyQueue`（`jrt_tests.ts:3524` 锁死），与 `core/04 §7.6` / `B3` `K7-D4` 及 `gcCollectCycles`“二次故障立即升格中止”不一致 | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/gc_rt.ts `gcRelease` + `next/03 §4.2` | 🟡 Minor | 已验收 | 已修复（根本，`T-20261202-d332-release-abort`，待独立验收） |
 | [**D333**](#d333) | 首次可恢复故障抛出后，外层 `rt.exit` 栈展开期间若局部析构钩子再发生可恢复故障，尚未在域级升格为 `FAULT_DURING_TEARDOWN`（`next/02 §11.3` 第 1 条 / `core/04 §7.6`） | `T-20261201-s2-7-1-fallback-trace` 第 0 步核对补充（`claude-acceptance` 答复 #1） | runtime/jrt.ts `exit` / `tend` + `gc_rt.ts` 域级故障拆除态 | 🟡 Minor | 已验收 | `S2.7-2`（Q1 选 A 同单关闭） |
 | [**D334**](#d334) | 差分模糊检查器已拒变异体（`E0345-P105.jn` 经「形参模态 → mut」变异）在 `run.ts` 绕过检查器强跑时，`mut` 形参被非法 `own` 移交后 `<驱动持有 g>` 槽置 `moved` 但未摘除复合根，后续 `gcAlloc` 审计报 `GC_AUDIT_DANGLING_ROOT [STALE_COMPOSITE_NOT_CLEARED]`（基线既有，两侧 1:1 复现） | `T-20261201-s2-7-1-fallback-trace` 实施期新种子 fuzz（`seed=538787000`） | backend/js/run.ts `driveEx` + runtime/jrt.ts `move` | 🟡 Minor | 开放 | 待排期（检查器已拒 `E0211`，非健全性缺陷） |
-| [**D335**](#d335) | 经可变切片绑定（`var s: []T` / `mut s: []T`）写入元素或 `mut` 出借时未对 `Origin(s)` 源根校验其他活跃兄弟视图/借用的冻结冲突，漏报 `E0202` 致 `Vec<Vec<i64>>` 触发 `[STALE_REF]` 悬垂违例 | `P-37` 基线探针 `p1g`（`T-20261202-p37-builtin-foundation-proposal`） | verify/ownership_checker.ts（可变切片写入/出借对 `Origin` 源根冻结检查） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
-| [**D336**](#d336) | `jrt` 对定长数组 `[N]T` 经 `.as_slice()` 或 `a[i..j]` 派生的 `[]T` 创建了独立脱钩 `Cell`，导致经可变切片 `mut s: []T` 原地写元素无法回写原数组 `a` | `P-37` 基线探针 `p1a`/`p1d`（`T-20261202-p37-builtin-foundation-proposal`） | runtime/jrt.ts `demote` / 定长数组区间切片 | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
-| [**D337**](#d337) | 单点切片下标 `sliceExpr[i]` 派生的模式/位置借用绑定（含内联临时切片得空锁 `{}`）、栈 `dyn` 擦除及复合包裹/闭包捕获初值漏将 `Origin(sliceExpr)` 纳入元素级冻结，触发 `[UAF]`/`[STALE_REF]`/`illtyped` | `P-37` 红队评审探针 `R-01`～`R-04`（`T-20261202-p36-p37-redteam-review`） | verify/ownership_checker.ts（`hostLockTokens`/`erasedOrigin`/`elemFrozen`） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（与 `D335` 同批统一根治） |
-| [**D338**](#d338) | `decl_check` 调用内建方法时从不检查 `BuiltinSig.typeParamBounds`（致 `Vec<UniqueNoClone>.extend_from_slice` 漏放），且只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place` | `P-37` 红队评审探针 `R-06`/`R-07`/`R-09a`（`T-20261202-p36-p37-redteam-review`） | verify/decl_check（`call_sig.ts` / `check.ts`） | 🔴 Major | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-1`（内建约束）与 `Builtin-Prep-3`（可变下标） |
+| [**D335**](#d335) | 经可变切片绑定（`var s: []T` / `mut s: []T`）写入元素或 `mut` 出借时未对 `Origin(s)` 源根校验其他活跃兄弟视图/借用的冻结冲突，漏报 `E0202` 致 `Vec<Vec<i64>>` 触发 `[STALE_REF]` 悬垂违例 | `P-37` 基线探针 `p1g`（`T-20261202-p37-builtin-foundation-proposal`） | verify/ownership_checker.ts（可变切片写入/出借对 `Origin` 源根冻结检查） | 🔴 Major | 已修，待验收线关闭 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
+| [**D336**](#d336) | `jrt` 对定长数组 `[N]T` 经 `.as_slice()` 或 `a[i..j]` 派生的 `[]T` 创建了独立脱钩 `Cell`，导致经可变切片 `mut s: []T` 原地写元素无法回写原数组 `a` | `P-37` 基线探针 `p1a`/`p1d`（`T-20261202-p37-builtin-foundation-proposal`） | runtime/jrt.ts `demote` / 定长数组区间切片 | 🟡 Minor | 已修，待验收线关闭 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `P-37` `BG1` 同批根治） |
+| [**D337**](#d337) | 单点切片下标 `sliceExpr[i]` 派生的模式/位置借用绑定（含内联临时切片得空锁 `{}`）、栈 `dyn` 擦除及复合包裹/闭包捕获初值漏将 `Origin(sliceExpr)` 纳入元素级冻结，触发 `[UAF]`/`[STALE_REF]`/`illtyped` | `P-37` 红队评审探针 `R-01`～`R-04`（`T-20261202-p36-p37-redteam-review`） | verify/ownership_checker.ts（`hostLockTokens`/`erasedOrigin`/`elemFrozen`） | 🔴 Major | 已修，待验收线关闭 | `std` Phase 1.1 前置 `Builtin-Prep-3`（与 `D335` 同批统一根治） |
+| [**D338**](#d338) | `decl_check` 调用内建方法时从不检查 `BuiltinSig.typeParamBounds`（致 `Vec<UniqueNoClone>.extend_from_slice` 漏放），且只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place` | `P-37` 红队评审探针 `R-06`/`R-07`/`R-09a`（`T-20261202-p36-p37-redteam-review`） | verify/decl_check（`call_sig.ts` / `check.ts`） | 🔴 Major | 已修，待验收线关闭 | `std` Phase 1.1 前置 `Builtin-Prep-1`（内建约束）与 `Builtin-Prep-3`（可变下标） |
 | [**D339**](#d339) | `predicates.ts` `WHITE_BOX` 硬编码 `"VecDeque"`/`"HashMap"`/`"LruCache"` 跳过字段归纳致含 `handle(own)` 容器误判 `Send=yes`；`effect_inferencer.ts` 丢弃非 `STD_TAGS` 的 `std.*` 调用边致能力与域事实漏传导 | `P-36` 红队评审探针 `R11b`/`R17`（`T-20261202-p36-p37-redteam-review`） | sema/predicates.ts + verify/effect_inferencer.ts | 🔴 Major | 已验收 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
 | [**D340**](#d340) | 配对 `.jni`+`.jn` 含同目标不同约束固有 `impl` 时 `mergePairedAst` 交叉复制方法致 `TyCoverageError` ICE；门面私有 `import` 跨包泄漏 `Trait impl`；`std/mem/mod.jni` 测试段裸调 `swap` 缺 `e.inst` 阻断下游 `run` | `P-36` 红队评审探针 `R09c`/`R01c`/`R11c`（`T-20261202-p36-p37-redteam-review`） | module/package.ts + call_sig.ts + library/std/mem/mod.jni | 🟡 Minor | 已验收 | `T-20261202-std-prep-frontend`（`415bdcc2`） |
-| [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 开放 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
+| [**D341**](#d341) | 内建构造器 `[]T` 与 `[N]T` 实现用户扩展 Trait 后在 `decl_index`/`member_access`/`gen`/`jrt` 全链路未接通点调用（连同 `P4b` 默认方法遗漏）；模块限定函数值实参 `mod.fn` 在 `gen.ts` 报 `unrunnable` | `P-36` 红队评审探针 `R03b`/`R04b`/`R08b`（`T-20261202-p36-p37-redteam-review`） | decl_check + backend/js/gen.ts + runtime/jrt.ts | 🟡 Minor | 已修，待验收线关闭 | `std` Phase 1.1 前置 `Builtin-Prep-3`（随 `BI1` 裁定同批打通） |
 | [**D342**](#d342) | 控制流壳（`if` / `match` / `catch`）臂尾是不带 `own` 的 `UniqueMove` 具名绑定时，`consumeInit` / `checkReturn` 既不报 `E0211` 也不置 `moved`，`jrt` 运行期却移交该槽，后续使用报 `[READ_MOVED]`（基线既有） | `T-20261112-dropeff-inference` 第 0 步核对（需留意事项第 1 条） | ownership_checker 控制流壳消费语义 | 🔴 Major | 已验收 | `T-20261202-d342-shell-implicit-move`（根本修复，自检通过待独立验收） |
 | [**D343**](#d343) | “传递带钩子”判断有平行实现：`containsUserDrop`、`gc_roots.hasTransitiveUserDrop` 与 `D133` 的 `dropEffOf`，口径不同未合并 | `T-20261112-dropeff-inference` 设计卡 §8 | verify / backend 降级层 | ⚪ 结构债 | 开放 | 后端清债 |
 | [**D344**](#d344) | Gate 1b 经门面重导出（`A → B → C`）时查 `edgeMap.get(C)` 查不到就跳过，规范要求取持有方到直接依赖的边（调用边与析构边同） | `T-20261112-dropeff-inference` 设计卡 §8 | effect_inferencer.ts Gate 1b | 🟡 Minor | 开放 | 待排期 |
@@ -1880,6 +1880,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-37` 基线探针检出；纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-3` 同批根治）
   - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
+  - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：在 `ownership_checker.ts` + `arena_ownership.ts` 引入零平行侧表的正交令牌标志 `!ef`（与 `!ro` 并列支持 `[!ro][!ef]`），经 `FlowImpl.retEf`/`destsEf` 跨函数传递、`placeRoots`/`originOfCore`/`erasedOrigin`/`hostLockTokens`/`ForStmt` 统一给单点切片与容器元素下标、元素 `for` 借用盖 `!ef`；新增 `elemFrozenHit` 在可变切片元素写/交换/`mut` 借出/方法 `mut self`（除整变量切片重绑外）双向校验 `Origin` 源根 `!ef` 冻结，覆盖 `local:`、`in:`、`arena_tok:bind:`、`hguard:` 等全部令牌且 100% 保活 `D233` 正例；补 `E0202-N111..N131`/`P30..P31` 固化 `p1g`/`p1k` 及控制流壳/跨函数/同构正例，撤回变异 M1 变红）
 
 ### D336
 
@@ -1893,6 +1894,7 @@
 - **修法 / 关闭条件**：随 `P-37`（`BG1` / `Builtin-Prep-3`）统一 `[N]T` 与 `SliceV` 的单元别名机制（使 `[N]T` 派生的 `SliceV` 对元素的原地写入与 `.swap(i, j)` 100% 实时反映到宿主 `[N]T` 并在含 `gc`/`NeedsDrop` 元素时保持根追踪与析构守恒），补齐 `p1a`、`p1d` 及 `UniqueMove` 定长数组切片原地排序/交换执行回归
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `P-37` 基线探针检出；阻塞 `std.slice` 在 `[N]T` 上的原地算法测试，纳入 `Builtin-Prep-3` 同批根治）
+  - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：`jrt.ts` 为定长数组 `Rec` 增加按需懒初始化 `elemCells`（不随 `copy(rec)` 复制防深拷贝串写）与 `Cell.arrayBacking` 回写钩子，统一 `demote` 与 `indexAt` 区间切片走 `ensureArrayElemCells`，在 `lread`/`lwrite` 与 `swapSlice`/`swapArray` 保持 `[N]T` 与 `SliceV` 双向实时同步并守住 `gc`/`NeedsDrop` 析构守恒；补 `jrt_tests` #140 与 `exec_tests` #176 验证 `p1a`/`p1d` 及 `UniqueMove` `[N]T` 原地交换与切片写回）
 
 ### D337
 
@@ -1910,6 +1912,7 @@
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-02 `P-37` 红队评审检出；与 `D335` 合并纳入 `Builtin-Prep-3` 统一根治）
   - Wave 2 出口延期（2026-12-02 用户批准：本条为 Wave 2 以外任务登记的基线既有缺陷，不阻塞 Wave 2 出口；按现排期修复，目标 Wave 3 出口（`S2.8-Z`）前清零；见 [Wave 2 出口核对报告](../tests/2026-12-02_wave2_exit_check.md) §3）
+  - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：与 `D335` 统一由 `!ef` 令牌标记根治——`placeRoots` 对切片单点下标 `s[i]`/`outer.as_slice()[0]` 透传 `originOf(cur.target)` 并盖 `!ef`，消除内联临时切片得空锁 `{}` 漏洞；`originOfCore`/`erasedOrigin`/`hostLockTokens` 与结构体/元组/闭包捕获初值及 `ArenaMutSlice.get_mut()` 全部继承 `!ef`；补 FC-6 `copyTempSliceIndex` 拦截 `val item = outer.as_slice()[0]` 报 `E0211` 并顺修 `fn[mut s]` 捕获 `checkFrozen`；补 `E0202-N113..N131` 与 `E0211-N112` 固化 `r01a`～`r04` 全量，撤回变异 M1 使 `E0202-N115`（`r01b`）与 `E0202-N116`（`r01c` `some(p)`）双双变红）
 
 ### D338
 
@@ -1929,6 +1932,7 @@
   - 部分落地（2026-12-03 `T-20261202-builtin-prep-1`，根本修复前半：`decl_check/bounds.ts` 新增统一入口 `checkBuiltinSigBounds` 校验 `BuiltinSig.typeParamBounds` 方法层额外约束（经 `extractBounds` 走 `E40` 唯一约束展开入口，不满足报 `E0515`），接入 `call_sig.ts` 全部 5 处内建调用出口并收口 `check.ts` `ForStmt` `Range`/`RangeInclusive` `INT_SET` 硬编码；新增 `E0515-N74`～`N79`/`P47` 回归。本条保持开放，后半 `index_mut_place` 校验留 `Builtin-Prep-3` 补齐后关闭）
   - → 2026-12-03：前半（内建方法 / 关联函数 / iter fn 泛型约束通用校验 `checkBuiltinSigBounds`）**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance.md）**；后半可变下标 `index_mut_place` 校验仍待 `Builtin-Prep-3`，条目保持开放
   - → 2026-12-03：合并 `develop` `e26c5ba5` 后复核，前半 **已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance_rework.md）**；后半仍待 `Builtin-Prep-3`，条目保持开放
+  - → 2026-12-03：**后半已修，整条待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：`decl_check/check.ts` 新增 `checkWritableIndexHost`（FC-9 跳过内置可写容器与 `arena` 免误伤）与 `checkWritableIndexChain`，在 `mut` 实参、管道 `mut`、`mut self` 方法调用、非末段左值赋值/复合赋值、`fn[mut]` 捕获及 `mut dyn` 擦除全路径校验下标链写运算符 `@operator("[]=")`/`index_mut_place` 存在性（缺时报 `E0339`），并同步调整 `ownership_checker.ts` `placeWriteError` 查询用户 `@operator("[]")` 去重避免对 `s[0].x = 2` 叠报 `E0106`；补 `E0339-N200..N203` 固化 `r07` 与各写位置，撤回变异 M5 变红）
 
 ### D339
 
@@ -1981,6 +1985,7 @@
 - **修法 / 关闭条件**：若 `P-36` `Q3`（`BI1`）拍板采纳扩展 Trait 方案，在 `Builtin-Prep-3` 中一并打通 `TypeSlice` / `TypeArray` 的 `decl_index`、`member_access`（含 `BUILTIN_HOSTS` 默认方法查找）、`gen.ts` 静态字典直发与 `jrt.ts` 分派，并补齐模块限定函数值 `mod.fn` 的 `gen.ts` 代码生成
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-02 `P-36` 红队评审检出；随 `BI1` 裁定纳入 `Builtin-Prep-3` 同批落地）
+  - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：① `decl_index.ts` 与 `borrow_cfg/build.ts` 补齐 `TypeSlice -> "[]T"` / `TypeArray -> "[N]T"` 宿主键映射；② `member_access.ts` 补齐 `TypeSlice`/`TypeArray`/`TypeTuple`/`TypeNullable` 扩展 Trait 与 `BUILTIN_HOSTS` 未覆写 Trait 默认方法查找（`P4b`）；③ `gen.ts` 补齐 `implOwner`/`emitGenericMethodCall` 切片与定长数组扩展分派，以及 `usedDeclKeys`/`staticPath` 对非泛型与泛型模块限定函数值 `mod.fn` 的发射（同步 `decl_check/{check,post_inst,unprovable}.ts` 经 `modFnOf` 支持泛型 `mod.fn` 作值）；④ `jrt.ts` `recvNode` 补齐定长数组 `{ head: "arr", args, arrLen }` 分派节点；补 `E0207-N83`、`E0339-P60..P63` 多包与单文件实跑验证）
 
 ### D347
 

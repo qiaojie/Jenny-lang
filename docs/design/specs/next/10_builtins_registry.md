@@ -570,15 +570,19 @@
 | `[]T` | `slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `surface/03 §2` |
 | `[]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `[]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `[]T` | `swap` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `T` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`<br>`ensures self.len() == old(self.len())`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；写经切片底槽同步回写宿主（含 `[N]T` 与 `arena(mut)` 切片写检查点） | `surface/03 §2`, `core/01 §2` |
 | `[]T` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
 | `[]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
 | `[]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `len` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `isize` | `—` | `—` | `ensures result == N` | `core/01 §2` |
 | `[N]T` | `get` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `[N]T` | `swap` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `T, const N: isize` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`<br>`ensures self.len() == old(self.len())`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `core/01 §2` |
 | `[N]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
 | `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | `scalars.jni` | `T, const N: isize` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
+| `[N]T` | `as_mut_slice` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `T, const N: isize` | `(mut self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N`<br>`drops(—)` 取可写切片视图（`mut self`）；写经切片同步回写原数组，直传 `mut a.as_mut_slice()` 按宿主 `a` 参与别名排他检查 | `core/01 §2`, `core/02 §3.5` |
+| `[N]T` | `swap` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `T, const N: isize` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < N && 0 <= j && j < N`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `core/01 §2` |
 | `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `Range<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
@@ -657,6 +661,8 @@
 | `Vec<T>` | `get` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `get_opt` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `as_slice` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §2` |
+| `Vec<T>` | `as_mut_slice` | `现行` | 阶段 1 (`P-37`) | `vec.jni` | `T: NonView` | `(mut self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == self.len()`<br>`drops(—)` 取可写切片视图（`mut self`）；直传 `mut v.as_mut_slice()` 按宿主 `v` 参与别名排他检查 | `surface/03 §2`, `core/02 §3.5` |
+| `Vec<T>` | `swap` | `现行` | 阶段 1 (`P-37`) | `vec.jni` | `T: NonView` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`<br>`ensures self.len() == old(self.len())`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §2` |
 | `Vec<T>` | `to_string` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
 | `Vec<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
 | `Vec<T>` | `enumerate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
@@ -664,6 +670,9 @@
 | `SlotBuf<T>` | `new` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T: NonView` | `(cap: isize)` | `SlotBuf<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() == cap` | `surface/03 §3` |
 | `SlotBuf<T>` | `put` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T: NonView` | `(mut self, own x: T)` | `SlotPut<T>` | `—` | `—` | `ensures self.len() <= self.cap()`<br>`drops(—)` | `surface/03 §3` |
 | `SlotBuf<T>` | `take` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T: NonView` | `(mut self, idx: isize)` | `T?` | `—` | `—` | `ensures self.len() <= old(self.len())`<br>`drops(—)` | `surface/03 §3` |
+| `SlotBuf<T>` | `set` | `现行` | 阶段 1 (`P-37`) | `slots.jni` | `T: NonView` | `(mut self, idx: isize, own item: T)` | `T?` | `—` | `—` | `requires 0 <= idx && idx < self.cap()`<br>`ensures self.len() <= self.cap()`<br>`drops(—)` 按槽下标直接写入 `own item` 并返回该槽原值 `T?`（原空则 `len + 1` 返回 `null`，原满则 `len` 不变返回旧值）；`idx` 越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §3` |
+| `SlotBuf<T>` | `swap_slots` | `现行` | 阶段 1 (`P-37`) | `slots.jni` | `T: NonView` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < self.cap() && 0 <= j && j < self.cap()`<br>`ensures self.len() == old(self.len())`<br>`drops(—)` 交换两槽位（占/空组合均合法，`i == j` 无操作，`len` 不变，占位位图随值同步交换）；越出 `[0, self.cap())` 触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §3` |
+| `SlotBuf<T>` | `clear` | `现行` | 阶段 1 (`P-37`) | `slots.jni` | `T: NonView` | `(mut self)` | `void` | `—` | `—` | `ensures self.len() == 0 && self.cap() == old(self.cap())`<br>`drops(T)` 释放所有已占用槽并清零位图与 `len`，保留原 `cap` | `surface/03 §3` |
 | `SlotBuf<T>` | `is_occupied` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T: NonView` | `(self, idx: isize)` | `bool` | `—` | `—` | `—` | `surface/03 §3` |
 | `SlotBuf<T>` | `len` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T: NonView` | `(self)` | `isize` | `—` | `—` | `ensures 0 <= result && result <= self.cap()` | `surface/03 §3` |
 | `SlotBuf<T>` | `cap` | `现行` | 阶段 1 (MVP) | `slots.jni` | `T: NonView` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §3` |

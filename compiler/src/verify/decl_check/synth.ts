@@ -48,7 +48,7 @@ import { tyHasOpaque, normalizeTy, commitTy, showType, evalArrayLenExpr, lenValO
 import { literalOnly, literalCompat, literalFamily, scalarLiteralOnly, inferLiteralTargetType } from "./literals.ts";
 import { compat, derefOf, type FlexMask, type FlexType, fixedFlex, joinCompatTy, joinFlexFallbackTy } from "./compat.ts";
 import { unaryOp, opCallOf, unifyForParam, unifyFlexForParam } from "./operators.ts";
-import { candConstDecl, memberTyOf, sigOf, elemOf } from "./call_sig.ts";
+import { candConstDecl, memberTyOf, sigOf, elemOf, indexElemOf } from "./call_sig.ts";
 import { hasArenaPrefixInExpr, isArenaRef } from "../arena/index.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 
@@ -974,6 +974,11 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         if (inner.kind === "TypeSlice") return inner.elem; // 单元素下标恢复定型（checkRules 报 E0329，不叠报 E0348）
         return OPAQUE;
       }
+      // P-31 + P-37 Q8=A：单点与区间下标均查 BASE_BUILTIN_INDEX.builtinOps（无对应 builtin_op 则 checkRules 已报 E0339，此处返回 OPAQUE 防叠报 E0348/E0345）
+      if (bt?.kind === "TypeName") {
+        const tn = nomName(bt);
+        if (BUILTIN_HOSTS.has(tn) && lookupBuiltinOp(tn, isRangeIdx ? "slice_range" : "index_place") === undefined) return OPAQUE;
+      }
       if (isRangeIdx) {
         if (bt?.kind === "TypeName" && (nomName(bt) === "String" || nomName(bt) === "str" || nomName(bt) === "literal")) {
           return { kind: "TypeName", path: ["str"], segArgs: [[]], span: e.span } as TypeName;
@@ -981,12 +986,7 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
         const elem = elemOf(dc, bt ?? null);
         if (elem !== null) return { kind: "TypeSlice", elem, span: e.span } as TypeExpr;
       }
-      // P-31：单点下标查 BASE_BUILTIN_INDEX.builtinOps（SlotBuf 与 String/str/literal 无 index_place，checkRules 已报 E0339，此处返回 OPAQUE 防叠报 E0348/E0345）
-      if (bt?.kind === "TypeName") {
-        const tn = nomName(bt);
-        if (BUILTIN_HOSTS.has(tn) && lookupBuiltinOp(tn, "index_place") === undefined) return OPAQUE;
-      }
-      return elemOf(dc, bt ?? null);
+      return indexElemOf(dc, bt ?? null);
     }
     case "NewExpr": {
       // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）

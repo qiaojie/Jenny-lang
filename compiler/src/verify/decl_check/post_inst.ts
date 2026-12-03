@@ -580,6 +580,11 @@ function resolveCallTargetForInst(
     if (fn === undefined || fn.typeParams.length === 0 || note.dictArgs.length !== fn.typeParams.length) return null;
     return { kind: "fn", fn, label: e.name, typeParams: fn.typeParams, args: note.dictArgs.map(substType) };
   }
+  if (e.kind === "FieldExpr") {
+    const fn = modFnOf(dc, e);
+    if (fn === null || fn.typeParams.length === 0 || note.dictArgs.length !== fn.typeParams.length) return null;
+    return { kind: "fn", fn, label: e.name, typeParams: fn.typeParams, args: note.dictArgs.map(substType) };
+  }
   if (e.kind !== "CallExpr") return null;
   const c = e.callee;
   if (c.kind === "IdentExpr") {

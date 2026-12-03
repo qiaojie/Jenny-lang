@@ -1,0 +1,29 @@
+// case: E0202-P30
+// spec: core/02 §4.3 + core/03 §3.2（D335 正例）：结构体互不重叠字段 two.a 与 two.b 各自切片派生视图与原地修改互不干扰
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Two {
+  a: Vec<Vec<i64>>,
+  b: Vec<Vec<i64>>,
+}
+
+pub fn good() -> i64 {
+  var a0: Vec<i64> = Vec.new()
+  a0.push(10)
+  var b0: Vec<i64> = Vec.new()
+  b0.push(20)
+  var va: Vec<Vec<i64>> = Vec.new()
+  va.push(own a0)
+  var vb: Vec<Vec<i64>> = Vec.new()
+  vb.push(own b0)
+  var two = Two { a: own va, b: own vb }
+  val ra: []Vec<i64> = two.a.as_slice()
+  val ev: []i64 = ra[0].as_slice()
+  var sb: []Vec<i64> = two.b.as_slice()
+  var rep: Vec<i64> = Vec.new()
+  rep.push(99)
+  sb[0] = own rep
+  return ev[0] + two.b[0][0]
+}
