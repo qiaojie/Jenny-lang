@@ -37,3 +37,26 @@
    - 对 `P38-Q1`～`Q8` 的逐项独立评审建议（及任何新增待裁定项）；
 2. 未修改任何现行规范卷、真值源、生成物、编译器源码或语料；
 3. 运行 `node compiler/tools/docs_audit.ts` 退出码 `0`；补齐本单末尾“完成情况汇总”。
+
+---
+
+## 完成情况汇总
+
+- **状态：** ✅ 评审完成，交用户审阅（独立评审单，不走验收线）
+- **工作位置 / 分支：** 独立 worktree `/home/ubuntu/workspace/.worktrees/jenny/T-20261203-p38-mut-slice-redteam-review`，分支 `T-20261203-p38-mut-slice-redteam-review`（起点 `develop` @ `62df1396`），未推送、未合入 `develop`。
+- **交付：**
+  1. [`explicit_mut_slice_proposal.md`](../design/specs/proposal/explicit_mut_slice_proposal.md) 文末追加 **附录 A：独立红队评审报告（claude-acceptance，2026-12-03）**；
+  2. 只读实测探针 [`docs/tests/2026-12-03_p38_review_probes/`](../tests/2026-12-03_p38_review_probes/)（16 个 `Q*.jn` + `run_probes.sh`，提交态 16/16 符合，退出码 `0`）；
+  3. 任务日志 [`docs/log/tasks/T-20261203-p38-mut-slice-redteam-review.md`](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)。
+- **总体结论：需修订后再拍板（建议出 `v2`）。** 方向认可（`[]T` 恒只读 / `mut []T` 独占可写是 `D233`/`D335`/`D337`/`D367`/`AF1` 的正确根因方向），但：
+  - **Blocker ×2**：**B1** 提案说要沿用的 `mut dyn` 独占锁只锁宿主、不锁独占视图绑定自身。实测 6 处漏洞（派生视图不冻结、复制、经函数返回、闭包捕获、泛型 `id`，均 `check` 零诊断，其中 5 处 `jrt` 报 `[STALE_REF]`，另一处两个独占视图并存且无任何报错）；`v2` 须定义借链令牌与流向分类表，并同批修 `mut dyn`。**B2** 写权随类型走后，泛型 `f(u, u)` / `id(u)` 可复制出独占视图（Q02、Q11 实测），建议首版禁止独占视图作泛型实参。
+  - **Major ×7**（M1 借链与存储 `Origin` 混用致 `E0207`/`E0203` 误拒；M2 `splitGroup` 欠定义且在正确模型下多余；M3 `!ro`/`!ef` 删除清单不全、S4 选项 a 与拆分解构冲突；M4 `Q3=3A` 与 `mut dyn` 调用点规则相反、`arena(mut) []T` 派生值成二等值；M5 词法锁摩擦未量化；M6 `jrt` 无法检出独占违例；M7 影响面与 `std` 迁移清单低估）；**Minor ×9**。
+  - `Q1`/`Q2`/`Q5`/`Q6`/`Q7` 同意推荐项，`Q3`/`Q4`/`Q8` 有条件同意，**新增待裁定 `Q9`～`Q16`**（借链令牌、泛型实参、重借或转移、S4 撤销、arena `E0325`、锁寿命、`own`、`jrt` 独占检测）。
+- **完成标准核对：**
+  1. 附录 A 含总体结论、分级发现（附反例与源码位置）、四张微矩阵逐格核查与缺口、`Q1`～`Q8` 逐项建议及新增项 —— ✅；
+  2. 未修改任何现行规范卷、真值源、生成物、编译器源码或语料 —— ✅（`git diff --stat develop` 只含提案文末、探针目录、任务日志与本交接单）；
+  3. `node compiler/tools/docs_audit.ts` 退出码 `0`（失效链接 0 个）—— ✅。
+- **待用户决定：**
+  1. **登记新检出的基线缺陷。** `mut dyn` 漏洞（探针 Q01、Q01c、Q01d、Q02、Q04、Q05、Q11）是现行规范（core/03 §3.1 第 2 条“按值转发”）与编译器（`ownership_checker.ts:2670` 来源拍平）的既有 🔴 Major，与 P-38 是否落地无关。交接单限定范围，本单未改台账；请确认后领号登记，并决定是否并入 P-38 同批关闭（新增 `Q9`）。
+  2. 是否按附录 A.9 让提案作者出 `v2` 并附对账表，再做定点复核。
+  3. 本分支合入 `develop`。

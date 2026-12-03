@@ -1,0 +1,20 @@
+// expect: -
+// run: bad=STALE_REF
+// P-38 红队：经函数返回把 mut dyn 形参原样传回，返回值 Origin 是否把实参绑定 d 本身锁住（提案 §4 第 5 条“映射后的调用方源”）
+trait Tw { fn peek(self) -> []i64; fn wipe(mut self) -> i64 }
+impl Tw for Vec<Vec<i64>> {
+  fn peek(self) -> []i64 { return self[0].as_slice() }
+  fn wipe(mut self) -> i64 { var e: Vec<i64> = Vec.new(); self[0] = own e; return 0 }
+}
+fn pass(d: mut dyn Tw) -> mut dyn Tw { return d }
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val d: mut dyn Tw = outer
+  val d2: mut dyn Tw = pass(mut d)
+  val ev: []i64 = d2.peek()
+  d.wipe()
+  return ev[0]
+}

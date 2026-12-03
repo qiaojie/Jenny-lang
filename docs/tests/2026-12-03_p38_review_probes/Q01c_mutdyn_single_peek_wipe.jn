@@ -1,0 +1,18 @@
+// expect: -
+// run: bad=STALE_REF
+// P-38 红队对照：单个 mut dyn 绑定 d，经 d 派生的只读视图 ev 存活期内再经 d 写（不涉及第二个别名），用于给 Q01/Q04/Q05/Q11 定位根因
+trait Tw { fn peek(self) -> []i64; fn wipe(mut self) -> i64 }
+impl Tw for Vec<Vec<i64>> {
+  fn peek(self) -> []i64 { return self[0].as_slice() }
+  fn wipe(mut self) -> i64 { var e: Vec<i64> = Vec.new(); self[0] = own e; return 0 }
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val d: mut dyn Tw = outer
+  val ev: []i64 = d.peek()
+  d.wipe()
+  return ev[0]
+}

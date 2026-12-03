@@ -1,0 +1,20 @@
+// expect: -
+// run: bad=STALE_REF
+// P-38 红队：泛型 id<U>(x: U) -> U 传入 mut dyn，返回的第二个独占视图与原绑定并存
+trait Tw { fn peek(self) -> []i64; fn wipe(mut self) -> i64 }
+impl Tw for Vec<Vec<i64>> {
+  fn peek(self) -> []i64 { return self[0].as_slice() }
+  fn wipe(mut self) -> i64 { var e: Vec<i64> = Vec.new(); self[0] = own e; return 0 }
+}
+fn id<U>(x: U) -> U { return x }
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val d: mut dyn Tw = outer
+  val d2: mut dyn Tw = id(d)
+  val ev: []i64 = d2.peek()
+  d.wipe()
+  return ev[0]
+}

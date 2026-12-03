@@ -1,0 +1,4 @@
+// expect: E0105
+// P-38 红队：提案 §3.1 / §6 第 8 行示例 cur = cur[1..]（右开区间省略上界）在现行文法上能否解析
+fn parse(mut cur: []u8) -> isize { cur = cur[1..]; return cur.len() }
+pub fn f() -> i64 { return 0 }
