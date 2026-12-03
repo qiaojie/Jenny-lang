@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
-| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
+| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 4/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,6 +25,7 @@
 | P01 | T-20261203-jrt-fault-teardown-fixes | 已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条：本单（T-20261203-jrt-f | 高 | 已处理 | [issues/T-20261203-jrt-fault-teardown-fixes.md](issues/T-20261203-jrt-fault-teardown-fixes.md) | — |
 | P02 | T-20261203-controlflow-consume-fixes | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“检索方法”一节给出的复核命令都是 git grep，但只读核对用的导出副本没有  | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
 | P03 | T-20261203-controlflow-consume-fixes | 第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依：D362：`val d: dyn Sh | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
+| P04 | T-20261203-controlflow-consume-fixes | 验收线退回：R1（D359 泛型漏路径）：泛型函数里拥有绑定的 return o?（own o: T? 形参、T? 或 T ! E 拥有局部），以及返回臂尾 r | 低 | 待处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -139,6 +140,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261203-controlflow-consume-fixes。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m40s
 - **相关产出**：提交 `2d132838`
+
+#### 步骤 7：独立验收（REWORK）（2026-12-04 03:22:03 +09:00）
+
+- **做了什么**：这一单修的是“?”解包、丢弃位置的嵌套 if、临时值解构和 catch 擦成 dyn 这几处检查器放行但运行时内存出错的问题。实测基线上这些写法都会出现释放后使用或重复释放，新代码下全部消失，撤回任何一处修复都会被测试抓到。退回的原因只有一个：在泛型函数里，把自己拥有的可空值用 `return o?` 返回，现在会被误报“不能隐式复制”，可同一函数里的 `return o` 和具体类型下的 `return o?` 都能通过，这不符合交接单“与 return r 对齐”的要求。这个问题不涉及内存安全，修复范围小，可以由实施线直接改。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m16s · 测试耗时 5m32s · Token 9.54M（in 120 / out 71.1k / think 29.6k / cache 9.24M） · $5.11 · 62 轮
+- **相关产出**：提交 `4f33207e` · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance.md) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)（共 23 个探针文件） · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -162,9 +169,9 @@
 
 #### T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h28m（Agent 1h23m + 测试 4m40s）
-- **累计 Token 与费用**：agy 5.36M · claude 2.61M ($1.98)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h46m（Agent 1h36m + 测试 10m13s）
+- **累计 Token 与费用**：agy 5.36M · claude 12.15M ($7.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [详细流水](runs/T-20261203-controlflow-consume-fixes.md)
 - **需你留意的任务事项（共 4 项）**：
   - 按用户裁定 Q1=A 同批更新 docs/design/specs/core/03_views_and_origin.md §3.1 第 2 条，在栈 dyn 擦除壳清单中补入 catch 与后缀 ?。
