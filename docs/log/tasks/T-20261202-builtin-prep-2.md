@@ -183,13 +183,17 @@
 
 ### 0.5 影响面预测（`impact-predict`）
 
-经全仓存量 `.jn`/`.jni` 语料扫描（§0.1.2），新增方法名与存量 `E0339` 0 碰撞，存量语料与 `E42` 向量对 `D170` UTF-8 字节口径与 `StrError` 派生 0 冲突，预计对全仓既有存量语料 0 变化：
+经全仓存量 `.jn`/`.jni` 语料扫描（§0.1.2），新增方法名与现行语料 `E0339` 0 碰撞，存量语料与 `E42` 向量对 `D170` UTF-8 字节口径与 `StrError` 派生 0 冲突；按 2026-12-03 用户决策 Q1 选 A（[`T-20261202-builtin-prep-2_Q1.md`](../../orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-2_Q1.md)），补列 `docs/tests/` 与 `library/archive/v2.0_std/` 中 3 份因新增 `str.trim`/`str.byte_at` 产生纯 `otherChange`（新增拒绝 0、新增接受 0）的既有文件：
 
 ```json impact-predict
 {
   "expected_new_reject": [],
   "expected_new_accept": [],
-  "expected_other_change": []
+  "expected_other_change": [
+    "docs/tests/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn",
+    "library/archive/v2.0_std/str/str_view.jn",
+    "library/archive/v2.0_std/time/clock.jn"
+  ]
 }
 ```
 
@@ -225,7 +229,7 @@
    - `library/archive/v2.0_std/str/str_view.jn`（错误 `175→170`）：归档只读旧库调用 `str.byte_at` 的 8 处 `E0339` 消退，其中 3 处因旧库与 `i64` 比较露出 `E0345`；
    - `library/archive/v2.0_std/time/clock.jn`（错误 `97→94`）：归档只读旧库调用 `str.byte_at` 的 3 处 `E0339` 消退。
    - `benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn`（核对补充 #8 关注点）实测 **0 差异**。
-   - 按编排规则实施线不自行改写第 0 步已审 `impact-predict`，已通过 `NEED_HUMAN`（`UNEXPECTED_IMPACT`）呈请人类确认后补入 `expected_other_change`。
+   - 已按 2026-12-03 用户决策 Q1 选 A（[`T-20261202-builtin-prep-2_Q1.md`](../../orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-2_Q1.md)）将上述 3 路径补入 `impact-predict.expected_other_change`，复跑 `preflight` 全部通过（退出码 0）。
 2. **SOP §4.3 顺手同源连带修复（3 项，均在既有触点文件内）**：
    - **S4 wrapper `!ro` 漏报**（`compiler/src/verify/ownership_checker.ts`）：核对补充 #2 指出 `FlowImpl.retRo`/`destsRo` 落地后顺带闭合既有 S4 wrapper 洗白漏洞（`wrap_and_unwrap` 经包装函数返回结构体切片字段），基线探针实测 `0 诊断` → 现由 `E0106-N81.jn` 稳定拦截报 `E0106`；
    - **`jrt.ts` 死分支 `parse_int`/`parse_float` 清理**（`compiler/runtime/jrt.ts`）：按核对补充 #4 删除未在 `string.jni` 声明且构造不存在变体 `StrError.InvalidSyntax`/`Overflow` 的历史死分支；
@@ -307,11 +311,11 @@
    - **M3**（撤回 `jrt.ts` `decodeUtf8ScalarAt` 代理项拒绝）：`exec_tests.ts` #162 变红：`AssertionError [ERR_ASSERTION]: fail: assert 失败 @builtin_prep2_methods.jn:42:3`；
    - **M4**（撤回 `arena_rt.ts` `arenaAllocStr` `len: bytes.length` 至 `txt.length`）：`exec_tests.ts` #161 变红：`AssertionError [ERR_ASSERTION]: fail: assert 失败 @builtin_prep2_utf8_d170.jn:37:3`。
 6. **影响面对比 `impact_scan` 与 `preflight`**：
-   - 对照基准 `develop` 全仓扫描：新增拒绝 **0**、新增接受 **0**、其他诊断变化 **3**（见上方 `## 需留意事项（告知）` 第 1 条）；`benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn` **0 差异**；
-   - 提交本文档后运行 `node tools/preflight.ts --task T-20261202-builtin-prep-2 --base develop` 核实第 1～5、7～9 项全绿且第 6 项因上述 3 处 `otherChange` 退出码为 2，交由 `NEED_HUMAN`（`UNEXPECTED_IMPACT`）确认。
+   - 对照基准 `develop`（`merge-base b81bb302`）全仓扫描：新增拒绝 **0**、新增接受 **0**、其他诊断变化 **3**（见上方 `## 需留意事项（告知）` 第 1 条）；`benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn` **0 差异**；
+   - 按 Q1 选 A 补入 `expected_other_change` 后运行 `node tools/preflight.ts --task T-20261202-builtin-prep-2 --base develop`：第 1～8 项全部 `PASS`（第 9 项 `SKIP`），预测外差异 **0**，退出码 **0**。
 
 ### 1.5 没做 / 交接
 
 - 按交接单范围边界，未触动 `swap`、`as_mut_slice`、`D335`/`D336`/`D337`、`SlotBuf`、`arena.jni` `slice_range`、`D338` 后半与 `D341`（均留第 3 单 `Builtin-Prep-3`）；
 - 未提前翻转 `P-37` / `P-36` 提案卷首与总表总体状态（待全部前置切片落地后统一翻转）；
-- 待人类对 `impact_scan` 的 3 处 `otherChange` 确认后，将 3 路径补入 `impact-predict` 并过 `PREFLIGHT` 移交独立验收线关闭 `BG2` 与 `D170`。
+- 已完成全部实现、测试与 `preflight` 自检（退出码 0），移交独立验收线核验并关闭 `BG2` 与 `D170`。

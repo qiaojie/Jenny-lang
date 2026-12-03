@@ -102,9 +102,9 @@
 
 ## 完成情况汇总
 
-- **状态**：🔎 自检通过，待独立验收（注：实测全仓 `impact_scan` 检出 3 处第 0 步 `impact-predict` 之外的纯 `otherChange`，均来自 `str.trim`/`str.byte_at` 新增方法导致的 `E0339` 消退、新增拒绝 0 / 新增接受 0，按编排规则先行发起 `NEED_HUMAN` / `UNEXPECTED_IMPACT` 确认后补入预测清单再进 `PREFLIGHT`）
+- **状态**：🔎 自检通过，待独立验收（按用户决策 Q1 选 A 已将 3 处 `str.trim`/`str.byte_at` 纯 `otherChange` 补入 `impact-predict`，`preflight` 退出码 0 全绿）
 - **实施者**：`agy-code`（2026-12-03）
-- **提交**：`6f936d36`（`feat(spec+compiler)` 实施与回归测试）+ 紧随其后的 `docs(tasks)` 闭环文档提交
+- **提交**：`6f936d36`（`feat(spec+compiler)` 实施与回归测试）+ `89edd3e4` & 本轮 Q1 选 A 补录 `impact-predict` 的 `docs(tasks)` 闭环提交
 - **主要产出**：
   1. **内建属性与蓝图真值**：仅对 `@builtin(builtin_fn)` 开放 `ret_view = "static"`（`method_meta` 与非法值三处失败关闭，补 `builtins` T32）；`library/builtin/string.jni` 登记 `StrError.InvalidUtf8`、`String.{from_utf8,from_utf8_lossy}` 与 `String`/`str`/`literal` 的 `as_bytes`/`byte_at`/`is_char_boundary`/`trim`/`starts_with`/`ends_with`/`contains`/`find`；`library/builtin/scalars.jni` `char` 登记 `from_u32`/`len_utf8`/`encode_utf8`（`slice_len_ge_self_utf8` 前置）/`is_ascii`/`is_ascii_digit`/`is_ascii_alphabetic`/`is_ascii_whitespace`；同步 `core/01_types.md`、`surface/03_stdlib_surface.md`、`next/09_attributes_registry.md`、`next/10_builtins_registry.md` 与 `builtins*.gen.ts`（`56 类 / 3 错误 / 50 常量 / 544 方法`，4 项 `*-check` 零漂移）。
   2. **所有权与 `!ro` 不可写防线**：`ownership_checker.ts` 仅对已解析内建 `(String|str|literal).as_bytes` 恒打 `!ro`（不误伤用户同名 `MyBuf.as_bytes`），保留 `Place(s)` 冻结与 `literal` `ret_view = "static"`；经 `FlowImpl.retRo`/`destsRo` 单一写入/消费点跨函数透传 `!ro`（兼容 `T54` 61/61），并连带修复 S4 wrapper 漏报（`E0106-N81`）。
