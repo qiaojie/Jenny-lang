@@ -1,0 +1,16 @@
+// case: E0106-N86
+// spec: core/02 §3.5 + P-37 Q1=1A（AF1）：对右值临时切片 mut v.as_slice() 传参须报 E0106 并附改用 as_mut_slice() 修复建议
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn bump0(mut s: []i64) -> void {
+  s[0] = s[0] + 1
+}
+
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  bump0(mut v.as_slice())
+  return v[0]
+}

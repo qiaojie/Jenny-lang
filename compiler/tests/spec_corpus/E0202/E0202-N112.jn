@@ -1,0 +1,13 @@
+// case: E0202-N112
+// spec: core/03 §3.2（P-37 BG1 / D335，固化 p1k）：mut 切片形参 xs 上取元素子视图后，经转存绑定 var b = xs 覆写 b[0] 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad_callee(mut xs: []Vec<i64>) -> i64 {
+  val elem_view: []i64 = xs[0].as_slice()
+  var b: []Vec<i64> = xs
+  var empty: Vec<i64> = Vec.new()
+  b[0] = own empty
+  return elem_view[0]
+}

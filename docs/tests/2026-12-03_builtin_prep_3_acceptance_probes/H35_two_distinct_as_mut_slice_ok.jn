@@ -1,0 +1,10 @@
+// expect: -
+fn two(mut a: []i64, mut b: []i64) { a[0] = b[0] }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: Vec<i64> = Vec.new()
+  w.push(9)
+  two(mut v.as_mut_slice(), mut w.as_mut_slice())
+  return v[0]
+}

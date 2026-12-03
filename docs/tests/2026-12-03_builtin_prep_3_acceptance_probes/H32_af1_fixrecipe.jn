@@ -1,0 +1,9 @@
+// expect: E0106
+// grep: 改用 .as_mut_slice()
+fn bump(mut s: []i64) { s[0] = s[0] + 1 }
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  bump(mut v.as_slice())
+  return v[0]
+}

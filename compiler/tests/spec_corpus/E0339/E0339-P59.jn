@@ -1,0 +1,49 @@
+// case: E0339-P59
+// spec: core/01 + P-37（FC-9 防误杀正例）：[]T、[N]T、Vec<T>、SlotBuf<T> 四类内建可写宿主执行 f(mut x[0])、x[0].f = v、x[0].f += 1、x[0].mut_m() 均 0 E0339
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Counter {
+  x: i64,
+}
+
+impl Counter {
+  fn bump(mut self) -> void {
+    self.x = self.x + 1
+  }
+}
+
+fn inc(mut c: Counter) -> void {
+  c.x = c.x + 2
+}
+
+pub fn good() -> i64 {
+  var v: Vec<Counter> = Vec.new()
+  v.push(Counter { x: 1 })
+  inc(mut v[0])
+  v[0].x = 5
+  v[0].x += 1
+  v[0].bump()
+
+  var s: []Counter = v.as_mut_slice()
+  inc(mut s[0])
+  s[0].x = 10
+  s[0].x += 2
+  s[0].bump()
+
+  var a: [1]Counter = [Counter { x: 1 }]
+  inc(mut a[0])
+  a[0].x = 20
+  a[0].x += 3
+  a[0].bump()
+
+  var sb: SlotBuf<Counter> = SlotBuf.new(2)
+  val _old: Counter? = sb.set(0, Counter { x: 1 })
+  inc(mut sb[0])
+  sb[0].x = 30
+  sb[0].x += 4
+  sb[0].bump()
+
+  return v[0].x + a[0].x + sb[0].x
+}

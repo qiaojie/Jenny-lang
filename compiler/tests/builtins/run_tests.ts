@@ -1014,7 +1014,12 @@ test("P31-1 T20：BASE_BUILTIN_INDEX 查询覆盖 §5 第 1～24 行全部类型
   assert.equal(lookupBuiltinTraitImpl("Vec", "Eq"), undefined);
   assert.equal(lookupBuiltinOp("Vec", "index_mut_place")?.drops, "T");
   assert.equal(lookupBuiltinMethod("Vec", "index"), undefined, "#3A：Vec.index 不进点号方法");
-  assert.equal(lookupBuiltinOp("SlotBuf", "index_place"), undefined);
+  assert.equal(lookupBuiltinOp("SlotBuf", "index_place")?.elemMode, "trifurcate");
+  assert.equal(lookupBuiltinOp("SlotBuf", "index_mut_place")?.drops, "T");
+  assert.equal(lookupBuiltinOp("SlotBuf", "slice_range"), undefined);
+  assert.equal(lookupBuiltinOp("arena str", "slice_range")?.retView, "none");
+  assert.equal(lookupBuiltinOp("arena []T", "slice_range")?.retView, "none");
+  assert.equal(lookupBuiltinOp("arena(mut) []T", "slice_range")?.retView, "none");
   assert.ok(lookupBuiltinTraitImpl("SlotPut", "Eq"));
   assert.ok(lookupBuiltinTraitImpl("SlotPut", "Hash"));
   assert.ok(lookupBuiltinTraitImpl("SlotPut", "Clone"));

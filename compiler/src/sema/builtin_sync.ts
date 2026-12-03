@@ -690,6 +690,7 @@ export type BuiltinPrecondSpec =
   | { readonly kind: "size_nonneg_unbounded"; readonly argIndex: number; readonly paramName: string }
   | { readonly kind: "index_lt_len"; readonly argIndex: number; readonly paramName: string }
   | { readonly kind: "index_le_len"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "index_lt_cap"; readonly argIndex: number; readonly paramName: string }
   | {
       readonly kind: "slice_start_len";
       readonly startIndex: number;
@@ -786,6 +787,48 @@ export function builtinPreconditionEntries(reg: ParsedBuiltinRegistry): Record<s
           const argIndex = paramNames.indexOf(pName);
           if (argIndex < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 ${pName} 不在形参表 [${paramNames.join(", ")}] 中`);
           rules.push({ kind: "index_lt_len", argIndex, paramName: pName });
+        } else if (
+          (m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*self\.len\(\)\s*&&\s*0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*self\.len\(\)$/.exec(body)) !== null &&
+          m[1] === m[2] &&
+          m[3] === m[4]
+        ) {
+          const p1 = m[1]!;
+          const p2 = m[3]!;
+          const a1 = paramNames.indexOf(p1);
+          const a2 = paramNames.indexOf(p2);
+          if (a1 < 0 || a2 < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 (${p1}, ${p2}) 不在形参表 [${paramNames.join(", ")}] 中`);
+          rules.push({ kind: "index_lt_len", argIndex: a1, paramName: p1 });
+          rules.push({ kind: "index_lt_len", argIndex: a2, paramName: p2 });
+        } else if (
+          host === BUILTIN_PRECOND_HOST.Array &&
+          (m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*N\s*&&\s*0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*N$/.exec(body)) !== null &&
+          m[1] === m[2] &&
+          m[3] === m[4]
+        ) {
+          const p1 = m[1]!;
+          const p2 = m[3]!;
+          const a1 = paramNames.indexOf(p1);
+          const a2 = paramNames.indexOf(p2);
+          if (a1 < 0 || a2 < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 (${p1}, ${p2}) 不在形参表 [${paramNames.join(", ")}] 中`);
+          rules.push({ kind: "index_lt_len", argIndex: a1, paramName: p1 });
+          rules.push({ kind: "index_lt_len", argIndex: a2, paramName: p2 });
+        } else if ((m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*self\.cap\(\)$/.exec(body)) !== null && m[1] === m[2]) {
+          const pName = m[1]!;
+          const argIndex = paramNames.indexOf(pName);
+          if (argIndex < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 ${pName} 不在形参表 [${paramNames.join(", ")}] 中`);
+          rules.push({ kind: "index_lt_cap", argIndex, paramName: pName });
+        } else if (
+          (m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*self\.cap\(\)\s*&&\s*0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<\s*self\.cap\(\)$/.exec(body)) !== null &&
+          m[1] === m[2] &&
+          m[3] === m[4]
+        ) {
+          const p1 = m[1]!;
+          const p2 = m[3]!;
+          const a1 = paramNames.indexOf(p1);
+          const a2 = paramNames.indexOf(p2);
+          if (a1 < 0 || a2 < 0) throw new Error(`builtin-sync：${key} 的 requires 参数 (${p1}, ${p2}) 不在形参表 [${paramNames.join(", ")}] 中`);
+          rules.push({ kind: "index_lt_cap", argIndex: a1, paramName: p1 });
+          rules.push({ kind: "index_lt_cap", argIndex: a2, paramName: p2 });
         } else if ((m = /^0\s*<=\s*([A-Za-z_]\w*)\s*&&\s*([A-Za-z_]\w*)\s*<=\s*self\.len\(\)$/.exec(body)) !== null && m[1] === m[2]) {
           const pName = m[1]!;
           const argIndex = paramNames.indexOf(pName);
@@ -1016,6 +1059,7 @@ export function generateBuiltinsTs(reg: ParsedBuiltinRegistry): string {
     "  | { readonly kind: \"size_nonneg_unbounded\"; readonly argIndex: number; readonly paramName: string }",
     "  | { readonly kind: \"index_lt_len\"; readonly argIndex: number; readonly paramName: string }",
     "  | { readonly kind: \"index_le_len\"; readonly argIndex: number; readonly paramName: string }",
+    "  | { readonly kind: \"index_lt_cap\"; readonly argIndex: number; readonly paramName: string }",
     "  | { readonly kind: \"slice_start_len\"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string }",
     "  | { readonly kind: \"float_le\"; readonly lhsIndex: number; readonly rhsIndex: number; readonly lhsParam: string; readonly rhsParam: string }",
     "  | { readonly kind: \"slice_len_ge_self_utf8\"; readonly argIndex: number; readonly paramName: string };",
@@ -1086,7 +1130,7 @@ const FIXED_WIDTH_ONLY_METHODS: ReadonlySet<string> = new Set([
 ]);
 
 const DROPS_REQUIRED_JNI_HOSTS: ReadonlySet<string> = new Set(["Vec", "SlotBuf", "Nullable", "Array"]);
-const STRING_FAMILY_HOSTS: ReadonlySet<string> = new Set(["String", "str", "literal"]);
+const STRING_FAMILY_HOSTS: ReadonlySet<string> = new Set(["String", "str", "literal", "ArenaStr"]);
 
 /** 非 syntax 属性承载的内部宿主名映射（其余 type_ctor / ref_ctor 统一从 `@builtin(syntax = ...)` 推导，消除平行表） */
 const NON_SYNTAX_HOST_REMAP: Readonly<Record<string, string>> = {
@@ -1794,6 +1838,13 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
       } else if (op === "slice_range") {
         if (!retViewOp) violations.push(`${fileName}: ${bopLabel} 缺少必填键 ret_view`);
         if (!fault) violations.push(`${fileName}: ${bopLabel} 缺少必填键 fault`);
+        if (retViewOp === "none") {
+          if (meta?.kind !== "ref_ctor") {
+            violations.push(`${fileName}: 非 ref_ctor 类型 ${bopLabel} 不得标 ret_view = "none"`);
+          }
+        } else if (meta?.kind === "ref_ctor") {
+          violations.push(`${fileName}: ref_ctor 类型 ${bopLabel} 必须标 ret_view = "none"`);
+        }
         if (isViewHost && retViewOp === "selfPlace") {
           violations.push(`${fileName}: View 类型 ${bopLabel} 不得标 ret_view = "selfPlace"（应为 "selfIn"）`);
         }

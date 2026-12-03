@@ -1,0 +1,37 @@
+// case: E0339-P62
+// spec: surface/02 §4.3 + D341（P4b 正例）：BUILTIN_HOSTS（String / str / i64）通过外挂 Trait 调用未覆写默认方法放行
+// expect: -
+// mode: run
+// milestone: M5
+
+trait TagExt {
+  fn base_tag(self) -> i64
+  fn doubled_tag(self) -> i64 {
+    return self.base_tag() * 2
+  }
+}
+
+impl TagExt for i64 {
+  fn base_tag(self) -> i64 {
+    return self + 1
+  }
+}
+
+impl TagExt for str {
+  fn base_tag(self) -> i64 {
+    return self.len().as<i64>()
+  }
+}
+
+impl TagExt for String {
+  fn base_tag(self) -> i64 {
+    return self.len().as<i64>()
+  }
+}
+
+pub fn good() -> i64 {
+  val n: i64 = 10
+  val lit: str = "abc"
+  val s: String = String.from_str("abcd")
+  return n.doubled_tag() + lit.doubled_tag() + s.doubled_tag()
+}

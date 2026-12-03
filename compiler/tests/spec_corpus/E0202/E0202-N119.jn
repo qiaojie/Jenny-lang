@@ -1,0 +1,22 @@
+// case: E0202-N119
+// spec: core/03 §3.2（P-37 / D337，固化 r03 闭包捕获初值支）：fn[ev = r[0].as_slice()]() 捕获 elemFrozen 子视图存活期经 s 覆写报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn replace_elem(mut s: []Vec<i64>) {
+  var empty: Vec<i64> = Vec.new()
+  s[0] = own empty
+}
+
+fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(99)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val r: []Vec<i64> = outer.as_slice()
+  val f: fn() -> i64 = fn[ev = r[0].as_slice()]() -> i64 { return ev[0] }
+  var s: []Vec<i64> = outer.as_slice()
+  replace_elem(mut s)
+  return f()
+}

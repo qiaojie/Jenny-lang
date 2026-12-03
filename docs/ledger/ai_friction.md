@@ -25,3 +25,4 @@
   3. **收口出口**：`Wave 1A` 结束复盘时，凭 `std_telemetry` 实测数据决定维持现行低心智跟随规则，还是切为严格 Rust 式 `as_slice(!ro)` / `as_mut_slice` 分离。
 - **状态轨迹**：
   - 2026-12-02：观察中（随 `P-37` `P37-Q1` 拍板立项，纳入 `Builtin-Prep-3` 诊断提示与 `Orch-Std-4` / `Wave 1A` 遥测观察清单）
+  - → 2026-12-03：观察中（`T-20261202-builtin-prep-3` 已落地 `Vec`/`[N]T.as_mut_slice(mut self)`、`rootPath` 穿透与 `mut v.as_slice()` 精确 `E0106` `fixRecipe`“请改写为 `mut v.as_mut_slice()`”，由 `E0106-N82`、`E0106-P25` 及 `exec_tests` #180 锁定；保持观察中待 `Orch-Std-4` / `Wave 1A` 实跑数据复盘）

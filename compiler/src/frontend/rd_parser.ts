@@ -1828,7 +1828,12 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
         if (k === "elem_mode") {
           if (v !== "trifurcate" && v !== "value") return `非法 elem_mode 值 "${v}"（仅限 "trifurcate" | "value"）`;
         } else if (k === "ret_view") {
-          if (v !== "selfIn" && v !== "selfPlace" && v !== "static") return `非法 ret_view 值 "${v}"（仅限 "selfIn" | "selfPlace" | "static"）`;
+          const allowNone = op === "slice_range";
+          if (v !== "selfIn" && v !== "selfPlace" && v !== "static" && !(allowNone && v === "none")) {
+            return allowNone
+              ? `非法 ret_view 值 "${v}"（仅限 "selfIn" | "selfPlace" | "static" | "none"）`
+              : `非法 ret_view 值 "${v}"（仅限 "selfIn" | "selfPlace" | "static"）`;
+          }
         } else if (k === "fault" || k === "utf8_boundary_fault") {
           if (v.length === 0) return `\`${k}\` 值不能为空`;
         } else if (k === "drops") {

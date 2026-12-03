@@ -1,0 +1,16 @@
+// expect: -
+// run: good=pass
+module case
+import case.a
+pub fn good() -> i64 {
+  var arr: [3]i64 = [1, 2, 3]
+  var s: []i64 = arr.as_mut_slice()
+  s.swap(0, 2)
+  s[1] = 100
+  assert(arr[0] == 3)
+  assert(arr[1] == 100)
+  assert(arr[2] == 1)
+  assert(s[0] == 3)
+  assert(arr.total() == 104)
+  return arr.total()
+}

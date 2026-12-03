@@ -1,0 +1,15 @@
+```jenny_decl
+module case.ext
+
+pub trait SliceExt<T> {
+  pub fn has_item(self, x: T) -> bool
+  pub fn tail_opt(self) -> []? T
+  pub fn zero_first(mut self, v: T)
+}
+
+impl<T: Eq> SliceExt<T> for []T {
+  pub fn has_item(self, x: T) -> bool
+  pub fn tail_opt(self) -> []? T
+  pub fn zero_first(mut self, v: T)
+}
+```

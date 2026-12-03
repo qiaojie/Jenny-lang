@@ -1,0 +1,18 @@
+// expect: -
+// run: bad=STALE_REF
+// D367（基线既有）：只读切片形参 r 与 mut 切片形参 s 同源别名传入同一调用，被调方内 r[0] 元素视图 + s[0] 覆写 → check 零诊断、run [STALE_REF]
+fn g(r: []Vec<i64>, mut s: []Vec<i64>) -> i64 {
+  val ev: []i64 = r[0].as_slice()
+  var e: Vec<i64> = Vec.new()
+  s[0] = own e
+  return ev[0]
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val r: []Vec<i64> = outer.as_slice()
+  var s: []Vec<i64> = outer.as_slice()
+  return g(r, mut s)
+}

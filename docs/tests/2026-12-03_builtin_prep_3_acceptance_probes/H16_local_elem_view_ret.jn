@@ -1,0 +1,8 @@
+// expect: E0207
+fn leak() -> []i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(1)
+  var v: Vec<Vec<i64>> = Vec.new()
+  v.push(own inner)
+  return v.as_slice()[0].as_slice()
+}

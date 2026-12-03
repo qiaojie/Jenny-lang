@@ -883,6 +883,7 @@ export type GenBuiltinPrecond =
   | { readonly kind: "size_nonneg_unbounded"; readonly argIndex: number; readonly paramName: string }
   | { readonly kind: "index_lt_len"; readonly argIndex: number; readonly paramName: string }
   | { readonly kind: "index_le_len"; readonly argIndex: number; readonly paramName: string }
+  | { readonly kind: "index_lt_cap"; readonly argIndex: number; readonly paramName: string }
   | { readonly kind: "slice_start_len"; readonly startIndex: number; readonly lenIndex: number; readonly startParam: string; readonly lenParam: string }
   | { readonly kind: "float_le"; readonly lhsIndex: number; readonly rhsIndex: number; readonly lhsParam: string; readonly rhsParam: string }
   | { readonly kind: "slice_len_ge_self_utf8"; readonly argIndex: number; readonly paramName: string };
@@ -933,6 +934,36 @@ export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEnt
         "lenIndex": 1,
         "startParam": "start",
         "lenParam": "len"
+      }
+    ],
+    "ownArgs": []
+  },
+  "Slice.swap": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "i"
+      },
+      {
+        "kind": "index_lt_len",
+        "argIndex": 1,
+        "paramName": "j"
+      }
+    ],
+    "ownArgs": []
+  },
+  "Array.swap": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "i"
+      },
+      {
+        "kind": "index_lt_len",
+        "argIndex": 1,
+        "paramName": "j"
       }
     ],
     "ownArgs": []
@@ -1019,12 +1050,54 @@ export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEnt
     ],
     "ownArgs": []
   },
+  "Vec.swap": {
+    "rules": [
+      {
+        "kind": "index_lt_len",
+        "argIndex": 0,
+        "paramName": "i"
+      },
+      {
+        "kind": "index_lt_len",
+        "argIndex": 1,
+        "paramName": "j"
+      }
+    ],
+    "ownArgs": []
+  },
   "SlotBuf.new": {
     "rules": [
       {
         "kind": "size_alloc",
         "argIndex": 0,
         "paramName": "cap"
+      }
+    ],
+    "ownArgs": []
+  },
+  "SlotBuf.set": {
+    "rules": [
+      {
+        "kind": "index_lt_cap",
+        "argIndex": 0,
+        "paramName": "idx"
+      }
+    ],
+    "ownArgs": [
+      1
+    ]
+  },
+  "SlotBuf.swap_slots": {
+    "rules": [
+      {
+        "kind": "index_lt_cap",
+        "argIndex": 0,
+        "paramName": "i"
+      },
+      {
+        "kind": "index_lt_cap",
+        "argIndex": 1,
+        "paramName": "j"
       }
     ],
     "ownArgs": []
@@ -10280,6 +10353,41 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   },
   {
     "host": "[]T",
+    "name": "swap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "j",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < self.len() && 0 <= j && j < self.len()",
+      "ensures self.len() == old(self.len())"
+    ],
+    "specRef": "`surface/03 §2`, `core/01 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "[]T",
     "name": "to_string",
     "status": "`现行`",
     "stage": 1,
@@ -10423,6 +10531,42 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   },
   {
     "host": "[N]T",
+    "name": "swap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "j",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < self.len() && 0 <= j && j < self.len()",
+      "ensures self.len() == old(self.len())"
+    ],
+    "specRef": "`core/01 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "[N]T",
     "name": "iterate",
     "status": "`现行`",
     "stage": 1,
@@ -10486,6 +10630,65 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
       "ensures result.len() == N"
     ],
     "specRef": "`core/01 §2`, `P-25`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "[N]T",
+    "name": "as_mut_slice",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "[]T",
+    "retErr": null,
+    "retView": "selfPlace",
+    "contracts": [
+      "ensures result.len() == N"
+    ],
+    "specRef": "`core/01 §2`, `core/02 §3.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "[N]T",
+    "name": "swap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T",
+      "const N: isize"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "j",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < N && 0 <= j && j < N"
+    ],
+    "specRef": "`core/01 §2`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -12426,6 +12629,72 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   },
   {
     "host": "Vec",
+    "name": "as_mut_slice",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "vec.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "[]T",
+    "retErr": null,
+    "retView": "selfPlace",
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`surface/03 §2`, `core/02 §3.5`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "Vec",
+    "name": "swap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "vec.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "j",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < self.len() && 0 <= j && j < self.len()",
+      "ensures self.len() == old(self.len())"
+    ],
+    "specRef": "`surface/03 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "Vec",
     "name": "to_string",
     "status": "`现行`",
     "stage": 1,
@@ -12628,6 +12897,111 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "retView": null,
     "contracts": [
       "ensures self.len() <= old(self.len())"
+    ],
+    "specRef": "`surface/03 §3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "SlotBuf",
+    "name": "set",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "idx",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "item",
+        "mode": "own",
+        "ty": "T"
+      }
+    ],
+    "retOk": "T?",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= idx && idx < self.cap()",
+      "ensures self.len() <= self.cap()"
+    ],
+    "specRef": "`surface/03 §3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "SlotBuf",
+    "name": "swap_slots",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "j",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < self.cap() && 0 <= j && j < self.cap()",
+      "ensures self.len() == old(self.len())"
+    ],
+    "specRef": "`surface/03 §3`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "SlotBuf",
+    "name": "clear",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "slots.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {
+      "T": [
+        "NonView"
+      ]
+    },
+    "isAssocFn": false,
+    "recvMode": "mut",
+    "params": [],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures self.len() == 0 && self.cap() == old(self.cap())"
     ],
     "specRef": "`surface/03 §3`",
     "isTargetAlias": false,

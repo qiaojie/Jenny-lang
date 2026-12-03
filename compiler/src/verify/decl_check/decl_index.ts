@@ -247,7 +247,14 @@ export function buildIndex(
         if (implFilter !== undefined && !implFilter(f, d)) continue;
         // S1.3：impl Trait for Type 的方法归在具体类型名下（与 desugar implOwner 同口径）；目标节点上的身份键随合成节点带过去
         const ownerT = d.forType ?? ({ kind: "TypeName", path: d.target.path, segArgs: d.target.segArgs, declKey: d.target.declKey, declSegs: d.target.declSegs } as TypeExpr);
-        const owner = ownerT.kind === "TypeName" ? nomName(ownerT) : nomName(d.target);
+        const owner =
+          ownerT.kind === "TypeName"
+            ? nomName(ownerT)
+            : ownerT.kind === "TypeSlice"
+              ? "[]T"
+              : ownerT.kind === "TypeArray"
+                ? "[N]T"
+                : nomName(d.target);
         for (const m of d.members) {
           if (m.kind === "ConstDecl") {
             idx.constDecls.set(`${owner}.${m.name}`, m);
@@ -418,7 +425,14 @@ export function buildIndex(
     for (const e of idx.implEntities) {
       const isBp = isJniEnt(e);
       const pk = pairKeyOf(e);
-      const owner = e.forType.kind === "TypeName" ? nomName(e.forType) : nomName(e.decl.target);
+      const owner =
+        e.forType.kind === "TypeName"
+          ? nomName(e.forType)
+          : e.forType.kind === "TypeSlice"
+            ? "[]T"
+            : e.forType.kind === "TypeArray"
+              ? "[N]T"
+              : nomName(e.decl.target);
       const provs: ImplProvider[] = [];
       const ownFns = new Set<string>();
       for (const m of e.decl.members) {

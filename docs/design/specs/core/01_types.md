@@ -115,9 +115,9 @@
 
 | 类型 | 布局 | 语义 |
 | :--- | :--- | :--- |
-| `[N]T` | `N * sizeof(T)`，内联于栈/结构体 | 编译期定长（内部关联 `Array<T, const N: isize>`，要求编译期常量 $N \ge 0$，`E0344`）；字面量 `[1,2,3]`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`（§2.1）；与 C 数组 1:1；经 `.as_slice()` 或 `a[i..j]` 显式取借用切片视图 `[]T`（不隐式降级） |
-| `[]T` | `2P`（64 位 16B）`{ data: ptr<T>, len_and_tag: usize }`（S1-PATCH-9） | 借用切片视图，`IsView` 为真，公开 `len(self) -> isize`，规则见 03 卷 |
-| `Vec<T>` | `3P`（64 位 24B）`{ data: ptr<T>, len: isize, cap: isize }`（S1-PATCH-1 & `P-17`：`len/cap` 统一有符号平台字长 `isize`，32/64 位自适应且杜绝 `len-4` 无符号回绕击穿守卫） | 动态扩容，契约 `0 <= len && len <= cap`；`UniqueMove` |
+| `[N]T` | `N * sizeof(T)`，内联于栈/结构体 | 编译期定长（内部关联 `Array<T, const N: isize>`，要求编译期常量 $N \ge 0$，`E0344`）；字面量 `[1,2,3]`、数组构造 `[3]i64 { 1, 2, 3 }` / `[256]u8 { fill: 0 }`（§2.1）；与 C 数组 1:1；经 `.as_slice()`、`.as_mut_slice()` 或 `a[i..j]` 显式取借用切片视图 `[]T`（不隐式降级；经切片写元素或 `swap` 同步回写原数组，`P-37` / `D336`），支持 `swap(mut self, i, j)` |
+| `[]T` | `2P`（64 位 16B）`{ data: ptr<T>, len_and_tag: usize }`（S1-PATCH-9） | 借用切片视图，`IsView` 为真，公开 `len(self) -> isize`、`swap(mut self, i, j)`，规则见 03 卷 |
+| `Vec<T>` | `3P`（64 位 24B）`{ data: ptr<T>, len: isize, cap: isize }`（S1-PATCH-1 & `P-17`：`len/cap` 统一有符号平台字长 `isize`，32/64 位自适应且杜绝 `len-4` 无符号回绕击穿守卫） | 动态扩容，契约 `0 <= len && len <= cap`；`UniqueMove`；提供 `.as_slice()` / `.as_mut_slice()` / `.swap(i, j)`（`P-37`） |
 
 **下标访问三级模型**：
 

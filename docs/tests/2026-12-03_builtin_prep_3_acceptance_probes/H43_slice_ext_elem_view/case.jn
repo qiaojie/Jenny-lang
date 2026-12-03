@@ -1,0 +1,15 @@
+// expect: E0202
+module case
+import case.a.{FirstView}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val r: []Vec<i64> = outer.as_slice()
+  val ev: []i64 = r.first_view()
+  var s: []Vec<i64> = outer.as_slice()
+  var e: Vec<i64> = Vec.new()
+  s[0] = own e
+  return ev[0]
+}

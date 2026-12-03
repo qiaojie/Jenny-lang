@@ -1,0 +1,14 @@
+// case: E0211-N112
+// spec: core/02 §4.3 + D335（r01c）：从内联临时切片 outer.as_slice()[0] 拷贝非 Copy 元素 Vec<i64> 须报 E0211（与 r[0] / outer[0] 一致）
+// expect: E0211
+// mode: run
+// milestone: M5
+
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(42)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val item: Vec<i64> = outer.as_slice()[0]
+  return item[0]
+}

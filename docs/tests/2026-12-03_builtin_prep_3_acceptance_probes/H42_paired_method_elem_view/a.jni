@@ -1,0 +1,9 @@
+```jenny_decl
+module case.a
+
+pub struct Picker { pub k: i64 }
+
+impl Picker {
+  pub fn pick(self, r: []Vec<i64>) -> []i64
+}
+```

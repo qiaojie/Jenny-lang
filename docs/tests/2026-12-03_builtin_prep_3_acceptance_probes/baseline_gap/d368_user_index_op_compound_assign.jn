@@ -1,0 +1,26 @@
+// expect: -
+// run: a1=pass a2=assert
+// D368（基线既有）：用户 @operator("[]") + @operator("[]=") 宿主上复合赋值 s[0] += 2 运行期不回写（a2 断言失败，期望 3 实得 1）
+struct RW { inner: Vec<i64> }
+impl RW {
+  @operator("[]")
+  fn idx(self, i: isize) -> i64 { return self.inner[i] }
+  @operator("[]=")
+  fn set_idx(mut self, i: isize, v: i64) { self.inner[i] = v }
+}
+pub fn a1() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s = RW { inner: own v }
+  s[0] = 5
+  assert(s[0] == 5)
+  return 0
+}
+pub fn a2() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s = RW { inner: own v }
+  s[0] += 2
+  assert(s[0] == 3)
+  return 0
+}

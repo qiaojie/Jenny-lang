@@ -362,7 +362,7 @@ function referencedKeys(files: readonly unknown[]): Set<string> {
     seen.add(v);
     if (Array.isArray(v)) { for (const x of v) walk(x); return; }
     const o = v as { kind?: unknown; declKey?: unknown };
-    if (typeof o.declKey === "string" && (o.kind === "TypeName" || o.kind === "IdentExpr")) out.add(o.declKey);
+    if (typeof o.declKey === "string" && (o.kind === "TypeName" || o.kind === "IdentExpr" || o.kind === "FieldExpr")) out.add(o.declKey);
     for (const k of Object.keys(o)) if (!NON_CHILD_KEYS.has(k)) walk((o as Record<string, unknown>)[k]);
   };
   for (const f of files) walk((f as { items?: unknown }).items);
@@ -373,8 +373,9 @@ function referencedKeys(files: readonly unknown[]): Set<string> {
 function implOwner(d: ImplDecl): string {
   const f = d.forType;
   if (f !== null && f.kind === "TypeName") return nomName(f);
-  // 切片没有名义头。运行期 recvNode 用 "[]"，impl 必须登记在同一个头上才能分派。
+  // 切片与定长数组没有名义头。运行期 recvNode 分别用 "[]" / "arr"，impl 必须登记在同一个头上才能分派（D341）。
   if (f !== null && f.kind === "TypeSlice") return "[]";
+  if (f !== null && f.kind === "TypeArray") return "arr";
   return nomName(d.target);
 }
 
@@ -3008,7 +3009,7 @@ export class JsGen {
       else if (seg.kind === "index") {
         const r = this.resolveType(ty);
         ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
-          : r.kind === "TypeName" && nomName(r) === "Vec" ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
       } else if (seg.kind === "deref") {
         const r = ty === null ? null : this.resolveType(ty);
         ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;
@@ -4832,8 +4833,21 @@ export class JsGen {
     return `rt.scalarConst(${JSON.stringify(owner)}, ${JSON.stringify(constName)}, ${this.site(span)})`;
   }
 
-  /** E.V（单元变体）、关联常量、标量关联常量与类型名作首段的路径 */
+  /** E.V（单元变体）、关联常量、标量关联常量、跨模块函数值（mod.fn）与类型名作首段的路径 */
   private staticPath(e: Extract<Expr, { kind: "FieldExpr" }>): { code: string; isPlace: boolean } | null {
+    // D341：跨模块限定函数名作一等函数值（`mod.fn` 及泛型 `mod.fn` 按作值点注解补前导）
+    if (e.declKey !== undefined) {
+      const f = this.fns.get(unameOfKey(e.declKey));
+      if (f !== undefined) {
+        const tps = this.effectiveTypeParams(f.decl, this.contracts.get(f.owner === null ? f.decl.name : `${f.owner}.${f.decl.name}`));
+        if (tps.length > 0) {
+          const lead = this.genericFnLead(f, tps, e, this.site(e.span));
+          if (typeof lead === "string") return { code: lead, isPlace: false };
+          return { code: this.tmp(`((...$a) => ${f.js}(${[...lead, "...$a"].join(", ")}))`), isPlace: false };
+        }
+        return { code: f.js, isPlace: false };
+      }
+    }
     // 拥有者：非局部的标识符（`E.V`），或解析器写了身份的模块限定类型（`aj.E.V`，台账 D66；别名可以不等于模块名）
     const so = this.staticOwnerOf(e.target);
     if (so === null) return null;
@@ -5215,7 +5229,14 @@ export class JsGen {
       if (recvTy?.kind === "TypeRef" && (recvTy.ctor === "heap" || (isStrongGc(recvTy) && !isGcRefBuiltinMethod(c.name)))) {
         recvTy = this.resolveType(recvTy.inner);
       }
-      key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(nomName(recvTy)) : null;
+      key =
+        recvTy?.kind === "TypeName"
+          ? this.resolveOwnerName(nomName(recvTy))
+          : recvTy?.kind === "TypeSlice"
+            ? "[]"
+            : recvTy?.kind === "TypeArray"
+              ? "arr"
+              : null;
     }
     if (key === null) return null;
     const infos = this.methods.get(key)?.get(c.name);
@@ -5709,7 +5730,14 @@ export class JsGen {
       ) {
         recvTy = this.resolveType(recvTy.inner);
       }
-      key = recvTy?.kind === "TypeName" ? this.resolveOwnerName(nomName(recvTy)) : null;
+      key =
+        recvTy?.kind === "TypeName"
+          ? this.resolveOwnerName(nomName(recvTy))
+          : recvTy?.kind === "TypeSlice"
+            ? "[]"
+            : recvTy?.kind === "TypeArray"
+              ? "arr"
+              : null;
     }
     if (key === null) return null;
     const decl = this.methods.get(key)?.get(c.name)?.[0]?.decl;
@@ -6121,7 +6149,7 @@ export class JsGen {
         let r = this.resolveType(ty);
         while (r !== null && (r.kind === "TypeNullable" || r.kind === "TypeRef")) r = this.resolveType(r.inner);
         ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
-          : r.kind === "TypeName" && nomName(r) === "Vec" ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
       } else if (seg.kind === "deref" || seg.kind === "PlaceCall") {
         let r = this.resolveType(ty);
         if (seg.kind === "deref" && r !== null && r.kind === "TypeNullable") r = this.resolveType(r.inner);
@@ -6490,7 +6518,7 @@ export class JsGen {
       else if (seg.kind === "index") {
         const r = this.resolveType(ty);
         ty = r === null ? null : r.kind === "TypeArray" || r.kind === "TypeSlice" ? r.elem
-          : r.kind === "TypeName" && nomName(r) === "Vec" ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
+          : r.kind === "TypeName" && (nomName(r) === "Vec" || nomName(r) === "SlotBuf") ? (r.segArgs[r.segArgs.length - 1]?.[0] ?? null) : null;
       } else if (seg.kind === "deref") {
         const r = this.resolveType(ty);
         ty = r !== null && r.kind === "TypeRef" ? (this.resolveType(r.inner) ?? r.inner) : null;

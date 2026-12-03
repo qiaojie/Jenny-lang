@@ -291,6 +291,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | `borrow(mut)` guard 解引用（`*g`）【vNext】 | guard 之后仍为所有权路径 | guard 绑定为 `var`、`mut` 或 `own` | guard 覆盖的位置 |
 | 拥有型临时 `f().f`、`T{...}.f` | `Temp_stmt` 根 + 所有权边 | 只对当前语句内的临时写入 | 临时位置 |
 | 内建位置调用 `a.get_mut()?`【vNext】 | guard 临时根，其后可接字段 / 下标 | 仅内建白名单（句柄与 `arena(mut)`），成功才形成可写位置或 `mut self` 接收者 | guard 覆盖的位置 |
+| 内建可写切片借用 `v.as_mut_slice()` / `a.as_mut_slice()`（`P-37` Q1=1A） | 穿透至接收者根 + 切片索引边 | 接收者为可写 `Vec<T>` / `[N]T`（需 `mut self`，只读宿主报 `E0106`）；直传 `mut v.as_mut_slice()` 按宿主位置参与调用内 `mut×mut` 与 `read×mut` 排他检查（冲突报 `E0106`）；`as_slice()` 仍为普通视图方法，不作 `mut` 实参位置穿透 | 宿主元素视图 |
 
 **不允许**：任意用户函数、`dyn` / `fn` 调用或普通方法返回可写位置；经只读视图、`borrow T`、只读 `arena T` 或只读绑定（未穿过 `gc` 共享边的全所有权路径）形成可写位置；把 `drop` 的操作数规则外推为一般位置规则（`drop` 仍只收局部绑定或 `self`）。`own`、部分移出与容器 drain 仍受 §3.3 约束。内建位置调用作左值前缀的文法随 next/00 `LValue` 落地（M-K8-02）。
 
@@ -350,6 +351,8 @@ core/04 §6 的 `if err is IoError.TimedOut(t) { …; raise err }` 因此合法�
 3. **弱柄判空不是窄化**（`P20-R10`）：`w != null` / `w == null`（`w: handle T`）只是普通布尔判等，不改变静态类型，也不加窄化锁。
 
 共同推论：借用绑定 $b$ 可作为视图源——对 $b$ 取切片（如 `b.as_str()`）产生的视图，其 $\text{Origin}$ 经 $b$ 追溯到宿主，纳入 03 卷冻结规则。
+
+**元素内容冻结（`elemFrozen`，2026-12-03 `P-37` / `D335`）**：当上述产生点从切片单元素下标 `s[i]`、容器单元素下标（`Vec<T>`、`[N]T`、`SlotBuf<T>` 的 `c[i]`）或 `for` 元素借用（§4.4）建立借用绑定、栈 `dyn` 视图、闭包捕获或经该元素派生的次级视图（如 `r[0].as_slice()`、`outer[0].as_slice()`）时，不仅锁定宿主结构，还使宿主进入 **`elemFrozen`**（元素内容冻结，规则本体见 [core/03 §3.2](./03_views_and_origin.md)）：在该借用或视图存活期间，同时禁止经宿主或其任意别名切片覆写元素、调用 `swap`、写元素字段/调 `mut self` 方法，或以 `mut` 交出切片/元素（含 `mut` 闭包捕获，§4.6），违者统一报 **`E0202_VIEW_INVALIDATION`**。仅读取 `TrivialCopy` 标量值拷贝（如 `val before = v[0]`）不建立借用或视图，不触发 `elemFrozen`。
 
 **窄化锁（2026-10-22 F8 修订）**：`if p != null` / `guard p != null else` / `p?.` 在窄化区域（then 分支体 / guard 延续 / `?.` 链内）**锁住被窄化位置**——窄化期内对 `p` 的 `own` / `mut` / 重赋值报 `E0202`，机制与路径宿主锁同一条。被窄化位置的路径经过 `gc` 共享边时【vNext】（2026-10-28 落地，M-K3-06；core/00 A9），窄化区间是借用区间：按名锁对别名不完备，由隐式守卫（KA / KB）覆盖，或按 core/05 §12.2 静态消除。
 

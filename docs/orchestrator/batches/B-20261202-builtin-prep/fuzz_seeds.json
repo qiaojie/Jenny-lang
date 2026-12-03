@@ -35,6 +35,24 @@
       "task_id": "T-20261202-builtin-prep-2",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-03T04:58:49.794Z"
+    },
+    {
+      "seed": 598707005,
+      "task_id": "T-20261202-builtin-prep-3",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-03T15:31:00+09:00"
+    },
+    {
+      "seed": 598707006,
+      "task_id": "T-20261202-builtin-prep-3",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-03T06:53:17.215Z"
+    },
+    {
+      "seed": 598707007,
+      "task_id": "T-20261202-builtin-prep-3",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-03T07:31:30.817Z"
     }
   ]
 }

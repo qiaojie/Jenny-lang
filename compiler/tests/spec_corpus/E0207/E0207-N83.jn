@@ -1,0 +1,25 @@
+// case: E0207-N83
+// spec: core/03 §3 + D341：[]T 扩展 Trait 方法返回局部 Vec 切片须被 borrow_cfg / 逃逸分析拦截报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+trait BadSliceExt {
+  fn bad_local_slice(self) -> []i64
+}
+
+impl BadSliceExt for []i64 {
+  fn bad_local_slice(self) -> []i64 {
+    var local: Vec<i64> = Vec.new()
+    local.push(1)
+    return local.as_slice()
+  }
+}
+
+pub fn bad() -> isize {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val s: []i64 = v.as_slice()
+  val bad_s: []i64 = s.bad_local_slice()
+  return bad_s.len()
+}

@@ -1,0 +1,28 @@
+// case: E0202-N134
+// spec: core/03 §3.3（D335 / FC-4 返工锁 destsEf）：包装函数经 mut 去向参数写入 h.e = r[0].as_slice() 并经 FlowImpl.destsEf 传播 !ef，调用方存活期经同源别名切片覆写元素须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+struct H {
+  e: []i64,
+}
+
+fn put(r: []Vec<i64>, mut h: H) {
+  h.e = r[0].as_slice()
+}
+
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  var z: Vec<i64> = Vec.new()
+  z.push(1)
+  var h = H { e: z.as_slice() }
+  put(outer.as_slice(), mut h)
+  var s: []Vec<i64> = outer.as_slice()
+  var e: Vec<i64> = Vec.new()
+  s[0] = own e
+  return h.e[0]
+}

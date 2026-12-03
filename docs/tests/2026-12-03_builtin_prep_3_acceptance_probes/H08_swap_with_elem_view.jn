@@ -1,0 +1,15 @@
+// expect: E0202
+pub fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  var b: Vec<i64> = Vec.new()
+  b.push(2)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own a)
+  outer.push(own b)
+  val r: []Vec<i64> = outer.as_slice()
+  val ev: []i64 = r[0].as_slice()
+  var s: []Vec<i64> = outer.as_slice()
+  s.swap(0, 1)
+  return ev[0]
+}

@@ -1,0 +1,33 @@
+// case: E0202-N123
+// spec: core/02 §4.3 + core/03 §3.2（D335 r04）：ArenaMutSlice.get_mut() 借用元素到 dyn 后原地覆写 m[0] 须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Peek {
+  fn peek(self) -> i64
+}
+
+enum Tag {
+  Pair(i64, i64),
+  Other(i64),
+}
+
+impl Peek for Tag {
+  fn peek(self) -> i64 {
+    if self is Tag.Pair(a, b) {
+      return a + b
+    }
+    return -1
+  }
+}
+
+pub fn bad() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(4096)
+  val ms: arena(mut) []Tag = a.alloc_slice_fill<Tag>(1, Tag.Pair(10, 20))
+  var m: []Tag = ms.get_mut()?
+  val r: []Tag = m
+  val d: dyn Peek = r[0]
+  m[0] = Tag.Other(999)
+  return d.peek()
+}

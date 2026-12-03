@@ -10140,6 +10140,319 @@ fn fault_encode_utf8_small_buf() -> isize {
   assert.deepEqual(ld.rt.leaks(0), [], "Builtin-Prep-2 方法与 char 单测应 0 泄漏");
 });
 
+test("Builtin-Prep-3（P-37 收官）：swap / as_mut_slice / D336 [N]T 双向回写与 UniqueMove 交换", () => {
+  const src = `
+struct Boxed {
+  tag: i64,
+}
+
+fn fill_slice(mut s: []i64, v0: i64, v1: i64) -> void {
+  s[0] = v0
+  s[1] = v1
+}
+
+fn check_d336_and_swap() -> i64 {
+  // p1a: [N]T.as_slice() / .as_mut_slice() 写入与 swap 双向回写原数组
+  var a: [3]i64 = [10, 20, 30]
+  if true {
+    var sa: []i64 = a.as_slice()
+    sa[0] = 100
+    sa.swap(0, 2)
+  }
+  assert(a[0] == 30 && a[1] == 20 && a[2] == 100)
+
+  // p1d: [N]T 区间切片 a[1..3] 写入与 swap 实时回写原数组
+  if true {
+    var sub: []i64 = a[1..3]
+    sub[0] = 777
+    sub.swap(0, 1)
+  }
+  assert(a[1] == 100 && a[2] == 777)
+
+  // p1h: 直传 mut a.as_mut_slice() 与 a.as_mut_slice().swap()
+  fill_slice(mut a.as_mut_slice(), 11, 22)
+  assert(a[0] == 11 && a[1] == 22)
+  a.as_mut_slice().swap(0, 1)
+  assert(a[0] == 22 && a[1] == 11)
+  a.swap(1, 2)
+  assert(a[1] == 777 && a[2] == 11)
+  a.swap(0, 0)
+  assert(a[0] == 22)
+
+  // Vec.swap 与多别名切片同步观察（变异锚点 M3）
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  if true {
+    var sv1: []i64 = v.as_mut_slice()
+    val sv2: []i64 = v.as_slice()
+    sv1.swap(0, 2)
+    assert(sv2[0] == 3 && sv2[2] == 1)
+  }
+  assert(v[0] == 3 && v[2] == 1)
+  v.as_mut_slice().swap(0, 1)
+  assert(v[0] == 2 && v[1] == 3)
+  fill_slice(mut v.as_mut_slice(), 50, 60)
+  assert(v[0] == 50 && v[1] == 60)
+
+  // UniqueMove 元素（heap Boxed）在 Vec / Slice / [N]T 上的 swap（零拷贝、零泄漏）
+  var hv: Vec<heap Boxed> = Vec.new()
+  hv.push(new heap Boxed { tag: 111 })
+  hv.push(new heap Boxed { tag: 222 })
+  hv.swap(0, 1)
+  assert(hv[0].tag == 222 && hv[1].tag == 111)
+  hv.swap(0, 0)
+  assert(hv[0].tag == 222)
+  if true {
+    var hs: []heap Boxed = hv.as_mut_slice()
+    hs.swap(0, 1)
+  }
+  assert(hv[0].tag == 111 && hv[1].tag == 222)
+
+  var ha: [2]heap Boxed = [new heap Boxed { tag: 333 }, new heap Boxed { tag: 444 }]
+  ha.swap(0, 1)
+  assert(ha[0].tag == 444 && ha[1].tag == 333)
+  ha.as_mut_slice().swap(0, 1)
+  assert(ha[0].tag == 333 && ha[1].tag == 444)
+
+  return a[0] + v[0] + hv[0].tag + ha[0].tag
+}
+
+fn fault_vec_swap_oob() -> void {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.swap(0, 1)
+}
+`;
+  const ld = compileChecked(src, "builtin_prep3_swap_d336.jn");
+  const okRes = run(ld, "check_d336_and_swap");
+  assert.equal(okRes.kind, "pass", `${okRes.kind}: ${okRes.detail}`);
+  assert.equal(run(ld, "fault_vec_swap_oob").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.deepEqual(ld.rt.leaks(0), [], "swap / D336 测试应 0 泄漏");
+});
+
+test("Builtin-Prep-3（BG3）：SlotBuf set / swap_slots / clear / 已占用槽读写下标与 HashMap.modify 故障安全", () => {
+  const src = `
+struct Bucket {
+  key: i64,
+  val_num: i64,
+}
+
+impl Bucket {
+  fn add_val(mut self, delta: i64) -> void {
+    self.val_num = self.val_num + delta
+  }
+}
+
+fn bump_bucket(mut b: Bucket) -> void {
+  b.val_num = b.val_num + 10
+}
+
+fn check_slotbuf_ops() -> i64 {
+  var sb: SlotBuf<Bucket> = SlotBuf.new(4)
+  assert(sb.cap() == 4 && sb.len() == 0)
+  // set 空槽返回 null 且 len + 1
+  val old0: Bucket? = sb.set(1, Bucket { key: 10, val_num: 100 })
+  assert(old0 == null && sb.len() == 1 && sb.is_occupied(1))
+  // 已占用槽下标读写、字段修改、mut 方法与 mut 借用
+  assert(sb[1].key == 10 && sb[1].val_num == 100)
+  sb[1].val_num = 105
+  sb[1].add_val(5)
+  bump_bucket(mut sb[1])
+  assert(sb[1].val_num == 120)
+  // set 满槽返回旧值且 len 不变
+  val old1: Bucket? = sb.set(1, Bucket { key: 10, val_num: 200 })
+  if old1 is some(prev) {
+    assert(prev.val_num == 120)
+  } else {
+    assert(false)
+  }
+  assert(sb.len() == 1 && sb[1].val_num == 200)
+  // swap_slots: 占×空、占×占、空×空、i==j 均保持 len 不变
+  sb.swap_slots(1, 3)
+  assert(!sb.is_occupied(1) && sb.is_occupied(3) && sb.len() == 1 && sb[3].val_num == 200)
+  val _old2: Bucket? = sb.set(0, Bucket { key: 20, val_num: 300 })
+  assert(sb.len() == 2)
+  sb.swap_slots(0, 3)
+  assert(sb[0].val_num == 200 && sb[3].val_num == 300 && sb.len() == 2)
+  sb.swap_slots(1, 2)
+  sb.swap_slots(0, 0)
+  assert(sb.len() == 2 && !sb.is_occupied(1) && !sb.is_occupied(2))
+  // 覆写已占用槽
+  sb[0] = Bucket { key: 99, val_num: 400 }
+  assert(sb[0].key == 99 && sb[0].val_num == 400)
+  val sum: i64 = sb[0].val_num + sb[3].val_num
+  // clear 清位保留 cap
+  sb.clear()
+  assert(sb.len() == 0 && sb.cap() == 4 && !sb.is_occupied(0) && !sb.is_occupied(3))
+  return sum
+}
+
+fn fault_empty_slot_read() -> i64 {
+  var sb: SlotBuf<i64> = SlotBuf.new(3)
+  val _o: i64? = sb.set(1, 42)
+  return sb[0]
+}
+
+fn fault_empty_slot_write() -> void {
+  var sb: SlotBuf<i64> = SlotBuf.new(3)
+  sb[0] = 99
+}
+
+fn fault_hashmap_modify_preserves_slot() -> i64 {
+  var sb: SlotBuf<Bucket> = SlotBuf.new(4)
+  val _o: Bucket? = sb.set(2, Bucket { key: 7, val_num: 10 })
+  // 模拟 HashMap.modify 回调内触发除零故障前已就地修改槽字段，不经 take 挪走槽位
+  sb[2].val_num = 55
+  val zero: i64 = 0
+  val _boom: i64 = 1 / zero
+  return sb[2].val_num
+}
+`;
+  const ld = compileChecked(src, "builtin_prep3_slotbuf.jn");
+  const okRes = run(ld, "check_slotbuf_ops");
+  assert.equal(okRes.kind, "pass", `${okRes.kind}: ${okRes.detail}`);
+  assert.equal(run(ld, "fault_empty_slot_read").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(ld, "fault_empty_slot_write").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(ld, "fault_hashmap_modify_preserves_slot").fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld.rt.leaks(0), [], "SlotBuf 原语与故障安全测试应 0 泄漏");
+});
+
+test("Builtin-Prep-3（BG3 GC）：SlotBuf<Entry<i64, gc Node>> set / clear 在 --gc-audit=stress 下零漏根", () => {
+  const src = `
+struct Node {
+  v: i64,
+}
+
+struct Entry {
+  k: i64,
+  node: gc Node,
+}
+
+fn main() -> i64 {
+  var sb: SlotBuf<Entry> = SlotBuf.new(4)
+  val n1: gc Node = new gc Node { v: 10 }
+  val n2: gc Node = new gc Node { v: 20 }
+  val n3: gc Node = new gc Node { v: 30 }
+  val _a: Entry? = sb.set(0, Entry { k: 1, node: n1 })
+  val _b: Entry? = sb.set(2, Entry { k: 2, node: n2 })
+  val old0: Entry? = sb.set(0, Entry { k: 1, node: n3 })
+  var acc: i64 = 0
+  if old0 is some(e) {
+    acc = acc + e.node.v
+  }
+  acc = acc + sb[0].node.v + sb[2].node.v
+  sb.swap_slots(0, 2)
+  acc = acc + sb[0].node.v
+  sb.clear()
+  return acc
+}
+`;
+  const ld = runGcCheckedStress(src, "main", 80n, "builtin_prep3_slotbuf_gc.jn");
+  assert.deepEqual(ld.rt.leaks(0), [], "SlotBuf<Entry<i64, gc Node>> stress 模式应 0 泄漏");
+});
+
+test("Builtin-Prep-3（BG6 前半段）：arena str / arena []T / arena(mut) []T 子切片零拷贝与写回（p2_arena_subslice）", () => {
+  const src = `
+fn check_arena_subslice() -> i64 ! ArenaError {
+  var a: BumpArena = BumpArena.new(4096)
+  val s: arena str = a.alloc_str("hello world")
+  val sub_s: arena str = s[0..5]
+  assert(sub_s.len() == 5)
+  val sv: str = sub_s.get()?
+  assert(sv == "hello")
+
+  var src_v: Vec<i64> = Vec.new()
+  src_v.push(10)
+  src_v.push(20)
+  src_v.push(30)
+  src_v.push(40)
+  val ro: arena []i64 = a.alloc_slice<i64>(src_v.as_slice())
+  val ro_sub: arena []i64 = ro[1..3]
+  assert(ro_sub.len() == 2)
+  val rov: []i64 = ro_sub.get()?
+  assert(rov[0] == 20 && rov[1] == 30)
+
+  val rw: arena(mut) []i64 = a.alloc_slice_mut<i64>(src_v.as_slice())
+  val rw_sub: arena(mut) []i64 = rw[1..3]
+  assert(rw_sub.len() == 2)
+  if true {
+    var m: []i64 = rw_sub.get_mut()?
+    m[0] = 222
+    m[1] = 333
+  }
+  val full_v: []i64 = rw.get()?
+  assert(full_v[0] == 10 && full_v[1] == 222 && full_v[2] == 333 && full_v[3] == 40)
+  return full_v[1] + full_v[2]
+}
+`;
+  const ld = compileChecked(src, "builtin_prep3_arena_subslice.jn");
+  const okRes = run(ld, "check_arena_subslice");
+  assert.equal(okRes.kind, "pass", `${okRes.kind}: ${okRes.detail}`);
+  assert.deepEqual(ld.rt.leaks(0), [], "arena subslice 应 0 泄漏");
+});
+
+test("Builtin-Prep-3（AF1 + D335 验收确认 #2b/#2c）：fixRecipe 定向建议与容器单元素下标 / for 借用 elemFrozen", () => {
+  const af1Dir = mkdtempSync(join(tmpdir(), "jenny-af1-"));
+  try {
+    const af1File = join(af1Dir, "af1.jn");
+    writeFileSync(
+      af1File,
+      `
+fn bump(mut s: []i64) -> void {
+  if s.len() > 0 { s[0] = 1 }
+}
+fn bad() -> void {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  bump(mut v.as_slice())
+}
+`,
+      "utf8",
+    );
+    const af1Res = frontendRun(af1File, true, false);
+    const diags = af1Res.current.segs.flatMap((s) => s.diagnostics);
+    assert.equal(diags.length, 1);
+    assert.equal(diags[0]?.code, "E0106_READONLY_PARAM_MUTATION");
+    assert.ok(
+      diags[0]?.fixRecipe?.includes("as_mut_slice"),
+      `AF1 E0106 诊断应提示改用 as_mut_slice()，实得：${diags[0]?.fixRecipe}`,
+    );
+  } finally {
+    rmSync(af1Dir, { recursive: true, force: true });
+  }
+
+  // 验收确认 #2b：outer[0].as_slice() + 别名切片 replace_elem(mut s) -> E0202
+  const n2b = checkerVerdict({
+    id: "d335_confirm_2b",
+    corpus: "spec_corpus",
+    files: [
+      {
+        name: "c2b.jn",
+        text: `
+fn replace_elem(mut s: []Vec<i64>) -> void {
+  var empty: Vec<i64> = Vec.new()
+  s[0] = own empty
+}
+fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(42)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val ev: []i64 = outer[0].as_slice()
+  var s: []Vec<i64> = outer.as_slice()
+  replace_elem(mut s)
+  return ev[0]
+}
+`,
+      },
+    ],
+    knownGap: false,
+  });
+  assert.ok(n2b.codes.includes("E0202_VIEW_INVALIDATION"), `期望 E0202，实得：${JSON.stringify(n2b.codes)}`);
+});
+
 import { runS28BypassTests } from "./s2_8_bypass_tests.ts";
 runS28BypassTests(test);
 

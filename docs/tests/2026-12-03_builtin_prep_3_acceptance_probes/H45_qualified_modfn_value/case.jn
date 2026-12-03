@@ -1,0 +1,15 @@
+// expect: -
+// run: good=pass
+module case
+import case.a
+import case.a.{twice}
+fn apply(x: i64, f: fn(i64) -> i64) -> i64 { return f(x) }
+pub fn good() -> i64 {
+  val r1: i64 = apply(5, a.twice)
+  val r2: i64 = apply(7, twice)
+  val r3: i64 = apply(9, a.idg)
+  assert(r1 == 10)
+  assert(r2 == 14)
+  assert(r3 == 9)
+  return r1 + r2 + r3
+}

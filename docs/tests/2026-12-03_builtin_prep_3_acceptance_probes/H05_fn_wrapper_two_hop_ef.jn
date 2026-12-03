@@ -1,0 +1,21 @@
+// expect: E0202
+fn first(r: []Vec<i64>) -> []i64 {
+  return r[0].as_slice()
+}
+fn first2(r: []Vec<i64>) -> []i64 {
+  return first(r)
+}
+fn wipe(mut s: []Vec<i64>) {
+  var e: Vec<i64> = Vec.new()
+  s[0] = own e
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val ev: []i64 = first2(outer.as_slice())
+  var s: []Vec<i64> = outer.as_slice()
+  wipe(mut s)
+  return ev[0]
+}

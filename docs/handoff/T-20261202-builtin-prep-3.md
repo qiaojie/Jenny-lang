@@ -89,3 +89,71 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261202-builtin-prep-3` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-03）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 #1 放行：已在基线实测，`val a: Vec<i64> = r[0]` 和 `val b: Vec<i64> = outer[0]` 都报 E0211，只有 `outer.as_slice()[0]` 零诊断漏过；FC-6 对齐到同一口径（core/02 §4.1），按根本解决记录。
+- 确认项 #2 放行，但须同批落实三件事：① core/03 §3.2 / core/02 §4.3 写入的规则须明写覆盖 Vec/[N]T/SlotBuf 单点下标和 for 元素借用，并注明依据（core/02 §4.4 for 冻结公理、core/03 §3.2 路径级冻结扩展、D335 关闭条件），不能只抄 P-37 里“切片表达式”的字面；② 核对线在基线实测到的 `val ev = outer[0].as_slice(); var s = outer.as_slice(); replace_elem(mut s)`（check 零诊断，run 报 [STALE_REF]）须固化为 E0202 反例和执行回归；③ `var s = v.as_slice(); for x in v { s[0] = x }`（i64 元素，基线 check 与 run 都通过）会新增 E0202，须固化为显式反例并写进任务日志的“需留意事项（告知）”。若 impact_scan 显示这次扩展让 library/、benchmarks/ 或存量 spec_corpus 出现新增拒绝，按交接单 §4 停单走 NEED_HUMAN。
+- 确认项 #3 放行：保留原用例 ID 和文件位置，把头注释的 spec 依据改为 P-31 #19 + P-37 Q8=A。N164（读）请改用走通用路径的宿主，例如 `val r: Range<i64> = 0..4; val x: i64 = r[0]`，基线实测报 E0339“类型 `Range` 未实现下标读取运算符 @operator("[]")”；不要用 String——String 单点下标走的是 P-31 #5A 专用文案，测不到“未声明 index_place”这条通用路径。N165 用 `Range<i64>` 写下标，基线实测报 E0339。同步更新 builtins/run_tests.ts:1017 的断言。
+- 确认项 #4 放行：两项都满足 SOP §4.3 的 4 项门槛；mut 捕获补 checkFrozen 的依据是 core/02 §4.6“fn[mut w] 要求 σ(w)==Alive”。两项都单列为连带修复，标注根本解决。
+- FC-9 防误杀：scalars.jni:1361 的 Slice<T> 只声明了 index_place，没有 index_mut_place，因此 checkWritableIndexChain 必须明确排除 TypeSlice / Slice 宿主、[N]T、Vec，以及经 get_mut 得到的 arena 切片。请补正例语料：在 `[]T`、`[N]T`、`Vec<T>` 和已占用的 SlotBuf 上写 `f(mut s[i])`、`s[i].f = v`、`s[i] += 1`、`s[i].mut_m()`，全部不得报 E0339。另把 FC-9 里的笔误“静默外拒绝”改成“拒绝”。
+- impact-predict 补核：p36/r03_slice_ext_slice/ext.jn 和 ext.jni 在基线已报 E0211（ext.jn:17:35）；borrow_cfg/build.ts 的 typeNameOf 补上 "[]T" 后，ext 侧诊断可能变化。r04_slice_ext_array 的 ext.jn/.jni 同理。原型阶段请重跑 impact_scan，有变化就补进 expected_other_change。
+- 撤回变异 M1：设计卡已把内联临时切片的 Origin 穿透收拢到 placeRoots 一处，M1 的刀口应落在 placeRoots 的单点切片下标分支，并同时确认 r01b 和 r01c（some(p) 窄化锁）两条固化用例都变红。
+- FlowImpl 新增的 retEf/destsEf 与 retRo/destsRo 同构，可以接受；请在任务日志的告知节注明 .jnsum（flow_summary.ts）目前不序列化 ro/ef 标记，且现在没有消费方。
+
+---
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施提交：** `063d740e`（代码/规范/真值生成物/语料/单测/提案状态/台账/批次 fuzz 种子）及后续收尾文档提交
+- **任务日志：** [`docs/log/tasks/T-20261202-builtin-prep-3.md`](../log/tasks/T-20261202-builtin-prep-3.md)
+- **核心落地（全部为根本解决，零临时补丁、零平行侧表）：**
+  1. **序列 `swap` / `as_mut_slice`、`AF1` 诊断处方与 `D336` `[N]T` 双向回写（`BG1`、`D336`）**：`vec.jni`/`scalars.jni` 登记并经 `builtin-sync` 同步，`ownership_checker` 穿透 `as_mut_slice` 并为 `mut v.as_slice()` 发出 `AF1` 专属 `E0106` `fixRecipe`，`jrt.ts` 实现 `swapVec`（交换 `Cell.value` + `gen++` 保持外切片同步）/`swapSlice`/`swapArray` 与 `Rec.elemCells` 双向代理写回；
+  2. **`elemFrozen`（`!ef`）根治 `D335`/`D337`**：零平行侧表扩展令牌后缀 `[!ro][!ef]` 与 `FlowImpl.retEf`/`destsEf`，覆盖切片/容器单点下标、`for` 元素借用、`dyn` 擦除、复合包裹、闭包与 `ArenaMutSlice`，补 FC-6 `copyTempSliceIndex`（`E0211`）与连带修复 `fn[mut]` `checkFrozen`，100% 保活 `D233` 正例；
+  3. **`SlotBuf` 已占用槽读写下标（`BG3`）、`D338` 后半与 `arena` `slice_range`（`BG6`）**：`slots.jni` 登记 `set`/`swap_slots`/`clear` 与 `index_place`/`index_mut_place`，`decl_check` 补 `indexElemOf` 与 `checkWritableIndexChain`（FC-9 防误杀），`arena.jni` 开放 `ref_ctor` 专属 `ret_view = "none"` 并登记三类 `slice_range`；
+  4. **`D341` 扩展 Trait 分派与模块函数值**：打通 `[]T`/`[N]T`（含 `const N`）扩展 Trait 全链路、`BUILTIN_HOSTS` 未覆写默认方法（`P4b`）及非泛型/泛型 `mod.fn` 函数值发射；
+  5. **规范、提案与台账同步**：更新 `core/01`、`core/02`、`core/03`、`surface/03`、`next/09`、`next/10`、`P-37` + `proposal/README.md` 与 `BG1`/`BG3`/`BG6`/`D335`～`D338`/`D341`/`BI1`/`AF1` 台账。
+- **关键实测结果（提交态 `063d740e` 导出副本）：**
+  - `regress.ts`：**45 / 45 通过**（`E16` `2974/2974`，`E18` `140 passed`，`E19` `tsc 0 错误`，`E20` `180 passed`，`E26` `56 类 / 3 错误 / 50 常量 / 553 方法`，`E42` `120/120 & 198/198`）；`--catalog`：**310 / 310 一致**；`tools typecheck`：**0 错误**；
+  - `impact_scan`（vs `develop`）：`expected_new_reject` 9/9、`expected_new_accept` 5/5、`expected_other_change` 7/7（含实施期补列 4 份历史只读探针/v2.0 归档），`library/builtin`、`library/std`、`benchmarks/` 与存量 `spec_corpus` **0 预测外变化**；
+  - 双档 `fuzz`（批次种子 `598707005`，`--n 3000`）：默认档与 `--gc-audit=stress` 档均 `2056` 变异体、`341375` 步、健全性缺陷 `0 / 0`、审计缺陷 `0`、R5b `0`；
+  - 导出副本 5 组撤回变异（M1～M5）：**5 / 5 全部精准变红**（M1 使 `E0202-N115`/`N116` 双红）。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-03；验收对象 `ddecaa36`；报告 [`2026-12-03_builtin_prep_3_acceptance.md`](../tests/2026-12-03_builtin_prep_3_acceptance.md)，留出探针 [`2026-12-03_builtin_prep_3_acceptance_probes/`](../tests/2026-12-03_builtin_prep_3_acceptance_probes/)（71 格全部符合）。
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45、`--catalog` 一致、`impact_scan` 0 预测外、新种子 `598707006` fuzz 健全性 0/0、审计 0。
+- **判定依据：** 9 项修复实现正确、均为根本解决；但 `core/03 §3.3` 新增“`elemFrozen` 跨调用传播”（`FlowImpl.retEf` / `destsEf`）撤回后全仓门禁仍绿（验收线变异 V2 / V2b），属漏测（SOP §4 第 3 条）。
+- **返工清单：**
+  1. `spec_corpus/E0202/` 补反例锁 `retEf`（单模块包装返回 `return r[0].as_slice()` + 调用方别名切片写；跨模块限定或成员导入包装各一条）与 `destsEf`（`put(r, mut h)` 内 `h.e = r[0].as_slice()` 后别名切片写）；
+  2. 补正例锁“从只读切片形参返回元素视图”合法（基线误报 `E0207`）并实跑断言；
+  3. 导出副本重做撤回 `retEf`、撤回 `destsEf` 两刀变异，各自让新增用例变红，输出行记入任务日志；
+  4. 任务日志 FC-4 回填与 `D335` 状态轨迹“跨函数”覆盖说法按实补正（台账只追加更正子项），同步 `regression_catalog.md`。
+- **新登记台账（基线既有，不计本单）：** `D367`（🔴 同源读 / `mut` 切片双形参别名致 `[STALE_REF]`，需用户裁定调用点规则）、`D368`（🟡 用户下标算符复合赋值不回写）。
+- **台账 / 提案收尾：** 本轮退回，未追加“已验收”。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **返工提交：** `69c7b989`（4 组新语料 + `D335` 台账追加更正子项）及后续返工收尾文档提交（编译器实现代码零改动）
+- **返工清单逐项闭环：**
+  1. **`retEf` / `destsEf` 跨调用反例锁定**：新增 [`E0202-N132.jn`](../../compiler/tests/spec_corpus/E0202/E0202-N132.jn)（单模块包装返回 `retEf`）、[`E0202-N133/`](../../compiler/tests/spec_corpus/E0202/E0202-N133/case.jn)（跨模块限定 `a.first_view(r)` `retEf` 多文件包语料）与 [`E0202-N134.jn`](../../compiler/tests/spec_corpus/E0202/E0202-N134.jn)（`put(r, mut h)` 去向边 `destsEf`）；
+  2. **合法返回正例锁定**：新增 [`E0207-P37.jn`](../../compiler/tests/spec_corpus/E0207/E0207-P37.jn)（从只读切片形参合法返回 `r[0].as_slice()` 并由 `good()` 实跑断言 `ev.len() == 2 && ev[0] == 42 && ev[1] == 99`，在 `develop` 基线导出副本上实测误报 `E0207`）；
+  3. **导出副本两刀撤回变异全红**：撤回 `ownership_checker.ts:2568` `recordFlowImplEdge` 写 `retEf` 使 `E0202-N132` 与 `E0202-N133` 双双报“缺 `E0202`”（`run 2/4`）；撤回 `:2584` 写 `destsEf` 使 `E0202-N134` 报“缺 `E0202`”（`run 3/4`），精确输出行已写入任务日志；
+  4. **文档与台账按实补正**：更新任务日志 FC-4 回填并追加返工实测记录，在 `docs/ledger/compiler.md` `D335` 轨迹末尾只追加更正子项，并同步 `regression_catalog.md`。
+- **返工实测（提交 `69c7b989` 独立导出副本）：** `regress.ts` **45 / 45 通过**（`E16` 共 3000 条、`run 2978/2978` 通过，`E23` 接受且干净 629 / 拒绝且违例 312 / 健全性缺陷 0/0，`E34` 3085 单元 / 接受 874 / capability 0），`--catalog` **310 / 310 一致**。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-03；验收对象 `8fe712f3`；报告 [`2026-12-03_builtin_prep_3_acceptance_rework.md`](../tests/2026-12-03_builtin_prep_3_acceptance_rework.md)。
+- **复核要点：** 返工补入 `E0202-N132`/`N133`/`N134` 与 `E0207-P37`，验收线独立复做撤回 `retEf`、撤回 `destsEf`、撤回切片下标取 `Origin` 三刀均变红；首轮 71 格留出探针复跑全部符合；主控 `regress --full --with-cli` 45/45、`impact_scan` 0 预测外、fuzz 种子 `598707007` 健全性 0/0。
+- **收尾：** `BG1`/`BG3`/`BG6`/`D335`～`D338`/`D341` 追加“已验收（根本）”；`P-37` 卷首与提案总表追加“已验收”；`AF1` 观察中、`BI1` 开放不变；`D367`、`D368`（基线既有）仍开放待排期。

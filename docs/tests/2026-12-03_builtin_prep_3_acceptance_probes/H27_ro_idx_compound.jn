@@ -1,0 +1,13 @@
+// expect: E0339
+struct RO { inner: Vec<i64> }
+impl RO {
+  @operator("[]")
+  fn idx(self, i: isize) -> i64 { return self.inner[i] }
+}
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s = RO { inner: own v }
+  s[0] += 5
+  return s[0]
+}

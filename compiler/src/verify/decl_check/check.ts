@@ -97,6 +97,7 @@ import {
   typeHostNameOf,
   resolveAssignTarget,
   knownName,
+  modFnOf,
   variantOf,
   errReportedAt,
   checkFieldVisible,
@@ -268,6 +269,100 @@ export function fenceRootInfo(dc: DeclCheckCtx, e0: Expr, env: ReadonlyMap<strin
   return null;
 }
 
+/**
+ * D338 后半段（设计卡 FC-9，变异锚点 M5）：检查下标宿主类型是否支持可写下标（`@operator("[]=")` 或内建可写宿主）。
+ * 显式排除 `[]T`（`Slice` 仅声明 `index_place`）、`[N]T`、`Vec<T>`、`SlotBuf<T>` 与 `arena` 切片，防止误杀合法内建可写下标。
+ */
+function checkWritableIndexHost(dc: DeclCheckCtx, hostTy0: TypeExpr | null, span: SourceSpan): void {
+  if (hostTy0 === null || hostTy0 === OPAQUE) return;
+  const exp0 = expandTypeAlias(dc, hostTy0) ?? hostTy0;
+  if (isArenaRef(exp0)) return;
+  const bt =
+    exp0.kind === "TypeRef" && (exp0.ctor === "heap" || exp0.ctor === "borrow" || isStrongGc(exp0))
+      ? (expandTypeAlias(dc, exp0.inner) ?? exp0.inner)
+      : exp0;
+  if (bt.kind === "TypeSlice" || bt.kind === "TypeArray") return;
+  if (bt.kind !== "TypeName") return;
+  const tname = nomName(bt);
+  if (tname === "<opaque>" || tname === "Self" || tname === "Vec" || tname === "SlotBuf") return;
+  const sr = opCallOf(dc, bt, "[]=", 3, span);
+  if (sr.k === "user" || sr.k === "declBad") return;
+  if (sr.k === "missing") {
+    diag(dc, E0339, missingOpMsg(dc, sr, "[]=", `类型 \`${tname}\` 未实现下标写入运算符 \`@operator("[]=")\`，不能经下标形成可写位置`), span);
+    return;
+  }
+  if (sr.k === "builtin" && BUILTIN_HOSTS.has(tname) && lookupBuiltinOp(tname, "index_mut_place") === undefined) {
+    diag(dc, E0339, `类型 \`${tname}\` 未实现下标写入运算符 \`@operator("[]=")\`，不能经下标形成可写位置`, span);
+  }
+}
+
+/** 沿表达式投影链向上检查所有单元素下标宿主的可写下标资格（覆盖 `f(mut x[0])`、`x[0].mut_m()`、`mut dyn`、`fn[mut x[0]]` 等） */
+function checkWritableIndexChain(dc: DeclCheckCtx, expr: Expr, env: ReadonlyMap<string, TypeExpr>, span: SourceSpan): void {
+  let cur: Expr = expr;
+  for (;;) {
+    if (cur.kind === "FieldExpr" || cur.kind === "OptChainExpr") {
+      cur = cur.target;
+    } else if (cur.kind === "UnaryExpr" && cur.op === "*") {
+      cur = cur.operand;
+    } else if (cur.kind === "PropagateExpr") {
+      cur = cur.inner;
+    } else if (cur.kind === "IndexExpr") {
+      const idxTy = synth(dc, cur.index, env);
+      const isRangeIdx =
+        (cur.index.kind === "BinaryExpr" && (cur.index.op === ".." || cur.index.op === "..=")) ||
+        (idxTy?.kind === "TypeName" && (nomName(idxTy) === "Range" || nomName(idxTy) === "RangeInclusive"));
+      if (!isRangeIdx) {
+        const targetTy = synth(dc, cur.target, env) ?? resolveExprType(dc, cur.target, env, { allowFallback: true });
+        checkWritableIndexHost(dc, targetTy, span);
+      }
+      cur = cur.target;
+    } else {
+      break;
+    }
+  }
+}
+
+/** 判定方法调用 `<target>.<name>(...)` 是否解析到 `mut self` 接收者 */
+function methodIsMutSelf(dc: DeclCheckCtx, c: Extract<Expr, { kind: "FieldExpr" }>, env: ReadonlyMap<string, TypeExpr>): boolean {
+  const bt0 = expandTypeAlias(dc, synth(dc, c.target, env) ?? resolveExprType(dc, c.target, env, { allowFallback: true }));
+  if (bt0 === null) return false;
+  const bt =
+    bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || bt0.ctor === "arena" || isStrongGc(bt0))
+      ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner)
+      : bt0;
+  if (bt.kind === "TypeDyn") {
+    const tm = dc.in.idx.traits.get(nomName(bt.target))?.members.find((m) => m.kind === "FnDecl" && m.name === c.name);
+    return tm !== undefined && tm.kind === "FnDecl" && tm.params[0]?.isSelf === true && tm.params[0]?.mode === "mut";
+  }
+  const sel = pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt);
+  if (sel !== null) {
+    const sp = sel.prov.fn.params[0];
+    return sp?.isSelf === true && sp.mode === "mut";
+  }
+  const rk =
+    bt.kind === "TypeName"
+      ? nomName(bt)
+      : bt.kind === "TypeSlice"
+        ? "[]T"
+        : bt.kind === "TypeArray"
+          ? "[N]T"
+          : bt.kind === "TypeNullable"
+            ? "T?"
+            : null;
+  if (rk === null) return false;
+  const bm = BUILTIN_METHODS.get(`${rk}.${c.name}`);
+  if (bm !== undefined) {
+    const sp = bm.sig.params[0];
+    return sp?.isSelf === true && sp.mode === "mut";
+  }
+  const m = dc.in.idx.methods.get(`${rk}.${c.name}`);
+  if (m !== undefined) {
+    const sp = m.params[0];
+    return sp?.isSelf === true && sp.mode === "mut";
+  }
+  return false;
+}
+
 export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env: ReadonlyMap<string, TypeExpr>, where: string): void {
   if (want === null || want === OPAQUE) return;
   // P-23：含 iter fn 调用的值 E0349 已报（不是值），不再做兼容判定（S5b3-1：原来是各调用点的开关）
@@ -276,10 +371,21 @@ export function leafCompat(dc: DeclCheckCtx, want: TypeExpr | null, e: Expr, env
     if (e.kind === "OwnExpr") { leafCompat(dc, want, e.inner, env, where); return; }
   // 壳不是叶子：经 check 进来的壳在 checkNode 里逐臂判；这里只会是调用实参循环里的壳（实参另由 check 判）
   if (shellOf(e) !== null) return;
-  // R9-M5（next/01 §3.4）：泛型函数名作值——按期望 fn 类型绑定类型实参并写注解（gen 据此补前导）
-    if (e.kind === "IdentExpr" && !env.has(e.name)) {
+  // R9-M5（next/01 §3.4）+ D341：泛型函数名（含模块限定 `mod.fn`）作值——按期望 fn 类型绑定类型实参并写注解（gen 据此补前导）
+  if (e.kind === "IdentExpr" && !env.has(e.name)) {
     const gfd = dc.in.idx.fns.get(identName(e));
     if (gfd !== undefined && gfd.typeParams.length > 0) { noteGenericFnValue(dc, e, gfd, want, where); return; }
+  }
+  if (e.kind === "FieldExpr") {
+    const gfd = modFnOf(dc, e);
+    if (gfd !== null && gfd.typeParams.length > 0) { noteGenericFnValue(dc, e, gfd, want, where); return; }
+  }
+  // D338 后半段（设计卡 FC-9）：擦除为 `mut dyn Trait` 时，源位置链中只读下标宿主持 E0339 校验
+  {
+    const wExp = expandTypeAlias(dc, want);
+    if (wExp !== null && wExp.kind === "TypeDyn" && wExp.mode === "mut") {
+      checkWritableIndexChain(dc, e, env, e.span);
+    }
   }
   const fam = literalFamily(e);
   if (fam !== null) {
@@ -1455,10 +1561,17 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         }
       }
       // P-35 FC-6：`mut` 实参经只读 arena 路径（`f(mut *p)`、`f(mut p.f)`、`f(mut s[i])`）报唯一 E0324
-      for (const a of e.args) {
-        if (a.mode === "mut") {
+      // D338 后半段（设计卡 FC-9，变异锚点 M5）：`mut` 实参、管道 `mut` 与 `mut self` 接收者经只读下标宿主报 E0339
+      for (let ai = 0; ai < e.args.length; ai++) {
+        const a = e.args[ai]!;
+        const isPipeMut = e.pipe !== undefined && ai === e.pipe.leftIndex && sig?.paramModes?.[ai] === "mut";
+        if (a.mode === "mut" || isPipeMut) {
           checkArenaMutPlaceUse(dc, a.value, (x) => synth(dc, x, env), a.value.span, "mut 实参");
+          checkWritableIndexChain(dc, a.value, env, a.value.span);
         }
+      }
+      if (e.callee.kind === "FieldExpr" && typeHostNameOf(dc, e.callee.target, env) === null && methodIsMutSelf(dc, e.callee, env)) {
+        checkWritableIndexChain(dc, e.callee.target, env, e.callee.target.span);
       }
       return;
     }
@@ -1623,6 +1736,7 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
           checkRules(dc, c.init, null, env);
           if (c.mode === "mut") {
             checkArenaMutPlaceUse(dc, c.init, (x) => synth(dc, x, env), c.span, "mut 捕获");
+            checkWritableIndexChain(dc, c.init, env, c.span);
           }
         }
       }
@@ -2231,6 +2345,10 @@ export function stmtCheck(dc: DeclCheckCtx, s: Stmt, env: Map<string, TypeExpr>)
           if (seg.kind === "field" && bareCur.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(bareCur))) {
             diag(dc, E0339, `类型形参 \`${lastSeg(bareCur)}\` 不支持直接访问或赋值字段 \`${seg.name}\`（Trait 约束仅提供方法）`, s.span);
             break;
+          }
+          // D338 后半段（设计卡 FC-9）：非末段下标（`s[0].x = v`）与复合赋值末段下标（`s[0] += 1`）均校验宿主是否可写下标
+          if (seg.kind === "index" && !(s.op === "=" && idx === s.target.path.length - 1)) {
+            checkWritableIndexHost(dc, bareCur, seg.span);
           }
           cur = lvalueType(dc, { ...s.target, path: [seg] }, new Map([[s.target.base, cur]]));
         }

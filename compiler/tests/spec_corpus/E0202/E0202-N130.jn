@@ -1,0 +1,17 @@
+// case: E0202-N130
+// spec: core/02 §4.3 + §4.4（D335）：对切片 r 进行 for 元素借用期间经别名切片 s 写元素须报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+pub fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  val r: []i64 = v.as_slice()
+  var s: []i64 = v.as_slice()
+  for x in r {
+    s[0] = x + 1
+  }
+  return v[0]
+}

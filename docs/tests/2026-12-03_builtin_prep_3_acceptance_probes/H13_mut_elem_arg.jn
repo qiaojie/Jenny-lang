@@ -1,0 +1,13 @@
+// expect: E0202
+fn clr(mut v: Vec<i64>) { v.clear() }
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val r: []Vec<i64> = outer.as_slice()
+  val ev: []i64 = r[0].as_slice()
+  var s: []Vec<i64> = outer.as_slice()
+  clr(mut s[0])
+  return ev[0]
+}

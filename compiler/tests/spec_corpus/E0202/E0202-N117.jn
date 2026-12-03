@@ -1,0 +1,27 @@
+// case: E0202-N117
+// spec: core/03 §3.2（P-37 / D337，固化 r02 双切片栈 dyn 擦除支）：val d: dyn Peek = r[0] 穿透 Origin(r) 标 elemFrozen，经同源切片 s 覆写报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Peek { fn peek(self) -> i64 }
+struct HoldVec { v: Vec<i64> }
+impl Peek for HoldVec { fn peek(self) -> i64 { return self.v[0] } }
+
+fn wipe_hold(mut s: []HoldVec) {
+  var empty: Vec<i64> = Vec.new()
+  empty.push(0)
+  s[0] = HoldVec { v: own empty }
+}
+
+fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(99)
+  var outer: Vec<HoldVec> = Vec.new()
+  outer.push(HoldVec { v: own inner })
+  val r: []HoldVec = outer.as_slice()
+  val d: dyn Peek = r[0]
+  var s: []HoldVec = outer.as_slice()
+  wipe_hold(mut s)
+  return d.peek()
+}

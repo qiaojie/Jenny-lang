@@ -29,6 +29,8 @@
 | `Vec<T>.get` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
 | `Vec<T>.get_opt` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
 | `Vec<T>.as_slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.as_mut_slice` | `现行` | 阶段 1 (`P-37`) | 取可写切片视图（`mut self`）；直传 `mut v.as_mut_slice()` 按宿主 `v` 参与别名排他检查 | `surface/03 §2`, `core/02 §3.5` |
+| `Vec<T>.swap` | `现行` | 阶段 1 (`P-37`) | 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §2` |
 | `Vec<T>.extend_from_slice` | `现行` | 阶段 1 (`P-37`) | 要求 `T: NonView + Clone`（`E0515`）；克隆中途可恢复故障时逆序析构本次已克隆临时元素，原 `Vec` 完好无损 | `surface/03 §2` |
 | `Vec<T>.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `Vec<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
@@ -86,6 +88,13 @@ impl<T: NonView> Vec<T> {
   @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn as_slice(self) -> []T
     ensures result.len() == self.len()
+  @builtin(builtin_fn, ret_view = "selfPlace", drops = "none")
+  pub fn as_mut_slice(mut self) -> []T
+    ensures result.len() == self.len()
+  @builtin(method_meta, drops = "none")
+  pub fn swap(mut self, i: isize, j: isize)
+    requires 0 <= i && i < self.len() && 0 <= j && j < self.len()
+    ensures self.len() == old(self.len())
   pub fn to_string(self) -> String
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)

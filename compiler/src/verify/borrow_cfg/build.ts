@@ -237,6 +237,10 @@ function typeNameOf(t: TypeExpr): string | null {
   switch (t.kind) {
     case "TypeName":
       return nomName(t);
+    case "TypeSlice":
+      return "[]T";
+    case "TypeArray":
+      return "[N]T";
     case "TypeNullable":
       return typeNameOf(t.inner);
     default:

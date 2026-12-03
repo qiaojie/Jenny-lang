@@ -1,0 +1,18 @@
+// expect: -
+// run: good=pass
+struct RW { inner: Vec<i64> }
+impl RW {
+  @operator("[]")
+  fn idx(self, i: isize) -> i64 { return self.inner[i] }
+  @operator("[]=")
+  fn set_idx(mut self, i: isize, v: i64) { self.inner[i] = v }
+}
+fn bump(mut x: i64) { x = x + 1 }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s = RW { inner: own v }
+  s[0] = 5
+  assert(s[0] == 5)
+  return s[0]
+}

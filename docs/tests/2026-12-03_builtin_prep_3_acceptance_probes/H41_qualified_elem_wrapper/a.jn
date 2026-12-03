@@ -1,0 +1,2 @@
+module case.a
+pub fn first_view(r: []Vec<i64>) -> []i64 { return r[0].as_slice() }

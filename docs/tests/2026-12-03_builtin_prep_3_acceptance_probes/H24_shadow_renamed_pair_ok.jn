@@ -1,0 +1,23 @@
+// expect: -
+// run: good=pass
+pub fn good() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  var other_in: Vec<i64> = Vec.new()
+  other_in.push(9)
+  var other: Vec<Vec<i64>> = Vec.new()
+  other.push(own other_in)
+  val r: []Vec<i64> = outer.as_slice()
+  if true {
+    val q: []Vec<i64> = other.as_slice()
+    val ev: []i64 = q[0].as_slice()
+    var s: []Vec<i64> = outer.as_slice()
+    var e: Vec<i64> = Vec.new()
+    e.push(1)
+    s[0] = own e
+    return ev[0] + r.len()
+  }
+  return 0
+}
