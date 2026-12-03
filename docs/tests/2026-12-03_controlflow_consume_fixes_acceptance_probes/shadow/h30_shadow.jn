@@ -1,0 +1,42 @@
+// 维度4（同名异源，成对同构；语言禁外层同名遮蔽 E0316，故改测“方法 / 字段 / 形参与自由函数或字段同名”）：
+// s1 方法 Res.mk_pair() 与自由函数 mk_pair 同名，val (a, b) = r.mk_pair()（调用临时）vs s2 自由函数版 → 两者都 E0207 ×1
+// s3 形参名 p 与 Res 字段 p 同名的 dyn 擦除 p? vs s4 改名 q? → 两者都 0 诊断、run 取值一致
+// s5 局部名 n 与字段 n 同名的 peek(n?) vs s6 改名 m? → 两者都 E0211 ×1（结论一致）
+struct Res { p: heap i64, n: i64 }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+impl Res { fn mk_pair(self) -> (Res, i64) { return (mk(*self.p), 2) } }
+fn mk(n: i64) -> Res { return Res { p: new heap n, n: 1 } }
+fn mk_pair() -> (Res, i64) { return (mk(1), 2) }
+fn peek(r: Res) -> i64 { return *r.p }
+fn s1() -> i64 {
+  val r: Res = mk(1)
+  val (a, b) = r.mk_pair()
+  return a.val_of() + b
+}
+fn s2() -> i64 {
+  val (a, b) = mk_pair()
+  return a.val_of() + b
+}
+fn s3(p: Res?) -> i64? {
+  val d: dyn Show = p?
+  return d.val_of() + (p?).n
+}
+fn s4(q: Res?) -> i64? {
+  val d: dyn Show = q?
+  return d.val_of() + (q?).n
+}
+fn s5() -> i64? {
+  val n: Res? = mk(1)
+  return peek(n?)
+}
+fn s6() -> i64? {
+  val m: Res? = mk(1)
+  return peek(m?)
+}
+fn entry() -> i64 {
+  val x: Res? = mk(4)
+  assert((s3(x) ?? -1) == 5)
+  assert((s4(x) ?? -1) == 5)
+  return 0
+}

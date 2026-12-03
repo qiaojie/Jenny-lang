@@ -1,0 +1,35 @@
+// H04 维度1 反例：栈 dyn 就地借用宿主后宿主被冻结（Q1=A 的来源追踪不能松）
+// f1 val d: dyn Show = o? 后改写 o → 拒绝；f2 d = r catch _ { r2 } 后 own r 移交 → 拒绝；f3 同上 own r2 移交 → 拒绝
+// f4 临时宿主 mk_res() catch _ { r2 } 擦除 → E0207（基线既有，须保持）
+struct Res { p: heap i64 }
+error MyErr { Fail }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn mkr(ok: bool) -> Res ! MyErr { if ok { return mk(10) } raise MyErr.Fail }
+fn sink(own r: Res) -> void { }
+fn f1() -> i64? {
+  var o: Res? = mk(1)
+  val d: dyn Show = o?
+  o = null
+  return d.val_of()
+}
+fn f2() -> i64 {
+  val r: Res ! MyErr = mkr(true)
+  val r2: Res = mk(2)
+  val d: dyn Show = r catch _ { r2 }
+  val x: Res = (own r) catch _ { mk(0) }
+  return d.val_of()
+}
+fn f3() -> i64 {
+  val r: Res ! MyErr = mkr(true)
+  val r2: Res = mk(2)
+  val d: dyn Show = r catch _ { r2 }
+  sink(own r2)
+  return d.val_of()
+}
+fn f4() -> i64 {
+  val r2: Res = mk(2)
+  val d: dyn Show = mkr(true) catch _ { r2 }
+  return d.val_of()
+}

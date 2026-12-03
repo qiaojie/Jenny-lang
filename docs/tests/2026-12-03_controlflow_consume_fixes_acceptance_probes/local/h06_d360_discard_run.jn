@@ -1,0 +1,40 @@
+// H06 维度1 正例（D360）：无分号丢弃块尾的多层壳——while 体尾、for 体尾、match 丢弃臂内嵌 if、void 函数体尾、三层嵌套 if
+// 期望 check 0 错误；run 0 违例，r1 在每处丢弃后仍可读
+struct Res { p: heap i64 }
+impl Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn w(c: bool) -> i64 {
+  val r1: Res = mk(1)
+  var i: i64 = 0
+  while i < 2 {
+    i = i + 1
+    if c { if c { r1 } else { mk(2) } } else { mk(3) }
+  }
+  return r1.val_of()
+}
+fn f(c: bool) -> i64 {
+  val r1: Res = mk(1)
+  for x in 0..3 {
+    match x { 0 -> { if c { r1 } else { mk(2) } } _ -> { match c { true -> r1 false -> mk(3) } } }
+  }
+  return r1.val_of()
+}
+fn v(r: Res, c: bool) -> void {
+  if c { match c { true -> r false -> mk(2) } } else { mk(3) }
+}
+fn nb(c: bool) -> i64 {
+  val r1: Res = mk(1)
+  if c { if c { if c { r1 } else { mk(2) } } else { mk(3) } } else { mk(4) }
+  return r1.val_of()
+}
+fn entry() -> i64 {
+  assert(w(true) == 1)
+  assert(w(false) == 1)
+  assert(f(true) == 1)
+  val r: Res = mk(7)
+  v(r, true)
+  v(r, false)
+  assert(r.val_of() == 7)
+  assert(nb(true) == 1)
+  return 0
+}

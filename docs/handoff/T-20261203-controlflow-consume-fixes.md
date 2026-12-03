@@ -94,3 +94,14 @@
   - 独立单点撤回变异（8/8 必红）：`M1a`、`M1b`、`M1b-ret`、`M2`、`M3a`、`M3b`、`M4`、`M5(D363)` 全部独立翻红；
   - 台账：[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D359`～`D363` 已推进至“已修，待验收线关闭”；界外新发现基线 🔴 Major `D373`～`D375` 保持“开放”。
 - **详细记录**：见 [`docs/log/tasks/T-20261203-controlflow-consume-fixes.md`](../log/tasks/T-20261203-controlflow-consume-fixes.md)。
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与时间：** `claude-acceptance`，2026-12-04；验收对象 `70879a24`（实现 `054f8a1f`）
+- **报告：** [`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance.md`](../tests/2026-12-03_controlflow_consume_fixes_acceptance.md)；留出探针 [`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/`](../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md)
+- **门禁：** 主控事实块 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `675988007` 健全性缺陷 0/0；验收线 8 刀撤回变异全部翻红；五维留出探针 16 组，除下条外全部符合期望。
+- **必改（R1，`D359` 泛型漏路径，局部修复）：** 泛型函数里拥有绑定的 `return o?`（`own o: T?` 形参、`T?` / `T ! E` 拥有局部）及返回臂尾 `return if c { o? } else { null }` 新报 `E0211`，而同函数的 `return o` 与具体类型的 `return o?` 不报。根因是 `checkReturnConsume` / 返回臂尾在返回类型 `isViewTy` 为真时直接 `checkExpr`，落进本单新加的 `unwrap` → `copyPlace`。按 `return o` 同一套逻辑处理“`unwrap` 内层为整绑定路径”（拥有绑定 `markMoved`、非拥有报 `E0211`、保留 `D133` 失败边），补泛型正例与只读形参反例；锁定探针 `local/h02b_ret_prop_generic.jn` 返工后应 0 诊断、run 0 违例。
+- **台账：** `D359`～`D363` 本轮不追加“已验收”，复核通过后收尾；`D373`～`D375` 仍开放。

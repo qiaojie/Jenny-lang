@@ -1,0 +1,30 @@
+// 维度2（成员导入 + type 别名重命名）与维度3（模块限定路径）：
+// m1 成员导入 mk_pair，val (a, b) = mk_pair() → E0207；m2 限定 lib.a.mk_pair() → E0207
+// m3 限定 guard lib.a.mk_opt() is some(a) → E0207；m4 别名 R? 的 peek(o?) → E0211；m5 限定类型 lib.a.Res? 的 lib.a.peek(o?) → E0211
+// 正例见 case_pos.jn
+module case
+import lib
+import lib.a.{Res, mk_pair, mk, peek, Show}
+
+type R = Res
+
+fn m1() -> i64 {
+  val (a, b) = mk_pair()
+  return peek(a) + b
+}
+fn m2() -> i64 {
+  val (a, b) = lib.a.mk_pair()
+  return lib.a.peek(a) + b
+}
+fn m3() -> i64 {
+  guard lib.a.mk_opt() is some(a) else { return 0 }
+  return peek(a)
+}
+fn m4() -> i64? {
+  val o: R? = mk(1)
+  return peek(o?)
+}
+fn m5() -> i64? {
+  val o: lib.a.Res? = lib.a.mk(1)
+  return lib.a.peek(o?)
+}

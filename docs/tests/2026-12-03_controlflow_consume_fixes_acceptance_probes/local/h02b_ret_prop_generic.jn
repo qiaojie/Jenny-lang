@@ -1,0 +1,16 @@
+// H02b 维度1/泛型：own 形参 o: T? 的 return o? / return if c { o? } else { null } 与 return o 对照。
+// 期望（交接单 §0 “return o? 与 return r 对齐，拥有绑定移交”）：三者同为 0 诊断，run 0 违例。
+// 实测：新树前两者报 E0211（return o 不报）；基线 0 诊断但 run [DOUBLE_DROP]。
+struct Res { p: heap i64 }
+fn ret_generic<T>(own o: T?) -> T? { return o? }
+fn ret_generic_arm<T>(own o: T?, c: bool) -> T? { return if c { o? } else { null } }
+fn ret_generic2<T>(own o: T?) -> T? { return o }
+fn entry() -> i64 {
+  val g: Res? = Res { p: new heap 9 }
+  val r: Res? = ret_generic(own g)
+  val g2: Res? = Res { p: new heap 9 }
+  val r2: Res? = ret_generic_arm(own g2, true)
+  val g3: Res? = Res { p: new heap 9 }
+  val r3: Res? = ret_generic2(own g3)
+  return 0
+}
