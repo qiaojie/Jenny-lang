@@ -1,0 +1,134 @@
+// 第 0 步导出副本原型验证正例探针（覆盖 D359a/b/c、D360、D361 合法写法、D362、o?/r? 栈 dyn 擦除）
+// 基线 HEAD @ b76fa84e：多项触发 [DOUBLE_DROP]/[READ_MOVED]/[UAF]；第 0 步导出副本原型：check 0 诊断、run 8/8 通过（0 违例）
+
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail }
+error StrErr { Msg(String) }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+impl Res {
+  fn bump(mut self) -> void { self.n = self.n + 1 }
+  fn replace_self(mut self) -> void { self = Res { p: new heap 99, n: 9 } }
+  fn consume(own self) -> i64 { return *self.p }
+}
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn mk_opt() -> Res? { return mk() }
+fn mk_pair() -> (Res, i64) { return (mk(), 1) }
+fn peek(r: Res) -> i64 { return *r.p }
+fn peek_box(p: heap i64) -> i64 { return *p }
+fn raise_str() -> Res ! StrErr { raise StrErr.Msg(String.from_str("boom")) }
+fn fail_my() -> Res ! MyErr { raise MyErr.Fail }
+fn str_len(s: String) -> isize { return s.len() }
+
+// D359a 正例：(own o)?
+fn d359a_fixed() -> i64? {
+  val o: Res? = mk()
+  return peek((own o)?)
+}
+test "D359a_fixed" { assert((d359a_fixed() ?? 0) == 42) }
+
+// D359b 正例：return o?（拥有绑定移交）
+fn d359b() -> Res? {
+  val o: Res? = mk()
+  return o?
+}
+test "D359b_ret_prop" {
+  val y: Res? = d359b()
+  assert(y != null)
+}
+
+// D359c 正例：r?.n / r?.val_of() / peek_box(r?.p) / r?.bump() / r?.replace_self() / r?.consume() / *(rp?) / peek(rv?[0])
+fn d359c_all() -> i64 ! MyErr {
+  var r: Res ! MyErr = mk()
+  val a: i64 = r?.n
+  val b: i64 = r?.val_of()
+  val c: i64 = peek_box(r?.p)
+  r?.bump()
+  val d: i64 = r?.n
+  r?.replace_self()
+  val e: i64 = r?.consume()
+  val rp: (heap i64) ! MyErr = new heap 10
+  val f: i64 = *(rp?)
+  var v: Vec<Res> = Vec.new()
+  v.push(mk())
+  val rv: Vec<Res> ! MyErr = own v
+  val g: i64 = peek(rv?[0])
+  return a + b + c + d + e + f + g
+}
+test "D359c_all" { assert((d359c_all() catch _ { 0 }) == 7 + 42 + 42 + 8 + 99 + 10 + 42) }
+
+// D359 错误路径 String 载荷传播（无 UAF / DOUBLE_DROP）
+fn d359_err_str() -> i64 ! StrErr {
+  val r: Res ! StrErr = raise_str()
+  return r?.n
+}
+test "D359_err_str_read" {
+  val n: i64 = d359_err_str() catch e {
+    match e {
+      StrErr.Msg(s) -> if str_len(s) == 4 { 4 } else { 0 }
+    }
+  }
+  assert(n == 4)
+}
+
+// D360 正例：嵌套无分号丢弃块尾 IfExpr / MatchExpr / WhileStmt 体尾
+test "D360_nested_discard" {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val r3: Res = mk()
+  if true {
+    if true { r1 } else { r2 }
+  } else {
+    r3
+  }
+  var k: i64 = 0
+  while k < 1 {
+    k = k + 1
+    if true { r1 } else { r2 }
+  }
+  assert(peek(r1) + peek(r2) + peek(r3) == 126)
+}
+
+// D361 合法写法正例：val (own a, b) = mk_pair()、先绑定再借用、guard own / guard 具名宿主
+fn d361_guard_ok() -> i64 {
+  guard mk_opt() is some(own a) else { return 0 }
+  val o: Res? = mk()
+  guard o is some(b) else { return 0 }
+  return peek(a) + peek(b)
+}
+test "D361_fixed" {
+  val (own a, b) = mk_pair()
+  val tmp: (Res, i64) = mk_pair()
+  val (c, d) = tmp
+  assert(peek(a) + b + peek(c) + d + d361_guard_ok() == 170)
+}
+
+// D362 正例：CatchExpr 栈 dyn 擦除（ok / err 路径、块形态与表达式形态）
+test "D362_catch_dyn" {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  val d: dyn Show = r catch _ { r2 }
+  assert(d.val_of() == 42)
+  val r_err: Res ! MyErr = fail_my()
+  val d2: dyn Show = r_err catch _ { r2 }
+  assert(d2.val_of() == 42)
+  val r3: Res ! MyErr = mk()
+  val d3: dyn Show = r3 catch r2
+  assert(d3.val_of() == 42)
+}
+
+// D359 + D362 同源正例：o? / r? 栈 dyn 擦除
+fn p13_dyn() -> i64? {
+  val o: Res? = mk()
+  val d: dyn Show = o?
+  return d.val_of()
+}
+fn p14_dyn() -> i64 ! MyErr {
+  val r: Res ! MyErr = mk()
+  val d: dyn Show = r?
+  return d.val_of()
+}
+test "P13_P14_dyn_prop" {
+  assert((p13_dyn() ?? 0) == 42)
+  assert((p14_dyn() catch _ { 0 }) == 42)
+}

@@ -168,6 +168,9 @@
 | [**D370**](#d370) | 泛型形参 `U` 接受 `mut dyn Trait` 实参（隐式推断或显式 `id<mut dyn Tm>`）时，泛型体内对只读形参 `u: U` 的合法多用（`f(u, u)`、`return u`）在实例化后复制出多份并发独占视图：`check` 零诊断，`jrt` 触发 `[STALE_REF]` | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)），基线探针 `Q02`/`Q08`/`Q11`（`develop` `62df1396` 实测） | verify/decl_check（泛型实参 `IsExclusiveView` 检查）+ next/01 泛型实参隐式约束 | 🔴 Major | 开放 | 待随 `P-38` 同批根治（禁 `IsExclusiveView` 作泛型实参报 `E0515`；`P38-Q10`） |
 | [**D371**](#d371) | `arena(mut) []i64.get_mut()?` 派生的局部守卫视图 `m: []i64` 在分支内被 `val _ = own m` 移交后，分支外 `bump(mut m[0])` 检查器零诊断接受，运行期触发 `[READ_MOVED]`（`develop` `6b248469` 基线既有 1:1 复现） | `T-20261203-jrt-fault-teardown-fixes` 实施期常规档新种子 fuzz（`seed=675988000`，种子 `E0325/E0325-P2.jn` 经「分支内新绑定（只在分支内用）」变异） | verify/ownership_checker.ts（`own` 对 `[]T` 视图/arena 守卫绑定未标记移交）+ backend/js/gen.ts | 🔴 Major | 开放 | 高优排期（基线既有，与 `D352`～`D358` 根因独立） |
 | [**D372**](#d372) | 非 `gc` 宿主位置上的可空托管引用 `.take()`（局部 `var f: gc? fn() -> i64` 或 `var n: gc? Node`、普通结构体字段 `p.cb` / `p.n`）被 `gen.ts` 按 `gc` 载荷方法调用降级（先 `rt.gcRefVal` 解引用再 `rt.call(值, "take")`）：`check` 零诊断，`jrt` 报 `illtyped`（`gc fn 上没有内建方法 take` / `未定义的方法 rec.take`；空值时 `gcRefVal 期望 gc 引用，得到 null`）；经 `gc` 宿主字段路径（`c.cb.take()`、`c.n.take()`）正常 | `T-20261203-jrt-fault-teardown-fixes` 独立验收留出探针 `H05`/`H05b`/`H05c`（[报告](../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md)），merge-base 基线 `50757e0e` 1:1 复现 | backend/js/gen.ts 方法调用降级（`gc?` 接收者 `Nullable.take` 与 `gc` 载荷自动解引用分派）+ runtime/jrt.ts `gcEnterMethodGuard` | 🔴 Major | 开放 | 待排期（基线既有，与 `D357` jrt `gc fn` 内建分派根因独立；`gc? T` 同样复现） |
+| [**D373**](#d373) | `while` 条件含模式匹配（`while mk_opt() is some(a)`、`while mk_opt() is some(own a)`、`while true && (mk(), one()) is (a, _)`）时，`gen.ts:3139,3158` 在 `declareMatches` 与循环体 `loopBodyStmts` 之前即发射 `rt.tend(m)` 提前销毁临时被测宿主（且 `IsTestExpr` 路径漏发 `rt.consumeMatchHost`）：`check` 零诊断，`jrt` 报 `[UAF] 位置 <临时> 的存储已释放` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D373a`/`b`/`c`，基线 `b76fa84e` 实测） | backend/js/gen.ts `whileStmt` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D359`～`D362` 根因独立） |
+| [**D374**](#d374) | `T?` 可选链 `OptChainExpr` 两项内存违例：① `peek_opt(w?.r)`（`w: Wrap?`、`r: Res` 为 `UniqueMove` 字段进只读实参）经 `jrt.optChain` 调 `this.use(this.subLoc)` 浅复制 `UniqueMove` 并放进临时析构，触发 `[DOUBLE_DROP]`；② `mk_wrap()?.n`（临时宿主）在 `gen.ts:4214` 调 `this.gp(e.target)` 而非 `this.gplace(e.target)` 未挂入 `rt.tmp`，触发 `[LEAK]` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D374a`/`b`，基线 `b76fa84e` 实测） | backend/js/gen.ts `OptChainExpr` + runtime/jrt.ts `optChain` + verify/ownership_checker.ts | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D359`～`D362` 根因独立） |
+| [**D375**](#d375) | 带初值的 `heap fn` `own` 捕获（`new heap fn[own x = r]()`）在 `gen.ts:2323` 调 `this.gv(c.init)`（`rt.use` 浅复制）而非 `rt.take` 移交，而检查器已将 `r` 置 `moved`：`check` 零诊断，`jrt` 在函数出口与闭包析构时触发 `[DOUBLE_DROP]` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D375`，基线 `b76fa84e` 实测） | backend/js/gen.ts `closure` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D359`～`D362` 根因独立） |
 
 ## 条目详情
 
@@ -2441,6 +2444,49 @@
 - **修法 / 关闭条件**：方法调用降级在接收者为 `gc?` 可空位置且方法为 `Nullable` 内建（`take` 等）时按位置（`Loc`）走可空方法，不做载荷自动解引用；局部、普通字段、`gc` 宿主字段三类位置 × `gc? T` / `gc? fn` × 空/非空 补 `E20` 执行回归，并锁定 `gcEnterMethodGuard` `take` 分支
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-04 `claude-acceptance` 于 `T-20261203-jrt-fault-teardown-fixes` 独立验收留出探针检出；merge-base 基线 `50757e0e` 1:1 复现，与本单 `D352`～`D358` 根因独立；经 `ledger_seq.ts alloc D 1 --task T-20261203-jrt-fault-teardown-fixes` 领号）
+
+### D373
+
+> **`while` 模式匹配条件提前 `rt.tend` 销毁临时被测宿主（且漏发 `rt.consumeMatchHost`），触发 `[UAF]`**
+
+- **来源**：2026-12-04 `agy-code` 执行 `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计，基线 `b76fa84e` 实测复现（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D373a`/`b`/`c`）
+- **归属**：`compiler/src/backend/js/gen.ts`（`whileStmt` `:3139, :3144, :3158`）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`）
+- **现象**：
+  1. `while mk_opt() is some(a) { ... }`（`D373a`）与 `while mk_opt() is some(own a) { ... }`（`D373b`）：`gen.ts:3139` 在 `this.declareMatches`（`:3144`）与循环体之前执行 `rt.tend(m, st)`，直接销毁 `mk_opt()` 临时槽，导致绑定声明与读取立即 `[UAF]`；且 `IsTestExpr` 分支在 `hasOwnBinding` 时未发 `rt.consumeMatchHost`；
+  2. `while true && (mk(), one()) is (a, _) { ... }`（`D373c`）：`gen.ts:3158` 在 `loopBodyStmts`（`:3160`）之前执行 `rt.tend(m, st)`，循环体读借用绑定 `a` 报 `[UAF]`。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（`D373a`/`b`/`c`）
+- **修法 / 关闭条件**：梳理 `while ... is ...` / `&&` 条件临时寿命与 `core/02 §3.4` 第 9 条（普通 `while` 条件临时每轮后析构）边界，在含模式绑定时将临时清理移至本轮作用域出口（含 `break`/`continue` 展开），补齐 `rt.consumeMatchHost` 与运行回归。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-04 `agy-code` 于 `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计检出；基线 `b76fa84e` 复现，与 `D359`～`D362` 根因独立；经 `ledger_seq.ts alloc D 3 --task T-20261203-controlflow-consume-fixes` 领号 `D373`）
+
+### D374
+
+> **`T?` 可选链 `OptChainExpr` 浅复制 `UniqueMove` 字段触发 `[DOUBLE_DROP]`，且临时宿主未入 `rt.tmp` 触发 `[LEAK]`**
+
+- **来源**：2026-12-04 `agy-code` 执行 `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计，基线 `b76fa84e` 实测复现（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D374a`/`b`）
+- **归属**：`compiler/src/backend/js/gen.ts`（`OptChainExpr` `:4213-4219`）+ `compiler/runtime/jrt.ts`（`optChain` `:4783-4786`）+ `compiler/src/verify/ownership_checker.ts`（`field` `optional === true`）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[DOUBLE_DROP]` / `[LEAK]`）
+- **现象**：
+  1. `peek_opt(w?.r)`（`w: Wrap?`、`r: Res` 为 `UniqueMove` 字段，`D374a`）：`check` 零诊断放行，`jrt.optChain` 调用 `this.use(this.subLoc(p, name))` 浅复制 `UniqueMove` 字段为右值后被实参位封装进 `rt.tmp` 析构，退出时宿主 `w` 再次析构 `r` 报 `[DOUBLE_DROP]`；
+  2. `mk_wrap()?.n`（`mk_wrap() -> Wrap?`，`D374b`）：`gen.ts:4214` 对 `e.target` 调 `this.gp(e.target).code` 而非 `this.gplace(e.target)`，未把临时宿主注册到 `rt.tmp`，测试结束报 `[LEAK] box ? 结束时仍存活`。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（`D374a`/`b`）
+- **修法 / 关闭条件**：`gen.ts:4214` 改经 `this.gplace(e.target)` 托管临时宿主生命周期；明确并落实 `T?` 可选链读 `UniqueMove` 字段在只读实参位的语义（静态拒 `E0211` 或支持不复制的只读位置传递），补正反例与执行回归。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-04 `agy-code` 于 `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计检出；基线 `b76fa84e` 复现，与 `D359`～`D362` 根因独立；经 `ledger_seq.ts alloc D 3 --task T-20261203-controlflow-consume-fixes` 领号 `D374`）
+
+### D375
+
+> **带初值的 `heap fn` `own` 捕获（`new heap fn[own x = r]()`）在 `gen.ts:2323` 走 `rt.use` 复制而非 `rt.take` 移交，触发 `[DOUBLE_DROP]`**
+
+- **来源**：2026-12-04 `agy-code` 执行 `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计，基线 `b76fa84e` 实测复现（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D375`）
+- **归属**：`compiler/src/backend/js/gen.ts`（`closure` `:2320-2329`）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[DOUBLE_DROP]`）
+- **现象**：`val r: Res = mk(); val f: heap fn() -> i64 = new heap fn[own x = r]() -> i64 { return peek(x) }`：检查器正确将 `r` 置 `moved`，但 `gen.ts:2322-2323` 在 `c.init !== null` 时调 `this.gv(c.init)`（发射 `rt.use(r)` 浅复制）而非 `rt.take(this.gplace(c.init))`（及清 GC 根），导致 `r` 未置 `moved`、作用域出口与闭包析构双重释放堆块，触发 `[DOUBLE_DROP]`。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`（`D375`）
+- **修法 / 关闭条件**：`gen.ts:2322-2329` 在 `c.mode === "own"` 且 `c.init !== null` 时，若 `c.init` 求值返回位置（`isPlace`）且非 `OwnExpr`，统一走 `rt.take` 移交并清理对应 GC 影子/复合根（对齐无初值 `own x` 分支与 `D277`），补运行回归。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-04 `agy-code` 于 `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计检出；基线 `b76fa84e` 复现，与 `D359`～`D362` 根因独立；经 `ledger_seq.ts alloc D 3 --task T-20261203-controlflow-consume-fixes` 领号 `D375`）
 
 ## 临时措施
 

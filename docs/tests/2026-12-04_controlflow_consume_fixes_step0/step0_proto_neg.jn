@@ -1,0 +1,72 @@
+// 第 0 步导出副本原型负例探针（D359 / D361 / guard 临时借用 / D363）
+// 期望全部按规范拒绝（D359: E0211；D361 壳宿主: E0211、临时借用与视图临时: E0207；D363: E0205）
+
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail }
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn mk_opt() -> Res? { return mk() }
+fn mk_pair() -> (Res, i64) { return (mk(), 1) }
+fn mk_str() -> String { return String.from_str("hello") }
+fn one() -> i64 { return 1 }
+fn peek(r: Res) -> i64 { return *r.p }
+
+// 1. D359a: peek(o?) -> E0211
+fn n1_peek_prop() -> i64? {
+  val o: Res? = mk()
+  return peek(o?)
+}
+
+// 2. D359b: return o? (只读形参) -> E0211
+fn n2_ret_ro_prop(o: Res?) -> Res? {
+  return o?
+}
+
+// 3. D361a: val 非消费壳宿主 -> E0211 (p1, p2) + E0207 (a 借用临时)
+fn n3_val_destruct_shell(c: bool) -> i64 {
+  val p1: (Res, i64) = mk_pair()
+  val p2: (Res, i64) = mk_pair()
+  val (a, b) = if c { p1 } else { p2 }
+  return peek(a) + b
+}
+
+// 4. D361b: val 通配解构壳宿主 -> E0211 (p1, p2)
+fn n4_val_wild_shell(c: bool) -> i64 {
+  val p1: (Res, i64) = mk_pair()
+  val p2: (Res, i64) = mk_pair()
+  val (_, _) = if c { p1 } else { p2 }
+  return peek(p1.p0)
+}
+
+// 5. D361c: val 借用解构语句级临时值 -> E0207
+fn n5_val_temp_borrow() -> i64 {
+  val (a, b) = mk_pair()
+  return peek(a) + b
+}
+
+// 6. D361d: val 视图解构语句级临时值 -> E0207
+fn n6_val_temp_view() -> isize {
+  val (s, _) = (mk_str().as_str(), one())
+  return s.len()
+}
+
+// 7. D361e: guard is 借用解构语句级临时值 -> E0207
+fn n7_guard_temp_borrow() -> i64 {
+  guard mk_opt() is some(a) else { return 0 }
+  return peek(a)
+}
+
+// 8. D361f: guard is 视图解构语句级临时值 -> E0207
+fn n8_guard_temp_view() -> isize {
+  guard (mk_str().as_str(), one()) is (s, _) else { return 0 }
+  return s.len()
+}
+
+// 9. D363: 控制流壳臂尾 `*p` (heap fn) 绑定/赋值 -> E0205
+fn n9_shell_heapfn_deref(c: bool, g: fn() -> i64) -> i64 {
+  val p: heap fn() -> i64 = new heap fn[]() -> i64 { return 5 }
+  val q: heap fn() -> i64 = new heap fn[]() -> i64 { return 6 }
+  val f: fn() -> i64 = if c { *p } else { *q }
+  var h: fn() -> i64 = g
+  h = if c { *p } else { g }
+  return f() + h()
+}
