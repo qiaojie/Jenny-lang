@@ -68,3 +68,19 @@
 - 【黄金事件流】slotbuf 析构改为委托 dropDetachedCells（会给 gc 元素新增 stack_temp 镜像复合根）、holdRhs 从只处理 PlaceCall 放宽到 t.path.length > 0（会新增临时槽），都可能改变正常路径的 golden 事件。G4 须单独跑 S2.6/S2.7 黄金事件比对和 K7 16/16，在任务日志逐项记录有无差异；凡出现差异，按交接单“正常路径析构序 100% 守恒”的要求，须停下说明原因，不得直接改写黄金基准。
 - 【台账口径】T19 推进为“已退役，待验收线确认”时，须在轨迹里写明：退役条件中的“同步开启固定种子 --gc-fault 回归项”按交接单 §3 由后续 gates.ts 手动小单承接，本单未做。同时把基线检索口径更正为实测 19 行（run.ts 6、fuzz.ts 3、fuzz_ops_tests.ts 10）。
 - 【撤回变异补刀】M3 外再补一刀：撤回 insertVec 的右值析构，确认对应用例报 [LEAK] 变红；M2 中撤回“钩子帧展开”（invokeUserDropHook 不展开钩子帧），确认 p03_ret_ensures 同构用例报 GC_AUDIT_MISSED_ROOT 变红。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收（注：常规档新种子 fuzz 命中范围外基线既有 🔴 Major `D371`，已登记台账并按 §2.4 呈报 `NEED_HUMAN` 请示放行进入独立验收）
+- **核心提交：** `92b6235b`（第 0 步设计卡）、`41f66207`（四簇根治 `D352`～`D358` + 退役 `T19` + 回归用例与台账更新）、收尾文档提交（见任务日志）
+- **完成内容（全部根本解决，零新增临时补丁）：**
+  1. 根本修复 `D352`～`D358` 共 7 条 🔴 Major，并全部落实第 0 步核对补充的 9 条工程要求（含 `invokeUserDropHook` 钩子帧展开与二次故障升格、`abortReturnOnFault`/`unwindToWithHeld` 统一返回/错误传播清理、`insertVec` 全量 `ownArg` 写前清理、单一所有者不变量、非可恢复异常后 LIFO 弹影子帧与同 `ld` 复跑、`slotbuf` 原位续拆保黄金事件流 0 差异）；
+  2. 正式退役 `T19`：删除 `run.ts` / `fuzz.ts` / `fuzz_ops_tests.ts` 全部 `checkFaultLeaks`、`// TEMP(T19)` 与 `FC-4e` 用例（`git grep -E 'TEMP\(T19\)|checkFaultLeaks' compiler/` 0 命中），更新 `regression_catalog.md` `E46` 为 `19 / 19`；
+  3. 更新 `docs/ledger/compiler.md`：`D352`～`D358` 推进为“已修，待验收线关闭”，`T19` 推进为“已退役，待验收线确认”（注明 `gates.ts` 后续承接固定种子 `--gc-fault` 回归项），登记常规档新种子撞出的基线既有 🔴 Major **`D371`** 并追加既有 `D334` 观察记录；登记批次种子文件 `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json`（`675988000`～`675988004`）。
+- **实测验证（导出副本 `41f66207`）：**
+  - `npm run typecheck` 0 错误；4 × `*-check` 0 漂移；`patch_census` `R -2`（其余零增）；
+  - `cd compiler && node tools/regress.ts` **46 / 46 PASS**（`E16` 2978/2978 含 `E0106-P9`、`E18` 141 含 `K7` 16/16、`E20` 184 含 `NV-2` / `D332` / 黄金 `01`～`04` 零差异、`E23`/`E24` 0/0、`E27` 1206/1206、`E43` 0 违例、`E46` 19/19），`--catalog` **310 / 310 一致**；
+  - 3 × 3000 `--gc-fault`（种子 `675988002`、`675988003`、`675988004`）全部 **EXIT 0**：健全性缺陷 **0 / 0**、GC 审计缺陷 **0**、R5b **0**；
+  - 常规档 `675988000` 检出基线既有 🔴 Major `D371`（`ownership_checker.ts`，基准 `6b248469` 1:1 复现），`--gc-audit=stress` `675988001` 命中既开放 🟡 Minor `D334`（基准 `6b248469` 1:1 复现）；
+  - 导出副本 9 刀撤回变异（`M1`、`M2a`～`M2d`、`M3a`～`M3c`、`M4`）**9 / 9 全部必红被杀**。
+- **详细记录：** [任务日志](../log/tasks/T-20261203-jrt-fault-teardown-fixes.md)
