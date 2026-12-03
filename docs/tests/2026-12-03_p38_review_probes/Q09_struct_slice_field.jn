@@ -1,0 +1,9 @@
+// expect: -
+// P-38 红队：现行结构体能否声明 []T 字段（P38-Q4 的现状基线）
+struct W { s: []i64, n: i64 }
+pub fn f() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  val w: W = W { s: v.as_slice(), n: 1 }
+  return w.s[0] + w.n
+}

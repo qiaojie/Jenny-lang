@@ -1,0 +1,11 @@
+// expect: -
+// run: good=pass
+// P-38 红队：s.swap(0, s.len() - 1) 接收者 mut 预约与实参只读瞬时读（两阶段语义）现状
+fn rot(mut s: []i64) -> void { s.swap(0, s.len() - 1) }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  rot(mut v.as_mut_slice())
+  return v[0]
+}

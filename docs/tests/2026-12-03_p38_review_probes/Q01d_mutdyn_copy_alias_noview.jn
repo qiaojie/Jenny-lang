@@ -1,0 +1,15 @@
+// expect: -
+// P-38 红队对照：两个 mut dyn 绑定 d / d2 同源并存，各自经 mut self 写（无派生视图），检查器是否识别“双独占”本身
+trait Tw { fn peek(self) -> []i64; fn wipe(mut self) -> i64 }
+impl Tw for Vec<Vec<i64>> {
+  fn peek(self) -> []i64 { return self[0].as_slice() }
+  fn wipe(mut self) -> i64 { var e: Vec<i64> = Vec.new(); self[0] = own e; return 0 }
+}
+pub fn f() -> i64 {
+  var outer: Vec<Vec<i64>> = Vec.new()
+  val d: mut dyn Tw = outer
+  val d2: mut dyn Tw = d
+  d.wipe()
+  d2.wipe()
+  return 0
+}

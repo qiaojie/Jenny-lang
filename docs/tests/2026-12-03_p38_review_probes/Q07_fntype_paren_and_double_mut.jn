@@ -1,0 +1,8 @@
+// expect: -
+// P-38 红队：提案 §3.1 第 3 条的两种函数类型写法 fn(mut ([]T)) 与 fn(mut mut dyn …) 在现行解析器上能否解析
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+fn adv(mut s: []i64) -> void { s = s[1..s.len()] }
+fn apply(k: fn(mut ([]i64)) -> void, mut s: []i64) -> void { k(mut s) }
+fn apply2(g: fn(mut mut dyn Tm) -> i64) -> i64 { return 0 }
+pub fn main0() -> i64 { return 0 }

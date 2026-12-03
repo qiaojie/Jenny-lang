@@ -1,0 +1,12 @@
+// expect: E0106
+// P-38 红队：现行 S4 选项 a——从元组解构出的切片一律 !ro；P-38 的 val (l, r) = m.split_at_mut(k); l[0] = … 与之直接冲突，须显式撤销
+pub fn f() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: Vec<i64> = Vec.new()
+  w.push(2)
+  val t: ([]i64, []i64) = (v.as_mut_slice(), w.as_mut_slice())
+  val (l, r) = t
+  l[0] = 10
+  return r[0]
+}

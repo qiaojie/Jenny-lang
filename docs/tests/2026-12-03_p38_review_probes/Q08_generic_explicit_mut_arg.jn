@@ -1,0 +1,16 @@
+// expect: -
+// P-38 红队：表达式位显式泛型实参以 mut 开头（id<mut dyn Tm>(d)）与类型位 Pair<mut dyn Tm, i64> / type 别名能否解析
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+struct Pair<A, B> { a: A, b: B }
+type MD = mut dyn Tm
+fn id<U>(x: U) -> U { return x }
+fn take(p: Pair<mut dyn Tm, i64>) -> i64 { return p.b }
+pub fn f() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s: []i64 = v.as_slice()
+  val d: mut dyn Tm = s
+  val d2: MD = id<mut dyn Tm>(d)
+  return d2.shrink()
+}
