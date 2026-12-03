@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-builtin-prep-3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-builtin-prep
-- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：9693bbc0
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h8m（Agent 1h58m + 测试 9m32s）；消耗：agy 2.46M · claude 20.28M ($9.45)
+- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：d2146618
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h12m（Agent 1h58m + 测试 13m36s）；消耗：agy 2.46M · claude 20.28M ($9.45)
 
 ## 状态迁移
 
@@ -20,12 +20,13 @@
 | 2026-12-03 15:48:00 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-builtin-prep-3 |
 | 2026-12-03 16:11:46 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-03 16:22:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9fe2039a |
+| 2026-12-03 16:26:16 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-builtin-prep-3 |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 55s · regress 3m11s · regress --catalog 0s；合计 4m6s
+- 预检分步耗时：preflight 55s · regress 3m9s · regress --catalog 0s；合计 4m4s
 - preflight：退出码 0；regress 45/45；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --with-cli） 4m23s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 51s · fuzz 11s；合计 5m26s
 - regress --full --with-cli：45/45（42 项复用 PREFLIGHT 在 ff65d7ef 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 69 | 27 | 9 | 275（-1） | 125 | 41 | 11（+1） |
