@@ -123,3 +123,14 @@
   - 独立撤回变异 **M1c**：`E0211` `144/145`（`P28` 翻红）、`ownership_tests.ts` 翻红、`h02b_ret_prop_generic.jn` 翻红（2 条 `E0211`）；
   - 台账：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D359` 已追加返工轨迹（仍为“已修，待验收线关闭”）。
 - **详细记录**：见 [`docs/log/tasks/T-20261203-controlflow-consume-fixes.md`](../log/tasks/T-20261203-controlflow-consume-fixes.md)。
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与时间：** `claude-acceptance`，2026-12-04；复核对象 `423978ff`（返工实现 `2436c445`）
+- **报告：** [`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md`](../tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md)（首轮报告 [`2026-12-03_controlflow_consume_fixes_acceptance.md`](../tests/2026-12-03_controlflow_consume_fixes_acceptance.md)）
+- **退回项 R1：** 已根本修复（`return o` / `return o?` 共用 `returnWholeBinding`），锁定探针 `h02b_ret_prop_generic.jn` 0 诊断、run 通过；复核撤回变异 2 刀均翻红（`E0211` 144/145、133/145）。
+- **门禁：** 主控 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `675988008` 健全性缺陷 0/0；五维留出探针 17 组（含复核新增 H12）全部符合期望。
+- **台账：** `D359`～`D363` 已追加“已验收（根本，报告 2026-12-03_controlflow_consume_fixes_acceptance_rework.md）”，总览状态改为“已验收”；`D373`～`D375` 仍开放。
