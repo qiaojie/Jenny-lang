@@ -1,0 +1,38 @@
+{
+  "batch_id": "B-20261204-p38-mut-slice",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 10800,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261204-p38-1-mut-slice-core",
+      "title": "P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1）",
+      "handoff_path": "docs/handoff/T-20261204-p38-1-mut-slice-core.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261204-p38-2-jrt-oracle-and-formal",
+      "title": "P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新",
+      "handoff_path": "docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261204-p38-1-mut-slice-core"
+      ]
+    }
+  ]
+}
