@@ -1,0 +1,9 @@
+// expect: E0106
+module case
+import case.a.{bytes_of}
+fn bad() -> u8 {
+  var s: String = String.from_str("hi")
+  var b: []u8 = bytes_of(s.as_str())
+  b[0] = 65
+  return b[0]
+}

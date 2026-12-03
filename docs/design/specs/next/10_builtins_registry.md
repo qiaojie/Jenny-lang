@@ -116,7 +116,7 @@
 | :--- | :---: | :---: | :--- | :--- | :--- | :--- | :--- |
 | `BoundsError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfBounds` | `"builtin.BoundsError"` | `"OutOfBounds"` | `core/01 §2` |
 | `CastError` | `现行` | 阶段 1 (MVP) | `marker.jni` | `OutOfRange` | `"builtin.CastError"` | `"OutOfRange"` | `core/01 §1.3` |
-| `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `InvalidUtf8Boundary`, `OutOfBounds`, `DynamicLiteralPoolDisabled` | `"builtin.StrError"` | 各变体名原串 | `core/01 §3.2`, `surface/03 §4` |
+| `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `InvalidUtf8`, `InvalidUtf8Boundary`, `OutOfBounds`, `DynamicLiteralPoolDisabled` | `"builtin.StrError"` | 各变体名原串 | `core/01 §3.2`, `surface/03 §4` |
 | `ArenaError` | `现行` | 阶段 2 (`S2.3-1a`) | `domains.jni` | `Invalid`, `Borrowed` | `"builtin.ArenaError"` | 各变体名原串 | `next/04 §4.1` |
 | `HandleError` | `现行` | 阶段 2 (`S2.2`) | `domains.jni` | `Invalid`, `Borrowed` | `"builtin.HandleError"` | 各变体名原串 | `next/05 §3` |
 <!-- BUILTIN_ERRORS_END -->
@@ -558,6 +558,13 @@
 | `char` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `—` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
 | `char` | `as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U` | `—` | `—` | `—` | `core/01 §1.3` |
 | `char` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
+| `char` | `from_u32` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(v: u32)` | `char?` | `—` | `—` | `—` | `core/01 §1.3` |
+| `char` | `len_utf8` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures 1 <= result && result <= 4` | `core/01 §1.3` |
+| `char` | `encode_utf8` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, mut dst: []u8)` | `isize` | `—` | `—` | `requires dst.len() >= self.len_utf8()`<br>`ensures result == self.len_utf8()` | `core/01 §1.3` |
+| `char` | `is_ascii` | `现行` | 阶段 1 (`P-36`) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `char` | `is_ascii_digit` | `现行` | 阶段 1 (`P-36`) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `char` | `is_ascii_alphabetic` | `现行` | 阶段 1 (`P-36`) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
+| `char` | `is_ascii_whitespace` | `现行` | 阶段 1 (`P-36`) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
 | `[]T` | `len` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §2` |
 | `[]T` | `is_empty` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
 | `[]T` | `slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `surface/03 §2` |
@@ -580,7 +587,17 @@
 | `RangeInclusive<T>` | `contains` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self, item: T)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
 | `RangeInclusive<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T: Int` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：闭整数区间 `[start, end]` 递增产出 `T`（不提供 `enumerate`）；`T` 不满足 `Int` 报 `E0515_TRAIT_BOUND_UNSATISFIED` | `next/00 §7.2` |
 | `String` | `from_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(s: str)` | `String` | `—` | `—` | `ensures result.len() == s.len()` | `surface/03 §4` |
+| `String` | `from_utf8` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(bytes: []u8)` | `String ! StrError` | `—` | `—` | `ensures result.len() == bytes.len()` | `core/01 §3.2`, `surface/03 §4` |
+| `String` | `from_utf8_lossy` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(bytes: []u8)` | `String` | `—` | `—` | `ensures result.len() >= 0` | `core/01 §3.2`, `surface/03 §4` |
 | `String` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `String` | `as_bytes` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self)` | `[]u8` | `selfPlace` | `—` | `ensures result.len() == self.len()` 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `String` | `byte_at` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` | `core/01 §3`, `surface/03 §4` |
+| `String` | `is_char_boundary` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `String` | `trim` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() <= self.len()` | `core/01 §3`, `surface/03 §4` |
+| `String` | `starts_with` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, prefix: str)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `String` | `ends_with` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, suffix: str)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `String` | `contains` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `String` | `find` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `isize?` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
 | `String` | `slice` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `str ! StrError` | `selfPlace` | `—` | `—` | `surface/03 §4` |
 | `String` | `sub_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, start: isize, len: isize)` | `String ! StrError` | `—` | `—` | `—` | `surface/03 §4` |
 | `String` | `push_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(mut self, s: str)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + s.len()` | `surface/03 §4` |
@@ -602,6 +619,14 @@
 | `str` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `str` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: str)` | `bool` | `—` | `—` | `—` | `surface/03 §4` |
 | `str` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfIn` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
+| `str` | `as_bytes` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self)` | `[]u8` | `selfIn` | `—` | `ensures result.len() == self.len()` 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `str` | `byte_at` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` | `core/01 §3`, `surface/03 §4` |
+| `str` | `is_char_boundary` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `str` | `trim` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self)` | `str` | `selfIn` | `—` | `ensures result.len() <= self.len()` | `core/01 §3`, `surface/03 §4` |
+| `str` | `starts_with` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, prefix: str)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `str` | `ends_with` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, suffix: str)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `str` | `contains` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
+| `str` | `find` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `isize?` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
 | `str` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
 | `literal` | `iterate` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `char` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
 | `literal` | `enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `()` | `void` | `—` | `—` | `—` | `core/01 §3.1` |
@@ -609,6 +634,14 @@
 | `literal` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
 | `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §3.1` |
 | `literal` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
+| `literal` | `as_bytes` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self)` | `[]u8` | `static` | `—` | `ensures result.len() == self.len()` 静态只读字节视图（`Static`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `byte_at` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `is_char_boundary` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `bool` | `—` | `—` | `—` | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `trim` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self)` | `str` | `static` | `—` | `ensures result.len() <= self.len()` | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `starts_with` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, prefix: str)` | `bool` | `—` | `—` | `—` | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `ends_with` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, suffix: str)` | `bool` | `—` | `—` | `—` | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `contains` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `bool` | `—` | `—` | `—` | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `find` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self, pat: str)` | `isize?` | `—` | `—` | `—` | `core/01 §3.1`, `surface/03 §4` |
 | `Vec<T>` | `new` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `()` | `Vec<T>` | `—` | `—` | `ensures result.len() == 0 && result.cap() == 0` | `surface/03 §2` |
 | `Vec<T>` | `with_capacity` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(cap: isize)` | `Vec<T>` | `—` | `—` | `requires cap >= 0`<br>`ensures result.len() == 0 && result.cap() >= cap` | `surface/03 §2` |
 | `Vec<T>` | `push` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(mut self, own item: T)` | `void` | `—` | `—` | `ensures self.len() == old(self.len()) + 1`<br>`drops(—)` | `surface/03 §2` |

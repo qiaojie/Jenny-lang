@@ -1,0 +1,11 @@
+// expect: E0106,W0203
+module case
+fn sink(own x: []u8) -> u8 {
+  x[0] = 1
+  return x[0]
+}
+fn bad() -> u8 {
+  var s: String = String.from_str("hi")
+  val b: []u8 = s.as_bytes()
+  return sink(own b)
+}

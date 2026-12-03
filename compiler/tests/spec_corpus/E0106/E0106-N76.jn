@@ -1,0 +1,11 @@
+// case: E0106-N76
+// spec: core/01 §3、core/02 §3.5（P-37 BG2 / FC-2）：literal.as_bytes() 具有 Static 只读来源，写元素报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn bad() -> u8 {
+  var b: []u8 = "hi".as_bytes()
+  b[0] = 65
+  return b[0]
+}

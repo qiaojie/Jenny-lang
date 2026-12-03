@@ -1,0 +1,20 @@
+// case: E0106-N81
+// spec: core/02 §3.5、core/03 §3.6（S4 选项 a / FC-4 同源连带修复）：函数内经复合值视图字段中转返回（Hold { s: v.as_slice() }.s）经 FlowImpl.retRo 保持只读，写元素报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+struct Hold { s: []i64 }
+
+fn wrap_and_unwrap(mut v: Vec<i64>) -> []i64 {
+  val h: Hold = Hold { s: v.as_slice() }
+  return h.s
+}
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var r: []i64 = wrap_and_unwrap(mut v)
+  r[0] = 9
+  return v[0]
+}

@@ -1,0 +1,19 @@
+// case: E0207-P36
+// spec: core/01 §3、core/03 §3.3（P-37 BG2 & BI1 方案 C / FC-3）：literal.trim() 与 literal.as_bytes() 具有 Static 来源，可直接返回零诊断通过
+// expect: -
+// mode: run
+// milestone: M2
+
+fn ok_trim() -> str {
+  return " hi ".trim()
+}
+
+fn ok_bytes() -> []u8 {
+  return "hi".as_bytes()
+}
+
+fn ok() -> isize {
+  val t: str = ok_trim()
+  val b: []u8 = ok_bytes()
+  return t.len() + b.len()
+}

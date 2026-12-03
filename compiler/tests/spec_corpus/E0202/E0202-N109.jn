@@ -1,0 +1,12 @@
+// case: E0202-N109
+// spec: core/01 §3、core/03 §3.2（P-37 BG2 / FC-3）：String.as_bytes() 保留 Place(s) 宿主冻结，b 存活期调用 s.push_str 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M2
+
+fn bad() -> u8 {
+  var s: String = String.from_str("hi")
+  val b: []u8 = s.as_bytes()
+  s.push_str("x")
+  return b[0]
+}

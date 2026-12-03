@@ -1,0 +1,9 @@
+// expect: E0106
+module case
+import case.a
+fn bad() -> u8 {
+  var bx: a.Box = a.Box { s: String.from_str("hi") }
+  var b: []u8 = a.box_bytes(mut bx)
+  b[0] = 65
+  return b[0]
+}

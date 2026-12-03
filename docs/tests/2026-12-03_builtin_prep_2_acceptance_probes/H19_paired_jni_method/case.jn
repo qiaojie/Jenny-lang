@@ -1,0 +1,11 @@
+// expect: E0106
+module case
+impl Doc {
+  fn raw(mut self) -> []u8 { return self.s.as_bytes() }
+}
+fn bad() -> u8 {
+  var d: Doc = Doc { s: String.from_str("hi") }
+  var b: []u8 = d.raw()
+  b[0] = 65
+  return b[0]
+}

@@ -329,6 +329,10 @@ function builtinContainerHost(t: TypeExpr | null): string | null {
 export interface FlowImpl {
   ret: Set<string>;
   dests: Map<string, Set<string>>;
+  /** 设计卡 FC-4：随 ret 同步登记带 `!ro` 只读标记的边，防跨函数包装洗白 `as_bytes()` / S4 复合值视图字段 */
+  retRo?: Set<string>;
+  /** 设计卡 FC-4：随 dests 同步登记带 `!ro` 只读标记的边 */
+  destsRo?: Map<string, Set<string>>;
 }
 
 interface Place {
@@ -2217,12 +2221,7 @@ class Checker {
         }
       }
       if (this.curImpl !== null) {
-        const d = this.curImpl.dests.get(b.name) ?? new Set<string>();
-        for (const t of org) {
-          const r = this.tokRootForm(t);
-          if (r === "static" || r === "env" || r.startsWith("in:")) d.add(r);
-        }
-        this.curImpl.dests.set(b.name, d);
+        for (const t of org) this.recordFlowImplEdge(b.name, t);
       }
     } else {
       if ([...org].some((t) => this.stripRo(t) === "temp")) {
@@ -2460,12 +2459,33 @@ class Checker {
       }
     }
     if (this.curImpl !== null) {
-      for (const t of org) {
-        const r = this.tokRootForm(t);
-        if (r === "static" || r === "env" || r.startsWith("in:") || r.startsWith("place:")) {
-          this.curImpl.ret.add(r);
-        }
+      for (const t of org) this.recordFlowImplEdge("ret", t);
+    }
+  }
+
+  /** 设计卡 FC-4：统一写入 FlowImpl.ret/dests 及其同步只读边集 retRo/destsRo（唯一写入处） */
+  private recordFlowImplEdge(dest: "ret" | string, rawTok: string): void {
+    if (this.curImpl === null) return;
+    const r = this.tokRootForm(rawTok);
+    const isRo = rawTok.endsWith("!ro");
+    if (dest === "ret") {
+      if (r !== "static" && r !== "env" && !r.startsWith("in:") && !r.startsWith("place:")) return;
+      this.curImpl.ret.add(r);
+      if (isRo && (r.startsWith("in:") || r.startsWith("place:"))) {
+        if (this.curImpl.retRo === undefined) this.curImpl.retRo = new Set();
+        this.curImpl.retRo.add(r);
       }
+      return;
+    }
+    if (r !== "static" && r !== "env" && !r.startsWith("in:")) return;
+    const d = this.curImpl.dests.get(dest) ?? new Set<string>();
+    d.add(r);
+    this.curImpl.dests.set(dest, d);
+    if (isRo && r.startsWith("in:")) {
+      if (this.curImpl.destsRo === undefined) this.curImpl.destsRo = new Map();
+      const dro = this.curImpl.destsRo.get(dest) ?? new Set<string>();
+      dro.add(r);
+      this.curImpl.destsRo.set(dest, dro);
     }
   }
 
@@ -3483,7 +3503,7 @@ class Checker {
       }
       return this.placeRoots(a) ?? [];
     };
-    const apply = (t: "in" | "place" | "env" | "static", i: number, d: string): void => {
+    const apply = (t: "in" | "place" | "env" | "static", i: number, d: string, forceRo = false): void => {
       // S2.4-1 E0215 第 ① / ③ 检查点（next/03 §8.1、core/03 §3.7）：
       // selfPlace 内建返回视图（d.title.as_str() / g.items.as_slice()）及同步调用实参穿过 gc 且被调摘要有 Place(p) → d 边时报 E0215；
       // async 调用改由见证锚定根 {w} 处理，不报 E0215
@@ -3499,39 +3519,53 @@ class Checker {
       const toks = mapTok(t, i);
       if (toks.length === 0) return;
       if (d === "ret") {
-        for (const x of toks) result.add(x);
+        for (const x of toks) result.add(forceRo ? this.markRo(x) : x);
       } else {
         const s = dests.get(d) ?? new Set<string>();
-        for (const x of toks) s.add(x);
+        for (const x of toks) s.add(forceRo ? this.markRo(x) : x);
         dests.set(d, s);
       }
     };
     if (hit !== null && hit.builtin !== null) {
       const rv = hit.builtin.retView;
-      if (rv === "selfPlace") apply("place", 0, "ret");
-      else if (rv === "selfIn") apply("in", 0, "ret");
+      const selfHost = hit.builtin.sig.params[0]?.ty;
+      // 设计卡 FC-2：按已解析的内建方法命中判定 (String | str | literal).as_bytes，恒打 !ro，不误伤用户同名 as_bytes 方法
+      const forceRo =
+        call.callee.kind === "field" &&
+        call.callee.name === "as_bytes" &&
+        selfHost !== null &&
+        selfHost !== undefined &&
+        selfHost.kind === "name" &&
+        (selfHost.name === "String" || selfHost.name === "str" || selfHost.name === "literal");
+      if (rv === "selfPlace") apply("place", 0, "ret", forceRo);
+      else if (rv === "selfIn") apply("in", 0, "ret", forceRo);
+      else if (rv === "static") apply("static", -1, "ret", forceRo);
       return { result, dests, sig, selfInSig, viaContract };
     }
     if (sig === null) return { result, dests, sig, selfInSig, viaContract };
     const key = this.calleeKey(call);
     const impl = key !== null ? this.impls.get(key) : undefined;
     if (impl !== undefined) {
-      // 已分析实现的 FlowImpl：经 tokInfo 统一解析形参名（剥离 `!ro`，第 0 步补充 2），映射回位置实参
-      const applyTok = (t: string, d: string): void => {
+      // 已分析实现的 FlowImpl：经 tokInfo 统一解析形参名，并同步消费 retRo/destsRo 透传只读标记（设计卡 FC-4）
+      const applyTok = (t: string, d: string, forceRo: boolean): void => {
         const inf = this.tokInfo(t);
         if (inf === null) return;
+        const ro = forceRo || inf.ro;
         if (inf.kind === "static") apply("static", -1, d);
         else if (inf.kind === "env") apply("env", -1, d);
         else if (inf.kind === "in" || inf.kind === "place") {
           const i = sig.params.findIndex((p) => p.name === inf.name);
-          if (i >= 0) apply(inf.kind, i, d);
+          if (i >= 0) apply(inf.kind, i, d, ro);
         }
       };
       const callRetTy = this.tyOf(call);
       if (callRetTy === null || this.isViewTy(callRetTy)) {
-        for (const t of impl.ret) applyTok(t, "ret");
+        for (const t of impl.ret) applyTok(t, "ret", impl.retRo?.has(t) === true);
       }
-      for (const [dname, toks] of impl.dests) for (const t of toks) applyTok(t, dname);
+      for (const [dname, toks] of impl.dests) {
+        const roSet = impl.destsRo?.get(dname);
+        for (const t of toks) applyTok(t, dname, roSet?.has(t) === true);
+      }
       return { result, dests, sig, selfInSig, viaContract };
     }
     // FlowContract：只由签名决定的合法边（前向引用 / 函数值 / dyn / 泛型约束统一经 flowContractEdges，core/03 §3.6）
@@ -3836,7 +3870,7 @@ class Checker {
         return `视图绑定 ${b.name} 的来源 ${this.tokRootForm(t)} 是只读或不可证来源，经视图不能写入`;
       }
       if (inf.ro) {
-        return `${b.name} 的视图来自复合值中的视图字段（来源 ${inf.name}），视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）`;
+        return `${b.name} 的视图来自只读视图路径（来源 ${inf.name}，如复合值视图字段或字符串只读字节视图 as_bytes()），经只读视图不能写入（core/01 §3、core/02 §3.5、S4 选项 a）`;
       }
       if (inf.kind === "local" && inf.name === "<stack>") continue;
       if (inf.kind === "local" || inf.kind === "place" || inf.kind === "in") {
@@ -3856,6 +3890,15 @@ class Checker {
           if (this.isReadGuardTy(sty)) {
             return `${b.name} 的来源 ${src.name}.${inf.path.join(".")} 经只读 guard \`borrow T\`，经视图不能写入（写要 borrow(mut) T，next/05 §4.1）`;
           }
+        }
+        // 设计卡 FC-4 纵深兜底：解析落点为不可变字符串（String / str / literal）时恒不可经视图写入
+        const peeledSty = sty !== null ? peelNullable(autoDeref(sty)) : null;
+        if (
+          peeledSty !== null &&
+          peeledSty.kind === "name" &&
+          (peeledSty.name === "String" || peeledSty.name === "str" || peeledSty.name === "literal")
+        ) {
+          return `${b.name} 的视图来自不可变字符串 ${src.name}${inf.path.length > 0 ? "." + inf.path.join(".") : ""}（UTF-8 只读不变式），经视图不能写入（core/01 §3、core/02 §3.5）`;
         }
         if (inf.kind === "in") {
           if (src.ty === null || !this.isMutableViewTy(src.ty)) {

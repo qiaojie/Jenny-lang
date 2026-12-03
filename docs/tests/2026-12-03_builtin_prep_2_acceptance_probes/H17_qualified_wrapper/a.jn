@@ -1,0 +1,2 @@
+module case.a
+pub fn bytes_of(s: str) -> []u8 { return s.as_bytes() }

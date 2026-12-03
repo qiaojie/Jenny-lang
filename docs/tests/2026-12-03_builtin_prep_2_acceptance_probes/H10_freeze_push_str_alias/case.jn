@@ -1,0 +1,9 @@
+// expect: E0202
+module case
+type Txt = String
+fn bad() -> u8 {
+  var t: Txt = String.from_str("hi")
+  val b: []u8 = t.as_bytes()
+  t.push_str("x")
+  return b[0]
+}

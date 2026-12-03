@@ -423,6 +423,7 @@ export interface SlotBufV {
 export interface StrBuf {
   readonly res: Res | null; // null = 静态区（literal），永不释放
   readonly text: string;
+  readonly bytes?: Uint8Array;
 }
 export interface StrV {
   readonly k: "str";
@@ -812,6 +813,7 @@ export function builtinHostOf(base: Value, scalarHint?: string): BuiltinPrecondH
   }
   if (isStr(base)) return base.sb.res === null ? BUILTIN_PRECOND_HOST.literal : BUILTIN_PRECOND_HOST.String;
   if (isView(base) && base.sb !== null) return BUILTIN_PRECOND_HOST.str;
+  if (isChar(base)) return BUILTIN_PRECOND_HOST.char;
   return null;
 }
 
@@ -832,6 +834,7 @@ export function checkBuiltinPreconditions(
   site: string,
   dropOwnArg?: (v: Value, site: string) => void,
   onBoundsCheck?: () => void,
+  sliceLenOf?: (v: Value, site: string) => bigint,
 ): void {
   const key = `${host}.${method}`;
   const entry = BUILTIN_PRECONDITIONS[key];
@@ -894,6 +897,19 @@ export function checkBuiltinPreconditions(
           const hi = host === BUILTIN_PRECOND_HOST.f32 ? Math.fround(rv) : rv;
           if (!(lo <= hi)) {
             throw new Fault("CONTRACT_VIOLATION", `${key} 违反前置条件 ${r.lhsParam} <= ${r.rhsParam}（${lo} vs ${hi}）`, site);
+          }
+          break;
+        }
+        case "slice_len_ge_self_utf8": {
+          // 设计卡 FC-5：char.encode_utf8(self, mut dst: []u8) 要求 dst.len() >= self.len_utf8()，不足抛 INDEX_OUT_OF_BOUNDS
+          const need = requireSelfLen();
+          if (onBoundsCheck !== undefined) onBoundsCheck();
+          if (sliceLenOf === undefined) {
+            throw new Error(`jrt 内部错误：内建前置条件 ${key} 缺少 sliceLenOf 回调 @${site}`);
+          }
+          const dstLen = sliceLenOf(valOf(args[r.argIndex], site), site);
+          if (dstLen < need) {
+            throw new Fault("INDEX_OUT_OF_BOUNDS", `${key}(${r.paramName}) 缓冲长度 ${dstLen} 小于编码所需 UTF-8 字节数 ${need}`, site);
           }
           break;
         }
@@ -1185,7 +1201,8 @@ export class Runtime {
         if (d !== null && typeof d === "object" && "k" in d && d.k === "vec") return self.asSlice(d, site).cells;
         throw new TypeConfusion(`jrt：alloc_slice 期望切片视图 []T，得到 ${describe(d)} @${site}`);
       },
-      checkStrBoundary: (txt, lo, hi, site) => self.checkStrSliceBoundary(txt, lo, hi, site),
+      checkStrBoundary: (bytes, lo, hi, site) => self.checkUtf8SliceBoundary(bytes, lo, hi, site),
+      utf8Encode: (txt) => utf8Encode(txt),
       coerceSlot: (v, ty, site) => self.coerce(v, ty, site),
       coerceCellWrite: (c, v, site) => self.coerceCellWrite(c, v, site),
       coerceFieldWrite: (r, key, v, site) => self.coerceFieldWrite(r, key, v, site),
@@ -1222,12 +1239,22 @@ export class Runtime {
     this.types.set("RangeInclusive", { fields: ["start", "end"], hook: null });
     this.errors.set("BoundsError", { OutOfBounds: { msg: "索引或切片区间越界", rec: null } });
     this.errors.set("CastError", { OutOfRange: { msg: "数值或动态类型转换超出目标范围", rec: null } });
-    this.errors.set("StrError", {
-      OutOfRange: { msg: "字符串切片区间越界或非 UTF-8 字符边界", rec: null },
-      InvalidUtf8: { msg: "非法 UTF-8 字节序列", rec: null },
-      InvalidSyntax: { msg: "字符串解析数值语法非法", rec: null },
-      Overflow: { msg: "字符串解析数值溢出目标类型范围", rec: null },
-    });
+    // 设计卡 FC-6（P-37 附录 C.2 #2）：从单一真值源 BUILTIN_ERRORS_ALL 派生登记 StrError，严禁手写旧变体表
+    const seMeta = BUILTIN_ERRORS_ALL.find((e) => e.name === "StrError");
+    if (seMeta !== undefined) {
+      const seMsgs: Readonly<Record<string, string>> = {
+        InvalidUtf8: "byte sequence is not valid UTF-8",
+        InvalidUtf8Boundary: "byte range does not land on UTF-8 char boundary",
+        OutOfBounds: "byte slice range out of bounds",
+        DynamicLiteralPoolDisabled: "dynamic literal pool is not enabled",
+      };
+      const seMap: Record<string, { msg: string; rec: readonly string[] | null }> = {};
+      for (const v of seMeta.variants) {
+        seMap[v] = { msg: seMsgs[v] ?? v, rec: null };
+      }
+      this.errors.set(seMeta.name, seMap);
+      this.errorCodeNames.set(seMeta.name, seMeta.typeKey);
+    }
   }
 
   // ---- 类型登记与计步 ---------------------------------------------------------
@@ -5375,13 +5402,13 @@ export class Runtime {
   // ---- 字符串（core/01 §3：两态，无 SSO，全部为共享缓冲；R0 §6） -------------------
 
   literal(text: string): StrV {
-    return { k: "str", sb: { res: null, text } };
+    return { k: "str", sb: { res: null, text, bytes: utf8Encode(text) } };
   }
 
   string(text: string, site: string): StrV {
     const res = this.newRes("strbuf", "String", site);
     if (this.prof !== null) this.prof.onStringAlloc(res.id, text);
-    return { k: "str", sb: { res, text } };
+    return { k: "str", sb: { res, text, bytes: utf8Encode(text) } };
   }
 
   private releaseStr(sb: StrBuf, site: string): void {
@@ -5396,23 +5423,75 @@ export class Runtime {
     return sb.text;
   }
 
-  /** s.as_str()：视图持有缓冲区本身（core/03） */
+  private liveBytes(sb: StrBuf, site: string): Uint8Array {
+    if (sb.res !== null && !sb.res.live) throw new Violation("UAF", `字符串缓冲（分配于 ${sb.res.site}）已释放`, site);
+    return strBufBytes(sb);
+  }
+
+  /** 视图或 String 的 UTF-8 字节切片（校验底层缓冲与 Arena 块存活；lo/hi 恒为 UTF-8 字节偏移） */
+  private textBytes(s: Value, site: string): Uint8Array {
+    const v = this.deref(s, site);
+    if (isStr(v)) return this.liveBytes(v.sb, site);
+    if (isView(v) && v.sb !== null) {
+      if (v.arenaChunk !== undefined && v.arenaChunk !== null && v.arenaChunk.freed) {
+        throw new Violation("UAF", `Arena 字符串视图所属底层块 #${v.arenaChunk.id} 已释放`, site);
+      }
+      const all = this.liveBytes(v.sb, site);
+      return v.lo === 0 && v.hi === all.length ? all : all.subarray(v.lo, v.hi);
+    }
+    throw new TypeConfusion(`jrt：textBytes 期望字符串，得到 ${describe(v)} @${site}`);
+  }
+
+  /** s.as_str()：视图持有缓冲区本身（core/03；lo/hi 统一为 UTF-8 字节偏移） */
   asStr(s: Value, site: string): View {
     const v = this.deref(s, site);
     if (isStr(v)) {
-      this.liveText(v.sb, site);
-      return { k: "view", sb: v.sb, buf: null, cells: [], lo: 0, hi: v.sb.text.length };
+      const bytes = this.liveBytes(v.sb, site);
+      return { k: "view", sb: v.sb, buf: null, cells: [], lo: 0, hi: bytes.length };
     }
-    if (isView(v)) return v;
+    if (isView(v) && v.sb !== null) return v;
     throw new TypeConfusion(`jrt：as_str 期望 String，得到 ${describe(v)} @${site}`);
   }
 
-  /** 视图或 String 的文本（经视图访问时校验缓冲区存活） */
+  /** 视图或 String 的文本（经视图访问时校验缓冲区存活，按 UTF-8 字节区间解码） */
   text(s: Value, site: string): string {
     const v = this.deref(s, site);
     if (isStr(v)) return this.liveText(v.sb, site);
-    if (isView(v) && v.sb !== null) return this.liveText(v.sb, site).slice(v.lo, v.hi);
+    if (isView(v) && v.sb !== null) {
+      if (v.arenaChunk !== undefined && v.arenaChunk !== null && v.arenaChunk.freed) {
+        throw new Violation("UAF", `Arena 字符串视图所属底层块 #${v.arenaChunk.id} 已释放`, site);
+      }
+      const all = this.liveBytes(v.sb, site);
+      if (v.lo === 0 && v.hi === all.length) return v.sb.text;
+      const decoded = decodeUtf8Strict(all.subarray(v.lo, v.hi));
+      if (decoded === null) throw new Error(`jrt 内部错误：字符串视图字节区间 [${v.lo}, ${v.hi}) 含非法 UTF-8 @${site}`);
+      return decoded;
+    }
     throw new TypeConfusion(`jrt：text 期望字符串，得到 ${describe(v)} @${site}`);
+  }
+
+  /** `gen.ts` `forStmt` 判定迭代源是否为字符串三族 / ArenaStr 视图（设计卡 FC-9） */
+  isTextVal(target: Value, site: string): boolean {
+    const d = this.deref(this.val(target, site), site);
+    return isText(d);
+  }
+
+  /** `gen.ts` `forStmt` 字符串 UTF-8 解码游标步进（设计卡 FC-9）：按 UTF-8 字节偏移解码下一标量并推进游标 */
+  strNextChar(target: Value, byteOffset: bigint, site: string): { readonly elem: Value; readonly next: bigint } | null {
+    const bytes = this.textBytes(this.val(target, site), site);
+    if (byteOffset < 0n) {
+      throw new Fault("INDEX_OUT_OF_BOUNDS", `UTF-8 字符串迭代游标为负：${byteOffset}`, site);
+    }
+    if (byteOffset >= BigInt(bytes.length)) return null;
+    const off = Number(byteOffset);
+    if (!isUtf8CharBoundary(bytes, off)) {
+      throw new Fault("INDEX_OUT_OF_BOUNDS", `UTF-8 字符串迭代游标 ${off} 不在字符边界`, site);
+    }
+    const step = decodeUtf8ScalarAt(bytes, off);
+    if (step === null) {
+      throw new Error(`jrt 内部错误：字符串缓冲偏移 ${off} 处含非法 UTF-8 序列 @${site}`);
+    }
+    return { elem: this.tmpRval(this.char(step.ch), site), next: byteOffset + BigInt(step.byteLen) };
   }
 
   /** s.push_str(t)（surface/03 §4，R0 G2）：self 改指新缓冲区，原缓冲区释放一份持有 */
@@ -5692,8 +5771,8 @@ export class Runtime {
 
   len(target: Value, site: string): bigint {
     const d = this.deref(target, site);
-    // str/String 的 len 是 Unicode 标量数（char 域，core/01 §1）：非 UTF-16 码元数
-    if (isStr(d) || (isView(d) && d.sb !== null)) return BigInt([...this.text(d, site)].length);
+    // D170 根治（core/01 §3）：str / String / literal 的 len 恒为 UTF-8 字节数
+    if (isStr(d) || (isView(d) && d.sb !== null)) return BigInt(this.textBytes(d, site).length);
     // 读长度也是经视图的访问（R0 §1）：与 str 一致先校验缓冲区，不依赖 {ptr, len} 布局
     if (isView(d)) return BigInt(this.viewCells(d, site).length);
     if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") return BigInt(Object.keys(d.f).length);
@@ -5795,14 +5874,16 @@ export class Runtime {
     return w.cells;
   }
 
-  /** 切片的子视图 s[i..j]（core/01 §2）：越界为故障 */
+  /** 切片的子视图 s[i..j]（core/01 §2 / §3）：越界或非 UTF-8 码点边界为可恢复级故障 INDEX_OUT_OF_BOUNDS */
   subSlice(w: View, i: bigint, j: bigint, site: string): View {
-    const n = BigInt(w.sb !== null ? this.text(w, site).length : this.viewCells(w, site).length);
-    if (this.prof !== null) this.prof.onBoundsCheck();
-    if (i < 0n || i > j || j > n) throw new Fault("INDEX_OUT_OF_BOUNDS", `区间 [${i}, ${j}) 不在 [0, ${n}]`, site);
     if (w.sb !== null) {
-      const txt = this.text(w, site);
-      this.checkStrSliceBoundary(txt, Number(i), Number(j), site);
+      const bytes = this.textBytes(w, site);
+      const n = BigInt(bytes.length);
+      if (this.prof !== null) this.prof.onBoundsCheck();
+      if (i < 0n || i > j || j > n) {
+        throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串切片区间 [${i}, ${j}) 不在 [0, ${n}]`, site);
+      }
+      this.checkUtf8SliceBoundary(bytes, Number(i), Number(j), site);
       return {
         k: "view",
         sb: w.sb,
@@ -5813,6 +5894,9 @@ export class Runtime {
         ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
       };
     }
+    const n = BigInt(this.viewCells(w, site).length);
+    if (this.prof !== null) this.prof.onBoundsCheck();
+    if (i < 0n || i > j || j > n) throw new Fault("INDEX_OUT_OF_BOUNDS", `区间 [${i}, ${j}) 不在 [0, ${n}]`, site);
     return {
       k: "view",
       sb: null,
@@ -5828,9 +5912,8 @@ export class Runtime {
     };
   }
 
-  private checkStrSliceBoundary(txt: string, lo: number, hi: number, site: string): void {
-    const isTrailSurrogate = (idx: number): boolean => idx > 0 && idx < txt.length && txt.charCodeAt(idx) >= 0xdc00 && txt.charCodeAt(idx) <= 0xdfff;
-    if (isTrailSurrogate(lo) || isTrailSurrogate(hi)) {
+  private checkUtf8SliceBoundary(bytes: Uint8Array, lo: number, hi: number, site: string): void {
+    if (!isUtf8CharBoundary(bytes, lo) || !isUtf8CharBoundary(bytes, hi)) {
       throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串切片 [${lo}, ${hi}) 落在非 UTF-8 字符边界`, site);
     }
   }
@@ -6125,7 +6208,7 @@ export class Runtime {
   /** 每个字段都是视图，或又是这样的记录。标量、Vec 等拥有存储的记录不算。 */
   /** 字符串字面量的 `.rodata` 静态头：不借任何槽（P-25 §3 第 2 条，Q7） */
   private staticStrView(s: Extract<Value, { k: "str" }>): View {
-    return { k: "view", sb: s.sb, buf: null, cells: [], lo: 0, hi: s.sb.text.length };
+    return { k: "view", sb: s.sb, buf: null, cells: [], lo: 0, hi: strBufBytes(s.sb).length };
   }
 
   /**
@@ -6888,14 +6971,7 @@ export class Runtime {
         return this.tmpRval(arenaSubSlice(this.arenaHost, base, lo, hi, site), site);
       }
       if (isText(base)) {
-        const w = this.asStr(base, site);
-        const txt = this.text(base, site);
-        if (this.prof !== null) this.prof.onBoundsCheck();
-        if (lo < 0n || lo > hi || hi > BigInt(txt.length)) {
-          throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串切片区间 [${lo}, ${hi}) 不在 [0, ${txt.length}]`, site);
-        }
-        this.checkStrSliceBoundary(txt, Number(lo), Number(hi), site);
-        return this.tmpRval({ k: "view", sb: w.sb, buf: null, cells: [], lo: w.lo + Number(lo), hi: w.lo + Number(hi) }, site);
+        return this.tmpRval(this.subSlice(this.asStr(base, site), lo, hi, site), site);
       }
       if (isView(base)) {
         return this.tmpRval(this.subSlice(base, lo, hi, site), site);
@@ -6940,14 +7016,9 @@ export class Runtime {
       return this.tmpRval(this.int(s.v + iv.v, s.w), site);
     }
     if (!isInt(iv)) throw new TypeConfusion(`jrt：下标须为整数 @${site}`);
-    // J8：`str`/`String`/str 视图的整数下标按 Unicode 标量取 char（for c in s 的元素位）
+    // 设计卡 FC-9（核对补充）：字符串不提供单点整数下标（静态报 E0339，for 迭代走 strNextChar UTF-8 游标），严禁码点/字节双坐标并存
     if (isText(base)) {
-      const chars = [...this.text(base, site)];
-      if (this.prof !== null) this.prof.onBoundsCheck();
-      if (iv.v < 0n || iv.v >= BigInt(chars.length)) {
-        throw new Fault("INDEX_OUT_OF_BOUNDS", `字符串下标 ${iv.v} 不在 [0, ${chars.length})`, site);
-      }
-      return this.tmpRval(this.char(chars[Number(iv.v)]!), site);
+      throw new TypeConfusion(`jrt：字符串不支持单点整数下标（请使用区间切片 s[lo..hi]、byte_at(i) 或 for UTF-8 迭代）@${site}`);
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
       const n = Object.keys(base.f).length;
@@ -7348,33 +7419,20 @@ export class Runtime {
     throw new TypeConfusion(`jrt：未定义的标量常量 ${ty}.${name} @${site}`);
   }
 
-  private decodeUtf8Bytes(arg: Value, site: string): string | null {
+  private extractU8SliceBytes(arg: Value, site: string): Uint8Array {
     const d = this.deref(this.val(arg, site), site);
-    const bytes: number[] = [];
-    if (d !== null && typeof d === "object" && "k" in d) {
-      if (d.k === "vec") {
-        for (const c of d.buf.cells) {
-          const v = this.val(c.value, site);
-          if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
-        }
-      } else if (d.k === "view" && d.sb === null) {
-        for (const c of this.viewCells(d, site)) {
-          const v = this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site);
-          if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
-        }
-      } else if (d.k === "rec" && d.t === "[]") {
-        const n = Object.keys(d.f).length;
-        for (let i = 0; i < n; i++) {
-          const v = d.f[String(i)];
-          if (isInt(v)) bytes.push(Number(BigInt.asUintN(8, v.v)));
-        }
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "view" && d.sb === null) {
+      const cells = this.viewCells(d, site);
+      const out = new Uint8Array(cells.length);
+      for (let i = 0; i < cells.length; i++) {
+        const c = cells[i]!;
+        const v = this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site);
+        if (!isInt(v)) throw new TypeConfusion(`jrt：[]u8 切片元素期望整数，得到 ${describe(v)} @${site}`);
+        out[i] = Number(BigInt.asUintN(8, v.v));
       }
+      return out;
     }
-    try {
-      return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
-    } catch {
-      return null;
-    }
+    throw new TypeConfusion(`jrt：期望 []u8 字节切片，得到 ${describe(d)} @${site}`);
   }
 
   private extractBytesArray(arg: Value, site: string): Uint8Array {
@@ -7481,14 +7539,22 @@ export class Runtime {
     if (t === "String") {
       if (name === "new" || name === "with_capacity") return this.string("", site);
       if (name === "from_str") return this.string(this.text(args[0], site), site);
-      if (name === "from_bytes" || name === "from_utf8") {
-        const s = this.decodeUtf8Bytes(args[0], site);
+      if (name === "from_utf8") {
+        const bytes = this.extractU8SliceBytes(args[0], site);
+        const s = decodeUtf8Strict(bytes);
         return s === null ? this.err(this.enumv("StrError", "InvalidUtf8", [])) : this.ok(this.string(s, site));
       }
+      if (name === "from_utf8_lossy") {
+        const bytes = this.extractU8SliceBytes(args[0], site);
+        return this.string(decodeUtf8Lossy(bytes), site);
+      }
     }
-    if (t === "str" && name === "from_utf8") {
-      const s = this.decodeUtf8Bytes(args[0], site);
-      return s === null ? this.err(this.enumv("StrError", "InvalidUtf8", [])) : this.ok(this.asStr(this.litStr(s), site));
+    if (t === "char" && name === "from_u32") {
+      const v = this.val(args[0], site);
+      if (!isInt(v)) throw new TypeConfusion(`jrt：char.from_u32 期望 u32 整数，得到 ${describe(v)} @${site}`);
+      const cp = v.v;
+      const valid = (cp >= 0n && cp <= 0xd7ffn) || (cp >= 0xe000n && cp <= 0x10ffffn);
+      return valid ? this.char(String.fromCodePoint(Number(cp))) : null;
     }
     if (t === "literal" && name === "enable_dynamic_pool") {
       this.dynamicLiteralPool = true;
@@ -7939,12 +8005,15 @@ export class Runtime {
       case BUILTIN_PRECOND_HOST.BumpArena:
       case BUILTIN_PRECOND_HOST.ArenaRef:
       case BUILTIN_PRECOND_HOST.ArenaMutRef:
-      case BUILTIN_PRECOND_HOST.String:
-      case BUILTIN_PRECOND_HOST.str:
-      case BUILTIN_PRECOND_HOST.literal:
       case BUILTIN_PRECOND_HOST.f32:
       case BUILTIN_PRECOND_HOST.f64:
         return null;
+      case BUILTIN_PRECOND_HOST.String:
+      case BUILTIN_PRECOND_HOST.str:
+      case BUILTIN_PRECOND_HOST.literal:
+        return BigInt(this.textBytes(base, site).length);
+      case BUILTIN_PRECOND_HOST.char:
+        return isChar(base) ? BigInt(charUtf8Len(base.c)) : null;
       case BUILTIN_PRECOND_HOST.ArenaSlice:
       case BUILTIN_PRECOND_HOST.ArenaMutSlice:
       case BUILTIN_PRECOND_HOST.ArenaStr:
@@ -7998,6 +8067,13 @@ export class Runtime {
       site,
       (arg, s) => this.dropValue(arg, s),
       this.prof !== null ? () => this.prof!.onBoundsCheck() : undefined,
+      (v, s) => {
+        const d = this.deref(v, s);
+        if (!isView(d) || d.sb !== null) {
+          throw new TypeConfusion(`jrt：${host}.${name} 期望 []u8 切片，得到 ${describe(d)} @${s}`);
+        }
+        return BigInt(this.viewCells(d, s).length);
+      },
     );
   }
 
@@ -8240,11 +8316,40 @@ export class Runtime {
       switch (name) {
         case "len":
         case "byte_len":
-          return this.int(BigInt(this.text(base, site).length), "i64");
+          return this.int(BigInt(this.textBytes(base, site).length), "isize");
         case "is_empty":
-          return this.text(base, site).length === 0;
+          return this.textBytes(base, site).length === 0;
         case "as_str":
           return this.asStr(base, site);
+        case "as_bytes": {
+          const w = this.asStr(base, site);
+          const bytes = this.textBytes(base, site);
+          const cells: Cell[] = Array.from(
+            bytes,
+            (b, idx) => new Cell(this.nextId++, `str_bytes[${idx}]`, this.int(BigInt(b), "u8"), "alive", false, site, "u8"),
+          );
+          if (w.arenaChunk !== undefined) {
+            return { k: "view", sb: null, buf: null, cells, lo: 0, hi: cells.length, arenaChunk: w.arenaChunk };
+          }
+          const res: Res =
+            w.sb !== null && w.sb.res !== null
+              ? w.sb.res
+              : new Res(0, "strbuf", "literal", site);
+          return { k: "view", sb: null, buf: { res, cells }, cells, lo: 0, hi: cells.length };
+        }
+        case "byte_at": {
+          const bytes = this.textBytes(base, site);
+          const iv = this.val(a0, site);
+          if (!isInt(iv)) throw new TypeConfusion(`jrt：byte_at 下标期望整数，得到 ${describe(iv)} @${site}`);
+          return this.int(BigInt(bytes[Number(iv.v)]!), "u8");
+        }
+        case "is_char_boundary": {
+          const bytes = this.textBytes(base, site);
+          const iv = this.val(a0, site);
+          if (!isInt(iv)) throw new TypeConfusion(`jrt：is_char_boundary 下标期望整数，得到 ${describe(iv)} @${site}`);
+          if (iv.v < 0n || iv.v > BigInt(bytes.length)) return false;
+          return isUtf8CharBoundary(bytes, Number(iv.v));
+        }
         case "to_string":
           return this.string(this.text(base, site), site);
         case "get_literal":
@@ -8270,26 +8375,62 @@ export class Runtime {
         case "reserve":
           return undefined;
         case "contains":
-          return this.text(base, site).includes(this.text(a0, site));
+          return findBytes(this.textBytes(base, site), this.textBytes(a0, site)) >= 0;
         case "starts_with":
-          return this.text(base, site).startsWith(this.text(a0, site));
+          return startsWithBytes(this.textBytes(base, site), this.textBytes(a0, site));
         case "ends_with":
-          return this.text(base, site).endsWith(this.text(a0, site));
+          return endsWithBytes(this.textBytes(base, site), this.textBytes(a0, site));
         case "find": {
-          const idx = this.text(base, site).indexOf(this.text(a0, site));
-          return idx < 0 ? null : this.int(BigInt(idx), "i64");
+          const idx = findBytes(this.textBytes(base, site), this.textBytes(a0, site));
+          return idx < 0 ? null : this.int(BigInt(idx), "isize");
         }
         case "trim": {
-          const t = this.text(base, site).trim();
-          return this.asStr(this.litStr(t), site);
+          // 按 P-36 附录 D / BI1 §4.3 仅剥离首尾 ASCII 空白 0x09..=0x0D 与 0x20（含 0x0B），并保持原缓冲与 arenaChunk 追踪
+          const w = this.asStr(base, site);
+          const bytes = this.textBytes(base, site);
+          let start = 0;
+          let end = bytes.length;
+          while (start < end && isTrimAsciiWhitespace(bytes[start]!)) start++;
+          while (end > start && isTrimAsciiWhitespace(bytes[end - 1]!)) end--;
+          return {
+            k: "view",
+            sb: w.sb,
+            buf: null,
+            cells: [],
+            lo: w.lo + start,
+            hi: w.lo + end,
+            ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+          };
         }
         case "trim_start": {
-          const t = this.text(base, site).trimStart();
-          return this.asStr(this.litStr(t), site);
+          const w = this.asStr(base, site);
+          const bytes = this.textBytes(base, site);
+          let start = 0;
+          while (start < bytes.length && isTrimAsciiWhitespace(bytes[start]!)) start++;
+          return {
+            k: "view",
+            sb: w.sb,
+            buf: null,
+            cells: [],
+            lo: w.lo + start,
+            hi: w.lo + bytes.length,
+            ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+          };
         }
         case "trim_end": {
-          const t = this.text(base, site).trimEnd();
-          return this.asStr(this.litStr(t), site);
+          const w = this.asStr(base, site);
+          const bytes = this.textBytes(base, site);
+          let end = bytes.length;
+          while (end > 0 && isTrimAsciiWhitespace(bytes[end - 1]!)) end--;
+          return {
+            k: "view",
+            sb: w.sb,
+            buf: null,
+            cells: [],
+            lo: w.lo,
+            hi: w.lo + end,
+            ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+          };
         }
         case "to_uppercase":
           return this.string(this.text(base, site).toUpperCase(), site);
@@ -8302,33 +8443,35 @@ export class Runtime {
         }
         case "replace":
           return this.string(this.text(base, site).replaceAll(this.text(a0, site), this.text(args[1], site)), site);
-        case "parse_int": {
-          const raw = this.text(base, site).trim();
-          if (!/^[+-]?\d+$/.test(raw)) return this.err(this.enumv("StrError", "InvalidSyntax", []));
-          const v = BigInt(raw);
-          const { min, max } = intRange("i64");
-          if (v < min || v > max) return this.err(this.enumv("StrError", "Overflow", []));
-          return this.ok(this.int(v, "i64"));
-        }
-        case "parse_float": {
-          const raw = this.text(base, site).trim();
-          if (raw === "") return this.err(this.enumv("StrError", "InvalidSyntax", []));
-          const n = Number(raw);
-          if (Number.isNaN(n) && raw !== "NaN") return this.err(this.enumv("StrError", "InvalidSyntax", []));
-          return this.ok(n);
-        }
         case "slice":
         case "sub_string": {
           const i = this.val(a0, site);
           const n = this.val(args[1], site);
-          const txt = this.text(base, site);
+          const bytes = this.textBytes(base, site);
           if (this.prof !== null) this.prof.onBoundsCheck();
-          if (!isInt(i) || !isInt(n) || i.v < 0n || n.v < 0n || i.v + n.v > BigInt(txt.length)) {
+          if (!isInt(i) || !isInt(n) || i.v < 0n || n.v < 0n || i.v + n.v > BigInt(bytes.length)) {
             return this.err(this.enumv("StrError", "OutOfBounds", []));
           }
-          if (name === "sub_string") return this.ok(this.string(txt.slice(Number(i.v), Number(i.v + n.v)), site));
+          const lo = Number(i.v);
+          const hi = Number(i.v + n.v);
+          if (!isUtf8CharBoundary(bytes, lo) || !isUtf8CharBoundary(bytes, hi)) {
+            return this.err(this.enumv("StrError", "InvalidUtf8Boundary", []));
+          }
+          if (name === "sub_string") {
+            const sub = decodeUtf8Strict(bytes.subarray(lo, hi));
+            if (sub === null) throw new Error(`jrt 内部错误：sub_string 字节区间 [${lo}, ${hi}) 含非法 UTF-8 @${site}`);
+            return this.ok(this.string(sub, site));
+          }
           const w = this.asStr(base, site);
-          return this.ok({ k: "view", sb: w.sb, buf: null, cells: [], lo: w.lo + Number(i.v), hi: w.lo + Number(i.v + n.v) });
+          return this.ok({
+            k: "view",
+            sb: w.sb,
+            buf: null,
+            cells: [],
+            lo: w.lo + lo,
+            hi: w.lo + hi,
+            ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+          });
         }
       }
     }
@@ -8689,15 +8832,39 @@ export class Runtime {
         }
       }
     }
+    if (isChar(base)) {
+      const cp = base.c.codePointAt(0) ?? 0;
+      switch (name) {
+        case "to_string":
+          return this.string(base.c, site);
+        case "len_utf8":
+          return this.int(BigInt(charUtf8Len(base.c)), "isize");
+        case "encode_utf8": {
+          const enc = encodeCharUtf8(cp);
+          for (let k = 0; k < enc.length; k++) {
+            this.lwrite(this.elemLoc(a0, BigInt(k), site), this.int(BigInt(enc[k]!), "u8"), site);
+          }
+          return this.int(BigInt(enc.length), "isize");
+        }
+        case "is_ascii":
+          return cp <= 0x7f;
+        case "is_ascii_digit":
+          return cp >= 0x30 && cp <= 0x39;
+        case "is_ascii_alphabetic":
+          return (cp >= 0x41 && cp <= 0x5a) || (cp >= 0x61 && cp <= 0x7a);
+        case "is_ascii_whitespace":
+          return isCharAsciiWhitespace(cp);
+      }
+    }
     if (name === "to_string") {
       if (isInt(base)) return this.string(base.v.toString(), site);
       if (typeof base === "number" || typeof base === "boolean") return this.string(String(base), site);
-      if (isChar(base)) return this.string(base.c, site);
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && base.t === "FaultCode") {
       if (name === "name" && args.length === 0) {
         const panicName = FAULT_CODE_NAME_MAP[base.v] ?? base.v;
-        return { k: "view", sb: { res: null, text: panicName }, buf: null, cells: [], lo: 0, hi: panicName.length };
+        const pBytes = utf8Encode(panicName);
+        return { k: "view", sb: { res: null, text: panicName, bytes: pBytes }, buf: null, cells: [], lo: 0, hi: pBytes.length };
       }
     }
     if (base !== null && typeof base === "object" && "k" in base && base.k === "enum" && this.errors.has(base.t)) {
@@ -8732,8 +8899,10 @@ export class Runtime {
           }
           return par;
         }
-        case "variant_name":
-          return { k: "view", sb: { res: null, text: base.v }, buf: null, cells: [], lo: 0, hi: base.v.length };
+        case "variant_name": {
+          const vBytes = utf8Encode(base.v);
+          return { k: "view", sb: { res: null, text: base.v, bytes: vBytes }, buf: null, cells: [], lo: 0, hi: vBytes.length };
+        }
         case "error_code":
           return this.int(errorCode64(base.t, base.v, this.errorCodeNames.get(base.t)), "i64");
         case "to_any_error": {
@@ -9408,4 +9577,170 @@ const BUILTIN_ERR_NAMES = new Set(["BoundsError", "CastError", "StrError"]);
 function errorCode64(t: string, v: string, codeName?: string): bigint {
   const qName = BUILTIN_ERR_NAMES.has(t) ? `builtin.${t}` : (codeName ?? t);
   return BigInt.asIntN(64, (fnv1a32(qName) << 32n) | fnv1a32(v));
+}
+
+// ---------------------------------------------------------------------------
+// UTF-8 纯函数工具集（D170 / BG2，零模块级可变状态，遵守 E37）
+// ---------------------------------------------------------------------------
+
+function utf8Encode(s: string): Uint8Array {
+  return new TextEncoder().encode(s);
+}
+
+function strBufBytes(sb: StrBuf): Uint8Array {
+  return sb.bytes ?? utf8Encode(sb.text);
+}
+
+function isUtf8CharBoundary(bytes: Uint8Array, idx: number): boolean {
+  if (idx < 0 || idx > bytes.length) return false;
+  if (idx === 0 || idx === bytes.length) return true;
+  return (bytes[idx]! & 0xc0) !== 0x80;
+}
+
+function charUtf8Len(ch: string): number {
+  const cp = ch.codePointAt(0) ?? 0;
+  if (cp <= 0x7f) return 1;
+  if (cp <= 0x7ff) return 2;
+  if (cp <= 0xffff) return 3;
+  return 4;
+}
+
+function encodeCharUtf8(cp: number): number[] {
+  if (cp <= 0x7f) return [cp];
+  if (cp <= 0x7ff) return [0xc0 | (cp >> 6), 0x80 | (cp & 0x3f)];
+  if (cp <= 0xffff) return [0xe0 | (cp >> 12), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f)];
+  return [
+    0xf0 | (cp >> 18),
+    0x80 | ((cp >> 12) & 0x3f),
+    0x80 | ((cp >> 6) & 0x3f),
+    0x80 | (cp & 0x3f),
+  ];
+}
+
+/** 严格按 RFC 3629 解码单个 Unicode 标量值（拒绝过长编码、代理项 U+D800..U+DFFF 与 > U+10FFFF） */
+function decodeUtf8ScalarAt(bytes: Uint8Array, offset: number): { readonly ch: string; readonly byteLen: number } | null {
+  const n = bytes.length;
+  if (offset < 0 || offset >= n) return null;
+  const b0 = bytes[offset]!;
+  if (b0 < 0x80) return { ch: String.fromCodePoint(b0), byteLen: 1 };
+  if (b0 >= 0xc2 && b0 <= 0xdf) {
+    if (offset + 1 >= n) return null;
+    const b1 = bytes[offset + 1]!;
+    if ((b1 & 0xc0) !== 0x80) return null;
+    const cp = ((b0 & 0x1f) << 6) | (b1 & 0x3f);
+    return { ch: String.fromCodePoint(cp), byteLen: 2 };
+  }
+  if (b0 >= 0xe0 && b0 <= 0xef) {
+    if (offset + 2 >= n) return null;
+    const b1 = bytes[offset + 1]!;
+    const b2 = bytes[offset + 2]!;
+    if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80) return null;
+    const cp = ((b0 & 0x0f) << 12) | ((b1 & 0x3f) << 6) | (b2 & 0x3f);
+    if (cp < 0x800) return null;
+    if (cp >= 0xd800 && cp <= 0xdfff) return null;
+    return { ch: String.fromCodePoint(cp), byteLen: 3 };
+  }
+  if (b0 >= 0xf0 && b0 <= 0xf4) {
+    if (offset + 3 >= n) return null;
+    const b1 = bytes[offset + 1]!;
+    const b2 = bytes[offset + 2]!;
+    const b3 = bytes[offset + 3]!;
+    if ((b1 & 0xc0) !== 0x80 || (b2 & 0xc0) !== 0x80 || (b3 & 0xc0) !== 0x80) return null;
+    const cp = ((b0 & 0x07) << 18) | ((b1 & 0x3f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f);
+    if (cp < 0x10000 || cp > 0x10ffff) return null;
+    return { ch: String.fromCodePoint(cp), byteLen: 4 };
+  }
+  return null;
+}
+
+/** 严格 RFC 3629 UTF-8 解码（完整保留前导 BOM 0xEF 0xBB 0xBF） */
+function decodeUtf8Strict(bytes: Uint8Array): string | null {
+  let out = "";
+  let off = 0;
+  while (off < bytes.length) {
+    const step = decodeUtf8ScalarAt(bytes, off);
+    if (step === null) return null;
+    out += step.ch;
+    off += step.byteLen;
+  }
+  return out;
+}
+
+/** RFC 3629 / WHATWG 最大非法前缀替换解码（每段最大非法子序列替换为单个 U+FFFD，保留前导 BOM） */
+function decodeUtf8Lossy(bytes: Uint8Array): string {
+  const n = bytes.length;
+  let out = "";
+  let off = 0;
+  while (off < n) {
+    const step = decodeUtf8ScalarAt(bytes, off);
+    if (step !== null) {
+      out += step.ch;
+      off += step.byteLen;
+      continue;
+    }
+    const b0 = bytes[off]!;
+    let badLen = 1;
+    if (b0 === 0xe0) {
+      if (off + 1 < n && bytes[off + 1]! >= 0xa0 && bytes[off + 1]! <= 0xbf) badLen = 2;
+    } else if ((b0 >= 0xe1 && b0 <= 0xec) || b0 === 0xee || b0 === 0xef) {
+      if (off + 1 < n && (bytes[off + 1]! & 0xc0) === 0x80) badLen = 2;
+    } else if (b0 === 0xed) {
+      if (off + 1 < n && bytes[off + 1]! >= 0x80 && bytes[off + 1]! <= 0x9f) badLen = 2;
+    } else if (b0 === 0xf0) {
+      if (off + 1 < n && bytes[off + 1]! >= 0x90 && bytes[off + 1]! <= 0xbf) {
+        badLen = off + 2 < n && (bytes[off + 2]! & 0xc0) === 0x80 ? 3 : 2;
+      }
+    } else if (b0 >= 0xf1 && b0 <= 0xf3) {
+      if (off + 1 < n && (bytes[off + 1]! & 0xc0) === 0x80) {
+        badLen = off + 2 < n && (bytes[off + 2]! & 0xc0) === 0x80 ? 3 : 2;
+      }
+    } else if (b0 === 0xf4) {
+      if (off + 1 < n && bytes[off + 1]! >= 0x80 && bytes[off + 1]! <= 0x8f) {
+        badLen = off + 2 < n && (bytes[off + 2]! & 0xc0) === 0x80 ? 3 : 2;
+      }
+    }
+    out += "\uFFFD";
+    off += badLen;
+  }
+  return out;
+}
+
+function findBytes(hay: Uint8Array, pat: Uint8Array): number {
+  const m = pat.length;
+  if (m === 0) return 0;
+  const limit = hay.length - m;
+  outer: for (let i = 0; i <= limit; i++) {
+    for (let j = 0; j < m; j++) {
+      if (hay[i + j] !== pat[j]) continue outer;
+    }
+    return i;
+  }
+  return -1;
+}
+
+function startsWithBytes(hay: Uint8Array, pat: Uint8Array): boolean {
+  if (pat.length > hay.length) return false;
+  for (let i = 0; i < pat.length; i++) {
+    if (hay[i] !== pat[i]) return false;
+  }
+  return true;
+}
+
+function endsWithBytes(hay: Uint8Array, pat: Uint8Array): boolean {
+  const off = hay.length - pat.length;
+  if (off < 0) return false;
+  for (let i = 0; i < pat.length; i++) {
+    if (hay[off + i] !== pat[i]) return false;
+  }
+  return true;
+}
+
+/** `str.trim()` ASCII 空白集：0x09..=0x0D 与 0x20（含 0x0B，P-36 附录 D / BI1 §4.3） */
+function isTrimAsciiWhitespace(b: number): boolean {
+  return (b >= 0x09 && b <= 0x0d) || b === 0x20;
+}
+
+/** `char.is_ascii_whitespace()` ASCII 空白集：0x09, 0x0A, 0x0C, 0x0D, 0x20（不含 0x0B，对齐 Rust） */
+function isCharAsciiWhitespace(cp: number): boolean {
+  return cp === 0x09 || cp === 0x0a || cp === 0x0c || cp === 0x0d || cp === 0x20;
 }

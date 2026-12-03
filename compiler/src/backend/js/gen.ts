@@ -385,11 +385,45 @@ function isHeapDyn(t: TypeExpr | null): boolean {
 
 /** 字符串字面量原文 → 文本（转义与 JSON 一致；不一致时退回去引号原文） */
 function unquote(raw: string): string {
-  try {
-    return JSON.parse(raw) as string;
-  } catch {
-    return raw.slice(1, -1);
+  const inner = raw.slice(1, -1);
+  let out = "";
+  for (let i = 0; i < inner.length; i++) {
+    const ch = inner[i];
+    if (ch !== "\\" || i + 1 >= inner.length) {
+      out += ch;
+      continue;
+    }
+    i++;
+    const esc = inner[i];
+    switch (esc) {
+      case "\\": out += "\\"; break;
+      case '"': out += '"'; break;
+      case "'": out += "'"; break;
+      case "n": out += "\n"; break;
+      case "t": out += "\t"; break;
+      case "r": out += "\r"; break;
+      case "0": out += "\0"; break;
+      case "u": {
+        if (inner[i + 1] === "{") {
+          const close = inner.indexOf("}", i + 2);
+          if (close !== -1) {
+            const cp = Number.parseInt(inner.slice(i + 2, close), 16);
+            if (!Number.isNaN(cp) && cp >= 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff)) {
+              out += String.fromCodePoint(cp);
+              i = close;
+              break;
+            }
+          }
+        }
+        out += "\\u";
+        break;
+      }
+      default:
+        out += "\\" + esc;
+        break;
+    }
   }
+  return out;
 }
 
 /** 判定本次闭世界输入（含入口、配对蓝图与可达导入模块）是否出现任何 `gc` 语法节点（`TypeRef(ctor="gc")` 或 `NewExpr(head.ctor="gc")`） */
@@ -3274,6 +3308,7 @@ export class JsGen {
       this.emit(`const ${ag} = rt.decl("<for arena>", ${guardCode}, true, ${st});`);
       const lp2 = this.loopCtx(s.label);
       const view = this.tmp(`rt.place(${ag}, ${st})`);
+      const isStr = this.tmp(`rt.isTextVal(${view}, ${st})`);
       const i = `$i${this.tmpN++}`;
       this.emit(`let ${i} = 0n;`);
       this.open(`${lp2.js}: for (;;)`);
@@ -3281,7 +3316,18 @@ export class JsGen {
       this.emit(`if (${i} >= rt.len(${view}, ${st})) break;`);
       this.emit(`rt.enter();`);
       this.pushScope();
-      const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
+      const elemPlace = `$ep${this.tmpN++}`;
+      this.emit(`let ${elemPlace};`);
+      this.open(`if (${isStr})`);
+      const stepA = this.tmp(`rt.strNextChar(${view}, ${i}, ${st})`);
+      this.emit(`if (${stepA} === null) { rt.exit(${st}); rt.stackRestore(${lp2.smark}, ${st}); break; }`);
+      this.emit(`${elemPlace} = ${stepA}.elem;`);
+      this.emit(`${i} = ${stepA}.next;`);
+      this.close();
+      this.open(`else`);
+      this.emit(`${elemPlace} = rt.index(${view}, rt.int(${i}, "i64"), ${st});`);
+      this.emit(`${i} += 1n;`);
+      this.close();
       if (s.itemPattern !== null) {
         const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
         this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
@@ -3298,7 +3344,6 @@ export class JsGen {
           this.emitBindCellRoot(ex, itemRoot, st);
         }
       }
-      this.emit(`${i} += 1n;`);
       // continue 须退出本轮 rt.enter() 作用域（释放本轮绑定与局部守卫），保留外围 <for arena> 守卫
       this.loops.push({ ...lp2, inner: lp2.outer });
       this.loopBodyStmts(s.body);
@@ -3375,7 +3420,19 @@ export class JsGen {
       const anchored = this.emitGcSuffixFromObj(gcForObj, gcFor.suffix, st, preSuffixIdx);
       const view = anchored.isPlace ? anchored.code : this.tmp(`rt.tmp(${anchored.code}, ${st})`);
       this.emit(`if (${i} >= rt.len(${view}, ${st})) { rt.exit(${st}); rt.stackRestore(${lpGc.smark}, ${st}); break; }`);
-      const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
+      const elemPlace = `$ep${this.tmpN++}`;
+      const curIdxGc = `$ci${this.tmpN++}`;
+      this.emit(`let ${elemPlace}; const ${curIdxGc} = ${i};`);
+      this.open(`if (rt.isTextVal(${view}, ${st}))`);
+      const stepG = this.tmp(`rt.strNextChar(${view}, ${i}, ${st})`);
+      this.emit(`if (${stepG} === null) { rt.exit(${st}); rt.stackRestore(${lpGc.smark}, ${st}); break; }`);
+      this.emit(`${elemPlace} = ${stepG}.elem;`);
+      this.emit(`${i} = ${stepG}.next;`);
+      this.close();
+      this.open(`else`);
+      this.emit(`${elemPlace} = rt.index(${view}, rt.int(${i}, "i64"), ${st});`);
+      this.emit(`${i} += 1n;`);
+      this.close();
       if (hasForGuard) {
         this.open(`if (rt.isUniqueAt(${elemPlace}, ${st}))`);
         const fgCell = `$fg${this.tmpN++}`;
@@ -3389,7 +3446,7 @@ export class JsGen {
         this.declareMatches(mm, s.itemPattern, st, "all", s.itemTy ?? null);
       } else if (indexed) {
         const ix = this.bind(s.item ?? "_");
-        this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.int(${i}, "isize"), true, ${st}, "isize");`);
+        this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.int(${curIdxGc}, "isize"), true, ${st}, "isize");`);
         if (s.second === null) throw new Unsupported("二元 iter fn 须双绑定", s.span);
         const ex = this.bind(s.second);
         const sTy = s.secondType ?? s.secondTy ?? null;
@@ -3413,7 +3470,6 @@ export class JsGen {
           this.emitBindCellRoot(ex, itemRoot, st);
         }
       }
-      this.emit(`${i} += 1n;`);
       // continue 须退出本轮迭代的 rt.enter() 作用域（释放本轮绑定与 <gc for guard>），保留外围稳定根作用域（若有）
       this.loops.push({ ...lpGc, inner: lpGc.outer });
       this.loopBodyStmts(s.body);
@@ -3428,6 +3484,7 @@ export class JsGen {
     }
     const src = this.gplace(it);
     const view = this.tmp(`J.iterView(rt, ${src}, ${st})`);
+    const isStr = this.tmp(`rt.isTextVal(${view}, ${st})`);
     const i = `$i${this.tmpN++}`;
     this.emit(`let ${i} = 0n;`);
     this.open(`${lp.js}: for (;;)`);
@@ -3435,14 +3492,26 @@ export class JsGen {
     this.emit(`if (${i} >= rt.len(${view}, ${st})) break;`);
     this.emit(`rt.enter();`);
     this.pushScope();
-    const elemPlace = this.tmp(`rt.index(${view}, rt.int(${i}, "i64"), ${st})`);
+    const elemPlace = `$ep${this.tmpN++}`;
+    const curIdx = `$ci${this.tmpN++}`;
+    this.emit(`let ${elemPlace}; const ${curIdx} = ${i};`);
+    this.open(`if (${isStr})`);
+    const stepN = this.tmp(`rt.strNextChar(${view}, ${i}, ${st})`);
+    this.emit(`if (${stepN} === null) { rt.exit(${st}); rt.stackRestore(${lp.smark}, ${st}); break; }`);
+    this.emit(`${elemPlace} = ${stepN}.elem;`);
+    this.emit(`${i} = ${stepN}.next;`);
+    this.close();
+    this.open(`else`);
+    this.emit(`${elemPlace} = rt.index(${view}, rt.int(${i}, "i64"), ${st});`);
+    this.emit(`${i} += 1n;`);
+    this.close();
     if (s.itemPattern !== null) {
       const mm = this.tmp(`rt.match(${elemPlace}, ${this.pat(s.itemPattern)}, ${st})`);
       this.emit(`if (${mm} === null) throw new J.TypeConfusion("jrt：for 元组模式不匹配 @" + ${st});`);
       this.declareMatches(mm, s.itemPattern, st, "all", s.itemTy ?? null);
     } else if (indexed) {
       const ix = this.bind(s.item ?? "_");
-      this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.int(${i}, "isize"), true, ${st}, "isize");`);
+      this.emit(`const ${ix} = rt.decl(${JSON.stringify(s.item ?? "_")}, rt.int(${curIdx}, "isize"), true, ${st}, "isize");`);
       if (s.second === null) throw new Unsupported("二元 iter fn 须双绑定", s.span);
       const ex = this.bind(s.second);
       const sTy = s.secondType ?? s.secondTy ?? null;
@@ -3466,7 +3535,6 @@ export class JsGen {
         this.emitBindCellRoot(ex, itemRoot, st);
       }
     }
-    this.emit(`${i} += 1n;`);
     // continue 须退出本轮迭代的 rt.enter() 作用域，回到 lp.outer
     this.loops.push({ ...lp, inner: lp.outer });
     this.loopBodyStmts(s.body);

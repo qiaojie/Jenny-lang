@@ -1,0 +1,11 @@
+// expect: -
+module case
+fn good() -> isize {
+  var s: String = String.from_str("é")
+  var v: Vec<u8> = Vec.new()
+  v.extend_from_slice(s.as_bytes())
+  v.push(0)
+  v.push(0)
+  var d: []u8 = v.as_slice()
+  return 'é'.encode_utf8(mut d)
+}

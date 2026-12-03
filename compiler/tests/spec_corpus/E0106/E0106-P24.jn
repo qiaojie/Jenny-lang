@@ -1,0 +1,49 @@
+// case: E0106-P24
+// spec: core/01 §3、core/02 §3.5（P-37 BG2 / 第 0 步核对补充近邻正例）：只读消费 as_bytes()、用户自定义同名 as_bytes() 返回可写 []u8、双字段结构体经 Vec 字段可写切片、str 与 mut []u8 共参均零诊断通过
+// expect: -
+// mode: run
+// milestone: M2
+
+struct MyBuf { data: Vec<u8> }
+impl MyBuf {
+  pub fn as_bytes(self) -> []u8 {
+    return self.data.as_slice()
+  }
+}
+
+struct Dual { label: String, buf: Vec<u8> }
+
+fn read_first(bs: []u8) -> u8 {
+  if bs.len() == 0 { return 0 }
+  return bs[0]
+}
+
+fn write_buf(s: str, mut buf: []u8) -> isize {
+  val n: isize = s.len()
+  if buf.len() > 0 {
+    buf[0] = 42
+  }
+  return n
+}
+
+fn ok() -> i64 {
+  var s: String = String.from_str("hi")
+  val b: []u8 = s.as_bytes()
+  val sub: []u8 = b[0..1]
+  val c0: u8 = read_first(sub)
+  var out: Vec<u8> = Vec.new()
+  out.extend_from_slice(s.as_bytes())
+
+  var mb: MyBuf = MyBuf { data: Vec.new() }
+  mb.data.push(1)
+  var mbs: []u8 = mb.as_bytes()
+  mbs[0] = 65
+
+  var d: Dual = Dual { label: String.from_str("k"), buf: Vec.new() }
+  d.buf.push(2)
+  var ds: []u8 = d.buf.as_slice()
+  ds[0] = 99
+  val _n: isize = write_buf(d.label.as_str(), mut ds)
+
+  return c0.as<i64>() + mbs[0].as<i64>() + ds[0].as<i64>() + out[0].as<i64>()
+}

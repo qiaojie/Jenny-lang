@@ -9826,6 +9826,320 @@ fn extend_gc_stress() {
   assert.deepEqual(ldGc.rt.leaks(0), [], "Vec<gc GcNode>.extend_from_slice stress 后须 0 泄漏/漏根");
 });
 
+test("Builtin-Prep-2（D170 + BG2）：四载体 UTF-8 字节真值、区间边界故障、slice/sub_string StrError 与三路径 for UTF-8 游标", () => {
+  const src = `
+struct GcBox { s: String }
+
+@safe("遍历期间调用方 arena 保持存活")
+fn iter_arena_str_sum(a_mix: arena str) -> u32 {
+  var cnt3: i64 = 0
+  var sum3: u32 = 0
+  for ch in a_mix {
+    cnt3 = cnt3 + 1
+    sum3 = sum3 + ch.as<u32>()
+  }
+  assert(cnt3 == 3)
+  return sum3
+}
+
+fn check_four_carriers() -> i64 ! ArenaError {
+  val lit: literal = "你好"
+  val sv: str = "éa"
+  val own_s: String = String.from_str("🦀")
+  val mix: String = String.from_str("é🦀a")
+
+  // 1. 四载体长度与 as_bytes().len() 全等
+  assert(lit.len() == 6)
+  assert(lit.as_bytes().len() == 6)
+  assert(sv.len() == 3)
+  assert(sv.as_bytes().len() == 3)
+  assert(own_s.len() == 4)
+  assert(own_s.as_bytes().len() == 4)
+  assert(mix.len() == 7)
+  assert(mix.as_bytes().len() == 7)
+
+  var a: BumpArena = BumpArena.new(256)
+  val a_zh: arena str = a.alloc_str("你好")
+  val a_ea: arena str = a.alloc_str("éa")
+  val a_cr: arena str = a.alloc_str("🦀")
+  val a_mix: arena str = a.alloc_str("é🦀a")
+  assert(a_zh.len() == 6)
+  assert(a_ea.len() == 3)
+  assert(a_cr.len() == 4)
+  assert(a_mix.len() == 7)
+
+  // 2. 合法字节边界切分（literal / str / String / ArenaStr）
+  val cr_full: str = own_s[0..4]
+  assert(cr_full == "🦀")
+  assert(cr_full.len() == 4)
+  val ea_sub: str = sv[2..3]
+  assert(ea_sub == "a")
+  val a_sub: arena str = a_mix[2..6]
+  assert(a_sub.len() == 4)
+  val a_sub_view: str = a_sub.get()?
+  assert(a_sub_view == "🦀")
+
+  // 3. byte_at 与 is_char_boundary
+  assert(sv.byte_at(0) == 0xC3)
+  assert(sv.byte_at(1) == 0xA9)
+  assert(sv.byte_at(2) == 0x61)
+  assert(own_s.byte_at(0) == 0xF0)
+  assert(own_s.byte_at(3) == 0x80)
+  assert(lit.byte_at(0) == 0xE4)
+  assert(sv.is_char_boundary(-1) == false)
+  assert(sv.is_char_boundary(0) == true)
+  assert(sv.is_char_boundary(1) == false)
+  assert(sv.is_char_boundary(2) == true)
+  assert(sv.is_char_boundary(3) == true)
+  assert(sv.is_char_boundary(4) == false)
+  assert(own_s.is_char_boundary(0) == true)
+  assert(own_s.is_char_boundary(1) == false)
+  assert(own_s.is_char_boundary(2) == false)
+  assert(own_s.is_char_boundary(3) == false)
+  assert(own_s.is_char_boundary(4) == true)
+
+  // 4. slice / sub_string 非码点边界返 StrError.InvalidUtf8Boundary，越界返 OutOfBounds
+  val e1: i64 = (mix.slice(0, 1) catch e {
+    if e is StrError.InvalidUtf8Boundary { "" } else { "wrong" }
+  }).len()
+  assert(e1 == 0)
+  val r_sub_bad: String ! StrError = mix.sub_string(2, 1)
+  var got_boundary_err: bool = false
+  if r_sub_bad is err(StrError.InvalidUtf8Boundary) { got_boundary_err = true }
+  assert(got_boundary_err)
+  val r_oob: str ! StrError = mix.slice(0, 8)
+  var got_oob_err: bool = false
+  if r_oob is err(StrError.OutOfBounds) { got_oob_err = true }
+  assert(got_oob_err)
+  val ok_sub: String = mix.sub_string(2, 4) catch _e { String.from_str("bad") }
+  assert(ok_sub == "🦀")
+
+  // 5. 普通路径 for ch in s 与 for ch in s.iterate()（含 continue）
+  var cnt1: i64 = 0
+  var sum1: u32 = 0
+  for ch in "é🦀a" {
+    cnt1 = cnt1 + 1
+    sum1 = sum1 + ch.as<u32>()
+  }
+  assert(cnt1 == 3)
+  assert(sum1 == 0xE9 + 0x1F980 + 0x61)
+
+  var cnt2: i64 = 0
+  for ch in mix.iterate() {
+    if ch == '\\u{1F980}' { continue }
+    cnt2 = cnt2 + 1
+  }
+  assert(cnt2 == 2)
+
+  // 6. @safe for ch in arena_str
+  val sum3: u32 = iter_arena_str_sum(a_mix)
+  assert(sum3 == 0xE9 + 0x1F980 + 0x61)
+
+  // 7. 经 gc 路径 for ch in g.s
+  val g: gc GcBox = new gc GcBox { s: String.from_str("é🦀a") }
+  var cnt4: i64 = 0
+  var sum4: u32 = 0
+  for ch in g.s {
+    cnt4 = cnt4 + 1
+    sum4 = sum4 + ch.as<u32>()
+  }
+  assert(cnt4 == 3)
+  assert(sum4 == 0xE9 + 0x1F980 + 0x61)
+
+  return 1
+}
+
+fn fault_emoji_mid_slice() -> isize {
+  val s: str = "🦀"
+  val bad: str = s[0..1]
+  return bad.len()
+}
+
+fn fault_arena_mid_slice() -> isize {
+  var a: BumpArena = BumpArena.new(128)
+  val s: arena str = a.alloc_str("éa")
+  val bad: arena str = s[0..1]
+  return bad.len()
+}
+
+fn fault_byte_at_oob() -> u8 {
+  val s: str = "éa"
+  return s.byte_at(3)
+}
+`;
+  const ld = compileChecked(src, "builtin_prep2_utf8_d170.jn");
+  const okRes = run(ld, "check_four_carriers");
+  assert.equal(okRes.kind, "pass", `${okRes.kind}: ${okRes.detail}`);
+  assert.equal(run(ld, "fault_emoji_mid_slice").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(ld, "fault_arena_mid_slice").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(run(ld, "fault_byte_at_oob").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.deepEqual(ld.rt.leaks(0), [], "Builtin-Prep-2 UTF-8 四载体单测应 0 泄漏");
+});
+
+test("Builtin-Prep-2（BG2 + BI1 方案 C）：from_utf8/from_utf8_lossy（RFC 3629 + BOM）、5 项高频字符串方法与 char 7 项方法（含 0x0B 双口径）", () => {
+  const src = `
+fn make_bytes(a: u8, b: u8, c: u8, d: u8, n: isize) -> Vec<u8> {
+  var v: Vec<u8> = Vec.new()
+  if n >= 1 { v.push(a) }
+  if n >= 2 { v.push(b) }
+  if n >= 3 { v.push(c) }
+  if n >= 4 { v.push(d) }
+  return own v
+}
+
+fn is_invalid_utf8(bs: []u8) -> bool {
+  val r: String ! StrError = String.from_utf8(bs)
+  if r is err(StrError.InvalidUtf8) { return true }
+  return false
+}
+
+fn check_utf8_and_methods() -> i64 {
+  // 1. String.from_utf8 合法（含 4B Emoji 与前导 BOM 保留）
+  val v_crab: Vec<u8> = make_bytes(0xF0, 0x9F, 0xA6, 0x80, 4)
+  val s_crab: String = String.from_utf8(v_crab.as_slice()) catch _e { String.from_str("fail") }
+  assert(s_crab == "🦀")
+  assert(s_crab.len() == 4)
+
+  val v_bom: Vec<u8> = make_bytes(0xEF, 0xBB, 0xBF, 0x41, 4)
+  val s_bom: String = String.from_utf8(v_bom.as_slice()) catch _e { String.from_str("fail") }
+  assert(s_bom.len() == 4)
+  assert(s_bom.byte_at(0) == 0xEF)
+  assert(s_bom.byte_at(3) == 0x41)
+
+  // 2. String.from_utf8 RFC 3629 非法拒绝（超长 2B/3B/4B、代理项、超 U+10FFFF、截断、孤立续字节）
+  val bad_overlong2: Vec<u8> = make_bytes(0xC0, 0x80, 0, 0, 2)
+  val bad_overlong3: Vec<u8> = make_bytes(0xE0, 0x80, 0x80, 0, 3)
+  val bad_overlong4: Vec<u8> = make_bytes(0xF0, 0x80, 0x80, 0x80, 4)
+  val bad_surrogate_lo: Vec<u8> = make_bytes(0xED, 0xA0, 0x80, 0, 3)
+  val bad_surrogate_hi: Vec<u8> = make_bytes(0xED, 0xBF, 0xBF, 0, 3)
+  val bad_above_max: Vec<u8> = make_bytes(0xF4, 0x90, 0x80, 0x80, 4)
+  val bad_trunc: Vec<u8> = make_bytes(0xF0, 0x9F, 0xA6, 0, 3)
+  val bad_cont: Vec<u8> = make_bytes(0x80, 0, 0, 0, 1)
+  assert(is_invalid_utf8(bad_overlong2.as_slice()))
+  assert(is_invalid_utf8(bad_overlong3.as_slice()))
+  assert(is_invalid_utf8(bad_overlong4.as_slice()))
+  assert(is_invalid_utf8(bad_surrogate_lo.as_slice()))
+  assert(is_invalid_utf8(bad_surrogate_hi.as_slice()))
+  assert(is_invalid_utf8(bad_above_max.as_slice()))
+  assert(is_invalid_utf8(bad_trunc.as_slice()))
+  assert(is_invalid_utf8(bad_cont.as_slice()))
+
+  // 3. String.from_utf8_lossy 最大非法前缀替换单个 U+FFFD + 保留 BOM
+  val trunc_plus_a: Vec<u8> = make_bytes(0xF0, 0x9F, 0x41, 0, 3)
+  val lossy1: String = String.from_utf8_lossy(trunc_plus_a.as_slice())
+  // [0xF0, 0x9F] 为一段最大非法前缀 -> 1 个 U+FFFD (3B) + 'A' (1B) = 4B
+  assert(lossy1.len() == 4)
+  assert(lossy1.ends_with("A"))
+  val lossy_bom: String = String.from_utf8_lossy(v_bom.as_slice())
+  assert(lossy_bom.len() == 4)
+
+  // 4. BI1 方案 C 5 项字符串高频方法（含 trim 0x0B 剥离 & 非 ASCII 空白保留 & find 字节偏移闭环）
+  // 构造首尾含 0x0B (VT) + 0x09..0x0D + 0x20 的串
+  var vt_buf: Vec<u8> = Vec.new()
+  vt_buf.push(0x0B)
+  vt_buf.push(0x20)
+  vt_buf.push(0x09)
+  vt_buf.push(0x68)
+  vt_buf.push(0x69)
+  vt_buf.push(0x0D)
+  vt_buf.push(0x0A)
+  vt_buf.push(0x0B)
+  val s_vt: String = String.from_utf8(vt_buf.as_slice()) catch _e { String.from_str("") }
+  assert(s_vt.trim() == "hi")
+  assert(s_vt.as_str().trim() == "hi")
+  assert(" \\t\\r\\n hi \\n ".trim() == "hi")
+
+  // 非 ASCII 空白 U+00A0 (C2 A0) 与 U+3000 (E3 80 80) 不被 trim 剥离
+  val nbsp_s: String = String.from_str("\u00A0hi\u3000")
+  assert(nbsp_s.trim().len() == nbsp_s.len())
+
+  val hay: String = String.from_str("é🦀abc")
+  assert(hay.starts_with("é🦀"))
+  assert(hay.ends_with("abc"))
+  assert(hay.contains("🦀a"))
+  assert(!hay.contains("xyz"))
+  assert("é🦀abc".starts_with("é"))
+  assert(hay.as_str().ends_with("bc"))
+  val idx_opt: isize? = hay.find("abc")
+  assert(idx_opt == 6)
+  if idx_opt is some(idx) {
+    assert(hay[idx..hay.len()] == "abc")
+  }
+  assert(hay.find("") == 0)
+  assert(hay.find("zzz") == null)
+  assert("é🦀abc".find("🦀") == 2)
+
+  // 5. char 7 项新增方法（含 0x0B is_ascii_whitespace == false）
+  assert(char.from_u32(0) == '\\0')
+  assert(char.from_u32(0xD7FF) != null)
+  assert(char.from_u32(0xD800) == null)
+  assert(char.from_u32(0xDFFF) == null)
+  assert(char.from_u32(0xE000) != null)
+  assert(char.from_u32(0x10FFFF) != null)
+  assert(char.from_u32(0x110000) == null)
+
+  assert('A'.len_utf8() == 1)
+  assert('é'.len_utf8() == 2)
+  assert('中'.len_utf8() == 3)
+  assert('\\u{1F980}'.len_utf8() == 4)
+
+  var enc_v: Vec<u8> = Vec.new()
+  enc_v.push(0)
+  enc_v.push(0)
+  enc_v.push(0)
+  enc_v.push(0)
+  var dst: []u8 = enc_v.as_slice()
+  val n4: isize = '\\u{1F980}'.encode_utf8(mut dst)
+  assert(n4 == 4)
+  val rt_crab: String = String.from_utf8(dst[0..n4]) catch _e { String.from_str("") }
+  assert(rt_crab == "🦀")
+
+  val n_stk: isize = 4
+  var stk_dst: []u8 = new stack [n_stk]u8 { fill: 0 }
+  val n3: isize = '中'.encode_utf8(mut stk_dst)
+  assert(n3 == 3)
+  val rt_zh: String = String.from_utf8(stk_dst[0..n3]) catch _e { String.from_str("") }
+  assert(rt_zh == "中")
+
+  assert('A'.is_ascii() == true)
+  assert('é'.is_ascii() == false)
+  assert('0'.is_ascii_digit() == true)
+  assert('9'.is_ascii_digit() == true)
+  assert('/'.is_ascii_digit() == false)
+  assert(':'.is_ascii_digit() == false)
+  assert('A'.is_ascii_alphabetic() == true)
+  assert('z'.is_ascii_alphabetic() == true)
+  assert('5'.is_ascii_alphabetic() == false)
+  assert(' '.is_ascii_whitespace() == true)
+  assert('\\t'.is_ascii_whitespace() == true)
+  assert('\\n'.is_ascii_whitespace() == true)
+  assert('\\r'.is_ascii_whitespace() == true)
+  val ff_opt: char? = char.from_u32(0x0C)
+  if ff_opt is some(ff) { assert(ff.is_ascii_whitespace() == true) }
+  // 明确覆测 0x0B (VT)：char.is_ascii_whitespace 不含 0x0B（对齐 Rust），与 str.trim() 剥离 0x0B 区分
+  val vt_opt: char? = char.from_u32(0x0B)
+  if vt_opt is some(vt) { assert(vt.is_ascii_whitespace() == false) }
+  val nbsp_opt: char? = char.from_u32(0x00A0)
+  if nbsp_opt is some(nbsp) { assert(nbsp.is_ascii_whitespace() == false) }
+
+  return 1
+}
+
+fn fault_encode_utf8_small_buf() -> isize {
+  var v: Vec<u8> = Vec.new()
+  v.push(0)
+  v.push(0)
+  var dst: []u8 = v.as_slice()
+  return '\\u{1F980}'.encode_utf8(mut dst)
+}
+`;
+  const ld = compileChecked(src, "builtin_prep2_methods.jn");
+  const okRes = run(ld, "check_utf8_and_methods");
+  assert.equal(okRes.kind, "pass", `${okRes.kind}: ${okRes.detail}`);
+  assert.equal(run(ld, "fault_encode_utf8_small_buf").fault, "INDEX_OUT_OF_BOUNDS");
+  assert.deepEqual(ld.rt.leaks(0), [], "Builtin-Prep-2 方法与 char 单测应 0 泄漏");
+});
+
 import { runS28BypassTests } from "./s2_8_bypass_tests.ts";
 runS28BypassTests(test);
 

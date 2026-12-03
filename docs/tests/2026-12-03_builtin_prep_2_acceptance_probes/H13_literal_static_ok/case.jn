@@ -1,0 +1,11 @@
+// expect: -
+module case
+fn ok_bytes() -> []u8 { return "hi".as_bytes() }
+fn ok_trim() -> str { return "  hi ".trim() }
+fn ok_param(s: str) -> []u8 { return s.as_bytes() }
+fn good() -> i64 {
+  val b: []u8 = ok_bytes()
+  val t: str = ok_trim()
+  val p: []u8 = ok_param("xyz")
+  return b.len() + t.len() + p.len()
+}

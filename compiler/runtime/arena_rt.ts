@@ -185,7 +185,8 @@ export interface ArenaHost {
   lread(l: Loc, site: string): Value;
   binop(op: string, a: Value, b: Value, site: string): Value;
   viewCellsOf(v: Value, site: string): readonly Cell[];
-  checkStrBoundary(txt: string, lo: number, hi: number, site: string): void;
+  checkStrBoundary(bytes: Uint8Array, lo: number, hi: number, site: string): void;
+  utf8Encode(txt: string): Uint8Array;
   coerceSlot(v: Value, ty: string | null, site: string): Value;
   coerceCellWrite(c: Cell, v: Value, site: string): Value;
   coerceFieldWrite(r: Rec, key: string, v: Value, site: string): Value;
@@ -551,7 +552,8 @@ export function arenaAllocObj(
 export function arenaAllocStr(host: ArenaHost, aVal: Value, sVal: Value, site: string): ArenaPtrV {
   const arena = liveArenaOf(host, aVal, site);
   const txt = host.text(sVal, site);
-  if (txt.length === 0) {
+  const bytes = host.utf8Encode(txt);
+  if (bytes.length === 0) {
     return {
       k: "arena_ptr",
       mut: false,
@@ -565,9 +567,9 @@ export function arenaAllocStr(host: ArenaHost, aVal: Value, sVal: Value, site: s
       elemType: "str",
     };
   }
-  chargeAlloc(host.atab, txt.length, site);
+  chargeAlloc(host.atab, bytes.length, site);
   const chunk = currentChunk(arena, site);
-  const sb: ArenaStrBuf = { res: chunk.res, text: txt, chunk, freed: false };
+  const sb: ArenaStrBuf = { res: chunk.res, text: txt, bytes, chunk, freed: false };
   chunk.strBufs.push(sb);
   host.onProfArenaBumpStr?.(chunk, txt);
   return {
@@ -579,7 +581,7 @@ export function arenaAllocStr(host: ArenaHost, aVal: Value, sVal: Value, site: s
     chunk,
     strBuf: sb,
     base: 0,
-    len: txt.length,
+    len: bytes.length,
     elemType: "str",
   };
 }
@@ -779,8 +781,9 @@ export function arenaSubSlice(
     throw new Fault("INDEX_OUT_OF_BOUNDS", `空 arena 切片不支持区间切片 [${lo}, ${hi})`, site);
   }
   if (p.sub === "str" && p.strBuf !== null) {
-    const sliceText = p.strBuf.text.slice(p.base, p.base + p.len);
-    host.checkStrBoundary(sliceText, Number(lo), Number(hi), site);
+    const allBytes = p.strBuf.bytes ?? host.utf8Encode(p.strBuf.text);
+    const sliceBytes = allBytes.subarray(p.base, p.base + p.len);
+    host.checkStrBoundary(sliceBytes, Number(lo), Number(hi), site);
   }
   const newLen = Number(hi - lo);
   return {
@@ -966,7 +969,7 @@ function makeSliceView(host: ArenaHost, ptr: ArenaPtrV, header: ArenaHeader, isM
     if (ptr.strBuf === null || ptr.len === 0) {
       return {
         k: "view",
-        sb: { res: null, text: "" },
+        sb: { res: null, text: "", bytes: new Uint8Array(0) },
         buf: null,
         cells: [],
         lo: 0,
