@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
-| T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
+| T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
 | T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
@@ -183,6 +183,24 @@
 - **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-builtin-prep-2。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m5s
 - **相关产出**：提交 `eaa11a84`
+
+#### 步骤 7：验收前合并基准并解冲突（1 个文件）（2026-12-03 13:50:13 +09:00）
+
+- **做了什么**：这一步只把最新的 develop 合进本单分支，冲突只有回归目录这一个文件，原因是两边都在同几行状态记录里追加了当天的实测数字。合并时两边的记录都保留了：基准那边的历史原样不动，本单的记录放在最前面，并注明是合并前在分支上测的。合并后的总数（如语料条数、运行测试个数）没有自己改算，等主控在合并提交上重测。四项一致性检查、类型检查和几项关键测试都已通过，可以进入正式验收。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m25s · 测试耗时 0s · Token 616.1k（in 28 / out 6.9k / think 2.4k / cache 556.8k） · $0.67 · 15 轮
+- **相关产出**：提交 `cdf898d4`
+
+#### 步骤 8：独立验收（PASS_WITH_NOTES）（2026-12-03 14:13:16 +09:00）
+
+- **做了什么**：这一单让字符串长度和切片统一按 UTF-8 字节计算，新增了只读字节视图 as_bytes、from_utf8 等构造方法和 9 个常用查询方法，并修好了 D170。我另写了 41 个实施方没见过的测试：试图借 encode_utf8、闭包、函数值、跨模块函数等写法改写字符串字节，全部被拦下；表情符号在四种字符串载体上的长度、切片、遍历和查找结果都正确；各种畸形 UTF-8 也都按标准拒绝。我又故意撤掉 4 处关键逻辑，其中 3 处测试立刻报错。没报错的那处是第二道兜底防线，主防线在时它本来就测不到，不影响放行，已写进告知。另外顺手发现一个与本单无关的老问题：字符字面量直接写 '🦀' 会被误判为语法错误，已登记为 D366。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 14m14s · 测试耗时 8m48s · Token 10.47M（in 130 / out 49.2k / think 13.0k / cache 10.24M） · $4.40 · 68 轮
+- **相关产出**：提交 `8b005410` · [docs/tests/2026-12-03_builtin_prep_2_acceptance.md](../../../tests/2026-12-03_builtin_prep_2_acceptance.md) · [docs/tests/2026-12-03_builtin_prep_2_acceptance_probes/H01_local_encode_utf8_into_as_bytes/Tapestry.toml](../../../tests/2026-12-03_builtin_prep_2_acceptance_probes/H01_local_encode_utf8_into_as_bytes/Tapestry.toml)（共 74 个探针文件） · [docs/handoff/T-20261202-builtin-prep-2.md](../../../handoff/T-20261202-builtin-prep-2.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-03 14:13:19 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（b91ce754，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `b91ce754`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -217,15 +235,23 @@
 
 #### T-20261202-builtin-prep-2 · Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h14m（Agent 1h10m + 测试 4m5s）
-- **累计 Token 与费用**：agy 1.37M · claude 2.70M ($1.89)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h40m（Agent 1h27m + 测试 12m53s）
+- **累计 Token 与费用**：agy 1.37M · claude 13.79M ($6.96)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-2.md) · [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [详细流水](runs/T-20261202-builtin-prep-2.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 按用户决策 Q1 选 A，已将 3 处因新增 str.trim/str.byte_at 导致的纯 otherChange（docs/tests/2026-11-10_s2_1b_stage_recheck_probes/extra/unk_u8.jn、library/archive/v2.0_std/str/str_view.jn、library/archive/v2.0_std/time/clock.jn；新增拒绝 0、新增接受 0）补入 impact-predict 并经 preflight 验证 0 预测外变化；benchmarks/stage4_native/B23_arena_json_tokenizer/arena_json_tokenizer.jn 实测 0 差异。
   - 按 SOP §4.3 与核对补充纳入 3 项同触点连带根本修复：① ownership_checker.ts FlowImpl.retRo/destsRo 同步修复既有 S4 wrapper 漏报（E0106-N81 基线 0 诊断 -> E0106）；② jrt.ts 清理未声明死分支 parse_int/parse_float；③ gen.ts unquote 由 JSON.parse 改为对齐 lexer.ts ESCAPE_MAP + \\u{...} 的手写解码（修复 \\0/\\'/\\u{...} 字符与字符串字面量解码错误）。
   - 范围外既有问题告知：compiler/src/frontend/lexer.ts:386-412 scanChar() 按 UTF-16 码元计数，导致非 BMP 裸字符字面量 '🦀' 误报 E0105（实得 2 个），而转义写法 '\\u{1F980}' 正常；因 lexer.ts 不在本单触点未扩改，exec_tests 使用 '\\u{1F980}' 实测 4 字节标量，建议后续单列词法清债。
   - char.encode_utf8 端到端单测按定界以 Vec<u8>.as_slice() 与 new stack [N]u8 作可变切片载体，[N]u8 切片写回缺陷 D336 仍留第 3 单 Builtin-Prep-3 修复。
+  - regression_catalog.md 的 E16、E20、E23、E24 行，本单记录的仍是合入前的分支数字（如 E16 为 2949 条，E20 为 165 通过）。合并后的真实数字应约为两边之和，需在正式验收时按合并提交上的实测改写这几行。
+  - Q1 决策（选 A，把 3 处 otherChange 补进 impact-predict 清单）已由实施方在 0a85868c 落地，本合并步没有再改它。
+  - 新登记 D366（🟡 Minor，开放）：非 BMP 裸字符字面量 '🦀' 被 lexer.ts scanChar 按 UTF-16 码元计数，误报 E0105；基线 f9d426f6 同样复现，与本单根因无关，不计入 soundness_defects。
+  - 撤回变异 V2：去掉 checkOriginWritable 的“字符串根类型恒不可写”兜底后，测试全绿；这一层是 !ro 主防线之外的纵深兜底，没有独立锁定用例，日后被误删时现有测试发现不了。
+  - jrt.ts 里 StrError 的变体名已从 BUILTIN_ERRORS_ALL 派生，但 4 条 declared_message 文案仍是手抄（与 ArenaError 做法一致）；string.jni 改文案时需同步改 jrt.ts 和 jrt_tests #139。
+  - regression_catalog.md 里本单 E16、E20、E23、E24 条目仍是合并前的分支数字（2949/165/618/103），合并后实测为 2954/175/619/117；验收线不能写规范目录，留给后续收口或波次出口时刷新。
+  - exec_tests #162 中 `if x is some(v) { assert }` 的写法在 from_u32 意外返回 null 时会静默通过；验收探针 R01·char_edges 已用标记位补了一格同类断言。
+  - BI1 只追加了“第一层 9 项已验收”，整条仍开放；P-37 / P-36 提案状态按交接单留给第 3 单翻转，本单未改。
 
 #### T-20261202-builtin-prep-3 · Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）
 
