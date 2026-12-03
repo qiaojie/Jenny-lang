@@ -168,6 +168,7 @@ const items: readonly [string, string, () => Run][] = [
   ["E43", "降级层与运行时导入方向守卫", () => simple(["tools/lower_import_guard.ts"])],
   ["E44", "共用降级层单测", () => simple(["tests/lower/gc_lower_tests.ts"])],
   ["E45", "jrt 旁路计数分析器", () => simple(["tests/runtime/profiler_tests.ts"])],
+  ["E46", "差分模糊·GC 与故障算子单测", () => simple(["tests/runtime/fuzz_ops_tests.ts"])],
 ];
 
 // ---------------------------------------------------------------------------
@@ -251,7 +252,7 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E45）
+  node tools/regress.ts                  全量门禁（E1–E46）
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
   node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内各遍，不逐条起进程）
   node tools/regress.ts --full --with-cli

@@ -227,13 +227,15 @@ export interface Loaded {
   readonly gcGuardAuditReport?: GcGuardAuditReport;
   /** S2.6-3：共用 GC 降级产物（供驱动 D330 根登记与 U8 校验） */
   readonly gcLower?: LoweredGcProgram;
+  /** TEMP(T19): 故障拆除后置泄漏守卫（FC-4）门控开关；fuzz --gc-fault 与 E46 开启，待 D354–D358 修复后默认全开并退役 */
+  readonly checkFaultLeaks?: boolean;
 }
 
 export function load(
   inputs: readonly GenInput[],
   budget = 1_000_000,
   pkg: LoadedPackage | null = null,
-  opts: RuntimeOptions = {},
+  opts: RuntimeOptions & { readonly checkFaultLeaks?: boolean } = {},
   genOpts: GenOptions = {},
 ): Loaded {
   const { code, unsupported, typeQuery, arenaStats, gcGuardAuditReport, gcLower } = generateJs(inputs, pkg, genOpts);
@@ -258,6 +260,7 @@ export function load(
     arenaStats,
     gcGuardAuditReport,
     ...(gcLower !== null && gcLower !== undefined ? { gcLower } : {}),
+    ...(opts.checkFaultLeaks === true ? { checkFaultLeaks: true } : {}),
   };
 }
 
@@ -333,6 +336,26 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
           const rep = rt.endGcDomain({ initialFault: afterStep1, site: "<fault_domain_end>" });
           if (rep.fatalFault !== null) {
             return finish({ name, kind: "fault", detail: rep.fatalFault.message, fault: rep.fatalFault.fault });
+          }
+          // 设计卡 FC-4：非致命可恢复故障完整拆除（Done）后须核查 gc 隐式守卫与资源泄漏，防止故障路径上的容器/拥有值泄漏被 fault 掩盖
+          // TEMP(T19): 待 D354–D358 修复合入 develop 后移除 ld.checkFaultLeaks 门控，使全部 runOne 默认开启
+          if (ld.checkFaultLeaks === true && rep.terminalPhase === "Done") {
+            if (rep.leakedGuards.length > 0 || rep.residualAccessCount > 0) {
+              const desc = rep.leakedGuards
+                .map((g) => `#${g.id}(${g.mode}@${g.site} -> ${g.obj.typeName}#${g.obj.id})`)
+                .join(", ");
+              return finish({
+                name,
+                kind: "leak",
+                detail: `故障拆除后存在 ${rep.leakedGuards.length} 个未释放 gc 隐式守卫（访问侧表残留 ${rep.residualAccessCount} 项）：${desc}`,
+              });
+            }
+            if (rep.claimedFullCleanup) {
+              const leaks = rt.leaks(mark);
+              if (leaks.length > 0) {
+                return finish({ name, kind: "leak", detail: `故障拆除后泄漏：${leaks.map((l) => l.message).join("; ")}` });
+              }
+            }
           }
           return finish({ name, kind: "fault", detail: afterStep1.message, fault: afterStep1.fault });
         } catch (teardownErr) {

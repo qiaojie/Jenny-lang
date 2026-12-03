@@ -13,7 +13,7 @@ import { isBlueprintFence } from "../../frontend/fence_extractor.ts";
 import { segBlueprints, type SegInput } from "../../frontend/module_scope.ts";
 import { importedParseDiagnostics, loadPackage } from "../../module/package.ts";
 import type { ModuleFile } from "../../frontend/surface_ast.ts";
-import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, isWarningCode } from "../../sema/check.ts";
+import { blocksSema, checkMissingEnsures, checkMissingImpls, checkModule, type GcPolicyOptions, isWarningCode } from "../../sema/check.ts";
 import type { GcAuditMode } from "../../../runtime/gc_rt.ts";
 import { parseSource, type TestOutcome } from "./run.ts";
 
@@ -102,7 +102,10 @@ export function seed10(): Unit[] {
 
 // ---- 检查器结论（与 jenny check 同序：解析、门禁、语义；进程内） -------------------
 
-export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; asts: ModuleFile[]; warnings: string[] } {
+export function checkerVerdict(
+  u: Unit,
+  gcOpts?: GcPolicyOptions,
+): { verdict: Verdict; codes: string[]; asts: ModuleFile[]; warnings: string[] } {
   const codes: string[] = [];
   const asts: ModuleFile[] = [];
   let parseFail = false;
@@ -150,7 +153,7 @@ export function checkerVerdict(u: Unit): { verdict: Verdict; codes: string[]; as
     const paired = pair !== undefined && pair.clean && f.clean ? pair.asts : [];
     for (const s of f.segs) {
       const segBps = f.name.endsWith(".jn") ? paired : segBlueprints(f.name, f.segs, s.ast, []);
-      for (const d of checkModule(s.ast, segBps, fileStem, pkg)) codes.push(d.code);
+      for (const d of checkModule(s.ast, segBps, fileStem, pkg, false, gcOpts)) codes.push(d.code);
     }
     if (f.name.endsWith(".jn") && paired.length > 0) {
       const implAsts = f.segs.map((s) => s.ast);
@@ -206,21 +209,56 @@ export function isBad(o: TestOutcome): boolean {
   return BAD.has(o.kind) && o.viaExtern !== true && !isGcAuditViolation(o);
 }
 
+/** 设计卡 FC-5：故障注入 / 借用冲突算子允许的预期故障码白名单（仅对 accepted 变异体生效，绝不放行 rejected 或非白名单致命故障） */
+export const EXPECTED_INJECTED_FAULTS: ReadonlySet<string> = new Set([
+  "DIVIDE_BY_ZERO",
+  "INDEX_OUT_OF_BOUNDS",
+  "INTEGER_OVERFLOW",
+  "BAD_LENGTH",
+  "CONTRACT_VIOLATION",
+  "FAULT_DURING_TEARDOWN",
+  "RUNTIME_BORROW_VIOLATION",
+]);
+
+/** 判定是否为 `rc_only` + `--strict-gc-cycles` 域结束第 5 步预期的残余强环失败结果 */
+export function isCycleLeakFail(o: TestOutcome): boolean {
+  return o.kind === "fail" && o.detail.startsWith("GC_CYCLE_LEAK_DETECTED");
+}
+
+export interface UnitOutcomeOptions {
+  /** 允许白名单内的预期故障（`EXPECTED_INJECTED_FAULTS`）视为该函数执行完成（仅限 fuzz 故障/冲突算子的 accepted 变异体，设计卡 FC-5） */
+  readonly acceptExpectedFaults?: boolean;
+  /** 允许 `rc_only` + `--strict-gc-cycles` 的预期环检出失败（`GC_CYCLE_LEAK_DETECTED`）视为该函数完成清理 */
+  readonly acceptCycleLeak?: boolean;
+}
+
 /**
  * 单元的执行结论（2026-10-29 独立复验 M1；2026-10-30 验收 M6 增 "illtyped"）：任一运行
  * 违例或泄漏为 "bad"（内存健全性缺陷）；任一运行 illtyped 为 "illtyped"（类型健全性缺陷，
  * 检查器接受但参考执行报类型混淆）；否则每个函数与测试至少有一次运行为 pass 才为 "clean"；
- * 其余（含无任何运行）为 "unverified"；任一运行依赖外部桩结果（`viaExtern`，台账 D103）也是 "unverified"
+ * 其余（含无任何运行）为 "unverified"；任一运行依赖外部桩结果（`viaExtern`，台账 D103）也是 "unverified"。
+ * 无参调用保持 100% 既有语义；可选 `opts` 仅用于故障注入 / `rc_only` 差分模糊评估。
  */
-export function unitOutcome(outcomes: readonly TestOutcome[]): "bad" | "illtyped" | "clean" | "unverified" {
+export function unitOutcome(
+  outcomes: readonly TestOutcome[],
+  opts?: UnitOutcomeOptions,
+): "bad" | "illtyped" | "clean" | "unverified" {
   if (outcomes.some(isBad)) return "bad";
   if (outcomes.some((o) => o.kind === "illtyped")) return "illtyped";
   if (outcomes.length === 0) return "unverified";
   // 台账 D103：任一运行的违例依赖外部桩结果（viaExtern）——这个单元的行为不能由参考执行确认，不算干净，也不是缺陷；
   // 别的输入组恰好通过也不改变这一点（桩的结果没有真实值，通过的那几组只是没走到桩）
   if (outcomes.some((o) => o.viaExtern === true)) return "unverified";
+  const acceptFault = opts?.acceptExpectedFaults === true;
+  const acceptCycle = opts?.acceptCycleLeak === true;
   const passed = new Map<string, boolean>();
-  for (const o of outcomes) passed.set(o.name, (passed.get(o.name) ?? false) || o.kind === "pass");
+  for (const o of outcomes) {
+    const ok =
+      o.kind === "pass" ||
+      (acceptFault && o.kind === "fault" && o.fault !== undefined && EXPECTED_INJECTED_FAULTS.has(o.fault)) ||
+      (acceptCycle && isCycleLeakFail(o));
+    passed.set(o.name, (passed.get(o.name) ?? false) || ok);
+  }
   return [...passed.values()].every((p) => p) ? "clean" : "unverified";
 }
 

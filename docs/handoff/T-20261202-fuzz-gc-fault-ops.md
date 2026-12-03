@@ -69,3 +69,91 @@
 2. 新算子单测与 `fuzz` 输出逐算子统计；撤回变异与假阳性核实结果写进任务日志；
 3. `regress` / `--catalog` 全绿，回测清单按选定方式更新；
 4. 任务日志与本文末“完成情况汇总”写 `🔎 自检通过，待独立验收`。
+
+---
+
+## 完成情况汇总
+
+- **状态：** ⏸ 暂停（用户 2026-12-03 确认挂起，等待 `D352`～`D357` 修复合入 `develop` 后继续）
+- **Agent 和时间：** `agy-code`，2026-12-03
+- **结果：** 完成第 0 步结构设计卡（经用户确认 Q1=A / Q2=A / Q3）、G2 先红、G3 阶段实现（7 个 GC 算子 + 5 个故障注入算子 + `rc_only` 30% 策略评估 + `runOneInner` 故障后置泄漏守卫 + `unitOutcome` 预期故障白名单）、Wave 2 历史提交撤回变异（精准重现 `D329` 与 `S2.6-3` 缺陷 B / C），以及 3×3,000 新种子假阳性核实；在 `develop`（`3b0c1b13`）上实测检出 6 条全新 🔴 Major 真缺陷（零假阳性），已领号登记为 `D352`～`D357`。
+- **提交：** `9a4e2ec1`（结构设计卡）、`e0eba0d6`（阶段实现，含 16/16 单测），以及本汇总提交（含 `D352`～`D357` 台账登记）
+- **验证：** `npm run typecheck` 0 错误；`node tests/runtime/fuzz_ops_tests.ts` 16/16 通过；`E24` 默认档 0 缺陷（`FC-4` 额外在被拒变异体抓出 1 条泄漏）；撤回变异重现 `D329`（4 条）与 `S2.6-3` 缺陷 B（4 次）/ C（8 次）；3×3,000 `--gc-fault` 单次 ~29 秒、`R5b = 0`、零假阳性。
+- **没做 / 遗留：** 未接 `regress.ts` / `regression_catalog.md`，未跑 G4 导出副本全量 `regress` 与 `--catalog`，未启动第二小单（`tools/orchestrator/gates.ts`）；卡在等待 `D352`～`D357` 修复合入 `develop`。
+- **下一步：** 先另开清障单修复 `D352`～`D357` 合入 `develop`；随后回到本分支对齐 `develop`、复测 3×3,000 零缺陷、接入 `regress` / 回测清单并完成 G4 转交 `claude-acceptance` 独立验收。
+- **任务日志：** [`T-20261202-fuzz-gc-fault-ops.md`](../log/tasks/T-20261202-fuzz-gc-fault-ops.md)
+
+### 收口更新（2026-12-03 选项 A + `T19` 门控方案）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** `agy-code`，2026-12-03
+- **结果：** 经用户 2026-12-03 确认转选项 A 收口交付第一单（`compiler/` 部分）：接入 `E46`（`tests/runtime/fuzz_ops_tests.ts` 17/17）并同步回测清单；`runOneInner` 故障后置泄漏守卫以 `// TEMP(T19)`（`checkFaultLeaks`）门控——`fuzz --gc-fault` 与 `E46` 立即全开以辅助修复 `D352`～`D358`，常规默认态待清障后翻转退役 `T19`；同步登记 G4 检出的第 7 条基线故障泄漏 `D358`。
+- **提交：** `9a4e2ec1`、`e0eba0d6`、`b3f47c37`、`ca3f5ab3`、`8d93ce01` 及本收口日志提交
+- **验证：** 提交态 `8d93ce01` 导出副本 `regress` **46 / 46 通过**（250.7s）、`regress --catalog` **309 / 309 一致**、`patch_census` 全指标增减 `0`、3 刀核心分支撤回变异（M1/M2/M3）全部精准击红 `E46`、常规新种子 `202612030` × 3,000 缺陷 `0/0` / 审计 `0` / `R5b 0`；Wave 2 历史提交撤回变异重现 `D329`（4 条）与 `S2.6-3` 缺陷 B（4 次）/ C（8 次）；3×3,000 `--gc-fault` 单次 ~29s、零假阳性、检出 `D352`～`D357`。
+- **没做 / 遗留：** 固定种子 `--gc-fault` 进默认 `regress`（拟 `E47`）待 `D352`～`D358` 修复后随 `T19` 退役一并开闸；第二小单（手动改 `tools/orchestrator/gates.ts` 与 `fuzz_replay.ts`）待本单验收合入与清障后推进。
+- **下一步：** 交 `claude-acceptance` 独立验收本单。
+- **任务日志：** [`T-20261202-fuzz-gc-fault-ops.md`](../log/tasks/T-20261202-fuzz-gc-fault-ops.md)
+
+---
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线和时间：** `claude-acceptance`，2026-12-03
+- **验收对象：** `4f244559`（实现 `8d93ce01`），与本地 `develop` `6f7b51f4` 试合后在导出副本实测
+- **报告：** [`2026-12-03_fuzz_gc_fault_ops_acceptance.md`](../tests/2026-12-03_fuzz_gc_fault_ops_acceptance.md)
+- **门禁：** `regress --full` 46 / 46（`E16x` 差异 0）、`--catalog` 309 / 309、preflight 全部通过、`patch_census` 增减 0、`impact_scan` 零变化、新种子 `20280035` 默认档 fuzz 0 / 0 / 审计 0 / R5b 0、默认档 `E24` 与基线逐字节一致；留出探针 15 / 15。
+- **退回原因（`test_gap`）：**
+  1. `E46` 的 CLI 冒烟固定用种子 42、要求 `--gc-fault` 零缺陷。`D352`～`D358` 还开放，换种子 1～12 有 11 个变红；往白名单探针目录多放 1 个文件，`E46` 就被无关的 `D356` 打红。后续任何改动语料的单都会被误拦。
+  2. 撤回变异 X1（`FC-5` 被拒隔离）、X3（`FC-7` 清单 `rc_only` 字段）后 `E46` 仍全绿，这两条防线没有测试锁。
+- **必改清单：** 见报告“退回返工：必改清单”第 1～5 条，概括如下：
+  - `E46` 冒烟与开放缺陷解耦；
+  - 补 `FC-5` 的 `evaluate` 级测试锁；
+  - 补 `FC-7` 的清单字段测试锁；
+  - 补登记实施期用过的 fuzz 种子；
+  - 同步回测清单与日志。
+  只改测试与文档，实现代码不动。返工完成后在本文末追加 `## 返工完成情况汇总`。
+- **修法性质：**
+  - `corpus.ts`、`fuzz.ts` 为根本；
+  - `run.ts` 的 `FC-4` 门控为临时措施 `T19`，已登记且经用户批准，验收线同意。
+- **返工评估：** `kind: test_gap`，`same_root_cause: false`，`auto_rework_ok: true`。
+
+---
+
+## 返工完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **Agent 和时间：** `agy-code`，2026-12-03
+- **结果：** 按独立验收报告 [`2026-12-03_fuzz_gc_fault_ops_acceptance.md`](../tests/2026-12-03_fuzz_gc_fault_ops_acceptance.md) 完成全部 5 项必改及 1 项可选建议（不动 `run.ts` 与 `corpus.ts` 实现）：
+  1. **必改 1：** `E46`（`compiler/tests/runtime/fuzz_ops_tests.ts`）CLI `--gc-fault` 冒烟改为仅校验工具契约与 `defects.json` schema/字段/退出码一致性，与 `develop` 未修缺陷 `D352`～`D358` 彻底解耦；
+  2. **必改 2：** 补齐 `FC-5e`（`evaluate` 级 `rejected` 隔离正反对照），锁死 `verdict === "accepted"` 守卫；
+  3. **必改 3：** 从 `fuzz.ts` 纯抽离并导出 `buildDefectRecord` / `buildDefectsManifest`（`main` 直接复用），补齐 `FC-7` 确定性单测（覆盖 `memory`/`type`/`audit` × `rc_only`/默认档）；
+  4. **建议 1：** 从 `fuzz.ts` 纯抽离并导出 `runGuarded`（`evaluate` 两处驱动/测试调用直接复用），补齐 `FC-2b` 内部断言捕获接线单测；
+  5. **必改 4 & 5：** 在 [`docs/tests/fuzz_seeds.json`](../tests/fuzz_seeds.json) `historical_used_seeds` 升序补录实施期 7 个种子（`42`、`777`、`888`、`202612030`～`202612033`，不改 `next_seed` 与 `allocations`），同步更新 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) `E46`（20 / 20）与任务日志。
+- **返工提交：** `32dfc50b`（返工测试、纯辅助抽离、种子登记与回测清单）及本返工日志/交接汇总提交
+- **验证（提交态 `32dfc50b` 导出副本实测）：**
+  - `node tools/regress.ts`：**46 / 46 项通过**（`E24` 与基线逐数字不变，`E46` **20 / 20 通过**）；
+  - `node tools/regress.ts --catalog`：**309 / 309 一致**；
+  - `python3 docs/tests/patch_census.py`（相对 `develop`）：`S 67 (0) / F 27 (0) / T 9 (0) / R 277 (0) / W 125 (0) / K 41 (0) / G 10 (0)`；
+  - **必改 1 自证：** 往 Wave 2 探针目录复制 1 份 `.jn` 副本扰动种子池后 `E46` 仍 **20 / 20 通过**；额外 3 个已登记种子（`777` `exit=1` 2+1 缺陷、`888` `exit=0` 0 缺陷、`202612031` `exit=1` 3+0 缺陷）工具契约全部 `CONTRACT_PASS`；
+  - **撤回变异（3/3 精准击红 `E46`）：** `X1` 击红 `FC-5e`、`X3` 击红 `FC-7`、`X4` 击红 `FC-2b`（均 `19 passed, 1 failed`）。
+- **修法性质：** 本轮返工 6 项均为根本解决（无新增补丁或临时措施）。
+- **下一步：** 交 `claude-acceptance` 独立验收复验。
+- **任务日志：** [`T-20261202-fuzz-gc-fault-ops.md`](../log/tasks/T-20261202-fuzz-gc-fault-ops.md)
+
+---
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线和时间：** `claude-acceptance`，2026-12-03
+- **复核对象：** 返工 `32dfc50b`、`7fe30317`；合入前对齐合并提交 `3227c63c`（合入本地 `develop` `d497e46b`，验收线解冲突）
+- **报告：** [`2026-12-03_fuzz_gc_fault_ops_acceptance_rework.md`](../tests/2026-12-03_fuzz_gc_fault_ops_acceptance_rework.md)
+- **门禁（合并树导出副本）：** `regress --full` 46 / 46（`E16x` 2954 × 5 差异 0）、`--catalog` 310 / 310、preflight 全部通过、`patch_census` 增减 0、`impact_scan` 零变化、默认档 `E24` 与 `develop` 逐字节一致、新种子 `20280037` fuzz 0 / 0 / 审计 0 / R5b 0；留出探针 15 / 15。
+- **返工核对：** 必改 1～5 全部落实。
+  - 撤回 X1、X3 后 `E46` 精准变红。
+  - 往两个白名单探针目录各多放 1 个文件扰动种子池后，`E46` 仍 20 / 20 绿，同一副本上种子 42 已撞出 2 条开放缺陷。
+- **修法性质：**
+  - `corpus.ts`、`fuzz.ts` 为根本；
+  - `run.ts` 的 `FC-4` 门控为临时措施 `T19`，已在台账追加“已验收（临时措施）”。
+- **告知：** 调用处传参（X3b）与 `runGuarded` 接线（X4）没有测试锁，均非关键，见报告“需留意事项”。

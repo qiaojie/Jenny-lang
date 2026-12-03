@@ -11,21 +11,23 @@
 // `--legacy-ops` 只用此前的 16 个算子，供同语料对照（此前的“字段路径 own 两次”因 PatternBinding 缺 mode 恒被跳过，已修，该算子现在会产生变异体；
 // 修之前的提交 01ae575 上 `--legacy-ops` 与 9e063f0 逐变异体相同）。
 //
-// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops] [--gc-audit=<off|normal|stress>] [--out 目录]
-// 退出码：健全性缺陷、GC 审计缺陷或 R5b 违例非 0 即为 1。
+// 运行：node tools/fuzz.ts [--n 变异体数] [--seed 种子] [--show 条数] [--legacy-ops | --gc-fault | --ops=<all|legacy|gc|fault|gc,fault>] [--gc-audit=<off|normal|stress>] [--out 目录]
+// 退出码：健全性缺陷、GC 审计缺陷或 R5b 违例非 0 即为 1；非法 CLI 参数（如未知 --ops / 与 --legacy-ops 互斥）返回 2。
 // --out <目录>：写出全部健全性缺陷的最小化程序 defect_<n>.jn / type_defect_<n>.jn（不受 --show 限制），并写缺陷清单
 //   defects.json = { schema: 1, seed, defects: [{ id: "defect_<n>" | "type_defect_<n>", kind: "memory" | "type", unit, desc, detail,
-//   main, files: [{ name, text }] }] }——files 是缺陷单元的全部文件（主文件 main 替换为最小化程序），零缺陷时 defects 为空表。
+//   main, files: [{ name, text }], gcPolicy?, strictGcCycles? }] }——files 是缺陷单元的全部文件（主文件 main 替换为最小化程序），零缺陷时 defects 为空表。
 //   编排器主控据此在 merge-base 基线与待验两棵树上重放判定（tools/orchestrator/fuzz_replay.ts，T-20261127-orch-fuzz-baseline-replay）。
 // ============================================================================
 
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   checkerVerdict,
   classifyFuzzEval,
   corpus35,
   isBad,
+  isCycleLeakFail,
   isGcAuditViolation,
   MEMORY_CODES,
   parseGcAuditCliArg,
@@ -34,11 +36,12 @@ import {
   type Unit,
   unitOutcome,
 } from "../src/backend/js/corpus.ts";
-import type { GcAuditMode } from "../runtime/gc_rt.ts";
+import type { GcAuditMode, GcRuntimePolicy } from "../runtime/gc_rt.ts";
 import { collectDecls, drive, load, parseSource, runOne, type TestOutcome, VARIANTS } from "../src/backend/js/run.ts";
+import { LowerUnsupportedError } from "../src/backend/lower/index.ts";
 import { printModule } from "../src/frontend/ast_printer.ts";
 import { TyCoverageError } from "../src/verify/ty_coverage.ts";
-import type { Block, Expr, FnDecl, ModuleFile, Stmt } from "../src/frontend/surface_ast.ts";
+import type { Block, Expr, FnDecl, ModuleFile, Stmt, StructDecl } from "../src/frontend/surface_ast.ts";
 
 // ---- 伪随机 ----------------------------------------------------------------------
 
@@ -206,7 +209,7 @@ function deadStmtsIn(st: readonly Stmt[]): number {
 }
 
 /** 各块里排在第一条终止语句之后的语句数之和（不可达语句，决策 R5b）；变异不得让它变大 */
-function deadStmtCount(ast: ModuleFile): number {
+export function deadStmtCount(ast: ModuleFile): number {
   let n = 0;
   for (const b of collect(ast).blocks) n += deadStmtsIn(b.stmts as Stmt[]);
   return n;
@@ -1146,9 +1149,736 @@ function mutate(ast: ModuleFile, rng: () => number, legacy = false): string | nu
   return null;
 }
 
+// ---- T-20261202-fuzz-gc-fault-ops：GC 与故障注入算子族（选开档 --gc-fault / --ops=...） ----
+
+export type OpsMode = "all" | "legacy" | "gc" | "fault" | "gc,fault";
+
+/** 设计卡 FC-1：严格校验 --ops / --gc-fault / --legacy-ops 参数，未知取值、缺值或互斥组合返回失败（CLI 退出码 2） */
+export function parseOpsCliArg(
+  argv: readonly string[],
+): { readonly ok: true; readonly mode: OpsMode } | { readonly ok: false; readonly error: string } {
+  const hasLegacy = argv.includes("--legacy-ops");
+  const hasGcFault = argv.includes("--gc-fault");
+  let opsSpec: string | undefined;
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i]!;
+    if (a === "--ops") {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        return { ok: false, error: "--ops 缺少取值（可选：all | legacy | gc | fault | gc,fault）" };
+      }
+      opsSpec = next;
+      i += 1;
+    } else if (a.startsWith("--ops=")) {
+      opsSpec = a.slice("--ops=".length);
+    }
+  }
+  if (hasLegacy && (hasGcFault || opsSpec !== undefined)) {
+    return { ok: false, error: "--legacy-ops 不能与 --gc-fault 或 --ops 同时使用" };
+  }
+  if (hasGcFault && opsSpec !== undefined) {
+    return { ok: false, error: "--gc-fault 不能与 --ops 同时使用" };
+  }
+  if (hasLegacy) return { ok: true, mode: "legacy" };
+  if (hasGcFault) return { ok: true, mode: "gc,fault" };
+  if (opsSpec === undefined) return { ok: true, mode: "all" };
+  const parts = opsSpec.split(",").map((x) => x.trim()).filter((x) => x !== "");
+  if (parts.length === 0) return { ok: false, error: "--ops 取值不能为空" };
+  if (parts.length === 1 && (parts[0] === "all" || parts[0] === "legacy")) {
+    return { ok: true, mode: parts[0] };
+  }
+  const allowed = new Set(["gc", "fault"]);
+  for (const p of parts) {
+    if (!allowed.has(p)) {
+      return { ok: false, error: `非法 --ops 取值 "${opsSpec}"（可选：all | legacy | gc | fault | gc,fault）` };
+    }
+  }
+  const hasGc = parts.includes("gc");
+  const hasFault = parts.includes("fault");
+  if (hasGc && hasFault) return { ok: true, mode: "gc,fault" };
+  return { ok: true, mode: hasGc ? "gc" : "fault" };
+}
+
+/** 7 个已独立验收的 Wave 2 GC / 故障探针目录（设计卡 §1.2；仅选开档 --ops=gc/fault/--gc-fault 加载，不影响默认档与 E24） */
+export const WAVE2_GC_FAULT_PROBE_DIRS: readonly string[] = [
+  "2026-11-28_s2_4_3_gc_jrt_runtime_acceptance_probes",
+  "2026-11-28_s2_5_gc_ka_kb_guards_probes",
+  "2026-12-01_s2_6_2b_jrt_audit_probes",
+  "2026-12-01_s2_6_3_gen_integration_probes",
+  "2026-12-01_s2_7_1_fallback_trace_probes",
+  "2026-12-01_s2_7_2_domain_end_probes",
+  "2026-12-02_d332_release_abort_probes",
+];
+
+export const GC_RULE_CODES: Readonly<Record<string, readonly string[]>> = {
+  "gc 字段重赋值（改边/置空）": ["E0106", "E0201", "E0202", "E0345"],
+  "借用期间写 gc 字段（KA/KB）": ["E0106", "E0202", "E0211", "E0345"],
+  "gc 弱引用生命周期序列": ["E0201", "E0202", "E0211", "E0221", "E0304", "E0353"],
+  "gc 无名临时 own 移交": ["E0201", "E0211", "E0345"],
+  "gc 混合容器批量拆除": ["E0106", "E0201", "E0202", "E0211"],
+  "gc 静态安全边界探针": ["E0208", "E0215", "E0221"],
+  "gc 强环 / 跨界边构造": ["E0106", "E0202", "E0345", "W0308"],
+};
+
+export const FAULT_RULE_CODES: Readonly<Record<string, readonly string[]>> = {
+  "拥有值存活点注入故障": ["E0106", "E0201", "E0202", "E0345"],
+  "析构钩子内注入故障": ["E0106", "E0201", "E0202", "E0213", "E0345"],
+  "级联/二次故障注入": ["E0106", "E0201", "E0202", "E0345"],
+  "容器修改点前故障注入": ["E0106", "E0201", "E0202", "E0345"],
+  "Result 移交/复制与故障混合": ["E0201", "E0202", "E0211", "E0345"],
+};
+
+/** 仅允许这些算子产出的 accepted 变异体按预期故障白名单归为 clean（设计卡 FC-5） */
+const FAULT_ACCEPTING_OPS: ReadonlySet<string> = new Set([
+  "借用期间写 gc 字段（KA/KB）",
+  "拥有值存活点注入故障",
+  "析构钩子内注入故障",
+  "级联/二次故障注入",
+  "容器修改点前故障注入",
+  "Result 移交/复制与故障混合",
+]);
+
+interface GcTyInfo {
+  readonly weak: boolean;
+  readonly nullable: boolean;
+  readonly erased: boolean;
+  readonly inner: W;
+  readonly innerName: string | null;
+}
+
+function gcOf(ty: unknown): GcTyInfo | null {
+  const t = ty as W | null | undefined;
+  if (t === null || t === undefined) return null;
+  if (t.kind === "TypeNullable") {
+    const r = gcOf(t.inner);
+    return r !== null && !r.weak ? { ...r, nullable: true } : null;
+  }
+  if (t.kind === "TypeRef" && t.ctor === "gc") {
+    const inner = t.inner as W;
+    const weak = (t.params as string[]).includes("weak");
+    const erased = inner.kind === "TypeDyn" || inner.kind === "TypeFn";
+    const innerName = inner.kind === "TypeName" ? ((inner.path as string[]).at(-1) ?? null) : null;
+    return { weak, nullable: false, erased, inner, innerName };
+  }
+  return null;
+}
+
+interface GcBind extends GcTyInfo {
+  readonly name: string;
+  readonly ty: W;
+  readonly kind: "param" | "val" | "var";
+  readonly mode: string | null;
+}
+
+function gcBindings(s: Sites, b: W, upto: number): GcBind[] {
+  const byName = new Map<string, VisBind>();
+  for (const v of visibleBindings(s, b, upto)) byName.set(v.name, v);
+  const out: GcBind[] = [];
+  for (const v of byName.values()) {
+    const g = gcOf(v.ty);
+    if (g !== null) out.push({ name: v.name, ty: v.ty!, kind: v.kind, mode: v.mode, ...g });
+  }
+  return out;
+}
+
+interface GcFaultCtx {
+  readonly structFields: Map<string, { name: string; type: W }[]>;
+  readonly dropHooks: { typeName: string; fn: W; block: W }[];
+  readonly dropTypes: Set<string>;
+  readonly gcNews: { typeName: string; expr: W; pureLit: boolean }[];
+  readonly structLits: { typeName: string; expr: W }[];
+  readonly fnDecls: Map<string, FnDecl>;
+  readonly freeZeroResultFns: { name: string; retTy: W }[];
+}
+
+function isPureExpr(e: unknown): boolean {
+  if (e === null || typeof e !== "object") return true;
+  const w = e as W;
+  if (w.kind === "LiteralExpr" || w.kind === "NullExpr") return true;
+  if (w.kind === "UnaryExpr") return isPureExpr(w.operand);
+  if (w.kind === "ArrayLitExpr" || w.kind === "TupleExpr") return (w.items as unknown[]).every(isPureExpr);
+  if (w.kind === "CallExpr") {
+    const c = w.callee as W;
+    return c.kind === "FieldExpr" && (c.target as W).kind === "IdentExpr" && (c.target as W).name === "Vec" && c.name === "new" && (w.args as unknown[]).length === 0;
+  }
+  if (w.kind === "ConstructExpr") {
+    const init = w.init as W;
+    if (init.kind === "FieldInits") return (init.items as W[]).every((fi) => isPureExpr(fi.value));
+    if (init.kind === "PosInits") return (init.items as unknown[]).every(isPureExpr);
+    if (init.kind === "FillInit") return isPureExpr(init.value);
+  }
+  if (w.kind === "NewExpr") return isPureExpr(w.operand);
+  return false;
+}
+
+function collectGcFaultCtx(ast: ModuleFile): GcFaultCtx {
+  const structFields = new Map<string, { name: string; type: W }[]>();
+  const dropHooks: { typeName: string; fn: W; block: W }[] = [];
+  const dropTypes = new Set<string>();
+  const gcNews: { typeName: string; expr: W; pureLit: boolean }[] = [];
+  const structLits: { typeName: string; expr: W }[] = [];
+  const fnDecls = new Map<string, FnDecl>();
+  const freeZeroResultFns: { name: string; retTy: W }[] = [];
+
+  for (const it of ast.items) {
+    if (it.kind === "StructDecl") {
+      const sd = it as StructDecl;
+      const fields: { name: string; type: W }[] = [];
+      for (const m of sd.members) {
+        if (m.kind === "FieldDecl") fields.push({ name: m.name, type: m.type as unknown as W });
+      }
+      structFields.set(sd.name, fields);
+    } else if (it.kind === "ImplDecl" && it.forType === null) {
+      const tname = it.target.path.at(-1) ?? "";
+      for (const m of it.members) {
+        if (m.kind === "FnDecl" && m.name === "drop" && m.body !== null) {
+          dropTypes.add(tname);
+          dropHooks.push({ typeName: tname, fn: m as unknown as W, block: m.body as unknown as W });
+        }
+      }
+    } else if (it.kind === "FnDecl" && it.body !== null) {
+      fnDecls.set(it.name, it);
+      if (it.params.length === 0 && it.typeParams.length === 0 && it.ret !== null && it.ret.error !== null) {
+        freeZeroResultFns.push({
+          name: it.name,
+          retTy: { kind: "TypeResult", ok: it.ret.type, error: it.ret.error, span: it.ret.span } as unknown as W,
+        });
+      }
+    }
+  }
+  const scan = (n: unknown): void => {
+    if (n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) {
+      for (const x of n) scan(x);
+      return;
+    }
+    const w = n as W;
+    if (w.kind === "NewExpr" && (w.head as W).ctor === "gc" && (w.operand as W).kind === "ConstructExpr") {
+      const head = (w.operand as W).head as W;
+      if (head.kind === "RecordHead") {
+        const tn = ((head.type as W).path as string[]).at(-1) ?? "";
+        if (tn !== "") gcNews.push({ typeName: tn, expr: w, pureLit: isPureExpr(w) });
+      }
+    } else if (w.kind === "ConstructExpr" && (w.head as W).kind === "RecordHead") {
+      const tn = (((w.head as W).type as W).path as string[]).at(-1) ?? "";
+      if (tn !== "") structLits.push({ typeName: tn, expr: w });
+    }
+    for (const [k, v] of Object.entries(w)) if (k !== "span") scan(v);
+  };
+  scan(ast.items);
+  return { structFields, dropHooks, dropTypes, gcNews, structLits, fnDecls, freeZeroResultFns };
+}
+
+function tySimpleName(ty: unknown): string | null {
+  const t = ty as W | null | undefined;
+  if (t === null || t === undefined) return null;
+  if (t.kind === "TypeName") return (t.path as string[]).at(-1) ?? null;
+  return null;
+}
+
+function isOwnedOrContainerTy(ty: unknown, dropTypes: ReadonlySet<string>): boolean {
+  const t = ty as W | null | undefined;
+  if (t === null || t === undefined) return false;
+  if (t.kind === "TypeRef") {
+    const ctor = t.ctor as string;
+    if (ctor === "heap" || ctor === "gc") return true;
+    if (ctor === "handle" && (t.params as string[]).includes("own")) return true;
+  }
+  if (t.kind === "TypeNullable") return isOwnedOrContainerTy(t.inner, dropTypes);
+  const nm = tySimpleName(t);
+  if (nm === "Vec" || nm === "String" || nm === "BumpArena" || nm === "SlotBuf") return true;
+  if (nm !== null && dropTypes.has(nm)) return true;
+  return false;
+}
+
+const mkTypeName = (name: string, span: unknown, segArg?: W): W => ({
+  kind: "TypeName",
+  path: [name],
+  segArgs: [segArg !== undefined ? [segArg] : []],
+  span,
+});
+
+/** 构造规范允许的 4 种可恢复故障片段（FC-8：无假想 panic()，均通过 jenny check 零诊断） */
+function makeFaultStmts(rng: () => number, span: unknown): W[] {
+  const tag = Math.floor(rng() * 1_000_000);
+  const pickKind = Math.floor(rng() * 4);
+  if (pickKind === 0) {
+    // DIVIDE_BY_ZERO（var 防常量折叠）
+    const zn = `__fz${tag}`;
+    return [
+      { kind: "VarStmt", name: zn, typeAnn: mkTypeName("i64", span), value: { kind: "LiteralExpr", litKind: "int", value: "0", span }, span },
+      hVal(`__fr${tag}`, mkTypeName("i64", span), { kind: "BinaryExpr", op: "/", left: { kind: "LiteralExpr", litKind: "int", value: "1", span }, right: hIdent(zn, span), span }, span),
+    ];
+  }
+  if (pickKind === 1) {
+    // INDEX_OUT_OF_BOUNDS
+    const an = `__fa${tag}`;
+    const iname = `__fi${tag}`;
+    return [
+      hVal(an, { kind: "TypeArray", len: 1, elem: mkTypeName("i64", span), span }, { kind: "ArrayLitExpr", items: [{ kind: "LiteralExpr", litKind: "int", value: "0", span }], span }, span),
+      hVal(iname, mkTypeName("isize", span), { kind: "LiteralExpr", litKind: "int", value: "5", span }, span),
+      hVal(`__fr${tag}`, mkTypeName("i64", span), { kind: "IndexExpr", target: hIdent(an, span), index: hIdent(iname, span), span }, span),
+    ];
+  }
+  if (pickKind === 2) {
+    // INTEGER_OVERFLOW
+    const mn = `__fm${tag}`;
+    return [
+      { kind: "VarStmt", name: mn, typeAnn: mkTypeName("i64", span), value: { kind: "LiteralExpr", litKind: "int", value: "9223372036854775807", span }, span },
+      hVal(`__fr${tag}`, mkTypeName("i64", span), { kind: "BinaryExpr", op: "+", left: hIdent(mn, span), right: { kind: "LiteralExpr", litKind: "int", value: "1", span }, span }, span),
+    ];
+  }
+  // BAD_LENGTH（Vec.with_capacity(-1)，G-37）
+  const negOne: W = { kind: "UnaryExpr", op: "-", operand: { kind: "LiteralExpr", litKind: "int", value: "1", span }, span };
+  const call: W = {
+    kind: "CallExpr",
+    callee: { kind: "FieldExpr", target: hIdent("Vec", span), name: "with_capacity", span },
+    args: [{ kind: "CallArg", name: null, mode: null, value: negOne, span }],
+    span,
+  };
+  return [hVal(`__fv${tag}`, mkTypeName("Vec", span, mkTypeName("i64", span)), call, span)];
+}
+
+/** 仅用于选开档 --ops=gc / --ops=fault / --gc-fault 的 12 个新增算子（7 GC + 5 故障注入），全部遵守 R5b（FC-3）与 FC-8 */
+function mutateGcFault(ast: ModuleFile, rng: () => number, which: "gc" | "fault" | "gc,fault"): string | null {
+  const s = collect(ast);
+  const ctx = collectGcFaultCtx(ast);
+
+  const gcOps: (() => string | null)[] = [
+    // G1: gc 字段重赋值（改边/置空）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const gbs = gcBindings(s, b, at).filter((g) => !g.weak && !g.nullable && g.innerName !== null);
+      const cands: { host: GcBind; field: string; fGc: GcTyInfo }[] = [];
+      for (const g of gbs) {
+        const fs = ctx.structFields.get(g.innerName!) ?? [];
+        for (const f of fs) {
+          const fg = gcOf(f.type);
+          if (fg !== null && !fg.weak) cands.push({ host: g, field: f.name, fGc: fg });
+        }
+      }
+      const hit = pick(rng, cands);
+      if (hit === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const peers = gbs.filter((x) => x.innerName === hit.fGc.innerName);
+      let rhs: W;
+      if (hit.fGc.nullable && (peers.length === 0 || rng() < 0.4)) {
+        rhs = { kind: "NullExpr", span };
+      } else {
+        const y = pick(rng, peers);
+        if (y === undefined) return null;
+        rhs = hIdent(y.name, span);
+      }
+      const assign: W = {
+        kind: "AssignStmt",
+        target: { kind: "LValue", base: hit.host.name, path: [{ kind: "field", name: hit.field }], span },
+        op: "=",
+        value: rhs,
+        span,
+      };
+      const stmt: W = rng() < 0.5 ? (wrapBranch(rng, [assign as unknown as Stmt], span, false) as unknown as W) : assign;
+      st.splice(at, 0, stmt);
+      return "gc 字段重赋值（改边/置空）";
+    },
+    // G2: 借用期间写 gc 字段（KA/KB 冲突探针）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const gbs = gcBindings(s, b, at).filter((g) => !g.weak && !g.nullable && g.innerName !== null);
+      const cands: { host: GcBind; field: { name: string; type: W } }[] = [];
+      for (const g of gbs) {
+        for (const f of ctx.structFields.get(g.innerName!) ?? []) cands.push({ host: g, field: f });
+      }
+      const hit = pick(rng, cands);
+      if (hit === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const alias = `__ga${Math.floor(rng() * 1_000_000)}`;
+      const aliasStmt = hVal(alias, structuredClone(hit.host.ty), hIdent(hit.host.name, span), span);
+      const ft = hit.field.type;
+      let writeStmt: W | null = null;
+      if (ft.kind === "TypeNullable") {
+        // 对可空字段（gc? / heap?）走 .take() 或赋 null（next/03 §8.6 第 8 条）
+        writeStmt =
+          rng() < 0.5
+            ? { kind: "ExprStmt", expr: hCall({ kind: "FieldExpr", target: hIdent(alias, span), name: hit.field.name, span }, "take", span), span }
+            : { kind: "AssignStmt", target: { kind: "LValue", base: alias, path: [{ kind: "field", name: hit.field.name }], span }, op: "=", value: { kind: "NullExpr", span }, span };
+      } else if (tySimpleName(ft) === "i64") {
+        writeStmt = { kind: "AssignStmt", target: { kind: "LValue", base: alias, path: [{ kind: "field", name: hit.field.name }], span }, op: "=", value: { kind: "LiteralExpr", litKind: "int", value: "99", span }, span };
+      } else if (tySimpleName(ft) === "bool") {
+        writeStmt = { kind: "AssignStmt", target: { kind: "LValue", base: alias, path: [{ kind: "field", name: hit.field.name }], span }, op: "=", value: { kind: "LiteralExpr", litKind: "bool", value: "false", span }, span };
+      } else {
+        const fg = gcOf(ft);
+        const peer = fg !== null && !fg.weak ? pick(rng, gbs.filter((x) => x.innerName === fg.innerName)) : undefined;
+        if (peer !== undefined) {
+          writeStmt = { kind: "AssignStmt", target: { kind: "LValue", base: alias, path: [{ kind: "field", name: hit.field.name }], span }, op: "=", value: hIdent(peer.name, span), span };
+        }
+      }
+      if (writeStmt === null) return null;
+      st.splice(at, 0, aliasStmt, writeStmt);
+      return "借用期间写 gc 字段（KA/KB）";
+    },
+    // G3: gc 弱引用生命周期序列（weak → upgrade → drop/置空 → 再 upgrade + is_alive / == null）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const g = pick(rng, gcBindings(s, b, at).filter((x) => !x.weak && !x.nullable && !x.erased));
+      if (g === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const tag = Math.floor(rng() * 1_000_000);
+      const wn = `__gw${tag}`;
+      const weakTy: W = { kind: "TypeRef", ctor: "gc", params: ["weak"], inner: structuredClone(g.inner), span };
+      const optGcTy: W = { kind: "TypeNullable", inner: { kind: "TypeRef", ctor: "gc", params: [], inner: structuredClone(g.inner), span }, span };
+      const ins: W[] = [
+        hVal(wn, weakTy, hCall(hIdent(g.name, span), "weak", span), span),
+        hVal(`__gu1_${tag}`, optGcTy, hCall(hIdent(wn, span), "upgrade", span), span),
+      ];
+      if (rng() < 0.35 && g.kind !== "param") {
+        ins.push({ kind: "DropStmt", target: hIdent(g.name, span), span });
+      }
+      ins.push(hVal(`__gu2_${tag}`, structuredClone(optGcTy), hCall(hIdent(wn, span), "upgrade", span), span));
+      if (rng() < 0.5) {
+        ins.push(hVal(`__ga${tag}`, mkTypeName("bool", span), hCall(hIdent(wn, span), "is_alive", span), span));
+      } else {
+        ins.push(hVal(`__gn${tag}`, mkTypeName("bool", span), { kind: "BinaryExpr", op: "==", left: hIdent(wn, span), right: { kind: "NullExpr", span }, span }, span));
+      }
+      st.splice(at, 0, ...ins);
+      return "gc 弱引用生命周期序列";
+    },
+    // G4: gc 无名临时 own 移交（精准对标 S2.6-3 缺陷 A）
+    () => {
+      if (ctx.gcNews.length === 0) return null;
+      // 策略 1：找已有函数调用中传给形参的 gc 绑定，改为无名临时 new gc；或策略 2：对接受 own gc T 的自由函数插入新调用
+      const callCands: { arg: W; expr: W }[] = [];
+      for (const c of s.calls) {
+        const callee = c.callee as W;
+        const fname = callee.kind === "IdentExpr" ? (callee.name as string) : null;
+        const fnDecl = fname !== null ? ctx.fnDecls.get(fname) : undefined;
+        const args = c.args as W[];
+        if (fnDecl !== undefined) {
+          for (let k = 0; k < args.length && k < fnDecl.params.length; k += 1) {
+            const p = fnDecl.params[k]!;
+            if (p.isSelf || p.kind !== "Param") continue;
+            const pg = gcOf(p.type);
+            if (pg !== null && !pg.weak && pg.innerName !== null) {
+              const sample = ctx.gcNews.find((x) => x.typeName === pg.innerName && x.pureLit);
+              if (sample !== undefined) callCands.push({ arg: args[k]!, expr: sample.expr });
+            }
+          }
+        }
+      }
+      const hitCall = pick(rng, callCands);
+      if (hitCall !== undefined) {
+        hitCall.arg.value = structuredClone(hitCall.expr);
+        return "gc 无名临时 own 移交";
+      }
+      // 兜底：若文件内有接收 gc 参数的自由函数，在块内直接插调用 + 无名临时 new gc
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const fnCands: { fn: FnDecl; sample: W }[] = [];
+      for (const fn of ctx.fnDecls.values()) {
+        if (fn.params.length !== 1 || fn.typeParams.length > 0) continue;
+        const p = fn.params[0]!;
+        if (p.isSelf || p.kind !== "Param") continue;
+        const pg = gcOf(p.type);
+        if (pg !== null && !pg.weak && pg.innerName !== null) {
+          const sample = ctx.gcNews.find((x) => x.typeName === pg.innerName && x.pureLit);
+          if (sample !== undefined) fnCands.push({ fn, sample: sample.expr });
+        }
+      }
+      const fh = pick(rng, fnCands);
+      if (fh === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const p0 = fh.fn.params[0]!;
+      const mode = p0.kind === "Param" ? p0.mode : null;
+      const callExpr: W = {
+        kind: "CallExpr",
+        callee: hIdent(fh.fn.name, span),
+        args: [{ kind: "CallArg", name: null, mode: mode === "own" ? "own" : null, value: structuredClone(fh.sample), span }],
+        span,
+      };
+      st.splice(at, 0, { kind: "ExprStmt", expr: callExpr, span });
+      return "gc 无名临时 own 移交";
+    },
+    // G5: gc 混合容器批量拆除（Vec.truncate(0) / Vec.clear() / drop v；精准对标 S2.6-3 缺陷 B）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const targets: { expr: W; dropName: string | null }[] = [];
+      const vis = new Map<string, VisBind>();
+      for (const v of visibleBindings(s, b, at)) vis.set(v.name, v);
+      for (const v of vis.values()) {
+        if (tySimpleName(v.ty) === "Vec") {
+          targets.push({ expr: hIdent(v.name, (st[at - 1] ?? st[0])?.span), dropName: v.kind === "var" ? v.name : null });
+        }
+        const g = gcOf(v.ty);
+        if (g !== null && !g.weak && !g.nullable && g.innerName !== null) {
+          for (const f of ctx.structFields.get(g.innerName) ?? []) {
+            if (tySimpleName(f.type) === "Vec") {
+              targets.push({ expr: { kind: "FieldExpr", target: hIdent(v.name, (st[at - 1] ?? st[0])?.span), name: f.name, span: (st[at - 1] ?? st[0])?.span }, dropName: null });
+            }
+          }
+        }
+      }
+      const hit = pick(rng, targets);
+      if (hit === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const r = rng();
+      let stmt: W;
+      if (r < 0.4) {
+        stmt = {
+          kind: "ExprStmt",
+          expr: {
+            kind: "CallExpr",
+            callee: { kind: "FieldExpr", target: hit.expr, name: "truncate", span },
+            args: [{ kind: "CallArg", name: null, mode: null, value: { kind: "LiteralExpr", litKind: "int", value: "0", span }, span }],
+            span,
+          },
+          span,
+        };
+      } else if (r < 0.8 || hit.dropName === null) {
+        stmt = { kind: "ExprStmt", expr: hCall(hit.expr, "clear", span), span };
+      } else {
+        stmt = { kind: "DropStmt", target: hIdent(hit.dropName, span), span };
+      }
+      st.splice(at, 0, stmt);
+      return "gc 混合容器批量拆除";
+    },
+    // G6: gc 静态安全边界探针（E0208 单独 own 字段 / E0215 从 gc 创视图 / E0221 drop 弱引用）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const gbs = gcBindings(s, b, at);
+      const weaks = gbs.filter((g) => g.weak);
+      if (weaks.length > 0 && rng() < 0.35) {
+        const w = pick(rng, weaks)!;
+        st.splice(at, 0, { kind: "DropStmt", target: hIdent(w.name, span), span });
+        return "gc 静态安全边界探针";
+      }
+      const strongs = gbs.filter((g) => !g.weak && !g.nullable && g.innerName !== null);
+      const cands: { host: GcBind; field: { name: string; type: W } }[] = [];
+      for (const g of strongs) {
+        for (const f of ctx.structFields.get(g.innerName!) ?? []) cands.push({ host: g, field: f });
+      }
+      const hit = pick(rng, cands);
+      if (hit === undefined) return null;
+      const fnm = tySimpleName(hit.field.type);
+      const fldExpr: W = { kind: "FieldExpr", target: hIdent(hit.host.name, span), name: hit.field.name, span };
+      const tag = Math.floor(rng() * 1_000_000);
+      if (fnm === "Vec") {
+        st.splice(at, 0, hVal(`__gv${tag}`, null, hCall(fldExpr, "as_slice", span), span));
+      } else if (fnm === "String") {
+        st.splice(at, 0, hVal(`__gs${tag}`, null, hCall(fldExpr, "as_str", span), span));
+      } else {
+        st.splice(at, 0, hVal(`__go${tag}`, null, { kind: "OwnExpr", inner: fldExpr, span }, span));
+      }
+      return "gc 静态安全边界探针";
+    },
+    // G7: gc 强环 / 跨界边构造（a.next = b; b.next = a 或 a.next = a）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const gbs = gcBindings(s, b, at).filter((g) => !g.weak && !g.nullable && g.innerName !== null);
+      const selfCands: { a: GcBind; b: GcBind | null; field: string }[] = [];
+      for (const a of gbs) {
+        for (const f of ctx.structFields.get(a.innerName!) ?? []) {
+          const fg = gcOf(f.type);
+          if (fg !== null && !fg.weak && fg.innerName === a.innerName) {
+            const peer = gbs.find((x) => x.name !== a.name && x.innerName === a.innerName) ?? null;
+            selfCands.push({ a, b: peer, field: f.name });
+          }
+        }
+      }
+      const hit = pick(rng, selfCands);
+      if (hit === undefined) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const ins: W[] = [];
+      if (hit.b !== null && rng() < 0.7) {
+        ins.push(
+          { kind: "AssignStmt", target: { kind: "LValue", base: hit.a.name, path: [{ kind: "field", name: hit.field }], span }, op: "=", value: hIdent(hit.b.name, span), span },
+          { kind: "AssignStmt", target: { kind: "LValue", base: hit.b.name, path: [{ kind: "field", name: hit.field }], span }, op: "=", value: hIdent(hit.a.name, span), span },
+        );
+      } else {
+        ins.push({ kind: "AssignStmt", target: { kind: "LValue", base: hit.a.name, path: [{ kind: "field", name: hit.field }], span }, op: "=", value: hIdent(hit.a.name, span), span });
+      }
+      st.splice(at, 0, ...ins);
+      return "gc 强环 / 跨界边构造";
+    },
+  ];
+
+  const faultOps: (() => string | null)[] = [
+    // F1: 拥有值存活点注入故障
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const vis = visibleBindings(s, b, at);
+      if (!vis.some((v) => isOwnedOrContainerTy(v.ty, ctx.dropTypes))) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const fstmts = makeFaultStmts(rng, span);
+      if (rng() < 0.3) {
+        st.splice(at, 0, wrapBranch(rng, fstmts as unknown as Stmt[], span, false) as unknown as W);
+      } else {
+        st.splice(at, 0, ...fstmts);
+      }
+      return "拥有值存活点注入故障";
+    },
+    // F2: 析构钩子内注入故障（50% 在故障前附局部 new gc 分配以压测带影子帧钩子尾声故障，对标 S2.6-3 缺陷 C）
+    () => {
+      const hook = pick(rng, ctx.dropHooks);
+      if (hook === undefined) return null;
+      const st = hook.block.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0] ?? hook.fn)?.span;
+      const ins: W[] = [];
+      const pureGc = pick(rng, ctx.gcNews.filter((x) => x.pureLit));
+      if (pureGc !== undefined && rng() < 0.5) {
+        const tn = `__ft${Math.floor(rng() * 1_000_000)}`;
+        ins.push(hVal(tn, { kind: "TypeRef", ctor: "gc", params: [], inner: mkTypeName(pureGc.typeName, span), span }, structuredClone(pureGc.expr), span));
+      }
+      ins.push(...makeFaultStmts(rng, span));
+      st.splice(at, 0, ...ins);
+      return "析构钩子内注入故障";
+    },
+    // F3: 级联/二次故障注入（给多个钩子注故障，或单钩子注故障并复制一份宿主绑定触发 FAULT_DURING_TEARDOWN）
+    () => {
+      if (ctx.dropHooks.length === 0) return null;
+      if (ctx.dropHooks.length >= 2) {
+        let injected = 0;
+        for (const h of ctx.dropHooks.slice(0, 2)) {
+          const st = h.block.stmts as W[];
+          const at = Math.floor(rng() * (st.length + 1));
+          if (afterTerminator(st as unknown as Stmt[], at)) continue;
+          const span = (st[Math.max(0, at - 1)] ?? st[0] ?? h.fn)?.span;
+          st.splice(at, 0, ...makeFaultStmts(rng, span));
+          injected += 1;
+        }
+        return injected > 0 ? "级联/二次故障注入" : null;
+      }
+      const h = ctx.dropHooks[0]!;
+      const st = h.block.stmts as W[];
+      const at = Math.floor(rng() * (st.length + 1));
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const span = (st[Math.max(0, at - 1)] ?? st[0] ?? h.fn)?.span;
+      st.splice(at, 0, ...makeFaultStmts(rng, span));
+      // 同时在任一非钩子块里再复制一个同型结构体字面量绑定（使退栈时先后触发两次钩子故障）
+      const lit = ctx.structLits.find((x) => x.typeName === h.typeName && isPureExpr(x.expr));
+      if (lit !== undefined) {
+        const hostBlock = pick(rng, s.blocks.filter((b) => b !== h.block && (b.stmts as W[]).length >= 1));
+        if (hostBlock !== undefined) {
+          const hst = hostBlock.stmts as W[];
+          const hat = Math.min(1, hst.length);
+          if (!afterTerminator(hst as unknown as Stmt[], hat)) {
+            const hspan = (hst[Math.max(0, hat - 1)] ?? hst[0])?.span;
+            hst.splice(hat, 0, hVal(`__fb${Math.floor(rng() * 1_000_000)}`, mkTypeName(h.typeName, hspan), structuredClone(lit.expr), hspan));
+          }
+        }
+      }
+      return "级联/二次故障注入";
+    },
+    // F4: 容器修改点前故障注入
+    () => {
+      const MUT_METHODS = new Set(["push", "clear", "truncate", "pop", "insert", "remove"]);
+      const cands: { st: W[]; idx: number; span: unknown }[] = [];
+      for (const b of s.blocks) {
+        const st = b.stmts as W[];
+        for (let i = 0; i < st.length; i += 1) {
+          const x = st[i]!;
+          if (x.kind === "AssignStmt") {
+            cands.push({ st, idx: i, span: x.span });
+          } else if (x.kind === "ExprStmt" && (x.expr as W).kind === "CallExpr") {
+            const c = (x.expr as W).callee as W;
+            if (c.kind === "FieldExpr" && MUT_METHODS.has(c.name as string)) {
+              cands.push({ st, idx: i, span: x.span });
+            }
+          }
+        }
+      }
+      const hit = pick(rng, cands);
+      if (hit === undefined) return null;
+      const at = rng() < 0.5 ? hit.idx : hit.idx + 1;
+      if (afterTerminator(hit.st as unknown as Stmt[], at)) return null;
+      hit.st.splice(at, 0, ...makeFaultStmts(rng, hit.span));
+      return "容器修改点前故障注入";
+    },
+    // F5: Result 移交/复制与故障混合（精准对标 D329）
+    () => {
+      const b = pick(rng, s.blocks.filter((x) => (x.stmts as Stmt[]).length >= 1));
+      if (b === undefined) return null;
+      const st = b.stmts as W[];
+      const at = 1 + Math.floor(rng() * st.length);
+      if (afterTerminator(st as unknown as Stmt[], at)) return null;
+      const span = (st[at - 1] ?? st[0])?.span;
+      const byName = new Map<string, VisBind>();
+      for (const v of visibleBindings(s, b, at)) byName.set(v.name, v);
+      const resBinds = [...byName.values()].filter((v) => v.ty !== null && v.ty.kind === "TypeResult");
+      const rb = pick(rng, resBinds);
+      const tag = Math.floor(rng() * 1_000_000);
+      if (rb !== undefined) {
+        const useOwn = rng() < 0.5;
+        const init: W = useOwn ? { kind: "OwnExpr", inner: hIdent(rb.name, span), span } : hIdent(rb.name, span);
+        const ins: W[] = [hVal(`__rc${tag}`, structuredClone(rb.ty!), init, span)];
+        if (rng() < 0.5) ins.push(...makeFaultStmts(rng, span));
+        else ins.push({ kind: "ExprStmt", expr: hIdent(`__rc${tag}`, span), span });
+        st.splice(at, 0, ...ins);
+        return "Result 移交/复制与故障混合";
+      }
+      // 兜底：若文件内有返回 T ! E 的无参自由函数，现场调用并复制/own 移交
+      const rf = pick(rng, ctx.freeZeroResultFns);
+      if (rf === undefined) return null;
+      const r1 = `__rr${tag}`;
+      const r2 = `__rc${tag}`;
+      const call: W = { kind: "CallExpr", callee: hIdent(rf.name, span), args: [], span };
+      const init2: W = rng() < 0.5 ? { kind: "OwnExpr", inner: hIdent(r1, span), span } : hIdent(r1, span);
+      st.splice(at, 0, hVal(r1, structuredClone(rf.retTy), call, span), hVal(r2, structuredClone(rf.retTy), init2, span));
+      return "Result 移交/复制与故障混合";
+    },
+  ];
+
+  const active = which === "gc" ? gcOps : which === "fault" ? faultOps : [...gcOps, ...faultOps];
+  for (let tries = 0; tries < 12; tries += 1) {
+    const op = pick(rng, active);
+    const d = op?.();
+    if (d !== null && d !== undefined) return d;
+  }
+  return null;
+}
+
+/** 统一变异入口：默认 "all" 与 "legacy" 走原封不动的 mutate（FC-6）；"gc" / "fault" / "gc,fault" 走新增算子族 */
+export function mutateWithMode(ast: ModuleFile, rng: () => number, mode: OpsMode): string | null {
+  if (mode === "all") return mutate(ast, rng, false);
+  if (mode === "legacy") return mutate(ast, rng, true);
+  return mutateGcFault(ast, rng, mode);
+}
+
 // ---- 评估 ------------------------------------------------------------------------
 
-interface Eval {
+export interface Eval {
   readonly verdict: "accepted" | "rejected" | "skip";
   readonly memoryReject: boolean;
   /** 内存规则拒绝码（短码，去重） */
@@ -1164,6 +1894,32 @@ interface Eval {
   readonly unverified: boolean;
   /** 未验证的原因：未执行完成的函数各组输入的结果种类（去重）；无任何运行记“无运行” */
   readonly why: readonly string[];
+  /** `rc_only` + `--strict-gc-cycles` 是否检出预期残余强引用环 */
+  readonly cycleLeak?: boolean;
+}
+
+export interface EvalOptions {
+  readonly gcAuditMode?: GcAuditMode;
+  readonly gcPolicy?: GcRuntimePolicy;
+  readonly strictGcCycles?: boolean;
+  readonly acceptExpectedFaults?: boolean;
+  readonly acceptCycleLeak?: boolean;
+  readonly checkFaultLeaks?: boolean;
+}
+
+/** 设计卡 FC-2：把驱动 / 运行期抛出的未归类内部断言异常转为可捕获的 violation 缺陷，绝不静默吞为 skip */
+export function classifyUncaughtRuntimeError(name: string, e: unknown): TestOutcome {
+  const msg = e instanceof Error ? e.message : String(e);
+  return { name, kind: "violation", detail: `[INTERNAL_ASSERT] ${msg}` };
+}
+
+/** 设计卡 FC-2：执行一次驱动或测试函数，把运行期未归类内部断言直接归为 violation 缺陷，绝不吞掉或崩溃 fuzz 进程 */
+export function runGuarded(name: string, fn: () => TestOutcome): TestOutcome {
+  try {
+    return fn();
+  } catch (e) {
+    return classifyUncaughtRuntimeError(name, e);
+  }
 }
 
 /** 参考执行累计步数（计划 §7 指标 3：与 MVP 准出的 48,679 步门禁对照） */
@@ -1172,10 +1928,15 @@ let totalSteps = 0;
 /** 无包模式下外部成员值缺 `ty` 的覆盖断言内部错误数（已知缺陷：变异体不带依赖包，std / 依赖包成了“蓝图不可用”的外部成员；S2.1b-4 D56 日志登记）。记为跳过，单独计数 */
 let coverageErrors = 0;
 
-function evaluate(u: Unit, gcAuditMode?: GcAuditMode): Eval {
+export function evaluate(u: Unit, optsOrAudit?: GcAuditMode | EvalOptions): Eval {
+  const opts: EvalOptions = typeof optsOrAudit === "string" ? { gcAuditMode: optsOrAudit } : (optsOrAudit ?? {});
+  const gcAuditMode = opts.gcAuditMode;
+  const gcPolicy = opts.gcPolicy;
+  const strictGcCycles = opts.strictGcCycles;
+
   let cv;
   try {
-    cv = checkerVerdict(u);
+    cv = checkerVerdict(u, gcPolicy !== undefined ? { gcPolicy } : undefined);
   } catch (e) {
     if (!(e instanceof TyCoverageError)) throw e;
     coverageErrors += 1;
@@ -1192,9 +1953,28 @@ function evaluate(u: Unit, gcAuditMode?: GcAuditMode): Eval {
       asts.map((ast) => ({ file: ast.span.file, ast })),
       50_000,
       null,
-      gcAuditMode !== undefined ? { gcAuditMode } : {},
+      {
+        ...(gcAuditMode !== undefined ? { gcAuditMode } : {}),
+        ...(gcPolicy !== undefined ? { gcPolicy } : {}),
+        ...(strictGcCycles === true ? { strictGcCycles: true } : {}),
+        ...(opts.checkFaultLeaks === true ? { checkFaultLeaks: true } : {}),
+      },
     );
-  } catch {
+  } catch (e) {
+    // FC-2：accepted 单元若在 load 遇到非 LowerUnsupportedError 的未预期内部断言（非不支持构造），作为内部缺陷暴露；rejected 单元畸形 AST 允许记 skip
+    if (verdict === "accepted" && !(e instanceof LowerUnsupportedError) && e instanceof Error && /内部断言|assertion/i.test(e.message)) {
+      return {
+        verdict,
+        memoryReject,
+        memCodes,
+        allCodes,
+        audit: null,
+        bad: classifyUncaughtRuntimeError("<load>", e),
+        ill: null,
+        unverified: false,
+        why: [],
+      };
+    }
     return { verdict: "skip", memoryReject, memCodes, allCodes, audit: null, bad: null, ill: null, unverified: false, why: [] };
   }
   const d = collectDecls(asts);
@@ -1202,12 +1982,21 @@ function evaluate(u: Unit, gcAuditMode?: GcAuditMode): Eval {
   let ill: TestOutcome | null = null;
   const done = (bad: TestOutcome | null, audit: TestOutcome | null = null): Eval => {
     totalSteps += ld.rt.stepCount;
-    const unverified = audit === null && bad === null && ill === null && unitOutcome(outcomes) === "unverified";
-    return { verdict, memoryReject, memCodes, allCodes, audit, bad, ill, unverified, why: unverified ? whyUnverified(outcomes) : [] };
+    // FC-5：预期故障白名单与环检出放行仅对 accepted 变异体启用；rejected 变异体恒用无参 unitOutcome，绝不污染误拒率
+    const uoOpts =
+      verdict === "accepted" && (opts.acceptExpectedFaults === true || opts.acceptCycleLeak === true)
+        ? {
+            ...(opts.acceptExpectedFaults === true ? { acceptExpectedFaults: true } : {}),
+            ...(opts.acceptCycleLeak === true ? { acceptCycleLeak: true } : {}),
+          }
+        : undefined;
+    const unverified = audit === null && bad === null && ill === null && unitOutcome(outcomes, uoOpts) === "unverified";
+    const cycleLeak = outcomes.some(isCycleLeakFail);
+    return { verdict, memoryReject, memCodes, allCodes, audit, bad, ill, unverified, why: unverified ? whyUnverified(outcomes) : [], ...(cycleLeak ? { cycleLeak: true } : {}) };
   };
   for (const decl of d.fns.values()) {
     for (let k = 0; k < VARIANTS; k++) {
-      const o = drive(ld, decl, d, k);
+      const o = runGuarded(decl.name, () => drive(ld, decl, d, k));
       outcomes.push(o);
       if (isGcAuditViolation(o)) return done(null, o);
       if (isBad(o)) return done(o);
@@ -1215,7 +2004,7 @@ function evaluate(u: Unit, gcAuditMode?: GcAuditMode): Eval {
     }
   }
   for (const t of ld.tests) {
-    const o = runOne(ld, t.name, t.fn);
+    const o = runGuarded(t.name, () => runOne(ld, t.name, t.fn));
     outcomes.push(o);
     if (isGcAuditViolation(o)) return done(null, o);
     if (isBad(o)) return done(o);
@@ -1237,8 +2026,75 @@ function withMain(u: Unit, mainName: string, text: string): Unit {
   return { ...mem, files: u.files.map((f) => (f.name === mainName ? { name: f.name, text } : f)) };
 }
 
+/** files：缺陷单元的全部文件（主文件替换为最小化程序），供 --out 清单 defects.json 原样重放（同茎 .jni 配对种子不能只重放 .jn） */
+export interface DefectRec {
+  desc: string;
+  unit: string;
+  detail: string;
+  src: string;
+  main: string;
+  files: readonly { name: string; text: string }[];
+  gcPolicy?: GcRuntimePolicy;
+  strictGcCycles?: boolean;
+}
+
+export interface DefectManifestEntry {
+  id: string;
+  kind: "memory" | "type" | "audit";
+  unit: string;
+  desc: string;
+  detail: string;
+  main: string;
+  files: readonly { name: string; text: string }[];
+  gcPolicy?: GcRuntimePolicy;
+  strictGcCycles?: boolean;
+}
+
+export interface DefectsManifest {
+  schema: 1;
+  seed: number;
+  defects: DefectManifestEntry[];
+  auditDefects?: DefectManifestEntry[];
+}
+
+/** 设计卡 FC-7：组装单条缺陷记录；产自 rc_only 策略的记录必须附带 gcPolicy 与 strictGcCycles */
+export function buildDefectRecord(
+  base: Omit<DefectRec, "gcPolicy" | "strictGcCycles">,
+  useRcOnly: boolean,
+): DefectRec {
+  return useRcOnly ? { ...base, gcPolicy: "rc_only", strictGcCycles: true } : { ...base };
+}
+
+/** 设计卡 FC-7：组装 --out defects.json 清单（schema=1），保留 rc_only 策略元数据供独立重放 */
+export function buildDefectsManifest(
+  seed: number,
+  defects: readonly DefectRec[],
+  typeDefects: readonly DefectRec[],
+  auditDefects: readonly DefectRec[],
+): DefectsManifest {
+  const entry =
+    (kind: "memory" | "type" | "audit", prefix: string) =>
+    (d: DefectRec, i: number): DefectManifestEntry => ({
+      id: `${prefix}_${i + 1}`,
+      kind,
+      unit: d.unit,
+      desc: d.desc,
+      detail: d.detail,
+      main: d.main,
+      files: d.files,
+      ...(d.gcPolicy !== undefined ? { gcPolicy: d.gcPolicy } : {}),
+      ...(d.strictGcCycles === true ? { strictGcCycles: true } : {}),
+    });
+  return {
+    schema: 1,
+    seed,
+    defects: [...defects.map(entry("memory", "defect")), ...typeDefects.map(entry("type", "type_defect"))],
+    ...(auditDefects.length > 0 ? { auditDefects: auditDefects.map(entry("audit", "audit_defect")) } : {}),
+  };
+}
+
 /** 健全性缺陷最小化：逐条删语句，仍为“接受 ∧ （违例 | illtyped）”即保留删除 */
-function minimize(u: Unit, mainName: string, ast: ModuleFile, gcAuditMode?: GcAuditMode): string {
+function minimize(u: Unit, mainName: string, ast: ModuleFile, evalOpts?: EvalOptions): string {
   let cur = structuredClone(ast);
   let changed = true;
   while (changed) {
@@ -1251,7 +2107,7 @@ function minimize(u: Unit, mainName: string, ast: ModuleFile, gcAuditMode?: GcAu
         const tb = collect(trial).blocks[bi];
         if (tb === undefined) continue;
         (tb.stmts as Stmt[]).splice(i, 1);
-        const ev = evaluate(withMain(u, mainName, printModule(trial)), gcAuditMode);
+        const ev = evaluate(withMain(u, mainName, printModule(trial)), evalOpts);
         if (ev.verdict === "accepted" && (ev.bad !== null || ev.ill !== null)) {
           cur = trial;
           changed = true;
@@ -1265,12 +2121,46 @@ function minimize(u: Unit, mainName: string, ast: ModuleFile, gcAuditMode?: GcAu
 
 // ---- 主程序 ----------------------------------------------------------------------
 
+const toolsDir = dirname(fileURLToPath(import.meta.url));
+const repoRoot = join(toolsDir, "..", "..");
+
+function wave2GcFaultProbeUnits(): Unit[] {
+  const out: Unit[] = [];
+  for (const dirName of WAVE2_GC_FAULT_PROBE_DIRS) {
+    const full = join(repoRoot, "docs", "tests", dirName);
+    if (!existsSync(full) || !statSync(full).isDirectory()) continue;
+    for (const name of readdirSync(full).sort()) {
+      if (!name.endsWith(".jn")) continue;
+      const p = join(full, name);
+      if (!statSync(p).isFile()) continue;
+      out.push({
+        id: `wave2/${dirName}/${name}`,
+        corpus: "spec_corpus",
+        files: [{ name, text: readFileSync(p, "utf8") }],
+        knownGap: false,
+      });
+    }
+  }
+  return out;
+}
+
+const GC_SYNTAX_RE = /\bnew\s+gc\b|\bgc\s+[A-Za-z_]|\bgc\?\s+[A-Za-z_]|\bgc\(weak\)/;
+const FAULT_TARGET_RE = /\b(Vec|heap|String|handle\(own\)|BumpArena)\b|\bfn\s+drop\s*\(|!\s*[A-Za-z_(]/;
+
 function arg(argv: readonly string[], name: string, dflt: number): number {
   const i = argv.indexOf(name);
   return i >= 0 ? Number(argv[i + 1] ?? dflt) : dflt;
 }
 
 function main(argv: readonly string[]): number {
+  const opsCli = parseOpsCliArg(argv);
+  if (!opsCli.ok) {
+    console.error(opsCli.error);
+    return 2;
+  }
+  const opsMode = opsCli.mode;
+  const isGcFaultMode = opsMode === "gc" || opsMode === "fault" || opsMode === "gc,fault";
+
   const auditCli = parseGcAuditCliArg(argv);
   if (!auditCli.ok) {
     console.error(auditCli.error);
@@ -1281,15 +2171,24 @@ function main(argv: readonly string[]): number {
   const seed = arg(argv, "--seed", 1);
   const show = arg(argv, "--show", 5);
   const rng = mulberry32(seed);
-  const legacy = argv.includes("--legacy-ops");
   const arenaOnly = argv.includes("--arena-only");
   const dumpPath = argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length);
   const dump: string[] | null = dumpPath !== undefined ? [] : null;
 
-  // 种子：可解析、非 vnext 的单元中的 .jn 文件
+  // 种子：默认档与 --legacy-ops 保持 100% 原样（FC-6）；--ops=gc/fault/--gc-fault 聚焦 accepted 相关种子 + 7 个已验收 Wave 2 探针目录（Q1=A）
   const seeds: { unit: Unit; main: string; ast: ModuleFile }[] = [];
-  for (const u of [...specCorpus(), ...corpus35(), ...seed10()]) {
-    if (arenaOnly && !/\barena\b|\bBumpArena\b|\bArenaError\b/.test(u.files.map((f) => f.text).join("\n"))) continue;
+  const rawUnits = isGcFaultMode
+    ? [...specCorpus(), ...corpus35(), ...seed10(), ...wave2GcFaultProbeUnits()]
+    : [...specCorpus(), ...corpus35(), ...seed10()];
+  for (const u of rawUnits) {
+    const joinedText = u.files.map((f) => f.text).join("\n");
+    if (arenaOnly && !/\barena\b|\bBumpArena\b|\bArenaError\b/.test(joinedText)) continue;
+    if (isGcFaultMode) {
+      const wantGc = opsMode === "gc" || opsMode === "gc,fault";
+      const wantFault = opsMode === "fault" || opsMode === "gc,fault";
+      const matches = (wantGc && GC_SYNTAX_RE.test(joinedText)) || (wantFault && (GC_SYNTAX_RE.test(joinedText) || FAULT_TARGET_RE.test(joinedText)));
+      if (!matches) continue;
+    }
     // 带依赖包的单元（目录里有 `lib/`）不作种子：变异体只带源码文本、不带依赖包，依赖成了“蓝图不可用”的外部成员，
     // 参考执行跑不了它们的函数（`undefined`），判出的“类型健全性缺陷”是假的
     if (u.src !== undefined && statSync(u.src).isDirectory() && existsSync(join(u.src, "lib"))) continue;
@@ -1304,7 +2203,12 @@ function main(argv: readonly string[]): number {
       new Set(u.files.map((f) => f.name.replace(/\.(jn|jni)$/, ""))).size > 1
     ) continue;
     const v = checkerVerdict(u);
-    if (v.verdict !== "accepted" && v.verdict !== "rejected") continue;
+    if (isGcFaultMode) {
+      // Q1 选 A：选开档聚焦 accepted 种子（避免既有被拒种子如 W0308-N16 反复命中未修 D334），变异体本身被拒仍照常跑审计不放宽
+      if (v.verdict !== "accepted") continue;
+    } else {
+      if (v.verdict !== "accepted" && v.verdict !== "rejected") continue;
+    }
     for (const f of u.files) {
       if (!f.name.endsWith(".jn")) continue;
       const p = parseSource(f.text, f.name);
@@ -1319,13 +2223,15 @@ function main(argv: readonly string[]): number {
     memRejected: 0, memRejectedClean: 0, memRejectedUnverified: 0, memRejectedIlltyped: 0, nonMemReject: 0,
     /** 变异后不可达语句变多的变异体（R5b：算子不得在终止语句之后插入变异；应恒为 0） */
     deadIntroduced: 0,
+    /** `rc_only` 策略维度评估次数与预期检出环次数（Q3 校准方案） */
+    rcOnlyRuns: 0,
+    rcOnlyCycleLeaks: 0,
   };
-  /** files：缺陷单元的全部文件（主文件替换为最小化程序），供 --out 清单 defects.json 原样重放（同茎 .jni 配对种子不能只重放 .jn） */
-  const defects: { desc: string; unit: string; detail: string; src: string; main: string; files: readonly { name: string; text: string }[] }[] = [];
+  const defects: DefectRec[] = [];
   /** 类型健全性缺陷（接受 ∧ illtyped），与内存缺陷同规格对待：最小化并逐例归因（验收 M6） */
-  const typeDefects: typeof defects = [];
+  const typeDefects: DefectRec[] = [];
   /** 编译器/运行时 GC 审计缺陷（任意 GC_AUDIT_*，无论接受或拒绝均独立成桶、强制退出码 1，不进 rejectedBad） */
-  const auditDefects: typeof defects = [];
+  const auditDefects: DefectRec[] = [];
   /** 疑似误拒样本（内存规则拒绝且各组输入均无违例），供人工复核 */
   const samples: { desc: string; unit: string; codes: string; src: string }[] = [];
   const sampleN = arg(argv, "--sample", 0);
@@ -1337,7 +2243,7 @@ function main(argv: readonly string[]): number {
     e[idx] += 1;
     opStat.set(k, e);
   };
-  /** 逐句柄算子：[变异体, 接受, 拒绝, 拒绝里含本算子规则码的]，及拒绝码分布（一个变异体可计入多个码）（T-20261117 D151） */
+  /** 逐句柄/Arena/元组/GC/故障算子：[变异体, 接受, 拒绝, 拒绝里含本算子规则码的]，及拒绝码分布（T-20261117 D151） */
   const handleStat = new Map<string, { m: number; acc: number; rej: number; rule: number; codes: Map<string, number> }>();
   /** 未验证变异体按原因计数（一个变异体可计入多个原因） */
   const whyCount = new Map<string, number>();
@@ -1347,7 +2253,7 @@ function main(argv: readonly string[]): number {
     const sd = seeds[Math.floor(rng() * seeds.length)];
     if (sd === undefined) break;
     const ast = structuredClone(sd.ast);
-    const desc = mutate(ast, rng, legacy);
+    const desc = mutateWithMode(ast, rng, opsMode);
     if (desc === null) {
       stat.skipped += 1;
       continue;
@@ -1367,7 +2273,17 @@ function main(argv: readonly string[]): number {
       continue;
     }
     const mu = withMain(sd.unit, sd.main, text);
-    const ev = evaluate(mu, gcAuditMode);
+    // Q3 校准方案：仅在选开档下，对含 gc 语法的变异体按 30% 比例启用 rc_only + strictGcCycles 评估（默认档不消耗 rng，保证 FC-6）
+    const useRcOnly = isGcFaultMode && GC_SYNTAX_RE.test(text) && rng() < 0.3;
+    if (useRcOnly) stat.rcOnlyRuns += 1;
+    const evalOpts: EvalOptions = {
+      ...(gcAuditMode !== undefined ? { gcAuditMode } : {}),
+      ...(useRcOnly ? { gcPolicy: "rc_only", strictGcCycles: true, acceptCycleLeak: true } : {}),
+      ...(isGcFaultMode ? { checkFaultLeaks: true } : {}),
+      ...(isGcFaultMode && FAULT_ACCEPTING_OPS.has(kind) ? { acceptExpectedFaults: true } : {}),
+    };
+    const ev = evaluate(mu, evalOpts);
+    if (ev.cycleLeak === true) stat.rcOnlyCycleLeaks += 1;
     // R15 S4 零差异比对（tools/zero_diff.ts）：逐个变异体记下检查结论与参考执行结论
     dump?.push(
       JSON.stringify({
@@ -1380,6 +2296,7 @@ function main(argv: readonly string[]): number {
         bad: ev.bad?.detail ?? null,
         ill: ev.ill?.detail ?? null,
         ...(ev.audit !== null ? { audit: ev.audit.detail } : {}),
+        ...(useRcOnly ? { gcPolicy: "rc_only" } : {}),
         unverified: ev.unverified,
         why: ev.why,
         src: text,
@@ -1391,7 +2308,7 @@ function main(argv: readonly string[]): number {
       continue;
     }
     stat.mutants += 1;
-    const rules = HANDLE_RULE_CODES[kind] ?? ARENA_RULE_CODES[kind] ?? TUPLE_RULE_CODES[kind];
+    const rules = HANDLE_RULE_CODES[kind] ?? ARENA_RULE_CODES[kind] ?? TUPLE_RULE_CODES[kind] ?? GC_RULE_CODES[kind] ?? FAULT_RULE_CODES[kind];
     if (rules !== undefined) {
       const hs = handleStat.get(kind) ?? { m: 0, acc: 0, rej: 0, rule: 0, codes: new Map<string, number>() };
       hs.m += 1;
@@ -1415,7 +2332,9 @@ function main(argv: readonly string[]): number {
       unverified: ev.unverified,
     });
     if (bucket === "auditDefect") {
-      auditDefects.push({ desc, unit: sd.unit.id, detail: ev.audit!.detail, src: text, main: sd.main, files: mu.files });
+      auditDefects.push(
+        buildDefectRecord({ desc, unit: sd.unit.id, detail: ev.audit!.detail, src: text, main: sd.main, files: mu.files }, useRcOnly),
+      );
       continue;
     }
     if (ev.verdict === "accepted") {
@@ -1423,8 +2342,11 @@ function main(argv: readonly string[]): number {
       if (bucket === "acceptedUnverified") stat.acceptedUnverified += 1;
       else if (bucket === "acceptedClean") stat.acceptedClean += 1;
       else {
-        const minimized = minimize(mu, sd.main, parseSource(text, sd.main).inputs[0]?.ast ?? ast, gcAuditMode);
-        const d = { desc, unit: sd.unit.id, detail: (ev.bad ?? ev.ill)!.detail, src: minimized, main: sd.main, files: withMain(mu, sd.main, minimized).files };
+        const minimized = minimize(mu, sd.main, parseSource(text, sd.main).inputs[0]?.ast ?? ast, evalOpts);
+        const d = buildDefectRecord(
+          { desc, unit: sd.unit.id, detail: (ev.bad ?? ev.ill)!.detail, src: minimized, main: sd.main, files: withMain(mu, sd.main, minimized).files },
+          useRcOnly,
+        );
         (bucket === "memoryDefect" ? defects : typeDefects).push(d);
       }
     } else {
@@ -1455,7 +2377,7 @@ function main(argv: readonly string[]): number {
   const outIdx = argv.indexOf("--out");
   const outDir = outIdx >= 0 ? (argv[outIdx + 1] ?? null) : null;
   auditDefects.forEach((d, i) => {
-    console.log(`❌ 编译器/运行时 GC 审计缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」：${d.detail}`);
+    console.log(`❌ 编译器/运行时 GC 审计缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」${d.gcPolicy ? `（${d.gcPolicy}）` : ""}：${d.detail}`);
     if (i < show) console.log(`--- 触发源码 ---\n${d.src}\n`);
     if (outDir !== null) {
       mkdirSync(outDir, { recursive: true });
@@ -1463,7 +2385,7 @@ function main(argv: readonly string[]): number {
     }
   });
   defects.forEach((d, i) => {
-    console.log(`❌ 内存健全性缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」：${d.detail}`);
+    console.log(`❌ 内存健全性缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」${d.gcPolicy ? `（${d.gcPolicy}）` : ""}：${d.detail}`);
     if (i < show) console.log(`--- 最小化后 ---\n${d.src}\n`);
     if (outDir !== null) {
       mkdirSync(outDir, { recursive: true });
@@ -1471,24 +2393,17 @@ function main(argv: readonly string[]): number {
     }
   });
   typeDefects.forEach((d, i) => {
-    console.log(`❌ 类型健全性缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」：${d.detail}`);
+    console.log(`❌ 类型健全性缺陷 #${i + 1}：种子 ${d.unit}，变异「${d.desc}」${d.gcPolicy ? `（${d.gcPolicy}）` : ""}：${d.detail}`);
     if (i < show) console.log(`--- 最小化后 ---\n${d.src}\n`);
     if (outDir !== null) {
       mkdirSync(outDir, { recursive: true });
       writeFileSync(join(outDir, `type_defect_${i + 1}.jn`), `// 种子 ${d.unit}；变异「${d.desc}」\n// ${d.detail}\n${d.src}`);
     }
   });
-  // 缺陷清单（T-20261127-orch-fuzz-baseline-replay）：给了 --out 就写（零缺陷也写空表），编排器据此在基线与待验两棵树上重放判定
+  // 缺陷清单（T-20261127-orch-fuzz-baseline-replay + 设计卡 FC-7）：给了 --out 就写（零缺陷也写空表），产自 rc_only 的条目附带 gcPolicy / strictGcCycles
   if (outDir !== null) {
     mkdirSync(outDir, { recursive: true });
-    const entry = (kind: "memory" | "type" | "audit", prefix: string) => (d: (typeof defects)[number], i: number) =>
-      ({ id: `${prefix}_${i + 1}`, kind, unit: d.unit, desc: d.desc, detail: d.detail, main: d.main, files: d.files });
-    const manifest = {
-      schema: 1,
-      seed,
-      defects: [...defects.map(entry("memory", "defect")), ...typeDefects.map(entry("type", "type_defect"))],
-      ...(auditDefects.length > 0 ? { auditDefects: auditDefects.map(entry("audit", "audit_defect")) } : {}),
-    };
+    const manifest = buildDefectsManifest(seed, defects, typeDefects, auditDefects);
     writeFileSync(join(outDir, "defects.json"), JSON.stringify(manifest, null, 2) + "\n");
   }
   for (const [i, sm] of samples.entries()) {
@@ -1499,13 +2414,20 @@ function main(argv: readonly string[]): number {
   console.log(`未验证原因（变异体数，可重叠）：${[...whyCount.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("、") || "无"}。`);
   const ops = [...opCount.entries()].map(([k, v]) => `${k} ${v}`).join("、");
   console.log(`逐算子（变异体 / 接受 / 拒绝 / 跳过）：${[...opStat.entries()].sort((a, b) => b[1][0] - a[1][0]).map(([k, [m, a, r, sk]]) => `${k} ${m}/${a}/${r}/${sk}`).join("、")}。`);
-  // T-20261117 D151 + S2.3-3：逐句柄与 Arena 算子的拒绝码分布——前三名、本算子规则码占拒绝的比例、接受数
-  console.log("逐句柄 / Arena 算子拒绝码分布（变异体 / 接受 / 拒绝；拒绝码前三名按含该码的变异体数；规则码占比 = 拒绝里含本算子规则码的比例）：");
+  // T-20261117 D151 + S2.3-3 + T-20261202-fuzz-gc-fault-ops：逐句柄 / Arena / 元组 / GC / 故障算子的拒绝码分布
+  console.log(
+    isGcFaultMode
+      ? "逐 GC / 故障算子统计（变异体 / 接受 / 拒绝；拒绝码前三名按含该码的变异体数；规则码占比 = 拒绝里含本算子规则码的比例）："
+      : "逐句柄 / Arena 算子拒绝码分布（变异体 / 接受 / 拒绝；拒绝码前三名按含该码的变异体数；规则码占比 = 拒绝里含本算子规则码的比例）：",
+  );
   for (const [k, hs] of [...handleStat.entries()].sort((a, b) => b[1].m - a[1].m)) {
     const top = [...hs.codes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 3).map(([c, v]) => `${c} ${v}`).join("、") || "-";
     const pct = hs.rej > 0 ? `${((100 * hs.rule) / hs.rej).toFixed(0)}%` : "-";
-    const rlist = HANDLE_RULE_CODES[k] ?? ARENA_RULE_CODES[k] ?? TUPLE_RULE_CODES[k]!;
+    const rlist = HANDLE_RULE_CODES[k] ?? ARENA_RULE_CODES[k] ?? TUPLE_RULE_CODES[k] ?? GC_RULE_CODES[k] ?? FAULT_RULE_CODES[k]!;
     console.log(`  ${k}：${hs.m} / 接受 ${hs.acc} / 拒绝 ${hs.rej}；前三 ${top}；规则码 {${rlist.join(",")}} ${hs.rule}/${hs.rej} = ${pct}`);
+  }
+  if (isGcFaultMode) {
+    console.log(`rc_only 策略评估：${stat.rcOnlyRuns} 次（其中域结束第 5 步检出预期残余强环 ${stat.rcOnlyCycleLeaks} 次）。`);
   }
   // 误拒率分母只含已验证的内存规则拒绝（有违例或各组输入均执行完成且无违例）；
   // illtyped 单列后同样出列（验收 m1）
@@ -1522,4 +2444,4 @@ function main(argv: readonly string[]): number {
   return defects.length > 0 || typeDefects.length > 0 || auditDefects.length > 0 || stat.deadIntroduced > 0 ? 1 : 0;
 }
 
-process.exit(main(process.argv.slice(2)));
+if (import.meta.main) process.exit(main(process.argv.slice(2)));
