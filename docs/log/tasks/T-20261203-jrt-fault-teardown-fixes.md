@@ -217,9 +217,10 @@
 
 | 检查项 | 实测结果 |
 | :--- | :--- |
-| `git grep -E 'TEMP\(T19\)|checkFaultLeaks' compiler/` | **0 命中** |
+| `git grep -E 'TEMP\(T19\)\|checkFaultLeaks' compiler/` | **0 命中** |
 | `cd compiler && npm run typecheck` | **0 错误** |
 | 4 × `*-check`（`grammar` / `diag` / `attr` / `builtin`） | **0 漂移** |
+| `node tools/preflight.ts --task T-20261203-jrt-fault-teardown-fixes --base develop` | `impact_scan` 可比文件 **7774 个**，**0** 预测外变化；全项 PASS（见最终收尾提交复跑） |
 | `patch_census.py`（对照 `6b248469`） | `S 69 (+0) / F 27 (+0) / T 9 (+0) / R 273 (-2) / W 125 (+0) / K 41 (+0) / G 11 (+0)` |
 | `cd compiler && node tools/regress.ts`（干净导出副本） | **46 / 46 PASS**（205.2s）：`E16` 2978/2978（`E0106-P9` 绿）、`E18` 141 passed（`K7` 16/16 绿）、`E20` 184 passed（`NV-2` 绿、`D332` 绿、黄金事件 `01`～`04` 字节级 0 差异）、`E23` 0/0、`E24` 0/0、`E27` 1206/1206（`new_stack/subslice/local_use` 绿）、`E37` 绿、`E43` 0 违例（30/30）、`E46` 19/19 |
 | `cd compiler && node tools/regress.ts --catalog` | **310 / 310 一致** |
