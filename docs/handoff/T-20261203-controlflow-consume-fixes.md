@@ -1,0 +1,66 @@
+# T-20261203-controlflow-consume-fixes：根治 `D359`～`D362`（控制流消费与 `gen.ts` 4 条 🔴 Major）及全 `BcExpr` 消费核对
+
+- **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，串行批次 [`B-20261203-wave3-red-major-cleanup`](../orchestrator/batches/B-20261203-wave3-red-major-cleanup/plan.md) 第 2 单（依赖第 1 单 `T-20261203-jrt-fault-teardown-fixes` 合入），**带第 0 步（`step0_required: true`）**。
+- **排期与防撞车边界：** 本单集中根治 `T-20261202-d342-shell-implicit-move` 第 0 步全 `BcExpr` 审计检出的 4 条基线 🔴 Major（`D359`～`D362`），并在第 0 步补做剩余 `BcExpr` 节点（`?.`、构造字面量、`guard`/`while`/`for`）与 `gen.ts` 的 1:1 消费/临时寿命核对表。本单不触碰切片模型（`!ro`/`!ef`/`D367`，归 `P-38`），与 `P-38` 红队评审 100% 零文件重叠；顺手在第 0 步确认是否可一并挂入近邻 🟡 Minor `D363`（同入口 3 行）。
+- **分支和起点：** 编排器在第 1 单合入后，从最新 `origin/develop` 自动创建 `orch/T-20261203-controlflow-consume-fixes`。
+- **工作位置：** 独立 worktree，不碰主工作区。
+- **规范变更级别：** 无规范变更（严格落实 [`core/02 §3.1/§4.1`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1/§3.4`](../design/specs/core/03_views_and_origin.md) 与 `P-25 DO-1` 现行规范；若 `D361` 或 `D362` 在第 0 步发现“静态拒绝 vs `gen.ts` 就地延寿/零拷贝”存在两种合法规范解读，立即写进第 0 步 `## 待用户裁定项` 报 `NEED_HUMAN` 拍板，不擅自择一！）。
+- **落地的提案：** 无。
+- **台账：** 关闭 [`D359`](../ledger/compiler.md#d359)、[`D360`](../ledger/compiler.md#d360)、[`D361`](../ledger/compiler.md#d361)、[`D362`](../ledger/compiler.md#d362) 共 4 条 🔴 Major（可依第 0 步确认是否顺带关闭同入口 🟡 Minor [`D363`](../ledger/compiler.md#d363)）。
+
+## 0. 第 0 步（写在任务日志开头，核对线放行后编码）
+
+1. **逐条基线复现与前后端 1:1 对齐设计**：在基线导出副本上运行 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) 逐条复现 `D359a`/`b`/`c`、`D360`、`D361`、`D362`，给出单一架构方案：
+   - **`D359`（`PropagateExpr` `o?` / `r?` 作用于具名 `UniqueMove` 绑定）**：
+     - 区分直接解包产值（`peek(o?)`、`val x = o?`、`return o?`）与 `D96` 链式借用（`r?.n` 改写的 `FieldExpr(PropagateExpr(r), n)`）：
+       - 直接解包产值位（`dest === "value"`）：非 `own` 具名 `UniqueMove` 绑定（`o?` / `r?`）按消费位统一报 `E0211`（须写 `(own o)?`），且 `gen.ts` 对 `(own o)?` 按移交消费不触发 `[UAF]` / `[DOUBLE_DROP]`；
+       - `return o?`（`dest === "ret"`）：与 `return r` 对齐（拥有绑定移交置 `Moved`、`gen.ts` `retValue` 同步走真移交不走 `rt.use` 复制；非拥有绑定报 `E0211`）；
+       - `r?.n`（经 `D96` 改写为 `FieldExpr(PropagateExpr(r), n)`，或方法接收者 `r?.m()`）：明确核查 `gen.ts:4202` 如何对 `PropagateExpr` 做**就地只读借用解包**（不把 `r` 复制进语句临时并析构），既保活 `r?.n` 合法写法又根除 `[DOUBLE_DROP]`！
+   - **`D360`（嵌套无分号丢弃块尾 `IfExpr` / `MatchExpr`）**：核查 `gen.ts` `block(b, null)`（`:2666`）、`loopBodyStmts`（`:2680`）及所有其他丢弃上下文（如 `catch` 丢弃块、`while`/`for` 块尾、`match` 丢弃臂），确保全部统一走 `this.exprStmt(b.tail)` 保持 `out = null`，零遗漏；
+   - **`D361`（`val` 解构从语句级临时值派生 `UniqueMove` 借用绑定 + 壳宿主 `discard` 绕检）**：
+     - ① 必修 `borrow_cfg/build.ts:486` `patternBindStmts`：非消费 `val` 解构宿主按 `"value"`（而非 `"discard"`）求值，封死 `val (a, b) = if c { p1 } else { p2 }` 绕过 `D342` 消费检查；
+     - ② 对 `val (a, b) = mk_pair()`（语句级临时宿主派生 `UniqueMove` 借用绑定）：在 `core/02 §4.1`、`core/03 §3.4` 与现有 `P-29` 语料中核对期望语义——是**静态报 `E0207`**（语句临时不可借入局部绑定，引导拆行 `val tmp = mk_pair(); val (a, b) = tmp`），还是**由 `gen.ts` 将临时宿主升级为同作用域隐藏槽延长寿命**（若规范未明确规定二者之一，必须在 `## 待用户裁定项` 列出选项 A/B 报 `NEED_HUMAN` 请用户拍板！）；
+   - **`D362`（`CatchExpr` 擦除为栈 `dyn` 经语句临时 `$v` 触发 `[UAF]`）**：核查 `val d: dyn Show = r catch _ { r2 }` 中 `gen.ts:4212-4229` 与 `core/03 §3.1` / `§3.4` / `P-25 DO-1`——明确是**让 `ownership_checker` 将 `CatchExpr` 擦除判为 `Temp_stmt` 报 `E0207`**（与 `r` 需先解包匹配一致），还是**让 `gen.ts` 支持就地零临时借用 `r` 成功槽**（同上，若存规范口径选择，进 `## 待用户裁定项` 请用户拍板）。
+2. **剩余 `BcExpr` 消费与临时寿命全量核对表**：列出 `borrow_cfg` 全部表达式节点（重点查 `?.` 可选链、复合字面量嵌套壳、`guard is`/`while is`/`for` 临时值与 `dyn` 擦除），确认是否还有同类“检查器放行而 `gen.ts` 触发 `[UAF]`/`[READ_MOVED]`/`[DOUBLE_DROP]`”的基线缺口；若有，领号登记不越界静默吞掉。
+3. **`impact-predict`**：在导出副本跑原型 `impact_scan.ts` 预扫全仓语料，确认零意外回归（若有既有语料踩中 `D359`/`D361`/`D362` 漏洞，逐条列明）。
+
+## 1. 必读
+
+- 规范与台账：[`core/02 §3.1 / §4.1`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1 / §3.4`](../design/specs/core/03_views_and_origin.md)、[`compiler.md #d359`～`#d362`](../ledger/compiler.md#d359)（及 `#d363`）、[`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)。
+- 源码与测试：`compiler/src/verify/ownership_checker.ts`、`compiler/src/verify/borrow_cfg/build.ts`、`compiler/src/backend/js/gen.ts`、`compiler/tests/spec_corpus/{E0211,E0207,E0205}/`、`compiler/tests/runtime/{ownership_tests,exec_tests}.ts`。
+
+## 2. 要做什么
+
+1. **根本修复 `D359`～`D362`（及经第 0 步核准顺带处理的 `D363`）**：严格按第 0 步核准方案（及任何用户拍板结果）对齐检查器、`borrow_cfg` 与 `gen.ts`。
+2. **补齐正反例语料与运行回归**：
+   - `D359`：`peek(o?)` 负例与 `peek((own o)?)` 正例、`return o?`（拥有绑定正例 + 只读形参负例）、`r?.n` / `r?.m()` 运行正例（`jrt` 断言结果且 0 泄漏 0 双释）；
+   - `D360`：多层嵌套无分号丢弃 `if`/`match` 块尾与循环体尾运行正例（`jrt` 断言 `r1` 仍存活且无 `[READ_MOVED]`）；
+   - `D361`：壳宿主解构 `val (a, b) = if c { p1 } else { p2 }` 负例/正例，以及按裁定落地的 `val (a, b) = mk_pair()` 正例或 `E0207` 负例；
+   - `D362`：按裁定落地的 `val d: dyn Show = r catch _ { r2 }` 正例或 `E0207` 负例（及对照合法写法）；
+   - （若顺带修 `D363`）补 `E0205` 壳臂尾 `*p`（`heap fn`）负例与正例。
+3. **台账同步**：在 `docs/ledger/compiler.md` 将 `D359`～`D362`（及若顺带修的 `D363`）推进为“已修，待验收线关闭”，只追加轨迹。
+
+## 3. 不做什么
+
+- 不改语言规范卷、四大真值源或生成物（除非用户第 0 步决策明确要求同步规范措辞）；
+- 不碰切片模型（`!ro`/`!ef`/`D367`，由 `P-38` 承接）；
+- 不碰 `jrt.ts` 故障拆除链（已由第 1 单收口）。
+
+## 4. 完成标准
+
+1. `impact_scan` 除第 0 步预测项外 **0 预测外变化**；`npm run typecheck` 0 错误；四个 `*-check` 零漂移。
+2. 干净导出副本上 `cd compiler && node tools/regress.ts` **全项通过**，`--catalog` 一致；`E34` `capability` 0 新增；[`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) 中 `D359a`/`b`/`c`、`D360`、`D361`、`D362` 全部不再出现“过检后运行违例”。
+3. 本批次新种子 `fuzz` 常规档、`--gc-audit=stress` 档与 `--gc-fault` 档均 `0` 健全性缺陷、`0` 审计缺陷、`0` R5b。
+4. **撤回变异（导出副本上做，每刀必红）**：
+   - **M1（`D359`）**：撤回 `PropagateExpr` 消费检查或 `gen.ts` `retValue`/`r?.n` 修复，确认对应语料或 `run` 用例变红；
+   - **M2（`D360`）**：将 `block(b, null)` 改回 `rt.discard(this.gp(b.tail).code)`，确认嵌套无分号丢弃壳用例报 `[READ_MOVED]` 变红；
+   - **M3（`D361`）**：撤回 `build.ts:486` 壳宿主 `"value"` 修复与临时解构修复，确认对应负例/运行用例变红；
+   - **M4（`D362`）**：撤回 `CatchExpr` 栈 `dyn` 擦除修复，确认对应负例/运行用例变红。
+5. `node tools/preflight.ts --task T-20261203-controlflow-consume-fixes --base origin/develop` 退出码 `0`；补齐任务日志与本单末尾 `## 完成情况汇总`。
+
+## 验收线核查要点（给 `claude-acceptance`）
+
+- 编写五维对抗留出探针攻击 `o?` / `r?.f` / `r?.m()` 在 `if`/`match`/`catch`/`??`/泛型无约束 `T` 下的嵌套组合、带自定义 `drop` 效果推导（`D133`）与 `val` 解构部分 `own` 字段组合；
+- 核对第 0 步的剩余 `BcExpr` 消费核对表，抽查至少 2 个冷门节点（如 `?.` 链末段 `UniqueMove`、`guard is` 临时宿主）确认无同类前后端劈叉；
+- 验收通过时将 `compiler.md` 中 `D359`～`D362`（及若顺带修的 `D363`）更新为“已验收”。

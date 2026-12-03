@@ -1,0 +1,38 @@
+{
+  "batch_id": "B-20261203-wave3-red-major-cleanup",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261203-jrt-fault-teardown-fixes",
+      "title": "根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19",
+      "handoff_path": "docs/handoff/T-20261203-jrt-fault-teardown-fixes.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261203-controlflow-consume-fixes",
+      "title": "根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对",
+      "handoff_path": "docs/handoff/T-20261203-controlflow-consume-fixes.md",
+      "step0_required": true,
+      "depends_on": [
+        "T-20261203-jrt-fault-teardown-fixes"
+      ]
+    }
+  ]
+}
