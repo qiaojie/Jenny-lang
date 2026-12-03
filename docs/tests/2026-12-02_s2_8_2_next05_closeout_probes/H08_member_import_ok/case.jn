@@ -1,0 +1,7 @@
+// expect: -
+module case
+import case.a.{S}
+fn f(o: handle(own) S) -> i64 ! HandleError {
+  o.get_mut()?.v = 3
+  return o.get()?.v
+}

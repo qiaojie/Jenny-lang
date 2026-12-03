@@ -1,0 +1,6 @@
+// expect: -
+struct A { x: i64 }
+struct B { x: i64 }
+type AB = A | B
+fn get_x<T: AB>(v: T) -> i64 { return v.x }
+fn opt_x<T: AB>(v: T?) -> i64 { return v?.x ?? 0 }

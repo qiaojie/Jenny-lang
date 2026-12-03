@@ -8,7 +8,7 @@
 //   4. 非法/重复/冲突围栏属性与未闭合围栏失败关闭报 D3；
 //   5. `D5` 扩口正则（🔬 / 待拍板 / 待裁定 / 待 dry-run / 待用户裁定）；
 //   6. `ZERO_DEBT_VOLUMES` 硬门禁：无参入口与 `--json` 入口在违例副本上均退出码 1（且 `--json` stdout 保持合法 JSON，stderr 摘要不以 `- ` 开头）；
-//   7. 真实仓库无参 & `--json` 实跑退出码 0，且 `next/07` 受控五维（D1/D2/D3/D3f/D5）全为 0。
+//   7. 真实仓库无参 & `--json` 实跑退出码 0，且目标四卷（`next/07`、`05`、`04`、`03`）受控五维（D1/D2/D3/D3f/D5）全为 0 并全部在 `ZERO_DEBT_VOLUMES` 中。
 // ============================================================================
 
 import assert from "node:assert/strict";
@@ -243,20 +243,36 @@ export function runSpecAuditTests(test: (name: string, fn: () => void) => void):
         "--json stdout 必须是合法 JSON 且含 next/07 D5 违例",
       );
       assert.match(js.stderr, /\[ZERO_DEBT\]/);
+
+      // S2.8-4：恢复 next/07 后仅损坏 next/03，确认 next/03 已纳入 ZERO_DEBT_VOLUMES 硬门禁
+      cpSync(join(repoRoot, "docs", "design", "specs", "next", "07_stack_dynamic_alloc.md"), next07);
+      const next03 = join(tmp, "docs", "design", "specs", "next", "03_gc_and_managed_heap.md");
+      writeFileSync(next03, "# 损坏的 03\n\n此处【待 dry-run 裁定】。\n", "utf8");
+      const plain03 = runAudit([], tmpScript, tmpCompiler);
+      assert.equal(plain03.code, 1, "next/03 注入 D5 时无参入口必须退出 1");
+      assert.match(plain03.stderr, /\[ZERO_DEBT\].*03_gc_and_managed_heap\.md.*\[D5\]/);
+      const js03 = runAudit(["--json"], tmpScript, tmpCompiler);
+      assert.equal(js03.code, 1, "next/03 注入 D5 时 --json 入口必须退出 1");
+      assert.match(js03.stderr, /\[ZERO_DEBT\].*03_gc_and_managed_heap\.md.*\[D5\]/);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
 
-  test("spec_audit：真实仓库无参 & --json 退出 0，且 next/07 受控五维全为 0", () => {
+  test("spec_audit：真实仓库无参 & --json 退出 0，且 next/07、next/05、next/04 与 next/03 四卷受控五维全为 0", () => {
     const plain = runAudit([]);
     assert.equal(plain.code, 0, `真实仓库无参 spec_audit 应退出 0：\n${plain.stderr}`);
     const js = runAudit(["--json"]);
     assert.equal(js.code, 0, `真实仓库 --json spec_audit 应退出 0：\n${js.stderr}`);
     const all = JSON.parse(js.stdout) as Finding[];
-    const next07Bad = all.filter(
-      (f) => f.file === "docs/design/specs/next/07_stack_dynamic_alloc.md" && ["D1", "D2", "D3", "D3f", "D5"].includes(f.dim),
-    );
-    assert.deepEqual(next07Bad, [], `next/07 不得有受控维度违例：${JSON.stringify(next07Bad)}`);
+    for (const vol of [
+      "docs/design/specs/next/07_stack_dynamic_alloc.md",
+      "docs/design/specs/next/05_handle_and_runtime_borrow.md",
+      "docs/design/specs/next/04_arena.md",
+      "docs/design/specs/next/03_gc_and_managed_heap.md",
+    ]) {
+      const bad = all.filter((f) => f.file === vol && ["D1", "D2", "D3", "D3f", "D5"].includes(f.dim));
+      assert.deepEqual(bad, [], `${vol} 不得有受控维度违例：${JSON.stringify(bad)}`);
+    }
   });
 }

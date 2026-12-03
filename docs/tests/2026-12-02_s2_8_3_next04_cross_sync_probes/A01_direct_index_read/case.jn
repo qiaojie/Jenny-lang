@@ -1,0 +1,2 @@
+// expect: E0329
+fn bad(s: arena []i64) -> i64 { return s[0] }

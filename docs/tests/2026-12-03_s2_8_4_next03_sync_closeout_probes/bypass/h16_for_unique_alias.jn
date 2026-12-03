@@ -1,0 +1,12 @@
+struct Holder { items: Vec<heap i64> }
+fn bad() -> i64 {
+  val g1: gc Holder = new gc Holder { items: Vec.new() }
+  g1.items.push(new heap i64 { 5 })
+  val g2: gc Holder = g1
+  var sum: i64 = 0
+  for x in g1.items {
+    g2.items.push(new heap i64 { 6 })
+    sum += *x
+  }
+  return sum
+}

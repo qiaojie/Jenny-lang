@@ -1,0 +1,6 @@
+// expect: E0348
+module case
+import case.a
+fn f(s: a.S) -> void ! HandleError {
+  s.foo()?.v = 3
+}

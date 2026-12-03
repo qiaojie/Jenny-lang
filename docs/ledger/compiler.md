@@ -153,6 +153,7 @@
 | [**D362**](#d362) | `CatchExpr` 擦除为栈 `dyn`（`val d: dyn Show = r catch _ { r2 }`）时，`gen.ts:4212-4213,4229` 先经 `rt.use` 将 `r` 复制进语句级临时 `$v` 再对 `rt.unwrap($v)` 调 `rt.dynOf`，使胖指针指向语句级临时并在语句出口后触发 `[UAF]`（检查器未报 `E0207`） | `T-20261202-d342-shell-implicit-move` 第 0 步基线审计（探针 [`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn) `D362`，基线 `bb865254` 实测） | backend/js/gen.ts `CatchExpr` + verify/ownership_checker.ts `originOf` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D342` 根因独立） |
 | [**D363**](#d363) | 控制流壳臂尾的 `*p`（`p: heap fn`）栈闭包视图绕过附录 C `R3`：`val f: fn() -> i64 = if c { *p } else { *q }` 与 `f = if c { *p } else { g }` 零诊断，顶层 `val f = *p` 才报 `E0205`（基线既有） | `T-20261202-d342-shell-implicit-move` 独立验收留出探针（报告 [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)，探针 `baseline_gap/d363_shell_heapfn_deref_r3.jn`，merge-base 基线同样漏报） | verify/ownership_checker.ts `consumeInitBody` R3 检查 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D342` 根因独立） |
 | [**D364**](#d364) | `fuzz.ts` `withMain` 剥离包路径后，`import std.mem.{swap, replace}` 被检查器当作未装载外部导入放行，变异「删除实参」得到的 `replace(mut a)` 零诊断送进 `jrt`，报假阳性类型缺陷 `undefined 不能定型为 i64`（真实 `jenny check` 报 `E0346`） | `T-20261202-builtin-prep-1` 批次种子 `598707000` fuzz；验收 [报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) 复核登记 | 测试工具（`compiler/tools/fuzz.ts` 种子包装 / `corpus.ts` 检查器装载） | 🟡 Minor | 开放 | 待排期（与 `D253`/`D270` 同族） |
+| [**D365**](#d365) | 类型集泛型形参 `<T: A \| B>` 上所有候选均含同名可见同型字段时，赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 误报 `E0339`，与表达式位 `v.x` / `v?.x` / `inc(mut v.x)` 零诊断不对称 | `T-20261202-s2-8-3-next04-cross-sync` 第 0 步 `G-46` 触点实测（基线 `53701647` 复现） | verify/decl_check/check.ts（`AssignStmt`）+ call_sig.ts（`lvalueType`） | 🟡 Minor | 开放 | 待排期（基线既有，不改编译器源码的 `S2.8-3` 不纳入） |
 
 ## 条目详情
 
@@ -2199,6 +2200,19 @@
 - **修法 / 关闭条件**：参照 `D253` / `D270`，让 fuzz 对含 `import std.*` 的种子保留包上下文（或在 `corpus.ts` 装载 `library/std` 蓝图），否则把这类种子移出种子池；补一条 fuzz 自检锁住“真实 `check` 拒绝的变异体不得记为缺陷”
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 验收 `T-20261202-builtin-prep-1` 登记；基线既有，测试工具假阳性，与本单根因独立，不计入本单 `soundness_defects`；经 `ledger_seq.ts` 领号）
+
+### D365
+
+> **类型集泛型形参 `<T: A | B>` 字段赋值左值 `v.x = n` 未接入 `resolveTypeSetField` 误报 `E0339`**
+
+- **来源**：2026-12-03 `agy-code` 于 `T-20261202-s2-8-3-next04-cross-sync` 第 0 步核查 `G-46` 现行编译器行为时实测检出（基线 `53701647`）
+- **归属**：`compiler/src/verify/decl_check/check.ts:2231–2234`（`AssignStmt` 逐段检查直接对 `dc.state.ctx.typeParams.has(nomName(bareCur))` 报 `E0339`，未查 `typeParamSets`）与 `compiler/src/verify/decl_check/call_sig.ts:1012–1015`（`lvalueType` 仅查 `structs.get(nomName(cur))`，未调用 `resolveTypeSetField`）
+- **运行违例**：否（保守误拒）
+- **现象**：当 `struct A { x: i64 }`、`struct B { x: i64 }` 且 `fn f<T: A | B>(mut v: T, n: i64)` 时，表达式位的 `v.x`、`v?.x` 与可变实参 `inc(mut v.x)`（走 `member_access.ts:407` `resolveTypeSetField`）均零诊断通过；但赋值语句 `v.x = n` 在 `check.ts:2231` 报 `E0339_UNKNOWN_MEMBER_OR_METHOD`（“类型形参 `T` 不支持直接访问或赋值字段 `x`”），同一字段在 `mut` 实参与直接赋值间口径不对称。
+- **复现**：单文件写入 `struct A { x: i64 }\nstruct B { x: i64 }\nfn set_x<T: A | B>(mut v: T, n: i64) -> void { v.x = n }` 并执行 `node compiler/src/jenny.ts check <file>`，实测退出码 `1` 并报 `E0339_UNKNOWN_MEMBER_OR_METHOD`；同文件改写为 `inc(mut v.x)` 退出码 `0`。
+- **修法 / 关闭条件**：若允许类型集字段直接赋值，在 `AssignStmt` 字段段检查与 `lvalueType` 共用 `resolveTypeSetField`（同步查全候选存在性 `E0339`、类型一致性 `E0345` 与 `FV-6` 可见性 `E0519`），并补 `spec_corpus` 赋值正反例及 `jrt` 实跑断言；随后同步 `next/01 §3.3` 说明。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-03 `agy-code` 于 `T-20261202-s2-8-3-next04-cross-sync` 第 0 步实测检出；基线既有、属编译器源码缺口，不在 `S2.8-3` 纯规范切片范围内；经 `ledger_seq.ts alloc D 1` 领号 `D365`）
 
 ## 临时措施
 

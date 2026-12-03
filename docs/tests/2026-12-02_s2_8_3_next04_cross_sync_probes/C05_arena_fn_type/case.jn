@@ -1,0 +1,2 @@
+// expect: E0304
+fn bad(f: arena fn() -> i64) -> void {}

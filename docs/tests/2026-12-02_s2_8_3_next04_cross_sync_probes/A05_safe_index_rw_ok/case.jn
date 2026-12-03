@@ -1,0 +1,11 @@
+// expect: -
+struct N { k: i64 }
+fn good(s: arena(mut) []N) -> i64 {
+  @safe("调用方保证切片存活且非空")
+  s[0].k = 1
+  @safe("调用方保证切片存活且非空")
+  s[0] = N { k: 2 }
+  @safe("调用方保证切片存活且非空")
+  val v: N = s[0]
+  return v.k
+}

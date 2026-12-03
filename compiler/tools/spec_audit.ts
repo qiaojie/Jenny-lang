@@ -26,9 +26,12 @@ import { checkModule, blocksSema, moduleGateDiags } from "../src/sema/check.ts";
 import { resetCompilerState } from "../src/state_reset.ts";
 import { loadRegistry, referenceProblems } from "../src/diagnostics/registry_sync.ts";
 
-/** S2.8-1：受控清零规范卷清单（后续 S2.8-2/3/4 逐单追加 05/04/03） */
+/** S2.8-1 / S2.8-2 / S2.8-3 / S2.8-4：受控清零规范卷清单（目标四卷全锁） */
 export const ZERO_DEBT_VOLUMES: ReadonlySet<string> = new Set([
   "docs/design/specs/next/07_stack_dynamic_alloc.md",
+  "docs/design/specs/next/05_handle_and_runtime_borrow.md",
+  "docs/design/specs/next/04_arena.md",
+  "docs/design/specs/next/03_gc_and_managed_heap.md",
 ]);
 
 /** S2.8-1：零债门禁受控维度（D4 为历史关键词审计，不入硬门禁） */

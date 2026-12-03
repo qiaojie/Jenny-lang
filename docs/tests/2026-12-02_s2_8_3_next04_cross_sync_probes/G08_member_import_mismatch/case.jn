@@ -1,0 +1,4 @@
+// expect: E0345
+module case
+import case.a.{A, B}
+pub fn bad<T: A | B>(v: T) -> i64 { return v.w }

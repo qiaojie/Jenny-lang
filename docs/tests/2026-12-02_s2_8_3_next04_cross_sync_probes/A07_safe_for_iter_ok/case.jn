@@ -1,0 +1,7 @@
+// expect: -
+@safe("调用方保证切片存活")
+fn good(s: arena []i64) -> i64 {
+  var acc: i64 = 0
+  for x in s { acc = acc + x }
+  return acc
+}

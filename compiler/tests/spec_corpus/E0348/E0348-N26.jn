@@ -1,5 +1,5 @@
 // case: E0348-N26
-// spec: core/02 §3.5（S2.2-2）：句柄上不返回 guard 的内建方法（`weak`、`is_borrowed`）不是位置调用白名单的成员，规范没有给诊断码，检查器失败关闭 E0348（登记待用户裁定）
+// spec: core/02 §3.5（G-50，2026-12-02 拍板）：句柄上不返回 guard 的内建方法（`is_borrowed`）作位置调用前缀（`.name()?`）统一报 E0348_TYPE_NOT_PROVABLE
 // expect: E0348
 // mode: run
 // milestone: M5
