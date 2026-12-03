@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
-| T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
+| T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
 | T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
@@ -25,7 +25,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261202-builtin-prep-1 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单编写口径与已拍板提案未核对一致：交接单 docs/handoff/T-20261202-builtin | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 | P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
-| P03 | T-20261202-builtin-prep-2 | 完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 ：Builtin-Prep-2 的全部实 | 中 | 待处理 | [issues/T-20261202-builtin-prep-2.md](issues/T-20261202-builtin-prep-2.md) | — |
+| P03 | T-20261202-builtin-prep-2 | 完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 ：Builtin-Prep-2 的全部实 | 中 | 已处理 | [issues/T-20261202-builtin-prep-2.md](issues/T-20261202-builtin-prep-2.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -177,6 +177,12 @@
 - **做了什么**：已按用户决策 Q1 选 A 将那 3 份因新增 trim 和 byte_at 方法而减少未知方法报错的老旧测试与归档文件补入预测清单，并重新跑通了完整预检，全部检查项零告警通过。加上此前已完成的全部字符串只读字节视图、9 项高频方法、UTF-8 编解码、D170 字节坐标修复以及 45 项全量回归与 3000 轮零缺陷模糊测试，本单已自检完毕，可以送交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2m18s · 测试耗时 0s · Token 271.4k（in 267.2k / out 4.2k / think 921 / cache 1.28M） · 3 轮
 - **相关产出**：提交 `0a85868c` · [docs/log/tasks/T-20261202-builtin-prep-2.md](../../../log/tasks/T-20261202-builtin-prep-2.md) · [docs/handoff/T-20261202-builtin-prep-2.md](../../../handoff/T-20261202-builtin-prep-2.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-03 13:47:45 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-builtin-prep-2。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m5s
+- **相关产出**：提交 `eaa11a84`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -211,8 +217,8 @@
 
 #### T-20261202-builtin-prep-2 · Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h10m（Agent 1h10m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h14m（Agent 1h10m + 测试 4m5s）
 - **累计 Token 与费用**：agy 1.37M · claude 2.70M ($1.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-2.md) · [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [详细流水](runs/T-20261202-builtin-prep-2.md)
 - **需你留意的任务事项（共 4 项）**：

@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-builtin-prep-2.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-builtin-prep
-- 工作分支：orch/T-20261202-builtin-prep-2；最新提交：ca32d94e
-- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h10m（Agent 1h10m + 测试 0s）；消耗：agy 1.37M · claude 2.70M ($1.89)
+- 工作分支：orch/T-20261202-builtin-prep-2；最新提交：eaa11a84
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h14m（Agent 1h10m + 测试 4m5s）；消耗：agy 1.37M · claude 2.70M ($1.89)
 
 ## 状态迁移
 
@@ -19,10 +19,13 @@
 | 2026-12-03 05:23:57 +09:00 | IMPLEMENTING | BLOCKED_HUMAN | Agent 上报 NEED_HUMAN（UNEXPECTED_IMPACT）；决策单 docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-2_Q1.md |
 | 2026-12-03 13:41:15 +09:00 | BLOCKED_HUMAN | IMPLEMENTING | 决策 Q1：选 A，续跑（→ IMPLEMENTING）；按推荐 |
 | 2026-12-03 13:43:36 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0a85868c |
+| 2026-12-03 13:47:45 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-builtin-prep-2 |
 
 ## 主控实测
 
-（暂无）
+- 预检分步耗时：preflight 56s · regress 3m9s · regress --catalog 0s；合计 4m5s
+- preflight：退出码 0；regress 45/45；catalog 一致
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 
 ## 任务告知与需留意事项
 
