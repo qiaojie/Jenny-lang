@@ -1,0 +1,8 @@
+struct Box { p: heap i64 }
+fn take_p(own p: heap i64) -> i64 { return *p }
+fn bad() -> i64 {
+  val p: gc Box = new gc Box { p: new heap i64 { 40 } }
+  val Box: gc Box = p
+  val x: i64 = take_p(own p.p)
+  return x + *Box.p
+}

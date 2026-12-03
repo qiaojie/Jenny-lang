@@ -1,0 +1,14 @@
+struct Holder { items: Vec<i64> }
+impl Holder {
+  fn first_view(self) -> i64 { return 0 }
+}
+fn peek(g: gc Holder, g2: gc Holder) -> i64 {
+  val s: []i64 = g.items.as_slice()
+  g2.items.clear()
+  return s[0]
+}
+fn bad() -> i64 {
+  val g1: gc Holder = new gc Holder { items: Vec.new() }
+  g1.items.push(5)
+  return peek(g1, g1)
+}

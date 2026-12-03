@@ -1,0 +1,2 @@
+module lib.a
+pub struct Box { pub p: heap i64 }

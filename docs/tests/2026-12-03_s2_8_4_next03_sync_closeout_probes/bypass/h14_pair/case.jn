@@ -1,0 +1,14 @@
+module case
+
+impl Node {
+  fn drop(own self) -> void {
+    val x: i64 = self.leaf.v
+  }
+}
+pub fn bad() -> i64 {
+  val lf: gc Leaf = new gc Leaf { v: 7 }
+  val a: gc Node = new gc Node { next: null, leaf: lf }
+  val b: gc Node = new gc Node { next: a, leaf: lf }
+  a.next = b
+  return 1
+}

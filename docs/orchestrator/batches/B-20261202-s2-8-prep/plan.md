@@ -14,7 +14,7 @@
 | T-20261202-s2-8-1-audit-next07 | S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-1-audit-next07 | [交接单](../../../handoff/T-20261202-s2-8-1-audit-next07.md) · [流水](runs/T-20261202-s2-8-1-audit-next07.md) |
 | T-20261202-s2-8-2-next05-closeout | S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试 | T-20261202-s2-8-1-audit-next07 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-2-next05-closeout | [交接单](../../../handoff/T-20261202-s2-8-2-next05-closeout.md) · [流水](runs/T-20261202-s2-8-2-next05-closeout.md) |
 | T-20261202-s2-8-3-next04-cross-sync | S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46） | T-20261202-s2-8-2-next05-closeout | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-3-next04-cross-sync | [交接单](../../../handoff/T-20261202-s2-8-3-next04-cross-sync.md) · [流水](runs/T-20261202-s2-8-3-next04-cross-sync.md) |
-| T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
+| T-20261202-s2-8-4-next03-sync-closeout | S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试 | T-20261202-s2-8-3-next04-cross-sync | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-s2-8-4-next03-sync-closeout | [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -30,6 +30,7 @@
 | P04 | T-20261202-s2-8-2-next05-closeout | 【流程摩擦·claude-acceptance·独立验收与对齐基准】验收 SOP §4 要求撤回变异精准变红，但 tests/runtime/exec_test | 低 | 已处理 | [issues/T-20261202-s2-8-2-next05-closeout.md](issues/T-20261202-s2-8-2-next05-closeout.md) | — |
 | P05 | T-20261202-s2-8-3-next04-cross-sync | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §2 写不改四个 *-sync 生成物，但“用户已定 #3”要求删除 next/00 §6.1 L4 | 低 | 已处理 | [issues/T-20261202-s2-8-3-next04-cross-sync.md](issues/T-20261202-s2-8-3-next04-cross-sync.md) | — |
 | P06 | T-20261202-s2-8-3-next04-cross-sync | claude 撞上额度上限（You've hit your 5-hour limit · resets 8:20am (Asia/Tokyo)），自动等待至 2 | 低 | 已处理 | [issues/T-20261202-s2-8-3-next04-cross-sync.md](issues/T-20261202-s2-8-3-next04-cross-sync.md) | — |
+| P07 | T-20261202-s2-8-4-next03-sync-closeout | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261202-s2-8-4-next03-sync-closeou | 低 | 已处理 | [issues/T-20261202-s2-8-4-next03-sync-closeout.md](issues/T-20261202-s2-8-4-next03-sync-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -202,6 +203,32 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（d59ee50b，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `d59ee50b`
+
+#### 任务 T-20261202-s2-8-4-next03-sync-closeout · S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-03 08:36:58 +09:00）
+
+- **做了什么**：这一步已完成第 0 步全量排查和设计卡提交，没有改动任何实现代码。我们查清了 GC 规范卷里还留着 5 处旧的待裁定标记、1 段脱糖伪代码和几处历史表格滞后，也亲手在参考运行时里跑通了三条 GC 安全码绕检后的真实内存违例与近邻正例。本单没有需要您拍板的规范分歧，只把几项工程口径和实测结论写给核对线确认，核对通过后即可直接进入收官编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 10m2s · 测试耗时 0s · Token 375.3k（in 327.3k / out 48.0k / think 21.1k / cache 5.46M） · 1 轮
+- **相关产出**：提交 `79b70911` · [docs/log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md](../../../log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-03 08:39:48 +09:00）
+
+- **做了什么**：这一单负责收尾：把 GC 规范卷 next/03 里早已过时的“待裁定”等字样和状态说明清理干净，把它纳入“零债务”自动门禁，并给三条 GC 安全报错码补上“绕过静态检查后运行期确实会出事”的测试。我按现行规范和工具逐项复核了设计卡。基线数字（next/03 有 5 处待裁定标记、1 个解析不过的伪代码块）和实施方写的一致；我还用临时程序抽查了 E0213，绕过检查后运行期确实在 drop 钩子读字段的那一行出错。方向和范围都正确，只有一处要纠正：缺陷台账 F-9 的“已修”证据被写成了规范里并不存在的一句话。这个和其他几条小补充都已写进补充要求，可以直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m45s · 测试耗时 0s · Token 2.10M（in 52 / out 16.6k / think 7.0k / cache 1.98M） · $1.55 · 28 轮
+- **相关产出**：提交 `0804c0e0` · [docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
+
+#### 步骤 3：编码与自检（2026-12-03 08:59:18 +09:00）
+
+- **做了什么**：S2.8 准备批次最后一片已经按核对意见全部实现完毕，并完成了导出副本全量回归与撤回变异验证。我们把 GC 规范卷里剩余的旧标记、滞后说明和脱糖伪代码全部清零并锁进了自动零债门禁，同时补齐了三条 GC 安全码的绕检运行期后果和近邻正例测试，至此盘点出的全部五个绕检缺口均已闭环。所有检查项、影响面扫描和预检门禁全部通过，现已自检通过，可以交由独立验收线复核。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m29s · 测试耗时 0s · Token 176.3k（in 130.2k / out 46.1k / think 10.5k / cache 10.99M） · 2 轮
+- **相关产出**：提交 `37217149` · [docs/log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md](../../../log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md) · [docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-03 09:03:27 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-s2-8-4-next03-sync-closeout。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m4s
+- **相关产出**：提交 `b2bdbf91`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -275,9 +302,14 @@
 
 #### T-20261202-s2-8-4-next03-sync-closeout · S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试
 
-- **结论**：进行中（当前阶段：排队，等依赖进入基准）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 36m20s（Agent 32m16s + 测试 4m4s）
+- **累计 Token 与费用**：agy 551.6k · claude 2.10M ($1.55)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-4-next03-sync-closeout.md) · [详细流水](runs/T-20261202-s2-8-4-next03-sync-closeout.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 3 项）**：
+  - MEMORY_CODES（compiler/src/backend/js/corpus.ts:167）不以是否为绕检码划分（E0310 已在其中），经实测与核对线确认维持不变，避免把 13 条无别名刺激的静态反例误划入疑似误拒，三码运行期后果由 s2_8_bypass_tests.ts 独立闭环。
+  - S2.8 目标四卷（next/07、05、04、03）受控五维已全清并由 ZERO_DEBT_VOLUMES 锁死（G-05 四卷子项标已修待验收），但四卷外旧卷实测仍存 6 处 ✅/❌ 混写块（core/02–04、next/00、02、06 各 1 处）及 spec_audit D3=13、D3f=26 残留，留后续专题清收。
+  - 按第 0 步核对补充落实连带澄清：next/03 §3.2 L219 明确为源栈槽控制块原地清零（buf = NULL, len = 0）以实打实关闭 03/F-6，并同步 defect_ledger.md §C.5 已关闭条目状态格。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md §用户已定 第 3 条要求核查 tools/corpus.ts 中的 MEMORY_CODES，但仓库中不存在该文件，实际路径为 compiler/src/backend/js/corpus.ts；已通过全仓检索定位真实文件并完成实测核查。
 <!-- ORCH:END:human_summary -->
