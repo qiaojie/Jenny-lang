@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
-| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
+| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -201,6 +201,14 @@
 - **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（b91ce754，未推送）并同步 plan.md。
 - **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：提交 `b91ce754`
+
+#### 任务 T-20261202-builtin-prep-3 · Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-03 14:31:39 +09:00）
+
+- **做了什么**：已完成内建底座收官单的第 0 步全链路设计与风险核查，没有写实现代码，也没有需要项目负责人额外拍板的未决项。我们逐行核对了切片元素级冻结与既有可变切片正例的兼容性，确认通过令牌标记方案既能堵住全部悬垂漏洞，又不会误伤已验收的切片写入正例；同时提前扫出了数组切片回写、槽位缓冲读写下标、扩展特征分派及 17 份历史归档探针的预期变化，准备交给核对线确认 4 条工程口径后开工。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m15s · 测试耗时 0s · Token 597.4k（in 509.5k / out 87.8k / think 53.5k / cache 15.47M） · 1 轮
+- **相关产出**：提交 `937c9cc5` · [docs/log/tasks/T-20261202-builtin-prep-3.md](../../../log/tasks/T-20261202-builtin-prep-3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -255,9 +263,9 @@
 
 #### T-20261202-builtin-prep-3 · Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 18m15s（Agent 18m15s + 测试 0s）
+- **累计 Token 与费用**：agy 597.4k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-3.md) · [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [详细流水](runs/T-20261202-builtin-prep-3.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
