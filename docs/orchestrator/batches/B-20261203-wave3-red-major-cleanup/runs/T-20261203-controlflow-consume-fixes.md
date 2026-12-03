@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261203-controlflow-consume-fixes.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261203-wave3-red-major-cleanup
-- 工作分支：orch/T-20261203-controlflow-consume-fixes；最新提交：65dcd9b2
-- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h59m（Agent 1h49m + 测试 10m13s）；消耗：agy 5.53M · claude 12.15M ($7.09)
+- 工作分支：orch/T-20261203-controlflow-consume-fixes；最新提交：529c37c0
+- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h4m（Agent 1h49m + 测试 14m25s）；消耗：agy 5.53M · claude 12.15M ($7.09)
 
 ## 状态迁移
 
@@ -21,12 +21,13 @@
 | 2026-12-04 03:04:11 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261203-controlflow-consume-fixes |
 | 2026-12-04 03:22:03 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-04 03:35:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e8368f33 |
+| 2026-12-04 03:39:59 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261203-controlflow-consume-fixes |
 
 ## 主控实测
 
-- 预检分步耗时：preflight 1m18s · regress 3m22s · regress --catalog 0s；合计 4m40s
+- 预检分步耗时：preflight 55s · regress 3m17s · regress --catalog 0s；合计 4m12s
 - preflight：退出码 0；regress 46/46；catalog 一致
-- formal：验收：未触及 formal/ 触发路径，跳过
+- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
 - 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --with-cli） 4m27s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 54s · fuzz 11s；合计 5m32s
 - regress --full --with-cli：46/46（42 项复用 PREFLIGHT 在 2d132838 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 72（+3） | 27 | 9 | 272（-1） | 125 | 41 | 11 |

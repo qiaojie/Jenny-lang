@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
-| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
+| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -25,7 +25,7 @@
 | P01 | T-20261203-jrt-fault-teardown-fixes | 已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条：本单（T-20261203-jrt-f | 高 | 已处理 | [issues/T-20261203-jrt-fault-teardown-fixes.md](issues/T-20261203-jrt-fault-teardown-fixes.md) | — |
 | P02 | T-20261203-controlflow-consume-fixes | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“检索方法”一节给出的复核命令都是 git grep，但只读核对用的导出副本没有  | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
 | P03 | T-20261203-controlflow-consume-fixes | 第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依：D362：`val d: dyn Sh | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
-| P04 | T-20261203-controlflow-consume-fixes | 验收线退回：R1（D359 泛型漏路径）：泛型函数里拥有绑定的 return o?（own o: T? 形参、T? 或 T ! E 拥有局部），以及返回臂尾 r | 低 | 待处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
+| P04 | T-20261203-controlflow-consume-fixes | 验收线退回：R1（D359 泛型漏路径）：泛型函数里拥有绑定的 return o?（own o: T? 形参、T? 或 T ! E 拥有局部），以及返回臂尾 r | 低 | 已处理 | [issues/T-20261203-controlflow-consume-fixes.md](issues/T-20261203-controlflow-consume-fixes.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -152,6 +152,12 @@
 - **做了什么**：已完成首轮验收退回项 R1（泛型拥有绑定 return o? 与返回臂尾误报 E0211）的根本修复，并补齐泛型正反例语料与运行时实跑。修复后验收锁定探针 h02b_ret_prop_generic.jn 零诊断且运行通过，提交态导出副本全量回归 46/46 通过、catalog 310/310 一致、7800 文件全仓 impact_scan 零预测外变化、patch_census 零新增标记、撤回变异 M1c 翻红且 preflight 全部通过，现重新移交独立验收线复核。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 13m37s · 测试耗时 0s · Token 162.7k（in 124.5k / out 38.3k / think 23.5k / cache 5.97M） · 3 轮
 - **相关产出**：提交 `e8368f33` · [docs/log/tasks/T-20261203-controlflow-consume-fixes.md](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 9：主控预检与全量回归（2026-12-04 03:39:59 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261203-controlflow-consume-fixes。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m12s
+- **相关产出**：提交 `529c37c0`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -175,8 +181,8 @@
 
 #### T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h59m（Agent 1h49m + 测试 10m13s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h4m（Agent 1h49m + 测试 14m25s）
 - **累计 Token 与费用**：agy 5.53M · claude 12.15M ($7.09)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [详细流水](runs/T-20261203-controlflow-consume-fixes.md)
 - **需你留意的任务事项（共 5 项）**：
