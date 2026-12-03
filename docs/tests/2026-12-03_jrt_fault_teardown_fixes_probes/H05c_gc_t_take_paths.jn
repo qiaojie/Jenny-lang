@@ -1,0 +1,17 @@
+struct Node { v: i64 }
+struct GHost { n: gc? Node }
+struct PHost { n: gc? Node }
+fn t_gc_t_gc_field() -> i64 {
+  val c: gc GHost = new gc GHost { n: new gc Node { v: 5 } }
+  val t: gc? Node = c.n.take()
+  val a: i64 = if t != null { t.v } else { -1 }
+  val b: i64 = if c.n != null { 100 } else { 10 }
+  return a + b
+}
+fn t_gc_t_plain_field() -> i64 {
+  var p: PHost = PHost { n: new gc Node { v: 6 } }
+  val t: gc? Node = p.n.take()
+  val a: i64 = if t != null { t.v } else { -1 }
+  val b: i64 = if p.n != null { 100 } else { 10 }
+  return a + b
+}

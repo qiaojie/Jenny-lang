@@ -93,3 +93,16 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-04 00:54:02 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md`
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** claude-acceptance，2026-12-04；验收对象 `386adafd`（已合并基准 `develop` `50757e0e`）
+- **报告：** [`2026-12-03_jrt_fault_teardown_fixes_acceptance.md`](../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md)
+- **要点：**
+  - `D352`～`D358` 全部根本修复，`T19` 已退役；
+  - 主控实测 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外变化 0、新种子 fuzz `675988005` 健全性缺陷 0/0、审计缺陷 0；
+  - 验收线撤回变异 14 刀，12 刀变红，2 刀未红已查明原因（冗余防线 / 只能经 `D372` 路径到达）；
+  - 五维留出探针 `H01`～`H06` 在待验树上全部符合预期；
+  - 二次故障升格边界（第 2 阶段字段与钩子帧展开期两种）已核实。
+- **台账：** `D352`～`D358` 追加“已验收（根本）”，`T19` 追加“已验收（退役）”；新登记基线既有 🔴 Major **`D372`**（非 `gc` 宿主位置上的 `gc? T` / `gc? fn` `.take()` 报 `illtyped`，与本单根因独立，留后续排期）。

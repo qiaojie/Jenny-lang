@@ -1,0 +1,64 @@
+struct Boxed { b: heap i64 }
+struct BoxHolder { xs: Vec<Boxed> }
+impl BoxHolder {
+  fn take_two(mut self, own a: Boxed, own c: Boxed) -> void {
+    self.xs.push(own a)
+    self.xs.push(own c)
+  }
+  fn peek_with(mut self, r: Vec<Boxed>) -> i64 {
+    return r.len()
+  }
+}
+fn mk(v: i64) -> Boxed { return Boxed { b: new heap i64 { v } } }
+fn h_replace_rcheck() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(mk(1))
+  rcheck(xs) {
+    val g: borrow Boxed = xs[0]
+    val prev: Boxed = mem.replace(mut xs[0], own mk(9))
+    return *g.b + *prev.b
+  }
+}
+fn h_swap_rcheck() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(mk(1))
+  var y: Boxed = mk(2)
+  rcheck(xs) {
+    val g: borrow Boxed = xs[0]
+    mem.swap(mut xs[0], mut y)
+    return *g.b
+  }
+}
+fn h_two_own_args() -> i64 {
+  var h: BoxHolder = BoxHolder { xs: Vec.new() }
+  h.xs.push(mk(1))
+  val a: Boxed = mk(2)
+  rcheck(h) {
+    val g: borrow Boxed = h.xs[0]
+    h.take_two(own a, own mk(3))
+    return *g.b
+  }
+}
+fn h_readonly_arg_kept() -> i64 {
+  var h: BoxHolder = BoxHolder { xs: Vec.new() }
+  h.xs.push(mk(1))
+  var other: Vec<Boxed> = Vec.new()
+  other.push(mk(5))
+  rcheck(h) {
+    val g: borrow Boxed = h.xs[0]
+    val n: i64 = h.peek_with(other)
+    return *g.b + n
+  }
+}
+fn h_temp_rhs_oob() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(mk(1))
+  xs[7] = mk(2)
+  return xs.len()
+}
+fn h_field_path_oob() -> i64 {
+  var h: BoxHolder = BoxHolder { xs: Vec.new() }
+  h.xs.push(mk(1))
+  h.xs[3] = mk(4)
+  return h.xs.len()
+}

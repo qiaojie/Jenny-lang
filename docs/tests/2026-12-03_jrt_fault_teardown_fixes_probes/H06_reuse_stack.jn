@@ -1,0 +1,38 @@
+struct Node { v: i64 }
+struct AllocHook { tag: i64 }
+impl AllocHook {
+  fn drop(own self) -> void {
+    val t: gc Node = new gc Node { v: self.tag }
+    val _u: i64 = t.v
+  }
+}
+fn deep_stack(k: i64) -> i64 {
+  val g: gc Node = new gc Node { v: k }
+  var s: []i64 = new stack [4]i64 { fill: k }
+  val ah: AllocHook = AllocHook { tag: k }
+  if k == 0 {
+    var z: i64 = 0
+    return s[0] / z
+  }
+  return deep_stack(k - 1) + g.v + s[1]
+}
+fn r_deep_fault() -> i64 {
+  val anchor: gc Node = new gc Node { v: 1 }
+  return deep_stack(3) + anchor.v
+}
+fn r_closure_stack_fault() -> i64 {
+  val anchor: gc Node = new gc Node { v: 1 }
+  val cb: heap fn(i64) -> i64 = new heap fn(k: i64) -> i64 {
+    val g: gc Node = new gc Node { v: k }
+    var s: []i64 = new stack [2]i64 { fill: k }
+    val ah: AllocHook = AllocHook { tag: 2 }
+    return s[k] + g.v
+  }
+  return cb(5) + anchor.v
+}
+fn r_clean() -> i64 {
+  val a: gc Node = new gc Node { v: 10 }
+  var s: []i64 = new stack [2]i64 { fill: 3 }
+  val ah: AllocHook = AllocHook { tag: 4 }
+  return a.v + s[0]
+}
