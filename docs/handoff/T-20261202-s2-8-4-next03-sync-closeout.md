@@ -74,3 +74,14 @@
   - `e5138a05` 导出副本 `regress.ts` **45/45 通过**、`--catalog` **310/310 一致**、四大 `*-check` 零漂移；`spec_audit.ts` 退出码 `0`（177 条，`D1=20, D2=0, D3=13, D3f=26, D4=68, D5=50`，目标四卷受控五维全 `0`）；`E12` 31 通过、`E19` tsc 0 错误、`E20` 173 passed；
   - 导出副本撤回变异 M1（注入 D5）、M2（段#1 撤回 `fragment`）、M3（`E0208`/`E0213`/`E0215` 逐码撤回断言）、M4a/M4b（移除 `next/03` 自 `ZERO_DEBT_VOLUMES`）全部按预期变红；
   - 详见任务日志 [`docs/log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md`](../log/tasks/T-20261202-s2-8-4-next03-sync-closeout.md)。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`，2026-12-03；验收对象 `8e15af4f`（实现 `e5138a05`）
+- **报告**：[`2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md`](../tests/2026-12-03_s2_8_4_next03_sync_closeout_acceptance.md)；探针 [`2026-12-03_s2_8_4_next03_sync_closeout_probes/`](../tests/2026-12-03_s2_8_4_next03_sync_closeout_probes/README.md)
+- **门禁**（主控实测）：`regress --full --with-cli` 45/45，`--catalog` 一致，`impact_scan` 预测外变化 0，`E15` 177 条（四卷受控五维全 0），`E20` 173 passed，`E23`/`E24` 健全性缺陷 0/0。
+- **修法性质**：3 项全部根本解决（文书同步、`ZERO_DEBT_VOLUMES` 四卷锁死、三码绕检测试），无临时措施。
+- **留出探针**：零债六维注入 H01–H09 全部按预期失败关闭（D4 对照格不入门禁）；绕检 H10–H18（形参、遮蔽成对、`.jni`/`.jn` 配对、模块限定、`§8.4` 两轨）静态码与运行期后果全部符合预期。
+- **撤回变异**：W1（移出 `ZERO_DEBT_VOLUMES` → `E12` 红）、W2（丢弃 `RuntimeOptions` → `E0213` `rc_only` 红）、W3（关 KB 写检查 → `E0215` 栈 `dyn` 红）、W4（关字段 `READ_MOVED` → `E0208` 细节断言红），4 刀全部精确变红。
+- **提醒**：`G-05` 中“四卷外 6 处混写块（含 `next/00`）”实测为 5 处，`next/00` 未复现；已在 `G-05` 状态列末尾追加更正。`G-05` 整条仍留后续专题。

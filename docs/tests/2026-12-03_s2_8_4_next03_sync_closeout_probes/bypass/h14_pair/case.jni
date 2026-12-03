@@ -1,0 +1,10 @@
+```jenny_decl
+module case
+
+pub struct Leaf { pub v: i64 }
+pub struct Node { pub next: gc? Node, pub leaf: gc Leaf }
+impl Node {
+  fn drop(own self) -> void
+}
+pub fn bad() -> i64
+```

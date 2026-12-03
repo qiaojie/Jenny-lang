@@ -1,0 +1,13 @@
+struct Holder { items: Vec<i64> }
+fn good() -> i64 {
+  val g1: gc Holder = new gc Holder { items: Vec.new() }
+  g1.items.push(20)
+  g1.items.push(22)
+  val g2: gc Holder = g1
+  var sum: i64 = 0
+  for x in g1.items {
+    if sum == 0 { g2.items.clear() }
+    sum += x
+  }
+  return sum
+}
