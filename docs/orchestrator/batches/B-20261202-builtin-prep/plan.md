@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
-| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
+| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,7 +26,7 @@
 | P01 | T-20261202-builtin-prep-1 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单编写口径与已拍板提案未核对一致：交接单 docs/handoff/T-20261202-builtin | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 | P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 | P03 | T-20261202-builtin-prep-2 | 完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 ：Builtin-Prep-2 的全部实 | 中 | 已处理 | [issues/T-20261202-builtin-prep-2.md](issues/T-20261202-builtin-prep-2.md) | — |
-| P04 | T-20261202-builtin-prep-3 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 5 条要求跑 `preflight --base origin/dev | 低 | 待处理 | [issues/T-20261202-builtin-prep-3.md](issues/T-20261202-builtin-prep-3.md) | — |
+| P04 | T-20261202-builtin-prep-3 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 5 条要求跑 `preflight --base origin/dev | 低 | 已处理 | [issues/T-20261202-builtin-prep-3.md](issues/T-20261202-builtin-prep-3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -222,6 +222,12 @@
 - **做了什么**：完成 Builtin-Prep-3（P-37 收官）全量实施与自检（提交 063d740e / 12cccee5）：(1) 落地 Vec/[]T/[N]T.swap 与 Vec/[N]T.as_mut_slice、AF1 E0106 fixRecipe 及 jrt [N]T 双向回写（BG1、D336）；(2) 以零平行侧表的正交令牌标志 !ef 与 FlowImpl.retEf/destsEf 根治 D335/D337（含 FC-6 copyTempSliceIndex 与 fn[mut] checkFrozen 连带修复），100% 保活 D233 正例；(3) 落地 SlotBuf.{set,swap_slots,clear} 与已占用槽读写下标（BG3）、D338 后半 checkWritableIndexChain（FC-9 防误杀）及 arena.jni ref_ctor 专属 ret_view="none" slice_range（BG6）；(4) 打通 D341 []T/[N]T（含 const N）扩展 Trait 全链路、BUILTIN_HOSTS 未覆写默认方法（P4b）与非泛型/泛型 mod.fn 函数值发射；(5) 同步核心规范卷、P-37 提案与台账状态、regression_catalog、批次 fuzz 种子 598707005 与 42 条新增语料。G4 导出副本 regress 45/45、--catalog 310/310、tsc 0 错、impact_scan 0 预测外变化、双档 fuzz(598707005) 0/0 缺陷、M1～M5 撤回变异 5/5 变红、preflight 全部通过（exit 0）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h7m · 测试耗时 0s · Token 1.73M（in 1.49M / out 235.8k / think 63.6k / cache 55.98M） · 2 轮
 - **相关产出**：提交 `12cccee5` · [docs/log/tasks/T-20261202-builtin-prep-3.md](../../../log/tasks/T-20261202-builtin-prep-3.md) · [docs/handoff/T-20261202-builtin-prep-3.md](../../../handoff/T-20261202-builtin-prep-3.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-03 15:48:00 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-builtin-prep-3。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m6s
+- **相关产出**：提交 `ff65d7ef`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -276,8 +282,8 @@
 
 #### T-20261202-builtin-prep-3 · Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h30m（Agent 1h30m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h34m（Agent 1h30m + 测试 4m6s）
 - **累计 Token 与费用**：agy 2.33M · claude 3.59M ($2.38)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-3.md) · [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [详细流水](runs/T-20261202-builtin-prep-3.md)
 - **需你留意的任务事项（共 5 项）**：
