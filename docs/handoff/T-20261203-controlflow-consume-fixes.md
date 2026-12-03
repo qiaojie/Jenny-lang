@@ -73,3 +73,24 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-04 02:28:09 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-controlflow-consume-fixes_Q1.md`
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方与时间**：`agy-code`，2026-12-04
+- **关键提交**：`a2760f6e`（第 0 步设计卡、探针与 `D373`～`D375` 建账）、`ab08243f`（人工裁定 `Q1 = A`）、`054f8a1f`（根治 `D359`～`D363` 实现、24 条语料、4 条运行时用例与 `core/03 §3.1` 措辞同步）
+- **核心改动（全部为根本解决，无临时补丁）**：
+  1. **`D359`**：`ownership_checker.ts` `case "unwrap"` 直接位置解包纳入 `copyPlace`、`deref`/`index` 投影保持透明；`gen.ts` `PropagateExpr` 位置返回 `rt.unwrapLoc` 并补 `retValue` 拥有移交；`jrt.ts` 增 `unwrapLoc`、修 `propagate` 对位置实参的拷贝语义并保留 `anyError: true`、补 `lwrite` `ResV` `"0"` 槽就地覆写（未触碰第 1 单故障拆除链）。
+  2. **`D360`**：`gen.ts` `block(b, null)` 与 `loopBodyStmts` 对丢弃块尾统一复用 `this.exprStmt(b.tail)`。
+  3. **`D361`（含同源 `guard is`）**：`borrow_cfg/ir.ts` & `build.ts` 增 `produced: true` / `outlivesStmt: true`；`ownership_checker.ts` 对解构/通配壳宿主按 `"value"` 校验，并在 `checkBind` 对跨语句借用/视图绑定源自语句级临时报 `E0207`。
+  4. **`D362`（按 `Q1 = A`）**：`gen.ts` `CatchExpr` 栈 `dyn` 擦除位就地借用 `rt.unwrapLoc`（错误分支走 `rt.copy`，非块臂尾走 `armTail`），同步更新 `docs/design/specs/core/03_views_and_origin.md` §3.1 第 2 条。
+  5. **`D363`（连带修复）**：`ownership_checker.ts` `consumeInitBody` 调用 `checkStoredHeapFnDeref` 沿控制流壳产值叶子检查 `*p`（`p: heap fn`）报 `E0205`。
+- **提交态实测摘要（`054f8a1f` 干净导出副本）**：
+  - `node tools/regress.ts`：**46/46 通过**（`E16` 规范语料 `run 3002/3002`、`E21` 所有权 `22 passed`、`E23` 差分 `0/0` 健全性缺陷、`E34` `capability 0`、`E19` `tsc 0` 错、四大真值源 0 漂移）；`--catalog`：`310/310` 一致；
+  - `node tools/impact_scan.ts`：可比 `7800` 文件中相同 `7798`、新增拒绝 `1`（`baseline_extra_major_repro.jn` `0→3`）、其他诊断变化 `1`（`d363_shell_heapfn_deref_r3.jn` `1→4`）、`E0201-N51.jn` 0 差分，**0 预测外变化**；
+  - `node tools/fuzz.ts`（批次种子 `675988006`，已登记于批次 `fuzz_seeds.json`）：常规档、`--gc-audit=stress` 档与 `--gc-fault` 档均 **`0` 健全性缺陷、`0` 审计缺陷、`0` R5b**；
+  - 独立单点撤回变异（8/8 必红）：`M1a`、`M1b`、`M1b-ret`、`M2`、`M3a`、`M3b`、`M4`、`M5(D363)` 全部独立翻红；
+  - 台账：[`docs/ledger/compiler.md`](../ledger/compiler.md) 中 `D359`～`D363` 已推进至“已修，待验收线关闭”；界外新发现基线 🔴 Major `D373`～`D375` 保持“开放”。
+- **详细记录**：见 [`docs/log/tasks/T-20261203-controlflow-consume-fixes.md`](../log/tasks/T-20261203-controlflow-consume-fixes.md)。

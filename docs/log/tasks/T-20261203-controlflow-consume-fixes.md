@@ -5,7 +5,7 @@
 - **关联规范与台账**：[`core/01 §6`](../../design/specs/core/01_types.md)（第 4 条解包三分流）、[`core/02 §2.3.1 / §3.1 / §4.1 / §4.3 / §4.7`](../../design/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1 / §3.4`](../../design/specs/core/03_views_and_origin.md)、[`next/00 §3.4`](../../design/specs/next/00_syntax_and_control_flow.md)（`D96`）；关闭 [`D359`](../../ledger/compiler.md#d359)～[`D362`](../../ledger/compiler.md#d362)（4 条 🔴 Major）及连带关闭同入口 [`D363`](../../ledger/compiler.md#d363)（🟡 Minor）；本步全 `BcExpr` 审计新登记外围基线 🔴 Major [`D373`](../../ledger/compiler.md#d373)～[`D375`](../../ledger/compiler.md#d375)
 - **工作分支**：`orch/T-20261203-controlflow-consume-fixes`（对照基准 `develop`）
 - **基准 `HEAD`**：`b76fa84e`
-- **当前阶段**：第 0 步设计卡完成（待验收线核对放行）
+- **当前阶段**：🔎 自检通过，待独立验收（实现提交 `054f8a1f`；第 0 步设计卡 `a2760f6e`，人工裁定 `Q1=A` `ab08243f`）
 
 ---
 
@@ -219,14 +219,115 @@
 
 ---
 
+## 实施阶段（IMPLEMENTING）
+
+### 1. 做了什么（核心实现提交 `054f8a1f`）
+
+所有 5 项修复均为**根本解决**（无临时补丁，无需退役计划）：
+
+| 问题 | 修法性质 | 变更文件与精确机制 |
+| :--- | :---: | :--- |
+| **`D359`**（`PropagateExpr` 消费检查、`D96` 链式借用、`return o?` 与只读形参错误路径） | **根本** | 1. [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts#L5161-L5220)：`checkExpr` `case "unwrap"` 对非 `await`、非栈 `dyn` 擦除的直接位置解包走 `this.copyPlace(e)`（执行 `UniqueMove` → `E0211`、`TrivialCopy`/`SharedValue` 放行、D133 失败边析构记录）；`case "deref"`（保留 `noteMoved(dpath, e.inner.span)` 确保 `E0201-N51.jn` 0 差分）与 `case "index"` 对路径目标按只读位置放行，使 `*(r?)`、`r?[0]` 与 `r?.n`/`r?.m()` 保持投影透明。<br>2. [`gen.ts`](../../../compiler/src/backend/js/gen.ts#L4249-L4259) 与 [`retValue`](../../../compiler/src/backend/js/gen.ts#L4532-L4565)：`PropagateExpr` 对位置实参返回 `{ code: rt.unwrapLoc(v, st), isPlace: true }`，消除浅复制临时；`retValue` 对 `PropagateExpr(IdentExpr/SelfExpr)` 经 `rt.retBinding` 移交拥有局部并同步解除 GC 影子根 / 复合根，再判失败传播或解包返回。<br>3. [`jrt.ts`](../../../compiler/runtime/jrt.ts#L9870-L9895)、[`copy`](../../../compiler/runtime/jrt.ts#L6040-L6065)、[`lwrite`](../../../compiler/runtime/jrt.ts#L4556-L4565)：新增 `unwrapLoc(l, site)` 返回 `subLoc(l, "0")`；修复 `propagate(v0, fallible, site)` 对位置实参走 `this.copy(v, site)`（避免误 `take` 调用方只读形参，并支持 `String` 载荷与带 `parent` 链的 `AnyError` 错误路径），同时在 `copy` `case "enum"` 保留 `anyError: true` 标志；`lwrite`（及内部重载）支持对 `ResV` `"0"` 槽就地覆写（如 `r?.replace_self()`）。 |
+| **`D360`**（嵌套无分号丢弃块尾误移交外部绑定） | **根本** | [`gen.ts`](../../../compiler/src/backend/js/gen.ts#L2675-L2697)：`block(b, null)` 与 `loopBodyStmts` 对无目标丢弃块尾统一调用 `this.exprStmt(b.tail)`，沿用 `out = null` 不走产值移交路径。 |
+| **`D361`**（`val` 解构 / `guard is` 临时宿主逃逸与壳宿主误按 `discard` 求值） | **根本** | 1. [`ir.ts`](../../../compiler/src/verify/borrow_cfg/ir.ts#L16-L32) 与 [`build.ts`](../../../compiler/src/verify/borrow_cfg/build.ts#L486-L505)：为 `BcStmt.expr` 新增 `produced?: true`，为 `BcStmt.bind` 新增 `outlivesStmt?: true`；`patternBindStmts`、`ValStmt` 全通配解构与 `GuardStmt` 出语句绑定按单一真值源打标。<br>2. [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts#L1677-L1855)：`checkStmtBody` 对 `st.produced === true` 按 `"value"` 校验宿主表达式（封堵 `val (_, b) = if ...` 与 `val (_, _) = if ...` 隐式移交）；`checkBind` 对 `st.borrow === "borrow" && st.outlivesStmt === true` 统一拦截语句级临时宿主（`UniqueMove`）与临时视图（`origin` 含 `temp`），报 `E0207` 并给出 `own` 解构或绑定局部变量两条修复引导。 |
+| **`D362`**（`CatchExpr` 栈 `dyn` 擦除就地借用，按用户裁定 `Q1 = A`） | **根本** | 1. [`gen.ts`](../../../compiler/src/backend/js/gen.ts#L4260-L4286)：`CatchExpr` 在 `inPlaceDyn = this.leafDyn(e.inner) !== null && vr.isPlace` 时直接用 `rt.unwrapLoc` 就地借用成功槽构造 `rt.dynOf`（零语句临时复制），错误分支经 `rt.copy(rt.unwrap(v, st), st)` 绑定错误值，并统一非块臂尾为 `this.armTail(e.body)`。<br>2. [`docs/design/specs/core/03_views_and_origin.md`](../../design/specs/core/03_views_and_origin.md#L121)：按 `Q1 = A` 同批更新 §3.1 第 2 条，在栈 `dyn` 擦除壳清单中补入 `catch` 与后缀 `?`。 |
+| **`D363`**（连带修复：经控制流壳转手 `*p`（`p: heap fn`）绕过 `E0205`） | **根本** | [`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts#L2353-L2385)：`consumeInitBody` 调用 `checkStoredHeapFnDeref(expr)`，沿控制流壳（`if`/`match`/`seq`/`coalesce`/`catch`）的产值叶子检查 `*p`（`p: heap fn`）并报 `E0205`，保持直接实参位 `call_it(if c { *p } else { *q })` 放行。 |
+
+**`jrt.ts` 改动边界核对（与第 1 单 `T-20261203-jrt-fault-teardown-fixes` 隔离）**：
+- 本单仅触碰 `jrt.ts` 3 处与 `ResV`/`OptV` 位置解包和传播直接相关的原语：`unwrapLoc`（新增，`:9870`）、`propagate`（位置参数走 `this.copy`，`:9877`）+ `copy` `case "enum"` 保留 `anyError`（`:6050`）、`lwrite` `ResV` `"0"` 槽就地覆写（`:4556`, `:4724`）；**完全未触碰第 1 单收口的故障拆除链**（`unwind` / 容器故障回滚 / GC 拆除队列），并通过 `--gc-fault` 1,482,099 步与 `jrt_tests` 141 项回归实测无回归。
+
+---
+
+### 2. 失败关闭（FC-1～FC-11）核对表（精确到 `file:line`）
+
+| 编号 | 触点 / 消费路径 | 实际防线与源码坐标 | 实测覆盖 |
+| :--- | :--- | :--- | :--- |
+| **FC-1** | `unwrap` 直接位置解包（`peek(o?)` / `o?;` / `match o?` / `if o? is ...` / 泛型 `<T>`） | [`ownership_checker.ts:5189-5202`](../../../compiler/src/verify/ownership_checker.ts#L5189-L5202) `case "unwrap"` 调 `copyPlace(e)` | `E0211-N113`～`N116`、`N118`、`P26`、`P27`；M1a 撤回 5 条翻红 |
+| **FC-2** | `return o?`（只读形参 vs 拥有局部 + `gen.ts` 移交与 GC 根摘除） | [`ownership_checker.ts:2495`](../../../compiler/src/verify/ownership_checker.ts#L2495) + [`gen.ts:4535-4565`](../../../compiler/src/backend/js/gen.ts#L4535-L4565) `retValue` | `E0211-N117`、`P27`、`ownership_tests.ts` #19；M1b-ret 撤回翻红 |
+| **FC-3** | `D96` 链式借用（`r?.n` / `r?.m()` / `r?.p` / `r?.replace_self()`）与只读形参错误路径（`String` / `AnyError+parent`） | [`gen.ts:4249-4259`](../../../compiler/src/backend/js/gen.ts#L4249-L4259) + [`jrt.ts:9870-9895`](../../../compiler/runtime/jrt.ts#L9870-L9895) + [`jrt.ts:4556,4724`](../../../compiler/runtime/jrt.ts#L4556) | `E0211-P27`、`ownership_tests.ts` #19；M1b 撤回翻红 |
+| **FC-4** | `*(r?)` 与 `r?[0]` 经 `unwrap` 投影透明 + `E0201-N51.jn` 列号保真 | [`ownership_checker.ts:5161-5188`](../../../compiler/src/verify/ownership_checker.ts#L5161-L5188)（`index`）+ [`:5203-5220`](../../../compiler/src/verify/ownership_checker.ts#L5203-L5220)（`deref`，保留 `e.inner.span`） | `E0211-P27`、`ownership_tests.ts` #19、`impact_scan` 中 `E0201-N51.jn` 为“相同” |
+| **FC-5** | 自定义 `drop`（`D133` `DropEff`）与 `(own o)?` 失败边效果传播 | [`ownership_checker.ts:5189-5202`](../../../compiler/src/verify/ownership_checker.ts#L5189-L5202) `noteExitEdge` / `copyPlace` | `E0204-N66/`（报 `E0204`）、`E0204-P37/`（零诊断） |
+| **FC-6** | 嵌套无分号丢弃块尾（`if`/`match`/`while`/void 函数体尾） | [`gen.ts:2675-2697`](../../../compiler/src/backend/js/gen.ts#L2675-L2697) `block(b, null)` & `loopBodyStmts` → `exprStmt(b.tail)` | `ownership_tests.ts` #20；M2 撤回翻红 |
+| **FC-7** | `val` 解构（含全通配 `val (_, _) = ...`）壳宿主消费校验 | [`ir.ts:24`](../../../compiler/src/verify/borrow_cfg/ir.ts#L24) + [`build.ts:493,1013`](../../../compiler/src/verify/borrow_cfg/build.ts#L493) `produced: true` + [`ownership_checker.ts:1681`](../../../compiler/src/verify/ownership_checker.ts#L1681) | `E0211-N119`、`N120`；M3a 撤回 2 条翻红 |
+| **FC-8** | `val` 解构与 `guard is` 跨语句借用/视图绑定临时宿主逃逸（`E0207`） | [`ir.ts:20`](../../../compiler/src/verify/borrow_cfg/ir.ts#L20) + [`build.ts:489,498,1131`](../../../compiler/src/verify/borrow_cfg/build.ts#L489) `outlivesStmt: true` + [`ownership_checker.ts:1780-1812`](../../../compiler/src/verify/ownership_checker.ts#L1780-L1812) | `E0207-N84`～`N87`、`P38`（含 `if`/`match`/`while` 正例）、`ownership_tests.ts` #21；M3b 撤回 4 条翻红 |
+| **FC-9** | `CatchExpr` 与 `PropagateExpr` 栈 `dyn` 擦除就地借用（`Q1 = A`） | [`gen.ts:4257,4261-4285`](../../../compiler/src/backend/js/gen.ts#L4257-L4285) + [`ownership_checker.ts:5192`](../../../compiler/src/verify/ownership_checker.ts#L5192)（`toDyn(e) === null`）+ [`core/03 §3.1`](../../design/specs/core/03_views_and_origin.md#L121) | `E0207-P39`、`ownership_tests.ts` #19/#22；M4 撤回 `E0207-P39` 与 `ownership_tests.ts` 均翻红 |
+| **FC-10** | `D363` 控制流壳（`if`/`match`/`??`/`catch`）臂尾 `*p`（`p: heap fn`）存储/赋值逃逸 | [`ownership_checker.ts:2353-2385`](../../../compiler/src/verify/ownership_checker.ts#L2353-L2385) `checkStoredHeapFnDeref` | `E0205-N8`～`N12`、`P5`、`ownership_tests.ts` #22；M5 撤回 6 条翻红 |
+| **FC-11** | `jrt.ts` `propagate` 只读形参保护（`isLoc(v0)` 不 `take`）与 `AnyError` `parent` 链 | [`jrt.ts:9877-9895`](../../../compiler/runtime/jrt.ts#L9877-L9895) + [`jrt.ts:6050`](../../../compiler/runtime/jrt.ts#L6050) | `ownership_tests.ts` #19（只读形参 `String` 错误与 `AnyError+parent` 错误路径实跑 0 违例 0 泄漏） |
+
+---
+
+### 3. G2 先红后绿与新增用例清单
+
+编码前先在基线 `ab08243f` 落入全部 24 条 `spec_corpus` 用例与 4 条 `ownership_tests.ts` 用例并跑红，编码 `054f8a1f` 后全绿：
+
+| 用例集 | 新增条目 | G2 编码前（基线红灯） | G3/G4 编码后（`054f8a1f`） |
+| :--- | :--- | :--- | :--- |
+| `spec_corpus/E0211` | `N113`～`N120`（单文件单分支 8 反例）、`P26`～`P27`（2 正例） | `132/140`（8 红：`N113`～`N116`、`N118`～`N120` 漏报 `E0211`，`P27` `[UAF]`） | **`140/140` 通过** |
+| `spec_corpus/E0207` | `N84`～`N87`（4 反例）、`P38`～`P39`（2 正例） | `116/121`（5 红：`N84`～`N87` 漏报 `E0207`，`P39` `[DOUBLE_DROP]`） | **`121/121` 通过** |
+| `spec_corpus/E0205` | `N8`～`N12`（5 反例）、`P5`（1 正例） | `12/17`（5 红：`N8`～`N12` 漏报 `E0205`） | **`17/17` 通过** |
+| `spec_corpus/E0204` | `N66/`（1 反例）、`P37/`（1 正例，验证自定义 `drop` `(own o)?` `D133`） | `100/100`（确认基线不退化） | **`100/100` 通过** |
+| `tests/runtime/ownership_tests.ts` | #19（`D359`）、#20（`D360`）、#21（`D361`）、#22（`D362+D363`） | 红（#19 `[UAF]` 失败） | **`22/22` passed** |
+
+---
+
+### 4. G4 提交态实测结果（基于 `054f8a1f` 干净导出副本）
+
+1. **全量回归（`node tools/regress.ts` + `--catalog`）**：
+   - **`46 / 46` 项全部通过**（总耗时 `198.7s`）：
+     - `E1`～`E3` + `E26`（四大真值源）：`grammar-check`、`diag-check`（144 码 / 28 别名 / 26 panic）、`attr-check`（11 属性）、`builtin-check`（56 类 / 3 错误 / 50 常量 / 553 方法）全部零漂移；
+     - `E16` 规范语料：共 `3024` 条，`run 3002/3002` 通过，`gap 18`（待实现 18，已命中 0，误报 0），`known 4`（未修 4，已修 0）；
+     - `E18` 参考执行运行时：`141 passed`；`E19` 类型检查：`tsc 0` 错误；`E20` 参考执行：`184 passed`；`E21` 所有权：`22 passed`；`E22` 视图与闭包：`17 passed`；
+     - `E23` 参考执行·差分：接受且干净 `633`，**健全性缺陷 `0`（内存）/ `0`（类型），审计缺陷 `0`**；
+     - `E24` 差分模糊：接受 `110`，**健全性缺陷 `0`（内存）/ `0`（类型），审计缺陷 `0`**；
+     - `E27` 视图逃逸矩阵：`1206` 组合，异常 `0`；`E29` 规则矩阵：`960` 组合，异常 `0`；
+     - `E34` 能力缺口门禁：`3109` 个单元，接受 `881`，`capability` 跳过 `0` 次；
+     - `E36` `typeOf` 写入冲突：`7610` 个单元，`751762` 次求值，冲突 `0` 个。
+   - `node tools/regress.ts --catalog`：**出处 `310` 个 ID，清单 `310` 个 ID，一致**。
+2. **全仓影响面扫描（`node tools/impact_scan.ts` 对比 `origin/develop` 与 `054f8a1f` 导出副本）**：
+   - 可比文件 `7800` 个：**相同 `7798`；新增拒绝 `1`；新增接受 `0`；其他诊断变化 `1`**（只在当前有 `31` 个为本单新增语料与第 0 步探针）；
+   - 新增拒绝（1）：`docs/tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn`（`0 → 3`：`D359a` `E0211` ×2、`D361` `E0207` ×1）——与 `impact-predict` 完全吻合；
+   - 其他诊断变化（1）：`docs/tests/2026-12-02_d342_shell_implicit_move_acceptance_probes/baseline_gap/d363_shell_heapfn_deref_r3.jn`（`1 → 4`：新增 3 条 `E0205`）——与 `impact-predict` 完全吻合；
+   - `compiler/tests/spec_corpus/E0201/E0201-N51.jn`：**相同（0 差分）**；
+   - **预测外变化：`0`**。
+3. **第 0 步探针与原复现文件核验**：
+   - `baseline_extra_major_repro.jn`：`check` 报 3 错（`D359a` ×2、`D361` ×1），剩余 `D359b`/`c`、`D360`、`D362` 全部不再“过检后运行违例”；
+   - `step0_proto_neg.jn`：`check` 报 `14` 错误（9 类反例全拦）；
+   - `step0_proto_pos_run.jn`：`check` 零诊断，`run` **`8/8` 通过**（0 违例 0 泄漏）。
+4. **补丁普查（`python3 docs/tests/patch_census.py` 对比 `origin/develop` 与 `054f8a1f`）**：
+   - `compiler/src/verify/ownership_checker.ts`：`S: 22 (+3)`、`F: 5 (+0)`、`T: 1 (+0)`、`R: 24 (-1)`、`W: 14 (+0)`、`K: 22 (+0)`、`G: 0 (+0)`；
+   - 其余修改文件（`jrt.ts`、`gen.ts`、`build.ts`）：7 项指标全为 `+0`；
+   - **合计**：`S: 72 (+3)`、`F: 27 (+0)`、`T: 9 (+0)`、`R: 272 (-1)`、`W: 125 (+0)`、`K: 41 (+0)`、`G: 11 (+0)`（`S +3` 为 `checkStoredHeapFnDeref` 与 `unwrap`/`index` 显式 AST 分支，无新增临时补丁或轮次标记）。
+5. **三档模糊测试（批次去重种子 `675988006`，已登记于 [`docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json`](../../orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json)）**：
+   - 常规档（`--n 3000 --seed 675988006 --show 0`）：变异体 `2108`（步数 `207216`），接受 `326`（干净 `249`），**健全性缺陷 `0/0`，审计缺陷 `0`，R5b `0`**；
+   - `--gc-audit=stress` 档（`--n 3000 --seed 675988006 --show 0`）：变异体 `2108`（步数 `207216`），接受 `326`（干净 `249`），**健全性缺陷 `0/0`，审计缺陷 `0`，R5b `0`**；
+   - `--gc-fault` 档（`--n 3000 --seed 675988006 --show 0`）：变异体 `1579`（步数 `1482099`），接受 `1408`（干净 `1193`），`rc_only` 策略评估 `163` 次（检出预期残余强环 `16` 次），**健全性缺陷 `0/0`，审计缺陷 `0`，R5b `0`**。
+6. **独立单点撤回变异（`054f8a1f` 干净导出副本，每刀独立撤回并恢复，8/8 必红）**：
+   - **M1a**（仅撤 `ownership_checker.ts` `case "unwrap"` `copyPlace`）：`spec_corpus --only E0211` `135/140` 翻红（`N113`/`N114`/`N115`/`N116`/`N118` 缺 `E0211`）；
+   - **M1b**（仅撤 `gen.ts` `PropagateExpr` `unwrapLoc`）：`ownership_tests.ts` 翻红（#19 `D359` 违例）；
+   - **M1b-ret**（仅撤 `gen.ts` `retValue` `PropagateExpr` 拥有移交）：`ownership_tests.ts` 翻红（#19 `D359` 违例）；
+   - **M2**（仅撤 `gen.ts` `block(b, null)` / `loopBodyStmts` 回 `rt.discard(gv(b.tail))`）：`ownership_tests.ts` 翻红（#20 `D360` `[READ_MOVED]`）；
+   - **M3a**（仅撤 `build.ts` `produced: true`）：`spec_corpus --only E0211` `138/140` 翻红（`N119`/`N120` 缺 `E0211`）；
+   - **M3b**（仅撤 `ownership_checker.ts` `checkBind` `outlivesStmt` 检查）：`spec_corpus --only E0207` `117/121` 翻红（`N84`～`N87` 缺 `E0207`）；
+   - **M4**（仅撤 `gen.ts` `CatchExpr` `inPlaceDyn`）：`ownership_tests.ts` 翻红且 `spec_corpus --only E0207` `120/121` 翻红（`E0207-P39` `[DOUBLE_DROP]`）；
+   - **M5（`D363`）**（仅撤 `ownership_checker.ts` `consumeInitBody` `checkStoredHeapFnDeref`）：`spec_corpus --only E0205` `11/17` 翻红（`N6`/`N8`～`N12` 缺 `E0205`）。
+
+---
+
+### 5. G5 未做 / 交接与台账更新
+
+- **台账更新**：[`docs/ledger/compiler.md`](../../ledger/compiler.md) 中 `D359`、`D360`、`D361`、`D362`、`D363` 已将总览表与详情卡片状态轨迹推进至“已修，待验收线关闭”（由独立验收线通过后关闭为“已验收”）。
+- **未做（明确界外，已独立建账）**：第 0 步全 `BcExpr` 审计检出的 3 条基线既有独立 🔴 Major [`D373`](../../ledger/compiler.md#d373)（`while ... is ...` 临时宿主提前释放）、[`D374`](../../ledger/compiler.md#d374)（`T?` 可选链 `OptChainExpr` 浅复制/泄漏）、[`D375`](../../ledger/compiler.md#d375)（带初值 `heap fn` `own` 捕获浅复制）仍保持“开放”，供后续波次单独立项。
+- **交接单收口**：[`docs/handoff/T-20261203-controlflow-consume-fixes.md`](../../handoff/T-20261203-controlflow-consume-fixes.md) 文末已追加 `## 完成情况汇总`（状态：`🔎 自检通过，待独立验收`）。
+
+---
+
 ## 需留意事项（告知）
 
-1. **全 `BcExpr` 审计新登记 3 条基线既有独立 🔴 Major 健全性缺陷（已通过 `ledger_seq.ts` 领号写入 [`docs/ledger/compiler.md`](../../ledger/compiler.md)，全部固化复现探针 [`step0_new_majors_repro.jn`](../../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn)，本单不扩单纳入，请高优排期）**：
-   - **`D373`**：`gen.ts:3139, :3144, :3158` `whileStmt` 对 `while ... is ...` / `while ... && ... is ...` 在 `declareMatches` 与循环体之前调 `rt.tend(m)` 提前销毁临时宿主（且漏发 `rt.consumeMatchHost`），触发 `[UAF]`；
-   - **`D374`**：`gen.ts:4213-4219` + `jrt.ts:4783-4786` `T?` 可选链 `OptChainExpr` 浅复制 `UniqueMove` 字段触发 `[DOUBLE_DROP]`，且临时宿主调 `gp` 而非 `gplace` 触发 `[LEAK]`；
-   - **`D375`**：`gen.ts:2322-2323` 带初值的 `heap fn` `own` 捕获（`new heap fn[own x = r]()`）调 `this.gv(c.init)` 浅复制而非 `rt.take` 移交，触发 `[DOUBLE_DROP]`。
-2. **连带修复近邻 🟡 Minor `D363` 与同源 `guard is` 临时借用/视图封锁**：按 SOP §4.3 4 项门槛将 `D363` 纳入本单，并在 `D361` 同一 `outlivesStmt` 机制下同步闭合 `guard mk_opt() is some(a) else` 与 `val`/`guard` 视图临时解构 `[UAF]`；7,800 文件全仓预扫除两份基线缺陷复现探针外 `0` 变化。
-3. **批次 Fuzz 种子规划**：已核对全局 `docs/tests/fuzz_seeds.json` 与本批次登记表去重，实施阶段将从 `[675988000, 675989000)` 取 `675988006` 追加至 `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json`（不改全局表）。
+1. **按用户裁定 `Q1 = A` 同批同步了现行规范一句话**：[`docs/design/specs/core/03_views_and_origin.md`](../../design/specs/core/03_views_and_origin.md#L121) §3.1 第 2 条壳清单已补入 `catch` 与后缀 `?`，与 `gen.ts` 就地 `rt.unwrapLoc` 栈 `dyn` 擦除语义一致。
+2. **`jrt.ts` `propagate` 只读形参实测防线**：实施过程中发现 `jrt.place(只读形参)` 透传调用方 `Loc`（`cell.owned === true`），若 `propagate` 对位置实参调 `take` 会误移交调用方变量；现已统一对位置实参走 `this.copy` 并在 `copy` `case "enum"` 保留 `anyError: true` 标志，实测覆盖只读形参 `r?.n` 携带 `String` 错误与 `AnyError + parent` 链场景，且完全未触碰第 1 单的故障拆除链。
+3. **全 `BcExpr` 审计新登记 3 条基线既有独立 🔴 Major（[`D373`](../../ledger/compiler.md#d373)～[`D375`](../../ledger/compiler.md#d375)）**：均在 [`step0_new_majors_repro.jn`](../../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) 固化复现，属本单界外，建议在后续波次高优排期；`E0207-P38.jn` 中的 `while mk_opt() is some(c)` 因运行时命中 `D373` 故包于 `if false { ... }` 仅验证静态通过，待 `D373` 修复后可放开运行。
+4. **连带修复近邻 🟡 Minor `D363` 与同源 `guard is` 临时宿主逃逸**：两项均已纳入 `054f8a1f` 并完成撤回变异验证；全仓 7,800 文件 `impact_scan` `0` 预测外变化。
+5. **批次 Fuzz 种子**：已从 `[675988000, 675989000)` 分配去重种子 `675988006` 写入 [`docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json`](../../orchestrator/batches/B-20261203-wave3-red-major-cleanup/fuzz_seeds.json)（未改全局 `docs/tests/fuzz_seeds.json`）。
 
 ---
 
