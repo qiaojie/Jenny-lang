@@ -1,7 +1,7 @@
 # T-20261202-builtin-prep-2 · 决策单 Q1：预测外影响 · 完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 
 
 - **卡点类型：** UNEXPECTED_IMPACT（🟠 决策门）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261202-builtin-prep
 - 任务：T-20261202-builtin-prep-2 · 完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 
 - 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261202-builtin-prep-2 @ 900e7593
+- 分支与最新提交：orch/T-20261202-builtin-prep-2 @ beb896dc
 
 ## 2. 完整背景与具体现象
 
@@ -39,4 +39,6 @@ node tools/preflight.ts --task T-20261202-builtin-prep-2 --base develop（merge-
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：按推荐
+- 拍板人：human，2026-12-03 13:41:15 +09:00

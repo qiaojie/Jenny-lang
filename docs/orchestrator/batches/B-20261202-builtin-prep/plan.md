@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
-| T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 实施中 | 待验收 | 等待用户决策（进度 3/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
+| T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 实施中 | 待验收 | 编码与自检（进度 3/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
 | T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
@@ -36,7 +36,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261202-builtin-prep-1 | 规范裁定：完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC- | 已拍板 | 选 A：按推荐 | [decisions/T-20261202-builtin-prep-1_Q1.md](decisions/T-20261202-builtin-prep-1_Q1.md) |
-| Q02 | T-20261202-builtin-prep-2 | 预测外影响：完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50  | 待拍板 | — | [decisions/T-20261202-builtin-prep-2_Q1.md](decisions/T-20261202-builtin-prep-2_Q1.md) |
+| Q02 | T-20261202-builtin-prep-2 | 预测外影响：完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50  | 已拍板 | 选 A：按推荐 | [decisions/T-20261202-builtin-prep-2_Q1.md](decisions/T-20261202-builtin-prep-2_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -165,6 +165,12 @@
 - **做了什么**：字符串只读字节视图、9 项高频字符串与字符方法、UTF-8 编解码以及 D170 字节坐标统一已全部实现并通过全量回归与 3000 轮模糊测试（0 缺陷）。但在最后一步全仓影响面核对时，有 3 份老旧测试与归档文件因为新增了 trim 和 byte_at 方法而减少了“未知方法”报错（没有新增任何拒绝或接受），这 3 份文件在第 0 步没有列入预测清单。由于流程规定预测外变化需由你确认，现暂停请你确认是否将它们补进预测清单后继续送交独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 50m43s · 测试耗时 0s · Token 613.0k（in 482.0k / out 130.9k / think 34.1k / cache 21.08M） · 2 轮
 - **相关产出**：[docs/log/tasks/T-20261202-builtin-prep-2.md](../../../log/tasks/T-20261202-builtin-prep-2.md) · [docs/handoff/T-20261202-builtin-prep-2.md](../../../handoff/T-20261202-builtin-prep-2.md)
+
+#### 步骤 4：人工决策 Q1（选 A）（2026-12-03 13:41:15 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-2_Q1.md](decisions/T-20261202-builtin-prep-2_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -199,7 +205,7 @@
 
 #### T-20261202-builtin-prep-2 · Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170）
 
-- **结论**：当前等待你拍板（预测外影响：完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 ）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 1h8m（Agent 1h8m + 测试 0s）
 - **累计 Token 与费用**：agy 1.10M · claude 2.70M ($1.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-2.md) · [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [详细流水](runs/T-20261202-builtin-prep-2.md)

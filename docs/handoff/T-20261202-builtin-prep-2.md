@@ -112,3 +112,12 @@
   4. **测试与门禁实测（提交 `6f936d36` 导出副本）**：新增 15 条独立单分支语料（`E0106-N73..N81/P24`、`E0202-N109..N110`、`E0207-N81..N82/P36`，基线 15/15 先红）、`builtins` T32、`jrt_tests` #139、`exec_tests` #161～#162；`tsc` 与 `tools` 类型检查 0 错误；导出副本 `regress.ts` **45/45 全绿**、`--catalog` **310/310 一致**；批次新种子 `598707003` × 3000 轮 fuzz 健全性缺陷 **0/0**、审计缺陷 **0**、R5b **0**；`patch_census` 7 列差量全为 **0**；M1–M4 导出副本撤回变异 **4/4 必红**。
   5. **台账更新**：`BG2`（`builtin_gaps.md`）与 `D170`（`compiler.md`）推进至 `已修，待验收线关闭`；`BI1`（`builtin_inherent_impl.md`）追加第一层落地轨迹；批次 `fuzz_seeds.json` 登记 `598707003`；更新 `regression_catalog.md` §1。
 - **详细验证数据与需留意事项**：见 [`docs/log/tasks/T-20261202-builtin-prep-2.md`](../log/tasks/T-20261202-builtin-prep-2.md)。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 ）
+
+- **选择：** A（A（推荐）：接受这 3 处预期内的 otherChange，允许实施方将 3 个路径补入 impact-predict 清单后继续进 PREFLIGHT）；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-03 13:41:15 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-2_Q1.md`
