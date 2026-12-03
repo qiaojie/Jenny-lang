@@ -2508,9 +2508,23 @@ class Checker {
       }
       value = peeled.expr; // D114：多写的 own 是空操作（W0203），按不带 own 的 return 处理
     }
-    // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交
+    // S1.3 B1：视图返回（含 `T → dyn` 隐式擦除）是借用/视图转发，不是拥有值移交；
+    // 无约束泛型 `T?` / `T ! E` 亦使 `isViewTy(rt)` 为真，对直接解包整绑定（非 `await`、非 `ToDyn` 擦除）
+    // 复用下方整绑定返回判定（拥有 unique/shared 移交、非拥有报 E0211、保留 D133 失败边）
     const rt = this.curRet;
     if (!skipView && this.isViewTy(rt)) {
+      if (
+        value.kind === "unwrap" &&
+        value.await !== true &&
+        this.toDyn(value) === null &&
+        (value.inner.kind === "ident" || value.inner.kind === "self")
+      ) {
+        const upath = this.rootPath(value);
+        if (upath !== null && isWhole(upath)) {
+          this.returnWholeBinding(value, upath, span);
+          return;
+        }
+      }
       this.checkExpr(value);
       return;
     }
@@ -2528,19 +2542,7 @@ class Checker {
     // `return *p` 是按值读取解引用结果（TrivialCopy 按位复制、SharedValue retain、UniqueMove 需 own / 经 gc 报 E0208），
     // 不应按整绑定 `p` 走“移交/返回借用绑定”分支
     if (path !== null && isWhole(path) && value.kind !== "deref") {
-      const b = this.lookup(path.name);
-      if (b === null) return;
-      if (b.state === "moved") {
-        this.err(E0201, span, `绑定 ${path.name} 已移交，不能返回`);
-        return;
-      }
-      if (b.storage === "unique" || b.storage === "shared") {
-        if (!b.owned) {
-          this.err(E0211, span, `不能把借用的 ${this.bindLabel(path.name, b.isStatic)} 当作拥有值返回`);
-          return;
-        }
-        this.markMoved(b);
-      }
+      this.returnWholeBinding(value, path, span);
       return;
     }
     // S1.6 B1：return 字段 / 下标位置 / 显式解引用按 copyPlace 判（TrivialCopy/SharedValue 合法复制，UniqueMove 走 E0211/E0208）
@@ -2553,6 +2555,24 @@ class Checker {
       return;
     }
     this.checkExpr(value);
+  }
+
+  /** `return o` / `return o?` 共用整绑定返回消费逻辑：拥有 unique/shared 移交、非拥有报 E0211，并保留 D133 失败边 */
+  private returnWholeBinding(value: BcExpr, path: Place, span: SourceSpan): void {
+    const b = this.lookup(path.name);
+    if (b === null) return;
+    if (b.state === "moved") {
+      this.err(E0201, span, `绑定 ${path.name} 已移交，不能返回`);
+      return;
+    }
+    if (b.storage === "unique" || b.storage === "shared") {
+      if (!b.owned) {
+        this.err(E0211, span, `不能把借用的 ${this.bindLabel(path.name, b.isStatic)} 当作拥有值返回`);
+        return;
+      }
+      this.markMoved(b);
+    }
+    this.notePlaceFailEdges(value);
   }
 
   /**

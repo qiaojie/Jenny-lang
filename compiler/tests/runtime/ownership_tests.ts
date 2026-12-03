@@ -502,6 +502,32 @@ fn dyn_prop_res() -> i64 ! MyErr {
   return d.val_of()
 }
 
+fn ret_generic_opt<T>(own o: T?) -> T? {
+  return o?
+}
+
+fn ret_generic_opt_if<T>(own o: T?, c: bool) -> T? {
+  return if c { o? } else { null }
+}
+
+fn ret_generic_opt_match<T>(own o: T?, c: bool) -> T? {
+  return match c {
+    true -> o?
+    false -> null
+  }
+}
+
+fn ret_generic_res_local<T>(own x: T, fail: bool) -> T ! MyErr {
+  val r: T ! MyErr = if fail { raise MyErr.Fail } else { own x }
+  return r?
+}
+
+fn ret_generic_res_catch<T>(own x: T, own y: T, fail: bool) -> T ! MyErr {
+  val r1: T ! MyErr = if fail { raise MyErr.Fail } else { own x }
+  val r2: T ! MyErr = own y
+  return (own r1) catch _ { r2? }
+}
+
 pub fn run_all() -> i64 {
   assert((d359a_own_opt() ?? 0) == 42)
   val ret_o: Res? = d359b_ret_owned()
@@ -528,6 +554,23 @@ pub fn run_all() -> i64 {
   assert(a1 == 77 && a2 == 88)
   assert((dyn_prop_opt() ?? 0) == 42)
   assert((dyn_prop_res() catch _ { 0 }) == 42)
+  // 返工 R1：泛型拥有绑定 return o? / 返回壳臂尾（if / match / catch）/ T ! E 局部 return r?（成功与失败/空分支均 0 违例 0 泄漏）
+  val g1: Res? = ret_generic_opt(mk())
+  assert(g1 != null)
+  val g1n: Res? = ret_generic_opt<Res>(null)
+  assert(g1n == null)
+  val g2: Res? = ret_generic_opt_if(mk(), true)
+  assert(g2 != null)
+  val g2f: Res? = ret_generic_opt_if(mk(), false)
+  assert(g2f == null)
+  val g3: Res? = ret_generic_opt_match(mk(), true)
+  assert(g3 != null)
+  val g4: Res = ret_generic_res_local(mk(), false) catch _ { mk() }
+  assert(peek(g4) == 42)
+  val g4e: Res = ret_generic_res_local(mk(), true) catch _ { mk() }
+  assert(peek(g4e) == 42)
+  val g5: Res = ret_generic_res_catch(mk(), mk(), true) catch _ { mk() }
+  assert(peek(g5) == 42)
   return 250
 }
 `;
