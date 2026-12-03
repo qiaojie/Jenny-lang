@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-builtin-prep-3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-builtin-prep
-- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：fe1c8fc5
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h58m（Agent 1h48m + 测试 9m32s）；消耗：agy 2.33M · claude 20.28M ($9.45)
+- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：9693bbc0
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h8m（Agent 1h58m + 测试 9m32s）；消耗：agy 2.46M · claude 20.28M ($9.45)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-03 15:43:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 12cccee5 |
 | 2026-12-03 15:48:00 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-builtin-prep-3 |
 | 2026-12-03 16:11:46 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-03 16:22:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9fe2039a |
 
 ## 主控实测
 
@@ -38,6 +39,8 @@
 - 按核对补充 #8：.jnsum（flow_summary.ts）目前不序列化 FlowImpl 的 ro/ef 标记，且当前无消费方，未来接通跨包 .jnsum 消费时须补齐序列化。
 - 纳入两项满足 SOP §4.3 门槛的同触点连带修复（均为根本解决）：decl_check/{check,post_inst,unprovable}.ts 支持泛型 mod.fn 作函数值（next/01 §3.4）；ownership_checker.ts fn[mut] 捕获补 checkFrozen（core/02 §4.6）。
 - AF1 保持观察中（已落地 as_mut_slice 与 E0106 fixRecipe，待 Orch-Std-4/Wave 1A 遥测复盘）；BI1 保持开放（待 Wave 1A 落地扩展 Trait）；D351 不在本单交接范围内保持开放。
+- 首轮任务日志 FC-4 与 D335 台账轨迹中“跨函数覆盖”表述已按实补正（D335 仅追加返工更正子项，不改既有轨迹），现由 E0202-N132/N133/N134、E0207-P37 及撤回变异 M6(V2)/M7(V2b) 锁死。
+- 基线既有缺陷 D367、D368 与 D351 均不在本单返工范围内，保持开放留待后续单。
 
 ## 流程摩擦
 
