@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-builtin-prep-3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-builtin-prep
-- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：1ed62c9e
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 22m51s（Agent 22m51s + 测试 0s）；消耗：agy 597.4k · claude 3.59M ($2.38)
+- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：55814a2d
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h30m（Agent 1h30m + 测试 0s）；消耗：agy 2.33M · claude 3.59M ($2.38)
 
 ## 状态迁移
 
@@ -16,10 +16,19 @@
 | 2026-12-03 14:13:23 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261202-builtin-prep-3 与独立 worktree，先做第 0 步 |
 | 2026-12-03 14:31:41 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 937c9cc5 并推送 |
 | 2026-12-03 14:36:23 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-03 15:43:49 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 12cccee5 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 全仓 impact_scan 实测 expected_new_reject 9/9 与 expected_new_accept 5/5 与第 0 步完全一致，另在 other_change 检出 4 份原本即含错误的历史只读探针/v2.0 归档文件（widen_closure.jn、b13_closure_mut_capture.jn、u19_trait_default_self.jn、library/archive/v2.0_std/slice/sort.jn），均精确对应本单设计卡项，已透明补列至 impact-predict expected_other_change；library/builtin、library/std、benchmarks 与存量 spec_corpus 为 0 预测外变化。
+- 按核对补充 #2c：因 for 元素借用统一对源根打 !ef（core/02 §4.4 & core/03 §3.2），var s = v.as_slice(); for x in v { s[0] = x }（含 i64 元素）现统一报 E0202，已固化为 E0202-N128.jn 与 exec_tests #180，全仓活跃代码与存量语料 0 新增拒绝。
+- 按核对补充 #8：.jnsum（flow_summary.ts）目前不序列化 FlowImpl 的 ro/ef 标记，且当前无消费方，未来接通跨包 .jnsum 消费时须补齐序列化。
+- 纳入两项满足 SOP §4.3 门槛的同触点连带修复（均为根本解决）：decl_check/{check,post_inst,unprovable}.ts 支持泛型 mod.fn 作函数值（next/01 §3.4）；ownership_checker.ts fn[mut] 捕获补 checkFrozen（core/02 §4.6）。
+- AF1 保持观察中（已落地 as_mut_slice 与 E0106 fixRecipe，待 Orch-Std-4/Wave 1A 遥测复盘）；BI1 保持开放（待 Wave 1A 落地扩展 Trait）；D351 不在本单交接范围内保持开放。
 
 ## 流程摩擦
 
