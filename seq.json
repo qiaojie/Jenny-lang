@@ -1,7 +1,7 @@
 {
   "version": 1,
   "last": {
-    "D": 372,
+    "D": 375,
     "T": 19,
     "G": 53,
     "AF": 1
@@ -650,6 +650,16 @@
       "task": "T-20261203-jrt-fault-teardown-fixes",
       "at": "2026-12-03T16:23:11.429Z",
       "note": "gc? T / gc? fn 非 gc 宿主位置 .take() 被按 gc 载荷方法降级报 illtyped（验收留出探针 H05）"
+    },
+    {
+      "prefix": "D",
+      "ids": [
+        "D373",
+        "D374",
+        "D375"
+      ],
+      "task": "T-20261203-controlflow-consume-fixes",
+      "at": "2026-12-03T17:06:31.953Z"
     }
   ]
 }
