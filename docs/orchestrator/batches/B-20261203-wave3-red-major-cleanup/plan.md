@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
+| T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
 | T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
@@ -62,6 +62,12 @@
 - **做了什么**：第 0 步已在干净基线副本上全部复现了 7 条运行时与 GC 审计红牌，也实测确认全量默认开启故障后置泄漏检查不会误伤任何既有合法用例。扫描还顺手抓出两处同根漏洞：用户析构钩子抛故障时没先把钩子自己的栈帧收干净，以及函数返回中途出错时漏析构已算好的返回值，已一并收进四套统一入口方案里根治。本单没有需要您拍板的规范分歧，设计卡已提交，交由验收线核对放行后即可开始编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m39s · 测试耗时 0s · Token 443.1k（in 350.8k / out 92.3k / think 62.7k / cache 10.95M） · 1 轮
 - **相关产出**：提交 `92b6235b` · [docs/log/tasks/T-20261203-jrt-fault-teardown-fixes.md](../../../log/tasks/T-20261203-jrt-fault-teardown-fixes.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-04 00:08:28 +09:00）
+
+- **做了什么**：实施方要修 7 个运行时在“出故障后收拾现场”时的漏洞，这一步只交了设计方案。我对照规范和现有代码逐条核查：方案把影子帧弹出、栈缓冲回收、钩子出错后继续析构剩余字段这几件事都收归到同一个入口，没有另起炉灶，也符合规范里“钩子出错后剩余字段照常析构、第二次出错立即升级为致命故障”的口径。查出一处小遗漏：`Vec.insert` 也会接管调用方交来的值，写检查失败时同样会泄漏，方案清单里没列。另有几处需要补测试的边角，都写进了补充要求，可以直接开工编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m18s · 测试耗时 0s · Token 3.65M（in 78 / out 24.7k / think 15.6k / cache 3.50M） · $2.20 · 41 轮
+- **相关产出**：提交 `3eaf4ee1` · [docs/handoff/T-20261203-jrt-fault-teardown-fixes.md](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -69,9 +75,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261203-jrt-fault-teardown-fixes · 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 18m39s（Agent 18m39s + 测试 0s）
-- **累计 Token 与费用**：agy 443.1k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 22m57s（Agent 22m57s + 测试 0s）
+- **累计 Token 与费用**：agy 443.1k · claude 3.65M ($2.20)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-jrt-fault-teardown-fixes.md) · [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [详细流水](runs/T-20261203-jrt-fault-teardown-fixes.md)
 - **需你留意的任务事项**：无。
 
