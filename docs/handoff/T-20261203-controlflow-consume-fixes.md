@@ -64,3 +64,12 @@
 - 编写五维对抗留出探针攻击 `o?` / `r?.f` / `r?.m()` 在 `if`/`match`/`catch`/`??`/泛型无约束 `T` 下的嵌套组合、带自定义 `drop` 效果推导（`D133`）与 `val` 解构部分 `own` 字段组合；
 - 核对第 0 步的剩余 `BcExpr` 消费核对表，抽查至少 2 个冷门节点（如 `?.` 链末段 `UniqueMove`、`guard is` 临时宿主）确认无同类前后端劈叉；
 - 验收通过时将 `compiler.md` 中 `D359`～`D362`（及若顺带修的 `D363`）更新为“已验收”。
+
+---
+
+## 人工决策记录（Q1：第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依）
+
+- **选择：** A（就地借用（实施方方案，推荐）：catch 的成功臂、后缀 `?` 在栈 dyn 擦除时借用宿主位置，gen.ts 用 rt.unwrapLoc 实现；同批在 core/03 §3.1 第 2 条的壳清单里补上 catch 和后缀 `?`（规范措辞随裁定同步，不另起提案））；动作：resume（→ IMPLEMENTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-04 02:28:09 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-controlflow-consume-fixes_Q1.md`

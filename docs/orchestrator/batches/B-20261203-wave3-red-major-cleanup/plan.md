@@ -11,8 +11,8 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
-| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 2/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
+| T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收待合入 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
+| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 2/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -35,7 +35,7 @@
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
 | Q01 | T-20261203-jrt-fault-teardown-fixes | 健全性红线：已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条 | 已拍板 | 选 A：按推荐 | [decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md](decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md) |
-| Q02 | T-20261203-controlflow-consume-fixes | 规范裁定：第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依 | 待拍板 | — | [decisions/T-20261203-controlflow-consume-fixes_Q1.md](decisions/T-20261203-controlflow-consume-fixes_Q1.md) |
+| Q02 | T-20261203-controlflow-consume-fixes | 规范裁定：第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依 | 已拍板 | 选 A：按推荐 | [decisions/T-20261203-controlflow-consume-fixes_Q1.md](decisions/T-20261203-controlflow-consume-fixes_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -115,6 +115,12 @@
 - **做了什么**：这一步只看实施方的修复方案，没有改代码。4 个缺陷里，3 个的修法有规范明文支撑：`peek(o?)` 补报错、嵌套丢弃块改走统一入口、`val (a, b) = mk_pair()` 报 E0207。顺带修 D363 也符合连带修复的门槛。剩下 D362 是个口径问题：写 `val d: dyn Show = r catch _ { r2 }` 时，是让胖指针直接借用 `r`（实施方的方案，编译器检查器目前就是这么认的），还是按规范字面判成借用了临时值、报 E0207。规范列出的擦除壳只有括号、if、match、??，没有 catch，`o?` 也不在规范列出的位置形态里。交接单要求这种情况由您二选一，所以先停下请您裁定；其他部分已经可以放行。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m · 测试耗时 0s · Token 2.61M（in 60 / out 25.3k / think 12.0k / cache 2.46M） · $1.98 · 32 轮
 - **相关产出**：[docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 3：人工决策 Q1（选 A）（2026-12-04 02:28:09 +09:00）
+
+- **做了什么**：用户拍板选择 A（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-controlflow-consume-fixes_Q1.md](decisions/T-20261203-controlflow-consume-fixes_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -138,7 +144,7 @@
 
 #### T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
 
-- **结论**：当前等待你拍板（规范裁定：第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依）。
+- **结论**：进行中（当前阶段：编码与自检）。
 - **总耗时拆解**：总 52m33s（Agent 52m33s + 测试 0s）
 - **累计 Token 与费用**：agy 3.48M · claude 2.61M ($1.98)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [详细流水](runs/T-20261203-controlflow-consume-fixes.md)

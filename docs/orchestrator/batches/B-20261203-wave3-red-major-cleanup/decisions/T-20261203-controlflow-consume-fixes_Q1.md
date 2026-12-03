@@ -1,15 +1,15 @@
 # T-20261203-controlflow-consume-fixes · 决策单 Q1：规范裁定 · 第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依
 
 - **卡点类型：** SPEC_RULING（🟠 决策门）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261203-wave3-red-major-cleanup
 - 任务：T-20261203-controlflow-consume-fixes · 第 0 步设计卡触点核对：D359 的解包消费检查、D360、D361 报 E0207、D363 连带修复在结构和规范依
-- 当前阶段：STEP0_REVIEW（第 0 步：核对设计卡）
-- 分支与最新提交：orch/T-20261203-controlflow-consume-fixes @ d957ba5f
+- 当前阶段：IMPLEMENTING（编码与自检）
+- 分支与最新提交：orch/T-20261203-controlflow-consume-fixes @ d5c54dcb
 
 ## 2. 完整背景与具体现象
 
@@ -35,4 +35,6 @@ D362：`val d: dyn Show = r catch _ { r2 }`（r 的类型是 `Res ! MyErr`，r2 
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：按推荐
+- 拍板人：human，2026-12-04 02:28:09 +09:00
