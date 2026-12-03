@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261203-controlflow-consume-fixes.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261203-wave3-red-major-cleanup
-- 工作分支：orch/T-20261203-controlflow-consume-fixes；最新提交：4f33207e
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h46m（Agent 1h36m + 测试 10m13s）；消耗：agy 5.36M · claude 12.15M ($7.09)
+- 工作分支：orch/T-20261203-controlflow-consume-fixes；最新提交：65dcd9b2
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 1h59m（Agent 1h49m + 测试 10m13s）；消耗：agy 5.53M · claude 12.15M ($7.09)
 
 ## 状态迁移
 
@@ -20,6 +20,7 @@
 | 2026-12-04 02:59:26 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 0db934ec |
 | 2026-12-04 03:04:11 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261203-controlflow-consume-fixes |
 | 2026-12-04 03:22:03 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
+| 2026-12-04 03:35:42 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 e8368f33 |
 
 ## 主控实测
 
@@ -38,6 +39,7 @@
 - 实施发现 jrt.place(只读形参) 透传调用方 owned Loc，propagate 统一对位置实参走 this.copy 并在 copy enum 保留 anyError: true，已由 ownership_tests.ts #19 实测覆盖 String 与 AnyError+parent 错误路径，且完全未触碰第 1 单故障拆除链。
 - 第 0 步全 BcExpr 审计新登记的 3 条基线既有独立 🔴 Major（D373 while...is 临时宿主提前释放、D374 T? 可选链浅复制/泄漏、D375 带初值 heap fn own 捕获浅复制）属本单界外，保持开放待后续排期；E0207-P38.jn 中 while mk_opt() is some(c) 因运行时命中 D373 暂包于 if false 仅做静态核验。
 - 按 SOP §4.3 连带修复近邻 🟡 Minor D363，并在 D361 同一 outlivesStmt 机制下同步闭合 guard is 临时宿主逃逸；批次 Fuzz 去重种子 675988006 已登记至 B-20261203-wave3-red-major-cleanup/fuzz_seeds.json（未改全局 fuzz_seeds.json）。
+- 返工轮 1 未新增范围外变更、未触碰规范或 jrt.ts；前序告知项（Q1=A 同步 core/03 §3.1、D373～D375 界外基线 🔴 Major 保持开放、连带修复 D363 与批次种子 675988006）不变。
 
 ## 流程摩擦
 
