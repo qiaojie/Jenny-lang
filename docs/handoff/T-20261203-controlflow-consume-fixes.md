@@ -105,3 +105,21 @@
 - **门禁：** 主控事实块 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外 0、fuzz 种子 `675988007` 健全性缺陷 0/0；验收线 8 刀撤回变异全部翻红；五维留出探针 16 组，除下条外全部符合期望。
 - **必改（R1，`D359` 泛型漏路径，局部修复）：** 泛型函数里拥有绑定的 `return o?`（`own o: T?` 形参、`T?` / `T ! E` 拥有局部）及返回臂尾 `return if c { o? } else { null }` 新报 `E0211`，而同函数的 `return o` 与具体类型的 `return o?` 不报。根因是 `checkReturnConsume` / 返回臂尾在返回类型 `isViewTy` 为真时直接 `checkExpr`，落进本单新加的 `unwrap` → `copyPlace`。按 `return o` 同一套逻辑处理“`unwrap` 内层为整绑定路径”（拥有绑定 `markMoved`、非拥有报 `E0211`、保留 `D133` 失败边），补泛型正例与只读形参反例；锁定探针 `local/h02b_ret_prop_generic.jn` 返工后应 0 诊断、run 0 违例。
 - **台账：** `D359`～`D363` 本轮不追加“已验收”，复核通过后收尾；`D373`～`D375` 仍开放。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方与时间**：`agy-code`，2026-12-04（返工轮 1）
+- **返工提交**：`2436c445`（根治退回项 R1 与新增 5 条 `E0211` 语料 + `ownership_tests.ts` #19 泛型实跑）
+- **修复内容（修法性质：根本）**：
+  - [`compiler/src/verify/ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts#L2511-L2580)：抽出 `returnWholeBinding` 供 `checkReturnConsume` 整绑定返回与 `isViewTy(rt)` 分支下的直接整绑定 `unwrap`（非 `await`、非 `ToDyn` 擦除）共用，对拥有 `unique`/`shared` 绑定执行 `markMoved`、非拥有绑定报 `E0211` 并保留 `D133` 失败边 `notePlaceFailEdges`；未在 `case "unwrap"` 新增语法特判。
+  - 新增 `spec_corpus/E0211` 正例 `E0211-P28.jn`（覆盖泛型 `own o: T?` 的 `return o?`、`if` 臂尾、`match` 臂尾、`T?`/`T ! E` 拥有局部与 `catch` 恢复臂 `r2?` 及 `str?` 对照）与 4 条单分支反例 `E0211-N121.jn`～`N124.jn`（泛型只读/`mut` 形参与 `if` 臂尾及 `Id<T ! MyErr>`）；扩展 `ownership_tests.ts` #19 实跑泛型成功与空/失败路径。
+- **提交态实测摘要（`2436c445` 干净导出副本）**：
+  - 锁定探针 [`h02b_ret_prop_generic.jn`](../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h02b_ret_prop_generic.jn)：`check` **0 诊断**、`run --fn entry` **`1/1` pass（0 违例 0 泄漏）**；
+  - `node tools/regress.ts`：**46/46 通过**（`E16` 规范语料 `run 3007/3007`、`E21` 所有权 `22 passed`、`E23`/`E24` `0/0` 健全性缺陷、`E34` `capability 0`、四大真值源 0 漂移）；`--catalog`：`310/310` 一致；
+  - `patch_census`：合计 `S 72(+3)、F 27、T 9、R 272(-1)、W 125、K 41、G 11`（较首轮零增量）；
+  - 独立撤回变异 **M1c**：`E0211` `144/145`（`P28` 翻红）、`ownership_tests.ts` 翻红、`h02b_ret_prop_generic.jn` 翻红（2 条 `E0211`）；
+  - 台账：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D359` 已追加返工轨迹（仍为“已修，待验收线关闭”）。
+- **详细记录**：见 [`docs/log/tasks/T-20261203-controlflow-consume-fixes.md`](../log/tasks/T-20261203-controlflow-consume-fixes.md)。

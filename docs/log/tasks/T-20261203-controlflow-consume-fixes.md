@@ -5,7 +5,7 @@
 - **关联规范与台账**：[`core/01 §6`](../../design/specs/core/01_types.md)（第 4 条解包三分流）、[`core/02 §2.3.1 / §3.1 / §4.1 / §4.3 / §4.7`](../../design/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1 / §3.4`](../../design/specs/core/03_views_and_origin.md)、[`next/00 §3.4`](../../design/specs/next/00_syntax_and_control_flow.md)（`D96`）；关闭 [`D359`](../../ledger/compiler.md#d359)～[`D362`](../../ledger/compiler.md#d362)（4 条 🔴 Major）及连带关闭同入口 [`D363`](../../ledger/compiler.md#d363)（🟡 Minor）；本步全 `BcExpr` 审计新登记外围基线 🔴 Major [`D373`](../../ledger/compiler.md#d373)～[`D375`](../../ledger/compiler.md#d375)
 - **工作分支**：`orch/T-20261203-controlflow-consume-fixes`（对照基准 `develop`）
 - **基准 `HEAD`**：`b76fa84e`
-- **当前阶段**：🔎 自检通过，待独立验收（实现提交 `054f8a1f`；第 0 步设计卡 `a2760f6e`，人工裁定 `Q1=A` `ab08243f`）
+- **当前阶段**：🔎 自检通过，待独立验收（实现提交 `054f8a1f`，返工轮 1 提交 `2436c445`；第 0 步设计卡 `a2760f6e`，人工裁定 `Q1=A` `ab08243f`）
 
 ---
 
@@ -318,6 +318,33 @@
 - **台账更新**：[`docs/ledger/compiler.md`](../../ledger/compiler.md) 中 `D359`、`D360`、`D361`、`D362`、`D363` 已将总览表与详情卡片状态轨迹推进至“已修，待验收线关闭”（由独立验收线通过后关闭为“已验收”）。
 - **未做（明确界外，已独立建账）**：第 0 步全 `BcExpr` 审计检出的 3 条基线既有独立 🔴 Major [`D373`](../../ledger/compiler.md#d373)（`while ... is ...` 临时宿主提前释放）、[`D374`](../../ledger/compiler.md#d374)（`T?` 可选链 `OptChainExpr` 浅复制/泄漏）、[`D375`](../../ledger/compiler.md#d375)（带初值 `heap fn` `own` 捕获浅复制）仍保持“开放”，供后续波次单独立项。
 - **交接单收口**：[`docs/handoff/T-20261203-controlflow-consume-fixes.md`](../../handoff/T-20261203-controlflow-consume-fixes.md) 文末已追加 `## 完成情况汇总`（状态：`🔎 自检通过，待独立验收`）。
+
+---
+
+## 返工轮 1（处理首轮独立验收退回项 R1，提交 `2436c445`）
+
+### 1. 退回项根因与修法（修法性质：**根本**）
+
+- **退回项 R1（`D359` 泛型漏路径）**：无约束泛型函数（`fn f<T>(own o: T?) -> T?`、`fn f<T>(own o: T?, c: bool) -> T?`、`T ! E` 拥有局部）中，`T` 留在 `this.viewParams` 内导致 `isViewTy(curRet)` 为真；`checkReturnConsume` 与 `checkReturnArmTail` 在 `if (!skipView && this.isViewTy(rt))` 直接 `checkExpr(value)`，落入 `case "unwrap"` 的 `copyPlace` 判定，使拥有绑定的 `return o?` 与返回壳臂尾 `return if c { o? } else { null }` 误报 `E0211`。
+- **修法（[`ownership_checker.ts:2511-2580`](../../../compiler/src/verify/ownership_checker.ts#L2511-L2580)）**：
+  - 抽出共用辅助 `returnWholeBinding(value, path, span)`：与 `return o` 共用同一套整绑定返回消费判定（`b.state === "moved"` 报 `E0201`；`unique`/`shared` 非拥有报 `E0211`、拥有调用 `markMoved(b)`；随后调用 `notePlaceFailEdges(value)` 保留 `D133` 失败边）；
+  - 在 `checkReturnConsume` 的 `if (!skipView && this.isViewTy(rt))` 分支内，对直接解包整绑定路径（`value.kind === "unwrap" && value.await !== true && this.toDyn(value) === null && (value.inner.kind === "ident" || value.inner.kind === "self")`）先调用 `returnWholeBinding`，保持栈 `dyn` 擦除（`toDyn !== null`）与混凝土视图（`str?` 为 `trivial`）原样放行，且不在 `case "unwrap"` 里按语法形状新增特判。
+
+### 2. G2 先红后绿与正交覆盖（`2436c445`）
+
+| 新增用例 | 覆盖内容 | 编码前（`65dcd9b2` 红灯） | 编码后（`2436c445` 全绿） |
+| :--- | :--- | :--- | :--- |
+| `E0211-P28.jn` | 泛型 `own o: T?` 的 `return o?`、`if` 臂尾、`match` 臂尾、`T?` 拥有局部、`T ! E` 拥有局部 `return r?`、`catch` 恢复臂 `r2?` 与 `str?` 正例 | `E0211` `144/145`（多 `E0211`） | **`145/145` 通过** |
+| `E0211-N121.jn`～`N124.jn` | 泛型只读 `o: T?`（直接 / `if` 臂尾）、`mut o: T?`、只读 `Id<T ! MyErr>` 单分支反例 | 报 `E0211` | **均报 `E0211`（不能把借用的 o/r 当作拥有值返回）** |
+| `ownership_tests.ts` #19 | 上述 5 个泛型返回函数在 `Res`（`heap i64`）上成功与 `null`/错误路径全量实跑 + `checkSrcDiags === 0` | 失败（5 条 `E0211`） | **`22/22` passed（0 违例 0 泄漏）** |
+| `h02b_ret_prop_generic.jn` | 验收锁定探针（`docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h02b_ret_prop_generic.jn`） | `check` 2 条 `E0211` | **`check` 0 诊断、`run --fn entry` `1/1` pass** |
+
+### 3. 提交态实测与撤回变异（基于 `2436c445` 干净导出副本）
+
+- `node tools/regress.ts`：**`46 / 46` 项全部通过**（`197.9s`；`E16` 规范语料 `3029` 条 `run 3007/3007` 通过、`E21` `22 passed`、`E23` `0/0` 健全性缺陷、`E24` `0/0` 健全性缺陷、`E34` `capability 0`、`E36` `0` 冲突、四大真值源 0 漂移）；
+- `node tools/regress.ts --catalog`：**出处 `310` 个 ID，清单 `310` 个 ID，一致**；
+- `python3 docs/tests/patch_census.py`（对比 `develop`）：**合计 `S: 72 (+3)`、`F: 27`、`T: 9`、`R: 272 (-1)`、`W: 125`、`K: 41`、`G: 11`**（相对首轮实现 `054f8a1f` 零新增标记）；
+- **独立撤回变异 M1c**（在导出副本上仅禁用 `isViewTy` 下的整绑定 `unwrap` 复用分支）：`spec_corpus --only E0211` `144/145` 翻红（`E0211-P28` 多 `E0211`）、`ownership_tests.ts` 翻红、`h02b_ret_prop_generic.jn` 翻红（2 条 `E0211`）。
 
 ---
 
