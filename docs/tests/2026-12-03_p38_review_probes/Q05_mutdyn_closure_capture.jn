@@ -1,0 +1,19 @@
+// expect: -
+// run: bad=STALE_REF
+// P-38 红队：闭包捕获 mut dyn 后，闭包存活期内外层仍经原绑定写（对照提案规则 5.3）
+trait Tw { fn peek(self) -> []i64; fn wipe(mut self) -> i64 }
+impl Tw for Vec<Vec<i64>> {
+  fn peek(self) -> []i64 { return self[0].as_slice() }
+  fn wipe(mut self) -> i64 { var e: Vec<i64> = Vec.new(); self[0] = own e; return 0 }
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val d: mut dyn Tw = outer
+  val cb = fn[d]() -> i64 { return d.wipe() }
+  val ev: []i64 = d.peek()
+  cb()
+  return ev[0]
+}

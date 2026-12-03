@@ -289,3 +289,209 @@ pub fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
 | **`P38-Q6`** | 用户扩展 Trait：`impl Ext for []T` 的只读方法能否在 `m: mut []T` 上直接点调用 | **A（推荐）**：**允许**——`mut []T` 经单向降级可调用 `[]T` 上的所有只读 `self` 方法（含内建方法与扩展 Trait 只读方法），`mut []T` 专属 `impl` 优先；避免 `std.slice` 把每个只读方法写两遍<br>**B**：严格不回退，要求显式写 `m.as_slice().ext_fn()` | **选 A** |
 | **`P38-Q7`** | 可空可变切片的单向降级 `mut []? T ⪯ []? T` | **A（推荐）**：**允许**（与 `S ⪯ T ⇒ S? ⪯ T?` 的 `core/01 §1.4` 通用规则一致）<br>**B**：禁止，须先窄化再降级 | **选 A** |
 | **`P38-Q8`** | 与 Wave 3 `S2.8-Z` 及 `std` Wave 1A 的排期衔接 | **A（推荐）**：**抢在 `S2.8-Z` 正式升格、`v0.2` 净版规范 `Spec-Clean` 与 `std` Wave 1A 之前落地 `P-38`**（并行推进 `D352`～`D362` 红牌清障），一次性把净版规范与标准库建在显式 `[]T` / `mut []T` 地基上<br>**B**：先按旧 `[]T` 补 `D367` 方案 A 升格 `S2.8-Z`，`P-38` 推迟至 `v0.3` | **选 A**（现在是成本最低的唯一黄金窗口） |
+
+---
+
+## 附录 A：独立红队评审报告（claude-acceptance，2026-12-03）
+
+- **评审人：** `claude-acceptance`（非提案作者），交接单 [`T-20261203-p38-mut-slice-redteam-review`](../../../handoff/T-20261203-p38-mut-slice-redteam-review.md)
+- **依据：** [规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步（独立评审 + 四张微矩阵边界预扫）
+- **基线：** `develop` @ `62df1396`（含本提案 `0dd2aa1c`）；评审在独立 worktree 分支 `T-20261203-p38-mut-slice-redteam-review` 上做，未改任何现行规范卷、真值源、生成物、编译器源码或语料。
+- **实测探针：** [`docs/tests/2026-12-03_p38_review_probes/`](../../../tests/2026-12-03_p38_review_probes/)（16 个 `Q*.jn`，复跑：`bash docs/tests/2026-12-03_p38_review_probes/run_probes.sh .`，提交态 16/16 与头部 `expect` / `run` 一致，退出码 `0`）。`mut []T` 尚不能解析，所以探针用现行 `mut dyn` 代替——提案 §1.1、§3.3 规则 2、§7.1 都说要“完全复用 `mut dyn` 的 `exclusiveHit`”，`mut dyn` 现状就是 P-38 打算沿用的地基。
+
+### A.1 总体结论：需修订后再拍板（建议出 `v2`）
+
+**方向认可。** 把“窗口能否重绑”和“能否经窗口写元素”拆成两个正交维度，让 `[]T` 恒只读、`mut []T` 独占可写，是 `D233` / `D335` / `D337` / `D367` / `AF1` 连环复发的正确根因方向，符合铁律 5 的结构方案要求。`Q1`、`Q2`、`Q5`、`Q6`、`Q7` 的推荐项本评审同意。
+
+**但当前文本不能拍板。** 提案把健全性押在“复用 `mut dyn` 的独占锁”上，而实测表明 `mut dyn` 的独占锁只锁宿主、**不锁独占视图绑定本身**：经独占视图派生、复制、返回、闭包捕获、泛型转手出来的第二条路径都不受约束，6 个探针 `check` 零诊断、`jrt` 报 `[STALE_REF]`（B1、B2）。规则 3 的 `{m} ∪ Origin(m)` 方向对，但只写了直接绑定这几种情况，返回、闭包、泛型、`dyn` 转发、`FlowImpl` 这几条通道仍是“映射后的调用方源”即拍平语义，落地后会原样重现这些漏洞。
+
+| 级别 | 条数 | 编号 |
+| :--- | :-: | :--- |
+| **Blocker** | 2 | B1 独占性缺少承载者（借链令牌未定义，`mut dyn` 基线实测 6 处漏洞）；B2 写权随类型走 + 泛型替换可复制独占视图 |
+| **Major** | 7 | M1 借链与存储 Origin 混用致 `E0207`/`E0203` 误拒；M2 `splitGroup` 欠定义且多余；M3 `!ro`/`!ef` 删除清单不全、S4 选项 a 与拆分解构冲突；M4 `Q3=3A` 与 `mut dyn` 调用点规则不同构、`arena(mut) []T` 派生值成二等值；M5 词法锁摩擦未量化；M6 `jrt` 无法独立检出独占违例；M7 影响面与 `std` 迁移清单低估 |
+| **Minor** | 9 | m1–m9 |
+
+**另需登记的基线既有缺陷（建议）：** B1/B2 列出的 `mut dyn` 漏洞（探针 Q01、Q01c、Q01d、Q02、Q04、Q05、Q11）与 P-38 无关，**现行规范和编译器就有**，属于新检出的 🔴 Major。按交接单范围本评审没有改台账，建议用户确认后在 [`docs/ledger/compiler.md`](../../../ledger/compiler.md) 领号登记，并决定是否并入 P-38 一起关闭（见新增 `Q9`）。
+
+### A.2 现状断言复测
+
+| 提案断言 | 复测结果 |
+| :--- | :--- |
+| §1.2-1 `D367` 探针 `check` 零诊断、`run --fn bad` 报 `[STALE_REF]`（`:8:10`） | ✅ 复现（`62df1396`） |
+| §1.2-2 `E0106-N86` 报 `E0106`，修复建议同时给出 `.as_mut_slice()` 与 `var s` 两条路 | ✅ 复现 |
+| §1.2-2 `E0106-P26` 零诊断 | ✅ 复现 |
+| §1.2-3 `E0106-N4` 报 `E0106`“被 `d` 独占借用” | ✅ 复现；同时说明锁是**词法**的——`d.shrink()` 已是 `d` 的末次使用，之后读 `s` 仍报错（与 M5 相关） |
+| §1.2-4 语料计数：`mut <id>: []` 41 处、`new stack` 43、`arena(mut) []` 45、`as_slice`/`as_mut_slice` 106 个文件 | ⚠️ 前者实测 **42 处 / 34 个文件**，其余三项一致；且只数了 `spec_corpus/`，见 M7 |
+| §1.1 “`mut dyn` 创建即对宿主施加 `MutBorrowed` 双向独占锁”（`ownership_checker.ts:3462`） | ✅ 行号对；但锁只覆盖宿主，**不覆盖 `mut dyn` 绑定自身**（B1） |
+| §3.1-3 `fn(mut []T)` 与 `mut dyn` 共用 `rd_parser.ts:877` 前瞻规则 | ✅ 行号对；`mut []` 需 LL(3)（m6） |
+| `Q3` “`mut []T` 与 `mut dyn` 100% 同构”、可复用 `paramEffMode` | ❌ 现行 `mut dyn` 形参的调用点**必须写 `mut`**（Q03：`use1(s)` → `E0106`“调用 mut 形参 d 必须写 mut”；`paramEffMode` 在 `ownership_checker.ts:4430` 把 `mut dyn` 形参折算成 `mut` 模式）。`3A` 恰好与之相反（M4） |
+| §3.1、§6 第 8 行 `cur = cur[1..]` | ❌ 现行文法 `RangeExpr = BitOrExpr , [ ( ".." \| "..=" ) , BitOrExpr ]`（next/00 附录 A），上界必填；Q07b 报 `E0105`（m1） |
+
+### A.3 Blocker
+
+#### B1：独占性缺少承载者——“借链令牌”未定义，所借鉴的 `mut dyn` 基线实测 6 处漏洞
+
+**机制证据。**
+
+- `ownership_checker.ts:2670`：标识符的来源直接拍平为绑定的 `Origin`（`for (const t of b.origin) out.add(t)`）。从视图 `x` 再派生的视图，`Origin` 里只有宿主令牌，**没有 `x` 本身**。
+- [core/03 §3.1](../core/03_views_and_origin.md) 第 2 条（L123）明文规定：源表达式已是 `dyn` / `mut dyn` 时“按值转发其胖指针（`Origin(d)` 保持不变，不叠加 `PlaceRoot(d)`）”。规范本身就允许 `mut dyn` 被复制。
+- `exclusiveHit`（`:3462`）只检查“当前访问的绑定是否被某个 `mut dyn` 的 `Origin` 点名”。宿主被点名，独占视图绑定本身从不被点名。
+
+**实测（全部 `check` 零诊断）：**
+
+| 探针 | 写法（`d: mut dyn Tw = outer`） | `jrt` |
+| :--- | :--- | :--- |
+| [Q01c](../../../tests/2026-12-03_p38_review_probes/Q01c_mutdyn_single_peek_wipe.jn) | `val ev = d.peek(); d.wipe(); ev[0]`（只有一个独占视图，经它派生的只读视图不冻结它） | `[STALE_REF]` |
+| [Q01d](../../../tests/2026-12-03_p38_review_probes/Q01d_mutdyn_copy_alias_noview.jn) | `val d2: mut dyn Tw = d; d.wipe(); d2.wipe()`（两个同源独占视图并存） | 无故障（违例本身无法被 `jrt` 发现，见 M6） |
+| [Q01](../../../tests/2026-12-03_p38_review_probes/Q01_mutdyn_copy_alias.jn) | `val d2 = d; val ev = d.peek(); d2.wipe()` | `[STALE_REF]` |
+| [Q04](../../../tests/2026-12-03_p38_review_probes/Q04_mutdyn_return_flatten.jn) | `fn pass(d: mut dyn Tw) -> mut dyn Tw { return d }`；`val d2 = pass(mut d); val ev = d2.peek(); d.wipe()` | `[STALE_REF]` |
+| [Q05](../../../tests/2026-12-03_p38_review_probes/Q05_mutdyn_closure_capture.jn) | `val cb = fn[d]() -> i64 { return d.wipe() }; val ev = d.peek(); cb()` | `[STALE_REF]` |
+| [Q11](../../../tests/2026-12-03_p38_review_probes/Q11_generic_id_mutdyn.jn) | `fn id<U>(x: U) -> U`；`val d2 = id(d); val ev = d2.peek(); d.wipe()` | `[STALE_REF]` |
+
+**对 P-38 的影响。** 规则 3 给 `val r: []T = m`、`val sub = m.slice_mut(…)`、`m[0].as_slice()` 写了 `Origin = {m} ∪ Origin(m)`，方向正确，但：
+
+1. §4 第 5 条跨函数返回写的是“将**映射后的调用方源**锁定为 `MutBorrowed`”。按现行 `FlowImpl` 映射，结果就是拍平后的宿主，等同 Q04：`fn keep(s: mut []T) -> mut []T { return s }`，`val k = keep(m)` 后 `m` 与 `k` 同时可写。
+2. 规则 5.3 说闭包“与 `fn[mut x]` 同口径”，可是现行 `fn[x]` 捕获视图时复制的就是拍平后的 `Origin`，等同 Q05。
+3. `dyn` 转发（`val d: mut dyn Tr = m` 之后再 `val d2 = d`）、`FlowImpl.dests` 出参（`fn stash(s: mut []T, mut out: mut []T) { out = s }`）、`FlowContract` 跨模块元数据、`?` / `catch` / `if` / `match` 合流，提案都没提到。
+4. §7.1 的检查器触点只写了“泛化 `exclusiveHit` 至 `isExclusiveViewTy`”。只做这一项，`mut []T` 会完整继承上表全部漏洞；`!ef` 删除后（M3），`val ev = m[0].as_slice(); sort(m)` 一类写法也会重新放行。
+
+**修复建议（`v2` 必写）：**
+
+- **(a) 借链令牌。** 每个独占视图绑定 `x` 有一个 `loan:x@seq` 令牌。凡是从 `x` 派生、复制或转手出来的值，在其 `Origin` 中加入 `loan:x`（不论是只读降级还是独占重借），并保留 `x` 的存储令牌。`exclusiveHit` 与冻结判定同时认存储令牌和借链令牌。
+- **(b) 流向分类表。** 对独占类型（含包含独占视图的元组、可空、错误联合）的每一种语法流向逐行规定：是“独占重借”（来源须 `Alive`，派生后来源进入 `MutBorrowed`）还是“共享重借”（来源进入 `FrozenByView`），以及加哪些令牌。流向至少包括：绑定初始化、赋值、元组字面量分量、传给 `mut []T` / `[]T` / 泛型 `U` 形参、`return`、`dests` 出参、闭包捕获、`dyn` / `mut dyn` 擦除与转发、各种合流。`FlowImpl` / `FlowContract` 要记录每条返回边是哪个形参的重借，调用点据此映射为 `loan:实参绑定 ∪ Origin(实参)`。
+- **(c) 同批修 `mut dyn`。** core/03 §3.1 第 2 条“按值转发”改为“独占重借”，使 `mut dyn` 与 `mut []T` 共用同一套令牌；否则就不能说“完全复用”，§1.1 引用的“已验证范式”也不成立。
+
+#### B2：写权随类型走 + 泛型替换 → 在只读形参位上复制出多份独占视图
+
+**实测。** [Q02](../../../tests/2026-12-03_p38_review_probes/Q02_mutdyn_generic_dup.jn)：`fn twice<U>(f: fn(U, U) -> i64, u: U) -> i64 { return f(u, u) }`，`fn both(a: mut dyn Tw, b: mut dyn Tw)`，`twice(both, d)` → `check` 零诊断、`jrt` `[STALE_REF]`。[Q08](../../../tests/2026-12-03_p38_review_probes/Q08_generic_explicit_mut_arg.jn) 说明 `id<mut dyn Tm>(d)` 能显式实例化。[Q13](../../../tests/2026-12-03_p38_review_probes/Q13_mutdyn_generic_dup_tuple.jn) 说明泛型体内 `(x, x)` 会被 `E0211` 拦下（不透明 `U` 按可能的 `UniqueMove` 处理），但“同一只读形参传两次”与 `return x` 不会被拦。
+
+**根因。** P-38 把写权放进类型（`s: mut []T` 是默认模式形参却可写）。泛型体对不透明 `U` 的检查是“只读借用任意多次都合法”，代入 `U = mut []T` 后，这两次只读借用就成了两份可写独占视图。`fn(mut []T, mut []T)` 这类函数类型同样可以被推断为 `fn(U, U)`。
+
+**修复建议。** 首版禁止 `IsExclusiveView` 类型作泛型实参（含推断），按隐式约束 `¬IsExclusiveView` 报 `E0515`。函数类型 `fn(mut []T)` 的形参位不是泛型实参，不受影响。`mut dyn` 同批适用（Q08 写法将被拒），见新增 `Q10`。微矩阵 2“满足 `Eq`/`Ord`/`Hash`（当 `T` 满足）”要相应改写：`<T: Eq>` 已无法以 `mut []T` 实例化，而且 next/01 L99 本来就禁止给 `mut dyn` 自动合成 `Eq`/`Hash`。
+
+### A.4 Major
+
+#### M1：借链与存储 `Origin` 混为一谈 → `E0207` / `E0203` 误拒，典型游标推进写法被拒
+
+规则 3 把局部绑定 `m` 直接放进 `Origin`，而微矩阵 3 的 `E0207` 判据是 `Origin(v) ∩ Locals(B) ≠ ∅`。于是：
+
+- `fn head(s: mut []T) -> []T { val m: mut []T = s.slice_mut(0, 1); m[0] = 1; return m }`：`Origin = {m, in:s}`，`m ∈ Locals` → 按提案自己的规则报 `E0207`，但实际内存安全（存储根是调用方的宿主）。
+- 规则 3.4“若 `m2` 声明晚于 `m`，报 `E0203`”是同一个混淆。经典游标推进写法 `var cur = v.as_mut_slice(); while … { val (h, t) = cur.split_at_mut(1); h[0] = 0; cur = t }`，`t` 声明晚于 `cur` → `E0203`。自重绑豁免又只认字面上的 `m = m.slice_mut(…)`，这条写法无路可走。
+- `var m = v.as_mut_slice(); val r: []T = m; m = w.as_mut_slice()`：覆写 `m` 的头并不影响 `r`（`r` 指向 `v` 的缓冲），但“冻结期禁重赋值”会拒绝。属于完备性问题。
+
+**建议。** 借链令牌只用于锁，不参与逃逸（`E0207` / `E0328`）和寿命先后（`E0203`）判定；出借绑定死亡时它的借链令牌直接失效，宿主由存储令牌继续锁住。规则 3.4 改写成通用替换规则：`x = e` 时 `Origin(x) := Origin(e)` 去掉 `loan:x`。`cur = t`（`t` 是 `cur` 借链上的后代）按“转移”处理：`t` 置 `Moved`，`cur` 继承 `t` 的存储来源。见新增 `Q11`。
+
+#### M2：`splitGroup` 欠定义，而且在正确的令牌模型下是多余的
+
+- 规则 4 只写了“组内不同分量互不冲突，但各自派生的子切片共享同一 `Origin`”，没有数据模型。现行调用点预约中，`mut` 实参只预约位置本身（`borrowRoots`，`ownership_checker.ts:3513`，来源令牌只在只读实参时并入，`:3530`），各键只有绑定名，不带路径。
+- 按 B1 的借链令牌，`l`、`r` 各自只带 `loan:m` 与存储令牌，互相不点名，`merge(l, r)`、`l[0] = …; r[0] = …` 自然不冲突；`g(l, l)` 是同一个键，冲突；读写 `m` 被两者的 `loan:m` 命中。**不需要组号。**
+- 健全性应该靠一条不变式而不是组号：**I-Disjoint——两个同时存活、且不在同一借链上的独占视图互不相交。** 它由两处建立：①内建 `split_at_mut` 的 `requires`；②元组 / 结构字面量的同级规则（分量 k 带 `loan:m` 后，后续分量再用 `m` 报 `E0106`）。有了它，用户在 `split_at_mut` 之上写的 `split_first_mut`、`chunks` 类包装函数返回元组也是健全的（被调方造不出重叠元组），`std.slice` 不必把所有拆分原语都做成内建。
+- 不解构直接 `g(t.0, t.1)`：预约键不带路径，会误报 `E0106`。要么改成路径敏感的键，要么在规范里写明“须先解构”。
+- `@builtin(…, ret_view = "selfIn")` 表达不了“两个分量互不相交”。如果保留内建特判，需要在 next/09 属性注册表或 `builtin` 表里登记（单一真值源）。
+
+#### M3：`!ro` / `!ef` 删除清单不完整，S4 选项 a 与拆分解构直接冲突（攻击面 ⑤）
+
+逐项核对现行全部来源：
+
+| 来源（`ownership_checker.ts`） | 现职责 | P-38 后 |
+| :--- | :--- | :--- |
+| `:1012` 复合视图宿主形参 `in:p!ro` | 元组 / 结构里的 `[]T` 只读 | `[]T` 部分可删（类型已只读）；含 `mut []T` 的元组形参**不得**再打 `!ro` |
+| `:1771` 模式解构 / 借用绑定 | S4 选项 a：从复合值解构出的视图一律只读 | [Q06](../../../tests/2026-12-03_p38_review_probes/Q06_tuple_destructure_ro.jn) 实测 `val (l, r) = t; l[0] = 10` 现报 `E0106`。规则 4 依赖拆分后可写，**必须对独占视图分量撤销 S4 选项 a**，core/02 §3.5“结构体/元组内 `[]T` 字段强制只读”同步改写。[Q12](../../../tests/2026-12-03_p38_review_probes/Q12_mutdyn_tuple_dup_literal.jn) 说明解构出的 `mut dyn` 绑定是 `val`，`mut self` 方法报 `E0106`；还要规定解构绑定的可写性：写元素靠类型，重绑头才需要 `var` |
+| `:2701` 字段投影 `w.s` | 视图字段只读 | 可删；[Q09](../../../tests/2026-12-03_p38_review_probes/Q09_struct_slice_field.jn) 实测结构体 `[]T` 字段现行合法，`Q4A` 只禁 `mut []T` 字段，这种不对称要在规范里写明理由 |
+| `:2743` `[N][]T` 单元素 | `!ro!ef` | 可删（类型） |
+| `:3764` `as_bytes` | 恒只读 | 可删（返回 `[]u8`） |
+| `:4085` `checkOriginWritable` 整体 | `D233` 权限跟随主体 | 对切片可整体替换为类型判定，但它还承担四项**非切片**职责，必须逐项迁出：①只读 guard `borrow T` 不可经视图写（next/05 §4.1），改成要求经只读 guard 投射调用 `as_mut_slice(mut self)` 时被接收者检查拒绝；②arena `get()` 与 `get_mut()` 的读写之分，改为由返回类型区分；③`new stack` 的 `local:<stack>` 根，改为返回 `mut []T`；④`String` / `str` 不可变。另外 `isMutableViewTy`（`:4073`）现行也把普通 `dyn` 算作可写视图，`dyn` / `mut dyn` 嵌在复合值里的读写规则要单独论证 |
+| `!ef`：`:2750` / `:2909` 切片单元素、`:2743`、`:1812` `for` 元素、arena guard 绑定、`FlowImpl.retEf` / `destsEf` | 跨别名元素冻结 | **只有在 B1 借链令牌落地后才能删。** 否则 `val ev = m[0].as_slice(); sort(m)` 正是 Q01c 的翻版 |
+
+结论：`!ro` / `!ef` 对切片部分可以全删，但前提是 B1 落地，并且上表四项非切片职责迁出、S4 选项 a 撤销。`Vec` / `[N]T` / `SlotBuf` 单元素下标、`for x in outer`、`str.as_bytes()`、结构体视图字段 `w.s` 这几条路径在上述前提下都由“宿主须 `Alive` 才能取 `as_mut_slice`”加类型只读覆盖，不再依赖标志。
+
+#### M4：`Q3=3A` 与 `mut dyn` 现行调用点规则不同构；`arena(mut) []T` 派生的 `mut []T` 成二等值
+
+- Q03 实测：`mut dyn` 形参现行要求调用点写 `mut`。`3A` 让 `mut []T` 不写，两者相反，提案却称“同构”。建议明确统一原则：**调用点 `mut` 只对应形参的 `ParamMode mut`（交出可重绑的位置），或者“从非独占位置隐式擦除为 `mut dyn`”（独占借用凭空产生，需要标出被借位置）；值本身已是独占视图类型（`mut []T`、已擦除的 `mut dyn` 值）时，传给同类形参不再标注。** 按这条原则，`3A` 成立，`mut dyn` 只需把“传已擦除的 `d`”一并改为不写 `mut`。
+- `E0325`（arena 整段可写切片禁以 `mut` 交出）现行只在 `checkArg` 的 `mut` 实参分支里触发（`:4502`）。`3A` 之后调用点没有 `mut`，触发条件只能改成“把 arena 派生的 `mut []T` 传给 `mut []T` 形参”。这样同一个静态类型 `mut []T` 的能力会随来源不同而不同：`sort(m)` 对 arena 来源报错，对 `Vec` 来源放行。这个差别还会经泛型、`FlowImpl` 外泄，只读降级时又带 `W0306`。提案只写了“维持 `E0325`”，没说怎么维持。见新增 `Q13`。
+
+#### M5：词法寿命锁 + `drop` 不可用 → 摩擦显著上升，提案未量化
+
+[core/02 附录 A](../core/02_ownership_and_borrowing.md)“借用终点”一行：规范基线是词法作用域，放宽到末次使用须走规范追认。`E0106-N4` 实测证实 `mut dyn` 锁是词法的。`drop m` 也用不了：按 `drop` 提案，对无可释放内容的值报错。于是 `val m = v.as_mut_slice(); sort(m); v.push(1)` 在整个块内被拒，只能套内层块；而现行 `E0106-P26` 的同类写法是放行的。`as_mut_slice` 绑定是 P-38 的主力新写法，这是 A 维度的主要代价，§2 只提到“须写 `m.len()`”。建议在 `Q14` 里拍板寿命口径，并要求 `P38-1` 在语料迁移时统计被迫加内层块的处数，作为是否追认末次使用的实测依据。
+
+#### M6：`jrt` 无法独立检出独占违例，SOP“每类违例 `jrt` 独立检出”未满足
+
+[Q01d](../../../tests/2026-12-03_p38_review_probes/Q01d_mutdyn_copy_alias_noview.jn)：两个同源独占视图并存且都写，`check` 零诊断，`jrt` 也无故障，因为没有发生释放。微矩阵的 `jrt` 列只写了 `[STALE_REF]`，而它只能发现下游的释放。§2 C 维度又承诺 C99 后端对 `mut []T` 形参用 `restrict`：检查器漏掉的别名在 C99 下是静默 UB，`jrt` 预言机和 fuzz 都发现不了。建议 `jrt` 增加“独占代际”检测：缓冲区间上维护借用标签栈，每次 `mut []T` 创建或重借压入新标签，经已弹出标签访问即报新故障（如 `EXCLUSIVE_VIOLATION`，在 next/08 登记）；`E46` / fuzz 纳入。可作为 `P38-2` 交付，见新增 `Q16`。
+
+#### M7：影响面低估，`std` 迁移清单缺失（攻击面 3）
+
+- `spec_corpus/` 之外，`library/`、`compiler/tests/runtime`、`benchmarks/` 与 `core/`、`next/`、`surface/` 规范卷里还有 **89 处** `mut <id>: []` 写法（库、运行期测试与基准涉及 16 个文件，其余在规范卷），§1.2 与 §7.1 都没有计入。
+- 语料中 **15 处 `impl … for []T`**，其 `mut self` 方法含义会分裂：`E0106-N4` 的 `shrink(mut self) { self = self[0..0] }` 是重绑头，`Slice<T>.swap(mut self, …)`（`scalars.jni:1362`）是写元素。§7.1 没有提到这类迁移。好消息是：现存语料与库中 `fn(mut []` 函数类型写法为 **0 处**，`fn(mut []T)` 的解析含义翻转不会让现有代码静默变义。
+- [`std` 模块接口清单](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) `v2` 中至少 18 个签名用 `mut s: []T` 表达“写元素”：`std.slice` 的 `reverse` / `rotate_left` / `rotate_right` / `fill` / `copy_from_slice` / `sort_unstable*` / `sort*`，`std.rand` 的 `Rng.fill_bytes` / `shuffle`，`std.codec` hex / base64 的 `encode_into` / `decode_into` 与 varint 的 `encode_u64`，`std.io` 的 `Read.read(mut self, mut buf: []u8)`；另有 `char.encode_utf8(self, mut dst: []u8)`（`scalars.jni:1323`）。这些都要改成 `s: mut []T`，按 `3A` 调用点也不再写 `mut`。`std.fmt` 现有清单没有写切片的签名，不受影响。`std.slice` 还需要定下 `split_at_mut`、`split_first_mut`、`chunks_mut` 由谁提供（按 M2，后两者可写成库函数）。建议把接口清单改版列为 `P38-1` 的同批交付物。
+
+### A.5 Minor
+
+- **m1** §3.1 第 4 条与 §6 第 8 行的 `cur = cur[1..]` 不能解析（Q07b `E0105`，上界必填），违反[经验教训](../../../rules/lessons.md)第 9 条；改为 `cur[1..cur.len()]` 或 `cur.slice(1, cur.len() - 1)`。
+- **m2** 微矩阵 1 `own s: mut []T` 一格写“报 `W0203`（空操作）**或**改为按 `mut []T` 传参”，规则没定。建议沿用 `D114`：`W0203` 空操作，按独占重借传参（新增 `Q15`）。
+- **m3** 微矩阵留有空白格：矩阵 1 `own` 列两格“—”、矩阵 2 泛型约束行 `jrt` 列“—”、矩阵 4 可见性行 `jrt` 列“—”，不符合 SOP“每张无空白格”。
+- **m4** `Q2` 选项 B“保留兼容过渡期”与铁律 3 / SOP §3 第 3 步“同批切换、不留中间态”冲突，不是合法选项，建议删除。
+- **m5** 没写 `IsExclusiveView` 对元组、可空、错误联合的传染，也没写“复制含独占视图的复合值 = 重借”（例如 `val t2 = t`，`t: (mut []T, i64)`）。
+- **m6** 文法细节：`FnTypeParam` 的前瞻要区分 `mut [ ]`（类型 `mut []T`）与 `mut [ N ]`（`ParamMode mut` + 定长数组），需 LL(3)，`rd_parser.ts:877` 的 `isMode` 条件要相应扩展；`new mut []T …` 作类型头应明确拒绝；`impl Ext for mut []T` 的 `implEntityKey` / `typeKey` / `showType` 必须带 `mutable` 位，防止与 `[]T` 撞键。[Q07](../../../tests/2026-12-03_p38_review_probes/Q07_fntype_paren_and_double_mut.jn) 实测 `fn(mut ([]i64))`、`fn(mut mut dyn Tm)` 现行均能解析，[Q08](../../../tests/2026-12-03_p38_review_probes/Q08_generic_explicit_mut_arg.jn) 实测 `Pair<mut dyn Tm, i64>`、`type MD = mut dyn Tm`、表达式位 `id<mut dyn Tm>(d)` 均能解析，说明 `mut` 开头的类型在这些位置没有既有歧义。
+- **m7** `E0106_READONLY_PARAM_MUTATION` 用来报“独占借用期内只读访问”名不副实。沿用 `mut dyn` 先例可以接受，建议至少在文案里区分。
+- **m8** §1.2 的计数 41 应为 42（见 A.2）。
+- **m9** `slice_range_mut(i..j)`（`Q5` 备注）要把 `Range` 值当实参，可行性没有论证。建议首版只提供 `slice_mut(start, len)`。
+
+### A.6 攻击面逐项答复（交接单 §2）
+
+| 攻击面 | 结论 |
+| :--- | :--- |
+| **1 文法** `mut []T`、`mut []? T`、`mut []T?`、`fn(mut []T)`、`fn(mut ([]T))`、`fn(mut mut []T)`、`type A = mut []T`、`val m: mut []T`、`Pair<mut []i64, i64>`、`impl Ext for mut []T` | 无 LL(k) 歧义：类型位与表达式位分离，`mut` 开头的类型在泛型实参、别名、函数类型位现行都能解析（Q07、Q08）。需补的是 m6 的 LL(3) 条件、键位带 `mutable`、`new` 类型头拒绝。`mut []T?` 沿用 `W0304` 即可 |
+| **2① 重借与合流** `if c { m1 } else { m2 }`、`var sub = m1; sub = m2`、循环 | 有借链令牌时：合流取并，`m1` 与 `m2` 同时被锁（保守、健全）；重赋值后 `Origin` 按流替换，`m1` 解锁（健全）；循环头取并，`m1` 在循环内保持锁定。没有令牌时（现行拍平），这一切都不成立（B1）。规则 3.4 的 `E0203` 判据会误拒（M1） |
+| **2② 自重绑** `m = f(m)`、`m = m.slice_mut(1, n)` 在 `if` / `while` 中、`m = pick(m, m2)` | 用 M1 的替换规则统一处理：去掉 `loan:m`，保留 `loan:m2`。现行文本只认字面上的自重绑，`m = f(m)` 与经 `split_at_mut` 推进都无章可循 |
+| **2③ `split_at_mut`** 再拆 `l`、`rl: []T = l` 后 `g(rl, r)`、`return (l, r)`、`if c { l } else { r }`、`g(l, l)` | 有借链令牌时：再拆形成 `loan:l` 链、与 `r` 无关（健全）；`g(rl, r)` 不冲突（正确，二者不相交）；`return (l, r)` 由 I-Disjoint 保证健全；合流后同时锁 `l`、`r`；`g(l, l)` 同键报 `E0106`——前提是 `paramEffMode` 扩展到 `mut []T` 类型形参（M4）。`splitGroup` 可删（M2） |
+| **2④ `3A` 与间接调用** 函数值、`dyn`、泛型 `<U>` | 函数值：预约按被调类型的形参类型判定即可，健全。泛型：**不健全**（B2，Q02、Q11），须禁止独占视图作泛型实参。`id<U>` 传 `m`：按 B2 方案报 `E0515` |
+| **2⑤ 删 `!ro` / `!ef`** | 见 M3 表：前提是 B1 落地、四项非切片职责迁出、S4 选项 a 撤销 |
+| **2⑥ 闭包** `fn[m]`、`cb(); cb()`、`fn[r, m]`、闭包体借元素视图后再写 | `fn[m]` 须按独占重借处理，闭包值的 `Origin` 加 `loan:m`；现行拍平捕获即 Q05 漏洞。`cb(); cb()` 无问题。`fn[r, m]`：`r` 带 `loan:m`（共享），独占捕获 `m` 时 `m` 已被冻结，报 `E0202`（正确）。外层写 `m` 被闭包的 `loan:m` 拦下；闭包体内照过程内规则处理 |
+| **3 存量与 `std`** | 见 M7 |
+
+### A.7 四张微矩阵逐格核查
+
+| 矩阵 | 格 | 核查 |
+| :--- | :--- | :--- |
+| 1 | 函数形参 × 三态 | 默认 / `mut` 两列需补借链令牌（B1）与调用点原则（M4）；`own` 列规则未定（m2），`jrt` 列两格空白（m3） |
+| 1 | 内建只读 / 写方法 | ✅（降级经 `loan:m` 冻结 `m`）；写方法接收者的预约方式要写明（`3A` 下没有 `mut` 标注，应按接收者类型 `mut []T` 预约） |
+| 1 | 用户扩展 Trait | `impl Ext for []T` 的 `mut self`（重绑头）方法不能回退到 `m: mut []T` 上（会把只读切片头写进 `mut []T` 槽）；`Q6` 回退只能限定于只读 `self` |
+| 1 | 自动脱壳 | ✅ |
+| 2 | 可空提升 | ✅；`if opt is some(m)` 窄化后 `m` 应带 `loan:opt` |
+| 2 | 错误传播 | 合流要按借链令牌取并（B1）；`arena(mut) []T.get_mut()` 来源见 M4 |
+| 2 | `dyn` 擦除 | 擦除已有 `PlaceRoot`（健全）；`dyn` 值转发须改为重借（B1-c） |
+| 2 | 泛型约束 | ❌ 须禁止独占视图作泛型实参（B2）；`Eq`/`Ord`/`Hash` 一格要改写；`jrt` 列空白（m3） |
+| 2 | 特化 `impl` | ✅；键位带 `mutable`（m6） |
+| 3 | `val` 解构 | ❌ 与 S4 选项 a 冲突（M3，Q06）；`splitGroup` 改为 I-Disjoint（M2） |
+| 3 | 窄化 | 同矩阵 2 可空一格 |
+| 3 | `for` | ✅（前提 B1：`x` 带 `loan:m`） |
+| 3 | 块出口 `Locals(B)` | ❌ 借链令牌须排除在 `Locals` 判定之外（M1） |
+| 4 | 跨模块同名异源 | ✅ |
+| 4 | 别名展开 | ✅（Q08 说明 `type MD = mut dyn Tm` 能解析，同理） |
+| 4 | 可见性 | `jrt` 列空白（m3） |
+| 全部 | `jrt` 独立检出 | ❌ 独占违例本身检不出（M6） |
+
+### A.8 `P38-Q1`～`Q8` 独立建议与新增待裁定项
+
+| 编号 | 本评审建议 |
+| :--- | :--- |
+| **`Q1`** | **同意 A**（`mut []T`），附 m6 的 LL(3) 条件 |
+| **`Q2`** | **同意 A**；删去选项 B（m4） |
+| **`Q3`** | **有条件同意 A**：同时采纳 M4 的调用点统一原则（调用点 `mut` ⇔ 形参 `ParamMode mut` 或隐式擦除为 `mut dyn`），并同批把“传已擦除的 `mut dyn` 值”改为不写 `mut`；预约改为由形参类型触发 |
+| **`Q4`** | **同意 A**（首版只允许元组）；补 m5 的传染与复制语义，并写明为什么 `[]T` 能作结构字段（Q09）而 `mut []T` 不能 |
+| **`Q5`** | **同意 A**；首版只提供 `slice_mut(start, len)`，不提供 `slice_range_mut`（m9） |
+| **`Q6`** | **同意 A**，但回退仅限只读 `self` 接收者；`mut self` 方法不回退（A.7 矩阵 1） |
+| **`Q7`** | **同意 A** |
+| **`Q8`** | **有条件同意 A**：先出 `v2` 关闭 B1、B2 及各 Major，定点复核后再拍板；`P38-1` 与 `D352`～`D362` 并行，先于 `S2.8-Z`。理由：`S2.8` 升格的 next/04、next/07 正好是 P-38 的触点（`arena(mut) []T.get_mut`、`new stack` 的结果类型），升格计划 `Q9` 的留出探针还覆盖了 `D335` / `D337` 可变切片边界，先升格再改卷会让升格验收作废。若 `v2` 在红牌清障完成时仍未拍板，建议不给 `D367` 打方案 A 临时补丁，而是把 `D367` 与新检出的 `mut dyn` 漏洞以“由 P-38 结构性关闭”为由申请批准延期 |
+| **`Q9`（新增）** | **借链令牌模型与流向分类表**（B1 修复），是否同批修 `mut dyn`（core/03 §3.1 第 2 条“按值转发”改为独占重借）。**建议：采纳，同批修** |
+| **`Q10`（新增）** | **独占视图能否作泛型实参**（B2）。**建议：首版禁止，报 `E0515`**；`fn(mut []T)` 函数类型形参不受限；`mut dyn` 同批适用 |
+| **`Q11`（新增）** | **独占视图在绑定间流动是重借还是转移**（M1）。A：默认重借，外加“借链后代回写当前绑定 = 转移”（`cur = t` 时 `t` 置 `Moved`）；B：一律按移动处理（需另议 `own` 写法，与 `D114` 冲突）。**建议 A** |
+| **`Q12`（新增）** | **撤销 S4 选项 a 对独占视图分量的只读化，并规定解构绑定的可写性**（M3，Q06、Q12）。**建议：撤销；写元素随类型，重绑头需 `var`** |
+| **`Q13`（新增）** | **`arena(mut) []T.get_mut()` 返回的 `mut []T` 能否整段交给 `mut []T` 形参**（M4）。A：允许，`get_mut` 时整段登记 `active_muts`，运行期写独占由 `KR` / `active_muts` 兜底，此路径上 `E0325` 退役；B：保留 `E0325`，改为按借链来源判定（同一类型能力不一）。**建议 A**，请 next/04 维护线核实 `active_muts` 整段登记的可行性 |
+| **`Q14`（新增）** | **独占锁寿命口径**（M5）。**建议：首版维持词法**（与 core/02 附录 A 一致），诊断修复建议提示改用内层块；`P38-1` 实测迁移中被迫加内层块的处数，作为是否追认末次使用的依据 |
+| **`Q15`（新增）** | **`own` 作用于 `mut []T`**（m2）。**建议：沿用 `D114`，`W0203` 空操作，按独占重借传参** |
+| **`Q16`（新增）** | **`jrt` 独占违例检测与新故障码**（M6）。**建议：采纳，作为 `P38-2` 交付，进 `E46` 与 fuzz** |
+
+### A.9 `v2` 修订对账要求
+
+`v2` 须附对账表，逐条说明 B1–B2、M1–M7、m1–m9 怎么处理；定点复核时，探针目录中的 Q01、Q01c、Q01d、Q02、Q04、Q05、Q11 改写为 `mut []T` 版，与 `mut dyn` 版一起作为留出反例，落地后应全部报错（`E0106` / `E0202` / `E0515`）；Q06 改写为 `split_at_mut` 解构正例。

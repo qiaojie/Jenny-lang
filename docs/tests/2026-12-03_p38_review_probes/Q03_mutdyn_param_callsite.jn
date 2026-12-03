@@ -1,0 +1,11 @@
+// expect: E0106
+// P-38 红队：现行 mut dyn 形参的调用点是否必须写 mut（对照 P38-Q3=3A“调用点不写 mut”是否与 mut dyn 同构）
+trait Tm { fn shrink(mut self) -> i64 }
+impl Tm for []i64 { fn shrink(mut self) -> i64 { self = self[0..0]; return 0 } }
+fn use1(d: mut dyn Tm) -> i64 { return d.shrink() }
+pub fn f() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var s: []i64 = v.as_slice()
+  return use1(s)
+}

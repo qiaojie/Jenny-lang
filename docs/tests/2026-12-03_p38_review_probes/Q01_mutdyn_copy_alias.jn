@@ -1,0 +1,19 @@
+// expect: -
+// run: bad=STALE_REF
+// P-38 红队：既有 mut dyn 独占范式下，已擦除的 mut dyn 绑定按位复制给第二个 mut dyn 绑定（DO-2 无 ToDyn），两个独占视图并存后一读一写
+trait Tw { fn peek(self) -> []i64; fn wipe(mut self) -> i64 }
+impl Tw for Vec<Vec<i64>> {
+  fn peek(self) -> []i64 { return self[0].as_slice() }
+  fn wipe(mut self) -> i64 { var e: Vec<i64> = Vec.new(); self[0] = own e; return 0 }
+}
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val d: mut dyn Tw = outer
+  val d2: mut dyn Tw = d
+  val ev: []i64 = d.peek()
+  d2.wipe()
+  return ev[0]
+}

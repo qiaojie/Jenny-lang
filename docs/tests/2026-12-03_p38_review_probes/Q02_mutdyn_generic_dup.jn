@@ -1,0 +1,22 @@
+// expect: -
+// run: bad=STALE_REF
+// P-38 红队：泛型 U 实例化为 mut dyn，泛型体内把同一只读形参 u 两次传给 fn(U, U)，被调方获得两个同源独占视图
+trait Tw { fn peek(self) -> []i64; fn wipe(mut self) -> i64 }
+impl Tw for Vec<Vec<i64>> {
+  fn peek(self) -> []i64 { return self[0].as_slice() }
+  fn wipe(mut self) -> i64 { var e: Vec<i64> = Vec.new(); self[0] = own e; return 0 }
+}
+fn both(a: mut dyn Tw, b: mut dyn Tw) -> i64 {
+  val ev: []i64 = a.peek()
+  b.wipe()
+  return ev[0]
+}
+fn twice<U>(f: fn(U, U) -> i64, u: U) -> i64 { return f(u, u) }
+pub fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(7)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val d: mut dyn Tw = outer
+  return twice(both, d)
+}
