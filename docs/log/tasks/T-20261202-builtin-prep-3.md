@@ -294,7 +294,7 @@
 | **FC-1** | `compiler/src/frontend/rd_parser.ts:1830-1835`、`compiler/src/sema/builtin_sync.ts:1822` | ✅ 已由 `builtin-check` + `builtins/run_tests.ts` T32 验证 |
 | **FC-2** | `compiler/src/sema/builtin_sync.ts:754-880`、`compiler/runtime/jrt.ts` `checkBuiltinPreconditions` + `jrt_tests.ts` G-37 守卫 | ✅ 全部 5 新键纳入 G-37 全键守卫 |
 | **FC-3** | `compiler/src/verify/ownership_checker.ts:856,908,4221` + `checkPlaceWritable` `fixRecipe` | ✅ `E0106-N82..N86/P25..P26`、`exec_tests` #180、变异 M2 |
-| **FC-4** | `compiler/src/verify/ownership_checker.ts:2909` + `originOfCore`/`erasedOrigin`/`hostLockTokens`/`ForStmt`/`FlowImpl` + `arena_ownership.ts` | ✅ `E0202-N111..N131`、变异 M1 |
+| **FC-4** | `compiler/src/verify/ownership_checker.ts:2909` + `:2557` `recordFlowImplEdge`（`retEf`/`destsEf`）+ `originOfCore`/`erasedOrigin`/`hostLockTokens`/`ForStmt` + `arena_ownership.ts` | ✅ 过程内 `E0202-N111..N131` + 变异 M1；跨调用 `FlowImpl.retEf`/`destsEf` 首轮漏锁，返工轮已由 `E0202-N132`/`N133`/`N134`、`E0207-P37` 及变异 M6(V2)/M7(V2b) 补齐锁死 |
 | **FC-5** | `compiler/src/verify/ownership_checker.ts:3130` `elemFrozenHit` + `frozenHit`/`frozenPlace` | ✅ `E0202-N111..N131/P30..P31`、`D233` 全绿 |
 | **FC-6** | `compiler/src/verify/ownership_checker.ts:2364` `copyTempSliceIndex` | ✅ `E0211-N112`（`r01c` 内联单点切片复制） |
 | **FC-7** | `compiler/runtime/jrt.ts:5838` `ensureArrayElemCells` + `:7993` `swapVec`/`swapSlice`/`swapArray` | ✅ `jrt_tests` #140、`exec_tests` #176、变异 M3 |
@@ -339,6 +339,45 @@
 
 - 按范围排除：未给 `as_slice(self)` 打 `!ro`（留观 `AF1`）、未编写 `library/std/` 业务模块（留 `std_factory`）、未改全局 `docs/tests/fuzz_seeds.json`、未触碰基线既有 `D351`（裸 JS `string` 调用户 `str` Trait 方法 `recvNode`，交接单未列入本单）。
 - 留待验收线收尾：验收通过后将 `P-37` 卷首、`proposal/README.md` 与台账 `BG1`/`BG3`/`BG6`/`D335`～`D338`/`D341` 推进至“已验收”。
+
+---
+
+## 返工实施记录（2026-12-03，补锁 `FlowImpl.retEf` / `destsEf`）
+
+- **返工起因**：首轮独立验收（[`2026-12-03_builtin_prep_3_acceptance.md`](../../tests/2026-12-03_builtin_prep_3_acceptance.md)）确认 9 项实现均为根本解决，但检出 `core/03 §3.3` 新增的“`elemFrozen` 跨调用传播”（`FlowImpl.retEf` / `destsEf`）在首轮 `E0202-N111..N131` 中未实际覆盖，撤回变异 V2 / V2b 后全仓门禁仍绿，按 `test_gap` 退回补锁死用例并更正台账/日志中跨函数覆盖表述。
+- **返工提交**：`69c7b989`（4 组新增语料 + `D335` 台账追加更正子项）及本收尾文档提交（不改编译器实现代码）。
+
+### 1. 新增锁死语料（4 组，一分支一文件）
+
+1. **`compiler/tests/spec_corpus/E0202/E0202-N132.jn`**（单模块 `retEf`）：`fn first(r: []Vec<i64>) -> []i64 { return r[0].as_slice() }`，调用方 `val ev = first(r)` 存活期经同源别名切片 `wipe(mut s)` 覆写元素，报 `E0202`；
+2. **`compiler/tests/spec_corpus/E0202/E0202-N133/`**（跨模块 `retEf`，多文件包 `Tapestry.toml` + `a.jni` + `a.jn` + `case.jn`）：跨模块限定调用 `a.first_view(r)` 返回 `r[0].as_slice()`，调用方经同源别名切片 `s[0] = own e` 覆写元素，报 `E0202`；
+3. **`compiler/tests/spec_corpus/E0202/E0202-N134.jn`**（`mut` 去向 `destsEf`）：`fn put(r: []Vec<i64>, mut h: H) { h.e = r[0].as_slice() }` 后经同源别名切片 `s[0] = own e` 覆写元素，报 `E0202`；
+4. **`compiler/tests/spec_corpus/E0207/E0207-P37.jn`**（正例锁合法返回）：从只读切片形参返回 `r[0].as_slice()` 及其调用 `good()` 零诊断通过，`jenny run --fn good` 实跑断言 `ev.len() == 2 && ev[0] == 42 && ev[1] == 99` 返回 `pass`（在 `develop` 基线导出副本上实测误报 2 条 `E0207`：L8 `place:r 不在 Legal(ret) 中` + L17 `语句级临时对象`）。
+
+### 2. 导出副本两刀撤回变异实测（`/tmp/jenny-mut-bp3-rework`，测完已删除）
+
+- **M6（V2，撤回 `ownership_checker.ts:2568` `recordFlowImplEdge` 写 `retEf`）**：
+  - 命令：`node tools/spec_corpus.ts --only=E0202-N132,E0202-N133,E0202-N134,E0207-P37` → **`exit=1`**；
+  - 精确变红输出行：
+    - `| E0202-N132 | run | M5 | E0202 | - | ❌ 失败（缺 E0202） |`
+    - `| E0202-N133 | run | M5 | E0202 | - | ❌ 失败（缺 E0202） |`
+    - `命中 4 / 3000 条；run 2/4 通过`
+- **M7（V2b，撤回 `ownership_checker.ts:2584` `recordFlowImplEdge` 写 `destsEf`）**：
+  - 命令：`node tools/spec_corpus.ts --only=E0202-N132,E0202-N133,E0202-N134,E0207-P37` → **`exit=1`**；
+  - 精确变红输出行：
+    - `| E0202-N134 | run | M5 | E0202 | - | ❌ 失败（缺 E0202） |`
+    - `命中 4 / 3000 条；run 3/4 通过`
+
+### 3. 返工 G4 导出副本实测（提交 `69c7b989`，`/tmp/jenny-g4-bp3-rework`，测完已删除）
+
+- `cd /tmp/jenny-g4-bp3-rework/compiler && node tools/regress.ts`：**45 / 45 项通过**（耗时 191.7 秒）：
+  - `E16` 规范语料：共 **3000 条**，`run 2978/2978` 通过，gap 18，known 4；
+  - `E18` `jrt_tests.ts`：140 passed；`E19` `tsc -p .`：0 错误；`E20` `exec_tests.ts`：180 passed；
+  - `E23` 差分：接受且干净 **629**（+1 `E0207-P37`），未验证 245，健全性缺陷 `0（内存）/ 0（类型）`，审计缺陷 `0`，拒绝且违例 **312**（+3 `E0202-N132`/`N133`/`N134`）；
+  - `E24` 默认 fuzz（seed 1 × 1000）：接受 74（干净 58，未验证 16），拒绝 618，健全性缺陷 `0 / 0`，审计缺陷 `0`；
+  - `E34` 能力缺口门禁：**3085** 个单元，接受 **874**，capability 跳过 0；`E42` `predicate 120/120, matrix 198/198`。
+- `node tools/regress.ts --catalog`：**310 / 310 ID 一致**。
+- 台账与清单补正：`docs/ledger/compiler.md` `D335` 状态轨迹末尾只追加返工更正子项；`docs/design/specs/tests/regression_catalog.md` 同步更新 `E16`/`E23`/`E24`/`E34`。
 
 ---
 
