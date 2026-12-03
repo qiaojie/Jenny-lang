@@ -1130,21 +1130,15 @@ export class JsGen {
     this.emit(`J.bindKaGuard(rt, ${this.fn.sfVar}, ${slot.slotIdx}, ${cellExpr}, ${st});`);
   }
 
-  private emitFnExitUnwind(st: string): void {
+  private emitFnExitUnwind(st: string, heldVal?: string): void {
     const f = this.fn;
     const d0 = f?.d0 ?? "0";
     const smark = f?.smark ?? "0";
-    if (f?.sfVar !== null && f?.sfVar !== undefined) {
-      this.open(`try`);
+    if (heldVal !== undefined) {
+      this.emit(`rt.unwindToWithHeld(${d0}, ${heldVal}, ${st});`);
+    } else {
       this.emit(`rt.unwindTo(${d0}, ${st});`);
-      this.emit(`rt.stackRestore(${smark}, ${st});`);
-      this.close(` finally {`);
-      this.indent++;
-      this.emit(`rt.gcShadowPop(${f.sfVar}, ${st});`);
-      this.close();
-      return;
     }
-    this.emit(`rt.unwindTo(${d0}, ${st});`);
     this.emit(`rt.stackRestore(${smark}, ${st});`);
   }
 
@@ -2043,12 +2037,11 @@ export class JsGen {
       const smark = `$sm${this.tmpN++}`;
       this.emit(`const ${d0} = rt.depth;`);
       this.emit(`const ${smark} = rt.stackMark();`);
-      this.emit(`rt.enter();`);
+      this.emit(`rt.enter(true);`);
       const sfVar = gcPlan !== null && gcPlan.needsShadowFrame && gcPlan.directSlots.length > 0 ? `$sf${this.tmpN++}` : null;
       if (sfVar !== null) {
         const slotNames = JSON.stringify(gcPlan!.directSlots.map((s) => s.name));
-        this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(d.span)});`);
-        this.open(`try`);
+        this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(d.span)}, undefined, true);`);
       }
       this.pushScope();
       this.fn = {
@@ -2081,7 +2074,7 @@ export class JsGen {
         this.open(`if (!rt.truth(${t}, ${this.site(c.span)}))`);
         if (c.elseExpr !== null) {
           const e = this.gv(c.elseExpr);
-          this.emitFnExitUnwind(this.site(c.span));
+          this.emitFnExitUnwind(this.site(c.span), e);
           this.emit(`return rt.err(${e});`);
         } else {
           this.emit(`throw new J.Fault("CONTRACT_VIOLATION", "requires 不成立", ${this.site(c.span)});`);
@@ -2093,12 +2086,6 @@ export class JsGen {
       this.block(d.body, null);
       this.fallOffEnd(ret, d.body.span);
       this.popScope();
-      if (sfVar !== null) {
-        this.close(` finally {`);
-        this.indent++;
-        this.emit(`if (!${sfVar}.popped) rt.gcShadowPop(${sfVar}, ${this.site(d.span)});`);
-        this.close();
-      }
       this.close();
     } catch (e) {
       if (!(e instanceof Unsupported)) throw e;
@@ -2419,12 +2406,11 @@ export class JsGen {
     const smark = `$sm${this.tmpN++}`;
     this.emit(`const ${d0} = rt.depth;`);
     this.emit(`const ${smark} = rt.stackMark();`);
-    this.emit(`rt.enter();`);
+    this.emit(`rt.enter(true);`);
     const sfVar = clPlan !== null && clPlan.needsShadowFrame && clPlan.directSlots.length > 0 ? `$sf${this.tmpN++}` : null;
     if (sfVar !== null) {
       const slotNames = JSON.stringify(clPlan!.directSlots.map((s) => s.name));
-      this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(clPlan!.fnName)}, ${clPlan!.directSlots.length}, ${slotNames}, ${st});`);
-      this.open(`try`);
+      this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(clPlan!.fnName)}, ${clPlan!.directSlots.length}, ${slotNames}, ${st}, undefined, true);`);
     }
     this.pushScope();
     const fnTyResolved = this.resolveType(this.tyOf(e));
@@ -2461,12 +2447,6 @@ export class JsGen {
       this.emitReturn(e.body, e.body.span);
     }
     this.popScope();
-    if (sfVar !== null) {
-      this.close(` finally {`);
-      this.indent++;
-      this.emit(`if (!${sfVar}.popped) rt.gcShadowPop(${sfVar}, ${st});`);
-      this.close();
-    }
     this.close(";");
     this.scopes.push(...saved.scopes);
     this.loops.push(...saved.loops);
@@ -2528,10 +2508,12 @@ export class JsGen {
     }
     const transit = code !== null ? (f.gcPlan?.returnTransitRoot ?? null) : null;
     let retCompNode: string | null = null;
+    let directSlotIdx = -1;
     if (transit !== null) {
       // 双轨保根：1) jrt 独立真值登记处 ⑤（pushReturnTransit）；2) 编译器影子槽 __ret_slot 或 envCell 复合根
       this.emit(`rt.pushReturnTransit(${v}, ${st});`);
       if (transit.kind === "direct" && f.sfVar !== null) {
+        directSlotIdx = transit.slotIdx;
         this.emit(`rt.gcShadowSet(${f.sfVar}, ${transit.slotIdx}, J.unwrapRetGcDirect(${v}), ${st});`);
       } else if (transit.kind === "composite" && f.gcPlan !== null) {
         const spec = f.gcPlan.compositeRoots[transit.rootSlotId];
@@ -2542,11 +2524,11 @@ export class JsGen {
           this.emit(
             `const ${retCompNode} = J.compLinkRet(rt, ${rc}, ${spec.typeIdx}, ${JSON.stringify(spec.name)}, ${st}, ${this.gcTypeDictsArg()});`,
           );
+          this.emit(`rt.bindScopeRetCompRoot(${retCompNode}, ${f.d0});`);
         }
       }
     }
-    const needTryFinally = transit !== null || f.sfVar !== null;
-    if (needTryFinally) this.open(`try`);
+    if (code !== null) this.open(`try`);
     if (f.ensures.length > 0) {
       this.emit(`rt.enter();`);
       this.pushScope();
@@ -2561,14 +2543,18 @@ export class JsGen {
     }
     this.emit(`rt.unwindTo(${f.d0}, ${st});`);
     this.emit(`rt.stackRestore(${f.smark}, ${st});`);
-    if (needTryFinally) {
-      this.close(` finally {`);
+    if (code !== null) {
+      const errVar = `$re${this.tmpN++}`;
+      const sfArg = directSlotIdx >= 0 && f.sfVar !== null ? f.sfVar : "null";
+      this.close(` catch (${errVar}) {`);
       this.indent++;
-      if (retCompNode !== null) this.emit(`if (${retCompNode} !== null) rt.gcCompUnlink(${retCompNode}, ${st});`);
-      if (f.sfVar !== null) this.emit(`rt.gcShadowPop(${f.sfVar}, ${st});`);
-      if (transit !== null) this.emit(`rt.popReturnTransit(${st});`);
+      this.emit(
+        `rt.abortReturnOnFault(${errVar}, ${v}, ${transit !== null}, ${retCompNode ?? "null"}, ${sfArg}, ${directSlotIdx}, ${st});`,
+      );
       this.close();
     }
+    if (retCompNode !== null) this.emit(`if (${retCompNode} !== null && !${retCompNode}.unlinked) rt.gcCompUnlink(${retCompNode}, ${st});`);
+    if (transit !== null) this.emit(`rt.popReturnTransit(${st});`);
     const retExpr = f.fallible
       ? `rt.retOk(${v}${retSlot !== null ? `, ${retSlot}, ${st}` : ""})`
       : v;
@@ -2615,12 +2601,11 @@ export class JsGen {
     const smark = `$sm${this.tmpN++}`;
     this.emit(`const ${d0} = rt.depth;`);
     this.emit(`const ${smark} = rt.stackMark();`);
-    this.emit(`rt.enter();`);
+    this.emit(`rt.enter(true);`);
     const sfVar = gcPlan !== null && gcPlan.needsShadowFrame && gcPlan.directSlots.length > 0 ? `$sf${this.tmpN++}` : null;
     if (sfVar !== null) {
       const slotNames = JSON.stringify(gcPlan!.directSlots.map((s) => s.name));
-      this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(span)});`);
-      this.open(`try`);
+      this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(span)}, undefined, true);`);
     }
     this.pushScope();
     this.fn = {
@@ -2673,12 +2658,6 @@ export class JsGen {
     void body;
     this.popScope();
     this.emit(`return rt.ok(undefined);`);
-    if (sfVar !== null) {
-      this.close(` finally {`);
-      this.indent++;
-      this.emit(`if (!${sfVar}.popped) rt.gcShadowPop(${sfVar}, ${this.site(span)});`);
-      this.close();
-    }
     this.close();
     this.fn = null;
     return `{ name: ${JSON.stringify(`${this.file}:${span.startLine}`)}, fn: ${fake}, site: ${this.site(span)} }`;
@@ -2861,7 +2840,7 @@ export class JsGen {
         break;
       case "RaiseStmt": {
         const v = this.gv(s.value);
-        this.emitFnExitUnwind(st);
+        this.emitFnExitUnwind(st, v);
         this.emit(`return rt.err(${v});`);
         break;
       }
@@ -3054,7 +3033,7 @@ export class JsGen {
       : this.tmp(`rt.call(${p}, ${JSON.stringify(seg.name)}, [], ${stSeg})`);
     this.open(`if (rt.isFail(${r}, ${stSeg}))`);
     this.emit(`const $pv = rt.propagate(${r}, ${this.fn?.fallible ?? false}, ${stSeg});`);
-    this.emitFnExitUnwind(stSeg);
+    this.emitFnExitUnwind(stSeg, "$pv");
     this.emit(`return $pv;`);
     this.close();
     return this.tmp(`rt.tmp(rt.unwrap(${r}, ${stSeg}), ${stSeg})`);
@@ -3066,7 +3045,7 @@ export class JsGen {
    * 返回“取出写入值”的函数（前缀求值之后调用）。右值是位置（只读复制）或左值没有位置调用时原样返回
    */
   private holdRhs(t: LValue, rv: { code: string; isPlace: boolean }, st: string, valueExpr?: Expr): () => string {
-    const needHold = !rv.isPlace && (t.path.some((seg) => seg.kind === "PlaceCall") || (valueExpr !== undefined && this.lookupNonKaTempRoot(valueExpr) !== null));
+    const needHold = !rv.isPlace && (t.path.length > 0 || (valueExpr !== undefined && this.lookupNonKaTempRoot(valueExpr) !== null));
     if (!needHold) return () => rv.code;
     const ref = this.lookupNonKaTempRoot(valueExpr);
     const held = this.tmp(`rt.tmp(${rv.code}, ${st})`);
@@ -4271,7 +4250,7 @@ export class JsGen {
         const v = this.gv(e.inner);
         this.open(`if (rt.isFail(${v}, ${st}))`);
         this.emit(`const $pv = rt.propagate(${v}, ${this.fn?.fallible ?? false}, ${st});`);
-        this.emitFnExitUnwind(st);
+        this.emitFnExitUnwind(st, "$pv");
         this.emit(`return $pv;`);
         this.close();
         return { code: this.tmp(`rt.unwrap(${v}, ${st})`), isPlace: false };
@@ -6259,7 +6238,7 @@ export class JsGen {
     const st = this.site(span);
     this.open(`if (rt.isFail(${resCode}, ${st}))`);
     this.emit(`const $pv = rt.propagate(${resCode}, ${this.fn?.fallible ?? false}, ${st});`);
-    this.emitFnExitUnwind(st);
+    this.emitFnExitUnwind(st, "$pv");
     this.emit(`return $pv;`);
     this.close();
     return this.tmp(`rt.unwrap(${resCode}, ${st})`);

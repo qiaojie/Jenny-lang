@@ -1040,7 +1040,14 @@ export interface TlsSlotForTest {
 export class Runtime {
   private nextId = 1;
   private readonly res: Res[] = [];
-  private readonly scopes: { cells: Cell[]; tmp0: number; fence?: FenceToken }[] = [];
+  private readonly scopes: {
+    cells: Cell[];
+    tmp0: number;
+    fence?: FenceToken;
+    shadowFrame?: JnGcShadowFrame;
+    stackMark?: number;
+    retCompRoot?: JnGcCompositeRoot | null;
+  }[] = [];
   /** 语句级临时（core/03 §3.4 Temp_stmt）：拥有的单元，在语句出口或作用域出口逆序析构 */
   private readonly temps: Cell[] = [];
   private readonly types = new Map<string, TypeDesc>();
@@ -2948,15 +2955,28 @@ export class Runtime {
     this.gcTypeTable[idx] = this.gcDomain.typeTable[idx]!;
   }
 
-  /** S2.6：压入新影子帧 */
+  /** S2.6 / D352：压入新影子帧；bindToScope=true 时绑定到当前根作用域，由 exit()/discardScopesAndTempsTo 唯一弹出 */
   gcShadowPush(
     fnName: string,
     count: number,
     slotNames: readonly string[],
     site: string,
     slotKinds?: readonly string[],
+    bindToScope = false,
   ): JnGcShadowFrame {
-    return gcShadowPush(this.gcHost, this.gcDomain, fnName, count, slotNames, site, slotKinds);
+    const frame = gcShadowPush(this.gcHost, this.gcDomain, fnName, count, slotNames, site, slotKinds);
+    if (bindToScope) {
+      const top = this.scopes[this.scopes.length - 1];
+      if (top === undefined) this.assertion(`gcShadowPush(bindToScope) 前须 enter @${site}`);
+      top.shadowFrame = frame;
+    }
+    return frame;
+  }
+
+  /** D352 / D353：将返回中复合根挂到函数根作用域，正常退出时在 stackRestore 后、gcShadowPop 前摘链以守恒黄金事件流 */
+  bindScopeRetCompRoot(node: JnGcCompositeRoot | null, scopeDepth: number): void {
+    const s = this.scopes[scopeDepth];
+    if (s !== undefined) s.retCompRoot = node;
   }
 
   /** S2.6：写入或清零影子槽 */
@@ -3012,6 +3032,77 @@ export class Runtime {
       this.assertion(`popReturnTransit 栈顶不匹配（got ${top?.kind ?? "empty"}/${top?.tag ?? ""}）@${site}`);
     }
     return top.value;
+  }
+
+  /**
+   * 返回或错误传播路径（emitReturnCode / emitFnExitUnwind）在 ensures / unwindTo 抛异常时的统一清理入口（D352 / D353 / FC-3）：
+   * - 仅可恢复 Fault 析构未交出的返回值/错误值 v（直返 gc 先清 __ret_slot 防悬根，复合返值保持 retCompNode 至 dropValue 结束）；
+   * - 期间触发二次可恢复故障立即按 core/04 §7.6 升格 FAULT_DURING_TEARDOWN；
+   * - 致命故障或非 Fault 绝不运行用户钩子，仅摘除 retCompNode 与弹出 returnTransit 后原样重抛。
+   */
+  abortReturnOnFault(
+    err: unknown,
+    v: Value,
+    hasTransit: boolean,
+    retCompNode: JnGcCompositeRoot | null,
+    sf: JnGcShadowFrame | null,
+    retSlotIdx: number,
+    site: string,
+  ): never {
+    let outErr: unknown = err;
+    try {
+      if (err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
+        if (this.isSecondRecoverableTeardownFault(err, null)) {
+          outErr = new Fault(
+            "FAULT_DURING_TEARDOWN",
+            `返回退栈期间再次触发可恢复故障（原故障 ${err.fault}）：${err.message}`,
+            site,
+          );
+        } else {
+          this.markInFlightTeardownFault(err);
+          if (sf !== null && retSlotIdx >= 0 && !sf.popped) {
+            gcShadowSet(this.gcHost, sf, retSlotIdx, null, site);
+          }
+          try {
+            this.dropValue(v, site, hasTransit);
+          } catch (dropErr) {
+            if (
+              dropErr instanceof Fault &&
+              !JN_GC_FATAL_FAULT_CODES.has(dropErr.fault) &&
+              this.isSecondRecoverableTeardownFault(dropErr, err)
+            ) {
+              outErr = new Fault(
+                "FAULT_DURING_TEARDOWN",
+                `返回失败清理返回值期间再次触发可恢复故障（原故障 ${dropErr.fault}）：${dropErr.message}`,
+                site,
+              );
+            } else {
+              outErr = dropErr;
+            }
+          }
+        }
+      }
+    } finally {
+      if (retCompNode !== null && !retCompNode.unlinked) {
+        this.gcCompUnlink(retCompNode, site);
+      }
+      if (sf !== null && retSlotIdx >= 0 && !sf.popped) {
+        gcShadowSet(this.gcHost, sf, retSlotIdx, null, site);
+      }
+      if (hasTransit) {
+        this.popReturnTransit(site);
+      }
+    }
+    throw outErr;
+  }
+
+  /** 错误传播 / raise / requires else 退出作用域并防漏在途错误值（复用 abortReturnOnFault，零生成期额外 catch） */
+  unwindToWithHeld(depth: number, heldVal: Value, site: string): void {
+    try {
+      this.unwindTo(depth, site);
+    } catch (err) {
+      this.abortReturnOnFault(err, heldVal, false, null, null, -1, site);
+    }
   }
 
   /** S2.6：显式在当前点触发完整四项独立审计（不依赖抽样） */
@@ -3519,6 +3610,7 @@ export class Runtime {
         return this.gcEnterGuard(gcRef, "Read", site);
       }
       if (v0.obj.isFn) {
+        if (name === "take") return this.gcEnterGuard(gcRef, "Reserve", site);
         throw new TypeConfusion(`jrt：gc fn 上没有内建方法 ${name} @${site}`);
       }
     }
@@ -3895,19 +3987,23 @@ export class Runtime {
     this.finishHandleDestroy(e, h.idx, site);
   }
 
-  /** 合成析构、释放对象、归还表项（`gen` 已递增）；到 `genCap` 退役，永不复用（S-6） */
+  /** 合成析构、释放对象、归还表项（`gen` 已递增）；到 `genCap` 退役，永不复用（S-6；D356 首故障仍释放 hobj） */
   private finishHandleDestroy(e: HandleEntry, idx: number, site: string): void {
     const cell = e.cell!;
     const savedGcTypeIdx = e.gcTypeIdx;
     e.state = "Free";
     e.gcTypeIdx = 0;
-    if (cell.state === "alive") {
-      // 脱离 htab 后走默认 alreadyTracked=false（进入 inFlightOwners），同步挂接瞬态复合根镜像（设计卡 §4.2 A 机制 2）
-      this.withTransientCompositeRoot(cell.value, savedGcTypeIdx, `<handle_drop[${idx}]>`, site, () => {
-        this.dropValue(cell.value, site);
-      });
-    }
-    this.commitHandleEntry(e, idx, site);
+    this.runThenReleaseOnRecoverable(
+      () => {
+        if (cell.state === "alive") {
+          // 脱离 htab 后走默认 alreadyTracked=false（进入 inFlightOwners），同步挂接瞬态复合根镜像（设计卡 §4.2 A 机制 2）
+          this.withTransientCompositeRoot(cell.value, savedGcTypeIdx, `<handle_drop[${idx}]>`, site, () => {
+            this.dropValue(cell.value, site);
+          });
+        }
+      },
+      () => this.commitHandleEntry(e, idx, site),
+    );
   }
 
   /** guard 析构 = 解锁（§2.6）：`release` 兜底恰好一次；计数下溢是内部断言（FC-1） */
@@ -3987,8 +4083,12 @@ export class Runtime {
 
   // ---- 作用域与槽（R0 §2、§4） -----------------------------------------------
 
-  enter(): void {
-    this.scopes.push({ cells: [], tmp0: this.temps.length });
+  enter(recordStackMark = false): void {
+    this.scopes.push({
+      cells: [],
+      tmp0: this.temps.length,
+      ...(recordStackMark ? { stackMark: this.stackAllocs.length } : {}),
+    });
   }
 
   /** 新建槽。owned=false 用于只读 / mut 形参与借用绑定（出口不析构）；ty 为声明族标签（B2b，设计卡 FC-4） */
@@ -4101,10 +4201,25 @@ export class Runtime {
       if (top.fence !== undefined && top.fence.outstanding !== 0) {
         throw new Violation("FENCE_ESCAPE", `围栏（${top.fence.site}）发出的 ${top.fence.outstanding} 个 rcheck guard 出口时仍未释放：guard 逃出了围栏`, site);
       }
+      if (top.stackMark !== undefined) {
+        this.stackRestore(top.stackMark, site);
+      }
+      if (firstFault === null && top.retCompRoot !== undefined && top.retCompRoot !== null) {
+        this.gcCompUnlink(top.retCompRoot, site);
+        top.retCompRoot = null;
+      }
     } finally {
-      // 按引用安全摘除 top（即使钩子或 writeGate 异常退栈，确保 top 离栈不误伤内层）
-      const si = this.scopes.lastIndexOf(top);
-      if (si >= 0) this.scopes.splice(si, 1);
+      // D352 / FC-1：仅当 top 仍在栈顶时弹出作用域、恢复帧栈缓冲并严格 LIFO 弹出绑定影子帧；
+      // 若内层因致命故障或非可恢复异常中止导致内层作用域仍压在 top 之上，不越序摘除或弹栈，交由 discardScopesAndTempsTo 严格 LIFO 清理
+      if (this.scopes[this.scopes.length - 1] === top) {
+        this.scopes.pop();
+        if (top.stackMark !== undefined) {
+          this.stackRestore(top.stackMark, site);
+        }
+        if (top.shadowFrame !== undefined && !top.shadowFrame.popped) {
+          this.gcShadowPop(top.shadowFrame, site);
+        }
+      }
     }
     if (firstFault !== null) throw firstFault;
   }
@@ -4115,11 +4230,17 @@ export class Runtime {
   }
 
   /**
-   * S2.7-2（Q1 选 A / D333 / next/02 §11.3 #1/#3/#4）：
+   * S2.7-2（Q1 选 A / D333 / D354 / next/02 §11.3 #1/#3/#4）：
    * 仅用于可恢复 Fault 异常出口的第 1 步 LIFO 退栈展开：置域级故障拆除态（faultCount = 1），
-   * 逐层展开进入水位之上的 scopes 与 temps；期间再遇可恢复 Fault 立即升格致命 FAULT_DURING_TEARDOWN 并返回该致命故障。
+   * 逐层展开进入水位之上的 scopes、temps 与 stackAllocs；期间再遇可恢复 Fault 立即升格致命 FAULT_DURING_TEARDOWN 并返回该致命故障。
    */
-  unwindForFaultTeardown(scopeDepth0: number, tempMark0: number, initialFault: Fault, site: string): Fault {
+  unwindForFaultTeardown(
+    scopeDepth0: number,
+    tempMark0: number,
+    initialFault: Fault,
+    site: string,
+    stackMark0?: number,
+  ): Fault {
     const cursor = this.gcDomain.teardownCursor;
     if (cursor.faultCount === 0) {
       cursor.faultCount = 1;
@@ -4132,6 +4253,9 @@ export class Runtime {
         this.exit(site);
       }
       this.tend(tempMark0, site);
+      if (stackMark0 !== undefined) {
+        this.stackRestore(stackMark0, site);
+      }
       return initialFault;
     } catch (err) {
       if (!(err instanceof Fault)) throw err;
@@ -4143,16 +4267,16 @@ export class Runtime {
             site,
           );
       commitTeardownFatal(this.gcDomain, fatal, site, (code, s) => this.emitTeardownDiag(code, s));
-      this.discardScopesAndTempsTo(scopeDepth0, tempMark0);
+      this.discardScopesAndTempsTo(scopeDepth0, tempMark0, stackMark0);
       return fatal;
     }
   }
 
   /**
-   * S2.7-2（FC-S272-6）：非可恢复异常出口或 Fatal 中止后的静默水位复位，
-   * 绝不运行任何用户析构钩子，仅截断残余 scopes/temps 并摘除陈旧复合根以防污染同 Runtime 下一个 test。
+   * S2.7-2（FC-S272-6 / D352 / D354）：非可恢复异常出口或 Fatal 中止后的静默水位复位，
+   * 绝不运行任何用户析构钩子，严格 LIFO 截断残余 scopes/temps、释放 stackbuf 并弹出绑定影子帧以防污染同 Runtime 下一个 test。
    */
-  discardScopesAndTempsTo(scopeDepth0: number, tempMark0: number): void {
+  discardScopesAndTempsTo(scopeDepth0: number, tempMark0: number, stackMark0?: number): void {
     while (this.scopes.length > scopeDepth0) {
       const top = this.scopes.pop()!;
       for (const c of top.cells) {
@@ -4161,6 +4285,23 @@ export class Runtime {
         c.gen++;
         this.unlinkCellGcRoot(c, "<discard_scope>");
       }
+      if (top.retCompRoot !== undefined && top.retCompRoot !== null) {
+        this.gcCompUnlink(top.retCompRoot, "<discard_scope>");
+        top.retCompRoot = null;
+      }
+      if (top.stackMark !== undefined) {
+        this.stackRestore(top.stackMark, "<discard_scope>");
+      }
+      if (top.shadowFrame !== undefined && !top.shadowFrame.popped) {
+        if (!this.gcDomain.closed && this.gcDomain.shadowTop === top.shadowFrame) {
+          this.gcShadowPop(top.shadowFrame, "<discard_scope>");
+        } else {
+          top.shadowFrame.popped = true;
+          if (this.gcDomain.shadowTop === top.shadowFrame) {
+            this.gcDomain.shadowTop = top.shadowFrame.prev;
+          }
+        }
+      }
     }
     while (this.temps.length > tempMark0) {
       const c = this.temps.pop()!;
@@ -4168,6 +4309,9 @@ export class Runtime {
       c.dead = true;
       c.gen++;
       this.unlinkCellGcRoot(c, "<discard_temp>");
+    }
+    if (stackMark0 !== undefined) {
+      this.stackRestore(stackMark0, "<discard_stack>");
     }
   }
 
@@ -4262,11 +4406,60 @@ export class Runtime {
     }
   }
 
+  /**
+   * 写前检查抛可恢复故障时清理已接管但尚未写入宿主的非 Loc 拥有右值/实参（D358 / FC-7）：
+   * - 仅在 err 为非致命可恢复 Fault 且值非 Loc 时析构，确保单一所有者不变量（Loc 仍由 rt.temps 退栈清理）；
+   * - 清理期间若触发二次可恢复故障则按 core/04 §7.6 立即升格 FAULT_DURING_TEARDOWN；
+   * - 非 Fault 或致命故障原样重抛、不运行用户钩子。
+   */
+  private discardValuesOnRecoverableFault(vals: readonly Value[], err: unknown, site: string): never {
+    if (err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
+      const owned = vals.filter((x) => !isLoc(x));
+      if (owned.length > 0) {
+        const prevFaulting = this.gcDomain.teardownFaulting;
+        const prevInFlight = this.gcDomain.inFlightTeardownFault;
+        this.markInFlightTeardownFault(err);
+        try {
+          for (let i = owned.length - 1; i >= 0; i--) {
+            this.dropValue(owned[i], site);
+          }
+        } catch (dropErr) {
+          if (
+            dropErr instanceof Fault &&
+            !JN_GC_FATAL_FAULT_CODES.has(dropErr.fault) &&
+            this.isSecondRecoverableTeardownFault(dropErr, err)
+          ) {
+            throw new Fault(
+              "FAULT_DURING_TEARDOWN",
+              `写前故障清理右值期间再次触发可恢复故障（原故障 ${dropErr.fault}）：${dropErr.message}`,
+              site,
+            );
+          }
+          throw dropErr;
+        } finally {
+          if (!prevFaulting) {
+            this.gcDomain.teardownFaulting = prevFaulting;
+            this.gcDomain.inFlightTeardownFault = prevInFlight;
+          }
+        }
+      }
+    }
+    throw err;
+  }
+
   /** 覆写三步（core/02 §3.1 第 7 条）：先写入新值，再析构旧值；旧值已脱离原宿主，走默认 alreadyTracked=false 与瞬态复合根镜像 */
   assign(c: Cell, v: Value, site: string): void {
-    if (c.dead) throw new Violation("UAF", `槽 ${c.name} 的存储已释放`, site);
-    this.writeGate(c, "write", site);
-    const next = this.coerceCellWrite(c, v, site);
+    let next: Value;
+    try {
+      if (c.dead) throw new Violation("UAF", `槽 ${c.name} 的存储已释放`, site);
+      this.writeGate(c, "write", site);
+      next = this.coerceCellWrite(c, v, site);
+    } catch (err) {
+      if (!c.dead) {
+        this.syncDirectShadowBindings(c, c.state === "alive" ? c.value : null, site);
+      }
+      this.discardValuesOnRecoverableFault([v], err, site);
+    }
     const old = c.state === "alive" ? c.value : undefined;
     const hadOld = c.state === "alive";
     const oldGc = this.resolveCellGcType(c);
@@ -4315,22 +4508,33 @@ export class Runtime {
     return v;
   }
 
-  /** 经位置引用写（覆写三步，作用于路径末端；R4 遇 arenaSliceElem 先过单元素写检查点；统一经 coerce 核对，设计卡 FC-5/FC-6） */
+  /** 经位置引用写（覆写三步，作用于路径末端；R4 遇 arenaSliceElem 先过单元素写检查点；统一经 coerce 核对，设计卡 FC-5/FC-6；D358 写前失败释放右值） */
   lwrite(l: Loc, v: Value, site: string): void {
-    this.checkLoc(l, site);
-    if (l.arenaSliceElem !== undefined) {
-      if (this.prof !== null) this.prof.onArenaRtCheck();
-      arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+    let ab: Cell["arrayBacking"];
+    let hostGc: { readonly typeIdx: number; readonly typeDicts?: readonly Value[] };
+    try {
+      this.checkLoc(l, site);
+      if (l.arenaSliceElem !== undefined) {
+        if (this.prof !== null) this.prof.onArenaRtCheck();
+        arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+      }
+      ab = l.cell.arrayBacking;
+      if (ab !== undefined) {
+        this.writeGate({ k: "loc", cell: ab.hostCell, gen: ab.hostCell.gen, path: ab.hostPath }, "write", site);
+        l.cell.value = ab.rec.f[ab.key];
+      }
+      this.writeGate(l, "write", site);
+      hostGc = this.resolveCellGcType(l.cell);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([v], err, site);
     }
-    const ab = l.cell.arrayBacking;
-    if (ab !== undefined) {
-      this.writeGate({ k: "loc", cell: ab.hostCell, gen: ab.hostCell.gen, path: ab.hostPath }, "write", site);
-      l.cell.value = ab.rec.f[ab.key];
-    }
-    this.writeGate(l, "write", site);
-    const hostGc = this.resolveCellGcType(l.cell);
     if (l.path.length === 0) {
-      const next = this.coerceCellWrite(l.cell, v, site);
+      let next: Value;
+      try {
+        next = this.coerceCellWrite(l.cell, v, site);
+      } catch (err) {
+        this.discardValuesOnRecoverableFault([v], err, site);
+      }
       const old = l.cell.value;
       l.cell.value = next;
       if (ab !== undefined) ab.rec.f[ab.key] = next;
@@ -4340,13 +4544,21 @@ export class Runtime {
       }, hostGc.typeDicts);
       return;
     }
-    let host: Value = l.cell.value;
-    for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
-    const last = l.path[l.path.length - 1] ?? "";
-    const r = this.recOf(this.deref(host, site), site);
-    const rk = resolveRecKey(r, last);
-    const old = r.f[rk];
-    const next = this.coerceFieldWrite(r, rk, v, site);
+    let r: Rec;
+    let rk: string;
+    let old: Value;
+    let next: Value;
+    try {
+      let host: Value = l.cell.value;
+      for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
+      const last = l.path[l.path.length - 1] ?? "";
+      r = this.recOf(this.deref(host, site), site);
+      rk = resolveRecKey(r, last);
+      old = r.f[rk];
+      next = this.coerceFieldWrite(r, rk, v, site);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([v], err, site);
+    }
     r.f[rk] = next;
     if (r.elemCells !== undefined) {
       const idx = Number(rk);
@@ -4465,49 +4677,82 @@ export class Runtime {
     return cur;
   }
 
-  /** std.mem 白盒位置替换写：不析构旧值，直接交回旧值（surface/03 §6.1 单次析构保证；统一经 coerce 核对） */
-  swapWriteLoc(l0: Value, v: Value, site: string): Value {
-    const l = this.resolveTargetLoc(l0, site);
-    this.checkLoc(l, site);
-    if (l.arenaSliceElem !== undefined) {
-      if (this.prof !== null) this.prof.onArenaRtCheck();
-      arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+  /** std.mem 白盒位置替换写：不析构旧值，直接交回旧值（surface/03 §6.1 单次析构保证；统一经 coerce 核对；dropRhsOnFault 仅 memReplace 开启防 memSwap 误释活槽） */
+  swapWriteLoc(l0: Value, v: Value, site: string, dropRhsOnFault = false): Value {
+    let l: Loc;
+    try {
+      l = this.resolveTargetLoc(l0, site);
+      this.checkLoc(l, site);
+      if (l.arenaSliceElem !== undefined) {
+        if (this.prof !== null) this.prof.onArenaRtCheck();
+        arenaSliceElemWriteCheck(l.arenaSliceElem, site);
+      }
+      this.writeGate(l, "write", site);
+    } catch (err) {
+      if (dropRhsOnFault) this.discardValuesOnRecoverableFault([v], err, site);
+      throw err;
     }
-    this.writeGate(l, "write", site);
     if (l.path.length === 0) {
+      let next: Value;
+      try {
+        next = this.coerceCellWrite(l.cell, v, site);
+      } catch (err) {
+        if (dropRhsOnFault) this.discardValuesOnRecoverableFault([v], err, site);
+        throw err;
+      }
       const old = l.cell.value;
-      const next = this.coerceCellWrite(l.cell, v, site);
       l.cell.value = next;
       this.syncDirectShadowBindings(l.cell, next, site);
       return old;
     }
-    let host: Value = l.cell.value;
-    for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
-    const last = l.path[l.path.length - 1] ?? "";
-    const r = this.recOf(this.deref(host, site), site);
-    const rk = resolveRecKey(r, last);
-    if (r.mv.has(rk)) throw new Violation("READ_MOVED", `字段 ${r.t}.${rk} 已移出`, site);
-    const old = r.f[rk];
-    const next = this.coerceFieldWrite(r, rk, v, site);
+    let r: Rec;
+    let rk: string;
+    let old: Value;
+    let next: Value;
+    try {
+      let host: Value = l.cell.value;
+      for (const f of l.path.slice(0, -1)) host = this.field(host, f, site);
+      const last = l.path[l.path.length - 1] ?? "";
+      r = this.recOf(this.deref(host, site), site);
+      rk = resolveRecKey(r, last);
+      if (r.mv.has(rk)) throw new Violation("READ_MOVED", `字段 ${r.t}.${rk} 已移出`, site);
+      old = r.f[rk];
+      next = this.coerceFieldWrite(r, rk, v, site);
+    } catch (err) {
+      if (dropRhsOnFault) this.discardValuesOnRecoverableFault([v], err, site);
+      throw err;
+    }
     r.f[rk] = next;
     return old;
   }
 
-  /** std.mem.swap<T>(mut a: T, mut b: T) -> void（surface/03 §6.1） */
+  /** std.mem.swap<T>(mut a: T, mut b: T) -> void（surface/03 §6.1；先过双端写关口防半交换） */
   memSwap(a0: Value, b0: Value, site: string): Value {
     const la = this.resolveTargetLoc(a0, site);
     const lb = this.resolveTargetLoc(b0, site);
+    this.checkLoc(la, site);
+    this.checkLoc(lb, site);
+    if (la.arenaSliceElem !== undefined) {
+      if (this.prof !== null) this.prof.onArenaRtCheck();
+      arenaSliceElemWriteCheck(la.arenaSliceElem, site);
+    }
+    if (lb.arenaSliceElem !== undefined) {
+      if (this.prof !== null) this.prof.onArenaRtCheck();
+      arenaSliceElemWriteCheck(lb.arenaSliceElem, site);
+    }
+    this.writeGate(la, "write", site);
+    this.writeGate(lb, "write", site);
     const valA = this.lread(la, site);
     const valB = this.lread(lb, site);
-    this.swapWriteLoc(la, valB, site);
-    this.swapWriteLoc(lb, valA, site);
+    this.swapWriteLoc(la, valB, site, false);
+    this.swapWriteLoc(lb, valA, site, false);
     return undefined;
   }
 
   /** std.mem.replace<T>(mut dest: T, own src: T) -> T（surface/03 §6.1） */
   memReplace(dest0: Value, src0: Value, site: string): Value {
     const newVal = isLoc(src0) ? this.take(src0, site) : src0;
-    return this.swapWriteLoc(dest0, newVal, site);
+    return this.swapWriteLoc(dest0, newVal, site, true);
   }
 
   /** std.mem.take<T>(mut dest: T?) -> T?（surface/03 §6.1） */
@@ -5156,32 +5401,38 @@ export class Runtime {
             : null,
         )
       : [];
+    let firstFault: Fault | null = null;
     try {
-      if (reverse) {
-        for (let i = cells.length - 1; i >= 0; i--) {
-          const c = cells[i]!;
-          const mr = linkRoots ? mirrorRoots[i] ?? null : null;
-          try {
-            if (c.state === "alive") this.dropValue(c.value, site, true);
-          } finally {
-            c.state = "moved";
-            c.dead = true;
-            c.gen++;
-            if (mr !== null) gcCompUnlink(this.gcDomain, mr, site, this.gcHost);
-          }
+      const start = reverse ? cells.length - 1 : 0;
+      const end = reverse ? -1 : cells.length;
+      const delta = reverse ? -1 : 1;
+      for (let i = start; i !== end; i += delta) {
+        const c = cells[i]!;
+        const mr = linkRoots ? mirrorRoots[i] ?? null : null;
+        let cellErr: unknown = null;
+        let hasCellErr = false;
+        try {
+          if (c.state === "alive") this.dropValue(c.value, site, true);
+        } catch (err) {
+          cellErr = err;
+          hasCellErr = true;
+        } finally {
+          c.state = "moved";
+          c.dead = true;
+          c.gen++;
+          if (mr !== null) gcCompUnlink(this.gcDomain, mr, site, this.gcHost);
         }
-      } else {
-        for (let i = 0; i < cells.length; i++) {
-          const c = cells[i]!;
-          const mr = linkRoots ? mirrorRoots[i] ?? null : null;
-          try {
-            if (c.state === "alive") this.dropValue(c.value, site, true);
-          } finally {
-            c.state = "moved";
-            c.dead = true;
-            c.gen++;
-            if (mr !== null) gcCompUnlink(this.gcDomain, mr, site, this.gcHost);
+        if (hasCellErr) {
+          if (!(cellErr instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(cellErr.fault)) throw cellErr;
+          if (this.isSecondRecoverableTeardownFault(cellErr, firstFault)) {
+            throw new Fault(
+              "FAULT_DURING_TEARDOWN",
+              `脱离容器元素故障拆除期间再次触发可恢复故障（原故障 ${cellErr.fault}）：${cellErr.message}`,
+              site,
+            );
           }
+          firstFault = cellErr;
+          this.markInFlightTeardownFault(cellErr);
         }
       }
     } finally {
@@ -5191,6 +5442,105 @@ export class Runtime {
       const idx = this.inFlightOwners.lastIndexOf(entry);
       if (idx >= 0) this.inFlightOwners.splice(idx, 1);
     }
+    if (firstFault !== null) throw firstFault;
+  }
+
+  /**
+   * 用户 drop 钩子统一调用入口（core/04 §7.6 17/D-3 / D352 / D356 / FC-2）：
+   * 仅首次可恢复故障先展开钩子自身帧回 (hookScopeDepth, hookTempMark)，再交外层继续第 2 阶段合成析构；
+   * 钩子帧展开期遇二次可恢复故障立即升格 FAULT_DURING_TEARDOWN；入钩子时已处于拆除态的二次故障不展开、原样交由外层统一升格。
+   */
+  private invokeUserDropHook(hookFn: () => void, site: string): void {
+    const hookScopeDepth = this.scopes.length;
+    const hookTempMark = this.temps.length;
+    try {
+      hookFn();
+    } catch (err) {
+      if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
+        throw err;
+      }
+      if (this.isSecondRecoverableTeardownFault(err, null)) {
+        throw err;
+      }
+      if (this.scopes.length > hookScopeDepth || this.temps.length > hookTempMark) {
+        this.markInFlightTeardownFault(err);
+        try {
+          while (this.scopes.length > hookScopeDepth) {
+            this.exit(site);
+          }
+          this.tend(hookTempMark, site);
+        } catch (unwindErr) {
+          if (
+            unwindErr instanceof Fault &&
+            !JN_GC_FATAL_FAULT_CODES.has(unwindErr.fault) &&
+            this.isSecondRecoverableTeardownFault(unwindErr, err)
+          ) {
+            throw new Fault(
+              "FAULT_DURING_TEARDOWN",
+              `析构钩子帧展开期间再次触发可恢复故障（原故障 ${unwindErr.fault}）：${unwindErr.message}`,
+              site,
+            );
+          }
+          throw unwindErr;
+        }
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * 统一外层资源释放守卫（D355 / D356 / FC-5）：正常返回或非致命可恢复故障完成内部清理后执行 releaseFn，
+   * 致命故障（含二次故障升格 FAULT_DURING_TEARDOWN）与非 Fault 立即中止不继续释放/提交。
+   */
+  private runThenReleaseOnRecoverable(body: () => void, releaseFn: () => void): void {
+    let bodyErr: unknown = null;
+    let hasBodyErr = false;
+    try {
+      body();
+    } catch (err) {
+      bodyErr = err;
+      hasBodyErr = true;
+    }
+    if (!hasBodyErr) {
+      releaseFn();
+      return;
+    }
+    if (bodyErr instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(bodyErr.fault)) {
+      releaseFn();
+    }
+    throw bodyErr;
+  }
+
+  /**
+   * 全多步骤值种唯一故障续拆执行器（D353 / D356 / D332 / FC-4）：
+   * 无论 inFinalizer 真假，首次可恢复故障登记在途故障并保持 inFlightOwners 存活续拆剩余字段/载荷/捕获单元，
+   * 二次可恢复故障立即升格 FAULT_DURING_TEARDOWN 中止，致命或非 Fault 原样即停。
+   */
+  private runTeardownSteps(steps: readonly (() => void)[], site: string): void {
+    if (steps.length <= 1) {
+      for (const step of steps) step();
+      return;
+    }
+    let firstFault: Fault | null = null;
+    for (const step of steps) {
+      try {
+        step();
+      } catch (err) {
+        if (!(err instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
+        if (this.isSecondRecoverableTeardownFault(err, firstFault)) {
+          // 若本对象是外层已在拆除态下进入（firstFault === null），立即中止本对象剩余步骤并原样交由外层拆除拥有者（如 gcRelease）统一升格
+          if (firstFault === null) throw err;
+          throw new Fault(
+            "FAULT_DURING_TEARDOWN",
+            `字段析构故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
+            site,
+          );
+        }
+        firstFault = err;
+        this.markInFlightTeardownFault(err);
+      }
+    }
+    if (firstFault !== null) throw firstFault;
   }
 
   /**
@@ -5218,7 +5568,7 @@ export class Runtime {
               if (desc?.hook !== null && desc?.hook !== undefined) {
                 this.userDropHookCallsCount++;
                 if (this.prof !== null) this.prof.onUserDropHook();
-                desc.hook(v);
+                this.invokeUserDropHook(() => desc.hook!(v), site);
               }
             } finally {
               v.res.dropping = false;
@@ -5252,7 +5602,7 @@ export class Runtime {
             v.hooked = true;
             this.userDropHookCallsCount++;
             if (this.prof !== null) this.prof.onUserDropHook();
-            hook(v);
+            this.invokeUserDropHook(() => hook(v), site);
           });
         }
         for (let i = v.p.length - 1; i >= 0; i--) {
@@ -5273,27 +5623,33 @@ export class Runtime {
         return [
           () => {
             if (!v.res.live) throw new Violation("DOUBLE_DROP", `堆块 ${v.res.type}（分配于 ${v.res.site}）被重复释放`, site);
-            try {
-              if (v.cell.state === "alive") this.dropValue(v.cell.value, site, true);
-            } finally {
-              v.cell.state = "moved";
-              v.cell.dead = true;
-              v.cell.gen++;
-            }
-            this.release(v.res, "box", site);
+            this.runThenReleaseOnRecoverable(
+              () => {
+                try {
+                  if (v.cell.state === "alive") this.dropValue(v.cell.value, site, true);
+                } finally {
+                  v.cell.state = "moved";
+                  v.cell.dead = true;
+                  v.cell.gen++;
+                }
+              },
+              () => this.release(v.res, "box", site),
+            );
           },
         ];
       }
       case "vec": {
         return [
           () => {
-            // 完整性公理第 2 条：先让元素脱离容器（len 收到 0），再经 dropDetachedCells 统一析构，最后释放缓冲区（与基线 dropValue 次序严格一致，不进 finally）
+            // 完整性公理第 2 条：先让元素脱离容器（len 收到 0），再经 dropDetachedCells 统一析构，最后释放缓冲区（D355：非致命首故障亦释放 buf）
             const buf = v.buf;
             if (!buf.res.live) throw new Violation("DOUBLE_DROP", `Vec 缓冲区（分配于 ${buf.res.site}）被重复释放`, site);
             const elemGc = this.resolveVecElemDesc(v);
             const elems = buf.cells.splice(0, buf.cells.length);
-            this.dropDetachedCells(elems, site, false, elemGc.typeIdx, elemGc.typeDicts);
-            this.release(buf.res, "buf", site);
+            this.runThenReleaseOnRecoverable(
+              () => this.dropDetachedCells(elems, site, false, elemGc.typeIdx, elemGc.typeDicts),
+              () => this.release(buf.res, "buf", site),
+            );
           },
         ];
       }
@@ -5301,20 +5657,43 @@ export class Runtime {
         return [
           () => {
             if (!v.res.live) throw new Violation("DOUBLE_DROP", `SlotBuf 缓冲区（分配于 ${v.res.site}）被重复释放`, site);
-            for (let i = v.cells.length - 1; i >= 0; i--) {
-              const c = v.cells[i];
-              if (c !== null && c !== undefined) {
-                try {
-                  if (c.state === "alive") this.dropValue(c.value, site, true);
-                } finally {
-                  c.state = "moved";
-                  c.dead = true;
-                  c.gen++;
-                  v.cells[i] = null;
+            this.runThenReleaseOnRecoverable(
+              () => {
+                let firstFault: Fault | null = null;
+                for (let i = v.cells.length - 1; i >= 0; i--) {
+                  const c = v.cells[i];
+                  if (c !== null && c !== undefined) {
+                    let cellErr: unknown = null;
+                    let hasCellErr = false;
+                    try {
+                      if (c.state === "alive") this.dropValue(c.value, site, true);
+                    } catch (err) {
+                      cellErr = err;
+                      hasCellErr = true;
+                    } finally {
+                      c.state = "moved";
+                      c.dead = true;
+                      c.gen++;
+                      v.cells[i] = null;
+                    }
+                    if (hasCellErr) {
+                      if (!(cellErr instanceof Fault) || JN_GC_FATAL_FAULT_CODES.has(cellErr.fault)) throw cellErr;
+                      if (this.isSecondRecoverableTeardownFault(cellErr, firstFault)) {
+                        throw new Fault(
+                          "FAULT_DURING_TEARDOWN",
+                          `SlotBuf 元素故障拆除期间再次触发可恢复故障（原故障 ${cellErr.fault}）：${cellErr.message}`,
+                          site,
+                        );
+                      }
+                      firstFault = cellErr;
+                      this.markInFlightTeardownFault(cellErr);
+                    }
+                  }
                 }
-              }
-            }
-            this.release(v.res, "buf", site);
+                if (firstFault !== null) throw firstFault;
+              },
+              () => this.release(v.res, "buf", site),
+            );
           },
         ];
       }
@@ -5391,37 +5770,7 @@ export class Runtime {
 
     const runBody = (): void => {
       const steps = this.buildValueTeardownSteps(v, site);
-      if (v.k === "rec") {
-        let fieldFault: Fault | null = null;
-        for (const step of steps) {
-          try {
-            step();
-          } catch (err) {
-            if (err instanceof Fault && this.gcDomain.inFinalizer) {
-              // 清扫期与 gcRelease 归零级联统一口径（D332 / K7-D4 / core/04 §7.6）：
-              // 自身致命故障照报原名即停，二次可恢复故障经唯一入口立即升格 FAULT_DURING_TEARDOWN 即停，
-              // 首次可恢复故障记录在途故障后完成当前对象剩余字段析构。
-              if (JN_GC_FATAL_FAULT_CODES.has(err.fault)) throw err;
-              if (this.isSecondRecoverableTeardownFault(err, fieldFault)) {
-                throw new Fault(
-                  "FAULT_DURING_TEARDOWN",
-                  `字段析构故障拆除期间再次触发故障（原故障 ${err.fault}）：${err.message}`,
-                  site,
-                );
-              }
-              fieldFault = err;
-              this.markInFlightTeardownFault(err);
-            } else {
-              throw err;
-            }
-          }
-        }
-        if (fieldFault !== null) throw fieldFault;
-        return;
-      }
-      for (const step of steps) {
-        step();
-      }
+      this.runTeardownSteps(steps, site);
     };
 
     if (alreadyTracked) {
@@ -5571,7 +5920,11 @@ export class Runtime {
   }
 
   push(target: Value, item: Value, site: string): void {
-    this.writeGate(target, "write", site);
+    try {
+      this.writeGate(target, "write", site);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([item], err, site);
+    }
     const v = this.vecOf(target, site);
     const elemTy = this.dictSlotTy(v.dicts?.[0]);
     const rawVal = this.use(this.ownArg(item, site), site);
@@ -5670,7 +6023,11 @@ export class Runtime {
   }
 
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
-    this.writeGate(target, "write", site);
+    try {
+      this.writeGate(target, "write", site);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([item], err, site);
+    }
     const v = this.vecOf(target, site);
     const elemGc = this.resolveVecElemDesc(v, target);
     const elemTy = this.dictSlotTy(v.dicts?.[0]);
@@ -7097,15 +7454,27 @@ export class Runtime {
     ) {
       const opSel = this.selectDef(this.operators.get(base.t)?.get("[]=#3"), this.recvNode(base));
       if (opSel !== null) {
-        const selfArg = this.prepOpSelf(opSel.m, place, site);
-        const idxArg = this.prepOpArg(opSel.m.argModes[0], i0, site);
-        const valArg = this.prepOpArg(opSel.m.argModes[1], rhs0, site);
+        let selfArg: Value;
+        let idxArg: Value;
+        let valArg: Value;
+        try {
+          selfArg = this.prepOpSelf(opSel.m, place, site);
+          idxArg = this.prepOpArg(opSel.m.argModes[0], i0, site);
+          valArg = this.prepOpArg(opSel.m.argModes[1], rhs0, site);
+        } catch (err) {
+          this.discardValuesOnRecoverableFault([rhs0], err, site);
+        }
         const res = opSel.m.fn(...this.leadOf(opSel.m, opSel.env, undefined, opSel.node), selfArg, idxArg, valArg);
         this.discard(res, site);
         return;
       }
     }
-    const loc = unchk ? this.uindex(place, i0, site) : this.index(place, i0, site);
+    let loc: Loc;
+    try {
+      loc = unchk ? this.uindex(place, i0, site) : this.index(place, i0, site);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([rhs0], err, site);
+    }
     this.lwriteDyn(loc, rhs0, site);
   }
 
@@ -7678,6 +8047,31 @@ export class Runtime {
     throw new TypeConfusion(`jrt：未定义的关联函数 ${t}.${name} @${site}`);
   }
 
+  /** Q6 / FC-7 / D357：gc T / gc dyn / gc fn 统一内建方法分派（call 与 callForType 共用单一入口） */
+  private dispatchGcRefBuiltin(
+    recv: Value,
+    v0: GcRefV,
+    name: string,
+    args: readonly Value[],
+    site: string,
+    internalClone: boolean,
+  ): { readonly handled: true; readonly value: Value } | { readonly handled: false } {
+    if (name === "weak" && args.length === 0) return { handled: true, value: gcWeakCreate(this.gcHost, v0, site) };
+    if (name === "clone" && args.length === 0) {
+      if (!internalClone) this.noteExplicitClone();
+      return { handled: true, value: gcRetain(v0, site) };
+    }
+    if (name === "eq" && args.length === 1) return { handled: true, value: this.eq(recv, args[0], site) };
+    if (name === "hash" && args.length === 0) return { handled: true, value: this.int(gcRefHash(v0, site), "u64") };
+    if (v0.obj.isFn) {
+      if (name === "take" && args.length === 0 && isLoc(recv)) {
+        return { handled: true, value: this.memTake(recv, site) };
+      }
+      throw new TypeConfusion(`jrt：gc fn 上没有内建方法 ${name} @${site}`);
+    }
+    return { handled: false };
+  }
+
   /** 方法调用：recv 为位置或值；接收者三态由被调方法声明决定（core/02 §2.5）。
       R8：按接收者值的字典树做目标模式匹配选出唯一 impl——impl 层字典由匹配
       环境按 tps 序取回（`impl<X> Pr<i32,X>` 的 X 不再是位置切片，是模式绑定）；
@@ -7699,18 +8093,10 @@ export class Runtime {
       const innerClone = this.call(this.boxLoc(v0, site, recv), "clone", [], site, undefined, undefined, true);
       return this.box(v0.res.type, innerClone, site);
     }
-    // Q6 / FC-7：gc T / gc dyn / gc fn 优先匹配 GcRef 内建闭集 { weak, clone, eq, hash }
+    // Q6 / FC-7 / D357：gc T / gc dyn / gc fn 经唯一入口分派内建闭集与可空 gc? fn .take()
     if (isGcRef(v0)) {
-      if (name === "weak" && args.length === 0) return gcWeakCreate(this.gcHost, v0, site);
-      if (name === "clone" && args.length === 0) {
-        if (!internalClone) this.noteExplicitClone();
-        return gcRetain(v0, site);
-      }
-      if (name === "eq" && args.length === 1) return this.eq(recv, args[0], site);
-      if (name === "hash" && args.length === 0) return this.int(gcRefHash(v0, site), "u64");
-      if (v0.obj.isFn) {
-        throw new TypeConfusion(`jrt：gc fn 上没有内建方法 ${name} @${site}`);
-      }
+      const hit = this.dispatchGcRefBuiltin(recv, v0, name, args, site, internalClone);
+      if (hit.handled) return hit.value;
     }
     // Q6 / FC-7：gc(weak) T 只查内建闭集 { upgrade, is_alive, eq, clone }，不自动解引用
     if (isGcWeak(v0)) {
@@ -7747,11 +8133,19 @@ export class Runtime {
         return m.fn(...lead, this.take(recv, site), ...args);
       }
       if (m.self === "mut") {
-        this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
-        // R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
-        if (isLoc(place) && place.arenaSliceElem !== undefined) {
-          const ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
-          const gLoc = this.tmp(ag, site);
+        let ag: GuardV | null = null;
+        let gLoc: Loc | null = null;
+        try {
+          this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+          // 设计卡 R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
+          if (isLoc(place) && place.arenaSliceElem !== undefined) {
+            ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
+            gLoc = this.tmp(ag, site);
+          }
+        } catch (err) {
+          this.discardValuesOnRecoverableFault(args, err, site);
+        }
+        if (ag !== null && gLoc !== null) {
           try {
             return m.fn(...lead, ag.at, ...args);
           } finally {
@@ -7803,16 +8197,8 @@ export class Runtime {
   callForType(typeName: string, recv: Value, name: string, args: readonly Value[], site: string, mdicts?: readonly Value[]): Value {
     const v0 = this.val(recv, site);
     if (isGcRef(v0)) {
-      if (name === "weak" && args.length === 0) return gcWeakCreate(this.gcHost, v0, site);
-      if (name === "clone" && args.length === 0) {
-        this.noteExplicitClone();
-        return gcRetain(v0, site);
-      }
-      if (name === "eq" && args.length === 1) return this.eq(recv, args[0], site);
-      if (name === "hash" && args.length === 0) return this.int(gcRefHash(v0, site), "u64");
-      if (v0.obj.isFn) {
-        throw new TypeConfusion(`jrt：gc fn 上没有内建方法 ${name} @${site}`);
-      }
+      const hit = this.dispatchGcRefBuiltin(recv, v0, name, args, site, false);
+      if (hit.handled) return hit.value;
     }
     if (isGcWeak(v0)) {
       return this.builtin(recv, v0, name, args, site, typeName === "f32" ? "f32" : undefined);
@@ -7845,11 +8231,19 @@ export class Runtime {
         return m.fn(...lead, this.take(recv, site), ...args);
       }
       if (m.self === "mut") {
-        this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
-        // R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
-        if (isLoc(place) && place.arenaSliceElem !== undefined) {
-          const ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
-          const gLoc = this.tmp(ag, site);
+        let ag: GuardV | null = null;
+        let gLoc: Loc | null = null;
+        try {
+          this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+          // 设计卡 R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
+          if (isLoc(place) && place.arenaSliceElem !== undefined) {
+            ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
+            gLoc = this.tmp(ag, site);
+          }
+        } catch (err) {
+          this.discardValuesOnRecoverableFault(args, err, site);
+        }
+        if (ag !== null && gLoc !== null) {
           try {
             return m.fn(...lead, ag.at, ...args);
           } finally {
@@ -7907,7 +8301,11 @@ export class Runtime {
 
   /** `SlotBuf.put`（改写存储：过写入关口，设计卡 §2.7.2；入槽经 coerce 核对并记录元素族与 GC 描述符，设计卡 FC-7） */
   private slotPut(recv: Value, base: SlotBufV, a0: Value, site: string): Value {
-    this.writeGate(recv, "write", site);
+    try {
+      this.writeGate(recv, "write", site);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([a0], err, site);
+    }
     const elemTy = this.dictSlotTy(base.dicts?.[0]);
     const elemGc = this.resolveVecElemDesc(base, recv);
     // own 形参：调用点对 TrivialCopy / 临时值不写 own（D114），实参以位置引用到达；入槽前归一成值（与 push 同口径）
@@ -7925,7 +8323,11 @@ export class Runtime {
 
   /** `SlotBuf.set(mut self, idx, own item) -> T?`（P-37 Q8=A）：按槽下标直接写入并返回原槽值（原空返 null，原满返旧值不析构） */
   private slotSet(recv: Value, base: SlotBufV, a0: Value, a1: Value, site: string): Value {
-    this.writeGate(recv, "write", site);
+    try {
+      this.writeGate(recv, "write", site);
+    } catch (err) {
+      this.discardValuesOnRecoverableFault([a1], err, site);
+    }
     const idxVal = this.val(a0, site);
     if (!isInt(idxVal)) {
       throw new TypeConfusion(`jrt：SlotBuf.set 下标期望整数，得到 ${describe(idxVal)} @${site}`);

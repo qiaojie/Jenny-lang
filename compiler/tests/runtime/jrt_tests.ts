@@ -6787,10 +6787,10 @@ test("S2.7-1 返工 1（FC-S271-2 回归锁）：gcAlloc 与 gcFn 在途操作�
   }
 });
 
-test("S2.7-1 返工 2（补充 3 基线等价锁）：Vec / SlotBuf 元素钩子抛故障时缓冲区不进 finally，rt.leaks() 与析构事件序列与基线一致", () => {
+test("D353 / D355（替代原 S2.7-1 基线泄漏锁）：Vec / SlotBuf 首元素钩子抛可恢复故障后继续清理剩余元素并释放 buf，二次故障立即升格中止", () => {
   const S = "s271_vec_slotbuf_fault:1:1";
 
-  // 1) Vec<Boom> 对应 probes/p5.jn：第 2 个元素钩子除零 → buf.res 保持 live、无 buf:Vec<Boom> 释放事件、rt.leaks() 留 2 条（Boom#1 + Vec 缓冲）
+  // 1) Vec<Boom>：第 2 个元素钩子除零 → 继续析构第 3 个元素并释放 buf.res，0 泄漏
   {
     const rt = new Runtime(100_000, { gcAuditMode: "off" });
     rt.enter();
@@ -6814,19 +6814,18 @@ test("S2.7-1 返工 2（补充 3 基线等价锁）：Vec / SlotBuf 元素钩子
       caught = e;
     }
     assert.ok(caught instanceof Fault && caught.fault === "DIVIDE_BY_ZERO");
-    assert.equal(v.buf.res.live, true, "基线次序：Vec 元素钩子抛故障时缓冲区不得在 finally 中释放");
+    assert.equal(v.buf.res.live, false, "D355：Vec 首次可恢复故障清理完剩余元素后须释放底层缓冲区");
     const exitEvs = rt.events.slice(evBeforeExit).map((e) => `${e.what}:${e.type}`);
-    assert.deepEqual(exitEvs, ["inst:Boom", "inst:Boom"], `基线等价：exit 析构事件须仅为两项 inst:Boom、无末尾 buf:Vec<Boom>，实得 ${exitEvs.join(",")}`);
-    const leaks = rt.leaks();
-    assert.equal(leaks.length, 2, `基线等价：应留 2 条 LEAK（未析构元素 Boom#1 与 Vec 缓冲），实得 ${JSON.stringify(leaks)}`);
-    assert.ok(
-      leaks.some((l) => l.message.includes("Vec<Boom>")) && leaks.some((l) => l.message.includes("Boom")),
-      `LEAK 应包含 Vec<Boom> 缓冲与 Boom#1，实得 ${JSON.stringify(leaks)}`,
+    assert.deepEqual(
+      exitEvs,
+      ["inst:Boom", "inst:Boom", "inst:Boom", "buf:Vec<Boom>"],
+      `D353/D355：3 个元素全部析构后释放 Vec<Boom> 缓冲，实得 ${exitEvs.join(",")}`,
     );
+    assert.deepEqual(rt.leaks(), [], "D353/D355：Vec 首次可恢复故障拆除后应 0 泄漏");
     rt.closeGcDomain();
   }
 
-  // 2) SlotBuf<Boom>：元素钩子抛故障时缓冲区同样不进 finally，无 buf:SlotBuf<?> 释放事件
+  // 2) SlotBuf<Boom>：元素钩子首次可恢复故障继续清理剩余元素并释放 buf，0 泄漏
   {
     const rt = new Runtime(100_000, { gcAuditMode: "off" });
     rt.enter();
@@ -6860,11 +6859,45 @@ test("S2.7-1 返工 2（补充 3 基线等价锁）：Vec / SlotBuf 元素钩子
       caught = e;
     }
     assert.ok(caught instanceof Fault && caught.fault === "DIVIDE_BY_ZERO");
-    assert.equal(sb.res.live, true, "基线次序：SlotBuf 元素钩子抛故障时缓冲区不得在 finally 中释放");
+    assert.equal(sb.res.live, false, "D355：SlotBuf 首次可恢复故障清理完剩余元素后须释放底层缓冲区");
     const exitEvs = rt.events.slice(evBeforeExit).map((e) => `${e.what}:${e.type}`);
-    assert.deepEqual(exitEvs, ["inst:Boom", "inst:Boom"], `基线等价：SlotBuf exit 析构事件须仅为两项 inst:Boom、无 buf:SlotBuf<?>，实得 ${exitEvs.join(",")}`);
-    const leaks = rt.leaks();
-    assert.equal(leaks.length, 2, `基线等价：SlotBuf 故障应留 2 条 LEAK（Boom#1 与 SlotBuf 缓冲），实得 ${JSON.stringify(leaks)}`);
+    assert.deepEqual(
+      exitEvs,
+      ["inst:Boom", "inst:Boom", "inst:Boom", "buf:SlotBuf<?>"],
+      `D353/D355：SlotBuf 3 个元素全部析构后释放 buf，实得 ${exitEvs.join(",")}`,
+    );
+    assert.deepEqual(rt.leaks(), [], "D353/D355：SlotBuf 首次可恢复故障拆除后应 0 泄漏");
+    rt.closeGcDomain();
+  }
+
+  // 3) Vec<Boom> 二次故障立即升格 FAULT_DURING_TEARDOWN 中止，不再析构第 3 元素亦不继续释放 buf（D332 + D355）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.enter();
+    rt.defineType("Boom", {
+      fields: ["id"],
+      hook: (v) => {
+        const id = ((v as Rec).f.id as { v: bigint }).v;
+        if (id === 1n) throw new Fault("DIVIDE_BY_ZERO", "vec elem #1 boom", S);
+        if (id === 2n) throw new Fault("INDEX_OUT_OF_BOUNDS", "vec elem #2 boom", S);
+      },
+    });
+    const v = rt.vec("Boom", S);
+    rt.push(v, rt.rec("Boom", { id: rt.int(1n, "i64") }, S), S);
+    rt.push(v, rt.rec("Boom", { id: rt.int(2n, "i64") }, S), S);
+    rt.push(v, rt.rec("Boom", { id: rt.int(3n, "i64") }, S), S);
+    rt.decl("v", v, true, S);
+    const evBeforeExit = rt.events.length;
+    let caught: unknown = null;
+    try {
+      rt.exit(S);
+    } catch (e) {
+      caught = e;
+    }
+    assert.ok(caught instanceof Fault && caught.fault === "FAULT_DURING_TEARDOWN");
+    assert.equal(v.buf.res.live, true, "D332+D355：二次故障致命中止时不得继续释放 buf");
+    const exitEvs = rt.events.slice(evBeforeExit).map((e) => `${e.what}:${e.type}`);
+    assert.deepEqual(exitEvs, ["inst:Boom", "inst:Boom"], `二次故障应即停，第 3 个 Boom 不得执行，实得 ${exitEvs.join(",")}`);
     rt.closeGcDomain();
   }
 });
@@ -8195,6 +8228,92 @@ test("Builtin-Prep-3（P-37 收官 jrt 靶标 M3/M4）：Vec.swap 外部切片�
 
   rt.exit(S);
   assert.deepEqual(rt.leaks(0), [], "Builtin-Prep-3 jrt 单测退出应 0 泄漏");
+});
+
+test("D354 / D355 / D356 / D357 / D358：jrt 故障拆除单一入口契约（stackbuf/SlotBuf/memSwap+memReplace/insertVec/gc fn take）", () => {
+  // 1) D354：unwindForFaultTeardown 回收 stackbuf 并使残余视图报 STALE_REF
+  {
+    const rt = new Runtime();
+    rt.beginGcDomain();
+    rt.enter();
+    const depth0 = rt.depth;
+    const tmark0 = rt.tmark();
+    const smark0 = rt.stackMark();
+    rt.enter();
+    const view = rt.allocStack(rt.int(2n, "isize"), rt.int(7n, "i64"), S, "i64");
+    const fault = rt.unwindForFaultTeardown(depth0, tmark0, new Fault("DIVIDE_BY_ZERO", "除零", S), S, smark0);
+    assert.equal(fault.fault, "DIVIDE_BY_ZERO");
+    assert.deepEqual(rt.leaks(0), [], "D354：unwindForFaultTeardown 应释放 stackbuf");
+    assert.throws(
+      () => rt.index(view, rt.int(0n, "isize"), S),
+      (e: unknown) => e instanceof Violation && e.kind === "STALE_REF",
+      "D354：回收后的 stackbuf 视图访问应报 STALE_REF",
+    );
+    rt.endGcDomain({ initialFault: fault, site: S });
+    rt.exit(S);
+  }
+
+  // 2) D358：memReplace 遇 writeGate 冲突释放新值，memSwap 遇 writeGate 冲突绝不误释任一活槽
+  {
+    const rt = new Runtime();
+    rt.beginGcDomain();
+    rt.enter();
+    const aCell = rt.decl("a", rt.box("i64", rt.int(1n, "i64"), S), true, S);
+    const bCell = rt.decl("b", rt.box("i64", rt.int(2n, "i64"), S), true, S);
+    const aLoc = rt.loc(aCell, [], S);
+    const bLoc = rt.loc(bCell, [], S);
+    // 模拟 b 上存在围栏读借用
+    bCell.rbc = 1;
+    assert.throws(
+      () => rt.memReplace(bLoc, rt.box("i64", rt.int(99n, "i64"), S), S),
+      (e: unknown) => e instanceof Fault && e.fault === "RUNTIME_BORROW_VIOLATION",
+      "D358：memReplace 遇借用冲突应报 RUNTIME_BORROW_VIOLATION",
+    );
+    assert.throws(
+      () => rt.memSwap(aLoc, bLoc, S),
+      (e: unknown) => e instanceof Fault && e.fault === "RUNTIME_BORROW_VIOLATION",
+      "D358：memSwap 任一端借用冲突应报 RUNTIME_BORROW_VIOLATION",
+    );
+    bCell.rbc = 0;
+    // 验证 a、b 仍完好且未互换
+    assert.equal((rt.val(rt.deref(rt.read(aCell, S), S), S) as { k: "int"; v: bigint }).v, 1n);
+    assert.equal((rt.val(rt.deref(rt.read(bCell, S), S), S) as { k: "int"; v: bigint }).v, 2n);
+    // 验证 SlotBuf.put / SlotBuf.set 遇 writeGate 冲突也释放已接管右值
+    const sbCell = rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(2n, "isize")], S), true, S);
+    const sbLoc = rt.loc(sbCell, [], S);
+    sbCell.rbc = 1;
+    assert.throws(
+      () => rt.call(sbLoc, "put", [rt.box("i64", rt.int(10n, "i64"), S)], S),
+      (e: unknown) => e instanceof Fault && e.fault === "RUNTIME_BORROW_VIOLATION",
+    );
+    assert.throws(
+      () => rt.call(sbLoc, "set", [rt.int(0n, "isize"), rt.box("i64", rt.int(11n, "i64"), S)], S),
+      (e: unknown) => e instanceof Fault && e.fault === "RUNTIME_BORROW_VIOLATION",
+    );
+    sbCell.rbc = 0;
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.deepEqual(rt.leaks(0), [], "D358：memReplace/memSwap/SlotBuf.put+set 冲突后应 0 泄漏且 0 DOUBLE_DROP");
+  }
+
+  // 3) D357：gcEnterMethodGuard 对 gc fn 的 take 返回 Reserve 守卫，未知方法仍抛 TypeConfusion
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const gFn = rt.gcFn(() => rt.int(1n, "i64"), [], S);
+    const holder = rt.gcAlloc("Ctrl", rt.rec("Ctrl", { cb: gFn }, S), S);
+    const holderCell = rt.decl("c", holder, true, S);
+    const cbLoc = rt.subLoc(rt.gcPlaceLoc(holder, S), "cb");
+    const guard = rt.gcEnterMethodGuard(holder, cbLoc, "take", S);
+    assert.equal(guard.mode, "Reserve");
+    rt.gcExitGuard(guard, S);
+    expectTypeConfusion(() => rt.gcEnterMethodGuard(holder, cbLoc, "bogus", S), "gcEnterMethodGuard gc fn bogus");
+    rt.dropCell(holderCell, S);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.deepEqual(rt.leaks(0), [], "D357 jrt 单测应 0 泄漏");
+  }
 });
 
 console.log(`\n${passed} passed`);

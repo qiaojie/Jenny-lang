@@ -227,15 +227,13 @@ export interface Loaded {
   readonly gcGuardAuditReport?: GcGuardAuditReport;
   /** S2.6-3：共用 GC 降级产物（供驱动 D330 根登记与 U8 校验） */
   readonly gcLower?: LoweredGcProgram;
-  /** TEMP(T19): 故障拆除后置泄漏守卫（FC-4）门控开关；fuzz --gc-fault 与 E46 开启，待 D354–D358 修复后默认全开并退役 */
-  readonly checkFaultLeaks?: boolean;
 }
 
 export function load(
   inputs: readonly GenInput[],
   budget = 1_000_000,
   pkg: LoadedPackage | null = null,
-  opts: RuntimeOptions & { readonly checkFaultLeaks?: boolean } = {},
+  opts: RuntimeOptions = {},
   genOpts: GenOptions = {},
 ): Loaded {
   const { code, unsupported, typeQuery, arenaStats, gcGuardAuditReport, gcLower } = generateJs(inputs, pkg, genOpts);
@@ -260,7 +258,6 @@ export function load(
     arenaStats,
     gcGuardAuditReport,
     ...(gcLower !== null && gcLower !== undefined ? { gcLower } : {}),
-    ...(opts.checkFaultLeaks === true ? { checkFaultLeaks: true } : {}),
   };
 }
 
@@ -278,6 +275,7 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
   const externBefore = rt.externCalls;
   const scopeDepth0 = rt.depth;
   const tempMark0 = rt.tmark();
+  const stackMark0 = rt.stackMark();
   rt.beginGcDomain();
   rt.profBeginTest(name, tempMark0);
 
@@ -328,7 +326,7 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
       // Violation / TypeConfusion / StepLimit / TestFail / Unrunnable / 自身致命 Fault 绝不运行用户钩子，只关域并静默复位栈/临时水位
       if (e instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(e.fault)) {
         try {
-          const afterStep1 = rt.unwindForFaultTeardown(scopeDepth0, tempMark0, e, "<fault_unwind>");
+          const afterStep1 = rt.unwindForFaultTeardown(scopeDepth0, tempMark0, e, "<fault_unwind>", stackMark0);
           if (JN_GC_FATAL_FAULT_CODES.has(afterStep1.fault)) {
             rt.closeGcDomain();
             return finish({ name, kind: "fault", detail: afterStep1.message, fault: afterStep1.fault });
@@ -337,9 +335,8 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
           if (rep.fatalFault !== null) {
             return finish({ name, kind: "fault", detail: rep.fatalFault.message, fault: rep.fatalFault.fault });
           }
-          // 设计卡 FC-4：非致命可恢复故障完整拆除（Done）后须核查 gc 隐式守卫与资源泄漏，防止故障路径上的容器/拥有值泄漏被 fault 掩盖
-          // TEMP(T19): 待 D354–D358 修复合入 develop 后移除 ld.checkFaultLeaks 门控，使全部 runOne 默认开启
-          if (ld.checkFaultLeaks === true && rep.terminalPhase === "Done") {
+          // 设计卡 FC-4 / T19 已退役：非致命可恢复故障完整拆除（Done）后默认强制核查 gc 隐式守卫与资源泄漏
+          if (rep.terminalPhase === "Done") {
             if (rep.leakedGuards.length > 0 || rep.residualAccessCount > 0) {
               const desc = rep.leakedGuards
                 .map((g) => `#${g.id}(${g.mode}@${g.site} -> ${g.obj.typeName}#${g.obj.id})`)
@@ -359,13 +356,13 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
           }
           return finish({ name, kind: "fault", detail: afterStep1.message, fault: afterStep1.fault });
         } catch (teardownErr) {
+          rt.discardScopesAndTempsTo(scopeDepth0, tempMark0, stackMark0);
           rt.closeGcDomain();
-          rt.discardScopesAndTempsTo(scopeDepth0, tempMark0);
           return finish(classifyException(teardownErr));
         }
       }
+      rt.discardScopesAndTempsTo(scopeDepth0, tempMark0, stackMark0);
       rt.closeGcDomain();
-      rt.discardScopesAndTempsTo(scopeDepth0, tempMark0);
       return finish(classifyException(e));
     }
 
@@ -374,8 +371,8 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     try {
       report = rt.endGcDomain();
     } catch (e) {
+      rt.discardScopesAndTempsTo(scopeDepth0, tempMark0, stackMark0);
       rt.closeGcDomain();
-      rt.discardScopesAndTempsTo(scopeDepth0, tempMark0);
       return finish(classifyException(e));
     }
     if (report.fatalFault !== null) {

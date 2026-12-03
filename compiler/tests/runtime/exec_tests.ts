@@ -10456,4 +10456,575 @@ fn bad() -> i64 {
 import { runS28BypassTests } from "./s2_8_bypass_tests.ts";
 runS28BypassTests(test);
 
+// ============================================================================
+// T-20261203-jrt-fault-teardown-fixes：D352～D358 确定性回归锁（G2 先红）
+// ============================================================================
+
+test("D352（簇 A）：故障退栈影子帧弹栈次序、用户 drop 钩子帧立即展开与非可恢复异常复用 ld 零 LIFO 违例", () => {
+  // 1) 外层持有 gc 局部 + 内层函数抛故障时析构钩子做 new gc（锁 M1）
+  const src1 = `
+struct Node { v: i64 }
+struct AllocHook { tag: i64 }
+impl AllocHook {
+  fn drop(own self) -> void {
+    val t: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = t.v
+  }
+}
+fn inner_fault() -> i64 {
+  val ah: AllocHook = AllocHook { tag: 1 }
+  var z: i64 = 0
+  return 1 / z
+}
+fn main() -> i64 {
+  val anchor: gc Node = new gc Node { v: 42 }
+  return inner_fault() + anchor.v
+}
+`;
+  const ld1 = compileChecked(src1, "d352_outer_anchor.jn", { gcAuditMode: "stress" });
+  const o1 = run(ld1, "main");
+  assert.equal(o1.kind, "fault", `D352-1 应为干净 fault，实得 ${o1.kind}: ${o1.detail}`);
+  assert.equal(o1.fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld1.rt.leaks(0), [], "D352-1 故障拆除后应 0 泄漏");
+
+  // 2) p03_ret_ensures 同构：用户 drop 钩子内先分配 gc 局部再抛故障，同层后续钩子做 new gc（锁 M2b）
+  const src2 = `
+struct Leaf { v: i64 }
+struct FaultLeafHook { tag: i64, fail: bool }
+impl FaultLeafHook {
+  fn drop(own self) -> void {
+    val a: gc Leaf = new gc Leaf { v: self.tag }
+    if self.fail {
+      val _bad: Vec<i64> = Vec.with_capacity(-1)
+    }
+    val _u: i64 = a.v
+  }
+}
+fn pick() -> gc Leaf
+  ensures result.v > 0
+{
+  val h1: FaultLeafHook = FaultLeafHook { tag: 1, fail: false }
+  val h2: FaultLeafHook = FaultLeafHook { tag: 2, fail: true }
+  return new gc Leaf { v: 40 }
+}
+fn main() -> i64 {
+  val keep: gc Leaf = new gc Leaf { v: 7 }
+  val p: gc Leaf = pick()
+  return p.v + keep.v
+}
+`;
+  const ld2 = compileChecked(src2, "d352_hook_frame_unwind.jn", { gcAuditMode: "stress" });
+  const o2 = run(ld2, "main");
+  assert.equal(o2.kind, "fault", `D352-2 应为干净 fault，实得 ${o2.kind}: ${o2.detail}`);
+  assert.equal(o2.fault, "BAD_LENGTH");
+  assert.deepEqual(ld2.rt.leaks(0), [], "D352-2 故障拆除后应 0 泄漏");
+
+  // 3) 闭包帧内带 gc 槽抛故障
+  const src3 = `
+struct Node { v: i64 }
+struct AllocHook { tag: i64 }
+impl AllocHook {
+  fn drop(own self) -> void {
+    val t: gc Node = new gc Node { v: self.tag }
+    val _x: i64 = t.v
+  }
+}
+fn main() -> i64 {
+  val anchor: gc Node = new gc Node { v: 9 }
+  val cb: heap fn() -> i64 = new heap fn() -> i64 {
+    val g: gc Node = new gc Node { v: 11 }
+    val h: AllocHook = AllocHook { tag: 3 }
+    var z: i64 = 0
+    return g.v / z
+  }
+  return cb() + anchor.v
+}
+`;
+  const ld3 = compileChecked(src3, "d352_closure_frame.jn", { gcAuditMode: "stress" });
+  const o3 = run(ld3, "main");
+  assert.equal(o3.kind, "fault", `D352-3 应为干净 fault，实得 ${o3.kind}: ${o3.detail}`);
+  assert.equal(o3.fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld3.rt.leaks(0), [], "D352-3 故障拆除后应 0 泄漏");
+
+  // 4) 非可恢复异常（TypeConfusion）退出带 gc 槽函数后，在同一 ld 上再跑一次 runOne（gcAudit=stress）零 LIFO/审计违例
+  const src4 = `
+struct Node { v: i64 }
+fn boom_non_recoverable() -> i64 {
+  val g: gc Node = new gc Node { v: 1 }
+  val f: gc fn() -> i64 = new gc fn() -> i64 { return 1 }
+  val _keep: i64 = g.v
+  return f.bogus()
+}
+fn clean_after() -> i64 {
+  val a: gc Node = new gc Node { v: 10 }
+  val b: gc Node = new gc Node { v: 20 }
+  return a.v + b.v
+}
+`;
+  // 注：boom_non_recoverable 故意绕过检查器测非可恢复 TypeConfusion 后同 ld 复用
+  const ld4 = load(parseSource(src4, "d352_reuse.jn").inputs, 1_000_000, null, { gcAuditMode: "stress" });
+  const o4a = run(ld4, "boom_non_recoverable");
+  assert.equal(o4a.kind, "illtyped", `D352-4a 应为 illtyped，实得 ${o4a.kind}: ${o4a.detail}`);
+  const o4b = run(ld4, "clean_after");
+  assert.equal(o4b.kind, "pass", `D352-4b 同 ld 复用应干净通过，实得 ${o4b.kind}: ${o4b.detail}`);
+});
+
+test("D353 / D355 / D356（簇 B）：首次可恢复故障续拆、容器/盒/柄释放、返值清理与二次故障升格即停边界", () => {
+  // 1) D353：Vec.truncate 脱离元素首故障续拆并保持 inFlightOwners 守恒（锁 M2 inFlightOwners）
+  const srcD353Vec = `
+struct Node { v: i64 }
+struct FaultHook { fail: bool }
+impl FaultHook {
+  fn drop(own self) -> void {
+    if self.fail {
+      var z: i64 = 0
+      val _r: i64 = 1 / z
+    } else {
+      val t: gc Node = new gc Node { v: 9 }
+      val _u: i64 = t.v
+    }
+  }
+}
+struct Wrap { g: gc Node, h: FaultHook }
+fn main() -> i64 {
+  var xs: Vec<Wrap> = Vec.new()
+  xs.push(Wrap { g: new gc Node { v: 1 }, h: FaultHook { fail: false } })
+  xs.push(Wrap { g: new gc Node { v: 2 }, h: FaultHook { fail: true } })
+  xs.push(Wrap { g: new gc Node { v: 3 }, h: FaultHook { fail: false } })
+  xs.truncate(1)
+  return xs.len()
+}
+`;
+  const ld353a = compileChecked(srcD353Vec, "d353_vec_truncate.jn", { gcAuditMode: "stress" });
+  const o353a = run(ld353a, "main");
+  assert.equal(o353a.kind, "fault", `D353-1 应为干净 fault，实得 ${o353a.kind}: ${o353a.detail}`);
+  assert.equal(o353a.fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld353a.rt.leaks(0), [], "D353-1 应 0 泄漏");
+
+  // 2) D353：emitReturnCode ensures 失败退回直接 gc 与复合含 gc 返值
+  const srcD353Ret = `
+struct Leaf { v: i64 }
+struct AllocHook { tag: i64 }
+impl AllocHook {
+  fn drop(own self) -> void {
+    val t: gc Leaf = new gc Leaf { v: self.tag }
+    val _u: i64 = t.v
+  }
+}
+fn bad_direct() -> gc Leaf
+  ensures result.v > 100
+{
+  val h: AllocHook = AllocHook { tag: 1 }
+  return new gc Leaf { v: 5 }
+}
+fn bad_comp() -> (gc Leaf, heap i64)
+  ensures result.p0.v > 100
+{
+  val h: AllocHook = AllocHook { tag: 2 }
+  return (new gc Leaf { v: 6 }, new heap i64 { 7 })
+}
+fn run_direct() -> i64 {
+  val g: gc Leaf = bad_direct()
+  return g.v
+}
+fn run_comp() -> i64 {
+  val p: (gc Leaf, heap i64) = bad_comp()
+  return p.p0.v
+}
+`;
+  const ld353b = compileChecked(srcD353Ret, "d353_ret_ensures.jn", { gcAuditMode: "stress" });
+  const o353b1 = run(ld353b, "run_direct");
+  assert.equal(o353b1.kind, "fault", `D353-2a 应为 fault，实得 ${o353b1.kind}: ${o353b1.detail}`);
+  assert.equal(o353b1.fault, "CONTRACT_VIOLATION");
+  assert.deepEqual(ld353b.rt.leaks(0), [], "D353-2a 应 0 泄漏");
+  const o353b2 = run(ld353b, "run_comp");
+  assert.equal(o353b2.kind, "fault", `D353-2b 应为 fault，实得 ${o353b2.kind}: ${o353b2.detail}`);
+  assert.equal(o353b2.fault, "CONTRACT_VIOLATION");
+  assert.deepEqual(ld353b.rt.leaks(0), [], "D353-2b 应 0 泄漏");
+
+  // 3) D353：heap fn 闭包环境析构首故障续拆
+  const srcD353Hfn = `
+struct Node { v: i64 }
+struct FaultHook { fail: bool }
+impl FaultHook {
+  fn drop(own self) -> void {
+    if self.fail {
+      var z: i64 = 0
+      val _r: i64 = 1 / z
+    } else {
+      val t: gc Node = new gc Node { v: 4 }
+      val _u: i64 = t.v
+    }
+  }
+}
+struct Wrap { g: gc Node, h: FaultHook }
+fn main() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  val w: Wrap = Wrap { g: new gc Node { v: 2 }, h: FaultHook { fail: true } }
+  val okh: FaultHook = FaultHook { fail: false }
+  val cb: heap fn() -> i64 = new heap fn[copy keep, own w]() -> i64 { return w.g.v + keep.v }
+  return cb()
+}
+`;
+  const ld353c = compileChecked(srcD353Hfn, "d353_hfn_env.jn", { gcAuditMode: "stress" });
+  const o353c = run(ld353c, "main");
+  assert.equal(o353c.kind, "fault", `D353-3 应为 fault，实得 ${o353c.kind}: ${o353c.detail}`);
+  assert.equal(o353c.fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld353c.rt.leaks(0), [], "D353-3 应 0 泄漏");
+
+  // 4) D355：Vec 与 SlotBuf 首元素钩子抛故障仍释放底层缓冲区 buf（锁 M2 buf 释放）
+  const srcD355 = `
+struct Node { v: i64 }
+struct Boom { fail: bool }
+impl Boom {
+  fn drop(own self) -> void {
+    if self.fail {
+      var z: i64 = 0
+      val _r: i64 = 1 / z
+    } else {
+      val t: gc Node = new gc Node { v: 5 }
+      val _u: i64 = t.v
+    }
+  }
+}
+struct Wrap { g: gc Node, b: Boom, g2: gc Node }
+fn test_vec() -> i64 {
+  var xs: Vec<Boom> = Vec.new()
+  xs.push(Boom { fail: true })
+  xs.push(Boom { fail: false })
+  return xs.len()
+}
+fn test_slotbuf() -> i64 {
+  val keep: gc Node = new gc Node { v: 1 }
+  var sb: SlotBuf<Wrap> = SlotBuf.new(3)
+  val _p1: SlotPut<Wrap> = sb.put(own Wrap { g: keep, b: Boom { fail: false }, g2: new gc Node { v: 2 } })
+  val _p2: SlotPut<Wrap> = sb.put(own Wrap { g: new gc Node { v: 3 }, b: Boom { fail: true }, g2: keep })
+  return keep.v
+}
+`;
+  const ld355 = compileChecked(srcD355, "d355_vec_slotbuf.jn", { gcAuditMode: "stress" });
+  const o355a = run(ld355, "test_vec");
+  assert.equal(o355a.kind, "fault", `D355-vec 应为 fault，实得 ${o355a.kind}: ${o355a.detail}`);
+  assert.equal(o355a.fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld355.rt.leaks(0), [], "D355-vec 应 0 泄漏");
+  const o355b = run(ld355, "test_slotbuf");
+  assert.equal(o355b.kind, "fault", `D355-slotbuf 应为 fault，实得 ${o355b.kind}: ${o355b.detail}`);
+  assert.equal(o355b.fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld355.rt.leaks(0), [], "D355-slotbuf 应 0 泄漏");
+
+  // 5) D356：rec/enum 用户钩子抛首故障续做第 2 阶段合成析构，heap box / handle(own) hobj 均零泄漏（锁 M2 第 2 阶段）
+  const srcD356 = `
+struct Pr { a: heap i64, b: i64 }
+impl Pr {
+  fn drop(own self) -> void {
+    var z: i64 = 0
+    val _r: i64 = 1 / z
+    drop self.a
+  }
+}
+enum EBox { One(heap i64) }
+impl EBox {
+  fn drop(own self) -> void {
+    var z: i64 = 0
+    val _r: i64 = 1 / z
+  }
+}
+struct PlainBoom { id: i64 }
+impl PlainBoom {
+  fn drop(own self) -> void {
+    var z: i64 = 0
+    val _r: i64 = 1 / z
+  }
+}
+struct HHold { a: heap i64, b: PlainBoom }
+fn test_rec() -> i64 {
+  val p: Pr = Pr { a: new heap i64 { 7 }, b: 2 }
+  return p.b
+}
+fn test_enum() -> i64 {
+  val e: EBox = EBox.One(new heap i64 { 8 })
+  return 1
+}
+fn test_box() -> i64 {
+  val b: heap HHold = new heap HHold { a: new heap i64 { 9 }, b: PlainBoom { id: 1 } }
+  return b.b.id
+}
+fn test_handle() -> i64 {
+  val h: handle(own) HHold = new handle HHold { a: new heap i64 { 10 }, b: PlainBoom { id: 2 } }
+  return 1
+}
+`;
+  const ld356 = compileChecked(srcD356, "d356_phase2.jn", { gcAuditMode: "stress" });
+  for (const fnName of ["test_rec", "test_enum", "test_box", "test_handle"]) {
+    const o = run(ld356, fnName);
+    assert.equal(o.kind, "fault", `D356-${fnName} 应为 fault，实得 ${o.kind}: ${o.detail}`);
+    assert.equal(o.fault, "DIVIDE_BY_ZERO");
+    assert.deepEqual(ld356.rt.leaks(0), [], `D356-${fnName} 应 0 泄漏`);
+  }
+
+  // 6) D332 + D356 二次故障升格边界：第 2 阶段字段再故障 + 钩子帧展开期局部再故障均立即升格 FAULT_DURING_TEARDOWN 且不跑剩余字段钩子
+  const srcD356Double = `
+struct Watch { id: i64 }
+impl Watch {
+  fn drop(own self) -> void {}
+}
+struct Boom2 { id: i64 }
+impl Boom2 {
+  fn drop(own self) -> void {
+    val a: [1]i64 = [0]
+    val i: isize = 5
+    val _x: i64 = a[i]
+  }
+}
+struct HostPhase2 { w: Watch, b2: Boom2 }
+impl HostPhase2 {
+  fn drop(own self) -> void {
+    var z: i64 = 0
+    val _r: i64 = 1 / z
+  }
+}
+struct HostHookLocal { w: Watch }
+impl HostHookLocal {
+  fn drop(own self) -> void {
+    val lb: Boom2 = Boom2 { id: 1 }
+    var z: i64 = 0
+    val _r: i64 = 1 / z
+  }
+}
+fn double_phase2() -> i64 {
+  val h: HostPhase2 = HostPhase2 { w: Watch { id: 1 }, b2: Boom2 { id: 2 } }
+  return 0
+}
+fn double_hook_frame() -> i64 {
+  val h: HostHookLocal = HostHookLocal { w: Watch { id: 3 } }
+  return 0
+}
+`;
+  const ld356D = compileChecked(srcD356Double, "d356_double_fault.jn", { gcAuditMode: "stress" });
+  const evBefore1 = ld356D.rt.events.length;
+  const oD1 = run(ld356D, "double_phase2");
+  assert.equal(oD1.kind, "fault", `D356-double-phase2 应为 fault，实得 ${oD1.kind}: ${oD1.detail}`);
+  assert.equal(oD1.fault, "FAULT_DURING_TEARDOWN");
+  assert.ok(oD1.detail.includes("INDEX_OUT_OF_BOUNDS"), `应带原故障名 INDEX_OUT_OF_BOUNDS，实得 ${oD1.detail}`);
+  const dropped1 = ld356D.rt.events.slice(evBefore1).map((ev) => `${ev.what}:${ev.type}`);
+  assert.ok(!dropped1.includes("inst:Watch"), `第 2 阶段二次故障中止后 Watch 钩子不得执行，实得 ${JSON.stringify(dropped1)}`);
+
+  const evBefore2 = ld356D.rt.events.length;
+  const oD2 = run(ld356D, "double_hook_frame");
+  assert.equal(oD2.kind, "fault", `D356-double-hook-frame 应为 fault，实得 ${oD2.kind}: ${oD2.detail}`);
+  assert.equal(oD2.fault, "FAULT_DURING_TEARDOWN");
+  assert.ok(oD2.detail.includes("INDEX_OUT_OF_BOUNDS"), `钩子帧二次故障应带原故障名 INDEX_OUT_OF_BOUNDS，实得 ${oD2.detail}`);
+  const dropped2 = ld356D.rt.events.slice(evBefore2).map((ev) => `${ev.what}:${ev.type}`);
+  assert.ok(!dropped2.includes("inst:Watch"), `钩子帧二次故障中止后宿主剩余字段 Watch 钩子不得执行，实得 ${JSON.stringify(dropped2)}`);
+});
+
+test("D354 / D358（簇 C）：new stack 故障回滚与全写路径/单一所有者不变量零泄漏", () => {
+  // 1) D354：函数与循环内 new stack 后触发可恢复故障（锁 M3 stackbuf）
+  const srcD354 = `
+fn stack_fn_fault() -> i64 {
+  var s: []i64 = new stack [2]i64 { fill: 0 }
+  var z: i64 = 0
+  val q: i64 = 1 / z
+  return s[0] + q
+}
+fn stack_loop_fault() -> i64 {
+  var i: i64 = 0
+  while i < 3 {
+    var s: []i64 = new stack [2]i64 { fill: i }
+    if i == 1 {
+      val _x: i64 = s[5]
+    }
+    i = i + 1
+  }
+  return i
+}
+`;
+  const ld354 = compileChecked(srcD354, "d354_new_stack.jn");
+  const o354a = run(ld354, "stack_fn_fault");
+  assert.equal(o354a.kind, "fault", `D354-fn 应为 fault，实得 ${o354a.kind}: ${o354a.detail}`);
+  assert.equal(o354a.fault, "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld354.rt.leaks(0), [], "D354-fn 应 0 stackbuf 泄漏");
+  const o354b = run(ld354, "stack_loop_fault");
+  assert.equal(o354b.kind, "fault", `D354-loop 应为 fault，实得 ${o354b.kind}: ${o354b.detail}`);
+  assert.equal(o354b.fault, "INDEX_OUT_OF_BOUNDS");
+  assert.deepEqual(ld354.rt.leaks(0), [], "D354-loop 应 0 stackbuf 泄漏");
+
+  // 2a) D358（compileChecked 零静态诊断正例）：下标越界 / 下标除零 / gc 别名写检查冲突均零泄漏且零 DOUBLE_DROP
+  const srcD358Checked = `
+struct Boxed { b: heap i64 }
+fn f_index_oob_own() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(Boxed { b: new heap i64 { 1 } })
+  val b: Boxed = Boxed { b: new heap i64 { 2 } }
+  xs[99] = own b
+  return xs.len()
+}
+fn f_index_div0_own() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(Boxed { b: new heap i64 { 1 } })
+  val b: Boxed = Boxed { b: new heap i64 { 2 } }
+  var z: isize = 0
+  xs[1 / z] = own b
+  return xs.len()
+}
+`;
+  const ld358Checked = compileChecked(srcD358Checked, "d358_write_faults_checked.jn");
+  for (const [fnName, wantFault] of [
+    ["f_index_oob_own", "INDEX_OUT_OF_BOUNDS"],
+    ["f_index_div0_own", "DIVIDE_BY_ZERO"],
+  ] as const) {
+    const o = run(ld358Checked, fnName);
+    assert.equal(o.kind, "fault", `D358-${fnName} 应为 fault，实得 ${o.kind}: ${o.detail}`);
+    assert.equal(o.fault, wantFault, `D358-${fnName} 故障码不符：${o.detail}`);
+    assert.deepEqual(ld358Checked.rt.leaks(0), [], `D358-${fnName} 应 0 泄漏且 0 DOUBLE_DROP`);
+  }
+
+  // 2b) D358（rcheck 围栏运行期防线，同 NV-2 故意绕过静态 E0202 测运行期 writeGate 故障清理）：
+  // 覆盖 assign / lwrite / indexSet / insertVec(M3b) / push / mut self 方法，断言零泄漏且零 DOUBLE_DROP
+  const srcD358Rcheck = `
+struct T { v: i64 }
+struct Boxed { b: heap i64 }
+struct BoxHolder { xs: Vec<Boxed> }
+impl BoxHolder {
+  fn take_item(mut self, own item: Boxed) -> void {
+    self.xs.push(own item)
+  }
+}
+fn f_assign_rcheck() -> i64 {
+  var v: Vec<T> = Vec.new()
+  v.push(T { v: 1 })
+  rcheck(v) {
+    val g: borrow T = v[0]
+    v = Vec.new()
+    return g.v
+  }
+}
+fn f_field_rcheck() -> i64 {
+  var h: BoxHolder = BoxHolder { xs: Vec.new() }
+  h.xs.push(Boxed { b: new heap i64 { 1 } })
+  rcheck(h) {
+    val g: borrow Boxed = h.xs[0]
+    h.xs = Vec.new()
+    return *g.b
+  }
+}
+fn f_index_rcheck_own() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(Boxed { b: new heap i64 { 1 } })
+  val b: Boxed = Boxed { b: new heap i64 { 2 } }
+  rcheck(xs) {
+    val g: borrow Boxed = xs[0]
+    xs[0] = own b
+    return *g.b
+  }
+}
+fn f_insert_rcheck_own() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(Boxed { b: new heap i64 { 1 } })
+  val b: Boxed = Boxed { b: new heap i64 { 3 } }
+  rcheck(xs) {
+    val g: borrow Boxed = xs[0]
+    xs.insert(0, own b)
+    return *g.b
+  }
+}
+fn f_push_rcheck_own() -> i64 {
+  var xs: Vec<Boxed> = Vec.new()
+  xs.push(Boxed { b: new heap i64 { 1 } })
+  val b: Boxed = Boxed { b: new heap i64 { 4 } }
+  rcheck(xs) {
+    val g: borrow Boxed = xs[0]
+    xs.push(own b)
+    return *g.b
+  }
+}
+fn f_mut_method_rcheck_own() -> i64 {
+  var h: BoxHolder = BoxHolder { xs: Vec.new() }
+  h.xs.push(Boxed { b: new heap i64 { 1 } })
+  val b: Boxed = Boxed { b: new heap i64 { 5 } }
+  rcheck(h) {
+    val g: borrow Boxed = h.xs[0]
+    h.take_item(own b)
+    return *g.b
+  }
+}
+`;
+  const ld358 = compile(srcD358Rcheck, "d358_write_faults_rcheck.jn");
+  const cases: readonly [string, string][] = [
+    ["f_assign_rcheck", "RUNTIME_BORROW_VIOLATION"],
+    ["f_field_rcheck", "RUNTIME_BORROW_VIOLATION"],
+    ["f_index_rcheck_own", "RUNTIME_BORROW_VIOLATION"],
+    ["f_insert_rcheck_own", "RUNTIME_BORROW_VIOLATION"],
+    ["f_push_rcheck_own", "RUNTIME_BORROW_VIOLATION"],
+    ["f_mut_method_rcheck_own", "RUNTIME_BORROW_VIOLATION"],
+  ];
+  for (const [fnName, wantFault] of cases) {
+    const o = run(ld358, fnName);
+    assert.equal(o.kind, "fault", `D358-${fnName} 应为 fault，实得 ${o.kind}: ${o.detail}`);
+    assert.equal(o.fault, wantFault, `D358-${fnName} 故障码不符：${o.detail}`);
+    assert.deepEqual(ld358.rt.leaks(0), [], `D358-${fnName} 应 0 泄漏且 0 DOUBLE_DROP`);
+  }
+});
+
+test("D357（簇 D）：gc? fn 可空方法 .take() 分派、next/03 §8.6 第 8 条写检查点与失败关闭", () => {
+  // 1) 正例：非空 gc? fn .take() 返回原闭包并置空，二次 .take() 返回 null（锁 M4）
+  const srcOk = `
+struct Ctrl { cb: gc? fn() -> i64 }
+fn wire(c: gc Ctrl) -> i64 {
+  val t1: gc? fn() -> i64 = c.cb.take()
+  val t2: gc? fn() -> i64 = c.cb.take()
+  val v1: i64 = if t1 != null { t1() } else { -1 }
+  val v2: i64 = if t2 != null { t2() } else { 100 }
+  return v1 + v2
+}
+fn main() -> i64 {
+  val f: gc fn() -> i64 = new gc fn() -> i64 { return 77 }
+  val c: gc Ctrl = new gc Ctrl { cb: f }
+  val r: i64 = wire(c)
+  assert(r == 177)
+  return r
+}
+`;
+  const ldOk = compileChecked(srcOk, "d357_gc_fn_take_ok.jn", { gcAuditMode: "stress" });
+  const oOk = run(ldOk, "main");
+  assert.equal(oOk.kind, "pass", `D357 正例应通过，实得 ${oOk.kind}: ${oOk.detail}`);
+  assert.deepEqual(ldOk.rt.leaks(0), [], "D357 正例应 0 泄漏");
+
+  // 2) next/03 §8.6 #8 写检查点：活跃读借用期间调用 c.cb.take() 报 RUNTIME_BORROW_VIOLATION 且不破坏 c.cb
+  const srcKb = `
+struct Ctrl { cb: gc? fn() -> i64 }
+impl Ctrl {
+  fn read_and_clash(self, alias: gc Ctrl) -> i64 {
+    val _t: gc? fn() -> i64 = alias.cb.take()
+    return 0
+  }
+}
+fn main() -> i64 {
+  val f: gc fn() -> i64 = new gc fn() -> i64 { return 55 }
+  val c: gc Ctrl = new gc Ctrl { cb: f }
+  return c.read_and_clash(c)
+}
+`;
+  const ldKb = compileChecked(srcKb, "d357_gc_fn_take_kb.jn", { gcAuditMode: "stress" });
+  const oKb = run(ldKb, "main");
+  assert.equal(oKb.kind, "fault", `D357-KB 冲突应报 fault，实得 ${oKb.kind}: ${oKb.detail}`);
+  assert.equal(oKb.fault, "RUNTIME_BORROW_VIOLATION");
+  assert.deepEqual(ldKb.rt.leaks(0), [], "D357-KB 应 0 泄漏");
+
+  // 3) 失败关闭（--unchecked）：gc fn 调不存在方法或非位置右值 .take() 仍报 TypeConfusion
+  const srcBad = `
+fn bad_method() -> i64 {
+  val f: gc fn() -> i64 = new gc fn() -> i64 { return 1 }
+  return f.nope()
+}
+fn bad_rval_take() -> i64 {
+  val _x: gc? fn() -> i64 = (new gc fn() -> i64 { return 1 }).take()
+  return 0
+}
+`;
+  const ldBad = compile(srcBad);
+  assert.equal(run(ldBad, "bad_method").kind, "illtyped", "D357 未知方法应报 illtyped");
+  assert.equal(run(ldBad, "bad_rval_take").kind, "illtyped", "D357 右值 .take() 应报 illtyped");
+});
+
 console.log(`\n${passed} passed`);
