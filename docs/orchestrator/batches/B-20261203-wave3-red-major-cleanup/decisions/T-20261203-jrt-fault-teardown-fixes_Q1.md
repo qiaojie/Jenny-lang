@@ -1,15 +1,15 @@
 # T-20261203-jrt-fault-teardown-fixes · 决策单 Q1：健全性红线 · 已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条
 
 - **卡点类型：** SOUNDNESS_REDLINE（🔴 熔断）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
 
 - 批次：B-20261203-wave3-red-major-cleanup
 - 任务：T-20261203-jrt-fault-teardown-fixes · 已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条
-- 当前阶段：IMPLEMENTING（编码与自检）
-- 分支与最新提交：orch/T-20261203-jrt-fault-teardown-fixes @ aad9d19c
+- 当前阶段：ACCEPTING（独立验收与对齐基准）
+- 分支与最新提交：orch/T-20261203-jrt-fault-teardown-fixes @ bd91d483
 
 ## 2. 完整背景与具体现象
 
@@ -34,4 +34,6 @@
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A（resume）
+- 说明：按推荐
+- 拍板人：human，2026-12-04 00:54:02 +09:00

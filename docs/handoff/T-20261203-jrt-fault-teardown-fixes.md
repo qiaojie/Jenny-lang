@@ -84,3 +84,12 @@
   - 常规档 `675988000` 检出基线既有 🔴 Major `D371`（`ownership_checker.ts`，基准 `6b248469` 1:1 复现），`--gc-audit=stress` `675988001` 命中既开放 🟡 Minor `D334`（基准 `6b248469` 1:1 复现）；
   - 导出副本 9 刀撤回变异（`M1`、`M2a`～`M2d`、`M3a`～`M3c`、`M4`）**9 / 9 全部必红被杀**。
 - **详细记录：** [任务日志](../log/tasks/T-20261203-jrt-fault-teardown-fixes.md)
+
+---
+
+## 人工决策记录（Q1：已完成 D352～D358 全部 7 条 🔴 Major 的四簇单一入口根本修复（并全部落实第 0 步核对补充 9 条）
+
+- **选择：** A（确认 D371 与 D334 为范围外基线既有缺陷，D371 另案高优排期，本单直接放行进入独立验收（推荐））；动作：resume（→ ACCEPTING）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-04 00:54:02 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md`
