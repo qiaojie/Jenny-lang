@@ -89,3 +89,16 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261202-builtin-prep-3` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-03）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 确认项 #1 放行：已在基线实测，`val a: Vec<i64> = r[0]` 和 `val b: Vec<i64> = outer[0]` 都报 E0211，只有 `outer.as_slice()[0]` 零诊断漏过；FC-6 对齐到同一口径（core/02 §4.1），按根本解决记录。
+- 确认项 #2 放行，但须同批落实三件事：① core/03 §3.2 / core/02 §4.3 写入的规则须明写覆盖 Vec/[N]T/SlotBuf 单点下标和 for 元素借用，并注明依据（core/02 §4.4 for 冻结公理、core/03 §3.2 路径级冻结扩展、D335 关闭条件），不能只抄 P-37 里“切片表达式”的字面；② 核对线在基线实测到的 `val ev = outer[0].as_slice(); var s = outer.as_slice(); replace_elem(mut s)`（check 零诊断，run 报 [STALE_REF]）须固化为 E0202 反例和执行回归；③ `var s = v.as_slice(); for x in v { s[0] = x }`（i64 元素，基线 check 与 run 都通过）会新增 E0202，须固化为显式反例并写进任务日志的“需留意事项（告知）”。若 impact_scan 显示这次扩展让 library/、benchmarks/ 或存量 spec_corpus 出现新增拒绝，按交接单 §4 停单走 NEED_HUMAN。
+- 确认项 #3 放行：保留原用例 ID 和文件位置，把头注释的 spec 依据改为 P-31 #19 + P-37 Q8=A。N164（读）请改用走通用路径的宿主，例如 `val r: Range<i64> = 0..4; val x: i64 = r[0]`，基线实测报 E0339“类型 `Range` 未实现下标读取运算符 @operator("[]")”；不要用 String——String 单点下标走的是 P-31 #5A 专用文案，测不到“未声明 index_place”这条通用路径。N165 用 `Range<i64>` 写下标，基线实测报 E0339。同步更新 builtins/run_tests.ts:1017 的断言。
+- 确认项 #4 放行：两项都满足 SOP §4.3 的 4 项门槛；mut 捕获补 checkFrozen 的依据是 core/02 §4.6“fn[mut w] 要求 σ(w)==Alive”。两项都单列为连带修复，标注根本解决。
+- FC-9 防误杀：scalars.jni:1361 的 Slice<T> 只声明了 index_place，没有 index_mut_place，因此 checkWritableIndexChain 必须明确排除 TypeSlice / Slice 宿主、[N]T、Vec，以及经 get_mut 得到的 arena 切片。请补正例语料：在 `[]T`、`[N]T`、`Vec<T>` 和已占用的 SlotBuf 上写 `f(mut s[i])`、`s[i].f = v`、`s[i] += 1`、`s[i].mut_m()`，全部不得报 E0339。另把 FC-9 里的笔误“静默外拒绝”改成“拒绝”。
+- impact-predict 补核：p36/r03_slice_ext_slice/ext.jn 和 ext.jni 在基线已报 E0211（ext.jn:17:35）；borrow_cfg/build.ts 的 typeNameOf 补上 "[]T" 后，ext 侧诊断可能变化。r04_slice_ext_array 的 ext.jn/.jni 同理。原型阶段请重跑 impact_scan，有变化就补进 expected_other_change。
+- 撤回变异 M1：设计卡已把内联临时切片的 Origin 穿透收拢到 placeRoots 一处，M1 的刀口应落在 placeRoots 的单点切片下标分支，并同时确认 r01b 和 r01c（some(p) 窄化锁）两条固化用例都变红。
+- FlowImpl 新增的 retEf/destsEf 与 retRo/destsRo 同构，可以接受；请在任务日志的告知节注明 .jnsum（flow_summary.ts）目前不序列化 ro/ef 标记，且现在没有消费方。
