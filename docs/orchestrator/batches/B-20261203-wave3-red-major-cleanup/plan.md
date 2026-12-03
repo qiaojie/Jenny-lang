@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
-| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 4/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
+| T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 6/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -158,6 +158,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261203-controlflow-consume-fixes。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m12s
 - **相关产出**：提交 `529c37c0`
+
+#### 步骤 10：独立返工复核（PASS）（2026-12-04 03:47:51 +09:00）
+
+- **做了什么**：上一轮退回的问题是：在泛型函数里，用 `return o?` 返回自己拥有的值会被误报错误。这次实施方让它和 `return o` 走同一套判断，误报已经消失；借来的值照样会被拒绝，返回局部视图之类的老规则也没有被放松。我把修复撤回后试了两次，测试都能马上报错，说明新加的用例确实锁住了这处改动。全量回归、新种子模糊测试都没有发现内存安全问题，D359～D363 这 5 条台账已标为“已验收”。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m19s · 测试耗时 5m30s · Token 3.18M（in 24 / out 12.5k / think 2.2k / cache 3.12M） · $1.25 · 13 轮
+- **相关产出**：提交 `5b76f1b4` · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/README.md) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h12_rework_generic_ret.jn](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_probes/local/h12_rework_generic_ret.jn) · [docs/tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md](../../../tests/2026-12-03_controlflow_consume_fixes_acceptance_rework.md) · [docs/handoff/T-20261203-controlflow-consume-fixes.md](../../../handoff/T-20261203-controlflow-consume-fixes.md)
+
+#### 步骤 11：合入本地 develop 并关闭（2026-12-04 03:47:54 +09:00）
+
+- **做了什么**：独立验收通过（PASS），已自动合入本地 develop（59e3e267，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `59e3e267`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -181,16 +193,19 @@
 
 #### T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h4m（Agent 1h49m + 测试 14m25s）
-- **累计 Token 与费用**：agy 5.53M · claude 12.15M ($7.09)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h11m（Agent 1h52m + 测试 19m55s）
+- **累计 Token 与费用**：agy 5.53M · claude 15.33M ($8.34)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-controlflow-consume-fixes.md) · [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [详细流水](runs/T-20261203-controlflow-consume-fixes.md)
-- **需你留意的任务事项（共 5 项）**：
+- **需你留意的任务事项（共 8 项）**：
   - 按用户裁定 Q1=A 同批更新 docs/design/specs/core/03_views_and_origin.md §3.1 第 2 条，在栈 dyn 擦除壳清单中补入 catch 与后缀 ?。
   - 实施发现 jrt.place(只读形参) 透传调用方 owned Loc，propagate 统一对位置实参走 this.copy 并在 copy enum 保留 anyError: true，已由 ownership_tests.ts #19 实测覆盖 String 与 AnyError+parent 错误路径，且完全未触碰第 1 单故障拆除链。
   - 第 0 步全 BcExpr 审计新登记的 3 条基线既有独立 🔴 Major（D373 while...is 临时宿主提前释放、D374 T? 可选链浅复制/泄漏、D375 带初值 heap fn own 捕获浅复制）属本单界外，保持开放待后续排期；E0207-P38.jn 中 while mk_opt() is some(c) 因运行时命中 D373 暂包于 if false 仅做静态核验。
   - 按 SOP §4.3 连带修复近邻 🟡 Minor D363，并在 D361 同一 outlivesStmt 机制下同步闭合 guard is 临时宿主逃逸；批次 Fuzz 去重种子 675988006 已登记至 B-20261203-wave3-red-major-cleanup/fuzz_seeds.json（未改全局 fuzz_seeds.json）。
   - 返工轮 1 未新增范围外变更、未触碰规范或 jrt.ts；前序告知项（Q1=A 同步 core/03 §3.1、D373～D375 界外基线 🔴 Major 保持开放、连带修复 D363 与批次种子 675988006）不变。
+  - 具名 UniqueMove 宿主的 match o?、for x in rv?、val (a, b) = o?、o?;，以及泛型只读 self 的 return self.v?，现在按 core/01 §6 第 4 条的消费口径报 E0211，须改写成 (own o)?。基线对这些写法 0 诊断，但运行时会重复释放。用户写法因此变严，建议刷新 jenny-coding Skill 时补一句说明。
+  - 第 0 步登记的 D373～D375 仍开放，属本单范围外。E0207-P38 里的 while mk_opt() is some(c) 因 D373 包在 if false 内，只做了静态验证。
+  - 复核轮没有发现范围外的新缺陷，也没有新增台账。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】设计卡“检索方法”一节给出的复核命令都是 git grep，但只读核对用的导出副本没有 .git，没法照原命令复核，改用 grep/rg 做等价检索；这次核对没有受影响。
 <!-- ORCH:END:human_summary -->
