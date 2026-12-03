@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-builtin-prep-3.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-builtin-prep
-- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：d2146618
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h12m（Agent 1h58m + 测试 13m36s）；消耗：agy 2.46M · claude 20.28M ($9.45)
+- 工作分支：orch/T-20261202-builtin-prep-3；最新提交：f046c305
+- 当前阶段：MERGED（已并入 develop）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h20m（Agent 2h1m + 测试 19m）；消耗：agy 2.46M · claude 24.30M ($10.85)
 
 ## 状态迁移
 
@@ -21,17 +21,18 @@
 | 2026-12-03 16:11:46 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回 |
 | 2026-12-03 16:22:08 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 9fe2039a |
 | 2026-12-03 16:26:16 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261202-builtin-prep-3 |
+| 2026-12-03 16:33:56 +09:00 | ACCEPTING | MERGED | 独立验收通过（PASS_WITH_NOTES），已合入本地 develop（c30b331a，未推送） |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 55s · regress 3m9s · regress --catalog 0s；合计 4m4s
 - preflight：退出码 0；regress 45/45；catalog 一致
-- formal：preflight 第 9 项：未触及 formal/ 触发路径，跳过
-- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --with-cli） 4m23s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 51s · fuzz 11s；合计 5m26s
-- regress --full --with-cli：45/45（42 项复用 PREFLIGHT 在 ff65d7ef 上的实测；E16x 本次实跑通过）
+- formal：验收：未触及 formal/ 触发路径，跳过
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --with-cli） 4m20s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 51s · fuzz 11s；合计 5m24s
+- regress --full --with-cli：45/45（42 项复用 PREFLIGHT 在 d2146618 上的实测；E16x 本次实跑通过）
 - patch_census：| 合计 | 69 | 27 | 9 | 275（-1） | 125 | 41 | 11（+1） |
 - impact_scan：可比 7653 个，预测外 0 处
-- fuzz：种子 598707006，健全性缺陷 0/0
+- fuzz：种子 598707007，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
@@ -42,6 +43,11 @@
 - AF1 保持观察中（已落地 as_mut_slice 与 E0106 fixRecipe，待 Orch-Std-4/Wave 1A 遥测复盘）；BI1 保持开放（待 Wave 1A 落地扩展 Trait）；D351 不在本单交接范围内保持开放。
 - 首轮任务日志 FC-4 与 D335 台账轨迹中“跨函数覆盖”表述已按实补正（D335 仅追加返工更正子项，不改既有轨迹），现由 E0202-N132/N133/N134、E0207-P37 及撤回变异 M6(V2)/M7(V2b) 锁死。
 - 基线既有缺陷 D367、D368 与 D351 均不在本单返工范围内，保持开放留待后续单。
+- D367（🔴 Major，基线既有，仍开放）：同源只读切片与 mut 切片作两个形参传入同一调用可致 [STALE_REF]，需用户裁定调用点规则（与 D233 Q1=A 多切片口径相关）后排期，不计本单。
+- D368（🟡 Minor，基线既有，仍开放）：用户下标算符宿主上复合赋值 s[i] op= v 运行期不回写。
+- 台账 D351 的排期写的是随 Builtin-Prep-3，但本单交接单没有点名，实施方也未处理，仍开放，需要重新排期。
+- 本单让“从只读切片形参返回 r[0].as_slice()”这种写法由基线误拒 E0207 变为合法，已由 E0207-P37 锁住；surface/03 里 SlotBuf 迭代那一句已改为与 P-23 既有裁定一致。
+- 按交接单要求，AF1 维持“观察中”、BI1 维持开放，本轮都没有改状态。
 
 ## 流程摩擦
 

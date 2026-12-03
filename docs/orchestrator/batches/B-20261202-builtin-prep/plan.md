@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
-| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
+| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -247,6 +247,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-builtin-prep-3。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m4s
 - **相关产出**：提交 `d2146618`
+
+#### 步骤 8：独立返工复核（PASS_WITH_NOTES）（2026-12-03 16:33:54 +09:00）
+
+- **做了什么**：上一轮退回，是因为“元素被借用的状态要跟着函数返回值和输出参数一起传出去”这条规则，没有任何测试守着。这次实施线补了 4 条测试，编译器代码一行没改。我把这段逻辑分别删掉试过，新测试都能马上报错，说明确实守住了；首轮写的 71 个独立探针重跑也全部通过，所以这单通过，P-37 提案和相关台账都已标为“已验收”。另外提醒：上轮登记的 D367 仍然开放，它是个严重的内存安全漏洞，起因是同一个 Vec 的只读切片和可写切片一起传进同一个函数，需要您定一下调用点规则再排期。D368（自定义下标上的 `+=` 不生效）也还开放。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 2m11s · 测试耗时 5m24s · Token 4.02M（in 26 / out 10.6k / think 1.3k / cache 3.97M） · $1.40 · 14 轮
+- **相关产出**：提交 `f046c305` · [docs/tests/2026-12-03_builtin_prep_3_acceptance_rework.md](../../../tests/2026-12-03_builtin_prep_3_acceptance_rework.md) · [docs/handoff/T-20261202-builtin-prep-3.md](../../../handoff/T-20261202-builtin-prep-3.md)
+
+#### 步骤 9：合入本地 develop 并关闭（2026-12-03 16:33:56 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（c30b331a，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `c30b331a`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -301,11 +313,11 @@
 
 #### T-20261202-builtin-prep-3 · Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h12m（Agent 1h58m + 测试 13m36s）
-- **累计 Token 与费用**：agy 2.46M · claude 20.28M ($9.45)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 2h20m（Agent 2h1m + 测试 19m）
+- **累计 Token 与费用**：agy 2.46M · claude 24.30M ($10.85)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-3.md) · [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [详细流水](runs/T-20261202-builtin-prep-3.md)
-- **需你留意的任务事项（共 7 项）**：
+- **需你留意的任务事项（共 12 项）**：
   - 全仓 impact_scan 实测 expected_new_reject 9/9 与 expected_new_accept 5/5 与第 0 步完全一致，另在 other_change 检出 4 份原本即含错误的历史只读探针/v2.0 归档文件（widen_closure.jn、b13_closure_mut_capture.jn、u19_trait_default_self.jn、library/archive/v2.0_std/slice/sort.jn），均精确对应本单设计卡项，已透明补列至 impact-predict expected_other_change；library/builtin、library/std、benchmarks 与存量 spec_corpus 为 0 预测外变化。
   - 按核对补充 #2c：因 for 元素借用统一对源根打 !ef（core/02 §4.4 & core/03 §3.2），var s = v.as_slice(); for x in v { s[0] = x }（含 i64 元素）现统一报 E0202，已固化为 E0202-N128.jn 与 exec_tests #180，全仓活跃代码与存量语料 0 新增拒绝。
   - 按核对补充 #8：.jnsum（flow_summary.ts）目前不序列化 FlowImpl 的 ro/ef 标记，且当前无消费方，未来接通跨包 .jnsum 消费时须补齐序列化。
@@ -313,6 +325,11 @@
   - AF1 保持观察中（已落地 as_mut_slice 与 E0106 fixRecipe，待 Orch-Std-4/Wave 1A 遥测复盘）；BI1 保持开放（待 Wave 1A 落地扩展 Trait）；D351 不在本单交接范围内保持开放。
   - 首轮任务日志 FC-4 与 D335 台账轨迹中“跨函数覆盖”表述已按实补正（D335 仅追加返工更正子项，不改既有轨迹），现由 E0202-N132/N133/N134、E0207-P37 及撤回变异 M6(V2)/M7(V2b) 锁死。
   - 基线既有缺陷 D367、D368 与 D351 均不在本单返工范围内，保持开放留待后续单。
+  - D367（🔴 Major，基线既有，仍开放）：同源只读切片与 mut 切片作两个形参传入同一调用可致 [STALE_REF]，需用户裁定调用点规则（与 D233 Q1=A 多切片口径相关）后排期，不计本单。
+  - D368（🟡 Minor，基线既有，仍开放）：用户下标算符宿主上复合赋值 s[i] op= v 运行期不回写。
+  - 台账 D351 的排期写的是随 Builtin-Prep-3，但本单交接单没有点名，实施方也未处理，仍开放，需要重新排期。
+  - 本单让“从只读切片形参返回 r[0].as_slice()”这种写法由基线误拒 E0207 变为合法，已由 E0207-P37 锁住；surface/03 里 SlotBuf 迭代那一句已改为与 P-23 既有裁定一致。
+  - 按交接单要求，AF1 维持“观察中”、BI1 维持开放，本轮都没有改状态。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 5 条要求跑 `preflight --base origin/develop`，但编排提示词写的对照基准和 acceptance_sop §2.3 用的都是 `--base develop`，口径不一致；核对线未改动，交实施方按编排器实际基准执行。
 <!-- ORCH:END:human_summary -->
