@@ -1,0 +1,6 @@
+// H10d 位计数返回 isize：赋给 u32 必须报类型不符
+fn bad() -> u32 {
+  val x: u64 = 5
+  val c: u32 = x.count_ones()
+  return c
+}

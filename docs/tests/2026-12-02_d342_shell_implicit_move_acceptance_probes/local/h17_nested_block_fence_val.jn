@@ -1,0 +1,12 @@
+// H17 维度1：值位 if 臂内再嵌 if（臂内先有语句，再有臂尾壳）→ 期望 E0211 ×1（r1）
+struct Res { p: heap i64 }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn f(c: bool, d: bool) -> i64 {
+  val r1: Res = mk(1)
+  val y: Res = if c {
+    val t: i64 = 3
+    if d { r1 } else { mk(t) }
+  } else { mk(5) }
+  return peek(y)
+}

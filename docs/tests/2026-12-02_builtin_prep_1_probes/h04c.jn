@@ -1,0 +1,5 @@
+// H04c 改名对照：同 H04b，形参改名 T，结论须与 H04b 一致
+struct NoClone { x: i64 }
+fn ext<T: NonView + Clone>(mut d: Vec<T>, s: []T) {
+  d.extend_from_slice(s)
+}

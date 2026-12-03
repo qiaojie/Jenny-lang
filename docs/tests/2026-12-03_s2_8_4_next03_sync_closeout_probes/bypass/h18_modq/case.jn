@@ -1,0 +1,9 @@
+module case
+import lib.a
+fn take_p(own p: heap i64) -> i64 { return *p }
+fn bad() -> i64 {
+  val g1: gc a.Box = new gc a.Box { p: new heap i64 { 40 } }
+  val g2: gc a.Box = g1
+  val x: i64 = take_p(own g1.p)
+  return x + *g2.p
+}

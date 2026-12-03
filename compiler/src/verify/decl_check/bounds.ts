@@ -31,7 +31,7 @@ import {
 import { checkArenaStorableArg, isAbstractTypeForArena } from "../arena/index.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 import { checkGcNullableAlias, checkGcWeakInner } from "../gc/index.ts";
-import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES } from "../../sema/builtins.ts";
+import { AUTO_MARKER_TRAITS, BUILTIN_CONST_MAP, BUILTIN_TYPE_SET_ALIASES, INTERNAL_BUILTIN_TYPES, NOMINAL_BUILTIN_TYPES, type BuiltinSig } from "../../sema/builtins.ts";
 import {
   BASE_BUILTIN_INDEX,
   builtinHostKeyAndArgs,
@@ -315,6 +315,76 @@ export const checkBuiltinTraitImplBounds = (
     }
   }
   return { hasImpl: true, satisfied: true };
+};
+
+/**
+ * D338 前半（P-37 §3.6，设计卡 FC-1～FC-4 + 第 0 步核对补充确认项 3）：
+ * 内建方法 / 关联函数 / iter fn 泛型约束通用校验单一定义处。
+ * - 从 `BASE_BUILTIN_INDEX.decls` 读取宿主自身声明的约束集合，仅校验方法层额外约束（避免在类型形成处已由 `walkTypes` 报错的语料上新行列叠报 `E0515`，并自然满足 `P-33 Q2-A` 具体视图豁免）；
+ * - 命中 `BUILTIN_TYPE_SET_ALIASES`（如 `Int`）分流至 `satisfiesCandidateSet`，其余走 `satisfiesTrait`；
+ * - 任一额外约束不满足且 `report === true` 时统一报 `E0515`。
+ */
+export const checkBuiltinSigBounds = (
+  dc: DeclCheckCtx,
+  b: BuiltinSig,
+  hostName: string,
+  hostLabel: string,
+  methodName: string,
+  typeArgs: readonly TypeExpr[],
+  span: SourceSpan,
+  report: boolean,
+): { readonly ok: boolean; readonly failedTp?: string; readonly failedArg?: TypeExpr; readonly failedBound?: string } => {
+  const entries = Object.entries(b.typeParamBounds);
+  if (entries.length === 0) return { ok: true };
+  const hostDecl = hostName !== "" ? (BASE_BUILTIN_INDEX.decls.structs[hostName] ?? BASE_BUILTIN_INDEX.decls.enums[hostName]) : undefined;
+  const hostDeclared = hostDecl
+    ? extractBounds(dc, hostDecl.typeParams as unknown as readonly TypeParam[])
+    : new Map<string, ReadonlySet<string>>();
+  const boundKeys = Object.keys(b.typeParamBounds);
+  let ok = true;
+  let firstFail: { readonly failedTp: string; readonly failedArg: TypeExpr; readonly failedBound: string } | undefined;
+  const callLabel = hostLabel !== "" ? `${hostLabel}.${methodName}` : methodName;
+  for (const [tpName, reqBounds] of entries) {
+    const declaredSet = hostDeclared.get(tpName);
+    const extraBounds = declaredSet ? reqBounds.filter((bn) => !declaredSet.has(bn)) : reqBounds;
+    if (extraBounds.length === 0) continue;
+    const tpIdx = b.sig.typeParams.indexOf(tpName);
+    const argIdx = tpIdx >= 0 ? tpIdx : boundKeys.indexOf(tpName);
+    if (argIdx < 0 || argIdx >= typeArgs.length) continue;
+    const rawArg = typeArgs[argIdx]!;
+    if (rawArg.kind === "TypeConstArg") continue;
+    const arg = expandTypeAlias(dc, rawArg) ?? rawArg;
+    if (arg.kind === "TypeName") {
+      const an = nomName(arg);
+      if (an === "<opaque>" || an === "Self") continue;
+      if (!dc.state.ctx.typeParams.has(an) && !knownName(dc, an) && !BUILTIN_HOSTS.has(an) && !NOMINAL_BUILTIN_TYPES.has(an) && !SCALARS.has(an)) {
+        continue;
+      }
+    }
+    for (const bound of extraBounds) {
+      const tsMembers = BUILTIN_TYPE_SET_ALIASES[bound];
+      let satisfied: boolean;
+      if (tsMembers !== undefined) {
+        const candSet: CandSet = new Map(
+          tsMembers.map((m) => [m, { kind: "TypeName", path: [m], segArgs: [[]], span: OPAQUE_SPAN } as TypeExpr] as const),
+        );
+        satisfied = satisfiesCandidateSet(dc, arg, candSet, dc.state.ctx.typeParamSets);
+      } else {
+        satisfied = satisfiesTrait(dc, arg, bound, dc.state.ctx.typeParams, dc.state.ctx.typeParamSets);
+      }
+      if (!satisfied) {
+        ok = false;
+        firstFail ??= { failedTp: tpName, failedArg: arg, failedBound: bound };
+        if (report) {
+          const msg = AUTO_MARKER_TRAITS.has(bound)
+            ? autoMarkerFailMsg(dc, arg, bound, `\`${callLabel}\` 的类型实参`, "")
+            : `\`${callLabel}\` 要求类型实参 \`${showType(dc, arg)}\` 满足 \`${tpName}: ${bound}\` 约束`;
+          diag(dc, E0515, msg, span);
+        }
+      }
+    }
+  }
+  return firstFail !== undefined ? { ok, ...firstFail } : { ok };
 };
 
 const evalAutoMarker = (ix: PredIndex, t: TypeExpr, marker: string): PredAnswer => {

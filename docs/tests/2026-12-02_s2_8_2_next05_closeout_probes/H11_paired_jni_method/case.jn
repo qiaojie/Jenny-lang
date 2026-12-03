@@ -1,0 +1,7 @@
+// expect: E0348
+module case
+impl Holder {
+  fn poke(mut self) -> void ! HandleError {
+    self.h.weak()?.v = 1
+  }
+}

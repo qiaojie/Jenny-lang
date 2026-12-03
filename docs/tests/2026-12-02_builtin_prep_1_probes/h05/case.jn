@@ -1,0 +1,14 @@
+// H05 配对 .jni/.jn：蓝图声明 T: Clone，实现体 extend_from_slice 零诊断，可运行
+module case
+pub fn ext<T: NonView + Clone>(mut d: Vec<T>, s: []T) {
+  d.extend_from_slice(s)
+}
+pub fn good() -> isize {
+  var d: Vec<i64> = Vec.new()
+  var s: Vec<i64> = Vec.new()
+  s.push(4)
+  s.push(5)
+  ext(mut d, s.as_slice())
+  assert(d.len() == 2 && d[1] == 5)
+  return d.len()
+}

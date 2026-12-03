@@ -1,0 +1,129 @@
+// 第 0 步原型负例探针（方案 A：catch 成功边在所有位置均要求显式 own，不改 gen.ts）
+// 导出副本原型实测：16 个函数共 24 条诊断（23 条 E0211 + 1 条 E0201），0 警告
+
+struct Res { p: heap i64 }
+error MyErr { Fail }
+enum Wrap { One(Res), Empty }
+fn mk() -> Res { return Res { p: new heap 42 } }
+fn peek(r: Res) -> i64 { return *r.p }
+
+// N1: val y = if c { r1 } else { r2 } -> 2× E0211
+fn n1(c: bool) -> i64 {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val y: Res = if c { r1 } else { r2 }
+  return peek(y)
+}
+
+// N2: peek(if c { r1 } else { r2 }) -> 2× E0211
+fn n2(c: bool) -> i64 {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  return peek(if c { r1 } else { r2 })
+}
+
+// N3: return if c { r1 } else { r2 }（r1 为只读形参）-> 1× E0211
+fn n3(r1: Res, own r2: Res, c: bool) -> Res {
+  return if c { r1 } else { r2 }
+}
+
+// N4: return match w { One(r) -> r ... }（r 为借用模式绑定）-> 1× E0211
+fn n4(w: Wrap) -> Res {
+  val r2: Res = mk()
+  return match w {
+    Wrap.One(r) -> r
+    Wrap.Empty -> r2
+  }
+}
+
+// N5: val y = r catch _ { own r2 }（r 缺 own）-> 1× E0211
+fn n5() -> i64 {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  val y: Res = r catch _ { own r2 }
+  return peek(y)
+}
+
+// N6: val y = (own r) catch _ { r2 }（r2 缺 own）-> 1× E0211
+fn n6() -> i64 {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  val y: Res = (own r) catch _ { r2 }
+  return peek(y)
+}
+
+// N7: val y = o1 ?? r2 -> 2× E0211
+fn n7() -> i64 {
+  val o1: Res? = mk()
+  val r2: Res = mk()
+  val y: Res = o1 ?? r2
+  return peek(y)
+}
+
+// N8: val y = (own o1) ?? r2 -> 1× E0211
+fn n8() -> i64 {
+  val o1: Res? = mk()
+  val r2: Res = mk()
+  val y: Res = (own o1) ?? r2
+  return peek(y)
+}
+
+// N9: val y = o1 ?? (own r2) -> 1× E0211
+fn n9() -> i64 {
+  val o1: Res? = mk()
+  val r2: Res = mk()
+  val y: Res = o1 ?? (own r2)
+  return peek(y)
+}
+
+// N10: val y = o ?? return 0 -> 1× E0211
+fn n10() -> i64 {
+  val o: Res? = mk()
+  val y: Res = o ?? return 0
+  return peek(y)
+}
+
+// N11: if c { own r1 } else { own r2 } 后再次读 r1 -> 1× E0201
+fn n11(c: bool) -> i64 {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val y: Res = if c { own r1 } else { own r2 }
+  return peek(y) + peek(r1)
+}
+
+// N12: 无约束泛型 T 在值位 if 缺 own -> 2× E0211
+fn n12<T>(own a: T, own b: T, c: bool) -> T {
+  val y: T = if c { a } else { b }
+  return own y
+}
+
+// N13: 嵌套块臂尾 if 缺 own -> 3× E0211
+fn n13(c1: bool, c2: bool) -> i64 {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val r3: Res = mk()
+  val y: Res = if c1 { if c2 { r1 } else { r2 } } else { r3 }
+  return peek(y)
+}
+
+// N14: return r catch _ { r2 }（r 缺 own，方案 A 口径）-> 1× E0211
+fn n14() -> Res {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  return r catch _ { r2 }
+}
+
+// N15: 丢弃位 r catch _ { r2 } -> 2× E0211
+fn n15() -> i64 {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  r catch _ { r2 }
+  return 0
+}
+
+// N16: (if c { r1 } else { r2 }).p -> 2× E0211
+fn n16(c: bool) -> i64 {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  return *(if c { r1 } else { r2 }).p
+}

@@ -1,0 +1,5 @@
+// expect: -
+module case
+import case.a
+struct A { x: i64 }
+pub fn get_x<T: A | a.A>(v: T) -> i64 { return v.x }

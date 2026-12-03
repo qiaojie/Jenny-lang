@@ -1,0 +1,14 @@
+// case: E0204-N65
+// spec: core/04 §5.4 计入点第 1 行（台账 D342）：`val y = (own o) ?? (own r2); return own y` 中 `??` 短路使 `r2` 在 `o != null` 时仍存活，作用域出口计入 `DropEff` 报 E0204
+// expect: E0204
+// mode: run
+// milestone: M5
+
+module case
+import lib.{Res, mk}
+
+pub fn root(own o: Res?) -> Res {
+  val r2: Res = mk()
+  val y: Res = (own o) ?? (own r2)
+  return own y
+}

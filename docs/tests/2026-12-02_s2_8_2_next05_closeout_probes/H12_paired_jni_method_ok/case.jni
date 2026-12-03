@@ -1,0 +1,9 @@
+```jenny_decl
+module case
+
+pub struct S { pub v: i64 }
+pub struct Holder { pub h: handle(own) S }
+impl Holder {
+  fn poke(mut self) -> void ! HandleError
+}
+```

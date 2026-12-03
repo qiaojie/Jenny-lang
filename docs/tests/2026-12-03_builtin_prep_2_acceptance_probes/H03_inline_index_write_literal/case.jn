@@ -1,0 +1,7 @@
+// expect: E0106
+module case
+fn bad() -> u8 {
+  var b: []u8 = "hi".as_bytes()
+  b[1] = 0xFF
+  return b[1]
+}

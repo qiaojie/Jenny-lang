@@ -1,0 +1,2 @@
+// expect: E0329
+fn bad(s: arena(mut) []i64) -> void { s[0] = 1 }

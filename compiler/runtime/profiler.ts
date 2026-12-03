@@ -707,6 +707,36 @@ export class JrtProfiler {
     this.syncVecBytes(st);
   }
 
+  /** Vec.extend_from_slice 旁路几何容量模型 + 缓冲 resId 迁移 */
+  onVecExtend(
+    vecObj: object,
+    newBufObj: object,
+    newResId: number,
+    oldLen: number,
+    addedSplits: readonly ValueByteSplit[],
+  ): void {
+    if (!this.active) return;
+    const st = this.vecStates.get(vecObj);
+    if (st === undefined) return;
+    const add = addedSplits.length;
+    const need = oldLen + add;
+    if (need > st.simCap) {
+      st.simCap = Math.max(need, st.simCap * 2);
+      this.simVecReallocs += 1;
+      this.simVecCopiedElems += oldLen;
+      this.abstractSteps += oldLen;
+    }
+    for (const elemSplit of addedSplits) {
+      st.elemSplits.push(elemSplit);
+      st.payloadSum += elemSplit.payload;
+      st.linksSum += elemSplit.links;
+      st.paddingSum += elemSplit.padding;
+      if (elemSplit.slotStride > st.elemSize) st.elemSize = elemSplit.slotStride;
+    }
+    this.rebindVecBuf(st, newBufObj, newResId);
+    this.syncVecBytes(st);
+  }
+
   /** Vec.insert 旁路几何容量模型 + 缓冲 resId 迁移 */
   onVecInsert(
     vecObj: object,

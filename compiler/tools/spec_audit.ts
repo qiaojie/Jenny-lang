@@ -2,12 +2,15 @@
 // spec_audit —— 规范一致性审计的机械维度（D1–D5）
 //
 // 依据：docs/plan/spec_consistency_audit_plan.md §2。只读，不改规范。
-// 运行：node tools/spec_audit.ts [--json]   （cwd = compiler/）
+// 运行：node tools/spec_audit.ts [--json] [--check-file <md> [--zero-debt]]   （cwd = compiler/）
 //   D1 交叉引用：卷限定的 §x.y 引用是否命中目标卷标题；仓库内相对链接是否存在
 //   D2 诊断码：以注册表 next/08 为真值源——注册表自洽、规范与编译器引用的码和全名均已登记且一致
-//   D3 示例代码：jenny 围栏解析诊断数；干净段再跑语义检查与良构检查
+//   D3 示例代码：jenny 围栏解析诊断数；干净段再跑语义检查与良构检查；
+//                支持 `expect=CODE[,CODE]` / `expect=-` 严格集合断言与 `skip=m6`（仅解析 + 确认命中 E0109）
 //   D4 残留：已删除 / 已改判机制关键词命中行（人工判定是否历史语境）
-//   D5 未决项：🔬 / 待拍板 / 待裁定 行，标出“已解决/已拍板”同行仍挂标记者
+//   D5 未决项：🔬 / 待拍板 / 待裁定 / 待 dry-run / 待用户裁定 行，标出“已解决/已拍板”同行仍挂标记者
+//   ZERO_DEBT_VOLUMES 硬门槛（S2.8-1）：无参及 --json 均默认校验受控清零卷的 D1/D2/D3/D3f/D5 为 0，
+//     任一违例向 stderr 输出 [ZERO_DEBT] 摘要并以退出码 1 退出。
 // 输出为原始清单，研判结论写在审计报告里。
 // ============================================================================
 
@@ -15,16 +18,35 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractSegments } from "../src/frontend/fence_extractor.ts";
+import { featureGate } from "../src/frontend/feature_gate.ts";
+import { parseErrorCode } from "../src/frontend/forbid.ts";
 import { lex } from "../src/frontend/lexer.ts";
 import { parseTokens } from "../src/frontend/rd_parser.ts";
-import { checkModule, blocksSema } from "../src/sema/check.ts";
+import { checkModule, blocksSema, moduleGateDiags } from "../src/sema/check.ts";
+import { resetCompilerState } from "../src/state_reset.ts";
 import { loadRegistry, referenceProblems } from "../src/diagnostics/registry_sync.ts";
+
+/** S2.8-1 / S2.8-2 / S2.8-3 / S2.8-4：受控清零规范卷清单（目标四卷全锁） */
+export const ZERO_DEBT_VOLUMES: ReadonlySet<string> = new Set([
+  "docs/design/specs/next/07_stack_dynamic_alloc.md",
+  "docs/design/specs/next/05_handle_and_runtime_borrow.md",
+  "docs/design/specs/next/04_arena.md",
+  "docs/design/specs/next/03_gc_and_managed_heap.md",
+]);
+
+/** S2.8-1：零债门禁受控维度（D4 为历史关键词审计，不入硬门禁） */
+export const ZERO_DEBT_DIMS: ReadonlySet<string> = new Set(["D1", "D2", "D3", "D3f", "D5"]);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
 
+function normRel(p: string): string {
+  return p.replace(/\\/g, "/");
+}
+
 interface Doc {
-  readonly rel: string; // 相对仓库根
+  readonly rel: string; // 相对仓库根（或夹具路径）
+  readonly abs: string; // 绝对路径，供 D1 相对链接解析
   readonly key: string; // core/02、surface/01、next/04、README（总索引）
   readonly lines: readonly string[];
   readonly sections: ReadonlySet<string>; // "3"、"3.1"、"A"、"B"
@@ -59,9 +81,17 @@ function sectionsOf(lines: readonly string[]): Set<string> {
 
 function loadDocs(): Doc[] {
   return listSpecs().map((rel) => {
-    const lines = readFileSync(join(root, rel), "utf8").split("\n");
-    return { rel, key: keyOf(rel), lines, sections: sectionsOf(lines) };
+    const abs = join(root, rel);
+    const lines = readFileSync(abs, "utf8").split("\n");
+    return { rel, abs, key: keyOf(rel), lines, sections: sectionsOf(lines) };
   });
+}
+
+function loadSingleDoc(filePath: string): Doc {
+  const abs = resolve(filePath);
+  const rel = normRel(relative(root, abs));
+  const lines = readFileSync(abs, "utf8").split("\n");
+  return { rel, abs, key: keyOf(rel), lines, sections: sectionsOf(lines) };
 }
 
 // ---------------------------------------------------------------------------
@@ -97,7 +127,7 @@ function d1(docs: readonly Doc[]): Finding[] {
       }
       // 仓库内相对链接
       for (const m of l.matchAll(/\]\((\.{1,2}\/[^)#\s]+)(?:#[^)]*)?\)/g)) {
-        const p = resolve(join(root, dirname(d.rel)), m[1]);
+        const p = resolve(dirname(d.abs), m[1]);
         if (!existsSync(p)) out.push({ dim: "D1", file: d.rel, line: i + 1, what: `失效链接 ${m[1]}`, text: relative(root, p) });
       }
     });
@@ -124,17 +154,89 @@ function d2(_docs: readonly Doc[]): Finding[] {
 // D3 示例代码
 // ---------------------------------------------------------------------------
 
+/** 短码提取：E0322_ARENA_REF_OUTLIVES_DOMAIN → E0322 */
+function shortCode(code: string): string {
+  const m = /^([EW]\d{4})/.exec(code);
+  return m === null ? code : m[1]!;
+}
+
+/** 期望码与实际码匹配：含 `_` 按全名精确比对，5 位短码按前缀比对 */
+function codeMatches(want: string, actual: string): boolean {
+  return want.includes("_") ? actual === want : shortCode(actual) === want;
+}
+
 function d3(docs: readonly Doc[]): Finding[] {
   const out: Finding[] = [];
   for (const d of docs) {
     const src = d.lines.join("\n");
-    extractSegments(src, d.rel).segments.forEach((seg, idx) => {
+    const extracted = extractSegments(src, d.rel);
+    // 设计卡 FC-2：未闭合代码围栏必报 D3，不静默吞掉
+    for (const fd of extracted.diagnostics) {
+      out.push({ dim: "D3", file: d.rel, line: fd.line, what: "未闭合代码围栏", text: fd.message });
+    }
+    extracted.segments.forEach((seg, idx) => {
+      resetCompilerState();
+      const at = seg.lineOffset;
+      // 设计卡 FC-1 / FC-3：未识别/非法围栏属性必报 D3
+      if (seg.unknownAttrs !== undefined && seg.unknownAttrs.length > 0) {
+        out.push({ dim: "D3", file: d.rel, line: seg.fenceLine, what: `段#${idx} 非法或未识别围栏属性`, text: seg.unknownAttrs.join(", ") });
+        return;
+      }
+      // 设计卡 FC-3：fragment / expect= / skip= 不可混用
+      if (
+        (seg.expect !== undefined && seg.skip !== undefined) ||
+        (seg.fragment === true && (seg.expect !== undefined || seg.skip !== undefined))
+      ) {
+        out.push({ dim: "D3", file: d.rel, line: seg.fenceLine, what: `段#${idx} 围栏属性冲突`, text: "fragment / expect= / skip= 不可混用" });
+        return;
+      }
+      // 设计卡 FC-4（第 0 步确认项 1）：skip=m6 仅检词法/解析无错 + 复用 moduleGateDiags 确认命中 E0109
+      if (seg.skip === "m6") {
+        const l = lex(seg.code, d.rel);
+        const p = parseTokens(l.tokens, d.rel);
+        const diags = [...l.diagnostics, ...p.diagnostics];
+        if (diags.length > 0) {
+          const first = diags[0]!;
+          out.push({ dim: "D3", file: d.rel, line: at, what: `段#${idx} skip=m6 解析诊断 ${diags.length}`, text: `L${first.span.startLine + at - 1}: ${first.message}` });
+          return;
+        }
+        const e0109 = moduleGateDiags(p.file).filter((g) => g.code !== null && g.code.startsWith("E0109"));
+        if (e0109.length === 0) {
+          out.push({ dim: "D3", file: d.rel, line: seg.fenceLine, what: `段#${idx} skip=m6 未命中 E0109 门禁`, text: "skip=m6 仅限受 E0109 门禁的 M6 示例，不可用于同步代码" });
+        }
+        return;
+      }
+      // 设计卡 FC-5（第 0 步确认项 2）：expect= 与 k0_axiom_examples.ts codesOf 同序采集并做严格集合比对
+      if (seg.expect !== undefined) {
+        const l = lex(seg.code, d.rel);
+        const p = parseTokens(l.tokens, d.rel);
+        const actualCodes: string[] = [];
+        for (const _d of l.diagnostics) actualCodes.push(parseErrorCode(d.rel));
+        for (const pd of p.diagnostics) actualCodes.push(pd.code ?? parseErrorCode(d.rel));
+        if (!actualCodes.some((c) => blocksSema(c))) {
+          for (const g of featureGate(p.file)) actualCodes.push(g.code);
+          for (const s of checkModule(p.file)) actualCodes.push(s.code);
+        }
+        const actualSet = [...new Set(actualCodes)];
+        const wantList = [...new Set(seg.expect)];
+        const missing = wantList.filter((w) => !actualSet.some((a) => codeMatches(w, a)));
+        const extra = actualSet.filter((a) => !wantList.some((w) => codeMatches(w, a)));
+        if (missing.length > 0 || extra.length > 0) {
+          const wantDesc = wantList.length === 0 ? "-" : wantList.join(",");
+          const actualDesc = actualSet.length === 0 ? "-" : actualSet.join(",");
+          const parts = [`期望=[${wantDesc}]`, `实得=[${actualDesc}]`];
+          if (missing.length > 0) parts.push(`缺=[${missing.join(",")}]`);
+          if (extra.length > 0) parts.push(`多=[${extra.join(",")}]`);
+          out.push({ dim: "D3", file: d.rel, line: at, what: `段#${idx} expect 断言不符`, text: parts.join(" ") });
+        }
+        return;
+      }
+
       const l = lex(seg.code, d.rel);
       const p = parseTokens(l.tokens, d.rel);
       const diags = [...l.diagnostics, ...p.diagnostics];
-      const at = seg.lineOffset;
       if (diags.length > 0) {
-        const first = diags[0];
+        const first = diags[0]!;
         // ```jenny fragment：有意不完整的片段，单列 D3f，不计入 D3（审计 🟡-5）
         out.push({ dim: seg.fragment ? "D3f" : "D3", file: d.rel, line: at, what: `段#${idx} 解析诊断 ${diags.length}`, text: `L${first.span.startLine + at - 1}: ${first.message}` });
         return;
@@ -184,7 +286,7 @@ function d5(docs: readonly Doc[]): Finding[] {
   const out: Finding[] = [];
   for (const d of docs) {
     d.lines.forEach((l, i) => {
-      if (!/🔬|待拍板|待裁定/.test(l)) return;
+      if (!/🔬|待拍板|待裁定|待\s*dry-run|待用户裁定/.test(l)) return;
       const closed = /已解决|已拍板|已裁定|已关闭|~~/.test(l);
       const owner = /附录\s*[A-Z]\s*(?:第\s*\d+\s*条|-?\d+)|附录\s*[A-Z]-\d+|B\.\d|附录第\s*\d+\s*条/.exec(l);
       out.push({
@@ -197,14 +299,104 @@ function d5(docs: readonly Doc[]): Finding[] {
   return out;
 }
 
-const docs = loadDocs();
-const all = [...d1(docs), ...d2(docs), ...d3(docs), ...d4(docs), ...d5(docs)];
-if (process.argv.includes("--json")) {
+// ---------------------------------------------------------------------------
+// 命令行与 ZERO_DEBT_VOLUMES 硬门槛（设计卡 FC-6 / FC-7）
+// ---------------------------------------------------------------------------
+
+interface CliOpts {
+  readonly json: boolean;
+  readonly checkFile: string | null;
+  readonly zeroDebtFixture: boolean;
+}
+
+function parseCliArgs(argv: readonly string[]): CliOpts {
+  let json = false;
+  let checkFile: string | null = null;
+  let zeroDebtFixture = false;
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i]!;
+    if (arg === "--json") {
+      json = true;
+    } else if (arg === "--check-file") {
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("--")) {
+        console.error("用法错误：--check-file 缺少文件路径参数");
+        process.exit(2);
+      }
+      checkFile = next;
+      i += 1;
+    } else if (arg === "--zero-debt") {
+      zeroDebtFixture = true;
+    } else {
+      console.error(`用法错误：未知参数 ${arg}（仅支持 --json、--check-file <path>、--zero-debt）`);
+      process.exit(2);
+    }
+  }
+  if (zeroDebtFixture && checkFile === null) {
+    console.error("用法错误：--zero-debt 仅用于 --check-file 夹具模式（真实仓库模式默认启用 ZERO_DEBT_VOLUMES 门禁）");
+    process.exit(2);
+  }
+  if (checkFile !== null && !existsSync(resolve(checkFile))) {
+    console.error(`用法错误：--check-file 目标文件不存在：${checkFile}`);
+    process.exit(2);
+  }
+  return { json, checkFile, zeroDebtFixture };
+}
+
+function checkZeroDebt(
+  docs: readonly Doc[],
+  findings: readonly Finding[],
+  targetVolumes: ReadonlySet<string>,
+  requireVolumePresent: boolean,
+): string[] {
+  const violations: string[] = [];
+  if (requireVolumePresent) {
+    const present = new Set(docs.map((d) => normRel(d.rel)));
+    for (const vol of targetVolumes) {
+      if (!present.has(normRel(vol))) {
+        violations.push(`[ZERO_DEBT] 缺失受控零债卷：${vol}`);
+      }
+    }
+  }
+  for (const f of findings) {
+    const file = normRel(f.file);
+    if (!targetVolumes.has(file)) continue;
+    if (!ZERO_DEBT_DIMS.has(f.dim)) continue;
+    violations.push(`[ZERO_DEBT] ${file}${f.line ? `:${f.line}` : ""} [${f.dim}] ${f.what} :: ${f.text}`);
+  }
+  return violations;
+}
+
+const opts = parseCliArgs(process.argv.slice(2));
+const docs = opts.checkFile !== null ? [loadSingleDoc(opts.checkFile)] : loadDocs();
+const all = opts.checkFile !== null
+  ? [...d1(docs), ...d3(docs), ...d4(docs), ...d5(docs)]
+  : [...d1(docs), ...d2(docs), ...d3(docs), ...d4(docs), ...d5(docs)];
+
+if (opts.json) {
   console.log(JSON.stringify(all, null, 1));
 } else {
   for (const dim of ["D1", "D2", "D3", "D3f", "D4", "D5"]) {
     const xs = all.filter((f) => f.dim === dim);
     console.log(`\n## ${dim}（${xs.length}）`);
     for (const f of xs) console.log(`- ${f.file.replace("docs/design/", "")}${f.line ? `:${f.line}` : ""} ${f.what} :: ${f.text}`);
+  }
+}
+
+// 默认对真实仓库无参与 --json 均启用 ZERO_DEBT_VOLUMES 硬门槛；夹具模式在带 --zero-debt 时启用
+const zeroDebtTargets: ReadonlySet<string> | null =
+  opts.checkFile === null
+    ? ZERO_DEBT_VOLUMES
+    : opts.zeroDebtFixture
+      ? new Set(docs.map((d) => normRel(d.rel)))
+      : null;
+
+if (zeroDebtTargets !== null) {
+  const violations = checkZeroDebt(docs, all, zeroDebtTargets, opts.checkFile === null);
+  if (violations.length > 0) {
+    // 摘要写至 stderr 且绝不以 "- " 开头，避免干扰 --json stdout 与 regress.ts audit() 计数口径
+    console.error(`[ZERO_DEBT] 受控零债卷存在 ${violations.length} 条违例，门禁失败（退出码 1）：`);
+    for (const v of violations) console.error(v);
+    process.exit(1);
   }
 }

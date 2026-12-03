@@ -1,0 +1,7 @@
+// expect: -
+struct N { k: i64 }
+fn good(s: arena(mut) []N) -> void ! ArenaError {
+  val m: []N = s.get_mut()?
+  m[0] = N { k: 1 }
+  m[0].k = 2
+}

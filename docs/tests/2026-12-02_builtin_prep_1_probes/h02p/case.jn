@@ -1,0 +1,12 @@
+// H02p 成员导入 + 本地类型别名正例：import pkga.{Pt}，type PV = Vec<Pt>，克隆经跨包 Clone（x+1）
+module case
+import pkga.{Pt}
+type PV = Vec<Pt>
+pub fn good() -> i64 {
+  var d: PV = Vec.new()
+  var s: PV = Vec.new()
+  s.push(Pt { x: 5 })
+  d.extend_from_slice(s.as_slice())
+  assert(d.len() == 1 && d[0].x == 6)
+  return d[0].x
+}

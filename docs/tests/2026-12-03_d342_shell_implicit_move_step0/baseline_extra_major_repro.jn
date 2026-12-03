@@ -1,0 +1,70 @@
+// 第 0 步外围基线 🔴 Major 健全性缺陷复现探针（HEAD @ bb865254）
+// 对应新登记台账 D359 / D360 / D361 / D362（与 D342 根因独立，本单不修）
+// 基线 check：零诊断通过；基线 run：全部触发 jrt 内存违例
+
+struct Res { p: heap i64, n: i64 }
+error MyErr { Fail }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn mk_pair() -> (Res, i64) { return (mk(), 1) }
+fn peek(r: Res) -> i64 { return *r.p }
+
+// D359a: peek(o?) -> [UAF]
+fn d359a() -> i64? {
+  val o: Res? = mk()
+  val n: i64 = peek(o?)
+  return n + peek(o?)
+}
+test "D359a_peek_prop_uaf" {
+  val n: i64? = d359a()
+  assert((n ?? 0) == 84)
+}
+
+// D359b: return o? -> [DOUBLE_DROP]
+fn d359b() -> Res? {
+  val o: Res? = mk()
+  return o?
+}
+test "D359b_ret_prop_double_drop" {
+  val y: Res? = d359b()
+  assert(y != null)
+}
+
+// D359c: r?.n (Res ! MyErr 经 D96 改写为 FieldExpr(PropagateExpr(r), n)) -> [DOUBLE_DROP]
+fn d359c() -> i64 ! MyErr {
+  val r: Res ! MyErr = mk()
+  val x: i64 = r?.n
+  return x
+}
+test "D359c_optchain_result_double_drop" {
+  val x: i64 = d359c() catch _ { 0 }
+  assert(x == 7)
+}
+
+// D360: 嵌套丢弃块尾 IfExpr 无分号（gen.ts:2666 block(b, null) 调 gp 而非 exprStmt）-> [READ_MOVED]
+test "D360_discard_nested_if_read_moved" {
+  val r1: Res = mk()
+  val r2: Res = mk()
+  val r3: Res = mk()
+  if true {
+    if true { r1 } else { r2 }
+  } else {
+    r3
+  }
+  assert(peek(r1) + peek(r2) + peek(r3) == 126)
+}
+
+// D361: val 解构借用语句级临时值 -> [UAF]
+test "D361_val_destruct_temp_uaf" {
+  val (a, b) = mk_pair()
+  assert(peek(a) + b == 43)
+}
+
+// D362: CatchExpr 擦除为栈 dyn（gen.ts:4212,4229 经语句临时 $v 擦除）-> [UAF]
+test "D362_dyn_catch_temp_uaf" {
+  val r: Res ! MyErr = mk()
+  val r2: Res = mk()
+  val d: dyn Show = r catch _ { r2 }
+  assert(d.val_of() == 42)
+}

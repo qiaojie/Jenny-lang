@@ -1801,7 +1801,15 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
         const common = validateBuiltinCommonMeta(k, v);
         if (common !== undefined) { if (common !== null) return common; continue; }
         if (k === "ret_view") {
-          if (v !== "selfIn" && v !== "selfPlace") return `非法 ret_view 值 "${v}"`;
+          const valid =
+            kind === "builtin_fn"
+              ? (v === "selfIn" || v === "selfPlace" || v === "static")
+              : (v === "selfIn" || v === "selfPlace");
+          if (!valid) {
+            return kind === "builtin_fn"
+              ? `非法 ret_view 值 "${v}"（仅限 "selfIn" | "selfPlace" | "static"）`
+              : `非法 ret_view 值 "${v}"（仅限 "selfIn" | "selfPlace"）`;
+          }
         } else if (k === "drops") {
           if (v !== "T" && v !== "none") return `非法 drops 值 "${v}"（仅限 "T" | "none"）`;
         } else {

@@ -1,0 +1,9 @@
+// expect: E0106
+module case
+type Txt = String
+fn bad() -> u8 {
+  var t: Txt = String.from_str("hi")
+  var b: []u8 = t.as_bytes()
+  b[0] = 65
+  return b[0]
+}

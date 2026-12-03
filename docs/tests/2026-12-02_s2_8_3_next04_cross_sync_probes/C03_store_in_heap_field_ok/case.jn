@@ -1,0 +1,7 @@
+// expect: -
+struct N { k: i64 }
+struct Host { p: arena N }
+fn good(mut a: BumpArena) -> heap Host {
+  val p: arena(mut) N = new arena(a) N { k: 1 }
+  return new heap Host { p: p }
+}

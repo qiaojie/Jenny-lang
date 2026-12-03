@@ -1,0 +1,6 @@
+// H10a isize.unsigned_abs 返回 usize：赋给 isize 必须报类型不符
+fn bad() -> isize {
+  val x: isize = -5
+  val i: isize = x.unsigned_abs()
+  return i
+}

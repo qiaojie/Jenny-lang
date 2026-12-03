@@ -1,0 +1,9 @@
+// H16 维度1：gc 投影值位壳与顶层 `val x: heap Node = g.a` 口径一致（对照 E0208-N1：期望壳内同报 E0208 或 E0211，且与顶层同码）
+struct Node { v: i64 }
+struct Pair { a: heap Node, b: i64 }
+fn top(own g: gc Pair) {
+  val x: heap Node = g.a
+}
+fn shell(own g: gc Pair, c: bool) {
+  val x: heap Node = if c { g.a } else { new heap Node { v: 1 } }
+}

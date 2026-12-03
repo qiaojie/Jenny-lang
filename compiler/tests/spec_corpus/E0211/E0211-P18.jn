@@ -1,0 +1,43 @@
+// case: E0211-P18
+// spec: core/02 §3.1 第 4–6 条（台账 D342 正例）：值位 `if` / 嵌套 `match` 显式 `own` 移交、未选中分支经 φ-Join 正确析构、`(if ...).consume()` 消费式方法零违例
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+enum Wrap { One(Res), Empty }
+impl Res {
+  fn consume(own self) -> i64 { return *self.p }
+}
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+
+fn pick_if(c: bool) -> i64 {
+  val r1: Res = mk(10)
+  val r2: Res = mk(20)
+  val y: Res = if c { own r1 } else { own r2 }
+  return peek(y)
+}
+
+fn pick_nested(c: bool, own w: Wrap) -> i64 {
+  val r1: Res = mk(30)
+  val r2: Res = mk(40)
+  val y: Res = match w {
+    Wrap.One(own r) -> if c { own r } else { own r1 }
+    Wrap.Empty -> own r2
+  }
+  return y.consume()
+}
+
+fn entry() -> i64 {
+  assert(pick_if(true) == 10)
+  assert(pick_if(false) == 20)
+  val a: Res = mk(77)
+  val b: Res = mk(88)
+  val v: i64 = (if true { own a } else { own b }).consume()
+  assert(v == 77)
+  assert(pick_nested(true, Wrap.One(mk(55))) == 55)
+  assert(pick_nested(false, Wrap.One(mk(55))) == 30)
+  assert(pick_nested(true, Wrap.Empty) == 40)
+  return v
+}

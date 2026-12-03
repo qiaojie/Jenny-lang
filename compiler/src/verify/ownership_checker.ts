@@ -228,7 +228,7 @@ interface CallReserve {
 }
 
 /** 分支值的去向（`checkBranch` 的参数，见 `checkStmts`） */
-type BranchDest = "discard" | "value" | "ret";
+type BranchDest = "discard" | "value" | "ret" | "raise";
 
 interface Binding {
   name: string;
@@ -329,6 +329,10 @@ function builtinContainerHost(t: TypeExpr | null): string | null {
 export interface FlowImpl {
   ret: Set<string>;
   dests: Map<string, Set<string>>;
+  /** 设计卡 FC-4：随 ret 同步登记带 `!ro` 只读标记的边，防跨函数包装洗白 `as_bytes()` / S4 复合值视图字段 */
+  retRo?: Set<string>;
+  /** 设计卡 FC-4：随 dests 同步登记带 `!ro` 只读标记的边 */
+  destsRo?: Map<string, Set<string>>;
 }
 
 interface Place {
@@ -1048,9 +1052,9 @@ class Checker {
     }
   }
 
-  private checkBlock(stmts: readonly BcStmt[]): void {
+  private checkBlock(stmts: readonly BcStmt[], tailDest?: BranchDest): void {
     this.stack.push([]);
-    this.checkStmts(stmts);
+    this.checkStmts(stmts, tailDest);
     if (this.flow !== "return") this.dropFrame(this.stack.length - 1);
     // S2.1b-2 O2（验收 B1）：块尾表达式的来源在块作用域弹出前算出并记忆——
     // 臂内 `val t` 绑定在本帧内可查，否则溯源只看到 {unknown}（误报）
@@ -1332,10 +1336,21 @@ class Checker {
   }
 
   private checkBranch(e: Extract<BcExpr, { kind: "branch" }>, dest: BranchDest): void {
-    this.checkExpr(e.cond);
+    // 逻辑短路 `&&` / `||` 的右臂不是产值槽（`&&` 链含 `is own` 降出的被测宿主），强制按 discard 核对且不记 D133 临时透传（设计卡 FC-6）
+    const isLogicBin = e.src?.kind === "BinaryExpr" && (e.src.op === "&&" || e.src.op === "||");
+    const effDest: BranchDest = isLogicBin ? "discard" : (e.valueFromCond === true && dest === "discard" ? "value" : dest);
+    if (e.valueFromCond === true) {
+      // `catch` 成功边解包 `T ! E`（决策 Q1 选 A，设计卡 FC-3）：无论是否位于 return，具名 UniqueMove 均须显式 own
+      this.evalProducedValue(e.cond);
+      if (effDest === "ret" && this.curFn !== null) {
+        emitLocalArenaEscapeIfUnmoved(this.arenaEmit, e.cond.span, "return", this.r4LocalsOf(e.cond), this.movedOutLocalArenas);
+      }
+    } else {
+      this.checkExpr(e.cond);
+    }
     if (this.flow !== "fall") return;
     // D133：取值的分支是透传别名——认领分支即认领各臂尾（catch 的成功值即 cond）；先于各臂登记，臂尾语句结算时据此留给外层
-    if (dest !== "discard") {
+    if (effDest !== "discard") {
       const tails = e.arms.map((a) => armTailExpr(a)).filter((t): t is BcExpr => t !== null);
       this.tmps.push({ e, ty: null, claimed: false, fwd: e.valueFromCond === true ? [e.cond, ...tails] : tails });
     }
@@ -1343,15 +1358,15 @@ class Checker {
     const saved = this.flow;
     const normal: Binding[][][] = [];
     let returned = false;
-    const discarded = dest === "discard";
-    const toRet = dest === "ret";
+    const discarded = effDest === "discard";
+    const toRet = effDest === "ret" || effDest === "raise";
     for (const arm of e.arms) {
       this.stack = this.cloneOf(parent);
       this.flow = "fall";
       const tail = armTailExpr(arm);
-      // 臂尾是分支时，它的值就是本分支的值：去向（丢弃 / 返回 / 其他）沿用本分支
+      // 非丢弃去向统一沿块/臂下传至末条臂尾表达式，由单一入口按 value / ret / raise 消费（设计卡 FC-1 / FC-2）
       const armStart = this.seqCounter;
-      this.checkStmts(arm, tail !== null && tail.kind === "branch" ? dest : undefined);
+      this.checkStmts(arm, discarded ? undefined : effDest);
       // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
       // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
       if (tail !== null && !this.armOrg.has(tail)) {
@@ -1601,7 +1616,7 @@ class Checker {
   private checkStmtBody(st: BcStmt, tailDest?: BranchDest): void {
     switch (st.kind) {
       case "block":
-        this.checkBlock(st.stmts);
+        this.checkBlock(st.stmts, tailDest);
         break;
       case "fence":
         // `rcheck` 围栏是词法块（next/00 §2.2 第 5 条）：在当前栈上压一层普通块帧，块内对外层绑定的移交、drop、
@@ -1610,7 +1625,7 @@ class Checker {
           const rootSeqs = new Map<string, number>();
           for (const n of st.names) { const r = this.lookup(n); if (r !== null) rootSeqs.set(n, r.seq); }
           this.fences.push({ startSeq: this.seqCounter, rootSeqs });
-          try { this.checkBlock(st.body); } finally { this.fences.pop(); }
+          try { this.checkBlock(st.body, tailDest); } finally { this.fences.pop(); }
         }
         break;
       case "bind":
@@ -1643,15 +1658,14 @@ class Checker {
         this.jumpLoop("continue", st.label, st.span);
         break;
       case "expr":
-        this.checkExpr(st.expr, tailDest ?? "discard");
-        // 返回 `never` 的调用是原子终止语句（next/00 §2.2 第 1 条，决策 R5b）：其后的同层语句静态不可达，
-        // 状态机不遍历——与 return / raise 同一出口（flow = "return"）
-        if (tailDest === undefined && this.flow === "fall" && st.expr.kind === "call") {
-          const ty = st.expr.src?.ty;
-          if (ty !== undefined && ty.kind === "TypeName" && ty.path.length === 1 && ty.path[0] === "never") {
-            this.dropAll(st.span);
-            this.flow = "return";
-          }
+        if (tailDest === "value") this.evalProducedValue(st.expr);
+        else if (tailDest === "ret" || tailDest === "raise") this.checkReturnArmTail(st.expr, tailDest === "raise");
+        else this.checkExpr(st.expr, "discard");
+        // 返回 `never` 的调用是原子终止语句（next/00 §2.2 第 1 条）：含非丢弃壳臂尾在内的全部去向均生效，
+        // 避免产值/返回壳臂尾的发散调用丢失不可达判定
+        if (this.flow === "fall" && this.isNeverCall(st.expr)) {
+          this.dropAll(st.span);
+          this.flow = "return";
         }
         break;
       default: {
@@ -2207,12 +2221,7 @@ class Checker {
         }
       }
       if (this.curImpl !== null) {
-        const d = this.curImpl.dests.get(b.name) ?? new Set<string>();
-        for (const t of org) {
-          const r = this.tokRootForm(t);
-          if (r === "static" || r === "env" || r.startsWith("in:")) d.add(r);
-        }
-        this.curImpl.dests.set(b.name, d);
+        for (const t of org) this.recordFlowImplEdge(b.name, t);
       }
     } else {
       if ([...org].some((t) => this.stripRo(t) === "temp")) {
@@ -2281,17 +2290,78 @@ class Checker {
     else this.checkExpr(expr);
   }
 
+  /** 是否为返回 `never` 的原子终止调用（next/00 §2.2 第 1 条） */
+  private isNeverCall(e: BcExpr): boolean {
+    if (e.kind !== "call") return false;
+    const ty = e.src?.ty;
+    return ty !== undefined && ty.kind === "TypeName" && ty.path.length === 1 && ty.path[0] === "never";
+  }
+
+  /**
+   * 产值消费位统一求值入口（台账 D342，设计卡 FC-1 / FC-3 / FC-4 / FC-5 / FC-7 / FC-8）：
+   * 覆盖非返回控制流壳臂尾、`catch` 成功边、`??` 两侧与 `coalesce` 左侧。
+   * 对 `own` 走 `checkExpr` 保留 `noteTemp` 供外层 `fwd` 认领（借用位语句末析构、移交位认领）；
+   * 对未写 `own` 的具名位置走 `copyPlace`（UniqueMove 报 E0211 / `gc` 报 E0208；TrivialCopy / SharedValue / 视图 / `dyn` 放行）。
+   */
+  private evalProducedValue(expr: BcExpr): void {
+    if (expr.kind === "branch") {
+      this.checkExpr(expr, "value");
+      return;
+    }
+    let peeled = this.peelOwn(expr);
+    if (peeled.owned && this.redundantOwn(peeled.expr, expr.span)) {
+      expr = peeled.expr;
+      peeled = { owned: false, expr };
+    }
+    if (peeled.owned) {
+      this.checkExpr(expr, "value");
+      return;
+    }
+    if (this.toDyn(expr) !== null) {
+      this.checkExpr(expr, "value");
+      return;
+    }
+    if (expr.kind === "index" && (this.indexOpCall(expr) !== null || this.isRangeIndex(expr))) {
+      this.checkExpr(expr, "value");
+      return;
+    }
+    if (this.rootPath(expr) !== null) {
+      this.copyPlace(expr);
+      this.noteStmtHook(expr);
+      this.noteErasure(expr);
+      return;
+    }
+    this.checkExpr(expr, "value");
+  }
+
+  /** `return` / `raise` 壳臂尾统一入口（台账 D342，设计卡 FC-2 / FC-9）：复用 `checkReturnConsume`，避免与外层叠报 */
+  private checkReturnArmTail(value: BcExpr, isRaise: boolean): void {
+    if (value.kind === "branch") {
+      this.checkExpr(value, isRaise ? "raise" : "ret");
+      return;
+    }
+    this.noteErasure(value);
+    if (!isRaise && this.curFn !== null) {
+      emitLocalArenaEscapeIfUnmoved(this.arenaEmit, value.span, "return", this.r4LocalsOf(value), this.movedOutLocalArenas);
+    }
+    if (!isRaise && value.src?.coerce?.some((c) => c.kind === "RcheckGuard") === true) {
+      this.checkExpr(value);
+      return;
+    }
+    this.checkReturnConsume(value, value.span, isRaise);
+  }
+
   private checkReturn(value: BcExpr | null, span: SourceSpan, skipView = false, isRaise = false): void {
     if (value === null) return;
     this.noteErasure(value);
-    // P-35 R4：局部必死 BumpArena 产物经 return 离开当前函数 → E0322（@safe 不可豁免；W0204 已退役）
-    if (!isRaise && this.curFn !== null) {
+    // P35-R4：局部必死 BumpArena 产物经 return 离开当前函数 → E0322（分支壳由各臂尾与 catch 成功边各查一次，防叠报，设计卡 FC-9）
+    if (value.kind !== "branch" && !isRaise && this.curFn !== null) {
       emitLocalArenaEscapeIfUnmoved(this.arenaEmit, span, "return", this.r4LocalsOf(value), this.movedOutLocalArenas);
     }
     if (value.kind !== "branch") this.guardFlowOut(value, span, true, 0);
-    // S2.1b-2 O2：branch 值先求值（去向 ret）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次，之后没有别的检查
+    // S2.1b-2 O2：branch 值先求值（去向 ret / raise）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次
     if (value.kind === "branch") {
-      this.checkExpr(value, "ret");
+      this.checkExpr(value, isRaise ? "raise" : "ret");
       if (!isRaise) this.noteFenceReturn(value, span);
       if (!skipView) this.checkRetView(value, span);
       return;
@@ -2304,6 +2374,11 @@ class Checker {
       return;
     }
     if (!skipView) this.checkRetView(value, span);
+    this.checkReturnConsume(value, span, skipView);
+  }
+
+  /** 顶层 `return`/`raise` 与返回壳臂尾共用的所有权消费判定唯一入口（core/02 §3.1 第 4 条，设计卡 FC-2） */
+  private checkReturnConsume(value: BcExpr, span: SourceSpan, skipView: boolean): void {
     const peeled = this.peelOwn(value);
     if (peeled.owned) {
       if (!this.redundantOwn(peeled.expr, value.span)) {
@@ -2384,12 +2459,33 @@ class Checker {
       }
     }
     if (this.curImpl !== null) {
-      for (const t of org) {
-        const r = this.tokRootForm(t);
-        if (r === "static" || r === "env" || r.startsWith("in:") || r.startsWith("place:")) {
-          this.curImpl.ret.add(r);
-        }
+      for (const t of org) this.recordFlowImplEdge("ret", t);
+    }
+  }
+
+  /** 设计卡 FC-4：统一写入 FlowImpl.ret/dests 及其同步只读边集 retRo/destsRo（唯一写入处） */
+  private recordFlowImplEdge(dest: "ret" | string, rawTok: string): void {
+    if (this.curImpl === null) return;
+    const r = this.tokRootForm(rawTok);
+    const isRo = rawTok.endsWith("!ro");
+    if (dest === "ret") {
+      if (r !== "static" && r !== "env" && !r.startsWith("in:") && !r.startsWith("place:")) return;
+      this.curImpl.ret.add(r);
+      if (isRo && (r.startsWith("in:") || r.startsWith("place:"))) {
+        if (this.curImpl.retRo === undefined) this.curImpl.retRo = new Set();
+        this.curImpl.retRo.add(r);
       }
+      return;
+    }
+    if (r !== "static" && r !== "env" && !r.startsWith("in:")) return;
+    const d = this.curImpl.dests.get(dest) ?? new Set<string>();
+    d.add(r);
+    this.curImpl.dests.set(dest, d);
+    if (isRo && r.startsWith("in:")) {
+      if (this.curImpl.destsRo === undefined) this.curImpl.destsRo = new Map();
+      const dro = this.curImpl.destsRo.get(dest) ?? new Set<string>();
+      dro.add(r);
+      this.curImpl.destsRo.set(dest, dro);
     }
   }
 
@@ -3407,7 +3503,7 @@ class Checker {
       }
       return this.placeRoots(a) ?? [];
     };
-    const apply = (t: "in" | "place" | "env" | "static", i: number, d: string): void => {
+    const apply = (t: "in" | "place" | "env" | "static", i: number, d: string, forceRo = false): void => {
       // S2.4-1 E0215 第 ① / ③ 检查点（next/03 §8.1、core/03 §3.7）：
       // selfPlace 内建返回视图（d.title.as_str() / g.items.as_slice()）及同步调用实参穿过 gc 且被调摘要有 Place(p) → d 边时报 E0215；
       // async 调用改由见证锚定根 {w} 处理，不报 E0215
@@ -3423,39 +3519,53 @@ class Checker {
       const toks = mapTok(t, i);
       if (toks.length === 0) return;
       if (d === "ret") {
-        for (const x of toks) result.add(x);
+        for (const x of toks) result.add(forceRo ? this.markRo(x) : x);
       } else {
         const s = dests.get(d) ?? new Set<string>();
-        for (const x of toks) s.add(x);
+        for (const x of toks) s.add(forceRo ? this.markRo(x) : x);
         dests.set(d, s);
       }
     };
     if (hit !== null && hit.builtin !== null) {
       const rv = hit.builtin.retView;
-      if (rv === "selfPlace") apply("place", 0, "ret");
-      else if (rv === "selfIn") apply("in", 0, "ret");
+      const selfHost = hit.builtin.sig.params[0]?.ty;
+      // 设计卡 FC-2：按已解析的内建方法命中判定 (String | str | literal).as_bytes，恒打 !ro，不误伤用户同名 as_bytes 方法
+      const forceRo =
+        call.callee.kind === "field" &&
+        call.callee.name === "as_bytes" &&
+        selfHost !== null &&
+        selfHost !== undefined &&
+        selfHost.kind === "name" &&
+        (selfHost.name === "String" || selfHost.name === "str" || selfHost.name === "literal");
+      if (rv === "selfPlace") apply("place", 0, "ret", forceRo);
+      else if (rv === "selfIn") apply("in", 0, "ret", forceRo);
+      else if (rv === "static") apply("static", -1, "ret", forceRo);
       return { result, dests, sig, selfInSig, viaContract };
     }
     if (sig === null) return { result, dests, sig, selfInSig, viaContract };
     const key = this.calleeKey(call);
     const impl = key !== null ? this.impls.get(key) : undefined;
     if (impl !== undefined) {
-      // 已分析实现的 FlowImpl：经 tokInfo 统一解析形参名（剥离 `!ro`，第 0 步补充 2），映射回位置实参
-      const applyTok = (t: string, d: string): void => {
+      // 已分析实现的 FlowImpl：经 tokInfo 统一解析形参名，并同步消费 retRo/destsRo 透传只读标记（设计卡 FC-4）
+      const applyTok = (t: string, d: string, forceRo: boolean): void => {
         const inf = this.tokInfo(t);
         if (inf === null) return;
+        const ro = forceRo || inf.ro;
         if (inf.kind === "static") apply("static", -1, d);
         else if (inf.kind === "env") apply("env", -1, d);
         else if (inf.kind === "in" || inf.kind === "place") {
           const i = sig.params.findIndex((p) => p.name === inf.name);
-          if (i >= 0) apply(inf.kind, i, d);
+          if (i >= 0) apply(inf.kind, i, d, ro);
         }
       };
       const callRetTy = this.tyOf(call);
       if (callRetTy === null || this.isViewTy(callRetTy)) {
-        for (const t of impl.ret) applyTok(t, "ret");
+        for (const t of impl.ret) applyTok(t, "ret", impl.retRo?.has(t) === true);
       }
-      for (const [dname, toks] of impl.dests) for (const t of toks) applyTok(t, dname);
+      for (const [dname, toks] of impl.dests) {
+        const roSet = impl.destsRo?.get(dname);
+        for (const t of toks) applyTok(t, dname, roSet?.has(t) === true);
+      }
       return { result, dests, sig, selfInSig, viaContract };
     }
     // FlowContract：只由签名决定的合法边（前向引用 / 函数值 / dyn / 泛型约束统一经 flowContractEdges，core/03 §3.6）
@@ -3760,7 +3870,7 @@ class Checker {
         return `视图绑定 ${b.name} 的来源 ${this.tokRootForm(t)} 是只读或不可证来源，经视图不能写入`;
       }
       if (inf.ro) {
-        return `${b.name} 的视图来自复合值中的视图字段（来源 ${inf.name}），视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）`;
+        return `${b.name} 的视图来自只读视图路径（来源 ${inf.name}，如复合值视图字段或字符串只读字节视图 as_bytes()），经只读视图不能写入（core/01 §3、core/02 §3.5、S4 选项 a）`;
       }
       if (inf.kind === "local" && inf.name === "<stack>") continue;
       if (inf.kind === "local" || inf.kind === "place" || inf.kind === "in") {
@@ -3780,6 +3890,15 @@ class Checker {
           if (this.isReadGuardTy(sty)) {
             return `${b.name} 的来源 ${src.name}.${inf.path.join(".")} 经只读 guard \`borrow T\`，经视图不能写入（写要 borrow(mut) T，next/05 §4.1）`;
           }
+        }
+        // 设计卡 FC-4 纵深兜底：解析落点为不可变字符串（String / str / literal）时恒不可经视图写入
+        const peeledSty = sty !== null ? peelNullable(autoDeref(sty)) : null;
+        if (
+          peeledSty !== null &&
+          peeledSty.kind === "name" &&
+          (peeledSty.name === "String" || peeledSty.name === "str" || peeledSty.name === "literal")
+        ) {
+          return `${b.name} 的视图来自不可变字符串 ${src.name}${inf.path.length > 0 ? "." + inf.path.join(".") : ""}（UTF-8 只读不变式），经视图不能写入（core/01 §3、core/02 §3.5）`;
         }
         if (inf.kind === "in") {
           if (src.ty === null || !this.isMutableViewTy(src.ty)) {
@@ -4671,7 +4790,7 @@ class Checker {
   private checkCoalesce(e: Extract<BcExpr, { kind: "coalesce" }>): void {
     // D133：失败边上左侧为空，不析构左侧求值登记的临时值（只记它之前登记的）
     const tmpMark = this.tmps.length;
-    this.checkExpr(e.left);
+    this.evalProducedValue(e.left);
     const savedStack = this.stack;
     const savedFlow = this.flow;
     this.stack = this.cloneOf(savedStack);
@@ -4987,8 +5106,28 @@ class Checker {
         break;
       }
       case "seq": {
-        // D133：`a ?? b` 的值是左侧载荷或右侧：透传别名
-        if (e.op === "??") this.tmps.push({ e, ty: null, claimed: false, fwd: [...e.exprs] });
+        // 台账 D342（设计卡 FC-4）：`a ?? b` 两侧均产值消费且右侧短路（克隆栈 + phiMoved 守恒 mayLive）；右侧发散调用不并入汇合
+        if (e.op === "??" && e.exprs.length === 2) {
+          const tmpMark = this.tmps.length;
+          this.tmps.push({ e, ty: null, claimed: false, fwd: [...e.exprs] });
+          this.evalProducedValue(e.exprs[0]!);
+          if (this.flow !== "fall") break;
+          const parent = this.stack;
+          const saved = this.flow;
+          this.stack = this.cloneOf(parent);
+          this.flow = "fall";
+          this.evalProducedValue(e.exprs[1]!);
+          if (this.flow === "fall" && this.isNeverCall(e.exprs[1]!)) {
+            this.dropAll(e.exprs[1]!.span, tmpMark);
+            this.flow = "return";
+          }
+          const alts: Binding[][][] = [parent];
+          if (this.flow === "fall") alts.push(this.stack);
+          this.stack = parent;
+          this.flow = saved;
+          this.phiMoved(parent, alts);
+          break;
+        }
         // D133 计入点 6：`new gc` / `new shared` 在构造点计入操作数的 DropEff（`gc U` / `shared U` 自身为空）
         if (e.src?.kind === "NewExpr" && (e.src.head.ctor === "gc" || e.src.head.ctor === "shared")) this.noteDrop(6, "construct", e.span, e.src.operand.ty ?? null);
         if (e.op !== undefined && e.exprs.length === 1) {

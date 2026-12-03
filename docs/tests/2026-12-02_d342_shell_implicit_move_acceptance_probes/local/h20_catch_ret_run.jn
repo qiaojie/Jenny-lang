@@ -1,0 +1,18 @@
+// H20 维度1 正例：return (own r) catch _ { r2 }（臂尾免 own）两条路径 → 0 诊断，run 0 违例
+struct Res { p: heap i64 }
+error MyErr { Fail }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn mkr(ok: bool) -> Res ! MyErr { if ok { return mk(1) } raise MyErr.Fail }
+fn peek(r: Res) -> i64 { return *r.p }
+fn good(ok: bool) -> Res {
+  val r: Res ! MyErr = mkr(ok)
+  val r2: Res = mk(2)
+  return (own r) catch _ { r2 }
+}
+fn entry() -> i64 {
+  val a: Res = good(true)
+  val b: Res = good(false)
+  assert(peek(a) == 1)
+  assert(peek(b) == 2)
+  return 0
+}

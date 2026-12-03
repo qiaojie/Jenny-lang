@@ -1,0 +1,10 @@
+// case: E0515-N77
+// spec: P-37 §3.6 / 台账 D338：主柄 handle(own) i64 不实现 Clone，Vec<handle(own) i64>.extend_from_slice 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+// exec: skip 报 E0515 的反例，不执行
+
+fn bad(mut dst: Vec<handle(own) i64>, src: []handle(own) i64) {
+  dst.extend_from_slice(src)
+}

@@ -1,0 +1,13 @@
+module case.a
+
+pub struct A {
+  pub x: i64,
+  pub w: i64,
+  hid: i64,
+}
+
+pub struct B {
+  pub x: i64,
+  pub w: bool,
+  hid: i64,
+}

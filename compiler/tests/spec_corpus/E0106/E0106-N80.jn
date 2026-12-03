@@ -1,0 +1,19 @@
+// case: E0106-N80
+// spec: core/01 §3、core/03 §3.6（P-37 BG2 / FC-4）：经 mut []u8 去向参数吸收 s.as_bytes()（destsRo）不得洗白 !ro，后续写入报 E0106
+// expect: E0106
+// mode: run
+// milestone: M2
+
+fn put_bytes(s: str, mut dst: []u8) {
+  dst = s.as_bytes()
+}
+
+fn bad() -> u8 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  var s: String = String.from_str("hi")
+  var d: []u8 = v.as_slice()
+  put_bytes(s.as_str(), mut d)
+  d[0] = 65
+  return d[0]
+}

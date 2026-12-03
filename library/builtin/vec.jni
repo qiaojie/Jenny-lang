@@ -29,6 +29,7 @@
 | `Vec<T>.get` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
 | `Vec<T>.get_opt` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
 | `Vec<T>.as_slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
+| `Vec<T>.extend_from_slice` | `现行` | 阶段 1 (`P-37`) | 要求 `T: NonView + Clone`（`E0515`）；克隆中途可恢复故障时逆序析构本次已克隆临时元素，原 `Vec` 完好无损 | `surface/03 §2` |
 | `Vec<T>.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `Vec<T>.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
 | `Vec<T>.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in v.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
@@ -94,6 +95,12 @@ impl<T: NonView> Vec<T> {
   pub fn (mut self, i: isize, item: T)
   @builtin(builtin_op, op = "slice_range", ret_view = "selfPlace", fault = "INDEX_OUT_OF_BOUNDS")
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
+}
+
+impl<T: NonView + Clone> Vec<T> {
+  @builtin(method_meta, drops = "none")
+  pub fn extend_from_slice(mut self, src: []T)
+    ensures self.len() == old(self.len()) + src.len()
 }
 
 impl<T: NonView> Default for Vec<T> { pub fn default() -> Vec<T> }

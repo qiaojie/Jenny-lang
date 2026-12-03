@@ -1,0 +1,42 @@
+// case: E0211-P22
+// spec: core/02 §3.1 第 4–5 条、P-25（台账 D342 正例，第 0 步核对补充）：栈 `dyn` 擦除经绑定/实参位壳 `use_d(if c { r1 } else { r2 })` 与 `o1 ?? r2`，以及 `str`/`[]i64` 视图合流零误报
+// expect: -
+// mode: run
+// milestone: M5
+// exec: driver 含自由函数 use_d(dyn Show)，驱动不合成 dyn 实参；entry() 正常执行并断言全部结果
+
+struct Res { p: heap i64 }
+trait Show { fn val_of(self) -> i64 }
+impl Show for Res { fn val_of(self) -> i64 { return *self.p } }
+fn mk(n: i64) -> Res { return Res { p: new heap n } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn use_d(d: dyn Show) -> i64 { return d.val_of() }
+
+fn entry() -> i64 {
+  val r1: Res = mk(11)
+  val r2: Res = mk(22)
+  val d: dyn Show = if true { r1 } else { r2 }
+  assert(d.val_of() == 11)
+  assert(use_d(if false { r1 } else { r2 }) == 22)
+  assert(peek(r1) + peek(r2) == 33)
+
+  val o1: Res? = mk(33)
+  val d2: dyn Show = o1 ?? r2
+  assert(d2.val_of() == 33)
+
+  val s1: String = String.from_str("hi")
+  val s2: String = String.from_str("world")
+  val sv: str = if false { s1.as_str() } else { s2.as_str() }
+  assert(sv.len() == 5)
+
+  var v1: Vec<i64> = Vec.new()
+  v1.push(7)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(8)
+  val sl: []i64 = match true {
+    true -> v1.as_slice()
+    false -> v2.as_slice()
+  }
+  assert(sl[0] == 7)
+  return 0
+}

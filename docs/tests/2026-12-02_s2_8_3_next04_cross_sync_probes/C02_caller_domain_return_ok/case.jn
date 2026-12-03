@@ -1,0 +1,6 @@
+// expect: -
+struct N { k: i64 }
+fn good(mut a: BumpArena) -> arena N {
+  val p: arena(mut) N = new arena(a) N { k: 1 }
+  return p
+}

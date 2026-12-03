@@ -1634,4 +1634,36 @@ fn check_arena_err_methods() -> i64 {
   assert.equal(runCode(src, "check_arena_err_methods"), 1n);
 });
 
+// ============================================================================
+// T32：Builtin-Prep-2 FC-1（@builtin(builtin_fn, ret_view = "static") 仅限 builtin_fn，非法值/method_meta 失败关闭）
+// ============================================================================
+test("Builtin-Prep-2 T32（FC-1）：ret_view = \"static\" 仅放开 builtin_fn，method_meta 与未知值解析失败关闭", () => {
+  const parseBuiltin = (code: string, name: string) => {
+    const { tokens, diagnostics: lexD } = lex(code, name);
+    assert.deepEqual(lexD, []);
+    const { diagnostics: parseD } = parseTokens(tokens, name, { allowBuiltinAttr: true });
+    return parseD;
+  };
+  // 1) builtin_fn + ret_view = "static" 合法
+  assert.deepEqual(
+    parseBuiltin(`@builtin(builtin_fn, ret_view = "static")\npub fn demo_static(self) -> []u8\n`, "t32_ok.jni"),
+    [],
+    'builtin_fn 允许 ret_view = "static"',
+  );
+
+  // 2) method_meta + ret_view = "static" 必须被 rd_parser 拒绝（核对补充 #6）
+  const badMeta = parseBuiltin(`@builtin(method_meta, ret_view = "static")\npub fn demo_meta(self) -> []u8\n`, "t32_bad_meta.jni");
+  assert.ok(badMeta.some((d) => d.code === "E0112_UNKNOWN_ATTRIBUTE"), 'method_meta 不得接受 ret_view = "static"');
+
+  // 3) 未知 ret_view 枚举值必须被 rd_parser 拒绝
+  const badVal = parseBuiltin(`@builtin(builtin_fn, ret_view = "bogus")\npub fn demo_bogus(self) -> []u8\n`, "t32_bad_val.jni");
+  assert.ok(badVal.some((d) => d.code === "E0112_UNKNOWN_ATTRIBUTE"), "未知 ret_view 值须被拒绝");
+
+  // 4) BASE_BUILTIN_INDEX 中 literal.as_bytes / literal.trim 精确注册为 retView = "static"，String/str 对应 selfPlace/selfIn
+  assert.equal(lookupBuiltinMethod("literal", "as_bytes")?.retView, "static");
+  assert.equal(lookupBuiltinMethod("literal", "trim")?.retView, "static");
+  assert.equal(lookupBuiltinMethod("str", "as_bytes")?.retView, "selfIn");
+  assert.equal(lookupBuiltinMethod("String", "as_bytes")?.retView, "selfPlace");
+});
+
 console.log(`\n${passed} passed (builtins)`);

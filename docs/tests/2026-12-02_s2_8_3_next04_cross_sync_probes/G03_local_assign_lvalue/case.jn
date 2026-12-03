@@ -1,0 +1,4 @@
+// expect: E0339
+struct A { x: i64 }
+struct B { x: i64 }
+fn set_x<T: A | B>(mut v: T, n: i64) -> void { v.x = n }

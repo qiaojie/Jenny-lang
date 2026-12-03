@@ -1,0 +1,38 @@
+// H01p 本地正例：S<i64>、S<Point>、Vec<String> 深拷贝，可区分值断言
+struct Point { x: i64, y: i64 }
+impl Clone for Point {
+  pub fn clone(self) -> Point { return Point { x: self.x * 10, y: self.y * 10 } }
+}
+struct S<T: NonView> { inner: T }
+impl<T: NonView + Clone> Clone for S<T> {
+  pub fn clone(self) -> S<T> { return S<T> { inner: self.inner.clone() } }
+}
+fn good() -> i64 {
+  var a: Vec<S<Point>> = Vec.new()
+  var b: Vec<S<Point>> = Vec.new()
+  b.push(S<Point> { inner: Point { x: 1, y: 2 } })
+  b.push(S<Point> { inner: Point { x: 3, y: 4 } })
+  a.extend_from_slice(b.as_slice())
+  // 克隆经用户 Clone 字典分派：x*10
+  assert(a.len() == 2 && a[0].inner.x == 10 && a[1].inner.y == 40)
+  assert(b[0].inner.x == 1)
+  var c: Vec<S<i64>> = Vec.new()
+  c.push(S<i64> { inner: 7 })
+  var d: Vec<S<i64>> = Vec.new()
+  d.push(S<i64> { inner: 8 })
+  c.extend_from_slice(d.as_slice())
+  assert(c.len() == 2 && c[1].inner == 8)
+  var s: Vec<String> = Vec.new()
+  var t: Vec<String> = Vec.new()
+  t.push("ab".to_string())
+  s.extend_from_slice(t.as_slice())
+  t.clear()
+  assert(s.len() == 1 && s[0].len() == 2 && t.len() == 0)
+  // 空切片追加为无操作
+  var e: Vec<i64> = Vec.new()
+  e.push(5)
+  val empty: Vec<i64> = Vec.new()
+  e.extend_from_slice(empty.as_slice())
+  assert(e.len() == 1 && e[0] == 5)
+  return a[0].inner.x + c[1].inner
+}

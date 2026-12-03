@@ -1,0 +1,7 @@
+```jenny_decl
+module case
+pub fn ext<T: NonView + Clone>(mut d: Vec<T>, s: []T)
+  ensures d.len() == old(d.len()) + s.len()
+pub fn good() -> isize
+  ensures result == 2
+```

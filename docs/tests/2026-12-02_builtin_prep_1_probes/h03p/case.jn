@@ -1,0 +1,12 @@
+// H03p 模块限定正例：Vec<pkga.Pt>
+module case
+import pkga
+pub fn good() -> i64 {
+  var d: Vec<pkga.Pt> = Vec.new()
+  var s: Vec<pkga.Pt> = Vec.new()
+  s.push(pkga.Pt { x: 1 })
+  s.push(pkga.Pt { x: 2 })
+  d.extend_from_slice(s.as_slice())
+  assert(d.len() == 2 && d[1].x == 3)
+  return d[1].x
+}

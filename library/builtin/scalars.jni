@@ -110,6 +110,18 @@
 | `i8.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `i8.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `i8.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `i8.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.checked_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i8.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `i16.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `i16.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `i16.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -135,6 +147,18 @@
 | `i16.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `i16.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `i16.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i16.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.checked_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i16.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `i32.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `i32.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `i32.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -160,6 +184,18 @@
 | `i32.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `i32.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `i32.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i32.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.checked_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i32.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `i64.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `i64.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `i64.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -185,6 +221,18 @@
 | `i64.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `i64.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `i64.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `i64.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.checked_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.wrapping_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.saturating_abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `i64.unsigned_abs` | `现行` | 阶段 1 (`P-37`) | 经 `target_alias` 在 `isize` 上展开为返回 `usize` | `core/01 §1.3` |
 | `u8.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `u8.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `u8.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -205,6 +253,14 @@
 | `u8.checked_neg` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `u8.checked_shl` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `u8.checked_shr` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `u8.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u8.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u8.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u8.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u8.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u8.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u8.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u8.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `u16.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `u16.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `u16.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -230,6 +286,14 @@
 | `u16.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `u16.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `u16.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u16.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u16.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u16.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u16.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u16.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u16.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u16.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u16.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `u32.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `u32.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `u32.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -255,6 +319,14 @@
 | `u32.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `u32.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `u32.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u32.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u32.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u32.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u32.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u32.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u32.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u32.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u32.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `u64.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `u64.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `u64.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -280,6 +352,14 @@
 | `u64.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `u64.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `u64.swap_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `u64.count_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u64.count_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u64.leading_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u64.trailing_zeros` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u64.leading_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u64.trailing_ones` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u64.rotate_left` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `u64.rotate_right` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `f32.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `f32.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `f32.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -293,6 +373,35 @@
 | `f32.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `f32.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `f32.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f32.is_sign_positive` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.is_sign_negative` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.copysign` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.min` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `minNum` | `core/01 §1.3` |
+| `f32.max` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `maxNum` | `core/01 §1.3` |
+| `f32.clamp` | `现行` | 阶段 1 (`P-37`) | 违约触发 `CONTRACT_VIOLATION` | `core/01 §1.3` |
+| `f32.floor` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.ceil` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.trunc` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.round` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `roundTiesToAway` | `core/01 §1.3` |
+| `f32.fract` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.sqrt` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.cbrt` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.hypot` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.exp` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.exp2` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.ln` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.log2` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.log10` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.powf` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.powi` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.sin` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.cos` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.tan` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.asin` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.acos` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.atan` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f32.atan2` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `f64.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `f64.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `f64.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
@@ -306,10 +415,46 @@
 | `f64.to_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `f64.from_le_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
 | `f64.from_be_bytes` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | — | `core/01 §1.3` |
+| `f64.is_sign_positive` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.is_sign_negative` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.abs` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.copysign` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.min` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `minNum` | `core/01 §1.3` |
+| `f64.max` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `maxNum` | `core/01 §1.3` |
+| `f64.clamp` | `现行` | 阶段 1 (`P-37`) | 违约触发 `CONTRACT_VIOLATION` | `core/01 §1.3` |
+| `f64.floor` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.ceil` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.trunc` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.round` | `现行` | 阶段 1 (`P-37`) | IEEE 754 `roundTiesToAway` | `core/01 §1.3` |
+| `f64.fract` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.sqrt` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.cbrt` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.hypot` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.exp` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.exp2` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.ln` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.log2` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.log10` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.powf` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.powi` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.sin` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.cos` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.tan` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.asin` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.acos` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.atan` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `f64.atan2` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `bool.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `char.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `char.as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `char.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
+| `char.from_u32` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `char.len_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `char.encode_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `char.is_ascii` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
+| `char.is_ascii_digit` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
+| `char.is_ascii_alphabetic` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
+| `char.is_ascii_whitespace` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
 | `[]T.len` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
 | `[]T.is_empty` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
 | `[]T.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
@@ -474,6 +619,24 @@ impl i8 {
   pub fn checked_neg(self) -> i8?
   pub fn checked_shl(self, rhs: u32) -> i8?
   pub fn checked_shr(self, rhs: u32) -> i8?
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn rotate_left(self, n: u32) -> i8
+  pub fn rotate_right(self, n: u32) -> i8
+  pub fn checked_abs(self) -> i8?
+  pub fn wrapping_abs(self) -> i8
+  pub fn saturating_abs(self) -> i8
+  pub fn unsigned_abs(self) -> u8
   @operator("+")
   pub fn (self, rhs: i8) -> i8
   @operator("-")
@@ -532,6 +695,24 @@ impl i16 {
   pub fn from_le_bytes(b: [2]u8) -> i16
   pub fn from_be_bytes(b: [2]u8) -> i16
   pub fn swap_bytes(self) -> i16
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn rotate_left(self, n: u32) -> i16
+  pub fn rotate_right(self, n: u32) -> i16
+  pub fn checked_abs(self) -> i16?
+  pub fn wrapping_abs(self) -> i16
+  pub fn saturating_abs(self) -> i16
+  pub fn unsigned_abs(self) -> u16
   @operator("+")
   pub fn (self, rhs: i16) -> i16
   @operator("-")
@@ -590,6 +771,24 @@ impl i32 {
   pub fn from_le_bytes(b: [4]u8) -> i32
   pub fn from_be_bytes(b: [4]u8) -> i32
   pub fn swap_bytes(self) -> i32
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn rotate_left(self, n: u32) -> i32
+  pub fn rotate_right(self, n: u32) -> i32
+  pub fn checked_abs(self) -> i32?
+  pub fn wrapping_abs(self) -> i32
+  pub fn saturating_abs(self) -> i32
+  pub fn unsigned_abs(self) -> u32
   @operator("+")
   pub fn (self, rhs: i32) -> i32
   @operator("-")
@@ -648,6 +847,24 @@ impl i64 {
   pub fn from_le_bytes(b: [8]u8) -> i64
   pub fn from_be_bytes(b: [8]u8) -> i64
   pub fn swap_bytes(self) -> i64
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn rotate_left(self, n: u32) -> i64
+  pub fn rotate_right(self, n: u32) -> i64
+  pub fn checked_abs(self) -> i64?
+  pub fn wrapping_abs(self) -> i64
+  pub fn saturating_abs(self) -> i64
+  pub fn unsigned_abs(self) -> u64
   @operator("+")
   pub fn (self, rhs: i64) -> i64
   @operator("-")
@@ -701,6 +918,20 @@ impl u8 {
   pub fn checked_neg(self) -> u8?
   pub fn checked_shl(self, rhs: u32) -> u8?
   pub fn checked_shr(self, rhs: u32) -> u8?
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 8
+  pub fn rotate_left(self, n: u32) -> u8
+  pub fn rotate_right(self, n: u32) -> u8
   @operator("+")
   pub fn (self, rhs: u8) -> u8
   @operator("-")
@@ -757,6 +988,20 @@ impl u16 {
   pub fn from_le_bytes(b: [2]u8) -> u16
   pub fn from_be_bytes(b: [2]u8) -> u16
   pub fn swap_bytes(self) -> u16
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 16
+  pub fn rotate_left(self, n: u32) -> u16
+  pub fn rotate_right(self, n: u32) -> u16
   @operator("+")
   pub fn (self, rhs: u16) -> u16
   @operator("-")
@@ -813,6 +1058,20 @@ impl u32 {
   pub fn from_le_bytes(b: [4]u8) -> u32
   pub fn from_be_bytes(b: [4]u8) -> u32
   pub fn swap_bytes(self) -> u32
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 32
+  pub fn rotate_left(self, n: u32) -> u32
+  pub fn rotate_right(self, n: u32) -> u32
   @operator("+")
   pub fn (self, rhs: u32) -> u32
   @operator("-")
@@ -869,6 +1128,20 @@ impl u64 {
   pub fn from_le_bytes(b: [8]u8) -> u64
   pub fn from_be_bytes(b: [8]u8) -> u64
   pub fn swap_bytes(self) -> u64
+  pub fn count_ones(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn count_zeros(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn leading_zeros(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn trailing_zeros(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn leading_ones(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn trailing_ones(self) -> isize
+    ensures 0 <= result && result <= 64
+  pub fn rotate_left(self, n: u32) -> u64
+  pub fn rotate_right(self, n: u32) -> u64
   @operator("+")
   pub fn (self, rhs: u64) -> u64
   @operator("-")
@@ -913,6 +1186,36 @@ impl f32 {
   pub fn to_be_bytes(self) -> [4]u8
   pub fn from_le_bytes(b: [4]u8) -> f32
   pub fn from_be_bytes(b: [4]u8) -> f32
+  pub fn is_sign_positive(self) -> bool
+  pub fn is_sign_negative(self) -> bool
+  pub fn abs(self) -> f32
+  pub fn copysign(self, sign: f32) -> f32
+  pub fn min(self, other: f32) -> f32
+  pub fn max(self, other: f32) -> f32
+  pub fn clamp(self, min_val: f32, max_val: f32) -> f32
+    requires min_val <= max_val
+  pub fn floor(self) -> f32
+  pub fn ceil(self) -> f32
+  pub fn trunc(self) -> f32
+  pub fn round(self) -> f32
+  pub fn fract(self) -> f32
+  pub fn sqrt(self) -> f32
+  pub fn cbrt(self) -> f32
+  pub fn hypot(self, other: f32) -> f32
+  pub fn exp(self) -> f32
+  pub fn exp2(self) -> f32
+  pub fn ln(self) -> f32
+  pub fn log2(self) -> f32
+  pub fn log10(self) -> f32
+  pub fn powf(self, n: f32) -> f32
+  pub fn powi(self, n: i32) -> f32
+  pub fn sin(self) -> f32
+  pub fn cos(self) -> f32
+  pub fn tan(self) -> f32
+  pub fn asin(self) -> f32
+  pub fn acos(self) -> f32
+  pub fn atan(self) -> f32
+  pub fn atan2(self, other: f32) -> f32
   @operator("+")
   pub fn (self, rhs: f32) -> f32
   @operator("-")
@@ -944,6 +1247,36 @@ impl f64 {
   pub fn to_be_bytes(self) -> [8]u8
   pub fn from_le_bytes(b: [8]u8) -> f64
   pub fn from_be_bytes(b: [8]u8) -> f64
+  pub fn is_sign_positive(self) -> bool
+  pub fn is_sign_negative(self) -> bool
+  pub fn abs(self) -> f64
+  pub fn copysign(self, sign: f64) -> f64
+  pub fn min(self, other: f64) -> f64
+  pub fn max(self, other: f64) -> f64
+  pub fn clamp(self, min_val: f64, max_val: f64) -> f64
+    requires min_val <= max_val
+  pub fn floor(self) -> f64
+  pub fn ceil(self) -> f64
+  pub fn trunc(self) -> f64
+  pub fn round(self) -> f64
+  pub fn fract(self) -> f64
+  pub fn sqrt(self) -> f64
+  pub fn cbrt(self) -> f64
+  pub fn hypot(self, other: f64) -> f64
+  pub fn exp(self) -> f64
+  pub fn exp2(self) -> f64
+  pub fn ln(self) -> f64
+  pub fn log2(self) -> f64
+  pub fn log10(self) -> f64
+  pub fn powf(self, n: f64) -> f64
+  pub fn powi(self, n: i32) -> f64
+  pub fn sin(self) -> f64
+  pub fn cos(self) -> f64
+  pub fn tan(self) -> f64
+  pub fn asin(self) -> f64
+  pub fn acos(self) -> f64
+  pub fn atan(self) -> f64
+  pub fn atan2(self, other: f64) -> f64
   @operator("+")
   pub fn (self, rhs: f64) -> f64
   @operator("-")
@@ -981,6 +1314,16 @@ impl char {
   pub fn to_string(self) -> String
   pub fn as<U>(self) -> U
   pub fn try_as<U>(self) -> U ! CastError
+  pub fn from_u32(v: u32) -> char?
+  pub fn len_utf8(self) -> isize
+    ensures 1 <= result && result <= 4
+  pub fn encode_utf8(self, mut dst: []u8) -> isize
+    requires dst.len() >= self.len_utf8()
+    ensures result == self.len_utf8()
+  pub fn is_ascii(self) -> bool
+  pub fn is_ascii_digit(self) -> bool
+  pub fn is_ascii_alphabetic(self) -> bool
+  pub fn is_ascii_whitespace(self) -> bool
 }
 
 impl Eq for char { pub fn eq(self, other: char) -> bool }

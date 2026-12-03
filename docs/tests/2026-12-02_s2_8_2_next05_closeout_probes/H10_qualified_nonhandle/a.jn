@@ -1,0 +1,5 @@
+module case.a
+pub struct S { pub v: i64 }
+impl S {
+  pub fn foo(self) -> S ! HandleError { return S { v: self.v } }
+}

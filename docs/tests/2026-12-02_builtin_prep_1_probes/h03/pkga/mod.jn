@@ -1,0 +1,4 @@
+module pkga
+impl Clone for Pt {
+  pub fn clone(self) -> Pt { return Pt { x: self.x + 1 } }
+}

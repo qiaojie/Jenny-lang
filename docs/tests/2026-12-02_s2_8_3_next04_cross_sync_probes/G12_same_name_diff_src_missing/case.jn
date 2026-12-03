@@ -1,0 +1,5 @@
+// expect: E0339
+module case
+import case.a
+struct B { y: i64 }
+pub fn bad<T: a.A | B>(v: T) -> i64 { return v.x }

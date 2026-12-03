@@ -1,0 +1,13 @@
+// case: E0203-N60
+// spec: core/03 §3.1（台账 D342 第 0 步核对补充）：`raise if c { s1 } else { s2 }` 臂尾为视图时只报 E0203，不叠报 E0202 或 E0207
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn bad(c: bool) -> i64! {
+  val a: String = String.from_str("a")
+  val b: String = String.from_str("b")
+  val s1: str = a.as_str()
+  val s2: str = b.as_str()
+  raise if c { s1 } else { s2 }
+}

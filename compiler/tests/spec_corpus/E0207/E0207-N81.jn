@@ -1,0 +1,9 @@
+// case: E0207-N81
+// spec: core/01 §3、core/03 §3.3（BI1 方案 C / FC-3）：临时 String.from_str(" hi ").trim() 返回视图逃逸报 E0207
+// expect: E0207
+// mode: run
+// milestone: M2
+
+fn bad() -> str {
+  return String.from_str(" hi ").trim()
+}

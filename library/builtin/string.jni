@@ -23,7 +23,17 @@
 | 宿主.方法名 | 状态 | 实施阶段 / 依赖提案 | 编译器内建约束 / 说明 | 定义处 |
 | :--- | :---: | :--- | :--- | :--- |
 | `String.from_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.from_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.2`, `surface/03 §4` |
+| `String.from_utf8_lossy` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.2`, `surface/03 §4` |
 | `String.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `String.as_bytes` | `现行` | 阶段 1 (`P-37`) | 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `String.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
+| `String.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
+| `String.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `String.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `String.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `String.contains` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `String.find` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
 | `String.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
 | `String.sub_string` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
 | `String.push_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
@@ -45,6 +55,14 @@
 | `str.to_string` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
 | `str.eq` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
 | `str.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
+| `str.as_bytes` | `现行` | 阶段 1 (`P-37`) | 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `str.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
+| `str.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
+| `str.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `str.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `str.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `str.contains` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
+| `str.find` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
 | `str.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
 | `literal.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按 UTF-8 Unicode 标量值顺序解码产出 `char`（不提供 `enumerate`） | `next/00 §7.2` |
 | `literal.enable_dynamic_pool` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
@@ -52,12 +70,21 @@
 | `literal.is_empty` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `literal.hash` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `literal.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
+| `literal.as_bytes` | `现行` | 阶段 1 (`P-37`) | 静态只读字节视图（`Static`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3.1`, `surface/03 §4` |
+| `literal.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.1`, `surface/03 §4` |
+| `literal.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.1`, `surface/03 §4` |
+| `literal.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
+| `literal.starts_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
+| `literal.ends_with` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
+| `literal.contains` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
+| `literal.find` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |
 
 ## 4. 声明蓝图
 
 ```jenny_decl
 @builtin(builtin_error, type_key = "builtin.StrError")
 pub error StrError {
+  InvalidUtf8 = "byte sequence is not valid UTF-8",
   InvalidUtf8Boundary = "byte range does not land on UTF-8 char boundary",
   OutOfBounds = "byte slice range out of bounds",
   DynamicLiteralPoolDisabled = "dynamic literal pool is not enabled",
@@ -74,9 +101,26 @@ pub struct String {
 impl String {
   pub fn from_str(s: str) -> String
     ensures result.len() == s.len()
+  pub fn from_utf8(bytes: []u8) -> String ! StrError
+    ensures result.len() == bytes.len()
+  pub fn from_utf8_lossy(bytes: []u8) -> String
+    ensures result.len() >= 0
   @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
+  @builtin(builtin_fn, ret_view = "selfPlace")
+  pub fn as_bytes(self) -> []u8
+    ensures result.len() == self.len()
+  pub fn byte_at(self, i: isize) -> u8
+    requires 0 <= i && i < self.len()
+  pub fn is_char_boundary(self, i: isize) -> bool
+  @builtin(builtin_fn, ret_view = "selfPlace")
+  pub fn trim(self) -> str
+    ensures result.len() <= self.len()
+  pub fn starts_with(self, prefix: str) -> bool
+  pub fn ends_with(self, suffix: str) -> bool
+  pub fn contains(self, pat: str) -> bool
+  pub fn find(self, pat: str) -> isize?
   @builtin(builtin_fn, ret_view = "selfPlace")
   pub fn slice(self, start: isize, len: isize) -> str ! StrError
   pub fn sub_string(self, start: isize, len: isize) -> String ! StrError
@@ -129,6 +173,19 @@ impl str {
   @builtin(builtin_fn, ret_view = "selfIn")
   pub fn as_str(self) -> str
     ensures result.len() == self.len()
+  @builtin(builtin_fn, ret_view = "selfIn")
+  pub fn as_bytes(self) -> []u8
+    ensures result.len() == self.len()
+  pub fn byte_at(self, i: isize) -> u8
+    requires 0 <= i && i < self.len()
+  pub fn is_char_boundary(self, i: isize) -> bool
+  @builtin(builtin_fn, ret_view = "selfIn")
+  pub fn trim(self) -> str
+    ensures result.len() <= self.len()
+  pub fn starts_with(self, prefix: str) -> bool
+  pub fn ends_with(self, suffix: str) -> bool
+  pub fn contains(self, pat: str) -> bool
+  pub fn find(self, pat: str) -> isize?
   pub iter fn iterate(self) -> char
   @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
@@ -155,6 +212,19 @@ impl literal {
   pub fn hash(self) -> u64
   pub fn to_string(self) -> String
     ensures result.len() == self.len()
+  @builtin(builtin_fn, ret_view = "static")
+  pub fn as_bytes(self) -> []u8
+    ensures result.len() == self.len()
+  pub fn byte_at(self, i: isize) -> u8
+    requires 0 <= i && i < self.len()
+  pub fn is_char_boundary(self, i: isize) -> bool
+  @builtin(builtin_fn, ret_view = "static")
+  pub fn trim(self) -> str
+    ensures result.len() <= self.len()
+  pub fn starts_with(self, prefix: str) -> bool
+  pub fn ends_with(self, suffix: str) -> bool
+  pub fn contains(self, pat: str) -> bool
+  pub fn find(self, pat: str) -> isize?
   @builtin(builtin_op, op = "slice_range", ret_view = "static", fault = "INDEX_OUT_OF_BOUNDS", utf8_boundary_fault = "INDEX_OUT_OF_BOUNDS")
   pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> str
 }

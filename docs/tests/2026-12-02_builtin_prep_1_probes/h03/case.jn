@@ -1,0 +1,6 @@
+// H03 模块限定类型位：Vec<pkga.NoClone> → E0515 ×1
+module case
+import pkga
+pub fn bad(mut d: Vec<pkga.NoClone>, s: []pkga.NoClone) {
+  d.extend_from_slice(s)
+}

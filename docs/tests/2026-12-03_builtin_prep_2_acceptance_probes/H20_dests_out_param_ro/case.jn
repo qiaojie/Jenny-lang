@@ -1,0 +1,13 @@
+// expect: E0106
+module case
+fn fill(s: str, mut out: []u8) {
+  out = s.as_bytes()
+}
+fn bad() -> u8 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  var o: []u8 = v.as_slice()
+  fill("hi", mut o)
+  o[0] = 65
+  return o[0]
+}

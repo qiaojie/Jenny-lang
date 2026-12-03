@@ -1,0 +1,7 @@
+// expect: -
+module case
+impl Holder {
+  fn poke(mut self) -> void ! HandleError {
+    self.h.get_mut()?.v = 1
+  }
+}

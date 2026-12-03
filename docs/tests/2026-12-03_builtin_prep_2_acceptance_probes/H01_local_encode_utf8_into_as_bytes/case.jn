@@ -1,0 +1,8 @@
+// expect: E0106
+module case
+fn bad() -> u8 {
+  var s: String = String.from_str("hi")
+  var b: []u8 = s.as_bytes()
+  val _n: isize = 'A'.encode_utf8(mut b)
+  return b[0]
+}

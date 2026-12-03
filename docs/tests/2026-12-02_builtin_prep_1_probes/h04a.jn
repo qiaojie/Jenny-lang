@@ -1,0 +1,15 @@
+// H04a 同名异源：用户结构体自有 extend_from_slice 方法，与内建 Vec 无关，必须零诊断且可运行
+struct UniqueNoClone { x: i64 }
+struct MyBuf { n: i64 }
+impl MyBuf {
+  fn extend_from_slice(mut self, src: []UniqueNoClone) { self.n = self.n + src.len() }
+}
+fn good() -> i64 {
+  var m: MyBuf = MyBuf { n: 1 }
+  var v: Vec<UniqueNoClone> = Vec.new()
+  v.push(UniqueNoClone { x: 1 })
+  v.push(UniqueNoClone { x: 2 })
+  m.extend_from_slice(v.as_slice())
+  assert(m.n == 3)
+  return m.n
+}

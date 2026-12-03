@@ -1,0 +1,50 @@
+{
+  "batch_id": "B-20261202-s2-8-prep",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 5400,
+    "accept_timeout_sec": 3600
+  },
+  "tasks": [
+    {
+      "id": "T-20261202-s2-8-1-audit-next07",
+      "title": "S2.8 第 1 片：spec_audit expect=/skip=m6 与 ZERO_DEBT_VOLUMES 硬门槛、next/07 清理拆块、35 号同步 new stack 例与 E0310 绕检测试",
+      "handoff_path": "docs/handoff/T-20261202-s2-8-1-audit-next07.md",
+      "step0_required": true,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261202-s2-8-2-next05-closeout",
+      "title": "S2.8 第 2 片：next/05 Q1～Q4 裁定同批落地（G-49～G-51）、三处混写块拆分清零与 E0335 绕检测试",
+      "handoff_path": "docs/handoff/T-20261202-s2-8-2-next05-closeout.md",
+      "step0_required": true,
+      "depends_on": ["T-20261202-s2-8-1-audit-next07"]
+    },
+    {
+      "id": "T-20261202-s2-8-3-next04-cross-sync",
+      "title": "S2.8 第 3 片：next/04 陈旧条文与示例清零 + core/00、core/05、next/00、next/01 跨卷对齐（G-36 / G-52 / G-46）",
+      "handoff_path": "docs/handoff/T-20261202-s2-8-3-next04-cross-sync.md",
+      "step0_required": true,
+      "depends_on": ["T-20261202-s2-8-2-next05-closeout"]
+    },
+    {
+      "id": "T-20261202-s2-8-4-next03-sync-closeout",
+      "title": "S2.8 第 4 片：next/03 同步主体文书闭环、四卷 G-05 清零收官与 E0208/E0213/E0215 绕检测试",
+      "handoff_path": "docs/handoff/T-20261202-s2-8-4-next03-sync-closeout.md",
+      "step0_required": true,
+      "depends_on": ["T-20261202-s2-8-3-next04-cross-sync"]
+    }
+  ]
+}

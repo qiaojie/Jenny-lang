@@ -11,7 +11,7 @@
 - [x] Wave 2 流程摩擦收口（手动工具单，[交接单](../handoff/T-20261202-orch-wave2-friction.md)，2026-12-02 用户确认“补充门禁，优化提示词和 SOP”）：fuzz GC 审计缺陷进主控事实与基线重放、长命令超时、合并步 `*-check` 命令、`impact_scan` 预测口径、交接单与工具口径、验收工作树外的决策单、钩子克隆分支。2026-12-03 `claude-acceptance` 独立验收通过（[报告](../tests/2026-12-03_orch_wave2_friction_acceptance.md)），已合入本地 `develop`（`3dc45b29`）
 - [x] 编排器识别 Agent 额度上限并自动等待续跑（手动工具单，[交接单](../handoff/T-20261202-orch-rate-limit-wait.md)）：撞 429 不再误判，等到恢复后续接原会话；会话记录兜底只认本次调用的回执。2026-12-03 首轮退回补 2 条测试锁、复核通过（[复核报告](../tests/2026-12-03_orch_rate_limit_wait_acceptance_rework.md)），已合入本地 `develop`（`e93bedb1`）
 - [ ] `fuzz` 增 `gc` 与故障注入算子（铁律 5 结构方案，[交接单](../handoff/T-20261202-fuzz-gc-fault-ops.md)）：**2026-12-02 已拍板确认 3 项开关**（`S2.8-Z` 复验前、选开档 `B` `--gc-fault`、拆为“`fuzz.ts` 算子编排单 + 主控 `gates.ts` 手动小单”），前置 `T-20261202-orch-wave2-friction` 已合入 ✅
-- [ ] `D342` 健全性小单（🔴 Major，基线既有，**2026-12-02 口径已拍板选 A**）：控制流壳（`if` / `match` / `catch`）臂尾不带 `own` 的 `UniqueMove` 具名绑定，在 `val`/`var` 初始值、实参、字段位报 `E0211`；在 `return if c { r1 } else { r2 }` 对齐 `return r1` 免写 `own` 并按分支置 `Moved` + $\phi$-Join（修时回归 `E0204-N13` / `P14`，与 `Builtin-Prep-3` 错开 `ownership_checker.ts`）。待起草交接单（[台账](../ledger/compiler.md#d342)）
+- [ ] `D342` 健全性小单（🔴 Major，基线既有，**2026-12-02 口径已拍板选 A**）：[交接单](../handoff/T-20261202-d342-shell-implicit-move.md)，独立批次 [`B-20261202-d342-shell-implicit-move`](../orchestrator/batches/B-20261202-d342-shell-implicit-move/plan.md)（带第 0 步，**现在即可推送并与 `S2.8-prep` / `Builtin-Prep-1,2` 并行开跑**）——统一收口产值控制流壳（`if`/`match`/`catch` 值位、只读实参位、`return` 壳位）与可空短路（`??` / `coalesce`）下 `UniqueMove` 具名绑定的所有权消费判定（[台账](../ledger/compiler.md#d342)）
 
 ## 2. Wave 2：`S2.4`～`S2.7` 单线程 GC 与共用降级层
 
@@ -21,8 +21,13 @@
 
 - [ ] `S2.8` next/04、05、07 跨卷复审与 `G-05` 示例块拆分；阶段 2 复验报告；三卷升格现行，解锁 `M0.2.3` C99 后端
   - [x] `S2.8-0` 五条硬判据逐卷现状盘点与拆单方案（纯文档，交付 [`s2_8_promotion_plan.md`](./s2_8_promotion_plan.md)，含集中裁定表 `Q1`～`Q9`）：[交接单](../handoff/T-20261202-s2-8-0-inventory.md)，批次 [`B-20261202-s2-8-0-inventory`](../orchestrator/batches/B-20261202-s2-8-0-inventory/plan.md) ✅ 2026-12-02 · 合入 `3f6f3f9c`（收口 `699aaf6a`）· [验收报告](../tests/2026-12-02_s2_8_0_inventory_acceptance.md)（新登 `G-49`～`G-52`；起草 `S2.8-1`/`S2.8-Z` 时须带上报告 §4 的 2 项小更正：`E0109` CLI 复核命令与 `ARENA_STALE_ACCESS` 补入 `Q7` 状态翻转清单）
-  - [x] **用户拍板 [`s2_8_promotion_plan.md`](./s2_8_promotion_plan.md) §4.1 `Q1`～`Q9` 与 §3 拆单顺序**（`Q1=A, Q2=A, Q3=A, Q4=A, Q5=A, Q6=B, Q7=A[含 ARENA_STALE_ACCESS], Q8=A[含已升格卷硬门槛], Q9=B[5 条红牌在 S2.8-Z 前清零]`；顺序 `S2.8-1 → S2.8-2 → S2.8-3 ∥ S2.8-4 → S2.8-Z`） ✅ 2026-12-02
-  - [ ] 待起草并执行 `S2.8-1`～`S2.8-4` → `S2.8-Z` 交接单与批次
+  - [x] **用户拍板 [`s2_8_promotion_plan.md`](./s2_8_promotion_plan.md) §4.1 `Q1`～`Q9` 与 §3 拆单顺序**（`Q1=A, Q2=A, Q3=A, Q4=A, Q5=A, Q6=B, Q7=A[含 ARENA_STALE_ACCESS], Q8=A[含已升格卷硬门槛], Q9=B[5 条红牌在 S2.8-Z 前清零]`；顺序 `S2.8-1 → S2.8-2 → S2.8-3 → S2.8-4 → S2.8-Z`） ✅ 2026-12-02
+  - [ ] **`S2.8-1`～`S2.8-4` 准备批次 [`B-20261202-s2-8-prep`](../orchestrator/batches/B-20261202-s2-8-prep/plan.md)**（四单串行，零检查器/运行时冲突，**现在即可推送并与 `D342` / `Builtin-Prep` 并行开跑**）：
+    - [ ] `S2.8-1` `spec_audit` `expect=`/`skip=m6` 与 `ZERO_DEBT_VOLUMES` 硬门槛、`next/07` 清理拆块、35 号同步 `new stack` 例与 `E0310` 绕检：[交接单](../handoff/T-20261202-s2-8-1-audit-next07.md)
+    - [ ] `S2.8-2` `next/05` 四项裁定落地（`G-49`～`G-51`）、三处混写块拆分清零与 `E0335` 绕检：[交接单](../handoff/T-20261202-s2-8-2-next05-closeout.md)
+    - [ ] `S2.8-3` `next/04` 陈旧条文与示例清零 + `core/00`、`core/05`、`next/00`、`next/01` 跨卷对齐（`G-36`/`G-52`/`G-46`）：[交接单](../handoff/T-20261202-s2-8-3-next04-cross-sync.md)
+    - [ ] `S2.8-4` `next/03` 同步主体文书闭环、四卷 `G-05` 清零收官与 `E0208`/`E0213`/`E0215` 绕检：[交接单](../handoff/T-20261202-s2-8-4-next03-sync-closeout.md)
+  - [ ] **`S2.8-Z` 正式升格汇合收官批次 [`B-20261202-s2-8-z-closeout`](../orchestrator/batches/B-20261202-s2-8-z-closeout/plan.md)**：[交接单](../handoff/T-20261202-s2-8-z-promotion-closeout.md)（**待 `B-20261202-s2-8-prep`、`B-20261202-d342-shell-implicit-move` 与 `B-20261202-builtin-prep` 三批全部合入且开放 🔴 Major = 0 后启动**：翻转 `next/08` 含 `ARENA_STALE_ACCESS` 状态列、三卷升格现行并签发 Wave 3 出口报告）
 - [ ] **推导引擎重构（切片 C，`D41` 局部双向约束求解器）**（2026-12-02 由 Wave 1 尾部转入主线；不改语言语义 + 用户 `Q1`/`Q3` 批准的 3 项按规范改正 S-3/`D347`/`D349`；共关闭 9 条同根台账：`D41`、`D139`、`D308`、`D282`、`D331`、`D327`、`D347`、`D348`、`D349`；**须在 `C99-0` 开工前合入**）：
   - [x] 结构设计卡 [`slice_c_inference_engine_design.md`](./slice_c_inference_engine_design.md) `v3`：[交接单](../handoff/T-20261202-slice-c-solver-design.md)，批次 [`B-20261202-slice-c-solver-design`](../orchestrator/batches/B-20261202-slice-c-solver-design/plan.md) ✅ 2026-12-02 · 合入 `0c416d2d`（收口 `02293b21`）· [第 3 轮复核报告](../tests/2026-12-02_slice_c_solver_design_acceptance_rework3.md)（决策 `Q1=A`/`Q2=A`/`Q3=A`；起草 `C-2` 时将 `D349` 同步补入卡内白名单）
   - [x] **用户确认 `C-1`～`C-4` 四单串行拆法与实施窗口**（与 `Std-Prep-Frontend` / `Builtin-Prep-1` 错峰避免 `decl_check/` 冲突，与纯文档的 `S2.8` / `Spec-Clean` 并行，在 `C99-0` 前合入） ✅ 2026-12-02

@@ -63,7 +63,11 @@ import {
   type BuiltinPrecondHost,
 } from "../../src/core/builtin_precond_hosts.ts";
 import { builtinPreconditionEntries } from "../../src/sema/builtin_sync.ts";
-import { BUILTIN_PRECONDITIONS } from "../../src/sema/builtins.gen.ts";
+import { BUILTIN_PRECONDITIONS, BUILTIN_METHODS_RAW, BUILTIN_TARGET_ALIASES } from "../../src/sema/builtins.gen.ts";
+import { BUILTIN_METHODS } from "../../src/sema/builtins.ts";
+import { BASE_BUILTIN_INDEX } from "../../src/sema/builtin_index.ts";
+import { expandTargetAliasMethodSig } from "../../src/sema/builtin_target_alias.ts";
+import { printType } from "../../src/frontend/ast_printer.ts";
 
 let passed = 0;
 function test(name: string, fn: () => void): void {
@@ -1122,6 +1126,11 @@ test("FC-16 结构测试：每个接入 writeGate 的原语，对被围栏借用
     ["reserveVec", (rt, f) => rt.reserveVec(f.vloc, rt.int(4n, "i64"), S)],
     ["truncateVec", (rt, f) => rt.truncateVec(f.vloc, rt.int(1n, "i64"), S)],
     ["insertVec", (rt, f) => rt.insertVec(f.vloc, rt.int(0n, "i64"), T1(rt), S)],
+    ["extendVecFromSlice", (rt, f) => {
+      const src = rt.loc(rt.decl("src", rt.vec("T", S), true, S), [], S);
+      rt.push(src, T1(rt), S);
+      rt.extendVecFromSlice(f.vloc, rt.call(src, "as_slice", [], S), S);
+    }],
     ["removeVec", (rt, f) => rt.removeVec(f.vloc, rt.int(0n, "i64"), S)],
     ["mutPlace（mut 实参）", (rt, f) => rt.mutPlace(f.vloc, S)],
     ["call：mut self 方法", (rt, f) => rt.call(f.vloc, "clear", [], S)],
@@ -1186,7 +1195,7 @@ test("FC-16 源码扫描：Runtime 里凡写存储的方法都登记在“接入
     if (write.test(text)) found.set(st.name, text.includes("writeGate("));
   });
   // 接入：方法体里必须有 writeGate 调用（设计卡 §2.7.2 表“接入”各行；store / indexSet / lwriteDyn 经 lwrite / assign 过关口，本身无直接写）
-  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "removeVec", "tend", "drainAt", "use", "take", "consumeMatchHost", "compoundAssign", "slotPut", "slotTake", "pushStr", "clearStr"];
+  const GATED = ["exit", "move", "dropCell", "assign", "lwrite", "swapWriteLoc", "push", "pop", "clearVec", "reserveVec", "truncateVec", "insertVec", "extendVecFromSlice", "removeVec", "tend", "drainAt", "use", "take", "consumeMatchHost", "compoundAssign", "slotPut", "slotTake", "pushStr", "clearStr"];
   // 不接入：新建存储、帧栈恢复、内部规范化、只读定位、运行期内部状态；理由写在设计卡 §2.7.2 “不接入”两行与 Batch 2 日志
   const UNGATED: Record<string, string> = {
     normalizeWeakSlot: "C15 写回是内部规范化，不是用户的 mut 改写（S-7 第 5、7 条）；过关口会让围栏根里失效弱柄被只读观测时误报 RBV",
@@ -2431,7 +2440,7 @@ fn esc3(p: arena(mut) Leaf) -> i64 ! ArenaError {
 
 test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口在运行期生效（新增键不接即红，含 own 实参防泄漏）", () => {
   type Probe = {
-    readonly fault: "BAD_LENGTH" | "INDEX_OUT_OF_BOUNDS";
+    readonly fault: "BAD_LENGTH" | "INDEX_OUT_OF_BOUNDS" | "CONTRACT_VIOLATION";
     readonly run: (rt: Runtime) => void;
   };
   const PROBES: Record<string, Probe> = {
@@ -2508,6 +2517,50 @@ test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口�
         rt.call(ms, "at", [rt.int(0n, "isize")], S);
       },
     },
+    "f32.clamp": {
+      fault: "CONTRACT_VIOLATION",
+      run: (rt) => {
+        rt.call(0.5, "clamp", [NaN, 1.0], S, "f32");
+      },
+    },
+    "f64.clamp": {
+      fault: "CONTRACT_VIOLATION",
+      run: (rt) => {
+        rt.call(0.5, "clamp", [2.0, 1.0], S);
+      },
+    },
+    "String.byte_at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const s = rt.loc(rt.decl("s", rt.string("éa", S), true, S), [], S);
+        rt.call(s, "byte_at", [rt.int(3n, "isize")], S);
+      },
+    },
+    "str.byte_at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const s = rt.loc(rt.decl("s", rt.string("éa", S), true, S), [], S);
+        const sv = rt.asStr(s, S);
+        rt.call(sv, "byte_at", [rt.int(-1n, "isize")], S);
+      },
+    },
+    "literal.byte_at": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const lit = rt.literal("🦀");
+        rt.call(lit, "byte_at", [rt.int(4n, "isize")], S);
+      },
+    },
+    "char.encode_utf8": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("u8", S), true, S), [], S);
+        rt.call(v, "push", [rt.int(0n, "u8")], S);
+        rt.call(v, "push", [rt.int(0n, "u8")], S);
+        const dst = rt.call(v, "as_slice", [], S);
+        rt.call(rt.char("🦀"), "encode_utf8", [dst], S);
+      },
+    },
   };
 
   const actualKeys = Object.keys(BUILTIN_PRECONDITIONS).sort();
@@ -2566,20 +2619,23 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
   const strView = rt.asStr(sLoc, S);
   const lit = rt.literal("hi");
 
-  const samples: Record<string, unknown> = {
-    "Vec<T>": rt.val(vLoc, S),
-    "SlotBuf<T>": rt.val(sbLoc, S),
-    "[]T": sl,
-    "[N]T": arr,
-    "BumpArena": rt.val(aLoc, S),
-    "arena T": arenaRef,
-    "arena(mut) T": arenaMutRef,
-    "arena str": arenaStr,
-    "arena []T": roSlice,
-    "arena(mut) []T": mutSlice,
-    "String": rt.val(sLoc, S),
-    "str": strView,
-    "literal": lit,
+  const samples: Record<string, { readonly val: unknown; readonly hint?: string }> = {
+    "Vec<T>": { val: rt.val(vLoc, S) },
+    "SlotBuf<T>": { val: rt.val(sbLoc, S) },
+    "[]T": { val: sl },
+    "[N]T": { val: arr },
+    "BumpArena": { val: rt.val(aLoc, S) },
+    "arena T": { val: arenaRef },
+    "arena(mut) T": { val: arenaMutRef },
+    "arena str": { val: arenaStr },
+    "arena []T": { val: roSlice },
+    "arena(mut) []T": { val: mutSlice },
+    "String": { val: rt.val(sLoc, S) },
+    "str": { val: strView },
+    "literal": { val: lit },
+    "f32": { val: 1.5, hint: "f32" },
+    "f64": { val: 1.5 },
+    "char": { val: rt.char("a") },
   };
 
   assert.deepEqual(
@@ -2589,10 +2645,10 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
   );
 
   const observedHosts = new Set<string>();
-  for (const [rawHost, sampleVal] of Object.entries(samples)) {
+  for (const [rawHost, sample] of Object.entries(samples)) {
     const mapped = lookupBuiltinPrecondHost(`\`${rawHost}\``);
     assert.ok(mapped !== undefined, `NEXT10_HOST_TO_PRECOND_HOST 缺少 ${rawHost}`);
-    const runtimeHost = builtinHostOf(sampleVal as Parameters<typeof builtinHostOf>[0]);
+    const runtimeHost = builtinHostOf(sample.val as Parameters<typeof builtinHostOf>[0], sample.hint);
     assert.equal(runtimeHost, mapped, `宿主 ${rawHost}：映射得 ${mapped}，但 builtinHostOf(样例值) 得 ${runtimeHost}`);
     observedHosts.add(runtimeHost);
   }
@@ -7825,6 +7881,245 @@ test("D332 返工锁：带 drop 钩子的 gc 枚举载荷直达 gcRelease 本层
     assert.equal(countFaultDiags(rt).length, 1);
     rt.closeGcDomain();
   }
+});
+
+test("P-37 设计卡 FC-5（M4 靶标）：isize.unsigned_abs -> usize 双视图零漂移 + 32/64 位 isize/usize 64 位锚定展开", () => {
+  // 1) 两套内建消费视图逐字断言为 usize
+  const rawM = BUILTIN_METHODS_RAW.find((m) => m.host === "isize" && m.name === "unsigned_abs");
+  assert.ok(rawM !== undefined, "BUILTIN_METHODS_RAW 必须含 isize.unsigned_abs");
+  assert.equal(rawM.retOk, "usize", "BUILTIN_METHODS_RAW isize.unsigned_abs.retOk 必须为 usize");
+
+  const sigM = BUILTIN_METHODS.get("isize.unsigned_abs");
+  assert.ok(sigM !== undefined, "BUILTIN_METHODS 必须含 isize.unsigned_abs");
+  assert.deepEqual(sigM.sig.ret, { kind: "name", name: "usize", args: [] }, "BUILTIN_METHODS isize.unsigned_abs 返回类型必须为 usize");
+
+  const idxM = BASE_BUILTIN_INDEX.methods["isize"]?.find((m) => m.name === "unsigned_abs");
+  assert.ok(idxM !== undefined && idxM.decl.ret !== null, "BASE_BUILTIN_INDEX.methods.isize 必须含 unsigned_abs");
+  assert.equal(printType(idxM.decl.ret.type), "usize", "BASE_BUILTIN_INDEX isize.unsigned_abs decl 返回类型必须为 usize");
+
+  // 2) 32 位 / 64 位纯函数对称展开（覆盖 isize 与 usize；usize 32 位移位/旋转形参 u32 绝不误换为 usize）
+  const aliases = BUILTIN_TARGET_ALIASES;
+  const i64Abs = { params: [] as readonly { readonly name: string; readonly ty: string }[], retOk: "u64" };
+  const i32Abs = { params: [] as readonly { readonly name: string; readonly ty: string }[], retOk: "u32" };
+  assert.equal(expandTargetAliasMethodSig(i64Abs, i64Abs, "isize", aliases, 64).retOk, "usize");
+  assert.equal(expandTargetAliasMethodSig(i32Abs, i64Abs, "isize", aliases, 32).retOk, "usize");
+
+  const i64ChkAbs = { params: [] as readonly { readonly name: string; readonly ty: string }[], retOk: "i64?" };
+  const i32ChkAbs = { params: [] as readonly { readonly name: string; readonly ty: string }[], retOk: "i32?" };
+  assert.equal(expandTargetAliasMethodSig(i32ChkAbs, i64ChkAbs, "isize", aliases, 32).retOk, "isize?");
+
+  for (const methodName of ["rotate_left", "rotate_right", "wrapping_shl", "wrapping_shr", "checked_shl", "checked_shr"]) {
+    const isChecked = methodName.startsWith("checked_");
+    const u64Src = { params: [{ name: "n", ty: "u32" }], retOk: isChecked ? "u64?" : "u64" };
+    const u32Src = { params: [{ name: "n", ty: "u32" }], retOk: isChecked ? "u32?" : "u32" };
+    const uRes32 = expandTargetAliasMethodSig(u32Src, u64Src, "usize", aliases, 32);
+    assert.equal(uRes32.params[0]!.ty, "u32", `32 位 usize.${methodName} 的位移形参必须保持 u32`);
+    assert.equal(uRes32.retOk, isChecked ? "usize?" : "usize", `32 位 usize.${methodName} 返回类型必须为 usize(?)`);
+    const uRes64 = expandTargetAliasMethodSig(u64Src, u64Src, "usize", aliases, 64);
+    assert.equal(uRes64.params[0]!.ty, "u32", `64 位 usize.${methodName} 的位移形参必须保持 u32`);
+    assert.equal(uRes64.retOk, isChecked ? "usize?" : "usize", `64 位 usize.${methodName} 返回类型必须为 usize(?)`);
+
+    const i64Src = { params: [{ name: "n", ty: "u32" }], retOk: isChecked ? "i64?" : "i64" };
+    const i32Src = { params: [{ name: "n", ty: "u32" }], retOk: isChecked ? "i32?" : "i32" };
+    const iRes32 = expandTargetAliasMethodSig(i32Src, i64Src, "isize", aliases, 32);
+    assert.equal(iRes32.params[0]!.ty, "u32", `32 位 isize.${methodName} 的位移形参必须保持 u32`);
+    assert.equal(iRes32.retOk, isChecked ? "isize?" : "isize", `32 位 isize.${methodName} 返回类型必须为 isize(?)`);
+  }
+});
+
+test("P-37 设计卡 FC-6/FC-7/FC-8/FC-9/FC-10：float_le 宿主失败关闭、IEEE 754 边界、无符号 abs 拦截、Vec 自别名扩展与 gc_rt 死分支清理", () => {
+  // FC-6：非浮点宿主写 `ident <= ident` 必须抛错失败关闭，不得误分类为 float_le
+  assert.throws(
+    () =>
+      builtinPreconditionEntries({
+        types: [],
+        errors: [],
+        consts: [],
+        constRows: [],
+        methods: [],
+        methodRows: [
+          {
+            rawHost: "`Vec<T>`",
+            rawMethods: ["fake_range"],
+            status: "`现行`",
+            stageText: "阶段 1",
+            stage: 1,
+            jniFile: "vec.jni",
+            rawTypeParams: "`T`",
+            rawParams: "`(self, lo: isize, hi: isize)`",
+            rawRet: "`void`",
+            retView: null,
+            rawKind: "—",
+            rawContracts: "`requires lo <= hi`",
+            contracts: ["requires lo <= hi"],
+            specRef: "test",
+          },
+        ],
+        violations: [],
+        typeSetAliases: {},
+        faultCodeNameMap: {},
+        faultCodeVariants: [],
+        parsedAstByFile: {},
+      }),
+    /未识别的内建 requires 形态/,
+  );
+
+  const rt = new Runtime();
+  rt.enter();
+
+  // FC-7：roundTiesToAway / minNum / maxNum / clamp / is_sign_* / copysign / powi
+  assert.equal(rt.call(-2.5, "round", [], S), -3.0);
+  assert.equal(rt.call(2.5, "round", [], S), 3.0);
+  assert.ok(Object.is(rt.call(-0.2, "round", [], S), -0));
+  assert.ok(Object.is(rt.call(-0.0, "round", [], S), -0));
+  assert.equal(rt.call(0.49999999999999994, "round", [], S), 0);
+  assert.equal(rt.call(NaN, "min", [1.0], S), 1.0);
+  assert.equal(rt.call(1.0, "min", [NaN], S), 1.0);
+  assert.ok(Number.isNaN(rt.call(NaN, "min", [NaN], S) as number));
+  assert.ok(Object.is(rt.call(-0.0, "min", [0.0], S), -0));
+  assert.ok(Object.is(rt.call(-0.0, "max", [0.0], S), 0));
+  assert.equal(rt.call(NaN, "max", [-5.0], S), -5.0);
+  assert.ok(Number.isNaN(rt.call(NaN, "clamp", [0.0, 1.0], S) as number));
+  expectFault("CONTRACT_VIOLATION", () => rt.call(0.5, "clamp", [2.0, 1.0], S));
+  expectFault("CONTRACT_VIOLATION", () => rt.call(0.5, "clamp", [NaN, 1.0], S));
+  expectFault("CONTRACT_VIOLATION", () => rt.call(0.5, "clamp", [0.0, NaN], S));
+  assert.equal(rt.call(0.0, "is_sign_positive", [], S), true);
+  assert.equal(rt.call(-0.0, "is_sign_positive", [], S), false);
+  assert.equal(rt.call(-0.0, "is_sign_negative", [], S), true);
+  assert.ok(Object.is(rt.call(0.0, "copysign", [-1.0], S), -0));
+  assert.equal(rt.call(-3.5, "copysign", [0.0], S), 3.5);
+  expectTypeConfusion(() => rt.call(2.0, "powi", [2.0], S), "f64.powi(f64)");
+  // f32 binary32 窄化验证
+  const f32Sqrt = rt.call(2.0, "sqrt", [], S, "f32") as number;
+  assert.equal(f32Sqrt, Math.fround(Math.sqrt(2.0)));
+
+  // FC-8：无符号安全 abs 抛 TypeConfusion；rotate 非整数抛 TypeConfusion；isize.unsigned_abs 返回 usize
+  const u8v = rt.int(5n, "u8");
+  expectTypeConfusion(() => rt.call(u8v, "checked_abs", [], S), "u8.checked_abs");
+  expectTypeConfusion(() => rt.call(u8v, "wrapping_abs", [], S), "u8.wrapping_abs");
+  expectTypeConfusion(() => rt.call(u8v, "saturating_abs", [], S), "u8.saturating_abs");
+  expectTypeConfusion(() => rt.call(u8v, "unsigned_abs", [], S), "u8.unsigned_abs");
+  expectTypeConfusion(() => rt.call(u8v, "rotate_left", [true], S), "u8.rotate_left(bool)");
+  const isizeMin = rt.int(-(1n << 63n), "isize");
+  const uAbs = rt.call(isizeMin, "unsigned_abs", [], S) as { k: string; v: bigint; w: string };
+  assert.equal(uAbs.w, "usize");
+  assert.equal(uAbs.v, 1n << 63n);
+
+  // FC-9：Vec.extend_from_slice 底层自别名扩展结果翻倍且 0 泄漏 + 非切片抛 TypeConfusion
+  const vLoc = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+  rt.call(vLoc, "push", [rt.int(10n, "i64")], S);
+  rt.call(vLoc, "push", [rt.int(20n, "i64")], S);
+  expectTypeConfusion(() => rt.call(vLoc, "extend_from_slice", [rt.int(1n, "i64")], S), "Vec.extend_from_slice(i64)");
+  const selfSl = rt.call(vLoc, "as_slice", [], S);
+  rt.call(vLoc, "extend_from_slice", [selfSl], S);
+  assert.equal((rt.call(vLoc, "len", [], S) as { v: bigint }).v, 4n);
+  assert.equal((rt.lread(rt.index(vLoc, rt.int(2n, "isize"), S), S) as { v: bigint }).v, 10n);
+  assert.equal((rt.lread(rt.index(vLoc, rt.int(3n, "isize"), S), S) as { v: bigint }).v, 20n);
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(0), [], "Vec.extend_from_slice 自别名后退出应 0 泄漏");
+
+  // FC-10：gc_rt whitebox 闭集拒绝已清理的 VecDeque / HashMap / LruCache
+  const rtGc = new Runtime();
+  rtGc.defineGcType(1, { kind: "gc_ref", nullable: false });
+  for (const dead of ["VecDeque", "HashMap", "LruCache"]) {
+    assert.throws(
+      () => rtGc.defineGcType(2, { kind: "whitebox", container: dead, elemIdx: 1 } as unknown as RuntimeGcTypeDesc),
+      /container/,
+      `gc_rt.defineGcType 必须拒绝已移除的 whitebox 容器 ${dead}`,
+    );
+  }
+});
+
+test("Builtin-Prep-2（FC-1/FC-5/FC-6/FC-7/FC-8/FC-9/FC-10）：StrError 真值派生、UTF-8 边界与 UAF/STALE_REF、char 前置失败关闭、旧字符串整数下标拒放", () => {
+  const rt = new Runtime();
+  rt.enter();
+
+  // FC-6：StrError 4 变体全由 BUILTIN_ERRORS_ALL 派生，declared_message / variant_name / error_code 准确
+  const expectedStrMsgs: Record<string, string> = {
+    InvalidUtf8: "byte sequence is not valid UTF-8",
+    InvalidUtf8Boundary: "byte range does not land on UTF-8 char boundary",
+    OutOfBounds: "byte slice range out of bounds",
+    DynamicLiteralPoolDisabled: "dynamic literal pool is not enabled",
+  };
+  for (const [vName, msg] of Object.entries(expectedStrMsgs)) {
+    const ev = rt.enumv("StrError", vName, []);
+    assert.equal(rt.text(rt.call(ev, "variant_name", [], S), S), vName);
+    assert.equal(rt.text(rt.call(ev, "declared_message", [], S), S), msg);
+    const code = rt.call(ev, "error_code", [], S) as { k: string; v: bigint };
+    assert.equal(code.k, "int");
+    assert.notEqual(code.v, 0n);
+  }
+
+  // FC-8：as_bytes() / trim() 保留宿主缓冲与 ArenaChunk 追踪，宿主失效后访问必抛 STALE_REF / UAF
+  const sLoc = rt.loc(rt.decl("s", rt.string(" é🦀a ", S), true, S), [], S);
+  const bView = rt.call(sLoc, "as_bytes", [], S);
+  const tView = rt.call(sLoc, "trim", [], S);
+  assert.equal((rt.call(bView, "len", [], S) as { v: bigint }).v, 9n);
+  assert.equal(rt.text(tView, S), "é🦀a");
+  assert.equal((rt.call(tView, "len", [], S) as { v: bigint }).v, 7n);
+  rt.call(sLoc, "clear", [], S);
+  expectViolation("STALE_REF", () => rt.call(bView, "len", [], S));
+  expectViolation("UAF", () => rt.text(tView, S));
+
+  rt.enter();
+  const aLoc = rt.loc(rt.decl("a", rt.arenaNew(rt.int(128n, "isize"), S), true, S), [], S);
+  const aStr = rt.call(aLoc, "alloc_str", [rt.literal(" 🦀 ")], S);
+  assert.equal((rt.call(aStr, "len", [], S) as { v: bigint }).v, 6n);
+  const aStrRes = rt.call(aStr, "get", [], S) as { ok: boolean; v: unknown };
+  assert.equal(aStrRes.ok, true);
+  const aGuard = rt.decl("ag", aStrRes.v as never, true, S);
+  const aStrView = rt.loc(aGuard, [], S);
+  const aBytes = rt.call(aStrView, "as_bytes", [], S);
+  const aTrim = rt.call(aStrView, "trim", [], S);
+  assert.equal((rt.call(aBytes, "len", [], S) as { v: bigint }).v, 6n);
+  assert.equal((rt.call(aTrim, "len", [], S) as { v: bigint }).v, 4n);
+  // 退出内层作用域 LIFO 释放 guard 与 arena，再读逃逸出的 aBytes / aTrim 须触发 UAF
+  rt.exit(S);
+  expectViolation("UAF", () => rt.call(aBytes, "len", [], S));
+  expectViolation("UAF", () => rt.text(aTrim, S));
+
+  // FC-9（核对补充）：字符串旧整数下标路径直接抛 TypeConfusion，严禁并存码点坐标
+  expectTypeConfusion(() => rt.index(rt.literal("é🦀a"), rt.int(0n, "isize"), S), "str[0]");
+
+  // FC-5：char.encode_utf8 对非切片 dst 抛 TypeConfusion，对不足缓冲抛 INDEX_OUT_OF_BOUNDS
+  expectTypeConfusion(() => rt.call(rt.char("🦀"), "encode_utf8", [rt.int(1n, "i64")], S), "char.encode_utf8(i64)");
+  // builtinPreconditionEntries 对非 char 宿主使用 dst.len() >= self.len_utf8() 须失败关闭
+  assert.throws(
+    () =>
+      builtinPreconditionEntries({
+        types: [],
+        errors: [],
+        consts: [],
+        constRows: [],
+        methods: [],
+        methodRows: [
+          {
+            rawHost: "`String`",
+            rawMethods: ["fake_enc"],
+            status: "`现行`",
+            stageText: "阶段 1",
+            stage: 1,
+            jniFile: "string.jni",
+            rawTypeParams: "—",
+            rawParams: "`(self, mut dst: []u8)`",
+            rawRet: "`isize`",
+            retView: null,
+            rawKind: "—",
+            rawContracts: "`requires dst.len() >= self.len_utf8()`",
+            contracts: ["requires dst.len() >= self.len_utf8()"],
+            specRef: "test",
+          },
+        ],
+        violations: [],
+      }),
+    /未识别的内建 requires 形态/,
+  );
+
+  // FC-7：String.from_utf8 对非切片抛 TypeConfusion
+  expectTypeConfusion(() => rt.callStatic("String", "from_utf8", [rt.int(1n, "i64")], S), "String.from_utf8(i64)");
+
+  rt.exit(S);
+  assert.deepEqual(rt.leaks(0), [], "Builtin-Prep-2 jrt 单测退出应 0 泄漏");
 });
 
 console.log(`\n${passed} passed`);

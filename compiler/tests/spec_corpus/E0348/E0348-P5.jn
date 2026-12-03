@@ -1,0 +1,17 @@
+// case: E0348-P5
+// spec: core/02 §3.5（G-50，2026-12-02 拍板）：句柄白名单位置调用 `o.get_mut()?.v = 9` 合法形成可写位置并写回原对象
+// expect: -
+// mode: run
+// milestone: M5
+
+struct S { v: i64 }
+fn good() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  o.get_mut()?.v = 9
+  return o.get()?.v
+}
+fn go() -> i64 {
+  val r: i64 = good() catch 0
+  assert(r == 9)
+  return r
+}
