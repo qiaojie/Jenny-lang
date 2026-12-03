@@ -1,0 +1,10 @@
+// expect: E0106
+module case
+fn bad() -> u8 {
+  val as_bytes: i64 = 3
+  val trim: i64 = 4
+  var s: String = String.from_str("hi")
+  var b: []u8 = s.as_bytes()
+  b[0] = 65
+  return b[0] + as_bytes.as<u8>() + trim.as<u8>()
+}

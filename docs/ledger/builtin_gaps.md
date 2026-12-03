@@ -14,7 +14,7 @@
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
 | [**BG1**](#bg1) | 序列原地元素交换 `.swap(i, j)` 与 `Vec`/`[N]T` 可写切片借出缺口 | `std` 设计清点 | `vec.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已拍板（P-37）** | `Builtin-Prep-3` |
-| [**BG2**](#bg2) | 字符串族 UTF-8 只读字节视图（`as_bytes`）、高频查询与字节构造（`from_utf8`）缺口 | `std` 设计清点 | `string.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已修，待验收线关闭** | `Builtin-Prep-2` |
+| [**BG2**](#bg2) | 字符串族 UTF-8 只读字节视图（`as_bytes`）、高频查询与字节构造（`from_utf8`）缺口 | `std` 设计清点 | `string.jni` / `scalars.jni` / `jrt` | 🔴 Major | **已验收** | `Builtin-Prep-2` |
 | [**BG3**](#bg3) | `SlotBuf<T>` 缺定点槽位写入与已占用槽读写下标，阻塞 `HashMap` / `VecDeque` / `LruCache` | `std` 设计清点 | `slots.jni` / `jrt` / `decl_check` | 🔴 Major | **已拍板（P-37）** | `Builtin-Prep-3` |
 | [**BG4**](#bg4) | 整数标量缺单指令位操作（`count_ones`/`leading_zeros`/移位旋转）与安全 `abs` | `std` 设计清点 | `scalars.jni` / `jrt` | 🟡 Minor | **已验收** | `Builtin-Prep-1` |
 | [**BG5**](#bg5) | 浮点标量 `f32`/`f64` 缺 IEEE 754 数学指令（取整/`abs`/`sqrt` 与超越函数） | `std` 设计清点 | `scalars.jni` / `std.math` / `jrt` | 🟡 Minor | **已验收** | `Builtin-Prep-1` |
@@ -65,6 +65,7 @@
   - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.2（纳入 `Builtin-Prep-2` 待拍板与 `D170` 同批落地）
   - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q2` + [`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3 = C`：落地 `as_bytes`(`!ro`)/`byte_at`/`is_char_boundary`/`from_utf8*`、`char` UTF-8 编解码及方案 C 下沉的 9 个零分配高频方法，同批关闭 `D170`；排入 `Builtin-Prep-2`）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-2`，根本修复：开放 `@builtin(builtin_fn, ret_view = "static")`；`string.jni` 登记 `StrError.InvalidUtf8`、`String.{from_utf8,from_utf8_lossy}` 与 `String`/`str`/`literal`.{`as_bytes`,`byte_at`,`is_char_boundary`,`trim`,`starts_with`,`ends_with`,`contains`,`find`}；`scalars.jni` `char` 登记 `from_u32`/`len_utf8`/`encode_utf8`/`is_ascii*`；`ownership_checker.ts` 为内建 `as_bytes()` 恒打 `!ro` 并经 `FlowImpl.retRo`/`destsRo` 跨函数透传防洗白（同步修复 S4 wrapper 漏报），同时保留 `Place(s)` 宿主冻结；`jrt.ts`/`arena_rt.ts`/`gen.ts` 全线统一 UTF-8 字节真值并同批修完 `D170`；补 `E0106-N73..N81`/`P24`、`E0202-N109..N110`、`E0207-N81..N82`/`P36`、`builtins` T32、`jrt_tests` #139 与 `exec_tests` #161～#162）
+  - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_2_acceptance.md）**（`claude-acceptance`，待验提交 `af4376aa`：`as_bytes()` `!ro` 经 30 格五维留出探针与撤回变异 V1 复核，`from_utf8*` RFC 3629 边界与最大非法子段替换经 `R01` 与 V3 复核）
 
 ### BG3
 

@@ -1,0 +1,10 @@
+// expect: E0106,E0203
+module case
+fn bad() -> u8 {
+  var s: String = String.from_str("hi")
+  var vs: Vec<[]u8> = Vec.new()
+  vs.push(s.as_bytes())
+  var c: []u8 = vs[0]
+  c[0] = 65
+  return c[0]
+}

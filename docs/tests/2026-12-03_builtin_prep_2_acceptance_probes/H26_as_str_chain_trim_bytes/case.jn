@@ -1,0 +1,8 @@
+// expect: E0106
+module case
+fn bad() -> u8 {
+  var s: String = String.from_str(" hi ")
+  var b: []u8 = s.as_str().trim().as_bytes()[0..1]
+  b[0] = 65
+  return b[0]
+}

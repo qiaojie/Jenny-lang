@@ -42,7 +42,7 @@
 | [**D165**](#d165) | `val` 解构内 `own` 绑定不判宿主是否可消费（漏报 `E0211`） | P-29 提案探针 | borrow_cfg / ownership | 🔴 Major | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步，含 D276） |
 | [**D166**](#d166) | `@spin` 只有解析无语义且缺少 `E0109` 门禁 | `@spin` 实测 | 门禁 + next/00 | 🟡 Minor | 开放 | 与 D161/D162/D241 同单 |
 | [**D167**](#d167) | 结构体 `val` `own` 解构后宿主未置 `Moved`（漏报 `E0201`） | P-29 v1 评审 | ownership_checker | 🔴 Major | 已验收 | T-20261126-p29-tuple-step1（P-29 第一步） |
-| [**D170**](#d170) | `jrt` 字符串长度与切片偏移按标量而非 UTF-8 字节计 | P-31 v2 复审 | runtime/jrt.ts | 🟡 Minor | 已修，待验收线关闭 | `Builtin-Prep-2` |
+| [**D170**](#d170) | `jrt` 字符串长度与切片偏移按标量而非 UTF-8 字节计 | P-31 v2 复审 | runtime/jrt.ts | 🟡 Minor | 已验收 | `Builtin-Prep-2` |
 | [**D190**](#d190) | 用户算符调用无 `implId` 注解，检查器外三处各自选提供者 | 用户算符设计卡 R2 | borrow_cfg / gen / jrt | ⚪ 结构债 | 开放 | 跟踪项（未派单） |
 | [**D218**](#d218) | 类型实参位关联常量被拒时一律报 `E0347`，原因不准 | D217 返工验收 | resolve/resolver.ts | 🟡 Minor | 开放 | 待排期 |
 | [**D223**](#d223) | 泛型 trait 的 `impl` 方法签名未代入 trait 形参被误拒 | P-32 起草实测 | decl_rules.ts sigCompat | 🟡 Minor | 开放 | 另案（待排期） |
@@ -154,6 +154,7 @@
 | [**D363**](#d363) | 控制流壳臂尾的 `*p`（`p: heap fn`）栈闭包视图绕过附录 C `R3`：`val f: fn() -> i64 = if c { *p } else { *q }` 与 `f = if c { *p } else { g }` 零诊断，顶层 `val f = *p` 才报 `E0205`（基线既有） | `T-20261202-d342-shell-implicit-move` 独立验收留出探针（报告 [`2026-12-02_d342_shell_implicit_move_acceptance.md`](../tests/2026-12-02_d342_shell_implicit_move_acceptance.md)，探针 `baseline_gap/d363_shell_heapfn_deref_r3.jn`，merge-base 基线同样漏报） | verify/ownership_checker.ts `consumeInitBody` R3 检查 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D342` 根因独立） |
 | [**D364**](#d364) | `fuzz.ts` `withMain` 剥离包路径后，`import std.mem.{swap, replace}` 被检查器当作未装载外部导入放行，变异「删除实参」得到的 `replace(mut a)` 零诊断送进 `jrt`，报假阳性类型缺陷 `undefined 不能定型为 i64`（真实 `jenny check` 报 `E0346`） | `T-20261202-builtin-prep-1` 批次种子 `598707000` fuzz；验收 [报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) 复核登记 | 测试工具（`compiler/tools/fuzz.ts` 种子包装 / `corpus.ts` 检查器装载） | 🟡 Minor | 开放 | 待排期（与 `D253`/`D270` 同族） |
 | [**D365**](#d365) | 类型集泛型形参 `<T: A \| B>` 上所有候选均含同名可见同型字段时，赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 误报 `E0339`，与表达式位 `v.x` / `v?.x` / `inc(mut v.x)` 零诊断不对称 | `T-20261202-s2-8-3-next04-cross-sync` 第 0 步 `G-46` 触点实测（基线 `53701647` 复现） | verify/decl_check/check.ts（`AssignStmt`）+ call_sig.ts（`lvalueType`） | 🟡 Minor | 开放 | 待排期（基线既有，不改编译器源码的 `S2.8-3` 不纳入） |
+| [**D366**](#d366) | 非 BMP 裸字符字面量（`'🦀'`）被词法 `scanChar` 按 UTF-16 码元计数，误报 `E0105`“字符字面量必须恰好 1 个字符（实得 2 个）”，转义写法 `'\u{1F980}'` 则合法 | `T-20261202-builtin-prep-2` 实施日志告知项第 3 条；验收探针 `baseline_gap_d366_non_bmp_char_literal.jn` 复现（[报告](../tests/2026-12-03_builtin_prep_2_acceptance.md)） | frontend/lexer.ts `scanChar` | 🟡 Minor | 开放 | 待排期（基线既有，与 `D170`/`BG2` 根因独立） |
 
 ## 条目详情
 
@@ -586,6 +587,7 @@
   - 开放（用户 2026-11-17：暂不修，挂账；原表行缺列截断于“否”，2026-11-26 整理台账补全）
   - → 2026-12-02：随标准库前置内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（`BG2`）纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-2` 同批排期（待 `P-37` 拍板后与 `as_bytes` / `from_utf8` 一并修复关闭）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-2`，根本修复：`jrt.ts` `StrBuf.bytes` + `arena_rt.ts` `ArenaStr.len` 全线统一为 UTF-8 字节长度与 UTF-8 码点边界校验（含 `len`/`builtinLenForPrecond`/`subSlice`/`slice`/`sub_string`/`arenaAllocStr`/`arenaSubSlice`/`makeSliceView`），`gen.ts` `forStmt` 三路径（`@safe arena`/`gc`/普通）改走 `rt.isTextVal` + `rt.strNextChar` UTF-8 字节游标，旧字符串整数下标路径以 `TypeConfusion` 失败关闭，`StrError` 改由 `BUILTIN_ERRORS_ALL` 单一真值派生；`p3_utf8_d170.jn` 与 `jrt_tests` #139、`exec_tests` #161～#162 全绿）
+  - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_2_acceptance.md）**（`claude-acceptance`，待验提交 `af4376aa`（含合并 develop `f9d426f6`）：四载体 UTF-8 字节真值、区间切片非码点边界故障与 `for` 三路径 UTF-8 游标经留出探针 `R01` 与撤回变异 V4 复核）
 
 ### D190
 
@@ -2213,6 +2215,19 @@
 - **修法 / 关闭条件**：若允许类型集字段直接赋值，在 `AssignStmt` 字段段检查与 `lvalueType` 共用 `resolveTypeSetField`（同步查全候选存在性 `E0339`、类型一致性 `E0345` 与 `FV-6` 可见性 `E0519`），并补 `spec_corpus` 赋值正反例及 `jrt` 实跑断言；随后同步 `next/01 §3.3` 说明。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-03 `agy-code` 于 `T-20261202-s2-8-3-next04-cross-sync` 第 0 步实测检出；基线既有、属编译器源码缺口，不在 `S2.8-3` 纯规范切片范围内；经 `ledger_seq.ts alloc D 1` 领号 `D365`）
+
+### D366
+
+> **非 BMP 裸字符字面量被词法按 UTF-16 码元计数误拒（`E0105`）**
+
+- **来源**：2026-12-03 `agy-code` 实施 `T-20261202-builtin-prep-2` 编写 `exec_tests` 时发现（任务日志“需留意事项（告知）”第 3 条，未登记台账）；`claude-acceptance` 独立验收在 merge-base 基线副本与待验提交上同样复现后领号登记（[报告](../tests/2026-12-03_builtin_prep_2_acceptance.md)，探针 `docs/tests/2026-12-03_builtin_prep_2_acceptance_probes/baseline_gap_d366_non_bmp_char_literal.jn`）
+- **归属**：`compiler/src/frontend/lexer.ts` `scanChar()`（按 UTF-16 码元逐个 `advance()` 计数）
+- **运行违例**：否（保守误拒）
+- **现象**：`char` 是 Unicode 标量值（`core/01 §1.3`），`val c: char = '🦀'` 应零诊断；实测词法报 `E0105_JN_PARSE_ERROR [词法] 字符字面量必须恰好 1 个字符（实得 2 个）`。转义写法 `'\u{1F980}'` 合法，两种写法口径不一致。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-03_builtin_prep_2_acceptance_probes/baseline_gap_d366_non_bmp_char_literal.jn`，基线 `f9d426f6` 与待验提交 `af4376aa` 均报 `E0105`。
+- **修法 / 关闭条件**：`scanChar` 按码点（`codePointAt` / 代理对合并）计数；补非 BMP 裸字符字面量正例（解析 + `jrt` 实跑断言 `.as<u32>() == 0x1F980`）与多字符反例。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-2` 独立验收复现登记；基线既有，与 `D170`/`BG2` 根因独立；经 `ledger_seq.ts alloc D 1` 领号 `D366`）
 
 ## 临时措施
 

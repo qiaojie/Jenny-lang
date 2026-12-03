@@ -1,0 +1,9 @@
+// expect: E0106
+module case
+fn wrap(s: str) -> []u8 { return s.as_bytes() }
+fn bad() -> u8 {
+  val g: fn(str) -> []u8 = wrap
+  var b: []u8 = g("hi")
+  b[0] = 65
+  return b[0]
+}

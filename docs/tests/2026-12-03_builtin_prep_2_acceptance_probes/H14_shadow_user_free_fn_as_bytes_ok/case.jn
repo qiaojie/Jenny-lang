@@ -1,0 +1,19 @@
+// expect: -
+module case
+struct Raw { data: Vec<u8> }
+impl Raw {
+  pub fn as_bytes(mut self) -> []u8 { return self.data.as_slice() }
+  pub fn trim(self) -> i64 { return 0 }
+}
+fn as_bytes(mut v: Vec<u8>) -> []u8 { return v.as_slice() }
+fn good() -> u8 {
+  var r: Raw = Raw { data: Vec.new() }
+  r.data.push(1)
+  var b: []u8 = r.as_bytes()
+  b[0] = 7
+  var v: Vec<u8> = Vec.new()
+  v.push(3)
+  var c: []u8 = as_bytes(mut v)
+  c[0] = 9
+  return b[0] + c[0]
+}

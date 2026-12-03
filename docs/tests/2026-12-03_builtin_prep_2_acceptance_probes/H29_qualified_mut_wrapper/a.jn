@@ -1,0 +1,3 @@
+module case.a
+pub fn bytes_of_mut(mut s: String) -> []u8 { return s.as_bytes() }
+pub fn box_bytes(mut b: Box) -> []u8 { return b.s.as_bytes() }

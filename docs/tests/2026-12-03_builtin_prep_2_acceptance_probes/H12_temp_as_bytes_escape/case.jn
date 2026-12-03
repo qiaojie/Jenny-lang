@@ -1,0 +1,5 @@
+// expect: E0207
+module case
+fn bad() -> []u8 {
+  return String.from_str("hi").as_bytes()
+}

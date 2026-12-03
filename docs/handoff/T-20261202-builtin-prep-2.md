@@ -121,3 +121,16 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-03 13:41:15 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261202-builtin-prep/decisions/T-20261202-builtin-prep-2_Q1.md`
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线：** `claude-acceptance`（2026-12-03），报告 [`2026-12-03_builtin_prep_2_acceptance.md`](../tests/2026-12-03_builtin_prep_2_acceptance.md)
+- **验收对象：** `af4376aa`（合并 develop `f9d426f6` 的合并提交 `cdf898d4`，再加主控登记 fuzz 种子）
+- **门禁（主控实测）：** `regress --full --with-cli` 45/45；`--catalog` 一致；`impact_scan` 预测外变化 0；`patch_census` 差量 0；新种子 `598707004` fuzz 健全性缺陷 0/0
+- **留出探针：** 五维 41 格（静态 30 格，运行 11 格）全部符合预期；撤回变异 4 刀中 3 刀精准变红；V2（字符串根类型兜底）全绿，属于纵深兜底，列入告知
+- **修法性质：** 全部为根本修复。`StrError` 的变体名已从真值源派生，`declared_message` 文案仍为手抄，列入告知
+- **台账：** `BG2`、`D170` 已验收；`BI1` 第一层已验收（整条仍开放）；新登记基线既有 `D366`（非 BMP 裸字符字面量被词法误拒）
+- **合并解冲突：** `regression_catalog.md` 一处，两侧记录都保留（详见报告 §2）

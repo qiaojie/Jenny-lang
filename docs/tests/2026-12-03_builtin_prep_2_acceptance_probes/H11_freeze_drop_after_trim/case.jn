@@ -1,0 +1,8 @@
+// expect: E0202
+module case
+fn bad() -> isize {
+  var s: String = String.from_str(" hi ")
+  val t: str = s.trim()
+  s.clear()
+  return t.len()
+}
