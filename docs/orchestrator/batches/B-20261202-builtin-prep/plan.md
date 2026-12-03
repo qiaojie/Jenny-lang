@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
-| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
+| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -26,6 +26,7 @@
 | P01 | T-20261202-builtin-prep-1 | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单编写口径与已拍板提案未核对一致：交接单 docs/handoff/T-20261202-builtin | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 | P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 | P03 | T-20261202-builtin-prep-2 | 完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 ：Builtin-Prep-2 的全部实 | 中 | 已处理 | [issues/T-20261202-builtin-prep-2.md](issues/T-20261202-builtin-prep-2.md) | — |
+| P04 | T-20261202-builtin-prep-3 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 5 条要求跑 `preflight --base origin/dev | 低 | 待处理 | [issues/T-20261202-builtin-prep-3.md](issues/T-20261202-builtin-prep-3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -209,6 +210,12 @@
 - **做了什么**：已完成内建底座收官单的第 0 步全链路设计与风险核查，没有写实现代码，也没有需要项目负责人额外拍板的未决项。我们逐行核对了切片元素级冻结与既有可变切片正例的兼容性，确认通过令牌标记方案既能堵住全部悬垂漏洞，又不会误伤已验收的切片写入正例；同时提前扫出了数组切片回写、槽位缓冲读写下标、扩展特征分派及 17 份历史归档探针的预期变化，准备交给核对线确认 4 条工程口径后开工。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 18m15s · 测试耗时 0s · Token 597.4k（in 509.5k / out 87.8k / think 53.5k / cache 15.47M） · 1 轮
 - **相关产出**：提交 `937c9cc5` · [docs/log/tasks/T-20261202-builtin-prep-3.md](../../../log/tasks/T-20261202-builtin-prep-3.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-03 14:36:23 +09:00）
+
+- **做了什么**：这一单是 P-37 的收官实现：补齐 swap、as_mut_slice 和 SlotBuf 读写下标，并根治几处切片别名导致的悬垂访问漏洞。实施方的设计方案结构完整，各环节都已覆盖，没有另起一套状态表。我用现有编译器实测确认了一件事：实施方主张把“元素冻结”从切片下标扩展到 Vec 和数组的下标，这一步是必须的，否则 `outer[0].as_slice()` 再经另一个切片覆写，在现有编译器上能过检查，运行时却出现悬垂访问。这样做的代价是：在 for 循环里经别名切片改写正在遍历的容器，即使元素是整数也会改为报错，与现在直接写容器本身就报错的规则一致。所以本单放行进入编码，补充要求写在核对备注里。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m36s · 测试耗时 0s · Token 3.59M（in 62 / out 25.7k / think 16.3k / cache 3.41M） · $2.38 · 33 轮
+- **相关产出**：提交 `1ed62c9e` · [docs/handoff/T-20261202-builtin-prep-3.md](../../../handoff/T-20261202-builtin-prep-3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -263,9 +270,11 @@
 
 #### T-20261202-builtin-prep-3 · Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 18m15s（Agent 18m15s + 测试 0s）
-- **累计 Token 与费用**：agy 597.4k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 22m51s（Agent 22m51s + 测试 0s）
+- **累计 Token 与费用**：agy 597.4k · claude 3.59M ($2.38)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-3.md) · [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [详细流水](runs/T-20261202-builtin-prep-3.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 5 条要求跑 `preflight --base origin/develop`，但编排提示词写的对照基准和 acceptance_sop §2.3 用的都是 `--base develop`，口径不一致；核对线未改动，交实施方按编排器实际基准执行。
 <!-- ORCH:END:human_summary -->
