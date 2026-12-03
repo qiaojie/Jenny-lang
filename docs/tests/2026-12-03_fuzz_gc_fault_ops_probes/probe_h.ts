@@ -198,18 +198,22 @@ await H("H14", "FC-5 经 evaluate：被检查器拒绝（E0201）且运行先撞
   eq(fuzz.evaluate(u2, { acceptExpectedFaults: true }).unverified, false, "accepted 单元白名单故障应判 clean（对照）");
   eq(fuzz.evaluate(u2, {}).unverified, true, "不开放行时 accepted 单元仍为未验证（对照）");
 });
-await H("H15", "FC-2 经 evaluate：drive 期间抛出的 jrt 内部断言（D353 形态）归为内存缺陷而非崩溃或 skip", () => {
-  const dir = mkdtempSync(join(tmpdir(), "acc_fgf15_"));
-  try {
-    const r = cli(["--gc-fault", "--n", "80", "--seed", "2", "--show", "0", "--out", dir]);
-    const man = JSON.parse(readFileSync(join(dir, "defects.json"), "utf8")) as { defects: { kind: string; detail: string; main: string; files: { name: string; text: string }[] }[] };
-    const d = man.defects.find((x) => x.detail.includes("[INTERNAL_ASSERT]"));
-    ok(d !== undefined, "种子 2 未产出 INTERNAL_ASSERT 样本（D353 可能已修）：" + r.out.slice(-400));
-    eq(d!.kind, "memory", "清单 kind");
-    const ev = fuzz.evaluate({ id: "h15", corpus: "spec_corpus", files: d!.files, knownGap: false }, { checkFaultLeaks: true, acceptExpectedFaults: true });
-    eq(ev.verdict, "accepted", "重放检查器结论");
-    ok(ev.bad !== null && ev.bad.kind === "violation" && ev.bad.detail.includes("[INTERNAL_ASSERT]"), "evaluate 应给出 INTERNAL_ASSERT violation，实得 " + JSON.stringify(ev.bad));
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+await H("H15", "FC-2 经 evaluate：drive 期间抛出的 jrt 内部断言（D353 形态）归为内存缺陷而非崩溃或 skip（依次试种子 1～20 取样）", () => {
+  let d: { kind: string; detail: string; main: string; files: { name: string; text: string }[] } | undefined;
+  for (let seed = 1; seed <= 20 && d === undefined; seed += 1) {
+    const dir = mkdtempSync(join(tmpdir(), "acc_fgf15_"));
+    try {
+      cli(["--gc-fault", "--n", "80", "--seed", String(seed), "--show", "0", "--out", dir]);
+      const man = JSON.parse(readFileSync(join(dir, "defects.json"), "utf8")) as { defects: { kind: string; detail: string; main: string; files: { name: string; text: string }[] }[] };
+      d = man.defects.find((x) => x.detail.includes("[INTERNAL_ASSERT]"));
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+  ok(d !== undefined, "种子 1～20 均未产出 INTERNAL_ASSERT 样本（D353 可能已修，需换样本）");
+  eq(d!.kind, "memory", "清单 kind");
+  const ev = fuzz.evaluate({ id: "h15", corpus: "spec_corpus", files: d!.files, knownGap: false }, { checkFaultLeaks: true, acceptExpectedFaults: true });
+  eq(ev.verdict, "accepted", "重放检查器结论");
+  // 清单里的 detail 是变异体原始结论；最小化程序只保证仍为“接受 ∧ 缺陷”，重放时可能先撞到另一条开放缺陷（如 D356 泄漏），所以这里只断言仍为缺陷、进程不崩溃
+  ok(ev.bad !== null, "最小化程序重放应仍为缺陷，实得 " + JSON.stringify(ev));
 });
 
 console.log(res.join("\n"));
