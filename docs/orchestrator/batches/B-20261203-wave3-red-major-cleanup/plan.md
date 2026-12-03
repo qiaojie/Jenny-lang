@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 3/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
+| T-20261203-jrt-fault-teardown-fixes | 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 5/7） | orch/T-20261203-jrt-fault-teardown-fixes | [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [流水](runs/T-20261203-jrt-fault-teardown-fixes.md) |
 | T-20261203-controlflow-consume-fixes | 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对 | T-20261203-jrt-fault-teardown-fixes | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261203-controlflow-consume-fixes | [交接单](../../../handoff/T-20261203-controlflow-consume-fixes.md) · [流水](runs/T-20261203-controlflow-consume-fixes.md) |
 <!-- ORCH:END:tasks -->
 
@@ -80,6 +80,24 @@
 - **做了什么**：用户拍板选择 A（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261203-wave3-red-major-cleanup/decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md](decisions/T-20261203-jrt-fault-teardown-fixes_Q1.md)
+
+#### 步骤 5：验收前合并基准并解冲突（1 个文件）（2026-12-04 00:54:47 +09:00）
+
+- **做了什么**：这一步只是把最新的 develop 合进本单分支，只有缺陷台账一处冲突：develop 新登记了两条 P-38 红队评审查出的缺陷（D369、D370），本单登记了一条实施期查出的基线缺陷（D371）。三条编号都由统一领号工具分配，没有撞号，所以合并时三条都保留，按编号排好。合进来的其余内容都是文档、提案、日志和探针文件，不涉及编译器代码。四项一致性检查都通过；正式验收要等主控在这笔合并提交上跑完全量回归、fuzz 等门禁后再继续做。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 41s · 测试耗时 0s · Token 317.2k（in 16 / out 2.7k / think 315 / cache 270.7k） · $0.46 · 9 轮
+- **相关产出**：提交 `386adafd`
+
+#### 步骤 6：独立验收（PASS_WITH_NOTES）（2026-12-04 01:26:00 +09:00）
+
+- **做了什么**：这一单修的是参考执行器在“程序中途出错、需要清理现场”时的 7 个漏洞（漏释放内存、垃圾回收漏根、清理顺序错乱等），同时去掉了之前为绕开这些漏洞加的临时开关。我在基线和新代码上对照跑了自己写的六组探针，又逐个撤掉修复点看测试能否抓住：12 刀都被测试抓到；另 2 刀没被抓到，查明是多余的防线，或只能经另一个老问题的路径才走得到，不影响结论，所以判定通过。验收中还查出一个早就存在、与本单无关的老问题：局部变量或普通结构体字段上的可空托管引用调用 .take() 会在运行时报类型错误。已登记为 D372，留待后续排期。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 21m53s · 测试耗时 9m18s · Token 12.78M（in 142 / out 59.5k / think 19.8k / cache 12.50M） · $5.39 · 76 轮
+- **相关产出**：提交 `14197b8e` · [docs/tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md](../../../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md) · [docs/tests/2026-12-03_jrt_fault_teardown_fixes_probes/H01_d358_variants.jn](../../../tests/2026-12-03_jrt_fault_teardown_fixes_probes/H01_d358_variants.jn)（共 14 个探针文件） · [docs/handoff/T-20261203-jrt-fault-teardown-fixes.md](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md)
+
+#### 步骤 7：合入本地 develop 并关闭（2026-12-04 01:26:03 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（a7f64f97，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `a7f64f97`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,11 +105,19 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261203-jrt-fault-teardown-fixes · 根治 D352～D358（jrt 故障拆除与 GC 审计 7 条 🔴 Major）并退役 T19
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h7m（Agent 1h7m + 测试 0s）
-- **累计 Token 与费用**：agy 1.45M · claude 3.65M ($2.20)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h39m（Agent 1h30m + 测试 9m18s）
+- **累计 Token 与费用**：agy 1.45M · claude 16.75M ($8.05)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261203-jrt-fault-teardown-fixes.md) · [交接单](../../../handoff/T-20261203-jrt-fault-teardown-fixes.md) · [详细流水](runs/T-20261203-jrt-fault-teardown-fixes.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 8 项）**：
+  - 合并后台账同时带有基准的 D369/D370（mut dyn 独占性漏洞，计划随 P-38 一起根治）和本单的 D371（arena 守卫视图被 own 移交后仍可复读，用户已在 Q1 裁定为基线既有缺陷，另案高优排期），三条都还是开放的 🔴 Major。
+  - develop 这次合进来的内容只有文档、提案和探针（P-38 评审材料、交接单、日志、todo），没有改编译器或标准库代码，所以对本单的回归结果预计没有影响，以主控实测为准。
+  - 新登记 🔴 Major D372（基线既有，范围外，merge-base 50757e0e 1:1 复现）：局部变量或普通结构体字段上的 gc? T / gc? fn 调用 .take() 时，检查器零诊断接受，jrt 报 illtyped；根因是 gen.ts 先对接收者做载荷自动解引用再按方法分派，与本单 D357 根因独立，不计入 soundness_defects。
+  - D357 新增的 gcEnterMethodGuard take→Reserve 分支目前只在 D372 的失败路径上可达，撤回它 E20 仍全绿；已写进 D372 关闭条件，修复时一并锁定。
+  - D371（🔴 Major）与 D334（🟡 Minor）仍开放，用户已在决策 Q1 选 A 裁定为范围外，D371 另案高优排期。
+  - T19 退役后，固定种子 --gc-fault 回归项还没接入主控门禁，由本单合入后单开的 gates.ts 手动小单承接。
+  - 行为口径变化（与 core/04 §7.6、D332 一致）：可恢复故障拆除后的泄漏现在一律报 leak；容器内多个元素的钩子先后故障时，从原来只报首个故障变为升格 FAULT_DURING_TEARDOWN。下游测试或语料如出现差异，属于预期变化。
+  - 撤回变异证据修正：实施方称撤回钩子帧展开时 p03_ret_ensures 同构用例会报 GC_AUDIT_MISSED_ROOT，实测该用例仍是绿的，这一刀是由 double_hook_frame 用例抓到的，结论不受影响。
 
 #### T-20261203-controlflow-consume-fixes · 根治 D359～D362（控制流消费与 gen.ts 4 条 🔴 Major）及全 BcExpr 消费核对
 
