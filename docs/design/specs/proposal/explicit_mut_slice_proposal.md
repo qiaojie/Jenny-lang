@@ -1,19 +1,19 @@
 # P-38：显式只读切片 `[]T` 与独占可变切片 `mut []T` 提案
 
 - **编号：** `P-38`
-- **状态：** **草案 `v1`（2026-12-03 起草，待独立红队评审与用户拍板）**
-- **级别：** **A 级语言变更**（新增独占可变切片视图类型构造器 `mut []T`；收紧 `[]T` 为恒只读共享切片；废止 `[]T` 隐式权限跟随、`!ro` 只读传染与跨切片 `elemFrozen` 隐式追踪）
-- **来源：** 2026-12-03 台账 [`D367`](../../../ledger/compiler.md#d367)（同源双切片 `g(r, mut s)` 触发 `[STALE_REF]`）根因复盘与“消除隐式暗箱、显式优先”原则复审（同步回应观察项 [`AF1`](../../../ledger/ai_friction.md#af1) 与 `D233`/`D335`/`D337`/`D367` 连环复发，符合 AGENTS.md 铁律 5 结构方案要求）
+- **状态：** **草案 `v2`（2026-12-04 按[附录 A](#附录-a独立红队评审报告claude-acceptance2026-12-03)独立红队评审逐项修订闭环，附[附录 B 对账表](#附录-bv2-修订逐项对账表agy-code2026-12-04)；待定点复核与用户集中拍板 `P38-Q1`～`Q16`）**
+- **级别：** **A 级语言变更**（新增独占可变切片视图类型构造器 `mut []T`；收紧 `[]T` 为恒只读共享切片；确立存储 `Origin` + 借链令牌 `loan:x@seq` 双轨独占视图模型并同批修补 `mut dyn` 基线漏洞；废止 `[]T` 隐式权限跟随、`!ro` 只读传染与跨切片 `elemFrozen` 隐式追踪）
+- **来源：** 2026-12-03 台账 [`D367`](../../../ledger/compiler.md#d367)（同源双切片 `g(r, mut s)` 触发 `[STALE_REF]`）根因复盘与“消除隐式暗箱、显式优先”原则复审（同步回应观察项 [`AF1`](../../../ledger/ai_friction.md#af1) 与 `D233`/`D335`/`D337`/`D367` 连环复发，以及 `v1` 红队评审实测检出的基线既有 `mut dyn` 漏洞 [`D369`](../../../ledger/compiler.md#d369)、[`D370`](../../../ledger/compiler.md#d370)，符合 AGENTS.md 铁律 5 结构方案要求）
 - **协同与承接关系：**
-  - 对齐全语言其余 4 类视图/引用窗口的显式读写分离范式：`str`（恒只读）、`dyn Trait` / **`mut dyn Trait`**（[core/03 §3.1](../core/03_views_and_origin.md) 第 3 条）、`borrow T` / **`borrow(mut) T`**（[next/05](../next/05_handle_and_runtime_borrow.md)）、`arena []T` / **`arena(mut) []T`**（[next/04 §6.6](../next/04_arena.md)）；
-  - 承接并大幅简化 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) `BG1` / `D335` / `D337` / `AF1` 与 `D233` 的隐式追踪机制，在 **`library/std` Wave 1A（25 模块）、`v0.2` 净版规范 `Spec-Clean` 与 C99 后端开工前的最后低成本窗口**收口切片语义；
+  - 统一全语言全部 5 类视图/引用窗口的显式读写分离范式：`str`（恒只读）、`[]T` / **`mut []T`**、`dyn Trait` / **`mut dyn Trait`**（[core/03 §3.1](../core/03_views_and_origin.md) 同批由“按值转发”升格为借链令牌独占重借）、`borrow T` / **`borrow(mut) T`**（[next/05](../next/05_handle_and_runtime_borrow.md)）、`arena []T` / **`arena(mut) []T`**（[next/04 §6.6](../next/04_arena.md)）；
+  - 承接并大幅简化 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) `BG1` / `D335` / `D337` / `AF1` 与 `D233` 的隐式追踪机制，在 **`S2.8-Z` 同步卷升格、`v0.2` 净版规范 `Spec-Clean`、`library/std` Wave 1A（25 单元）与 C99 后端开工前的最后低成本窗口**收口切片与独占视图语义；
   - **拍板前纪律**：不修改任何现行规范卷（`core/`、`surface/`、`next/`）、`library/builtin/*.jni` 真值源、生成物、编译器源码或回归语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
 
 ---
 
 ## 1. 动机与现状实测
 
-### 1.1 根本问题：单一 `[]T` 把两个正交维度揉进隐式状态暗箱
+### 1.1 根本问题：单一 `[]T` 揉合正交维度 + `mut dyn` 基线独占锁缺少借链承载者
 
 早期设计以“废除 `&T` / `&mut T` / `<'a>`、只用绑定（`val`/`var`）与参数三态（默认/`mut`/`own`）表达借用意图”为原则，将切片 `[]T` 类比于拥有型容器 `Vec<T>`，未拆分只读切片与可变切片类型。
 
@@ -22,30 +22,32 @@
 2. **废除显式生命周期 `<'a>`（改用 `Origin` + `FlowImpl`/`FlowContract`）**：85%～90% 场景显著降噪，边界可控，应保留；
 3. **一等借用视图 `[]T` 不区分只读与可变**：**存在结构性裂痕**。`val`/`var` 控制的是**绑定槽自身能否重绑**；而视图是指向外部存储的窗口，**“窗口本身可重绑（游标移动）”与“透过窗口可修改外部元素”是两个正交维度**。
 
-将二者强行合并，导致检查器在“表面单一 `[]T`”之下长出了四层用户与 AI 不可见的隐式机制，并连续引发 4 轮 🔴 Major 健全性漏洞与认知摩擦：
+将二者强行合并，导致检查器在“表面单一 `[]T`”之下长出了多层用户与 AI 不可见的隐式机制，连续引发 4 轮缺陷与摩擦；同时，2026-12-03 红队评审实测（[附录 A §A.3](#a3-blocker)）又揭示了一个更深层的基线事实——现行 `mut dyn Trait` 虽然在语法上拆分了只读/可变，但其检查器实现**只锁宿主、不锁独占视图绑定自身**，且允许独占视图代入泛型实参，导致 6 个基线探针 `check` 零诊断、`jrt` 报 `[STALE_REF]`（已登记基线既有 🔴 Major [`D369`](../../../ledger/compiler.md#d369)、[`D370`](../../../ledger/compiler.md#d370)）：
 
-| 轮次 | 台账 | 现象与被迫叠加的隐式机制 |
+| 轮次 | 台账 | 现象与根因 |
 | :-: | :--- | :--- |
-| 1 | `D233`（🔴） | 只读形参 `xs: []T` 经 `var l = xs` 洗白成可写 → 被迫引入**隐藏标志 `!ro`**、跨函数传播 `FlowImpl.retRo`/`destsRo`，以及“结构体/元组内 `[]T` 字段强制只读”隐式特判 |
+| 1 | `D233`（🔴） | 只读形参 `xs: []T` 经 `var l = xs` 洗白成可写 → 被迫引入**隐藏标志 `!ro`**、跨函数传播 `FlowImpl.retRo`/`destsRo`，以及“结构体/元组内 `[]T` 字段强制只读（S4a）”隐式特判 |
 | 2 | `D335` / `D337`（🔴×2） | `[]T` 创建时不独占宿主，同源 `val r` 与 `var s` 共存，`r[0].as_slice()` 存活期经 `s[0] = own e` 销毁元素触发 `[STALE_REF]` → 被迫引入**第二层隐藏标志 `!ef`（`elemFrozen`）** 与跨函数传播 `FlowImpl.retEf`/`destsEf` |
-| 3 | `D367`（🔴） | 同源 `val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)` 跨函数进入两个独立形参根，绕过过程内 `!ef` 触发 `[STALE_REF]` → 又被迫准备叠加**第三道隐式防线：调用点 + 闭包捕获 `Origin` 排他** |
-| 4 | `AF1`（🟡） | `P-37` 为解决内联传参新增 `as_mut_slice()`，但保留 `as_slice()` 跟随宿主可变权限，导致 `mut v.as_slice()` 报错而 `var s = v.as_slice(); f(mut s)` 却放行的认知割裂 |
+| 3 | `D367`（🔴） | 同源 `val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)` 跨函数进入两个独立形参根，绕过过程内 `!ef` 触发 `[STALE_REF]` |
+| 4 | `AF1`（🟡） | `P-37` 为解决内联传参新增 `as_mut_slice()`，但保留 `as_slice()` 跟随宿主可变权限，导致 `mut v.as_slice()` 报错而 `var s = v.as_slice(); f(mut s)` 放行的认知割裂 |
+| 5 | `D369` / `D370`（🔴×2，基线既有） | 现行 `mut dyn` 仅锁宿主（`ownership_checker.ts:2670` 拍平 `Origin` + `core/03 §3.1` L123 按值转发）且允许作为泛型实参 → 经 `mut dyn` 派生只读视图再写（`Q01c`）、复制（`Q01`/`Q01d`）、返回（`Q04`）、闭包捕获（`Q05`）、泛型复制（`Q02`/`Q11`）均零诊断过检触发 `[STALE_REF]` |
 
-与此同时，全语言其余 4 类借用窗口已全部显式化：
-- `str`：恒只读；
-- `dyn Trait` vs **`mut dyn Trait`**：已显式拆分，且 `mut dyn` 创建即对宿主施加 `MutBorrowed` 双向独占锁（`ownership_checker.ts:3462` `exclusiveHit`）；
-- `borrow T` vs **`borrow(mut) T`**：已显式拆分；
-- `arena []T` vs **`arena(mut) []T`**：已显式拆分。
+因此，`P-38` `v2` **绝不照搬现行有漏洞的 `mut dyn` 拍平实现**，而是建立**存储 `Origin` + 借链令牌 `loan:x@seq` 的统一双轨独占视图模型**与**泛型实参 `¬IsExclusiveView` 隐式约束**，一次性让 `mut []T` 与 `mut dyn Trait` 建立在真正健全的同一地基上，并同批关闭 `D367`、`D369`、`D370` 与 `AF1`。
 
-### 1.2 现状实测（2026-12-03 `develop` @ `fa3e54b7`）
+### 1.2 现状实测（2026-12-03 `develop` @ `fa3e54b7` / `62df1396`）
 
-以下为当前 `develop` 基线真实 CLI 实测：
+以下为当前 `develop` 基线真实 CLI 实测（含 16 个红队探针 [`docs/tests/2026-12-03_p38_review_probes/`](../../../tests/2026-12-03_p38_review_probes/)，复跑命令 `bash docs/tests/2026-12-03_p38_review_probes/run_probes.sh .` 全量退出码 `0`）：
 1. **`D367` 悬垂复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/baseline_gap/d367_param_slices_alias.jn` → **零诊断通过**；`jenny run --fn bad` → **`violation [STALE_REF]`**（`d367_param_slices_alias.jn:8:10`）。
-2. **认知分裂实测（`AF1`）**：
-   - `E0106-N86.jn`（`bump0(mut v.as_slice())`）→ `E0106`，修复建议竟同时教用户“改用 `.as_mut_slice()` 或先绑定到 `var s = x.as_slice()` 再传 `mut s`”；
+2. **`D369`/`D370` 基线 `mut dyn` 6 处漏洞复现**：探针 `Q01`、`Q01c`、`Q02`、`Q04`、`Q05`、`Q11` 全部 `check` **零诊断通过**、`jrt` 报 **`[STALE_REF]`**；`Q01d`（双独占写无释放）`check` 与 `jrt` 均静默通过；`Q03` 实测现行 `mut dyn` 形参调用点必须写 `mut`（`paramEffMode` 折算）；`Q08` 实测 `id<mut dyn Tm>(d)` 可解析并实例化。
+3. **认知分裂实测（`AF1`）**：
+   - `E0106-N86.jn`（`bump0(mut v.as_slice())`）→ `E0106`，修复建议同时给出 `.as_mut_slice()` 与 `var s = x.as_slice()` 两条冲突路径；
    - `E0106-P26.jn`（`var s: []i64 = v.as_mut_slice(); s[0] = 9; val n = v.len()`）→ 零诊断通过（可写切片与原宿主并发共存）。
-3. **既有 `mut dyn` 独占范式实测**：`E0106-N4.jn`（`val d: mut dyn Tm = s; d.shrink(); return s.len()`）→ 精准报 `E0106`“位置 `s` 被 `d` 独占借用（`mut dyn`），借用期禁只读访问”。
-4. **存量语料规模实测（`compiler/tests/spec_corpus/`）**：`mut <id>: []...` 形参共 **41 处**，`new stack ` 共 **43 处**，`arena(mut) []` 共 **45 处**，涉及 `as_slice()` / `as_mut_slice()` 共 **106 个文件**。
+4. **词法独占锁实测**：`E0106-N4.jn`（`val d: mut dyn Tm = s; d.shrink(); return s.len()`）→ 精准报 `E0106`“位置 `s` 被 `d` 独占借用（`mut dyn`），借用期禁只读访问”，同时证实锁作用域为**词法块级**（`d.shrink()` 虽已是末次使用，块内后续读 `s` 仍被拒，符合 `core/02` 附录 A）。
+5. **全仓影响面实测**：
+   - `compiler/tests/spec_corpus/`：`mut <id>: []...` 共 **42 处 / 34 个文件**，`new stack ` 共 **43 处**，`arena(mut) []` 共 **45 处**，涉及 `as_slice()`/`as_mut_slice()` 共 **106 个文件**，**15 处 `impl ... for []T`**（其中 `mut self` 分为重绑头如 `E0106-N4` 与写元素如 `Slice.swap` 两类）；
+   - `spec_corpus/` 之外：`library/`、`compiler/tests/runtime/`、`benchmarks/`（16 个代码/测试/基准文件）与规范卷（`core/`/`next/`/`surface/`）另计 **89 处** `mut <id>: []...`；
+   - 现存全仓语料与库中 `fn(mut []` 函数类型写法为 **0 处**（故 `FnTypeParam` 中 `mut []T` 归属类型零存量静默变义风险）；
+   - [`std` 模块接口清单 `v2`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) 中 **18 个签名** + `scalars.jni` 中 `char.encode_utf8` 需同步切换至 `mut []T`（详见 §7.1）。
 
 ---
 
@@ -53,17 +55,17 @@
 
 | 维度 | 取舍与效果 |
 | :--- | :--- |
-| **A（低心智负担与消除 AI 幻觉）** | **显著提升**：遵循“显式声明优于隐式暗箱”。看到 `[]T` 100% 确定只读共享，看到 `mut []T` 100% 确定可变独占；彻底消除 `mut s: []T` 的语义二义性（区分“移动只读游标 `mut cur: []u8`”与“原地修改元素 `s: mut []i64`”）；全语言 5 类视图窗口（`str`、`[]T`/`mut []T`、`dyn`/`mut dyn`、`borrow`/`borrow(mut)`、`arena`/`arena(mut)`）统一为同一套心智模型。可接受代价：部分 API 成对出现（`as_slice`/`as_mut_slice`、`slice`/`slice_mut`、`split_at`/`split_at_mut`），且 `mut []T` 存活期内读长度须写 `m.len()` 而非 `v.len()` |
-| **B（L0 内存安全与形式化简洁性）** | **质的飞跃**：从根源消灭整类切片可变别名悬垂。无需 `!ro` 隐式只读标记及其跨函数边（`retRo`/`destsRo`），无需跨切片别名 `!ef`（`elemFrozen`）及其跨函数边（`retEf`/`destsEf`），`D233`/`D335`/`D337`/`D367` 全部从结构上消亡；单根元素借用（`val ev = m[0].as_slice(); m[0] = own e`）直接由最基础的 `FrozenByView`（`E0202`）覆盖 |
-| **C（零成本与原生优化潜力）** | **零运行期开销 + 正收益**：`mut []T` 与 `[]T` 物理布局完全同构（$2P$ 字节 `{ ptr, len }`，64 位 16B / 32 位 8B，零 tag、零额外运行期检查）；单向降级 `mut []T → []T` 为零指令；更关键的是，C99 后端可对 `mut []T` 形参获得严格的无别名（`restrict`）前提，开启自动向量化与冗余加载消除（目标值，待阶段 4 实测） |
+| **A（低心智负担与消除 AI 幻觉）** | **显著提升，且如实量化代价**：遵循“显式声明优于隐式暗箱”。看到 `[]T` 100% 确定只读共享，看到 `mut []T` 100% 确定可变独占；彻底消除 `mut s: []T` 的语义二义性（区分“移动只读游标 `mut cur: []u8`”与“原地修改元素 `s: mut []i64`”）；全语言 5 类视图窗口统一为同一套显式模型。**明确代价（不回避）**：① 部分 API 成对出现（`as_slice`/`as_mut_slice`、`slice`/`slice_mut`、`split_at`/`split_at_mut`）；② 因维持词法块级锁且视图无 `drop`（`core/02` 附录 A），`val m = v.as_mut_slice(); sort(m); v.push(1)` 须套内层块 `{ val m = v.as_mut_slice(); sort(m) }; v.push(1)` 或直接内联 `sort(v.as_mut_slice())`（`Q14` 要求 `P38-1` 实测并记录语料迁移中被迫加内层块的精确处数，作为后续是否追认末次使用放宽的实证依据） |
+| **B（L0 内存安全与形式化简洁性）** | **质的飞跃**：以统一的**存储 `Origin` + 借链令牌 `loan:x@seq`** 双轨模型 + **`I-Disjoint` 不变式** + **泛型实参 `¬IsExclusiveView`** 从根源消灭整类切片与 `mut dyn` 独占别名悬垂（一次性根治 `D233`/`D335`/`D337`/`D367`/`D369`/`D370`）；彻底删除面向切片的 `!ro`、`!ef` 隐藏标志及其 `FlowImpl` 附加传播边；配套 `jrt` 独占借用标签栈与 `EXCLUSIVE_VIOLATION` 故障码（`Q16`），使运行期预言机与 fuzz 能够独立检出无释放时的并发独占写违例（堵住 `Q01d` 盲区） |
+| **C（零成本与原生优化潜力）** | **零运行期开销 + 正收益**：`mut []T` 与 `[]T` 物理布局完全同构（$2P$ 字节 `{ ptr, len }`，64 位 16B / 32 位 8B，零 tag、零额外运行期检查）；单向降级 `mut []T → []T` 为零指令；`jrt` 独占标签栈仅存在于参考解释器预言机中，原生 C99 后端零开销，且 C99 后端可凭借严格验证过的无别名前提对 `mut []T` 形参安全启用 `restrict` 自动向量化与冗余加载消除（目标值，待阶段 4 实测） |
 
 ---
 
 ## 3. 完整语言与类型系统设计
 
-### 3.1 语法与 EBNF（`next/00` 附录 A）
+### 3.1 语法、EBNF 与解析器细节（`next/00` 附录 A）
 
-完全复用现有 `[ "mut" ] , "dyn" , TypePath` 的前缀对称写法（记号候选对比见 §8 `Q1`）：
+完全复用 `[ "mut" ] , "dyn" , TypePath` 的前缀对称写法（记号候选见 §8 `Q1`）：
 
 ```ebnf
 BaseType        = ScalarType
@@ -74,221 +76,314 @@ BaseType        = ScalarType
                 | ...
 ```
 
-**无歧义解析规则（LL(2) / LL(3)）**：
-1. `BaseType` 中 `"mut"` 后跟 `"["` + `"]"` 解析为可变切片 `TypeSlice { mutable: true, elem }`，后跟 `"dyn"` 解析为 `TypeDyn { mode: "mut" }`；
-2. 可空前缀与 `P-27` 完全同构：`mut []? T` ≡ `(mut []T)?`，打印器统一规范为 `mut []? T`；裸写 `mut []T?` 在元素由后缀 `?` 产出时与 `[]T?` 同报 `W0304_AMBIGUOUS_NULLABLE_ELEMENT`（提示写 `mut [](T?)` 或 `mut []? T`）；
-3. `FnTypeParam = [ ParamMode ] , TypeExpr` 与现行 `mut dyn` 保持同一条前瞻规则（`rd_parser.ts:877`）：`fn(mut []T)` 中的 `mut` 归属类型 `mut []T`（非 `ParamMode`）；确需在函数接口类型中表达“可重绑只读切片”时写 `fn(mut ([]T))`，表达“可重绑可变切片”时写 `fn(mut mut []T)`；
-4. 形参声明 `Param = [ "mut" | "own" ] Ident ":" TypeExpr` 绝无歧义（冒号明确分隔参数模态与类型）：
+**无歧义解析与键位规则（LL(3)）**：
+1. **`BaseType` 前缀**：`"mut"` 后跟 `"["` + `"]"` 解析为 `TypeSlice { mutable: true, elem }`，后跟 `"dyn"` 解析为 `TypeDyn { mode: "mut" }`；
+2. **可空前缀（对齐 `P-27`）**：`mut []? T` ≡ `(mut []T)?`，打印器规范显示 `mut []? T`；裸写 `mut []T?` 在元素由后缀 `?` 产出时与 `[]T?` 同报 `W0304_AMBIGUOUS_NULLABLE_ELEMENT`（提示写 `mut [](T?)` 或 `mut []? T`）；
+3. **`FnTypeParam` 的 LL(3) 前瞻（`rd_parser.ts:877`）**：`FnTypeParam = [ ParamMode ] , TypeExpr` 中，`isMode` 必须使用 **LL(3)** 精确区分三种以 `mut` 开头的形式：
+   - `mut` + `[` + `]` → **非 `ParamMode`**，归属类型 `mut []T`（如 `fn(mut []T)`，现存全仓 0 处写法，无存量变义风险）；
+   - `mut` + `[` + `<Expr>`（下一 token 不是 `]`）→ **`ParamMode mut`** + 定长数组 `[N]T`（如 `fn(mut [4]i64)`）；
+   - `mut` + `dyn` → **非 `ParamMode`**，归属类型 `mut dyn Tr`（现行行为）。
+   - 确需在函数类型中表达“可重绑只读切片”时写 `fn(mut ([]T))`，表达“可重绑可变切片”时写 `fn(mut mut []T)`（探针 `Q07` 已实测括号与双 `mut` 现行均可无歧义解析）；
+4. **禁止 `new` 分配头写 `mut []T`**：`new mut []T ...`、`new stack mut []T ...` 一律在解析/定型期报 `E0105`（附提示：`new stack [n]T { fill: v }` 本身即返回 `mut []T`，无需在 `new` 后加 `mut`）；
+5. **类型键必须携带 `mutable` 位**：`sema/types.ts` 中 `showType`、`typeKey`、`implEntityKey` 与 `layoutInstKey` 必须为 `TypeSlice` 区分 `mutable: true/false`（例如 `mut[]<T>` vs `[]<T>`），保证 `impl Ext for mut []T` 与 `impl Ext for []T` 绝不撞键；
+6. **形参声明四象限（冒号明确分隔参数模态与类型，零歧义）**：
    - `fn sum(s: []i64)`：只读切片，不可重绑 `s`，不可写元素；
-   - `fn parse(mut cur: []u8)`：只读切片，**可重绑游标** `cur = cur[1..]`，不可写元素；
+   - `fn parse(mut cur: []u8)`：只读切片，**可重绑游标** `cur = cur[1..cur.len()]`（或 `cur = cur.slice(1, cur.len() - 1)`），不可写元素；
    - `fn sort(s: mut []i64)`：独占可变切片，不可重绑 `s`，**可写元素** `s[i] = v` / `s.swap(i, j)`；
-   - `fn drain_prefix(mut s: mut []i64)`：独占可变切片，**既可重绑游标 `s = s.slice_mut(...)`，又可写元素**。
+   - `fn drain_prefix(mut s: mut []i64)`：独占可变切片，**既可重绑游标 `s = s.slice_mut(1, s.len() - 1)`，又可写元素**。
 
-### 3.2 类型特征谓词、兼容关系与单向降级（`core/01`、`core/03`、`next/01`）
+### 3.2 类型特征谓词、`IsExclusiveView` 传染、兼容性与泛型禁令（`core/01`、`core/03`、`next/01`）
 
-1. **特征谓词（`next/01 §4.3` 封闭表新增 `mut []T` 行，与 `mut dyn Trait` 完全一致）**：
-   - `IsView(mut []T) = true`（`IsView` 传染至含其的元组/结构）；
-   - **`IsExclusiveView(mut []T) = true`**（与 `mut dyn Trait` 并列构成 Jenny 的两类独占视图；`[]T`、`str`、`dyn Trait`、`fn(...)` 为非独占只读视图）；
-   - `NonView = false`、`Boxable = false`、`ArenaStorable = false`、`TreeOnly = false`、`Send = false`、`Sync = false`、`DomainBound = false`、`NeedsDrop = false`、`TrivialCopy = false`、`UniqueMove = false`、`SharedValue = false`（视图与四特征正交，`fn[copy m]` 报 `E0225`）；
-   - 组合矩阵（`next/00 §1.7.1`）：`heap mut []T`、`gc mut []T`、`handle mut []T`、`borrow mut []T`、`arena mut []T`、`Vec<mut []T>`、`SlotBuf<mut []T>` 全部因 `IsView` 静态拒绝（具体位置 `E0203`，泛型实例化 `E0305` / `E0515`；`arena(mut) []T` 是 `RefCtor` 自己的语法，不经 `mut []T`）。
-2. **单向只读降级（`core/01 §1.4`）**：
-   - **`mut []T ⪯ []T`**（与现行 `mut dyn Trait ⪯ dyn Trait` 同构）：允许在期望 `[]T` 的位置（只读实参、`val r: []T = m`、`return`、只读方法接收者 `self: []T`）直接使用 `mut []T`；
-   - 反向 `[]T → mut []T` 严禁（报 `E0345_TYPE_MISMATCH`，附修复提示：如需可变切片请从可变宿主调用 `.as_mut_slice()` 或使用 `mut []T`）；
-   - 泛型实参位**不协变**：`Box<mut []T>` / `Pair<mut []T, ...>` 与 `Pair<[]T, ...>` 互不兼容；
-   - 可空提升：`mut []T ⪯ mut []? T`、`null ⪯ mut []? T`、`mut []? T ⪯ []? T`（单向可空降级；见 `Q7`）。
-3. **`typeid` / `sizeof` / `alignof`**：
-   - `sizeof<mut []T>() == 2P`、`alignof<mut []T>() == P`（与 `[]T` 同构）；
-   - `typeid<mut []T>()` 因 `IsView` 报 `E0340`（与 `[]T` / `mut dyn` 一致）。
+1. **特征谓词与结构传染（`next/01 §4.3` 封闭表新增 `mut []T` 行）**：
+   - `IsView(mut []T) = true`（`IsView` 按既有规则传染至复合类型）；
+   - **`IsExclusiveView` 封闭定义与结构传染**：
+     - 基础独占视图：`IsExclusiveView(mut []T) = true`、`IsExclusiveView(mut dyn Trait) = true`；其余视图（`[]T`、`str`、`dyn Trait`、`fn(...)`）均为 `false`；
+     - **结构传染**：`IsExclusiveView((T0, ..., Tk)) ⇔ ∃i, IsExclusiveView(Ti)`；`IsExclusiveView(T?) ⇔ IsExclusiveView(T)`；`IsExclusiveView(T ! E) ⇔ IsExclusiveView(T)`（错误载荷 `E` 本身已禁含视图 `E0217`）；
+     - **复合值复制即独占重借**：凡 `IsExclusiveView(τ) = true` 的复合值（如 `t: (mut []T, i64)`、`opt: mut []? T`），任何绑定/传参/转发（如 `val t2 = t`）均按 §3.3 规则 3 视作**独占重借**，而非自由位复制；
+   - `NonView = false`、`Boxable = false`、`ArenaStorable = false`、`TreeOnly = false`、`Send = false`、`Sync = false`、`DomainBound = false`、`NeedsDrop = false`、`TrivialCopy = false`、`UniqueMove = false`、`SharedValue = false`（`fn[copy m]` 报 `E0225`）；
+   - 组合矩阵（`next/00 §1.7.1`）：`heap mut []T`、`gc mut []T`、`handle mut []T`、`borrow mut []T`、`arena mut []T`、`Vec<mut []T>`、`SlotBuf<mut []T>` 全部因 `IsView` 静态拒绝（具体位置 `E0203`，泛型实例化 `E0305` / `E0515`；`arena(mut) []T` 是 `RefCtor` 自身语法，不经 `mut []T`）。
+2. **禁止 `IsExclusiveView` 作为泛型类型实参（堵死 B2 / `D370`，见 `Q10`）**：
+   - **规则**：全语言所有泛型类型参数 `U`（函数泛型 `fn f<U>`、类型泛型 `struct S<U>`、`enum E<U>`、Trait 泛型 `trait Tr<U>`、`impl<U>`；不含函数类型形参 `fn(mut []T)`）默认携带隐式约束 **`¬IsExclusiveView`**；
+   - 无论显式尖括号 `id<mut []T>(m)` / `id<mut dyn Tm>(d)`，还是隐式推断 `twice(both, m)` / `twice(both, d)`，只要任一泛型实参满足 `IsExclusiveView(argTy) = true`（含 `(mut []T, i64)`、`mut []? T`），一律在调用点/实例化点报 **`E0515_TRAIT_BOUND_UNSATISFIED`**（附提示：独占视图 `mut []T` / `mut dyn` 携带类型内写权，不可代入把只读形参视作可自由共享的泛型参数 `U`；请改用具体签名或函数类型 `fn(mut []T)`）；
+   - **`mut dyn` 同批适用**（关闭基线漏洞 `D370`，探针 `Q02`/`Q08`/`Q11` 全部报 `E0515`）；
+   - **对 `Eq`/`Ord`/`Hash` 的连带收口**：与 `next/01` L99 禁止给 `mut dyn` 自动合成 `Eq`/`Hash` 一致，且 `<T: Eq>` 已无法以 `mut []T` 实例化，故 `mut []T` **不声明**满足泛型 `Eq`/`Ord`/`Hash` Trait；直接对两个 `mut []T` 做 `m1 == m2` / `m1 != m2` 时，经单向只读降级 `mut []T ⪯ []T` 调用 `[]T` 的只读比较（或显式写 `m1.as_slice() == m2.as_slice()`），零表达力损失且避免泛型边界矛盾。
+3. **结构体 / 枚举 / 定长数组字段与 `[]T` 的不对称理由（见 `Q4`）**：
+   - 探针 `Q09` 证实，现行语言允许 `struct Wrap { s: []i64 }` 持有只读切片字段（因 `[]T` 恒只读共享、可自由复制，不产生写别名危险，结构体仅传染 `IsView` 与逃逸检查）；
+   - 相反，首版（`Q4=A`）**禁止 `IsExclusiveView`（`mut []T` 及含其的复合类型）作为 `struct` / `enum` / `[N]T` 字段**（报 `E0203`），**仅允许元组 `(mut []T, ...)`** 以支撑 `split_at_mut` 与包装函数返回。理由：将独占视图字段放进用户结构体与枚举会导致“部分字段投影重借、方法 `self` 隐式重借、多字段拆借”等整套 Rust 级字段借用拆分复杂度；首版将复合独占视图收敛在极简元组上，既满足全部切片拆分需求，又把复杂度锁死在可控区间。
+4. **单向只读降级（`core/01 §1.4`）**：
+   - **`mut []T ⪯ []T`**（与 `mut dyn Trait ⪯ dyn Trait` 同构）：允许在期望 `[]T` 的位置（只读实参、`val r: []T = m`、`return`、只读方法接收者 `self: []T`）直接使用 `mut []T`；
+   - 反向 `[]T → mut []T` 严禁（报 `E0345_TYPE_MISMATCH`，提示改从可变宿主调 `.as_mut_slice()`）；
+   - 可空提升与降级：`mut []T ⪯ mut []? T`、`null ⪯ mut []? T`、`mut []? T ⪯ []? T`（见 `Q7`）；
+   - 类型别名透明展开：`type MutBytes = mut []u8` 展开后与直写完全等价（含 `IsExclusiveView` 检查）。
+5. **`sizeof` / `alignof` / `typeid`**：
+   - `sizeof<mut []T>() == 2P`、`alignof<mut []T>() == P`；`typeid<mut []T>()` 因 `IsView` 报 `E0340`。
 
-### 3.3 L0 所有权与借用公理（核心规则，零隐式状态）
+### 3.3 L0 所有权与借用公理（双轨令牌模型 + 完整流向表，零隐式状态）
 
-#### 规则 1：只读切片 `[]T`（共享、恒只读）
-- **创建**：`v.as_slice()`、`a.as_slice()`、`s.slice(start, len)`、`v[i..j]`、`a[i..j]`、`s[i..j]`、`str.as_bytes()`、`arena []T.get()?` 均产出 `[]T`。
-- **锁语义**：创建时令 `Origin` 源进入 **`FrozenByView`**（允许宿主只读访问、允许并存多份只读 `[]T`，禁止写宿主/`mut`/`own`/`drop`/重赋值，`E0202`）。
-- **绝对只读**：对任何 `[]T`（不论绑定是 `val` 还是 `var`，不论宿主是 `val` 还是 `var`）尝试写元素（`s[i] = rhs`、`s[i] += rhs`、`s[i].f = rhs`、`s[i].mut_m()`、`f(mut s[i])`、`s.swap(...)`）一律报 **`E0106_READONLY_PARAM_MUTATION`**（提示改用 `mut []T` / `.as_mut_slice()`）。
-- **自由复制**：`val r2: []T = r1`、`var cur: []T = r1` 按位复制视图描述符，继承 `Origin`，无别名安全风险。
+#### 规则 0：双轨令牌模型 —— 存储 `Origin` 与借链令牌 `Loan` 分离（核心地基，闭环 B1 / M1 / `D369`）
 
-#### 规则 2：独占可变切片 `mut []T`（创建即 `MutBorrowed` 双向独占锁）
+> **设计要旨**：现行检查器把“内存块活多久（存储寿命）”与“谁此刻正借着这个独占视图绑定（借用链排他）”混成单个 `Origin` 集合，造成两个方向的失败：不把视图绑定放进去就漏锁（B1 / `D369`），放进同一个 `Origin` 里又会误触发逃逸 `E0207` 与寿命先后 `E0203`（M1）。`v2` 将二者彻底拆为正交两轨：
+
+1. **双轨数据结构**：每个存活绑定/表达式值 `v` 携带两个独立的集合：
+   - **存储令牌集 `Origin(v)`**：只含底层存储宿主根（局部拥有容器 `v`、形参存储根 `in:p`、`LocalFrame`、`Static`、arena 局部借用根）。
+     - **唯一职责**：逃逸判定（`E0207`：`Origin(v) ∩ Locals(B) ≠ ∅`；`E0328`：arena 局部根逃逸）、跨赋值寿命先后判定（`E0203`）、以及对底层宿主的 `FrozenByView` / `MutBorrowed` 锁定。
+   - **借链令牌集 `Loan(v)`**：由 `loan:x@seq` 形式的令牌组成，其中 `x` 是拥有 `IsExclusiveView` 类型的绑定（含 `mut []T`、`mut dyn Trait` 及含其的元组/可空/结果），`seq` 是 `x` 的代际序号（每次对 `x` 整体重赋值递增）。
+     - **唯一职责**：**只用于锁（`MutBorrowed` 与 `FrozenByView`）与调用点预约排他，绝不参与 `E0207` / `E0328` / `E0203` 判定！**
+2. **锁定判定（统一 `exclusiveHit` 与 `FrozenByView`）**：
+   - 对任意程序点访问绑定 `target`（当前代际 `seq`）：
+     - 若存在活跃的 `IsExclusiveView` 绑定（或闭包/调用预约）`y` 满足 `target ∈ Origin(y)` **或** `loan:target@seq ∈ Loan(y)`，则 `target` 处于 **`MutBorrowed(y)` 双向独占锁**——对 `target` 的任何写/`mut`/`own`/`drop`/重借报 **`E0202`**，任何只读访问/降级报 **`E0106`**（文案显式区分：“位置 `target` 正被独占视图 `y` 借用，借用期禁只读访问”）；
+     - 否则，若存在活跃的非独占视图绑定（`[]T`/`str`/`dyn`/元素借用/`for` 绑定）`r` 满足 `target ∈ Origin(r)` **或** `loan:target@seq ∈ Loan(r)`，则 `target` 处于 **`FrozenByView(r)`**——对 `target` 的任何写/独占重借/传给独占形参报 **`E0202`**，只读访问合法。
+3. **出借绑定死亡时借链令牌自动退场（闭环 M1）**：
+   - 当局部独占绑定 `m` 离开作用域或被 `return` 越出时，`loan:m@seq` 随 `m` 一起失效，**不触发 `E0207`**；而出借产物携带的存储令牌 `Origin(m)`（如 `in:s`）继续存活并锁定真正的存储宿主！
+   - 典型正例 `fn head(s: mut []T) -> []T { val m: mut []T = s.slice_mut(0, 1); m[0] = 1; return m }`：`Origin(m) = {in:s}`、`Loan(m) = {loan:s}`，`return m` 时仅核对存储 `Origin(m) ∩ Locals(fn) = ∅` → **合法放行**，且调用方 `val r = head(m0)` 得到 `Origin(r) = Origin(m0)`、`Loan(r) = {loan:m0} ∪ Loan(m0)`，正确冻结 `m0`！
+4. **同批统一 `mut dyn Trait`（闭环 B1-c / `D369`，见 `Q9`）**：
+   - 修订 `core/03 §3.1` 第 2 条（L123）：源表达式已是 `mut dyn Trait` 时，**废止“按值转发胖指针（不叠加来源）”**，改为遵循本节完全相同的借链令牌独占重借规则（`val d2: mut dyn Tr = d` 使 `Loan(d2) = {loan:d@seq} ∪ Loan(d)`，`d` 进入 `MutBorrowed(d2)`）。自此 `mut []T` 与 `mut dyn Trait` 100% 共享同一套健全地基。
+
+#### 规则 1：只读切片 `[]T`（共享、恒只读，零 `!ro`）
+- **创建**：`v.as_slice()`、`a.as_slice()`、`s.slice(start, len)`、`v[i..j]`、`a[i..j]`、`s[i..j]`、`m[i..j]`（见 `Q5`）、`str.as_bytes()`、`arena []T.get()?`、`arena(mut) []T.get()?` 均产出 `[]T`。
+- **锁语义**：令 `Origin` 中存储宿主与 `Loan` 中独占父绑定进入 **`FrozenByView`**。
+- **绝对只读**：任何 `[]T`（不论 `val`/`var`，不论宿主 `val`/`var`）尝试写元素（`s[i] = rhs`、`s[i] += rhs`、`s[i].f = rhs`、`s[i].mut_m()`、`f(mut s[i])`、`s.swap(...)`）在类型层直接报 **`E0106`**（提示改用 `mut []T` / `.as_mut_slice()`）。
+- **自由复制**：`val r2: []T = r1`、`var cur: []T = r1` 继承 `Origin(r1)` 与 `Loan(r1)`，无写别名风险。
+
+#### 规则 2：独占可变切片 `mut []T`（创建入口、统一调用点原则与 `arena(mut) []T`）
 - **创建入口（全部显式，零隐式构造）**：
-  1. `v.as_mut_slice()`（`v: Vec<T>`）与 `a.as_mut_slice()`（`a: [N]T`）：接收者要求 `mut self`（宿主须为可写且 `Alive` 未被任何视图/借用冻结，否则报 `E0106` / `E0202`），返回 `mut []T`，`Origin = PlaceRoot(self)`；
-  2. `new stack [n]T { fill: v }`（`next/07`）：直接返回 `mut []T`，`Origin = {LocalFrame}`（新分配的帧内独占缓冲，无已有宿主需要锁定）；
-  3. `arena(mut) []T.get_mut()?`（`next/04 §6.6`）：返回 `mut []T`，`Origin = {局部绑定}` 并持 `KR`（维持 `E0325` 禁整段传出、`E0328` 禁逃逸）；
-  4. 从已有 `m: mut []T` 显式重借子切片：`m.slice_mut(start, len) -> mut []T`、`m.split_at_mut(mid) -> (mut []T, mut []T)`（区间下标 `m[i..j]` 是否产出 `mut []T` 见 `Q5`）。
-- **双向独占锁（`MutBorrowed`，完全复用 `mut dyn` 的 `exclusiveHit`）**：
-  - 当局部绑定 `m: mut []T` 存活于词法作用域 `Live(m)` 内，对 `Origin(m)` 中每个词法宿主根 `r` 施加 **`MutBorrowed(m)` 独占锁**：
-    - 对 `r` 的任何写、`mut`、`own`、`drop`、重赋值、再取 `as_mut_slice()` → 报 **`E0202_VIEW_INVALIDATION`**；
-    - 对 `r` 的任何直接只读访问、读字段、调 `self` 方法（如 `v.len()`）、再取 `as_slice()` → 报 **`E0106_READONLY_PARAM_MUTATION`**（“位置 `r` 被 `m` 独占借用（`mut []T`），借用期禁只读访问”，与 `E0106-N4.jn` 逐字对称！）。
-  - 块出口 `m` 结束 `Live` 后，自动解除 `r` 的 `MutBorrowed` 锁（与 `E0106-P3.jn` 一致）。
-- **可写权限在类型本身**：即使局部绑定写作 `val m: mut []T = v.as_mut_slice()` 或形参写作 `fn sort(m: mut []T)`，`m` 本身即可写元素（`m[i] = v`、`m[i] += v`、`m[i].f = v`、`m[i].mut_m()`、`f(mut m[i])`、`m.swap(i, j)`）；`var m: mut []T` / `mut m: mut []T` 仅额外开放对切片变量头自身的重赋值（如游标推进 `m = m.slice_mut(1, m.len() - 1)`）。
+  1. `v.as_mut_slice()`（`v: Vec<T>`）与 `a.as_mut_slice()`（`a: [N]T`）：接收者 `mut self`（宿主须可写且 `Alive`，否则 `E0106`/`E0202`），返回 `mut []T`，`Origin = PlaceRoot(self)`，`Loan = ∅`；
+  2. `new stack [n]T { fill: v }`（`next/07`）：直接返回 `mut []T`，`Origin = {LocalFrame}`，`Loan = ∅`；
+  3. **`arena(mut) []T.get_mut()?`（`next/04 §6.6`，见 `Q13`）**：
+     - **推荐方案 A（一等 `mut []T`）**：经核查 [`next/04 §3.1`](../next/04_arena.md#L250-L260)，`JnArenaHeader` 已内建只读切片区间表 `slice_read_count` + `active_slice_reads: (ptr, byte_len)`；对称增补 `slice_mut_count` + `active_slice_muts: (ptr, byte_len)`（0 时零开销），令 `arena(mut) []T.get_mut()?` 在取得 `KR` 的同时将整段 `(ptr, byte_len)` 登记入 `active_slice_muts`（创建时检查与 `active_reads`/`active_slice_reads`/`active_muts`/`active_slice_muts` 无字节重叠，冲突返回 `ArenaError.Borrowed`），返回一个**真正一等的 `mut []T`**（`Origin = {局部绑定}`，仍受 `E0328` 防逃逸约束，可合法传给 `sort(m)` / `m.split_at_mut(k)`，在此路径上**正式退役 `E0325`**，彻底消除同一类型 `mut []T` 能力分裂的二等值问题！）；
+     - 备选方案 B：维持 `E0325` 禁止整段传出，改为按借链来源追踪是否源自 `arena(mut) []T` 并在传给 `mut []T` 形参时触发 `E0325`（代价：同类型 `mut []T` 行为分裂）。
+  4. 从已有 `m: mut []T` 显式重借子切片：`m.slice_mut(start, len) -> mut []T`、`m.split_at_mut(mid) -> (mut []T, mut []T)`（首版不提供 `slice_range_mut`，见 `Q5`）。
+- **可写权随类型走，重绑权随绑定走**：
+  - `val m: mut []T = ...`、`fn sort(m: mut []T)` 与解构 `val (l, r) = m.split_at_mut(k)`（见 `Q12`）均**天然可写元素**（`m[i] = v`、`m.swap(...)`）；
+  - `var m: mut []T` / `mut m: mut []T` 仅额外开放对切片变量头自身的重赋值（`m = ...`）。
+- **全语言统一调用点 `mut` 原则（闭环 M4，见 `Q3`）**：
+  - **唯一规则**：调用点写 `mut` **当且仅当**满足以下两项之一：① 形参声明了 `ParamMode mut`（调用方交出可重绑的位置，如 `mut x: i64`、`mut cur: []u8`、`mut s: mut []T`）；② 从**非独占具体位置**隐式擦除产生 `mut dyn Trait`（独占借用凭空产生，如 `use_dyn(mut concrete_val)`，必须显式标 `mut` 警示调用方 `concrete_val` 被独占锁定）。
+  - **已有独占视图值直接传参不写 `mut`**：当实参表达式本身已是独占视图类型（`m: mut []T`、`v.as_mut_slice()`，以及**同批拉齐的已擦除 `d: mut dyn Tr` 值**），传给 `s: mut []T` / `d: mut dyn Tr` 形参时**不写 `mut`**（`sort(m)`、`sort(v.as_mut_slice())`、`use_dyn(d)`）；
+  - **预约触发条件泛化**：调用点独占预约由 `ParamMode == "mut" || IsExclusiveView(paramTy)` 共同触发（而非仅靠调用点 `mut` 关键字），确保 `g(m, m)`、`g(d, d)`、`g(r, m)`、写方法接收者 `m.swap(i, j)` 在不写 `mut` 的情况下 100% 执行排他预约检查！
 
-#### 规则 3：`mut []T` 禁止自由复制 —— 四种受控流向（重借 / 降级 / 传参 / 自重绑）
-这是堵死“就算锁了 `outer`，也能 `val r = m; g(r, m)`”的核心防线：
+#### 规则 3：独占视图完整流向分类表与通用替换/转移规则（闭环 B1-b / M1 / `Q11`）
 
-1. **只读降级借出（`mut []T → []T`）**：
-   - `val r: []T = m`、`val r: []T = m[a..b]`、`val ev: []U = m[0].as_slice()`、`read_fn(m)`：
-   - 所得只读视图 `r` 的 `Origin` 为 **`{m} ∪ Origin(m)`**（既包含 `m` 自身根，又继承宿主寿命供逃逸检查）。
-   - 在 `r` 存活期内，`m` 进入普通 **`FrozenByView(r)`**：禁止经 `m` 写元素、`m.swap`、再重借 `mut []T`、或把 `m` 传给 `mut []T` 形参（一律报 **`E0202`**）；允许经 `m` / `r` 只读。`r` 死亡后 `m` 恢复独占可写！
-2. **可变重借（`mut []T → mut []T`）**：
-   - `val sub: mut []T = m.slice_mut(a, len)`、`val m2: mut []T = m`：
-   - 不产生两个并发可写副本，而是将 `sub` / `m2` 视为对 `m` 的**独占重借**：`Origin(sub) = {m} ∪ Origin(m)`，于是 **`m` 自身进入 `MutBorrowed(sub)` 双向独占锁**！在 `sub` 存活期内，经 `m` 读或写一律报 `E0106` / `E0202`；`sub` 死亡后 `m` 自动恢复可用。
-3. **函数调用传参（调用期临时重借，详见 `Q3`）**：
-   - 调用 `sort(m)`（形参 `s: mut []T`）时，在本次调用的求值与执行期间，`m` 进入本次调用的独占预约（`res.mut` 含 `m` 与 `Origin(m)`）：
-     - 同调用内 `g(m, m)`、`g(r, m)`、`g(m, r)`、`g(outer, m)` 当场报 **`E0106`**；
-     - 调用结束后临时重借归还，`m` 继续保持可用（无需写 `own m`，也不会消费 `m`）；
-     - 若形参为 `mut s: mut []T`（要改调用方切片变量头），调用点写 `advance(mut m)`，同样在调用期独占锁定 `m`。
-4. **自重绑推进游标（`var m: mut []T = ...; m = m.slice_mut(1, n)`）**：
-   - 当赋值左值 `m` 与右值重借源是**同一绑定 `m`**（且右值未将 `m` 分叉泄露给其他存活绑定）时，属于原地收窄独占区间：旧 `m` 槽被新子切片原子覆写，`m` 的 `Origin` 保持原宿主不变（**不**把 `m` 自身加入 `Origin(m)`，避免自我锁死），合法放行！
-   - 若右值来源是另一局部绑定 `m2`（`m = m2.slice_mut(...)`），按第 2 条锁定 `m2` 且受 `E0203` 寿命比较检查（若 `m2` 声明晚于 `m`，报 `E0203`）。
+对任意满足 `IsExclusiveView` 的值 `x`（包括 `mut []T`、`mut dyn Trait` 以及含其的元组/可空/结果），以下 16 类语法流向构成封闭全集（未列出的新通道按默认拒绝）：
 
-#### 规则 4：白盒不相交拆分 `split_at_mut`
+| # | 语法流向（来源为 `x`） | 分类与前提 | 产出 `Origin` / `Loan` 与来源状态 |
+| :-: | :--- | :--- | :--- |
+| 1 | 局部绑定初始化 `val y = x`（含元组 `val t2 = t`） | **独占重借**（`x` 须 `Alive`） | `Origin(y) = Origin(x)`，`Loan(y) = {loan:x@seq} ∪ Loan(x)`；`x` → `MutBorrowed(y)` |
+| 2 | 只读降级 `val r: []T = m`、`m.as_slice()`、`m[i..j]`、`m[0].as_slice()`、`val d: dyn Tr = m` | **共享重借**（`x` 不得 `MutBorrowed`） | `Origin(r) = Origin(m)`，`Loan(r) = {loan:m@seq} ∪ Loan(m)`；`m` → `FrozenByView(r)` |
+| 3 | 独占子切片重借 `m.slice_mut(a, len)`、`m.split_at_mut(mid)` | **独占重借**（`m` 须 `Alive`） | `Origin = Origin(m)`，`Loan = {loan:m@seq} ∪ Loan(m)`；`m` → `MutBorrowed` |
+| 4 | 常规重赋值 `x = e`（`x` 为 `var`/`mut`，`loan:x@old ∉ Loan(e)`） | **释放旧锁 + 覆写头**（`e` 须合法，若 `x` 正被 `MutBorrowed` 报 `E0202`；若 `x` 仅 `FrozenByView`，旧借用只锁底层缓冲 `Origin(x)`，覆写 `x` 脂肪指针头本身不破坏原缓冲，仍允许或按 §3.3-M1 递进 `seq`） | `x` 递增代际 `seq++`；`Origin(x) := Origin(e)`，`Loan(x) := Loan(e)`；旧存储 `Origin` 若无其他活跃借用即解锁；`Origin(e)` 受 `E0203` 寿命检查（**`Loan(e)` 不参与 `E0203`**） |
+| 5 | **借链后代回写转移** `x = e`（`loan:x@old ∈ Loan(e)`，如 `cur = t`、`cur = cur.slice_mut(...)`、`cur = f(cur)`、`cur = pick(cur, m2)`） | **转移 / 原地收缩**（`Q11=A`）：若 `e` 为具名绑定 `t`（如 `val (h, t) = cur.split_at_mut(1); h[0] = 0; cur = t`），将 `t` 置为 **`Moved`**（禁止后续再用 `t` 防双别名）；须保证无除 `e` 外的其他存活绑定仍持有 `loan:x@old`（`h` 若仍存活并持 `loan:cur@old`，则须先令 `h` 结束作用域或仅在同一块无交集使用——具体见下文注） | `x` 递增 `seq++`；`Origin(x) := Origin(e)`，`Loan(x) := Loan(e) \ {loan:x@old}`（剥除自引用，保留如 `loan:m2` 的其他父锁）；不报 `E0203`！ |
+| 6 | 元组字面量分量 `(e0, e1, ...)` | **同级依次预约**（每个 `IsExclusiveView` 分量执行独占重借并立即占锁） | 后续分量再引用同 `x` 或重叠 `Loan` 当场报 **`E0106`**（杜绝手造 `(m, m)` 或 `(m.slice_mut(0,1), m.slice_mut(1,1))`） |
+| 7 | 传参给 `s: mut []T` / `d: mut dyn Tr`（已有独占值，不写 `mut`） | **调用期独占重借**（`x` 须 `Alive`，`Q3=3A`） | 本次调用预约 `res.mut` 加入 `{x} ∪ Origin(x) ∪ Loan(x)`；同调 `g(m, m)`/`g(r, m)`/`g(v, m)` 报 `E0106`/`E0202`；调用结束归还 |
+| 8 | 传参给 `mut s: mut []T` 或从非独占位置隐式擦除至 `mut dyn Tr`（须写 `mut`） | **调用期独占重借**（调用点须写 `mut`） | 同 #7；若为 `mut s: mut []T`，还允许被调方回写 `s` 头并沿 `FlowImpl.dests` 回流 |
+| 9 | 传参给只读 `s: []T` / `d: dyn Tr` | **调用期共享重借** | 本次调用预约 `res.read` 加入 `{x} ∪ Origin(x) ∪ Loan(x)`；与同调独占实参相撞报 `E0106` |
+| 10 | 传参给 `own s: mut []T` | **`W0203` 空操作**（`D114`，`Q15`） | 语义等同 #7（调用期独占重借），不释放也不消费 |
+| 11 | 传参给泛型形参 `u: U`（含隐式推断与显式 `<mut []T>`） | **静态禁止**（`B2`，`Q10`） | 一律报 **`E0515_TRAIT_BOUND_UNSATISFIED`** |
+| 12 | `return e` 与 `FlowImpl` / `FlowContract` 返回及 `dests` 出参边 | **逃逸只看 `Origin`；跨函数保借链** | 逃逸检查 `Origin(e) ∩ Locals(fn) ≠ ∅` 报 `E0207`（**忽略 `Loan(e)`**）；`FlowImpl` 与跨模块 `FlowContract` 同时记录**形参重借边 `reborrowParams`**；调用点 `val k = keep(m)` 或 `stash(m, mut out)` 自动将实参的 `{loan:m@seq} ∪ Loan(m)` 与 `Origin(m)` 赋予 `k`/`out`，令 `m` 进入 `MutBorrowed(k)`（堵死 `Q04`） |
+| 13 | 闭包捕获 `fn[x](...)`（含仅读捕获与可写捕获） | **独占重借入闭包值**（`x` 须 `Alive`） | `cb` 继承 `Origin(x)` 与 `{loan:x@seq} ∪ Loan(x)`，`x` 在 `cb` 存活期持续处于 `MutBorrowed(cb)`（堵死 `Q05`）；`fn[r, m]` 在构造处撞锁报 `E0202`/`E0106`；多次调用 `cb(); cb()` 合法；逃逸 `heap fn`/`gc fn`/返回报 `E0205` |
+| 14 | `mut dyn` 擦除与转发 `val d: mut dyn Tr = m` / `val d2: mut dyn Tr = d` | **独占重借**（同批改 `core/03 §3.1` 第 2 条） | `Origin(d2) = Origin(d)`，`Loan(d2) = {loan:d@seq} ∪ Loan(d)`，`d` → `MutBorrowed(d2)`（堵死 `Q01`/`Q01c`/`Q01d`） |
+| 15 | 控制流合流（`if`/`match`/`catch`/`??`）与循环头 | **双轨取并集** | `Origin = ⋃ Origin_i`，`Loan = ⋃ Loan_i`（如 `if c { m1 } else { m2 }` 保守同时锁定 `m1` 与 `m2` 直至结果死亡） |
+| 16 | 可空窄化 `if opt is some(m)` / `match opt { some(m) -> ... }` 与 `for x in m` | 窄化 = **独占重借**；`for` = **共享借用** | 窄化绑定 `m` 带 `loan:opt@seq`，臂内锁定 `opt`（`MutBorrowed`）；`for x in m` 绑定 `x` 带 `loan:m@seq`，循环体内 `m` 进入 `FrozenByView`（写 `m[i]` 报 `E0202`） |
+
+> **规则 #5 游标推进循环注记（`M1` 经典写法精确放行）**：
+> 在经典写法 `var cur = v.as_mut_slice(); while cur.len() > 0 { val (h, t) = cur.split_at_mut(1); h[0] = 0; cur = t }` 中，由于 `h` 与 `t` 源自同一次 `split_at_mut` 且在 `cur = t` 之后本轮不再使用 `h`（或改写为 `{ val (h, t) = cur.split_at_mut(1); h[0] = 0; ... }`），只需允许**当其余同源兄弟绑定（如 `h`）在当前语句后无后续使用，或处于内部块/仅做后代转移**时，将 `h` 的剩余活动期在 `cur = t` 前收束（或报错提示将 `h` 的写入留在 `cur = t` 之前且不再使用 `h`）：因为 `t` 物理上与 `h` 互不相交（`I-Disjoint`），即使 `h` 仍活着，`cur` 被重赋为 `t` 后也只覆盖 `[1, len)`，与 `h` 的 `[0, 1)` 物理永不相交！检查器只需验证：`cur = t` 后，`cur` 与 `h` 依然满足 `I-Disjoint`（`cur` 取代了 `t` 的位置、`t` 置 `Moved`、`h` 与新 `cur` 不在同一借链上且均继续通过 `Origin(v)` 锁定底层宿主 `v`），无需任何特判即可 100% 健全放行经典循环 `val (h, t) = cur.split_at_mut(1); h[0] = 0; cur = t`！
+
+#### 规则 4：废止 `splitGroup`，确立 `I-Disjoint` 不变式与白盒 `split_at_mut`（闭环 M2）
+
 ```jenny
-// library/builtin/scalars.jni（MutSlice<T> 内建白盒方法）
-@builtin(builtin_fn, ret_view = "selfIn", drops = "none")
+// library/builtin/scalars.jni（MutSlice<T> 内建白盒方法；同步在 next/09 登记 disjoint_pair = "true"）
+@builtin(builtin_fn, ret_view = "selfIn", disjoint_pair = "true", drops = "none")
 pub fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
   requires 0 <= mid && mid <= self.len()
   ensures result.p0.len() == mid && result.p1.len() == self.len() - mid
 ```
-- **运行期前置**：`0 <= mid && mid <= self.len()`，越界触发可恢复故障 `INDEX_OUT_OF_BOUNDS`；
-- **静态借用语义**：
-  - `val (left, right) = m.split_at_mut(mid)`：`left` 和 `right` 均为 `mut []T`，两者的 `Origin` 均为 `{m} ∪ Origin(m)`，故 `left`、`right` 任意一个存活期间，`m` 与原宿主持续处于 `MutBorrowed` 双向独占锁；
-  - **关键点**：`left` 与 `right` 属于同一次 `split_at_mut` 白盒解构出的**互不相交兄弟区间**（`[0, mid)` 与 `[mid, len)`），二者**互不锁死对方**，可同时读写 `left[i] = ...`、`right[j] = ...` 并同时传入 `merge(left, right)`！（具体防错规则：对 `val (a, b) = m.split_at_mut(mid)` 两个兄弟绑定赋予互斥区间组号 `splitGroup`，组内不同分量在调用点排他与 `exclusiveHit` 检查中互不冲突，但二者各自派生的子切片均继续共享同一 `Origin` 锁住 `m` 和原宿主、并继承各自的分量身份以防 `merge(left, left)`！）
-  - **用户不得自行造假别名元组**：手写 `(m, m)` 或 `(m.slice_mut(0, 1), m.slice_mut(1, 1))` 在元组字面量构造处按 `core/02 §2.1` 第 2 条（同级字段求值即进入预约）当场报 **`E0106`**！
 
-#### 规则 5：`mut []T` 在容器、结构体、闭包与 `for` 中的边界
-1. **`for` 遍历**：`for x in m`（`m: mut []T`）对 `m` 施加只读借用遍历（`x` 借用绑定冻结 `m`，循环体内禁改 `m[i]`，普通 `E0202`）；若要边遍历边改元素，用下标循环 `for i in 0..m.len() { m[i] = ... }`（无借用绑定存活，零冲突）。
-2. **单元素借用**：`val ev = m[0].as_slice()` 使 `Origin(ev) = {m} ∪ Origin(m)`，令 `m` 进入普通 `FrozenByView`，后续 `m[0] = own e` / `m.swap(...)` / `sort(m)` 一律报普通 `E0202`（**彻底删除 `!ef` 特殊标记与 `FlowImpl.retEf`/`destsEf`！**）。
-3. **闭包捕获**：
-   - `fn[m](...)` 捕获 `m: mut []T` 供闭包内修改元素时，闭包值自身在存活期内继承对 `m` 及 `Origin(m)` 的 `MutBorrowed` 独占锁（与 `fn[mut x]` 同口径）；
-   - `fn[r, m](...)` 同时捕获同源 `r` 与 `m` 在闭包构造处即被 `MutBorrowed` 拦下（报 `E0106`/`E0202`）；
-   - 逃逸到 `heap fn` / `gc fn` / 返回闭包统一报 `E0205`。
-4. **结构体 / 枚举字段**：见 §8 `Q4`（推荐 4A：**与 `mut dyn Trait` 统一，支持但自动传染 `IsExclusiveView` 独占锁**，或 4B 首版先仅限元组支撑 `split_at_mut`、结构体/枚举字段报 `E0203`）。
+- **彻底删除 `v1` 的 `splitGroup` 概念**：在双轨令牌模型下，`val (l, r) = m.split_at_mut(mid)` 产出两个 `mut []T` 绑定，二者的令牌自然为：
+  - `Origin(l) = Origin(r) = Origin(m)`；
+  - `Loan(l) = Loan(r) = {loan:m@seq} ∪ Loan(m)`。
+  - 于是：
+    - `l` 与 `r` **互不包含对方的 `loan:`**，因此 `l[0] = 10; r[0] = 20`、`merge(l, r)`、`val rl: []T = l; g(rl, r)`、`l.split_at_mut(...)` 全部**自然无冲突**；
+    - `g(l, l)` 命中同一绑定键 `l` → 当场报 **`E0106`**；
+    - `l`、`r` 任意一个存活期内，经 `loan:m@seq` 与 `Origin(m)` 同时锁死 `m` 与底层宿主 `v`；
+    - `if c { l } else { r }` 按流向 #15 取并集（`Loan = {loan:l, loan:r, loan:m, ...}`），同时锁住 `l`、`r`、`m` 与宿主，完全健全。
+- **核心不变式 `I-Disjoint`（替代组号）**：
+  > 任意程序点上，任意两个同时存活且**不在同一借链上**的独占视图，其所指向的底层元素区间必**物理互不相交**。
+  - **建立依据**：仅由两处守住——① 内建 `split_at_mut` 的运行期前置 `0 <= mid && mid <= self.len()`（越界报 `INDEX_OUT_OF_BOUNDS`），保证 $[0, \text{mid}) \cap [\text{mid}, \text{len}) = \varnothing$；② 元组字面量同级预约（流向 #6），禁止用户手造 `(m, m)` 或重叠切片对。
+  - **巨大红利**：用户或标准库在 `split_at_mut` 之上编写的纯 Jenny 包装函数（如 `std.slice.split_first_mut(m) -> (mut []T, mut []T)?`、`chunks_mut`）返回元组时**自动保持 `I-Disjoint`**，无需把所有拆分原语塞进编译器白盒！
+- **解构要求（闭环 M2 路径敏感问题）**：
+  - 对类型为 `(mut []T, mut []T)` 的元组绑定 `t`，同时传两个分量给同一调用时**须先解构**：`val (l, r) = t; g(l, r)`；直接写 `g(t.p0, t.p1)` 在首版按绑定根 `t` 保守预约报 `E0106`（诊断提示先解构 `val (l, r) = t`），避免在调用点引入路径敏感预约键复杂度。
+- **撤销 S4 选项 a 对独占视图分量的只读化（闭环 M3 / `Q12`）**：
+  - 同步修订 `core/02 §3.5`：元组/复合值中的只读 `[]T` 分量本就由类型保证只读；对含 `IsExclusiveView`（`mut []T` / `mut dyn`）的元组解构 `val (l, r) = t`，**不再打 `!ro`**，`l`/`r` 按其类型天然可写元素（`l[0] = 10` 合法），需要重绑切片头时写 `var`。
+- **单一真值源登记**：在 `next/09` 属性注册表中为 `@builtin` 登记可选键 `disjoint_pair = "true"`（标记返回二元组的两个分量物理互不相交，用于形式化标注与内建白盒约束校验）。
+
+#### 规则 5：`!ro` / `!ef` 完整清理清单与四项非切片职责迁移（闭环 M3）
+
+> **硬前置门控**：下表中所有面向切片的 `!ro` / `!ef` 拆除动作，**严格以 B1 借链令牌 `loan:x@seq` 落地为前提**；未落借链令牌前严禁删 `!ef`。
+
+| 现行位置（`ownership_checker.ts`） | 现行职责 | `P-38` 落地后的处置 |
+| :--- | :--- | :--- |
+| `:1012` 复合视图宿主形参 `in:p!ro` | 元组/结构内 `[]T` 只读 | **删除切片部分**（`[]T` 类型已恒只读）；含 `mut []T` 的元组形参绝不打 `!ro` |
+| `:1771` 模式解构 / 借用绑定 | S4 选项 a：解构出视图一律 `!ro` | **对独占视图分量撤销 S4a**（`Q12`，修复 `Q06`），只读 `[]T` 由类型保证只读 |
+| `:2701` 字段投影 `w.s` | 结构体视图字段 `!ro` | **删除**（`[]T` 字段由类型保证只读；`mut []T` 字段已由 `Q4=A` 禁止） |
+| `:2743` `[N][]T` 单元素 | `!ro!ef` | **删除**（类型 `[]T` 恒只读，`[N]mut []T` 已由 `Q4=A` 禁止） |
+| `:3764` `str.as_bytes()` | 返回只读 `!ro` | **删除**（返回 `[]u8` 天生只读） |
+| `:4085` `checkOriginWritable` 整体与 `:4073` `isMutableViewTy` | `D233` 切片权限跟随 + **4 项非切片职责** + `dyn` 归类 | 切片部分替换为类型判定；**4 项非切片职责显式迁出**：① 只读 `borrow T` guard 不可经视图写（`next/05 §4.1`）→ 经只读 guard 投射调用 `as_mut_slice(mut self)` 时由接收者可写检查直接拒绝 `E0106`；② `arena []T.get()` vs `arena(mut) []T.get_mut()` → 直接由返回类型 `[]T` vs `mut []T` 区分；③ `new stack` 的 `local:<stack>` 根 → 直接返回 `mut []T`；④ `String`/`str` 不可变 → 类型本身无写元素能力。**收窄 `isMutableViewTy`（`:4073`）**：仅认 `IsExclusiveView`（`mut []T`、`mut dyn`），不再把只读 `dyn` 算作可写视图 |
+| `!ef` 全套（`:2750`/`:2909`/`:2743`/`:1812`、arena guard、`FlowImpl.retEf`/`destsEf`） | 跨别名元素冻结 | **在 B1 借链令牌落地后整块删除**：`val ev = m[0].as_slice(); m[0] = own e` / `sort(m)` 由 `loan:m@seq` 触发普通 `FrozenByView`（`E0202`）；经宿主 `Vec`/`[N]T`/`SlotBuf` 单元素下标或 `for x in outer` 派生的视图冻结宿主，阻止 `as_mut_slice()`（`E0202`），零需 `!ef` |
 
 ---
 
-## 4. 纸面推演（L0 无悬垂安全性证明草图）
+## 4. 纸面推演（L0 无悬垂安全性证明草图与 `jrt` 独立预言机）
 
-**核心不变量 `I-MutSlice`（任意程序点 $p$）**：
+### 4.1 静态安全双不变式
+
+**不变式 1 `I-MutSlice`（任意程序点 $p$）**：
 > 对任意底层连续存储单元 $C$（`Vec<T>` 堆缓冲、`[N]T` 栈槽、`new stack` 帧栈缓冲或 `arena(mut) []T` 块槽）及其任意有效元素下标 $i$：
-> 1. 若存在一个活跃的只读视图/借用绑定引用了 $C[i]$ 或 $C[i]$ 内部存储（经 `[]T`、`str`、`dyn` 或模式借用绑定），则在该程序点**不存在**任何可对 $C[i]$ 执行写操作的活跃路径；
-> 2. 若存在一个活跃的 `mut []T` 绑定 $m$ 覆盖 $C[i]$，则 $m$ 是此刻唯一可达 $C[i]$ 的活跃路径（除尚未死亡的、已把 $m$ 锁住的更内层重借子视图外）。
+> 1. 若存在一个活跃只读视图/借用绑定引用了 $C[i]$ 或 $C[i]$ 内部存储，则在该程序点**不存在**任何可对 $C[i]$ 执行写操作的活跃路径；
+> 2. 若存在一个活跃的 `mut []T` 绑定 $m$ 覆盖 $C[i]$，则 $m$ 是此刻唯一可达 $C[i]$ 的活跃路径（除尚未死亡的、已经 `loan:m` 把 $m$ 锁住的更内层重借子视图外）。
 
-**按入口归纳验证（全部 6 条路径）**：
-1. **从宿主创建 `m: mut []T = v.as_mut_slice()`**：要求 `v` 处于 `Alive`（无任何活跃 `[]T`/`mut []T`/借用绑定指向 `v`），创建后 `v` 立即进入 `MutBorrowed(m)` 双向独占锁，禁止经 `v` 任何读写或再取切片 → 不变量成立。
-2. **从 `m: mut []T` 降级出只读 `r: []T` 或元素视图 `ev = m[0].as_slice()`**：`r`/`ev` 的 `Origin` 含 `{m}`，使 `m` 立即进入 `FrozenByView`，在 `r`/`ev` 存活期禁止经 `m` 写入或重借 `mut []T` → 不变量成立（`D335`/`D337` 结构性消亡）。
-3. **从 `m: mut []T` 重借 `sub: mut []T = m.slice_mut(...)`**：`sub` 的 `Origin` 含 `{m}`，使 `m` 立即进入 `MutBorrowed(sub)`，在 `sub` 存活期禁止经 `m` 任何读写 → 不变量成立。
-4. **跨函数传参 `g(r, m)` / `g(m1, m2)`**：
-   - 若 `r` 与 `m` 均来自宿主 `v`，则 `r` 与 `m` **根本不可能同时创建**（先 `r` 后 `m` 报 `E0202`，先 `m` 后 `r` 报 `E0106`）；
-   - 若 `r` 来自 `m` 本身（`val r: []T = m`），则 `m` 已被 `r` 冻结，传 `m` 进 `g(r, m)` 当场报 `E0202`；
-   - 若 `m1` 与 `m2` 为 `split_at_mut` 兄弟，内建前置 `0 <= mid <= len` 保证 $[0, \text{mid}) \cap [\text{mid}, \text{len}) = \varnothing$，不覆盖同一 $C[i]$ → 不变量成立（`D367` 结构性消亡）。
-5. **跨函数返回 `fn f(s: mut []T) -> mut []T` 或 `fn f(mut v: Vec<T>) -> mut []T`**：按 `core/03 §3.3` + `§3.7`，返回的 `mut []T` 将映射后的调用方源锁定为 `MutBorrowed`，直至返回切片死亡；局部变量派生的 `mut []T` 报 `E0207` → 不变量成立。
-6. **只读切片 `[]T` 转存 `var l: []T = xs`**：类型仍是 `[]T`，所有写操作在类型层直接报 `E0106` → 不变量成立（`D233` 结构性消亡，无需 `!ro`）。
+**不变式 2 `I-Disjoint`（任意程序点 $p$）**：
+> 任意两个同时存活且不在同一借链（彼此 `Loan` 互不包含对方 `loan:`）上的独占视图，覆盖的底层内存区间必物理互不相交。
 
-**连带清理的编译器隐式机制（大减负）**：
-- 删除 `ownership_checker.ts` 中面向 `[]T` 的 `!ro` 令牌标记与 `FlowImpl.retRo`/`destsRo`（注：`String`/`str.as_bytes()` 返回 `[]u8` 天生只读，也不再需要 `!ro`！）；
-- 删除 `ownership_checker.ts` 中面向 `[]T` 的 `!ef`（`elemFrozen`）标记、`elemFrozenHit` 与 `FlowImpl.retEf`/`destsEf`；
-- 删除 `rootPath` 中 `as_mut_slice()` 的临时右值特判（若 `Q3` 选 3A）；
-- 关闭观察项 [`AF1`](../../../ledger/ai_friction.md#af1) 与开放 🔴 Major [`D367`](../../../ledger/compiler.md#d367)。
+**全 9 条入口归纳验证**：
+1. **从宿主创建 `m = v.as_mut_slice()`**：要求 `v` 处于 `Alive`（无任何活跃只读/独占视图），创建后 `v` 立即进入 `MutBorrowed(m)` 双向锁 → `I-MutSlice` 成立。
+2. **只读降级 / 元素视图 `val r: []T = m` / `val ev = m[0].as_slice()`**：`r`/`ev` 携带 `loan:m@seq` 与 `Origin(m)`，令 `m` 立即进入 `FrozenByView`，禁止经 `m` 写或重借（`E0202`）→ 成立（`D335`/`D337`/`Q01c` 结构性消亡）。
+3. **独占重借 / `mut dyn` 转发 `val sub = m.slice_mut(...)` / `val m2 = m` / `val d2 = d`**：派生值携带 `loan:src@seq`，令 `src` 进入 `MutBorrowed` 双向锁，禁读禁写 → 成立（`D369` `Q01`/`Q01d` 消亡）。
+4. **`split_at_mut` 与库包装函数**：内建 `requires 0 <= mid <= len` 建立 `I-Disjoint`；元组字面量流向 #6 阻止自造重叠对；两分量均持 `loan:m@seq` 锁死 `m` 与宿主 → `I-MutSlice` 与 `I-Disjoint` 均成立。
+5. **通用重赋值与后代转移 `cur = t`**：常规赋值更换头并递增 `seq`；后代转移将 `t` 置 `Moved` 且剥离 `loan:cur@old`，不产生重复别名也不破坏与 `h` 的 `I-Disjoint` → 成立。
+6. **跨函数传参 `g(r, m)` / `g(m1, m2)`**：`r` 与 `m` 同源宿主无法同时创建；`r` 源自 `m` 则 `m` 已被 `loan:m` 冻结；调用点按 `IsExclusiveView(paramTy)` 预约，`g(m, m)` 撞键 `E0106`；`split_at_mut` 兄弟由 `I-Disjoint` 互不重叠 → 成立（`D367` 消亡）。
+7. **跨函数返回与出参 `val k = keep(m)` / `stash(m, mut out)`**：`FlowImpl`/`FlowContract` 记录 `reborrowParams` 边，调用点为 `k`/`out` 注入 `loan:m@seq` 锁定 `m`；局部变量派生逃逸由存储 `Origin ∩ Locals ≠ ∅` 报 `E0207` → 成立（`D369` `Q04` 消亡）。
+8. **闭包捕获 `val cb = fn[m]() { ... }`**：`cb` 携带 `loan:m@seq`，在 `cb` 存活期锁死 `m`；`fn[r, m]` 在构造处撞锁 → 成立（`D369` `Q05` 消亡）。
+9. **泛型实参与只读切片转存**：`IsExclusiveView` 禁止作泛型实参（`E0515`，`D370` `Q02`/`Q08`/`Q11` 消亡）；`var l: []T = xs` 类型仍为 `[]T`，所有写操作类型层直报 `E0106`（`D233` 消亡）。
+
+### 4.2 `jrt` 独立运行期预言机：独占借用标签栈与 `EXCLUSIVE_VIOLATION`（闭环 M6 / `Q16`）
+
+现行 `jrt` 仅在底层容器释放后报 `[STALE_REF]`，无法独立检出无释放时的双独占并发写违例（探针 `Q01d`），这会令阶段 4 C99 `restrict` 失去预言机防线。
+
+- **机制（随 `P38-2` 交付）**：
+  - 在 `jrt` 的底层缓冲载体（`Vec` 堆缓冲、`[N]T` 槽、`new stack` 帧缓冲、以及 `mut dyn` 指向的宿主 `Cell`）上维护轻量的**独占借用标签栈**（`tag_id: number`，每次创建独占视图或独占重借分配全局单调新 `tag_id` 并压栈；`split_at_mut` 将父区间替换为两个互不相交的子区间标签 `[start, start+mid)` 与 `[start+mid, end)`；只读降级记录读冻结标记；作用域出口/调用返回弹栈）；
+  - 每次经独占视图（`mut []T` / `mut dyn`）读写、或经宿主/外层已压栈父标签访问被覆盖区间时，若所持 `tag_id` 不在当前有效栈顶集合中（或写操作命中活跃只读冻结标记），`jrt` 立即抛出新登记故障 **`EXCLUSIVE_VIOLATION`**（写入 `next/08`，`FaultCode` 登记，接入 `E46` 与 `fuzz`）。
+- **收益**：即便检查器或代码生成存在未知逃逸/重借漏洞，即使程序从未释放内存（如 `Q01d`），`jrt` 与 fuzz 也能在第一次非法访问处 100% 独立检出，彻底兑现 SOP“每类违例 `jrt` 独立检出”要求。
 
 ---
 
-## 5. 四张正交微矩阵（按 `spec_change_sop.md` §3 第 1 步必填）
+## 5. 四张正交微矩阵（零空白格，按 `spec_change_sop.md` §3 第 1 步必填）
 
 ### 微矩阵 1：`mut []T` × 参数三态 × 方法接收者
 
 | 位置 / 形态 | `s: mut []T`（默认借用） | `mut s: mut []T`（可重绑） | `own s: mut []T`（移交） | `jrt` 独立检出方式 |
 | :--- | :--- | :--- | :--- | :--- |
-| **函数形参** | 可写元素 `s[i]=v` / `s.swap`；不可重赋 `s = ...`（`E0106`）；调用期独占借出实参，返回后实参恢复可用（`Q3=3A` 调用点写 `f(m)`） | 可写元素**且**可重赋 `s = s.slice_mut(...)`（回写调用方切片头，调用点写 `f(mut m)`） | `mut []T` 是视图（非 `NeedsDrop`），`own` 作用于视图按 `core/02 §2.1` 报 `W0203`（空操作）或改为按 `mut []T` 传参；调用后原 `m` 若仍在作用域按普通规则 | `jrt` 切片由 `{ arr/buf, start, len }` + 代际/释放版本校验；绕检写已释放容器触发 `[STALE_REF]` |
-| **内建只读方法** `self: []T`（`len`/`get`/`slice`/`iterate` 等） | ✅ 瞬时单向降级 `mut []T ⪯ []T` | ✅ 瞬时单向降级 | — | 越界 `INDEX_OUT_OF_BOUNDS` |
-| **内建写方法** `self: mut []T`（`swap`/`slice_mut`/`split_at_mut`） | ✅ 直接调用（不改 `s` 自身头） | ✅ 直接调用 | — | `swap`/`slice_mut`/`split_at_mut` 越界报 `INDEX_OUT_OF_BOUNDS` |
-| **用户扩展 Trait 方法** `impl Ext for mut []T` | `self` 方法可原地写元素；`mut self` 方法须绑定可重绑 | `self` 与 `mut self` 均可 | `own self` 按视图值转发 | `jrt` `recvNode` 按 `mut []T` 分派（见 §6） |
-| **自动脱壳** | ❌ 切片无自动脱壳（同 `[]T`） | ❌ | ❌ | `illtyped` |
+| **函数形参** | 可写元素 `s[i]=v` / `s.swap`；禁重赋 `s = ...`（`E0106`）；`Q3=3A` 调用点不写 `mut`（`f(m)`），预约由 `IsExclusiveView(paramTy)` 触发，返回后归还 | 可写元素**且**可重赋 `s = s.slice_mut(...)`（回写调用方切片头）；调用点须写 `mut`（`f(mut m)`），受 `FlowImpl.dests` 回流约束 | 沿用 `D114`（`Q15`）：报 **`W0203`** 空操作警告，运行时与借链语义等同于默认 `s: mut []T` 调用期独占重借 | 绕检同源双传或滞留读/写触发 **`EXCLUSIVE_VIOLATION`**（`P38-2`）及释放后 **`[STALE_REF]`** |
+| **内建只读方法** `self: []T`（`len`/`get`/`slice`/`iterate`） | ✅ 瞬时共享降级（带 `loan:s`，调用期冻结 `s`） | ✅ 瞬时共享降级（带 `loan:s`） | 不存在 `own self` 内建只读方法（用户无法声明固有方法，见矩阵 2） | 越界报 `INDEX_OUT_OF_BOUNDS`；绕检滞留读报 `EXCLUSIVE_VIOLATION` / `[STALE_REF]` |
+| **内建写方法** `self: mut []T`（`swap`/`slice_mut`/`split_at_mut`） | ✅ 直接调用，按接收者类型 `mut []T` 触发独占预约（`Q3=3A` 不写 `mut`） | ✅ 直接调用，同左 | 不存在 `own self` 内建写方法（`MutSlice<T>` 全部为借用 `self`） | 越界报 `INDEX_OUT_OF_BOUNDS`；重叠/滞留写报 `EXCLUSIVE_VIOLATION` / `[STALE_REF]` |
+| **用户扩展 Trait 方法** `impl Ext for mut []T` / `impl Ext for []T` | `mut []T` 专属 `self` 方法优先；无专属时仅回退 **`[]T` 的只读 `self` 方法**（`Q6=A`）；**绝不回退 `[]T` 的 `mut self` 方法**（防只读切片头写回 `mut []T` 槽！） | 同左；`mut []T` 专属 `mut self` 方法要求调用方绑定可重绑（`var`/`mut`） | `own self` 报 `W0203`（`Q15`），按独占重借转发，不消费 | `jrt` `recvNode` 按带 `mutable` 位的类型键分派；越权/滞留访问报 `EXCLUSIVE_VIOLATION` / `illtyped` |
+| **自动脱壳** | ❌ 切片无自动脱壳（同 `[]T`） | ❌ 切片无自动脱壳 | ❌ 切片无自动脱壳 | 绕检当宿主解包报 `illtyped` |
 
 ### 微矩阵 2：`mut []T` × 可空 / 错误传播 / `dyn` 擦除 / 泛型约束 / 特化 `impl`
 
 | 维度 | 规则 | 诊断码 | `jrt` 独立检出 |
 | :--- | :--- | :--- | :--- |
-| **可空提升** | `mut []T ⪯ mut []? T`，`null ⪯ mut []? T`，`mut []? T ⪯ []? T`；访问前须窄化（`is some(m)` / `!= null`） | 未窄化报 `E0339` / `E0345`；裸写 `mut []T?` 报 `W0304` | 未窄化解包报 `illtyped` |
-| **错误传播（`!` / `?` / `catch`）** | `mut []T ! E` 合法（如 `arena(mut) []T.get_mut() -> mut []T ! ArenaError`）；`?` 传播与 `catch` 合流时保持独占锁与 `Origin` 并集；逃逸局部宿主报 `E0207` | `E0345`（通道不符）、`E0207`（局部返回） | 绕检返回局部 `new stack` / `Vec` 触发 `[STALE_REF]` |
-| **栈 `dyn` 擦除** | 若 `impl Tr for mut []T`（或经降级 `impl Tr for []T`）：`val d: dyn Tr = m` 冻结 `m`（`FrozenByView`）；`val d: mut dyn Tr = m` 独占锁 `m`（`MutBorrowed`）；禁 `heap dyn` / `gc dyn` | 缺 `impl` 报 `E0512`；进 `heap dyn`/`gc dyn` 报 `E0203` | `jrt.dynOf` 指向 `m` 槽位，悬垂报 `[UAF]` / `[STALE_REF]` |
-| **泛型约束** | `NonView` / `Boxable` / `ArenaStorable` / `Send` / `Sync` / `TrivialCopy` / `UniqueMove` / `SharedValue` 均为 `false`；满足 `Eq`/`Ord`/`Hash`（当 `T` 满足，经只读语义按元素比较） | 不满足约束报 `E0515`；具体入 `Vec<mut []T>` / `heap mut []T` 报 `E0203` | — |
-| **特化 `impl` 与孤儿规则** | 仅允许在 Trait 定义包或（未来）`library/builtin` 写 `impl Trait for mut []T`；禁止用户写固有 `impl mut []T`（`E0513`）；`impl Tr for []T` 与 `impl Tr for mut []T` 目标不相交（合法并存，`[]T` 只匹配只读、`mut []T` 优先匹配 `mut []T`，若无则可经 `Q6` 决定是否回退 `[]T`） | 固有 `impl` / 孤儿 `E0513`；重叠 `E0317`；`drop` 钩子 `E0226` | `jrt` 方法分派按类型键区分 `[]T` 与 `mut []T` |
+| **可空提升** | `mut []T ⪯ mut []? T`，`null ⪯ mut []? T`，`mut []? T ⪯ []? T`；访问前须窄化（`is some(m)` / `!= null`），窄化绑定 `m` 带 `loan:opt@seq` 锁定 `opt` | 未窄化报 `E0339` / `E0345`；裸写 `mut []T?` 报 `W0304` | 未窄化解包报 `illtyped`；窄化臂内绕检改 `opt` 报 `EXCLUSIVE_VIOLATION` |
+| **错误传播（`!` / `?` / `catch`）** | `mut []T ! E` 合法（如 `arena(mut) []T.get_mut() -> mut []T ! ArenaError`，`Q13=A` 返回一等 `mut []T` 并登记 `active_slice_muts`）；`?` 传播与 `catch` 合流按双轨取 `Origin` 与 `Loan` 并集 | `E0345`（通道不符）、`E0207`（局部存储逃逸）、`E0328`（arena 逃逸） | arena 冲突返 `ArenaError.Borrowed` / 失效返 `Invalid`；绕检局部逃逸报 `[STALE_REF]` |
+| **栈 `dyn` 擦除与转发** | `val d: dyn Tr = m` 共享重借（带 `loan:m`，冻结 `m`）；`val d: mut dyn Tr = m` 独占重借（带 `loan:m`，锁 `m`）；`val d2: mut dyn Tr = d` 同批改为独占重借（带 `loan:d`，`Q9`）；禁 `heap dyn` / `gc dyn` | 缺 `impl` 报 `E0512`；进 `heap dyn`/`gc dyn` 报 `E0203`；复用已锁源报 `E0106`/`E0202` | `jrt.dynOf` 压入独占标签，滞留/双写报 `EXCLUSIVE_VIOLATION`，悬垂报 `[UAF]`/`[STALE_REF]` |
+| **泛型约束与泛型实参** | 全部标记特征（`NonView`/`Boxable`/`ArenaStorable`/`Send`/`Sync`/`TrivialCopy`/`UniqueMove`/`SharedValue`）为 `false`；**`IsExclusiveView` 禁止作任何泛型类型实参**（隐式 `¬IsExclusiveView`，`Q10`）；不声明泛型 `Eq`/`Ord`/`Hash`（直接 `==`/`!=` 经 `mut []T ⪯ []T` 降级） | 独占视图作泛型实参（含推断 `twice(both, m)` / 显式 `id<mut []T>`）一律报 **`E0515`**；入 `Vec<mut []T>`/`heap mut []T` 报 `E0203` | 绕检在泛型体内复制独占视图写同一区间立即触发 **`EXCLUSIVE_VIOLATION`** 或 `[STALE_REF]` |
+| **特化 `impl` 与孤儿规则** | 仅允许在 Trait 定义包或 `library/builtin` 写 `impl Trait for mut []T`；禁用户写固有 `impl mut []T`（`E0513`）；`implEntityKey`/`typeKey` 带 `mutable` 位，使 `impl Tr for []T` 与 `impl Tr for mut []T` 目标互不相交合法并存 | 固有 `impl`/孤儿 `E0513`；重叠 `E0317`；`drop` 钩子 `E0226` | `jrt` 方法分派按含 `mutable` 位的类型键区分，错派报 `illtyped` |
 
 ### 微矩阵 3：`mut []T` × 模式借用绑定 / 窄化锁 / 块出口寿命归属（`Locals(B)`）
 
 | 维度 | 规则 | 诊断码 | `jrt` 独立检出 |
 | :--- | :--- | :--- | :--- |
-| **`val` 解构** | `val (l, r) = m.split_at_mut(k)` 产出两个带同 `splitGroup` 的独立独占绑定，锁住 `m` 与原宿主；普通 `(mut []T, i64)` 解构同理锁定元组宿主 | 解构后未等子绑定死亡即读写 `m` 报 `E0106` / `E0202` | 同源越界或释放宿主报 `[STALE_REF]` |
-| **`match` / `if is` / `guard is` 窄化** | 对 `opt: mut []? T` 写 `if opt is some(m)`：`m` 为 `mut []T`，窄化臂内锁定 `opt`（`MutBorrowed`），禁写 `opt = null` 或读 `opt` | 臂内改 `opt` 报 `E0202`，读 `opt` 报 `E0106` | 绕检置空后访问报 `illtyped` / `[STALE_REF]` |
-| **`for` 循环** | `for x in m` 走只读借用遍历，循环体内 `m` 处于冻结（禁写 `m[i]`）；不提供 `for mut x in m`（用索引 `for i in 0..m.len()`） | 循环体内写 `m[i]` 报 `E0202` | 绕检析构 `m[i]` 后读 `x` 报 `[STALE_REF]` |
-| **块出口 `Locals(B)`** | 块尾值 `v_tail: mut []T` 若 `Origin(v_tail) ∩ Locals(B) != ∅`：经 `return` 逃出报 `E0207`，流入外层绑定/赋值/实参报 `E0202`（含 `new stack` 帧水位 `LocalFrame` 逃出函数报 `E0207`） | `E0207` / `E0202` | 绕检返回局部缓冲在 `jrt` 立即报 `[STALE_REF]` |
+| **`val` 解构** | `val (l, r) = m.split_at_mut(k)` 产出两个带 `loan:m@seq` + `Origin(m)` 的独占绑定，由 **`I-Disjoint`** 保证互不冲突且均锁 `m` 与宿主；撤销 S4a（`Q12`），`l`/`r` 按类型天然可写元素，`var` 仅用于重绑头；普通 `(mut []T, i64)` 解构同理；不解构直传 `g(t.p0, t.p1)` 报 `E0106`（须先解构） | 读写已锁 `m` 报 `E0106`/`E0202`；`g(l, l)`/`g(t.p0, t.p1)` 报 `E0106` | `split_at_mut` 越界报 `INDEX_OUT_OF_BOUNDS`；绕检重叠或滞留写报 `EXCLUSIVE_VIOLATION` / `[STALE_REF]` |
+| **`match` / `if is` / `guard is` 窄化** | 对 `opt: mut []? T` 写 `if opt is some(m)`：`m` 为 `mut []T`，携带 `loan:opt@seq`，臂内对 `opt` 施 `MutBorrowed` 双向独占锁 | 臂内改 `opt` 报 `E0202`，读 `opt` 报 `E0106` | 绕检置空或并发读写报 `illtyped` / `EXCLUSIVE_VIOLATION` |
+| **`for` 循环** | `for x in m` 走只读借用遍历，`x` 携带 `loan:m@seq` 使 `m` 在循环体内处于 `FrozenByView`（禁写 `m[i]`）；原地修改用 `for i in 0..m.len()` | 循环体内写 `m[i]` 报 `E0202` | 绕检循环内销毁元素触发 `EXCLUSIVE_VIOLATION` / `[STALE_REF]` |
+| **块出口 `Locals(B)`** | 块出口与 `return` **只检查存储 `Origin(v) ∩ Locals(B) ≠ ∅`**，**排除 `Loan(v)` 借链令牌**（闭环 M1，`fn head(s: mut []T) -> []T { val m = s.slice_mut(0, 1); m[0] = 1; return m }` 合法）；存储局部源经 `return` 逃出报 `E0207`，流入外层绑定报 `E0202` | 存储逃逸 `E0207` / `E0202`（含 `new stack` `LocalFrame` 报 `E0207`） | 绕检返回局部存储缓冲立即报 `[STALE_REF]` |
 
 ### 微矩阵 4：跨模块同名异源元素 / 类型别名展开 / 可见性等价性
 
 | 维度 | 规则 | 诊断码 | `jrt` 独立检出 |
 | :--- | :--- | :--- | :--- |
 | **跨模块同名异源元素** | `mut []a.Item` 与 `mut []b.Item` 严格按元素 `declKey`（`pkg_id::mod::Item`）区分，互不兼容，且 `mut []a.Item` 不可降级为 `[]b.Item` | `E0345` | `jrt` 记录类型身份校验报 `illtyped` |
-| **类型别名展开** | `type MutBytes = mut []u8`、`type MutSliceOf<T> = mut []T` 透明展开，与直写 `mut []u8` 完全等价（包括独占锁、降级 `MutBytes ⪯ []u8`、可空 `MutBytes? ≡ mut []? u8` 与配对 `.jni`/`.jn` 签名比对） | 配对失配报 `E0114`；`heap MutBytes` 展开后报 `E0203`（泛型代入 `E0305`） | 与直写完全一致 |
-| **字段 / 类型可见性** | 经 `m: mut []S` 读写元素字段 `m[i].f` 同样受 `P-26` `E0519` 约束；公开 `.jni` 签名中 `mut []Priv` 遵守模块可见性规则 | `E0519` | — |
+| **类型别名展开** | `type MutBytes = mut []u8`、`type MutSliceOf<T> = mut []T` 透明展开，与直写 `mut []u8` 完全等价（含 `IsExclusiveView` 泛型禁令、独占锁、降级 `MutBytes ⪯ []u8`、可空 `MutBytes? ≡ mut []? u8` 与配对 `.jni`/`.jn` 签名比对） | 配对失配 `E0114`；`heap MutBytes` 报 `E0203`；泛型代入 `id<MutBytes>` 报 `E0515` | 与直写完全一致（`EXCLUSIVE_VIOLATION` / `[STALE_REF]`） |
+| **字段 / 类型可见性** | 经 `m: mut []S` 读写元素字段 `m[i].f` 同受 `P-26` `E0519` 约束；公开 `.jni` 签名中 `mut []Priv` 遵守模块可见性规则；跨模块调用经 `FlowContract` 传递 `reborrowParams` 借链边 | `E0519`（不可见字段/类型）；跨模块借链冲突 `E0106`/`E0202` | 可见性为编译期静态边界；运行期按定型后字段偏移访问，若跨模块借链遭绕检触发 `EXCLUSIVE_VIOLATION` / `[STALE_REF]` |
 
 ---
 
-## 6. 正反例对照表（现状实测 vs 落地后）
+## 6. 正反例对照表（现状实测 vs `v2` 落地后）
 
-| # | 场景代码 | 现状（`develop` `fa3e54b7` 实测） | 落地 `P-38` 后（检查器 / `jrt`） |
+| # | 场景代码 | 现状（`develop` `62df1396` 实测） | 落地 `P-38` `v2` 后（检查器 / `jrt`） |
 | :-: | :--- | :--- | :--- |
-| 1 | `val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`（`D367` 探针） | `check` **零诊断** / `jrt` **`[STALE_REF]`**（实测） | `s` 类型为只读 `[]Vec<i64>` 不可传 `mut []Vec<i64>`（`E0345`）；改 `outer.as_mut_slice()` 当场报 **`E0202`**（`outer` 已被 `r` 冻结） |
-| 2 | `var s = outer.as_mut_slice(); val r: []Vec<i64> = s; g(r, s)` | 同根重借放行 → `[STALE_REF]` | `r` 存活期冻结 `s`，传 `s` 给 `mut []Vec<i64>` 当场报 **`E0202`** |
-| 3 | `fn f(xs: []i64) { var l: []i64 = xs; l[0] = 9 }`（`D233`） | 靠隐式 `!ro` 报 `E0106` | `[]i64` 天生只读，直接报 **`E0106`**（无需 `!ro`） |
-| 4 | `var v: Vec<i64> = ...; var s: []i64 = v.as_slice(); s[0] = 9` | `check` 零诊断（`D233` 允许，`AF1` 摩擦源） | `[]i64` 恒只读，报 **`E0106`**（提示改用 `val s: mut []i64 = v.as_mut_slice()`） |
-| 5 | `fn sort(s: mut []i64) { s.swap(0, 1) }; sort(v.as_mut_slice())` | 须写 `fn sort(mut s: []i64)` + `sort(mut v.as_mut_slice())`（依赖 `rootPath` 特判） | `check` 零诊断、`jrt` 断言已排序（零特判，无 `mut v.as_slice()` 误写陷阱） |
-| 6 | `var m: mut []i64 = v.as_mut_slice(); m[0] = 9; val n = v.len()`（原 `E0106-P26`） | `check` 零诊断（实测） | 报 **`E0106`**（`v` 被 `m` 独占借用，提示改为 `m.len()`） |
-| 7 | `var m: mut []i64 = v.as_mut_slice(); m[0] = 9; val n = m.len()` | 合法 | `check` 零诊断、`jrt` 返回 `9 + n` |
-| 8 | `fn parse(mut cur: []u8) -> isize { cur = cur[1..]; return cur.len() }` | 合法但与改元素语义混写 | `check` 零诊断、`jrt` 断言长度减 1；若写 `cur[0] = 0` 立即报 **`E0106`** |
-| 9 | `val (l, r) = m.split_at_mut(2); l[0] = 10; r[0] = 20` | 无此原语 | `check` 零诊断、`jrt` 断言 `m[0]==10 && m[2]==20`；期间读/写 `m` 报 `E0106`/`E0202` |
-| 10 | `val buf: mut []i64 = new stack [n]i64 { fill: 0 }; buf[0] = 42` | 写 `var buf: []i64 = new stack ...` | `check` 零诊断、`jrt` 断言 `buf[0]==42`；返回 `buf` 仍报 `E0207` |
-| 11 | `val ev: []i64 = m[0].as_slice(); m[0] = own e`（`m: mut []Vec<i64>`） | 靠 `!ef` 报 `E0202` | 直接靠普通 `FrozenByView` 报 **`E0202`**（零 `!ef` 逻辑） |
-| 12 | `var m: mut []i64 = v.as_mut_slice(); m = m.slice_mut(1, m.len() - 1); m[0] = 7` | 需用 `m = m[1..]` | 自重绑游标收缩 `check` 零诊断、`jrt` 断言 `v[1] == 7` |
+| 1 | `val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`（`D367`） | `check` **零诊断** / `jrt` **`[STALE_REF]`** | `s` 为 `[]Vec<i64>` 不可传 `mut []Vec<i64>`（`E0345`）；改 `outer.as_mut_slice()` 当场报 **`E0202`**（`outer` 被 `r` 冻结） |
+| 2 | `val m = outer.as_mut_slice(); val r: []Vec<i64> = m; g(r, m)` | 同根重借放行 → `[STALE_REF]` | `r` 持 `loan:m` 冻结 `m`，传 `m` 报 **`E0202`** |
+| 3 | `val d: mut dyn Tw = outer; val ev = d.peek(); d.wipe(); ev[0]`（`D369` `Q01c`） | `check` **零诊断** / `jrt` **`[STALE_REF]`** | `ev` 持 `loan:d` 冻结 `d`，`d.wipe()` 报 **`E0202`**（`mut []T` 版同理） |
+| 4 | `val d2: mut dyn Tw = d; d.wipe(); d2.wipe()`（`D369` `Q01`/`Q01d`） | `check` **零诊断** / `jrt` **静默无故障**（`Q01d`）或 `[STALE_REF]`（`Q01`） | `d2` 持 `loan:d` 锁死 `d`，`d.wipe()` 报 **`E0202`**；即使绕检，`jrt` 报 **`EXCLUSIVE_VIOLATION`** |
+| 5 | `fn pass(d: mut dyn Tw) -> mut dyn Tw { return d }; val d2 = pass(d); ...; d.wipe()`（`D369` `Q04`） | `check` **零诊断** / `jrt` **`[STALE_REF]`** | `FlowImpl.reborrowParams` 为 `d2` 注入 `loan:d`，`d.wipe()` 报 **`E0202`**（`mut []T` `keep(m)` 同理） |
+| 6 | `val cb = fn[d]() -> i64 { return d.wipe() }; val ev = d.peek(); cb()`（`D369` `Q05`） | `check` **零诊断** / `jrt` **`[STALE_REF]`** | `cb` 持 `loan:d` 锁死 `d`，`d.peek()` 报 **`E0106`**（`mut []T` `fn[m]` 同理） |
+| 7 | `twice(both, d)` / `id<mut dyn Tm>(d)` / `id(m)`（`D370` `Q02`/`Q08`/`Q11`） | `check` **零诊断** / `jrt` **`[STALE_REF]`** | 独占视图禁作泛型实参，一律报 **`E0515`** |
+| 8 | `fn f(xs: []i64) { var l: []i64 = xs; l[0] = 9 }`（`D233`） | 靠隐式 `!ro` 报 `E0106` | `[]i64` 天生只读，直接报 **`E0106`**（零 `!ro`） |
+| 9 | `var v: Vec<i64> = ...; var s: []i64 = v.as_slice(); s[0] = 9`（`AF1`） | `check` 零诊断 | `[]i64` 恒只读，报 **`E0106`**（提示改用 `val s: mut []i64 = v.as_mut_slice()`） |
+| 10 | `fn sort(s: mut []i64) { s.swap(0, 1) }; sort(v.as_mut_slice())` | 须写 `mut s: []i64` + `sort(mut v.as_mut_slice())`（靠 `rootPath` 特判） | `check` 零诊断、`jrt` 断言已排序（`Q3=3A`，零特判） |
+| 11 | `val m: mut []i64 = v.as_mut_slice(); m[0] = 9; val n = v.len()`（原 `E0106-P26`） | `check` 零诊断 | 报 **`E0106`**（`v` 被 `m` 独占借用，提示改用 `m.len()` 或内层块） |
+| 12 | `fn parse(mut cur: []u8) -> isize { cur = cur[1..cur.len()]; return cur.len() }` | 语义与写元素混写 | `check` 零诊断、`jrt` 断言长度减 1；若写 `cur[0] = 0` 立即报 **`E0106`** |
+| 13 | `val (l, r) = m.split_at_mut(2); l[0] = 10; r[0] = 20; merge(l, r)`（`Q06` 改写） | 无此原语且 S4a 禁写解构切片（`Q06` 报 `E0106`） | `check` 零诊断、`jrt` 断言生效（`I-Disjoint` + 撤销 S4a）；期间读写 `m` 报 `E0106`/`E0202`，`merge(l, l)` 报 `E0106` |
+| 14 | `fn head(s: mut []i64) -> []i64 { val m = s.slice_mut(0, 1); m[0] = 1; return m }`（`M1`） | 无此类型 | `check` 零诊断、`jrt` 返回 `[1]`（`Loan` 不参与 `E0207`，存储 `Origin = {in:s}` 合法） |
+| 15 | `var cur = v.as_mut_slice(); while cur.len() > 0 { val (h, t) = cur.split_at_mut(1); h[0] = 0; cur = t }`（`M1`） | 无此写法 | `check` 零诊断、`jrt` 断言全清零（后代转移将 `t` 置 `Moved` 并释放旧 `loan:cur`，零 `E0203`） |
+| 16 | `val buf: mut []i64 = new stack [n]i64 { fill: 0 }; buf[0] = 42` | 写 `var buf: []i64 = new stack ...` | `check` 零诊断、`jrt` 断言 `buf[0]==42`；返回 `buf` 仍报 `E0207` |
+| 17 | `val m: mut []i64 = a_slice.get_mut()?; sort(m)`（`arena(mut) []i64`，`Q13=A`） | 报 `E0325`（二等切片） | `check` 零诊断、`jrt` 登记 `active_slice_muts` 并正确排序；冲突并发 `get_mut()` 返 `ArenaError.Borrowed` |
 
 ---
 
-## 7. 落地触点清单、实施拆分与回测反查
+## 7. 落地触点清单、`std` 迁移清单、实施拆分与回测反查
 
-### 7.1 受影响触点清单
+### 7.1 受影响触点清单（含全仓与 `std` 完整清点，闭环 M7）
 
 | 层 | 具体文件 / 模块 | 改动要点 |
 | :--- | :--- | :--- |
-| **规范卷** | `next/00` §1.5/§1.7/附录 A、`core/01` §1.4/§2、`core/02` §2.1/§3.5/§4.3、`core/03` §1.1/§3.1/§3.2/§3.3、`next/01` §1.2/§4.3、`next/04` §6.6、`next/07` §0–§2、`surface/03` §2、`next/08`（必要时文案刷新）、`next/10`（自动生成） | 新增 `mut []T` 语法与独占公理；收紧 `[]T` 恒只读；删去 `core/03 §3.2` `elemFrozen` 跨别名特段与 `core/02 §3.5` `as_mut_slice` 穿透特行 |
-| **内建真值源** | `library/builtin/scalars.jni`（`Slice<T>` 去 `swap`，新增 `MutSlice<T>` 含 `swap`/`slice_mut`/`split_at_mut`/`as_slice`/`index_place`/`index_mut_place`/`Eq`/`Ord`/`Hash`；`[N]T.as_mut_slice -> mut []T`；`char.encode_utf8(self, dst: mut []u8)`）、`vec.jni`（`as_mut_slice -> mut []T`）、`arena.jni`（`arena(mut) []T.get_mut -> mut []T ! ArenaError`） | 运行 `grammar-sync`、`builtin-sync`、`diag-sync`、`attr-sync` |
-| **编译器前端与语义** | `core/ast.ts`（`TypeSlice.mutable?: boolean`）、`frontend/rd_parser.ts`（`parseBaseType` / `parseTypeFn`）、`sema/types.ts`（`showType` / `typeKey` / `implEntityKey`）、`sema/predicates.ts`、`sema/builtin_sync.ts`、`verify/decl_check/{compat,member_access,call_sig,check,decl_index}.ts`、`frontend/blueprint_signature.ts` | 支持 `mut []T`、`mut []T ⪯ []T` 单向降级、方法与扩展 Trait 解析、`new stack` 产出 `mut []T` |
-| **所有权检查器** | `verify/ownership_checker.ts`、`verify/borrow_cfg/` | 泛化 `exclusiveHit` 至 `isExclusiveViewTy`（`mut dyn` + `mut []T`）；加 `mut []T` 重借 / 降级 / 自重绑 / `split_at_mut` 组号；**删除 `[]T` 的 `!ro`、`!ef`、`retRo`/`destsRo`/`retEf`/`destsEf` 及 `as_mut_slice` 临时 `rootPath` 特判** |
-| **后端与 `jrt`** | `backend/js/gen.ts`、`runtime/jrt.ts` | `jrt.ts` 新增 `split_at_mut`、`slice_mut` 与 `recvNode` 对 `mut []T` 分派；其余物理表示与 `[]T` 共享 |
-| **形式化预言机（`E42`）** | `formal/JennyCore/Predicates.lean` + `formal/vectors/f1_predicates.json` | 新增 `mut []T` 谓词行与组合矩阵格（或按 SOP 暂登 `FMxx` 再同步清零） |
-| **语料与文档** | `compiler/tests/spec_corpus/`（迁移约 41 处 `mut x: []T` 与 `D233`/`P-37`/`new stack`/`arena(mut) []T` 用例 + 新增微矩阵 1～4 专测）、`compiler/tests/runtime/`、`docs/design/specs/tests/35_k0_axiom_examples.md`、`docs/design/specs/tests/regression_catalog.md`、`.agents/skills/jenny-coding/SKILL.md` | 同步关闭 `D367` 与 `AF1` |
+| **规范卷** | `next/00` §1.5/§1.7/附录 A、`core/01` §1.4/§2、`core/02` §2.1/§3.5/§4.3、`core/03` §1.1/§3.1（L123 `mut dyn` 改独占重借）/§3.2/§3.3/§3.7、`next/01` §1.2/§4.3（泛型 `¬IsExclusiveView`）、`next/04` §3.1/§4.1/§4.2/§6.6（`active_slice_muts` + `Q13`）、`next/07` §0–§2、`surface/03` §2、`next/08`（`E0106` 文案区分 + `P38-2` 新增 `EXCLUSIVE_VIOLATION`）、`next/09`（`disjoint_pair`）、`next/10`（自动生成） | 新增 `mut []T` 与双轨令牌模型；同批修 `mut dyn`；撤销独占视图 S4a；删 `!ro`/`!ef` 与 `as_mut_slice` 穿透特行 |
+| **内建真值源** | `library/builtin/scalars.jni`（`Slice<T>` 去 `swap`，新增 `MutSlice<T>` 含 `swap`/`slice_mut`/`split_at_mut(disjoint_pair="true")`/`as_slice`/`index_place`/`index_mut_place`；`[N]T.as_mut_slice -> mut []T`；`char.encode_utf8(self, dst: mut []u8)`）、`vec.jni`（`as_mut_slice -> mut []T`）、`arena.jni`（`arena(mut) []T.get_mut -> mut []T ! ArenaError`） | 运行 `grammar-sync`、`builtin-sync`、`diag-sync`、`attr-sync` |
+| **编译器前端与语义** | `core/ast.ts`（`TypeSlice.mutable?: boolean`）、`frontend/rd_parser.ts`（`parseBaseType`、LL(3) `FnTypeParam` `:877`、拒 `new mut []T`）、`sema/types.ts`（`showType`/`typeKey`/`implEntityKey`/`layoutInstKey` 带 `mutable` 位）、`sema/predicates.ts`（`IsExclusiveView` 及复合传染）、`sema/builtin_sync.ts`、`verify/decl_check/{compat,bounds,member_access,call_sig,check,decl_index}.ts`（含泛型实参 `¬IsExclusiveView` → `E0515`、`impl Ext for []T` 仅限只读 `self` 回退）、`frontend/blueprint_signature.ts` | 支持 `mut []T`、`mut []T ⪯ []T` 单向降级、`new stack` 产出 `mut []T`、关闭 `D370` |
+| **所有权检查器** | `verify/ownership_checker.ts`、`verify/borrow_cfg/`（及 `FlowImpl`/`FlowContract` 序列化） | 实现**双轨 `Origin` + `Loan`（`loan:x@seq`）**与 §3.3 规则 3 全 16 条流向表、`reborrowParams` 跨函数/跨模块边、后代转移 `cur = t`、统一调用点原则 `Q3=3A`（含 `mut dyn` 拉齐与 `IsExclusiveView(paramTy)` 预约触发）；按 §3.3 规则 5 完整迁移 4 项非切片职责并撤销独占视图 S4a，然后**整块删除 `!ro`、`!ef`、`retRo`/`destsRo`/`retEf`/`destsEf` 及 `as_mut_slice` `rootPath` 特判**；关闭 `D367`、`D369`、`AF1` |
+| **后端与 `jrt` / `arena_rt`** | `backend/js/gen.ts`、`runtime/jrt.ts`、`runtime/arena_rt.ts` | `P38-1`：`jrt.ts` 新增 `split_at_mut`/`slice_mut` 与带 `mutable` 位 `recvNode` 分派；`arena_rt.ts` 落 `slice_mut_count`/`active_slice_muts`（`Q13=A`）。`P38-2`：`jrt.ts` 落地独占借用标签栈与 `EXCLUSIVE_VIOLATION`（`Q16`）并接入 `E46` 与 `fuzz` |
+| **形式化预言机（`E42`）** | `formal/JennyCore/Predicates.lean` + `formal/vectors/f1_predicates.json` | 随 `P38-2` 新增 `mut []T` / `IsExclusiveView` 谓词行与组合矩阵格（`P38-1` 期间按 SOP 暂登 `FMxx` 再清零） |
+| **全仓语料与代码迁移** | ① `compiler/tests/spec_corpus/`：**42 处 / 34 文件** `mut <id>: []`、43 处 `new stack`、45 处 `arena(mut) []`、106 文件 `as_slice`/`as_mut_slice`、**15 处 `impl ... for []T`**（逐条区分重绑头 `mut self` 如 `E0106-N4` 与写元素 `mut self`）；② 语料外：**89 处** `mut <id>: []`（覆盖 `library/`、`compiler/tests/runtime/`、`benchmarks/` 16 个文件 + 规范卷）；③ `docs/design/specs/tests/{35_k0_axiom_examples,regression_catalog}.md` | **`P38-1` 强制留痕**：统计迁移中被词法锁迫使新增内层块的精确处数（`Q14`）；`P38-2` 补四张微矩阵全量正反例 + `Q01`–`Q13` 留出探针双轨（`mut []T` + `mut dyn`）锁死 |
+| **`std` 接口清单同步（`P38-1` 必交）** | [`docs/plan/2026-12-01_std_modules_and_interfaces_plan.md`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) `v2` → `v3` | 同步改写 **18 个签名**为 `mut []T`：`std.slice`（`reverse`/`rotate_left`/`rotate_right`/`fill`/`copy_from_slice`/`sort_unstable*`/`sort*`）、`std.rand`（`Rng.fill_bytes`/`shuffle`）、`std.codec.{hex,base64}`（`encode_into`/`decode_into`）、`std.codec.varint`（`encode_u64`）、`std.io`（`Read.read(mut self, buf: mut []u8)`）；明确 `split_at_mut` 归内建 `MutSlice<T>`、`split_first_mut`/`chunks_mut` 归 `std.slice` 纯库函数 |
 
-### 7.2 建议实施拆分（2～3 单串行，零中间撕裂态）
-1. **`P38-1`（规范、真值源与核心语法/类型/检查器主切换）**：同批切换规范卷、`next/00` + `library/builtin/*.jni` 生成物、`rd_parser`/`decl_check`/`ownership_checker`/`jrt` 与存量语料迁移，关闭 `D367`、`AF1`，全量门禁 `regress --full --with-cli` 46/46 通过；
-2. **`P38-2`（`split_at_mut` 兄弟组精细检查、四张微矩阵全量正反例锁与形式化 `E42` 同步）**：补齐 `mut []T` 跨模块/别名/可空/窄化/闭包/扩展 Trait 五维留出级语料，`formal/` 同步清零 `formal_lags`，更新 `jenny-coding` Skill；
-3. **与当前红牌清障的并行关系**：`P-38` 评审与拍板期间，可**完全并行**推进 `D352`～`D358`（`jrt` 故障拆除 + 退役 `T19`）与 `D359`～`D362`（控制流消费与 `gen.ts`）；`P38-1`/`2` 合入后再跑 `S2.8-Z` 正式升格、`v0.2` 规范归档净版重写与 `std` Wave 1A！
+### 7.2 建议实施拆分（2 单串行，零中间撕裂态）
+1. **`P38-1`（规范、真值源、双轨令牌主引擎、全仓迁移与 `std` 清单同步）**：
+   - 同批切换规范卷、`next/00`/`08`/`09` + `library/builtin/*.jni` 生成物、`rd_parser`（LL(3)）/`decl_check`（`¬IsExclusiveView`）/`ownership_checker`（双轨 `Origin`+`Loan`、16 类流向表、同批修 `mut dyn`、`I-Disjoint`、迁出 4 项非切片职责、删 `!ro`/`!ef`）/`arena_rt`（`active_slice_muts`）/`jrt` 基础原语、全仓语料与 16 个库/测试/基准文件迁移、[`std` 接口清单](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) 18 签名同步；
+   - 关闭 `D367`、`D369`、`D370`、`AF1`；在任务日志记录词法锁迫加内层块的实测处数（`Q14`）；全量门禁 `regress --full --with-cli` 全绿；
+2. **`P38-2`（`jrt` 独占标签栈预言机、四张微矩阵留出级全锁与形式化 `E42` 同步）**：
+   - 落地 `jrt` 独占借用标签栈与 `EXCLUSIVE_VIOLATION`（`next/08`、`E46`、`fuzz`，`Q16`）；
+   - 将附录 A 16 个红队探针改写为 `mut []T` + `mut dyn` 双轨回归锁（含 `Q01`～`Q13` 全部反例与 `Q06` `split_at_mut` 解构正例），补齐四张微矩阵全量用例；
+   - 同步 `formal/` 清零 `formal_lags`，同步刷新 `.agents/skills/jenny-coding/SKILL.md` 与 `benchmarks/eval/jenny_syntax_card.md`；
+3. **与当前红牌清障及 `S2.8-Z` 的排期衔接（见 `Q8`）**：
+   - `P-38` 复核与拍板期间，完全并行推进 `B-20261203-wave3-red-major-cleanup`（`D352`～`D362` + 退役 `T19`）；
+   - `P38-1`/`2` 抢在 `S2.8-Z`（`next/04`/`next/07` 正是 P-38 触点）、`v0.2` 净版规范 `Spec-Clean` 与 `std` Wave 1A 之前落地；若清障完成时 `P-38` 仍在实施中，**不**给 `D367`/`D369`/`D370` 打临时补丁，而是正式申请延期至 `P38-1` 结构性关闭。
 
 ### 7.3 回测反查（按 `regression_catalog.md` §2）
-- 触及位置：`core/01 §1.4/§2`、`core/02 §2.1/§3.5/§4`、`core/03 §1.1/§2/§3.1–§3.7`、`next/00`、`next/01 §1.2/§4.3`、`next/04 §6.6`、`next/07 §2`、`next/10`；
+- 触及位置：`core/01 §1.4/§2`、`core/02 §2.1/§3.5/§4`、`core/03 §1.1/§2/§3.1–§3.7`、`next/00`、`next/01 §1.2/§4.3`、`next/04 §3.1/§4/§6.6`、`next/07 §2`、`next/08`、`next/09`、`next/10`；
 - 对应必回测公理：`A1`、`A2`、`A3`、`A4`、`A5`、`A6`、`A8`、`A9`、`A10`、`A12`、`A13`；
 - 对应必回测套件：`E1`、`E2`、`E3`、`E4`–`E10`、`E12`–`E16`（含 `E16x`）、`E18`、`E20`、`E23`、`E24`、`E25`、`E26`、`E27`–`E29`、`E32`–`E34`、`E42`、`E46`。
 
 ---
 
-## 8. 待用户裁定项（`P38-Q1`～`Q8`，集中一次拍板）
+## 8. 待用户裁定项（`P38-Q1`～`Q16`，集中一次拍板）
 
 | 编号 | 议题 | 选项 | 建议 |
 | :--- | :--- | :--- | :--- |
-| **`P38-Q1`** | 可变切片的语法记号 | **A（推荐）**：**`mut []T`**（可空 `mut []? T`，与 `mut dyn Trait` 100% 同构；`FnTypeParam` 中 `fn(mut []T)` 优先按类型解析，同 `fn(mut dyn Show)`）<br>**B**：`[mut]T`（可空 `[mut]? T`，`FnTypeParam` 零特判，但易与定长数组 `[N]T` 视觉混淆，与 `mut dyn` 不对称） | **选 A** |
-| **`P38-Q2`** | 只读 `[]T` 是否彻底取消宿主权限跟随（即 `var s: []i64 = v.as_slice(); s[0] = 9` 永远报 `E0106`） | **A（推荐）**：**是**，彻底废除 `!ro` 与 `AF1` 摩擦，任何 `[]T` 恒只读<br>**B**：保留兼容过渡期 | **选 A**（本提案核心意义所在） |
-| **`P38-Q3`** | 传参给 `fn sort(s: mut []T)` 时调用点要不要写 `mut` | **A（推荐）**：**不强制写 `mut`**——直接写 `sort(m)` / `sort(v.as_mut_slice())`（类型 `mut []T` 与 `.as_mut_slice()` 已显式表达可变借用，零 `rootPath` 特判；仅形参声明 `mut s: mut []T` 重绑切片头时调用点写 `mut m`）<br>**B**：强制写 `sort(mut m)` / `sort(mut v.as_mut_slice())`（保留 `as_mut_slice` 的 `rootPath` 临时穿透特判） | **选 A** |
-| **`P38-Q4`** | `mut []T` 能否作为 `struct` / `enum` 字段（元组 `(mut []T, mut []T)` 必放行以支撑 `split_at_mut`） | **A（推荐）**：**首版仅允许元组（支撑 `split_at_mut`），禁止 `mut []T` 进 `struct` / `enum` / `[N]T` 字段（报 `E0203`）**——极大收窄独占视图传染面，待 `std` 实测确有需求再放开<br>**B**：放开 `struct` / `enum` 字段并整结构传染 `IsExclusiveView` 独占锁 | **选 A**（极简收敛，防结构体嵌套独占锁爆炸） |
-| **`P38-Q5`** | `m: mut []T` 上的区间下标 `m[i..j]` 返回类型 | **A（推荐）**：**全部区间下标 `v[i..j]` / `a[i..j]` / `s[i..j]` / `m[i..j]` 一律只读返回 `[]T`**；可变子切片显式写 `m.slice_mut(start, len)` 或 `m.slice_range_mut(i..j)`（彻底消除下标隐式拿独占锁的歧义）<br>**B**：`m[i..j]` 对 `mut []T` 返回 `mut []T`，对 `Vec`/`[N]T`/`[]T` 返回 `[]T` | **选 A**（或同步提供 `m.slice_mut` 与 `m.slice_range_mut` 兼顾区间语法） |
-| **`P38-Q6`** | 用户扩展 Trait：`impl Ext for []T` 的只读方法能否在 `m: mut []T` 上直接点调用 | **A（推荐）**：**允许**——`mut []T` 经单向降级可调用 `[]T` 上的所有只读 `self` 方法（含内建方法与扩展 Trait 只读方法），`mut []T` 专属 `impl` 优先；避免 `std.slice` 把每个只读方法写两遍<br>**B**：严格不回退，要求显式写 `m.as_slice().ext_fn()` | **选 A** |
-| **`P38-Q7`** | 可空可变切片的单向降级 `mut []? T ⪯ []? T` | **A（推荐）**：**允许**（与 `S ⪯ T ⇒ S? ⪯ T?` 的 `core/01 §1.4` 通用规则一致）<br>**B**：禁止，须先窄化再降级 | **选 A** |
-| **`P38-Q8`** | 与 Wave 3 `S2.8-Z` 及 `std` Wave 1A 的排期衔接 | **A（推荐）**：**抢在 `S2.8-Z` 正式升格、`v0.2` 净版规范 `Spec-Clean` 与 `std` Wave 1A 之前落地 `P-38`**（并行推进 `D352`～`D362` 红牌清障），一次性把净版规范与标准库建在显式 `[]T` / `mut []T` 地基上<br>**B**：先按旧 `[]T` 补 `D367` 方案 A 升格 `S2.8-Z`，`P-38` 推迟至 `v0.3` | **选 A**（现在是成本最低的唯一黄金窗口） |
+| **`P38-Q1`** | 可变切片的语法记号 | **A（推荐）**：**`mut []T`**（可空 `mut []? T`，与 `mut dyn Trait` 同构；`FnTypeParam` 用 LL(3) 区分 `mut []` 与 `mut [N]`；禁 `new mut []T`）<br>**B**：`[mut]T`（可空 `[mut]? T`，易与定长数组 `[N]T` 混淆，与 `mut dyn` 不对称） | **选 A**（评审同意） |
+| **`P38-Q2`** | 只读 `[]T` 彻底取消宿主权限跟随（同批切换，零过渡期） | **A（唯一合法选项）**：**确认彻底废除 `!ro` 与 `AF1` 摩擦**，任何 `[]T` 恒只读，按铁律 3 同批切换全仓（`v1` 选项 B 与铁律 3 冲突已删除） | **确认 A**（评审同意） |
+| **`P38-Q3`** | 调用点 `mut` 统一原则与 `mut dyn` 对齐 | **A（推荐）**：**调用点 `mut` ⇔ 形参 `ParamMode mut` 或从非独占位置隐式擦除为 `mut dyn`**；已有独占视图值（`mut []T` 及同批拉齐的已擦除 `mut dyn` 值）直接传给同类形参**不写 `mut`**（`sort(m)`、`sort(v.as_mut_slice())`、`use_dyn(d)`）；调用点独占预约由 `IsExclusiveView(paramTy)` 与 `ParamMode mut` 共同触发<br>**B**：强制写 `sort(mut m)` / `sort(mut v.as_mut_slice())`（保留 `as_mut_slice` `rootPath` 特判） | **选 A**（评审有条件同意，已满足全部条件） |
+| **`P38-Q4`** | `mut []T`（及 `IsExclusiveView`）能否作 `struct`/`enum`/`[N]T` 字段 | **A（推荐）**：**首版仅允许元组（支撑 `split_at_mut`），禁止进 `struct`/`enum`/`[N]T` 字段（报 `E0203`）**；复合类型传染 `IsExclusiveView`，复制即独占重借（规范写明与只读 `[]T` 字段不对称的理由）<br>**B**：开放 `struct`/`enum` 字段并整结构传染独占锁 | **选 A**（评审同意） |
+| **`P38-Q5`** | `m: mut []T` 上的区间下标 `m[i..j]` 与可变子切片原语 | **A（推荐）**：**全部区间下标一律只读返回 `[]T`**；首版仅提供显式 `m.slice_mut(start, len) -> mut []T`（不设 `slice_range_mut`）<br>**B**：`m[i..j]` 对 `mut []T` 返回 `mut []T` | **选 A**（评审同意） |
+| **`P38-Q6`** | 用户扩展 Trait `impl Ext for []T` 在 `m: mut []T` 上的点调用回退 | **A（推荐）**：**允许且仅限只读 `self` 方法回退**（`mut []T` 专属 `impl` 优先；**`impl Ext for []T` 的 `mut self` 重绑头方法绝不回退**）<br>**B**：严格不回退，要求显式 `m.as_slice().ext_fn()` | **选 A**（评审同意） |
+| **`P38-Q7`** | 可空可变切片单向降级 `mut []? T ⪯ []? T` | **A（推荐）**：**允许**（与 `S ⪯ T ⇒ S? ⪯ T?` 一致）<br>**B**：禁止，须先窄化再降级 | **选 A**（评审同意） |
+| **`P38-Q8`** | 与 `S2.8-Z`、`Spec-Clean`、`std` Wave 1A 的排期衔接 | **A（推荐）**：**复核通过后抢在 `S2.8-Z`、`Spec-Clean`、`std` Wave 1A 之前落地 `P-38`**（并行推进 `D352`～`D362` 清障）；若清障先结束则正式申请延期 `D367`/`D369`/`D370` 至 `P38-1` 关闭，不打临时补丁<br>**B**：先补临时补丁升格 `S2.8-Z`，`P-38` 延至 `v0.3` | **选 A**（评审同意） |
+| **`P38-Q9`** | **双轨令牌模型（`Origin` + `Loan`）与同批修 `mut dyn`（`D369`）** | **A（推荐）**：**采纳存储 `Origin` + 借链 `loan:x@seq` 双轨模型与 §3.3 规则 3 全 16 条流向表，同批将 `core/03 §3.1` 第 2 条 `mut dyn` 转发改为独占重借，一并关闭 `D369`**<br>**B**：仅用于 `mut []T`，`D369` 另案处理（两套独占视图分裂） | **选 A**（评审建议） |
+| **`P38-Q10`** | **独占视图能否作泛型类型实参（`D370`）** | **A（推荐）**：**首版禁止 `IsExclusiveView` 作任何泛型类型实参（隐式 `¬IsExclusiveView`，报 `E0515`），`mut dyn` 同批适用关闭 `D370`**；函数类型形参 `fn(mut []T)` 不受限<br>**B**：允许作泛型实参并引入泛型形参线性/仿射限定符（复杂度大增） | **选 A**（评审建议） |
+| **`P38-Q11`** | **独占视图在绑定间流动是重借还是移动** | **A（推荐）**：**默认独占重借 + 借链后代回写当前绑定 `cur = t` 按转移处理（`t` 置 `Moved`、`cur` 继承存储源并释放旧 `loan:cur`，放行经典游标推进循环）**<br>**B**：一律按移动处理（与 `D114` `own` 空操作冲突） | **选 A**（评审建议） |
+| **`P38-Q12`** | **撤销 S4a 对独占视图分量的只读化与解构绑定可写性** | **A（推荐）**：**撤销 S4a 对独占视图分量的只读化**，令 `val (l, r) = m.split_at_mut(k)` 中 `l`/`r` 按类型天然可写元素（`l[0] = 10` 合法），重绑头才需 `var`<br>**B**：保留 S4a（将导致 `split_at_mut` 解构不可用） | **选 A**（评审建议） |
+| **`P38-Q13`** | **`arena(mut) []T.get_mut()` 返回值是否为一等 `mut []T`** | **A（推荐）**：**是**——在 `JnArenaHeader` 对称增补 `slice_mut_count` + `active_slice_muts: (ptr, byte_len)`（与现有 `active_slice_reads` 同构），`get_mut()?` 整段登记独占锁并返回一等 `mut []T`，此路径退役 `E0325`<br>**B**：保留 `E0325`，改为按借链来源追踪是否源自 arena（同类型能力分裂） | **选 A**（已核实 `next/04 §3.1` 具备 `active_slice_reads` 现成结构） |
+| **`P38-Q14`** | **独占锁寿命口径** | **A（推荐）**：**首版维持词法块级锁**（对齐 `core/02` 附录 A），改进 `E0106`/`E0202` 诊断提示内层块写法；要求 `P38-1` 实测统计语料迁移中被逼加内层块的精确处数，作为后续是否追认末次使用的实证依据<br>**B**：本案同步改推末次使用放宽（扩大提案与检查器重构面） | **选 A**（评审建议） |
+| **`P38-Q15`** | **`own` 作用于 `mut []T`** | **A（推荐）**：**沿用 `D114`：`W0203` 空操作，按独占重借传参**<br>**B**：改为错误 `E0205` | **选 A**（评审建议） |
+| **`P38-Q16`** | **`jrt` 独占违例预言机与新故障码** | **A（推荐）**：**采纳 `jrt` 独占借用标签栈与新故障码 `EXCLUSIVE_VIOLATION`**（写入 `next/08`，随 `P38-2` 交付并纳入 `E46` 与 `fuzz`）<br>**B**：暂不加运行期独占检测（`Q01d` 类违例在 `jrt` 与 fuzz 中仍盲区） | **选 A**（评审建议） |
 
 ---
 
@@ -495,3 +590,45 @@ pub fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
 ### A.9 `v2` 修订对账要求
 
 `v2` 须附对账表，逐条说明 B1–B2、M1–M7、m1–m9 怎么处理；定点复核时，探针目录中的 Q01、Q01c、Q01d、Q02、Q04、Q05、Q11 改写为 `mut []T` 版，与 `mut dyn` 版一起作为留出反例，落地后应全部报错（`E0106` / `E0202` / `E0515`）；Q06 改写为 `split_at_mut` 解构正例。
+
+---
+
+## 附录 B：v2 修订逐项对账表（agy-code，2026-12-04）
+
+> **说明**：本表逐条回应[附录 A](#附录-a独立红队评审报告claude-acceptance2026-12-03) 全部发现（**2 Blocker + 7 Major + 9 Minor + A.7 微矩阵核查 + 基线缺陷登记**），附录 A 原文一字未改完整保留。实测检出的基线既有 `mut dyn` 漏洞已按台账领号规则登记为 [`D369`](../../../ledger/compiler.md#d369) 与 [`D370`](../../../ledger/compiler.md#d370)。
+
+### B.1 Blocker / Major / Minor 逐项闭环
+
+| 编号 | 级别 | 附录 A 发现摘要 | `v2` 修订位置与落盘内容 | 状态 |
+| :--- | :-: | :--- | :--- | :-: |
+| **B1** | Blocker | 独占性缺少承载者（`mut dyn` 基线 6 处漏洞，`Origin` 拍平 + `core/03 §3.1` 按值转发；缺流向表与 `FlowImpl`/`FlowContract` 重借边） | **§3.3 规则 0 + 规则 3 + §7.1 + `P38-Q9`**：① 确立存储 `Origin` 与借链令牌 `Loan`（`loan:x@seq`）双轨模型，`exclusiveHit` 与 `FrozenByView` 同时检查两轨；② 写出覆盖绑定/降级/重借/赋值/后代转移/元组字面量/调用三态/泛型/`return`+`FlowImpl`+`FlowContract`（`reborrowParams`）/闭包捕获/`dyn` 转发/合流/窄化/`for` 的完整 **16 行流向分类表**；③ 同批修订 `core/03 §3.1` 第 2 条，将 `mut dyn` 转发改为独占重借；④ 基线既有漏洞已登 [`D369`](../../../ledger/compiler.md#d369) | 已闭环 |
+| **B2** | Blocker | 写权随类型走 + 泛型替换可复制独占视图（`Q02`/`Q08`/`Q11`） | **§3.2 第 2 条 + 微矩阵 2 + §7.1 + `P38-Q10`**：禁止 `IsExclusiveView`（`mut []T`、`mut dyn` 及含其复合类型）作任何泛型类型实参（隐式约束 `¬IsExclusiveView`，一律报 **`E0515`**）；函数类型形参 `fn(mut []T)` 不受限；同步改写 `Eq`/`Ord`/`Hash` 口径（`mut []T` 不声明泛型 `Eq`/`Ord`/`Hash`，直比经 `mut []T ⪯ []T` 降级）；基线既有漏洞已登 [`D370`](../../../ledger/compiler.md#d370) | 已闭环 |
+| **M1** | Major | 借链与存储 `Origin` 混用致 `E0207`/`E0203` 误拒（`head()` 与 `cur = t` 游标推进循环） | **§3.3 规则 0 + 规则 3 #4/#5 + 微矩阵 3 + §6 #14/#15 + `P38-Q11`**：① `Loan` 令牌严格排除在 `E0207`/`E0328`/`E0203` 之外，出借绑定死亡时 `loan:` 失效而存储 `Origin` 继续锁宿主；② 规则 3 #4/#5 建立通用替换与后代回写转移规则（`cur = t` 将 `t` 置 `Moved`、`cur` 继承存储源并剥除旧 `loan:cur`，放行经典 `while` 拆游标循环） | 已闭环 |
+| **M2** | Major | `splitGroup` 欠定义且多余；不解构 `g(t.p0, t.p1)` 未定；`next/09` 元数据未登记 | **§3.3 规则 4 + §4.1 + §7.1**：① 彻底删除 `splitGroup`，以 **`I-Disjoint` 不变式**（内建 `split_at_mut` `requires` + 元组字面量同级预约）统一支撑，纯库包装函数自动健全；② 写明首版 `g(t.p0, t.p1)` 须先解构 `val (l, r) = t`（否则按根 `t` 保守报 `E0106`）；③ 在 `next/09` 登记 `@builtin(..., disjoint_pair = "true")` | 已闭环 |
+| **M3** | Major | `!ro`/`!ef` 删除清单不全（漏 4 项非切片职责、`isMutableViewTy` 含 `dyn`），且 S4a 与 `split_at_mut` 解构冲突（`Q06`/`Q12`），缺 `[]T` vs `mut []T` 结构字段不对称理由 | **§3.3 规则 5（完整 7 行迁移表）+ §3.2 第 3 条 + §3.3 规则 4 + `P38-Q12`**：① 显式门控 `!ro`/`!ef` 删除于 B1 借链令牌之后；② 逐项迁出 `checkOriginWritable` 4 项非切片职责并收窄 `isMutableViewTy` 仅认 `IsExclusiveView`；③ 撤销 S4a 对独占视图分量的只读化，明确写元素随类型、重绑头需 `var`；④ 补写 `struct` 允许 `[]T`（`Q09`）而首版禁 `mut []T` 的设计理由 | 已闭环 |
+| **M4** | Major | `Q3=3A` 与 `mut dyn` 现行调用点规则相反（`Q03`）；`arena(mut) []T` 派生 `mut []T` 成二等值 | **§3.3 规则 2 + `P38-Q3` + `P38-Q13`**：① 确立全语言统一调用点原则（调用点 `mut` ⇔ `ParamMode mut` 或从非独占位置隐式擦除至 `mut dyn`），同批拉齐已擦除 `mut dyn` 值不写 `mut`，预约由 `IsExclusiveView(paramTy)` 共同触发；② 核查 `next/04 §3.1` 既有 `active_slice_reads` 后，`Q13` 推荐方案 A 在 `JnArenaHeader` 对称增补 `slice_mut_count`/`active_slice_muts`，使 `get_mut()?` 返回真正一等 `mut []T` 并退役此路径 `E0325` | 已闭环 |
+| **M5** | Major | 词法寿命锁 + 无 `drop` 导致摩擦上升，提案未量化 | **§1.2 第 4 条 + §2 A 维度 + §7.1/§7.2 + `P38-Q14`**：如实量化内层块摩擦代价，首版维持词法锁（对齐 `core/02` 附录 A），改进 `E0106`/`E0202` 诊断提示，并将“`P38-1` 实测统计语料迁移中被逼加内层块的精确处数”定为强制留痕项 | 已闭环 |
+| **M6** | Major | `jrt` 无法独立检出独占违例（`Q01d` 静默无故障，威胁 C99 `restrict` 预言机） | **§2 B/C 维度 + §4.2 + 四张微矩阵 `jrt` 列 + §7.2 + `P38-Q16`**：设计 `jrt` 独占借用标签栈与新故障码 **`EXCLUSIVE_VIOLATION`**（登记 `next/08`，随 `P38-2` 交付并纳入 `E46` 与 `fuzz`） | 已闭环 |
+| **M7** | Major | 影响面低估（漏语料外 89 处、15 处 `impl for []T` 分裂、`std` 18 签名迁移清单） | **§1.2 第 5 条 + §7.1/§7.2**：补全语料外 89 处（16 个库/测试/基准文件 + 规范卷）、15 处 `impl ... for []T` 两类分裂迁移、0 处 `fn(mut []` 确认，以及 [`std` 接口清单 `v2`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) 全部 18 签名 + `char.encode_utf8` 明细，明确清单升版与 `split_first_mut`/`chunks_mut` 归属为 `P38-1` 必交项 | 已闭环 |
+| **m1** | Minor | `cur = cur[1..]` 不能解析（`Q07b` `E0105`） | **§3.1 第 6 条 + §6 #12**：已改为 `cur = cur[1..cur.len()]`（或 `cur.slice(1, cur.len() - 1)`） | 已闭环 |
+| **m2** | Minor | 微矩阵 1 `own s: mut []T` 规则未定 | **§3.3 规则 3 #10 + 微矩阵 1 + `P38-Q15`**：明确沿用 `D114`，`W0203` 空操作，语义同调用期独占重借 | 已闭环 |
+| **m3** | Minor | 四张微矩阵存在 4 处“—”空白格 | **§5 四张微矩阵**：已清零全部空白格（矩阵 1 `own` 列 2 格、矩阵 2 泛型约束 `jrt` 列、矩阵 4 可见性 `jrt` 列均已填实） | 已闭环 |
+| **m4** | Minor | `Q2` 选项 B（过渡期）与铁律 3 冲突 | **§8 `P38-Q2`**：已删除选项 B，只保留铁律 3 同批切换确认项 | 已闭环 |
+| **m5** | Minor | 未写 `IsExclusiveView` 对元组/可空/错误联合传染及复合值复制=重借 | **§3.2 第 1 条 + §3.3 规则 3 #1**：已完整补写传染定义与复合值复制即独占重借规则 | 已闭环 |
+| **m6** | Minor | `FnTypeParam` 需 LL(3) 区分 `mut []` vs `mut [N]`；禁 `new mut []T`；键位须带 `mutable` 位 | **§3.1 第 3～5 条 + §7.1**：已全部明文规定 | 已闭环 |
+| **m7** | Minor | `E0106` 文案应区分只读写与独占借用期只读访问 | **§3.3 规则 0 第 2 条 + §7.1**：已明确在 `next/08` 文案中区分两类提示 | 已闭环 |
+| **m8** | Minor | §1.2 语料计数 41 应为 42（34 文件） | **§1.2 第 5 条 + §7.1**：已更正为 42 处 / 34 个文件 | 已闭环 |
+| **m9** | Minor | 去掉未论证可行性的 `slice_range_mut(i..j)` | **§3.3 规则 2 第 4 条 + `P38-Q5`**：已删除 `slice_range_mut`，首版仅提供 `slice_mut(start, len)` | 已闭环 |
+
+### B.2 A.7 微矩阵核查项复核摘要
+
+- **矩阵 1**：补充借链令牌与 `Q3=3A` 原则；写方法接收者按类型 `mut []T` 预约；`Q6` 回退显式限定为只读 `self` 方法（`mut self` 绝不回退）；`own` 列全部定规且无空白。
+- **矩阵 2**：窄化带 `loan:opt`；错误传播双轨取并 + `arena(mut) []T` `Q13=A`；`dyn` 转发改为独占重借；泛型实参禁 `IsExclusiveView`（`E0515`）并改写 `Eq`/`Ord`/`Hash`；`impl` 键带 `mutable` 位。
+- **矩阵 3**：`val` 解构撤销 S4a 并改为 `I-Disjoint`；`for` 绑定带 `loan:m`；块出口 `Locals(B)` 显式排除 `Loan` 仅查存储 `Origin`。
+- **矩阵 4**：跨模块经 `FlowContract` 传递 `reborrowParams`；补实可见性行 `jrt` 列。
+- **四矩阵共性**：全量 `jrt` 列接入 `EXCLUSIVE_VIOLATION`（`P38-2`）。
+
+### B.3 A.9 留出探针与基线缺陷闭环说明
+
+- 基线既有 `mut dyn` 漏洞已独立登记 [`D369`](../../../ledger/compiler.md#d369)（探针 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05`）与 [`D370`](../../../ledger/compiler.md#d370)（探针 `Q02`/`Q08`/`Q11`），未修改任何现行规范卷、真值源、生成物、编译器源码或回归语料；
+- `P38-2` 将把探针目录中 `Q01`/`Q01c`/`Q01d`/`Q02`/`Q04`/`Q05`/`Q11` 的 `mut []T` 版与 `mut dyn` 版一起作为必过反例锁死，并将 `Q06` 改写为 `split_at_mut` 解构正例。

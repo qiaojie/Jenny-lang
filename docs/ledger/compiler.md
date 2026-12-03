@@ -164,6 +164,8 @@
 | [**D366**](#d366) | 非 BMP 裸字符字面量（`'🦀'`）被词法 `scanChar` 按 UTF-16 码元计数，误报 `E0105`“字符字面量必须恰好 1 个字符（实得 2 个）”，转义写法 `'\u{1F980}'` 则合法 | `T-20261202-builtin-prep-2` 实施日志告知项第 3 条；验收探针 `baseline_gap_d366_non_bmp_char_literal.jn` 复现（[报告](../tests/2026-12-03_builtin_prep_2_acceptance.md)） | frontend/lexer.ts `scanChar` | 🟡 Minor | 开放 | 待排期（基线既有，与 `D170`/`BG2` 根因独立） |
 | [**D367**](#d367) | 只读切片形参与 `mut` 切片形参同源别名传入同一调用（`val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`），被调方内 `r[0].as_slice()` 元素视图存活期经 `s[0] = …` 覆写元素：`check` 零诊断，`jrt` 报 `[STALE_REF]`（被调方按形参互不别名分析，调用点不按 `Origin` 判两切片实参别名） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d367_param_slices_alias.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | verify/ownership_checker.ts 调用点实参排他（`borrowRoots` / 视图实参 `Origin` 重叠）+ core/02 §3.5 / D233 口径 | 🔴 Major | 开放 | 待裁定后排期（基线既有，与 `D335`/`D337` 过程内 `elemFrozen` 根因独立；涉及 `D233` Q1=A 多切片口径，需用户裁定调用点规则） |
 | [**D368**](#d368) | 用户类型同时声明 `@operator("[]")` 与 `@operator("[]=")` 时，复合赋值 `s[0] += 2` 运行期不回写（`check` 零诊断，`jrt` 执行后 `s[0]` 仍为原值；直接赋值 `s[0] = 5` 正常） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d368_user_index_op_compound_assign.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | backend/js/gen.ts 复合赋值对用户下标算符左值的降级 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D338` 只读下标静态检查根因独立） |
+| [**D369**](#d369) | `mut dyn Trait` 独占锁仅锁宿主不锁独占视图绑定自身（`Origin` 拍平 + `core/03 §3.1` 第 2 条按值转发）：经 `mut dyn` 派生只读视图再写、复制 `mut dyn`、跨函数返回转发或闭包捕获转发均 `check` 零诊断，`jrt` 触发 `[STALE_REF]`（并发双独占写更无故障漏过 `jrt`） | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B1](../design/specs/proposal/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)），基线探针 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05`（`develop` `62df1396` 实测） | verify/ownership_checker.ts（`originOf` 拍平、`exclusiveHit`、闭包/`FlowImpl`）+ core/03 §3.1 第 2 条 | 🔴 Major | 开放 | 待随 `P-38` 同批根治（借链令牌 `loan:x@seq` 与流向表；`P38-Q9`） |
+| [**D370**](#d370) | 泛型形参 `U` 接受 `mut dyn Trait` 实参（隐式推断或显式 `id<mut dyn Tm>`）时，泛型体内对只读形参 `u: U` 的合法多用（`f(u, u)`、`return u`）在实例化后复制出多份并发独占视图：`check` 零诊断，`jrt` 触发 `[STALE_REF]` | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)），基线探针 `Q02`/`Q08`/`Q11`（`develop` `62df1396` 实测） | verify/decl_check（泛型实参 `IsExclusiveView` 检查）+ next/01 泛型实参隐式约束 | 🔴 Major | 开放 | 待随 `P-38` 同批根治（禁 `IsExclusiveView` 作泛型实参报 `E0515`；`P38-Q10`） |
 
 ## 条目详情
 
@@ -2359,6 +2361,37 @@
 - **修法 / 关闭条件**：复合赋值左值为用户下标算符时按 `s.[]=(i, s.[](i) op v)` 降级（下标表达式只求值一次）；补执行正例（`+=`、`-=`、字段复合赋值不适用时的诊断）
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-3` 独立验收检出；基线既有，与 `D338` 只读下标静态检查根因独立；经 `ledger_seq.ts alloc D 2` 领号 `D368`）
+
+### D369
+
+> **`mut dyn Trait` 独占锁只锁宿主不锁独占视图绑定自身（拍平 `Origin` + 按值转发），经派生只读视图、复制、返回、闭包捕获均可绕检触发 `[STALE_REF]`**
+
+- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B1](../design/specs/proposal/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`:2670` 标识符 `originOf` 将视图直接拍平为宿主 `Origin`、`:3462` `exclusiveHit` 仅按宿主命中、闭包捕获与 `FlowImpl` 映射均拍平）+ 规范 [`core/03 §3.1`](../design/specs/core/03_views_and_origin.md) 第 2 条（L123 规定源已是 `mut dyn` 时“按值转发胖指针，不叠加 `PlaceRoot(d)`”）
+- **运行违例**：**是（`violation [STALE_REF]`，4 个探针 `Q01`/`Q01c`/`Q04`/`Q05` 在无 `@safe`/`@unsafe` 的纯安全代码中零诊断过检后悬垂访问；`Q01d` 并发双独占写因无释放暂未被 `jrt` 检出）**
+- **现象**：以 `val d: mut dyn Tw = outer` 为起点的 5 条通道全部 `jenny check` 零诊断：
+  1. `Q01c`（单独占视图派生只读视图后立即写）：`val ev = d.peek(); d.wipe(); ev[0]` → `[STALE_REF]`；
+  2. `Q01`（复制 `mut dyn` 绑定）：`val d2: mut dyn Tw = d; val ev = d.peek(); d2.wipe(); ev[0]` → `[STALE_REF]`；
+  3. `Q01d`（两个同源 `mut dyn` 并发写）：`val d2: mut dyn Tw = d; d.wipe(); d2.wipe()` → 违例存在但无释放，`jrt` 静默通过；
+  4. `Q04`（经函数返回拍平转发）：`fn pass(d: mut dyn Tw) -> mut dyn Tw { return d }; val d2 = pass(mut d); val ev = d2.peek(); d.wipe(); ev[0]` → `[STALE_REF]`；
+  5. `Q05`（经闭包捕获拍平转发）：`val cb = fn[d]() -> i64 { return d.wipe() }; val ev = d.peek(); cb(); ev[0]` → `[STALE_REF]`。
+- **复现**：`bash docs/tests/2026-12-03_p38_review_probes/run_probes.sh .`（其中 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05` 对应上述 5 条通道）
+- **修法 / 关闭条件**：随 `P-38`（`P38-Q9`）引入借链令牌 `loan:x@seq` 与独占视图完整流向分类表，将 `core/03 §3.1` 第 2 条 `mut dyn`“按值转发”改为独占重借，并在 `FlowImpl`/`FlowContract` 记录形参重借边；落地后 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05` 全部由 `jenny check` 报 `E0106`/`E0202`（同时 `P38-2` 落地 `jrt` 独占标签栈检出 `Q01d` 类运行期违例）
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 检出，基线既有；2026-12-04 `agy-code` 按 `ledger_seq.ts alloc D 2 --task T-20261204-p38-v2-revision` 领号登记 `D369`，拟随 `P-38` `P38-Q9` 同批根治）
+
+### D370
+
+> **`mut dyn Trait` 作为泛型实参代入只读泛型形参 `U` 时可被合法多用复制出并发独占视图，触发 `[STALE_REF]`**
+
+- **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
+- **归属**：`compiler/src/verify/decl_check/`（泛型类型实参实例化未禁止 `IsExclusiveView`）+ 规范 [`next/01`](../design/specs/next/01_generics_and_traits.md) 泛型实参隐式约束
+- **运行违例**：**是（`violation [STALE_REF]`，探针 `Q02` 与 `Q11` 均在纯安全代码中零诊断过检后悬垂访问）**
+- **现象**：泛型函数体对不透明形参 `u: U` 按“只读借用任意多次皆合法”检查（如 `fn twice<U>(f: fn(U, U) -> i64, u: U) -> i64 { return f(u, u) }` 或 `fn id<U>(x: U) -> U { return x }`）；而 `mut dyn Trait` 的写权随类型携带，实例化 `U = mut dyn Tw`（隐式推断或显式 `id<mut dyn Tm>(d)`，`Q08` 实测可解析并实例化）后，单次调用复制出两份并发可写的 `mut dyn Tw`：`both(a, b)` 内 `val ev = a.peek(); b.wipe(); ev[0]` 触发 `[STALE_REF]`。
+- **复现**：`bash docs/tests/2026-12-03_p38_review_probes/run_probes.sh .`（探针 `Q02_mutdyn_generic_dup.jn`、`Q08_generic_explicit_mut_arg.jn`、`Q11_generic_id_mutdyn.jn`）
+- **修法 / 关闭条件**：随 `P-38`（`P38-Q10`）确立泛型类型实参隐式约束 `¬IsExclusiveView`（禁止 `mut []T` 与 `mut dyn Trait` 作为泛型类型实参，含隐式推断与显式尖括号，统一报 `E0515`；`fn(mut []T)` / `fn(mut dyn Tr)` 函数类型形参位不受限）；落地后 `Q02`、`Q08`、`Q11` 均报 `E0515`
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 检出，基线既有；2026-12-04 `agy-code` 按 `ledger_seq.ts alloc D 2 --task T-20261204-p38-v2-revision` 领号登记 `D370`，拟随 `P-38` `P38-Q10` 同批根治）
 
 ## 临时措施
 
