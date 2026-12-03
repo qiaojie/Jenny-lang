@@ -13,7 +13,7 @@
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261202-builtin-prep-1 | Builtin-Prep-1：整数位指令与安全 abs（isize.unsigned_abs -> usize、旋转 u32）、浮点 IEEE 754 数学内建（修 jrt round/min/clamp）、Vec.extend_from_slice 与 D338 内建泛型约束校验（关 BG4、BG5） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-1 | [交接单](../../../handoff/T-20261202-builtin-prep-1.md) · [流水](runs/T-20261202-builtin-prep-1.md) |
 | T-20261202-builtin-prep-2 | Builtin-Prep-2：字符串 UTF-8 只读字节视图 as_bytes(!ro)/from_utf8*、BI1 方案 C 下沉 9 项高频方法、char 编解码与根治 D170（含 gen.ts forStmt 与 ArenaStr.len；关 BG2、D170） | T-20261202-builtin-prep-1 | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-builtin-prep-2 | [交接单](../../../handoff/T-20261202-builtin-prep-2.md) · [流水](runs/T-20261202-builtin-prep-2.md) |
-| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
+| T-20261202-builtin-prep-3 | Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341） | T-20261202-builtin-prep-2 | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261202-builtin-prep-3 | [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [流水](runs/T-20261202-builtin-prep-3.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,6 +27,7 @@
 | P02 | T-20261202-builtin-prep-1 | 完成 T-20261202-builtin-prep-1 第 0 步设计卡（4f4401b2），核清全部实时触点、FC-：在 T-20261202-builti | 低 | 已处理 | [issues/T-20261202-builtin-prep-1.md](issues/T-20261202-builtin-prep-1.md) | — |
 | P03 | T-20261202-builtin-prep-2 | 完成 T-20261202-builtin-prep-2 全部实现、规范与生成物同步（56 类 / 3 错误 / 50 ：Builtin-Prep-2 的全部实 | 中 | 已处理 | [issues/T-20261202-builtin-prep-2.md](issues/T-20261202-builtin-prep-2.md) | — |
 | P04 | T-20261202-builtin-prep-3 | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单完成标准第 5 条要求跑 `preflight --base origin/dev | 低 | 已处理 | [issues/T-20261202-builtin-prep-3.md](issues/T-20261202-builtin-prep-3.md) | — |
+| P05 | T-20261202-builtin-prep-3 | 验收线退回：在 compiler/tests/spec_corpus/E0202/ 补反例锁 retEf：单模块包装 fn first(r: []Vec<i64 | 低 | 待处理 | [issues/T-20261202-builtin-prep-3.md](issues/T-20261202-builtin-prep-3.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -228,6 +229,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（45/45），已推送工作分支 orch/T-20261202-builtin-prep-3。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m6s
 - **相关产出**：提交 `ff65d7ef`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-03 16:11:46 +09:00）
+
+- **做了什么**：这一单补齐了切片 swap/as_mut_slice、元素借用期间禁止经别名切片覆写（D335/D337）、定长数组切片回写、SlotBuf 槽位读写下标和切片扩展 Trait 分派，71 个独立构造的探针结果都对，门禁也全部通过。但我把“元素冻结跨函数传递”这段逻辑删掉以后，整个回归仍然全绿，说明这条新写进规范的规则没有任何用例守着，以后被改坏也不会有人发现，所以退回让实施线补 3～4 条用例，工作量很小。另外查出两个以前就有、和本单无关的问题，已登记：D367 是严重的内存安全漏洞（同一个 Vec 的只读切片和可写切片一起传进同一个函数，可能读到已释放内存），需要您定调用点规则；D368 是自定义下标类型上的 `s[0] += 2` 实际不生效。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 18m17s · 测试耗时 5m26s · Token 16.69M（in 176 / out 79.1k / think 23.6k / cache 16.33M） · $7.07 · 91 轮
+- **相关产出**：提交 `fe1c8fc5` · [docs/tests/2026-12-03_builtin_prep_3_acceptance.md](../../../tests/2026-12-03_builtin_prep_3_acceptance.md) · [docs/tests/2026-12-03_builtin_prep_3_acceptance_probes/H01_match_arm_borrow.jn](../../../tests/2026-12-03_builtin_prep_3_acceptance_probes/H01_match_arm_borrow.jn)（共 68 个探针文件） · [docs/handoff/T-20261202-builtin-prep-3.md](../../../handoff/T-20261202-builtin-prep-3.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -282,9 +289,9 @@
 
 #### T-20261202-builtin-prep-3 · Builtin-Prep-3（P-37 收官）：序列 swap/as_mut_slice（留观 AF1）、切片 elemFrozen 根治 D335/D337、[N]T 回写 D336、SlotBuf 已占用槽读写下标、arena 子切片与 D341 扩展 Trait 分派（关 BG1、BG3、BG6、D335～D338、D341）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h34m（Agent 1h30m + 测试 4m6s）
-- **累计 Token 与费用**：agy 2.33M · claude 3.59M ($2.38)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 1h58m（Agent 1h48m + 测试 9m32s）
+- **累计 Token 与费用**：agy 2.33M · claude 20.28M ($9.45)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-builtin-prep-3.md) · [交接单](../../../handoff/T-20261202-builtin-prep-3.md) · [详细流水](runs/T-20261202-builtin-prep-3.md)
 - **需你留意的任务事项（共 5 项）**：
   - 全仓 impact_scan 实测 expected_new_reject 9/9 与 expected_new_accept 5/5 与第 0 步完全一致，另在 other_change 检出 4 份原本即含错误的历史只读探针/v2.0 归档文件（widen_closure.jn、b13_closure_mut_capture.jn、u19_trait_default_self.jn、library/archive/v2.0_std/slice/sort.jn），均精确对应本单设计卡项，已透明补列至 impact-predict expected_other_change；library/builtin、library/std、benchmarks 与存量 spec_corpus 为 0 预测外变化。
