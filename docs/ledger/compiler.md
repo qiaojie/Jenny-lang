@@ -2385,7 +2385,7 @@
 > **`mut dyn Trait` 作为泛型实参代入只读泛型形参 `U` 时可被合法多用复制出并发独占视图，触发 `[STALE_REF]`**
 
 - **来源**：2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 红队评审实测检出（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)，[任务日志](../log/tasks/T-20261203-p38-mut-slice-redteam-review.md)），基线 `develop` @ `62df1396` 实测复现，与 P-38 变更无关
-- **归属**：`compiler/src/verify/decl_check/`（泛型类型实参实例化未禁止 `IsExclusiveView`）+ 规范 [`next/01`](../design/specs/next/01_generics_and_traits.md) 泛型实参隐式约束
+- **归属**：`compiler/src/verify/decl_check/`（泛型类型实参实例化未禁止 `IsExclusiveView`）+ 规范 [`next/01`](../design/specs/next/01_traits_and_generics.md) 泛型实参隐式约束
 - **运行违例**：**是（`violation [STALE_REF]`，探针 `Q02` 与 `Q11` 均在纯安全代码中零诊断过检后悬垂访问）**
 - **现象**：泛型函数体对不透明形参 `u: U` 按“只读借用任意多次皆合法”检查（如 `fn twice<U>(f: fn(U, U) -> i64, u: U) -> i64 { return f(u, u) }` 或 `fn id<U>(x: U) -> U { return x }`）；而 `mut dyn Trait` 的写权随类型携带，实例化 `U = mut dyn Tw`（隐式推断或显式 `id<mut dyn Tm>(d)`，`Q08` 实测可解析并实例化）后，单次调用复制出两份并发可写的 `mut dyn Tw`：`both(a, b)` 内 `val ev = a.peek(); b.wipe(); ev[0]` 触发 `[STALE_REF]`。
 - **复现**：`bash docs/tests/2026-12-03_p38_review_probes/run_probes.sh .`（探针 `Q02_mutdyn_generic_dup.jn`、`Q08_generic_explicit_mut_arg.jn`、`Q11_generic_id_mutdyn.jn`）
