@@ -93,3 +93,15 @@
 - **说明：** 按推荐
 - **拍板人与时间：** human，2026-12-04 18:44:11 +09:00
 - **决策单：** `docs/orchestrator/batches/B-20261204-wave3-final-red-majors/decisions/T-20261204-wave3-final-red-majors_Q1.md`
+
+## 第 0 步核对补充（claude-acceptance，2026-12-04）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 答复：D372，gcEnterMethodGuard 的 take 分支】同意保留 E18 单测，并在 E20 补 --unchecked 动态接收者用例。补充两点：(a) jrt.ts gcEnterMethodGuard 有 3 处 take→Reserve 分支（v0===null、gc fn、通用兜底），日志里要写清锁的是哪一处；(b) M1b 必须实测撤回该分支后 E20 新用例确实变红，并逐行记输出。如果实测证明 checked 和 --unchecked 两条路都到不了这个分支，就按交接单“不得留死分支”办：写出可达性分析，然后删掉这个分支，或者只保留 E18 单测锁定并写明理由，不能留一个没有任何回归覆盖的分支。
+- 【确认项 2 答复：D377】同意只修 gen.ts 和 J.compUnlinkIfMoved，不改检查器。理由：core/02 §3.1 第 4 条写明“对非拥有绑定显式写 own x，一律报 E0211”，基线检查器拒收本来就符合规范，不需要用户裁定。补充：(a) 台账 D377 只追加状态轨迹来写事实核正，并核实是 seed 180747003 还是 180747009 能复现，写准确；(b) 回归锁分两条：一条静态 E0211 负例；另一条走被拒程序进 jrt 的同一路径（与 fuzz 一致），在 gcAudit stress 下跑，作为 M6 的变红目标；(c) 再加一条被检查器接受的正例：own 形参 `own c: gc Ctrl` 原样 own 转交，在 stress 下跑，确认新加的 slot===null 分流和 compUnlinkIfMoved 清外层影子槽不会对合法程序重复清根或误清。
+- 【确认项 3 答复：D379】同意按实施 SOP §4.3 纳入本单。依据是 core/02 §3.3 第 1 类“本禁令只约束 UniqueMove 位置——SharedValue 字段读取是 retain 拷贝”，以及 core/01 元素所有权三分流里 SharedValue 一行是 retain 拷贝。补充：验收线在基线实测，元组分量 `val s = own t.p0`（t: (String, i64)）和 Vec<String> 元素 `own v[0]` 也会报 [READ_MOVED]。rt.use 分流谓词要覆盖元组 FieldExpr，也要覆盖非结构性的 Vec 下标 IndexExpr，不能限定在“结构性宿主”。探针矩阵还要补：非 drop 方法里 `own self` 下的 `own self.s`（走 rt.use），以及 drop 钩子内 `own self.s` 对照（保持 rt.take）。这几格都要纳入 M7 撤回变异。
+- 【D373 边界对齐 core/02 §3.4 第 9 条】把条件临时值的寿命延长到本轮循环体出口，判据应该是“该 IsTestExpr 的模式引入了绑定（借用绑定或 own 绑定）”，而不是 condHasIsTest 这种“条件里有 is 就算”。不引入绑定的模式（比如 `while mk() is some(_)`、`while mk() is null`）仍按第 9 条“每一轮条件求值后析构”，在循环体前 rt.tend。请补这一格的探针（带 drop 钩子、Origin 非空的临时值，循环体里改来源），并补嵌套循环、带标签 break/continue、循环体内 raise/?、--gc-fault 可恢复故障拆除下零泄漏、零 UAF 的运行回归。
+- 【D374 探针文件拆分】按 A2 落地后，docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn 整个文件在 check 阶段被拒，`jenny run` 会拒绝执行文件里全部用例。不要改这份历史探针（它属于别的任务）；请在本单 docs/tests 目录下新建拆分探针：D373/D374b/D375 正例放一个文件，D374a 的 E0211 负例单独放一个文件，用它们来证明交接单 §4 第 3 条“基线复现 100% 不再复现”。
+- 【D375 细化】只给位置形式的初值（IdentExpr/SelfExpr/FieldExpr/IndexExpr/解引用）包 OwnExpr；调用返回值这类右值初值保持 gv，不要包 own（检查器对右值上的 own 会报 W0203，gen 不应该造出这种形态）。gc_roots.ts nullifyPoints 的补登记要和 OwnExpr 分支同口径，同时覆盖 SelfExpr，不能只认 IdentExpr。补两条探针：`new heap fn[own x = s.f]`，其中 s.f 是 SharedValue 时走 D379 的 rt.use，是 UniqueMove 时预期静态报 E0214；以及 `new gc fn[own x = r]` 在 stress 审计下零残留根。
+- 【D378】改完文案后，用设计卡 §0.2 的同一条 grep 复核 compiler/src 零命中；另外 E0202 冻结报错正文（:3357/:3668，会显示成“如需提前解锁请将 h 放入内层块”）也要一起改掉。docs/design/specs/proposal/view_conversion_and_dyn_origin_proposal.md 属于提案卷，不在本单范围，不要改。
