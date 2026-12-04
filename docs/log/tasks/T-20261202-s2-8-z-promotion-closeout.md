@@ -6,7 +6,7 @@
 - **工作分支**：`orch/T-20261202-s2-8-z-promotion-closeout`
 - **对照基准**：`origin/develop`（`87f14ba1`）；本轮第 0 步起点 `HEAD`：`2237903f`
 - **执行方**：`agy-code`（实施线）
-- **当前状态**：第 0 步设计卡已完成，待核对线评审放行
+- **当前状态**：🔎 自检通过，待独立验收（实现提交 `2923fbd9`）
 
 ---
 
@@ -132,13 +132,13 @@
 
 | 编号 | 防线目标 | 触发点 / 消费点 | 预期失败关闭行为 | G4 实测登记位 |
 | :-: | :--- | :--- | :--- | :--- |
-| **FC-1** | `next/08` 真值源与 `registry.gen.ts` 零漂移 | `compiler/src/diagnostics/registry_sync.ts` `checkRegistry`（`E2`） | 手改 `next/08` 状态列后未跑 `diag-sync` 时，`diag-check` 必报 `生成物漂移` 并退出 1 | 待 G4 回填 |
-| **FC-2** | 14 个翻转编译码 + 5 个翻转运行期故障名（含 `ARENA_STALE_ACCESS`）防回退 | `compiler/tests/diagnostics/run_tests.ts`（`E11`） | 任一翻转码或翻转故障名（含 `ARENA_STALE_ACCESS`）被改回 `vnext`，或任一纯 `next/03`/`02` 条目被误翻为 `现行`，`E11` 立即 `assert.equal` 失败退出 1 | 待 G4 回填 |
-| **FC-3** | `spec_corpus` 覆盖率与状态翻转兼容 | `compiler/tools/spec_corpus.ts:642-652`（`E16`） | 覆盖率仍锁定 128/128 码，0 漏测、0 新增失败 | 待 G4 回填 |
-| **FC-4** | 三卷升格文书改动不引入 `spec_audit` 违规 | `compiler/tools/spec_audit.ts` `ZERO_DEBT_VOLUMES`（`E15`） | 修改 `next/07`/`05`/`04` 卷首后若误引入无效链接（D1）、非法码名（D2）或未决词（D5），`spec_audit.ts` 必输出 `[ZERO_DEBT]` 并退出 1 | 待 G4 回填 |
-| **FC-5** | `MEMORY.md` 体积与核心文档链接防线 | `compiler/tools/docs_audit.ts` | `MEMORY.md > 40.0 KB`、`§1 > 8.0 KB` 或出现任一失效链接即退出 1 | 待 G4 回填 |
-| **FC-6** | 撤回变异双刀实证（在导出副本执行，不碰工作区） | 导出副本 `git archive HEAD` | ① 刀 1：将 `next/08` 中已翻转编译码（如 `E0329`）改回 `vnext` 且不跑 `diag-sync`，`E2` 与 `E11` 双红；② 刀 2：将 `next/08` 中 `ARENA_STALE_ACCESS` 改回 `vnext`，`E11` 变红 | 待 G4 回填 |
-| **FC-7** | 批次独立 Fuzz 号段防撞号 + 全档位健全性零缺陷 | `docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json` + `compiler/tools/fuzz.ts` | 种子严格取自 `[1038332000, 1038333000)` 且与全局表零重叠；常规 / `--gc-audit=stress` / `--gc-fault` 三档均 `0` 健全性缺陷、`0` 审计缺陷，否则非 0 退出 | 待 G4 回填 |
+| **FC-1** | `next/08` 真值源与 `registry.gen.ts` 零漂移 | `compiler/src/diagnostics/registry_sync.ts` `checkRegistry`（`E2`） | 手改 `next/08` 状态列后未跑 `diag-sync` 时，`diag-check` 必报 `生成物漂移` 并退出 1 | ✅ `2923fbd9` 导出副本 `E2` 通过（144 码 / 28 别名 / 27 panic 名）；M1 撤回变异触发漂移退出 1 |
+| **FC-2** | 14 个翻转编译码 + 5 个翻转运行期故障名（含 `ARENA_STALE_ACCESS`）防回退 | `compiler/tests/diagnostics/run_tests.ts`（`E11`） | 任一翻转码或翻转故障名（含 `ARENA_STALE_ACCESS`）被改回 `vnext`，或任一纯 `next/03`/`02` 条目被误翻为 `现行`，`E11` 立即 `assert.equal` 失败退出 1 | ✅ `compiler/tests/diagnostics/run_tests.ts:48-86`（`E11` 24/24 通过）；M1/M2 双刀撤回均使 `E11` 退出 1 |
+| **FC-3** | `spec_corpus` 覆盖率与状态翻转兼容 | `compiler/tools/spec_corpus.ts:642-652`（`E16`） | 覆盖率仍锁定 128/128 码，0 漏测、0 新增失败 | ✅ `2923fbd9` 导出副本 `E16` 3115 条（`run 3093/3093, gap 18, known 4`）+ `E16x` 3115×6 遍差异 0 |
+| **FC-4** | 三卷升格文书改动不引入 `spec_audit` 违规 | `compiler/tools/spec_audit.ts` `ZERO_DEBT_VOLUMES`（`E15`） | 修改 `next/07`/`05`/`04` 卷首后若误引入无效链接（D1）、非法码名（D2）或未决词（D5），`spec_audit.ts` 必输出 `[ZERO_DEBT]` 并退出 1 | ✅ `2923fbd9` 导出副本 `spec_audit --json` 退出 0，178 条，目标四卷受控五维全 `0`（仅史证 D4：07=2、05=1、04=12、03=9） |
+| **FC-5** | `MEMORY.md` 体积与核心文档链接防线 | `compiler/tools/docs_audit.ts` | `MEMORY.md > 40.0 KB`、`§1 > 8.0 KB` 或出现任一失效链接即退出 1 | ✅ `docs_audit.ts` 退出 0：`AGENTS.md` 5.3 KB、`MEMORY.md` 37.2 KB（≤ 40.0 KB）、`§1` 4.3 KB（≤ 8.0 KB）、失效链接 0 个 |
+| **FC-6** | 撤回变异双刀实证（在导出副本执行，不碰工作区） | 导出副本 `git archive 2923fbd9` | ① 刀 1：将 `next/08` 中已翻转编译码（`E0329`）改回 `vnext` 且不跑 `diag-sync`，`E2` 与 `E11` 双红；② 刀 2：将 `next/08` 中 `ARENA_STALE_ACCESS` 改回 `vnext`，仅 `E11` 变红 | ✅ 刀 1：`M1_E2_EXIT=1`（生成物漂移）+ `M1_E11_EXIT=1`（`AssertionError: E0329 'vnext' !== '现行'`）；刀 2：`M2_E2_EXIT=0` + `M2_E11_EXIT=1`（`AssertionError: ARENA_STALE_ACCESS 'vnext' !== '现行'`） |
+| **FC-7** | 批次独立 Fuzz 号段防撞号 + 全档位健全性零缺陷 | `docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json` + `compiler/tools/fuzz.ts` | 种子严格取自 `[1038332000, 1038333000)` 且与全局表零重叠；常规 / `--gc-audit=stress` / `--gc-fault` 三档均 `0` 健全性缺陷、`0` 审计缺陷，否则非 0 退出 | ✅ 登记 `1038332000`/`1038332001`/`1038332002`（三档全退出 0，0 健全性缺陷、0 审计缺陷、R5b=0） |
 
 ---
 
@@ -192,8 +192,62 @@
 ## 需留意事项（告知）
 
 1. **`G-05` 整条与目标四卷子项的状态区分**：`spec_gap_ledger.md` 中 `G-36`/`G-46`/`G-49`～`G-52` 均已整条验收关闭；`G-05` 的 **`S2.8` 目标四卷（`next/07`/`05`/`04`/`03`）子项**已验收闭环且由 `spec_audit.ts` `ZERO_DEBT_VOLUMES` 硬门禁锁死五维全 `0`，但四卷之外旧卷（`core/02`/`03`/`04`、`next/02`/`06`）仍存 5 处 `✅`/`❌` 混写块与 `D3=13, D3f=26`，按 `S2.8-4` 验收报告整条 `G-05` 仍留待后续专题盘点清收。
-2. **`registry.gen.ts` 不生成运行期故障 `status` 列**：`PANIC_NAMES`/`PANIC_LEVELS` 不记录故障状态，本单将通过 `diagnostics/run_tests.ts` 直接断言 `reg.panics` 状态列封死 5 项翻转故障名（含 `ARENA_STALE_ACCESS`）的回退风险。
+2. **`registry.gen.ts` 不生成运行期故障 `status` 列**：`PANIC_NAMES`/`PANIC_LEVELS` 不记录故障状态，本单已在 `compiler/tests/diagnostics/run_tests.ts` 新增 #3 测试直接断言 `reg.panics` 状态列（5 项翻转故障名为 `现行`、3 项未升格故障名为 `vnext`），并通过导出副本撤回变异刀 2 实证拦截有效。
 3. **代码内 `TEMP(` 注释复核结果**：`compiler/src` 与 `compiler/runtime` 中 `TEMP(Txx)` 为 `0` 处；唯一命中的 `compiler/src/backend/js/gen.ts:5439` 为早期历史条目 `TEMP(D78 待验收线登记)`（对应 `compiler.md` `D78` 阶段 4 外部函数桩，不属在用 `Txx`）。
+4. **`next/10` 中 Arena 族条目仍标 `vnext`（范围护栏）**：按第 0 步核对补充第 5 条，本单不改 `next/10`、`library/builtin/*.jni` 的 `@builtin` stage，也不跑 `builtin-sync` 改内建生成物；`next/10` 里 Arena 族条目仍标 `vnext` 一事留待另开后续单统一处理。
+
+---
+
+## 1. 实施与自检记录（2026-12-04）
+
+### 1.1 做了什么
+
+严格按第 0 步设计卡与 `claude-acceptance` 第 0 步核对补充（5 项）落实：
+
+1. **G2 先红**：先在 `compiler/tests/diagnostics/run_tests.ts` 的 `landing` 表补齐 14 个翻转编译码为 `"现行"`、保留 7 个纯 `next/03`/`02` 码为 `"vnext"` 对照，并新增第 3 项测试 `S2.8-Z（设计卡 FC-2）：运行期故障名状态锁` 锁定 5 项翻转故障名为 `"现行"`、3 项未升格故障名为 `"vnext"`。执行 `node tests/diagnostics/run_tests.ts` 实测跑红（退出码 `1`，`AssertionError [ERR_ASSERTION]: E0227 'vnext' !== '现行'`）。
+2. **`next/08` 状态翻转与 `diag-sync`**：在 `docs/design/specs/next/08_diagnostics_registry.md` 精确翻转 19 行（14 编译码 + 5 运行期故障含 `ARENA_STALE_ACCESS`），并按核对补充第 4 条在 4 项跨卷共享条目判定列补注未升格侧子分支说明（`E0335` 与 `RUNTIME_BORROW_VIOLATION` 注 `next/03`/`next/02` 侧，`W0308` 与 `BORROW_COUNT_OVERFLOW` 注 `next/03` 侧）；运行 `node src/jenny.ts diag-sync` 生成 `compiler/src/diagnostics/registry.gen.ts`（精确 `+14/-14` 行 `status` 翻转），`diag-check` 通过、`E11` 转绿（24/24 通过）。同步更新 `docs/design/specs/tests/regression_catalog.md` §1 `E2`/`E11` 基线。
+3. **三卷成熟度升格与计划/记忆同步**：
+   - `docs/design/specs/next/07_stack_dynamic_alloc.md`、`05_handle_and_runtime_borrow.md`、`04_arena.md` 卷首成熟度与 `docs/design/specs/README.md` §2 对应行全部更新为 **`现行（v0.2 S2.8 升格）`**（`next/03`/`02`/`06` 维持不动）；
+   - 更新 `docs/plan/vnext_domain_maturation_plan.md` 卷首与 §8 结清阶段 1、2b、3 历史“独立验收未通过”旧注记；
+   - 更新 `docs/plan/s2_closure_execution_plan.md` 卷首与 §6.1 及 `docs/plan/s2_8_promotion_plan.md` 卷首状态行，严守铁律 6 标 **`🔎 自检通过，待独立验收`**；
+   - 按核对补充第 2 条更新 `MEMORY.md` §1 与 §3.3 `next/04`/`05`/`07` 成熟度及已退役 `STACK_ALLOC_FAILED` 过时表述；
+   - 新建批次种子登记表 `docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json` 顺序登记 `1038332000` / `1038332001` / `1038332002`（未修改全局 `docs/tests/fuzz_seeds.json`）。
+4. **台账与提案**：无需更新台账（本单按交接单仅核验 `G-05`/`G-36`/`G-46`/`G-49`～`G-52`、`D335`/`D337`/`D338`/`D339`/`D342`、`formal_lags` 与在用 `Txx`，均已清零/闭环）；本单无新落地提案。
+
+### 1.2 提交记录
+
+- 第 0 步设计卡：`f6bc9fa9`（`[agy-code] docs(tasks): T-20261202-s2-8-z-promotion-closeout 第 0 步设计卡…`）
+- 规范翻转、生成物、测试与升格实现：`2923fbd9`（`[agy-code] feat(spec+compiler): S2.8-Z 汇合收官——next/08 19项翻现行(含ARENA_STALE_ACCESS)与diag-sync同步、E11 24项全过、next/07·05·04升格现行`，11 文件，`+93/-60`）
+- 落地日志、交接汇总、`MEMORY.md` 与批次 fuzz 种子登记：紧随本日志之后的 `docs(tasks)` 提交。
+
+### 1.3 G4 提交态全量验证实测（在 `2923fbd9` 导出副本上执行）
+
+| 验证项 | 命令 | 实测结果 | 退出码 |
+| :--- | :--- | :--- | :-: |
+| 四大真值源 | `grammar-check` / `diag-check` / `attr-check` / `builtin-check` | 全部通过零漂移（144 码 / 28 别名 / 27 panic 名；11 属性；57 类 / 3 错误 / 50 常量 / 564 方法） | `0` |
+| 全量回归（含 CLI 交叉校验） | `node tools/regress.ts --full --with-cli` | **46 / 46 项通过 + `E16x` ✅**（3115 条 × 6 遍差异 0；`E11` 24 通过；`E14` 79 条 `run 50/50`；`E16` 3115 条 `run 3093/3093`；`E19` `tsc` 0 错误；`E23` 健全性 0/0、审计 0；`E24` 健全性 0/0、审计 0；`E34` 3204 单元 `capability = 0`；`E42` `predicate 133/133, matrix 238/238, formal_lags = 0`；总耗时 481.5s） | `0` |
+| 回测清单覆盖 | `node tools/regress.ts --catalog` | **出处 314 个 ID，清单 314 个 ID，一致** | `0` |
+| 规范一致性审计 | `node tools/spec_audit.ts --json` | 全库 178 条（`D1=20, D2=0, D3=13, D3f=26, D4=69, D5=50`）；`ZERO_DEBT_VOLUMES` 四卷（`next/07`/`05`/`04`/`03`）受控五维全 **`0`** | `0` |
+| 核心文档体检 | `node tools/docs_audit.ts` | `AGENTS.md` 5.3 KB（≤ 8.0）、`MEMORY.md` **37.2 KB（≤ 40.0）**、`MEMORY.md §1` **4.3 KB（≤ 8.0）**；核心文档失效链接 **0 个**（223 文件） | `0` |
+| 新种子 Fuzz 档 1（常规） | `node tools/fuzz.ts --n 3000 --seed 1038332000 --show 0` | 语料 2705、变异体 2046（跳过 954）、105081 步；接受 324（干净 245 / 未验证 79）、**健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0、R5b 0** | `0` |
+| 新种子 Fuzz 档 2（GC 压力审计） | `node tools/fuzz.ts --n 3000 --seed 1038332001 --gc-audit=stress --show 0` | 语料 2705、变异体 1992（跳过 1008）、153495 步；接受 290（干净 219 / 未验证 71）、**健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0、R5b 0** | `0` |
+| 新种子 Fuzz 档 3（GC 与故障算子） | `node tools/fuzz.ts --n 3000 --seed 1038332002 --gc-fault --show 0` | 语料 475、变异体 1527（跳过 1473）、1083896 步、`rc_only` 评估 132 次（预期残余强环 2 次）；接受 1336（干净 1127 / 未验证 209）、**健全性缺陷 0（内存）/ 0（类型）、审计缺陷 0、R5b 0** | `0` |
+
+### 1.4 撤回变异实测（导出副本 `2923fbd9`，不碰工作区）
+
+| 刀号 | 变异内容（不跑 `diag-sync`） | `E2` (`diag-check`) | `E11` (`tests/diagnostics/run_tests.ts`) | 结论 |
+| :-: | :--- | :--- | :--- | :-: |
+| **刀 1** | 将 `next/08` 中 `E0329` 改回 `vnext` | 退出码 **`1`**（`✗ 生成物漂移：compiler/src/diagnostics/registry.gen.ts 与注册表不一致`） | 退出码 **`1`**（`AssertionError [ERR_ASSERTION]: E0329` `'vnext' !== '现行'`） | ✅ 双红命中 |
+| **刀 2** | 恢复 `E0329`，将 `next/08` 中 `ARENA_STALE_ACCESS` 改回 `vnext` | 退出码 **`0`**（符合预期：`registry.gen.ts` 不生成故障 `status` 列） | 退出码 **`1`**（`AssertionError [ERR_ASSERTION]: ARENA_STALE_ACCESS` `'vnext' !== '现行'`，于第 3 项测试 `S2.8-Z（设计卡 FC-2）：运行期故障名状态锁`） | ✅ `E11` 精准拦截 |
+
+### 1.5 没做 / 交接
+
+- **实现提交号**：`2923fbd9`（后续紧跟本日志、`MEMORY.md`、交接汇总与批次种子表的 `docs(tasks)` 提交）。
+- **声称达成项**：交接单 §1、§3 全部实施与自检标准（19 项翻转 + `diag-sync` + `E11` 24/24 + 三卷升格现行 + 计划与 `MEMORY.md` 同步 + 全量 `regress --full --with-cli` 46/46 + `--catalog` 314/314 + `spec_audit` / `docs_audit` 退出 0 + 三档新种子 fuzz 全 0 缺陷 + 双刀撤回变异命中 + `preflight` 退出 0）。
+- **修法性质汇总**：本单为规范状态翻转、生成物同步、测试断言锁与升格收官单（无编译器语义/降级/后端修复，无新增补丁或临时措施；不涉及 `patch_census`）。
+- **未做与留待验收线/后续单事项**：
+  - 严守铁律 6，未将 `s2_closure_execution_plan.md` §6 与 `s2_8_promotion_plan.md` 标为 `✅ 已验收`（留待 `claude-acceptance` 独立复验与四域交叉留出探针通过后签发正式升格印章）；
+  - 未把 `next/03`/`02`/`06` 标为现行；未提前执行 `v0.2-working-specs` 归档（留 `T-20261202-spec-archive-v02`）；未改 `next/10` 中 Arena 族 `vnext` 标注（留后续单）。
 
 ---
 

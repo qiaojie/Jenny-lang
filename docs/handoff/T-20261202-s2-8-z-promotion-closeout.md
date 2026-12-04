@@ -73,3 +73,18 @@
 - 【确认项 3 · E11 断言补强】同意不改 registry_sync.ts 的 schema，只在 compiler/tests/diagnostics/run_tests.ts 的 landing 表补齐 14 个翻转码为“现行”，保留 E0208/E0213/E0215/E0353/E0520/E0713/E0714 等未升格码为“vnext”作对照，并新增 reg.panics 状态断言：5 个翻转故障名为“现行”，FAULT_DURING_TEARDOWN、DOMAIN_SEALED_ACCESS、GC_CYCLE_LEAK_DETECTED 为“vnext”。如果用例数因此变化，按实测同步 regression_catalog.md 的 E11 计数。FC-6 撤回变异需分别记录：刀 1（编译期码改回 vnext）预期 E2 与 E11 都变红，刀 2（ARENA_STALE_ACCESS 改回 vnext）预期只有 E11 变红，两刀都写入实测退出码和失败断言名。
 - 【共享项判定列补注措辞】按交接单 Q7=A 原文统一写“next/03/next/02 侧子分支随对应卷状态”。RUNTIME_BORROW_VIOLATION 不能只写 next/03 侧：E0714（next/02 §7.2）规定 FiberLocal/ThreadLocal 槽状态冲突在运行期也报这个故障名。W0308 和 BORROW_COUNT_OVERFLOW 的定义处只涉及 next/03，可以写“next/03 侧”。E0335 的定义处是 next/05、next/02、next/01，其中 next/01 已是现行；补注写 next/03/next/02 可以接受（判定列里涉及 gc 宿主），但不要写成 next/01 仍待升格。
 - 【范围护栏】本单不改 next/10、library/builtin/*.jni 的 @builtin stage，也不跑 builtin-sync 改内建生成物；next/10 里 Arena 族条目仍标 vnext 一事，写进任务日志“需留意事项（告知）”，并建议另开后续单处理。
+
+## 完成情况汇总
+
+- **状态**：🔎 **自检通过，待独立验收**（`agy-code`，2026-12-04；由 `claude-acceptance` 独立复验后落笔 `✅ 已验收`）
+- **实现提交**：`2923fbd9`（第 0 步设计卡 `f6bc9fa9`；日志/汇总/`MEMORY.md`/批次种子表于随后的 `docs(tasks)` 提交）
+- **任务日志**：[`docs/log/tasks/T-20261202-s2-8-z-promotion-closeout.md`](../log/tasks/T-20261202-s2-8-z-promotion-closeout.md)
+- **核心交付**：
+  1. **前置清零核验全部通过**：`S2.8-1`～`4`、`D342`、`Builtin-Prep-1`～`3`、`fuzz-gc-fault-ops`、`P-38` 及 Wave 3 清障单全部在 `HEAD` 祖先中；`compiler.md` 开放 🔴 Major = **0**、在用 `Txx` = **0**，`formal_lags` = **0**，`G-36`/`G-46`/`G-49`～`G-52` 均已验收，`G-05` 目标四卷子项已验收并由 `ZERO_DEBT_VOLUMES` 锁死五维全 `0`。
+  2. **`next/08` 状态翻转与 `diag-sync`**：按 `Q7 = A` + 验收报告 §4.2 + 第 0 步核对补充，翻转 14 个编译期诊断码与 5 个运行期故障名（含 `ARENA_STALE_ACCESS`）为 `现行` 并在 4 项跨卷共享条目判定列补注未升格侧子分支说明；`diag-sync` 同步 `registry.gen.ts`（14 行 `status` 翻转）；`compiler/tests/diagnostics/run_tests.ts` 补齐 14 码 + 5 故障状态锁（`E11` 24/24 通过），同步更新 `regression_catalog.md` §1 `E2`/`E11` 基线。
+  3. **三卷升格与计划/记忆同步**：将 `next/07`、`next/05`、`next/04` 卷首成熟度与 `docs/design/specs/README.md` §2 对应行升格为 **`现行（v0.2 S2.8 升格）`**；同步更新 `vnext_domain_maturation_plan.md` 卷首/§8、`s2_closure_execution_plan.md` 卷首/§6.1、`s2_8_promotion_plan.md` 卷首（严守铁律 6 标 `🔎 自检通过，待独立验收`）与 `MEMORY.md` §1/§3.3。
+- **提交态实测（`2923fbd9` 导出副本）**：
+  - 四个 `*-check` 全部零漂移；`regress.ts --full --with-cli` **46/46 + `E16x`（3115 × 6 遍差异 0）通过**；`--catalog` **314/314 一致**；`E34` `capability = 0`；`E42` `formal_lags = 0`；`spec_audit.ts` 退出码 `0`（目标四卷五维全 `0`）；`docs_audit.ts` 退出码 `0`（`MEMORY.md` 37.2 KB / §1 4.3 KB，失效链接 0 个）；
+  - 批次号段三档新种子 fuzz（登记于 `docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json`）：`1038332000`（常规）、`1038332001`（`--gc-audit=stress`）、`1038332002`（`--gc-fault`）均 **0 健全性缺陷、0 审计缺陷、R5b 0**；
+  - 撤回变异双刀实证：刀 1（`E0329 → vnext`）`E2` 退出 1 + `E11` 退出 1；刀 2（`ARENA_STALE_ACCESS → vnext`）`E2` 退出 0 + `E11` 退出 1（命中 `ARENA_STALE_ACCESS` 状态锁）。
+- **未做 / 交接给验收线**：不自写“已验收”；不升格 `next/03`/`02`/`06`；不改 `next/10` 中 Arena 族 `vnext` 标注（已记告知项）；不提前执行 `v0.2-working-specs` 归档。请独立验收线执行四域交叉留出探针、复核五条硬判据并签发阶段 2 / Wave 3 正式升格报告。
