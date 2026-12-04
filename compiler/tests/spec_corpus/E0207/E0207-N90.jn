@@ -1,0 +1,12 @@
+// case: E0207-N90
+// spec: core/02 §4.2 第 3 条、§4.7、core/03 §3.4（台账 D376 同类路径）：guard (own opt) is some(x) 非 own 借用绑定指向语句级临时宿主，报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+fn peek(r: Res) -> i64 { return *r.p }
+fn bad(own opt: Res?) -> i64 {
+  guard (own opt) is some(x) else { return 0 }
+  return peek(x)
+}

@@ -1,0 +1,12 @@
+// case: E0211-N126
+// spec: core/02 §2.1、§4.1、next/00 §3.4（台账 D374a，2026-12-04 用户决策 Q1 选 A2）：T? 可选链最外层结果为 UniqueMove 用于条件判空 if w?.r != null 报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64, n: i64 }
+struct Wrap { r: Res, n: i64 }
+fn bad(w: Wrap?) -> i64 {
+  if w?.r != null { return 1 }
+  return 0
+}

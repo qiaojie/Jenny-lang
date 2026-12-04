@@ -45,7 +45,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
-import { isViewType, needsDropType, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
+import { isViewType, needsDropType, sharedValueType, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
 import {
   canonImplBoundsSuffix,
   classifyTypeAliases,
@@ -297,6 +297,7 @@ export function tsDictKeyOf(
 interface FnCtx {
   readonly fallible: boolean;
   readonly ret: ReturnSpec | null;
+  readonly isDropHook?: boolean;
   readonly d0: string;
   /** 帧入口的帧栈分配水位（S2.1：return / raise / ? 出口恢复，next/07 §3.1） */
   readonly smark: string;
@@ -2058,9 +2059,12 @@ export class JsGen {
         this.emit(`const ${sfVar} = rt.gcShadowPush(${JSON.stringify(gcPlan!.fnName)}, ${gcPlan!.directSlots.length}, ${slotNames}, ${this.site(d.span)}, undefined, true);`);
       }
       this.pushScope();
+      const isCurDropHook =
+        owner !== null && info.viaDefault !== true && info.implDecl !== undefined && isDropHook(d, hostOfImpl(info.implDecl));
       this.fn = {
         fallible: ret?.error != null,
         ret,
+        ...(isCurDropHook ? { isDropHook: true } : {}),
         d0,
         smark,
         ensures: contracts.filter((c) => c.kind === "EnsuresClause").map((c) => c.expr),
@@ -2079,7 +2083,7 @@ export class JsGen {
           `const ${js} = rt.decl(${JSON.stringify(tp.name)}, rt.coerce(__td${i}, ${JSON.stringify(s)}, ${this.site(tp.span)}), false, ${this.site(tp.span)}, ${JSON.stringify(s)});`,
         );
       });
-      this.declParams(d.params, owner !== null && info.viaDefault !== true && info.implDecl !== undefined && isDropHook(d, hostOfImpl(info.implDecl)));
+      this.declParams(d.params, isCurDropHook);
       for (const c of contracts) {
         if (c.kind !== "RequiresClause") continue;
         const m = `$m${this.tmpN++}`;
@@ -2264,6 +2268,66 @@ export class JsGen {
     return isViewType(ix, resolved) === "yes" && needsDropType(ix, resolved) === "no";
   }
 
+  /** D379 根治：与检查器共享 sema/predicates.ts 的 sharedValueType 唯一谓词 */
+  private isSharedValueExprType(t: TypeExpr): boolean {
+    const baseIx = this.gcState.lower?.predIndex ?? this.predIndex;
+    if (baseIx === null) return false;
+    const resolved = this.implSelf !== null ? substSelfType(t, this.implSelf) : t;
+    const tps = [...this.implTps, ...(this.curFnDecl?.typeParams ?? [])];
+    const ix = tps.length > 0 ? withTypeParams(baseIx, tps) : baseIx;
+    return sharedValueType(ix, resolved) === "yes";
+  }
+
+  /** 判定表达式是否属于字段/下标投影位置（结构体、元组、定长数组、Vec） */
+  private isProjectedPlaceExpr(e: Expr): boolean {
+    return e.kind === "FieldExpr" || e.kind === "IndexExpr";
+  }
+
+  /** 判定投影路径根部是否为 self（用于区分 drop 钩子内 own self.<field> 与普通位置 own） */
+  private rootIsSelfExpr(e: Expr): boolean {
+    let cur: Expr = e;
+    for (;;) {
+      if (cur.kind === "FieldExpr" || cur.kind === "IndexExpr") cur = cur.target;
+      else if (cur.kind === "UnaryExpr" && cur.op === "*") cur = cur.operand;
+      else return cur.kind === "SelfExpr";
+    }
+  }
+
+  /** 判定位置投影路径是否经过强 gc 引用（与 ownership_checker.ts:4260 E0208 同口径：经 gc 路径的投影移出属 E0208，绕检运行期须保留 rt.take 触发 [READ_MOVED]） */
+  private placeCrossesGc(e: Expr): boolean {
+    const isStrongGcPeel = (t: TypeExpr | null): boolean => {
+      if (t === null) return false;
+      const rt = this.resolveTypeFull(t);
+      const inner = rt.kind === "TypeNullable" ? rt.inner : rt;
+      return isStrongGc(inner);
+    };
+    let cur: Expr = e;
+    for (;;) {
+      if (cur.kind === "FieldExpr" || cur.kind === "IndexExpr" || cur.kind === "OptChainExpr") {
+        if (isStrongGcPeel(this.tyOf(cur.target))) return true;
+        cur = cur.target;
+      } else if (cur.kind === "UnaryExpr" && cur.op === "*") {
+        if (isStrongGcPeel(this.tyOf(cur.operand))) return true;
+        cur = cur.operand;
+      } else if (cur.kind === "OwnExpr") {
+        cur = cur.inner;
+      } else {
+        return false;
+      }
+    }
+  }
+
+  /** 判定表达式是否为可移交的具名/投影/解引用位置（D375：仅对位置初值包装 OwnExpr，右值初值保持 gv） */
+  private isOwnablePlaceExpr(e: Expr): boolean {
+    return (
+      e.kind === "IdentExpr" ||
+      e.kind === "SelfExpr" ||
+      e.kind === "FieldExpr" ||
+      e.kind === "IndexExpr" ||
+      (e.kind === "UnaryExpr" && e.op === "*")
+    );
+  }
+
   /** P-23：`e` 是否为 `iter fn` 调用——按接收者静态类型解析登记表 isIter 条目（不按方法名）；
    *  返回声明级二元负载标志（声明返回顶层元组 ↔ 双绑定） */
   private iterCallSig(e: Expr): { binary: boolean } | null {
@@ -2345,11 +2409,18 @@ export class JsGen {
         if (c.mode === "own") {
           let src: string;
           if (c.init !== null) {
-            src = this.gv(c.init);
+            const initExpr: Expr =
+              c.init.kind === "OwnExpr" || !this.isOwnablePlaceExpr(c.init)
+                ? c.init
+                : { kind: "OwnExpr", inner: c.init, span: c.init.span };
+            src = this.gv(initExpr);
           } else {
             const srcCell = this.reqLookup(c.name, c.span);
-            src = this.tmp(`rt.take(rt.place(${srcCell}, ${st}), ${st})`);
-            this.emitClearRoot(srcCell, this.lookupBindSlot(c.name), st);
+            const p = this.tmp(`rt.place(${srcCell}, ${st})`);
+            src = this.tmp(`rt.take(${p}, ${st})`);
+            const slot = this.lookupBindSlot(c.name);
+            if (slot !== null) this.emitClearRoot(srcCell, slot, st);
+            this.emit(`J.compUnlinkIfMoved(rt, ${p}, ${st});`);
           }
           value = this.held(src, c.span, this.lookupNonKaTempRoot(c.init ?? c));
         } else if (c.mode === "copy") {
@@ -3193,48 +3264,98 @@ export class JsGen {
     this.emit(`rt.compoundAssign(${binOp}, ${p}, false, ${rhs}, ${st});`);
   }
 
+  /** D373（对齐 core/02 §3.4 第 9 条）：IsTestExpr 模式是否引入绑定（借用或 own）；无绑定模式维持条件后立刻 rt.tend */
+  private isTestHasBinding(q: Extract<Expr, { kind: "IsTestExpr" }>): boolean {
+    return this.patNames(q.pattern).length > 0;
+  }
+
   private whileStmt(s: Extract<Stmt, { kind: "WhileStmt" }>): void {
     const st = this.site(s.span);
     const lp = this.loopCtx(s.label);
     this.open(`${lp.js}: while (true)`);
     this.emit(`rt.tick();`);
-    const m = `$m${this.tmpN++}`;
-    this.emit(`const ${m} = rt.tmark();`);
     // while-is：模式匹配定出口，命中绑定逐迭代声明（与 if is 同一路径，E0347-P1）
     const cond = s.cond;
     if (cond.kind === "IsTestExpr") {
+      if (!this.isTestHasBinding(cond)) {
+        // core/02 §3.4 第 9 条：不引入绑定的模式（如 some(_)/null）条件临时在循环体前析构
+        const m = `$m${this.tmpN++}`;
+        this.emit(`const ${m} = rt.tmark();`);
+        const anchored = this.anchorGcTargetForMatch(cond.target, st);
+        const p = anchored.place;
+        const mm = this.tmp(`rt.match(${p}, ${this.pat(cond.pattern)}, ${st})`);
+        this.emit(`rt.tend(${m}, ${st});`);
+        this.emit(`if (${mm} === null) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
+        this.loops.push(lp);
+        this.block(s.body, null);
+        this.loops.pop();
+        this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
+        this.close();
+        return;
+      }
+      // D373：引入绑定的 while-is 用两层作用域（外层托管条件临时宿主，内层持绑定与 GC 守卫），
+      // 正常回边/未命中/break/continue/return/raise/?/故障退栈均经 rt.unwindTo 按严格 LIFO 释放
+      this.emit(`rt.enter();`);
+      const wMark = this.emitExclMark();
       const anchored = this.anchorGcTargetForMatch(cond.target, st);
       const p = anchored.place;
       const mm = this.tmp(`rt.match(${p}, ${this.pat(cond.pattern)}, ${st})`);
-      this.emit(`rt.tend(${m}, ${st});`);
-      this.emit(`if (${mm} === null) { rt.stackRestore(${lp.smark}, ${st}); break; }`);
+      this.emit(`if (${mm} === null) { rt.releaseTempExclFrom(${wMark}); rt.unwindTo(${lp.outer}, ${st}); rt.stackRestore(${lp.smark}, ${st}); break; }`);
       this.emit(`rt.enter();`);
       this.pushScope();
       this.emitGcPatGuardIfBorrowed(anchored.goVar, mm, cond.pattern, st, "all", cond);
-      this.declareMatches(mm, cond.pattern, st);
+      const boundCells = this.declareMatches(mm, cond.pattern, st, "all", this.tyOf(cond.target));
+      if (this.hasOwnBinding(cond.pattern)) {
+        this.emit(`rt.consumeMatchHost(${p}, ${st});`);
+        this.emit(`J.compUnlinkIfMoved(rt, ${p}, ${st});`);
+      }
+      this.emitReleaseExclFrom(wMark, boundCells);
       this.loops.push(lp);
       this.loopBodyStmts(s.body);
       this.loops.pop();
       this.popScope();
-      this.emit(`rt.exit(${st});`);
+      this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
       this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
       this.close();
       return;
     }
     if (cond.kind === "BinaryExpr" && cond.op === "&&") {
-      this.emit(`rt.enter();`);
+      const anyBoundIs = this.conjuncts(cond).some((q) => q.kind === "IsTestExpr" && this.isTestHasBinding(q));
+      if (!anyBoundIs) {
+        const m = `$m${this.tmpN++}`;
+        this.emit(`const ${m} = rt.tmark();`);
+        this.emit(`rt.enter();`);
+        this.pushScope();
+        this.seqCond(cond, () => this.emit(`rt.tend(${m}, ${st}); rt.exit(${st}); rt.stackRestore(${lp.smark}, ${st}); break;`), st);
+        this.emit(`rt.tend(${m}, ${st});`);
+        this.loops.push(lp);
+        this.loopBodyStmts(s.body);
+        this.loops.pop();
+        this.popScope();
+        this.emit(`rt.exit(${st});`);
+        this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
+        this.close();
+        return;
+      }
+      // D373：含绑定的 && 合取链逐项区分——引入绑定的 is 用独立外层临时作用域 + 内层绑定作用域，无绑定合取项立刻 tend
       this.pushScope();
-      this.seqCond(cond, () => this.emit(`rt.tend(${m}, ${st}); rt.exit(${st}); rt.stackRestore(${lp.smark}, ${st}); break;`), st);
-      this.emit(`rt.tend(${m}, ${st});`);
+      this.seqCond(
+        cond,
+        () => this.emit(`rt.unwindTo(${lp.outer}, ${st}); rt.stackRestore(${lp.smark}, ${st}); break;`),
+        st,
+        true,
+      );
       this.loops.push(lp);
       this.loopBodyStmts(s.body);
       this.loops.pop();
       this.popScope();
-      this.emit(`rt.exit(${st});`);
+      this.emit(`rt.unwindTo(${lp.outer}, ${st});`);
       this.emit(`rt.stackRestore(${lp.smark}, ${st});`);
       this.close();
       return;
     }
+    const m = `$m${this.tmpN++}`;
+    this.emit(`const ${m} = rt.tmark();`);
     const narrowGuard = this.lookupGuardSites(cond, "nullable_narrow")[0];
     if (narrowGuard !== undefined && narrowGuard.peeled !== undefined && narrowGuard.narrowNegated !== true) {
       // S2.5 借用 5 类（设计卡 FC-9 / GC-D9）：while g.opt != null 每轮在 O 上登记 KA + KB(Read)，出口/break/continue/return/? 均经作用域释放
@@ -3765,52 +3886,86 @@ export class JsGen {
    * 顺序求值 `&&` 链条件，任一项为假就走 `fail`（guard 的发散 else、while 的退出）；命中的 `is` 绑定留在当前作用域。
    * 后面还有合取项时，前面 `is` 的 own 绑定先按借用声明，整条为真之后才移出（台账 D158）
    */
-  private seqCond(c: Expr, fail: () => void, st: string): void {
+  private seqCond(c: Expr, fail: () => void, st: string, perIsTempScope = false): void {
     const parts = this.conjuncts(c);
-    const pend: { mm: string; pat: Pattern; place: string; hostTy: TypeExpr | null }[] = [];
+    const pend: { mm: string; pat: Pattern; place: string; hostTy: TypeExpr | null; exclMark?: string; boundCells?: readonly string[] }[] = [];
     parts.forEach((q, i) => {
       if (q.kind === "IsTestExpr") {
         const qst = this.site(q.span);
+        const hasBinds = this.isTestHasBinding(q);
+        if (perIsTempScope && !hasBinds) {
+          // 无绑定 is（如 some(_)/null）：条件临时立即在合取项末尾释放（core/02 §3.4 第 9 条）
+          const qm = `$qm${this.tmpN++}`;
+          this.emit(`const ${qm} = rt.tmark();`);
+          const anchored = this.anchorGcTargetForMatch(q.target, qst);
+          const p = anchored.place;
+          const mm = this.tmp(`rt.match(${p}, ${this.pat(q.pattern)}, ${qst})`);
+          this.emit(`rt.tend(${qm}, ${qst});`);
+          this.open(`if (${mm} === null)`);
+          fail();
+          this.close();
+          return;
+        }
+        if (perIsTempScope) this.emit(`rt.enter();`);
+        const qMark = perIsTempScope ? this.emitExclMark() : undefined;
         const anchored = this.anchorGcTargetForMatch(q.target, qst);
         const p = anchored.place;
         const mm = this.tmp(`rt.match(${p}, ${this.pat(q.pattern)}, ${qst})`);
         this.open(`if (${mm} === null)`);
+        if (qMark !== undefined) this.emitReleaseExclFrom(qMark);
         fail();
         this.close();
+        if (perIsTempScope) this.emit(`rt.enter();`);
         const hasOwn = this.hasOwnBinding(q.pattern);
         const defer = i < parts.length - 1 && hasOwn;
         const hty = this.tyOf(q.target);
         this.emitGcPatGuardIfBorrowed(anchored.goVar, mm, q.pattern, qst, defer ? "borrowAll" : "all", q);
-        this.declareMatches(mm, q.pattern, st, defer ? "borrowAll" : "all", hty);
-        if (defer) pend.push({ mm, pat: q.pattern, place: p, hostTy: hty });
-        else if (hasOwn) {
-          this.emit(`rt.consumeMatchHost(${p}, ${st});`);
-          this.emit(`J.compUnlinkIfMoved(rt, ${p}, ${st});`);
+        const boundCells = this.declareMatches(mm, q.pattern, st, defer ? "borrowAll" : "all", hty);
+        if (defer) pend.push({ mm, pat: q.pattern, place: p, hostTy: hty, exclMark: qMark, boundCells });
+        else {
+          if (hasOwn) {
+            this.emit(`rt.consumeMatchHost(${p}, ${st});`);
+            this.emit(`J.compUnlinkIfMoved(rt, ${p}, ${st});`);
+          }
+          if (qMark !== undefined) this.emitReleaseExclFrom(qMark, boundCells);
         }
       } else {
         const narrowGuard = this.lookupGuardSites(q, "nullable_narrow")[0];
         if (narrowGuard !== undefined && narrowGuard.peeled !== undefined && narrowGuard.narrowNegated !== true) {
           const qst = this.site(q.span);
+          const qm = perIsTempScope ? `$qm${this.tmpN++}` : null;
+          if (qm !== null) this.emit(`const ${qm} = rt.tmark();`);
           const goVar = this.tmp(`rt.gcRefVal(${this.gplace(narrowGuard.peeled.gcExpr)}, ${qst})`);
           const targetVal = this.emitGcSuffixFromObj(goVar, narrowGuard.peeled.suffix, qst).code;
-          this.open(`if (rt.val(${targetVal}, ${qst}) === null)`);
+          const isNull = `$c${this.tmpN++}`;
+          this.emit(`const ${isNull} = (rt.val(${targetVal}, ${qst}) === null);`);
+          if (qm !== null) this.emit(`rt.tend(${qm}, ${qst});`);
+          this.open(`if (${isNull})`);
           fail();
           this.close();
+          if (perIsTempScope) this.emit(`rt.enter();`);
           const ngCell = `$ng${this.tmpN++}`;
           this.emit(`const ${ngCell} = rt.decl("<gc narrow guard>", rt.gcEnterGuard(${goVar}, "Read", ${qst}), true, ${qst});`);
           this.emitBindKaGuard(q, ngCell, true, qst);
         } else {
+          const qst = this.site(q.span);
+          const qm = perIsTempScope ? `$qm${this.tmpN++}` : null;
+          if (qm !== null) this.emit(`const ${qm} = rt.tmark();`);
           const t = this.gp(q).code;
-          this.open(`if (!rt.truth(${t}, ${this.site(q.span)}))`);
+          const ok = `$c${this.tmpN++}`;
+          this.emit(`const ${ok} = rt.truth(${t}, ${qst});`);
+          if (qm !== null) this.emit(`rt.tend(${qm}, ${qst});`);
+          this.open(`if (!${ok})`);
           fail();
           this.close();
         }
       }
     });
     for (const q of pend) {
-      this.declareMatches(q.mm, q.pat, st, "ownOnly", q.hostTy);
+      const ownCells = this.declareMatches(q.mm, q.pat, st, "ownOnly", q.hostTy);
       this.emit(`rt.consumeMatchHost(${q.place}, ${st});`);
       this.emit(`J.compUnlinkIfMoved(rt, ${q.place}, ${st});`);
+      if (q.exclMark !== undefined) this.emitReleaseExclFrom(q.exclMark, [...(q.boundCells ?? []), ...ownCells]);
     }
   }
 
@@ -4228,19 +4383,34 @@ export class JsGen {
           const p = this.gplace(e.inner);
           return { code: this.tmp(`rt.use(${p}, ${st})`), isPlace: false };
         }
+        // D379 根治（core/02 §3.3 第 1 条、E0214-P2）：非 drop 钩子 self 且不跨越 gc 边（跨越 gc 边属 E0208，绕检仍须走 rt.take）
+        // 的 SharedValue 投影（结构体/元组/数组/Vec/非 drop own self），检查器放行并保持宿主 Alive，统一按 retain 复制发 `rt.use(p, st)`；
+        // 仅 drop 钩子内 own self.<field> 与经 gc 路径的投影保持 rt.take
+        if (
+          innerTy !== null &&
+          this.isProjectedPlaceExpr(e.inner) &&
+          this.isSharedValueExprType(innerTy) &&
+          !this.placeCrossesGc(e.inner) &&
+          !(this.fn?.isDropHook === true && this.rootIsSelfExpr(e.inner))
+        ) {
+          const p = this.gplace(e.inner);
+          return { code: this.tmp(`rt.use(${p}, ${st})`), isPlace: false };
+        }
         // P-28：`own *p` = 消费式拆盒（内层 TrivialCopy 时 jrt 按空操作复制）
         if (e.inner.kind === "UnaryExpr" && e.inner.op === "*") {
           return { code: this.tmp(`rt.takeDeref(${this.gplace(e.inner.operand)}, ${st})`), isPlace: false };
         }
         const p = this.gplace(e.inner);
         const took = this.tmp(`rt.take(${p}, ${st})`);
-        if (e.inner.kind === "IdentExpr" || e.inner.kind === "SelfExpr") {
-          const nm = e.inner.kind === "SelfExpr" ? "self" : e.inner.name;
-          const cellJs = this.lookup(nm);
-          if (cellJs !== null) this.emitClearRoot(cellJs, this.lookupBindSlot(nm), st);
-        } else {
-          this.emit(`J.compUnlinkIfMoved(rt, ${p}, ${st});`);
+        // D377 根治：若本帧有局部槽则先清本帧槽；同时无条件对 p 底层宿主槽调 J.compUnlinkIfMoved
+        // （对本地已清根的槽幂等；对只读/mut 借入形参绕检 own 时，rt.place(c) 指向外层/驱动宿主槽，须同步摘链/清零外层根）
+        const bindNm = e.inner.kind === "SelfExpr" ? "self" : e.inner.kind === "IdentExpr" ? e.inner.name : null;
+        const bindSlot = bindNm !== null ? this.lookupBindSlot(bindNm) : null;
+        if (bindNm !== null && bindSlot !== null) {
+          const cellJs = this.lookup(bindNm);
+          if (cellJs !== null) this.emitClearRoot(cellJs, bindSlot, st);
         }
+        this.emit(`J.compUnlinkIfMoved(rt, ${p}, ${st});`);
         return { code: took, isPlace: false };
       }
       case "UnaryExpr": {
@@ -4332,11 +4502,20 @@ export class JsGen {
       }
       case "OptChainExpr": {
         const optMark = this.emitExclMark();
-        const t = this.gp(e.target).code;
+        const segs: { target: Expr; name: string }[] = [];
+        let root: Expr = e;
+        while (root.kind === "OptChainExpr") {
+          segs.unshift({ target: root.target, name: root.name });
+          root = root.target;
+        }
+        // D374b + Q1 方案 A2：根宿主经 gplace 托管进 rt.tmp（消除临时宿主泄漏），连续 `?.` 链经 optChainPath 逐段 subLoc 下钻、仅在终点叶子复制
+        const t = this.gplace(root);
         if (this.externTmps.has(t)) return { code: this.extValueUse(), isPlace: false };
-        // J4：两级以上链的中间值是物化右值，不能进 subLoc；统一走 optChain（Loc→subLoc+use，值→field）
-        const fk = this.fieldKeyFor(this.tyOf(e.target), e.name);
-        const res = this.tmp(`rt.optChain(${t}, ${JSON.stringify(fk)}, ${st})`);
+        const fks = segs.map((seg) => this.fieldKeyFor(this.tyOf(seg.target), seg.name));
+        const res =
+          fks.length === 1
+            ? this.tmp(`rt.optChain(${t}, ${JSON.stringify(fks[0])}, ${st})`)
+            : this.tmp(`rt.optChainPath(${t}, ${JSON.stringify(fks)}, ${st})`);
         this.emit(`rt.releaseTempExclFrom(${optMark}, ${res});`);
         return { code: res, isPlace: false };
       }
@@ -6291,8 +6470,16 @@ export class JsGen {
           ? this.tmp(`rt.subLoc(${cur}, ${JSON.stringify(fk)})`)
           : this.tmp(`rt.field(${cur}, ${JSON.stringify(fk)}, ${st})`);
       } else if (seg.kind === "optField") {
-        const fk = this.fieldKeyFor(seg.targetTy, seg.name);
-        cur = this.tmp(`rt.optChain(${cur}, ${JSON.stringify(fk)}, ${st})`);
+        const fks: string[] = [this.fieldKeyFor(seg.targetTy, seg.name)];
+        while (si + 1 < suffix.length && suffix[si + 1]!.kind === "optField") {
+          si++;
+          const nextSeg = suffix[si]! as Extract<PeeledGcSuffixSeg, { kind: "optField" }>;
+          fks.push(this.fieldKeyFor(nextSeg.targetTy, nextSeg.name));
+        }
+        cur =
+          fks.length === 1
+            ? this.tmp(`rt.optChain(${cur}, ${JSON.stringify(fks[0])}, ${st})`)
+            : this.tmp(`rt.optChainPath(${cur}, ${JSON.stringify(fks)}, ${st})`);
         isPlace = false;
       } else if (seg.kind === "index") {
         const ix = preIdx?.[si] ?? this.gp(seg.index).code;

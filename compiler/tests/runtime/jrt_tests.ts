@@ -8646,4 +8646,30 @@ test("P-38 Q16 返工 V1 靶标：经只读降级标签直接写入立报 EXCLUS
   }
 });
 
+test("D372（M1b 靶标）：gcEnterMethodGuard 三处 take→Reserve 分支（v0===null / gc fn / 通用 Node 兜底）全锁死", () => {
+  const rt = new Runtime(100_000, { gcAuditMode: "off" });
+  rt.beginGcDomain();
+  rt.enter();
+  const gFn = rt.gcFn(() => rt.int(1n, "i64"), [], S);
+  const gNode = rt.gcAlloc("Node", rt.rec("Node", { v: rt.int(7n, "i64") }, S), S);
+  const holder = rt.gcAlloc(
+    "TriBox",
+    rt.rec("TriBox", { a: null, b: gFn, c: gNode }, S),
+    S,
+  );
+  const holderCell = rt.decl("h", holder, true, S);
+  const baseLoc = rt.gcPlaceLoc(holder, S);
+  for (const field of ["a", "b", "c"] as const) {
+    const loc = rt.subLoc(baseLoc, field);
+    const guard = rt.gcEnterMethodGuard(holder, loc, "take", S);
+    assert.equal(guard.mode, "Reserve", `TriBox.${field}.take() 必须返回 Reserve 守卫`);
+    rt.gcExitGuard(guard, S);
+    expectTypeConfusion(() => rt.gcEnterMethodGuard(holder, loc, "bogus", S), `TriBox.${field}.bogus 须失败关闭`);
+  }
+  rt.dropCell(holderCell, S);
+  rt.exit(S);
+  rt.endGcDomain();
+  assert.deepEqual(rt.leaks(0), [], "D372 gcEnterMethodGuard 三分支单测应 0 泄漏");
+});
+
 console.log(`\n${passed} passed`);

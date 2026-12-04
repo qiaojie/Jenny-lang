@@ -1,0 +1,30 @@
+// case: E0214-P4
+// spec: core/02 §3.3 第 1 条、core/01 §2（台账 D375/D379 正例）：非 drop 钩子内对结构体/元组/定长数组/Vec 及 own self 方法中的 SharedValue 投影写 own（含闭包 own x = s.s 捕获）零诊断且后续可继续读取
+// expect: -
+// mode: run
+// milestone: M5
+
+struct BoxS { s: String }
+impl BoxS {
+  fn dup_own(own self) -> isize {
+    val taken: String = own self.s
+    return taken.len() + self.s.len()
+  }
+}
+fn take_s(own x: String) -> isize { return x.len() }
+
+pub fn good() -> isize {
+  val b: BoxS = BoxS { s: String.from_str("hi") }
+  val f: heap fn() -> isize = new heap fn[own x = b.s]() -> isize { return x.len() }
+  val n1: isize = f() + b.s.len()
+  val t: (String, i64) = (String.from_str("abc"), 1)
+  val n2: isize = take_s(own t.p0) + t.p0.len()
+  val a: [2]String = [String.from_str("ab"), String.from_str("cd")]
+  val n3: isize = take_s(own a[0]) + a[0].len()
+  var v: Vec<String> = Vec.new()
+  v.push(String.from_str("xyzw"))
+  val n4: isize = take_s(own v[0]) + v[0].len()
+  val b2: BoxS = BoxS { s: String.from_str("mn") }
+  val n5: isize = b2.dup_own()
+  return n1 + n2 + n3 + n4 + n5
+}
