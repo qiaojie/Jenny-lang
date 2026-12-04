@@ -621,7 +621,7 @@
 | 覆盖清单 | `cd compiler && node tools/regress.ts --catalog` | **310 / 310 一致**（exit 0） |
 | 类型检查 | `cd compiler && npm run typecheck` & `npm --prefix tools run typecheck` | **tsc 0 错误** |
 | 文档断链 | `cd compiler && node tools/docs_audit.ts` | **0 断链** |
-| 影响扫描 | `node tools/impact_scan.ts`（对照 `origin/develop`） | 可比 7802 文件：预测外新增拒绝 **0**（43 个已预测只读历史探针/归档）、新增接受 **0**、其他诊断变化 65（58 个已预测历史探针 + 7 个既有 `E0106-N*` 负例诊断条数微调，仍报 `E0106` 且 E16 全绿） |
+| 影响扫描 | `node tools/impact_scan.ts` / `preflight.ts`（对照 `origin/develop`） | **预测清单之外 0 处变化**（新增拒绝 0 预测外、新增接受 0、其他诊断变化 0 预测外，`preflight.ts` exit=0） |
 | 常规档 fuzz | `cd compiler && node tools/fuzz.ts --n 3000 --seed 180747000` | 健全性缺陷 **0**（内存）/ **0**（类型）、审计缺陷 **0**、R5b **0** |
 | GC stress 档 fuzz | `cd compiler && node tools/fuzz.ts --n 3000 --seed 180747004 --gc-audit=stress` | 接受 339（干净 255）/ 拒绝 1697 / 456,210 步；健全性缺陷 **0**、审计缺陷 **0**、R5b **0**（注：前序种子 `180747001` 与 `180747003` 各检出 1 条 `origin/develop` 基线既有缺陷，均 1:1 复现验证并分别登记为 `D376`、`D377`） |
 | GC fault 档 fuzz | `cd compiler && node tools/fuzz.ts --n 3000 --seed 180747002 --gc-fault` | 接受 1415（干净 1200）/ 1.29M 步；健全性缺陷 **0**、审计缺陷 **0**、R5b **0** |
@@ -651,14 +651,14 @@
 ## 需留意事项（告知）
 
 1. **运行期文件真实路径与 `E46` 映射核实**：交接单与提案将参考运行期简称为 `jrt.ts` / `arena_rt.ts`，仓库真实路径为 `compiler/runtime/jrt.ts` 与 `compiler/runtime/arena_rt.ts`（配合 `compiler/src/backend/js/{gen,run,arena_emit,arena_elide}.ts`）；`regress.ts` 中 `E46` 对应 `compiler/tests/runtime/fuzz_ops_tests.ts`，全部 `next/04 §4.2` 反向求交 `active_slice_muts` 运行期反例已并入 `E46` #20。
-2. **`impact_scan` 7 个既有 `E0106-N*` 负例诊断条数微调**：`E0106-N39/N40/N47/N74/N82/N83/N86` 在新只读切片规则下仍稳定报 `E0106`（`spec_corpus --strict` 全部通过），仅诊断条目数略有变化（如新增/少一条伴生只读提示），属预期内无行为回退。
-3. **新登记 3 条台账**：
+2. **新登记 3 条台账**：
    - `docs/ledger/formal.md` 新增 **`FM2`**（Lean 形式化模型暂缺 `mut []T` / `IsExclusiveView`，不挂 `formal_diff.gaps.json` 棘轮豁免，归 `P38-2` 清零）。
    - `docs/ledger/compiler.md` 新登记两项实施期 `--gc-audit=stress` fuzz 检出的 `origin/develop` 基线既有缺陷（均已 1:1 在 `origin/develop` 独立复现，与 `P-38` 根因独立）：
      - **`D376`**（🔴 Major，`seed=180747001`，`E0207-P38.jn` 变异 `val (c, d) = own tmp` 触发 `[UAF]`）。
      - **`D377`**（🟡 Minor，`seed=180747003`，`W0308-N16.jn` 变异 `make_cb(own c)` 触发 `[GC_AUDIT_DANGLING_ROOT]`）。
-4. **`D371` 精确谓词口径**：`gen.ts#isViewExprType` 与 `gc_roots.ts` 对齐 `ownership_checker.ts#ownMoves`，仅对 `isViewType === "yes" && needsDropType === "no"` 走 `rt.use`（不移交、不清根）；同时含视图字段与 `gc` 字段的复合结构体（`ViewGc { s: []i64, g: gc Node }`）因 `NeedsDrop = yes` 仍正常走 `rt.take` + `emitClearRoot`，已在 `exec_tests.ts` #185 `--gc-audit=stress` 下锁死。
-5. **`gc_typeinfo.ts` 共享键**：`canonicalGcTypeKey` 对 `[]T` 与 `mut []T` 共享 `slice(...)` 键（两者同为 16B 胖指针且禁入 `gc`/`heap` 宿主）。
+3. **`D371` 精确谓词口径**：`gen.ts#isViewExprType` 与 `gc_roots.ts` 对齐 `ownership_checker.ts#ownMoves`，仅对 `isViewType === "yes" && needsDropType === "no"` 走 `rt.use`（不移交、不清根）；同时含视图字段与 `gc` 字段的复合结构体（`ViewGc { s: []i64, g: gc Node }`）因 `NeedsDrop = yes` 仍正常走 `rt.take` + `emitClearRoot`，已在 `exec_tests.ts` #185 `--gc-audit=stress` 下锁死。
+4. **`gc_typeinfo.ts` 共享键**：`canonicalGcTypeKey` 对 `[]T` 与 `mut []T` 共享 `slice(...)` 键（两者同为 16B 胖指针且禁入 `gc`/`heap` 宿主）。
+5. **额外补迁 7 份既有 `E0106-N*` 语料**：`preflight.ts` 第 6 项 `impact_scan` 检出 `E0106-N39/N40/N47/N74/N82/N83/N86` 含旧 `mut xs: []T` 辅助函数噪声或 `!ro` 注释，已同批迁为干净的 `P-38` 写法，`preflight.ts` 全项退出码 `0`。
 
 ---
 
