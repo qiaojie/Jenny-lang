@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
+| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261204-wave3-final-red-majors | 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im：任务 T-20261204-wave3 | 低 | 已处理 | [issues/T-20261204-wave3-final-red-majors.md](issues/T-20261204-wave3-final-red-majors.md) | — |
+| P01 | T-20261204-wave3-final-red-majors | 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im：任务 T-20261204-wave3 | 低 | 待处理 | [issues/T-20261204-wave3-final-red-majors.md](issues/T-20261204-wave3-final-red-majors.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -75,6 +75,12 @@
 - **做了什么**：已将您拍板的 Q1 方案 A2 完整落入第 0 步设计卡，待用户裁定项已清零。现在全部 7 条既定缺陷加上顺手查出的 1 条同类严重缺陷 D379 都已有单一根治方案、系统性防线清单和全仓 8,050 份文件零误拒的影响面预扫，可以送入独立核对线审核第 0 步设计卡，通过后即可正式动手编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m19s · 测试耗时 0s · Token 34.0k（in 28.6k / out 5.4k / think 871 / cache 2.12M） · 2 轮
 - **相关产出**：提交 `54490b99` · [docs/log/tasks/T-20261204-wave3-final-red-majors.md](../../../log/tasks/T-20261204-wave3-final-red-majors.md)
+
+#### 步骤 4：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-04 18:50:04 +09:00）
+
+- **做了什么**：这一步只审实施方的修复方案，没有改代码。方案对 7 条老问题的定位都和代码对得上，方向也和规范一致。实施方新发现的同类严重问题 D379（字符串、gc 字段这类共享值写 own 之后再读会报错）顺带一起修，满足连带修复的 4 项门槛，可以放行。我另外补测发现：元组分量和 Vec<String> 元素也有同样的 D379 问题，while 条件里不带绑定的模式不该延长临时值寿命。这些都写成补充要求交给实施方，不需要您拍板。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m27s · 测试耗时 0s · Token 2.99M（in 60 / out 26.1k / think 16.8k / cache 2.83M） · $2.16 · 32 轮
+- **相关产出**：提交 `a6f1ceb8` · [docs/handoff/T-20261204-wave3-final-red-majors.md](../../../handoff/T-20261204-wave3-final-red-majors.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -82,9 +88,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-wave3-final-red-majors · Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 21m1s（Agent 21m1s + 测试 0s）
-- **累计 Token 与费用**：agy 546.2k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 25m28s（Agent 25m28s + 测试 0s）
+- **累计 Token 与费用**：agy 546.2k · claude 2.99M ($2.16)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-wave3-final-red-majors.md) · [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [详细流水](runs/T-20261204-wave3-final-red-majors.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
