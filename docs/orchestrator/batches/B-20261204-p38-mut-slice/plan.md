@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
+| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
 | T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
@@ -55,7 +55,13 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 任务 T-20261204-p38-1-mut-slice-core · P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1）
+
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-04 09:36:20 +09:00）
+
+- **做了什么**：本轮完成了显式可变切片与双轨借用追踪改造的第 0 步全仓摸底与结构设计卡，未改动任何实现代码。我们把规范、编译器前端到运行期、内建蓝图、语料库和回归门禁的所有改动触点逐一理清，核实了全部 18 类 arena 读写入口都会收敛到统一的运行期门禁，并把既有历史探针与归档文件的影响清单提前实测预测完毕。全部 16 项语言规则拍板和最后一项残余问题都已闭环，没有需要用户再裁定的新分歧，只有 4 项工程口径留请验收线在核对阶段确认，已具备进入第 0 步核对的条件。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m10s · 测试耗时 0s · Token 680.3k（in 598.2k / out 82.1k / think 23.7k / cache 13.92M） · 1 轮
+- **相关产出**：提交 `7db65bb2` · [docs/log/tasks/T-20261204-p38-1-mut-slice-core.md](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -63,9 +69,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-p38-1-mut-slice-core · P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 17m10s（Agent 17m10s + 测试 0s）
+- **累计 Token 与费用**：agy 680.3k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md) · [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [详细流水](runs/T-20261204-p38-1-mut-slice-core.md)
 - **需你留意的任务事项**：无。
 
