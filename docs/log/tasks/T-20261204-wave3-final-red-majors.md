@@ -34,7 +34,7 @@
 | 1. 前端解析与门禁 | `frontend/`、`syntax/`、`verify/syntax_checker.ts` | 无改动 | 无 |
 | 2. Core 去糖与名字解析 | `core/lower.ts`、`resolve/` | 无改动 | 无 |
 | 3. 语义检查（类型与声明） | `verify/decl_check/`、`verify/type_wellformed.ts` | 无改动 | 无 |
-| 3b. 语义检查（所有权与借用） | `verify/borrow_cfg/build.ts`（只读核查）、`verify/ownership_checker.ts` | ① `D376`：`placeRoots`（`:3185-3219`）；② `D374a`：`checkExpr` `case "field"`（`:5367-5378`，待用户拍板口径）；③ `D378`：4 处文案（`:140`/`:142`/`:3357`/`:3668`） | **0 新增状态表**（不新增模块级状态，`E37` 零新增；`placeRoots` 复用唯一 `ownMoves` 谓词） |
+| 3b. 语义检查（所有权与借用） | `verify/borrow_cfg/build.ts`（只读核查）、`verify/ownership_checker.ts` | ① `D376`：`placeRoots`（`:3185-3219`）；② `D374a`：`checkExpr` `case "field"`（`:5367-5378`，已按 Q1 拍板方案 A2 锁定）；③ `D378`：4 处文案（`:140`/`:142`/`:3357`/`:3668`） | **0 新增状态表**（不新增模块级状态，`E37` 零新增；`placeRoots` 复用唯一 `ownMoves` 谓词） |
 | 3c. 语义中立层 | `sema/predicates.ts`（只读复用 `sharedValueType`）、`core/drop_hook.ts`（只读复用 `isDropHook`） | 无改动（只读复用单一真值源） | 无 |
 | 4a. 共用降级层 | `backend/lower/gc_guards.ts`、`backend/lower/gc_roots.ts` | ① `D372`：`gc_guards.ts:1106-1120` Case A 无条件置 `handledAsMethod = true`；② `D375`：`gc_roots.ts:775-780` 补记 `cap.mode === "own" && cap.init !== null` 的 `nullifyPoints` | **0 新增状态表**（沿用现有 `guardSites` 与 `nullifyPoints`） |
 | 4b. 参考后端与运行时 | `backend/js/gen.ts`、`backend/js/run.ts`、`runtime/jrt.ts` | ① `D373`：`gen.ts` `whileStmt`（`:3196-3272`）与 `seqCond`（`:3768-3815`）；② `D374b`（及 A2 链式下钻）：`gen.ts` `OptChainExpr`（`:4333-4342`）/`emitGcSuffixFromObj`（`:6293-6296`）+ `jrt.ts` `optChainPath`/`optChain`（`:5364-5367`）；③ `D375`：`gen.ts` `closure`（`:2345-2354`）复用 `OwnExpr`；④ `D377`：`gen.ts` `OwnExpr`（`:4237-4243`）+ `closure`（`:2352`）按 `slot !== null` 分流并兜底 `J.compUnlinkIfMoved`；⑤ `D379`：`gen.ts` `OwnExpr`（`:4223-4245`）按 `sharedValueType` + `isDropHook` 区分非钩子结构性 `SharedValue` 投影发 `rt.use` | **0 新增状态表**（`D373` 直接利用 `jrt.ts:4613-4665` 既有 `rt.enter()`/`rt.exit()` `tmp0` 机制；不新增 `runtime` 新原语，不改 `E43` 导入方向） |
@@ -74,11 +74,9 @@
      - **含 `IsTestExpr`**（`while expr is pat` 与含 `is` 的 `while c1 && e1 is p1 && ...`）：利用 `jrt.ts:4613-4665` 既有的 `rt.enter()`（记录 `tmp0`）/ `rt.exit()`（先 `tend(tmp0)` 再逆序析构本帧 `cells`）两层作用域机制：
        - 单 `IsTestExpr`：外层 `rt.enter()` 托管条件临时宿主 → 求值并 `rt.match`（未命中则 `rt.unwindTo(lp.outer)` + `stackRestore` + `break`）→ 内层 `rt.enter()` + `this.pushScope()` 声明 GC 模式守卫与 `declareMatches` → 若 `hasOwnBinding(cond.pattern)` 补发 `rt.consumeMatchHost(p, st)` + `J.compUnlinkIfMoved(rt, p, st)` → `emitReleaseExclFrom(wMark, boundCells)` → 执行 `loopBodyStmts` → `this.popScope()` → `rt.unwindTo(lp.outer, st)` + `stackRestore`。
        - 含 `IsTestExpr` 的 `&&` 链：通过 `seqCond` 可选参数 `perIsTempScope: true`，对每个 `IsTestExpr` 合取项先推一层临时托管作用域（`rt.enter()`）再推一层绑定作用域（`rt.enter()`），而对普通非 `IsTestExpr` 合取项独立包一层 `const $qm = rt.tmark(); ... rt.tend($qm, qst);`（既保持非 `is` 条件临时立刻析构，又让每个 `is` 临时宿主活过本轮循环体并在其绑定的外层严格 LIFO 释放）；循环正常回边、未命中 `fail`、`break`、`continue`、带标签 `break`/`continue`、`return`、`raise`、`?` 及可恢复故障退栈均经 `rt.unwindTo` 按严格 LIFO 展开全部内/外层作用域与临时，零 UAF、零泄漏、零悬空 GC 守卫。
-3. **`D374`（`D374b` 确定修法 + `D374a` 待用户拍板后按裁定落实）**：
-   - **`D374b`（确定）**：`gen.ts:4333-4342` `OptChainExpr` 改经 `this.gplace(root)` 托管根宿主（右值临时 `mk_wrap()` 登记入 `rt.tmp`，语句末自动释放，零 `[LEAK]`）。
-   - **`D374a`（待用户拍板，推荐方案 A2）**：
-     - 推荐 **方案 A2**：① `ownership_checker.ts:5367-5378`（`checkExpr` `case "field"`）：对 `e.optional === true` 且结果类型为 `UniqueMove` 的**最外层** `OptChainExpr`（覆盖 `peek_opt(w?.r)`、`if w?.r != null` 等全部只读/条件消费点；赋值/绑定/返回位已由 `copyPlace` 报 `E0211`），统一报 `E0211_IMPLICIT_MOVE_FORBIDDEN`（提示改用 `if w is some(x)` / `match w` 窄化借用）；② 对多跳链中间段含 `UniqueMove`、最终叶子非 `UniqueMove` 的写法（如 `w?.r?.n` 终得 `i64?`、`mk_wrap()?.r?.n`），静态放行，后端将连续 `OptChainExpr` 链整体展平为 `(root, [fk1, fk2, ...])` 调 `rt.optChainPath(this.gplace(root), [...], st)`（`gen.ts:6293` `emitGcSuffixFromObj` 的连续 `optField` 同步复用 `rt.optChainPath`），逐段判空走 `subLoc` 下钻、仅在最终非 `UniqueMove` 叶子调用一次 `rt.use`，中间 `UniqueMove` 绝不浅复制也不入 `rt.tmp`；`rt.optChain(p, name, site)` 退化为 `optChainPath(p, [name], site)` 单一入口包装。
-     - 若用户改选 **方案 A1**（逐段拦截，连 `w?.r?.n` 一并报 `E0211`）或 **方案 B**（放行 `peek_opt(w?.r)` 非拥有只读临时借用），则在第 0 步更新设计卡与 `impact-predict` 后按裁定实现。
+3. **`D374`（`D374b` + `D374a` 已按用户决策 Q1 拍板方案 A2 锁定，[决策单](../../orchestrator/batches/B-20261204-wave3-final-red-majors/decisions/T-20261204-wave3-final-red-majors_Q1.md)）**：
+   - **`D374b`**：`gen.ts:4333-4342` `OptChainExpr` 改经 `this.gplace(root)` 托管根宿主（右值临时 `mk_wrap()` 登记入 `rt.tmp`，语句末自动释放，零 `[LEAK]`）。
+   - **`D374a`（已拍板方案 A2，2026-12-04 用户决策 Q1）**：① `ownership_checker.ts:5367-5378`（`checkExpr` `case "field"`）：对 `e.optional === true` 且结果类型为 `UniqueMove` 的**最外层** `OptChainExpr`（覆盖 `peek_opt(w?.r)`、`if w?.r != null` 等全部只读/条件消费点；赋值/绑定/返回位已由 `copyPlace` 报 `E0211`），统一报 `E0211_IMPLICIT_MOVE_FORBIDDEN`（提示改用 `if w is some(x)` / `match w` 窄化借用）；② 对多跳链中间段含 `UniqueMove`、最终叶子非 `UniqueMove` 的写法（如 `w?.r?.n` 终得 `i64?`、`mk_wrap()?.r?.n`），静态放行，后端将连续 `OptChainExpr` 链整体展平为 `(root, [fk1, fk2, ...])` 调 `rt.optChainPath(this.gplace(root), [...], st)`（`gen.ts:6293` `emitGcSuffixFromObj` 的连续 `optField` 同步复用 `rt.optChainPath`），逐段判空走 `subLoc` 下钻、仅在最终非 `UniqueMove` 叶子调用一次 `rt.use`，中间 `UniqueMove` 绝不浅复制也不入 `rt.tmp`；`rt.optChain(p, name, site)` 退化为 `optChainPath(p, [name], site)` 单一入口包装。
 4. **`D375`（`gen.ts` `closure` + `gc_roots.ts` `ClosureExpr`）**：
    - `gen.ts:2345-2354`：`c.mode === "own"` 且 `c.init !== null` 时，与 `arg()`（`:6050`）完全同源——将 `c.init` 包装为 `OwnExpr`（若已为 `OwnExpr` 则不重包）经 `this.gv(initExpr)` 求值，统一走 `OwnExpr` 的 `rt.take` / `rt.takeDeref` / `emitClearRoot` / `J.compUnlinkIfMoved` / `D379` 规则（同时覆盖 `new heap fn[own x = r]()`、`new gc fn[own x = r]()`、`own x = *p`、`own x = mk()`、`own x = s.f`）；无初值分支 `:2350-2353` 同步按 `slot !== null` 分流兜底 `J.compUnlinkIfMoved`。
    - `gc_roots.ts:775-780`：`isBoxed && cap.mode === "own" && cap.init !== null` 且 `cap.init` 为 `IdentExpr`（非已由 `walkExpr` 记账的 `OwnExpr`）时，同步向 `nullifyPoints` 登记 `own_move` 死槽清零点。
@@ -114,7 +112,7 @@
 | **FC-2** | `D372` | `jrt.ts` `gcEnterMethodGuard` & `dispatchGcRefBuiltin` | 非 `Nullable` / 非 `GcRef` / 未知方法名（含 `gc fn` 非 `take` 方法与 `null` 非可空方法）一律立即抛 `TypeConfusion`，绝不静默放行或跳过守卫；`E20` 与 `E18` 双向锁死 `gcEnterMethodGuard` `take → Reserve` 分支 |
 | **FC-3** | `D373` | `gen.ts` `WhileStmt`（`IsTestExpr` / `&&` 含 `is` / `&&` 无 `is` / `nullable_narrow` / 普通条件）× 全部出口（正常回边 / `fail` / `break` / `continue` / 带标签跳转 / `return` / `raise` / `?` / 可恢复故障） | 所有含 `IsTestExpr` 的条件临时宿主必须挂入迭代外层作用域、经 `rt.unwindTo` 在绑定与 GC 守卫之后严格 LIFO 销毁；不含 `IsTestExpr` 的普通条件临时维持在循环体前 `rt.tend`；`hasOwnBinding` 路径必发 `rt.consumeMatchHost` + `J.compUnlinkIfMoved`，绝不出现 `[UAF]` / `[LEAK]` / `[DOUBLE_DROP]` |
 | **FC-4** | `D374b` | `gen.ts` `OptChainExpr` 与 `emitGcSuffixFromObj`（`optField`） | 连续 `OptChainExpr` 链的根表达式必须经 `this.gplace(root)` 求值入 `rt.tmp`（若为右值临时），且整个链仅在最终叶子求值复制；嵌套 `a?.b?.c`（含临时宿主 `mk()?.b?.c`、`gc` 宿主 `g.opt?.b?.c`）零泄漏、零中间浅复制 |
-| **FC-5** | `D374a` | `ownership_checker.ts` `checkExpr` `case "field"`（`optional: true`）与 `copyPlace`（赋值 / 绑定 / 返回 / 构造字段 / 只读实参 / 条件判等 / `??` 左侧） | 按用户拍板口径在全部消费点一致拦截（方案 A2：所有最外层结果为 `UniqueMove` 的 `T?` `OptChainExpr` 一律报 `E0211`，绝不静默浅复制；非 `UniqueMove` 终点的多跳链走 `rt.optChainPath` 零浅复制） |
+| **FC-5** | `D374a` | `ownership_checker.ts` `checkExpr` `case "field"`（`optional: true`）与 `copyPlace`（赋值 / 绑定 / 返回 / 构造字段 / 只读实参 / 条件判等 / `??` 左侧） | 按 Q1 已拍板方案 A2 在全部消费点一致拦截：所有最外层结果为 `UniqueMove` 的 `T?` `OptChainExpr` 一律报 `E0211`，绝不静默浅复制；非 `UniqueMove` 终点的多跳链走 `rt.optChainPath` 零浅复制 |
 | **FC-6** | `D375` | `gen.ts` `closure`（`boxed = true`，`c.mode === "own"`，含 `c.init !== null` 与 `c.init === null`；覆盖 `IdentExpr` / `SelfExpr` / `UnaryExpr("*")` / `FieldExpr` / `IndexExpr` / `CallExpr` / `OwnExpr`）+ `gc_roots.ts` `ClosureExpr` | 所有带初值 `own` 捕获统一经 `OwnExpr` 路径移交并清零源槽 GC 根，同步在 `gc_roots.ts` 登记 `nullifyPoints` 与 `ensureTempRoot`；栈闭包 `boxed = false` 的 `c.mode === "own"` 继续抛 `Unsupported` 失败关闭 |
 | **FC-7** | `D376` | `ownership_checker.ts` `placeRoots` / `placeRootsOrTemp` 全部 8 处调用点（`checkBind` `val` 解构 / `guard is` / `erasedOrigin` / `originOf` / `hostLockTokens` / `callApply`） | 凡 `cur.kind === "own"` 且 `this.ownMoves(cur.inner)` 为真，一律返回 `["temp"]`，禁止把移出后的临时宿主误判为原局部位置；`TrivialCopy` / 视图 `W0203` 空操作保持穿透 `cur.inner`（对齐 `D118`） |
 | **FC-8** | `D377` | `gen.ts` `OwnExpr` 与 `closure` 无初值 `own` 捕获 | 清根分流以 `this.lookupBindSlot(nm) !== null` 为唯一判据而非仅看语法 `IdentExpr`/`SelfExpr`；非局部槽统一走 `J.compUnlinkIfMoved`，绝不放任 `state === "moved"` 槽残留复合根或外层绑定影子槽；且绝不在 `rt.take` 内静默清根，保证漏清局部根继续被 `STALE_SLOT_NOT_NULLED` 捕获 |
@@ -149,7 +147,7 @@
 
 ---
 
-### 0.6 `impact-predict`（按推荐方案 A2；若用户改选 B 则 `expected_new_reject` 为 `[]`）
+### 0.6 `impact-predict`（按 Q1 已拍板方案 A2）
 
 ```json impact-predict
 {
@@ -161,25 +159,15 @@
 }
 ```
 
+### 0.7 已拍板裁定
+
+- **Q1（`D374a` 规范裁定，2026-12-04 用户拍板选 A2）**：见 [`T-20261204-wave3-final-red-majors_Q1.md`](../../orchestrator/batches/B-20261204-wave3-final-red-majors/decisions/T-20261204-wave3-final-red-majors_Q1.md)——最外层结果为 `UniqueMove` 的 `T?` 可选链统一报 `E0211_IMPLICIT_MOVE_FORBIDDEN`（覆盖 `peek_opt(w?.r)`、`val x = w?.r`、`return w?.r`、`if w?.r != null` 等全部消费点），多跳链中终点非 `UniqueMove`（如 `w?.r?.n`、`mk_wrap()?.r?.n`）允许经 `rt.optChainPath` 无拷贝链式下钻。
+
 ---
 
 ## 待用户裁定项
 
-### 裁定 1（`D374a`）：`T?` 可选链读 `UniqueMove` 字段（`peek_opt(w?.r)` 与多跳中间段 `w?.r?.n`）的语言语义口径
-
-- **规范现状与空白点**：
-  - 现行 [`next/00 §3.4`](../../design/specs/next/00_syntax_and_control_flow.md) 仅规定 `T?` 上 `p?.field` 在 `p == null` 时求值为 `null`，且 `R5c` 禁方法链（`E0351`）；[`core/02 §2.3.1 / §3.1 / §4.1`](../../design/specs/core/02_ownership_and_borrowing.md) 仅规定了 `*e` 与模式绑定四分流，**未明文规定** `T?` 可选链访问 `UniqueMove` 字段（如 `w: Wrap?`、`r: Res` 为 `UniqueMove`）在**只读实参位 `peek_opt(w?.r)`** 与**多跳链中间段 `w?.r?.n`（`n: i64`）**下的语义。
-  - 当前编译器现状：赋值/绑定/返回位 `val x: Res? = w?.r` 已由 `ownership_checker.ts:2510` → `copyPlace` 报 `E0211`；但只读实参位 `peek_opt(w?.r)` 经 `readArg` → `checkExpr` 放行，运行期 `jrt.optChain` 浅复制 `UniqueMove` 进临时槽后与宿主双重释放报 `[DOUBLE_DROP]`；而 `w?.r?.n` 目前仅因 `gen.ts:4335` 漏掉 `gplace` 托管而偶然通过，一旦修 `D374b`（改 `gplace`）若不协同处理也会在中间段触发 `[DOUBLE_DROP]`。
-- **三个候选方案**：
-  - **选项 A2（推荐）**：**最外层结果为 `UniqueMove` 的 `T?` 可选链一律静态报 `E0211`**（覆盖 `peek_opt(w?.r)`、`val x = w?.r`、`return w?.r`、`if w?.r != null` 等全部消费点，提示改用 `if w is some(x) { ... }` / `match w` 窄化借用）；**同时放行多跳链中终点非 `UniqueMove` 的写法**（如 `w?.r?.n` 终得 `i64?`、`mk_wrap()?.r?.n`），后端用 `rt.optChainPath(gplace(root), [...])` 逐段判空 `subLoc` 下钻、仅在最终非 `UniqueMove` 叶子拷贝一次，中间 `UniqueMove` 零浅复制。
-    - *优点*：与未来 C99 后端完全同构（`w ? &(w->r.n) : NULL` 零特例 ABI，不违背 `UniqueMove` 禁按位浅拷贝公理）；实测全仓 8,050 文件 `impact_scan` 仅新增拒绝 `step0_new_majors_repro.jn:50` 两处 `peek_opt(w?.r)`，既有语料 0 误拒；保留 `w?.r?.n` 实用人体工学。
-    - *缺点*：用户不能直接写 `peek_opt(w?.r)`，需写 `if w is some(x) { peek(x.r) }`。
-  - **选项 A1**：**更严格的逐段静态报 `E0211`**——只要 `T?` 可选链任意一段字段类型为 `UniqueMove`（含 `w?.r?.n` 的中间段 `w?.r`），一律报 `E0211`。
-    - *优点*：规则一句话封死，后端无需新增 `optChainPath` 链展平。
-    - *缺点*：连带拒绝 `w?.r?.n` 这类直观且无需拷贝 `Res` 的标量链读。
-  - **选项 B**：**放行只读实参 `peek_opt(w?.r)`（与 `w?.r?.n`）无拷贝借用**，仅绑定/返回/构造值位维持 `E0211`；运行期为只读实参构造“非拥有可空临时壳”（不析构内层 `Res`）并在调用期冻结宿主 `w`。
-    - *优点*：`peek_opt(w?.r)` 保持合法（全仓 `impact_scan` 0 新增拒绝）。
-    - *缺点*：`w` 内存储的是 `Res` 而非 `Res?`，不存在 `Res?` 地址；未来 C99 后端必须把 `Res` 浅拷贝进临时 `Res_opt` 栈槽并特判跳过其析构，破坏 `UniqueMove` 禁浅拷贝与析构均匀性，且易在复合表达式/分支合并中衍生边界漏洞。
+无。
 
 ---
 
