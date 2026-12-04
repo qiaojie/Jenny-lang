@@ -35,6 +35,12 @@
       "task_id": "T-20261204-p38-1-mut-slice-core",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-04T11:37:00+09:00"
+    },
+    {
+      "seed": 180747005,
+      "task_id": "T-20261204-p38-1-mut-slice-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-04T03:12:22.078Z"
     }
   ]
 }
