@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
-| T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
+| T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -28,7 +28,7 @@
 | P04 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261204-p38-2-jrt-oracle-and-forma | 低 | 已处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
 | P05 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §4 #2 要求实施方跑 regress.ts --full --with-cli，与 docs/r | 低 | 已处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
 | P06 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求实施方跑 regress --full --with-cli，与 | 低 | 已处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
-| P07 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单仍引用已退役的 checkFaultLeaks 开关和不存在的 docs/ledg | 低 | 待处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
+| P07 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单仍引用已退役的 checkFaultLeaks 开关和不存在的 docs/ledg | 低 | 已处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -154,6 +154,12 @@
 - **做了什么**：P-38 第 2 步收官（T-20261204-p38-2-jrt-oracle-and-formal）全部实施完成并自检通过（待独立验收）：1) 登记可恢复运行期预言机故障 EXCLUSIVE_VIOLATION / FaultCode.ExclusiveViolation（next/08、core/04 16→17、marker.jni、builtin_sync）且四项 *-check 零漂移；2) 在 jrt/arena_rt/gen/run/corpus/ref_exec 完整实现单持有者独占借用标签树（仙人掌栈）预言机、split_at_mut 兄弟区间互斥、只读降级读冻结、7 条销毁/故障拆除路径零泄漏、arena 载体不抢占 ArenaError、driveEx 内层释放、J.fillArr 临时托住源右值及 fuzz 健全性归类，补齐 jrt_tests（142）、exec_tests（188）、fuzz_ops_tests（21）；3) 新增 33 条单分支 spec_corpus 语料（E16 3105 条 run 3083/3083）与 4 条 35 号 K0 公理用例（E14 79 条 run 50/50），同步 regression_catalog.md（--catalog 314/314）；4) 升级 Lean 4 Predicates.lean 与 formal_diff.ts 至 16 槽位（isExclusiveView），formal_check --mode all 与 formal_diff --no-formal-lags（predicate 133/133, matrix 238/238, formal_lags=0）全绿，更新 FM2 状态；5) 刷新四份编码知识包（Phase 1.1-G4a），取号登记 D378 与 G-54，同步 P-38 提案与 todo.md 状态。最终验证：typecheck ×2 零错、docs_audit 0、regress 46/46、三档 fuzz×3000 零健全性缺陷、M1～M4 撤回变异全红、preflight 9/9 全绿（impact_scan 7968 文件 0 预测外变化）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h19m · 测试耗时 0s · Token 1.59M（in 1.29M / out 295.9k / think 89.7k / cache 65.88M） · 2 轮
 - **相关产出**：提交 `b802a788` · [docs/log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md) · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-04 15:04:41 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261204-p38-2-jrt-oracle-and-formal。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m32s
+- **相关产出**：提交 `f3350d9b`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -184,8 +190,8 @@
 
 #### T-20261204-p38-2-jrt-oracle-and-formal · P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h41m（Agent 1h41m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h46m（Agent 1h41m + 测试 4m32s）
 - **累计 Token 与费用**：agy 2.27M · claude 4.02M ($2.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md) · [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [详细流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md)
 - **需你留意的任务事项（共 6 项）**：
