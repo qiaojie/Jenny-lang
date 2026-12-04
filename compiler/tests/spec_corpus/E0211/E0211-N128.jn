@@ -1,0 +1,13 @@
+// case: E0211-N128
+// spec: core/02 §2.1、§3.1 第 4 条（台账 D377 静态回归锁）：只读 gc 形参上显式写 own c 传给非 own 形参报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Ctrl { on_ev: gc? fn() -> void = null }
+fn make_cb<T: SharedValue>(c: T) -> gc fn() -> void {
+  return new gc fn[copy c]() -> void { return }
+}
+fn wire(c: gc Ctrl) -> void {
+  c.on_ev = make_cb(own c)
+}

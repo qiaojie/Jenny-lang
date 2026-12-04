@@ -1,0 +1,15 @@
+module dep
+pub struct Res { pub p: heap i64, pub n: i64 }
+pub struct Wrap { pub r: Res, pub inner: Inner?, pub n: i64 }
+pub struct Inner { pub r: Res, pub k: i64 }
+pub struct Node { pub v: i64 }
+pub struct PlainN { pub n: gc? Node, pub cb: gc? fn() -> i64 }
+pub struct BoxS { pub s: String }
+pub fn mk(n: i64) -> Res { return Res { p: new heap i64 { n }, n: n } }
+pub fn mk_opt(n: i64) -> Res? { if n <= 0 { return null } return mk(n) }
+pub fn mk_wrap(ok: bool) -> Wrap? {
+  if !ok { return null }
+  return Wrap { r: mk(7), inner: Inner { r: mk(5), k: 6 }, n: 9 }
+}
+pub fn mk_pair() -> (Res, i64) { return (mk(42), 1) }
+pub fn peek(r: Res) -> i64 { return *r.p }

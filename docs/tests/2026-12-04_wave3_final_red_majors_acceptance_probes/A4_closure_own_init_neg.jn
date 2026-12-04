@@ -1,0 +1,10 @@
+// 验收留出探针 ④ 负例：UniqueMove 投影 own 捕获初值（期望 E0214），只读形参 own 捕获（期望 E0211）
+struct Res { p: heap i64 }
+struct Pair { a: Res, b: i64 }
+struct Node { v: i64 }
+fn n1(own pr: Pair) -> heap fn() -> i64 {
+  return new heap fn[own x = pr.a]() -> i64 { return *x.p }
+}
+fn n2(g: gc Node) -> gc fn() -> i64 {
+  return new gc fn[own x = g]() -> i64 { return x.v }
+}

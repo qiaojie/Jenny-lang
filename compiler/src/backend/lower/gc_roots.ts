@@ -706,10 +706,11 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
             innerTy !== null &&
             isViewType(input.typeInfo.predIndex, innerTy) === "yes" &&
             needsDropType(input.typeInfo.predIndex, innerTy) === "no";
-          if (!isViewNoop && e.inner.kind === "IdentExpr") {
-            const slot = lookupSlot(e.inner.name);
+          if (!isViewNoop && (e.inner.kind === "IdentExpr" || e.inner.kind === "SelfExpr")) {
+            const nm = e.inner.kind === "SelfExpr" ? "self" : e.inner.name;
+            const slot = lookupSlot(nm);
             if (slot !== null) {
-              nullifyPoints.push({ reason: "own_move", name: e.inner.name, target: slot, astNode: e, span: e.span });
+              nullifyPoints.push({ reason: "own_move", name: nm, target: slot, astNode: e, span: e.span });
             }
           }
           walkExpr(e.inner);
@@ -772,10 +773,24 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
                 if (cap.init !== null) ensureTempRoot(cap.init, "temp_ctor_field", cTy);
                 else allocForType(cTy, `<temp_ctor_field#${tempSeq++}>`, "temp_ctor_field", "stack_temp", cap, cap.span);
               }
-              if (cap.mode === "own" && cap.init === null) {
-                const slot = lookupSlot(cap.name);
-                if (slot !== null) {
-                  nullifyPoints.push({ reason: "own_move", name: cap.name, target: slot, astNode: cap, span: cap.span });
+              if (cap.mode === "own") {
+                if (cap.init === null) {
+                  const slot = lookupSlot(cap.name);
+                  if (slot !== null) {
+                    nullifyPoints.push({ reason: "own_move", name: cap.name, target: slot, astNode: cap, span: cap.span });
+                  }
+                } else if (cap.init.kind === "IdentExpr" || cap.init.kind === "SelfExpr") {
+                  const isCapViewNoop =
+                    cTy !== null &&
+                    isViewType(input.typeInfo.predIndex, cTy) === "yes" &&
+                    needsDropType(input.typeInfo.predIndex, cTy) === "no";
+                  if (!isCapViewNoop) {
+                    const nm = cap.init.kind === "SelfExpr" ? "self" : cap.init.name;
+                    const slot = lookupSlot(nm);
+                    if (slot !== null) {
+                      nullifyPoints.push({ reason: "own_move", name: nm, target: slot, astNode: cap.init, span: cap.init.span });
+                    }
+                  }
                 }
               }
             }

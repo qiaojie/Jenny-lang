@@ -137,9 +137,9 @@ export interface SemaDiagnostic {
 }
 
 const FIX: Record<SemaCode, string> = {
-  E0106_READONLY_PARAM_MUTATION: "只读借用或只读视图（如 `[]T`）不能改。需要写切片元素请用 `mut []T` / `.as_mut_slice()`；普通形参改成 `mut` 并在调用处写 `f(mut x)`；本地重绑用 `var`；若命中独占视图借用期禁读，请将独占视图放入内层块 `{ ... }`。",
+  E0106_READONLY_PARAM_MUTATION: "只读借用或只读视图（如 `[]T`）不能改。需要写切片元素请用 `mut []T` / `.as_mut_slice()`；普通形参改成 `mut` 并在调用处写 `f(mut x)`；本地重绑用 `var`；若命中独占视图借用期禁读，请改为行内临时值传参（如 `f(v.as_mut_slice())`）或抽成小函数缩窄借用作用域。",
   E0201_USE_AFTER_OWN: "该绑定已经 own 移交。请删掉这次使用，或在使用前重新赋值。",
-  E0202_VIEW_INVALIDATION: "该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut / 独占出借、禁 own / drop。将视图或独占切片放入内层块 `{ ... }` 让其提前结束，或改用拥有值。",
+  E0202_VIEW_INVALIDATION: "该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut / 独占出借、禁 own / drop。请改为行内临时值传参（如 `f(v.as_mut_slice())`）或抽成小函数缩窄借用作用域，或改用拥有值。",
   E0203_VIEW_STRUCT_ESCAPE: "视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。",
   E0205_STACK_CLOSURE_ESCAPE: "含借用捕获的栈闭包不得离开本次调用：不得返回、存入堆或更长寿绑定。去掉捕获（零捕获闭包可直接返回），或改用拥有值。",
   E0207_LOCAL_VIEW_RETURN_ESCAPE: "返回视图的来源不能是本函数局部、own 形参或语句级临时值。改为返回拥有值（String），或让视图直接来自签名上可返回的形参。",
@@ -3201,7 +3201,11 @@ class Checker {
         }
         path.length = 0;
         cur = cur.target;
-      } else if (cur.kind === "unwrap" || cur.kind === "own" || cur.kind === "deref") {
+      } else if (cur.kind === "own") {
+        // D376：移交 NeedsDrop 的 own 产生语句级临时（Temp_stmt）；TrivialCopy / 视图多写的 own 属 W0203 空操作（对齐 D118）
+        if (this.ownMoves(cur.inner)) return ["temp"];
+        cur = cur.inner;
+      } else if (cur.kind === "unwrap" || cur.kind === "deref") {
         cur = cur.inner;
       } else break;
     }
@@ -3354,7 +3358,7 @@ class Checker {
       this.err(
         E0202,
         span,
-        `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}（如需提前解锁请将 ${hit} 放入内层块 \`{ ... }\`）`,
+        `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}（如需提前解锁请改为行内临时值传参或将涉及 ${hit} 的逻辑抽成小函数）`,
       );
       return true;
     }
@@ -3665,7 +3669,7 @@ class Checker {
     this.err(
       E0106,
       span,
-      `位置 ${path.name} 正被独占视图 ${hit} 借用，借用期禁只读访问（如需在之后访问，请将 ${hit} 放入内层块 \`{ ... }\`）`,
+      `位置 ${path.name} 正被独占视图 ${hit} 借用，借用期禁只读访问（如需在之后访问，请改为行内临时值传参或将涉及 ${hit} 的逻辑抽成小函数）`,
     );
     return true;
   }
@@ -5371,8 +5375,21 @@ class Checker {
           this.noteMoved(path, e.span);
           this.exclusivePlace(e, e.span);
         } else {
-          this.checkExpr(e.target);
+          // D374a（Q1 方案 A2）：连续 `?.` 链由最外层统一判定结果是否为 UniqueMove，向下跳过中间 optional 段直检根宿主
+          let cur: BcExpr = e.target;
+          while (cur.kind === "field" && cur.optional) cur = cur.target;
+          this.checkExpr(cur);
           // D133 设计卡 §10.5 第 3 条：`T ! E` 上的 `?.` 失败边由 D96 改写后的 unwrap 分支记（见 notePlaceFailEdges 注释）；`T?` 只在表达式内短路
+        }
+        if (e.optional) {
+          const ft = this.tyOf(e);
+          if (ft !== null && this.classify(ft) === "unique") {
+            this.err(
+              E0211,
+              e.span,
+              "可选链 `?.` 不能从可空宿主按值读出 UniqueMove 字段（须构造新的可选值）；请改用 `if ... is some(x)` / `match` 窄化借用",
+            );
+          }
         }
         break;
       }

@@ -1,0 +1,23 @@
+// 验收留出探针 ③ T ! E 上的 ?.（D96 去糖为传播后访问），不应受 A2 新 E0211 误伤；T: SharedValue 泛型叶子放行
+error Boom { Fail }
+struct Res { p: heap i64, n: i64 }
+struct Wrap { r: Res, n: i64 }
+struct W<T> { t: T }
+struct Node { v: i64 }
+fn mk() -> Res { return Res { p: new heap i64 { 4 }, n: 2 } }
+fn mkw(f: bool) -> Wrap ! Boom {
+  if f { raise Boom.Fail }
+  return Wrap { r: mk(), n: 3 }
+}
+fn peek(r: Res) -> i64 { return *r.p }
+fn use_res() -> i64 ! Boom { return peek(mkw(false)?.r) + mkw(false)?.r.n + mkw(false)?.n }
+fn cnt<T>(x: T?) -> i64 { if x is some(_) { return 1 } return 0 }
+fn gs<T: SharedValue>(w: W<T>?) -> i64 { return cnt(w?.t) + cnt(w?.t) }
+test "A3_result_optchain" {
+  val v: i64 = use_res() catch _ { -1 }
+  assert(v == 9)
+}
+test "A3_shared_generic_leaf" {
+  val w: W<gc Node>? = W<gc Node> { t: new gc Node { v: 1 } }
+  assert(gs(w) == 2)
+}

@@ -1,0 +1,23 @@
+// case: E0207-P40
+// spec: core/02 §4.2、§4.3、core/03 §3.4（台账 D376 正例对照）：val (own c, d) = own tmp、val (c, d) = tmp 与 if (own opt) is some(x) 零诊断且运行通过
+// expect: -
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+fn mk() -> Res { return Res { p: new heap 42 } }
+fn mk_pair() -> (Res, i64) { return (mk(), 1) }
+fn peek(r: Res) -> i64 { return *r.p }
+
+pub fn good() -> i64 {
+  val tmp1: (Res, i64) = mk_pair()
+  val (own c1, d1) = own tmp1
+  val tmp2: (Res, i64) = mk_pair()
+  val (c2, d2) = tmp2
+  val opt: Res? = mk()
+  var n: i64 = 0
+  if (own opt) is some(x) {
+    n = peek(x)
+  }
+  return peek(c1) + d1 + peek(c2) + d2 + n
+}

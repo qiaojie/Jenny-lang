@@ -1102,11 +1102,11 @@ export function analyzeGcGuards(input: GuardAnalysisInput): {
           if (e.callee.kind === "FieldExpr" && !isStaticPathInCtx(ctx, e.callee) && !isFieldFnValueCall(e.callee)) {
             const c = e.callee;
             const tgtTy = resolveExprGcTyInCtx(ctx, c.target);
-            // Case A: T?.take()
+            // Case A: T?.take()（D372：可空位置上的 Nullable.take 无条件置 handledAsMethod，绝不滑入 Case B 按直接强 gc 解引用）
             if (c.name === "take" && tgtTy !== null && tgtTy.kind === "TypeNullable") {
+              handledAsMethod = true;
               const peeled = peelLastGcEdge(ctx, c.target);
               if (peeled !== null && !peeled.nullable) {
-                handledAsMethod = true;
                 emitBodyGuard(
                   e,
                   "method_recv",

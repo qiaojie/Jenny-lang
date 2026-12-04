@@ -1,0 +1,125 @@
+// 验收留出探针 ②：while ... is 绑定条件临时寿命（break/continue/return/嵌套/多 is 合取/raise/catch/drop 钩子），stress 0 违例 0 泄漏
+error Boom { Fail }
+struct Res { p: heap i64, n: i64 }
+struct Hook { p: heap i64 }
+impl Hook {
+  pub fn drop(own self) -> void { val _x: i64 = *self.p }
+}
+fn mk(n: i64) -> Res { return Res { p: new heap i64 { n }, n: n } }
+fn mk_opt(n: i64) -> Res? { if n <= 0 { return null } return mk(n) }
+fn mk_hook(n: i64) -> Hook? { if n <= 0 { return null } return Hook { p: new heap i64 { n } } }
+fn mk_pair(n: i64) -> (Res, Hook)? { if n <= 0 { return null } return (mk(n), Hook { p: new heap i64 { n } }) }
+fn peek(r: Res) -> i64 { return *r.p }
+fn hk(h: Hook) -> i64 { return *h.p }
+fn may(f: bool) -> i64 ! Boom { if f { raise Boom.Fail } return 1 }
+
+fn two_is_binds(k0: i64) -> i64 {
+  var k: i64 = k0
+  var s: i64 = 0
+  while mk_opt(k) is some(a) && mk_hook(k) is some(h) {
+    s = s + peek(a) + hk(h)
+    k = k - 1
+  }
+  return s
+}
+fn mixed_chain_continue() -> i64 {
+  var k: i64 = 4
+  var s: i64 = 0
+  while k > 0 && mk_opt(k) is some(a) && mk_hook(k) is some(_) && peek(a) > 0 {
+    k = k - 1
+    if k == 2 { continue }
+    s = s + peek(a)
+  }
+  return s
+}
+fn own_tuple_bind() -> i64 {
+  var k: i64 = 3
+  var s: i64 = 0
+  while mk_pair(k) is some((own r, own h)) {
+    s = s + peek(r) + hk(h)
+    k = k - 1
+  }
+  return s
+}
+fn own_and_chain_break() -> i64 {
+  var k: i64 = 3
+  var s: i64 = 0
+  while k > 0 && mk_opt(k) is some(own a) {
+    s = s + peek(a)
+    k = k - 1
+    if k == 1 { break }
+  }
+  return s
+}
+fn nested_inner_return() -> i64 {
+  var i: i64 = 2
+  while mk_opt(i) is some(a) {
+    var j: i64 = 3
+    :inner while mk_opt(j) is some(own b) {
+      j = j - 1
+      if j == 1 { return peek(a) * 100 + peek(b) }
+      if j == 2 { continue :inner }
+    }
+    i = i - 1
+  }
+  return -1
+}
+fn raise_in_body() -> i64 ! Boom {
+  var s: i64 = 0
+  while mk_opt(5) is some(a) && mk_hook(1) is some(h) {
+    s = peek(a) + hk(h)
+    val _z: i64 = may(true)?
+  }
+  return s
+}
+fn catch_raise() -> i64 { return raise_in_body() catch _ { 77 } }
+fn while_in_while_temp_hook() -> i64 {
+  var n: i64 = 0
+  var k: i64 = 3
+  while mk_hook(k) is some(h) {
+    var m: i64 = 2
+    while mk_hook(m) is some(_) { m = m - 1; n = n + 1 }
+    n = n + hk(h)
+    k = k - 1
+  }
+  return n
+}
+test "A2_two_is_binds" { assert(two_is_binds(3) == 12) }
+test "A2_mixed_chain_continue" { assert(mixed_chain_continue() == 4 + 2 + 1) }
+test "A2_own_tuple_bind" { assert(own_tuple_bind() == 12) }
+test "A2_own_and_chain_break" { assert(own_and_chain_break() == 5) }
+test "A2_nested_inner_return" { assert(nested_inner_return() == 202) }
+test "A2_catch_raise" { assert(catch_raise() == 77) }
+test "A2_while_in_while" { assert(while_in_while_temp_hook() == 6 + 6) }
+struct View { v: []i64 }
+fn mk_view(v: Vec<i64>) -> View? { if v.len() > 2 { return null } return View { v: v.as_slice() } }
+// core/02 §3.4 第 9 条：&& 链内无绑定 is 的条件临时（含 Origin 视图）在循环体前析构，循环体可改来源
+fn chain_nobind_view() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var r: i64 = 0
+  var k: i64 = 5
+  while k > 0 && mk_view(v) is some(_) && mk_opt(k) is some(a) {
+    v.push(peek(a))
+    r = r + 1
+    k = k - 1
+  }
+  return r * 10 + v.len().as<i64>()
+}
+test "A2_chain_nobind_view" { assert(chain_nobind_view() == 23) }
+struct Node { v: i64 }
+struct GHost { opt: gc? Node, n: i64 }
+// gc 窄化合取项（nullable_narrow 守卫）与含绑定 is 同链；循环体内 continue / break
+fn gc_narrow_chain() -> i64 {
+  val g: gc GHost = new gc GHost { opt: new gc Node { v: 2 }, n: 0 }
+  var k: i64 = 4
+  var s: i64 = 0
+  while g.opt != null && mk_opt(k) is some(a) {
+    k = k - 1
+    if k == 2 { continue }
+    s = s + g.opt.v + peek(a)
+    if k == 0 { break }
+  }
+  return s
+}
+test "A2_gc_narrow_chain" { assert(gc_narrow_chain() == (2 + 4) + (2 + 2) + (2 + 1)) }

@@ -1,0 +1,11 @@
+// case: E0214-N11
+// spec: core/02 §3.3、§4.6（台账 D375 核对补充负例）：new heap fn[own x = s.r]() 对结构体 UniqueMove 字段单独 own 捕获报 E0214
+// expect: E0214
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64 }
+struct Holder { r: Res }
+fn bad(own h: Holder) -> heap fn() -> i64 {
+  return new heap fn[own x = h.r]() -> i64 { return *x.p }
+}

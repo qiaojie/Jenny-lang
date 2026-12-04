@@ -145,6 +145,7 @@ const J = {
       loc.cell.state === "moved"
     ) {
       J.compUnlink(rt, loc.cell, site);
+      rt.gcClearMovedCellRoot(loc.cell, site);
     }
   },
   takeTempDirect(rt: Runtime, loc: Loc, sf: JnGcShadowFrame, slotIdx: number, site: string): Value {

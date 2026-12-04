@@ -1,0 +1,14 @@
+```jenny_decl
+module dep
+pub struct Res { pub p: heap i64, pub n: i64 }
+pub struct Wrap { pub r: Res, pub inner: Inner?, pub n: i64 }
+pub struct Inner { pub r: Res, pub k: i64 }
+pub struct Node { pub v: i64 }
+pub struct PlainN { pub n: gc? Node, pub cb: gc? fn() -> i64 }
+pub struct BoxS { pub s: String }
+pub fn mk(n: i64) -> Res
+pub fn mk_opt(n: i64) -> Res?
+pub fn mk_wrap(ok: bool) -> Wrap?
+pub fn mk_pair() -> (Res, i64)
+pub fn peek(r: Res) -> i64
+```

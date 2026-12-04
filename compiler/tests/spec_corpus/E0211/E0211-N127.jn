@@ -1,0 +1,14 @@
+// case: E0211-N127
+// spec: core/02 §2.1、§4.1、next/00 §3.4（台账 D374a，2026-12-04 用户决策 Q1 选 A2）：临时可空宿主上 T? 可选链最外层结果为 UniqueMove（val x: Res? = mk_wrap()?.r）报 E0211
+// expect: E0211
+// mode: run
+// milestone: M5
+
+struct Res { p: heap i64, n: i64 }
+struct Wrap { r: Res, n: i64 }
+fn mk_wrap() -> Wrap? { return Wrap { r: Res { p: new heap 1, n: 2 }, n: 3 } }
+fn bad() -> i64 {
+  val x: Res? = mk_wrap()?.r
+  if x is some(v) { return *v.p }
+  return 0
+}

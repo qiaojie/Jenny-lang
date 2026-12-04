@@ -1,0 +1,65 @@
+// T-20261204-wave3-final-red-majors 第 0 步基线复现与正交探针（HEAD @ eb381c62）
+// 说明：
+//   - D372 复现沿用 docs/tests/2026-12-03_jrt_fault_teardown_fixes_probes/{H05_gc_fn_take,H05b_nullable_take_cmp,H05c_gc_t_take_paths}.jn
+//   - D373 / D374a / D374b / D375 复现沿用 docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn
+//   - 本文件承载第 0 步新增实测探针：D376（含 guard 同类路径）、D374a 多跳中间段 w?.r?.n、D379（结构性 SharedValue 字段/元素 own 触发 [READ_MOVED]）
+
+struct Res { p: heap i64, n: i64 }
+struct Wrap { r: Res, opt: Res?, n: i64 }
+struct BoxS { s: String }
+struct Ctrl { on_ev: gc? fn() -> void = null }
+struct WrapGc { c: gc Ctrl }
+
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn mk_pair() -> (Res, i64) { return (mk(), 1) }
+fn peek(r: Res) -> i64 { return *r.p }
+fn take_s(own x: String) -> isize { return x.len() }
+fn make_cb_own<T: SharedValue>(own c: T) -> gc fn() -> void {
+  return new gc fn[copy c]() -> void { return }
+}
+
+// D376a：val (c, d) = own tmp —— 基线 check 零诊断，run 报 [UAF] 位置 <临时> 的存储已释放
+test "D376a_val_destruct_own_tmp_uaf" {
+  val tmp: (Res, i64) = mk_pair()
+  val (c, d) = own tmp
+  assert(peek(c) + d == 43)
+}
+
+// D376b：guard (own opt) is some(x) else { ... } —— 同源漏报 E0207，run 报 [UAF]
+fn guard_own_tmp(own opt: Res?) -> i64 {
+  guard (own opt) is some(x) else { return 0 }
+  return peek(x)
+}
+
+test "D376b_guard_own_tmp_uaf" {
+  val opt: Res? = mk()
+  assert(guard_own_tmp(own opt) == 42)
+}
+
+// D374a-mid：w?.r?.n（UniqueMove 中间段 + TrivialCopy 终点）
+// 基线仅因 gen.ts:4335 未把中间值挂入 rt.tmp 而偶然通过；若改用 gplace 而不做链式无拷贝下钻会立即触发 [DOUBLE_DROP]
+test "D374a_mid_optchain_unique_mid_scalar_leaf" {
+  val w: Wrap? = Wrap { r: mk(), opt: null, n: 1 }
+  val x: i64? = w?.r?.n
+  assert((x ?? 0) == 7)
+}
+
+// D379a：结构体 SharedValue 字段（String）非 drop 钩子内 own 后再读 —— 基线 check 零诊断，run 报 [READ_MOVED]
+test "D379a_shared_struct_field_string_own" {
+  val b: BoxS = BoxS { s: String.from_str("hi") }
+  val n: isize = take_s(own b.s)
+  assert(b.s.len() == n)
+}
+
+// D379b：定长数组 SharedValue 元素（[2]String）非 drop 钩子内 own 后再读 —— 基线 check 零诊断，run 报 [READ_MOVED]
+test "D379b_shared_array_elem_string_own" {
+  val a: [2]String = [String.from_str("ab"), String.from_str("cd")]
+  val n: isize = take_s(own a[0])
+  assert(a[0].len() == n)
+}
+
+// D379c：结构体 SharedValue 字段（gc Ctrl）非 drop 钩子内 own 后再读 —— 基线 check 零诊断，run 报 [READ_MOVED]
+test "D379c_shared_struct_field_gc_own" {
+  val w: WrapGc = WrapGc { c: new gc Ctrl {} }
+  w.c.on_ev = make_cb_own(own w.c)
+}

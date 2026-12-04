@@ -1,0 +1,15 @@
+// T-20261204-wave3-final-red-majors 拆分探针（负例组：D374a，按 Q1 方案 A2 预期静态报 E0211）
+
+struct Res { p: heap i64, n: i64 }
+struct Wrap { r: Res, opt: Res?, n: i64 }
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn peek_opt(r: Res?) -> i64 {
+  if r is some(x) { return peek(x) }
+  return 0
+}
+
+test "D374a_optchain_unique_arg_e0211" {
+  val w: Wrap? = Wrap { r: mk(), opt: null, n: 1 }
+  assert(peek_opt(w?.r) + peek_opt(w?.r) == 84)
+}

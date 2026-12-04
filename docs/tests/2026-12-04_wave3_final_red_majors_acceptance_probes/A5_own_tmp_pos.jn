@@ -1,0 +1,34 @@
+// 验收留出探针 ⑤ 正例：own 绑定 / 非 own 宿主 / if-match 分支内 own 临时（期望 pass）
+struct Res { p: heap i64 }
+struct Pair { a: Res, b: i64 }
+fn mk() -> Res { return Res { p: new heap i64 { 42 } } }
+fn peek(r: Res) -> i64 { return *r.p }
+test "A5_if_own_noparen" {
+  val o: Res? = mk()
+  var n: i64 = 0
+  if own o is some(x) { n = peek(x) }
+  assert(n == 42)
+}
+test "A5_match_own" {
+  val o: Res? = mk()
+  val n: i64 = match own o {
+    some(x) -> peek(x)
+    null -> 0
+  }
+  assert(n == 42)
+}
+test "A5_guard_own_binding" {
+  val t: (Res, i64) = (mk(), 1)
+  guard t is (own c, d) else { return }
+  assert(peek(c) + d == 43)
+}
+test "A5_trivial_own_tuple" {
+  val t: (i64, i64) = (1, 2)
+  val (c, d) = t
+  assert(c + d == 3)
+}
+test "A5_struct_own_binding" {
+  val pr: Pair = Pair { a: mk(), b: 2 }
+  val Pair { own a, b } = own pr
+  assert(peek(a) + b == 44)
+}

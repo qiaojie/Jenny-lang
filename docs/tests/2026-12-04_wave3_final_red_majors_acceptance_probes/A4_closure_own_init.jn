@@ -1,0 +1,48 @@
+// 验收留出探针 ④：带初值 own 捕获（位置/投影/解引用/gc/self/Vec 元素），stress 0 违例 0 泄漏 0 悬根
+struct Res { p: heap i64 }
+struct Node { v: i64 }
+struct BoxS { s: String, g: gc Node }
+struct Holder { r: Res, s: String }
+fn mk(n: i64) -> Res { return Res { p: new heap i64 { n } } }
+fn peek(r: Res) -> i64 { return *r.p }
+impl Holder {
+  fn mk_cb(own self) -> heap fn() -> i64 {
+    return new heap fn[own x = self.s]() -> i64 { return x.len().as<i64>() }
+  }
+  fn mk_cb2(own self) -> gc fn() -> i64 {
+    return new gc fn[own x = self]() -> i64 { return peek(x.r) }
+  }
+}
+test "A4_gc_fn_own_local_unique" {
+  val r: Res = mk(5)
+  val f: gc fn() -> i64 = new gc fn[own x = r]() -> i64 { return peek(x) }
+  assert(f() + f() == 10)
+}
+test "A4_heap_fn_shared_field_and_gc_field" {
+  val b: BoxS = BoxS { s: String.from_str("abc"), g: new gc Node { v: 7 } }
+  val f: heap fn() -> i64 = new heap fn[own x = b.s, own y = b.g]() -> i64 { return x.len().as<i64>() + y.v }
+  assert(f() + b.s.len().as<i64>() + b.g.v == 10 + 3 + 7)
+}
+test "A4_vec_elem_shared" {
+  var v: Vec<String> = Vec.new()
+  v.push(String.from_str("xy"))
+  val f: heap fn() -> i64 = new heap fn[own x = v[0]]() -> i64 { return x.len().as<i64>() }
+  assert(f() + v[0].len().as<i64>() == 4)
+}
+test "A4_self_projection_and_self" {
+  val h: Holder = Holder { r: mk(9), s: String.from_str("hello") }
+  val f: heap fn() -> i64 = h.mk_cb()
+  val h2: Holder = Holder { r: mk(11), s: String.from_str("z") }
+  val g: gc fn() -> i64 = h2.mk_cb2()
+  assert(f() + g() == 16)
+}
+test "A4_deref_box" {
+  val hp: heap Res = new heap Res { p: new heap i64 { 3 } }
+  val f: gc fn() -> i64 = new gc fn[own x = *hp]() -> i64 { return peek(x) }
+  assert(f() == 3)
+}
+test "A4_gc_own_gc_local" {
+  val n: gc Node = new gc Node { v: 4 }
+  val f: gc fn() -> i64 = new gc fn[own x = n]() -> i64 { return x.v }
+  assert(f() == 4)
+}

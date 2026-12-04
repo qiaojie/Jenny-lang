@@ -1,0 +1,25 @@
+// 验收留出探针 ⑤ 负例：借用绑定指向 own <place> 语句临时宿主（期望 E0207）
+struct Res { p: heap i64 }
+struct Pair { a: Res, b: i64 }
+fn mk() -> Res { return Res { p: new heap i64 { 42 } } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn n_tuple_field(h: Pair) -> i64 {
+  var t: (Res, i64) = (mk(), 1)
+  val (c, d) = own t
+  return peek(c) + d
+}
+fn n_guard_tuple() -> i64 {
+  val t: (Res, i64) = (mk(), 1)
+  guard (own t) is (c, d) else { return 0 }
+  return peek(c) + d
+}
+fn n_guard_opt_noparen() -> i64 {
+  val o: Res? = mk()
+  guard own o is some(x) else { return 0 }
+  return peek(x)
+}
+fn n_struct_pat() -> i64 {
+  val pr: Pair = Pair { a: mk(), b: 2 }
+  val Pair { a, b } = own pr
+  return peek(a) + b
+}

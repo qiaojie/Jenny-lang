@@ -3741,6 +3741,12 @@ export class Runtime {
     }
   }
 
+  /** D377：仅由 J.compUnlinkIfMoved 在 gen.ts 显式动态清根点调用（绝不放进 rt.take），同步置空已移交槽的外层影子绑定 */
+  gcClearMovedCellRoot(c: Cell, site: string): void {
+    if (c.state !== "moved") return;
+    this.syncDirectShadowBindings(c, null, site);
+  }
+
   /** 原位摘除 Cell 绑定的影子槽与复合根（供 exit / tend / dropCell / hfn 在 dropValue 之后的 finally 中调用，FC-10） */
   private unlinkCellGcRoot(c: Cell, site: string): void {
     if (c.gcShadowBindings !== null) {
@@ -5359,11 +5365,20 @@ export class Runtime {
     throw new TypeConfusion(`jrt：期望记录，得到 ${describe(v)} @${site}`);
   }
 
-  /** `?.` 链段读：null 短路；宿主为位置时保字段级活性检查与复制语义，
-      两级以上链的中间值是物化右值（use 已取值），按普通字段读（S2.1b-3 R3-B4/J4） */
+  /** `?.` 多跳链式读（D374 / Q1 方案 A2）：根宿主一次定位，逐段判空走 subLoc 下钻，仅在最终叶子调用 use，中间 UniqueMove 零浅复制 */
+  optChainPath(p: Value, names: readonly string[], site: string): Value {
+    let cur: Value = p;
+    for (const name of names) {
+      if (this.val(cur, site) === null) return null;
+      cur = isLoc(cur) ? this.subLoc(cur, name) : this.field(cur, name, site);
+    }
+    if (this.val(cur, site) === null) return null;
+    return isLoc(cur) ? this.use(cur, site) : cur;
+  }
+
+  /** `?.` 单段读：委托单一入口 optChainPath（保留外部/单测接口） */
   optChain(p: Value, name: string, site: string): Value {
-    if (this.val(p, site) === null) return null;
-    return isLoc(p) ? this.use(this.subLoc(p, name), site) : this.field(p, name, site);
+    return this.optChainPath(p, [name], site);
   }
 
   /** 字段读：heap 自动脱壳一层（core/02 §2.5） */

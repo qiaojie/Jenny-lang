@@ -11762,4 +11762,458 @@ pub fn b_same_call_double_mut_slice() -> i64 {
   }
 });
 
+// ============================================================================
+// Wave 3 收官清障回归：D372～D379（T-20261204-wave3-final-red-majors）
+// ============================================================================
+
+test("D372：gc? T / gc? fn .take() 12 格全矩阵 + 嵌套普通结构/元组/数组（stress 审计）与 --unchecked gcEnterMethodGuard 3 分支锁", () => {
+  const ld = compileChecked(`
+struct Node { v: i64 }
+struct PlainFn { cb: gc? fn() -> i64 }
+struct GcFnHost { cb: gc? fn() -> i64 }
+struct PlainNode { n: gc? Node }
+struct GcNodeHost { n: gc? Node }
+struct OuterPlain { inner: PlainFn }
+
+fn local_fn_some() -> i64 {
+  var f: gc? fn() -> i64 = new gc fn() -> i64 { return 3 }
+  val t: gc? fn() -> i64 = f.take()
+  val a: i64 = if t != null { t() } else { -1 }
+  val b: i64 = if f != null { 100 } else { 10 }
+  return a + b
+}
+fn local_fn_null() -> i64 {
+  var f: gc? fn() -> i64 = null
+  val t: gc? fn() -> i64 = f.take()
+  return if t == null { 1 } else { 0 }
+}
+fn plain_fn_some() -> i64 {
+  var p: PlainFn = PlainFn { cb: new gc fn() -> i64 { return 4 } }
+  val t: gc? fn() -> i64 = p.cb.take()
+  val a: i64 = if t != null { t() } else { -1 }
+  val b: i64 = if p.cb != null { 100 } else { 10 }
+  return a + b
+}
+fn plain_fn_null() -> i64 {
+  var p: PlainFn = PlainFn { cb: null }
+  val t: gc? fn() -> i64 = p.cb.take()
+  return if t == null { 2 } else { 0 }
+}
+fn gc_fn_some() -> i64 {
+  val c: gc GcFnHost = new gc GcFnHost { cb: new gc fn() -> i64 { return 5 } }
+  val t: gc? fn() -> i64 = c.cb.take()
+  val a: i64 = if t != null { t() } else { -1 }
+  val b: i64 = if c.cb != null { 100 } else { 10 }
+  return a + b
+}
+fn gc_fn_null() -> i64 {
+  val c: gc GcFnHost = new gc GcFnHost { cb: null }
+  val t: gc? fn() -> i64 = c.cb.take()
+  return if t == null { 3 } else { 0 }
+}
+fn local_node_some() -> i64 {
+  var f: gc? Node = new gc Node { v: 6 }
+  val t: gc? Node = f.take()
+  val a: i64 = if t != null { t.v } else { -1 }
+  val b: i64 = if f != null { 100 } else { 10 }
+  return a + b
+}
+fn local_node_null() -> i64 {
+  var f: gc? Node = null
+  val t: gc? Node = f.take()
+  return if t == null { 4 } else { 0 }
+}
+fn plain_node_some() -> i64 {
+  var p: PlainNode = PlainNode { n: new gc Node { v: 7 } }
+  val t: gc? Node = p.n.take()
+  val a: i64 = if t != null { t.v } else { -1 }
+  val b: i64 = if p.n != null { 100 } else { 10 }
+  return a + b
+}
+fn plain_node_null() -> i64 {
+  var p: PlainNode = PlainNode { n: null }
+  val t: gc? Node = p.n.take()
+  return if t == null { 5 } else { 0 }
+}
+fn gc_node_some() -> i64 {
+  val c: gc GcNodeHost = new gc GcNodeHost { n: new gc Node { v: 8 } }
+  val t: gc? Node = c.n.take()
+  val a: i64 = if t != null { t.v } else { -1 }
+  val b: i64 = if c.n != null { 100 } else { 10 }
+  return a + b
+}
+fn gc_node_null() -> i64 {
+  val c: gc GcNodeHost = new gc GcNodeHost { n: null }
+  val t: gc? Node = c.n.take()
+  return if t == null { 6 } else { 0 }
+}
+fn nested_tuple_array_take() -> i64 {
+  var o: OuterPlain = OuterPlain { inner: PlainFn { cb: new gc fn() -> i64 { return 9 } } }
+  val t1: gc? fn() -> i64 = o.inner.cb.take()
+  var tup: (gc? Node, i64) = (new gc Node { v: 11 }, 1)
+  val t2: gc? Node = tup.p0.take()
+  var arr: [1]gc? Node = [new gc Node { v: 12 }]
+  val t3: gc? Node = arr[0].take()
+  val a: i64 = if t1 != null { t1() } else { -100 }
+  val b: i64 = if t2 != null { t2.v } else { -100 }
+  val c: i64 = if t3 != null { t3.v } else { -100 }
+  val z: i64 = if o.inner.cb == null && tup.p0 == null && arr[0] == null { 1 } else { 0 }
+  return a + b + c + z
+}
+`, "d372_gc_nullable_take.jn", { gcAuditMode: "stress" });
+  assert.equal(runInt(ld, "local_fn_some"), 13n);
+  assert.equal(runInt(ld, "local_fn_null"), 1n);
+  assert.equal(runInt(ld, "plain_fn_some"), 14n);
+  assert.equal(runInt(ld, "plain_fn_null"), 2n);
+  assert.equal(runInt(ld, "gc_fn_some"), 15n);
+  assert.equal(runInt(ld, "gc_fn_null"), 3n);
+  assert.equal(runInt(ld, "local_node_some"), 16n);
+  assert.equal(runInt(ld, "local_node_null"), 4n);
+  assert.equal(runInt(ld, "plain_node_some"), 17n);
+  assert.equal(runInt(ld, "plain_node_null"), 5n);
+  assert.equal(runInt(ld, "gc_node_some"), 18n);
+  assert.equal(runInt(ld, "gc_node_null"), 6n);
+  assert.equal(runInt(ld, "nested_tuple_array_take"), 33n);
+
+  // --unchecked 豁免：故意绕过泛型约束检查，直接测试 jrt gcEnterMethodGuard 的 3 处 take→Reserve 动态兜底分支
+  // （分支 1：v0 === null；分支 2：isGcRef(v0) && v0.obj.isFn；分支 3：通用 rec 兜底）
+  const ldDyn = compile(`
+struct Node { v: i64 }
+struct BoxG<T> { slot: T }
+fn dyn_take<T>(g: gc BoxG<T>) -> T {
+  return g.slot.take()
+}
+fn hit_gc_fn() -> i64 {
+  val g: gc BoxG<gc? fn() -> i64> = new gc BoxG<gc? fn() -> i64> { slot: new gc fn() -> i64 { return 21 } }
+  val t: gc? fn() -> i64 = dyn_take(g)
+  return if t != null && g.slot == null { t() } else { -1 }
+}
+fn hit_null() -> i64 {
+  val g: gc BoxG<gc? fn() -> i64> = new gc BoxG<gc? fn() -> i64> { slot: null }
+  val t: gc? fn() -> i64 = dyn_take(g)
+  return if t == null && g.slot == null { 22 } else { -1 }
+}
+fn hit_node() -> i64 {
+  val g: gc BoxG<gc? Node> = new gc BoxG<gc? Node> { slot: new gc Node { v: 23 } }
+  val t: gc? Node = dyn_take(g)
+  return if t != null && g.slot == null { t.v } else { -1 }
+}
+`, "d372_unchecked_dyn_guard.jn");
+  assert.ok(ldDyn.code.includes("rt.gcEnterMethodGuard("), "动态泛型 .take() 必须生成 gcEnterMethodGuard 调用");
+  for (const fnName of ["hit_gc_fn", "hit_null", "hit_node"] as const) {
+    const o = run(ldDyn, fnName);
+    // 三个分支都必须成功越过 gcEnterMethodGuard（若撤回 jrt.ts 中任一 take→Reserve 分支，会提前在 gcEnterMethodGuard 报 null/gc fn/未找到方法）
+    assert.equal(o.kind, "illtyped", `${fnName} 应越过 gcEnterMethodGuard 并在无约束泛型派发处停止，实得 ${o.kind}: ${o.detail}`);
+    assert.match(o.detail, /类型形参 T 的约束不含方法 take/, `${fnName} 被 gcEnterMethodGuard 误拒：${o.detail}`);
+    assert.equal(/gcEnterMethodGuard|null 上未定义方法|gc fn 上没有内建方法/.test(o.detail), false, `${fnName} 不得在 gcEnterMethodGuard 报错：${o.detail}`);
+  }
+});
+
+test("D373：while 模式匹配条件临时宿主寿命（含绑定延寿 + 无绑定立即析构 + break/continue/嵌套标签/return/raise/?/故障拆除）", () => {
+  const ld = compileChecked(`
+error Boom { Fail }
+struct Res { p: heap i64, n: i64 }
+struct View { v: []i64 }
+struct Hook { p: heap i64 }
+impl Hook {
+  pub fn drop(own self) -> void {
+    val _x: i64 = *self.p
+  }
+}
+fn mk(n: i64) -> Res { return Res { p: new heap i64 { n }, n: n } }
+fn mk_opt(n: i64) -> Res? {
+  if n <= 0 { return null }
+  return mk(n)
+}
+fn peek(r: Res) -> i64 { return *r.p }
+fn one() -> i64 { return 1 }
+fn mk_view(v: Vec<i64>) -> View? {
+  if v.len() > 2 { return null }
+  return View { v: v.as_slice() }
+}
+fn mk_hook_opt(k: i64) -> Hook? {
+  if k <= 0 { return null }
+  return Hook { p: new heap i64 { k } }
+}
+fn may_fail(flag: bool) -> i64 ! Boom {
+  if flag { raise Boom.Fail }
+  return 5
+}
+
+fn w_borrow_and_continue() -> i64 {
+  var k: i64 = 3
+  var sum: i64 = 0
+  while mk_opt(k) is some(a) {
+    k = k - 1
+    if k == 1 {
+      sum = sum + 100
+      continue
+    }
+    sum = sum + peek(a)
+  }
+  return sum
+}
+fn w_own_and_break() -> i64 {
+  var k: i64 = 3
+  var sum: i64 = 0
+  while mk_opt(k) is some(own a) {
+    k = k - 1
+    sum = sum + peek(a)
+    if k == 1 { break }
+  }
+  return sum
+}
+fn w_and_chain() -> i64 {
+  var k: i64 = 2
+  var sum: i64 = 0
+  while k > 0 && (mk(k * 10), one()) is (a, _) {
+    k = k - 1
+    sum = sum + peek(a)
+  }
+  return sum
+}
+fn w_no_bind_hook_drops_before_body() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var rounds: i64 = 0
+  while mk_view(v) is some(_) {
+    v.push(2)
+    rounds = rounds + 1
+  }
+  var k: i64 = 2
+  while mk_hook_opt(k) is some(_) {
+    k = k - 1
+  }
+  return rounds * 10 + v.len().as<i64>()
+}
+fn w_nested_labeled_break_continue() -> i64 {
+  var i: i64 = 3
+  var acc: i64 = 0
+  :outer while mk_opt(i) is some(a) {
+    i = i - 1
+    var j: i64 = 2
+    while mk_opt(j) is some(b) {
+      j = j - 1
+      acc = acc + peek(a) * 10 + peek(b)
+      if i == 1 { continue :outer }
+      if i == 0 { break :outer }
+    }
+  }
+  return acc
+}
+fn w_early_return() -> i64 {
+  while mk_opt(42) is some(a) {
+    return peek(a)
+  }
+  return 0
+}
+fn w_propagate_err() -> i64 ! Boom {
+  while mk_opt(7) is some(a) {
+    val _x: i64 = may_fail(true)?
+    return peek(a)
+  }
+  return 0
+}
+fn w_catch_err() -> i64 {
+  val r: i64 = w_propagate_err() catch _ { 99 }
+  return r
+}
+fn w_fault_teardown() -> i64 {
+  val z: i64 = 0
+  while mk_opt(42) is some(a) {
+    return peek(a) / z
+  }
+  return 0
+}
+`, "d373_while_is_temp.jn", { gcAuditMode: "stress" });
+  assert.equal(runInt(ld, "w_borrow_and_continue"), 104n);
+  assert.equal(runInt(ld, "w_own_and_break"), 5n);
+  assert.equal(runInt(ld, "w_and_chain"), 30n);
+  assert.equal(runInt(ld, "w_no_bind_hook_drops_before_body"), 23n);
+  assert.equal(runInt(ld, "w_nested_labeled_break_continue"), 32n + 31n + 22n + 12n);
+  assert.equal(runInt(ld, "w_early_return"), 42n);
+  assert.equal(runInt(ld, "w_catch_err"), 99n);
+  assertFault(ld, "w_fault_teardown", "DIVIDE_BY_ZERO");
+  assert.deepEqual(ld.rt.leaks(0), [], "D373 故障拆除后必须 0 泄漏");
+});
+
+test("D374：OptChainExpr 临时宿主托管 + Q1 方案 A2 多跳 UniqueMove 中间段无拷贝下钻（含 gc 宿主）", () => {
+  const ld = compileChecked(`
+struct Res { p: heap i64, n: i64, s: String }
+struct Wrap { r: Res, opt: Res?, n: i64 }
+struct GcHost { w: Wrap? }
+fn mk(n: i64) -> Res { return Res { p: new heap i64 { n * 10 }, n: n, s: String.from_str("hi") } }
+fn mk_wrap(ok: bool) -> Wrap? {
+  if !ok { return null }
+  return Wrap { r: mk(7), opt: mk(8), n: 9 }
+}
+fn run_optchains() -> i64 {
+  val w: Wrap? = Wrap { r: mk(3), opt: mk(4), n: 5 }
+  val w_null: Wrap? = null
+  val w_inner_null: Wrap? = Wrap { r: mk(6), opt: null, n: 1 }
+  val a: i64 = mk_wrap(true)?.n ?? -1
+  val b: i64 = mk_wrap(false)?.n ?? 100
+  val c: i64 = w?.r?.n ?? -1
+  val d: i64 = mk_wrap(true)?.r?.n ?? -1
+  val e: i64 = w_null?.r?.n ?? 200
+  val f: i64 = w_inner_null?.opt?.n ?? 300
+  val g: gc GcHost = new gc GcHost { w: Wrap { r: mk(11), opt: null, n: 12 } }
+  val h: i64 = g.w?.r?.n ?? -1
+  return a + b + c + d + e + f + h
+}
+`, "d374_optchain_a2.jn", { gcAuditMode: "stress" });
+  assert.equal(runInt(ld, "run_optchains"), 9n + 100n + 3n + 7n + 200n + 300n + 11n);
+});
+
+test("D375：带初值 own 捕获（heap fn / gc fn / 局部 / *p 拆盒 / 右值 / SharedValue 字段，stress 审计零泄漏零悬根）", () => {
+  const ld = compileChecked(`
+struct Res { p: heap i64 }
+struct Node { v: i64 }
+struct BoxS { s: String }
+fn mk(n: i64) -> Res { return Res { p: new heap i64 { n } } }
+fn peek(r: Res) -> i64 { return *r.p }
+fn run_d375() -> i64 {
+  val r1: Res = mk(10)
+  val f1: heap fn() -> i64 = new heap fn[own x = r1]() -> i64 { return peek(x) }
+  val hp: heap Res = new heap Res { p: new heap i64 { 20 } }
+  val f2: heap fn() -> i64 = new heap fn[own x = *hp]() -> i64 { return peek(x) }
+  val f3: heap fn() -> i64 = new heap fn[own x = mk(30)]() -> i64 { return peek(x) }
+  val bs: BoxS = BoxS { s: String.from_str("abcd") }
+  val f4: heap fn() -> i64 = new heap fn[own x = bs.s]() -> i64 { return x.len().as<i64>() }
+  val g1: gc Node = new gc Node { v: 40 }
+  val g2: gc Node = new gc Node { v: 50 }
+  val f5: gc fn() -> i64 = new gc fn[own a = g1, own b = new gc Node { v: g2.v }]() -> i64 { return a.v + b.v }
+  return f1() + f2() + f3() + f4() + bs.s.len().as<i64>() + f5()
+}
+`, "d375_closure_own_init.jn", { gcAuditMode: "stress" });
+  assert.equal(runInt(ld, "run_d375"), 10n + 20n + 30n + 4n + 4n + 90n);
+});
+
+test("D377：被拒程序 make_cb(own c) 走 fuzz 同路径 stress 零审计缺陷 + 合法 own gc 形参转交 stress 通过", () => {
+  const rejSrc = `
+struct Ctrl { on_ev: gc? fn() -> void = null }
+fn make_cb<T: SharedValue>(c: T) -> gc fn() -> void {
+  return new gc fn[copy c]() -> void { return }
+}
+fn wire(c: gc Ctrl) -> void {
+  c.on_ev = make_cb(own c)
+}
+`;
+  const cv = checkerVerdict({
+    id: "d377_rej.jn",
+    corpus: "spec_corpus",
+    files: [{ name: "d377_rej.jn", text: rejSrc }],
+    knownGap: false,
+  });
+  assert.equal(cv.verdict, "rejected", "D377 必须被静态检查器拒绝");
+  assert.ok(cv.codes.some((c) => c.startsWith("E0211")), `D377 应报 E0211，实得 ${cv.codes.join(", ")}`);
+  // --unchecked / fuzz 同路径豁免：验证被拒程序送进 jrt stress 审计时不触发 STALE_COMPOSITE_NOT_CLEARED
+  const ldRej = load(cv.asts.map((ast) => ({ file: ast.span.file, ast })), 50_000, null, { gcAuditMode: "stress" });
+  const decls = collectDecls(cv.asts);
+  const wireDecl = decls.fns.get("wire");
+  assert.ok(wireDecl !== undefined, "应找到 wire 声明");
+  const outRej = drive(ldRej, wireDecl, decls, 0);
+  assert.equal(isGcAuditViolation(outRej), false, `D377 不得触发 GC 审计违例，实得 ${outRej.kind}: ${outRej.detail}`);
+
+  const okLd = compileChecked(`
+struct Ctrl { on_ev: gc? fn() -> void = null, v: i64 }
+fn make_cb_own<T: SharedValue>(own c: T) -> gc fn() -> void {
+  return new gc fn[copy c]() -> void { return }
+}
+fn forward_own(own c: gc Ctrl) -> i64 {
+  val v: i64 = c.v
+  val _cb: gc fn() -> void = make_cb_own(own c)
+  return v
+}
+fn run_ok() -> i64 {
+  val c: gc Ctrl = new gc Ctrl { on_ev: null, v: 77 }
+  return forward_own(own c)
+}
+`, "d377_ok_own_gc.jn", { gcAuditMode: "stress" });
+  assert.equal(runInt(okLd, "run_ok"), 77n);
+});
+
+test("D378：E0106 / E0202 诊断文案与修复建议不再推荐不存在的裸块 { ... }", () => {
+  const srcE0106 = `
+fn bad_excl() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val n: isize = v.len()
+  return m[0] + n.as<i64>()
+}
+`;
+  const srcE0202 = `
+fn bad_freeze() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val s: []i64 = v.as_slice()
+  v.push(2)
+  return s[0]
+}
+`;
+  const tmpDir = mkdtempSync(join(tmpdir(), "jenny-d378-"));
+  try {
+    for (const [name, src] of [["E0106", srcE0106], ["E0202", srcE0202]] as const) {
+      const fp = join(tmpDir, `${name.toLowerCase()}_d378.jn`);
+      writeFileSync(fp, src, "utf8");
+      const r = frontendRun(fp, true, false);
+      const diags = r.current.segs.flatMap((s) => s.diagnostics).filter((d) => (d.code ?? "").startsWith(name));
+      assert.ok(diags.length > 0, `${name} 探针应触发对应诊断`);
+      for (const d of diags) {
+        assert.equal(d.message.includes("放入内层块"), false, `${name} 消息不应含“放入内层块”：${d.message}`);
+        assert.equal(d.message.includes("{ ... }"), false, `${name} 消息不应含裸块 { ... }：${d.message}`);
+        assert.equal((d.fixRecipe ?? "").includes("放入内层块"), false, `${name} 修复建议不应含“放入内层块”：${d.fixRecipe}`);
+        assert.equal((d.fixRecipe ?? "").includes("{ ... }"), false, `${name} 修复建议不应含裸块 { ... }：${d.fixRecipe}`);
+      }
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test("D379：非 drop 钩子内 SharedValue 投影 own（结构/元组/定长数组/Vec/gc字段/非 drop own self）保留宿主 Alive + drop 钩子 own self.s 对照", () => {
+  const ld = compileChecked(`
+struct BoxS { s: String }
+struct DropBoxS { s: String }
+struct Ctrl { on_ev: gc? fn() -> void = null, v: i64 }
+struct WrapGc { c: gc Ctrl }
+fn take_s(own x: String) -> i64 { return x.len().as<i64>() }
+fn make_cb_own<T: SharedValue>(own c: T) -> gc fn() -> void {
+  return new gc fn[copy c]() -> void { return }
+}
+impl BoxS {
+  fn dup_own_self(own self) -> i64 {
+    val a: i64 = take_s(own self.s)
+    return a + self.s.len().as<i64>()
+  }
+}
+impl DropBoxS {
+  pub fn drop(own self) -> void {
+    val _n: i64 = take_s(own self.s)
+  }
+}
+fn run_d379() -> i64 {
+  val b: BoxS = BoxS { s: String.from_str("hi") }
+  val n1: i64 = take_s(own b.s) + b.s.len().as<i64>()
+  val t: (String, i64) = (String.from_str("abc"), 1)
+  val n2: i64 = take_s(own t.p0) + t.p0.len().as<i64>()
+  val a: [2]String = [String.from_str("ab"), String.from_str("cd")]
+  val n3: i64 = take_s(own a[0]) + a[0].len().as<i64>()
+  var v: Vec<String> = Vec.new()
+  v.push(String.from_str("wxyz"))
+  val n4: i64 = take_s(own v[0]) + v[0].len().as<i64>()
+  val b2: BoxS = BoxS { s: String.from_str("mn") }
+  val n5: i64 = b2.dup_own_self()
+  val w: WrapGc = WrapGc { c: new gc Ctrl { on_ev: null, v: 9 } }
+  w.c.on_ev = make_cb_own(own w.c)
+  val n6: i64 = w.c.v
+  val d: DropBoxS = DropBoxS { s: String.from_str("dropme") }
+  drop d
+  return n1 + n2 + n3 + n4 + n5 + n6
+}
+`, "d379_shared_proj_own.jn", { gcAuditMode: "stress" });
+  assert.equal(runInt(ld, "run_d379"), 4n + 6n + 4n + 8n + 4n + 9n);
+});
+
 console.log(`\n${passed} passed`);
