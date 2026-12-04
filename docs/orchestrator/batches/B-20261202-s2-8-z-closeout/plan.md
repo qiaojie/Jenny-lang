@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
+| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -55,7 +55,11 @@
 ### 附 2. 实施与验收过程（按步骤自动追加）
 
 <!-- ORCH:BEGIN:human_log -->
-（任务尚未完成任何步骤；每完成一个实施、门禁、验收或拍板步骤，编排器将在此自动追加人话记录与耗时/Token 账单。）
+#### 步骤 1：第 0 步：触点扫描与设计卡（2026-12-04 20:17:36 +09:00）
+
+- **做了什么**：这一步已经把三卷正式升格前的全部硬门槛逐项核实完毕：前期铺路单全部在位，编译器台账里的开放红色缺陷、在用临时措施和形式化滞后项都已经彻底归零，可以顺利进入正式收官，不用停单等拍板。同时把诊断注册表里所有待翻转的 19 项条目（含补入的 ARENA_STALE_ACCESS 和 4 项跨卷共享条目）和需要保持原状的 21 项条目逐一对账锁死，确认不会误翻未升格卷的内容，也没有新增平行状态表。另外发现生成物里不记录运行期故障的状态，计划在自检测试里补上针对 5 项故障状态的断言防回退，设计卡已落盘，交由核对线确认三项细节口径后即可开工。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 5m50s · 测试耗时 0s · Token 388.9k（in 358.5k / out 30.4k / think 12.5k / cache 3.70M） · 1 轮
+- **相关产出**：提交 `f6bc9fa9` · [docs/log/tasks/T-20261202-s2-8-z-promotion-closeout.md](../../../log/tasks/T-20261202-s2-8-z-promotion-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -63,9 +67,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-s2-8-z-promotion-closeout · S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口）
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：0s
-- **累计 Token 与费用**：暂无遥测记录
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 5m50s（Agent 5m50s + 测试 0s）
+- **累计 Token 与费用**：agy 388.9k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-z-promotion-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [详细流水](runs/T-20261202-s2-8-z-promotion-closeout.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
