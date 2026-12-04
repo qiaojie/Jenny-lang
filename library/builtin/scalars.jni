@@ -30,7 +30,8 @@
 | `bool` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
 | `char` | `现行` | 阶段 1 (MVP) | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
 | `ptr<T>` | `现行` | 阶段 1 末 (`P-17`) | 内部非公开指针描述类（非 `pub`），仅供内建类型描述指针槽位布局，用户代码直接引用报错 | `core/01 §2–§3` |
-| `[]T`, `Slice<T>` | `现行` | 阶段 1 (MVP) | 借用切片视图（`IsView = true`，内部关联非公开 `Slice<T>`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
+| `[]T`, `Slice<T>` | `现行` | 阶段 1 (MVP / `P-38`) | 恒只读共享借用切片视图（`IsView = true`，写元素报 `E0106`，内部关联非公开 `Slice<T>`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
+| `mut []T`, `MutSlice<T>` | `现行` | 阶段 1 (`P-38`) | 独占可变借用切片视图（`IsView = true ∧ IsExclusiveView = true`，`mut []T ⪯ []T`，内部关联非公开 `MutSlice<T>`）；禁作泛型实参（`E0515`）及 `struct`/`enum`/`[N]T` 字段（`E0203`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
 | `[N]T`, `Array<T, const N: isize>` | `现行` | 阶段 1 (MVP / `P-17`) | 定长栈数组（内部关联非公开 `Array<T, const N: isize>`，要求编译期常量 `N >= 0` `E0344`）；允许 `[N]T { e1..eN }` 或 `[N]T { fill: v }` 构造 | `core/01 §2` |
 | `T?`, `Nullable<T>` | `现行` | 阶段 1 (MVP) | 可空类型构造器（内部关联非公开 `Nullable<T>`；禁止写 `Option<T>`，报 `E0107`） | `core/01 §6`, `core/01 §8` |
 | `heap T`, `HeapBox<T>` | `现行` | 阶段 1 (MVP) | 唯一拥有堆盒（内部关联非公开 `HeapBox<T>`），经 `new heap` 创建（`surface/03 §1`） | `core/01 §6`, `core/02 §2.2` |
@@ -450,7 +451,7 @@
 | `char.try_as` | `现行` | 阶段 1 (MVP) | — | `core/01 §1.3` |
 | `char.from_u32` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
 | `char.len_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
-| `char.encode_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §1.3` |
+| `char.encode_utf8` | `现行` | 阶段 1 (`P-37`/`P-38`) | 写入目标为独占可变字节切片 `dst: mut []u8` | `core/01 §1.3` |
 | `char.is_ascii` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
 | `char.is_ascii_digit` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
 | `char.is_ascii_alphabetic` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §1.3` |
@@ -460,17 +461,28 @@
 | `[]T.slice` | `现行` | 阶段 1 (MVP) | — | `surface/03 §2` |
 | `[]T.get` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
 | `[]T.get_opt` | `现行` | 阶段 1 (MVP) | — | `core/01 §2` |
-| `[]T.swap` | `现行` | 阶段 1 (`P-37`) | 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；写经切片底槽同步回写宿主（含 `[N]T` 与 `arena(mut)` 切片写检查点） | `surface/03 §2`, `core/01 §2` |
 | `[]T.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `[]T.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
 | `[]T.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `mut []T.len` | `现行` | 阶段 1 (`P-38`) | — | `surface/03 §2` |
+| `mut []T.is_empty` | `现行` | 阶段 1 (`P-38`) | — | `surface/03 §2` |
+| `mut []T.as_slice` | `现行` | 阶段 1 (`P-38`) | 显式降级为只读共享切片 `[]T`（与隐式 `mut []T ⪯ []T` 等价） | `surface/03 §2`, `core/01 §2` |
+| `mut []T.slice` | `现行` | 阶段 1 (`P-38`) | 取只读子切片 `[]T`（`len < 0` 报 `BAD_LENGTH`，越界报 `INDEX_OUT_OF_BOUNDS`） | `surface/03 §2` |
+| `mut []T.slice_mut` | `现行` | 阶段 1 (`P-38`) | 取独占可变子切片 `mut []T`（`len < 0` 报 `BAD_LENGTH`，越界报 `INDEX_OUT_OF_BOUNDS`） | `surface/03 §2`, `core/01 §2` |
+| `mut []T.split_at_mut` | `现行` | 阶段 1 (`P-38`) | 按 `mid` 拆分为两个不相交独占可变子切片 `(mut []T, mut []T)`（`I-Disjoint`，越界报 `INDEX_OUT_OF_BOUNDS`） | `surface/03 §2`, `core/03 §3.1` |
+| `mut []T.get` | `现行` | 阶段 1 (`P-38`) | — | `core/01 §2` |
+| `mut []T.get_opt` | `现行` | 阶段 1 (`P-38`) | — | `core/01 §2` |
+| `mut []T.swap` | `现行` | 阶段 1 (`P-38`) | 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；同步回写宿主（含 `[N]T` 与 `arena(mut)` 切片） | `surface/03 §2`, `core/01 §2` |
+| `mut []T.to_string` | `现行` | 阶段 1 (`P-38`) | — | `core/01 §3.1` |
+| `mut []T.iterate` | `现行` | 阶段 1 (`P-38`) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
+| `mut []T.enumerate` | `现行` | 阶段 1 (`P-38`) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in m.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T.len` | `现行` | 阶段 1 (MVP / `P-17`) | — | `core/01 §2` |
 | `[N]T.get` | `现行` | 阶段 1 (MVP / `P-17`) | — | `core/01 §2` |
 | `[N]T.get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | — | `core/01 §2` |
 | `[N]T.iterate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
 | `[N]T.enumerate` | `现行` | 阶段 1 (MVP) | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T.as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | — | `core/01 §2`, `P-25` |
-| `[N]T.as_mut_slice` | `现行` | 阶段 1 (`P-37`) | 取可写切片视图（`mut self`）；写经切片同步回写原数组，直传 `mut a.as_mut_slice()` 按宿主 `a` 参与别名排他检查 | `core/01 §2`, `core/02 §3.5` |
+| `[N]T.as_mut_slice` | `现行` | 阶段 1 (`P-37`/`P-38`) | 取独占可变切片视图 `mut []T`（`mut self`）；写经切片同步回写原数组，存活期独占锁定宿主 `a` | `core/01 §2`, `core/03 §3.1` |
 | `[N]T.swap` | `现行` | 阶段 1 (`P-37`) | 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `core/01 §2` |
 | `T?.take` | `现行` | 阶段 1 (MVP) | — | `core/01 §6`, `surface/03 §1` |
 | `Range<T>.is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
@@ -1320,7 +1332,7 @@ impl char {
   pub fn from_u32(v: u32) -> char?
   pub fn len_utf8(self) -> isize
     ensures 1 <= result && result <= 4
-  pub fn encode_utf8(self, mut dst: []u8) -> isize
+  pub fn encode_utf8(self, dst: mut []u8) -> isize
     requires dst.len() >= self.len_utf8()
     ensures result == self.len_utf8()
   pub fn is_ascii(self) -> bool
@@ -1358,10 +1370,6 @@ impl<T> Slice<T> {
     ensures result.len() == len
   pub fn get(self, i: isize) -> T ! BoundsError
   pub fn get_opt(self, i: isize) -> T?
-  @builtin(method_meta, drops = "none")
-  pub fn swap(mut self, i: isize, j: isize)
-    requires 0 <= i && i < self.len() && 0 <= j && j < self.len()
-    ensures self.len() == old(self.len())
   pub fn to_string(self) -> String
   pub iter fn iterate(self) -> T
   pub iter fn enumerate(self) -> (isize, T)
@@ -1374,6 +1382,49 @@ impl<T> Slice<T> {
 impl<T: Eq> Eq for Slice<T> { pub fn eq(self, other: []T) -> bool }
 impl<T: Ord> Ord for Slice<T> { pub fn cmp(self, other: []T) -> Ordering }
 impl<T: Eq + Hash> Hash for Slice<T> { pub fn hash(self) -> u64 }
+
+@builtin(type_ctor, syntax = "mut []T", ownership = "View", layout = "fields")
+struct MutSlice<T> {
+  data: ptr<T>,
+  len_and_tag: usize,
+}
+
+impl<T> MutSlice<T> {
+  pub fn len(self) -> isize
+    ensures result >= 0
+  pub fn is_empty(self) -> bool
+    ensures result == (self.len() == 0)
+  @builtin(builtin_fn, ret_view = "selfIn")
+  pub fn as_slice(self) -> []T
+    ensures result.len() == self.len()
+  @builtin(builtin_fn, ret_view = "selfIn")
+  pub fn slice(self, start: isize, len: isize) -> []T
+    requires 0 <= start && 0 <= len && start + len <= self.len()
+    ensures result.len() == len
+  @builtin(builtin_fn, ret_view = "selfIn")
+  pub fn slice_mut(self, start: isize, len: isize) -> mut []T
+    requires 0 <= start && 0 <= len && start + len <= self.len()
+    ensures result.len() == len
+  @builtin(builtin_fn, ret_view = "selfIn", disjoint_pair = "true")
+  pub fn split_at_mut(self, mid: isize) -> (mut []T, mut []T)
+    requires 0 <= mid && mid <= self.len()
+    ensures result.p0.len() == mid && result.p1.len() == self.len() - mid
+  pub fn get(self, i: isize) -> T ! BoundsError
+  pub fn get_opt(self, i: isize) -> T?
+  @builtin(method_meta, drops = "none")
+  pub fn swap(self, i: isize, j: isize)
+    requires 0 <= i && i < self.len() && 0 <= j && j < self.len()
+    ensures self.len() == old(self.len())
+  pub fn to_string(self) -> String
+  pub iter fn iterate(self) -> T
+  pub iter fn enumerate(self) -> (isize, T)
+  @builtin(builtin_op, op = "index_place", elem_mode = "trifurcate", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn (self, i: isize) -> T
+  @builtin(builtin_op, op = "index_mut_place", fault = "INDEX_OUT_OF_BOUNDS", drops = "T")
+  pub fn (self, i: isize, item: T)
+  @builtin(builtin_op, op = "slice_range", ret_view = "selfIn", fault = "INDEX_OUT_OF_BOUNDS")
+  pub fn <R: Range<isize> | RangeInclusive<isize>>(self, r: R) -> []T
+}
 
 @builtin(type_ctor, syntax = "[N]T", ownership = "Structural", layout = "array(T, N)")
 struct Array<T, const N: isize> {}
@@ -1393,7 +1444,7 @@ impl<T, const N: isize> Array<T, N> {
   pub fn as_slice(self) -> []T
     ensures result.len() == N
   @builtin(builtin_fn, ret_view = "selfPlace", drops = "none")
-  pub fn as_mut_slice(mut self) -> []T
+  pub fn as_mut_slice(mut self) -> mut []T
     ensures result.len() == N
   @builtin(method_meta, drops = "none")
   pub fn swap(mut self, i: isize, j: isize)

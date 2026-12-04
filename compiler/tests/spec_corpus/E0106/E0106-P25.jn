@@ -1,10 +1,10 @@
 // case: E0106-P25
-// spec: core/02 §3.5 + P-37 Q1=1A（正例）：Vec 与 [N]T 直接 mut v.as_mut_slice() / mut a.as_mut_slice() 与 .as_mut_slice().swap() 合法放行
+// spec: core/02 §3.5 + P-38（正例）：Vec 与 [N]T 直接传 v.as_mut_slice() / a.as_mut_slice() 与 .as_mut_slice().swap() 合法放行
 // expect: -
 // mode: run
 // milestone: M5
 
-fn set_first(mut s: []i64, x: i64) -> void {
+fn set_first(s: mut []i64, x: i64) -> void {
   if s.len() > 0 { s[0] = x }
 }
 
@@ -12,10 +12,10 @@ pub fn good() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.push(1)
   v.push(2)
-  set_first(mut v.as_mut_slice(), 10)
+  set_first(v.as_mut_slice(), 10)
   v.as_mut_slice().swap(0, 1)
   var a: [2]i64 = [3, 4]
-  set_first(mut a.as_mut_slice(), 30)
+  set_first(a.as_mut_slice(), 30)
   a.as_mut_slice().swap(0, 1)
   return v[0] + v[1] + a[0] + a[1]
 }

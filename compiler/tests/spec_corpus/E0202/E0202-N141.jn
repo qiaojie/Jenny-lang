@@ -1,0 +1,18 @@
+// case: E0202-N141
+// spec: core/03 §3.1、§3.3（P-38 / Q04 等价 mut []T 反例）：经函数转发 k = keep(m) 注入 loan:m 锁定 m，写 m[0] 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn keep(m: mut []i64) -> mut []i64 {
+  return m
+}
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val k: mut []i64 = keep(m)
+  m[0] = 2
+  return k[0]
+}

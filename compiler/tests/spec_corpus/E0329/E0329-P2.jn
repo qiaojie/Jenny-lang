@@ -20,7 +20,7 @@ fn good(a: BumpArena, p: arena(mut) Node, q: arena Node, s: arena str, sl: arena
   val m_elem: arena(mut) i64 = ms.at(0)
   val eq1: bool = q == null
   val eq2: bool = elem_ref == elem_ref
-  val m: []i64 = ms.get_mut()?
+  val m: mut []i64 = ms.get_mut()?
   m[0] = acc
   val fresh: arena(mut) Node = new arena(a) Node { kind: acc }
   if eq1 && eq2 && sub_s.len() >= 0 && sub_sl.len() >= 0 && m_elem == m_elem && fresh != null {

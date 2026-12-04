@@ -263,7 +263,7 @@ export function coreToTypeExpr(
     }
     case "slice": {
       const e = coreToTypeExpr(t.elem, targs, typeParams, span, depth + 1);
-      return e === null ? null : ({ kind: "TypeSlice", elem: e, span } as TypeExpr);
+      return e === null ? null : ({ kind: "TypeSlice", ...(t.mutable ? { mutable: true } : {}), elem: e, span } as TypeExpr);
     }
     case "array": {
       const e = coreToTypeExpr(t.elem, targs, typeParams, span, depth + 1);
@@ -389,7 +389,7 @@ export const recvKeyOf = (bt: TypeExpr | null | undefined): string | null => {
     if (isConcreteAssocProj(bt) || isAbstractAssocProj(bt)) return null;
     return nomName(bt);
   }
-  if (bt?.kind === "TypeSlice") return "[]T";
+  if (bt?.kind === "TypeSlice") return bt.mutable ? "mut []T" : "[]T";
   if (bt?.kind === "TypeArray") return "[N]T";
   if (bt?.kind === "TypeNullable") return "T?";
   if (bt?.kind === "TypeDyn") return "dyn";

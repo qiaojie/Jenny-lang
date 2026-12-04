@@ -21,7 +21,7 @@ pub fn bad() -> i64 {
   z.push(1)
   var h = H { e: z.as_slice() }
   put(outer.as_slice(), mut h)
-  var s: []Vec<i64> = outer.as_slice()
+  val s: mut []Vec<i64> = outer.as_mut_slice()
   var e: Vec<i64> = Vec.new()
   s[0] = own e
   return h.e[0]

@@ -8,7 +8,7 @@ trait Peek { fn peek(self) -> i64 }
 struct HoldVec { v: Vec<i64> }
 impl Peek for HoldVec { fn peek(self) -> i64 { return self.v[0] } }
 
-fn bad(mut xs: []HoldVec) -> i64 {
+fn bad(xs: mut []HoldVec) -> i64 {
   val r: []HoldVec = xs
   val d: dyn Peek = r[0]
   var empty: Vec<i64> = Vec.new()

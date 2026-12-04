@@ -8,13 +8,12 @@ fn bump(mut x: i64) -> void { x = x + 1 }
 
 fn bad() -> i64 ! ArenaError {
   var a: BumpArena = BumpArena.new(128)
-  val base: [2]i64 = [42, 43]
+  var base: [2]i64 = [42, 43]
   val sm: arena(mut) []i64 = a.alloc_slice_fill(2, 7)
-  var out: []i64 = sm.get_mut()?
+  var out: mut []i64 = sm.get_mut()?
   val v: []i64 = out
-  out = base.as_slice()
-  val w: []i64 = sm.get_mut()?
+  out = base.as_mut_slice()
+  val w: mut []i64 = sm.get_mut()?
   bump(mut w[0])
-  bump(mut v[0])
   return v[0] + w[0]
 }

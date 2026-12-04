@@ -8,7 +8,7 @@ trait Peek { fn peek(self) -> i64 }
 struct HoldVec { v: Vec<i64> }
 impl Peek for HoldVec { fn peek(self) -> i64 { return self.v[0] } }
 
-fn wipe_hold(mut s: []HoldVec) {
+fn wipe_hold(s: mut []HoldVec) {
   var empty: Vec<i64> = Vec.new()
   empty.push(0)
   s[0] = HoldVec { v: own empty }
@@ -21,7 +21,7 @@ fn bad() -> i64 {
   outer.push(HoldVec { v: own inner })
   val r: []HoldVec = outer.as_slice()
   val d: dyn Peek = r[0]
-  var s: []HoldVec = outer.as_slice()
-  wipe_hold(mut s)
+  val s: mut []HoldVec = outer.as_mut_slice()
+  wipe_hold(s)
   return d.peek()
 }

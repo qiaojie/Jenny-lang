@@ -29,8 +29,6 @@ import {
   arenaPtrAt,
   arenaPtrEq,
   arenaPtrLen,
-  arenaSliceElemBorrowMut,
-  arenaSliceElemWriteCheck,
   arenaSubSlice,
   dropArenaGuard,
   dropBumpArena,
@@ -43,8 +41,6 @@ import {
   type ArenaGuardV,
   type ArenaHost,
   type ArenaPtrV,
-  type ArenaSliceElemInfo,
-  type ArenaSliceMutInfo,
   type ArenaStaleEvent,
   type ArenaTrack,
   type BumpArenaV,
@@ -453,9 +449,11 @@ export interface View {
   readonly hostGen?: number;
   /** Arena 切片/串视图所属底层块（null 表示空切片/空串；块释放后访问必抛 UAF） */
   readonly arenaChunk?: ArenaChunk | null;
-  /** `val m = s.get_mut()?` 及其子切片携带的 Arena 可写切片元信息（R4） */
-  readonly arenaSliceMut?: ArenaSliceMutInfo;
-  /** 切片元素类型字典（`[]i64` 擦成 dyn 时用来匹配 `impl Tr for []i64`） */
+  /** P-38：一等可写独占切片视图标记（`mut []T` 为 true，`[]T` 为 false/undefined） */
+  readonly mutable?: boolean;
+  /** Arena 切片视图在块内的起始槽偏移（仅供 JrtProfiler 统计用，不做借用/写检查） */
+  readonly arenaBase?: number;
+  /** 切片元素类型字典（`[]i64` / `mut []i64` 擦成 dyn 时用来匹配 impl） */
   dicts?: readonly Value[];
 }
 /** 位置引用：借用绑定、mut 实参、元素位置（R0 §1 Loc） */
@@ -480,8 +478,6 @@ export interface Loc {
    * 这里回指宿主的根单元，写入关口 `writeGate` 靠它找到被围栏借用的根。省略表示根就是 `cell`（命名绑定与字段路径）
    */
   readonly root?: Cell;
-  /** R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i]` 单元素位置信息（触发单元素写检查点与单元素 mut 借用） */
-  readonly arenaSliceElem?: ArenaSliceElemInfo;
 }
 /** `heap fn` / 栈借用守卫闭包的载荷：生成的函数体 + 环境盒（own/copy 捕获或栈闭包 gc 守卫单元） */
 export interface HfnV {
@@ -633,7 +629,7 @@ export type RPat =
   | { readonly k: "h"; readonly n: string; readonly a: readonly RPat[] }
   | { readonly k: "c"; readonly v: bigint | null; readonly bind: string | null }
   | { readonly k: "arr"; readonly len: bigint | null; readonly lenBind: string | null; readonly e: RPat }
-  | { readonly k: "s"; readonly e: RPat }
+  | { readonly k: "s"; readonly m?: true; readonly e: RPat }
   | { readonly k: "tup"; readonly a: readonly RPat[] }
   | { readonly k: "nul"; readonly e: RPat }
   | { readonly k: "ref"; readonly c: string; readonly e: RPat }
@@ -817,7 +813,9 @@ export function builtinHostOf(base: Value, scalarHint?: string): BuiltinPrecondH
   if (base !== null && typeof base === "object" && "k" in base) {
     if (base.k === "vec") return BUILTIN_PRECOND_HOST.Vec;
     if (base.k === "slotbuf") return BUILTIN_PRECOND_HOST.SlotBuf;
-    if (base.k === "view" && base.sb === null) return BUILTIN_PRECOND_HOST.Slice;
+    if (base.k === "view" && base.sb === null) {
+      return base.mutable === true ? BUILTIN_PRECOND_HOST.MutSlice : BUILTIN_PRECOND_HOST.Slice;
+    }
     if (base.k === "rec" && base.t === "[]") return BUILTIN_PRECOND_HOST.Array;
   }
   if (isStr(base)) return base.sb.res === null ? BUILTIN_PRECOND_HOST.literal : BUILTIN_PRECOND_HOST.String;
@@ -1828,15 +1826,9 @@ export class Runtime {
     );
   }
 
-  /** `mut` 实参的位置：取位置并过写入关口（被调方经它改写根对象，设计卡 §2.7.2 “`mut` 实参”；R4 遇 `arenaSliceElem` 动态入 `active_muts` + `KR`） */
-  mutPlace(p: Value, site: string, callGuards?: Loc[]): Value {
+  /** `mut` 实参的位置：取位置并过写入关口（被调方经它改写根对象，设计卡 §2.7.2 “`mut` 实参”） */
+  mutPlace(p: Value, site: string, _callGuards?: Loc[]): Value {
     this.writeGate(p, "write", site);
-    if (isLoc(p) && p.arenaSliceElem !== undefined) {
-      const ag = arenaSliceElemBorrowMut(this.arenaHost, p.arenaSliceElem, p, site);
-      const gLoc = this.tmp(ag, site);
-      if (callGuards !== undefined) callGuards.push(gLoc);
-      return ag.at;
-    }
     return p;
   }
 
@@ -1880,14 +1872,9 @@ export class Runtime {
     return arenaPtrAt(this.arenaHost, p, i, site);
   }
 
-  /** R4 闭包 `mut` 捕获 `fn[mut x = m[i]]`：若位置带 `arenaSliceElem`，在当前作用域声明守卫并返回授权位置 */
+  /** 闭包 `mut` 捕获位置过写入关口 */
   arenaSliceCapMut(p: Value, site: string): Value {
     this.writeGate(p, "write", site);
-    if (isLoc(p) && p.arenaSliceElem !== undefined) {
-      const ag = arenaSliceElemBorrowMut(this.arenaHost, p.arenaSliceElem, p, site);
-      this.decl("<arena slice cap>", ag, true, site);
-      return ag.at;
-    }
     return p;
   }
 
@@ -3623,7 +3610,7 @@ export class Runtime {
     const base = this.deref(v0, site);
     const node = this.recvNode(base);
     const sel = node !== null && !(name === "format" && this.errors.has(node.head))
-      ? this.selectDef(this.methods.get(node.head)?.get(name), node)
+      ? this.selectMethodForNode(node, name)
       : null;
     if (sel !== null) {
       return this.gcEnterGuard(gcRef, sel.m.self === "mut" ? "Reserve" : "Read", site);
@@ -4348,7 +4335,7 @@ export class Runtime {
     if (this.prof !== null) {
       this.prof.onStackAlloc(buf, buf.res.id, count, this.splitValueBytes(fval, norm));
     }
-    return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count };
+    return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count, mutable: true };
   }
 
   /** 水位恢复：mark 之后的栈缓冲区逆序失效——单元置死、缓冲资源释放，残留视图访问报 STALE_REF/UAF */
@@ -4480,7 +4467,7 @@ export class Runtime {
     return { k: "loc", cell: c, gen: c.gen, path };
   }
 
-  /** 位置引用的子路径（字段访问不改变根，亦透传 R4 arenaSliceElem 标记） */
+  /** 位置引用的子路径（字段访问不改变根） */
   subLoc(l: Loc, field: string): Loc {
     return {
       k: "loc",
@@ -4488,7 +4475,6 @@ export class Runtime {
       gen: l.gen,
       path: [...l.path, field],
       ...(l.root !== undefined ? { root: l.root } : {}),
-      ...(l.arenaSliceElem !== undefined ? { arenaSliceElem: l.arenaSliceElem } : {}),
     };
   }
 
@@ -4514,10 +4500,6 @@ export class Runtime {
     let hostGc: { readonly typeIdx: number; readonly typeDicts?: readonly Value[] };
     try {
       this.checkLoc(l, site);
-      if (l.arenaSliceElem !== undefined) {
-        if (this.prof !== null) this.prof.onArenaRtCheck();
-        arenaSliceElemWriteCheck(l.arenaSliceElem, site);
-      }
       ab = l.cell.arrayBacking;
       if (ab !== undefined) {
         this.writeGate({ k: "loc", cell: ab.hostCell, gen: ab.hostCell.gen, path: ab.hostPath }, "write", site);
@@ -4690,10 +4672,6 @@ export class Runtime {
     try {
       l = this.resolveTargetLoc(l0, site);
       this.checkLoc(l, site);
-      if (l.arenaSliceElem !== undefined) {
-        if (this.prof !== null) this.prof.onArenaRtCheck();
-        arenaSliceElemWriteCheck(l.arenaSliceElem, site);
-      }
       this.writeGate(l, "write", site);
     } catch (err) {
       if (dropRhsOnFault) this.discardValuesOnRecoverableFault([v], err, site);
@@ -4746,14 +4724,6 @@ export class Runtime {
     const lb = this.resolveTargetLoc(b0, site);
     this.checkLoc(la, site);
     this.checkLoc(lb, site);
-    if (la.arenaSliceElem !== undefined) {
-      if (this.prof !== null) this.prof.onArenaRtCheck();
-      arenaSliceElemWriteCheck(la.arenaSliceElem, site);
-    }
-    if (lb.arenaSliceElem !== undefined) {
-      if (this.prof !== null) this.prof.onArenaRtCheck();
-      arenaSliceElemWriteCheck(lb.arenaSliceElem, site);
-    }
     this.writeGate(la, "write", site);
     this.writeGate(lb, "write", site);
     const valA = this.lread(la, site);
@@ -6199,8 +6169,8 @@ export class Runtime {
     return BigInt(this.vecOf(d, site).buf.cells.length);
   }
 
-  /** v.as_slice()：视图持有当前缓冲区与代际号 */
-  asSlice(target: Value, site: string): View {
+  /** v.as_slice() / v.as_mut_slice()：视图持有当前缓冲区与代际号 */
+  asSlice(target: Value, site: string, mutable = false): View {
     const v = this.vecOf(target, site);
     return {
       k: "view",
@@ -6209,6 +6179,7 @@ export class Runtime {
       cells: [...v.buf.cells],
       lo: 0,
       hi: v.buf.cells.length,
+      ...(mutable ? { mutable: true } : {}),
       ...(v.dicts !== undefined ? { dicts: v.dicts } : {}),
     };
   }
@@ -6230,7 +6201,7 @@ export class Runtime {
    * [N]T 整体取切片视图（`a.as_slice()` / `a.as_mut_slice()`，P-25 VC-3 + P-37 D336）：
    * 视图与原数组共享双向回写代理单元，宿主帧出边或宿主被覆写后访问即 UAF/STALE_REF；非数组目标原样读值通过
    */
-  demote(place: Value, site: string): Value {
+  demote(place: Value, site: string, mutable = false): Value {
     const base = this.deref(this.val(place, site), site);
     if (base !== null && typeof base === "object" && base.k === "rec" && base.t === "[]") {
       const root = isLoc(place) ? place : this.tmp(place, site);
@@ -6244,10 +6215,15 @@ export class Runtime {
         hi: cells.length,
         hostCell: root.cell,
         hostGen: root.cell.gen,
+        ...(mutable ? { mutable: true } : {}),
         ...(base.dicts !== undefined ? { dicts: base.dicts } : {}),
       };
     }
-    return isLoc(place) ? this.use(place, site) : place;
+    const v = isLoc(place) ? this.use(place, site) : place;
+    if (isView(v) && v.sb === null && !mutable && v.mutable === true) {
+      return { ...v, mutable: false };
+    }
+    return v;
   }
 
   /**
@@ -6305,8 +6281,8 @@ export class Runtime {
     return w.cells;
   }
 
-  /** 切片的子视图 s[i..j]（core/01 §2 / §3）：越界或非 UTF-8 码点边界为可恢复级故障 INDEX_OUT_OF_BOUNDS */
-  subSlice(w: View, i: bigint, j: bigint, site: string): View {
+  /** 切片的子视图 s[i..j]（`s[i..j]` / `s.slice` 恒只读；`m.slice_mut` / `m.split_at_mut` 保持 `mutable: true`） */
+  subSlice(w: View, i: bigint, j: bigint, site: string, mutable = false): View {
     if (w.sb !== null) {
       const bytes = this.textBytes(w, site);
       const n = BigInt(bytes.length);
@@ -6337,10 +6313,9 @@ export class Runtime {
       hi: w.lo + Number(j),
       ...(w.hostCell !== undefined ? { hostCell: w.hostCell, hostGen: w.hostGen } : {}),
       ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+      ...(w.arenaBase !== undefined ? { arenaBase: w.arenaBase + Number(i) } : {}),
+      ...(mutable ? { mutable: true } : {}),
       ...(w.dicts !== undefined ? { dicts: w.dicts } : {}),
-      ...(w.arenaSliceMut !== undefined
-        ? { arenaSliceMut: { ...w.arenaSliceMut, base: w.arenaSliceMut.base + Number(i) } }
-        : {}),
     };
   }
 
@@ -6379,7 +6354,7 @@ export class Runtime {
       const idx = Number(i);
       if (isView(d)) {
         if (d.arenaChunk !== undefined && d.arenaChunk !== null) {
-          const slot = (d.arenaSliceMut?.base ?? d.lo) + idx;
+          const slot = (d.arenaBase ?? d.lo) + idx;
           this.prof.onArenaSlotAccess(d.arenaChunk, slot);
         } else if (d.buf !== null) {
           this.prof.onContigBufAccess(d.buf, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
@@ -6390,21 +6365,6 @@ export class Runtime {
         const vv = d as VecV;
         this.prof.onContigBufAccess(vv.buf, idx, this.elemSizeFromDicts(vv.dicts) || this.splitValueBytes(c.value, c.ty).slotStride || 8);
       }
-    }
-    if (isView(d) && d.arenaSliceMut !== undefined && d.arenaSliceMut.chunk !== null) {
-      return {
-        k: "loc",
-        cell: c,
-        gen: c.gen,
-        path: [],
-        arenaSliceElem: {
-          idx: d.arenaSliceMut.idx,
-          gen: d.arenaSliceMut.gen,
-          header: d.arenaSliceMut.header,
-          chunk: d.arenaSliceMut.chunk,
-          slot: d.arenaSliceMut.base + Number(i),
-        },
-      };
     }
     return { k: "loc", cell: c, gen: c.gen, path: [] };
   }
@@ -7602,7 +7562,7 @@ export class Runtime {
       const idx = Number(iv.v);
       if (isView(d)) {
         if (d.arenaChunk !== undefined && d.arenaChunk !== null) {
-          this.prof.onArenaSlotAccess(d.arenaChunk, (d.arenaSliceMut?.base ?? d.lo) + idx);
+          this.prof.onArenaSlotAccess(d.arenaChunk, (d.arenaBase ?? d.lo) + idx);
         } else if (d.buf !== null) {
           this.prof.onContigBufAccess(d.buf, d.lo + idx, this.splitValueBytes(c.value, c.ty).slotStride || 8);
         } else if (d.hostCell !== undefined) {
@@ -7687,7 +7647,12 @@ export class Runtime {
       if (base.k === "str") return { head: "String", args: [] };
       if (base.k === "int") return { head: base.w ?? "i64", args: [] };
       if (base.k === "char") return { head: "char", args: [] };
-      if (base.k === "view") return { head: base.sb !== null ? "str" : "[]", args: base.sb !== null ? [] : (base.dicts ?? []) };
+      if (base.k === "view") {
+        return {
+          head: base.sb !== null ? "str" : base.mutable === true ? "mut []" : "[]",
+          args: base.sb !== null ? [] : (base.dicts ?? []),
+        };
+      }
       if (base.k === "hfn") return { head: "fn", args: [] };
       return null;
     }
@@ -7773,7 +7738,10 @@ export class Runtime {
         }
         return node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
       }
-      case "s": return node.head === "[]" && node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
+      case "s":
+        return (pat.m === true ? node.head === "mut []" : node.head === "[]" || node.head === "mut []") &&
+          node.args.length >= 1 &&
+          this.matchRPat(pat.e, node.args[0]!, env);
       case "tup":
         return node.head === "tup" && node.args.length === pat.a.length && pat.a.every((p, i) => this.matchRPat(p, node.args[i]!, env));
       case "nul": return node.head === "T?" && node.args.length >= 1 && this.matchRPat(pat.e, node.args[0]!, env);
@@ -8128,7 +8096,7 @@ export class Runtime {
     const node = this.recvNode(base);
     // format() 不可覆写（core/04 §2 第 3 条）：错误类型上跳过用户方法表直接进内建分派
     const sel = node !== null && !(name === "format" && this.errors.has(node.head))
-      ? this.selectDef(this.methods.get(node.head)?.get(name), node)
+      ? this.selectMethodForNode(node, name)
       : null;
     if (sel !== null) {
       if (name === "clone" && args.length === 0 && !internalClone) this.noteExplicitClone();
@@ -8155,24 +8123,10 @@ export class Runtime {
         return m.fn(...lead, this.take(recv, site), ...args);
       }
       if (m.self === "mut") {
-        let ag: GuardV | null = null;
-        let gLoc: Loc | null = null;
         try {
           this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
-          // 设计卡 R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
-          if (isLoc(place) && place.arenaSliceElem !== undefined) {
-            ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
-            gLoc = this.tmp(ag, site);
-          }
         } catch (err) {
           this.discardValuesOnRecoverableFault(args, err, site);
-        }
-        if (ag !== null && gLoc !== null) {
-          try {
-            return m.fn(...lead, ag.at, ...args);
-          } finally {
-            this.dropTempCell(gLoc, site);
-          }
         }
         return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
       }
@@ -8192,6 +8146,21 @@ export class Runtime {
   /** S1.6 M2：泛型体内对类型形参值调用 bound 之外的方法（绕过检查器时才会到这里） */
   boundViolation(tp: string, name: string, site: string): never {
     throw new TypeConfusion(`jrt：类型形参 ${tp} 的约束不含方法 ${name} @${site}`);
+  }
+
+  /** P-38：接收者方法分派——`mut []T` 未直接命中时，仅回退 `impl Ext for []T` 的只读 `self` 方法 */
+  private selectMethodForNode(
+    node: { head: string; args: readonly Value[]; arrLen?: bigint } | null,
+    name: string,
+  ) {
+    if (node === null) return null;
+    const direct = this.selectDef(this.methods.get(node.head)?.get(name), node);
+    if (direct !== null) return direct;
+    if (node.head === "mut []") {
+      const ro = this.selectDef(this.methods.get("[]")?.get(name), { ...node, head: "[]" });
+      if (ro !== null && ro.m.self !== "mut") return ro;
+    }
+    return null;
   }
 
   /** 用户析构钩子的目标模式分派（impl 层字典由匹配环境取回，fail-closed） */
@@ -8228,7 +8197,7 @@ export class Runtime {
     const base0 = this.deref(v0, site);
     const node = this.recvNode(base0);
     const sel = node !== null && !(name === "format" && this.errors.has(typeName))
-      ? this.selectDef(this.methods.get(node.head)?.get(name), node)
+      ? this.selectMethodForNode(node, name)
       : null;
     if (sel !== null) {
       if (name === "clone" && args.length === 0) this.noteExplicitClone();
@@ -8253,24 +8222,10 @@ export class Runtime {
         return m.fn(...lead, this.take(recv, site), ...args);
       }
       if (m.self === "mut") {
-        let ag: GuardV | null = null;
-        let gLoc: Loc | null = null;
         try {
           this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
-          // 设计卡 R4 唯一封闭例外：`val m = s.get_mut()?` 派生的 `m[i].mut_m()` 动态入 active_muts + KR，返回即释
-          if (isLoc(place) && place.arenaSliceElem !== undefined) {
-            ag = arenaSliceElemBorrowMut(this.arenaHost, place.arenaSliceElem, place, site);
-            gLoc = this.tmp(ag, site);
-          }
         } catch (err) {
           this.discardValuesOnRecoverableFault(args, err, site);
-        }
-        if (ag !== null && gLoc !== null) {
-          try {
-            return m.fn(...lead, ag.at, ...args);
-          } finally {
-            this.dropTempCell(gLoc, site);
-          }
         }
         return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
       }
@@ -8431,41 +8386,15 @@ export class Runtime {
     cj.gen++;
   }
 
-  /** `[]T.swap(mut self, i, j)`（P-37 + D336）：原地交换切片底槽 `.value` 并过 arena 写检查点 / 回写定长数组宿主 */
+  /** `mut []T.swap(self, i, j)`（P-38）：原地交换独占切片底槽 `.value` 并同步定长数组宿主（arena 已由入口 active_slice_muts 独占，免逐元素检查点） */
   private swapSlice(recv: Value, base: View, a0: Value, a1: Value, site: string): void {
     this.writeGate(recv, "write", site);
     const iv = this.val(a0, site);
     const jv = this.val(a1, site);
-    if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：Slice.swap 下标期望整数 @${site}`);
+    if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：MutSlice.swap 下标期望整数 @${site}`);
     const cs = this.viewCells(base, site);
     const ii = Number(iv.v);
     const jj = Number(jv.v);
-    if (base.arenaSliceMut !== undefined && base.arenaSliceMut.chunk !== null) {
-      if (this.prof !== null) {
-        this.prof.onArenaRtCheck();
-        this.prof.onArenaRtCheck();
-      }
-      arenaSliceElemWriteCheck(
-        {
-          idx: base.arenaSliceMut.idx,
-          gen: base.arenaSliceMut.gen,
-          header: base.arenaSliceMut.header,
-          chunk: base.arenaSliceMut.chunk,
-          slot: base.arenaSliceMut.base + ii,
-        },
-        site,
-      );
-      arenaSliceElemWriteCheck(
-        {
-          idx: base.arenaSliceMut.idx,
-          gen: base.arenaSliceMut.gen,
-          header: base.arenaSliceMut.header,
-          chunk: base.arenaSliceMut.chunk,
-          slot: base.arenaSliceMut.base + jj,
-        },
-        site,
-      );
-    }
     const ci = cs[ii]!;
     const cj = cs[jj]!;
     if (ci.arrayBacking !== undefined) {
@@ -8704,6 +8633,7 @@ export class Runtime {
         }
         return null;
       case BUILTIN_PRECOND_HOST.Slice:
+      case BUILTIN_PRECOND_HOST.MutSlice:
         if (isView(base) && base.sb === null) {
           return BigInt(this.viewCells(base, site).length);
         }
@@ -8965,8 +8895,9 @@ export class Runtime {
         case "remove":
           return this.removeVec(recv, a0, site);
         case "as_slice":
+          return this.asSlice(recv, site, false);
         case "as_mut_slice":
-          return this.asSlice(recv, site);
+          return this.asSlice(recv, site, true);
         case "swap":
           this.swapVec(recv, base, a0, args[1], site);
           return undefined;
@@ -9187,10 +9118,25 @@ export class Runtime {
         if (name === "get_opt") return got;
         return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
       }
+      if (name === "as_slice") {
+        return base.mutable === true ? { ...base, mutable: false } : base;
+      }
       if (name === "slice") {
         const i = this.val(a0, site) as IntV;
         const len = this.val(args[1], site) as IntV;
-        return this.subSlice(base, i.v, i.v + len.v, site);
+        return this.subSlice(base, i.v, i.v + len.v, site, false);
+      }
+      if (name === "slice_mut") {
+        const i = this.val(a0, site) as IntV;
+        const len = this.val(args[1], site) as IntV;
+        return this.subSlice(base, i.v, i.v + len.v, site, true);
+      }
+      if (name === "split_at_mut") {
+        const mid = this.val(a0, site) as IntV;
+        const n = BigInt(this.viewCells(base, site).length);
+        const left = this.subSlice(base, 0n, mid.v, site, true);
+        const right = this.subSlice(base, mid.v, n, site, true);
+        return this.arr([left, right], { fieldTys: [null, null] });
       }
       if (name === "swap") {
         this.swapSlice(recv, base, a0, args[1], site);
@@ -9201,8 +9147,9 @@ export class Runtime {
       const n = BigInt(Object.keys(base.f).length);
       if (name === "len") return this.int(n, "i64");
       if (name === "is_empty") return n === 0n;
-      // P-25 VC-3 + P-37 D336：`[N]T.as_slice()` / `.as_mut_slice()` 产出指向宿主数组存储的视图（双向回写）
-      if (name === "as_slice" || name === "as_mut_slice") return this.demote(recv, site);
+      // P-25 VC-3 + P-38：`[N]T.as_slice()` 产出只读 `[]T`，`.as_mut_slice()` 产出独占可写 `mut []T`（双向回写）
+      if (name === "as_slice") return this.demote(recv, site, false);
+      if (name === "as_mut_slice") return this.demote(recv, site, true);
       if (name === "swap") {
         this.swapArray(recv, base, a0, args[1], site);
         return undefined;

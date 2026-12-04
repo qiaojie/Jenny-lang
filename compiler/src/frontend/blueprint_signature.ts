@@ -214,7 +214,7 @@ function ser(t: TypeExpr, env: Env, seen: ReadonlySet<string> = new Set()): stri
       const len = lenId !== null ? (env.bind.get(lenId) ?? lenId) : t.lenExpr !== undefined ? `#${serAny(t.lenExpr, env)}` : t.len;
       return `[${len}]${ser(t.elem, env, seen)}`;
     }
-    case "TypeSlice": return `[]${ser(t.elem, env, seen)}`;
+    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${ser(t.elem, env, seen)}`;
     case "TypeDyn": return `${t.mode !== null ? "mut " : ""}dyn ${ser(t.target, env, seen)}`;
     case "TypeTuple": return `(${t.items.map((x) => ser(x, env, seen)).join(",")})`;
     case "TypeFn": return `fn(${t.params.map((p, i) => `${t.paramModes[i] ?? ""} ${ser(p, env, seen)}`).join(",")})->${ser(t.ret.type, env, seen)}${errKey(t.ret.error, env)}`;

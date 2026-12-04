@@ -251,7 +251,7 @@ export function buildIndex(
           ownerT.kind === "TypeName"
             ? nomName(ownerT)
             : ownerT.kind === "TypeSlice"
-              ? "[]T"
+              ? (ownerT.mutable ? "mut []T" : "[]T")
               : ownerT.kind === "TypeArray"
                 ? "[N]T"
                 : nomName(d.target);
@@ -429,7 +429,7 @@ export function buildIndex(
         e.forType.kind === "TypeName"
           ? nomName(e.forType)
           : e.forType.kind === "TypeSlice"
-            ? "[]T"
+            ? (e.forType.mutable ? "mut []T" : "[]T")
             : e.forType.kind === "TypeArray"
               ? "[N]T"
               : nomName(e.decl.target);
@@ -497,6 +497,20 @@ export function pickProvider(
   for (const p of cands) {
     const env = new Map<string, TypeExpr>();
     if (matchPat(p.entity.target, recvTy, env, new Set(p.entity.tps), idx.typeAliases)) hits.push({ prov: p, env });
+  }
+  if (hits.length === 0) {
+    // P-38 Q6：mut []T 无专属 impl 时，仅回退 impl Ext for []T 的只读 self 方法（绝不回退 mut self 重绑头方法）
+    const recvExp = expandAliasWithMap(recvTy, idx.typeAliases) ?? recvTy;
+    if (recvExp.kind === "TypeSlice" && recvExp.mutable) {
+      const roRecv: TypeExpr = { ...recvExp, mutable: false };
+      const roCands = table.get(`[]T.${suffix}`) ?? [];
+      for (const p of roCands) {
+        const sp = p.fn.params[0];
+        if (!(sp?.isSelf === true && sp.mode === null)) continue;
+        const env = new Map<string, TypeExpr>();
+        if (matchPat(p.entity.target, roRecv, env, new Set(p.entity.tps), idx.typeAliases)) hits.push({ prov: p, env });
+      }
+    }
   }
   if (hits.length === 0) return null;
   const pick = hits.filter((h) => !h.prov.viaDefault)[0] ?? hits[0]!;
@@ -571,7 +585,7 @@ function assocBoundKey(t: TypeExpr, aliases: ReadonlyMap<string, TypeAliasDecl>)
   if (x.kind === "TypeNullable") return `${assocBoundKey(x.inner, aliases)}?`;
   if (x.kind === "TypeRef") return `${x.ctor}(${x.params.join(",")}) ${assocBoundKey(x.inner, aliases)}`;
   if (x.kind === "TypeArray") return `[${x.len}]${assocBoundKey(x.elem, aliases)}`;
-  if (x.kind === "TypeSlice") return `[]${assocBoundKey(x.elem, aliases)}`;
+  if (x.kind === "TypeSlice") return `${x.mutable ? "mut " : ""}[]${assocBoundKey(x.elem, aliases)}`;
   if (x.kind === "TypeTuple") return `(${x.items.map((i) => assocBoundKey(i, aliases)).join(",")})`;
   if (x.kind === "TypeResult") return `${assocBoundKey(x.ok, aliases)}!${keyOf(x.error)}`;
   if (x.kind === "TypeFn") return `fn(${x.params.map((p) => assocBoundKey(p, aliases)).join(",")})->${assocBoundKey(x.ret.type, aliases)}`;

@@ -25,7 +25,7 @@ impl Peek for Tag {
 pub fn bad() -> i64 ! ArenaError {
   var a: BumpArena = BumpArena.new(4096)
   val ms: arena(mut) []Tag = a.alloc_slice_fill<Tag>(1, Tag.Pair(10, 20))
-  var m: []Tag = ms.get_mut()?
+  val m: mut []Tag = ms.get_mut()?
   val r: []Tag = m
   val d: dyn Peek = r[0]
   m[0] = Tag.Other(999)

@@ -14,6 +14,10 @@ struct LocalW { s: []i64, n: i64 }
 pub fn run_five_dims() -> i64 {
   var v1: Vec<i64> = Vec.new()
   v1.push(1)
+  if true {
+    val wr: mut []i64 = roapi.id_ro(v1.as_mut_slice())
+    wr[0] = 7
+  }
   var v2: Vec<i64> = Vec.new()
   v2.push(2)
   var lw: LocalW = LocalW { s: v1.as_slice(), n: 10 }
@@ -25,8 +29,6 @@ pub fn run_five_dims() -> i64 {
   var b2: beta.Box = beta.Box { s: v1.as_slice(), n: 30 }
   b2.n = 31
   b2.s = v2.as_slice()
-  var wr: []i64 = roapi.id_ro(v1.as_slice())
-  wr[0] = 7
   return lw.n + b1.n + b2.n + v1[0] + lw.s[0] + b1.s[0] + b2.s[0]
 }
 

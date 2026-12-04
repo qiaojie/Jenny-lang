@@ -104,9 +104,21 @@ function wrappedInParens(s: string): boolean {
 function parseCoreTypeStr(raw: string, assocUnknownT = false): CoreType | null {
   const s = raw.trim();
   if (s === "void" || s === "") return null;
+  if (s.startsWith("mut []? ")) {
+    const elem = parseCoreTypeStr(s.slice("mut []? ".length), assocUnknownT);
+    return { kind: "nullable", inner: { kind: "slice", mutable: true, elem: elem ?? { kind: "unknown" } } };
+  }
+  if (s.startsWith("[]? ")) {
+    const elem = parseCoreTypeStr(s.slice("[]? ".length), assocUnknownT);
+    return { kind: "nullable", inner: { kind: "slice", elem: elem ?? { kind: "unknown" } } };
+  }
   if (s.endsWith("?")) {
     const inner = parseCoreTypeStr(s.slice(0, -1), assocUnknownT);
     return { kind: "nullable", inner: inner ?? { kind: "unknown" } };
+  }
+  if (s.startsWith("mut []")) {
+    const elem = parseCoreTypeStr(s.slice("mut []".length), assocUnknownT);
+    return { kind: "slice", mutable: true, elem: elem ?? { kind: "unknown" } };
   }
   if (s.startsWith("[]")) {
     const elem = parseCoreTypeStr(s.slice(2), assocUnknownT);
@@ -143,6 +155,7 @@ function parseCoreTypeStr(raw: string, assocUnknownT = false): CoreType | null {
 }
 
 function receiverCoreType(host: string, typeParams: readonly string[]): CoreType {
+  if (host === "mut []T") return { kind: "slice", mutable: true, elem: { kind: "name", name: "T", args: [] } };
   if (host === "[]T") return { kind: "slice", elem: { kind: "name", name: "T", args: [] } };
   if (host === "[N]T") return { kind: "array", elem: { kind: "name", name: "T", args: [] } };
   if (host === "T?") return { kind: "nullable", inner: { kind: "name", name: "T", args: [] } };

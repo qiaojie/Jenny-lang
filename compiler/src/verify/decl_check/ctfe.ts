@@ -690,7 +690,7 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
         const ps = x.params.length > 0 ? `(${x.params.join(", ")})` : "";
         return `${x.ctor}${ps}? ${showType(dc, x.inner)}`;
       }
-      if (x.kind === "TypeSlice") return `[]? ${showElem(dc, x.elem)}`;
+      if (x.kind === "TypeSlice") return `${x.mutable ? "mut " : ""}[]? ${showElem(dc, x.elem)}`;
       if (x.kind === "TypeArray") return `[${x.len === "" ? "_" : x.len}]? ${showElem(dc, x.elem)}`;
       if (x.kind === "TypeFn" || x.kind === "TypeNullable") return `(${showType(dc, x)})?`;
       return `${showType(dc, x)}?`;
@@ -699,7 +699,7 @@ export function showType(dc: DeclCheckCtx, t: TypeExpr | null): string {
       const en = errorNamesOf(t.error);
         return `${showType(dc, t.ok)} ! ${en === "any" ? "AnyError" : en.length === 1 ? displayName(en[0]!) : `(${en.map(displayName).join(" | ")})`}`;
       }
-    case "TypeSlice": return `[]${showElem(dc, t.elem)}`;
+    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${showElem(dc, t.elem)}`;
       case "TypeArray": return `[${t.len === "" ? "_" : t.len}]${showElem(dc, t.elem)}`;
     case "TypeRef": {
       const ps = t.params.length > 0 ? `(${t.params.join(", ")})` : "";

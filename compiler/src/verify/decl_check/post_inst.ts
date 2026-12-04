@@ -261,7 +261,7 @@ export const POST_INST_TYPE_RULES: readonly PostInstTypeRule[] = [
         paramSubst &&
         orig.ctor !== "shared" &&
         !(allowsErasedInner && (inner.kind === "TypeDyn" || inner.kind === "TypeFn")) &&
-        !(orig.ctor === "arena" && inner.kind === "TypeSlice") &&
+        !(orig.ctor === "arena" && inner.kind === "TypeSlice" && !inner.mutable) &&
         isViewType(dc.in.predIx, inner) === "yes"
       ) {
         return `\`${label}\` 实例化后引用构造器 \`${orig.ctor}\` 的直接内层成为视图类型 \`${showType(dc, inner)}\`（next/00 §1.7.1）`;

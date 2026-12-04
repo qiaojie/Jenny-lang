@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M5
 
-fn bad(mut p: ([]u8)?) -> i64 {
+fn bad(p: (mut []u8)?) -> i64 {
   p[0] = 1
   return 0
 }

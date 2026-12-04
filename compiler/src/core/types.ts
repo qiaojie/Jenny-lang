@@ -10,7 +10,7 @@ export type CoreType =
   | { readonly kind: "name"; readonly name: string; readonly args: readonly CoreType[] }
   | { readonly kind: "star"; readonly inner: CoreType }
   | { readonly kind: "nullable"; readonly inner: CoreType }
-  | { readonly kind: "slice"; readonly elem: CoreType }
+  | { readonly kind: "slice"; readonly mutable?: boolean; readonly elem: CoreType }
   | { readonly kind: "array"; readonly elem: CoreType; readonly len?: string }
   | { readonly kind: "tuple"; readonly items: readonly CoreType[] }
   // C3.1：栈闭包接口 fn(A) -> B（堆闭包经 TypeRef，deferred 仍归 unknown）
@@ -95,7 +95,10 @@ export function coreTypeEq(a: CoreType, b: CoreType): boolean {
       const t = b as { readonly kind: "array"; readonly elem: CoreType; readonly len?: string };
       return (a.len === undefined || t.len === undefined || a.len === t.len) && coreTypeEq(a.elem, t.elem);
     }
-    case "slice": return coreTypeEq(a.elem, (b as { elem: CoreType }).elem);
+    case "slice": {
+      const t = b as { readonly kind: "slice"; readonly mutable?: boolean; readonly elem: CoreType };
+      return Boolean(a.mutable) === Boolean(t.mutable) && coreTypeEq(a.elem, t.elem);
+    }
     case "tuple": {
       const t = b as { readonly items: readonly CoreType[] };
       return a.items.length === t.items.length && a.items.every((x, i) => coreTypeEq(x, t.items[i]!));
@@ -147,7 +150,8 @@ export function matchCorePattern(
       return matchCorePattern(pat.elem, vars, t.elem, env);
     }
     case "slice": {
-      const t = ty as { readonly kind: "slice"; readonly elem: CoreType };
+      const t = ty as { readonly kind: "slice"; readonly mutable?: boolean; readonly elem: CoreType };
+      if (Boolean(pat.mutable) !== Boolean(t.mutable)) return null;
       return matchCorePattern(pat.elem, vars, t.elem, env);
     }
     case "tuple": {

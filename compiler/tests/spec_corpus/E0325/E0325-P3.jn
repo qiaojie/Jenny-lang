@@ -18,16 +18,16 @@ fn main() -> i64 ! ArenaError {
   val sr: arena []i64 = a.alloc_slice(base.as_slice())
   val ss: arena str = a.alloc_str("hello")
 
-  val m: []i64 = sm.get_mut()?
+  val m: mut []i64 = sm.get_mut()?
   if true {
     val v: []i64 = m
     val w: W = W { f: m }
     val t: ([]i64, i64) = (m, 1)
     assert(v[0] == 10 && w.f[0] == 10 && t.p0[0] == 10)
   }
+  bump(mut m[0])
   var v_later: []i64 = base.as_slice()
   v_later = m
-  bump(mut m[0])
   assert(v_later[0] == 11)
 
   val r: []i64 = sr.get()?

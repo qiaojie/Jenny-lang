@@ -1,4 +1,4 @@
-# Jenny vNext 规范 · 07：栈动态分配（`new stack [n]T { fill: v }` → `[]T`：栈域动态尺寸扩展 / `alloca` 替代物）
+# Jenny vNext 规范 · 07：栈动态分配（`new stack [n]T { fill: v }` → `mut []T`：栈域动态尺寸扩展 / `alloca` 替代物）
 
 > **成熟度**：候选（同步条款已闭环，待 `S2.8-Z` 正式升格现行；跨 `.await` 条款随 v0.4 / M6 `async fn` 放开后生效；目录不代表成熟度，汇总见[总索引](../README.md) §2）
 > **2026-10-25 批量裁定**（[arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md)）：切片不可扩容；帧栈 `local_arena` 可扩容（64 位大段虚拟保留、按需提交；32 位按页追加）；原裁定写“内存耗尽与超过单次分配上限时 abort”（**2026-11-26 `G-37` 修订**：超单次分配上限与 `n < 0` 统一归入可恢复级故障 `BAD_LENGTH`，仅内存耗尽 `OUT_OF_MEMORY` 为致命级 abort，以 §2 第 4 条为准）；`new stack` 视图不得跨 `.await`，`async fn` 的水位标记区间不得包含挂起点（ST-1）。
@@ -11,7 +11,7 @@
 > - 旧卷机制史证：[`archive/v2.0/specs/01_memory_and_ownership.md`](../../archive/v2.0/specs/01_memory_and_ownership.md) §5.2 轨道 1（`*in(local) T` 对比表、save/restore 织入、循环折叠）——只读证据存档，类型构造器形态已废止。
 > **回归前置条件**：① 附录 5 项已于 2026-10-25 全部拍板关闭（帧容量预算数值不再是语义项，入实测档）；② 跨 `.await` 规则经 08 号推演核验（2026-10-25），随 v0.4 / M6 `async fn` 放开后生效。
 > **MVP 边界衔接**：MVP 无栈动态分配（栈槽位尺寸编译期可知）；本卷与 MVP 不一致处以 MVP 裁定为准。
-> **命名纪律**：定名已由 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §4.1 拍板（2026-10-24，2026-10-25 S4 落地）：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头（上下文关键字），结果类型 `[]T` 是现行切片记号；附录第 1 条关闭。旧候选形态 `stack.alloc<T>(n)` 仅作史证。
+> **命名纪律**：定名已由 [`new` 提案](../../../plan/archive/new_expression_proposal.md) §4.1 拍板（2026-10-24，2026-10-25 S4 落地）：写作 `new stack [n]T { fill: v }`，`stack` 为 `new` 的类型头（上下文关键字），结果类型为独占可变切片 **`mut []T`**（`P-38` Q1，2026-12-04；禁止在 `new` 后冗余写 `new stack mut []T`，报 `E0105`）；附录第 1 条关闭。旧候选形态 `stack.alloc<T>(n)` 仅作史证。
 
 ---
 
@@ -20,7 +20,7 @@
 > **本节验证状态**：誊写 2026-10-23 第二轮拍板（已生效，无需再推演）。
 
 1. **零新类型构造器**：不再有 `*in(local) T`（旧记号，史证）。论证（拍板原文）：栈上单对象本来有 `var`；local arena 唯一新增能力是**运行期尺寸分配**，其天然形态是切片视图——因此方案收敛为一个 intrinsic API，类型系统零扩展。
-2. **形态**：`new stack [n]T { fill: v }`（`n: isize` 为运行期长度，`v` 为填充值；附录第 1 条已关闭；2026-11-02 验收裁定：长度类型为 `isize`，与 `.len()` 返回类型同口径，32 位目标上用 `i64` 没有意义），结果为 `Origin = {LocalFrame}` 的栈视图 `[]T`。
+2. **形态**：`new stack [n]T { fill: v }`（`n: isize` 为运行期长度，`v` 为填充值；附录第 1 条已关闭；2026-11-02 验收裁定：长度类型为 `isize`，与 `.len()` 返回类型同口径，32 位目标上用 `i64` 没有意义），结果为 `Origin = {LocalFrame}` 的独占可变栈切片 **`mut []T`**（`P-38` Q1；可单向降级为只读 `[]T`）。
 3. **零立法原则**：逃逸禁令由 core/03 既有公理（`E0203` 寿命比较精化版 / `E0207` 返回分层 / `E0202` 冻结）**全覆盖**（§5），本卷不新增任何 `E` 编号规则；旧 `E0209_LOCAL_ARENA_ESCAPE` 随概念移除废止。
 4. **保留机制**：帧出口自动回拨（save/restore 织入，§3）与循环迭代级折叠（§4）从原 04 卷 local 轨原样迁入。
 
@@ -33,7 +33,7 @@
 core/00 §1 栈域行的分配前提是"槽位尺寸编译期可知"。本卷承接其中唯一的缺口——**尺寸运行期才知道的帧内临时存储**：
 
 - **单对象**：用 `var`（编译期尺寸已知），本卷不涉及；
-- **动态尺寸批量临时存储**（大缓冲、变长 scratch、解析工作台）：`new stack [n]T { fill: v }` 产出 `[]T` 切片视图——分配在 TLS 线性帧栈 `local_arena` 上（可扩容，§3.1；替代危险的 `alloca` 并防止硬件调用栈溢出），词法寿命、LIFO 死亡、帧私有，与普通栈绑定同权；
+- **动态尺寸批量临时存储**（大缓冲、变长 scratch、解析工作台）：`new stack [n]T { fill: v }` 产出 **`mut []T`** 独占可变切片视图——分配在 TLS 线性帧栈 `local_arena` 上（可扩容，§3.1；替代危险的 `alloca` 并防止硬件调用栈溢出），词法寿命、LIFO 死亡、帧私有，与普通栈绑定同权；
 - **不是独立存储域**：无域级元数据结构、无运行期清理链、无复位 API；死亡触发 = 帧返回（§3 织入），死亡确定性谱系位置 = 栈域本档（core/00 §1 词法确定性最左端）。
 
 ```jenny
@@ -47,7 +47,7 @@ struct Response {
 error ProcessError {
     Invalid
 }
-fn fill_scratch(mut buf: []u8, body: []u8) -> void ! ProcessError {
+fn fill_scratch(buf: mut []u8, body: []u8) -> void ! ProcessError {
     if buf.len() > 0 && body.len() > 0 {
         buf[0] = body[0]
     }
@@ -57,10 +57,10 @@ fn build_response(buf: []u8) -> Response {
     return Response { code: buf[0] }
 }
 fn process_request(req: Request) -> Response ! ProcessError {
-    // 尺寸运行期可知的帧内临时缓冲：零新类型，产物是普通切片视图
-    var scratch: []u8 = new stack [req.hint]u8 { fill: 0 }   // Origin(scratch) = {LocalFrame}
-    fill_scratch(mut scratch, req.body)?                     // 可写绑定经 mut 传参写入（§2 第 6 条）
-    return build_response(scratch)                           // scratch 作只读实参：借用传参，合法
+    // 尺寸运行期可知的帧内临时缓冲：零新类型，产物是独占可变切片视图 mut []u8
+    val scratch: mut []u8 = new stack [req.hint]u8 { fill: 0 } // Origin(scratch) = {LocalFrame}
+    fill_scratch(scratch, req.body)?                          // 已有 mut []u8 独占重借传参（不写 mut）
+    return build_response(scratch)                            // scratch 单向降级为只读 []u8，合法
 } // <--- 帧出口织入 jn_local_arena_restore(__mark)（§3）
 ```
 
@@ -70,18 +70,18 @@ fn process_request(req: Request) -> Response ! ProcessError {
 
 > **本节验证状态**：契约骨架按拍板裁定新写；定名、元素初始化语义（2026-10-25 S5）与容量 / 失败处置（2026-10-25 批量裁定）已关闭。
 
-1. **形态**：`new` 表达式的 `stack` 类型头（编译器内建，非库函数）；元素类型 `T`、元素数 `n: isize`、填充值 `v`；结果为 `[]T`（16B `{ptr, len}` 栈视图，`IsView` 为真）；长度不是 `isize` 报 `E0345`（`isize` 为平台透明别名，64 位目标上 `i64` 等价放行，`u8` / `u64` / `f64` / `bool` / `str` 均拒绝）；
+1. **形态**：`new` 表达式的 `stack` 类型头（编译器内建，非库函数）；元素类型 `T`、元素数 `n: isize`、填充值 `v`；结果为 **`mut []T`**（16B `{ptr, len}` 独占可变栈视图，`IsView ∧ IsExclusiveView` 为真，禁止写 `new stack mut []T` 报 `E0105`）；长度不是 `isize` 报 `E0345`（`isize` 为平台透明别名，64 位目标上 `i64` 等价放行，`u8` / `u64` / `f64` / `bool` / `str` 均拒绝）；
 2. **Origin**：$\text{Origin}(\texttt{new stack [n]T}\{\dots\}) = \{\texttt{LocalFrame}\}$——与帧内任何临时对象同源同律，core/03 全部视图公理直接适用；
 3. **前置条件**：`n >= 0`；单次分配 `n × size(T)` 不得超过可配置的单次分配上限（安全阀，数值入项目配置；防止 `n` 来自外部输入时一次吃满内存）；
 4. **容量与失败**（2026-10-25 用户裁定，附录第 3 条关闭；2026-11-26 `G-37` 统一故障名）：**切片不可扩容**——结果 `[]T` 定长，需要变长用堆上 `Vec` 或 arena 内 `Vec`（next/04 §8.2）；**帧栈本身可扩容**（§3.1）。失败只有两种，按 core/04 §7 分级：内存耗尽为致命级 `OUT_OF_MEMORY`；`n < 0` 或超过单次分配上限（含 `n × size(T)` 溢出）是尺寸实参错误，为统一可恢复级故障 **`BAD_LENGTH`**（始终检查，Release 不关；静态能证明 `0 <= n <=` 上限时可省去检查）。不设签名错误通道。原名 `STACK_ALLOC_FAILED` 及过渡名均已退役（见 next/08 §4）。
 5. **元素与填充**（2026-10-25 表面统一 S5，[`new` 提案](../../../plan/archive/new_expression_proposal.md) §4.1；附录第 3 条后半、第 4 条关闭）：
-   - 唯一合法操作数是 `[n]T { fill: v }`，填充值 `v` **必写**，按位复制到每个元素；结果 `[]T`（切片视图，不是 `[n]T`）；
+   - 唯一合法操作数是 `[n]T { fill: v }`，填充值 `v` **必写**，按位复制到每个元素；结果 **`mut []T`**（独占可变切片视图，不是 `[n]T`）；
    - 元素限定 **`TrivialCopy(T) ∧ ¬IsView(T)`**：元素不得需要析构，也不得是视图或含视图的聚合。理由：视图元素按位复制后结果 Origin 只写 `{LocalFrame}` 会丢失 `fill` 的视图源，`drop s` 后仍可经元素访问已释放的 `s`（UAF）；scratch 缓冲用不到视图元素；
    - **求值次序**：`n` 求值一次，再求值 `v` 一次，然后检查 `n >= 0`，再按位填充；
    - **诊断**：操作数外加分组括号不改变判定（`new stack ([n]u8 { fill: 0 })` 合法，[next/00 §3.8](./00_syntax_and_control_flow.md)）；非数组操作数（`new stack Packet { … }`、`new stack i64 { 1 }`）或逐元素列表（`new stack [n]u8 { 1, 2 }`）报 `E0309_NEW_STACK_REQUIRES_FILL_ARRAY`（单对象用 `val` / `var`）；元素需要析构或含视图报 `E0310_NEW_STACK_ELEMENT_NOT_PLAIN`；长度为编译期常量（`new stack [256]u8 { fill: 0 }`）报警告 `W0303_NEW_STACK_CONSTANT_LENGTH`，改写 `var buf = [256]u8 { fill: 0 }`；
    - **动态长度只在此处允许**：其他位置的 `[N]T` 构造要求编译期常量长度（[core/01 §2.1](../core/01_types.md)）；
    - `drop s`（`s` 为 `new stack` 产出的切片）报 `E0221`：视图不拥有内存，栈数组在帧出口自动回拨，不能提前释放；
-6. **变异纪律**：返回切片的可写性走普通借用纪律（`var scratch` / `mut` 传参独占可写），与 arena 借用纪律同构（[`./04_arena.md`](./04_arena.md) §4.2）。
+6. **变异纪律**：返回切片本身为独占可变切片 `mut []T`（`val scratch = new stack [n]u8 { fill: 0 }` 即可写元素、调 `swap`/`slice_mut`/`split_at_mut` 与传入 `mut []T` 形参；重绑游标才需 `var`），遵循 core/03 §3.1 双轨 `Origin`+`Loan` 借用纪律。
 
 ---
 

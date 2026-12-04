@@ -61,7 +61,7 @@ function argMap(typeParams: readonly string[], args: readonly CoreType[]): Reado
 function coreTypeBucket(t: CoreType): string {
   switch (t.kind) {
     case "name": return t.name;
-    case "slice": return "[]T";
+    case "slice": return t.mutable === true ? "mut []T" : "[]T";
     case "array": return "[N]T";
     case "closure": return "fn";
     case "nullable":
@@ -77,7 +77,7 @@ function serCoreType(t: CoreType): string {
     case "name": return t.args.length === 0 ? t.name : `${t.name}<${t.args.map(serCoreType).join(",")}>`;
     case "star": return `*${serCoreType(t.inner)}`;
     case "nullable": return `${serCoreType(t.inner)}?`;
-    case "slice": return `[]${serCoreType(t.elem)}`;
+    case "slice": return `${t.mutable === true ? "mut " : ""}[]${serCoreType(t.elem)}`;
     case "array": return `[${t.len ?? "_"}]${serCoreType(t.elem)}`;
     case "tuple": return `(${t.items.map(serCoreType).join(",")})`;
     case "closure": return `fn(${t.params.map(serCoreType).join(",")})->${t.ret !== null ? serCoreType(t.ret) : "void"}`;
@@ -171,7 +171,7 @@ export function subst(ty: CoreType, env: ReadonlyMap<string, CoreType>, model?: 
     case "nullable":
       return { kind: "nullable", inner: subst(ty.inner, env, model) };
     case "slice":
-      return { kind: "slice", elem: subst(ty.elem, env, model) };
+      return { kind: "slice", ...(ty.mutable === true ? { mutable: true } : {}), elem: subst(ty.elem, env, model) };
     case "array":
       return { kind: "array", elem: subst(ty.elem, env, model) };
     case "tuple":
@@ -761,7 +761,9 @@ export function flowContractEdges(
   for (const p of sig.params) {
     const ty = effTy(p);
     const pk = ty !== null ? peelNullable(ty) : null;
-    const isMut = p.mode === "mut" || (pk !== null && pk.kind === "name" && pk.name === "mutdyn");
+    const isMutSliceOfView =
+      pk !== null && pk.kind === "slice" && pk.mutable === true && isView(model, pk.elem, scope);
+    const isMut = p.mode === "mut" || (pk !== null && pk.kind === "name" && pk.name === "mutdyn") || isMutSliceOfView;
     if (isMut && isView(model, ty, scope)) mutViewDests.push(p.name);
   }
   const edges: FlowContractEdge[] = [];
@@ -1056,20 +1058,42 @@ function lookupBuiltinMethod(model: BcModule, key: string, methodName: string): 
   return undefined;
 }
 
-/** 接收者类型的查表键：具名取其名，切片取 "[]T"，数组取 "[N]T"（surface/03 §2 Q2 裁定） */
+/** 接收者类型的查表键：具名取其名，独占切片取 "mut []T"，只读切片取 "[]T"，数组取 "[N]T"（surface/03 §2 Q2、P-38） */
 function receiverKey(ty: CoreType): string | null {
   const t = autoDeref(ty);
   if (t.kind === "name") return t.name;
-  if (t.kind === "slice") return "[]T";
+  if (t.kind === "slice") return t.mutable === true ? "mut []T" : "[]T";
   if (t.kind === "array") return "[N]T";
   if (t.kind === "closure") return "fn";
   return null;
 }
 
 /**
- * P-24/R8：按接收者类型在 impl 候选中做目标模式匹配，选出唯一提供者。
+ * P-38：独占视图判定（`mut []T` / `mut dyn Trait` 及含它们的元组/可空/定长数组）。
+ * `[]T`、`str`、`dyn Trait`、`fn` 均为只读/非独占视图，返回 false。
+ */
+export function isExclusiveViewCore(ty: CoreType | null): boolean {
+  if (ty === null) return false;
+  switch (ty.kind) {
+    case "slice":
+      return ty.mutable === true;
+    case "name":
+      return ty.name === "mutdyn";
+    case "nullable":
+      return isExclusiveViewCore(ty.inner);
+    case "tuple":
+      return ty.items.some((x) => isExclusiveViewCore(x));
+    case "array":
+      return isExclusiveViewCore(ty.elem);
+    default:
+      return false;
+  }
+}
+
+/**
+ * P-24/R8 + P-38：按接收者类型在 impl 候选中做目标模式匹配，选出唯一提供者。
  * 非默认提供者（固有/impl 自带方法体）优先于 trait 默认织入（§10.8）。
- * substEnv = impl 形参 → 实参绑定表（签名里的 impl 形参名经它代换）。
+ * `mut []T` 未直接命中时，仅回退 `impl Ext for []T` 的只读 `self` 方法（P38-Q4=A）。
  */
 export function selectMethodSig(
   model: BcModule,
@@ -1078,22 +1102,37 @@ export function selectMethodSig(
 ): { ms: MethodSig; substEnv: ReadonlyMap<string, CoreType> } | null {
   const key = receiverKey(rt);
   const t = autoDeref(rt);
+  const matchIn = (
+    cands: readonly MethodSig[],
+    targetTy: CoreType,
+    readonlySelfOnly: boolean,
+  ): { ms: MethodSig; substEnv: ReadonlyMap<string, CoreType> } | null => {
+    const hits: { ms: MethodSig; env: ReadonlyMap<string, CoreType> }[] = [];
+    for (const ms of cands) {
+      if (readonlySelfOnly && (ms.sig.params[0]?.isSelf !== true || ms.sig.params[0]?.mode !== null)) continue;
+      const env = matchCorePattern(ms.target, new Set(ms.implTps), targetTy);
+      if (env !== null) hits.push({ ms, env });
+    }
+    if (hits.length === 0) return null;
+    const pick = (hits.filter((h) => !h.ms.viaDefault)[0] ?? hits[0])!;
+    return { ms: pick.ms, substEnv: pick.env };
+  };
   const cands = [
     ...(key !== null ? (model.methodSigs.get(`${key}.${name}`) ?? []) : []),
     ...(model.methodSigs.get(`*.${name}`) ?? []),
   ];
-  if (cands.length === 0) return null;
-  const hits: { ms: MethodSig; env: ReadonlyMap<string, CoreType> }[] = [];
-  for (const ms of cands) {
-    const env = matchCorePattern(ms.target, new Set(ms.implTps), t);
-    if (env !== null) hits.push({ ms, env });
+  const direct = cands.length > 0 ? matchIn(cands, t, false) : null;
+  if (direct !== null) return direct;
+  if (t.kind === "slice" && t.mutable === true) {
+    const roCands = model.methodSigs.get(`[]T.${name}`) ?? [];
+    if (roCands.length > 0) {
+      return matchIn(roCands, { kind: "slice", elem: t.elem }, true);
+    }
   }
-  if (hits.length === 0) return null;
-  const pick = (hits.filter((h) => !h.ms.viaDefault)[0] ?? hits[0])!;
-  return { ms: pick.ms, substEnv: pick.env };
+  return null;
 }
 
-/** 算符候选的同一选择（operands 基类型为接收者类型） */
+/** 算符候选的同一选择（operands 基类型为接收者类型；`mut []T` 可只读回退 `[]T` 算符） */
 export function selectOperator(
   model: BcModule,
   rt: CoreType,
@@ -1110,6 +1149,17 @@ export function selectOperator(
     for (const ms of pass) {
       const env = matchCorePattern(ms.target, new Set(ms.implTps), t);
       if (env !== null) return { ms, substEnv: env };
+    }
+  }
+  if (t.kind === "slice" && t.mutable === true) {
+    const roCands = model.operators?.get(`[]T.${op}.${arity}`) ?? [];
+    const roTarget: CoreType = { kind: "slice", elem: t.elem };
+    for (const pass of [roCands.filter((m) => !m.viaDefault), roCands]) {
+      for (const ms of pass) {
+        if (ms.sig.params[0]?.mode !== null) continue;
+        const env = matchCorePattern(ms.target, new Set(ms.implTps), roTarget);
+        if (env !== null) return { ms, substEnv: env };
+      }
     }
   }
   return null;
@@ -1356,6 +1406,7 @@ export function typeEq(a: CoreType | null, b: CoreType | null): boolean {
     case "nullable":
       return typeEq(a.inner, (b as { inner: CoreType }).inner);
     case "slice":
+      return Boolean(a.mutable) === Boolean((b as { mutable?: boolean }).mutable) && typeEq(a.elem, (b as { elem: CoreType }).elem);
     case "array":
       return typeEq(a.elem, (b as { elem: CoreType }).elem);
     case "tuple":

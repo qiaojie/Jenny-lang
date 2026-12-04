@@ -820,6 +820,41 @@ export function needsDropType(ix: PredIndex, t: TypeExpr): PredAnswer { return p
 export function sendType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "send", t); }
 export function syncType(ix: PredIndex, t: TypeExpr): PredAnswer { return predicate(ix, "sync", t); }
 
+/**
+ * P-38 独占视图谓词 `IsExclusiveView`（与既有 15 槽谓词独立，不破坏 E42 向量对齐）：
+ * 基础：`mut []T`、`mut dyn Trait`；对元组 / 可空 / 结果 / 数组 / 具名别名与结构递归传染。
+ * 泛型类型形参隐式携带 `¬IsExclusiveView`（Q10），答 `no`。
+ */
+const isExclusiveView: P = (ctx, t) => {
+  switch (t.kind) {
+    case "TypeSlice": return t.mutable ? YES : NO;
+    case "TypeDyn": return t.mode === "mut" ? YES : NO;
+    case "TypeFn": return NO;
+    case "TypeNullable": return isExclusiveView(ctx, t.inner);
+    case "TypeArray": return isExclusiveView(ctx, t.elem);
+    case "TypeTuple": return orAny(t.items.map((i) => isExclusiveView(ctx, i)));
+    case "TypeResult": return orAny(resultParts(t).map((p) => isExclusiveView(ctx, p)));
+    case "TypeConstArg": case "TypeRef": return NO;
+    case "TypeName": {
+      const assoc = resolveConcreteAssoc(ctx.ix, t);
+      if (assoc !== null) return isExclusiveView(ctx, assoc);
+      if (isParam(ctx.ix, t) !== null) return NO;
+      const n = nomName(t);
+      if (n === "str" || n === "Fiber" || SCALARS.has(n) || n === "literal" || n === "String" || n === "void" || n === "never") return NO;
+      if (n === "AnyError" || BUILTIN_ERRORS.has(n)) return NO;
+      if (n === "BumpArena" || n === "FiberScope" || MUTEX_TYPES.has(n) || SEND_SYNC_BUILTINS.has(n)
+        || LOCK_GUARDS.has(n) || LOCAL_CHANNEL_ENDS.has(n) || CHANNEL_ENDS.has(n) || SLOT_TYPES.has(n)) return NO;
+      if (isBuiltinWhiteBox(ctx.ix, t, n) || STRUCTURAL_BUILTIN.has(n)) {
+        return orAny(lastArgs(t).map((a) => isExclusiveView(ctx, a)));
+      }
+      return foldNamed(ctx, t, isExclusiveView, orAny);
+    }
+  }
+};
+export function isExclusiveViewType(ix: PredIndex, t: TypeExpr): PredAnswer {
+  return isExclusiveView({ ix, seen: new Set() }, t);
+}
+
 export function trivialCopyType(ix: PredIndex, t: TypeExpr): PredAnswer {
   const s = classifyStorage({ ix, seen: new Set() }, t);
   if (s === "deferred") return DEF;

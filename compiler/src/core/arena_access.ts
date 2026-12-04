@@ -87,7 +87,7 @@ export function isArenaSliceType(
   expandAlias: (x: TypeExpr | null) => TypeExpr | null = defaultExpand,
 ): boolean {
   const inn = expandAlias(t.inner) ?? t.inner;
-  return inn.kind === "TypeSlice";
+  return inn.kind === "TypeSlice" && !inn.mutable;
 }
 
 export function isArenaViewPtrType(

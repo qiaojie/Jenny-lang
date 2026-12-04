@@ -9,8 +9,8 @@ pub fn bad() -> i64 {
   v.push(10)
   v.push(20)
   val r: []i64 = v.as_slice()
-  var s: []i64 = v.as_slice()
   for x in r {
+    val s: mut []i64 = v.as_mut_slice()
     s[0] = x + 1
   }
   return v[0]

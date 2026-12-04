@@ -1,0 +1,15 @@
+// case: E0106-N94
+// spec: core/02 §3.5（P-38）：impl Ext for []T 的 mut self 仅允许重绑切片头，写元素 self[0] = 9 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+trait MutElem {
+  fn bad_write(mut self) -> void
+}
+
+impl MutElem for []i64 {
+  fn bad_write(mut self) -> void {
+    self[0] = 9
+  }
+}

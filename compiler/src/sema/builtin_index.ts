@@ -32,6 +32,7 @@ export interface BuiltinMethodInfo {
   readonly isIter: boolean;
   readonly retView: "selfIn" | "selfPlace" | "static" | "none" | null;
   readonly drops: "T" | "none" | null;
+  readonly disjointPair?: boolean;
   readonly typeParams: readonly string[];
   readonly typeParamBounds: Readonly<Record<string, readonly string[]>>;
   readonly decl: FnDecl;
@@ -317,6 +318,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
               }
             }
             const drops = attrKv(bAttr, "drops") as "T" | "none" | null;
+            const disjointPair = attrKv(bAttr, "disjoint_pair") === "true";
             const { typeParams, typeParamBounds } = extractBounds([...item.typeParams, ...m.typeParams]);
             push(methods, host, {
               host,
@@ -326,6 +328,7 @@ function buildBaseBuiltinIndex(astByFile: Readonly<Record<string, readonly Modul
               isIter: m.isIter,
               retView,
               drops,
+              ...(disjointPair ? { disjointPair: true } : {}),
               typeParams,
               typeParamBounds,
               decl: m,
@@ -413,7 +416,7 @@ export function builtinHostKeyAndArgs(t: TypeExpr): { readonly host: string; rea
       return { host, args };
     }
     case "TypeSlice":
-      return { host: "[]T", args: [t.elem] };
+      return { host: t.mutable ? "mut []T" : "[]T", args: [t.elem] };
     case "TypeArray":
       return { host: "[N]T", args: [t.elem] };
     case "TypeNullable":
@@ -438,7 +441,7 @@ export function builtinHostKeyAndArgs(t: TypeExpr): { readonly host: string; rea
         if (t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str") {
           return isMut ? null : { host: "arena str", args: [] };
         }
-        if (t.inner.kind === "TypeSlice") {
+        if (t.inner.kind === "TypeSlice" && !t.inner.mutable) {
           return { host: isMut ? "arena(mut) []T" : "arena []T", args: [t.inner.elem] };
         }
         return { host: isMut ? "arena(mut) T" : "arena T", args: [t.inner] };

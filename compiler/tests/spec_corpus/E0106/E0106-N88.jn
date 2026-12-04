@@ -1,0 +1,30 @@
+// case: E0106-N88
+// spec: core/03 §3.1、§3.3a（P-38 / D369 探针 Q05）：闭包捕获 mut dyn 存活期锁定 d，经 d 读调报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+trait Tw {
+  fn peek(self) -> []i64
+  fn wipe(mut self) -> i64
+}
+
+struct Hold { v: Vec<i64> }
+impl Tw for Hold {
+  fn peek(self) -> []i64 { return self.v.as_slice() }
+  fn wipe(mut self) -> i64 {
+    self.v.clear()
+    return 0
+  }
+}
+
+fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(42)
+  var h: Hold = Hold { v: own inner }
+  val d: mut dyn Tw = h
+  val cb = fn[d]() -> i64 { return d.wipe() }
+  val ev: []i64 = d.peek()
+  val _z: i64 = cb()
+  return ev[0]
+}

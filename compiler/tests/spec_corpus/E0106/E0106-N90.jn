@@ -1,0 +1,15 @@
+// case: E0106-N90
+// spec: core/03 §3.1（P-38 / C-M1）：同调并传临时独占切片 v.as_mut_slice() 与只读切片 v.as_slice() 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn g(a: mut []i64, b: []i64) -> void {
+  a[0] = b[0]
+}
+
+fn bad() -> void {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  g(v.as_mut_slice(), v.as_slice())
+}

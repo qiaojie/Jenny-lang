@@ -1,0 +1,11 @@
+// case: W0203-N8
+// spec: core/02 §3.1、next/04 §4.2（P-38 / D371 / Q15）：对 mut []i64 独占视图写 own 是空操作，报 W0203 且不移交不置 Moved
+// expect: W0203
+// mode: run
+// milestone: M5
+
+fn warn_only(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  val k: mut []i64 = own m
+  return k[0]
+}

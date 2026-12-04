@@ -75,7 +75,8 @@
 | `bool` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(1)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
 | `char` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `scalar` | `TrivialCopy` | `scalar(4)` | 12 个定宽标量原语；允许 `T { v }` 无损拓宽构造；禁止用户固有 `impl`（解析期 `E0105`） | `core/01 §1` |
 | `ptr<T>` | `现行` | 阶段 1 末 (`P-17`) | `scalars.jni` | `pointer_primitive` | `TrivialCopy` | `fields: { addr: usize } (1P)` | 内部非公开指针描述类（非 `pub`），仅供内建类型描述指针槽位布局，用户代码直接引用报错 | `core/01 §2–§3` |
-| `[]T`, `Slice<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `View` | `fields: { data: ptr<T>, len_and_tag: usize } (2P)` | 借用切片视图（`IsView = true`，内部关联非公开 `Slice<T>`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
+| `[]T`, `Slice<T>` | `现行` | 阶段 1 (MVP / `P-38`) | `scalars.jni` | `type_ctor` | `View` | `fields: { data: ptr<T>, len_and_tag: usize } (2P)` | 恒只读共享借用切片视图（`IsView = true`，写元素报 `E0106`，内部关联非公开 `Slice<T>`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
+| `mut []T`, `MutSlice<T>` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `type_ctor` | `View` | `fields: { data: ptr<T>, len_and_tag: usize } (2P)` | 独占可变借用切片视图（`IsView = true ∧ IsExclusiveView = true`，`mut []T ⪯ []T`，内部关联非公开 `MutSlice<T>`）；禁作泛型实参（`E0515`）及 `struct`/`enum`/`[N]T` 字段（`E0203`）；禁止 `T { v }` 构造（`E0315`）与固有 `impl`（`E0105`） | `core/01 §2`, `core/03` |
 | `[N]T`, `Array<T, const N: isize>` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `type_ctor` | `Structural(T)` | `array(T, N)` | 定长栈数组（内部关联非公开 `Array<T, const N: isize>`，要求编译期常量 `N >= 0` `E0344`）；允许 `[N]T { e1..eN }` 或 `[N]T { fill: v }` 构造 | `core/01 §2` |
 | `T?`, `Nullable<T>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `type_ctor` | `Structural(T)` | `nullable(T)` | 可空类型构造器（内部关联非公开 `Nullable<T>`；禁止写 `Option<T>`，报 `E0107`） | `core/01 §6`, `core/01 §8` |
 | `(T0, T1, ...)`, `Tuple<...T>` | `现行` | 阶段 1 (MVP / `P-29`) | `scalars.jni` | `type_ctor` | `Structural(T0, T1, ...)` | `fields: { pub ...p: T } (栈内联积类型)` | 匿名积类型构造器（内部关联非公开 `Tuple<...T>`，分量名 `p0, p1, …`，个数 `>= 2`，无上限；直接引用 `Tuple` 报 `E0339`） | `core/01 §7`, `core/01 §8` |
@@ -102,7 +103,7 @@
 | `arena(mut) T`, `ArenaMutRef<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | `arena.jni` | `ref_ctor` | `TrivialCopy` | `fields: { idx: u32, gen: u32, obj: ptr<T> }` | 可写 Arena 单对象胖指针（16B `{ idx, gen, obj }`；`TrivialCopy`、`ArenaStorable`、`DomainBound`）；`T` 须满足 `ArenaStorable`（`next/04 §6.2`）；内建 `null`（`arena(mut)? T` 报 `E0331`）；默认轨写经 `get_mut()`/`set()`（冲突返回 `ArenaError.Borrowed`），`@safe` 直访支持字段赋值、`*x = v` 与单对象 `mut self`/`mut` 实参（首块头部 `active_reads`/`active_muts` 侧表写独占，冲突报 `RUNTIME_BORROW_VIOLATION`，失效报 `ARENA_STALE_ACCESS`）；可隐式降级为 `arena T` | `next/04 §4.2`, `P-07 §3.3.1`, `P-35` |
 | `arena str`, `ArenaStr` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | `arena.jni` | `ref_ctor` | `TrivialCopy` | `fields: { idx: u32, gen: u32, data: ptr<u8>, len: usize }` | Arena 只读字符串胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；`arena(mut) str` 报 `E0323`；`s[i..j]` 同域零拷贝子串；`==` 按 C15 规范化胖指针身份比较（与 `str`/字面量混写报 `E0345`，按内容比较写 `p.get()? == t.get()?` / `*p == *t`），禁 `Hash`/`Ord` | `next/04 §6.5`, `P-07 §3.3.2` |
 | `arena []T`, `ArenaSlice<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | `arena.jni` | `ref_ctor` | `TrivialCopy` | `fields: { idx: u32, gen: u32, data: ptr<T>, len: usize }` | Arena 只读动态切片胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`，`E0327`）；经 `s.get()?` / `*s` 借出 `[]T` 视图持 `KR` 且零警告；`s[i..j]` 零拷贝子切片 | `next/04 §6.6`, `P-07 §3.3.2` |
-| `arena(mut) []T`, `ArenaMutSlice<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | `arena.jni` | `ref_ctor` | `TrivialCopy` | `fields: { idx: u32, gen: u32, data: ptr<T>, len: usize }` | Arena 可写动态切片胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`，`E0327`）；单元素写与单元素 `mut` 借用走活跃 `mut` 集合，整段及 `Origin = {m}` 派生位置禁以 `mut` 交出（`E0325`）；窄化为 `arena []T` 或借出只读 `[]T` 报 `W0306`（可用 `@safe` 消除） | `next/04 §6.6`, `P-07 §3.3.2` |
+| `arena(mut) []T`, `ArenaMutSlice<T>` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`/`P-38`) | `arena.jni` | `ref_ctor` | `TrivialCopy` | `fields: { idx: u32, gen: u32, data: ptr<T>, len: usize }` | Arena 可写动态切片胖指针（24B `{ idx, gen, ptr, len }`，32 位 16B；`TrivialCopy`、`ArenaStorable`、`¬IsView`、`DomainBound`）；元素 `T` 须满足 `ArenaStorable`（`next/04 §6.2`，`E0327`）；`s.get_mut()?` 整段登记 `active_slice_muts` 并返回一等独占切片 `mut []T`（免逐元素检查点，全入口反向求交 `active_slice_muts`）；窄化为 `arena []T` 或借出只读 `[]T` 报 `W0306`（可用 `@safe` 消除） | `next/04 §6.6`, `P-07 §3.3.2`, `P-38` |
 <!-- BUILTIN_TYPES_END -->
 
 ---
@@ -560,7 +561,7 @@
 | `char` | `try_as<U>` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `U` | `(self)` | `U ! CastError` | `—` | `—` | `—` | `core/01 §1.3` |
 | `char` | `from_u32` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(v: u32)` | `char?` | `—` | `—` | `—` | `core/01 §1.3` |
 | `char` | `len_utf8` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self)` | `isize` | `—` | `—` | `ensures 1 <= result && result <= 4` | `core/01 §1.3` |
-| `char` | `encode_utf8` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `—` | `(self, mut dst: []u8)` | `isize` | `—` | `—` | `requires dst.len() >= self.len_utf8()`<br>`ensures result == self.len_utf8()` | `core/01 §1.3` |
+| `char` | `encode_utf8` | `现行` | 阶段 1 (`P-37`/`P-38`) | `scalars.jni` | `—` | `(self, dst: mut []u8)` | `isize` | `—` | `—` | `requires dst.len() >= self.len_utf8()`<br>`ensures result == self.len_utf8()` 写入目标为独占可变字节切片 `dst: mut []u8` | `core/01 §1.3` |
 | `char` | `is_ascii` | `现行` | 阶段 1 (`P-36`) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
 | `char` | `is_ascii_digit` | `现行` | 阶段 1 (`P-36`) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
 | `char` | `is_ascii_alphabetic` | `现行` | 阶段 1 (`P-36`) | `scalars.jni` | `—` | `(self)` | `bool` | `—` | `—` | `—` | `core/01 §1.3` |
@@ -570,10 +571,21 @@
 | `[]T` | `slice` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` | `surface/03 §2` |
 | `[]T` | `get` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `[]T` | `get_opt` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
-| `[]T` | `swap` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `T` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`<br>`ensures self.len() == old(self.len())`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；写经切片底槽同步回写宿主（含 `[N]T` 与 `arena(mut)` 切片写检查点） | `surface/03 §2`, `core/01 §2` |
 | `[]T` | `to_string` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
 | `[]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
 | `[]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in s.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
+| `mut []T` | `len` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self)` | `isize` | `—` | `—` | `ensures result >= 0` | `surface/03 §2` |
+| `mut []T` | `is_empty` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `surface/03 §2` |
+| `mut []T` | `as_slice` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self)` | `[]T` | `selfIn` | `—` | `ensures result.len() == self.len()` 显式降级为只读共享切片 `[]T`（与隐式 `mut []T ⪯ []T` 等价） | `surface/03 §2`, `core/01 §2` |
+| `mut []T` | `slice` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `[]T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` 取只读子切片 `[]T`（`len < 0` 报 `BAD_LENGTH`，越界报 `INDEX_OUT_OF_BOUNDS`） | `surface/03 §2` |
+| `mut []T` | `slice_mut` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self, start: isize, len: isize)` | `mut []T` | `selfIn` | `—` | `requires 0 <= start && 0 <= len && start + len <= self.len()`<br>`ensures result.len() == len` 取独占可变子切片 `mut []T`（`len < 0` 报 `BAD_LENGTH`，越界报 `INDEX_OUT_OF_BOUNDS`） | `surface/03 §2`, `core/01 §2` |
+| `mut []T` | `split_at_mut` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self, mid: isize)` | `(mut []T, mut []T)` | `selfIn` | `—` | `requires 0 <= mid && mid <= self.len()`<br>`ensures result.p0.len() == mid && result.p1.len() == self.len() - mid` 按 `mid` 拆分为两个不相交独占可变子切片 `(mut []T, mut []T)`（`I-Disjoint`，越界报 `INDEX_OUT_OF_BOUNDS`） | `surface/03 §2`, `core/03 §3.1` |
+| `mut []T` | `get` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
+| `mut []T` | `get_opt` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
+| `mut []T` | `swap` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`<br>`ensures self.len() == old(self.len())`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；同步回写宿主（含 `[N]T` 与 `arena(mut)` 切片） | `surface/03 §2`, `core/01 §2` |
+| `mut []T` | `to_string` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
+| `mut []T` | `iterate` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素 | `next/00 §7.2` |
+| `mut []T` | `enumerate` | `现行` | 阶段 1 (`P-38`) | `scalars.jni` | `T` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in m.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `len` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self)` | `isize` | `—` | `—` | `ensures result == N` | `core/01 §2` |
 | `[N]T` | `get` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `[N]T` | `get_opt` | `现行` | 阶段 1 (MVP / `P-17`) | `scalars.jni` | `T, const N: isize` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
@@ -581,7 +593,7 @@
 | `[N]T` | `iterate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..N` 顺序产出定长数组元素 | `next/00 §7.2` |
 | `[N]T` | `enumerate` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T, const N: isize` | `(self)` | `(isize, T)` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：非用户 `iter fn`，供 `for i, x in a.enumerate()` 双绑定解构 (isize, T) 负载 | `next/00 §7.2` |
 | `[N]T` | `as_slice` | `现行` | 阶段 1 末 (`S2.1b-3` / `P-25`) | `scalars.jni` | `T, const N: isize` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N` | `core/01 §2`, `P-25` |
-| `[N]T` | `as_mut_slice` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `T, const N: isize` | `(mut self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == N`<br>`drops(—)` 取可写切片视图（`mut self`）；写经切片同步回写原数组，直传 `mut a.as_mut_slice()` 按宿主 `a` 参与别名排他检查 | `core/01 §2`, `core/02 §3.5` |
+| `[N]T` | `as_mut_slice` | `现行` | 阶段 1 (`P-37`/`P-38`) | `scalars.jni` | `T, const N: isize` | `(mut self)` | `mut []T` | `selfPlace` | `—` | `ensures result.len() == N`<br>`drops(—)` 取独占可变切片视图 `mut []T`（`mut self`）；写经切片同步回写原数组，存活期独占锁定宿主 `a` | `core/01 §2`, `core/03 §3.1` |
 | `[N]T` | `swap` | `现行` | 阶段 1 (`P-37`) | `scalars.jni` | `T, const N: isize` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < N && 0 <= j && j < N`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `core/01 §2` |
 | `T?` | `take` | `现行` | 阶段 1 (MVP) | `scalars.jni` | `T` | `(mut self)` | `T?` | `—` | `—` | `ensures self == null`<br>`drops(—)` | `core/01 §6`, `surface/03 §1` |
 | `Range<T>` | `is_empty` | `现行` | 阶段 1 末 (`S1.4c`, `P-03`) | `scalars.jni` | `T: Ord` | `(self)` | `bool` | `—` | `—` | `—` *(端点不满足 `Ord` 报 `E0515_TRAIT_BOUND_UNSATISFIED`)* | `core/01 §8` |
@@ -594,7 +606,7 @@
 | `String` | `from_utf8` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(bytes: []u8)` | `String ! StrError` | `—` | `—` | `ensures result.len() == bytes.len()` | `core/01 §3.2`, `surface/03 §4` |
 | `String` | `from_utf8_lossy` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(bytes: []u8)` | `String` | `—` | `—` | `ensures result.len() >= 0` | `core/01 §3.2`, `surface/03 §4` |
 | `String` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `String` | `as_bytes` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self)` | `[]u8` | `selfPlace` | `—` | `ensures result.len() == self.len()` 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `String` | `as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | `string.jni` | `—` | `(self)` | `[]u8` | `selfPlace` | `—` | `ensures result.len() == self.len()` 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3`, `surface/03 §4` |
 | `String` | `byte_at` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` | `core/01 §3`, `surface/03 §4` |
 | `String` | `is_char_boundary` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
 | `String` | `trim` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self)` | `str` | `selfPlace` | `—` | `ensures result.len() <= self.len()` | `core/01 §3`, `surface/03 §4` |
@@ -623,7 +635,7 @@
 | `str` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
 | `str` | `eq` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self, other: str)` | `bool` | `—` | `—` | `—` | `surface/03 §4` |
 | `str` | `as_str` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `str` | `selfIn` | `—` | `ensures result.len() == self.len()` | `surface/03 §4` |
-| `str` | `as_bytes` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self)` | `[]u8` | `selfIn` | `—` | `ensures result.len() == self.len()` 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `str` | `as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | `string.jni` | `—` | `(self)` | `[]u8` | `selfIn` | `—` | `ensures result.len() == self.len()` 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3`, `surface/03 §4` |
 | `str` | `byte_at` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` | `core/01 §3`, `surface/03 §4` |
 | `str` | `is_char_boundary` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `bool` | `—` | `—` | `—` | `core/01 §3`, `surface/03 §4` |
 | `str` | `trim` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self)` | `str` | `selfIn` | `—` | `ensures result.len() <= self.len()` | `core/01 §3`, `surface/03 §4` |
@@ -638,7 +650,7 @@
 | `literal` | `is_empty` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `bool` | `—` | `—` | `ensures result == (self.len() == 0)` | `core/01 §3.1` |
 | `literal` | `hash` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `u64` | `—` | `—` | `—` | `core/01 §3.1` |
 | `literal` | `to_string` | `现行` | 阶段 1 (MVP) | `string.jni` | `—` | `(self)` | `String` | `—` | `—` | `ensures result.len() == self.len()` | `core/01 §3.1` |
-| `literal` | `as_bytes` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self)` | `[]u8` | `static` | `—` | `ensures result.len() == self.len()` 静态只读字节视图（`Static`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3.1`, `surface/03 §4` |
+| `literal` | `as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | `string.jni` | `—` | `(self)` | `[]u8` | `static` | `—` | `ensures result.len() == self.len()` 静态恒只读字节切片视图 `[]u8`（`Static`，写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3.1`, `surface/03 §4` |
 | `literal` | `byte_at` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `u8` | `—` | `—` | `requires 0 <= i && i < self.len()` | `core/01 §3.1`, `surface/03 §4` |
 | `literal` | `is_char_boundary` | `现行` | 阶段 1 (`P-37`) | `string.jni` | `—` | `(self, i: isize)` | `bool` | `—` | `—` | `—` | `core/01 §3.1`, `surface/03 §4` |
 | `literal` | `trim` | `现行` | 阶段 1 (`P-36`) | `string.jni` | `—` | `(self)` | `str` | `static` | `—` | `ensures result.len() <= self.len()` | `core/01 §3.1`, `surface/03 §4` |
@@ -661,7 +673,7 @@
 | `Vec<T>` | `get` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self, i: isize)` | `T ! BoundsError` | `—` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `get_opt` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self, i: isize)` | `T?` | `—` | `—` | `—` | `core/01 §2` |
 | `Vec<T>` | `as_slice` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == self.len()` | `surface/03 §2` |
-| `Vec<T>` | `as_mut_slice` | `现行` | 阶段 1 (`P-37`) | `vec.jni` | `T: NonView` | `(mut self)` | `[]T` | `selfPlace` | `—` | `ensures result.len() == self.len()`<br>`drops(—)` 取可写切片视图（`mut self`）；直传 `mut v.as_mut_slice()` 按宿主 `v` 参与别名排他检查 | `surface/03 §2`, `core/02 §3.5` |
+| `Vec<T>` | `as_mut_slice` | `现行` | 阶段 1 (`P-37`/`P-38`) | `vec.jni` | `T: NonView` | `(mut self)` | `mut []T` | `selfPlace` | `—` | `ensures result.len() == self.len()`<br>`drops(—)` 取独占可变切片视图 `mut []T`（`mut self`）；存活期独占锁定宿主 `v` | `surface/03 §2`, `core/03 §3.1` |
 | `Vec<T>` | `swap` | `现行` | 阶段 1 (`P-37`) | `vec.jni` | `T: NonView` | `(mut self, i: isize, j: isize)` | `void` | `—` | `—` | `requires 0 <= i && i < self.len() && 0 <= j && j < self.len()`<br>`ensures self.len() == old(self.len())`<br>`drops(—)` 原地交换两下标元素（`i == j` 为合法无操作），支持非 `Copy` / `UniqueMove` 元素；越界触发 `INDEX_OUT_OF_BOUNDS` | `surface/03 §2` |
 | `Vec<T>` | `to_string` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self)` | `String` | `—` | `—` | `—` | `core/01 §3.1` |
 | `Vec<T>` | `iterate` | `现行` | 阶段 1 (MVP) | `vec.jni` | `T: NonView` | `(self)` | `T` | `—` | `iter` | `内建 `iter fn`（`next/00 §7.2`）：按索引 `0..self.len()` 顺序产出元素（支撑 `for x in v` 与 `for x in v.iterate()`） | `next/00 §7.2` |
@@ -716,7 +728,7 @@
 | `arena []T` | `eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | `arena.jni` | `T` | `(self, other: arena []T)` | `bool` | `—` | `—` | `—` *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`)* | `next/04 §6.6`, `next/01 §1.2` |
 | `arena(mut) []T` | `get` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | `arena.jni` | `T` | `(self)` | `[]T ! ArenaError` | `—` | `—` | `—` *(校验后借出只读 `[]T` 视图并持 `KR`，触发窄化默认警告 `W0306`、可用 `@safe` 消除)* | `next/04 §6.6`, `P-07 §3.3.2` |
 | `arena(mut) []T` | `get_opt` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | `arena.jni` | `T` | `(self)` | `[]? T` | `—` | `—` | `—` *(同 `get`，失配返回 `null`)* | `next/04 §6.6` |
-| `arena(mut) []T` | `get_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`) | `arena.jni` | `T` | `(self)` | `[]T ! ArenaError` | `—` | `—` | `—` *(校验后产出表面静态类型为 `[]T` 的局部可写切片借用绑定 `m`、`Origin = {m}` 并持 `KR`；整段及派生位置禁以 `mut` 交出 `E0325`，单元素写过 `mut_count` 检查点)* | `next/04 §6.6`, `P-07 §3.3.2` |
+| `arena(mut) []T` | `get_mut` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-21 乙`/`P-38`) | `arena.jni` | `T` | `(self)` | `mut []T ! ArenaError` | `—` | `—` | `—` *(校验四表无字节区间重叠后整段登记 `active_slice_muts` 并持 `KR`，返回一等独占可变切片 `mut []T`、`Origin = {arena_local:m@seq}`，原整段 `E0325` 禁令退役，自身写免逐元素检查点)* | `next/04 §6.6`, `P-07 §3.3.2`, `P-38` |
 | `arena(mut) []T` | `len` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | `arena.jni` | `T` | `(self)` | `isize` | `—` | `—` | `—` *(只读胖指针 `len` 字段，不查表项；空值得 `0`)* | `next/04 §6.6` |
 | `arena(mut) []T` | `at` | `vnext` | 阶段 2 (`S2.3`, `P-07`/`P-35`) | `arena.jni` | `T` | `(self, i: isize)` | `arena(mut) T` | `—` | `—` | `requires 0 <= i && i < self.len()` *(校验 `0 <= i < self.len()`，越界触发 `INDEX_OUT_OF_BOUNDS`，零拷贝返回第 `i` 个元素的可写单对象胖指针 `arena(mut) T`)* | `next/04 §6.6`, `P-07 §3.3.2` |
 | `arena(mut) []T` | `eq` | `vnext` | 阶段 2 (`S2.3`, `P-07`) | `arena.jni` | `T` | `(self, other: arena(mut) []T)` | `bool` | `—` | `—` | `—` *(按 C15 规范化后比较胖指针身份 `{ idx, gen, ptr, len }`)* | `next/04 §6.6`, `next/01 §1.2` |

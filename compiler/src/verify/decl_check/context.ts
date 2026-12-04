@@ -315,7 +315,7 @@ export const tyNoteKey = (t: TypeExpr | null): string => {
     }
     case "TypeConstArg": return `C:${t.expr.kind === "LiteralExpr" ? t.expr.value : t.expr.kind}`;
     case "TypeArray": return `A:${t.lenExpr !== undefined ? tyNoteKey({ kind: "TypeConstArg", expr: t.lenExpr, span: t.span } as TypeExpr) : t.len}*${tyNoteKey(t.elem)}`;
-    case "TypeSlice": return `S:${tyNoteKey(t.elem)}`;
+    case "TypeSlice": return `${t.mutable ? "MS" : "S"}:${tyNoteKey(t.elem)}`;
     case "TypeNullable": return `Q:${tyNoteKey(t.inner)}`;
     case "TypeRef": return `R:${t.ctor}:${tyNoteKey(t.inner)}`;
     case "TypeDyn": return `D:${nomName(t.target)}`;

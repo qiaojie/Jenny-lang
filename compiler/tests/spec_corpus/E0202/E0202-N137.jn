@@ -1,0 +1,28 @@
+// case: E0202-N137
+// spec: core/03 §3.1（P-38 / D369 探针 Q01 / Q01d）：mut dyn 重借 d2 = d 存活期写 d.wipe() 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+trait Tw {
+  fn wipe(mut self) -> i64
+}
+
+struct Hold { v: Vec<i64> }
+impl Tw for Hold {
+  fn wipe(mut self) -> i64 {
+    self.v.clear()
+    return 0
+  }
+}
+
+fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(42)
+  var h: Hold = Hold { v: own inner }
+  val d: mut dyn Tw = h
+  val d2: mut dyn Tw = d
+  val a: i64 = d.wipe()
+  val b: i64 = d2.wipe()
+  return a + b
+}

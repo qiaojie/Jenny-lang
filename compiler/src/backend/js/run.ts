@@ -545,7 +545,7 @@ function sampleDict(rt: Runtime, t: TypeExpr, d: Decls, gcLower?: LoweredGcProgr
       const len = t.lenExpr !== undefined ? rt.int(0n, "isize") : rt.int(BigInt(t.len !== "" ? t.len : "0"), "isize");
       return wrap(rt.dictOfArr(len, sampleDict(rt, t.elem, d, gcLower) as never, DS));
     }
-    case "TypeSlice": return wrap(rt.dictOfInst("[]", [sampleDict(rt, t.elem, d, gcLower)], DS, null, null, dictTmpl(lowerType(t), null)));
+    case "TypeSlice": return wrap(rt.dictOfInst(t.mutable === true ? "mut []" : "[]", [sampleDict(rt, t.elem, d, gcLower)], DS, null, null, dictTmpl(lowerType(t), null)));
     case "TypeTuple": return wrap(rt.dictOfInst("tup", t.items.map((i) => sampleDict(rt, i, d, gcLower)), DS, null, null, dictTmpl(lowerType(t), null)));
     case "TypeNullable": return wrap(rt.dictOfInst("T?", [sampleDict(rt, t.inner, d, gcLower)], DS, null, null, dictTmpl(lowerType(t), null)));
     case "TypeRef": {
@@ -660,7 +660,7 @@ function sampleArenaLike(
   if (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str") {
     return rt.call(aLoc, "alloc_str", [rt.literal("abc")], DS);
   }
-  if (inner.kind === "TypeSlice") {
+  if (inner.kind === "TypeSlice" && !inner.mutable) {
     const elemName = inner.elem.kind === "TypeName" ? driverTypeName(inner.elem) : null;
     if (elemName !== null && (visiting.get(elemName) ?? 0) >= 2) {
       if (mut) return rt.call(aLoc, "empty_slice", [], DS);
@@ -924,7 +924,7 @@ export function sampleValue(
       }
       const len = [2, 0, 3, 1][variant % VARIANTS] ?? 2;
       for (let i = 0; i < len; i++) rt.push(v, sampleValue(rt, t.elem, d, depth + 1, variant, visiting, inArena, extraDecls, inGc, gcLower), DS);
-      return rt.asSlice(v, DS);
+      return rt.asSlice(v, DS, t.mutable === true);
     }
     case "TypeTuple": {
       const tHold: { loc: Loc | null; val: Value }[] = [];

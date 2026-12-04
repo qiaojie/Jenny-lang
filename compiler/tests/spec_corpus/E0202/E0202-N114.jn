@@ -6,7 +6,7 @@
 
 enum Boxed { Hold(Vec<i64>), Empty }
 
-fn bad(mut xs: []Boxed) -> i64 {
+fn bad(xs: mut []Boxed) -> i64 {
   val r: []Boxed = xs
   if r[0] is Boxed.Hold(v) {
     xs[0] = Boxed.Empty

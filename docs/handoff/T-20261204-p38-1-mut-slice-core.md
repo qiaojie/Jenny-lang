@@ -120,3 +120,23 @@
 - 【D371 触点补全】gen.ts 中经 OwnExpr 包装的 own 形参实参（:5808）和 for own（:3541）都走同一个分支，修正对它们同样生效，须用回归锁住。另须逐项核对 gc_roots.ts:701（own_move 置空根）、gc_guards.ts:473/1390、arena_elide.ts:1209/2088 对视图类型 OwnExpr 的处理与 W0203 空操作一一对应，不对应就同批修正，对应就在日志记下证据。gen 判定视图须用与检查器同一个 IsView 谓词。D371 回归除 arena 守卫外，还要覆盖 v.as_mut_slice()、[]T、str 视图，以及 own 形参传参路径。
 - 【触点清单补全】TypeSlice 消费点漏列：verify/gc/gc_cycle_graph.ts、backend/lower/gc_typeinfo.ts（canonicalGcTypeKey 输出 slice(...) 不带 mutable；两者布局相同，可以共用键，但须在日志写明这一决定）、verify/type_wellformed.ts、verify/decl_check/post_inst.ts:533、resolve/resolver.ts:481，须并入 FC-3 核对。测试夹具迁移范围还漏了 tests/sema/{flow_summary,pkg_identity,syntax}_tests.ts、tests/runtime/{profiler,s2_8_bypass}_tests.ts、tests/{parser,c1_gate,mem_and_traits}/run_tests.ts、tests/surface/spec_audit_tests.ts。
 - 【确认项答复】① E42：同意不改 formal/、不加 formal_diff.gaps.json 条目（棘轮规则下，没有实际差异的豁免会把 E42 判红）。但按提案 §7.1 与形式化设计 §3.3 第 2 行，须用 ledger_seq 领号在 docs/ledger/formal.md 登记一条 FMxx（Lean 模型缺 mut []T / IsExclusiveView，归 P38-2 清零），不配 gaps 条目。② E0325-N2 / N4：同意把用例体换成仍然有效的平凡对象内联数组 E0325 负例，新增 P4 / P5 锁住一等 mut []T 传参合法；要求每个文件只覆盖一个判定分支，不与 N1 / N3 重复，头部 spec 行改写为新条文，旧 N2 里 sub = m[0..1] 与 fn[mut m] 的语义改由 E0106 / E0345 语料承接。③ E0325-P3：同意把 bump(mut m[0]) 调到 v_later = m 之前；这是 Q13 加流向 #2 的机械迁移，保持 D304 的测试目标。④ 同意 View 只保留 arenaBase?: number 供 JrtProfiler 统计用，不得参与任何借用或写检查；profiler_tests.ts 的 arena 槽位统计须保持不退化。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261204-p38-1-mut-slice-core`）
+- **主要交付**：
+  1. **规范与真值源（12 卷 + 生成物）**：同步 `core/00..03`、`surface/03`、`next/00,01,04,07,08,09,10` 与 `library/builtin/{scalars,vec,arena,string}.jni`，重生成文法/诊断/属性/内建表（E1/E2/E3/E26 零漂移）；更新 `docs/plan/2026-12-01_std_modules_and_interfaces_plan.md` 至 `v3`；提案卷首与总表同步至 `第 1 步（P38-1）实施完成，待独立验收`。
+  2. **前端与 `decl_check`**：支持 `mut []T` / `mut []? T`、`isExclusiveViewType`、`mut []T ⪯ []T` 只读降级、`¬IsExclusiveView` 泛型隐式约束（`E0515`，关 `D370`）、结构/枚举/数组与 `gc`/`heap` 容器禁放（`E0203`）、`arena mut []T` 禁令（`E0327`）、`typeid<mut []T>()`（`E0340`）、`sizeof<mut []T>() == 16`、`impl Ext for []T` 只读回退。
+  3. **双轨 `Origin + Loan` 检查器与 `!ro`/`!ef` 清除**：彻底拆除 `!ro`/`!ef`（`compiler/src/` 与 `compiler/runtime/` 零代码残留）；落地 `Origin + Loan` 双轨、`Binding.seq` + `loanGen`/`activeGens`、规则 0 唯一冻结/排他入口、16 条流向表、`cur = t` 后代回写转移（含 `C-B1`）、控制流壳 `expectedTy` 贯穿，同批关闭 `D367`、`D369`、`AF1`。
+  4. **运行时、后端与 `D371` 全入口根治**：`arena_rt.ts` 落地 `activeSliceMuts` 整段反向求交（保持 `@safe p.x` 单字段读非对称）并拆除逐元素写检查点；`jrt.ts` 落地 `MutSlice` 内建方法与 `RPat` `m?:true`；`gen.ts` 与 `gc_roots.ts` 对齐 `isViewType && !needsDropType` 根治 `D371`；`arena_elide.ts` 将 `borrow_mut_slice` 纳入 `isMut` 写冲突防线（M4b）。
+  5. **全仓语料与测试迁移 + 42 份新增语料**：迁移全部受影响既有语料（`Q14` 词法锁新增内层块实测 **9 个文件 / 12 处**）并新增 42 份单分支规范语料、E18/E20/E41/E46 专项回归。
+  6. **台账更新**：`compiler.md` 中 `D367`/`D369`/`D370`/`D371` 与 `ai_friction.md` 中 `AF1` 置为 `已修，待验收线关闭`；`formal.md` 新登记 `FM2`（归 `P38-2`）；`compiler.md` 新登记两项 `origin/develop` 基线既有缺陷 `D376`、`D377`。
+- **提交态实测**：
+  - `node tools/regress.ts`：**46 / 46 项通过**（E16 `3049/3049`、E18 `141`、E20 `185`、E27 `1206` 0 异常、E29 `960` 0 异常、E41 `79` 例 0 分歧、E42 `120/120` & `198/198`、E45 `14/14`、E46 `20/20`）；`--catalog` **310 / 310**；`typecheck` 0 错误；`docs_audit` 0 断链。
+  - `impact_scan`（对照 `origin/develop`）：预测外新增拒绝 **0**、新增接受 **0**。
+  - 三档 `fuzz --n 3000`（批次种子 `180747000` / `180747004` / `180747002`）：健全性缺陷 **0**、审计缺陷 **0**、R5b **0**。
+  - 全部 **7 项撤回变异**（M1、M2、M3、M4、M4b、M5、M6）均在导出副本上精确翻红。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261204-p38-1-mut-slice-core.md`](../log/tasks/T-20261204-p38-1-mut-slice-core.md)。

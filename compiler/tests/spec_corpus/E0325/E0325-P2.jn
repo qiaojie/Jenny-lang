@@ -9,7 +9,7 @@ fn bump(mut x: i64) -> void {
 }
 
 fn good(s: arena(mut) []i64) -> void ! ArenaError {
-  val m: []i64 = s.get_mut()?
+  val m: mut []i64 = s.get_mut()?
   m[0] = 9
   bump(mut m[0])
 }

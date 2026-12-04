@@ -1,20 +1,14 @@
 // case: E0325-N2
-// spec: next/04 §4.2、§6.6（S2.3-1a 整段可写 arena 切片 mut 禁令）：m = s.get_mut()? 及派生子切片 sub = m[0..1] 禁作 mut 实参、mut self、mut 闭包捕获，均报 E0325
+// spec: next/04 §4.2（P-38：平凡 arena 对象内联数组禁借用 `.as_mut_slice()`）：`b.get_mut()?.ids.as_mut_slice()` 报 E0325
 // expect: E0325
 // mode: run
 // milestone: M5
 
-fn mut_slice(mut xs: []i64) -> void {
+struct Blk { ids: [4]i64, id: i64 }
+fn write_first(xs: mut []i64) -> void {
   xs[0] = 1
 }
 
-fn bad(s: arena(mut) []i64) -> void ! ArenaError {
-  var m: []i64 = s.get_mut()?
-  mut_slice(mut m)
-  var sub: []i64 = m[0..1]
-  mut_slice(mut sub)
-  val cl = fn[mut m]() -> void {
-    m[0] = 2
-  }
-  cl()
+fn bad(b: arena(mut) Blk) -> void ! ArenaError {
+  write_first(b.get_mut()?.ids.as_mut_slice())
 }

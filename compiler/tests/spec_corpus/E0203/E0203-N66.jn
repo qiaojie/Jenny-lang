@@ -1,0 +1,7 @@
+// case: E0203-N66
+// spec: core/03 §3.1、next/00 §1.7.1（P-38 第 0 步核对补充 #4）：handle mut []i64 因 IsView 组合矩阵禁放，报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn bad(_h: handle mut []i64) -> void {}

@@ -65,6 +65,8 @@ export interface ArenaHeader {
   readonly activeMuts: ArenaObjId[];
   readonly activeReads: ArenaObjId[];
   readonly activeSliceReads: ArenaSliceInterval[];
+  /** P-38 Q13：整段可写切片借用 `s.get_mut()?` 登记的活跃可写区间表（全入口按区间反向求交） */
+  readonly activeSliceMuts: ArenaSliceInterval[];
 }
 
 export interface ArenaEntry {
@@ -286,18 +288,26 @@ function sliceIntersectsSlice(a: ArenaSliceInterval, b: ArenaSliceInterval): boo
 }
 
 function hasReadConflictForObj(h: ArenaHeader, id: ArenaObjId): boolean {
-  return h.activeMuts.some((m) => objIdEq(m, id));
+  return (
+    h.activeMuts.some((m) => objIdEq(m, id)) ||
+    h.activeSliceMuts.some((s) => objIntersectsSlice(id, s))
+  );
 }
 
 function hasReadConflictForSlice(h: ArenaHeader, span: ArenaSliceInterval): boolean {
-  return span.chunkId >= 0 && h.activeMuts.some((m) => objIntersectsSlice(m, span));
+  return (
+    span.chunkId >= 0 &&
+    (h.activeMuts.some((m) => objIntersectsSlice(m, span)) ||
+      h.activeSliceMuts.some((s) => sliceIntersectsSlice(s, span)))
+  );
 }
 
 export function hasWriteConflictForObj(h: ArenaHeader, id: ArenaObjId): boolean {
   return (
     h.activeMuts.some((m) => objIdEq(m, id)) ||
     h.activeReads.some((r) => objIdEq(r, id)) ||
-    h.activeSliceReads.some((s) => objIntersectsSlice(id, s))
+    h.activeSliceReads.some((s) => objIntersectsSlice(id, s)) ||
+    h.activeSliceMuts.some((s) => objIntersectsSlice(id, s))
   );
 }
 
@@ -306,7 +316,8 @@ function hasWriteConflictForSlice(h: ArenaHeader, span: ArenaSliceInterval): boo
     span.chunkId >= 0 &&
     (h.activeMuts.some((m) => objIntersectsSlice(m, span)) ||
       h.activeReads.some((r) => objIntersectsSlice(r, span)) ||
-      h.activeSliceReads.some((s) => sliceIntersectsSlice(s, span)))
+      h.activeSliceReads.some((s) => sliceIntersectsSlice(s, span)) ||
+      h.activeSliceMuts.some((s) => sliceIntersectsSlice(s, span)))
   );
 }
 
@@ -393,6 +404,7 @@ export function arenaNew(host: ArenaHost, capVal: Value, site: string): BumpAren
     activeMuts: [],
     activeReads: [],
     activeSliceReads: [],
+    activeSliceMuts: [],
   };
 
   entry.ownerDomain = atab.currentDomainId;
@@ -999,7 +1011,7 @@ function makeSliceView(host: ArenaHost, ptr: ArenaPtrV, header: ArenaHeader, isM
       lo: 0,
       hi: 0,
       arenaChunk: null,
-      ...(isMut ? { arenaSliceMut: { idx: ptr.idx, gen: ptr.gen, header, chunk: null, base: 0 } } : {}),
+      ...(isMut ? { mutable: true } : {}),
     };
   }
   if (ptr.chunk.freed) {
@@ -1014,7 +1026,8 @@ function makeSliceView(host: ArenaHost, ptr: ArenaPtrV, header: ArenaHeader, isM
     lo: 0,
     hi: ptr.len,
     arenaChunk: ptr.chunk,
-    ...(isMut ? { arenaSliceMut: { idx: ptr.idx, gen: ptr.gen, header, chunk: ptr.chunk, base: ptr.base } } : {}),
+    arenaBase: ptr.base,
+    ...(isMut ? { mutable: true } : {}),
   };
 }
 
@@ -1052,9 +1065,13 @@ export function arenaAccess(
   const elideBorrow = opts.elideBorrow === true;
 
   switch (op) {
-    // 1) 单字段读取 p.f / s[i].f：不入 active_reads、不持 KR、不查 active_muts（A-S9）
+    // 1) 单字段读取 p.f / s[i].f：不入 active_reads、不持 KR、不查 active_muts（A-S9），
+    //    但按 P-38 / next/04 §4.2 反向查 active_slice_muts（整段 mut []T 免逐元素检查点期间禁止 @safe p.f 并发读）
     case "read_field": {
-      const { chunk, slot, cell } = resolveObjSlot(host, p, opts, site);
+      const { chunk, slot, cell, objId } = resolveObjSlot(host, p, opts, site);
+      if (header.activeSliceMuts.some((s) => objIntersectsSlice(objId, s))) {
+        return handleConflict(host, track, `Arena 对象 #${objId.chunkId}[${objId.slot}] 正被活跃可写切片借用，不能读取字段`, site);
+      }
       host.onProfArenaAccess?.(chunk, slot);
       let cur: Value = cell.value;
       const fp = opts.fieldPath ?? [];
@@ -1177,9 +1194,9 @@ export function arenaAccess(
       return track === "default_err" ? host.ok(guard) : guard;
     }
 
-    // 6) 整段切片可写借用（写入口 5：val m = s.get_mut()?）：
-    //    不入 active_muts，仅检查区间冲突并 KR++；元素写/mut 借用经 View.arenaSliceMut → Loc.arenaSliceElem 动态触发（设计卡 R4）；
-    //    elideBorrow: true 仅跳过 borrowCap / KR++，保留入口冲突检查（决策 Q1 B1-A）
+    // 6) 整段切片可写借用（P-38 Q13：val m: mut []T = s.get_mut()?）：
+    //    正向检查四表无区间重叠，入 active_slice_muts 并 KR++；产出一等 `mut []T` 视图，后续元素写免逐元素检查点；
+    //    elideBorrow: true 仅跳过 borrowCap / KR++ / active_slice_muts 登记，保留入口冲突检查（决策 Q1 B1-A）
     case "borrow_mut_slice": {
       if (p.sub !== "slice") {
         throw new TypeConfusion(`jrt：borrow_mut_slice 仅适用于 arena 切片（arena str 恒只读）@${site}`);
@@ -1191,6 +1208,7 @@ export function arenaAccess(
       }
       if (!elideBorrow) {
         entry.borrow++;
+        header.activeSliceMuts.push(span);
       }
       const view = makeSliceView(host, p, header, true, site);
       const dummyCell = new Cell(host.nextCellId(), "<arena_mut_slice_view>", view, "alive", false, site);
@@ -1335,8 +1353,11 @@ export function dropArenaGuard(host: ArenaHost, g: ArenaGuardV, site: string): v
     if (g.sliceSpan === null || !removeSliceFromMultiset(g.header.activeSliceReads, g.sliceSpan)) {
       host.assertion(`FC-3：Arena active_slice_reads 摘除未命中 idx=${g.idx} @${site}`);
     }
+  } else if (g.arenaKind === "slice_mut") {
+    if (g.sliceSpan === null || !removeSliceFromMultiset(g.header.activeSliceMuts, g.sliceSpan)) {
+      host.assertion(`FC-3：Arena active_slice_muts 摘除未命中 idx=${g.idx} @${site}`);
+    }
   }
-  // slice_mut 不在侧表，只减 KR
 
   // 第 2 步：KR--（FC-2：下溢必抛内部断言）
   if (entry.borrow <= 0) {

@@ -45,6 +45,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
+import { isViewType, needsDropType } from "../../sema/predicates.ts";
 import {
   canonImplBoundsSuffix,
   classifyTypeAliases,
@@ -157,7 +158,7 @@ export function dictTmpl(r: TypeExpr, nm: string | null): string {
       // 模板不带 `declKey`：运行期经 typeQuery 求布局 / `typeid` 时，由它按“唯一名 → 声明身份键”统一补键（叶子字典、模板头、代入后的内层都走这一个入口）
       return JSON.stringify({ kind: "TypeName", path: [nm ?? nomName(r)], segArgs: [(r.segArgs[r.segArgs.length - 1] ?? []).map(() => h())] });
     case "TypeSlice":
-      return JSON.stringify({ kind: "TypeSlice", elem: h() });
+      return JSON.stringify({ kind: "TypeSlice", ...(r.mutable === true ? { mutable: true } : {}), elem: h() });
     case "TypeTuple":
       return JSON.stringify({ kind: "TypeTuple", items: r.items.map(() => h()) });
     case "TypeFn": {
@@ -374,7 +375,7 @@ function implOwner(d: ImplDecl): string {
   const f = d.forType;
   if (f !== null && f.kind === "TypeName") return nomName(f);
   // 切片与定长数组没有名义头。运行期 recvNode 分别用 "[]" / "arr"，impl 必须登记在同一个头上才能分派（D341）。
-  if (f !== null && f.kind === "TypeSlice") return "[]";
+  if (f !== null && f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
   if (f !== null && f.kind === "TypeArray") return "arr";
   return nomName(d.target);
 }
@@ -1440,6 +1441,9 @@ export class JsGen {
         return `J.mapArr(rt, ${v}, (x) => rt.coerce(x, ${elemSlot}, ${this.site(span)}), ${elemSlot})`;
       }
     }
+    if (rt.kind === "TypeSlice" && rt.mutable !== true) {
+      return `rt.demote(${v}, ${this.site(span)})`;
+    }
     return v;
   }
 
@@ -1881,7 +1885,7 @@ export class JsGen {
         const v = p.len.startsWith("expr:") || p.len.startsWith("ty:") ? null : this.constArgValue(p.len, span);
         return v !== null ? `{k:"arr",len:${v},lenBind:null,e:${this.rpatCode(p.elem, span)}}` : `{k:"never"}`;
       }
-      case "slice": return `{k:"s",e:${this.rpatCode(p.elem, span)}}`;
+      case "slice": return `{k:"s",${p.mutable ? "m:true," : ""}e:${this.rpatCode(p.elem, span)}}`;
       case "tup": return `{k:"tup",a:[${p.items.map((i) => this.rpatCode(i, span)).join(", ")}]}`;
       case "nul": return `{k:"nul",e:${this.rpatCode(p.inner, span)}}`;
       case "ref": return `{k:"ref",c:${JSON.stringify(p.ctor)},e:${this.rpatCode(p.inner, span)}}`;
@@ -2144,7 +2148,7 @@ export class JsGen {
             : p.mode === "mut" || p.isSelf
               ? `a${i}`
               : this.resolveType(p.type)?.kind === "TypeSlice"
-                ? `rt.demote(a${i}, ${this.site(p.span)})`
+                ? `rt.demote(a${i}, ${this.site(p.span)}${(this.resolveType(p.type) as Extract<TypeExpr, { kind: "TypeSlice" }>).mutable === true ? ", true" : ""})`
                 : p.mode === "own" && !p.isSelf
                   ? `rt.stabilizeOwn(a${i}, ${this.site(p.span)})` // D114：调用点不写 own 的平凡值实参按位复制入槽
                   : `rt.stabilize(a${i}, ${this.site(p.span)})`;
@@ -2240,6 +2244,21 @@ export class JsGen {
     return e.ty ?? null;
   }
 
+  /** D371 根治：与检查器共享 sema/predicates.ts 的 isViewType ∧ ¬needsDropType 判定（纯视图 `own` 属 W0203 空操作；含 gc/拥有字段的视图结构体仍需 move） */
+  private isViewExprType(t: TypeExpr): boolean {
+    const predIdx = this.gcState.lower?.predIndex;
+    if (predIdx !== undefined) {
+      return isViewType(predIdx, t) === "yes" && needsDropType(predIdx, t) === "no";
+    }
+    const r = this.resolveType(t);
+    if (r === null) return false;
+    if (r.kind === "TypeSlice" || r.kind === "TypeDyn" || r.kind === "TypeFn") return true;
+    if (r.kind === "TypeName" && r.path.length === 1 && r.path[0] === "str") return true;
+    if (r.kind === "TypeNullable") return this.isViewExprType(r.inner);
+    if (r.kind === "TypeTuple") return r.items.some((x) => this.isViewExprType(x));
+    return false;
+  }
+
   /** P-23：`e` 是否为 `iter fn` 调用——按接收者静态类型解析登记表 isIter 条目（不按方法名）；
    *  返回声明级二元负载标志（声明返回顶层元组 ↔ 双绑定） */
   private iterCallSig(e: Expr): { binary: boolean } | null {
@@ -2248,7 +2267,7 @@ export class JsGen {
     if (t?.kind === "TypeRef") t = t.inner; // heap 脱壳一层（§2.3 第 7 条）；可空不剥
     const key =
       t?.kind === "TypeName" ? nomName(t)
-      : t?.kind === "TypeSlice" ? "[]T"
+      : t?.kind === "TypeSlice" ? (t.mutable === true ? "mut []T" : "[]T")
       : t?.kind === "TypeArray" ? "[N]T" : null;
     if (key === null) return null;
     const b = BUILTIN_METHODS.get(`${key}.${e.callee.name}`);
@@ -4113,6 +4132,13 @@ export class JsGen {
         return { code: this.tmp(`rt.place(${js}, ${st})`), isPlace: true };
       }
       case "OwnExpr": {
+        // D371 根治：与检查器共享 sema/predicates.ts 的 isViewType——视图类型上的 `own` 属 W0203 空操作，
+        // 统一发 `rt.use(p, st)`（不置 moved、不调 emitClearRoot / compUnlinkIfMoved），防止运行期 [READ_MOVED]
+        const innerTy = this.tyOf(e.inner);
+        if (innerTy !== null && this.isViewExprType(innerTy)) {
+          const p = this.gplace(e.inner);
+          return { code: this.tmp(`rt.use(${p}, ${st})`), isPlace: false };
+        }
         // P-28：`own *p` = 消费式拆盒（内层 TrivialCopy 时 jrt 按空操作复制）
         if (e.inner.kind === "UnaryExpr" && e.inner.op === "*") {
           return { code: this.tmp(`rt.takeDeref(${this.gplace(e.inner.operand)}, ${st})`), isPlace: false };
@@ -5087,7 +5113,7 @@ export class JsGen {
       case "TypeSlice": {
         const el = this.dictCode(r.elem, null, st);
         if (el === null) return null;
-        return wrapGc(`rt.dictOfInst("[]", [${el}], ${st}${al}${tm(null)})`);
+        return wrapGc(`rt.dictOfInst(${r.mutable === true ? '"mut []"' : '"[]"'}, [${el}], ${st}${al}${tm(null)})`);
       }
       case "TypeTuple": {
         const codes = r.items.map((i) => this.dictCode(i, null, st));
@@ -5239,7 +5265,7 @@ export class JsGen {
         recvTy?.kind === "TypeName"
           ? this.resolveOwnerName(nomName(recvTy))
           : recvTy?.kind === "TypeSlice"
-            ? "[]"
+            ? (recvTy.mutable === true && this.methods.get("mut []")?.get(c.name) !== undefined ? "mut []" : "[]")
             : recvTy?.kind === "TypeArray"
               ? "arr"
               : null;
@@ -5740,7 +5766,7 @@ export class JsGen {
         recvTy?.kind === "TypeName"
           ? this.resolveOwnerName(nomName(recvTy))
           : recvTy?.kind === "TypeSlice"
-            ? "[]"
+            ? (recvTy.mutable === true && this.methods.get("mut []")?.get(c.name) !== undefined ? "mut []" : "[]")
             : recvTy?.kind === "TypeArray"
               ? "arr"
               : null;

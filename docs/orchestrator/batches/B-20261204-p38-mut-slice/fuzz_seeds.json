@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261204-p38-mut-slice",
+  "seed_range": [
+    180747000,
+    180748000
+  ],
+  "allocations": [
+    {
+      "seed": 180747000,
+      "task_id": "T-20261204-p38-1-mut-slice-core",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:20:00+09:00"
+    },
+    {
+      "seed": 180747001,
+      "task_id": "T-20261204-p38-1-mut-slice-core",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:20:00+09:00"
+    },
+    {
+      "seed": 180747002,
+      "task_id": "T-20261204-p38-1-mut-slice-core",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:20:00+09:00"
+    },
+    {
+      "seed": 180747003,
+      "task_id": "T-20261204-p38-1-mut-slice-core",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:30:00+09:00"
+    },
+    {
+      "seed": 180747004,
+      "task_id": "T-20261204-p38-1-mut-slice-core",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:37:00+09:00"
+    }
+  ]
+}

@@ -594,5 +594,184 @@ await test("CLI: node tools/fuzz.ts --gc-fault --n 80 --seed 42 --show 0 --out <
   }
 });
 
+// ---------------------------------------------------------------------------
+// 9. P-38 C-M2（M4 撤回变异靶标）：arena active_slice_muts 反向字节区间求交全入口矩阵
+// ---------------------------------------------------------------------------
+
+await test("P-38 C-M2：active_slice_muts 反向求交覆盖 get/get_opt/get_mut/for/at.get/at.set/subslice/@safe 及单字段读非对称（M4 靶标）", () => {
+  const src = `
+struct Pt { x: i64, y: i64 }
+
+fn clash_get() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  val r: []i64 = s.get() catch e {
+    if e is ArenaError.Borrowed { return 100 + m[0] }
+    return -1
+  }
+  return r[0] + m[0]
+}
+
+fn clash_get_opt() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  val opt: []? i64 = s.get_opt()
+  if opt == null { return 200 + m[0] }
+  return -1
+}
+
+fn clash_get_mut() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  val m2: mut []i64 = s.get_mut() catch e {
+    if e is ArenaError.Borrowed { return 300 + m[0] }
+    return -1
+  }
+  return m2[0] + m[0]
+}
+
+fn clash_for() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  var acc: i64 = 0
+  for x in s { acc = acc + x }
+  return acc + m[0]
+}
+
+fn clash_at_get() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  val v: i64 = s.at(0).get() catch e {
+    if e is ArenaError.Borrowed { return 400 + m[0] }
+    return -1
+  }
+  return v + m[0]
+}
+
+fn clash_at_set() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  s.at(0).set(5) catch e {
+    if e is ArenaError.Borrowed { return 500 + m[0] }
+    return -1
+  }
+  return m[0]
+}
+
+fn clash_subslice_get() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  val sub: arena(mut) []i64 = s[0..2]
+  val r: []i64 = sub.get() catch e {
+    if e is ArenaError.Borrowed { return 600 + m[0] }
+    return -1
+  }
+  return r[0] + m[0]
+}
+
+@safe("测试 @safe s[0] = 1 撞 active_slice_muts")
+fn clash_safe_index_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  s[0] = 1
+  return m[0]
+}
+
+@safe("测试 @safe *s 撞 active_slice_muts")
+fn clash_safe_deref_slice() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  val sv: []i64 = *s
+  return sv[0] + m[0]
+}
+
+@safe("测试 @safe p.x 撞 active_slice_muts（next/04 §4.2 非对称规则）")
+fn clash_safe_field_read_vs_slice_mut() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []Pt = a.alloc_slice_fill(2, Pt { x: 7, y: 8 })
+  val m: mut []Pt = s.get_mut()?
+  val p: arena(mut) Pt = s.at(0)
+  return p.x + m[0].x
+}
+
+@safe("对照：@safe p.x 不撞 active_muts（保留单字段直读优化）")
+fn ok_safe_field_read_vs_obj_mut() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val p: arena(mut) Pt = new arena(a) Pt { x: 7, y: 8 }
+  val g: Pt = p.get_mut()?
+  return p.x + g.y
+}
+
+@safe("正例：不相交子切片 + 退出内层块后恢复全部读写")
+fn ok_disjoint_and_after_drop() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  var acc: i64 = 0
+  if true {
+    val lo: arena(mut) []i64 = s[0..2]
+    val hi: arena(mut) []i64 = s[2..3]
+    val m: mut []i64 = lo.get_mut()?
+    m[0] = 33
+    val r_hi: []i64 = hi.get()?
+    acc = acc + m[0] + r_hi[0]
+    s.at(3).set(44)?
+  }
+  val full: []i64 = s.get()?
+  acc = acc + full[0] + full[3]
+  return acc
+}
+`;
+  const parsed = parseSource(src, "p38_c_m2_active_slice_muts.jn");
+  assert.deepEqual(parsed.parseErrors, [], `解析失败：${parsed.parseErrors.join("; ")}`);
+  const ld = load(parsed.inputs, 1_000_000, null, {}, { elideArenaChecks: false });
+  assert.deepEqual(ld.unsupported, [], `不应有未支持构造：${ld.unsupported.join("; ")}`);
+
+  const expectPassVal = (fnName: string, want: bigint) => {
+    const out = runOne(ld, fnName, () => {
+      const f = ld.fns[fnName];
+      assert.ok(f !== undefined, `缺少函数 ${fnName}`);
+      const r = f();
+      const rv = r as { k?: string; v?: unknown };
+      const inner = rv?.k === "res" ? (rv.v as { v?: unknown }) : rv;
+      const got = inner?.v;
+      assert.equal(got, want, `${fnName} 期望 ${want}，实得 ${String(got)}`);
+      return r;
+    });
+    assert.equal(out.kind, "pass", `${fnName} 期望 pass，实得 ${out.kind}: ${out.detail}`);
+  };
+  const expectBorrowFault = (fnName: string) => {
+    const out = runOne(ld, fnName, () => {
+      const f = ld.fns[fnName];
+      assert.ok(f !== undefined, `缺少函数 ${fnName}`);
+      return f();
+    });
+    assert.equal(out.kind, "fault", `${fnName} 期望 fault，实得 ${out.kind}: ${out.detail}`);
+    assert.equal(out.fault, "RUNTIME_BORROW_VIOLATION", `${fnName} 期望 RUNTIME_BORROW_VIOLATION，实得 ${out.fault}`);
+  };
+
+  expectPassVal("clash_get", 110n);
+  expectPassVal("clash_get_opt", 210n);
+  expectPassVal("clash_get_mut", 310n);
+  expectBorrowFault("clash_for");
+  expectPassVal("clash_at_get", 410n);
+  expectPassVal("clash_at_set", 510n);
+  expectPassVal("clash_subslice_get", 610n);
+  expectBorrowFault("clash_safe_index_write");
+  expectBorrowFault("clash_safe_deref_slice");
+  expectBorrowFault("clash_safe_field_read_vs_slice_mut");
+  expectPassVal("ok_safe_field_read_vs_obj_mut", 15n);
+  expectPassVal("ok_disjoint_and_after_drop", 120n);
+  assert.deepEqual(ld.rt.leaks(0), [], "P-38 C-M2 active_slice_muts 矩阵应 0 泄漏");
+});
+
 console.log(`\n总计：${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

@@ -42,7 +42,7 @@
 | 声明 | 意图 | 调用处语法 | 对调用方变量的影响 | 前提条件 |
 | :--- | :--- | :--- | :--- | :--- |
 | `x: T` / `x: heap T`（默认） | 只读借用 | `f(x)` | 无。调用后 `x` 100% 继续有效 | $\sigma(x) \in \{\texttt{Alive}, \texttt{Borrowed}, \texttt{FrozenByView}\}$ |
-| `mut x: T` / `mut x: heap T` | 原地修改 | `f(mut x)`（调用处必须显式 `mut`） | 调用期间独占借用，返回后恢复；`async` 调用见下文第 4 条 | $\sigma(x) == \texttt{Alive}$（无活跃视图、无其他借用） |
+| `mut x: T` / `mut x: heap T` | 原地修改 | `f(mut x)`（调用处必须显式 `mut`；全语言统一调用点原则 `P-38` Q3：调用点写 `mut` ⇔ 形参声明 `ParamMode mut` 或从非独占位置隐式擦除至 `mut dyn`；已有独占视图值 `mut []T` / `mut dyn` 直接传给同类形参**不写 `mut`**，多写报 `E0106`；调用期独占预约由 `ParamMode == mut || IsExclusiveView(paramTy)` 共同触发） | 调用期间独占借用，返回后恢复；`async` 调用见下文第 4 条 | $\sigma(x) == \texttt{Alive}$（无活跃视图、无其他借用） |
 | `own x: T` / `own x: heap T` | 所有权移交 | `f(own x)`。`own` 是移交动词，只作用于**具名位置（绑定、字段、元素）上的 `NeedsDrop` 值**或尚未定下的泛型 `T`（2026-11-05 R3-B）。临时右值（字面量、构造表达式、函数返回值）、`TrivialCopy`、视图（含把视图传给泛型 `own` 形参）不写 `own`，按值传递；判定按实参的存储分类，不按形参类型或语法形状。**多写的 `own`（写在 `TrivialCopy`、视图或临时值上）是空操作**（2026-11-15 用户裁定，台账 D114）：值照常复制或原地构造，具名位置仍是 $\texttt{Alive}$、之后照常可用，报警告 `W0203_REDUNDANT_OWN`（不影响 `check` 退出码）；漏写仍报 `E0211`。擦除为 `dyn` / `heap dyn` 的位置同样适用（2026-11-15 用户裁定，台账 D118；`NeedsDrop` 的值在那里 `own` 才得到语句级临时，core/03 §3.4）。`mut` 实参传给 `own` 形参、`own` 实参传给非 `own` 形参仍是 `E0211` | `x` 置 $\texttt{Moved}$，之后使用报 `E0201` | $\sigma(x) == \texttt{Alive}$ |
 
 **求值顺序与调用内进入序**（2026-10-22 F7；2026-10-26 全量推演 C-16 改为“求值即进入”）：
@@ -295,7 +295,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 
 **不允许**：任意用户函数、`dyn` / `fn` 调用或普通方法返回可写位置；经只读视图、`borrow T`、只读 `arena T` 或只读绑定（未穿过 `gc` 共享边的全所有权路径）形成可写位置；把 `drop` 的操作数规则外推为一般位置规则（`drop` 仍只收局部绑定或 `self`）。`own`、部分移出与容器 drain 仍受 §3.3 约束。内建位置调用作左值前缀的文法随 next/00 `LValue` 落地（M-K8-02）。
 
-**内建位置调用的白名单与类型规则（2026-11-14 `S2.2-2`；2026-11-26 `G-39` 扩展 `arena(mut)` 与 `mut self` 接收者）**：白名单 = 接收者是 `handle(own) T` / `handle T` 或 `arena(mut) T` / `arena(mut) []T`（切片须带单元素下标）、方法是内建 `get_mut`；`?` 按 `expr?` 的通道规则（错误类型须被当前函数 / 闭包的错误通道接收，`E0345`）；结果位置是 guard 覆盖的 `T`（或切片单元素 `T`），字段与下标继续往下走，既可作赋值左值前缀（`h.get_mut()?.f = v`、`p.get_mut()?.f = v`），也可作调用作用域可写 `mut self` 方法接收者（`p.get_mut()?.m(...)`、`p.get_mut()?.f.m(...)`、`s.get_mut()?[i].m(...)`、`h.get_mut()?.m(...)`、`h.get_mut()?.f.m(...)`，调用期持运行期借用锁并在出口释放——静态锁定边界对齐 next/04 §4.2、next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条：Arena 侧同函数词法可判的 `own` / `drop` 销毁所属 `BumpArena` 仍报 `E0202`，句柄临时 guard 不加静态主柄位置锁、冲突走运行期 `Deferred`，`mut` 实参交出不静态拦截；不得直接作 `mut` 实参 `f(mut p.get_mut()?)`，报 `E0106`；整段可写切片 `s.get_mut()?` 禁以 `mut` 交出，报 `E0325`）。接收者按 `get_mut` 的默认只读接收者形式求值（next/05 §2.3），所以不要求接收者所在的绑定可变，右值照常按赋值消费。经 `get()` 的只读借用不形成可写位置或 `mut self` 接收者（`E0106`）；经只读 `arena T` / `arena []T` 调 `get_mut()` 报 `E0324`；可空主柄未窄化调用报 `E0339`（与普通方法调用同判）；句柄没有的方法名 `E0339`。句柄上不返回 guard 的内建方法（`weak`、`is_borrowed`），以及既不是句柄、也不是 Arena 的接收者，作位置调用前缀（`.name()?`，如 `h.weak()?.f = v`、`h.is_borrowed()?.f = v`、`s.get_mut()?.f = v`、`s.foo()?.f = v`）统一报 **`E0348_TYPE_NOT_PROVABLE`**（`G-50`，2026-12-02 拍板；不带 `?` 的 `h.weak().f = v` / `s.foo().f = v` 在文法层不构成 `LValue` / `PlaceCall`，按 [next/00](../next/00_syntax_and_control_flow.md) 附录 A 报 `E0105`）。
+**内建位置调用的白名单与类型规则（2026-11-14 `S2.2-2`；2026-11-26 `G-39` 扩展 `arena(mut)` 与 `mut self` 接收者；2026-12-04 `P-38` Q13 更新 `arena(mut) []T.get_mut()`）**：白名单 = 接收者是 `handle(own) T` / `handle T` 或 `arena(mut) T` / `arena(mut) []T`（切片带单元素下标作左值前缀时，或经 `get_mut()?` 得到一等 `mut []T` 后直接作为 `mut []T` 实参/方法接收者）、方法是内建 `get_mut`；`?` 按 `expr?` 的通道规则（错误类型须被当前函数 / 闭包的错误通道接收，`E0345`）；结果位置是 guard 覆盖的 `T`（或切片单元素 `T`），字段与下标继续往下走，既可作赋值左值前缀（`h.get_mut()?.f = v`、`p.get_mut()?.f = v`），也可作调用作用域可写 `mut self` 方法接收者（`p.get_mut()?.m(...)`、`p.get_mut()?.f.m(...)`、`s.get_mut()?[i].m(...)`、`h.get_mut()?.m(...)`、`h.get_mut()?.f.m(...)`，调用期持运行期借用锁并在出口释放——静态锁定边界对齐 next/04 §4.2、next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条：Arena 侧同函数词法可判的 `own` / `drop` 销毁所属 `BumpArena` 仍报 `E0202`，句柄临时 guard 不加静态主柄位置锁、冲突走运行期 `Deferred`，`mut` 实参交出不静态拦截；不得直接作 `mut` 实参 `f(mut p.get_mut()?)`，报 `E0106`；整段可写切片 `s.get_mut()?` 产出**一等 `mut []T`**，可直接传入 `mut []T` 形参如 `sort(s.get_mut()?)`，原整段 `E0325` 禁令已随 `P-38` Q13 退役）。接收者按 `get_mut` 的默认只读接收者形式求值（next/05 §2.3），所以不要求接收者所在的绑定可变，右值照常按赋值消费。经 `get()` 的只读借用不形成可写位置或 `mut self` 接收者（`E0106`）；经只读 `arena T` / `arena []T` 调 `get_mut()` 报 `E0324`；可空主柄未窄化调用报 `E0339`（与普通方法调用同判）；句柄没有的方法名 `E0339`。句柄上不返回 guard 的内建方法（`weak`、`is_borrowed`），以及既不是句柄、也不是 Arena 的接收者，作位置调用前缀（`.name()?`，如 `h.weak()?.f = v`、`h.is_borrowed()?.f = v`、`s.get_mut()?.f = v`、`s.foo()?.f = v`）统一报 **`E0348_TYPE_NOT_PROVABLE`**（`G-50`，2026-12-02 拍板；不带 `?` 的 `h.weak().f = v` / `s.foo().f = v` 在文法层不构成 `LValue` / `PlaceCall`，按 [next/00](../next/00_syntax_and_control_flow.md) 附录 A 报 `E0105`）。
 
 ---
 
@@ -312,7 +312,7 @@ $$\sigma(x) \in \{\texttt{Alive},\; \texttt{Borrowed}(k),\; \texttt{MutBorrowed}
 | `UniqueMove` | **借用绑定**（下文） | 锁定 | 经 $b$ 追溯到宿主 |
 | `TrivialCopy` | 按位复制的独立值 | 不锁 | — |
 | `SharedValue` | retain 出的独立值 | 不锁 | 从 $b$ 取出的视图 $\text{Origin} = \{b\}$，不追溯宿主 |
-| 视图（`IsView`） | 按位复制视图描述符 | 不锁 | $\text{Origin}(b) = \text{Origin}(\text{host})$（core/03 §1.2） |
+| 视图（`IsView`） | 按位复制只读视图；若 `IsExclusiveView`（如 `mut []T` / `mut dyn` 元组解构）则为**独占重借**（保留写权，撤销原 S4a 只读化，`P-38` Q12） | 只读视图不锁；`IsExclusiveView` 按双轨借链锁源（`loan:host@seq#gen`） | $\text{Origin}(b) = \text{Origin}(\text{host})$（core/03 §1.2、§3.2） |
 
 core/04 §6 的 `if err is IoError.TimedOut(t) { …; raise err }` 因此合法：`t` 是复制绑定，不锁 `err`。
 
@@ -352,7 +352,7 @@ core/04 §6 的 `if err is IoError.TimedOut(t) { …; raise err }` 因此合法�
 
 共同推论：借用绑定 $b$ 可作为视图源——对 $b$ 取切片（如 `b.as_str()`）产生的视图，其 $\text{Origin}$ 经 $b$ 追溯到宿主，纳入 03 卷冻结规则。
 
-**元素内容冻结（`elemFrozen`，2026-12-03 `P-37` / `D335`）**：当上述产生点从切片单元素下标 `s[i]`、容器单元素下标（`Vec<T>`、`[N]T`、`SlotBuf<T>` 的 `c[i]`）或 `for` 元素借用（§4.4）建立借用绑定、栈 `dyn` 视图、闭包捕获或经该元素派生的次级视图（如 `r[0].as_slice()`、`outer[0].as_slice()`）时，不仅锁定宿主结构，还使宿主进入 **`elemFrozen`**（元素内容冻结，规则本体见 [core/03 §3.2](./03_views_and_origin.md)）：在该借用或视图存活期间，同时禁止经宿主或其任意别名切片覆写元素、调用 `swap`、写元素字段/调 `mut self` 方法，或以 `mut` 交出切片/元素（含 `mut` 闭包捕获，§4.6），违者统一报 **`E0202_VIEW_INVALIDATION`**。仅读取 `TrivialCopy` 标量值拷贝（如 `val before = v[0]`）不建立借用或视图，不触发 `elemFrozen`。
+**~~元素内容冻结（`elemFrozen`）~~（2026-12-04 `P-38` 退役）**：原面向单一 `[]T` 的隐藏标志 `!ef`（`elemFrozen`）已随显式 `[]T`（恒只读共享）与 `mut []T`（独占可变）分离整体废止——只读切片不可写元素，独占切片 `mut []T` 在创建与派生时统一按 [core/03 §3.2](./03_views_and_origin.md) 的**存储 `Origin` + 借链令牌 `loan:x@seq#gen` 双轨模型**锁定宿主与父独占绑定，从 `m[i]`、`c[i]` 或 `for x in m` 派生的只读借用绑定/视图自然携带 `loan:m@seq#gen`（或宿主根冻结），在其活跃期内双向禁止经 `m` 或宿主写入元素或并发重借（报 `E0202`），彻底关闭 `D335`/`D337`/`D367` 与 `D369`。仅读取 `TrivialCopy` 标量值拷贝（如 `val before = v[0]`）不建立借用或视图。
 
 **窄化锁（2026-10-22 F8 修订）**：`if p != null` / `guard p != null else` / `p?.` 在窄化区域（then 分支体 / guard 延续 / `?.` 链内）**锁住被窄化位置**——窄化期内对 `p` 的 `own` / `mut` / 重赋值报 `E0202`，机制与路径宿主锁同一条。被窄化位置的路径经过 `gc` 共享边时【vNext】（2026-10-28 落地，M-K3-06；core/00 A9），窄化区间是借用区间：按名锁对别名不完备，由隐式守卫（KA / KB）覆盖，或按 core/05 §12.2 静态消除。
 

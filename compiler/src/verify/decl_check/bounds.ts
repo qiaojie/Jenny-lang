@@ -17,6 +17,7 @@ import { nomName } from "../../sema/type_names.ts";
 import {
   arenaStorableType,
   boxableType,
+  isExclusiveViewType,
   isViewType,
   nonViewType,
   sendType,
@@ -508,7 +509,7 @@ export const checkRefCtorInnerBoxable = (
   if ((ctor === "heap" || ctor === "gc") && (innerResolved.kind === "TypeDyn" || innerResolved.kind === "TypeFn")) return;
   if (ctor === "arena") {
     if (innerResolved.kind === "TypeName" && nomName(innerResolved) === "str") return;
-    if (innerResolved.kind === "TypeSlice") {
+    if (innerResolved.kind === "TypeSlice" && !innerResolved.mutable) {
       // P-33 §9.3：`arena []T` / `arena(mut) []T` 豁免 Boxable 与 E0203，仅查元素 T 满足 ArenaStorable（具体报 E0327、泛型报 E0515）
       checkArenaStorableArg(
         dc,
@@ -867,6 +868,11 @@ export const implBoundFailures = (dc: DeclCheckCtx,
     const arg = theta.get(tp.name);
     if (arg === undefined || arg.kind === "TypeConstArg") continue;
     const aE = expandTypeAlias(dc, arg) ?? arg;
+    if (isExclusiveViewType(dc.in.predIx, aE) === "yes") {
+      fails.push({ tp, arg: aE, bound: "¬IsExclusiveView" });
+      if (!all) return fails;
+      continue;
+    }
     const reqSet = computeCandidateSet(dc, tp, false, tpSets);
     if (reqSet !== null && !satisfiesCandidateSet(dc, aE, reqSet, tpSets)) {
       fails.push({ tp, arg: aE, bound: null });
@@ -1133,6 +1139,47 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
       curSets = extractCandidateSets(dc, tps, tpSets, true);
       curConstParams = extractConstParams(dc, tps, constParams);
     }
+    if (rec.kind === "StructDecl") {
+      const sd = v as StructDecl;
+      for (const m of sd.members) {
+        if (m.kind !== "FieldDecl") continue;
+        const fResolved = expandTypeAlias(dc, m.type) ?? m.type;
+        if (isExclusiveViewType(dc.in.predIx, fResolved) === "yes") {
+          diag(
+            dc,
+            E0203,
+            `结构体 \`${sd.name}\` 的字段 \`${m.name}\` 不得持有独占视图类型 \`${showType(dc, m.type)}\`（首版仅允许元组持有独占视图，P-38 Q4）`,
+            m.type.span,
+          );
+        }
+      }
+    } else if (rec.kind === "EnumDecl") {
+      const ed = v as import("../../core/ast.ts").EnumDecl;
+      for (const vr of ed.variants) {
+        for (const pt of vr.tuplePayload ?? []) {
+          const pResolved = expandTypeAlias(dc, pt) ?? pt;
+          if (isExclusiveViewType(dc.in.predIx, pResolved) === "yes") {
+            diag(
+              dc,
+              E0203,
+              `枚举 \`${ed.name}.${vr.name}\` 的载荷不得持有独占视图类型 \`${showType(dc, pt)}\`（首版仅允许元组持有独占视图，P-38 Q4）`,
+              pt.span,
+            );
+          }
+        }
+        for (const f of vr.recordPayload ?? []) {
+          const fResolved = expandTypeAlias(dc, f.type) ?? f.type;
+          if (isExclusiveViewType(dc.in.predIx, fResolved) === "yes") {
+            diag(
+              dc,
+              E0203,
+              `枚举 \`${ed.name}.${vr.name}\` 的字段 \`${f.name}\` 不得持有独占视图类型 \`${showType(dc, f.type)}\`（首版仅允许元组持有独占视图，P-38 Q4）`,
+              f.type.span,
+            );
+          }
+        }
+      }
+    }
     if (rec.kind === "TraitDecl") {
       const td = v as TraitDecl;
       const withSelf = new Map(curBounds);
@@ -1202,6 +1249,15 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
         }
       }
       if (t.kind === "TypeArray") {
+        const elemResolved = expandTypeAlias(dc, t.elem) ?? t.elem;
+        if (isExclusiveViewType(dc.in.predIx, elemResolved) === "yes") {
+          diag(
+            dc,
+            E0203,
+            `定长数组 \`${showType(dc, t)}\` 的元素不得为独占视图类型 \`${showType(dc, t.elem)}\`（首版仅允许元组持有独占视图，P-38 Q4）`,
+            tSpan,
+          );
+        }
         if (t.lenExpr !== undefined) {
           if (t.lenExpr.kind === "TypeQueryExpr") {
             // D301（设计卡 FC-2）：定长数组长度表达式内 `sizeof<...>` / `alignof<...>` / `typeid<...>` 的目标类型同样走 walkTypes
@@ -1325,11 +1381,31 @@ export function checkErrorDeclsAndTypeTree(dc: DeclCheckCtx): void {
           dc.in.idx.structs.get(declKey) ??
           dc.in.idx.onlyEnums.get(declKey) ??
           dc.in.idx.typeAliases.get(declKey) ??
+          dc.in.idx.traits.get(declKey) ??
           (t.path.length === 1 ? (BASE_BUILTIN_INDEX.decls.structs[head] as unknown as StructDecl | undefined) : undefined);
         const args = t.segArgs[t.path.length - 1] ?? [];
         const failedBoxableParams = new Set<string>();
+        // P-38 Q10（D370）：全语言所有泛型类型形参隐式携带 ¬IsExclusiveView 约束，禁止 mut []T / mut dyn 及含其复合类型作泛型类型实参
+        const exclusiveRejectedIdx = new Set<number>();
+        if (args.length > 0) {
+          args.forEach((arg, idx) => {
+            if (arg.kind === "TypeConstArg") return;
+            const argForEx = resolveSelfIn(nextSelfType, arg);
+            const argResolved = expandTypeAlias(dc, argForEx) ?? argForEx;
+            if (isExclusiveViewType(dc.in.predIx, argResolved) === "yes") {
+              exclusiveRejectedIdx.add(idx);
+              diag(
+                dc,
+                E0515,
+                `\`${head}<${showType(dc, arg)}>\` 的泛型类型实参为独占视图 \`${showType(dc, argResolved)}\`，违反隐式 \`¬IsExclusiveView\` 约束（P-38 Q10）；请改用具体签名或函数类型 \`fn(mut []T)\``,
+                tSpan,
+              );
+            }
+          });
+        }
         if (decl && args.length === decl.typeParams.length && args.length > 0) {
           decl.typeParams.forEach((tp, i) => {
+            if (exclusiveRejectedIdx.has(i)) return;
             const arg = args[i]!;
             if (tp.isConst) {
               checkConstGenericArg(dc, arg, tp, curConstParams, spanOverride ?? arg.span);

@@ -1,14 +1,14 @@
 // case: E0203-N47
-// spec: next/04 §4.1、core/03 §3.2（台账 D304 / Q1 选 A）：内层块 val m = s.get_mut()? 赋给外层更长寿的 var out 报 E0203
+// spec: next/04 §4.1、core/03 §3.2（P-38 迁移原 D304）：内层块 val m: mut []i64 = s.get_mut()? 赋给外层更长寿的 var out: mut []i64 报 E0203
 // expect: E0203
 // mode: run
 // milestone: M5
 
 fn bad(s: arena(mut) []i64) -> i64 ! ArenaError {
-  val base: [2]i64 = [1, 2]
-  var out: []i64 = base.as_slice()
+  var base: [2]i64 = [1, 2]
+  var out: mut []i64 = base.as_mut_slice()
   if true {
-    val m: []i64 = s.get_mut()?
+    val m: mut []i64 = s.get_mut()?
     out = m
   }
   return out[0]

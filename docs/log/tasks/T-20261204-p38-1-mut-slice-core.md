@@ -563,11 +563,102 @@
 
 ---
 
+## 实施记录（IMPLEMENTING，2026-12-04，`agy-code`）
+
+### 1. 完成内容总览
+
+按第 0 步设计卡、独立核对线确认答复（4 条确认项 + 补充要求 #1～#5）及交接单范围，全部功能已一次性根本解决落地（**无任何临时补丁 / `TEMP(...)`**）：
+
+1. **规范与真值源同步（12 卷 + 生成物）**：
+   - 更新 `docs/design/specs/core/{00_memory_model,01_types,02_ownership_and_borrowing,03_views_and_origin}.md`、`surface/03_stdlib_surface.md`、`next/{00_syntax_and_control_flow,01_traits_and_generics,04_arena,07_stack_dynamic_alloc,08_diagnostics_registry,09_attributes_registry,10_builtins_registry}.md`（含核对线补充 #4 的 `next/04_arena.md` 原 L701 条款）。
+   - 更新内建真值蓝图 `library/builtin/{scalars,vec,arena,string}.jni`（新增 `MutSlice<T>` 的 `as_slice`/`slice`/`slice_mut`/`split_at_mut`/`swap`；`Vec.as_mut_slice`/`SlotBuf.as_mut_slice`/`Array.as_mut_slice`/`arena(mut) []T.get_mut` 返回 `mut []T`；`[]T.slice` / 区间下标 `s[a..b]` 恒只读 `[]T`）。
+   - 执行 `grammar-sync`、`diag-sync`、`attr-sync`、`builtin-sync`，E1/E2/E3/E26 全部零漂移。
+   - 同步 `docs/plan/2026-12-01_std_modules_and_interfaces_plan.md` 至 **`v3`**（全部 18 处签名补齐显式 `mut []T`，明确 `split_at_mut` 为内建、`split_first_mut`/`chunks_mut` 归 `std.slice`）。
+2. **前端语法与 `decl_check` 规则**：
+   - `lexer`/`parser`/`ast`/`formatter`/`core_type` 支持显式 `mut []T` 与 `mut []? T`（含可空 `mut []T?`）。
+   - `sema/predicates.ts` 新增导出 `isExclusiveViewType`（含 `mut []T`、`mut dyn Trait`、含独占视图的元组 / 可空壳）；`sema/bound_alias.ts` `serImplBoundType` 修复 `TypeSlice.mutable` 区分。
+   - `decl_check` 落地：`mut []T ⪯ []T` 隐式只读降级（逆向报 `E0345`）；泛型类型实参隐式约束 `¬IsExclusiveView`（`E0515`，同批关 `D370`）；`struct`/`enum`/`[N]T` 字段与元素禁放 `mut []T`（`E0203`）；`typeid<mut []T>()` 报 `E0340`、`sizeof<mut []T>() == 16`；`arena mut []T` / `arena(mut) mut []T` 报 `E0327`；`impl Ext for []T` 对 `mut []T` 接收者走只读降级回退；`mut []T` 与 `[]T` 共享方法名空间且互斥冲突可分派。
+3. **双轨 `Origin + Loan` 所有权检查器与 `!ro`/`!ef` 彻底拆除**：
+   - `borrow_cfg/{build,types}.ts` 与 `arena/arena_ownership.ts`、`flow_summary.ts`（v2 失败关闭）全面移除 `!ro`/`!ef`（`git grep -n '!ro\|!ef\|retRo\|destsRo\|retEf\|destsEf' compiler/src/ compiler/runtime/` 零代码残留，仅余两行退役说明注释）。
+   - `ownership_checker.ts` 落地双轨 `Origin` + `Loan`（`Binding.seq` + `loanGen`/`activeGens`）、规则 0 唯一冻结/排他入口（`frozenHit`/`exclusiveHit`/`ReserveEntry`）、16 条流向表、`mut cur` 重绑、规则 3 #5 借链后代回写转移（`cur = t` + `C-B1`）、控制流壳与元组/结构体/数组字面量 `expectedTy` 贯穿、以及 `checkViewContainer` 补齐 `GC_REF`/`GC_WEAK` `E0203`、`checkAssign` `hasArenaGuardDerived` 守卫（`E0202-N106`）。同批彻底关闭 `D367`、`D369`、`AF1`。
+4. **运行时、后端与 `D371` 全入口审计修复**：
+   - `compiler/runtime/arena_rt.ts` 落地 `activeSliceMuts` 整段反向求交（覆全 `hasReadConflictForObj`/`hasReadConflictForSlice`/`hasMutConflictForObj`/`hasMutConflictForSlice`、`read_field`、`borrow_mut_slice`、`dropArenaGuard`），保持 `@safe p.x` 单字段读非对称语义；彻底移除 `View.arenaSliceMut` / `Loc.arenaSliceElem`，按确认项 #4 仅在 `View` 保留只读统计字段 `arenaBase?: number` 供 `JrtProfiler` 使用。
+   - `compiler/runtime/jrt.ts` 支持 `View.mutable`、`MutSlice.{as_slice,slice,slice_mut,split_at_mut,swap}`、`RPat` `k:"s"` `m?:true` 只读回退匹配；`gen.ts` `coerce` 在 `mut []T -> []T` 处调 `rt.demote`、`rpatCode` 发射 `m:true`。
+   - **`D371` 全入口审计与修复**：
+     - `compiler/src/backend/js/gen.ts:2248,4138`：`isViewExprType` 精确对齐 `ownership_checker.ts#ownMoves`（`isViewType === "yes" && needsDropType === "no"`），纯视图（含 `arena(mut) []T.get_mut()?` 守卫、`mut []T`、`[]T`、`str`、纯视图结构体）`OwnExpr` 统一发射 `rt.use(p, st)`；含 `gc` 字段的视图结构体（`ViewGc { s: []i64, g: gc Node }`）因 `NeedsDrop = yes` 仍走 `rt.take` + `emitClearRoot`。
+     - `compiler/src/backend/lower/gc_roots.ts:705`：`isViewType` 同步收紧为 `isViewType === "yes" && needsDropType === "no"`，确保纯视图 `own` 不误标为消费点而 `ViewGc` 正确清理复合根（已由 `exec_tests.ts` #185 在 `--gc-audit=stress` 下验证）。
+     - `compiler/src/backend/lower/gc_guards.ts:473,1390` 与 `compiler/src/backend/js/arena_elide.ts:1209,2088` 复核完毕：纯视图不持 `gc` 守卫且 `arena_elide` 仅消除非逃逸区间，`OwnExpr` 改走 `rt.use` 后与静态 `W0203` 空操作完全一致，无多余清根或错误消除。
+     - `compiler/src/backend/js/arena_elide.ts:1716,1733,2139`：`borrow_mut_slice` 计入 `isMut` 冲突防线（M4b 锚点），防止 `s.get_mut()?` 在后续 `s.get()?` 存在时被错误消除。
+     - `compiler/src/backend/lower/gc_typeinfo.ts:273`（`canonicalGcTypeKey`）复核记录：`[]T` 与 `mut []T` 共享 16B 胖指针布局（`slice(...)` 不带 `mutable`），视图在栈槽内 `typeIdx = 0` 且禁入 `gc`/`heap` 宿主（`E0203`），共享键不会引发类型信息混淆。
+5. **全仓语料与测试迁移 + 新增用例**：
+   - 迁移全部既有 `spec_corpus`（44 份受新规则影响文件 + `E0203-N47`/`N48`，保留 `E0203-N49` 原样、`W0306-N2`、`E0325-N2`/`N4` 按确认项 #2 替换为平凡对象内联数组负例、`E0325-P3` 按确认项 #3 调序、`E0339-P60` 补 `MutSliceExt`）。
+   - 新增 **42 份 `spec_corpus` 用例**（全部负例严格遵循“一分支一文件”）：`E0106` `N87..N96` + `P27..P28`、`E0202` `N135..N142` + `P32`、`E0203` `N61..N67`、`E0325` `P4..P5`、`E0327` `N9..N10`、`E0340` `N9`、`E0345` `N426..N427`、`E0515` `N80..N85`、`W0203` `N8`。
+   - 更新 `jrt_tests.ts`（`D283` 补 `"mut []T"`）、`exec_tests.ts`（新增 #185 `D371` 全场景运行 + `--gc-audit=stress` 回归）、`fuzz_ops_tests.ts`（新增 #20 `C-M2` `active_slice_muts` 全入口反向求交矩阵与 `@safe p.x` 非对称验证）、`arena_elide_diff.ts`（新增 `e2e_p38_slice_get_then_get_mut_borrowed` / `e2e_p38_slice_get_mut_then_get_borrowed`）。
+6. **台账与提案状态同步**：
+   - `docs/ledger/compiler.md`：`D367`、`D369`、`D370`、`D371` 状态更新为 `已修，待验收线关闭`（仅追加状态轨迹）；经 `ledger_seq.ts alloc D` 领号登记两项 fuzz 检出的 `origin/develop` 基线既有缺陷 `D376`、`D377`。
+   - `docs/ledger/ai_friction.md`：`AF1` 更新为 `已修，待验收线关闭`（仅追加状态轨迹）。
+   - `docs/ledger/formal.md`：按确认项 #1 经 `ledger_seq.ts alloc FM 1` 领号登记 **`FM2`**（Lean 模型缺 `mut []T` / `IsExclusiveView`，归 `P38-2` 清零，不改 `formal/` 与 `formal_diff.gaps.json`）。
+   - `docs/design/specs/proposal/explicit_mut_slice_proposal.md` 与 `docs/design/specs/proposal/README.md` 同步更新为 `第 1 步（P38-1）实施完成，待独立验收`。
+
+### 2. `Q14` 词法锁新增内层块精确统计（交接单专项要求）
+
+基于 `git diff origin/develop -- compiler/tests/spec_corpus/ compiler/tests/runtime/` 实测统计，全仓既有迁移用例中因词法锁（无 NLL）需要新增 `if true { ... }` 内层作用域块的文件共 **9 个文件 / 12 处**：
+- `compiler/tests/spec_corpus/E0106/E0106-P8.jn`：1 处（`write_via_subslice`）
+- `compiler/tests/spec_corpus/E0106/E0106-P9.jn`：3 处（`from_var_vec`、`from_own_vec`、`from_mut_guard`）
+- `compiler/tests/spec_corpus/E0106/E0106-P10.jn`：2 处（`closure_mut_cap`、`closure_borrow_cap`）
+- `compiler/tests/spec_corpus/E0106/E0106-P11/case.jn`：1 处（`roapi.id_ro`）
+- `compiler/tests/spec_corpus/E0202/E0202-P30.jn`：1 处（`two.b.as_mut_slice`）
+- `compiler/tests/spec_corpus/E0202/E0202-P31.jn`：1 处（`outer.as_mut_slice`）
+- `compiler/tests/spec_corpus/E0339/E0339-P59.jn`：1 处（`v.as_mut_slice`）
+- `compiler/tests/spec_corpus/E0339/E0339-P60/case.jn`：1 处（`v.as_mut_slice`）
+- `compiler/tests/runtime/exec_tests.ts`：1 处（`builtin_prep3_swap_d336.jn` 中 `sv2` 拆分至独立块）
+
+### 3. 提交态实测验证汇总
+
+| 验证项 | 命令 | 实测结果 |
+| :--- | :--- | :--- |
+| 全量回归 | `cd compiler && node tools/regress.ts` | **46 / 46 项通过**（E16 `3049/3049`、E18 `141`、E20 `185`、E27 `1206` 0 异常、E29 `960` 0 异常、E41 `79` 例 0 分歧、E42 `120/120` & `198/198`、E45 `14/14`、E46 `20/20`） |
+| 覆盖清单 | `cd compiler && node tools/regress.ts --catalog` | **310 / 310 一致**（exit 0） |
+| 类型检查 | `cd compiler && npm run typecheck` & `npm --prefix tools run typecheck` | **tsc 0 错误** |
+| 文档断链 | `cd compiler && node tools/docs_audit.ts` | **0 断链** |
+| 影响扫描 | `node tools/impact_scan.ts`（对照 `origin/develop`） | 可比 7802 文件：预测外新增拒绝 **0**（43 个已预测只读历史探针/归档）、新增接受 **0**、其他诊断变化 65（58 个已预测历史探针 + 7 个既有 `E0106-N*` 负例诊断条数微调，仍报 `E0106` 且 E16 全绿） |
+| 常规档 fuzz | `cd compiler && node tools/fuzz.ts --n 3000 --seed 180747000` | 健全性缺陷 **0**（内存）/ **0**（类型）、审计缺陷 **0**、R5b **0** |
+| GC stress 档 fuzz | `cd compiler && node tools/fuzz.ts --n 3000 --seed 180747004 --gc-audit=stress` | 接受 339（干净 255）/ 拒绝 1697 / 456,210 步；健全性缺陷 **0**、审计缺陷 **0**、R5b **0**（注：前序种子 `180747001` 与 `180747003` 各检出 1 条 `origin/develop` 基线既有缺陷，均 1:1 复现验证并分别登记为 `D376`、`D377`） |
+| GC fault 档 fuzz | `cd compiler && node tools/fuzz.ts --n 3000 --seed 180747002 --gc-fault` | 接受 1415（干净 1200）/ 1.29M 步；健全性缺陷 **0**、审计缺陷 **0**、R5b **0** |
+
+（上述批次 fuzz 种子全部登记在批次文件 `docs/orchestrator/batches/B-20261204-p38-mut-slice/fuzz_seeds.json`，未碰全局 `docs/tests/fuzz_seeds.json`。）
+
+### 4. 撤回变异自验（全部 7 项，在导出副本 `/tmp/jenny_mut_p38` / `/tmp/jenny_mut_m6` 执行并已清理）
+
+| 变异 | 撤回点 | 执行门禁 | 翻红证据 |
+| :--- | :--- | :--- | :--- |
+| **M1（B1 / `D369`）** | `ownership_checker.ts` `bindingMatchesLoan` 恒返 `false` | `spec_corpus --strict` | exit=1：`E0106-N88`、`E0202-N106/N112/N114/N118/N123/N136..N142` 均缺诊断翻红 |
+| **M2（B2 / `D370`）** | `decl_check/{bounds,check,operators}.ts` 禁用 `isExclusiveViewType` 泛型实参检查 | `spec_corpus --strict` | exit=1：`E0515-N80..N85` 全部缺 `E0515` 翻红 |
+| **M3（C-B1）** | `ownership_checker.ts:2512` 禁用 `consumeInitBody` 对独占视图重借/后代回写的 `checkFrozen` | `spec_corpus --strict` | exit=1：`E0202-N112`、`E0202-N139` 缺 `E0202` 翻红 |
+| **M4（C-M2）** | `arena_rt.ts:293` 禁用 `activeSliceMuts` 反向求交判断 | `fuzz_ops_tests.ts`（E46） | exit=1：`19 passed, 1 failed`（`clash_at_get 期望 410，实得 20`） |
+| **M4b（`arena_elide`）** | `arena_elide.ts:1716,1733` 从 `isMut` 移除 `borrow_mut_slice` | `arena_elide_diff.ts`（E41） | exit=1：`❌ 分歧 e2e_p38_slice_get_mut_then_get_borrowed: OFF=err(ArenaError.Borrowed) vs ON=ok(10:i64)` |
+| **M5（E-M1）** | `ownership_checker.ts:2429` 跳过 `parseArenaGuardBind` 的 `E0203` 块寿命检查 | `spec_corpus --strict` | exit=1：`E0203-N47`、`E0203-N48`、`E0203-N49` 缺 `E0203` 翻红 |
+| **M6（`D371`）** | `gen.ts:4138` 禁用纯视图 `OwnExpr` 走 `rt.use` 分支（改回 `rt.take`） | `exec_tests.ts`（E20） | exit=1：`Violation [Error]: [READ_MOVED] 槽 m 已移交 @d371.jn:21:5` |
+
+### 5. 没做 / 交接
+
+- `formal/` Lean 形式化模型新增 `mut []T` 与 `IsExclusiveView` 谓词及 `FM2` 清零：按批次拆分交接给 **`P38-2`**。
+- 标准库 `std.slice` 实现（`split_first_mut`、`chunks_mut` 等）及 `std` 全仓应用 `mut []T`：按 `v3` 接口计划交接给后续 `std` 批次。
+- 两项新检出并登记的基线既有缺陷 `D376`、`D377`：与 `P-38` 根因独立，留待后续独立排期单修复。
+
+---
+
 ## 需留意事项（告知）
 
-1. **运行期文件真实路径与 `E46` 映射核实**：交接单与提案将参考运行期简称为 `jrt.ts` / `arena_rt.ts`，仓库真实路径为 `compiler/runtime/jrt.ts` 与 `compiler/runtime/arena_rt.ts`（配合 `compiler/src/backend/js/{gen,run,arena_emit,arena_elide}.ts`）；`regress.ts` 中 `E46` 对应 `compiler/tests/runtime/fuzz_ops_tests.ts`，实施期将按交接单要求把全部 18 类 `next/04 §4.2` 反向求交 `active_slice_muts` 运行期反例直接补入 `E46`（`fuzz_ops_tests.ts`）。
-2. **`impact-predict` 覆盖范围说明**：`impact_scan.ts` 对比的是全仓内容未修改的 `.jn`/`.jni`（含 `docs/tests/` 历史探针与 `library/archive/v2.0_std/`），已在基准 `d9edba98` 上实测 `checkFile` 预判全部 75 个 `expected_new_reject` 与 162 个 `expected_other_change`（历史证据文件本身保持只读不动）；活跃 `spec_corpus/` 与 `library/builtin/*.jni` 将随本单同批迁移。
-3. **`E42` 零漂移确认**：`P38-1` 不改动既有 `[]T` 的任何 15 槽谓词值，`E42`（`formal_diff.ts`）无需暂挂 `formal_lags` 豁免；新增 `mut []T` / `IsExclusiveView` 的 Lean 证明与向量同步留给 `P38-2`。
+1. **运行期文件真实路径与 `E46` 映射核实**：交接单与提案将参考运行期简称为 `jrt.ts` / `arena_rt.ts`，仓库真实路径为 `compiler/runtime/jrt.ts` 与 `compiler/runtime/arena_rt.ts`（配合 `compiler/src/backend/js/{gen,run,arena_emit,arena_elide}.ts`）；`regress.ts` 中 `E46` 对应 `compiler/tests/runtime/fuzz_ops_tests.ts`，全部 `next/04 §4.2` 反向求交 `active_slice_muts` 运行期反例已并入 `E46` #20。
+2. **`impact_scan` 7 个既有 `E0106-N*` 负例诊断条数微调**：`E0106-N39/N40/N47/N74/N82/N83/N86` 在新只读切片规则下仍稳定报 `E0106`（`spec_corpus --strict` 全部通过），仅诊断条目数略有变化（如新增/少一条伴生只读提示），属预期内无行为回退。
+3. **新登记 3 条台账**：
+   - `docs/ledger/formal.md` 新增 **`FM2`**（Lean 形式化模型暂缺 `mut []T` / `IsExclusiveView`，不挂 `formal_diff.gaps.json` 棘轮豁免，归 `P38-2` 清零）。
+   - `docs/ledger/compiler.md` 新登记两项实施期 `--gc-audit=stress` fuzz 检出的 `origin/develop` 基线既有缺陷（均已 1:1 在 `origin/develop` 独立复现，与 `P-38` 根因独立）：
+     - **`D376`**（🔴 Major，`seed=180747001`，`E0207-P38.jn` 变异 `val (c, d) = own tmp` 触发 `[UAF]`）。
+     - **`D377`**（🟡 Minor，`seed=180747003`，`W0308-N16.jn` 变异 `make_cb(own c)` 触发 `[GC_AUDIT_DANGLING_ROOT]`）。
+4. **`D371` 精确谓词口径**：`gen.ts#isViewExprType` 与 `gc_roots.ts` 对齐 `ownership_checker.ts#ownMoves`，仅对 `isViewType === "yes" && needsDropType === "no"` 走 `rt.use`（不移交、不清根）；同时含视图字段与 `gc` 字段的复合结构体（`ViewGc { s: []i64, g: gc Node }`）因 `NeedsDrop = yes` 仍正常走 `rt.take` + `emitClearRoot`，已在 `exec_tests.ts` #185 `--gc-audit=stress` 下锁死。
+5. **`gc_typeinfo.ts` 共享键**：`canonicalGcTypeKey` 对 `[]T` 与 `mut []T` 共享 `slice(...)` 键（两者同为 16B 胖指针且禁入 `gc`/`heap` 宿主）。
 
 ---
 

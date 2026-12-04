@@ -166,7 +166,7 @@ export function literalCompatCo(dc: DeclCheckCtx, want0: TypeExpr, fam: NonNulla
     }
   if (want.kind === "TypeNullable") return lift(literalCompatCo(dc, want.inner, fam), { kind: "NullLift", to: want });
   if (want.kind === "TypeSlice" || want.kind === "TypeArray" || want.kind === "TypeTuple" || want.kind === "TypeRef") {
-    return yes(fam === "string" && want.kind === "TypeSlice");
+    return yes(fam === "string" && want.kind === "TypeSlice" && !want.mutable);
   }
   if (want.kind === "TypeFn") return null;
   if (want.kind === "TypeDyn") {

@@ -1,0 +1,9 @@
+// case: E0203-N61
+// spec: core/03 §3.1（P-38 Q4=A）：struct 字段禁放独占视图 mut []T，报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+struct Bad {
+  s: mut []i64,
+}

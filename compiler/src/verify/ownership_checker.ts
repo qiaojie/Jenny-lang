@@ -68,6 +68,7 @@ import {
   hasUnknown,
   resolveBoundMethodSig,
   isAssocProjName,
+  isExclusiveViewCore,
   isView,
   named,
   peelNullable,
@@ -81,22 +82,16 @@ import {
   type Storage,
 } from "./borrow_cfg/types.ts";
 import {
-  ARENA_MSLICE_PREFIX,
   ARENA_TOK_PREFIX,
   E0322,
   E0325,
   E0328,
-  W0306,
   collectMovedOutLocalArenas,
-  emitArenaMutSlicePassForbidden,
-  emitArenaMutSliceReadonlyView,
   emitArenaTrivialBorrowForbidden,
   emitArenaViewEscape,
   emitLocalArenaEscapeIfUnmoved,
-  isArenaMutSliceOrigin,
   isArenaPtrType,
   isArenaTokOrigin,
-  makeFreshArenaMutSliceTok,
   makeFreshArenaTok,
   parseArenaGuardBind,
   r4LocalSourcesOfExpr,
@@ -104,6 +99,7 @@ import {
   type ArenaDomainSource,
   type R4LocalArena,
 } from "./arena/index.ts";
+import { GC_REF, GC_WEAK } from "./gc/gc_ownership.ts";
 
 
 export type SemaCode =
@@ -141,9 +137,9 @@ export interface SemaDiagnostic {
 }
 
 const FIX: Record<SemaCode, string> = {
-  E0106_READONLY_PARAM_MUTATION: "只读借用或只读视图不能改。形参改成 mut，调用处写 f(mut x)；本地绑定用 var；或先复制成拥有值（如 Vec）再写。",
+  E0106_READONLY_PARAM_MUTATION: "只读借用或只读视图（如 `[]T`）不能改。需要写切片元素请用 `mut []T` / `.as_mut_slice()`；普通形参改成 `mut` 并在调用处写 `f(mut x)`；本地重绑用 `var`；若命中独占视图借用期禁读，请将独占视图放入内层块 `{ ... }`。",
   E0201_USE_AFTER_OWN: "该绑定已经 own 移交。请删掉这次使用，或在使用前重新赋值。",
-  E0202_VIEW_INVALIDATION: "该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut 出借、禁 own / drop。让视图的生命先结束，或改用拥有值。",
+  E0202_VIEW_INVALIDATION: "该位置被存活的视图或借用绑定冻结，冻结期禁写、禁 mut / 独占出借、禁 own / drop。将视图或独占切片放入内层块 `{ ... }` 让其提前结束，或改用拥有值。",
   E0203_VIEW_STRUCT_ESCAPE: "视图不得进入比其来源更长寿的位置（堆、容器、更长寿绑定、mut 去向只能收 In / Static）。改用拥有值（String / Vec<T>），或在调用点先取视图再传入。",
   E0205_STACK_CLOSURE_ESCAPE: "含借用捕获的栈闭包不得离开本次调用：不得返回、存入堆或更长寿绑定。去掉捕获（零捕获闭包可直接返回），或改用拥有值。",
   E0207_LOCAL_VIEW_RETURN_ESCAPE: "返回视图的来源不能是本函数局部、own 形参或语句级临时值。改为返回拥有值（String），或让视图直接来自签名上可返回的形参。",
@@ -158,7 +154,7 @@ const FIX: Record<SemaCode, string> = {
   E0221_DROP_NOTHING_TO_RELEASE: "drop 只收 NeedsDrop 值。TrivialCopy 与视图没有要释放的所有权，删掉这条 drop。",
   E0225_COPY_CAPTURE_NOT_COPYABLE: "copy 捕获只收 TrivialCopy / SharedValue 值（视图不算）。改用默认借用捕获 [x]、own 捕获，或在闭包外先取可拷贝的副本。",
   E0226_DROP_HOOK_ON_VIEW_TYPE: "视图类型不得定义 drop 钩子——视图没有自己的资源要释放。把字段换成拥有值类型（如 String）。",
-  E0325_ARENA_BORROW_OF_TRIVIAL: "平凡 arena 对象不支持取内联数组视图或借用；整段可写 arena 切片（`s.get_mut()?` 及派生 `[]T`）禁以 `mut` 交出，改传 `arena(mut) []T` 或对单元素 `m[i]` 做 `mut` 借用（next/04 §4.2、§6.6）。",
+  E0325_ARENA_BORROW_OF_TRIVIAL: "平凡 arena 对象不支持取内联数组视图或借用（next/04 §4.2）；需要按段借用请改用 `arena []T` / `arena(mut) []T`。",
   E0328_ARENA_VIEW_ESCAPES_CALL: "从 arena 借用绑定（`get()` / `get_mut()`）派生的视图是局部令牌，不能经 `return` 或 `mut` 去向逃出所在函数；请返回 `arena T` / `arena str` / `arena []T` 胖指针或复制为拥有值（next/04 §4.2）。",
   E0227_RCHECK_GUARD_ESCAPES_FENCE: "`rcheck` 产出的普通对象 guard（以及装着它的结构体 / 元组 / 枚举 / 数组、捕获它的闭包）不能离开围栏：不能 `return`、存入围栏外的位置、经 `own` 实参交给被调函数（含管道左端、`own self` 接收者），`@safe` 不豁免（next/05 §5.2）。只在围栏内使用；需要跨函数或入容器持有时改用 `handle T`。",
   W0203_REDUNDANT_OWN: "去掉 own：`own` 只用来从具名位置移走 NeedsDrop 的值（或未定泛型 T）；TrivialCopy、视图、临时值按值传递，多写的 own 是空操作，位置照常可用。",
@@ -216,15 +212,25 @@ interface LoopExits {
   ownIter: { readonly ty: TypeExpr | null } | null;
 }
 
-/** C3.3 同根预约域：嵌套调用经 parent 链向上可见外层借用（core/02 §5） */
+/** P-38 规则 0 统一祖先冲突原则：结构化预约条目 */
+interface ReserveEntry {
+  readonly mode: "mut" | "read" | "reservedMut";
+  /** 具名绑定身份 `${name}@${seq}`（无绑定临时视图如 `v.as_mut_slice()` 为 null） */
+  readonly bindKey: string | null;
+  /** 若为具名 IsExclusiveView 绑定，记其活跃代际自锁令牌 `loan:${name}@${seq}#${gen}` */
+  readonly loanSelf: ReadonlySet<string>;
+  /** 该实参/分量的 Loan 令牌集（含重借祖先链，不含自身 loanSelf） */
+  readonly loans: ReadonlySet<string>;
+  /** 无绑定临时视图的直接存储根/接收者绑定键（如 `v.as_mut_slice()` 的 `v@0`、`m.slice_mut(...)` 的 `m@1`） */
+  readonly tempOrigins: ReadonlySet<string>;
+  /** 视图实参/分量的底层 Origin 绑定键（仅与另一方的 bindKey 判交，用于挡 `{ w: own w, o: own a / mut a }`，不误伤拆分兄弟 `g(l, r)`） */
+  readonly originKeys: ReadonlySet<string>;
+}
+
+/** C3.3 + P-38 同根预约域：嵌套调用经 parent 链向上可见外层借用（core/02 §5、P-38 §3.3 规则 0） */
 interface CallReserve {
-  /** mut 形参实参的全借用：挡一切同根借用 */
-  mut: Set<string>;
-  /** 只读借用：挡 mut / own */
-  read: Set<string>;
-  /** 接收者 mut 预订（两阶段）：挡 mut / own 与存活视图读，放行瞬时读 */
-  reservedMut: Set<string>;
-  parent: CallReserve | null;
+  readonly entries: ReserveEntry[];
+  readonly parent: CallReserve | null;
 }
 
 /** 分支值的去向（`checkBranch` 的参数，见 `checkStmts`） */
@@ -246,11 +252,21 @@ interface Binding {
   ty: CoreType | null;
   /** 视图源令牌集；非视图绑定为空集 */
   origin: Set<string>;
+  /** P-38 借链轨（Loan）：本绑定重借自哪些独占视图绑定（格式 `loan:<name>@<seq>#<gen>`），不参与 E0203/E0207 逃逸判定 */
+  loan: Set<string>;
+  /** P-38 重赋值代际计数器（规则 3 #4/#5 递增，使旧代际 loan 令牌过期） */
+  loanGen: number;
+  /** P-38 当前仍可能有效的代际集合（直通赋值强替换为 `{loanGen}`，条件分支合流取并集以保声音性） */
+  activeGens: Set<number>;
   /**
    * 宿主锁令牌集（借用绑定 / 窄化绑定专属，core/02 §4.1、§4.3 F8）：
    * 与 origin 分离——锁只冻结宿主位置，不随绑定本身的去向流动。
    */
   lockSrc: Set<string>;
+  /** P-38：闭包捕获了 `mut` 或 `IsExclusiveView` 绑定时为 true，存活期对被捕获绑定施加 `MutBorrowed`（双向禁读/写） */
+  holdsExclusiveLoan?: boolean;
+  /** P-38：同一解构语句的宿主节点引用，用于避免同次解构的兄弟绑定互相误判冻结 */
+  destructHost?: BcExpr;
   isParam: boolean;
   /** 顶层 static / @tls static 只读非拥有绑定（设计卡 FC-7，Q4 结构修复：进作用域表统一消费，不触发 E0212 隐式捕获） */
   isStatic?: true;
@@ -325,18 +341,14 @@ function builtinContainerHost(t: TypeExpr | null): string | null {
   return k === "Vec" || k === "SlotBuf" ? k : null;
 }
 
-/** 每函数 FlowImpl：形参令牌 → ret / mut 去向（K1 §5，C3.5 落地产物序列化） */
+/** 每函数 FlowImpl：形参令牌 → ret / mut 去向，以及 P-38 重借边（K1 §5，C3.5 落地产物序列化 version 2） */
 export interface FlowImpl {
   ret: Set<string>;
   dests: Map<string, Set<string>>;
-  /** 设计卡 FC-4：随 ret 同步登记带 `!ro` 只读标记的边，防跨函数包装洗白 `as_bytes()` / S4 复合值视图字段 */
-  retRo?: Set<string>;
-  /** 设计卡 FC-4：随 dests 同步登记带 `!ro` 只读标记的边 */
-  destsRo?: Map<string, Set<string>>;
-  /** P37 / D335：随 ret 同步登记带 `!ef`（elemFrozen）标记的边，防跨函数包装洗白单元素下标派生视图 */
-  retEf?: Set<string>;
-  /** P37 / D335：随 dests 同步登记带 `!ef`（elemFrozen）标记的边 */
-  destsEf?: Map<string, Set<string>>;
+  /** P-38：返回值重借了哪些视图形参（形参名集合，涵盖所有视图形参含 `[]T`/`str`/`dyn`/`mut []T`/`mut dyn`） */
+  reborrowRet?: Set<string>;
+  /** P-38：mut / 独占视图形参去向重借了哪些视图形参 */
+  reborrowDests?: Map<string, Set<string>>;
 }
 
 interface Place {
@@ -403,8 +415,8 @@ class Checker {
   private viewParams: ReadonlySet<string> = new Set();
   private curImpl: FlowImpl | null = null;
   private legalRet: ReadonlySet<string> = new Set();
-  /** S2.1b-2 O2：branch 臂尾表达式在其作用域内算出的来源（键为尾表达式节点） */
-  private armOrg = new Map<BcExpr, { org: Set<string>; guards: GuardSrc[] }>();
+  /** S2.1b-2 O2 + P-38：branch 臂尾表达式在其作用域内算出的来源与借链（键为尾表达式节点） */
+  private armOrg = new Map<BcExpr, { org: Set<string>; loan: Set<string>; guards: GuardSrc[] }>();
   private seqCounter = 0;
   /** 当前语句里，带 drop 钩子且 Origin 非空的临时值冻结的来源根。语句结束弹出。 */
   private stmtHooks: { name: string; seq: number; param: boolean }[] = [];
@@ -681,19 +693,49 @@ class Checker {
     }
   }
 
-  /** S2.3-1a：表达式是否为“整段”可写 arena 切片位置（含 `m = s.get_mut()?` 及派生子切片/重绑定，不含单元素下标 `m[i]`） */
-  private isWholeArenaMutSlice(e: BcExpr): boolean {
-    let cur: BcExpr = e;
-    while (cur.kind === "unwrap" || cur.kind === "deref") cur = cur.inner;
-    // 单元素下标 `m[i]`（非区间切片 `m[i..j]`）及其字段 `m[i].f` 是单元素可写借用，合法放行
-    if (cur.kind === "field") return false;
-    if (cur.kind === "index") {
-      const idx0 = cur.index.kind === "seq" && cur.index.exprs.length === 1 ? cur.index.exprs[0]! : cur.index;
-      const isRange = idx0.kind === "struct" && (idx0.typeName === "Range" || idx0.typeName === "RangeInclusive");
-      if (!isRange) return false;
-    }
-    const { org } = this.originSet(cur, false);
-    return [...org].some(isArenaMutSliceOrigin);
+  /** P-38 借链令牌构造与解析（携带全局唯一 Binding.seq 与代际 gen，防止内外层影蔽串号） */
+  private loanTok(name: string, seq: number, gen: number): string {
+    return `loan:${name}@${seq}#${gen}`;
+  }
+
+  private parseLoanTok(t: string): { readonly name: string; readonly seq: number; readonly gen: number } | null {
+    if (!t.startsWith("loan:")) return null;
+    const rest = t.slice(5);
+    const hash = rest.lastIndexOf("#");
+    if (hash < 0) return null;
+    const head = rest.slice(0, hash);
+    const at = head.lastIndexOf("@");
+    if (at < 0) return null;
+    const seq = Number(head.slice(at + 1));
+    const gen = Number(rest.slice(hash + 1));
+    if (!Number.isFinite(seq) || !Number.isFinite(gen)) return null;
+    return { name: head.slice(0, at), seq, gen };
+  }
+
+  private bindingLoanSelf(b: Binding): string[] {
+    return [...b.activeGens].map((g) => this.loanTok(b.name, b.seq, g));
+  }
+
+  private isExclusiveBinding(b: Binding): boolean {
+    return isExclusiveViewCore(b.ty) || b.holdsExclusiveLoan === true;
+  }
+
+  private bindingMatchesLoan(b: Binding, t: string): boolean {
+    const inf = this.parseLoanTok(t);
+    return inf !== null && inf.name === b.name && inf.seq === b.seq && b.activeGens.has(inf.gen);
+  }
+
+  /** P-38：`mut []T` 的独占/写入内建方法（`swap`/`slice_mut`/`split_at_mut`/`index_mut_place` 等），其余如 `len`/`as_slice`/`slice`/`get` 属只读方法 */
+  private isMutSliceExclusiveBuiltin(
+    call: Extract<BcExpr, { kind: "call" }>,
+    hit: ReturnType<typeof builtinSig>,
+  ): boolean {
+    if (hit === null || hit.builtin === null || call.callee.kind !== "field") return false;
+    const selfTy = hit.builtin.sig.params[0]?.ty;
+    if (selfTy === undefined || selfTy === null || selfTy.kind !== "slice" || selfTy.mutable !== true) return false;
+    const nm = call.callee.name;
+    if (nm === "swap" || nm === "index_mut_place" || nm === "slice_mut" || nm === "split_at_mut") return true;
+    return isExclusiveViewCore(hit.builtin.sig.ret);
   }
 
   private viewScope(): ViewScope {
@@ -760,16 +802,7 @@ class Checker {
     if (this.isViewTy(ty)) {
       const saved = this.erasing;
       this.erasing = e;
-      if (this.isCompositeViewHolder(ty)) {
-        // 复合值（如 `var r: Rc = Rc { s: a.as_slice(), n: 0 }`）擦除为 `dyn` / `mut dyn` 时，
-        // dyn 指向复合宿主 r 本身（由 PlaceRoot(r) 决定 r 是否可写）；其内层视图字段的 Origin 仅用于逃逸与冻结跟踪，
-        // 剥离 `!ro` 但保留 `!ef`（elemFrozen），避免误判宿主写权同时不洗白元素冻结
-        const sub = new Set<string>();
-        this.originOf(e, sub);
-        for (const t of sub) out.add(this.stripRoKeepEf(t));
-      } else {
-        this.originOf(e, out);
-      }
+      this.originOf(e, out);
       this.erasing = saved;
     }
     return true;
@@ -852,15 +885,6 @@ class Checker {
     this.err(E0212, span, `闭包体引用了未列入捕获清单的外层绑定 ${name}（隐式捕获禁止，next/00 §6.1）`);
   }
 
-  /** 表达式是否为内建 `Vec<T>` / `[N]T` 的 `.as_mut_slice()` 调用（P37 Q1=1A） */
-  private isBuiltinAsMutSliceCall(e: BcExpr): e is Extract<BcExpr, { kind: "call" }> & { readonly callee: Extract<BcExpr, { kind: "field" }> } {
-    if (e.kind !== "call" || e.callee.kind !== "field" || e.callee.name !== "as_mut_slice" || e.args.length !== 0) return false;
-    const hit = builtinSig(this.model, e, this.env);
-    if (hit === null || hit.builtin === null) return false;
-    const selfTy = hit.builtin.sig.params[0]?.ty;
-    return selfTy !== undefined && selfTy !== null && (selfTy.kind === "array" || (selfTy.kind === "name" && selfTy.name === "Vec"));
-  }
-
   /** 表达式是否为内建 `Vec<T>` / `[N]T` 的 `.as_slice()` 调用（AF1 修复建议用） */
   private isBuiltinAsSliceCall(e: BcExpr): boolean {
     if (e.kind !== "call" || e.callee.kind !== "field" || e.callee.name !== "as_slice" || e.args.length !== 0) return false;
@@ -870,7 +894,7 @@ class Checker {
     return selfTy !== undefined && selfTy !== null && (selfTy.kind === "array" || (selfTy.kind === "name" && selfTy.name === "Vec"));
   }
 
-  /** 是否为非区间、非用户算符的单元素下标表达式，且目标类型为切片 `[]T` */
+  /** 是否为非区间、非用户算符的单元素下标表达式，且目标类型为切片 `[]T` / `mut []T` */
   private isSingleSliceIndex(e: BcExpr): boolean {
     if (e.kind !== "index" || this.isRangeIndex(e) || this.indexOpCall(e) !== null) return false;
     const tt = this.tyOf(e.target);
@@ -892,20 +916,7 @@ class Checker {
     }
   }
 
-  /** 投影链中是否穿过任意单元素下标（切片或拥有容器） */
-  private hasSingleIndexInChain(e: BcExpr): boolean {
-    let cur = e;
-    for (;;) {
-      if (cur.kind === "field") cur = cur.target;
-      else if (cur.kind === "unwrap" || cur.kind === "deref") cur = cur.inner;
-      else if (cur.kind === "index") {
-        if (!this.isRangeIndex(cur) && this.indexOpCall(cur) === null) return true;
-        return false;
-      } else return false;
-    }
-  }
-
-  private rootPath(e: BcExpr, allowAsMutSlice = false): Place | null {
+  private rootPath(e: BcExpr): Place | null {
     const fields: string[] = [];
     let indexed = false;
     let cur = e;
@@ -919,10 +930,6 @@ class Checker {
         cur = cur.target;
       } else if (cur.kind === "unwrap" || cur.kind === "deref") {
         cur = cur.inner; // P-28：`*e` 的位置就是 `e` 的位置（路径透明，和 `unwrap` 一样）
-      } else if (allowAsMutSlice && this.isBuiltinAsMutSliceCall(cur)) {
-        // P37 Q1=1A：在 mut 实参 / mut self / 预约 / 冻结入口穿透 `(Vec | [N]T).as_mut_slice()` 至宿主位置
-        indexed = true;
-        cur = cur.callee.target;
       } else break;
     }
     if (cur.kind === "ident" || cur.kind === "self") {
@@ -1009,7 +1016,10 @@ class Checker {
       mayLive: true,
       dropSrc: { ty: p.srcTy ?? null, path: [], span: p.span },
       ty: p.ty,
-      origin: view ? new Set([this.isCompositeViewHolder(p.ty) ? `in:${p.name}@${seq}!ro` : `in:${p.name}@${seq}`]) : new Set(),
+      origin: view ? new Set([`in:${p.name}@${seq}`]) : new Set(),
+      loan: new Set(),
+      loanGen: 0,
+      activeGens: new Set([0]),
       lockSrc: new Set(),
       isParam: true,
       mode: p.mode ?? (mutDyn ? "mut" : null),
@@ -1066,6 +1076,9 @@ class Checker {
           dropSrc: { ty: null, path: [], span: fn.span },
           ty,
           origin: new Set(["static"]),
+          loan: new Set(),
+          loanGen: 0,
+          activeGens: new Set([0]),
           lockSrc: new Set(),
           isParam: false,
           isStatic: true,
@@ -1106,23 +1119,24 @@ class Checker {
    * 语句）；`value`：值被使用（绑定、实参、作为外层分支的臂尾等，不因自己处在表达式语句位而算丢弃）；`ret`：值经 return 流出
    * （块出口命中由返回视图溯源报 E0207，core/03 §3.3）。臂尾是分支时随外层传递（`tailDest`）。
    */
-  private checkStmts(stmts: readonly BcStmt[], tailDest?: BranchDest): void {
+  private checkStmts(stmts: readonly BcStmt[], tailDest?: BranchDest, tailExpectedTy: CoreType | null = null): void {
     for (let i = 0; i < stmts.length; i++) {
       if (this.flow !== "fall") return;
-      this.checkStmt(stmts[i]!, i === stmts.length - 1 ? tailDest : undefined);
+      const isLast = i === stmts.length - 1;
+      this.checkStmt(stmts[i]!, isLast ? tailDest : undefined, isLast ? tailExpectedTy : null);
     }
   }
 
-  private checkBlock(stmts: readonly BcStmt[], tailDest?: BranchDest): void {
+  private checkBlock(stmts: readonly BcStmt[], tailDest?: BranchDest, tailExpectedTy: CoreType | null = null): void {
     this.stack.push([]);
-    this.checkStmts(stmts, tailDest);
+    this.checkStmts(stmts, tailDest, tailExpectedTy);
     if (this.flow !== "return") this.dropFrame(this.stack.length - 1);
     // S2.1b-2 O2（验收 B1）：块尾表达式的来源在块作用域弹出前算出并记忆——
     // 臂内 `val t` 绑定在本帧内可查，否则溯源只看到 {unknown}（误报）
     const last = stmts[stmts.length - 1];
     if (last !== undefined && last.kind === "expr") {
       const le = last.expr;
-      this.armOrg.set(le, { org: this.originSet(le, true).org, guards: this.tailGuards(le) });
+      this.armOrg.set(le, { org: this.originSet(le, true).org, loan: this.loanSet(le), guards: this.tailGuards(le) });
     }
     this.stack.pop();
   }
@@ -1132,6 +1146,8 @@ class Checker {
       frame.map((b) => ({
         ...b,
         origin: new Set(b.origin),
+        loan: new Set(b.loan),
+        activeGens: new Set(b.activeGens),
         lockSrc: new Set(b.lockSrc),
         ...(b.movedFields !== undefined ? { movedFields: new Set(b.movedFields) } : {}),
       })),
@@ -1383,12 +1399,23 @@ class Checker {
         const movedFields = new Set<string>();
         for (const alt of alts) for (const f of alt[i]?.[j]?.movedFields ?? []) movedFields.add(f);
         if (movedFields.size > 0) slot.movedFields = movedFields;
-        // 视图源按 may 并集汇合（任一路径写入都计入）
+        // 视图源与借链按 may 并集汇合（任一路径写入都计入；activeGens 取并集保声音性）
         const u = new Set<string>();
+        const ul = new Set<string>();
+        const ug = new Set<number>();
+        let maxGen = slot.loanGen;
         for (const alt of alts) {
-          for (const t of alt[i]?.[j]?.origin ?? []) u.add(t);
+          const ab = alt[i]?.[j];
+          if (ab === undefined) continue;
+          for (const t of ab.origin) u.add(t);
+          for (const lt of ab.loan) ul.add(lt);
+          for (const g of ab.activeGens) ug.add(g);
+          if (ab.loanGen > maxGen) maxGen = ab.loanGen;
         }
         slot.origin = u;
+        slot.loan = ul;
+        slot.loanGen = maxGen;
+        if (ug.size > 0) slot.activeGens = ug;
         // guard 来源按 may 并集汇合（任一路径装进去的 guard 都可能还活着，结构设计卡 §2.5 第 4 条）
         const gs = alts.map((alt) => alt[i]?.[j]?.guardSrc).filter((g): g is readonly GuardSrc[] => g !== undefined);
         if (gs.length > 0) slot.guardSrc = dedupGuardSrc(gs.flat());
@@ -1396,13 +1423,13 @@ class Checker {
     }
   }
 
-  private checkBranch(e: Extract<BcExpr, { kind: "branch" }>, dest: BranchDest): void {
+  private checkBranch(e: Extract<BcExpr, { kind: "branch" }>, dest: BranchDest, expectedTy: CoreType | null = null): void {
     // 逻辑短路 `&&` / `||` 的右臂不是产值槽（`&&` 链含 `is own` 降出的被测宿主），强制按 discard 核对且不记 D133 临时透传（设计卡 FC-6）
     const isLogicBin = e.src?.kind === "BinaryExpr" && (e.src.op === "&&" || e.src.op === "||");
     const effDest: BranchDest = isLogicBin ? "discard" : (e.valueFromCond === true && dest === "discard" ? "value" : dest);
     if (e.valueFromCond === true) {
       // `catch` 成功边解包 `T ! E`（决策 Q1 选 A，设计卡 FC-3）：无论是否位于 return，具名 UniqueMove 均须显式 own
-      this.evalProducedValue(e.cond);
+      this.evalProducedValue(e.cond, expectedTy);
       if (effDest === "ret" && this.curFn !== null) {
         emitLocalArenaEscapeIfUnmoved(this.arenaEmit, e.cond.span, "return", this.r4LocalsOf(e.cond), this.movedOutLocalArenas);
       }
@@ -1427,11 +1454,11 @@ class Checker {
       const tail = armTailExpr(arm);
       // 非丢弃去向统一沿块/臂下传至末条臂尾表达式，由单一入口按 value / ret / raise 消费（设计卡 FC-1 / FC-2）
       const armStart = this.seqCounter;
-      this.checkStmts(arm, discarded ? undefined : effDest);
+      this.checkStmts(arm, discarded ? undefined : effDest, discarded ? null : expectedTy);
       // S2.1b-2 O2：臂尾来源在臂作用域存活时计算并记忆（臂内绑定、模式绑定）；
       // 块形态臂在 checkBlock 内已记过（作用域更深），不覆盖
       if (tail !== null && !this.armOrg.has(tail)) {
-        this.armOrg.set(tail, { org: this.originSet(tail, true).org, guards: this.tailGuards(tail) });
+        this.armOrg.set(tail, { org: this.originSet(tail, true).org, loan: this.loanSet(tail), guards: this.tailGuards(tail) });
       }
       if (tail !== null && !discarded && this.flow === "fall") this.blockExit(tail, armStart, toRet);
       if (this.flow === "fall") normal.push(this.stack);
@@ -1631,7 +1658,7 @@ class Checker {
           const now = edge[i]?.[j];
           if (was === undefined || now === undefined) continue;
           if (was.state !== "alive" || now.state !== "moved") continue;
-          if (!was.owned || was.storage === "trivial") continue;
+          if ((!was.owned || was.storage === "trivial") && !isExclusiveViewCore(was.ty)) continue;
           if (!reported.has(was.name)) {
             reported.add(was.name);
             this.err(E0201, span, `循环回边上看见 ${was.name} 已移交。下一次迭代还会用到它`);
@@ -1665,19 +1692,19 @@ class Checker {
     this.loops = savedLoops;
   }
 
-  private checkStmt(st: BcStmt, tailDest?: BranchDest): void {
+  private checkStmt(st: BcStmt, tailDest?: BranchDest, tailExpectedTy: CoreType | null = null): void {
     this.stmtHookMarks.push(this.stmtHooks.length);
     const tmpMark = this.tmps.length;
-    this.checkStmtBody(st, tailDest);
+    this.checkStmtBody(st, tailDest, tailExpectedTy);
     this.settleTemps(tmpMark);
     const mark = this.stmtHookMarks.pop();
     if (mark !== undefined) this.stmtHooks.length = mark;
   }
 
-  private checkStmtBody(st: BcStmt, tailDest?: BranchDest): void {
+  private checkStmtBody(st: BcStmt, tailDest?: BranchDest, tailExpectedTy: CoreType | null = null): void {
     switch (st.kind) {
       case "block":
-        this.checkBlock(st.stmts, tailDest);
+        this.checkBlock(st.stmts, tailDest, tailExpectedTy);
         break;
       case "fence":
         // `rcheck` 围栏是词法块（next/00 §2.2 第 5 条）：在当前栈上压一层普通块帧，块内对外层绑定的移交、drop、
@@ -1686,7 +1713,7 @@ class Checker {
           const rootSeqs = new Map<string, number>();
           for (const n of st.names) { const r = this.lookup(n); if (r !== null) rootSeqs.set(n, r.seq); }
           this.fences.push({ startSeq: this.seqCounter, rootSeqs });
-          try { this.checkBlock(st.body, tailDest); } finally { this.fences.pop(); }
+          try { this.checkBlock(st.body, tailDest, tailExpectedTy); } finally { this.fences.pop(); }
         }
         break;
       case "bind":
@@ -1719,9 +1746,9 @@ class Checker {
         this.jumpLoop("continue", st.label, st.span);
         break;
       case "expr":
-        if (tailDest === "value") this.evalProducedValue(st.expr);
+        if (tailDest === "value") this.evalProducedValue(st.expr, tailExpectedTy);
         else if (tailDest === "ret" || tailDest === "raise") this.checkReturnArmTail(st.expr, tailDest === "raise");
-        else if (st.produced === true) this.checkExpr(st.expr, "value");
+        else if (st.produced === true) this.checkExpr(st.expr, "value", tailExpectedTy);
         else this.checkExpr(st.expr, "discard");
         // 返回 `never` 的调用是原子终止语句（next/00 §2.2 第 1 条）：含非丢弃壳臂尾在内的全部去向均生效，
         // 避免产值/返回壳臂尾的发散调用丢失不可达判定
@@ -1763,15 +1790,22 @@ class Checker {
       // init 是 opaque 占位；borrow 建非拥有绑定，consume 建拥有绑定。
       const ty = this.borrowTy(st);
       if (ty === null && st.ty === null) { this.unknownSites++; skip("borrow-bind", "capability", `${st.name}@${st.span.startLine}`); }
-      // 视图载荷的借用绑定经宿主溯源：形参宿主记 In，局部视图宿主并入其 Origin
-      // （core/02 §4.6 / core/03 §2；宿主临时值的 Live 覆盖整个模式语句，不查 Temp）
+      // 视图载荷的借用绑定经宿主溯源：形参宿主记 In，局部视图宿主并入其 Origin；
+      // P-38：元组字面量解构取对应分量溯源，并同步提取 Loan 轨（不再使用 !ro / !ef）
+      const subHost =
+        st.host !== null &&
+        st.host.kind === "struct" &&
+        st.sel !== null &&
+        st.sel.length === 1 &&
+        st.sel[0]?.kind === "tupleIndex" &&
+        st.host.fields[st.sel[0].index] !== undefined
+          ? st.host.fields[st.sel[0].index]!
+          : st.host;
       const origin = new Set<string>();
-      if (this.isViewTy(ty) && st.host !== null) {
-        const sub = new Set<string>();
-        this.originOf(st.host, sub, true);
-        // S4 选项 a（第 0 步补充 1）：宿主或绑定本身是复合值视图宿主（结构体/枚举/元组/数组/可空）时，取出/解构的视图一律标 `!ro`
-        const ro = this.isCompositeViewHolder(ty) || this.isCompositeViewHolder(this.tyOf(st.host));
-        for (const t of sub) origin.add(ro ? this.markRo(t) : t);
+      const loan = new Set<string>();
+      if (this.isViewTy(ty) && subHost !== null) {
+        this.originOf(subHost, origin, true);
+        for (const lt of this.loanSet(subHost)) loan.add(lt);
       }
       // 宿主锁（core/02 §4.1–§4.4）：借用绑定存活期宿主锁定。
       // for 元素（含 for (a, b) in v 的 [elem, tupleIndex]）/ 窄化（sel whole）锁全宿主；模式载荷仅 UniqueMove 锁（§4.1 表）；
@@ -1779,6 +1813,16 @@ class Checker {
       const firstSel = st.sel !== null && st.sel.length > 0 ? st.sel[0]?.kind : null;
       const seg0 = st.sel !== null && st.sel.length === 1 ? st.sel[0]?.kind : null;
       const storage = this.classify(ty);
+      if (st.borrow === "borrow" && firstSel === "elem" && st.host !== null) {
+        for (const lt of this.loanSet(st.host)) loan.add(lt);
+        if (st.host.kind === "call" && st.host.callee.kind === "field") {
+          for (const lt of this.loanSet(st.host.callee.target)) loan.add(lt);
+        }
+      }
+      // P-38 规则 3 #16：从存活宿主窄化/解构出独占视图绑定（如 `if opt is some(m)` / `val (l, r) = t`）要求宿主 Alive（跳过同次解构的兄弟绑定）
+      if (st.borrow === "borrow" && isExclusiveViewCore(ty) && subHost !== null && this.rootPath(subHost) !== null) {
+        this.checkFrozen(subHost, st.span, "独占视图解构", st.host ?? undefined);
+      }
       // P-29 / Q1=B（core/02 §4.3）：同一解构模式中已有 own 绑定将宿主整体置 Moved，非 own 的 UniqueMove 兄弟分量统一报 E0201
       if (st.borrow === "borrow" && st.hostConsumed === true && storage === "unique") {
         this.err(
@@ -1811,13 +1855,13 @@ class Checker {
       stampArenaGuardOrigin(origin, st.name, seq);
       // D361（core/02 §4.2 第 3 条、§4.7、core/03 §3.4，设计卡 FC-7）：val 解构与 guard is 绑定存活超当前语句，禁止从 Temp_stmt 借用或派生视图
       if (st.borrow === "borrow" && st.outlivesStmt === true) {
-        if (storage === "unique" && this.placeRootsOrTemp(st.host).some((t) => this.stripTokFlags(t) === "temp")) {
+        if (storage === "unique" && this.placeRootsOrTemp(st.host).some((t) => t === "temp")) {
           this.err(
             E0207,
             st.span,
             `借用绑定 ${st.name} 来自语句级临时对象，分号处即销毁；改用 own ${st.name} 移交所有权（如 val (own ${st.name}, ...) = ...），或先将宿主绑定到局部变量（val tmp = ...）再解构`,
           );
-        } else if (this.isViewTy(ty) && [...origin].some((t) => this.stripTokFlags(t) === "temp")) {
+        } else if (this.isViewTy(ty) && origin.has("temp")) {
           this.err(
             E0207,
             st.span,
@@ -1826,12 +1870,6 @@ class Checker {
         }
       }
       const lockSrc = needLock ? this.hostLockTokens(st.host) : new Set<string>();
-      // P37 / D335（core/02 §4.3 + §4.4）：`for` 元素借用锁定整个宿主并进入 elemFrozen，防止循环期内经别名切片写元素
-      if (st.borrow === "borrow" && firstSel === "elem" && lockSrc.size > 0) {
-        const stamped = [...lockSrc].map((t) => this.markElemFrozen(t));
-        lockSrc.clear();
-        for (const t of stamped) lockSrc.add(t);
-      }
       frame.push({
         name: st.name,
         mutable: st.borrow === "consume",
@@ -1844,7 +1882,11 @@ class Checker {
           : { ty: this.reachTy(st.host), path: st.sel ?? [], span: st.span },
         ty,
         origin,
+        loan,
+        loanGen: 0,
+        activeGens: new Set([0]),
         lockSrc,
+        destructHost: st.host,
         isParam: false,
         mode: null,
         seq,
@@ -1900,15 +1942,17 @@ class Checker {
     }
     if (ty === null && st.ty === null) { this.unknownSites++; skip("bind-type", "capability", `${st.name}@${st.span.startLine}`); }
     const origin = new Set<string>();
+    const loan = new Set<string>();
     const seq = this.seqCounter++;
+    const holdsExclLoan = this.exprHoldsExclusiveLoan(st.init);
     if (this.isViewTy(ty)) {
       const { org, via } = this.originSet(st.init, false);
-      const ro = this.isCompositeViewHolder(ty);
-      for (const t of org) origin.add(ro ? this.markRo(t) : t);
+      for (const t of org) origin.add(t);
+      for (const lt of this.loanSet(st.init)) loan.add(lt);
       stampArenaGuardOrigin(origin, st.name, seq);
-      // 语句级临时值不得越过本语句进入绑定（core/03 §3.4；令牌经 stripTokFlags 统一比对）
-      if ([...origin].some((t) => this.stripTokFlags(t) === "temp")) {
-        const note = [...via].some((t) => this.stripTokFlags(t) === "temp") ? "；此处使用签名契约" : "";
+      // 语句级临时值不得越过本语句进入绑定（core/03 §3.4）
+      if (origin.has("temp")) {
+        const note = via.has("temp") ? "；此处使用签名契约" : "";
         this.err(E0207, st.span, `绑定 ${st.name} 的视图来自语句级临时对象，分号处即销毁；先把宿主绑定到局部再取视图${note}`);
       }
       this.checkViewContainer(ty, st.span);
@@ -1923,7 +1967,11 @@ class Checker {
       dropSrc: { ty: st.dropSrc?.ty ?? st.srcStmt?.typeAnn ?? this.reachTy(st.init), path: st.dropSrc?.sel ?? [], span: st.span },
       ty,
       origin,
+      loan,
+      loanGen: 0,
+      activeGens: new Set([0]),
       lockSrc: new Set(),
+      ...(holdsExclLoan ? { holdsExclusiveLoan: true } : {}),
       isParam: false,
       mode: null,
       seq,
@@ -1961,7 +2009,7 @@ class Checker {
     // 右值照常求值并按赋值消费（`own x` / 移交），调用之后路径上的下标求值；后置路径经唯一入口校验视图字段（FC-6）
     if (st.placeCall !== undefined) {
       const saved = this.callReserve;
-      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+      this.callReserve = { entries: [], parent: saved };
       this.checkReceiver(st.placeCall.recv, null);
       for (const ix of st.indexes) this.checkExpr(ix);
       this.consumeInit(st.value, false, null);
@@ -2003,7 +2051,7 @@ class Checker {
         for (const ix of st.indexes.slice(0, -1)) this.checkExpr(ix);
         const idxExpr = st.indexes[st.indexes.length - 1]!;
         const saved = this.callReserve;
-        this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+        this.callReserve = { entries: [], parent: saved };
         this.checkReceiver(lvExpr, "mut");
         this.checkArg({ mode: null, expr: idxExpr, span: idxExpr.span }, sig.params[1]!);
         this.checkArg({ mode: null, expr: st.value, span: st.value.span }, sig.params[2]!);
@@ -2036,7 +2084,7 @@ class Checker {
           st.base === "self" ? { kind: "self", span: st.span } : { kind: "ident", name: st.base, span: st.span };
         for (const f of st.fields) lvExpr = { kind: "field", target: lvExpr, name: f, optional: false, span: st.span };
         const saved = this.callReserve;
-        this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+        this.callReserve = { entries: [], parent: saved };
         this.reserveAdd(lvExpr, "read");
         this.checkArg({ mode: null, expr: st.value, span: st.value.span }, sig.params[1]!);
         this.callReserve = saved;
@@ -2046,19 +2094,39 @@ class Checker {
     } else {
       this.consumeInit(st.value, false, destTy);
     }
+    // P-38 规则 3 #4 / #5：独占视图整绑定重赋（常规重赋与借链后代回写转移）
+    const isWholeReassign =
+      st.fields.length === 0 && !st.indexed && st.deref !== true && (st.op === undefined || st.op === "=");
+    const isExclReassign = b !== null && isWholeReassign && isExclusiveViewCore(b.ty);
+    const rhsLoan = isExclReassign || (b !== null && this.isViewTy(destTy)) ? this.loanSet(st.value) : new Set<string>();
+    const isDescendantWriteBack =
+      isExclReassign && b !== null && [...rhsLoan].some((lt) => this.bindingMatchesLoan(b, lt));
     this.noteFenceStore(st, b);
-    if (b !== null && this.rejectSameRootValue(b, st.value, st.span)) return;
+    if (b !== null && !isDescendantWriteBack && this.rejectSameRootValue(b, st.value, st.span)) return;
     if (b === null) return;
     // E0219：drop 钩子里禁整体覆写 self（字段级写放开，core/02 §3.4 第 5 条）
     if (this.inDrop && st.base === "self" && st.fields.length === 0 && !st.indexed && st.deref !== true) {
       this.err(E0219, st.span, "drop 钩子里不能整体覆写 self");
       return;
     }
-    // 位置可写性唯一入口（core/02 §3.5、next/05 §4.1、台账 D233 / FC-8）：统一查根绑定可变性、只读 guard、复合值视图字段只读（S4a）与顶层视图 Origin 根可写性
+    // 位置可写性唯一入口（core/02 §3.5、next/05 §4.1、P-38）：统一查根绑定可变性、只读 guard 与只读切片 `[]T`
     if (!this.checkPlaceWritable({ kind: "assign", stmt: st }, st.span)) return;
-    // C3.3：存活视图 / 借用绑定冻结其源位置（下标写入按根级保守判定；整变量重绑不查 elemFrozen，元素/字段写入查 elemFrozen）
-    const assignTouchesElem = st.indexed || st.fields.length > 0 || st.deref === true;
-    if (this.frozenPlace(st.base, st.fields, st.span, "赋值", st.indexed, assignTouchesElem)) return;
+    // C3.3 + P-38 规则 3 #4/#5：独占视图整绑定重赋（`cur = new_m` 或后代回写 `cur = t`）豁免目标自身冻结（借链代际随后递增）；
+    // 但若目标绑定本身持有 arena 守卫且仍有派生视图存活（D304 / E0202-N106），覆写将提前释放 KR，须报 E0202
+    const hasArenaGuardDerived =
+      isExclReassign &&
+      this.stack.some((frame) =>
+        frame.some(
+          (cand) =>
+            cand !== b &&
+            cand.state === "alive" &&
+            [...cand.origin].some((t) => {
+              const ab = parseArenaGuardBind(t);
+              return ab !== null && ab.name === b.name && ab.seq === b.seq;
+            }),
+        ),
+      );
+    if ((!isExclReassign || hasArenaGuardDerived) && this.frozenPlace(st.base, st.fields, st.span, "赋值", st.indexed)) return;
     // 主柄位置锁（next/05 §3.5 第 3 条）：覆写被 guard 锁着的路径或它的持有前缀
     {
       const lockedBy = this.guardLockHit(b, st.fields, false, st.indexed);
@@ -2119,7 +2187,32 @@ class Checker {
       const newLocks = this.arenaDomainLocksOfExpr(this.peelOwn(st.value).expr, false);
       if (newLocks.length > 0) b.arenaDomainLocks = newLocks;
       else delete b.arenaDomainLocks;
-      this.absorbAssign(b, st);
+      // P-38 规则 3 #5：借链后代回写转移（`cur = t`），将具名后代绑定 `t` 置为 Moved，并剥离旧 `loan:cur@seq#old`
+      if (isDescendantWriteBack) {
+        let rhsCore: BcExpr = st.value;
+        while (rhsCore.kind === "unwrap" || rhsCore.kind === "own") rhsCore = rhsCore.inner;
+        if (rhsCore.kind === "ident" || rhsCore.kind === "self") {
+          const tb = this.lookup(rhsCore.kind === "self" ? "self" : rhsCore.name);
+          if (tb !== null && tb !== b) {
+            this.markMoved(tb);
+          }
+        }
+      }
+      if (isExclReassign) {
+        const oldSelfLoans = new Set(this.bindingLoanSelf(b));
+        b.loanGen++;
+        b.activeGens = new Set([b.loanGen]);
+        const nextLoan = new Set<string>();
+        for (const lt of rhsLoan) {
+          if (!oldSelfLoans.has(lt)) nextLoan.add(lt);
+        }
+        b.loan = nextLoan;
+      } else if (this.isViewTy(b.ty)) {
+        b.loan = new Set(rhsLoan);
+        if (this.exprHoldsExclusiveLoan(st.value)) b.holdsExclusiveLoan = true;
+        else delete b.holdsExclusiveLoan;
+      }
+      this.absorbAssign(b, st, isExclReassign && !b.isParam);
       this.noteAssignGuard(b, st);
       return;
     }
@@ -2268,33 +2361,48 @@ class Checker {
     }
   }
 
-  /** C3.2：写入视图去向时按两档合法性吸收右值 Origin（core/03 §3.3a K1-I0 / §3.7） */
-  private absorbAssign(b: Binding, st: Extract<BcStmt, { kind: "assign" }>): void {
+  /** C3.2 + P-38：写入视图去向时按两档合法性吸收右值 Origin 与 Loan（core/03 §3.3a K1-I0 / §3.7） */
+  private absorbAssign(b: Binding, st: Extract<BcStmt, { kind: "assign" }>, replaceOrigin = false): void {
     const destTy =
       st.fields.length > 0 ? this.placeType(b, st.fields)
       : st.indexed ? (b.ty !== null ? elemType(b.ty) : null)
       : b.ty;
     if (!this.isViewTy(destTy)) return;
     const { org, via } = this.originSet(st.value, false);
-    this.absorbDest(b, org, st.span, via, st.value);
+    const valLoan = this.loanSet(st.value);
+    this.absorbDest(b, org, st.span, via, st.value, replaceOrigin, valLoan);
   }
 
   /**
-   * 去向合法性：mut 形参去向只收 Static / In / env（§3.3a 两档）；
+   * 去向合法性：mut / 独占视图形参去向只收 Static / In / env（§3.3a 两档）；
    * 局部去向拒 Temp（§3.4）与比目标短命的 local 令牌（声明序比较）。
    * via 为契约路径产出的令牌——命中时在诊断末尾注明“此处使用签名契约”（K1 §5.4）。
    */
-  private absorbDest(b: Binding, org: ReadonlySet<string>, span: SourceSpan, via?: ReadonlySet<string>, value: BcExpr | null = null): void {
-    if (org.size === 0) return;
+  private absorbDest(
+    b: Binding,
+    org: ReadonlySet<string>,
+    span: SourceSpan,
+    via?: ReadonlySet<string>,
+    value: BcExpr | null = null,
+    replaceOrigin = false,
+    valLoan?: ReadonlySet<string>,
+  ): void {
+    const isParamDest = b.isParam && (b.mode === "mut" || isExclusiveViewCore(b.ty));
+    if (isParamDest && this.curImpl !== null) {
+      this.recordReborrowDest(b.name, org, valLoan);
+    }
+    if (org.size === 0) {
+      if (replaceOrigin) b.origin.clear();
+      return;
+    }
     const contractNote = (bad: readonly string[]): string =>
       via !== undefined && bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
     const unknownNote = (bad: readonly string[]): string =>
       bad.includes("unknown")
         ? "；unknown = 检查器证不出该表达式的来源（未建模形态或解析失败的名字），按默认拒绝处理——改用具名绑定或规范已覆盖的写法"
         : "";
-    if (b.isParam && b.mode === "mut") {
+    if (isParamDest) {
       // core/03 §3.3a：Legal(d) = {Static} ∪ {In(p)} ∪ {In(env)}。外部不透明令牌 `ext` 不在其中，写进 mut 去向报 E0203（台账 D30）
-      // 第 0 步补充 2：所有令牌比对与写入 curImpl.dests 一律经 tokRootForm 剥离 `!ro`，防止 FlowImpl 丢边
       const bad = [...org].filter((t) => {
         const r = this.tokRootForm(t);
         return r !== "static" && r !== "env" && !r.startsWith("in:");
@@ -2310,7 +2418,7 @@ class Checker {
         for (const t of org) this.recordFlowImplEdge(b.name, t);
       }
     } else {
-      if ([...org].some((t) => this.stripTokFlags(t) === "temp")) {
+      if (org.has("temp")) {
         this.err(E0207, span, `写入 ${b.name} 的视图来自语句级临时对象，分号处即销毁${contractNote(["temp"])}`);
       }
       for (const t of org) {
@@ -2332,10 +2440,13 @@ class Checker {
         }
       }
     }
-    const ro = this.isCompositeViewHolder(b.ty);
     const stamped = new Set<string>(org);
     if (!b.isParam) stampArenaGuardOrigin(stamped, b.name, b.seq);
-    for (const t of stamped) b.origin.add(ro ? this.markRo(t) : t);
+    if (replaceOrigin) {
+      b.origin = stamped;
+    } else {
+      for (const t of stamped) b.origin.add(t);
+    }
   }
 
   /**
@@ -2387,12 +2498,24 @@ class Checker {
       consuming = false;
     }
     if (consuming || peeled.owned) this.ownPlace(peeled.expr);
-    else if (this.toDyn(expr) !== null || (destTy !== null && this.isDynTy(peelNullable(destTy)))) this.checkExpr(expr);
+    else if (this.toDyn(expr) !== null || (destTy !== null && this.isDynTy(peelNullable(destTy)))) {
+      // P-38 规则 3 #14：已有 `mut dyn` 转发（无 ToDyn，DO-2）要求源绑定 Alive（堵死 D369 Q01/Q01c/Q01d）
+      if (this.toDyn(expr) === null && isExclusiveViewCore(destTy ?? this.tyOf(expr)) && this.rootPath(expr) !== null) {
+        this.checkFrozen(expr, expr.span, "独占视图重借");
+      }
+      this.checkExpr(expr);
+    }
     // 用户下标算符与区间切片都不是普通元素位置复制，转 checkExpr 处理调用实参 / 区间切片视图检查
     else if (expr.kind === "index" && (this.indexOpCall(expr) !== null || this.isRangeIndex(expr))) this.checkExpr(expr);
-    else if (this.rootPath(expr) !== null) this.copyPlace(expr);
+    else if (this.rootPath(expr) !== null) {
+      // P-38 规则 3 #1 / #5：独占视图重借或后代回写（`val m2: mut []T = m`、`cur = t`）要求源绑定 Alive（含 C-B1）
+      if (isExclusiveViewCore(destTy ?? this.tyOf(expr))) {
+        this.checkFrozen(expr, expr.span, "独占视图重借");
+      }
+      this.copyPlace(expr);
+    }
     else if (this.hasSingleSliceIndexInChain(expr)) this.copyTempSliceIndex(expr);
-    else this.checkExpr(expr);
+    else this.checkExpr(expr, "value", destTy);
   }
 
   /** 设计卡 FC-6（D335 验收确认 #1）：内联切片单元素下标 `outer.as_slice()[0]` 按值读取非 Copy 元素时与 `r[0]` / `outer[0]` 一致报 E0211 */
@@ -2418,9 +2541,9 @@ class Checker {
    * 对 `own` 走 `checkExpr` 保留 `noteTemp` 供外层 `fwd` 认领（借用位语句末析构、移交位认领）；
    * 对未写 `own` 的具名位置走 `copyPlace`（UniqueMove 报 E0211 / `gc` 报 E0208；TrivialCopy / SharedValue / 视图 / `dyn` 放行）。
    */
-  private evalProducedValue(expr: BcExpr): void {
+  private evalProducedValue(expr: BcExpr, expectedTy: CoreType | null = null): void {
     if (expr.kind === "branch") {
-      this.checkExpr(expr, "value");
+      this.checkExpr(expr, "value", expectedTy);
       return;
     }
     let peeled = this.peelOwn(expr);
@@ -2429,18 +2552,22 @@ class Checker {
       peeled = { owned: false, expr };
     }
     if (peeled.owned) {
-      this.checkExpr(expr, "value");
+      this.checkExpr(expr, "value", expectedTy);
       return;
     }
     if (this.toDyn(expr) !== null) {
-      this.checkExpr(expr, "value");
+      this.checkExpr(expr, "value", expectedTy);
       return;
     }
     if (expr.kind === "index" && (this.indexOpCall(expr) !== null || this.isRangeIndex(expr))) {
-      this.checkExpr(expr, "value");
+      this.checkExpr(expr, "value", expectedTy);
       return;
     }
     if (this.rootPath(expr) !== null) {
+      const effTy = expectedTy !== null ? peelNullable(expectedTy) : this.tyOf(expr);
+      if (isExclusiveViewCore(effTy)) {
+        this.checkFrozen(expr, expr.span, "独占视图重借");
+      }
       this.copyPlace(expr);
       this.noteStmtHook(expr);
       this.noteErasure(expr);
@@ -2452,13 +2579,13 @@ class Checker {
       this.noteErasure(expr);
       return;
     }
-    this.checkExpr(expr, "value");
+    this.checkExpr(expr, "value", expectedTy);
   }
 
   /** `return` / `raise` 壳臂尾统一入口（台账 D342，设计卡 FC-2 / FC-9）：复用 `checkReturnConsume`，避免与外层叠报 */
   private checkReturnArmTail(value: BcExpr, isRaise: boolean): void {
     if (value.kind === "branch") {
-      this.checkExpr(value, isRaise ? "raise" : "ret");
+      this.checkExpr(value, isRaise ? "raise" : "ret", isRaise ? null : this.curRet);
       return;
     }
     this.noteErasure(value);
@@ -2482,7 +2609,7 @@ class Checker {
     if (value.kind !== "branch") this.guardFlowOut(value, span, true, 0);
     // S2.1b-2 O2：branch 值先求值（去向 ret / raise）——臂内绑定的来源在臂作用域内算好再溯源；求值只此一次
     if (value.kind === "branch") {
-      this.checkExpr(value, isRaise ? "raise" : "ret");
+      this.checkExpr(value, isRaise ? "raise" : "ret", isRaise ? null : this.curRet);
       if (!isRaise) this.noteFenceReturn(value, span);
       if (!skipView) this.checkRetView(value, span);
       return;
@@ -2525,17 +2652,17 @@ class Checker {
           return;
         }
       }
-      this.checkExpr(value);
+      this.checkExpr(value, "value", rt);
       return;
     }
     // 用户下标算符与区间切片：返回的是调用/视图结果，不是容器。先走 checkExpr，避免 rootPath 把 `p[own v]` 或 `d.xs[0..1]` 当成容器位置。
     if (value.kind === "index" && (this.indexOpCall(value) !== null || this.isRangeIndex(value))) {
-      this.checkExpr(value);
+      this.checkExpr(value, "value", rt);
       return;
     }
     // D97：`return p`（`p: heap T`，返回类型 `T`）是隐式脱壳，叶子上已报 E0216；不再按“返回借用的拥有值”追加 E0211
     if (this.heapUnbox(value)) {
-      this.checkExpr(value);
+      this.checkExpr(value, "value", rt);
       return;
     }
     const path = this.rootPath(value);
@@ -2597,7 +2724,7 @@ class Checker {
         emitArenaViewEscape(this.arenaEmit, span, "return");
       } else {
         const note = bad.some((t) => via.has(t)) ? "；此处使用签名契约" : "";
-        const unk = bad.some((t) => this.stripTokFlags(t) === "unknown")
+        const unk = bad.some((t) => t === "unknown")
           ? "；unknown = 检查器证不出该表达式的来源（未建模形态或解析失败的名字），按默认拒绝处理——改用具名绑定或规范已覆盖的写法"
           : "";
         this.err(E0207, span, `返回视图的来源 ${bad.map((t) => this.tokRootForm(t)).join("、")} 不在 Legal(ret) 中（局部 / own 形参 / 临时值不得作源）${note}${unk}`);
@@ -2605,43 +2732,65 @@ class Checker {
     }
     if (this.curImpl !== null) {
       for (const t of org) this.recordFlowImplEdge("ret", t);
+      this.recordReborrowRet(org, this.loanSet(value));
     }
   }
 
-  /** 设计卡 FC-4 + P37 D335：统一写入 FlowImpl.ret/dests 及其同步只读边集 retRo/destsRo 与元素冻结边集 retEf/destsEf（唯一写入处） */
+  /** P-38：记录返回值的视图形参重借边（涵盖所有视图形参 `[]T`/`str`/`dyn`/`mut []T`/`mut dyn`） */
+  private recordReborrowRet(org: ReadonlySet<string>, loan: ReadonlySet<string>): void {
+    if (this.curImpl === null) return;
+    const add = (pname: string): void => {
+      if (this.curImpl!.reborrowRet === undefined) this.curImpl!.reborrowRet = new Set();
+      this.curImpl!.reborrowRet.add(pname);
+    };
+    for (const t of org) {
+      const inf = this.tokInfo(t);
+      if (inf !== null && inf.kind === "in") add(inf.name);
+    }
+    for (const lt of loan) {
+      const li = this.parseLoanTok(lt);
+      if (li === null) continue;
+      const lb = this.bindingAt(li.name, li.seq);
+      if (lb !== null && lb.isParam) add(lb.name);
+    }
+  }
+
+  /** P-38：记录 mut / 独占视图形参去向的重借边 */
+  private recordReborrowDest(dest: string, org: ReadonlySet<string>, loan?: ReadonlySet<string>): void {
+    if (this.curImpl === null) return;
+    const add = (pname: string): void => {
+      if (this.curImpl!.reborrowDests === undefined) this.curImpl!.reborrowDests = new Map();
+      const s = this.curImpl!.reborrowDests.get(dest) ?? new Set<string>();
+      s.add(pname);
+      this.curImpl!.reborrowDests.set(dest, s);
+    };
+    for (const t of org) {
+      const inf = this.tokInfo(t);
+      if (inf !== null && inf.kind === "in") add(inf.name);
+    }
+    if (loan !== undefined) {
+      for (const lt of loan) {
+        const li = this.parseLoanTok(lt);
+        if (li === null) continue;
+        const lb = this.bindingAt(li.name, li.seq);
+        if (lb !== null && lb.isParam) add(lb.name);
+      }
+    }
+  }
+
+  /** 统一写入 FlowImpl.ret / dests（唯一写入处；P-38 已彻底移除 !ro / !ef 边集） */
   private recordFlowImplEdge(dest: "ret" | string, rawTok: string): void {
     if (this.curImpl === null) return;
     const r = this.tokRootForm(rawTok);
-    const { ro: isRo, ef: isEf } = this.parseTokFlags(rawTok);
     if (dest === "ret") {
       if (r !== "static" && r !== "env" && !r.startsWith("in:") && !r.startsWith("place:")) return;
       this.curImpl.ret.add(r);
-      if (isRo && (r.startsWith("in:") || r.startsWith("place:"))) {
-        if (this.curImpl.retRo === undefined) this.curImpl.retRo = new Set();
-        this.curImpl.retRo.add(r);
-      }
-      if (isEf && (r.startsWith("in:") || r.startsWith("place:"))) {
-        if (this.curImpl.retEf === undefined) this.curImpl.retEf = new Set();
-        this.curImpl.retEf.add(r);
-      }
       return;
     }
     if (r !== "static" && r !== "env" && !r.startsWith("in:")) return;
     const d = this.curImpl.dests.get(dest) ?? new Set<string>();
     d.add(r);
     this.curImpl.dests.set(dest, d);
-    if (isRo && r.startsWith("in:")) {
-      if (this.curImpl.destsRo === undefined) this.curImpl.destsRo = new Map();
-      const dro = this.curImpl.destsRo.get(dest) ?? new Set<string>();
-      dro.add(r);
-      this.curImpl.destsRo.set(dest, dro);
-    }
-    if (isEf && r.startsWith("in:")) {
-      if (this.curImpl.destsEf === undefined) this.curImpl.destsEf = new Map();
-      const def = this.curImpl.destsEf.get(dest) ?? new Set<string>();
-      def.add(r);
-      this.curImpl.destsEf.set(dest, def);
-    }
   }
 
   // -------------------------------------------------------------------------
@@ -2672,23 +2821,137 @@ class Checker {
 
 
   /**
-   * S5e（S5 设计 §5.1）：`originOf`——来源的一个递归，按 Core 节点上的 `ty` 与 `coerce` 计算，不按去向类型猜：
-   * 1. 叶子带 `ToDyn`：擦除边 PlaceRoot(e) ∪ Origin(e)（`erasedOrigin`，P-25 DO-1）；
-   * 2. 外部不透明节点（`ext`）的类型含视图或为 `<ext_opaque>`：追加 `ext` 令牌（候选 B，台账 D13；S5a 验收修订 1：
-   *    令牌跟值走，不在返回位特判；只追加，契约算出的来源照常保留）；
-   * 3. 其余按节点种类递归（路径规则：以最后一条视图边 / 共享边为准），控制流壳取各臂之并；
-   * 4. S4 选项 a（台账 D233，第 0 步补充 1）：凡表达式的静态类型是复合值视图宿主（结构体/枚举/元组/数组/可空，含调用返回值如 `mk(v.as_slice())` 与泛型实例化 `Pair<[]T>`），
-   *    其产出的视图根令牌一律附着 `!ro`，防止经字段或提取函数转手洗白为可写。
-   * `host`：求“到达视图值前的宿主链”的来源——形参根一律 In(p)（形参内到达的视图经 p 传入），
-   * 局部根取绑定的 Origin，非位置宿主按值求。
+   * P-38 借链轨（Loan）求值唯一入口：追踪从具名独占视图绑定（`mut []T` / `mut dyn` 及含它们的元组/可空）派生的一切重借链。
+   * Loan 仅用于规则 0 锁判定与同语句祖先冲突判定，绝不参与 `E0203`/`E0207` 逃逸判定。
    */
-  private originOf(e: BcExpr, out: Set<string>, host = false): void {
-    if (!host && e !== this.erasing && this.toDyn(e) === null && this.isCompositeViewHolder(this.tyOf(e))) {
-      const sub = new Set<string>();
-      this.originOfCore(e, sub, false);
-      for (const t of sub) out.add(this.markRo(t));
-      return;
+  private loanSet(e: BcExpr): Set<string> {
+    const out = new Set<string>();
+    this.loanOf(e, out);
+    return out;
+  }
+
+  private loanOf(e: BcExpr, out: Set<string>): void {
+    switch (e.kind) {
+      case "ident":
+      case "self": {
+        const b = this.lookup(e.kind === "self" ? "self" : e.name);
+        if (b === null) return;
+        if (isExclusiveViewCore(b.ty)) {
+          for (const st of this.bindingLoanSelf(b)) out.add(st);
+          for (const lt of b.loan) out.add(lt);
+        } else if (this.isViewTy(b.ty)) {
+          for (const lt of b.loan) out.add(lt);
+        }
+        return;
+      }
+      case "own":
+      case "unwrap":
+      case "deref":
+        this.loanOf(e.inner, out);
+        return;
+      case "coalesce":
+        this.loanOf(e.left, out);
+        return;
+      case "field":
+        this.loanOf(e.target, out);
+        return;
+      case "index": {
+        const opCall = this.indexOpCall(e);
+        if (opCall !== null) {
+          for (const lt of this.callApply(opCall).resultLoan) out.add(lt);
+          return;
+        }
+        this.loanOf(e.target, out);
+        return;
+      }
+      case "call": {
+        const hit = builtinSig(this.model, e, this.env);
+        if (hit !== null && hit.builtin !== null) {
+          if (e.callee.kind === "field" && (hit.builtin.retView === "selfIn" || this.isViewTy(this.tyOf(e)))) {
+            this.loanOf(e.callee.target, out);
+          }
+          return;
+        }
+        const ca = this.callApply(e);
+        for (const lt of ca.resultLoan) out.add(lt);
+        if (e.callee.kind === "opaque" && e.callee.path !== null) {
+          const path = e.callee.path;
+          const en = path.length >= 2 ? this.model.enums.get(path[path.length - 2] ?? "") : undefined;
+          const v = en?.variants.find((x) => x.name === path[path.length - 1]);
+          if (v !== undefined) for (const a of e.args) this.loanOf(a.expr, out);
+        }
+        return;
+      }
+      case "struct":
+      case "alloc":
+        for (const f of e.fields) this.loanOf(f, out);
+        return;
+      case "arrlit":
+        for (const x of e.items) this.loanOf(x, out);
+        if (e.fill !== null) this.loanOf(e.fill, out);
+        return;
+      case "branch":
+        for (const arm of e.arms) {
+          const tail = armTailExpr(arm);
+          if (tail === null) continue;
+          const s = this.armOrg.get(tail)?.loan;
+          if (s !== undefined) for (const lt of s) out.add(lt);
+          else this.loanOf(tail, out);
+        }
+        if (e.fallthrough) this.loanOf(e.cond, out);
+        return;
+      case "seq":
+        for (const x of e.exprs) this.loanOf(x, out);
+        return;
+      case "closure":
+        for (const c of e.captures) {
+          if (c.init !== null) this.loanOf(c.init, out);
+          else this.loanOf({ kind: "ident", name: c.srcName ?? c.name, span: c.span }, out);
+        }
+        return;
+      default:
+        return;
     }
+  }
+
+  /** 表达式产出的闭包/值是否持有独占借链捕获（闭包存活期对被捕获绑定施加 MutBorrowed，堵死 D369 Q05） */
+  private exprHoldsExclusiveLoan(e: BcExpr): boolean {
+    switch (e.kind) {
+      case "closure":
+        return e.captures.some((c) => {
+          if (c.init !== null) {
+            return isExclusiveViewCore(this.tyOf(c.init)) || this.exprHoldsExclusiveLoan(c.init);
+          }
+          const b = this.lookup(c.srcName ?? c.name);
+          return b !== null && (isExclusiveViewCore(b.ty) || b.holdsExclusiveLoan === true);
+        });
+      case "ident":
+      case "self": {
+        const b = this.lookup(e.kind === "self" ? "self" : e.name);
+        return b?.holdsExclusiveLoan === true;
+      }
+      case "own":
+      case "unwrap":
+      case "deref":
+        return this.exprHoldsExclusiveLoan(e.inner);
+      case "coalesce":
+        return this.exprHoldsExclusiveLoan(e.left);
+      case "branch":
+        return (
+          (e.fallthrough && this.exprHoldsExclusiveLoan(e.cond)) ||
+          e.arms.some((arm) => {
+            const t = armTailExpr(arm);
+            return t !== null && this.exprHoldsExclusiveLoan(t);
+          })
+        );
+      case "seq":
+        return e.exprs.some((x) => this.exprHoldsExclusiveLoan(x));
+      default:
+        return false;
+    }
+  }
+
+  private originOf(e: BcExpr, out: Set<string>, host = false): void {
     this.originOfCore(e, out, host);
   }
 
@@ -2698,12 +2961,10 @@ class Checker {
       if (path !== null) {
         const b = this.lookup(path.name);
         if (b === null) return;
-        const ef = this.hasSingleIndexInChain(e);
         if (b.isParam) {
-          const base = this.isCompositeViewHolder(b.ty) ? `in:${b.name}@${b.seq}!ro` : `in:${b.name}@${b.seq}`;
-          out.add(ef ? this.markElemFrozen(base) : base);
+          out.add(`in:${b.name}@${b.seq}`);
         } else {
-          for (const t of b.origin) out.add(ef ? this.markElemFrozen(t) : t);
+          for (const t of b.origin) out.add(t);
         }
         return;
       }
@@ -2741,7 +3002,6 @@ class Checker {
           const rb = rp !== null ? this.lookup(rp.name) : null;
           const tag = rb !== null ? `${rb.name}@${rb.seq}` : "tmp";
           out.add(makeFreshArenaTok(tag));
-          if (it.name === ARENA_MUT_SLICE) out.add(makeFreshArenaMutSliceTok(tag));
           return;
         }
         // P-28：`*e` 的来源就是 `e` 的来源（PlaceRoot(*e) = PlaceRoot(e)，提案 §3.4）
@@ -2752,14 +3012,6 @@ class Checker {
         this.originOf(e.left, out);
         return;
       case "field": {
-        const tt = this.tyOf(e.target);
-        const ro = this.isCompositeViewHolder(tt);
-        if (ro) {
-          const sub = new Set<string>();
-          this.originOf(e.target, sub, true);
-          for (const t of sub) out.add(this.markRo(t));
-          return;
-        }
         this.originOf(e.target, out, true);
         return;
       }
@@ -2780,42 +3032,24 @@ class Checker {
           return;
         }
         if (!this.isViewTy(targetTy) && this.isViewTy(this.tyOf(e))) {
-          // 复验 R1：拥有值容器按下标结果分两种——
-          // 元素本身是视图（[N][]T / 视图字段数组）：视图源 = 元素内存储的
-          //   值（宿主绑定的 Origin），不是宿主位置；
-          // 元素是标量而结果是子切片（a[0..1] → []u8）：切片指向容器存储
-          //   本身，源 = 容器位置根（local / place / temp）
           const elemTy = targetTy !== null && targetTy.kind === "array" ? targetTy.elem : null;
           if (elemTy !== null && this.isViewTy(elemTy)) {
-            const sub = new Set<string>();
-            this.originOf(e.target, sub, true);
-            for (const t of sub) out.add(this.markRo(t));
+            this.originOf(e.target, out, true);
           } else {
             for (const t of this.placeRootsOrTemp(e.target)) out.add(t);
           }
           return;
         }
-        // S4 选项 a + P37 D335：从定长数组 `[N][]T`（元素为视图）按单元素下标取出视图元素，标 `!ro!ef`
         if (targetTy !== null && targetTy.kind === "array" && this.isViewTy(targetTy.elem)) {
-          const sub = new Set<string>();
-          this.originOf(e.target, sub, true);
-          for (const t of sub) out.add(this.markElemFrozen(this.markRo(t)));
+          this.originOf(e.target, out, true);
           return;
         }
-        // P37 D335：切片单元素下标 `s[i]`（非区间切片）穿过视图边取出元素视图，盖 `!ef`；区间切片 `s[i..j]` 保持原样
-        if (!isRangeIdx && targetTy !== null && peelNullable(autoDeref(targetTy)).kind === "slice") {
-          const sub = new Set<string>();
-          this.originOf(e.target, sub);
-          for (const t of sub) out.add(this.markElemFrozen(t));
-          return;
-        }
-        // 下标穿过 []T 视图边或容器所有权边，元素内的视图随宿主 Origin
+        // 下标穿过 []T / mut []T 视图边或容器所有权边，元素内的视图随宿主 Origin
         this.originOf(e.target, out);
         return;
       }
       case "call": {
-        // S2.3-1a：arena 借用调用（`s.get()?` / `s.get_opt()` / `s.get_mut()?`）产出局部令牌 `Origin = {b}`（E0328）；
-        // `arena(mut) []T.get_mut()?` 额外携带 `arena_mslice:` 标记（用于整段 mut 禁令 E0325 与单元素写入放行）
+        // S2.3-1a + P-38 Q13：arena 借用调用（`s.get()?` / `s.get_opt()` / `s.get_mut()?`）产出局部令牌 `Origin = {b}`（E0328 + E0203 块寿命）
         const ab = this.arenaBorrowCall(e);
         if (
           ab !== null &&
@@ -2825,9 +3059,6 @@ class Checker {
           const rb = rp !== null ? this.lookup(rp.name) : null;
           const tag = rb !== null ? `${rb.name}@${rb.seq}` : "tmp";
           out.add(makeFreshArenaTok(tag));
-          if (ab.recvTy.name === ARENA_MUT_SLICE && ab.method === "get_mut") {
-            out.add(makeFreshArenaMutSliceTok(tag));
-          }
           return;
         }
         // P-35 Q14 + S2.3-2 R3 方案 (a)：`p.get()?.m(...)` / `p.get_mut()?.m(...)` 返回视图时携带局部令牌（逃出报 E0328）
@@ -2954,22 +3185,19 @@ class Checker {
   private placeRoots(e: BcExpr): string[] | null {
     let cur = e;
     const path: string[] = [];
-    let crossedElemIndex = false;
     for (;;) {
       if (cur.kind === "field") {
         path.unshift(cur.name);
         cur = cur.target;
       } else if (cur.kind === "index") {
         if (!this.isRangeIndex(cur) && this.indexOpCall(cur) === null) {
-          // 变异锚点 M1（P37 D335）：切片单元素下标 `s[i]` / `outer.as_slice()[0]` 穿过视图边，溯源至切片 Origin 并盖 `!ef`
           const tt = this.tyOf(cur.target);
           if (tt !== null && peelNullable(autoDeref(tt)).kind === "slice") {
             const sub = new Set<string>();
             this.originOf(cur.target, sub);
             if (sub.size === 0) return ["temp"];
-            return [...sub].map((t) => this.markElemFrozen(t));
+            return [...sub];
           }
-          crossedElemIndex = true;
         }
         path.length = 0;
         cur = cur.target;
@@ -2982,12 +3210,10 @@ class Checker {
       this.captureGuard(nm, cur.span);
       const b = this.lookup(nm);
       if (b === null) return null;
-      const finish = (toks: string[]): string[] =>
-        crossedElemIndex ? toks.map((t) => this.markElemFrozen(t)) : toks;
-      if (!b.owned && b.lockSrc.size > 0) return finish([...b.lockSrc]);
+      if (!b.owned && b.lockSrc.size > 0) return [...b.lockSrc];
       if (b.isStatic === true) return ["static"];
       const suffix = path.length > 0 ? `:${path.join(".")}` : "";
-      return finish([b.isParam ? `place:${b.name}@${b.seq}${suffix}` : `local:${b.name}@${b.seq}${suffix}`]);
+      return [b.isParam ? `place:${b.name}@${b.seq}${suffix}` : `local:${b.name}@${b.seq}${suffix}`];
     }
     return ["temp"];
   }
@@ -2997,71 +3223,10 @@ class Checker {
     return this.placeRoots(e) ?? ["temp"];
   }
 
-  /** 解析令牌尾部标志（规范顺序 `base[!ro][!ef]`） */
-  private parseTokFlags(t: string): { readonly bare: string; readonly ro: boolean; readonly ef: boolean } {
-    let bare = t;
-    let ro = false;
-    let ef = false;
-    for (;;) {
-      if (bare.endsWith("!ef")) { ef = true; bare = bare.slice(0, -3); }
-      else if (bare.endsWith("!ro")) { ro = true; bare = bare.slice(0, -3); }
-      else break;
-    }
-    return { bare, ro, ef };
-  }
-
-  /** 剥离所有令牌尾部标志（`!ro` / `!ef`），供逃逸 / FlowImpl / 临时值比对透明消费 */
-  private stripTokFlags(t: string): string {
-    return this.parseTokFlags(t).bare;
-  }
-
-  /** 仅剥离 `!ro` 但保留 `!ef`（复合值擦除为 dyn 时不洗白元素冻结标记） */
-  private stripRoKeepEf(t: string): string {
-    const { bare, ef } = this.parseTokFlags(t);
-    return ef ? `${bare}!ef` : bare;
-  }
-
-  /** 给可写根令牌（in / place / local）附着 `!ro`（保留已有 `!ef`，维持 `base[!ro][!ef]` 规范序） */
-  private markRo(t: string): string {
-    const { bare, ro, ef } = this.parseTokFlags(t);
-    if (ro) return ef ? `${bare}!ro!ef` : `${bare}!ro`;
-    if (bare.startsWith("in:") || bare.startsWith("place:") || bare.startsWith("local:")) {
-      return ef ? `${bare}!ro!ef` : `${bare}!ro`;
-    }
-    return t;
-  }
-
-  /** 给来源令牌附着 `!ef`（elemFrozen，保留已有 `!ro`，维持 `base[!ro][!ef]` 规范序） */
-  private markElemFrozen(t: string): string {
-    const { bare, ro, ef } = this.parseTokFlags(t);
-    if (ef) return ro ? `${bare}!ro!ef` : `${bare}!ef`;
-    if (
-      bare.startsWith("in:") ||
-      bare.startsWith("place:") ||
-      bare.startsWith("local:") ||
-      bare.startsWith(ARENA_TOK_PREFIX) ||
-      bare.startsWith(ARENA_MSLICE_PREFIX)
-    ) {
-      return ro ? `${bare}!ro!ef` : `${bare}!ef`;
-    }
-    return t;
-  }
-
-  /** 复合值视图宿主：结构体 / 枚举 / 元组 / 定长数组 / 可空值含视图（裸视图 `[]T` / `str` / `dyn` / 闭包 / 裸泛型形参 T 不算） */
-  private isCompositeViewHolder(ty: CoreType | null): boolean {
-    if (ty === null) return false;
-    if (ty.kind === "nullable") return this.isViewTy(ty.inner);
-    if (ty.kind === "slice" || ty.kind === "closure") return false;
-    if (ty.kind === "name" && (ty.name === "str" || ty.name === "dyn" || ty.name === "mutdyn")) return false;
-    if (ty.kind === "name" && ((ty.args.length === 0 && this.curTypeParams.has(ty.name)) || isAssocProjName(ty.name))) return false;
-    return this.isViewTy(ty);
-  }
-
-  /** 令牌根解析：kind / 根名 / 声明序（local 及带 `@seq` 的 in / place）/ 字段路径 / 只读标记 ro / 元素冻结标记 ef */
-  private tokInfo(t: string): { kind: string; name: string; seq: number; path: string[]; ro: boolean; ef: boolean } | null {
-    const { bare: raw, ro, ef } = this.parseTokFlags(t);
-    if (raw.startsWith("local:")) {
-      const rest = raw.slice(6);
+  /** 令牌根解析：kind / 根名 / 声明序（local 及带 `@seq` 的 in / place）/ 字段路径 */
+  private tokInfo(t: string): { kind: string; name: string; seq: number; path: string[] } | null {
+    if (t.startsWith("local:")) {
+      const rest = t.slice(6);
       const at = rest.indexOf("@");
       if (at < 0) return null;
       const colon = rest.indexOf(":", at);
@@ -3070,12 +3235,10 @@ class Checker {
         name: rest.slice(0, at),
         seq: Number(rest.slice(at + 1, colon < 0 ? rest.length : colon)),
         path: colon < 0 ? [] : rest.slice(colon + 1).split("."),
-        ro,
-        ef,
       };
     }
-    if (raw.startsWith("place:")) {
-      const rest = raw.slice(6);
+    if (t.startsWith("place:")) {
+      const rest = t.slice(6);
       const colon = rest.indexOf(":");
       const head = colon < 0 ? rest : rest.slice(0, colon);
       const at = head.indexOf("@");
@@ -3084,53 +3247,44 @@ class Checker {
         name: at < 0 ? head : head.slice(0, at),
         seq: at < 0 ? -1 : Number(head.slice(at + 1)),
         path: colon < 0 ? [] : rest.slice(colon + 1).split("."),
-        ro,
-        ef,
       };
     }
-    if (raw.startsWith("in:")) {
-      const rest = raw.slice(3);
+    if (t.startsWith("in:")) {
+      const rest = t.slice(3);
       const at = rest.indexOf("@");
       return {
         kind: "in",
         name: at < 0 ? rest : rest.slice(0, at),
         seq: at < 0 ? -1 : Number(rest.slice(at + 1)),
         path: [],
-        ro,
-        ef,
       };
     }
-    if (raw === "static" || raw === "env" || raw === "temp") return { kind: raw, name: "", seq: -1, path: [], ro, ef };
+    if (t === "static" || t === "env" || t === "temp") return { kind: t, name: "", seq: -1, path: [] };
     return null;
   }
 
-  /** 去向合法性判定的令牌根形：剥离 `!ro` / `!ef`、形参 `@seq` 与 `place` 字段路径 */
+  /** 去向合法性判定的令牌根形：剥离形参 `@seq` 与 `place` 字段路径 */
   private tokRootForm(t: string): string {
-    const raw = this.stripTokFlags(t);
-    if (raw.startsWith("in:")) return `in:${this.tokInfo(raw)?.name ?? raw.slice(3)}`;
-    if (raw.startsWith("place:")) return `place:${this.tokInfo(raw)?.name ?? raw.slice(6)}`;
-    return raw;
+    if (t.startsWith("in:")) return `in:${this.tokInfo(t)?.name ?? t.slice(3)}`;
+    if (t.startsWith("place:")) return `place:${this.tokInfo(t)?.name ?? t.slice(6)}`;
+    return t;
   }
 
   // -------------------------------------------------------------------------
-  // C3.3 冻结：FrozenByView 为动态判定——扫描栈上各绑定的 origin / lockSrc，
-  // 凡令牌根命中写入位置（根相同且路径互为前缀）即报 E0202（core/03 §3.2、
-  // core/02 §4.1 宿主联动、§4.3 窄化锁、§4.4 for 迭代冻结）。
+  // C3.3 + P-38 规则 0 统一锁判定：
+  //   - FrozenByView（frozenHit）：任一存活绑定的 origin / lockSrc 存储命中，或 loan 命中 `loan:<b.name>@<b.seq>#<gen>`；
+  //   - MutBorrowed（exclusiveHit）：任一存活独占绑定（IsExclusiveView 或持独占捕获的闭包）的 origin 存储命中或 loan 命中。
   // -------------------------------------------------------------------------
 
-  /**
-   * 借用绑定宿主锁令牌：位置宿主记位置根；视图宿主并入其 Origin（for x in
-   * v.as_slice() 锁 v）；调用宿主再并接收者根与其视图 Origin（r.enumerate() 锁 v）。
-   */
   private hostLockTokens(host: BcExpr | null): Set<string> {
     const out = new Set<string>();
     if (host === null) return out;
-    for (const t of this.placeRoots(host) ?? []) if (this.stripTokFlags(t) !== "temp") out.add(t);
+    for (const t of this.placeRoots(host) ?? []) if (t !== "temp") out.add(t);
     if (this.isViewTy(this.tyOf(host))) {
       for (const t of this.originSet(host, true).org) out.add(t);
     }
     if (host.kind === "call" && host.callee.kind === "field") {
-      for (const t of this.placeRoots(host.callee.target) ?? []) if (this.stripTokFlags(t) !== "temp") out.add(t);
+      for (const t of this.placeRoots(host.callee.target) ?? []) if (t !== "temp") out.add(t);
       if (this.isViewTy(this.tyOf(host.callee.target))) {
         for (const t of this.originSet(host.callee.target, true).org) out.add(t);
       }
@@ -3139,29 +3293,36 @@ class Checker {
   }
 
   /**
-   * 冻结命中：对绑定 b 的 path 处写 / mut / own，若任一存活绑定的
-   * origin / lockSrc 含同根且路径互为前缀的令牌，返回该冻结绑定的名字。
+   * 冻结命中（P-38 规则 0 唯一入口）：对绑定 b 的 path 处写 / mut / 独占重借 / own，
+   * 若任一存活绑定的 origin / lockSrc 存储命中，或其 loan 含 `loan:<b.name>@<b.seq>#<activeGen>`，返回该冻结绑定名。
    */
-  private frozenHit(b: Binding, path: readonly string[], indexed = false): string | null {
+  private frozenHit(b: Binding, path: readonly string[], indexed = false, ignoreHost?: BcExpr): string | null {
+    const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
     for (const frame of this.stack) {
       for (const cand of frame) {
+        if (ignoreHost !== undefined && cand.destructHost === ignoreHost) continue;
+        // 借链轨（Loan）命中：仅其他存活绑定持 `loan:b@seq#activeGen` 冻结 b（规则 3 #5 转移置 Moved 后立即解锁）
+        if (cand !== b && cand.state === "alive") {
+          for (const lt of cand.loan) {
+            if (this.bindingMatchesLoan(b, lt)) return cand.name;
+          }
+        }
         for (const set of [cand.origin, cand.lockSrc]) {
           for (const t of set) {
-            // 设计卡 D304（next/04 §4.1 Origin = {b}）+ P37 D335：局部 arena 守卫宿主被其他存活绑定的 `bind:<name>@<seq>` 令牌借用时，
-            // 非下标覆写/销毁须冻结；当令牌携带 `!ef`（elemFrozen，如 `r[0]` 擦除为 dyn）时，单元素下标写入（`m[0] = v`）同样冻结
-            if (cand !== b && cand.state === "alive") {
-              const ab = parseArenaGuardBind(t);
-              if (ab !== null && (!indexed || ab.ef) && ab.name === b.name && ab.seq === b.seq) return cand.name;
+            // 设计卡 D304：单对象 arena 守卫宿主（非独占切片）在非下标覆写/销毁时冻结；
+            // P-38 Q13=A：一等 `mut []T` arena 切片的绑定锁全部走 Loan 轨，不经 `arena_tok` 互锁
+            const ab = parseArenaGuardBind(t);
+            if (ab !== null) {
+              if (cand !== b && cand.state === "alive" && !indexed && !isExclusiveViewCore(b.ty) && ab.name === b.name && ab.seq === b.seq) return cand.name;
+              continue;
             }
             const inf = this.tokInfo(t);
             if (inf === null) continue;
-            if (inf.kind !== "local" && inf.kind !== "place" && !(inf.kind === "in" && inf.ef)) continue;
-            if (inf.kind === "in" && cand === b) continue;
+            if (inf.kind !== "local" && inf.kind !== "place") continue;
             if (inf.name !== b.name) continue;
             if ((inf.kind === "local" || inf.seq >= 0) && inf.seq !== b.seq) continue;
             const fp = inf.path;
             const wp = path;
-            const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
             if (pre(fp, wp) || pre(wp, fp)) {
               // S2.4-1 Q1：可空窄化锁定的是 `opt` 槽本身（防 `opt = null` 推翻窄化），经 `gc? T` 穿过共享边写对象字段/下标不改写窄化槽，允许穿透
               if (cand.name.startsWith("__narrow_") && pre(fp, wp) && (wp.length > fp.length || indexed)) {
@@ -3177,49 +3338,6 @@ class Checker {
     return null;
   }
 
-  /**
-   * P37 / D335 元素内容冻结命中：经切片绑定 `b` 修改元素或以 `mut` 交出时，
-   * 若栈上存在其他存活绑定携带同源且路径重叠的 `!ef`（elemFrozen）令牌，返回该冻结绑定名。
-   * 仅持整段切片（无 `!ef`）不命中，完整保留 D233 既有多切片兼容行为。
-   */
-  private elemFrozenHit(b: Binding): string | null {
-    if (b.origin.size === 0) return null;
-    const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
-    for (const frame of this.stack) {
-      for (const cand of frame) {
-        if (cand === b || cand.state !== "alive") continue;
-        for (const set of [cand.origin, cand.lockSrc]) {
-          for (const t of set) {
-            const ab = parseArenaGuardBind(t);
-            if (ab !== null) {
-              if (!ab.ef) continue;
-              for (const bt of b.origin) {
-                const bb = parseArenaGuardBind(bt);
-                if (bb !== null && bb.name === ab.name && bb.seq === ab.seq) return cand.name;
-              }
-              continue;
-            }
-            const inf = this.tokInfo(t);
-            if (inf === null || !inf.ef) continue;
-            if (inf.kind !== "local" && inf.kind !== "place" && inf.kind !== "in") continue;
-            for (const bt of b.origin) {
-              const binf = this.tokInfo(bt);
-              if (binf === null) continue;
-              if (binf.kind !== "local" && binf.kind !== "place" && binf.kind !== "in") continue;
-              const sameKind =
-                (inf.kind === "local" && binf.kind === "local") ||
-                (inf.kind !== "local" && binf.kind !== "local");
-              if (!sameKind || inf.name !== binf.name) continue;
-              if (inf.seq >= 0 && binf.seq >= 0 && inf.seq !== binf.seq) continue;
-              if (pre(inf.path, binf.path) || pre(binf.path, inf.path)) return cand.name;
-            }
-          }
-        }
-      }
-    }
-    return null;
-  }
-
   /** 对位置路径的冻结断言：命中即在 span 处报 E0202 */
   private frozenPlace(
     name: string,
@@ -3227,21 +3345,18 @@ class Checker {
     span: SourceSpan,
     what: string,
     indexed = false,
-    checkElemFrozen = true,
+    ignoreHost?: BcExpr,
   ): boolean {
     const b = this.lookup(name);
     if (b === null) return false;
-    const hit = this.frozenHit(b, fields, indexed);
+    const hit = this.frozenHit(b, fields, indexed, ignoreHost);
     if (hit !== null) {
-      this.err(E0202, span, `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}`);
+      this.err(
+        E0202,
+        span,
+        `位置 ${name}${fields.length > 0 ? "." + fields.join(".") : ""} 被绑定 ${hit} 冻结，冻结期禁 ${what}（如需提前解锁请将 ${hit} 放入内层块 \`{ ... }\`）`,
+      );
       return true;
-    }
-    if (checkElemFrozen && this.isMutableViewTy(b.ty)) {
-      const efHit = this.elemFrozenHit(b);
-      if (efHit !== null) {
-        this.err(E0202, span, `切片 ${name} 的同源元素正被绑定 ${efHit} 借用冻结（elemFrozen），冻结期禁 ${what}（core/02 §4.3、core/03 §3.2）`);
-        return true;
-      }
     }
     if (this.stmtHookBlocks(b)) {
       this.err(E0202, span, `位置 ${name} 被本语句仍存活的带 drop 钩子的临时值借用，语句结束前禁 ${what}`);
@@ -3495,10 +3610,10 @@ class Checker {
     }
   }
 
-  private checkFrozen(e: BcExpr, span: SourceSpan, what: string): boolean {
-    const path = this.rootPath(e, true);
+  private checkFrozen(e: BcExpr, span: SourceSpan, what: string, ignoreHost?: BcExpr): boolean {
+    const path = this.rootPath(e);
     if (path === null) return false;
-    if (this.frozenPlace(path.name, path.fields, span, what, path.indexed, true)) return true;
+    if (this.frozenPlace(path.name, path.fields, span, what, path.indexed, ignoreHost)) return true;
     // 围栏 guard 存活期内对清单根对象的 `mut` 出借（含 `mut self` 方法，如 `v.clear()`、`v.push(…)`）：E0202
     const b = this.lookup(path.name);
     const lockedBy = b === null ? null : this.guardLockHit(b, path.fields, true);
@@ -3510,22 +3625,28 @@ class Checker {
   }
 
   /**
-   * MutBorrowed 命中（S1.3 验收 M5，core/02 §3.1 F7 变体）：
-   * 存活 `mut dyn` 绑定是独占借用——其 Origin 覆盖的位置借用期禁只读访问。
-   * 与 frozenHit 同形，但只认 mutdyn 绑定产出的令牌（写 / mut / own 已由冻结拦截）。
+   * MutBorrowed 命中（P-38 规则 0 唯一入口）：
+   * 存活的独占视图绑定（`mut []T` / `mut dyn` 及含独占借链捕获的闭包）对以下目标施加独占锁（借用期禁只读访问）：
+   * ① 存储宿主命中：`cand.origin` 含 `local`/`place` 指向 `b`（排除 `arena_tok`）且路径互为前缀；
+   * ② 借链命中：`cand.loan` 含 `loan:<b.name>@<b.seq>#<activeGen>`。
    */
-  private exclusiveHit(b: Binding, path: readonly string[]): string | null {
+  private exclusiveHit(b: Binding, path: readonly string[], ignoreHost?: BcExpr): string | null {
+    const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
     for (const frame of this.stack) {
       for (const cand of frame) {
-        if (cand.ty === null || !this.isMutDynTy(cand.ty)) continue;
+        if (cand === b || cand.state !== "alive") continue;
+        if (ignoreHost !== undefined && cand.destructHost === ignoreHost) continue;
+        if (!this.isExclusiveBinding(cand)) continue;
+        for (const lt of cand.loan) {
+          if (this.bindingMatchesLoan(b, lt)) return cand.name;
+        }
         for (const t of cand.origin) {
           const inf = this.tokInfo(t);
           if (inf === null || (inf.kind !== "local" && inf.kind !== "place")) continue;
           if (inf.name !== b.name) continue;
-          if (inf.kind === "local" && inf.seq !== b.seq) continue;
+          if ((inf.kind === "local" || inf.seq >= 0) && inf.seq !== b.seq) continue;
           const fp = inf.path;
           const wp = path;
-          const pre = (a: readonly string[], c: readonly string[]) => a.every((x, i) => c[i] === x);
           if (pre(fp, wp) || pre(wp, fp)) return cand.name;
         }
       }
@@ -3533,22 +3654,24 @@ class Checker {
     return null;
   }
 
-  /** 只读访问命中 MutBorrowed → E0106 变体（只读命中 mut dyn 的独占借用） */
-  private exclusivePlace(e: BcExpr, span: SourceSpan): boolean {
+  /** 只读访问命中 MutBorrowed → E0106（P-38 Q14=A 区分只读切片不可写与独占视图借用期禁读） */
+  private exclusivePlace(e: BcExpr, span: SourceSpan, ignoreHost?: BcExpr): boolean {
     const path = this.rootPath(e);
     if (path === null) return false;
     const b = this.lookup(path.name);
     if (b === null) return false;
-    const hit = this.exclusiveHit(b, path.fields);
+    const hit = this.exclusiveHit(b, path.fields, ignoreHost);
     if (hit === null) return false;
-    this.err(E0106, span, `位置 ${path.name} 被 ${hit} 独占借用（mut dyn），借用期禁只读访问`);
+    this.err(
+      E0106,
+      span,
+      `位置 ${path.name} 正被独占视图 ${hit} 借用，借用期禁只读访问（如需在之后访问，请将 ${hit} 放入内层块 \`{ ... }\`）`,
+    );
     return true;
   }
 
   // -------------------------------------------------------------------------
-  // C3.3 同根预约（core/02 §5 调用点借用冲突）：接收者先预约，实参按序判定。
-  // mut 形参位置独占；其后的同根 mut / 只读实参均报 E0106，own 报 E0201。
-  // 嵌套调用沿 parent 链可见外层预约（接收者借用存活于整个实参求值期）。
+  // C3.3 + P-38 规则 0 统一祖先冲突原则：接收者先预约，实参按序判定。
   // -------------------------------------------------------------------------
 
   private callReserve: CallReserve | null = null;
@@ -3561,30 +3684,99 @@ class Checker {
     return b === null ? null : `${b.name}@${b.seq}`;
   }
 
-  /**
-   * 实参位置的借根集合：位置本身一根；只读实参若是返回视图的调用，
-   * 其借用随返回值存活——接收者根一并计入（`v.as_str()` 借 v）。
-   */
-  private borrowRoots(e: BcExpr, want: "mut" | "read" | "own"): string[] {
-    const out: string[] = [];
-    const add = (c: BcExpr): void => {
-      const path = this.rootPath(c, want === "mut");
-      const b = path === null ? null : this.lookup(path.name);
-      if (path !== null && b !== null) out.push(`${b.name}@${b.seq}`);
-    };
-    const addTok = (t: string): void => {
-      const k = this.tokKey(t);
-      if (k !== null) out.push(k);
-    };
-    add(e);
-    if (want === "read" && e.kind === "call" && e.callee.kind === "field") {
-      if (this.isViewTy(this.tyOf(e))) add(e.callee.target);
+  /** 构造 P-38 规则 0 的结构化预约条目 */
+  private buildReserveEntry(e: BcExpr, mode: "mut" | "read" | "reservedMut"): ReserveEntry {
+    const path = this.rootPath(e);
+    const b = path !== null ? this.lookup(path.name) : null;
+    const bindKey = b !== null ? `${b.name}@${b.seq}` : null;
+    const loanSelf = new Set<string>();
+    const loans = new Set<string>();
+    const tempOrigins = new Set<string>();
+    const originKeys = new Set<string>();
+    if (!this.provenNonViewExpr(e)) {
+      for (const t of this.originSet(e, false).org) {
+        const k = this.tokKey(t);
+        if (k !== null) originKeys.add(k);
+      }
     }
-    // 只读实参才把内部视图的来源算进借用。own 移动的是值本身，mut 移动的是这个位置。
-    if (want === "read" && !this.provenNonViewExpr(e)) {
-      for (const t of this.originSet(e, true).org) addTok(t);
+    if (b !== null) {
+      if (isExclusiveViewCore(b.ty)) {
+        for (const s of this.bindingLoanSelf(b)) loanSelf.add(s);
+      }
+      if (this.isViewTy(b.ty)) {
+        for (const lt of b.loan) loans.add(lt);
+      }
+    } else {
+      // 无绑定临时表达式（如 `v.as_mut_slice()`、`v.as_slice()`、`m.slice_mut(0, 1)`、`f(m)`）；
+      // 返回非视图标量/拥有值的调用（如 `v.len()`、`n.eat()`、`at0(a.as_slice())`）是瞬时借用，返回时已释放，绝不入 tempOrigins
+      for (const lt of this.loanSet(e)) loans.add(lt);
+      const collectImmediate = (cur: BcExpr): void => {
+        const rp = this.rootPath(cur);
+        if (rp !== null) {
+          const rb = this.lookup(rp.name);
+          if (rb !== null) tempOrigins.add(`${rb.name}@${rb.seq}`);
+          return;
+        }
+        if (cur.kind === "own" || cur.kind === "unwrap" || cur.kind === "deref") {
+          collectImmediate(cur.inner);
+          return;
+        }
+        if (cur.kind === "coalesce") {
+          collectImmediate(cur.left);
+          return;
+        }
+        if (cur.kind === "field" || cur.kind === "index") {
+          collectImmediate(cur.target);
+          return;
+        }
+        if (cur.kind === "call") {
+          if (cur.callee.kind === "field") collectImmediate(cur.callee.target);
+          for (const a of cur.args) {
+            const at = this.tyOf(a.expr);
+            if (at === null || this.isViewTy(at) || a.mode === "mut") collectImmediate(a.expr);
+          }
+          return;
+        }
+        if (cur.kind === "branch") {
+          for (const arm of cur.arms) {
+            const tail = armTailExpr(arm);
+            if (tail !== null) collectImmediate(tail);
+          }
+          if (cur.fallthrough) collectImmediate(cur.cond);
+          return;
+        }
+        if (cur.kind === "seq") {
+          for (const x of cur.exprs) collectImmediate(x);
+          return;
+        }
+        if (!this.provenNonViewExpr(cur)) {
+          for (const t of this.originSet(cur, false).org) {
+            const k = this.tokKey(t);
+            if (k !== null) tempOrigins.add(k);
+          }
+        }
+      };
+      if (!this.provenNonViewExpr(e)) collectImmediate(e);
     }
-    return out;
+    return { mode, bindKey, loanSelf, loans, tempOrigins, originKeys };
+  }
+
+  /** P-38 规则 0 三条件判断两条预约条目是否冲突（至少一方为 mut / reservedMut，或查询 own） */
+  private entriesOverlap(a: ReserveEntry, b: ReserveEntry): boolean {
+    // 条件 1：身份重合
+    if (a.bindKey !== null && a.bindKey === b.bindKey) return true;
+    // 条件 2：直接祖先借链关系（A.loanSelf ∩ B.loans ≠ ∅ 或 B.loanSelf ∩ A.loans ≠ ∅）
+    for (const s of a.loanSelf) if (b.loans.has(s)) return true;
+    for (const s of b.loanSelf) if (a.loans.has(s)) return true;
+    // 条件 3：无绑定临时视图直接根重叠
+    if (a.bindKey !== null && b.tempOrigins.has(a.bindKey)) return true;
+    if (b.bindKey !== null && a.tempOrigins.has(b.bindKey)) return true;
+    for (const k of a.tempOrigins) if (b.tempOrigins.has(k)) return true;
+    // 条件 4：仅当写/移交方（mut/own）的目标绑定命中另一方视图的底层存储 Origin 根时冲突（挡 `{ w: own w, o: own a / mut a }` 与 `f(mut a, w)`，
+    // 不误伤 `setv(mut d, p)` / `setf(mut h, p)`——后者只改 d/h 视图头槽位、不动 p 底层存储，亦不对 `originKeys ∩ originKeys` 求交不误伤 `g(l, r)`）
+    if (a.mode !== "read" && a.bindKey !== null && b.originKeys.has(a.bindKey)) return true;
+    if (b.mode !== "read" && b.bindKey !== null && a.originKeys.has(b.bindKey)) return true;
+    return false;
   }
 
   /** own 一个视图时，来源若已在本次调用里被 mut 借用，报 E0201。只读借用不挡另一份视图。 */
@@ -3599,7 +3791,10 @@ class Checker {
       if (inf.path.length > 0 && this.originIsViewHandoff(t, b)) continue;
       if (inf.path.length === 0 && !this.nonViewBorrowOf(e, b.name)) continue;
       const key = `${b.name}@${b.seq}`;
-      if (res.mut.has(key) || res.reservedMut.has(key)) {
+      const hit = res.entries.some(
+        (ent) => (ent.mode === "mut" || ent.mode === "reservedMut") && (ent.bindKey === key || ent.tempOrigins.has(key)),
+      );
+      if (hit) {
         this.err(E0201, span, "实参所借根在本次调用中已被 mut 借用，不能同时移交");
         return true;
       }
@@ -3614,7 +3809,7 @@ class Checker {
   private reserveOriginRoots(e: BcExpr): void {
     const res = this.callReserve;
     if (res === null || this.provenNonViewExpr(e)) return;
-    for (const key of this.borrowRoots(e, "read")) res.read.add(key);
+    res.entries.push(this.buildReserveEntry(e, "read"));
   }
 
   /**
@@ -3627,23 +3822,25 @@ class Checker {
 
   /** 实参与既有预约的冲突判定（含外层调用预约链）；无冲突返回 false。 */
   private reserveConflict(e: BcExpr, want: "mut" | "read" | "own", span: SourceSpan): boolean {
-    const roots = this.borrowRoots(e, want);
-    if (roots.length === 0) return false;
+    const cand = this.buildReserveEntry(e, want === "read" ? "read" : "mut");
+    if (cand.bindKey === null && cand.loanSelf.size === 0 && cand.loans.size === 0 && cand.tempOrigins.size === 0) {
+      return false;
+    }
     for (let res = this.callReserve; res !== null; res = res.parent) {
       const isOwnScope = res === this.callReserve;
-      for (const key of roots) {
-        if (want === "own" && (res.mut.has(key) || res.read.has(key) || res.reservedMut.has(key))) {
+      for (const ent of res.entries) {
+        if (!this.entriesOverlap(cand, ent)) continue;
+        if (want === "own") {
           this.err(E0201, span, "实参所借根在本次调用中已被借用，不能同时移交");
           return true;
         }
-        if (want === "mut" && (res.mut.has(key) || res.read.has(key) || res.reservedMut.has(key))) {
-          this.err(E0106, span, "同一调用中该位置已另有借用，mut 形参需要独占");
+        if (want === "mut") {
+          this.err(E0106, span, "同一调用中该位置已另有借用，mut / 独占视图形参需要独占");
           return true;
         }
-        // 存活借用（位置实参 / 视图实参）撞全借用与本次调用的接收者预订；
-        // 嵌套调用内的瞬时读不撞预订（两阶段语义，A3-P2）
-        if (want === "read" && (res.mut.has(key) || (isOwnScope && res.reservedMut.has(key)))) {
-          this.err(E0106, span, "同一调用中该位置已被 mut 借用，不能再只读借用");
+        // want === "read"：存活借用撞全借用与本次调用的接收者预订；嵌套调用内的瞬时读不撞预订（两阶段语义，A3-P2 / Q10）
+        if (ent.mode === "mut" || (isOwnScope && ent.mode === "reservedMut")) {
+          this.err(E0106, span, "同一调用中该位置已被 mut / 独占借用，不能再只读借用");
           return true;
         }
       }
@@ -3654,8 +3851,7 @@ class Checker {
   private reserveAdd(e: BcExpr, want: "mut" | "read" | "reservedMut"): void {
     const res = this.callReserve;
     if (res === null) return;
-    const target = want === "mut" ? res.mut : want === "read" ? res.read : res.reservedMut;
-    for (const key of this.borrowRoots(e, want === "read" ? "read" : "mut")) target.add(key);
+    res.entries.push(this.buildReserveEntry(e, want));
   }
 
   /** FlowImpl 查找键：与签名表同构（name / Owner.m / mod.fn）；闭包值被调无具名目标 */
@@ -3707,14 +3903,18 @@ class Checker {
    */
   private callApply(call: Extract<BcExpr, { kind: "call" }>): {
     result: Set<string>;
+    resultLoan: Set<string>;
     dests: Map<string, Set<string>>;
+    destLoans: Map<string, Set<string>>;
     sig: FnSig | null;
     selfInSig: boolean;
     /** 经 FlowContract 回退产出的令牌（无回退为空集，K1 §5.4 契约注明） */
     viaContract: Set<string>;
   } {
     const result = new Set<string>();
+    const resultLoan = new Set<string>();
     const dests = new Map<string, Set<string>>();
+    const destLoans = new Map<string, Set<string>>();
     const viaContract = new Set<string>();
     const recv = call.callee.kind === "field" ? call.callee.target : null;
     const hit = builtinSig(this.model, call, this.env);
@@ -3747,10 +3947,19 @@ class Checker {
       const a = call.args[i - (selfInSig ? 1 : 0)];
       return a !== undefined ? a.expr : null;
     };
+    const addArgLoan = (i: number, into: Set<string>): void => {
+      const a = argOf(i);
+      if (a === null) return;
+      this.loanOf(a, into);
+    };
+    const addDestLoan = (dname: string, i: number): void => {
+      const s = destLoans.get(dname) ?? new Set<string>();
+      addArgLoan(i, s);
+      if (s.size > 0) destLoans.set(dname, s);
+    };
     const mapTok = (t: "in" | "place" | "env" | "static", i: number): string[] => {
       if (t === "static") return ["static"];
       if (t === "env") {
-        // 闭包值被调的 env 令牌：局部闭包绑定携带捕获 Origin、闭包字面量按捕获求，其余被调者没有 env
         const c = call.callee;
         const isClo = c.kind === "closure" || ((c.kind === "ident" || c.kind === "self") && this.lookup(c.kind === "self" ? "self" : c.name)?.ty?.kind === "closure");
         const out = new Set<string>();
@@ -3760,7 +3969,6 @@ class Checker {
       const a = argOf(i);
       if (a === null) return [];
       if (t === "in") {
-        // 实参的擦除边在实参叶子的 `ToDyn` 上（P-25 DO-1）；按值数组形参（[N]VT）取实参的元素来源（复验 Q2）
         const p = sig !== null ? sig.params[i] : undefined;
         const pTy =
           p !== undefined && p.ty !== null && hit !== null && hit.substEnv.size > 0 ? subst(p.ty, hit.substEnv) : (p?.ty ?? null);
@@ -3770,8 +3978,6 @@ class Checker {
           this.originOf(a, out);
           return [...out];
         }
-        // core/03 §3.7（核对补充 N1 失败关闭）：仅当实参类型完全已知（不含 unknown）且非视图、无 ToDyn、非栈 dyn 形参时，
-        // 实例化后 In(p) 映射为空；类型含 unknown 时保留 originSet(a, true) 兜底，防止 gc/arena/shared 实参来源静默丢失
         if (
           aTy !== null &&
           !hasUnknown(this.model, aTy, this.curTypeParams) &&
@@ -3785,10 +3991,7 @@ class Checker {
       }
       return this.placeRoots(a) ?? [];
     };
-    const apply = (t: "in" | "place" | "env" | "static", i: number, d: string, forceRo = false, forceEf = false): void => {
-      // S2.4-1 E0215 第 ① / ③ 检查点（next/03 §8.1、core/03 §3.7）：
-      // selfPlace 内建返回视图（d.title.as_str() / g.items.as_slice()）及同步调用实参穿过 gc 且被调摘要有 Place(p) → d 边时报 E0215；
-      // async 调用改由见证锚定根 {w} 处理，不报 E0215
+    const apply = (t: "in" | "place" | "env" | "static", i: number, d: string): void => {
       if (t === "place" && sig?.isAsync !== true) {
         const argExpr = i === 0 && selfInSig ? recv : (call.args[i - (selfInSig ? 1 : 0)]?.expr ?? null);
         if (argExpr !== null && this.gcInvolves(argExpr)) {
@@ -3800,64 +4003,58 @@ class Checker {
       }
       const toks = mapTok(t, i);
       if (toks.length === 0) return;
-      const stamp = (x: string): string => {
-        let y = forceRo ? this.markRo(x) : x;
-        if (forceEf) y = this.markElemFrozen(y);
-        return y;
-      };
       if (d === "ret") {
-        for (const x of toks) result.add(stamp(x));
+        for (const x of toks) result.add(x);
       } else {
         const s = dests.get(d) ?? new Set<string>();
-        for (const x of toks) s.add(stamp(x));
+        for (const x of toks) s.add(x);
         dests.set(d, s);
       }
     };
     if (hit !== null && hit.builtin !== null) {
       const rv = hit.builtin.retView;
-      const selfHost = hit.builtin.sig.params[0]?.ty;
-      // 设计卡 FC-2：按已解析的内建方法命中判定 (String | str | literal).as_bytes，恒打 !ro，不误伤用户同名 as_bytes 方法
-      const forceRo =
-        call.callee.kind === "field" &&
-        call.callee.name === "as_bytes" &&
-        selfHost !== null &&
-        selfHost !== undefined &&
-        selfHost.kind === "name" &&
-        (selfHost.name === "String" || selfHost.name === "str" || selfHost.name === "literal");
-      if (rv === "selfPlace") apply("place", 0, "ret", forceRo);
-      else if (rv === "selfIn") apply("in", 0, "ret", forceRo);
-      else if (rv === "static") apply("static", -1, "ret", forceRo);
-      return { result, dests, sig, selfInSig, viaContract };
+      if (rv === "selfPlace") apply("place", 0, "ret");
+      else if (rv === "selfIn") {
+        apply("in", 0, "ret");
+        addArgLoan(0, resultLoan);
+      } else if (rv === "static") apply("static", -1, "ret");
+      return { result, resultLoan, dests, destLoans, sig, selfInSig, viaContract };
     }
-    if (sig === null) return { result, dests, sig, selfInSig, viaContract };
+    if (sig === null) return { result, resultLoan, dests, destLoans, sig, selfInSig, viaContract };
     const key = this.calleeKey(call);
     const impl = key !== null ? this.impls.get(key) : undefined;
     if (impl !== undefined) {
-      // 已分析实现的 FlowImpl：经 tokInfo 统一解析形参名，并同步消费 retRo/destsRo 与 retEf/destsEf（设计卡 FC-4 + P37 D335）
-      const applyTok = (t: string, d: string, forceRo: boolean, forceEf: boolean): void => {
+      const applyTok = (t: string, d: string): void => {
         const inf = this.tokInfo(t);
         if (inf === null) return;
-        const ro = forceRo || inf.ro;
-        const ef = forceEf || inf.ef;
         if (inf.kind === "static") apply("static", -1, d);
         else if (inf.kind === "env") apply("env", -1, d);
         else if (inf.kind === "in" || inf.kind === "place") {
           const i = sig.params.findIndex((p) => p.name === inf.name);
-          if (i >= 0) apply(inf.kind, i, d, ro, ef);
+          if (i >= 0) apply(inf.kind, i, d);
         }
       };
       const callRetTy = this.tyOf(call);
       if (callRetTy === null || this.isViewTy(callRetTy)) {
-        for (const t of impl.ret) applyTok(t, "ret", impl.retRo?.has(t) === true, impl.retEf?.has(t) === true);
+        for (const t of impl.ret) applyTok(t, "ret");
+        for (const pname of impl.reborrowRet ?? []) {
+          const i = sig.params.findIndex((p) => p.name === pname);
+          if (i >= 0) addArgLoan(i, resultLoan);
+        }
       }
       for (const [dname, toks] of impl.dests) {
-        const roSet = impl.destsRo?.get(dname);
-        const efSet = impl.destsEf?.get(dname);
-        for (const t of toks) applyTok(t, dname, roSet?.has(t) === true, efSet?.has(t) === true);
+        for (const t of toks) applyTok(t, dname);
       }
-      return { result, dests, sig, selfInSig, viaContract };
+      for (const [dname, pnames] of impl.reborrowDests ?? []) {
+        for (const pname of pnames) {
+          const i = sig.params.findIndex((p) => p.name === pname);
+          if (i >= 0) addDestLoan(dname, i);
+        }
+      }
+      return { result, resultLoan, dests, destLoans, sig, selfInSig, viaContract };
     }
-    // FlowContract：只由签名决定的合法边（前向引用 / 函数值 / dyn / 泛型约束统一经 flowContractEdges，core/03 §3.6）
+    // FlowContract：无 FlowImpl 的调用（前向引用 / 函数值 / dyn / 泛型约束 / extern）——
+    // 除 Origin 边外，按 P-38 保守规则将全部视图形参实参的 Loan（独占实参另含自身 loan）并入返回值与 mut 去向
     const recvTy = recv !== null ? this.tyOf(recv) : null;
     for (const edge of flowContractEdges(this.model, sig, {
       substEnv: hit?.substEnv,
@@ -3869,20 +4066,45 @@ class Checker {
       hasEnv: closureTy !== null,
     })) {
       apply(edge.kind, edge.paramIndex, edge.dest);
+      if (edge.kind === "in") {
+        if (edge.dest === "ret") addArgLoan(edge.paramIndex, resultLoan);
+        else addDestLoan(edge.dest, edge.paramIndex);
+      } else if (edge.kind === "env") {
+        if (edge.dest === "ret") this.loanOf(call.callee, resultLoan);
+        else {
+          const s = destLoans.get(edge.dest) ?? new Set<string>();
+          this.loanOf(call.callee, s);
+          if (s.size > 0) destLoans.set(edge.dest, s);
+        }
+      }
     }
-    // 契约路径产出的令牌记入追踪集（K1 §5.4：诊断注明“此处使用签名契约”）
     for (const t of result) viaContract.add(t);
     for (const s of dests.values()) for (const t of s) viaContract.add(t);
     if (this.contractAccum !== null) for (const t of viaContract) this.contractAccum.add(t);
-    return { result, dests, sig, selfInSig, viaContract };
+    return { result, resultLoan, dests, destLoans, sig, selfInSig, viaContract };
   }
 
-  /** 调用后 mut 去向吸收（§3.7）：类型为视图的 mut 实参并入映射令牌并即时检查 */
+  /** 调用后 mut 去向吸收（§3.7 + P-38 规则 3 #8）：同步吸收 Origin、Loan，并在 `mut` 独占视图形参上递增 loanGen */
   private applyCallAbsorb(call: Extract<BcExpr, { kind: "call" }>): void {
-    const { dests, sig, selfInSig, viaContract } = this.callApply(call);
-    if (dests.size === 0 || sig === null) return;
+    const { dests, destLoans, sig, selfInSig, viaContract } = this.callApply(call);
+    if (sig === null) return;
     const recv = call.callee.kind === "field" ? call.callee.target : null;
-    for (const [pname, toks] of dests) {
+    // P-38 规则 3 #8：传给 `mut s: mut []T` / `mut d: mut dyn` 的实参可能被被调方重绑，先递增其 loanGen
+    for (let pIdx = 0; pIdx < sig.params.length; pIdx++) {
+      const p = sig.params[pIdx]!;
+      if (p.mode !== "mut") continue;
+      const argExpr = pIdx === 0 && selfInSig ? recv : call.args[pIdx - (selfInSig ? 1 : 0)]?.expr ?? null;
+      if (argExpr === null) continue;
+      const path = this.rootPath(argExpr);
+      if (path === null || !isWhole(path)) continue;
+      const b = this.lookup(path.name);
+      if (b !== null && isExclusiveViewCore(b.ty)) {
+        b.loanGen++;
+        b.activeGens = new Set([b.loanGen]);
+      }
+    }
+    const allDestNames = new Set<string>([...dests.keys(), ...destLoans.keys()]);
+    for (const pname of allDestNames) {
       const pIdx = sig.params.findIndex((p) => p.name === pname);
       if (pIdx < 0) continue;
       const argExpr = pIdx === 0 && selfInSig ? recv : call.args[pIdx - (selfInSig ? 1 : 0)]?.expr ?? null;
@@ -3893,7 +4115,14 @@ class Checker {
       if (b === null) continue;
       const destTy = path.fields.length > 0 ? this.placeType(b, path.fields) : b.ty;
       if (!this.isViewTy(destTy)) continue;
-      this.absorbDest(b, toks, call.span, viaContract);
+      const toks = dests.get(pname) ?? new Set<string>();
+      const ltoks = destLoans.get(pname);
+      if (toks.size > 0) this.absorbDest(b, toks, call.span, viaContract, null, false, ltoks);
+      if (ltoks !== undefined) {
+        for (const lt of ltoks) {
+          if (!this.bindingMatchesLoan(b, lt)) b.loan.add(lt);
+        }
+      }
     }
   }
 
@@ -3912,6 +4141,14 @@ class Checker {
           ty.args.some((a) => isViewTy(a))
         ) {
           this.err(E0203, span, `${ty.name}<视图类型> 在 MVP 不得构造（视图元素容器 deferred，core/03 §1.3）`);
+        }
+        if ((ty.name === GC_REF || ty.name === GC_WEAK) && ty.args[0] !== undefined) {
+          const inner = ty.args[0];
+          const pk = peelNullable(inner);
+          if (inner.kind !== "nullable" && pk.kind !== "closure" && !this.isDynTy(pk) && isViewTy(inner)) {
+            this.err(E0203, span, "视图不得驻留托管堆上（gc 视图禁构造）");
+            return;
+          }
         }
         for (const a of ty.args) this.checkViewContainer(a, span, EMPTY_PARAMS);
         return;
@@ -4095,7 +4332,7 @@ class Checker {
   }
 
   private alreadyMoved(e: BcExpr): boolean {
-    const path = this.rootPath(e, true);
+    const path = this.rootPath(e);
     if (path === null) return false;
     const b = this.lookup(path.name);
     return b !== null && (b.state === "moved" || this.partialMoved(b, path.fields));
@@ -4124,93 +4361,10 @@ class Checker {
     return t.kind === "name" && t.name === GUARD_READ;
   }
 
-  /** 可经其写入底层数据的裸视图类型（不含可空外层；不含只读的 `str`）：`[]T`、`dyn`、`mutdyn` */
-  private isMutableViewTy(ty: CoreType | null): boolean {
-    if (ty === null) return false;
-    if (ty.kind === "slice") return true;
-    return ty.kind === "name" && (ty.name === "dyn" || ty.name === "mutdyn");
-  }
-
   /**
-   * 顶层视图绑定 `b` 的来源 `Origin` 是否全可写（core/02 §3.5、台账 D233、用户裁定 Q1 = A）：
-   * 合法当且仅当 Origin 非空（FC-2），且每个令牌均指向可写根（`var` 局部、`mut` 裸视图形参、`mut`/`own` 非视图形参、
-   * 可写 guard `borrow(mut) T` 或 `new stack` 帧栈根 `local:<stack>`），不带 `!ro`（FC-7），且不是 `own` 裸视图形参（FC-9）。
-   * 任一不满足返回具体诊断文案；全部满足返回 null。
-   */
-  private checkOriginWritable(b: Binding): string | null {
-    if (b.origin.size === 0) {
-      return `视图绑定 ${b.name} 没有可证的可写来源，经视图不能写入`;
-    }
-    const hasArenaMutSlice = [...b.origin].some(isArenaMutSliceOrigin);
-    for (const t of b.origin) {
-      // S2.3-1a：`val m = s.get_mut()?` 产出的局部可写 arena 切片允许单元素写入（`m[i] = v` / `mut m[i]`）；只读 `s.get()?` 不可写
-      if (isArenaMutSliceOrigin(t)) {
-        if (this.parseTokFlags(t).ro) return `${b.name} 的视图来自复合值中的视图字段，视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）`;
-        continue;
-      }
-      if (isArenaTokOrigin(t)) {
-        const { bare, ro } = this.parseTokFlags(t);
-        if (ro) return `${b.name} 的视图来自复合值中的视图字段，视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）`;
-        const tag = bare.slice(ARENA_TOK_PREFIX.length);
-        if (
-          hasArenaMutSlice &&
-          [...b.origin].some((x) => isArenaMutSliceOrigin(x) && this.stripTokFlags(x).slice(ARENA_MSLICE_PREFIX.length) === tag)
-        ) continue;
-        return `${b.name} 是只读 arena 视图，经只读视图不能写入（写请使用 arena(mut) []T.get_mut()?，next/04 §6.6）`;
-      }
-      const inf = this.tokInfo(t);
-      if (inf === null) {
-        return `视图绑定 ${b.name} 的来源 ${this.tokRootForm(t)} 是只读或不可证来源，经视图不能写入`;
-      }
-      if (inf.ro) {
-        return `${b.name} 的视图来自只读视图路径（来源 ${inf.name}，如复合值视图字段或字符串只读字节视图 as_bytes()），经只读视图不能写入（core/01 §3、core/02 §3.5、S4 选项 a）`;
-      }
-      if (inf.kind === "local" && inf.name === "<stack>") continue;
-      if (inf.kind === "local" || inf.kind === "place" || inf.kind === "in") {
-        const src = this.lookupTokenBinding(inf);
-        if (src === null) {
-          return `${b.name} 的视图来源 ${inf.name} 不在当前作用域中，经视图不能写入`;
-        }
-        if (!src.mutable) {
-          return `${b.name} 的来源 ${src.name} 是只读${src.isParam ? "形参" : "绑定"}，经视图不能写入`;
-        }
-        let sty: CoreType | null = src.ty;
-        if (this.isReadGuardTy(sty)) {
-          return `${b.name} 的来源 ${src.name} 是只读 guard \`borrow T\`，经视图不能写入（写要 borrow(mut) T，next/05 §4.1）`;
-        }
-        for (const seg of inf.path) {
-          sty = sty === null ? null : this.fieldType(sty, seg);
-          if (this.isReadGuardTy(sty)) {
-            return `${b.name} 的来源 ${src.name}.${inf.path.join(".")} 经只读 guard \`borrow T\`，经视图不能写入（写要 borrow(mut) T，next/05 §4.1）`;
-          }
-        }
-        // 设计卡 FC-4 纵深兜底：解析落点为不可变字符串（String / str / literal）时恒不可经视图写入
-        const peeledSty = sty !== null ? peelNullable(autoDeref(sty)) : null;
-        if (
-          peeledSty !== null &&
-          peeledSty.kind === "name" &&
-          (peeledSty.name === "String" || peeledSty.name === "str" || peeledSty.name === "literal")
-        ) {
-          return `${b.name} 的视图来自不可变字符串 ${src.name}${inf.path.length > 0 ? "." + inf.path.join(".") : ""}（UTF-8 只读不变式），经视图不能写入（core/01 §3、core/02 §3.5）`;
-        }
-        if (inf.kind === "in") {
-          if (src.ty === null || !this.isMutableViewTy(src.ty)) {
-            return `${b.name} 的来源 ${src.name} 是复合值形参中的视图字段，视图路径默认只读，经视图不能写入（core/02 §3.5、S4 选项 a）`;
-          }
-          if (src.mode === "own") {
-            return `${b.name} 的来源 ${src.name} 是 own 裸视图形参（调用点可传入只读视图），经视图不能写入；把形参改成 mut`;
-          }
-        }
-        continue;
-      }
-      return `${b.name} 的视图来源 ${this.tokRootForm(t)} 是只读或不可证来源，经视图不能写入`;
-    }
-    return null;
-  }
-
-  /**
-   * 位置可写性的唯一判定入口（core/02 §3.5、next/05 §4.1、台账 D233、FC-1～FC-9）：
+   * 位置可写性的唯一判定入口（core/02 §3.5、next/05 §4.1、P-38）：
    * 统一承接赋值、PlaceCall 后置路径、`mut` 实参、`mut self` 接收者（含 `@operator("[]=")`）、`mut dyn` 擦除与 `mut` 闭包捕获。
+   * P-38：`[]T` 恒只读禁写元素；`mut []T` 允许经 `val`/`var` 绑定直接写元素或取单元素 `mut`（整绑定重绑/整体 `mut` 交出仍需 `var`/`mut`）。
    * 返回 null 表示可写，否则返回 E0106 诊断文案。
    */
   private placeWriteError(
@@ -4220,20 +4374,26 @@ class Checker {
       | { readonly kind: "mut_use"; readonly expr: BcExpr; readonly fallback: string; readonly mutSelfRecv?: boolean },
   ): string | null {
     if (target.kind === "placeCall") {
-      // FC-6：检查 `h.get_mut()?.s[0] = v` 经写 guard 之后的后置路径是否穿透复合值视图字段或只读 guard
+      // FC-6：检查 `h.get_mut()?.s[0] = v` / `s.get_mut()?[0] = v` 经写 guard 之后的后置路径是否穿透只读切片/只读视图或只读 guard
       const rt = this.tyOf(target.placeCall.recv);
       const peeled = rt !== null ? peelNullable(rt) : null;
       let ty: CoreType | null =
         peeled !== null && peeled.kind === "name" && (peeled.name === HANDLE_OWN || peeled.name === HANDLE_WEAK || peeled.name === ARENA_MUT)
           ? (peeled.args[0] ?? null)
           : peeled !== null && peeled.kind === "name" && peeled.name === ARENA_MUT_SLICE
-            ? { kind: "slice", elem: peeled.args[0] ?? { kind: "unknown" } }
+            ? { kind: "slice", mutable: true, elem: peeled.args[0] ?? { kind: "unknown" } }
             : null;
       const after = target.placeCall.afterPath;
       for (let i = 0; i < after.length; i++) {
         if (this.isReadGuardTy(ty)) return "不能经只读 guard 写入（写要 borrow(mut) T，next/05 §4.1）";
-        if (i > 0 && ty !== null && this.pureViewTy(ty)) {
-          return "不能经复合值中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）";
+        if (ty !== null) {
+          const pk = peelNullable(ty);
+          if (pk.kind === "slice" && pk.mutable !== true) {
+            return "只读切片 `[]T` 不可写元素；请改用 `mut []T`（或 `.as_mut_slice()`）";
+          }
+          if (i > 0 && this.pureViewTy(ty) && !isExclusiveViewCore(ty)) {
+            return "不能经只读视图字段写入（视图类型默认只读，core/02 §3.5）";
+          }
         }
         const seg = after[i]!;
         ty = ty === null ? null : seg.kind === "field" ? this.fieldType(ty, seg.name) : elemType(ty);
@@ -4262,7 +4422,6 @@ class Checker {
         } else if (cur.kind === "index") {
           const ix = cur.index.kind === "seq" && cur.index.exprs.length === 1 ? cur.index.exprs[0]! : cur.index;
           const isRange = ix.kind === "struct" && (ix.typeName === "Range" || ix.typeName === "RangeInclusive");
-          // Q1 选 A：区间切片（如 `g(mut m[1..3])`）不下钻为元素位，继续按目标位置与 Origin 校验
           if (!isRange) {
             collected.unshift({ kind: "index" });
             idxSeen = true;
@@ -4273,15 +4432,8 @@ class Checker {
         } else if (cur.kind === "deref") {
           derefSeen = true;
           cur = cur.inner;
-        } else if (this.isBuiltinAsMutSliceCall(cur)) {
-          // 变异锚点 M2（P37 Q1=1A，core/02 §3.5）：`mut v.as_mut_slice()` / `v.as_mut_slice().swap(...)` 穿透至可写宿主位置
-          idxSeen = true;
-          cur = cur.callee.target;
         } else break;
       }
-      // 规范缺口 G-39（2026-11-26 用户决策 Q1 选 B；next/04 §4.2、next/05 §4.1、core/02 §3.5）：
-      // 允许临时链式 `p.get_mut()?.m(...)`、`p.get_mut()?.f.m(...)`、`s.get_mut()?[i].m(...)` 与 `h.get_mut()?.m(...)`、`h.get_mut()?.f.m(...)`
-      // 作为调用作用域可写 `mut self` 接收者；仅限 `mutSelfRecv === true`，其余位置（含 `mut` 实参、只读 `get()`、非白名单调用）继续失败关闭报 E0106
       if (
         target.mutSelfRecv === true &&
         cur.kind === "call" &&
@@ -4293,7 +4445,6 @@ class Checker {
         const peeled = rt !== null ? peelNullable(rt) : null;
         if (peeled !== null && peeled.kind === "name") {
           if (peeled.name === ARENA_READ || peeled.name === ARENA_SLICE || peeled.name === ARENA_STR) {
-            // 只读 arena 调 get_mut() 已由 decl_check 唯一报 E0324/E0323，不叠报 E0106
             return null;
           }
           let ty: CoreType | null = null;
@@ -4313,30 +4464,36 @@ class Checker {
             if (i > startIdx && ty === null) {
               return "临时 get_mut()? 投影路径中间段类型推不出，无法确认是否经过只读视图，按保守只读拒绝";
             }
-            if (i > startIdx && ty !== null && this.pureViewTy(ty)) {
-              return "不能经复合值中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）";
+            if (ty !== null) {
+              const pk = peelNullable(ty);
+              if (pk.kind === "slice" && pk.mutable !== true) {
+                return "只读切片 `[]T` 不可写元素；请改用 `mut []T`（或 `.as_mut_slice()`）";
+              }
+              if (i > startIdx && this.pureViewTy(ty) && !isExclusiveViewCore(ty)) {
+                return "不能经只读视图字段写入（视图类型默认只读，core/02 §3.5）";
+              }
             }
             const seg = collected[i]!;
             if (ty === null) {
               return "临时 get_mut()? 接收者类型推不出，无法确认投影路径是否可写，按保守只读拒绝";
             }
             if (seg.kind === "field") {
-        ty = this.fieldType(ty, seg.name);
-      } else {
-        const et = elemType(ty);
-        if (et !== null) {
-          ty = et;
-        } else {
-          const base = autoDeref(ty);
-          const opGet = selectOperator(this.model, base, "[]", 2);
-          if (opGet !== null) {
-            if (selectOperator(this.model, base, "[]=", 3) === null) return null;
-            ty = opGet.ms.sig.ret;
-          } else {
-            ty = null;
-          }
-        }
-      }
+              ty = this.fieldType(ty, seg.name);
+            } else {
+              const et = elemType(ty);
+              if (et !== null) {
+                ty = et;
+              } else {
+                const baseTy = autoDeref(ty);
+                const opGet = selectOperator(this.model, baseTy, "[]", 2);
+                if (opGet !== null) {
+                  if (selectOperator(this.model, baseTy, "[]=", 3) === null) return null;
+                  ty = opGet.ms.sig.ret;
+                } else {
+                  ty = null;
+                }
+              }
+            }
           }
           if (this.isReadGuardTy(ty)) {
             return "只读 guard `borrow T` 不能作为可写位置（写权限随 borrow(mut) T 的绑定，next/05 §4.1）";
@@ -4356,26 +4513,28 @@ class Checker {
     if (b === null) {
       return target.kind === "assign" ? `不能给未知或只读绑定 ${base} 赋值` : target.fallback;
     }
-    // 整绑定重绑（`l = other`、`g = other`）只改局部槽本身，不经视图或只读 guard 写底层数据
+    // 整绑定重绑（`l = other`、`g = other`、`m = other`）只改局部槽本身，不经视图写底层数据
     const isWholeAssign = target.kind === "assign" && steps.length === 0 && !indexed && !deref;
-    // S2.3-1a/1d + 台账 D246 根治：路径只要穿过任意 `arena` 胖指针间接（如 `p.kind = v`、`h.m.kind = v`、`p.children[0].inferred = v`、`*p = v`），
-    // 其写权限由 `arena(mut)` 类型承载而非 `val`/`var` 绑定，且只读 `arena` 已由 `decl_check`（arena_typing.ts）唯一报 E0324，
-    // 本处不再误报 E0106 亦绝不叠报 E0324
+    // 路径是否穿过 `arena` 胖指针间接或穿过 `mut []T` 写元素（`val m: mut []T` 写 `m[i] = v`、`val t: (mut []T, ...)` 写 `t.p0[i] = v` 均合法，但整绑定重绑 `m = ...` 与整体传 `mut m` 仍要求 `var`/`mut`）
     let pathThroughArena = !isWholeAssign && isArenaPtrType(b.ty);
-    if (!isWholeAssign && !pathThroughArena && steps.length > 0) {
+    let pathThroughMutSlice = false;
+    if (!isWholeAssign && steps.length > 0) {
       let probeTy: CoreType | null = b.ty;
       for (let i = 0; i < steps.length; i++) {
         if (probeTy === null) break;
-        if (isArenaPtrType(probeTy)) { pathThroughArena = true; break; }
+        if (isArenaPtrType(probeTy)) pathThroughArena = true;
+        const pk = peelNullable(probeTy);
         const seg = steps[i]!;
+        if (pk.kind === "slice" && pk.mutable === true && seg.kind === "index") {
+          pathThroughMutSlice = true;
+        }
         probeTy = seg.kind === "field" ? this.fieldType(probeTy, seg.name) : elemType(probeTy);
       }
       if (!pathThroughArena && (deref || (target.kind === "mut_use" && target.mutSelfRecv === true)) && isArenaPtrType(probeTy)) {
         pathThroughArena = true;
       }
     }
-    const arenaMutWritable = !isWholeAssign && (b.arenaMutObj === true || [...b.origin].some(isArenaMutSliceOrigin) || pathThroughArena);
-    // S2.4-1 Q1（core/02 §2.5、§3.1 第 9 条、§3.5）：写路径真正跨越强 gc 共享边即具内部写权限（整绑定重绑、bar(mut g)、只读外层改写 outer.g = g2 仍报 E0106）
+    const arenaMutWritable = !isWholeAssign && (b.arenaMutObj === true || pathThroughArena);
     const pathThroughGc = pathCrossesGcEdge(
       b.ty,
       steps,
@@ -4385,7 +4544,14 @@ class Checker {
       (t, f) => this.fieldType(t, f),
       elemType,
     );
-    if (!b.mutable && !arenaMutWritable && !pathThroughGc) {
+    // P-38 Q2=A：优先给出只读切片 `[]T` 不可写元素的精准诊断（即便绑定本身是 `val r: []T`）
+    if (!isWholeAssign && steps.length > 0 && b.ty !== null) {
+      const bPeeled = peelNullable(b.ty);
+      if (bPeeled.kind === "slice" && bPeeled.mutable !== true && steps[0]!.kind === "index") {
+        return `只读切片 \`[]T\` 不可写元素（绑定 ${base} 是只读视图 \`[]T\`）；请改用 \`mut []T\`（或对数组/Vec 调用 \`.as_mut_slice()\`）`;
+      }
+    }
+    if (!b.mutable && !arenaMutWritable && !pathThroughGc && !pathThroughMutSlice) {
       return target.kind === "assign" ? `不能给只读绑定 ${this.bindLabel(base, b.isStatic)} 赋值` : target.fallback;
     }
     if (isWholeAssign) return null;
@@ -4395,13 +4561,8 @@ class Checker {
         ? `不能经只读 guard ${base} 写字段（写要 borrow(mut) T，next/05 §4.1）`
         : "只读 guard `borrow T` 不能作为可写位置（写权限随 borrow(mut) T 的绑定，next/05 §4.1）";
     }
-    // 顶层可变裸视图绑定（`[]T` / `dyn` / `mut dyn`）：经视图写入或作 mut 交出须 Origin 每个根都可写
-    if (b.ty !== null && this.isMutableViewTy(b.ty)) {
-      const originErr = this.checkOriginWritable(b);
-      if (originErr !== null) return originErr;
-    }
 
-    // 逐段扫描投影路径：检查只读 guard 与复合值中的视图字段 / 视图元素（S4 选项 a）
+    // 逐段扫描投影路径：检查只读 guard、只读切片 `[]T` 与只读视图字段
     let ty: CoreType | null = b.ty;
     for (let i = 0; i < steps.length; i++) {
       if (this.isReadGuardTy(ty)) {
@@ -4409,19 +4570,18 @@ class Checker {
           ? `不能经只读 guard ${base} 写字段（写要 borrow(mut) T，next/05 §4.1）`
           : "只读 guard `borrow T` 不能作为可写位置（写权限随 borrow(mut) T 的绑定，next/05 §4.1）";
       }
-      if (i > 0) {
-        if (ty === null) {
-          // FC-5：路径中间段类型缺失且仍有后续投影段，无法确认是否穿过只读视图，直接报 E0106 保守拒绝
-          return `位置 ${base} 的路径中间段类型推不出，无法确认是否经过只读视图，按保守只读拒绝`;
-        }
-        if (this.pureViewTy(ty)) {
-          return `不能经复合值 ${base} 中的视图字段写入（视图路径默认只读，core/02 §3.5、S4 选项 a）`;
-        }
-      }
-      const seg = steps[i]!;
       if (ty === null) {
-        // FC-5：根类型缺失且存在投影段，按保守只读拒绝
-        return `位置 ${base} 的类型推不出，无法确认投影路径是否可写，按保守只读拒绝`;
+        return i > 0
+          ? `位置 ${base} 的路径中间段类型推不出，无法确认是否经过只读视图，按保守只读拒绝`
+          : `位置 ${base} 的类型推不出，无法确认投影路径是否可写，按保守只读拒绝`;
+      }
+      const pk = peelNullable(ty);
+      const seg = steps[i]!;
+      if (pk.kind === "slice" && pk.mutable !== true && seg.kind === "index") {
+        return `只读切片 \`[]T\` 不可写元素（经 ${base} 到达只读视图 \`[]T\`）；请改用 \`mut []T\`（或对数组/Vec 调用 \`.as_mut_slice()\`）`;
+      }
+      if (i > 0 && this.pureViewTy(ty) && !isExclusiveViewCore(ty)) {
+        return `不能经复合值 ${base} 中的只读视图字段写入（视图类型默认只读，core/02 §3.5）`;
       }
       if (seg.kind === "field") {
         ty = this.fieldType(ty, seg.name);
@@ -4430,10 +4590,10 @@ class Checker {
         if (et !== null) {
           ty = et;
         } else {
-          const base = autoDeref(ty);
-          const opGet = selectOperator(this.model, base, "[]", 2);
+          const baseTy = autoDeref(ty);
+          const opGet = selectOperator(this.model, baseTy, "[]", 2);
           if (opGet !== null) {
-            if (selectOperator(this.model, base, "[]=", 3) === null) return null;
+            if (selectOperator(this.model, baseTy, "[]=", 3) === null) return null;
             ty = opGet.ms.sig.ret;
           } else {
             ty = null;
@@ -4446,8 +4606,8 @@ class Checker {
         ? `不能经只读 guard ${base} 写字段（写要 borrow(mut) T，next/05 §4.1）`
         : "只读 guard `borrow T` 不能作为可写位置（写权限随 borrow(mut) T 的绑定，next/05 §4.1）";
     }
-    if (target.kind === "mut_use" && steps.length > 0 && ty !== null && this.pureViewTy(ty)) {
-      return `不能把复合值 ${base} 中的视图字段作为 mut 交出（视图路径默认只读，core/02 §3.5、S4 选项 a）`;
+    if (target.kind === "mut_use" && steps.length > 0 && ty !== null && this.pureViewTy(ty) && !isExclusiveViewCore(ty)) {
+      return `不能把复合值 ${base} 中的只读视图字段作为 mut 交出（视图路径默认只读，core/02 §3.5、S4 选项 a）`;
     }
     return null;
   }
@@ -4462,10 +4622,10 @@ class Checker {
   ): boolean {
     const err = this.placeWriteError(target);
     if (err === null) return true;
-    // AF1（P37 Q1=1A）：对 `Vec` / `[N]T` 的 `.as_slice()` 直接作 `mut` 实参或 `mut self` 接收者时，给出改用 `.as_mut_slice()` 的定向建议
+    // AF1（P-38）：对 `Vec` / `[N]T` 的 `.as_slice()` 直接作 `mut` 实参或 `mut self` 接收者时，给出改用 `.as_mut_slice()` 的定向建议
     const recipe =
       target.kind === "mut_use" && this.isBuiltinAsSliceCall(target.expr)
-        ? "as_slice() 返回临时视图右值，不能直接作 mut 实参或 mut self 接收者；如需可变借用请改用 .as_mut_slice()，或先绑定到 var s = x.as_slice() 再传 mut s。"
+        ? "as_slice() 返回只读切片 `[]T`；如需可写切片请改用 `.as_mut_slice()`（产出 `mut []T`），并把形参改为 `mut []T`。"
         : undefined;
     this.err(E0106, span, err, recipe);
     return false;
@@ -4481,11 +4641,11 @@ class Checker {
     return { mode, expr };
   }
 
-  /** 形参有效 mode：`d: mut dyn T` 的 mut 写在类型里（TypeDyn.mode），对外呈现为 mut 借用 */
-  private paramEffMode(param: FnSig["params"][number]): "own" | "mut" | null {
-    return param.mode ?? (this.isMutDynTy(param.ty) ? "mut" : null);
-  }
-
+  /**
+   * P-38 规则 3 #7 / #8 实参检查：
+   * - `needCallsiteMut`：仅当形参带 `mut` 模式，或形参为 `mut dyn` 且实参是非独占位置（隐式擦除 `ToDyn(mut: true)`）时要求调用点写 `mut`；
+   * - `needExclusive`：形参带 `mut` 模式，或形参类型为 `IsExclusiveView`（`mut []T` / `mut dyn` / 含它们的元组或可空）时须做独占预约与冻结检查。
+   */
   private checkArg(arg: BcArg, param: FnSig["params"][number]): void {
     this.noteErasure(arg.expr);
     if (arg.mode === "mut" && arg.expr.kind === "own") {
@@ -4496,23 +4656,37 @@ class Checker {
     const nested = (): void => {
       if (this.rootPath(eff.expr) === null) this.checkExpr(eff.expr);
     };
-    // 只读传参：同一调用里先查 mut 预约冲突，再求值，再记只读预约（值按位复制 / retain / 视图复制，位置不动）
     const readArg = (): void => {
-      // C3.3：只读实参撞上本调用的 mut 预约报 E0106（A3-N4）；否则记只读预约
       if (this.reserveConflict(eff.expr, "read", arg.span)) return;
-      this.checkExpr(eff.expr);
+      this.checkExpr(eff.expr, "value", param.ty);
       this.reserveOriginRoots(eff.expr);
       this.reserveAdd(eff.expr, "read");
     };
+    const exclusiveViewArg = (): void => {
+      const isNullLit = eff.expr.kind === "literal" && eff.expr.lit === "null";
+      if (isNullLit) {
+        this.checkExpr(eff.expr);
+        return;
+      }
+      if (this.alreadyMoved(eff.expr)) {
+        this.err(E0201, arg.span, "实参已移交");
+        return;
+      }
+      if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
+      if (this.rootPath(eff.expr) !== null) {
+        this.notePlaceFailEdges(eff.expr);
+        if (this.checkFrozen(eff.expr, arg.span, "独占视图传参")) return;
+      } else {
+        this.checkExpr(eff.expr, "value", param.ty);
+      }
+      this.reserveAdd(eff.expr, "mut");
+    };
     if (param.mode === "own") {
-      // D114（core/02 §2.1，2026-11-05 调用点同形裁定）：own 只作用于具名位置上的 NeedsDrop 值或未定泛型 T；其余（TrivialCopy、视图、临时值）按值传递，
-      // 不要求写 own，多写的 own 是空操作（W0203）。`mut` 实参传给 own 形参仍是写法错误，走下面的 E0211
       if (eff.mode !== "mut" && !this.ownMoves(eff.expr)) {
         if (eff.mode === "own") this.redundantOwn(eff.expr, arg.span);
-        // 值照样交给 own 形参：装着 guard 的临时值（`Hold { slot: g }`）逃出词法区间的判定与写不写 own 无关
         this.noteGuardOwnArg(eff.expr, arg.span);
-        readArg();
-        // D133：值交给 own 形参，临时值由被调方接管
+        if (isExclusiveViewCore(param.ty)) exclusiveViewArg();
+        else readArg();
         this.claimTemp(eff.expr);
         return;
       }
@@ -4522,7 +4696,6 @@ class Checker {
         nested();
         return;
       }
-      // C3.3：同根已有借用预约时移交报 E0201（A3-N5）
       this.ownHitsReserve(eff.expr, arg.span);
       this.noteGuardOwnArg(eff.expr, arg.span);
       this.ownPlace(eff.expr);
@@ -4536,10 +4709,13 @@ class Checker {
       nested();
       return;
     }
-    const pmode = this.paramEffMode(param);
-    if (pmode === "mut") {
-      // S2.4-1 Q3 + G-43：向栈 `mut dyn Trait` 形参传入 `gc` 对象或经 `gc` 路径到达的位置，
-      // 直接在入口按 E0215 拒绝（不经 mutPlace / E0106 漏判）
+    const argTy = this.tyOf(eff.expr);
+    const isNullLit = eff.expr.kind === "literal" && eff.expr.lit === "null";
+    const paramIsExcl = isExclusiveViewCore(param.ty);
+    const argIsExcl = isExclusiveViewCore(argTy);
+    const paramIsMutDyn = param.ty !== null && this.isMutDynTy(peelNullable(param.ty));
+    const needCallsiteMut = param.mode === "mut" || (paramIsMutDyn && !argIsExcl && !isNullLit);
+    if (needCallsiteMut) {
       if (this.toDyn(eff.expr) !== null && this.gcInvolves(eff.expr)) {
         this.errGcView(arg.span, "禁止将 `gc` 托管对象或经 `gc` 路径到达的位置擦除为栈 `dyn` / `mut dyn`（请改用 `gc dyn Trait`，next/01 §2.1、G-43）");
         return;
@@ -4553,19 +4729,27 @@ class Checker {
         nested();
         return;
       }
-      // S2.3-1a：整段可写 arena 切片（`m = s.get_mut()?` 及派生 `[]T`）严禁以 `mut` 实参交出（E0325，next/04 §6.6）
-      if (this.isWholeArenaMutSlice(eff.expr)) {
-        emitArenaMutSlicePassForbidden(this.arenaEmit, arg.span, "mut_arg");
-        return;
-      }
       if (!this.checkPlaceWritable({ kind: "mut_use", expr: eff.expr, fallback: "mut 实参必须是 var 或 mut 形参" }, arg.span)) {
         return;
       }
-      // 按用户决策 Q2 选 A 对齐现行规范（next/04 §4.2 / next/05 §3.5 第 6 条）：mut 实参交出不静态拦截 Arena 域锁（冲突由运行期延迟释放兜底）
-      // C3.3：同根预约冲突（A3-N3/N6/N7）与视图冻结（冻结期禁 mut 出借）
       if (this.reserveConflict(eff.expr, "mut", arg.span)) return;
       if (this.checkFrozen(eff.expr, arg.span, "mut 出借")) return;
       this.reserveAdd(eff.expr, "mut");
+      return;
+    }
+    if (paramIsExcl) {
+      if (eff.mode === "mut") {
+        if (this.alreadyMoved(eff.expr)) this.err(E0201, arg.span, "实参已移交");
+        else {
+          this.err(
+            E0106,
+            arg.span,
+            `形参 ${param.name} 接收独占视图值（${paramIsMutDyn ? "mut dyn" : "mut []T"}），调用处请直接传值，不要加 \`mut\`（需要被调方重绑切片头时才将形参改为 \`mut ${param.name}\`）`,
+          );
+        }
+        return;
+      }
+      exclusiveViewArg();
       return;
     }
     if (eff.mode === "mut") {
@@ -4573,25 +4757,14 @@ class Checker {
       else this.err(E0106, arg.span, "只读形参不能传 mut");
       return;
     }
-    // S2.3-1a：局部可写切片绑定 `m = s.get_mut()?` 传给只读 `[]T` 形参借出只读视图 → W0306（可由 `@safe` 消除）
-    if (param.ty !== null && peelNullable(param.ty).kind === "slice" && this.isWholeArenaMutSlice(eff.expr)) {
-      emitArenaMutSliceReadonlyView(this.arenaEmit, arg.span, "传给只读 `[]T` 形参");
-    }
     readArg();
   }
 
-  /**
-   * 同级字段 / 载荷（core/02 §2 第 2 条）：前面字段求值完成时，其 `Origin` 的根进入本次预约，
-   * 后面的 own 报 E0201，mut 报 E0106。只预约 `Origin` 的根：标量这类非视图字段求值时已复制，
-   * 没有 `Origin`，字段位置本身不进预约（R15-M1）。调用实参的位置预约在 `checkArg`，不在这里。
-   * 带 `own` 的字段剥掉 `own` 后同样预约产出值的 `Origin` 根（R15-B3），与 `checkArg` 的 own 分支一致。
-   * `dyn` 擦除边由字段叶子上的 `ToDyn` 给出（S5e，P-25 DO-1），元组内层、实参位、返回位、泛型字段都一样（台账 D1）。
-   * 枚举载荷的 `own` 记在 BcArg.mode 上，表达式本身不是 OwnExpr。
-   * `mut` 不在这里改成预约。消费位上的 `mut` 仍交给后面的消费检查。
-   */
-  private evalSiblings(slots: readonly { expr: BcExpr; mode?: ParamMode; span?: SourceSpan }[]): void {
+  private evalSiblings(
+    slots: readonly { expr: BcExpr; mode?: ParamMode; span?: SourceSpan; destTy?: CoreType | null }[],
+  ): void {
     const saved = this.callReserve;
-    this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+    this.callReserve = { entries: [], parent: saved };
     for (const slot of slots) {
       let cur = slot.expr;
       let owned = slot.mode === "own";
@@ -4600,10 +4773,20 @@ class Checker {
         cur = cur.inner;
       }
       const span = slot.span ?? cur.span;
-      // D114：多写的 own（TrivialCopy / 视图 / 临时值）是空操作，W0203，按不带 own 的字段初始化处理
+      const destTy = slot.destTy ?? null;
+      const isExcl = isExclusiveViewCore(destTy ?? this.tyOf(cur));
       if (owned && this.redundantOwn(cur, slot.span ?? slot.expr.span)) {
-        this.consumeInit(cur, false);
-        this.reserveOriginRoots(cur);
+        if (isExcl) {
+          if (!this.reserveConflict(cur, "mut", span)) {
+            this.consumeInit(cur, false, destTy);
+            this.reserveAdd(cur, "mut");
+          }
+        } else {
+          if (!this.reserveConflict(cur, "read", span)) {
+            this.consumeInit(cur, false, destTy);
+            this.reserveOriginRoots(cur);
+          }
+        }
         continue;
       }
       if (owned) {
@@ -4612,8 +4795,16 @@ class Checker {
         this.reserveOriginRoots(cur);
         continue;
       }
-      // mut 记在实参模式上时仍走消费位检查。直接按 mut 预约会放过 `M.D(mut r)`，载荷把堆值移走后原槽再释放。
-      this.consumeInit(slot.expr, false);
+      // P-38 规则 3 #6：元组/构造同级分量中，独占视图分量按 `"mut"` 预约，其余视图分量按 `"read"` 预约（规则 0 统一祖先冲突原则）
+      if (isExcl) {
+        if (!this.reserveConflict(slot.expr, "mut", span)) {
+          this.consumeInit(slot.expr, false, destTy);
+          this.reserveAdd(slot.expr, "mut");
+        }
+        continue;
+      }
+      if (!this.provenNonViewExpr(slot.expr) && this.reserveConflict(slot.expr, "read", span)) continue;
+      this.consumeInit(slot.expr, false, destTy);
       this.reserveOriginRoots(slot.expr);
     }
     this.callReserve = saved;
@@ -4891,7 +5082,7 @@ class Checker {
     }
   }
 
-  private checkReceiver(expr: BcExpr, mode: ParamMode): void {
+  private checkReceiver(expr: BcExpr, mode: ParamMode, exclusiveSelf = false): void {
     if (this.alreadyMoved(expr)) {
       this.err(E0201, expr.span, "接收者已移交");
       return;
@@ -4923,11 +5114,6 @@ class Checker {
     }
     if (this.rootPath(expr) !== null) this.notePlaceFailEdges(expr);
     if (mode === "mut") {
-      // S2.3-1a：整段可写 arena 切片严禁作为 `mut self` 接收者交出（E0325，next/04 §6.6）
-      if (this.isWholeArenaMutSlice(expr)) {
-        emitArenaMutSlicePassForbidden(this.arenaEmit, expr.span, "mut_self");
-        return;
-      }
       // D98（core/02 §2.5 第 6 条）：`heap T` 接收者与栈值同判——预约冲突与冻结（视图冻结、窄化冻结）都查，不因脱壳整段跳过。
       // D99（P-28 Q2 = A，core/02 §2.5 第 3 条矩阵）：`heap T` 的 `mut self` 同样要求可变绑定（`var` / `mut` / `own` 形参）
       if (!this.checkPlaceWritable({ kind: "mut_use", expr, fallback: "mut self 方法需要 var 或 mut 绑定", mutSelfRecv: true }, expr.span)) {
@@ -4937,8 +5123,16 @@ class Checker {
       this.reserveAdd(expr, "reservedMut"); // C3.3：接收者预订（两阶段，A3-N6/N7）
       return;
     }
+    if (exclusiveSelf) {
+      // P-38：`mut []T` 的写入/独占方法（`swap`/`slice_mut`/`split_at_mut` 及 `impl Ext for mut []T` 的 `self` 方法）
+      // 不要求 `var m`，但要求 `m` 处于 Alive（非冻结/非独占借用）并进入两阶段 `reservedMut`（支持 `m.swap(0, m.len() - 1)` / `m.split_at_mut(m.len() / 2)`）
+      if (this.reserveConflict(expr, "mut", expr.span)) return;
+      if (this.rootPath(expr) !== null) this.checkFrozen(expr, expr.span, "独占视图方法借用");
+      this.reserveAdd(expr, "reservedMut");
+      return;
+    }
     // 只读接收者是瞬时借用（预订语义）：不查冲突，只登记占位挡 own/mut（A3-N5/P2）
-    // M5：mut dyn 独占借用期禁只读接收者（E0106 变体）
+    // M5 + P-38：独占视图（`mut []T` / `mut dyn`）借用期禁只读接收者（E0106）
     this.exclusivePlace(expr, expr.span);
     this.reserveAdd(expr, "read");
   }
@@ -4991,7 +5185,7 @@ class Checker {
     if (call.callee.kind === "closure") {
       // 立即调用的闭包：体是内岛，实参模态跟这次调用的形参走，同一次预约。
       const saved = this.callReserve;
-      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+      this.callReserve = { entries: [], parent: saved };
       this.checkExpr(call.callee);
       this.zipArgs(
         call.args,
@@ -5002,7 +5196,8 @@ class Checker {
     }
     if (call.callee.kind === "field" || call.callee.kind === "opaque") {
       const target = call.callee.kind === "field" ? call.callee.target : null;
-      const sig = this.callSig(call) ?? calleeClosureSig(this.model, call.callee, this.env)?.sig ?? null;
+      const biHit = builtinSig(this.model, call, this.env);
+      const sig = biHit?.sig ?? calleeClosureSig(this.model, call.callee, this.env)?.sig ?? null;
       if (sig === null) {
         // S1.6 B1（F6）：枚举变体构造的载荷位是消费位置，UniqueMove 须写 own
         const payload = this.variantPayload(call.callee);
@@ -5023,7 +5218,7 @@ class Checker {
       if (
         call.callee.kind === "field" &&
         target !== null &&
-        (call.callee.name === "as_slice" || call.callee.name === "as_str") &&
+        (call.callee.name === "as_slice" || call.callee.name === "as_mut_slice" || call.callee.name === "as_str") &&
         this.isFromArenaTrivialObj(target)
       ) {
         emitArenaTrivialBorrowForbidden(this.arenaEmit, call.span, `的内联数组调用 \`.${call.callee.name}()\` 取视图`);
@@ -5039,17 +5234,21 @@ class Checker {
       if (call.callee.kind === "field" && target !== null) this.noteBuiltinDrops(call.callee.name, target, call.span);
       const selfParam = sig.params[0]?.isSelf === true ? sig.params[0] : null;
       if (target !== null && this.rootPath(target) === null) this.checkExpr(target);
-      // C3.3：本次调用的同根借用预约域——接收者先入，实参按序判定
+      // C3.3 + P-38：本次调用的同根借用预约域——接收者先入，实参按序判定
       const saved = this.callReserve;
-      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
-      if (selfParam !== null && target !== null) this.checkReceiver(target, selfParam.mode);
-      else if (target !== null) {
+      this.callReserve = { entries: [], parent: saved };
+      if (selfParam !== null && target !== null) {
+        // P-38：`mut []T` 的写入/独占内建方法或用户 `impl Ext for mut []T` 的 `self` 方法（非 `impl Ext for []T` 只读回退）均需独占接收者判定
+        const exclusiveSelf =
+          selfParam.mode === null &&
+          (biHit?.builtin !== null && biHit !== null
+            ? this.isMutSliceExclusiveBuiltin(call, biHit)
+            : selfParam.ty !== null && selfParam.ty.kind === "slice" && selfParam.ty.mutable === true);
+        this.checkReceiver(target, selfParam.mode, exclusiveSelf);
+      } else if (target !== null) {
         if (this.rootPath(target) !== null) this.checkExpr(target);
         this.reserveAdd(target, "read");
       }
-      // S2.3-3（G-39，按用户决策 Q2 选 A 对齐现行规范）：Arena 临时接收者（`p.get_mut()?.m(...)`、`s.get_mut()?[i].m(...)`、`p.get()?.m(...)`）
-      // 在本次调用的实参求值期持所属 BumpArena 域锁，防止实参中 `own a` / `drop` 在同函数词法可判路径下销毁宿主（报 E0202，next/04 §4.2）；
-      // 句柄临时 guard（`o.get_mut()?.m(...)` / `o.get()?.m(...)`）按 next/05 §3.5 第 6 条与 core/02 §4.3 第 1 条不加静态主柄位置锁，冲突走运行期 Deferred。
       let pushedTempRecvLock = false;
       if (selfParam !== null && target !== null && this.rootPath(target) === null) {
         const tempArenaLocks = this.arenaDomainLocksOfExpr(target, true);
@@ -5068,6 +5267,9 @@ class Checker {
               mayLive: false,
               dropSrc: { ty: null, path: [], span: call.span },
               origin: new Set(),
+              loan: new Set(),
+              loanGen: 0,
+              activeGens: new Set([0]),
               lockSrc: new Set(),
               arenaDomainLocks: tempArenaLocks,
             },
@@ -5081,7 +5283,6 @@ class Checker {
         const dest = path === null ? null : this.lookup(path.name);
         if (dest !== null) {
           for (const a of call.args) {
-            // P-35 R4：经外部/长寿 `mut` 容器形参存入局部必死 BumpArena 产物（如 `out.push(r)`）→ E0322（W0204 已退役）
             if (dest.isParam) {
               emitLocalArenaEscapeIfUnmoved(this.arenaEmit, a.span, "store", this.r4LocalsOf(a.expr), this.movedOutLocalArenas);
             }
@@ -5098,14 +5299,11 @@ class Checker {
       this.callReserve = saved;
       return;
     }
-    // 函数值：不按 ident / 字段 / 下标 / 条件表达式分叉，签名从被调表达式的类型取。
-    // 台账 D287（core/02 §2.1、§3.1、§3.4）：被调表达式统一按普通值读走 checkExpr 核对移交与独占状态，
-    // 并在本次调用预约域登记读借用（防止同调用实参 own/mut 消费被调绑定）；顶层函数名不在局部栈中，两者均为安全空操作。
     const sig = this.callSig(call) ?? (call.callee.kind === "ident" ? this.model.sigs.get(call.callee.name) : undefined);
     if (sig !== undefined && sig !== null) {
       this.checkExpr(call.callee);
       const saved = this.callReserve;
-      this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+      this.callReserve = { entries: [], parent: saved };
       this.reserveAdd(call.callee, "read");
       this.zipArgs(call.args, sig.params);
       this.callReserve = saved;
@@ -5113,7 +5311,7 @@ class Checker {
     }
     this.checkExpr(call.callee);
     const saved = this.callReserve;
-    this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+    this.callReserve = { entries: [], parent: saved };
     this.reserveAdd(call.callee, "read");
     this.noteUnknownSigOwnArgs(call.args);
     for (const a of call.args) this.checkExpr(a.expr);
@@ -5121,10 +5319,10 @@ class Checker {
   }
 
   /** `left ?? return/break/continue`：失败边克隆现场走一遍，随后还原。 */
-  private checkCoalesce(e: Extract<BcExpr, { kind: "coalesce" }>): void {
+  private checkCoalesce(e: Extract<BcExpr, { kind: "coalesce" }>, expectedTy: CoreType | null = null): void {
     // D133：失败边上左侧为空，不析构左侧求值登记的临时值（只记它之前登记的）
     const tmpMark = this.tmps.length;
-    this.evalProducedValue(e.left);
+    this.evalProducedValue(e.left, expectedTy);
     const savedStack = this.stack;
     const savedFlow = this.flow;
     this.stack = this.cloneOf(savedStack);
@@ -5142,7 +5340,7 @@ class Checker {
     this.tmps.push({ e, ty: null, claimed: false, fwd: [e.left] });
   }
 
-  private checkExpr(e: BcExpr, dest: BranchDest = "value"): void {
+  private checkExpr(e: BcExpr, dest: BranchDest = "value", expectedTy: CoreType | null = null): void {
     // P-25 DO-3 + S2.4-1 Q3 / G-43：擦除为栈 `dyn` / `mut dyn` 禁止源自 `gc` 对象或经 `gc` 路径到达的位置（E0215）；
     // 合法位置的 `mut dyn` 要求可变且未冻结的位置
     const td = this.toDyn(e);
@@ -5307,7 +5505,7 @@ class Checker {
         this.checkCall(e);
         break;
       case "coalesce":
-        this.checkCoalesce(e);
+        this.checkCoalesce(e, expectedTy);
         break;
       case "closure": {
         // 捕获表先行求值：own 移交、mut 需可变位置、copy / 默认按读
@@ -5345,9 +5543,7 @@ class Checker {
           }
           else if (c.mode === "mut") {
             if (this.alreadyMoved(ident)) this.err(E0201, c.span, "捕获目标已移交");
-            else if (this.isWholeArenaMutSlice(ident)) emitArenaMutSlicePassForbidden(this.arenaEmit, c.span, "mut_capture");
             else if (this.checkPlaceWritable({ kind: "mut_use", expr: ident, fallback: "mut 捕获需要 var 或 mut 绑定" }, c.span)) {
-              // core/02 §4.6（D335 验收确认 #4）：`fn[mut w]` 要求 σ(w) == Alive，冻结期间（含 elemFrozen）禁 mut 捕获
               this.checkFrozen(ident, c.span, "mut 捕获");
             }
           } else if (c.mode === "copy") {
@@ -5358,7 +5554,14 @@ class Checker {
               this.err(E0225, c.span, `copy 捕获的 ${this.bindLabel(capSrc, b?.isStatic)} 不是 TrivialCopy / SharedValue 类型`);
             }
             this.checkExpr(ident);
-          } else this.checkExpr(ident);
+          } else {
+            // P-38 规则 3 #13：默认捕获独占视图（`mut []T` / `mut dyn`）要求绑定处于 Alive（防止冻结期再捕获）
+            const b = this.lookup(capSrc);
+            if (b !== null && isExclusiveViewCore(b.ty)) {
+              this.checkFrozen(ident, c.span, "独占视图闭包捕获");
+            }
+            this.checkExpr(ident);
+          }
         }
         // 闭包体是内岛：return 与 FlowImpl 归属闭包自身，不外溢到外层函数。
         // E0212：设捕获边界——体内解析到边界以下的外层绑定即隐式捕获。
@@ -5422,6 +5625,9 @@ class Checker {
                 ...b,
                 name: c.name,
                 origin: new Set(b.origin),
+                loan: new Set(b.loan),
+                loanGen: b.loanGen,
+                activeGens: new Set(b.activeGens),
                 lockSrc: new Set(),
                 seq: this.seqCounter++,
               });
@@ -5440,6 +5646,9 @@ class Checker {
             dropSrc: { ty: null, path: [], span: c.span },
             ty,
             origin: b !== null ? new Set(b.origin) : new Set(),
+            loan: b !== null ? new Set(b.loan) : new Set(),
+            loanGen: 0,
+            activeGens: new Set([0]),
             lockSrc: new Set(),
             isParam: false,
             mode: null,
@@ -5467,13 +5676,13 @@ class Checker {
         if (e.op === "??" && e.exprs.length === 2) {
           const tmpMark = this.tmps.length;
           this.tmps.push({ e, ty: null, claimed: false, fwd: [...e.exprs] });
-          this.evalProducedValue(e.exprs[0]!);
+          this.evalProducedValue(e.exprs[0]!, expectedTy);
           if (this.flow !== "fall") break;
           const parent = this.stack;
           const saved = this.flow;
           this.stack = this.cloneOf(parent);
           this.flow = "fall";
-          this.evalProducedValue(e.exprs[1]!);
+          this.evalProducedValue(e.exprs[1]!, expectedTy);
           if (this.flow === "fall" && this.isNeverCall(e.exprs[1]!)) {
             this.dropAll(e.exprs[1]!.span, tmpMark);
             this.flow = "return";
@@ -5506,7 +5715,7 @@ class Checker {
           const sig = base !== null ? selectOperator(this.model, base, opKey, 2)?.ms.sig : undefined;
           if (sig !== undefined && sig.params.length === 2) {
             const saved = this.callReserve;
-            this.callReserve = { mut: new Set(), read: new Set(), reservedMut: new Set(), parent: saved };
+            this.callReserve = { entries: [], parent: saved };
             this.checkArg({ mode: null, expr: left, span: left.span }, sig.params[0]!);
             this.checkArg({ mode: null, expr: right, span: right.span }, sig.params[1]!);
             this.callReserve = saved;
@@ -5535,15 +5744,18 @@ class Checker {
                 }
               }
             }
-            this.evalSiblings(e.exprs.map((x) => ({ expr: x })));
+            const tupTarget = expectedTy !== null ? peelNullable(expectedTy) : null;
+            const tupItems = tupTarget !== null && tupTarget.kind === "tuple" ? tupTarget.items : null;
+            this.evalSiblings(e.exprs.map((x, i) => ({ expr: x, destTy: tupItems?.[i] ?? null })));
           }
         } else for (const x of e.exprs) this.checkExpr(x);
         break;
       }
       case "struct":
       case "alloc": {
-        // S1.6 B1（core/02 §3.1 第 4 条 F6）：字面量字段是消费位置，UniqueMove 须写 own；字段位按其类型定去向
-        this.evalSiblings(e.fields.map((f) => ({ expr: f })));
+        // S1.6 B1（core/02 §3.1 第 4 条 F6）：字面量字段是消费位置，UniqueMove 须写 own；结构体/枚举字段禁放独占视图（E0203），按只读重借位消费
+        const nonExclFieldTy: CoreType = { kind: "name", name: "void", args: [] };
+        this.evalSiblings(e.fields.map((f) => ({ expr: f, destTy: nonExclFieldTy })));
         if (e.kind === "struct") break;
         // P-35 R4：`new heap Holder { ptr: p }` 把局部必死 BumpArena 产物存入堆对象 → E0322（W0204 已退役）
         emitLocalArenaEscapeIfUnmoved(this.arenaEmit, e.span, "store", this.r4LocalsOf(e), this.movedOutLocalArenas);
@@ -5554,7 +5766,7 @@ class Checker {
         break;
       }
       case "branch":
-        this.checkBranch(e, dest);
+        this.checkBranch(e, dest, expectedTy);
         break;
       case "loop":
         this.checkLoop(e);
@@ -5565,9 +5777,10 @@ class Checker {
         this.checkExpr(e.fill);
         break;
       case "arrlit":
-        // S2.1b-2 N1：数组元素同字面量字段是消费位置（F6）；len / fill 只读求值
+        // S2.1b-2 N1：数组元素同字面量字段是消费位置（F6），数组元素禁放独占视图（E0203）；len / fill 只读求值
         {
-          this.evalSiblings(e.items.map((x) => ({ expr: x })));
+          const nonExclElemTy: CoreType = e.elem ?? { kind: "name", name: "void", args: [] };
+          this.evalSiblings(e.items.map((x) => ({ expr: x, destTy: nonExclElemTy })));
         }
         if (e.len !== null) this.checkExpr(e.len);
         if (e.fill !== null) this.consumeInit(e.fill, false, e.elem);

@@ -1,0 +1,10 @@
+// case: E0106-N96
+// spec: core/03 §3.1（P-38 规则 3 #6）：元组字面量 (m, m) 同级分量重复独占重借同一 mut []i64 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn bad(m: mut []i64) -> void {
+  val pair: (mut []i64, mut []i64) = (m, m)
+  pair.p0[0] = 1
+}

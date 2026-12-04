@@ -4,7 +4,7 @@
 // mode: run
 // milestone: M5
 
-fn replace_elem(mut s: []Vec<i64>) {
+fn replace_elem(s: mut []Vec<i64>) {
   var empty: Vec<i64> = Vec.new()
   s[0] = own empty
 }
@@ -16,7 +16,7 @@ fn bad() -> i64 {
   outer.push(own inner)
   val r: []Vec<i64> = outer.as_slice()
   val f: fn() -> i64 = fn[ev = r[0].as_slice()]() -> i64 { return ev[0] }
-  var s: []Vec<i64> = outer.as_slice()
-  replace_elem(mut s)
+  val s: mut []Vec<i64> = outer.as_mut_slice()
+  replace_elem(s)
   return f()
 }

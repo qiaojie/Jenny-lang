@@ -1,0 +1,12 @@
+// case: E0515-N82
+// spec: core/01 §1.4、next/01 §4.3（P-38 / D370，撤回变异 M2 靶标）：隐式泛型推断 id(m) 代入 mut []i64 违反 ¬IsExclusiveView 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn id<T>(x: T) -> T { return x }
+
+fn bad(m: mut []i64) -> i64 {
+  val k: mut []i64 = id(m)
+  return k[0]
+}

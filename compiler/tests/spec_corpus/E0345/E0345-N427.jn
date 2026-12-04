@@ -1,0 +1,14 @@
+// case: E0345-N427
+// spec: core/01 §1.4、core/02 §3.5（P-38 第 0 步核对确认 #2，承接旧 E0325-N2）：mut []i64 上的区间切片 m[0..1] 产出只读 []i64，不可传给 mut []i64，报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn take_mut(s: mut []i64) -> void {
+  s[0] = 1
+}
+
+fn bad(m: mut []i64) -> void {
+  val sub: []i64 = m[0..1]
+  take_mut(sub)
+}

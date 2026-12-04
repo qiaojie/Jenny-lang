@@ -1378,7 +1378,7 @@ function tyKeyOf(t: TypeExpr): string {
   if (t.kind === "TypeNullable") return tyKeyOf(t.inner) + "?";
   if (t.kind === "TypeRef") return t.ctor + "(" + t.params.join(",") + ")" + tyKeyOf(t.inner);
   if (t.kind === "TypeArray") return "[" + t.len + "]" + tyKeyOf(t.elem);
-  if (t.kind === "TypeSlice") return "[]" + tyKeyOf(t.elem);
+  if (t.kind === "TypeSlice") return (t.mutable ? "mut []" : "[]") + tyKeyOf(t.elem);
   if (t.kind === "TypeTuple") return "(" + t.items.map(tyKeyOf).join(",") + ")";
   if (t.kind === "TypeResult") return tyKeyOf(t.ok) + "!";
   return t.kind;
@@ -1440,7 +1440,8 @@ function unifyImplTarget(p: TypeExpr, a: TypeExpr, tps: ReadonlySet<string>, cal
   }
   if (p.kind === "TypeNullable" && a.kind === "TypeNullable") return unifyImplTarget(p.inner, a.inner, tps, callerTps, out);
   if (p.kind === "TypeRef" && a.kind === "TypeRef") return p.ctor === a.ctor && unifyImplTarget(p.inner, a.inner, tps, callerTps, out);
-  if ((p.kind === "TypeArray" || p.kind === "TypeSlice") && (a.kind === "TypeArray" || a.kind === "TypeSlice")) return unifyImplTarget(p.elem, a.elem, tps, callerTps, out);
+  if (p.kind === "TypeArray" && a.kind === "TypeArray") return unifyImplTarget(p.elem, a.elem, tps, callerTps, out);
+  if (p.kind === "TypeSlice" && a.kind === "TypeSlice") return (!p.mutable || Boolean(a.mutable)) && unifyImplTarget(p.elem, a.elem, tps, callerTps, out);
   if (p.kind === "TypeTuple" && a.kind === "TypeTuple") return p.items.length === a.items.length && p.items.every((x, i) => unifyImplTarget(x, a.items[i]!, tps, callerTps, out));
   return p.kind === a.kind || p.kind === "TypeDyn" || a.kind === "TypeDyn";
 }

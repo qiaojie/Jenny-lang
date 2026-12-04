@@ -2492,7 +2492,32 @@ test("G-37 返工 R1 守卫：BUILTIN_PRECONDITIONS 全部键均经统一入口�
         rt.call(sl, "slice", [rt.int(0n, "isize"), rt.int(-1n, "isize")], S);
       },
     },
-    "Slice.swap": {
+    "MutSlice.slice": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        const sl = rt.call(v, "as_mut_slice", [], S);
+        rt.call(sl, "slice", [rt.int(0n, "isize"), rt.int(-1n, "isize")], S);
+      },
+    },
+    "MutSlice.slice_mut": {
+      fault: "BAD_LENGTH",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        const sl = rt.call(v, "as_mut_slice", [], S);
+        rt.call(sl, "slice_mut", [rt.int(0n, "isize"), rt.int(-1n, "isize")], S);
+      },
+    },
+    "MutSlice.split_at_mut": {
+      fault: "INDEX_OUT_OF_BOUNDS",
+      run: (rt) => {
+        const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
+        rt.call(v, "push", [rt.int(1n, "i64")], S);
+        const sl = rt.call(v, "as_mut_slice", [], S);
+        rt.call(sl, "split_at_mut", [rt.int(2n, "isize")], S);
+      },
+    },
+    "MutSlice.swap": {
       fault: "INDEX_OUT_OF_BOUNDS",
       run: (rt) => {
         const v = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
@@ -2645,6 +2670,7 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
   const vLoc = rt.loc(rt.decl("v", rt.vec("i64", S), true, S), [], S);
   rt.call(vLoc, "push", [rt.int(10n, "i64")], S);
   const sl = rt.call(vLoc, "as_slice", [], S);
+  const mutSl = rt.call(vLoc, "as_mut_slice", [], S);
   const arr = rt.arr([rt.int(1n, "i64"), rt.int(2n, "i64")]);
   const sbLoc = rt.loc(rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(2n, "isize")], S), true, S), [], S);
   const aLoc = rt.loc(rt.decl("a", rt.arenaNew(rt.int(128n, "isize"), S), true, S), [], S);
@@ -2661,6 +2687,7 @@ test("D283 守卫：next/10 宿主列映射与 jrt builtinHostOf 全量 1:1 对�
     "Vec<T>": { val: rt.val(vLoc, S) },
     "SlotBuf<T>": { val: rt.val(sbLoc, S) },
     "[]T": { val: sl },
+    "mut []T": { val: mutSl },
     "[N]T": { val: arr },
     "BumpArena": { val: rt.val(aLoc, S) },
     "arena T": { val: arenaRef },

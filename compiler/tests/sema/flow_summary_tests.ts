@@ -1742,12 +1742,27 @@ test("T61 .jnsum 缓存键纳入 (gcPolicy, buildProfile) 与跨策略差分零�
   assert.notEqual(fDef.fns["pick"]!.key, fRcRel.fns["pick"]!.key);
   assert.deepEqual(parseSummaries(serializeSummaries(fRcRel)), fRcRel);
 
-  // 旧格式 JSON 缺 gcPolicy / buildProfile 时按 cyclic / debug 补齐
-  const legacyJson = JSON.stringify({ version: 1, fns: fDef.fns });
-  const parsedLegacy = parseSummaries(legacyJson);
+  // 旧格式 JSON 缺 gcPolicy / buildProfile 时（version 2）按 cyclic / debug 补齐
+  const legacyMetaJson = JSON.stringify({ version: 2, fns: fDef.fns });
+  const parsedLegacy = parseSummaries(legacyMetaJson);
   assert.equal(parsedLegacy.gcPolicy, "cyclic");
   assert.equal(parsedLegacy.buildProfile, "debug");
   assert.deepEqual(parseSummaries(serializeSummaries(parsedLegacy)), parsedLegacy);
+
+  // P-38 失败关闭：version 1 旧缓存或缺少 reborrowRet/reborrowDests 字段必抛错要求重建
+  assert.throws(() => parseSummaries(JSON.stringify({ version: 1, fns: fDef.fns })), /version=2/);
+  assert.throws(
+    () =>
+      parseSummaries(
+        JSON.stringify({
+          version: 2,
+          gcPolicy: "cyclic",
+          buildProfile: "debug",
+          fns: { pick: { key: "k", impl: { ret: [], dests: {} } } },
+        }),
+      ),
+    /reborrowRet/,
+  );
 
   // 不同 gcPolicy 或不同 buildProfile 之间 diffSummaries 按换键重推处理，不得跨策略误报 W0202
   const fN4Rc = buildSummaries(b2.model, b2.impls, { gcPolicy: "rc_only", buildProfile: "debug" }).file;
@@ -1757,6 +1772,33 @@ test("T61 .jnsum 缓存键纳入 (gcPolicy, buildProfile) 与跨策略差分零�
   // 同策略同档位仍照常检出 W0202
   const fN4Same = buildSummaries(b2.model, b2.impls, { gcPolicy: "cyclic", buildProfile: "debug" }).file;
   assert.equal(diffSummaries(fDef, fN4Same).length, 1);
+});
+
+// P-38：FlowSummary v2 序列化 reborrowRet/reborrowDests、sigKey 区分 mut []T 与 []T、reborrowRet 扩大报 W0202
+test("T62 P-38 FlowSummary v2：reborrowRet/reborrowDests 往返、sigKey 区分 mut []T 与 []T、边集扩大报 W0202", () => {
+  const bMut = build(`
+fn pass_mut(s: mut []i64) -> mut []i64 { return s }
+fn pass_ro(s: []i64) -> []i64 { return s }
+fn pass_narrow(a: mut []i64, b: mut []i64) -> mut []i64 { return a }
+`);
+  const bWide = build(`
+fn pass_narrow(a: mut []i64, b: mut []i64) -> mut []i64 {
+  if a.len() > 0 { return a }
+  return b
+}
+`);
+  const fMut = buildSummaries(bMut.model, bMut.impls).file;
+  assert.equal(fMut.version, 2);
+  assert.notEqual(fMut.fns["pass_mut"]!.key, fMut.fns["pass_ro"]!.key);
+  assert.deepEqual(fMut.fns["pass_mut"]!.impl.reborrowRet, ["s"]);
+  assert.deepEqual(fMut.fns["pass_ro"]!.impl.reborrowRet, ["s"]);
+  assert.deepEqual(parseSummaries(serializeSummaries(fMut)), fMut);
+
+  const fWide = buildSummaries(bWide.model, bWide.impls).file;
+  const diffs = diffSummaries(fMut, fWide);
+  assert.equal(diffs.length, 1);
+  assert.equal(diffs[0]!.code, "W0202_FLOW_IMPL_WIDENED");
+  assert.ok(diffs[0]!.message.includes("reborrowRet"));
 });
 
 

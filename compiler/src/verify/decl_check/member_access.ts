@@ -142,7 +142,8 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
         }
       }
       if (inner.kind === "TypeSlice") {
-        const bm = BUILTIN_METHODS.get(`[]T.${mName}`);
+        const sk = inner.mutable ? "mut []T" : "[]T";
+        const bm = BUILTIN_METHODS.get(`${sk}.${mName}`);
         if (bm !== undefined) {
           const selfParam = bm.sig.params.find((p) => p.isSelf);
           return { exists: true, isMutSelf: selfParam?.mode === "mut" };
@@ -175,13 +176,14 @@ export const checkMethodOrAssocCall = (dc: DeclCheckCtx, c: Extract<Expr, { kind
   // `borrow T`（guard）与强 `gc T` / `gc dyn` 透明投射：未命中内建闭集时成员查找落到内层一层
   const bt = bt0.kind === "TypeRef" && (bt0.ctor === "heap" || bt0.ctor === "borrow" || isStrongGc(bt0)) ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
   if (bt.kind === "TypeSlice") {
+    const sk = bt.mutable ? "mut []T" : "[]T";
     if (
-      !BUILTIN_METHODS.has(`[]T.${c.name}`) &&
-      !dc.in.idx.methods.has(`[]T.${c.name}`) &&
+      !BUILTIN_METHODS.has(`${sk}.${c.name}`) &&
+      !dc.in.idx.methods.has(`${sk}.${c.name}`) &&
       pickProvider(dc.in.idx, { kind: "member", name: c.name }, bt) === null &&
       !isTraitValueMethodAllowed(dc, bt0, c.name)
     ) {
-      diag(dc, E0339, `切片类型 \`[]T\` 没有方法 \`${c.name}\``, c.span);
+      diag(dc, E0339, `切片类型 \`${sk}\` 没有方法 \`${c.name}\``, c.span);
     }
     return;
   }

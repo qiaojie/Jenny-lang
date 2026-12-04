@@ -8,7 +8,7 @@ fn first(r: []Vec<i64>) -> []i64 {
   return r[0].as_slice()
 }
 
-fn wipe(mut s: []Vec<i64>) {
+fn wipe(s: mut []Vec<i64>) {
   var e: Vec<i64> = Vec.new()
   s[0] = own e
 }
@@ -20,7 +20,7 @@ pub fn bad() -> i64 {
   outer.push(own inner)
   val r: []Vec<i64> = outer.as_slice()
   val ev: []i64 = first(r)
-  var s: []Vec<i64> = outer.as_slice()
-  wipe(mut s)
+  val s: mut []Vec<i64> = outer.as_mut_slice()
+  wipe(s)
   return ev[0]
 }

@@ -1,5 +1,5 @@
 // case: E0106-P26
-// spec: core/02 §3.5 + P-37 Q1=1A（正例）：var s = v.as_mut_slice() 后写元素再读 v.len() 合法放行（D233 兼容）
+// spec: core/02 §3.5 + P-38（正例）：val s: mut []i64 = v.as_mut_slice() 后写元素并经 s.len() 读长（原 D233 兼容态下并存 v.len() 已按 P-38 独占规则改为 s.len() 或内层块后读 v.len()）
 // expect: -
 // mode: run
 // milestone: M5
@@ -8,8 +8,8 @@ pub fn good() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.push(1)
   v.push(2)
-  var s: []i64 = v.as_mut_slice()
+  val s: mut []i64 = v.as_mut_slice()
   s[0] = 9
-  val n: isize = v.len()
+  val n: isize = s.len()
   return s[0] + n.as<i64>()
 }
