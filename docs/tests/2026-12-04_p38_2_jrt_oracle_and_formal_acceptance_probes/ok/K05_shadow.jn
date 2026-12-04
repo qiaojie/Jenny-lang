@@ -1,0 +1,39 @@
+// K05 同名异源（E0316 禁遮蔽，改测）：相继兄弟块复用同名 m 指向不同宿主、形参同名 m，成对改名版结论一致
+// expect: -
+// run: test=pass
+fn touch(m: mut []i64) -> i64 { m[0] = m[0] + 1; return m[0] }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: Vec<i64> = Vec.new()
+  w.push(10)
+  var r: i64 = 0
+  if true {
+    if true {
+      val m: mut []i64 = w.as_mut_slice()
+      m[0] = m[0] + 5
+      r = touch(m)
+    }
+    val m: mut []i64 = v.as_mut_slice()
+    m[0] = m[0] + r
+  }
+  return v[0] * 100 + w[0]
+}
+pub fn good_renamed() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var w: Vec<i64> = Vec.new()
+  w.push(10)
+  var r: i64 = 0
+  if true {
+    if true {
+      val mi: mut []i64 = w.as_mut_slice()
+      mi[0] = mi[0] + 5
+      r = touch(mi)
+    }
+    val mo: mut []i64 = v.as_mut_slice()
+    mo[0] = mo[0] + r
+  }
+  return v[0] * 100 + w[0]
+}
+test "k05" { assert(good() == 1700 + 16 && good_renamed() == good()) }

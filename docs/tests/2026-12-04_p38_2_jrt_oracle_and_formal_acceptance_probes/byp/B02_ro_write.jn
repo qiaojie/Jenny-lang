@@ -1,0 +1,9 @@
+// B02 绕检：经只读降级视图 r: []i64 写元素（检查器报 E0106），jrt 须报 EXCLUSIVE_VIOLATION
+pub fn b_ro_view_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val r: []i64 = m
+  r[0] = 5
+  return m[0]
+}

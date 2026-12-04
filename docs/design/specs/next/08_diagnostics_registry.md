@@ -246,6 +246,7 @@
 | `FAULT_DURING_TEARDOWN` | 致命 | vnext | core/04 §7.6、next/02 §11.3 | 拆除过程中发生原本属于可恢复级的故障（如析构中整数溢出），诊断记录原故障名；自身为致命级的故障照报原名，轻微级仍只记录（2026-10-26；全量推演 C-45） |
 | `DOMAIN_SEALED_ACCESS` | 致命 | vnext | next/03 §12 | 域结束中访问已析构（逐项封闭）或封闭入口后的 `@tls static` / `FiberLocal`，或域结束第 2 步开始后首次懒初始化 `@tls static`（2026-10-26 GC-20；同日全量推演 C-14 / C-25 扩到逐项封闭） |
 | `GC_CYCLE_LEAK_DETECTED` | 轻微 | vnext | next/03 §12、§13 | `gc_policy = "rc_only"` 的 Debug / 测试运行期，域结束第 5 步（跳过第 2.2 步且排除防御分支保留闭包后）检测到残余 $\neg\texttt{DEAD}(o) \land \text{rc}(o) > 0$ 的强引用环对象，输出逻辑点位与环链诊断；开启 `--strict-gc-cycles` 时由测试运行器按可恢复/失败处置（P-04 §3.4 / Q5-A；2026-11-27 `S2.4-0` 登记，随 `S2.7` 落地；与 `FaultCode.GcCycleLeakDetected` 1:1 对应） |
+| `EXCLUSIVE_VIOLATION` | 可恢复 | 现行 | P-38 §4.2 / Q16 | `jrt` 参考执行的独占借用标签栈预言机故障：活跃独占视图（`mut []T` / `mut dyn`）及其派生子标签/读冻结子标签存活期间，发生违反独占不变量的读写访问（绕过静态检查的同源双独占写、父标签滞留访问、只读降级期写入或宿主重叠写入）；仅由 `jrt` 参考执行发射，C99 原生后端不发射（2026-12-04 `P-38` Q16=A，`P38-2` 落地；与 `FaultCode.ExclusiveViolation` 1:1 对应） |
 | `MATCH_NO_ARM_HIT` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`match` 无臂命中属检查器放行后的 ill-typed（`TypeConfusion`）路径，不设独立运行期故障名 |
 | `GUARD_ELSE_NOT_DIVERGING` | — | 退役 | — | 未经裁定登记，2026-10-30 补充裁定第 3 条撤出：`guard else` 不发散由静态码 `E0338` 拦截，运行期残余路径归 ill-typed（`TypeConfusion`）；故障名移入 §3 退役名 |
 

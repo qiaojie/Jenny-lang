@@ -1,0 +1,10 @@
+// case: E0345-N428
+// spec: core/01 §1.4（P-38 微矩阵 M1）：字符串字面量仅兼容只读 []u8，赋给 mut []u8 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn bad() -> isize {
+  val b: mut []u8 = "hello"
+  return b.len()
+}

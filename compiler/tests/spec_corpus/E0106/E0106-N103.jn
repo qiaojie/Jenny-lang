@@ -1,0 +1,20 @@
+// case: E0106-N103
+// spec: core/03 §3.1（P-38 / A.9 探针 Q12 mut dyn 轨）：元组字面量 (d, d) 同级分量重复独占重借同一 mut dyn 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+trait Tm {
+  fn read(self) -> i64
+}
+
+struct Boxed { x: i64 }
+
+impl Tm for Boxed {
+  fn read(self) -> i64 { return self.x }
+}
+
+fn bad(d: mut dyn Tm) -> i64 {
+  val pair: (mut dyn Tm, mut dyn Tm) = (d, d)
+  return pair.p0.read() + pair.p1.read()
+}

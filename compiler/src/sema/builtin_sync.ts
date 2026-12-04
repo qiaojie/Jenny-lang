@@ -653,6 +653,7 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
   HandleDestroyWithLiveGuard: "HANDLE_DESTROY_WITH_LIVE_GUARD",
   FaultDuringTeardown: "FAULT_DURING_TEARDOWN",
   DomainSealedAccess: "DOMAIN_SEALED_ACCESS",
+  ExclusiveViolation: "EXCLUSIVE_VIOLATION",
 };
 
 export const FAULT_CODE_VARIANTS: readonly string[] = Object.keys(FAULT_CODE_NAME_MAP);

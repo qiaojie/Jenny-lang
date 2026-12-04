@@ -1,0 +1,2 @@
+module case.b
+pub struct Item { pub v: i64 }

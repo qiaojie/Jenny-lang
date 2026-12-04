@@ -1,0 +1,22 @@
+// case: E0339-N205
+// spec: core/01 §8、next/01 §1.1（P-38 Q6=A 微矩阵 M1）：impl Ext for []i64 的 mut self 方法在 mut []i64 上绝不回退，报 E0339
+// expect: E0339
+// mode: run
+// milestone: M5
+
+trait Ext {
+  fn reset(mut self) -> isize
+}
+
+impl Ext for []i64 {
+  fn reset(mut self) -> isize {
+    return self.len()
+  }
+}
+
+fn bad() -> isize {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var m: mut []i64 = v.as_mut_slice()
+  return m.reset()
+}

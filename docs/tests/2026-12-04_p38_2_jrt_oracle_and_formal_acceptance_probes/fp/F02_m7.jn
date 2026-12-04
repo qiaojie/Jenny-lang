@@ -1,0 +1,19 @@
+// F02 误报（检查器零诊断、基线 jrt pass；本单 jrt 报 EXCLUSIVE_VIOLATION）：同一表达式两次把同一 mut dyn 传给形参：once(e) + once(e)
+// expect: -
+// run: test=pass
+trait Bump {
+  fn bump(mut self, k: i64) -> i64
+}
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+}
+fn once(d: mut dyn Bump) -> i64 {
+  return d.bump(2)
+}
+pub fn good() -> i64 {
+  var c: C = C { x: 5 }
+  val e: mut dyn Bump = c
+  return once(e) + once(e)
+}
+test "m7" { assert(good() == 16) }

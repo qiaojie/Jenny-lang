@@ -1,0 +1,121 @@
+// B01 绕检（--unchecked）：每个函数都应在第一次非法访问处报 EXCLUSIVE_VIOLATION
+trait Bump {
+  fn bump(mut self, k: i64) -> i64
+}
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+}
+fn keep(m: mut []i64) -> mut []i64 { return m }
+pub fn b_q01d() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val m2: mut []i64 = m
+  m[0] = 1
+  m2[0] = 2
+  return m2[0]
+}
+pub fn b_host_push() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  v.push(3)
+  return m[0]
+}
+pub fn b_host_read() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val x: i64 = v[0]
+  m[0] = 5
+  return x
+}
+pub fn b_ro_demote_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val r: []i64 = m
+  m[0] = 5
+  return r[0]
+}
+pub fn b_split_parent() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  val (l, r) = m.split_at_mut(1)
+  m[1] = 9
+  return l[0] + r[0]
+}
+pub fn b_double_root() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val a: mut []i64 = v.as_mut_slice()
+  val b: mut []i64 = v.as_mut_slice()
+  a[0] = 2
+  return b[0]
+}
+pub fn b_array() -> i64 {
+  var arr: [2]i64 = [1, 2]
+  val m: mut []i64 = arr.as_mut_slice()
+  arr[0] = 7
+  return m[0]
+}
+pub fn b_mutdyn_host_read() -> i64 {
+  var c: C = C { x: 1 }
+  val d: mut dyn Bump = c
+  val y: i64 = c.x
+  return d.bump(1) + y
+}
+pub fn b_keep_ret() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val k: mut []i64 = keep(m)
+  m[0] = 2
+  return k[0]
+}
+pub fn b_for_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  var s: i64 = 0
+  for x in m {
+    m[0] = 9
+    s = s + x
+  }
+  return s
+}
+pub fn b_new_stack() -> i64 {
+  val s: mut []i64 = new stack [2]i64 { fill: 0 }
+  val t: mut []i64 = s
+  s[0] = 1
+  return t[0]
+}
+pub fn b_closure_outer_read() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val cb: fn() -> void = fn[m]() -> void { m[0] = 10 }
+  val y: i64 = m[0]
+  cb()
+  return y
+}
+pub fn b_split_sibling_via_slice_mut() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  val a: mut []i64 = m.slice_mut(0, 2)
+  val b: mut []i64 = m.slice_mut(1, 1)
+  a[1] = 5
+  return b[0]
+}
+pub fn b_vec_drop_assign() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  v = Vec.new()
+  return m[0]
+}

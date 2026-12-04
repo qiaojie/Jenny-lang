@@ -1,0 +1,18 @@
+// case: E0345-N429
+// spec: core/01 §1.4（P-38 微矩阵 M4）：跨模块同名异源 mut []a.Item 与 mut []b.Item 不兼容报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.a
+import case.b
+
+fn take_b(xs: mut []b.Item) -> isize {
+  return xs.len()
+}
+
+fn bad(xs: mut []a.Item) -> isize {
+  return take_b(xs)
+}

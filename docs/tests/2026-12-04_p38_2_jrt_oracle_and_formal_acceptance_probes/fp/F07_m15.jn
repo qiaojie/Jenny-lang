@@ -1,0 +1,10 @@
+// F07 误报（检查器零诊断、基线 jrt pass；本单 jrt 报 EXCLUSIVE_VIOLATION）：v.as_mut_slice()[0] + v[0]（临时独占视图取下标后读宿主）
+// expect: -
+// run: test=pass
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  val x: i64 = v.as_mut_slice()[0] + v[0]
+  return x
+}
+test "m15" { assert(good() == 8) }

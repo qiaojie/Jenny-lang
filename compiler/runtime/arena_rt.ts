@@ -200,6 +200,8 @@ export interface ArenaHost {
   readonly onProfArenaCheck?: () => void;
   readonly onProfArenaAccess?: (chunk: ArenaChunk, slot: number) => void;
   readonly onProfBoundsCheck?: () => void;
+  /** P-38 Q16：仅在 get_mut() 产出的 mut []T 视图上挂视图间独占标签树根（不建 ArenaChunk 重复宿主表，不抢先 active_slice_muts） */
+  readonly attachArenaMutViewTag?: (view: View, site: string) => void;
 }
 
 // 单次分配安全上限与前置条件校验统一复用 `./jrt.ts` 的 `BUILTIN_ALLOC_CAP` 与 `checkBuiltinPreconditions`（G-37 / D278）
@@ -1003,7 +1005,7 @@ function makeSliceView(host: ArenaHost, ptr: ArenaPtrV, header: ArenaHeader, isM
     };
   }
   if (ptr.len === 0 || ptr.chunk === null) {
-    return {
+    const emptyView: View = {
       k: "view",
       sb: null,
       buf: null,
@@ -1013,12 +1015,14 @@ function makeSliceView(host: ArenaHost, ptr: ArenaPtrV, header: ArenaHeader, isM
       arenaChunk: null,
       ...(isMut ? { mutable: true } : {}),
     };
+    if (isMut) host.attachArenaMutViewTag?.(emptyView, site);
+    return emptyView;
   }
   if (ptr.chunk.freed) {
     throw new Violation("UAF", `访问已释放的 Arena 切片块 #${ptr.chunk.id}`, site);
   }
   const cells = ptr.chunk.cells.slice(ptr.base, ptr.base + ptr.len);
-  return {
+  const view: View = {
     k: "view",
     sb: null,
     buf: null,
@@ -1029,6 +1033,8 @@ function makeSliceView(host: ArenaHost, ptr: ArenaPtrV, header: ArenaHeader, isM
     arenaBase: ptr.base,
     ...(isMut ? { mutable: true } : {}),
   };
+  if (isMut) host.attachArenaMutViewTag?.(view, site);
+  return view;
 }
 
 // ---------------------------------------------------------------------------

@@ -10,12 +10,12 @@ Jenny organizes memory along a spectrum from **static zero-cost ownership** to *
 
 1. **Tree-shaped / single owner** (80% of code):
    - Known size, stack-local $\rightarrow$ **Inline value** (`struct`, `enum`, `[N]T`)
-   - Runtime-known fixed length inside one function frame, trivial elements $\rightarrow$ **`new stack [n]T { fill: v }`** (yields `[]T` view)
+   - Runtime-known fixed length inside one function frame, trivial elements $\rightarrow$ **`new stack [n]T { fill: v }`** (natural type is `mut []T`, coerces to `[]T`)
    - Recursive type (`enum` AST/list), dynamically sized, or transferred across scopes $\rightarrow$ **`heap T` / `heap? T` / `Vec<T>`**
 2. **Non-tree (cross-references, back-edges, secondary indices, callbacks)**:
    - Batch-allocated in one phase, died together, trivial/non-drop payload (`ArenaStorable`) $\rightarrow$ **`BumpArena` + `arena T` / `arena(mut) T` / `arena []T` / `arena str`**
    - Individually created & destroyed with **one clear lifecycle owner** + $N$ observers/links (e.g. LRU doubly-linked list, ECS, session pool) $\rightarrow$ **`handle(own) T` (owner) + `handle T` (weak)** *(or integer-indexed `SlotBuf<T>`)*
-   - True multi-owner graph with no single lifecycle owner $\rightarrow$ **`gc T` + `gc(weak) T`** *(Note: in `v0.2` Wave 2 `S2.4-1`, `gc` passes `jenny check`; `jrt` execution lands in `S2.4-3`)*
+   - True multi-owner graph with no single lifecycle owner $\rightarrow$ **`gc T` + `gc(weak) T`** (unified RC + weak upgrade + cycle audit in `jrt`)
 
 ---
 
@@ -24,12 +24,12 @@ Jenny organizes memory along a spectrum from **static zero-cost ownership** to *
 | Type | Created Via | Nullable Form | Null Check | `==` Equality | Generic Inner Bound |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `heap T` | `new heap T { ... }` or `new heap own v` | `heap? T` (`heap T?` is `E0304`) | `p == null`, `if p is some(q)`, `p.take()` | Forbidden (`E0216`); compare values with `*a == *b` | `T: Boxable` |
-| `new stack` | `new stack [n]T { fill: v }` (type is `[]T`) | `[]? T` | `s == null` / `is some(v)` | Element-wise when `T: Eq` | `T: TrivialCopy` (`E0310`) |
+| `new stack` | `new stack [n]T { fill: v }` (natural type `mut []T`, coerces to `[]T`) | `mut []? T` / `[]? T` | `s == null` / `is some(v)` | Element-wise on `[]T` when `T: Eq` | `T: TrivialCopy` (`E0310`) |
 | `handle(own) T` | `new handle T { ... }` (**never** `new handle(own)` `E0308`) | `handle(own)? T` (`handle(own) T?` is `E0304`) | `h == null`, `if h is some(o)`, `h.take()` | Forbidden (`E0339`); write `a.weak() == b.weak()` | `T: Boxable` (and `¬TreeOnly`) |
 | `handle T` | `owner.weak()` or `null` / `WeakHandle.default()` | **Built-in `null`** (`handle? T` is `E0301`) | `w == null` / `w != null` (**never** `w is null` `E0345`) | C15 identity `Eq` (null & dead handles compare equal; no `Hash`/`Ord`) | `T: Boxable` |
 | `borrow T` / `borrow(mut) T` | `h.get()?` / `h.get_mut()?` or `rcheck(x) { ... }` | **Not nullable** (`borrow? T` is `E0304`) | Always non-null | Forbidden (`E0339`); write `*g1 == *g2` | `T: Boxable` |
 | `arena T` / `arena(mut) T` | `new arena(a) T { ... }` (**never** `new arena(mut a)` `E0105`) | **Built-in `null`** (`arena? T` is `E0331`) | `p == null` / `p != null` (**never** `p is null`) | C15 pointer identity `Eq` (value compare: `p.get()? == q.get()?`) | `T: Boxable + ArenaStorable` |
-| `arena []T` / `arena(mut) []T` | `a.alloc_slice(s)` / `a.alloc_slice_fill(n, fill)` / `a.alloc_slice_mut(s)` / `a.empty_slice()` | **Built-in `null`** (`arena? []T` is `E0331`) | `s == null` / `s != null` | C15 pointer identity `Eq` | `T: ArenaStorable` |
+| `arena []T` / `arena(mut) []T` | `a.alloc_slice(s)` / `a.alloc_slice_fill(n, fill)` / `a.alloc_slice_mut(s)` / `a.empty_slice()` | **Built-in `null`** (`arena? []T` is `E0331`; `arena mut []T` is `E0327`) | `s == null` / `s != null` | C15 pointer identity `Eq` | `T: ArenaStorable` |
 | `arena str` | `a.alloc_str(s)` | **Built-in `null`** (`arena(mut) str` is `E0323`) | `s == null` / `s != null` | C15 pointer identity `Eq` | — |
 
 > **No Direct Nesting (`E0304`)**: Reference constructors cannot directly wrap another reference constructor or `T?` (e.g., `heap heap T`, `handle arena T`, `Vec<str>`). Wrap cross-domain pointers in a named `struct` field instead (`Vec<handle(own) Node>` IS allowed because `Vec` is a value container and `handle(own) Node` satisfies `NonView`!).
@@ -106,12 +106,13 @@ pub fn link_two() -> i64 ! HandleError {
   - Single object: `val p = new arena(a) AstNode { ... }` $\rightarrow$ type is `arena(mut) AstNode`, which implicitly coerces to `arena AstNode`!
   - String / Slice: `val s: arena str = a.alloc_str("ident")`; build child slices from fixed arrays `val tmp = [2]arena AstNode { c1, c2 }` + `val kids: arena []arena AstNode = a.alloc_slice(tmp.as_slice())`, or `val buf: arena(mut) []i64 = a.alloc_slice_fill(n, 0)`. *(Avoid `Vec<arena T>` in `jrt` for now—prefer fixed arrays `[N]arena T` + `.as_slice()`, or `a.alloc_slice_fill` / `arena(mut) []arena T`! Also note `a.empty_slice()` returns `arena(mut) []T`; narrowing it to `arena []T` emits warning `W0306` unless annotated with `@safe("empty slice")` or created via `a.alloc_slice(...)` / `null`.)*
 - **Safe default access vs `@safe` direct access**:
-  - Default checked access (returns `! ArenaError`): `val node: AstNode = p.get()?`, `p.set(new_node)?`, `var m = p.get_mut()?`, `val elem_ptr: arena T = kids.at(i)`, `val view: []T = kids.get()?` *(derived views from `arena str.get()?` or `arena []T.get()?` hold reader count `KR` and cannot escape the function `E0328`)*.
+  - Default checked access (returns `! ArenaError`): `val node: AstNode = p.get()?`, `p.set(new_node)?`, `var m = p.get_mut()?`, `val elem_ptr: arena T = kids.at(i)`, `val view: []T = kids.get()?`, and **`val mview: mut []T = mut_buf.get_mut()?`** *(locks whole slice in `active_slice_muts` + `KR`, returning a first-class exclusive `mut []T` view with zero per-element runtime checks; derived views cannot escape the function `E0328`)*.
   - `@safe("reason")` on a statement or `fn` unlocks direct `*p`, `p.field`, `p.method()` without `! ArenaError` (panics on stale/aliased access at runtime; static local-escape still rejected by `E0322`).
   - *(Runtime note: when comparing an `arena str` value's content with a `str` in `jrt`, convert via `lbl.get()?.to_string() == "item"` rather than comparing `lbl.get()? == "item"` directly.)*
 
 ### 3.4 Stack Dynamic Buffer (`new stack`) & `SlotBuf<T>`
-- **`new stack`**: `var scratch = new stack [n]i64 { fill: 0 }` creates a runtime-sized `[]i64` slice on the side-stack (`n: isize`, `T: TrivialCopy`; for `0..n` loops, `0` automatically infers as `isize`). Zero heap allocation; **when bound to `var` (or passed as `mut s: []i64`), elements ARE mutable in place via `scratch[i] = val`!** Cannot be returned (`E0207`).
+- **`new stack`**: `val scratch = new stack [n]i64 { fill: 0 }` creates a runtime-sized **`mut []i64`** exclusive mutable slice on the side-stack (`n: isize`, `T: TrivialCopy`; for `0..n` loops, `0` automatically infers as `isize`). Zero heap allocation; elements are mutable in place via `scratch[i] = val` or `scratch.swap(i, j)` directly on `val scratch` (use `var scratch` only if rebinding the slice header), and `scratch` coerces to read-only `[]i64` when passed to read-only APIs. Cannot be returned (`E0207`) or stored in structs (`E0203`).
+  - To narrow an exclusive slice borrow from `Vec<T>` / `[N]T`, prefer an inline temporary `work(v.as_mut_slice())` or a small helper function (`if true { ... }` only as fallback—Jenny has no bare `{ ... }` block statement).
 - **`SlotBuf<T: NonView>`**: Fixed-capacity heap slot pool (`var pool: SlotBuf<Job> = SlotBuf.new(16)`):
   - `pool.put(own job)` returns `SlotPut.Placed(idx)` or `SlotPut.Full(job)` (recover via `if res is SlotPut.Full(own leftover) { ... }`).
   - `pool.take(idx)` returns `Job?`; `pool.is_occupied(idx) -> bool`; `pool.len()`, `pool.cap()`.

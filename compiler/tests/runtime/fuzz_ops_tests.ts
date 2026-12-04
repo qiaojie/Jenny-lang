@@ -773,5 +773,89 @@ fn ok_disjoint_and_after_drop() -> i64 ! ArenaError {
   assert.deepEqual(ld.rt.leaks(0), [], "P-38 C-M2 active_slice_muts 矩阵应 0 泄漏");
 });
 
+await test("P-38 Q16（E46）：EXCLUSIVE_VIOLATION 恒判 bad（不入预期故障白名单），绕检双独占写端到端触发且零泄漏", () => {
+  const ev: TestOutcome = {
+    name: "oracle_ev",
+    kind: "fault",
+    fault: "EXCLUSIVE_VIOLATION",
+    detail: "EXCLUSIVE_VIOLATION: 模拟绕检双独占写",
+  };
+  assert.equal(unitOutcome([ev]), "bad", "默认 unitOutcome 必须把 EXCLUSIVE_VIOLATION 判为 bad");
+  assert.equal(
+    unitOutcome([ev], { acceptExpectedFaults: true }),
+    "bad",
+    "即使开启 acceptExpectedFaults 白名单，EXCLUSIVE_VIOLATION 仍必须判为 bad（绝不豁免）",
+  );
+
+  // 端到端 --unchecked 绕检 Q01d（双独占写）、只读降级期写入、for x in m 写入、故障拆除复借
+  const src = `
+fn bypass_q01d() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  val m2: mut []i64 = m
+  m[0] = 10
+  m2[0] = 20
+  return m[0] + m2[0]
+}
+
+fn bypass_ro_downgrade_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val r: []i64 = m
+  m[0] = 99
+  return r[0]
+}
+
+fn bypass_for_mut_slice_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  var acc: i64 = 0
+  for x in m {
+    m[0] = 77
+    acc = acc + x
+  }
+  return acc
+}
+
+fn ok_split_and_reborrow() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  v.push(4)
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val (l, r) = m.split_at_mut(2)
+    l[0] = 10
+    r[0] = 20
+  }
+  return v[0] + v[2]
+}
+`;
+  const parsed = parseSource(src, "p38_q16_oracle_bypass.jn");
+  assert.deepEqual(parsed.parseErrors, [], `解析失败：${parsed.parseErrors.join("; ")}`);
+  const ld = load(parsed.inputs, 1_000_000, null, {});
+  assert.deepEqual(ld.unsupported, [], `不应有未支持构造：${ld.unsupported.join("; ")}`);
+
+  for (const fnName of ["bypass_q01d", "bypass_ro_downgrade_write", "bypass_for_mut_slice_write"]) {
+    const out = runOne(ld, fnName, () => ld.fns[fnName]!());
+    assert.equal(out.kind, "fault", `${fnName} 期望 fault，实得 ${out.kind}: ${out.detail}`);
+    assert.equal(out.fault, "EXCLUSIVE_VIOLATION", `${fnName} 期望 EXCLUSIVE_VIOLATION，实得 ${out.fault}: ${out.detail}`);
+    assert.equal(unitOutcome([out]), "bad", `${fnName} 触发 EXCLUSIVE_VIOLATION 必须被 unitOutcome 判为 bad`);
+  }
+  const okOut = runOne(ld, "ok_split_and_reborrow", () => {
+    const r = ld.fns.ok_split_and_reborrow!();
+    assert.equal((r as { v: bigint }).v, 30n);
+    return r;
+  });
+  assert.equal(okOut.kind, "pass", `ok_split_and_reborrow 期望 pass，实得 ${okOut.kind}: ${okOut.detail}`);
+  assert.equal(ld.rt.leakedExclusiveTags(0), 0, "端到端运行后独占标签须 0 泄漏");
+});
+
 console.log(`\n总计：${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

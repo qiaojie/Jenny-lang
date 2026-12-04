@@ -221,6 +221,7 @@ export const PANIC_NAMES: readonly string[] = [
   "FAULT_DURING_TEARDOWN",
   "DOMAIN_SEALED_ACCESS",
   "GC_CYCLE_LEAK_DETECTED",
+  "EXCLUSIVE_VIOLATION",
   "MATCH_NO_ARM_HIT",
   "GUARD_ELSE_NOT_DIVERGING",
 ];
@@ -243,4 +244,5 @@ export const PANIC_LEVELS: Readonly<Record<string, string>> = {
   FAULT_DURING_TEARDOWN: "致命",
   DOMAIN_SEALED_ACCESS: "致命",
   GC_CYCLE_LEAK_DETECTED: "轻微",
+  EXCLUSIVE_VIOLATION: "可恢复",
 };

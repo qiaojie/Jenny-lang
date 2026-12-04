@@ -1,0 +1,16 @@
+// case: E0202-N146
+// spec: core/03 §3.1（P-38 微矩阵 M4）：type MutBytes = mut []u8 别名穿透重借 b2 = b 锁定 b，写 b[0] 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+type MutBytes = mut []u8
+
+fn bad() -> u8 {
+  var v: Vec<u8> = Vec.new()
+  v.push(1)
+  val b: MutBytes = v.as_mut_slice()
+  val b2: MutBytes = b
+  b[0] = 9
+  return b2[0]
+}

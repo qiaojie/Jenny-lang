@@ -1,0 +1,29 @@
+// K03 成员导入 + type 别名：import 成员调用 mut []T 形参函数、返回重借后释放、经别名 trait 的 mut dyn
+// expect: -
+// run: test=pass
+module case
+import case.a.{keep, fill, Cnt, poke}
+type MS = mut []i64
+
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  fill(v.as_mut_slice(), 7)
+  var t: i64 = 0
+  if true {
+    val m: MS = v.as_mut_slice()
+    if true {
+      val k: MS = keep(m)
+      k[0] = 40
+    }
+    m[1] = m[0] + 1
+    t = m[1]
+  }
+  v.push(0)
+  var c: Cnt = Cnt { x: 1 }
+  val p: i64 = poke(mut c)
+  val q: i64 = c.x
+  return t * 100 + v.len() * 10 + p + q
+}
+test "k03" { assert(good() == 4100 + 30 + 4 + 4) }

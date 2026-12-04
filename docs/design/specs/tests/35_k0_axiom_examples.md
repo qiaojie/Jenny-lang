@@ -343,6 +343,65 @@ fn bad(mut v: String) {
 
 接收者 `mut` 预订后，实参视图命中同根（core/02 §2.1）。期望 `E0106`。✅ C3.3 已落地。
 
+```jenny k0 A3-P5 mode=run expect=-
+fn ok_mut_slice_split() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  v.push(4)
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val (l, r) = m.split_at_mut(2)
+    l[0] = 10
+    r[0] = 20
+  }
+  return v[0] + v[2]
+}
+```
+
+`P-38` 显式独占可变切片 `mut []T` 与 `split_at_mut` 解构不相交并发写，独占作用域退出后宿主恢复可读。期望零诊断。✅ P38-2 已落地。
+
+```jenny k0 A3-N10 mode=run expect=E0106
+fn bad_mut_slice_parent_read() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val m2: mut []i64 = m
+  val x: i64 = m[0]
+  m2[0] = 2
+  return x + m2[0]
+}
+```
+
+`P-38` 独占视图重借 `m2 = m` 存活期对父视图 `m` 执行只读访问违反独占状态（A3 / core/03 §3.1）。期望 `E0106`。✅ P38-2 已落地。
+
+```jenny k0 A3-N11 mode=run expect=E0202
+fn bad_mut_slice_dual_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val m2: mut []i64 = m
+  m[0] = 10
+  m2[0] = 20
+  return m2[0]
+}
+```
+
+`P-38` 无只读视图的同源双独占写 `m2 = m; m[0] = 10; m2[0] = 20`（Q01d）违反冻结与独占公理。期望 `E0202`。✅ P38-2 已落地。
+
+```jenny k0 A3-N12 mode=run expect=E0515
+fn id<T>(x: T) -> T {
+  return x
+}
+fn bad_mut_slice_generic(m: mut []i64) -> i64 {
+  val k: mut []i64 = id(m)
+  return k[0]
+}
+```
+
+`P-38` Q10 泛型形参隐含 `¬IsExclusiveView`，传入 `mut []i64` 报 `E0515`。期望 `E0515`。✅ P38-2 已落地。
+
 ### A4　来源
 
 依据：A4；core/03 §2、§3.3；Arena 卡片第 6 行、托管堆卡片第 2 行（扩展部分见第三批）。
@@ -1198,6 +1257,10 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 | A3-P2 | run | - | - | ✅ 通过 |
 | A3-N6 | run | E0106 | E0106 | ✅ 通过 |
 | A3-N7 | run | E0106 | E0106 | ✅ 通过 |
+| A3-P5 | run | - | - | ✅ 通过（P38-2：`mut []T` 与 `split_at_mut` 解构并发写正例） |
+| A3-N10 | run | E0106 | E0106 | ✅ 通过（P38-2：独占重借存活期父视图只读访问） |
+| A3-N11 | run | E0202 | E0202 | ✅ 通过（P38-2：Q01d 无只读视图同源双独占写） |
+| A3-N12 | run | E0515 | E0515 | ✅ 通过（P38-2：Q10 泛型实参禁 `mut []T`） |
 | A4-P1 | run | - | - | ✅ 通过（C3.2） |
 | A4-N1 | run | E0207 | E0207 | ✅ 通过（C3.2） |
 | A4-N2 | run | E0207 | E0207 | ✅ 通过（C3.2） |
@@ -1252,9 +1315,9 @@ A13-R1 至 A13-R13 见 §4 A13-R 表。
 
 ### 6.2 汇总
 
-共 75 条：run 46/46 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 26 条（解析通过 26）（2026-12-03 `S2.8-1` 补 `A6-N4` 后重跑）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑：其中 `M5` 全部 8 条（`A13-R2`/`R3`/`R5`/`R6`/`R7`/`R9`/`R10`/`R11`）已于 2026-12-02 `S2.7-2`（`T-20261201-s2-7-2-domain-end`）由 `E18` `compiler/tests/runtime/jrt_tests.ts`（`gc_teardown_k7_vectors.json` 全量 16 条向量回放 `K7-V01`～`K7-V16` 与专项锁）及 `E20` `compiler/tests/runtime/exec_tests.ts`（`s272_a13_r2.jn`/`s272_a13_r3r5_*.jn`/`s272_a13_r6.jn`/`s272_d333_double_fault.jn`）实跑通过；余下 `M6` 5 条（`A13-R1`/`R4`/`R8`/`R12`/`R13`）随 `v0.4` 并发与 `@tls` 运行期落地。
+共 79 条：run 50/50 通过；gap 3 条（待组件 3，已命中 0，误报 0）；parse 26 条（解析通过 26）（2026-12-04 `P38-2` 补 `A3-P5`/`A3-N10`～`N12` 后重跑）。另有 A13-R1 至 A13-R13 共 13 条运行时用例，不由本脚本实跑：其中 `M5` 全部 8 条（`A13-R2`/`R3`/`R5`/`R6`/`R7`/`R9`/`R10`/`R11`）已于 2026-12-02 `S2.7-2`（`T-20261201-s2-7-2-domain-end`）由 `E18` `compiler/tests/runtime/jrt_tests.ts`（`gc_teardown_k7_vectors.json` 全量 16 条向量回放 `K7-V01`～`K7-V16` 与专项锁）及 `E20` `compiler/tests/runtime/exec_tests.ts`（`s272_a13_r2.jn`/`s272_a13_r3r5_*.jn`/`s272_a13_r6.jn`/`s272_d333_double_fault.jn`）实跑通过；余下 `M6` 5 条（`A13-R1`/`R4`/`R8`/`R12`/`R13`）随 `v0.4` 并发与 `@tls` 运行期落地。
 
-- **`run`**：46/46 通过。其中 2026-12-03 `S2.8-1` 新增同步 `new stack` 帧栈切片逃逸反例 `A6-N4`（`E0207`，M5 同步公理语料增至 15 条全 `run`）；2026-11-28 `S2.4-3` 将 M5 最后 2 条运行时 `gc` 条目（`A16-P1`、`A16-N1`）由 `parse` 翻为 `run` 并实跑通过（`A16-N1` 按 `core/02 §2.1` + `S2.4-1` Q2 改写 `keep.push(n.clone())`，`rt=A16-N1` 注入 `gcRcMax=8` 实测 `REFCOUNT_OVERFLOW` 且故障后 `rc === 8`；`A16-P1` `rt=A16-P1` 实测 `DomNode` 精确析构 2 次，逐步 `rc` 守恒由 `jrt_tests` 锁定）；2026-11-28 `S2.4-1` 将 2 条纯静态 `gc` 条目（`A9-N1`、`A10-N1`）由 `parse` 翻为 `run` 并实跑通过；2026-11-26 `S2.3-3` 将全部 4 条 Arena 条目（`A11-N1`、`A11-P1`、`A12-N1`、`A15-N1`）由 `parse` 翻为 `run`（`A11-P1` 按 `E0311` 补全 `: Node` 注解并附 `rt=A11-P1` 运行级断言有效节点读取与 `drop a` 后 `ArenaError.Invalid`）；2026-11-17 `S2.2-4` 将句柄 / `rcheck` 的 5 条（A9-P1、A10-P1、A10-N2、A11-N2、A15-P1）翻为 `run`。早先 29 条构成——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
+- **`run`**：50/50 通过。其中 2026-12-04 `P38-2` 新增 `P-38` 显式独占可变切片公理语料 4 条（`A3-P5`/`A3-N10`～`N12`）；2026-12-03 `S2.8-1` 新增同步 `new stack` 帧栈切片逃逸反例 `A6-N4`（`E0207`，M5 同步公理语料增至 15 条全 `run`）；2026-11-28 `S2.4-3` 将 M5 最后 2 条运行时 `gc` 条目（`A16-P1`、`A16-N1`）由 `parse` 翻为 `run` 并实跑通过（`A16-N1` 按 `core/02 §2.1` + `S2.4-1` Q2 改写 `keep.push(n.clone())`，`rt=A16-N1` 注入 `gcRcMax=8` 实测 `REFCOUNT_OVERFLOW` 且故障后 `rc === 8`；`A16-P1` `rt=A16-P1` 实测 `DomNode` 精确析构 2 次，逐步 `rc` 守恒由 `jrt_tests` 锁定）；2026-11-28 `S2.4-1` 将 2 条纯静态 `gc` 条目（`A9-N1`、`A10-N1`）由 `parse` 翻为 `run` 并实跑通过；2026-11-26 `S2.3-3` 将全部 4 条 Arena 条目（`A11-N1`、`A11-P1`、`A12-N1`、`A15-N1`）由 `parse` 翻为 `run`（`A11-P1` 按 `E0311` 补全 `: Node` 注解并附 `rt=A11-P1` 运行级断言有效节点读取与 `drop a` 后 `ArenaError.Invalid`）；2026-11-17 `S2.2-4` 将句柄 / `rcheck` 的 5 条（A9-P1、A10-P1、A10-N2、A11-N2、A15-P1）翻为 `run`。早先 29 条构成——C2 第一批 11 条（A1 5、A2 3、A3 3），C3.2 视图逃逸 6 条（A4-P1/N1/N2、A6-P1/N1/N2），C3.3 冻结与预约 9 条（A3-P2/N3–N7、A5-P1/N1/N2），C3.5 两层摘要与 drop 钩子 3 条（A4-P2、A4-N3、A6-N3）。
 - **`gap`**：3 条——A2-P3 待 C3b 后端（M2b）；A4-P3、A4-N4 为构建级用例（两次构建比对摘要），由 C3.5 `flow_summary_tests` 承接验证，单文件实跑不构成验证。（A8-P1/N1/P2 于 S1.4 随 BoundsProver 转正。）
 - **`parse`**：26 条全部可解析，全部归 M6 并发（`S3.x`；M5 已清零）；A9-N2、A9-P2 只用 `static` 与 `FiberLocal<i64>`，不含 deferred 构造，现行编译器把 `FiberLocal` 当普通泛型名，解析与 M1 语义均零诊断（F-3）。原先因 F-2 报 `E0105` 的 A11-N1、A12-N1、A15-N1 均已于 `S2.3-3` 翻为 `run` 并实跑通过。
 

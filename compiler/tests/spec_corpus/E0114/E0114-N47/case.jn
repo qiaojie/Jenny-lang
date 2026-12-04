@@ -1,0 +1,12 @@
+// case: E0114-N47
+// spec: surface/02 §1（P-38 微矩阵 M4）：type MutBytes = mut []u8 蓝图签名 MutBytes 与实现签名 []u8 不一致报 E0114
+// expect: E0114
+// mode: run
+// milestone: M5
+// exec: skip 报 E0114 的反例，不执行
+
+module case
+
+pub fn touch(b: []u8) -> u8 {
+  return b[0]
+}

@@ -1,0 +1,18 @@
+// case: E0202-N152
+// spec: core/03 §3.1（P-38 微矩阵 M3）：for x in m 读冻结迭代期内写 m[0] = 1 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  var acc: i64 = 0
+  for x in m {
+    m[0] = 9
+    acc = acc + x
+  }
+  return acc
+}

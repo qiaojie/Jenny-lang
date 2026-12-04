@@ -1,0 +1,11 @@
+// F08 误报（检查器零诊断、基线 jrt pass；本单 jrt 报 EXCLUSIVE_VIOLATION）：first(v.as_mut_slice()) + v[0]（知识包推荐的行内临时传参后读宿主）
+// expect: -
+// run: test=pass
+fn first(m: mut []i64) -> i64 { return m[0] }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  val x: i64 = first(v.as_mut_slice()) + v[0]
+  return x + v.len()
+}
+test "m16" { assert(good() == 9) }

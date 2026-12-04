@@ -1,0 +1,17 @@
+// case: E0515-N87
+// spec: core/01 §1.4、next/01 §4.3（P-38 / A.9 探针 Q13 mut []T 轨）：泛型 dup<U: TrivialCopy>(x: U) -> (U, U) 代入 mut []i64 违反 ¬IsExclusiveView 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn dup<U: TrivialCopy>(x: U) -> (U, U) {
+  return (x, x)
+}
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(0)
+  val m: mut []i64 = v.as_mut_slice()
+  val (a, b) = dup(m)
+  return a[0] + b[0]
+}

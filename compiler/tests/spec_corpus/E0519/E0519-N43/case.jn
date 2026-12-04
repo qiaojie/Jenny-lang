@@ -1,0 +1,13 @@
+// case: E0519-N43
+// spec: surface/02 §1（P-38 微矩阵 M4）：经 mut []sub.Boxed 跨模块写私有字段 m[0].secret = 1 报 E0519
+// expect: E0519
+// mode: run
+// milestone: M5
+// exec: skip 反例不执行
+
+module case
+import case.sub
+
+fn bad(m: mut []sub.Boxed) -> void {
+  m[0].secret = 1
+}

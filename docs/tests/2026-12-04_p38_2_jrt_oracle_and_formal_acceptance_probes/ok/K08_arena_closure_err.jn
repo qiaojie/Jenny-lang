@@ -1,0 +1,40 @@
+// K08 arena get_mut 视图 split 写、ArenaError 经 catch / ? 早退时持独占视图、栈闭包 fn[m] 多次调用后宿主读
+// expect: W0306
+// run: test=pass
+fn may_fail(m: mut []i64, k: i64) -> i64 ! ArenaError {
+  m[0] = m[0] + k
+  if k > 5 { raise ArenaError.Borrowed }
+  return m[0]
+}
+fn chain(m: mut []i64) -> i64 ! ArenaError {
+  val a: i64 = may_fail(m, 1)?
+  val b: i64 = may_fail(m, 9)?
+  return a + b
+}
+pub fn good() -> i64 ! ArenaError {
+  val ar: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = ar.alloc_slice_fill(3, 5)
+  var t: i64 = 0
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    val (l, r) = m.split_at_mut(1)
+    l[0] = 1
+    r[1] = 7
+    t = l[0] + r[0] + r[1]
+  }
+  val g: []i64 = s.get()?
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val e: i64 = chain(v.as_mut_slice()) catch err { 100 }
+  v.push(2)
+  var c: i64 = 0
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val cb: fn() -> void = fn[m]() -> void { m[0] = m[0] + 3 }
+    cb()
+    cb()
+  }
+  c = v[0]
+  return t * 10000 + g[2] * 1000 + e + c * 10 + v.len()
+}
+test "k08" { assert(good() catch err { -1 } == 130000 + 7000 + 100 + 170 + 2) }

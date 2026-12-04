@@ -8235,13 +8235,16 @@ test("Builtin-Prep-3（P-37 收官 jrt 靶标 M3/M4）：Vec.swap 外部切片�
   assert.equal(obs0.v, 20n, "Vec.swap 后外部切片 [0] 应同步观察到 20");
   assert.equal(obs1.v, 10n, "Vec.swap 后外部切片 [1] 应同步观察到 10");
 
-  // D336：定长数组与切片视图双向实时同步
+  // D336：定长数组与切片视图双向实时同步（P-38 Q16：独占视图 sa 置入内层作用域后释放再直访宿主 a，避免触发 EXCLUSIVE_VIOLATION）
   const a = rt.loc(rt.decl("a", rt.rec("[]", { "0": rt.int(1n, "i64"), "1": rt.int(2n, "i64") }, S), true, S), [], S);
+  rt.enter();
   const sa = rt.loc(rt.decl("sa", rt.call(a, "as_mut_slice", [], S), true, S), [], S);
   rt.indexSet(sa, rt.int(0n, "isize"), rt.int(99n, "i64"), false, S);
+  rt.exit(S);
   assert.equal((rt.val(rt.index(a, rt.int(0n, "isize"), S), S) as { k: "int"; v: bigint }).v, 99n);
   rt.indexSet(a, rt.int(1n, "isize"), rt.int(88n, "i64"), false, S);
-  assert.equal((rt.val(rt.index(sa, rt.int(1n, "isize"), S), S) as { k: "int"; v: bigint }).v, 88n);
+  const sRo = rt.call(a, "as_slice", [], S);
+  assert.equal((rt.val(rt.index(sRo, rt.int(1n, "isize"), S), S) as { k: "int"; v: bigint }).v, 88n);
 
   // M4 锚点：SlotBuf 空槽下标必须抛 INDEX_OUT_OF_BOUNDS
   const sb = rt.loc(rt.decl("sb", rt.callStatic("SlotBuf", "new", [rt.int(3n, "isize")], S), true, S), [], S);
@@ -8340,6 +8343,306 @@ test("D354 / D355 / D356 / D357 / D358：jrt 故障拆除单一入口契约（st
     rt.exit(S);
     rt.endGcDomain();
     assert.deepEqual(rt.leaks(0), [], "D357 jrt 单测应 0 泄漏");
+  }
+});
+
+// ============================================================================
+// P-38 Q16 / P38-2：jrt 独占借用标签栈（仙人掌栈）预言机单测（M1/M2/M3 靶标）
+// ============================================================================
+
+test("P-38 Q16：jrt 独占标签树预言机（Q01d 绕检双独占写、父滞留写、只读降级、split_at_mut 并发写、mut dyn 与故障拆除复借）", () => {
+  // 1) Q01d 绕检双独占写 + 父标签滞留写 → EXCLUSIVE_VIOLATION，0 标签泄漏（M1 靶标）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(10n, "i64"), S);
+    rt.push(v, rt.int(20n, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const vLoc = rt.loc(vCell, [], S);
+
+    const m1 = rt.asSlice(vLoc, S, true);
+    const m1Cell = rt.decl("m1", m1, true, S);
+    const m1Loc = rt.loc(m1Cell, [], S);
+
+    // 绕过静态检查：同源第二次 as_mut_slice 撞活跃根标签 → EXCLUSIVE_VIOLATION
+    assert.throws(
+      () => rt.asSlice(vLoc, S, true),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "同源第二次 as_mut_slice 应抛 EXCLUSIVE_VIOLATION",
+    );
+    // 宿主直接写/push 撞活跃独占标签 → EXCLUSIVE_VIOLATION
+    assert.throws(
+      () => rt.push(vLoc, rt.int(30n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "独占视图存活期间 Vec.push 应抛 EXCLUSIVE_VIOLATION",
+    );
+    assert.throws(
+      () => rt.lread(rt.elemLoc(rt.val(vLoc, S), 0n, S), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "独占视图存活期间宿主直接读 v[0] 应抛 EXCLUSIVE_VIOLATION",
+    );
+
+    // 重借 m2 = use(m1) → 压入子标签；写 m2[0] 合法，绕检写/读父 m1[0] 必报 EXCLUSIVE_VIOLATION（Q01d / M1）
+    rt.enter();
+    const m2 = rt.use(m1Loc, S);
+    const m2Cell = rt.decl("m2", m2, true, S);
+    const m2Loc = rt.loc(m2Cell, [], S);
+    rt.lwrite(rt.elemLoc(rt.val(m2Loc, S), 0n, S), rt.int(111n, "i64"), S);
+    assert.throws(
+      () => rt.lwrite(rt.elemLoc(rt.val(m1Loc, S), 0n, S), rt.int(222n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "子独占视图 m2 存活期间父 m1 写入应抛 EXCLUSIVE_VIOLATION（Q01d）",
+    );
+    assert.throws(
+      () => rt.lread(rt.elemLoc(rt.val(m1Loc, S), 0n, S), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "子独占视图 m2 存活期间父 m1 读取应抛 EXCLUSIVE_VIOLATION",
+    );
+    rt.exit(S);
+
+    // m2 退出后父 m1 恢复可写
+    rt.lwrite(rt.elemLoc(rt.val(m1Loc, S), 0n, S), rt.int(333n, "i64"), S);
+    assert.equal((rt.lread(rt.elemLoc(rt.val(m1Loc, S), 0n, S), S) as { v: bigint }).v, 333n);
+
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "场景 1 退出后应 0 标签泄漏");
+    assert.deepEqual(rt.leaks(0), []);
+  }
+
+  // 2) 只读降级（r1, r2 多重并发只读不误报；降级存活期写父 m1 报 EXCLUSIVE_VIOLATION）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(7n, "i64"), S);
+    rt.push(v, rt.int(8n, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const m1Cell = rt.decl("m1", rt.asSlice(rt.loc(vCell, [], S), S, true), true, S);
+    const m1Loc = rt.loc(m1Cell, [], S);
+
+    rt.enter();
+    const r1 = rt.demote(m1Loc, S, false);
+    const r2 = rt.demote(m1Loc, S, false);
+    rt.decl("r1", r1, true, S);
+    rt.decl("r2", r2, true, S);
+    // 多重只读降级读 r1/r2/m1 均合法
+    assert.equal((rt.lread(rt.elemLoc(r1, 0n, S), S) as { v: bigint }).v, 7n);
+    assert.equal((rt.lread(rt.elemLoc(r2, 1n, S), S) as { v: bigint }).v, 8n);
+    assert.equal((rt.lread(rt.elemLoc(rt.val(m1Loc, S), 0n, S), S) as { v: bigint }).v, 7n);
+    // 降级存活期间写父 m1 或绕检写 r1 均报 EXCLUSIVE_VIOLATION
+    assert.throws(
+      () => rt.lwrite(rt.elemLoc(rt.val(m1Loc, S), 0n, S), rt.int(99n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "只读降级存活期间写父 m1 应抛 EXCLUSIVE_VIOLATION",
+    );
+    assert.throws(
+      () => rt.lwrite(rt.elemLoc(r1, 0n, S), rt.int(99n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "绕检写只读降级视图 r1 应抛 EXCLUSIVE_VIOLATION",
+    );
+    rt.exit(S);
+
+    // 降级退出后 m1 恢复可写
+    rt.lwrite(rt.elemLoc(rt.val(m1Loc, S), 0n, S), rt.int(55n, "i64"), S);
+    assert.equal((rt.lread(rt.elemLoc(rt.val(m1Loc, S), 0n, S), S) as { v: bigint }).v, 55n);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "场景 2 退出后应 0 标签泄漏");
+  }
+
+  // 3) split_at_mut 互不相交子标签并发写不误报 + 父滞留写报 EXCLUSIVE_VIOLATION（M3 靶标）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const v = rt.vec("i64", S);
+    for (let i = 0n; i < 4n; i++) rt.push(v, rt.int(i, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const mCell = rt.decl("m", rt.asSlice(rt.loc(vCell, [], S), S, true), true, S);
+    const mLoc = rt.loc(mCell, [], S);
+
+    rt.enter();
+    const pair = rt.call(mLoc, "split_at_mut", [rt.int(2n, "isize")], S) as Rec;
+    const lCell = rt.decl("l", pair.f["0"]!, true, S);
+    const rCell = rt.decl("r", pair.f["1"]!, true, S);
+    const lLoc = rt.loc(lCell, [], S);
+    const rLoc = rt.loc(rCell, [], S);
+    // 左右互不相交并发读写不误报（M3 靶标）
+    rt.lwrite(rt.elemLoc(rt.val(lLoc, S), 0n, S), rt.int(10n, "i64"), S);
+    rt.lwrite(rt.elemLoc(rt.val(rLoc, S), 0n, S), rt.int(20n, "i64"), S);
+    assert.equal((rt.lread(rt.elemLoc(rt.val(lLoc, S), 0n, S), S) as { v: bigint }).v, 10n);
+    assert.equal((rt.lread(rt.elemLoc(rt.val(rLoc, S), 0n, S), S) as { v: bigint }).v, 20n);
+    // 父 m 滞留读写仍报 EXCLUSIVE_VIOLATION
+    assert.throws(
+      () => rt.lwrite(rt.elemLoc(rt.val(mLoc, S), 0n, S), rt.int(99n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "split_at_mut 存活期间父 m 写应抛 EXCLUSIVE_VIOLATION",
+    );
+    rt.exit(S);
+
+    // 退出后父 m 与原 Vec 均见写回结果
+    assert.equal((rt.lread(rt.elemLoc(rt.val(mLoc, S), 0n, S), S) as { v: bigint }).v, 10n);
+    assert.equal((rt.lread(rt.elemLoc(rt.val(mLoc, S), 2n, S), S) as { v: bigint }).v, 20n);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "场景 3 退出后应 0 标签泄漏");
+  }
+
+  // 4) mut dyn 宿主 Cell 独占标签与释放恢复
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const xCell = rt.decl("x", rt.rec("Boxed", { a: rt.int(1n, "i64") }, S), true, S);
+    const xLoc = rt.loc(xCell, [], S);
+
+    rt.enter();
+    const d = rt.dynOf(xLoc, S, undefined, true);
+    const dCell = rt.decl("d", d, false, S);
+    // 经 d 改写字段合法
+    rt.lwrite(rt.subLoc(d as Loc, "a"), rt.int(42n, "i64"), S);
+    // d 存活期间直接读/写宿主 x 报 EXCLUSIVE_VIOLATION
+    assert.throws(
+      () => rt.lread(rt.subLoc(xLoc, "a"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "mut dyn 存活期间直接读宿主 x 应抛 EXCLUSIVE_VIOLATION",
+    );
+    assert.throws(
+      () => rt.lwrite(rt.subLoc(xLoc, "a"), rt.int(99n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "mut dyn 存活期间直接写宿主 x 应抛 EXCLUSIVE_VIOLATION",
+    );
+    // 重借 d2 冻结 d
+    rt.enter();
+    const d2 = rt.dynOf(rt.loc(dCell, [], S), S, undefined, true);
+    rt.decl("d2", d2, false, S);
+    rt.lwrite(rt.subLoc(d2 as Loc, "a"), rt.int(77n, "i64"), S);
+    assert.throws(
+      () => rt.lwrite(rt.subLoc(d as Loc, "a"), rt.int(88n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "子 mut dyn d2 存活期间父 d 写应抛 EXCLUSIVE_VIOLATION",
+    );
+    rt.exit(S);
+    rt.exit(S);
+
+    assert.equal((rt.lread(rt.subLoc(xLoc, "a"), S) as { v: bigint }).v, 77n);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "场景 4 退出后应 0 标签泄漏");
+  }
+
+  // 5) 可恢复故障拆除后全部标签确定性弹栈 + 后续复借不误报（M2 靶标）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(1n, "i64"), S);
+    rt.push(v, rt.int(2n, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const vLoc = rt.loc(vCell, [], S);
+
+    const depth0 = rt.depth;
+    const tmark0 = rt.tmark();
+    const excl0 = rt.exclWatermark();
+    rt.enter();
+    const mCell = rt.decl("m", rt.asSlice(vLoc, S, true), true, S);
+    const rCell = rt.decl("r", rt.demote(rt.loc(mCell, [], S), S, false), true, S);
+    void rCell;
+    // 内层作用域遭遇可恢复故障（越界），执行故障退栈展开
+    const fault = new Fault("INDEX_OUT_OF_BOUNDS", "simulated inner fault", S);
+    const after = rt.unwindForFaultTeardown(depth0, tmark0, fault, S);
+    assert.equal(after.fault, "INDEX_OUT_OF_BOUNDS", "故障拆除不得二次触发 FAULT_DURING_TEARDOWN");
+    // 解除域级 faulting 标记以模拟外层恢复后继续使用 v（M2 靶标：若标签未弹栈此处必报泄漏或复借失败）
+    assert.equal(rt.leakedExclusiveTags(excl0), 0, "M2：故障拆除后内层标签必须 100% 弹栈零泄漏");
+
+    // 复借宿主 v 必须成功不误报 EXCLUSIVE_VIOLATION
+    rt.enter();
+    const m2Cell = rt.decl("m2", rt.asSlice(vLoc, S, true), true, S);
+    rt.lwrite(rt.elemLoc(rt.val(rt.loc(m2Cell, [], S), S), 0n, S), rt.int(888n, "i64"), S);
+    assert.equal((rt.lread(rt.elemLoc(rt.val(rt.loc(m2Cell, [], S), S), 0n, S), S) as { v: bigint }).v, 888n);
+    rt.exit(S);
+
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "场景 5 退出后应 0 标签泄漏");
+    assert.deepEqual(rt.leaks(0), []);
+  }
+});
+
+test("P-38 Q16 返工 V1 靶标：经只读降级标签直接写入立报 EXCLUSIVE_VIOLATION，且 releaseTempExclCells 重挂活跃子标签", () => {
+  // 1) 经只读降级视图 r = demote(m, false) 直接写入（V1 撤回变异靶标，直达 jrt.ts:1934 分支）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(1n, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const vLoc = rt.loc(vCell, [], S);
+    const mCell = rt.decl("m", rt.asSlice(vLoc, S, true), true, S);
+    const rCell = rt.decl("r", rt.demote(rt.loc(mCell, [], S), S, false), true, S);
+    const rLoc = rt.loc(rCell, [], S);
+
+    assert.throws(
+      () => rt.indexSet(rLoc, rt.int(0n, "isize"), rt.int(5n, "i64"), false, S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION" && /经只读降级标签/.test(e.message),
+      "V1：经只读降级标签 indexSet 必须命中 jrt.ts:1934 抛 EXCLUSIVE_VIOLATION",
+    );
+    assert.throws(
+      () => rt.lwrite(rt.elemLoc(rt.val(rLoc, S), 0n, S), rt.int(6n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION" && /经只读降级标签/.test(e.message),
+      "V1：经只读降级标签 lwrite 必须命中 jrt.ts:1934 抛 EXCLUSIVE_VIOLATION",
+    );
+    assert.equal((rt.lread(rt.elemLoc(rt.val(rLoc, S), 0n, S), S) as { v: bigint }).v, 1n, "只读降级视图读访问正常");
+
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "V1 场景退出后应 0 标签泄漏");
+    assert.deepEqual(rt.leaks(0), []);
+  }
+
+  // 2) releaseTempExclCells：无子标签立即解锁宿主，有子标签（重借返回）重挂子标签持续护住宿主
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const m0 = rt.tmark();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(10n, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const vLoc = rt.loc(vCell, [], S);
+
+    // 2a) 无子标签：释放临时槽标签后宿主立即可写
+    const t0 = rt.tmp(rt.asSlice(vLoc, S, true), S);
+    const v0 = rt.evalOperand(rt.index(t0, rt.int(0n, "isize"), S), m0, S);
+    assert.equal((v0 as { v: bigint }).v, 10n);
+    rt.releaseTempExclCells([t0], v0);
+    rt.push(vLoc, rt.int(20n, "i64"), S);
+
+    // 2b) 有子标签（模拟 keep(v.as_mut_slice()) 返回重借）：释放 t1 后子标签重挂到 v.buf，宿主仍受保护
+    const t1 = rt.tmp(rt.asSlice(vLoc, S, true), S);
+    rt.enter();
+    const child = rt.demote(t1, S, true);
+    rt.decl("s", child, true, S);
+    rt.releaseTempExclCells([t1]);
+    assert.throws(
+      () => rt.push(vLoc, rt.int(30n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "重借子标签重挂后仍须保护宿主",
+    );
+    rt.exit(S);
+    rt.push(vLoc, rt.int(30n, "i64"), S);
+
+    rt.tend(m0, S);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "releaseTempExclCells 退出后应 0 标签泄漏");
+    assert.deepEqual(rt.leaks(0), []);
   }
 });
 

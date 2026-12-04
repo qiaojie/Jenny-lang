@@ -136,7 +136,7 @@ import JennyCore
 #print axioms JennyCore.HandleBorrow.requiredF2_present
 #print axioms JennyCore.HandleBorrow.f2Probes_ok
 
--- Predicates.lean (50 theorems)
+-- Predicates.lean (53 theorems)
 #print axioms JennyCore.Predicates.view_not_arena
 #print axioms JennyCore.Predicates.treeOnly_not_scalar
 #print axioms JennyCore.Predicates.tree_not_send
@@ -146,6 +146,9 @@ import JennyCore
 #print axioms JennyCore.Predicates.arenaStorable_implies_trivialCopy
 #print axioms JennyCore.Predicates.handleOwn_row
 #print axioms JennyCore.Predicates.handle_row
+#print axioms JennyCore.Predicates.mutSlice_row
+#print axioms JennyCore.Predicates.mutDyn_row
+#print axioms JennyCore.Predicates.exclusiveView_not_arena
 #print axioms JennyCore.Predicates.k2_implications_sound
 #print axioms JennyCore.Predicates.vec_i64_not_arenaStorable
 #print axioms JennyCore.Predicates.ownership_disjoint

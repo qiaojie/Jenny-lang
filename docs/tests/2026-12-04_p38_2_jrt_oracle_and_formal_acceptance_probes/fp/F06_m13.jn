@@ -1,0 +1,12 @@
+// F06 误报（检查器零诊断、基线 jrt pass；本单 jrt 报 EXCLUSIVE_VIOLATION）：keep(m)[0] + m[0]（返回重借临时值取下标后读 m）
+// expect: -
+// run: test=pass
+fn keep(m: mut []i64) -> mut []i64 { return m }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  val m: mut []i64 = v.as_mut_slice()
+  val s: i64 = keep(m)[0] + m[0]
+  return s
+}
+test "m13" { assert(good() == 8) }

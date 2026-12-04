@@ -1,0 +1,14 @@
+// R15_nested_arg 复核轮合法变体（同一表达式/条件里先借出独占临时值再访问宿主），期望零误报且值正确
+// expect: -
+// run: test=pass
+fn first(m: mut []i64) -> i64 { m[0] = m[0] + 1; return m[0] }
+fn opt_first(m: mut []i64) -> i64? { if m.len() == 0 { return null } return m[0] }
+fn rlen(s: []i64) -> i64 { return s.len() }
+struct P { a: i64, b: i64 }
+
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  return rlen(v.as_mut_slice().slice_mut(0, 1)) * 100 + first(v.as_mut_slice()) * 10 + v[0]
+}
+test "R15_nested_arg" { assert(good() == 155) }
