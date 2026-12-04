@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261204-p38-mut-slice
-- 工作分支：orch/T-20261204-p38-2-jrt-oracle-and-formal；最新提交：f3350d9b
-- 当前阶段：ACCEPTING（独立验收与对齐基准）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 1h46m（Agent 1h41m + 测试 4m32s）；消耗：agy 2.27M · claude 4.02M ($2.63)
+- 工作分支：orch/T-20261204-p38-2-jrt-oracle-and-formal；最新提交：932e76bf
+- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h4m（Agent 1h54m + 测试 10m15s）；消耗：agy 2.27M · claude 13.80M ($7.16)
 
 ## 状态迁移
 
@@ -18,12 +18,18 @@
 | 2026-12-04 13:40:31 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
 | 2026-12-04 15:00:04 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b802a788 |
 | 2026-12-04 15:04:41 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261204-p38-2-jrt-oracle-and-formal |
+| 2026-12-04 15:23:07 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
 
 ## 主控实测
 
 - 预检分步耗时：preflight 1m6s · regress 3m26s · regress --catalog 0s；合计 4m32s
 - preflight：退出码 0；regress 46/46；catalog 一致
-- formal：preflight 第 9 项（f3350d9b）：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
+- formal：验收复用 PREFLIGHT 同提交 f3350d9b：--mode lean 通过（X1✅ X2✅ X3✅ X4✅ X5✅）
+- 验收事实分步耗时：导出待验树 0s · E16x 交叉校验（--full --with-cli） 4m36s · regress --catalog 0s · 导出基准树 0s · patch_census 0s · impact_scan 54s · fuzz 12s；合计 5m43s
+- regress --full --with-cli：46/46（42 项复用 PREFLIGHT 在 f3350d9b 上的实测；E16x 本次实跑通过）
+- patch_census：| 合计 | 78 | 27 | 9 | 264 | 128 | 45（+3） | 11 |
+- impact_scan：可比 7968 个，预测外 0 处
+- fuzz：种子 180747012，健全性缺陷 0/0
 
 ## 任务告知与需留意事项
 
