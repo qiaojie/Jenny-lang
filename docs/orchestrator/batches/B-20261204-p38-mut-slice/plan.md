@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
+| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
 | T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
@@ -22,7 +22,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261204-p38-1-mut-slice-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提案 §7.1 要求 P38-1 期间“按 SOP 暂登 FMxx（formal_lag | 低 | 待处理 | [issues/T-20261204-p38-1-mut-slice-core.md](issues/T-20261204-p38-1-mut-slice-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -62,6 +62,12 @@
 - **做了什么**：本轮完成了显式可变切片与双轨借用追踪改造的第 0 步全仓摸底与结构设计卡，未改动任何实现代码。我们把规范、编译器前端到运行期、内建蓝图、语料库和回归门禁的所有改动触点逐一理清，核实了全部 18 类 arena 读写入口都会收敛到统一的运行期门禁，并把既有历史探针与归档文件的影响清单提前实测预测完毕。全部 16 项语言规则拍板和最后一项残余问题都已闭环，没有需要用户再裁定的新分歧，只有 4 项工程口径留请验收线在核对阶段确认，已具备进入第 0 步核对的条件。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m10s · 测试耗时 0s · Token 680.3k（in 598.2k / out 82.1k / think 23.7k / cache 13.92M） · 1 轮
 - **相关产出**：提交 `7db65bb2` · [docs/log/tasks/T-20261204-p38-1-mut-slice-core.md](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-04 09:43:07 +09:00）
+
+- **做了什么**：这一步只核对“显式可变切片 mut []T”第 1 步的施工图纸，代码还没动。图纸整体方向和覆盖面都对：新的借用追踪模型、arena 运行期冲突检查的 18 个入口、旧特判的拆除清单都列全了，受影响的历史测试文件清单我用模式扫描复核过，没发现漏项。图纸里有几处细节如果照原样写会出问题，最要紧的一处是：借用令牌只按变量名加代数编号区分，内外层同名变量会混成同一个令牌，轻则误报，重则把本该保留的锁剥掉。其余几处是跨模块摘要升版、禁止 arena mut []T 写法、arena 检查消除优化的联动。这些都写成补充要求随单下发，不需要您拍板，直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 6m42s · 测试耗时 0s · Token 9.16M（in 108 / out 38.8k / think 22.9k / cache 8.90M） · $4.29 · 58 轮
+- **相关产出**：提交 `fce16c8a` · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -69,11 +75,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-p38-1-mut-slice-core · P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1）
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 17m10s（Agent 17m10s + 测试 0s）
-- **累计 Token 与费用**：agy 680.3k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 23m52s（Agent 23m52s + 测试 0s）
+- **累计 Token 与费用**：agy 680.3k · claude 9.16M ($4.29)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md) · [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [详细流水](runs/T-20261204-p38-1-mut-slice-core.md)
 - **需你留意的任务事项**：无。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提案 §7.1 要求 P38-1 期间“按 SOP 暂登 FMxx（formal_lags）”，但 formal_diff.gaps.json 是双向棘轮：没有实际向量差异的豁免条目会被 E42 直接判红，两者无法同时照做；核对时裁定为只在 docs/ledger/formal.md 登记 FMxx，不加 gaps 条目。
 
 #### T-20261204-p38-2-jrt-oracle-and-formal · P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新
 
