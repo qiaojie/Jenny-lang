@@ -2032,45 +2032,198 @@ export class Runtime {
     }
   }
 
-  /** 幂等释放值树中所有归本值唯一持有的独占借用标签（永不抛异常；非 owning Loc 跳过） */
-  releaseExclTagsInValue(v: Value, seen: Set<object> = new Set()): void {
+  /** 幂等释放值树中所有归本值唯一持有的独占借用标签（永不抛异常；非 owning Loc 跳过；skipTags 内的标签暂不释放） */
+  releaseExclTagsInValue(v: Value, seen: Set<object> = new Set(), skipTags?: ReadonlySet<ExclTagNode>): void {
     if (v === null || v === undefined || typeof v !== "object") return;
     if (seen.has(v)) return;
     seen.add(v);
     switch (v.k) {
       case "view":
-        this.releaseExclTag(v.exclTag);
+        if (v.exclTag !== undefined && skipTags?.has(v.exclTag) !== true) this.releaseExclTag(v.exclTag);
         return;
       case "loc":
-        if (v.exclOwned === true) this.releaseExclTag(v.exclTag);
+        if (v.exclOwned === true && v.exclTag !== undefined && skipTags?.has(v.exclTag) !== true) this.releaseExclTag(v.exclTag);
         return;
       case "guard":
-        if (v.chan === "arena" && v.view !== null) this.releaseExclTag(v.view.exclTag);
+        if (v.chan === "arena" && v.view !== null && v.view.exclTag !== undefined && skipTags?.has(v.view.exclTag) !== true) {
+          this.releaseExclTag(v.view.exclTag);
+        }
         return;
       case "rec":
         for (const k of Object.keys(v.f)) {
-          if (!v.mv.has(k)) this.releaseExclTagsInValue(v.f[k], seen);
+          if (!v.mv.has(k)) this.releaseExclTagsInValue(v.f[k], seen, skipTags);
         }
         return;
       case "enum":
         for (let i = 0; i < v.p.length; i++) {
-          if (v.mv?.has(String(i)) !== true) this.releaseExclTagsInValue(v.p[i], seen);
+          if (v.mv?.has(String(i)) !== true) this.releaseExclTagsInValue(v.p[i], seen, skipTags);
         }
         return;
       case "res":
-        if (v.mv !== true) this.releaseExclTagsInValue(v.v, seen);
+        if (v.mv !== true) this.releaseExclTagsInValue(v.v, seen, skipTags);
         return;
       case "hfn":
         if (v.stackGuard === true) {
           for (let i = v.env.length - 1; i >= 0; i--) {
             const c = v.env[i];
-            if (c !== undefined && c.state === "alive") this.releaseExclTagsInValue(c.value, seen);
+            if (c !== undefined && c.state === "alive") this.releaseExclTagsInValue(c.value, seen, skipTags);
           }
         }
         return;
       default:
         return;
     }
+  }
+
+  /** 判断值树中是否携带活跃的独占/只读降级借用标签 */
+  private hasExclTagInValue(v: Value, seen: Set<object> = new Set()): boolean {
+    if (v === null || v === undefined || typeof v !== "object") return false;
+    if (seen.has(v)) return false;
+    seen.add(v);
+    switch (v.k) {
+      case "view":
+        return v.exclTag !== undefined && v.exclTag.alive;
+      case "loc":
+        return v.exclOwned === true && v.exclTag !== undefined && v.exclTag.alive;
+      case "guard":
+        return v.chan === "arena" && v.view !== null && v.view.exclTag !== undefined && v.view.exclTag.alive;
+      case "rec":
+        for (const k of Object.keys(v.f)) {
+          if (!v.mv.has(k) && this.hasExclTagInValue(v.f[k], seen)) return true;
+        }
+        return false;
+      case "enum":
+        for (let i = 0; i < v.p.length; i++) {
+          if (v.mv?.has(String(i)) !== true && this.hasExclTagInValue(v.p[i], seen)) return true;
+        }
+        return false;
+      case "res":
+        return v.mv !== true && this.hasExclTagInValue(v.v, seen);
+      case "hfn":
+        if (v.stackGuard === true) {
+          for (let i = v.env.length - 1; i >= 0; i--) {
+            const c = v.env[i];
+            if (c !== undefined && c.state === "alive" && this.hasExclTagInValue(c.value, seen)) return true;
+          }
+        }
+        return false;
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * 在表达式/调用/条件借用区间终点释放临时值上持有的独占借用标签（不析构 Vec/String/heap 等拥有型载体，
+   * 仅幂等释放 ExclTagNode 并自动将活跃子标签重挂到父节点/载体根，使返回重借与模式绑定自然保活）。
+   * keep 为单值（如 evalOperand 产出的操作数）或绑定 Cell 数组（如 match / if is 的借用绑定）时，
+   * 仍由 keep 直接借用指向的标签或临时槽暂缓释放，留待外层操作或 tend 释放。
+   */
+  releaseTempExclCells(ls: readonly Value[], keep?: Value | readonly Cell[]): void {
+    if (ls.length === 0) return;
+    let keepCells: Set<Cell> | undefined;
+    let keepTags: Set<ExclTagNode> | undefined;
+    const recordLocKeep = (loc: Loc): void => {
+      if (keepCells === undefined) keepCells = new Set<Cell>();
+      keepCells.add(loc.cell);
+      if (loc.exclTag !== undefined && loc.exclOwned !== true) {
+        if (keepTags === undefined) keepTags = new Set<ExclTagNode>();
+        keepTags.add(loc.exclTag);
+      }
+    };
+    if (keep !== undefined) {
+      if (Array.isArray(keep)) {
+        for (let i = 0; i < keep.length; i++) {
+          const c = keep[i] as Cell | undefined;
+          if (c !== undefined && c.state === "alive" && !c.dead && isLoc(c.value)) {
+            recordLocKeep(c.value);
+          }
+        }
+      } else if (isLoc(keep as Value)) {
+        recordLocKeep(keep as Loc);
+      }
+    }
+    for (let i = ls.length - 1; i >= 0; i--) {
+      const item = ls[i];
+      if (isLoc(item)) {
+        if (keepCells?.has(item.cell) === true) continue;
+        if (item.exclOwned === true && item.exclTag !== undefined && keepTags?.has(item.exclTag) !== true) {
+          this.releaseExclTag(item.exclTag);
+        }
+        if (item.cell.state === "alive" && !item.cell.dead) {
+          this.releaseExclTagsInValue(item.cell.value, new Set(), keepTags);
+        }
+      } else {
+        this.releaseExclTagsInValue(item, new Set(), keepTags);
+      }
+    }
+  }
+
+  /**
+   * 按语句临时水位释放 [mark, temps.length) 区间内所有临时槽持有的独占/只读降级借用标签：
+   * - 不析构 Vec/String/heap/gc/arena 等拥有型载体，仅幂等释放 ExclTagNode 并自动重挂活跃子标签；
+   * - 按运行期 temps 栈工作，天然隔离闭包体与条件分支的 JS 词法作用域；
+   * - keep 为单值或绑定 Cell 数组时，跳过仍被 keep 直接借用指向的临时槽或标签。
+   */
+  releaseTempExclFrom(mark: number, keep?: Value | readonly Cell[]): void {
+    if (this.temps.length <= mark) return;
+    let keepCells: Set<Cell> | undefined;
+    let keepTags: Set<ExclTagNode> | undefined;
+    const recordLocKeep = (loc: Loc): void => {
+      if (keepCells === undefined) keepCells = new Set<Cell>();
+      keepCells.add(loc.cell);
+      if (loc.exclTag !== undefined && loc.exclOwned !== true) {
+        if (keepTags === undefined) keepTags = new Set<ExclTagNode>();
+        keepTags.add(loc.exclTag);
+      }
+    };
+    if (keep !== undefined) {
+      if (Array.isArray(keep)) {
+        for (let i = 0; i < keep.length; i++) {
+          const c = keep[i] as Cell | undefined;
+          if (c !== undefined && c.state === "alive" && !c.dead && isLoc(c.value)) {
+            recordLocKeep(c.value);
+          }
+        }
+      } else if (isLoc(keep as Value)) {
+        recordLocKeep(keep as Loc);
+      }
+    }
+    for (let i = this.temps.length - 1; i >= mark; i--) {
+      const c = this.temps[i];
+      if (c === undefined || (!c.stmtTemp && !c.rval)) continue;
+      if (keepCells?.has(c) === true) continue;
+      if (c.state === "alive" && !c.dead) {
+        this.releaseExclTagsInValue(c.value, new Set(), keepTags);
+      }
+    }
+  }
+
+  private hasLiveTempExclFrom(mark: number): boolean {
+    for (let i = this.temps.length - 1; i >= mark; i--) {
+      const c = this.temps[i];
+      if (c === undefined || (!c.stmtTemp && !c.rval)) continue;
+      if (c.state === "alive" && !c.dead && this.hasExclTagInValue(c.value)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * 操作数按左→右求值序即时取值：
+   * - 纯标量（int/char/bool/float/null）始终无副作用直取值（0 分配、0 GC/profiler 扰动），
+   *   使 v[0] + v.as_mut_slice()[0] 与 keep(m)[0] + m[0] 均在左操作数求值点完成读取；
+   * - 非标量 TrivialCopy / SharedValue 仅在 [mark, temps.length) 内确实存在活跃临时独占标签时才拷贝/retain，
+   *   避免对无独占标签的 gc / 结构体操作数引入额外 retain/release 或聚合复制事件；
+   * - UniqueMove 或自身携带独占标签的视图保持原位置不变。
+   */
+  evalOperand(p: Value, mark: number, site: string): Value {
+    if (!isLoc(p)) return p;
+    const v = this.lread(p, site);
+    if (v === null || typeof v !== "object" || v.k === "int" || v.k === "char") return v;
+    if (!this.hasLiveTempExclFrom(mark)) return p;
+    const st = this.storage(v);
+    if (st === "trivial" && !this.hasExclTagInValue(v)) return this.copy(v, site);
+    if (st === "shared" && !this.hasExclTagInValue(v)) return this.tmp(this.copy(v, site), site);
+    return p;
   }
 
   /** 剥离 Loc 的 exclOwned 标记（传入方法 self 或子位置时仅传递访问凭证，不转让释放权） */
@@ -5804,6 +5957,15 @@ export class Runtime {
           this.checkExclAccess(v.exclTag.carrier, v.exclTag, mode, v.lo, v.hi, v.exclTag.wholeCarrier, site);
           const child = this.pushExclTag(v.exclTag.carrier, v.exclTag, v.exclTag.kind, v.lo, v.hi, v.exclTag.wholeCarrier, site);
           return { ...v, exclTag: child };
+        }
+        return v;
+      }
+      case "loc": {
+        if (v.exclOwned === true && v.exclTag !== undefined) {
+          const mode: "read" | "write" = v.exclTag.kind === "mut" ? "write" : "read";
+          this.checkExclAccess(v.exclTag.carrier, v.exclTag, mode, v.exclTag.lo, v.exclTag.hi, v.exclTag.wholeCarrier, site);
+          const child = this.pushExclTag(v.exclTag.carrier, v.exclTag, v.exclTag.kind, v.exclTag.lo, v.exclTag.hi, v.exclTag.wholeCarrier, site);
+          return { ...v, exclTag: child, exclOwned: true };
         }
         return v;
       }

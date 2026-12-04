@@ -11401,4 +11401,365 @@ fn ok_fault_in_inner_and_reborrow() -> i64 {
   assert.equal(ld.rt.leakedExclusiveTags(0), 0, "故障拆除后独占标签须 0 泄漏");
 });
 
+test("P-38 Q16 返工锁死：F01–F10 与 K02 临时独占标签借用区间对齐（零误报、精确返回值、0 泄漏）", () => {
+  const cases: { name: string; src: string; want: bigint }[] = [
+    {
+      name: "F01_once_e_plus_e_bump",
+      want: 15n,
+      src: `
+trait Bump { fn bump(mut self, k: i64) -> i64; fn peek(self) -> i64 }
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+fn once(d: mut dyn Bump) -> i64 { return d.bump(2) }
+pub fn good() -> i64 { var c: C = C { x: 5 }; val e: mut dyn Bump = c; return once(e) + e.bump(1) }
+`,
+    },
+    {
+      name: "F02_once_e_plus_once_e",
+      want: 16n,
+      src: `
+trait Bump { fn bump(mut self, k: i64) -> i64; fn peek(self) -> i64 }
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+fn once(d: mut dyn Bump) -> i64 { return d.bump(2) }
+pub fn good() -> i64 { var c: C = C { x: 5 }; val e: mut dyn Bump = c; return once(e) + once(e) }
+`,
+    },
+    {
+      name: "F03_cx_assign_once_mut_c",
+      want: 17n,
+      src: `
+trait Bump { fn bump(mut self, k: i64) -> i64; fn peek(self) -> i64 }
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+fn once(d: mut dyn Bump) -> i64 { return d.bump(2) }
+pub fn good() -> i64 { var c: C = C { x: 5 }; c.x = once(mut c) + 10; return c.x }
+`,
+    },
+    {
+      name: "F04_once_mut_c_plus_cx",
+      want: 14n,
+      src: `
+trait Bump { fn bump(mut self, k: i64) -> i64; fn peek(self) -> i64 }
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+fn once(d: mut dyn Bump) -> i64 { return d.bump(2) }
+pub fn good() -> i64 { var c: C = C { x: 5 }; val r: i64 = once(mut c) + c.x; return r }
+`,
+    },
+    {
+      name: "F05_m0_assign_show_m",
+      want: 6n,
+      src: `
+trait Show { fn first(self) -> i64 }
+impl Show for mut []i64 { fn first(self) -> i64 { return self[0] } }
+fn show(d: dyn Show) -> i64 { return d.first() }
+pub fn good() -> i64 { var v: Vec<i64> = Vec.new(); v.push(5); val m: mut []i64 = v.as_mut_slice(); m[0] = show(m) + 1; return m[0] }
+`,
+    },
+    {
+      name: "F06_keep_m_idx_plus_m_idx",
+      want: 8n,
+      src: `
+fn keep(m: mut []i64) -> mut []i64 { return m }
+pub fn good() -> i64 { var v: Vec<i64> = Vec.new(); v.push(4); val m: mut []i64 = v.as_mut_slice(); return keep(m)[0] + m[0] }
+`,
+    },
+    {
+      name: "F07_as_mut_slice_idx_plus_v_idx",
+      want: 8n,
+      src: `
+pub fn good() -> i64 { var v: Vec<i64> = Vec.new(); v.push(4); return v.as_mut_slice()[0] + v[0] }
+`,
+    },
+    {
+      name: "F08_first_as_mut_slice_plus_v_idx",
+      want: 9n,
+      src: `
+fn first(m: mut []i64) -> i64 { return m[0] }
+pub fn good() -> i64 { var v: Vec<i64> = Vec.new(); v.push(4); val x: i64 = first(v.as_mut_slice()) + v[0]; return x + v.len() }
+`,
+    },
+    {
+      name: "F09_if_first_as_mut_slice_body_push",
+      want: 2n,
+      src: `
+fn first(m: mut []i64) -> i64 { m[0] = m[0] + 1; return m[0] }
+pub fn good() -> i64 { var v: Vec<i64> = Vec.new(); v.push(4); if first(v.as_mut_slice()) > 0 { v.push(1) }; return v.len() }
+`,
+    },
+    {
+      name: "F10_if_as_mut_slice_len_body_push",
+      want: 3n,
+      src: `
+pub fn good() -> i64 { var v: Vec<i64> = Vec.new(); v.push(4); v.push(5); if v.as_mut_slice().len() > 1 { v.push(1) }; return v.len() }
+`,
+    },
+    {
+      name: "K02_mutdyn_full",
+      want: BigInt((13 + 17 + 17) * 10000 + 117 * 10 + 16 + 8000 + 2),
+      src: `
+trait Bump { fn bump(mut self, k: i64) -> i64; fn peek(self) -> i64 }
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+impl Bump for mut []i64 {
+  fn bump(mut self, k: i64) -> i64 { self[0] = self[0] + k; return self[0] }
+  fn peek(self) -> i64 { return self[0] }
+}
+fn twice(d: mut dyn Bump) -> i64 { d.bump(1); return d.bump(2) }
+pub fn good() -> i64 {
+  var c: C = C { x: 10 }
+  var r: i64 = 0
+  if true {
+    val d: mut dyn Bump = c
+    r = twice(d)
+    r = r + d.bump(4) + d.peek()
+  }
+  c.x = c.x + 100
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  var s: i64 = 0
+  if true {
+    var m: mut []i64 = v.as_mut_slice()
+    val e: mut dyn Bump = m
+    s = twice(e) + e.peek()
+  }
+  v.push(1)
+  return r * 10000 + c.x * 10 + s + v[0] * 1000 + v.len()
+}
+`,
+    },
+  ];
+  for (const tc of cases) {
+    const ld = compileChecked(tc.src, `${tc.name}.jn`);
+    const out = run(ld, "good");
+    assert.equal(out.kind, "pass", `${tc.name} 应 pass，实得 ${out.kind}: ${out.detail}`);
+    assert.equal(call(ld, "good"), tc.want, `${tc.name} 返回值不符`);
+    assert.equal(ld.rt.leakedExclusiveTags(0), 0, `${tc.name} 退出后应 0 独占标签泄漏`);
+  }
+});
+
+test("P-38 Q16 返工锁死：K04 模块限定（a.keep(m)[0]+m[1]、a.poke(mut c)+c.x）与同类变体（match/if is/guard/.len()/操作数与赋值）", () => {
+  // 1) K04 多模块限定正例（check 零诊断 + run pass + 精确返回值 1008）
+  const dir = mkdtempSync(join(tmpdir(), "jenny-p38-k04-"));
+  try {
+    writeFileSync(join(dir, "Tapestry.toml"), `[package]\nname = "case"\n`);
+    writeFileSync(
+      join(dir, "a.jn"),
+      `module case.a
+pub trait Bump { fn bump(mut self, k: i64) -> i64 }
+pub struct Cnt { pub x: i64 }
+impl Bump for Cnt { fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x } }
+pub fn keep(m: mut []i64) -> mut []i64 { return m.slice_mut(0, 1) }
+pub fn fill(m: mut []i64, x: i64) { var i: i64 = 0; while i < m.len() { m[i] = x; i = i + 1 } }
+pub fn poke(d: mut dyn Bump) -> i64 { return d.bump(3) }
+`,
+    );
+    const casePath = join(dir, "case.jn");
+    writeFileSync(
+      casePath,
+      `module case
+import case.a
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  a.fill(m, 5)
+  val s: i64 = a.keep(m)[0] + m[1]
+  var c: a.Cnt = a.Cnt { x: 1 }
+  val p: i64 = a.poke(mut c) + c.x
+  return s * 100 + p
+}
+test "k04" { assert(good() == 1008) }
+`,
+    );
+    const jennyBin = join(dirname(fileURLToPath(import.meta.url)), "../../src/jenny.ts");
+    const ck = spawnSync(process.execPath, [jennyBin, "check", casePath], { encoding: "utf8" });
+    assert.equal(ck.status, 0, `K04 check 应零诊断，实得：\n${ck.stdout}\n${ck.stderr}`);
+    const rn = spawnSync(process.execPath, [jennyBin, "run", casePath], { encoding: "utf8" });
+    assert.equal(rn.status, 0, `K04 run 应 pass，实得：\n${rn.stdout}\n${rn.stderr}`);
+    assert.match(rn.stdout, /通过 1，未通过 0/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 2) 同类控制流与表达式变体（match 被匹配表达式、if … is、guard、.len()、逆序操作数、赋值/复合赋值、元组、多实参、重借链）
+  const variantsSrc = `
+trait Bump { fn bump(mut self, k: i64) -> i64; fn peek(self) -> i64 }
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+fn keep(m: mut []i64) -> mut []i64 { return m }
+fn first(m: mut []i64) -> i64 { return m[0] }
+fn opt_first(m: mut []i64) -> i64? { if m.len() == 0 { return null }; return m[0] }
+fn opt_slice(m: mut []i64, take_it: bool) -> mut []? i64 { if take_it { return m }; return null }
+fn add2(a: i64, b: i64) -> i64 { return a + b }
+fn id_dyn(d: mut dyn Bump) -> mut dyn Bump { return d }
+fn once(d: mut dyn Bump) -> i64 { return d.bump(2) }
+
+pub fn test_match_scrutinees() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  v.push(5)
+  var acc: i64 = 0
+  match v.as_mut_slice()[0] {
+    4 -> { v.push(6); acc = acc + 10 }
+    _ -> { acc = acc + 1 }
+  }
+  match first(v.as_mut_slice()) {
+    4 -> { v.push(7); acc = acc + 20 }
+    _ -> {}
+  }
+  match v.as_mut_slice().len() {
+    4 -> { v.push(8); acc = acc + 30 }
+    _ -> {}
+  }
+  match opt_slice(v.as_mut_slice(), false) {
+    some(m) -> { m[0] = 99 }
+    null -> { v.push(9); acc = acc + 40 }
+  }
+  match opt_slice(v.as_mut_slice(), true) {
+    some(m) -> { m[0] = 11; acc = acc + m[0] }
+    null -> {}
+  }
+  return acc * 100 + v.len() * 10 + v[0]
+}
+
+pub fn test_if_is_and_guard() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  if opt_first(v.as_mut_slice()) is some(x) {
+    v.push(x + 1)
+  }
+  if opt_slice(v.as_mut_slice(), false) is some(m) {
+    m[0] = 99
+  } else {
+    v.push(5)
+  }
+  if opt_slice(v.as_mut_slice(), true) is some(_) {
+    v.push(6)
+  }
+  if opt_slice(v.as_mut_slice(), true) is some(m) {
+    m[0] = 10
+  }
+  guard first(v.as_mut_slice()) > 0 else {
+    v.push(99)
+    return 0
+  }
+  v.push(7)
+  return v.len() * 100 + v[0]
+}
+
+pub fn test_len_and_sibling_ops() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  v.push(5)
+  val a: i64 = v.as_mut_slice().len() + v[0]
+  val b: i64 = v[0] + v.as_mut_slice()[0]
+  val c1: i64 = v.as_mut_slice().slice_mut(0, 1)[0] + v[1]
+  v[0] = v.as_mut_slice()[1]
+  v[0] += v.as_mut_slice()[0]
+  val tup: (i64, i64) = (v.as_mut_slice()[0], v[1])
+  val d: i64 = add2(v.as_mut_slice()[0], v[1])
+  val e: i64 = (-v.as_mut_slice()[0]) + v[0]
+  val f: i64 = (v.as_mut_slice()[0].as<i32>() + v[1].as<i32>()).as<i64>()
+  var km: i64 = 0
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    km = keep(m).len() + m[0]
+  }
+  var cnt: C = C { x: 2 }
+  val g1: i64 = id_dyn(mut cnt).peek() + cnt.x
+  val g2: i64 = once(id_dyn(mut cnt)) + cnt.x
+  return a + b + c1 + tup.p0 + tup.p1 + d + e + f + km + g1 + g2
+}
+`;
+  const ld = compileChecked(variantsSrc, "p38_2_rework_variants.jn");
+  const expected: [string, bigint][] = [
+    ["test_match_scrutinees", 11171n], // acc=111, len=6, v[0]=11 -> 11100 + 60 + 11 = 11171
+    ["test_if_is_and_guard", 510n],    // len=5, v[0]=10 -> 510
+    ["test_len_and_sibling_ops", BigInt(6 + 8 + 9 + 10 + 5 + 15 + 0 + 15 + 12 + 4 + 8)],
+  ];
+  for (const [fnName, want] of expected) {
+    const out = run(ld, fnName);
+    assert.equal(out.kind, "pass", `${fnName} 应 pass，实得 ${out.kind}: ${out.detail}`);
+    assert.equal(call(ld, fnName), want, `${fnName} 返回值不符`);
+    assert.equal(ld.rt.leakedExclusiveTags(0), 0, `${fnName} 退出后应 0 独占标签泄漏`);
+  }
+});
+
+test("P-38 Q16 返工防退化与 V1 靶标：B02 只读降级写入、返回重借保活与同调用双独占绕检均须报 EXCLUSIVE_VIOLATION", () => {
+  const bypassSrc = `
+trait Bump { fn bump(mut self, k: i64) -> i64; fn peek(self) -> i64 }
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+fn keep(m: mut []i64) -> mut []i64 { return m }
+fn id_dyn(d: mut dyn Bump) -> mut dyn Bump { return d }
+fn two(a: mut []i64, b: mut []i64) -> i64 { a[0] = 1; b[0] = 2; return a[0] }
+
+pub fn b_ro_view_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val r: []i64 = m
+  r[0] = 5
+  return m[0]
+}
+
+pub fn b_keep_ret_protects_host() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val s: mut []i64 = keep(v.as_mut_slice())
+  v.push(2)
+  return s[0]
+}
+
+pub fn b_id_dyn_ret_protects_host() -> i64 {
+  var c: C = C { x: 1 }
+  val d: mut dyn Bump = id_dyn(mut c)
+  val k: i64 = c.x
+  return d.bump(k)
+}
+
+pub fn b_same_call_double_mut_slice() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return two(v.as_mut_slice(), v.as_mut_slice())
+}
+`;
+  const ld = compile(bypassSrc, "p38_2_rework_bypass.jn");
+  for (const fnName of [
+    "b_ro_view_write",
+    "b_keep_ret_protects_host",
+    "b_id_dyn_ret_protects_host",
+    "b_same_call_double_mut_slice",
+  ]) {
+    const out = run(ld, fnName);
+    assert.equal(out.kind, "fault", `${fnName} 应报 fault，实得 ${out.kind}: ${out.detail}`);
+    assert.equal(out.fault, "EXCLUSIVE_VIOLATION", `${fnName} 应报 EXCLUSIVE_VIOLATION，实得 ${out.fault}`);
+    assert.equal(ld.rt.leakedExclusiveTags(0), 0, `${fnName} 故障拆除后应 0 独占标签泄漏`);
+  }
+});
+
 console.log(`\n${passed} passed`);

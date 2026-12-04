@@ -8574,4 +8574,76 @@ test("P-38 Q16：jrt 独占标签树预言机（Q01d 绕检双独占写、父滞
   }
 });
 
+test("P-38 Q16 返工 V1 靶标：经只读降级标签直接写入立报 EXCLUSIVE_VIOLATION，且 releaseTempExclCells 重挂活跃子标签", () => {
+  // 1) 经只读降级视图 r = demote(m, false) 直接写入（V1 撤回变异靶标，直达 jrt.ts:1934 分支）
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(1n, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const vLoc = rt.loc(vCell, [], S);
+    const mCell = rt.decl("m", rt.asSlice(vLoc, S, true), true, S);
+    const rCell = rt.decl("r", rt.demote(rt.loc(mCell, [], S), S, false), true, S);
+    const rLoc = rt.loc(rCell, [], S);
+
+    assert.throws(
+      () => rt.indexSet(rLoc, rt.int(0n, "isize"), rt.int(5n, "i64"), false, S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION" && /经只读降级标签/.test(e.message),
+      "V1：经只读降级标签 indexSet 必须命中 jrt.ts:1934 抛 EXCLUSIVE_VIOLATION",
+    );
+    assert.throws(
+      () => rt.lwrite(rt.elemLoc(rt.val(rLoc, S), 0n, S), rt.int(6n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION" && /经只读降级标签/.test(e.message),
+      "V1：经只读降级标签 lwrite 必须命中 jrt.ts:1934 抛 EXCLUSIVE_VIOLATION",
+    );
+    assert.equal((rt.lread(rt.elemLoc(rt.val(rLoc, S), 0n, S), S) as { v: bigint }).v, 1n, "只读降级视图读访问正常");
+
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "V1 场景退出后应 0 标签泄漏");
+    assert.deepEqual(rt.leaks(0), []);
+  }
+
+  // 2) releaseTempExclCells：无子标签立即解锁宿主，有子标签（重借返回）重挂子标签持续护住宿主
+  {
+    const rt = new Runtime(100_000, { gcAuditMode: "off" });
+    rt.beginGcDomain();
+    rt.enter();
+    const m0 = rt.tmark();
+    const v = rt.vec("i64", S);
+    rt.push(v, rt.int(10n, "i64"), S);
+    const vCell = rt.decl("v", v, true, S);
+    const vLoc = rt.loc(vCell, [], S);
+
+    // 2a) 无子标签：释放临时槽标签后宿主立即可写
+    const t0 = rt.tmp(rt.asSlice(vLoc, S, true), S);
+    const v0 = rt.evalOperand(rt.index(t0, rt.int(0n, "isize"), S), m0, S);
+    assert.equal((v0 as { v: bigint }).v, 10n);
+    rt.releaseTempExclCells([t0], v0);
+    rt.push(vLoc, rt.int(20n, "i64"), S);
+
+    // 2b) 有子标签（模拟 keep(v.as_mut_slice()) 返回重借）：释放 t1 后子标签重挂到 v.buf，宿主仍受保护
+    const t1 = rt.tmp(rt.asSlice(vLoc, S, true), S);
+    rt.enter();
+    const child = rt.demote(t1, S, true);
+    rt.decl("s", child, true, S);
+    rt.releaseTempExclCells([t1]);
+    assert.throws(
+      () => rt.push(vLoc, rt.int(30n, "i64"), S),
+      (e: unknown) => e instanceof Fault && e.fault === "EXCLUSIVE_VIOLATION",
+      "重借子标签重挂后仍须保护宿主",
+    );
+    rt.exit(S);
+    rt.push(vLoc, rt.int(30n, "i64"), S);
+
+    rt.tend(m0, S);
+    rt.exit(S);
+    rt.endGcDomain();
+    assert.equal(rt.leakedExclusiveTags(0), 0, "releaseTempExclCells 退出后应 0 标签泄漏");
+    assert.deepEqual(rt.leaks(0), []);
+  }
+});
+
 console.log(`\n${passed} passed`);
