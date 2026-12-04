@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
+| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
 | T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
@@ -22,7 +22,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261204-p38-1-mut-slice-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提案 §7.1 要求 P38-1 期间“按 SOP 暂登 FMxx（formal_lag | 低 | 待处理 | [issues/T-20261204-p38-1-mut-slice-core.md](issues/T-20261204-p38-1-mut-slice-core.md) | — |
+| P01 | T-20261204-p38-1-mut-slice-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提案 §7.1 要求 P38-1 期间“按 SOP 暂登 FMxx（formal_lag | 低 | 已处理 | [issues/T-20261204-p38-1-mut-slice-core.md](issues/T-20261204-p38-1-mut-slice-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -74,6 +74,12 @@
 - **做了什么**：P-38 第 1 步（T-20261204-p38-1-mut-slice-core）全部完成并自检通过，待独立验收：12 卷语言规范与内建蓝图及生成物零漂移同步（E1/E2/E3/E26 ✅），std 接口计划更新至 v3，提案卷首与总表更新；前端与 decl_check 落地显式 mut []T / mut []? T、isExclusiveViewType、只读降级、泛型 ¬IsExclusiveView（关 D370）及结构/枚举/数组/容器/arena/typeid 禁令；彻底拆除 !ro / !ef，落地双轨 Origin+Loan 检查器、规则 0 唯一冻结/排他入口、16 流向表、cur=t 后代回写转移（C-B1）与控制流壳 expectedTy 贯穿（关 D367/D369/AF1）；落地 arena active_slice_muts 整段反向求交、arena_elide borrow_mut_slice 防线（M4b）与 D371 视图 OwnExpr 全入口根治（gen.ts + gc_roots.ts）；全仓语料与测试迁移（Q14 词法锁新增内层块 9 文件 / 12 处）并新增 42 份单分支规范语料与 E18/E20/E41/E46 回归。全量 regress 46/46、--catalog 310/310、typecheck 0 错、docs_audit 0 断链、三档 fuzz --n 3000 0 健全性/审计/R5b 缺陷（批次种子 180747000/180747004/180747002）、全部 7 项撤回变异（M1/M2/M3/M4/M4b/M5/M6）精确翻红、preflight 全部通过（exit 0，impact_scan 预测外 0 处）。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 2h19m · 测试耗时 0s · Token 2.75M（in 2.23M / out 522.2k / think 154.4k / cache 105.14M） · 2 轮
 - **相关产出**：提交 `8002f798` · [docs/log/tasks/T-20261204-p38-1-mut-slice-core.md](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md) · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-04 12:06:54 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261204-p38-1-mut-slice-core。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m20s
+- **相关产出**：提交 `be8b9ddf`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -81,8 +87,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-p38-1-mut-slice-core · P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 2h43m（Agent 2h43m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 2h47m（Agent 2h43m + 测试 4m20s）
 - **累计 Token 与费用**：agy 3.43M · claude 9.16M ($4.29)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md) · [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [详细流水](runs/T-20261204-p38-1-mut-slice-core.md)
 - **需你留意的任务事项（共 6 项）**：
