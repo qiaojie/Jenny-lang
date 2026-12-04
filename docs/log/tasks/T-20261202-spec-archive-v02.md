@@ -33,6 +33,10 @@
 | 只改链接核对 | 归档外的 `.md` 除链接目标与提案路径外，仅有手写的状态补记、承接补记和工具提交的文档改动 |
 | 草稿目录克隆上的守卫实测 | 改底稿、改归档提案、删归档 README、移出、追加、改 `v2.0/` 六种均被 `pre-commit` 拒绝；绕过钩子造坏提交后 preflight 第 3 项 FAIL |
 
+### preflight（提交 `9b4ac467`，基准 `develop` `3f0f8bbc`）
+
+退出码 1。第 1～6、8 项 PASS（`impact_scan` 165.0 秒、预测外变化 0），第 9 项 SKIP，第 7 项 FAIL（11 条台账状态列里的提案链接被改写；链接路径归一后违规 0 条）。处理方式待用户裁定，见交接单汇总。
+
 ## 4. `tools/` 单测（`npm --prefix tools test`，提交 `2f519d1f` 之前的同一工作树）
 
 `preflight_hooks_tickets` 196 / 0、`orchestrator_v1` 299 / 0、`orchestrator_v1_1` 236 / 0、`formal_check` 126 / 0（另 3 项 SKIP：`formal/.lake` 未构建）、其余各组通过；**`orch_std_1_schema` 45 过 / 2 败**，起点 `3f0f8bbc` 导出副本上复现同样 2 败，非本单引入。
