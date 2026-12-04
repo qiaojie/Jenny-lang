@@ -166,3 +166,14 @@
   3. 导出副本执行撤回变异 **M6b**（恢复无 `gc` 形状回退），`exec_tests.ts` #186 在 `check_h61_tuple_own_param` 精确触发 `[DOUBLE_DROP]` 翻红。
   4. 复核 `for own`（`gen.ts:3560`）与全部 `own` 实参/形参路径（`gen.ts:5833/5791/5950/1121/2123`）均唯一收敛至 `OwnExpr` → `isViewExprType` 谓词，证据已写入任务日志。
 - **返工提交态实测**：`regress.ts` **46 / 46**（E20 `186 passed`、E37/E43/E44 全绿）、`--catalog` **310 / 310**、`typecheck` 0 错误、`preflight.ts` 全部通过（exit 0）。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-04（返工复核第 1 轮，验收对象 `c30dcfcd`）
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance_rework.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md)；本轮新增留出探针 [`rework/`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/)
+- **上一轮问题：** 已根本修复。`gen.ts` `isViewExprType` 对 gc 与非 gc 程序统一走检查器同一谓词（`createPredIndex`），`H61`/`H63`/`H65` 不再 `DOUBLE_DROP`，回归 #186 + 撤回变异 M6b 锁住；本单健全性缺陷清零，上一轮 74 项留出探针全部符合。
+- **退回原因（只缺回归锁，不改实现）：** 验收线撤回变异 MR2 删去“非 gc 程序也构建 `PredIndex`”那一行后，E20 与语料全绿，只有留出探针 `H70`（D371 台账原始形态：非 gc 程序里 arena 守卫 `mut []T` 内层 `own m` 后外层再写读 `m`）报 `READ_MOVED`。E20 唯一含 arena 守卫 `own` 的 #185 带 `gc` 语法，碰不到非 gc 路径。
+- **必改清单：**
+  1. 在 `exec_tests.ts` #186（不含 `gc` 的 `d371_non_gc.jn` 程序）补 D371 原始形态：`get_mut()?` 守卫 `m`，内层块 `val k = own m` 写 `k`，块后外层写读 `m`，断言 0 违例与精确返回值（可照搬探针 `rework/H70_d371_arena_nongc.jn`）。
+  2. 任务日志补一刀撤回变异：删去 `gen.ts` 的 `this.predIndex = createPredIndex(lowerInput)` 后，第 1 条断言须报 `READ_MOVED` 变红，逐字记输出行。

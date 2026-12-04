@@ -1,0 +1,20 @@
+// H70 D371 原始形态（非 gc 程序）：arena 守卫 mut []T 在内层 own m 后，外层照常写读 m，运行不得 READ_MOVED，断言 154
+// expect: W0203,W0306
+// run: test=pass
+pub fn good() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 10)
+  var got: i64 = 0
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    if true {
+      val k: mut []i64 = own m
+      k[0] = 55
+    }
+    m[0] = 99
+    got = m[0]
+  }
+  val r: []i64 = s.get()?
+  return got + r[0] + r[1] + 45
+}
+test "h70" { assert((good() catch e { 0 }) == 253) }

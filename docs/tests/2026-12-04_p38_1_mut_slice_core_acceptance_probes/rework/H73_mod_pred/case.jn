@@ -1,0 +1,18 @@
+// H73 跨模块类型（成员导入 + 模块限定）：纯视图结构体 own 后照常用；视图 + 拥有字段结构体 own 是真移动；运行 0 违例且值可区分
+// expect: W0203
+// run: test=pass
+module case
+import lib.{PV}
+import lib
+
+pub fn good() -> i64 {
+  var base: Vec<i64> = Vec.new()
+  base.push(7)
+  val w: PV = PV { s: base.as_slice() }
+  val w2: PV = own w
+  var o: Vec<i64> = Vec.new()
+  o.push(30)
+  val m: lib.MX = lib.MX { s: base.as_slice(), o: own o }
+  return w.s[0] + w2.s[0] + lib.eat_mx(own m)
+}
+test "h73" { assert(good() == 51) }
