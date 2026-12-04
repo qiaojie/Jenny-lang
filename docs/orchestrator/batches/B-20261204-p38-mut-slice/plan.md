@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
-| T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
+| T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -148,6 +148,12 @@
 - **做了什么**：这一步只审实施方案，还没动代码。方案是给参考解释器加一个“独占借用标签”检测器：程序里两个可写切片同时改同一块内存，就当场报 EXCLUSIVE_VIOLATION；同时把形式化模型和 AI 编码知识包一起更新。整体结构没问题，所以放行。但我抽查时发现几处要实施方改正：形式化里给 mut []T 定的几个谓词值和编译器实际答案对不上，按原样做形式化差分（E42）会变红；新函数和现有的 rt.demote 重名，而且第三个参数含义不同；设计卡打算锁进语料的两个报错码与编译器实测不符；另外 core/04 里列 16 个故障码的那段规范漏在改动清单外。还有一个顺带发现：编译器现在的报错修复建议让人“放进内层块 { ... }”，可这种裸块写法本身就是语法错误，这会误导 AI，需要登记后由您排期处理。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m19s · 测试耗时 0s · Token 4.02M（in 70 / out 31.0k / think 19.3k / cache 3.83M） · $2.63 · 38 轮
 - **相关产出**：提交 `75d84b23` · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
+
+#### 步骤 3：编码与自检（2026-12-04 15:00:04 +09:00）
+
+- **做了什么**：P-38 第 2 步收官（T-20261204-p38-2-jrt-oracle-and-formal）全部实施完成并自检通过（待独立验收）：1) 登记可恢复运行期预言机故障 EXCLUSIVE_VIOLATION / FaultCode.ExclusiveViolation（next/08、core/04 16→17、marker.jni、builtin_sync）且四项 *-check 零漂移；2) 在 jrt/arena_rt/gen/run/corpus/ref_exec 完整实现单持有者独占借用标签树（仙人掌栈）预言机、split_at_mut 兄弟区间互斥、只读降级读冻结、7 条销毁/故障拆除路径零泄漏、arena 载体不抢占 ArenaError、driveEx 内层释放、J.fillArr 临时托住源右值及 fuzz 健全性归类，补齐 jrt_tests（142）、exec_tests（188）、fuzz_ops_tests（21）；3) 新增 33 条单分支 spec_corpus 语料（E16 3105 条 run 3083/3083）与 4 条 35 号 K0 公理用例（E14 79 条 run 50/50），同步 regression_catalog.md（--catalog 314/314）；4) 升级 Lean 4 Predicates.lean 与 formal_diff.ts 至 16 槽位（isExclusiveView），formal_check --mode all 与 formal_diff --no-formal-lags（predicate 133/133, matrix 238/238, formal_lags=0）全绿，更新 FM2 状态；5) 刷新四份编码知识包（Phase 1.1-G4a），取号登记 D378 与 G-54，同步 P-38 提案与 todo.md 状态。最终验证：typecheck ×2 零错、docs_audit 0、regress 46/46、三档 fuzz×3000 零健全性缺陷、M1～M4 撤回变异全红、preflight 9/9 全绿（impact_scan 7968 文件 0 预测外变化）。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1h19m · 测试耗时 0s · Token 1.59M（in 1.29M / out 295.9k / think 89.7k / cache 65.88M） · 2 轮
+- **相关产出**：提交 `b802a788` · [docs/log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md) · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -178,11 +184,17 @@
 
 #### T-20261204-p38-2-jrt-oracle-and-formal · P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 22m22s（Agent 22m22s + 测试 0s）
-- **累计 Token 与费用**：agy 681.5k · claude 4.02M ($2.63)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 1h41m（Agent 1h41m + 测试 0s）
+- **累计 Token 与费用**：agy 2.27M · claude 4.02M ($2.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md) · [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [详细流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 6 项）**：
+  - 新登记 2 条台账（按第 0 步核对补充）：docs/ledger/compiler.md 新登记 D378（ownership_checker.ts 的 E0106/E0202 修复建议推荐不存在的裸块 { ... }，关联 P38-Q14）；docs/ledger/spec_gap_ledger.md 新登记 G-54（P-38 §2.5 微矩阵 2 impl mut []i64 写 E0513 与 next/00 ImplDecl 文法实报 E0105 不一致，待用户裁定）。
+  - docs/ledger/formal.md#fm2 已更新为“已修，待独立验收”：Lean 4 Predicates.lean 与 formal_diff.ts 已升级为 16 槽位（新增 isExclusiveView），实测 predicate 133/133, matrix 238/238 (compiler_lags=16, formal_lags=0)，待独立验收关闭。
+  - 两处 P-38 前既有运行期单测按独占语义同步调整：compiler/tests/runtime/jrt_tests.ts:8238-8246（D336 [N]T 双向同步单测将独占切片 sa 放入内层作用域后再直访宿主）与 compiler/tests/runtime/exec_tests.ts:956（S2.1 new stack 单测标注由 []i64 改为 mut []i64）。
+  - compiler/src/sema/builtin_sync.ts 的 FAULT_CODE_NAME_MAP 已补入 ExclusiveViolation: "EXCLUSIVE_VIOLATION"；既有 GcCycleLeakDetected 仍不在该映射中，按核对补充未顺手扩改。
+  - Fuzz --gc-audit=stress 种子 180747009 命中既有基线已登记审计缺陷 D377（W0308/W0308-N16 make_cb(own c)，0 健全性缺陷，与 P-38 无关）；已另取新种子 180747011 重跑 --gc-audit=stress 3000 轮 EXIT 0（0 健全性缺陷、0 审计缺陷、0 R5b），均已如实登记于批次 fuzz_seeds.json。
+  - P-38 提案卷首、proposal/README.md 与 docs/plan/todo.md §4.2（Phase 1.1-G4a）均已更新至“自检通过，待独立验收”，留待验收线通过后收口为“已验收”并勾 [x]。
 - **流程摩擦（供后续优化流程，共 4 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md 多处引用不存在的 docs/ledger/formal_lags.md，仓库实际路径为 docs/ledger/formal.md（含 FM2），本步已按实际路径对账并记录。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §4 #2 要求实施方跑 regress.ts --full --with-cli，与 docs/rules/implementation_sop.md §5 禁止将实施方门禁提升到 --full/--with-cli（本单未改动例外项）冲突，已在请验收线确认项 #4 提请核对线明确实施阶段实跑档位。
