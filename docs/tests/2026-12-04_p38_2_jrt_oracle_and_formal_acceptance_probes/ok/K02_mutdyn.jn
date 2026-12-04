@@ -1,0 +1,41 @@
+// K02 mut dyn：经 mut dyn 多次调 mut self 方法、传参 mut dyn 给函数后原 d 继续用、d 作用域结束后直访宿主；mut dyn 由 mut []T 擦除
+// expect: -
+// run: test=pass
+trait Bump {
+  fn bump(mut self, k: i64) -> i64
+  fn peek(self) -> i64
+}
+struct C { x: i64 }
+impl Bump for C {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+  fn peek(self) -> i64 { return self.x }
+}
+impl Bump for mut []i64 {
+  fn bump(mut self, k: i64) -> i64 { self[0] = self[0] + k; return self[0] }
+  fn peek(self) -> i64 { return self[0] }
+}
+fn twice(d: mut dyn Bump) -> i64 {
+  d.bump(1)
+  return d.bump(2)
+}
+pub fn good() -> i64 {
+  var c: C = C { x: 10 }
+  var r: i64 = 0
+  if true {
+    val d: mut dyn Bump = c
+    r = twice(d)
+    r = r + d.bump(4) + d.peek()
+  }
+  c.x = c.x + 100
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  var s: i64 = 0
+  if true {
+    var m: mut []i64 = v.as_mut_slice()
+    val e: mut dyn Bump = m
+    s = twice(e) + e.peek()
+  }
+  v.push(1)
+  return r * 10000 + c.x * 10 + s + v[0] * 1000 + v.len()
+}
+test "k02" { assert(good() == (13 + 17 + 17) * 10000 + 117 * 10 + 16 + 8000 + 2) }

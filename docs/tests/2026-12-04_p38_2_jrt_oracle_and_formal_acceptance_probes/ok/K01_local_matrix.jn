@@ -1,0 +1,52 @@
+// K01 本地：split 递归、提前 return / break / continue 持独占视图、? 传播、行内临时传参后立即宿主 push；值可区分
+// expect: -
+// run: test=pass
+fn fill(m: mut []i64, x: i64) {
+  var i: i64 = 0
+  while i < m.len() {
+    m[i] = x + i
+    i = i + 1
+  }
+}
+fn find_first_neg(m: mut []i64) -> i64 {
+  var i: i64 = 0
+  while i < m.len() {
+    if m[i] < 0 { m[i] = 0; return i }
+    i = i + 1
+  }
+  return -1
+}
+fn half(m: mut []i64) -> i64 ! ArenaError {
+  if m.len() == 0 { return 0 }
+  m[0] = m[0] * 2
+  return m[0]
+}
+fn use_q(mut v: Vec<i64>) -> i64 ! ArenaError {
+  val a: i64 = half(v.as_mut_slice())?
+  v.push(a)
+  return a
+}
+pub fn good() -> i64 ! ArenaError {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(-5)
+  v.push(3)
+  val idx: i64 = find_first_neg(v.as_mut_slice())
+  v.push(9)
+  fill(v.as_mut_slice().slice_mut(2, 2), 40)
+  v.push(7)
+  var acc: i64 = 0
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    var k: i64 = 0
+    while k < m.len() {
+      if m[k] == 0 { k = k + 1; continue }
+      if m[k] == 41 { break }
+      acc = acc + m[k]
+      k = k + 1
+    }
+  }
+  val q: i64 = use_q(mut v)?
+  return idx * 1000 + acc * 10 + q + v.len()
+}
+test "k01" { assert(good() catch e { -1 } == 1000 + 410 + 2 + 6) }

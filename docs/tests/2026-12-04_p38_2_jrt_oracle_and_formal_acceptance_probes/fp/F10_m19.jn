@@ -1,0 +1,13 @@
+// F10 误报（检查器零诊断、基线 jrt pass；本单 jrt 报 EXCLUSIVE_VIOLATION）：if v.as_mut_slice().len() > 1 { v.push(1) }（条件临时视图活过 if 块体）
+// expect: -
+// run: test=pass
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  v.push(5)
+  if v.as_mut_slice().len() > 1 {
+    v.push(1)
+  }
+  return v.len()
+}
+test "m19" { assert(good() == 3) }

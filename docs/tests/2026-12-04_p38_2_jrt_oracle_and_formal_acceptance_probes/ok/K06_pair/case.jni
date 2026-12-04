@@ -1,0 +1,11 @@
+```jenny_decl
+module case
+
+pub struct Acc { pub total: i64 }
+impl Acc {
+  pub fn add_all(self, m: mut []i64) -> i64
+  pub fn split_fill(self, m: mut []i64) -> i64
+}
+pub fn twice_fill(m: mut []i64, x: i64)
+pub fn good() -> i64
+```

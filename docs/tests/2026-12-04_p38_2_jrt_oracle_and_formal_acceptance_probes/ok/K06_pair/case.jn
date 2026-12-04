@@ -1,0 +1,37 @@
+// K06 .jni/.jn 配对：蓝图声明的 impl 方法与自由函数接 mut []T，方法内 split_at_mut、循环写回、返回后宿主可读写
+// expect: -
+// run: test=pass
+module case
+impl Acc {
+  pub fn add_all(self, m: mut []i64) -> i64 {
+    var i: i64 = 0
+    var t: i64 = self.total
+    while i < m.len() {
+      t = t + m[i]
+      m[i] = 0
+      i = i + 1
+    }
+    return t
+  }
+  pub fn split_fill(self, m: mut []i64) -> i64 {
+    val (l, r) = m.split_at_mut(1)
+    l[0] = self.total
+    twice_fill(r, self.total + 1)
+    return l[0] + r[0]
+  }
+}
+pub fn twice_fill(m: mut []i64, x: i64) {
+  var i: i64 = 0
+  while i < m.len() { m[i] = x * 2; i = i + 1 }
+}
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  v.push(4)
+  val a: Acc = Acc { total: 7 }
+  val t: i64 = a.add_all(v.as_mut_slice())
+  val s: i64 = a.split_fill(v.as_mut_slice())
+  v.push(1)
+  return t * 1000 + s * 10 + v[1] + v.len()
+}
+test "k06" { assert(good() == 14000 + (7 + 16) * 10 + 16 + 3) }

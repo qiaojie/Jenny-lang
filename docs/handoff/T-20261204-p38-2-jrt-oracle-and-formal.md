@@ -104,3 +104,12 @@
   - `cd compiler && node tools/regress.ts`：**46 / 46 项通过**（`--catalog` 314/314 一致）；
   - 三档 `fuzz.ts --n 3000`（种子 `180747008` 常规、`180747011` `--gc-audit=stress`、`180747010` `--gc-fault`）均 EXIT 0，0 健全性缺陷、0 审计缺陷、0 R5b（另 `180747009` stress 命中既有基线 `D377`，0 健全性缺陷）；
   - 导出副本四刀撤回变异 **M1～M4 全部变红**。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线与日期：** `claude-acceptance`，2026-12-04；报告 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md)，探针 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)
+- **通过部分：** 门禁（`regress --full --with-cli` 46/46、`--catalog`、`impact_scan` 预测外 0、`fuzz` 种子 `180747012` 0 缺陷、`formal_check` X1–X5、`E42` 133/238）全绿；绕检反例 15/15 报 `EXCLUSIVE_VIOLATION`；形式化 16 槽零 `sorry`；登记、语料、知识包到位。
+- **退回原因（本单健全性缺陷 1 类）：** 检查器零诊断、基线 `jrt` 正常 `pass` 的合法程序，在本单 `jrt` 上误报 `EXCLUSIVE_VIOLATION`（12 个探针：`fp/F01`–`F10`、`ok/K02`、`ok/K04`），例如 `once(mut c) + c.x`、`first(v.as_mut_slice()) + v[0]`、`if first(v.as_mut_slice()) > 0 { v.push(1) }`。根因是语句级临时值上的标签活到整条语句结束，比检查器的借用区间长。
+- **返工清单：** ① 让 `dyn` / `mut dyn` 实参重借、被消费的右值视图、`if` 条件临时值上的标签寿命对齐检查器的借用区间（返回值携带重借时随结果转移），按根本修法记录；② 把 F01–F10、K02、K04 加入 `exec_tests` 或可执行语料，断言计算值与零泄漏，并补 `match` 被匹配表达式、`if … is`、方法接收者变体；③ 为 `jrt.ts:1934` 只读降级标签禁写分支补直接单测（撤回变异 V1 当前漏测）；④ 返工后跑探针 `run.sh` 要求全部 OK，再跑全量 `regress` 与 `--catalog`。
+- **台账与提案：** 结论为退回，没有追加“已验收”，不改 `P-38` 状态，不勾 `todo.md`。

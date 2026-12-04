@@ -1,0 +1,18 @@
+// K04 模块限定：a.fill / a.keep 传 mut []T、a.Cnt 经 a.poke 擦除 mut dyn，同一表达式内调用后读宿主
+// expect: -
+// run: test=pass
+module case
+import case.a
+
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  a.fill(m, 5)
+  val s: i64 = a.keep(m)[0] + m[1]
+  var c: a.Cnt = a.Cnt { x: 1 }
+  val p: i64 = a.poke(mut c) + c.x
+  return s * 100 + p
+}
+test "k04" { assert(good() == 1000 + 8) }

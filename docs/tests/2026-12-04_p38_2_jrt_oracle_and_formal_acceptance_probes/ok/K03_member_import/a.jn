@@ -1,0 +1,17 @@
+module case.a
+
+pub trait Bump {
+  fn bump(mut self, k: i64) -> i64
+}
+pub struct Cnt { pub x: i64 }
+impl Bump for Cnt {
+  fn bump(mut self, k: i64) -> i64 { self.x = self.x + k; return self.x }
+}
+pub fn keep(m: mut []i64) -> mut []i64 {
+  return m.slice_mut(0, 1)
+}
+pub fn fill(m: mut []i64, x: i64) {
+  var i: i64 = 0
+  while i < m.len() { m[i] = x; i = i + 1 }
+}
+pub fn poke(d: mut dyn Bump) -> i64 { return d.bump(3) }

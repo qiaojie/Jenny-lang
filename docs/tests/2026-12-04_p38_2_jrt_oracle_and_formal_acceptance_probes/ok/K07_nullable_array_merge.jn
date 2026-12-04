@@ -1,0 +1,42 @@
+// K07 mut []? T 窄化、[N]T 独占视图 split、if/match 合流产出 mut []T、for 读冻结 break 后写
+// expect: -
+// run: test=pass
+fn bump_opt(o: mut []? i64) -> i64 {
+  if o is some(m) { m[0] = m[0] + 1; return m[0] }
+  return -1
+}
+fn pick(a: mut []i64, b: mut []i64, first: bool) -> i64 {
+  val m: mut []i64 = if first { a } else { b }
+  m[0] = m[0] * 10
+  return m[0]
+}
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  val r1: i64 = bump_opt(v.as_mut_slice())
+  v.push(9)
+  var arr: [4]i64 = [1, 2, 3, 4]
+  var t: i64 = 0
+  if true {
+    val m: mut []i64 = arr.as_mut_slice()
+    val (l, r) = m.split_at_mut(2)
+    l[1] = 20
+    r[0] = 30
+    t = l[0] + l[1] + r[0] + r[1]
+  }
+  arr[3] = 40
+  var w: Vec<i64> = Vec.new()
+  w.push(2)
+  val p: i64 = pick(v.as_mut_slice(), w.as_mut_slice(), false)
+  var s: i64 = 0
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    for x in m {
+      if x > 100 { break }
+      s = s + x
+    }
+    m[0] = 0
+  }
+  return r1 * 100000 + t * 1000 + arr[3] * 10 + p + s + v[0] + w[0]
+}
+test "k07" { assert(good() == 500000 + 55000 + 400 + 20 + 14 + 0 + 20) }
