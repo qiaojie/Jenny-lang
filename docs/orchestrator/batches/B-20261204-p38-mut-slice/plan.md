@@ -12,7 +12,7 @@
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
-| T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
+| T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -27,6 +27,8 @@
 | P03 | T-20261204-p38-1-mut-slice-core | 验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现经复核正确、健全性缺陷已清零，只缺一条非 gc arena 守卫形态的回归断言和一刀撤回变异 | 高 | 已处理 | [issues/T-20261204-p38-1-mut-slice-core.md](issues/T-20261204-p38-1-mut-slice-core.md) | — |
 | P04 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261204-p38-2-jrt-oracle-and-forma | 低 | 已处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
 | P05 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §4 #2 要求实施方跑 regress.ts --full --with-cli，与 docs/r | 低 | 已处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
+| P06 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求实施方跑 regress --full --with-cli，与 | 低 | 已处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
+| P07 | T-20261204-p38-2-jrt-oracle-and-formal | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单仍引用已退役的 checkFaultLeaks 开关和不存在的 docs/ledg | 低 | 待处理 | [issues/T-20261204-p38-2-jrt-oracle-and-formal.md](issues/T-20261204-p38-2-jrt-oracle-and-formal.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -140,6 +142,12 @@
 - **做了什么**：本轮完成了 P-38 收官单的第 0 步设计卡与影响面盘点，尚未编写实现代码。我们把运行时独占借用预言机的仙人掌栈模型、故障拆除零泄漏设计、四张微矩阵与双轨探针缺口、形式化模型同步以及编码知识包刷新范围全部梳理清楚，并提前排查出驱动器在函数返回可变切片时的探针顺序隐患以及现行语法不支持独立裸块这两个容易踩坑的细节。全部规范口径均已拍板且无待裁定分歧，现提交设计卡供核对线审核放行。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m3s · 测试耗时 0s · Token 681.5k（in 591.2k / out 90.3k / think 52.6k / cache 11.61M） · 1 轮
 - **相关产出**：提交 `99474c07` · [docs/log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-04 13:40:31 +09:00）
+
+- **做了什么**：这一步只审实施方案，还没动代码。方案是给参考解释器加一个“独占借用标签”检测器：程序里两个可写切片同时改同一块内存，就当场报 EXCLUSIVE_VIOLATION；同时把形式化模型和 AI 编码知识包一起更新。整体结构没问题，所以放行。但我抽查时发现几处要实施方改正：形式化里给 mut []T 定的几个谓词值和编译器实际答案对不上，按原样做形式化差分（E42）会变红；新函数和现有的 rt.demote 重名，而且第三个参数含义不同；设计卡打算锁进语料的两个报错码与编译器实测不符；另外 core/04 里列 16 个故障码的那段规范漏在改动清单外。还有一个顺带发现：编译器现在的报错修复建议让人“放进内层块 { ... }”，可这种裸块写法本身就是语法错误，这会误导 AI，需要登记后由您排期处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 5m19s · 测试耗时 0s · Token 4.02M（in 70 / out 31.0k / think 19.3k / cache 3.83M） · $2.63 · 38 轮
+- **相关产出**：提交 `75d84b23` · [docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -170,12 +178,14 @@
 
 #### T-20261204-p38-2-jrt-oracle-and-formal · P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 17m3s（Agent 17m3s + 测试 0s）
-- **累计 Token 与费用**：agy 681.5k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 22m22s（Agent 22m22s + 测试 0s）
+- **累计 Token 与费用**：agy 681.5k · claude 4.02M ($2.63)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md) · [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [详细流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md)
 - **需你留意的任务事项**：无。
-- **流程摩擦（供后续优化流程，共 2 项）**：
+- **流程摩擦（供后续优化流程，共 4 项）**：
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md 多处引用不存在的 docs/ledger/formal_lags.md，仓库实际路径为 docs/ledger/formal.md（含 FM2），本步已按实际路径对账并记录。
   - 【流程摩擦·agy-code·第 0 步：写设计卡】交接单 §4 #2 要求实施方跑 regress.ts --full --with-cli，与 docs/rules/implementation_sop.md §5 禁止将实施方门禁提升到 --full/--with-cli（本单未改动例外项）冲突，已在请验收线确认项 #4 提请核对线明确实施阶段实跑档位。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单 §4 #2 要求实施方跑 regress --full --with-cli，与 implementation_sop.md §5“交接单不得把实施方门禁提升到 --full / --with-cli”冲突；按 SOP 更具体条文裁断，实施线只跑全量 regress 和 --catalog（不带 --full），--full 归验收线，--with-cli 归合入前。
+  - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】交接单仍引用已退役的 checkFaultLeaks 开关和不存在的 docs/ledger/formal_lags.md，交接单模板或起草自查没有核对引用的符号和路径是否存在；本轮在 step0_notes 里给了替代口径。
 <!-- ORCH:END:human_summary -->
