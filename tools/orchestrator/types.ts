@@ -471,25 +471,24 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
       if (typeof dIn["skip_regress"] !== "boolean") errors.push("defaults.skip_regress 必须是布尔值（true 关闭主控回归，供纯文档任务使用）");
       else defaults.skip_regress = dIn["skip_regress"];
     }
+    if (dIn["accept_cli"] !== undefined) {
+      if (typeof dIn["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["accept_cli"])) {
+        errors.push('defaults.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(dIn["accept_cli"]));
+      } else defaults.accept_cli = dIn["accept_cli"] as "claude" | "agy";
+    }
+    if (dIn["accept_agent_id"] !== undefined) {
+      if (typeof dIn["accept_agent_id"] !== "string" || dIn["accept_agent_id"].trim() === "") errors.push("defaults.accept_agent_id 必须是非空字符串");
+      else defaults.accept_agent_id = dIn["accept_agent_id"].trim();
+    } else if (defaults.accept_cli === "agy") {
+      defaults.accept_agent_id = "agy-acceptance";
+    }
     if (!isStd) {
       if (dIn["impl_cli"] !== undefined && dIn["impl_cli"] !== "agy") errors.push('defaults.impl_cli V1 只能是 "agy"');
-      if (dIn["accept_cli"] !== undefined && dIn["accept_cli"] !== "claude") errors.push('defaults.accept_cli V1 只能是 "claude"');
     } else {
       if (dIn["impl_cli"] !== undefined) {
         if (typeof dIn["impl_cli"] !== "string" || !(AGENT_CLIS as readonly string[]).includes(dIn["impl_cli"])) {
           errors.push("defaults.impl_cli 必须为 " + AGENT_CLIS.join(" | ") + "，实得 " + JSON.stringify(dIn["impl_cli"]));
         } else defaults.impl_cli = dIn["impl_cli"] as AgentCli;
-      }
-      if (dIn["accept_cli"] !== undefined) {
-        if (typeof dIn["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["accept_cli"])) {
-          errors.push('defaults.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(dIn["accept_cli"]));
-        } else defaults.accept_cli = dIn["accept_cli"] as "claude" | "agy";
-      }
-      if (dIn["accept_agent_id"] !== undefined) {
-        if (typeof dIn["accept_agent_id"] !== "string" || dIn["accept_agent_id"].trim() === "") errors.push("defaults.accept_agent_id 必须是非空字符串");
-        else defaults.accept_agent_id = dIn["accept_agent_id"].trim();
-      } else if (defaults.accept_cli === "agy") {
-        defaults.accept_agent_id = "agy-acceptance";
       }
       if (dIn["design_cli"] !== undefined) {
         if (typeof dIn["design_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(dIn["design_cli"])) {
@@ -651,15 +650,15 @@ export function validateBatchSpec(raw: unknown): { errors: string[]; spec?: Batc
           }
         }
         if (ov["skip_regress"] !== undefined && typeof ov["skip_regress"] !== "boolean") errors.push(id + ".override.skip_regress 必须是布尔值");
+        if (ov["accept_cli"] !== undefined && (typeof ov["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["accept_cli"]))) {
+          errors.push(id + '.override.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(ov["accept_cli"]));
+        }
+        if (ov["accept_agent_id"] !== undefined && (typeof ov["accept_agent_id"] !== "string" || ov["accept_agent_id"].trim() === "")) {
+          errors.push(id + ".override.accept_agent_id 必须是非空字符串");
+        }
         if (isStd) {
           if (ov["impl_cli"] !== undefined && (typeof ov["impl_cli"] !== "string" || !(AGENT_CLIS as readonly string[]).includes(ov["impl_cli"]))) {
             errors.push(id + ".override.impl_cli 必须为 " + AGENT_CLIS.join(" | ") + "，实得 " + JSON.stringify(ov["impl_cli"]));
-          }
-          if (ov["accept_cli"] !== undefined && (typeof ov["accept_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["accept_cli"]))) {
-            errors.push(id + '.override.accept_cli 必须为 "claude" | "agy"，实得 ' + JSON.stringify(ov["accept_cli"]));
-          }
-          if (ov["accept_agent_id"] !== undefined && (typeof ov["accept_agent_id"] !== "string" || ov["accept_agent_id"].trim() === "")) {
-            errors.push(id + ".override.accept_agent_id 必须是非空字符串");
           }
           if (ov["design_cli"] !== undefined && (typeof ov["design_cli"] !== "string" || !DESIGN_ACCEPT_CLIS.includes(ov["design_cli"]))) {
             errors.push(id + '.override.design_cli 必须为 "agy" | "claude"，实得 ' + JSON.stringify(ov["design_cli"]));
@@ -748,7 +747,12 @@ export function effectiveDefaults(spec: BatchSpec, task: TaskSpec): BatchDefault
   if (task.impl_api_base_url !== undefined) taskLevel.impl_api_base_url = task.impl_api_base_url;
   if (task.impl_api_key_env !== undefined) taskLevel.impl_api_key_env = task.impl_api_key_env;
   if (task.impl_matrix !== undefined) taskLevel.impl_matrix = task.impl_matrix;
-  return { ...spec.defaults, ...taskLevel, ...(task.override ?? {}) };
+  const merged: BatchDefaults = { ...spec.defaults, ...taskLevel, ...(task.override ?? {}) };
+  if (task.override?.accept_cli !== undefined && task.override.accept_agent_id === undefined) {
+    if (merged.accept_cli === "agy" && merged.accept_agent_id === "claude-acceptance") merged.accept_agent_id = "agy-acceptance";
+    else if (merged.accept_cli === "claude" && merged.accept_agent_id === "agy-acceptance") merged.accept_agent_id = "claude-acceptance";
+  }
+  return merged;
 }
 
 const MODEL_EFFORT_SUFFIX_RE = /^(.+)-(low|medium|high|xhigh|max)$/i;

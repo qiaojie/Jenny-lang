@@ -184,15 +184,45 @@ function main(): void {
         JSON.stringify([compat.errors, compat.spec?.defaults]),
       );
 
-      const badCompilerCli = validateBatchSpec(
+      const agyAcceptOk = validateBatchSpec(
         baseCompilerBatch({
-          defaults: { impl_cli: "openai-chat", accept_cli: "agy" },
+          defaults: { accept_cli: "agy", accept_model: "gemini-4-neon-high" },
         }),
       );
       expect(
-        "compiler 模式下 impl_cli 仍只允许 agy、accept_cli 只允许 claude",
+        "compiler 模式允许 defaults.accept_cli=agy 并默认补全 accept_agent_id=agy-acceptance",
+        agyAcceptOk.errors.length === 0 &&
+          agyAcceptOk.spec?.defaults.accept_cli === "agy" &&
+          agyAcceptOk.spec?.defaults.accept_agent_id === "agy-acceptance",
+        JSON.stringify([agyAcceptOk.errors, agyAcceptOk.spec?.defaults]),
+      );
+
+      const agyOverrideBatch = baseCompilerBatch();
+      (agyOverrideBatch["tasks"] as Record<string, unknown>[])[0]!["override"] = {
+        accept_cli: "agy",
+        accept_model: "gemini-4-neon-high",
+      };
+      const agyOverrideOk = validateBatchSpec(agyOverrideBatch);
+      const agyOverrideEff = agyOverrideOk.spec
+        ? effectiveDefaults(agyOverrideOk.spec, agyOverrideOk.spec.tasks[0]!)
+        : undefined;
+      expect(
+        "compiler 模式允许 task.override.accept_cli=agy 并自动切换默认 accept_agent_id=agy-acceptance",
+        agyOverrideOk.errors.length === 0 &&
+          agyOverrideEff?.accept_cli === "agy" &&
+          agyOverrideEff?.accept_agent_id === "agy-acceptance",
+        JSON.stringify([agyOverrideOk.errors, agyOverrideEff]),
+      );
+
+      const badCompilerCli = validateBatchSpec(
+        baseCompilerBatch({
+          defaults: { impl_cli: "openai-chat", accept_cli: "openai-chat" },
+        }),
+      );
+      expect(
+        "compiler 模式下 impl_cli 仍只允许 agy、accept_cli 仅允许 claude | agy",
         badCompilerCli.errors.some((e) => e.includes('defaults.impl_cli V1 只能是 "agy"')) &&
-          badCompilerCli.errors.some((e) => e.includes('defaults.accept_cli V1 只能是 "claude"')),
+          badCompilerCli.errors.some((e) => e.includes('defaults.accept_cli 必须为 "claude" | "agy"')),
         JSON.stringify(badCompilerCli.errors),
       );
 

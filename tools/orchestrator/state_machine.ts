@@ -1088,7 +1088,7 @@ async function doPending(ctx: OrchContext, t: TaskRunState): Promise<StepOutcome
     if (anomalies.length > 0) {
       const d = defaultsOf(ctx, t.id);
       const call = await callAgent(ctx, t, {
-        cli: d.accept_cli, cwd: ctx.root,
+        cli: d.accept_cli, agentId: d.accept_agent_id, cwd: ctx.root,
         prompt: promptPrestartCheck(promptCtx(ctx, t, d.accept_agent_id, []), { planStatus: planStatus ?? "未标注", anomalies }),
         timeoutSec: Math.min(d.accept_timeout_sec, 180), resume: "PENDING",
         allowedTools: CLAUDE_READONLY_TOOLS, skipHandover: true,
@@ -1277,7 +1277,7 @@ async function doStep0Review(ctx: OrchContext, t: TaskRunState): Promise<StepOut
   let call: CallAgentOutcome | null;
   try {
     call = await callAgent(ctx, t, {
-      cli: d.accept_cli, cwd: exportDir, prompt: promptStep0Review(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir }),
+      cli: d.accept_cli, agentId: d.accept_agent_id, cwd: exportDir, prompt: promptStep0Review(promptCtx(ctx, t, d.accept_agent_id, []), { exportDir }),
       timeoutSec: d.accept_timeout_sec, field: "reviewSessionId", resume: "STEP0_REVIEW",
       allowedTools: CLAUDE_STEP0_REVIEW_TOOLS,
       ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
@@ -1690,7 +1690,7 @@ async function alignBaseBeforeAccept(ctx: OrchContext, t: TaskRunState, effBase:
   if (run === null) return "stop";
   const pctx = promptCtx(ctx, t, d.accept_agent_id, decidedNotesForAccept(t, { accDir: run.path, taskWt: wt, pendingDir: join(orchDir(ctx.root), "pending") }));
   const accOpts = {
-    cli: d.accept_cli, cwd: run.path, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId" as const, resume: "ACCEPTING" as TaskState,
+    cli: d.accept_cli, agentId: d.accept_agent_id, cwd: run.path, timeoutSec: d.accept_timeout_sec, field: "acceptSessionId" as const, resume: "ACCEPTING" as TaskState,
     ...(d.accept_model === undefined ? {} : { model: d.accept_model }),
     ...(d.accept_effort === undefined ? {} : { effort: d.accept_effort }),
     env: acceptHookEnv(run.path),
