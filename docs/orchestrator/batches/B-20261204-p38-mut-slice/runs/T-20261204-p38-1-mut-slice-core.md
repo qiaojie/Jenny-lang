@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261204-p38-1-mut-slice-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261204-p38-mut-slice
-- 工作分支：orch/T-20261204-p38-1-mut-slice-core；最新提交：6374d682
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h5m（Agent 2h55m + 测试 9m58s）；消耗：agy 3.43M · claude 19.37M ($8.89)
+- 工作分支：orch/T-20261204-p38-1-mut-slice-core；最新提交：73734a93
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h17m（Agent 3h7m + 测试 9m58s）；消耗：agy 3.54M · claude 19.37M ($8.89)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-04 12:02:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8002f798 |
 | 2026-12-04 12:06:54 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261204-p38-1-mut-slice-core |
 | 2026-12-04 12:24:30 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-12-04 12:37:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5b6a2b0a |
 
 ## 主控实测
 
@@ -39,6 +40,7 @@
 - D371 修复精确对齐 ownership_checker.ts#ownMoves：gen.ts#isViewExprType 与 gc_roots.ts 仅对 isViewType && !needsDropType 走 rt.use；含 gc 字段的视图结构体（ViewGc）仍走 rt.take + emitClearRoot，已在 exec_tests.ts #185 --gc-audit=stress 下验证。
 - gc_typeinfo.ts canonicalGcTypeKey 对 []T 与 mut []T 共享 slice(...) 键（16B 胖指针同布局，且视图禁入 gc/heap 宿主）。
 - preflight impact_scan 检出 7 份既有 E0106-N*（N39/N40/N47/N74/N82/N83/N86）含旧 !ro/mut xs: []T 辅助噪声，已同批迁为干净 P-38 写法使 preflight impact_scan 预测外变化清零（exit 0）。
+- 非 gc 程序现在在 JsGen.generate() 中统一通过 createPredIndex(buildLowerGcInput(genFiles)) 构建与检查器同源的 PredIndex，同时继续跳过 lowerModuleGc 以保持零额外 GC 代码发射；E37 状态登记守卫与 E43 导入方向守卫均零新增违规。
 
 ## 流程摩擦
 

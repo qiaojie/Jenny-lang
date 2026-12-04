@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
+| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 5/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
 | T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
@@ -87,6 +87,12 @@
 - **做了什么**：这一步把切片拆成只读 []T 和可写 mut []T，重写了借用检查器，并修了 mut dyn 和 arena 的几个大漏洞。我写的 60 多个独立探针和 6 刀撤回变异里，借用检查器、跨模块、arena 运行期检查都按预期工作。但发现一个新问题：修 D371 时生成代码的那一步，只在程序用了 gc 时才和检查器用同一套判断；普通程序里，一个同时装着 Vec 和切片的元组写 own 不会被移走，结果同一块内存被释放两次（DOUBLE_DROP）。改动前的版本跑同样的程序是正常的，所以退回实施线，让它统一用检查器那套判断并补回归测试，修改范围只有一个函数。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m56s · 测试耗时 5m38s · Token 10.21M（in 158 / out 56.7k / think 12.4k / cache 9.97M） · $4.61 · 82 轮
 - **相关产出**：提交 `6374d682` · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance.md](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md) · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn)（共 81 个探针文件） · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
+
+#### 步骤 6：返工修改（第 1 轮）（2026-12-04 12:37:23 +09:00）
+
+- **做了什么**：本轮返工彻底删掉了无 gc 程序里按类型外貌猜测纯视图的回退代码，改为不管程序有没有用到 gc，都统一复用检查器同一套类型谓词来判断 own 要不要真正移交所有权。同时把验收退回的几组含 Vec 视图元组与纯视图结构体用例固化成无 gc 运行期回归，并用撤回变异确认一旦恢复旧回退就会立刻报重复释放。全量 46 项回归、验收留出探针 H60 到 H66 与 preflight 已全部通过，交回独立验收。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 12m50s · 测试耗时 0s · Token 108.3k（in 82.4k / out 25.9k / think 10.9k / cache 5.43M） · 3 轮
+- **相关产出**：提交 `5b6a2b0a` · [docs/log/tasks/T-20261204-p38-1-mut-slice-core.md](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md) · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,17 +100,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-p38-1-mut-slice-core · P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 3h5m（Agent 2h55m + 测试 9m58s）
-- **累计 Token 与费用**：agy 3.43M · claude 19.37M ($8.89)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 3h17m（Agent 3h7m + 测试 9m58s）
+- **累计 Token 与费用**：agy 3.54M · claude 19.37M ($8.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md) · [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [详细流水](runs/T-20261204-p38-1-mut-slice-core.md)
-- **需你留意的任务事项（共 6 项）**：
+- **需你留意的任务事项（共 7 项）**：
   - 运行期文件真实路径为 compiler/runtime/jrt.ts 与 compiler/runtime/arena_rt.ts，E46 对应 compiler/tests/runtime/fuzz_ops_tests.ts（已补入全部 next/04 §4.2 active_slice_muts 反向求交矩阵与 @safe p.x 非对称用例）。
   - 按第 0 步确认项 #1，经 ledger_seq 领号在 docs/ledger/formal.md 新登记 FM2（Lean 模型缺 mut []T / IsExclusiveView，归 P38-2 清零，不改 formal/ 与 formal_diff.gaps.json）。
   - 实施期 --gc-audit=stress fuzz 检出 2 条 origin/develop 基线既有缺陷（均已在 origin/develop 1:1 复现，与 P-38 根因独立），已领号登记于 docs/ledger/compiler.md：D376（Major，seed=180747001，val (c, d) = own tmp 触发 [UAF]）与 D377（Minor，seed=180747003，W0308-N16 变异 make_cb(own c) 触发 [GC_AUDIT_DANGLING_ROOT]）。
   - D371 修复精确对齐 ownership_checker.ts#ownMoves：gen.ts#isViewExprType 与 gc_roots.ts 仅对 isViewType && !needsDropType 走 rt.use；含 gc 字段的视图结构体（ViewGc）仍走 rt.take + emitClearRoot，已在 exec_tests.ts #185 --gc-audit=stress 下验证。
   - gc_typeinfo.ts canonicalGcTypeKey 对 []T 与 mut []T 共享 slice(...) 键（16B 胖指针同布局，且视图禁入 gc/heap 宿主）。
   - preflight impact_scan 检出 7 份既有 E0106-N*（N39/N40/N47/N74/N82/N83/N86）含旧 !ro/mut xs: []T 辅助噪声，已同批迁为干净 P-38 写法使 preflight impact_scan 预测外变化清零（exit 0）。
+  - 非 gc 程序现在在 JsGen.generate() 中统一通过 createPredIndex(buildLowerGcInput(genFiles)) 构建与检查器同源的 PredIndex，同时继续跳过 lowerModuleGc 以保持零额外 GC 代码发射；E37 状态登记守卫与 E43 导入方向守卫均零新增违规。
 - **流程摩擦（供后续优化流程，共 1 项）**：
   - 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提案 §7.1 要求 P38-1 期间“按 SOP 暂登 FMxx（formal_lags）”，但 formal_diff.gaps.json 是双向棘轮：没有实际向量差异的豁免条目会被 E42 直接判红，两者无法同时照做；核对时裁定为只在 docs/ledger/formal.md 登记 FMxx，不加 gaps 条目。
 
