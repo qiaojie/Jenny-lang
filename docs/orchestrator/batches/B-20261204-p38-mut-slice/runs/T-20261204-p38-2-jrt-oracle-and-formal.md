@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261204-p38-mut-slice
-- 工作分支：orch/T-20261204-p38-2-jrt-oracle-and-formal；最新提交：932e76bf
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 2h4m（Agent 1h54m + 测试 10m15s）；消耗：agy 2.27M · claude 13.80M ($7.16)
+- 工作分支：orch/T-20261204-p38-2-jrt-oracle-and-formal；最新提交：7fa0c235
+- 当前阶段：PREFLIGHT（主控预检）；返工 1 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h54m（Agent 2h44m + 测试 10m15s）；消耗：agy 3.03M · claude 13.80M ($7.16)
 
 ## 状态迁移
 
@@ -19,6 +19,7 @@
 | 2026-12-04 15:00:04 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 b802a788 |
 | 2026-12-04 15:04:41 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261204-p38-2-jrt-oracle-and-formal |
 | 2026-12-04 15:23:07 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 1 轮，→ IMPLEMENTING）：验收线退回（含健全性缺陷 1 个，自主返工） |
+| 2026-12-04 16:13:03 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 7e7a5525 |
 
 ## 主控实测
 
@@ -39,6 +40,12 @@
 - compiler/src/sema/builtin_sync.ts 的 FAULT_CODE_NAME_MAP 已补入 ExclusiveViolation: "EXCLUSIVE_VIOLATION"；既有 GcCycleLeakDetected 仍不在该映射中，按核对补充未顺手扩改。
 - Fuzz --gc-audit=stress 种子 180747009 命中既有基线已登记审计缺陷 D377（W0308/W0308-N16 make_cb(own c)，0 健全性缺陷，与 P-38 无关）；已另取新种子 180747011 重跑 --gc-audit=stress 3000 轮 EXIT 0（0 健全性缺陷、0 审计缺陷、0 R5b），均已如实登记于批次 fuzz_seeds.json。
 - P-38 提案卷首、proposal/README.md 与 docs/plan/todo.md §4.2（Phase 1.1-G4a）均已更新至“自检通过，待独立验收”，留待验收线通过后收口为“已验收”并勾 [x]。
+- 新登记 2 条台账：docs/ledger/compiler.md D378（ownership_checker 修复建议推荐不存在的裸块）与 docs/ledger/spec_gap_ledger.md G-54（P-38 微矩阵 2 impl mut []i64 写 E0513 与 next/00 实报 E0105 不一致，待裁定）。
+- docs/ledger/formal.md#fm2 已修至 16 槽位（predicate 133/133, matrix 238/238, formal_lags=0），待独立验收关闭。
+- 返工轮对齐临时独占标签借用区间后，E23 差分中 1 条原因临时视图寿命过长误报 EXCLUSIVE_VIOLATION 的非内存被拒语料单元收敛回非内存归类（拒绝且违例 362→361，非内存规则拒绝 1094→1095），健全性缺陷保持 0/0。
+- 两处 P-38 前既有运行期单测按独占语义同步调整（jrt_tests.ts:8238-8246、exec_tests.ts:956）；builtin_sync.ts FAULT_CODE_NAME_MAP 基线既有缺项 GcCycleLeakDetected 按核对补充未顺手扩改。
+- Fuzz --gc-audit=stress 种子 180747009 命中既有基线已登记缺陷 D377（0 健全性缺陷）；另取新种子 180747011 重跑 3000 轮 EXIT 0（0 健全性缺陷、0 审计缺陷、0 R5b）。
+- P-38 提案卷首、proposal/README.md 与 docs/plan/todo.md §4.2 均按规程标至“自检通过，待独立验收”，待验收线收口为“已验收”并勾 [x]。
 
 ## 流程摩擦
 
