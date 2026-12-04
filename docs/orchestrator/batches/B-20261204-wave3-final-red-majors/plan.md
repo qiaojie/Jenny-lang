@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
+| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -93,6 +93,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261204-wave3-final-red-majors。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m26s
 - **相关产出**：提交 `b59d9e26`
+
+#### 步骤 7：独立验收（PASS_WITH_NOTES）（2026-12-04 20:03:44 +09:00）
+
+- **做了什么**：这一单修好了 8 个编译器问题：while 条件里的临时值被提前释放，?. 可选链复制独占值和泄漏，闭包 own 捕获重复释放，own 临时值解构后被借用，可空 gc 引用调 take 跑不起来，共享字段 own 之后再读报“已移出”，被拒程序进运行时留下 GC 残根，还有两处报错文案推荐了不存在的写法。我另写了一批测试，覆盖本地、跨模块导入、模块限定名、同名类型和 .jni/.jn 配对五个方面：修复后全部通过，换到修复前的代码上大量失败。我又逐个撤掉修复点：9 刀能被测试抓到，另 2 刀撤掉后在参考执行里看不出任何差别，属于观察不到的实现细节，不影响安全。所以通过，全仓开放的红色严重缺陷归零。另外发现一个旧问题：“宿主写 own、载荷也写 own”的写法会被误判报错，修复前就有，与本单无关，已登记为 D380 留后续处理。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m33s · 测试耗时 5m46s · Token 11.60M（in 150 / out 60.8k / think 16.7k / cache 11.31M） · $5.27 · 79 轮
+- **相关产出**：提交 `42616348` · [docs/tests/2026-12-04_wave3_final_red_majors_acceptance.md](../../../tests/2026-12-04_wave3_final_red_majors_acceptance.md) · [docs/tests/2026-12-04_wave3_final_red_majors_acceptance_probes/A1_gc_nullable_take.jn](../../../tests/2026-12-04_wave3_final_red_majors_acceptance_probes/A1_gc_nullable_take.jn)（共 19 个探针文件） · [docs/handoff/T-20261204-wave3-final-red-majors.md](../../../handoff/T-20261204-wave3-final-red-majors.md)
+
+#### 步骤 8：合入本地 develop 并关闭（2026-12-04 20:03:46 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（6abff8d1，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `6abff8d1`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -100,13 +112,18 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-wave3-final-red-majors · Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 1h21m（Agent 1h17m + 测试 4m26s）
-- **累计 Token 与费用**：agy 1.20M · claude 2.99M ($2.16)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 1h38m（Agent 1h28m + 测试 10m12s）
+- **累计 Token 与费用**：agy 1.20M · claude 14.59M ($7.43)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-wave3-final-red-majors.md) · [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [详细流水](runs/T-20261204-wave3-final-red-majors.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 9 项）**：
   - 第 0 步按实施 SOP §4.3 连带修复基线既有 🔴 Major D379（非 drop 钩子内非跨 gc 边的 SharedValue 投影 own 统一走 rt.use），并与 S2.8-4 绕检契约（经强 gc 边的 own g.s 属 E0208 仍走 rt.take 触发 [READ_MOVED]）精确对齐。
   - D377 台账事实核正已追加写入状态轨迹：基线 check 已对 make_cb(own c) 报 E0211 拒绝（非原卡片所写“零诊断放行”），复现种子为 180747009（原 180747003 因语料扩充偏移不再命中）；后端 gen.ts 无条件调用 J.compUnlinkIfMoved 并配合 jrt.ts gcClearMovedCellRoot 后，180747009 在 --gc-audit=stress 下实测 0 审计缺陷。
   - D376 根治（ownership_checker.ts placeRoots 对 ownMoves 返回 temp）同步覆盖并锁死 guard (own opt) is some(x) 同源路径（E0207-N89 / E0207-N90）。
   - patch_census.py 仅 backend/js/gen.ts F 项 +1（FnCtx 只读元数据 isDropHook?: boolean，非平行状态表），S/T/R/W/K/G 全部 +0。
+  - 新登记 D380（🟡 Minor，merge-base 基线既有，与本单根因独立）：if/guard/match 宿主写 own 且载荷写 own 子绑定（如 guard (own o) is some(own x)）误报 E0201，与 val (own c, d) = own tmp 放行不一致；D376 新增 E0207 的第一条修复建议在 guard 形态下因此走不通，规范未明文写这种组合是否合法，修之前要先核规范。
+  - 撤回变异 V6（optChainPath 中间段浅复制）与 V11（&& 链内无绑定 is 临时延寿）在 jrt 层观察不到差异，属于等价变异，没有回归能锁住这两处实现细节；健全性入口已由检查器 E0211 锁住。
+  - own 只读或 mut gc 形参这类被拒程序在 --unchecked 下，基线因为把 own 误降成复制而显示通过，本单改为报 [STALE_REF]，fuzz 记为“拒绝且违例”，不是回归。
+  - 全仓 compiler.md 开放 🔴 Major 已归零；S2.8-Z 卷状态翻转留给 B-20261202-s2-8-z-closeout 专单。
+  - impact_scan 唯一新增拒绝是前序任务的历史探针 step0_new_majors_repro.jn 第 50 行两处 peek_opt(w?.r)，在预测内，与 Q1 A2 裁定一致，该文件未改动。
 <!-- ORCH:END:human_summary -->
