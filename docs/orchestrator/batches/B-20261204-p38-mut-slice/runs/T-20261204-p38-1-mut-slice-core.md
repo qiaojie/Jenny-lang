@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261204-p38-1-mut-slice-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261204-p38-mut-slice
-- 工作分支：orch/T-20261204-p38-1-mut-slice-core；最新提交：162275c3
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 3h36m（Agent 3h16m + 测试 19m56s）；消耗：agy 3.54M · claude 23.75M ($10.58)
+- 工作分支：orch/T-20261204-p38-1-mut-slice-core；最新提交：761c8068
+- 当前阶段：PREFLIGHT（主控预检）；返工 2 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 3h44m（Agent 3h24m + 测试 19m56s）；消耗：agy 3.59M · claude 23.75M ($10.58)
 
 ## 状态迁移
 
@@ -22,6 +22,7 @@
 | 2026-12-04 12:37:23 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5b6a2b0a |
 | 2026-12-04 12:41:45 +09:00 | PREFLIGHT | ACCEPTING | preflight 与全量 regress 全绿，已推送 orch/T-20261204-p38-1-mut-slice-core |
 | 2026-12-04 12:55:50 +09:00 | ACCEPTING | IMPLEMENTING | 验收要求返工（第 2 轮，→ IMPLEMENTING）：验收线退回（验收线判定可自动返工（test_gap，非同根因）：实现经复核正确、健全性缺陷已清零，只缺一条非 gc arena 守卫形态的回归断言和一刀撤回变异记录；与上一轮“实现判定写错”的根因不同，返工清单具体到可以直接照搬的探针。） |
+| 2026-12-04 13:03:57 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 5afd32c4 |
 
 ## 主控实测
 
