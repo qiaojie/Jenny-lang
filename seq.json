@@ -3,7 +3,7 @@
   "last": {
     "D": 381,
     "T": 19,
-    "G": 54,
+    "G": 55,
     "AF": 1,
     "FM": 2
   },
@@ -726,6 +726,15 @@
       "task": "T-20261202-s2-8-z-promotion-closeout",
       "at": "2026-12-04T11:56:24.930Z",
       "note": "验收探针：new gc 构造内层为视图结构体漏报 E0203（运行期 STALE_REF）"
+    },
+    {
+      "prefix": "G",
+      "ids": [
+        "G-55"
+      ],
+      "task": "T-20261202-s2-8-z-promotion-closeout",
+      "at": "2026-12-04T11:56:27.895Z",
+      "note": "next/07 §2 第4条措辞残留（结果[]T、arena 内 Vec 引 next/04 §8.2 已废止）"
     }
   ]
 }
