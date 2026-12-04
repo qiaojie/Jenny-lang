@@ -1,0 +1,5 @@
+module case.a
+
+pub fn stash(m: mut []i64, mut out: []i64) -> void {
+  out = m
+}

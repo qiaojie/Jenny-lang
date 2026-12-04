@@ -1,0 +1,9 @@
+// case: E0106-N100
+// spec: core/02 §3.1、§3.5（P-38 微矩阵 M1）：非 mut 形参 s: mut []i64 允许写元素但禁止重绑切片头 s = other，报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn bad(s: mut []i64, other: mut []i64) -> void {
+  s = other
+}

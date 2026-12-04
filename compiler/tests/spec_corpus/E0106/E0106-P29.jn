@@ -1,0 +1,66 @@
+// case: E0106-P29
+// spec: core/01 §1.4、core/03 §3.1（P-38 A.9 Q06 + 微矩阵 M2/M4 正例）：split_at_mut 解构并发可写、mut []? i64 ⪯ []? i64 降级、type MutBytes = mut []u8 穿透与 val d: dyn Tr = m 只读擦除共存
+// expect: -
+// mode: run
+// milestone: M5
+
+type MutBytes = mut []u8
+
+trait ReadHead {
+  fn head(self) -> i64
+}
+
+impl ReadHead for mut []i64 {
+  fn head(self) -> i64 {
+    if self.len() == 0 { return 0 }
+    return self[0]
+  }
+}
+
+fn read_opt(x: []? i64) -> i64 {
+  if x is some(s) {
+    if s.len() == 0 { return 0 }
+    return s[0]
+  }
+  return 0
+}
+
+fn read_bytes(b: []u8) -> u8 {
+  if b.len() == 0 { return 0 }
+  return b[0]
+}
+
+fn ok() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  v.push(4)
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val (l, r) = m.split_at_mut(2)
+    l[0] = 10
+    r[0] = 20
+  }
+  if true {
+    val opt: mut []? i64 = v.as_mut_slice()
+    val got: i64 = read_opt(opt)
+    if got != 10 { return -1 }
+  }
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val d: dyn ReadHead = m
+    if d.head() + m[0] != 20 { return -2 }
+  }
+  var bv: Vec<u8> = Vec.new()
+  bv.push(7)
+  if true {
+    val b: MutBytes = bv.as_mut_slice()
+    b[0] = 9
+    val bopt: MutBytes? = b
+    if bopt is some(bs) {
+      if read_bytes(bs) != 9 { return -3 }
+    }
+  }
+  return v[0] + v[2]
+}

@@ -1,0 +1,9 @@
+// case: E0205-N13
+// spec: core/03 §3.3a（P-38 微矩阵 M2）：捕获 mut []i64 的栈闭包从函数返回逃逸报 E0205
+// expect: E0205
+// mode: run
+// milestone: M5
+
+fn bad(m: mut []i64) -> fn() -> i64 {
+  return fn[m]() -> i64 { return m[0] }
+}

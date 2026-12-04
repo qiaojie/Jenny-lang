@@ -65,15 +65,28 @@ const J = {
     return v;
   },
   fillArr(rt: Runtime, n: Value, v: Value, site: string, elemTy: string | null = null): Value {
+    // 托管源值 v 到语句临时槽：copy(v) 产出 len 份独立子标签后，源值自身标签随语句末 rt.tend（或故障拆除）释放并重挂子标签，守住标签唯一持有不变量
+    rt.tmp(v, site);
     const len = rt.val(n, site);
     if (!isInt(len) || len.v < 0n) throw new Fault("INDEX_OUT_OF_BOUNDS", "数组长度为负", site);
-    return rt.arr(Array.from({ length: Number(len.v) }, () => rt.copy(v)), elemTy !== null ? { elemTy } : undefined);
+    const count = Number(len.v);
+    const items: Value[] = [];
+    try {
+      for (let i = 0; i < count; i++) items.push(rt.copy(v, site));
+    } catch (err) {
+      for (const it of items) rt.discard(it, site);
+      throw err;
+    }
+    return rt.arr(items, elemTy !== null ? { elemTy } : undefined);
   },
-  /** for 遍历：Vec 取切片视图（元素位置随视图失效）、str/String 取 str 视图；定长数组与视图原样 */
+  /** for 遍历：Vec 取切片视图（元素位置随视图失效）、str/String 取 str 视图；mut []T 降级为只读冻结子视图；定长数组与只读视图原样 */
   iterView(rt: Runtime, place: Value, site: string): Value {
     const base = rt.deref(rt.val(place, site), site);
     if (base !== null && typeof base === "object" && "k" in base && base.k === "vec") return rt.asSlice(place, site);
     if (base !== null && typeof base === "object" && "k" in base && base.k === "str") return rt.asStr(place, site);
+    if (base !== null && typeof base === "object" && "k" in base && base.k === "view" && base.sb === null && base.mutable === true) {
+      return rt.demote(place, site, false);
+    }
     return place;
   },
   /** J7：切片/数组形参的元素字典按首元素猜类型；空容器无元素可取，退化为 hint/未知字典 */
@@ -276,6 +289,7 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
   const scopeDepth0 = rt.depth;
   const tempMark0 = rt.tmark();
   const stackMark0 = rt.stackMark();
+  const exclMark0 = rt.exclWatermark();
   rt.beginGcDomain();
   rt.profBeginTest(name, tempMark0);
 
@@ -352,6 +366,14 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
               if (leaks.length > 0) {
                 return finish({ name, kind: "leak", detail: `故障拆除后泄漏：${leaks.map((l) => l.message).join("; ")}` });
               }
+              const exclLeaks = rt.leakedExclusiveTags(exclMark0);
+              if (exclLeaks > 0) {
+                return finish({
+                  name,
+                  kind: "leak",
+                  detail: `故障拆除后存在 ${exclLeaks} 个未释放独占借用标签：${rt.describeLeakedExclusiveTags(exclMark0)}`,
+                });
+              }
             }
           }
           return finish({ name, kind: "fault", detail: afterStep1.message, fault: afterStep1.fault });
@@ -404,6 +426,14 @@ function runOneInner(ld: Loaded, name: string, fn: () => Value): TestOutcome {
     }
     const leaks = rt.leaks(mark);
     if (leaks.length > 0) return finish({ name, kind: "leak", detail: leaks.map((l) => l.message).join("; ") });
+    const exclLeaks = rt.leakedExclusiveTags(exclMark0);
+    if (exclLeaks > 0) {
+      return finish({
+        name,
+        kind: "leak",
+        detail: `域结束时存在 ${exclLeaks} 个未释放独占借用标签：${rt.describeLeakedExclusiveTags(exclMark0)}`,
+      });
+    }
     return finish({ name, kind: "pass", detail: "" });
   } finally {
     // FC-PROF-3：未归类的内部异常经 classifyException 重抛时，确保单次兜底清栈（不重复结算）
@@ -967,21 +997,28 @@ function driveEx(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: Te
   const outcome = runOne(ld, decl.name, () => {
     rt.enter();
     const tm = rt.tmark();
-    let built: { ownLoc: Loc | null; val: Value }[];
+    let built: { ownLoc: Loc | null; val: Value }[] = [];
     try {
-      built = decl.params.map((p) => {
+      built = [];
+      for (const p of decl.params) {
         const v = sampleValue(rt, p.type, d, 0, variant, new Map(), false, ld.allDecls, false, ld.gcLower);
         const pIdx = driverTypeIdx(rt, p.type, ld.gcLower);
         if (p.mode === "own") {
-          return pIdx > 0
-            ? { ownLoc: driverHoldTmp(rt, v, pIdx, `<驱动 own 实参 ${p.name}>`), val: undefined }
-            : { ownLoc: null, val: v };
+          built.push(
+            pIdx > 0
+              ? { ownLoc: driverHoldTmp(rt, v, pIdx, `<驱动 own 实参 ${p.name}>`), val: undefined }
+              : { ownLoc: null, val: v },
+          );
+          continue;
         }
         const cell = rt.decl(`<驱动持有 ${p.name}>`, v, true, DS);
         if (pIdx > 0) rt.gcCompLink(cell, pIdx, "stack_local", `<驱动持有 ${p.name}>`, DS);
-        return { ownLoc: null, val: rt.loc(cell, [], DS) };
-      });
+        built.push({ ownLoc: null, val: rt.loc(cell, [], DS) });
+      }
     } catch (e) {
+      for (const b of built) {
+        if (b.ownLoc === null && b.val !== undefined) rt.releaseExclTagsInValue(b.val);
+      }
       rt.tend(tm, DS);
       rt.exit(DS);
       if (e instanceof NoDriver) throw new Unrunnable(`构造不出实参：${e.message}`);
@@ -991,22 +1028,27 @@ function driveEx(ld: Loaded, decl: FnDecl, d: Decls, variant = 0): { outcome: Te
     const args: Value[] = built.map((b) => (b.ownLoc !== null ? driverTakeTmp(rt, b.ownLoc) : b.val));
     rt.tend(tm, DS);
     const r = f(...args);
-    // 调用方使用结果：观察返回值与仍由驱动持有的借出实参（own 实参已移交被调方，不再观察）
-    const rCell = rt.decl("<驱动返回值>", r, true, DS);
-    const retTyExpr: TypeExpr | null =
-      decl.ret === null
-        ? null
-        : decl.ret.error !== null
-          ? ({ kind: "TypeResult", ok: decl.ret.type, error: decl.ret.error, span: decl.ret.span } as unknown as TypeExpr)
-          : decl.ret.type;
-    const rIdx = driverTypeIdx(rt, retTyExpr, ld.gcLower);
-    if (rIdx > 0) J.compLink(rt, rCell, rIdx, "stack_local", "<驱动返回值>", DS);
-    rt.probe(r, DS);
+    // 调用方使用结果：返回值先在内层作用域观察并释放（避免返回 mut []T 挂子标签阻塞随后对 args 的观察），再观察仍由驱动持有的借出实参
+    rt.enter();
+    try {
+      const rCell = rt.decl("<驱动返回值>", r, true, DS);
+      const retTyExpr: TypeExpr | null =
+        decl.ret === null
+          ? null
+          : decl.ret.error !== null
+            ? ({ kind: "TypeResult", ok: decl.ret.type, error: decl.ret.error, span: decl.ret.span } as unknown as TypeExpr)
+            : decl.ret.type;
+      const rIdx = driverTypeIdx(rt, retTyExpr, ld.gcLower);
+      if (rIdx > 0) J.compLink(rt, rCell, rIdx, "stack_local", "<驱动返回值>", DS);
+      rt.probe(r, DS);
+      const u = rt.val(r, DS);
+      captured = u !== null && typeof u === "object" && "v" in u ? `${(u as { v: unknown }).v}` : `${u}`;
+    } finally {
+      rt.exit(DS);
+    }
     decl.params.forEach((p, i) => {
       if (p.mode !== "own") rt.probe(args[i], DS);
     });
-    const u = rt.val(r, DS);
-    captured = u !== null && typeof u === "object" && "v" in u ? `${(u as { v: unknown }).v}` : `${u}`;
     rt.exit(DS);
     return undefined;
   });

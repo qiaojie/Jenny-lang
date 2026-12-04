@@ -1,0 +1,17 @@
+// case: E0202-N148
+// spec: core/03 §3.1（P-38 微矩阵 M2）：if 分支合流产出 mut []i64 同时锁定双源 m1 与 m2，写任一分支源 m2 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad(cond: bool) -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(2)
+  val m1: mut []i64 = v1.as_mut_slice()
+  val m2: mut []i64 = v2.as_mut_slice()
+  val picked: mut []i64 = if cond { m1 } else { m2 }
+  m2[0] = 9
+  return picked[0]
+}

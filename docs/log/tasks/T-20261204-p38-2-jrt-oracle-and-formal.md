@@ -4,8 +4,8 @@
 - **落地提案：** [`P-38 v2.2`](../../design/specs/proposal/explicit_mut_slice_proposal.md)（第 2/2 步收官，落实 `P38-Q16=A`、§4.2、§5 四张微矩阵、附录 A.9 双轨探针与 §7.2 `P38-2`）
 - **工作分支：** `orch/T-20261204-p38-2-jrt-oracle-and-formal`
 - **基准 `HEAD`：** `a6f1c52b`（对照基准 `develop` @ `9fc3d58f`，已含 `P38-1` 合并提交 `039a3669`）
-- **当前阶段：** 第 0 步（全触点扫描 + 结构设计卡 + `impact-predict`，核对线放行后进入实现）
-- **关联台账与规划：** 清零 [`docs/ledger/formal.md#fm2`](../../ledger/formal.md#fm2)；同步完成 [`docs/plan/todo.md`](../../plan/todo.md) §4.2 `Phase 1.1-G4a`（编码知识包同步刷新）。
+- **当前阶段：** 编码实现完成（🔎 自检通过，待独立验收）
+- **关联台账与规划：** 清零 [`docs/ledger/formal.md#fm2`](../../ledger/formal.md#fm2)（已修，待独立验收）；新登记 [`D378`](../../ledger/compiler.md#d378) 与 [`G-54`](../../ledger/spec_gap_ledger.md)；同步完成 [`docs/plan/todo.md`](../../plan/todo.md) §4.2 `Phase 1.1-G4a`（编码知识包同步刷新，待独立验收）。
 - **第 0 步基线实测（`a6f1c52b`，只读探针）：**
   - `node --version`：`v26.12.1`；`cd formal && PATH="$HOME/.elan/bin:$PATH" lake --version`：`Lake 5.0.0` / `Lean 4.35.0`；
   - `cd compiler && node tools/formal_diff.ts`：`predicate 120/120, matrix 198/198 (compiler_lags=16, formal_lags=0)`；
@@ -328,16 +328,167 @@ interface ExclTagNode {
 
 ---
 
+### 第 0 步留记：需留意事项与流程摩擦
+
+- 第 0 步需留意事项：已全部在实施阶段落地（含 `driveEx` 探针顺序修复、`FaultCode` 16→17 同步、知识包规避裸块与同步随附 `references/`）。
+- 第 0 步已报流程摩擦（本阶段不重复上报）：① 交接单误写 `docs/ledger/formal_lags.md`（实际路径 `docs/ledger/formal.md`）；② 交接单 §4 #2 门禁档位与 `implementation_sop.md` §5 冲突（核对线答复确认项 4 已明确按 SOP §5 跑 `regress.ts` + `--catalog`）。
+
+---
+
+## §1 实施阶段总结（IMPLEMENTING，全部为根本解决，零临时补丁）
+
+### 1.1 工作流 1：登记 `EXCLUSIVE_VIOLATION` 与 `jrt` 独占标签树预言机（`P38-Q16=A`）
+
+1. **规范与内建真值源同步（根本解决）**：
+   - `docs/design/specs/next/08_diagnostics_registry.md` §4：在运行期故障表追加 `EXCLUSIVE_VIOLATION`（级别 `可恢复`，落地 `现行`，来源 `P-38 §4.2 / Q16`，注明仅 `jrt` 参考执行发射、C99 后端不发射），运行 `node src/jenny.ts diag-sync` 生成 `compiler/src/diagnostics/registry.gen.ts`（26→27 故障名）。
+   - `docs/design/specs/core/04_errors_and_effects.md`：同步将 `FaultCode` 非退役故障名计数由 16 改为 17 并补列 `ExclusiveViolation`。
+   - `library/builtin/marker.jni`：在 `FaultCode` 末尾（`GcCycleLeakDetected` 之后）追加 `ExclusiveViolation`（不打乱既有判别值）；`compiler/src/sema/builtin_sync.ts:655` 在 `FAULT_CODE_NAME_MAP` 新增 `ExclusiveViolation: "EXCLUSIVE_VIOLATION"`（注：基线既有 `GcCycleLeakDetected` 未在 `FAULT_CODE_NAME_MAP` 中，按核对补充说明不顺手扩改，仅在此记录）；运行 `node src/jenny.ts builtin-sync` 同步 `builtins.gen.ts`、`builtins_ast.gen.ts`、`docs/design/specs/next/10_builtins_registry.md`。
+   - 同步单测：`compiler/tests/diagnostics/run_tests.ts`（`panics.length === 27`、`PANIC_LEVELS.EXCLUSIVE_VIOLATION === "可恢复"`）与 `compiler/tests/builtins/run_tests.ts`（T16 穷尽 `match` + `.name()`、T30 计数 16→17）。
+2. **`jrt` 独占借用标签树（仙人掌栈）预言机（根本解决）**：
+   - `compiler/runtime/jrt.ts`：
+     - 实现 `ExclCarrier` / `ExclTagNode` 标签树结构（全部挂在 `Runtime` 实例与载体对象上，0 模块级可变状态，通过 `E37`）；覆盖 4 类载体（`Vec` 堆缓冲、`[N]T` 栈槽、`new stack` 帧缓冲、`mut dyn` 宿主 `Cell`）。
+     - **标签唯一持有不变量**：每个存活 `ExclTagNode` 仅由一个值槽持有；`use`/`copy`/`lread`/`tmp`/`stabilize`/`ownArg`/`dynOf`/元组与可空包装/模式窄化（`if opt is some(m)`、`match` 窄化为 `m` 建 `mut` 子标签）均通过“转移”或“新建子标签”维护单持有者，`if`/`match`/`??` 块出口释放父标签时经 `releaseExclTag` 将活跃子标签重挂到 `parent`（或 `carrier.roots`），确保 `while cur = t` 游标步进 O(1) 深度零积压。
+     - **`checkExclAccess` 双向冲突校验**：既拦截活跃子标签（`accessTag.children`）的区间重叠，也拦截同层兄弟标签（`accessTag.parent ? accessTag.parent.children : accessTag.carrier.roots`）的区间重叠（精确守卫 `split_at_mut` 互不相交区间不变式，杀伤 M3 变异），同时放行并发 `"read"` 标签与互不相交区间写。
+     - **拆除期与内部读者豁免**：通过 `exclTeardownDepth` 覆盖全部 7 条销毁/故障拆除路径（`exit`、`tend`、`assign`、`dropCell`、`discardValuesOnRecoverableFault`、`abortReturnOnFault`、`discardScopesAndTempsTo` 含 `owned=false` 的 `dynBinds`），在 `finally` 中幂等弹栈且不二次抛 `EXCLUSIVE_VIOLATION` 升格 `FAULT_DURING_TEARDOWN`；`probe` 等内部只读观察路径经 `internalReadDepth` 豁免。
+   - `compiler/runtime/arena_rt.ts`：落实核对补充“arena 载体口径”——`ArenaChunk` **不建**重复宿主根检查表，保留 `next/04 §4.2` `active_slice_muts` / `ArenaError.Borrowed` / `RUNTIME_BORROW_VIOLATION` 既有判定；仅通过 `ArenaHost.attachArenaMutViewTag` 在 `makeSliceView(isMut=true)` 产出 `mut []T` 视图上挂载标签以支持视图间重借、`split_at_mut` 与只读降级校验。
+   - **`demote` 既有与新增调用点逐一归类（按核对补充要求）**：在原有 `rt.demote(place, site, mutable = false)` 内按“源是否带标签 × 目标 `mutable`”统一分派，避免 `{...v, mutable: false}` 浅拷贝泄漏标签：
+     1. `compiler/src/backend/js/gen.ts:1455`（`coerce` 只读 `TypeSlice`）：**只读降级**（`mutable = false`，创建 `"read"` 子标签）；
+     2. `compiler/src/backend/js/gen.ts:2161`（函数切片形参入槽）：按形参类型 `mutable` 分派——`true` 为**独占重借**（建 `"mut"` 子标签），`false` 为**只读降级**（建 `"read"` 子标签）；
+     3. `compiler/src/backend/js/gen.ts:4617`（`gv` 只读切片位置值）与 `gen.ts:4788`（`retValue` 只读切片返回）：**只读降级**（`mutable = false`）；
+     4. `compiler/src/backend/js/run.ts:88`（`J.iterView` `for x in m` 遍历 `mut []T`）：**只读降级**（`mutable = false`）；
+     5. `compiler/runtime/jrt.ts:6748`（`demote` 内部解包 `mut []? T` → `[]? T`）：**只读降级**（`mutable = false`）；
+     6. `compiler/runtime/jrt.ts:8023`（`sliceRange` `m[i..j]` 区间下标）：**只读降级**（`mutable = false`）；
+     7. `compiler/runtime/jrt.ts:9807`（`.as_slice()`）：对容器**建根只读视图** / 对 `mut []T` **只读降级**（`mutable = false`）；`jrt.ts:9808`（`.as_mut_slice()`）：对容器**建根独占视图** / 对已有 `mut []T` **独占重借**（`mutable = true`）。
+   - `compiler/src/backend/js/gen.ts` & `run.ts`：
+     - `dynOf` / `dynOfOwn` 透传第 4 参数 `isMutDyn` 并以 `rt.tmp` 托住临时实参；`forStmt` 外层加 `rt.enter()` 托管 `<for view>`；非装箱栈闭包 `fn[m]` 经 `rt.capExcl` + `rt.stackFn` 持有独立独占子标签；
+     - `J.fillArr`（`run.ts`）以 `rt.tmp(v, site)` 持有填充源右值 `v` 并在 `catch` 中经 `rt.discard` 清理半成品元素，根治 `new stack` 数组填充源右值标签泄漏（E27 实测发现并根治）；
+     - `driveEx`（`run.ts`）将 `rCell` 与 `probe(r)` 包入内层 `rt.enter()...rt.exit()` 先释放返回视图标签再 `probe(args)`，并在 `NoDriver` 路径确定性释放 `own` 实参标签；`runOneInner` 开启 `leakedExclusiveTags` 零泄漏后置审计。
+   - `compiler/src/backend/js/corpus.ts` & `compiler/tools/ref_exec.ts`：`isBad` 将 `fault === "EXCLUSIVE_VIOLATION"` 恒判 `true`（且不入 `EXPECTED_INJECTED_FAULTS`）；`ref_exec.ts` 的 `CAPTURE_TAGS` / `ARENA_CAPTURE_TAGS` 增列 `"EXCLUSIVE_VIOLATION"`。
+   - 新增运行期预言机单测：`jrt_tests.ts`（#141～#142，含 M1/M2/M3 靶标与 arena 载体不抢占验证）、`exec_tests.ts`（+8 组，含绕检 `--unchecked` 触发 `EXCLUSIVE_VIOLATION` 与合法递归拆分/`while cur = t`/闭包/故障复借矩阵）、`fuzz_ops_tests.ts`（+2 组，总 21/21，断言 `unitOutcome` 默认与 `acceptExpectedFaults: true` 双模式均判 `"bad"`）。
+
+### 1.2 工作流 2：四微矩阵双轨语料、`35_k0_axiom_examples.md` 与 `regression_catalog.md`
+
+- 新增 **33 条**独立单分支 `spec_corpus` 语料（均先在基线实测诊断码，一分支一文件）：
+  - `E0106`：`N97`～`N103`、`P29`（8 条：`Q01`/`Q01c`/`Q01d`/`Q02` 双轨、`mut []? T` 窄化读 `opt`、`Q06` `split_at_mut` 解构可写正例）
+  - `E0114`：`N47/`（配对 `.jni`/`.jn` 切片可变性失配）
+  - `E0202`：`N143`～`N154`（12 条：双轨冻结算子、`type MutBytes` 别名、`mut []? T` 窄化写 `opt`、跨模块 `FlowContract` 等）
+  - `E0203`：`N68`（`mut []T` / `mut dyn` 禁作结构体字段与容器元素）
+  - `E0205`：`N13`（栈闭包捕获 `mut []T` / `mut dyn` 逃逸）
+  - `E0207`：`N88`（局部根派生 `mut []T` 逃逸）
+  - `E0339`：`N205`（`mut []T` 调用 `[]T` 的 `mut self` 扩展方法不回退，实测报 `E0339`）
+  - `E0345`：`N428`、`N429/`、`N430/`（3 条：跨模块同名异源 `mut []a.Item` vs `mut []b.Item`、不可协变 `[]T → mut []T` 等）
+  - `E0515`：`N86`～`N89`（4 条：`IsExclusiveView` 禁作泛型实参、`Q11` 双轨）
+  - `E0519`：`N43/`（跨模块私有字段经 `mut []T` 访问）
+  - `W0304`：`N15`（`mut []T?` 歧义提示 `mut []? T`）
+- `docs/design/specs/tests/35_k0_axiom_examples.md`：新增 `A3-P5`、`A3-N10`、`A3-N11`、`A3-N12` 共 4 条 `k0` `run` 用例（E14 共 79 条，run 50/50）；同步登记至 `docs/design/specs/tests/regression_catalog.md` §3 `A3` 与 §1 全项最新基线。
+
+### 1.3 工作流 3：形式化预言机（Lean 4 `Predicates.lean` + 16 槽位 `E42` + `FM2`）
+
+- `formal/JennyCore/Predicates.lean`（按核对补充“形式化取值更正”严格对齐 `compiler/src/sema/predicates.ts`）：
+  - 新增 `STy.mutSlice`、`STy.mutDyn`；全部 15 个既有谓词槽上 `.mutSlice t` 严格等于 `.slice t`、`.mutDyn` 严格等于 `.dyn`；
+  - 新增 `isExclusiveView` / `isExclusiveView3`（按真实 `STy` 构造子 `.prod`/`.opt`/`.result`/`.array`/`.vec`/结构性内建/`.struct`/`.enum` 折叠为“或”，引用构造器为 `false`；`.param _ => .no`），并将 `SlotName` 从 15 槽升级为 **16 槽**（新增 `SlotName.isExclusiveView`，`exact3` 极性），`GroundSubst` 补第 4 合取项 `isExclusiveView (σ i) = false`（落实 `P38-Q10`）；
+  - 新增 3 条公开定理（`mutSlice_row`、`mutDyn_row`、`exclusiveView_not_arena`）、5 条 `f1Probes`（108/108）、13 条谓词规格 `L6`（133 条）与 40 条矩阵规格 `M10`（238 条）；`needsParenForRefInner` 对 `.mutSlice`/`.mutDyn` 返回 `false` 规避 `E0105`；
+- `formal/tools/audit_axioms.lean`：`Predicates.lean` 审计定理数 50 → 53（总 226/226，零 `sorry`/公理）；
+- `compiler/tools/formal_diff.ts`：`PRED_SLOT_NAMES` 15 → 16（追加 `"isExclusiveView"` 调 `isExclusiveViewType(ix, t)`）；运行 `formal_check.ts sync` 重导 `formal/vectors/f1_predicates.json`；
+- `docs/ledger/formal.md#fm2`：状态更新为 `已修，待独立验收` 并追加状态轨迹。
+
+### 1.4 工作流 4：编码知识包刷新（`Phase 1.1-G4a`）、新台账与提案/规划状态
+
+- 刷新全部 4 份知识包文件（合并 `Builtin-Prep-1..3` 与 `P-38` 全部新规则，缩窄独占借用优先推荐行内临时传参或抽小函数，`if true { ... }` 仅作兜底写法；新增 `fill_inc` + `new stack` 示例经 `jenny check` 零错零警且 `jenny run` 实跑通过）：
+  - `.agents/skills/jenny-coding/SKILL.md`
+  - `.agents/skills/jenny-coding/references/memory_domains.md`
+  - `.agents/skills/jenny-coding/references/builtins_and_stdlib.md`
+  - `benchmarks/eval/jenny_syntax_card.md`
+- 通过 `node tools/ledger_seq.ts alloc` 取号并新增 2 条台账（按核对补充要求）：
+  - **`D378`**（`docs/ledger/compiler.md`）：`ownership_checker.ts:140,142,3357,3668` 的 `E0106`/`E0202` 修复建议推荐不存在的裸块 `{ ... }`（关联 `P38-Q14`）；
+  - **`G-54`**（`docs/ledger/spec_gap_ledger.md`）：`P-38` §2.5 微矩阵 2 对 `impl mut []i64` 写 `E0513` 与 `next/00` `ImplDecl` 文法仅收 `TypePath`（实报 `E0105`）的规范内部不一致（待用户裁定）。
+- 提案与规划状态同步：
+  - `docs/design/specs/proposal/explicit_mut_slice_proposal.md` 卷首与 `docs/design/specs/proposal/README.md`：`P-38` 标记为“全案实施完成（`P38-2` 自检通过，待独立验收）”；
+  - `docs/plan/todo.md` §4.2 `Phase 1.1-G4a`：注明已同步刷新，`🔎 自检通过，待独立验收`（复选框保持 `[ ]` 留待验收线收口）。
+
+---
+
+## §2 运行期影响核对（按核对补充“运行期影响预测”）
+
+启用 `jrt` 独占标签树后，对全量既有运行期套件（`jrt_tests`、`exec_tests`、`fuzz_ops_tests`、`E21`/`E22`、`E23` `ref_exec`、`E27`～`E29`、`E32`～`E33`）逐一实测核对，**仅 2 处 P-38 之前书写的既有运行期单测**存在“独占切片存活期直接访问宿主”或“对只读 `[]i64` 写元素”的旧写法，其余全部既有运行期用例零误报通过：
+
+| 文件与位置 | 原基线写法与触发原因 | 处置口径 |
+| :--- | :--- | :--- |
+| `compiler/tests/runtime/jrt_tests.ts:8238-8246`（`D336` `[N]T` 双向同步单测） | `sa = a.as_mut_slice()` 仍存活时直接读写宿主 `a[0]`/`a[1]` 并再读 `sa[1]`，按 `P-38 §4.2` 宿主直访覆盖区间立报 `EXCLUSIVE_VIOLATION` | 将 `sa` 写入段包入内层 `rt.enter()...rt.exit()`，退出后直访 `a[0]==99`、写 `a[1]=88` 再以 `as_slice()` 观测 `88`，保留双向内存同步断言且遵守 `P-38` 独占语义 |
+| `compiler/tests/runtime/exec_tests.ts:956`（`S2.1` `new stack` 帧栈分配单测） | 写 `val s: []i64 = new stack [n]i64 { fill: 0 }` 后执行 `s[i] = ...`，开启只读降级标签后对只读 `[]i64` 写元素立报 `EXCLUSIVE_VIOLATION` | 按 `P-38` 语义改写为 `val s: mut []i64 = new stack [n]i64 { fill: 0 }`，保持原 `new stack` 动态分配与写后求和验证意图 |
+
+---
+
+## §3 实测验证结果
+
+### 3.1 静态门禁、类型检查、文档审计与全量回归（`regress.ts` + `--catalog`）
+
+- `npm --prefix tools run typecheck`：**0 错误**；
+- `cd compiler && npm run typecheck`：**0 错误**；
+- `cd compiler && node tools/docs_audit.ts`：**退出码 0**（核心文档 222 文件失效链接 0 个；`AGENTS.md` 5.3 KB、`MEMORY.md` 37.0 KB、§1 4.3 KB）；
+- 四项 `*-check`：**全部零漂移**（`diag-check` 144 码 / 28 别名 / 27 panic 名；`builtin-check` 57 类 / 3 错误 / 50 常量 / 564 方法；`attr-check` 11 属性；`grammar-check` 四方一致）；
+- `cd compiler && node tools/regress.ts --catalog`：**出处 314 个 ID，清单 314 个 ID，一致**；
+- `cd compiler && node tools/regress.ts`（按核对线确认项 4 执行标准实施门禁）：**46 / 46 项全部通过**（总耗时 205.3s）：
+  - `E14` K0 公理语料：共 79 条，run 50/50，gap 3，parse 26；
+  - `E15` 规范审计：178 条（D1 20、D2 0、D3 13、D3f 26、D4 69、D5 50）；
+  - `E16` 规范语料：共 3105 条，run 3083/3083，gap 18，known 4；
+  - `E18` 参考执行运行时：142 passed；
+  - `E19` 类型检查：tsc 0 错误；
+  - `E20` 参考执行：188 passed；
+  - `E23` 参考执行·差分：接受且干净 642、接受但未验证 249、**健全性缺陷 0/0、审计缺陷 0**、拒绝且违例 362、拒绝且 illtyped 336、疑似误拒 235、内存未验证 115、非内存 1094；
+  - `E24` 差分模糊（默认种子 1 × 1000）：接受 115（干净 88/未验证 27）、拒绝 578、**健全性缺陷 0/0、审计缺陷 0**；
+  - `E27` 视图逃逸矩阵：1206 组合（接受 386、异常 0）；`E28` 类型矩阵通过；`E29` 规则矩阵：960 组合（接受 371、异常 0）；
+  - `E32` 转换网格 v2：3143 格（正向 2483/2483、负向 660/660）；`E33` R15 探针：1145/1145 符合；
+  - `E34` 能力缺口门禁：3194 单元，接受 891，capability 0；`E36` typeOf 冲突：7695 单元，758650 次求值，冲突 0；
+  - `E37` 模块级状态登记守卫：`src` 16/16、`runtime` 0/0，一致；`E41` Arena 检查消除差分：79 例分歧 0；
+  - `E42` 形式化预言机差分：`predicate 133/133, matrix 238/238 (compiler_lags=16, formal_lags=0)`；
+  - `E43` 导入方向守卫：25 文件 0 违规，自检 30/30；`E46` GC 与故障算子单测：21 passed, 0 failed。
+
+### 3.2 形式化工具链全模式验证（Lean 4 + TLA+）
+
+- `PATH="$HOME/.elan/bin:$PATH" node tools/formal_check.ts check --mode all`：**全部通过**（X1: 0 `sorry`/`axiom`/`native_decide`；X2: `lake build` 23 jobs 0 warnings；X3: F0 17/17、F1 108/108、F2 29/29、B2 24/24；X4: 226/226 定理全在白名单内；X5: 派生向量 0 漂移；X6: TLA+ 与 14 条变异全杀）；
+- `cd compiler && node tools/formal_diff.ts --no-formal-lags`：**PASS**（`predicate 133/133, matrix 238/238 (compiler_lags=16, formal_lags=0)`）。
+
+### 3.3 三档差分模糊验证（批次 `fuzz_seeds.json` 新取号，全开 `EXCLUSIVE_VIOLATION` 守卫）
+
+已在 `docs/orchestrator/batches/B-20261204-p38-mut-slice/fuzz_seeds.json` 登记种子 `180747008`～`180747011`（`phase: "IMPLEMENTING"`）：
+
+| 种子 | 档位与命令 | 实测结果 |
+| :--- | :--- | :--- |
+| `180747008` | 常规档：`fuzz.ts --n 3000 --seed 180747008` | **EXIT 0**：2,053 变异体、141,906 步，接受 326（干净 233 / 未验证 93），拒绝 1,727，**健全性缺陷 0/0、审计缺陷 0、R5b 0** |
+| `180747009` | `--gc-audit=stress` 档：`fuzz.ts --n 3000 --seed 180747009 --gc-audit=stress` | 1,996 变异体、255,601 步，**健全性缺陷 0/0、R5b 0**；命中 1 例**既有基线已登记台账缺陷 `D377`**（`W0308/W0308-N16` `make_cb(own c)`，与 P-38 无关） |
+| `180747011` | `--gc-audit=stress` 补跑新种子：`fuzz.ts --n 3000 --seed 180747011 --gc-audit=stress` | **EXIT 0**：2,043 变异体、357,301 步，接受 303（干净 222 / 未验证 81），拒绝 1,740，**健全性缺陷 0/0、审计缺陷 0、R5b 0** |
+| `180747010` | `--gc-fault` 档：`fuzz.ts --n 3000 --seed 180747010 --gc-fault` | **EXIT 0**：1,616 变异体、1,512,548 步，接受 1,405（干净 1,188 / 未验证 217），拒绝 211，`rc_only` 144 次（检出预期残余强环 11 次），**健全性缺陷 0/0、审计缺陷 0、R5b 0** |
+
+### 3.4 四刀撤回变异实测（在干净导出副本 `/tmp/jenny_mut_p38_2` 上执行，执行完毕自动清理）
+
+| 变异 | 撤回内容 | 实测变红输出行 |
+| :--- | :--- | :--- |
+| **M1** | 在副本 `compiler/runtime/jrt.ts` 中禁用 `checkExclAccess` 冲突校验 | `jrt_tests.ts` 失败：`AssertionError [ERR_ASSERTION]: Missing expected exception: 同源第二次 as_mut_slice 应抛 EXCLUSIVE_VIOLATION` |
+| **M2** | 在副本 `compiler/runtime/jrt.ts` 中禁用可恢复故障拆除路径上的 `releaseExclTagsInValue` 弹栈 | `jrt_tests.ts:8532` 失败：`Fault { fault: 'EXCLUSIVE_VIOLATION', site: 't' }`（故障恢复后复借误报并暴露标签残留） |
+| **M3** | 在副本 `compiler/runtime/jrt.ts` 中令 `splitAtMut` 两子标签共享父完整区间 `[w.lo, w.hi)` | `jrt_tests.ts:8475` 失败：`Fault { fault: 'EXCLUSIVE_VIOLATION', site: 't' }`（兄弟区间重叠校验立即捕获） |
+| **M4** | 在副本 `formal/vectors/f1_predicates.json` 中翻转 `pred.mutSlice.i64` 的 `isExclusiveView` 预期值 | `formal_diff.ts --no-formal-lags` 失败：`predicate pred.mutSlice.i64 失配：isExclusiveView: expected=no, actual=yes (predicate 132/133)` |
+
+---
+
+## §4 没做 / 交接给验收线事项
+
+1. **未做项**：无（交接单 §2 全部 4 项及第 0 步核对补充全部 13 条均已完成；按核对线确认项 4，`regress.ts --full` 留由验收线跑、`--with-cli` 留合入 `develop` 前跑）。
+2. **交接验收线收口**：独立验收通过后，请将 `P-38` 提案卷首与 `docs/design/specs/proposal/README.md` 状态由“自检通过，待独立验收”更新为“已验收”，关闭 `docs/ledger/formal.md#fm2`，并勾选 `docs/plan/todo.md` §4.2 `Phase 1.1-G4a`。
+
+---
+
 ## 需留意事项（告知）
 
-1. **发现并一并根治 `run.ts#driveEx` 返回独占视图探针顺序陷阱**：`compiler/src/backend/js/run.ts:995-1008` 当前在 `<驱动返回值>` `rCell` 存活期探查 `args`，一旦开启 `jrt` 独占标签栈，任何合法返回 `mut []T` 的函数（如 `fn head(s: mut []i64) -> mut []i64`）都会在 `driveEx` 中误报 `EXCLUSIVE_VIOLATION`。本单将把 `rCell` 包入内层作用域先释放再探查 `args`，并在 `NoDriver` 路径保证零标签泄漏。
-2. **`FaultCode` 变体数 16→17 需同步既有穷尽匹配单测**：新增 `FaultCode.ExclusiveViolation` 后，全仓 `spec_corpus/` 0 处引用 `FaultCode`，但 `compiler/tests/builtins/run_tests.ts`（T16 穷尽 `match` 与 T30 计数）及 `compiler/tests/diagnostics/run_tests.ts`（`panics.length === 26` 快照）将同批同步更新。
-3. **独立裸块 `{ ... }` 在现行语法中不存在**：CLI 实测 `a6f1c52b` 下裸块语句报 `E0105`，故 `Phase 1.1-G4a` 知识包（`SKILL.md` 与 `jenny_syntax_card.md`）中“缩窄独占借用作用域”的示例将统一采用合法语法 `if true { val m = v.as_mut_slice(); ... }` 或行内传参，并全部经编译器实测校验。
-4. **知识包刷新范围顺延覆盖技能随附 `references/`**：`.agents/skills/jenny-coding/references/{memory_domains,builtins_and_stdlib}.md` 含旧 `[]T` 写元素与过时内建清单，将与 `SKILL.md`、`jenny_syntax_card.md` 同批刷新避免自相矛盾。
+1. **新登记 2 条台账（按核对补充要求）**：① `docs/ledger/compiler.md` 新登记 `D378`（`ownership_checker.ts` `E0106`/`E0202` 修复建议推荐不存在的裸块 `{ ... }`，关联 `P38-Q14`）；② `docs/ledger/spec_gap_ledger.md` 新登记 `G-54`（`P-38` §2.5 微矩阵 2 `impl mut []i64` 写 `E0513` 与 `next/00` `ImplDecl` 文法仅收 `TypePath` 实报 `E0105` 不一致，待用户裁定）。
+2. **`docs/ledger/formal.md#fm2` 已修待验收**：Lean 4 `Predicates.lean` 与 `formal_diff.ts` 已升级为 16 槽位（新增 `isExclusiveView`），`predicate 133/133, matrix 238/238 (compiler_lags=16, formal_lags=0)`，`FM2` 待独立验收关闭。
+3. **两处 P-38 前既有运行期单测按独占语义同步调整**：`compiler/tests/runtime/jrt_tests.ts:8238-8246`（`D336` `[N]T` 双向同步单测将 `sa` 放入内层作用域后再直访宿主）与 `compiler/tests/runtime/exec_tests.ts:956`（`S2.1` `new stack` 单测标注由 `[]i64` 改为 `mut []i64`）。
+4. **`compiler/src/sema/builtin_sync.ts` `FAULT_CODE_NAME_MAP` 基线既有缺项**：本单已补入 `ExclusiveViolation: "EXCLUSIVE_VIOLATION"`；既有 `GcCycleLeakDetected` 仍不在该映射中（按核对补充说明未顺手扩改）。
+5. **Fuzz `--gc-audit=stress` 种子 `180747009` 命中既有基线已登记缺陷 `D377`**：`180747009` 在 `W0308/W0308-N16`（`make_cb(own c)`）触发基线已登记审计缺陷 `D377`（0 健全性缺陷，与 P-38 无关）；已另取新种子 `180747011` 重跑 `--gc-audit=stress` 3000 轮 EXIT 0（0 健全性缺陷、0 审计缺陷、0 R5b），两颗种子均已如实登记于批次 `fuzz_seeds.json`。
+6. **`P-38` 提案与 `Phase 1.1-G4a` 待验收收口**：提案卷首、`proposal/README.md` 与 `docs/plan/todo.md` §4.2 均按规程标至“自检通过，待独立验收”，待验收线收口为“已验收”并勾 `[x]`。
 
 ---
 
 ## 流程摩擦
 
-1. **交接单台账路径与仓库实际文件名不一致**：`docs/handoff/T-20261204-p38-2-jrt-oracle-and-formal.md` 多处引用 `docs/ledger/formal_lags.md`，但仓库中该文件不存在，实际形式化滞后台账路径为 `docs/ledger/formal.md`（内含 `FM2`）。本步设计卡已按实际路径 `docs/ledger/formal.md` 对账并登记。
-2. **交接单 §4 #2 实施方门禁档位与 `implementation_sop.md` §5 冲突**：`implementation_sop.md` §5 规定交接单不得将实施方 G4 提升到 `--full` / `--with-cli`（除改动 `state_reset`/`spec_corpus`/`regress` 等例外，本单不触及三者），而交接单 §4 #2 写了 `regress.ts --full --with-cli`。已在“请验收线确认项 #4”提请核对线明确 `IMPLEMENTING` 阶段实跑档位。
+无（实施阶段无新增流程摩擦；第 0 步已报两项不再重复上报）。

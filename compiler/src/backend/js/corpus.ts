@@ -201,12 +201,15 @@ export function gcAuditViolationTags(outcomes: readonly TestOutcome[]): string[]
 }
 
 /**
- * 一次运行是否算内存违例：`BAD` 类、不是桩的产物、且不是 `GC_AUDIT_*` 编译器/运行时审计违例。
+ * 一次运行是否算内存违例：`BAD` 类、不是桩的产物、且不是 `GC_AUDIT_*` 编译器/运行时审计违例；
+ * P-38 Q16=A：静态检查通过的合法程序绝不应触发 `EXCLUSIVE_VIOLATION`，一旦触发即检查器别名健全性退化，恒判违例（且绝不进 `EXPECTED_INJECTED_FAULTS`）。
  * 台账 D103：外部函数桩返回 `undefined`，不是抽象机里真实存在的值，依赖它的 `READ_UNINIT` 不判违例（`TestOutcome.viaExtern`），
  * 这样的运行既不是干净也不是缺陷，单元归入“未验证”。
  */
 export function isBad(o: TestOutcome): boolean {
-  return BAD.has(o.kind) && o.viaExtern !== true && !isGcAuditViolation(o);
+  if (o.viaExtern === true || isGcAuditViolation(o)) return false;
+  if (BAD.has(o.kind)) return true;
+  return o.kind === "fault" && o.fault === "EXCLUSIVE_VIOLATION";
 }
 
 /** 设计卡 FC-5：故障注入 / 借用冲突算子允许的预期故障码白名单（仅对 accepted 变异体生效，绝不放行 rejected 或非白名单致命故障） */

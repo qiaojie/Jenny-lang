@@ -53,6 +53,30 @@
       "task_id": "T-20261204-p38-1-mut-slice-core",
       "phase": "ACCEPTING",
       "allocated_at": "2026-12-04T04:13:52.241Z"
+    },
+    {
+      "seed": 180747008,
+      "task_id": "T-20261204-p38-2-jrt-oracle-and-formal",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T14:42:00+09:00"
+    },
+    {
+      "seed": 180747009,
+      "task_id": "T-20261204-p38-2-jrt-oracle-and-formal",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T14:42:00+09:00"
+    },
+    {
+      "seed": 180747010,
+      "task_id": "T-20261204-p38-2-jrt-oracle-and-formal",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T14:42:00+09:00"
+    },
+    {
+      "seed": 180747011,
+      "task_id": "T-20261204-p38-2-jrt-oracle-and-formal",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T14:43:00+09:00"
     }
   ]
 }

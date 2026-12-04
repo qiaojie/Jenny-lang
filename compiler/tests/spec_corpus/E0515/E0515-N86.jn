@@ -1,0 +1,21 @@
+// case: E0515-N86
+// spec: core/01 §1.4、next/01 §4.3（P-38 / A.9 探针 Q02 mut []T 轨）：经泛型高阶函数 twice(both, m) 传 mut []i64 违反 ¬IsExclusiveView 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn twice<T>(f: fn(T, T) -> void, x: T) -> void {
+  f(x, x)
+}
+
+fn both(a: mut []i64, b: mut []i64) -> void {
+  a[0] = 1
+  b[0] = 2
+}
+
+fn bad() -> void {
+  var v: Vec<i64> = Vec.new()
+  v.push(0)
+  val m: mut []i64 = v.as_mut_slice()
+  twice(both, m)
+}

@@ -22,7 +22,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -45,7 +46,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -68,7 +70,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -91,7 +94,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -114,7 +118,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -137,7 +142,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -160,7 +166,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -183,7 +190,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -206,7 +214,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -229,7 +238,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -252,7 +262,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -275,7 +286,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -298,7 +310,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -321,7 +334,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -344,7 +358,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -367,7 +382,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -390,7 +406,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -413,7 +430,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -436,7 +454,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -459,7 +478,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -482,7 +502,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -505,7 +526,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -528,7 +550,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -551,7 +574,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -574,7 +598,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -597,7 +622,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -620,7 +646,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -643,7 +670,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -666,7 +694,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -689,7 +718,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -712,7 +742,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -735,7 +766,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -758,7 +790,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -781,7 +814,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -804,7 +838,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -827,7 +862,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -850,7 +886,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -873,7 +910,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -896,7 +934,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -919,7 +958,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -942,7 +982,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -965,7 +1006,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -988,7 +1030,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1011,7 +1054,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1034,7 +1078,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1057,7 +1102,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1080,7 +1126,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1103,7 +1150,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1126,7 +1174,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1149,7 +1198,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1172,7 +1222,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1195,7 +1246,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1218,7 +1270,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1241,7 +1294,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1264,7 +1318,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1287,7 +1342,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1310,7 +1366,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1333,7 +1390,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1356,7 +1414,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1379,7 +1438,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1402,7 +1462,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1425,7 +1486,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1448,7 +1510,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1471,7 +1534,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1494,7 +1558,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1517,7 +1582,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1540,7 +1606,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1563,7 +1630,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1586,7 +1654,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1609,7 +1678,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1632,7 +1702,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1655,7 +1726,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1678,7 +1750,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1701,7 +1774,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1724,7 +1798,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1747,7 +1822,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1770,7 +1846,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1793,7 +1870,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1816,7 +1894,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1839,7 +1918,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1862,7 +1942,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1885,7 +1966,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1908,7 +1990,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1931,7 +2014,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1954,7 +2038,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -1977,7 +2062,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2000,7 +2086,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2023,7 +2110,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2046,7 +2134,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2069,7 +2158,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2092,7 +2182,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2115,7 +2206,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2138,7 +2230,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2161,7 +2254,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2184,7 +2278,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2207,7 +2302,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2230,7 +2326,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2253,7 +2350,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2276,7 +2374,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2299,7 +2398,8 @@
         "nonView": "no",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2322,7 +2422,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2345,7 +2446,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2368,7 +2470,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2391,7 +2494,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2414,7 +2518,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2437,7 +2542,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2460,7 +2566,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2483,7 +2590,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2506,7 +2614,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "deferred",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2529,7 +2638,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2552,7 +2662,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2575,7 +2686,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2598,7 +2710,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2621,7 +2734,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2644,7 +2758,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2667,7 +2782,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2690,7 +2806,8 @@
         "nonView": "deferred",
         "nonViewStrict": "no",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2713,7 +2830,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "no",
-        "boxableStrict": "no"
+        "boxableStrict": "no",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2736,7 +2854,8 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
       }
     },
     {
@@ -2759,7 +2878,320 @@
         "nonView": "yes",
         "nonViewStrict": "yes",
         "boxable": "yes",
-        "boxableStrict": "yes"
+        "boxableStrict": "yes",
+        "isExclusiveView": "no"
+      }
+    },
+    {
+      "id": "pred.mutSlice.i64",
+      "sty": "JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "mut []i64",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.mutSlice.string",
+      "sty": "JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.string)",
+      "jennyType": "mut []String",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.mutSlice.borrow",
+      "sty": "JennyCore.Predicates.STy.mutSlice\n  (JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "mut [](borrow i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.mutSlice.gc",
+      "sty": "JennyCore.Predicates.STy.mutSlice\n  (JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "mut [](gc i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.mutDyn",
+      "sty": "JennyCore.Predicates.STy.mutDyn",
+      "jennyType": "mut dyn P",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.opt.mutSlice.i64",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(mut []i64)?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.opt.mutDyn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "(mut dyn P)?",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.prod.i64.mutSlice",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(i64, mut []i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.prod.i64.mutDyn",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))\n  (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "(i64, mut dyn P)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "yes",
+        "domainBound": "yes",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "yes",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.result.mutSlice.err",
+      "sty": "JennyCore.Predicates.STy.result\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))\n  (JennyCore.Predicates.STy.enum [] (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "mut []i64 ! Err",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.array.mutSlice",
+      "sty": "JennyCore.Predicates.STy.array\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "[2](mut []i64)",
+      "typeParams": [],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "no",
+        "domainBound": "no",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "no",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.open.mutSlice.bare",
+      "sty": "JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.param 0)",
+      "jennyType": "mut []T",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "no",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
+      }
+    },
+    {
+      "id": "pred.open.prod.bare.mutSlice",
+      "sty": "JennyCore.Predicates.STy.prod\n  (JennyCore.Predicates.STy.param 0)\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(T, mut []i64)",
+      "typeParams": ["T"],
+      "predicates": {
+        "isView": "yes",
+        "treeOnly": "deferred",
+        "domainBound": "deferred",
+        "arenaStorable": "no",
+        "mayContainStrongGc": "deferred",
+        "needsDrop": "yes",
+        "send": "no",
+        "sync": "no",
+        "trivialCopy": "no",
+        "uniqueMove": "no",
+        "sharedValue": "no",
+        "nonView": "no",
+        "nonViewStrict": "no",
+        "boxable": "no",
+        "boxableStrict": "no",
+        "isExclusiveView": "yes"
       }
     }
   ],
@@ -4348,6 +4780,326 @@
       "typeParams": ["T: NonView"],
       "phase": "source",
       "expectedDiags": []
+    },
+    {
+      "id": "mat.p38.field.mutSlice",
+      "sty": "JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64))",
+      "jennyType": "mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.field.mutDyn",
+      "sty": "JennyCore.Predicates.STy.mutDyn",
+      "jennyType": "mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.opt.mutSlice",
+      "sty": "JennyCore.Predicates.STy.opt\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "(mut []i64)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.opt.mutDyn",
+      "sty": "JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "(mut dyn P)?",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.p38.heap.mutSlice",
+      "sty": "JennyCore.Predicates.STy.heap\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.heapOpt.mutSlice",
+      "sty": "JennyCore.Predicates.STy.heapOpt\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "heap? mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.gc.mutSlice",
+      "sty": "JennyCore.Predicates.STy.gc\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.gcWeak.mutSlice",
+      "sty": "JennyCore.Predicates.STy.gcWeak\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "gc(weak) mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.handle.mutSlice",
+      "sty": "JennyCore.Predicates.STy.handle\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.handleOwn.mutSlice",
+      "sty": "JennyCore.Predicates.STy.handleOwn\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "handle(own) mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.borrow.mutSlice",
+      "sty": "JennyCore.Predicates.STy.borrow\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "borrow mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.borrowMut.mutSlice",
+      "sty": "JennyCore.Predicates.STy.borrowMut\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "borrow(mut) mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.arena.mutSlice",
+      "sty": "JennyCore.Predicates.STy.arena\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.p38.arenaMut.mutSlice",
+      "sty": "JennyCore.Predicates.STy.arenaMut\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "arena(mut) mut []i64",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0327"]
+    },
+    {
+      "id": "mat.p38.heap.mutDyn",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "heap mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.p38.gc.mutDyn",
+      "sty": "JennyCore.Predicates.STy.gc (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "gc mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": []
+    },
+    {
+      "id": "mat.p38.gcWeak.mutDyn",
+      "sty": "JennyCore.Predicates.STy.gcWeak (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "gc(weak) mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.p38.handle.mutDyn",
+      "sty": "JennyCore.Predicates.STy.handle (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "handle mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.handleOwn.mutDyn",
+      "sty": "JennyCore.Predicates.STy.handleOwn (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "handle(own) mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.borrow.mutDyn",
+      "sty": "JennyCore.Predicates.STy.borrow (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "borrow mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.borrowMut.mutDyn",
+      "sty": "JennyCore.Predicates.STy.borrowMut (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "borrow(mut) mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203"]
+    },
+    {
+      "id": "mat.p38.arena.mutDyn",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "arena mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.p38.arenaMut.mutDyn",
+      "sty": "JennyCore.Predicates.STy.arenaMut (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "arena(mut) mut dyn P",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0304"]
+    },
+    {
+      "id": "mat.p38.heap.opt.mutDyn",
+      "sty": "JennyCore.Predicates.STy.heap (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.mutDyn))",
+      "jennyType": "heap ((mut dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0302"]
+    },
+    {
+      "id": "mat.p38.arena.opt.mutDyn",
+      "sty": "JennyCore.Predicates.STy.arena (JennyCore.Predicates.STy.opt (JennyCore.Predicates.STy.mutDyn))",
+      "jennyType": "arena ((mut dyn P)?)",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0302", "E0327"]
+    },
+    {
+      "id": "mat.p38.vec.mutSlice",
+      "sty": "JennyCore.Predicates.STy.vec\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "Vec<mut []i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.p38.vec.mutDyn",
+      "sty": "JennyCore.Predicates.STy.vec (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "Vec<mut dyn P>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.p38.plainS.mutSlice",
+      "sty": "JennyCore.Predicates.STy.struct\n  []\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "PlainS<mut []i64>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.p38.plainS.mutDyn",
+      "sty": "JennyCore.Predicates.STy.struct [] (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "PlainS<mut dyn P>",
+      "typeParams": [],
+      "phase": "source",
+      "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.opt.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  2\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasOpt<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0203", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.opt.mutDyn",
+      "sty": "JennyCore.Predicates.STy.alias1 2 (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "AliasOpt<mut dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0203", "E0305", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.heap.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  1\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasHeap<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.heap.mutDyn",
+      "sty": "JennyCore.Predicates.STy.alias1 1 (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "AliasHeap<mut dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0515"]
+    },
+    {
+      "id": "mat.p38.inst.arena1.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  3\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasArena1<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.arenaMut1.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  4\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasArenaMut1<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.arena1.mutDyn",
+      "sty": "JennyCore.Predicates.STy.alias1 3 (JennyCore.Predicates.STy.mutDyn)",
+      "jennyType": "AliasArena1<mut dyn P>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.arenaSlice1.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  5\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasArenaSlice1<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0327", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.wrap.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  0\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasWrap<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.borrow1.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  6\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasBorrow1<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305", "E0515"]
+    },
+    {
+      "id": "mat.p38.inst.gcWeak1.mutSlice",
+      "sty": "JennyCore.Predicates.STy.alias1\n  7\n  (JennyCore.Predicates.STy.mutSlice (JennyCore.Predicates.STy.scalar (JennyCore.Predicates.Scalar.i64)))",
+      "jennyType": "AliasGcWeak1<mut []i64>",
+      "typeParams": [],
+      "phase": "inst",
+      "expectedDiags": ["E0305", "E0515"]
     }
   ]
 }

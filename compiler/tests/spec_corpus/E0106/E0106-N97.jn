@@ -1,0 +1,15 @@
+// case: E0106-N97
+// spec: core/03 §3.1（P-38 / A.9 探针 Q01 mut []T 轨）：子独占视图 m2 = m 存活期只读降级 r = m 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val m2: mut []i64 = m
+  val r: []i64 = m
+  m2[0] = 9
+  return r[0]
+}

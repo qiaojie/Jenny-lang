@@ -1,0 +1,18 @@
+// case: E0515-N88
+// spec: core/01 §1.4、next/01 §4.3（P-38 / A.9 探针 Q13 mut dyn 轨）：泛型 dup<U: TrivialCopy>(x: U) -> (U, U) 代入 mut dyn 违反 ¬IsExclusiveView 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+trait Tm {
+  fn read(self) -> i64
+}
+
+fn dup<U: TrivialCopy>(x: U) -> (U, U) {
+  return (x, x)
+}
+
+fn bad(d: mut dyn Tm) -> i64 {
+  val (a, b) = dup(d)
+  return a.read() + b.read()
+}

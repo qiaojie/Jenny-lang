@@ -1,0 +1,11 @@
+// case: E0203-N68
+// spec: core/01 §1.4、next/00 §1.7.1（P-38 微矩阵 M4）：type MutBytes = mut []u8 穿透至 heap MutBytes 报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+type MutBytes = mut []u8
+
+fn bad(p: heap MutBytes) -> isize {
+  return p.len()
+}

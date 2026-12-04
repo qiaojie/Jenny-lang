@@ -88,3 +88,19 @@
 - 【规范触点补漏】core/04_errors_and_effects.md 约第 494 行写着“全部 16 个非退役故障名……FaultCode（逐个列名）”，新增 ExclusiveViolation 时同批改成 17 并补上列名；FaultCode 变体追加在末尾（GcCycleLeakDetected 之后），不打乱既有判别值。next/08 §4 新行的来源列写 P-38 §4.2 / Q16，并注明这是 jrt 参考执行的预言机故障、C99 后端不发射，级别按交接单定为可恢复（与 RUNTIME_BORROW_VIOLATION 同级）。顺带核对 builtin_sync.ts 的 FAULT_CODE_NAME_MAP（现有 15 项，未含 GcCycleLeakDetected），新增项要映射进去，既有缺项只在日志里说明，不顺手扩改。
 - 【知识包与登记】文法里没有块语句，缩窄独占借用优先教“行内临时值传参”（如 sort(v.as_mut_slice())）或“抽成小函数”，`if true { … }` 只作为兜底写法提及，不当成惯用法推广。登记两条台账：①编译器 E0106/E0202 的修复建议推荐不存在的裸块 `{ ... }`（ai_friction 或 compiler 台账，关联 P38-Q14）；②提案微矩阵 2 的 E0513 与 next/00 ImplDecl 文法不一致（待用户裁定的规范缺口）。
 - 【运行期影响预测】impact-predict 只覆盖静态诊断。日志里另列运行期预期变化：在 jrt_tests、exec_tests、fuzz_ops_tests 以及 ref_exec --neg 的既有基线里，凡是可写视图存活时访问宿主、原本断言 STALE_REF/UAF 的用例，逐条预测是否改报 EXCLUSIVE_VIOLATION（§4.2 规定宿主访问被覆盖区间时立即报），并给出处置口径，避免进入 ACCEPTING 后才发现。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-04
+- **详细记录与实测数据：** [`docs/log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md`](../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md)
+- **完成项：**
+  1. **登记 `EXCLUSIVE_VIOLATION` 与 `jrt` 独占标签树预言机（`P38-Q16=A`）**：`next/08 §4`、`core/04`（16→17）、`library/builtin/marker.jni`（`FaultCode.ExclusiveViolation`）与 `builtin_sync.ts` 同步完成且四项 `*-check` 零漂移；`jrt.ts` / `arena_rt.ts` / `gen.ts` / `run.ts` / `corpus.ts` / `ref_exec.ts` 完整落地单持有者仙人掌栈标签树、`split_at_mut` 互不相交区间与兄弟重叠校验、只读降级读冻结、7 条销毁/故障拆除路径零泄漏豁免、`arena` 载体不抢占 `ArenaError`、`driveEx` 内层作用域释放、`J.fillArr` 临时托住源右值根治泄漏，以及 `fuzz` 健全性归类；补齐 `jrt_tests`（142）、`exec_tests`（188）、`fuzz_ops_tests`（21）。
+  2. **四张微矩阵与附录 A.9 双轨锁死**：新增 33 条单分支 `spec_corpus` 语料（E16 3105 条，run 3083/3083），更新 `35_k0_axiom_examples.md`（+4 条 `A3-P5`/`A3-N10`～`N12`，E14 79 条 run 50/50）与 `regression_catalog.md`（`--catalog` 314/314 一致）。
+  3. **形式化预言机（`E42`）同步清零**：`formal/JennyCore/Predicates.lean`、`formal/tools/audit_axioms.lean`（226/226 定理零 `sorry`/公理）、`formal/vectors/f1_predicates.json` 与 `compiler/tools/formal_diff.ts` 升级 16 槽位（新增 `isExclusiveView`），`formal_check.ts check --mode all` 全绿，`formal_diff.ts --no-formal-lags` 实测 `predicate 133/133, matrix 238/238 (compiler_lags=16, formal_lags=0)`，`docs/ledger/formal.md#fm2` 已更新为“已修，待独立验收”。
+  4. **编码知识包刷新（`Phase 1.1-G4a`）、新台账与状态同步**：刷新 `.agents/skills/jenny-coding/{SKILL.md,references/memory_domains.md,references/builtins_and_stdlib.md}` 与 `benchmarks/eval/jenny_syntax_card.md`；取号新登记 `D378`（`compiler.md`）与 `G-54`（`spec_gap_ledger.md`）；更新 `P-38` 提案卷首、`proposal/README.md` 与 `docs/plan/todo.md` §4.2 为待独立验收。
+- **核心验证结果：**
+  - `compiler` 与 `tools` `typecheck` 均 0 错误；`docs_audit.ts` 退出码 0；四项 `*-check` 零漂移；
+  - `cd compiler && node tools/regress.ts`：**46 / 46 项通过**（`--catalog` 314/314 一致）；
+  - 三档 `fuzz.ts --n 3000`（种子 `180747008` 常规、`180747011` `--gc-audit=stress`、`180747010` `--gc-fault`）均 EXIT 0，0 健全性缺陷、0 审计缺陷、0 R5b（另 `180747009` stress 命中既有基线 `D377`，0 健全性缺陷）；
+  - 导出副本四刀撤回变异 **M1～M4 全部变红**。

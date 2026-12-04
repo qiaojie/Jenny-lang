@@ -78,12 +78,13 @@ function execute(u: Unit, asts: ModuleFile[], variants = 1, gcAuditMode?: GcAudi
 // ---- S2.2-4：反例的运行级归类 -----------------------------------------------------
 
 /** 算 jrt 独立捕获后果的标签（S2.2-4 句柄口径；严禁收录任何 GC_AUDIT_*）；不在其中的违例标签单列为“其他违例” */
-const CAPTURE_TAGS: ReadonlySet<string> = new Set(["RUNTIME_BORROW_VIOLATION", "FENCE_ESCAPE", "HandleError.Invalid", "DOUBLE_DROP", "READ_MOVED", "UAF", "STALE_REF", "illtyped"]);
+const CAPTURE_TAGS: ReadonlySet<string> = new Set(["RUNTIME_BORROW_VIOLATION", "EXCLUSIVE_VIOLATION", "FENCE_ESCAPE", "HandleError.Invalid", "DOUBLE_DROP", "READ_MOVED", "UAF", "STALE_REF", "illtyped"]);
 
 /** S2.3-3 Arena 反例捕获标签（严禁收录任何 GC_AUDIT_*）：涵盖 Arena 失效/借用故障、ArenaError、以及非 ArenaStorable 入域导致的 LEAK 与内存/类型违例 */
 const ARENA_CAPTURE_TAGS: ReadonlySet<string> = new Set([
   "ARENA_STALE_ACCESS",
   "RUNTIME_BORROW_VIOLATION",
+  "EXCLUSIVE_VIOLATION",
   "BAD_LENGTH",
   "ArenaError.Invalid",
   "ArenaError.Borrowed",

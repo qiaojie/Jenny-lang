@@ -1,0 +1,19 @@
+// case: E0202-N147
+// spec: core/03 §3.1（P-38 微矩阵 M2）：if opt is some(m) 窄化 mut []? i64 块内再次窄化独占重借 opt 报 E0106 + E0202
+// expect: E0106, E0202
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  val opt: mut []? i64 = v1.as_mut_slice()
+  if opt is some(m) {
+    if opt is some(m2) {
+      m[0] = 9
+      m2[0] = 10
+      return m2[0]
+    }
+  }
+  return 0
+}

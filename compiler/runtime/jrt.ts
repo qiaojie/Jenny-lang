@@ -340,6 +340,8 @@ export class Cell {
   /** S2.6：若本单元为 Box / Handle / Vec / SlotBuf 元素载荷单元，记录其载荷描述符下标与类型字典（供 lwrite 瞬态镜像根复用） */
   gcElemTypeIdx = 0;
   gcElemTypeDicts?: readonly Value[];
+  /** P-38 Q16：mut dyn 宿主 Cell 独占借用载体（懒初始化） */
+  excl?: ExclCarrier;
   /** P37 / D336：定长数组 `[N]T` 切片视图的双向回写锚点（经切片写/swap 同步回写 `rec.f[key]`，直写数组同步刷新切片单元） */
   arrayBacking?: {
     readonly rec: Rec;
@@ -379,6 +381,8 @@ export interface Rec {
   readonly elemTy?: string | null;
   /** P37 / D336：定长数组 `[N]T` 共享切片代理单元表（不随 `copy()` 复制，保证各切片与原数组双向实时同步） */
   elemCells?: Cell[];
+  /** P-38 Q16：定长数组 `[N]T` 独占借用载体（懒初始化） */
+  excl?: ExclCarrier;
 }
 export interface EnumV {
   readonly k: "enum";
@@ -405,6 +409,28 @@ export interface Box {
 export interface Buf {
   readonly res: Res;
   readonly cells: Cell[];
+  /** P-38 Q16：Vec / new stack 缓冲独占借用载体（懒初始化） */
+  excl?: ExclCarrier;
+}
+
+/** P-38 Q16：独占借用标签树载体（仙人掌栈根表，仅挂在具体缓冲/数组/Cell 上，零模块级状态） */
+export interface ExclCarrier {
+  readonly kind: "buf" | "rec" | "cell";
+  roots: ExclTagNode[];
+}
+
+/** P-38 Q16：独占借用标签树节点（单一持有者不变量：每个存活标签恰由一个值槽持有，释放时将存活子标签重挂父节点） */
+export interface ExclTagNode {
+  readonly id: number;
+  readonly carrier: ExclCarrier;
+  readonly kind: "mut" | "read";
+  readonly lo: number;
+  readonly hi: number;
+  readonly wholeCarrier: boolean;
+  parent: ExclTagNode | null;
+  children: ExclTagNode[];
+  alive: boolean;
+  readonly site: string;
 }
 /** Vec 头：内联值，buf 随重新分配改指 */
 export interface VecV {
@@ -455,6 +481,8 @@ export interface View {
   readonly arenaBase?: number;
   /** 切片元素类型字典（`[]i64` / `mut []i64` 擦成 dyn 时用来匹配 impl） */
   dicts?: readonly Value[];
+  /** P-38 Q16：独占/读降级借用标签（单一持有者：由承载本 View 的槽或值唯一释放） */
+  exclTag?: ExclTagNode;
 }
 /** 位置引用：借用绑定、mut 实参、元素位置（R0 §1 Loc） */
 /**
@@ -478,6 +506,16 @@ export interface Loc {
    * 这里回指宿主的根单元，写入关口 `writeGate` 靠它找到被围栏借用的根。省略表示根就是 `cell`（命名绑定与字段路径）
    */
   readonly root?: Cell;
+  /** P-38 Q16：访问凭证标签（mut dyn 胖指针或经视图/子路径派生的元素位置携带） */
+  readonly exclTag?: ExclTagNode;
+  /** P-38 Q16：仅当 true 时本 Loc 是 exclTag 的唯一持有者（subLoc / 方法 self 借用恒剥离） */
+  readonly exclOwned?: boolean;
+  /** P-38 Q16：Vec/定长数组下标直访时的底层载体与元素区间 [exclLo, exclHi) */
+  readonly exclBuf?: Buf;
+  readonly exclRec?: Rec;
+  readonly exclLo?: number;
+  readonly exclHi?: number;
+  readonly exclWhole?: boolean;
 }
 /** `heap fn` / 栈借用守卫闭包的载荷：生成的函数体 + 环境盒（own/copy 捕获或栈闭包 gc 守卫单元） */
 export interface HfnV {
@@ -1037,6 +1075,11 @@ export interface TlsSlotForTest {
 
 export class Runtime {
   private nextId = 1;
+  /** P-38 Q16：独占借用标签树实例级状态（零模块级状态，E37 洁净） */
+  private nextExclTagId = 1;
+  private readonly activeExclTags = new Set<ExclTagNode>();
+  private internalReadDepth = 0;
+  private exclTeardownDepth = 0;
   private readonly res: Res[] = [];
   private readonly scopes: {
     cells: Cell[];
@@ -1231,6 +1274,11 @@ export class Runtime {
       coerceCellWrite: (c, v, site) => self.coerceCellWrite(c, v, site),
       coerceFieldWrite: (r, key, v, site) => self.coerceFieldWrite(r, key, v, site),
       recOfVal: (v, site) => self.recOf(v, site),
+      attachArenaMutViewTag: (view, site) => {
+        // 仅用于 get_mut() 产出的 mut []T 视图间重借/split/降级；ArenaChunk 宿主侧仍完全由 active_slice_muts 裁定
+        const carrier: ExclCarrier = { kind: "buf", roots: [] };
+        view.exclTag = self.pushExclTag(carrier, null, "mut", view.lo, view.hi, false, site);
+      },
       ...(this.prof !== null
         ? {
             onProfArenaNew: (firstChunk) => self.prof!.onArenaNew(firstChunk, firstChunk.res.id),
@@ -1809,6 +1857,338 @@ export class Runtime {
     const v = c.value;
     if (target.path.length > 0 && c.state === "alive" && isGuard(v)) return this.gateRoot(v.at);
     return c;
+  }
+
+  // =========================================================================
+  // P-38 Q16：独占借用标签树（仙人掌栈）预言机（EXCLUSIVE_VIOLATION，零模块级状态）
+  // =========================================================================
+
+  /** 独占标签水印：配合 leakedExclusiveTags 做测试域/故障拆除零泄漏审计 */
+  exclWatermark(): number {
+    return this.nextExclTagId;
+  }
+
+  /** 统计自 watermark 起仍未释放的存活独占/读降级标签数 */
+  leakedExclusiveTags(watermark = 0): number {
+    let n = 0;
+    for (const t of this.activeExclTags) {
+      if (t.alive && t.id >= watermark) n++;
+    }
+    return n;
+  }
+
+  /** 描述自 watermark 起残余的未释放独占借用标签 */
+  describeLeakedExclusiveTags(watermark = 0): string {
+    const parts: string[] = [];
+    for (const t of this.activeExclTags) {
+      if (t.alive && t.id >= watermark) {
+        const range = t.wholeCarrier ? "whole" : `[${t.lo}, ${t.hi})`;
+        parts.push(`#${t.id}(${t.kind}:${t.carrier.kind}:${range}@${t.site})`);
+      }
+    }
+    return parts.join(", ");
+  }
+
+  /** 内部读者（probe/GC/审计）或故障拆除期跳过宿主根独占校验，防止升格 FAULT_DURING_TEARDOWN */
+  private isExclCheckSuppressed(): boolean {
+    return this.internalReadDepth > 0 || this.exclTeardownDepth > 0 || this.gcDomain.teardownFaulting;
+  }
+
+  private exclIntervalsOverlap(
+    loA: number,
+    hiA: number,
+    wholeA: boolean,
+    loB: number,
+    hiB: number,
+    wholeB: boolean,
+  ): boolean {
+    if (wholeA || wholeB) return true;
+    return loA < hiB && loB < hiA;
+  }
+
+  /**
+   * 独占标签树访问校验（设计卡 §0.2）：
+   * - 失效标签（!accessTag.alive）访问立报 EXCLUSIVE_VIOLATION；
+   * - 只读降级标签（kind === "read"）上写入立报 EXCLUSIVE_VIOLATION；
+   * - 写操作与任意重叠直接子代冲突（含 mut 子重借与 read 降级冻结）；
+   * - 读操作仅与重叠 mut 直接子代冲突（允许并发 read 子代）。
+   */
+  private checkExclAccess(
+    carrier: ExclCarrier | undefined,
+    accessTag: ExclTagNode | null,
+    mode: "read" | "write",
+    lo: number,
+    hi: number,
+    wholeCarrier: boolean,
+    site: string,
+  ): void {
+    if (this.isExclCheckSuppressed()) return;
+    if (accessTag !== null) {
+      if (!accessTag.alive) {
+        throw new Fault(
+          "EXCLUSIVE_VIOLATION",
+          `经已释放的独占借用标签 #${accessTag.id}（创建于 ${accessTag.site}）执行${mode === "write" ? "写" : "读"}访问`,
+          site,
+        );
+      }
+      if (accessTag.kind === "read" && mode === "write") {
+        throw new Fault(
+          "EXCLUSIVE_VIOLATION",
+          `经只读降级标签 #${accessTag.id}（创建于 ${accessTag.site}）执行非法写访问`,
+          site,
+        );
+      }
+      const kids = accessTag.children;
+      for (let i = 0; i < kids.length; i++) {
+        const c = kids[i]!;
+        if (!c.alive) continue;
+        if (mode === "read" && c.kind === "read") continue;
+        if (this.exclIntervalsOverlap(lo, hi, wholeCarrier, c.lo, c.hi, c.wholeCarrier)) {
+          throw new Fault(
+            "EXCLUSIVE_VIOLATION",
+            `父独占标签 #${accessTag.id} 在活跃${c.kind === "mut" ? "独占" : "只读降级"}子标签 #${c.id}（创建于 ${c.site}）存活期发生重叠${mode === "write" ? "写" : "读"}访问`,
+            site,
+          );
+        }
+      }
+      // 兄弟标签互不相交校验（守卫 split_at_mut 等并列子标签与重挂后同层标签不得区间重叠，M3 靶标）
+      const siblings = accessTag.parent !== null ? accessTag.parent.children : accessTag.carrier.roots;
+      for (let i = 0; i < siblings.length; i++) {
+        const s = siblings[i]!;
+        if (s === accessTag || !s.alive) continue;
+        if (mode === "read" && s.kind === "read") continue;
+        if (this.exclIntervalsOverlap(lo, hi, wholeCarrier, s.lo, s.hi, s.wholeCarrier)) {
+          throw new Fault(
+            "EXCLUSIVE_VIOLATION",
+            `独占标签 #${accessTag.id} 与活跃兄弟${s.kind === "mut" ? "独占" : "只读降级"}标签 #${s.id}（创建于 ${s.site}）区间重叠冲突（${mode === "write" ? "写" : "读"}访问）`,
+            site,
+          );
+        }
+      }
+      return;
+    }
+    if (carrier === undefined || carrier.roots.length === 0) return;
+    const roots = carrier.roots;
+    for (let i = 0; i < roots.length; i++) {
+      const c = roots[i]!;
+      if (!c.alive) continue;
+      if (mode === "read" && c.kind === "read") continue;
+      if (this.exclIntervalsOverlap(lo, hi, wholeCarrier, c.lo, c.hi, c.wholeCarrier)) {
+        throw new Fault(
+          "EXCLUSIVE_VIOLATION",
+          `宿主载体（${carrier.kind}）在活跃${c.kind === "mut" ? "独占" : "只读降级"}标签 #${c.id}（创建于 ${c.site}）存活期发生冲突${mode === "write" ? "写" : "读"}访问`,
+          site,
+        );
+      }
+    }
+  }
+
+  private pushExclTag(
+    carrier: ExclCarrier,
+    parent: ExclTagNode | null,
+    kind: "mut" | "read",
+    lo: number,
+    hi: number,
+    wholeCarrier: boolean,
+    site: string,
+  ): ExclTagNode {
+    const node: ExclTagNode = {
+      id: this.nextExclTagId++,
+      carrier,
+      kind,
+      lo,
+      hi,
+      wholeCarrier,
+      parent,
+      children: [],
+      alive: true,
+      site,
+    };
+    if (parent !== null) {
+      parent.children.push(node);
+    } else {
+      carrier.roots.push(node);
+    }
+    this.activeExclTags.add(node);
+    return node;
+  }
+
+  /** 幂等释放独占标签并将仍存活的子标签重挂到父节点（或载体根），永不抛异常 */
+  releaseExclTag(node: ExclTagNode | undefined): void {
+    if (node === undefined || !node.alive) return;
+    node.alive = false;
+    this.activeExclTags.delete(node);
+    const parent = node.parent;
+    const hostList = parent !== null ? parent.children : node.carrier.roots;
+    const idx = hostList.indexOf(node);
+    if (idx >= 0) hostList.splice(idx, 1);
+    if (node.children.length > 0) {
+      for (const ch of node.children) {
+        if (!ch.alive) continue;
+        ch.parent = parent;
+        hostList.push(ch);
+      }
+      node.children.length = 0;
+    }
+  }
+
+  /** 幂等释放值树中所有归本值唯一持有的独占借用标签（永不抛异常；非 owning Loc 跳过） */
+  releaseExclTagsInValue(v: Value, seen: Set<object> = new Set()): void {
+    if (v === null || v === undefined || typeof v !== "object") return;
+    if (seen.has(v)) return;
+    seen.add(v);
+    switch (v.k) {
+      case "view":
+        this.releaseExclTag(v.exclTag);
+        return;
+      case "loc":
+        if (v.exclOwned === true) this.releaseExclTag(v.exclTag);
+        return;
+      case "guard":
+        if (v.chan === "arena" && v.view !== null) this.releaseExclTag(v.view.exclTag);
+        return;
+      case "rec":
+        for (const k of Object.keys(v.f)) {
+          if (!v.mv.has(k)) this.releaseExclTagsInValue(v.f[k], seen);
+        }
+        return;
+      case "enum":
+        for (let i = 0; i < v.p.length; i++) {
+          if (v.mv?.has(String(i)) !== true) this.releaseExclTagsInValue(v.p[i], seen);
+        }
+        return;
+      case "res":
+        if (v.mv !== true) this.releaseExclTagsInValue(v.v, seen);
+        return;
+      case "hfn":
+        if (v.stackGuard === true) {
+          for (let i = v.env.length - 1; i >= 0; i--) {
+            const c = v.env[i];
+            if (c !== undefined && c.state === "alive") this.releaseExclTagsInValue(c.value, seen);
+          }
+        }
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** 剥离 Loc 的 exclOwned 标记（传入方法 self 或子位置时仅传递访问凭证，不转让释放权） */
+  private borrowLoc(v: Value): Value {
+    if (!isLoc(v) || v.exclOwned !== true) return v;
+    const { exclOwned: _drop, ...rest } = v;
+    return rest;
+  }
+
+  private checkBufExcl(
+    buf: Buf,
+    mode: "read" | "write",
+    lo: number,
+    hi: number,
+    wholeCarrier: boolean,
+    site: string,
+  ): void {
+    if (buf.excl === undefined) return;
+    this.checkExclAccess(buf.excl, null, mode, lo, hi, wholeCarrier, site);
+  }
+
+  private checkRecExcl(
+    rec: Rec,
+    mode: "read" | "write",
+    lo: number,
+    hi: number,
+    wholeCarrier: boolean,
+    site: string,
+  ): void {
+    if (rec.excl === undefined) return;
+    this.checkExclAccess(rec.excl, null, mode, lo, hi, wholeCarrier, site);
+  }
+
+  private checkLocExcl(l: Loc, mode: "read" | "write", site: string): void {
+    if (this.isExclCheckSuppressed()) return;
+    if (l.exclTag !== undefined) {
+      const lo = l.exclLo ?? l.exclTag.lo;
+      const hi = l.exclHi ?? l.exclTag.hi;
+      const whole = l.exclWhole ?? l.exclTag.wholeCarrier;
+      this.checkExclAccess(l.exclTag.carrier, l.exclTag, mode, lo, hi, whole, site);
+      return;
+    }
+    if (l.cell.excl !== undefined) {
+      this.checkExclAccess(l.cell.excl, null, mode, 0, Infinity, true, site);
+    }
+    if (l.exclBuf !== undefined && l.exclBuf.excl !== undefined) {
+      this.checkExclAccess(l.exclBuf.excl, null, mode, l.exclLo ?? 0, l.exclHi ?? Infinity, l.exclWhole ?? false, site);
+    }
+    if (l.exclRec !== undefined && l.exclRec.excl !== undefined) {
+      this.checkExclAccess(l.exclRec.excl, null, mode, l.exclLo ?? 0, l.exclHi ?? Infinity, l.exclWhole ?? false, site);
+    }
+  }
+
+  /**
+   * 栈闭包独占捕获辅助（P-38 Q05 / 设计卡 FC-6）：
+   * 若被捕获绑定槽持活跃 mut 独占视图（mut []T / arena mut guard / mut dyn），派生归闭包 envCell 唯一持有的独占子标签；
+   * 其余捕获返回 null（保持原 rt.place 零开销路径）。
+   */
+  capExcl(c: Cell, site: string): Value {
+    if (c.dead || c.state !== "alive") return null;
+    const v = c.value;
+    if (isView(v) && v.sb === null && v.exclTag !== undefined && v.exclTag.kind === "mut") {
+      return this.copy(v, site);
+    }
+    if (isArenaGuard(v) && v.view !== null && v.view.exclTag !== undefined && v.view.exclTag.kind === "mut") {
+      return this.copy(v.view, site);
+    }
+    if (isLoc(v) && v.exclTag !== undefined && v.exclTag.kind === "mut") {
+      return this.dynOf(v, site, undefined, true);
+    }
+    return null;
+  }
+
+  /** `mut []T.split_at_mut(mid)`（设计卡 FC-4 / M3 靶标）：先校验越界与整段父标签写权限，再原子压入两个互不相交子标签 */
+  splitAtMut(w: View, mid: bigint, site: string): Rec {
+    const cs = this.viewCells(w, site);
+    const n = BigInt(cs.length);
+    if (this.prof !== null) this.prof.onBoundsCheck();
+    if (mid < 0n || mid > n) {
+      throw new Fault("INDEX_OUT_OF_BOUNDS", `split_at_mut 切分点 ${mid} 不在 [0, ${n}]`, site);
+    }
+    const m = Number(mid);
+    let leftTag: ExclTagNode | undefined;
+    let rightTag: ExclTagNode | undefined;
+    if (w.exclTag !== undefined) {
+      this.checkExclAccess(w.exclTag.carrier, w.exclTag, "write", w.lo, w.hi, false, site);
+      leftTag = this.pushExclTag(w.exclTag.carrier, w.exclTag, "mut", w.lo, w.lo + m, false, site);
+      rightTag = this.pushExclTag(w.exclTag.carrier, w.exclTag, "mut", w.lo + m, w.hi, false, site);
+    }
+    const left: View = {
+      k: "view",
+      sb: null,
+      buf: w.buf,
+      cells: w.cells.slice(0, m),
+      lo: w.lo,
+      hi: w.lo + m,
+      ...(w.hostCell !== undefined ? { hostCell: w.hostCell, hostGen: w.hostGen } : {}),
+      ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+      ...(w.arenaBase !== undefined ? { arenaBase: w.arenaBase } : {}),
+      mutable: true,
+      ...(w.dicts !== undefined ? { dicts: w.dicts } : {}),
+      ...(leftTag !== undefined ? { exclTag: leftTag } : {}),
+    };
+    const right: View = {
+      k: "view",
+      sb: null,
+      buf: w.buf,
+      cells: w.cells.slice(m),
+      lo: w.lo + m,
+      hi: w.hi,
+      ...(w.hostCell !== undefined ? { hostCell: w.hostCell, hostGen: w.hostGen } : {}),
+      ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
+      ...(w.arenaBase !== undefined ? { arenaBase: w.arenaBase + m } : {}),
+      mutable: true,
+      ...(w.dicts !== undefined ? { dicts: w.dicts } : {}),
+      ...(rightTag !== undefined ? { exclTag: rightTag } : {}),
+    };
+    return this.arr([left, right], { fieldTys: [null, null] });
   }
 
   /**
@@ -3037,6 +3417,7 @@ export class Runtime {
     site: string,
   ): never {
     let outErr: unknown = err;
+    this.exclTeardownDepth++;
     try {
       if (err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
         if (this.isSecondRecoverableTeardownFault(err, null)) {
@@ -3070,6 +3451,8 @@ export class Runtime {
         }
       }
     } finally {
+      this.releaseExclTagsInValue(v);
+      this.exclTeardownDepth--;
       if (retCompNode !== null && !retCompNode.unlinked) {
         this.gcCompUnlink(retCompNode, site);
       }
@@ -3997,7 +4380,11 @@ export class Runtime {
   private dropGuard(g: GuardV, site: string): void {
     this.release(g.res, "guard", site);
     if (g.chan === "arena") {
-      dropArenaGuard(this.arenaHost, g, site);
+      try {
+        dropArenaGuard(this.arenaHost, g, site);
+      } finally {
+        if (g.view !== null) this.releaseExclTag(g.view.exclTag);
+      }
       return;
     }
     if (g.chan === "fence") {
@@ -4148,14 +4535,16 @@ export class Runtime {
         }
         let cellErr: unknown = null;
         let hasCellErr = false;
+        const wasAlive = c.state === "alive";
         try {
-          if (c.owned && c.state === "alive") {
+          if (c.owned && wasAlive) {
             this.dropValue(c.value, site, true);
           }
         } catch (err) {
           cellErr = err;
           hasCellErr = true;
         } finally {
+          if (wasAlive) this.releaseExclTagsInValue(c.value);
           c.state = "moved";
           c.dead = true;
           c.gen++;
@@ -4235,6 +4624,7 @@ export class Runtime {
       cursor.teardownMode = "FaultTeardown";
     }
     this.markInFlightTeardownFault(initialFault);
+    this.exclTeardownDepth++;
     try {
       while (this.scopes.length > scopeDepth0) {
         this.exit(site);
@@ -4256,6 +4646,8 @@ export class Runtime {
       commitTeardownFatal(this.gcDomain, fatal, site, (code, s) => this.emitTeardownDiag(code, s));
       this.discardScopesAndTempsTo(scopeDepth0, tempMark0, stackMark0);
       return fatal;
+    } finally {
+      this.exclTeardownDepth--;
     }
   }
 
@@ -4264,41 +4656,51 @@ export class Runtime {
    * 绝不运行任何用户析构钩子，严格 LIFO 截断残余 scopes/temps、释放 stackbuf 并弹出绑定影子帧以防污染同 Runtime 下一个 test。
    */
   discardScopesAndTempsTo(scopeDepth0: number, tempMark0: number, stackMark0?: number): void {
-    while (this.scopes.length > scopeDepth0) {
-      const top = this.scopes.pop()!;
-      for (const c of top.cells) {
-        c.state = "moved";
-        c.dead = true;
-        c.gen++;
-        this.unlinkCellGcRoot(c, "<discard_scope>");
-      }
-      if (top.retCompRoot !== undefined && top.retCompRoot !== null) {
-        this.gcCompUnlink(top.retCompRoot, "<discard_scope>");
-        top.retCompRoot = null;
-      }
-      if (top.stackMark !== undefined) {
-        this.stackRestore(top.stackMark, "<discard_scope>");
-      }
-      if (top.shadowFrame !== undefined && !top.shadowFrame.popped) {
-        if (!this.gcDomain.closed && this.gcDomain.shadowTop === top.shadowFrame) {
-          this.gcShadowPop(top.shadowFrame, "<discard_scope>");
-        } else {
-          top.shadowFrame.popped = true;
-          if (this.gcDomain.shadowTop === top.shadowFrame) {
-            this.gcDomain.shadowTop = top.shadowFrame.prev;
+    this.exclTeardownDepth++;
+    try {
+      while (this.scopes.length > scopeDepth0) {
+        const top = this.scopes.pop()!;
+        for (let i = top.cells.length - 1; i >= 0; i--) {
+          const c = top.cells[i]!;
+          const wasAlive = c.state === "alive";
+          if (wasAlive) this.releaseExclTagsInValue(c.value);
+          c.state = "moved";
+          c.dead = true;
+          c.gen++;
+          this.unlinkCellGcRoot(c, "<discard_scope>");
+        }
+        if (top.retCompRoot !== undefined && top.retCompRoot !== null) {
+          this.gcCompUnlink(top.retCompRoot, "<discard_scope>");
+          top.retCompRoot = null;
+        }
+        if (top.stackMark !== undefined) {
+          this.stackRestore(top.stackMark, "<discard_scope>");
+        }
+        if (top.shadowFrame !== undefined && !top.shadowFrame.popped) {
+          if (!this.gcDomain.closed && this.gcDomain.shadowTop === top.shadowFrame) {
+            this.gcShadowPop(top.shadowFrame, "<discard_scope>");
+          } else {
+            top.shadowFrame.popped = true;
+            if (this.gcDomain.shadowTop === top.shadowFrame) {
+              this.gcDomain.shadowTop = top.shadowFrame.prev;
+            }
           }
         }
       }
-    }
-    while (this.temps.length > tempMark0) {
-      const c = this.temps.pop()!;
-      c.state = "moved";
-      c.dead = true;
-      c.gen++;
-      this.unlinkCellGcRoot(c, "<discard_temp>");
-    }
-    if (stackMark0 !== undefined) {
-      this.stackRestore(stackMark0, "<discard_stack>");
+      while (this.temps.length > tempMark0) {
+        const c = this.temps.pop()!;
+        const wasAlive = c.state === "alive";
+        if (wasAlive) this.releaseExclTagsInValue(c.value);
+        c.state = "moved";
+        c.dead = true;
+        c.gen++;
+        this.unlinkCellGcRoot(c, "<discard_temp>");
+      }
+      if (stackMark0 !== undefined) {
+        this.stackRestore(stackMark0, "<discard_stack>");
+      }
+    } finally {
+      this.exclTeardownDepth--;
     }
   }
 
@@ -4335,7 +4737,10 @@ export class Runtime {
     if (this.prof !== null) {
       this.prof.onStackAlloc(buf, buf.res.id, count, this.splitValueBytes(fval, norm));
     }
-    return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count, mutable: true };
+    const carrier: ExclCarrier = { kind: "buf", roots: [] };
+    buf.excl = carrier;
+    const tag = this.pushExclTag(carrier, null, "mut", 0, count, false, site);
+    return { k: "view", sb: null, buf, cells: [...buf.cells], lo: 0, hi: count, mutable: true, exclTag: tag };
   }
 
   /** 水位恢复：mark 之后的栈缓冲区逆序失效——单元置死、缓冲资源释放，残留视图访问报 STALE_REF/UAF */
@@ -4381,12 +4786,18 @@ export class Runtime {
     if (this.storage(c.value) === "trivial" && !isLoc(c.value)) return;
     if (c.owned) {
       this.writeGate(c, "drop", site);
+      if (c.excl !== undefined) this.checkExclAccess(c.excl, null, "write", 0, Infinity, true, site);
+      if (c.value !== null && typeof c.value === "object" && "k" in c.value) {
+        if (c.value.k === "vec") this.checkBufExcl(c.value.buf, "write", 0, Infinity, true, site);
+        else if (c.value.k === "rec") this.checkRecExcl(c.value, "write", 0, Infinity, true, site);
+      }
     }
     try {
       if (c.owned) {
         this.dropValue(c.value, site, true);
       }
     } finally {
+      this.releaseExclTagsInValue(c.value);
       c.state = "moved";
       c.gen++;
       this.unlinkCellGcRoot(c, site);
@@ -4401,14 +4812,19 @@ export class Runtime {
    */
   private discardValuesOnRecoverableFault(vals: readonly Value[], err: unknown, site: string): never {
     if (err instanceof Fault && !JN_GC_FATAL_FAULT_CODES.has(err.fault)) {
-      const owned = vals.filter((x) => !isLoc(x));
+      const owned = vals.filter((x) => !isLoc(x) || x.exclOwned === true);
       if (owned.length > 0) {
         const prevFaulting = this.gcDomain.teardownFaulting;
         const prevInFlight = this.gcDomain.inFlightTeardownFault;
         this.markInFlightTeardownFault(err);
+        this.exclTeardownDepth++;
         try {
           for (let i = owned.length - 1; i >= 0; i--) {
-            this.dropValue(owned[i], site);
+            try {
+              this.dropValue(owned[i], site);
+            } finally {
+              this.releaseExclTagsInValue(owned[i]);
+            }
           }
         } catch (dropErr) {
           if (
@@ -4424,6 +4840,7 @@ export class Runtime {
           }
           throw dropErr;
         } finally {
+          this.exclTeardownDepth--;
           if (!prevFaulting) {
             this.gcDomain.teardownFaulting = prevFaulting;
             this.gcDomain.inFlightTeardownFault = prevInFlight;
@@ -4440,6 +4857,11 @@ export class Runtime {
     try {
       if (c.dead) throw new Violation("UAF", `槽 ${c.name} 的存储已释放`, site);
       this.writeGate(c, "write", site);
+      if (c.excl !== undefined) this.checkExclAccess(c.excl, null, "write", 0, Infinity, true, site);
+      if (c.state === "alive" && c.value !== null && typeof c.value === "object" && "k" in c.value) {
+        if (c.value.k === "vec") this.checkBufExcl(c.value.buf, "write", 0, Infinity, true, site);
+        else if (c.value.k === "rec") this.checkRecExcl(c.value, "write", 0, Infinity, true, site);
+      }
       next = this.coerceCellWrite(c, v, site);
     } catch (err) {
       if (!c.dead) {
@@ -4453,10 +4875,16 @@ export class Runtime {
     c.value = next;
     c.state = "alive";
     c.gen++;
-    if (hadOld && c.owned) {
-      this.withTransientCompositeRoot(old, oldGc.typeIdx, `<assign_old ${c.name}>`, site, () => {
-        this.dropValue(old, site);
-      }, oldGc.typeDicts);
+    if (hadOld) {
+      try {
+        if (c.owned) {
+          this.withTransientCompositeRoot(old, oldGc.typeIdx, `<assign_old ${c.name}>`, site, () => {
+            this.dropValue(old, site);
+          }, oldGc.typeDicts);
+        }
+      } finally {
+        this.releaseExclTagsInValue(old);
+      }
     }
   }
 
@@ -4467,7 +4895,7 @@ export class Runtime {
     return { k: "loc", cell: c, gen: c.gen, path };
   }
 
-  /** 位置引用的子路径（字段访问不改变根） */
+  /** 位置引用的子路径（字段访问不改变根；透传访问凭证 exclTag 但恒不转让 exclOwned 释放权） */
   subLoc(l: Loc, field: string): Loc {
     return {
       k: "loc",
@@ -4475,6 +4903,12 @@ export class Runtime {
       gen: l.gen,
       path: [...l.path, field],
       ...(l.root !== undefined ? { root: l.root } : {}),
+      ...(l.exclTag !== undefined ? { exclTag: l.exclTag } : {}),
+      ...(l.exclBuf !== undefined ? { exclBuf: l.exclBuf } : {}),
+      ...(l.exclRec !== undefined ? { exclRec: l.exclRec } : {}),
+      ...(l.exclLo !== undefined ? { exclLo: l.exclLo } : {}),
+      ...(l.exclHi !== undefined ? { exclHi: l.exclHi } : {}),
+      ...(l.exclWhole !== undefined ? { exclWhole: l.exclWhole } : {}),
     };
   }
 
@@ -4489,6 +4923,7 @@ export class Runtime {
   /** 经位置引用读 */
   lread(l: Loc, site: string): Value {
     this.checkLoc(l, site);
+    this.checkLocExcl(l, "read", site);
     let v: Value = l.cell.arrayBacking !== undefined ? l.cell.arrayBacking.rec.f[l.cell.arrayBacking.key] : l.cell.value;
     for (const f of l.path) v = this.field(v, f, site);
     return v;
@@ -4500,12 +4935,17 @@ export class Runtime {
     let hostGc: { readonly typeIdx: number; readonly typeDicts?: readonly Value[] };
     try {
       this.checkLoc(l, site);
+      this.checkLocExcl(l, "write", site);
       ab = l.cell.arrayBacking;
       if (ab !== undefined) {
         this.writeGate({ k: "loc", cell: ab.hostCell, gen: ab.hostCell.gen, path: ab.hostPath }, "write", site);
         l.cell.value = ab.rec.f[ab.key];
       }
       this.writeGate(l, "write", site);
+      if (l.path.length === 0 && l.cell.value !== null && typeof l.cell.value === "object" && "k" in l.cell.value) {
+        if (l.cell.value.k === "vec") this.checkBufExcl(l.cell.value.buf, "write", 0, Infinity, true, site);
+        else if (l.cell.value.k === "rec") this.checkRecExcl(l.cell.value, "write", 0, Infinity, true, site);
+      }
       hostGc = this.resolveCellGcType(l.cell);
     } catch (err) {
       this.discardValuesOnRecoverableFault([v], err, site);
@@ -4521,9 +4961,13 @@ export class Runtime {
       l.cell.value = next;
       if (ab !== undefined) ab.rec.f[ab.key] = next;
       this.syncDirectShadowBindings(l.cell, next, site);
-      this.withTransientCompositeRoot(old, hostGc.typeIdx, `<lwrite_old ${l.cell.name}>`, site, () => {
-        this.dropValue(old, site);
-      }, hostGc.typeDicts);
+      try {
+        this.withTransientCompositeRoot(old, hostGc.typeIdx, `<lwrite_old ${l.cell.name}>`, site, () => {
+          this.dropValue(old, site);
+        }, hostGc.typeDicts);
+      } finally {
+        this.releaseExclTagsInValue(old);
+      }
       return;
     }
     let r: Rec;
@@ -5284,6 +5728,7 @@ export class Runtime {
     if (v === null || typeof v !== "object") return v;
     switch (v.k) {
       case "rec": {
+        if (v.excl !== undefined) this.checkRecExcl(v, "read", 0, Infinity, true, site);
         const entries = Object.entries(v.f);
         if (this.prof !== null) {
           if (depth === 0) this.prof.onAggCopyInstance();
@@ -5353,11 +5798,20 @@ export class Runtime {
       case "hfn":
         // 栈闭包带 gc 借用捕获守卫时，复制剥离 env 仅传递纯函数体，守卫留在原槽/调用级临时按 LIFO 释放（仿 D304）
         return v.stackGuard === true ? v.fn : v;
+      case "view": {
+        if (v.sb === null && v.exclTag !== undefined) {
+          const mode: "read" | "write" = v.exclTag.kind === "mut" ? "write" : "read";
+          this.checkExclAccess(v.exclTag.carrier, v.exclTag, mode, v.lo, v.hi, v.exclTag.wholeCarrier, site);
+          const child = this.pushExclTag(v.exclTag.carrier, v.exclTag, v.exclTag.kind, v.lo, v.hi, v.exclTag.wholeCarrier, site);
+          return { ...v, exclTag: child };
+        }
+        return v;
+      }
       case "guard":
-        // 设计卡 D304（候选 a）：Arena 守卫派生复制产出非拥有视图/内层值，原守卫绑定在词法出口释放一次 KR 与侧表；
+        // 设计卡 D304（候选 a）+ P-38 单一持有者不变量：Arena 守卫派生复制产出独立子标签视图/内层值，原守卫绑定在词法出口释放一次 KR 与根标签；
         // 非 Arena 守卫（handle / fence）属 UniqueMove，保持原样使非法复制触发 DOUBLE_DROP
         if (v.chan === "arena") {
-          return v.view !== null ? { ...v.view } : this.copy(this.deref(v, site), site);
+          return v.view !== null ? this.copy(v.view, site, depth + 1) : this.copy(this.deref(v, site), site, depth + 1);
         }
         return v;
       default:
@@ -5711,9 +6165,11 @@ export class Runtime {
           const c = v.env[i];
           if (c !== undefined) {
             steps.push(() => {
+              const wasAlive = c.state === "alive";
               try {
-                if (c.owned && c.state === "alive") this.dropValue(c.value, site, true);
+                if (c.owned && wasAlive) this.dropValue(c.value, site, true);
               } finally {
+                if (wasAlive) this.releaseExclTagsInValue(c.value);
                 c.state = "moved";
                 c.dead = true;
                 c.gen++;
@@ -5736,14 +6192,16 @@ export class Runtime {
         return [() => gcRelease(this.gcHost, v, site)];
       case "gc_guard":
         return [() => gcExitGuard(this.gcHost, v, site)];
+      case "view":
+        return v.exclTag !== undefined ? [() => this.releaseExclTag(v.exclTag)] : [];
+      case "loc":
+        return v.exclOwned === true && v.exclTag !== undefined ? [() => this.releaseExclTag(v.exclTag)] : [];
       case "gc_weak":
       case "arena_ptr":
-      case "view":
-      case "loc":
       case "int":
       case "char":
       case "tdict":
-        return []; // gc(weak)、Arena 胖指针、视图、位置引用、整数、字符、类型字典：不拥有
+        return []; // gc(weak)、Arena 胖指针、整数、字符、类型字典：不拥有
       default:
         // FC-2 / FC-S271-10：认不出的值种类不静默吞掉
         return this.assertion(`buildValueTeardownSteps 遇到未知值种类 ${describe(v)} @${site}`);
@@ -5912,12 +6370,15 @@ export class Runtime {
   }
 
   push(target: Value, item: Value, site: string): void {
+    let v: VecV;
     try {
       this.writeGate(target, "write", site);
+      if (isLoc(target)) this.checkLocExcl(target, "write", site);
+      v = this.vecOf(target, site);
+      this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     } catch (err) {
       this.discardValuesOnRecoverableFault([item], err, site);
     }
-    const v = this.vecOf(target, site);
     const elemTy = this.dictSlotTy(v.dicts?.[0]);
     const rawVal = this.use(this.ownArg(item, site), site);
     const val = elemTy !== null ? this.coerce(rawVal, elemTy, site) : rawVal;
@@ -5951,7 +6412,9 @@ export class Runtime {
 
   pop(target: Value, site: string): Value {
     this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
     const v = this.vecOf(target, site);
+    this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     const c = v.buf.cells.pop();
     if (c === undefined) return null;
     if (this.prof !== null) this.prof.onVecPop(v);
@@ -5964,7 +6427,9 @@ export class Runtime {
 
   clearVec(target: Value, site: string): void {
     this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
     const v = this.vecOf(target, site);
+    this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     const elemGc = this.resolveVecElemDesc(v, target);
     const old = v.buf;
     const elems = old.cells.splice(0, old.cells.length);
@@ -5976,7 +6441,9 @@ export class Runtime {
 
   reserveVec(target: Value, add0: Value, site: string): void {
     this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
     const v = this.vecOf(target, site);
+    this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     const add = this.val(add0, site);
     const addNum = isInt(add) ? Number(add.v) : 0;
     const old = v.buf;
@@ -6004,7 +6471,9 @@ export class Runtime {
 
   truncateVec(target: Value, len0: Value, site: string): void {
     this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
     const v = this.vecOf(target, site);
+    this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     const n = this.val(len0, site);
     if (!isInt(n) || n.v >= BigInt(v.buf.cells.length)) return;
     const elemGc = this.resolveVecElemDesc(v, target);
@@ -6015,12 +6484,15 @@ export class Runtime {
   }
 
   insertVec(target: Value, idx0: Value, item: Value, site: string): void {
+    let v: VecV;
     try {
       this.writeGate(target, "write", site);
+      if (isLoc(target)) this.checkLocExcl(target, "write", site);
+      v = this.vecOf(target, site);
+      this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     } catch (err) {
       this.discardValuesOnRecoverableFault([item], err, site);
     }
-    const v = this.vecOf(target, site);
     const elemGc = this.resolveVecElemDesc(v, target);
     const elemTy = this.dictSlotTy(v.dicts?.[0]);
     const rawVal = this.use(this.ownArg(item, site), site);
@@ -6062,7 +6534,9 @@ export class Runtime {
    */
   extendVecFromSlice(target: Value, srcArg: Value, site: string): void {
     this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
     const v = this.vecOf(target, site);
+    this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     const srcVal = this.val(srcArg, site);
     if (!isView(srcVal) || srcVal.sb !== null) {
       throw new TypeConfusion(`jrt：Vec.extend_from_slice 期望 []T 切片，得到 ${describe(srcVal)} @${site}`);
@@ -6137,7 +6611,9 @@ export class Runtime {
 
   removeVec(target: Value, idx0: Value, site: string): Value {
     this.writeGate(target, "write", site);
+    if (isLoc(target)) this.checkLocExcl(target, "write", site);
     const v = this.vecOf(target, site);
+    this.checkBufExcl(v.buf, "write", 0, Infinity, true, site);
     const idx = this.val(idx0, site);
     const idxNum = isInt(idx) ? Number(idx.v) : 0;
     const [removed] = v.buf.cells.splice(idxNum, 1);
@@ -6155,8 +6631,14 @@ export class Runtime {
     // D170 根治（core/01 §3）：str / String / literal 的 len 恒为 UTF-8 字节数
     if (isStr(d) || (isView(d) && d.sb !== null)) return BigInt(this.textBytes(d, site).length);
     // 读长度也是经视图的访问（R0 §1）：与 str 一致先校验缓冲区，不依赖 {ptr, len} 布局
-    if (isView(d)) return BigInt(this.viewCells(d, site).length);
-    if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") return BigInt(Object.keys(d.f).length);
+    if (isView(d)) {
+      if (d.exclTag !== undefined) this.checkExclAccess(d.exclTag.carrier, d.exclTag, "read", d.lo, d.hi, false, site);
+      return BigInt(this.viewCells(d, site).length);
+    }
+    if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && d.t === "[]") {
+      if (d.excl !== undefined) this.checkRecExcl(d, "read", 0, Infinity, true, site);
+      return BigInt(Object.keys(d.f).length);
+    }
     // R6-A2：Range/RangeInclusive 值为迭代源（`for i in r`）——长度为元素个数，空/反向区间归 0
     if (d !== null && typeof d === "object" && "k" in d && d.k === "rec" && (d.t === "Range" || d.t === "RangeInclusive")) {
       const s = d.f.start;
@@ -6166,21 +6648,34 @@ export class Runtime {
         return n < 0n ? 0n : n;
       }
     }
-    return BigInt(this.vecOf(d, site).buf.cells.length);
+    const vv = this.vecOf(d, site);
+    this.checkBufExcl(vv.buf, "read", 0, Infinity, true, site);
+    return BigInt(vv.buf.cells.length);
   }
 
-  /** v.as_slice() / v.as_mut_slice()：视图持有当前缓冲区与代际号 */
+  /** v.as_slice() / v.as_mut_slice()：视图持有当前缓冲区与代际号；mutable=true 在 Vec.buf 上建独占根标签 */
   asSlice(target: Value, site: string, mutable = false): View {
+    if (isLoc(target)) this.checkLocExcl(target, mutable ? "write" : "read", site);
     const v = this.vecOf(target, site);
+    const len = v.buf.cells.length;
+    let exclTag: ExclTagNode | undefined;
+    if (mutable) {
+      const carrier = (v.buf.excl ??= { kind: "buf", roots: [] });
+      this.checkExclAccess(carrier, null, "write", 0, len, true, site);
+      exclTag = this.pushExclTag(carrier, null, "mut", 0, len, false, site);
+    } else {
+      this.checkBufExcl(v.buf, "read", 0, len, false, site);
+    }
     return {
       k: "view",
       sb: null,
       buf: v.buf,
       cells: [...v.buf.cells],
       lo: 0,
-      hi: v.buf.cells.length,
+      hi: len,
       ...(mutable ? { mutable: true } : {}),
       ...(v.dicts !== undefined ? { dicts: v.dicts } : {}),
+      ...(exclTag !== undefined ? { exclTag } : {}),
     };
   }
 
@@ -6198,14 +6693,26 @@ export class Runtime {
   }
 
   /**
-   * [N]T 整体取切片视图（`a.as_slice()` / `a.as_mut_slice()`，P-25 VC-3 + P-37 D336）：
-   * 视图与原数组共享双向回写代理单元，宿主帧出边或宿主被覆写后访问即 UAF/STALE_REF；非数组目标原样读值通过
+   * 统一降级与数组取切片入口（P-25 VC-3 + P-37 D336 + P-38 Q16）：
+   * 1) [N]T → []T / mut []T：mutable=true 在 Rec.excl 建独占根标签，mutable=false 检查读冲突；
+   * 2) 具名/位置上的 mut []T / arena mut guard → 只读 []T（mutable=false）：直走只读校验并压入 read 子标签（不经 use 写校验）；
+   * 3) 右值 mut []T → 只读 []T（mutable=false）：原子将右值 mut 标签转为同父下的 read 标签并释放原 mut 标签（零泄漏）；
+   * 4) 其余位置经 use（mutable=true 产 mut 子标签），非位置只读视图幂等原样返回。
    */
   demote(place: Value, site: string, mutable = false): Value {
-    const base = this.deref(this.val(place, site), site);
+    const raw = isLoc(place) ? this.lread(place, site) : place;
+    const base = this.deref(raw, site);
     if (base !== null && typeof base === "object" && base.k === "rec" && base.t === "[]") {
       const root = isLoc(place) ? place : this.tmp(place, site);
       const cells = this.ensureArrayElemCells(base, root, site);
+      let exclTag: ExclTagNode | undefined;
+      if (mutable) {
+        const carrier = (base.excl ??= { kind: "rec", roots: [] });
+        this.checkExclAccess(carrier, null, "write", 0, cells.length, true, site);
+        exclTag = this.pushExclTag(carrier, null, "mut", 0, cells.length, false, site);
+      } else {
+        this.checkRecExcl(base, "read", 0, cells.length, false, site);
+      }
       return {
         k: "view",
         sb: null,
@@ -6217,10 +6724,58 @@ export class Runtime {
         hostGen: root.cell.gen,
         ...(mutable ? { mutable: true } : {}),
         ...(base.dicts !== undefined ? { dicts: base.dicts } : {}),
+        ...(exclTag !== undefined ? { exclTag } : {}),
       };
+    }
+    if (!mutable) {
+      if (raw === null || raw === undefined) return raw;
+      // 非位置右值 ArenaGuardV（如 `W { f: sr.get()? }`）必须保留守卫外壳归宿主析构，不得解壳丢守卫（D304）
+      if (!isLoc(place) && isArenaGuard(raw)) {
+        if (raw.view !== null && raw.view.sb === null && raw.view.mutable === true && raw.view.exclTag !== undefined) {
+          const oldTag = raw.view.exclTag;
+          this.checkExclAccess(oldTag.carrier, oldTag, "read", raw.view.lo, raw.view.hi, oldTag.wholeCarrier, site);
+          const rTag = this.pushExclTag(oldTag.carrier, oldTag.parent, "read", raw.view.lo, raw.view.hi, oldTag.wholeCarrier, site);
+          this.releaseExclTag(oldTag);
+          (raw as { view: View }).view = { ...raw.view, mutable: false, exclTag: rTag };
+        }
+        return raw;
+      }
+      if (isView(base) && base.sb === null) {
+        if (isLoc(place)) {
+          // 右值临时槽（rval）直接移出后转换，普通位置建只读子标签
+          if (place.path.length === 0 && place.cell.rval) {
+            const moved = this.use(place, site);
+            return this.demote(moved, site, false);
+          }
+          if (base.exclTag !== undefined) {
+            this.checkExclAccess(base.exclTag.carrier, base.exclTag, "read", base.lo, base.hi, base.exclTag.wholeCarrier, site);
+            const rTag = this.pushExclTag(base.exclTag.carrier, base.exclTag, "read", base.lo, base.hi, base.exclTag.wholeCarrier, site);
+            return { ...base, mutable: false, exclTag: rTag };
+          }
+          return base.mutable === true ? { ...base, mutable: false } : base;
+        }
+        // 非位置右值 mut []T：原子替换为同父下的 read 标签，释放原右值 mut 标签（零泄漏）
+        if (base.mutable === true) {
+          if (base.exclTag !== undefined) {
+            const oldTag = base.exclTag;
+            this.checkExclAccess(oldTag.carrier, oldTag, "read", base.lo, base.hi, oldTag.wholeCarrier, site);
+            const rTag = this.pushExclTag(oldTag.carrier, oldTag.parent, "read", base.lo, base.hi, oldTag.wholeCarrier, site);
+            this.releaseExclTag(oldTag);
+            return { ...base, mutable: false, exclTag: rTag };
+          }
+          return { ...base, mutable: false };
+        }
+        return base;
+      }
     }
     const v = isLoc(place) ? this.use(place, site) : place;
     if (isView(v) && v.sb === null && !mutable && v.mutable === true) {
+      if (v.exclTag !== undefined) {
+        const oldTag = v.exclTag;
+        const rTag = this.pushExclTag(oldTag.carrier, oldTag.parent, "read", v.lo, v.hi, oldTag.wholeCarrier, site);
+        this.releaseExclTag(oldTag);
+        return { ...v, mutable: false, exclTag: rTag };
+      }
       return { ...v, mutable: false };
     }
     return v;
@@ -6304,18 +6859,26 @@ export class Runtime {
     const n = BigInt(this.viewCells(w, site).length);
     if (this.prof !== null) this.prof.onBoundsCheck();
     if (i < 0n || i > j || j > n) throw new Fault("INDEX_OUT_OF_BOUNDS", `区间 [${i}, ${j}) 不在 [0, ${n}]`, site);
+    const subLo = w.lo + Number(i);
+    const subHi = w.lo + Number(j);
+    let exclTag: ExclTagNode | undefined;
+    if (w.exclTag !== undefined) {
+      this.checkExclAccess(w.exclTag.carrier, w.exclTag, mutable ? "write" : "read", subLo, subHi, false, site);
+      exclTag = this.pushExclTag(w.exclTag.carrier, w.exclTag, mutable ? "mut" : "read", subLo, subHi, false, site);
+    }
     return {
       k: "view",
       sb: null,
       buf: w.buf,
       cells: w.cells.slice(Number(i), Number(j)),
-      lo: w.lo + Number(i),
-      hi: w.lo + Number(j),
+      lo: subLo,
+      hi: subHi,
       ...(w.hostCell !== undefined ? { hostCell: w.hostCell, hostGen: w.hostGen } : {}),
       ...(w.arenaChunk !== undefined ? { arenaChunk: w.arenaChunk } : {}),
       ...(w.arenaBase !== undefined ? { arenaBase: w.arenaBase + Number(i) } : {}),
       ...(mutable ? { mutable: true } : {}),
       ...(w.dicts !== undefined ? { dicts: w.dicts } : {}),
+      ...(exclTag !== undefined ? { exclTag } : {}),
     };
   }
 
@@ -6350,8 +6913,8 @@ export class Runtime {
     }
     const c = cells[Number(i)];
     if (c === undefined) throw new Error("jrt：下标单元缺失");
+    const idx = Number(i);
     if (this.prof !== null) {
-      const idx = Number(i);
       if (isView(d)) {
         if (d.arenaChunk !== undefined && d.arenaChunk !== null) {
           const slot = (d.arenaBase ?? d.lo) + idx;
@@ -6366,7 +6929,23 @@ export class Runtime {
         this.prof.onContigBufAccess(vv.buf, idx, this.elemSizeFromDicts(vv.dicts) || this.splitValueBytes(c.value, c.ty).slotStride || 8);
       }
     }
-    return { k: "loc", cell: c, gen: c.gen, path: [] };
+    if (isView(d)) {
+      return {
+        k: "loc",
+        cell: c,
+        gen: c.gen,
+        path: [],
+        ...(d.exclTag !== undefined ? { exclTag: d.exclTag, exclLo: d.lo + idx, exclHi: d.lo + idx + 1, exclWhole: false } : {}),
+      };
+    }
+    const vv = d as VecV;
+    return {
+      k: "loc",
+      cell: c,
+      gen: c.gen,
+      path: [],
+      ...(vv.buf.excl !== undefined ? { exclBuf: vv.buf, exclLo: idx, exclHi: idx + 1, exclWhole: false } : {}),
+    };
   }
 
   // ---- 整数（core/01 §1.3；R0 §8） --------------------------------------------
@@ -6460,14 +7039,16 @@ export class Runtime {
       }
       let tempErr: unknown = null;
       let hasTempErr = false;
+      const wasAlive = c.state === "alive";
       try {
-        if (c.owned && c.state === "alive") {
+        if (c.owned && wasAlive) {
           this.dropValue(c.value, site, true);
         }
       } catch (err) {
         tempErr = err;
         hasTempErr = true;
       } finally {
+        if (wasAlive) this.releaseExclTagsInValue(c.value);
         c.state = "moved";
         c.dead = true;
         c.gen++;
@@ -6630,19 +7211,21 @@ export class Runtime {
    * 擦除位置上的 `own x`（台账 D118，core/03 §3.4）：x 是平凡值时 own 是空操作，擦除借 x 所在的位置（等同不写 own）；
    * 其余值按移交处理——`take` 移出成语句级临时，d 借临时
    */
-  dynOfOwn(place: Value, site: string, hint?: Value): Value {
-    if (isLoc(place) && this.storage(this.lread(place, site)) === "trivial") return this.dynOf(place, site, hint);
-    return this.dynOf(this.take(place, site), site, hint);
+  dynOfOwn(place: Value, site: string, hint?: Value, isMutDyn = false): Value {
+    if (isLoc(place) && this.storage(this.lread(place, site)) === "trivial") return this.dynOf(place, site, hint, isMutDyn);
+    return this.dynOf(this.take(place, site), site, hint, isMutDyn);
   }
 
-  dynOf(v: Value, site: string, hint?: Value): Value {
+  dynOf(v: Value, site: string, hint?: Value, isMutDyn = false): Value {
     if (!isLoc(v) && isStr(v) && v.sb.res === null) return this.staticStrView(v);
     let cur = v;
+    let srcLocTag: ExclTagNode | undefined;
     for (;;) {
       if (!isLoc(cur)) {
         cur = this.tmp(cur, site);
         break;
       }
+      if (cur.exclTag !== undefined) srcLocTag = cur.exclTag;
       const inner = this.val(cur, site);
       if (!isLoc(inner)) break;
       cur = inner;
@@ -6650,6 +7233,26 @@ export class Runtime {
     const inner = this.val(cur, site);
     const tempName = isLoc(cur) ? cur.cell.name : "";
     const temp = tempName === "<临时>" || tempName === "<右值临时>" || tempName === "<借用临时>";
+    const applyHint = (view: View): void => {
+      if (
+        view.sb === null &&
+        hint !== null && hint !== undefined && typeof hint === "object" && "k" in hint && hint.k === "tdict" &&
+        ((hint as TypeDict).head === "[]" || (hint as TypeDict).head === "mut []")
+      ) {
+        view.dicts = (hint as TypeDict).instanceDicts ?? [];
+      }
+    };
+    // 1) 源为带独占标签的视图（mut []T / 降级 []T 或 arena mut guard）：直接派生新 View 持子标签，防方法分派读回父槽撞子标签；
+    //    保留源具体类型位 innerView.mutable（以便 dyn ReadHead 仍分派到 impl ReadHead for mut []T），读写权限由 childTag.kind 精确控制
+    const innerView = isView(inner) ? inner : isArenaGuard(inner) && inner.view !== null ? inner.view : null;
+    if (innerView !== null && innerView.sb === null && innerView.exclTag !== undefined) {
+      const parentTag = innerView.exclTag;
+      this.checkExclAccess(parentTag.carrier, parentTag, isMutDyn ? "write" : "read", innerView.lo, innerView.hi, parentTag.wholeCarrier, site);
+      const childTag = this.pushExclTag(parentTag.carrier, parentTag, isMutDyn ? "mut" : "read", innerView.lo, innerView.hi, parentTag.wholeCarrier, site);
+      const derived: View = { ...innerView, exclTag: childTag };
+      applyHint(derived);
+      return derived;
+    }
     let out: Value = cur;
     if (isStr(inner) && inner.sb.res === null) {
       if (temp) {
@@ -6659,12 +7262,41 @@ export class Runtime {
       }
     }
     const view = isView(out) ? out : isLoc(out) && isView(this.val(out, site)) ? (this.val(out, site) as View) : null;
-    if (
-      view !== null && view.sb === null &&
-      hint !== null && hint !== undefined && typeof hint === "object" && "k" in hint && hint.k === "tdict" &&
-      (hint as TypeDict).head === "[]"
-    ) {
-      view.dicts = (hint as TypeDict).instanceDicts ?? [];
+    if (view !== null) applyHint(view);
+    // 2) 源为已有独占标签的 mut dyn Loc（重借 mut dyn → mut dyn 或降级 mut dyn → dyn）
+    if (isLoc(out) && srcLocTag !== undefined) {
+      this.checkExclAccess(srcLocTag.carrier, srcLocTag, isMutDyn ? "write" : "read", srcLocTag.lo, srcLocTag.hi, srcLocTag.wholeCarrier, site);
+      const childTag = this.pushExclTag(srcLocTag.carrier, srcLocTag, isMutDyn ? "mut" : "read", srcLocTag.lo, srcLocTag.hi, srcLocTag.wholeCarrier, site);
+      return {
+        k: "loc",
+        cell: out.cell,
+        gen: out.gen,
+        path: out.path,
+        ...(out.root !== undefined ? { root: out.root } : {}),
+        exclTag: childTag,
+        exclOwned: true,
+        exclLo: childTag.lo,
+        exclHi: childTag.hi,
+        exclWhole: childTag.wholeCarrier,
+      };
+    }
+    // 3) 源为具体宿主 Loc 擦除为 mut dyn：在宿主 Cell 上懒建独占载体并压入根标签
+    if (isLoc(out) && isMutDyn) {
+      const carrier = (out.cell.excl ??= { kind: "cell", roots: [] });
+      this.checkExclAccess(carrier, null, "write", 0, Infinity, true, site);
+      const rootTag = this.pushExclTag(carrier, null, "mut", 0, Infinity, true, site);
+      return {
+        k: "loc",
+        cell: out.cell,
+        gen: out.gen,
+        path: out.path,
+        ...(out.root !== undefined ? { root: out.root } : {}),
+        exclTag: rootTag,
+        exclOwned: true,
+        exclLo: 0,
+        exclHi: Infinity,
+        exclWhole: true,
+      };
     }
     return out;
   }
@@ -7413,13 +8045,17 @@ export class Runtime {
       const n = Object.keys(base.f).length;
       if (this.prof !== null) this.prof.onBoundsCheck();
       if (iv.v < 0n || iv.v >= BigInt(n)) throw new Fault("INDEX_OUT_OF_BOUNDS", `下标 ${iv.v} 不在 [0, ${n})`, site);
+      const idxNum = Number(iv.v);
       const root = isLoc(place) ? place : this.tmp(place, site);
       if (this.prof !== null) {
-        const idx = Number(iv.v);
-        const elemStride = this.splitValueBytes(base.f[String(idx)], base.elemTy).slotStride || 8;
-        this.prof.onFixedArrayAccess(root.cell, idx, elemStride);
+        const elemStride = this.splitValueBytes(base.f[String(idxNum)], base.elemTy).slotStride || 8;
+        this.prof.onFixedArrayAccess(root.cell, idxNum, elemStride);
       }
-      return this.subLoc(root, String(iv.v));
+      const sub = this.subLoc(root, String(idxNum));
+      if (base.excl !== undefined) {
+        return { ...sub, exclRec: base, exclLo: idxNum, exclHi: idxNum + 1, exclWhole: false };
+      }
+      return sub;
     }
     return this.elemLoc(base, iv.v, site);
   }
@@ -7532,13 +8168,17 @@ export class Runtime {
     if (base !== null && typeof base === "object" && "k" in base && base.k === "rec" && base.t === "[]") {
       const n = Object.keys(base.f).length;
       if (iv.v < 0n || iv.v >= BigInt(n)) throw new Violation("UNCHECKED_OOB", `uncheck 列出序列下标 ${iv.v} 不在 [0, ${n})（编译期证明与运行期观测不一致）`, site);
+      const idxNum = Number(iv.v);
       const root = isLoc(place) ? place : this.tmp(place, site);
       if (this.prof !== null) {
-        const idx = Number(iv.v);
-        const elemStride = this.splitValueBytes(base.f[String(idx)], base.elemTy).slotStride || 8;
-        this.prof.onFixedArrayAccess(root.cell, idx, elemStride);
+        const elemStride = this.splitValueBytes(base.f[String(idxNum)], base.elemTy).slotStride || 8;
+        this.prof.onFixedArrayAccess(root.cell, idxNum, elemStride);
       }
-      return this.subLoc(root, String(iv.v));
+      const sub = this.subLoc(root, String(idxNum));
+      if (base.excl !== undefined) {
+        return { ...sub, exclRec: base, exclLo: idxNum, exclHi: idxNum + 1, exclWhole: false };
+      }
+      return sub;
     }
     const d = base;
     if (d !== null && typeof d === "object" && "k" in d && d.k === "slotbuf") {
@@ -8125,12 +8765,15 @@ export class Runtime {
       if (m.self === "mut") {
         try {
           this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+          if (isLoc(place)) this.checkLocExcl(place, "write", site);
         } catch (err) {
           this.discardValuesOnRecoverableFault(args, err, site);
         }
-        return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+        const selfArg = isLoc(place) ? this.borrowLoc(place) : this.tmp(place, site);
+        return m.fn(...lead, selfArg, ...args);
       }
-      return m.fn(...lead, place, ...args);
+      if (isLoc(place)) this.checkLocExcl(place, "read", site);
+      return m.fn(...lead, this.borrowLoc(place), ...args);
     }
     return this.builtin(recv, base, name, args, site, scalarHint, internalClone);
   }
@@ -8224,12 +8867,15 @@ export class Runtime {
       if (m.self === "mut") {
         try {
           this.writeGate(place, "write", site); // `mut self` 方法改写接收者：根对象被围栏借用时拦在调用处（设计卡 §2.7.2）
+          if (isLoc(place)) this.checkLocExcl(place, "write", site);
         } catch (err) {
           this.discardValuesOnRecoverableFault(args, err, site);
         }
-        return m.fn(...lead, isLoc(place) ? place : this.tmp(place, site), ...args);
+        const selfArg = isLoc(place) ? this.borrowLoc(place) : this.tmp(place, site);
+        return m.fn(...lead, selfArg, ...args);
       }
-      return m.fn(...lead, place, ...args);
+      if (isLoc(place)) this.checkLocExcl(place, "read", site);
+      return m.fn(...lead, this.borrowLoc(place), ...args);
     }
     return this.builtin(recv, base0, name, args, site, typeName === "f32" ? "f32" : undefined);
   }
@@ -8371,6 +9017,8 @@ export class Runtime {
   /** `Vec.swap(mut self, i, j)`（P-37，变异锚点 M3）：原地交换两槽 `.value` 并 `gen++`，不替换 `Cell` 引用以便外部切片同步观察 */
   private swapVec(recv: Value, base: VecV, a0: Value, a1: Value, site: string): void {
     this.writeGate(recv, "write", site);
+    if (isLoc(recv)) this.checkLocExcl(recv, "write", site);
+    this.checkBufExcl(base.buf, "write", 0, Infinity, true, site);
     const iv = this.val(a0, site);
     const jv = this.val(a1, site);
     if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：Vec.swap 下标期望整数 @${site}`);
@@ -8395,6 +9043,10 @@ export class Runtime {
     const cs = this.viewCells(base, site);
     const ii = Number(iv.v);
     const jj = Number(jv.v);
+    if (base.exclTag !== undefined) {
+      this.checkExclAccess(base.exclTag.carrier, base.exclTag, "write", base.lo + ii, base.lo + ii + 1, false, site);
+      this.checkExclAccess(base.exclTag.carrier, base.exclTag, "write", base.lo + jj, base.lo + jj + 1, false, site);
+    }
     const ci = cs[ii]!;
     const cj = cs[jj]!;
     if (ci.arrayBacking !== undefined) {
@@ -8419,6 +9071,8 @@ export class Runtime {
   /** `[N]T.swap(mut self, i, j)`（P-37 + D336）：原地交换定长数组元素并同步已有切片代理单元 */
   private swapArray(recv: Value, base: Rec, a0: Value, a1: Value, site: string): void {
     this.writeGate(recv, "write", site);
+    if (isLoc(recv)) this.checkLocExcl(recv, "write", site);
+    this.checkRecExcl(base, "write", 0, Infinity, true, site);
     const iv = this.val(a0, site);
     const jv = this.val(a1, site);
     if (!isInt(iv) || !isInt(jv)) throw new TypeConfusion(`jrt：Array.swap 下标期望整数 @${site}`);
@@ -9119,6 +9773,11 @@ export class Runtime {
         return inRange ? this.ok(got) : this.err(this.enumv("BoundsError", "OutOfBounds", []));
       }
       if (name === "as_slice") {
+        if (base.exclTag !== undefined) {
+          this.checkExclAccess(base.exclTag.carrier, base.exclTag, "read", base.lo, base.hi, base.exclTag.wholeCarrier, site);
+          const rTag = this.pushExclTag(base.exclTag.carrier, base.exclTag, "read", base.lo, base.hi, base.exclTag.wholeCarrier, site);
+          return { ...base, mutable: false, exclTag: rTag };
+        }
         return base.mutable === true ? { ...base, mutable: false } : base;
       }
       if (name === "slice") {
@@ -9133,10 +9792,7 @@ export class Runtime {
       }
       if (name === "split_at_mut") {
         const mid = this.val(a0, site) as IntV;
-        const n = BigInt(this.viewCells(base, site).length);
-        const left = this.subSlice(base, 0n, mid.v, site, true);
-        const right = this.subSlice(base, mid.v, n, site, true);
-        return this.arr([left, right], { fieldTys: [null, null] });
+        return this.splitAtMut(base, mid.v, site);
       }
       if (name === "swap") {
         this.swapSlice(recv, base, a0, args[1], site);
@@ -9883,39 +10539,44 @@ export class Runtime {
     if (v0 === null || v0 === undefined || typeof v0 !== "object") return;
     if (seen.has(v0)) return;
     seen.add(v0);
-    switch (v0.k) {
-      case "loc":
-        return this.probe(this.lread(v0, site), site, seen);
-      case "view":
-        if (v0.sb !== null) this.text(v0, site);
-        else for (const c of this.viewCells(v0, site)) this.probe(this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site), site, seen);
-        return;
-      case "box":
-        return this.probe(this.deref(v0, site), site, seen);
-      case "gc":
-        return this.probe(gcDerefVal(v0, site), site, seen);
-      case "gc_weak":
-        return;
-      case "str":
-        this.liveText(v0.sb, site);
-        return;
-      case "rec":
-        for (const n of Object.keys(v0.f)) if (!v0.mv.has(n)) this.probe(v0.f[n], site, seen);
-        return;
-      case "enum":
-        for (let i = 0; i < v0.p.length; i++) if (v0.mv?.has(String(i)) !== true) this.probe(v0.p[i], site, seen);
-        return;
-      case "vec":
-        for (const c of this.vecOf(v0, site).buf.cells) if (c.state === "alive") this.probe(c.value, site, seen);
-        return;
-      case "slotbuf":
-        for (const c of v0.cells) if (c !== null && c.state === "alive") this.probe(c.value, site, seen);
-        return;
-      case "res":
-        if (v0.mv === true) return;
-        return this.probe(v0.v, site, seen);
-      default:
-        return;
+    this.internalReadDepth++;
+    try {
+      switch (v0.k) {
+        case "loc":
+          return this.probe(this.lread(v0, site), site, seen);
+        case "view":
+          if (v0.sb !== null) this.text(v0, site);
+          else for (const c of this.viewCells(v0, site)) this.probe(this.lread({ k: "loc", cell: c, gen: c.gen, path: [] }, site), site, seen);
+          return;
+        case "box":
+          return this.probe(this.deref(v0, site), site, seen);
+        case "gc":
+          return this.probe(gcDerefVal(v0, site), site, seen);
+        case "gc_weak":
+          return;
+        case "str":
+          this.liveText(v0.sb, site);
+          return;
+        case "rec":
+          for (const n of Object.keys(v0.f)) if (!v0.mv.has(n)) this.probe(v0.f[n], site, seen);
+          return;
+        case "enum":
+          for (let i = 0; i < v0.p.length; i++) if (v0.mv?.has(String(i)) !== true) this.probe(v0.p[i], site, seen);
+          return;
+        case "vec":
+          for (const c of this.vecOf(v0, site).buf.cells) if (c.state === "alive") this.probe(c.value, site, seen);
+          return;
+        case "slotbuf":
+          for (const c of v0.cells) if (c !== null && c.state === "alive") this.probe(c.value, site, seen);
+          return;
+        case "res":
+          if (v0.mv === true) return;
+          return this.probe(v0.v, site, seen);
+        default:
+          return;
+      }
+    } finally {
+      this.internalReadDepth--;
     }
   }
 

@@ -950,10 +950,10 @@ fn t_ok() -> i64 {
 
 // ---- S2.1：new stack 帧栈动态分配（next/07 §2–§4） --------------------------------
 
-test("new stack：运行期长度分配 []i64，逐元素填充，下标写后求和；帧出口恢复无泄漏", () => {
+test("new stack：运行期长度分配 mut []i64，逐元素填充，下标写后求和；帧出口恢复无泄漏", () => {
   const ld = compile(`
 fn total(n: i64) -> i64 {
-  val s: []i64 = new stack [n]i64 { fill: 0 }
+  val s: mut []i64 = new stack [n]i64 { fill: 0 }
   var i: i64 = 0
   while (i < n) {
     s[i] = i
@@ -11223,6 +11223,182 @@ fn check_h70_d371_arena_nongc() -> i64 ! ArenaError {
     assert.equal(call(ld, fnName), expect, `${fnName} 计算值不符`);
   }
   assert.deepEqual(ld.rt.leaks(0), [], "无 gc 程序 D371 返工回归应 0 泄漏");
+});
+
+test("P-38 Q16 / P38-2：split_at_mut 递归再拆与纯库包装、while 游标 O(1)、impl 优先级、fn[m] 栈闭包、多重降级与 driveEx 驱动零误报零泄漏", () => {
+  const src = `
+trait SliceTag {
+  fn tag(self) -> i64
+}
+
+impl SliceTag for []i64 {
+  fn tag(self) -> i64 { return 100 }
+}
+
+impl SliceTag for mut []i64 {
+  fn tag(self) -> i64 { return 200 }
+}
+
+fn split_first_mut(m: mut []i64) -> (mut []i64, mut []i64)? {
+  if m.len() == 0 { return null }
+  val (h, t) = m.split_at_mut(1)
+  return (h, t)
+}
+
+fn head_mut(s: mut []i64) -> mut []i64 {
+  if s.len() == 0 { return s }
+  return s.slice_mut(0, 1)
+}
+
+fn test_recursive_split_and_wrapper() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  v.push(4)
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val (l, r) = m.split_at_mut(2)
+    val (l1, l2) = l.split_at_mut(1)
+    l1[0] = 10
+    l2[0] = 20
+    r[0] = 30
+    r[1] = 40
+  }
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    if split_first_mut(m) is some((h, t)) {
+      h[0] = h[0] + 1
+      t[0] = t[0] + 2
+    }
+  }
+  return v[0] + v[1] + v[2] + v[3]
+}
+
+fn test_while_cursor_o1() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  var i: i64 = 0
+  while i < 16 {
+    v.push(i)
+    i = i + 1
+  }
+  var acc: i64 = 0
+  if true {
+    var cur: mut []i64 = v.as_mut_slice()
+    while cur.len() > 0 {
+      val (h, t) = cur.split_at_mut(1)
+      h[0] = h[0] * 2
+      acc = acc + h[0]
+      cur = t
+    }
+  }
+  return acc + v[15]
+}
+
+fn test_impl_priority_and_downgrade_and_closure() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  v.push(6)
+  var total: i64 = 0
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val ro: []i64 = m
+    val ro2: []i64 = m
+    total = total + ro.tag() + ro2[1]
+  }
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    total = total + m.tag()
+  }
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val cb: fn() -> void = fn[m]() -> void {
+      m[0] = m[0] + 10
+    }
+    cb()
+    cb()
+  }
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    for x in m {
+      total = total + x
+    }
+    m[0] = m[0] + 1
+  }
+  return total + v[0]
+}
+`;
+  const cv = checkerVerdict({ id: "p38_2_exec_matrix", corpus: "spec_corpus", files: [{ name: "p38_2_exec.jn", text: src }], knownGap: false });
+  assert.equal(cv.verdict, "accepted", `P38-2 正例集应零诊断通过，实际：${JSON.stringify(cv.codes)}`);
+  const ld = load(parseSource(src, "p38_2_exec.jn").inputs);
+  assert.equal(run(ld, "test_recursive_split_and_wrapper").kind, "pass");
+  assert.equal(call(ld, "test_recursive_split_and_wrapper"), 103n);
+  assert.equal(run(ld, "test_while_cursor_o1").kind, "pass");
+  assert.equal(call(ld, "test_while_cursor_o1"), 270n);
+  assert.equal(run(ld, "test_impl_priority_and_downgrade_and_closure").kind, "pass");
+  // ro.tag(100) + ro2[1](6) + m.tag(200) + for(25+6=31) + v[0](26) = 363
+  assert.equal(call(ld, "test_impl_priority_and_downgrade_and_closure"), 363n);
+
+  // driveEx 驱动返回 mut []i64 的自由函数（验证内层作用域先释放 rCell 再 probe args，不误报 EXCLUSIVE_VIOLATION）
+  const parsed = parseSource(src, "p38_2_exec.jn");
+  const decls = collectDecls(parsed.inputs.map((x) => x.ast));
+  const headDecl = decls.fns.get("head_mut");
+  assert.ok(headDecl !== undefined);
+  for (let variant = 0; variant < 4; variant++) {
+    const out = drive(ld, headDecl, decls, variant);
+    assert.equal(out.kind, "pass", `head_mut variant=${variant} 驱动应 pass，实得 ${out.kind}: ${out.detail}`);
+  }
+  assert.equal(ld.rt.leakedExclusiveTags(0), 0, "P38-2 端到端测试结束后独占标签须 0 泄漏");
+  assert.deepEqual(ld.rt.leaks(0), []);
+});
+
+test("P-38 Q16 / P38-2（--unchecked 绕检）：fn[m] 栈闭包存活期外层访问、mut dyn 绕检写与故障拆除复借", () => {
+  const src = `
+trait MutBox {
+  fn inc(mut self) -> i64
+}
+struct Counter { x: i64 }
+impl MutBox for Counter {
+  fn inc(mut self) -> i64 {
+    self.x = self.x + 1
+    return self.x
+  }
+}
+
+fn bypass_closure_outer_write() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val cb: fn() -> void = fn[m]() -> void { m[0] = 10 }
+  m[0] = 20
+  cb()
+  return m[0]
+}
+
+fn bypass_mut_dyn_host_write() -> i64 {
+  var c: Counter = Counter { x: 1 }
+  val d: mut dyn MutBox = c
+  c.x = 99
+  return d.inc()
+}
+
+fn ok_fault_in_inner_and_reborrow() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  return m[9]
+}
+`;
+  const ld = compile(src, "p38_2_bypass.jn");
+  for (const fnName of ["bypass_closure_outer_write", "bypass_mut_dyn_host_write"]) {
+    const out = run(ld, fnName);
+    assert.equal(out.kind, "fault", `${fnName} 应报 fault，实得 ${out.kind}: ${out.detail}`);
+    assert.equal(out.fault, "EXCLUSIVE_VIOLATION", `${fnName} 应报 EXCLUSIVE_VIOLATION，实得 ${out.fault}`);
+  }
+  const fOut = run(ld, "ok_fault_in_inner_and_reborrow");
+  assert.equal(fOut.kind, "fault", `越界应报 fault，实得 ${fOut.kind}: ${fOut.detail}`);
+  assert.equal(fOut.fault, "INDEX_OUT_OF_BOUNDS");
+  assert.equal(ld.rt.leakedExclusiveTags(0), 0, "故障拆除后独占标签须 0 泄漏");
 });
 
 console.log(`\n${passed} passed`);

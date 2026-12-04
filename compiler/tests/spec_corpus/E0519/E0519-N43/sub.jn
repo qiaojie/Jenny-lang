@@ -1,0 +1,6 @@
+module case.sub
+
+pub struct Boxed {
+  pub open: i64,
+  secret: i64,
+}

@@ -1,0 +1,15 @@
+// case: E0202-N144
+// spec: core/03 §3.1（P-38 / A.9 探针 Q01d mut []T 轨）：无只读视图的同源双独占写 m2 = m; m[0] = 1; m2[0] = 2 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val m2: mut []i64 = m
+  m[0] = 10
+  m2[0] = 20
+  return m2[0]
+}

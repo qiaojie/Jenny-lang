@@ -1,0 +1,12 @@
+// case: E0202-N143
+// spec: core/03 §3.1（P-38 / A.9 探针 Q01c mut []T 轨）：经 m[0].as_slice() 派生只读视图 ev 存活期覆写 m[0] = own e 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad(m: mut []Vec<i64>) -> i64 {
+  val ev: []i64 = m[0].as_slice()
+  var e: Vec<i64> = Vec.new()
+  m[0] = own e
+  return ev[0]
+}

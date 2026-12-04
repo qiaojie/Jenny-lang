@@ -55,13 +55,14 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 | `match x { A => 1, _ => 0 }` | `match x { E.A -> 1, _ -> 0 }` | **`match` arms use `->`** (`=>` is only for `fn(x) => expr` and `jenny_test`) |
 | `Pat -> return v` / `Pat -> raise e` | `Pat -> { return v }` or `return match ... { Pat -> v }` | `match` arm RHS is `Expr \| Block`; statements (`return`/`raise`/`=`) need `{ ... }` (`E0105`) |
 | Tail return `fn f() -> i64 { 42 }` | `fn f() -> i64 { return 42 }` | Non-`void` `fn` & multi-line closures **must** write explicit `return` |
-| Bare block `{ var x: i64 = 1 }` | Use `drop g` to end borrows early (no standalone `{ ... }` stmt) | Standalone block statement does not exist (`E0105`); `drop(x)` is `E0111` |
+| Bare block `{ var x: i64 = 1 }` | Prefer inline temp `sort(v.as_mut_slice())`, helper fn, or `drop g` (`if true { ... }` only as fallback) | Standalone block statement does not exist (`E0105`); `drop(x)` is `E0111` |
 | `Point { x: 1, y: 2, }` (trailing `,`) | `Point { x: 1, y: 2 }` (**no trailing comma** in construction/array/arg lists!) | Trailing `,` in `ConstructExpr` breaks speculative parse (`E0105` `期望循环标签名`) |
 | `val v = Vec.new()`, `val n = 0` | `val v: Vec<i64> = Vec.new()`, `val n: i64 = 0` | **Declared type visible on line** (`E0311`, see §3) |
 | `Vec<i64>.new()`, `Vec.new<i64>()` | `val v: Vec<i64> = Vec.new()`; free generic call `f<i64>(x)` | No type args on associated value paths (`E0105`) |
 | `x as i64` | `x.as<i64>()` or fallible `x.try_as<i32>()?` | Explicit method cast (`E0103`) |
 | `()` unit type, `pair.0`, `pair.1` | `void` return, tuple `(A, B)` ($\ge 2$ items), **`pair.p0`**, **`pair.p1`** | Tuples use `.p0`, `.p1` or `val (a, b) = pair` (`P-29`) |
-| Passing `Vec<T>` / `[N]T` to `[]T`, `String` to `str` | `v.as_slice()`, `arr.as_slice()`, `s.as_str()` | No implicit container-to-view coercion (`P-25`; `"lit"` subtypes both) |
+| Passing `Vec<T>` / `[N]T` to `[]T`, `String` to `str` | `v.as_slice()`, `v.as_mut_slice()`, `arr.as_slice()`, `arr.as_mut_slice()`, `s.as_str()` | No implicit container-to-view coercion (`P-25`; `"lit"` subtypes `str`/`String`, never `mut []u8`) |
+| Writing elements through `[]T` (`s[i] = v`) | Use explicit `mut []T` (`val m: mut []i64 = v.as_mut_slice(); m[i] = v`) | `[]T` is **always read-only** (`E0106`, `P-38`); `mut []T` is the exclusive mutable slice view |
 
 ---
 
@@ -85,6 +86,25 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
 - **Ownership transfer (`own x: T`)**: Call writes `f(own x)` when `x` is a named place of a `NeedsDrop` or generic `T` type (`x` becomes `Moved`, later use is `E0201`). Do **not** write `own` on temporaries, function results, `TrivialCopy` scalars, or views (`W0203`). Never move a single field `own s.field` out of a live struct/tuple/array (`E0214`); use `T?` + `.take()` or `std.mem.replace`.
 - **Boolean literal arguments**: Passing a bare `true` / `false` literal to a `bool` parameter requires its parameter label: `configure(4, verbose: true)`.
 - **Explicit unboxing (`*p`, `E0216`)**: `heap T` and `borrow T` never implicitly coerce to `: T` arguments—write `foo(*p)`, `bar(mut *p)`, `consume(own *p)`, `*p = new_val`. Method calls `p.method()` auto-deref one layer on `heap T` (and `borrow T`), **never** on `handle(own) T` / `handle T` (call `h.get()?` first).
+- **Explicit Mutable Slices `mut []T` & Exclusive Views (`P-38`)**:
+  - `[]T` is **always read-only** (`s[i] = v` is `E0106`, even on `var s: []T` or `mut s: []T`).
+  - `mut []T` (from `v.as_mut_slice()`, `arr.as_mut_slice()`, `new stack [n]T { fill: 0 }`, `arena_mut_slice.get_mut()?`, `m.slice_mut(start, len)`, or `m.split_at_mut(mid)`) is a **first-class exclusive mutable view** (`mut []T ⪯ []T`, `mut []? T ⪯ []? T`): element writes `m[i] = v` and `m.swap(i, j)` work directly on `val m: mut []T` or parameter `m: mut []T` (add `var m` / `mut m` only when rebinding the slice header `m = tail`).
+  - **Exclusivity**: While `m: mut []T` (or `d: mut dyn Trait`) is live, its host is **exclusively locked** (neither read `E0106` nor write `E0202`), and `m` cannot be aliased (`f(m, m)` is `E0106`). Use `val (l, r) = m.split_at_mut(mid)` for disjoint mutable halves (supports recursive divide-and-conquer).
+  - **Exclusive view limits**: Neither `mut []T` nor `mut dyn Trait` can be stored in `struct`/`enum`/`[N]T` fields (`E0203`) or passed as generic type arguments (`E0515`, e.g., `Vec<mut []i64>`, `id<mut []i64>`). Range indexing `m[a..b]` always yields read-only `[]T`; use `m.slice_mut(start, len)` for a mutable subslice.
+  - **Narrowing an exclusive borrow**: Because Jenny has no bare `{ ... }` block statement (`E0105`), prefer passing an **inline temporary** (`fill_zeros(v.as_mut_slice())`) or **extracting a small helper function**; only use `if true { ... }` as a last-resort fallback.
+  ```jenny
+  fn fill_inc(dst: mut []i64) -> void {
+    var cur: mut []i64 = dst
+    var n: i64 = 1
+    while cur.len() > 0 {
+      val (head, tail) = cur.split_at_mut(1)
+      head[0] = n
+      n += 1
+      cur = tail
+    }
+  }
+  // Caller: fill_inc(v.as_mut_slice())  // exclusive lock ends immediately after call
+  ```
 
 ### 3.3 Errors, Nullable, Pattern Matching & Control Flow
 - **Three-tier error signatures**:
@@ -143,7 +163,7 @@ Top-level text is standard Markdown prose (**never** use `///` doc comments). Fo
    jenny check <mod>.jn --ai-json
    ```
 3. Fix all reported diagnostics (`errorCount == 0`), paying attention to `fixRecipe` hints.
-4. Run reference execution (`jrt` checks contracts, memory leaks, UAF, and borrow violations):
+4. Run reference execution (`jrt` checks contracts, memory leaks, UAF, exclusive slice/dyn borrows `EXCLUSIVE_VIOLATION`, and runtime borrow violations):
    ```bash
    jenny run <mod>.jn
    ```

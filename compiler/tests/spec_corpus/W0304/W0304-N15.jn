@@ -1,0 +1,9 @@
+// case: W0304-N15
+// spec: next/00 §1.7（P-38 微矩阵 M2）：裸写 mut []i64? 触发 W0304，应写为 mut []? i64
+// expect: W0304
+// mode: run
+// milestone: M5
+
+fn warn_mut_slice_q(x: mut []i64?) -> isize {
+  return x.len()
+}

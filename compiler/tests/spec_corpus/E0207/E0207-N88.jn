@@ -1,0 +1,10 @@
+// case: E0207-N88
+// spec: core/03 §3.2、next/07 §2（P-38 微矩阵 M3）：new stack [n]i64 产出的 mut []i64 返回逃逸报 E0207
+// expect: E0207
+// mode: run
+// milestone: M5
+
+fn bad(n: isize) -> mut []i64 {
+  val m: mut []i64 = new stack [n]i64 { fill: 0 }
+  return m
+}

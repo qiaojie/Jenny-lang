@@ -1,0 +1,14 @@
+// case: E0106-N98
+// spec: core/03 §3.1、§3.3a（P-38 / A.9 探针 Q05 mut []T 轨）：栈闭包捕获 mut []i64 存活期外层读 m[0] 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  val cb: fn() -> i64 = fn[m]() -> i64 { return m[0] }
+  val x: i64 = m[0]
+  return x + cb()
+}

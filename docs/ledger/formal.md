@@ -8,7 +8,7 @@
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
 | [**FM01**](#fm01) | `handle`/`handle(own)`/`borrow`/`borrow(mut)` 套 `dyn`/`fn` 在 Lean 侧按书面矩阵报 `E0304`，待 `D126` ① 规范回填后同步改为 `E0203` | `A1` 第 0 步核对（`T-20261127-formal-a1-f1-oracle`） | `formal/JennyCore/Predicates.lean` | 🟡 Minor | 已验收 | `T-20261128-next00-matrix-sync`（10 格清零，已验收） |
-| [**FM2**](#fm2) | Lean 模型尚未同步 `P-38` 新增的 `mut []T` 类型构造与 `IsExclusiveView` 谓词（含 `¬IsExclusiveView` 泛型实参禁令与 `arena mut []T` 组合格） | `P-38` 第 1 步（`T-20261204-p38-1-mut-slice-core`） | `formal/JennyCore/` | 🟡 Minor | 开放 | `P38-2` 同步清零 |
+| [**FM2**](#fm2) | Lean 模型尚未同步 `P-38` 新增的 `mut []T` 类型构造与 `IsExclusiveView` 谓词（含 `¬IsExclusiveView` 泛型实参禁令与 `arena mut []T` 组合格） | `P-38` 第 1 步（`T-20261204-p38-1-mut-slice-core`） | `formal/JennyCore/` | 🟡 Minor | 已修，待独立验收 | `T-20261204-p38-2-jrt-oracle-and-formal`（16 槽位 + 133/238 向量零漂移） |
 
 ## 条目详情
 
@@ -37,3 +37,4 @@
 - **修法 / 关闭条件**：`P38-2` 同步扩展 `formal/JennyCore/` 加入 `mut []T` 与 `IsExclusiveView` 谓词、`formal_check.ts sync` 重导向量并扩充对应矩阵格与 `E42` 差分验证通过后关闭 `FM2`。
 - **状态轨迹**：
   - 开放（2026-12-04，`agy-code`，`T-20261204-p38-1-mut-slice-core` 新建；`E42` 既有矩阵 0 差异，无 `gaps.json` 豁免，排期 `P38-2` 同步清零）
+  - → **已修，待独立验收**（2026-12-04，`agy-code`，`T-20261204-p38-2-jrt-oracle-and-formal`：`Predicates.lean` 补入 `STy.mutSlice` / `STy.mutDyn`、`isExclusiveView` / `isExclusiveView3`、第 16 槽 `SlotName.isExclusiveView` 与 `GroundSubst` 的 `isExclusiveView (σ i) = false` 不变量，新增公开定理 `mutSlice_row` / `mutDyn_row` / `exclusiveView_not_arena` 并同步 `audit_axioms.lean`（226/226），`formal_diff.ts` 扩展至 16 槽，`formal_check.ts sync` 重导 `f1_predicates.json`，`formal_check.ts check --mode all`（X1–X6）全绿，`formal_diff.ts --no-formal-lags` 实测 `predicate 133/133, matrix 238/238 (compiler_lags=16, formal_lags=0)`）

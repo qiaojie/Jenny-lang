@@ -27,6 +27,7 @@ import { resetCompilerState } from "../src/state_reset.ts";
 import {
   baseIndex,
   boxableType,
+  isExclusiveViewType,
   nonViewType,
   predicate,
   sharedValueType,
@@ -63,6 +64,7 @@ const PRED_SLOT_NAMES = [
   "nonViewStrict",
   "boxable",
   "boxableStrict",
+  "isExclusiveView",
 ] as const;
 
 type SlotKey = (typeof PRED_SLOT_NAMES)[number];
@@ -511,6 +513,7 @@ function evalPredicateSlots(ix0: PredIndex, c: PredicateCase): Record<SlotKey, P
   out.nonViewStrict = nonViewType(ix, t, true);
   out.boxable = boxableType(ix, t, false);
   out.boxableStrict = boxableType(ix, t, true);
+  out.isExclusiveView = isExclusiveViewType(ix, t);
   return out;
 }
 

@@ -173,6 +173,7 @@
 | [**D375**](#d375) | 带初值的 `heap fn` `own` 捕获（`new heap fn[own x = r]()`）在 `gen.ts:2323` 调 `this.gv(c.init)`（`rt.use` 浅复制）而非 `rt.take` 移交，而检查器已将 `r` 置 `moved`：`check` 零诊断，`jrt` 在函数出口与闭包析构时触发 `[DOUBLE_DROP]` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D375`，基线 `b76fa84e` 实测） | backend/js/gen.ts `closure` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D359`～`D362` 根因独立） |
 | [**D376**](#d376) | 元组解构左部借用绑定搭配右部 `own` 移交（`val (c, d) = own tmp`，其中 `tmp: (Res, i64)`、`c` 未写 `own`）时，`own tmp` 将宿主移入语句级临时并在语句末销毁，而 `c` 仍借用该临时槽：`check` 零诊断，`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`（`origin/develop` 基线 1:1 复现） | `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747001`，种子 `E0207/E0207-P38.jn` 经「加上 own」变异；`origin/develop` 基线 1:1 复现） | verify/ownership_checker.ts（模式借用绑定对 `own <place>` 临时宿主漏报 `E0207`） | 🔴 Major | 开放 | 待高优排期（基线既有，与 `P-38` 切片/独占视图根因独立） |
 | [**D377**](#d377) | 只读 `gc` 句柄形参上显式写 `own c` 传给 `<T: SharedValue>`（`make_cb(own c)`）时，检查器按 `SharedValue` 放行，但 `gen.ts` 发射 `rt.take(c)` 将驱动宿主槽标记为 `moved` 而未清复合根：`--gc-audit=stress` 报 `[GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED]`（`origin/develop` 基线 1:1 复现） | `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747003`，种子 `W0308/W0308-N16.jn` 经「实参模态 → own」变异；`origin/develop` 基线 1:1 复现） | backend/js/gen.ts（`OwnExpr` 对 `gc` / `SharedValue` 句柄按 `rt.take` 而非 `rt.use` 发射） | 🟡 Minor | 开放 | 待排期（基线既有，与 `P-38` 切片/独占视图根因独立） |
+| [**D378**](#d378) | `E0106` / `E0202` 诊断文案与修复建议推荐“放入内层块 `{ ... }`”以提前结束独占视图借用，但 Jenny 文法不存在裸块语句（裸 `{ ... }` 报 `E0105`），会误导用户与 AI 自愈（关联 `P38-Q14`） | `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充（`claude-acceptance`，2026-12-04） | verify/ownership_checker.ts（`:140`/`:142`/`:3357`/`:3668`） | 🟡 Minor | 开放 | 待排期（文案修正，不改检查器语义） |
 
 ## 条目详情
 
@@ -2534,6 +2535,19 @@
 - **修法 / 关闭条件**：统一对齐 `OwnExpr` 对 `SharedValue`（含 `gc T` / `gc fn`）的语义与 `gen.ts` 降级（对不移交的 `Copy`/`SharedValue` `own` 统一发射 `rt.use` 而非 `rt.take`，或禁止对只读 `gc` 形参写 `own`），补 `--gc-audit=stress` 回归。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-04 `agy-code` 于 `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` fuzz `seed=180747003` 检出；`origin/develop` 基线 1:1 复现，与 `P-38` 切片/独占视图根因独立；经 `ledger_seq.ts alloc D 1 --task T-20261204-p38-1-mut-slice-core` 领号 `D377`）
+
+### D378
+
+> **`E0106` / `E0202` 诊断与修复建议引导将独占视图放入不存在的裸块语句 `{ ... }`（关联 `P38-Q14`）**
+
+- **来源**：2026-12-04 `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充（`claude-acceptance`）
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`:140`、`142`、`3357`、`3668`）
+- **运行违例**：否（仅诊断文案 / AI 自愈引导失真；不触发内存违例）
+- **现象**：`ownership_checker.ts` 的 `E0106_READONLY_PARAM_MUTATION`（`:140`）、`E0202_VIEW_INVALIDATION`（`:142`）修复建议及冻结/独占借用报错消息（`:3357`、`:3668`）均建议用户“将独占视图/绑定放入内层块 `{ ... }`”以提前结束借用；而 Jenny 现行文法无独立块语句（写裸 `{ ... }` 立即报 `E0105`），会导致用户或 AI 编排自愈环按建议修改后坠入语法错误（`P38-Q14` 拍板暂不新增块语句，编码知识包已先改为优先推荐行内临时传参 `sort(v.as_mut_slice())` 或抽成小函数）。
+- **复现**：任意触发 `E0106` 独占读锁或 `E0202` 视图冻结的 `.jn` 文件执行 `node compiler/src/jenny.ts check <file> --ai-json`，可见 `fixRecipe` 与诊断消息含“放入内层块 `{ ... }`”。
+- **修法 / 关闭条件**：将 `ownership_checker.ts` 上述 4 处文案改为推荐“行内临时值传参（如 `f(v.as_mut_slice())`）或抽成小函数缩窄独占借用作用域”，消除对不存在的裸块 `{ ... }` 的引导，并同步受影响的文案断言（如有）。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-04 `agy-code` 按 `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充经 `ledger_seq.ts alloc D 1 --task T-20261204-p38-2-jrt-oracle-and-formal` 领号 `D378` 登记；本单按交接单 §3 不改静态检查器源码）
 
 ## 临时措施
 
