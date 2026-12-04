@@ -40,7 +40,7 @@
   - [x] **用户确认 `C-1`～`C-4` 四单串行拆法与实施窗口**（与 `Std-Prep-Frontend` / `Builtin-Prep-1` 错峰避免 `decl_check/` 冲突，与纯文档的 `S2.8` / `Spec-Clean` 并行，在 `C99-0` 前合入） ✅ 2026-12-02
   - [ ] 待起草 `C-1`～`C-4` 交接单（`Std-Prep-Frontend` 与 `Builtin-Prep-1`～`3` 已全部合入 ✅，`decl_check/` 车道已完全腾空，**随时可起草启动**）
 - [ ] **`v0.2` 规范底稿与已完成提案归档 + 正式规范章节重排净版誊清**（[四步方案](./2026-12-02_spec_archive_and_clean_rewrite_plan.md)，2026-12-02 已拍板 `SC-Q1=A`/`SC-Q2=A`/`SC-Q3=B`；**最佳排期：紧接 `S2.8-Z` 合入之后（`Builtin-Prep-3` 已合入 ✅），以纯文档轨与 `Slice C` / `Orch-Std-4` 完全并行推进，在 `M0.2.3` C99 后端主体铺开前完成切流收官**）：
-  - [ ] **第 1 单**（升级归档只读守卫 + 冻结备份 `archive/v0.2-working-specs/specs/` + 迁入 **20 份**已完成提案至 `proposals/` + **全仓 850+ 处历史记录目录链接全部修复至归档路径**）：[`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)（手动单，`Builtin-Prep-3` 已合入 ✅，只待 `S2.8-Z` 合入后立即开跑）
+  - [ ] **第 1 单**（升级归档只读守卫 + 冻结备份 `archive/v0.2-working-specs/specs/` + 迁入 **20 份**已完成提案至 `proposals/` + **全仓 850+ 处历史记录目录链接全部修复至归档路径**）：[`T-20261202-spec-archive-v02`](../handoff/T-20261202-spec-archive-v02.md)（手动单；🔎 2026-12-04 自检通过，待独立验收，分支 `T-20261202-spec-archive-v02`；未列入改链范围的位置见交接单汇总）
   - [ ] **第 2 单 `Spec-Clean-0`**：设计摆脱 `core/surface/next` 历史三分法的正式规范新章节大纲（涵盖现行 15 卷 + `next/03` 同步主体）与《旧卷每节 → 新章每节 100% 映射表》
   - [ ] **第 3 批 `Spec-Clean-1`～`3`**：按新大纲分 3 单誊写干净正式规范并逐条独立验收零漏条（旧目录原位托底保门禁全绿）
   - [ ] **第 4 单 `Spec-Clean-Cutover`**：切换编译器 6 处同步脚本路径与 `AGENTS.md`/`docs/rules/`/`regression_catalog.md` 等约 70 处活入口链接，随后 `git rm` 移除旧 `core/surface/next/`
