@@ -1,0 +1,16 @@
+// H65 D371 回退路径：可空元组 ?(Vec<i64>, []i64) 的 own 是真移动，运行不得 DOUBLE_DROP
+// expect: -
+// run: test=pass
+fn sink(own t: (Vec<i64>, []i64)?) -> i64 {
+  if t == null { return 0 }
+  return 1
+}
+pub fn good() -> i64 {
+  var base: Vec<i64> = Vec.new()
+  base.push(4)
+  var o: Vec<i64> = Vec.new()
+  o.push(1)
+  val t: (Vec<i64>, []i64)? = (own o, base.as_slice())
+  return sink(own t)
+}
+test "h65" { assert(good() == 1) }

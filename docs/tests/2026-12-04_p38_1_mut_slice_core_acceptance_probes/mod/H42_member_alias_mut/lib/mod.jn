@@ -1,0 +1,5 @@
+module lib
+
+pub fn first(xs: []i64, ys: []i64) -> []i64 { return xs }
+pub fn second(xs: []i64, ys: []i64) -> []i64 { return ys }
+pub fn head_mut(m: mut []i64) -> mut []i64 { return m.slice_mut(0, 1) }

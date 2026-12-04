@@ -1,0 +1,4 @@
+// H27 mut []? T ⪯ []? T 单向降级合法
+// expect: -
+fn ro(x: []? i64) -> bool { return x == null }
+fn good(x: mut []? i64) -> bool { return ro(x) }

@@ -1,0 +1,10 @@
+// H34 复制含独占视图的元组 = 独占重借：t2 存活期经 t1 解构写须拒
+// expect: E0106,E0202
+fn bad(m: mut []i64) -> i64 {
+  val t1: (mut []i64, i64) = (m, 1)
+  val t2: (mut []i64, i64) = t1
+  val (a, _n) = t1
+  a[0] = 5
+  val (b, _k) = t2
+  return b[0]
+}

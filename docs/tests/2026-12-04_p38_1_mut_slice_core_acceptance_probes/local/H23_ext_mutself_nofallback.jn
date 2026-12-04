@@ -1,0 +1,10 @@
+// H23 impl Ext for []i64 的 mut self 方法不回退到 mut []i64 接收者
+// expect: E0339
+trait Bump { fn bump(mut self) -> void }
+impl Bump for []i64 {
+  fn bump(mut self) -> void { self = self.slice(1, 1) }
+}
+fn bad(m: mut []i64) -> void {
+  var mm: mut []i64 = m
+  mm.bump()
+}

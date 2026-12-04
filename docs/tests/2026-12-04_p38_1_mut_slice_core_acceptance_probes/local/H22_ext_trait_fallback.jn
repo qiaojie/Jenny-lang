@@ -1,0 +1,20 @@
+// H22 impl Ext for []i64 只读 self 方法回退到 mut []i64 接收者，运行值可区分
+// expect: -
+// run: good=pass
+trait SumExt { fn total(self) -> i64 }
+impl SumExt for []i64 {
+  fn total(self) -> i64 {
+    var acc: i64 = 0
+    for x in self { acc = acc + x }
+    return acc
+  }
+}
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  v.push(4)
+  val m: mut []i64 = v.as_mut_slice()
+  m[0] = 10
+  return m.total()
+}
+test "h22" { assert(good() == 14) }

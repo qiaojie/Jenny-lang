@@ -1,0 +1,18 @@
+// H43 成员导入正例：独占重借结果在内层块结束后，m 恢复可用，运行值可区分
+// expect: -
+// run: good=pass
+module case
+import lib.{head_mut}
+
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  if true {
+    val h: mut []i64 = head_mut(m)
+    h[0] = 30
+  }
+  return m[0] + m[1]
+}
+test "h43" { assert(good() == 32) }

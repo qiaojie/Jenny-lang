@@ -1,0 +1,7 @@
+// H15 泛型实参隐式推断：id((m, 1)) 元组含独占视图须报 E0515
+// expect: E0515
+fn id<T>(x: T) -> T { return x }
+fn bad(m: mut []i64) -> i64 {
+  val p: (mut []i64, i64) = id((m, 1))
+  return p.p1
+}

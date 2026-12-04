@@ -140,3 +140,16 @@
   - 三档 `fuzz --n 3000`（批次种子 `180747000` / `180747004` / `180747002`）：健全性缺陷 **0**、审计缺陷 **0**、R5b **0**。
   - 全部 **7 项撤回变异**（M1、M2、M3、M4、M4b、M5、M6）均在导出副本上精确翻红。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261204-p38-1-mut-slice-core.md`](../log/tasks/T-20261204-p38-1-mut-slice-core.md)。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-04（`ACCEPTING` 首轮，验收对象 `e7eae5f1`）
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md)；留出探针 [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/)
+- **退回原因（本单健全性缺陷 1 个）：** `gen.ts` `isViewExprType` 只在程序含 `gc` 语法时才用共享谓词 `isViewType ∧ ¬needsDrop`，非 gc 程序走手写回退判定（元组任一分量是视图即算纯视图）；于是 `(Vec<i64>, []i64)` 及其可空形态上的 `own` 不移交，检查器接受、运行期 `DOUBLE_DROP`（探针 `H61`/`H63`/`H65`；基线同程序通过；含 gc 的对照 `H66` 正确）。
+- **必改清单：**
+  1. 删去 `isViewExprType` 的手写回退分支，非 gc 程序同样只用检查器同一谓词（不论是否含 `gc` 都取得 `PredIndex`，或改读检查器写在 Core 节点上的结果），不得按语法形状特判。
+  2. 把 `H61`/`H63`/`H65` 固化为非 gc 程序的运行期回归（断言 0 违例与计算值），并补非 gc 纯视图结构体 `own` 正例（参照 `H60`/`H62`）。
+  3. 任务日志补一刀撤回变异：回退第 1 条后第 2 条回归须报 `DOUBLE_DROP` 变红。
+  4. 复核 `for own` 与 `own` 形参实参路径同样只经该谓词，在日志记下证据。
+- **其余核对通过：** 双轨 `Origin`+`Loan`（遮蔽令牌身份、无 `FlowImpl` 保守重借、摘要 v2 失败关闭，验收线撤回变异 MA/MB/MC 均精准变红）、`arena` `active_slice_muts` 补充入口（H50/H51，ME 变红）、`!ro`/`!ef` 拆除干净、`Q14` 计数 9 文件 / 12 处复核一致、台账只追加。台账与提案状态本轮不追加“已验收”。

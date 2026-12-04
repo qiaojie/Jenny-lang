@@ -1,0 +1,19 @@
+// H06 同名遮蔽（核对补充 #1）：外层 r 借 m 存活，内层重新声明不同来源的 m 写 m[0] 不应报错
+// expect: -
+// run: good=pass
+pub fn good() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  var b: Vec<i64> = Vec.new()
+  b.push(2)
+  val m: mut []i64 = a.as_mut_slice()
+  val r: []i64 = m
+  var out: i64 = 0
+  if true {
+    val m: mut []i64 = b.as_mut_slice()
+    m[0] = 40
+    out = m[0]
+  }
+  return out + r[0]
+}
+test "h06" { assert(good() == 41) }

@@ -1,0 +1,3 @@
+module lib
+
+pub struct S { pub m: mut []i64 }

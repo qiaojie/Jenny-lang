@@ -1,0 +1,13 @@
+// H39 包装函数 halves(m) 返回 (h, t)，两段存活期读 m 须拒
+// expect: E0106
+fn halves(m: mut []i64) -> (mut []i64, mut []i64) {
+  val (h, t) = m.split_at_mut(1)
+  return (h, t)
+}
+fn bad(m: mut []i64) -> i64 {
+  val (h, t) = halves(m)
+  h[0] = 1
+  val x: i64 = m[0]
+  t[0] = 2
+  return x
+}

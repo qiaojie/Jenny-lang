@@ -1,0 +1,6 @@
+// H14 E-M1：函数返回 get_mut()? 得到的 mut []T（arena_local 逃逸）须报（E0328/E0207 类）
+// expect: E0328
+fn bad(s: arena(mut) []i64) -> mut []i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  return m
+}

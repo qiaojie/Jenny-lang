@@ -1,0 +1,6 @@
+// H29 str.as_bytes() 只读 []u8 写元素须报 E0106
+// expect: E0106
+fn bad(s: str) -> void {
+  val b: []u8 = s.as_bytes()
+  b[0] = 1
+}

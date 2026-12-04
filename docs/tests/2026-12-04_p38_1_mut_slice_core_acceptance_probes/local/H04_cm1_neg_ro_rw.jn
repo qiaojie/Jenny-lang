@@ -1,0 +1,11 @@
+// H04 C-M1 反例：同一调用 g(v.as_mut_slice(), v.as_slice()) 须拒（独占与只读同源）
+// expect: E0106
+fn g(a: mut []i64, b: []i64) -> i64 {
+  a[0] = 9
+  return b[0]
+}
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  return g(v.as_mut_slice(), v.as_slice())
+}

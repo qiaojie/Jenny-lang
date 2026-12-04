@@ -1,0 +1,10 @@
+// H36 Q12：直传 g(t.p0, t.p1) 须先解构（同一元组两分量同时独占传参须拒）
+// expect: E0106
+fn g(a: mut []i64, b: mut []i64) -> void {
+  a[0] = 1
+  b[0] = 2
+}
+fn bad(m: mut []i64) -> void {
+  val t: (mut []i64, mut []i64) = m.split_at_mut(1)
+  g(t.p0, t.p1)
+}

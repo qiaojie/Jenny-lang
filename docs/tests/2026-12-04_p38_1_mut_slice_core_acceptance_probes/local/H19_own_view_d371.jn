@@ -1,0 +1,24 @@
+// H19 D371：own 作用于 mut []T 绑定与 []T 绑定、own 形参传参：W0203 空操作，绑定其后照常可用，运行不得 READ_MOVED
+// expect: W0203
+// run: good=pass
+fn take(own xs: []i64) -> i64 { return xs[0] }
+fn takem(own xs: mut []i64) -> i64 {
+  xs[0] = xs[0] + 1
+  return xs[0]
+}
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  v.push(4)
+  val m: mut []i64 = v.as_mut_slice()
+  if true {
+    val m2: mut []i64 = own m
+    m2[0] = 5
+  }
+  val b: i64 = takem(own m)
+  m[1] = m[1] + b
+  val r: []i64 = m
+  val a: i64 = take(own r)
+  return a + r[1] + r[0]
+}
+test "h19" { assert(good() == 22) }

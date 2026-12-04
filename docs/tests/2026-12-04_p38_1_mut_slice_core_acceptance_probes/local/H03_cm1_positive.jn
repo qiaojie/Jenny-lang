@@ -1,0 +1,34 @@
+// H03 C-M1 正例：merge(l, r)、g(rl, r)、return (h, t) 包装函数、split 后两段分别写，运行值可区分
+// expect: -
+// run: good=pass
+fn merge(l: mut []i64, r: mut []i64) -> i64 {
+  l[0] = l[0] + 1
+  r[0] = r[0] + 100
+  return l[0] + r[0]
+}
+fn g(a: []i64, b: mut []i64) -> i64 {
+  b[0] = b[0] + a[0]
+  return b[0]
+}
+fn halves(m: mut []i64) -> (mut []i64, mut []i64) {
+  val (h, t) = m.split_at_mut(1)
+  return (h, t)
+}
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  var a: i64 = 0
+  if true {
+    val (l, r) = v.as_mut_slice().split_at_mut(1)
+    a = merge(l, r)
+  }
+  if true {
+    val (l2, r2) = halves(v.as_mut_slice())
+    val rl: []i64 = l2
+    a = a + g(rl, r2)
+  }
+  return a + v[0] + v[1] + v[2]
+}
+test "h03" { assert(good() == 314) }

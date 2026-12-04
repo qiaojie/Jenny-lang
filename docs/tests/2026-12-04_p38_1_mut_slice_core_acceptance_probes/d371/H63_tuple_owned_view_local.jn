@@ -1,0 +1,13 @@
+// H63 D371 回退路径：元组 (Vec<i64>, []i64) 本地 own 绑定移动，运行不得 DOUBLE_DROP
+// expect: -
+// run: test=pass
+pub fn good() -> i64 {
+  var base: Vec<i64> = Vec.new()
+  base.push(4)
+  var o: Vec<i64> = Vec.new()
+  o.push(1)
+  val t: (Vec<i64>, []i64) = (own o, base.as_slice())
+  val t2: (Vec<i64>, []i64) = own t
+  return t2.p0[0] + t2.p1[0]
+}
+test "h63" { assert(good() == 5) }

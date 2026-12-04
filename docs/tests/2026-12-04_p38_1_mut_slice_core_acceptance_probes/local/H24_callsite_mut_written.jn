@@ -1,0 +1,6 @@
+// H24 统一调用点：已有 mut []T 值传 mut []T 形参写 mut 属多余（ParamMode 非 mut）——报 E0106（Q3=A）
+// expect: E0106
+fn f(xs: mut []i64) -> void { xs[0] = 1 }
+fn g(m: mut []i64) -> void {
+  f(mut m)
+}

@@ -1,0 +1,13 @@
+// H61 D371 回退路径：元组 (Vec<i64>, []i64) 含拥有值，own t 是真移动；运行不得 DOUBLE_DROP / 泄漏
+// expect: -
+// run: test=pass
+fn sink(own t: (Vec<i64>, []i64)) -> i64 { return t.p1[0] }
+pub fn good() -> i64 {
+  var base: Vec<i64> = Vec.new()
+  base.push(4)
+  var o: Vec<i64> = Vec.new()
+  o.push(1)
+  val t: (Vec<i64>, []i64) = (own o, base.as_slice())
+  return sink(own t)
+}
+test "h61" { assert(good() == 4) }

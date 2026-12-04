@@ -1,0 +1,12 @@
+// H35 mut 出参 dests：f(m, mut o) 令 o 借 m；o 存活期写 m 须报 E0202
+// expect: E0202
+fn f(m: []i64, mut out: []i64) -> void { out = m }
+fn bad(m: mut []i64, init: []i64) -> i64 {
+  var o: []i64 = init
+  if true {
+    val r: []i64 = m
+    f(r, mut o)
+  }
+  m[0] = 3
+  return o[0]
+}
