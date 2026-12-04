@@ -61,5 +61,5 @@
    - 核实 `compiler.md` 开放 🔴 Major = 0、在用 `Txx` = 0、`formal_lags` = 0，`G-05`/`G-36`/`G-46`/`G-49`～`G-52` 均已闭环；
    - 核实 `next/08` 状态翻转无遗漏（含 `ARENA_STALE_ACCESS`）且未误翻纯 `next/03`/`02` 码；
 2. **四域交叉留出探针（Stage 2 升格终验）**：
-   - 编写并实跑覆盖 **`new stack` × `BumpArena`（无品牌 `@safe` 直访 + `arena(mut) []T`）× `handle(own)`/`borrow`/`rcheck` × `gc`（含 `rc_only` 与 `KA`/`KB`）× `P-37` 可变切片 `elemFrozen`** 的多场景正反例留出探针集；
+   - 编写并实跑覆盖 **`new stack`（产出 `mut []T`）× `BumpArena`（无品牌 `@safe` 直访 + `arena(mut) []T.get_mut()` `active_slice_muts`）× `handle(own)`/`borrow`/`rcheck` × `gc`（含 `rc_only` 与 `KA`/`KB`）× `P-38` 显式只读 `[]T` / 独占 `mut []T`（含 `split_at_mut` 与 `EXCLUSIVE_VIOLATION`）** 的多场景正反例留出探针集；
 3. **正式签发阶段 2 升格复验报告**：验收通过时在验收报告给出 Wave 3 / `S2.8` 正式准出结论，将 `s2_closure_execution_plan.md` §6 与 `s2_8_promotion_plan.md` 状态更新为 `✅ 已验收`。
