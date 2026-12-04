@@ -45,16 +45,43 @@ test("注册表自洽、无违规", () => {
   assert.deepEqual(reg.violations, []);
 });
 
-test("统计：144 码（退役 15），28 别名，27 故障名（2026-12-04 P-38 Q16 / P38-2：登记可恢复预言机故障 EXCLUSIVE_VIOLATION；2026-11-27 S2.4-0：登记 E0353 / E0520 / W0308 为已分配与轻微级故障 GC_CYCLE_LEAK_DETECTED；2026-11-26 P-29：E0116 / E0117 登记；2026-11-26 P-26 / 台账 D61、D77：E0118 / E0519 登记；2026-11-26 G-37：登记 BAD_LENGTH，原两项长度故障名并入后退役；2026-11-24 S2.3-1d / P-35：W0204 退役入退役名，ARENA_STALE_ACCESS 恢复为现行可恢复故障名；2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复：E0514 登记；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
+test("统计：144 码（退役 15），28 别名，27 故障名（2026-12-04 S2.8-Z / Q7=A：next/07·05·04 升格现行，14 编译码 E0227/E0326/W0201/E0322～E0325/E0327～E0329/E0331/W0306/E0335/W0308 与 5 运行期故障 HANDLE_POOL_DESTROYING/HANDLE_DESTROY_WITH_LIVE_GUARD/ARENA_STALE_ACCESS/RUNTIME_BORROW_VIOLATION/BORROW_COUNT_OVERFLOW 翻为现行；2026-12-04 P-38 Q16 / P38-2：登记可恢复预言机故障 EXCLUSIVE_VIOLATION；2026-11-27 S2.4-0：登记 E0353 / E0520 / W0308 为已分配与轻微级故障 GC_CYCLE_LEAK_DETECTED；2026-11-26 P-29：E0116 / E0117 登记；2026-11-26 P-26 / 台账 D61、D77：E0118 / E0519 登记；2026-11-26 G-37：登记 BAD_LENGTH，原两项长度故障名并入后退役；2026-11-24 S2.3-1d / P-35：W0204 退役入退役名，ARENA_STALE_ACCESS 恢复为可恢复故障名；2026-11-24 S2.3-1b / P-35：E0303/E0321/E0330/E0332/E0333/E0334 退役，6 个最后全名入退役名；2026-11-23 S2.3-0：W0204/W0306/W0307 登记；2026-11-22 G-04 / F9：E0706 退役，最后全名入退役名；D198：E0115 登记；P-28：W0305 登记；P-27：W0304 登记；D178：E0114 登记；D124：E0352 登记；D115：E0228 登记；D114：W0203 登记；R15 S6-4 台账 D25：W0301 退役，最后全名入退役名；S1.6：E0345/E0346/E0347 登记；P-17：E0342/E0343/E0344 登记；S1.5：E0509 退役入退役名，E0506/E0507/E0508/E0512 随 next/01 升格转现行；S1.3：E0511 登记；S1.4：E0513 登记；S1.4 验收修复：E0514 登记；S1.4b-1：E0905 退役，最后全名入退役名；S1.4b-2：E0514 更名 E0514_INVALID_PACKAGE_MANIFEST，旧名入退役别名；S1.4b-3：E0339 登记；S1.4c-1：E0340/E0341/E0515 登记、E0513 转现行；S2.1b-3：E0348 登记；P-23：E0349 登记；S5b0-5：E0113 登记；S2.1b-4 台账 D43：E0350 登记；S2.1c T6 R5c：E0351 登记）；（2026-10-30 内存简化 M-S1：E0712 退役，最后全名入退役名；S1.1：E0336 登记；S1-4：E0337 登记；2026-10-30 补充裁定：E0338 登记、MATCH_NO_ARM_HIT / GUARD_ELSE_NOT_DIVERGING 撤出为退役故障名）原计数基线见下行（2026-10-28 B0：E0226 / E0714 / W0201 / W0202、两个变体名、REFCOUNT_OVERFLOW；B5：E0712 旧名退役；B6b：E0328 旧名退役；B6c：E0227 登记、E0335 旧名退役）", () => {
   assert.equal(reg.diagnostics.length, 144);
   assert.equal(reg.diagnostics.filter((d) => d.status === "退役").length, 15);
   assert.equal(reg.aliases.length, 28);
   assert.equal(reg.panics.length, 27);
   const byCode = new Map(reg.diagnostics.map((d) => [d.code, d.status]));
-  // K5 后落地批次新登记码的状态：随所属批次落地后由 已分配 改 现行 / vnext（docs/plan/archive/k5_landing_batches_plan.md）
-  const landing: Record<string, string> = { E0226: "现行", W0202: "现行", E0714: "vnext", W0201: "vnext", W0204: "退役", E0712: "退役", E0706: "退役", E0905: "退役", E0509: "退役", E0303: "退役", E0321: "退役", E0330: "退役", E0332: "退役", E0333: "退役", E0334: "退役", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行", E0328: "vnext", E0335: "vnext", E0227: "vnext", E0353: "vnext", E0520: "vnext", W0308: "vnext" };
+  // K5 后落地批次与 S2.8-Z（Q7=A）升格码状态：14 个 next/05·04 独有及共享码翻为现行，纯 next/03·02 码维持 vnext 对照
+  const landing: Record<string, string> = {
+    E0226: "现行", W0202: "现行", E0506: "现行", E0507: "现行", E0508: "现行", E0512: "现行",
+    // S2.8-Z（Q7=A）翻转现行：next/05 独有 3 码、next/04 独有 9 码、跨卷共享 2 码
+    E0227: "现行", E0326: "现行", W0201: "现行",
+    E0322: "现行", E0323: "现行", E0324: "现行", E0325: "现行", E0327: "现行", E0328: "现行", E0329: "现行", E0331: "现行", W0306: "现行",
+    E0335: "现行", W0308: "现行",
+    // 未升格对照组：纯 next/03 / next/02 码维持 vnext
+    E0208: "vnext", E0213: "vnext", E0215: "vnext", E0353: "vnext", E0520: "vnext", E0713: "vnext", E0714: "vnext",
+    // 退役码对照组
+    W0204: "退役", E0712: "退役", E0706: "退役", E0905: "退役", E0509: "退役", E0303: "退役", E0321: "退役", E0330: "退役", E0332: "退役", E0333: "退役", E0334: "退役",
+  };
   for (const [c, st] of Object.entries(landing)) assert.equal(byCode.get(c), st, c);
   // E0712（B5 改名，2026-10-30 M-S1 退役）、E0328（B6b）、E0335（B6c）均已改名落地，见 landing 表
+});
+
+test("S2.8-Z（设计卡 FC-2）：运行期故障名状态锁（5 项翻转故障为现行，3 项未升格故障维持 vnext）", () => {
+  const panicStatus = new Map(reg.panics.map((p) => [p.name, p.status]));
+  const expected: Record<string, string> = {
+    // S2.8-Z（Q7=A + 验收报告 §4.2）翻转现行：next/05 独有 2 项、next/04 独有 1 项、跨卷共享 2 项
+    HANDLE_POOL_DESTROYING: "现行",
+    HANDLE_DESTROY_WITH_LIVE_GUARD: "现行",
+    ARENA_STALE_ACCESS: "现行",
+    RUNTIME_BORROW_VIOLATION: "现行",
+    BORROW_COUNT_OVERFLOW: "现行",
+    // 未升格对照组：next/03 / next/02 维持 vnext
+    FAULT_DURING_TEARDOWN: "vnext",
+    DOMAIN_SEALED_ACCESS: "vnext",
+    GC_CYCLE_LEAK_DETECTED: "vnext",
+  };
+  for (const [name, st] of Object.entries(expected)) assert.equal(panicStatus.get(name), st, name);
 });
 
 test("故障名级别（core/04 §7）：现行名均有级别，退役名为 —，非法级别被拒", () => {
