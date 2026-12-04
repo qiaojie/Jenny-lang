@@ -4,7 +4,8 @@
     "D": 375,
     "T": 19,
     "G": 53,
-    "AF": 1
+    "AF": 1,
+    "FM": 2
   },
   "allocations": [
     {
@@ -660,6 +661,14 @@
       ],
       "task": "T-20261203-controlflow-consume-fixes",
       "at": "2026-12-03T17:06:31.953Z"
+    },
+    {
+      "prefix": "FM",
+      "ids": [
+        "FM2"
+      ],
+      "task": "T-20261204-p38-1-mut-slice-core",
+      "at": "2026-12-04T02:16:36.798Z"
     }
   ]
 }
