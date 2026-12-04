@@ -45,7 +45,7 @@ import type { SourceSpan } from "../../frontend/span.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS, STAGE2_HANDLE_METHODS } from "../../sema/builtins.gen.ts";
 import { BUILTIN_METHODS } from "../../sema/builtins.ts";
 import { builtinHostKeyAndArgs, lookupBuiltinMethod } from "../../sema/builtin_index.ts";
-import { isViewType, needsDropType } from "../../sema/predicates.ts";
+import { isViewType, needsDropType, withTypeParams, type PredIndex } from "../../sema/predicates.ts";
 import {
   canonImplBoundsSuffix,
   classifyTypeAliases,
@@ -84,8 +84,10 @@ import { expandAliasWithMap } from "../../sema/type_subst.ts";
 import { patOfType, serPat, type ImplPat, type ImplPatArg } from "../../verify/decl_check/impl_pat.ts";
 import {
   buildLowerGcInput,
+  createPredIndex,
   lowerModuleGc,
   LowerUnsupportedError,
+  substSelfType,
   type CompositeRootSpec,
   type FnPlanKey,
   type FnShadowPlan,
@@ -520,6 +522,8 @@ export class JsGen {
   private readonly unsupported: string[] = [];
   private readonly arenaEmit: ArenaEmitter;
   private readonly onArenaBorrowGet?: (span: SourceSpan) => void;
+  /** 本次生成的唯一谓词索引（gc 与非 gc 程序均构建，供 isViewExprType 共享检查器同一谓词；零模块级状态） */
+  private predIndex: PredIndex | null = null;
   /** S2.6-3：本次生成的共用 GC 降级产物与默认方法展开上下文（零模块级状态） */
   private readonly gcState: {
     lower: LoweredGcProgram | null;
@@ -597,13 +601,16 @@ export class JsGen {
       }
     }
     this.arenaEmit.preparePolicy(genFiles, this.expandAliasFn);
+    // D371 返工：无论程序是否含 gc 语法，统一构造 PredIndex，使非 gc 程序的 isViewExprType 与检查器共享同一谓词，绝不按语法形状手写回退
+    const lowerInput = buildLowerGcInput(genFiles);
+    this.predIndex = createPredIndex(lowerInput);
     // S2.6-3：仅当闭世界输入出现任意 `gc` 语法节点时运行共用降级层（设计卡 §3.1；名字表已安装，FC-1..FC-17）；
     // 严格无 `gc` 的程序永不分配 GcObj，跳过降级以保证零额外代码与零可观察变化（§2.1 第 2 条 / §5 第 1 条）
     if (filesContainGcSyntax(genFiles)) {
       try {
-        const lowerInput = buildLowerGcInput(genFiles);
         const lowered = lowerModuleGc(lowerInput);
         this.gcState.lower = lowered;
+        this.predIndex = lowered.predIndex;
         for (const uh of lowered.unsupportedHosts) {
           this.unsupported.push(`GC 范围外静态宿主 ${uh.hostKind} ${uh.name}：${uh.reason}`);
         }
@@ -2244,19 +2251,14 @@ export class JsGen {
     return e.ty ?? null;
   }
 
-  /** D371 根治：与检查器共享 sema/predicates.ts 的 isViewType ∧ ¬needsDropType 判定（纯视图 `own` 属 W0203 空操作；含 gc/拥有字段的视图结构体仍需 move） */
+  /** D371 根治：与检查器共享 sema/predicates.ts 的 isViewType ∧ ¬needsDropType 唯一谓词（含 gc 与非 gc 程序均经 PredIndex 判定，绝不按语法形状特判） */
   private isViewExprType(t: TypeExpr): boolean {
-    const predIdx = this.gcState.lower?.predIndex;
-    if (predIdx !== undefined) {
-      return isViewType(predIdx, t) === "yes" && needsDropType(predIdx, t) === "no";
-    }
-    const r = this.resolveType(t);
-    if (r === null) return false;
-    if (r.kind === "TypeSlice" || r.kind === "TypeDyn" || r.kind === "TypeFn") return true;
-    if (r.kind === "TypeName" && r.path.length === 1 && r.path[0] === "str") return true;
-    if (r.kind === "TypeNullable") return this.isViewExprType(r.inner);
-    if (r.kind === "TypeTuple") return r.items.some((x) => this.isViewExprType(x));
-    return false;
+    const baseIx = this.gcState.lower?.predIndex ?? this.predIndex;
+    if (baseIx === null) return false;
+    const resolved = this.implSelf !== null ? substSelfType(t, this.implSelf) : t;
+    const tps = [...this.implTps, ...(this.curFnDecl?.typeParams ?? [])];
+    const ix = tps.length > 0 ? withTypeParams(baseIx, tps) : baseIx;
+    return isViewType(ix, resolved) === "yes" && needsDropType(ix, resolved) === "no";
   }
 
   /** P-23：`e` 是否为 `iter fn` 调用——按接收者静态类型解析登记表 isIter 条目（不按方法名）；

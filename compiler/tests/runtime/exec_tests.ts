@@ -11114,4 +11114,97 @@ fn check_view_gc_own() -> i64 {
   assert.deepEqual(ld.rt.leaks(0), [], "D371 视图 OwnExpr 全部路径应 0 泄漏");
 });
 
+test("P-38 / D371 返工（M6b 撤回变异靶标）：无 gc 程序统一走 PredIndex 谓词——H61/H63/H65 含 Vec 视图元组 own 零 DOUBLE_DROP、H60/H62 纯视图结构体 own 与 for own", () => {
+  const src = `
+struct PureView { s: []i64 }
+
+fn consume_pair(own t: (Vec<i64>, []i64)) -> i64 {
+  return t.p0[0] + t.p1[0]
+}
+
+fn consume_opt_pair(own t: (Vec<i64>, []i64)?) -> i64 {
+  if t is some(p) {
+    return p.p0[0] + p.p1[0]
+  }
+  return 0
+}
+
+fn take_pure_view(own w: PureView) -> i64 {
+  return w.s[0]
+}
+
+fn check_h61_tuple_own_param() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(30)
+  var owned_v: Vec<i64> = Vec.new()
+  owned_v.push(12)
+  val t: (Vec<i64>, []i64) = (own owned_v, backing.as_slice())
+  return consume_pair(own t)
+}
+
+fn check_h63_tuple_local_own() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(40)
+  var owned_v: Vec<i64> = Vec.new()
+  owned_v.push(2)
+  val t: (Vec<i64>, []i64) = (own owned_v, backing.as_slice())
+  val t2: (Vec<i64>, []i64) = own t
+  return t2.p0[0] + t2.p1[0]
+}
+
+fn check_h65_nullable_tuple_own_param() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(50)
+  var owned_v: Vec<i64> = Vec.new()
+  owned_v.push(7)
+  val t: (Vec<i64>, []i64)? = (own owned_v, backing.as_slice())
+  return consume_opt_pair(own t)
+}
+
+fn check_h60_h62_pure_view_struct_own() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(19)
+  val w: PureView = PureView { s: backing.as_slice() }
+  val w2: PureView = own w
+  val r1: i64 = take_pure_view(own w)
+  return w.s[0] + w2.s[0] + r1
+}
+
+fn check_for_own_tuple_and_pure_view() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(10)
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(2)
+  val arr: [2](Vec<i64>, []i64) = [(own v1, backing.as_slice()), (own v2, backing.as_slice())]
+  var sum: i64 = 0
+  for own item in own arr {
+    sum = sum + item.p0[0] + item.p1[0]
+  }
+  val pvs: [2]PureView = [PureView { s: backing.as_slice() }, PureView { s: backing.as_slice() }]
+  for own pv in own pvs {
+    sum = sum + pv.s[0]
+  }
+  return sum + pvs[0].s[0]
+}
+`;
+  const cv = checkerVerdict({ id: "d371_non_gc_pred_index", corpus: "spec_corpus", files: [{ name: "d371_non_gc.jn", text: src }], knownGap: false });
+  assert.equal(cv.verdict, "accepted", `无 gc 视图/元组 own 正例应过检，实际：${JSON.stringify(cv.codes)}`);
+  const ld = load(parseSource(src, "d371_non_gc.jn").inputs);
+  assert.equal(ld.gcLower, undefined, "无 gc 语法程序不应触发 GC 降级（但仍须经 PredIndex 判定）");
+  for (const [fnName, expect] of [
+    ["check_h61_tuple_own_param", 42n],
+    ["check_h63_tuple_local_own", 42n],
+    ["check_h65_nullable_tuple_own_param", 57n],
+    ["check_h60_h62_pure_view_struct_own", 57n],
+    ["check_for_own_tuple_and_pure_view", 53n],
+  ] as const) {
+    const out = run(ld, fnName);
+    assert.equal(out.kind, "pass", `${fnName} 应 0 违例通过，实际：${out.kind} ${out.detail}`);
+    assert.equal(call(ld, fnName), expect, `${fnName} 计算值不符`);
+  }
+  assert.deepEqual(ld.rt.leaks(0), [], "无 gc 程序 D371 返工回归应 0 泄漏");
+});
+
 console.log(`\n${passed} passed`);

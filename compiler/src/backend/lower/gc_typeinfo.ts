@@ -293,6 +293,20 @@ export function canonicalGcTypeKey(
   }
 }
 
+/** 按降级输入构造唯一 PredIndex，供 GC 降级与非 GC 后端共享 `isViewType` / `needsDropType` 等谓词 */
+export function createPredIndex(input: GcTypeInfoInput): PredIndex {
+  return {
+    struct: (n) => input.structs.get(n),
+    enum: (n) => input.enums.get(n),
+    typeAlias: (n) => input.typeAliases.get(n),
+    traits: input.traits,
+    resolveAssoc: input.resolveAssoc,
+    hasUserDrop: input.hasUserDrop,
+    typeParams: new Map(),
+    boundAliasCtx: input.boundAliasCtx,
+  };
+}
+
 /** 创建每次降级独立的 GcTypeInfo 注册表（零模块级可变状态，E37 安全） */
 export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegistry {
   const typeTable: GcTypeTableEntry[] = [{ idx: 0, key: "<none>", desc: { kind: "none" } }];
@@ -303,16 +317,7 @@ export function createGcTypeInfoRegistry(input: GcTypeInfoInput): GcTypeInfoRegi
   const allocTypeIdx = new Map<Extract<Expr, { kind: "NewExpr" }>, number>();
   const unsupportedHosts: UnsupportedGcHost[] = [];
 
-  const predIndex: PredIndex = {
-    struct: (n) => input.structs.get(n),
-    enum: (n) => input.enums.get(n),
-    typeAlias: (n) => input.typeAliases.get(n),
-    traits: input.traits,
-    resolveAssoc: input.resolveAssoc,
-    hasUserDrop: input.hasUserDrop,
-    typeParams: new Map(),
-    boundAliasCtx: input.boundAliasCtx,
-  };
+  const predIndex: PredIndex = createPredIndex(input);
 
   const resolveType = (t: TypeExpr, selfTy?: TypeExpr | null): TypeExpr => {
     assertKnownTypeExpr(t);

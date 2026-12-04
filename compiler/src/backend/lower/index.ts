@@ -52,6 +52,7 @@ import {
 export {
   canonicalGcTypeKey,
   createGcTypeInfoRegistry,
+  createPredIndex,
   LowerUnsupportedError,
   makeWhiteboxDesc,
   substSelfType,

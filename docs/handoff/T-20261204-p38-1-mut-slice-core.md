@@ -141,6 +141,19 @@
   - 全部 **7 项撤回变异**（M1、M2、M3、M4、M4b、M5、M6）均在导出副本上精确翻红。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261204-p38-1-mut-slice-core.md`](../log/tasks/T-20261204-p38-1-mut-slice-core.md)。
 
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261204-p38-1-mut-slice-core`）
+- **返工修复内容（全部根本解决，无临时补丁）**：
+  1. 在 `compiler/src/backend/lower/gc_typeinfo.ts` 提取并经 `lower/index.ts` 导出 `createPredIndex`，在 `compiler/src/backend/js/gen.ts` 对**所有程序（含非 `gc` 程序）**统一构造 `PredIndex`；彻底删除 `gen.ts#isViewExprType` 中按语法形状手写的回退判定（`TypeSlice`/`TypeDyn`/`TypeFn`/`str`/`TypeNullable`/`TypeTuple.some`），统一仅走检查器同一谓词 `isViewType(ix, resolved) === "yes" && needsDropType(ix, resolved) === "no"`（含 `substSelfType` 与 `withTypeParams`）。
+  2. 在 `compiler/tests/runtime/exec_tests.ts` 新增严格无 `gc` 语法的运行期回归 #186（断言 `ld.gcLower === undefined`），固化 `H61`（`(Vec<i64>, []i64)` 经 `own` 形参）、`H63`（本地元组 `val t2 = own t`）、`H65`（可空元组 `(Vec<i64>, []i64)?` 经 `own` 形参）、`H60`/`H62`（非 `gc` 纯视图结构体 `PureView` `own`）与 `for own`（`[2](Vec<i64>, []i64)` 与 `[2]PureView`），全部断言 0 违例、精确值与 0 泄漏。
+  3. 导出副本执行撤回变异 **M6b**（恢复无 `gc` 形状回退），`exec_tests.ts` #186 在 `check_h61_tuple_own_param` 精确触发 `[DOUBLE_DROP]` 翻红。
+  4. 复核 `for own`（`gen.ts:3560`）与全部 `own` 实参/形参路径（`gen.ts:5833/5791/5950/1121/2123`）均唯一收敛至 `OwnExpr` → `isViewExprType` 谓词，证据已写入任务日志。
+- **返工提交态实测**：`regress.ts` **46 / 46**（E20 `186 passed`、E37/E43/E44 全绿）、`--catalog` **310 / 310**、`typecheck` 0 错误、`preflight.ts` 全部通过（exit 0）。
+
 ## 验收结论
 
 - **结论：** 退回返工

@@ -648,6 +648,45 @@
 
 ---
 
+## 返工记录（REWORK，2026-12-04，`agy-code`）
+
+### 1. 根因与根本修复（无临时补丁）
+
+- **根因**：上一轮 `gen.ts#isViewExprType` 仅读取 `this.gcState.lower?.predIndex`；严格无 `gc` 语法的程序跳过 `lowerModuleGc`，导致 `predIndex` 为 `undefined` 并落入按语法形状手写的回退分支（`TypeTuple.some` 将 `(Vec<i64>, []i64)` 误判为纯视图而发射 `rt.use` 引发 `DOUBLE_DROP`，同时对纯视图结构体 `struct PureView { s: []i64 }` 误判为非视图）。
+- **根本修复**：
+  1. 在 `compiler/src/backend/lower/gc_typeinfo.ts` 提取并导出 `createPredIndex(input)`（经 `compiler/src/backend/lower/index.ts` 统一再导出，`createGcTypeInfoRegistry` 同步复用，零重复代码）。
+  2. 在 `compiler/src/backend/js/gen.ts` 新增实例成员 `this.predIndex: PredIndex | null = null`（零模块级可变状态，E37 零新增），在 `JsGen.generate()` 中**无论程序是否含 `gc` 语法**均调用 `const lowerInput = buildLowerGcInput(genFiles); this.predIndex = createPredIndex(lowerInput)`（含 `gc` 语法时复用同一 `lowerInput` 传入 `lowerModuleGc(lowerInput)`，非 `gc` 程序仍跳过 GC 降级保持零额外代码）。
+  3. 彻底删除 `gen.ts#isViewExprType` 全部手写形状回退代码（`TypeSlice`/`TypeDyn`/`TypeFn`/`str`/`TypeNullable`/`TypeTuple.some`），统一仅经检查器同一谓词 `isViewType(ix, resolved) === "yes" && needsDropType(ix, resolved) === "no"` 判定（并补齐 `substSelfType(t, this.implSelf)` 与 `withTypeParams(baseIx, tps)` 作用域化）。
+
+### 2. `for own` 与 `own` 形参/实参路径复核证据
+
+逐点核查 `compiler/src/backend/js/gen.ts` 全部 `own` 入口，均唯一经 `OwnExpr` → `isViewExprType` 谓词判定：
+- **`OwnExpr`（`gen.ts:4134-4141`）**：唯一判定位，调用 `this.isViewExprType(innerTy)`；仅当 `isViewType === "yes" && needsDropType === "no"` 时发 `rt.use(p, st)`，否则发 `rt.take(p, st)` + 清理根。
+- **`for own x in own c`（`gen.ts:3560`）**：`this.gv({ kind: "OwnExpr", inner: s.iter, span: s.iter.span })` 直接转入 `OwnExpr` 分支；`[2](Vec<i64>, []i64)` 因 `needsDropType === "yes"` 走 `rt.take` 移入 `<for own>` 槽后由 `rt.drainAt` 逐元素消费（零 `DOUBLE_DROP`），`[2]PureView` / `[2]str` 因 `isViewType === "yes" && needsDropType === "no"` 走 `rt.use` 复制入 `<for own>` 槽（原数组保持存活、零 `READ_MOVED`）。
+- **`own` 实参路径（`gen.ts:5833-5835` `arg`、`gen.ts:5791` `argPlace`、`gen.ts:5950` `argOwned`、`gen.ts:1121` `shouldDeferCallArg`）**：全部收敛至 `arg()` 中 `this.gv(a.value.kind === "OwnExpr" ? a.value : { kind: "OwnExpr", inner: a.value, span: a.value.span })` → `OwnExpr` → `isViewExprType`；被调侧 `gen.ts:2123` `owned = p.mode === "own" && !(isHook && p.isSelf)` 接管该值并在函数出口析构一次。
+
+### 3. 新增无 `gc` 运行期回归与撤回变异（M6b）
+
+- **新增回归**：`compiler/tests/runtime/exec_tests.ts` #186（`d371_non_gc.jn`，严格零 `gc` 语法并断言 `ld.gcLower === undefined`），固化 5 条非 `gc` 场景并全部断言 0 违例、精确返回值与 0 泄漏：
+  - `check_h61_tuple_own_param`（`H61`：`(Vec<i64>, []i64)` 经 `own` 形参，`= 42`）；
+  - `check_h63_tuple_local_own`（`H63`：本地 `val t2 = own t`，`= 42`）；
+  - `check_h65_nullable_tuple_own_param`（`H65`：`(Vec<i64>, []i64)?` 经 `own` 形参，`= 57`）；
+  - `check_h60_h62_pure_view_struct_own`（`H60`/`H62`：非 `gc` 纯视图结构体 `struct PureView { s: []i64 }` 本地 `own` + `own` 形参后仍可读 `w.s[0]`，`= 57`）；
+  - `check_for_own_tuple_and_pure_view`（`for own` 消费 `[2](Vec<i64>, []i64)` + `[2]PureView`，`= 53`）。
+- **撤回变异 M6b（导出副本 `/tmp/jenny_mut_m6b`，已清理）**：
+  - 撤回操作：在导出副本 `compiler/src/backend/js/gen.ts#isViewExprType` 恢复仅查 `this.gcState.lower?.predIndex` + 无 `gc` 形状回退（`TypeTuple.some`）。
+  - 执行命令：`cd /tmp/jenny_mut_m6b/compiler && node tests/runtime/exec_tests.ts`（exit=1）。
+  - 翻红输出：`AssertionError [ERR_ASSERTION]: check_h61_tuple_own_param 应 0 违例通过，实际：violation [DOUBLE_DROP] Vec 缓冲区（分配于 d371_non_gc.jn:23:3）被重复释放 @d371_non_gc.jn:25:3`。
+
+### 4. 返工提交态实测验证
+
+- `cd compiler && node tools/regress.ts`：**46 / 46 项通过**（202.6s；E16 `3049/3049`、E20 **`186 passed`**、E37 `16/16` 一致、E43 `0` 导入违规、E44 `29/29`、E46 `20/20`）。
+- `cd compiler && node tools/regress.ts --catalog`：**310 / 310 一致**。
+- `cd compiler && npm run typecheck` & `npm --prefix tools run typecheck`：**tsc 0 错误**。
+- `node tools/preflight.ts --task T-20261204-p38-1-mut-slice-core --base develop`：全部通过（exit=0）。
+
+---
+
 ## 需留意事项（告知）
 
 1. **运行期文件真实路径与 `E46` 映射核实**：交接单与提案将参考运行期简称为 `jrt.ts` / `arena_rt.ts`，仓库真实路径为 `compiler/runtime/jrt.ts` 与 `compiler/runtime/arena_rt.ts`（配合 `compiler/src/backend/js/{gen,run,arena_emit,arena_elide}.ts`）；`regress.ts` 中 `E46` 对应 `compiler/tests/runtime/fuzz_ops_tests.ts`，全部 `next/04 §4.2` 反向求交 `active_slice_muts` 运行期反例已并入 `E46` #20。
