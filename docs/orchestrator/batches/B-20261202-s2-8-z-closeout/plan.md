@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
+| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 4/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -66,6 +66,12 @@
 - **做了什么**：这一步只检查实施方的改动计划，还没有改任何东西。我逐条核对了：前置条件确实都已清零，包括红色严重问题、临时补丁和形式化滞后项。诊断码注册表里要从“候选”改成“现行”的 19 项清单完整，只属于 GC 和并发两卷的码也没有被误改。计划的方向和覆盖面都对，所以放行进入编码，同时补了几条细化要求。另外有一件事需要知道：内建类型登记表里，Arena 相关类型和方法仍标着“候选”。这次升格不在交接单范围内，不会处理，建议后面另开小单收尾。
 - **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 3m3s · 测试耗时 0s · Token 2.49M（in 58 / out 18.8k / think 7.4k / cache 2.35M） · $1.77 · 30 轮
 - **相关产出**：提交 `88473b39` · [docs/handoff/T-20261202-s2-8-z-promotion-closeout.md](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md)
+
+#### 步骤 3：编码与自检（2026-12-04 20:38:19 +09:00）
+
+- **做了什么**：这次收官已经把诊断注册表里三卷归属的 19 项条目（含补入的 ARENA_STALE_ACCESS 和 4 项跨卷共享条目）全部翻成现行并同步了生成物，同时给 14 个编译码和 5 个运行期故障加上了防回退测试锁；next/07、05、04 三卷及总索引已正式标为现行，相关计划与记忆文档也同步更新并严守只写自检通过待验收。在提交态导出副本上跑完了全量回归（含逐条起进程交叉校验）、规范审计、文档体检、三档新种子模糊测试以及两刀撤回变异，全部零缺陷通过，提交前预检与 8079 个文件的影响面扫描也全部过关。目前已满足交由独立验收线执行四域交叉探针并签发阶段 2 正式升格印章的全部条件。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m34s · 测试耗时 0s · Token 144.9k（in 95.4k / out 49.5k / think 7.6k / cache 7.95M） · 2 轮
+- **相关产出**：提交 `d7fe0801` · [docs/log/tasks/T-20261202-s2-8-z-promotion-closeout.md](../../../log/tasks/T-20261202-s2-8-z-promotion-closeout.md) · [docs/handoff/T-20261202-s2-8-z-promotion-closeout.md](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -73,9 +79,13 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-s2-8-z-promotion-closeout · S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口）
 
-- **结论**：进行中（当前阶段：编码与自检）。
-- **总耗时拆解**：总 8m53s（Agent 8m53s + 测试 0s）
-- **累计 Token 与费用**：agy 388.9k · claude 2.49M ($1.77)
+- **结论**：进行中（当前阶段：主控预检）。
+- **总耗时拆解**：总 26m27s（Agent 26m27s + 测试 0s）
+- **累计 Token 与费用**：agy 533.9k · claude 2.49M ($1.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-z-promotion-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [详细流水](runs/T-20261202-s2-8-z-promotion-closeout.md)
-- **需你留意的任务事项**：无。
+- **需你留意的任务事项（共 4 项）**：
+  - G-36/G-46/G-49～G-52 均已整条验收，G-05 的 S2.8 目标四卷子项已验收并由 ZERO_DEBT_VOLUMES 锁死五维全 0，但四卷外旧卷仍存 5 处混写块（D3=13, D3f=26）留待后续专题清收。
+  - registry.gen.ts 不生成运行期故障名的 status 列，已在 diagnostics/run_tests.ts 新增 #3 测试直接断言 reg.panics 状态列，并通过导出副本撤回变异刀 2 实证拦截 ARENA_STALE_ACCESS 回退有效。
+  - 代码仓内 TEMP(Txx) 已清零（0 处），全仓仅余 1 处早期历史注释 TEMP(D78 待验收线登记) 属阶段 4 外部函数桩（非在用 Txx）。
+  - 按第 0 步核对补充范围护栏，本单未改 next/10 与内建蓝图 @builtin stage，next/10 中 Arena 族条目仍标 vnext 一事留待另开后续单统一处理。
 <!-- ORCH:END:human_summary -->

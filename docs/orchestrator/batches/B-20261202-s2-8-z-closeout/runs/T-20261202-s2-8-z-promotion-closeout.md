@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261202-s2-8-z-promotion-closeout.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261202-s2-8-z-closeout
-- 工作分支：orch/T-20261202-s2-8-z-promotion-closeout；最新提交：88473b39
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 8m53s（Agent 8m53s + 测试 0s）；消耗：agy 388.9k · claude 2.49M ($1.77)
+- 工作分支：orch/T-20261202-s2-8-z-promotion-closeout；最新提交：09afe0c0
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 26m27s（Agent 26m27s + 测试 0s）；消耗：agy 533.9k · claude 2.49M ($1.77)
 
 ## 状态迁移
 
@@ -16,7 +16,15 @@
 | 2026-12-04 20:11:45 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261202-s2-8-z-promotion-closeout 与独立 worktree，先做第 0 步 |
 | 2026-12-04 20:17:38 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 f6bc9fa9 并推送 |
 | 2026-12-04 20:20:43 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-04 20:38:19 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 d7fe0801 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- G-36/G-46/G-49～G-52 均已整条验收，G-05 的 S2.8 目标四卷子项已验收并由 ZERO_DEBT_VOLUMES 锁死五维全 0，但四卷外旧卷仍存 5 处混写块（D3=13, D3f=26）留待后续专题清收。
+- registry.gen.ts 不生成运行期故障名的 status 列，已在 diagnostics/run_tests.ts 新增 #3 测试直接断言 reg.panics 状态列，并通过导出副本撤回变异刀 2 实证拦截 ARENA_STALE_ACCESS 回退有效。
+- 代码仓内 TEMP(Txx) 已清零（0 处），全仓仅余 1 处早期历史注释 TEMP(D78 待验收线登记) 属阶段 4 外部函数桩（非在用 Txx）。
+- 按第 0 步核对补充范围护栏，本单未改 next/10 与内建蓝图 @builtin stage，next/10 中 Arena 族条目仍标 vnext 一事留待另开后续单统一处理。
