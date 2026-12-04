@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
+| T-20261204-p38-1-mut-slice-core | P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1） | — | agy-code → claude-acceptance | 实施中 | 退回返工 | 编码与自检（进度 5/7） | orch/T-20261204-p38-1-mut-slice-core | [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [流水](runs/T-20261204-p38-1-mut-slice-core.md) |
 | T-20261204-p38-2-jrt-oracle-and-formal | P-38 第 2 步收官：jrt 独占标签栈预言机（EXCLUSIVE_VIOLATION）、四微矩阵双轨全锁、formal E42 同步与编码知识包刷新 | T-20261204-p38-1-mut-slice-core | agy-code → claude-acceptance | 待开工 | 待指派 | 排队，等依赖进入基准（进度 0/7） | orch/T-20261204-p38-2-jrt-oracle-and-formal | [交接单](../../../handoff/T-20261204-p38-2-jrt-oracle-and-formal.md) · [流水](runs/T-20261204-p38-2-jrt-oracle-and-formal.md) |
 <!-- ORCH:END:tasks -->
 
@@ -23,6 +23,7 @@
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
 | P01 | T-20261204-p38-1-mut-slice-core | 【流程摩擦·claude-acceptance·第 0 步：核对设计卡】提案 §7.1 要求 P38-1 期间“按 SOP 暂登 FMxx（formal_lag | 低 | 已处理 | [issues/T-20261204-p38-1-mut-slice-core.md](issues/T-20261204-p38-1-mut-slice-core.md) | — |
+| P02 | T-20261204-p38-1-mut-slice-core | 验收线退回（含健全性缺陷 1 个，自主返工）：删去 compiler/src/backend/js/gen.ts isViewExprType 中 predIn | 高 | 待处理 | [issues/T-20261204-p38-1-mut-slice-core.md](issues/T-20261204-p38-1-mut-slice-core.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -80,6 +81,12 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261204-p38-1-mut-slice-core。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m20s
 - **相关产出**：提交 `be8b9ddf`
+
+#### 步骤 5：独立验收（REWORK）（2026-12-04 12:24:30 +09:00）
+
+- **做了什么**：这一步把切片拆成只读 []T 和可写 mut []T，重写了借用检查器，并修了 mut dyn 和 arena 的几个大漏洞。我写的 60 多个独立探针和 6 刀撤回变异里，借用检查器、跨模块、arena 运行期检查都按预期工作。但发现一个新问题：修 D371 时生成代码的那一步，只在程序用了 gc 时才和检查器用同一套判断；普通程序里，一个同时装着 Vec 和切片的元组写 own 不会被移走，结果同一块内存被释放两次（DOUBLE_DROP）。改动前的版本跑同样的程序是正常的，所以退回实施线，让它统一用检查器那套判断并补回归测试，修改范围只有一个函数。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 11m56s · 测试耗时 5m38s · Token 10.21M（in 158 / out 56.7k / think 12.4k / cache 9.97M） · $4.61 · 82 轮
+- **相关产出**：提交 `6374d682` · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance.md](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md) · [docs/tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn](../../../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/arena/H50_arena_entries.jn)（共 81 个探针文件） · [docs/handoff/T-20261204-p38-1-mut-slice-core.md](../../../handoff/T-20261204-p38-1-mut-slice-core.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -87,9 +94,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-p38-1-mut-slice-core · P-38 第 1 步：显式 []T / mut []T、双轨 Origin+Loan、同批修 mut dyn、arena active_slice_muts 与全仓迁移（关 D367/D369/D370/D371/AF1）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 2h47m（Agent 2h43m + 测试 4m20s）
-- **累计 Token 与费用**：agy 3.43M · claude 9.16M ($4.29)
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 3h5m（Agent 2h55m + 测试 9m58s）
+- **累计 Token 与费用**：agy 3.43M · claude 19.37M ($8.89)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-p38-1-mut-slice-core.md) · [交接单](../../../handoff/T-20261204-p38-1-mut-slice-core.md) · [详细流水](runs/T-20261204-p38-1-mut-slice-core.md)
 - **需你留意的任务事项（共 6 项）**：
   - 运行期文件真实路径为 compiler/runtime/jrt.ts 与 compiler/runtime/arena_rt.ts，E46 对应 compiler/tests/runtime/fuzz_ops_tests.ts（已补入全部 next/04 §4.2 active_slice_muts 反向求交矩阵与 @safe p.x 非对称用例）。
