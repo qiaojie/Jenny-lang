@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 主控预检（进度 4/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
+| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -72,6 +72,12 @@
 - **做了什么**：这次收官已经把诊断注册表里三卷归属的 19 项条目（含补入的 ARENA_STALE_ACCESS 和 4 项跨卷共享条目）全部翻成现行并同步了生成物，同时给 14 个编译码和 5 个运行期故障加上了防回退测试锁；next/07、05、04 三卷及总索引已正式标为现行，相关计划与记忆文档也同步更新并严守只写自检通过待验收。在提交态导出副本上跑完了全量回归（含逐条起进程交叉校验）、规范审计、文档体检、三档新种子模糊测试以及两刀撤回变异，全部零缺陷通过，提交前预检与 8079 个文件的影响面扫描也全部过关。目前已满足交由独立验收线执行四域交叉探针并签发阶段 2 正式升格印章的全部条件。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 17m34s · 测试耗时 0s · Token 144.9k（in 95.4k / out 49.5k / think 7.6k / cache 7.95M） · 2 轮
 - **相关产出**：提交 `d7fe0801` · [docs/log/tasks/T-20261202-s2-8-z-promotion-closeout.md](../../../log/tasks/T-20261202-s2-8-z-promotion-closeout.md) · [docs/handoff/T-20261202-s2-8-z-promotion-closeout.md](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md)
+
+#### 步骤 4：主控预检与全量回归（2026-12-04 20:42:48 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261202-s2-8-z-promotion-closeout。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m25s
+- **相关产出**：提交 `01dfaa10`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -79,8 +85,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-s2-8-z-promotion-closeout · S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口）
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 26m27s（Agent 26m27s + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 30m52s（Agent 26m27s + 测试 4m25s）
 - **累计 Token 与费用**：agy 533.9k · claude 2.49M ($1.77)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-z-promotion-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [详细流水](runs/T-20261202-s2-8-z-promotion-closeout.md)
 - **需你留意的任务事项（共 4 项）**：
