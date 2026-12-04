@@ -176,6 +176,7 @@
 | [**D378**](#d378) | `E0106` / `E0202` 诊断文案与修复建议推荐“放入内层块 `{ ... }`”以提前结束独占视图借用，但 Jenny 文法不存在裸块语句（裸 `{ ... }` 报 `E0105`），会误导用户与 AI 自愈（关联 `P38-Q14`） | `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充（`claude-acceptance`，2026-12-04） | verify/ownership_checker.ts（`:140`/`:142`/`:3357`/`:3668`） | 🟡 Minor | 已验收 | `T-20261204-wave3-final-red-majors` |
 | [**D379**](#d379) | 非 `drop` 钩子内对结构性 `SharedValue` 字段/元素（`own b.s`、`own a[0]`、`own w.c`，其中 `s: String`、`c: gc Ctrl`）执行 `own` 时，检查器按 `core/02 §3.3` 与 `E0214-P2` 放行并保持宿主 `Alive`，但 `gen.ts` `OwnExpr` 发射 `rt.take` 调用 `moveField` 将该字段/元素标为已移出：`check` 零诊断，`jrt` 后续读取触发 `[READ_MOVED]` | `T-20261204-wave3-final-red-majors` 第 0 步 `OwnExpr` 全分类审计（基线 `eb381c62` 实测，探针 [`step0_repro.jn`](../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D379a`/`b`/`c`） | backend/js/gen.ts（`OwnExpr` 结构性 `SharedValue` 投影与 `drop` 钩子内 `self.f` 分流） | 🔴 Major | 已验收 | `T-20261204-wave3-final-red-majors` |
 | [**D380**](#d380) | `if` / `guard` / `match` 的被测宿主写 `own o`、同时载荷写 `own` 子绑定（`if (own o) is some(own x)`、`guard (own o) is some(own x) else`、`match own o { some(own x) -> … }`，`guard (own t) is (own c, d) else`）一律误报 `E0201`（“绑定 o 已移交，不能再 own”），与 `val (own c, d) = own tmp` 放行不一致；`D376` 新增的 `E0207` 修复建议“改用 `own x`”在 `guard (own o) is some(x)` 形态下因此走不通（可绕行写 `guard o is some(own x)`） | `T-20261204-wave3-final-red-majors` 独立验收留出探针 `A5`（[报告](../tests/2026-12-04_wave3_final_red_majors_acceptance.md)），merge-base 基线 `43f6fb8f` 1:1 复现 | verify/ownership_checker.ts（模式 `own` 子绑定经 `placeRoots` 剥离宿主 `own` 后对已移交宿主重复记移交）；规范 core/02 §4.x 未写明“宿主 `own` + 载荷 `own`”组合是否合法 | 🟡 Minor | 开放 | 待排期（基线既有误拒，不触发运行违例；与本单 `D372`～`D379` 根因独立；是否合法须先核规范，有歧义则请用户裁定） |
+| [**D381**](#d381) | `new gc` 构造与函数体内局部 `gc` / `gc?` 类型标注的内层为视图结构体（如 `struct Box { s: []i64 }`）时漏报 `E0203`，视图经 `gc` 宿主逃逸，`jrt` 报 `[STALE_REF]` | `T-20261202-s2-8-z-promotion-closeout` 独立验收（`claude-acceptance`，2026-12-04） | decl_check 构造器组合矩阵（`new gc` / 局部类型标注） | 🔴 Major | 开放 | 待排期（随 `next/03` / `D126` ② 清障） |
 
 ## 条目详情
 
@@ -2592,6 +2593,19 @@
 - **修法 / 关闭条件**：先核 `core/02 §4.2`～`§4.3` 是否允许“宿主 `own` + 载荷 `own` 子绑定”组合（规范未明文写；若有两种解读须请用户裁定）；若合法，则让 `if` / `guard` / `match` 与 `val` 解构同口径（宿主已移入语句 / 分支临时时，`own` 子绑定从该临时移出而不再对原绑定记第二次移交），补正反例；若不合法，改报更准确的诊断并同步 `E0207` 修复建议文案，避免引导到死路。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-04 `claude-acceptance` 于 `T-20261204-wave3-final-red-majors` 独立验收检出；merge-base 基线 `43f6fb8f` 1:1 复现，与本单 `D372`～`D379` 根因独立；经 `ledger_seq.ts alloc D 1 --task T-20261204-wave3-final-red-majors` 领号）
+
+### D381
+
+> **`new gc` 构造与函数体内局部 `gc` 类型标注的内层为视图结构体时漏报 `E0203`，视图经 `gc` 宿主逃逸（运行期 `[STALE_REF]`）**
+
+- **来源**：2026-12-04 `claude-acceptance` 于 `T-20261202-s2-8-z-promotion-closeout`（`S2.8-Z`）独立验收四域交叉留出探针检出（[报告](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md) §5，探针 [`defect/D381_gc_view_struct.jn`](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn)）；merge-base 基线 `87f14ba1` 导出副本 1:1 复现（检查零诊断、三例运行期均 `[STALE_REF]`），与本单（只翻转 `next/08` 状态列与三卷成熟度、不改检查器逻辑）根因独立
+- **归属**：`compiler/src/sema/decl_check/`（构造器组合矩阵 `next/00 §1.7.1` 在 `new gc` 表达式头与函数体内局部 `val` / `var` 类型标注位置的检查入口）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[STALE_REF] 切片视图的缓冲区……已重新分配或释放`）
+- **现象**：`next/00 §1.7.1` 矩阵 `gc` / `gc?` 行 × 视图列为 ❌ `E0203`（`core/03 §3.1` 视图不得驻留于比其 Origin 更长寿的位置；含视图字段的记录本身是视图）。实测：签名位的 `gc Box` / `gc []i64` 形参、以及同形 `new heap Box { s: … }` 均正确报 `E0203`；但 ① `new gc Box { s: v.as_slice() }`、② 局部标注 `val b: gc Box = …`、`var k: gc? Box = null`、`var k: gc? []i64 = null` 一律零诊断（局部 `heap? Box` 标注同样不查，但 `new heap` 已拦，不可利用）。由此 `Vec` 切片或 `new stack` 产出的 `mut []T` 可装进 `gc` 对象，在源 `drop` / `clear` 重分配 / 循环迭代级帧栈回拨后经 `gc` 别名读取悬垂视图。`formal_diff.gaps.json` 未登记 `gc` × 视图格（形式化矩阵只覆盖签名类型位）。
+- **复现**：`node compiler/src/jenny.ts check docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/defect/D381_gc_view_struct.jn`（期望每函数 1 处 `E0203`，实测零诊断）；`node compiler/src/jenny.ts run <同文件> --fn u_vec_drop`（及 `u_stack_loop`、`u_vec_realloc`）均报 `[STALE_REF]`
+- **修法 / 关闭条件**：让 `new gc`（及 `gc?`）构造头与函数体内局部类型标注复用签名位已有的构造器组合矩阵检查（与 `new heap` 同一入口，不另写平行判定），内层 `IsView` 报 `E0203`；补 `E0203` 正反例语料（`new gc` 构造、局部 `gc` / `gc?` 标注、`new stack` 切片与 `Vec` 切片两种来源）与 `formal_diff` 矩阵 `gc` × 视图格，并复查 `D126` ② 其余 vNext 行在函数体内位置是否同样漏查
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-04 `claude-acceptance` 于 `T-20261202-s2-8-z-promotion-closeout` 独立验收检出；merge-base 基线 `87f14ba1` 1:1 复现，属基线既有、与本单根因独立，不计入本单健全性缺陷；归属 `gc` 域（`next/03` 维持候选），不影响 `next/07`·`05`·`04` 三卷五条升格硬判据；经 `ledger_seq.ts alloc D 1 --task T-20261202-s2-8-z-promotion-closeout` 领号）
 
 ## 临时措施
 

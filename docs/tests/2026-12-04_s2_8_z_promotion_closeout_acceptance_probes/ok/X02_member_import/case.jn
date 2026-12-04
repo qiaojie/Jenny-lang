@@ -1,0 +1,23 @@
+// X02 成员导入 + type 别名重命名（成员导入不支持 as，重命名走 type 别名）：new stack mut []T 传入导入函数、arena(mut) []T 经别名 get_mut 交给同一导入函数、导入的 handle(own) 构造与弱柄 guard
+// expect: -
+// run: test=pass
+module case
+import case.a.{S, sum_mut, mk, peek, Pt}
+type AS = arena(mut) []i64
+type HO = handle(own) S
+type P2 = Pt
+
+pub fn good(n: isize) -> i64 ! ArenaError {
+  val st: mut []i64 = new stack [n]i64 { fill: 2 }
+  val x: i64 = sum_mut(st)
+  val ar: BumpArena = BumpArena.new(256)
+  val s: AS = ar.alloc_slice_fill(4, 10)
+  val y: i64 = sum_mut(s.get_mut()?)
+  val p: arena(mut) P2 = new arena(ar) Pt { x: 3, y: 4 }
+  val q: P2 = p.get()?
+  val o: HO = mk(5)
+  val z: i64 = peek(o.weak()) catch e { -1 }
+  return x * 10000 + y * 100 + z * 10 + q.x + q.y
+}
+pub fn go() -> i64 { return good(3) catch e { -1 } }
+test "x02" { assert(go() == 9 * 10000 + 44 * 100 + 50 + 7) }

@@ -1,0 +1,7 @@
+// N04 返回溯源于局部 BumpArena 的 arena 指针 → E0322
+// expect: E0322
+fn bad() -> arena(mut) []i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 1)
+  return s
+}

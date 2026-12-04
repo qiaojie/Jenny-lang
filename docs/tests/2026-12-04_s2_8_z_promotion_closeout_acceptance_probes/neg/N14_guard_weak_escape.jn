@@ -1,0 +1,7 @@
+// N14 经弱柄取的 guard 被 return → W0201
+// expect: W0201
+struct S { v: i64 }
+fn bad(w: handle S) -> borrow S ! HandleError {
+  val g: borrow S = w.get()?
+  return g
+}

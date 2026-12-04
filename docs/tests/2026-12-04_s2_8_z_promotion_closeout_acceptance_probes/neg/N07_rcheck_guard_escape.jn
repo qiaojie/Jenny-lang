@@ -1,0 +1,11 @@
+// N07 rcheck guard 存入围栏外的容器 → E0227
+// expect: E0227
+struct S { v: i64 }
+struct W { g: borrow S }
+fn bad(v: Vec<S>, mut out: Vec<W>) -> i64 {
+  rcheck(v) {
+    val g: borrow S = v[0]
+    out.push(W { g: own g })
+  }
+  return 0
+}

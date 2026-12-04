@@ -1,0 +1,12 @@
+// R02 gc_policy=rc_only：纯 gc 强环静态 W0308、运行期域结束检出 GC_CYCLE_LEAK_DETECTED（轻微级，--strict-gc-cycles 下判失败并显示故障名）；cyclic 档零诊断并自动回收
+// expect(--gc-policy=rc_only): W0308
+// expect: -
+// run: make_ring=pass
+// run(--gc-policy=rc_only --strict-gc-cycles): make_ring=GC_CYCLE_LEAK_DETECTED
+struct Ring { n: i64, next: gc? Ring }
+pub fn make_ring() -> i64 {
+  val a: gc Ring = new gc Ring { n: 1, next: null }
+  val b: gc Ring = new gc Ring { n: 2, next: a }
+  a.next = b
+  return a.n + b.n
+}

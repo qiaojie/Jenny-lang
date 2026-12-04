@@ -1,0 +1,47 @@
+// X05 .jni/.jn 配对：蓝图 impl 方法分别消费 new stack / arena(mut) []T get_mut / own handle(own) / rcheck，闭包内用独占切片
+// expect: -
+// run: test=pass
+module case
+impl Acc {
+  pub fn eat_stack(self, n: isize) -> i64 {
+    val s: mut []i64 = new stack [n]i64 { fill: self.total }
+    if true {
+      val f: fn() -> void = fn[s]() -> void { s[0] = s[0] * 2 }
+      f()
+    }
+    return s[0] + s[n - 1]
+  }
+  pub fn eat_arena(self, s: arena(mut) []i64) -> i64 ! ArenaError {
+    val m: mut []i64 = s.get_mut()?
+    val (l, r) = m.split_at_mut(1)
+    l[0] = self.total
+    r[0] = self.total + 1
+    return l[0] + r[0]
+  }
+  pub fn eat_handle(self, own o: handle(own) S) -> i64 ! HandleError {
+    var g: borrow(mut) S = o.get_mut()?
+    g.v = g.v + self.total
+    return g.v
+  }
+  pub fn eat_rcheck(self, v: Vec<S>) -> i64 {
+    var t: i64 = 0
+    rcheck(v) {
+      for g in v { t = t + g.v }
+    }
+    return t + self.total
+  }
+}
+pub fn good() -> i64 {
+  val a: Acc = Acc { total: 3 }
+  val x: i64 = a.eat_stack(2)
+  val ar: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = ar.alloc_slice_fill(2, 0)
+  val y: i64 = a.eat_arena(s) catch e { -1 }
+  val z: i64 = a.eat_handle(new handle S { v: 10 }) catch e { -1 }
+  var v: Vec<S> = Vec.new()
+  v.push(S { v: 1 })
+  v.push(S { v: 2 })
+  val w: i64 = a.eat_rcheck(v)
+  return x * 1000000 + y * 10000 + z * 100 + w
+}
+test "x05" { assert(good() == 9 * 1000000 + 7 * 10000 + 13 * 100 + 6) }

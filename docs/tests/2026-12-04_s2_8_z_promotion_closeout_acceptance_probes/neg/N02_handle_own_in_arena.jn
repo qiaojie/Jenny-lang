@@ -1,0 +1,9 @@
+// N02 含 handle(own) 字段的结构体作为 arena 对象（非 ArenaStorable：需要析构）→ E0327
+// expect: E0327
+struct S { v: i64 }
+struct H { h: handle(own) S }
+fn bad() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) H = new arena(a) H { h: new handle S { v: 1 } }
+  return 0
+}

@@ -1,0 +1,25 @@
+// N23 配对反例：impl 方法返回 arena 派生视图（E0328）、rcheck guard 经 own 实参交给蓝图声明的自由函数（E0227）、围栏内 borrow(mut)（E0326）
+// expect: E0227,E0326,E0328
+module case
+impl Acc {
+  pub fn leak_view(self, s: arena(mut) []i64) -> []i64 ! ArenaError {
+    @safe("N23") val g: []i64 = s.get()?
+    return g
+  }
+  pub fn leak_guard(self, v: Vec<S>) -> i64 {
+    rcheck(v) {
+      val g: borrow S = v[0]
+      sink(own g)
+    }
+    return 0
+  }
+  pub fn mut_guard(self, v: Vec<S>) -> i64 {
+    var t: i64 = 0
+    rcheck(v) {
+      val g: borrow(mut) S = v[0]
+      t = g.v
+    }
+    return t
+  }
+}
+pub fn sink(own g: borrow S) -> void {}

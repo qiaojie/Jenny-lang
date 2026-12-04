@@ -51,10 +51,10 @@
 | [next/01 Traits 与泛型](./next/01_traits_and_generics.md) | trait、关联类型、`dyn` 三态、三位一体泛型编译、谓词封闭表（擦除载体上的类型谓词，§4.3） | **现行**（2026-11-01 `S1.5` 升格） |
 | [next/02 并发与纤程](./next/02_concurrency_and_fiber.md) | Fiber、`fiber.scope`、`SyncContext`、Send / Sync 封闭判定、`shared(mode) T` | 候选 |
 | [next/03 GC 与托管堆](./next/03_gc_and_managed_heap.md) | 统一 RC + 影子帧/复合根后备追踪、隐式守卫 `KA`/`KB`、两遍清扫与 `gc_policy` | 候选（同步单线程主体已完成，完整升格留 `v0.4`） |
-| [next/04 Arena](./next/04_arena.md) | `arena T` 运行期校验胖指针、全局 `ArenaTable`、派生借用计数（隐式守卫 KR）、`arena []T` / `arena str`（`P-35` 已移除品牌系统） | 候选（2026-10-25 由草案升级） |
-| [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T` 统一句柄表、`HandleError`、`borrow T`、`rcheck`、`TreeOnly` 非树宿主禁令 | 候选（2026-10-25 由草案升级） |
+| [next/04 Arena](./next/04_arena.md) | `arena T` 运行期校验胖指针、全局 `ArenaTable`、派生借用计数（隐式守卫 KR）、`arena []T` / `arena str`（`P-35` 已移除品牌系统） | **现行（v0.2 S2.8 升格）** |
+| [next/05 Handle 与运行期借用](./next/05_handle_and_runtime_borrow.md) | `handle T` 统一句柄表、`HandleError`、`borrow T`、`rcheck`、`TreeOnly` 非树宿主禁令 | **现行（v0.2 S2.8 升格）** |
 | [next/06 域际边界](./next/06_domain_boundary.md) | 跨域迁移通道、外来内存 `raw T` | 草案 |
-| [next/07 栈动态分配](./next/07_stack_dynamic_alloc.md) | `new stack [n]T { fill: v }`、可扩容帧栈 | 候选（2026-10-25 由草案升级） |
+| [next/07 栈动态分配](./next/07_stack_dynamic_alloc.md) | `new stack [n]T { fill: v }`、可扩容帧栈 | **现行（v0.2 S2.8 升格）** |
 | [next/08 诊断码注册表](./next/08_diagnostics_registry.md) | 全语言诊断码与 panic 名（`diag-sync` / `diag-check`） | **现行**（单一真值源） |
 | [next/09 属性登记表](./next/09_attributes_registry.md) | 全语言属性名、附着位置、参数（`attr-sync` / `attr-check`） | **现行**（单一真值源） |
 | [next/10 内建类型与方法登记表](./next/10_builtins_registry.md) | 全语言内建类型、内建错误、标量关联常量与内建方法（`builtin-sync` / `builtin-check`） | **现行**（单一真值源） |

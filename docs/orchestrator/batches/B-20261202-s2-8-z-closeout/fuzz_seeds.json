@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261202-s2-8-z-closeout",
+  "seed_range": [
+    1038332000,
+    1038333000
+  ],
+  "allocations": [
+    {
+      "seed": 1038332000,
+      "task_id": "T-20261202-s2-8-z-promotion-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:34:20Z"
+    },
+    {
+      "seed": 1038332001,
+      "task_id": "T-20261202-s2-8-z-promotion-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:34:20Z"
+    },
+    {
+      "seed": 1038332002,
+      "task_id": "T-20261202-s2-8-z-promotion-closeout",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T11:34:20Z"
+    },
+    {
+      "seed": 1038332003,
+      "task_id": "T-20261202-s2-8-z-promotion-closeout",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-04T11:48:22.286Z"
+    }
+  ]
+}

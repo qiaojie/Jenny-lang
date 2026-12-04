@@ -1,0 +1,22 @@
+// N22 同名遮蔽成对反例：局部名遮蔽后 E0329 / E0322 仍按决议符号判定，遮蔽版与改名版各报一次
+// expect: E0322,E0329
+fn s1() -> i64 {
+  val get: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = get.alloc_slice_fill(2, 1)
+  return s[0]
+}
+fn s2() -> i64 {
+  val ar: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = ar.alloc_slice_fill(2, 1)
+  return s[0]
+}
+fn s3() -> arena(mut) i64 {
+  val stack: BumpArena = BumpArena.new(64)
+  val p: arena(mut) i64 = new arena(stack) i64 { 1 }
+  return p
+}
+fn s4() -> arena(mut) i64 {
+  val ar: BumpArena = BumpArena.new(64)
+  val p: arena(mut) i64 = new arena(ar) i64 { 1 }
+  return p
+}

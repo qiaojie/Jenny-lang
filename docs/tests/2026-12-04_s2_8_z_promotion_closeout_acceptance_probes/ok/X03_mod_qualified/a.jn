@@ -1,0 +1,16 @@
+module case.a
+
+pub struct S { pub v: i64 }
+pub struct Hs { pub h: handle(own) S }
+pub struct Pt { pub x: i64, pub y: i64 }
+pub fn mk(v: i64) -> handle(own) S { return new handle S { v: v } }
+pub fn sum_mut(m: mut []i64) -> i64 {
+  var t: i64 = 0
+  var i: isize = 0
+  while i < m.len() { m[i] = m[i] + 1; t = t + m[i]; i = i + 1 }
+  return t
+}
+pub fn peek(w: handle S) -> i64 ! HandleError {
+  val g: borrow S = w.get()?
+  return g.v
+}

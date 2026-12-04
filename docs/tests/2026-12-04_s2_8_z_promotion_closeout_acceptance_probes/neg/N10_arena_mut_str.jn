@@ -1,0 +1,7 @@
+
+// expect: E0323,E0324
+fn bad() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) str = a.alloc_str("x")
+  return 0
+}

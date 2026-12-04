@@ -1,0 +1,9 @@
+// N03 含 gc 字段的结构体作为 arena 切片元素 → E0327
+// expect: E0327
+struct Node { n: i64 }
+struct G { p: gc Node }
+fn bad() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []G = a.alloc_slice_fill(2, G { p: new gc Node { n: 1 } })
+  return 0
+}

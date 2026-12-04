@@ -1,0 +1,29 @@
+// X04 同名遮蔽成对同构：局部绑定名与类型 / 函数同名（stack、BumpArena 方法名 get_mut、handle 弱柄名 S），结论应与改名版一致（零诊断、值可区分）
+// expect: -
+// run: test=pass
+struct S { v: i64 }
+fn get_mut(x: i64) -> i64 { return x + 1 }
+fn sh(n: isize) -> i64 ! ArenaError {
+  val stack: mut []i64 = new stack [n]i64 { fill: 4 }
+  val BumpArena_: BumpArena = BumpArena.new(64)
+  val get_mut_s: arena(mut) []i64 = BumpArena_.alloc_slice_fill(2, 1)
+  val m: mut []i64 = get_mut_s.get_mut()?
+  m[0] = get_mut(stack[0])
+  val S_: handle(own) S = new handle S { v: m[0] }
+  val w: handle S = S_.weak()
+  val g: borrow S = w.get() catch e { return -1 }
+  return g.v
+}
+fn rn(n: isize) -> i64 ! ArenaError {
+  val buf: mut []i64 = new stack [n]i64 { fill: 4 }
+  val ar: BumpArena = BumpArena.new(64)
+  val sl: arena(mut) []i64 = ar.alloc_slice_fill(2, 1)
+  val m: mut []i64 = sl.get_mut()?
+  m[0] = get_mut(buf[0])
+  val o: handle(own) S = new handle S { v: m[0] }
+  val w: handle S = o.weak()
+  val g: borrow S = w.get() catch e { return -1 }
+  return g.v
+}
+test "x04" { assert((sh(2) catch e { 0 }) == 5)
+  assert((rn(2) catch e { 0 }) == 5) }
