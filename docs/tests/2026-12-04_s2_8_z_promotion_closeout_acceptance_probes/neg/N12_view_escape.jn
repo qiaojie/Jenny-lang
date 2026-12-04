@@ -1,0 +1,6 @@
+// N12 arena 派生视图经返回逃出函数 → E0328
+// expect: E0328
+fn bad(s: arena(mut) []i64) -> []i64 ! ArenaError {
+  @safe("N12") val g: []i64 = s.get()?
+  return g
+}

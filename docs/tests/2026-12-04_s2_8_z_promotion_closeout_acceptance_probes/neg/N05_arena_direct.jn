@@ -1,0 +1,7 @@
+// N05 无 @safe 直接下标访问 arena(mut) []T → E0329
+// expect: E0329
+fn bad() -> i64 {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 1)
+  return s[0]
+}

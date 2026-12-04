@@ -1,0 +1,38 @@
+// D381（验收新登记，基线既有）：`new gc` 构造与局部 `gc` 类型标注的内层为视图结构体时漏报 E0203（next/00 §1.7.1 矩阵 gc × 视图列 ❌ E0203；core/03 §3.1）
+// 规范期望：E0203（每个函数各 1 处）；实测：零诊断放行，jrt 三例均报 [STALE_REF]（悬垂视图读）
+// 对照：同形 `new heap Box { s: ... }` 与签名位 `gc Box` 形参均正确报 E0203
+// defect: D381 spec-expect=E0203 actual-check=- run: u_vec_drop=STALE_REF u_stack_loop=STALE_REF u_vec_realloc=STALE_REF
+struct Box { s: []i64 }
+
+pub fn u_vec_drop() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(41)
+  val b: gc Box = new gc Box { s: v.as_slice() }
+  drop v
+  return b.s[0]
+}
+
+pub fn u_stack_loop() -> i64 { return lp(2) }
+fn lp(n: isize) -> i64 {
+  var keep: gc? Box = null
+  var i: i64 = 0
+  while i < 2 {
+    val s: mut []i64 = new stack [n]i64 { fill: i + 40 }
+    val b: gc Box = new gc Box { s: s }
+    if i == 0 { keep = b }
+    i = i + 1
+  }
+  if keep is some(k) { return k.s[0] }
+  return -1
+}
+
+pub fn u_vec_realloc() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(41)
+  val b: gc Box = new gc Box { s: v.as_slice() }
+  v.clear()
+  v.push(7)
+  v.push(8)
+  v.push(9)
+  return b.s[0]
+}

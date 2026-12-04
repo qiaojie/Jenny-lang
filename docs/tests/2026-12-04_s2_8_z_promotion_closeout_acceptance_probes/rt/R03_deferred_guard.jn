@@ -1,0 +1,18 @@
+// R03 弱柄 guard 经 @safe 消除 W0201 逃出后主柄析构：表项进入 Deferred，guard 读到旧值，记轻微事件 HANDLE_DESTROY_WITH_LIVE_GUARD
+// expect: -
+// run: deferred=pass
+// run(--strict-handles): deferred=HANDLE_DESTROY_WITH_LIVE_GUARD
+struct S { v: i64 }
+@safe("R03 guard 逃出由运行期 Deferred 兜底")
+fn take(w: handle S) -> borrow S ! HandleError {
+  val g: borrow S = w.get()?
+  return g
+}
+pub fn deferred() -> i64 {
+  var o: handle(own)? S = new handle S { v: 21 }
+  var w: handle S = null
+  if o is some(h) { w = h.weak() }
+  val g: borrow S = take(w) catch e { return -1 }
+  o = null
+  return g.v * 2
+}

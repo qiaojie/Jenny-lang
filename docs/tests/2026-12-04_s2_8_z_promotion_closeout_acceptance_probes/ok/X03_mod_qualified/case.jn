@@ -1,0 +1,29 @@
+// X03 模块限定路径：a.S / a.Pt 作为 handle 载荷与 arena 对象类型、a.sum_mut 收 new stack 与 arena 独占切片、rcheck 遍历 Vec<a.S>
+// expect: -
+// run: test=pass
+module case
+import case.a
+
+pub fn good(n: isize) -> i64 ! ArenaError {
+  val st: mut []i64 = new stack [n]i64 { fill: 1 }
+  val x: i64 = a.sum_mut(st)
+  val ar: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []a.Pt = ar.alloc_slice_fill(2, a.Pt { x: 1, y: 2 })
+  if true {
+    val m: mut []a.Pt = s.get_mut()?
+    m[1].x = 30
+  }
+  @safe("X03 填充结束") val r: []a.Pt = s.get()?
+  val o: handle(own) a.S = new handle a.S { v: 6 }
+  val z: i64 = a.peek(o.weak()) catch e { -1 }
+  var v: Vec<a.S> = Vec.new()
+  v.push(a.S { v: 8 })
+  var t: i64 = 0
+  rcheck(v) {
+    val g: borrow a.S = v[0]
+    t = g.v
+  }
+  return x * 10000 + r[1].x * 100 + z * 10 + t
+}
+pub fn go() -> i64 { return good(4) catch e { -1 } }
+test "x03" { assert(go() == 8 * 10000 + 30 * 100 + 60 + 8) }

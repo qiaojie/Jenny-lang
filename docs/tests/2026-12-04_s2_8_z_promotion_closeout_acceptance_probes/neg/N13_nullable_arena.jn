@@ -1,0 +1,3 @@
+// N13 arena? T 冗余可空 → E0331
+// expect: E0331
+fn bad(p: arena? i64) -> i64 { return 0 }

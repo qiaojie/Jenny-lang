@@ -1,0 +1,75 @@
+// R01 四域交叉运行期故障（静态放行、运行期必报）：每个 pub fn 单独 --fn 运行
+// expect: -
+// run: stale_after_drop=ARENA_STALE_ACCESS safe_read_vs_stack_mut=RUNTIME_BORROW_VIOLATION gc_alias_clear=RUNTIME_BORROW_VIOLATION test=pass
+struct Pt { x: i64, y: i64 }
+struct S { v: i64 }
+struct Item { v: i64, p: heap i64 }
+struct Bag { items: Vec<Item> }
+struct Ring { next: gc? Ring, h: handle(own)? S }
+
+@safe("R01 arena 已销毁后直访：运行期 ARENA_STALE_ACCESS 兜底")
+pub fn stale_after_drop() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Pt = new arena(a) Pt { x: 1, y: 2 }
+  drop a
+  return p.x
+}
+
+pub fn safe_read_vs_stack_mut() -> i64 ! ArenaError {
+  return rv(3)
+}
+@safe("R01 只读切片借出期间 @safe 直写同一元素")
+fn rv(n: isize) -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(3, 5)
+  val st: mut []i64 = new stack [n]i64 { fill: 0 }
+  val r: []i64 = s.get()?
+  s[0] = 9
+  return r[0] + st.len()
+}
+
+pub fn gc_alias_clear() -> i64 {
+  var xs: Vec<Item> = Vec.new()
+  xs.push(Item { v: 11, p: new heap i64 { 1 } })
+  val b1: gc Bag = new gc Bag { items: own xs }
+  val b2: gc Bag = b1
+  for x in b1.items {
+    b2.items.clear()
+    return x.v
+  }
+  return 0
+}
+
+pub fn weak_after_owner_drop() -> i64 {
+  var o: handle(own)? S = new handle S { v: 3 }
+  var w: handle S = null
+  if o is some(h) { w = h.weak() }
+  o = null
+  val g: borrow S = w.get() catch e {
+    if e is HandleError.Invalid { return 42 }
+    return -1
+  }
+  return g.v
+}
+
+pub fn default_track_invalid() -> i64 {
+  var a: BumpArena = BumpArena.new(64)
+  val p: arena(mut) Pt = new arena(a) Pt { x: 1, y: 2 }
+  drop a
+  val q: Pt = p.get() catch e {
+    if e is ArenaError.Invalid { return 43 }
+    return -1
+  }
+  return q.x
+}
+
+pub fn ring_with_handle() -> i64 {
+  val a: gc Ring = new gc Ring { next: null, h: new handle S { v: 1 } }
+  a.next = a
+  return 1
+}
+test "r01" {
+  assert(weak_after_owner_drop() == 42)
+  assert(default_track_invalid() == 43)
+  assert(ring_with_handle() == 1)
+}

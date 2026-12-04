@@ -1,0 +1,12 @@
+```jenny_decl
+module case
+
+pub struct S { pub v: i64 }
+pub struct Acc { pub total: i64 }
+impl Acc {
+  pub fn leak_view(self, s: arena(mut) []i64) -> []i64 ! ArenaError
+  pub fn leak_guard(self, v: Vec<S>) -> i64
+  pub fn mut_guard(self, v: Vec<S>) -> i64
+}
+pub fn sink(own g: borrow S) -> void
+```

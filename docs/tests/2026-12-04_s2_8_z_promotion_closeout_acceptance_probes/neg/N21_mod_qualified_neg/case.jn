@@ -1,0 +1,7 @@
+// N21 模块限定反例：a.Hs 作为 arena 切片元素（E0327）、无 @safe 直访 arena(mut) a.Pt 字段（E0329）
+// expect: E0327,E0329
+module case
+import case.a
+
+pub fn bad1(s: arena(mut) []a.Hs) -> i64 { return 0 }
+pub fn bad2(p: arena(mut) a.Pt) -> i64 { return p.x }

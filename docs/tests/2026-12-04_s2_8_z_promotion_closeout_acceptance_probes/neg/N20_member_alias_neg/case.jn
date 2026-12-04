@@ -1,0 +1,10 @@
+// N20 成员导入 + 别名反例：导入的含 handle(own) 结构体经别名进 arena（E0327）、别名 arena? 冗余可空（E0331）
+// expect: E0327,E0331
+module case
+import case.a.{Hs, S}
+type H2 = Hs
+type AH = arena(mut) H2
+type AN = arena? S
+
+pub fn bad1(p: AH) -> i64 { return 0 }
+pub fn bad2(p: AN) -> i64 { return 0 }

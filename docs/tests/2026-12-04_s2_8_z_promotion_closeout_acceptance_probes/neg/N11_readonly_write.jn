@@ -1,0 +1,8 @@
+// N11 arena(mut) []T 窄化为只读 arena []T（W0306）后经只读切片 get_mut（E0324）
+// expect: E0324,W0306
+fn bad() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(64)
+  val s: arena []i64 = a.alloc_slice_fill(2, 1)
+  val m: mut []i64 = s.get_mut()?
+  return m[0]
+}

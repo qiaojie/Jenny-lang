@@ -1,0 +1,5 @@
+// N15 gc ↔ handle(own) 跨界强环 → W0308（全部 gc_policy）
+// expect: W0308
+struct A { h: handle(own)? B }
+struct B { g: gc? A }
+fn f() -> i64 { return 0 }

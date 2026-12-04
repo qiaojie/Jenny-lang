@@ -1,0 +1,65 @@
+// X01 本作用域四域交叉正例：new stack 产出 mut []T + split_at_mut；BumpArena get_mut 独占切片后只读窄化；handle(own)/弱柄 borrow；rcheck；gc 对象链；断言可区分组合值
+// expect: -
+// run: test=pass
+struct S { v: i64 }
+struct Node { n: i64, next: gc? Node }
+
+fn fill_stack(n: isize) -> i64 {
+  val s: mut []i64 = new stack [n]i64 { fill: 3 }
+  if true {
+    val (l, r) = s.split_at_mut(1)
+    l[0] = 10
+    r[0] = 20
+  }
+  return s[0] + s[1] + s[n - 1]
+}
+
+fn arena_part() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(3, 4)
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    m[2] = 9
+  }
+  @safe("X01 填充已结束") val g: []i64 = s.get()?
+  return g[0] + g[2]
+}
+
+fn handle_part() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 17 }
+  val w: handle S = o.weak()
+  var t: i64 = 0
+  if true {
+    val g: borrow S = w.get()?
+    t = g.v
+  }
+  return t
+}
+
+fn rcheck_part(v: Vec<S>) -> i64 {
+  var t: i64 = 0
+  rcheck(v) {
+    val g: borrow S = v[1]
+    t = g.v
+  }
+  return t
+}
+
+fn gc_part() -> i64 {
+  val a: gc Node = new gc Node { n: 5, next: null }
+  val b: gc Node = new gc Node { n: 6, next: a }
+  return b.n * 10 + a.n
+}
+
+pub fn good() -> i64 {
+  var v: Vec<S> = Vec.new()
+  v.push(S { v: 1 })
+  v.push(S { v: 2 })
+  val x: i64 = fill_stack(4)
+  val y: i64 = arena_part() catch e { -100 }
+  val z: i64 = handle_part() catch e { -1000 }
+  val r: i64 = rcheck_part(v)
+  val q: i64 = gc_part()
+  return x * 1000000 + y * 10000 + z * 100 + r * 10 + q
+}
+test "x01" { assert(good() == 33 * 1000000 + 13 * 10000 + 17 * 100 + 2 * 10 + 65) }

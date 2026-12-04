@@ -88,3 +88,13 @@
   - 批次号段三档新种子 fuzz（登记于 `docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json`）：`1038332000`（常规）、`1038332001`（`--gc-audit=stress`）、`1038332002`（`--gc-fault`）均 **0 健全性缺陷、0 审计缺陷、R5b 0**；
   - 撤回变异双刀实证：刀 1（`E0329 → vnext`）`E2` 退出 1 + `E11` 退出 1；刀 2（`ARENA_STALE_ACCESS → vnext`）`E2` 退出 0 + `E11` 退出 1（命中 `ARENA_STALE_ACCESS` 状态锁）。
 - **未做 / 交接给验收线**：不自写“已验收”；不升格 `next/03`/`02`/`06`；不改 `next/10` 中 Arena 族 `vnext` 标注（已记告知项）；不提前执行 `v0.2-working-specs` 归档。请独立验收线执行四域交叉留出探针、复核五条硬判据并签发阶段 2 / Wave 3 正式升格报告。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收线 / 日期**：`claude-acceptance`（`opus-high`），2026-12-04；验收对象 `16720e84`（实现 `2923fbd9`）；报告 [`2026-12-04_s2_8_z_promotion_closeout_acceptance.md`](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md)，留出探针 [`2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/`](../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/)。
+- **正式签发**：阶段 2 Wave 3 / `S2.8` 升格复验通过，`next/07`、`next/05`、`next/04` 三卷正式升格为“现行（v0.2 S2.8 升格）”；`next/08` 14 码 + 5 故障名（含 `ARENA_STALE_ACCESS`）翻转无遗漏、无误翻。
+- **实测要点**：主控 `regress --full --with-cli` 46/46（`E16x` 3115 × 6 遍差异 0）、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `1038332003` fuzz 健全性 0/0、审计 0；`formal_lags = 0`；四域交叉五维留出探针 42 项全部符合（与 merge-base 基线逐行一致）；撤回变异 M1～M4 四刀精准变红（`E0335`、`BORROW_COUNT_OVERFLOW`、误翻 `E0208`、误翻 `DOMAIN_SEALED_ACCESS`）。
+- **修法性质**：状态翻转与 `diag-sync` 为根本（单一真值源）；`E11` 双向状态锁为根本测试锁；无 `TEMP(`、无临时措施。
+- **范围外新登记（基线既有，不计入本单）**：🔴 [`D381`](../ledger/compiler.md#d381)（`new gc` 构造 / 局部 `gc` 标注内层为视图结构体漏报 `E0203`，运行期 `STALE_REF`，归属 `gc` 域 `next/03`，建议 `M0.2.3` C99 开工前清零）；`G-55`（`next/07 §2` 第 4 条措辞残留）。
+- **留给合入后补改**：`docs/plan/s2_closure_execution_plan.md` §6.1 与 `docs/plan/s2_8_promotion_plan.md` 状态行改为“✅ 已验收（报告 2026-12-04_s2_8_z_promotion_closeout_acceptance.md）”、`MEMORY.md` §1 的“🔎 自检通过，待独立验收”与“全仓开放 🔴 Major 归零”按 `D381` 更正——`docs/plan/` 与 `MEMORY.md` 不在验收线可写范围，请 Wave 3 出口核对或主控收口时完成。

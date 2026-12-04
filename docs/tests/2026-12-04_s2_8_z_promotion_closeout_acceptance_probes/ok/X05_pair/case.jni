@@ -1,0 +1,13 @@
+```jenny_decl
+module case
+
+pub struct S { pub v: i64 }
+pub struct Acc { pub total: i64 }
+impl Acc {
+  pub fn eat_stack(self, n: isize) -> i64
+  pub fn eat_arena(self, s: arena(mut) []i64) -> i64 ! ArenaError
+  pub fn eat_handle(self, own o: handle(own) S) -> i64 ! HandleError
+  pub fn eat_rcheck(self, v: Vec<S>) -> i64
+}
+pub fn good() -> i64
+```

@@ -1,0 +1,10 @@
+// N01 handle borrow guard 存入 gc 对象字段（TreeOnly 进非树宿主）→ E0335
+// expect: E0335
+struct S { v: i64 }
+struct Node { g: borrow S }
+fn bad() -> i64 ! HandleError {
+  val o: handle(own) S = new handle S { v: 1 }
+  val g: borrow S = o.get()?
+  val a: gc Node = new gc Node { g: own g }
+  return a.g.v
+}

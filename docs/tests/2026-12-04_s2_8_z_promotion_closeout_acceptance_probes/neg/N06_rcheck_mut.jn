@@ -1,0 +1,11 @@
+// N06 rcheck 围栏内绑定 borrow(mut) → E0326
+// expect: E0326
+struct S { v: i64 }
+fn bad(v: Vec<S>) -> i64 {
+  var t: i64 = 0
+  rcheck(v) {
+    val g: borrow(mut) S = v[0]
+    t = g.v
+  }
+  return t
+}
