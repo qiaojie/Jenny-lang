@@ -177,3 +177,14 @@
 - **必改清单：**
   1. 在 `exec_tests.ts` #186（不含 `gc` 的 `d371_non_gc.jn` 程序）补 D371 原始形态：`get_mut()?` 守卫 `m`，内层块 `val k = own m` 写 `k`，块后外层写读 `m`，断言 0 违例与精确返回值（可照搬探针 `rework/H70_d371_arena_nongc.jn`）。
   2. 任务日志补一刀撤回变异：删去 `gen.ts` 的 `this.predIndex = createPredIndex(lowerInput)` 后，第 1 条断言须报 `READ_MOVED` 变红，逐字记输出行。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261204-p38-1-mut-slice-core`）
+- **返工第 2 轮完成内容（只补回归锁与变异证据，不改实现代码）**：
+  1. 在 `compiler/tests/runtime/exec_tests.ts` #186（无 `gc` 语法且断言 `ld.gcLower === undefined` 的 `d371_non_gc.jn`）补齐 `check_h70_d371_arena_nongc`（对照探针 `rework/H70_d371_arena_nongc.jn`：`arena(mut) []i64.get_mut()?` 守卫 `m` 经内层 `val k = own m` 写入后外层继续写读 `m`，断言 0 违例、返回值 `253n`、0 泄漏）。
+  2. 导出副本执行撤回变异 **M6c**（删除 `gen.ts` 中 `this.predIndex = createPredIndex(lowerInput);`），`exec_tests.ts` #186 精确翻红：`AssertionError [ERR_ASSERTION]: check_h70_d371_arena_nongc 应 0 违例通过，实际：violation [READ_MOVED] 槽 m 已移交 @d371_non_gc.jn:85:5`，已逐字写入任务日志。
+- **提交态实测**：`regress.ts` **46 / 46**（E20 `186 passed`）、`--catalog` **310 / 310**、`typecheck` 0 错误、`preflight.ts` 全部通过（exit 0）。

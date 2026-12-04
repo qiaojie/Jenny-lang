@@ -687,6 +687,29 @@
 
 ---
 
+## 返工记录（第 2 轮，2026-12-04，`agy-code`）
+
+### 1. 补齐非 `gc` `D371` 原始形态回归（不改实现代码）
+
+- 在 `compiler/tests/runtime/exec_tests.ts` #186（严格不含 `gc` 语法、断言 `ld.gcLower === undefined` 的 `d371_non_gc.jn` 程序）追加 `check_h70_d371_arena_nongc()`（照搬留出探针 `rework/H70_d371_arena_nongc.jn`：`arena(mut) []i64` 经 `s.get_mut()?` 得到守卫 `m: mut []i64`，内层 `if true` 块中 `val k: mut []i64 = own m; k[0] = 55`，内层块结束后外层执行 `m[0] = 99; got = m[0]`，再 `s.get()?` 返回 `got + r[0] + r[1] + 45`），断言 0 违例、返回值 `253n` 与 0 泄漏。
+- 编译器实现代码本轮未改动（无需更新台账）。
+
+### 2. 撤回变异 M6c（导出副本 `/tmp/jenny_mut_m6c`，已清理）
+
+- **撤回操作**：在导出副本删除 `compiler/src/backend/js/gen.ts` 中非 `gc` 程序构造 `PredIndex` 的语句 `this.predIndex = createPredIndex(lowerInput);`。
+- **执行命令**：`cd /tmp/jenny_mut_m6c/compiler && node tests/runtime/exec_tests.ts`（exit=1）。
+- **逐字翻红输出**：
+  `AssertionError [ERR_ASSERTION]: check_h70_d371_arena_nongc 应 0 违例通过，实际：violation [READ_MOVED] 槽 m 已移交 @d371_non_gc.jn:85:5`
+
+### 3. 提交态实测验证
+
+- `cd compiler && node tools/regress.ts`：**46 / 46 项通过**（202.7s；E16 `3049/3049`、E20 `186 passed`、E37 `16/16`、E43 `0` 违规、E44 `29/29`、E46 `20/20`）。
+- `cd compiler && node tools/regress.ts --catalog`：**310 / 310 一致**。
+- `cd compiler && npm run typecheck` & `npm --prefix tools run typecheck`：**tsc 0 错误**。
+- `node tools/preflight.ts --task T-20261204-p38-1-mut-slice-core --base develop`：全部通过（exit=0）。
+
+---
+
 ## 需留意事项（告知）
 
 1. **运行期文件真实路径与 `E46` 映射核实**：交接单与提案将参考运行期简称为 `jrt.ts` / `arena_rt.ts`，仓库真实路径为 `compiler/runtime/jrt.ts` 与 `compiler/runtime/arena_rt.ts`（配合 `compiler/src/backend/js/{gen,run,arena_emit,arena_elide}.ts`）；`regress.ts` 中 `E46` 对应 `compiler/tests/runtime/fuzz_ops_tests.ts`，全部 `next/04 §4.2` 反向求交 `active_slice_muts` 运行期反例已并入 `E46` #20。

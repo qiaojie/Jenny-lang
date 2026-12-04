@@ -11114,7 +11114,7 @@ fn check_view_gc_own() -> i64 {
   assert.deepEqual(ld.rt.leaks(0), [], "D371 视图 OwnExpr 全部路径应 0 泄漏");
 });
 
-test("P-38 / D371 返工（M6b 撤回变异靶标）：无 gc 程序统一走 PredIndex 谓词——H61/H63/H65 含 Vec 视图元组 own 零 DOUBLE_DROP、H60/H62 纯视图结构体 own 与 for own", () => {
+test("P-38 / D371 返工（M6b / M6c 撤回变异靶标）：无 gc 程序统一走 PredIndex 谓词——H61/H63/H65 含 Vec 视图元组 own 零 DOUBLE_DROP、H60/H62 纯视图结构体 own、for own 与 H70 D371 arena 守卫原始形态", () => {
   const src = `
 struct PureView { s: []i64 }
 
@@ -11188,6 +11188,23 @@ fn check_for_own_tuple_and_pure_view() -> i64 {
   }
   return sum + pvs[0].s[0]
 }
+
+fn check_h70_d371_arena_nongc() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 10)
+  var got: i64 = 0
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    if true {
+      val k: mut []i64 = own m
+      k[0] = 55
+    }
+    m[0] = 99
+    got = m[0]
+  }
+  val r: []i64 = s.get()?
+  return got + r[0] + r[1] + 45
+}
 `;
   const cv = checkerVerdict({ id: "d371_non_gc_pred_index", corpus: "spec_corpus", files: [{ name: "d371_non_gc.jn", text: src }], knownGap: false });
   assert.equal(cv.verdict, "accepted", `无 gc 视图/元组 own 正例应过检，实际：${JSON.stringify(cv.codes)}`);
@@ -11199,6 +11216,7 @@ fn check_for_own_tuple_and_pure_view() -> i64 {
     ["check_h65_nullable_tuple_own_param", 57n],
     ["check_h60_h62_pure_view_struct_own", 57n],
     ["check_for_own_tuple_and_pure_view", 53n],
+    ["check_h70_d371_arena_nongc", 253n],
   ] as const) {
     const out = run(ld, fnName);
     assert.equal(out.kind, "pass", `${fnName} 应 0 违例通过，实际：${out.kind} ${out.detail}`);
