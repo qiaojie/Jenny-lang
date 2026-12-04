@@ -39,7 +39,7 @@
 
 ## 2. 首轮问题逐项闭环核验
 
-对照 [`2026-11-12_f1_f2_acceptance.md`](./2026-11-12_f1_f2_acceptance.md) §3、[`05_handle_and_runtime_borrow.md`](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md) 与 [`handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`）逐项核查源码：
+对照 [`2026-11-12_f1_f2_acceptance.md`](./2026-11-12_f1_f2_acceptance.md) §3、[`05_handle_and_runtime_borrow.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) 与 [`handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`）逐项核查源码：
 
 1. **[Blocker-1] `Deferred` 槽禁签发新守卫 + 运行期错误与编译期诊断分离 —— ✅ 已根治**
    - [`HandleBorrow.lean`](../../JennyCore/HandleBorrow.lean) 第 188–194、226–245 行：`enterDeferred` 将 `slot` 置为 `.deferred` 并推进 `gen := satInc e.gen`；`observeGet` 统一检查 `e.slot != .live || h.gen != e.gen || h.tyTag != e.tyTag`，非 `Live` 或代际/类型标签失配一律写回当前局部 `idx := nullIdx` 并返回运行期 `.err .invalid`（对应 `HandleError.Invalid`）。
@@ -62,7 +62,7 @@
 
 - **[Minor-Obs-1] `C15` 空值判等返回通道与定理量化粒度说明：**
   1. [`HandleBorrow.lean`](../../JennyCore/HandleBorrow.lean) 中 `c15_writeback_observational_equiv`（第 1910 行）以双副本场景 `c15Scenario = true`（`rfl`）陈述，通用代际失配不改表状态的部分由全称引理 `handle_aba_generation_safe`（第 1508 行）承担；
-  2. 模型中的 `observeNull`（第 247 行）将空/失效分支与 `observeGet` 统一编码为 `.err .invalid` 以复用同一 `Trace` 类型。主线 `S2.2` 实现 `h == null` / `h != null` 与 `w1 == w2`（[`05_handle_and_runtime_borrow.md`](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md) §1.2、[`P-20` §6.2](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)）时，注意判等操作执行 C15 惰性写回后返回普通 **`bool`**（空或失效句柄对 `== null` 返回 `true`，两个空/失效弱柄判等返回 `true`），**不抛 `HandleError.Invalid`**。
+  2. 模型中的 `observeNull`（第 247 行）将空/失效分支与 `observeGet` 统一编码为 `.err .invalid` 以复用同一 `Trace` 类型。主线 `S2.2` 实现 `h == null` / `h != null` 与 `w1 == w2`（[`05_handle_and_runtime_borrow.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §1.2、[`P-20` §6.2](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)）时，注意判等操作执行 C15 惰性写回后返回普通 **`bool`**（空或失效句柄对 `== null` 返回 `true`，两个空/失效弱柄判等返回 `true`），**不抛 `HandleError.Invalid`**。
 
 ---
 

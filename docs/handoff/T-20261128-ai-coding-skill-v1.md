@@ -3,7 +3,7 @@
 - **来自 / 交给：** human → agy-code
 - **分支和起点：** `ai-skill-v1`，`318dcbd3d`
 - **工作位置：** 独立 worktree `ai-skill-v1`（手动协作模式，不进编排器）
-- **必读：** [`docs/plan/2026-11-28_ai_coding_skill_and_trial_plan.md`](../plan/2026-11-28_ai_coding_skill_and_trial_plan.md)、[`docs/design/specs/next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md)、[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md)
+- **必读：** [`docs/plan/2026-11-28_ai_coding_skill_and_trial_plan.md`](../plan/2026-11-28_ai_coding_skill_and_trial_plan.md)、[`docs/design/specs/next/00_syntax_and_control_flow.md`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)、[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md)
 - **结构设计卡：** 不适用
 - **落地的提案：** 无
 

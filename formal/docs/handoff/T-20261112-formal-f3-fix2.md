@@ -4,8 +4,8 @@
 - **分支和起点：** `formal`，本文档所在提交
 - **必读：**
   1. [`formal/docs/tests/2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md) §3 的 Blocker-1、Blocker-2
-  2. [`docs/design/specs/next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) §4.1、§4.2
-  3. [`docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) §3.3.1 与 [`docs/design/specs/tests/39_arena_alias_write_rederivation.md`](../../../docs/design/specs/tests/39_arena_alias_write_rederivation.md)
+  2. [`docs/design/specs/next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.1、§4.2
+  3. [`docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) §3.3.1 与 [`docs/design/specs/tests/39_arena_alias_write_rederivation.md`](../../../docs/design/specs/tests/39_arena_alias_write_rederivation.md)
 - **结构设计卡：** 不适用
 
 ## 要做什么

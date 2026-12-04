@@ -3,7 +3,7 @@
 > **状态**：✅ **v2 已确认**（用户 2026-11-11）；`S2.2-0` 已派发给 `claude-code`（[交接文档](../../handoff/T-20261111-s2-2-0-p20-spec-landing.md)）。2026-11-10 验收线起草，2026-11-11 按 P-20 整案拍板结论和 [S2.1c 落盘计划](./s2_1c_retro_landing_plan.md) 修订。
 > **所属**：[总计划](../next_full_implementation_plan.md) §4 的 S2.2 行（组件 `K-4` 前半）。
 > **前置**：S2.1 与 S2.1b 已于 2026-11-10 完成（[S2.1b 阶段复验](../../tests/2026-11-10_s2_1b_stage_recheck.md)）。`S2.2-0` 只等本计划确认；`S2.2-1` 另等 S2.1c 的编译器任务验收（§3 的 `S2.2-1` 前置条件）。
-> **规范**：[next/05](../../design/specs/next/05_handle_and_runtime_borrow.md)（候选卷）；[P-20 v3.1 + 附录 F](../../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)（**2026-11-11 已整案拍板**，待 `S2.2-0` 合入）；裁定全文见[拍板前终检报告](../../tests/2026-11-11_p20_precheck_report.md) §7。
+> **规范**：[next/05](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)（候选卷）；[P-20 v3.1 + 附录 F](../../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)（**2026-11-11 已整案拍板**，待 `S2.2-0` 合入）；裁定全文见[拍板前终检报告](../../tests/2026-11-11_p20_precheck_report.md) §7。
 > **分支**：`S2.2`。v1 写的起点 `3343a82` 已过时：`S2.1c` 合回 `develop` 后，从 `develop` 重新拉 `S2.2`（旧 `S2.2` 分支上只有本计划 v1 一个提交，已被本文件取代）。
 > **分工**：实施线实施，验收线验收（总计划 §3.4）；实施线默认 `claude-code`，用户可改。
 

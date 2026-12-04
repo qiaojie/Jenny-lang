@@ -1,6 +1,6 @@
 # P-34 现状探针：带品牌参数的用户类型
 
-- **用途：** 给 [P-34](../../design/specs/proposal/arena_brand_parameterized_types_proposal.md) §1.3 提供现状实测
+- **用途：** 给 [P-34](../../design/archive/v0.2-working-specs/proposals/arena_brand_parameterized_types_proposal.md) §1.3 提供现状实测
 - **运行：** `node docs/tests/2026-11-23_p34_brand_param_probes/run_probes.mjs`
 - **基线：** `develop` = `7a65d07b`（含 `S2.3-1a`），2026-11-23 实跑
 

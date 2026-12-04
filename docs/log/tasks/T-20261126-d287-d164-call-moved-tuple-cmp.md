@@ -17,7 +17,7 @@
 
 ### 1.1 根因定位
 
-- **规范依据**：[core/02 §2.1、§3.1、§3.4](../../design/specs/core/02_ownership_and_borrowing.md)——已 `drop` 或已 `own` 移交的绑定处于 `Moved`，再使用一律报 `E0201_USE_AFTER_OWN`；调用求值从左到右，被调表达式在实参之前求值并立即进入只读借用（`Borrowed`），同一调用后续实参对其 `own` 报 `E0201`、对其 `mut` 报 `E0106`。
+- **规范依据**：[core/02 §2.1、§3.1、§3.4](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)——已 `drop` 或已 `own` 移交的绑定处于 `Moved`，再使用一律报 `E0201_USE_AFTER_OWN`；调用求值从左到右，被调表达式在实参之前求值并立即进入只读借用（`Borrowed`），同一调用后续实参对其 `own` 报 `E0201`、对其 `mut` 报 `E0106`。
 - **代码定位**：
   1. `compiler/src/verify/borrow_cfg/build.ts` `buildBcExprNode`（`case "CallExpr"`，第 722–735 行）：已将调用的被调者降级为 `callee: buildBcExpr(e.callee)`，对局部 / 形参绑定产出 `{ kind: "ident", name }`，IR 信息完整，**无需改动 `borrow_cfg` IR**。
   2. `compiler/src/verify/ownership_checker.ts` `Checker.checkCallModes`（第 4133–4146 行）：函数值 / 自由函数分支写死 `if (call.callee.kind !== "ident") this.checkExpr(call.callee);`（两处：有签名路径与无签名兜底路径）。原本意在跳过顶层具名函数，但实际连同局部 / 形参 / 解包后的 `heap fn` 值绑定（同样是 `kind === "ident"`）一并跳过，导致不走 `checkExpr` → `rootPath` → `noteMoved` / `exclusivePlace` / `captureGuard`，已 `drop` / 已 `own` 移交后再调用零诊断放行，运行期触发 `[READ_MOVED]`。
@@ -59,7 +59,7 @@
 
 ### 2.1 根因定位
 
-- **规范与决策依据**：[core/01 §1.4、§7](../../design/specs/core/01_types.md)、[next/01 §1.2](../../design/specs/next/01_traits_and_generics.md)（元组按分量递归满足 `Eq` / `Ord`）+ **用户决策 Q1（选 B）**：放宽字面量元组比较按自然型默认 `i64`/`f64`，使 `d01` / `d08` / `d09` 原样零诊断通过。
+- **规范与决策依据**：[core/01 §1.4、§7](../../design/archive/v0.2-working-specs/specs/core/01_types.md)、[next/01 §1.2](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)（元组按分量递归满足 `Eq` / `Ord`）+ **用户决策 Q1（选 B）**：放宽字面量元组比较按自然型默认 `i64`/`f64`，使 `d01` / `d08` / `d09` 原样零诊断通过。
 - **代码定位**：
   1. `compiler/src/verify/decl_check/synth.ts` `synthRaw`（`case "TupleExpr"` 第 357–362 行、`case "LiteralExpr"` 第 677 行）：`TupleExpr` 逐分量调 `synth`，但 `LiteralExpr`（含 `bool`/`char`/`string`/`int`/`float`）均返回 `null`，导致两侧均为字面量元组或含未定型分量时 `lt0` / `rt0` 为 `null`。
   2. `compiler/src/verify/decl_check/check.ts` `checkBinaryCompat`（`badLitOperand` 第 469–481 行）：早于 `D144` 编写，仅豁免 `==`/`!=`，将 `<`/`<=`/`>`/`>=` 硬判为“仅数值类型可用”，一刀切用 `E0345` 拦下所有非数值 `literalOnly` 操作数。

@@ -244,9 +244,9 @@
 
 #### 详细文档链接
 - 交接单：[T-20261122-s2-3-0-arena-spec.md](../../../handoff/T-20261122-s2-3-0-arena-spec.md) · [T-20261123-s2-3-1a-arena-gate-typing.md](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) · [T-20261123-s2-3-1b-arena-brand-rules.md](../../../handoff/T-20261123-s2-3-1b-arena-brand-rules.md) · [T-20261123-d236-temp-arg-view-origin.md](../../../handoff/T-20261123-d236-temp-arg-view-origin.md) · [T-20261124-s2-3-1b-brandless-cleanup.md](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) · [T-20261124-s2-3-1d-safe-direct-access.md](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) · [T-20261125-d247-d248-trait-flow-origin.md](../../../handoff/T-20261125-d247-d248-trait-flow-origin.md)
-- 提案 P-35（废除品牌）：[brandless_arena_and_safe_direct_access_proposal.md](../../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) · [落地计划](../../../plan/2026-11-24_p35_landing_plan.md)
-- 提案 P-33 §9（`ArenaStorable`）：[owned_and_boxable_marker_traits_proposal.md](../../../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)
-- 提案 P-07：[compile_time_spin_and_syntax_tail_proposal.md](../../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)
+- 提案 P-35（废除品牌）：[brandless_arena_and_safe_direct_access_proposal.md](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) · [落地计划](../../../plan/2026-11-24_p35_landing_plan.md)
+- 提案 P-33 §9（`ArenaStorable`）：[owned_and_boxable_marker_traits_proposal.md](../../../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md)
+- 提案 P-07：[compile_time_spin_and_syntax_tail_proposal.md](../../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)
 - 提案 P-21：[arena_cross_thread_transfer_and_global_table_proposal.md](../../../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md)
 - 目标规范卷 next/04：[04_arena.md](../../../design/specs/next/04_arena.md)
 

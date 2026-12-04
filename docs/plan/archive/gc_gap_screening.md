@@ -2,7 +2,7 @@
 
 > **状态**：**已完成**（2026-10-26）：结论并入 [gc 批量裁定单](./gc_batch_decisions.md)（G1 定为 D 语义 + D-a 首版，G2 定为修正后的 C′，G7 定为等价）；已归档。
 > **动机**（用户 2026-10-26）：“目前 gc 的决策缺口较多，我们先聚焦 gc 把缺口先补齐，先对候选方案做个粗筛，按可行性做个排序。”
-> **依据**：[next/03](../../design/specs/next/03_gc_and_managed_heap.md) 附录 B / C / D；[gc 结构路线分析](./gc_structural_route_decision.md)；[缺陷台账](../../design/specs/tests/defect_ledger.md) P2a 条目；[故障隔离](./fault_containment_proposal.md)、[abort 盘点](./abort_inventory_and_alternatives.md) 落地后对 gc 的新要求。
+> **依据**：[next/03](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 附录 B / C / D；[gc 结构路线分析](./gc_structural_route_decision.md)；[缺陷台账](../../design/specs/tests/defect_ledger.md) P2a 条目；[故障隔离](./fault_containment_proposal.md)、[abort 盘点](./abort_inventory_and_alternatives.md) 落地后对 gc 的新要求。
 
 ---
 

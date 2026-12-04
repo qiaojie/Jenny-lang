@@ -40,8 +40,8 @@
   3. 补齐 `UniqueMove` 元素原地 `swap` 与可写切片排序的回归正反例。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单）
-  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.1（基线探针同步检出可变切片别名悬垂 [`D335`](./compiler.md#d335) 与 `[N]T` 切片写回缺陷 [`D336`](./compiler.md#d336)，一并纳入 `Builtin-Prep-3` 待拍板落地）
-  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q1 = 1A`：新增 `swap` 与 `as_mut_slice`（`rootPath` 穿透），`as_slice` 维持跟随宿主可变权限不打 `!ro` 并登记观察项 [`AF1`](./ai_friction.md#af1)，同批落地 `elemFrozen` 根治 `D335`/`D337` 及 `D336` 回写；排入 `Builtin-Prep-3`）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.1（基线探针同步检出可变切片别名悬垂 [`D335`](./compiler.md#d335) 与 `[N]T` 切片写回缺陷 [`D336`](./compiler.md#d336)，一并纳入 `Builtin-Prep-3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q1 = 1A`：新增 `swap` 与 `as_mut_slice`（`rootPath` 穿透），`as_slice` 维持跟随宿主可变权限不打 `!ro` 并登记观察项 [`AF1`](./ai_friction.md#af1)，同批落地 `elemFrozen` 根治 `D335`/`D337` 及 `D336` 回写；排入 `Builtin-Prep-3`）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：`vec.jni`/`scalars.jni` 登记 `Vec`/`[]T`/`[N]T.swap(mut self, i, j)`（`drops = "none"`，契约 `0 <= i < len && 0 <= j < len`）与 `Vec`/`[N]T.as_mut_slice(mut self) -> []T`（`ret_view = "selfPlace"`）；`ownership_checker.ts` 经 `rootPath(allowAsMutSlice)` 与 `placeWriteError` 穿透 `as_mut_slice()` 并为 `mut v.as_slice()` 发出 `AF1` 针对性 `E0106` `fixRecipe`，同批落地 `!ef` 令牌标记根治 `D335`/`D337`；`jrt.ts` 实现 `swapVec`（交换 `Cell.value` + `gen++` 保持外切片同步）、`swapSlice`（含 `arenaSliceElemWriteCheck`）、`swapArray` 及 `D336` `[N]T` `elemCells` 双向同步回写；同步 `core/01 §2`、`core/02 §3.5/§4.3`、`core/03 §3.2/§3.3`、`surface/03`、`next/10`、`builtins*.gen.ts` 与 `E0106-N82..N86/P25..P26`、`jrt_tests`、`exec_tests` #176/#180）
   - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_3_acceptance_rework.md）**（`claude-acceptance` 返工复核：待验提交 `8fe712f3`，主控实测 `regress --full --with-cli` 45/45、`impact_scan` 0 预测外、fuzz 种子 `598707007` 健全性 0/0；首轮 71 格留出探针复跑全部符合）
 
@@ -64,8 +64,8 @@
   4. 同步修复并关闭 [`compiler.md`](./compiler.md) `D170`（`jrt` 字符串 UTF-8 字节长度与码点边界切片校验）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单；须与 `D170` 同批关闭）
-  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.2（纳入 `Builtin-Prep-2` 待拍板与 `D170` 同批落地）
-  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q2` + [`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3 = C`：落地 `as_bytes`(`!ro`)/`byte_at`/`is_char_boundary`/`from_utf8*`、`char` UTF-8 编解码及方案 C 下沉的 9 个零分配高频方法，同批关闭 `D170`；排入 `Builtin-Prep-2`）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.2（纳入 `Builtin-Prep-2` 待拍板与 `D170` 同批落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q2` + [`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) `P36-Q3 = C`：落地 `as_bytes`(`!ro`)/`byte_at`/`is_char_boundary`/`from_utf8*`、`char` UTF-8 编解码及方案 C 下沉的 9 个零分配高频方法，同批关闭 `D170`；排入 `Builtin-Prep-2`）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-2`，根本修复：开放 `@builtin(builtin_fn, ret_view = "static")`；`string.jni` 登记 `StrError.InvalidUtf8`、`String.{from_utf8,from_utf8_lossy}` 与 `String`/`str`/`literal`.{`as_bytes`,`byte_at`,`is_char_boundary`,`trim`,`starts_with`,`ends_with`,`contains`,`find`}；`scalars.jni` `char` 登记 `from_u32`/`len_utf8`/`encode_utf8`/`is_ascii*`；`ownership_checker.ts` 为内建 `as_bytes()` 恒打 `!ro` 并经 `FlowImpl.retRo`/`destsRo` 跨函数透传防洗白（同步修复 S4 wrapper 漏报），同时保留 `Place(s)` 宿主冻结；`jrt.ts`/`arena_rt.ts`/`gen.ts` 全线统一 UTF-8 字节真值并同批修完 `D170`；补 `E0106-N73..N81`/`P24`、`E0202-N109..N110`、`E0207-N81..N82`/`P36`、`builtins` T32、`jrt_tests` #139 与 `exec_tests` #161～#162）
   - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_2_acceptance.md）**（`claude-acceptance`，待验提交 `af4376aa`：`as_bytes()` `!ro` 经 30 格五维留出探针与撤回变异 V1 复核，`from_utf8*` RFC 3629 边界与最大非法子段替换经 `R01` 与 V3 复核）
 
@@ -73,7 +73,7 @@
 
 > **`SlotBuf<T>` 缺定点槽位写入与只读位置访问，阻塞 `HashMap` 与 `RingDeque`**
 
-- **来源**：2026-12-01 标准库接口与底座清点（核对 [`library/builtin/slots.jni`](../../library/builtin/slots.jni)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `slotPut`/`slotTake` 与提案 [`stdlib_collections_cmp_and_mem_proposal.md`](../design/specs/proposal/stdlib_collections_cmp_and_mem_proposal.md) `P-03`）
+- **来源**：2026-12-01 标准库接口与底座清点（核对 [`library/builtin/slots.jni`](../../library/builtin/slots.jni)、[`compiler/runtime/jrt.ts`](../../compiler/runtime/jrt.ts) `slotPut`/`slotTake` 与提案 [`stdlib_collections_cmp_and_mem_proposal.md`](../design/archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md) `P-03`）
 - **归属**：内建真值与运行时（`slots.jni`、`sema/builtin_sync.ts`、`verify/decl_check/`、`runtime/jrt.ts`）
 - **阻塞范围**：`std.collections`（基于开放寻址 / Robin-Hood 的 `HashMap<K, V>`、`HashSet<T>`，以及环形双端队列 `RingDeque<T>`）
 - **现状与死锁根因**：
@@ -85,8 +85,8 @@
   3. 可选补充槽间原地交换 `swap_slots(mut self, i: isize, j: isize)`（支持两槽含空槽或满槽时的 $O(1)$ Robin-Hood 探测置换，零析构）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P0 前置单）
-  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.3（纳入 `Builtin-Prep-3` 待拍板落地）
-  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q3` & `P37-Q8 = A`：落地 `set`/`swap_slots`/`clear` 及已占用槽 `index_place` + `index_mut_place`；排入 `Builtin-Prep-3`）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `v1` §3.3（纳入 `Builtin-Prep-3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q3` & `P37-Q8 = A`：落地 `set`/`swap_slots`/`clear` 及已占用槽 `index_place` + `index_mut_place`；排入 `Builtin-Prep-3`）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-3`，根本修复：`slots.jni` 登记 `set(mut self, idx, own item) -> T?`（`drops = "none"`）、`swap_slots(mut self, i, j)`（`drops = "none"`）、`clear(mut self)`（`drops = "T"`）与已占用槽 `index_place`/`index_mut_place`（不开放 `slice_range`）；`builtin_sync.ts` 扩 `index_lt_cap` 单/双下标前置契约表；`decl_check/{call_sig,synth}.ts` 新增 `indexElemOf` 独立承接 `SlotBuf` 单点下标而不污染 `ForStmt` 迭代；`gen.ts` 补齐 3 处 `SlotBuf` 左值元素类型识别；`jrt.ts` 实现 `slotSet`/`slotSwapSlots`/`slotClear` 与 `elemLoc`/`uindexAt` 已占用槽读写（空槽/越界均抛 `INDEX_OUT_OF_BOUNDS`/`UNCHECKED_OOB`）并维护 `gcElemTypeIdx`/`gcElemTypeDicts`；补 `E0339-N204`/`P59`、`builtins` T32、`jrt_tests` M4 与 `exec_tests` #177/#178（含 `HashMap.modify` 故障安全与 `--gc-audit=stress` 0 漏根））
   - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_3_acceptance_rework.md）**（`claude-acceptance` 返工复核：待验提交 `8fe712f3`，主控实测 `regress --full --with-cli` 45/45、`impact_scan` 0 预测外、fuzz 种子 `598707007` 健全性 0/0；首轮 71 格留出探针复跑全部符合）
 
@@ -105,8 +105,8 @@
   2. 为有符号整数补充 `checked_abs(self) -> Self?`、`wrapping_abs(self) -> Self`（或 `saturating_abs(self) -> Self`）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
-  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
-  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-1`，根本修复：`library/builtin/scalars.jni` 为 8 定宽整数补齐 `count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones`（返回 `isize`，`ensures 0 <= result && result <= W`）与 `rotate_left`/`rotate_right`（`n: u32`），为 4 有符号定宽整数补齐 `checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`；`sema/builtin_target_alias.ts` + `builtin_sync.ts` + `builtin_index.ts` 扩展 `target_alias` 伴随映射使 `isize.unsigned_abs() -> usize`（64 位 `i64->u64` / 32 位 `i32->u32`）且 64 位源定位锚定保护 32 位 `usize` 移位/旋转 `u32` 形参不误改写；同步 `core/01_types.md` §1.3、`next/10`、`builtins*.gen.ts` 与 `jrt.ts` 语义；补 `E0515-P48`、`jrt_tests` FC-5/FC-8 与 `exec_tests` #158 实跑回归）
   - → **已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance.md）**
   - → 2026-12-03：合并 `develop` `e26c5ba5` 后复核，**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance_rework.md）**
@@ -126,8 +126,8 @@
   2. 为 `std.math` 提供受控确定性的 `f64`/`f32` 超越函数底层桥接（纯计算 `Pure` 零效果标签），严格保证 IEEE 754 `NaN` / `±Inf` / `-0.0` 边界语义一致。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
-  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
-  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-1`，根本修复：按 `Q1=A` 确认在 `library/builtin/scalars.jni` 为 `f32`/`f64` 登记 29 个 IEEE 754 数学原语（不含 `signum`），含 `clamp(self, min_val, max_val)` 的 `requires min_val <= max_val`；`builtin_precond_hosts.ts` + `builtin_sync.ts` 接入 `f32`/`f64` `float_le` 契约前置表；`jrt.ts` 修正既有 `round`（`roundTiesToAway` + `-0.0` 保留）、`min`/`max`（`minNum`/`maxNum`）、`clamp`（`!(lo <= hi)` 报 `CONTRACT_VIOLATION`）与 `f32` `Math.fround` 窄化，连带修复 `backend/js/gen.ts` 链式/字段/下标/返回 `f32` `scalarHint` 透传；同步 `core/01_types.md` §1.3、`surface/03_stdlib_surface.md` §2、`next/10`、`builtins*.gen.ts`；补 `E0515-P48`、`jrt_tests` G-37/D283/FC-6/FC-7 与 `exec_tests` #159 实跑回归）
   - → **已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance.md）**
   - → 2026-12-03：合并 `develop` `e26c5ba5` 后复核，**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance_rework.md）**
@@ -147,8 +147,8 @@
   2. 在 `vec.jni` 中为 `Vec<T>` 补充 `extend_from_slice`（要求 `T: NonView + Clone`，对 `TrivialCopy` 走底层块拷贝快路径）。
 - **状态轨迹**：
   - 2026-12-01：开放（标准库接口讨论首轮清点立项，定为 `std` Phase 1 P1 补齐项）
-  - → 2026-12-02：已起草配套提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
-  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
+  - → 2026-12-02：已起草配套提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `v1`（纳入 `Builtin-Prep-1`/`3` 待拍板落地）
+  - → 2026-12-02：**用户拍板**（[`P-37` 附录 D](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q4`～`Q7=A`/`Q9=u32`：排入 `Builtin-Prep-1` 与 `Builtin-Prep-3` 分批落地）
   - → 2026-12-03：**部分落地（后半已完成，待 `Builtin-Prep-3` 补齐 `arena` `slice_range` 后关闭）**（`T-20261202-builtin-prep-1`，根本修复：`library/builtin/vec.jni` 新增 `impl<T: NonView + Clone> Vec<T> { pub fn extend_from_slice(mut self, src: []T) }`，`jrt.ts` 实现 `extendVecFromSlice`（含 `writeGate`、GC 暂态根 `inFlightOwners` + `gcCompLink`、克隆中途故障经 `dropDetachedCells` 严格逆序回滚 0 泄漏、原子换 `buf` 自别名安全）与 `profiler.ts` `onVecExtend`；补 `E0515-N74`～`N78`/`P47`、`jrt_tests` FC-9/FC-16 与 `exec_tests` #160 含 GC `stress` 实跑回归）
   - → 2026-12-03：后半（`Vec.extend_from_slice`）**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance.md）**；前半 `arena` `slice_range` 仍待 `Builtin-Prep-3`，条目保持开放
   - → 2026-12-03：合并 `develop` `e26c5ba5` 后复核，后半（`Vec.extend_from_slice`）**已验收（根本，报告 2026-12-02_builtin_prep_1_acceptance_rework.md）**；前半仍待 `Builtin-Prep-3`，条目保持开放

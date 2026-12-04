@@ -1,7 +1,7 @@
 # vNext 纸面推演 04：`Handle<T>` 共享句柄与运行期借用 fallback（BorrowGuard）
 
 > **推演对象**：[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §7（`Handle<T>`，含 §7.1 借用锁机制）与 §8（运行期借用，含 §8.1 关键分岔、§8.2 五条健全性条件、§8.5 panic 确定性诊断定位、§8.6 显式声明 + 逃逸警告 + 强制安全性申明）。两份设计文本不在 next/ 卷内，本推演是其写入 vNext 规范前的纸面前置。
-> **交叉检验基准**：MVP [`../../mvp/specs/core/01_types.md`](../core/01_types.md)（特征四分法、下标三分流）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（σ 状态机、借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（视图公理）、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（`catch`/`?` 出口析构、Tier-1 载荷）；vNext [`../specs/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)（关键字与文法）、[`../specs/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)（`Send`/`Sync`、`E0704`、static 分流）、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（`JnGcHeapDomain`、weak 侧表、`GcTrace`）。
+> **交叉检验基准**：MVP [`../../mvp/specs/core/01_types.md`](../../archive/v0.2-working-specs/specs/core/01_types.md)（特征四分法、下标三分流）、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)（σ 状态机、借用绑定演算）、[`../../mvp/specs/core/03_views_and_origin.md`](../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)（视图公理）、[`../../mvp/specs/core/04_errors_and_effects.md`](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)（`catch`/`?` 出口析构、Tier-1 载荷）；vNext [`../specs/00_syntax_and_control_flow.md`](../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)（关键字与文法）、[`../specs/02_concurrency_and_fiber.md`](../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)（`Send`/`Sync`、`E0704`、static 分流）、[`../specs/03_gc_and_managed_heap.md`](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)（`JnGcHeapDomain`、weak 侧表、`GcTrace`）。
 > **日期**：2026-10-22。**方法**：场景构造后对照条文纸面执行（与 [`../../mvp/tests/mvp_lifetime_exclusive_borrow_dry_run.md`](./archive/mvp_lifetime_exclusive_borrow_dry_run.md) 同一纪律）。本文件不改规范、不改方案，发现只登记。
 
 ---
@@ -395,7 +395,7 @@ fn channel_plain(x: *Doc) -> void {
 
 推演证据：
 
-1. **`dyn` 已被占用且语义不同**：next/00 关键字表（54 个）中 `dyn` 为 trait 对象擦除（TypeExpr 产生式 `[ "*" | "^" | "mut" ] "dyn" TypePath`，[../specs/00_syntax_and_control_flow.md](../next/00_syntax_and_control_flow.md) A.4）。`dyn val` 在文法上无冲突（Stmt 产生式不以 `dyn` 开头，LL 可分流），但「动态派发」与「动态检查」共用一个关键字是持续的语义误导。
+1. **`dyn` 已被占用且语义不同**：next/00 关键字表（54 个）中 `dyn` 为 trait 对象擦除（TypeExpr 产生式 `[ "*" | "^" | "mut" ] "dyn" TypePath`，[../specs/00_syntax_and_control_flow.md](../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) A.4）。`dyn val` 在文法上无冲突（Stmt 产生式不以 `dyn` 开头，LL 可分流），但「动态派发」与「动态检查」共用一个关键字是持续的语义误导。
 2. **前缀形式标错位置**（实质理由）：§8.2-3 要求**被借对象**携带计数槽，而 `dyn val g = ...` 标记的是 **guard 绑定**——计数位置与标记位置分离，编译器需从右值反推目标对象集合，多对象借用（`borrow(a) + borrow(b)`）还需另立规则。围栏形式 `rcheck(a, b) { ... }` 直接列出目标对象集合，与 `uncheck(seq1, ..., seqN)` 的「列出集合 = 义务全集」（core/04 §5.3）精确对偶——这正是方案自己追求的「反向对偶」。
 3. **代价**：`rcheck` 需新增保留字（54→55）或按上下文关键字处理；`uncheck` 是先例，成本已验证可接受。
 

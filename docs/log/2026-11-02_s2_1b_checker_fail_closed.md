@@ -1,6 +1,6 @@
 # 开发日志：S2.1b 检查器默认拒绝（2026-11-02）
 
-依据：[S2.1b 计划](../plan/archive/s2_1b_checker_fail_closed_plan.md)、[P-22 提案](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)、S2.1 复验报告 §8（7 Blocker）。目标：把“检查器接受”的含义从“没发现问题”改成“证明过”。
+依据：[S2.1b 计划](../plan/archive/s2_1b_checker_fail_closed_plan.md)、[P-22 提案](../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md)、S2.1 复验报告 §8（7 Blocker）。目标：把“检查器接受”的含义从“没发现问题”改成“证明过”。
 
 ## b-0 基线收尾
 

@@ -1,6 +1,6 @@
 # S2.1c T3a 结构设计卡：跨包模块身份键（`D60`）
 
-- **状态**：v2.2（v2 `f322d0fd` 已通过 [`claude-acceptance` 第 2 轮评审](../../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md)；**用户 2026-11-11 已裁定 `R1`～`R5`**，结果见 §9 开头的裁定表。`R3` 取选项 B；v2.1 增补的选项 C 移到 [P-13](../../design/specs/proposal/package_and_module_system_proposal.md) §5.1 作为待定增补，不在 `T3b` 范围）
+- **状态**：v2.2（v2 `f322d0fd` 已通过 [`claude-acceptance` 第 2 轮评审](../../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md)；**用户 2026-11-11 已裁定 `R1`～`R5`**，结果见 §9 开头的裁定表。`R3` 取选项 B；v2.1 增补的选项 C 移到 [P-13](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §5.1 作为待定增补，不在 `T3b` 范围）
 - **任务 ID**：`T-20261111-s2-1c-t3a-pkg-identity-design`（设计，执行方：`antigravity`）→ 下游实现：`T-20261111-s2-1c-t3b-pkg-identity-impl`（执行方：`claude-code`）
 - **来源**：[`s2_1c_retro_landing_plan.md`](./s2_1c_retro_landing_plan.md) §2.1 `T3a` / `T3b`；[`2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md) 台账 `D60` 行；流程依据 [`implementation_sop.md`](../../rules/implementation_sop.md) §4.2（源自 [`s2_1_retrospective_and_improvement_draft.md`](./s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 条）
 - **基线提交**：`develop` @ `d1bc7799`（正文行号与实测探针均锚定此提交；**并行任务 `T2`、`T4`、`T5` 漂移与范围交集核对表见 §7**，`T3b` 开工时须按 §7 对照最新 `HEAD` 复核）
@@ -20,7 +20,7 @@
 | :--- | :--- | :--- | :--- |
 | **(a1) `Core` 模块键无 `pkg_id`** | [`compiler/src/core/ast.ts`](../../../compiler/src/core/ast.ts) L170–L177 | `moduleKeyOf(file)` 仅返回 `file.module.path.join(".")` 或 `"<main>"`；`declKeyOf(modKey, name)` 生成 `<mod_path>:<name>` | 两个不同包同写 `module json` 时，`DeclKey` 同为 `"json:Value"`，全管线类型表、函数表、方法表、孤儿规则全部碰撞 |
 | **(a2) 装载器全局 `byPath` 首包覆盖** | [`compiler/src/module/package.ts`](../../../compiler/src/module/package.ts) L77、L589、L601–L612、L826 | `LoadedPackage.byPath: Map<string, LoadedModule>` 全局唯一且 `!byPath.has(m.module)` 先到先得 | 后装载包的同名模块在 `byPath` 中被静默丢弃；`declOwner`（L826）按裸 `mod` 反查 `pkg.byPath.get(mod)`，导致孤儿规则 `E0513` 被跨包同名模块欺骗绕过 |
-| **(a3) `typeid<T>()` 硬编码 `<main>::`** | [`compiler/src/sema/type_id.ts`](../../../compiler/src/sema/type_id.ts) L773–L779 | `canonicalTypeParts` 把非 `<main>` 的 `keyed.mod` 一律拼成 `<main>::${keyed.mod}` | 偏离 [`next/01`](../../design/specs/next/01_traits_and_generics.md) §2.2 的 `<pkg_id>::<mod_path>`；跨包同名模块同类型名产生相同 64 位 `typeid`（触发假 `E0341` 或运行期 `TypeConfusion` 漏检）；且 [`gen.ts`](../../../compiler/src/backend/js/gen.ts) L89–L90 `dictTmpl` 剥掉了 `TypeName.declKey` |
+| **(a3) `typeid<T>()` 硬编码 `<main>::`** | [`compiler/src/sema/type_id.ts`](../../../compiler/src/sema/type_id.ts) L773–L779 | `canonicalTypeParts` 把非 `<main>` 的 `keyed.mod` 一律拼成 `<main>::${keyed.mod}` | 偏离 [`next/01`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.2 的 `<pkg_id>::<mod_path>`；跨包同名模块同类型名产生相同 64 位 `typeid`（触发假 `E0341` 或运行期 `TypeConfusion` 漏检）；且 [`gen.ts`](../../../compiler/src/backend/js/gen.ts) L89–L90 `dictTmpl` 剥掉了 `TypeName.declKey` |
 | **(a4) `jenny run` 丢弃包图身份** | [`compiler/src/jenny.ts`](../../../compiler/src/jenny.ts) L161–L174；[`stamp_package.ts`](../../../compiler/src/resolve/stamp_package.ts) L36–L46 | `cmdRun` 调 `loadPackage` 后只取文件路径重跑 `parseSource` → `stampInputs`，把所有文件塞进单一伪包 `current: "<gen>"` | 多包执行时既丢失每包 `pkg_id`，也丢失每包 `[dependencies]` 别名映射；同名模块结构体与函数在 `gen.ts` 互相覆盖（与 `T5` 之 `D66` 的职责边界见 §7 与 §9 `R5`） |
 | **(b1) 依赖目录与模块表跨包泄漏** | [`compiler/src/module/package.ts`](../../../compiler/src/module/package.ts) L546、L659、L719–L731 | `depDirs: Map<string, string>` 在整棵装载闭包上全局共享，且 `!depDirs.has(e.name)` 只保留首个同名别名 | ① 传递依赖泄漏：`A -> B -> C` 中 `A` 未声明 `C` 却可直接 `import c`；② 菱形局部别名冲突：`B1` 的 `util -> ux` 覆盖 `B2` 的 `util -> uy`；③ 绕过局部别名：声明 `acme_json = { path = ... }` 却可直接 `import json` |
 | **(b2) `[dependencies]` 局部别名与内部 `module` 头脱节** | [`compiler/src/resolve/module_paths.ts`](../../../compiler/src/resolve/module_paths.ts) L50–L62、L189–L225 | `ModulePaths.byPath` 只按被调文件自身的 `f.module.path.join(".")` 建扁平表，不知道调用方 `[dependencies]` 的 `<local_alias> -> targetPkg` 映射 | 调用方写 `acme_json = { path = "./deps/acme" }`（被调包内部 `module json`）并 `import acme_json` 时，`!this.byPath.has("acme_json")` 误判为**未装载外部模块（`unloaded`）**，对已装载本地路径包完全跳过签名/类型检查，`jenny run` 则报槽未初始化 |
@@ -62,7 +62,7 @@
 
 ### 2.1 三层身份模型：`PkgId`、`PkgModKey`、`DeclKey`
 
-严格对齐 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3、[`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5 与 [`next/01`](../../design/specs/next/01_traits_and_generics.md) §2.2，全编译器只保留**唯一一套**身份编码：
+严格对齐 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3、[`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5 与 [`next/01`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.2，全编译器只保留**唯一一套**身份编码：
 
 1. **包实例标识 `PkgId`（`module/package.ts` 唯一铸造）**：
    - **无清单单文件模式**（未找到 `Tapestry.toml`，或单元测试直接调用 `checkModule(ast)`）：`pkgId = ""`（空串，表示无包容器）。
@@ -143,7 +143,7 @@
 在 `module/package.ts` 的两个精确入口做前置硬拦截，产出的诊断并入 `LoadedPackage.manifestDiags`（随 `checkFile` / `jenny check` 统一输出）：
 
 1. **`parseTapestry` 与单包清单校验（`package.ts:329`）**：
-   - 解析 `[modules]`、`[dependencies]`、`[ffi]` 表时检测表内重复键；`[modules]` 出现重复逻辑模块键、两个不同键指向同一物理文件对、或 `[dependencies]` 别名与本包模块命名空间/`"std"` 冲突（§2.3 排他约束）时，硬报 **`E0514_INVALID_PACKAGE_MANIFEST`**（依据 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2 L61）。
+   - 解析 `[modules]`、`[dependencies]`、`[ffi]` 表时检测表内重复键；`[modules]` 出现重复逻辑模块键、两个不同键指向同一物理文件对、或 `[dependencies]` 别名与本包模块命名空间/`"std"` 冲突（§2.3 排他约束）时，硬报 **`E0514_INVALID_PACKAGE_MANIFEST`**（依据 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2 L61）。
 2. **`parsePairedModule` 与单包扫描登记（`package.ts:468–612`）**：
    - **配对头一致性**：同一文件对 `<stem>.jni` 与 `<stem>.jn` 双方均写了 `module` 声明但路径不一致时（探针 `P4c`），不再用 `.jn` 静默覆盖 `.jni`，直接记录诊断（建议码号 `E0501`，见 §9 `R1`）。
    - **`[modules]` 键与文件顶部 `module` 头一致性**：若文件由 `[modules]` 显式映射为逻辑模块 `<key>`，而文件顶部写了与之冲突的 `module` 路径（既不等于 `<shortName>.<key>` 也不等于相对 `<key>`），记录诊断（建议码号 `E0501`，见 §9 `R1`）。
@@ -320,10 +320,10 @@
 ### R1：同包内重复 `module` 路径与配对头不一致的诊断码（对应子问题 `(c)`）
 
 - **现状与条文证据**：
-  1. `Tapestry.toml` `[modules]` 表出现重复键或重复映射：[`surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2（L61）已明确规定报 **`E0514_INVALID_PACKAGE_MANIFEST`**（无争议）。
+  1. `Tapestry.toml` `[modules]` 表出现重复键或重复映射：[`surface/02_modules_and_blueprint.md`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2（L61）已明确规定报 **`E0514_INVALID_PACKAGE_MANIFEST`**（无争议）。
   2. 同一包内**两个不同源文件对声明相同的 `module` 路径**（探针 `P4a`），以及**配对 `.jni` 与 `.jn` 顶部 `module` 路径不一致**（探针 `P4c`）、**文件顶部 `module` 路径与 `[modules]` 逻辑名不一致**：
-     - 已拍板提案 [`package_and_module_system_proposal.md`](../../design/specs/proposal/package_and_module_system_proposal.md)（`P-13` v1.3 §2.3，**L82**）明确规定：*“缺失配对的 `.jni` 或 `.jn` 文件、配对的 `.jni` 与 `.jn` 顶部 `module` 路径不一致、文件顶部 `module` 路径与 `Tapestry.toml` `[modules]` 逻辑全名不一致、或**同包内逻辑模块名重复**，编译期硬报 **`E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`**。”*
-     - 但该句尚未回填进现行 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §7 第 1 条与 [`next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) **L126**（现行条文只写了通配符导入与缺失配对文件）；而任务单 §1(c) 也提到了 `E0317_DUPLICATE_NAME` / `E0514` 作为备选。
+     - 已拍板提案 [`package_and_module_system_proposal.md`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md)（`P-13` v1.3 §2.3，**L82**）明确规定：*“缺失配对的 `.jni` 或 `.jn` 文件、配对的 `.jni` 与 `.jn` 顶部 `module` 路径不一致、文件顶部 `module` 路径与 `Tapestry.toml` `[modules]` 逻辑全名不一致、或**同包内逻辑模块名重复**，编译期硬报 **`E0501_WILDCARD_IMPORT_OR_UNPAIRED_MODULE`**。”*
+     - 但该句尚未回填进现行 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §7 第 1 条与 [`next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) **L126**（现行条文只写了通配符导入与缺失配对文件）；而任务单 §1(c) 也提到了 `E0317_DUPLICATE_NAME` / `E0514` 作为备选。
 - **建议方案（推荐选项 A，第 1 轮评审同意）**：
   - **选项 A（推荐，对齐已拍板 `P-13` §2.3 L82）**：`[modules]` 清单表重复键及依赖别名与本包模块名冲突报 **`E0514`**；配对 `.jni`/`.jn` 顶部 `module` 不一致、文件 `module` 头与 `[modules]` 不一致、以及同包多文件声明同一 `module` 路径统一报 **`E0501`**，并在 `T3b` 按 `spec_change_sop.md` 同批把该触发条件回填进 `surface/02` §7 第 1 条与 `next/08` L126（跑 `diagnostic_sync.ts`；同时更正单测 `T29` 夹具 `dep/api.jn` 第 1 行为 `module spoof.api`）。
   - **选项 B**：`[modules]` 清单表重复键报 `E0514`；配对 `.jni`/`.jn` 头不一致报 `E0501`；同包两个源文件声明相同 `module` 路径改报 **`E0317_DUPLICATE_NAME`**（按 `spec_change_sop.md` 回填 `surface/02` §7 第 3 条与 `next/08`）。
@@ -337,18 +337,18 @@
 
 ### R3：本地 `path` 包在 `typeid<T>()` 规范化散列串中的 `PkgId` 表示（对应子问题 `(a)`）
 
-- **背景与规范张力**：[`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.3（L93）规定本地路径包的唯一标识为 `path:<规范化绝对路径>`；[`next/01`](../../design/specs/next/01_traits_and_generics.md) §2.2（L343）规定 `typeid<T>()` 对 `<pkg_id>::<mod_path>:<CanonicalKey>` 求 64 位 FNV-1a，同时要求跨构建确定一致。而现行 `surface/02` §4.1 仅定义了“包根（`root_pkg_dir`）”，尚未定义多包工程的“项目根 / 工作区根（`project_root`）”标记。无论选哪一项，均需在 `T3b` 按 `spec_change_sop.md` 同批回填规范说明：
+- **背景与规范张力**：[`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.3（L93）规定本地路径包的唯一标识为 `path:<规范化绝对路径>`；[`next/01`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.2（L343）规定 `typeid<T>()` 对 `<pkg_id>::<mod_path>:<CanonicalKey>` 求 64 位 FNV-1a，同时要求跨构建确定一致。而现行 `surface/02` §4.1 仅定义了“包根（`root_pkg_dir`）”，尚未定义多包工程的“项目根 / 工作区根（`project_root`）”标记。无论选哪一项，均需在 `T3b` 按 `spec_change_sop.md` 同批回填规范说明：
 - **选项（用户 2026-11-11 裁定：选项 B）**：
   - **选项 A（严格按 `surface/02` §4.3 绝对路径字面）**：编译器内部与 `typeid<T>()` 散列输入统一采用 `path:<正斜杠规范化绝对路径>`（单文件模式为 `"<main>"`）。
     - *利弊*：同一个本地包无论作为根包单独构建还是作为外层包的路径依赖构建，在本机内 `typeid<T>()` 恒定一致且零碰撞；但同一仓库在不同机器/检出目录（如 `/home/ci/proj` vs `f:/proj`）下本地路径包的 `typeid<T>()` 数值与 `E0341` 碰撞判定随磁盘路径变化（需在 `next/01` §2.2 注明本地 `path:` 依赖的 `typeid` 作用域限本机工作区路径，发布包用 `<name>@<version>` 跨机器恒定）。
   - **选项 B（按本次构建入口包根 `root_pkg_dir` 相对路径）**：编译器内部查表与 `E0513` 仍用 `path:<正斜杠规范化绝对路径>`；仅在计算 `typeid<T>()` 散列输入时规范化为相对于本次构建入口包 `rootDir` 的正斜杠相对路径 `path:<rel_from_root>`（入口根包自身为 `path:.`）。
     - *利弊*：零新清单语法，同一构建入口在不同机器/检出路径下 `typeid<T>()` 完全相同，且保留 `T29` 同 `[package].name` 不同目录包的互异性；**但同一个本地子库在“独立作为根包构建（`path:.`）”与“从上层应用依赖构建（`path:deps/acme`）”时得到的 `typeid<T>()` 不同**（需在 `surface/02` §4.3 / `next/01` §2.2 写明此相对入口包根语义）。
-  - **选项 C（基于显式 `[workspace]` 项目根的相对路径）**：用户 2026-11-11 裁定本任务不采用。`[workspace]` 是新的清单语法，已写入 [P-13](../../design/specs/proposal/package_and_module_system_proposal.md) §5.1 作为待定增补，等后期再评审合入规范。选项 B 是它在没有 `[workspace]` 时的退化情形，以后加上不改变现有工程的散列值。
+  - **选项 C（基于显式 `[workspace]` 项目根的相对路径）**：用户 2026-11-11 裁定本任务不采用。`[workspace]` 是新的清单语法，已写入 [P-13](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §5.1 作为待定增补，等后期再评审合入规范。选项 B 是它在没有 `[workspace]` 时的退化情形，以后加上不改变现有工程的散列值。
 
 ### R4（新增，`T3a-M3`）：标准库 `std` 是否必须在 `[dependencies]` 声明及其 `PkgId` 取值
 
 - **现状与规范差异**：
-  1. **现行规范**：[`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.3 示例（L85）将 `std` 写作普通路径依赖 `std = { path = "../std", allow_effects = ["IO"] }`，L93 的 `pkg_id` 规则仅列了 `path:<规范化绝对路径>` 与 `<name>@<version>` 两种（无 `"std"` 特例），L99 与 §4.5（L118）规定宿主能力子模块受 `[package] allow_effects` 与 `[dependencies].std.allow_effects` 双重门禁约束；而提案 [`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5（L107）规定裸名 `std` 保留给官方标准库，§4 示例（L298）写为无路径的 `std = { allow_effects = ["Net"] }`。
+  1. **现行规范**：[`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.3 示例（L85）将 `std` 写作普通路径依赖 `std = { path = "../std", allow_effects = ["IO"] }`，L93 的 `pkg_id` 规则仅列了 `path:<规范化绝对路径>` 与 `<name>@<version>` 两种（无 `"std"` 特例），L99 与 §4.5（L118）规定宿主能力子模块受 `[package] allow_effects` 与 `[dependencies].std.allow_effects` 双重门禁约束；而提案 [`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5（L107）规定裸名 `std` 保留给官方标准库，§4 示例（L298）写为无路径的 `std = { allow_effects = ["Net"] }`。
   2. **现行编译器与语料实测**：`package.ts` L703–L712 对任何包的 `import std.X` 均免声明隐式挂载内置 `library/std`，`effect_inferencer.ts` L1280–L1282 仅在包显式写了 `[dependencies].std` 条目时才额外检查 Gate 1a（未写时只查 `[package] allow_effects` Gate 2）。全仓扫描 `compiler/tests/` 共有 **53 个含 `Tapestry.toml` 的 `spec_corpus` 夹具目录**（及 `flow_summary_tests.ts` 的 `T36` 等）在未写 `[dependencies].std` 的情况下直接使用了 `import std.*`。
 - **建议方案（推荐选项 A）**：
   - **选项 A（推荐——延续工具链内置 `std` 免路径可导入，回填规范）**：

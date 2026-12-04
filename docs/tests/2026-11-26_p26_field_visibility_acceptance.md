@@ -3,7 +3,7 @@
 - **任务：** `T-20261117-p26-field-visibility`（批次 `B-20261126-p26-field-visibility`）
 - **验收线：** `claude-acceptance`（2026-11-26，编排模式 `ACCEPTING`）
 - **验收对象：** `9700a7e6`（核心实现提交 `67b077a4`；相对 merge-base `26794597` 改动 262 个文件，其中 `compiler/src` 18 个文件 +251 / −23 行）
-- **依据：** [交接单](../handoff/T-20261117-p26-field-visibility.md)（含 2026-11-26 用户已定两项、第 0 步核对补充 8 项）、[P-26 `v2`](../design/specs/proposal/struct_field_visibility_proposal.md)、现行 [surface/02 §1 / §1.1](../design/specs/surface/02_modules_and_blueprint.md)、[验收 SOP](../rules/acceptance_sop.md)
+- **依据：** [交接单](../handoff/T-20261117-p26-field-visibility.md)（含 2026-11-26 用户已定两项、第 0 步核对补充 8 项）、[P-26 `v2`](../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md)、现行 [surface/02 §1 / §1.1](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md)、[验收 SOP](../rules/acceptance_sop.md)
 - **结论：** **已验收**（附告知项：新登记台账 `D284`，基线既有能力缺口，不计入本单健全性缺陷）
 
 ---

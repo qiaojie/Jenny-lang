@@ -11,7 +11,7 @@
 
 ## 必读
 
-- **[P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)：**
+- **[P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)：**
   - §1.2、§1.4（三项被推翻裁定）；
   - R2（后端消除的两类前提，本单只写进规范，不实现）、R3（全文）、R4、R5；
   - §4.1 T8～T12b；§4.2 四张矩阵；§5 正反例 P1～P11、N1～N19；§6；§7；

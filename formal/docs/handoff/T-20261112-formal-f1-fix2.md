@@ -5,8 +5,8 @@
 - **必读：**
   1. [`formal/docs/tests/2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md) §3 的 Major-3 与 m5
   2. [`formal/docs/plan/layered_restructure_requirements.md`](../plan/layered_restructure_requirements.md) §3（定理的形状）
-  3. [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7.1
-  4. [`docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) §3.4 与附录 F（`P20-R1`、`R6`、`R11`）
+  3. [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §1.7.1
+  4. [`docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) §3.4 与附录 F（`P20-R1`、`R6`、`R11`）
 - **结构设计卡：** 不适用（第 2、3 项的定理陈述先写进任务日志开头，再动手）
 
 ## 要做什么

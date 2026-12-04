@@ -53,7 +53,7 @@
   ```
 
   别名指针的 `gen` 是 0。槽 `s0` 销毁后被新域复用，表项 `gen` 是 1。另一个有效指针取了 `KR`，于是 `writeAlias 99` 返回 `.ok`，新域的 `cells` 变成 `some 99`。去掉最后一步的对照序列里 `cells` 是 `some 0`。
-- **规范依据：** [`next/04`](../../../docs/design/specs/next/04_arena.md) §4.2 示例“平凡对象经 `arena(mut)` 写入：检查存活与非空，不查计数”；§4.1 不带品牌的指针每次访问先过代际校验。
+- **规范依据：** [`next/04`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.2 示例“平凡对象经 `arena(mut)` 写入：检查存活与非空，不查计数”；§4.1 不带品牌的指针每次访问先过代际校验。
 - **为什么定理没拦住：** 模型没有给“写入代际不符的槽”定义故障，`Fault` 只有 `typeConfusion` 和 `danglingView`，所以 `arena_mut_alias_type_safe` 对这条轨迹仍然成立。
 
 ### [Blocker-2] `F3`：`arena_mut_alias_type_safe` 的类型混淆部分仍然空洞
@@ -102,7 +102,7 @@
 
 | 编号 | 位置 | 内容 |
 | :--- | :--- | :--- |
-| m1 | `HandleBorrow.lean` 第 177–194 行 | **代际饱和两条路径不一致（实跑）。** 从 `gen = u32Max - 1` 的 `Live` 槽出发：`[dropOwner]` 得 `slot = free, gen = 4294967295`，槽还能再分配一次；`[get, dropOwner, releaseRead]` 得 `slot = retired`。[`next/05`](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md) §2.2 写“`gen` 到上限后不再进 freelist”。两条路径都不会让陈旧句柄复活，但退役时机差一代，当 `jrt` 公式用之前要对账。`ArenaBrand` 的 `killQuiet` / `killDefer` 是同一写法 |
+| m1 | `HandleBorrow.lean` 第 177–194 行 | **代际饱和两条路径不一致（实跑）。** 从 `gen = u32Max - 1` 的 `Live` 槽出发：`[dropOwner]` 得 `slot = free, gen = 4294967295`，槽还能再分配一次；`[get, dropOwner, releaseRead]` 得 `slot = retired`。[`next/05`](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §2.2 写“`gen` 到上限后不再进 freelist”。两条路径都不会让陈旧句柄复活，但退役时机差一代，当 `jrt` 公式用之前要对账。`ArenaBrand` 的 `killQuiet` / `killDefer` 是同一写法 |
 | m2 | `HandleBorrow.lean` 第 226–245 行 | **`F2` 读者计数无上限（实跑）。** 读者数为 `u32Max` 时再 `get` 得 `readers = 4294967296`。`next/05` §3.1 要求 `BORROW_COUNT_OVERFLOW`。`F3` 的 `stepGet` 有这个检查 |
 | m3 | `HandleBorrow.lean` 第 323–329 行 | `?` / `raise` 一次清空两个槽的全部守卫（实跑：两个读守卫后 `question` 得 `readers = 0`）。守卫没有身份和作用域，外层帧的守卫也被清掉 |
 | m4 | `HandleBorrow.lean` 第 317–318、346–354 行；`ArenaBrand.lean` 第 4289–4297、4363–4373 行 | `rcheck` 只是一个布尔旗。`ownPair` / `assignOwner` 未上锁时是空操作。`F2` 的 `rcheckMut`、`rcheckEscape` 和 `F3` 的 `mutSelf`、`escapeView`、`escapePtr`、`safeEscape`、`addBrandField`、`partialDestruct`、`inPlaceOpt` 永远只返回固定错误码，对应探针测的是常量。计划 §4 硬门禁第 2 条（静态拒绝配对裸故障复现）对它们不成立 |

@@ -1,7 +1,7 @@
 # 37 号推演：P-20 v3 与 `arena []T` 增量推演
 
 > **日期**：2026-11-02
-> **对象**：[P-20 v3](../proposal/handle_unique_ownership_and_weak_split_proposal.md) §3.1、§3.4、§6.1、§6.2；[P-07 §3.3](../proposal/compile_time_spin_and_syntax_tail_proposal.md)
+> **对象**：[P-20 v3](../../archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) §3.1、§3.4、§6.1、§6.2；[P-07 §3.3](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)
 > **依据**：core/00 §10.2、§10.4、A5、A9、A11、A12、A15；core/02 §3、§4.3；core/04 §5；core/05 Arena 卡片；next/04 §4、§6；next/05 §1.2、§2.2.1、§6
 > **方式**：逐场景推导。`handle`、`arena` 仍被 `E0109` 门禁拦截，语义结果都**没有运行**，反例在 S2.2、S2.3 进语料。只有语法用编译器核对过：P-07 §3.3.4 的示例解析通过（诊断见 🟡-2）。
 > **结论**：**0 🔴 / 3 🟠 / 5 🟡。** 3 项 🟠 已在提案中修订。推演者同时是修订者，**结论要经独立复审才算数**。
@@ -179,7 +179,7 @@ next/04 §6.5 写“相等 / 哈希：按内容”，但 `==` 返回 `bool`，�
 
 **处置**：P-07 §3.3.2 规定不带品牌的不满足 `Eq` / `Hash`（`E0515`），先写 `s.get()?`；`arena str` 同步修订。这会让含不带品牌 `arena str` 字段的结构体失去自动合成，影响面在 S2.3 核对。
 
-> **2026-11-17 用户拍板修订（见 [`P-07 §3.3.2`](../proposal/compile_time_spin_and_syntax_tail_proposal.md)）**：将 `arena T`、`arena []T`、`arena str` 的 `p == t` 统一为**比较胖指针身份**（不解引用读 Arena 块内存；带品牌满足指针级 `Eq + Hash`，无品牌按 C15 规范化失效视同 `null`、内建满足 `Eq` 且禁 `Hash`，与弱柄 `handle T` 完全同构，含无品牌 `arena str` / `arena []T` 字段的结构体仍可自动合成 `Eq`）；**按所指内容比较**统一先解引用——带品牌写 `*p == *t`、无品牌写 `p.get()? == t.get()?`。
+> **2026-11-17 用户拍板修订（见 [`P-07 §3.3.2`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)）**：将 `arena T`、`arena []T`、`arena str` 的 `p == t` 统一为**比较胖指针身份**（不解引用读 Arena 块内存；带品牌满足指针级 `Eq + Hash`，无品牌按 C15 规范化失效视同 `null`、内建满足 `Eq` 且禁 `Hash`，与弱柄 `handle T` 完全同构，含无品牌 `arena str` / `arena []T` 字段的结构体仍可自动合成 `Eq`）；**按所指内容比较**统一先解引用——带品牌写 `*p == *t`、无品牌写 `p.get()? == t.get()?`。
 
 ### 🟠-3：`drops(T)` 漏标会静默漏报（已修）
 

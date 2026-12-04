@@ -22,7 +22,7 @@
 
 ## 必读
 
-- [core/03](../design/specs/core/03_views_and_origin.md) §2（`Origin` 演算与令牌）、§3.1 第 2 条（栈 `dyn` 来源公式与 7 类擦除入口）、§3.2、§3.3、§3.4（语句级临时）、§3.6（两层摘要与调用点选用）、§3.7（令牌映射与吸收）、§4 反例 1；next/01 中栈 `dyn` 来源的统一规则（P-25，第 292 行起）
+- [core/03](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) §2（`Origin` 演算与令牌）、§3.1 第 2 条（栈 `dyn` 来源公式与 7 类擦除入口）、§3.2、§3.3、§3.4（语句级临时）、§3.6（两层摘要与调用点选用）、§3.7（令牌映射与吸收）、§4 反例 1；next/01 中栈 `dyn` 来源的统一规则（P-25，第 292 行起）
 - [D236 复测探针](../tests/2026-11-23_d236_scope_probes/README.md)（15 个探针，含 6 个对照组）；K01 原始探针 [`run_probes.mjs`](../tests/2026-11-22_d72_d226_cleanup_probes/run_probes.mjs)
 - `compiler/src/verify/ownership_checker.ts`：`originOf` / `originOfCore`、`erasedOrigin`、调用点 `mapTok` / `apply`、`FlowImpl` 推导与 `FlowContract` 回退、`E0207` 的检查点
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5

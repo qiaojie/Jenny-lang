@@ -4,7 +4,7 @@
 - **基准 `HEAD`**：`ea35c110`（分支 `orch/T-20261202-builtin-prep-1`，对照 `develop`）
 - **当前状态**：🔎 自检通过，待独立验收（实施提交 `1881bba2`）
 - **交接单**：[`docs/handoff/T-20261202-builtin-prep-1.md`](../../handoff/T-20261202-builtin-prep-1.md)
-- **落实提案**：[`P-37 v2`](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 第 1/3 步（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）
+- **落实提案**：[`P-37 v2`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 第 1/3 步（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）
 - **关联台账**：关闭 [`BG4`](../../ledger/builtin_gaps.md#bg4)、[`BG5`](../../ledger/builtin_gaps.md#bg5)；推进 [`BG6`](../../ledger/builtin_gaps.md#bg6) 后半（`Vec.extend_from_slice`）与 [`D338`](../../ledger/compiler.md#d338) 前半（内建泛型约束通用检查；后半可变下标留 `Builtin-Prep-3` 收口关闭）
 
 ---
@@ -181,7 +181,7 @@
 
 ## 1. 做了什么
 
-按 `plan → log → tests → impl` 流程落实 [`P-37 v2`](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 第 1/3 步与第 0 步核对补充全部 7 项要求；全部修复均为**根本解决**，**新增临时补丁 0 项**：
+按 `plan → log → tests → impl` 流程落实 [`P-37 v2`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 第 1/3 步与第 0 步核对补充全部 7 项要求；全部修复均为**根本解决**，**新增临时补丁 0 项**：
 
 1. **整数位指令与有符号安全 `abs`（关闭 `BG4`，性质：根本）**：
    - 真值源 [`library/builtin/scalars.jni`](../../../library/builtin/scalars.jni)：为 8 个定宽整数（`i8..i64`、`u8..u64`）补齐文档表与声明 `count_ones`/`count_zeros`/`leading_zeros`/`trailing_zeros`/`leading_ones`/`trailing_ones`（统一返回 `isize`，`ensures 0 <= result && result <= W`）及 `rotate_left(self, n: u32) -> Self`、`rotate_right(self, n: u32) -> Self`；为 4 个有符号定宽整数（`i8..i64`）补齐 `checked_abs`/`wrapping_abs`/`saturating_abs`/`unsigned_abs`。

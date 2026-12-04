@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → antigravity
 - **分支和起点：** `develop`，本文档所在提交（用户另有安排时以用户为准）
-- **必读：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T3 行、§4、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D60` 行；[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md) §4.2、§4.3；[P-13](../design/specs/proposal/package_and_module_system_proposal.md) §2.5；[`next/01`](../design/specs/next/01_traits_and_generics.md) §2.2 的 `PkgModKey`；[D56 设计](../plan/archive/s2_1b_4_d56_type_identity_design.md)（上一次改身份键的设计、三轮评审与返工记录）；[复盘草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 项（结构设计卡的四项要求）
+- **必读：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T3 行、§4、§7；[R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D60` 行；[`surface/02`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2、§4.3；[P-13](../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5；[`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.2 的 `PkgModKey`；[D56 设计](../plan/archive/s2_1b_4_d56_type_identity_design.md)（上一次改身份键的设计、三轮评审与返工记录）；[复盘草案](../plan/archive/s2_1_retrospective_and_improvement_draft.md) §4.1.1 第 2 项（结构设计卡的四项要求）
 - **替代：** 本文档与 [`T-20261111-s2-1c-t3b-pkg-identity-impl`](./T-20261111-s2-1c-t3b-pkg-identity-impl.md) 一起替代 [`T-20261111-s2-1c-t3-pkg-identity`](./T-20261111-s2-1c-t3-pkg-identity.md)。用户 2026-11-11 指示：`antigravity` 只做 T3 的设计，之后交 `claude-code` 实现。
 
 ## 要做什么

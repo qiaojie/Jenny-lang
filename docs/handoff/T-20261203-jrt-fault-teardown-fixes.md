@@ -5,7 +5,7 @@
 - **排期与防撞车边界：** 本单集中修复 `T-20261202-fuzz-gc-fault-ops`（`9c9524e9`）新算子在基线上检出的全部 7 条运行时/故障拆除 🔴 Major（`D352`～`D358`），并退役临时措施 `T19`（`run.ts` `checkFaultLeaks` 门控）。本单不触碰 `ownership_checker.ts` / `decl_check/` / 规范卷，与 `P-38` 提案评审 100% 零文件重叠；同批第 2 单（`D359`～`D362`）将在本单合入并全量默认开启 `checkFaultLeaks` 后接力执行。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261203-jrt-fault-teardown-fixes`。
 - **工作位置：** 独立 worktree，不碰主工作区。
-- **规范变更级别：** 无规范变更（严格落实 [`core/04 §7.6`](../design/specs/core/04_errors_and_effects.md)、[`next/03 §4.2/§8.6`](../design/specs/next/03_gc_and_managed_heap.md) 与 `D332` 已拍板口径）。
+- **规范变更级别：** 无规范变更（严格落实 [`core/04 §7.6`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`next/03 §4.2/§8.6`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 与 `D332` 已拍板口径）。
 - **落地的提案：** 无。
 - **台账：** 关闭 [`D352`](../ledger/compiler.md#d352)、[`D353`](../ledger/compiler.md#d353)、[`D354`](../ledger/compiler.md#d354)、[`D355`](../ledger/compiler.md#d355)、[`D356`](../ledger/compiler.md#d356)、[`D357`](../ledger/compiler.md#d357)、[`D358`](../ledger/compiler.md#d358) 共 7 条 🔴 Major，并**退役在用临时措施 `T19`**（删去全部 `// TEMP(T19)`）。
 
@@ -20,7 +20,7 @@
 
 ## 1. 必读
 
-- 规范与台账：[`core/04 §7.6`](../design/specs/core/04_errors_and_effects.md)、[`next/03 §4.2 / §8.6`](../design/specs/next/03_gc_and_managed_heap.md)、[`compiler.md #d352`～`#d358`](../ledger/compiler.md#d352) 及文末 `T19` 条目、[`T-20261202-fuzz-gc-fault-ops` 返工复核报告](../tests/2026-12-03_fuzz_gc_fault_ops_acceptance_rework.md)。
+- 规范与台账：[`core/04 §7.6`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`next/03 §4.2 / §8.6`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)、[`compiler.md #d352`～`#d358`](../ledger/compiler.md#d352) 及文末 `T19` 条目、[`T-20261202-fuzz-gc-fault-ops` 返工复核报告](../tests/2026-12-03_fuzz_gc_fault_ops_acceptance_rework.md)。
 - 源码与测试：`compiler/runtime/jrt.ts`、`compiler/runtime/gc_rt.ts`、`compiler/src/backend/js/gen.ts`、`compiler/src/backend/js/run.ts`、`compiler/tests/runtime/{jrt_tests,exec_tests,fuzz_ops_tests}.ts`。
 
 ## 2. 要做什么

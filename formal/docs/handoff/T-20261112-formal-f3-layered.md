@@ -5,7 +5,7 @@
 - **必读：**
   1. [`formal/docs/plan/layered_restructure_requirements.md`](../plan/layered_restructure_requirements.md)（全文）
   2. [`formal/docs/tests/2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md) §3 的 Major-1 与 m4、m8
-  3. [`docs/design/specs/next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) §0.1 第 21～25 条（`F-01`～`F-05`）、§2、§4.1～§4.5
+  3. [`docs/design/specs/next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §0.1 第 21～25 条（`F-01`～`F-05`）、§2、§4.1～§4.5
   4. `F0` 的 [`Static.lean`](../../JennyCore/Static.lean)（`compileFn` 的织入方式和 `φ-Join`）与 `compileFn_sound` 的陈述
 - **结构设计卡：** 本任务第一步产出；确认前不写证明
 

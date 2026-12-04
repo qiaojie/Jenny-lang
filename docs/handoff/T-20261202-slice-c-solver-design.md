@@ -12,7 +12,7 @@
 
 ## 用户已定
 
-- **切片 C 的定位与目标**（2026-11-27 拍板，[Wave 1 尾部加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2“切片 C”与 §3）：不改语言语义；规范以 `G-41` 落地后的 [`core/01`](../design/specs/core/01_types.md) §1.1 为准；核心目标三项——① 函数内局部推断变量（`?int` / `?float` / `?T`），定型分“收集并对称合一约束 → 求解后残余自由变量落 `i64` / `f64`、未约束 `null` / `[]` / `?T` 报 `E0312`”两阶段；② 统一 `if` / `match` / `catch` / `??` 四种控制流壳的值位合流下推与丢弃位传播；③ 退役 `G-41` 遗留的 `FlexMask` 手写补丁与 `D41` 残余多趟归并记账（`callInst` / `ctorInst` / `assocAmbig` / `assocOverlap`）。
+- **切片 C 的定位与目标**（2026-11-27 拍板，[Wave 1 尾部加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §2“切片 C”与 §3）：不改语言语义；规范以 `G-41` 落地后的 [`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1 为准；核心目标三项——① 函数内局部推断变量（`?int` / `?float` / `?T`），定型分“收集并对称合一约束 → 求解后残余自由变量落 `i64` / `f64`、未约束 `null` / `[]` / `?T` 报 `E0312`”两阶段；② 统一 `if` / `match` / `catch` / `??` 四种控制流壳的值位合流下推与丢弃位传播；③ 退役 `G-41` 遗留的 `FlexMask` 手写补丁与 `D41` 残余多趟归并记账（`callInst` / `ctorInst` / `assocAmbig` / `assocOverlap`）。
 - **准入**：B2a 的 E28 `SH/` 控制流四壳矩阵（`compiler/tools/soundness_matrix.ts`）全绿，作为重构全过程不可退化的回归基线。
 - **排期**（用户 2026-12-02）：**设计卡现在起草**，与 `S2.8-0` 盘点并行；**实施必须在 `M0.2.3` `C99-0` 开工前合入**（C99 后端消费检查器注解，重构后置会让后端返工）；实施窗口（与 `S2.8` 各单并行，还是排在 `S2.8` 之后）等 `S2.8-0` 盘点结果出来后定。
 - **范围修正**（用户 2026-12-02 同意）：原方案写“一并解决 `D298`”，`D298` 已于 2026-11-28 经改规范关闭，**移出范围**；台账中同样标注“推导引擎重构”的 `D139`（检查器左深递归栈深余量）、`D308`（类型集泛型体内整数字面量 `ty` 落成 `i64` 而非 `T`）**纳入范围**。
@@ -63,7 +63,7 @@
 
 ## 必读
 
-- [Wave 1 尾部加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §1、§2 切片 C、§3；[`core/01`](../design/specs/core/01_types.md) §1.1；[`next/01`](../design/specs/next/01_traits_and_generics.md)（泛型实例化、类型集、关联类型相关节）；规范缺口台账 [`G-41`](../ledger/spec_gap_ledger.md)。
+- [Wave 1 尾部加固方案](../plan/2026-11-27_wave1_tail_hardening_plan.md) §1、§2 切片 C、§3；[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1；[`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)（泛型实例化、类型集、关联类型相关节）；规范缺口台账 [`G-41`](../ledger/spec_gap_ledger.md)。
 - 台账：[`D41`](../ledger/compiler.md#d41)、[`D139`](../ledger/compiler.md#d139)、[`D308`](../ledger/compiler.md#d308)，以及 A.5 所列候选条目。
 - 历史：[R15 验收报告](../tests/2026-11-06_r15_acceptance.md) §11.5～§12（`D41` 来龙去脉）；[`T-20261110-s2-1b-4`](./T-20261110-s2-1b-4.md)（调用点实例化的前次尝试）；[B2a 验收报告](../tests/2026-11-27_jrt_strict_eq_binop_acceptance.md)（`SH/` 矩阵）。
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5 第 4 条（`patch_census`）；[编译器架构指南](../rules/compiler_architecture_guide.md) §1、§2.4、§5（坑 2、5、7）；[`S2.6` 设计卡](../plan/s2_6_lower_layer_design.md)（多单共用设计卡的写法）。

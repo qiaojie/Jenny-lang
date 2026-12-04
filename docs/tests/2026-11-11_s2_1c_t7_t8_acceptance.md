@@ -1,7 +1,7 @@
 # S2.1c T7、T8 独立验收
 
 - **验收线：** claude-acceptance，2026-11-11
-- **对象：** [T7 `D61` 提案](../handoff/T-20261111-s2-1c-t7-d61-proposal.md)（`a78ad8e`，[P-26](../design/specs/proposal/struct_field_visibility_proposal.md)；独立评审 `4ae3365`，`antigravity`）；[T8 P-20 拍板前终检](../handoff/T-20261111-s2-1c-t8-p20-precheck.md)（`2f7df75`，[报告](./2026-11-11_p20_precheck_report.md)）。验收基准 `S2.1c` `2b21780`
+- **对象：** [T7 `D61` 提案](../handoff/T-20261111-s2-1c-t7-d61-proposal.md)（`a78ad8e`，[P-26](../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md)；独立评审 `4ae3365`，`antigravity`）；[T8 P-20 拍板前终检](../handoff/T-20261111-s2-1c-t8-p20-precheck.md)（`2f7df75`，[报告](./2026-11-11_p20_precheck_report.md)）。验收基准 `S2.1c` `2b21780`
 - **依据：** [落盘计划](../plan/archive/s2_1c_retro_landing_plan.md) §3 的 T7、T8 行；两份交接文档的完成标准
 - **任务日志：** [`T-20261111-s2-1c-acceptance-2`](../log/tasks/T-20261111-s2-1c-acceptance-2.md)
 

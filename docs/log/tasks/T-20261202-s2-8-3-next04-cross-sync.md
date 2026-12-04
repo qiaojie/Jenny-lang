@@ -94,12 +94,12 @@
 
 | 文件 | 角色与改动概要 |
 | :--- | :--- |
-| [`docs/design/specs/next/04_arena.md`](../../design/specs/next/04_arena.md) | 清理 4 处实质滞后条文（§1.1 L163/L168、§4.2 L390、§6.3 L526、§6.6 L568 `G-36`）、12 处 `D5` 标记与卷首/附录旧注记（含 L2 目标值与 `E41` 覆验注记）；规范化全部 9 个代码块（拆段#8 为 2 块，共 10 块），达成 **`D1=D2=D3=D3f=D5=0`**；成熟度保留“候选（同步条款已闭环，待 `S2.8-Z` 正式升格现行）”。 |
-| [`docs/design/specs/core/00_memory_model.md`](../../design/specs/core/00_memory_model.md) | 对齐 `P-07 §3.3`、`P-35`、`G-04`：更新 §1 L22、§3.2 L92、§4.1 L113–L115/L117/L119/L127–L128/L131/L133（删冻结 `Vec`、删 `W0204`、将 `arena T`/`arena str` 长寿宿主格由 `⚠️` 翻 `✅` 并注 `E0322`），清理 §7.2 L182、§11.3 A14 L503、§12.1 L580 的退役 `E0706`，更新附录 B #3 (L654) / #8 (L662) 落地注记。 |
-| [`docs/design/specs/core/05_storage_classes.md`](../../design/specs/core/05_storage_classes.md) | 更新 Arena 卡片第 16 行（L152），将 `ArenaStorable`“待用户裁定”更新为已于 `P-33 §9` / `S2.3-1a` 关闭（`core/05` `D5` 清零）。 |
-| [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md) | 仅改 §6.1 L432（`Q5 = A`）：删去与 §1.7.1 `arena × fn = ❌ E0304` 矛盾的 `arena fn（🔬…）`（严禁触碰 §1.2、§1.5 与附录 A）。 |
+| [`docs/design/specs/next/04_arena.md`](../../design/archive/v0.2-working-specs/specs/next/04_arena.md) | 清理 4 处实质滞后条文（§1.1 L163/L168、§4.2 L390、§6.3 L526、§6.6 L568 `G-36`）、12 处 `D5` 标记与卷首/附录旧注记（含 L2 目标值与 `E41` 覆验注记）；规范化全部 9 个代码块（拆段#8 为 2 块，共 10 块），达成 **`D1=D2=D3=D3f=D5=0`**；成熟度保留“候选（同步条款已闭环，待 `S2.8-Z` 正式升格现行）”。 |
+| [`docs/design/specs/core/00_memory_model.md`](../../design/archive/v0.2-working-specs/specs/core/00_memory_model.md) | 对齐 `P-07 §3.3`、`P-35`、`G-04`：更新 §1 L22、§3.2 L92、§4.1 L113–L115/L117/L119/L127–L128/L131/L133（删冻结 `Vec`、删 `W0204`、将 `arena T`/`arena str` 长寿宿主格由 `⚠️` 翻 `✅` 并注 `E0322`），清理 §7.2 L182、§11.3 A14 L503、§12.1 L580 的退役 `E0706`，更新附录 B #3 (L654) / #8 (L662) 落地注记。 |
+| [`docs/design/specs/core/05_storage_classes.md`](../../design/archive/v0.2-working-specs/specs/core/05_storage_classes.md) | 更新 Arena 卡片第 16 行（L152），将 `ArenaStorable`“待用户裁定”更新为已于 `P-33 §9` / `S2.3-1a` 关闭（`core/05` `D5` 清零）。 |
+| [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) | 仅改 §6.1 L432（`Q5 = A`）：删去与 §1.7.1 `arena × fn = ❌ E0304` 矛盾的 `arena fn（🔬…）`（严禁触碰 §1.2、§1.5 与附录 A）。 |
 | `compiler/src/grammar/jenny_grammar.spec.ts`、`compiler/GRAMMAR_CHECKLIST.md`、`compiler/src/syntax/index.gen.ts` | 运行 `cd compiler && node src/jenny.ts grammar-sync` 自动刷新头部注释的 12 位 `sha256`（禁止手改；文法表/清单/注册表正文零字节变化；详见请验收线确认项 #1）。 |
-| [`docs/design/specs/next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) | §3.3 第 3 条补写 `G-46` 追认规则（`<T: A \| B>` 表达式位字段访问存在性 `E0339`、按 `T` 还原后类型一致 `E0345`、全候选可见性 `E0519`）。 |
+| [`docs/design/specs/next/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) | §3.3 第 3 条补写 `G-46` 追认规则（`<T: A \| B>` 表达式位字段访问存在性 `E0339`、按 `T` 还原后类型一致 `E0345`、全候选可见性 `E0519`）。 |
 | [`compiler/tests/spec_corpus/E0339/`](../../../compiler/tests/spec_corpus/E0339/) | 新增 `E0339-N199.jn`（类型集任一候选缺字段报 `E0339`）与 `E0339-P58.jn`（类型集全候选含可见同型字段，含 `good()` 实跑断言返回 `42`）。 |
 | [`compiler/tools/spec_audit.ts`](../../../compiler/tools/spec_audit.ts) | `ZERO_DEBT_VOLUMES` 追加 `"docs/design/specs/next/04_arena.md"`。 |
 | [`compiler/tests/surface/spec_audit_tests.ts`](../../../compiler/tests/surface/spec_audit_tests.ts) | 真实仓库零债自检用例补充断言 `next/04` 受控五维全 `0`（与 `next/07`、`next/05` 并列）。 |
@@ -235,7 +235,7 @@
 ## 需留意事项（告知）
 
 1. **新登记基线既有 Minor 台账 `D365`**：第 0 步核查 `G-46` 现行编译器行为时实测发现，类型集泛型形参 `<T: A | B>` 上所有候选均含同名可见同型字段时，表达式位 `v.x` / `v?.x` / `inc(mut v.x)`（走 `member_access.ts:407` `resolveTypeSetField`）均零诊断，但赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 而误报 `E0339`。已按实施 SOP §4.3 经 `ledger_seq.ts` 领号登记至 [`docs/ledger/compiler.md`](../../ledger/compiler.md#d365)（`D365`），本单不修改编译器源码；`next/01 §3.3` 已按第 0 步核对补充 #3 写为第 1 条的例外（限定表达式位 `x.f` / `x?.f` / `mut x.f` 实参），并用中性措辞注明赋值左值 `x.f = v` 现行仍按第 1 条报 `E0339`、是否放开另由 `D365` 跟踪。
-2. **按第 0 步核对补充 #2 与实施 SOP §4.3 完成 1 项同触点连带修复**：在 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md#L126) `E0345` 行第 6 列（判定说明）末尾补半句 `G-46` / `next/01 §3.3` 字段类型不一致索引，不动码号、全名、级别、状态列，不动 `E0339` 行；`compiler/src/diagnostics/registry.gen.ts` 零字节变化，`diag-check` 退出码 `0`。
+2. **按第 0 步核对补充 #2 与实施 SOP §4.3 完成 1 项同触点连带修复**：在 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md#L126) `E0345` 行第 6 列（判定说明）末尾补半句 `G-46` / `next/01 §3.3` 字段类型不一致索引，不动码号、全名、级别、状态列，不动 `E0339` 行；`compiler/src/diagnostics/registry.gen.ts` 零字节变化，`diag-check` 退出码 `0`。
 3. **改 `next/00 §6.1` 后经 `grammar-sync` 仅刷新 3 份生成物头部 sha256 注释（按核对补充 #1 放行）**：实测 `git diff 8a5626f4..1b584505` 对三份生成物各仅 1 行增 / 1 行删（`compiler/GRAMMAR_CHECKLIST.md:4`、`compiler/src/grammar/jenny_grammar.spec.ts:3`、`compiler/src/syntax/index.gen.ts:3`，均为 `516835907524` → `76c39adf0626`），正文零字节变化。
 4. **`G-46` `spec_corpus` 缺口已补齐**：新增 `compiler/tests/spec_corpus/E0339/E0339-N199.jn`（类型集候选 `B` 缺字段 `x` 精确单报 `E0339`）与 `E0339-P58.jn`（全候选同名可见同型字段 `v.x`/`v?.x`/`mut v.x` 实参，`good()` 实跑断言 `42`），与既有 `E0345-N368`/`P99`、`E0519-N38..N40`/`P5` 构成三码闭环。
 5. **`G-05` 阶段推进不关闭**：本单将 `next/04` 清零并纳入 `ZERO_DEBT_VOLUMES` 后，`G-05` 保持“待落地”状态（仅追加 `S2.8-3` 进展注记），留待 `S2.8-4` 清零 `next/03` 后统一关闭。

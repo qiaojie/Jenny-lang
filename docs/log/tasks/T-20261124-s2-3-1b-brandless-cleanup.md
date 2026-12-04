@@ -5,7 +5,7 @@
 - **Agent**：`agy-code`（实施线，第 0 步 + 编码实施 + 返工 1 + 返工 2/Q2）
 - **分支 / 基准**：`orch/T-20261124-s2-3-1b-brandless-cleanup`（起点 `HEAD 1f9d0200`；对照基准 `origin/develop` `b51630c7`；实现提交 `a6c33acc`；返工 1 提交 `8aa8c6ff`；返工 2 / Q2 提交 `b586c532`）
 - **交接单**：[`docs/handoff/T-20261124-s2-3-1b-brandless-cleanup.md`](../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md)
-- **依据提案**：[`P-35`（已拍板 2026-11-24，Q1～Q14 全部按推荐）](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)
+- **依据提案**：[`P-35`（已拍板 2026-11-24，Q1～Q14 全部按推荐）](../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)
 - **状态**：🔎 自检通过，待独立验收
 
 ---

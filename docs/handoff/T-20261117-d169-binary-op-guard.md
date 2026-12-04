@@ -4,7 +4,7 @@
 - **分支和起点：** 从 `S2.2` 的最新提交拉新分支 `D169`，起点写进日志。若用户另行指定，按用户的来。
 - **依据：**
   - 台账 [`D169`](../tests/2026-11-06_r15_deferred_issues.md)；
-  - P-31 [附录 C](../design/specs/proposal/builtin_traits_operators_and_preparsed_ast_proposal.md) 裁定 #8A：独立先修，不等 P-31（P-31 在分支 `P31-v2-ruling` 上）；
+  - P-31 [附录 C](../design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md) 裁定 #8A：独立先修，不等 P-31（P-31 在分支 `P31-v2-ruling` 上）；
   - next/01 §1.2 第 60 行（算术、位运算、移位算符的分类；`String + String` 是内建拼接）；
   - core/01 §1.3、§1.4；
   - [实施 SOP](../rules/implementation_sop.md)。

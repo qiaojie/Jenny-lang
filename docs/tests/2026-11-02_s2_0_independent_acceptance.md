@@ -32,7 +32,7 @@ E1–E3、E5 与既有 `sizeof` 用例随全量回归通过；默认重排没有
 
 ## 3. Minor：`try` 仍残留在 deferred 卷首文字
 
-[`../design/specs/next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md) 第 8 行仍将 `try` 列在“MVP deferred 特性”中，与本批次删除 `try` 的决定冲突。这是卷首说明未同步，不影响生成文法、编译器行为或本次测试结果；应删除该处的 `try`，并顺带核对同类历史表述。
+[`../design/specs/next/00_syntax_and_control_flow.md`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) 第 8 行仍将 `try` 列在“MVP deferred 特性”中，与本批次删除 `try` 的决定冲突。这是卷首说明未同步，不影响生成文法、编译器行为或本次测试结果；应删除该处的 `try`，并顺带核对同类历史表述。
 
 ## 4. 准出结论
 

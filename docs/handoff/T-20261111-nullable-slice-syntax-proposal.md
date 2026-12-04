@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.1c`，本文档所在提交（用户另有安排时以用户为准）
-- **必读：** [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D71`；[T4、T5 验收报告](../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §3.5；[`core/04`](../design/specs/core/04_errors_and_effects.md) §1“类型修饰符结合规则”；[`core/01`](../design/specs/core/01_types.md) §6（空位表、第 5 条）；[`next/00`](../design/specs/next/00_syntax_and_control_flow.md) 附录 A 的 `TypeExpr` / `BaseType` 与 §1.7.1；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步
+- **必读：** [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D71`；[T4、T5 验收报告](../tests/2026-11-11_s2_1c_t4_t5_acceptance.md) §3.5；[`core/04`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §1“类型修饰符结合规则”；[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §6（空位表、第 5 条）；[`next/00`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) 附录 A 的 `TypeExpr` / `BaseType` 与 §1.7.1；[`spec_change_sop.md`](../rules/spec_change_sop.md) §3 第 1 步
 - **结构设计卡：** 不适用（只写提案）
 
 ## 背景
@@ -43,7 +43,7 @@
 ## 完成情况汇总（claude-code，2026-11-11）
 
 - **状态：** 🔎 自检通过，待独立评审（`antigravity`）。[任务日志](../log/tasks/T-20261111-nullable-slice-syntax-proposal.md)。
-- **提案：** [`P-27`](../design/specs/proposal/nullable_slice_syntax_proposal.md)，已登记总表（待评审，共 27 份）。八项齐全；正反例表 28 行，“现状”一栏全部实测；待裁定 8 项（交接要求的 4 项之外，另加诊断显示对 `heap? T` / 可空函数类型的两义、`[]? T?` 是否报警告、构造头写成可空怎么报、排期、历史文档是否迁移）。
+- **提案：** [`P-27`](../design/archive/v0.2-working-specs/proposals/nullable_slice_syntax_proposal.md)，已登记总表（待评审，共 27 份）。八项齐全；正反例表 28 行，“现状”一栏全部实测；待裁定 8 项（交接要求的 4 项之外，另加诊断显示对 `heap? T` / 可空函数类型的两义、`[]? T?` 是否报警告、构造头写成可空怎么报、排期、历史文档是否迁移）。
 - **警告码：** `W0304_AMBIGUOUS_NULLABLE_ELEMENT`（`W0301` 退役不复用，`W0302`、`W0303` 现行）。
 - **探针入库：** [`docs/tests/2026-11-11_nullable_slice_probes/`](../tests/2026-11-11_nullable_slice_probes/README.md)（现状 27 个、新写法与对照 17 个、原型补丁、影响面脚本）。
 - **关键实测：** 原型（只改解析）`regress` 36/36、旧写法探针结果逐条不变；语料、库、基准、规范围栏里裸写 `[]T?` 0 处，`([]T)?` 3 处（都在 `E0345` 语料，原意可空切片）；规范正文 `[]T?` 4 处与交接粗数一致，其中 `P-01` 第 138 行原意是可空切片。

@@ -81,11 +81,11 @@
 ### 0.3 改什么（全部为“根本”修法）
 
 #### 1. 规范同批更新（A 级已拍板 `P-36` 分步落地 + 用户决策 `Q1 = A`）
-- [`docs/design/specs/next/02_concurrency_and_fiber.md`](../../design/specs/next/02_concurrency_and_fiber.md) §5.1 判定表第 8 行：收紧为“内建白盒容器：`Vec<T>`、`SlotBuf<T>`”，注明纯 `.jn` 标准库容器（`VecDeque`、`HashMap`、`LruCache` 等）按第 6 行普通 `struct` 字段归纳；
-- [`docs/design/specs/next/03_gc_and_managed_heap.md`](../../design/specs/next/03_gc_and_managed_heap.md) `:506`（GC 追踪白盒举例）与 `:717`（强托管边 $E_{\text{gc}}$ 白盒列表）：同步白盒容器措辞为仅内建 `Vec`、`SlotBuf`，注明标准库容器按普通 `struct` 字段归纳；
-- [`docs/design/specs/core/05_storage_classes.md`](../../design/specs/core/05_storage_classes.md) `:89`（原生堆独占卡片第 1 行）：同步白盒容器措辞为仅内建 `Vec`、`SlotBuf`，注明标准库容器按普通 `struct` 字段归纳；
-- [`docs/design/specs/core/04_errors_and_effects.md`](../../design/specs/core/04_errors_and_effects.md) §5.2：补记标准库中纯计算模块与混合模块内的纯值类型/函数（如 `std.mem`、`std.math`、`std.time.Duration`）按真实调用图推导为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口携带对应能力标签；
-- [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §4.3：按用户决策 `Q1 = A` 增补“跨包 `Trait impl` 可见性隔离”条文（仅作用于跨包 `impl`，同包维持传递可见，列出四条放行规则与统一消费面）。
+- [`docs/design/specs/next/02_concurrency_and_fiber.md`](../../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §5.1 判定表第 8 行：收紧为“内建白盒容器：`Vec<T>`、`SlotBuf<T>`”，注明纯 `.jn` 标准库容器（`VecDeque`、`HashMap`、`LruCache` 等）按第 6 行普通 `struct` 字段归纳；
+- [`docs/design/specs/next/03_gc_and_managed_heap.md`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) `:506`（GC 追踪白盒举例）与 `:717`（强托管边 $E_{\text{gc}}$ 白盒列表）：同步白盒容器措辞为仅内建 `Vec`、`SlotBuf`，注明标准库容器按普通 `struct` 字段归纳；
+- [`docs/design/specs/core/05_storage_classes.md`](../../design/archive/v0.2-working-specs/specs/core/05_storage_classes.md) `:89`（原生堆独占卡片第 1 行）：同步白盒容器措辞为仅内建 `Vec`、`SlotBuf`，注明标准库容器按普通 `struct` 字段归纳；
+- [`docs/design/specs/core/04_errors_and_effects.md`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §5.2：补记标准库中纯计算模块与混合模块内的纯值类型/函数（如 `std.mem`、`std.math`、`std.time.Duration`）按真实调用图推导为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口携带对应能力标签；
+- [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.3：按用户决策 `Q1 = A` 增补“跨包 `Trait impl` 可见性隔离”条文（仅作用于跨包 `impl`，同包维持传递可见，列出四条放行规则与统一消费面）。
 
 #### 2. 根治 `D339` 前半：`WHITE_BOX` 收紧至仅内建 `Vec`/`SlotBuf` 与同名遮蔽防护（修法性质：根本）
 - **`compiler/src/sema/predicates.ts`**：

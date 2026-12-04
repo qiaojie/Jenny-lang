@@ -1,7 +1,7 @@
 # 36 号推演：P-20 v2 主柄 / 弱柄分离与延迟析构
 
 > **日期**：2026-11-02
-> **对象**：[P-20 v2](../proposal/handle_unique_ownership_and_weak_split_proposal.md) §2–§4
+> **对象**：[P-20 v2](../../archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) §2–§4
 > **依据**：core/00 A9、A10、A11、A13、A15、A16；next/05 §2.2.1、§3、§6；next/03 §6、§7、§11、§12；core/05 §8
 > **方式**：逐场景推导。本报告是纸面推演，没有运行；反例在 S2.2 进语料。
 > **结论**：**0 🔴 / 3 🟠 / 3 🟡。** 主柄与延迟析构在公理层成立，A11 本来就允许这种形态。🟠-1 是推演中实测确认的现存缺陷，不只属于 P-20，需要用户裁定。

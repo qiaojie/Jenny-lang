@@ -1,7 +1,7 @@
 # 转换网格 v2
 
 > **作者：** `claude-acceptance`，2026-11-06。对应 R15 计划 §5 A2。
-> **依据：** [`P-25`](../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) `v2.2`。期望值由验收线按条文给出，实施线只运行，不改期望（计划 §2 第 6 条）。期望有疑问时写进日志，交验收线判定。
+> **依据：** [`P-25`](../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) `v2.2`。期望值由验收线按条文给出，实施线只运行，不改期望（计划 §2 第 6 条）。期望有疑问时写进日志，交验收线判定。
 > **前身：** v1（[`2026-11-05_conversion_grid.py`](./2026-11-05_conversion_grid.py)，[不收敛报告](./2026-11-05_s2_1b_3_convergence_report.md) §3）。v1 的正向格一律期望“接受”，负向格一律期望“拒绝”，不给码，也不给返回值。
 > **文件：**
 > - 生成器 [`2026-11-06_conversion_grid_v2.py`](./2026-11-06_conversion_grid_v2.py)，产出 `grid2.cases`（正向）、`grid2neg.cases`（负向）；

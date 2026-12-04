@@ -2,7 +2,7 @@
 
 - **基线提交**：`develop` @ `cfec213f`（基于 `61ea5234`）
 - **关联提案与台账**：
-  - 提案 [`P-37`](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（内建底座补缺提案：`BG1`～`BG6` + `D170`/`D335`/`D336`）
+  - 提案 [`P-37`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（内建底座补缺提案：`BG1`～`BG6` + `D170`/`D335`/`D336`）
   - 内建缺口台账 [`builtin_gaps.md`](../../ledger/builtin_gaps.md)
   - 编译器已知问题台账 [`compiler.md`](../../ledger/compiler.md)（新登 `D335`、`D336`，既有 `D170`）
 

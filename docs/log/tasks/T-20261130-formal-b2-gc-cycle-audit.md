@@ -42,10 +42,10 @@
 | `compiler/`、`library/`、`benchmarks/`、`docs/design/specs/`、`docs/ledger/` | 本单零触碰 |
 
 - **规范条款一致性核查（`next/03`、`next/05`、`runtime/04`、`core/00 A16`）：**
-  - [`next/03`](../../design/specs/next/03_gc_and_managed_heap.md) §2.2（强引用持有位置与统一 `rc` 语义、`W2-2` v0.2 一律执行 `KA`）、§3.1 第 1/4/5/6/7 条（死槽置 `NULL`、安全点活跃集、逐变量先析构再摘根且两步间无安全点）、§3.2 第 1 类（同步栈复合局部 + 栈闭包环境）与第 5 类（整张句柄表含 `Live`/`Deferred` 为域级复合根，`handle(own)` 不属 `MayContainStrongGc`）、§3.4（根种子化）、§4.2–§4.3（归零迭代析构与 `DEAD` 位）、§6.2–§6.4（白集合 `W`、拆边对存活目标恰好 `rc--` 一次且不归零、原生 teardown）、§7 规则 1–5/7（`heap B` 经 `MarkStack` 穿透、擦除载体描述符）、§11 第 1/2/4/5/6 条（`MayContainStrongGc` 单一谓词、`E0213` 钩子禁令、非 `gc` 字段包装钩子、`in_finalizer` 期间分配不触发收集）、§13.3 第 1 条（`gc ↔ handle(own)` 跨界强环在域存续期由句柄表根保活）；
-  - [`next/05`](../../design/specs/next/05_handle_and_runtime_borrow.md) §2.2（`Free → Live → Deferred → Free` 及 `Deferred` 保留对象与载荷直至最后 guard 归还）、§2.2.1（跨界强环域结束兜底）；
+  - [`next/03`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §2.2（强引用持有位置与统一 `rc` 语义、`W2-2` v0.2 一律执行 `KA`）、§3.1 第 1/4/5/6/7 条（死槽置 `NULL`、安全点活跃集、逐变量先析构再摘根且两步间无安全点）、§3.2 第 1 类（同步栈复合局部 + 栈闭包环境）与第 5 类（整张句柄表含 `Live`/`Deferred` 为域级复合根，`handle(own)` 不属 `MayContainStrongGc`）、§3.4（根种子化）、§4.2–§4.3（归零迭代析构与 `DEAD` 位）、§6.2–§6.4（白集合 `W`、拆边对存活目标恰好 `rc--` 一次且不归零、原生 teardown）、§7 规则 1–5/7（`heap B` 经 `MarkStack` 穿透、擦除载体描述符）、§11 第 1/2/4/5/6 条（`MayContainStrongGc` 单一谓词、`E0213` 钩子禁令、非 `gc` 字段包装钩子、`in_finalizer` 期间分配不触发收集）、§13.3 第 1 条（`gc ↔ handle(own)` 跨界强环在域存续期由句柄表根保活）；
+  - [`next/05`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §2.2（`Free → Live → Deferred → Free` 及 `Deferred` 保留对象与载荷直至最后 guard 归还）、§2.2.1（跨界强环域结束兜底）；
   - [`runtime/04`](../../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §3（`cyclic` 模式根枚举与两遍清扫）；
-  - [`core/00`](../../design/specs/core/00_memory_model.md) A16（强共享边守恒，后备追踪对 `W` 内部拆边只清槽不维护计数）。
+  - [`core/00`](../../design/archive/v0.2-working-specs/specs/core/00_memory_model.md) A16（强共享边守恒，后备追踪对 `W` 内部拆边只清槽不维护计数）。
   - **核查结论：** 四份规范在持有位置清单、句柄表 `Live`/`Deferred` 入根、跨堆环判定与“先析构再摘根”次序上完全一致，**零矛盾、零规范空白**。
 
 ---

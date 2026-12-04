@@ -4,7 +4,7 @@
 - **日期**：2026-11-12
 - **分支 / 基线**：`S2.1c` @ `8a523c84`
 - **关联文档**：
-  - 提案与复核/拍板结论：[`docs/design/specs/proposal/nullable_slice_syntax_proposal.md`](../../design/specs/proposal/nullable_slice_syntax_proposal.md)（附录 C、附录 E）
+  - 提案与复核/拍板结论：[`docs/design/archive/v0.2-working-specs/proposals/nullable_slice_syntax_proposal.md`](../../design/archive/v0.2-working-specs/proposals/nullable_slice_syntax_proposal.md)（附录 C、附录 E）
   - 提案总索引：[`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md)
   - 前序评审与修订日志：[`T-20261111-p27-review`](./T-20261111-p27-review.md)、[`T-20261111-p27-v2-revision`](./T-20261111-p27-v2-revision.md)
   - 缺陷台账：[`docs/tests/2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md)（更新 `D71`、新增 `D94`）

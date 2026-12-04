@@ -11,14 +11,14 @@
 
 ## 1. 全景复盘：返工发生在哪、真实代价与根因
 
-从 `S2.1` 启动到 `S2.1b` 阶段复验通过（`regress --full` `36/36`、三矩阵漏报误报 `0/0`、被接受单元能力缺口 `0`），原本一个单特性切片演变为跨越 **25+ 次验收交锋、5 份结构级方案（[`P-22`](../../design/specs/proposal/checker_fail_closed_soundness_proposal.md)～[`P-25`](../../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) + [`D56` 类型身份设计](./s2_1b_4_d56_type_identity_design.md)）、71 项延迟台账（[`D1`–`D71`](../../tests/2026-11-06_r15_deferred_issues.md)，现未关闭项为 `D41` 余量、`D46`、`D52`–`D54`、`D59`–`D71`，另加 [`S2.1b` 计划 §5.2](./s2_1b_checker_fail_closed_plan.md#52-检查器登记条目二次复验-75-m2m3随-b-4-或后续裁定处置) 的 `m2-b`/`m3`/`m4`）** 的语义底座重铸：
+从 `S2.1` 启动到 `S2.1b` 阶段复验通过（`regress --full` `36/36`、三矩阵漏报误报 `0/0`、被接受单元能力缺口 `0`），原本一个单特性切片演变为跨越 **25+ 次验收交锋、5 份结构级方案（[`P-22`](../../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md)～[`P-25`](../../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) + [`D56` 类型身份设计](./s2_1b_4_d56_type_identity_design.md)）、71 项延迟台账（[`D1`–`D71`](../../tests/2026-11-06_r15_deferred_issues.md)，现未关闭项为 `D41` 余量、`D46`、`D52`–`D54`、`D59`–`D71`，另加 [`S2.1b` 计划 §5.2](./s2_1b_checker_fail_closed_plan.md#52-检查器登记条目二次复验-75-m2m3随-b-4-或后续裁定处置) 的 `m2-b`/`m3`/`m4`）** 的语义底座重铸：
 
 | 阶段 | 验收轮次与结果 | 表面症状 | 底层根因 | 破局手段 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`S2.1`**<br>([验收报告](../../tests/2026-11-02_s2_1_acceptance.md)) | 连续 **2 轮退回**<br>（首轮 5B/1M/5m，次轮 7B/0M/3m） | 块 `if`/`match` 丢 `Origin`、闭包 `return` 漏查逃逸、数组 `fill` 未检查 | M2 工程妥协（“推不出类型/来源默认放行”Q4 口径）长期未回收，新特性一接视图立刻踩穿 | 叫停局部修补，立 [`P-22`](../../design/specs/proposal/checker_fail_closed_soundness_proposal.md) 插入 [`S2.1b` 默认拒绝计划](./s2_1b_checker_fail_closed_plan.md) |
+| **`S2.1`**<br>([验收报告](../../tests/2026-11-02_s2_1_acceptance.md)) | 连续 **2 轮退回**<br>（首轮 5B/1M/5m，次轮 7B/0M/3m） | 块 `if`/`match` 丢 `Origin`、闭包 `return` 漏查逃逸、数组 `fill` 未检查 | M2 工程妥协（“推不出类型/来源默认放行”Q4 口径）长期未回收，新特性一接视图立刻踩穿 | 叫停局部修补，立 [`P-22`](../../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md) 插入 [`S2.1b` 默认拒绝计划](./s2_1b_checker_fail_closed_plan.md) |
 | **`S2.1b-0..2`**<br>([S2.1b 报告](../../tests/2026-11-02_s2_1b_acceptance.md)) | `b-0`、`b-1` 各 1 轮；`b-2` **4 轮**（首轮 + 3 次复验） | 修复引入合法程序误拒，且矩阵生成器自身的撞名/漏标与检查器真缺陷混杂 | 生成器缺少独立校验（局部同名绑定当时零诊断，掩盖生成器 bug） | 修正矩阵生成器 + 修齐 `jrt` `J1`/`J2` |
 | **`S2.1b-3` 前半程**<br>([验收报告](../../tests/2026-11-03_s2_1b_3_acceptance.md)、[不收敛报告](../../tests/2026-11-05_s2_1b_3_convergence_report.md)) | 首轮 + 6 次复验 + `R7-B2`–`R14`（共 **14+ 轮不通过**；四次复验后虽转写“结构方案”如 `B-α`，但未消除平行通道，门禁每轮 29/29 仍每轮被留出探针击穿） | 修完一处转换或擦除，换一层括号/`if`/`match`/`??` 又漏报或误拒；补丁指标恶化（形状分派 83→119、旁注表 4→7、轮次注释 27→225、侧信道字段 25→32） | ① **架构分裂**：`decl_check`、`ownership_checker`、`gen.ts`、`jrt` 四套平行类型/转换推断；中期所谓“结构方案”（`B-α`、同根局部修补）仍在旧平行架构上加桥接；<br>② **语言隐式规则组合膨胀**：隐式视图转换 × 13 去向 × 11 表达式壳产生 704+264 格空间，外加栈 `dyn` 5 种碎片化来源规则；<br>③ **对着探针形状修**：缺少生成式全网格与盲测留出约束 | 验收线出具不收敛报告上报用户，五项裁定拆解为 [`R15` 分段结构计划](./s2_1b_r15_structural_plan.md)（`S0`–`S6`） |
-| **`S2.1b-3` R15 收敛**<br>([分段验收报告](../../tests/2026-11-06_r15_acceptance.md)) | `S0` 返工 2 次后用户特批台账制，`S1`–`S6` 四天走完七段（临时措施 `T1`–`T7` 全部退役） | `S0` 在旧无类型 Core 上修同级预约时，去向类型仍传递不全 | 旧 Core 有损且无 `ty`；切入 Typed Core + 双向 `check` 下推 `want` 后消除平行推断 | ① **语言减法（[`P-25`](../../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md)）**：取消三类隐式视图转换（`seed_10` 20/20 通过），栈 `dyn` 来源统一为 $\text{PlaceRoot}(x) \cup \text{Origin}(x)$；<br>② **架构统一（`S4`+`S5`）**：带 `ty`/`coerce` 的 [`core/ast.ts`](../../../compiler/src/core/ast.ts) + 单一 `originOf`；<br>③ **受控台账暂存 + 转换网格 v2（3143/3143 符合）** |
+| **`S2.1b-3` R15 收敛**<br>([分段验收报告](../../tests/2026-11-06_r15_acceptance.md)) | `S0` 返工 2 次后用户特批台账制，`S1`–`S6` 四天走完七段（临时措施 `T1`–`T7` 全部退役） | `S0` 在旧无类型 Core 上修同级预约时，去向类型仍传递不全 | 旧 Core 有损且无 `ty`；切入 Typed Core + 双向 `check` 下推 `want` 后消除平行推断 | ① **语言减法（[`P-25`](../../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md)）**：取消三类隐式视图转换（`seed_10` 20/20 通过），栈 `dyn` 来源统一为 $\text{PlaceRoot}(x) \cup \text{Origin}(x)$；<br>② **架构统一（`S4`+`S5`）**：带 `ty`/`coerce` 的 [`core/ast.ts`](../../../compiler/src/core/ast.ts) + 单一 `originOf`；<br>③ **受控台账暂存 + 转换网格 v2（3143/3143 符合）** |
 | **`S2.1b-4` 名解析收口**<br>([验收报告](../../tests/2026-11-10_s2_1b_4_acceptance.md)) | 阶段验收 → 完整验收退回（`D48` 第 2 轮）→ 结构修复再退回（暴露 `D56`）→ 设计 `v1→v3` → 实施 2 轮通过 | 已装载模块未知成员走 `external` 放行；`canonChain` 造成跨模块同名类型混淆；首轮 `D56` 三处复制构造 `self` 类型节点漏带身份键，且跳过失败关闭兜底 | 单文件时代的底层假设（`resolver` 与 `decl_check` 平行解析模块路径、全局索引按末段裸名 `lastSeg` 建表）在跨模块精确检查下失效 | 单一路径入口 [`module_paths.ts`](../../../compiler/src/resolve/module_paths.ts) + 声明身份键 `DeclKey` + 成对同构探针（45+3 对） |
 | **`S2.1b-5` 与阶段复验**<br>([阶段复验报告](../../tests/2026-11-10_s2_1b_stage_recheck.md)) | `b-5` 1 轮通过；阶段复验有条件通过，补齐 `E0337` 三分支用例后收口 | `E0337` 共有四个分支（可空、结果、`bool`、不可枚举值域），原语料仅覆盖枚举与整数，撤回可空/结果/`bool` 分支时门禁未红 | 规则矩阵只覆盖了多分支规则的部分子分支，未逐分支做撤回变异校验 | 补 `E0337-N3..N5` 与 E29 8 格（59→67，逐分支撤回 E16/E29 均变红），上线 `E36` 与 `skip()` 四类公开基线 |
 
@@ -30,26 +30,26 @@
 
 ### L-Spec-1：“省标注”的隐式便利在正交组合处呈乘积级扩张
 [`lessons.md`](../../rules/lessons.md) 第 2 条（R-A）指出“去掉用户标注，信息只会变成编译器规则”，`S2.1b-3` 用 14 轮返工与网格数字给出了定量印证：
-- **隐式视图转换（`P-25` 前）**：`[N]T → []T`、`Vec<T> → []T`、`String ↔ str` 穿过 13 种去向与 11 种表达式壳后形成 `704 + 264` 格判定面，借位时机、拷贝时机与来源集合彼此耦合；[`P-25`](../../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) 改为显式 `.as_slice()` / `.as_str()` 后，上述隐式视图借用分支全部移除，`benchmarks/seed_10` 20 个程序改写后 `20/20` 通过，转换网格 v2 `3143/3143` 符合。
+- **隐式视图转换（`P-25` 前）**：`[N]T → []T`、`Vec<T> → []T`、`String ↔ str` 穿过 13 种去向与 11 种表达式壳后形成 `704 + 264` 格判定面，借位时机、拷贝时机与来源集合彼此耦合；[`P-25`](../../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) 改为显式 `.as_slice()` / `.as_str()` 后，上述隐式视图借用分支全部移除，`benchmarks/seed_10` 20 个程序改写后 `20/20` 通过，转换网格 v2 `3143/3143` 符合。
 - **同类隐式边界**：括号透明性（`D12`）、管道 `|>` 左端对 `mut` 与 `own` 的不对称处理（`R4`/`T5`）、模式借用绑定在块出口归属局部还是外层宿主（`D39`/`D40`），均因散文只写直觉正例而在实现期产生分歧。
 
 ### L-Spec-2：散文条文天然漏格，多维规则必须先画“有限维度正交全表”
-仅在 `S2.1b-4` 期间，围绕 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §7 的名字与路径规则就连续补了 **7 次微裁定**（`D28` 字段与方法同名、`D29` 裸未声明类型、`D43` 值位置完整限定、`D47` 导入路径首段遮蔽、`D49` 局部同名绑定、`D51` 导入首末段同名歧义、`D55` 模块名作值的码），外加暴露出 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §1、§4.3 尚未定义结构体字段可见性（`D61`）。
+仅在 `S2.1b-4` 期间，围绕 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §7 的名字与路径规则就连续补了 **7 次微裁定**（`D28` 字段与方法同名、`D29` 裸未声明类型、`D43` 值位置完整限定、`D47` 导入路径首段遮蔽、`D49` 局部同名绑定、`D51` 导入首末段同名歧义、`D55` 模块名作值的码），外加暴露出 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1、§4.3 尚未定义结构体字段可见性（`D61`）。
 - **根因**：名字解析、类型相容、可见性、生命周期传递都是多维关系，用分点散文叙述容易遗漏交叉格；不在设计期画出维度交叉表，空格就会推迟到验收探针阶段才暴露。
 
 ### L-Spec-3：“表面拼写”与“声明身份”在规范推演中必须前置分离
-早期规范示例多在单模块内用裸名 `Point`、`IoError` 演示，使检查器长期把“末段标识符字符串”当作类型、函数、`impl` 和运行期错误标签的身份键，直到跨模块打开精确蓝图校验才引爆 `D56`、多模块特化 `impl` 覆盖、运行期同名错误标签混淆（`R2-M1`），以及 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5 已规定但检查器尚未落地的跨包 `pkg_id` 隔离（`D60`）。
+早期规范示例多在单模块内用裸名 `Point`、`IoError` 演示，使检查器长期把“末段标识符字符串”当作类型、函数、`impl` 和运行期错误标签的身份键，直到跨模块打开精确蓝图校验才引爆 `D56`、多模块特化 `impl` 覆盖、运行期同名错误标签混淆（`R2-M1`），以及 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5 已规定但检查器尚未落地的跨包 `pkg_id` 隔离（`D60`）。
 - **推论**：后续 `S2.2`–`S2.8`（`handle`、`arena`、`gc`、`@spin`、容器）和阶段 3（`Fiber`、`shared`）的规范推演，必须默认放到**“跨包/多模块同名异源 + 类型别名 + 泛型特化 `impl` + 分支/可选链壳”**四合一背景下检验。
 
 ### L-Spec-4：过渡期“放行后门”掩盖了规范缺口与条文未落地项，清收时须严格分级
 过去靠未知类型放行和宽泛的 `external` 放行，未定义或未实现的地方静默滑过；门禁收紧后浮出的台账项在性质上分属三类，不能混同处置：
-1. **现行规范已有明文、属编译器漏做（直接修实现，不改规范）**：如 `D60`（[`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5 已定源码模块短名、`[dependencies]` 本地键别名与 `pkg_id` 身份隔离，非规范空白）、`D63`（`resolver.ts:319-345` 静默跳过了 6 处类型位置的 `E0347`）、`D64 ①`（`if a is B.X` / `match a { B.X -> … }` 未核对变体所属名义类型与被匹配值类型一致，现行 [`next/00`](../../design/specs/next/00_syntax_and_control_flow.md) §5.1–§5.2 已有依据，复用 `E0345`）。
+1. **现行规范已有明文、属编译器漏做（直接修实现，不改规范）**：如 `D60`（[`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5 已定源码模块短名、`[dependencies]` 本地键别名与 `pkg_id` 身份隔离，非规范空白）、`D63`（`resolver.ts:319-345` 静默跳过了 6 处类型位置的 `E0347`）、`D64 ①`（`if a is B.X` / `match a { B.X -> … }` 未核对变体所属名义类型与被匹配值类型一致，现行 [`next/00`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §5.1–§5.2 已有依据，复用 `E0345`）。
 2. **B 级规范微缺口（单点补条文与语料即可闭环）**：
-   - **`D64 ②`（[`core/04`](../../design/specs/core/04_errors_and_effects.md) §4）**：只写了“`?` 出错时以当前函数错误类型返回”，缺少 `raise` 值类型、`?` 源错误类型与当前函数返回错误规格（含无 `!` 函数）的相容条文；
+   - **`D64 ②`（[`core/04`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §4）**：只写了“`?` 出错时以当前函数错误类型返回”，缺少 `raise` 值类型、`?` 源错误类型与当前函数返回错误规格（含无 `!` 函数）的相容条文；
    - **`D70`（不可达语句静态规则）**：终结语句（`return`/`raise`/`break`/`continue`）之后的同层死代码今天做类型检查但不做 CFG 所有权检查，规范未写明静态规则适用边界；
    - **`m3` / `D54` 与 `m4`**：`p?.m()` 在现行 EBNF 下不支持却落入笼统的 `E0348`；裸类型形参 `x: T` 上 `is some(v)` 报 `E0345`，而 `is null` 与 `== null` 却零诊断放行，规范需明确可空测试的前置类型条件。
 3. **A 级破坏性语言变更（必须单独立提案评审，不能靠表格一行拍板）**：
-   - **`D61`（[`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §1、§4.3 结构体字段可见性）**：若将无修饰符字段定为模块私有，会影响现有全部跨模块字段读取与结构体字面量构造，且与 `surface/02` §1“无修饰符声明严禁出现在 `.jni`”直接冲突（当前 `.jni` 内 `pub struct` 字段均无修饰符），必须按铁律 3 与 [`spec_change_sop.md`](../../rules/spec_change_sop.md) §3 走完整 A 级提案流程。
+   - **`D61`（[`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1、§4.3 结构体字段可见性）**：若将无修饰符字段定为模块私有，会影响现有全部跨模块字段读取与结构体字面量构造，且与 `surface/02` §1“无修饰符声明严禁出现在 `.jni`”直接冲突（当前 `.jni` 内 `pub struct` 字段均无修饰符），必须按铁律 3 与 [`spec_change_sop.md`](../../rules/spec_change_sop.md) §3 走完整 A 级提案流程。
 
 ---
 
@@ -147,7 +147,7 @@
 
 拟续补**第 13 条**（不写未经实测的修饰语）：
 - **13. 隐式乘积、裸名表键与复制丢键（`R15` & `S2.1b-4`）**：
-  1) **隐式转换的判定面按维度相乘**：三类隐式视图转换穿过 13 种去向与 11 种表达式壳产生 `704 + 264` 格组合；[`P-25`](../../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) 改为显式 `.as_slice()` / `.as_str()` 后，`seed_10` 20 个基准 `20/20` 通过，转换网格 v2 `3143/3143` 符合；
+  1) **隐式转换的判定面按维度相乘**：三类隐式视图转换穿过 13 种去向与 11 种表达式壳产生 `704 + 264` 格组合；[`P-25`](../../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) 改为显式 `.as_slice()` / `.as_str()` 后，`seed_10` 20 个基准 `20/20` 通过，转换网格 v2 `3143/3143` 符合；
   2) **表面拼写不作语义表键**：模块成员、类型、`impl` 实体与运行期标签须按声明身份键（含模块路径与跨包 `pkg_id`）索引，不能用末段裸名 `lastSeg` 建表后再做路径改写（`canonChain`）；
   3) **AST 节点复制处须核查语义标注保留**：手造或浅拷贝改写 AST 节点（如合成 `self` 类型、别名展开、泛型代入）时，须用 grep 列全复制触点，并配“同名异源 vs 改名对照”成对探针与未识别分支报 `E0348` 的失败关闭兜底。
 
@@ -173,11 +173,11 @@
 | 项目 | `b6d2c77a` 实测现状 | 依据条文与修复做法 | 排期 |
 | :--- | :--- | :--- | :---: |
 | **`D59`** | 实测 `val x: i64 = true` 执行 `jenny run --fn main`：未跑 `check`，打印 `✗ main：illtyped`，但汇总 `违例 / 泄漏 / 失败 0` 且 **`EXIT=0`** | `jenny.ts` `run` 默认先跑 `check`（有错拒跑并非 0 退出；保留内部测试入口供绕过检查器单测 `jrt`）；`unrunnable`/`illtyped`/`fault`/`timeout` 一律非 0 退出 | **P0（先修）** |
-| **`D68`（前半）+ 复验 §4 两处静默早退** | 实测 `error MyErr` 实例调 `e.message()` 在 `check` 下接受但记 1 条 `E0339/external` 放行；[`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts) `:2141`、`:2206` 仍为裸 `if (ty === null) return` | 按 [`core/04`](../../design/specs/core/04_errors_and_effects.md) §2 将错误合成方法族并入成员查找；`:2141`/`:2206` 改调 `skip(…, "capability", …)`。（注：`E34` 扩至本地类型 `external = 0` 见 §6 `R4b` 单独确认） | **P0（先修）** |
+| **`D68`（前半）+ 复验 §4 两处静默早退** | 实测 `error MyErr` 实例调 `e.message()` 在 `check` 下接受但记 1 条 `E0339/external` 放行；[`ownership_checker.ts`](../../../compiler/src/verify/ownership_checker.ts) `:2141`、`:2206` 仍为裸 `if (ty === null) return` | 按 [`core/04`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §2 将错误合成方法族并入成员查找；`:2141`/`:2206` 改调 `skip(…, "capability", …)`。（注：`E34` 扩至本地类型 `external = 0` 见 §6 `R4b` 单独确认） | **P0（先修）** |
 | **`D71` + `D69`** | 实测 `fn f(s: []u8) -> []u8? { return s }` 报 `E0345`；实测 `if p != null { p.die() } else { return 0 }`（`p: heap? S`，`die -> never`）报 `E0339` + `E0336` | 按 `core/01` §1.4 第 2 条补切片视图可空提升并入 E28；`decl_check.ts` 的 `exprDiverges`/`blockDiverges` 改用 `shellArmEnv` | **P1（`S2.2-1` 前）** |
-| **`D60`** | 实测同包 `src/a1.jn` 与 `src/a2.jn` 同写 `module demo.a` 时 `check` **`EXIT=0` 零诊断**（先登记者覆盖）；`DeclKey` 当前不含 `pkg_id` | **非规范空白**：按 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5，① 同包内重复 `module` 路径报错；② 跨包允许短模块名相同，`import` 在本包 `[dependencies]` 键空间内解析，`DeclKey` 并入 `pkg_id`（`next/01` §2.2 `PkgModKey`） | **P1（`S2.2-1` 前）** |
+| **`D60`** | 实测同包 `src/a1.jn` 与 `src/a2.jn` 同写 `module demo.a` 时 `check` **`EXIT=0` 零诊断**（先登记者覆盖）；`DeclKey` 当前不含 `pkg_id` | **非规范空白**：按 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5，① 同包内重复 `module` 路径报错；② 跨包允许短模块名相同，`import` 在本包 `[dependencies]` 键空间内解析，`DeclKey` 并入 `pkg_id`（`next/01` §2.2 `PkgModKey`） | **P1（`S2.2-1` 前）** |
 | **`D63`** | 实测 `fn f() -> i64 ! Nope` **`EXIT=0` 零诊断**；`sizeof<Nope>()` 仅报 `E0345`+`E0340` 未报 `E0347`（[`resolver.ts`](../../../compiler/src/resolve/resolver.ts) `:319-345` `walkReturn`/`stampLoose` 置 `muted = true`） | 按 `surface/02` §7 第 7 条与 `D29` 裁定，放开返回错误侧、显式类型实参、关联类型绑定、常量类型、委托目标、`sizeof`/`alignof`/`typeid` 共 6 处类型位置的 `E0347` 并核对语料 | **P1（`S2.2-1` 前）** |
-| **`D64 ①`** | 实测本地 `enum A { X; Y }`、`enum B { X; Y }`，`val a = A.X` 后 `if a is B.X` 与 `match a { B.X -> 1; _ -> 0 }` 均 **`EXIT=0` 零诊断**；`error EA` vs `EB` 在 `catch e { if e is EB.X … }` 同样 **`EXIT=0`** | 按 [`next/00`](../../design/specs/next/00_syntax_and_control_flow.md) §5.1–§5.2 变体模式定型规则，核对变体所属名义类型与被匹配值类型（名义分支），不符报 `E0345` | **P1（`S2.2-1` 前）** |
+| **`D64 ①`** | 实测本地 `enum A { X; Y }`、`enum B { X; Y }`，`val a = A.X` 后 `if a is B.X` 与 `match a { B.X -> 1; _ -> 0 }` 均 **`EXIT=0` 零诊断**；`error EA` vs `EB` 在 `catch e { if e is EB.X … }` 同样 **`EXIT=0`** | 按 [`next/00`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §5.1–§5.2 变体模式定型规则，核对变体所属名义类型与被匹配值类型（名义分支），不符报 `E0345` | **P1（`S2.2-1` 前）** |
 | **`D62` + `D65` + `D66` + `D67`** | 台账已复现：无包外部调用作实参缺 `ty`（fuzz 种子 `20261230` 计 7 处）；`.jni` 测试围栏调同文件函数抛 `TyCoverageError`；`jenny run` 未装载依赖包模块及 `a.Box.make`；`ua(a.mi(1))` 模块限定调用泛型推断误拒 `E0345` | 外部不透明实参定型 `<ext_opaque>` 清零 fuzz 单独计数；补蓝图测试围栏定型、`run` 依赖模块装载与模块限定调用泛型推断 | **P1（`S2.2-1` 前）** |
 | **`D52` + `D53`** | 实测 `var x = 1; if true { val x = x + 1; … }` 在 `run` 下报 `Cannot access '$x_8' before initialization`（且因 `D59` 退出 0）；实测外层 `val x = 10` 后 `fn(x: i64) -> i64 { return x + 1 }` 误报 `E0212` | `gen.ts` 修复局部同名遮蔽初始化顺序；捕获检查排除闭包自身形参遮蔽名 | **P2** |
 | **`D46`** | 多个基准 `.jni` 仍用 ```` ```jenny ```` 而非 `surface/02` 规定的 ```` ```jenny_decl ````，`B24` 因此多报 7 条 `E0347` | 按 [`project_discipline.md`](../../rules/project_discipline.md) 归入独立基准维护任务统一修正 `.jni` 围栏（不在编译器切片内混改） | **P2（基准维护）** |
@@ -187,22 +187,22 @@
 
 | 编号 | `b6d2c77a` 全套实测结果 | 结论与建议 |
 | :--- | :--- | :--- |
-| **`m2-b`** | ① `val y: i64 = id`（`fn` 进标量位）→ **已报 `E0345`**（原前半问题已随 `R15` `S5` 修复）；<br>② `val k = ge(id)`（无局部类型标注）→ 报 `E0311`；<br>③ `val g: fn(i64) -> i64 = ge(id)`、`val g: fn(i64) -> i64 = ge<fn(i64) -> i64>(id)`、`BoxFn<fn(i64) -> i64> { f: id }`、零捕获闭包 `ge(c)` → **`check` 零诊断，`run --fn main` 通过**；<br>④ 含借用捕获栈闭包 `c = fn[base](…)` 执行 `return ge(c)` → **报 `E0205_STACK_CLOSURE_ESCAPE`** | 现行行为已与 [`next/00`](../../design/specs/next/00_syntax_and_control_flow.md) §6.3–§6.4（`fn` 接口类型为一等类型，含借用捕获时 `IsView` 为真受 `E0205`/`E0203` 约束）完全一致。建议确认关闭 `m2-b`，仅补 2 条回归语料锁定 ① 与 ④（对应 §6 `R5e`） |
+| **`m2-b`** | ① `val y: i64 = id`（`fn` 进标量位）→ **已报 `E0345`**（原前半问题已随 `R15` `S5` 修复）；<br>② `val k = ge(id)`（无局部类型标注）→ 报 `E0311`；<br>③ `val g: fn(i64) -> i64 = ge(id)`、`val g: fn(i64) -> i64 = ge<fn(i64) -> i64>(id)`、`BoxFn<fn(i64) -> i64> { f: id }`、零捕获闭包 `ge(c)` → **`check` 零诊断，`run --fn main` 通过**；<br>④ 含借用捕获栈闭包 `c = fn[base](…)` 执行 `return ge(c)` → **报 `E0205_STACK_CLOSURE_ESCAPE`** | 现行行为已与 [`next/00`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §6.3–§6.4（`fn` 接口类型为一等类型，含借用捕获时 `IsView` 为真受 `E0205`/`E0203` 约束）完全一致。建议确认关闭 `m2-b`，仅补 2 条回归语料锁定 ① 与 ④（对应 §6 `R5e`） |
 
 ### 5.3 B 级规范微缺口（逐项给唯一确定选项，对应 §6 `R5a`–`R5d` 独立拍板）
 
 | 决策号 / 台账项 | 规范位置 | `b6d2c77a` 实测现状 | 唯一推荐裁定选项（无二选一分支） |
 | :--- | :--- | :--- | :--- |
-| **`R5a`：`D64 ②`** | [`core/04`](../../design/specs/core/04_errors_and_effects.md) §4 | ① `fn f() -> i64 ! EA { raise EB.X }` 与 `fn dst() -> i64 ! EB { return src()? }`（`src: ! EA`）均 **`EXIT=0` 零诊断**；<br>② 无 `!` 的 `fn f() -> i64 { raise EA.X }` 与 `{ return src()? }` 同样 **`EXIT=0` 零诊断**；<br>③ 目标为 `! AnyError` 时 `raise EA.X` 与 `src()?` 零诊断 | 在 `core/04` §4 补错误通道相容规则：`raise e` 与 `expr?` 仅允许出现在声明了错误通道 `! E` 的函数/闭包内；源错误类型须与当前返回错误规格相容（单错误类型须 `typeSame` 相同，联合错误须属于成员，`AnyError` 允许任意错误类型擦除进入），违反（含在无 `!` 函数中使用 `raise` / `?`）统一报 `E0345` |
-| **`R5b`：`D70`** | [`next/00`](../../design/specs/next/00_syntax_and_control_flow.md) §2.2、[`core/02`](../../design/specs/core/02_ownership_and_borrowing.md) | 实测 `return a` 之后写 `val x: i64 = true` 报 `E0345`；但 `return a` 之后对已移动的 `v: Vec<i64>` 再写 `consume(own v)` **`EXIT=0` 零诊断**（可达位置同句报 `E0201`） | 明确写入规范：块内语法级终止语句（`next/00` §2.2：`return`/`raise`/`break`/`continue`/返回 `never` 的调用）之后的同层后续语句属静态不可达代码——名字解析与类型检查照常执行（保持 `E36` 全树定型不变式），CFG 所有权与借用状态机不遍历不可达基本块，不新设死代码警告码；`fuzz.ts` 同步避开在终止语句后插入变异算子 |
-| **`R5c`：`m3` / `D54`** | [`next/00`](../../design/specs/next/00_syntax_and_control_flow.md) §3.4、[`next/08`](../../design/specs/next/08_diagnostics_registry.md) | 实测 `return p?.m()` 与 `1 + (p?.m() ?? 0)`（`p: S?`）均报笼统的 `E0348_TYPE_NOT_PROVABLE` | 维持现行 EBNF 与 `next/00` §3.4：可选链 `?.` 仅支持字段访问 `p?.field`，不支持可选链方法调用 `p?.m(...)`；针对 `p?.m(...)` 按 `spec_change_sop.md` 在 `next/08` 登记专用诊断码并附明确 `fix_recipe`（提示改写为 `if p != null { p.m(...) }` 或 `match`），不再落入 `E0348` |
-| **`R5d`：`m4`** | [`next/00`](../../design/specs/next/00_syntax_and_control_flow.md) §5.1、[`core/01`](../../design/specs/core/01_types.md) | 实测裸类型形参 `fn f<T>(x: T)` 内：`if x is some(v)` **已报 `E0345`**，但 `if x is null` 与 `if x == null` 均 **`EXIT=0` 零诊断** | 在 `next/00` §5.1 与 `core/01` 明确：`some(...)` 模式、`null` 模式与 `== null` / `!= null` 判空要求被测表达式的静态类型为可空类型（`U?` 或可空引用 `heap? U` 等），作用于裸类型形参 `T` 或非空类型统一报 `E0345` |
+| **`R5a`：`D64 ②`** | [`core/04`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §4 | ① `fn f() -> i64 ! EA { raise EB.X }` 与 `fn dst() -> i64 ! EB { return src()? }`（`src: ! EA`）均 **`EXIT=0` 零诊断**；<br>② 无 `!` 的 `fn f() -> i64 { raise EA.X }` 与 `{ return src()? }` 同样 **`EXIT=0` 零诊断**；<br>③ 目标为 `! AnyError` 时 `raise EA.X` 与 `src()?` 零诊断 | 在 `core/04` §4 补错误通道相容规则：`raise e` 与 `expr?` 仅允许出现在声明了错误通道 `! E` 的函数/闭包内；源错误类型须与当前返回错误规格相容（单错误类型须 `typeSame` 相同，联合错误须属于成员，`AnyError` 允许任意错误类型擦除进入），违反（含在无 `!` 函数中使用 `raise` / `?`）统一报 `E0345` |
+| **`R5b`：`D70`** | [`next/00`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §2.2、[`core/02`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) | 实测 `return a` 之后写 `val x: i64 = true` 报 `E0345`；但 `return a` 之后对已移动的 `v: Vec<i64>` 再写 `consume(own v)` **`EXIT=0` 零诊断**（可达位置同句报 `E0201`） | 明确写入规范：块内语法级终止语句（`next/00` §2.2：`return`/`raise`/`break`/`continue`/返回 `never` 的调用）之后的同层后续语句属静态不可达代码——名字解析与类型检查照常执行（保持 `E36` 全树定型不变式），CFG 所有权与借用状态机不遍历不可达基本块，不新设死代码警告码；`fuzz.ts` 同步避开在终止语句后插入变异算子 |
+| **`R5c`：`m3` / `D54`** | [`next/00`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §3.4、[`next/08`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) | 实测 `return p?.m()` 与 `1 + (p?.m() ?? 0)`（`p: S?`）均报笼统的 `E0348_TYPE_NOT_PROVABLE` | 维持现行 EBNF 与 `next/00` §3.4：可选链 `?.` 仅支持字段访问 `p?.field`，不支持可选链方法调用 `p?.m(...)`；针对 `p?.m(...)` 按 `spec_change_sop.md` 在 `next/08` 登记专用诊断码并附明确 `fix_recipe`（提示改写为 `if p != null { p.m(...) }` 或 `match`），不再落入 `E0348` |
+| **`R5d`：`m4`** | [`next/00`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §5.1、[`core/01`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) | 实测裸类型形参 `fn f<T>(x: T)` 内：`if x is some(v)` **已报 `E0345`**，但 `if x is null` 与 `if x == null` 均 **`EXIT=0` 零诊断** | 在 `next/00` §5.1 与 `core/01` 明确：`some(...)` 模式、`null` 模式与 `== null` / `!= null` 判空要求被测表达式的静态类型为可空类型（`U?` 或可空引用 `heap? U` 等），作用于裸类型形参 `T` 或非空类型统一报 `E0345` |
 
 ### 5.4 A 级破坏性语言变更（须走独立提案流程，不在本表直接拍板规则）
 
 | 编号 | 规范位置与 `b6d2c77a` 实测 | 为何必须单独立 A 级提案 |
 | :--- | :--- | :--- |
-| **`D61`** | [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §1、§4.3。实测 `demo.a` 的 `.jni`/`.jn` 声明 `pub struct S { x: i64 }`，跨模块 `demo.main` 执行 `S { x: 42 }` 与 `s.x` 均 **`EXIT=0` 零诊断** | ① 若规定无修饰符字段默认模块内私有，现有 `pub struct` 跨模块字段读取与字面量构造将大面积破坏；<br>② 直接牵动 `surface/02` §1“无修饰符声明严禁出现在 `.jni`”（当前 `.jni` 公开结构体字段均未写 `pub`，私有字段在 `.jni` 中如何隐藏或占位需专门设计）；<br>③ 按铁律 3 与 [`spec_change_sop.md`](../../rules/spec_change_sop.md) §3，须单独立提案完成语料/`library/`/`benchmarks/` 影响面实测、`.jni` 语法配合方案、正反例表与独立评审（见 §6 `R5f`） |
+| **`D61`** | [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1、§4.3。实测 `demo.a` 的 `.jni`/`.jn` 声明 `pub struct S { x: i64 }`，跨模块 `demo.main` 执行 `S { x: 42 }` 与 `s.x` 均 **`EXIT=0` 零诊断** | ① 若规定无修饰符字段默认模块内私有，现有 `pub struct` 跨模块字段读取与字面量构造将大面积破坏；<br>② 直接牵动 `surface/02` §1“无修饰符声明严禁出现在 `.jni`”（当前 `.jni` 公开结构体字段均未写 `pub`，私有字段在 `.jni` 中如何隐藏或占位需专门设计）；<br>③ 按铁律 3 与 [`spec_change_sop.md`](../../rules/spec_change_sop.md) §3，须单独立提案完成语料/`library/`/`benchmarks/` 影响面实测、`.jni` 语法配合方案、正反例表与独立评审（见 §6 `R5f`） |
 
 ---
 
@@ -244,7 +244,7 @@
 **B1. `D60` 的推荐裁定与现行规范冲突。**
 
 - 草案建议“跨包模块头重名在装载期拒绝，要求模块根段以包名为前缀”。
-- 现行 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.3 和 [P-13](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5 已定三层机制：源码只写短名、`[dependencies]` 键名做本地别名、类型身份按 `pkg_id` 隔离。P-13 明确允许两个短名都叫 `json` 的包并存。
+- 现行 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.3 和 [P-13](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5 已定三层机制：源码只写短名、`[dependencies]` 键名做本地别名、类型身份按 `pkg_id` 隔离。P-13 明确允许两个短名都叫 `json` 的包并存。
 - 按规范，正确方向是台账里的另一选项：键里加 `pkg_id`，`import` 在本包依赖键名空间内解析。所以这是编译器没实现条文，不是规范空白。
 - 位置引用有误：模块路径在 §4.2，不是 §2。
 
@@ -343,7 +343,7 @@
 
 | 编号 | 处理方式 | 修订位置 |
 | :-- | :-- | :-- |
-| **B1** | 撤回“跨包模块头重名报错/要求根段以包名为前缀”的错误建议；明确 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5 已规定源码短名、`[dependencies]` 本地键别名与 `pkg_id` 隔离，`D60` 移入编译器实现修复包（同包重名报错 + 跨包 `import` 按本包依赖键空间解析 + `DeclKey` 并入 `pkg_id`），修正节号引用为 §4.2–§4.3 | §2 `L-Spec-2`/`L-Spec-3`/`L-Spec-4`、§5.1 `D60` |
+| **B1** | 撤回“跨包模块头重名报错/要求根段以包名为前缀”的错误建议；明确 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5 已规定源码短名、`[dependencies]` 本地键别名与 `pkg_id` 隔离，`D60` 移入编译器实现修复包（同包重名报错 + 跨包 `import` 按本包依赖键空间解析 + `DeclKey` 并入 `pkg_id`），修正节号引用为 §4.2–§4.3 | §2 `L-Spec-2`/`L-Spec-3`/`L-Spec-4`、§5.1 `D60` |
 | **B2** | 撤回在决策单一行拍板结构体字段可见性的做法；将 `D61` 移入独立 §5.4（A 级破坏性语言变更），说明其对现有 `pub struct` 跨模块读写/构造及 `surface/02` §1（`.jni` 禁无修饰符声明）的直接冲击，要求单独立提案评审，修正节号引用为 `surface/02` §1、§4.3 | §2 `L-Spec-2`/`L-Spec-4`、§5.4 `D61`、§6 `R5f` |
 | **B3** | 将原捆绑的 `R5` 拆分为四类：`D60`/`D63`/`D64 ①` 归入 §5.1 已有条文编译器修复；`m2-b` 实测确认归入 §5.2（`R5e`）；`D64 ②`/`D70`/`m3`(`D54`)/`m4` 归入 §5.3 B 级微缺口并拆为 `R5a`–`R5d` 单选（删去 `D70` 中的“或”，统一 `D64` 复用 `E0345` 并删去 §2“缺专用诊断码”的自相矛盾表述）；`D61` 归入 §5.4 A 级提案（`R5f`） | §2 `L-Spec-4`、§5.1～§5.4、§6 `R5a`–`R5f` |
 | **M1** | 在 `b6d2c77a` 上对全部未关闭项逐条实测并附入 §5 各表：修正过时的 `m2-b`（`val y: i64 = id` 已报 `E0345`；带类型标注的 `ge(id)` 接受且运行通过；借用捕获闭包逃逸报 `E0205`），同时补测出 `D64 ②` 在无 `!` 函数内 `raise`/`?` 亦零诊断、`m4` 在裸 `T` 上 `is some(v)` 已报 `E0345` 而 `is null`/`== null` 零诊断等精确现状 | 卷首基线、§5.1～§5.4 全表 |
@@ -375,7 +375,7 @@
 **N1. `R5a` 的措辞会误伤可空传播。**
 
 - §5.3 写的是“`raise e` 与 `expr?` 仅允许出现在声明了错误通道 `! E` 的函数 / 闭包内”，违反报 `E0345`。
-- 现行 [`core/04`](../../design/specs/core/04_errors_and_effects.md) §4 的 `expr?` 有两种：对 `T ! E` 传播错误；对 `T?` 在 `null` 时以当前函数返回类型的 `null` 提前返回。
+- 现行 [`core/04`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §4 的 `expr?` 有两种：对 `T ! E` 传播错误；对 `T?` 在 `null` 时以当前函数返回类型的 `null` 提前返回。
 - 实测 `fn n(p: i64?) -> i64? { val v: i64 = p?; return v + 1 }` 今天接受（零诊断），按条文是合法的。照 `R5a` 的字面，这个函数没有 `!`，会被拒绝。
 - 改法：把规则限定为“作用于 `T ! E` 的 `expr?`”。可空传播的 `?` 是否要求当前函数返回可空类型，本次没有实测，建议在 `R5a` 落规范时一并核对，条文缺的话另行登记。
 - 其余部分与实测一致：无 `!` 的函数里 `raise EA.X` 和 `return src()?`（`src` 是 `! EA`）今天都是零诊断。

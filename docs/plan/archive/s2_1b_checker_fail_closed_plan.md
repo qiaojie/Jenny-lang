@@ -294,7 +294,7 @@
 | 11-03 | 字典传递采用 B-α 方案 | 同上 §14 |
 | 11-05 | b-3 待裁定项（经 antigravity 讨论拍板） | [待裁定项](../../tests/2026-11-04_s2_1b_3_rulings_needed.md) |
 | 11-06 | 五项结构裁定，开 R15；验收不退回、问题记台账 | [不收敛报告](../../tests/2026-11-05_s2_1b_3_convergence_report.md) §9；R15 台账卷首 |
-| 11-06 | P-25 拍板（v2.2） | [P-25](../../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) |
+| 11-06 | P-25 拍板（v2.2） | [P-25](../../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) |
 | 11-10 | D43、D47、D49 ①、D51、D55（名字解析的几处条文） | [R15 台账](../../tests/2026-11-06_r15_deferred_issues.md) 对应各行 |
 | 11-10 | D48 按结构方案做（`ModulePaths`）；D56 类型身份按声明，`canonChain` 判为补丁不保留；D56 设计 §10 五项按验收线意见裁定 | [b-4 报告](../../tests/2026-11-10_s2_1b_4_acceptance.md) §7.3、§10、§11.4；D56 设计 §10 |
 | 11-10 | b-4 合回 `develop`，开 b-5 | 本计划 S2.1b-5 一节 |

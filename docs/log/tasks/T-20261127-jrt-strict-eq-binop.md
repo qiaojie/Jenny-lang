@@ -11,27 +11,27 @@
 
 ### 0.1 现行规范依据（逐条引证，不改规范）
 
-1. **[`core/01 §1`](../../design/specs/core/01_types.md)（标量类型与转换铁律）**：
+1. **[`core/01 §1`](../../design/archive/v0.2-working-specs/specs/core/01_types.md)（标量类型与转换铁律）**：
    - “同符号无损拓宽自动完成（`u8→u16→…`、`i8→…→i64`、`f32→f64`）；”
    - “窄化、浮点转整、跨符号转换**必须显式** `.as<T>()`（或带检查的 `.try_as<T>()?`）；两者的结果规则见 §1.3；”
    - “布尔/字符：`bool` 1B；`char` 4B（Unicode 标量值）”（与整数、浮点互为独立标量族，无隐式互转）。
-2. **[`core/01 §1.1`](../../design/specs/core/01_types.md)（字面量定型，G-41 后）**：
+2. **[`core/01 §1.1`](../../design/archive/v0.2-working-specs/specs/core/01_types.md)（字面量定型，G-41 后）**：
    - 第 1 条约束来源 ⑦：“`match` 模式取被匹配值的类型”；
    - 第 2 条：“对于比较运算（`==`, `!=`, `<`, `<=`, `>`, `>=`），外层期望类型为 `bool`，不向操作数传播数值类型——操作数类型先由另一侧已定型操作数（或对侧对应分量 / 元素）提供（对侧定向优先于自然型，越界只报 `E0313`）；两侧均无约束时按下方‘自然型兜底’款定型”；
    - 第 4 条：“浮点字面量只能定型为浮点类型，出现在整数上下文报 `E0313`；整数字面量可定型为浮点类型，前提是其值能被目标类型**精确表示**（`val x: f64 = 3`），否则报 `E0313`”。
-3. **[`core/01 §1.3`](../../design/specs/core/01_types.md)（算术与转换故障语义）**：
+3. **[`core/01 §1.3`](../../design/archive/v0.2-working-specs/specs/core/01_types.md)（算术与转换故障语义）**：
    - 整数运算按补码定宽检查溢出（`INTEGER_OVERFLOW`）与除零（`DIVIDE_BY_ZERO`）；浮点按 IEEE 754 不产生故障；显式转换走 `.as<T>()` / `.try_as<T>()`。
-4. **[`core/01 §1.4`](../../design/specs/core/01_types.md)（类型兼容）**：
+4. **[`core/01 §1.4`](../../design/archive/v0.2-working-specs/specs/core/01_types.md)（类型兼容）**：
    - 第 1 条：“算术、位与比较运算的两侧须有公共无损拓宽类型（移位量除外，定义了 `@operator` 的类型按其签名）”。
    - 第 3 条：“`bool` 字面量只兼容 `bool`；整数字面量只兼容整数与浮点（范围与精度归 `E0313`）；字符串字面量兼容 `literal`/`str`/`String`……字面量不进引用类型位；类型集约束形参 `T` 上的字面量对每个候选逐个按本条判，全部成立才接受”。
    - 第 5 条：“`jrt`（JavaScript 参考执行）是参考执行的裁判，不是检查器漏报的运行期兜底：检查器接受的程序 `jrt` 可证其运行时形态”。
 5. **模式字面量与向下转型规则来源（响应第 0 步核对补充 #1，非 `next/00 §5.1` 原文摘录）**：
-   - 依据 [`core/01 §1.1`](../../design/specs/core/01_types.md) 约束来源 ⑦（“`match` 模式取被匹配值的类型”）与第 4 条（浮点进整数位 / 越界 / 不能精确表示 → `E0313`）；
-   - 依据 [`core/01 §1.4`](../../design/specs/core/01_types.md) 第 3 条（`bool` / 整数 / 浮点 / `char` / 字符串字面量兼容规则与类型集逐候选判定）；
-   - 依据 [`next/01 §2.3`](../../design/specs/next/01_traits_and_generics.md) 向下转型三条校验 ②③（`dyn` 上向下转型只有 `Concrete(v)` 一种写法，不接受记录形态或限定变体）；
+   - 依据 [`core/01 §1.1`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) 约束来源 ⑦（“`match` 模式取被匹配值的类型”）与第 4 条（浮点进整数位 / 越界 / 不能精确表示 → `E0313`）；
+   - 依据 [`core/01 §1.4`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) 第 3 条（`bool` / 整数 / 浮点 / `char` / 字符串字面量兼容规则与类型集逐候选判定）；
+   - 依据 [`next/01 §2.3`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 向下转型三条校验 ②③（`dyn` 上向下转型只有 `Concrete(v)` 一种写法，不接受记录形态或限定变体）；
    - 依据用户决策 **Q1 = A**（决策单 [`T-20261127-jrt-strict-eq-binop_Q1.md`](../../orchestrator/batches/B-20261127-jrt-strict/decisions/T-20261127-jrt-strict-eq-binop_Q1.md)）。
    - （注：下表 3 中“`T ! E` 不能用裸字面量模式匹配”与“`dyn` / `[]u8` 拒绝字面量模式”是由上述条款与 `jrt` `matchAt` 语义推导出的结论，不是 `next/00 §5.1` 原文。）
-6. **[`next/01 §1.2`](../../design/specs/next/01_traits_and_generics.md)（`Eq`/`Ord`/`Hash`/`Default` 矩阵与指针 `==` 总则）**：
+6. **[`next/01 §1.2`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)（`Eq`/`Ord`/`Hash`/`Default` 矩阵与指针 `==` 总则）**：
    - 10 个整数标量、`bool`、`char` 各自独立满足 `Eq`/`Ord`（`pub fn eq(self, other: Self) -> bool`、`pub fn cmp(self, other: Self) -> Ordering`），`char` 仅与 `char` 按 Unicode 码点比较，不与整数跨族比较；
    - 浮点数 `f32`/`f64` 支持表达式层 IEEE 754 `==`/`!=`/`<`/`<=`/`>`/`>=` 与 `.total_cmp(self, other: Self) -> Ordering`；
    - `T?` 允许与 `null` 比较；弱柄 `handle T`、`arena` 族按 C15 规范化仅与同族或 `null` 判等，与值类型混写 `==`/`!=` 报 `E0345`；

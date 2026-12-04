@@ -303,8 +303,8 @@
 | **FC-8** | `compiler/src/sema/check.ts:209-211`（`pairClean` 守卫）、`compiler/src/frontend/blueprint_signature.ts:113-118` | **根本** | 语法损坏文件由现有 `pairClean` 守住（`E0114-N13`）；多段 `Self.A.B` 展开首跳并保留尾段，不建平行引擎、按失败关闭处理 |
 
 规范同步落点（均属**根本**）：
-- [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §1（L23、L27）
-- [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) `E0114` 行（L52）；`diag-sync` 幂等，`compiler/src/diagnostics/registry.gen.ts` 无需变更，`diag-check` 通过。
+- [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1（L23、L27）
+- [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0114` 行（L52）；`diag-sync` 幂等，`compiler/src/diagnostics/registry.gen.ts` 无需变更，`diag-check` 通过。
 
 ### 8.3 G2 先红记录与新增语料清单
 

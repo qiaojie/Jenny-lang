@@ -34,12 +34,12 @@
 - **结论：** `tools/formal_check.ts` 与 `tools/preflight.ts` 对第二个 TLA+ 模型及第二个向量**完全就绪、零缺陷**，无需修改 `tools/` 任何文件。
 
 - **必读规范逐卷对标核查（核对 `HEAD`）：**
-  - [`next/03_gc_and_managed_heap.md`](../../design/specs/next/03_gc_and_managed_heap.md) §6.2–§6.4（标记、白集合冻结 `W`、先失效弱项、拆边指向存活对象精确 `rc--` 一次、原生 teardown、逐对象提交、复位 `MARKED` 与 `in_finalizer`）、§11（终结规则与钩子禁令 `E0213`）、§12（域结束第 1～7 步协议、三层续点、首次故障续做与二次故障升格 `FAULT_DURING_TEARDOWN`、第 3/4/6/7 步不运行用户代码、`W2-1` 单线程触发点）、§13.1–§13.5（`gc_policy = cyclic | rc_only` 在 Debug / Release 下第 2.2 与第 5 步分流、`W0308` 跨界强环、`GC_CYCLE_LEAK_DETECTED`、Release `A10` 受控例外）；
-  - [`next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md) §2.2、§2.2.1（句柄表 `Destroying → Drained` 两阶段协议第 1～6 条：`Deferred` 纳入工作集且不重复 `gen++`、`Destroying` 期间 guard 归还只减计数不触发析构、借用计数非零防御跳过定局并记 `HANDLE_DESTROY_WITH_LIVE_GUARD`、钩子内级联主柄析构对已处理项静默忽略、表头保留至第 7 步、`gc ↔ handle(own)` 跨界强环兜底）；
+  - [`next/03_gc_and_managed_heap.md`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §6.2–§6.4（标记、白集合冻结 `W`、先失效弱项、拆边指向存活对象精确 `rc--` 一次、原生 teardown、逐对象提交、复位 `MARKED` 与 `in_finalizer`）、§11（终结规则与钩子禁令 `E0213`）、§12（域结束第 1～7 步协议、三层续点、首次故障续做与二次故障升格 `FAULT_DURING_TEARDOWN`、第 3/4/6/7 步不运行用户代码、`W2-1` 单线程触发点）、§13.1–§13.5（`gc_policy = cyclic | rc_only` 在 Debug / Release 下第 2.2 与第 5 步分流、`W0308` 跨界强环、`GC_CYCLE_LEAK_DETECTED`、Release `A10` 受控例外）；
+  - [`next/05_handle_and_runtime_borrow.md`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §2.2、§2.2.1（句柄表 `Destroying → Drained` 两阶段协议第 1～6 条：`Deferred` 纳入工作集且不重复 `gen++`、`Destroying` 期间 guard 归还只减计数不触发析构、借用计数非零防御跳过定局并记 `HANDLE_DESTROY_WITH_LIVE_GUARD`、钩子内级联主柄析构对已处理项静默忽略、表头保留至第 7 步、`gc ↔ handle(own)` 跨界强环兜底）；
   - [`runtime/04_gc_dual_mode_engine_rt.md`](../../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §1、§3、§4（双模式裁剪表、清扫三阶段、域退出 7 步）；
-  - [`next/02_concurrency_and_fiber.md`](../../design/specs/next/02_concurrency_and_fiber.md) §11.3（第 4 步拆除中再次故障升格、第 6 步三层续点、第 7 步正常结束转故障拆除）；
-  - [`core/04_errors_and_effects.md`](../../design/specs/core/04_errors_and_effects.md) §7.5–§7.6（`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS`、`HANDLE_POOL_DESTROYING`、`HANDLE_DESTROY_WITH_LIVE_GUARD`、`GC_CYCLE_LEAK_DETECTED` 故障定义与拆除中归级）；
-  - [`core/00_memory_model.md`](../../design/specs/core/00_memory_model.md) `A11` / `A13` / `A16` 与 [`core/05_storage_classes.md`](../../design/specs/core/05_storage_classes.md) §7–§9 第 14 行；
+  - [`next/02_concurrency_and_fiber.md`](../../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §11.3（第 4 步拆除中再次故障升格、第 6 步三层续点、第 7 步正常结束转故障拆除）；
+  - [`core/04_errors_and_effects.md`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §7.5–§7.6（`FAULT_DURING_TEARDOWN`、`DOMAIN_SEALED_ACCESS`、`HANDLE_POOL_DESTROYING`、`HANDLE_DESTROY_WITH_LIVE_GUARD`、`GC_CYCLE_LEAK_DETECTED` 故障定义与拆除中归级）；
+  - [`core/00_memory_model.md`](../../design/archive/v0.2-working-specs/specs/core/00_memory_model.md) `A11` / `A13` / `A16` 与 [`core/05_storage_classes.md`](../../design/archive/v0.2-working-specs/specs/core/05_storage_classes.md) §7–§9 第 14 行；
   - [`35_k0_axiom_examples.md`](../../design/specs/tests/35_k0_axiom_examples.md) §4 `A13-R` 表（`M5` 8 条：`R2, R3, R5, R6, R7, R9, R10, R11`；`M6` 5 条：`R1, R4, R8, R12, R13`）；
   - 背景论证核对：[`k7_teardown_continuation_draft.md`](../../design/memory/draft/k7_teardown_continuation_draft.md) §2、§4–§6（已落地至上述现行规范，用于确认 `A13-R` 表所指 “K7 §5 逐对象提交” 的精确细节）。
 
@@ -185,7 +185,7 @@
 ### 0.5 核对已知措辞差异：`next/03 §6.4` vs `runtime/04 §3.2` 的置 `DEAD` 时机
 
 **差异定位：**
-- [`next/03 §6.4`](../../design/specs/next/03_gc_and_managed_heap.md#L460-L473)（主规范）与 [`K7 §5.2`](../../design/memory/draft/k7_teardown_continuation_draft.md#L130-L139) 将“置 `DEAD` 并进待归还队列”写在**清扫第 6 步**（逐对象完成拆边与原生 teardown 之后提交）；
+- [`next/03 §6.4`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md#L460-L473)（主规范）与 [`K7 §5.2`](../../design/memory/draft/k7_teardown_continuation_draft.md#L130-L139) 将“置 `DEAD` 并进待归还队列”写在**清扫第 6 步**（逐对象完成拆边与原生 teardown 之后提交）；
 - [`runtime/04 §3.2`](../../design/specs/runtime/04_gc_dual_mode_engine_rt.md#L73-L76)（草案 v2）将“将 `W` 统一置 `JN_GC_FLAG_DEAD`”写在**清扫第 1 阶段**（与弱侧表项失效同批，与 `core/05 §7` 第 4 行“析构开始即置 `DEAD`，此后对象退出追踪集合与一切计数操作”呼应）。
 
 **核对结论（按第 0 步核对补充修订）：对本模型全部安全不变量（尤其 `Inv_SweepClean`、`Inv_NoDoubleRelease`）均无影响；但对导出向量有影响——若在清扫中途和 `Fatal` 终态导出 `gcDead`，会倒逼 `S2.7` 在 `next/03 §6.4` 与 `runtime/04 §3.2` 之间二选一。因此已将逐步观测与 `Fatal` 终态改为“逐对象提交”公开口径 `gcCommitted`（已入 `pendingFree`/`freedObjs`）与 `gcTeardownCounts`，仅在两种读法严格一致的非 `Fatal` 清扫结束检查点（`sweepCleanDeadObjs`）与 `Done` 终态断言 `gcDead`（`Fatal` 终态 `gcDead: null`），从而保持零耦合且无需停单 `NEED_HUMAN`。** 理由如下：

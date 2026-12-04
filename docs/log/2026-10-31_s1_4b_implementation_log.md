@@ -9,18 +9,18 @@
 ## 1. 子切片 `S1.4b-1`（`T-1` + `T-5` + `G-22`）
 
 ### 1.1 规范回填
-1. **[`docs/design/specs/core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.3（`T-1` / `G-23`）**：
+1. **[`docs/design/specs/core/04_errors_and_effects.md`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §5.3（`T-1` / `G-23`）**：
    - 回填 `BoundsProver` 规则 A（列出序列 `s ∈ S` 在围栏内只读冻结，元素写 `s[i] = v` 不改长度放行，结构修改与 `mut`/`own` 出借、整绑定覆写、`drop` 报 `E0202_VIEW_INVALIDATION`）；
    - 回填规则 B（`K1`～`K5` 封闭失效规则表：赋值/重绑、分支合流、循环回写、序列结构修改、以及 `K5` 闭包捕获可变变量在**闭包构造点**与**调用点**双杀 + 未知可调用值保守失效）；
    - 回填规则 C（循环单调步进引理：`i += C (C >= 0)` 仅作废上界边、保留入口下界，`i -= C` 等非单调写全杀）。
-2. **[`docs/design/specs/core/01_types.md`](../design/specs/core/01_types.md) §1.1（`T-5`）**：
+2. **[`docs/design/specs/core/01_types.md`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1（`T-5`）**：
    - 回填同质二元算术/位运算（`+`、`-`、`*`、`/`、`%`、`&`、`|`、`^`）与移位运算（`<<`、`>>`）的期望类型自顶向下下传规则；
    - 回填移位运算右操作数为编译期整数字面量且左操作数目标类型 `T` 已知时的位宽范围检查 $0 \le b < \text{bitwidth}(T)$，越界报 `E0313_LITERAL_OUT_OF_RANGE`。
-3. **[`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §1.1（`T-5` / `G-16`）**：
+3. **[`docs/design/specs/next/01_traits_and_generics.md`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.1（`T-5` / `G-16`）**：
    - 回填 `trait` 内 `type Name` 关联类型声明、`impl Trait for T` 内 `type Name = ConcreteType` 绑定（缺失报 `E0511_IMPL_TRAIT_METHOD_MISSING`）、以及 `Self.Name` / `T.Name` 关联类型投影归一规则。
-4. **[`docs/design/specs/next/04_arena.md`](../design/specs/next/04_arena.md) §0.1 #43、§6.5（`T-5` / `G-13`）**：
+4. **[`docs/design/specs/next/04_arena.md`](../design/archive/v0.2-working-specs/specs/next/04_arena.md) §0.1 #43、§6.5（`T-5` / `G-13`）**：
    - 将 `new arena(a) str { s }` 统一改写为 `a.alloc_str(s)`，消解与 `core/01 §1.2`（`str` 不可构造 `E0315`）的跨卷冲突（`spec_audit.ts` D3 从 8 降至 7）。
-5. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §6 与 [`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)（`G-22`）**：
+5. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §6 与 [`docs/design/specs/next/08_diagnostics_registry.md`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)（`G-22`）**：
    - 正式退役 `E0905`（`E0905_TEST_LITERAL_OVERFITTING` 入 §3 退役名），反硬编码审计职责移交构建与合入流水线 Code Review；同步更新双语介绍文章。
 
 ### 1.2 编译器与语料落地
@@ -43,15 +43,15 @@
 ## 2. 子切片 `S1.4b-2`（`T-3`：包/模块装载器核心、`[modules]` 可见性、`pub import` 与跨模块 `FlowImpl`）
 
 ### 2.1 规范回填
-1. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §4、附录 A（`P-13`）**：
+1. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4、附录 A（`P-13`）**：
    - 确立 `Tapestry.toml` 为唯一包根标识，从入口文件所在目录向上搜索 `Tapestry.toml`，未找到时进入“无清单单文件模式”（本地跨文件 `import` 报 `E0504_UNEXPORTED_MODULE`）；
    - 确立包身份唯一性（`pkg_id`：路径包取 `path:<canonical_abs_dir>`，版本包取 `<name>@<version>`），所有包均可声明 `[package]`，`pkg` 可见性与 `E0513` 孤儿规则一律按 `pkg_id` 判定；
    - 定义 `[modules]` 显式模块表与模块级可见性（根模块默认 `vis = "pub"`，子模块默认 `vis = "pkg"`，可由 `[modules]` 显式覆写为 `"pub"` 或 `"pkg"`）；
    - 定义 `pub import` 门面重导出与结构体/枚举/错误的伴随 `impl` 块及变体可见性；
    - 定义 `.jni` + `.jn` + `.jnsum` 三平面契约与跨模块 `FlowImpl` / `EffectSummary` 传递规则。
-2. **[`docs/design/specs/core/03_views_and_origin.md`](../design/specs/core/03_views_and_origin.md) §3.6 & [`docs/design/specs/core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.1**：
+2. **[`docs/design/specs/core/03_views_and_origin.md`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) §3.6 & [`docs/design/specs/core/04_errors_and_effects.md`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §5.1**：
    - 回填跨模块 `FlowImpl` 按模块依赖 DAG 拓扑逆序推导注入，纯 `.jni` 蓝图回退 `FlowContract` 并触发 `"此处使用签名契约"` 诊断注明。
-3. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)**：
+3. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)**：
    - 将 `E0514` 更名为 `E0514_INVALID_PACKAGE_MANIFEST`（原名 `E0514_PKG_TABLE_IN_NON_ROOT_MANIFEST` 移入 §3 退役别名）。
 
 ### 2.2 编译器与语料落地
@@ -77,13 +77,13 @@
    - 将 v2.0 时代的 `library/std/`（含 `borrowed`、`&mut`、`effects [...]` 等失效语法）整体 `git mv` 归档至 [`library/archive/v2.0_std/`](../../library/archive/v2.0_std/)；
    - 按 [`library/std/CHECKLIST.md`](../../library/std/CHECKLIST.md) 四阶闭环重建 Stage 1 最小 `library/std/`：包清单 [`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)、根门面 [`mod.jni`](../../library/std/mod.jni) / [`mod.jn`](../../library/std/mod.jn)，以及 5 个效果承载子模块（`io`、`fs`、`net`、`env`、`process`）+ 1 个纯模块（`math`）的配对 `.jni` + `.jn` 与 `jenny_test` 验收块；
    - 7 个模块经 `node compiler/src/jenny.ts check` 与 `node compiler/src/jenny.ts run` 全部零诊断通过，6 组 `jenny_test` 全部通过。
-2. **[`docs/design/specs/surface/03_stdlib_surface.md`](../design/specs/surface/03_stdlib_surface.md) §2、§4、§6（`T-4` / `G-24`）**：
+2. **[`docs/design/specs/surface/03_stdlib_surface.md`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md) §2、§4、§6（`T-4` / `G-24`）**：
    - 补齐 `Vec<T>` 的 `is_empty(self) -> bool`、`clear(mut self)`、`reserve(mut self, additional: i64)`、`truncate(mut self, len: i64)`、`insert(mut self, index: i64, own val: T)`、`remove(mut self, index: i64) -> T`；
    - 补齐 `String` 的 `is_empty(self) -> bool`、`clear(mut self)`，以及 `str` / `literal` / `[]T` 的 `is_empty(self) -> bool`；
    - 新增 §6 规定 Stage 1 最小 `std` 模块表与未知成员/方法访问诊断规则（`E0339_UNKNOWN_MEMBER_OR_METHOD`）。
-3. **[`docs/design/specs/core/03_views_and_origin.md`](../design/specs/core/03_views_and_origin.md) §3.1 & [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §2.1**：
+3. **[`docs/design/specs/core/03_views_and_origin.md`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) §3.1 & [`docs/design/specs/next/01_traits_and_generics.md`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.1**：
    - 回填栈上 `dyn Trait` / `mut dyn Trait` 全部 7 类语法擦除落点（`val`/`var` 初始化、赋值右值 `=`、调用实参、函数/闭包返回、结构体字段初始化、枚举/错误变体载荷、元组/定长数组元素）的 `E0512`、`E0106`、`E0202` 与 `Origin` 规则。
-4. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)**：
+4. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)**：
    - 登记现行错误码 `E0339`（`E0339_UNKNOWN_MEMBER_OR_METHOD`）并运行 `diag-sync`。
 
 ### 3.2 编译器与语料落地
@@ -108,15 +108,15 @@
 ## 4. 子切片 `S1.4b-4`（`T-2`：全包 `allow_effects`、跨包双重门禁与 `[ffi]` 强制登记 `E0505`）
 
 ### 4.1 规范回填
-1. **[`docs/design/specs/core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.1–§5.2（`T-2` / `G-14` / `G-20` / `G-26`）**：
+1. **[`docs/design/specs/core/04_errors_and_effects.md`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §5.1–§5.2（`T-2` / `G-14` / `G-20` / `G-26`）**：
    - 统一全包 `[package] allow_effects` 自身能力上界（所有包——无论是应用根包还是被依赖库包——均声明自身 `[package] allow_effects`，缺省为空集 `[]`；库包单独执行 `jenny check` 时直接对照自身上界验证，彻底解除 `G-26` 死锁）；
    - 回填跨包调用双重门禁（Gate 1 依赖边配额 $\text{Effects}(g) \cap \text{CAP\_TAGS} \subseteq P.\text{dependencies}[D].\text{allow\_effects}$ + Gate 2 调用方自身上界 $\text{Effects}(f) \cap \text{CAP\_TAGS} \subseteq P.\text{package}.\text{allow\_effects}$）、传递依赖 `A -> B -> C` 逐跳授权，以及高阶回调闭包效果归属构造点规则；
    - 回填 Stage 1 最小 `std` 5+1 子模块能力映射表（`std.io -> IO`、`std.fs -> FileSystem`、`std.net -> Net`、`std.env -> Env`、`std.process -> Process`、`std.math -> ∅`）；
    - 回填 `import c "<header>" as <alias>` 与 `Tapestry.toml` `[ffi]` 表的强制核对规则（缺登记或头文件不匹配报 `E0505_UNDECLARED_FFI_IMPORT`，悬空未使用 `[ffi]` 条目报 `E0514_INVALID_PACKAGE_MANIFEST`），并明确 `[ffi].<alias>.effects` 声明的非 `Unsafe` 能力标签**不受 `mask [Unsafe]` 消解**。
-2. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/specs/surface/02_modules_and_blueprint.md) §4.3、附录 A & [`docs/design/specs/next/01_traits_and_generics.md`](../design/specs/next/01_traits_and_generics.md) §1.4**：
+2. **[`docs/design/specs/surface/02_modules_and_blueprint.md`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.3、附录 A & [`docs/design/specs/next/01_traits_and_generics.md`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.4**：
    - 在 `surface/02 §4.3` 与附录 A 补齐 `[ffi]` 表规则、`E0505` 校验与跨包双重门禁公式；
    - 在 `next/01 §1.4` 明确 `E0506_IMPL_EFFECT_EXCEEDS_TRAIT` 读取 Trait 定义包自身的 `[package] allow_effects`。
-3. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md)**：
+3. **[`docs/design/specs/next/08_diagnostics_registry.md`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)**：
    - 将 `E0505`（`E0505_UNDECLARED_FFI_IMPORT`）由 `预留` 升格为 `现行` 并运行 `diag-sync`。
 
 ### 4.2 编译器与语料落地

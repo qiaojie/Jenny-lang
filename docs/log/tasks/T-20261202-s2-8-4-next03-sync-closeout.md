@@ -103,8 +103,8 @@
 
 | 文件 | 角色与改动概要 |
 | :--- | :--- |
-| [`docs/design/specs/next/03_gc_and_managed_heap.md`](../../design/specs/next/03_gc_and_managed_heap.md) | 清理全部 5 处 `D5` 触发行（L7/L170/L348/L763/L765）与卷首/章节滞后注记（L3/L5/L6/L12/L20/L53/L431/L490/L619）、L219 澄清 `03/F-6` 控制块清零措辞、L643 修正 §10 场景 4 `gc dyn` retain 措辞、L768/L782/L783 补齐附录 B #13/#14 行内已关闭注记；将 §8.4 段#1（L544–L563）脱糖伪代码由 `jenny fragment` 改为 `text` 块，达成 **`D1=D2=D3=D3f=D5=0`**（成熟度维持“候选（同步单线程主体已于 Wave 2 闭环验收，完整升格留 v0.4）”）。 |
-| [`docs/design/specs/README.md`](../../design/specs/README.md) | 仅更新 §2 `next/03` 行（L53）：去掉废止的“对象头 `root_rc`、写屏障 / 推演结论‘不通过’”，准确描述为“统一 RC + 影子帧/复合根后备追踪、隐式守卫 `KA`/`KB`、两遍清扫与 `gc_policy`”及“候选（同步单线程主体已完成，完整升格留 `v0.4`）”。 |
+| [`docs/design/specs/next/03_gc_and_managed_heap.md`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) | 清理全部 5 处 `D5` 触发行（L7/L170/L348/L763/L765）与卷首/章节滞后注记（L3/L5/L6/L12/L20/L53/L431/L490/L619）、L219 澄清 `03/F-6` 控制块清零措辞、L643 修正 §10 场景 4 `gc dyn` retain 措辞、L768/L782/L783 补齐附录 B #13/#14 行内已关闭注记；将 §8.4 段#1（L544–L563）脱糖伪代码由 `jenny fragment` 改为 `text` 块，达成 **`D1=D2=D3=D3f=D5=0`**（成熟度维持“候选（同步单线程主体已于 Wave 2 闭环验收，完整升格留 v0.4）”）。 |
+| [`docs/design/specs/README.md`](../../design/archive/v0.2-working-specs/specs/README.md) | 仅更新 §2 `next/03` 行（L53）：去掉废止的“对象头 `root_rc`、写屏障 / 推演结论‘不通过’”，准确描述为“统一 RC + 影子帧/复合根后备追踪、隐式守卫 `KA`/`KB`、两遍清扫与 `gc_policy`”及“候选（同步单线程主体已完成，完整升格留 `v0.4`）”。 |
 | [`docs/design/specs/tests/defect_ledger.md`](../../design/specs/tests/defect_ledger.md) | 同步更新 §A.4（`03/F-6`–`F-9` → 已修）、§C.1（`#6` → 已修）及 §C.5（`next/03 附录 B` #5/#6/#8/#9/#13/#14 指针状态与 `next/03` 附录 B 对齐）。 |
 | [`compiler/tools/spec_audit.ts`](../../../compiler/tools/spec_audit.ts) | `ZERO_DEBT_VOLUMES` 追加 `"docs/design/specs/next/03_gc_and_managed_heap.md"`，四卷（`next/07`/`05`/`04`/`03`）全部纳入硬门禁锁死。 |
 | [`compiler/tests/surface/spec_audit_tests.ts`](../../../compiler/tests/surface/spec_audit_tests.ts) | 真实仓库零债自检用例追加断言 `next/03` 受控五维全 `0`（与 `next/07`/`05`/`04` 并列四卷全检）。 |
@@ -247,8 +247,8 @@
 | 核对补充项 | 落地位置与结果 |
 | :--- | :--- |
 | 1. `MEMORY_CODES` 维持不变并修正口径表述 | 维持 `compiler/src/backend/js/corpus.ts:167` 不变；已在本文 §0.1 第 4 点与“需留意事项”写明 `E0310` 已在 `MEMORY_CODES` 中、`MEMORY_CODES` 不以“是否为绕检码”划分。 |
-| 2. `next/03` §8.4 段#1 仅写 `text` + 块前加半句说明；段#0 不动 | [`next/03` L542–L563](../../design/specs/next/03_gc_and_managed_heap.md#L542-L563)：块前加“（以下为编译器内部降级伪代码，`__` 前缀原语非用户可写）”，围栏头改 ```` ```text ````；段#0（L411 `DomNode`）保持 ```` ```jenny ```` 不动。 |
-| 3. `next/03` L219 措辞澄清 + `defect_ledger.md` §C.5 只同步状态格 | [`next/03` L219](../../design/specs/next/03_gc_and_managed_heap.md#L219) 澄清控制块清零；[`defect_ledger.md` L468–L477](../../design/specs/tests/defect_ledger.md#L468-L477) 保留编号与优先级前缀，第 13 条写 `L（已关闭：K4，首版不放宽，§8.5）`，第 14 条写 `P2a（已关闭：§7 规则 5 与 L515）`。 |
+| 2. `next/03` §8.4 段#1 仅写 `text` + 块前加半句说明；段#0 不动 | [`next/03` L542–L563](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md#L542-L563)：块前加“（以下为编译器内部降级伪代码，`__` 前缀原语非用户可写）”，围栏头改 ```` ```text ````；段#0（L411 `DomNode`）保持 ```` ```jenny ```` 不动。 |
+| 3. `next/03` L219 措辞澄清 + `defect_ledger.md` §C.5 只同步状态格 | [`next/03` L219](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md#L219) 澄清控制块清零；[`defect_ledger.md` L468–L477](../../design/specs/tests/defect_ledger.md#L468-L477) 保留编号与优先级前缀，第 13 条写 `L（已关闭：K4，首版不放宽，§8.5）`，第 14 条写 `P2a（已关闭：§7 规则 5 与 L515）`。 |
 | 4. `G-05` 区分“14 混写块”与 `D3/D3f` 两种计量如实落态 | [`spec_gap_ledger.md` L29](../../ledger/spec_gap_ledger.md#L29)：只追加状态列，写明 `S2.8` 四卷全清由 `ZERO_DEBT_VOLUMES` 锁死（已修，待验收），并单列四卷外实测 6 处 `✅`/`❌` 混写块（`core/02`、`03`、`04`、`next/00`、`02`、`06` 各 1 处）及 `spec_audit` `D3=13, D3f=26` 残留。 |
 | 5. `defect_ledger.md` §A.4 `F-6` / `F-9` 精确引现行原文、不为 `F-9` 增规范句 | [`defect_ledger.md` L86–L89](../../design/specs/tests/defect_ledger.md#L86-L89)：`F-6` 第 (ii) 项精准引 §2.2 L106/L108 与 §4.1“持有位置销毁”；`F-9` 精准引 §8.3 第 2 条、§8.4 `M-K3-04` 段及“双重安全收益”段，未向 `next/03` 新增规范语句。 |
 | 6. 绕检断言锁定错误细节与 `drop` 钩子内坐标 | [`s2_8_bypass_tests.ts` L361–L645](../../../compiler/tests/runtime/s2_8_bypass_tests.ts#L361-L645)：`E0213` `illtyped` 均用正则锁定 `期望记录，得到 null` / `gcRefVal 期望 gc 引用，得到 null` + `@<file>:5:` 钩子体内行号；`E0208`/`E0215` 均锁 `[READ_MOVED]`/`[UAF]`/`[STALE_REF]` + 字段/类型名；`E0215` 栈 `dyn` 锁 `RUNTIME_BORROW_VIOLATION` + `Holder#` + 写点行号 `@...:6:`。 |

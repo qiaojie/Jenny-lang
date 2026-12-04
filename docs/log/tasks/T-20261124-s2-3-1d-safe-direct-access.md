@@ -86,8 +86,8 @@
 | `docs/design/specs/core/02_ownership_and_borrowing.md` | • **§2.3**：补接收者同名解析（Q13：胖指针内建闭集优先于 `T` 同名方法）与 `E0216` 显式解引用边界<br>• **§2.3.1 第 4 条与 §4.1**：受控借用入口补入 `val r = p.get()?`、`val g = p.get_mut()?` 以及 Q14 的 `foo(p.get()?)`、`p.get()?.m(...)` |
 | `docs/design/specs/core/04_errors_and_effects.md` | • **§7.5**（非 §7.4）：同步 `FaultCode` 枚举清点增 `ArenaStaleAccess`（并与 `marker.jni` 16 项完全对齐） |
 | `docs/design/specs/core/05_storage_classes.md` | • **L144 卡片第 8 行**（**Q3 取消 L0 局部静态免检，本单同批改写，不静默留存**）：删除“L0 同作用域推导免检直接访问”，改为“默认轨须显式 `get()`，直访须 `@safe` 放行并保留 L0 运行期校验；后端按 `next/04 §9.2` 两类前提做纯优化消除”；同步第 6/7 行 `active_reads` 与 `ArenaError.Borrowed` |
-| `docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`（P-07） | • **§3.3、§3.4**：加注“由 `P-35`（2026-11-24 拍板，`S2.3-1d` 落地）局部修订”并给出指向 |
-| `docs/design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md`（P-35）与 `docs/design/specs/proposal/README.md` | • 实施完成时将 P-35 卷首状态行与 `proposal/README.md` 总表改为“第 1 步已落地，待独立验收”<br>• **按用户 Q1 裁定 A**：在 P-35 §5 N18 与附录 B Q13 加注记更正（实参个数不符报 `E0346`、类型不符报 `E0345`，两者均附 `(*p).m(...)` 提示）<br>• 落实交接事项：附录 F E-m1 复制位置冲突原则、E-m2 修正 §5 P10 笔误、R3 借用位置清单补 `foo(p.get()?)` / `p.get()?.m(...)` |
+| `docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md`（P-07） | • **§3.3、§3.4**：加注“由 `P-35`（2026-11-24 拍板，`S2.3-1d` 落地）局部修订”并给出指向 |
+| `docs/design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md`（P-35）与 `docs/design/specs/proposal/README.md` | • 实施完成时将 P-35 卷首状态行与 `proposal/README.md` 总表改为“第 1 步已落地，待独立验收”<br>• **按用户 Q1 裁定 A**：在 P-35 §5 N18 与附录 B Q13 加注记更正（实参个数不符报 `E0346`、类型不符报 `E0345`，两者均附 `(*p).m(...)` 提示）<br>• 落实交接事项：附录 F E-m1 复制位置冲突原则、E-m2 修正 §5 P10 笔误、R3 借用位置清单补 `foo(p.get()?)` / `p.get()?.m(...)` |
 
 ### 2.3 编译器核心模块（含明确的改/不改结论）
 
@@ -428,8 +428,8 @@
    - 先红后绿新增语料：`compiler/tests/spec_corpus/E0322/E0322-P4.jn`（R4 原文未标注写法、`var d`、分支内 `return d`、嵌套 `if` 块、`if` 表达式尾、`match` 臂块尾）、`E0322/E0322-P5/`（跨包目录语料 `pa.Doc`，同 H13）、`E0322/E0322-N6.jn`（H05 不回退锁定）。实施前 `E0322-P4`（8 条 `E0322`）与 `E0322-P5`（1 条 `E0322`）全部跑红，修复后全部零诊断转绿。
 2. **R2（漏测补齐）**：在 `compiler/tests/diagnostics/run_tests.ts` 新增第 21 项单测，断言消息文字锁定 Q1 裁定 A 的 `(*p).m(...)` 提示：覆盖 `E0346`（个数不符）与 `E0345`（类型不符，分别覆盖 `val b: bool = p.eq(k)` 的 `leafCompat` 路径与独立语句 `p.eq(k)` 的 `checkArgs` 路径）在目标类型有同名方法时消息含 `当前解析为 \`arena\` 内建方法` 与 `(*p).m(...)`，目标类型无同名方法时均不含。在 `os.tmpdir()` 导出副本上将 `arenaShadowHintOfCall` 撤回为恒返回空串，实测 `diagnostics/run_tests.ts` 退出码 1（第 21 项精准变红）。
 3. **首轮验收小提醒一并落实**：
-   - `docs/design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md` §5 N18 与附录 B Q13 恢复原拍板原句，仅保留追加的 Q1 裁定 A 注记更正。
-   - 本日志 §2.2 的 P-07 文件名修正为 `docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`。
+   - `docs/design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md` §5 N18 与附录 B Q13 恢复原拍板原句，仅保留追加的 Q1 裁定 A 注记更正。
+   - 本日志 §2.2 的 P-07 文件名修正为 `docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md`。
 4. **台账与提案状态**：`docs/ledger/compiler.md` 中 `D246`、`T13` 与 `P-35` / `proposal/README.md` 首轮均已标为“自检通过，待独立验收”，返工轮无需改动既有历史状态。
 
 ### 10.2 返工提交

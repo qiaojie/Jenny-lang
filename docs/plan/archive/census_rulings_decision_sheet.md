@@ -134,7 +134,7 @@ Jenny 的泛型没有可变个数的类型形参，没法写一个 `struct Tuple
 
 **用户 2026-11-16 定 `P-29` 的范围：** `...T` 现在只用于内建声明（第一步只为元组）；**后期开放给 `@spin` 做模板元编程；普通泛型函数、结构体、`impl` 一律不能用。** 因此提案里第 3 问的大部分难点（普通泛型里的参数包展开、按下标取类型、整包约束、字典传递和擦除模式下长度不定的包）不需要在普通泛型层面解决，提案要写清的是：
 
-- 允许出现的位置：`@builtin` 声明（现在）；`@spin`（后期，接口与 [`P-07`](../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) / [`P-16`](../../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 的 `@spin` 设计对齐，本提案只预留，不设计 `@spin` 侧的展开语义）；
+- 允许出现的位置：`@builtin` 声明（现在）；`@spin`（后期，接口与 [`P-07`](../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) / [`P-16`](../../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 的 `@spin` 设计对齐，本提案只预留，不设计 `@spin` 侧的展开语义）；
 - 其他位置写 `...T` 报什么码（新码，建议明确提示“可变个数泛型参数只能用于内建声明与 `@spin`”）；
 - 用户代码只通过 `(A, B)` 写法使用元组，内部名 `Tuple<...T>` 不公开；`fn f<A, B>(t: (A, B))` 这种普通泛型照常可用，它不是参数包；
 - `Eq` / `Ord` / `Hash` 由编译器按分量合成，`Structural` 所有权、布局、`type_id` 按分量逐个归纳。

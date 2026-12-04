@@ -10,7 +10,7 @@
 ## 1. 做了什么
 
 1. **基线核查与活体探针复现（`HEAD = 067ddf4f`）**：
-   - 逐字核对 [`next/05`](../../design/specs/next/05_handle_and_runtime_borrow.md) §3.5、§4.2、§5.1、§5.2、§6（条件 4、5 与 A-12）、§7 与 [`next/08`](../../design/specs/next/08_diagnostics_registry.md) `E0202`/`E0227`/`E0326`/`W0201` 条文，并在设计卡 §1.1 附原文摘录。
+   - 逐字核对 [`next/05`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §3.5、§4.2、§5.1、§5.2、§6（条件 4、5 与 A-12）、§7 与 [`next/08`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0202`/`E0227`/`E0326`/`W0201` 条文，并在设计卡 §1.1 附原文摘录。
    - 逐行定位 `sema/check.ts`、`core/ast.ts`、`core/lower.ts`、`verify/decl_check.ts`、`verify/borrow_cfg/{ir,build,types}.ts`、`verify/ownership_checker.ts` 的现状行号，用 `node compiler/src/jenny.ts check <探针>` 实测复现第 2 轮验收报告 §2 各类漏判、叠加 `W0201` 与 `D110` 路径锁现状，用 `python docs/tests/patch_census.py compiler` 实测记录补丁指标基线（`S=49, F=21, T=6, R=262, W=102, K=35, G=9`）。
 2. **完成交接单五项前置可行性核查与隐藏盲区挖掘**：
    - 证实 `coreOf(file)` `WeakMap` + `sema/check.ts:133 → 148` 执行次序保证 `RcheckGuard` 在 `ownership_checker` 运行前必已写入 `BcExpr.src.coerce`；

@@ -304,15 +304,15 @@ next/03 §8.6 把“经 `gc` 路径的借用”写成一份清单：哪些场合
 
 - **草案问题**：S1 第 6 条写“`async fn` 调用表达式的借用实参 = 摘要中作为源出现的形参，再加上 §1.1 已列的 `mut` 形参与非 `own` 的 `self`”。但当 `async fn` 返回非视图类型（如 `async fn inspect(p: heap Node, s: str) -> i64`）且无 `mut` 形参时，视图流摘要 `Flow(inspect) = ∅`。按该公式，`p: heap Node` 与 `s: str` 均不计入 `Fiber` 借用实参，导致 `inspect(p, s)` 产出的 `Fiber<i64>` 误获零借用豁免，调用方可执行 `drop p; fut.await` 或 `fiber.spawn_local(own fut)`，造成 **UAF**。
 - **修正条款**：严格区分“协程帧执行期借用调用方存储的实参（决定 `Fiber` 自身存活期冻结谁）”与“流出到返回值/`mut` 位置的视图源（决定 `Flow(f)`）”：
-  1. **保留 [core/03 §1.1](../../design/specs/core/03_views_and_origin.md) 原有三类排除框架**：除 (1) 非视图类型的 `own` 实参、(2) 默认只读形参中按位复制进帧**且在 `Flow(f)` 中不作为视图源**的 `TrivialCopy` 值、(3) $\text{Origin} \subseteq \{\texttt{Static}\}$ 的视图外，其余实参（含默认只读的 `heap T`、`String`、`>16B` 非平凡值、视图实参、`mut` 实参、非 `own` 的 `self`）均为 `Fiber` 的借用实参；
+  1. **保留 [core/03 §1.1](../../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) 原有三类排除框架**：除 (1) 非视图类型的 `own` 实参、(2) 默认只读形参中按位复制进帧**且在 `Flow(f)` 中不作为视图源**的 `TrivialCopy` 值、(3) $\text{Origin} \subseteq \{\texttt{Static}\}$ 的视图外，其余实参（含默认只读的 `heap T`、`String`、`>16B` 非平凡值、视图实参、`mut` 实参、非 `own` 的 `self`）均为 `Fiber` 的借用实参；
   2. **`arena T` / `arena str` 衔接（关闭 C-63）**：当 `async fn` 返回视图（$\text{IsView}(\tau_{\text{ret}})$）时，作为返回视图合法源的 `arena T` / `arena str` 形参不再享受第 (2) 类 `TrivialCopy` 豁免，计入 `Fiber` 借用实参；
   3. **异步完成槽与通道禁视图**：`CompletionFuture<T, E>`、`CompletionSender<T, E>`、`Channel<T>`、`LocalChannel<T>` 要求 $\neg\text{IsView}(T)$，否则报 `E0203`。
 
 ### SR-2（🔴 致命，涉 S1 第 1–5、7 条）：S1-a 允许非视图形参（`arena T`、`String` 等）流入 `mut` 形参且依赖函数体推导，存在三处失配
 
 - **草案问题**：
-  1. **`arena T` 流入 `mut` 形参无读者计数交接（UAF）**：S1-a 第 1 条把 `arena T` / `arena str` 列入统一源表，允许流入 `mut` 形参（如 `fn stash(mut h: Holder, n: arena Node) ! ArenaError { h.s = n.get()?.name }`）。但 [next/04 §4.2](../../design/specs/next/04_arena.md) 的“被调方预取读者计数并移交调用方”仅定义在 `return` 路径上；`stash` 返回时 `n.get()?` 的局部读计数归零，而调用方执行 `Origin(h) ∪= {n}` 只冻结了 16B 胖指针变量 `n`（$\text{Origin}(n) = \{n\}$），并未锁住所属 `BumpArena` 变量 `a`，随后 `drop a` 即释放底层块，导致 `h.s` **UAF**；
-  2. **遗漏 `async fn` 按值搬入帧形参的禁令**：S1-a 第 1 条将默认只读的 `String`、`>16B` 值与 `mut` 形参无条件列为有效视图源，遗漏了 [core/03 §3.3](../../design/specs/core/03_views_and_origin.md) 的既有规则——在 `async fn` 中，这三类形参按值搬入被调协程帧（如 SSO `String` 的内联字节位于协程帧内），随帧完成即释放，不得作为视图源流出；
+  1. **`arena T` 流入 `mut` 形参无读者计数交接（UAF）**：S1-a 第 1 条把 `arena T` / `arena str` 列入统一源表，允许流入 `mut` 形参（如 `fn stash(mut h: Holder, n: arena Node) ! ArenaError { h.s = n.get()?.name }`）。但 [next/04 §4.2](../../design/archive/v0.2-working-specs/specs/next/04_arena.md) 的“被调方预取读者计数并移交调用方”仅定义在 `return` 路径上；`stash` 返回时 `n.get()?` 的局部读计数归零，而调用方执行 `Origin(h) ∪= {n}` 只冻结了 16B 胖指针变量 `n`（$\text{Origin}(n) = \{n\}$），并未锁住所属 `BumpArena` 变量 `a`，随后 `drop a` 即释放底层块，导致 `h.s` **UAF**；
+  2. **遗漏 `async fn` 按值搬入帧形参的禁令**：S1-a 第 1 条将默认只读的 `String`、`>16B` 值与 `mut` 形参无条件列为有效视图源，遗漏了 [core/03 §3.3](../../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) 的既有规则——在 `async fn` 中，这三类形参按值搬入被调协程帧（如 SSO `String` 的内联字节位于协程帧内），随帧完成即释放，不得作为视图源流出；
   3. **跨函数体推导无法覆盖无唯一函数体的调用点**：`trait` 方法声明、`dyn Trait` 动态分发、函数类型 `fn(...)` / `heap fn` / `gc fn`、以及零信任盲测下仅提供 `.jni` 蓝图（不含 `.jn` 实现体）的模块边界，均无具体函数体可供推导 `Flow(f)`。
 - **修正条款（将 S1-a 收敛为“基于签名的统一视图流规则”）**：
   `Flow(sig)` 由可调用对象的**签名**唯一决定（无需跨函数体求不动点，天然通用于具体函数、`.jni` 蓝图、`trait`、`dyn`、闭包与字典泛型），按去向 `d` 分为两档：
@@ -320,7 +320,7 @@ next/03 §8.6 把“经 `gc` 路径的借用”写成一份清单：哪些场合
      - **合法源形参 `p`**：
        - 视图类型形参（含视图类型的 `own` 形参）→ 提供实参的 `Origin`；
        - 同步函数中默认只读借用或 `mut` 借用的非视图形参（含 `String`、`heap T`、`Vec`、**泛型形参 `T`**；`async fn` 中排除按值搬入帧的 `String`、`>16B` 值与 `mut` 形参，维持 core/03 §3.3 原规）→ 提供**实参位置本身**；
-       - 直接 `arena T` / `arena str` 形参（受 [next/04 §4.2](../../design/specs/next/04_arena.md) `E0328` 路径限制）→ 提供实参位置本身，并在 `return` 处执行被调方读者计数预取与移交；
+       - 直接 `arena T` / `arena str` 形参（受 [next/04 §4.2](../../design/archive/v0.2-working-specs/specs/next/04_arena.md) `E0328` 路径限制）→ 提供实参位置本身，并在 `return` 处执行被调方读者计数预取与移交；
      - **调用方吸收**：返回值的 `Origin` 并入上述全部合法源形参对应实参的 `Origin`（或实参位置本身；**注意：对泛型形参 `p: T`，即便实例化类型如 `String` 满足 $\neg\text{IsView}$，只要 $\text{IsView}(\tau_{\text{ret}})$，调用方同样吸收其实参位置**，从而闭合 `fn f<T: AsStr>(x: T) -> str` 的返回路径）。
   2. **去向为 `mut` 形参或 `mut self`（`d = mut_param`，当实例化后 $\text{IsView}(\text{Type}(d))$ 时）**：
      - **合法源形参 `p`**：**仅限视图类型形参**（$\text{IsView}(\text{Type}(p))$，含视图类型的 `own` 形参），以及**直接按值搬运进 `T` 类型槽位的泛型形参 `p: T` / `own p: T`**；
@@ -333,7 +333,7 @@ next/03 §8.6 把“经 `gc` 路径的借用”写成一份清单：哪些场合
 ### SR-3（🔴 致命，涉 S3 第 2 条 S3-b）：S3-b 禁冷 `Fiber` 入非树存储时，须同步封堵 `heap/gc dyn` 与 `heap/gc fn` 擦除绕过路径
 
 - **草案问题**：S3-b 规定“冷 `Fiber` 不得进入 `gc` 对象、句柄载荷、`shared` 载荷与 `@tls static`（按类型实参递归判定，与 `ContainsGuard` 同一检查点）”。但若不在擦除为 `heap dyn` / `gc dyn` 及捕获进 `heap fn` / `gc fn` 的构造点一并拦截，用户可构造 `struct Runner { f: Fiber<void ! AnyError> }`，先擦除为 `val d: heap dyn Run = new heap Runner { f: own fut }`（或 `own` 捕获进 `heap fn`），再将 `d` 存入 `gc` 对象。此时 `gc` 对象的静态类型实参中不含 `Fiber`，而 S3-b 下冷 `Fiber` 无 `trace_fn` / `detach_fn`，**C-62（二次 teardown）与 C-64（guard 逃逸）即刻重现**。
-- **修正条款**：将冷 `Fiber<T ! E>` 直接并入与 `ContainsGuard`（[next/05 §5.3](../../design/specs/next/05_handle_and_runtime_borrow.md)）完全同构的非树禁入递归谓词，**检查点完整覆盖**：
+- **修正条款**：将冷 `Fiber<T ! E>` 直接并入与 `ContainsGuard`（[next/05 §5.3](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)）完全同构的非树禁入递归谓词，**检查点完整覆盖**：
   1. `new gc`、`new handle`、`new shared`、`@tls static` 的声明与泛型实例化后检查；
   2. **擦除为 `heap dyn` / `gc dyn` 的构造点，以及按 `own` 捕获进 `heap fn` / `gc fn` 的闭包构造点**（具体类型或捕获项含冷 `Fiber` 时同报禁入诊断码）。
 
@@ -342,7 +342,7 @@ next/03 §8.6 把“经 `gc` 路径的借用”写成一份清单：哪些场合
 1. **经 `gc` 路径写入内联 / `heap` 子位置的冲突检查（S2 第 5 条补全）**：
    触发目标 `gc` 对象 `O` 访问冲突检查的写入操作，不仅限于直接覆写 `O` 的顶层字段（`h.field = v`），还包含**经 `gc` 引用 `O` 的路径覆写其内部嵌套的内联 `struct` 字段、定长数组元素、容器元素或独占 `heap` 盒内字段**（如 `h.inner.x = 1`、`h.box_field.items = ...`），凡修改路径穿过 `O` 均须在破坏前检查 `O` 的访问计数；
 2. **`arena` 读者计数隐式守卫的返回交接但书（S2 第 6 条补全）**：
-   S2 第 6 条规定隐式运行期守卫“不可命名，不可 `own`、`drop` 或逃逸；随其所护借用的 Live 结束而析构”，须附注唯一受控交接：**“（当函数按 [next/04 §4.2](../../design/specs/next/04_arena.md) 返回由直接 `arena` 形参派生的视图时，被调方在 `return` 处预取的读计数随返回值移交给调用方为该返回视图生成的隐式守卫）”**。
+   S2 第 6 条规定隐式运行期守卫“不可命名，不可 `own`、`drop` 或逃逸；随其所护借用的 Live 结束而析构”，须附注唯一受控交接：**“（当函数按 [next/04 §4.2](../../design/archive/v0.2-working-specs/specs/next/04_arena.md) 返回由直接 `arena` 形参派生的视图时，被调方在 `return` 处预取的读计数随返回值移交给调用方为该返回视图生成的隐式守卫）”**。
 
 ### 附：评审修正涉及题目速查表
 

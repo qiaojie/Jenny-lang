@@ -1,7 +1,7 @@
 # T-20261112-p27-nullable-slice-impl：P-27 可空切片 / 数组写法 `[]? T` / `[N]? T` 落地（D71、D94）——任务日志
 
 - **执行：** `claude-code`。分支 `fix-1118`（用户 2026-11-18 指定“在 fix-118 分支上做”，仓库里只有 `fix-1118`，按笔误处理），起点 `840c527b`（本批第一单 `D159` / `D160` 的 docs 提交）。三单按用户给的顺序串行，本单第二。
-- **交接单：** [`T-20261112-p27-nullable-slice-impl`](../../handoff/T-20261112-p27-nullable-slice-impl.md)；**提案：** [P-27](../../design/specs/proposal/nullable_slice_syntax_proposal.md) `v2` + 附录 C（10 项拍板）、E（落地备忘 `E-N1`、`E-N2`）。
+- **交接单：** [`T-20261112-p27-nullable-slice-impl`](../../handoff/T-20261112-p27-nullable-slice-impl.md)；**提案：** [P-27](../../design/archive/v0.2-working-specs/proposals/nullable_slice_syntax_proposal.md) `v2` + 附录 C（10 项拍板）、E（落地备忘 `E-N1`、`E-N2`）。
 - **提交：** `1cc47784`（规范、解析器、显示、键、语料、测试）、`dedc50de`（差分工具修正，见 §5）；台账、回测清单、提案状态、日志与汇总在其后的 docs 提交。
 - **状态：** 自检通过，待独立验收。台账 `D71`、`D94` 已改为“已修，待验收线关闭”；落地时同类扫描新登记 `D201`、`D202`。
 - **修法性质：** 根本。新写法 `[]? T` / `[N]? T` 解析成与 `([]T)?` 同一棵语法树；`W0304` 在解析器一处发（元素由后缀 `?` 直接产出的判定只有一个入口），语法树不加键；类型拼串两义按结合规则一次修净（`implEntityKey`、`layoutInstKey` 改前缀包裹，删重复定义，`showType` 与打印器对偶）。

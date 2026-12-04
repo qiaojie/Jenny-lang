@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 07：handle 批量裁定增量推演（2026-10-25）
 
-> **推演对象**：按 [handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md) 改写后的 [next/05](../next/05_handle_and_runtime_borrow.md)：每域一张统一句柄表（C16）、失败返回 `HandleError`（C7 改写）、普通对象 guard 可逃逸与冲突操作的运行期检查（C17）、堆对象侧载体与不要求类型标记（C18）、`rcheck` 定名（A-11）。
+> **推演对象**：按 [handle 批量裁定单](../../../plan/archive/handle_batch_decisions.md) 改写后的 [next/05](../../archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)：每域一张统一句柄表（C16）、失败返回 `HandleError`（C7 改写）、普通对象 guard 可逃逸与冲突操作的运行期检查（C17）、堆对象侧载体与不要求类型标记（C18）、`rcheck` 定名（A-11）。
 > **方法**：只推演改动部分（04 号推演已覆盖的 σ 零扩展、全出口解锁、读写分离等未改动机制不重复）；每个场景逐条套用新条文，判定能否得出确定结论、有无内存安全破坏。
 > **结论**：14 个场景全部成立；发现 1 项实现层说明（D-1，🟡），已写入 next/05 §7。0 🔴 / 0 🟠 / 1 🟡。
 

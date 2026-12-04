@@ -7,7 +7,7 @@
 
 ## 做了什么
 
-- 写 A 级提案 [`P-27`](../../design/specs/proposal/nullable_slice_syntax_proposal.md)，按 `spec_change_sop.md` §3 第 1 步八项写全：动机与现状实测（§1）、影响面实测（§2）、规则 NS-1～NS-7 与文法（§3.1、§3.2）、推演与取舍（§3.3、§3.4）、警告 `W0304`（§4）、正反例表 28 行（§5）、落地触点 16 项（§6）、实施拆分（§7）、回测反查（§8）、不做（§9）、待裁定 8 项（§10）。
+- 写 A 级提案 [`P-27`](../../design/archive/v0.2-working-specs/proposals/nullable_slice_syntax_proposal.md)，按 `spec_change_sop.md` §3 第 1 步八项写全：动机与现状实测（§1）、影响面实测（§2）、规则 NS-1～NS-7 与文法（§3.1、§3.2）、推演与取舍（§3.3、§3.4）、警告 `W0304`（§4）、正反例表 28 行（§5）、落地触点 16 项（§6）、实施拆分（§7）、回测反查（§8）、不做（§9）、待裁定 8 项（§10）。
 - 登记提案总表 [`proposal/README.md`](../../design/specs/proposal/README.md)：P-27，状态“待评审”，共 27 份。
 - 探针与测量复现件放 [`docs/tests/2026-11-11_nullable_slice_probes/`](../../tests/2026-11-11_nullable_slice_probes/README.md)：现状探针 27 个、新写法与对照探针 17 个、原型解析补丁、取值驱动、AST 影响面统计、文本补扫，三份结果文件。
 - `MEMORY.md` §1：记 `D71` 转提案 P-27、待评审。

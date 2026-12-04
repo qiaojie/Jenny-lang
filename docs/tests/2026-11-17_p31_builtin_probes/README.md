@@ -1,7 +1,7 @@
 # P-31 现状实测探针与复现件（内建 Trait、运算符蓝图化与预解析 AST 单一真值源）
 
 - **基线**：`S2.2` 分支 `22fc9b6e`（`P31-v2` 分支起点，2026-11-17；在初始基线 `459480b6` 的 23 个探针基础上补齐 §5 第 6、7、18、24 行对应的 8 个探针，合计 31 个）
-- **关联提案**：[`docs/design/specs/proposal/builtin_traits_operators_and_preparsed_ast_proposal.md`](../../design/specs/proposal/builtin_traits_operators_and_preparsed_ast_proposal.md)（`P-31 v2`）
+- **关联提案**：[`docs/design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md`](../../design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md)（`P-31 v2`）
 
 ## 目录结构
 

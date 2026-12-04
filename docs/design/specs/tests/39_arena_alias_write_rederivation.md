@@ -5,9 +5,9 @@
 > **方式**：`arena` 被门禁拦着，用 `m(mut n, mut n)` 绕过检查器，让两个 `mut` 形参指向同一位置，在 `jrt` 上模拟别名写；检查器结论单独用 `jenny.ts check` 取得。基线 `949d7e8`。
 > **局限**：`jrt` 判的是抽象机。真实后端的后果（如读到未定义载荷）是推导，未运行。
 > **结论**：**枚举载荷类型混淆不成立，已撤回。** 取消 `mut self` 的规则仍然需要，但依据换成可空窄化。`arena(mut) []T` 取只读视图**不是内存安全问题**，是策略选择。
-> **2026-11-22 按附录 F 修订（`T-20261122-p07-f-revision`，修订完成，待定点复核）**：按 [`P-07` 附录 F](../proposal/compile_time_spin_and_syntax_tail_proposal.md#附录-fd2d3-修订定点复核claude-acceptance2026-11-22) 增补 §7.1.3 **W6**（只读视图转存与视图字段写由 `core/02` 第 276、285 行静态排除，标明 `D233` 现行未实现与 `S2.3` 前置依赖）与 W3 多 Arena 合流 `{m_a, m_b}`（`S5` 待确认），补全 §7.5 第 2 条前提说明，并更正 §7.6 第 15 行对 `p15`～`p17`（只读形参暴露 `D233`）与补充可写源探针 `p15b`～`p17b`（`mut m: []Node`，基线 `35a59c9d`）的实测解读。
-> **2026-11-22 增补（`T-20261118-p07-d2-revision`，历史记录）**：按 [`P-07` 附录 D](../proposal/compile_time_spin_and_syntax_tail_proposal.md#附录-d33-修订定点复核claude-acceptance2026-11-17) 补齐 `s.get_mut()?` 可写切片按 `Origin = {m}` 传播的完备性（§7.1.3 W3、§7.6 第 11/15 行），同步 S1～S3 已确认（2026-11-18），并将 §7.6 第 11～15 行全部模拟与实测探针归档于 [`docs/tests/2026-11-22_p07_d2_arena_probes/`](../../../tests/2026-11-22_p07_d2_arena_probes/results.txt)（基线 `f530a110`）。
-> **2026-11-17 增量推演（`T-20261117-p07-33-revision`，历史记录）**：用户 2026-11-17 确认 [`P-07` 附录 B.6](../proposal/compile_time_spin_and_syntax_tail_proposal.md#b6-用户确认2026-11-17) 改用运行期写独占（保留 `mut self` / `mut` 实参）、整段可写切片不以 `mut` 交出（方案 (a)）及 `arena X` 指针身份判等总原则；完整 L0 增量推演见文末 [§7](#7-2026-11-17-增量推演运行期活跃-mut-借用集合与-arena-x-指针身份判等)。
+> **2026-11-22 按附录 F 修订（`T-20261122-p07-f-revision`，修订完成，待定点复核）**：按 [`P-07` 附录 F](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#附录-fd2d3-修订定点复核claude-acceptance2026-11-22) 增补 §7.1.3 **W6**（只读视图转存与视图字段写由 `core/02` 第 276、285 行静态排除，标明 `D233` 现行未实现与 `S2.3` 前置依赖）与 W3 多 Arena 合流 `{m_a, m_b}`（`S5` 待确认），补全 §7.5 第 2 条前提说明，并更正 §7.6 第 15 行对 `p15`～`p17`（只读形参暴露 `D233`）与补充可写源探针 `p15b`～`p17b`（`mut m: []Node`，基线 `35a59c9d`）的实测解读。
+> **2026-11-22 增补（`T-20261118-p07-d2-revision`，历史记录）**：按 [`P-07` 附录 D](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#附录-d33-修订定点复核claude-acceptance2026-11-17) 补齐 `s.get_mut()?` 可写切片按 `Origin = {m}` 传播的完备性（§7.1.3 W3、§7.6 第 11/15 行），同步 S1～S3 已确认（2026-11-18），并将 §7.6 第 11～15 行全部模拟与实测探针归档于 [`docs/tests/2026-11-22_p07_d2_arena_probes/`](../../../tests/2026-11-22_p07_d2_arena_probes/results.txt)（基线 `f530a110`）。
+> **2026-11-17 增量推演（`T-20261117-p07-33-revision`，历史记录）**：用户 2026-11-17 确认 [`P-07` 附录 B.6](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#b6-用户确认2026-11-17) 改用运行期写独占（保留 `mut self` / `mut` 实参）、整段可写切片不以 `mut` 交出（方案 (a)）及 `arena X` 指针身份判等总原则；完整 L0 增量推演见文末 [§7](#7-2026-11-17-增量推演运行期活跃-mut-借用集合与-arena-x-指针身份判等)。
 
 ---
 
@@ -53,7 +53,7 @@
 
 第一种代价局部，并且保住了 A3“可写即独占”在全语言成立。**建议维持裁定，依据改为本节。**
 
-> **2026-11-17 方向变更注记（详见文末 [§7](#7-2026-11-17-增量推演运行期活跃-mut-借用集合与-arena-x-指针身份判等) 与 [`P-07 §3.3.1` / 附录 B.6](../proposal/compile_time_spin_and_syntax_tail_proposal.md)；状态：修订完成，待定点复核）**：用户 2026-11-17 确认不采用静态取消 `arena(mut)` 上 `mut self` / `mut` 实参的方案（表达力损失过大），改为在每个 Arena 分配器首块头部维护按条目删除的**活跃 `mut` 根对象首地址小多重集**（只存 8B `void* obj`；以方案 (a)“整段可写切片不以 `mut` 借用交出”与封闭登记清单为完备性前提），冲突先于写入报可恢复级故障 `RUNTIME_BORROW_VIOLATION`。本节 2026-11-02 原文保留不动，新的 L0 完备性推演见 §7。
+> **2026-11-17 方向变更注记（详见文末 [§7](#7-2026-11-17-增量推演运行期活跃-mut-借用集合与-arena-x-指针身份判等) 与 [`P-07 §3.3.1` / 附录 B.6](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)；状态：修订完成，待定点复核）**：用户 2026-11-17 确认不采用静态取消 `arena(mut)` 上 `mut self` / `mut` 实参的方案（表达力损失过大），改为在每个 Arena 分配器首块头部维护按条目删除的**活跃 `mut` 根对象首地址小多重集**（只存 8B `void* obj`；以方案 (a)“整段可写切片不以 `mut` 借用交出”与封闭登记清单为完备性前提），冲突先于写入报可恢复级故障 `RUNTIME_BORROW_VIOLATION`。本节 2026-11-02 原文保留不动，新的 L0 完备性推演见 §7。
 
 BoundsProver 不受影响：它的事实只针对局部整型变量和序列长度（core/04 §5.3），不涉及字段内容。
 
@@ -94,7 +94,7 @@ BoundsProver 不受影响：它的事实只针对局部整型变量和序列长�
 
 > **2026-11-02 用户拍板裁定（乙 + 窄化默认警告 `@safe` 消警协议）**：
 > - 为保持与单对象指针 `arena(mut) T <: arena T`（`next/04 §4.2`）的子类型对称性并避免初始化填充后转只读的额外整块拷贝，采纳**模型乙**（`alloc_slice(src)` 产出只读 `arena []T`，`alloc_slice_fill(n, fill)` / `empty_slice<T>()` / `alloc_slice_mut(src)` 产出可写 `arena(mut) []T`，允许 `arena(mut) []T` 窄化为 `arena []T` 或借用为 `[]T` 视图，并提供 `s.at(i)` 取元素胖指针）；
-> - 在 `arena(mut) []T` 发生窄化（转为 `arena []T`）或直接借用为 `[]T` 视图的位置，编译器发出默认警告（具体警告码在合入规范时由 `next/08` 分配，不预占），提醒此处只读借用不保证底层无别名写入，需由代码逻辑自行保证不变性，用户可通过语句级或函数级标注 **`@safe("...")`** 显式申明消除警告（已并入 [`P-07 §3.3.2–§3.4`](../proposal/compile_time_spin_and_syntax_tail_proposal.md)）。
+> - 在 `arena(mut) []T` 发生窄化（转为 `arena []T`）或直接借用为 `[]T` 视图的位置，编译器发出默认警告（具体警告码在合入规范时由 `next/08` 分配，不预占），提醒此处只读借用不保证底层无别名写入，需由代码逻辑自行保证不变性，用户可通过语句级或函数级标注 **`@safe("...")`** 显式申明消除警告（已并入 [`P-07 §3.3.2–§3.4`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)）。
 
 ## 4. 附带发现（待查，不在本次范围）
 
@@ -157,14 +157,14 @@ BoundsProver 不受影响：它的事实只针对局部整型变量和序列长�
 ## 7. 2026-11-17 增量推演：运行期活跃 `mut` 借用集合与 `arena X` 指针身份判等
 
 > **日期**：2026-11-17（任务 [`T-20261117-p07-33-revision`](../../../handoff/T-20261117-p07-33-revision.md)，起草者 `antigravity`）
-> **状态**：**修订完成，待定点复核**（回应 [`P-07` 附录 B](../proposal/compile_time_spin_and_syntax_tail_proposal.md#附录-b33-2026-11-17-修订复审claude-acceptance2026-11-17) 的 B.1～B.4 与 B.6 用户确认）
+> **状态**：**修订完成，待定点复核**（回应 [`P-07` 附录 B](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#附录-b33-2026-11-17-修订复审claude-acceptance2026-11-17) 的 B.1～B.4 与 B.6 用户确认）
 > **实测基线与边界**：`S2.2` 提交 `7353a32a`。`arena` 语法仍在 `E0109` 门禁内，故 Arena 专用语法与运行期活跃 `mut` 集合行为属**纸面推导**；凡可用现行类型系统模拟的底层机制（`mut xs: []Node` 整段切片借出击穿窄化、局部可写借用 `mut g: Node` 窄化击穿、同底层序列异下标 vs 同下标），均已用现行 `checkModule` 与 `jrt`（`backend/js/run.ts`）双 `mut` 形参同底手法**实测**并在 §7.6 逐行标注。
 
 ### 7.1 `A3`、`A9` 与 $\Omega_1 \sim \Omega_3$ 在新机制下的成立论证及完备性
 
 #### 7.1.1 公理分工与两层独占不变式（回应附录 B.3）
 
-在 [`core/00_memory_model.md`](../core/00_memory_model.md) §10.2–§11.2 与 [`core/05_storage_classes.md`](../core/05_storage_classes.md) §6（Arena 卡片第 2、7 行）中：
+在 [`core/00_memory_model.md`](../../archive/v0.2-working-specs/specs/core/00_memory_model.md) §10.2–§11.2 与 [`core/05_storage_classes.md`](../../archive/v0.2-working-specs/specs/core/05_storage_classes.md) §6（Arena 卡片第 2、7 行）中：
 
 - `A3`（借用状态，`core/00` 第 363–373 行）直接约束 **$E = \text{唯一}$**（栈词法根与全所有权路径），并明确写明：“*共享路径上的别名改写由 A9 承担，不在本公理范围*”（第 369 行）；
 - `arena T` / `arena(mut) T` / `arena(mut) []T` → 目标对象的进入边是**共享边**（$E = \text{共享}$，`core/05` 第 138 行），多个胖指针副本可指向同一对象，按变量名的编译期锁无法阻止另一副本写入。
@@ -183,7 +183,7 @@ BoundsProver 不受影响：它的事实只针对局部整型变量和序列长�
    - 语言无取子字段裸地址 `&p.field` 语法，内联数组禁取切片（`E0325`，`next/04` 第 333、338 行），且**禁止整段可写切片 `arena(mut) []T`（含带品牌 `*s` 与无品牌 `val m = s.get_mut()?` 绑定）以 `mut` 借用交出**（不能作 `mut xs: []T` 实参、不能调整段 `[]T` 的 `mut self` 方法、不能被 `fn[mut m]` 捕获）；
    - 因此，任何合法进入的活跃 `mut` 借用都只能落在**单个顶层对象 `T`** 或**单个切片元素 `T`** 上，绝不存在覆盖多个元素的区间型 `mut []T` 借用（反例见 §7.6 第 11 行 `jrt` 实测）。
 2. **入口封闭前提（附录 B.2 封闭登记清单，对齐 `next/04` §4.2 第 339 行）**：
-   从 `arena(mut)` 胖指针产生可写访问的语法入口在全语言中只有 6 类（见 [`P-07` §3.3.1 表](../proposal/compile_time_spin_and_syntax_tail_proposal.md)）：
+   从 `arena(mut)` 胖指针产生可写访问的语法入口在全语言中只有 6 类（见 [`P-07` §3.3.1 表](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)）：
    - **第 1～4 类（跨越任意表达式/语句边界，一律登记 `obj` 入集并持 `KR`）**：① 单对象或单切片元素上的 `mut self` 方法接收者；② 单对象或单切片元素上的 `mut` 实参（含 `async fn` 原地借用形参）；③ 单对象或单切片元素上的闭包 `mut` 捕获；④ 单对象局部可写借用绑定 `val g = p.get_mut()?`（含 `s.at(i).get_mut()?`）；
    - **第 5 类（整段切片局部绑定 `val m = s.get_mut()?`）**：仅持 `KR` 保活底层块，自身不入活跃 `mut` 集合；`m` 被方案 (a) 禁止整段 `mut` 外发，切片下标路径 `m[i]` / `m[i].o` 被全语言规则禁止可空窄化（`E0345`），而经 `m[i]` 发起的单元素写入或单元素 `mut` 借用各自按 `&m.ptr[i]` 走写检查点或第 1～3 类登记；
    - **第 6 类（单次写入的临时左值，如 `p.get_mut()?.x = v`、`n.f = v`、`s[i].f = v`、`p.set(v)`）**：不入活跃 `mut` 集合，但**在按位写入前必过写检查点**（见下）。
@@ -200,7 +200,7 @@ BoundsProver 不受影响：它的事实只针对局部整型变量和序列长�
 | **W3：无品牌整段切片绑定及一切 `Origin = {m}` 派生切片的下标写** | `val m = s.get_mut()?; m[i] = v` / `m[i].f = v`；以及按 `Origin = {m}` 传播的全部派生位置：复制/别名（`val/var m2 = m; m2[i] = v`）、`var` 重绑定与分支合流（`m2 = m`、`{m, v}` 及多 Arena 合流 `{m_a, m_b}`）、子切片（`m[a..b][k] = v`、`m.slice(...)[k] = v`）、经函数返回派生（`val m3 = id_slice(m); m3[i] = v`） | 方案 ①（按来源传播，`P-07` §3.3.2）使一切来源含 `m` 的 `[]T` 位置均继承“Arena 可写切片”身份：① 任意下标元素写入定位出目标元素实际首地址（`&m.ptr[i]` / `&m2.ptr[i]` / `&m.ptr[a + k]`）后必过所属 Arena 的写检查点，命中 `obj*` 即先于写入报 `RUNTIME_BORROW_VIOLATION`；当多 Arena 合流产出 `{m_a, m_b}` 时（`[]T` 运行期不带 Arena 标识），按 `P-07` §3.3.6 **`S5`（待确认）**二选一收口——推荐选项 (i) 运行期依次检查静态 `Origin` 中全部候选 Arena 的活跃 `mut` 集合（不同 Arena 块地址互不相交，零误报、零假阴性），备选选项 (ii) 静态拒绝跨多 Arena 合流切片的下标写与单元素 `mut` 借用（报 `E0325`）；② 整段 `m` 及一切派生位置（`var m2 = m; g(mut m2)`、`g(mut m[1..3])`、`g(mut m3)` 等）均被方案 (a) + D.2 静态拒绝以 `mut` 交出（按已确认 S1 统一报 `E0325`），无法逃逸为不走检查点的普通 `mut []T` |
 | **W4：发起新的可写借用入口** | 经另一胖指针副本（或原胖指针 `p` 自身）再次调 `mut self`、传 `mut` 实参、`mut` 捕获、或绑定 `val g2 = alias.get_mut()?` | 入口激活前先查所属 Arena 活跃 `mut` 集合，命中 `obj == obj*` 立即报 `RUNTIME_BORROW_VIOLATION`，无法产生第二个指向 `obj*` 的可写引用（含白盒原语 `std.mem.swap` / `replace` / `take`：它们的 `mut` 形参入口即属本类） |
 | **W5：Arena 内部追加分配与弱柄 C15 写回** | `new arena(a) ...`、`a.alloc_slice_*(...)`、`a.alloc_str(...)`；弱柄 `handle U` 字段判空/判等时的 C15 槽位规范化 | 追加分配只写从未分配过的 bump 区间与首块游标，已分配对象不移动、字节不相交（`core/05` §6 第 3 行）；弱柄 C15 写回只在观察弱柄自身时发生——若经其他胖指针副本读字段，读出的是按位副本（不写回 Arena 原槽位），若经 $\beta$ 自身观察，则本身就是 $\beta$ 自己的单线程操作 |
-| **W6：经只读视图转存为可写绑定，或经视图字段写入** *(附录 F M1、M2 补齐)* | 将 `*s`、`s.get()?` 或 `m` 以只读实参传给 `h(xs: []T)` 后，在 `h` 内转存写入（`var w: []T = xs; w[0] = v` 或 `g(mut w)`）；或把视图装入复合载体后经视图字段写入（`var w = W { s: xs }; g(mut w)` / `var w = W { s: m }; g(mut w)` 中 `w.s[0] = v`） | 由 [`core/02` §3.5 第 276 行](../core/02_ownership_and_borrowing.md#L276)（“`p` 可写；视图路径默认只读”）与[第 285 行](../core/02_ownership_and_borrowing.md#L285)（“**不允许**：……经只读视图、`borrow T`、只读 `arena T` 或只读绑定形成可写位置”）静态排除，报 `E0106_READONLY_PARAM_MUTATION`；对来源含 `m` 的复合载体视图字段见 `P-07` §3.3.6 **`S4`（待确认）**（推荐选项 (a) 明确不设可写视图字段例外，备选选项 (b) 直接在 `g(mut w)` 报 `E0325`）。**当前编译器未实现该规则（台账 `D233`，见复核探针 `q2`～`q4`），属于 `S2.3` 落地前的硬性前置修复依赖（修复单 [`T-20261122-d233-readonly-view-write`](../../../handoff/T-20261122-d233-readonly-view-write.md)）** |
+| **W6：经只读视图转存为可写绑定，或经视图字段写入** *(附录 F M1、M2 补齐)* | 将 `*s`、`s.get()?` 或 `m` 以只读实参传给 `h(xs: []T)` 后，在 `h` 内转存写入（`var w: []T = xs; w[0] = v` 或 `g(mut w)`）；或把视图装入复合载体后经视图字段写入（`var w = W { s: xs }; g(mut w)` / `var w = W { s: m }; g(mut w)` 中 `w.s[0] = v`） | 由 [`core/02` §3.5 第 276 行](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md#L276)（“`p` 可写；视图路径默认只读”）与[第 285 行](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md#L285)（“**不允许**：……经只读视图、`borrow T`、只读 `arena T` 或只读绑定形成可写位置”）静态排除，报 `E0106_READONLY_PARAM_MUTATION`；对来源含 `m` 的复合载体视图字段见 `P-07` §3.3.6 **`S4`（待确认）**（推荐选项 (a) 明确不设可写视图字段例外，备选选项 (b) 直接在 `g(mut w)` 报 `E0325`）。**当前编译器未实现该规则（台账 `D233`，见复核探针 `q2`～`q4`），属于 `S2.3` 落地前的硬性前置修复依赖（修复单 [`T-20261122-d233-readonly-view-write`](../../../handoff/T-20261122-d233-readonly-view-write.md)）** |
 
 **守恒结论（推导）**：W1～W6 穷尽了语言与运行时对 Arena 内存的一切写入（其中 W6 在规范层已由 `core/02` 第 276、285 行排除，实现层以 `D233` 在 `S2.3` 前修复为前置条件）。因此在 $\beta$ 的整个活跃区间内，任何外部别名都无法改写 `obj*` 的任何字节，也无法释放底层块（$\beta$ 持 `KR`）：
 - **$\Omega_1$**：对象满足 `ArenaStorable`（无析构），单次写入同步按位完成无半值，块回收不早于 `KR` 归零；
@@ -209,7 +209,7 @@ BoundsProver 不受影响：它的事实只针对局部整型变量和序列长�
 
 ### 7.2 冲突检出先于写入与 `core/04` §7 可恢复级回滚保证
 
-对照 [`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §7.2（第 452 行：“*检查先于破坏；受影响的状态全部在某个隔离单元内，丢弃该单元即可恢复*”）与 [`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §3.1 第 7 条（第 182–185 行）：
+对照 [`core/04_errors_and_effects.md`](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §7.2（第 452 行：“*检查先于破坏；受影响的状态全部在某个隔离单元内，丢弃该单元即可恢复*”）与 [`core/02_ownership_and_borrowing.md`](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §3.1 第 7 条（第 182–185 行）：
 
 1. **新 `mut` 借用入口冲突（W4）的原子次序**：
    - 步骤：(1) 求值接收者/左值定位出 `(idx, gen, obj)`；(2) 无品牌时校验 `idx != u32::MAX && table[idx].gen == gen`（失配直接走普通错误通道返回 `Err(ArenaError.Invalid)`，不报故障）；(3) 检查 `table[idx].borrow < u32::MAX`（否则报 `BORROW_COUNT_OVERFLOW`）；(4) 扫描 `JnArenaHeader` 的活跃 `mut` 集合——**若 `obj` 已在集中，不修改 `table[idx].borrow`、不插入新条目、不进入被调函数体，直接抛出 `RUNTIME_BORROW_VIOLATION`**；(5) 未命中时才执行 `table[idx].borrow++` 并将 `obj` 插入集合。
@@ -237,7 +237,7 @@ BoundsProver 不受影响：它的事实只针对局部整型变量和序列长�
 
 ### 7.4 与域销毁及读者计数 `KR` 的交互（借用期间销毁域）
 
-考察“活跃 `mut` 借用 $\beta$ 存活期间，被调函数或同载体代码销毁了所属的无品牌 `BumpArena`（如 `drop a` 或重绑定 `a = BumpArena.new(...)`）”的元数据安全性（[`core/00` `A11` / `RV-3`](../core/00_memory_model.md#L439-L450)、[`next/04` §2 第 207–209 行](../next/04_arena.md#L207-L209)）：
+考察“活跃 `mut` 借用 $\beta$ 存活期间，被调函数或同载体代码销毁了所属的无品牌 `BumpArena`（如 `drop a` 或重绑定 `a = BumpArena.new(...)`）”的元数据安全性（[`core/00` `A11` / `RV-3`](../../archive/v0.2-working-specs/specs/core/00_memory_model.md#L439-L450)、[`next/04` §2 第 207–209 行](../../archive/v0.2-working-specs/specs/next/04_arena.md#L207-L209)）：
 
 1. **同一函数词法可判情形**：若 `a` 与派生借用在同一函数词法内可判重叠，编译期直接报 `E0202`（`next/04` §2 第 209 行、§4.2 第 364 行，承接 `A15`）；
 2. **跨函数/跨别名动态情形（推导）**：
@@ -249,7 +249,7 @@ BoundsProver 不受影响：它的事实只针对局部整型变量和序列长�
 
 ### 7.5 与 `next/03` §8.6（`gc` 域 KB 访问独占）的异同对照
 
-| 维度 | `gc` 域访问独占（[`next/03` §8.6](../next/03_gc_and_managed_heap.md#L562-L605) KA + KB） | Arena 活跃 `mut` 借用集合（[`P-07` §3.3.1](../proposal/compile_time_spin_and_syntax_tail_proposal.md)） |
+| 维度 | `gc` 域访问独占（[`next/03` §8.6](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md#L562-L605) KA + KB） | Arena 活跃 `mut` 借用集合（[`P-07` §3.3.1](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)） |
 | :--- | :--- | :--- |
 | **解决的共性根因** | `gc T` 为共享边，别名写入会析构字段旧值（UAF）或击穿窄化/品牌证明 | `arena(mut)` 为共享边，别名写入会击穿活跃 `mut` 引用内的可空字段窄化与 `A3` 独占假设 |
 | **锁粒度与故障级** | 直接包含被借位置的最后一个 `gc` 对象 $O$（引理 W）；冲突先于破坏报可恢复级 `RUNTIME_BORROW_VIOLATION` | 单顶层对象 `p.obj` 或单切片元素 `&s.ptr[i]`；冲突先于写入报可恢复级 `RUNTIME_BORROW_VIOLATION` |

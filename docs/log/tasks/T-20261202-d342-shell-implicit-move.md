@@ -2,7 +2,7 @@
 
 - **任务 ID**：`T-20261202-d342-shell-implicit-move`（批次 [`B-20261202-d342-shell-implicit-move`](../../orchestrator/batches/B-20261202-d342-shell-implicit-move/plan.md)）
 - **交接单**：[`docs/handoff/T-20261202-d342-shell-implicit-move.md`](../../handoff/T-20261202-d342-shell-implicit-move.md)
-- **关联规范与台账**：[`core/02 §3.1`](../../design/specs/core/02_ownership_and_borrowing.md)（第 4–6 条）、[`core/04 §5.4`](../../design/specs/core/04_errors_and_effects.md)（`DropEff`）、[`D342`](../../ledger/compiler.md#d342)（本单目标）；本步新登记外围基线 🔴 Major [`D359`](../../ledger/compiler.md#d359)～[`D362`](../../ledger/compiler.md#d362)
+- **关联规范与台账**：[`core/02 §3.1`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)（第 4–6 条）、[`core/04 §5.4`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)（`DropEff`）、[`D342`](../../ledger/compiler.md#d342)（本单目标）；本步新登记外围基线 🔴 Major [`D359`](../../ledger/compiler.md#d359)～[`D362`](../../ledger/compiler.md#d362)
 - **工作分支**：`orch/T-20261202-d342-shell-implicit-move`（对照基准 `develop`）
 - **基准 `HEAD`**：`bb865254`
 - **当前阶段**：编码与 G4 提交态自检完成（🔎 自检通过，待独立验收）

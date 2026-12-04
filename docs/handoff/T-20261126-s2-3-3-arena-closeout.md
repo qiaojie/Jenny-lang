@@ -23,7 +23,7 @@
 
 ## 必读
 
-- next/04 全卷（重点 §2～§4、§6、§9）；[P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §4～§7、附录 B；P-07 §3.3、§3.4；P-21 乙；
+- next/04 全卷（重点 §2～§4、§6、§9）；[P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §4～§7、附录 B；P-07 §3.3、§3.4；P-21 乙；
 - 2a / 2b 设计卡 [`s2_3_2_arena_jrt_design.md`](../plan/s2_3_2_arena_jrt_design.md)（反例运行级格、R3 一致性守卫、`ArenaEmitter` 单一出口）与两单验收报告；
 - [35 号](../design/specs/tests/35_k0_axiom_examples.md) A11、A12、A15 各节与 §5、§6 状态表；
 - 台账 [`D261`](../ledger/compiler.md#d261)；[`G-35`～`G-37`](../ledger/spec_gap_ledger.md)、[`T14`](../ledger/compiler.md)（不处理，只避开）；

@@ -6,7 +6,7 @@
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **规范变更级别：** 不改现行规范的语义。按 next/04、next/08、core/04 实现运行期；规范之间的出入（见“已知规范出入”）第 0 步核实后登记，按本单写明的口径执行，或停下问。
 - **结构设计卡：** 本单含第 0 步（`step0_required: true`）。设计卡写 `docs/plan/s2_3_2_arena_jrt_design.md`，**覆盖 `S2.3-2` 两单**（本单的运行期语义 + 第 2 单的检查消除开关与差分测试）。第 2 单的第 0 步在这张卡上复核增补，不另起。
-- **落地的提案：** [P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步的运行期部分；[P-07 §3.3](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) 与 [P-21 乙](../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 的运行期部分（规范已于 `S2.3-0`、`S2.3-1b`、`S2.3-1d` 合入）。
+- **落地的提案：** [P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步的运行期部分；[P-07 §3.3](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 与 [P-21 乙](../design/specs/proposal/arena_cross_thread_transfer_and_global_table_proposal.md) 的运行期部分（规范已于 `S2.3-0`、`S2.3-1b`、`S2.3-1d` 合入）。
 
 ## 背景
 

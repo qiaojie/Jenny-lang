@@ -2,7 +2,7 @@
 
 - **Agent：** agy-code
 - **状态：** ✅ 已完成并提交本地 `develop`
-- **来源：** 用户对话直接指派（衔接 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) / [`P-37`](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 2026-12-02 整案拍板与下午 `develop` 四单合入）
+- **来源：** 用户对话直接指派（衔接 [`P-36`](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) / [`P-37`](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 2026-12-02 整案拍板与下午 `develop` 四单合入）
 - **分支和起点：** `develop`，`6f53a97c`
 
 ## 做了什么

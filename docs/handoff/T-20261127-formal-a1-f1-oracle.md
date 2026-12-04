@@ -29,7 +29,7 @@
 ## 2. 第 0 步（`STEP0_IMPL`）要交的东西
 
 1. **`A0` 扩展对账与 `df987bba` 逐条自查表**：
-   - 对照 [`next/00 §1.7–§1.7.1`](../design/specs/next/00_syntax_and_control_flow.md)、[`next/04 §6.2`](../design/specs/next/04_arena.md)、`P-07 §3.3`、`P-33` 与 `S2.4-0 Q5`，复核 `df987bba` 对 `Predicates.lean` 的四项同步是否忠实无误；
+   - 对照 [`next/00 §1.7–§1.7.1`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)、[`next/04 §6.2`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)、`P-07 §3.3`、`P-33` 与 `S2.4-0 Q5`，复核 `df987bba` 对 `Predicates.lean` 的四项同步是否忠实无误；
    - **重点分诊 `A0` 已照出的差异项**：对含视图字段的名义结构体 `struct V { s: str }`，`arena V` / `arena(mut) V` 在编译器实测报 `E0327_ARENA_TYPE_NOT_STORABLE`（走 §1.7.1 矩阵第 1 列“值类型须 `ArenaStorable`”），而 `Predicates.lean` 因 `innerKind (.struct _ .str) = .view` 判 `E0203`（`heap V` 则确报 `E0203`）。第 0 步须逐字核对 `next/00 §1.7.1` 与 `next/04 §6.2` 给出 §3.3 分诊结论（属 `Predicates.lean` 对齐修正、编译器差异登记，还是规范歧义 `NEED_HUMAN`）；
    - 给出完整“15 槽 × 闭合/开类型对账表”与拟入 `formal_diff.gaps.json` 的初始条目清单（如 `gc(weak)? T` 源码/别名展开期 `E0353` 标 `compiler_lags, owner: "S2.4"`，`shared(atomic)` 标 `D95` 等）。
 2. **结构设计卡**：

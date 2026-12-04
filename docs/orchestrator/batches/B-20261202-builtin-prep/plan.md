@@ -75,7 +75,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261202-builtin-prep-1.md](../../../handoff/T-20261202-builtin-prep-1.md)、[T-20261202-builtin-prep-2.md](../../../handoff/T-20261202-builtin-prep-2.md)、[T-20261202-builtin-prep-3.md](../../../handoff/T-20261202-builtin-prep-3.md)
-- 提案：[builtin_stdlib_foundation_supplement_proposal.md](../../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（`P-37 v2`）
+- 提案：[builtin_stdlib_foundation_supplement_proposal.md](../../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（`P-37 v2`）
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

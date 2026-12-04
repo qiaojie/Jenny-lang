@@ -3,7 +3,7 @@
 - **评审基线**：`develop` @ `63bfac16`
 - **关联提案**：
   - [`P-36`（标准库四层架构、Rust/C++ 平滑迁移总则与 `jenny query`）](../../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 附录 A / B
-  - [`P-37`（面向标准库自举的内建底座补缺提案）](../../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 附录 A / B
+  - [`P-37`（面向标准库自举的内建底座补缺提案）](../../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 附录 A / B
 - **新登记编译器已知问题台账（[`compiler.md`](../../ledger/compiler.md)）**：`D337`、`D338`、`D339`、`D340`、`D341`
 
 ## 1. `p37/` —— `P-37` 独立红队对抗探针（`D337`、`D338` 与冻结语义验证）

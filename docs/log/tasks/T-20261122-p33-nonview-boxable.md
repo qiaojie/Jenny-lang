@@ -4,7 +4,7 @@
 - **状态**：🔎 自检通过，待独立验收
 - **来源**：[`docs/handoff/T-20261122-p33-nonview-boxable.md`](../../handoff/T-20261122-p33-nonview-boxable.md)（批次 `B-20261122-s2-wave0`，依赖 `T-20261122-d72-d226-cleanup`）
 - **分支和起点**：`orch/T-20261122-p33-nonview-boxable`，当前基线 `92f637f8`（对照基准 `origin/develop` `910a192f`）
-- **依据**：提案 [`P-33`](../../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md) 附录 F（拍板结论：Q1–Q8 全定，**Q8 统一命名为 `NonView`**，不改提案正文）与正文 §3/§4/§5；台账 [`D125`/`D127`/`D128`/`D231`/`D232`](../../ledger/compiler.md)、[`G-32`](../../ledger/spec_gap_ledger.md)；[`implementation_sop.md`](../../rules/implementation_sop.md) §4.2。
+- **依据**：提案 [`P-33`](../../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md) 附录 F（拍板结论：Q1–Q8 全定，**Q8 统一命名为 `NonView`**，不改提案正文）与正文 §3/§4/§5；台账 [`D125`/`D127`/`D128`/`D231`/`D232`](../../ledger/compiler.md)、[`G-32`](../../ledger/spec_gap_ledger.md)；[`implementation_sop.md`](../../rules/implementation_sop.md) §4.2。
 
 ---
 
@@ -123,7 +123,7 @@
 - **不放开 `shared` / `arena` / `gc` 的 `E0109` 特性门禁**；
 - **用户 `trait` 超 trait 只放开 `NonView` / `Boxable`**，`Send`/`Sync`/`TrivialCopy`/`SharedValue`/`UniqueMove` 与用户 trait 间继承仍报 `E0105`；
 - **不做签名良构蕴含约束（Q6）**：`fn f<T>(v: Vec<T>)` 仍必须显式写 `<T: NonView>`；
-- **不改提案正文**（`docs/design/specs/proposal/owned_and_boxable_marker_traits_proposal.md` 只读）；**不改 `tools/` 下的编排器与钩子脚本**（仅允许同步 `compiler/tools/bound_entry_guard.ts` E40 守卫）。
+- **不改提案正文**（`docs/design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md` 只读）；**不改 `tools/` 下的编排器与钩子脚本**（仅允许同步 `compiler/tools/bound_entry_guard.ts` E40 守卫）。
 
 #### 3.3 修法性质
 

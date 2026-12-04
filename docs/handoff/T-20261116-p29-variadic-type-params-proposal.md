@@ -10,7 +10,7 @@
   - core/01 §7（元组）、§1.4 第 81 行（元组逐分量兼容）、§3 默认布局第 214 行；
   - next/00 附录 A：`TypeParams` / `GenericParam` / `TypeParam`、`VariadicParam`、`TypeExpr` 的元组产生式、`PostfixOp`、`LValue`、`Pattern`、A.7 `SpinDecl`；next/00 §2.1 第 209 行（`val` 的不可反驳模式）；
   - next/10 表 1 元组一行，以及 `[]T` → `Slice<T>`、`[N]T` → `Array<T, const N>`、`T?` → `Nullable<T>` 的写法；`library/builtin/scalars.jni` 第 500～560 行；
-  - `@spin` 相关提案 [`P-07`](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)、[`P-16`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)（只为对齐接口，不设计 `@spin` 侧）；
+  - `@spin` 相关提案 [`P-07`](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)、[`P-16`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md)（只为对齐接口，不设计 `@spin` 侧）；
   - [`lessons.md`](../rules/lessons.md)、[`design_principles.md`](../rules/design_principles.md)。
 
 ## 背景

@@ -12,7 +12,7 @@
   - 任务日志 [`T-20261123-s2-3-1b-arena-brand-rules.md`](../../../../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md) §0.3、§1.1、§6.4；
   - 交接单文末“用户裁定（2026-11-23）”；
   - 台账 [`D243`～`D245`](../../../../ledger/compiler.md)；
-  - P-34 提案及其独立评审附录 A（在 `develop` 上，本分支没有）：`docs/design/specs/proposal/arena_brand_parameterized_types_proposal.md`；
+  - P-34 提案及其独立评审附录 A（在 `develop` 上，本分支没有）：`docs/design/archive/v0.2-working-specs/proposals/arena_brand_parameterized_types_proposal.md`；
   - 现状探针与评审探针（在 `develop` 上）：`docs/tests/2026-11-23_p34_brand_param_probes/`（`q*` 10 个，`review/` 下 `r*` / `s*` 23 个）。
 
 > **口径：**

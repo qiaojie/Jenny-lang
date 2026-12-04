@@ -77,7 +77,7 @@
 - S2 四波次收官总计划：[s2_closure_execution_plan.md](../../../plan/s2_closure_execution_plan.md)
 - 任务 1 交接单：[T-20261122-d72-d226-cleanup.md](../../../handoff/T-20261122-d72-d226-cleanup.md)
 - 任务 2 交接单：[T-20261122-p33-nonview-boxable.md](../../../handoff/T-20261122-p33-nonview-boxable.md)
-- 提案 P-33（拍板结论见附录 F）：[owned_and_boxable_marker_traits_proposal.md](../../../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)
+- 提案 P-33（拍板结论见附录 F）：[owned_and_boxable_marker_traits_proposal.md](../../../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md)
 - 编译器台账（`D72`、`D226`、`D125`、`D127`、`D128`、`D231`、`D232`）：[docs/ledger/compiler.md](../../../ledger/compiler.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

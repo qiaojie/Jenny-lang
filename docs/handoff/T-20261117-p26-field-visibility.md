@@ -5,7 +5,7 @@
 - **开工条件：** P-27、P-28 两单已验收（三单都改 next/00 附录 A 与 next/08，不并行）。如果用户决定提前到 `S2.3` 之前，同样要排在 P-28 之后。
 - **规范变更级别：** A（已拍板）。按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步，在一个切片里同批切换规范、生成物、编译器、语料。提案 §8 的“步 0（规范）”与“步 1（编译器 + 语料）”合成本单，中间不留“规范已改、编译器未改”的提交态。
 - **依据：**
-  - [P-26](../design/specs/proposal/struct_field_visibility_proposal.md) `v2`：§3（`FV-1`～`FV-13`）、§4（`.jni` 配合）、§6（正反例表）、§7（落地触点）、§8（实施拆分）、§10（回测反查）；
+  - [P-26](../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md) `v2`：§3（`FV-1`～`FV-13`）、§4（`.jni` 配合）、§6（正反例表）、§7（落地触点）、§8（实施拆分）、§10（回测反查）；
   - **附录 C（12 项拍板）与 C.2 执行约束**、附录 E.3（`E-N1`～`E-N3` 防坑）；
   - 台账 `D61`（本单关闭）、`D77`（①②③ 同单补齐）；`D76`（方法可见性）**不做**。
 - **必读：** [实施 SOP](../rules/implementation_sop.md) §4.1、§5（G2 的成对同构探针）；surface/02 §1、§4.3、§5；next/00 附录 A 的 `ErrorVariant` / `EnumVariant` / `FieldList`。
@@ -164,11 +164,11 @@
 - **实施 Agent**：`agy-code`（2026-11-26）
 - **核心提交**：`67b077a4`（`feat(spec+compiler)`：规范、生成物、编译器实现、75 条新增语料、单测与回测清单）+ 收尾文档提交（见任务日志与 `git log`）
 - **完成内容**：
-  1. **规范与生成物**：更新 [`surface/02`](../design/specs/surface/02_modules_and_blueprint.md)（§1 表与类型体 `struct` 字段可见性/默认值/`invariant` 条款、新增 §1.1 `FV-1`～`FV-13`、§4.3、附录 A）、[`next/00`](../design/specs/next/00_syntax_and_control_flow.md)（附录 A 拆分 `VariantField`）、[`next/08`](../design/specs/next/08_diagnostics_registry.md)（登记 `E0118_PRIVATE_ITEM_IN_BLUEPRINT` 与 `E0519_FIELD_NOT_VISIBLE`，扩展 `E0114` 说明）、[`next/10`](../design/specs/next/10_builtins_registry.md)（§0 布局字段可见性注记）；运行 `grammar-sync` 与 `diag-sync`，四项 `*-check` 零漂移；
+  1. **规范与生成物**：更新 [`surface/02`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md)（§1 表与类型体 `struct` 字段可见性/默认值/`invariant` 条款、新增 §1.1 `FV-1`～`FV-13`、§4.3、附录 A）、[`next/00`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)（附录 A 拆分 `VariantField`）、[`next/08`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)（登记 `E0118_PRIVATE_ITEM_IN_BLUEPRINT` 与 `E0519_FIELD_NOT_VISIBLE`，扩展 `E0114` 说明）、[`next/10`](../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md)（§0 布局字段可见性注记）；运行 `grammar-sync` 与 `diag-sync`，四项 `*-check` 零漂移；
   2. **编译器实现（全为根本解决，零临时补丁）**：在 `resolve/module_paths.ts` 新增 `canSeeInModule`（保留 `ModulePaths.canSee` 原式逐字等价）；在 `decl_index.ts` / `context.ts` 落地 `structModKeys`、`isFieldVisible`（`pub` 短路、非 `pub` 缺键失败关闭）与 `checkFieldVisible`；打通 `E0519` 七类受控站点（读、写、`FV-5(b)` 构造、`11a` 解构、函数类型字段调用、类型集全候选投影、`delegate` 存在性与可见性）；在 `syntax/core_decl/index.ts` 落地 `parseVariantField`（`E0105`）；在 `blueprint_signature.ts` 补齐配对 `struct` 字段可见性/默认值/`invariant` 一致性（`E0114`）；在 `syntax_checker.ts` / `sema/check.ts` / `check_file.ts` 落地 `E0118` 覆盖 8 类顶层声明并保证直检 `.jni` 单报不偏移；连带修复 `AssignStmt` `heap Alias` 展开（C3）与 `Self` 读展开；
   3. **语料、单测与第 0 步 8 项补充**：新增 75 条规范语料（`E0519-N1`～`N42` / `P1`～`P12`、`E0118-N1`～`N8` / `P1`、`E0114-N36`～`N41` / `P21`、`E0105-N22`～`N25` / `P3`），迁移 `E0513-P1/lib/ty.jn` 补 `pub`，新增 `diagnostics/run_tests.ts` 直检 `.jni` 与 `jenny_test` 包模式/无清单模式单测，逐项落实第 0 步核对全部 8 项补充；
   4. **提交态实测验证（导出副本 `67b077a4`）**：`regress.ts` **41/41 通过**、`--catalog` **309/309 一致**、`spec_corpus` **2288 条（run 2259/2259）**、E23/E24 **0/0 健全性缺陷**、新种子 fuzz `941491000` & `941491001`（各 3000 次）**0/0 健全性缺陷**、`patch_census` **+0 净变化**、默认与 `--allow-vnext` 双遍 `impact_scan` 均为 **8/0/10 零意外**（`library/`、`benchmarks/` 零新增诊断）、**11/11 撤回变异全部变红**；
-  5. **台账与提案**：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D61` / `D77` 推进至 `待验收`（轨迹追加“已修，待验收线关闭”；`D76` 保持开放不动）；[`P-26`](../design/specs/proposal/struct_field_visibility_proposal.md) 卷首与 [`proposal/README.md`](../design/specs/proposal/README.md) 同步为实施完成、自检通过待独立验收；详细记录见 [`docs/log/tasks/T-20261117-p26-field-visibility.md`](../log/tasks/T-20261117-p26-field-visibility.md)。
+  5. **台账与提案**：[`docs/ledger/compiler.md`](../ledger/compiler.md) `D61` / `D77` 推进至 `待验收`（轨迹追加“已修，待验收线关闭”；`D76` 保持开放不动）；[`P-26`](../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md) 卷首与 [`proposal/README.md`](../design/specs/proposal/README.md) 同步为实施完成、自检通过待独立验收；详细记录见 [`docs/log/tasks/T-20261117-p26-field-visibility.md`](../log/tasks/T-20261117-p26-field-visibility.md)。
 - **未做 / 交接**：`D76`（方法可见性，另案）；`invariant` 全 `pub` 警告（P-26 #10 暂不加）；`regress --full` / `--with-cli` 按交接单第 10 条留验收线执行。
 
 ## 验收结论

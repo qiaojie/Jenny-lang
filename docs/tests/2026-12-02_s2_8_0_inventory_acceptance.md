@@ -57,7 +57,7 @@
 
 ### 4.2 `ARENA_STALE_ACCESS` 的状态写错，`Q7` 的翻转清单漏了它
 
-计划 §2.3 判据 2 写的是“`ARENA_STALE_ACCESS`（现行…）”，但 [`next/08`](../design/specs/next/08_diagnostics_registry.md) 故障表 L231 登记为 **`vnext`**。连带的问题是：§4 `Q7` 列出 `next/04` 升格后要从 `vnext` 翻成“现行”的码时，没有包括这个故障名。起草 `S2.8-Z` 时应把 `ARENA_STALE_ACCESS`（`next/04` 独有故障）补进翻转清单。
+计划 §2.3 判据 2 写的是“`ARENA_STALE_ACCESS`（现行…）”，但 [`next/08`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) 故障表 L231 登记为 **`vnext`**。连带的问题是：§4 `Q7` 列出 `next/04` 升格后要从 `vnext` 翻成“现行”的码时，没有包括这个故障名。起草 `S2.8-Z` 时应把 `ARENA_STALE_ACCESS`（`next/04` 独有故障）补进翻转清单。
 
 ### 4.3 “`E15` 锁死零回退”的说法不成立
 

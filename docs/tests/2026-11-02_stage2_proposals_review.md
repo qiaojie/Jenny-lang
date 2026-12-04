@@ -3,7 +3,7 @@
 > **日期**：2026-11-02
 > **范围**：批次 2 的 P-20、P-07、P-16、P-04、P-01、P-05、P-06、P-03 后半（§3、§5），以及标了阶段 2 的 P-18 v2、P-19
 > **基线**：`0f50948`（S1.6 准出后）
-> **方式**：通读提案全文，逐条对照现行规范、[next/08](../design/specs/next/08_diagnostics_registry.md)、[next/10](../design/specs/next/10_builtins_registry.md) 与编译器核实。本轮是纸面评审，没有写实现探针。
+> **方式**：通读提案全文，逐条对照现行规范、[next/08](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、[next/10](../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md) 与编译器核实。本轮是纸面评审，没有写实现探针。
 > **结论**：**10 份都不能原样合入。** 没有一份需要整体否决，但 P-16 与阶段 2 的泛型模型有结构性冲突，应移出阶段 2。合入路线见 [`stage2_proposal_integration_plan.md`](../plan/stage2_proposal_integration_plan.md)。
 
 ---
@@ -258,7 +258,7 @@ flowchart LR
 
 ## 7. 补充评审：P-20 §6 三处规则修复（2026-11-02）
 
-> **评审对象**：[P-20 v2](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) §6.1–§6.3（`6fad536`、`3183bb5`），[P-07](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) §3.2 联动段，[内存域选型指南](../design/memory/memory_domains_best_practices.md)的相关示例。
+> **评审对象**：[P-20 v2](../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) §6.1–§6.3（`6fad536`、`3183bb5`），[P-07](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) §3.2 联动段，[内存域选型指南](../design/memory/memory_domains_best_practices.md)的相关示例。
 > **方式**：对照现行卷逐条核对，语法用编译器实测。`handle` / `arena` 仍被 `E0109` 门禁拦截，下文的语义反例都是**纸面推导，未运行**。
 > **结论**：§6.1、§6.2 方向通过，小修后可随批次 2B 合入。§6.3 **不能按现文合入**：简化本身成立，但会把一个现存的类型混淆缺口扩大到它的主要使用场景，且没有推演。
 

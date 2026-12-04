@@ -1,8 +1,8 @@
 # vNext 纸面推演 04·补：Arena 品牌参数与品牌瘦指针（D.9）对抗性 dry-run
 
-> **推演对象**：[`../specs/04_arena.md`](../next/04_arena.md) 附录 D 两个未拍板候选提案——**品牌参数提案**（D.1–D.8，`struct Node brand 'a { ... }`，词法铸造、纯名义相等、虚假品牌 = 编译错误）与**品牌瘦指针存储优化候选**（D.9，品牌字段 8B 存储、加载展宽、逃逸强制展宽、收窄须证 `ctrl == self.arena.ctrl`）。
+> **推演对象**：[`../specs/04_arena.md`](../../archive/v0.2-working-specs/specs/next/04_arena.md) 附录 D 两个未拍板候选提案——**品牌参数提案**（D.1–D.8，`struct Node brand 'a { ... }`，词法铸造、纯名义相等、虚假品牌 = 编译错误）与**品牌瘦指针存储优化候选**（D.9，品牌字段 8B 存储、加载展宽、逃逸强制展宽、收窄须证 `ctrl == self.arena.ctrl`）。
 > **固定地面（已拍板，不作为攻击对象）**：2026-10-23 五轮 19 条裁定——`arena T` = 16B 运行期校验胖指针（第三轮第 8 条）；运行期存活校验为 L0 安全兜底不可旁路、消除仅为优化（第三轮第 9/11 条 + 第四轮第 15 条）；标注 verified-not-trusted、虚假标注 = 编译错误（第四轮第 15 条子原则 1）；`reset()` 移除、域唯一死亡触发 = 值析构、重绑定/字段覆写 = kill 点（第五轮第 18 条）；非空拥有字段同寿（宿主活 = arena 活，第五轮第 19 条）。
-> **交叉检验基准**：[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)（Origin 溯源演算、五条视图公理、附录 B.4 `from` 第二动机）；[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §3.2（三步析构序）；[`../specs/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md)（诊断纪律：abort 级 panic、逻辑点位、不用裸地址）。
+> **交叉检验基准**：[`../../mvp/specs/core/03_views_and_origin.md`](../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)（Origin 溯源演算、五条视图公理、附录 B.4 `from` 第二动机）；[`../specs/03_gc_and_managed_heap.md`](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §3.2（三步析构序）；[`../specs/05_handle_and_runtime_borrow.md`](../../archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)（诊断纪律：abort 级 panic、逻辑点位、不用裸地址）。
 > **日期**：2026-10-24。**方法**：对抗优先——目标是找洞而非论证可行。每场景给出 Jenny 代码 + 逐步纸面执行编译器/运行期行为 + 裁定。裁定四级：✅ 现行规则闭合 / 🟡 措辞澄清即可 / 🟠 规范缺口需补规则 / 🔴 健全性漏洞（错误消除导致 UB 或 panic 兜底失效）。本文件不改规范，发现只登记。
 > **诚实声明（结论依赖面）**：每条 finding 标注依赖标签——**[品牌]** = 仅当品牌参数提案拍板后成立；**[瘦指针]** = 仅当 D.9 候选拍板后成立；**[现行地面]** = 不依赖任何候选提案、在现行已拍板文本上即成立。在现行地面（无品牌、恒 16B、运行期校验兜底）上，本推演全部攻击场景均退化为运行期 panic 或合法行为——两个 🔴 都是候选提案**引入**的漏洞，不是现行文本的漏洞。
 

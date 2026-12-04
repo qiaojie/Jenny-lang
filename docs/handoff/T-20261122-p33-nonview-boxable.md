@@ -5,7 +5,7 @@
 - **分支和起点：** 编排器在上一单进入基准后自动创建 `orch/T-20261122-p33-nonview-boxable`
 - **工作位置：** 编排模式独立 worktree（不碰主工作区）
 - **必读：**
-  - 提案 [`P-33`](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md)：**附录 F（拍板结论）为准**；正文 §3（语义与归纳表）、§3.4（规则落点）、§4（正反例表）、§5（触点清单）。附录 A～E 是评审过程，只在需要理解来龙去脉时看。
+  - 提案 [`P-33`](../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md)：**附录 F（拍板结论）为准**；正文 §3（语义与归纳表）、§3.4（规则落点）、§4（正反例表）、§5（触点清单）。附录 A～E 是评审过程，只在需要理解来龙去脉时看。
   - **命名：** 提案正文写的 `Owned`，落地时一律写成 **`NonView`**（附录 F Q8），包括 `marker.jni`、规范卷、诊断文案、语料与代码标识符；提案正文不改。
   - 台账：[`docs/ledger/compiler.md`](../ledger/compiler.md) 的 `D125`、`D127`、`D128`、`D231`、`D232`；[`docs/ledger/spec_gap_ledger.md`](../ledger/spec_gap_ledger.md) 的 `G-32`。
   - 探针：[`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../tests/2026-11-22_p33_owned_boxable_probes/results.txt)（`p01`～`p14`）、[`docs/tests/2026-11-22_p33_review_probes/`](../tests/2026-11-22_p33_review_probes/results.txt)（`r` / `v` / `w` 三组）。

@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 12：子任务错误回传与 `ErrorTrace`（2026-10-25）
 
-> **推演对象**：[子任务错误与 `ErrorTrace` 提案](../../../plan/archive/subtask_error_and_trace_proposal.md) 落地后的 [core/04](../core/04_errors_and_effects.md) §2.5 与 [next/02](../next/02_concurrency_and_fiber.md) §1.5、§2.3、§4 规则 6。
+> **推演对象**：[子任务错误与 `ErrorTrace` 提案](../../../plan/archive/subtask_error_and_trace_proposal.md) 落地后的 [core/04](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §2.5 与 [next/02](../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §1.5、§2.3、§4 规则 6。
 > **方法**：逐场景套用轨迹生命周期表与错误回传规则，判定轨迹内容是否确定、错误是否有确定去向、有无被静默吞掉的错误。
 > **结论**：14 个场景全部有确定结论；发现 2 项：D-1 🟡（已修）、D-2 🟡（已修）。0 🔴。
 

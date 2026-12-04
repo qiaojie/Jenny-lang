@@ -6,7 +6,7 @@
 - **工作位置：** 编排模式独立 worktree，不碰主工作区。
 - **规范变更级别：** 不改规范。按 next/04 §4.3、§4.5、§9.2 与 P-35 R2 / Q3 实现。
 - **结构设计卡：** 本单含第 0 步（`step0_required: true`）。在第 1 单的设计卡 `docs/plan/s2_3_2_arena_jrt_design.md` 上复核本单相关部分并增补，不另起新卡。
-- **落地的提案：** [P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步第 2 条（差分测试，A-M3、D-M1）在 `jrt` 一侧的部分。阶段 4 C99 后端的那一组差分测试不在本单。
+- **落地的提案：** [P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §7 第 2 步第 2 条（差分测试，A-M3、D-M1）在 `jrt` 一侧的部分。阶段 4 C99 后端的那一组差分测试不在本单。
 
 ## 背景
 
@@ -24,7 +24,7 @@ next/04 §4.3 规定：运行期校验是 L0 安全兜底，不可旁路；后�
 
 ## 必读
 
-- **next/04：** §4.3、§4.5（后端检查消除前提表）、§9.2（两类前提）；对照 [next/03](../design/specs/next/03_gc_and_managed_heap.md) L584 的 KB 消除条件 E-2（P-35 附录 D.4 第 5 点）；
+- **next/04：** §4.3、§4.5（后端检查消除前提表）、§9.2（两类前提）；对照 [next/03](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) L584 的 KB 消除条件 E-2（P-35 附录 D.4 第 5 点）；
 - **P-35：** R2、§4.1 T1、T3、T12、T12b、§5 N19、§7 第 2 步第 2 条、附录 A 的 A-M3、附录 D 的 D-M1、附录 B Q3；探针 [`review/cx01`、`cx03`](../tests/2026-11-23_p35_brandless_arena_probes/README.md)；
 - **第 1 单：** 设计卡 `docs/plan/s2_3_2_arena_jrt_design.md`（重点是“给第 2 单留的接口”与块释放可观测）、任务日志、验收报告；
 - **独立性护栏：** [next/ 全量实现计划](../plan/next_full_implementation_plan.md) 第 25 行；本单的前提判定器不得 import `verify/` 的任何结论；

@@ -7,8 +7,8 @@
 - **当前状态：** 第 0 步完成（设计卡、触点扫描、导出副本原型与影响面实测），待只读核对
 - **依据：**
   - [交接单](../../handoff/T-20261117-p26-field-visibility.md)（含 2026-11-26 派发前基线核对与用户已定两项）
-  - [P-26 `v2` 提案](../../design/specs/proposal/struct_field_visibility_proposal.md)（§3 `FV-1`～`FV-13`、§4、§6、§7、附录 C 12 项拍板与 C.2 执行约束、附录 E.3 `E-N1`～`E-N3`）
-  - 现行规范：[`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §1 / §4.3、[`next/00`](../../design/specs/next/00_syntax_and_control_flow.md) 附录 A、[`next/08`](../../design/specs/next/08_diagnostics_registry.md)、[`next/10`](../../design/specs/next/10_builtins_registry.md)
+  - [P-26 `v2` 提案](../../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md)（§3 `FV-1`～`FV-13`、§4、§6、§7、附录 C 12 项拍板与 C.2 执行约束、附录 E.3 `E-N1`～`E-N3`）
+  - 现行规范：[`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1 / §4.3、[`next/00`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) 附录 A、[`next/08`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、[`next/10`](../../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md)
 
 ---
 
@@ -18,12 +18,12 @@
 
 | 层 | 文件 | 现行位置 / 现状 | 本单改动 |
 | :--- | :--- | :--- | :--- |
-| 规范 | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) | §1:16-31 仅有顶层声明可见性表与配对一致性规则；§4.3:105-106 门面重导出提“公开字段”未定义；附录 A:227-240 诊断表 | ① §1 表补字段可见性行，并将“`.jni` 严禁出现（`E0118`）”限定到顶层声明（`struct` 内私有字段除外）；② §1“类型体”条目补字段可见性（`.jn` 可省略沿用 `.jni`，两侧写出含 `.jni` 私有 vs `.jn` 公开须一致）、字段默认值（须在 `.jni`，`.jn` 可省略但不可单方面新增或不一致）与 `invariant`（`.jn` 可省略，写出须与 `.jni` 一致且不可单方面新增）均按 `E0114` 核对（不改用提案第 12 项的 `E0317`）；③ 新增字段可见性小节（`FV-1`～`FV-13`，对齐用户已定 `12a` + `E0114`/`E0115`）；④ §4.3 门面重导出补“字段仍按声明模块判”；⑤ 附录 A 补 `E0118` 与 `E0519` |
-| 规范 | [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md) | 附录 A `:595-601`：`ErrorVariant` / `EnumVariant` 共用 `FieldList`，`FieldList` 引用 `FieldDecl`（带 `[ Visibility ]`） | 按 `E-N1` 最简改法：`FieldList = VariantField , { ( "," \| "\n" ) , VariantField } , [ "," ]`，新增 `VariantField = Ident , ":" , TypeExpr , [ "=" , Expr ]`；`FieldDecl` 不改并加旁注指向 `surface/02` |
-| 真值源 | [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) | `:53` 末号 `E0115`（`E0116`/`E0117` 由 P-29 拍板预定）；`:146` 末号 `E0518` | 新增两码：`E0118_PRIVATE_ITEM_IN_BLUEPRINT`（`现行`，`surface/02 §1`）与 `E0519_FIELD_NOT_VISIBLE`（`现行`，`surface/02 §1 / P-26`）；核实 P-29 附录 E `#2/#7` 未占用 `E0118` |
-| 规范 | [`docs/design/specs/next/10_builtins_registry.md`](../../design/specs/next/10_builtins_registry.md) | 散文区（标记 `<!-- BUILTIN_*_START/END -->` 之外） | §0 加一句说明：表 1 布局栏与 `library/builtin/*.jni` 中无修饰符字段即模块内私有字段，不改生成标记内表格（保 `builtin-check` 零漂移） |
+| 规范 | [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) | §1:16-31 仅有顶层声明可见性表与配对一致性规则；§4.3:105-106 门面重导出提“公开字段”未定义；附录 A:227-240 诊断表 | ① §1 表补字段可见性行，并将“`.jni` 严禁出现（`E0118`）”限定到顶层声明（`struct` 内私有字段除外）；② §1“类型体”条目补字段可见性（`.jn` 可省略沿用 `.jni`，两侧写出含 `.jni` 私有 vs `.jn` 公开须一致）、字段默认值（须在 `.jni`，`.jn` 可省略但不可单方面新增或不一致）与 `invariant`（`.jn` 可省略，写出须与 `.jni` 一致且不可单方面新增）均按 `E0114` 核对（不改用提案第 12 项的 `E0317`）；③ 新增字段可见性小节（`FV-1`～`FV-13`，对齐用户已定 `12a` + `E0114`/`E0115`）；④ §4.3 门面重导出补“字段仍按声明模块判”；⑤ 附录 A 补 `E0118` 与 `E0519` |
+| 规范 | [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) | 附录 A `:595-601`：`ErrorVariant` / `EnumVariant` 共用 `FieldList`，`FieldList` 引用 `FieldDecl`（带 `[ Visibility ]`） | 按 `E-N1` 最简改法：`FieldList = VariantField , { ( "," \| "\n" ) , VariantField } , [ "," ]`，新增 `VariantField = Ident , ":" , TypeExpr , [ "=" , Expr ]`；`FieldDecl` 不改并加旁注指向 `surface/02` |
+| 真值源 | [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) | `:53` 末号 `E0115`（`E0116`/`E0117` 由 P-29 拍板预定）；`:146` 末号 `E0518` | 新增两码：`E0118_PRIVATE_ITEM_IN_BLUEPRINT`（`现行`，`surface/02 §1`）与 `E0519_FIELD_NOT_VISIBLE`（`现行`，`surface/02 §1 / P-26`）；核实 P-29 附录 E `#2/#7` 未占用 `E0118` |
+| 规范 | [`docs/design/specs/next/10_builtins_registry.md`](../../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md) | 散文区（标记 `<!-- BUILTIN_*_START/END -->` 之外） | §0 加一句说明：表 1 布局栏与 `library/builtin/*.jni` 中无修饰符字段即模块内私有字段，不改生成标记内表格（保 `builtin-check` 零漂移） |
 | 生成物 | `compiler/src/grammar/jenny_grammar.spec.ts`、`compiler/GRAMMAR_CHECKLIST.md`、`compiler/src/syntax/index.gen.ts`、`compiler/src/diagnostics/registry.gen.ts` | 当前 141 条产生式（P-35 已删 `ArenaArgs`、`Brand`） | 由 `grammar-sync`、`diag-sync` 生成，禁止手改；产生式数 `141 → 142` |
-| 提案与台账 | `docs/design/specs/proposal/struct_field_visibility_proposal.md`、`docs/ledger/compiler.md`、`docs/design/specs/tests/regression_catalog.md` | 提案“已拍板”、台账 `D61`/`D77` “已拍板” | 实施完成后更新提案状态为“已合入，待独立验收”，台账 `D61`/`D77` 改“已修，待验收线关闭”，同步回测清单（保留 `D76` 开放不动） |
+| 提案与台账 | `docs/design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md`、`docs/ledger/compiler.md`、`docs/design/specs/tests/regression_catalog.md` | 提案“已拍板”、台账 `D61`/`D77` “已拍板” | 实施完成后更新提案状态为“已合入，待独立验收”，台账 `D61`/`D77` 改“已修，待验收线关闭”，同步回测清单（保留 `D76` 开放不动） |
 
 ### 1.2 编译器全链路流水线与精确触点（`HEAD` @ `26794597`）
 

@@ -8,7 +8,7 @@
 
 ## 实测（`7739792a`）与规范期望
 
-期望按 [core/03](../../design/specs/core/03_views_and_origin.md) §3.1 第 2 条（栈 `dyn` 来源 $\text{Origin}(\text{dyn}(x)) = \text{PlaceRoot}(x) \cup \text{Origin}(x)$，非位置右值临时值取 `Temp_stmt`）、§3.4、§3.6（调用点选用 `FlowImpl` / `FlowContract`）、§3.7（令牌映射与吸收；`Temp_stmt` 混入寿命超出本语句的位置报 `E0207`）推出。
+期望按 [core/03](../../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) §3.1 第 2 条（栈 `dyn` 来源 $\text{Origin}(\text{dyn}(x)) = \text{PlaceRoot}(x) \cup \text{Origin}(x)$，非位置右值临时值取 `Temp_stmt`）、§3.4、§3.6（调用点选用 `FlowImpl` / `FlowContract`）、§3.7（令牌映射与吸收；`Temp_stmt` 混入寿命超出本语句的位置报 `E0207`）推出。
 
 | 探针 | 写法 | 现状 | 期望 |
 | :--- | :--- | :--- | :--- |

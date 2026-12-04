@@ -3,7 +3,7 @@
 > **⛔ 已停止（2026-11-27 Q3/Q4）**：F4/F5 全栈 Lean 方案作废，现行方案见 [`docs/design/tools/formal_pipeline_integration_design.md`](../../../docs/design/tools/formal_pipeline_integration_design.md)
 > **状态**：✅ **已确认，按片推进**（2026-11-11 起草并确认隔离策略）
 > **分支与隔离纪律（2026-11-11 用户裁定）**：形式化验证工程在独立的 **`formal` 分支**单独迭代；本线的所有计划、交接文档与任务日志统一放在 [`formal/docs/`](../handoff/README.md)（`formal/docs/{plan,handoff,log}/`）下，**不触碰主线顶层 `docs/` 与 `compiler/`**，从根源上杜绝跨分支合并冲突。
-> **基线（`F0` 已完成）**：[`formal/`](../../README.md)（提交 `5a382038`）已完成 [`core/00`](../../../docs/design/specs/core/00_memory_model.md)～[`core/03`](../../../docs/design/specs/core/03_views_and_origin.md) 核心内存模型的零 `sorry`、零自定义 `axiom` 健全性证明链（`StoreInv` / `verifyExpr_sound` / `verifyStmt_sound` / `compileFn_sound`），17/17 正反双向检查全绿，并在证明 `Place(p) ∈ Legal(ret)` 时捕获了 Core IR 形参表 `VarId` 互异前置条件。
+> **基线（`F0` 已完成）**：[`formal/`](../../README.md)（提交 `5a382038`）已完成 [`core/00`](../../../docs/design/archive/v0.2-working-specs/specs/core/00_memory_model.md)～[`core/03`](../../../docs/design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) 核心内存模型的零 `sorry`、零自定义 `axiom` 健全性证明链（`StoreInv` / `verifyExpr_sound` / `verifyStmt_sound` / `compileFn_sound`），17/17 正反双向检查全绿，并在证明 `Place(p) ∈ Legal(ret)` 时捕获了 Core IR 形参表 `VarId` 互异前置条件。
 > **结构裁定（2026-11-12 用户）**：[`F0`～`F3` 独立评审](../tests/2026-11-12_f0_f3_independent_review.md) Major-1 选乙，`F2`～`F5` 按 [`layered_restructure_requirements.md`](./layered_restructure_requirements.md) 分层（语法 / 静态 / 运行期分离）；§3.2～§3.5 的建模与定理描述与该文冲突时以该文为准。
 > **服务目标**：紧扣 [`next_full_implementation_plan.md`](../../../docs/plan/next_full_implementation_plan.md) §4.3 阶段 2 同步存储域切片（`S2.2` Handle / `borrow` → `S2.3` Arena → `S2.4`～`S2.7` GC）及 [`stage2_proposal_integration_plan.md`](../../../docs/plan/stage2_proposal_integration_plan.md) 批次 2B / 2B′ / 2C，在编译器与 `jrt` 编码前或伴随推进阶段用机器检查证明预筛规范缺口、校准 `jrt` 审计公式、导出正反例对抗探针。
 
@@ -59,7 +59,7 @@ flowchart TD
 
 将 `F0` 的 `MState` 与 `StoreInv` 升级为按存储域正交组合的 `DomainState` 与 `WorldInv`：
 
-- **帧与值层**：在 `RVal` 上扩展句柄值 `vHandle(idx, gen)`、守卫资源令牌 `vGuard(GuardKind)`、`arena` 胖指针 `vArena(idx, gen, cellId)`、`gc` 裸指针 `vGc(objId)`、`gc(weak)` 弱引用 `vGcWeak(idx, gen)`；控制流结果由二元 `Normal | Fault` 扩展为四通道 `Normal(val) | ErrRet(err) | RecoverableFault(code) | FatalFault(code)`，精确刻画 `?` / `raise` 早退与故障分级的区别（[`core/04`](../../../docs/design/specs/core/04_errors_and_effects.md) §4、§7）。
+- **帧与值层**：在 `RVal` 上扩展句柄值 `vHandle(idx, gen)`、守卫资源令牌 `vGuard(GuardKind)`、`arena` 胖指针 `vArena(idx, gen, cellId)`、`gc` 裸指针 `vGc(objId)`、`gc(weak)` 弱引用 `vGcWeak(idx, gen)`；控制流结果由二元 `Normal | Fault` 扩展为四通道 `Normal(val) | ErrRet(err) | RecoverableFault(code) | FatalFault(code)`，精确刻画 `?` / `raise` 早退与故障分级的区别（[`core/04`](../../../docs/design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §4、§7）。
 - **四张域状态表**：
   1. `NativeHeap`（继承 `F0`：独占块、`String` RC 块、新增普通对象 `rcheck` 读计数）；
   2. `HandleTable`（表项 `{cell?, gen, tyTag, borrowState, phase ∈ {Live, Deferred, Retired}}` + 域级阶段 `Normal | Destroying | Drained`）；
@@ -73,7 +73,7 @@ flowchart TD
 
 ### 3.1 `F1`：全构造器类型代数、`K-2` 谓词封闭表与 `DropEff`（助攻 `S2.2-0`）
 
-- **对应规范**：[`core/01`](../../../docs/design/specs/core/01_types.md)、[`next/00`](../../../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7.1、[`next/01`](../../../docs/design/specs/next/01_traits_and_generics.md) §4.3、[`P-20`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) §2 / §3.4 / §4 / 附录 F（`P20-R1`～`R11`）。
+- **对应规范**：[`core/01`](../../../docs/design/archive/v0.2-working-specs/specs/core/01_types.md)、[`next/00`](../../../docs/design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §1.7.1、[`next/01`](../../../docs/design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §4.3、[`P-20`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) §2 / §3.4 / §4 / 附录 F（`P20-R1`～`R11`）。
 - **交接文档**：[`T-20261111-formal-f1-f2.md`](../handoff/T-20261111-formal-f1-f2.md)
 - **新增模块**：`formal/JennyCore/Predicates.lean`
 - **形式化建模**：
@@ -90,7 +90,7 @@ flowchart TD
 
 ### 3.2 `F2`：`handle(own)` / `handle` 双轨、`borrow` 守卫、`rcheck` 与延迟析构（助攻 `S2.2`）
 
-- **对应规范**：[`next/05`](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md)、[`P-20`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) §2～§6 与附录 F。
+- **对应规范**：[`next/05`](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)、[`P-20`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) §2～§6 与附录 F。
 - **交接文档**：[`T-20261111-formal-f1-f2.md`](../handoff/T-20261111-formal-f1-f2.md)
 - **新增模块**：`formal/JennyCore/HandleBorrow.lean`
 - **形式化建模**：
@@ -109,7 +109,7 @@ flowchart TD
 
 ### 3.3 `F3`：`arena` 胖指针、`KR` 读者守卫与品牌检查消除健全性（助攻 `S2.3`）
 
-- **对应规范**：[`next/04`](../../../docs/design/specs/next/04_arena.md)（含 `M-S2` 全语境 16B/24B 统一布局）、[`P-07 §3.3`](../../../docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)（`arena []T` 与位置不外交）。
+- **对应规范**：[`next/04`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md)（含 `M-S2` 全语境 16B/24B 统一布局）、[`P-07 §3.3`](../../../docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)（`arena []T` 与位置不外交）。
 - **交接文档**：[`T-20261111-formal-f3.md`](../handoff/T-20261111-formal-f3.md)
 - **新增模块**：`formal/JennyCore/ArenaBrand.lean`
 - **形式化建模**：
@@ -126,7 +126,7 @@ flowchart TD
 
 ### 3.4 `F4`：`gc` 统一引用计数（`A16`）、弱引用侧表与 `KA` / `KB` 隐式守卫（助攻 `S2.4`、`S2.5`）
 
-- **对应规范**：[`next/03`](../../../docs/design/specs/next/03_gc_and_managed_heap.md) §1、§2、§4、§5、§8.6，[`core/05`](../../../docs/design/specs/core/05_storage_classes.md) §7、§12.2。
+- **对应规范**：[`next/03`](../../../docs/design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §1、§2、§4、§5、§8.6，[`core/05`](../../../docs/design/archive/v0.2-working-specs/specs/core/05_storage_classes.md) §7、§12.2。
 - **交接文档**：[`T-20261111-formal-f4-f5.md`](../handoff/T-20261111-formal-f4-f5.md)
 - **新增模块**：`formal/JennyCore/GcRcGuard.lean`
 - **形式化建模**：
@@ -141,7 +141,7 @@ flowchart TD
 
 ### 3.5 `F5`：影子帧根枚举、`trace_fn` / `detach_fn` 审计完备性、后备环回收与 `K7` 域结束（助攻 `S2.6`、`S2.7`）
 
-- **对应规范**：[`next/03`](../../../docs/design/specs/next/03_gc_and_managed_heap.md) §3、§6、§7、§12，[`next_full_implementation_plan.md`](../../../docs/plan/next_full_implementation_plan.md) §4.3 `S2.6` / `S2.7`。
+- **对应规范**：[`next/03`](../../../docs/design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §3、§6、§7、§12，[`next_full_implementation_plan.md`](../../../docs/plan/next_full_implementation_plan.md) §4.3 `S2.6` / `S2.7`。
 - **交接文档**：[`T-20261111-formal-f4-f5.md`](../handoff/T-20261111-formal-f4-f5.md)
 - **新增模块**：`formal/JennyCore/GcCycleTeardown.lean`
 - **形式化建模**：

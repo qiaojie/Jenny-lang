@@ -35,13 +35,13 @@
 1. **`KR` 域级读者计数与延迟释放四态机（`Active | DeferredFree | Freed | Retired`）有效：**
    - [`Entry` / `EInv`](../../JennyCore/ArenaBrand.lean)（第 99–114 行）与 `arena_kr_deferred_free_sound`（第 1918–1930 行）严格区分了词法销毁 `lexDrop`（`kr != 0 ∧ !ownerOutside → E0202`）与运行期动态销毁 `dynDrop`（如经 `mutPass` 后被调方重绑定销毁时 `kr != 0 → DeferredFree`），机器证明了 `readers > 0 → cells ≠ none`、`DeferredFree → readers > 0 ∧ cells ≠ none ∧ dropCount = 0`、最后一个 `releaseKr` 归零后立即释放并推进代际（达 `u32Max` 则转 `Retired`）以及 `dropCount ≤ 1`。
 2. **`S2.3` 实施前规范预警属实（`next/04 §4.2` vs `P-07 §3.3.1`）：**
-   - 独立核对 [`next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) §4.2（现行文本仍允许平凡对象 `arena(mut) T` 调 `mut self` 持 `KR`）与待合入提案 [`compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)（`P-07 §3.3.1` 依据 [`39_arena_alias_write_rederivation.md`](../../../docs/design/specs/tests/39_arena_alias_write_rederivation.md) 将 `mut self` / `mut` 实参 / `mut` 捕获改判 `E0325`，并禁止对 arena 字段路径做可空窄化）：`S2.3` 动工前须确认批次 `2B′`（`P-07 §3.3`）是否先行合入规范。
+   - 独立核对 [`next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.2（现行文本仍允许平凡对象 `arena(mut) T` 调 `mut self` 持 `KR`）与待合入提案 [`compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)（`P-07 §3.3.1` 依据 [`39_arena_alias_write_rederivation.md`](../../../docs/design/specs/tests/39_arena_alias_write_rederivation.md) 将 `mut self` / `mut` 实参 / `mut` 捕获改判 `E0325`，并禁止对 arena 字段路径做可空窄化）：`S2.3` 动工前须确认批次 `2B′`（`P-07 §3.3`）是否先行合入规范。
 
 ---
 
 ## 3. 验收发现的问题分级清单（阻碍准出项）
 
-对照交接单 [`T-20261111-formal-f3.md`](../handoff/T-20261111-formal-f3.md)、[`next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) §2～§6 与 [`compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)（`P-07 §3.3`），发现 **2 项 Blocker、2 项 Major**：
+对照交接单 [`T-20261111-formal-f3.md`](../handoff/T-20261111-formal-f3.md)、[`next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §2～§6 与 [`compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)（`P-07 §3.3`），发现 **2 项 Blocker、2 项 Major**：
 
 ### [Blocker-1] `arena_mut_alias_type_safe` 建立在永不置真的死常量布尔字段上，属于空洞定理（Vacuous Theorem）
 
@@ -50,7 +50,7 @@
   1. `World` 定义了 `typeConfused : Bool`、`danglingView : Bool`（及 `elisionDiverged : Bool`），初始值为 `false`，`WInv` 要求三者等于 `false`；但在整个 `ArenaBrand.lean` 全部 2,216 行代码中，**没有任何一条指令或辅助函数曾将 `typeConfused`、`danglingView` 或 `elisionDiverged` 设为 `true`**。每步不变式证明只是恒等搬运 `simpa using hw.no_confuse`，`arena_mut_alias_type_safe` 因而退化为对死常量的平凡恒等式 `false = false`。
   2. `Entry.cells` 仅建模为单个 `Option Nat`（第 102 行），缺失 [`39_arena_alias_write_rederivation.md`](../../../docs/design/specs/tests/39_arena_alias_write_rederivation.md) 与 `P-07 §3.3.1` 所针对的核心数据结构与微操作语义：
      - **可空字段原位窄化 vs 别名写置空（`P-07 §3.3.1` 真正拦截的类型混淆根源）：** 若允许对 arena 字段 `p.o` 原位做非空窄化（或经 `mut self` 让被调方窄化 `self.o != null`），随后 `aliasPtr` 将 `o` 覆写为 `null`，继续按非空读取 `o`（如 `o + 1` 或当非空品牌指针免检解引用）会真实触发类型混淆 / 空解引用故障；而遵守静态规则（`mut self` 报 `E0325`、原位字段窄化免检读报 `E0329`、先按位复制到局部绑定 `val x = p.o` 再窄化）可根除该故障。
-     - **枚举模式匹配按位拷贝 vs 原位变体借用（[`core/02_ownership_and_borrowing.md`](../../../docs/design/specs/core/02_ownership_and_borrowing.md) §4.1）：** `match` / `if is` 将 `TrivialCopy` 枚举载荷按位复制到独立局部值后，即使 `aliasPtr` 改写原对象的变体标签，局部值类型依然安全（对比原位借用变体引用会在别名改写标签后触发类型混淆）。
+     - **枚举模式匹配按位拷贝 vs 原位变体借用（[`core/02_ownership_and_borrowing.md`](../../../docs/design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §4.1）：** `match` / `if is` 将 `TrivialCopy` 枚举载荷按位复制到独立局部值后，即使 `aliasPtr` 改写原对象的变体标签，局部值类型依然安全（对比原位借用变体引用会在别名改写标签后触发类型混淆）。
      - **只读视图 `KR` 保活：** 对 `arena str` / `arena []T` / `arena(mut) []T` 取视图递增 `KR`，保证视图存续期间底层切片非空不悬垂（对比未持 `KR` 销毁域后读视图触发悬垂故障）。
 
 ### [Blocker-2] 静态品牌免检判定 `stepImplicit` 偷看运行期表项状态，未建立生成式品牌健全性不变式
@@ -66,7 +66,7 @@
        else
          .err .E0330 w
      ```
-     在 [`next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) §4.3～§4.5 中，编译器在静态决定是否省去 `(idx, gen)` 检查时**只能看到静态品牌相等（`ptr.brand == some host.brand`）与宿主 `BumpArena<'a>` 在作用域内存活未 kill**，绝不可能在编译期读取运行期的 `w.e.phase`、`w.e.gen == w.ptr.gen` 或 `w.ptr.idx == .here`！
+     在 [`next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.3～§4.5 中，编译器在静态决定是否省去 `(idx, gen)` 检查时**只能看到静态品牌相等（`ptr.brand == some host.brand`）与宿主 `BumpArena<'a>` 在作用域内存活未 kill**，绝不可能在编译期读取运行期的 `w.e.phase`、`w.e.gen == w.ptr.gen` 或 `w.ptr.idx == .here`！
   2. **缺少品牌到 `(slotIdx, slotGen)` 的生成式不变式，多处品牌传播失真：**
      - `retagParam`（第 1354–1356 行）不检查实参宿主或指针原本品牌，能直接把空指针 `nullFat` 或异域指针标上 `some w.paramBrand`（`lake env lean` 实测复现）：
        ```lean
@@ -91,7 +91,7 @@
      -- 实测输出：(JennyCore.ArenaBrand.Phase.DeferredFree, false)
      ```
      升级为两槽 `ArenaTable`（同 `HandleBorrow.lean`）即可同时覆盖“槽 0 `DeferredFree` 期间槽 1 正常 `mint` 新域”以及“两活品牌域 `a1`、`a2` 之间的真实静态 `E0321` / 动态 `narrow_to` `BrandMismatch`”。
-  2. **缺失 `gc` 路径品牌展宽（`next/04 §4.5`）：** [`next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) §4.5 规定通过 `gc` 对象路径读取带品牌的 `arena('a) T` 字段（如 `g.doc.root`）必须自动展宽为无品牌 `arena T`（清除免检资格），模型与探针均未覆盖。
+  2. **缺失 `gc` 路径品牌展宽（`next/04 §4.5`）：** [`next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.5 规定通过 `gc` 对象路径读取带品牌的 `arena('a) T` 字段（如 `g.doc.root`）必须自动展宽为无品牌 `arena T`（清除免检资格），模型与探针均未覆盖。
 
 ### [Major-2] `checkPayload` 混用现行 `Predicates.arenaStorable` 与 `P-07` 切片规则，误放行非法类型 `arena(mut) []Vec<i64>`
 

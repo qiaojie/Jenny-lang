@@ -46,7 +46,7 @@
 
 | 类型族 | 具体类型 | 64 位布局 ($P = 8\text{B}$) | 32 位布局 ($P = 4\text{B}$) | 对齐 ($\text{alignof}$) | 核心布局不变量与跨字长规则 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **平台字长透明别名** | `usize` / `isize` | `8B`（透明别名 `u64` / `i64`） | `4B`（透明别名 `u32` / `i32`） | $P$ (`8B` / `4B`) | 见 [`P-17 §2.2`](./const_and_executable_builtin_jni_proposal.md)：`@builtin(target_alias)` 透明类型别名，直接复用目标定宽整数的全部常量、方法与 Trait |
+| **平台字长透明别名** | `usize` / `isize` | `8B`（透明别名 `u64` / `i64`） | `4B`（透明别名 `u32` / `i32`） | $P$ (`8B` / `4B`) | 见 [`P-17 §2.2`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)：`@builtin(target_alias)` 透明类型别名，直接复用目标定宽整数的全部常量、方法与 Trait |
 | **单指针与独占/托管引用** | `raw T` / `raw(mut) T`<br>`heap T` / `gc T` / `shared T`<br>`AtomicHeap<T>` / 函数指针 | `8B` ($1P$) | `4B` ($1P$) | $P$ (`8B` / `4B`) | 可空形态（`heap? T` 等）统一以 `0x0` 空位编码 `null`，**零字节膨胀** |
 | **切片视图** | `[]T` | `16B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<T>, meta: usize }` | $P$ (`8B` / `4B`) | `meta` 最高 2 位为 `tag = 0b00`；`len` 在 64 位下占低 62 位，32 位下占低 **30 位**（最大元素数 $2^{30}-1 \approx 10.7\times 10^8$），`.len()` 返回 `isize` |
 | **字符串三态族** | `literal` / `str` / `String` | `16B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | `8B` ($2P$)<br>`{ ptr: ptr<u8>, meta: usize }` | $P$ (`8B` / `4B`) | 见 §2.3：高 2 位为 `is_ascii(1b) + is_rc(1b)`；64 位 `len` 占 62 位，**32 位 `len` 占低 30 位（单串上限 `1 GiB`）**，`.len()` 返回 `isize` |
@@ -61,7 +61,7 @@
 
 ### 2.3 字符串在 32 位与 64 位下的位域与前置头同构规则
 
-结合 [`string_encoding_ascii_tag_and_utf16_proposal.md`](./string_encoding_ascii_tag_and_utf16_proposal.md)，`literal`、`str`、`String` 的第二字 `meta`（位宽 $W \in \{32, 64\}$）定义为：
+结合 [`string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)，`literal`、`str`、`String` 的第二字 `meta`（位宽 $W \in \{32, 64\}$）定义为：
 
 $$\text{meta} = (\text{is\_ascii} \ll (W - 1)) \;\mid\; (\text{is\_rc} \ll (W - 2)) \;\mid\; \text{byte\_len}$$
 

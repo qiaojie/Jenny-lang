@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 18：gc 批量裁定落地推演（2026-10-26）
 
-> **推演对象**：按 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) GC-1–GC-26 改写后的 [next/03](../next/03_gc_and_managed_heap.md) §2.1–§2.3、§4、§6.4、§7、§11、§12，以及 next/01、next/02 §7.2 / §11.3、next/05 A-14、core/00、core/02 的联动条文。
+> **推演对象**：按 [gc 批量裁定单](../../../plan/archive/gc_batch_decisions.md) GC-1–GC-26 改写后的 [next/03](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §2.1–§2.3、§4、§6.4、§7、§11、§12，以及 next/01、next/02 §7.2 / §11.3、next/05 A-14、core/00、core/02 的联动条文。
 > **范围**：[独立评价（二）](../../../plan/backlog/gc_route_evaluation2.md) §7.3 的最小对抗回归，加上域结束与故障拆除、终结规则、借用计数的场景。D-b 专属场景（候选缓冲、颜色状态机）不在首版，登记为不适用。
 > **方法**：逐场景套用改写后的条文，判定是否出现提前析构、重复析构、计数漂移、白对象被用户代码看到或无法终止。
 > **结论**：**0 🔴 / 0 🟠 / 2 🟡**。16/D-1 式的“删除前提后连带失效”逐项检查过：原 `HEAP_STATE` 与写屏障相关的推理（单父树定理、移除族对称协议、`IMMORTAL` 短路）已随条文一并删除，没有残留引用。

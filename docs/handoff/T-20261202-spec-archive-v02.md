@@ -45,3 +45,75 @@
 - 核实 `git diff <base>..HEAD -- docs/design/archive/v2.0/` 严格为空；
 - 核实本单提交后修改 `docs/design/archive/v0.2-working-specs/` 内任一文件均被 `pre-commit` 与 `preflight.ts` 硬拦截；
 - 抽查历史记录目录（`docs/log/`、`docs/tests/`、`docs/plan/archive/`、推演报告）已准确指向 `archive/v0.2-working-specs/specs/`，而活入口（`AGENTS.md`、`docs/rules/`、`regression_catalog.md`）仍指向现行 `docs/design/specs/`。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收（实施 `claude-code`，2026-12-04）
+- **分支：** `T-20261202-spec-archive-v02`（起点 `develop` `3f0f8bbc`；未合入、未推送）
+- **提交：** `2f519d1f`（工具与守卫）、`995b213a`（`docs(archive)`）、本汇总与日志一笔
+- **任务日志：** [`docs/log/tasks/T-20261202-spec-archive-v02.md`](../log/tasks/T-20261202-spec-archive-v02.md)（实测数字都在那里）
+- **台账：** 无需更新台账（本单不点名任何台账条目，不改语言规则与编译器检查逻辑）
+
+### 做了什么
+
+1. 归档只读守卫（`SC-Q1 = A`）：已入库归档文件任何提交都不得改、删、移出；只有 `docs(archive):` 提交可向尚不存在的子目录新增 / 迁入。`docs_links.ts` 增加 `--move --into-archive`；同步 `AGENTS.md` 铁律 11、归档 SOP §6、`tools/README.md`。
+2. `docs/design/archive/v0.2-working-specs/`：基准提交上的总索引与 20 份分卷原样副本（逐文件 blob 哈希一致）、20 份提案、README。
+3. 历史记录与迁入提案的规范链接改指归档底稿（`tools/spec_archive_relink.ts`，1358 处 / 214 个文件，重跑为 0）。
+4. `P-03` / `P-05` 尾项剥离，`P-31` / `P-37` 等卷首补归档状态，提案总索引分为活跃 18 份与已归档 20 份。
+
+### 与交接单的出入（请验收线与用户核对）
+
+| # | 出入 | 说明 |
+| :-: | :--- | :--- |
+| 1 | `npm --prefix tools test` **没有全绿** | 该命令原先不存在，本单补了 `test` 脚本。`orch_std_1_schema_test.ts` 有 2 条失败，在起点 `3f0f8bbc` 的导出副本上同样失败（用例假设 `ai_friction.md` 里没有 AF 条目），不属本单，未修。`formal_check_test` 有 3 项因本机 `formal/.lake` 未构建而 SKIP |
+| 2 | 快照、提案迁入、改链合成**一笔** `docs(archive)` 提交 | 守卫只放行“尚不存在的子目录”，分两笔则第二笔写 `proposals/` 会被自己拦下 |
+| 3 | 底稿分卷实为 **20** 份（另加总索引），交接单写的是 18 | `core` 6、`surface` 3、`next` 11 |
+| 4 | 快照按原样复制，**内部有 262 处相对链接失效** | 指向 `proposal/`、`tests/`、`runtime/`、计划等归档外目标；卷间链接可用。README 已写明（体例同 `v2.0/`）。入库后不可改，如要改成可用链接须在合入前重做 |
+| 5 | `try_reserve` 记在总计划 §5 `v0.3` 行 | 总计划现行版已没有“阶段 4 清单” |
+| 6 | `T-20261123-s2-3-1b-arena-brand-rules.md` 按已闭环处理 | 它没有汇总与验收节，但已被无品牌清理单取代 |
+
+### preflight（提交 `9b4ac467`）：第 7 项未过，请用户裁定
+
+第 1～6、8 项 PASS（第 6 项预测外变化为 0），第 9 项 SKIP，**第 7 项“台账状态列只追加”FAIL**：`BG1`～`BG6`、`D61`、`D77`、`D170`、`D125`、`D221` 共 11 条。
+
+原因是两条要求冲突：交接单要求指向已归档提案的链接随移动改写，而这些链接写在台账状态列里。实测把链接路径归一成“文件名 + 锚点”后违规为 **0** 条，即只改了链接路径，状态文字没有改动。本单**没有**放宽守卫，也没有回退链接。可选处理：
+
+1. 认可为本单一次性例外，守卫不动；
+2. 修改第 7 项，使它忽略“只改链接目录、文件名和锚点不变”的差异（建议：`Spec-Clean-Cutover` 还要改台账里的规范链接，会再次撞上）；
+3. 台账里保留旧链接（11 处会失效，与完成标准第 2 条冲突，不建议）。
+
+### 没做的（交给用户裁定或 `Spec-Clean-Cutover`）
+
+交接单的“历史记录目录”和“活入口白名单”都没列到下面这些位置，本单**没有改链**，仍指向现行 `docs/design/specs/`（现在不失效，删旧目录时会失效）：
+
+| 位置 | 链接数 |
+| :--- | ---: |
+| `docs/design/specs/tests/independent/` | 202 |
+| `docs/design/specs/tests/` 的 `00_syntax_dry_run.md`、`archive/`、`axiom_r1/` | 7 / 13 / 2 |
+| `docs/design/memory/` | 39 |
+| `docs/ledger/` | 17 |
+| `docs/research/` | 12 |
+| `docs/design/tools/`、`docs/design/哲学与总纲.md`、`docs/design/review/` | 9 / 6 / 1 |
+| `docs/orchestrator/`、`docs/plan/backlog/`、`docs/roadmap/`、`compiler/README.md` | 5 / 5 / 2 / 1 |
+
+其中前两行（共 224 处）看性质是历史推演记录。建议在 `Spec-Clean-Cutover` 前裁定是否同样改指归档。
+
+另：`docs/log/`、`docs/plan/archive/` 里各有链接指向从不存在的规范文件名（共 3 处，起点即失效），脚本不改。
+
+### 合入时注意
+
+- `develop` 若在合入前有新提交：合入后跑 `node tools/spec_archive_relink.ts`（应为 0 处，否则 `--write` 补改归档外的历史文件）和 `node compiler/tools/docs_audit.ts --all`（新文件里指向已移走提案的链接用 `docs_links.ts --fix`）。
+- 验收若退回且要改归档目录内的文件：守卫不允许叠加修补提交，须撤掉 `995b213a` 及其后的提交重做。
+- 活入口（`MEMORY.md`、`docs/rules/lessons.md`、现行卷等）里指向那 20 份提案的链接现在指向 `archive/`，这是交接单要求的结果；规范卷链接仍指向现行 `docs/design/specs/`。
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方：** `claude-acceptance`（独立验收，手动单），2026-12-05；报告 [`2026-12-05_spec_archive_v02_acceptance.md`](../tests/2026-12-05_spec_archive_v02_acceptance.md)
+- **待验提交：** `378a0dec`（起点 `develop` `3f0f8bbc`）
+- **用户裁定（2026-12-05）：** ① preflight 第 7 项 FAIL（11 条台账状态列里的已归档提案链接路径）按本单一次性例外放行，守卫不动，另立小工具单在 `Spec-Clean-Cutover` 前让第 7 项忽略“只改链接路径”的差异；② 归档底稿 `specs/` 内部 262 处失效相对链接接受原样。
+- **实测：** `regress --full --with-cli` 46 / 46 + `E16x` ✅；`--catalog` 314 一致；四个 `*-check`、`spec_audit`、`docs_audit --all` 退出码 0；归档外新增失效链接 0；preflight 第 1～6、8 项 PASS（预测外变化 0）、第 9 项 SKIP、第 7 项按裁定例外；`patch_census` 增减全 0；`v2.0/` diff 为空；底稿 21 个文件 blob 与 `3f0f8bbc` 一致；改链 1358 处 / 214 个文件复数一致、锚点零改动、重跑 0 处。
+- **探针与变异：** 钩子真提交探针 H01～H18、`docs_links` / 改链脚本探针 L01～L08 全部符合预期；撤回变异 4 刀（M1～M4）全部精准变红。
+- **修法性质：** 归档守卫、`--into-archive` 为根本；`spec_archive_relink.ts` 为一次性迁移工具；第 7 项例外为用户裁定的临时处置，后续工具单已记入 `todo.md`。
+- **需留意（不阻塞）：** `orch_std_1_schema_test` 基线既有 2 败（待领号登记）；改链把几张仍待验收的交接单也算作已闭环；`docs_links --move` 改写了历史日志里的纯文本命令路径；约 320 处未列入改链范围的链接待 `Spec-Clean-Cutover` 前裁定。详见报告“需留意事项”。
+- **合入：** 手动单，验收线不合入；合入 `develop` 由用户执行或另行授权。合入前若 `develop` 有新提交，按上方“合入时注意”重跑 `node tools/spec_archive_relink.ts`（应为 0）与 `node compiler/tools/docs_audit.ts --all`。

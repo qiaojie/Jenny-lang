@@ -76,7 +76,7 @@
 - **状态**：**`v2` 已按附录 B 修订闭环，待验收线定点复核**（`antigravity`，2026-11-19；`v1` 初稿同日提交 `be73e55b`，`claude-acceptance` 独立评审提交 `85314a12` 记入附录 B）
 - **分支与起点**：分支 `P32`，起点提交 `678b1b3b`、`v2` 基于 `85314a12` 修订（未碰 `P31-1` 分支及 `compiler/`、`library/`、现行规范卷、语料、生成物）
 - **交付物**：
-  1. 提案 [`docs/design/specs/proposal/trait_bound_alias_proposal.md`](../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32 v2`，保留附录 B 原文不动，新增附录 C 对账表），已同步更新 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 总表；
+  1. 提案 [`docs/design/archive/v0.2-working-specs/proposals/trait_bound_alias_proposal.md`](../design/archive/v0.2-working-specs/proposals/trait_bound_alias_proposal.md)（`P-32 v2`，保留附录 B 原文不动，新增附录 C 对账表），已同步更新 [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 总表；
   2. 探针目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../tests/2026-11-19_p32_trait_alias_probes/README.md)（共 55 个探针：`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个、`run_probes.mjs`、基线实测 `results_current.txt` 与复现说明）；
   3. 任务日志 [`docs/log/tasks/T-20261119-d221-trait-bound-alias-proposal.md`](../log/tasks/T-20261119-d221-trait-bound-alias-proposal.md)；
   4. 台账 [`docs/tests/2026-11-06_r15_deferred_issues.md`](../tests/2026-11-06_r15_deferred_issues.md) `D221` 已更新为“提案 `P-32 v2` 已按附录 B 修订，待验收线定点复核”，并新登记 `D227`（无 `.jni` 公开声明引用私有类型的一般性议题）。

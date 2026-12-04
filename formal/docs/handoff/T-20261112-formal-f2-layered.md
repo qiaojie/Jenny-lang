@@ -5,8 +5,8 @@
 - **必读：**
   1. [`formal/docs/plan/layered_restructure_requirements.md`](../plan/layered_restructure_requirements.md)（全文，本任务的结构约束）
   2. [`formal/docs/tests/2026-11-12_f0_f3_independent_review.md`](../tests/2026-11-12_f0_f3_independent_review.md) §3 的 Major-1、Major-2、Major-4 与 m1～m4
-  3. [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md) §1.2、§2、§3.1、§4.2
-  4. [`docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) §3.1、§3.2
+  3. [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §1.2、§2、§3.1、§4.2
+  4. [`docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) §3.1、§3.2
   5. `F0` 的 [`Runtime.lean`](../../JennyCore/Runtime.lean)、[`Static.lean`](../../JennyCore/Static.lean) 和 [`Soundness.lean`](../../JennyCore/Soundness.lean) 里 `verifyCoreFn_sound` 的陈述，作为分层的样板
 - **结构设计卡：** 本任务第一步产出，见“要做什么”第 0 步；确认前不写证明
 

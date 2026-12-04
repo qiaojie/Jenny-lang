@@ -97,7 +97,7 @@ B6 的条目多，开工时若单批改动面过大，按卷再拆成 B6a（next
 
 用户指出规范正文与 memory/ 两份内容重复、core/00 过长。采纳主线建议（不改为“规范只写摘要”：摘要会成为第二份出处，规则权威也会离开 `specs/` 与校验工具的覆盖）：
 
-- 附录 C 存储类别卡片拆为新卷 [core/05](../../design/specs/core/05_storage_classes.md)（现行，L0），C.n 改为 §n；core/00 降至约 730 行，引用改为“core/05 §n”；
+- 附录 C 存储类别卡片拆为新卷 [core/05](../../design/archive/v0.2-working-specs/specs/core/05_storage_classes.md)（现行，L0），C.n 改为 §n；core/00 降至约 730 行，引用改为“core/05 §n”；
 - memory/ 三份已落地文档改为指针：K0 第 4 版 §2–§6、卡片稿的卡片与 F-4、联合接口表全文；保留 K0 的判据、待办与评审处置，卡片稿的起草记录与落点对照表。改动前打 tag `pre-memory-stub`；
 - 规范总索引补 core/05 一行，回测清单 §2、memory README、MEMORY 同步。
 

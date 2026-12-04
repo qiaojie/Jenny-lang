@@ -17,9 +17,9 @@
 ### 1.1 已走过的关键里程碑
 
 1. **底座重构与阶段 1（2026-10-21 ～ 11-02）**：归档 100 项缺陷的 `v2.0` 规范，重写 L0/L1/L2 分层规范；落地四大真值源（`next/00`、`next/08`、`next/09`、`next/10`）、表驱动 TS 编译器与 `jrt` 审计运行时；完成 `M1`–`M4`、`next/01`（Trait/泛型/`dyn`）与 `P-13`/`P-14`/`P-15`/`P-17`，`next/01` 升格现行。
-2. **默认拒绝与语义底座重铸（`S2.1` + `S2.1b/R15` + `S2.1c`，11-02 ～ 11-12）**：经历 `S2.1b-3` 14+ 轮不收敛后转向结构化重构（[`P-22`](../design/specs/proposal/checker_fail_closed_soundness_proposal.md)～[`P-25`](../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) + `D56`/`D60`）：上线 Typed Core（`e.ty`/`e.coerce`）、单一 `ModulePaths` + `DeclKey`、取消三类隐式视图转换、三维健全性矩阵与 `E34`/`E36`/`E37` 常驻门禁。
+2. **默认拒绝与语义底座重铸（`S2.1` + `S2.1b/R15` + `S2.1c`，11-02 ～ 11-12）**：经历 `S2.1b-3` 14+ 轮不收敛后转向结构化重构（[`P-22`](../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md)～[`P-25`](../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) + `D56`/`D60`）：上线 Typed Core（`e.ty`/`e.coerce`）、单一 `ModulePaths` + `DeclKey`、取消三类隐式视图转换、三维健全性矩阵与 `E34`/`E36`/`E37` 常驻门禁。
 3. **同步存储域推进与质量收口（`S2.2` + `fix-1118` + `P31` + `D222-D224`，11-12 ～ 11-20）**：
-   - `S2.2`（`handle(own)`/`handle`/`borrow`/`rcheck`，[`P-20`](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)）带已知项准出合入；
+   - `S2.2`（`handle(own)`/`handle`/`borrow`/`rcheck`，[`P-20`](../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)）带已知项准出合入；
    - `fix-1118` 集中清收算符统一判定、类型集全类型候选（`D189`/`D193`）、`P-27`（`[]? T`）、`P-28`（`*expr`）、`decl_check.ts` 拆分为 18 模块、配对 `.jni`/`.jn` 全项一致性（`D194`–`D201`、`D211`、`D212`）、`D207`（`&&` 链借用冻结）、`D214`/`D217`（常量泛型实参与关联常量 CTFE 统一）；
    - **`P31-1` / `P31-2`** 落地内建蓝图 `.jni` 单一真值源与预生成 `builtins_ast.gen.ts`，退役 `T11` 及多处手拼伪 AST / 散落白名单；
    - **`D222` / `D224`** 补齐关联类型约束检查与禁止裸 trait 进值位；**`P-32`**（Trait 约束别名）全案拍板并完成 `P32-1` 第 0 步核对。
@@ -64,7 +64,7 @@
 3. **第 0 步全仓触点扫描 + 停点核对 + 常驻反绕过守卫**
    - 相比 `S2.1b-3` 盲冲 14 轮不收敛，第 0 步停点核对的收益已极显著：`T-20261120-p32-1`（分支 `P32-1`）第 0 步核对在写实现代码前补了 6 条：其中 3 条若不补就会成为缺陷或漏洞（`walkTypes` 按字段名判约束位漏列 `boundTargets`，会让 `D224` 误报别名右侧；常驻守卫抓不到字符串键与解构，且没覆盖 `blueprint_signature`；来源别名到不了 `member_access` 的 `E0339`），另 3 条是防重复、范围和文法写法上的提醒（`Ord⇒Eq` 只在一处做、`r2_05` 随 `D223`、文法两支重叠）。
 4. **语言做减法优于编译器打特判**
-   - [`P-25`](../design/specs/proposal/view_conversion_and_dyn_origin_proposal.md) 取消三类隐式视图转换直接消掉 `704+264` 格组合空间；[`P-31`](../design/specs/proposal/builtin_traits_operators_and_preparsed_ast_proposal.md) #18（不开放用户超 trait）与 #19（内建算符去函数名）直接删掉 `BASE_BUILTIN_INDEX.methods` 的 `@operator` 特判，印证了 [`lessons.md`](../rules/lessons.md) 第 1、2、13 条。
+   - [`P-25`](../design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md) 取消三类隐式视图转换直接消掉 `704+264` 格组合空间；[`P-31`](../design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md) #18（不开放用户超 trait）与 #19（内建算符去函数名）直接删掉 `BASE_BUILTIN_INDEX.methods` 的 `@operator` 特判，印证了 [`lessons.md`](../rules/lessons.md) 第 1、2、13 条。
 5. **`TEMP(Tn)` 强登记强退役纪律**
    - 12 项临时措施在目标窗口按期退役 11 项（`T1`–`T11`），守住了代码库不因过渡方案而永久腐化。反面例子是没有 `T` 编号的 `D72` `withSkipsMuted`：只记在台账状态里，就过了期限无人追。今后凡是“临时措施在用”的台账项，都应编 `T` 号进同一纪律。
 

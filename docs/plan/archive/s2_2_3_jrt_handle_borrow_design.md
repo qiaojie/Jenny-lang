@@ -4,7 +4,7 @@
 > **用户裁定（2026-11-15）：** §10 的 `J1`～`J8` 全部按建议：J1 A、J2 A、J3 A、J4 A、J5 A、**J6 B**、J7 A、J8 A（见附录 D）。正文里写成“取 A / 取 B”两支的地方，按这里的裁定执行。
 > **任务：** [`T-20261115-s2-2-3-jrt-design`](../../handoff/T-20261115-s2-2-3-jrt-design.md)
 > **所属：** [S2.2 计划](./s2_2_handle_runtime_borrow_plan.md) §3 `S2.2-3`；准出见同卷 §4。
-> **规范：** [`next/05`](../../design/specs/next/05_handle_and_runtime_borrow.md)（候选卷）、[P-20 v3.1 附录 F](../../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)、[`core/04` §7](../../design/specs/core/04_errors_and_effects.md)、[`next/08` §4](../../design/specs/next/08_diagnostics_registry.md)。
+> **规范：** [`next/05`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)（候选卷）、[P-20 v3.1 附录 F](../../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)、[`core/04` §7](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`next/08` §4](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)。
 > **探针：** [`docs/tests/2026-11-15_s2_2_3_jrt_design_probes/`](../../tests/2026-11-15_s2_2_3_jrt_design_probes)（`p01`～`p08`，只用来记录起点行为，不进语料）。
 > **本卷不记录任何用户裁定。** 需要用户定的事一律在 §10 列为待裁定，每项给建议。
 

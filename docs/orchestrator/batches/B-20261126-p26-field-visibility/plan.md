@@ -43,7 +43,7 @@
 
 ### 附 1. 任务目标、背景与实施方案
 
-本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) Wave 1 的 **`P-26` 结构体字段可见性**，一单。提案 [P-26](../../../design/specs/proposal/struct_field_visibility_proposal.md) 已于 2026-11-12 拍板（12 项全部按建议），交接单 2026-11-17 写好，本次按 2026-11-26 的基线重新核对，核对结果追加在交接单末尾。按你 2026-11-26 的安排，本批与 `S2.3-3` 后半段并行。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施时限 120 分钟、验收 60 分钟。
+本批次是 [`S2` 收官总计划](../../../plan/s2_closure_execution_plan.md) Wave 1 的 **`P-26` 结构体字段可见性**，一单。提案 [P-26](../../../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md) 已于 2026-11-12 拍板（12 项全部按建议），交接单 2026-11-17 写好，本次按 2026-11-26 的基线重新核对，核对结果追加在交接单末尾。按你 2026-11-26 的安排，本批与 `S2.3-3` 后半段并行。实施 **`gemini-4-neon-high`**，独立验收 **`opus-high`**；带第 0 步，实施时限 120 分钟、验收 60 分钟。
 
 #### 任务：`T-20261117-p26-field-visibility` —— 给结构体字段加上可见性
 
@@ -77,7 +77,7 @@
 
 #### 详细文档链接
 - 交接单：[T-20261117-p26-field-visibility.md](../../../handoff/T-20261117-p26-field-visibility.md)（末尾“派发前基线核对”一节是本次核对结果）
-- 提案：[P-26](../../../design/specs/proposal/struct_field_visibility_proposal.md)（附录 C 拍板结论、C.2 执行约束、附录 E.3 防坑）
+- 提案：[P-26](../../../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md)（附录 C 拍板结论、C.2 执行约束、附录 E.3 防坑）
 - 台账：[`D61`](../../../ledger/compiler.md#d61)、[`D77`](../../../ledger/compiler.md#d77)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）

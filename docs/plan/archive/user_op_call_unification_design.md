@@ -36,7 +36,7 @@
    - 第 194 行：
      > 一个 `impl` 只对**匹配**其目标模式的实例生效：
    - 第 197 行：
-     > 2. **脱壳**：先按 [core/02 §2.5](../../design/specs/core/02_ownership_and_borrowing.md) 脱壳再匹配。
+     > 2. **脱壳**：先按 [core/02 §2.5](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) 脱壳再匹配。
    - 第 200 行：
      > 5. **impl 约束**：匹配后再校验（`E0515`，语义不变）。
    - 第 201 行：

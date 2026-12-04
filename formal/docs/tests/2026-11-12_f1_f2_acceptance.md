@@ -38,22 +38,22 @@
 独立对照主线 [`compiler/src/verify/predicates.ts`](../../../compiler/src/verify/predicates.ts) 与规范卷核查，`grok-impl` 在 [`Predicates.lean`](../../JennyCore/Predicates.lean) 形式化过程中捕获的三项发现全部属实，可直接移交主线 `S2.2-0` 防御：
 
 1. **计划书全称命题反例（`Vec<i64>` 冻结片段例外）：**
-   - [`formal_spec_verification_plan.md`](../plan/formal_spec_verification_plan.md) §3.1 原写 `NeedsDrop(τ) ⇒ ¬ArenaStorable(τ)`。在现行 [`next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) C-31（`P-07 §3.3` `arena []T` 替换前，`FROZEN_STORABLE = {"Vec"}`）下，`Vec<i64>` 同时满足 `NeedsDrop = true` 与 `ArenaStorable = true`。[`Predicates.lean`](../../JennyCore/Predicates.lean) 修正为 `needsDrop τ = true → arenaStorable τ = false ∨ inFrozenFragment τ = true` 并给出反例探针 `vec_i64_needsDrop_and_arena`，准确反映了现行规范。
+   - [`formal_spec_verification_plan.md`](../plan/formal_spec_verification_plan.md) §3.1 原写 `NeedsDrop(τ) ⇒ ¬ArenaStorable(τ)`。在现行 [`next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) C-31（`P-07 §3.3` `arena []T` 替换前，`FROZEN_STORABLE = {"Vec"}`）下，`Vec<i64>` 同时满足 `NeedsDrop = true` 与 `ArenaStorable = true`。[`Predicates.lean`](../../JennyCore/Predicates.lean) 修正为 `needsDrop τ = true → arenaStorable τ = false ∨ inFrozenFragment τ = true` 并给出反例探针 `vec_i64_needsDrop_and_arena`，准确反映了现行规范。
 2. **`predicates.ts` 尚未拆分 `handle T` 与 `handle(own) T`（`S2.2-0` 必改点）：**
-   - 核查 [`predicates.ts`](../../../compiler/src/verify/predicates.ts) 第 432、463、588 行：`case "handle"` 目前未检查 `t.params.includes("own")`，把 `handle(own) T` 判为 `needsDrop = NO`、`arenaStorable = YES`、`classifyStorage = "trivial"`。`S2.2-0` 落地 [`handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`）§2.4 时须同步在这三处按 `own` 修饰符分流（`UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable`）。
+   - 核查 [`predicates.ts`](../../../compiler/src/verify/predicates.ts) 第 432、463、588 行：`case "handle"` 目前未检查 `t.params.includes("own")`，把 `handle(own) T` 判为 `needsDrop = NO`、`arenaStorable = YES`、`classifyStorage = "trivial"`。`S2.2-0` 落地 [`handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`）§2.4 时须同步在这三处按 `own` 修饰符分流（`UniqueMove ∧ NeedsDrop ∧ ¬ArenaStorable`）。
 3. **`predicates.ts` 中 `shared(atomic) U` 与 `Atomic<F>` 对病态内层无条件给 `Send = YES`（`S2.2-0` 健全性加固点）：**
-   - 核查 [`predicates.ts`](../../../compiler/src/verify/predicates.ts) 第 499、513、540、554 行与 [`next/02_concurrency_and_fiber.md`](../../../docs/design/specs/next/02_concurrency_and_fiber.md) §5.1 第 7″ / 16 行：`shared(atomic) U` 与 `Atomic<U>` 在 `send` / `sync` 中未检查 `U` 是否为原子可用标量即直接返回 `YES`，而 `treeOnly` / `domainBound` / `mayContainStrongGc` 却对内层递归归纳。若下游在组合合法性拒绝前对病态类型（如 `shared(atomic) (borrow i64)` 或 `Atomic<gc i64>`）查询 `K-2`，会同时得到 `TreeOnly = YES`（或 `DomainBound = YES`）与 `Send = YES`，破坏 `K-2` 蕴含不变量。建议主线在 `predicates.ts` 中同步门控原子标量条件。
+   - 核查 [`predicates.ts`](../../../compiler/src/verify/predicates.ts) 第 499、513、540、554 行与 [`next/02_concurrency_and_fiber.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §5.1 第 7″ / 16 行：`shared(atomic) U` 与 `Atomic<U>` 在 `send` / `sync` 中未检查 `U` 是否为原子可用标量即直接返回 `YES`，而 `treeOnly` / `domainBound` / `mayContainStrongGc` 却对内层递归归纳。若下游在组合合法性拒绝前对病态类型（如 `shared(atomic) (borrow i64)` 或 `Atomic<gc i64>`）查询 `K-2`，会同时得到 `TreeOnly = YES`（或 `DomainBound = YES`）与 `Send = YES`，破坏 `K-2` 蕴含不变量。建议主线在 `predicates.ts` 中同步门控原子标量条件。
 
 ---
 
 ## 3. 验收发现的问题分级清单（阻碍准出项）
 
-对照交接单 [`T-20261111-formal-f1-f2.md`](../handoff/T-20261111-formal-f1-f2.md) 完成标准及 [`next/05_handle_and_runtime_borrow.md`](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md)、[`handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`），发现 **2 项 Blocker、2 项 Major、1 项 Minor**：
+对照交接单 [`T-20261111-formal-f1-f2.md`](../handoff/T-20261111-formal-f1-f2.md) 完成标准及 [`next/05_handle_and_runtime_borrow.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)、[`handle_unique_ownership_and_weak_split_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`），发现 **2 项 Blocker、2 项 Major、1 项 Minor**：
 
 ### [Blocker-1] `F2` `bindDyn` 允许在 `Deferred`（属主已销毁）槽位上继续签发新守卫，直接违反 `P-20 §3.2`
 
 - **位置：** [`HandleBorrow.lean`](../../JennyCore/HandleBorrow.lean) 第 119–121 行
-- **规范依据：** [`P-20` §3.2 第 2.1 条](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 明确规定：`handle(own) T` 在 `borrow != 0` 时退场，槽转入 `Deferred` 态并**当场 `gen++`**，此后**任何既有 `handle T` 调 `.get()` / `.get_mut()` 均因代际不匹配返回 `HandleError.Invalid`，绝不允许再产生任何新守卫**；只有已存活的守卫继续持有至归零后执行 `T.drop`。
+- **规范依据：** [`P-20` §3.2 第 2.1 条](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) 明确规定：`handle(own) T` 在 `borrow != 0` 时退场，槽转入 `Deferred` 态并**当场 `gen++`**，此后**任何既有 `handle T` 调 `.get()` / `.get_mut()` 均因代际不匹配返回 `HandleError.Invalid`，绝不允许再产生任何新守卫**；只有已存活的守卫继续持有至归零后执行 `T.drop`。
 - **问题根因：** `HandleBorrow.lean` 未建模句柄值自身的 `(idx, gen)` 与表项 `entry.gen` 比对，且 `bindDyn` 分支仅检查 `s.slot == .retired || !s.payload || s.dropped || s.writer`，漏判了 `s.slot == .deferred`。
 - **机器可复现反例（`lake env lean` 实测）：**
   ```lean
@@ -63,7 +63,7 @@
   --            payload := true, dropped := false, dropCount := 0,
   --            owner := false, ..., readers := 2 }
   ```
-  属主 `dropOwner` 已退场、`slot` 已进入 `.deferred`、`gen` 已自增到 `1`，随后第二次 `.bindDyn` 竟然成功把 `guardDepth` 和 `readers` 增加到 `2`！此外，运行期借用失败被编码成了编译期静态错误码 `.E0202`，而非运行期可恢复 `HandleError.Invalid | HandleError.Borrowed`（[`next/05` §2.1](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md)）。
+  属主 `dropOwner` 已退场、`slot` 已进入 `.deferred`、`gen` 已自增到 `1`，随后第二次 `.bindDyn` 竟然成功把 `guardDepth` 和 `readers` 增加到 `2`！此外，运行期借用失败被编码成了编译期静态错误码 `.E0202`，而非运行期可恢复 `HandleError.Invalid | HandleError.Borrowed`（[`next/05` §2.1](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)）。
 
 ### [Blocker-2] `F2` 将多槽 `HandleTable` 过度简化为单槽布尔状态，缺失写守卫互斥、空闲链表 ABA 复用 vs `Retired` 永久退役、以及闭合轨迹精确一次析构证明
 
@@ -77,16 +77,16 @@
 
 - **位置：** [`HandleBorrow.lean`](../../JennyCore/HandleBorrow.lean) 第 114–118、444–468、555–579 行
 - **问题详情：**
-  1. **`C15` 模型脱节且写回语义失真：** `C15`（第 555 行）是脱离 `HandleTable` 的独立 5 字段玩具记录，`writeback` 将局部 `gen` 改写为 `tableGen`（而 [`next/05` §1.2 C15](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md) 是将触发失效的该局部句柄槽惰性写回空表示 `idx = u32::MAX`，不拷贝表内 `gen`），且未在同一 `HandleTable` 上证明“多份副本 `h1`（已写回置空）与 `h2`（未写回旧代际）在任意后续表操作序列下均返回 `HandleError.Invalid` 且对表状态与用户自定义 `T.drop` 副作用完全等价”。
+  1. **`C15` 模型脱节且写回语义失真：** `C15`（第 555 行）是脱离 `HandleTable` 的独立 5 字段玩具记录，`writeback` 将局部 `gen` 改写为 `tableGen`（而 [`next/05` §1.2 C15](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) 是将触发失效的该局部句柄槽惰性写回空表示 `idx = u32::MAX`，不拷贝表内 `gen`），且未在同一 `HandleTable` 上证明“多份副本 `h1`（已写回置空）与 `h2`（未写回旧代际）在任意后续表操作序列下均返回 `HandleError.Invalid` 且对表状态与用户自定义 `T.drop` 副作用完全等价”。
   2. **属主路径锁（`P-20 §3.1`）退化为单布尔位：** 未建模路径/前缀冲突（如 `pair.owner.get()?` 持守卫期间移动 `own pair` 或覆写 `pair.owner = ...` 报 `E0202`）与词法逃逸（外层声明 `var g` 接收内层块 `owner.get()?` 报 `E0202`），且 `owner_path_lock_eliminates_deferred` 在另一套裁剪版 `LexOp` 上证明，未直接连接回主 `HandleTable`（证明满足静态路径锁且未逃逸弱句柄的槽位在主状态机中恒有 `slot ≠ .deferred`）。
 
 ### [Major-2] `F1` 借用投影漏判 `borrow T` 调 `mut self`（`P20-R4`）、`handle(own)?` 直访（`P20-R3`）及擦除构造点 `DropEff`（`P-20 §3.4`）
 
 - **位置：** [`Predicates.lean`](../../JennyCore/Predicates.lean) 第 1060–1078、1264–1294 行
 - **问题详情：**
-  1. **`P20-R4` 只读 `borrow T` 调用 `mut self` 方法未拦截：** `Access` 仅区分 `field | method | ownMethod`，未区分只读方法（`self`）/ 字段读与可变方法（`mut self`）/ 字段写；`project (.borrow _) .method` 返回 `.ok ()`，漏掉了只读守卫 `borrow T` 调 `mut self` 或写字段须报 **`E0106`** 的核心规则（[`P-20` §3.5 `P20-R4`](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)、[`next/05` §2.2](../../../docs/design/specs/next/05_handle_and_runtime_borrow.md)）。
+  1. **`P20-R4` 只读 `borrow T` 调用 `mut self` 方法未拦截：** `Access` 仅区分 `field | method | ownMethod`，未区分只读方法（`self`）/ 字段读与可变方法（`mut self`）/ 字段写；`project (.borrow _) .method` 返回 `.ok ()`，漏掉了只读守卫 `borrow T` 调 `mut self` 或写字段须报 **`E0106`** 的核心规则（[`P-20` §3.5 `P20-R4`](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)、[`next/05` §2.2](../../../docs/design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)）。
   2. **`P20-R3` `project` 漏列 `.handleOwnOpt _`：** 第 1271 行对 `.handle _ | .handleOwn _` 拦截 `.E0339`，但漏了 `.handleOwnOpt _`（未收窄的 `handle(own)? T` 同样不能直接投射载荷字段/方法）。
-  3. **`P-20 §3.4` `constructCharge` 误收 `.sharedWeak`、漏收擦除载体（`heap dyn` / `gc dyn` / `heap fn` / `gc fn`）：** 第 1066 行对 `.sharedWeak _ t` 收取了 `dropEff d t`（`s.weak()` 只增 `weak_rc`，不构造 `T`）；相反，[`P-20` §3.4 第 6 行](../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)最关键的健全性机制——把具体类型 `T` 擦除进 `heap dyn` / `gc dyn` 或把捕获环境 `Env` 装入 `heap fn` / `gc fn` 时，因擦除后析构点看不见具体 `T`/`Env`，**必须在擦除/闭包构造点前移收取 `DropEff(T)` / `DropEff(Env)`**——目前因 `heapDyn` 等为无参构造子而在 `constructCharge` 中落入 `_ => ∅` 未建模。
+  3. **`P-20 §3.4` `constructCharge` 误收 `.sharedWeak`、漏收擦除载体（`heap dyn` / `gc dyn` / `heap fn` / `gc fn`）：** 第 1066 行对 `.sharedWeak _ t` 收取了 `dropEff d t`（`s.weak()` 只增 `weak_rc`，不构造 `T`）；相反，[`P-20` §3.4 第 6 行](../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)最关键的健全性机制——把具体类型 `T` 擦除进 `heap dyn` / `gc dyn` 或把捕获环境 `Env` 装入 `heap fn` / `gc fn` 时，因擦除后析构点看不见具体 `T`/`Env`，**必须在擦除/闭包构造点前移收取 `DropEff(T)` / `DropEff(Env)`**——目前因 `heapDyn` 等为无参构造子而在 `constructCharge` 中落入 `_ => ∅` 未建模。
 
 ### [Minor-1] `F1` `STy` 双重可空嵌套未报 `E0302`
 

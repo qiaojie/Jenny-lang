@@ -1,7 +1,7 @@
 # arena 与 `new stack` 批量裁定单（阶段 3A）
 
 > **状态**：**已拍板并落地**（2026-10-25）。第七至第十轮均已落地（§5 只读化、§6 不需要析构、§7 arena 字符串）；增量推演 08–10 号，无未决项。
-> **范围**：[next/04 Arena](../../design/specs/next/04_arena.md) 附录 B 中归属阶段 3 的条目，[next/07 栈动态分配](../../design/specs/next/07_stack_dynamic_alloc.md) 附录第 3、5 条，以及本次复查的新发现（AR-1～AR-3、ST-1）。实测项（next/04 第 5、11 条，next/07 第 2 条）不在本单。
+> **范围**：[next/04 Arena](../../design/archive/v0.2-working-specs/specs/next/04_arena.md) 附录 B 中归属阶段 3 的条目，[next/07 栈动态分配](../../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md) 附录第 3、5 条，以及本次复查的新发现（AR-1～AR-3、ST-1）。实测项（next/04 第 5、11 条，next/07 第 2 条）不在本单。
 > **上游**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md) 阶段 3 细化；[handle 批量裁定单](./handle_batch_decisions.md)（方案二与失败语义，下文多处对齐）。
 
 ---

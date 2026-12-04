@@ -1,6 +1,6 @@
 # 开发日志：规范目录重组 V2（2026-10-25）
 
-> 提案：[`../plan/spec_layout_reorg_proposal.md`](../plan/archive/spec_layout_reorg_proposal.md)（用户拍板：选 V2，拆除 `mvp/` 目录，MVP 只留索引）；新总索引：[`../design/specs/README.md`](../design/specs/README.md)。
+> 提案：[`../plan/spec_layout_reorg_proposal.md`](../plan/archive/spec_layout_reorg_proposal.md)（用户拍板：选 V2，拆除 `mvp/` 目录，MVP 只留索引）；新总索引：[`../design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md)。
 
 ## 1. 结果
 

@@ -17,7 +17,7 @@
 | next/09 第 35 行 | `@spin` 是保留名 |
 | next/01 §4.2（第 552 行起，示例第 566～575 行） | 容器实现用 `@spin if T is GcTrace` / `T is SharedValue` 做特征分流，卷首标 deferred |
 | surface/02 第 69 行 | “代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`” |
-| [P-07](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) §2.1、§2.2 | `@spin if` 封闭谓词集、`@spin fn` / `@spin expr` 纯确定性编译期求值的初步设计，状态“留到阶段 3 之后”，要先解决与 P-17 编译期常量求值的关系；§2.3（裁撤 `@spin dsl`、`@apply`）已合入 |
+| [P-07](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) §2.1、§2.2 | `@spin if` 封闭谓词集、`@spin fn` / `@spin expr` 纯确定性编译期求值的初步设计，状态“留到阶段 3 之后”，要先解决与 P-17 编译期常量求值的关系；§2.3（裁撤 `@spin dsl`、`@apply`）已合入 |
 | [P-16](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) | `typeinfo<T>()` / `@spin for` / `@meta`，**已退回**：`@spin for` 在无约束 `T` 上展开字段，与 next/01 §3.3 定义处检查和字典传递冲突 |
 | [P-29](../design/specs/proposal/variadic_type_params_and_tuple_declaration_proposal.md) §4.5 | `...T` 参数包“后期开放给 `@spin`”，只预留接口 |
 | 编译器（台账 [`D166`](../tests/2026-11-06_r15_deferred_issues.md)） | 只能解析；无门禁（不报 `E0109`）；检查器把 `@spin if` 当运行期分支（`E0348`），`@spin fn` 名字不进作用域（`E0347`）；`jrt` 记不支持。门禁与悬空引用由 `D166` 另行处理，**不在本单** |
@@ -98,8 +98,8 @@
        - **问题 10（真值源与诊断码）**：给出 `SpinDecl` / `SpinExpr`（含 `@spin dsl`）EBNF 修订，对比复用 `E0344` 与新增 `E0355_SPIN_EVAL_ERROR` 方案。
   2. **现状实测探针集（18 个探针 + 运行脚本 + 原始输出）**：[`docs/tests/2026-11-17_p30_spin_probes/`](../tests/2026-11-17_p30_spin_probes/README.md)（含 [`run_all.ts`](../tests/2026-11-17_p30_spin_probes/run_all.ts) 与 [`results_current.txt`](../tests/2026-11-17_p30_spin_probes/results_current.txt)），实测额外检出非块尾语句位置 `@spin if` 触发 `TyCoverageError` ICE（`p02b`、`p15`）及 `resolver.ts` 漏绑 `@spin fn` 形参作用域（`p09`～`p14`）等实现断链。
   3. **提案索引与 `P-07` 卷首更新**：
-     - [`docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) 卷首已加注“§2.1、§2.2 由 `P-30` 接续”；
-     - [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 与 [`docs/design/specs/README.md`](../design/specs/README.md) 已登记 `P-30`（状态“待评审”）。
+     - [`docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md`](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 卷首已加注“§2.1、§2.2 由 `P-30` 接续”；
+     - [`docs/design/specs/proposal/README.md`](../design/specs/proposal/README.md) 与 [`docs/design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md) 已登记 `P-30`（状态“待评审”）。
   4. **任务日志**：[`docs/log/tasks/T-20261117-spin-proposal.md`](../log/tasks/T-20261117-spin-proposal.md)。
 - **门禁自检结果**：
   - `node compiler/tools/docs_links.ts`：找不到目标数 `110`（与起点持平，新增文档零断链）；

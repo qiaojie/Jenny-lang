@@ -9,7 +9,7 @@
 - **来源：** 2026-12-03 台账 [`D367`](../../../ledger/compiler.md#d367)（同源双切片 `g(r, mut s)` 触发 `[STALE_REF]`）根因复盘与“消除隐式暗箱、显式优先”原则复审（同步回应观察项 [`AF1`](../../../ledger/ai_friction.md#af1) 与 `D233`/`D335`/`D337`/`D367` 连环复发，以及 `v1` 红队评审实测检出的基线既有 `mut dyn` 漏洞 [`D369`](../../../ledger/compiler.md#d369)、[`D370`](../../../ledger/compiler.md#d370)，符合 AGENTS.md 铁律 5 结构方案要求）
 - **协同与承接关系：**
   - 统一全语言全部 5 类视图/引用窗口的显式读写分离范式：`str`（恒只读）、`[]T` / **`mut []T`**、`dyn Trait` / **`mut dyn Trait`**（[core/03 §3.1](../core/03_views_and_origin.md) 同批由“按值转发”升格为借链令牌独占重借）、`borrow T` / **`borrow(mut) T`**（[next/05](../next/05_handle_and_runtime_borrow.md)）、`arena []T` / **`arena(mut) []T`**（[next/04 §6.6](../next/04_arena.md)）；
-  - 承接并大幅简化 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) `BG1` / `D335` / `D337` / `AF1` 与 `D233` 的隐式追踪机制，在 **`S2.8-Z` 同步卷升格、`v0.2` 净版规范 `Spec-Clean`、`library/std` Wave 1A（25 单元）与 C99 后端开工前的最后低成本窗口**收口切片与独占视图语义；
+  - 承接并大幅简化 [`P-37`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `BG1` / `D335` / `D337` / `AF1` 与 `D233` 的隐式追踪机制，在 **`S2.8-Z` 同步卷升格、`v0.2` 净版规范 `Spec-Clean`、`library/std` Wave 1A（25 单元）与 C99 后端开工前的最后低成本窗口**收口切片与独占视图语义；
   - **拍板前纪律**：不修改任何现行规范卷（`core/`、`surface/`、`next/`）、`library/builtin/*.jni` 真值源、生成物、编译器源码或回归语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
 
 ---

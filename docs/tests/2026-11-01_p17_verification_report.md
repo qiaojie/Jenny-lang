@@ -2,14 +2,14 @@
 
 > **日期**：2026-11-01
 > **关联计划**：[`docs/plan/archive/p17_const_type_alias_and_builtin_jni_plan.md`](../plan/archive/p17_const_type_alias_and_builtin_jni_plan.md)
-> **关联提案**：[`docs/design/specs/proposal/const_and_executable_builtin_jni_proposal.md`](../design/specs/proposal/const_and_executable_builtin_jni_proposal.md)（`v9`，已拍板）
+> **关联提案**：[`docs/design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md`](../design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)（`v9`，已拍板）
 > **关联日志**：[`docs/log/2026-11-01_p17_const_type_alias_and_builtin_jni_log.md`](../log/2026-11-01_p17_const_type_alias_and_builtin_jni_log.md)
 
 ---
 
 ## 1. 验收总览（Gate 1 ～ Gate 5 逐项核对）
 
-按照 [`P-17 v9` §6](../design/specs/proposal/const_and_executable_builtin_jni_proposal.md) 与实施计划规定的五大准出门禁，全部指标 100% 达标：
+按照 [`P-17 v9` §6](../design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) 与实施计划规定的五大准出门禁，全部指标 100% 达标：
 
 | 门禁编号 | 门禁名称 | 验收要求 | 实测结果 | 状态 |
 | :--- | :--- | :--- | :--- | :---: |

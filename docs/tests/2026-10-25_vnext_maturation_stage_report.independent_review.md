@@ -37,7 +37,7 @@
 
 **涉及阶段**：3B / 3C；这是新增“丢弃 future 即分离”与既有 async 借用模型的交叉缺口。
 
-冷 `Fiber` 在创建时打包参数：[`next/02:39`](../design/specs/next/02_concurrency_and_fiber.md)。默认形参是只读借用，`heap T` 直接传指针：[`core/02:39-45`](../design/specs/core/02_ownership_and_borrowing.md)。但非结构化入口允许丢弃 future 分离任务，`cancel()` 也采用“取消并分离”：[`next/02:121-149`](../design/specs/next/02_concurrency_and_fiber.md)。
+冷 `Fiber` 在创建时打包参数：[`next/02:39`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。默认形参是只读借用，`heap T` 直接传指针：[`core/02:39-45`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)。但非结构化入口允许丢弃 future 分离任务，`cancel()` 也采用“取消并分离”：[`next/02:121-149`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 
 ```jenny fragment
 async fn read(p: heap Node) -> i64 {
@@ -55,7 +55,7 @@ async fn detach() -> void ! TaskError {
 
 `own f` 只移交 Fiber，不会把 `p` 变成子任务所有。`Send(heap Node)` 只证明跨域类型许可，不证明调用方与堆对象活得足够久。`fiber.spawn_local` 不查 `Send`，而 `SyncContext.spawn` / `WorkPool.spawn_parallel` 即使查 `Send` 也不能修复生命期问题。
 
-同一根因击穿 `mut` 全出口写回：被调帧在出口向调用方位置写回，但分离后该位置可随调用方帧先销毁。帧固定只覆盖 `fiber.scope`，不覆盖自由投递：[`next/02:54-74`](../design/specs/next/02_concurrency_and_fiber.md)。
+同一根因击穿 `mut` 全出口写回：被调帧在出口向调用方位置写回，但分离后该位置可随调用方帧先销毁。帧固定只覆盖 `fiber.scope`，不覆盖自由投递：[`next/02:54-74`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 
 **必须裁定并补推演**：非结构化任务是否必须完全自包含、禁止借用参数与 `mut` 写回；或者分离操作是否必须等待任务终止。不能仅靠 `Send`、帧固定或错误钩子承接。直接 `.await` 与结构化 `fiber.scope` 可保留现有借用规则。
 
@@ -63,7 +63,7 @@ async fn detach() -> void ! TaskError {
 
 **涉及阶段**：2a，重开 GC-R6。
 
-第一遍不仅执行用户钩子，还立即执行 `finalize_fn` 释放 `heap`、容器缓冲区、`String` 的部分；第二遍只延迟托管行/块回收：[`next/03:486-493`](../design/specs/next/03_gc_and_managed_heap.md)。
+第一遍不仅执行用户钩子，还立即执行 `finalize_fn` 释放 `heap`、容器缓冲区、`String` 的部分；第二遍只延迟托管行/块回收：[`next/03:486-493`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)。
 
 ```jenny fragment
 struct A {
@@ -90,7 +90,7 @@ impl B {
 
 **涉及阶段**：2b。
 
-协议对非零借用计数的表项只 `gen++`、不析构对象并给泄漏诊断，但工作集清空后仍释放句柄表：[`next/05:131-142`](../design/specs/next/05_handle_and_runtime_borrow.md)。guard 解锁依赖经 `idx` 重新定位表项：[`next/05:113`](../design/specs/next/05_handle_and_runtime_borrow.md)。
+协议对非零借用计数的表项只 `gen++`、不析构对象并给泄漏诊断，但工作集清空后仍释放句柄表：[`next/05:131-142`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)。guard 解锁依赖经 `idx` 重新定位表项：[`next/05:113`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)。
 
 因此，规范自己允许的“guard 被存入另一个对象或外部容器”场景中：
 
@@ -106,7 +106,7 @@ impl B {
 
 **涉及阶段**：3A；重开 08/D-2 的完整性。
 
-`next/04` 只以单参数 `name_of(n)` 为例，反复使用单数“实参的域”：[`next/04:302-317`](../design/specs/next/04_arena.md)。通用 Origin 规则却允许多源并集：[`core/03:69-80`](../design/specs/core/03_views_and_origin.md)。
+`next/04` 只以单参数 `name_of(n)` 为例，反复使用单数“实参的域”：[`next/04:302-317`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)。通用 Origin 规则却允许多源并集：[`core/03:69-80`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)。
 
 ```jenny fragment
 fn pick(x: arena A, y: arena B, use_y: bool) -> str {
@@ -125,7 +125,7 @@ fn pick(x: arena A, y: arena B, use_y: bool) -> str {
 
 ### 🟠 M1. arena 读者计数 `u32` 没有溢出规则
 
-表项读者数为 `u32`：[`next/04:232-244`](../design/specs/next/04_arena.md)，但递增没有 MAX 处置。回绕到 0 后，域销毁检查可通过，存活视图即失去保护。`gen` 已有“饱和即退役”，读者计数也应在 MAX 前拒绝递增并 abort，或采用等效防回绕规则。
+表项读者数为 `u32`：[`next/04:232-244`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)，但递增没有 MAX 处置。回绕到 0 后，域销毁检查可通过，存活视图即失去保护。`gen` 已有“饱和即退役”，读者计数也应在 MAX 前拒绝递增并 abort，或采用等效防回绕规则。
 
 ### 🟠 M2. `ArenaStorable` 的形式定义与冻结 `Vec` 直接矛盾
 
@@ -134,38 +134,38 @@ fn pick(x: arena A, y: arena B, use_y: bool) -> str {
 - `ArenaStorable(T) = ¬NeedsDrop(T) ∧ ¬GcTrace(T)`；
 - 元素满足条件的冻结 `Vec<U>` 可存储。
 
-见 [`next/04:92-97,491,549-553`](../design/specs/next/04_arena.md)。现行 `Vec<T>` 是 `UniqueMove`，因而必属 `NeedsDrop`：[`core/02:19-24`](../design/specs/core/02_ownership_and_borrowing.md)。按等式它必然被否定。
+见 [`next/04:92-97,491,549-553`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)。现行 `Vec<T>` 是 `UniqueMove`，因而必属 `NeedsDrop`：[`core/02:19-24`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)。按等式它必然被否定。
 
 应区分“原值类型”与“冻结后的 arena 存储形态”：冻结搬入元素并释放原堆缓冲区后，域内形态才无析构义务。不能用一个原值谓词同时证明两种形态。
 
 ### 🟠 M3. `arena str` 的 24B/16B 布局未同步到通用 ABI 条文
 
-`arena str` 自身定义为 24B、品牌字段 16B：[`next/04:493-516`](../design/specs/next/04_arena.md)，但通用条文仍写：
+`arena str` 自身定义为 24B、品牌字段 16B：[`next/04:493-516`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)，但通用条文仍写：
 
-- 未品牌 `new arena` 一概为 16B：[`next/04:176-180`](../design/specs/next/04_arena.md)；
-- “边界 ABI 恒 16B”：[`next/04:320-325,350-357`](../design/specs/next/04_arena.md)；
-- 附录 D.9 仍只给 16B/8B 两档：[`next/04:721-736`](../design/specs/next/04_arena.md)。
+- 未品牌 `new arena` 一概为 16B：[`next/04:176-180`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)；
+- “边界 ABI 恒 16B”：[`next/04:320-325,350-357`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)；
+- 附录 D.9 仍只给 16B/8B 两档：[`next/04:721-736`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)。
 
 应按普通 `arena T` 与 `arena str` 分别列边界和字段布局，不能保留全称 16B。
 
 ### 🟠 M4. 多个“完成/门禁 ✅”与原计划和原文不符
 
 1. **2b**：计划明确 A-14 待 2a 后收口，且只允许 L2 项移实测档：[`vnext_domain_maturation_plan.md:17-23,81-84`](../plan/vnext_domain_maturation_plan.md)。含 `gc` 字段析构是 L0 语义，不能用 deferred 豁免后给门禁① ✅。
-2. **3A / next/04**：next/00 的 `arena dyn`、`arena T?`、`arena(mut) T?` 仍为 🔬：[`next/00:124-144`](../design/specs/next/00_syntax_and_control_flow.md)；多品牌仍明确未裁定：[`next/04:705-711,779`](../design/specs/next/04_arena.md)。这些项未完整进入台账。
+2. **3A / next/04**：next/00 的 `arena dyn`、`arena T?`、`arena(mut) T?` 仍为 🔬：[`next/00:124-144`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)；多品牌仍明确未裁定：[`next/04:705-711,779`](../design/archive/v0.2-working-specs/specs/next/04_arena.md)。这些项未完整进入台账。
 3. **阶段 1**：`01/🟠-4` 仍为 P1 未修，`SI-14` 为 P1/T 部分：[`defect_ledger.md:44,144`](../design/specs/tests/defect_ledger.md)。若决定转 T 阶段，应先改归属与完成口径，而不是保留 P1 同时宣称完成。
 
 候选成熟度本身没有冒称“现行”；问题在于阶段“完成”和门禁评估比实际更强。
 
 ### 🟠 M5. 统一句柄表的 `type_id` 安全性依赖未规定的唯一性
 
-`type_id: u32` 只被描述为“编译期常量”，但跨类型复用与 gen 回绕安全论证要求不同载荷类型绝不相撞：[`next/05:100-129`](../design/specs/next/05_handle_and_runtime_borrow.md)。07 号 S4 直接把“type_id 不等”当前提，没有证明它。
+`type_id: u32` 只被描述为“编译期常量”，但跨类型复用与 gen 回绕安全论证要求不同载荷类型绝不相撞：[`next/05:100-129`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)。07 号 S4 直接把“type_id 不等”当前提，没有证明它。
 
 应规定全图唯一序号分配，或构建期碰撞检测；覆盖跨模块、泛型实例、分离编译和动态库边界。next/01 的 vtable `type_id` 唯一性仍是已知未决，不能拿来当已成立前提。
 
 ### 🟠 M6. `DeterministicSim` 与 `SyncContext.spawn` 的推导集规则冲突
 
-- sim 禁止含 `IO/Net/FileSystem/Env/Process/Unsafe` 的函数，入口包括 `ctx.spawn`：[`next/02:91-100`](../design/specs/next/02_concurrency_and_fiber.md)；
-- `ctx.spawn` 又写“目标有堆域，不限推导集”：[`next/02:129-142`](../design/specs/next/02_concurrency_and_fiber.md)。
+- sim 禁止含 `IO/Net/FileSystem/Env/Process/Unsafe` 的函数，入口包括 `ctx.spawn`：[`next/02:91-100`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)；
+- `ctx.spawn` 又写“目标有堆域，不限推导集”：[`next/02:129-142`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 
 同一个含 `Net` 且 `Send` 的帧投到 sim 上下文，按两条规则分别必须拒绝和接受。需要把“不限推导集”限定为非 sim，或定义运行期目标模式的检查/拒绝协议。
 
@@ -174,11 +174,11 @@ fn pick(x: arena A, y: arena B, use_y: bool) -> str {
 - 第 3 行只有 `arena U` / `arena('a) U`，没有 `arena(mut) U` / `arena(mut, 'a) U`；
 - 第 7″行只有 `shared(atomic) U`，没有 `shared(atomic, weak) U`，而 §6.5 宣称所有模式的 weak 均为 `Send + Sync`。
 
-见 [`next/02:305-327,435-448`](../design/specs/next/02_concurrency_and_fiber.md)。按封闭原则，遇到这些构造应报内部错误而非默认放行，因此“封闭判定完成”不成立。
+见 [`next/02:305-327,435-448`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。按封闭原则，遇到这些构造应报内部错误而非默认放行，因此“封闭判定完成”不成立。
 
 ### 🟠 M8. ErrorTrace 原样再抛未覆盖平凡错误复制与绑定版本
 
-规则只沿 `own` 名字链判断：[`core/04:100-122`](../design/specs/core/04_errors_and_effects.md)。
+规则只沿 `own` 名字链判断：[`core/04:100-122`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)。
 
 - 无节点具名错误已是 `TrivialCopy`，`val e2 = err; raise e2` 是同一错误复制，却会被误判为 `RERAISE_STORED`；
 - `var e2 = own err; e2 = make_other_error(); raise own e2` 中，名字在链上但当前值已更换，可能误保留旧轨迹。
@@ -187,7 +187,7 @@ fn pick(x: arena A, y: arena B, use_y: bool) -> str {
 
 ### 🟠 M9. `mut` 写回没有进入取消状态机的明确步骤
 
-§1.3 说每个出口写回，但取消算法只有递归取消、等待、析构、置取消态与释放帧：[`next/02:54-74`](../design/specs/next/02_concurrency_and_fiber.md)。即使 B1 另行禁止借用分离，也仍需写明写回位于 `(a′)` 之后、局部析构和帧释放之前的哪一步，并覆盖正常、错误与取消三种 CFG 出口。
+§1.3 说每个出口写回，但取消算法只有递归取消、等待、析构、置取消态与释放帧：[`next/02:54-74`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。即使 B1 另行禁止借用分离，也仍需写明写回位于 `(a′)` 之后、局部析构和帧释放之前的哪一步，并覆盖正常、错误与取消三种 CFG 出口。
 
 ### 🟠 M10. 报告“编译器测试 8 套件全部通过”在独立复跑中不成立
 
@@ -224,15 +224,15 @@ compiler/tests/diagnostics/run_tests.ts:61
 
 ### 🟡 N3. core/04 有阶段 1 后的残留旧文
 
-- `raise` 表仍写“载荷 own 移动”，与平凡值按位装入冲突：[`core/04:166-175`](../design/specs/core/04_errors_and_effects.md)；
+- `raise` 表仍写“载荷 own 移动”，与平凡值按位装入冲突：[`core/04:166-175`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)；
 - 附录 A 仍有已删除的载荷槽清零 F4；
-- ErrorTrace 仍称“16B 平凡值”，但 `AnyError`/节点错误已归为 `UniqueMove`：[`core/04:82-87,100-103`](../design/specs/core/04_errors_and_effects.md)。
+- ErrorTrace 仍称“16B 平凡值”，但 `AnyError`/节点错误已归为 `UniqueMove`：[`core/04:82-87,100-103`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)。
 
 ### 🟡 N4. next/02 的更名、使用点与错误汇总不一致
 
-- §0 仍写新增 effect 标签 `Sync`，应随已拍板改为 `Lock`：[`next/02:18-24`](../design/specs/next/02_concurrency_and_fiber.md)；
-- §5.1 说 `Sync` 只用于 shared 载荷和全局常量，但 `spawn_parallel` 只读借用也要求 `Sync`：[`next/02:258-261,303,330`](../design/specs/next/02_concurrency_and_fiber.md)；
-- §9 `TaskError` 汇总漏 `ContextClosed` / `NoContext`：[`next/02:545-556`](../design/specs/next/02_concurrency_and_fiber.md)。
+- §0 仍写新增 effect 标签 `Sync`，应随已拍板改为 `Lock`：[`next/02:18-24`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)；
+- §5.1 说 `Sync` 只用于 shared 载荷和全局常量，但 `spawn_parallel` 只读借用也要求 `Sync`：[`next/02:258-261,303,330`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)；
+- §9 `TaskError` 汇总漏 `ContextClosed` / `NoContext`：[`next/02:545-556`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 
 ### 🟡 N5. `spec_audit` 数字不能被解释成成熟证明
 

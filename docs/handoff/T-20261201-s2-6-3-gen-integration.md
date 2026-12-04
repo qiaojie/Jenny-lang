@@ -41,7 +41,7 @@
   - `compiler/src/backend/lower/index.ts`（`LowerGcInput` / `LoweredGcProgram` 实际字段，含 2a 追加的可选只读字段）与 2a 任务日志 [`T-20261201-s2-6-2a-lower-layer.md`](../log/tasks/T-20261201-s2-6-2a-lower-layer.md)“需留意事项”。
   - `compiler/runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts` 的原语签名（`gcShadowPush` / `gcShadowSet` / `gcShadowBindCell` / `gcShadowPop`、`gcCompLink` / `gcCompUnlink`、`gcAllocFromLoc` / `gcFnFromLoc`、`pushReturnTransit` / `popReturnTransit`、`gcAuditNow`、`defineGcType`）与 2b 任务日志 [`T-20261201-s2-6-2b-jrt-audit.md`](../log/tasks/T-20261201-s2-6-2b-jrt-audit.md)（含 `dropValue` 30 个调用点归类表、“需留意事项”）。
   - 验收报告：[2a 首轮](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance.md)、[2a 返工 2](../tests/2026-12-01_s2_6_2a_lower_layer_acceptance_rework2.md)、[2b 首轮](../tests/2026-12-01_s2_6_2b_jrt_audit_acceptance.md)、[2b 返工](../tests/2026-12-01_s2_6_2b_jrt_audit_acceptance_rework.md)（`D330` 复现探针 `r01_driver_vec_gc` 在 `docs/tests/2026-12-01_s2_6_2b_jrt_audit_probes/`）。
-- 规范依据：[`next/03`](../design/specs/next/03_gc_and_managed_heap.md) §3.1（第 1～7 条，含第 7 条先析构后摘根）、§3.2、§7、§8.6 第 10 条、§12 第 1 步；[`core/02`](../design/specs/core/02_ownership_and_borrowing.md) §2.1“求值顺序与调用内进入序”第 1 条（从左到右求值序，决定无名临时）。
+- 规范依据：[`next/03`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §3.1（第 1～7 条，含第 7 条先析构后摘根）、§3.2、§7、§8.6 第 10 条、§12 第 1 步；[`core/02`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §2.1“求值顺序与调用内进入序”第 1 条（从左到右求值序，决定无名临时）。
 - [`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) §1（`gen.ts` 所处阶段与已知坑）、[实施 SOP](../rules/implementation_sop.md) §4.1（修法性质）、§4.2（防线回填）、§5（回归分档）。
 
 ## 2. 要做什么

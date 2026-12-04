@@ -48,7 +48,7 @@
    - 无品牌 `alloc` 不再越权置 `proven := true`（探针 `unbranded alloc rejects unchecked` → `E0329`）；`stepNarrow` 校验 `host.branded == true`（否则 `E0330`）；`stepEnter` 要求宿主存活并铸造新版本形参品牌，`stepRetag` 拒绝空指针（`Invalid`）与异域指针（`BrandMismatch`）；`stepJoin` 改为双品牌输入 `joinBrand b1 b2`。
 3. **[Major-1] 单槽瓶颈与 `gc` 路径品牌展宽缺失 → ✅ 根本解决**
    - `ArenaTable` 升级为两槽 `SlotId := s0 | s1`（胖指针槽位 `Option SlotId`），当 `s0` 因活跃 `KR` 转入 `DeferredFree` 时，`stepRebind` 在空闲槽 `s1` 正常铸造存活新宿主（探针 `deferred rebind other slot stays alive`），且两活品牌域之间 `narrowTo` 返回真实 `BrandMismatch`（探针 `narrow foreign = BrandMismatch`）。
-   - 新增 `.readViaGc`（对应 [`04_arena.md`](../../../docs/design/specs/next/04_arena.md) §4.5 经 `gc` 对象路径读取品牌字段自动展宽），清除静态品牌与免检标记（探针 `gc path read widens brand`：后续 `derefUnchecked → E0329`，`derefChecked` 仍成功）。
+   - 新增 `.readViaGc`（对应 [`04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.5 经 `gc` 对象路径读取品牌字段自动展宽），清除静态品牌与免检标记（探针 `gc path read widens brand`：后续 `derefUnchecked → E0329`，`derefChecked` 仍成功）。
 4. **[Major-2] `arena(mut) []Vec<i64>` 混合漏判 → ✅ 根本解决**
    - 在不改动已验收 [`Predicates.lean`](../../JennyCore/Predicates.lean) 的前提下，定义了裁撤冻结 `Vec` 的 `arenaStorableP07` 并构造性证明 `arenaStorableP07_implies_trivialCopy`（第 191–275 行），通过 `SpecRegime = .next04 | .p07` 分流载荷门禁 `checkPayload`：在 `.next04` 与 `.p07` 两种规格下，`arena(mut) []Vec<i64>` 均被拒绝报 `E0327`（探针 `arena(mut) []Vec<i64> next04 = E0327`、`arena(mut) []Vec<i64> p07 = E0327`）。
 
