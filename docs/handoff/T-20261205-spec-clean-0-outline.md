@@ -137,3 +137,20 @@
 
 1. 全部改动提交到分支 `T-20261205-spec-clean-0-outline`（不推送、不合入 `develop`）。主题带 `[agy-code]` 前缀；`Agent: agy-code`、`Task: T-20261205-spec-clean-0-outline` 与 `Co-Authored-By` 三行连写在最后一段。
 2. 向用户汇报完成情况与实测摘要，等待交给 `agy-acceptance` 做独立复核验收。
+
+## 完成情况汇总
+
+- **状态：** 🔎 自检通过，待独立验收（实施 `agy-code`，2026-12-05，手动文档线）
+- **分支与工作位置：** `T-20261205-spec-clean-0-outline`（起点 `develop` `2188ae5b`；独立 worktree `F:/projects/.worktrees/jenny/T-20261205-spec-clean-0-outline`；未合入、未推送）
+- **提交：** `0b994a4f`（`docs(plan)` 方案正文）、本日志与汇总一笔（`docs(tasks)`）
+- **核心交付：** [`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)
+- **任务日志：** [`docs/log/tasks/T-20261205-spec-clean-0-outline.md`](../log/tasks/T-20261205-spec-clean-0-outline.md)
+- **台账：** 无需更新台账（未发现阻塞大纲划分的新跨卷实质语义矛盾）
+- **改动范围确认：** 严格限于 `docs/plan/spec_clean_outline_and_mapping.md`、`docs/log/tasks/T-20261205-spec-clean-0-outline.md` 与本交接单完成情况汇总；`docs/design/specs/`、`docs/design/archive/`、`compiler/`、`library/`、`tools/` 零改动。
+
+### 做了什么
+
+1. **§1 源卷全量盘点与痛点诊断**：基于 `HEAD 2188ae5b` 实测全部 20 卷 + 总索引量化指标（9,692 行 / 1,382.5 KB / 183 顶层节 / 321 二级节 / 67 `jenny` 块 / 91 删除线行 / `spec_audit` `D1=20, D2=0, D3=13, D3f=26, D4=68, D5=49`）；逐行号梳理 4 个 `*-sync`、`spec_audit.ts` 与 5 份测试语料的机读契约（`MC-1`–`MC-6`）；诊断 5 大重叠与病灶（含 `G-55`、`G-05` 四卷外 5 处混写块、以及 `next/02 §5`/`§7.2` 现行条款错位）。
+2. **§2 新版目录布局与 17+2 章节大纲**：规划 `docs/design/specs/reference/`（4 篇 17 章 `R01`–`R17`，其中 `R14`–`R17` 为 4 份独立机读真值源）+ `docs/design/specs/candidate/`（`C01`–`C02`）；基于源码行号论证并存期对 `spec_audit.ts:57,65`、`registry_sync.ts:13` 等门禁零干扰并给出单章 `--check-file --zero-debt` + 诊断/属性快速补盲做法。
+3. **§3 100% 旧→新节级映射总表**：覆盖 20 卷 + 总索引全部 187 个顶层 `##` 节与附录（另展开 44 条 `###` 子节，共 231 行）；经独立只读脚本双向集合差校验确认 **100.0% 覆盖、0 遗漏、0 虚构、0 悬空目标、0 空章**。
+4. **§4 体例卡、§5 拆单与切流清单、§6 待裁定表**：制定净版清洗/扶正/零债红线与 `Rxx §y.z` 引用体例；推荐按四大篇拆 **4 单**（`Spec-Clean-1`～`4`，文件 100% 互斥）；清点第 4 单全部编译器/测试/工具/形式化路径依赖与全仓 **794 处**剩余外部旧规范链接（A 类活入口 470 + B 类遗留 324）；将 7 项待拍板决策集中写入 §6（`SC0-Q1`～`SC0-Q7`）。
