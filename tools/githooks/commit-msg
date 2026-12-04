@@ -6,7 +6,9 @@
 # 校验（协作规范 §3；已登记 Agent 名单动态读自 docs/rules/agent_collaboration.md §1，规则在 tools/preflight.ts）：
 #   · 主题首行以 [<现行已登记 Agent>] 开头（退役旧标识、未登记名都拒绝）；
 #   · 尾标 Agent: <同一 Agent> 与 Task: T-YYYYMMDD-短名 齐全。
-# 放行：JENNY_HUMAN_COMMIT=1（用户手动提交，规则对 human 提交不作要求）；以 "Merge " 开头的合并提交；JENNY_SKIP_HOOKS=1（应急）。
+#   · 归档只读守卫：向 docs/design/archive/ 新子目录新增 / 迁入的提交，主题须是 docs(archive): （人工提交同样适用，
+#     合并提交除外；docs/rules/archive_sop.md §6）。
+# 放行（只针对上面前两条标记格式检查）：JENNY_HUMAN_COMMIT=1（用户手动提交，规则对 human 提交不作要求）；以 "Merge " 开头的合并提交；JENNY_SKIP_HOOKS=1（应急）。
 # ============================================================================
 set -euo pipefail
 

@@ -13,6 +13,7 @@
 // 后续追加：10 返工回归  11 tools 类型检查守卫
 //   12 formal 第 9 项门禁、pre-commit formal 两条规则、tickets 识别 formal/（T-20261127-formal-a2-pipeline-gates）
 //   13 继承的 GIT_CONFIG_* 不漏进临时仓库（T-20261130-pht-env-isolation）
+//   14 归档只读守卫与 docs_links --into-archive（T-20261202-spec-archive-v02）
 // 另有 0 组（基线：全对的分支必须 0）与工具函数的小单测。
 // 只跑部分组：JENNY_PHT_ONLY=u,0,12（u 是工具函数小单测；逗号分隔组号）。
 // ============================================================================
@@ -1084,6 +1085,115 @@ function case13(): void {
 }
 
 // ---------------------------------------------------------------------------
+// 14 归档只读守卫（T-20261202-spec-archive-v02，SC-Q1=A）
+// ---------------------------------------------------------------------------
+
+function case14(): void {
+  console.log("\n[14] 归档只读守卫：已入库文件禁改删移出；仅 docs(archive) 向新子目录新增 / 迁入");
+  const OLD = "docs/design/archive/pht-old/a.md";
+  const NEW = "docs/design/archive/pht-new/b.md";
+  const SRC = "docs/pht_movable.md";
+  // 底座分支：归档里已有一个入库文件，归档外有一个可迁入的文件
+  G(["reset", "-q", "--hard", "develop"]);
+  G(["clean", "-fdq"]);
+  G(["checkout", "-q", "-B", "arch-base", "develop"]);
+  put(OLD, "# 旧归档\n\n原文一。\n原文二。\n原文三。\n");
+  put(SRC, "# 可迁入\n\n甲。\n乙。\n丙。\n");
+  G(["add", "-f", "--", OLD, SRC]);
+  commitAll("[human] arch base", null, null);
+  G(["checkout", "-q", "develop"]); // goodBranch 会先 reset --hard 当前分支，别停在底座分支上
+
+  const pfCase = (name: string, subject: string, mutate: () => void, ok: boolean, needle: string): void => {
+    const t = goodBranch({ base: "arch-base" });
+    mutate();
+    commitAll(subject, "claude-code", t);
+    const r = pf(t, { base: "arch-base" });
+    expect(`preflight：${name}`, ok ? checkLine(r.out, 3, "PASS") : r.code === 1 && checkLine(r.out, 3, "FAIL") && r.out.includes(needle), r.out);
+  };
+  const PLAIN = "[claude-code] test: 普通提交";
+  const ARCH = "[claude-code] docs(archive): 归档";
+  const addNew = (): void => { put(NEW, "x\n"); G(["add", "-f", "--", NEW]); };
+  const moveIn = (): void => { mkdirSync(join(repo, dirname(NEW)), { recursive: true }); G(["mv", SRC, NEW]); };
+  const modOld = (): void => put(OLD, get(OLD) + "改\n");
+  const delOld = (): void => { G(["rm", "-q", "--", OLD]); };
+  const moveOut = (): void => { G(["mv", OLD, "docs/pht_moved_out.md"]); };
+  const addIntoOld = (): void => { const p = "docs/design/archive/pht-old/c.md"; put(p, "x\n"); G(["add", "-f", "--", p]); };
+
+  pfCase("普通提交向新归档子目录新增 → 拒", PLAIN, addNew, false, NEW);
+  pfCase("普通提交把文件迁入归档 → 拒", PLAIN, moveIn, false, NEW);
+  pfCase("docs(archive) 向新子目录新增 → 放行", ARCH, addNew, true, "");
+  pfCase("docs(archive) 从外部 git mv 迁入新子目录 → 放行", ARCH, moveIn, true, "");
+  for (const [who, subject] of [["普通提交", PLAIN], ["docs(archive)", ARCH]] as const) {
+    pfCase(`${who}修改归档已入库文件 → 拒`, subject, modOld, false, OLD);
+    pfCase(`${who}删除归档已入库文件 → 拒`, subject, delOld, false, OLD);
+    pfCase(`${who}把归档文件改名移出 → 拒`, subject, moveOut, false, OLD);
+    pfCase(`${who}向已存在的归档子目录追加文件 → 拒`, subject, addIntoOld, false, "pht-old/c.md");
+  }
+  {
+    // 同一分支里：先 docs(archive) 新增，后一个提交又改它 —— 逐提交扫描必须拦下（净 diff 看只是新增）
+    const t = goodBranch({ base: "arch-base" });
+    addNew();
+    commitAll(ARCH, "claude-code", t);
+    put(NEW, "改过\n");
+    commitAll(ARCH, "claude-code", t);
+    const r = pf(t, { base: "arch-base" });
+    expect("preflight：分支内归档文件入库后又被改 → 拒", r.code === 1 && checkLine(r.out, 3, "FAIL") && r.out.includes(NEW), r.out);
+  }
+
+  // 钩子（真提交）
+  const msg = (s: string): string => s + "\n\nAgent: claude-code\nTask: T-20261121-pht-arch";
+  const hookCase = (name: string, subject: string, mutate: () => void, ok: boolean, env: Record<string, string> = {}): void => {
+    G(["reset", "-q", "--hard"]);
+    G(["clean", "-fdq"]);
+    G(["checkout", "-q", "-B", "hook14", "arch-base"]);
+    mutate();
+    G(["add", "-A", "-f", "--", "docs"]);
+    const h = hookCommit(msg(subject), env);
+    expect(`钩子：${name}`, ok ? h.code === 0 : h.code === 1 && h.out.includes("docs/design/archive/"), h.out);
+  };
+  hookCase("普通提交向新子目录新增 → 拒", PLAIN, addNew, false);
+  hookCase("人工提交（JENNY_HUMAN_COMMIT）普通主题新增 → 仍拒", "改点东西", addNew, false, { JENNY_HUMAN_COMMIT: "1" });
+  hookCase("docs(archive) 向新子目录新增 → 放行", ARCH, addNew, true);
+  hookCase("docs(archive) 迁入新子目录 → 放行", ARCH, moveIn, true);
+  hookCase("docs(archive) 修改归档已入库文件 → 拒", ARCH, modOld, false);
+  hookCase("docs(archive) 删除归档已入库文件 → 拒", ARCH, delOld, false);
+  hookCase("docs(archive) 把归档文件移出 → 拒", ARCH, moveOut, false);
+  hookCase("docs(archive) 向已存在归档子目录追加 → 拒", ARCH, addIntoOld, false);
+  G(["reset", "-q", "--hard"]);
+  G(["clean", "-fdq"]);
+
+  // docs_links --move --into-archive
+  G(["checkout", "-q", "-B", "links14", "arch-base"]);
+  put("docs/pht_ref.md", "见 [甲](./pht_movable.md#甲)。\n");
+  put("docs/design/archive/pht-old/ref.md", "见 [甲](../../../pht_movable.md)。\n");
+  G(["add", "-f", "--", "docs/pht_ref.md", "docs/design/archive/pht-old/ref.md"]);
+  commitAll("[human] links base", null, null);
+  const links = (...a: string[]): Run => run(process.execPath, ["compiler/tools/docs_links.ts", ...a], repo);
+  const refuse = (name: string, ...a: string[]): void => {
+    const r = links(...a);
+    expect(`docs_links：${name} → 退出码 2，工作树不动`, r.code === 2 && G(["status", "--porcelain"]).trim() === "", r.out);
+  };
+  refuse("不带 --into-archive 移入归档", "--move", SRC, NEW);
+  refuse("--into-archive 目标不在归档下", "--move", "--into-archive", SRC, "docs/pht_other.md");
+  refuse("--into-archive 目标是已入库的归档子目录", "--move", "--into-archive", SRC, "docs/design/archive/pht-old/z.md");
+  refuse("--into-archive 把归档文件当源", "--move", "--into-archive", OLD, NEW);
+  const frozenBefore = get("docs/design/archive/pht-old/ref.md");
+  const r1 = links("--move", "--into-archive", SRC, "docs/design/archive/pht-new/pht_movable.md");
+  expect("docs_links：--into-archive 迁入成功并改写归档外引用（保留锚点）", r1.code === 0 && get("docs/pht_ref.md").includes("](./design/archive/pht-new/pht_movable.md#甲)"), r1.out + get("docs/pht_ref.md"));
+  expect("docs_links：归档内已入库文件零修改", get("docs/design/archive/pht-old/ref.md") === frozenBefore, get("docs/design/archive/pht-old/ref.md"));
+  // 第二次迁入同一新子目录：上一次迁入、尚未提交的归档文件里指向本文件的链接要跟着改
+  put("docs/pht_second.md", "见 [甲](./design/archive/pht-new/pht_movable.md)。\n");
+  G(["add", "-A"]);
+  commitAll("[human] second base placeholder", null, null);
+  G(["reset", "-q", "--soft", "HEAD~1"]);
+  put("docs/design/archive/pht-new/sib.md", "见 [二](../../../pht_second.md)。\n");
+  const r2 = links("--move", "--into-archive", "docs/pht_second.md", "docs/design/archive/pht-new/pht_second.md");
+  expect("docs_links：同一新子目录可连续迁入，未入库的归档文件链接随之改写", r2.code === 0 && get("docs/design/archive/pht-new/sib.md").includes("](./pht_second.md)"), r2.out + get("docs/design/archive/pht-new/sib.md"));
+  G(["reset", "-q", "--hard"]);
+  G(["clean", "-fdq"]);
+}
+
+// ---------------------------------------------------------------------------
 
 const ONLY = (process.env["JENNY_PHT_ONLY"] ?? "").split(",").map((x) => x.trim()).filter((x) => x !== "");
 const want = (id: string): boolean => ONLY.length === 0 || ONLY.includes(id);
@@ -1107,6 +1217,7 @@ try {
   if (want("11")) case11();
   if (want("12")) case12();
   if (want("13")) case13();
+  if (want("14")) case14();
   console.log(`\n${failures.length === 0 ? "全部通过" : "有失败"}：通过 ${passed} 条断言，失败 ${failures.length} 条，耗时 ${((Date.now() - t0) / 1000).toFixed(0)} 秒`);
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

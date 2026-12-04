@@ -6,10 +6,14 @@
 // 运行：node compiler/tools/docs_links.ts                 列出失效链接和修复方案
 //       node compiler/tools/docs_links.ts --fix           应用能唯一确定的修复
 //       node compiler/tools/docs_links.ts --move <旧> <新>  移动文档并改写全仓引用
+//       node compiler/tools/docs_links.ts --move --into-archive <旧> <docs/design/archive/新子目录/…>
+//                                                           迁入归档并改写归档外引用
 //
 // 修复规则：按失效链接的文件名找仓库里的同名文件。只有一个候选，或者路径后缀
 // 匹配最长的候选只有一个时才修；其余列出来，由人判断。
 // 不改：docs/design/archive/（只读证据存档）；代码块和行内代码里的链接（是示例）。
+// --into-archive 只能迁到 HEAD 里还不存在的归档子目录（archive_sop.md §6）；同一批里已迁入、尚未提交的
+// 归档文件会跟着改链接，已入库的归档文件零修改。要原样保存的快照请在全部迁移做完之后再复制。
 // 退出码：--fix 后仍有失效链接不算失败，看输出；参数错误为 2。
 // ============================================================================
 
@@ -24,7 +28,7 @@ const FROZEN = join(repo, "docs", "design", "archive");
 const LINK = /\]\(([^)\s]+)\)/g;
 
 function usage(message: string): never {
-  console.error(`${message}\n用法：node compiler/tools/docs_links.ts [--fix | --move <旧路径> <新路径>]`);
+  console.error(`${message}\n用法：node compiler/tools/docs_links.ts [--fix | --move [--into-archive] <旧路径> <新路径>]`);
   process.exit(2);
 }
 
@@ -150,17 +154,43 @@ function scan(fix: boolean): void {
 
 // ---- 移动 ------------------------------------------------------------------
 
-function move(oldArg: string, newArg: string): void {
+/** HEAD 里是否已有归档子目录 docs/design/archive/<sub> */
+function committedArchiveSub(sub: string): boolean {
+  const r = spawnSync("git", ["ls-tree", "--name-only", "HEAD", "--", `docs/design/archive/${sub}`], { cwd: repo, encoding: "utf8" });
+  if (r.status !== 0) usage(`读不到 HEAD，无法判断归档子目录是否已入库：${(r.stderr ?? "").trim()}`);
+  return r.stdout.trim() !== "";
+}
+
+/** 归档文件所在的第一层子目录名；直接放在 archive/ 下返回 null */
+function archiveSub(file: string): string | null {
+  const parts = relative(FROZEN, file).split(sep);
+  return parts.length > 1 ? (parts[0] ?? null) : null;
+}
+
+function move(oldArg: string, newArg: string, intoArchive: boolean): void {
   const oldAbs = resolve(process.cwd(), oldArg);
   const newAbs = resolve(process.cwd(), newArg);
   if (!existsSync(oldAbs)) usage(`找不到：${oldArg}`);
   if (existsSync(newAbs)) usage(`目标已存在：${newArg}`);
-  if (isFrozen(oldAbs) || isFrozen(newAbs)) usage("docs/design/archive/ 是只读存档，不能移动");
+  if (isFrozen(oldAbs)) usage("docs/design/archive/ 是只读存档，不能移动");
+  if (intoArchive) {
+    const sub = isFrozen(newAbs) ? archiveSub(newAbs) : null;
+    if (sub === null) usage("--into-archive 的目标必须在 docs/design/archive/<新子目录>/ 下");
+    if (committedArchiveSub(sub)) usage(`docs/design/archive/${sub}/ 已入库，只读，不能再迁入`);
+  } else if (isFrozen(newAbs)) {
+    usage("docs/design/archive/ 是只读存档；迁入归档用 --move --into-archive");
+  }
+  /** 归档里的文件：只有本批迁入、所在子目录尚未入库的才改 */
+  const readOnly = (file: string): boolean => {
+    if (!isFrozen(file)) return false;
+    const sub = archiveSub(file);
+    return !intoArchive || sub === null || committedArchiveSub(sub);
+  };
   const oldRel = relative(repo, oldAbs).split(sep).join("/");
   const newRel = relative(repo, newAbs).split(sep).join("/");
   let changed = 0;
   for (const file of walk(repo)) {
-    if (isFrozen(file) || !/\.(md|ts)$/.test(file)) continue;
+    if (!/\.(md|ts)$/.test(file) || readOnly(file)) continue;
     const text = readFileSync(file, "utf8");
     let next = text;
     if (file.endsWith(".md")) {
@@ -193,5 +223,6 @@ function move(oldArg: string, newArg: string): void {
 const args = process.argv.slice(2);
 if (args.length === 0) scan(false);
 else if (args.length === 1 && args[0] === "--fix") scan(true);
-else if (args.length === 3 && args[0] === "--move") move(args[1] ?? "", args[2] ?? "");
+else if (args.length === 4 && args[0] === "--move" && args[1] === "--into-archive") move(args[2] ?? "", args[3] ?? "", true);
+else if (args.length === 3 && args[0] === "--move" && !(args[1] ?? "").startsWith("--")) move(args[1] ?? "", args[2] ?? "", false);
 else usage(`参数不对：${args.join(" ")}`);

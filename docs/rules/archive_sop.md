@@ -67,3 +67,18 @@ node compiler/tools/docs_links.ts --fix  # 应用能确定的修复，其余由�
 只有目标能唯一确定时才自动修。代码块和行内代码里的链接是示例，不算失效。
 
 退出码 1 只在核心问题时出现：`AGENTS.md`、`MEMORY.md` 超限，或者 `AGENTS.md`、`MEMORY.md`、`docs/rules/`、`docs/handoff/` 里有失效链接。其余只提示，由人判断。
+
+## 6. 设计归档目录 `docs/design/archive/`
+
+> 用户 2026-12-02 拍板（`SC-Q1 = A`，[归档方案](../plan/2026-12-02_spec_archive_and_clean_rewrite_plan.md)）。守卫实现在 `tools/preflight.ts`（`pre-commit`、`commit-msg` 钩子与 preflight 第 3 项共用）。
+
+| 改动 | 处理 |
+| :--- | :--- |
+| 修改、删除、改名移出已入库的归档文件 | 任何提交都拒绝（含 `docs(archive)` 与人工提交；修失效链接也不例外） |
+| 向已入库的归档子目录追加文件 | 拒绝 |
+| 向还不存在的子目录 `docs/design/archive/<新子目录>/` 新增或 `git mv` 迁入 | 只放行主题为 `docs(archive): …`（可带 `[<Agent>]` 前缀）的提交 |
+
+- **一个归档子目录一次提交写全**：它一旦入库就不能再追加或改字。提交后发现要返工，撤销该提交重做（`git reset --soft`），不叠加修补提交。
+- **迁入并改链接**：`node compiler/tools/docs_links.ts --move --into-archive <旧路径> <docs/design/archive/新子目录/…>`。它改写归档外的引用；同批已迁入、尚未提交的归档文件一并改，已入库的归档文件零修改。需要原样保存的快照，在全部迁移做完之后再复制。
+- 应急跳过仍是 `JENNY_SKIP_HOOKS=1`，事后 preflight 第 3 项会照样拦下。
+

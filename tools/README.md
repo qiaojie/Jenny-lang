@@ -19,6 +19,7 @@
 | [`orchestrator/`](./orchestrator/) | TS 模块库 | 编排器核心实现（状态机、门禁、本地执行器、后台看门狗、飞书通知、`plan.md` 同步等） |
 | [`tests/`](./tests/) | Node/TS 单测 | `preflight` / `githooks` / `tickets`、`formal_check` 与 `orchestrator`（V1 / V1.1）的自动化单测 |
 | [`vscode-jenny/`](./vscode-jenny/) | VS Code 扩展 + LSP | `.jni` 文学化蓝图与 `.jn` 源码的语法高亮、实时诊断、蓝图预览与 Python LSP 服务 |
+| [`spec_archive_relink.ts`](./spec_archive_relink.ts) | Node/TS CLI | 一次性确定性改链脚本：把历史记录目录里指向现行规范卷的相对链接改指 `docs/design/archive/v0.2-working-specs/specs/`（任务 `T-20261202-spec-archive-v02`；默认只列出，`--write` 才改） |
 | [`setup_lean.sh`](./setup_lean.sh) | Bash 安装脚本 | 形式化验证线 Lean 4 轨环境：elan（固定版本，校验 sha256）+ `formal/lean-toolchain` 指定工具链，可选 `--build` 跑 `lake build` 与 `jenny_proto` 探针 |
 | [`setup_tla.sh`](./setup_tla.sh) | Bash 安装脚本 | 形式化验证线 TLA+ 轨环境：Java 11+（包管理器或 Temurin JRE 压缩包）+ `tla2tools.jar`（校验 sha256），写 `TLA2TOOLS_JAR`，含 TLC 正反自检 |
 | [`v9_corpus_scan.py`](./v9_corpus_scan.py) | Python 3 脚本 | V-9 专项语料静态候选扫描（`S-1`～`S-14`），需人工复判 |
@@ -56,7 +57,7 @@ node tools/preflight.ts --task <TaskID> [--base <ref>] [--predict <path>] \
 | :---: | :--- | :--- |
 | 1 | **四大真值源零漂移** | 并发运行 `grammar-check`、`diag-check`、`attr-check`、`builtin-check`；改动触及 `tools/**/*.ts`（排除 `vscode-jenny/`）时额外执行 `tools` 类型检查 |
 | 2 | **三件套闭环核对** | 核查 `docs/log/tasks/<TaskID>.md` 与 `docs/handoff/<TaskID>.md` 均存在且随本次改动提交；核查交接单末尾存在非空 `## 完成情况汇总`（返工轮须有新一轮汇总）；交接单点名 `D<数字>` 台账项时核查 `docs/ledger/*.md` 是否同步更新（或日志声明“无需更新台账”） |
-| 3 | **工作区洁净与防越界** | 拦截 `jenny.code-workspace`、`.orchestrator/`、`docs/design/archive/`、`library/archive/`，扫描私钥与疑似密钥（`JENNY_LARK_SECRET`、AWS/GitHub/Slack/Anthropic Key 等；Lark Webhook 地址受 IP 白名单保护不拦截）；同时逐笔扫描中间提交防止历史泄漏 |
+| 3 | **工作区洁净与防越界** | 拦截 `jenny.code-workspace`、`.orchestrator/`、`library/archive/`，执行 `docs/design/archive/` 归档只读守卫（终态净 diff 加逐提交扫描），扫描私钥与疑似密钥（`JENNY_LARK_SECRET`、AWS/GitHub/Slack/Anthropic Key 等；Lark Webhook 地址受 IP 白名单保护不拦截）；同时逐笔扫描中间提交防止历史泄漏 |
 | 4 | **临时措施标记登记** | 扫描非 `.md` 文件新增行中的 `TEMP(...)` 标记：必须是 `T<数字>` 且已登记于 `docs/ledger/*.md` 的“临时措施”表，禁止挂 `D<数字>` |
 | 5 | **提交标记格式** | 核查 `merge-base..HEAD` 的非合并提交：主题首行以 `[<已登记 Agent>]` 开头（名单动态读自 [`docs/rules/agent_collaboration.md`](../docs/rules/agent_collaboration.md) §1，拒绝已退役旧名），尾标含一致的 `Agent:` 与本次 `Task:`（`Merge ` 与 `human` 提交跳过） |
 | 6 | **`impact_scan` 预测比对** | 改动触及 `compiler/src/`、`library/`、`docs/design/specs/` 或提供预测清单时，在 `git archive` 导出副本上运行 [`compiler/tools/impact_scan.ts`](../compiler/tools/impact_scan.ts)，比对 `expected_new_reject` / `expected_new_accept` / `expected_other_change` |
@@ -161,13 +162,13 @@ git config core.hooksPath tools/githooks
 ### 钩子行为与放行变量
 
 - **`pre-commit`**：
-  1. 拦截暂存区中的禁改路径（`jenny.code-workspace`、`.orchestrator/`、`docs/design/archive/`、`library/archive/`）及新增行中的私钥/疑似密钥；
+  1. 拦截暂存区中的禁改路径（`jenny.code-workspace`、`.orchestrator/`、`library/archive/`）及新增行中的私钥/疑似密钥；并执行归档只读守卫：`docs/design/archive/` 下已入库文件禁止修改、删除、改名移出，新增只放行到 `HEAD` 里还不存在的子目录（[归档 SOP](../docs/rules/archive_sop.md) §6）；
   2. 暂存区触及 `docs/design/specs/`、`library/builtin/`、`compiler/src/`、`compiler/tests/spec_corpus/` 时，运行四大 `*-check`；
   3. 暂存区触及 `tools/**/*.ts`（不含 `vscode-jenny/`）且存在 `compiler/node_modules/typescript` 时，运行 `tools` 类型检查；
   4. 暂存区含 Lean 源（第 9 项的 Lean 触发路径）时，只跑秒级 `node tools/formal_check.ts check --mode static`（`X1`），失败即拒绝；完整 `X1`–`X6` 留给 `preflight` 第 9 项；
   5. 暂存了 `formal/vectors/` 下的派生向量、却没有同批暂存任何 Lean / TLA+ 生成源时当场拒绝：派生向量禁止直接手改；登记差异豁免请改 `compiler/tools/formal_diff.gaps.json`，改了生成源请运行 `node tools/formal_check.ts sync` 并与生成源同批暂存。
   > 注意：`*-check` 检查的是工作树而非暂存区，使用 `git add -p` 部分暂存时请留意。
-- **`commit-msg`**：校验主题前缀 `[<已登记 Agent>]` 及 `Agent:`、`Task: T-YYYYMMDD-短名` 尾标。
+- **`commit-msg`**：校验主题前缀 `[<已登记 Agent>]` 及 `Agent:`、`Task: T-YYYYMMDD-短名` 尾标；向归档新子目录新增 / 迁入的提交，主题须是 `docs(archive):`（人工提交同样适用，合并提交除外）。
 - **放行与应急跳过**：
   - `JENNY_HUMAN_COMMIT=1 git commit ...`：用户手动提交，跳过 `commit-msg` 校验；
   - `Merge ` 开头的合并提交自动放行；
@@ -317,6 +318,8 @@ python3 -I tools/v9_corpus_scan.py [--item S-4] [--context 3]
 ```bash
 # 1. 类型检查（在仓库根执行；需先确保 compiler/ 已安装开发依赖：cd compiler && npm ci；worktree 里 tools/ 没有自己的 node_modules）
 node compiler/node_modules/typescript/bin/tsc -p tools/tsconfig.json --noEmit
+
+# 一次跑完 tools/tests/ 下全部单测：npm --prefix tools test
 
 # 2. preflight / githooks / tickets 自动化造错单测（约 2～4 分钟；JENNY_PHT_KEEP=1 保留临时目录）
 node tools/tests/preflight_hooks_tickets_test.ts

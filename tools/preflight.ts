@@ -18,7 +18,7 @@
 //
 // 9 项检查（序号与设计 §3.1 一致）：
 //   1 四大真值源零漂移（grammar/diag/attr/builtin-check；改动触及 tools/**/*.ts 时另跑 tools 类型检查）   2 三件套闭环（任务日志、交接单汇总、台账点名）
-//   3 工作区洁净与防越界（禁改文件、疑似密钥）            4 临时措施标记登记（须为 T 号且已登记在台账）
+//   3 工作区洁净与防越界（禁改文件、归档只读守卫、疑似密钥）            4 临时措施标记登记（须为 T 号且已登记在台账）
 //   5 提交标记格式（[<已登记 Agent>] 前缀与 Agent:、Task: 尾标）
 //   6 impact_scan 预测比对（预测外变化 → 退出码 2）        7 台账状态列只追加（全部台账按编号跨文件核对，允许整行归档）
 //   8 patch_census 双目录实跑（第 1 个参数是当前树，第 2 个是基准树；与 impact_scan 相反）
@@ -170,7 +170,90 @@ const DIFF_FLAGS = ["--no-color", "--no-ext-diff", "--no-textconv", "--no-rename
 // 共用规则：禁改文件、疑似密钥、真值源检查
 // ---------------------------------------------------------------------------
 
-/** 在文件清单里挑出禁止提交的路径，返回 [路径, 原因] */
+// ---------------------------------------------------------------------------
+// 归档只读守卫（T-20261202-spec-archive-v02，SC-Q1=A；规则见 docs/rules/archive_sop.md §6）
+// ---------------------------------------------------------------------------
+
+export const DESIGN_ARCHIVE_DIR = "docs/design/archive/";
+/** 只有这种主题的提交可以向归档新子目录新增 / 迁入 */
+export const ARCHIVE_SUBJECT_RE = /^(?:\[[^\]\s]+\]\s+)?docs\(archive\):\s/;
+
+export interface NameStatus {
+  readonly status: string;
+  readonly file: string;
+}
+
+/** 解析 `--name-status -z --no-renames` 的输出（状态、路径交替） */
+export function parseNameStatusZ(s: string): NameStatus[] {
+  const parts = splitZ(s);
+  const out: NameStatus[] = [];
+  for (let i = 0; i + 1 < parts.length; i += 2) out.push({ status: parts[i]!.trim(), file: parts[i + 1]! });
+  return out;
+}
+
+/**
+ * docs/design/archive/ 的改动守卫，返回 [路径, 原因]：
+ *   · 已入库文件的任何非新增改动（修改、删除、改类型；改名移出按 --no-renames 记成删除）一律拒绝；
+ *   · 新增（含从外部迁入）只放行到 base 里还不存在的子目录 docs/design/archive/<新子目录>/；
+ *   · subjectOk=false 表示提交主题不是 docs(archive):，新增也拒绝；null 表示此处不查主题
+ *     （pre-commit 拿不到提交信息，由 commit-msg 查；preflight 的终态净 diff 由逐提交扫描查）。
+ */
+export function archiveViolations(root: string, base: string | null, changes: readonly NameStatus[], subjectOk: boolean | null): [string, string][] {
+  const bad: [string, string][] = [];
+  const known = new Map<string, boolean>();
+  const exists = (sub: string): boolean => {
+    let v = known.get(sub);
+    if (v === undefined) {
+      v = base !== null && git(root, ["ls-tree", "--name-only", base, "--", DESIGN_ARCHIVE_DIR + sub]).out.trim() !== "";
+      known.set(sub, v);
+    }
+    return v;
+  };
+  for (const { status, file } of changes) {
+    if (!file.startsWith(DESIGN_ARCHIVE_DIR)) continue;
+    if (status !== "A") {
+      bad.push([file, "归档已入库文件永久只读：禁止修改、删除、改名移出"]);
+      continue;
+    }
+    const rest = file.slice(DESIGN_ARCHIVE_DIR.length);
+    const slash = rest.indexOf("/");
+    if (slash < 0) bad.push([file, "归档新增只能放进新子目录 docs/design/archive/<新子目录>/"]);
+    else if (exists(rest.slice(0, slash))) bad.push([file, "归档子目录已入库，不能再追加文件"]);
+    else if (subjectOk === false) bad.push([file, "只有 docs(archive): 提交可以向归档新子目录新增 / 迁入"]);
+  }
+  return bad;
+}
+
+/** 暂存区相对 HEAD 的归档改动（钩子用） */
+function stagedArchiveViolations(root: string, subjectOk: boolean | null): [string, string][] {
+  const head = git(root, ["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]).code === 0 ? "HEAD" : null;
+  const out = git(root, ["diff", "--cached", "--name-status", "-z", "--no-renames", "--", DESIGN_ARCHIVE_DIR]).out;
+  return archiveViolations(root, head, parseNameStatusZ(out), subjectOk);
+}
+
+/** preflight 用：终态净 diff 加逐提交扫描（中间提交先新增、后修改归档文件，净 diff 看不出来） */
+export function scanArchive(root: string, mb: string): string[] {
+  const lines: string[] = [];
+  const seen = new Set<string>();
+  const net = git(root, ["diff", "--name-status", "-z", "--no-renames", mb, "HEAD", "--", DESIGN_ARCHIVE_DIR]).out;
+  for (const [f, why] of archiveViolations(root, mb, parseNameStatusZ(net), null)) {
+    seen.add(f);
+    lines.push(`禁止出现在提交里：${f}（${why}）`);
+  }
+  const commits = git(root, ["log", "--no-merges", "--reverse", "--format=%H%x09%s", `${mb}..HEAD`, "--", DESIGN_ARCHIVE_DIR]).out;
+  for (const rec of commits.split("\n")) {
+    if (rec === "") continue;
+    const tab = rec.indexOf("\t");
+    const sha = rec.slice(0, tab);
+    const out = git(root, ["diff-tree", "-r", "--no-commit-id", "--name-status", "-z", "--no-renames", sha, "--", DESIGN_ARCHIVE_DIR]).out;
+    for (const [f, why] of archiveViolations(root, `${sha}^`, parseNameStatusZ(out), ARCHIVE_SUBJECT_RE.test(rec.slice(tab + 1)))) {
+      if (!seen.has(f)) lines.push(`提交 ${sha.slice(0, 8)} 违反归档只读守卫：${f}（${why}；须 rebase 改掉这个提交）`);
+    }
+  }
+  return lines;
+}
+
+/** 在文件清单里挑出禁止提交的路径，返回 [路径, 原因]（编排器收单用：编排单一律不许碰归档目录） */
 export function findForbiddenPaths(files: readonly string[]): [string, string][] {
   const bad: [string, string][] = [];
   for (const f of files) {
@@ -218,6 +301,7 @@ export function scanHistory(root: string, mb: string, finalPaths: ReadonlySet<st
     const sha = chunk.slice(0, nl).trim().slice(0, 8);
     const paths = chunk.slice(nl + 1).split("\n").map((s) => s.trim()).filter((s) => s !== "");
     for (const [f, why] of findForbiddenPaths(paths)) {
+      if (f.startsWith(DESIGN_ARCHIVE_DIR)) continue; // 归档目录按改动类型另查（scanArchive）
       if (!finalPaths.has(f)) lines.push(`中间提交 ${sha} 触及禁止入库的路径：${f}（${why}；后面的提交即使删掉，推送后历史里仍在，须 rebase 清掉这个提交）`);
     }
   }
@@ -749,8 +833,9 @@ export async function runPreflight(root: string, o: PreflightOpts): Promise<numb
   // 3 工作区洁净与防越界
   {
     const r = mk(3, "工作区洁净与防越界");
-    const bad = findForbiddenPaths(files);
+    const bad = findForbiddenPaths(files).filter(([f]) => !f.startsWith(DESIGN_ARCHIVE_DIR));
     for (const [f, why] of bad) r.lines.push(`禁止出现在提交里：${f}（${why}）`);
+    r.lines.push(...scanArchive(root, mb));
     const secretHits = scanSecrets(addedAll);
     for (const h of secretHits) r.lines.push(`疑似密钥：${h}`);
     // 终态净 diff 之外，再逐个提交扫一遍：中间提交引入、后面又删掉的内容，推送后历史里仍在
@@ -1012,7 +1097,10 @@ export async function hookPreCommit(root: string): Promise<number> {
     }
   }
   const accRejected = errs.length > 0;
-  for (const [f, why] of findForbiddenPaths(staged)) errs.push(`禁止提交：${f}（${why}）`);
+  for (const [f, why] of findForbiddenPaths(staged)) {
+    if (!f.startsWith(DESIGN_ARCHIVE_DIR)) errs.push(`禁止提交：${f}（${why}）`);
+  }
+  for (const [f, why] of stagedArchiveViolations(root, null)) errs.push(`禁止提交：${f}（${why}）`);
   for (const h of scanSecrets(parseAddedLines(git(root, ["diff", "--cached", ...DIFF_FLAGS]).out))) errs.push(`疑似密钥：${h}`);
   // 验收越界已拒绝时不再跑耗时的真值源与类型检查
   if (!accRejected && staged.some((f) => inDirs(f, PRECOMMIT_TRUTH_DIRS))) {
@@ -1047,8 +1135,18 @@ export async function hookPreCommit(root: string): Promise<number> {
 }
 
 export function hookCommitMsg(root: string, msgFile: string): number {
-  if (process.env["JENNY_HUMAN_COMMIT"] === "1") return 0;
   const msg = readFileSync(msgFile, "utf8").split("\n").filter((l) => !l.startsWith("#")).join("\n");
+  // 归档新增只认 docs(archive): 主题（人工提交同样适用）；合并提交带进来的归档文件已在源分支查过
+  const subject = (msg.split("\n").find((l) => l.trim() !== "") ?? "").trim();
+  const merging = git(root, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]).code === 0;
+  if (!merging) {
+    const bad = stagedArchiveViolations(root, ARCHIVE_SUBJECT_RE.test(subject));
+    if (bad.length > 0) {
+      console.error("[commit-msg] 拒绝提交（归档只读守卫）：\n" + bad.map(([f, why]) => `  - ${f}（${why}）`).join("\n"));
+      return 1;
+    }
+  }
+  if (process.env["JENNY_HUMAN_COMMIT"] === "1") return 0;
   const agentText = existsSync(join(root, AGENT_TABLE_REL)) ? readFileSync(join(root, AGENT_TABLE_REL), "utf8") : "";
   const ids = loadAgentIds(agentText);
   if (ids.length === 0) { console.error(`[commit-msg] 读不到 ${AGENT_TABLE_REL} §1 的 Agent 登记表，无法校验`); return 1; }
