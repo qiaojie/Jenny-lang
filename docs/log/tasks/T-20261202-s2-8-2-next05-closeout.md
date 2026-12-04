@@ -84,9 +84,9 @@
 
 | 文件 | 角色与改动概要 |
 | :--- | :--- |
-| [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md) | 落地 `Q1=A`/`Q2=A`/`Q3=A`/`Q4=A`；清理全部 10 处类 ① 旧标 + 2 处 `D1` 深层引用 + 8 处 `D5`；拆分段#3/#6/#7 三处混写块并完成全部 8 段清零（`D1=D2=D3=D3f=D5=0`）；保持卷首成熟度为“候选（同步条款已闭环，待 `S2.8-Z` 正式升格现行）”。 |
-| [`docs/design/specs/core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md) | §3.5 L297 落地 `Q2=A`（删“待用户裁定”，明确句柄上不返回 guard 的内建方法 `weak`/`is_borrowed` 与非句柄且非 Arena 接收者作位置调用前缀 `.name()?` 统一报 `E0348_TYPE_NOT_PROVABLE`；`core/02` `D5` 清零）。 |
-| [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) | L129 `E0348`（全名保持 `E0348_TYPE_NOT_PROVABLE`）定义处补 `core/02 §3.5`，判定列补入非白名单 `PlaceCall` 位置调用前缀触发条件；**不改任何码的状态列**。 |
+| [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) | 落地 `Q1=A`/`Q2=A`/`Q3=A`/`Q4=A`；清理全部 10 处类 ① 旧标 + 2 处 `D1` 深层引用 + 8 处 `D5`；拆分段#3/#6/#7 三处混写块并完成全部 8 段清零（`D1=D2=D3=D3f=D5=0`）；保持卷首成熟度为“候选（同步条款已闭环，待 `S2.8-Z` 正式升格现行）”。 |
+| [`docs/design/specs/core/02_ownership_and_borrowing.md`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) | §3.5 L297 落地 `Q2=A`（删“待用户裁定”，明确句柄上不返回 guard 的内建方法 `weak`/`is_borrowed` 与非句柄且非 Arena 接收者作位置调用前缀 `.name()?` 统一报 `E0348_TYPE_NOT_PROVABLE`；`core/02` `D5` 清零）。 |
+| [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) | L129 `E0348`（全名保持 `E0348_TYPE_NOT_PROVABLE`）定义处补 `core/02 §3.5`，判定列补入非白名单 `PlaceCall` 位置调用前缀触发条件；**不改任何码的状态列**。 |
 | [`compiler/src/diagnostics/registry.gen.ts`](../../../compiler/src/diagnostics/registry.gen.ts) | 运行 `cd compiler && node src/jenny.ts diag-sync` 同步（如内容无变化保持零变更，禁止手改；`diag-check` 验证通过）。 |
 | [`compiler/tests/spec_corpus/E0348/`](../../../compiler/tests/spec_corpus/E0348/) | 更新 `E0348-N25.jn`、`E0348-N26.jn` 头部注释去掉“登记待用户裁定”；新增 `E0348-N27.jn`（`o.weak()?.v = 3`）、`E0348-N28.jn`（`s.foo()?.v = 3`）及近邻正例 `E0348-P5.jn`（`o.get_mut()?.v = 9` 且 `go()` 返回 `9`）。 |
 | [`compiler/tools/spec_audit.ts`](../../../compiler/tools/spec_audit.ts) | `ZERO_DEBT_VOLUMES` 追加 `"docs/design/specs/next/05_handle_and_runtime_borrow.md"`。 |
@@ -235,14 +235,14 @@
 ## 1. 做了什么（含第 0 步核对补充全部 7 条落实）
 
 1. **`Q1=A`～`Q4=A` 裁定同批落地与 `next/05` 全量清理拆块（根本）**：
-   - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../design/specs/next/05_handle_and_runtime_borrow.md)：
+   - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)：
      - 落实 `Q1=A`（`G-49`）：§5.1 第 2 条与卷首 L16 删去“`rcheck` 内只读方法调用”表述，明确隐式取读 guard 仅限清单对象的下标与字段访问路径，只读方法调用落入普通类型兼容判定报 `E0345`；
      - 落实 `Q2=A`（`G-50`）：卷首 L16 按核对补充 #1 写明非白名单 `PlaceCall` 左值前缀统一报 `E0348_TYPE_NOT_PROVABLE`；
      - 落实 `Q3=A`、`Q4=A`（`G-51`）：删去 §4.1 未编号的“只读借入写 guard 从未写入给出警告”承诺，撤出 §5.2 无设计的“另设禁 fallback 标注”语句；
      - 清理全部 10 处类 ① 旧标（L4–5、L9、L12 第 ③ 项按核对补充 #6 写“随 `S2.8-Z` 升格现行时收口”、L18 按核对补充 #6 改为历史口吻保留完整 P-20 记录、L52、L393、L399、L420 删去已退役 `W0204`、L549、L599）与 2 处 `D1` 深层列表项引用（L342 改 `core/02 §3.1 第 5 条`、L375 改 `core/02 §3.1 第 6 条`）；卷首成熟度保持“候选”；
      - 全部 8 个代码块清零：段#0 升格正式 `jenny`；段#1/#4/#5 补最小桩升格 `jenny`；段#2 伪签名改为 `text`；段#3 混写块拆为 1 个 `jenny` 正例 + 3 个独立 `jenny expect=E0202` 反例并包入函数体；段#6 混写块补桩拆为 `jenny` 正例 `checkout_ok` + `jenny expect=E0112,W0201` 反例 `checkout_bad`（按核对补充 #2 行内注释同步写明“报 `E0112`，且 `W0201` 不被消除”）；段#7 混写块拆为 `jenny skip=m6`（`async fn leak`）+ `jenny expect=E0704`（补桩 `static SESSION: handle Session = null`）。
-   - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md)：§3.5 L297 严格按核对补充 #5 措辞边界，仅将末尾“待用户裁定”替换为 `Q2=A` 正式条款（报 `E0348_TYPE_NOT_PROVABLE`，`.name()?` 形态，括注无 `?` 按 `next/00` 附录 A 报 `E0105`），不写入超出 `Q2` 范围的 Arena 接收者分流码。
-   - [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md)：L129 `E0348` 维持唯一全名 `E0348_TYPE_NOT_PROVABLE` 与状态 `现行` 不变，定义处补 `core/02 §3.5`，判定列补非白名单 `PlaceCall` 左值前缀条款；运行 `node src/jenny.ts diag-sync` 幂等，四项 `*-check` 全部零漂移。
+   - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)：§3.5 L297 严格按核对补充 #5 措辞边界，仅将末尾“待用户裁定”替换为 `Q2=A` 正式条款（报 `E0348_TYPE_NOT_PROVABLE`，`.name()?` 形态，括注无 `?` 按 `next/00` 附录 A 报 `E0105`），不写入超出 `Q2` 范围的 Arena 接收者分流码。
+   - [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)：L129 `E0348` 维持唯一全名 `E0348_TYPE_NOT_PROVABLE` 与状态 `现行` 不变，定义处补 `core/02 §3.5`，判定列补非白名单 `PlaceCall` 左值前缀条款；运行 `node src/jenny.ts diag-sync` 幂等，四项 `*-check` 全部零漂移。
    - [`compiler/tests/spec_corpus/E0348/`](../../../compiler/tests/spec_corpus/E0348/)：刷新 `E0348-N25.jn`/`E0348-N26.jn` 头部注释，新增单分支语料 `E0348-N27.jn`（`o.weak()?.v = 3`）、`E0348-N28.jn`（`s.foo()?.v = 3`）及近邻合法正例 `E0348-P5.jn`（`o.get_mut()?.v = 9` 真跑断言 `r == 9`）。
 2. **`spec_audit` 硬门禁纳管与 `E0335` 绕检测试（根本）**：
    - [`compiler/tools/spec_audit.ts`](../../../compiler/tools/spec_audit.ts)（L32）：`ZERO_DEBT_VOLUMES` 追加 `"docs/design/specs/next/05_handle_and_runtime_borrow.md"`。

@@ -23,12 +23,12 @@
 1. **现状核对（附实时 `HEAD` 的 `文件:行号`）**：`gc_rt.ts` `gcRelease`（起草时 `:758-850`，二次故障分支 `:822-828`，循环继续排空）；`jrt_tests.ts` 锁住“继续排空”的用例（起草时 `:3502-3527` 第 4 组“清理中二次钩子故障 → … 残余对象全部收尾”，断言 `leaf` 被置 `DEAD`）；`gcCollectCycles` 与 `recordTeardownFault` 的二次故障即停实现（起草时 `gc_rt.ts:2911-2921`、`:3095-3135`）；**全仓扫一遍其余“排空析构队列 / 待析构工作集”的循环**（如 `drainDestroyQueue`、`dropValue` 记录清扫分支、`endGcDomain` 各步），逐处标明遇二次故障时是“立即中止”还是“继续”，凡“继续”的都列入本单改动清单或写明不改的规范依据。
 2. **中止后的确定状态**：写清升格那一刻 `cur`（已置 `DEAD`、字段析构到一半）与队列中其余对象（`rc = 0`、弱项已失效、未置 `DEAD`）分别处于什么状态、放在哪里；`destroying` / `inFinalizer` / `teardownFaulting` / `inFlightTeardownFault` 如何复位。要求：之后 `jrt` 走致命关域路径时，0 审计报告、0 `UAF` / `DOUBLE_DROP` 误报，不对未完成对象宣称已清理（对齐 `next/03 §12`“未完成的项按确定规则保留并记录诊断，不宣称全部完成”）。给出“保留在 `destroyQueue` 由致命关域按残余处理”与“转入某个确定的残余集合”两种落点中的选择及理由；若两者都与现有致命关域路径冲突，列入 `## 待用户裁定项`。
 3. **判定复用方案**：`gcRelease` 二次故障分支如何改为复用现有单一判定入口（`recordTeardownFault` 或经 `GcHost` 回调到 `isSecondRecoverableTeardownFault`），保持 `gc_rt.ts` 不导入 `jrt.ts` 的方向约束（`E43` / `JRT-INV-1`）。
-4. **规范措辞**：给出 [`next/03 §4.2`](../design/specs/next/03_gc_and_managed_heap.md) 末段“钩子故障”第 3 步的改写原文（建议在“其间再有故障按 core/04 §7.6 处置”后补“：升格为致命级 `FAULT_DURING_TEARDOWN` 后立即中止，不再析构当前对象的剩余字段与队列中其余对象，未完成项按 §12 三层续点的规则保留并记录诊断”），以及是否需要同步 `runtime/04 §3` 的相应描述（起草时 `runtime/04` 未写二次故障继续排空，预计不改；以实测为准）。
+4. **规范措辞**：给出 [`next/03 §4.2`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 末段“钩子故障”第 3 步的改写原文（建议在“其间再有故障按 core/04 §7.6 处置”后补“：升格为致命级 `FAULT_DURING_TEARDOWN` 后立即中止，不再析构当前对象的剩余字段与队列中其余对象，未完成项按 §12 三层续点的规则保留并记录诊断”），以及是否需要同步 `runtime/04 §3` 的相应描述（起草时 `runtime/04` 未写二次故障继续排空，预计不改；以实测为准）。
 5. **可观察变化清单**：逐条列出改期望的现有用例（预计只有 `jrt_tests.ts` 第 4 组 `leaf` 的 `DEAD` 断言与 `endGcDomain().residual` 断言），以及 `E18` / `E20` 计数变化。**除这一组外还有其他已验收用例要改期望的，列入 `## 待用户裁定项`。**
 
 ## 1. 必读
 
-- 规范：[`next/03`](../design/specs/next/03_gc_and_managed_heap.md) §4.2（含末段钩子故障四步）、§4.3、§12；[`core/04 §7.6`](../design/specs/core/04_errors_and_effects.md)；[`next/02 §11.3`](../design/specs/next/02_concurrency_and_fiber.md) 第 4 步。
+- 规范：[`next/03`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §4.2（含末段钩子故障四步）、§4.3、§12；[`core/04 §7.6`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)；[`next/02 §11.3`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) 第 4 步。
 - 台账：[`D332`](../ledger/compiler.md#d332)、[`D333`](../ledger/compiler.md#d333)。
 - 形式化：[`formal/tla/README.md`](../../formal/tla/README.md) §5 `K7-D4`。
 - 前序报告：[`S2.7-1` 返工复核](../tests/2026-12-01_s2_7_1_fallback_trace_acceptance_rework.md)、[`S2.7-2` 返工复核](../tests/2026-12-01_s2_7_2_domain_end_acceptance_rework.md)（“需留意事项”第 1 条与撤回变异 `MR4`：`gcRelease` 返工改动没有单独测试锁住，本单补锁）。

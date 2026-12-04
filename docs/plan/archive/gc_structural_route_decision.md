@@ -2,7 +2,7 @@
 
 > **状态**：**已裁定**（2026-10-26）：路线 D（统一引用计数 + 追踪回收环），首版 D-a，见 [gc 批量裁定单](./gc_batch_decisions.md)；本文保留为分析过程，已归档。
 > **计划**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md) 阶段 2a（“先找结构性根因，给出修补与简化两条路线，交用户裁定”）。
-> **依据**：[03 GC 推演](../../design/specs/tests/03_gc_dry_run.md) F-1 / F-2 / F-3；[规范一致性审计](../../tests/2026-10-24_spec_consistency_audit.md) 🔴-3；[05 结构归纳核查](../../design/specs/tests/05_structural_induction_coverage.md) SI-6 / SI-7；[next/03](../../design/specs/next/03_gc_and_managed_heap.md) §2.2、§4.1–§4.4。
+> **依据**：[03 GC 推演](../../design/specs/tests/03_gc_dry_run.md) F-1 / F-2 / F-3；[规范一致性审计](../../tests/2026-10-24_spec_consistency_audit.md) 🔴-3；[05 结构归纳核查](../../design/specs/tests/05_structural_induction_coverage.md) SI-6 / SI-7；[next/03](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §2.2、§4.1–§4.4。
 
 ---
 

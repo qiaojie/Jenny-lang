@@ -52,7 +52,7 @@
 
 ## 必读
 
-- 台账卡片 `D127`、`D232`、`D289`、`D291`；[P-33](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md) 层 2 说明与 Q4；
+- 台账卡片 `D127`、`D232`、`D289`、`D291`；[P-33](../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md) 层 2 说明与 Q4；
 - next/01 §3.1 第 4 条、§4.1 第 4 条；next/00 §1.7.1；core/03 §3.4（语句级临时）；
 - [排雷文档](../plan/2026-11-26_wave2_gc_readiness.md) W2-16、§9.2 Q8；
 - [实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§4.3、§5。

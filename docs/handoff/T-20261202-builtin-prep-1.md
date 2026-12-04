@@ -2,13 +2,13 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-builtin-prep`](../orchestrator/batches/B-20261202-builtin-prep/plan.md) 第 1 单（无批内前置），**带第 0 步（`step0_required: true`）**。
-- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-1`；落实已拍板提案 [`P-37 v2`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）。
+- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-1`；落实已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.4、§3.5、§3.6 后半、§6 第 1 片及附录 D：`P37-Q4`、`P37-Q5 = a`、`P37-Q6`、`P37-Q7 = A`、`P37-Q9`）。
 - **防撞车调度：** 主线 `S2.7` 与 `D332` 已全部验收合入 `develop` ✅；本批次会修改 `compiler/runtime/jrt.ts` 与 `library/builtin/*.jni`，须与轨 B [`B-20261201-jrt-profiler-a1`](../orchestrator/batches/B-20261201-jrt-profiler-a1/plan.md) **按序错峰串行**（严禁同时跑两个改 `jrt.ts` 的批次），但可与纯前端的 [`B-20261202-std-prep-frontend`](../orchestrator/batches/B-20261202-std-prep-frontend/plan.md) 并行（若两者一前一后合入更省 `call_sig.ts` 邻近行合并）。
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-builtin-prep-1`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步在任务日志开头核对实时 `HEAD` 触点与影响面预测。
 - **规范变更级别：** A 级已拍板提案分步落地（第 1/3 步：本单同批切换 `core/01 §1.3` 整数/浮点条文、`surface/03` `Vec.extend_from_slice`、`scalars.jni`/`vec.jni` 真值源、`builtin-sync` 生成物、编译器与语料；`P-37` 其余章节明确划归批内后续第 2、3 单）。
-- **落地的提案：** [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 第 1 步（共 3 步；全案状态翻转留第 3 单 `T-20261202-builtin-prep-3`）。
+- **落地的提案：** [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 第 1 步（共 3 步；全案状态翻转留第 3 单 `T-20261202-builtin-prep-3`）。
 - **台账：** 关闭 [`BG4`](../ledger/builtin_gaps.md#bg4)、[`BG5`](../ledger/builtin_gaps.md#bg5)，部分推进 [`BG6`](../ledger/builtin_gaps.md#bg6)（后半 `extend_from_slice`）与 [`D338`](../ledger/compiler.md#d338)（前半内建泛型约束通用检查；后半可变下标留第 3 单收尾关闭）。
 
 ## 用户已定（2026-12-02 `P-37` 附录 D 拍板结论）
@@ -38,9 +38,9 @@
 
 ## 1. 必读
 
-- 提案与台账：[`P-37 v2`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) §3.4、§3.5、§3.6、§5、§6、附录 A/C/D；[`builtin_gaps.md`](../ledger/builtin_gaps.md) `BG4`～`BG6`；[`compiler.md`](../ledger/compiler.md) `#d338`。
+- 提案与台账：[`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) §3.4、§3.5、§3.6、§5、§6、附录 A/C/D；[`builtin_gaps.md`](../ledger/builtin_gaps.md) `BG4`～`BG6`；[`compiler.md`](../ledger/compiler.md) `#d338`。
 - 归档探针：[`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`r06_inherent_impl_bounds_hole.jn`、`r06b_pipe_range_char.jn`）。
-- 规范与源码：[`core/01 §1.3`](../design/specs/core/01_types.md)、[`surface/03 §2`](../design/specs/surface/03_stdlib_surface.md)、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)、[`library/builtin/vec.jni`](../../library/builtin/vec.jni)、[`builtin_precond_hosts.ts`](../../compiler/src/core/builtin_precond_hosts.ts)、[`builtin_sync.ts`](../../compiler/src/sema/builtin_sync.ts)、[`builtin_index.ts`](../../compiler/src/sema/builtin_index.ts)、[`call_sig.ts`](../../compiler/src/verify/decl_check/call_sig.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`jrt.ts`](../../compiler/runtime/jrt.ts)。
+- 规范与源码：[`core/01 §1.3`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`surface/03 §2`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)、[`library/builtin/scalars.jni`](../../library/builtin/scalars.jni)、[`library/builtin/vec.jni`](../../library/builtin/vec.jni)、[`builtin_precond_hosts.ts`](../../compiler/src/core/builtin_precond_hosts.ts)、[`builtin_sync.ts`](../../compiler/src/sema/builtin_sync.ts)、[`builtin_index.ts`](../../compiler/src/sema/builtin_index.ts)、[`call_sig.ts`](../../compiler/src/verify/decl_check/call_sig.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`jrt.ts`](../../compiler/runtime/jrt.ts)。
 
 ## 2. 要做什么
 

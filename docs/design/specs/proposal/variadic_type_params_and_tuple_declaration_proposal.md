@@ -298,7 +298,7 @@ struct Tuple<...T> {
 
 ### 4.5 `@spin` 预留
 
-- 预留：参数包后期开放给 `@spin`（编译期元编程，[`P-30`](./spin_metaprogramming_proposal.md)、[`P-07`](./compile_time_spin_and_syntax_tail_proposal.md)、[`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md)）。接口位置：`E0117` 的判据是“不在内建声明、也不在 `@spin` 展开体里”；第一步 `@spin` 不开放，所以这一条只是在文案里写“与 `@spin`”，判据里没有第二个分支。
+- 预留：参数包后期开放给 `@spin`（编译期元编程，[`P-30`](./spin_metaprogramming_proposal.md)、[`P-07`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)、[`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md)）。接口位置：`E0117` 的判据是“不在内建声明、也不在 `@spin` 展开体里”；第一步 `@spin` 不开放，所以这一条只是在文案里写“与 `@spin`”，判据里没有第二个分支。
 - **不设计 `@spin` 侧的展开语义**（包长度查询、按下标取类型、遍历包）。现行 `@spin` 文法 A.7 没有引用 `...`；将来 `@spin` 要用包时，由元编程侧的修订回头引用本提案的 `PackGenericParam` 与展开规则（§4.1）。
 
 ### 4.6 所有权、布局、`type_id`、`Eq` / `Ord` / `Hash` / `Default` / `Clone`

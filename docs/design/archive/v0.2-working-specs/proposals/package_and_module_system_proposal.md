@@ -4,15 +4,15 @@
 > **状态（2026-11-10 核对）**：**已拍板并合入**（`v1.3`；S1.4b-1～S1.4b-4 回填 surface/02、core/03、core/04、next/08）。公共 Registry、SemVer 解析器与构建工具链（§2.5 远端部分、§2.6、§2.7）不在阶段 2。下一行是此前的状态记录。
 > **状态**：**已拍板（经两轮独立评审修订终稿）**（v1.3，2026-10-31）
 > **优先级**：**P0（阶段 1 `S1.4b` 规范缺口门禁核心议题 `T-2` & `T-3`）**
-> **建议实施阶段**：**阶段 1 `S1.4b-2`（包与模块核心 §2.1–§2.3 及 §2.5 本地 `pkg_id`）/ `S1.4b-4`（跨包能力双门禁与 `[ffi]` 强制登记 §2.4）回填 [`surface/02`](../surface/02_modules_and_blueprint.md)；公共 Registry、SemVer 多版本解析器/`Tapestry.lock` 生成器（§2.5 远端部分、§2.6）及 CMake/`jndylib` 构建工具链（§2.7）作为工具链规范回填 `surface/02 §4.4–§4.5` 并在阶段 4 落地**
-> **关联规范卷**：[`../surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md)（主改卷）、[`../core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3.6–§3.7、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5.1–§5.2、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.4、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
+> **建议实施阶段**：**阶段 1 `S1.4b-2`（包与模块核心 §2.1–§2.3 及 §2.5 本地 `pkg_id`）/ `S1.4b-4`（跨包能力双门禁与 `[ffi]` 强制登记 §2.4）回填 [`surface/02`](../specs/surface/02_modules_and_blueprint.md)；公共 Registry、SemVer 多版本解析器/`Tapestry.lock` 生成器（§2.5 远端部分、§2.6）及 CMake/`jndylib` 构建工具链（§2.7）作为工具链规范回填 `surface/02 §4.4–§4.5` 并在阶段 4 落地**
+> **关联规范卷**：[`../surface/02_modules_and_blueprint.md`](../specs/surface/02_modules_and_blueprint.md)（主改卷）、[`../core/03_views_and_origin.md`](../specs/core/03_views_and_origin.md) §3.6–§3.7、[`../core/04_errors_and_effects.md`](../specs/core/04_errors_and_effects.md) §5.1–§5.2、[`../next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) §1.4、[`../next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md)
 > **覆盖缺口台账**：`G-14`、`G-20`、`G-21`、`G-25`、`G-26`、`G-27`、`G-28` 及 `S1.4` 验收 `M6`
 
 ---
 
 ## 1. 背景与痛点剖析
 
-在 `S1.4`（模块图、可见性与效果推导）实施与三轮验收中，现行 [`surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) 暴露出多处结构性摩擦：
+在 `S1.4`（模块图、可见性与效果推导）实施与三轮验收中，现行 [`surface/02_modules_and_blueprint.md`](../specs/surface/02_modules_and_blueprint.md) 暴露出多处结构性摩擦：
 
 1. **物理目录树与逻辑模块树的概念缠绕（`G-21`、`G-25`、`M6`）**：
    * 原设计初衷是将“逻辑模块路径（`module a.b`）”与“磁盘目录结构”解耦，但现行实现混用了 `Tapestry.toml`、`pkg.jni`、`mod.jni` 三种标志来猜测包边界，并递归盲扫整个目录树（`treeIndex`）；
@@ -150,7 +150,7 @@ flowchart LR
      * **跨平台零污染**：同一个 Jenny 包无需修改 `Tapestry.toml` 即可在 Linux、macOS、Windows 或嵌入式目标上被引用。
 2. **平台相关的目标文件构建（Build & Target Toolchain）由独立机制承载，第一阶段充分复用 CMake 工具链**：
    * **两阶段构建流水线（不重复造跨平台构建轮子）**：
-     * **阶段 A（Jenny 编译器前端与 C99 生成器）**：读取平台无关的 `Tapestry.toml` 与 `.jni`/`.jn` 依赖图，产出**标准可移植 C99 源码包（`.c` + `.h`）**、按全程序 `EffectSummary` 自动裁剪出的 `libjenny_rt` 组件清单（见 [`P-12`](./runtime_library_architecture_proposal.md)）及自动生成的 **`CMakeLists.txt`**；
+     * **阶段 A（Jenny 编译器前端与 C99 生成器）**：读取平台无关的 `Tapestry.toml` 与 `.jni`/`.jn` 依赖图，产出**标准可移植 C99 源码包（`.c` + `.h`）**、按全程序 `EffectSummary` 自动裁剪出的 `libjenny_rt` 组件清单（见 [`P-12`](../../../specs/proposal/runtime_library_architecture_proposal.md)）及自动生成的 **`CMakeLists.txt`**；
      * **阶段 B（CMake 原生工具链驱动与顶层 `Spindle.toml` 平台映射）**：直接调用工业界成熟的 **CMake 工具链**（或由宿主 CMake 工程通过 `add_subdirectory` 直接集成）完成跨平台编译与链接（处理 Linux `pkg-config`、macOS Framework、Windows MSVC `/MT`/`/MD` 与 `.lib`/`.dll` 差异）；工程级的编译参数（`gc_policy`、`panic`、第三方 C 源码同编或平台库路径映射）统一放在顶层工程独立的构建配置（如 `Spindle.toml` 或 `CMakeLists.txt`）中，绝不污染 `Tapestry.toml`。
 3. **动态链接库演进路线：第一阶段标准 C ABI（`cdylib`）$\rightarrow$ 远期标准 Jenny ABI（`jndylib`）**：
    * **第一阶段（当前至阶段 4）**：动态库聚焦于导出标准 C ABI（`cdylib` + `@export_c` + `@repr(C)`），跨动态库边界仅传递 `FfiSafe` 类型，快速实现跨语言与跨平台落地；
@@ -587,11 +587,11 @@ allow_effects = []
 
 ## 5. 待定增补（未拍板，不属 `v1.3` 已合入范围）
 
-> 本节只做登记，供后期评审。拍板并按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) 回填规范之前，编译器和规范都不按本节实现。
+> 本节只做登记，供后期评审。拍板并按 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) 回填规范之前，编译器和规范都不按本节实现。
 
 ### 5.1 `[workspace]` 项目根锚点与跨构建稳定的包标识（2026-11-11 登记）
 
-**来源：** [S2.1c T3a 设计卡](../../../plan/archive/s2_1c_t3_pkg_identity_design.md) §9 `R3` 的选项 C（`antigravity` 提出）。用户 2026-11-11 裁定：`R3` 先用选项 B（相对本次构建入口包根），选项 C 写入本提案，后期再合入规范。评审意见见[验收报告](../../../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md) §6.2。
+**来源：** [S2.1c T3a 设计卡](../../../../plan/archive/s2_1c_t3_pkg_identity_design.md) §9 `R3` 的选项 C（`antigravity` 提出）。用户 2026-11-11 裁定：`R3` 先用选项 B（相对本次构建入口包根），选项 C 写入本提案，后期再合入规范。评审意见见[验收报告](../../../../tests/2026-11-11_s2_1c_t1_t2_t3a_acceptance.md) §6.2。
 
 **要解决的问题：** `surface/02` §4.3 规定本地路径包的 `pkg_id` 是 `path:<规范化绝对路径>`，`next/01` §2.2 又要求 `typeid<T>()` 跨构建确定。选项 B 让散列输入相对入口包根，同一入口在不同机器上结果一致；但同一个子库“单独构建”（`path:.`）和“被上层应用依赖着构建”（`path:deps/acme`）时结果不同。两次构建的产物需要互相比对时（分离编译、缓存的编译产物元数据），这个差异才成为问题。
 

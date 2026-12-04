@@ -2,12 +2,12 @@
 
 - **来自 / 交给：** agy-code（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
 - **执行模式：** 自动编排，串行批次 [`B-20261202-builtin-prep`](../orchestrator/batches/B-20261202-builtin-prep/plan.md) 第 3 单（收官单），**依赖 `T-20261202-builtin-prep-2` 合入**，**带第 0 步（`step0_required: true`）**。
-- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-3`；收官已拍板提案 [`P-37 v2`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（§3.1、§3.3、§3.6 前半、§6 第 3 片、附录 C.2 #1 及附录 D：`P37-Q1 = 1A`、`P37-Q3`、`P37-Q6`、`P37-Q8 = A`）与 [`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`P36-Q3 = C` 第二层 `D341` 分派）。
+- **所属计划与提案：** [`2026-11-28_phase1_std_construction_plan.md`](../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 门禁 G2 `Builtin-Prep-3`；收官已拍板提案 [`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（§3.1、§3.3、§3.6 前半、§6 第 3 片、附录 C.2 #1 及附录 D：`P37-Q1 = 1A`、`P37-Q3`、`P37-Q6`、`P37-Q8 = A`）与 [`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)（`P36-Q3 = C` 第二层 `D341` 分派）。
 - **分支和起点：** 编排器在 `T-20261202-builtin-prep-2` 合入 `develop` 后从最新基准创建 `orch/T-20261202-builtin-prep-3`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步在任务日志开头完成 `ownership_checker.ts` `elemFrozen` 全路径形式化落点核对与影响面预测。
 - **规范变更级别：** A 级已拍板提案收尾落地（第 3/3 步：同批更新 `core/01 §2`、`core/02 §3.5/§4.3`、`core/03 §3.2/§3.3`、`surface/03 §2–§3`、`next/09`、`vec.jni`/`scalars.jni`/`slots.jni`/`arena.jni`、`builtin-sync` 生成物、编译器与语料）。
-- **落地的提案：** [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（全案 3 步收官：实施方须把 `P-37` 卷首状态与 [`proposal/README.md`](../design/specs/proposal/README.md) 改为“实施完成，待独立验收”，验收线判“已验收”时在这两处追加“已验收”）。
+- **落地的提案：** [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（全案 3 步收官：实施方须把 `P-37` 卷首状态与 [`proposal/README.md`](../design/specs/proposal/README.md) 改为“实施完成，待独立验收”，验收线判“已验收”时在这两处追加“已验收”）。
 - **台账：** 关闭 [`BG1`](../ledger/builtin_gaps.md#bg1)、[`BG3`](../ledger/builtin_gaps.md#bg3)、[`BG6`](../ledger/builtin_gaps.md#bg6)、[`D335`](../ledger/compiler.md#d335)、[`D336`](../ledger/compiler.md#d336)、[`D337`](../ledger/compiler.md#d337)、[`D338`](../ledger/compiler.md#d338)、[`D341`](../ledger/compiler.md#d341)；为观察项 [`AF1`](../ledger/ai_friction.md#af1) 挂载 `E0106` 精确 `fixRecipe`（`AF1` 本身维持“观察中”供 `Orch-Std-4`/`Wave 1A` 统计）。
 
 ## 用户已定（2026-12-02 `P-37` & `P-36` 附录 D 拍板结论）
@@ -36,9 +36,9 @@
 
 ## 1. 必读
 
-- 提案与台账：[`P-37 v2`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) §3.1、§3.3、§3.6、§5、§6、附录 A/C/D；[`builtin_inherent_impl.md`](../ledger/builtin_inherent_impl.md)（`BI1`）；[`ai_friction.md`](../ledger/ai_friction.md)（`AF1`）；[`compiler.md`](../ledger/compiler.md) `#d335`～`#d338`、`#d341`。
+- 提案与台账：[`P-37 v2`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) §3.1、§3.3、§3.6、§5、§6、附录 A/C/D；[`builtin_inherent_impl.md`](../ledger/builtin_inherent_impl.md)（`BI1`）；[`ai_friction.md`](../ledger/ai_friction.md)（`AF1`）；[`compiler.md`](../ledger/compiler.md) `#d335`～`#d338`、`#d341`。
 - 归档探针：[`2026-12-02_p37_builtin_probes/`](../tests/2026-12-02_p37_builtin_probes/README.md)（`p1a`～`p1k`, `p2`, `p4`）与 [`2026-12-02_p36_p37_review_probes/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`p37/r01a`～`r05`, `r07`；`p36/r03`, `r04`, `r10`）。
-- 规范与源码：[`core/01 §2`](../design/specs/core/01_types.md)、[`core/02 §3.5 & §4.3`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.2 & §3.3`](../design/specs/core/03_views_and_origin.md)、[`surface/03 §2–§3`](../design/specs/surface/03_stdlib_surface.md)、[`next/09`](../design/specs/next/09_attributes_registry.md)、`library/builtin/{vec, scalars, slots, arena}.jni`、`ownership_checker.ts`、`decl_check/{call_sig, check, decl_index, member_access}.ts`、`gen.ts`、`jrt.ts`。
+- 规范与源码：[`core/01 §2`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`core/02 §3.5 & §4.3`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.2 & §3.3`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`surface/03 §2–§3`](../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)、[`next/09`](../design/archive/v0.2-working-specs/specs/next/09_attributes_registry.md)、`library/builtin/{vec, scalars, slots, arena}.jni`、`ownership_checker.ts`、`decl_check/{call_sig, check, decl_index, member_access}.ts`、`gen.ts`、`jrt.ts`。
 
 ## 2. 要做什么
 
@@ -52,7 +52,7 @@
 3. **语料与单测全量固化**：
    - 将基线探针 `p1a`/`p1d`/`p1e`/`p1g`/`p1h`/`p1i`/`p1k`/`p2`/`p4` 与红队探针 `r01a`/`r01b`/`r01c`/`r02`/`r03_closure`/`r04_handle`/`r05`/`r07`、`p36/r03`/`r04`/`r10` 及 `mod.fn` 值传递全部固化为常驻语料或执行单测（含 `s[i] += rhs` / `s[i].field = rhs` / `s[i].mut_method()` 复合写拦截、`SlotBuf<gc Node>.set` 在 `--gc-audit=stress` 下零漏根、以及 `HashMap.modify` 原型在闭包抛故障时桶与 `len` 100% 完好），同步更新 `regression_catalog.md`。
 4. **提案与台账收口**：
-   - 将 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 卷首状态与 [`proposal/README.md`](../design/specs/proposal/README.md) 改为“实施完成，待独立验收”；
+   - 将 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 卷首状态与 [`proposal/README.md`](../design/specs/proposal/README.md) 改为“实施完成，待独立验收”；
    - 将 `BG1`、`BG3`、`BG6`、`D335`、`D336`、`D337`、`D338`、`D341` 更新为“已修，待验收线关闭”并追加轨迹（`BI1` 轨迹追加 `D341` 已打通）。
 
 ## 3. 不做什么

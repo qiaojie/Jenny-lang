@@ -2,7 +2,7 @@
 
 > **状态**：**修订稿 v3**（2026-10-25，v2 按 [`./surface_proposals_revision_plan.md`](./surface_proposals_revision_plan.md) 处置两轮评审，v3 按其 §8 处置复审 Round 2），待用户针对 v3 改动点复核后通过实施闸口。原八条已于 2026-10-24 拍板（§8），修订内容见 §9。实施切片落地前现行文法仍为 `::`。
 > **动因**：规范一致性审计 🔴-1（[`../tests/2026-10-24_spec_consistency_audit.md`](../../tests/2026-10-24_spec_consistency_audit.md)）——C1.4 把变体路径定为 `::`，但规范正文与示例一直写 `.`（25 处）；用户评审认为 `::` 写法冗赘，要求给出更好的方案。
-> **关联**：[`../design/next/specs/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md) 附录 A（`ModulePath` / `ImportDecl` / `TypePath`）与附录 B.2 末段 C1.4 销项；[`../design/next/specs/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) §1.1（点号类型投影）；[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)（规则一的变体判定依赖本提案的名字解析）。
+> **关联**：[`../design/next/specs/00_syntax_and_control_flow.md`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) 附录 A（`ModulePath` / `ImportDecl` / `TypePath`）与附录 B.2 末段 C1.4 销项；[`../design/next/specs/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.1（点号类型投影）；[`./declared_type_visibility_proposal.md`](./declared_type_visibility_proposal.md)（规则一的变体判定依赖本提案的名字解析）。
 > **诊断码**：只给诊断名称；码号按修订计划 D10 在注册表建立后分配（名字解析归 `E03xx`，`::` 写法门禁归 `E01xx`）。
 
 ---

@@ -2,7 +2,7 @@
 
 > **日期**：2026-11-01
 > **验收对象**：P-17 v9 实施（`da33873`、`c2fc6aa`、`8680298`，文档提交 `75ea42d`）
-> **验收依据**：[`../design/specs/proposal/const_and_executable_builtin_jni_proposal.md`](../design/specs/proposal/const_and_executable_builtin_jni_proposal.md) v9 §6，以及四轮独立复审门槛
+> **验收依据**：[`../design/specs/proposal/const_and_executable_builtin_jni_proposal.md`](../design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) v9 §6，以及四轮独立复审门槛
 > **验收方式**：只读代码与规范核对、全量回归复跑、多种子差分模糊、独立 ABI 与语义探针
 > **结论**：**不通过（FAIL）**。发现 **4 项 Blocker、1 项 Major、2 项 Minor**；P-17 不宜结项或作为阶段 2 的稳定底座。
 

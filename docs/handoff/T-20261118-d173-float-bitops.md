@@ -5,7 +5,7 @@
 - **依据：**
   - 台账 [`D173`](../tests/2026-11-06_r15_deferred_issues.md)；
   - [D172 验收报告](../tests/2026-11-18_d172_acceptance.md) §6，探针 `e2`、`e3`；
-  - [P-31](../design/specs/proposal/builtin_traits_operators_and_preparsed_ast_proposal.md) `v2` §3.2.1 浮点行（附录 C，2026-11-17 整案拍板）：`f32` / `f64` 只开放二元 `+ - * / %` 与一元 `-`。
+  - [P-31](../design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md) `v2` §3.2.1 浮点行（附录 C，2026-11-17 整案拍板）：`f32` / `f64` 只开放二元 `+ - * / %` 与一元 `-`。
 - **修复性质：** 在临时措施 `T11` 的范围内扩展，随 P-31 `P31-2` 退役。
 
 ## 要做什么

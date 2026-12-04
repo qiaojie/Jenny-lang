@@ -143,7 +143,7 @@
 
 **核心机制**：产生式级特性门禁（Feature Gate）——语法表每条产生式带 `tier: "mvp" | "vnext"`，Parser 全量解析，独立 `feature_gate.ts` Pass 对 vnext 节点报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`（码号提议待落锤）；特性毕业 = 翻 tier + `assertNever` 穷尽锁标出待补分支。
 
-**随立项落锤的两项语法裁定**（回填 [`next/specs/00`](../design/specs/next/00_syntax_and_control_flow.md)）：优先级层级矛盾按 EBNF 分层（§1.5 表修订为 14 级：`&&`(10) > `||`(11) > `??`(12) > `|>`(13)）；`match` 臂分隔符 = `->`。附录 A EBNF 层级核验一致（`LogicOrExpr = LogicAndExpr { "||" ... }`、`PipeExpr = NullCoalesceExpr { "|>" ... }`）。
+**随立项落锤的两项语法裁定**（回填 [`next/specs/00`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)）：优先级层级矛盾按 EBNF 分层（§1.5 表修订为 14 级：`&&`(10) > `||`(11) > `??`(12) > `|>`(13)）；`match` 臂分隔符 = `->`。附录 A EBNF 层级核验一致（`LogicOrExpr = LogicAndExpr { "||" ... }`、`PipeExpr = NullCoalesceExpr { "|>" ... }`）。
 
 **里程碑**：C1 前端（四切片：语法表+ebnf_sync → lexer+fence → rd_parser+surface_ast → printer+feature_gate）→ C2 语义底座（M1）→ C3 视图与后端（M2）→ C4 错误与副作用（M3）→ C5 门禁基准（M4）。技术栈 TypeScript on Node v24.15.0 原生 TS、零外部依赖；新代码落 `compiler/src/`。
 

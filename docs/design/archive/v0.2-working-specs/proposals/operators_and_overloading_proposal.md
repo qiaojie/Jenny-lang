@@ -4,7 +4,7 @@
 > **状态**：**待复审（v3，2026-10-31，已按第二轮独立评审 R2-B1～B2、R2-M1～M3、R2-m1～m2 定点修订）**
 > **优先级**：**P1（语言核心表面与 `next/01` 算符闭环）**
 > **建议实施阶段**：**阶段 1 末（`S1.4c` / `S1.5` 前置，随 `next/01` 升格回填规范并同步落地编译器检查与 `jrt` 执行）**
-> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2/§1.5/附录 A.6、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2/§2.2/§3.2（主改节）、[`../core/01_types.md`](../core/01_types.md) §1.3/§2/§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2.1/§3.1/§3.2、[`../core/03_views_and_origin.md`](../core/03_views_and_origin.md) §2/§3.3、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)、[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)（关联 `P-14`）
+> **关联规范卷**：[`../next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md) §1.2/§1.5/附录 A.6、[`../next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) §1.2/§2.2/§3.2（主改节）、[`../core/01_types.md`](../specs/core/01_types.md) §1.3/§2/§8、[`../core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md) §2.1/§3.1/§3.2、[`../core/03_views_and_origin.md`](../specs/core/03_views_and_origin.md) §2/§3.3、[`../next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../specs/next/09_attributes_registry.md)、[`../next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md)（关联 `P-14`）
 
 ---
 
@@ -13,19 +13,19 @@
 ### 0.1 v3 定点修订摘要（响应第二轮独立评审 R2-B1～B2、R2-M1～M3、R2-m1～m2）
 
 1. **修正复合赋值 `lv op= rhs` 为“先移出旧值并写入新值、后析构旧临时”，并明确受控求值次序与共享路径见证协议（响应 `R2-B1`）**：
-   * 严格遵循 [`core/02 §3.1 第 7 条 ②–③`](../core/02_ownership_and_borrowing.md) 与 `§3.2 完整性公理`：在第 3 步覆写时，**先把 `*p` 旧值按位移入隐藏临时 `__old`，随即把 `__new` 写入 `*p`（两次按位移动间不运行用户代码、无分配安全点），最后再释放写侧临时守卫并析构 `drop __old`**——确保旧值 `drop` 钩子运行或故障展开时，目标位置 `*p` 始终持有完整存活的新值 `__new`，绝不暴露半析构状态；
+   * 严格遵循 [`core/02 §3.1 第 7 条 ②–③`](../specs/core/02_ownership_and_borrowing.md) 与 `§3.2 完整性公理`：在第 3 步覆写时，**先把 `*p` 旧值按位移入隐藏临时 `__old`，随即把 `__new` 写入 `*p`（两次按位移动间不运行用户代码、无分配安全点），最后再释放写侧临时守卫并析构 `drop __old`**——确保旧值 `drop` 钩子运行或故障展开时，目标位置 `*p` 始终持有完整存活的新值 `__new`，绝不暴露半析构状态；
    * 明确将 `lv op= rhs` 的“先求值左值路径与下标子表达式一次（建立读借用）、再求值 `rhs` 与算符方法（读借用随即结束）、最后获取写侧见证完成覆写”登记为相对于普通赋值 `lv = rhs`（先右后左）的**受控例外**：既满足二元运算“先左操作数后右操作数”（`core/02 §2.1 第 1 条`）且下标只求值一次，又保证读侧临时守卫在写侧见证获取前已经结束，不会产生读写自冲突。
 2. **修复九元组 `JnTypeDict` 布局，完整保留原八元组 `retain_fn` / `release_fn` 及双模式逐指令等价不变式（响应 `R2-B2`）**：
-   * 修正 §3.5 第 3 款：在 [`next/01 §3.2`](../next/01_traits_and_generics.md) 现行八元组（`size`, `align`, `copy_fn`, `drop_fn`, `retain_fn`, `release_fn`, `trace_fn`, `detach_fn`）基础上**纯粹追加第 0 槽 `type_id: u64`** 构成九元组，不删除 `retain_fn` / `release_fn`，不引入未定义的 `flags` / `vtables`，完整维持 `String` / `gc` 泛型实例的引用计数对称性与双模式逐指令等价不变式。
+   * 修正 §3.5 第 3 款：在 [`next/01 §3.2`](../specs/next/01_traits_and_generics.md) 现行八元组（`size`, `align`, `copy_fn`, `drop_fn`, `retain_fn`, `release_fn`, `trace_fn`, `detach_fn`）基础上**纯粹追加第 0 槽 `type_id: u64`** 构成九元组，不删除 `retain_fn` / `release_fn`，不引入未定义的 `flags` / `vtables`，完整维持 `String` / `gc` 泛型实例的引用计数对称性与双模式逐指令等价不变式。
 3. **补齐 `CanonicalTypeKey` 全类型覆盖、编译期品牌排除、泛型定义/实例化两阶段检查与 `E0341_TYPE_ID_COLLISION` 碰撞诊断（响应 `R2-M1` 及自查）**：
    * 在 §3.5 第 4 款补齐 `shared(mode) U` / `shared(mode, weak) U`（含裸 `shared U` 归一化后的 `readonly` 模态，即 `mode` $\in \{\texttt{readonly}, \texttt{mutex}, \texttt{rwlock}, \texttt{atomic}\}$）、`borrow U` / `borrow(mut) U`、`arena str`、`raw U`、`raw(mut) U` 及可空变体，并在 `heap fn` / `gc fn` 规范键中显式编码每个形参的传递三态模态（`read:` / `mut:` / `own:`）与错误通道 `!E`；
-   * 对齐 [`next/01 §4.1 第 4 条`](../next/01_traits_and_generics.md) 与 `§4.3` 规定 `typeid<T>()` 的良构约束为 **`¬IsView(T) ∧ ¬ContainsBrand(T)`**（排除借用视图以及编译期擦除的区域品牌 `'a` 类型如 `BumpArena<'a>`、`arena('a) U`）：泛型函数定义处允许写 `typeid<T>()`（经字典 `__td.type_id` 读取），**在实例化点校验具体实参满足 `¬IsView(T) ∧ ¬ContainsBrand(T)`**（若以 `str` / `[]U` 或带品牌 `'a` 类型实例化，在实例化点报 `E0340_INVALID_TYPE_QUERY_TARGET` 并附实例化链）；
+   * 对齐 [`next/01 §4.1 第 4 条`](../specs/next/01_traits_and_generics.md) 与 `§4.3` 规定 `typeid<T>()` 的良构约束为 **`¬IsView(T) ∧ ¬ContainsBrand(T)`**（排除借用视图以及编译期擦除的区域品牌 `'a` 类型如 `BumpArena<'a>`、`arena('a) U`）：泛型函数定义处允许写 `typeid<T>()`（经字典 `__td.type_id` 读取），**在实例化点校验具体实参满足 `¬IsView(T) ∧ ¬ContainsBrand(T)`**（若以 `str` / `[]U` 或带品牌 `'a` 类型实例化，在实例化点报 `E0340_INVALID_TYPE_QUERY_TARGET` 并附实例化链）；
    * 在 `next/08` 新增专用诊断码 **`E0341_TYPE_ID_COLLISION`**，拦截全构建图中两个不同规范化类型产生相同 64 位 `type_id` 的哈希碰撞。
 4. **拆分阶段 1 `TypeQueryExpr` 产生式并修正具体类型查询在数组长度 `[N]T` 等常量语境的可用性（响应 `R2-M2`）**：
    * §3.5 第 1 款将阶段 1 落地的 `TypeQueryExpr` 产生式收敛为 `"sizeof" | "alignof" | "typeid"`（阶段 2 `P-16` 的 `typename` / `typeinfo` 留待阶段 2 扩展，不提前开放）；
-   * 修正 `[N]T` 常量语境规则：按 [`next/00 附录 A`](../next/00_syntax_and_control_flow.md) `ArrayHead = "[" Expr "]"` 与 [`core/01 §2.1`](../core/01_types.md)“`N` 须为编译期常量”，当 `T` 为具体类型时，`sizeof<T>()` 与 `alignof<T>()` 属于编译期整型常量，**可用于定长数组长度 `[sizeof<Header>()]u8` 及 `@spin expr` / `@spin fn`**；仅当 `T` 为未单态化的泛型类型形参时才因属于运行期字典读取而被静态拒绝（报 `E0340_INVALID_TYPE_QUERY_TARGET`）。
+   * 修正 `[N]T` 常量语境规则：按 [`next/00 附录 A`](../specs/next/00_syntax_and_control_flow.md) `ArrayHead = "[" Expr "]"` 与 [`core/01 §2.1`](../specs/core/01_types.md)“`N` 须为编译期常量”，当 `T` 为具体类型时，`sizeof<T>()` 与 `alignof<T>()` 属于编译期整型常量，**可用于定长数组长度 `[sizeof<Header>()]u8` 及 `@spin expr` / `@spin fn`**；仅当 `T` 为未单态化的泛型类型形参时才因属于运行期字典读取而被静态拒绝（报 `E0340_INVALID_TYPE_QUERY_TARGET`）。
 5. **对齐 `next/08` 视图逃逸与 `op=` 调用点诊断码，修正编译器触点真实路径并扩充验收矩阵（响应 `R2-M3`、`R2-m1`、`R2-m2`）**：
-   * `@operator("[]")` 中 `TrivialCopy` 接收者返回借用被调方局部副本的视图，按 [`core/03 §3.3`](../core/03_views_and_origin.md) 修正为报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**（删除未登记的 `E0203_VIEW_ESCAPE`）；
+   * `@operator("[]")` 中 `TrivialCopy` 接收者返回借用被调方局部副本的视图，按 [`core/03 §3.3`](../specs/core/03_views_and_origin.md) 修正为报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`**（删除未登记的 `E0203_VIEW_ESCAPE`）；
    * 区分声明点与调用点诊断：算符方法声明本身形态非法报 `E0112_UNKNOWN_ATTRIBUTE`；而对**已合法声明为 `own self`** 的二元算符在调用点使用 `lv op= rhs`，因 `op=` 无法隐式移动 `lv` 且不允许左值腾空，在调用点报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**（`fix_recipe` 提示改写为 `lv = (own lv) op rhs`）；
    * 修正 §4 编译器触点路径为 `compiler/src/frontend/rd_parser.ts`、`compiler/src/frontend/grammar_features.gen.ts`、`compiler/src/verify/ownership_checker.ts`、`compiler/src/verify/flow_summary.ts`，并在 §5 验收矩阵补入字典模式 `String`/`gc` 引用计数对称、旧值 `drop` 故障时目标完整性、`raw`/`shared` 及不同参数模态函数类型 ID、以及 `E0341` 碰撞注入测试。
 
@@ -35,10 +35,10 @@
    * **排除 `own self` 参与复合赋值**：明确规定只有接收者为**默认只读 `self`**（且返回类型与左值类型均为 `T`）的二元 `@operator("op")`（`op` $\in \{+, -, *, /, \%\}$）才自动支持 `lv op= rhs`；若 `@operator("op")` 声明为 `own self`，对其使用 `lv op= rhs` 编译期报 `E0112_UNKNOWN_ATTRIBUTE`（必须显式写 `lv = (own lv) op rhs`），彻底消除缺 `own` 撞 `E0211` 或左值腾空期间异常失配的矛盾；
    * **严格定义单一左值位置与右值临时量协议（对齐 `core/02 §2.1/§3.1`）**：(1) 先求值左值 `lv` 的宿主与下标路径恰好一次，绑定可写位置引用 `p`（此时不修改 `*p`）；(2) 以只读借用读取 `*p` 作为接收者并求值 `rhs`（允许 `rhs` 安全读取 `*p`），调用 `val __new: T = (*p).<op_method>(rhs)`（若 `rhs` 或算符方法内部触发可恢复故障，`*p` 原值完好未动）；(3) 写回前检查 `p` 无活跃视图冻结（`E0202_VIEW_INVALIDATION`），若 `NeedsDrop(T)` 则对 `*p` 旧值析构**恰好一次**，再将 `__new` 移入 `*p`。
 2. **`@operator("[]")` 返回视图纳入标准 `FlowContract` + `FlowImpl` 溯源检查（响应 `P15-M1`）**：
-   * 删除“自动赋予 `Origin = {self}`”的不准确表述；明确当 `@operator("[]")` 返回视图 `Elem`（`IsView(Elem)`）时，完全遵循 [`core/03 §2 / §3.3`](../core/03_views_and_origin.md) 的函数签名流向契约 `FlowContract` 与函数体白盒 `FlowImpl` 校验：若接收者 `Self` 满足 `IsView(Self)`，返回视图携带 `Origin = In(self)`；若 `¬TrivialCopy(Self) ∧ ¬IsView(Self)`（如 `UniqueMove` / `SharedValue` 容器按址只读传入），返回视图携带 `Origin = Place(self)`；若 `TrivialCopy(Self) ∧ ¬IsView(Self)`（按值拷贝入被调方栈帧），则 `Place(self)` 属于被调方局部帧，试图返回借用 `self` 内部字段的切片会被 `FlowImpl` 以 **`E0203_VIEW_ESCAPE`** 静态拒绝（已在 §5 补入反例）。
+   * 删除“自动赋予 `Origin = {self}`”的不准确表述；明确当 `@operator("[]")` 返回视图 `Elem`（`IsView(Elem)`）时，完全遵循 [`core/03 §2 / §3.3`](../specs/core/03_views_and_origin.md) 的函数签名流向契约 `FlowContract` 与函数体白盒 `FlowImpl` 校验：若接收者 `Self` 满足 `IsView(Self)`，返回视图携带 `Origin = In(self)`；若 `¬TrivialCopy(Self) ∧ ¬IsView(Self)`（如 `UniqueMove` / `SharedValue` 容器按址只读传入），返回视图携带 `Origin = Place(self)`；若 `TrivialCopy(Self) ∧ ¬IsView(Self)`（按值拷贝入被调方栈帧），则 `Place(self)` 属于被调方局部帧，试图返回借用 `self` 内部字段的切片会被 `FlowImpl` 以 **`E0203_VIEW_ESCAPE`** 静态拒绝（已在 §5 补入反例）。
 3. **区分单态化编译期求值与泛型字典模式，并将 `type_id` 正式纳入 `next/01 §3.2` `JnTypeDict`（响应 `P15-M2`）**：
    * 明确区分两种模式：(a) 当 `T` 为具体类型（或经单态化展开后），`sizeof<T>()`、`alignof<T>()`、`typeid<T>()` 为编译期常量（可用于 `@spin expr` / `@spin fn` 常量求值；注：`[N]T` 数组长度 `N` 按 `next/00` 文法仅受 `int_lit`，`@spin if` 仅受封闭平台谓词集）；(b) 当 `T` 为泛型字典模式（`next/01 §3.2` / `jrt`）下未单态化的抽象类型参数时，三算符为读取隐藏形参 `__td.size`、`__td.align`、`__td.type_id` 的运行期值表达式（禁止在未实例化的泛型体内将其放入 `@spin expr`）；
-   * 同步在 [`next/01 §3.2`](../next/01_traits_and_generics.md) 将运行期类型字典 `JnTypeDict` 由八元组扩展为**九元组**，在第 0 槽正式加入 `type_id: u64`（与 `VTable` 第 0 槽及 `jrt` 的 `TypeDict.id` 完全统一）。
+   * 同步在 [`next/01 §3.2`](../specs/next/01_traits_and_generics.md) 将运行期类型字典 `JnTypeDict` 由八元组扩展为**九元组**，在第 0 槽正式加入 `type_id: u64`（与 `VTable` 第 0 槽及 `jrt` 的 `TypeDict.id` 完全统一）。
 4. **定义 `CanonicalTypeKey` 完整规范化语法与全构建图 `type_id` 碰撞扫描（响应 `P15-M3`）**：
    * 在 §3.5 给出覆盖内建标量/容器、名义类型、泛型实例、定长数组、元组、可空/结果类型、存储类构造器、`heap fn`/`gc fn`/`heap dyn`/`gc dyn` 以及关联类型投影归一（`T.Item` 先归一为具体绑定类型）的唯一 `CanonicalTypeKey` 拼写规则；
    * 规定编译器在模块图/全构建图链接阶段维护全局已实例化类型哈希表 `Map<u64, CanonicalFullType>`，对所有进入 `typeid<T>()`、`JnTypeDict` 与 `VTable` 的类型执行 64 位复合指纹碰撞扫描，并保证 `typeid<T>()`、`VTable.type_id`、`JnTypeDict.type_id` 与 `dyn_val.dyn_type_id()` 共用同一生成函数。
@@ -53,13 +53,13 @@
 
 ## 1. 背景与痛点剖析
 
-检视现行规范体系，运算符（Operators）的语法优先级虽然已在 [`next/00_syntax_and_control_flow.md` §1.5](../next/00_syntax_and_control_flow.md) 中给出了 14 级真值表，但**运算符的完整语义分类**与 **[`next/01_traits_and_generics.md` §1.2](../next/01_traits_and_generics.md) 的 `@operator` 重载机制**仍存在**六项**未闭合的缺口：
+检视现行规范体系，运算符（Operators）的语法优先级虽然已在 [`next/00_syntax_and_control_flow.md` §1.5](../specs/next/00_syntax_and_control_flow.md) 中给出了 14 级真值表，但**运算符的完整语义分类**与 **[`next/01_traits_and_generics.md` §1.2](../specs/next/01_traits_and_generics.md) 的 `@operator` 重载机制**仍存在**六项**未闭合的缺口：
 
 1. **缺乏全语言运算符语义与可重载性总表**：
    * 现行规范将算术故障写在 `core/01 §1.3`、下标写在 `core/01 §2`、短路逻辑与管道写在 `surface/01`、`@operator` 写在 `next/01 §1.2`，没有一处明确回答“14 级运算符中哪些是语言内建不可重载、哪些由契约合成、哪些支持 `@operator` 重载”（例如 `String + String` 为内建字符串拼接，而切片 `[]T` 不支持 `+` 运算符拼接）。
 2. **`next/01 §1.2` 出现幽灵算符 `<=>`，与 `next/00 §1.5` 文法真值源冲突**：
-   * [`next/01 §1.2` 第 57 行](../next/01_traits_and_generics.md) 写有 *"绑定预定义安全运算符（`+`, `-`, `*`, `/`, `%`, `==`, `<=>`, `[]`, `[]=`）"*；
-   * 但 [`next/00 §1.5` 运算符表](../next/00_syntax_and_control_flow.md) 与词法器中**从未定义三路比较运算符 `<=>`**（全序比较在文法中是 `<`、`<=`、`>`、`>=`，底层契约为 `Ord.cmp(self, other: Self) -> Ordering`）。
+   * [`next/01 §1.2` 第 57 行](../specs/next/01_traits_and_generics.md) 写有 *"绑定预定义安全运算符（`+`, `-`, `*`, `/`, `%`, `==`, `<=>`, `[]`, `[]=`）"*；
+   * 但 [`next/00 §1.5` 运算符表](../specs/next/00_syntax_and_control_flow.md) 与词法器中**从未定义三路比较运算符 `<=>`**（全序比较在文法中是 `<`、`<=`、`>`、`>=`，底层契约为 `Ord.cmp(self, other: Self) -> Ordering`）。
 3. **`@operator` 的元数（Arity）、参数三态与返回类型良构规则未定义**：
    * `@operator("-")` 如何区分一元取负（`-v`）与二元减法（`a - b`）？
    * 按位运算符（`&`、`|`、`^`、`<<`、`>>`、`~`）是否允许为自定义位集/掩码/SIMD 类型重载？
@@ -70,11 +70,11 @@
 5. **复合赋值语句（`+=`、`-=`、`*=`、`/=`、`%=`）与 `@operator` 的脱糖关系未定义**：
    * 当类型为 `+` 定义了 `@operator("+")` 后，语句 `a += b` 在什么接收者模态下可用？左值路径求值、右值求值、旧值析构与活跃视图冻结检查的精确时序如何定义？
 6. **编译期/实例化类型查询算符（`sizeof`、`alignof`、`typeid`）缺失且 `P-03` 的 `mem.size_of<T>()` 与现行文法冲突**：
-   * [`next/00 §2.2`（G5）](../next/00_syntax_and_control_flow.md) 明确禁止普通函数调用表达式携带泛型实参 `<T>`，而 `size_of` / `align_of` / `type_id` 的返回类型（`usize` / `u64`）中不含 `T`，必须在语言层提供专用的 `<TypeExpr>` 查询算符。
+   * [`next/00 §2.2`（G5）](../specs/next/00_syntax_and_control_flow.md) 明确禁止普通函数调用表达式携带泛型实参 `<T>`，而 `size_of` / `align_of` / `type_id` 的返回类型（`usize` / `u64`）中不含 `T`，必须在语言层提供专用的 `<TypeExpr>` 查询算符。
 
 ---
 
-## 2. A/B/C 三角取舍评估（[`AGENTS.md`](../../../../AGENTS.md) §3.3 第 1 条）
+## 2. A/B/C 三角取舍评估（[`AGENTS.md`](../../../../../AGENTS.md) §3.3 第 1 条）
 
 | 维度 | 取舍与影响分析 |
 | :--- | :--- |
@@ -88,7 +88,7 @@
 
 ### 3.1 全语言 14 级运算符语义与重载分类全景表
 
-以 [`next/00 §1.5`](../next/00_syntax_and_control_flow.md) 的 14 级优先级表为基准，全语言运算符按语义与扩展机制严格划分为 **四类**：
+以 [`next/00 §1.5`](../specs/next/00_syntax_and_control_flow.md) 的 14 级优先级表为基准，全语言运算符按语义与扩展机制严格划分为 **四类**：
 
 | 分类 | 包含的运算符 | 内建原语语义（`core/01`） | 自定义类型扩展机制 |
 | :--- | :--- | :--- | :--- |
@@ -101,7 +101,7 @@
 
 ### 3.2 `@operator("...")` 允许的白名单、签名形态与所有权/视图公理
 
-在 [`next/01_traits_and_generics.md` §1.2](../next/01_traits_and_generics.md) 与 [`next/09_attributes_registry.md`](../next/09_attributes_registry.md) 中，明确 `@operator` 仅允许附着在 `impl` 块内的具名方法（`FnDecl`）上，其参数必须是以下 **14 个合法算符字符串字面量**之一：
+在 [`next/01_traits_and_generics.md` §1.2](../specs/next/01_traits_and_generics.md) 与 [`next/09_attributes_registry.md`](../specs/next/09_attributes_registry.md) 中，明确 `@operator` 仅允许附着在 `impl` 块内的具名方法（`FnDecl`）上，其参数必须是以下 **14 个合法算符字符串字面量**之一：
 
 | `@operator` 字面量 | 绑定语法 | 形参个数与接收者三态要求 | 返回类型、错误通道与视图溯源约束 |
 | :--- | :--- | :--- | :--- |
@@ -109,7 +109,7 @@
 | **`@operator("-")`** *(单参)*<br>**`@operator("~")`** | `-a`<br>`~a` | • **恰好 1 个形参**：`(self)` 或 `(own self)`<br>• **严禁 `mut self`** | • 返回类型 `Out` 必须非 `void`，无 `! E` 错误通道<br>• 编译器按形参个数（1 参 vs 2 参）自动区分一元 `-a` 与二元 `a - b` |
 | **`@operator("&")`**<br>**`@operator("\|")`**<br>**`@operator("^")`**<br>**`@operator("<<")`**<br>**`@operator(">>")`** | `a & b`<br>`a \| b`<br>`a ^ b`<br>`a << b`<br>`a >> b` | • **恰好 2 个形参**：`(self, rhs: Rhs)` 或 `(own self, rhs: Rhs)`<br>• **严禁 `mut self`** | • 返回类型 `Out` 必须非 `void`，无 `! E` 错误通道 |
 | **`@operator("==")`** | `a == b`<br>`a != b` | • **恰好 2 个形参**：`(self, other: Self)`（只读借用） | • 返回类型固定为 **`bool`**，无 `! E`<br>• `a != b` 恒由编译器自动脱糖为 `!(a == b)`（**禁止单独重载 `"!="`**） |
-| **`@operator("[]")`** | `c[idx]`<br>*(值读取位置)* | • **恰好 2 个形参**：`(self, idx: Idx)`（只读借用） | • 返回类型 `Elem` 必须满足 **`(TrivialCopy(Elem) ∨ SharedValue(Elem))` 或 `IsView(Elem)`**（无 `! E`）：<br>  - **严禁返回 `UniqueMove` 类型**（防止从容器活位置非法复制或移出独占值，守恒 `core/02 §3.3`）；<br>  - **返回视图溯源（响应 `P15-M1`、`R2-M3`）**：若 `IsView(Elem)`，完全按 [`core/03 §2 / §3.3`](../core/03_views_and_origin.md) 从方法签名计算 `FlowContract` 并以白盒 `FlowImpl` 校验函数体返回路径——当 `IsView(Self)` 时传播 `In(self)`；当 `¬TrivialCopy(Self) ∧ ¬IsView(Self)` 时传播 `Place(self)`（冻结调用点宿主位置 `c`）；当 `TrivialCopy(Self) ∧ ¬IsView(Self)` 时 `self` 落点为被调方局部副本，`Place(self)` 不属于 `Legal(ret)`，试图返回借用 `self` 字段的内部切片由 `FlowImpl` 报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`** |
+| **`@operator("[]")`** | `c[idx]`<br>*(值读取位置)* | • **恰好 2 个形参**：`(self, idx: Idx)`（只读借用） | • 返回类型 `Elem` 必须满足 **`(TrivialCopy(Elem) ∨ SharedValue(Elem))` 或 `IsView(Elem)`**（无 `! E`）：<br>  - **严禁返回 `UniqueMove` 类型**（防止从容器活位置非法复制或移出独占值，守恒 `core/02 §3.3`）；<br>  - **返回视图溯源（响应 `P15-M1`、`R2-M3`）**：若 `IsView(Elem)`，完全按 [`core/03 §2 / §3.3`](../specs/core/03_views_and_origin.md) 从方法签名计算 `FlowContract` 并以白盒 `FlowImpl` 校验函数体返回路径——当 `IsView(Self)` 时传播 `In(self)`；当 `¬TrivialCopy(Self) ∧ ¬IsView(Self)` 时传播 `Place(self)`（冻结调用点宿主位置 `c`）；当 `TrivialCopy(Self) ∧ ¬IsView(Self)` 时 `self` 落点为被调方局部副本，`Place(self)` 不属于 `Legal(ret)`，试图返回借用 `self` 字段的内部切片由 `FlowImpl` 报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`** |
 | **`@operator("[]=")`** | `c[idx] = val`<br>*(独立赋值语句)* | • **恰好 3 个形参**：`(mut self, idx: Idx, val: Val)`（`val` 可带 `own`）<br>• **首参必须为 `mut self`** | • 返回类型固定为 **`void`**，无 `! E`<br>• 仅当赋值语句左值最外层为下标访问 `c[idx] = rhs` 时触发，脱糖为 `c.<set_method>(idx, rhs)`，并按 `mut self` 检查活跃视图冲突（`E0202`） |
 
 > **包级全局唯一性约束（响应 `P15-M4`）**：
@@ -148,7 +148,7 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
 2. **自定义类型 `T` 的准入条件（排除 `own self`，调用点报 `E0211`）**：
    * 仅当类型 `T` 定义了二元 `@operator("op")`，且该方法满足 **(a) 接收者为默认只读借用 `self`（严禁 `own self`）**、**(b) 返回类型为 `T`（与左值类型一致）** 时，才允许对 `lv: T` 使用 `lv op= rhs`；
    * 若 `T` 的 `@operator("op")` 接收者合法声明为 `own self`（仅可用于 `own a op b` 显式消费中缀运算），在调用点对其编写 `lv op= rhs` 时，因 `op=` 不写 `own lv` 且禁止左值在 `rhs` 求值期间腾空，编译期在调用点报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**（`fix_recipe` 提示显式改写为 `lv = (own lv) op rhs`）。
-3. **单一位置引用与先写后析构覆写协议（受控求值次序 + 严格遵循 [`core/02 §3.1 第 7 条 ②–③ / §3.2 完整性公理`](../core/02_ownership_and_borrowing.md)）**：
+3. **单一位置引用与先写后析构覆写协议（受控求值次序 + 严格遵循 [`core/02 §3.1 第 7 条 ②–③ / §3.2 完整性公理`](../specs/core/02_ownership_and_borrowing.md)）**：
    > **受控求值次序说明（响应 `R2-B1`）**：普通赋值 `lv = rhs` 遵循“先求值右值、再定位左值”（`core/02 §3.1 第 7 条`），而在复合赋值 `lv op= rhs` 中，`lv` 同时充当二元算符的左操作数（接收者）与写入目标。为保证二元运算“先左后右”直观顺序（`core/02 §2.1 第 1 条`）且左值下标/路径子表达式（如 `a[step()] += rhs()` 中的 `step()`）**仅求值一次**，`lv op= rhs` 作为登记的受控规则按以下三步执行：
    * **第 1 步（左值路径子表达式单次求值与只读借用进入）**：校验左值 `lv` 的根绑定为可变（`var` 或 `mut` 形参，否则报 `E0106_READONLY_PARAM_MUTATION`），按从左到右顺序求值 `lv` 的根与下标子表达式**恰好一次**（记录根与偏移/下标），并对左值建立本次运算的只读借用（若经共享路径则获取读侧临时守卫），得到只读引用 `*p`；
    * **第 2 步（右值与算符求值，随后结束读侧借用）**：求值 `rhs`（允许 `rhs` 安全只读访问同一对象，如 `v += v`），并以只读 `*p` 调用算符方法得到新值临时量：`val __new: T = (*p).<op_method>(rhs)`；求值完成后，第 1 步为算符调用建立的只读借用（及读侧临时守卫）**立即结束**。若 `rhs` 或 `<op_method>` 内部发生错误返回或可恢复级故障提前退出，位置 `*p` 未被写入也未被析构，原值保持 `Alive` 完好状态；
@@ -161,8 +161,8 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
 
 ### 3.5 类型查询三算符（`sizeof<T>()` / `alignof<T>()` / `typeid<T>()`）、`JnTypeDict` 对齐与 `CanonicalTypeKey` 规范（响应 `P15-M2`、`P15-M3`、`P15-M5`、`R2-B2`、`R2-M1`、`R2-M2`）
 
-1. **文法与上下文关键字设计（[`next/00` §1.2、附录 A.6](../next/00_syntax_and_control_flow.md)）**：
-   * `sizeof`、`alignof`、`typeid` 登记为阶段 1 **上下文关键字**：仅当处于值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()` 时作为内建类型查询算符解析（其余位置可作普通标识符，不占用全局保留字；阶段 2 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 的 `typename` / `typeinfo` 留待阶段 2 扩展，阶段 1 不提前开放产生式）：
+1. **文法与上下文关键字设计（[`next/00` §1.2、附录 A.6](../specs/next/00_syntax_and_control_flow.md)）**：
+   * `sizeof`、`alignof`、`typeid` 登记为阶段 1 **上下文关键字**：仅当处于值表达式 `PrimaryExpr` 位置且紧跟 `<TypeExpr>()` 时作为内建类型查询算符解析（其余位置可作普通标识符，不占用全局保留字；阶段 2 [`P-16`](../../../specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 的 `typename` / `typeinfo` 留待阶段 2 扩展，阶段 1 不提前开放产生式）：
      ```ebnf
      TypeQueryExpr ::= ( "sizeof" | "alignof" | "typeid" )
                      , "<" , TypeExpr , ">" , "(" , ")" ;
@@ -175,8 +175,8 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
    | **`alignof<T>()`** | `usize` | 同上 | 编译期折叠为目标平台字节对齐度常量（2 的幂，可用于定长数组长度、`@spin expr` / `@spin fn`） | 当 `T` 为未单态化的泛型形参时，降级为运行期读取 `__td.align: u64`（同上，禁入编译期常量位置） |
    | **`typeid<T>()`** | `u64` | `T` 必须满足 **`¬IsView(T) ∧ ¬ContainsBrand(T)`** 且非 `void`/`never`（禁止对借用视图 `str`、`[]U`、`dyn Trait`、栈闭包、含视图字段的 `struct`/`enum`，或携带编译期擦除区域品牌 `'a` 的类型如 `BumpArena<'a>` / `arena('a) U` 求静态类型指纹） | 编译期折叠为 64 位复合 FNV-1a 类型指纹常量（可用于 `@spin expr` / `@spin fn`） | **两阶段检查（对齐 `next/01 §4.1 第 4 条`）**：泛型定义处允许对类型形参写 `typeid<T>()` 并读取 `__td.type_id: u64`；**在每个实例化点校验具体实参满足 `¬IsView(T) ∧ ¬ContainsBrand(T)`**，若以 `str` / `[]U` 或带 `'a` 品牌的类型实例化，在实例化点报 `E0340_INVALID_TYPE_QUERY_TARGET`（附实例化链） |
 
-3. **同步扩展 [`next/01 §3.2`](../next/01_traits_and_generics.md) 运行期类型字典 `JnTypeDict`（响应 `P15-M2`、`R2-B2`）**：
-   * 在 [`next/01 §3.2`](../next/01_traits_and_generics.md) 现行八元组基础上**完整保留原全部 8 个字段**（含保障 `String` / `gc` 泛型实例引用计数对称性的 `retain_fn` 与 `release_fn`），仅在第 0 槽追加 `type_id: u64` 扩展为**九元组**：
+3. **同步扩展 [`next/01 §3.2`](../specs/next/01_traits_and_generics.md) 运行期类型字典 `JnTypeDict`（响应 `P15-M2`、`R2-B2`）**：
+   * 在 [`next/01 §3.2`](../specs/next/01_traits_and_generics.md) 现行八元组基础上**完整保留原全部 8 个字段**（含保障 `String` / `gc` 泛型实例引用计数对称性的 `retain_fn` 与 `release_fn`），仅在第 0 槽追加 `type_id: u64` 扩展为**九元组**：
      $$\text{JnTypeDict}(T) = \langle \texttt{type\_id}: \texttt{u64},\; \texttt{size}: \texttt{u64},\; \texttt{align}: \texttt{u64},\; \texttt{copy\_fn},\; \texttt{drop\_fn},\; \texttt{retain\_fn},\; \texttt{release\_fn},\; \texttt{trace\_fn},\; \texttt{detach\_fn} \rangle$$
      *(注：当实例化实参为视图类型 `IsView(T)` 时，`type_id` 槽置 `0`，且第 2 款实例化点检查保证含 `typeid<T>()` 的泛型函数拒绝视图实参；`next/01 §3.2` 的**双模式逐指令等价不变式**——单态化与字典传递对同一程序点的 `retain` / `release` / `drop` 触发次数与先后顺序逐指令等价——100% 保持不变。)*
 4. **`typeid<T>()` 的唯一规范化键 `CanonicalTypeKey` 与全构建图碰撞扫描（响应 `P15-M3`、`R2-M1`）**：
@@ -188,7 +188,7 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
        - 错误结果 `U ! E1 | E2` $\rightarrow$ `"res<" + full(U) + "!" + sort(full(Ei)).join("|") + ">"`；
        - 定长数组 `[N]U` $\rightarrow$ `"[" + N + "]" + full(U)`；
        - 元组 `(U1, U2, ...)` $\rightarrow$ `"(" + full(U1) + "," + full(U2) + ... + ")"`；
-       - 存储类与外源指针包装（全集）$\rightarrow$ `"heap<" + full(U) + ">"`, `"gc<" + full(U) + ">"`, `"gc_weak<" + full(U) + ">"`, `"shared<" + mode + "," + full(U) + ">"`, `"shared_weak<" + mode + "," + full(U) + ">"`（其中 `mode` $\in \{\texttt{readonly}, \texttt{mutex}, \texttt{rwlock}, \texttt{atomic}\}$；裸 `shared U` / `shared(weak) U` 按 [`next/00 §1.7`](../next/00_syntax_and_control_flow.md) 归一为 `mode = "readonly"`）, `"handle<" + full(U) + ">"`, `"borrow<" + full(U) + ">"`, `"borrow_mut<" + full(U) + ">"`, `"arena<" + full(U) + ">"`（含 `arena str` $\rightarrow$ `"arena<str>"`）, `"arena_mut<" + full(U) + ">"`, `"raw<" + full(U) + ">"`, `"raw_mut<" + full(U) + ">"`；
+       - 存储类与外源指针包装（全集）$\rightarrow$ `"heap<" + full(U) + ">"`, `"gc<" + full(U) + ">"`, `"gc_weak<" + full(U) + ">"`, `"shared<" + mode + "," + full(U) + ">"`, `"shared_weak<" + mode + "," + full(U) + ">"`（其中 `mode` $\in \{\texttt{readonly}, \texttt{mutex}, \texttt{rwlock}, \texttt{atomic}\}$；裸 `shared U` / `shared(weak) U` 按 [`next/00 §1.7`](../specs/next/00_syntax_and_control_flow.md) 归一为 `mode = "readonly"`）, `"handle<" + full(U) + ">"`, `"borrow<" + full(U) + ">"`, `"borrow_mut<" + full(U) + ">"`, `"arena<" + full(U) + ">"`（含 `arena str` $\rightarrow$ `"arena<str>"`）, `"arena_mut<" + full(U) + ">"`, `"raw<" + full(U) + ">"`, `"raw_mut<" + full(U) + ">"`；
        - 装箱闭包与拥有型擦除接口（含形参三态模态 `read` / `mut` / `own` 与错误集）$\rightarrow$ `"heap_fn<(" + params(P1..Pn) + ")->" + full(Ret) + errSuffix + ">"`（其中每个形参编码为 `mode + ":" + full(Pi)`，`mode` $\in \{\texttt{read}, \texttt{mut}, \texttt{own}\}$；无错误通道时 `errSuffix = ""`，有错误通道时为 `"!" + sort(full(Ei)).join("|")`）、`"gc_fn<...>"`、`"heap_dyn<" + full(Trait) + ">"`、`"gc_dyn<" + full(Trait) + ">"`；
      * **用户包名义类型（`struct` / `enum` / `error`）**：`PkgModKey = "<pkg_id>::<mod_path>"`（无清单单文件模式取 `"<main>"`），非泛型 `CanonicalTypeKey = "<DeclName>"`，泛型实例 `CanonicalTypeKey = "<DeclName><" + full(U1) + "," + ... + ">"`。
    * **统一生成公式与全构建图碰撞诊断（`E0341_TYPE_ID_COLLISION`）**：
@@ -197,13 +197,13 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
 5. **动态特征对象运行期获取 `type_id`（`dyn_val.dyn_type_id() -> u64`）**：
    * 除使用 `if x is Concrete(b)` 做安全向下转型外，编译器为所有 `dyn Trait` / `heap dyn Trait` / `gc dyn Trait` 内建提供只读方法 **`x.dyn_type_id() -> u64`**（直接读取 `vtable->type_id`），支持与 `typeid<Concrete>()` 作 $O(1)$ 整数相等比对。
 6. **明确不引入 `typeof(expr)`**：
-   * 为严格守护 [`next/00 §2.1`](../next/00_syntax_and_control_flow.md)“声明处结果类型本行可见（`E0311`）”的上下文局部性公理，语言明令不设从任意值表达式反向推导类型的 `typeof(expr)` 算符。
+   * 为严格守护 [`next/00 §2.1`](../specs/next/00_syntax_and_control_flow.md)“声明处结果类型本行可见（`E0311`）”的上下文局部性公理，语言明令不设从任意值表达式反向推导类型的 `typeof(expr)` 算符。
 
 ---
 
 ### 3.6 编译期诊断规则（对齐 `next/08` 诊断码注册表）
 
-| 违例场景 | 触发诊断码（[`next/08`](../next/08_diagnostics_registry.md)） | 状态 | 判定说明 |
+| 违例场景 | 触发诊断码（[`next/08`](../specs/next/08_diagnostics_registry.md)） | 状态 | 判定说明 |
 | :--- | :--- | :---: | :--- |
 | `@operator` 附着在非方法声明（如 `struct`、顶层自由函数）、无参数或参数不是上表 14 个合法算符字符串（如 `@operator("&&")`、`@operator("<=>")`、`@operator("!=")`） | **`E0112_UNKNOWN_ATTRIBUTE`** | `现行` | 属性附着位置或参数形态不符（`next/08` `E0112` 既有定义） |
 | `@operator` 方法声明自身的形参个数、接收者模态（如二元算符写了 `mut self`、`"[]="` 未写 `mut self`）、返回类型（如 `"=="` 未返回 `bool`、`"[]"` 返回了 `UniqueMove`、携带了 `! E` 错误通道）违反 §3.2 | **`E0112_UNKNOWN_ATTRIBUTE`** | `现行` | 属性目标方法签名形态不符 |
@@ -220,10 +220,10 @@ Jenny **不设**独立的 `@operator("+=")` 重载，所有复合赋值语句 `l
 
 | 触点类别 | 文件路径 | 修改内容 |
 | :--- | :--- | :--- |
-| **文法真值源** | [`docs/design/specs/next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.2 / §1.5 / 附录 A.6<br>[`docs/design/specs/surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) §1.3 | 1. §1.2 上下文关键字表新增 `sizeof`、`alignof`、`typeid`；<br>2. §1.5 优先级表补充四类运算符交叉引用；<br>3. 附录 A.6 `PrimaryExpr` 新增 `TypeQueryExpr = ( "sizeof" \| "alignof" \| "typeid" ) "<" TypeExpr ">" "(" ")"` 产生式，运行 `node src/jenny.ts grammar-sync` 更新 `compiler/src/frontend/grammar_features.gen.ts`。 |
-| **L0 核心规范** | [`docs/design/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2.1 / §3.1 / §3.2<br>[`docs/design/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3.3 | 1. `core/02`：补充 §3.4 自定义类型复合赋值 `lv op= rhs` 的单位置受控求值次序、只读调用与“先写入新值、后析构旧临时”覆写协议（严格守恒 `§3.2 完整性公理`）；<br>2. `core/03`：明确 `@operator("[]")` 返回视图遵循与普通方法相同的 `FlowContract` + `FlowImpl` 溯源判定（局部副本逃逸报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`）。 |
-| **Trait 与泛型规范（主改卷）** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.2 / §2.2 / §3.2 / §4.1 | 1. §1.2：删除幽灵算符 `<=>`，写入 §3.1–§3.4 的四类运算符划分、14 个 `@operator` 白名单、包级唯一性、`Eq`/`Ord` 桥接及 `+=` 脱糖规则；<br>2. §2.2 & §4.1：写入 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` / `dyn_type_id()` 规则（含泛型实例化点 `¬IsView` 检查）、`CanonicalTypeKey` 全类型规范化语法与全图碰撞检测（`E0341`）；<br>3. §3.2：在原八元组基础上保留 `retain_fn` / `release_fn` 等全部 8 项并追加第 0 槽 `type_id: u64` 组成九元组 `JnTypeDict`。 |
-| **诊断、属性与内建真值源** | [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)<br>[`docs/design/specs/next/09_attributes_registry.md`](../next/09_attributes_registry.md)<br>[`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 1. `next/08`：新登记 `E0340_INVALID_TYPE_QUERY_TARGET` 与 `E0341_TYPE_ID_COLLISION`，运行 `diag-sync`；<br>2. `next/09`：明确 `@operator` 的 14 个合法算符字符串白名单，运行 `attr-check`；<br>3. `next/10`（随 `P-14`）：登记 `Eq`、`Ord`、`Hash`、`Ordering`、`dyn_type_id`、`sizeof`、`alignof`、`typeid`。 |
+| **文法真值源** | [`docs/design/specs/next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md) §1.2 / §1.5 / 附录 A.6<br>[`docs/design/specs/surface/01_syntax_control_flow.md`](../specs/surface/01_syntax_control_flow.md) §1.3 | 1. §1.2 上下文关键字表新增 `sizeof`、`alignof`、`typeid`；<br>2. §1.5 优先级表补充四类运算符交叉引用；<br>3. 附录 A.6 `PrimaryExpr` 新增 `TypeQueryExpr = ( "sizeof" \| "alignof" \| "typeid" ) "<" TypeExpr ">" "(" ")"` 产生式，运行 `node src/jenny.ts grammar-sync` 更新 `compiler/src/frontend/grammar_features.gen.ts`。 |
+| **L0 核心规范** | [`docs/design/specs/core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md) §2.1 / §3.1 / §3.2<br>[`docs/design/specs/core/03_views_and_origin.md`](../specs/core/03_views_and_origin.md) §3.3 | 1. `core/02`：补充 §3.4 自定义类型复合赋值 `lv op= rhs` 的单位置受控求值次序、只读调用与“先写入新值、后析构旧临时”覆写协议（严格守恒 `§3.2 完整性公理`）；<br>2. `core/03`：明确 `@operator("[]")` 返回视图遵循与普通方法相同的 `FlowContract` + `FlowImpl` 溯源判定（局部副本逃逸报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`）。 |
+| **Trait 与泛型规范（主改卷）** | [`docs/design/specs/next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) §1.2 / §2.2 / §3.2 / §4.1 | 1. §1.2：删除幽灵算符 `<=>`，写入 §3.1–§3.4 的四类运算符划分、14 个 `@operator` 白名单、包级唯一性、`Eq`/`Ord` 桥接及 `+=` 脱糖规则；<br>2. §2.2 & §4.1：写入 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` / `dyn_type_id()` 规则（含泛型实例化点 `¬IsView` 检查）、`CanonicalTypeKey` 全类型规范化语法与全图碰撞检测（`E0341`）；<br>3. §3.2：在原八元组基础上保留 `retain_fn` / `release_fn` 等全部 8 项并追加第 0 槽 `type_id: u64` 组成九元组 `JnTypeDict`。 |
+| **诊断、属性与内建真值源** | [`docs/design/specs/next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md)<br>[`docs/design/specs/next/09_attributes_registry.md`](../specs/next/09_attributes_registry.md)<br>[`docs/design/specs/next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md) | 1. `next/08`：新登记 `E0340_INVALID_TYPE_QUERY_TARGET` 与 `E0341_TYPE_ID_COLLISION`，运行 `diag-sync`；<br>2. `next/09`：明确 `@operator` 的 14 个合法算符字符串白名单，运行 `attr-check`；<br>3. `next/10`（随 `P-14`）：登记 `Eq`、`Ord`、`Hash`、`Ordering`、`dyn_type_id`、`sizeof`、`alignof`、`typeid`。 |
 | **编译器与 `jrt` 触点** | `compiler/src/frontend/rd_parser.ts`<br>`compiler/src/frontend/grammar_features.gen.ts`<br>`compiler/src/verify/decl_check.ts`<br>`compiler/src/verify/ownership_checker.ts`<br>`compiler/src/verify/flow_summary.ts`<br>`compiler/src/backend/js/gen.ts`<br>`compiler/runtime/jrt.ts` | 1. `rd_parser.ts` & `grammar_features.gen.ts`：解析 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` 为 `TypeQueryExpr`；<br>2. `decl_check.ts`、`ownership_checker.ts` & `flow_summary.ts`：校验 14 个 `@operator` 签名（`E0112`）、包级唯一性（`E0317`）、`op=` 调用点排除 `own self`（`E0211`）、`FlowImpl` 局部副本视图返回拦截（`E0207`）、类型查询良构性与实例化点 `¬IsView` 检查（`E0340`）以及全图 `type_id` 碰撞扫描（`E0341`）；<br>3. `gen.ts` & `jrt.ts`：将自定义算符、`Eq`/`Ord` 及 `lv op= rhs` 先写后析构协议降级为可执行调用；实现全类型 `computeTypeId64` 并打通 `typeid<T>()`、`JnTypeDict` 九元组与 `dyn_type_id()`。 |
 
 ---

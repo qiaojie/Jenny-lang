@@ -100,7 +100,7 @@ flowchart LR
 #### 门禁 G1：架构提案、模块接口清单与内建补缺提案拍板（✅ 2026-12-02 已全部完成拍板）
 1. ✅ **已拍板 [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02)（`P36-Q1`～`Q12`）与 [`BI1`](../ledger/builtin_inherent_impl.md)**：确立四层 19 模块边界、两级扁平门面（显式花括号 `pub import`）、全线 `isize` 口径、`SlotBuf` 版 `LruCache`（`Q9 = A`），以及内建类型点调用**方案 C**（9 个高频零分配字符串/字符方法下沉 `builtin` + 其余走 `std` 扩展 Trait + 保留自由函数双轨，在 `Builtin-Prep-3` 打通 `D341`）；
 2. ✅ **已审定锁定 [`2026-12-01_std_modules_and_interfaces_plan.md`](./2026-12-01_std_modules_and_interfaces_plan.md)（`v2`）**：冻结 Wave 1A 全部 25 个子文件单元的路径命名、公开类型与函数签名契约；
-3. ✅ **已拍板 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02)（`P37-Q1`～`Q9`）**：锁定 `BG1`～`BG6`、`D170` 与 `D335`～`D338` 的完整真值源、契约与三切片落地拆分（其中 `as_slice` 维持跟随宿主可变权限不打 `!ro` 并登记观察项 [`AF1`](../ledger/ai_friction.md#af1)）。
+3. ✅ **已拍板 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02)（`P37-Q1`～`Q9`）**：锁定 `BG1`～`BG6`、`D170` 与 `D335`～`D338` 的完整真值源、契约与三切片落地拆分（其中 `as_slice` 维持跟随宿主可变权限不打 `!ro` 并登记观察项 [`AF1`](../ledger/ai_friction.md#af1)）。
 
 #### 门禁 G2：内建底座与编译器清障四切片（与主线 `S2.7-1`/`S2.7-2` 及轨 B `A1`/`A2` 错峰防撞）
 

@@ -8,7 +8,7 @@
 ## 做了什么
 
 1. **基线全量定位与活体探针复现（`HEAD = d1bc7799`）**：
-   - 通读 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md)、已拍板提案 [`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md)、[`next/01`](../../design/specs/next/01_traits_and_generics.md) §2.2、[`next/08`](../../design/specs/next/08_diagnostics_registry.md)、前序 [`s2_1b_4_d56_type_identity_design.md`](../../plan/archive/s2_1b_4_d56_type_identity_design.md) 以及编译器模块装载、名字解析、类型检查、借用分析、效果推导、JS 后端相关源码。
+   - 通读 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md)、已拍板提案 [`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md)、[`next/01`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.2、[`next/08`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、前序 [`s2_1b_4_d56_type_identity_design.md`](../../plan/archive/s2_1b_4_d56_type_identity_design.md) 以及编译器模块装载、名字解析、类型检查、借用分析、效果推导、JS 后端相关源码。
    - 在临时目录上用 `node compiler/src/jenny.ts check|run` 实测复现了 6 组基线故障并记入设计卡 §1.2：
      - `P1a_bogus`：本地路径依赖在 `[dependencies]` 设局部别名（如 `acme_json`）且内部写 `module json` 时，`ModulePaths` 误判为未装载外部模块（`unloaded`），调用不存在函数 `acme_json.nonexistent_fn(123, true)` 竟零诊断通过；
      - `P1b_typed` / `P1c`：两依赖包同写 `module json` 时，`jenny run` 分别因别名失配报 `[READ_UNINIT]` 或因 `gen.ts` 结构体表覆盖报 `构造不完整：缺字段 b`；

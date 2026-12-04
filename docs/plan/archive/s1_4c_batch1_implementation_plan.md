@@ -1,7 +1,7 @@
 # 阶段 1 · `S1.4c`（批次 1 提案：`P-14` + `P-15` + `P-03 前半`）规范合入与编译器/标准库同批落地实施计划
 
 > **状态**：**已全部落地（2026-10-31，`S1.4c-1`～`S1.4c-3` 三个子切片全部完成并验证通过，实施日志见 [`../log/2026-10-31_s1_4c_batch1_implementation.md`](../../log/2026-10-31_s1_4c_batch1_implementation.md)，验收报告见 [`../tests/2026-10-31_s1_4c_acceptance.md`](../../tests/2026-10-31_s1_4c_acceptance.md)）**
-> **所属里程碑**：[`docs/plan/next_full_implementation_plan.md`](../next_full_implementation_plan.md) §4.2 阶段 1 末（`S1.4b` 已收官，作为 `S1.5` 将 [`next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) 由“候选”升格为“现行”的前置切片）
+> **所属里程碑**：[`docs/plan/next_full_implementation_plan.md`](../next_full_implementation_plan.md) §4.2 阶段 1 末（`S1.4b` 已收官，作为 `S1.5` 将 [`next/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 由“候选”升格为“现行”的前置切片）
 > **工程纪律**：严格遵循 [`AGENTS.md`](../../../AGENTS.md) §2（`plan` $\rightarrow$ `log` $\rightarrow$ `tests` 与按子切片 Git 提交）与 §3.3（受影响规范卷、真值源生成物、编译器、`jrt`、语料与回测清单在同一子切片内原子切换，不留中间态）。
 
 ---
@@ -10,17 +10,17 @@
 
 ### 1.1 为什么在 `S1.5`（`next/01` 升格）前实施 `S1.4c`
 
-`S1.5` 的核心准出目标是完成阶段 1 独立复验并将 [`next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) 正式升格为 **`现行`**。在此之前，必须将已完成评审闭环的**批次 1（Batch 1）**三份提案同批落地：
+`S1.5` 的核心准出目标是完成阶段 1 独立复验并将 [`next/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 正式升格为 **`现行`**。在此之前，必须将已完成评审闭环的**批次 1（Batch 1）**三份提案同批落地：
 
-1. **建立第四个单一真值源 `next/10_builtins_registry.md`（[`P-14 v5`](../../design/specs/proposal/builtin_types_jni_blueprint_proposal.md)）**：
+1. **建立第四个单一真值源 `next/10_builtins_registry.md`（[`P-14 v5`](../../design/archive/v0.2-working-specs/proposals/builtin_types_jni_blueprint_proposal.md)）**：
    * 消除 `surface/03`、`core/01`、`core/04` 与 `compiler/src/sema/builtins.ts` 之间的手工签名维护漂移；
    * 通过 `node compiler/src/jenny.ts builtin-sync` 双路自动生成只读展示蓝图 `library/builtin/{scalars,strings,collections,marker}.jni` 与编译器规则表 `compiler/src/sema/builtins.gen.ts`，并由 `builtin-check`（回测 **E26**）门禁守护；
    * 修复 `AnyError` 所有权分类为 `UniqueMove ∧ NeedsDrop`、`to_any_error(own self) -> AnyError`、`Range<T>`/`RangeInclusive<T>` 为 `Structural(T)`，并补齐标量关联常量（`i64.MAX`、`f64.NAN` 等）与内建方法错误通道（`TypeResult`）。
-2. **闭环 [`next/01 §1.2 / §2.2 / §3.2`](../../design/specs/next/01_traits_and_generics.md) 运算符重载与类型查询算符（[`P-15 v3`](../../design/specs/proposal/operators_and_overloading_proposal.md)）**：
+2. **闭环 [`next/01 §1.2 / §2.2 / §3.2`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 运算符重载与类型查询算符（[`P-15 v3`](../../design/archive/v0.2-working-specs/proposals/operators_and_overloading_proposal.md)）**：
    * 清理 `next/01 §1.2` 中的幽灵算符 `<=>`，建立 14 级运算符的四类语义划分与 14 个 `@operator` 受控重载白名单；
    * 落地复合赋值 `lv op= rhs` 的单位置求值与“先写入新值、后析构旧临时”覆写协议（严格守恒 `core/02 §3.2` 完整性公理）；
    * 落地阶段 1 类型查询三算符 `sizeof<T>() -> usize`、`alignof<T>() -> usize`、`typeid<T>() -> u64`（含 `¬IsView(T) ∧ ¬ContainsBrand(T)` 两阶段检查、`CanonicalTypeKey` 全类型规范化键、全图碰撞诊断 `E0341`）、九元组 `JnTypeDict` 以及动态特征对象 `.dyn_type_id() -> u64`。
-3. **闭环 [`next/01 §1.2`](../../design/specs/next/01_traits_and_generics.md) 与 [`surface/03`](../../design/specs/surface/03_stdlib_surface.md) 的 `Eq`/`Ord`/`Hash` 合成、标量字节序与 `std.mem` 原语（[`P-03 v3 前半`](../../design/specs/proposal/stdlib_collections_cmp_and_mem_proposal.md)）**：
+3. **闭环 [`next/01 §1.2`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 与 [`surface/03`](../../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md) 的 `Eq`/`Ord`/`Hash` 合成、标量字节序与 `std.mem` 原语（[`P-03 v3 前半`](../../design/archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md)）**：
    * 落地 `Eq`/`Ord`/`Hash` 全类型支持与自动合成矩阵（排除 `f32`/`f64` 与 `handle T`；字符串族 `h32.as<u64>()` 零扩展恒等；名义 `struct`/`enum` 按声明序合成 `Eq`+`Hash`、不自动合成 `Ord`；成组覆写双向一致性与通用约束诊断 `E0515_TRAIT_BOUND_UNSATISFIED`）；
    * 落地定宽整数字节序转换（`to_le_bytes`/`to_be_bytes`/`from_le_bytes`/`from_be_bytes`/`swap_bytes`）与浮点 IEEE 754 位/全序原语（`total_cmp`/`to_bits`/`from_bits`）；
    * 落地 `library/std/mem/`（`mem.swap`、`mem.replace`、`mem.take`）白盒内建原语、同根 `CallReserve` 重叠拦截与运行期零中间析构执行语义。
@@ -58,19 +58,19 @@ flowchart LR
 ### 3.1 子切片 `S1.4c-1`：`P-14 v5` —— `next/10` 内建真值源、双路生成与内建类型所有权修复
 
 #### A. 规范卷更新清单
-1. **新建 [`docs/design/specs/next/10_builtins_registry.md`](../../design/specs/next/10_builtins_registry.md)**：
+1. **新建 [`docs/design/specs/next/10_builtins_registry.md`](../../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md)**：
    * 按 `P-14 v5` §3.2 落盘四张确定性 Markdown 真值表：
      - **表 1（`BUILTIN_TYPES`）**：23 项阶段 1 内建类型与家族（含 `状态 | 实施阶段 | 依赖提案` 列；`AnyError` 为 `UniqueMove ∧ NeedsDrop`；`Range<T>`/`RangeInclusive<T>` 为 `Structural(T)`）；
      - **表 2（`BUILTIN_TRAITS`）**：8 项内建契约与自动标记特征（`TrivialCopy`, `SharedValue`, `Send`, `Sync`, `Clone`, `Eq`, `Ord`, `Hash`）；
      - **表 3（`BUILTIN_CONSTS`）**：13 项标量关联常量（10 个整数类型的 `MIN`/`MAX`/`BITS`，`f32`/`f64` 的 `MIN`/`MAX`/`MIN_POSITIVE`/`EPSILON`/`INFINITY`/`NEG_INFINITY`/`NAN`/`BITS`，`char` 的 `MIN`/`MAX`/`REPLACEMENT_CHAR`/`BITS`）；
      - **表 4（`BUILTIN_METHODS`）**：单方法单行确定性 Schema（含 `状态 | 实施阶段 | 所属蓝图 | 泛型参数与约束 | 参数列表 | 返回类型 | retView | 契约子句 | 规范出处`；具名错误 `to_any_error(own self) -> AnyError`、`variant_name(self) -> str`；`vnext` 阶段条目随 `S1.4c-2`/`S1.4c-3` 激活）。
 2. **同步修订关联规范卷**：
-   * [`docs/design/specs/README.md`](../../design/specs/README.md)：将 `next/10_builtins_registry.md` 增列为第四个单一真值源；
-   * [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §4.5：写入 `builtin`（全局免 `import`、属主 `"<builtin>"`、展示蓝图 `library/builtin/*.jni`）与 `std`（显式 `import std.<submod>`）的四维边界表；
-   * [`docs/design/specs/surface/03_stdlib_surface.md`](../../design/specs/surface/03_stdlib_surface.md) §1–§4：移除重复维护的方法签名大表，改为引用 `next/10` 与 `library/builtin/*.jni`，保留语义规则、复杂度与故障契约说明；
-   * [`docs/design/specs/core/01_types.md`](../../design/specs/core/01_types.md) §1.3 / §2 / §3：指向 `next/10` 表 3（关联常量）与表 4（内建方法），并在 §2.1 明确 `Range<T>` / `RangeInclusive<T>` 的所有权分类为 `Structural(T)`；
-   * [`docs/design/specs/core/04_errors_and_effects.md`](../../design/specs/core/04_errors_and_effects.md) §1.1 / §2.3：明确内建具名错误的 64 位复合判别码高 32 位 `typeKey = "builtin.<ErrorName>"`（低 32 位 `variantKey = "<VariantName>"`），以及 `to_any_error(own self) -> AnyError`；
-   * [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md)：
+   * [`docs/design/specs/README.md`](../../design/archive/v0.2-working-specs/specs/README.md)：将 `next/10_builtins_registry.md` 增列为第四个单一真值源；
+   * [`docs/design/specs/surface/02_modules_and_blueprint.md`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.5：写入 `builtin`（全局免 `import`、属主 `"<builtin>"`、展示蓝图 `library/builtin/*.jni`）与 `std`（显式 `import std.<submod>`）的四维边界表；
+   * [`docs/design/specs/surface/03_stdlib_surface.md`](../../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md) §1–§4：移除重复维护的方法签名大表，改为引用 `next/10` 与 `library/builtin/*.jni`，保留语义规则、复杂度与故障契约说明；
+   * [`docs/design/specs/core/01_types.md`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.3 / §2 / §3：指向 `next/10` 表 3（关联常量）与表 4（内建方法），并在 §2.1 明确 `Range<T>` / `RangeInclusive<T>` 的所有权分类为 `Structural(T)`；
+   * [`docs/design/specs/core/04_errors_and_effects.md`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §1.1 / §2.3：明确内建具名错误的 64 位复合判别码高 32 位 `typeKey = "builtin.<ErrorName>"`（低 32 位 `variantKey = "<VariantName>"`），以及 `to_any_error(own self) -> AnyError`；
+   * [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)：
      - 新增登记 **`E0515_TRAIT_BOUND_UNSATISFIED`**（状态：`vnext`，随 `S1.5` 升现行；定义处：`next/01 §1.1, §4.1`）；
      - 将 **`E0513_ORPHAN_IMPL`** 升为 **`现行`**，明确覆盖三类违例（跨包 `impl Trait for Type`、对非本包类型/内建名义类型写固有 `impl`、手写 `impl` 四大自动标记特征）。
 
@@ -102,18 +102,18 @@ flowchart LR
 ### 3.2 子切片 `S1.4c-2`：`P-15 v3` —— 运算符体系、`@operator` 受控重载、`op=` 先写后析构协议与 `sizeof`/`alignof`/`typeid`
 
 #### A. 规范卷更新清单
-1. **文法真值源 [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md) 与 [`surface/01_syntax_control_flow.md`](../../design/specs/surface/01_syntax_control_flow.md)**：
+1. **文法真值源 [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) 与 [`surface/01_syntax_control_flow.md`](../../design/archive/v0.2-working-specs/specs/surface/01_syntax_control_flow.md)**：
    * `next/00 §1.2` 上下文关键字表新增 `sizeof`、`alignof`、`typeid`；
    * `next/00 §1.5` 优先级表补充四类运算符语义交叉引用；
    * `next/00 附录 A.6` `PrimaryExpr` 新增 `TypeQueryExpr = ( "sizeof" | "alignof" | "typeid" ) "<" TypeExpr ">" "(" ")"` 产生式；运行 `node compiler/src/jenny.ts grammar-sync`。
-2. **L0 核心规范 [`core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md) 与 [`core/03_views_and_origin.md`](../../design/specs/core/03_views_and_origin.md)**：
+2. **L0 核心规范 [`core/02_ownership_and_borrowing.md`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) 与 [`core/03_views_and_origin.md`](../../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)**：
    * `core/02 §2.1 / §3.1 / §3.2`：写入自定义类型复合赋值 `lv op= rhs` 的单位置受控求值次序、只读调用及“先写入新值、后析构旧临时”覆写协议（排除 `own self` 二元算符参与 `op=`）；
    * `core/03 §3.3`：明确 `@operator("[]")` 返回视图遵循与普通方法一致的 `FlowContract` + `FlowImpl` 溯源检查（局部副本视图逃逸报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`）。
-3. **主改卷 [`docs/design/specs/next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md)**：
+3. **主改卷 [`docs/design/specs/next/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)**：
    * `§1.2`：删除幽灵算符 `<=>`，写入 14 级运算符四类划分、14 个 `@operator` 白名单、接收者三态与返回类型良构表、包级唯一性（`E0317`）、`Eq`/`Ord` 比较桥接与 `op=` 脱糖规则；
    * `§2.2 & §4.1`：写入 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()` / `dyn_type_id()` 规则（含 `¬IsView(T) ∧ ¬ContainsBrand(T)` 两阶段检查）、`CanonicalTypeKey` 全类型规范化语法与全图碰撞检测（`E0341`）；
    * `§3.2`：在原八元组基础上完整保留全部 8 个字段并前置追加第 0 槽 `type_id: u64` 组成九元组 `JnTypeDict`。
-4. **注册表 [`next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) 与 [`next/09_attributes_registry.md`](../../design/specs/next/09_attributes_registry.md)**：
+4. **注册表 [`next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) 与 [`next/09_attributes_registry.md`](../../design/archive/v0.2-working-specs/specs/next/09_attributes_registry.md)**：
    * `next/08`：新登记 **`E0340_INVALID_TYPE_QUERY_TARGET`** 与 **`E0341_TYPE_ID_COLLISION`**（状态：`vnext`，随 `S1.5` 升现行），运行 `diag-sync`；
    * `next/09`：明确 `@operator` 的 14 个合法算符字符串白名单，运行 `attr-check`。
 
@@ -141,9 +141,9 @@ flowchart LR
 
 #### A. 规范卷与标准库更新清单
 1. **规范卷回填**：
-   * [`docs/design/specs/core/01_types.md`](../../design/specs/core/01_types.md) §3.1 / §3.2：补充 `literal` / `str` / `String` 的非零 32 位 FNV-1a 缓存 `h32: u32` 经 `h32.as<u64>()` 零扩展映射为公开 `Hash.hash(self) -> u64` 的说明；
-   * [`docs/design/specs/next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) §1.2：写入 `Eq`/`Ord`/`Hash` 全类型支持与自动合成矩阵（排除 `f32`/`f64` 与 `handle T`）、`struct`/`enum` 按声明序合成算法、泛型条件合成规则以及成组覆写双向一致性规则；
-   * [`docs/design/specs/surface/03_stdlib_surface.md`](../../design/specs/surface/03_stdlib_surface.md)：新增 `std.mem`（`swap`、`replace`、`take`）章节并销项附录 A 中 `std.mem` 挂账。
+   * [`docs/design/specs/core/01_types.md`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) §3.1 / §3.2：补充 `literal` / `str` / `String` 的非零 32 位 FNV-1a 缓存 `h32: u32` 经 `h32.as<u64>()` 零扩展映射为公开 `Hash.hash(self) -> u64` 的说明；
+   * [`docs/design/specs/next/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.2：写入 `Eq`/`Ord`/`Hash` 全类型支持与自动合成矩阵（排除 `f32`/`f64` 与 `handle T`）、`struct`/`enum` 按声明序合成算法、泛型条件合成规则以及成组覆写双向一致性规则；
+   * [`docs/design/specs/surface/03_stdlib_surface.md`](../../design/archive/v0.2-working-specs/specs/surface/03_stdlib_surface.md)：新增 `std.mem`（`swap`、`replace`、`take`）章节并销项附录 A 中 `std.mem` 挂账。
 2. **标准库 `library/std/mem/` 建设**：
    * 新建 `library/std/mem/mod.jni`（含 `swap<T>`、`replace<T>`、`take<T>` 蓝图契约与 `jenny_test` 验收测试）与 `library/std/mem/mod.jn`（对接 `__jn_mem_swap`、`__jn_mem_replace`、`__jn_mem_take`）；
    * 在 `library/std/Tapestry.toml` 的 `[modules]` 中登记 `"std.mem" = { path = "mem", vis = "pub" }`，并更新 `library/std/CHECKLIST.md`。

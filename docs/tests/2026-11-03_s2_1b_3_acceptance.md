@@ -2,7 +2,7 @@
 
 > **日期**：2026-11-03
 > **对象**：分支 `S2.1`，`c06acc0`（feat）、`42e3594`（docs）；对比基线 `2532df1`
-> **依据**：[S2.1b 计划](../plan/archive/s2_1b_checker_fail_closed_plan.md) §2、§3、§7；[P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md) §2.3、§2.4、§4
+> **依据**：[S2.1b 计划](../plan/archive/s2_1b_checker_fail_closed_plan.md) §2、§3、§7；[P-22](../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md) §2.3、§2.4、§4
 > **方式**：全量复跑、未用过的种子、矩阵变异、人工对抗探针，同一批探针在基线上再跑一遍以区分回归和残留。探针和变异都在临时副本里做，未改实现。
 > **结论**：**b-3 不通过（6 Blocker / 5 Major / 2 Minor）。不建议开始 b-4。**
 > **R14 验收（§22，`1287f2b`、`64decfb`、`9883ae1`、`109edaa`）**：**不通过（8 Blocker / 3 Major / 3 Minor）。** 提交态 29/29，R14 的主要问题已关闭；新探针 273 条不符 69，其中回退 22（`mut dyn` 收切片 `illtyped`、`str` 记录 `UAF`、字面量标量误拒）。第七次退回，建议改走结构方案，等用户确认。 不收敛分析见[专题报告](./2026-11-05_s2_1b_3_convergence_report.md)。
@@ -380,7 +380,7 @@ return n > if c { } else { 1 }      // 接受，jrt 同上
 | **A（建议）** | 下标按普通兼容位走：`isize` 位接受 `i64`（64 位目标）、`i8`–`i32` | 与 §1.4 第 2 条和 P-22 一致；这轮对语料、`ring_buffer.jni` 的改写可以撤回；R-M3 的两个规范示例自动恢复。代价是 `a[i64 变量]` 在 32 位目标上会报错 |
 | B | 只认名字 `isize`，其他整型一律 `.as<isize>()` | 跨平台结果一致，但下标成为 `isize` 透明别名的例外，要在 §1.4 第 2 条写明；还要修 R-M3 的示例 |
 
-**裁定（2026-11-03）：选 A**，已记入 [P-22](../design/specs/proposal/checker_fail_closed_soundness_proposal.md) §4 第 3 项。实施线同批落地：
+**裁定（2026-11-03）：选 A**，已记入 [P-22](../design/archive/v0.2-working-specs/proposals/checker_fail_closed_soundness_proposal.md) §4 第 3 项。实施线同批落地：
 
 1. `checkIndexExpr` 和区间端点改用 `compat(isize, 值类型)`，不按名字比较；
 2. core/01 §1 的“其他整型须显式 `.as<isize>()`”改为“无符号整型须显式转换，其余按 §1.4 第 2 条兼容”，并写明 `i64` 在 32 位目标上不兼容；

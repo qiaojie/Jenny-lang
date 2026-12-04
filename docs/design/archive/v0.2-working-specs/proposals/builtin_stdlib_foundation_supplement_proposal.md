@@ -1,15 +1,16 @@
 # P-37：面向标准库自举的内建底座（`library/builtin/`）补缺、可变切片别名冻结收口与 UTF-8 字节真值对齐提案
 
 - **编号：** P-37
+> **状态（2026-12-04 归档核对）**：**全案已落地并验收**：`Builtin-Prep-1`～`3` 均已验收合入（末片[验收报告](../../../../tests/2026-12-03_builtin_prep_3_acceptance_rework.md)）。下面各行是此前的状态记录。
 > **状态（2026-12-03 实施完成）**：全部切片（`Builtin-Prep-1` / `Builtin-Prep-2` / `Builtin-Prep-3`）已落地，实施单 `T-20261202-builtin-prep-3` 自检通过，待独立验收。 → **已验收（报告 2026-12-03_builtin_prep_3_acceptance_rework.md）**
 - **状态：** **已拍板（`v2` + [附录 D](#附录-d用户拍板结论2026-12-02)，2026-12-02：初审见[附录 A](#附录-a独立红队评审报告2026-12-02)，修订对账见[附录 B](#附录-bv2-修订逐项对账表2026-12-02)，定点复核见[附录 C](#附录-c独立红队-v2-定点复核结论2026-12-02)；`P37-Q1`～`Q9` 全部拍板定案，待按 `Builtin-Prep-1`～`3` 分步落地）**
-- **级别：** A 级内建真值源与 L0 安全边界补缺变更（一次性覆盖 [`builtin_gaps.md`](../../../ledger/builtin_gaps.md) `BG1`～`BG6` 全部标准库 Phase 1 前置缺口，并同批关闭 [`compiler.md`](../../../ledger/compiler.md) 挂账 [`D170`](../../../ledger/compiler.md#d170) 及实测检出的 L0 健全性缺陷 [`D335`](../../../ledger/compiler.md#d335)、[`D337`](../../../ledger/compiler.md#d337)、[`D338`](../../../ledger/compiler.md#d338) 与 `jrt` 写回缺陷 [`D336`](../../../ledger/compiler.md#d336)）
-- **来源：** 2026-12-01～12-02 标准库前置清障与内建真值清点（对接 [`P-36`](./stdlib_architecture_and_rust_parity_proposal.md) 与 [`2026-11-28_phase1_std_construction_plan.md`](../../../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 `Phase 1.1`）
+- **级别：** A 级内建真值源与 L0 安全边界补缺变更（一次性覆盖 [`builtin_gaps.md`](../../../../ledger/builtin_gaps.md) `BG1`～`BG6` 全部标准库 Phase 1 前置缺口，并同批关闭 [`compiler.md`](../../../../ledger/compiler.md) 挂账 [`D170`](../../../../ledger/compiler.md#d170) 及实测检出的 L0 健全性缺陷 [`D335`](../../../../ledger/compiler.md#d335)、[`D337`](../../../../ledger/compiler.md#d337)、[`D338`](../../../../ledger/compiler.md#d338) 与 `jrt` 写回缺陷 [`D336`](../../../../ledger/compiler.md#d336)）
+- **来源：** 2026-12-01～12-02 标准库前置清障与内建真值清点（对接 [`P-36`](../../../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 与 [`2026-11-28_phase1_std_construction_plan.md`](../../../../plan/2026-11-28_phase1_std_construction_plan.md) §3.2 `Phase 1.1`）
 - **协同与承接关系：**
-  - 作为 [`P-36`（标准库四层架构、Rust/C++ 平滑迁移总则与 `jenny query`）](./stdlib_architecture_and_rust_parity_proposal.md) 的前置底座配套提案（`BG7` 系统能力宿主桥接归入 Phase 2 独立提案，不入本案）；
+  - 作为 [`P-36`（标准库四层架构、Rust/C++ 平滑迁移总则与 `jenny query`）](../../../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 的前置底座配套提案（`BG7` 系统能力宿主桥接归入 Phase 2 独立提案，不入本案）；
   - 严格对齐 `P-17`（全语言尺寸/下标/位计数统一有符号 `isize`）、`P-31`（`library/builtin/*.jni` 手改单一真值源与 `@builtin` 封闭 Schema）、`P-33`（`NonView` / `ArenaStorable` 自动标记）与 `P-35`（无品牌 Arena 胖指针）；
   - 全面收口 `D233`（`Q1 = A` 可变切片 `Origin` 可写性规则）及单点切片下标在子视图、模式/位置借用绑定、栈 `dyn` 擦除与复合包裹下的元素级冻结盲区（`D335` + `D337`）。
-- **拍板前：** 不修改任何现行规范卷（`core/`、`surface/`、`next/`）、`library/builtin/*.jni` 真值源、编译器或回归语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
+- **拍板前：** 不修改任何现行规范卷（`core/`、`surface/`、`next/`）、`library/builtin/*.jni` 真值源、编译器或回归语料（[规范变更 SOP](../../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
 
 ---
 
@@ -17,28 +18,28 @@
 
 ### 1.1 阻塞纯 Jenny 标准库自举的六项底座缺口与四项实测新检出缺陷
 
-在按 [`P-36`](./stdlib_architecture_and_rust_parity_proposal.md) 启动 `library/std/` Wave 1A（25 个纯计算与安全容器子单元）之前，对 `library/builtin/{vec, scalars, string, slots, arena}.jni`、`compiler/src/sema/builtin_sync.ts`、`compiler/src/verify/{decl_check, ownership_checker}.ts` 与 `compiler/runtime/jrt.ts` 的逐行审计及两轮实测探针表明，现行底座存在以下必须先行清零的阻塞点：
+在按 [`P-36`](../../../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) 启动 `library/std/` Wave 1A（25 个纯计算与安全容器子单元）之前，对 `library/builtin/{vec, scalars, string, slots, arena}.jni`、`compiler/src/sema/builtin_sync.ts`、`compiler/src/verify/{decl_check, ownership_checker}.ts` 与 `compiler/runtime/jrt.ts` 的逐行审计及两轮实测探针表明，现行底座存在以下必须先行清零的阻塞点：
 
 1. **序列原地交换死锁、可写切片出借摩擦与切片元素级悬垂漏洞族（`BG1` + `D335` + `D336` + `D337`）**：
    - **同根双 `mut` 死锁**：`std.mem.swap(mut seq[i], mut seq[j])` 因同一调用两次可变借用根 `seq` 触发 `E0106`；而当 `T: UniqueMove`（如 `Vec<heap Task>`、`Vec<Vec<u8>>`）时，`val tmp = seq[i]` 触发 `E0211`，导致纯 Jenny 代码**无法在不搬空整个容器的前提下原地交换任意两个元素**（阻塞 `std.slice.{sort, reverse, rotate}`、`BinaryHeap` 与 `rand.shuffle`）；
    - **可写切片出借摩擦**：对 `var v: Vec<i64>` 直接写 `sort(mut v.as_slice())` 报 `E0106`（探针 `p1e`），缺少与只读 `as_slice(self)` 对称的可写借出入口 `as_mut_slice(mut self) -> []T`；
-   - **🔴 L0 健全性悬垂漏洞族（[`D335`](../../../ledger/compiler.md#d335) + [`D337`](../../../ledger/compiler.md#d337)，探针 `p1g`/`p1k` 与红队探针 `r01`～`r04`）**：
+   - **🔴 L0 健全性悬垂漏洞族（[`D335`](../../../../ledger/compiler.md#d335) + [`D337`](../../../../ledger/compiler.md#d337)，探针 `p1g`/`p1k` 与红队探针 `r01`～`r04`）**：
      - 经可变切片绑定 `var s: []Vec<i64>` 写入元素或 `f(mut s)` 时，检查器仅查了 `Origin(s)` 各根是否声明为 `var`/`mut`，漏查源根上的活跃元素子视图冻结（`p1g`/`p1k` 零诊断放行，运行期触发 `violation [STALE_REF]`）；
      - 红队评审进一步检出（`D337`）：单点切片下标 `r[0]` 派生的模式/位置借用绑定（`if r[0] is Hold(v)`、`val item = r[0]`，尤其内联临时切片 `outer.as_slice()[0]` 因过滤 `"temp"` 竟得空锁 `{}`！）、栈 `dyn` 擦除（`val d: dyn Peek = r[0]`）、结构体/元组包裹切片（`h.s[0].as_slice()`）及闭包捕获初值（`fn[ev = r[0].as_slice()]()`）均漏将 `Origin(sliceExpr)` 纳入元素级冻结，在零 `@safe` 下触发 `[UAF]` / `[STALE_REF]` / 变体类型混淆；
-   - **🟡 `jrt` 定长数组切片写回丢失（[`D336`](../../../ledger/compiler.md#d336)，探针 `p1a` / `p1d`）**：`jrt.ts:3882`（`demote`）为 `[N]T.as_slice()` 与 `a[i..j]` 新建了脱钩快照 `Cell`，导致原地切片算法作用在 `[N]T` 上时修改全部静默丢失。
+   - **🟡 `jrt` 定长数组切片写回丢失（[`D336`](../../../../ledger/compiler.md#d336)，探针 `p1a` / `p1d`）**：`jrt.ts:3882`（`demote`）为 `[N]T.as_slice()` 与 `a[i..j]` 新建了脱钩快照 `Cell`，导致原地切片算法作用在 `[N]T` 上时修改全部静默丢失。
 2. **字符串族缺只读 UTF-8 字节视图与字节构造，且 `jrt` 字符串长度与 `for` 迭代尚未对齐 UTF-8 字节模型（`BG2` + `D170`）**：
    - `str`、`String`、`literal` 无 `as_bytes(self) -> []u8`、`byte_at(self, i: isize) -> u8`、`is_char_boundary(self, i: isize) -> bool`；`String` 无 `from_utf8` / `from_utf8_lossy`；`char` 无 `from_u32` / `len_utf8` / `encode_utf8`；
-   - 既有挂账 [`D170`](../../../ledger/compiler.md#d170)（`jrt` 中 `"éa".len()` 误返标量数 `2` 而非 UTF-8 字节数 `3`）必须同批修复，且须同步改造 `gen.ts:3199` `forStmt` 对字符串 `iterate` 的降级（避免 `rt.len(s)` 改为字节数后与码点索引 `rt.index(s, i)` 错位越界）。
+   - 既有挂账 [`D170`](../../../../ledger/compiler.md#d170)（`jrt` 中 `"éa".len()` 误返标量数 `2` 而非 UTF-8 字节数 `3`）必须同批修复，且须同步改造 `gen.ts:3199` `forStmt` 对字符串 `iterate` 的降级（避免 `rt.len(s)` 改为字节数后与码点索引 `rt.index(s, i)` 错位越界）。
 3. **`SlotBuf<T>` 缺定点写入、已占用槽读写下标与槽间置换（`BG3` + 联动 `P-36` `HashMap.modify`）**：
    - `slots.jni` 仅有顺序找首个空槽的 `put` 和破坏性移出的 `take(mut self, idx)`，无定点写入 `set(mut self, idx: isize, own item: T) -> T?`、无已占用槽下标访问 `sb[idx]`（探针 `p4` 报 `E0339`）、无含空槽 $O(1)$ 交换 `swap_slots`；
    - 红队评审交叉验证（`P-36 B3` / `P-37 M3`，探针 `r10`）表明：若 `SlotBuf<T>` 不开放已占用槽的原地可变位置访问（`index_mut_place`），`HashMap.modify` 被迫先 `take` 再 `set`，一旦闭包 `f` 抛可恢复故障就会丢失元素并破坏开放寻址探测链！而将 `index_place` 与 `index_mut_place` 统一限定于**已占用槽位**（越界或命中空槽均抛 `INDEX_OUT_OF_BOUNDS`）既恒定保持 `len` 与占用位图不变，又完美打通零搬移、故障安全的原地 `mut` 借用。
 4. **标量位指令 / 安全绝对值、浮点 IEEE 754 数学原语、Arena 子切片真值与内建方法泛型约束漏检（`BG4`、`BG5`、`BG6` + `D338`）**：
    - 补齐整数位指令与安全 `abs`（`BG4`）、`f32`/`f64` 纯确定性数学原语（`BG5`，并修正 `jrt.ts` 预埋 `round`/`min`/`max`/`clamp` 的 IEEE 754 偏差）、`arena.jni` `slice_range` 真值声明与 `Vec<T: NonView + Clone>.extend_from_slice`（`BG6`）；
-   - 同批修复红队检出的 [`D338`](../../../ledger/compiler.md#d338)：`decl_check` 当前对 `BUILTIN_METHODS` 调用从不检查 `BuiltinSig.typeParamBounds`（会导致 `Vec<heap i64>.extend_from_slice` 零诊断漏放），且对只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place`。
+   - 同批修复红队检出的 [`D338`](../../../../ledger/compiler.md#d338)：`decl_check` 当前对 `BUILTIN_METHODS` 调用从不检查 `BuiltinSig.typeParamBounds`（会导致 `Vec<heap i64>.extend_from_slice` 零诊断漏放），且对只读 `@operator("[]")` 作 `f(mut s[0])` 漏检 `index_mut_place`。
 
 ### 1.2 基线探针与红队对抗探针实测汇总
 
-10 份基线探针存档于 [`docs/tests/2026-12-02_p37_builtin_probes/`](../../../tests/2026-12-02_p37_builtin_probes/README.md)，10 份红队对抗探针存档于 [`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../../../tests/2026-12-02_p36_p37_review_probes/README.md)：
+10 份基线探针存档于 [`docs/tests/2026-12-02_p37_builtin_probes/`](../../../../tests/2026-12-02_p37_builtin_probes/README.md)，10 份红队对抗探针存档于 [`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../../../../tests/2026-12-02_p36_p37_review_probes/README.md)：
 
 | 探针文件 | 探针构造要点 | 现行 `check` | 现行 `run` | 揭示的精确事实 |
 | :--- | :--- | :---: | :---: | :--- |
@@ -112,7 +113,7 @@ impl<T, const N: isize> Array<T, N> {
 
 1. **`as_bytes(self)` 只读标记 `!ro` 与 `as_slice(self)` 宿主可变权限跟随（2026-12-02 `P37-Q1 = 1A` 拍板定案）**：
    - `String`/`str`/`literal.as_bytes(self) -> []u8` 产出的来源令牌恒带只读后缀 **`!ro`**（`Static` 天然只读），任何经该切片写入或作 `mut` 出借均被 `checkOriginWritable` 静态报 **`E0106`** 拦截；
-   - 对 `Vec<T>.as_slice(self)` 与 `[N]T.as_slice(self)`：**维持已拍板 `D233`（`Q1 = A`）规则不打 `!ro`**——局部绑定 `var s = v.as_slice()` 的元素可写性自动跟随宿主 `Origin(v)` 的可变权限（保活 35 号语料 `E0106-P3/P8/P9/P10/P12/P13`），只读宿主 `val v` 仍由 `checkOriginWritable` 静态报 `E0106`；新增 `as_mut_slice(mut self) -> []T` 专解内联可变传参 `sort(mut v.as_mut_slice())` 并贴合 Rust 命名直觉（当用户误写 `f(mut v.as_slice())` 时，`E0106` `fixRecipe` 定向提示改写 `f(mut v.as_mut_slice())`；并登记观察项 [`AF1`](../../../ledger/ai_friction.md#af1) 在 `Orch-Std-4` 与 `Wave 1A` 实跑观察是否存在先验摩擦）；
+   - 对 `Vec<T>.as_slice(self)` 与 `[N]T.as_slice(self)`：**维持已拍板 `D233`（`Q1 = A`）规则不打 `!ro`**——局部绑定 `var s = v.as_slice()` 的元素可写性自动跟随宿主 `Origin(v)` 的可变权限（保活 35 号语料 `E0106-P3/P8/P9/P10/P12/P13`），只读宿主 `val v` 仍由 `checkOriginWritable` 静态报 `E0106`；新增 `as_mut_slice(mut self) -> []T` 专解内联可变传参 `sort(mut v.as_mut_slice())` 并贴合 Rust 命名直觉（当用户误写 `f(mut v.as_slice())` 时，`E0106` `fixRecipe` 定向提示改写 `f(mut v.as_mut_slice())`；并登记观察项 [`AF1`](../../../../ledger/ai_friction.md#af1) 在 `Orch-Std-4` 与 `Wave 1A` 实跑观察是否存在先验摩擦）；
    - 当局部绑定 `var s = v.as_mut_slice()` 求值完成后，`mut self` 在调用点的瞬时独占检查结束，在 `s` 的词法存活期 $\text{Live}(s)$ 内宿主 `v` 处于标准 **`FrozenByView(s)`**（禁止修改/清空/移动 `v`，允许只读观察 `v.len()`；已同步修正 `BG1` 台账措辞）。
 2. **完备的单点切片下标穿透与可传递 `elemFrozen` 法则（闭环评审 `B1` 全部路径 `r01`～`r04`）**：
    - **产生条件**：凡经过**任意脱壳后类型为切片 `[]T` 的表达式 `sliceExpr`（含标识符 `r`、字段/元组投影 `h.s` / `t.p0`、方法调用临时值 `outer.as_slice()`、守卫投影 `g.v.as_slice()`）的单点下标 `sliceExpr[idx]`**（不含区间子切片 `sliceExpr[a..b]`），形成以下**任一**借用载体时：
@@ -255,7 +256,7 @@ impl<T: NonView> SlotBuf<T> {
   2. **已占用槽位的 `index_place` 与 `index_mut_place`（推荐方案 `P37-Q3`/`Q8 = A`）**：
      - 读写下标 `sb[i]`、`sb[i] = item`、`f(mut sb[i].val)` **统一要求 `0 <= i < self.cap() && self.is_occupied(i)`**，越界或命中未占用空槽一律触发可恢复级故障 **`INDEX_OUT_OF_BOUNDS`**；
      - 因为 `index_mut_place` 仅允许操作**已占用槽位**，原位覆写（按 `core/02 §3.1.7` 先写新值后析构旧值，`drops = "T"`）或原地 `mut` 借用内部字段 **`100%` 不改变占用位图与 `self.len()`**，同时让 `P-36` 的 `HashMap.modify` 与 `VecDeque.modify_at` 直接写 `f(mut self.slots[idx].value)` 实现零搬移与可恢复故障下的探测链完整守恒！
-     - 同批修复 [`D338`](../../../ledger/compiler.md#d338) 后半：在 `decl_check` 中对仅实现只读下标（无 `index_mut_place` / `@operator("[]=")`）的类型拦截 `f(mut x[i])`、`x[i].mut_method()` 与 `x[i].field = v`（报 `E0339` / `E0106`），并同步接通 `SlotBuf` 在 `call_sig.ts`（`lvalueType`/`elemOf`）、`gen.ts`（`lvaluePath`）与 `jrt.ts`（`elemLoc`/`uindexAt`）的位置链路。
+     - 同批修复 [`D338`](../../../../ledger/compiler.md#d338) 后半：在 `decl_check` 中对仅实现只读下标（无 `index_mut_place` / `@operator("[]=")`）的类型拦截 `f(mut x[i])`、`x[i].mut_method()` 与 `x[i].field = v`（报 `E0339` / `E0106`），并同步接通 `SlotBuf` 在 `call_sig.ts`（`lvalueType`/`elemOf`）、`gen.ts`（`lvaluePath`）与 `jrt.ts`（`elemLoc`/`uindexAt`）的位置链路。
 
 ---
 
@@ -372,7 +373,7 @@ impl<T: NonView + Clone> Vec<T> {
 }
 ```
 
-- **闭环评审 `B3`（[`D338`](../../../ledger/compiler.md#d338) 内建泛型约束通用检查与异常回滚）**：
+- **闭环评审 `B3`（[`D338`](../../../../ledger/compiler.md#d338) 内建泛型约束通用检查与异常回滚）**：
   1. 在 `decl_check`（`call_sig.ts` / `check.ts` 内建实例方法与关联函数调用统一入口）遍历 `BuiltinSig.typeParamBounds`，将宿主类型实参与方法类型实参代入后逐项执行 `satisfiesTrait` 校验，不满足一律报 **`E0515_TRAIT_BOUND_UNSATISFIED`**（拦截 `Vec<heap i64>.extend_from_slice`，并顺手收口 `Range<T>.iterate` 的 `ForStmt` 硬编码补丁）；
   2. `gen.ts` 与 `jrt.ts` 执行 `extend_from_slice` 时对每个元素走完整 `valClone`（含用户泛型结构体 `Clone.clone` 字典分派），若第 $k$ 个元素的自定义 `clone` 发生可恢复级故障，先按逆序析构本次已克隆的 $0..k-1$ 临时元素、保持原 `Vec` 长度与已有元素完好无损再传播故障。
 
@@ -398,7 +399,7 @@ impl<T: NonView + Clone> Vec<T> {
 
 | 类别 | 触点文件 / 目录 | 变更内容说明 |
 | :--- | :--- | :--- |
-| **规范卷** | [`core/01_types.md`](../core/01_types.md) §1.3 / §2 / §3<br>[`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §4.3<br>[`core/03_views_and_origin.md`](../core/03_views_and_origin.md) §3.2 / §3.3<br>[`surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §2–§4<br>[`next/09_attributes_registry.md`](../next/09_attributes_registry.md)<br>[`next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 1. `core/01`：补记整数位操作/安全绝对值、浮点数学原语、`char` UTF-8 编解码与 ASCII 谓词、字符串 `as_bytes`/`from_utf8` 与 5 个高频查询方法；<br>2. **`core/02 §4.3` & `core/03 §3.2/§3.3`**：写入单点切片下标 `Origin` 穿透与 `elemFrozen` 双向冻结规则（`D335`/`D337`）、`as_mut_slice` 穿透及 `as_bytes` `!ro` 规则；<br>3. `surface/03` & `next/09`：同步容器新增方法与 `@builtin` `ret_view = "static" \| "none"`；经 `builtin-sync` 更新 `next/10`。 |
+| **规范卷** | [`core/01_types.md`](../specs/core/01_types.md) §1.3 / §2 / §3<br>[`core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md) §4.3<br>[`core/03_views_and_origin.md`](../specs/core/03_views_and_origin.md) §3.2 / §3.3<br>[`surface/03_stdlib_surface.md`](../specs/surface/03_stdlib_surface.md) §2–§4<br>[`next/09_attributes_registry.md`](../specs/next/09_attributes_registry.md)<br>[`next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md) | 1. `core/01`：补记整数位操作/安全绝对值、浮点数学原语、`char` UTF-8 编解码与 ASCII 谓词、字符串 `as_bytes`/`from_utf8` 与 5 个高频查询方法；<br>2. **`core/02 §4.3` & `core/03 §3.2/§3.3`**：写入单点切片下标 `Origin` 穿透与 `elemFrozen` 双向冻结规则（`D335`/`D337`）、`as_mut_slice` 穿透及 `as_bytes` `!ro` 规则；<br>3. `surface/03` & `next/09`：同步容器新增方法与 `@builtin` `ret_view = "static" \| "none"`；经 `builtin-sync` 更新 `next/10`。 |
 | **内建真值源** | `library/builtin/{string, scalars, slots, vec, arena}.jni` | 手改补入 §3.1～§3.6 声明与方法文档表，运行 `node compiler/src/jenny.ts builtin-sync`。 |
 | **前置条件与同步管线** | `compiler/src/frontend/rd_parser.ts`<br>`compiler/src/core/builtin_precond_hosts.ts`<br>`compiler/src/sema/{builtin_sync, builtin_index}.ts`<br>`compiler/src/sema/builtins*.gen.ts` | 1. 放开 `builtin_fn` `ret_view = "static"` 与 `slice_range` `ret_view = "none"`；<br>2. 在 `builtin_precond_hosts.ts` 与 `jrt.ts` `builtinHostOf` 补齐标量宿主映射，在 `builtinPreconditionEntries` 扩充新 `requires` 形态分类（`INDEX_OUT_OF_BOUNDS` vs `CONTRACT_VIOLATION`）；<br>3. 在 `builtin_sync.ts` / `builtin_index.ts` 为 `isize.unsigned_abs` 补齐 `u64/u32 -> usize` 伴随目标别名映射。 |
 | **静态检查器与代码生成** | `compiler/src/verify/decl_check/{call_sig, check, member_access}.ts`<br>`compiler/src/verify/ownership_checker.ts`<br>`compiler/src/backend/js/gen.ts` | 1. `decl_check`：通用校验 `BuiltinSig.typeParamBounds`（关 `D338` 前半），补齐 `mut` 下标位置的 `index_mut_place` 检查（关 `D338` 后半），接通 `SlotBuf` `lvalueType`/`elemOf`；<br>2. `ownership_checker.ts`：落地 `elemFrozen` 全路径穿透（关 `D335`/`D337`）、`rootPath` 穿透 `as_mut_slice()`、`as_bytes` `!ro` 标记及 `mut v.as_slice()` → `as_mut_slice()` `fixRecipe`（`AF1`）；<br>3. `gen.ts`：修正 `:3199` `forStmt` 字符串 UTF-8 迭代降级，接通 `SlotBuf` `lvaluePath` 与 `extend_from_slice` 字典克隆。 |
@@ -420,7 +421,7 @@ impl<T: NonView + Clone> Vec<T> {
 
 ---
 
-## 7. 回测反查（对齐 [`regression_catalog.md`](../tests/regression_catalog.md) §2）
+## 7. 回测反查（对齐 [`regression_catalog.md`](../../../specs/tests/regression_catalog.md) §2）
 
 - 触及内建蓝图、下标边界与 UTF-8 编码不变式（`core/01 §1–§3`, `next/10`）：回测公理 **`A1`、`A4`、`A8`、`A12`**，必跑套件 **`E9`、`E14`、`E16`、`E25`、`E26`**；
 - 触及借用绑定与切片元素级冻结（`core/02 §3.1/§3.5/§4.3`, `core/03 §2/§3.2/§3.3`）：回测公理 **`A3`、`A4`、`A5`、`A6`、`A12`**，必跑套件 **`E14`、`E16`（`E0106`/`E0202`/`E0207`）、`E27`、`E28`、`E32`、`E33`**，复跑 `D233` 留出探针集（`H01`～`H21`）与本提案对抗探针集（`r01`～`r07`）；
@@ -446,8 +447,8 @@ impl<T: NonView + Clone> Vec<T> {
 
 ## 附录 A：独立红队评审报告（2026-12-02）
 
-- **评审对象**：`P-37 v1`（提交 `63bfac16`）、归档探针 [`docs/tests/2026-12-02_p37_builtin_probes/`](../../../tests/2026-12-02_p37_builtin_probes/README.md)（10 项）、关联台账 `BG1`～`BG6` 与 `D170`/`D335`/`D336`。
-- **红队对抗探针归档**：[`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../../../tests/2026-12-02_p36_p37_review_probes/README.md)（`r01a`～`r07` 及进程内/全仓扫描探针 `R-08`～`R-10`）。
+- **评审对象**：`P-37 v1`（提交 `63bfac16`）、归档探针 [`docs/tests/2026-12-02_p37_builtin_probes/`](../../../../tests/2026-12-02_p37_builtin_probes/README.md)（10 项）、关联台账 `BG1`～`BG6` 与 `D170`/`D335`/`D336`。
+- **红队对抗探针归档**：[`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../../../../tests/2026-12-02_p36_p37_review_probes/README.md)（`r01a`～`r07` 及进程内/全仓扫描探针 `R-08`～`R-10`）。
 - **初审结论**：检出 **4 项 Blocker、4 项 Major、3 项 Minor**，要求补齐闭环并增补 `P37-Q7`～`Q9` 后拍板。
 
 ### A.1 基线探针复测与技术断言核对摘要
@@ -461,9 +462,9 @@ impl<T: NonView + Clone> Vec<T> {
 
 ### A.2 分级问题清单（`B1`～`B4` / `M1`～`M4` / `m1`～`m3`）
 
-- **`[B1]` `D335` 方案漏掉单点切片下标在 `hostLockTokens`、`erasedOrigin`、复合包裹、闭包捕获初值与守卫穿透上的 `Origin` 合并及 L0 规范同步**：对抗探针 `r01a`、`r01b`（含内联临时切片 `outer.as_slice()[0]` 得空锁 `{}`）、`r01c`、`r02`、`r03`、`r04` 全部 `check` 0 诊断过检并在 `run` 触发 `[UAF]` / `[STALE_REF]` / `illtyped`（已登记 [`D337`](../../../ledger/compiler.md#d337)）。
+- **`[B1]` `D335` 方案漏掉单点切片下标在 `hostLockTokens`、`erasedOrigin`、复合包裹、闭包捕获初值与守卫穿透上的 `Origin` 合并及 L0 规范同步**：对抗探针 `r01a`、`r01b`（含内联临时切片 `outer.as_slice()[0]` 得空锁 `{}`）、`r01c`、`r02`、`r03`、`r04` 全部 `check` 0 诊断过检并在 `run` 触发 `[UAF]` / `[STALE_REF]` / `illtyped`（已登记 [`D337`](../../../../ledger/compiler.md#d337)）。
 - **`[B2]` 内联 `mut v.as_mut_slice()` 仅改 `placeWriteError` 击穿 `callReserve` 别名预订与 `applyCallAbsorb`**：必须在 `rootPath` 层统一穿透映射为 `{ ...rootPath(recv), indexed: true }`。
-- **`[B3]` 条件固有块 `impl<T: NonView + Clone> Vec<T>` 在 `decl_check` 漏检 `+ Clone` 约束**：进程内探针 `R-09a` 实测 `Vec<UniqueNoClone>.extend_from_slice` 0 诊断放行（已登记 [`D338`](../../../ledger/compiler.md#d338)），须补齐 `BuiltinSig.typeParamBounds` 通用检查与 `valClone` 异常回滚。
+- **`[B3]` 条件固有块 `impl<T: NonView + Clone> Vec<T>` 在 `decl_check` 漏检 `+ Clone` 约束**：进程内探针 `R-09a` 实测 `Vec<UniqueNoClone>.extend_from_slice` 0 诊断放行（已登记 [`D338`](../../../../ledger/compiler.md#d338)），须补齐 `BuiltinSig.typeParamBounds` 通用检查与 `valClone` 异常回滚。
 - **`[B4]` 内建前置条件管线阻断、`jrt` 预埋标量偏差与 `D170` 字符串 `for` 降级冲突**：须扩充 `builtin_precond_hosts.ts` 与 `builtinPreconditionEntries`、增加 `SlotBuf` 容量前置查询、修正 `jrt.ts` `round`/`min`/`max`/`clamp`（`!(lo <= hi)` 拦截 `NaN` 抛 `CONTRACT_VIOLATION`），并同步修正 `gen.ts:3199` 字符串 `for` 循环解码步进。（注：初审报告中关于 `count_ones -> u32` 与 `s.bytes()/s.chars()` 的附带提示经核对：`v1` 原稿本已声明 `count_ones -> isize` 且未增设 `bytes()/chars()` `iter fn`，但 `for ch in "中"` 的 `gen.ts` 降级冲突完全属实。）
 - **`[M1]`** 明确局部绑定 `var s = v.as_mut_slice()` 期宿主为 `FrozenByView`（同步修正 `BG1` 台账措辞），建议为只读 `as_slice(self)` 增加 `!ro` 标记。
 - **`[M2]`** 补列 `isize.unsigned_abs()` 返回 `usize` vs `u64` 的目标别名映射设计并提请裁定（`P37-Q7`）。
@@ -477,9 +478,9 @@ impl<T: NonView + Clone> Vec<T> {
 
 | 评审项 | 级别 | `v2` 处理结论与落位章节 |
 | :---: | :---: | :--- |
-| **`B1`** | Blocker | **已全量采纳闭环**：新登台账 [`D337`](../../../ledger/compiler.md#d337)，在 §3.1.2 第 2 条建立穿过任意 `sliceExpr[idx]` 的四类载体 `Origin` 合并与可传递 `elemFrozen` 双向拦截法则，并将 `core/02 §4.3`、`core/03 §3.2/§3.3` 列入 §5 必改规范卷。 |
+| **`B1`** | Blocker | **已全量采纳闭环**：新登台账 [`D337`](../../../../ledger/compiler.md#d337)，在 §3.1.2 第 2 条建立穿过任意 `sliceExpr[idx]` 的四类载体 `Origin` 合并与可传递 `elemFrozen` 双向拦截法则，并将 `core/02 §4.3`、`core/03 §3.2/§3.3` 列入 §5 必改规范卷。 |
 | **`B2`** | Blocker | **已全量采纳闭环**：§3.1.2 第 3 条与 §5 改为在 `ownership_checker.ts` `rootPath(e)` 统一穿透 `recv.as_mut_slice()`，锁死同调用双可变与读写冲突。 |
-| **`B3`** | Blocker | **已全量采纳闭环**：新登台账 [`D338`](../../../ledger/compiler.md#d338)，在 §3.6 与 §5/§6 `Builtin-Prep-1` 强制 `decl_check` 通用校验 `BuiltinSig.typeParamBounds` 并要求 `extend_from_slice` 异常回滚。 |
+| **`B3`** | Blocker | **已全量采纳闭环**：新登台账 [`D338`](../../../../ledger/compiler.md#d338)，在 §3.6 与 §5/§6 `Builtin-Prep-1` 强制 `decl_check` 通用校验 `BuiltinSig.typeParamBounds` 并要求 `extend_from_slice` 异常回滚。 |
 | **`B4`** | Blocker | **已全量采纳闭环**：`rotate_left/right` 采纳 `n: u32`（§3.4 / `P37-Q9`）；§3.5 与 §5 补齐 `builtin_precond_hosts` / `builtinPreconditionEntries` / `SlotBuf` 容量前置查询、修正 `jrt.ts` `round`/`min`/`max`/`clamp`(`CONTRACT_VIOLATION`)；§3.2 与 §5/§6 `Builtin-Prep-2` 补入 `gen.ts:3199` 字符串 `for` 迭代与 `ArenaStr.len` 触点。 |
 | **`M1`** | Major | **已采纳**：§3.1.2 第 1 条写明 `var s = v.as_mut_slice()` 期宿主为 `FrozenByView`，推荐 `as_slice(self)` 附加 `!ro`（纳入 `P37-Q1`），同步修正 `builtin_gaps.md` `BG1`。 |
 | **`M2`** | Major | **已采纳**：§3.4 第 3 条写明扩展 `builtin_sync`/`builtin_index` `target_alias` 将 `isize.unsigned_abs` 返回类型映射为 `usize`，并增补待裁定项 `P37-Q7`。 |
@@ -491,7 +492,7 @@ impl<T: NonView + Clone> Vec<T> {
 
 ## 附录 C：独立红队 `v2` 定点复核结论（2026-12-02）
 
-- **复核对象**：`P-37 v2` 全文（§1～§8、附录 A/B）、[`compiler.md`](../../../ledger/compiler.md) 新登条目 [`D337`](../../../ledger/compiler.md#d337) / [`D338`](../../../ledger/compiler.md#d338)、[`builtin_gaps.md`](../../../ledger/builtin_gaps.md) `BG1` 修订及归档对抗探针集 [`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../../../tests/2026-12-02_p36_p37_review_probes/README.md)。
+- **复核对象**：`P-37 v2` 全文（§1～§8、附录 A/B）、[`compiler.md`](../../../../ledger/compiler.md) 新登条目 [`D337`](../../../../ledger/compiler.md#d337) / [`D338`](../../../../ledger/compiler.md#d338)、[`builtin_gaps.md`](../../../../ledger/builtin_gaps.md) `BG1` 修订及归档对抗探针集 [`docs/tests/2026-12-02_p36_p37_review_probes/p37/`](../../../../tests/2026-12-02_p36_p37_review_probes/README.md)。
 - **复核结论**：🟢 **定点复核通过（初审 `B1`～`B4`、`M1`～`M4`、`m1`～`m3` 全部闭环，零残留阻塞项），准予提交用户拍板（`P37-Q1`～`Q9`）**。
 
 ### C.1 逐项闭环核验摘要
@@ -510,7 +511,7 @@ impl<T: NonView + Clone> Vec<T> {
 ### C.2 面向后续实施切片的两点非阻塞落地提示
 
 1. **`Builtin-Prep-3`（`elemFrozen` 切片侧写关口统一挂接）**：在 `ownership_checker.ts` 实施 §3.1.2 第 2 条切片侧拦截时，应将 `elemFrozen` 校验挂接在统一的 `placeWriteError` / `checkReceiver(..., "mut")` 底层入口上，确保除直接覆写 `s[i] = rhs` 与 `f(mut s[i])` 外，复合赋值 `s[i] += rhs`、元素字段写入 `s[i].field = rhs` 与元素可变方法调用 `s[i].mut_method()` 自动同口径报 `E0202`。
-2. **`Builtin-Prep-2`（`jrt` `StrError` 单一真值源对齐）**：[`jrt.ts`](../../../../compiler/runtime/jrt.ts) 当前对 `StrError` 仍使用历史手写变体表（与 `string.jni` 真值源存在旧名漂移），实施 `StrError.InvalidUtf8` 时建议仿照紧邻的 `ArenaError`，统一改为从 `BUILTIN_ERRORS_ALL` 派生登记。
+2. **`Builtin-Prep-2`（`jrt` `StrError` 单一真值源对齐）**：[`jrt.ts`](../../../../../compiler/runtime/jrt.ts) 当前对 `StrError` 仍使用历史手写变体表（与 `string.jni` 真值源存在旧名漂移），实施 `StrError.InvalidUtf8` 时建议仿照紧邻的 `ArenaError`，统一改为从 `BUILTIN_ERRORS_ALL` 派生登记。
 
 ---
 
@@ -520,7 +521,7 @@ impl<T: NonView + Clone> Vec<T> {
 
 | 裁定项 | 最终拍板结论 |
 | :-: | :--- |
-| **`P37-Q1`** | **选 `1A`（按修正推荐拍板）**：① `Vec<T>` 与 `[N]T` 新增 `as_mut_slice(mut self) -> []T` 并在 `rootPath` 穿透内联 `mut v.as_mut_slice()`；② **`as_slice(self)` 维持 `D233 Q1=A` 跟随宿主 `Origin` 可变权限规则，不打 `!ro` 只读标记**（保活 `E0106-P3/P8/P9/P10/P12/P13`；`String/str.as_bytes()` 恒打 `!ro`），同时将“`as_slice` 跟随宿主可变权限与 `as_mut_slice` 并存是否引发语法摩擦”登记为观察项 [`AF1`](../../../ledger/ai_friction.md#af1) 在 `Orch-Std-4` 与 `Wave 1A` 实跑观察；③ 落地 `elemFrozen` 全路径双向拦截根治 `D335`/`D337`、修复 `D336` `[N]T` 回写与 `.swap`。 |
+| **`P37-Q1`** | **选 `1A`（按修正推荐拍板）**：① `Vec<T>` 与 `[N]T` 新增 `as_mut_slice(mut self) -> []T` 并在 `rootPath` 穿透内联 `mut v.as_mut_slice()`；② **`as_slice(self)` 维持 `D233 Q1=A` 跟随宿主 `Origin` 可变权限规则，不打 `!ro` 只读标记**（保活 `E0106-P3/P8/P9/P10/P12/P13`；`String/str.as_bytes()` 恒打 `!ro`），同时将“`as_slice` 跟随宿主可变权限与 `as_mut_slice` 并存是否引发语法摩擦”登记为观察项 [`AF1`](../../../../ledger/ai_friction.md#af1) 在 `Orch-Std-4` 与 `Wave 1A` 实跑观察；③ 落地 `elemFrozen` 全路径双向拦截根治 `D335`/`D337`、修复 `D336` `[N]T` 回写与 `.swap`。 |
 | **`P37-Q2`** | **按推荐拍板**：落地 UTF-8 只读字节视图 `as_bytes`(`!ro`)/`byte_at`/`is_char_boundary`、`StrError.InvalidUtf8`、`String.from_utf8*`、`char.{from_u32, len_utf8, encode_utf8}`（以及 `P36-Q3 = C` 下沉的 9 个零分配高频方法），同批切换 `jrt`/`arena_rt`/`gen(forStmt)` 关闭 `D170`。 |
 | **`P37-Q3`** | **按推荐拍板**：补齐 `SlotBuf.{set, swap_slots, clear}` 与已占用槽下标访问。 |
 | **`P37-Q4`** | **按推荐拍板**：`count_ones` 等 6 个位计数方法统一返回 `isize`；有符号整数配齐安全 `abs` 四件套。 |

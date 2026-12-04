@@ -9,7 +9,7 @@
 
 ## 1. 交付物
 
-- 提案正文：[`docs/design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md`](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)（`P-35 v1`，A 级语言变更，待独立评审与用户拍板）
+- 提案正文：[`docs/design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md`](../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)（`P-35 v1`，A 级语言变更，待独立评审与用户拍板）
 - 提案总索引：[`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md)（登记 `P-35`，总表 34 → 35 份）
 - 现状实测探针：[`docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`](../../tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs) 与结果归档 [`README.md`](../../tests/2026-11-23_p35_brandless_arena_probes/README.md)
 

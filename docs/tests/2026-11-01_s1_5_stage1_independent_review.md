@@ -61,7 +61,7 @@ S1.3 第二轮验收列出的上述遗留可判为关闭；本轮新 B1 是另�
 
 ### B1（Blocker）：泛型定义处未限制为 Trait Bound 方法，形成类型健全性缺陷
 
-规范：[`next/01` §3](../design/specs/next/01_traits_and_generics.md) 明确规定，泛型类型参数 `T` 在函数内部**仅允许调用其声明的 Trait Bound 方法**，并应在定义处完成静态检查。
+规范：[`next/01` §3](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 明确规定，泛型类型参数 `T` 在函数内部**仅允许调用其声明的 Trait Bound 方法**，并应在定义处完成静态检查。
 
 最小复现：
 
@@ -90,8 +90,8 @@ fn probe() -> i64 {
 
 整体规划 §3.3 要求升格前“未决项清零、纸面推演 0 🔴、跨卷矩阵无 🔬”。当前文本不满足：
 
-- [`next/01` §1.4](../design/specs/next/01_traits_and_generics.md) 仍标注 `E0509` 归宿【待裁定】；
-- [`next/01` 附录 B](../design/specs/next/01_traits_and_generics.md) 仍保留 `E0509` 与“抽象 trait 方法效果上限粒度”两项待裁定。
+- [`next/01` §1.4](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 仍标注 `E0509` 归宿【待裁定】；
+- [`next/01` 附录 B](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 仍保留 `E0509` 与“抽象 trait 方法效果上限粒度”两项待裁定。
 
 对照原推演与现行文本，以下旧问题也仍然实际存在，不能只凭台账长期未更新而视为已关闭：
 
@@ -171,9 +171,9 @@ fn go(x: Item) -> i64 { return x.value }
 | 编号 | 修复内容与落点 | 验证结果 |
 | :--- | :--- | :--- |
 | **B1** | 1. `decl_check.ts` 对泛型类型形参 `T` 的实例方法 `x.m()`、关联函数 `T.f()`、字段访问 `x.field`、一元/二元算符与下标访问按 `T` 的 Trait Bound（含 `Ord => Eq`）执行封闭校验，未绑定一律报 `E0339_UNKNOWN_MEMBER_OR_METHOD`；<br>2. `CoreFn` / `InferEnv` / `ownership_checker.ts` 打通 `typeParamBounds`，对 `T` 上调用 `mut self` / `own self` Trait 方法严格执行 `E0106` / `E0211` / `E0201`；<br>3. `jrt.ts` / `gen.ts` 实装 `JnWitnessDict.allowedMethods` 与 `rt.callBound` / `rt.callBoundStatic`，运行期拦截未绑定方法调用并抛 `TypeConfusion`。 | ✅ `flow_summary_tests.ts` `T37`、`exec_tests.ts` #33 及 `fuzz.ts --seed 29` 全部通过（0 健全性缺陷） |
-| **B2** | 1. 销项台账 5 项（`01/🟠-1` `dyn` 虚调用 effect 传导、`01/🟠-2` 泛型 `boundCalls` 参数化效果摘要、`01/🟠-3` `JnWitnessDict` 见证字典、`01/🟡-1` `heap? dyn` / `gc? dyn` 16B 空位优化、`01/🟡-6` Trait 包 `allow_effects` SemVer Major 重编义务）全部写入 [`next/01`](../design/specs/next/01_traits_and_generics.md)、[`core/01`](../design/specs/core/01_types.md)、[`core/04`](../design/specs/core/04_errors_and_effects.md)、[`surface/02`](../design/specs/surface/02_modules_and_blueprint.md) 并同步编译器实装；<br>2. `E0509` 从 [`next/08`](../design/specs/next/08_diagnostics_registry.md) 现行码移入退役别名表，`E0506`–`E0508` 与 `E0512` 升格为 `现行`；<br>3. 关闭 `next/01` 全部 `【待裁定】` 项，将 `next/01` 页首与 `specs/README.md` 升格为 **`现行`**，更新 `defect_ledger.md` 为 0 留存。 | ✅ `flow_summary_tests.ts` `T37` / `T39`、`diag-check`、`spec_audit.ts`（D5 78 $\rightarrow$ 76）全部通过 |
+| **B2** | 1. 销项台账 5 项（`01/🟠-1` `dyn` 虚调用 effect 传导、`01/🟠-2` 泛型 `boundCalls` 参数化效果摘要、`01/🟠-3` `JnWitnessDict` 见证字典、`01/🟡-1` `heap? dyn` / `gc? dyn` 16B 空位优化、`01/🟡-6` Trait 包 `allow_effects` SemVer Major 重编义务）全部写入 [`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)、[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md)、[`core/04`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`surface/02`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) 并同步编译器实装；<br>2. `E0509` 从 [`next/08`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) 现行码移入退役别名表，`E0506`–`E0508` 与 `E0512` 升格为 `现行`；<br>3. 关闭 `next/01` 全部 `【待裁定】` 项，将 `next/01` 页首与 `specs/README.md` 升格为 **`现行`**，更新 `defect_ledger.md` 为 0 留存。 | ✅ `flow_summary_tests.ts` `T37` / `T39`、`diag-check`、`spec_audit.ts`（D5 78 $\rightarrow$ 76）全部通过 |
 | **M1** | `effect_inferencer.ts` 移除 `FieldExpr` 上对 `ctx.allMethods` 的无差别并入，引入局部 `TypeEnv` 与按接收者静态类型 `methodsByType` 的精确分派。 | ✅ `flow_summary_tests.ts` `T38` 通过（纯字段读取 `c.name` 零 `E0204` 误报） |
-| **Minor 1/2** | 1. [`next/01 §5`](../design/specs/next/01_traits_and_generics.md) 拆分为 `§5.1`（正例块）与 `§5.2`（独立反例块 `E0215`），消去 `next/01` 的 D3 项（D3 6 $\rightarrow$ 5）；<br>2. [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 E5 产生式计数修正为 `134`。 | ✅ `regress.ts`（26/26）与 `regress.ts --catalog`（309/309）全部通过 |
+| **Minor 1/2** | 1. [`next/01 §5`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 拆分为 `§5.1`（正例块）与 `§5.2`（独立反例块 `E0215`），消去 `next/01` 的 D3 项（D3 6 $\rightarrow$ 5）；<br>2. [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 E5 产生式计数修正为 `134`。 | ✅ `regress.ts`（26/26）与 `regress.ts --catalog`（309/309）全部通过 |
 
 - **复验命令全绿**：
   - `node compiler/tools/regress.ts`：**26 / 26 全部通过**（E23/E24 健全性缺陷 `0（内存）/ 0（类型）`）；

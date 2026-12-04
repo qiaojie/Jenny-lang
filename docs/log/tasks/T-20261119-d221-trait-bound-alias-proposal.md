@@ -4,7 +4,7 @@
 - **分支和起点：** 分支 `P32`，初稿起点 `678b1b3b`，`v2` 修订基于 `85314a12`（不触碰 `P31-1` 分支及工作区未跟踪改动 `jenny.code-workspace`）
 - **交接单：** [`T-20261119-d221-trait-bound-alias-proposal`](../../handoff/T-20261119-d221-trait-bound-alias-proposal.md)
 - **产出：**
-  - 提案 [`trait_bound_alias_proposal.md`](../../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32` `v2`，保留附录 B 原文不动，新增附录 C `v2` 修订对账表）；
+  - 提案 [`trait_bound_alias_proposal.md`](../../design/archive/v0.2-working-specs/proposals/trait_bound_alias_proposal.md)（`P-32` `v2`，保留附录 B 原文不动，新增附录 C `v2` 修订对账表）；
   - 提案总表 [`docs/design/specs/proposal/README.md`](../../design/specs/proposal/README.md) 登记并同步 `P-32 v2` 状态；
   - 探针与实测目录 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../tests/2026-11-19_p32_trait_alias_probes/README.md)（共 55 个探针：`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个、`run_probes.mjs`、`results_current.txt`、`README.md`）；
   - 台账 [`2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md) `D221` 更新为“提案 `P-32 v2` 已按附录 B 修订，待验收线定点复核”，并按 M3 新登记一般性规范议题 `D227`。
@@ -75,4 +75,4 @@
 ## 5. 没做 / 交接
 
 - 严格遵守交接单范围：未修改任何现行规范卷、编译器源码、语料、生成物与 `library/`；未讨论用户超 trait（`P-31` #18 已定）；未展开 `dyn A + B` 特征对象组合设计。
-- 请验收线按[附录 C](../../design/specs/proposal/trait_bound_alias_proposal.md#附录-cv2-修订对账表)对 M1～M3、Minor 1～5 与新增 3 个探针（`c08`/`c09`/`c09b`）做定点复核，通过后连同 `D225` 一次呈交用户拍板。
+- 请验收线按[附录 C](../../design/archive/v0.2-working-specs/proposals/trait_bound_alias_proposal.md#附录-cv2-修订对账表)对 M1～M3、Minor 1～5 与新增 3 个探针（`c08`/`c09`/`c09b`）做定点复核，通过后连同 `D225` 一次呈交用户拍板。

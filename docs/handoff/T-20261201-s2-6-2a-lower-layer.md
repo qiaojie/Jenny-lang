@@ -25,7 +25,7 @@
   - §3.3（单一谓词、`GcTypeDesc` 14 种 `kind`、五类复合根宿主矩阵、擦除载体表）。
   - §3.5 第 5 条（要迁入 `gc_guards.ts` 的 11 个函数清单）、§4.5（守卫点位审计报告 schema）。
   - §6 `FC-1`～`FC-7`、§7.1 `S2.6-2a` 行、§7.2 20 格矩阵、§7.3 `M1`/`M2`/`M7`。
-- 规范依据：[`next/03`](../design/specs/next/03_gc_and_managed_heap.md) §3.1（第 1～7 条）、§3.2（复合根宿主）、§7（`trace_fn` / `detach_fn` 合成规则 1～7）、§8.6 第 1 条与第 10 条、§11 第 1 条（GC-16 单一谓词）。
+- 规范依据：[`next/03`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §3.1（第 1～7 条）、§3.2（复合根宿主）、§7（`trace_fn` / `detach_fn` 合成规则 1～7）、§8.6 第 1 条与第 10 条、§11 第 1 条（GC-16 单一谓词）。
 - [`compiler_architecture_guide.md`](../rules/compiler_architecture_guide.md) §1（流水线分层），以及 `S2.6-1` 后 `E43` 对 `backend/lower/**` 的允许导入范围（设计卡 §3.4 表第 1 行）。
 - [实施 SOP](../rules/implementation_sop.md) §4.2（防线清单逐号回填）、§5（回归分档）。
 

@@ -17,9 +17,9 @@
 
 ## 必读
 
-- [next/04](../design/specs/next/04_arena.md) §1.3、§4.1、§4.2、§4.7、§6.1～§6.6（S2.3-0 合入后的现行文字）；next/00 §1.7.1 与附录 A `AnnotatedStmt`；next/01 §1.1、§1.2、§4.1 第 4 条、§4.3；[next/08](../design/specs/next/08_diagnostics_registry.md) `E0323`～`E0325`、`E0327`、`E0328`、`E0329`、`E0331`、`E0515`、`W0204`、`W0306`、`W0307`；next/09 `@safe`；next/10 与 [`library/builtin/arena.jni`](../../library/builtin/arena.jni)
-- [P-33 §9](../design/specs/proposal/owned_and_boxable_marker_traits_proposal.md#9-增补arenastorable-标记特征v22026-11-23-已拍板待随-s23-1-落地)（§9.2～§9.7 全文）与附录 I（A1～A5 拍板）
-- [P-07](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) §3.3.2～§3.3.5、§3.4（含 §3.4.3 白名单、§3.4.4 `W0307`）
+- [next/04](../design/archive/v0.2-working-specs/specs/next/04_arena.md) §1.3、§4.1、§4.2、§4.7、§6.1～§6.6（S2.3-0 合入后的现行文字）；next/00 §1.7.1 与附录 A `AnnotatedStmt`；next/01 §1.1、§1.2、§4.1 第 4 条、§4.3；[next/08](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0323`～`E0325`、`E0327`、`E0328`、`E0329`、`E0331`、`E0515`、`W0204`、`W0306`、`W0307`；next/09 `@safe`；next/10 与 [`library/builtin/arena.jni`](../../library/builtin/arena.jni)
+- [P-33 §9](../design/archive/v0.2-working-specs/proposals/owned_and_boxable_marker_traits_proposal.md#9-增补arenastorable-标记特征v22026-11-23-已拍板待随-s23-1-落地)（§9.2～§9.7 全文）与附录 I（A1～A5 拍板）
+- [P-07](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) §3.3.2～§3.3.5、§3.4（含 §3.4.3 白名单、§3.4.4 `W0307`）
 - S2.3-0 验收报告：[首轮](../tests/2026-11-23_s2_3_0_arena_spec_acceptance.md)、[返工复核](../tests/2026-11-23_s2_3_0_arena_spec_acceptance_rework.md) §6（补充要求）
 - 先例：[`T-20261112-s2-2-1-gate-typing`](./T-20261112-s2-2-1-gate-typing.md) 与其[验收报告](../tests/2026-11-12_s2_2_1_acceptance.md)
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 2、坑 5 与 §5.1 五维探针模板

@@ -154,7 +154,7 @@ K5 回答一个问题：K1–K4（连同其后的 K6、K7、H1、`FiberLocal` �
 
 ### 10.3 对 `K5-F06`（🔴，`J9` / `M-K5-06`：域局部推导事实经擦除载体丢失）的评估与最优解法
 
-* **示例细节勘误**：原 J9 片段中 `async fn task(f: heap fn() -> void)` 的形参 `f` 在离开构造点后，按 [K4 论证稿](../../design/memory/draft/k4_opaque_carrier_draft.md) §3.1/§3.2 与 [02_concurrency_and_fiber.md](../../design/specs/next/02_concurrency_and_fiber.md) §5.1 第 9 行的 `P` 策略，类型层 `Send(f) = false`，跨挂起点时 `<task>_Frame` 会直接判为 `¬Send`；但该漏洞在以下两条合法路径上 **100% 真实可构造**：
+* **示例细节勘误**：原 J9 片段中 `async fn task(f: heap fn() -> void)` 的形参 `f` 在离开构造点后，按 [K4 论证稿](../../design/memory/draft/k4_opaque_carrier_draft.md) §3.1/§3.2 与 [02_concurrency_and_fiber.md](../../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §5.1 第 9 行的 `P` 策略，类型层 `Send(f) = false`，跨挂起点时 `<task>_Frame` 会直接判为 `¬Send`；但该漏洞在以下两条合法路径上 **100% 真实可构造**：
   1. 在 `FiberScope.spawn_parallel` 捕获处直接就地构造 `heap fn` / `heap dyn`（构造点仅检查了捕获环境 `Send`，未检查方法体/闭包体是否含 `AccessDomainLocal`）；
   2. 在 `WorkStealing` 任务内部直接构造并间接调用闭包/擦除载体。
 * **解法权衡（推荐“擦除构造点双向合龙”，反对纯 D 策略与类型级 P 方案）**：

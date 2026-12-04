@@ -7,8 +7,8 @@
 > - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md)（参数三态、显式 `*` 解引用与 `drop` 语句）
 > - [`docs/design/specs/core/05_storage_classes.md`](../specs/core/05_storage_classes.md)（九类存储与两类槽的定义语义卡片）
 > - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../specs/next/02_concurrency_and_fiber.md) ～ [`07_stack_dynamic_alloc.md`](../specs/next/07_stack_dynamic_alloc.md)（各扩展存储域专卷）
-> - [`docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md`](../specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`：`handle(own) T` 唯一主柄与 `handle T` 弱柄分离）
-> - [`docs/design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md`](../specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)（`P-35`：废除 Arena 品牌系统与 `@safe` 运行期校验直访）
+> - [`docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md`](../archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)（`P-20`：`handle(own) T` 唯一主柄与 `handle T` 弱柄分离）
+> - [`docs/design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md`](../archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)（`P-35`：废除 Arena 品牌系统与 `@safe` 运行期校验直访）
 
 ---
 

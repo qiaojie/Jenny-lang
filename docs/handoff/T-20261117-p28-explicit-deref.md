@@ -5,7 +5,7 @@
 - **开工条件：** P-27 单已验收。两单都改 next/00 附录 A 与 next/08，**不并行**；P-27 占用 `W0304`，本单用 `W0305`。
 - **规范变更级别：** A（已拍板）。按[规范变更 SOP](../rules/spec_change_sop.md) §3 第 3～5 步，在一个切片里同批切换规范、生成物、编译器、`jrt`、语料。
 - **依据：**
-  - [P-28](../design/specs/proposal/explicit_deref_place_proposal.md) `v2`：§3（文法与语义矩阵）、§4（诊断）、§5（正反例 `P1`～`P16`、`N1`～`N17`）、§6（落地触点 1～7）、§8（回测反查）；
+  - [P-28](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) `v2`：§3（文法与语义矩阵）、§4（诊断）、§5（正反例 `P1`～`P16`、`N1`～`N17`）、§6（落地触点 1～7）、§8（回测反查）；
   - **附录 C（10 项拍板，正文与附录 C 不一致时以附录 C 为准）**、附录 E.3 / E.5；
   - 台账 `D100`（随本单关闭）；
   - 现状探针 [`2026-11-13_explicit_deref_probes/`](../tests/2026-11-13_explicit_deref_probes/)。
@@ -52,7 +52,7 @@
 - **`R1`：** 丢弃型 `*e`（含语句位置块尾）报 `W0305`，`@safe` 不消警。
 - **`R2`：** 对 `heap` / `borrow` 包着的枚举或结构体匹配内层模式，必须写 `*p`。不写 `*` 的 `if p is W.Wrap(u)` / `match p { … }` 一律拒绝，关闭 `D100`。外层壳自身的模式（`some(q)` / `null`、`dyn` 向下转型）照旧不写 `*`。
 - **`R3`：** `call_it(*p)`（`p: heap fn`）只读借出栈闭包；`mut *p` 报 `E0106`，`own *p` 报 `E0211`，`val` 存储报 `E0205`。
-- **指针类型的 `==`（用户 2026-11-17 定的总原则，[P-07 附录 B.6](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)）：** 存储 / 引用构造器类型的 `==` 只比较指针，比较内容必须显式解引用。本单负责：
+- **指针类型的 `==`（用户 2026-11-17 定的总原则，[P-07 附录 B.6](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)）：** 存储 / 引用构造器类型的 `==` 只比较指针，比较内容必须显式解引用。本单负责：
   - next/01 §1.2 加一行总则；
   - `heap T` 的 `==` / `<` 维持 `E0216`，修复建议改为 `*a == *b`；
   - guard `borrow T` / `borrow(mut) T` 的 `==` / `<` 报 `E0339`，提示写 `*g == *h`，关闭台账 `D168`；

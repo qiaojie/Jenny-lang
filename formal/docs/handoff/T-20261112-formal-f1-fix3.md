@@ -4,7 +4,7 @@
 - **分支和起点：** `formal`，本文档所在提交
 - **必读：**
   1. [`formal/docs/tests/2026-11-12_f1_fix2_acceptance.md`](../tests/2026-11-12_f1_fix2_acceptance.md) §4 的 `N1`、`N2`、`P1`
-  2. [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../../docs/design/specs/next/00_syntax_and_control_flow.md) §1.7（`E0302` 一行）与 §1.7.1 第 2 条（矩阵前的说明和 `arena(mut)` 一行）
+  2. [`docs/design/specs/next/00_syntax_and_control_flow.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §1.7（`E0302` 一行）与 §1.7.1 第 2 条（矩阵前的说明和 `arena(mut)` 一行）
 - **结构设计卡：** 不适用
 
 ## 要做什么

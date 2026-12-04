@@ -47,7 +47,7 @@
 | 内建与诊断 | next/10、next/08（`E0221`、`E0301`、`W0301` 描述） |
 | 语料迁移 | 35 号 A10-P1、A11-N2，语料中涉及 `handle` 的 7 个文件 |
 
-**前置**：[P-20 v3.1](../design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审；R1 修复（`raise` 等受控出口）已通过增量复验（提案附录 E）。
+**前置**：[P-20 v3.1](../design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md) 已按裁定修订；[36 号](../design/specs/tests/36_handle_own_weak_split_dry_run.md)、[37 号](../design/specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)已独立复审；R1 修复（`raise` 等受控出口）已通过增量复验（提案附录 E）。
 
 **验收**：S2.2 按新语义实现并翻转语料，`jrt` 覆盖主柄析构撞 guard 的延迟析构、`Deferred` 表项与严格模式。
 
@@ -60,7 +60,7 @@
 
 ### 批次 2B′：`arena []T` 取代冻结 `Vec`（S2.3 之前）
 
-[P-07 §3.3](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)，由 P-20 §6.3 拆出。
+[P-07 §3.3](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)，由 P-20 §6.3 拆出。
 
 | 内容 | 触点 |
 | :--- | :--- |

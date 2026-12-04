@@ -21,7 +21,7 @@
 
 ## 1. 必读规范与对标条款
 
-- [next/03 §12 域结束协议](../design/specs/next/03_gc_and_managed_heap.md)（单一出处）：
+- [next/03 §12 域结束协议](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)（单一出处）：
   - **三层续点**：阶段 → 工作项 → 字段展开。
   - **首次可恢复级故障**：完成当前项后继续其余项。已完成的不重做，未完成的不跳过。
   - **再次故障**：升格为致命级 `FAULT_DURING_TEARDOWN`。未完成的项按确定规则保留并记录诊断，不宣称已全部清理。
@@ -37,9 +37,9 @@
   - **第 7 步**：清空元数据。
 - next/03 §6.2～§6.4（后备追踪、冻结 W、拆边时“指向存活对象恰好 `rc--` 一次”）。
 - next/03 §13.4、§13.5（`rc_only` Debug / Release 的第 5 步分流）。
-- [next/05 §2.2.1](../design/specs/next/05_handle_and_runtime_borrow.md) 句柄表销毁期协议第 1～6 条（两阶段 `Drained`、此后句柄操作得 `HandleError.Invalid`），以及同节“`gc ↔ handle(own)` 跨界强环的域结束兜底”。
+- [next/05 §2.2.1](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) 句柄表销毁期协议第 1～6 条（两阶段 `Drained`、此后句柄操作得 `HandleError.Invalid`），以及同节“`gc ↔ handle(own)` 跨界强环的域结束兜底”。
 - [runtime/04](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §3（`cyclic` 模式清扫与域结束 2.1 / 2.2）。
-- [next/02 §11.3](../design/specs/next/02_concurrency_and_fiber.md) 第 4、7 步（拆除中再次故障升格；正常结束转故障拆除）。
+- [next/02 §11.3](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) 第 4、7 步（拆除中再次故障升格；正常结束转故障拆除）。
 - [35 号 A13-R 表](../design/specs/tests/35_k0_axiom_examples.md)：本单向量要对齐 `M5` 的 8 条，即 `A13-R2`、`R3`、`R5`、`R6`、`R7`、`R9`、`R10`、`R11`。
   - `R1`、`R4`、`R8`、`R12`、`R13` 属 `M6`（纤程 / `FiberLocal` / `@tls` 钩子内句柄操作）。本单不必导出这几条的向量，但模型若覆盖到相关步骤，不得与其期望矛盾。
 - **先例：**

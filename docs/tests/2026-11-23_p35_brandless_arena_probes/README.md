@@ -1,6 +1,6 @@
 # P-35 现状探针：无品牌 Arena 与 `@safe` 运行期校验直访
 
-- **用途：** 给 [P-35](../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md) §1.3、§5 与附录 C / E 提供现状实测
+- **用途：** 给 [P-35](../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md) §1.3、§5 与附录 C / E 提供现状实测
 - **运行：**
   - 作者探针（19 个）：`node docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`
   - 独立评审探针（16 个，含 `cx02`、`cx03`）：`node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs`

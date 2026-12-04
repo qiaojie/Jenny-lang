@@ -2,7 +2,7 @@
 
 > **日期**：2026-11-01
 > **关联计划**：[`docs/plan/archive/p17_const_type_alias_and_builtin_jni_plan.md`](../plan/archive/p17_const_type_alias_and_builtin_jni_plan.md)
-> **关联提案**：[`docs/design/specs/proposal/const_and_executable_builtin_jni_proposal.md`](../design/specs/proposal/const_and_executable_builtin_jni_proposal.md)（`v9`，已拍板）
+> **关联提案**：[`docs/design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md`](../design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)（`v9`，已拍板）
 > **关联验收报告**：[`docs/tests/2026-11-01_p17_verification_report.md`](../tests/2026-11-01_p17_verification_report.md)
 > **Git 提交序列**：
 > - `9172500`：`docs(p17): finalize P-17 v9 proposal and add implementation plan`
@@ -15,7 +15,7 @@
 
 ## 1. 背景与实施切片概览
 
-[`P-17 v9`](../design/specs/proposal/const_and_executable_builtin_jni_proposal.md) 经过四轮独立复审后正式拍板，旨在彻底解决四大结构性问题：
+[`P-17 v9`](../design/archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) 经过四轮独立复审后正式拍板，旨在彻底解决四大结构性问题：
 1. **编译期常量 `const` 与全局状态 `static` 职责正交分离**：引入一等公民 `const NAME: T = Expr`（顶层、`struct` 体内、`impl` 块内），并将全局 `static` 收敛为带 `@tls` 的线程局部绑定或 `shared(mode) U` / `FiberLocal<U>` / `ThreadLocal<U>` 显式并发容器（违者报 `E0704` / `E0713`）；
 2. **顶层 `type` 类型别名、`isize`/`usize` 平台透明别名与 `<T: A | B>` 类型集约束**：支持普通值类型别名（`ValueTypeAlias`）、平台条件别名（`isize` / `usize`）与类型集别名（`TypeSetAlias`：如 `SignedInt`、`Numeric`），以及泛型参数类型集并集约束 `<T: A | B>` 与跨模块参数化效果摘要 `EffectSummary.setCalls`；
 3. **受控常量泛型 `<T, const N: isize>` 与 `[Expr]T`**：支持 12 个离散值类型/别名（8 个定宽整数、`isize`/`usize`、`bool`、`char`）作为常量泛型形参，统一 `Array<T, const N: isize>` 的内建蓝图表示；
@@ -29,12 +29,12 @@
 
 ### 2.1 子切片 `P17-1`（`da33873`）：文法、诊断码、属性与前端 AST 扩充
 
-1. **文法单一真值源（[`next/00_syntax_and_control_flow.md`](../design/specs/next/00_syntax_and_control_flow.md)）**：
+1. **文法单一真值源（[`next/00_syntax_and_control_flow.md`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)）**：
    - 将 `const` 收入 §1.2 全局保留字表（保留字总数 49 $\to$ 50）；
    - §1.3 将 `isize` / `usize` 更新为按目标平台字长展开的透明类型别名（64 位下展开为 `i64` / `u64`，32 位下展开为 `i32` / `u32`）；
    - 附录 A EBNF 新增 8 条产生式（134 $\to$ 142）：`ConstDecl`、`TypeAliasDecl`、`TypeAliasRhs`、`PlatformTarget`、`ConstGenericParam`、`ConstIntType`、`TypeUnionBound`、`ConstArgExpr`；
    - 扩充 `StructMember` 与 `ImplDecl` 支持 `ConstDecl`，扩充 `BaseType` 定长数组为 `"[" , Expr , "]"`，扩充 `AttrArg` 支持 `Ident = (Literal | Ident)` 键值形式，为 `EnumDecl` / `ErrorDecl` / `TraitDecl` 补齐 `[ AttributeList ]`。
-2. **诊断码与属性真值源（[`next/08`](../design/specs/next/08_diagnostics_registry.md)、[`next/09`](../design/specs/next/09_attributes_registry.md)）**：
+2. **诊断码与属性真值源（[`next/08`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、[`next/09`](../design/archive/v0.2-working-specs/specs/next/09_attributes_registry.md)）**：
    - 新登记 3 个现行诊断码：`E0342_CYCLIC_TYPE_OR_CONST`、`E0343_TYPE_SET_IN_VALUE_POSITION`、`E0344_NON_CONST_EXPR`（诊断码总数 113 $\to$ 116）；
    - 新登记 `@builtin` 属性（属性总数 10 $\to$ 11，限定 `ownerPkg === "<builtin>"`）。
 3. **前端 AST 与解析器（`surface_ast.ts`、`rd_parser.ts`、`printer.ts`、`desugar.ts`、`feature_gate.ts`）**：
@@ -42,7 +42,7 @@
 
 ### 2.2 子切片 `P17-2`（`c2fc6aa`）：`next/10` 真值源、跨卷同步与 `builtin-sync` 双路门禁
 
-1. **内建真值源（[`next/10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md)）与跨卷同步**：
+1. **内建真值源（[`next/10_builtins_registry.md`](../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md)）与跨卷同步**：
    - 更新 `next/10` 表 1–表 4：登记 26 个内建类/特征（含 `ptr<T>`、`Array<T, const N: isize>`、`Slice<T>`、`Nullable<T>`、`Result<T, E>`、`DynObject<Trait>`、`HeapBox<T>`、`UniqueMove`、`Default`、`Clone`）、3 个内建错误、50 个关联常量（44 个定宽标量常量全部给出机器可读初值，如 `i8.MIN = -128`、`i64.MIN = -9223372036854775807 - 1`、`char.MIN = '\0'`、`f64.INFINITY = 1.0 / 0.0`；`isize`/`usize` 的 6 个关联常量通过透明别名自动继承 `i64`/`u64` 或 `i32`/`u32`）、5 个标量类型集别名（`SignedInt`、`UnsignedInt`、`Int`、`Float`、`Numeric`）以及 339 个内建方法（所有 `.len()`、`.cap()`、下标、`repeat(n: isize)`、`truncate(len: isize)`、`SlotPut.Placed(isize)` 统一为 `isize`）；
    - 同步更新 `core/01`、`core/04`、`surface/03`、`next/01`、`next/02` 中的规则与规范示例（将 `static` 常量示例更新为 `const`，补入 `EffectSummary.setCalls` 与 `Default`/`Clone` 语义）。
 2. **`builtin_sync.ts` 升级与 `.jni` $\leftrightarrow$ `builtins.gen.ts` 双向语义等价门禁**：
@@ -102,9 +102,9 @@
 ### 2.5 子切片 `P17-5`：`FaultCode` 内建运行期故障码枚举登记与双路生成
 
 1. **规范真值源登记与跨卷同步（`next/10`、`core/04`、`next/02`）**：
-   - 在 [`docs/design/specs/next/10_builtins_registry.md`](../design/specs/next/10_builtins_registry.md) §0.3、表 1（`BUILTIN_TYPES`）与表 4（`BUILTIN_METHODS`）正式登记 `FaultCode`（`enum`，`1B`，`TrivialCopy ∧ ¬IsView ∧ ¬NeedsDrop`，对应 `library/builtin/marker.jni`）与 `FaultCode.name(self) -> str`（返回 `next/08 §4` 标准 `SCREAMING_SNAKE_CASE` 故障名）；内建总数扩充至 **27 类 / 3 错误 / 50 常量 / 340 方法**；
-   - 在 [`docs/design/specs/core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §7.5 增补 `pub enum FaultCode`（14 个非退役运行期故障变体 `0..13`）与 `FaultCode.name(self) -> str` 的内建蓝图契约说明；
-   - 在 [`docs/design/specs/next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.3 将 `TaskError` 的 `Faulted` 变体升级为 `Faulted(FaultCode)`，使生产级 `panic = contain` 拆除隔离单元后父任务/监督树可通过结构化 `FaultCode` 精确匹配子任务故障原因。
+   - 在 [`docs/design/specs/next/10_builtins_registry.md`](../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md) §0.3、表 1（`BUILTIN_TYPES`）与表 4（`BUILTIN_METHODS`）正式登记 `FaultCode`（`enum`，`1B`，`TrivialCopy ∧ ¬IsView ∧ ¬NeedsDrop`，对应 `library/builtin/marker.jni`）与 `FaultCode.name(self) -> str`（返回 `next/08 §4` 标准 `SCREAMING_SNAKE_CASE` 故障名）；内建总数扩充至 **27 类 / 3 错误 / 50 常量 / 340 方法**；
+   - 在 [`docs/design/specs/core/04_errors_and_effects.md`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §7.5 增补 `pub enum FaultCode`（14 个非退役运行期故障变体 `0..13`）与 `FaultCode.name(self) -> str` 的内建蓝图契约说明；
+   - 在 [`docs/design/specs/next/02_concurrency_and_fiber.md`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §5.3 将 `TaskError` 的 `Faulted` 变体升级为 `Faulted(FaultCode)`，使生产级 `panic = contain` 拆除隔离单元后父任务/监督树可通过结构化 `FaultCode` 精确匹配子任务故障原因。
 2. **`builtin-sync` / `builtin-check` 双路生成与 `next/08 §4` `PANIC_LEVELS` 交叉门禁（`builtin_sync.ts`、`builtins.gen.ts`、`library/builtin/marker.jni`）**：
    - 在 `builtin_sync.ts` 中新增 `FAULT_CODE_NAME_MAP`（14 个 `PascalCase` 变体到 `SCREAMING_SNAKE_CASE` 故障名的 1:1 映射），向 `library/builtin/marker.jni` 发射 `pub enum FaultCode` 与 `impl FaultCode { pub fn name(self) -> str }`，向 `builtins.gen.ts` 导出 `FAULT_CODE_VARIANTS` 与 `FAULT_CODE_NAME_MAP`；
    - 在 `verifyJniAstAgainstRegistry` 中新增 `FaultCode` 枚举变体序列校验及 `Object.values(FAULT_CODE_NAME_MAP).sort()` 与 `next/08 §4` `Object.keys(PANIC_LEVELS).sort()` 的 1:1 双向一致性门禁。

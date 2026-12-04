@@ -11,8 +11,8 @@
 
 ## 用户已定（2026-12-02 拍板）
 
-1. **`Q1 = A`（关 `G-49`）**：在 [`next/05_handle_and_runtime_borrow.md`](../design/specs/next/05_handle_and_runtime_borrow.md) §5.1（L401–402）与卷首 L16 删去“`rcheck` 内只读方法调用”表述，明确 `rcheck(x) { ... }` 隐式取读 guard 仅限清单对象的**下标与字段访问路径**（`v[i]`、`v.f`、`v.f[i].g`），与现行编译器 100% 对齐。
-2. **`Q2 = A`（关 `G-50`）**：在 [`core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) §3.5（~L297）、`next/05` L16 与 [`next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) `E0348_INVALID_LVALUE` 触发条件中正式写明：非 `PlaceCall` 白名单的内建方法（如 `weak()`、`is_borrowed()`）或非句柄/非 Arena 接收者的方法调用作左值前缀（如 `h.weak().f = v`、`s.foo().f = v`）统一报 **`E0348_INVALID_LVALUE`**；同批运行 `node src/jenny.ts diag-sync` 并向 `compiler/tests/spec_corpus/E0348/` 补齐这两类负例语料。
+1. **`Q1 = A`（关 `G-49`）**：在 [`next/05_handle_and_runtime_borrow.md`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §5.1（L401–402）与卷首 L16 删去“`rcheck` 内只读方法调用”表述，明确 `rcheck(x) { ... }` 隐式取读 guard 仅限清单对象的**下标与字段访问路径**（`v[i]`、`v.f`、`v.f[i].g`），与现行编译器 100% 对齐。
+2. **`Q2 = A`（关 `G-50`）**：在 [`core/02_ownership_and_borrowing.md`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §3.5（~L297）、`next/05` L16 与 [`next/08_diagnostics_registry.md`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0348_INVALID_LVALUE` 触发条件中正式写明：非 `PlaceCall` 白名单的内建方法（如 `weak()`、`is_borrowed()`）或非句柄/非 Arena 接收者的方法调用作左值前缀（如 `h.weak().f = v`、`s.foo().f = v`）统一报 **`E0348_INVALID_LVALUE`**；同批运行 `node src/jenny.ts diag-sync` 并向 `compiler/tests/spec_corpus/E0348/` 补齐这两类负例语料。
 3. **`Q3 = A` & `Q4 = A`（关 `G-51`）**：从 `next/05` §4.1（~L344）删去未分配码号的“只读借入写 guard 从未写入给出警告”承诺，从 `next/05` §5.2（~L421）撤出未登记无设计的“另设禁 fallback 标注供性能关键区强制静态”语句。
 4. **`next/05` 滞后标记清理、示例拆块清零与 `E0335` 绕检验证**：
    - 清理 `next/05` 全部 10 处类 ① 陈旧标记（L4–5、L9、L12、L18、L52、L393、L399、L420 已退役 `W0204`、L549、L599）与 2 处 `D1` 深层列表项引用（L342/L375 改为引用 `core/02 §3.1`），同步更新 [`defect_ledger.md`](../design/specs/tests/defect_ledger.md) §D `RISK-1` 滞后状态；

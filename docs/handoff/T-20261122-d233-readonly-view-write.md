@@ -7,8 +7,8 @@
 - **必读：**
   - 台账 [`docs/ledger/compiler.md`](../ledger/compiler.md) 的 `D233`；
   - 复核探针：[`docs/tests/2026-11-22_p07_d2_review_probes/`](../tests/2026-11-22_p07_d2_review_probes/results.txt)（`q1`～`q5`，`q1`、`q5` 是对照组）；
-  - 规范：core/02 §3 位置表（[`core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) 第 270～287 行，尤其第 276 行“视图路径默认只读”、第 285 行“不允许……经只读视图……或只读绑定形成可写位置”）；core/02 §1 第 32 行（视图赋值得到同源新视图，`Origin` 不变）；core/03 §2（`Origin` 传播）；
-  - 背景：P-07 附录 F M1（[`compile_time_spin_and_syntax_tail_proposal.md`](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)，在 `P07-D2` 分支）——P-07 §3.3 在 `S2.3` 的安全论证依赖本项；
+  - 规范：core/02 §3 位置表（[`core/02_ownership_and_borrowing.md`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) 第 270～287 行，尤其第 276 行“视图路径默认只读”、第 285 行“不允许……经只读视图……或只读绑定形成可写位置”）；core/02 §1 第 32 行（视图赋值得到同源新视图，`Origin` 不变）；core/03 §2（`Origin` 传播）；
+  - 背景：P-07 附录 F M1（[`compile_time_spin_and_syntax_tail_proposal.md`](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)，在 `P07-D2` 分支）——P-07 §3.3 在 `S2.3` 的安全论证依赖本项；
   - [`implementation_sop.md`](../rules/implementation_sop.md) §4.1、§5。
 - **结构设计卡：** 本单含第 0 步（`step0_required: true`）。先在任务日志 `docs/log/tasks/T-20261122-d233-readonly-view-write.md` 交现状分析、判定规则、结构方案与 ` ```json impact-predict ` 清单，验收线核对后再编码。
 

@@ -39,7 +39,7 @@
 ## 3. v2 修订要点汇总
 
 1. **解决 3 项 Blocker（`B1`～`B3`）**：
-   - `B1`（`D60`）：对照 [`surface/02`](../../design/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/specs/proposal/package_and_module_system_proposal.md) §2.5，撤回“跨包禁止同短模块名”的冲突建议，归入 §5.1 编译器修复（同包重名报错 + 跨包 `pkg_id` 隔离）。
+   - `B1`（`D60`）：对照 [`surface/02`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §4.2–§4.3 与 [`P-13`](../../design/archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md) §2.5，撤回“跨包禁止同短模块名”的冲突建议，归入 §5.1 编译器修复（同包重名报错 + 跨包 `pkg_id` 隔离）。
    - `B2`（`D61`）：撤回表格一行拍板字段可见性，单列 §5.4 要求走独立 A 级提案（覆盖语料/`library`/`benchmarks` 影响面与 `surface/02` §1 `.jni` 无修饰符禁令配合方案）。
    - `B3`（`R5` 拆分）：将 §5 与 §6 拆分为已有条文修复（`D60`/`D63`/`D64 ①`）、确认关闭（`m2-b`）、4 项独立单选 B 级微缺口（`R5a`–`R5d`，消除 `D70` 的“或”与 `D64` 的表述矛盾）、以及 A 级提案立项（`R5f`）。
 2. **解决 8 项 Major（`M1`～`M8`）与 7 项 Minor（`m1`～`m7`）**：

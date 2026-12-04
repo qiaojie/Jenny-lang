@@ -2,7 +2,7 @@
 
 > **所属分卷**：`RT-Vol.1`（覆盖 `RT-01` 基础对齐分配器、`RT-02` 字符串与字面量池、`RT-05` 旁路可扩容帧栈）
 > **状态**：草案 v1（2026-10-30）
-> **关联语言规范**：[`../core/01_types.md`](../core/01_types.md) §3、[`../next/07_stack_dynamic_alloc.md`](../next/07_stack_dynamic_alloc.md)、[`../proposal/target_abi_and_32_64_layout_proposal.md`](../proposal/target_abi_and_32_64_layout_proposal.md)（P-01）、[`../proposal/string_encoding_ascii_tag_and_utf16_proposal.md`](../proposal/string_encoding_ascii_tag_and_utf16_proposal.md)（P-05）、[`../proposal/string_formatting_builder_and_literals_proposal.md`](../proposal/string_formatting_builder_and_literals_proposal.md)（P-06）
+> **关联语言规范**：[`../core/01_types.md`](../core/01_types.md) §3、[`../next/07_stack_dynamic_alloc.md`](../next/07_stack_dynamic_alloc.md)、[`../proposal/target_abi_and_32_64_layout_proposal.md`](../proposal/target_abi_and_32_64_layout_proposal.md)（P-01）、[`../proposal/string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)（P-05）、[`../proposal/string_formatting_builder_and_literals_proposal.md`](../proposal/string_formatting_builder_and_literals_proposal.md)（P-06）
 
 ---
 

@@ -15,7 +15,7 @@
 
 > **`Vec<T>` / `[N]T` 的 `as_slice(self)` 跟随宿主可变权限（维持 `D233 Q1=A` 不打 `!ro`）与新增 `as_mut_slice(mut self)` 并存的设计摩擦观察**
 
-- **来源**：2026-12-02 用户拍板 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q1` 时指示登记观察
+- **来源**：2026-12-02 用户拍板 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) `P37-Q1` 时指示登记观察
 - **归属**：`SPEC_FRICTION` / `DIAG_RECIPE_WEAK`（涉及 `core/02 §3.5`、`vec.jni`、`scalars.jni`、`ownership_checker.ts` 诊断处方与 `jenny-coding` Skill）
 - **背景与当前设计裁定**：
   - 按 `D233`（`Q1 = A`）与本次 `P37-Q1` 拍板，Jenny 不拆分 `&[T]` / `&mut [T]` 两种切片类型：局部绑定 `var s: []T = v.as_slice()` 是否允许写元素自动跟随宿主 `Origin(v)` 的可变权限（`var v` / `mut v` 可写，`val v` / 只读形参自动报 `E0106`，保活 `E0106-P3/P8/P9/P10/P12/P13`）；同时新增 `as_mut_slice(mut self) -> []T` 专解内联直传 `sort(mut v.as_mut_slice())` 场景并贴合 Rust 命名习惯（而 `String/str.as_bytes()` 恒打 `!ro` 保护 UTF-8 不变式）。

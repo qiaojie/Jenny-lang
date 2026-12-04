@@ -95,7 +95,7 @@ wave1b 第 3 单合入后串行做 `P-26`（字段可见性）→ `P-29`（元�
 
 #### 详细文档链接
 - 交接单：[T-20261126-d267-d268-closure-prop-assert.md](../../../handoff/T-20261126-d267-d268-closure-prop-assert.md) · [T-20261126-s2-3-3-arena-closeout.md](../../../handoff/T-20261126-s2-3-3-arena-closeout.md)
-- 依据：[S2 收官计划](../../../plan/s2_closure_execution_plan.md) §4；[P-35](../../../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)；先例 [`S2.2-4`](../../../handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md)
+- 依据：[S2 收官计划](../../../plan/s2_closure_execution_plan.md) §4；[P-35](../../../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)；先例 [`S2.2-4`](../../../handoff/T-20261116-s2-2-4-matrix-fuzz-corpus.md)
 
 ### 附 2. 实施与验收过程（按步骤自动追加）
 

@@ -108,7 +108,7 @@ theorem explicitDrop_then_blockEnd_sound
 ```
 
 > **故障与取消展开边界说明（不写 `[] = []` 定理）：**
-> 按 [`P-20` §3.4](../../../../docs/design/specs/proposal/handle_unique_ownership_and_weak_split_proposal.md)“不计入”条款与交接文档第 21 行，故障（[`core/04`](../../../../docs/design/specs/core/04_errors_and_effects.md) §7）与纤程取消（[`next/02`](../../../../docs/design/specs/next/02_concurrency_and_fiber.md) §1.4）展开路径、守卫归还点的延迟析构（主柄析构点已计入）、域结束工作集（持有者已计入）属于语言规范层面的**模块记账豁免约定**（程序级能力集仍受根包依赖边授予约束，但不在单个函数局部账目中按“随时可能故障展开”重复计入）。因此删除原 `faultUnwindAccount := []` 与同义反复定理 `fault_unwind_not_in_account` / `guard_return_not_recounted`，转为代码模块注释与本节显式边界说明。
+> 按 [`P-20` §3.4](../../../../docs/design/archive/v0.2-working-specs/proposals/handle_unique_ownership_and_weak_split_proposal.md)“不计入”条款与交接文档第 21 行，故障（[`core/04`](../../../../docs/design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §7）与纤程取消（[`next/02`](../../../../docs/design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §1.4）展开路径、守卫归还点的延迟析构（主柄析构点已计入）、域结束工作集（持有者已计入）属于语言规范层面的**模块记账豁免约定**（程序级能力集仍受根包依赖边授予约束，但不在单个函数局部账目中按“随时可能故障展开”重复计入）。因此删除原 `faultUnwindAccount := []` 与同义反复定理 `fault_unwind_not_in_account` / `guard_return_not_recounted`，转为代码模块注释与本节显式边界说明。
 
 ### 0.4 第 1 项定理陈述（独立 `ForbiddenAt` / `Forbidden`、组合矩阵完备性、代入展开交换保持与诊断码精确性）
 

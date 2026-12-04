@@ -1,6 +1,7 @@
 # C FFI 互操作、外源内存 `raw T` 与域际边界（`next/06`）闭环提案（C FFI Interop & Domain Boundary Completion Proposal）
 
 > **状态**：待评审（v2，2026-11-02 更新：补齐 `@repr(C)` C 风格 `struct`/`union`、字段免 `pub`、`: width` 位域、`align(N)`/`packed` 与全内存域准入矩阵）
+> **承接范围补记（2026-12-04，`SC-Q2 = A`）**：[`P-05`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md) 归档时仅剩的 Windows 16 位宽字符载体 `WCStr` / `WCString`（其 §3.2.3：16 位 UTF-16、零结尾，底层 `raw u16`，不泛化为 POSIX `wchar_t*`）并入本提案承接，与 [`next/06`](../next/06_domain_boundary.md) §B.3 的 `CStr` 同批评审。
 > **优先级**：**P0（`next/06` 草案转候选唯一阻塞项）**
 > **建议实施阶段**：**阶段 4（S4.1–S4.2，`next/06` 落地与 C99 原生后端联调）**
 > **关联规范卷**：[`../next/06_domain_boundary.md`](../next/06_domain_boundary.md)（全卷）、[`../core/00_memory_model.md`](../core/00_memory_model.md) §3、[`../core/05_storage_classes.md`](../core/05_storage_classes.md) §10、[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`../next/09_attributes_registry.md`](../next/09_attributes_registry.md)

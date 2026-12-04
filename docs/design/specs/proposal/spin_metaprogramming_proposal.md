@@ -10,10 +10,10 @@
 - **前置与关联文档**：
   - 现行规范：[`next/00_syntax_and_control_flow.md` §1.2、§3.6、附录 A.5、附录 A.7、附录 B.2](../next/00_syntax_and_control_flow.md)、[`next/01_traits_and_generics.md` §2.2、§3.1–§3.5、§4.1、§4.2](../next/01_traits_and_generics.md)、[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)、[`next/09_attributes_registry.md` §1–§2](../next/09_attributes_registry.md)、[`surface/02_modules_and_blueprint.md` §1–§4](../surface/02_modules_and_blueprint.md)、[`core/01_types.md` §1–§3](../core/01_types.md)、[`core/02_ownership_and_borrowing.md` §3.1](../core/02_ownership_and_borrowing.md)、[`core/03_views_and_origin.md` §3.3a、§3.6–§3.7](../core/03_views_and_origin.md)、[`core/04_errors_and_effects.md` §5](../core/04_errors_and_effects.md)
   - 关联提案：
-    - [`P-07`（`compile_time_spin_and_syntax_tail_proposal.md`）](./compile_time_spin_and_syntax_tail_proposal.md)：§2.1、§2.2 及 §5 待裁定项 1–3 由本提案（`P-30`）正式接续并取代；§2.3 中 `@spin dsl` 的范围处置按 2026-11-17 用户讨论确定为现阶段暂缓不做、后续独立开案。
-    - [`P-13`（`package_and_module_system_proposal.md`）](./package_and_module_system_proposal.md)：§2.3 模块三平面模型（蓝图 `.jni` + 实现 `.jn` + 编译产物第三平面 AST / 摘要元数据）。
+    - [`P-07`（`compile_time_spin_and_syntax_tail_proposal.md`）](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)：§2.1、§2.2 及 §5 待裁定项 1–3 由本提案（`P-30`）正式接续并取代；§2.3 中 `@spin dsl` 的范围处置按 2026-11-17 用户讨论确定为现阶段暂缓不做、后续独立开案。
+    - [`P-13`（`package_and_module_system_proposal.md`）](../../archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md)：§2.3 模块三平面模型（蓝图 `.jni` + 实现 `.jn` + 编译产物第三平面 AST / 摘要元数据）。
     - [`P-16`（`compile_time_reflection_and_meta_attributes_proposal.md`）](./compile_time_reflection_and_meta_attributes_proposal.md) 及评审报告 [`docs/tests/2026-11-02_stage2_proposals_review.md` §3.3](../../../tests/2026-11-02_stage2_proposals_review.md)：本提案定死 `@spin fn<T>` 两阶段 `.spun` 纺纱管线与 `$` 元变量语法底座；结构体字段反射 `fields_of<T>()` / `variants_of<T>()` / `@meta` 的具体 API 留给 `P-16` 后续修订接入（2026-11-17 用户讨论选 B）。
-    - [`P-17`（`const_and_executable_builtin_jni_proposal.md`）](./const_and_executable_builtin_jni_proposal.md)：已拍板并合入标量编译期常量求值（`evalConstVal`）、受控常量泛型 `<T, const N: isize>` 与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()`，本提案将纯值编译期函数合流至 `const fn` 与 `const { ... }`。
+    - [`P-17`（`const_and_executable_builtin_jni_proposal.md`）](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)：已拍板并合入标量编译期常量求值（`evalConstVal`）、受控常量泛型 `<T, const N: isize>` 与 `sizeof<T>()` / `alignof<T>()` / `typeid<T>()`，本提案将纯值编译期函数合流至 `const fn` 与 `const { ... }`。
     - [`P-29`（`variadic_type_params_and_tuple_declaration_proposal.md`）](./variadic_type_params_and_tuple_declaration_proposal.md)：§4.5 预留的变长类型参数包 `...T` 编译期展开接入本提案 `@spin fn` 两阶段 `.spun` 底座。
     - [`P-04`（`gc_acyclic_compile_option_proposal.md`）](./gc_acyclic_compile_option_proposal.md)：状态为“未拍板，待修订到 `v4`”，`spin.gc_policy` 候选值集随 `P-04` 最终定稿对齐。
   - 关联台账：[`docs/tests/2026-11-06_r15_deferred_issues.md` 第 187 行 `D166`](../../../tests/2026-11-06_r15_deferred_issues.md#L187)
@@ -44,7 +44,7 @@ Spinning Jenny 在多个现行规范卷中给出了编译期条件裁剪与 `.sp
 3. **模块卷 [`surface/02_modules_and_blueprint.md` §4.3 第 69 行](../surface/02_modules_and_blueprint.md#L69)** 原文照录：
    > “**永久禁绝图灵完备构建脚本**（`build.rs` / `postinstall` 类）；代码生成 100% 走 `@spin` 内存沙箱落盘 `.spun/`。”
 4. **关于 `@spin dsl` 与 `P-16` 历史问题的梳理**：
-   - **`@spin dsl` 的重评与暂缓**：2026-11-02 `S2.0`（提交 `a2ef4ca8`）按 [`P-07` §2.3](./compile_time_spin_and_syntax_tail_proposal.md#L67-L74) 从 [`next/00` 附录 A.7](../next/00_syntax_and_control_flow.md#L775-L780) 及[附录 B.2 第 6 条（第 819 行）](../next/00_syntax_and_control_flow.md#L819) 删除了悬空的 `DslRule` 与 `@spin dsl`。2026-11-17 用户重新评估后认定永久裁撤不成立，但在 `v2` 讨论中确认：跨平台裁剪、容器特征分流、编译期常量计算（`const fn` / `const { ... }`）与无约束泛型模板展开（`@spin fn<T>` + `@spin for $k` $\rightarrow$ `.spun/`）四类能力已满足现阶段全部需求；`@spin dsl` 涉及复杂的元语言、卫生与 `.jni` 配对问题，本版暂缓不做，待后续独立立项。
+   - **`@spin dsl` 的重评与暂缓**：2026-11-02 `S2.0`（提交 `a2ef4ca8`）按 [`P-07` §2.3](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#L67-L74) 从 [`next/00` 附录 A.7](../next/00_syntax_and_control_flow.md#L775-L780) 及[附录 B.2 第 6 条（第 819 行）](../next/00_syntax_and_control_flow.md#L819) 删除了悬空的 `DslRule` 与 `@spin dsl`。2026-11-17 用户重新评估后认定永久裁撤不成立，但在 `v2` 讨论中确认：跨平台裁剪、容器特征分流、编译期常量计算（`const fn` / `const { ... }`）与无约束泛型模板展开（`@spin fn<T>` + `@spin for $k` $\rightarrow$ `.spun/`）四类能力已满足现阶段全部需求；`@spin dsl` 涉及复杂的元语言、卫生与 `.jni` 配对问题，本版暂缓不做，待后续独立立项。
    - **消解 `v1` 中 `@spin fn` 的双重含义与 `P-16` 冲突**：`v1` 将“编译期运行算常量的函数”与“编译期展开 `.spun` 代码、运行期执行的函数”都写成 `@spin fn`，使读者无法判断实参应为编译期常量还是运行期变量。`v2` 将**编译期算值**归入 `const fn` + `const { ... }`（不生 `.spun`），将 **`@spin`** 纯粹收敛于**编译期代码裁剪与 `.spun` 纺纱**，同时解决了 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 在普通字典传递泛型内无法展开异构代码的根因。
 
 ### 1.2 现行编译器（基线 `S2.2`）与导出副本两阶段 `.spun` 原型实测
@@ -123,7 +123,7 @@ Spinning Jenny 在多个现行规范卷中给出了编译期条件裁剪与 `.sp
      - `spin.target_pointer_width: usize`：`{32, 64}`；
      - `spin.target_endian: literal`：`{"little", "big"}`；
      - `spin.profile: literal`：`{"debug", "release", "test"}`；
-     - `spin.gc_policy: literal`：候选集对齐 [`P-04`](./gc_acyclic_compile_option_proposal.md)（注：`P-04` 当前状态为“未拍板，待修订到 `v4`”，[`P-07` §2.1](./compile_time_spin_and_syntax_tail_proposal.md#L44) 曾写 `{"tracing", "rc_only"}`、[`P-04`](./gc_acyclic_compile_option_proposal.md) 讨论 `"rc_only"`，最终枚举值集随 `P-04` 拍板同步锁死，与未知字符串字面量比较时报编译期错误；回应 `B.3 #1`）；
+     - `spin.gc_policy: literal`：候选集对齐 [`P-04`](./gc_acyclic_compile_option_proposal.md)（注：`P-04` 当前状态为“未拍板，待修订到 `v4`”，[`P-07` §2.1](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#L44) 曾写 `{"tracing", "rc_only"}`、[`P-04`](./gc_acyclic_compile_option_proposal.md) 讨论 `"rc_only"`，最终枚举值集随 `P-04` 拍板同步锁死，与未知字符串字面量比较时报编译期错误；回应 `B.3 #1`）；
      - `spin.feature(name: literal) -> bool`：`name` 须为字符串字面量且已在当前包 `Tapestry.toml` 的 `[features]` 表中声明（无清单模式下无任何开启的 feature）。
    - **裁剪时机与死分支规则（回应 `M2`）**：
      - **所有分支（含未选中分支）必须 100% 通过词法与语法解析（Parser）**，杜绝 C `#ifdef` 未激活分支语法腐烂（探针 [`p07d`](../../../tests/2026-11-17_p30_spin_probes/p07d_spin_if_platform_syntax_err_neg.jn)，原型已实测拦截）；
@@ -164,7 +164,7 @@ Spinning Jenny 在多个现行规范卷中给出了编译期条件裁剪与 `.sp
 ### 3.3 `const fn` 与 `const { ... }` 纯确定性编译期求值及与 `P-17` 合流（问题 3、4、5、7，评审 `DM1 #4`，红队盲区 6）
 
 #### 3.3.1 取代 `P-07 §2.2` 条目与撞号诊断码清理（回应 `DM1 #4` & `B.3 #5`）
-本节连同 §3.2 **完整接续并取代 [`P-07` §2.1 与 §2.2](./compile_time_spin_and_syntax_tail_proposal.md#L33-L65)**：
+本节连同 §3.2 **完整接续并取代 [`P-07` §2.1 与 §2.2](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md#L33-L65)**：
 1. **语法正交化**：用 `[Visibility] const fn name(...) -> RetType { ... }` 取代原用于算常量的 `@spin fn`；用表达式位置的 **`const { ... }`** 内联常量求值块取代原 `@spin expr { ... }`（`const` 为现行 48 个保留字之一，原本不出现在 `PrimaryExpr` 起始位，LL(1) 零语法歧义；原 `@spin expr` 退役）。
 2. **废除 `P-07 §2.2` 中的两个撞号诊断码**：`P-07 §2.2` 草案曾写的 `E0344_SPIN_FN_IMPURE`、`E0345_SPIN_EVAL_STEP_LIMIT` 与 [`next/08`](../next/08_diagnostics_registry.md#L120-L121) 现行已分配码 `E0344_NON_CONST_EXPR`、`E0345_TYPE_MISMATCH` 撞号，予以正式废除；编译期非常量表达式复用现行 `E0344_NON_CONST_EXPR`，纯度违例与步数/展开超限建议新分配 **`SPIN_EVAL_ERROR`**（码号合入时由 `next/08` 在 `E03xx` 码族取下一空号，不预占号）。
 3. **统一步数上限**：消除 `P-07 §2.2`（$10^6$ 步）与 `P-30 v1`（$10^5$ 步）的不一致，统一建议默认单次根求值上限 **`MAX_CONST_STEPS = 1,000,000` 步**、最大调用栈深度 **`MAX_CONST_CALL_DEPTH = 128` 层**（见 §8 裁定 6）。
@@ -182,7 +182,7 @@ Spinning Jenny 在多个现行规范卷中给出了编译期条件裁剪与 `.sp
    - **编译期强制校验 `struct invariant`**：在 `const fn` / `const { ... }` 中构造带有 `invariant` 子句（[`surface/02` §3](../surface/02_modules_and_blueprint.md#L43-L47)）的 `struct` 时，编译期求值器 `ConstEval` 必须求值全部 `invariant` 断言，为假则立即报编译期错误，防止构造违反不变式的静态常量绕过运行期检查；
    - **普通泛型内禁引未实例化 `T`**：在普通泛型函数 `fn g<T>(...)` 内的 `const { ... }` 中，禁止对未单态化的外层类型形参 `T` 求 `sizeof<T>()` / `typeid<T>()`（对齐 [`next/01` §2.2 第 342 行](../next/01_traits_and_generics.md#L342) `E0340`）；在 `@spin fn<T>` 模板内则允许（展开至 `.spun` 时 `T` 已替换为具体类型）；
    - **跨模块装载 `.jn` 函数体与 `trait` 限制**：检查器在求值跨模块 `pub const fn` 时须从已装载依赖模块的 `implFile`（`.jn`）或发布包第三平面 AST 读取函数体（修正现行 [`sema/check.ts:102`](../../../../compiler/src/sema/check.ts#L102) 只读 `.jni` 蓝图的限制；若目标为无实现体的外部声明则失败关闭报错；跨模块常量求值环报 `E0342`）；第一版允许自由函数与固有 `impl` 方法声明为 `const fn`，**禁止在 `trait` 与 `impl Trait` 中声明 `const fn`**。
-4. **与 [`P-17`](./const_and_executable_builtin_jni_proposal.md) 的统一与确定性保证**：
+4. **与 [`P-17`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) 的统一与确定性保证**：
    - 升级 [`decl_check.ts`](../../../../compiler/src/verify/decl_check.ts) 的 `evalConstVal` 为统一的 `ConstEval` 引擎，整数除零/溢出/移位越界编译期静态报错，IEEE 754 binary32/binary64 浮点运算规范化静默正 NaN（`0x7ff8_0000_0000_0000`），跨平台构建比特级确定。
 
 ---
@@ -251,7 +251,7 @@ flowchart TD
 
 ### 3.5 `.jni` 蓝图、包发布第三平面（`P-13` AST）与跨模块可见性守恒（问题 8 & 红队盲区 2）
 
-结合 [`surface/02` §1–§4](../surface/02_modules_and_blueprint.md) 与 [`P-13` §2.3](./package_and_module_system_proposal.md#L59-L80)“发布 `.jni` + 编译产物第三平面 AST”的分发模型，严格区分两种跨模块情形：
+结合 [`surface/02` §1–§4](../surface/02_modules_and_blueprint.md) 与 [`P-13` §2.3](../../archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md#L59-L80)“发布 `.jni` + 编译产物第三平面 AST”的分发模型，严格区分两种跨模块情形：
 
 1. **`.jni` 签名契约规则**：
    - 跨模块公开的 `pub const fn` 与 `pub @spin fn<T>`（及包内 `pkg` 级）必须在 `.jni` 的 `jenny_decl` 区声明**无函数体签名**（含可选 `requires` / `ensures` 契约：契约表达式本身在定义处按签名静态检查，展开时自动织入 `.spun` 实例函数），并在配对 `.jn` 中提供函数体实现（缺实现报 `E0104`）；
@@ -663,7 +663,7 @@ MetaIdent       = "$" , Ident ;
 | :--- | :--- | :--- |
 | **`B.2 M1`**（第 1、2 项） | 拆分原“裁定 1”：分开模式 I 与模式 II `@spin fn<T>` 模板，写清“实例化时检查”的三项代价（定义处看不到错、报错在生成代码、与 `next/01 §3.3` 及 AI 友好原则的关系）及更小替代方案 | **已落实**（§2.1、§3.4.1、§8 裁定 1 & 裁定 2）：拆分为独立裁定项；在 §2.1 与 §3.4.1 明确写出三项代价、对比受约束小模板（2B）与不做模式 II（2C），并给出以 `.spun` 平铺源码 + 三段式回指缓解代价的机制。 |
 | **`B.2 M2`** | 区分平台/配置条件（`resolver` 前裁剪，死分支只解析不检查，附 CI 口径）与类型谓词条件（两分支全检），补跨平台正反例 | **已落实并经导出副本原型实测**（§3.2.1、§3.2.2、§4 `P07b`～`P07d`）：补齐混合条件布尔短路部分求值规则、顶层声明位透明注入规则及 CI 多目标检查口径；新增跨平台正例 `p07b`、顶层正例 `p07c` 与死分支语法错误反例 `p07d` 并在导出副本跑通实测。 |
-| **`B.6`**（取代 `M3` / `B.5`） | 删去 `P-07 §2.3` 与 `P-30 §1.1` 中“草率裁撤 / 违反铁律 7”等定性措辞，改为引用用户重新评估结论并保留 `S2.0` 历史记录 | **已落实**（[`P-07` 卷首第 3 行与 §2.3 第 67–71 行](./compile_time_spin_and_syntax_tail_proposal.md)、本提案 §1.1 第 4 条、[`proposal/README.md`](./README.md)）：已全部删去不当定性措辞，如实记录用户 2026-11-17 重评认定永久裁撤不成立、同时确定本版暂缓不做 `@spin dsl`，保留 `S2.0` 历史处置记录。 |
+| **`B.6`**（取代 `M3` / `B.5`） | 删去 `P-07 §2.3` 与 `P-30 §1.1` 中“草率裁撤 / 违反铁律 7”等定性措辞，改为引用用户重新评估结论并保留 `S2.0` 历史记录 | **已落实**（[`P-07` 卷首第 3 行与 §2.3 第 67–71 行](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)、本提案 §1.1 第 4 条、[`proposal/README.md`](./README.md)）：已全部删去不当定性措辞，如实记录用户 2026-11-17 重评认定永久裁撤不成立、同时确定本版暂缓不做 `@spin dsl`，保留 `S2.0` 历史处置记录。 |
 | **`B.2 M4 #1`** | 补答规范归宿：比较新建专卷 vs 并入 `next/00`、`next/01` 并给理由与配套改法 | **已落实**（§3.6.1、§5.1、§8 裁定 7）：对比两方案，推荐新建 `next/11_comptime_and_spin.md`（兑现 `next/00 §3.6` 承诺、避免 `next/00`/`01` 膨胀割裂），并列出四卷精确配套改法。 |
 | **`B.2 M4 #2`** | 补答门禁计划：从 `D166` `E0109` 开始，各切片分别放开哪些形态、其余继续门禁 | **已落实**（§3.6.2、§6）：给出从 `D166` 起点经 `S3-Spin-1`～`4` 的逐切片放开矩阵，未到切片及后置项（`@spin dsl`、`fields_of`、`...T`）持续保持门禁。 |
 | **`B.2 M4 #3`** | 补答 `jrt` 如何验证结果：字典模式 `pred_mask` 建模与编译期求值器差分裁判 | **已落实**（§3.6.3、§5.3 第 4 条）：① `jrt` `TypeDict.predMask` 建模并验证字典/单态化等价；② 利用双栖 `const fn` 在 `jrt` 运行期执行 `f(x)` 与编译期 `const { f(x) }` 做比特级相等差分裁判；③ `.spun` 实例直接跑 `jrt` 全量检查。 |

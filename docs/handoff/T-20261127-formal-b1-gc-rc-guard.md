@@ -13,7 +13,7 @@
 
 ## 1. 必读规范与对标条款
 
-- [`docs/design/specs/next/03_gc_and_managed_heap.md`](../design/specs/next/03_gc_and_managed_heap.md)（§1、§2 统一 `rc` 与零计数 `own`、§4、§5 C15 弱引用表、§8.4 `for` 遍历 `KB` 读登记、§8.6 共享路径最后 `gc` 对象 $O$ 的 `KA`/`KB` 守卫与可空窄化引理 W）；
+- [`docs/design/specs/next/03_gc_and_managed_heap.md`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)（§1、§2 统一 `rc` 与零计数 `own`、§4、§5 C15 弱引用表、§8.4 `for` 遍历 `KB` 读登记、§8.6 共享路径最后 `gc` 对象 $O$ 的 `KA`/`KB` 守卫与可空窄化引理 W）；
 - [`docs/design/specs/runtime/04_gc_dual_mode_engine_rt.md`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) 与 [`docs/plan/2026-11-26_wave2_gc_readiness.md`](../plan/2026-11-26_wave2_gc_readiness.md)（两批已拍板口径 `W2-1`～`W2-11`、`Q1`～`Q11`，注意 `W2-2`：`v0.2` 不做 `E-2`/`E-3` 静态消除）；
 - [`docs/design/tools/formal_pipeline_integration_design.md`](../design/tools/formal_pipeline_integration_design.md) §3.2、§5 `GcRcGuard.tla` 行。
 

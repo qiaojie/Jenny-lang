@@ -15,7 +15,7 @@
 
 - [待裁定项](./2026-11-04_s2_1b_3_rulings_needed.md)：R1～R10，以及 R12、R13 两轮验收后的补充裁定；
 - [验收报告](./2026-11-03_s2_1b_3_acceptance.md) §20.6：用户确认 §20.5 的结构方案；
-- [P-24](../design/specs/proposal/impl_target_patterns_and_disjoint_specialization_proposal.md) §10 与拍板结论；
+- [P-24](../design/archive/v0.2-working-specs/proposals/impl_target_patterns_and_disjoint_specialization_proposal.md) §10 与拍板结论；
 - [交接文档](../handoff/T-20261104-r8-dict-fix.md) 中的用户裁定条目。
 
 再用 `grep` 检查现行规范里是否残留已被取代的文字。

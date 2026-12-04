@@ -12,7 +12,7 @@
 ## 用户已定
 
 - **`S2.7` 拆两单串行**（用户 2026-12-01）：`S2.7-1` 后备追踪与两遍清扫 → `S2.7-2` 同步域结束第 2～7 步、`rc_only` 第 5 步查环与退役 `T17`。两单都走第 0 步。本单是 第 1 单。
-- **`G-48` 选 A**（用户 2026-12-01，[规范缺口台账](../ledger/spec_gap_ledger.md) `G-48`）：后备追踪清扫以 [`next/03 §6.4`](../design/specs/next/03_gc_and_managed_heap.md) 为准——**两遍**（先对白集合 W 逐对象逐边拆边，再逐对象原生 teardown），**第 6 步按对象提交时才置 `DEAD`**；`runtime/04 §3.2` 改写对齐（随 `S2.7-1` 落地）。`B3` 模型与 `gc_teardown_k7_vectors.json` 已按此口径，不改。
+- **`G-48` 选 A**（用户 2026-12-01，[规范缺口台账](../ledger/spec_gap_ledger.md) `G-48`）：后备追踪清扫以 [`next/03 §6.4`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 为准——**两遍**（先对白集合 W 逐对象逐边拆边，再逐对象原生 teardown），**第 6 步按对象提交时才置 `DEAD`**；`runtime/04 §3.2` 改写对齐（随 `S2.7-1` 落地）。`B3` 模型与 `gc_teardown_k7_vectors.json` 已按此口径，不改。
 - **唯一标记 / 拆边引擎**（`S2.6` 设计卡 §5.1，已验收）：后备追踪直接调用 `gc_rt.ts` 已有的 `gcMarkFromRoots(domain, { clearMarksAfter: false })` 与 `detachByDesc(..., onEdge)`，**不得**写第二套标记或拆边遍历。
 - **审计默认 `"normal"`**（`S2.6-3` 已翻转）：本单所有新路径都要在默认档与 `"stress"` 档下 0 审计报告。
 - **`v0.2` 无运行中途手动查环 API**（`next/03 §13.4`，P-04 Q6-A）：不得给 `.jn` 程序暴露手动触发收集的内建；测试可以用 `RuntimeOptions` 或 `jrt` 测试入口触发。
@@ -30,7 +30,7 @@
 
 ## 1. 必读
 
-- 规范：[`next/03`](../design/specs/next/03_gc_and_managed_heap.md) §2.2、§3.4、§5（弱侧表）、§6.1～§6.4、§7、§11、附录 D；[`runtime/04`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §2～§3；[`next/02 §11.3`](../design/specs/next/02_concurrency_and_fiber.md)；[`core/00`](../design/specs/core/00_memory_model.md) A13、A16。
+- 规范：[`next/03`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §2.2、§3.4、§5（弱侧表）、§6.1～§6.4、§7、§11、附录 D；[`runtime/04`](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §2～§3；[`next/02 §11.3`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)；[`core/00`](../design/archive/v0.2-working-specs/specs/core/00_memory_model.md) A13、A16。
 - 形式化：[`formal/tla/GcTeardownK7.tla`](../../formal/tla/GcTeardownK7.tla) 的 `Sweep_*` 动作与 `Inv_NoDoubleRelease` / `Inv_WhiteRcUntouched` / `Inv_SweepClean`；[`formal/tla/README.md`](../../formal/tla/README.md) §4 映射表、§5 `K7-D1`～`K7-D11`；`B3` 任务日志[“需留意事项”](../log/tasks/T-20261201-formal-b3-gc-teardown-k7.md)第 1、2 条。
 - `S2.6`：[设计卡](../plan/s2_6_lower_layer_design.md) §5.1（引擎复用方式）、§4.6（`gc_sweep` 事件 schema）；`compiler/runtime/{gc_rt,gc_audit,golden_stream,jrt}.ts`。
 - 台账：[`G-48`](../ledger/spec_gap_ledger.md)、[`T17`](../ledger/compiler.md)（本单不退役）。

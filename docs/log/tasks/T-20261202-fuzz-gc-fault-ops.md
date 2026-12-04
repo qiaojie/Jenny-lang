@@ -101,12 +101,12 @@
 | G7 | `gc 强环 / 跨界边构造` | `next/03 §6.4, §12, §13.3` | 对含自递归 `gc? T` 字段或双类型互指 `gc?` 字段的 `struct`，在两同型绑定 `a`/`b` 间插入成环赋值 `a.next = b; b.next = a`（或单绑定 `a.next = a`） | 后备追踪 `gcCollectCycles` 两遍清扫、`W0308` 强环图、`rc_only` 第 5 步拆边 | `E0106, E0202, E0345, W0308` |
 
 **校准交接单第 4 候选条（`rc_only` 策略维度，非语法算子）：**
-- 核对现行规范 [`next/03 §13.1–§13.2`](../../design/specs/next/03_gc_and_managed_heap.md#L697-L711) 与 [`compiler/src/verify/gc/gc_policy.ts`](../../../compiler/src/verify/gc/gc_policy.ts)：Jenny **不存在**块级或函数级 `rc_only` 域语法（铁律 1 严禁臆造）；`rc_only` 是包/目标级构建策略（`--gc-policy=rc_only` + `--strict-gc-cycles`）。
+- 核对现行规范 [`next/03 §13.1–§13.2`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md#L697-L711) 与 [`compiler/src/verify/gc/gc_policy.ts`](../../../compiler/src/verify/gc/gc_policy.ts)：Jenny **不存在**块级或函数级 `rc_only` 域语法（铁律 1 严禁臆造）；`rc_only` 是包/目标级构建策略（`--gc-policy=rc_only` + `--strict-gc-cycles`）。
 - 因此在 `--ops=gc` / `--gc-fault` 下，对含 `gc` 语法的变异体按确定性比例（**30%**，由同一 `rng` 决定）启用 **`rc_only` 策略评估**（向 `checkerVerdict` 传 `{ gcPolicy: "rc_only" }`、向 `load` 传 `{ gcPolicy: "rc_only", strictGcCycles: true }`），其余 70% 走默认 `"cyclic"`；同时记录 `rc_only` 命中 `GC_CYCLE_LEAK_DETECTED` 次数（预期环检出，不计为健全性缺陷，但拆边后若触发 `leak`/`violation`/`GC_AUDIT_*` 则立判缺陷）。
 
 ### 3.3 故障注入算子族（5 个 AST 算子）
 
-**规范核查：** 现行规范 [`core/04 §7.5`](../../design/specs/core/04_errors_and_effects.md#L478-L495)、[`next/08 §4`](../../design/specs/next/08_diagnostics_registry.md#L225-L250) 与 `library/builtin/*.jni` 中**不存在**显式 `panic(...)` 函数或关键字。合法的运行期可恢复故障触发片段（均为现行 MVP/vNext 语法，通过 `jenny check` 零诊断）如下，通过 `makeFaultStmts(rng, span)` 统一构造：
+**规范核查：** 现行规范 [`core/04 §7.5`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md#L478-L495)、[`next/08 §4`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md#L225-L250) 与 `library/builtin/*.jni` 中**不存在**显式 `panic(...)` 函数或关键字。合法的运行期可恢复故障触发片段（均为现行 MVP/vNext 语法，通过 `jenny check` 零诊断）如下，通过 `makeFaultStmts(rng, span)` 统一构造：
 1. `DIVIDE_BY_ZERO`：`var __fzN: i64 = 0; val __frN: i64 = 1 / __fzN`
 2. `INDEX_OUT_OF_BOUNDS`：`val __faN: [1]i64 = [0]; val __fiN: isize = 5; val __frN: i64 = __faN[__fiN]`
 3. `INTEGER_OVERFLOW`：`var __fmN: i64 = 9223372036854775807; val __frN: i64 = __fmN + 1`

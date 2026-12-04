@@ -17,7 +17,7 @@
 
 ## 3. 实测证据与影响面
 
-1) docs/design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md（P-37 v2 §3.5 第 302–333 行，2026-12-02 附录 D 拍板 P37-Q5 = a）列出 impl f64 / impl f32 共 29 个方法：is_sign_positive、is_sign_negative、abs、copysign、min、max、clamp、floor、ceil、trunc、round、fract、sqrt、cbrt、hypot、exp、exp2、ln、log2、log10、powf、powi、sin、cos、tan、asin、acos、atan、atan2，不含 signum；2) docs/plan/2026-12-01_std_modules_and_interfaces_plan.md 第 84–85 行 std.math 规划亦不含 signum；3) docs/handoff/T-20261202-builtin-prep-1.md 第 20 行列出 30 个方法，多出 signum；4) 全仓检索 signum 仅在只读归档 library/archive/v2.0_std/ 与本单交接单第 20 行命中，现行规范卷与 P-37 全文 0 处定义。
+1) docs/design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md（P-37 v2 §3.5 第 302–333 行，2026-12-02 附录 D 拍板 P37-Q5 = a）列出 impl f64 / impl f32 共 29 个方法：is_sign_positive、is_sign_negative、abs、copysign、min、max、clamp、floor、ceil、trunc、round、fract、sqrt、cbrt、hypot、exp、exp2、ln、log2、log10、powf、powi、sin、cos、tan、asin、acos、atan、atan2，不含 signum；2) docs/plan/2026-12-01_std_modules_and_interfaces_plan.md 第 84–85 行 std.math 规划亦不含 signum；3) docs/handoff/T-20261202-builtin-prep-1.md 第 20 行列出 30 个方法，多出 signum；4) 全仓检索 signum 仅在只读归档 library/archive/v2.0_std/ 与本单交接单第 20 行命中，现行规范卷与 P-37 全文 0 处定义。
 
 ## 4. 备选方案详细对比
 

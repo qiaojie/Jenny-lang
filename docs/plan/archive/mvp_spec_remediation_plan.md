@@ -147,7 +147,7 @@ F9（物理层传参）──→ 文本先行，C5 codegen 实测回填
 
 ## 5. 与 vNext 托管堆（next/03）衔接评估（2026-10-22）
 
-对 F1–F9 + parent 链逐项核对 [`../design/next/specs/03_gc_and_managed_heap.md`](../../design/specs/next/03_gc_and_managed_heap.md) 后的结论：**衔接成立，3 个问题已处理**（I1 修 F8 措辞、I2 补 parent 链 GC 条款、I3 登记 SlotBuf）。
+对 F1–F9 + parent 链逐项核对 [`../design/next/specs/03_gc_and_managed_heap.md`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 后的结论：**衔接成立，3 个问题已处理**（I1 修 F8 措辞、I2 补 parent 链 GC 条款、I3 登记 SlotBuf）。
 
 **天然吻合的触点**：
 

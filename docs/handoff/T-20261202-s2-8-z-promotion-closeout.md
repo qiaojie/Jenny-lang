@@ -18,14 +18,14 @@
 ## 用户已定（2026-12-02 拍板 + 验收报告 §5 第 2 条更正）
 
 1. **`Q7 = A`（`next/08` 状态列统一翻转 + 补入 `ARENA_STALE_ACCESS`）**：
-   - 在 [`next/08_diagnostics_registry.md`](../design/specs/next/08_diagnostics_registry.md) 将三卷（`next/07`、`next/05`、`next/04`）归属的全部独有诊断码与故障名从 `vnext` 翻转为 **`现行`**：
+   - 在 [`next/08_diagnostics_registry.md`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) 将三卷（`next/07`、`next/05`、`next/04`）归属的全部独有诊断码与故障名从 `vnext` 翻转为 **`现行`**：
      - `next/05` 独有码与故障：`E0227`、`E0326`、`W0201`、`HANDLE_POOL_DESTROYING`、`HANDLE_DESTROY_WITH_LIVE_GUARD`；
      - `next/04` 独有码与故障：`E0322`、`E0323`、`E0324`、`E0325`、`E0327`、`E0328`、`E0329`、`E0331`、`W0306`、以及 **`ARENA_STALE_ACCESS`**（`next/08` 故障表原为 `vnext`，验收报告 §4.2 检出补入！）；
      - 跨卷共享且已有现行宿主实装的 4 项：**`E0335`**（`05`+`02`+`01`）、**`W0308`**（`05`+`03`）、**`RUNTIME_BORROW_VIOLATION`**（`05`+`04`+`03`）、**`BORROW_COUNT_OVERFLOW`**（`05`+`04`+`03`）统一翻为 **`现行`**，并在触发条件列保留说明“`next/03`/`next/02` 侧子分支随对应卷状态”；
      - 纯归属仍在“候选”的 `next/03` / `next/02` 独有码与故障（如 `E0208`、`E0213`、`E0215`、`E0353`、`E0520`、`E0713`、`DOMAIN_SEALED_ACCESS`、`GC_CYCLE_LEAK_DETECTED`、`REFCOUNT_OVERFLOW` 等）维持 `vnext` 至 `v0.4`；
    - 同批运行 `cd compiler && node src/jenny.ts diag-sync`，同步更新 `compiler/tests/diagnostics/run_tests.ts` 的状态断言表与 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 `E2`/`E11` 基线计数。
 2. **三卷成熟度升格“现行”与里程碑收口**：
-   - 将 [`next/07_stack_dynamic_alloc.md`](../design/specs/next/07_stack_dynamic_alloc.md)、[`next/05_handle_and_runtime_borrow.md`](../design/specs/next/05_handle_and_runtime_borrow.md)、[`next/04_arena.md`](../design/specs/next/04_arena.md) 卷首成熟度及 [`docs/design/specs/README.md`](../design/specs/README.md) §2 对应行更新为 **`现行（v0.2 S2.8 升格）`**；
+   - 将 [`next/07_stack_dynamic_alloc.md`](../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)、[`next/05_handle_and_runtime_borrow.md`](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)、[`next/04_arena.md`](../design/archive/v0.2-working-specs/specs/next/04_arena.md) 卷首成熟度及 [`docs/design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md) §2 对应行更新为 **`现行（v0.2 S2.8 升格）`**；
    - 更新 [`vnext_domain_maturation_plan.md`](../plan/vnext_domain_maturation_plan.md) §8（结清阶段 1、2b、3 历史“独立验收未通过”旧注记，写明经 20–39 号推演、K0 公理化、`S2.1`–`S2.8` 实现与复验已闭环）、[`s2_closure_execution_plan.md`](../plan/s2_closure_execution_plan.md) §6 Wave 3 收口段（严守铁律 6：实施方只写 `🔎 自检通过，待独立验收`，由独立验收线通过后写 `✅ 已验收`）与 [`MEMORY.md`](../../MEMORY.md) §1/§3（清理“完成前 next/04、05、07 不升现行”等过时句，正式解锁 [`T-20261202-spec-archive-v02`](./T-20261202-spec-archive-v02.md) 与 `M0.2.3` C99 后端）。
 
 ## 0. 第 0 步（写在任务日志开头，核对线放行后编码）

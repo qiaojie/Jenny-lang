@@ -164,4 +164,4 @@ $N tools/spec_audit.ts | grep '^## D'
 | 计划 | [成熟化计划](../plan/vnext_domain_maturation_plan.md)、[handle 裁定单](../plan/archive/handle_batch_decisions.md)、[arena / new stack 裁定单](../plan/archive/arena_stack_batch_decisions.md)、[并发裁定单](../plan/archive/concurrency_batch_decisions.md)、[子任务错误与 ErrorTrace 提案](../plan/archive/subtask_error_and_trace_proposal.md)、[gc 路线分析](../plan/archive/gc_structural_route_decision.md) |
 | 推演 | [specs/tests/](../design/specs/tests/)（05–14 号为本期） |
 | 日志 | [docs/log/](../log/) 中 2026-10-25 的 handle、arena / new stack、并发、3C、3D 各篇 |
-| 规范 | [specs/README.md](../design/specs/README.md)（成熟度汇总）；本期改动集中在 next/02、next/03、next/04、next/05、next/07、core/00、core/04 |
+| 规范 | [specs/README.md](../design/archive/v0.2-working-specs/specs/README.md)（成熟度汇总）；本期改动集中在 next/02、next/03、next/04、next/05、next/07、core/00、core/04 |

@@ -80,7 +80,7 @@
 
 ## 4. 包管理与能力授予边界（2026-10-31 `P-13` 回填）
 
-> 完整设计依据见 [包管理、模块系统与编译产物三平面契约提案](../proposal/package_and_module_system_proposal.md)（`P-13`）。
+> 完整设计依据见 [包管理、模块系统与编译产物三平面契约提案](../../archive/v0.2-working-specs/proposals/package_and_module_system_proposal.md)（`P-13`）。
 
 ### 4.1 包根判定与无清单单文件模式
 - **唯一物理包根标记 = `Tapestry.toml`**：编译器以入口文件 `<entry>` 所在目录为起点，沿父目录向上查找最近的 `Tapestry.toml`；找到的目录即为根包目录 `root_pkg_dir`。`mod.jni` / `pkg.jni` 仅在含 `Tapestry.toml` 的包根目录内充当根模块（Facade）文件，不再单独将子目录提升为独立包。

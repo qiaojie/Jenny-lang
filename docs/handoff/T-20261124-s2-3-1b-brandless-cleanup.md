@@ -25,7 +25,7 @@ P-35 第 1 步有两条相互独立的线：
 
 ## 必读
 
-- **[P-35](../design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md)：** R1、R5（退役码与修订码清单）、R6、§3.2 文法、§6 落地触点、§7、§9 Q1 / Q6 / Q7、附录 B（拍板结论）。
+- **[P-35](../design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md)：** R1、R5（退役码与修订码清单）、R6、§3.2 文法、§6 落地触点、§7、§9 Q1 / Q6 / Q7、附录 B（拍板结论）。
 - **旧 1b 第 0 步的产出：** [任务日志](../log/tasks/T-20261123-s2-3-1b-arena-brand-rules.md)，其中：
   - §2.2 全链路触点扫描；
   - §2.3 `TypeRef` / `TypeBrand` 构造与浅拷贝触点；

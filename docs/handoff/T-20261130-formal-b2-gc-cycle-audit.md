@@ -13,15 +13,15 @@
 
 ## 1. 必读规范与对标条款
 
-- [next/03](../design/specs/next/03_gc_and_managed_heap.md)：
+- [next/03](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)：
   - §2.2 `rc` 语义不变式：强引用持有位置的完整清单含“复合值的字段、容器元素、句柄表载荷、其他托管对象或原生对象的字段”；第 1 条按类型生成计数，`own` 移交零计数；第 3 条零计数借用；第 7 条“少计即 UAF”。
   - §3：根枚举公理；§3.1 第 1、4、6、7 条（死槽置 `NULL` 时机、安全点活跃集公理、**析构与摘根的次序**）；§3.2 第 1 类同步栈帧复合局部、第 5 类句柄表（**`Live` 与 `Deferred` 表项都要追踪**）、栈闭包环境；§3.4 根种子化。
   - §6.2～§6.4 标记与后备追踪清扫：白集合 W 的定义；拆边时“指向存活对象恰好 `rc--` 一次，若归零即计数缺陷”的论证。
   - §7 `trace_fn` 合成规则 1～5、7（`heap B` 经 `MarkStack` 穿透、擦除类型描述符）。
   - §11 第 1、2、5、6 条（`MayContainStrongGc` 单一谓词；钩子只属于不含 `gc` 的类型；`in_finalizer` 期间分配不触发收集）。
-- [next/05](../design/specs/next/05_handle_and_runtime_borrow.md) §2.2 表项状态 `Free → Live → Deferred → Free`，以及 `Deferred` 时对象保留的规则。
+- [next/05](../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §2.2 表项状态 `Free → Live → Deferred → Free`，以及 `Deferred` 时对象保留的规则。
 - [runtime/04](../design/specs/runtime/04_gc_dual_mode_engine_rt.md) §3 `cyclic` 模式的根枚举与拆边清扫。
-- [core/00](../design/specs/core/00_memory_model.md) A16（强共享边守恒）。
+- [core/00](../design/archive/v0.2-working-specs/specs/core/00_memory_model.md) A16（强共享边守恒）。
 - 先例：[`B1` 交接单](./T-20261127-formal-b1-gc-rc-guard.md)（含 2026-11-28 勘误与第 0 步核对补充）及其[验收报告](../tests/2026-11-28_formal_b1_gc_rc_guard_acceptance.md)；[`formal/README.md`](../../formal/README.md) §2～§4（`X1`～`X5` 红线、`audit_axioms.lean` 登记、派生向量禁止手改）；现有 [`HandleBorrow.lean`](../../formal/JennyCore/HandleBorrow.lean) 的句柄表四态建模可参照，但本单不改它。
 
 ## 2. 第 0 步（`STEP0_IMPL`）要交的东西

@@ -135,7 +135,7 @@
 
 - **临时补丁登记**：**无**（全部为根本解决）。
 - **R15 台账更新**：**无需更新台账**（过程中未发现新的编译器或规范缺陷；既有 `D261`、`G-35`～`G-37`/`T14` 不在本单范围，保持原状）。
-- **提案状态同步**：已按规则仅同步卷首状态行与总表 `README.md` 状态栏（`docs/design/specs/proposal/brandless_arena_and_safe_direct_access_proposal.md` 与 `docs/design/specs/proposal/README.md`），未改动提案正文。
+- **提案状态同步**：已按规则仅同步卷首状态行与总表 `README.md` 状态栏（`docs/design/archive/v0.2-working-specs/proposals/brandless_arena_and_safe_direct_access_proposal.md` 与 `docs/design/specs/proposal/README.md`），未改动提案正文。
 
 ### 3. G2 先红实测（3 个故意写错的判定器变异）
 

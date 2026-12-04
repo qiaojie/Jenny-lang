@@ -2,7 +2,7 @@
 
 > **状态**：v1.0（2026-10-23 创建）
 > **输入依据**：用户裁定（2026-10-23 对话）："在 next 中把规范中还没有方案的内存模型补上，先生成草案，供稍后评审和推演"
-> **缺口登记出处**：[`../design/mvp/specs/core/00_memory_model.md`](../../design/specs/core/00_memory_model.md) 附录 B 第 1/3/5 条 + §6
+> **缺口登记出处**：[`../design/mvp/specs/core/00_memory_model.md`](../../design/archive/v0.2-working-specs/specs/core/00_memory_model.md) 附录 B 第 1/3/5 条 + §6
 
 ---
 

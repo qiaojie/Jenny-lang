@@ -15,8 +15,8 @@
 > - [`next/03 §8.4`](../next/03_gc_and_managed_heap.md)（`gc` 路径独立脱糖边界与 `for k, v in` 语法修正）
 > - [`next/04 附录 D`](../next/04_arena.md)（将 `c.iter()` 改为 `c`）
 > - [`surface/01 §3.1`](../surface/01_syntax_control_flow.md)（补充 `for ... in c` 脱糖为 `c.iterate()` 说明）
-> - [`P-17 §2.1、§2.2、§2.3、§2.4、§2.5、§4`](./const_and_executable_builtin_jni_proposal.md)（全文 `grep "iter_elem"` 清零；删除 `:176` 的 `Iterable<T>` / `SlotBuf` 遍历表述；§2.4 注明 `-> Pair` 二元判别受控例外）
-> - [`P-03 §3.1、§3.2`](./stdlib_collections_cmp_and_mem_proposal.md)（`HashMap`、`HashSet`、`VecDeque`，随 §8.0 第 4 步落地）
+> - [`P-17 §2.1、§2.2、§2.3、§2.4、§2.5、§4`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)（全文 `grep "iter_elem"` 清零；删除 `:176` 的 `Iterable<T>` / `SlotBuf` 遍历表述；§2.4 注明 `-> Pair` 二元判别受控例外）
+> - [`P-03 §3.1、§3.2`](../../archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md)（`HashMap`、`HashSet`、`VecDeque`，随 §8.0 第 4 步落地）
 > **影响的编译器消费者**：`compiler/src/frontend/rd_parser.ts`、`compiler/src/sema/builtin_sync.ts`、`compiler/src/sema/builtins.ts`、`compiler/src/verify/predicates.ts`、`compiler/src/verify/decl_check.ts`、`compiler/src/verify/ownership_checker.ts`、`compiler/src/hir/desugar.ts`、`compiler/src/backend/js/gen.ts`、`compiler/runtime/jrt.ts`、`compiler/tools/soundness_matrix.ts`（另核查 `feature_gate.ts`、`resolver.ts`、`bounds_prover.ts`、`effect_inferencer.ts` 见 §8.2）。
 > **实测基线**：`99c4b90`（`S2.1` 分支），探针结果与本提案落地后期望行为对照见 §6。
 
@@ -30,7 +30,7 @@
 | :-: | :--- | :--- | :--- |
 | 1 | [`next/00 §7.2`](../next/00_syntax_and_control_flow.md) | `enumerate()` 是 `iter fn`，调用**不是值、无类型** | `next/10` 曾将其登记为返回 `Vec` 的普通方法 |
 | 2 | `next/10` 表 4（`S2.1` `39daae9`） | `pub fn enumerate(self) -> Vec<(isize, T)>` | `val e = v.enumerate()` 骗过静态检查，到 `jrt` 触发 illtyped |
-| 3 | [`P-17 §2.3`](./const_and_executable_builtin_jni_proposal.md) | `for x in c` 对应 `marker.jni` 里的内部协议 Trait `Iterable<T>` | 未落地，且在无 `&'a T` 的 Jenny 中普通 Trait 方法无法返回 `UniqueMove` 元素的借用绑定 |
+| 3 | [`P-17 §2.3`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) | `for x in c` 对应 `marker.jni` 里的内部协议 Trait `Iterable<T>` | 未落地，且在无 `&'a T` 的 Jenny 中普通 Trait 方法无法返回 `UniqueMove` 元素的借用绑定 |
 | 4 | `builtin_sync.ts` 与 `P-17 §2.1/§2.2/§4` | 蓝图属性 `@builtin(..., iter_elem = "T")` | 不来自 `next/10` 真值源，检查器和 `jrt` 均不读取，且 `P-17 §2.3` 误将不可顺序遍历的 `SlotBuf<T>` 列为可迭代 |
 | 5 | `decl_check.ts` 的 `elemOf` 与 `core/01 §1.4` | 手写的可迭代类型白名单；类型形参 `T` 按能力域不拦 | 与第 4 项不一致；泛型类型形参 `fn g<T>(c: T) { for x in c {} }`（含 `T: Vec<i64> \| i64`）与非整数区间 `for x in 'a'..'c'` 静态放行，到 `jrt` 触发 illtyped |
 | 6 | [`core/02 §4.5`](../core/02_ownership_and_borrowing.md)、`next/00` `ForBinding` 注释 | 称双绑定末位可带 `own`（如 `for i, own x in own c.enumerate()`） | 与 `next/00 §7.3`（禁止 `yield own`，消费式移交唯一合法形态为 `for own x in own c`）自相矛盾，且 `own c.enumerate()` 在语法上解析为对无类型调用结果取 `own` |
@@ -116,7 +116,7 @@
 3. **一元负载与二元负载的判定时点及绑定配对规则（D6-A、M6 & R-m7）**：
    - **按声明处泛型代入前的语法返回形态判定（不穿透泛型形参，不展开 `type` 别名）**：
      - 仅当 `iter fn` 声明签名的返回类型在**泛型实参代入前、类型别名展开前**语法上直接写成顶层二元组 `-> (A, B)` 时，才表示每次迭代产出**二元位置投影**（不构造运行期元组值），**必须且只能**用双绑定 `for a, b in ...` 接收；
-     - 声明返回类型为非顶层二元组 `-> T`（即使 `T` 在调用点被实例化为 `(isize, i64)`，或返回类型写为类型别名 `-> Pair`，此为 [`P-17 §2.4`](./const_and_executable_builtin_jni_proposal.md) 透明类型别名的一处受控语法判别例外）的 `iter fn`，一律表示每次迭代产出**一元负载**，**必须且只能**用单绑定 `for x in ...` 接收；
+     - 声明返回类型为非顶层二元组 `-> T`（即使 `T` 在调用点被实例化为 `(isize, i64)`，或返回类型写为类型别名 `-> Pair`，此为 [`P-17 §2.4`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) 透明类型别名的一处受控语法判别例外）的 `iter fn`，一律表示每次迭代产出**一元负载**，**必须且只能**用单绑定 `for x in ...` 接收；
      - 绑定个数与 `iter fn` 负载元数不符（如 `for p in v.enumerate()`，或对 `a: [](isize, i64)` / `v: Vec<(isize, i64)>` 写 `for i, x in a`）静态报 **`E0345_TYPE_MISMATCH`**。
    - **二元 `iter fn` 体内 `yield` 与禁递归展开规则（补全 `next/00 §7.2` 语义，回应 M6；随 `yield` 在 §8.0 第 3 步生效，第 1 步不涉及）**：
      - 在声明返回 `-> (A, B)` 的二元 `iter fn` 体内，`yield` 的操作数在语法上**必须是二元组字面量 `yield (e1, e2)`**（禁止写 `yield pair` 变量）；原位展开时直接将 `e1`、`e2` 分别绑定到调用方 `for x1, x2` 的两个局部绑定，不构造运行期元组值，因此 `e1` 或 `e2` 可以是借用绑定而不违反“元组禁含借用绑定”规则；
@@ -140,9 +140,9 @@
    - 用户在自定义结构体 `MyType` 上定义普通方法 `pub fn enumerate(self) -> [2]i64` 或 `pub fn iterate(self) -> [2]i64` 时：
      - 显式调用 `for x in q.enumerate()` 或 `for x in q.iterate()`：内层调用按普通方法求值返回 `[2]i64`，外层 `for` 再按 `[2]i64` 的内建 `iterate()` 正常遍历两个 `i64` 元素；
      - 隐式写 `for x in q`：因 `MyType` 上的 `iterate` 不是 `iter fn`，按规则 5 静态报 **`E0345_TYPE_MISMATCH`**。
-7. **自动脱壳一层的接收者适配、类型集 `TrivialCopy` 推导与区间字面量类型提示穿透（[`core/02 §2.5`](../core/02_ownership_and_borrowing.md)、[`core/01 §1.1` 第 ⑬ 项](../core/01_types.md)、[`P-17 §2.4` 规则 3](./const_and_executable_builtin_jni_proposal.md)，回应 R-m6、R2-M2、R2-m1）**：
+7. **自动脱壳一层的接收者适配、类型集 `TrivialCopy` 推导与区间字面量类型提示穿透（[`core/02 §2.5`](../core/02_ownership_and_borrowing.md)、[`core/01 §1.1` 第 ⑬ 项](../core/01_types.md)、[`P-17 §2.4` 规则 3](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)，回应 R-m6、R2-M2、R2-m1）**：
    - 借用遍历 `for x in c` 调用 `c.iterate()`（只读 `self` 方法），当 `c` 为 `heap Vec<T>` 或 `heap [N]T` 时，沿用方法调用接收者自动脱壳一层的既定规则，直接支持 `for x in boxed_vec` 与 `for i, x in boxed_vec.enumerate()`；
-   - 按 [`P-17 §2.4` 规则 3](./const_and_executable_builtin_jni_proposal.md)，当泛型类型形参 `T` 的类型集约束全部候选类型均满足 `TrivialCopy`（及 `¬IsView`，如 `T: Int`、`T: Numeric`，或显式 `T: TrivialCopy`）时，函数体内 `T` 按 `TrivialCopy`（且非视图）推导：不仅构造区间 `a..b` / `a..=b` 端点按值复制不报 `E0211`，循环体内或函数体内对 `T` 绑定按值复制（如 `val y: T = x`）及有非视图约束的 `Vec<T>` 形参（`R5-M4`）均合法通过；
+   - 按 [`P-17 §2.4` 规则 3](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)，当泛型类型形参 `T` 的类型集约束全部候选类型均满足 `TrivialCopy`（及 `¬IsView`，如 `T: Int`、`T: Numeric`，或显式 `T: TrivialCopy`）时，函数体内 `T` 按 `TrivialCopy`（且非视图）推导：不仅构造区间 `a..b` / `a..=b` 端点按值复制不报 `E0211`，循环体内或函数体内对 `T` 绑定按值复制（如 `val y: T = x`）及有非视图约束的 `Vec<T>` 形参（`R5-M4`）均合法通过；
    - 在 `for x: IntType in (a..b).iterate()`（及 `(a..=b).iterate()`）中，循环绑定标注 `IntType` 穿透一层 `.iterate()` 调用向接收者区间字面量传递期望类型提示（补入 [`core/01 §1.1` 第 ⑬ 项](../core/01_types.md)），使 `for x: i64 in (0..3).iterate()` 与 `for x: i64 in 0..3` 完全等价。
 
 ---
@@ -477,7 +477,7 @@ impl<T> RingBuf<T> {
 8. **[`next/04_arena.md`](../next/04_arena.md) 附录 D 与 [`surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md) §3.1**（回应 R-m3）：
    - `next/04` 附录 D：将历史误写的 `c.iter()` 修正为 `c`；
    - `surface/01 §3.1`：补充借用遍历 `for ... in c` 脱糖为 `for ... in c.iterate()` 及带序号遍历 `for i, x in c.enumerate()` 的说明。
-9. **[`P-17`](./const_and_executable_builtin_jni_proposal.md) 与 [`P-03`](./stdlib_collections_cmp_and_mem_proposal.md)**（回应 R-m2、R-m7 & R2-m5）：
+9. **[`P-17`](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md) 与 [`P-03`](../../archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md)**（回应 R-m2、R-m7 & R2-m5）：
    - `P-17`：删除全文所有 `iter_elem` 属性（覆盖 §2.1、§2.2、§2.5 与 §4 正文，以 `grep "iter_elem"` 清零为准），修订 §2.3（`:176`）删除 `Iterable<T>` 与 `SlotBuf<T>` 槽位遍历表述，并在 §2.4 补充 `iter fn` 返回位置顶层 `-> (A, B)` 按展开前语法判别二元负载（`-> Pair` 别名按一元处理）的受控例外说明；
    - `P-03`（§8.0 第 4 步）：§3.1（`HashMap`）、§3.2（`HashSet`、`VecDeque`）对齐在 `.jn` 中实现的 `pub iter fn iterate(self)` 与无括号双绑定 `for k, v in map`、单绑定 `for x in set`，注明依赖 `S2.7a`，并将“未知全部键时消费/排空移出 `HashMap<K, V>` 全部 `(K, V)` 项”的需求记入 `P-03 v4` 一并设计。
 10. **[`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)**：
@@ -493,7 +493,7 @@ impl<T> RingBuf<T> {
 3. `compiler/src/verify/predicates.ts`、`compiler/src/verify/decl_check.ts`、`compiler/src/verify/ownership_checker.ts`、`compiler/src/hir/desugar.ts`、`compiler/src/backend/js/gen.ts`：
    - 统一按接收者静态类型解析到的 `FnDecl.isIter` 条目判定（取消按 `"enumerate"` 名字硬编码），实现 §2.3 的 7 条检查规则（含在 `decl_check.ts` 中对 `<iter-call> |> ...` 报 `E0109_DEFERRED_FEATURE_NOT_IN_MVP`，对其他非 `for` 位置报 `E_ITER_CALL_NOT_VALUE`，以及穿透 `(a..b).iterate()` 传递绑定类型提示）；
    - **`impl` 层与内建方法类型约束校验（回应 R2-M1，关闭 `R5-B11`）**：在 `decl_check.ts` 的方法调用检查与 `for` 借用遍历检查中，校验接收者类型实参是否满足目标方法所属 `impl<T: Bound>`（及内建表导出的约束），不满足时报 **`E0515_TRAIT_BOUND_UNSATISFIED`**（确保隐式 `for x in 'a'..'c'` 与显式 `for x in ('a'..'c').iterate()` 均报 `E0515`）；
-   - **类型集约束 `TrivialCopy` / `¬IsView` 完整推导（回应 R2-M2、R2-m1 & C.5，关闭 `R5-M4`）**：在 `predicates.ts` 与 `ownership_checker.ts` 中完整实现 [`P-17 §2.4` 规则 3](./const_and_executable_builtin_jni_proposal.md)——当泛型类型形参 `T` 的约束（如 `T: Int`、`T: Numeric` 或显式 `T: TrivialCopy`）保证其全部候选均为 `TrivialCopy` 且非视图（`¬IsView`）时，在函数体内将 `T` 判为 `TrivialCopy`（使 `for x in a..b { val y: T = x }` 不报 `E0211`），并在 `checkViewContainer` 中将有非视图约束的 `T` 排除在潜在视图之外（修复 `fn g<T: Int>(c: Vec<T>)` 误报 `E0203`，无约束 `T` 仍保持拒绝）；
+   - **类型集约束 `TrivialCopy` / `¬IsView` 完整推导（回应 R2-M2、R2-m1 & C.5，关闭 `R5-M4`）**：在 `predicates.ts` 与 `ownership_checker.ts` 中完整实现 [`P-17 §2.4` 规则 3](../../archive/v0.2-working-specs/proposals/const_and_executable_builtin_jni_proposal.md)——当泛型类型形参 `T` 的约束（如 `T: Int`、`T: Numeric` 或显式 `T: TrivialCopy`）保证其全部候选均为 `TrivialCopy` 且非视图（`¬IsView`）时，在函数体内将 `T` 判为 `TrivialCopy`（使 `for x in a..b { val y: T = x }` 不报 `E0211`），并在 `checkViewContainer` 中将有非视图约束的 `T` 排除在潜在视图之外（修复 `fn g<T: Int>(c: Vec<T>)` 误报 `E0203`，无约束 `T` 仍保持拒绝）；
    - `compiler/src/hir/desugar.ts:852` 与 `compiler/src/backend/js/gen.ts`：对齐 `enumerate` 下标类型 `isize`（64 位目标下展开为 `i64`）；
    - `compiler/src/backend/js/gen.ts:1588`：将闭区间 `a..=b` 循环步进改为“先判 `cur == end` 结束、再做 `cur + 1`”（消除 `T.MAX` 上界溢出）；
    - 核查确认 `feature_gate.ts`（第 1–2 步无需改动）、`resolver.ts`（仅绑定局部名字）、`bounds_prover.ts`（递归遍历子表达式）、`effect_inferencer.ts`（内建 `iterate`/`enumerate` 均为纯操作 `{}`）与本提案完全兼容；

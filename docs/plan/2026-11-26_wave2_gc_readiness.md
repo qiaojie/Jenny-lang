@@ -139,7 +139,7 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 #### `W2-13`：显式解引用 `*g`（`P-28 §3.6` 遗留落卷）与 `gc dyn` / `gc fn` 借用边界
 
 - **缺口现场**：
-  - [core/02 §2.3.1](../design/specs/core/02_ownership_and_borrowing.md) 第 2 条明确 `*e` 现行规范范围只含 `heap` 与 `borrow`（“`arena` / `gc` / `raw` 随各自切片复核”）；同时 `D242 Q1`（`core/02 §2.3.1` 第 5 条）已定 `gc` 壳不自动脱壳匹配结构 / 变体模式（直接写 `if g is Pat` 报 `E0345`）。[P-28 §3.6](../design/specs/proposal/explicit_deref_place_proposal.md) 仅有两行非规范方向注记（且残留已废止的“代际写屏障”表述）。
+  - [core/02 §2.3.1](../design/specs/core/02_ownership_and_borrowing.md) 第 2 条明确 `*e` 现行规范范围只含 `heap` 与 `borrow`（“`arena` / `gc` / `raw` 随各自切片复核”）；同时 `D242 Q1`（`core/02 §2.3.1` 第 5 条）已定 `gc` 壳不自动脱壳匹配结构 / 变体模式（直接写 `if g is Pat` 报 `E0345`）。[P-28 §3.6](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) 仅有两行非规范方向注记（且残留已废止的“代际写屏障”表述）。
   - [next/01 §2.1](../design/specs/next/01_traits_and_generics.md) 已规定具体 `gc T` 禁止擦除为栈借用 `dyn Trait`（报 `E0215`），但未明写已是胖指针的 `gc dyn Trait` 传给 `dyn Trait` 以及 `gc fn(...)` 写 `*f` 借出栈 `fn(...)` 的规则。
 - **讨论选项**：
   - **`Q2`（非空 `g: gc T` 及窄化后 `gc? T` 的顶层 `*g` 矩阵）**：
@@ -154,7 +154,7 @@ next/03 附录 B 第 2、3、4、7、9、10、11 条（弱表反向定位、分�
 `W2-5`（内建真值源登记）与 `W2-7`（`gc` 接收者方法解析）背后有 3 处必须先敲定的规则：
 
 1. **`gc` 族与 `gc(weak)` 的 `Eq` / `Hash`（对应 `Q4`）**：
-   - **跨卷冲突**：现行 [next/01 §1.2](../design/specs/next/01_traits_and_generics.md) 第 99 行仍将 `gc T` 列在**“严禁自动合成 `Eq`、`Ord` 或 `Hash`”**中（并注“`gc dyn` 随 `S2.4` 另行处理”）；而 2026-11-17 用户在 [P-07 附录 B.6](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) 已确认总原则：**`gc T`（非移动回收，身份稳定）按指针身份满足 `Eq + Hash`**；同处第 100 行与 `P-07 B.6` 均将 **`gc(weak) T` 是否开放 `Eq`** 留至 `S2.4` 再定。
+   - **跨卷冲突**：现行 [next/01 §1.2](../design/specs/next/01_traits_and_generics.md) 第 99 行仍将 `gc T` 列在**“严禁自动合成 `Eq`、`Ord` 或 `Hash`”**中（并注“`gc dyn` 随 `S2.4` 另行处理”）；而 2026-11-17 用户在 [P-07 附录 B.6](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 已确认总原则：**`gc T`（非移动回收，身份稳定）按指针身份满足 `Eq + Hash`**；同处第 100 行与 `P-07 B.6` 均将 **`gc(weak) T` 是否开放 `Eq`** 留至 `S2.4` 再定。
    - **选项**：
      - 强引用侧（推荐确认）：按 `P-07 B.6` 改写 `next/01 §1.2`——`gc T`（及对应 `gc? T`）、`gc dyn Trait`、`gc fn(...)` 统一按底层托管对象指针身份满足 **`Eq + Hash`**（禁 `Ord`；与值类型 `T` 混写 `==` / `!=` 报 `E0345`，提示写 `*a == *b`）。
      - 弱引用 `gc(weak) T` 侧二选一：

@@ -1,7 +1,7 @@
 # P-32 现状实测探针与复现件（Trait 约束别名 `type EH = Eq + Hash`）
 
 - **基线**：分支 `P32`（编译器 `7e3317df`，Node `v26.12.1`；`v1` 跑于 `678b1b3b`，`v2` 补 3 个对照组后复跑于 `85314a12`）
-- **关联提案**：[`docs/design/specs/proposal/trait_bound_alias_proposal.md`](../../design/specs/proposal/trait_bound_alias_proposal.md)（`P-32 v2`）
+- **关联提案**：[`docs/design/archive/v0.2-working-specs/proposals/trait_bound_alias_proposal.md`](../../design/archive/v0.2-working-specs/proposals/trait_bound_alias_proposal.md)（`P-32 v2`）
 - **关联台账**：`D221`、`D220`、`D222`～`D228`
 
 ## 目录结构

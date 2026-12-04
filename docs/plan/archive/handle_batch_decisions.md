@@ -2,7 +2,7 @@
 
 > **状态**：**已拍板并落地**（2026-10-25）。池结构选方案二（用户）；失败返回错误（用户提出，Q-H1–H3 按建议）；普通对象通道 P1（guard 可经 return / 容器 / 闭包 / `.await` 逃逸，须 `@safe`）；A-13 两载体并列、不要求类型标记（Q-H4，用户）；其余各项按建议。增量推演：[07 号](../../design/specs/tests/07_handle_decisions_delta_dry_run.md)。
 > **计划**：[vNext 存储域成熟化计划](../vnext_domain_maturation_plan.md) 阶段 2b。
-> **依据**：[next/05](../../design/specs/next/05_handle_and_runtime_borrow.md) 附录 A；[04 号推演](../../design/specs/tests/04_handle_runtime_borrow_dry_run.md) F-1～F-11；[缺陷台账](../../design/specs/tests/defect_ledger.md) §A.5、§C.7。
+> **依据**：[next/05](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) 附录 A；[04 号推演](../../design/specs/tests/04_handle_runtime_borrow_dry_run.md) F-1～F-11；[缺陷台账](../../design/specs/tests/defect_ledger.md) §A.5、§C.7。
 > **口径**：每项给出现状、建议与理由；“已落地”指表面统一 S5 或阶段 1 已把条文写进 next/05，这里只需确认。A-14 依赖阶段 2a 的 gc 结论，本单只给条件建议。
 
 ---

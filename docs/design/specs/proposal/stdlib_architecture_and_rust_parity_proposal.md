@@ -3,11 +3,11 @@
 - **编号：** P-36
 - **状态（2026-12-02 Phase 1.1 前端清障实施完成）：** `Std-Prep-Frontend` 实施单 [`T-20261202-std-prep-frontend`](../../../log/tasks/T-20261202-std-prep-frontend.md) 自检通过，待独立验收（`D339` / `D340` / `D346` 与对应 `next/02`、`next/03`、`core/04`、`core/05`、`surface/02` 规范同步已落地；`P-36` 其余内建补缺与 `std` 模块建设待后续 `Builtin-Prep` 与 `Wave 1A/1B` 继续落地）。
 - **状态：** **已拍板（`v2` + [附录 D](#附录-d用户拍板结论2026-12-02)，2026-12-02：初审见[附录 A](#附录-a独立红队评审报告2026-12-02)，修订对账见[附录 B](#附录-bv2-修订逐项对账表2026-12-02)，定点复核见[附录 C](#附录-c独立红队-v2-定点复核结论2026-12-02)；`P36-Q1`～`Q12` 全部拍板定案，待按 Phase 1.1～Wave 1A 分步落地）**
-- **级别：** A 级语言与标准库架构变更（确立 `library/std/` 四层 19 模块正交边界、全库 `isize` 尺寸契约、Rust/C++ 平滑迁移 6 条机械映射总则、核心模块接口契约草案及编译器内建 `jenny query` 查询机制；关联前置内建补缺提案 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md)、内建点调用评估单 [`builtin_inherent_impl.md`](../../../ledger/builtin_inherent_impl.md) `BI1` 及编译器清障项 [`D133`](../../../ledger/compiler.md#d133)、[`D339`](../../../ledger/compiler.md#d339)、[`D340`](../../../ledger/compiler.md#d340)、[`D341`](../../../ledger/compiler.md#d341)）
+- **级别：** A 级语言与标准库架构变更（确立 `library/std/` 四层 19 模块正交边界、全库 `isize` 尺寸契约、Rust/C++ 平滑迁移 6 条机械映射总则、核心模块接口契约草案及编译器内建 `jenny query` 查询机制；关联前置内建补缺提案 [`P-37`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)、内建点调用评估单 [`builtin_inherent_impl.md`](../../../ledger/builtin_inherent_impl.md) `BI1` 及编译器清障项 [`D133`](../../../ledger/compiler.md#d133)、[`D339`](../../../ledger/compiler.md#d339)、[`D340`](../../../ledger/compiler.md#d340)、[`D341`](../../../ledger/compiler.md#d341)）
 - **来源：** 2026-12-01～12-02 标准库接口与模块划分专题讨论（对接 [`2026-12-01_std_modules_and_interfaces_plan.md`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md) `v2`、[`2026-11-28_phase1_std_construction_plan.md`](../../../plan/2026-11-28_phase1_std_construction_plan.md) `v4` 与 [`compiler_query_and_audit_design.md`](../../tools/compiler_query_and_audit_design.md)）
 - **协同与承接关系：**
-  - 统领并对齐 [`P-03`（标准库核心容器 `HashMap`/`HashSet`/`VecDeque`）](./stdlib_collections_cmp_and_mem_proposal.md) Part B（统一修正其历史草案残留的 `usize` 为 `isize`，补齐无 `&V` 引用类型下的双轨元素访问模型，并收紧 `next/02 §5.1` `WHITE_BOX` 白盒容器范围）；
-  - 衔接 [`P-05`（`String` ASCII 快速路径）](./string_encoding_ascii_tag_and_utf16_proposal.md)、[`P-06`（以 `StringBuilder` 承接并取代原 `StringBuf` 命名，`Format` 归 `std.fmt`）](./string_formatting_builder_and_literals_proposal.md)、[`P-09`（`Instant`/`Duration`）](./time_clock_and_fiber_timeout_proposal.md)、[`P-23`（统一 `iter fn` 迭代协议）](./builtin_iteration_declaration_proposal.md) 与 [`P-37`（`library/builtin/` 底座补缺 `BG1`～`BG6` + `D170`/`D335`～`D338`）](./builtin_stdlib_foundation_supplement_proposal.md)。
+  - 统领并对齐 [`P-03`（标准库核心容器 `HashMap`/`HashSet`/`VecDeque`）](../../archive/v0.2-working-specs/proposals/stdlib_collections_cmp_and_mem_proposal.md) Part B（统一修正其历史草案残留的 `usize` 为 `isize`，补齐无 `&V` 引用类型下的双轨元素访问模型，并收紧 `next/02 §5.1` `WHITE_BOX` 白盒容器范围）；
+  - 衔接 [`P-05`（`String` ASCII 快速路径）](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)、[`P-06`（以 `StringBuilder` 承接并取代原 `StringBuf` 命名，`Format` 归 `std.fmt`）](./string_formatting_builder_and_literals_proposal.md)、[`P-09`（`Instant`/`Duration`）](./time_clock_and_fiber_timeout_proposal.md)、[`P-23`（统一 `iter fn` 迭代协议）](./builtin_iteration_declaration_proposal.md) 与 [`P-37`（`library/builtin/` 底座补缺 `BG1`～`BG6` + `D170`/`D335`～`D338`）](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)。
 - **拍板前：** 不修改任何现行规范卷（`core/`、`surface/`、`next/`）、`library/builtin/*.jni` 真值源、编译器或回归语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）。
 
 ---
@@ -27,7 +27,7 @@
 3. **缺少从 Rust / C / C++ 标准库平滑迁移的确定性签名映射规则**：
    - Jenny 不引入 `&T` / `&mut T` / `Option<&V>` 与生命周期 `'a`，且禁止 `String → str`、`Vec<T> → []T` 隐式退化（`P-25`），亟需全库统一的机械映射公式（命名直通、有符号尺寸、参数三态、零 `'a` 子视图、双轨单元素访问、非错误双态枚举）。
 4. **`library/builtin/` 底座缺口、编译器配对合并/白盒谓词隐患与零猜测符号查询需求**：
-   - 内建底座缺口 `BG1`～`BG6` 已集中由配套提案 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) 承接；
+   - 内建底座缺口 `BG1`～`BG6` 已集中由配套提案 [`P-37`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 承接；
    - 红队实测还检出了 `WHITE_BOX` 误放 `LruCache` 跨线程 `Send`（`D339`）、配对 `.jni`+`.jn` 双固有 `impl` 触发 `TyCoverageError` ICE 及 `std/mem/mod.jni` 阻断下游 `run`（[`D340`](../../../ledger/compiler.md#d340)）、`[]T`/`[N]T` 扩展 Trait 分派未接通（[`D341`](../../../ledger/compiler.md#d341)）等前置清障项，并需落地 `jenny query` 消除模型盲猜导入路径。
 
 ### 1.2 基线探针与红队多模块探针实测汇总
@@ -36,7 +36,7 @@
 
 | 探针编号 | 探针场景与代码要点 | 现行 `jenny check / run` 实测结果 | 揭示的架构事实与清障指向 |
 | :--- | :--- | :--- | :--- |
-| **`P1`～`P3`** | `mem.swap(mut v[0], mut v[1])`；`s.as_bytes()`；`sb[0]` | ❌ 分别报 **`E0106`**、**`E0339`**、**`E0339`** | 证实 `BG1`、`BG2`、`BG3` 阻塞事实，由配套提案 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) 闭环 |
+| **`P1`～`P3`** | `mem.swap(mut v[0], mut v[1])`；`s.as_bytes()`；`sb[0]` | ❌ 分别报 **`E0106`**、**`E0339`**、**`E0339`** | 证实 `BG1`、`BG2`、`BG3` 阻塞事实，由配套提案 [`P-37`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 闭环 |
 | **`P4` / `R01b` / `R05b` / `R07`** | 门面 `mod.jni` 显式花括号 `pub import sub.{StrExt, ...}`，外部包仅写 `import std.str` 对 `str`/`String`/`literal`/`Vec<T>`/`char` 点调用 | ✅ `check` 与 `run` **退出码 `0`（pass）**（注：无花括号 `pub import sub` 仅导出子模块名，报 `E0347`，见 `R01`） | 证实名义内建/`str`/标量的跨包扩展 Trait 已通，且门面 `mod.jni` **必须写显式花括号成员重导出** |
 | **`P4b` & `R03b` / `R04b`** | 内建宿主未覆写 Trait 默认方法（`P4b`）；`impl<T> SeqExt<T> for []T` 与 `[N]T` 点调用（`R03b`/`R04b`） | ❌ `check` 均报 **`E0339`**；`[]T`/`[N]T` `--unchecked run` 报 `illtyped` | 登记 [`D341`](../../../ledger/compiler.md#d341)：若 `Q3` 选扩展 Trait，须在 `Builtin-Prep-3` 打通 `TypeSlice`/`TypeArray` 分派与默认方法查找 |
 | **`P5` / `R02`** | 跨模块/跨门面链式调用 `mk_string().head2()` 返回悬垂 `str` | ✅ 准确静态报 **`E0207_LOCAL_VIEW_RETURN_ESCAPE`** | 证实跨包门面下 `core/03` `FlowImpl` 对 `Place(self) → ret` 溯源 100% 健全 |
@@ -283,13 +283,13 @@ pub fn is_sorted_by_key<T, K: Ord>(s: []T, f: fn(T) -> K) -> bool
 | :--- | :--- | :--- |
 | **规范卷** | [`surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)<br>[`next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md) §5.1 第 8 行<br>[`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §5.2<br>[`next/10_builtins_registry.md`](../next/10_builtins_registry.md) | 1. 更新 `surface/03` 四层 19 模块架构、6 条映射总则与核心契约（将 `StringBuf` 统一更新为 `StringBuilder`）；<br>2. **更新 `next/02 §5.1` 第 8 行白盒容器表**：移除纯 `.jn` 标准库容器 `"VecDeque"`/`"HashMap"`/`"LruCache"`，仅保留内建 `"Vec"`/`"SlotBuf"`（闭环 `D339`）；<br>3. 更新 `core/04 §5.2` `std.time` 纯值/时钟分流说明；随 `P-37` 更新 `next/10`。 |
 | **编译器前端与静态清障（`Std-Prep-DropEff`）** | `compiler/src/sema/predicates.ts` (`WHITE_BOX`)<br>`compiler/src/verify/effect_inferencer.ts` (`aliasTable` + `D133` `DropEff`)<br>`compiler/src/frontend/surface_ast.ts` & `module/package.ts` (`D340`)<br>`library/std/mem/mod.jni` & `library/std/Tapestry.toml` | 1. 收紧 `WHITE_BOX` 并核验 `E42`（关 `D339` 前半）；<br>2. 修复 `effect_inferencer.ts` `aliasTable` 非 `STD_TAGS` 模块边传导（关 `D339` 后半）并落地 `D133` `DropEff`；<br>3. 修复 `mergePairedAst` 同目标不同约束固有 `impl` 配对键、私有 `import` `impl` 泄漏及 `std/mem/mod.jni` 测试段 `swap` 实例化注解（关 `D340`），清理 `library/std/Tapestry.toml` 旧标签。 |
-| **内建底座与扩展分派（`P-37` `Builtin-Prep-1～3`）** | `library/builtin/*.jni`、`decl_check`、`ownership_checker.ts`、`gen.ts`、`jrt.ts` | 落地 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) `BG1`～`BG6`、`D170`、`D335`～`D338`，并在 `Builtin-Prep-3` 一并打通 [`D341`](../../../ledger/compiler.md#d341)（`[]T`/`[N]T` 扩展 Trait 分派、`BUILTIN_HOSTS` 默认方法查找与 `mod.fn` 函数值发射）。 |
+| **内建底座与扩展分派（`P-37` `Builtin-Prep-1～3`）** | `library/builtin/*.jni`、`decl_check`、`ownership_checker.ts`、`gen.ts`、`jrt.ts` | 落地 [`P-37`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) `BG1`～`BG6`、`D170`、`D335`～`D338`，并在 `Builtin-Prep-3` 一并打通 [`D341`](../../../ledger/compiler.md#d341)（`[]T`/`[N]T` 扩展 Trait 分派、`BUILTIN_HOSTS` 默认方法查找与 `mod.fn` 函数值发射）。 |
 | **工具链与标准库** | `compiler/src/jenny.ts` (`query`)<br>`library/std/**` | 按 `compiler_query_and_audit_design.md` Phase A 落地 `jenny query`；依托 `std_factory` 按 6 批次交付 Wave 1A 25 个子单元。 |
 
 ### 7.2 分阶段实施拆分（零 `jrt.ts` 撞车调度）
 
 1. **Step 0a（纯前端清障单 `Std-Prep-DropEff`，可与主线 `S2.7` / `JrtProfiler A1` 完全并行）**：一次性关闭 `D133`（`DropEff`）、`D339`（`WHITE_BOX` 收紧 + `effect_inferencer` `std.*` 调用边）与 `D340`（配对双固有 `impl` ICE + 私有导入隔离 + `std.mem` 测试段修复）；
-2. **Step 0b（内建底座三切片 `Builtin-Prep-1` → `2` → `3`，与 `S2.7` / `A1` 错峰串行）**：按 [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) §6 依次落地 `BG1`～`BG6`、`D170`、`D335`～`D338` 及 `D341`（`BI1` 配套）；
+2. **Step 0b（内建底座三切片 `Builtin-Prep-1` → `2` → `3`，与 `S2.7` / `A1` 错峰串行）**：按 [`P-37`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) §6 依次落地 `BG1`～`BG6`、`D170`、`D335`～`D338` 及 `D341`（`BI1` 配套）；
 3. **Step 1（工具链查询单，可并行）**：落地 `jenny query` Phase A（`contract` + `structure` 两镜）；
 4. **Step 2（`Orch-Std-4` Pilot → `std` Wave 1A 六批次量产）** → **Step 3（`BG7` + Wave 1B 宿主能力）**。
 
@@ -360,7 +360,7 @@ pub fn is_sorted_by_key<T, K: Ord>(s: []T, f: fn(T) -> K) -> bool
 
 ## 附录 C：独立红队 `v2` 定点复核结论（2026-12-02）
 
-- **复核范围**：`P-36 v2`、[`BI1`（`builtin_inherent_impl.md`）](../../../ledger/builtin_inherent_impl.md)、[`2026-12-01_std_modules_and_interfaces_plan.md v2`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md)，交叉核对 [`P-37 v2`](./builtin_stdlib_foundation_supplement_proposal.md) §3.3/§6/§8 与 [`compiler.md`](../../../ledger/compiler.md) [`D339`](../../../ledger/compiler.md#d339)～[`D341`](../../../ledger/compiler.md#d341)。
+- **复核范围**：`P-36 v2`、[`BI1`（`builtin_inherent_impl.md`）](../../../ledger/builtin_inherent_impl.md)、[`2026-12-01_std_modules_and_interfaces_plan.md v2`](../../../plan/2026-12-01_std_modules_and_interfaces_plan.md)，交叉核对 [`P-37 v2`](../../archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) §3.3/§6/§8 与 [`compiler.md`](../../../ledger/compiler.md) [`D339`](../../../ledger/compiler.md#d339)～[`D341`](../../../ledger/compiler.md#d341)。
 - **复核结论**：🟢 **定点复核通过（0 Blocker / 0 Major 残留），准予呈交用户对 `P36-Q1`～`Q12` 拍板**。初审检出的 4 项 Blocker、6 项 Major、4 项 Minor 及 4 项补充待裁定项均已完成实质性闭环：
 
 1. **`B1`～`B4` 全部闭环核实**：

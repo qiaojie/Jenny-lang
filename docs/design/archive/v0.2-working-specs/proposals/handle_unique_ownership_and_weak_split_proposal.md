@@ -1,33 +1,33 @@
 # Jenny 语言 `handle(own) T` 唯一所有权主柄、`handle T` 默认弱柄分离与存储域规则盲区修复提案（P-20）
 
 > **提案编号**：P-20
-> **状态（2026-11-17 核对）**：**已合入并落地**：`S2.2-0` 规范合入已于 2026-11-12 验收（[报告](../../../tests/2026-11-12_s2_2_0_acceptance.md)）；实现随 `S2.2`，2026-11-17 带已知项准出（[报告](../../../tests/2026-11-17_s2_2_exit_fixes_2_acceptance.md)）。下一行是此前的状态记录。
-> **状态（2026-11-12 合入）**：**已合入规范**（`S2.2-0`，自检通过，待独立验收）：`next/05`、`core/00`、`core/01`～`core/05`、`next/00`、`next/01`、`next/02`、`next/03`、`next/04`、`next/06`、`next/08`、`next/10`、`runtime/03` 已按“正文 + 附录 F（不一致以附录 F 为准）”同批改写，`handle` / `borrow` 仍由 `E0109` 门禁拦截（门禁随 `S2.2-1` 放开）；落点对照表见[任务日志](../../../log/tasks/T-20261111-s2-2-0-p20-spec-landing.md)。本提案正文不回改，下一行起为此前的状态记录。
-> **状态（2026-11-11 拍板）**：**已整案拍板，待 `S2.2-0` 合入规范**（`v3.1` + 附录 F）：[拍板前终检报告](../../../tests/2026-11-11_p20_precheck_report.md) 的 A 类阻断项 `P20-R1`～`R7` 与 B 类建议 `P20-R8`～`R11` 已于 2026-11-11 由用户裁定（见文末**附录 F**与终检报告 §7）；不在提案正文上重复回改，由批次 2B（`S2.2-0`）同批落入 `next/05`、`core/00` 等规范卷。下一行是此前的核对记录。
-> **状态（2026-11-10 核对）**：**独立复验通过，待合入**（`v3.1`）：评审裁定已全部定（[评审报告](../../../tests/2026-11-02_stage2_proposals_review.md) §6、§7.7），未见整案拍板记录；归批次 2B，须在 S2.2 前合入 next/05、core/00 等卷（截至 2026-11-10 尚未合入，next/05 里没有 `handle(own)`）。合入前须用户确认。下一行是此前的状态记录。
-> **状态**：独立复验通过，待合入（`v3.1`，2026-11-02 修复附录 C 的 R1，复验见附录 E；`v3` 同日按[补充评审](../../../tests/2026-11-02_stage2_proposals_review.md) §7 修订；`v2` 同日修订，v1 同日起草）
+> **状态（2026-11-17 核对）**：**已合入并落地**：`S2.2-0` 规范合入已于 2026-11-12 验收（[报告](../../../../tests/2026-11-12_s2_2_0_acceptance.md)）；实现随 `S2.2`，2026-11-17 带已知项准出（[报告](../../../../tests/2026-11-17_s2_2_exit_fixes_2_acceptance.md)）。下一行是此前的状态记录。
+> **状态（2026-11-12 合入）**：**已合入规范**（`S2.2-0`，自检通过，待独立验收）：`next/05`、`core/00`、`core/01`～`core/05`、`next/00`、`next/01`、`next/02`、`next/03`、`next/04`、`next/06`、`next/08`、`next/10`、`runtime/03` 已按“正文 + 附录 F（不一致以附录 F 为准）”同批改写，`handle` / `borrow` 仍由 `E0109` 门禁拦截（门禁随 `S2.2-1` 放开）；落点对照表见[任务日志](../../../../log/tasks/T-20261111-s2-2-0-p20-spec-landing.md)。本提案正文不回改，下一行起为此前的状态记录。
+> **状态（2026-11-11 拍板）**：**已整案拍板，待 `S2.2-0` 合入规范**（`v3.1` + 附录 F）：[拍板前终检报告](../../../../tests/2026-11-11_p20_precheck_report.md) 的 A 类阻断项 `P20-R1`～`R7` 与 B 类建议 `P20-R8`～`R11` 已于 2026-11-11 由用户裁定（见文末**附录 F**与终检报告 §7）；不在提案正文上重复回改，由批次 2B（`S2.2-0`）同批落入 `next/05`、`core/00` 等规范卷。下一行是此前的核对记录。
+> **状态（2026-11-10 核对）**：**独立复验通过，待合入**（`v3.1`）：评审裁定已全部定（[评审报告](../../../../tests/2026-11-02_stage2_proposals_review.md) §6、§7.7），未见整案拍板记录；归批次 2B，须在 S2.2 前合入 next/05、core/00 等卷（截至 2026-11-10 尚未合入，next/05 里没有 `handle(own)`）。合入前须用户确认。下一行是此前的状态记录。
+> **状态**：独立复验通过，待合入（`v3.1`，2026-11-02 修复附录 C 的 R1，复验见附录 E；`v3` 同日按[补充评审](../../../../tests/2026-11-02_stage2_proposals_review.md) §7 修订；`v2` 同日修订，v1 同日起草）
 > **v2 用户裁定（2026-11-02）**：① 取消 `handle(own) T` 到 `handle T` 的隐式退化，一律写 `.weak()`；② 主柄析构时遇存活 guard 记**轻微级**诊断事件（`HANDLE_DESTROY_WITH_LIVE_GUARD`），对象析构延迟到 guard 全部归还（`Deferred`），不打断程序逻辑。
 > **v3 用户裁定（2026-11-02）**：③ 析构钩子的效果计入持有该值的函数（§3.4，36 号 🟠-1）；④ 接受弱柄 `Eq` 的单调跳变（§6.2）；⑤ `arena []T` 取代冻结 `Vec` 从本提案拆出，归 [P-07 §3.3](./compile_time_spin_and_syntax_tail_proposal.md)，单独合入。
-> **合入前置**：[36 号](../tests/36_handle_own_weak_split_dry_run.md)推演已独立复审（附录 A，针对 v2）；[37 号](../tests/37_p20_v3_arena_slice_delta_dry_run.md)增量推演已独立复审（附录 A），R1 修复已通过增量复验（附录 E）。
+> **合入前置**：[36 号](../../../specs/tests/36_handle_own_weak_split_dry_run.md)推演已独立复审（附录 A，针对 v2）；[37 号](../../../specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)增量推演已独立复审（附录 A），R1 修复已通过增量复验（附录 E）。
 > **作者**：Jenny 语言联合设计组
 > **关联规范卷**：
-> - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md)（Handle 与运行期借用主卷）
-> - [`docs/design/specs/next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)（§1.7 引用类型构造器与附录 A `HandleType` 文法）
-> - [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（§1.2 `Eq` 规则与 §4.3 六大类型谓词封闭表 K-2）
-> - [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)（诊断码表：`E0221`、`E0301`、`W0301`）
-> - [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)（第四单一真值源：`handle(own) T`、`handle T` 与内建方法登记）
-> - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)（§2.2 唯一移动语义与 §3.4 `drop` 规则）
-> - [`docs/design/specs/core/05_storage_classes.md`](../core/05_storage_classes.md)（§6 Arena 卡片与 §8 句柄卡片）
-> - [`docs/design/specs/core/00_memory_model.md`](../core/00_memory_model.md)（A9、A10、A11、A15）
-> - [`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（§5 析构钩子效果、§7 轻微级定义）
-> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（§3.2 复合根、§12 域结束）
+> - [`docs/design/specs/next/05_handle_and_runtime_borrow.md`](../specs/next/05_handle_and_runtime_borrow.md)（Handle 与运行期借用主卷）
+> - [`docs/design/specs/next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md)（§1.7 引用类型构造器与附录 A `HandleType` 文法）
+> - [`docs/design/specs/next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md)（§1.2 `Eq` 规则与 §4.3 六大类型谓词封闭表 K-2）
+> - [`docs/design/specs/next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md)（诊断码表：`E0221`、`E0301`、`W0301`）
+> - [`docs/design/specs/next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md)（第四单一真值源：`handle(own) T`、`handle T` 与内建方法登记）
+> - [`docs/design/specs/core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md)（§2.2 唯一移动语义与 §3.4 `drop` 规则）
+> - [`docs/design/specs/core/05_storage_classes.md`](../specs/core/05_storage_classes.md)（§6 Arena 卡片与 §8 句柄卡片）
+> - [`docs/design/specs/core/00_memory_model.md`](../specs/core/00_memory_model.md)（A9、A10、A11、A15）
+> - [`docs/design/specs/core/04_errors_and_effects.md`](../specs/core/04_errors_and_effects.md)（§5 析构钩子效果、§7 轻微级定义）
+> - [`docs/design/specs/next/03_gc_and_managed_heap.md`](../specs/next/03_gc_and_managed_heap.md)（§3.2 复合根、§12 域结束）
 > **建议合入阶段**：**阶段 2 切片 `S2.2`（Handle 统一句柄表）开工前**（详见 §8 阶段评估与落地路线）
 
 ---
 
 ## 1. 背景与问题陈述（Motivation）
 
-在现行候选规范 [`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) 中，`handle T` 被设计为无主的 `TrivialCopy` 类型（`8B { idx: u32, gen: u32 }`），所有句柄副本平权，对象销毁必须通过手动调用 `h.invalidate() -> void ! HandleError` 完成。
+在现行候选规范 [`next/05_handle_and_runtime_borrow.md`](../specs/next/05_handle_and_runtime_borrow.md) 中，`handle T` 被设计为无主的 `TrivialCopy` 类型（`8B { idx: u32, gen: u32 }`），所有句柄副本平权，对象销毁必须通过手动调用 `h.invalidate() -> void ! HandleError` 完成。
 
 重新审视该设计，现行“无主 `handle T` + 手动 `invalidate()`”模型存在四个结构性痛点：
 
@@ -62,7 +62,7 @@
 
 ### 2.2 文法产生式（`next/00` 附录 A）
 
-在 [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.7 与附录 A 中，将 `HandleType` 扩展为与 `GcType`、`BorrowType` 同构的可选括号修饰形态：
+在 [`next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md) §1.7 与附录 A 中，将 `HandleType` 扩展为与 `GcType`、`BorrowType` 同构的可选括号修饰形态：
 
 ```ebnf
 RefCtor         = ... | "handle" , [ "(" , "own" , ")" ] | ... ;   (* 既有 RefCtor 产生式；可空形式走 RefCtor , [ "?" ] , TypeExpr *)
@@ -223,7 +223,7 @@ DropEff(T) =
 
 ## 4. 类型谓词封闭表（组件 `K-2`）与存储域交互
 
-在 [`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §4.3 的六大类型谓词封闭表与 `Send`/`Sync` 表中，将原单一 `handle T` 行拆分为 `handle(own) T` 与 `handle T` 两行：
+在 [`next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) §4.3 的六大类型谓词封闭表与 `Send`/`Sync` 表中，将原单一 `handle T` 行拆分为 `handle(own) T` 与 `handle T` 两行：
 
 | 类型构造器 | 所有权分类 | `NeedsDrop` | `IsView` | `TreeOnly` | `DomainBound` | `ArenaStorable` | `MayContainStrongGc` | `Send` | `Sync` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -363,7 +363,7 @@ impl SessionManager {
 
 ### 8.1 当前主线进度盘点
 
-对照 [`docs/plan/next_full_implementation_plan.md`](../../../plan/next_full_implementation_plan.md)：
+对照 [`docs/plan/next_full_implementation_plan.md`](../../../../plan/next_full_implementation_plan.md)：
 - **阶段 1（M3 + M4 + `next/01`）**：`S1.6` 已独立验收通过，阶段 1 已收官；当前主线处于阶段 2 预备门禁 `S2.0`；
 - **阶段 2（M5 同步存储域：`S2.1` `new stack` $\rightarrow$ `S2.2` `next/05` Handle 与 `borrow`/`rcheck` $\rightarrow$ `S2.3` Arena $\rightarrow$ `S2.4`–`S2.7` GC）**：编译器与 `jrt` 中 `handle T` 的运行期表（`HandleTable`）与语义检查将在 **`S2.2`** 首次实现。
 
@@ -373,7 +373,7 @@ impl SessionManager {
    - 目前编译器仅在 C1 解析器（`rd_parser.ts`）和 `S1.2` 谓词表（`predicates.ts`）中有 `handle T` 的静态桩，尚未实现 `S2.2` 的 `HandleTable`、`get()` / `get_mut()`；
    - 在 **`S2.2` 开工前**合入并同步 `grammar-sync`、`predicates.ts`、`next/05`，`S2.2` 就能直接按新规则实现，避免先实现旧版 `invalidate()` 再推倒重改。
 2. **合入前置条件**：
-   - [37 号](../tests/37_p20_v3_arena_slice_delta_dry_run.md)增量推演通过独立复审；
+   - [37 号](../../../specs/tests/37_p20_v3_arena_slice_delta_dry_run.md)增量推演通过独立复审；
    - §3.4 属于现行 core/04 与编译器，须和推导器、正反例同批落地，不能只改文本。
 3. **跨卷同批落地清单（对齐 36 号 🟠-3，不留双轨语义）**：
    - `next/00`（`RefCtor` 产生式加 `"handle" , [ "(" , "own" , ")" ]` 及 §1.7.1 组合矩阵，跑 `grammar-sync`）；
@@ -401,9 +401,9 @@ impl SessionManager {
 
 ## 附录 A：独立复审（2026-11-02，针对 v2）
 
-> v3 之前的记录，保留原文。其中“🟠-1 待裁定”已由 v3 裁定；对 §6 的结论已被[补充评审](../../../tests/2026-11-02_stage2_proposals_review.md) §7 取代。
+> v3 之前的记录，保留原文。其中“🟠-1 待裁定”已由 v3 裁定；对 §6 的结论已被[补充评审](../../../../tests/2026-11-02_stage2_proposals_review.md) §7 取代。
 
-> **复审对象**：P-20 v2 全文与 [36 号纸面推演](../tests/36_handle_own_weak_split_dry_run.md)
+> **复审对象**：P-20 v2 全文与 [36 号纸面推演](../../../specs/tests/36_handle_own_weak_split_dry_run.md)
 > **复审方式**：逐条核对前次评审问题、类型与析构规则、公理推导及跨卷落地清单
 > **结论**：**有条件通过（CONDITIONAL PASS）**。核心设计与 36 号推导链成立，未发现新的 🔴；36 号 🟠-1 经独立核对属实，须先由用户裁定并与规范同批落地，在此之前不得合入 P-20。
 
@@ -502,8 +502,8 @@ R1 是局部规则缺口，不推翻主柄/弱柄、位置锁、弱柄 `Eq` 或 
 
 ## 附录 F：拍板前终检裁定与整案拍板记录（2026-11-11）
 
-> **依据**：[`T-20261111-s2-1c-t8-p20-precheck` 终检报告](../../../tests/2026-11-11_p20_precheck_report.md)（§5 集中裁定单、§7 用户裁定记录）及 [`S2.1c` T7/T8 独立验收报告](../../../tests/2026-11-11_s2_1c_t7_t8_acceptance.md) §2。
-> **结论**：用户于 2026-11-11 拍板 A 类阻断项 `P20-R1`～`R7` 与 B 类随案项 `P20-R8`～`R11`（见下表提要，完整条文以[终检报告 §7](../../../tests/2026-11-11_p20_precheck_report.md#7-用户裁定记录2026-11-11) 为准），**`P-20 v3.1` 完成整案拍板**。本提案 §1～§8 历史正文不再回改，`S2.2-0`（[阶段 2 并入计划](../../../plan/stage2_proposal_integration_plan.md) 批次 2B）合入规范时必须同批落实以下裁定：
+> **依据**：[`T-20261111-s2-1c-t8-p20-precheck` 终检报告](../../../../tests/2026-11-11_p20_precheck_report.md)（§5 集中裁定单、§7 用户裁定记录）及 [`S2.1c` T7/T8 独立验收报告](../../../../tests/2026-11-11_s2_1c_t7_t8_acceptance.md) §2。
+> **结论**：用户于 2026-11-11 拍板 A 类阻断项 `P20-R1`～`R7` 与 B 类随案项 `P20-R8`～`R11`（见下表提要，完整条文以[终检报告 §7](../../../../tests/2026-11-11_p20_precheck_report.md#7-用户裁定记录2026-11-11) 为准），**`P-20 v3.1` 完成整案拍板**。本提案 §1～§8 历史正文不再回改，`S2.2-0`（[阶段 2 并入计划](../../../../plan/stage2_proposal_integration_plan.md) 批次 2B）合入规范时必须同批落实以下裁定：
 
 1. **`P20-R1`（可空与嵌套诊断码，覆盖正文 §5.2 第 2、4 条）**：`handle T?`、`handle(own) T?`（含括号分组与别名展开）报 **`E0304`**（泛型实例化报 **`E0305`**），不再引用已退役的 `W0301`；`handle? T` 报 **`E0301`**；`handle(own)? T` 合法（复用 `idx = u32::MAX` 空位零膨胀）。
 2. **`P20-R2`（`next/00 §1.7.1` 组合矩阵行，补全正文 §2.2）**：新增 `handle(own)` / `handle(own)?` 合并行，7 列与 `handle` 行一致（值类型 ✅、容器 ✅、视图 ❌ `E0203`、`dyn P` / `fn` / 另一引用构造器 / `T?` 均 ❌ `E0304`，实例化 `E0305`）。
@@ -514,6 +514,6 @@ R1 是局部规则缺口，不推翻主柄/弱柄、位置锁、弱柄 `Eq` 或 
 4. **`P20-R4`（自动脱壳与 guard 成员投射）**：`handle(own) T` 与 `handle T` **不**自动脱壳，直接访问 `T` 的字段或方法报 **`E0339`**（提示 `h.get()?` / `h.get_mut()?`）；`borrow T` / `borrow(mut) T` 透明投射字段与 `self`（及具写权限 `borrow(mut) T` 的 `mut self`）方法，调用 `own self` 消费方法报 **`E0211`**。
 5. **`P20-R5`（局部主柄的 guard 经块尾或 `return` 逃逸，补全正文 §3.1）**：同函数词法可判的局部主柄派生的 guard 经词法块尾表达式或 `return` 逃出该主柄作用域的，静态报 **`E0202`**；动态/间接持有路径仍走 §3.2 `Deferred`。
 6. **`P20-R6`（禁止可空 guard）**：`borrow? T`、`borrow(mut)? T`（含括号分组与别名展开）一律报 **`E0304`**（泛型实例化报 **`E0305`**）；引用构造器外层 `?` 仅对 `heap`、`gc`、`arena('a)`、`handle(own)`、`raw` 合法。
-7. **`P20-R7`（落地触点与谓词表更正，覆盖正文 §4、§8.2 第 3 条）**：去掉误指 `next/01 §4.3` 含 `handle` 行的表述，补齐 `core/00 §3.2`、`next/01 §4.1`、`next/02 §5.1`（`DomainBound` 与 `ThreadLocal` `E0713`）、`next/04 §6.2`（`!ArenaStorable` `E0711`）、`next/05 §5.3`（`handle(own) T` 非 `TreeOnly`）五处触点。**（勘误，用户 2026-11-16 裁定：`E0711` 是笔误，`ArenaStorable` 违例的登记码是 `E0327`，next/04 §6.2 已按 `E0327` 落地；见 [`S2.2-0` 验收报告](../../../tests/2026-11-12_s2_2_0_acceptance.md) §4 第 1 项。）**
+7. **`P20-R7`（落地触点与谓词表更正，覆盖正文 §4、§8.2 第 3 条）**：去掉误指 `next/01 §4.3` 含 `handle` 行的表述，补齐 `core/00 §3.2`、`next/01 §4.1`、`next/02 §5.1`（`DomainBound` 与 `ThreadLocal` `E0713`）、`next/04 §6.2`（`!ArenaStorable` `E0711`）、`next/05 §5.3`（`handle(own) T` 非 `TreeOnly`）五处触点。**（勘误，用户 2026-11-16 裁定：`E0711` 是笔误，`ArenaStorable` 违例的登记码是 `E0327`，next/04 §6.2 已按 `E0327` 落地；见 [`S2.2-0` 验收报告](../../../../tests/2026-11-12_s2_2_0_acceptance.md) §4 第 1 项。）**
 8. **B 类随案项（`P20-R8`～`R11`）**：`mut g: borrow T` 报 `E0106`；引用构造器作固有/trait `impl` 目标报 `E0516`；弱柄 `w != null` 仅作布尔判等、删 `next/05 §1.2`“可空窄化”措辞；`next/00 §1.7.1` 第 3 条别名展开同步检查 `E0301`、`E0304`、`E0331`。
 9. **C 类转交项（`P20-R12`～`R14`，不阻塞 `S2.2-0`）**：分别由 `P-26 v2`、`T3` 包身份键 / `next/05 §2.1.1` 及 `S2.2-1` 失败关闭语料（含台账 `D75`）承接。

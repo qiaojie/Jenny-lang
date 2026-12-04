@@ -18,8 +18,8 @@
 全部修订属提案阶段 L0 机制边界补全（根本解决，无临时补丁）：
 
 1. **M1（只读视图不可写前提 + 更正 `p15`～`p17` 解读）**：
-   - [`39_arena_alias_write_rederivation.md`](../../design/specs/tests/39_arena_alias_write_rederivation.md) §7.1.3 在 W1～W5 之外新增 **W6**（经只读视图转存为可写绑定或经视图字段写入），逐字引用 [`core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md) §3.5 第 276 行与第 285 行，注明当前编译器未实现（`D233`，修复单 `T-20261122-d233-readonly-view-write`），并同步至 §7.5 第 2 条；
-   - [`compile_time_spin_and_syntax_tail_proposal.md`](../../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) §3.3.2 方案 ① 与 39 号 §7.6 第 15 行更正 `p15`～`p17` 实测解读（原探针为只读形参暴露 `D233`，按规范本应报 `E0106`；方案 ① 真正针对的是可写源 `m` 的派生），并补充 `mut m: []Node` 探针 `p15b`～`p17b`；
+   - [`39_arena_alias_write_rederivation.md`](../../design/specs/tests/39_arena_alias_write_rederivation.md) §7.1.3 在 W1～W5 之外新增 **W6**（经只读视图转存为可写绑定或经视图字段写入），逐字引用 [`core/02_ownership_and_borrowing.md`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §3.5 第 276 行与第 285 行，注明当前编译器未实现（`D233`，修复单 `T-20261122-d233-readonly-view-write`），并同步至 §7.5 第 2 条；
+   - [`compile_time_spin_and_syntax_tail_proposal.md`](../../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) §3.3.2 方案 ① 与 39 号 §7.6 第 15 行更正 `p15`～`p17` 实测解读（原探针为只读形参暴露 `D233`，按规范本应报 `E0106`；方案 ① 真正针对的是可写源 `m` 的派生），并补充 `mut m: []Node` 探针 `p15b`～`p17b`；
    - `P-07` §3.3.5 编译器行补写“`S2.3` 落地前须先修复台账 `D233`”，区分语料第 ④ 类补齐 `*s`/`m` 只读实参传给 `h(xs: []T)` 后 `var w = xs; w[0] = v` 报 `E0106` 一格。
 2. **M2（复合载体处理与 `S4` 待确认）**：
    - `P-07` §3.3.2 方案 ① 显式比较选项 (a)（推荐：复合值中来源含 `m` 的视图字段严格按 `core/02` 第 276 行“视图路径默认只读”处理、不设例外，写 `w.s[0] = v` 报 `E0106`，保留仅改非视图字段的 `mut` 传递）与选项 (b)（备选：整段禁令扩至含 `Origin` 含 `m` 视图分量的复合位置，报 `E0325`）；

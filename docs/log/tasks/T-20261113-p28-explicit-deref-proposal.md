@@ -7,7 +7,7 @@
 
 ## 做了什么
 
-1. **起草 [`P-28 v1`](../../design/specs/proposal/explicit_deref_place_proposal.md) 并登记 [`proposal/README.md`](../../design/specs/proposal/README.md)（提案总数 27 → 28）：**
+1. **起草 [`P-28 v1`](../../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) 并登记 [`proposal/README.md`](../../design/specs/proposal/README.md)（提案总数 27 → 28）：**
    - 给出 A/B/C 取舍与三方案对比（前缀 `*expr` vs 内建 `.deref()` 方法族 vs 废除 `E0216`），保留 `E0216`（禁止调用点隐式脱壳）与“不引入一般位置局部借用引用”。
    - 规定 `UnaryExpr`（第 2 级前缀 `*`）与递归 `LValue` 文法修改，完整定义全内存域（`heap`、窄化 `heap?`、`borrow`/`borrow(mut)`、`gc`、已证与未证 `arena`、`raw` 及禁止直接 `*` 的类型）× 六种使用位置的语义矩阵、写权限继承、`own *p` 消费式拆盒、`*e = rhs` 原位三步覆写、`Origin`/`FlowImpl` 映射与 L0 根公理（$\Omega_1 \sim \Omega_4$）纸面推演。
    - 列出 `E0216` 修复建议闭环、35 行正反例对账表、真值源与编译器全触点清单、按路线图阶段拆分方案及 `Q1`～`Q7` 共 7 项待裁定问题。
@@ -30,4 +30,4 @@
 ## 没做 / 交接
 
 - 拍板前未修改任何现行规范卷（`core/*`、`surface/*`、`next/00..10`）与编译器代码。
-- **下一步：** 由用户（或独立评审线）评审 [`P-28 v1`](../../design/specs/proposal/explicit_deref_place_proposal.md) 并对 §10 `Q1`～`Q7` 作出裁定；建议按 `Q6` 优先或同批堵上 `S-1`～`S-3`。
+- **下一步：** 由用户（或独立评审线）评审 [`P-28 v1`](../../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) 并对 §10 `Q1`～`Q7` 作出裁定；建议按 `Q6` 优先或同批堵上 `S-1`～`S-3`。

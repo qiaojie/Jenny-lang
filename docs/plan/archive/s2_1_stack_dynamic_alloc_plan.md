@@ -3,7 +3,7 @@
 > **状态（2026-11-10）：✅ 已完成**，与 S2.1b 一起验收通过（[S2.1b 阶段复验报告](../../tests/2026-11-10_s2_1b_stage_recheck.md) §2：S2.1 验收报告 §8 的反例按现行语法逐条复跑，全部符合）。下一行是 S2.1 当时的状态记录。
 > 状态：验收修复已提交、待复验（2026-11-02 开工，分支 `S2.1`，基线 `S2.0` @a678710；同日首轮独立验收**不通过**——5 Blocker / 1 Major / 5 Minor，[验收报告](../../tests/2026-11-02_s2_1_acceptance.md)；全部发现项已按用户裁定在本片清零，修复记录见日志「验收修复」节）
 > 总计划条目：[`./next_full_implementation_plan.md`](../next_full_implementation_plan.md) S2.1 行
-> 规范依据：[`../design/specs/next/07_stack_dynamic_alloc.md`](../../design/specs/next/07_stack_dynamic_alloc.md)、[`../design/specs/next/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md) §3.3 / 附录 A、[`../design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md)、`next/02` §6.4
+> 规范依据：[`../design/specs/next/07_stack_dynamic_alloc.md`](../../design/archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)、[`../design/specs/next/00_syntax_and_control_flow.md`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §3.3 / 附录 A、[`../design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)、`next/02` §6.4
 
 ## 1. 目标与范围
 

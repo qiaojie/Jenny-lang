@@ -1,8 +1,8 @@
 # vNext 纸面推演 · 01：Trait 契约、泛型系统与容器适配
 
-> **推演对象**：[`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（344 行全量）
+> **推演对象**：[`../specs/01_traits_and_generics.md`](../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)（344 行全量）
 > **推演日期**：2026-10-22
-> **推演方法**：与项目既往 dry-run 一致——通读推演对象 → 通读接口相关的 MVP core 卷（[`../../mvp/specs/core/01_types.md`](../core/01_types.md)、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)）与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)（F 批次）、[`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)、[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) 相关节 → 设计 8 个具体代码场景逐条走规范规则做纸面执行 → 记录发现与核验通过项。
+> **推演方法**：与项目既往 dry-run 一致——通读推演对象 → 通读接口相关的 MVP core 卷（[`../../mvp/specs/core/01_types.md`](../../archive/v0.2-working-specs/specs/core/01_types.md)、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`../../mvp/specs/core/03_views_and_origin.md`](../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`../../mvp/specs/core/04_errors_and_effects.md`](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)）与 [`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md)（F 批次）、[`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)、[`../specs/03_gc_and_managed_heap.md`](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 相关节 → 设计 8 个具体代码场景逐条走规范规则做纸面执行 → 记录发现与核验通过项。
 > **交叉核对重点**：里氏法则一推导集子集律的跨模块可判定性；`^dyn Trait` 16B 布局与全裸指针 ABI 一致性；`JnTypeDict` 八元组完备性；泛型单态化 × effect 推导交互；泛型形参所有权谓词实例化点归类；容器适配 × core/01 F2 元素三分流。
 > **严重度约定**：🔴 内存安全破坏/语义矛盾；🟠 规则缺失/歧义/无法判定；🟡 措辞/小问题。
 
@@ -73,7 +73,7 @@ pub fn render_dyn(elem: dyn Drawable, mut canvas: Canvas) -> i64 {
 }
 ```
 
-**涉及条款**：本卷 §1.4.3 法则一、§2.1；[core/04 §5.1](../core/04_errors_and_effects.md)（推导沿调用图、唯一检查点 grant 边界）、core/04 附录 B（动态缝「运行期强制」裁定）。
+**涉及条款**：本卷 §1.4.3 法则一、§2.1；[core/04 §5.1](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)（推导沿调用图、唯一检查点 grant 边界）、core/04 附录 B（动态缝「运行期强制」裁定）。
 
 **问题分析**：`elem.draw(...)` 经 vtable 分派，编译期调用图在此**不可闭合**——具体实现集合对调用方模块不可知（依赖方可随时新增 impl）。core/04 §5.1 的推导模型（沿调用图 + 产物元数据）没有覆盖这条边；本卷 §1.4.3 只定义了 impl **定义处**的子集校验（E0506），没有定义**虚调用点**注入什么效果集。两个候选解释都有不可接受的后果：
 
@@ -104,7 +104,7 @@ fn audit(logs: Vec<String>) -> void {
 }
 ```
 
-**涉及条款**：本卷 §3（字典传递/单态化）；[core/04 §5.1](../core/04_errors_and_effects.md)（「跨模块推导只读依赖模块的产物元数据，不读函数体」「同一泛型函数配不同闭包实参 = 不同推导集」）。
+**涉及条款**：本卷 §3（字典传递/单态化）；[core/04 §5.1](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)（「跨模块推导只读依赖模块的产物元数据，不读函数体」「同一泛型函数配不同闭包实参 = 不同推导集」）。
 
 **问题分析**：core/04 §5.1 的产物元数据模型按**具体函数**设计（每函数一份推导集）。泛型函数的推导集是**类型实参与闭包实参的函数**：包 app 编译 `audit` 时需要 `for_each<String, 该闭包>` 的推导集来校验 E0204，但 `for_each` 的函数体在包 stdalgo 内，`.jni` 防火墙禁止读体。stdalgo 的产物元数据里 `for_each` 只能存**一个**条目——存什么？存「∅」（定义处按抽象 T 推导）则 Net 漏检；存「全部可能实例的并集」则不可计算（实例集开放）。唯一自洽的形态是**参数化推导集**（推导 recipe：如「`drop_fn(T)` 的效果 ∪ 形参 `f` 指向闭包的推导集」），由实例化方代入具体实参求值——但此形态、其元数据 schema、求值时机在两卷中均未规定。注意这与 🟠-1 叠加：若 `for_each` 体内还有虚调用，参数化 recipe 还需携带虚调用上限项。
 
@@ -150,7 +150,7 @@ pub fn sink_two<T>(a: T, b: T) -> void {
 }
 ```
 
-**涉及条款**：本卷 §3 首段（「保证泛型函数在定义处即可完成 100% 静态类型检查」）、§4.1（五特征判定「全部可由字段递归判定」——只覆盖**具体类型**）；[core/02 §3.1.5](../core/02_ownership_and_borrowing.md)（E0211 独占/共享分流）。
+**涉及条款**：本卷 §3 首段（「保证泛型函数在定义处即可完成 100% 静态类型检查」）、§4.1（五特征判定「全部可由字段递归判定」——只覆盖**具体类型**）；[core/02 §3.1.5](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)（E0211 独占/共享分流）。
 
 **问题分析**：§4.1 的判定规则回答「给定具体类型 τ，它属于哪个特征」，但**没有回答「定义处对抽象形参 T 按什么特征假设判定」**。`dup` 的 `val y = x` 在定义处：若按 UniqueMove 保守判定 → E0211 误拒 `dup<i64>` 的**定义**（连合法实例的定义都编译不过）；若按 TrivialCopy 放行 → `dup<Vec<i32>>` 实例化后 move-after-move 漏检。「定义处 100% 检查」与「特征在实例化点归类」直接相抵，规范未给出调和规则。同理 `@spin if T is SharedValue { val y = x }`（§4.2 容器实现示例）分支体内是否按收窄后的特征假设判定，也未写明——§4.2 的示例代码只有在「`@spin if` 分支体收窄特征假设」规则成立时才可编译。
 
@@ -169,7 +169,7 @@ pub struct Widget { pub title: String, pub icon: *RawFrame, pub child: ^Widget? 
 val w: ^dyn Drawable = my_widget      // GC 追踪 my_widget 内部的 ^Widget? 与终结 *RawFrame 的信息在哪？
 ```
 
-**涉及条款**：本卷 §2.1（`^dyn` 行：「`data_ptr` 经虚表头部类型描述参与 GC 追踪」）、§2.2（vtable 头部布局）；[next/03 §2.1/§3](../next/03_gc_and_managed_heap.md)（`JnGcHeader.type_idx: u16`、trace_fn 穿透机制）。
+**涉及条款**：本卷 §2.1（`^dyn` 行：「`data_ptr` 经虚表头部类型描述参与 GC 追踪」）、§2.2（vtable 头部布局）；[next/03 §2.1/§3](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)（`JnGcHeader.type_idx: u16`、trace_fn 穿透机制）。
 
 **问题分析**：§2.2 的 vtable 头部 = `{ type_id: u64, drop_fn, size, align, 方法槽… }`：`type_id` 是 FNV-1a **哈希指纹**（不可反查字段布局），全表**没有 `trace_fn`**——而 §2.1 宣称 `^dyn` 的追踪「经虚表头部类型描述」。两边对不上。同时 `^dyn` 对象若含 `*U` 原生字段（如上 `icon: *RawFrame`），GC 回收时的终结需要 `finalize_fn`，同样无载体（`drop_fn` 按 §2.1/§2.2 是 `*dyn` 的「析构 + 原生堆释放」指针，其释放目标是**原生堆壳**；对 GC 堆对象调用它会错放堆域）。实际上 next/03 已有自洽机制：对象头 `type_idx` 查全局类型表得 trace/finalize——即追踪**根本不需要经虚表**。那么 §2.1 的措辞是把 next/03 的机制错挂到了虚表上；反之若真要求虚表承载，则 §2.2 缺 `trace_fn`/`finalize_fn` 两槽。两卷必改其一。
 

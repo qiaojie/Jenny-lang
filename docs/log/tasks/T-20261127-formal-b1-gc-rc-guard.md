@@ -34,9 +34,9 @@
 | `tools/tsconfig.json:9` | `include` 仅覆盖 `tools/`，不覆盖 `formal/tla/export_traces.ts`（实施阶段须另跑独立严格 `tsc --noEmit` 复核） |
 
 - **规范条款对标核查（逐卷核对 `HEAD`）：**
-  - [`next/03_gc_and_managed_heap.md`](../../design/specs/next/03_gc_and_managed_heap.md)：§2.1 对象头标志（`MARKED`/`HAS_WEAK`/`DEAD`/`ACCESSED`）、§2.2 统一 `rc` 不变式与 `W2-2`（v0.2 一律执行 `KA` retain/release 与 `KB` 登记，不做 `E-2`/`E-3` 静态消除）+ 溢出撤回报 `REFCOUNT_OVERFLOW`（`M-V4-01`）、§4.1–§4.3 计数织入点 / `rc == 0` 先失效弱项再迭代级联析构 / 尸体与 `pending_free`、§5.1–§5.3 `gc(weak) T` 内建 `null`（`Q5` 方案 B）+ C15 观测规范化 `upgrade`/`is_alive`/`eq`（`Q4` A2）+ 1:1 弱表项 + `gen` 饱和退役（`M-V4-02`）、§8.4 `UniqueMove` 元素 `for` 遍历 `KB` 读登记（`Q7`）、§8.6 共享路径末个 `gc` 对象 $O$（引理 W）的 `KA`/`KB` 隐式守卫、`KA` 先于 `KB` 获取与回滚、读写互斥及持写守卫自身写入不自冲突、`M-K3-06` 可空窄化（`W2-3`）。
-  - [`core/02_ownership_and_borrowing.md`](../../design/specs/core/02_ownership_and_borrowing.md)：§2.3.1（`Q1`/`Q2`）`*g = rhs` 原位整值覆写保地址/`rc`/弱表项 + `KB` 写检查点、§3.1 第 7 条覆写三步协议（先求值右值 `retain` → 左值 `KB` 写检查点失败则回滚右值临时 → 写入 → 释放旧值）。
-  - [`core/05_storage_classes.md`](../../design/specs/core/05_storage_classes.md)：§7 托管堆卡片第 4～10、15～17 行与 §12.1 五类写检查点封闭集。
+  - [`next/03_gc_and_managed_heap.md`](../../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)：§2.1 对象头标志（`MARKED`/`HAS_WEAK`/`DEAD`/`ACCESSED`）、§2.2 统一 `rc` 不变式与 `W2-2`（v0.2 一律执行 `KA` retain/release 与 `KB` 登记，不做 `E-2`/`E-3` 静态消除）+ 溢出撤回报 `REFCOUNT_OVERFLOW`（`M-V4-01`）、§4.1–§4.3 计数织入点 / `rc == 0` 先失效弱项再迭代级联析构 / 尸体与 `pending_free`、§5.1–§5.3 `gc(weak) T` 内建 `null`（`Q5` 方案 B）+ C15 观测规范化 `upgrade`/`is_alive`/`eq`（`Q4` A2）+ 1:1 弱表项 + `gen` 饱和退役（`M-V4-02`）、§8.4 `UniqueMove` 元素 `for` 遍历 `KB` 读登记（`Q7`）、§8.6 共享路径末个 `gc` 对象 $O$（引理 W）的 `KA`/`KB` 隐式守卫、`KA` 先于 `KB` 获取与回滚、读写互斥及持写守卫自身写入不自冲突、`M-K3-06` 可空窄化（`W2-3`）。
+  - [`core/02_ownership_and_borrowing.md`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)：§2.3.1（`Q1`/`Q2`）`*g = rhs` 原位整值覆写保地址/`rc`/弱表项 + `KB` 写检查点、§3.1 第 7 条覆写三步协议（先求值右值 `retain` → 左值 `KB` 写检查点失败则回滚右值临时 → 写入 → 释放旧值）。
+  - [`core/05_storage_classes.md`](../../design/archive/v0.2-working-specs/specs/core/05_storage_classes.md)：§7 托管堆卡片第 4～10、15～17 行与 §12.1 五类写检查点封闭集。
   - [`runtime/04_gc_dual_mode_engine_rt.md`](../../design/specs/runtime/04_gc_dual_mode_engine_rt.md)：§2.1–§2.2（`G-42`/`W2-8` 已修正 `KA` 保活 / `KB` 访问登记口径）。
   - 核查结论：**四份规范与排雷拍板（`W2-1`～`W2-11`、`Q1`～`Q11`）在 `S2.4`/`S2.5` 协议层面无矛盾、无规范空白。**
 

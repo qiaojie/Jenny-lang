@@ -1,6 +1,6 @@
 # 可空切片写法：探针与测量复现件（P-27 附录 A）
 
-基线：`S2.1c` 分支 `0d25ad1`。提案：[`nullable_slice_syntax_proposal.md`](../../design/specs/proposal/nullable_slice_syntax_proposal.md)。
+基线：`S2.1c` 分支 `0d25ad1`。提案：[`nullable_slice_syntax_proposal.md`](../../design/archive/v0.2-working-specs/proposals/nullable_slice_syntax_proposal.md)。
 
 | 文件 | 用途 |
 | :-- | :-- |

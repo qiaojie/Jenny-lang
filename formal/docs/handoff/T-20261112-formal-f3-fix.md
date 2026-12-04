@@ -5,7 +5,7 @@
 - **必读：**
   1. [`formal/docs/tests/2026-11-12_f3_acceptance.md`](../tests/2026-11-12_f3_acceptance.md) §3（逐条 Blocker / Major 根因与机器可复现反例）
   2. [`formal/docs/handoff/T-20261111-formal-f3.md`](./T-20261111-formal-f3.md)（原任务目标）与 [`formal/docs/plan/formal_spec_verification_plan.md`](../plan/formal_spec_verification_plan.md) §3.3
-  3. [`docs/design/specs/next/04_arena.md`](../../../docs/design/specs/next/04_arena.md) §2～§6、[`docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md)（`P-07 §3.3.1～§3.3.3`）与 [`docs/design/specs/tests/39_arena_alias_write_rederivation.md`](../../../docs/design/specs/tests/39_arena_alias_write_rederivation.md)
+  3. [`docs/design/specs/next/04_arena.md`](../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §2～§6、[`docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md`](../../../docs/design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)（`P-07 §3.3.1～§3.3.3`）与 [`docs/design/specs/tests/39_arena_alias_write_rederivation.md`](../../../docs/design/specs/tests/39_arena_alias_write_rederivation.md)
 - **结构设计卡：** 不适用
 
 ## 要做什么

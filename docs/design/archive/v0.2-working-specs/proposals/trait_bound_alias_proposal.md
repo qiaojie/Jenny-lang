@@ -2,12 +2,12 @@
 
 > **提案编号**：P-32（`v2`，2026-11-19；`v1` 同日）
 > **状态**：**已整案拍板（2026-11-19，附录 E），待实施（`P32-1`，排在 `P31-2` 合入之后）**；此前：`v2` 定点复核通过（附录 D），待用户拍板；原状态：`v2` 已按附录 B 修订闭环，待验收线定点复核（对账表见[附录 C](#附录-cv2-修订对账表)；`v1` 独立评审见[附录 B](#附录-b独立评审claude-acceptance2026-11-19)：3 Major / 5 Minor；作者 `antigravity`，复核通过后交用户一次拍板，拍板前不改现行规范、编译器、语料与 `library/`）。
-> **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）：扩充 `TypeAliasDecl` 文法，引入约束别名（`BoundAlias`）语义规则。
-> **来源**：[R15 台账](../../../tests/2026-11-06_r15_deferred_issues.md) `D221`（提案候选）、`D220`（`type E = Eq`）、`D225`（约束位 `|`+`+` 文法与实现不一致，与 #2 一并裁定）；[`P-31`](./builtin_traits_operators_and_preparsed_ast_proposal.md) 附录 C.3（#18：用户代码不开放超 trait，组合约束写 `+`，由约束别名承接“少写约束名”的需求）。
-> **交接**：[`T-20261119-d221-trait-bound-alias-proposal`](../../../handoff/T-20261119-d221-trait-bound-alias-proposal.md)；任务日志 [`T-20261119-d221-trait-bound-alias-proposal`](../../../log/tasks/T-20261119-d221-trait-bound-alias-proposal.md)。
-> **影响的规范卷**：[`next/00`](../next/00_syntax_and_control_flow.md) §2.4、附录 A `TypeAliasDecl`（及随 #2 / `D225` 同步的 `TypeParamConstraint`）；[`next/01`](../next/01_traits_and_generics.md) §1.1、§1.5 IT-1(f)、§3.3；[`surface/02`](../surface/02_modules_and_blueprint.md) §1（配对重述与签名一致）；[`next/08`](../next/08_diagnostics_registry.md)（扩充 `E0343`、`E0511`、`E0515` 判定说明，不新增码号）。
+> **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §1）：扩充 `TypeAliasDecl` 文法，引入约束别名（`BoundAlias`）语义规则。
+> **来源**：[R15 台账](../../../../tests/2026-11-06_r15_deferred_issues.md) `D221`（提案候选）、`D220`（`type E = Eq`）、`D225`（约束位 `|`+`+` 文法与实现不一致，与 #2 一并裁定）；[`P-31`](./builtin_traits_operators_and_preparsed_ast_proposal.md) 附录 C.3（#18：用户代码不开放超 trait，组合约束写 `+`，由约束别名承接“少写约束名”的需求）。
+> **交接**：[`T-20261119-d221-trait-bound-alias-proposal`](../../../../handoff/T-20261119-d221-trait-bound-alias-proposal.md)；任务日志 [`T-20261119-d221-trait-bound-alias-proposal`](../../../../log/tasks/T-20261119-d221-trait-bound-alias-proposal.md)。
+> **影响的规范卷**：[`next/00`](../specs/next/00_syntax_and_control_flow.md) §2.4、附录 A `TypeAliasDecl`（及随 #2 / `D225` 同步的 `TypeParamConstraint`）；[`next/01`](../specs/next/01_traits_and_generics.md) §1.1、§1.5 IT-1(f)、§3.3；[`surface/02`](../specs/surface/02_modules_and_blueprint.md) §1（配对重述与签名一致）；[`next/08`](../specs/next/08_diagnostics_registry.md)（扩充 `E0343`、`E0511`、`E0515` 判定说明，不新增码号）。
 > **影响的编译器**：`syntax/core_decl`、`frontend/rd_parser.ts`、`frontend/surface_ast.ts`、`frontend/ast_printer.ts`、`frontend/blueprint_signature.ts`、`core/ast.ts`、`resolve/resolver.ts`、`verify/bound_alias.ts`（新增跨子系统共享展开模块）、`verify/decl_check/`（`decl_index.ts`、`ctfe.ts`、`bounds.ts`、`decl_rules.ts`、`operators.ts`、`check.ts`、`member_access.ts`、`context.ts`）、`verify/borrow_cfg/build.ts`、`verify/predicates.ts`、`verify/effect_inferencer.ts`、`backend/js/gen.ts`。
-> **实测基线**：分支 `P32` 起点 `678b1b3b` / `v2` 补测 `85314a12`（编译器同为 `7e3317df`，Node `v26.12.1`）；全量 **55** 个探针（`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个）、脚本与实测输出存放在 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../../tests/2026-11-19_p32_trait_alias_probes/README.md)（附录 A）。**本提案没有修改任何现行规范卷、编译器、语料、生成物或 `library/`。**
+> **实测基线**：分支 `P32` 起点 `678b1b3b` / `v2` 补测 `85314a12`（编译器同为 `7e3317df`，Node `v26.12.1`）；全量 **55** 个探针（`v1` 52 个 + `v2` 增补 `c08`/`c09`/`c09b` 3 个）、脚本与实测输出存放在 [`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../../../tests/2026-11-19_p32_trait_alias_probes/README.md)（附录 A）。**本提案没有修改任何现行规范卷、编译器、语料、生成物或 `library/`。**
 
 ---
 
@@ -38,15 +38,15 @@
 
 ### 1.1 规范现状
 
-- [`next/00`](../next/00_syntax_and_control_flow.md) 第 576 行：`TypeAliasDecl = [ AttributeList ] , [ Visibility ] , "type" , Ident , [ TypeParams ] , "=" , TypeExpr , { "|" , TypeExpr } ;`——右侧只支持单个 `TypeExpr` 或 `|` 并集，不支持 `+`。
-- [`next/00`](../next/00_syntax_and_control_flow.md) 第 595～598 行：`TraitDecl` 的超 trait 子句注明“超 trait 子句只用于内建蓝图；用户代码请用 `+` 组合约束”（`P-31` #18 落地后现状）；`AssocTypeDecl = "type" , Ident , [ ":" , TraitBounds ] ;`。
-- [`next/00`](../next/00_syntax_and_control_flow.md) 第 626～629 行：`TypeParamConstraint = TypeUnionBound | TraitBounds ;`、`TraitBounds = TypePath , { "+" , TypePath } ;`、`TypeUnionBound = TypeExpr , "|" , TypeExpr , { "|" , TypeExpr } ;`。
-- [`next/01`](../next/01_traits_and_generics.md) §3.3 第 3 条（`P-17 v9` 落地）：顶层 `type` 递归分为 `ValueTypeAlias` 与 `TypeSetAlias`，`TypeSetAlias` 仅允许用于 `<T: ...>` 或另一 `type` 右侧，值位置报 `E0343`，循环报 `E0342`，交集为空报 `E0515`。
-- [`surface/02`](../surface/02_modules_and_blueprint.md) §1（第 23、26 行，`D199`、`D211`）：配对 `.jni` / `.jn` 的函数签名与重述 `type` 类型别名须一致（按展开别名后的类型身份比较），不一致报 `E0114`，`.jn` 漏蓝图 `pub` 项报 `E0115`。
+- [`next/00`](../specs/next/00_syntax_and_control_flow.md) 第 576 行：`TypeAliasDecl = [ AttributeList ] , [ Visibility ] , "type" , Ident , [ TypeParams ] , "=" , TypeExpr , { "|" , TypeExpr } ;`——右侧只支持单个 `TypeExpr` 或 `|` 并集，不支持 `+`。
+- [`next/00`](../specs/next/00_syntax_and_control_flow.md) 第 595～598 行：`TraitDecl` 的超 trait 子句注明“超 trait 子句只用于内建蓝图；用户代码请用 `+` 组合约束”（`P-31` #18 落地后现状）；`AssocTypeDecl = "type" , Ident , [ ":" , TraitBounds ] ;`。
+- [`next/00`](../specs/next/00_syntax_and_control_flow.md) 第 626～629 行：`TypeParamConstraint = TypeUnionBound | TraitBounds ;`、`TraitBounds = TypePath , { "+" , TypePath } ;`、`TypeUnionBound = TypeExpr , "|" , TypeExpr , { "|" , TypeExpr } ;`。
+- [`next/01`](../specs/next/01_traits_and_generics.md) §3.3 第 3 条（`P-17 v9` 落地）：顶层 `type` 递归分为 `ValueTypeAlias` 与 `TypeSetAlias`，`TypeSetAlias` 仅允许用于 `<T: ...>` 或另一 `type` 右侧，值位置报 `E0343`，循环报 `E0342`，交集为空报 `E0515`。
+- [`surface/02`](../specs/surface/02_modules_and_blueprint.md) §1（第 23、26 行，`D199`、`D211`）：配对 `.jni` / `.jn` 的函数签名与重述 `type` 类型别名须一致（按展开别名后的类型身份比较），不一致报 `E0114`，`.jn` 漏蓝图 `pub` 项报 `E0115`。
 
 ### 1.2 现状实测汇总（基线 `678b1b3b` / `85314a12`，55 个探针）
 
-使用 [`run_probes.mjs`](../../../tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs) 在基线编译器 `7e3317df` 上实测 **55** 个探针（完整输出见 [`results_current.txt`](../../../tests/2026-11-19_p32_trait_alias_probes/results_current.txt)），另对照 `P31-1` 验收留出探针 `a01_trait_alias_plus` / `a02_trait_alias_single`，汇总关键实测事实如下：
+使用 [`run_probes.mjs`](../../../../tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs) 在基线编译器 `7e3317df` 上实测 **55** 个探针（完整输出见 [`results_current.txt`](../../../../tests/2026-11-19_p32_trait_alias_probes/results_current.txt)），另对照 `P31-1` 验收留出探针 `a01_trait_alias_plus` / `a02_trait_alias_single`，汇总关键实测事实如下：
 
 | 类别 | 实测探针 | 现状检查器 | 现状 `jrt` | 说明与台账归属 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -63,11 +63,11 @@
 | **跨模块私有导入现状** | `r7_03`（`import case.a.{Secret}`） | **`E0504_UNEXPORTED_MODULE`**（“成员 Secret 为模块私有，不可跨模块导入”） | — | 模块可见性基础设施已就绪 |
 | **被导入模块 `.jni` 解析错误不可见** | `r7_01`、`r7_02`、`r7_04` | 检 `case.jn` 时不透传依赖 `a.jni` 的 `E0105`，`Key` 被截断解析为单成员 `Tag` 后报 `E0515`；直接检 `r7_04/a.jni` 报 `E0105_JNI_PARSE_ERROR` | — | 评审线已复核并独立登记台账 **`D226`**（Minor，`d226_dep_jni_parse_error`） |
 
-另外存在一处现行规范与实现的不一致（验收线已登记为 B 级缺陷台账 **`D225`**）：`next/00` 第 627 行写 `TypeParamConstraint = TypeUnionBound | TraitBounds ;`，而 `rd_parser.ts:972-978` 与语料 [`E0515-P6.jn`](../../../../compiler/tests/spec_corpus/E0515/E0515-P6.jn) 已接受 `<T: W<i64> | i64 + Tr>`（`|` 优先于 `+`）。本提案在 §3.3 与 §9 #2 中将别名与约束位置的混写规则合并并与 `D225` 一并裁定，确保两处采用同一规则。
+另外存在一处现行规范与实现的不一致（验收线已登记为 B 级缺陷台账 **`D225`**）：`next/00` 第 627 行写 `TypeParamConstraint = TypeUnionBound | TraitBounds ;`，而 `rd_parser.ts:972-978` 与语料 [`E0515-P6.jn`](../../../../../compiler/tests/spec_corpus/E0515/E0515-P6.jn) 已接受 `<T: W<i64> | i64 + Tr>`（`|` 优先于 `+`）。本提案在 §3.3 与 §9 #2 中将别名与约束位置的混写规则合并并与 `D225` 一并裁定，确保两处采用同一规则。
 
 ---
 
-## 2. A / B / C 取舍（[`lessons.md`](../../../rules/lessons.md) 第 1 条）
+## 2. A / B / C 取舍（[`lessons.md`](../../../../rules/lessons.md) 第 1 条）
 
 现行项目铁律是**保 A（低心智负担）与分层的 B（静态硬安全保证），C（全路径零成本）为实现期优化目标**。本提案在三者间的取舍如下：
 
@@ -83,7 +83,7 @@
 
 ### 3.1 首选方案（方案 A，推荐）：扩充 `TypeAliasDecl`
 
-直接在 [`next/00`](../next/00_syntax_and_control_flow.md) 附录 A 第 576 行扩充 `TypeAliasDecl` 右侧，复用已有的 `TypeParamConstraint` / `TypeUnionBound` / `TraitBounds` / `TypeExpr`，并与泛型约束位（第 627 行，`D225`）保持**同一文法规则**：
+直接在 [`next/00`](../specs/next/00_syntax_and_control_flow.md) 附录 A 第 576 行扩充 `TypeAliasDecl` 右侧，复用已有的 `TypeParamConstraint` / `TypeUnionBound` / `TraitBounds` / `TypeExpr`，并与泛型约束位（第 627 行，`D225`）保持**同一文法规则**：
 
 - **若 #2 + `D225` 取 2B（推荐，两处均允许 `TypeUnionBound + TraitBounds`，`|` 优先于 `+`）**：
 
@@ -109,7 +109,7 @@ TypeParamConstraint = TypeUnionBound | TraitBounds ;
                     (* 两处均禁止混写 "|" 与 "+"，同步收回 rd_parser.ts:972 并迁移 E0515-P6 语料 *)
 ```
 
-配合 [`next/00`](../next/00_syntax_and_control_flow.md) 既有的第 626、628、629 行（**无需改动**）：
+配合 [`next/00`](../specs/next/00_syntax_and_control_flow.md) 既有的第 626、628、629 行（**无需改动**）：
 
 ```ebnf
 TypeParam           = Ident , [ ":" , TypeParamConstraint ] ;
@@ -235,7 +235,7 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
 
 ### 4.3 规则 3：禁止位置与诊断码
 
-优先复用现行诊断码，**不新增码号**（在 [`next/08`](../next/08_diagnostics_registry.md) 扩充既有码的触发说明）：
+优先复用现行诊断码，**不新增码号**（在 [`next/08`](../specs/next/08_diagnostics_registry.md) 扩充既有码的触发说明）：
 
 | 禁止位置 | 具体写法示例 | 诊断码 | 文案要点与级联控制 |
 | :--- | :--- | :---: | :--- |
@@ -298,7 +298,7 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
 
 ### 4.7 规则 7：模块、可见性与跨模块同名异源
 
-1. **三级可见性**：与 `struct` / `trait` / `TypeSetAlias` 完全一致（[`surface/02`](../surface/02_modules_and_blueprint.md) §1、§4）：
+1. **三级可见性**：与 `struct` / `trait` / `TypeSetAlias` 完全一致（[`surface/02`](../specs/surface/02_modules_and_blueprint.md) §1、§4）：
    - 无修饰符：模块内私有，严禁写入 `.jni`；跨模块导入报 **`E0504_UNEXPORTED_MODULE`**（探针 `r7_03` 已实测现状即报此码）；
    - `pkg`：包内跨模块可见，包外不可导入（`E0504`）；
    - `pub`：包外公开导出，配对模块必须声明在 `.jni` 中（否则报 `E0115`）。
@@ -306,10 +306,10 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
    - 支持成员导入 `import case.a.{Key}`、模块限定 `a.Key`、完整导入路径限定 `case.a.Key`、门面重导出 `pub import sub.{Key}`（探针 `r7_01`）；
    - 命名空间归属 `type` 类（`surface/02 §7` 第 2、3 条），同层重名报 `E0317`，内层值绑定遮蔽报 `E0316`，末段同名两模块只写末段报 `E0350`。
 3. **跨模块同名异源（声明身份键铁律）**：
-   - 遵循 [`lessons.md`](../../../rules/lessons.md) 第 13 条与 [`surface/02`](../surface/02_modules_and_blueprint.md) §4.3：所有 `BoundAlias` 及其展开出的 trait、类型集成员**一律以声明身份键 `<pkg_id>::<mod_path>:<名>`（内建为 `<builtin>`）索引**，禁止按末段裸名 `lastSeg` 合并或查表；
+   - 遵循 [`lessons.md`](../../../../rules/lessons.md) 第 13 条与 [`surface/02`](../specs/surface/02_modules_and_blueprint.md) §4.3：所有 `BoundAlias` 及其展开出的 trait、类型集成员**一律以声明身份键 `<pkg_id>::<mod_path>:<名>`（内建为 `<builtin>`）索引**，禁止按末段裸名 `lastSeg` 合并或查表；
    - 模块 `a` 的 `pub type B = Foo + Eq` 与模块 `b` 的 `pub type B = Foo + Eq` 展开为互异集合 `{a:Foo, builtin:Eq}` 与 `{b:Foo, builtin:Eq}`：只实现 `a.Foo` 的 `S` 传入 `<T: b.B>` 必报 `E0515`（探针 `r7_02`）；`<T: a.B + b.B>` 保留两份不同的 `Foo` 约束，不误去重。
 4. **公开声明引用更窄可见性成员（已查明现行口径，改推荐 7B）**：
-   - **现状查证**：查阅 [`surface/02`](../surface/02_modules_and_blueprint.md)、[`next/01`](../next/01_traits_and_generics.md)、[`next/08`](../next/08_diagnostics_registry.md) 与 `compiler/src/` 确认，**现行规范与编译器对“无 `.jni` 模块中公开声明（`pub struct` / `pub type` / `pub fn` / `pub fn<T: PrivTr>`）引用模块私有类型或私有 trait”均无一般性禁止条文，也无对应诊断码**（`E0504_UNEXPORTED_MODULE` 仅覆盖跨模块导入未导出模块或私有/`pkg` 成员，不覆盖“公开签名泄漏私有类型”）。新增对照探针 `c08_ctrl_pub_sig_priv_type.jn` 实测单文件中 `pub struct PubWrap { pub inner: PrivS }`、`pub type PubAlias = PrivS`、`pub fn pub_take(x: PrivS) -> PrivS` 与 `pub fn pub_gen<T: PrivTr>(x: T)` 全部 **`check=PASS`（0 诊断）**；
+   - **现状查证**：查阅 [`surface/02`](../specs/surface/02_modules_and_blueprint.md)、[`next/01`](../specs/next/01_traits_and_generics.md)、[`next/08`](../specs/next/08_diagnostics_registry.md) 与 `compiler/src/` 确认，**现行规范与编译器对“无 `.jni` 模块中公开声明（`pub struct` / `pub type` / `pub fn` / `pub fn<T: PrivTr>`）引用模块私有类型或私有 trait”均无一般性禁止条文，也无对应诊断码**（`E0504_UNEXPORTED_MODULE` 仅覆盖跨模块导入未导出模块或私有/`pkg` 成员，不覆盖“公开签名泄漏私有类型”）。新增对照探针 `c08_ctrl_pub_sig_priv_type.jn` 实测单文件中 `pub struct PubWrap { pub inner: PrivS }`、`pub type PubAlias = PrivS`、`pub fn pub_take(x: PrivS) -> PrivS` 与 `pub fn pub_gen<T: PrivTr>(x: T)` 全部 **`check=PASS`（0 诊断）**；
    - **配对模块**：在配对模块中，`.jni` 蓝图本身看不到 `.jn` 的私有 `PrivTr`，`resolver` 在 `.jni` 侧天然报 `E0347`（`r7_04/a.jni`）；
    - **本提案口径（推荐 7B）**：**不给约束别名单开可见性特例，也不借用 `E0504`**——配对模块依靠 `.jni` 天然隔离（报 `E0347`），无 `.jni` 模块维持与 `pub fn<T: PrivTr>` / `pub struct` / `pub type` 相同的现行行为（`r7_04b` 接受）。“公开声明引用更窄可见性类型/trait”作为覆盖全部声明种类的一般性规范议题，已另登记台账 **`D228`**（见 §9 待裁定项 #7）。
 
@@ -317,7 +317,7 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
 
 ### 4.8 规则 8：配对 `.jni` / `.jn` 一致性（口径同 `D211`）
 
-遵循 [`surface/02`](../surface/02_modules_and_blueprint.md) §1（`D199`、`D211`）的既有原则，对比两种比较口径（列入 §9 待裁定项 #8）：
+遵循 [`surface/02`](../specs/surface/02_modules_and_blueprint.md) §1（`D199`、`D211`）的既有原则，对比两种比较口径（列入 §9 待裁定项 #8）：
 
 - **选项 8A（推荐）：按展开后的规范约束集合比较**
   1. **重述约束别名本身**：`.jn` 可以省略 `.jni` 已声明的 `pub`/`pkg` 约束别名；若重述，则分别展开 `.jni` 与 `.jn` 右侧引用的其他别名（不展开自身，与 `blueprint_signature.ts:464` `selfSeen` 一致），归一化为规范集合 `(candSet, traitSet)`（按内建超 trait 关系闭包，目前只有 `Ord: Eq`，统一读取 `P31-2` 唯一来源 `BASE_BUILTIN_INDEX.traitSupertraits`，再按声明身份键去重排序）后比较：
@@ -359,20 +359,20 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
 
 ### 4.10 L0 安全公理与推演评估
 
-按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 1 步评估：
+按 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §3 第 1 步评估：
 
 1. **不新增类型构造器或存储域**：约束别名不是类型构造器、不产生新值类型、不进入运行期类型系统，故无需提交 SOP §3 的“四张正交微矩阵”。
 2. **L0 公理不变性论证（展开等价定理）**：
    - 设程序 $P$ 包含约束别名集合 $\mathcal{A}$（经 `E0342` 检验无环，故展开有限终止），将 $P$ 中所有合法约束位置（§4.1 表 1～8）的约束别名替换为展开后的 `(candSet, traitSet)` 得到等价程序 $P'$；
    - 由规则 3，任何非约束位置的别名均被静态拒绝，故通过前端与 `decl_check` 的程序 $P$ 在展开后**与不含约束别名的合法程序 $P'$ 具有完全相同的核心类型环境、所有权特征绑定（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）、方法/算符分派集合、效果摘要（`boundCalls`/`setCalls`）与后端字典传递参数**；
-   - 因此，凡已在 `next/01` 推演（[01 号推演](../tests/01_traits_dry_run.md)）、`P-17` 推演与 `core/00`–`core/04` 证立的 L0 安全公理（A1–A16），在 $P$ 上直接由 $P'$ 继承成立，无新增安全漏洞面。
+   - 因此，凡已在 `next/01` 推演（[01 号推演](../../../specs/tests/01_traits_dry_run.md)）、`P-17` 推演与 `core/00`–`core/04` 证立的 L0 安全公理（A1–A16），在 $P$ 上直接由 $P'$ 继承成立，无新增安全漏洞面。
 3. **唯一需严守的工程健全性边界**：所有消费 `TypeParam.bounds` 的编译器子系统**必须无遗漏地消费同一套展开结果**——特别是 `verify/borrow_cfg/build.ts`（所有权复制/移交放行）、`verify/predicates.ts`（特征谓词）、`verify/effect_inferencer.ts`（`boundCalls`/`setCalls`）与 `backend/js/gen.ts`（`allowedMethods` 与 `getTypeParamCandidates`）。若任一子系统漏展开，将造成检查器与所有权/后端视图分裂；§6 触点清单已将上述全部位置逐一列全。
 
 ---
 
 ## 5. 正反例表（现状实测 vs 落地后）
 
-> 全部 55 个探针存放在 [`docs/tests/2026-11-19_p32_trait_alias_probes/cases/`](../../../tests/2026-11-19_p32_trait_alias_probes/cases/)，现状列均为同一编译器基线（`678b1b3b` / `85314a12`，`P31-1` 终点 `7e3317df`）上 [`run_probes.mjs`](../../../tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs) 的**实测结果**（[`results_current.txt`](../../../tests/2026-11-19_p32_trait_alias_probes/results_current.txt)）；全部正例均采用 `mode: run` 风格，在 `fn good() -> i64` 中使用 `assert(...)` 断言真实计算值并返回非零值。
+> 全部 55 个探针存放在 [`docs/tests/2026-11-19_p32_trait_alias_probes/cases/`](../../../../tests/2026-11-19_p32_trait_alias_probes/cases)，现状列均为同一编译器基线（`678b1b3b` / `85314a12`，`P31-1` 终点 `7e3317df`）上 [`run_probes.mjs`](../../../../tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs) 的**实测结果**（[`results_current.txt`](../../../../tests/2026-11-19_p32_trait_alias_probes/results_current.txt)）；全部正例均采用 `mode: run` 风格，在 `fn good() -> i64` 中使用 `assert(...)` 断言真实计算值并返回非零值。
 
 ### 5.1 语法与混写
 
@@ -448,16 +448,16 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
 
 ## 6. 落地触点清单
 
-按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 3 步“先真值源 → 再 sync → 再编译器 → 最后语料与文案”列出全部触点：
+按 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §3 第 3 步“先真值源 → 再 sync → 再编译器 → 最后语料与文案”列出全部触点：
 
 ### 6.1 规范卷
 
 | 文件 | 修改位置与内容 |
 | :--- | :--- |
-| [`docs/design/specs/next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) | 1. 附录 A 第 576 行 `TypeAliasDecl` 与 `TypeParamConstraint` 同口径更新（按 #2 / `D225` 裁定：2B 下两者均改写为 `TypeUnionBound , [ "+" , TraitBounds ] \| TraitBounds`，2A 下 `TypeParamConstraint` 维持原样并收紧 `rd_parser.ts` 与迁移 `E0515-P6`）；<br>2. §2.4 第 241 行 `type` 条款补齐 `BoundAlias` 分类、混写口径、单成员规则与禁泛型形参 |
-| [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) | 1. §1.1 或 §3.3 新增“Trait 约束别名（`BoundAlias`）”子款，完整写入规则 1～7、9；<br>2. §1.5 IT-1(f) 补注约束别名作 `impl` 目标同报 `E0343` |
-| [`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) | §1 第 23、26 行补注约束别名在签名约束位与配对重述中均按展开后的规范约束集合比较（`E0114` / `E0115`） |
-| [`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 扩充 `E0343`（增约束别名误用为值类型/`dyn`/禁止位与带形参）、`E0511`（增 `impl <约束别名> for S`）、`E0515`（增约束别名声明处空集与展开后不满足）的“判定”列说明；不新增码号 |
+| [`docs/design/specs/next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md) | 1. 附录 A 第 576 行 `TypeAliasDecl` 与 `TypeParamConstraint` 同口径更新（按 #2 / `D225` 裁定：2B 下两者均改写为 `TypeUnionBound , [ "+" , TraitBounds ] \| TraitBounds`，2A 下 `TypeParamConstraint` 维持原样并收紧 `rd_parser.ts` 与迁移 `E0515-P6`）；<br>2. §2.4 第 241 行 `type` 条款补齐 `BoundAlias` 分类、混写口径、单成员规则与禁泛型形参 |
+| [`docs/design/specs/next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) | 1. §1.1 或 §3.3 新增“Trait 约束别名（`BoundAlias`）”子款，完整写入规则 1～7、9；<br>2. §1.5 IT-1(f) 补注约束别名作 `impl` 目标同报 `E0343` |
+| [`docs/design/specs/surface/02_modules_and_blueprint.md`](../specs/surface/02_modules_and_blueprint.md) | §1 第 23、26 行补注约束别名在签名约束位与配对重述中均按展开后的规范约束集合比较（`E0114` / `E0115`） |
+| [`docs/design/specs/next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md) | 扩充 `E0343`（增约束别名误用为值类型/`dyn`/禁止位与带形参）、`E0511`（增 `impl <约束别名> for S`）、`E0515`（增约束别名声明处空集与展开后不满足）的“判定”列说明；不新增码号 |
 
 ### 6.2 真值源与生成物（不手改，命令生成）
 
@@ -523,7 +523,7 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
 
 ---
 
-## 8. 回测反查（按 [`regression_catalog.md`](../tests/regression_catalog.md) §2）
+## 8. 回测反查（按 [`regression_catalog.md`](../../../specs/tests/regression_catalog.md) §2）
 
 按回测清单 §2 从本提案触及的全部规范位置反查公理与套件：
 
@@ -557,14 +557,14 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
 
 ## 附录 A：现状探针目录与复现说明
 
-- **目录**：[`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../../tests/2026-11-19_p32_trait_alias_probes/README.md)
+- **目录**：[`docs/tests/2026-11-19_p32_trait_alias_probes/`](../../../../tests/2026-11-19_p32_trait_alias_probes/README.md)
 - **基线**：分支 `P32`（编译器 `7e3317df`，Node `v26.12.1`；`v1` 跑于 `678b1b3b`，`v2` 补 3 个对照组后复跑于 `85314a12`，编译器相同）
 - **规模**：55 个探针（10 个对照组 `c01`～`c09b` + 4 个语法探针 `s01`～`s04` + 41 个规则 1～9 正反例 `r1_01`～`r9_02`，含 4 个多模块包目录与 4 个配对 `.jni`/`.jn` 目录）
 - **复现命令**（仓库根目录）：
   ```bash
   node docs/tests/2026-11-19_p32_trait_alias_probes/run_probes.mjs
   ```
-- **基线实测汇总**（[`results_current.txt`](../../../tests/2026-11-19_p32_trait_alias_probes/results_current.txt)）：`total=55, check_pass=9, jrt_run_pass=4`（9 个 `check_pass` 为 `c01`、`c03`、`c05`、`c06`、`c08`、`c09`、`r4_03`、`r4_04`、`r7_04/case.jn`，4 个 `jrt_run_pass` 为内联/单成员对照组 `c01`、`c05`、`c06`、`c09`）。
+- **基线实测汇总**（[`results_current.txt`](../../../../tests/2026-11-19_p32_trait_alias_probes/results_current.txt)）：`total=55, check_pass=9, jrt_run_pass=4`（9 个 `check_pass` 为 `c01`、`c03`、`c05`、`c06`、`c08`、`c09`、`r4_03`、`r4_04`、`r7_04/case.jn`，4 个 `jrt_run_pass` 为内联/单成员对照组 `c01`、`c05`、`c06`、`c09`）。
 
 
 ---
@@ -584,7 +584,7 @@ pub type ModKey = a.Tag + Eq               // 模块限定 trait + 内建 trait
   - `r4_03` / `r4_04`：`type E = Eq` 用在值位、`dyn`、`impl` 都是零诊断；
   - `c02`：类型集别名的 5 处禁止位置都报 `E0343`；
   - `E0515-P6`：`<T: W<i64> | i64 + Tr>` 被接受。
-- 另测出一处既有问题：被导入模块的 `.jni` 有语法错误时，`check` 导入方零诊断，`run` 才报解析错误（[评审探针](../../../tests/2026-11-19_p32_review_probes/) `d226_dep_jni_parse_error`）。`r7_01` / `r7_02` 里的“截断”就是它造成的。登记为台账 `D226`。
+- 另测出一处既有问题：被导入模块的 `.jni` 有语法错误时，`check` 导入方零诊断，`run` 才报解析错误（[评审探针](../../../../tests/2026-11-19_p32_review_probes) `d226_dep_jni_parse_error`）。`r7_01` / `r7_02` 里的“截断”就是它造成的。登记为台账 `D226`。
 - 语义九条、正反例表、触点清单、回测反查齐全。正例都按 `mode: run` 写了断言，落地后可以直接收进语料。
 
 ### B.2 Major

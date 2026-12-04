@@ -1,7 +1,7 @@
 # T-20261117-p28-explicit-deref：P-28 显式顶层解引用 `*expr` 落地（D100、D168）——任务日志
 
 - **执行：** `claude-code`。分支 `fix-1118`（用户 2026-11-18 指定“在 fix-118 分支上做”，仓库里只有 `fix-1118`，按笔误处理），起点 `4f6be34c`（P-27 的 docs 提交）。三单按用户给的顺序串行，本单第三。
-- **交接单：** [`T-20261117-p28-explicit-deref`](../../handoff/T-20261117-p28-explicit-deref.md)；**提案：** [P-28](../../design/specs/proposal/explicit_deref_place_proposal.md) `v2` + 附录 C（`Q1`～`Q7`、`R1`～`R3` 共 10 项拍板）。
+- **交接单：** [`T-20261117-p28-explicit-deref`](../../handoff/T-20261117-p28-explicit-deref.md)；**提案：** [P-28](../../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) `v2` + 附录 C（`Q1`～`Q7`、`R1`～`R3` 共 10 项拍板）。
 - **提交：** `3b56db92`（规范、解析、检查器、所有权、生成与运行时、语料、测试）、`bad33249`（窄化锁语料 `E0202-N66` / `N67` 与 `jrt` 级测试）；台账、回测清单、提案状态、日志与汇总在其后的 docs 提交。
 - **状态：** 自检通过，待独立验收。台账 `D100`、`D168` 已改为“已修，待验收线关闭”；落地时同类扫描新登记 `D203`（已修）、`D204`（Minor，开放）。
 - **修法性质：** 根本。`*expr` 在语法树里只有一个前缀节点 / 一个 `LValue` 路径段；类型规则只有一个判定 `derefOf`（`heap` / `heap fn` / `borrow` / `borrow(mut)` 取内层，其余一律 `E0345` 附定制提示）；借用 IR 里 `deref` 与 `unwrap` 同为透明节点，所有“看穿壳”的位置（`isPlaceExpr`、`rootPath`、`originOf`、`placeMutable` 等）沿用 `unwrap` 已有的分支，没有新增并行路径；运行时只加 `derefPlace` / `takeDeref` 两个入口。

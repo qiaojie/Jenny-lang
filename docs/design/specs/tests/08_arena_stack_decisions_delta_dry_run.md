@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 08：arena 与 `new stack` 批量裁定增量推演（2026-10-25）
 
-> **推演对象**：按 [arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md) 改写后的 [next/04](../next/04_arena.md)（§0.1 第 27–33 条）与 [next/07](../next/07_stack_dynamic_alloc.md)：派生借用按普通对象运行期借用处理（AR-1）、取消控制块与 arena 表（AR-2）、表挂执行载体（AR-3）、不带品牌逃逸须申明（第 30 条）、帧栈扩容与 `.await` 规则（ST-1）。
+> **推演对象**：按 [arena 与 `new stack` 批量裁定单](../../../plan/archive/arena_stack_batch_decisions.md) 改写后的 [next/04](../../archive/v0.2-working-specs/specs/next/04_arena.md)（§0.1 第 27–33 条）与 [next/07](../../archive/v0.2-working-specs/specs/next/07_stack_dynamic_alloc.md)：派生借用按普通对象运行期借用处理（AR-1）、取消控制块与 arena 表（AR-2）、表挂执行载体（AR-3）、不带品牌逃逸须申明（第 30 条）、帧栈扩容与 `.await` 规则（ST-1）。
 > **方法**：只推演改动部分；每个场景逐条套用新条文，判定能否得出确定结论、有无内存安全破坏或误报。
 > **结论**：17 个场景全部有确定结论；发现 3 项：D-1 🟡（已修）、D-2 🟠（已修）、D-3 🟠（误报面，**待用户裁定**）。0 🔴。
 

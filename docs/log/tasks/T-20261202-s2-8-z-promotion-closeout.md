@@ -35,7 +35,7 @@
 
 ### 0.2 `next/08` 状态翻转全表核对（全量封闭清点）
 
-经脚本解析 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) 全部 144 个编译期诊断码与 27 个运行期故障名，当前**非 `现行` 且非 `退役`**的条目共 **32 个编译期诊断码**（31 `vnext` + 1 `预留`）与 **8 个运行期故障名**（全 `vnext`）。
+经脚本解析 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) 全部 144 个编译期诊断码与 27 个运行期故障名，当前**非 `现行` 且非 `退役`**的条目共 **32 个编译期诊断码**（31 `vnext` + 1 `预留`）与 **8 个运行期故障名**（全 `vnext`）。
 
 #### A. 本次由 `vnext` 翻转为 `现行` 清单（共 **19 项** = 14 编译期诊断码 + 5 运行期故障名）
 

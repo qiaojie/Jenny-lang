@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 06：gc 根枚举完备性（2026-10-25）
 
-> **推演对象**：[next/03](../next/03_gc_and_managed_heap.md) §3（根枚举协议）、§6（收集流水线）、§7（`trace_fn` 合成法则），以及接口卷 [next/02](../next/02_concurrency_and_fiber.md) §1.2–§1.4、§7.2，[next/05](../next/05_handle_and_runtime_borrow.md) §2，[next/00](../next/00_syntax_and_control_flow.md) §6（闭包）。
+> **推演对象**：[next/03](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) §3（根枚举协议）、§6（收集流水线）、§7（`trace_fn` 合成法则），以及接口卷 [next/02](../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §1.2–§1.4、§7.2，[next/05](../../archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md) §2，[next/00](../../archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §6（闭包）。
 > **动因**：阶段 2a 讨论中，用户问“改为纯追踪从哪些根出发扫描”。无论 gc 路线选 A / B / C，内存安全都建立在根枚举之上；而只读复查已发现临时值不在根集合内（台账 GC-R1）。本推演把“`gc` 引用在一个分配安全点上可能所在的全部位置”列成封闭表，逐项判定是否在根集合内或可经根追踪到，再用场景逐条走规则。
 > **计划**：[vNext 存储域成熟化计划](../../../plan/vnext_domain_maturation_plan.md) 阶段 2a；与路线裁定 [`gc_structural_route_decision.md`](../../../plan/archive/gc_structural_route_decision.md) 配合。
 > **后续更新（2026-10-25）**：next/04 第九轮规定 arena 对象不含 `gc` 内容（`ArenaStorable`），next/03 §3.2 第 3 类宿主 `BumpArena` 移除；下表 L17 位置随之不存在（`E0327` 编译期拒绝），其余结论不变。本报告正文保持推演时原样。

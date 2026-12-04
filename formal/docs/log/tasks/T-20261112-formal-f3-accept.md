@@ -22,7 +22,7 @@
 - **阻碍准出缺陷（均为结构性根因，要求根本解决，无临时补丁）：**
   1. **[Blocker-1]** `arena_mut_alias_type_safe` 依赖全文件从未置 `true` 的死布尔字段 `typeConfused` / `danglingView`，属空洞定理；且 `cells : Option Nat` 未建模可空字段原位窄化被别名写置空、枚举 `match` 按位拷贝 vs 原位借用、切片视图 `KR` 保活的真实微语义。
   2. **[Blocker-2]** 静态品牌免检入口 `stepImplicit` 直接偷看运行期 `e.phase == .Active && e.gen == ptr.gen && ptr.idx == .here`，未在 `WInv` 中建立品牌到 `(slotIdx, slotGen)` 的生成式不变式；同时 `retagParam` 可给 `nullFat` 打上 `paramBrand`、`stepNarrow` 未查 `host.branded`、`allocWorld` 对无品牌分配也置 `proven := true`。
-  3. **[Major-1]** 单槽 `ArenaTable` 导致旧域处于 `DeferredFree` 时 `rebind` 后新宿主 `alive = false`，且缺失 [`next/04_arena.md`](../../../../docs/design/specs/next/04_arena.md) §4.5 经 `gc` 路径读取品牌字段自动展宽规则。
+  3. **[Major-1]** 单槽 `ArenaTable` 导致旧域处于 `DeferredFree` 时 `rebind` 后新宿主 `alive = false`，且缺失 [`next/04_arena.md`](../../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.5 经 `gc` 路径读取品牌字段自动展宽规则。
   4. **[Major-2]** `checkPayload` 混用保留冻结 `Vec` 的 `Predicates.arenaStorable` 与 `P-07` 切片分支，实测 `checkPayload true (.slice (.vec (.scalar .i64))) = none` 误放行非法类型 `arena(mut) []Vec<i64>`。
 
 ## 3. 交付物

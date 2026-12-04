@@ -12,16 +12,16 @@
 ### 0.1 现行规范依据（不改规范）
 
 1. **`D321`（`arena str` / `arena []T` / `arena(mut) []T` 读出视图与判等）**：
-   - [`next/04 §4.1`、`§4.2`](../../design/specs/next/04_arena.md)（L325–350、L357–399）：`s.get()?`、`s.get_opt()`、`@safe *s` 与 `s.get_mut()?` 产出 `str` / `[]T` 视图并登记 `active_slice_reads` + 持域读者计数 `KR`，离开词法作用域时释放；单对象借用登记 `active_reads`/`active_muts` + `KR`。
-   - [`next/04 §6.5`](../../design/specs/next/04_arena.md)（L549–556）与 [`§6.6`](../../design/specs/next/04_arena.md)（L562–572）：`arena str` / `arena []T` 胖指针本身按 C15 规范化比较身份，**按内容比较须写 `p.get()? == t.get()?` / `*p == *t`**；读取出的视图是普通 `str` / `[]T`，存活期内持 `KR`。
-   - [`core/01 §1.4`、`§3`](../../design/specs/core/01_types.md) 与 B2a/B2b 跨族收紧（[`T-20261127-jrt-strict-eq-binop`](../../handoff/T-20261127-jrt-strict-eq-binop.md)、[`T-20261128-jrt-slot-family-tags`](../../handoff/T-20261128-jrt-slot-family-tags.md)）：`str` 与 `literal`/`str` 同属文本族（`isText`），`[]T` 与 `[]T` 同属切片视图族（`isView && sb === null`），跨族比较（如 `str == i64`、`str == []i64`、显式 `borrow T` guard 与值比较）必须继续报 `TypeConfusion`（`illtyped`）。
+   - [`next/04 §4.1`、`§4.2`](../../design/archive/v0.2-working-specs/specs/next/04_arena.md)（L325–350、L357–399）：`s.get()?`、`s.get_opt()`、`@safe *s` 与 `s.get_mut()?` 产出 `str` / `[]T` 视图并登记 `active_slice_reads` + 持域读者计数 `KR`，离开词法作用域时释放；单对象借用登记 `active_reads`/`active_muts` + `KR`。
+   - [`next/04 §6.5`](../../design/archive/v0.2-working-specs/specs/next/04_arena.md)（L549–556）与 [`§6.6`](../../design/archive/v0.2-working-specs/specs/next/04_arena.md)（L562–572）：`arena str` / `arena []T` 胖指针本身按 C15 规范化比较身份，**按内容比较须写 `p.get()? == t.get()?` / `*p == *t`**；读取出的视图是普通 `str` / `[]T`，存活期内持 `KR`。
+   - [`core/01 §1.4`、`§3`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) 与 B2a/B2b 跨族收紧（[`T-20261127-jrt-strict-eq-binop`](../../handoff/T-20261127-jrt-strict-eq-binop.md)、[`T-20261128-jrt-slot-family-tags`](../../handoff/T-20261128-jrt-slot-family-tags.md)）：`str` 与 `literal`/`str` 同属文本族（`isText`），`[]T` 与 `[]T` 同属切片视图族（`isView && sb === null`），跨族比较（如 `str == i64`、`str == []i64`、显式 `borrow T` guard 与值比较）必须继续报 `TypeConfusion`（`illtyped`）。
 2. **`D322`（`arena` 族泛型类型实参字典）**：
-   - [`next/04 §1.2`、`§6.5`、`§6.6`](../../design/specs/next/04_arena.md) 与 [`library/builtin/arena.jni`](../../../library/builtin/arena.jni)（L12–16、L73–164）：`arena T`、`arena(mut) T`（64 位 16B / 对齐 8B）、`arena str`、`arena []T`、`arena(mut) []T`（64 位 24B / 对齐 8B）均满足 `TrivialCopy ∧ ¬NeedsDrop ∧ ¬IsView ∧ ArenaStorable`，实现 `Eq` 与 `Clone`，可作为 `Vec<T>`、`SlotBuf<T>`、泛型结构体/枚举与泛型函数的 `NonView` / `Boxable` 类型实参。
+   - [`next/04 §1.2`、`§6.5`、`§6.6`](../../design/archive/v0.2-working-specs/specs/next/04_arena.md) 与 [`library/builtin/arena.jni`](../../../library/builtin/arena.jni)（L12–16、L73–164）：`arena T`、`arena(mut) T`（64 位 16B / 对齐 8B）、`arena str`、`arena []T`、`arena(mut) []T`（64 位 24B / 对齐 8B）均满足 `TrivialCopy ∧ ¬NeedsDrop ∧ ¬IsView ∧ ArenaStorable`，实现 `Eq` 与 `Clone`，可作为 `Vec<T>`、`SlotBuf<T>`、泛型结构体/枚举与泛型函数的 `NonView` / `Boxable` 类型实参。
    - [`compiler/src/sema/type_id.ts`](../../../compiler/src/sema/type_id.ts)（L431–446、L700–703）：静态布局 `evalLayout` 与 `canonicalTypeParts` 已完整覆盖 `arena` 族全部形态。
 3. **`D323`（蓝图测试 `=> err(E.Variant)` 与 `=> err(E)`）**：
-   - [`surface/02 §2`](../../design/specs/surface/02_modules_and_blueprint.md)（L65）：`jenny_test` 围栏支持单行断言 `<expr> => <expected>` / `<expr> => err(E.Variant)`；[`§5`](../../design/specs/surface/02_modules_and_blueprint.md)（L206、L212）将 `RingBuffer.with_capacity(0) => err(RingError.InvalidCapacity)` 与 `is err(RingError.BufferFull)` 并列作为同口径断言。
-   - [`next/00` 附录 A `BlueprintTest`、`§844`](../../design/specs/next/00_syntax_and_control_flow.md)（L803、L844）：保留 `<expr> => err(E)`（只写错误类型，最外层错误类型为 `E` 即成立）。
-   - [`core/04 §2.3`](../../design/specs/core/04_errors_and_effects.md)：含 `String` 或 `parent` 链的错误值属拥有资源，断言结束必须正常析构，不得泄漏。
+   - [`surface/02 §2`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md)（L65）：`jenny_test` 围栏支持单行断言 `<expr> => <expected>` / `<expr> => err(E.Variant)`；[`§5`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md)（L206、L212）将 `RingBuffer.with_capacity(0) => err(RingError.InvalidCapacity)` 与 `is err(RingError.BufferFull)` 并列作为同口径断言。
+   - [`next/00` 附录 A `BlueprintTest`、`§844`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)（L803、L844）：保留 `<expr> => err(E)`（只写错误类型，最外层错误类型为 `E` 即成立）。
+   - [`core/04 §2.3`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)：含 `String` 或 `parent` 链的错误值属拥有资源，断言结束必须正常析构，不得泄漏。
 
 ---
 

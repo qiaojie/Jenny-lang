@@ -5,7 +5,7 @@
 - **目标与里程碑意义：** 本单合入后，全仓 `compiler.md` 开放 🔴 Major 将从 **5 条降至 0 条**（配合已清零的在用临时措施 `Txx = 0` 与 `formal.md` `FMxx = 0`），直接满足 **`S2.8-Z` 正式升格**全部硬前置条件！
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261204-wave3-final-red-majors`。
 - **工作位置：** 独立 worktree，不碰主工作区。
-- **规范变更级别：** 无规范变更（严格落实 [`core/02 §3.1/§3.4/§4.1`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/04`](../design/specs/core/04_errors_and_effects.md) 与 [`next/03`](../design/specs/next/03_gc_and_managed_heap.md) 现行规范；若第 0 步发现 `D374` `peek_opt(w?.r)` 或 `D377` `own c`（`SharedValue`）存在两种合法规范解读，立即写进第 0 步 `## 待用户裁定项` 报 `NEED_HUMAN` 拍板，不擅自择一！）。
+- **规范变更级别：** 无规范变更（严格落实 [`core/02 §3.1/§3.4/§4.1`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/04`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) 与 [`next/03`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 现行规范；若第 0 步发现 `D374` `peek_opt(w?.r)` 或 `D377` `own c`（`SharedValue`）存在两种合法规范解读，立即写进第 0 步 `## 待用户裁定项` 报 `NEED_HUMAN` 拍板，不擅自择一！）。
 - **落地的提案：** 无。
 - **台账：** 关闭 **5 条 🔴 Major**（[`D372`](../ledger/compiler.md#d372)、[`D373`](../ledger/compiler.md#d373)、[`D374`](../ledger/compiler.md#d374)、[`D375`](../ledger/compiler.md#d375)、[`D376`](../ledger/compiler.md#d376)）+ 同区近邻 **2 条 🟡 Minor**（[`D377`](../ledger/compiler.md#d377)、[`D378`](../ledger/compiler.md#d378)）。
 
@@ -39,7 +39,7 @@
 
 - 台账卡片：[`docs/ledger/compiler.md`](../ledger/compiler.md#d372)（`D372`～`D378` 全部详情卡）
 - 基线探针：[`docs/tests/2026-12-03_jrt_fault_teardown_fixes_probes/`](../tests/2026-12-03_jrt_fault_teardown_fixes_probes/)（`H05`/`H05b`/`H05c`）、[`docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn)
-- 规范与源码：[`core/02 §3.1 / §3.4 / §4.1`](../design/specs/core/02_ownership_and_borrowing.md)、[`next/03`](../design/specs/next/03_gc_and_managed_heap.md)、`compiler/src/backend/js/gen.ts`、`compiler/src/backend/lower/gc_roots.ts`、`compiler/runtime/jrt.ts`、`compiler/src/verify/ownership_checker.ts`、`compiler/tests/runtime/{exec_tests,jrt_tests}.ts`
+- 规范与源码：[`core/02 §3.1 / §3.4 / §4.1`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`next/03`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)、`compiler/src/backend/js/gen.ts`、`compiler/src/backend/lower/gc_roots.ts`、`compiler/runtime/jrt.ts`、`compiler/src/verify/ownership_checker.ts`、`compiler/tests/runtime/{exec_tests,jrt_tests}.ts`
 
 ## 2. 要做什么
 
@@ -104,7 +104,7 @@
 - 【D373 边界对齐 core/02 §3.4 第 9 条】把条件临时值的寿命延长到本轮循环体出口，判据应该是“该 IsTestExpr 的模式引入了绑定（借用绑定或 own 绑定）”，而不是 condHasIsTest 这种“条件里有 is 就算”。不引入绑定的模式（比如 `while mk() is some(_)`、`while mk() is null`）仍按第 9 条“每一轮条件求值后析构”，在循环体前 rt.tend。请补这一格的探针（带 drop 钩子、Origin 非空的临时值，循环体里改来源），并补嵌套循环、带标签 break/continue、循环体内 raise/?、--gc-fault 可恢复故障拆除下零泄漏、零 UAF 的运行回归。
 - 【D374 探针文件拆分】按 A2 落地后，docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn 整个文件在 check 阶段被拒，`jenny run` 会拒绝执行文件里全部用例。不要改这份历史探针（它属于别的任务）；请在本单 docs/tests 目录下新建拆分探针：D373/D374b/D375 正例放一个文件，D374a 的 E0211 负例单独放一个文件，用它们来证明交接单 §4 第 3 条“基线复现 100% 不再复现”。
 - 【D375 细化】只给位置形式的初值（IdentExpr/SelfExpr/FieldExpr/IndexExpr/解引用）包 OwnExpr；调用返回值这类右值初值保持 gv，不要包 own（检查器对右值上的 own 会报 W0203，gen 不应该造出这种形态）。gc_roots.ts nullifyPoints 的补登记要和 OwnExpr 分支同口径，同时覆盖 SelfExpr，不能只认 IdentExpr。补两条探针：`new heap fn[own x = s.f]`，其中 s.f 是 SharedValue 时走 D379 的 rt.use，是 UniqueMove 时预期静态报 E0214；以及 `new gc fn[own x = r]` 在 stress 审计下零残留根。
-- 【D378】改完文案后，用设计卡 §0.2 的同一条 grep 复核 compiler/src 零命中；另外 E0202 冻结报错正文（:3357/:3668，会显示成“如需提前解锁请将 h 放入内层块”）也要一起改掉。docs/design/specs/proposal/view_conversion_and_dyn_origin_proposal.md 属于提案卷，不在本单范围，不要改。
+- 【D378】改完文案后，用设计卡 §0.2 的同一条 grep 复核 compiler/src 零命中；另外 E0202 冻结报错正文（:3357/:3668，会显示成“如需提前解锁请将 h 放入内层块”）也要一起改掉。docs/design/archive/v0.2-working-specs/proposals/view_conversion_and_dyn_origin_proposal.md 属于提案卷，不在本单范围，不要改。
 
 ---
 

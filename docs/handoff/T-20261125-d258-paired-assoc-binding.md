@@ -25,9 +25,9 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
 
 ## 必读
 
-- [surface/02](../design/specs/surface/02_modules_and_blueprint.md) §1“签名与声明一致”（第 22～27 行）与“`impl` 配对按实体目标模式”；
-- [next/01](../design/specs/next/01_traits_and_generics.md) §1.1（关联类型绑定、`Self.Name` 投影与归一）、§1.5（`impl` 目标模式）；
-- [next/08](../design/specs/next/08_diagnostics_registry.md) `E0114` 行；
+- [surface/02](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1“签名与声明一致”（第 22～27 行）与“`impl` 配对按实体目标模式”；
+- [next/01](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.1（关联类型绑定、`Self.Name` 投影与归一）、§1.5（`impl` 目标模式）；
+- [next/08](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0114` 行；
 - 台账 [`D258`](../ledger/compiler.md)；[D247/D248 返工复核报告](../tests/2026-11-25_d247_d248_trait_flow_origin_acceptance_rework.md) §4.3；[留出探针](../tests/2026-11-25_d247_d248_trait_flow_origin_probes/run_probes.mjs) `C10`；
 - `D247` + `D248` 返工在 `decl_index.ts` `resolveAssocBinding` 里对配对重复登记做了合并去重。本单的检查要在去重**之前**发现不一致，不能被去重掩盖；
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[规范变更 SOP](../rules/spec_change_sop.md)（改 next/08 后跑 `diag-sync` / `diag-check`）。
@@ -112,7 +112,7 @@ impl Gt for Holder { type Item = i64; fn get(self) -> i64 { return 42 } }
 - **实施 Agent 与日期：** `agy-code`，2026-11-25
 - **实现与规范提交：** `10241205`（前置第 0 步：`93dec2bc`；用户决策 Q1 选 A：`483ef90d`）
 - **改动结果（均为根本解决，0 临时补丁、0 平行表）：**
-  1. 按用户决策 Q1 选 A 落地规范澄清：[surface/02 §1](../design/specs/surface/02_modules_and_blueprint.md) 与 [next/08 `E0114` 行](../design/specs/next/08_diagnostics_registry.md)，通过 `diag-sync` / `diag-check`。
+  1. 按用户决策 Q1 选 A 落地规范澄清：[surface/02 §1](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) 与 [next/08 `E0114` 行](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)，通过 `diag-sync` / `diag-check`。
   2. 在配对蓝图一致性的唯一定义处 `compiler/src/frontend/blueprint_signature.ts` 补齐 `impl` 关联类型绑定比对（第 `1a` 节，在 `.jn` 的 `impl` 处报 `E0114`）、`ser()` 统一展开 `Self` / `Self.Name`（含环路保护与全部 10 种 `TypeExpr`）、放行省略 `pub`/`pkg` 的 trait `impl` 方法进入 `fnDiffs`、保真具体投影尾段（`Holder.Item`）并归一抽象形参投影首段（`T.Item` ↔ `U.Item`）；未修改 `mergePairedAst` 合并方向与 `resolveAssocBinding` 公共接口。
   3. 新增 19 条配对目录语料（`E0114-N25`～`N35`、`E0114-P11`～`P17`、`E0511-N7`；修复前 17/19 变红、修复后 61/61 通过且 `P11`～`P17` `jrt` 7/7 通过），同步更新台账 `D258` 状态并保留第 0 步登记的范围外 Minor 台账 `D263` / `D264`。
 - **提交态验证（`git archive 10241205` 独立导出副本）：**

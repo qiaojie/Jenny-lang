@@ -1,7 +1,7 @@
 # vNext 03《GC 与托管堆》纸面推演（dry-run）报告
 
-> **推演对象**：[`../specs/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md)（Jenny-Immix vNext：非移动 mark-sweep + 全 8B 裸指针 + 影子帧根枚举 + 对象头 `root_rc` + 按需侧表代际弱引用，640 行）。
-> **接口文本**：MVP [`../../mvp/specs/core/01_types.md`](../core/01_types.md)、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)、[`../../mvp/specs/core/03_views_and_origin.md`](../core/03_views_and_origin.md)、[`../../mvp/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md)（2026-10-22 F 批次修订后版本）；[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §5（vNext 衔接评估）；[`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（语义骨架与五场景清单）；[`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md)（`GcTrace` 特征、`JnTypeDict`、容器特征分流伪码）。
+> **推演对象**：[`../specs/03_gc_and_managed_heap.md`](../../archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md)（Jenny-Immix vNext：非移动 mark-sweep + 全 8B 裸指针 + 影子帧根枚举 + 对象头 `root_rc` + 按需侧表代际弱引用，640 行）。
+> **接口文本**：MVP [`../../mvp/specs/core/01_types.md`](../../archive/v0.2-working-specs/specs/core/01_types.md)、[`../../mvp/specs/core/02_ownership_and_borrowing.md`](../../archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`../../mvp/specs/core/03_views_and_origin.md`](../../archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`../../mvp/specs/core/04_errors_and_effects.md`](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)（2026-10-22 F 批次修订后版本）；[`../../../plan/mvp_spec_remediation_plan.md`](../../../plan/archive/mvp_spec_remediation_plan.md) §5（vNext 衔接评估）；[`../../../plan/backlog/gc_redesign_validation_plan.md`](../../../plan/backlog/gc_redesign_validation_plan.md)（语义骨架与五场景清单）；[`../specs/01_traits_and_generics.md`](../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)（`GcTrace` 特征、`JnTypeDict`、容器特征分流伪码）。
 > **日期**：2026-10-22。**方法**：通读推演对象与接口卷后，按验证计划 §4 五场景（含修复方案 I2 要求的场景 5 parent 链扩展）构造具体 Jenny 代码做纸面执行，逐条走规范规则，验证能否得出确定结论；F 批次衔接（F1/F2/F8/I2/I3）与 `^T ∈ SharedValue` 织入点完备性、四类复合根宿主枚举单独逐项复核。**纪律**：本文件只记录不修复，不改任何规范/计划/代码。
 > **场景清单依据**：推演对象 §10（五场景 dry-run 验证锚点）+ 修复方案 §5（I2 场景 5 扩展覆盖 parent 链、I3 SlotBuf 入 §7 规则 5）。
 
@@ -228,7 +228,7 @@ bag1.clear()                                  // 元素 Handle 销毁 —— 其
 //       bag2[0].target 悬垂 → 后续访问 UAF。
 ```
 
-**涉及条款**：本卷 §4.2（`jn_gc_write_barrier(void** target_slot, void* new_raw)` 签名与三步、触发点全集、移除族对称协议——全部以「槽位值即 `^T` 指针」为模型）；§4.3（单父树无环性定理，其前提 = 「每次强写入都经 promote」）；§2.2（`root_rc` 不变式「不含堆内边」）；对照 [`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §3.2（`JnTypeDict.retain_fn/release_fn`「`SharedValue` 必载」）与 §4.2（`@spin if T is SharedValue { 槽位写入 = retain_fn + 浅拷贝 }`）。
+**涉及条款**：本卷 §4.2（`jn_gc_write_barrier(void** target_slot, void* new_raw)` 签名与三步、触发点全集、移除族对称协议——全部以「槽位值即 `^T` 指针」为模型）；§4.3（单父树无环性定理，其前提 = 「每次强写入都经 promote」）；§2.2（`root_rc` 不变式「不含堆内边」）；对照 [`../specs/01_traits_and_generics.md`](../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §3.2（`JnTypeDict.retain_fn/release_fn`「`SharedValue` 必载」）与 §4.2（`@spin if T is SharedValue { 槽位写入 = retain_fn + 浅拷贝 }`）。
 
 **问题分析**：§4.2 触发点全集覆盖的是「`^T` 对象自己被写入槽位」的形态（`parent.next = child`、`vec.push(own child)`、构造字面量字段初始化等）。但 `SharedValue` 复合值（含 `^T` 字段的 struct / 带 `^T` 载荷的 `AnyError` / 含 `^T` 的元组）提供两条**绕过**写屏障的通道：
 
@@ -260,7 +260,7 @@ pub fn demo() -> void {
 
 ### 🟠 F-3：跨卷接口矛盾——next/01 容器特征分流伪码 vs 本卷「堆内边永不计数」
 
-**涉及条款**：[`../specs/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §4.2（`push` 伪码：`@spin if T is GcTrace { 写屏障 + 复合根 }` 与 `@spin if T is SharedValue { 槽位写入 = retain_fn + 浅拷贝 }` 两个分支并列）与 §3.2（`JnTypeDict` 八元组：`retain_fn/release_fn`「`SharedValue` 必载」、`gc_write_barrier_flag`）；本卷 §4.1（「堆内边写入……`root_rc` **0**（堆内边永不计数）」）、§4.2 移除族（`try_reclaim`）、§5.4 范例（`push` 后 `child` `root_rc==0` 是整树当场释放的前提）。
+**涉及条款**：[`../specs/01_traits_and_generics.md`](../../archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §4.2（`push` 伪码：`@spin if T is GcTrace { 写屏障 + 复合根 }` 与 `@spin if T is SharedValue { 槽位写入 = retain_fn + 浅拷贝 }` 两个分支并列）与 §3.2（`JnTypeDict` 八元组：`retain_fn/release_fn`「`SharedValue` 必载」、`gc_write_barrier_flag`）；本卷 §4.1（「堆内边写入……`root_rc` **0**（堆内边永不计数）」）、§4.2 移除族（`try_reclaim`）、§5.4 范例（`push` 后 `child` `root_rc==0` 是整树当场释放的前提）。
 
 **问题分析**：`^T` 同时满足 `SharedValue ∧ GcTrace`（next/01 §4.1 明文）。若照 next/01 §4.2 伪码两个 `@spin if` 都执行，`Vec<^User>.push(own u)` 将同时 retain（`root_rc++`）与 promote——`root_rc` 从此计入堆内边，§2.2 不变式破，且元素 `root_rc` 永不为 0，§4.4 阶段 2/4 的当场级联快路径整体失效（退化为全 GC），§5.4 范例注释「`root.children.push(own child)` …… 0 字节留给 GC」不再成立。对称地，元素移除/容器销毁走 `release_fn`（next/01 八元组）还是 `try_reclaim`（本卷 §4.2 移除族），两卷给出相反指令。本卷内部自洽（堆内边 0 计数 + `try_reclaim`），矛盾在 next/01 侧的措辞未声明「`GcTrace` 元素的写屏障路径**取代** `SharedValue` 的 retain/release 织入」。
 

@@ -1,6 +1,6 @@
 # vNext 纸面推演 · 17：故障隔离落地推演（2026-10-26）
 
-> **推演对象**：[故障隔离提案](../../../plan/archive/fault_containment_proposal.md) Q1–Q7 落地后的 [next/02 §11](../next/02_concurrency_and_fiber.md)、[core/04 §7.4–§7.6](../core/04_errors_and_effects.md)、next/05 §3.1 / §4 的故障措辞、next/08 §4。
+> **推演对象**：[故障隔离提案](../../../plan/archive/fault_containment_proposal.md) Q1–Q7 落地后的 [next/02 §11](../../archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)、[core/04 §7.4–§7.6](../../archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、next/05 §3.1 / §4 的故障措辞、next/08 §4。
 > **范围**：提案列出的对抗场景（故障发生在持锁、`fiber.scope` 汇合、取消进行中、析构钩子内、跨域投递接纳点）及隔离与各存储域的交互。
 > **方法**：按“开发配置 / 生产配置”两种处置逐场景走条文，判定是否出现悬垂、重复析构、其他单元看到不一致状态或无法终止。
 > **结论**：**1 🔴 / 1 🟠 / 1 🟡**，均已在同批修订，复推通过。

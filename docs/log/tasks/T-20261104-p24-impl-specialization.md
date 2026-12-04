@@ -7,7 +7,7 @@
 
 ## 做了什么
 
-新增提案 [`P-24`](../../design/specs/proposal/impl_target_patterns_and_disjoint_specialization_proposal.md)，比较禁止、不相交特化、重叠特化、布局特化四个方案，建议不相交特化。在提交态编译器上跑了 102 个探针。
+新增提案 [`P-24`](../../design/archive/v0.2-working-specs/proposals/impl_target_patterns_and_disjoint_specialization_proposal.md)，比较禁止、不相交特化、重叠特化、布局特化四个方案，建议不相交特化。在提交态编译器上跑了 102 个探针。
 
 ## 提交
 

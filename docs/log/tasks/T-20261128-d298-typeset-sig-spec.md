@@ -13,8 +13,8 @@
 
 ### 1.1 规范回填与生成物同步
 
-1. **[`docs/design/specs/next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) §3.3 第 3 条**：在“候选集规范化与定义处一致性”之后补写“**候选同名方法 / 关联函数签名一致**（2026-11-28 用户裁定，台账 `D298`）”条款，明确经 `T` 调用的实例方法 `x.m(...)` 与关联函数 `T.f(...)` 各候选提供者（用户 `impl` 与内建方法同规则）须在形参个数、形参类型（候选类型自身按 `T` 还原后比较）、形参三态、`self` 有无与模态、泛型形参声明、错误通道与返回类型上逐位一致，任一不一致在调用点报 `E0345_TYPE_MISMATCH`（字面量实参不例外），并附一正一反两段完整可解析示例。
-2. **[`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) `E0345`**：规范出处列补 `next/01 §3.3`；判定列末尾补“类型集约束形参上经 `T` 调用的方法 / 关联函数，各候选签名不一致（next/01 §3.3，`D298`，2026-11-28）”。运行 `node src/jenny.ts diag-sync`（幂等无写入），四个 `*-check` 全部零漂移。
+1. **[`docs/design/specs/next/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §3.3 第 3 条**：在“候选集规范化与定义处一致性”之后补写“**候选同名方法 / 关联函数签名一致**（2026-11-28 用户裁定，台账 `D298`）”条款，明确经 `T` 调用的实例方法 `x.m(...)` 与关联函数 `T.f(...)` 各候选提供者（用户 `impl` 与内建方法同规则）须在形参个数、形参类型（候选类型自身按 `T` 还原后比较）、形参三态、`self` 有无与模态、泛型形参声明、错误通道与返回类型上逐位一致，任一不一致在调用点报 `E0345_TYPE_MISMATCH`（字面量实参不例外），并附一正一反两段完整可解析示例。
+2. **[`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0345`**：规范出处列补 `next/01 §3.3`；判定列末尾补“类型集约束形参上经 `T` 调用的方法 / 关联函数，各候选签名不一致（next/01 §3.3，`D298`，2026-11-28）”。运行 `node src/jenny.ts diag-sync`（幂等无写入），四个 `*-check` 全部零漂移。
 3. **新增规范示例解析实测清单**（`lessons.md` 第 9 条）：
    - 正例（`next/01` §3.3 `sum_pair<T: A | B>`）：`jenny check` 退出码 `0`（5 顶层声明，54 AST 节点，0 诊断）。
    - 反例（`next/01` §3.3 `bad_param<T: A | B>` + `bad_self<T: A | B>`）：`jenny check` 退出码 `1`（6 顶层声明，88 AST 节点，解析零诊断，语义精确报 2 条 `E0345_TYPE_MISMATCH`：第 1 个参数类型 `i64` vs `i32`、`self` 模态 `mut` vs `self`）。

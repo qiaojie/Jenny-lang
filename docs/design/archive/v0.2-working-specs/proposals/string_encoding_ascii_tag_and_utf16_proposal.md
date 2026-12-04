@@ -1,18 +1,19 @@
 # 字符串编码完善提案：UTF-8 不变式、`is_ascii` 标志位快路径与 UTF-16（Windows API）支持
 
+> **状态（2026-12-04 归档）**：整份归档（`SC-Q2 = A`）。§3.1 已合入；字符串方法已被 [`P-36`](../../../specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) / [`P-37`](./builtin_stdlib_foundation_supplement_proposal.md) 取代；仅剩的 Windows 宽字符载体 `WCStr` 已补记入 [`P-02`](../../../specs/proposal/c_ffi_and_domain_boundary_completion_proposal.md) 承接范围。下一行是此前的状态记录。
 > **状态（2026-11-10 核对）**：§3.1 已合入（S2.0）。**§3.2.2 API 未拍板**：评审要求修订到 `v3`（位域、`isize`），尚未修订；归批次 2D 第 3 步（S2.7b）。`WCStr` 随 S4.1。下一行是此前的状态记录。
 > **状态**：**§3.1 不变式与位域已合入 core/01 §3（2026-11-02，S2.0）**；§3.2.2 API 随 S2.7b（签名须改 `isize`），`WCStr` 随 S4.1。原状态：草案 v2（2026-10-30 根据首轮独立评审意见修订：修正 `bit 62 = is_rc` / `bit 63 = is_ascii` 位号冲突、收敛为 UTF-16 API、明确 Windows 16-bit 宽字符载体边界）
 > **提出日期**：2026-10-30
-> **遵循宪章**：[`AGENTS.md`](../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺）
-> **关联规范**：[`core/01_types.md`](../core/01_types.md) §3、[`surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §4、[`next/06_domain_boundary.md`](../next/06_domain_boundary.md) §B.3
+> **遵循宪章**：[`AGENTS.md`](../../../../../AGENTS.md) §3.3（改语言的流程）、§4（v2.0 教训，尤其第 1 条先取舍再设计、R-A 隐式化不转嫁代价、R-B 不做全路径微优化、R-D 不做过度承诺）
+> **关联规范**：[`core/01_types.md`](../specs/core/01_types.md) §3、[`surface/03_stdlib_surface.md`](../specs/surface/03_stdlib_surface.md) §4、[`next/06_domain_boundary.md`](../specs/next/06_domain_boundary.md) §B.3
 
 ---
 
 ## 1. 背景与动机
 
-在 [`string_two_state_simplification_proposal.md`](../../../plan/archive/string_two_state_simplification_proposal.md)（切片 M-S1）落地后，`String` 已简化为 **`0b00`（静态字面量池）+ `0b01`（原生 RC 堆串）** 两态。围绕字符串编码、随机访问性能与外部系统（尤其是 Windows Win32 Wide API）互操作，当前规范存在三项需要明确与补齐的设计点：
+在 [`string_two_state_simplification_proposal.md`](../../../../plan/archive/string_two_state_simplification_proposal.md)（切片 M-S1）落地后，`String` 已简化为 **`0b00`（静态字面量池）+ `0b01`（原生 RC 堆串）** 两态。围绕字符串编码、随机访问性能与外部系统（尤其是 Windows Win32 Wide API）互操作，当前规范存在三项需要明确与补齐的设计点：
 
-1. **现行 [`core/01 §3`](../core/01_types.md) 漏写 UTF-8 编码不变式**：
+1. **现行 [`core/01 §3`](../specs/core/01_types.md) 漏写 UTF-8 编码不变式**：
    - v2.0 归档规范明确规定 `literal` / `String` / `str` 为合法 UTF-8 字节序列，但誊写至现行 `core/01 §3` 时只写了 `{ ptr: *const u8, len: 62bit, tag: 2bit }`，未明文写出“合法 UTF-8 不变式”及 `slice` / `sub_string` 的码点边界校验规则。
 2. **M-S1 后 `tag` 的最高位（bit 63）闲置，可用于标记纯 ASCII 快路径（`is_ascii`）**：
    - `String` / `str` / `literal` 的第二个 64 位字 `word1` 最高 2 位为 `tag`（bits 62..63，`len` 为低 62 位）。
@@ -24,7 +25,7 @@
 
 ---
 
-## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../AGENTS.md)）
+## 2. A/B/C 三角取舍分析（[`AGENTS.md §4` 第 1 条](../../../../../AGENTS.md)）
 
 - **A（编码心智负担最低）**：
   - **语言核心坚持单一 UTF-8 字符串体系（`literal <: String <: str`）**，不把语言内部分裂为 `str` vs `wstr` 两套一等公民类型；
@@ -42,7 +43,7 @@
 
 ## 3. 详细设计
 
-### 3.1 部分一：UTF-8 编码不变式与 `tag` 位域定义（[`core/01 §3`](../core/01_types.md)）
+### 3.1 部分一：UTF-8 编码不变式与 `tag` 位域定义（[`core/01 §3`](../specs/core/01_types.md)）
 
 #### 3.1.1 UTF-8 编码不变式
 1. `literal`、`String`、`str` 的底层字节序列 `[ptr, ptr + len)` **恒为合法 UTF-8 编码**，`len` 为 UTF-8 字节长度（`0 <= len < 2^62`）；
@@ -110,7 +111,7 @@ word1 (bits 64..127): [ is_ascii (1b) | is_rc (1b) |          byte_len (62-bit) 
    - C 语言标准中的 `wchar_t` 位宽因平台而异（Windows 下 `WCHAR` / `wchar_t` 为 **16-bit `u16` UTF-16LE**，而 Linux / macOS 等 POSIX 平台下 `wchar_t` 通常为 **32-bit `u32` UTF-32**）；
    - 因此，本提案中的 **`WCStr` / `WCString` 明确界定为 16-bit UTF-16 零结尾宽字符载体（底层指针类型为 `raw u16`，专用于对接 Windows `LPCWSTR` / `LPWSTR` 及跨平台 16-bit UTF-16 FFI 接口）**，绝不泛化混同为 POSIX 平台的 32-bit `wchar_t*`（后者直接对应 `[]char` / `Vec<char>`）。
 
-#### 3.2.2 `String` / `str` 的 UTF-8 与 UTF-16 转换 API（[`surface/03 §4`](../surface/03_stdlib_surface.md)）
+#### 3.2.2 `String` / `str` 的 UTF-8 与 UTF-16 转换 API（[`surface/03 §4`](../specs/surface/03_stdlib_surface.md)）
 
 在 `String` / `str` 上补齐以下正交方法：
 
@@ -124,7 +125,7 @@ word1 (bits 64..127): [ is_ascii (1b) | is_rc (1b) |          byte_len (62-bit) 
 | **转零结尾 UTF-16（Win32 专用）** | `s.to_utf16_z(self) -> Vec<u16> ! StrError` | 将 `str` 编码为末尾追加 `0x0000` 的 `Vec<u16>`；若 `s` 内部含有 `\0`（`U+0000`），报 **`StrError.InteriorNul`**（防止传给 Win32 API 时被静默截断） |
 | **从 UTF-16 构造 `String`** | `String.from_utf16(units: []u16) -> String ! StrError`<br>`String.from_utf16_lossy(units: []u16) -> String` | 校验 UTF-16 序列（遇到孤立高/低代理项 `0xD800..=0xDFFF` 时，`from_utf16` 报 **`StrError.InvalidUtf16`**，`lossy` 替换为 `U+FFFD`），转码为 UTF-8 `String` 并设置 `bit 63 (is_ascii)` |
 
-对应的 `StrError` 变体全集（[`surface/03 §4`](../surface/03_stdlib_surface.md)）：
+对应的 `StrError` 变体全集（[`surface/03 §4`](../specs/surface/03_stdlib_surface.md)）：
 ```jenny
 pub error StrError {
     OutOfBounds = "string slice index or length out of bounds",
@@ -137,7 +138,7 @@ pub error StrError {
 }
 ```
 
-#### 3.2.3 Windows 16-Bit 宽字符 FFI 桥接载体：`WCStr` 与 `WCString`（[`next/06 §B.3`](../next/06_domain_boundary.md) & `std.str.cstr`）
+#### 3.2.3 Windows 16-Bit 宽字符 FFI 桥接载体：`WCStr` 与 `WCString`（[`next/06 §B.3`](../specs/next/06_domain_boundary.md) & `std.str.cstr`）
 
 与 8-bit NUL 结尾 C 字符串（`CStr` / `CString`，对应 `const char*` / `raw u8`）对称，定义 **16-bit `0x0000` 结尾 UTF-16 宽字符串载体**（专用于对接 Windows `LPCWSTR` / `LPWSTR` / `raw u16`）：
 
@@ -151,7 +152,7 @@ pub error StrError {
    - 16B `{ ptr: *const u16, unit_len: i64 }`（`ptr[unit_len] == 0x0000`）；
    - 在 `mask [Unsafe]` 块内从外部 Win32 返回的 `raw u16` 构造：
      `WCStr.from_ptr_checked(p: raw u16, max_units: i64) -> WCStr ! StrError`
-     扫描 `max_units` 内的首个 `0x0000`（若未找到报 `StrError.OutOfBounds`）并校验合法 UTF-16（非法报 `StrError.InvalidUtf16`）；赋予局部临时溯源 **`Origin = {Temp_ffi}`**（[`next/06 §B.3 (c)`](../next/06_domain_boundary.md)，禁止逃逸出当前函数，`E0205`）；
+     扫描 `max_units` 内的首个 `0x0000`（若未找到报 `StrError.OutOfBounds`）并校验合法 UTF-16（非法报 `StrError.InvalidUtf16`）；赋予局部临时溯源 **`Origin = {Temp_ffi}`**（[`next/06 §B.3 (c)`](../specs/next/06_domain_boundary.md)，禁止逃逸出当前函数，`E0205`）；
    - `ws.to_string(self) -> String`：深拷贝并转码为独立拥有的 UTF-8 `String`（无生命周期束缚，可自由返回）。
 
 **Windows Win32 API 典型调用示例**：
@@ -179,13 +180,13 @@ pub fn current_exe_path() -> String ! StrError {
 
 ## 4. 受影响的规范、编译器与回测清单（回应评审 §6.3 第 5 条）
 
-本提案涉及 L0 物理位域定义（[`core/01 §3.2`](../core/01_types.md)）与域际边界视图溯源规则（[`next/06 §B.3`](../next/06_domain_boundary.md)），落地时必须严格遵循 [`AGENTS.md §3.3`](../../../../AGENTS.md) 改语言流程，**同步补齐正反例测试与回测清单登记**：
+本提案涉及 L0 物理位域定义（[`core/01 §3.2`](../specs/core/01_types.md)）与域际边界视图溯源规则（[`next/06 §B.3`](../specs/next/06_domain_boundary.md)），落地时必须严格遵循 [`AGENTS.md §3.3`](../../../../../AGENTS.md) 改语言流程，**同步补齐正反例测试与回测清单登记**：
 
 | 类别 | 文件 | 修改内容 |
 | :--- | :--- | :--- |
-| **L0 类型规范** | [`docs/design/specs/core/01_types.md`](../core/01_types.md) | §3.1–§3.3：明文补齐 UTF-8 编码不变式与 `char` Unicode 标量值边界；将 `word1` 的 2-bit `tag` 明确定义为 `bit 62 = is_rc`（与现行 `0b01` 一致）、`bit 63 = is_ascii`（保守快路径提示）及四条零摩擦铁律 |
-| **L1 标准库表面** | [`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) | §4：补齐 `StrError` 变体定义，新增 `from_utf8`、`as_bytes`、`is_ascii`、`char_len`、`ascii_at`、`to_chars` 及 UTF-16 转换方法（`to_utf16`、`to_utf16_z`、`from_utf16`、`from_utf16_lossy`） |
-| **vNext 域际边界** | [`docs/design/specs/next/06_domain_boundary.md`](../next/06_domain_boundary.md) | §B.3 (c)：在 `CStr`（8-bit NUL 结尾）旁并列登记 `WCStr` / `WCString`（Windows 16-bit `0x0000` 结尾 UTF-16 载体，共享 `Origin = {Temp_ffi}` 防逃逸规则） |
+| **L0 类型规范** | [`docs/design/specs/core/01_types.md`](../specs/core/01_types.md) | §3.1–§3.3：明文补齐 UTF-8 编码不变式与 `char` Unicode 标量值边界；将 `word1` 的 2-bit `tag` 明确定义为 `bit 62 = is_rc`（与现行 `0b01` 一致）、`bit 63 = is_ascii`（保守快路径提示）及四条零摩擦铁律 |
+| **L1 标准库表面** | [`docs/design/specs/surface/03_stdlib_surface.md`](../specs/surface/03_stdlib_surface.md) | §4：补齐 `StrError` 变体定义，新增 `from_utf8`、`as_bytes`、`is_ascii`、`char_len`、`ascii_at`、`to_chars` 及 UTF-16 转换方法（`to_utf16`、`to_utf16_z`、`from_utf16`、`from_utf16_lossy`） |
+| **vNext 域际边界** | [`docs/design/specs/next/06_domain_boundary.md`](../specs/next/06_domain_boundary.md) | §B.3 (c)：在 `CStr`（8-bit NUL 结尾）旁并列登记 `WCStr` / `WCString`（Windows 16-bit `0x0000` 结尾 UTF-16 载体，共享 `Origin = {Temp_ffi}` 防逃逸规则） |
 | **编译器、正反例与回测** | `compiler/`、`docs/design/specs/tests/regression_catalog.md` | 校验所有权位读取只查 `bit 62`、`as_str()` 清除 `bit 62` 保留 `bit 63`；补齐 UTF-8 边界、`is_ascii` 传播、`WCStr` 逃逸拦截（`E0205`）正反例并登记回测清单 |
 
 ---
@@ -213,7 +214,7 @@ pub fn current_exe_path() -> String ! StrError {
 
 ### 6.2 阻断问题：`is_rc` 的位号与现行 `0b01` 不兼容（已在 v2 §3.1.2 修正）
 
-现行 [core/01](../core/01_types.md) §3.2 把 RC 堆串的 `tag = 0b01` 放在 128 位描述符的 bits 126..127。映射到 `word1`：
+现行 [core/01](../specs/core/01_types.md) §3.2 把 RC 堆串的 `tag = 0b01` 放在 128 位描述符的 bits 126..127。映射到 `word1`：
 
 - RC 位实际是 **bit 62**；
 - 不是本提案 §3.1.2 定义的 **bit 63 `is_rc`**。

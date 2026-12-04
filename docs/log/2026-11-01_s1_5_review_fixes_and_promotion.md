@@ -24,15 +24,15 @@
 ### 1.2 `B2`：`next/01` 升格 `现行` 全部前置项闭环
 
 1. **销项台账 5 条未决缺陷（`01/🟠-1`、`01/🟠-2`、`01/🟠-3`、`01/🟡-1`、`01/🟡-6`）落卷与实装**：
-   - **`01/🟠-1`（`dyn` 虚调用点 effect 推导规则）**：写入 [`next/01 §1.4.3`](../design/specs/next/01_traits_and_generics.md) 与 [`core/04 §5.1`](../design/specs/core/04_errors_and_effects.md)，并在 `effect_inferencer.ts` 中实现 `addDynCallEffects`（对 `dyn Trait` 接收者的方法调用并入已知实现方法或 Trait 定义包 `allow_effects` 上限集）；
-   - **`01/🟠-2`（泛型 `<T: Trait>` 参数化效果摘要）**：写入 [`next/01 §1.4.3`](../design/specs/next/01_traits_and_generics.md) 与 [`core/04 §5.1`](../design/specs/core/04_errors_and_effects.md)，并在 `effect_inferencer.ts` 中实现 `boundCalls` + `genericCalls` 参数化实例化传播；
-   - **`01/🟠-3`（字典传递模式下的 Trait Bound 见证字典 `JnWitnessDict`）**：写入 [`next/01 §3.3`](../design/specs/next/01_traits_and_generics.md)，并在 `jrt.ts` / `gen.ts` 实装；
-   - **`01/🟡-1`（可空多态胖指针 `heap? dyn Trait` / `gc? dyn Trait` 的 16B 空位优化）**：写入 [`next/01 §2.1`](../design/specs/next/01_traits_and_generics.md) 与 [`core/01 §6`](../design/specs/core/01_types.md)，并在 `type_id.ts` `evalLayout` 中支持；
-   - **`01/🟡-6`（Trait 定义包 `allow_effects` 变更的 SemVer Major 与重编义务）**：写入 [`next/01 §1.4.3`](../design/specs/next/01_traits_and_generics.md) 与 [`surface/02 §4.4`](../design/specs/surface/02_modules_and_blueprint.md)。
+   - **`01/🟠-1`（`dyn` 虚调用点 effect 推导规则）**：写入 [`next/01 §1.4.3`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 与 [`core/04 §5.1`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)，并在 `effect_inferencer.ts` 中实现 `addDynCallEffects`（对 `dyn Trait` 接收者的方法调用并入已知实现方法或 Trait 定义包 `allow_effects` 上限集）；
+   - **`01/🟠-2`（泛型 `<T: Trait>` 参数化效果摘要）**：写入 [`next/01 §1.4.3`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 与 [`core/04 §5.1`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)，并在 `effect_inferencer.ts` 中实现 `boundCalls` + `genericCalls` 参数化实例化传播；
+   - **`01/🟠-3`（字典传递模式下的 Trait Bound 见证字典 `JnWitnessDict`）**：写入 [`next/01 §3.3`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)，并在 `jrt.ts` / `gen.ts` 实装；
+   - **`01/🟡-1`（可空多态胖指针 `heap? dyn Trait` / `gc? dyn Trait` 的 16B 空位优化）**：写入 [`next/01 §2.1`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 与 [`core/01 §6`](../design/archive/v0.2-working-specs/specs/core/01_types.md)，并在 `type_id.ts` `evalLayout` 中支持；
+   - **`01/🟡-6`（Trait 定义包 `allow_effects` 变更的 SemVer Major 与重编义务）**：写入 [`next/01 §1.4.3`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 与 [`surface/02 §4.4`](../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md)。
 2. **关闭 `next/01` 附录 B 开放项与 `E0509` 退役**：
-   - 将 `E0509_SEMVER_BEHAVIORAL_REGRESSION` 从 [`next/08 §2.5`](../design/specs/next/08_diagnostics_registry.md) 现行诊断码表移入 §4 历史退役别名表（下沉至 `spindle semver-check` 工具侧文档），将 `E0506`–`E0508` 与 `E0512` 状态更新为 `现行`，运行 `node compiler/src/jenny.ts diag-sync` 同步生成物；
-   - 关闭 [`next/01`](../design/specs/next/01_traits_and_generics.md) §1.4.3 与附录 B 第 1、2 条的全部 `【待裁定】` 标记；
-   - 将 [`next/01`](../design/specs/next/01_traits_and_generics.md) 页首成熟度及 [`docs/design/specs/README.md`](../design/specs/README.md) §2 总索引更新为 **`现行`**，并在 [`defect_ledger.md`](../design/specs/tests/defect_ledger.md) 中将 `next/01` 全部条目更新为 `已修`。
+   - 将 `E0509_SEMVER_BEHAVIORAL_REGRESSION` 从 [`next/08 §2.5`](../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) 现行诊断码表移入 §4 历史退役别名表（下沉至 `spindle semver-check` 工具侧文档），将 `E0506`–`E0508` 与 `E0512` 状态更新为 `现行`，运行 `node compiler/src/jenny.ts diag-sync` 同步生成物；
+   - 关闭 [`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.4.3 与附录 B 第 1、2 条的全部 `【待裁定】` 标记；
+   - 将 [`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 页首成熟度及 [`docs/design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md) §2 总索引更新为 **`现行`**，并在 [`defect_ledger.md`](../design/specs/tests/defect_ledger.md) 中将 `next/01` 全部条目更新为 `已修`。
 
 ### 1.3 `M1`：消除 `effect_inferencer.ts` 对结构体字段读取的同名方法误污染
 
@@ -40,7 +40,7 @@
 
 ### 1.4 `Minor 1` & `Minor 2`
 
-- **`Minor 1`（`G-05`）**：将 [`next/01 §5`](../design/specs/next/01_traits_and_generics.md) 混合正反例代码块拆分为 `§5.1`（正例块）与 `§5.2`（独立反例块 `E0215`），消去 `spec_audit.ts` 中 `next/01` 的 D3 项；
+- **`Minor 1`（`G-05`）**：将 [`next/01 §5`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) 混合正反例代码块拆分为 `§5.1`（正例块）与 `§5.2`（独立反例块 `E0215`），消去 `spec_audit.ts` 中 `next/01` 的 D3 项；
 - **`Minor 2`**：修正 [`regression_catalog.md`](../design/specs/tests/regression_catalog.md) §1 E5 描述中的产生式计数笔误（`135` $\rightarrow$ `134`）。
 
 ---

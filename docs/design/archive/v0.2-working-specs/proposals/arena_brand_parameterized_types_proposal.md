@@ -3,7 +3,7 @@
 - **编号：** P-34
 - **状态：** **已撤回**（2026-11-24 由 [P-35](./brandless_arena_and_safe_direct_access_proposal.md) Q1 拍板取代，不再修订 `v2`，`S2.3-1c` 取消）；原状态：`v1` 草案；2026-11-23 独立评审**不通过**（[附录 A](#附录-a独立评审)：2 Blocker / 5 Major / 9 Minor），待修订到 `v2` 后定点复核
 - **级别：** A 级语言变更：改 next/00 文法，并部分推翻 next/04 第六轮第 20 条中“struct 级 `<'a>` 维持否决”一句
-- **来源：** [`S2.3-1b` 决策单 Q1](../../../orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md)；规范缺口台账 [`G-34`](../../../ledger/spec_gap_ledger.md)
+- **来源：** [`S2.3-1b` 决策单 Q1](../../../../orchestrator/batches/B-20261122-s2-wave1/decisions/T-20261123-s2-3-1b-arena-brand-rules_Q1.md)；规范缺口台账 [`G-34`](../../../../ledger/spec_gap_ledger.md)
 - **用户已定（2026-11-23）：**
   1. 节点结构体必须能持有带品牌的 arena 字段，否则写不出树结构；
   2. 不用隐式品牌参数，改用显式 `<'a>`，重新审视第六轮对 struct 级 `<'a>` 的否决；
@@ -46,7 +46,7 @@ fn f() -> i64 {
 
 ### 1.3 现状实测
 
-探针在 [`docs/tests/2026-11-23_p34_brand_param_probes/`](../../../tests/2026-11-23_p34_brand_param_probes/README.md)，`develop` = `7a65d07b`（含 `S2.3-1a`），每个探针分别跑默认模式和 `--allow-vnext`：
+探针在 [`docs/tests/2026-11-23_p34_brand_param_probes/`](../../../../tests/2026-11-23_p34_brand_param_probes/README.md)，`develop` = `7a65d07b`（含 `S2.3-1a`），每个探针分别跑默认模式和 `--allow-vnext`：
 
 | 探针 | 写法 | 默认 | `--allow-vnext` |
 | :--- | :--- | :--- | :--- |
@@ -71,14 +71,14 @@ next/04 附录 D.5 记录的三条否决理由，逐条复核：
 
 | 理由 | 复核结论 |
 | :--- | :--- |
-| “v2.0 铁律明禁 struct 级 `<'a>`” | **已失效。** [`lessons.md`](../../../rules/lessons.md) 第 6 条写明，“`<'a>` 全面禁令”属于 v2.0 时代写进去、后来与现行规范冲突的语法铁律，“故已删除，只保留取向”。现行规范禁的是**借用的生命周期参数**（core/02 §1 “废除 `&T` / `&mut T` / `<'a>`”；AGENTS.md “不引入 Rust 式引用类型和生命周期参数”），品牌不是借用的生命周期。 |
+| “v2.0 铁律明禁 struct 级 `<'a>`” | **已失效。** [`lessons.md`](../../../../rules/lessons.md) 第 6 条写明，“`<'a>` 全面禁令”属于 v2.0 时代写进去、后来与现行规范冲突的语法铁律，“故已删除，只保留取向”。现行规范禁的是**借用的生命周期参数**（core/02 §1 “废除 `&T` / `&mut T` / `<'a>`”；AGENTS.md “不引入 Rust 式引用类型和生命周期参数”），品牌不是借用的生命周期。 |
 | “与泛型 `<T>` 视觉混淆” | **反过来了。** `BumpArena<'a>` 已经把品牌放进尖括号，`'` 前缀足以区分品牌和类型参数。现在的不统一是：`BumpArena<'a>` 显式，节点类型却没有写法。 |
 | “诱发 Rust 生命周期的错误心智暗示” | `BumpArena<'a>`、`arena('a) T` 已经用了 `'a`，这个暗示早就存在，禁 struct 级 `<'a>` 减不掉它。该守的是**语义边界**，见 §3.1 B2。 |
 
 另外两点：
 
 - 第六轮否决的候选 A / B（`struct Node brand 'a`）是让 struct 自己**引入**品牌，附录 D.10 嫌它不能跨 struct 共享。本提案的 `struct AstNode<'a>` 是**接收**品牌的参数，品牌仍只由 `BumpArena<'a>` 引入，候选 C 不变。
-- [`design_principles.md`](../../../rules/design_principles.md) 第 1 条要求“隐式要先过显式优先这一关”。隐式品牌参数需要一套确定顺序（外层构造器、初始化式、唯一可见品牌），读者看不见、要靠推导，过不了这一关。
+- [`design_principles.md`](../../../../rules/design_principles.md) 第 1 条要求“隐式要先过显式优先这一关”。隐式品牌参数需要一套确定顺序（外层构造器、初始化式、唯一可见品牌），读者看不见、要靠推导，过不了这一关。
 
 ---
 

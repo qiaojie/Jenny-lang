@@ -218,7 +218,7 @@
 - **复现**：设计 §6.1 第 5 条
 - **修法 / 关闭条件**：字段可见性写进规范（走规范变更），再按条文实现
 - **状态轨迹**：
-  - **已拍板，待 `S2.2` 后独立切片落地**（2026-11-12，[P-26 附录 C](../design/specs/proposal/struct_field_visibility_proposal.md#附录-c拍板结论)：§9 全部 12 项按建议拍板——方案 B 默认模块内私有、`E0519_FIELD_NOT_VISIBLE`、`FV-5(b)`、`11a`、`12a`；落地时关闭）
+  - **已拍板，待 `S2.2` 后独立切片落地**（2026-11-12，[P-26 附录 C](../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md#附录-c拍板结论)：§9 全部 12 项按建议拍板——方案 B 默认模块内私有、`E0519_FIELD_NOT_VISIBLE`、`FV-5(b)`、`11a`、`12a`；落地时关闭）
   - → **已修，待验收线关闭**（2026-11-26，实施单 `T-20261117-p26-field-visibility`，提交 `67b077a4`：根本解决；更新 `surface/02` §1.1、`next/00` `VariantField`、`next/08` `E0519_FIELD_NOT_VISIBLE`、`next/10` 布局注记；落地 `canSeeInModule`/`isFieldVisible`/`checkFieldVisible` 覆盖七类受控站点与 `parseVariantField`；新增 `E0519-N1`～`N42` / `P1`～`P12`、`E0105-N22`～`N25` / `P3` 共 59 条语料；自检通过，待独立验收）
   - → **已验收（根本，报告 2026-11-26_p26_field_visibility_acceptance.md）**
 
@@ -246,7 +246,7 @@
 - **复现**：P-26 复现件 `probes/pair`；附录 B 的 `B2`
 - **修法 / 关闭条件**：随 P-26 v2 的裁定项 12 定规则；①② 可先按 `surface/02` §1 现行条文补检查
 - **状态轨迹**：
-  - **已拍板，待随 P-26 切片落地**（2026-11-12，[P-26 附录 C](../design/specs/proposal/struct_field_visibility_proposal.md#附录-c拍板结论) `#12`：③ 按 `12a` 拍板——`.jn` 可省略，若写须逐项一致且 `mergePairedAst` 以 `.jni` 为准，不一致复用 `E0317`；①② 按 `surface/02` §1 同切片补检）
+  - **已拍板，待随 P-26 切片落地**（2026-11-12，[P-26 附录 C](../design/archive/v0.2-working-specs/proposals/struct_field_visibility_proposal.md#附录-c拍板结论) `#12`：③ 按 `12a` 拍板——`.jn` 可省略，若写须逐项一致且 `mergePairedAst` 以 `.jni` 为准，不一致复用 `E0317`；①② 按 `surface/02` §1 同切片补检）
   - → **已修，待验收线关闭**（2026-11-26，实施单 `T-20261117-p26-field-visibility`，提交 `67b077a4`：根本解决；按 2026-11-26 用户裁定，③ 沿用现行 `surface/02 §1` 的 `E0114`/`E0115` 口径并在 `blueprint_signature.ts` 补齐 `struct` 字段可见性（禁 `.jn` 对 `.jni` 私有字段单方面加修饰符）、字段默认值与 `invariant` 一致性校验，② 已由现行 `E0115` 覆盖；① 登记 `E0118_PRIVATE_ITEM_IN_BLUEPRINT` 并落地 `checkPrivateInBlueprint` 覆盖 8 类顶层声明、`@builtin` 与结构体私有字段豁免；新增 `E0118-N1`～`N8`/`P1`、`E0114-N36`～`N41`/`P21`、`E0519-P8` 共 17 条语料及直检 `.jni` 单测；自检通过，待独立验收）
   - → **已验收（根本，报告 2026-11-26_p26_field_visibility_acceptance.md）**
 
@@ -599,7 +599,7 @@
 
 > **`jrt` 的字符串长度与切片偏移不按字节计**
 
-- **来源**：P-31 `v2` 复审时验收线实测（2026-11-17，[P-31 附录 E.3](../design/specs/proposal/builtin_traits_operators_and_preparsed_ast_proposal.md)，分支 `P31-v2`）
+- **来源**：P-31 `v2` 复审时验收线实测（2026-11-17，[P-31 附录 E.3](../design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md)，分支 `P31-v2`）
 - **归属**：编译器（`runtime/jrt.ts` 字符串 `len` 与切片边界检查）
 - **运行违例**：否
 - **现象**：`val s: str = "éa"`（UTF-8 编码 3 字节）。`s.len()` 在 `jrt` 中得 2，按 core/01 第 157、185 行（`len()` 即 `byte_len`）应为 3；`jrt.ts:2142` 注释写“Unicode 标量数”。`s[0..1]` 在 `jrt` 中通过、得 `"é"`，按 core/01 第 152 行，偏移 1 不在码点边界，应报故障；`checkStrSliceBoundary`（第 2255 行起）只查 UTF-16 代理对。`jrt` 是抽象机的裁判，这里与规范不一致。现有语料多为 ASCII 串，所以没暴露。P-31 裁定项 #5 的 5C、#15 以它为前提。P-31 #15A 的 `jrt` 实测以本项修复为前提（2026-11-17 拍板）。**用户 2026-11-17：暂不修，挂账**
@@ -607,7 +607,7 @@
 - **修法 / 关闭条件**：`jrt` 字符串长度与切片偏移改为按 UTF-8 字节计，非码点边界切片报故障；补非 ASCII 正反例（P-31 #15A `jrt` 实测前置）
 - **状态轨迹**：
   - 开放（用户 2026-11-17：暂不修，挂账；原表行缺列截断于“否”，2026-11-26 整理台账补全）
-  - → 2026-12-02：随标准库前置内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)（`BG2`）纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-2` 同批排期（待 `P-37` 拍板后与 `as_bytes` / `from_utf8` 一并修复关闭）
+  - → 2026-12-02：随标准库前置内建底座提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md)（`BG2`）纳入 `std` Phase 1.1 前置切片 `Builtin-Prep-2` 同批排期（待 `P-37` 拍板后与 `as_bytes` / `from_utf8` 一并修复关闭）
   - → 2026-12-03：**已修，待验收线关闭**（`T-20261202-builtin-prep-2`，根本修复：`jrt.ts` `StrBuf.bytes` + `arena_rt.ts` `ArenaStr.len` 全线统一为 UTF-8 字节长度与 UTF-8 码点边界校验（含 `len`/`builtinLenForPrecond`/`subSlice`/`slice`/`sub_string`/`arenaAllocStr`/`arenaSubSlice`/`makeSliceView`），`gen.ts` `forStmt` 三路径（`@safe arena`/`gc`/普通）改走 `rt.isTextVal` + `rt.strNextChar` UTF-8 字节游标，旧字符串整数下标路径以 `TypeConfusion` 失败关闭，`StrError` 改由 `BUILTIN_ERRORS_ALL` 单一真值派生；`p3_utf8_d170.jn` 与 `jrt_tests` #139、`exec_tests` #161～#162 全绿）
   - → 2026-12-03：**已验收（根本，报告 2026-12-03_builtin_prep_2_acceptance.md）**（`claude-acceptance`，待验提交 `af4376aa`（含合并 develop `f9d426f6`）：四载体 UTF-8 字节真值、区间切片非码点边界故障与 `for` 三路径 UTF-8 游标经留出探针 `R01` 与撤回变异 V4 复核）
 
@@ -1892,7 +1892,7 @@
 
 > **经可变切片绑定（`var s: []T` / `mut s: []T`）写入元素或 `mut` 出借时未校验 `Origin(s)` 源根上的元素借用/子视图冻结冲突，漏报 `E0202` 致 `Vec<Vec<i64>>` 触发 `[STALE_REF]` 悬垂违例**
 
-- **来源**：2026-12-02 起草标准库内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 基线实测探针（[`2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn`](../tests/2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn)、[`p1k_callee_rebind_uaf.jn`](../tests/2026-12-02_p37_builtin_probes/p1k_callee_rebind_uaf.jn)；由 `node tools/ledger_seq.ts alloc D 2 --task T-20261202-p37-builtin-foundation-proposal --remote github` 领号登记）
+- **来源**：2026-12-02 起草标准库内建底座提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 基线实测探针（[`2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn`](../tests/2026-12-02_p37_builtin_probes/p1g_vec_slice_alias_uaf.jn)、[`p1k_callee_rebind_uaf.jn`](../tests/2026-12-02_p37_builtin_probes/p1k_callee_rebind_uaf.jn)；由 `node tools/ledger_seq.ts alloc D 2 --task T-20261202-p37-builtin-foundation-proposal --remote github` 领号登记）
 - **归属**：`compiler/src/verify/ownership_checker.ts`（可变切片元素写入 `s[i] = rhs`、`mut self` 方法与 `f(mut s)` 出借对 `Origin(s)` 源根的元素级冻结冲突检查）及 `core/03 §3.2`
 - **运行违例**：**是（`violation [STALE_REF]`，无任何 `@safe` / `@unsafe` 的纯安全代码过 `jenny check` 后在 `jrt` 触发悬垂切片访问）**
 - **现象**：
@@ -1911,7 +1911,7 @@
 
 > **`jrt` 对定长数组 `[N]T` 经 `.as_slice()` 或区间切片 `a[i..j]` 派生的 `[]T` 创建了独立脱钩 `Cell`，导致经可变切片 `mut s: []T` 原地写元素无法回写原数组 `a`**
 
-- **来源**：2026-12-02 起草标准库内建底座提案 [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md) 基线实测探针（[`2026-12-02_p37_builtin_probes/p1a_arr_slice_writeback.jn`](../tests/2026-12-02_p37_builtin_probes/p1a_arr_slice_writeback.jn)、[`p1d_arr_range_slice_writeback.jn`](../tests/2026-12-02_p37_builtin_probes/p1d_arr_range_slice_writeback.jn)；由 `node tools/ledger_seq.ts alloc D 2 --task T-20261202-p37-builtin-foundation-proposal --remote github` 领号登记）
+- **来源**：2026-12-02 起草标准库内建底座提案 [`P-37`](../design/archive/v0.2-working-specs/proposals/builtin_stdlib_foundation_supplement_proposal.md) 基线实测探针（[`2026-12-02_p37_builtin_probes/p1a_arr_slice_writeback.jn`](../tests/2026-12-02_p37_builtin_probes/p1a_arr_slice_writeback.jn)、[`p1d_arr_range_slice_writeback.jn`](../tests/2026-12-02_p37_builtin_probes/p1d_arr_range_slice_writeback.jn)；由 `node tools/ledger_seq.ts alloc D 2 --task T-20261202-p37-builtin-foundation-proposal --remote github` 领号登记）
 - **归属**：`compiler/runtime/jrt.ts`（`:3882` `demote` 及定长数组 `subSlice` 的底层单元共享机制）
 - **运行违例**：否（语义写回丢失：`jenny check` 零诊断通过，`jenny run` 断言原定长数组元素已更新时 `fail`）
 - **现象**：`var a: [2]i64 = [1, 2]; var s: []i64 = a.as_slice(); write_slice(mut s)`（或 `write_slice(mut a[0..2])`，其中 `write_slice` 执行 `s[0] = 42`）通过静态检查，但执行后 `a[0]` 仍为 `1`（对比 `Vec<i64>` 因 `SliceV.cells` 直接引用 `VecV.cells` 元素单元而回写正常）。根因是 `jrt.ts` 中定长数组以 `Rec`（`f["0"]`、`f["1"]` 值映射）表示，`demote` 时新建了独立的 `new Cell(...)` 快照，未与原 `Rec.f[k]` 建立双向同步或共享 `Cell` 存储

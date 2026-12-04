@@ -4,7 +4,7 @@
 > **状态**：待评审（v1，2026-10-30 起草）
 > **优先级**：**P1（高频开发体验与字符串性能核心项）**
 > **建议实施阶段**：**阶段 2 / 阶段 4（多行/原始字符串文法随阶段 2 回填；`StringBuf` 与 `Format` 随标准库及阶段 4 C99 运行时落地）**
-> **关联规范卷**：[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §4、[`../core/01_types.md`](../core/01_types.md) §3、[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.6 / 附录 B.2 #5、[`./string_encoding_ascii_tag_and_utf16_proposal.md`](./string_encoding_ascii_tag_and_utf16_proposal.md)
+> **关联规范卷**：[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md) §4、[`../core/01_types.md`](../core/01_types.md) §3、[`../next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.6 / 附录 B.2 #5、[`./string_encoding_ascii_tag_and_utf16_proposal.md`](../../archive/v0.2-working-specs/proposals/string_encoding_ascii_tag_and_utf16_proposal.md)
 
 ---
 

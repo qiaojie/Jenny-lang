@@ -5,7 +5,7 @@
 - **排期与防撞车边界：** 本单集中根治 `T-20261202-d342-shell-implicit-move` 第 0 步全 `BcExpr` 审计检出的 4 条基线 🔴 Major（`D359`～`D362`），并在第 0 步补做剩余 `BcExpr` 节点（`?.`、构造字面量、`guard`/`while`/`for`）与 `gen.ts` 的 1:1 消费/临时寿命核对表。本单不触碰切片模型（`!ro`/`!ef`/`D367`，归 `P-38`），与 `P-38` 红队评审 100% 零文件重叠；顺手在第 0 步确认是否可一并挂入近邻 🟡 Minor `D363`（同入口 3 行）。
 - **分支和起点：** 编排器在第 1 单合入后，从最新 `origin/develop` 自动创建 `orch/T-20261203-controlflow-consume-fixes`。
 - **工作位置：** 独立 worktree，不碰主工作区。
-- **规范变更级别：** 无规范变更（严格落实 [`core/02 §3.1/§4.1`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1/§3.4`](../design/specs/core/03_views_and_origin.md) 与 `P-25 DO-1` 现行规范；若 `D361` 或 `D362` 在第 0 步发现“静态拒绝 vs `gen.ts` 就地延寿/零拷贝”存在两种合法规范解读，立即写进第 0 步 `## 待用户裁定项` 报 `NEED_HUMAN` 拍板，不擅自择一！）。
+- **规范变更级别：** 无规范变更（严格落实 [`core/02 §3.1/§4.1`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1/§3.4`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) 与 `P-25 DO-1` 现行规范；若 `D361` 或 `D362` 在第 0 步发现“静态拒绝 vs `gen.ts` 就地延寿/零拷贝”存在两种合法规范解读，立即写进第 0 步 `## 待用户裁定项` 报 `NEED_HUMAN` 拍板，不擅自择一！）。
 - **落地的提案：** 无。
 - **台账：** 关闭 [`D359`](../ledger/compiler.md#d359)、[`D360`](../ledger/compiler.md#d360)、[`D361`](../ledger/compiler.md#d361)、[`D362`](../ledger/compiler.md#d362) 共 4 条 🔴 Major（可依第 0 步确认是否顺带关闭同入口 🟡 Minor [`D363`](../ledger/compiler.md#d363)）。
 
@@ -27,7 +27,7 @@
 
 ## 1. 必读
 
-- 规范与台账：[`core/02 §3.1 / §4.1`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1 / §3.4`](../design/specs/core/03_views_and_origin.md)、[`compiler.md #d359`～`#d362`](../ledger/compiler.md#d359)（及 `#d363`）、[`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)。
+- 规范与台账：[`core/02 §3.1 / §4.1`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/03 §3.1 / §3.4`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)、[`compiler.md #d359`～`#d362`](../ledger/compiler.md#d359)（及 `#d363`）、[`baseline_extra_major_repro.jn`](../tests/2026-12-03_d342_shell_implicit_move_step0/baseline_extra_major_repro.jn)。
 - 源码与测试：`compiler/src/verify/ownership_checker.ts`、`compiler/src/verify/borrow_cfg/build.ts`、`compiler/src/backend/js/gen.ts`、`compiler/tests/spec_corpus/{E0211,E0207,E0205}/`、`compiler/tests/runtime/{ownership_tests,exec_tests}.ts`。
 
 ## 2. 要做什么

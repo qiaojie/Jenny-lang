@@ -4,7 +4,7 @@
 > **状态（2026-11-23 实施完成）**：乙（全局 `ArenaTable` 表项结构与 `owner_domain` 单线程形态）已合入规范卷（2026-11-22，`S2.3-0`），实现随 `S2.3-1`～`S2.3-3`，实施单 `T-20261122-s2-3-0-arena-spec` 自检通过，待独立验收；丙（跨线程移交、`Send`）仍留 `S3.x`。 → **已验收（报告 2026-11-23_s2_3_0_arena_spec_acceptance_rework.md）**
 > **状态（2026-11-17 用户拍板）**：**甲（已并入 `P-07 §3.3`）与乙（全局 `ArenaTable` 表项结构，`S2.3` 不放开 `Send`）已拍板**，待随 `S2.3` 前置批次 2B′ 合入；丙（跨线程移交、`Send`）方向成立，`S3.x` 合入前补推演。下一行是此前的状态记录。
 > **状态（2026-11-10 核对）**：甲（已并入 P-07 §3.3）、乙（全局 `ArenaTable` 表项结构）复审通过（附录 E），随批次 2B′ 在 S2.3 前合入，**尚未合入**，未见整案拍板记录；丙（跨线程移交、`Send`）方向成立，S3 合入前补推演。下一行是此前的状态记录。
-> **状态**：**v2.1 已完成二轮复审闭环**（2026-11-02：甲部分可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议已并入 [`P-07 §3.3.2`](./compile_time_spin_and_syntax_tail_proposal.md) 随 `S2.3` 落地；乙部分全局 `ArenaTable` 表项结构随 `S2.3` 实现；丙部分跨线程握手与 `Send` 放开排入**阶段 3 `S3.x` 并发切片**验证合入；复审问题逐项处置见附录 B、附录 D）
+> **状态**：**v2.1 已完成二轮复审闭环**（2026-11-02：甲部分可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)` 与窄化警告协议已并入 [`P-07 §3.3.2`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) 随 `S2.3` 落地；乙部分全局 `ArenaTable` 表项结构随 `S2.3` 实现；丙部分跨线程握手与 `Send` 放开排入**阶段 3 `S3.x` 并发切片**验证合入；复审问题逐项处置见附录 B、附录 D）
 > **关联规范卷**：
 > - [`docs/design/specs/next/04_arena.md`](../next/04_arena.md)（§1.2 物理表示、§3.2 `ArenaTable` 布局、§4.1 访问检查、§7 线程亲和与跨线程移交规则）
 > - [`docs/design/specs/next/02_concurrency_and_fiber.md`](../next/02_concurrency_and_fiber.md)（§2.1 `WorkStealing` 投递入口检查、§5.1 `Send`/`Sync` 与 `DomainBound` 封闭判定表）
@@ -189,7 +189,7 @@ stateDiagram-v2
 ## 4. 可写动态切片 `arena(mut) []T` 与窄化警告协议（已拆出并入 `P-07 §3.3.2`）
 
 > **拆分说明（对应评审 A.5“甲”部分与 C.3 修正）**：
-> 关于 Arena 可写动态切片 `arena(mut) []T`、`alloc_slice_fill(n, fill)`、`empty_slice<T>()`、元素指针寻址 `s.at(i)` 以及窄化默认警告 + 语句级 `@safe("...")` 消警协议的完整规范细则，**已直接合入 [`P-07 §3.3.2–§3.4`](./compile_time_spin_and_syntax_tail_proposal.md)**，随阶段 2 `S2.3` 先行落地。核心要点摘要如下：
+> 关于 Arena 可写动态切片 `arena(mut) []T`、`alloc_slice_fill(n, fill)`、`empty_slice<T>()`、元素指针寻址 `s.at(i)` 以及窄化默认警告 + 语句级 `@safe("...")` 消警协议的完整规范细则，**已直接合入 [`P-07 §3.3.2–§3.4`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md)**，随阶段 2 `S2.3` 先行落地。核心要点摘要如下：
 > 1. **分配 API（接收者均为只读 `self`，空切片保留 `{ idx: a.idx, gen: a.gen }`，修复 M5/M6/C.3 #4/C.4 #3）**：
 >    - `a.alloc_slice(src: []T)` $\rightarrow$ 返回只读 `arena('a) []T` / `arena []T`（取 `[]T` 视图零警告）；
 >    - `a.alloc_slice_fill(n: isize, fill: T)`、`a.empty_slice<T>()`（按 `next/00 §2.2 G5` 调用点写 `a.empty_slice()`，元素类型 `T` 由目标类型给出）与 `a.alloc_slice_mut(src: []T)` $\rightarrow$ 返回可写 `arena(mut, 'a) []T` / `arena(mut) []T`（`n < 0` 触发 `FaultCode.ARENA_SLICE_BAD_LENGTH`）。
@@ -332,7 +332,7 @@ pub fn run_typecheck_on_worker2(own unit: CompilationUnit) -> CompilationUnit {
 
 | 阶段 | 落地内容 | 目标里程碑 | 验证要求 |
 | :--- | :--- | :---: | :--- |
-| **第一步（甲）** | 可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)`、窄化警告 + 语句级 `@safe` 消警协议 | **阶段 2 `S2.3` 前**<br>*(已并入 [`P-07 §3.3.2–§3.4`](./compile_time_spin_and_syntax_tail_proposal.md))* | 随批次 2B′ 合入规范，在 `S2.3` 验证正反例语料 |
+| **第一步（甲）** | 可写切片 `arena(mut) []T`、`alloc_slice_fill`、`empty_slice`、`s.at(i)`、窄化警告 + 语句级 `@safe` 消警协议 | **阶段 2 `S2.3` 前**<br>*(已并入 [`P-07 §3.3.2–§3.4`](../../archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md))* | 随批次 2B′ 合入规范，在 `S2.3` 验证正反例语料 |
 | **第二步（乙）** | 进程级全局分段 `ArenaTable` 数据结构、表项预留 64 位 `owner_domain` 字段、载体活跃链表与不回绕 `domain_id` 分配器 | **阶段 2 `S2.3`**<br>*(实现层先行到位，规范层暂保持 `Send = false`)* | 单线程下 `owner_domain == current_domain` 恒成立，避免阶段 3 重构底层表结构 |
 | **第三步（丙）** | 跨线程两阶段握手（`__jn_arena_pre_send` / `__jn_arena_post_recv`）、§2.4 封闭路径 `Send = true` 放开、`WorkStealing` 投递入口跨 `.await` 检查、`core/04 §2.2` `E0217` 判据更新 | **阶段 3 `S3.x`**<br>*(并发与通道切片)* | 补齐跨线程移交专项纸面推演，并在多域 `jrt` 上运行级验证跨线程移交、残留指针 `Invalid` 与 `borrow != 0` 故障反例 |
 

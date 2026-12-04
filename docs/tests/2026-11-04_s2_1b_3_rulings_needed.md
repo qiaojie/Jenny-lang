@@ -101,9 +101,9 @@ impl<T: NonView> Tr for C<T> { … W<T> … }     // C<[]i64> 没有实现 Tr，
 
 `C<[]i64>` 本身是视图。把它赋给 `dyn Tr` 现在被接受，但规范没写可不可以。
 
-- [`core/03`](../design/specs/core/03_views_and_origin.md) §3.1：“从**非视图**具体值 `e` … 隐式向上擦除为栈 `dyn Trait`”，没提视图来源。
+- [`core/03`](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md) §3.1：“从**非视图**具体值 `e` … 隐式向上擦除为栈 `dyn Trait`”，没提视图来源。
 - 同一节规定，视图擦除成 `heap dyn`、`gc dyn` 要拒绝（`E0203`）。
-- [`next/01`](../design/specs/next/01_traits_and_generics.md) §2.1 只写“具体类型值”，没有区分。
+- [`next/01`](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.1 只写“具体类型值”，没有区分。
 
 ### 实测
 
@@ -155,7 +155,7 @@ impl<T: NonView> Tr for C<T> { … W<T> … }     // C<[]i64> 没有实现 Tr，
 
 **规范自相矛盾：**
 
-- [`core/02`](../design/specs/core/02_ownership_and_borrowing.md) §2.1 形参表：`f(own x)`，“调用处必须显式 `own`”。
+- [`core/02`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §2.1 形参表：`f(own x)`，“调用处必须显式 `own`”。
 - 同卷附录 A 冻结的裁决（`core/02:502`）：“调用点同形 | `own` 调用点**不加标注**”，同卷第 8 行也提到这条（2026-10-21）。
 - `E0211` 的登记（next/08）只说 `UniqueMove` 值的隐式移动，没有覆盖字面量和复制类型。
 
@@ -209,7 +209,7 @@ impl<T: NonView> Tr for C<T> { … W<T> … }     // C<[]i64> 没有实现 Tr，
 
 ### 问题
 
-[`next/00`](../design/specs/next/00_syntax_and_control_flow.md) §8.1 只写脱糖 `x |> foo()` ⟹ `foo(x)`，没有提模态。文法注明“`mut` 不是表达式前缀”，所以 `mut x |> f()` 写不出来。
+[`next/00`](../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md) §8.1 只写脱糖 `x |> foo()` ⟹ `foo(x)`，没有提模态。文法注明“`mut` 不是表达式前缀”，所以 `mut x |> f()` 写不出来。
 
 Grok 在 R11 把行为改了，并改写了 C2.5 就有的测试 `M6`，没有提请裁定：
 

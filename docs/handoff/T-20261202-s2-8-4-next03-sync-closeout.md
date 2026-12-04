@@ -12,8 +12,8 @@
 ## 用户已定
 
 1. **`next/03` 同步单线程主体 6 处滞后清理**：
-   - 更新 [`docs/design/specs/README.md`](../design/specs/README.md) §2 `next/03` 行（~L53）：去掉早已废止的“对象头 `root_rc`、写屏障 / 推演结论‘不通过’”，准确描述为“统一 RC + 影子帧/复合根后备追踪、隐式守卫 `KA`/`KB`、两遍清扫与 `gc_policy`；候选（同步单线程主体已完成，完整升格留 `v0.4`）”；
-   - 在 [`next/03_gc_and_managed_heap.md`](../design/specs/next/03_gc_and_managed_heap.md) 清理 L170（§3 验证状态 `【待 dry-run 裁定】`，已由 `W2-4` 关闭）、L348（§5 验证状态 `【待 dry-run 裁定】`，已由 `Q5` 关闭）、附录 B #13–#14（补齐行内已关闭注记）、§10 场景 4（修正 `gc dyn` retain 措辞）及卷首状态说明；
+   - 更新 [`docs/design/specs/README.md`](../design/archive/v0.2-working-specs/specs/README.md) §2 `next/03` 行（~L53）：去掉早已废止的“对象头 `root_rc`、写屏障 / 推演结论‘不通过’”，准确描述为“统一 RC + 影子帧/复合根后备追踪、隐式守卫 `KA`/`KB`、两遍清扫与 `gc_policy`；候选（同步单线程主体已完成，完整升格留 `v0.4`）”；
+   - 在 [`next/03_gc_and_managed_heap.md`](../design/archive/v0.2-working-specs/specs/next/03_gc_and_managed_heap.md) 清理 L170（§3 验证状态 `【待 dry-run 裁定】`，已由 `W2-4` 关闭）、L348（§5 验证状态 `【待 dry-run 裁定】`，已由 `Q5` 关闭）、附录 B #13–#14（补齐行内已关闭注记）、§10 场景 4（修正 `gc dyn` retain 措辞）及卷首状态说明；
    - 在 [`defect_ledger.md`](../design/specs/tests/defect_ledger.md) 同步更新 §A.4（`03/F-6`–`F-9`）与 §C.1（`#6`）历史滞后状态格。
 2. **`next/03` 示例块清零并纳入 `ZERO_DEBT_VOLUMES`（收口 `G-05`）**：
    - 将 `next/03` 段#1（~L545 顶层脱糖伪代码，报 11 条解析错误计 `D3f = 1`）改为 `text` 伪代码块或包入合法函数骨架；

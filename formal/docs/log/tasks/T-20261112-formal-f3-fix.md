@@ -26,7 +26,7 @@
 
 ## 规范冲突（只登记）
 
-现行 [`next/04`](../../../../docs/design/specs/next/04_arena.md) §4.2 允许平凡 `arena(mut) T` 上的 `mut self`（持 `KR`）。P-07 §3.3.1 仍待合入，该节把 `mut self` / `mut` 实参 / 捕获改判 `E0325`。模型按交接：字段路径写合法；`mut self` 与平凡 `takeView` 为 `E0325`。本任务不改规范，也不改 `Predicates.lean`。
+现行 [`next/04`](../../../../docs/design/archive/v0.2-working-specs/specs/next/04_arena.md) §4.2 允许平凡 `arena(mut) T` 上的 `mut self`（持 `KR`）。P-07 §3.3.1 仍待合入，该节把 `mut self` / `mut` 实参 / 捕获改判 `E0325`。模型按交接：字段路径写合法；`mut self` 与平凡 `takeView` 为 `E0325`。本任务不改规范，也不改 `Predicates.lean`。
 
 ## 验收实测
 

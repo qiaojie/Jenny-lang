@@ -4,7 +4,7 @@
 > **状态**：**待复审（v5，2026-10-31，已按第四轮独立评审 R4-M1～M2、R4-m1～m2 定点修订）**
 > **优先级**：**P0（语言内建底座与单一真值源闭环）**
 > **建议实施阶段**：**阶段 1 末（`S1.4c` / `S1.5` 前置）落地阶段 1 内建类型真值表与双路生成器；阶段 2（M5）随 `next/04` 与 `P-16` 扩展存储域及反射内建项**
-> **关联规范卷**：[`../next/10_builtins_registry.md`](../next/10_builtins_registry.md)（新增单一真值源卷）、[`../surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)、[`../core/01_types.md`](../core/01_types.md) §1–§8、[`../core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §3.3、[`../core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1、[`../surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4.1、[`../next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.4、[`../next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)
+> **关联规范卷**：[`../next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md)（新增单一真值源卷）、[`../surface/03_stdlib_surface.md`](../specs/surface/03_stdlib_surface.md)、[`../core/01_types.md`](../specs/core/01_types.md) §1–§8、[`../core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md) §3.3、[`../core/04_errors_and_effects.md`](../specs/core/04_errors_and_effects.md) §1、[`../surface/02_modules_and_blueprint.md`](../specs/surface/02_modules_and_blueprint.md) §4.1、[`../next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) §1.1/§1.4、[`../next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md)
 
 ---
 
@@ -24,7 +24,7 @@
 ### 0.2 v4 定点修订摘要（响应第三轮独立评审 R3-B1、R3-M1～M5、R3-m1～m2）
 
 1. **修正 `AnyError` 所有权分类为 `UniqueMove ∧ NeedsDrop`（响应 `R3-B1`）**：
-   * 严格对齐 [`core/04_errors_and_effects.md` §2.3](../core/04_errors_and_effects.md) 与 `compiler/src/verify/predicates.ts` 的 `needsDrop` 判定：由于 `AnyError` 可能擦除包裹含 `parent: AnyError` 节点链或 `String` 载荷的错误值，表 1 将 `AnyError` 的所有权分类修正为 **`UniqueMove ∧ NeedsDrop`**（禁止隐式按位拷贝，移交必须显式写 `own`）；并在 §5 验收矩阵补入“`AnyError` 拷贝报 `E0211_IMPLICIT_MOVE_FORBIDDEN`、`own` 移交后节点链恰好析构一次”的正反例。
+   * 严格对齐 [`core/04_errors_and_effects.md` §2.3](../specs/core/04_errors_and_effects.md) 与 `compiler/src/verify/predicates.ts` 的 `needsDrop` 判定：由于 `AnyError` 可能擦除包裹含 `parent: AnyError` 节点链或 `String` 载荷的错误值，表 1 将 `AnyError` 的所有权分类修正为 **`UniqueMove ∧ NeedsDrop`**（禁止隐式按位拷贝，移交必须显式写 `own`）；并在 §5 验收矩阵补入“`AnyError` 拷贝报 `E0211_IMPLICIT_MOVE_FORBIDDEN`、`own` 移交后节点链恰好析构一次”的正反例。
 2. **修正 `Range<T>` / `RangeInclusive<T>` 所有权分类为 `Structural(T)` 并明确 `T: Ord` 构造约束（响应 `R3-M1`、`R4-M1`、`R4-M2`）**：
    * 表 1 将 `Range<T>` 与 `RangeInclusive<T>` 的所有权分类由固定的 `TrivialCopy` 修正为 **`Structural(T)`**（`现行`，递归推导 `TrivialCopy` / `SharedValue` / `UniqueMove` / `NeedsDrop`，例如 `Range<String>` 为 `SharedValue` 并对称执行 `retain`/`release`），同时规定区间语法 `a..b` 与 `a..=b` 随 `S1.5`（`P-03`/`P-15`）在构造入口强制检查端点类型满足 **`T: Ord`**（对 `f64` 或未实现 `Ord` 的类型构造区间报 **`E0515_TRAIT_BOUND_UNSATISFIED`**）。
 3. **四张真值表统一增加 `状态 | 实施阶段 | 依赖提案` 列，剥离未评审的阶段 2 `P-16` 条目（响应 `R3-M2`）**：
@@ -43,7 +43,7 @@
 ### 0.3 v3 定点修订摘要（响应第二轮独立评审 R2-B1、R2-M1～M4、R2-m1～m3）
 
 1. **修正内建与标准库错误码为现行 64 位复合编码（响应 `R2-B1`）**：
-   * 严格遵循 [`core/04_errors_and_effects.md` §1.1 第 2 条](../core/04_errors_and_effects.md) 的 64 位复合判别码公式：
+   * 严格遵循 [`core/04_errors_and_effects.md` §1.1 第 2 条](../specs/core/04_errors_and_effects.md) 的 64 位复合判别码公式：
      $$\text{ErrorCode}_{64} = \big(\text{fnv1a}_{32}(\text{typeKey}) \ll 32\big) \;\mid\mid\; \text{fnv1a}_{32}(\text{variantKey})$$
    * 内建具名错误仅替换高 32 位的类型键：`typeKey = "builtin.<ErrorName>"`（如 `"builtin.BoundsError"`），低 32 位仍为 `variantKey = "<VariantName>"`（如 `"OutOfBounds"`）；标准库包错误遵循普通包规则 `typeKey = "std.<submod>.<ErrorName>"`、`variantKey = "<VariantName>"`；保持 `AnyError` 按高 32 位类型还原与错误并集编码空间正交性。
 2. **消除规范间重复签名表并在 `next/10` 中纳入结构化契约列（响应 `R2-M1`）**：
@@ -52,9 +52,9 @@
 3. **补齐阶段 1 全量内建方法表与原语关联常量表（响应 `R2-M2` 与用户补充裁定）**：
    * 新增 **内建原语关联常量表（`BUILTIN_CONSTS`）**：覆盖 10 个整数标量的 `MIN` / `MAX` / `BITS`、浮点 `f32`/`f64` 的 `MIN` / `MAX` / `MIN_POSITIVE` / `EPSILON` / `INFINITY` / `NEG_INFINITY` / `NAN` / `BITS`、以及 `char` 的 `MIN` / `MAX` / `REPLACEMENT_CHAR` / `BITS`（与承载 `PI`/`TAU`/`E` 超越常数的 `std.math` 正交分离）；
    * 补齐浮点判别方法：`f32`/`f64` 的 `is_nan(self) -> bool`、`is_infinite(self) -> bool`、`is_finite(self) -> bool`；
-   * 补齐 [`core/01 §1.3`](../core/01_types.md) 整数显式变体：`wrapping_neg`、`wrapping_shl`、`wrapping_shr`、`checked_neg`、`checked_shl`、`checked_shr`；
-   * 补齐 [`core/01 §3.1`](../core/01_types.md) 动态字面量池开关：`literal.enable_dynamic_pool() -> void`；
-   * 补齐 [`core/04 §1.1`](../core/04_errors_and_effects.md) 错误自动合成方法全集：无条件合成的 `error_code(self) -> i64`、`variant_name(self) -> str`、`message(self) -> String`、`declared_message(self) -> String`、`format(self) -> String`、`to_any_error(own self) -> AnyError`，含 `parent` 字段变体的条件合成方法 `into_parent(own self) -> AnyError`，以及 `AnyError` 自身的 `error_code` / `message` / `format`。
+   * 补齐 [`core/01 §1.3`](../specs/core/01_types.md) 整数显式变体：`wrapping_neg`、`wrapping_shl`、`wrapping_shr`、`checked_neg`、`checked_shl`、`checked_shr`；
+   * 补齐 [`core/01 §3.1`](../specs/core/01_types.md) 动态字面量池开关：`literal.enable_dynamic_pool() -> void`；
+   * 补齐 [`core/04 §1.1`](../specs/core/04_errors_and_effects.md) 错误自动合成方法全集：无条件合成的 `error_code(self) -> i64`、`variant_name(self) -> str`、`message(self) -> String`、`declared_message(self) -> String`、`format(self) -> String`、`to_any_error(own self) -> AnyError`，含 `parent` 字段变体的条件合成方法 `into_parent(own self) -> AnyError`，以及 `AnyError` 自身的 `error_code` / `message` / `format`。
 4. **对齐 `next/08` 已登记诊断码全名并消除 `impl i64` 解析/诊断矛盾（响应 `R2-M3`、`R2-M4`）**：
    * 统一使用 `next/08` 现行全名：顶层同名冲突使用 **`E0317_DUPLICATE_NAME`**；禁止用 `T { ... }` 构造不可构造内建类型使用 **`E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`**；
    * 将 `E0513_ORPHAN_IMPL` 在 `next/08` 升为 `现行` 并明确覆盖三类违例：(a) `impl Trait for Type` 既不在 `Trait` 所属包也不在 `Type` 所属包；(b) 对非本包名义类型（含 `ownerPkg = "<builtin>"` 的 `Vec`/`String`/`SlotBuf`）编写固有 `impl`；(c) 用户手动 `impl` 编译器自动推导的四大标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）；
@@ -75,10 +75,10 @@
 在完成 `S1.4b-3`（重建阶段 1 最小标准库 `library/std/` 与落地 `E0339_UNKNOWN_MEMBER_OR_METHOD`）后，检视语言内建基础类型（标量、切片 `[]T`、`String` / `str` / `literal`、`Vec<T>`、`SlotBuf<T>`、四大标记 `trait`、基础 `error` 等）的定义方式，暴露出三项结构性问题：
 
 1. **内建类型散落在多卷规范表格与手写 `builtins.ts` 中，缺乏统一真值表与 `.jni` 蓝图展示（违背单一真值源铁律 `R-E`）**：
-   * 编译器 [`compiler/src/sema/builtins.ts`](../../../../compiler/src/sema/builtins.ts) 手写维护了一套方法表（且漏掉了 `! BoundsError` / `! StrError` 错误通道与部分整数算术变体），而规范散落在 `core/01`、`core/04`、`surface/03` 多处表格中；
+   * 编译器 [`compiler/src/sema/builtins.ts`](../../../../../compiler/src/sema/builtins.ts) 手写维护了一套方法表（且漏掉了 `! BoundsError` / `! StrError` 错误通道与部分整数算术变体），而规范散落在 `core/01`、`core/04`、`surface/03` 多处表格中；
    * `library/` 下没有任何供开发者与编码 LLM 直接查阅语言内建类型完整特性的 `.jni` 蓝图文件。
 2. **`builtin`（语言内建底座）与 `std`（标准库包）概念混淆、跨卷路径自相矛盾**：
-   * 现行 [`core/01 §6–§8`](../core/01_types.md) 与 [`surface/03 §3/§5`](../surface/03_stdlib_surface.md) 将内建类型写为 `std.core.option`、`std.core.result`、`std.core.slots`，而 [`surface/02 §4.1`](../surface/02_modules_and_blueprint.md) 又写为 `std.option`、`std.result`、`std.vec`、`std.string`；
+   * 现行 [`core/01 §6–§8`](../specs/core/01_types.md) 与 [`surface/03 §3/§5`](../specs/surface/03_stdlib_surface.md) 将内建类型写为 `std.core.option`、`std.core.result`、`std.core.slots`，而 [`surface/02 §4.1`](../specs/surface/02_modules_and_blueprint.md) 又写为 `std.option`、`std.result`、`std.vec`、`std.string`；
    * **核心矛盾**：`String`、`Vec<T>`、`SlotBuf<T>`、`TrivialCopy`、`Send`、`Sync`、`BoundsError` 等语言内建类型**对用户而言不属于任何包**——它们在任何 `.jn` / `.jni` 源文件（包括无 `Tapestry.toml` 的单文件模式）中天然处于全局作用域，**无需 `import`、不绑定 `Tapestry.toml` 的 `[dependencies]`、也不经过跨包效应门禁**。
 3. **普通 `.jni` 语法不能直接充当编译器对内建类型的解析输入**：
    * 内建类型具有诸多编译器公理赋予的底层属性（例如：`Vec<T>` 是 3 字长不透明 `UniqueMove` 容器且禁止字面量构造；`String` 是 2 字长 `SharedValue`；四大标记 `trait` 由编译器结构归纳且禁止用户手写 `impl`；`AnyError` 是万用错误擦除根类型；`i64` / `str` / `[]T` / `T?` 是原语或类型构造器而非 `struct`）；
@@ -86,12 +86,12 @@
 
 ---
 
-## 2. A/B/C 三角取舍评估（[`AGENTS.md`](../../../../AGENTS.md) §3.3 第 1 条）
+## 2. A/B/C 三角取舍评估（[`AGENTS.md`](../../../../../AGENTS.md) §3.3 第 1 条）
 
 | 维度 | 取舍与影响分析 |
 | :--- | :--- |
 | **A（AI 与开发者心智负担）** | **显著降低**：确立“`builtin` 全局免导入（展示蓝图位于 `library/builtin/`）、`std` 显式 `import std.<submod>`（位于 `library/std/`）”的清晰边界，消除 `std.core.*` 幽灵路径；开发者与 LLM 可直接查阅 `library/builtin/*.jni` 了解每个内建类型的所有权分类、契约与完整签名。 |
-| **B（静态形式化安全与单一真值源）** | **严格增强**：新增第四个单一真值源 [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)（取代 `surface/03` 等处的重复签名表），通过 `jenny builtin-sync` 同时生成 `library/builtin/*.jni` 与 `compiler/src/sema/builtins.gen.ts`，并补齐内建方法错误通道（`! BoundsError` / `! StrError` / `! CastError`）的 `TypeResult` 静态定型。 |
+| **B（静态形式化安全与单一真值源）** | **严格增强**：新增第四个单一真值源 [`docs/design/specs/next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md)（取代 `surface/03` 等处的重复签名表），通过 `jenny builtin-sync` 同时生成 `library/builtin/*.jni` 与 `compiler/src/sema/builtins.gen.ts`，并补齐内建方法错误通道（`! BoundsError` / `! StrError` / `! CastError`）的 `TypeResult` 静态定型。 |
 | **C（运行期零成本与编译性能）** | **运行期不新增语义开销；编译期开销待实测**：运行期内存布局与代码生成完全不变；编译期直接使用预生成的静态表 `builtins.gen.ts`（无需在编译用户代码时动态读取或解析 `library/builtin/*.jni`），工具链生成与表查找开销随实测回填。 |
 
 ---
@@ -104,16 +104,16 @@
 
 | 维度 | 第 0 层：语言内建层（`builtin`） | 第 1 层：标准库包（`std`） |
 | :--- | :--- | :--- |
-| **真值源与物理落盘** | • **唯一真值表**：[`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)<br>• **用户展示蓝图生成物**：**`library/builtin/*.jni`**<br>• **编译器规则表生成物**：**`compiler/src/sema/builtins.gen.ts`** | • **包清单与源码目录**：**`library/std/`**（含 `library/std/Tapestry.toml` 及各子模块 `mod.jni` + `mod.jn`） |
+| **真值源与物理落盘** | • **唯一真值表**：[`docs/design/specs/next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md)<br>• **用户展示蓝图生成物**：**`library/builtin/*.jni`**<br>• **编译器规则表生成物**：**`compiler/src/sema/builtins.gen.ts`** | • **包清单与源码目录**：**`library/std/`**（含 `library/std/Tapestry.toml` 及各子模块 `mod.jni` + `mod.jn`） |
 | **包与模块归属** | **对用户不属于任何包**（无 `Tapestry.toml`，严禁 `import builtin.*`）；<br>**编译器内部保留属主标识**：`ownerPkg = "<builtin>"` | 独立标准包 `std`，子模块为 `std.io`、`std.fs`、`std.net`、`std.env`、`std.process`、`std.math` 等 |
 | **可见性与重名拦截** | **全局预置（Built-in Prelude）**：在所有 `.jn` / `.jni` 文件（含无清单单文件模式）中天然全局可见，无需 `import`；用户代码在顶层定义与内建名义类型/契约/错误同名的声明时，报 **`E0317_DUPLICATE_NAME`** | **必须显式导入**：使用前必须写 `import std.<submod>`，未导入不可见 |
-| **64 位复合错误码规则（[`core/04 §1.1`](../core/04_errors_and_effects.md)）** | 高 32 位类型键取 **`typeKey = "builtin.<ErrorName>"`**，低 32 位变体键取 **`variantKey = "<VariantName>"`**：<br>`code = (fnv1a_32("builtin.<ErrorName>") << 32) \| fnv1a_32("<VariantName>")` | 遵循普通包规则：高 32 位取 `typeKey = "std.<submod>.<ErrorName>"`，低 32 位取 `variantKey = "<VariantName>"` |
-| **孤儿规则与实现约束** | 1. 用户包对名义内建类型（`Vec`、`String`、`SlotBuf` 等）编写固有 `impl`、或手动 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）时，报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）写固有 `impl` 在语法层直接报 **`E0105_PARSE_ERROR`**；<br>2. 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`） | 遵循 [`next/01 §1.4`](../next/01_traits_and_generics.md) 标准包级孤儿规则（`Trait` 或目标类型至少一方属于当前包，否则报 `E0513_ORPHAN_IMPL`） |
+| **64 位复合错误码规则（[`core/04 §1.1`](../specs/core/04_errors_and_effects.md)）** | 高 32 位类型键取 **`typeKey = "builtin.<ErrorName>"`**，低 32 位变体键取 **`variantKey = "<VariantName>"`**：<br>`code = (fnv1a_32("builtin.<ErrorName>") << 32) \| fnv1a_32("<VariantName>")` | 遵循普通包规则：高 32 位取 `typeKey = "std.<submod>.<ErrorName>"`，低 32 位取 `variantKey = "<VariantName>"` |
+| **孤儿规则与实现约束** | 1. 用户包对名义内建类型（`Vec`、`String`、`SlotBuf` 等）编写固有 `impl`、或手动 `impl` 四大自动标记特征（`TrivialCopy`/`SharedValue`/`Send`/`Sync`）时，报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）写固有 `impl` 在语法层直接报 **`E0105_PARSE_ERROR`**；<br>2. 用户包**允许**为任何内建类型（含名义类型、标量、切片）实现本包自定义的 `trait`（如 `impl MyTrait for Vec<i64>`、`impl MyTrait for i64`） | 遵循 [`next/01 §1.4`](../specs/next/01_traits_and_generics.md) 标准包级孤儿规则（`Trait` 或目标类型至少一方属于当前包，否则报 `E0513_ORPHAN_IMPL`） |
 | **效果门禁（`E0204`）** | 纯内存/数值计算或由存储域专属规则（`AllocGC` / `AllocHandle`）管控，不经 `[dependencies]` 跨包边门禁 | 宿主能力子模块（`io`/`fs`/`net`/`env`/`process`）受 `[package] allow_effects` 与 `[dependencies].std.allow_effects` 双重门禁约束 |
 
 > **规范清理与去重（响应 `R2-M1`）**：
-> 1. 废止 [`core/01 §6–§8`](../core/01_types.md)、[`core/02 §3.3`](../core/02_ownership_and_borrowing.md)、[`surface/02 §4.1`](../surface/02_modules_and_blueprint.md)、[`surface/03 §3/§5`](../surface/03_stdlib_surface.md) 中把内建类型或解糖说明挂在 `std.core.option` / `std.core.result` / `std.core.slots` / `std.vec` / `std.string` 下的历史残留写法，统一修正为**语言内建层（`builtin`）**；
-> 2. [`surface/03` §2–§4](../surface/03_stdlib_surface.md) 中原有的 `Vec<T>`、`SlotBuf<T>`、`String`/`str`/`literal` 方法签名表格改为引用 [`next/10_builtins_registry.md`](../next/10_builtins_registry.md) 与 `library/builtin/*.jni`，在 `surface/03` 中仅保留语义说明与使用示例，彻底消除多处维护签名表的漂移隐患。
+> 1. 废止 [`core/01 §6–§8`](../specs/core/01_types.md)、[`core/02 §3.3`](../specs/core/02_ownership_and_borrowing.md)、[`surface/02 §4.1`](../specs/surface/02_modules_and_blueprint.md)、[`surface/03 §3/§5`](../specs/surface/03_stdlib_surface.md) 中把内建类型或解糖说明挂在 `std.core.option` / `std.core.result` / `std.core.slots` / `std.vec` / `std.string` 下的历史残留写法，统一修正为**语言内建层（`builtin`）**；
+> 2. [`surface/03` §2–§4](../specs/surface/03_stdlib_surface.md) 中原有的 `Vec<T>`、`SlotBuf<T>`、`String`/`str`/`literal` 方法签名表格改为引用 [`next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md) 与 `library/builtin/*.jni`，在 `surface/03` 中仅保留语义说明与使用示例，彻底消除多处维护签名表的漂移隐患。
 
 ---
 
@@ -173,7 +173,7 @@
    | `StrError` | `现行` | 阶段 1 (MVP) | `string.jni` | `builtin_error` | `TrivialCopy` | Tier-1 无载荷错误 | 内建具名错误（无 `parent` 与堆载荷，故为 `TrivialCopy`）；禁止用户固有 `impl`（`E0513`） | `core/01 §3.2`, `surface/03 §4` |
 
 2. **表 2：内建具名错误与 64 位复合错误码登记表（`BUILTIN_ERRORS`）**
-   按 [`core/04 §1.1 第 2 条`](../core/04_errors_and_effects.md)，每个变体的 64 位判别码为 `(fnv1a_32(typeKey) << 32) | fnv1a_32(variantKey)`：
+   按 [`core/04 §1.1 第 2 条`](../specs/core/04_errors_and_effects.md)，每个变体的 64 位判别码为 `(fnv1a_32(typeKey) << 32) | fnv1a_32(variantKey)`：
 
    | 错误名 | 状态 | 实施阶段 / 依赖提案 | 展示蓝图 | 变体列表 (`variantKey`) | 高 32 位类型哈希键 (`typeKey`) | 低 32 位变体哈希键 (`variantKey`) | 定义处 |
    | :--- | :---: | :---: | :--- | :--- | :--- | :--- | :--- |
@@ -184,7 +184,7 @@
    | `HandleError` | `vnext` | 阶段 2 (`S2.2`) | *(阶段 2 `domains.jni`)* | `Invalid`, `Borrowed` | `"builtin.HandleError"` | 各变体名原串 | `next/05 §3` |
 
 3. **表 3：内建原语关联常量登记表（`BUILTIN_CONSTS`）**
-   由于 `i8`..`u64`、`isize`、`usize`、`f32`、`f64`、`char` 在词法层均为普通标识符 `ident`（[`next/00 §1.2`](../next/00_syntax_and_control_flow.md)），`<Scalar>.<CONST>` 在表达式中天然解析为 `FieldExpr`（无需修改文法），并与承载数学超越常数（`PI`/`TAU`/`E`）的 `std.math` 正交分离：
+   由于 `i8`..`u64`、`isize`、`usize`、`f32`、`f64`、`char` 在词法层均为普通标识符 `ident`（[`next/00 §1.2`](../specs/next/00_syntax_and_control_flow.md)），`<Scalar>.<CONST>` 在表达式中天然解析为 `FieldExpr`（无需修改文法），并与承载数学超越常数（`PI`/`TAU`/`E`）的 `std.math` 正交分离：
 
    | 宿主原语类型 | 关联常量名 | 状态 | 实施阶段 / 依赖提案 | 展示蓝图 | 常量类型 | 值与语义说明 | 定义处 |
    | :--- | :--- | :---: | :---: | :--- | :---: | :--- | :--- |
@@ -320,7 +320,7 @@
 
 > **阶段 2 扩展预告（不进入阶段 1 生成物，响应 `R3-M2`、`R3-M4`）**：
 > 1. 阶段 2 存储域内建类型（`BumpArena<'a>`、`ArenaError`、`HandleError`）将在阶段 2 `S2.2`/`S2.3` 随 `next/04`、`next/05` 升格登记入 `next/10` 并生成 `library/builtin/domains.jni`；
-> 2. 阶段 2 编译期结构反射内建项（`typename<T>() -> literal`、`typeinfo<T>() -> TypeInfo` 以及 `TypeInfo` / `FieldInfo` / `VariantInfo` / `MetaAttr` / `TypeKind`，由 [`P-16`](./compile_time_reflection_and_meta_attributes_proposal.md) 唯一定义）将在阶段 2 `P-16` 评审通过后登记入 `next/10`，阶段 1 不预置、不生成。
+> 2. 阶段 2 编译期结构反射内建项（`typename<T>() -> literal`、`typeinfo<T>() -> TypeInfo` 以及 `TypeInfo` / `FieldInfo` / `VariantInfo` / `MetaAttr` / `TypeKind`，由 [`P-16`](../../../specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 唯一定义）将在阶段 2 `P-16` 评审通过后登记入 `next/10`，阶段 1 不预置、不生成。
 
 ---
 
@@ -400,10 +400,10 @@ impl<T> Vec<T> {
 
 | 触点类别 | 文件路径 | 修改内容 |
 | :--- | :--- | :--- |
-| **单一真值源（新增）** | [`docs/design/specs/next/10_builtins_registry.md`](../next/10_builtins_registry.md)<br>[`docs/design/specs/README.md`](../README.md)<br>[`AGENTS.md`](../../../../AGENTS.md) | 新增内建类型、内建错误与内建方法单一真值源卷 `next/10`；在规范总索引与 `AGENTS.md` §1.4 中登记第四个真值源（`builtin-sync` / `builtin-check`）。 |
-| **L1 规范** | [`docs/design/specs/surface/03_stdlib_surface.md`](../surface/03_stdlib_surface.md)<br>[`docs/design/specs/surface/02_modules_and_blueprint.md`](../surface/02_modules_and_blueprint.md) §4.1 | 1. 明确区分第 0 层语言内建层（`builtin`，展示蓝图位于 `library/builtin/*.jni`）与第 1 层标准库包（`library/std/`）；<br>2. 删除 `surface/03` §2–§4 中的重复方法签名表格，改为引用 `next/10` 与 `library/builtin/*.jni`；<br>3. 清理 `std.core.option` / `std.core.result` / `std.core.slots` / `std.vec` / `std.string` 旧路径表述。 |
-| **L0 规范** | [`docs/design/specs/core/01_types.md`](../core/01_types.md) §1.3/§2/§3/§6–§8<br>[`docs/design/specs/core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §3.3<br>[`docs/design/specs/core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §1.1 | 1. `core/01` & `core/02`：将 `std.core.*` 统一修正为语言内建层（`builtin`），内建方法签名统一指向 `next/10`；<br>2. `core/04 §1.1`：明确内建具名错误的高 32 位类型哈希键取 `"builtin.<ErrorName>"`，低 32 位取 `"<VariantName>"`，合成 64 位复合错误码。 |
-| **Trait 与诊断真值源** | [`docs/design/specs/next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §1.1/§1.4<br>[`docs/design/specs/next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) | 1. `next/01 §1.1/§1.4`：明确内建类型与自动标记特征属主为保留标识 `"<builtin>"`；用户包对名义内建类型编写固有 `impl` 或手动 `impl` 四大自动标记特征均报 `E0513_ORPHAN_IMPL`；允许用户包为任何内建类型实现本包自定义 `Trait`；<br>2. `next/08`：将 `E0513_ORPHAN_IMPL` 状态升级为 `现行` 并更新判定说明；与 `P-03` 同批新增通用 Trait 约束不满足诊断码 **`E0515_TRAIT_BOUND_UNSATISFIED`**（覆盖泛型类型实参与 `Range<T>` 的 `T: Ord` 端点检查），运行 `diag-sync`。 |
+| **单一真值源（新增）** | [`docs/design/specs/next/10_builtins_registry.md`](../specs/next/10_builtins_registry.md)<br>[`docs/design/specs/README.md`](../specs/README.md)<br>[`AGENTS.md`](../../../../../AGENTS.md) | 新增内建类型、内建错误与内建方法单一真值源卷 `next/10`；在规范总索引与 `AGENTS.md` §1.4 中登记第四个真值源（`builtin-sync` / `builtin-check`）。 |
+| **L1 规范** | [`docs/design/specs/surface/03_stdlib_surface.md`](../specs/surface/03_stdlib_surface.md)<br>[`docs/design/specs/surface/02_modules_and_blueprint.md`](../specs/surface/02_modules_and_blueprint.md) §4.1 | 1. 明确区分第 0 层语言内建层（`builtin`，展示蓝图位于 `library/builtin/*.jni`）与第 1 层标准库包（`library/std/`）；<br>2. 删除 `surface/03` §2–§4 中的重复方法签名表格，改为引用 `next/10` 与 `library/builtin/*.jni`；<br>3. 清理 `std.core.option` / `std.core.result` / `std.core.slots` / `std.vec` / `std.string` 旧路径表述。 |
+| **L0 规范** | [`docs/design/specs/core/01_types.md`](../specs/core/01_types.md) §1.3/§2/§3/§6–§8<br>[`docs/design/specs/core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md) §3.3<br>[`docs/design/specs/core/04_errors_and_effects.md`](../specs/core/04_errors_and_effects.md) §1.1 | 1. `core/01` & `core/02`：将 `std.core.*` 统一修正为语言内建层（`builtin`），内建方法签名统一指向 `next/10`；<br>2. `core/04 §1.1`：明确内建具名错误的高 32 位类型哈希键取 `"builtin.<ErrorName>"`，低 32 位取 `"<VariantName>"`，合成 64 位复合错误码。 |
+| **Trait 与诊断真值源** | [`docs/design/specs/next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) §1.1/§1.4<br>[`docs/design/specs/next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md) | 1. `next/01 §1.1/§1.4`：明确内建类型与自动标记特征属主为保留标识 `"<builtin>"`；用户包对名义内建类型编写固有 `impl` 或手动 `impl` 四大自动标记特征均报 `E0513_ORPHAN_IMPL`；允许用户包为任何内建类型实现本包自定义 `Trait`；<br>2. `next/08`：将 `E0513_ORPHAN_IMPL` 状态升级为 `现行` 并更新判定说明；与 `P-03` 同批新增通用 Trait 约束不满足诊断码 **`E0515_TRAIT_BOUND_UNSATISFIED`**（覆盖泛型类型实参与 `Range<T>` 的 `T: Ord` 端点检查），运行 `diag-sync`。 |
 | **双路生成物** | `library/builtin/{marker,scalars,string,vec,slots}.jni`<br>`compiler/src/sema/builtins.gen.ts` | 由 `node src/jenny.ts builtin-sync` 从 `next/10_builtins_registry.md` 一键生成。 |
 | **编译器各阶段触点** | `compiler/src/sema/builtin_sync.ts`（新增）<br>`compiler/src/hir/core_ast.ts`<br>`compiler/src/sema/builtins.ts`<br>`compiler/src/verify/effect_inferencer.ts`<br>`compiler/src/resolve/resolver.ts`<br>`compiler/src/verify/predicates.ts`<br>`compiler/src/verify/decl_check.ts`<br>`compiler/src/module/package.ts`<br>`compiler/runtime/jrt.ts`<br>`compiler/src/jenny.ts`<br>`compiler/tools/regress.ts` | 1. `builtin_sync.ts`：解析 `next/10` 生成 `library/builtin/*.jni` 与 `builtins.gen.ts`，提供 `builtin-sync` / `builtin-check`；<br>2. `core_ast.ts` & `decl_check.ts`：`FnSig` / `BuiltinSig` 增加可选错误通道 `err: readonly string[] | null`，使 `sigOf` 对带 `! E` 的内建方法返回 `TypeResult`；<br>3. `resolver.ts` & `decl_check.ts`：从 `builtins.gen.ts` 读取全局内建名表，拦截用户顶层同名声明（`E0317_DUPLICATE_NAME`）与不可构造内建头 `T { ... }` 构造（`E0315_CONSTRUCT_HEAD_NOT_CONSTRUCTIBLE`）；<br>4. `predicates.ts`：从 `builtins.gen.ts` 读取内建所有权分类与内建错误表；<br>5. `package.ts` & `decl_check.ts`：拦截用户对名义内建类型或外包类型的固有 `impl`、以及手动 `impl` 四大标记特征（`E0513_ORPHAN_IMPL`）；<br>6. `compiler/runtime/jrt.ts`：对齐内建错误 `(fnv1a_32("builtin.<Error>") << 32) \| fnv1a_32("<Tag>")` 64 位复合错误码计算。 |
 

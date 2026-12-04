@@ -6,7 +6,7 @@
 > **实施承接**：[`T-20261110-s2-1b-4-d56`](../../handoff/T-20261110-s2-1b-4-d56.md)（本设计复审通过、用户确认后开工）
 > **关联台账**：[`docs/tests/2026-11-06_r15_deferred_issues.md`](../../tests/2026-11-06_r15_deferred_issues.md)（D48、D56、D57、D58）
 > **关联验收报告**：[`docs/tests/2026-11-10_s2_1b_4_acceptance.md`](../../tests/2026-11-10_s2_1b_4_acceptance.md) §11
-> **规范依据**：[`surface/02_modules_and_blueprint.md`](../../design/specs/surface/02_modules_and_blueprint.md) §1、§4.2、§4.3、§7 及附录 A；[`core/01_types.md`](../../design/specs/core/01_types.md) §1.4；[`core/04_errors_and_effects.md`](../../design/specs/core/04_errors_and_effects.md) §2.1；[`next/01_traits_and_generics.md`](../../design/specs/next/01_traits_and_generics.md) §2.2；[`next/10_builtins_registry.md`](../../design/specs/next/10_builtins_registry.md)
+> **规范依据**：[`surface/02_modules_and_blueprint.md`](../../design/archive/v0.2-working-specs/specs/surface/02_modules_and_blueprint.md) §1、§4.2、§4.3、§7 及附录 A；[`core/01_types.md`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.4；[`core/04_errors_and_effects.md`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §2.1；[`next/01_traits_and_generics.md`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §2.2；[`next/10_builtins_registry.md`](../../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md)
 > **代码基线**：`b41d9e1`。编译器、运行时、库自 `36099d0` 起没有改动（`git diff --stat 36099d0 HEAD -- compiler/src compiler/runtime library` 为空）。文中行号都是这个提交上的。
 > **实测约定**：文中“实测”都是在 `compiler/` 下用 `node src/jenny.ts check <单元>/case.jn --ai-json` 跑出来的，命令与逐条结果见[任务日志](../../log/tasks/T-20261110-s2-1b-4-d56-design.md) §5。没有实测的断言标“按代码阅读”。
 
@@ -138,14 +138,14 @@
 | :-- | :-- | :-- |
 | 有 `module` 头的模块里的声明（本单元或外部） | `<模块路径>:<声明名>` | `std.io:IoError`、`lib.a:Msg`、`case:Point` |
 | 没有 `module` 头的单元里的声明 | `<main>:<声明名>` | `<main>:IoError` |
-| 内建类型、内建 trait、内建错误类型（[next/10](../../design/specs/next/10_builtins_registry.md)） | 裸名，不含 `:` | `i64`、`Vec`、`String`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`Eq` |
+| 内建类型、内建 trait、内建错误类型（[next/10](../../design/archive/v0.2-working-specs/specs/next/10_builtins_registry.md)） | 裸名，不含 `:` | `i64`、`Vec`、`String`、`Ordering`、`FaultCode`、`AnyError`、`BoundsError`、`Eq` |
 | 泛型形参、常量形参、`Self` | 没有键 | 仍按词法作用域里的名字比较（`ctx.typeParams`） |
 | 未装载模块上的类型（外部成员） | `?<完整导入路径>.<其余段>` | `?geo.shapes.Point`，规则见 §3.4 |
 
 说明：
 
 1. **本地声明与外部声明用同一种键。** 键只取决于声明所在的模块，不取决于从哪个单元看它。同一个模块作为被检单元时和作为依赖时，键相同。v1 的 `<local>` 前缀做不到这一点，改掉。
-2. **`<main>`** 取自 [next/01 §2.2](../../design/specs/next/01_traits_and_generics.md)“单文件模式取 `<main>`”。没有模块头的文件进不了 `ModulePaths.byPath`（`module_paths.ts` 第 49–50 行），不会被别的模块引用，所以 `<main>` 只出现在被检单元自己身上。
+2. **`<main>`** 取自 [next/01 §2.2](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)“单文件模式取 `<main>`”。没有模块头的文件进不了 `ModulePaths.byPath`（`module_paths.ts` 第 49–50 行），不会被别的模块引用，所以 `<main>` 只出现在被检单元自己身上。
 3. **内建名不会与用户声明撞。** 顶层声明与内建名重名在声明处报 `E0317`（`resolver.ts` 第 116–124 行）。实测 `struct Vec`、`struct String`、`struct Range` 都报 `E0317`。用户声明的键必含 `:`，内建键必不含。
 4. **键里没有 `pkg_id`。** next/01 §2.2 的 `PkgModKey` 是 `<pkg_id>::<mod_path>`。本设计的键只用模块路径，前提是一次构建里模块路径不重复。这个前提今天没有被强制（§2.6）：两个依赖包用了相同的模块头时，解析只看得到先登记的那个，另一个包自己内部的声明会与它得到相同的键。列为已知限制（§11）。键只由一个函数 `declKeyOf(modKey, name)` 拼出，将来加 `pkg_id` 改一处。
 5. **与 `typeid` 的关系。** [`sema/type_id.ts`](../../../compiler/src/sema/type_id.ts) 第 772–774 行算 `PkgModKey` 时，多段路径取“写法里的前缀”（`<main>::${t.path.slice(0, -1).join(".")}`）。按代码阅读，同一个类型写成 `io.IoError` 和 `std.io.IoError` 会得到不同的 `typeid`。`TypeQueryContext.ownerPkgMod`（第 76 行）是为“按声明归属”留的口，但它的签名只收裸名（`(declName: string) => string | null`），照原样用就是按裸名回查。本设计把它改为收节点：`ownerPkgMod?: (t: TypeName) => string | null`，实现是从 `keyOf(t)` 取模块键，调用点（第 773 行）传 `t`。`<pkg_id>` 部分维持 `type_id.ts` 现有的 `<main>` 占位。`typeid` 的值经 `generateJs` 的 `typeQuery` 进运行期（`run.ts` 第 104 行），影响面见 §8.1。第 4 批给一条先红用例：`typeid<io.IoError>()` 与 `typeid<std.io.IoError>()` 相等。

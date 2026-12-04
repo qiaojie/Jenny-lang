@@ -4,7 +4,7 @@
 - **分支和起点：** 新分支 `D97`，从当前 `develop`（`83017241` 之后含本单的提交）拉出。与在途的 `S2.2-2` 都会改 `ownership_checker.ts`，后合入的一方处理冲突
 - **必读：**
   1. [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D97`、`D98`、`D99`
-  2. [`P-28` 提案](../design/specs/proposal/explicit_deref_place_proposal.md) §1.4、附录 B.1、附录 E.4（只读这几节；提案本身未拍板，**不实现 `*expr`**）
+  2. [`P-28` 提案](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) §1.4、附录 B.1、附录 E.4（只读这几节；提案本身未拍板，**不实现 `*expr`**）
   3. `core/02` §2.1、§2.3、§2.5、§3.1 第 4 条；`next/05` §4.1
   4. 探针：[`docs/tests/2026-11-13_explicit_deref_probes/`](../tests/2026-11-13_explicit_deref_probes/README.md) 的 `01`～`06b`
 - **结构设计卡：** 不适用
@@ -20,7 +20,7 @@
 2. **`D98`：`heap T` 接收者的 `mut self` 不查冻结与预约。** `ownership_checker.ts` 第 2540～2544 行。让 `heap T` 接收者照常执行 `reserveConflict` 与 `checkFrozen`；`own self` 接收者在冻结期的行为一并核对（`core/02` §2.5 第 6 条）。视图冻结与窄化冻结两种表现都要报 `E0202`。
    - `placeMutable` 的豁免放在第 2 批的提交里改，便于分开做撤回变异。
 
-### 第 2 批（`Q2` 已裁定为 A，2026-11-13，[提案附录 C](../design/specs/proposal/explicit_deref_place_proposal.md#附录-c拍板结论)；与第 1 批一起做，分开提交）
+### 第 2 批（`Q2` 已裁定为 A，2026-11-13，[提案附录 C](../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md#附录-c拍板结论)；与第 1 批一起做，分开提交）
 
 3. **`D99`：只读 `heap T` 绑定调 `mut self`。** 去掉 `receiverIsStar` 对 `placeMutable` 的豁免：默认只读形参与局部 `val` 上调 `mut self` 方法报 `E0106`（`heap dyn P` 接收者同判）。
    - 改 `sema/run_tests.ts` 第 156 行起与 `runtime/exec_tests.ts` 第 671 行起的两处旧断言。

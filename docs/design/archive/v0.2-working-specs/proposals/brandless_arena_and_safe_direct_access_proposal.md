@@ -1,16 +1,16 @@
 # P-35：废除 Arena 品牌系统（`'a`）与 `@safe` 运行期校验直访提案
 
-> **状态（2026-11-26 实施完成）**：收口切片（`S2.3-3`：Arena 三张健全性矩阵扩格、`fuzz.ts` 10 个 Arena 算子、35 号 4 条 Arena 全翻 `run`、反例运行级全量验证、`gated` 清零、修复 `D261` 与落地 `G-39`/`G-40`）实施单 [`T-20261126-s2-3-3-arena-closeout`](../../../handoff/T-20261126-s2-3-3-arena-closeout.md) 实现完成（`S2.3-0`～`S2.3-3`），待独立验收。 → **已验收（报告 2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md）**
-> **状态（2026-11-25 实施完成）**：第 2 步后半（`S2.3-2b`：Arena 后端两类检查消除判定器、默认关闭的四层开关、`arena_rt.ts` `elideBorrow: true` 入口冲突保底与 `E41` 开/关差分对抗测试）实施单 [`T-20261125-s2-3-2b-arena-elide-diff`](../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) 自检通过，待独立验收（阶段 4 C99 后端消除与差分留后续）。 → **已验收（报告 2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md）**
-> **状态（2026-11-25 实施完成）**：第 2 步前半（`S2.3-2a`：Arena `jrt` 运行期语义——`BumpArena`、全局 `ArenaTable`、默认轨与 `@safe` 直访校验、`KR` 延迟释放、活跃读写侧表与冲突分流、`ArenaEmitter` 单一出口与中立层分类器下沉）实施单 [`T-20261125-s2-3-2a-arena-jrt-runtime`](../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) 自检通过，待独立验收（检查消除与开关差分留 `S2.3-2b`）。 → **已验收（报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）**
-> **状态（2026-11-25 实施完成）**：第 1 步后半（`@safe` 放行 `E0329`、R3 静态规则、`E0322` 局部溯源、`W0204` 与 `T13` 退役、`D246` 修复、`ArenaError.Borrowed` 与 `FaultCode.ArenaStaleAccess`）实施单 [`T-20261124-s2-3-1d-safe-direct-access`](../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) 自检通过，待独立验收（第 1 步已全部落地，运行期留 `S2.3-2`）。 → **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**
-> **状态（2026-11-24 实施完成）**：第 1 步前半（无品牌清理、退役 6 个品牌诊断码、修复 `D243`）实施单 [`T-20261124-s2-3-1b-brandless-cleanup`](../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) 自检通过，待独立验收（第 1 步后半 `@safe` 放行 `E0329`、`W0204` 退役、局部溯源 `E0322`、`D246` 与 `ArenaError.Borrowed` 留 `S2.3-1d`；运行期留 `S2.3-2`）。 → **已验收（第 1 步前半，报告 2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md）**
+> **状态（2026-11-26 实施完成）**：收口切片（`S2.3-3`：Arena 三张健全性矩阵扩格、`fuzz.ts` 10 个 Arena 算子、35 号 4 条 Arena 全翻 `run`、反例运行级全量验证、`gated` 清零、修复 `D261` 与落地 `G-39`/`G-40`）实施单 [`T-20261126-s2-3-3-arena-closeout`](../../../../handoff/T-20261126-s2-3-3-arena-closeout.md) 实现完成（`S2.3-0`～`S2.3-3`），待独立验收。 → **已验收（报告 2026-11-26_s2_3_3_arena_closeout_acceptance_rework.md）**
+> **状态（2026-11-25 实施完成）**：第 2 步后半（`S2.3-2b`：Arena 后端两类检查消除判定器、默认关闭的四层开关、`arena_rt.ts` `elideBorrow: true` 入口冲突保底与 `E41` 开/关差分对抗测试）实施单 [`T-20261125-s2-3-2b-arena-elide-diff`](../../../../handoff/T-20261125-s2-3-2b-arena-elide-diff.md) 自检通过，待独立验收（阶段 4 C99 后端消除与差分留后续）。 → **已验收（报告 2026-11-25_s2_3_2b_arena_elide_diff_acceptance_rework.md）**
+> **状态（2026-11-25 实施完成）**：第 2 步前半（`S2.3-2a`：Arena `jrt` 运行期语义——`BumpArena`、全局 `ArenaTable`、默认轨与 `@safe` 直访校验、`KR` 延迟释放、活跃读写侧表与冲突分流、`ArenaEmitter` 单一出口与中立层分类器下沉）实施单 [`T-20261125-s2-3-2a-arena-jrt-runtime`](../../../../handoff/T-20261125-s2-3-2a-arena-jrt-runtime.md) 自检通过，待独立验收（检查消除与开关差分留 `S2.3-2b`）。 → **已验收（报告 2026-11-25_s2_3_2a_arena_jrt_runtime_acceptance_rework2.md）**
+> **状态（2026-11-25 实施完成）**：第 1 步后半（`@safe` 放行 `E0329`、R3 静态规则、`E0322` 局部溯源、`W0204` 与 `T13` 退役、`D246` 修复、`ArenaError.Borrowed` 与 `FaultCode.ArenaStaleAccess`）实施单 [`T-20261124-s2-3-1d-safe-direct-access`](../../../../handoff/T-20261124-s2-3-1d-safe-direct-access.md) 自检通过，待独立验收（第 1 步已全部落地，运行期留 `S2.3-2`）。 → **已验收（报告 2026-11-24_s2_3_1d_safe_direct_access_acceptance_rework.md）**
+> **状态（2026-11-24 实施完成）**：第 1 步前半（无品牌清理、退役 6 个品牌诊断码、修复 `D243`）实施单 [`T-20261124-s2-3-1b-brandless-cleanup`](../../../../handoff/T-20261124-s2-3-1b-brandless-cleanup.md) 自检通过，待独立验收（第 1 步后半 `@safe` 放行 `E0329`、`W0204` 退役、局部溯源 `E0322`、`D246` 与 `ArenaError.Borrowed` 留 `S2.3-1d`；运行期留 `S2.3-2`）。 → **已验收（第 1 步前半，报告 2026-11-24_s2_3_1b_brandless_cleanup_acceptance_rework.md）**
 - **编号：** P-35
 - **状态：** **已拍板（2026-11-24，Q1～Q14 全部按推荐，见[附录 B](#附录-b拍板结论)）**，待随 `S2.3-1b`（重写为无品牌清理）与 `S2.3-2` 落地。历史：`v1` 评审见[附录 A](#附录-a独立评审) → `v2` 对账见[附录 C](#附录-cv2-修订对账表) → `v2` 复核见[附录 D](#附录-dv2-定点复核claude-acceptance2026-11-24) → `v3` 对账见[附录 E](#附录-ev3-修订对账表) → `v3` 复核通过见[附录 F](#附录-fv3-定点复核claude-acceptance2026-11-24)
 - **级别：** A 级语言变更（删减 next/00 `Brand` 文法与词法、改写 next/04 第四/五/六/十一/十二轮品牌条款、部分推翻 2026-10-26 abort 盘点 R8、P-07 §3.4 与 P-07 §3.3.1 三项既有裁定、扩充 next/09 `@safe` 放行 `E0329`、退役 7 个品牌与逃逸诊断码、扩充 `ArenaError.Borrowed`、恢复可恢复级运行期故障 `ARENA_STALE_ACCESS`）
-- **来源：** `S2.3-1b` 品牌规则缺口集中复盘（`B-20261122-s2-wave1` 规则缺口汇总报告 G1～G10、台账 `D243`～`D246` 与 `G-34`，其中 `D243`～`D245` 的合入路径见 §7 与 §9 Q7）与用户 2026-11-23 / 2026-11-24 战略取舍讨论（修订单 [`T-20261123-p35-v2-revision`](../../../handoff/T-20261123-p35-v2-revision.md)、[`T-20261124-p35-v3-revision`](../../../handoff/T-20261124-p35-v3-revision.md)）
+- **来源：** `S2.3-1b` 品牌规则缺口集中复盘（`B-20261122-s2-wave1` 规则缺口汇总报告 G1～G10、台账 `D243`～`D246` 与 `G-34`，其中 `D243`～`D245` 的合入路径见 §7 与 §9 Q7）与用户 2026-11-23 / 2026-11-24 战略取舍讨论（修订单 [`T-20261123-p35-v2-revision`](../../../../handoff/T-20261123-p35-v2-revision.md)、[`T-20261124-p35-v3-revision`](../../../../handoff/T-20261124-p35-v3-revision.md)）
 - **取代：** [`P-34`（带品牌参数的用户类型 `struct AstNode<'a>` 提案）](./arena_brand_parameterized_types_proposal.md)（本提案拍板后，`P-34` 撤回/归档，不再修订 `v2` 或开 `S2.3-1c`）
-- **拍板前：** 不改现行规范、真值源、编译器、语料（[规范变更 SOP](../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）
+- **拍板前：** 不改现行规范、真值源、编译器、语料（[规范变更 SOP](../../../../rules/spec_change_sop.md) §3 第 2 步第 4 条）
 
 ---
 
@@ -25,7 +25,7 @@
 3. **G4（可别名/长寿路径）**：宿主处于 `gc` / `handle` / `@tls static` 时，读出嵌套品牌字段 `arena('x) AstNode<'x>` 无法通过简单展宽保证安全。
 4. **G5～G10（语法与心智膨胀）**：为写出一棵最基础的 `AstNode` 树，语言被迫引入 `BumpArena<'a>`、`struct AstNode<'a>`、`impl<'a>`、`arena(mut, 'a)? AstNode<'a>`、`narrow_to()`、与 P-29 包形参 `...T` 混写顺序规则、存在性开箱品牌 `val r = d.root` 报 `E0311` 特例、多个新诊断码，且不同域的节点无法放进同一个 `Vec`（GhostCell 固有边界）。
 
-归根结底：**为了静态省掉每次解引用一次 L1 命中非原子 `(owner_domain, gen)` 查表（理论估算 ~1–2 ns/次，目标值待 C99 原型实测），语言前端正在长出一套复杂度逼近 Rust 生命周期的静态品牌系统**，直接违背 Jenny“保 A（低心智负担）+ B（分层安全），C（零成本）降级为实现期优化目标”的总体取舍（[`lessons.md`](../../../rules/lessons.md) 第 1、3 条）。
+归根结底：**为了静态省掉每次解引用一次 L1 命中非原子 `(owner_domain, gen)` 查表（理论估算 ~1–2 ns/次，目标值待 C99 原型实测），语言前端正在长出一套复杂度逼近 Rust 生命周期的静态品牌系统**，直接违背 Jenny“保 A（低心智负担）+ B（分层安全），C（零成本）降级为实现期优化目标”的总体取舍（[`lessons.md`](../../../../rules/lessons.md) 第 1、3 条）。
 
 ### 1.2 核心替代方案：无品牌双轨（默认 `get()?` + `@safe` 运行期校验直访）
 
@@ -39,7 +39,7 @@
 
 ### 1.3 现状实测
 
-探针归档在 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)（作者探针 19 个 + 独立评审探针 `review/` 16 个，共 35 个），在新基线 `P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`，含 `S2.3-1a`）下全部重跑，与 `701eb079` / `a0679521` 逐行一致：
+探针归档在 [`docs/tests/2026-11-23_p35_brandless_arena_probes/`](../../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)（作者探针 19 个 + 独立评审探针 `review/` 16 个，共 35 个），在新基线 `P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`，含 `S2.3-1a`）下全部重跑，与 `701eb079` / `a0679521` 逐行一致：
 
 | 探针 | 写法要点 | 默认 | `--allow-vnext` | 备注 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -71,7 +71,7 @@
 
 #### 裁定一：2026-10-26 abort 盘点 R8 / Q8（第十一轮）
 
-- **原裁定原文**（[`abort_inventory_and_alternatives.md`](../../../plan/archive/abort_inventory_and_alternatives.md) §2.5 L133、L135、L149、L155 与 §3 Q8 L211）：
+- **原裁定原文**（[`abort_inventory_and_alternatives.md`](../../../../plan/archive/abort_inventory_and_alternatives.md) §2.5 L133、L135、L149、L155 与 §3 Q8 L211）：
   - 用户原话（L133）：“第 8 项可以修改一下，`arena T` 语义上是个可空的指针，解引用前需要检查有效性，或者使用者先判断有效性后拿到一个非空的引用。”
   - 推演总口径（L135）：“失效是 `arena T` / 句柄表的**正常状态**，不是程序缺陷；把隐式检查后 abort 改为显式检查、失败返回错误。”
   - R8 关键前提（L149、L155）：“品牌或宿主同寿能证明域存活时（§4.5 消除条件），编译器允许直接 `node.name`，不插检查也不要求 `get()`……代价（A）：AST / IR 遍历代码的每次未证明访问都要写 `get()?`，函数签名多一个 `! ArenaError`。缓解靠品牌：典型的 `Document` 模式（宿主持 `BumpArena<'a>`，节点字段是 `arena('a) Node`）在宿主存活时全部可静态免检。”
@@ -85,7 +85,7 @@
 
 #### 裁定二：P-07 §3.4（2026-11-02 拍板，2026-11-22 合入）
 
-- **原裁定原文**（[`P-07 §3.4`](./compile_time_spin_and_syntax_tail_proposal.md) L292、L304 与 [`next/09`](../next/09_attributes_registry.md) L27）：
+- **原裁定原文**（[`P-07 §3.4`](./compile_time_spin_and_syntax_tail_proposal.md) L292、L304 与 [`next/09`](../specs/next/09_attributes_registry.md) L27）：
   - P-07 §3.4 L292：“不涉及 C，标注不影响代码生成和运行期检查。”
   - P-07 §3.4.1 L304：“可消除的集合是封闭的，在 next/08 的警告行上标明，新增警告默认不可消除。`@safe` 不影响任何错误诊断，比如 `E0322`、`E0202`。”
   - `next/09` L27：“不豁免任何错误诊断（`E0202`/`E0227`/`E0322`/`E0335` 等）与其他警告。”
@@ -95,7 +95,7 @@
 
 #### 裁定三：P-07 §3.3.1 模型乙——只登记 `mut`、读按位复制（2026-11-02 / 2026-11-17 拍板，2026-11-22 合入）
 
-- **原裁定原文**（[`P-07 §3.3`](./compile_time_spin_and_syntax_tail_proposal.md) L175、L180、L219、L456 与 [`next/04`](../next/04_arena.md) L317、L351）：
+- **原裁定原文**（[`P-07 §3.3`](./compile_time_spin_and_syntax_tail_proposal.md) L175、L180、L219、L456 与 [`next/04`](../specs/next/04_arena.md) L317、L351）：
   - `P-07 §3.3.1` L175：“`| 只读方法、只读实参 | 按位复制后传入（传顶层整对象给 : T 形参时带品牌写 foo(*p)、无品牌写 foo(p.get()?)，不写 * 报 E0216，与 P-28 一致） |`”
   - `P-07 §3.3.1` L180：“**复制消除的义务**：`get()` 和只读调用的复制可以优化掉，但必须同时满足：能证明调用期内没有经其他副本的写入；消除后持读者计数，因为被调方可能销毁域。证明不了就保留复制。否则被调方里的字段窄化会重新暴露上面的缺口（37 号 🟠-1，39 号）。”
   - `P-07 §3.3.3` L219：“**代价**：内联数组不能再取视图（`E0325`），先复制或改用 `arena []T`；整段可写切片不能作 `mut []T` 外发；`get()` 和只读调用都是按位复制。AST 节点的复制成本为目标值（待实测，S2.3 回填）。”
@@ -111,7 +111,7 @@
 
 ## 2. A / B / C 三角取舍
 
-按 [`lessons.md`](../../../rules/lessons.md) 第 1 条与 [`design_principles.md`](../../../rules/design_principles.md)，本提案在三者间明确取舍（含收益与如实列出的代价）：
+按 [`lessons.md`](../../../../rules/lessons.md) 第 1 条与 [`design_principles.md`](../../../../rules/design_principles.md)，本提案在三者间明确取舍（含收益与如实列出的代价）：
 
 | 维度 | 取舍、收益与已接受的代价 |
 | :--- | :--- |
@@ -368,7 +368,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 
 ## 5. 正反例表
 
-“现状”一栏取自 §1.3 新基线实测（`develop` @ `701eb079`，探针见 [`2026-11-23_p35_brandless_arena_probes/`](../../../tests/2026-11-23_p35_brandless_arena_probes/README.md) 与 [`review/`](../../../tests/2026-11-23_p35_brandless_arena_probes/review/)）。`jrt` 尚无 `BumpArena`（随 `S2.3-2` 实现），现状 `jrt` 均不可执行。
+“现状”一栏取自 §1.3 新基线实测（`develop` @ `701eb079`，探针见 [`2026-11-23_p35_brandless_arena_probes/`](../../../../tests/2026-11-23_p35_brandless_arena_probes/README.md) 与 [`review/`](../../../../tests/2026-11-23_p35_brandless_arena_probes/review)）。`jrt` 尚无 `BumpArena`（随 `S2.3-2` 实现），现状 `jrt` 均不可执行。
 
 | # | 探针 / 写法 | 现状（检查器 / `jrt`） | 落地后（检查器 / `jrt`） |
 | :-: | :--- | :--- | :--- |
@@ -411,13 +411,13 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 
 | 类别 | 位置 | 改动内容 |
 | :--- | :--- | :--- |
-| **真值源 1（文法）** | [`next/00`](../next/00_syntax_and_control_flow.md) §1.3、§1.7（L154～L155）、§1.7.1（L166 外层 `?` 合法表删 `arena('a)`、L175～L176、L184）、§2.1（L203）、§5.2、§9 第 2 条、附录 A | 移除 `Brand` 词法项、`ArenaArgs`、`TypeArg` 中的 `Brand` 分支；`RefCtor` 改为 `"arena" , [ "(" , "mut" , ")" ]`；清理 §1.7 / §1.7.1 / §2.1 全部品牌条款与外层 `?` 例外；§9 第 2 条恢复无 `<'a>` 例外；运行 `grammar-sync` |
-| **真值源 2（诊断）** | [`next/08`](../next/08_diagnostics_registry.md) §2、§3、§4 | 退役 `E0303`、`E0321`、`E0330`、`E0332`、`E0333`、`E0334`、`W0204`（全名入 §3）；更新 `E0301`、`E0304`、`E0322`、`E0329`、`E0331`、`E0340`、`E0216`、`E0325`、`E0345`、`W0306`、`W0307`（A-m4 补齐 `E0301`/`E0304`/`E0322`）；§4 恢复 `ARENA_STALE_ACCESS`（可恢复 / `vnext`）；运行 `diag-sync` |
-| **真值源 3（属性）** | [`next/09`](../next/09_attributes_registry.md) §2 `@safe` 行 | 删 `W0204`，新增“放行 `E0329_ARENA_ACCESS_UNPROVEN`（运行期校验失效报可恢复故障 `ARENA_STALE_ACCESS`，MVP 下终止进程）”，改写为“除 `E0329` 外不豁免任何错误诊断”；按 §9 Q10 写明函数级 `@safe` 闭包体边界；同步 `W0307` 判定口径；运行 `attr-sync` |
-| **真值源 4（内建）** | [`library/builtin/arena.jni`](../../../../library/builtin/arena.jni)、[`domains.jni`](../../../../library/builtin/domains.jni)、[`marker.jni`](../../../../library/builtin/marker.jni)、[`next/10`](../next/10_builtins_registry.md) | `arena.jni` 清理全部品牌措辞，按 Q8 / Q12 同步更新 `get()` / `get_mut()` / `set()` 说明（局部只读借用绑定与 `ArenaError.Borrowed`）；`domains.jni` 删 `ArenaError.BrandMismatch`、增 **`ArenaError.Borrowed`**（D.5）；`marker.jni` `FaultCode` 增 `ArenaStaleAccess`（15→16）；运行 `builtin-sync`（同步 `next/10`、`builtins.gen.ts`、`builtins_ast.gen.ts`） |
-| **核心与扩展规范卷** | [`next/04`](../next/04_arena.md) §0.1、§1.2、§1.3、§3.1、§4.1（**L310～L319**）、§4.2（**L351、L356～L361**）、§4.3～§4.7、§5、§6.1、§6.5、§6.6、§9.2、附录 D | §0.1 新增第十三轮“废除 Arena 品牌系统与 `@safe` 运行期校验直访（P-35）”，对第四/五/六/十一/十二轮品牌与 R8、P-07 §3.3.1 条款加 supersede 注记；§3.1 首块头部增非原子 `active_reads` 与 `active_slice_reads`（按 Q8 裁定）；§4.1 L310～L319 增 `ArenaError.Borrowed` 并更新 `get()`/`get_opt()`/`get_mut()` 表；§4.2 L351 按 R3 统一方法接收者同名解析与侧表只读借用口径（A-M1、D-m1）、**L356～L359 默认轨 `get_mut()`/`set()` 写写与读写冲突由 `RUNTIME_BORROW_VIOLATION` 改为返回 `ArenaError.Borrowed`（D.5）**、L360 第 ① 类窄化禁令改码为 `E0345`（A-m5）且第 ③ 类补入已入 `active_reads` 借用路径、L361 删品牌 `Eq + Hash` 支；重写 §4.3～§4.7、§5、§6.5、§6.6；**§9.2 改写为两类分离后端消除前提（(idx, gen) 与 KR 用三条无销毁前提；借用登记项额外增加第 4 条“无可能别名写检查点”前提，对照 `next/03` L584 `E-2`，A-M3/D-M1）** |
-| | [`core/00`](../core/00_memory_model.md)、[`core/01`](../core/01_types.md)、[`core/02`](../core/02_ownership_and_borrowing.md) **§2.3、§2.3.1 第 4 条、§4.1**、[`core/03`](../core/03_views_and_origin.md)、[`core/04`](../core/04_errors_and_effects.md) §7.5、[`core/05`](../core/05_storage_classes.md) | 清理品牌与 `ContainsBrand` 措辞；`core/02 §2.3` 同步 `arena` 接收者同名优先与普通值位 `E0216` 边界（A-M1 / A-m4 / D-m1）；**`core/02 §2.3.1` 第 4 条与 `§4.1` 借用绑定受控入口列表补入 `p.get()?` 与 `p.get_mut()?`（D-B1 / D.4）**；`core/04 §7.5` 补 `ARENA_STALE_ACCESS` 与 `FaultCode.ArenaStaleAccess`（15→16） |
-| | [`next/01`](../next/01_traits_and_generics.md) §1.2、§2.2、§4.1、§4.3；[`next/02`](../next/02_concurrency_and_fiber.md) §5.1；[`next/03`](../next/03_gc_and_managed_heap.md)；[`next/05`](../next/05_handle_and_runtime_borrow.md)；[`P-07 §3.3` / `§3.4`](./compile_time_spin_and_syntax_tail_proposal.md) | `next/01` 删 `ContainsBrand(T)` 与 §4.3“品牌”行、更新 `arena` 族 `Eq`/`Hash`（全无品牌 C15 `Eq`、禁 `Hash`）；`P-07 §3.3` 加注由 P-35 部分推翻模型乙“只登记 `mut`、读按位复制”（按 Q8 裁定，D-B1）；`P-07 §3.4` 原则文字加注由 P-35 局部修订（“除 `E0329` 外不影响任何错误诊断”）；其余卷清理品牌旁注 |
+| **真值源 1（文法）** | [`next/00`](../specs/next/00_syntax_and_control_flow.md) §1.3、§1.7（L154～L155）、§1.7.1（L166 外层 `?` 合法表删 `arena('a)`、L175～L176、L184）、§2.1（L203）、§5.2、§9 第 2 条、附录 A | 移除 `Brand` 词法项、`ArenaArgs`、`TypeArg` 中的 `Brand` 分支；`RefCtor` 改为 `"arena" , [ "(" , "mut" , ")" ]`；清理 §1.7 / §1.7.1 / §2.1 全部品牌条款与外层 `?` 例外；§9 第 2 条恢复无 `<'a>` 例外；运行 `grammar-sync` |
+| **真值源 2（诊断）** | [`next/08`](../specs/next/08_diagnostics_registry.md) §2、§3、§4 | 退役 `E0303`、`E0321`、`E0330`、`E0332`、`E0333`、`E0334`、`W0204`（全名入 §3）；更新 `E0301`、`E0304`、`E0322`、`E0329`、`E0331`、`E0340`、`E0216`、`E0325`、`E0345`、`W0306`、`W0307`（A-m4 补齐 `E0301`/`E0304`/`E0322`）；§4 恢复 `ARENA_STALE_ACCESS`（可恢复 / `vnext`）；运行 `diag-sync` |
+| **真值源 3（属性）** | [`next/09`](../specs/next/09_attributes_registry.md) §2 `@safe` 行 | 删 `W0204`，新增“放行 `E0329_ARENA_ACCESS_UNPROVEN`（运行期校验失效报可恢复故障 `ARENA_STALE_ACCESS`，MVP 下终止进程）”，改写为“除 `E0329` 外不豁免任何错误诊断”；按 §9 Q10 写明函数级 `@safe` 闭包体边界；同步 `W0307` 判定口径；运行 `attr-sync` |
+| **真值源 4（内建）** | [`library/builtin/arena.jni`](../../../../../library/builtin/arena.jni)、[`domains.jni`](../../../../../library/builtin/domains.jni)、[`marker.jni`](../../../../../library/builtin/marker.jni)、[`next/10`](../specs/next/10_builtins_registry.md) | `arena.jni` 清理全部品牌措辞，按 Q8 / Q12 同步更新 `get()` / `get_mut()` / `set()` 说明（局部只读借用绑定与 `ArenaError.Borrowed`）；`domains.jni` 删 `ArenaError.BrandMismatch`、增 **`ArenaError.Borrowed`**（D.5）；`marker.jni` `FaultCode` 增 `ArenaStaleAccess`（15→16）；运行 `builtin-sync`（同步 `next/10`、`builtins.gen.ts`、`builtins_ast.gen.ts`） |
+| **核心与扩展规范卷** | [`next/04`](../specs/next/04_arena.md) §0.1、§1.2、§1.3、§3.1、§4.1（**L310～L319**）、§4.2（**L351、L356～L361**）、§4.3～§4.7、§5、§6.1、§6.5、§6.6、§9.2、附录 D | §0.1 新增第十三轮“废除 Arena 品牌系统与 `@safe` 运行期校验直访（P-35）”，对第四/五/六/十一/十二轮品牌与 R8、P-07 §3.3.1 条款加 supersede 注记；§3.1 首块头部增非原子 `active_reads` 与 `active_slice_reads`（按 Q8 裁定）；§4.1 L310～L319 增 `ArenaError.Borrowed` 并更新 `get()`/`get_opt()`/`get_mut()` 表；§4.2 L351 按 R3 统一方法接收者同名解析与侧表只读借用口径（A-M1、D-m1）、**L356～L359 默认轨 `get_mut()`/`set()` 写写与读写冲突由 `RUNTIME_BORROW_VIOLATION` 改为返回 `ArenaError.Borrowed`（D.5）**、L360 第 ① 类窄化禁令改码为 `E0345`（A-m5）且第 ③ 类补入已入 `active_reads` 借用路径、L361 删品牌 `Eq + Hash` 支；重写 §4.3～§4.7、§5、§6.5、§6.6；**§9.2 改写为两类分离后端消除前提（(idx, gen) 与 KR 用三条无销毁前提；借用登记项额外增加第 4 条“无可能别名写检查点”前提，对照 `next/03` L584 `E-2`，A-M3/D-M1）** |
+| | [`core/00`](../specs/core/00_memory_model.md)、[`core/01`](../specs/core/01_types.md)、[`core/02`](../specs/core/02_ownership_and_borrowing.md) **§2.3、§2.3.1 第 4 条、§4.1**、[`core/03`](../specs/core/03_views_and_origin.md)、[`core/04`](../specs/core/04_errors_and_effects.md) §7.5、[`core/05`](../specs/core/05_storage_classes.md) | 清理品牌与 `ContainsBrand` 措辞；`core/02 §2.3` 同步 `arena` 接收者同名优先与普通值位 `E0216` 边界（A-M1 / A-m4 / D-m1）；**`core/02 §2.3.1` 第 4 条与 `§4.1` 借用绑定受控入口列表补入 `p.get()?` 与 `p.get_mut()?`（D-B1 / D.4）**；`core/04 §7.5` 补 `ARENA_STALE_ACCESS` 与 `FaultCode.ArenaStaleAccess`（15→16） |
+| | [`next/01`](../specs/next/01_traits_and_generics.md) §1.2、§2.2、§4.1、§4.3；[`next/02`](../specs/next/02_concurrency_and_fiber.md) §5.1；[`next/03`](../specs/next/03_gc_and_managed_heap.md)；[`next/05`](../specs/next/05_handle_and_runtime_borrow.md)；[`P-07 §3.3` / `§3.4`](./compile_time_spin_and_syntax_tail_proposal.md) | `next/01` 删 `ContainsBrand(T)` 与 §4.3“品牌”行、更新 `arena` 族 `Eq`/`Hash`（全无品牌 C15 `Eq`、禁 `Hash`）；`P-07 §3.3` 加注由 P-35 部分推翻模型乙“只登记 `mut`、读按位复制”（按 Q8 裁定，D-B1）；`P-07 §3.4` 原则文字加注由 P-35 局部修订（“除 `E0329` 外不影响任何错误诊断”）；其余卷清理品牌旁注 |
 | **编译器前端** | `lexer.ts`、`rd_parser.ts`、`surface_ast.ts`、`core/ast.ts`、`ast_printer.ts`、`blueprint_signature.ts`、`surface_terms.ts`、`type_terms.ts`、`syntax/types/`、`syntax/new_expr/`、`grammar/*` | 移除 `Brand` token、`TypeRef.brand` / `TypeArg` 品牌分支与打印/解析逻辑；在 `lexer.ts` 为 `'` + 标识符 + 非 `'` 增加 P-35 迁移提示（A-m3）；重新生成 grammar 表 |
 | **编译器语义与检查** | `verify/safe_attr.ts`、`verify/arena/arena_typing.ts`、`verify/arena/arena_ownership.ts`、`verify/decl_check/*`、`verify/ownership_checker.ts`、`verify/type_wellformed.ts`、`sema/type_id.ts`、`backend/js/gen.ts` | ① `safe_attr.ts` 移除 `W0204`，支持在合法 `@safe` 作用域内放行 `E0329` 并计入 `used`（防误报 `W0307`），按 Q10 落实函数级闭包边界；② 修复 `D246`（arena 切片下标中间段类型推导，消除 `p03`/`v02`～`v03c` 误报 `E0106`），落实 `@safe` 下的成员/方法/下标/解引用/`for`/写检查（保留 `E0216`/`E0324`/`E0325`/`E0328`/`E0345` 窄化禁令）；③ 按 R4 封闭定义实现局部域产物溯源的 `E0322`（打包 `own a` 入 `Document` 不误报，`@safe` 不豁免）并保持 `E0202`（`v10`）；④ 关闭 `D243`（`type_id.ts` 去掉 `~brand` 误判、修正 `arena []T` 24B 布局） |
 | **测试与语料** | `compiler/tests/spec_corpus/{E0303,E0321,E0322,E0329,E0330,E0332,E0333,E0334,W0204}`、`E0109-N18.jn`、`tests/{lexer,parser,c1_gate,diagnostics,sema}/`、`docs/design/specs/tests/regression_catalog.md` | 退役码语料按既有退役惯例归档/移除，补齐 §5 全部正反例与同构变体；更新 `regression_catalog.md` §1～§3 |
@@ -453,13 +453,13 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 
 ## 8. 回测反查（对照 `regression_catalog.md` §2）
 
-按 [`docs/design/specs/tests/regression_catalog.md`](../tests/regression_catalog.md) §2 反查本次改动触及的章节、公理、用例与回归项：
+按 [`docs/design/specs/tests/regression_catalog.md`](../../../specs/tests/regression_catalog.md) §2 反查本次改动触及的章节、公理、用例与回归项：
 
 | 改动位置 | 对应公理 | 须回测的回归项与用例 |
 | :--- | :--- | :--- |
 | `next/00`（删 `Brand` / `ArenaArgs`、`RefCtor`、`TypeArg`） | 按改动的构造 | **E1**（文法同步）、**E4**（C1 门禁）、**E5**（解析器）、**E6**（词法器）、**E8**（打印往返）、**E12**、**E13**、**E14** |
 | `next/04 §3.1、§4.1、§4.2`（`@safe` 直访、侧表只读借用、默认轨 `ArenaError.Borrowed`、KR、`E0328`、窄化改码 `E0345`） | **A4、A9、A10** | **E14**、35 号 A4/A9/A10 用例、29/31 号 C-02/C-03/C-10/C-58/C-59、`E0328` 与 `cx02`/`cx03` 语料 |
-| `next/04 §4.4、§4.5、§6.2、§9.2`（取消品牌与 kill 点、保留局部溯源与 `ArenaStorable`、新增后端消除前提） | **A5、A11、A12、A15** | **E14**、**E25**；原 [04 号品牌推演](../tests/04_arena_brand_dry_run.md) 与 [16 号推演](../tests/16_abort_inventory_delta_dry_run.md) 16/D-2 涉及品牌与 `E0329` 的条目在本提案 §4.1 重推替换 |
+| `next/04 §4.4、§4.5、§6.2、§9.2`（取消品牌与 kill 点、保留局部溯源与 `ArenaStorable`、新增后端消除前提） | **A5、A11、A12、A15** | **E14**、**E25**；原 [04 号品牌推演](../../../specs/tests/04_arena_brand_dry_run.md) 与 [16 号推演](../../../specs/tests/16_abort_inventory_delta_dry_run.md) 16/D-2 涉及品牌与 `E0329` 的条目在本提案 §4.1 重推替换 |
 | `next/01 §1.2、§2.2、§4.1、§4.3`（删 `ContainsBrand` 与擦除表“品牌”行、无品牌 `Eq`/禁 `Hash`） | **A4、A12、A14**（含 K5 **J14**） | **E14**、**E25**、**E16**（`E0340` / `E0515` 语料）；K5 J14 随品牌撤出自然平凡成立（所有擦除载体均走运行期校验） |
 | `next/08`（退役 7 码、更新 11 码、恢复 `ARENA_STALE_ACCESS`） | 按诊断归属 | **E2**（`diag-check`）、**E11**、**E16**（35 号与诊断语料）、**E29** |
 | `next/09`（`@safe` 扩放行 `E0329`、删 `W0204`、明确闭包边界） | — | **E3**（`attr-check`）、`W0307` / `W0201` / `W0306` 语料 |
@@ -497,7 +497,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 ### A.1 方法
 
 - 重跑 `node docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`，19 行与 §1.3、探针 README 逐行一致。
-- 自写评审探针 14 个，归档在 [`review/`](../../../tests/2026-11-23_p35_brandless_arena_probes/review/)，用 `node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs` 复跑（均为 `--allow-vnext`）：
+- 自写评审探针 14 个，归档在 [`review/`](../../../../tests/2026-11-23_p35_brandless_arena_probes/review)，用 `node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs` 复跑（均为 `--allow-vnext`）：
 
   ```text
   cx01_ro_method_kill                    W0204,E0329
@@ -526,7 +526,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 **A-B1　提案推翻了两项用户裁定，却没有点名、也没有复核原裁定理由。**
 
 - **裁定一：2026-10-26 abort 盘点 R8 / Q8（第十一轮，用户提出）。**
-  - 用户原话是“`arena T` 语义上是个可空的指针，解引用前需要检查有效性”。提案据此定下方向：“失效是 `arena T` 的正常状态，不是程序缺陷；把隐式检查后 abort 改为显式检查、失败返回错误”（[归档提案](../../../plan/archive/abort_inventory_and_alternatives.md) §2.5）。
+  - 用户原话是“`arena T` 语义上是个可空的指针，解引用前需要检查有效性”。提案据此定下方向：“失效是 `arena T` 的正常状态，不是程序缺陷；把隐式检查后 abort 改为显式检查、失败返回错误”（[归档提案](../../../../plan/archive/abort_inventory_and_alternatives.md) §2.5）。
   - 这条裁定落地为三处：`ARENA_STALE_ACCESS` 退役（next/08 §4、next/04 L344）；§4.3 子原则 2 由“证明不了就隐式留运行期检查”改为报 `E0329`（next/04 L398）。
   - 本提案的 Q4 把 `ARENA_STALE_ACCESS` 恢复为可恢复级。按 core/04 §7（L471），MVP 只有根域，可恢复故障一律终止进程。所以 `@safe` 直访遇到失效指针，在 MVP 下就是进程终止，正是 R8 去掉的那个 abort。`@safe` 直访在实质上恢复了第十一轮之前的“隐式运行期检查”，区别只是多了一个标注门。
 - **裁定二：P-07 §3.4（2026-11-02 用户拍板，2026-11-22 合入）。**
@@ -664,7 +664,7 @@ fn set_parents(p: arena(mut) AstNode) -> void {
 3. **默认仍是编译错误。** 不写 `@safe` 的直访仍报 `E0329`（Q2 取 A）。A-m7 提出的备选 C（默认放开直访）不再作为推荐，`v2` 可只在备选栏留一行记录。
 4. **MVP 下终止进程（用户 2026-11-23 接受）：** MVP 只有根域，可恢复故障按致命处置（core/04 §7，L471），`@safe` 直访遇失效即终止进程；`v2` 要把这一后果写进 Q4。
 
-修订由 [`T-20261123-p35-v2-revision`](../../../handoff/T-20261123-p35-v2-revision.md) 交 `agy-design` 执行。
+修订由 [`T-20261123-p35-v2-revision`](../../../../handoff/T-20261123-p35-v2-revision.md) 交 `agy-design` 执行。
 
 A-M1～A-M5 与 Minor 各条不受影响，照常修订。
 
@@ -672,7 +672,7 @@ A-M1～A-M5 与 Minor 各条不受影响，照常修订。
 
 ## 附录 C：`v2` 修订对账表
 
-**修订人：** `agy-design`　**日期：** 2026-11-23　**任务：** [`T-20261123-p35-v2-revision`](../../../handoff/T-20261123-p35-v2-revision.md)　**基线：** `develop` @ `701eb079`
+**修订人：** `agy-design`　**日期：** 2026-11-23　**任务：** [`T-20261123-p35-v2-revision`](../../../../handoff/T-20261123-p35-v2-revision.md)　**基线：** `develop` @ `701eb079`
 
 ### C.1 逐条对账（对应附录 A）
 
@@ -698,7 +698,7 @@ A-M1～A-M5 与 Minor 各条不受影响，照常修订。
 
 - **新基线**：`develop` @ `701eb079`（分支 `P35-v2` 起点）。
 - **重跑范围**：作者探针 `node docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`（19 个）+ 评审探针 `node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs`（14 个），共 33 个探针。
-- **变化**：**0 处变化**，全部 33 行结果与 `5d45eb40` / `c20c9d41` 逐行一致，已同步记入探针 [`README.md`](../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)。
+- **变化**：**0 处变化**，全部 33 行结果与 `5d45eb40` / `c20c9d41` 逐行一致，已同步记入探针 [`README.md`](../../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)。
 
 ## 附录 D：`v2` 定点复核（claude-acceptance，2026-11-24）
 
@@ -708,8 +708,8 @@ A-M1～A-M5 与 Minor 各条不受影响，照常修订。
 
 - **基线：** 分支 `P35-v2` @ `a0679521`（起点 `develop` @ `701eb079`）。
 - **探针重跑：** 作者探针 19 个、评审探针 14 个全部重跑，结果与附录 C.2 一致，没有变化。另补 2 个纸面反例：
-  - [`review/cx02_get_borrow_default_track.jn`](../../../tests/2026-11-23_p35_brandless_arena_probes/review/cx02_get_borrow_default_track.jn)，现状零诊断；
-  - [`review/cx03_elide_borrow_entry_alias_write.jn`](../../../tests/2026-11-23_p35_brandless_arena_probes/review/cx03_elide_borrow_entry_alias_write.jn)，现状零诊断。
+  - [`review/cx02_get_borrow_default_track.jn`](../../../../tests/2026-11-23_p35_brandless_arena_probes/review/cx02_get_borrow_default_track.jn)，现状零诊断；
+  - [`review/cx03_elide_borrow_entry_alias_write.jn`](../../../../tests/2026-11-23_p35_brandless_arena_probes/review/cx03_elide_borrow_entry_alias_write.jn)，现状零诊断。
   
   两者都是现行默认轨下的合法程序。`jrt` 还没有 `BumpArena`，所以运行期后果只能纸面推演。
 - **引文核对：** §1.4 引用的每一处都逐行 grep 核对过：
@@ -883,13 +883,13 @@ fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
 
 > 用户：“冲突返回错误，交给 agy-design 修订 v3”
 
-即 D.4 第 3 点所提问题的答案：默认轨入口有错误通道，在这些入口检出同对象借用冲突时，返回 `ArenaError.Borrowed`（对照 next/05 的 `HandleError.Borrowed`），不触发故障。`RUNTIME_BORROW_VIOLATION` 只留给没有错误通道的 `@safe` 直访。修订单见 [`T-20261124-p35-v3-revision`](../../../handoff/T-20261124-p35-v3-revision.md)。
+即 D.4 第 3 点所提问题的答案：默认轨入口有错误通道，在这些入口检出同对象借用冲突时，返回 `ArenaError.Borrowed`（对照 next/05 的 `HandleError.Borrowed`），不触发故障。`RUNTIME_BORROW_VIOLATION` 只留给没有错误通道的 `@safe` 直访。修订单见 [`T-20261124-p35-v3-revision`](../../../../handoff/T-20261124-p35-v3-revision.md)。
 
 ---
 
 ## 附录 E：`v3` 修订对账表
 
-**修订人：** `agy-design`　**日期：** 2026-11-24　**任务：** [`T-20261124-p35-v3-revision`](../../../handoff/T-20261124-p35-v3-revision.md)　**基线：** `P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`）
+**修订人：** `agy-design`　**日期：** 2026-11-24　**任务：** [`T-20261124-p35-v3-revision`](../../../../handoff/T-20261124-p35-v3-revision.md)　**基线：** `P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`）
 
 ### E.1 逐条对账（对应附录 D、D.4 与 D.5）
 
@@ -908,7 +908,7 @@ fn f(p: arena(mut) Leaf, q: arena(mut) Leaf) -> i64 ! ArenaError {
 
 - **新基线**：`P35-v2` @ `532bd7f0`（基于 `develop` @ `701eb079`，含 `S2.3-1a` 与附录 D 新增的 `cx02`、`cx03`）。
 - **重跑范围**：作者探针 `node docs/tests/2026-11-23_p35_brandless_arena_probes/run_probes.mjs`（19 个）+ 评审探针 `node docs/tests/2026-11-23_p35_brandless_arena_probes/review/run_review_probes.mjs`（16 个，含 `cx02`、`cx03`），共 **35 个探针**。
-- **变化**：**0 处变化**——19 个作者探针与既有 14 个评审探针结果与 `701eb079` / `a0679521` 逐行一致，新增 `cx02_get_borrow_default_track` 与 `cx03_elide_borrow_entry_alias_write` 均复现**零诊断**（已同步更新探针 [`README.md`](../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)）。
+- **变化**：**0 处变化**——19 个作者探针与既有 14 个评审探针结果与 `701eb079` / `a0679521` 逐行一致，新增 `cx02_get_borrow_default_track` 与 `cx03_elide_borrow_entry_alias_write` 均复现**零诊断**（已同步更新探针 [`README.md`](../../../../tests/2026-11-23_p35_brandless_arena_probes/README.md)）。
 
 ## 附录 F：`v3` 定点复核（claude-acceptance，2026-11-24）
 

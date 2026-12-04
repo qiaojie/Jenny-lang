@@ -1,13 +1,13 @@
 # `impl` 目标模式与不相交特化提案（P-24）
 
 > **提案编号**：P-24（`v1.2`，2026-11-04；`v1` 初稿、`v1.1` 评审修订均为同日）
-> **状态（2026-11-10 核对）**：**已拍板并落地**（S2.1b-3）。b-3 准出复验于 2026-11-09 有条件通过（[R15 验收报告](../../../tests/2026-11-06_r15_acceptance.md) §13）；当时未达成的“零错误程序里的能力缺口”（台账 D44）已在 S2.1b-4 关闭。下一行是此前的状态记录。
-> **状态**：已实施，验收未通过（[验收报告](../../../tests/2026-11-03_s2_1b_3_acceptance.md) §19）（2026-11-04 完成独立评审，用户全部按建议拍板；评审发现已并入正文；定点复核新增的 §10 第 8 项已于同日裁定（固有方法优先）。随 `S2.1b-3` / `T-20261104-r8-dict-fix` 同批实施完毕：§7.1 规范条目已写入 next/01 §1.5 与各卷交叉引用，`E0516`/`E0517`/`E0518` 已登记 next/08）。
-> **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）。规范有缺口，补缺时要定新规则，所以走全流程。
-> **来源**：[S2.1b-3 验收报告](../../../tests/2026-11-03_s2_1b_3_acceptance.md) §15（R8-B5 与待裁定项）；用户 2026-11-04 要求评估代价并写提案。
+> **状态（2026-11-10 核对）**：**已拍板并落地**（S2.1b-3）。b-3 准出复验于 2026-11-09 有条件通过（[R15 验收报告](../../../../tests/2026-11-06_r15_acceptance.md) §13）；当时未达成的“零错误程序里的能力缺口”（台账 D44）已在 S2.1b-4 关闭。下一行是此前的状态记录。
+> **状态**：已实施，验收未通过（[验收报告](../../../../tests/2026-11-03_s2_1b_3_acceptance.md) §19）（2026-11-04 完成独立评审，用户全部按建议拍板；评审发现已并入正文；定点复核新增的 §10 第 8 项已于同日裁定（固有方法优先）。随 `S2.1b-3` / `T-20261104-r8-dict-fix` 同批实施完毕：§7.1 规范条目已写入 next/01 §1.5 与各卷交叉引用，`E0516`/`E0517`/`E0518` 已登记 next/08）。
+> **变更级别**：A 语言变更（[`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §1）。规范有缺口，补缺时要定新规则，所以走全流程。
+> **来源**：[S2.1b-3 验收报告](../../../../tests/2026-11-03_s2_1b_3_acceptance.md) §15（R8-B5 与待裁定项）；用户 2026-11-04 要求评估代价并写提案。
 > **影响的规范卷**：next/01、next/08、next/10、core/02、surface/02。不改文法，不改公理。
 > **影响的编译器**：`verify/decl_check.ts`、`verify/syntax_checker.ts`、`verify/ownership_checker.ts`、`verify/effect_inferencer.ts`、`verify/bounds_prover.ts`、`hir/desugar.ts`、`sema/types.ts`、`sema/sema_notes.ts`、`module/package.ts`、`backend/js/gen.ts`、`runtime/jrt.ts`。
-> **关联任务**：[`T-20261104-r8-dict-fix`](../../../handoff/T-20261104-r8-dict-fix.md)。本提案的裁定决定它的 `impl` 目标矩阵怎么写。
+> **关联任务**：[`T-20261104-r8-dict-fix`](../../../../handoff/T-20261104-r8-dict-fix.md)。本提案的裁定决定它的 `impl` 目标矩阵怎么写。
 
 ---
 
@@ -577,7 +577,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 
 ## 9. 回测反查
 
-按[回测清单](../tests/regression_catalog.md) §2：
+按[回测清单](../../../specs/tests/regression_catalog.md) §2：
 
 | 规范位置 | 公理 | 套件 |
 | :--- | :--- | :--- |
@@ -590,7 +590,7 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | next/10（内建登记） | A1、A4、A12 | E9、E16、E25、E26 |
 | surface/（表面与蓝图） | — | E4、E8、E12、E13 |
 
-另外跑 `regress --full`、`--catalog`，并加做 4 项变异：把 `match` 改成恒真、把合一改成恒假、去掉 IT-7 检查、还原 `desugar.ts` 中 `self` 的 `args: []`，门禁必须全部转红。这是因为[验收报告](../../../tests/2026-11-03_s2_1b_3_acceptance.md) §15 里门禁 29/29 没有发现回归。
+另外跑 `regress --full`、`--catalog`，并加做 4 项变异：把 `match` 改成恒真、把合一改成恒假、去掉 IT-7 检查、还原 `desugar.ts` 中 `self` 的 `args: []`，门禁必须全部转红。这是因为[验收报告](../../../../tests/2026-11-03_s2_1b_3_acceptance.md) §15 里门禁 29/29 没有发现回归。
 
 ---
 
@@ -625,14 +625,14 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
    - 第 5 项选 **(a)**：只要对泛型类型 `H` 的任一实例显式实现了 `Eq`（或 `@operator("==")`），`H` 的全部实例整头关闭自动合成 `Eq` 与 `Hash`（IT-8）。
    - 第 6 项选 **(a)**：泛型类型头裸写 `impl W` 或使用未声明形参 `impl W<T>` 静态报 `E0516`（IT-1(b)/(e)）。
 3. **第 8 项（定点复核新增，用户同日单独裁定）**：选 **(a)**：固有方法和 trait 默认方法同名，且 `impl` 没有写方法体时，固有方法优先，作为 trait 方法的提供者（IT-4）；签名不符报 `E0511`。
-4. **实施节奏（§10 第 7 项）**：采纳 **(a)**，将本提案步骤 1（含独立评审发现的 `desugar.ts`、`sema/types.ts`、`ownership_checker.ts` 触点）与 [`T-20261104-r8-dict-fix`](../../../handoff/T-20261104-r8-dict-fix.md) 同批在 `S2.1b-3` 落地。
+4. **实施节奏（§10 第 7 项）**：采纳 **(a)**，将本提案步骤 1（含独立评审发现的 `desugar.ts`、`sema/types.ts`、`ownership_checker.ts` 触点）与 [`T-20261104-r8-dict-fix`](../../../../handoff/T-20261104-r8-dict-fix.md) 同批在 `S2.1b-3` 落地。
 5. **第 12 项（§18.4 更正，用户同日裁定）**：选 **(a)**。写出来已具体的类型在哪里都查；非泛型代码（含未调用的默认方法，`Self` 代入 impl 目标）一律查；依赖形参的泛型代码只查实际可达的实例；擦除为 `dyn` 时该 trait 的全部方法都算实例化，bound 只算实际调用的方法。判断不了时，只有能到达钩子头才报 `E0226`。**2026-11-05 裁定 R1-D 取代本项**，原文保留。现行规则在 core/02 §3.4 第 9 条：`E0226` 只查定义处静态为 `IsView` 的类型；带钩子且 `Origin` 非空的临时值活到语句结束；同根写入报 `E0202`。
 
 ---
 
 ## 附录 B：独立评审（2026-11-04）
 
-> **评审 Agent**：`antigravity`（独立于提案作者 `claude-acceptance`，符合 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 2 步）。
+> **评审 Agent**：`antigravity`（独立于提案作者 `claude-acceptance`，符合 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §3 第 2 步）。
 > **实测基线**：`7f3afc4`（编译器代码与 `500b138` / `ae7ff3d` 相同），使用 `parseSource` + `checkModule` + `load` + `driveRet` 实测验证。
 > **评审结论**：**方案选型与形式化推演（SP-1～SP-5）成立**；实测发现 `v1` 漏列了 HIR 脱糖与所有权/视图检查层的 **2 处 Blocker 级 L0 触点（对应 6 个新内存/借用违例探针 T5–T8、O1–O2）** 与 **1 处 Major 级空块盖章缺口（C16）**。上述发现已于 `v1.1` 直接并入正文（见 B.4 对账表），提案已闭环，具备同批实施条件。
 
@@ -726,4 +726,4 @@ struct W<bool> { bits: u64 }   // 假想写法，现行文法不接受
 | C-m1 | Minor | O2 的运行期结论未复现 | §6.1 改为实测值 |
 | C-m2 | Minor | 正文引用不存在的 B.5；有 2 处繁体字；§5 还留着“待评审核对” | 已改 |
 
-**未解决的流程项，留给用户：** `antigravity` 没有登记到 [`agent_collaboration.md`](../../../rules/agent_collaboration.md) §1；`AGENTS.md` 新增的提交格式还没有同步到 [`git_commit.md`](../../../rules/git_commit.md) §1。
+**未解决的流程项，留给用户：** `antigravity` 没有登记到 [`agent_collaboration.md`](../../../../rules/agent_collaboration.md) §1；`AGENTS.md` 新增的提交格式还没有同步到 [`git_commit.md`](../../../../rules/git_commit.md) §1。

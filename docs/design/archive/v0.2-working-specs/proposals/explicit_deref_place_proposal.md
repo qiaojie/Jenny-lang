@@ -2,28 +2,28 @@
 
 - **编号：** `P-28`
 - **版本：** `v2`（2026-11-13，按[附录 B](#附录-b评审意见v1) 修订，修订对账见[附录 D](#附录-dv2-修订对账表)）
-- **状态：** **已合入，待独立验收（2026-11-18，`claude-code` 按 [`T-20261117-p28-explicit-deref`](../../../handoff/T-20261117-p28-explicit-deref.md) 落地，[任务日志](../../../log/tasks/T-20261117-p28-explicit-deref.md)）；此前为已拍板（2026-11-13，`v2` + [附录 C](#附录-c拍板结论)），待 `S2.2-2` 后独立切片 `S2.2b` 落地**。`v1` 经 `claude-acceptance` 独立评审（[附录 B](#附录-b评审意见v1)），`v2` 逐项闭环（对账表见[附录 D](#附录-dv2-修订对账表)）并经 `claude-acceptance` 定点复核通过（[附录 E](#附录-ev2-定点复核意见)：`0` Blocker、`0` Major，`4` Minor）；同日用户对 [§10](#10-待裁定项一次列完含评审-b3-对齐建议) 的 `Q1`～`Q7` 及[附录 E.3](#e3-遗留项均为-minor) 的 `R1`～`R3` 共 10 项全部按推荐选项最终拍板（见[附录 C](#附录-c拍板结论)；**`v2` 正文保持复核基线 `648cdb48` 原文不改，正文与附录 C 不一致处一律以附录 C 为准**）。按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 3 步与 `Q7 = B`，现行规范卷、生成物、编译器与语料在 `S2.2-2` 验收完成后的独立子切片 `S2.2b` 内原子切换；现行 `heap T` 健全性缺陷 `D97`～`D99`（含已由 `Q2 = A` 定案的 `D99`）按 `Q6 = B` 由修复单 [`T-20261113-heap-box-soundness`](../../../handoff/T-20261113-heap-box-soundness.md) 独立先行修复。
-- **变更等级：** **A 级（语言变更——词法文法、类型检查、所有权与借用、`heap` / `borrow` 位置规则）**（按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §1）
+- **状态：** **已合入，待独立验收（2026-11-18，`claude-code` 按 [`T-20261117-p28-explicit-deref`](../../../../handoff/T-20261117-p28-explicit-deref.md) 落地，[任务日志](../../../../log/tasks/T-20261117-p28-explicit-deref.md)）；此前为已拍板（2026-11-13，`v2` + [附录 C](#附录-c拍板结论)），待 `S2.2-2` 后独立切片 `S2.2b` 落地**。`v1` 经 `claude-acceptance` 独立评审（[附录 B](#附录-b评审意见v1)），`v2` 逐项闭环（对账表见[附录 D](#附录-dv2-修订对账表)）并经 `claude-acceptance` 定点复核通过（[附录 E](#附录-ev2-定点复核意见)：`0` Blocker、`0` Major，`4` Minor）；同日用户对 [§10](#10-待裁定项一次列完含评审-b3-对齐建议) 的 `Q1`～`Q7` 及[附录 E.3](#e3-遗留项均为-minor) 的 `R1`～`R3` 共 10 项全部按推荐选项最终拍板（见[附录 C](#附录-c拍板结论)；**`v2` 正文保持复核基线 `648cdb48` 原文不改，正文与附录 C 不一致处一律以附录 C 为准**）。按 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §3 第 3 步与 `Q7 = B`，现行规范卷、生成物、编译器与语料在 `S2.2-2` 验收完成后的独立子切片 `S2.2b` 内原子切换；现行 `heap T` 健全性缺陷 `D97`～`D99`（含已由 `Q2 = A` 定案的 `D99`）按 `Q6 = B` 由修复单 [`T-20261113-heap-box-soundness`](../../../../handoff/T-20261113-heap-box-soundness.md) 独立先行修复。
+- **变更等级：** **A 级（语言变更——词法文法、类型检查、所有权与借用、`heap` / `borrow` 位置规则）**（按 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §1）
 - **起草者：** `antigravity`
 - **实测基线：** `develop` 分支 `aad06855`（编译器与 `d6218bae` 相同，2026-11-13；探针复现包见[附录 A](#附录-a现状实测探针与复现件)）
 - **规范性范围声明（回应 `M4`）：** 本提案的**规范性规则与本轮落卷范围严格限定于现行及 `S2.2` 已开放的两类直接点位载体——`heap`（`heap T` 与窄化后 `heap? T`）和 `borrow`（`borrow T` 与 `borrow(mut) T`）**，以及非法解引用目标的静态拦截。尚未放开门禁（现行报 `E0109`）的 `arena`、`gc`、`raw` 三类内存域仅在 [§3.6](#36-远期内存域arena--gc--raw的方向性衔接约定非本轮落卷范围) 作**方向性衔接约定**，待 `S2.3` / `S2.4` / `S4.1` 各切片落卷前按当时有效条文复核，不在本提案拍板批次修改 `next/03`、`next/04`、`next/06`。
 - **前置阅读：**
-  - [`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2.2.1、§2.3（`E0216`）、§2.5（`self` 自动脱壳与 `P20-R4` 卫兵规则）、§3.1 第 7 条（先写后析构覆写协议）、§3.2（完整性公理）、§3.3（结构性位置 `E0214` / `E0208`）、§3.4（`drop`）、§3.5（位置构成表已有 `heap` 解引用与 `borrow(mut)` guard 解引用两行）、§4.1–§4.6（借用绑定四类受控入口）、§5（可空解包模式）
-  - [`core/03_views_and_origin.md`](../core/03_views_and_origin.md) §1.1（视图与栈闭包定义）、§2（所有权边 vs 共享边）、§3.1–§3.7（`Origin` 与 `FlowImpl`）
-  - [`core/04_errors_and_effects.md`](../core/04_errors_and_effects.md) §4（`?` / `??` / `catch`）、§5.1（效果推导与 `E0204`）
-  - [`core/05_storage_classes.md`](../core/05_storage_classes.md) 卡片 3（`heap`）、卡片 7（`handle` / `borrow`）
-  - [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.4（换行与自动分号规则）、§1.5（运算符优先级）、§1.7.1（构造器组合矩阵）、§3.2（块尾值规则）、附录 A（`UnaryExpr`、`LValue`、`Arg`、`CaptureItem`）
-  - [`next/01_traits_and_generics.md`](../next/01_traits_and_generics.md) §2（`dyn` / `mut dyn` / `heap dyn`）、§3（`@operator`）、§4.1（`Eq` / `Hash` 自动合成边界）
-  - [`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §4.1（`borrow T` / `borrow(mut) T` 卫兵权限，及与 `heap T` 局部绑定同口径的 `val`/`var` 规则）
-  - [`tests/regression_catalog.md`](../tests/regression_catalog.md) §2（变更回测反查表）
+  - [`core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md) §2.2.1、§2.3（`E0216`）、§2.5（`self` 自动脱壳与 `P20-R4` 卫兵规则）、§3.1 第 7 条（先写后析构覆写协议）、§3.2（完整性公理）、§3.3（结构性位置 `E0214` / `E0208`）、§3.4（`drop`）、§3.5（位置构成表已有 `heap` 解引用与 `borrow(mut)` guard 解引用两行）、§4.1–§4.6（借用绑定四类受控入口）、§5（可空解包模式）
+  - [`core/03_views_and_origin.md`](../specs/core/03_views_and_origin.md) §1.1（视图与栈闭包定义）、§2（所有权边 vs 共享边）、§3.1–§3.7（`Origin` 与 `FlowImpl`）
+  - [`core/04_errors_and_effects.md`](../specs/core/04_errors_and_effects.md) §4（`?` / `??` / `catch`）、§5.1（效果推导与 `E0204`）
+  - [`core/05_storage_classes.md`](../specs/core/05_storage_classes.md) 卡片 3（`heap`）、卡片 7（`handle` / `borrow`）
+  - [`next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md) §1.4（换行与自动分号规则）、§1.5（运算符优先级）、§1.7.1（构造器组合矩阵）、§3.2（块尾值规则）、附录 A（`UnaryExpr`、`LValue`、`Arg`、`CaptureItem`）
+  - [`next/01_traits_and_generics.md`](../specs/next/01_traits_and_generics.md) §2（`dyn` / `mut dyn` / `heap dyn`）、§3（`@operator`）、§4.1（`Eq` / `Hash` 自动合成边界）
+  - [`next/05_handle_and_runtime_borrow.md`](../specs/next/05_handle_and_runtime_borrow.md) §4.1（`borrow T` / `borrow(mut) T` 卫兵权限，及与 `heap T` 局部绑定同口径的 `val`/`var` 规则）
+  - [`tests/regression_catalog.md`](../../../specs/tests/regression_catalog.md) §2（变更回测反查表）
 - **影响现行规范（拍板后同批切换，拍板前不改）：**
-  - [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md) §1.4、§1.5、§3.2、附录 A（`UnaryExpr`、`LValue`）
-  - [`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)（`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` 说明补充；按 §10 Q4 决定复用 `E0345` 或新增 `E0352`）
-  - [`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md) §2.3、§2.5（补齐第 3 条矩阵 `heap` 列 `mut self` 的可变根前提）、§3.1 第 7 条、§3.3、§3.4.2、§3.5（修订既有“`heap` 解引用”与“`borrow(mut)` guard 解引用”两行并补 `borrow T` 只读 `*g`）
-  - [`core/03_views_and_origin.md`](../core/03_views_and_origin.md) §2
-  - [`core/05_storage_classes.md`](../core/05_storage_classes.md) 卡片 3、卡片 7 及 §7 汇总表
-  - [`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §4.1
-  - [`surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md)
+  - [`next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md) §1.4、§1.5、§3.2、附录 A（`UnaryExpr`、`LValue`）
+  - [`next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md)（`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` 说明补充；按 §10 Q4 决定复用 `E0345` 或新增 `E0352`）
+  - [`core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md) §2.3、§2.5（补齐第 3 条矩阵 `heap` 列 `mut self` 的可变根前提）、§3.1 第 7 条、§3.3、§3.4.2、§3.5（修订既有“`heap` 解引用”与“`borrow(mut)` guard 解引用”两行并补 `borrow T` 只读 `*g`）
+  - [`core/03_views_and_origin.md`](../specs/core/03_views_and_origin.md) §2
+  - [`core/05_storage_classes.md`](../specs/core/05_storage_classes.md) 卡片 3、卡片 7 及 §7 汇总表
+  - [`next/05_handle_and_runtime_borrow.md`](../specs/next/05_handle_and_runtime_borrow.md) §4.1
+  - [`surface/01_syntax_control_flow.md`](../specs/surface/01_syntax_control_flow.md)
 - **影响编译器与测试文件（拍板后实施）：**
   - `compiler/src/frontend/surface_ast.ts`、`rd_parser.ts`、`ast_printer.ts`、`syntax/expr_core/index.ts`、`syntax/core_stmt/index.ts`
   - `compiler/src/core/ast.ts`、`lower.ts`
@@ -40,7 +40,7 @@ Jenny 的核心价值主张是**不引入引用类型 `&T` / `&mut T` 和生命�
 
 1. **子字段能跨壳投影，整对象却不能：** 对 `p: heap Node` 或 `g: borrow Node`，写 `read_inner(p.inner)` / `read_inner(g.inner)` 零诊断通过，`.f` 与方法接收者 `p.m()` 自动穿透外层壳；但一旦要把**顶层整对象 `Node` 本身**传给存储无关函数 `fn foo(x: Node)` / `fn bar(mut x: Node)` / `fn sink(own x: Node)`，或做原位整值覆写 `*p = next_node`，语言中**没有任何前缀脱壳语法**（`UnaryExpr` 与 `LValue` 均不含一元 `*`）。
 2. **自由函数与二元算符被迫承受存储染色（$k^N$ 组合爆炸）：** 一个只关心业务类型 `Node` 的双参函数 `fn compare(a: Node, b: Node) -> Ordering` 或自定义 `@operator("+")`（`a + b`），无法接收 `heap Node` 或 `borrow Node`（现状分别报 `E0216` 与 `E0345`）；库作者要么改写成非对称单接收者方法（仍无法处理第二个参数，也无法覆盖 `fn swap<T>(mut a: T, mut b: T)` 等多对象原地协同修改），要么按存储形态复制多套签名。
-3. **`E0216` 修复指引悬空：** 现行编译器 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` 的报文与修复建议（[`ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts) 第 96、2431 行）均写着*“在实参处显式写解引用，或改签名按 heap 形态传”*，但语法层根本写不出“显式解引用”，对 AI 编码构成自相矛盾的指引。
+3. **`E0216` 修复指引悬空：** 现行编译器 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` 的报文与修复建议（[`ownership_checker.ts`](../../../../../compiler/src/verify/ownership_checker.ts) 第 96、2431 行）均写着*“在实参处显式写解引用，或改签名按 heap 形态传”*，但语法层根本写不出“显式解引用”，对 AI 编码构成自相矛盾的指引。
 
 本提案引入**统一的一元前缀位置投影运算符 `*expr`**，在本轮规范性范围内完整闭环 **`heap`（`heap T` / 窄化后 `heap? T`）与 `borrow`（`borrow T` / `borrow(mut) T`）** 的顶层整值访问，并为远期 `arena` / `gc` / `raw` 预留正交方向约定，同时**严格守住 `E0216`（禁止调用点隐式自动脱壳）与“不在一般 `val` 位置引入局部借用引用”两条红线**：
 
@@ -49,7 +49,7 @@ Jenny 的核心价值主张是**不引入引用类型 `&T` / `&mut T` 和生命�
   - `foo(*p)`：向 `x: T` 只读借出点位 `T`（含 `heap fn(...) -> R` 向 `f: fn(...) -> R` 借出栈闭包视图，及 `borrow Concrete` 向 `d: dyn P` 擦除借出）；
   - `bar(mut *p)`：向 `mut x: T` 独占可变借出点位 `T`；
   - `sink(own *p)` / `val x: T = own *p`：仅对顶层拥有绑定 `heap T` 执行**消费式拆盒（consumptive unbox）**，迁出内部 `T` 并立即释放盒壳，原绑定转 `Moved`；对 `borrow` 卫兵或非拥有绑定静态报 `E0211`，对结构性子位置报 `E0214`；
-  - `*p = rhs`（及 `*p op= rhs`）：在现有盒/池槽原地执行 [`core/02`](../core/02_ownership_and_borrowing.md) §3.1 第 7 条**先写后析构**协议（零重分配，盒/槽地址不变，旧值 `drop` 运行时槽内已持新值）。
+  - `*p = rhs`（及 `*p op= rhs`）：在现有盒/池槽原地执行 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §3.1 第 7 条**先写后析构**协议（零重分配，盒/槽地址不变，旧值 `drop` 运行时槽内已持新值）。
 - **边界清晰：** 明确拒绝未窄化 `T?`、`handle T` / `handle(own) T`（须写 `*(h.get()?)` / `*(h.get_mut()?)`）、`shared(mode) T`（须走 `.lock(...)`）、弱引用及无静态大小的 `heap dyn P`（`heap dyn P` 本已支持直接传给 `dyn P` / `mut dyn P`）。
 - **现行编译器健全性缺陷解耦先行修复（回应 `M5` / `Q6`）：** 现状实测检出的 3 项现行 `heap T` 缺陷 `S-1`～`S-3`（含评审补充的局部 `val` 与窄化冻结期变体）与 `P-28` 是否采纳无关，建议立即登记主线台账并单独派单修复，不与本提案绑定等待。
 
@@ -59,17 +59,17 @@ Jenny 的核心价值主张是**不引入引用类型 `&T` / `&mut T` 和生命�
 
 ### 1.1 多参自由函数与二元算符的“存储染色”
 
-Jenny 在 [`core/02`](../core/02_ownership_and_borrowing.md) §2.5 为单接收者方法 `impl Node` 提供了自动脱壳（`p.method()` 在栈值、`heap Node`、`borrow Node` 上复用同一套 `self` / `mut self` 实现），但**自由函数、关联函数、自定义二元 `@operator` 与多参算法**没有这一通道：
+Jenny 在 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §2.5 为单接收者方法 `impl Node` 提供了自动脱壳（`p.method()` 在栈值、`heap Node`、`borrow Node` 上复用同一套 `self` / `mut self` 实现），但**自由函数、关联函数、自定义二元 `@operator` 与多参算法**没有这一通道：
 
 1. **双参/多参对称运算无法归入单接收者自动脱壳：**
-   - 对称函数与算符：`fn eq_node(a: Node, b: Node) -> bool`、`fn merge(a: Node, b: Node) -> Node`，以及 `impl Pt { @operator("+") pub fn add(self, rhs: Pt) -> Pt }`——实测 `a + b` 在 `heap Pt` 上连报 2 处 `E0216`（[`14a_operator_plus_heap_e0216.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/14a_operator_plus_heap_e0216.jn)），在 `borrow Pt` 上报 `E0345`（[`14b_operator_plus_borrow_e0345.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn)）；即使把第一个参数做成方法 `a.add(b)`，第二个参数 `b: Pt` 依然无法传入 `heap Pt` 或 `borrow Pt`！
+   - 对称函数与算符：`fn eq_node(a: Node, b: Node) -> bool`、`fn merge(a: Node, b: Node) -> Node`，以及 `impl Pt { @operator("+") pub fn add(self, rhs: Pt) -> Pt }`——实测 `a + b` 在 `heap Pt` 上连报 2 处 `E0216`（[`14a_operator_plus_heap_e0216.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/14a_operator_plus_heap_e0216.jn)），在 `borrow Pt` 上报 `E0345`（[`14b_operator_plus_borrow_e0345.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn)）；即使把第一个参数做成方法 `a.add(b)`，第二个参数 `b: Pt` 依然无法传入 `heap Pt` 或 `borrow Pt`！
    - 多对象原地协同修改：`fn swap<T>(mut a: T, mut b: T)`、`fn transfer(mut from: Account, mut to: Account, amt: i64)`；若 `from`、`to` 来自两个句柄可变卫兵 `var g1: borrow(mut) Account = h1.get_mut()?`、`var g2: borrow(mut) Account = h2.get_mut()?`，或来自两个 `heap Account` 节点，现行语法**完全无法调用** `transfer`。
-   - 高阶函数与特征对象：`p: heap fn() -> i64` 直接调 `p()` 合法，但传给高阶函数 `call_it(f: fn() -> i64)` 报 `E0216`（[`13b_heap_fn_arg_e0216.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/13b_heap_fn_arg_e0216.jn)）；`g: borrow Impl` 传给 `use_dyn(d: dyn P)` 报 `E0345`（[`12b_borrow_to_dyn_e0345.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/12b_borrow_to_dyn_e0345.jn)）。
+   - 高阶函数与特征对象：`p: heap fn() -> i64` 直接调 `p()` 合法，但传给高阶函数 `call_it(f: fn() -> i64)` 报 `E0216`（[`13b_heap_fn_arg_e0216.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/13b_heap_fn_arg_e0216.jn)）；`g: borrow Impl` 传给 `use_dyn(d: dyn P)` 报 `E0345`（[`12b_borrow_to_dyn_e0345.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/12b_borrow_to_dyn_e0345.jn)）。
    - 若要求库作者按存储形态重载函数，$k$ 种形态 × $N$ 个参数将产生 **$k^N$ 套重复签名**，直接违背 Jenny“函数签名与调用方存储策略解耦”的设计原则。
 
 ### 1.2 子字段 `p.f` 能穿透，顶层整值 `*p` 却缺失的结构性不对称
 
-在 `develop`（`aad06855`）上实测（见 [`07a_subfields_penetrate_ok.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/07a_subfields_penetrate_ok.jn)、[`07b_top_level_deref_parse_err.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn)、[`08_implicit_deref_e0216_and_borrow_e0345.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn)），同一对象的**子字段**与**顶层整对象**呈现尖锐的不对称：
+在 `develop`（`aad06855`）上实测（见 [`07a_subfields_penetrate_ok.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/07a_subfields_penetrate_ok.jn)、[`07b_top_level_deref_parse_err.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn)、[`08_implicit_deref_e0216_and_borrow_e0345.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn)），同一对象的**子字段**与**顶层整对象**呈现尖锐的不对称：
 
 ```jenny
 pub struct Inner { pub v: i64 }
@@ -111,13 +111,13 @@ pub fn demo(mut p: heap Node, mut g: borrow(mut) Node) -> i64
 ### 1.3 悬空的 `E0216` 修复建议与现行规范已预留的位置模型
 
 1. **编译器 `E0216` 修复指引悬空：**
-   - [`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md) 第 64 行登记 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（定义处 [`core/02`](../core/02_ownership_and_borrowing.md) §2.3，触发条件为“`heap T` 隐式脱壳传给 `: T` 形参”）；
-   - [`ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts) 第 2431 行报文为 `"heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传"`，第 96 行 `FIX` 修复建议为 `"heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。"`；
+   - [`next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md) 第 64 行登记 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（定义处 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §2.3，触发条件为“`heap T` 隐式脱壳传给 `: T` 形参”）；
+   - [`ownership_checker.ts`](../../../../../compiler/src/verify/ownership_checker.ts) 第 2431 行报文为 `"heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传"`，第 96 行 `FIX` 修复建议为 `"heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。"`；
    - 用户或 AI 按修复建议写 `*p` 时，解析器立即报 `E0105_JN_PARSE_ERROR`。
 2. **现行规范已建模解引用位置，唯缺顶层前缀语法入口：**
-   - [`core/02`](../core/02_ownership_and_borrowing.md) §3.5“位置构成与活性继承”表（第 262–263 行）**已专门列出“`heap` 解引用”与“`borrow(mut)` guard 解引用”两行**，明确规定了其可写条件与结构性活位置规则；
-   - [`core/02`](../core/02_ownership_and_borrowing.md) §2.5 第 3–4 条明确规定了 `heap T` 上 `own self` 方法的**消费式解壳语义**（pointee 按值移入、堆壳立即释放、`p` 置 `Moved`），但自由函数 `fn sink(own x: T)` 缺少对应的调用点写法 `sink(own *p)`；
-   - [`next/06_domain_boundary.md`](../next/06_domain_boundary.md) §B.2 将“解引用 `raw T` 指针”列为 `Unsafe` 操作，同样依赖前缀 `*` 语法。
+   - [`core/02`](../specs/core/02_ownership_and_borrowing.md) §3.5“位置构成与活性继承”表（第 262–263 行）**已专门列出“`heap` 解引用”与“`borrow(mut)` guard 解引用”两行**，明确规定了其可写条件与结构性活位置规则；
+   - [`core/02`](../specs/core/02_ownership_and_borrowing.md) §2.5 第 3–4 条明确规定了 `heap T` 上 `own self` 方法的**消费式解壳语义**（pointee 按值移入、堆壳立即释放、`p` 置 `Moved`），但自由函数 `fn sink(own x: T)` 缺少对应的调用点写法 `sink(own *p)`；
+   - [`next/06_domain_boundary.md`](../specs/next/06_domain_boundary.md) §B.2 将“解引用 `raw T` 指针”列为 `Unsafe` 操作，同样依赖前缀 `*` 语法。
 
 ### 1.4 现状实测附带检出的 3 项 `heap T` 边界健全性/一致性缺陷
 
@@ -125,13 +125,13 @@ pub fn demo(mut p: heap Node, mut g: borrow(mut) Node) -> i64
 
 | 编号 | 触发最小复现（零 `unsafe`） | `develop` 现状实测（`check` / `jrt`） | 根因定位 | 严重度 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`S-1`** | `val p: heap Node = new heap ...`<br>① `val k: i64 = own p`（[`01`](../../../tests/2026-11-13_explicit_deref_probes/cases/01_s1_own_heap_to_i64.jn)）<br>② `fn f() -> i64 { ... return p }`（[`02`](../../../tests/2026-11-13_explicit_deref_probes/cases/02_s1_return_heap_as_i64.jn)）<br>③ `val n: Node = own p` / `sink_node(own p)`（[`03`](../../../tests/2026-11-13_explicit_deref_probes/cases/03_s1_own_heap_to_value.jn)） | ①② **`check` 0 诊断通过**，`jrt` 运行时崩溃：`illtyped: box 不能定型为 i64`！<br>③ **`check` 0 诊断静默通过**，绕过 `core/02` §2.3（`E0216`）把盒值直接赋入非堆 `Node` 位！ | [`decl_check.ts`](../../../../compiler/src/verify/decl_check.ts) 第 5782–5789 行的 `compatCo` 在 `act` 为 `heap T` 且 `want` 非 `TypeRef` 时**无条件返回 `OK`**（注释假设后续由 `ownership_checker` 报 `E0216`），既未核对内层 `T` 与 `want` 是否兼容，又漏掉了 `own` 实参、绑定初值与 `return` 位置（`implicitStorageDeref` 仅在只读/`mut` 实参调用） | **P0（类型健全性洞）** |
-| **`S-2`** | ① 视图冻结期：`var p: heap Node = ...; val sv: str = p.view_s(); p.reset_s(); return sv.len()`（[`04`](../../../tests/2026-11-13_explicit_deref_probes/cases/04_s2_view_freeze_mut_self.jn)）<br>② 窄化冻结期：`mut p: heap? Node` 在 `if p != null` 内调 `p.set_x(6)`（[`05a`](../../../tests/2026-11-13_explicit_deref_probes/cases/05a_s2_narrow_freeze_mut_self_leak.jn)，对照 [`05b`](../../../tests/2026-11-13_explicit_deref_probes/cases/05b_s2_narrow_freeze_field_e0202.jn) 写 `p.x = 5` 报 `E0202`） | ① **`check` 0 诊断通过**（漏报 `E0202`），`jrt` 运行时直接触发：**`violation [UAF] 字符串缓冲已释放`**！<br>② **`check` 0 诊断漏过**（绕过 `__narrow` 冻结锁） | [`ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts) 第 2540–2544 行的 `checkReceiver(expr, "mut")` 用 `if (!this.receiverIsStar(expr))` 包裹了整段可变接收者检查，在跳过 `placeMutable` 的同时**把 `reserveConflict` 与 `checkFrozen`（`E0202` 冻结检查）一并跳过**（违反 `core/02` §2.5 第 6 条） | **P0（内存安全 UAF 洞）** |
-| **`S-3`** | ① 默认只读形参：`fn f(p: heap Node) { p.set_x(10) }`（[`06a`](../../../tests/2026-11-13_explicit_deref_probes/cases/06a_s3_readonly_param_and_val_mut_self_leak.jn)）<br>② 局部不可变绑定：`val q: heap Node = new heap ...; q.set_x(4)`（同上） | 同一 `p` / `q` 上写 `p.x = 10`、`mut_inner(mut p.inner)`、`q.x = 3` 均报 `E0106`（[`06b`](../../../tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn)），唯独 **`p.set_x(10)` 与 `q.set_x(4)` 0 诊断通过**并静默改写堆对象！（对比 `g: borrow(mut) Node` 调 `g.set_x(10)` 正确报 `E0106`，[`09`](../../../tests/2026-11-13_explicit_deref_probes/cases/09_borrow_guard_write_rules.jn)） | 同上 `ownership_checker.ts:2540`：`receiverIsStar(expr)` 无条件豁免了 `placeMutable(expr)`，既违背只读形参不可改写调用方数据的总则，也违反 [`next/05`](../next/05_handle_and_runtime_borrow.md) §4.1 已明文规定的“与 `heap T` 局部绑定同口径的 `val`/`var` 规则” | **P1（只读契约击穿 / 规则分裂）** |
+| **`S-1`** | `val p: heap Node = new heap ...`<br>① `val k: i64 = own p`（[`01`](../../../../tests/2026-11-13_explicit_deref_probes/cases/01_s1_own_heap_to_i64.jn)）<br>② `fn f() -> i64 { ... return p }`（[`02`](../../../../tests/2026-11-13_explicit_deref_probes/cases/02_s1_return_heap_as_i64.jn)）<br>③ `val n: Node = own p` / `sink_node(own p)`（[`03`](../../../../tests/2026-11-13_explicit_deref_probes/cases/03_s1_own_heap_to_value.jn)） | ①② **`check` 0 诊断通过**，`jrt` 运行时崩溃：`illtyped: box 不能定型为 i64`！<br>③ **`check` 0 诊断静默通过**，绕过 `core/02` §2.3（`E0216`）把盒值直接赋入非堆 `Node` 位！ | [`decl_check.ts`](../../../../../compiler/src/verify/decl_check.ts) 第 5782–5789 行的 `compatCo` 在 `act` 为 `heap T` 且 `want` 非 `TypeRef` 时**无条件返回 `OK`**（注释假设后续由 `ownership_checker` 报 `E0216`），既未核对内层 `T` 与 `want` 是否兼容，又漏掉了 `own` 实参、绑定初值与 `return` 位置（`implicitStorageDeref` 仅在只读/`mut` 实参调用） | **P0（类型健全性洞）** |
+| **`S-2`** | ① 视图冻结期：`var p: heap Node = ...; val sv: str = p.view_s(); p.reset_s(); return sv.len()`（[`04`](../../../../tests/2026-11-13_explicit_deref_probes/cases/04_s2_view_freeze_mut_self.jn)）<br>② 窄化冻结期：`mut p: heap? Node` 在 `if p != null` 内调 `p.set_x(6)`（[`05a`](../../../../tests/2026-11-13_explicit_deref_probes/cases/05a_s2_narrow_freeze_mut_self_leak.jn)，对照 [`05b`](../../../../tests/2026-11-13_explicit_deref_probes/cases/05b_s2_narrow_freeze_field_e0202.jn) 写 `p.x = 5` 报 `E0202`） | ① **`check` 0 诊断通过**（漏报 `E0202`），`jrt` 运行时直接触发：**`violation [UAF] 字符串缓冲已释放`**！<br>② **`check` 0 诊断漏过**（绕过 `__narrow` 冻结锁） | [`ownership_checker.ts`](../../../../../compiler/src/verify/ownership_checker.ts) 第 2540–2544 行的 `checkReceiver(expr, "mut")` 用 `if (!this.receiverIsStar(expr))` 包裹了整段可变接收者检查，在跳过 `placeMutable` 的同时**把 `reserveConflict` 与 `checkFrozen`（`E0202` 冻结检查）一并跳过**（违反 `core/02` §2.5 第 6 条） | **P0（内存安全 UAF 洞）** |
+| **`S-3`** | ① 默认只读形参：`fn f(p: heap Node) { p.set_x(10) }`（[`06a`](../../../../tests/2026-11-13_explicit_deref_probes/cases/06a_s3_readonly_param_and_val_mut_self_leak.jn)）<br>② 局部不可变绑定：`val q: heap Node = new heap ...; q.set_x(4)`（同上） | 同一 `p` / `q` 上写 `p.x = 10`、`mut_inner(mut p.inner)`、`q.x = 3` 均报 `E0106`（[`06b`](../../../../tests/2026-11-13_explicit_deref_probes/cases/06b_s3_readonly_field_write_e0106.jn)），唯独 **`p.set_x(10)` 与 `q.set_x(4)` 0 诊断通过**并静默改写堆对象！（对比 `g: borrow(mut) Node` 调 `g.set_x(10)` 正确报 `E0106`，[`09`](../../../../tests/2026-11-13_explicit_deref_probes/cases/09_borrow_guard_write_rules.jn)） | 同上 `ownership_checker.ts:2540`：`receiverIsStar(expr)` 无条件豁免了 `placeMutable(expr)`，既违背只读形参不可改写调用方数据的总则，也违反 [`next/05`](../specs/next/05_handle_and_runtime_borrow.md) §4.1 已明文规定的“与 `heap T` 局部绑定同口径的 `val`/`var` 规则” | **P1（只读契约击穿 / 规则分裂）** |
 
 **全仓影响面精确复核（回应 `m1`）：**
 - **仓库跟踪 `.jn` / `.jni` 文件：** `git ls-files '*.jn' '*.jni'` 共 **`1549`** 个文件（其中 `compiler/tests` `1134` + `library` `150` + `benchmarks` `50` = **`1334`** 个测试/标准库/基准源码文件，另 `docs/tests` 历史探针 `215` 个文件）。在全部 `1549` 个 `.jn`/`.jni` 文件中，`val ... = new heap` 共出现 **`19`** 处，其中 **0 处**在该 `val` 绑定或只读 `heap` 形参上调用 `mut self` 方法。
-- **TypeScript 内联测试字符串（`compiler/tests/**/*.ts`）：** 全量检索 `mut self` 与 `heap` 组合，共定位到 **2 处**早期遗留内联断言会在修复 `S-3` 后受影响——[`compiler/tests/sema/run_tests.ts`](../../../../compiler/tests/sema/run_tests.ts#L157-L172)（早期用例 `"heap T 上的 mut self 不要求壳是 var"` 中的 `fn ok_ptr(p: heap Node) { p.bump() }`，早于 `next/05` §4.1 同口径条文）与 [`compiler/tests/runtime/exec_tests.ts`](../../../../compiler/tests/runtime/exec_tests.ts#L671-L674)（`val d: heap dyn Bump = new heap W { n: 5 }; d.bump()`，将 `val d` 改为 `var d` 即可）。
+- **TypeScript 内联测试字符串（`compiler/tests/**/*.ts`）：** 全量检索 `mut self` 与 `heap` 组合，共定位到 **2 处**早期遗留内联断言会在修复 `S-3` 后受影响——[`compiler/tests/sema/run_tests.ts`](../../../../../compiler/tests/sema/run_tests.ts#L157-L172)（早期用例 `"heap T 上的 mut self 不要求壳是 var"` 中的 `fn ok_ptr(p: heap Node) { p.bump() }`，早于 `next/05` §4.1 同口径条文）与 [`compiler/tests/runtime/exec_tests.ts`](../../../../../compiler/tests/runtime/exec_tests.ts#L671-L674)（`val d: heap dyn Bump = new heap W { n: 5 }; d.bump()`，将 `val d` 改为 `var d` 即可）。
 - **处理节奏（回应 `M5` / `B.3 Q6`）：** `S-1`～`S-3` 应与 `P-28` 解耦，立即登记主线 `R15` 台账并单独派单先行修复。
 
 ---
@@ -141,7 +141,7 @@ pub fn demo(mut p: heap Node, mut g: borrow(mut) Node) -> i64
 ### 2.1 三方取舍声明（对齐 `design_principles.md` §1）
 
 - **A（低心智负担 / AI 编码可预测性）：** 最高优先级。调用方只在需要“跨壳操作顶层整值”时写一个前缀 `*`（`*p`、`mut *p`、`own *p`、`*p = v`），与形参三态视觉同构，消除自由函数与二元算符的存储染色，同时保持 `p.f` / `p.m()` 的零噪音后缀直达体验不变。
-- **B（分层形式化安全保证）：** 绝不退让。`*expr` 不引入任何新的值类别或悬垂指针载体：在 `heap` 与 `borrow` 上严格复用现行 `PlaceRoot`、`Origin`、`FlowImpl`、`callReserve` 与 [`core/02`](../core/02_ownership_and_borrowing.md) §3.1 第 7 条先写后析构完整性公理。
+- **B（分层形式化安全保证）：** 绝不退让。`*expr` 不引入任何新的值类别或悬垂指针载体：在 `heap` 与 `borrow` 上严格复用现行 `PlaceRoot`、`Origin`、`FlowImpl`、`callReserve` 与 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §3.1 第 7 条先写后析构完整性公理。
 - **C（零成本实现目标）：** 编译期全静态消解。对 `heap` 与 `borrow` 的只读及 `mut` 传参，`*p` 在后端与直接传底层槽引用完全同构（零额外分配、零拷贝）；`*p = rhs` 在现有盒/池槽原地执行先写后析构，相比 `p = new heap rhs` **省去一次堆分配与一次堆释放**。
 
 ### 2.2 候选方案对比
@@ -162,7 +162,7 @@ pub fn demo(mut p: heap Node, mut g: borrow(mut) Node) -> i64
 ### 3.1 词法、优先级、文法与续行交互（`next/00` §1.4、§1.5、§3.2 与附录 A）
 
 1. **词法零新增：** 复用现有星号记号 `*`（表达式前缀位置为一元解引用，中缀位置仍为乘法）。
-2. **运算符优先级（[`next/00`](../next/00_syntax_and_control_flow.md) §1.5）：**
+2. **运算符优先级（[`next/00`](../specs/next/00_syntax_and_control_flow.md) §1.5）：**
    - 一元前缀 `*` 位于**第 2 级（一元前缀，右结合）**，与 `!`、`-`、`~`、`own` 同级，**低于第 1 级（后缀 `.`、`()`、`[]`、`?.`、`?`）**。
    - 结合消歧规则（与 C / Rust / Go 一致）：
      - `*p.f` 解析为 `*(p.f)`：先取字段 `p.f`，再对字段值解引用（如 `p.next` 为 `heap Node` 时，`*p.next` 取下一节点 `Node`）；
@@ -170,7 +170,7 @@ pub fn demo(mut p: heap Node, mut g: borrow(mut) Node) -> i64
      - `*h.get()?` / `*(h.get()?)`：第 1 级后缀 `.get()?` 先求值并传播 `HandleError` 得到 `borrow T`，第 2 级前缀 `*` 再投影为 `T` 位置；
      - `own *p`：在实参位置由 `Arg = [ Ident , ":" ] , [ "mut" | "own" ] , Expr` 解析为 `mode = "own", expr = *p`；在一般值位置（如 `val x: Node = own *p`、`return own *p`）由 `UnaryExpr` 右结合递归解析为 `OwnExpr(DerefExpr(p))`，无任何文法冲突；
      - **误写顺序 `*own p` / `*mut p` 拦截：** `mut` 不是一般前缀表达式运算符，`*mut p` 在语法层直接报 `E0105`；`*own p` 解析为 `*(own p)`，因 `own p` 是消费右值而非位置，语义检查拒绝并在修复建议中提示改写为 `own *p`。
-3. **EBNF 精确修订（[`next/00`](../next/00_syntax_and_control_flow.md) 附录 A，产生式总数 142 条不变）：**
+3. **EBNF 精确修订（[`next/00`](../specs/next/00_syntax_and_control_flow.md) 附录 A，产生式总数 142 条不变）：**
 
 ```ebnf
 (* 原：LValue = ( "self" | Ident ) , { "." , Ident | "[" , Expr , "]" | PlaceCall } ; *)
@@ -216,7 +216,7 @@ UnaryExpr  = ( "!" | "-" | "~" | "*" | "own" ) , UnaryExpr
 
 | 语法位置 | 典型写法 | 规范性行为与诊断码 |
 | :--- | :--- | :--- |
-| **1. 受控模式匹配被测位**<br>（`match *e`、`if *e is Pat`、`guard *e is Pat else`） | `match *p { Variant(x) -> ... }`<br>`if *g is Wrap(own inner) { ... }` | **与 `Q1` 完全自洽：** `match` / `if is` / `guard is` 本就是 [`core/02`](../core/02_ownership_and_borrowing.md) §4.1–§4.3 明文规定的受控借用绑定入口（非一般 `val` 绑定）。<br>• **无 `own` 载荷模式：** `*e` 作只读被测位置，`UniqueMove` 载荷产生受控只读借用绑定，在其作用域内冻结 `PlaceRoot(e)`（若 `e` 为内联 `*(h.get()?)`，借用绑定仅活在本语句分支内，派生视图禁逃逸 `E0207`）。<br>• **含 `own` 消费载荷模式：** 等价于消费拆盒，仅顶层拥有 `heap` 绑定允许（`p` 置 `Moved` 并释壳）；`borrow` 卫兵或只读形参报 `E0211`，结构性子位置报 `E0214`。 |
+| **1. 受控模式匹配被测位**<br>（`match *e`、`if *e is Pat`、`guard *e is Pat else`） | `match *p { Variant(x) -> ... }`<br>`if *g is Wrap(own inner) { ... }` | **与 `Q1` 完全自洽：** `match` / `if is` / `guard is` 本就是 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §4.1–§4.3 明文规定的受控借用绑定入口（非一般 `val` 绑定）。<br>• **无 `own` 载荷模式：** `*e` 作只读被测位置，`UniqueMove` 载荷产生受控只读借用绑定，在其作用域内冻结 `PlaceRoot(e)`（若 `e` 为内联 `*(h.get()?)`，借用绑定仅活在本语句分支内，派生视图禁逃逸 `E0207`）。<br>• **含 `own` 消费载荷模式：** 等价于消费拆盒，仅顶层拥有 `heap` 绑定允许（`p` 置 `Moved` 并释壳）；`borrow` 卫兵或只读形参报 `E0211`，结构性子位置报 `E0214`。 |
 | **2. 不可反驳解构 `val (a, b) = *e`** | `val (a, b): (i64, i64) = *p`<br>`val (u, k): (UNode, i64) = own *p` | 按一般右值初值处理（与 `Q1` 一致，不产生局部借用绑定）：全部分量满足 `TrivialCopy ∨ SharedValue` 时写 `*e` 合法；含 `UniqueMove` 分量时须对顶层拥有 `heap` 写 `own *p`，否则报 `E0211`。 |
 | **3. `for` 循环迭代源**<br>（`for x in *e`、`for own x in own *p`） | `for item in *vec_box { ... }`<br>`for own item in own *vec_box { ... }` | `for` 迭代元同样属 `core/02` §4.3 受控借用入口：<br>• 只读迭代 `for x in *e`：在循环体期间冻结 `PlaceRoot(e)`，`x` 为元素只读借用（平凡元素按值复制）；<br>• 消费迭代 `for own x in own *p`：要求两处 `own` 成对出现（漏写迭代源 `own` 按 `next/08` `E0211` 配对规则报 `E0211`），且 `p` 须为顶层拥有 `heap` 绑定（先拆盒取出容器消费迭代，盒壳释放，`p` 置 `Moved`；`borrow` 报 `E0211`）。 |
 | **4. 闭包捕获清单 `fn[...]`**<br>（`next/00` §6.1 `CaptureItem`） | ❌ `fn[*p]() => ...`<br>✅ `fn[p]() => read_node(*p)`<br>✅ `fn[copy x = *p]() => ...`<br>✅ `fn[own x = own *p]() => ...` | • 裸写 `fn[*p]`：语法错误 **`E0105`**（`CaptureItem` 要求 `Ident`；应捕获 `p` / `mut p` / `own p` 后在闭包体内写 `*p`）。<br>• `fn[copy x = *e]`：`T: TrivialCopy ∨ SharedValue` 合法复制/保计数，否则报 **`E0225_COPY_CAPTURE_NOT_COPYABLE`**。<br>• `fn[own x = own *p]`：在闭包构造点对顶层拥有 `heap T` 拆盒移入闭包环境（非拥有壳报 `E0211`）。<br>• `fn[x = *e]` / `fn[mut x = *e]`：`= *e` 按一般右值求值（`T: UniqueMove` 不写 `own` 报 **`E0211`**）。 |
@@ -228,14 +228,14 @@ UnaryExpr  = ( "!" | "-" | "~" | "*" | "own" ) , UnaryExpr
 
 #### 3.3.1 绑定写权限继承规则（与 `next/05` §4.1 同口径，收口 `S-3`）
 
-对 `heap T` 与 `borrow(mut) T`，写权限严格沿绑定链透传，要求根绑定本身具有写权限（与 [`core/02`](../core/02_ownership_and_borrowing.md) §3.1 第 9 条及 [`next/05`](../next/05_handle_and_runtime_borrow.md) §4.1 现行条文完全一致）：
+对 `heap T` 与 `borrow(mut) T`，写权限严格沿绑定链透传，要求根绑定本身具有写权限（与 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §3.1 第 9 条及 [`next/05`](../specs/next/05_handle_and_runtime_borrow.md) §4.1 现行条文完全一致）：
 
 - **具有写权限的根：** 局部 `var` 绑定、`mut` 形参、`own` 形参（在函数体内作为可变拥有绑定），以及表达式内联求值的 `PlaceCall` 临时可变卫兵 `*(h.get_mut()?)`——允许 `*p = rhs`、`p.f = rhs`、`bar(mut *p)`、`mut_f(mut p.f)`、`p.mut_method()`。
 - **只读根：** 局部 `val` 绑定与默认只读形参 `p: heap T` / `g: borrow(mut) T`——上述五种写操作**一律报 `E0106_READONLY_PARAM_MUTATION`**（同时在落卷时补齐 `core/02` §2.5 第 3 条矩阵 `heap` 列 `mut self` 的可变绑定前提说明）。
 
 #### 3.3.2 `own *p` 消费式拆盒（Consumptive Unbox）的精确定义
 
-当且仅当操作数 `e` 的静态类型为非空 **`heap T`**（且 `T` 为定长值类型、拥有容器或泛型参数 `T`，不含 `dyn P` 与 `fn`）时，`own *e` 执行消费式拆盒，与 [`core/02`](../core/02_ownership_and_borrowing.md) §2.5 第 3–4 条 `heap T` 上调用 `own self` 方法的“消费式解壳”严格同源：
+当且仅当操作数 `e` 的静态类型为非空 **`heap T`**（且 `T` 为定长值类型、拥有容器或泛型参数 `T`，不含 `dyn P` 与 `fn`）时，`own *e` 执行消费式拆盒，与 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §2.5 第 3–4 条 `heap T` 上调用 `own self` 方法的“消费式解壳”严格同源：
 
 1. **静态前提校验：**
    - **拥有权校验：** 根绑定必须拥有该盒子（局部 `val`/`var` 拥有绑定或 `own` 形参）；若 `p: heap T` 为默认只读形参或 `mut` 形参，`own *p` 报 **`E0211_IMPLICIT_MOVE_FORBIDDEN`**。
@@ -247,17 +247,17 @@ UnaryExpr  = ( "!" | "-" | "~" | "*" | "own" ) , UnaryExpr
    3. 原局部槽置空，静态状态置 `σ(p) := Moved`（作用域出口不再析构 `p`）；
    4. 将 `v` 交付给消费目标位（`sink(own *p)` 形参、`val x: T = own *p` 绑定或 `return own *p` 返回值）。
 3. **可空盒 `heap? T` 的规范拆盒写法（回应 `M2`）：**
-   - 在 `if p != null` 窄化区内，`p` 被窄化锁冻结（写 `own *p` 报 `E0202` / `E0211`）；需要消费拆盒时，按 [`core/02`](../core/02_ownership_and_borrowing.md) §5 消费式模式匹配（**被测绑定本身不加 `own`**，实测见 [`11a_nullable_heap_is_some_own_ok.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/11a_nullable_heap_is_some_own_ok.jn)）先解开可空层，再拆 `heap` 壳：
+   - 在 `if p != null` 窄化区内，`p` 被窄化锁冻结（写 `own *p` 报 `E0202` / `E0211`）；需要消费拆盒时，按 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §5 消费式模式匹配（**被测绑定本身不加 `own`**，实测见 [`11a_nullable_heap_is_some_own_ok.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/11a_nullable_heap_is_some_own_ok.jn)）先解开可空层，再拆 `heap` 壳：
      ```jenny
      if p_opt is some(own q) {
          return sink_node(own *q) // q: heap Node（拥有绑定）→ 拆盒迁出 Node
      }
      ```
-     *（注：误写 `if (own p_opt) is some(own q)` 会在模式二次移交处触发 `E0201_USE_AFTER_OWN`，见 [`11b_nullable_heap_own_scrutinee_e0201.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/11b_nullable_heap_own_scrutinee_e0201.jn)。）*
+     *（注：误写 `if (own p_opt) is some(own q)` 会在模式二次移交处触发 `E0201_USE_AFTER_OWN`，见 [`11b_nullable_heap_own_scrutinee_e0201.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/11b_nullable_heap_own_scrutinee_e0201.jn)。）*
 
 #### 3.3.3 `*e = rhs` 与 `*e op= rhs` 原位覆写求值序（严格引用 `core/02` §3.1 第 7 条，回应 `B2`）
 
-对 `*e = rhs`（`e` 为具写权限且未冻结的 `heap T` 或 `borrow(mut) T`），由于目标位置（尤其是 `borrow(mut) T` 指向的句柄表项槽）在外界可能经弱柄观测，**严禁先原地析构旧值再写入新值**，必须严格执行 [`core/02`](../core/02_ownership_and_borrowing.md) §3.1 第 7 条（`C-01` 完整性公理）的**先写后析构**四步协议：
+对 `*e = rhs`（`e` 为具写权限且未冻结的 `heap T` 或 `borrow(mut) T`），由于目标位置（尤其是 `borrow(mut) T` 指向的句柄表项槽）在外界可能经弱柄观测，**严禁先原地析构旧值再写入新值**，必须严格执行 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §3.1 第 7 条（`C-01` 完整性公理）的**先写后析构**四步协议：
 
 1. **步骤 ①（求值右值）：** 先完整求值 `val __tmp = rhs`；`rhs` 内的读借用在此结束（允许 `*p = Node { x: p.x + 1, ... }` 先读旧字段构造新值）；若 `rhs` 经 `?` 提前传播或发生故障，目标槽保持原值未动。
 2. **步骤 ①′（左值定位与写侧临时卫兵）：** 定位 `e` 指向的目标槽；若左值含内联 `PlaceCall`（如 `*(h.get_mut()?) = rhs`），在此求值可变卫兵临时绑定并保活至步骤 ③（若 `get_mut()?` 失败传播，`__tmp` 按 LIFO 正常析构，目标槽未动）。从 ①′ 起到步骤 ② 完成之间不运行任何用户代码或内存分配。
@@ -266,11 +266,11 @@ UnaryExpr  = ( "!" | "-" | "~" | "*" | "own" ) , UnaryExpr
 
 **复合赋值 `*e op= rhs`：**
 - 内建标量算术/位运算复合赋值（如 `*p += 1`）：左值只定位一次，读取标量与 `rhs` 运算后原位写回（标量为 `TrivialCopy`，无析构钩子）。
-- 自定义 `@operator` 复合赋值（如 `*p += delta`）：直接套用 [`core/02`](../core/02_ownership_and_borrowing.md) §3.1 第 7 条既定三步协议——`(1)` 校验根位置可变，`e` 只求值一次并只读借用 `*e`；`(2)` 求值 `__new = (*e).<op>(rhs)` 并结束读借用；`(3)` 校验未冻结，按上述步骤 ②–③ 将旧值移入 `__old`、写入 `__new`、释放临时写卫兵、`drop(own __old)`。
+- 自定义 `@operator` 复合赋值（如 `*p += delta`）：直接套用 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §3.1 第 7 条既定三步协议——`(1)` 校验根位置可变，`e` 只求值一次并只读借用 `*e`；`(2)` 求值 `__new = (*e).<op>(rhs)` 并结束读借用；`(3)` 校验未冻结，按上述步骤 ②–③ 将旧值移入 `__old`、写入 `__new`、释放临时写卫兵、`drop(own __old)`。
 
 ### 3.4 `Origin`、`FlowImpl`、栈 `dyn` 擦除与同调用冲突预约（衔接 `core/02` §3.5 与 `core/03` §2）
 
-1. **修订 [`core/02`](../core/02_ownership_and_borrowing.md) §3.5 既有两行并透传 `PlaceRoot(*e)`（回应 `m4`）：**
+1. **修订 [`core/02`](../specs/core/02_ownership_and_borrowing.md) §3.5 既有两行并透传 `PlaceRoot(*e)`（回应 `m4`）：**
    - `core/02` §3.5 位置表第 262–263 行已定义“`heap` 解引用”与“`borrow(mut)` guard 解引用”（原仅由 `.f` / `self` 触发）；本提案将这两行的触发语法扩展为“顶层 `*e` 与成员后缀 `e.f` / `e[i]`”，并补齐只读 `borrow T` 的只读解引用行。
    - 在 `heap` 与 `borrow` 上，**`*e` 是一条所有权边（`core/03` §2）**：
      - 当 `e` 锚在具名绑定 `b`（如 `*p`、`*g`、`*s.box_f`）时，`PlaceRoot(*e) = PlaceRoot(e) = b`（局部绑定为 `local:b`，外层形参为 `place:b`）。例如 `fn head_str(n: Node) -> str { return n.s.as_str() }`（`FlowImpl: ret = {Place(n)}`）：对局部 `p: heap Node` 调 `val sv: str = head_str(*p)` 时，`Origin(sv) = {local:p}`，在 `sv` 存活期冻结 `p` 且禁止返回 `sv`（报 `E0207_LOCAL_VIEW_RETURN_ESCAPE`）；对外层形参 `p: heap Node` 调 `return head_str(*p)` 时，`Origin = {place:p}`，合法随形参向上返回！
@@ -291,19 +291,19 @@ UnaryExpr  = ( "!" | "-" | "~" | "*" | "own" ) , UnaryExpr
 
 ### 3.6 远期内存域（`arena` / `gc` / `raw`）的方向性衔接约定（非本轮落卷范围，回应 `M4`）
 
-`arena`、`gc`、`raw` 当前在编译器中均受 `E0109_DEFERRED_FEATURE_NOT_IN_MVP` 门禁保护。为保证前缀 `*expr` 的长期正交性，本节仅记录与现行 [`next/03`](../next/03_gc_and_managed_heap.md)、[`next/04`](../next/04_arena.md)、[`next/06`](../next/06_domain_boundary.md) 对齐的**方向性约定**（待 `S2.3`、`S2.4`、`S4.1` 各切片实施前复核落卷）：
+`arena`、`gc`、`raw` 当前在编译器中均受 `E0109_DEFERRED_FEATURE_NOT_IN_MVP` 门禁保护。为保证前缀 `*expr` 的长期正交性，本节仅记录与现行 [`next/03`](../specs/next/03_gc_and_managed_heap.md)、[`next/04`](../specs/next/04_arena.md)、[`next/06`](../specs/next/06_domain_boundary.md) 对齐的**方向性约定**（待 `S2.3`、`S2.4`、`S4.1` 各切片实施前复核落卷）：
 
-1. **`arena` 域（`S2.3`，严格对齐 [`next/04_arena.md`](../next/04_arena.md) §4.1–§4.2）：**
+1. **`arena` 域（`S2.3`，严格对齐 [`next/04_arena.md`](../specs/next/04_arena.md) §4.1–§4.2）：**
    - **区分无品牌代数指针与带品牌/已证存活指针：**
      - 对无品牌代数指针 `x: arena T` / `arena(mut) T`：直接写 `*x` 与直接写 `x.f` 一样静态报 **`E0329_ARENA_ACCESS_UNPROVEN`**。注意按 `next/04` §4.1 表，`x.get()?` / `x.get_mut()?` 核验代号后产出的结果**本身就是类型为 `T` 的受控借用绑定**（平凡 `T` 直接按值复制），**不是 `borrow T` 卫兵**——因此取得 `val v: T = x.get()?` 后直接传 `foo(v)` 即可，对 `x.get()?` 再写 `*(x.get()?)` 属于对 `T` 非法解引用！
      - 对带品牌且静态可证域存活非空的 `p: arena('a) T` / `p: arena(mut, 'a) T`：允许前缀 `*p` 作为顶层点位投影。
    - **读计数 `KR` 与写规则精确对齐 `next/04` §4.1–§4.2：**
      - `arena('a) T` 只读传参 `foo(*p)`：按 `next/04` §4.1，带品牌可证存活的直接读访问**不插入运行期 `KR` 指令**；派生视图受 `E0328_ARENA_VIEW_ESCAPES_CALL` 约束不得逃出所在函数；写 `mut *p` 或 `*p = rhs` 报 **`E0324_ARENA_WRITE_THROUGH_READONLY`**；写 `own *p` 报 `E0211`。
      - `arena(mut, 'a) T`（`T` 必满足 `TrivialCopy ∧ ¬IsView`，否则 `E0323`）：只读读取 `*p` 按值复制（从平凡 arena 对象取视图/借用报 `E0325`）；原位写 `*p = rhs` 直接写槽（无析构钩子、无需 `KR`）；**唯独经 `mut` 形参外借槽位 `bar(mut *p)` 时**，按 `next/04` §4.2“可写借用持读计数”在调用期持有域活跃借用计数 `KR`（写权限由构造器 `arena(mut)` 承载，不要求 `var p`）。
-2. **`gc` 域（`S2.4`，对齐 [`next/03_gc_and_managed_heap.md`](../next/03_gc_and_managed_heap.md) §8.6 与 `core/03` §3.7）：**
-   - > **修订注记（2026-11-27 `S2.4-0`）**：本条 `gc` 部分已由 `S2.4-0`（Wave 2 `Q2` / `Q3`）正式落卷取代，权威条文见 [`core/02 §2.3.1`](../core/02_ownership_and_borrowing.md) 与 [`next/01 §2.1`](../next/01_traits_and_generics.md)；下方原文“代际写屏障”表述已作废（`next/03` 为统一引用计数、无写屏障）。
+2. **`gc` 域（`S2.4`，对齐 [`next/03_gc_and_managed_heap.md`](../specs/next/03_gc_and_managed_heap.md) §8.6 与 `core/03` §3.7）：**
+   - > **修订注记（2026-11-27 `S2.4-0`）**：本条 `gc` 部分已由 `S2.4-0`（Wave 2 `Q2` / `Q3`）正式落卷取代，权威条文见 [`core/02 §2.3.1`](../specs/core/02_ownership_and_borrowing.md) 与 [`next/01 §2.1`](../specs/next/01_traits_and_generics.md)；下方原文“代际写屏障”表述已作废（`next/03` 为统一引用计数、无写屏障）。
    - 非空 `g: gc T`（含窄化后 `gc? T`）上的 `foo(*g)` / `bar(mut *g)` / `*g = rhs` 属共享边访问：调用/赋值期自动织入 `KA` 根保活与 `KB` 共享读/独占写借用登记（动态别名冲突触发 `RUNTIME_BORROW_VIOLATION`，同调用静态同根 `f(mut *g, *g)` 报 `E0106`）；被调 `FlowImpl` 若从该形参派生逃逸视图则调用点报 **`E0215_VIEW_FROM_MANAGED_OBJECT_FORBIDDEN`**；`own *g` 报 **`E0208_MOVE_OUT_OF_SHARED_GC`**；`*g = rhs` 按先写后析构更新并触发代际写屏障。
-3. **`raw` 域（`S4.1`，对齐 [`next/06_domain_boundary.md`](../next/06_domain_boundary.md) §B.2 与 [`core/04`](../core/04_errors_and_effects.md) §5.1）：**
+3. **`raw` 域（`S4.1`，对齐 [`next/06_domain_boundary.md`](../specs/next/06_domain_boundary.md) §B.2 与 [`core/04`](../specs/core/04_errors_and_effects.md) §5.1）：**
    - 对 `r: raw T` / `r_mut: raw(mut) T`（`T` 为 C 布局 `TrivialCopy`）求值 `*r`、`bar(mut *r_mut)`、`*r_mut = rhs`、`(*r).f` 时，效果推导器向所在函数并入可消解的 **`Unsafe` 效果标签**；若既未处于 `mask [Unsafe]` 块内、所在包亦未在 `Tapestry.toml` 授予 `Unsafe`，则按现行效果门禁报 **`E0204_EFFECT_GRANT_VIOLATION`**（只读 `raw T` 写 `mut *r` 或 `*r = rhs` 另报 `E0106`；`own *r` 报 `E0211`）。
 
 ---
@@ -314,9 +314,9 @@ UnaryExpr  = ( "!" | "-" | "~" | "*" | "own" ) , UnaryExpr
 
 | 位置 | 现行内容（`develop` `aad06855`） | 修订后 |
 | :--- | :--- | :--- |
-| **[`next/08`](../next/08_diagnostics_registry.md) 第 64 行**<br>（诊断码全名不变） | 码名：`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`<br>定义处：`core/02 §2.3`<br>触发条件：`heap T 隐式脱壳传给 : T 形参` | 码名：`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（不变）<br>定义处：`core/02 §2.3`<br>触发条件：`heap T` 隐式脱壳进入 `: T` 位置（含实参、`own` 实参、绑定初值与返回值；引导显式写 `*p` / `mut *p` / `own *p`） |
-| **[`ownership_checker.ts:96`](../../../../compiler/src/verify/ownership_checker.ts#L96)**（`FIX`） | `"heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。"` | `"heap T 不能隐式脱壳进入 T 位置。请按借用或拆盒意图显式写 *p、mut *p 或 own *p，或改被调签名为 heap T。"` |
-| **[`ownership_checker.ts:2431`](../../../../compiler/src/verify/ownership_checker.ts#L2431)**（报文） | `"heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传"` | `"heap 值不能隐式脱壳进入非堆位置；请显式写 *p / mut *p / own *p，或按 heap 签名传递"` |
+| **[`next/08`](../specs/next/08_diagnostics_registry.md) 第 64 行**<br>（诊断码全名不变） | 码名：`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`<br>定义处：`core/02 §2.3`<br>触发条件：`heap T 隐式脱壳传给 : T 形参` | 码名：`E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（不变）<br>定义处：`core/02 §2.3`<br>触发条件：`heap T` 隐式脱壳进入 `: T` 位置（含实参、`own` 实参、绑定初值与返回值；引导显式写 `*p` / `mut *p` / `own *p`） |
+| **[`ownership_checker.ts:96`](../../../../../compiler/src/verify/ownership_checker.ts#L96)**（`FIX`） | `"heap T 不能隐式解引用传给 T 形参。在实参处显式写解引用，或改签名按 heap 形态传。"` | `"heap T 不能隐式脱壳进入 T 位置。请按借用或拆盒意图显式写 *p、mut *p 或 own *p，或改被调签名为 heap T。"` |
+| **[`ownership_checker.ts:2431`](../../../../../compiler/src/verify/ownership_checker.ts#L2431)**（报文） | `"heap 值不能隐式解引用传给非堆形参；显式写解引用或按堆签名传"` | `"heap 值不能隐式脱壳进入非堆位置；请显式写 *p / mut *p / own *p，或按 heap 签名传递"` |
 
 ### 4.2 非法 `*expr` 操作数的诊断分流（对应 §10 Q4）
 
@@ -365,37 +365,37 @@ pub fn sink_u(own u: UNode) -> i64   { return u.v.len() }
 
 | # | 代码片段 | 现状实测（`develop` `aad06855` 检查器 / `jrt`） | 落地后目标（检查器 / `jrt`） |
 | :-: | :--- | :--- | :--- |
-| **P1** | `val p: heap Node = new heap ...`<br>`val r: i64 = read_node(*p)` | ❌ `E0105_JN_PARSE_ERROR`（`期望表达式，得到 '*'`，[`07b`](../../../tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn)） | ✅ 0 诊断；`jrt` 只读传参返回 `p.x`（零分配零拷贝） |
+| **P1** | `val p: heap Node = new heap ...`<br>`val r: i64 = read_node(*p)` | ❌ `E0105_JN_PARSE_ERROR`（`期望表达式，得到 '*'`，[`07b`](../../../../tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn)） | ✅ 0 诊断；`jrt` 只读传参返回 `p.x`（零分配零拷贝） |
 | **P2** | `var p: heap Node = new heap ...`<br>`mut_node(mut *p)` | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；`jrt` 原位将盒内 `p.x` 加 1 |
 | **P3** | `val p: heap UNode = new heap ...`<br>`val r: i64 = sink_u(own *p)` | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；`jrt` 迁出 `UNode`、立即释放 `heap` 空壳、`p` 置 `Moved` |
 | **P4** | `val p: heap UNode = new heap ...`<br>`val u: UNode = own *p` | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；`u` 获 `UNode` 所有权，`p` 置 `Moved` |
-| **P5** | `var p: heap Node = new heap ...`<br>`*p = Node { x: 9, ... }` | ❌ `E0105_JN_PARSE_ERROR`（[`07b`](../../../tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn)） | ✅ 0 诊断；`jrt` 先算右值、按位迁出旧值并写入新值、再析构旧值（盒地址不变） |
+| **P5** | `var p: heap Node = new heap ...`<br>`*p = Node { x: 9, ... }` | ❌ `E0105_JN_PARSE_ERROR`（[`07b`](../../../../tests/2026-11-13_explicit_deref_probes/cases/07b_top_level_deref_parse_err.jn)） | ✅ 0 诊断；`jrt` 先算右值、按位迁出旧值并写入新值、再析构旧值（盒地址不变） |
 | **P6** | `val p: heap? Node = ...`<br>`if p != null { return read_node(*p) }` | ❌ `E0105_JN_PARSE_ERROR`（不写 `*` 报 `E0216`） | ✅ 0 诊断；窄化分支内 `*p` 合法只读借出 |
-| **P7** | `if p_opt is some(own q) { return sink_node(own *q) }`（`own p_opt: heap? Node`） | `if p_opt is some(own q)` 现状 ✅ 0 诊断（[`11a`](../../../tests/2026-11-13_explicit_deref_probes/cases/11a_nullable_heap_is_some_own_ok.jn)）；`own *q` 处报 `E0105` | ✅ 0 诊断；先消费解开 `?` 得 `q: heap Node`，再 `own *q` 拆盒迁出 `Node` |
+| **P7** | `if p_opt is some(own q) { return sink_node(own *q) }`（`own p_opt: heap? Node`） | `if p_opt is some(own q)` 现状 ✅ 0 诊断（[`11a`](../../../../tests/2026-11-13_explicit_deref_probes/cases/11a_nullable_heap_is_some_own_ok.jn)）；`own *q` 处报 `E0105` | ✅ 0 诊断；先消费解开 `?` 得 `q: heap Node`，再 `own *q` 拆盒迁出 `Node` |
 | **P8** | `fn f(p: heap Node) -> str { return head_str(*p) }` | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；`Place(n) ↦ place:p ∈ Legal(ret)`，视图合法随形参返回 |
-| **P9** | `val g: borrow Node = h.get()?`<br>`val r: i64 = read_node(*g) + read_node(*h.get()?)` | ❌ `E0105_JN_PARSE_ERROR`（写 `read_node(g)` 报 `E0345`，[`08`](../../../tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn)） | ✅ 0 诊断；`jrt` 卫兵有效期内只读传参 |
+| **P9** | `val g: borrow Node = h.get()?`<br>`val r: i64 = read_node(*g) + read_node(*h.get()?)` | ❌ `E0105_JN_PARSE_ERROR`（写 `read_node(g)` 报 `E0345`，[`08`](../../../../tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn)） | ✅ 0 诊断；`jrt` 卫兵有效期内只读传参 |
 | **P10** | `var g: borrow(mut) Node = h.get_mut()?`<br>`mut_node(mut *g)`；`*g = Node { ... }` | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；`jrt` 对句柄表项原地改写 / 先写后析构覆写 |
 | **P11** | `*h.get_mut()? = Node { ... }` | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；临时可变卫兵按 §3.3.3 保活至新值写入后解锁，随后析构旧值 |
 | **P12** | `val c: Inner = *p`（`p: heap Inner`，`Inner: TrivialCopy`） | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；`c` 按位复制 `Inner`，`p` 保持存活可用 |
-| **P13** | `val r: i64 = use_dyn(*g)`（`g: borrow Impl`，`Impl` 实现 `P`） | ❌ `E0105`（写 `use_dyn(g)` 报 `E0345`，[`12b`](../../../tests/2026-11-13_explicit_deref_probes/cases/12b_borrow_to_dyn_e0345.jn)） | ✅ 0 诊断；`*g` 产出 `Impl` 位置并按 `P-25` 擦除为栈 `dyn P`（`Origin = local:g`） |
-| **P14** | `val r: i64 = call_it(*p)`（`p: heap fn() -> i64`） | ❌ `E0105`（写 `call_it(p)` 报 `E0216`，[`13b`](../../../tests/2026-11-13_explicit_deref_probes/cases/13b_heap_fn_arg_e0216.jn)） | ✅ 0 诊断；向 `f: fn() -> i64` 只读借出栈闭包视图（`Origin = PlaceRoot(p)`） |
-| **P15** | `val sum: Pt = *a + *b`（`a: heap Pt, b: borrow Pt`，`@operator("+")`） | ❌ `E0105`（写 `a + b` 报 `E0216` / `E0345`，[`14a`](../../../tests/2026-11-13_explicit_deref_probes/cases/14a_operator_plus_heap_e0216.jn)、[`14b`](../../../tests/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn)） | ✅ 0 诊断；跨载体对称调用 `Pt.add(*a, *b)` |
+| **P13** | `val r: i64 = use_dyn(*g)`（`g: borrow Impl`，`Impl` 实现 `P`） | ❌ `E0105`（写 `use_dyn(g)` 报 `E0345`，[`12b`](../../../../tests/2026-11-13_explicit_deref_probes/cases/12b_borrow_to_dyn_e0345.jn)） | ✅ 0 诊断；`*g` 产出 `Impl` 位置并按 `P-25` 擦除为栈 `dyn P`（`Origin = local:g`） |
+| **P14** | `val r: i64 = call_it(*p)`（`p: heap fn() -> i64`） | ❌ `E0105`（写 `call_it(p)` 报 `E0216`，[`13b`](../../../../tests/2026-11-13_explicit_deref_probes/cases/13b_heap_fn_arg_e0216.jn)） | ✅ 0 诊断；向 `f: fn() -> i64` 只读借出栈闭包视图（`Origin = PlaceRoot(p)`） |
+| **P15** | `val sum: Pt = *a + *b`（`a: heap Pt, b: borrow Pt`，`@operator("+")`） | ❌ `E0105`（写 `a + b` 报 `E0216` / `E0345`，[`14a`](../../../../tests/2026-11-13_explicit_deref_probes/cases/14a_operator_plus_heap_e0216.jn)、[`14b`](../../../../tests/2026-11-13_explicit_deref_probes/cases/14b_operator_plus_borrow_e0345.jn)） | ✅ 0 诊断；跨载体对称调用 `Pt.add(*a, *b)` |
 | **P16** | `match *p { Wrap(u) -> take_u(u) }`（`Wrap(UNode)`） | ❌ `E0105_JN_PARSE_ERROR` | ✅ 0 诊断；受控入口产生只读借用绑定 `u`，分支内冻结 `p` |
-| **N1** | `val p: heap Node = ...`<br>`val r: i64 = read_node(p)`（漏写 `*`） | ❌ `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（[`08`](../../../tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn)） | ❌ `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（修复建议明确指引写 `*p` / `mut *p` / `own *p`） |
-| **N2** | `val p: heap UNode = ...`<br>`val c: UNode = *p`（`UniqueMove` 漏写 `own`） | ❌ `E0105`（对照子字段 `val c: UNode = bu.u` 现状报 `E0211`，[`10`](../../../tests/2026-11-13_explicit_deref_probes/cases/10_unique_move_copy_e0211_and_partial_move_e0214.jn)） | ❌ `E0211_IMPLICIT_MOVE_FORBIDDEN`（提示写 `own *p` 或直接传参 `take_u(*p)`） |
+| **N1** | `val p: heap Node = ...`<br>`val r: i64 = read_node(p)`（漏写 `*`） | ❌ `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（[`08`](../../../../tests/2026-11-13_explicit_deref_probes/cases/08_implicit_deref_e0216_and_borrow_e0345.jn)） | ❌ `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（修复建议明确指引写 `*p` / `mut *p` / `own *p`） |
+| **N2** | `val p: heap UNode = ...`<br>`val c: UNode = *p`（`UniqueMove` 漏写 `own`） | ❌ `E0105`（对照子字段 `val c: UNode = bu.u` 现状报 `E0211`，[`10`](../../../../tests/2026-11-13_explicit_deref_probes/cases/10_unique_move_copy_e0211_and_partial_move_e0214.jn)） | ❌ `E0211_IMPLICIT_MOVE_FORBIDDEN`（提示写 `own *p` 或直接传参 `take_u(*p)`） |
 | **N3** | `val p: heap UNode = ...`<br>`val u: UNode = own *p; val r: i64 = take_u(*p)` | ❌ `E0105_JN_PARSE_ERROR` | ❌ `E0201_USE_AFTER_OWN`（`p` 已在 `own *p` 处移交） |
-| **N4** | `val p: heap Node = new heap ...`<br>`mut_node(mut *p)` 或 `*p = ...` 或 `p.set_x(4)` | `mut *p` / `*p =` 报 `E0105`；⚠️ `p.set_x(4)` 因 `S-3` 现状 0 诊断（[`06a`](../../../tests/2026-11-13_explicit_deref_probes/cases/06a_s3_readonly_param_and_val_mut_self_leak.jn)） | ❌ 三处均报 `E0106_READONLY_PARAM_MUTATION` |
-| **N5** | `fn f(p: heap Node) { p.set_x(1); mut_node(mut *p) }`（只读形参） | ⚠️ `p.set_x(1)` 因 `S-3` 现状 0 诊断（[`06a`](../../../tests/2026-11-13_explicit_deref_probes/cases/06a_s3_readonly_param_and_val_mut_self_leak.jn)）；`mut *p` 报 `E0105` | ❌ 两处均报 `E0106_READONLY_PARAM_MUTATION` |
+| **N4** | `val p: heap Node = new heap ...`<br>`mut_node(mut *p)` 或 `*p = ...` 或 `p.set_x(4)` | `mut *p` / `*p =` 报 `E0105`；⚠️ `p.set_x(4)` 因 `S-3` 现状 0 诊断（[`06a`](../../../../tests/2026-11-13_explicit_deref_probes/cases/06a_s3_readonly_param_and_val_mut_self_leak.jn)） | ❌ 三处均报 `E0106_READONLY_PARAM_MUTATION` |
+| **N5** | `fn f(p: heap Node) { p.set_x(1); mut_node(mut *p) }`（只读形参） | ⚠️ `p.set_x(1)` 因 `S-3` 现状 0 诊断（[`06a`](../../../../tests/2026-11-13_explicit_deref_probes/cases/06a_s3_readonly_param_and_val_mut_self_leak.jn)）；`mut *p` 报 `E0105` | ❌ 两处均报 `E0106_READONLY_PARAM_MUTATION` |
 | **N6** | `var p: heap Node = ...; val sv: str = head_str(*p); *p = ...; return sv.len()` | ❌ `E0105_JN_PARSE_ERROR` | ❌ `E0202_VIEW_INVALIDATION`（`p` 被存活视图 `sv` 冻结） |
-| **N7** | `var p: heap Node = ...; val sv: str = p.view_s(); p.reset_s(); return sv.len()` | ⚠️ **缺陷 `S-2`：现状 `check` 0 诊断，`jrt` 触发 `[UAF]`**（[`04`](../../../tests/2026-11-13_explicit_deref_probes/cases/04_s2_view_freeze_mut_self.jn)） | ❌ `E0202_VIEW_INVALIDATION`（随 `S-2` 修复闭环） |
-| **N8** | `val p: heap Node = ...; val k: i64 = own p` / `val n: Node = own p` | ⚠️ **缺陷 `S-1`：现状 `check` 0 诊断，`jrt` 报 `illtyped`**（[`01`](../../../tests/2026-11-13_explicit_deref_probes/cases/01_s1_own_heap_to_i64.jn)、[`03`](../../../tests/2026-11-13_explicit_deref_probes/cases/03_s1_own_heap_to_value.jn)） | ❌ 前者报 `E0345_TYPE_MISMATCH`，后者报 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（提示写 `own *p`） |
+| **N7** | `var p: heap Node = ...; val sv: str = p.view_s(); p.reset_s(); return sv.len()` | ⚠️ **缺陷 `S-2`：现状 `check` 0 诊断，`jrt` 触发 `[UAF]`**（[`04`](../../../../tests/2026-11-13_explicit_deref_probes/cases/04_s2_view_freeze_mut_self.jn)） | ❌ `E0202_VIEW_INVALIDATION`（随 `S-2` 修复闭环） |
+| **N8** | `val p: heap Node = ...; val k: i64 = own p` / `val n: Node = own p` | ⚠️ **缺陷 `S-1`：现状 `check` 0 诊断，`jrt` 报 `illtyped`**（[`01`](../../../../tests/2026-11-13_explicit_deref_probes/cases/01_s1_own_heap_to_i64.jn)、[`03`](../../../../tests/2026-11-13_explicit_deref_probes/cases/03_s1_own_heap_to_value.jn)） | ❌ 前者报 `E0345_TYPE_MISMATCH`，后者报 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN`（提示写 `own *p`） |
 | **N9** | `fn bad() -> str { val p: heap Node = new heap ...; return head_str(*p) }` | ❌ `E0105_JN_PARSE_ERROR` | ❌ `E0207_LOCAL_VIEW_RETURN_ESCAPE`（视图源为局部盒 `local:p`） |
 | **N10** | `val sv: str = head_str(*h.get()?)`（临时卫兵派生视图存入局部绑定） | ❌ `E0105_JN_PARSE_ERROR` | ❌ `E0207_LOCAL_VIEW_RETURN_ESCAPE`（`Temp` 源禁入局部绑定） |
 | **N11** | `fn bad(h: handle Node) -> str ! HandleError { val g: borrow Node = h.get()?; return head_str(*g) }` | ❌ `E0105_JN_PARSE_ERROR` | ❌ `E0207_LOCAL_VIEW_RETURN_ESCAPE`（视图锚在局部卫兵 `local:g`） |
 | **N12** | `val g: borrow Node = h.get()?; mut_node(mut *g); val x: Node = own *g` | ❌ `E0105_JN_PARSE_ERROR` | ❌ `mut *g` 报 `E0106`；`own *g` 报 `E0211` |
-| **N13** | `fn f(g: borrow(mut) Node) { mut_node(mut *g) }`（卫兵形参未标 `mut`） | ❌ `E0105`（对照 `mut_inner(mut g.inner)` 现状报 `E0106`，[`09`](../../../tests/2026-11-13_explicit_deref_probes/cases/09_borrow_guard_write_rules.jn)） | ❌ `E0106_READONLY_PARAM_MUTATION` |
-| **N14** | `struct S { b: heap UNode }; fn f(own s: S) { val u: UNode = own *s.b }` | ❌ `E0105`（对照 `val x: heap UNode = own s.b` 现状报 `E0214`，[`10`](../../../tests/2026-11-13_explicit_deref_probes/cases/10_unique_move_copy_e0211_and_partial_move_e0214.jn)） | ❌ `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` |
-| **N15** | `var d: heap dyn P = ...; use_dyn(*d); *d = ...`（对 `heap dyn P` 写 `*`） | ❌ `E0105`（直接写 `use_dyn(d)` 现状 ✅ 0 诊断，[`12a`](../../../tests/2026-11-13_explicit_deref_probes/cases/12a_heap_dyn_direct_pass_ok.jn)） | ❌ `E0345`（或 `E0352`），提示直接写 `use_dyn(d)` / 重绑 `d = new heap ...` |
+| **N13** | `fn f(g: borrow(mut) Node) { mut_node(mut *g) }`（卫兵形参未标 `mut`） | ❌ `E0105`（对照 `mut_inner(mut g.inner)` 现状报 `E0106`，[`09`](../../../../tests/2026-11-13_explicit_deref_probes/cases/09_borrow_guard_write_rules.jn)） | ❌ `E0106_READONLY_PARAM_MUTATION` |
+| **N14** | `struct S { b: heap UNode }; fn f(own s: S) { val u: UNode = own *s.b }` | ❌ `E0105`（对照 `val x: heap UNode = own s.b` 现状报 `E0214`，[`10`](../../../../tests/2026-11-13_explicit_deref_probes/cases/10_unique_move_copy_e0211_and_partial_move_e0214.jn)） | ❌ `E0214_PARTIAL_MOVE_OUT_OF_CUSTOM_DROP` |
+| **N15** | `var d: heap dyn P = ...; use_dyn(*d); *d = ...`（对 `heap dyn P` 写 `*`） | ❌ `E0105`（直接写 `use_dyn(d)` 现状 ✅ 0 诊断，[`12a`](../../../../tests/2026-11-13_explicit_deref_probes/cases/12a_heap_dyn_direct_pass_ok.jn)） | ❌ `E0345`（或 `E0352`），提示直接写 `use_dyn(d)` / 重绑 `d = new heap ...` |
 | **N16** | `p: heap? Node`（未窄化）写 `*p`；`h: handle Node` 写 `*h`；`s: shared(mutex) Node` 写 `*s` | ❌ `E0105_JN_PARSE_ERROR` | ❌ `E0345`（或 `E0352`，见 §10 Q4），附定制修复提示 |
 | **N17** | 函数体内独立成行写 `*p`（丢弃型 `ExprStmt`）或 `drop *p` | ❌ `E0105_JN_PARSE_ERROR` | ❌ `E0105_JN_PARSE_ERROR`（禁无副作用 `*e` 独立语句及 `drop *p`） |
 
@@ -403,14 +403,14 @@ pub fn sink_u(own u: UNode) -> i64   { return u.v.len() }
 
 ## 6. 落地触点清单（拍板后同批执行，回应 `M4`、`m3`、`m4`）
 
-按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 第 3～5 步，用户拍板后在独立切片中一次性同批切换以下文件（不提前改 `next/03`、`next/04`、`next/06`）：
+按 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §3 第 3～5 步，用户拍板后在独立切片中一次性同批切换以下文件（不提前改 `next/03`、`next/04`、`next/06`）：
 
 1. **规范真值源：**
-   - [`next/00_syntax_and_control_flow.md`](../next/00_syntax_and_control_flow.md)：§1.4 补括号内外换行与前缀 `*` 的交互说明；§1.5 优先级第 2 级补一元 `*` 及 `*p.f` vs `(*p).f`；§3.2 注明丢弃型 `ExprStmt` 禁裸 `*e`；附录 A 更新 `UnaryExpr` 与 `LValue`（142 条产生式总数不变）。
-   - [`next/08_diagnostics_registry.md`](../next/08_diagnostics_registry.md)：补充 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` 说明（若 §10 Q4 选 B 则新增 `E0352_INVALID_DEREF_TARGET`）。
-   - [`core/02_ownership_and_borrowing.md`](../core/02_ownership_and_borrowing.md)：§2.3 补 `*p` / `mut *p` / `own *p` 正道；§2.5 第 3 条矩阵 `heap` 列 `mut self` 补齐可变绑定前提，并与 `own *p` 拆盒同源互引；§3.1 第 7 条纳入 `*e = rhs` 与 `*e op= rhs`；§3.5 **修改既有的“`heap` 解引用”与“`borrow(mut)` guard 解引用”两行**（加入顶层 `*e` 入口）并补 `borrow T` 只读解引用。
-   - [`core/03_views_and_origin.md`](../core/03_views_and_origin.md) §2、[`core/05_storage_classes.md`](../core/05_storage_classes.md) 卡片 3 与卡片 7、[`next/05_handle_and_runtime_borrow.md`](../next/05_handle_and_runtime_borrow.md) §4.1、[`surface/01_syntax_control_flow.md`](../surface/01_syntax_control_flow.md)：同步 `heap` 与 `borrow` 的 `*expr` 规则与示例。
-   - 台账与索引：更新 [`proposal/README.md`](./README.md)，在 [`MEMORY.md`](../../../../MEMORY.md) §2 追加拍板裁定摘要。
+   - [`next/00_syntax_and_control_flow.md`](../specs/next/00_syntax_and_control_flow.md)：§1.4 补括号内外换行与前缀 `*` 的交互说明；§1.5 优先级第 2 级补一元 `*` 及 `*p.f` vs `(*p).f`；§3.2 注明丢弃型 `ExprStmt` 禁裸 `*e`；附录 A 更新 `UnaryExpr` 与 `LValue`（142 条产生式总数不变）。
+   - [`next/08_diagnostics_registry.md`](../specs/next/08_diagnostics_registry.md)：补充 `E0216_IMPLICIT_STORAGE_DEREF_FORBIDDEN` 说明（若 §10 Q4 选 B 则新增 `E0352_INVALID_DEREF_TARGET`）。
+   - [`core/02_ownership_and_borrowing.md`](../specs/core/02_ownership_and_borrowing.md)：§2.3 补 `*p` / `mut *p` / `own *p` 正道；§2.5 第 3 条矩阵 `heap` 列 `mut self` 补齐可变绑定前提，并与 `own *p` 拆盒同源互引；§3.1 第 7 条纳入 `*e = rhs` 与 `*e op= rhs`；§3.5 **修改既有的“`heap` 解引用”与“`borrow(mut)` guard 解引用”两行**（加入顶层 `*e` 入口）并补 `borrow T` 只读解引用。
+   - [`core/03_views_and_origin.md`](../specs/core/03_views_and_origin.md) §2、[`core/05_storage_classes.md`](../specs/core/05_storage_classes.md) 卡片 3 与卡片 7、[`next/05_handle_and_runtime_borrow.md`](../specs/next/05_handle_and_runtime_borrow.md) §4.1、[`surface/01_syntax_control_flow.md`](../specs/surface/01_syntax_control_flow.md)：同步 `heap` 与 `borrow` 的 `*expr` 规则与示例。
+   - 台账与索引：更新 [`proposal/README.md`](../../../specs/proposal/README.md)，在 [`MEMORY.md`](../../../../../MEMORY.md) §2 追加拍板裁定摘要。
 2. **生成物同步（严禁手改生成物）：**
    - `node compiler/src/jenny.ts grammar-sync`（同步 `jenny_grammar.spec.ts`、`GRAMMAR_CHECKLIST.md`、`syntax/index.gen.ts`）；
    - `node compiler/src/jenny.ts diag-sync`（同步 `diagnostics/registry.gen.ts`）。
@@ -428,8 +428,8 @@ pub fn sink_u(own u: UNode) -> i64   { return u.v.len() }
    - `F1`（`Predicates.lean`，已证 43 条类型谓词公开定理）：`*expr` 不引入任何新类型构造器，类型谓词层零改动、43 条定理不受影响。
    - `F2`（`HandleBorrow.lean`）与 `F3`（`ArenaBrand.lean`）：两者当前均为操作序列状态机（无表面表达式语法），且 `formal` 线已裁定按分层结构重做；`heap` / `borrow` 上的点位读取、先写后析构覆写及消费拆盒直接对应既有借用/写入/移动状态转移，本提案无需改动现行状态机定义，待后续形式化语法层建模时自然纳入。
 7. **测试语料与文法覆盖表：**
-   - 在 [`compiler/tests/parser/coverage_table.ts`](../../../../compiler/tests/parser/coverage_table.ts) 的 `UnaryExpr` 与 `LValue` 覆盖片段中补入 `*p`、`own *p`、`*p = v`、`(*p).f = v`；
-   - 更新 `compiler/tests/spec_corpus/E0216/` 并新增 `*expr` 正反例（覆盖 §5 `P1`～`P16`、`N1`～`N17`），对照 [`tests/regression_catalog.md`](../tests/regression_catalog.md) 跑通全套门禁。
+   - 在 [`compiler/tests/parser/coverage_table.ts`](../../../../../compiler/tests/parser/coverage_table.ts) 的 `UnaryExpr` 与 `LValue` 覆盖片段中补入 `*p`、`own *p`、`*p = v`、`(*p).f = v`；
+   - 更新 `compiler/tests/spec_corpus/E0216/` 并新增 `*expr` 正反例（覆盖 §5 `P1`～`P16`、`N1`～`N17`），对照 [`tests/regression_catalog.md`](../../../specs/tests/regression_catalog.md) 跑通全套门禁。
 
 ---
 
@@ -445,7 +445,7 @@ pub fn sink_u(own u: UNode) -> i64   { return u.v.len() }
 
 ## 8. 回测反查（对照 `regression_catalog.md` §2）
 
-| 命中的变更反查行（[`regression_catalog.md`](../tests/regression_catalog.md) §2） | 受影响公理 | 必跑回归集与门禁 |
+| 命中的变更反查行（[`regression_catalog.md`](../../../specs/tests/regression_catalog.md) §2） | 受影响公理 | 必跑回归集与门禁 |
 | :--- | :--- | :--- |
 | **文法、`Token`、运算符优先级、AST 节点（`UnaryExpr`、`LValue`）** | `A13` | `E1`（词法文法）、`E6`（AST 打印往返幂等）、`grammar-check` |
 | **`heap` 拆盒与原位先写后析构覆写（`E0216`、`own *p`、`*p = rhs`）** | `A1`、`A2`、`A3`、`A14` | `E2`、`E4`、`E15`、`E23`、`E30`（运行期单一析构与完整性公理） |
@@ -482,10 +482,10 @@ pub fn sink_u(own u: UNode) -> i64   { return u.v.len() }
 
 ## 附录 A：现状实测探针与复现件
 
-本提案引用的全部 `develop`（`aad06855`）现状实测探针（共 `21` 个独立 `.jn` 用例）、一键复现脚本与完整输出已存档于 [`docs/tests/2026-11-13_explicit_deref_probes/`](../../../tests/2026-11-13_explicit_deref_probes/README.md)：
+本提案引用的全部 `develop`（`aad06855`）现状实测探针（共 `21` 个独立 `.jn` 用例）、一键复现脚本与完整输出已存档于 [`docs/tests/2026-11-13_explicit_deref_probes/`](../../../../tests/2026-11-13_explicit_deref_probes/README.md)：
 
 - **复现命令：** `node docs/tests/2026-11-13_explicit_deref_probes/run_probes.ts`
-- **实测输出存档：** [`results_current.txt`](../../../tests/2026-11-13_explicit_deref_probes/results_current.txt)
+- **实测输出存档：** [`results_current.txt`](../../../../tests/2026-11-13_explicit_deref_probes/results_current.txt)
 - **覆盖范围：**
   - `01`～`03`：`S-1` 三种触发路径（`own p → i64`、`return p → i64` `jrt` `illtyped`；`own p → Node` 静默绕过 `E0216`）；
   - `04`、`05a`、`05b`：`S-2` 视图冻结期 `[UAF]` 与窄化冻结期 `mut self` 漏检对照；
@@ -629,26 +629,26 @@ pub fn sink_u(own u: UNode) -> i64   { return u.v.len() }
 | # | 事项 | 最终拍板结论 | 核心依据与锁定细则 |
 | :-: | :--- | :--- | :--- |
 | **`Q1`** | **一般右值位置 `val b: T = *e`（当 `T: UniqueMove` 时）** | **`A`（维持值类别铁律，报 `E0211_IMPLICIT_MOVE_FORBIDDEN`）** | 不在一般 `val` 位置引入局部借用引用；`TrivialCopy` 按位复制、`SharedValue` 递增引用计数；`match *e` / `if *e is` / `guard *e is` / `for x in *e` 按 `core/02` §4.1–§4.3 既有受控借用入口处理。 |
-| **`Q2`** | **`heap T` 绑定的写权限规则（收口 `S-3` / 台账 `D99`）** | **`A`（与 `borrow(mut) T` 统一，要求根绑定具写权限，否则报 `E0106`）** | 对齐 [`next/05`](../next/05_handle_and_runtime_borrow.md) §4.1 既有同口径条文：仅局部 `var`、`mut` 形参、`own` 形参允许 `p.mut_m()`、`mut *p`、`*p = rhs`、`p.f = rhs`、`mut p.f`；默认只读形参 `p: heap T` 与局部 `val p: heap T` 一律报 `E0106_READONLY_PARAM_MUTATION`。补齐 `core/02` §2.5 第 3 条矩阵 `heap` 列的可变绑定前提，同步更新 `sema/run_tests.ts:157–172` 与 `runtime/exec_tests.ts:671–674` 两处旧内联测试（全仓 `1549` 个 `.jn`/`.jni` 文件 `0` 处受影响）。 |
+| **`Q2`** | **`heap T` 绑定的写权限规则（收口 `S-3` / 台账 `D99`）** | **`A`（与 `borrow(mut) T` 统一，要求根绑定具写权限，否则报 `E0106`）** | 对齐 [`next/05`](../specs/next/05_handle_and_runtime_borrow.md) §4.1 既有同口径条文：仅局部 `var`、`mut` 形参、`own` 形参允许 `p.mut_m()`、`mut *p`、`*p = rhs`、`p.f = rhs`、`mut p.f`；默认只读形参 `p: heap T` 与局部 `val p: heap T` 一律报 `E0106_READONLY_PARAM_MUTATION`。补齐 `core/02` §2.5 第 3 条矩阵 `heap` 列的可变绑定前提，同步更新 `sema/run_tests.ts:157–172` 与 `runtime/exec_tests.ts:671–674` 两处旧内联测试（全仓 `1549` 个 `.jn`/`.jni` 文件 `0` 处受影响）。 |
 | **`Q3`** | **`*expr` 的存储域范围界定** | **`A`（本轮规范性范围限 `heap` 与 `borrow`；远期三域作方向约定）** | 本轮规范性落卷严格限定于 `heap`（`heap T` 与窄化后 `heap? T`）和 `borrow`（`borrow T` 与 `borrow(mut) T`）；`arena('a)`、`gc`、`raw` 保留为 §3.6 方向性衔接约定，待 `S2.3` / `S2.4` / `S4.1` 各切片落卷前按当时有效条文复核，本轮不改 `next/03`、`next/04`、`next/06`。明确拒绝未窄化 `T?`、`handle` / `handle(own)`、`shared(mode)`、弱引用与 `heap dyn P`。 |
 | **`Q4`** | **不可解引用类型写 `*expr` 的诊断码** | **`A`（复用 `E0345_TYPE_MISMATCH` + 按操作数定制中文修复提示）** | 零新增错误码；按 §4.2 对未窄化 `T?`、`handle` / `handle(own)`、`heap dyn P`、`shared(mode)`、弱引用及非指针类型分别给出精准引导文案。 |
 | **`Q5`** | **左值 `LValue` 支持范围** | **`A`（支持递归 `LValue` 组合与 `*p op= v`）** | 支持 `*p = v`、`*p.next = v`、`*arr[i] = v`、`(*p).f = v`、`*h.get_mut()? = v` 及复合赋值 `*p op= v`，严格执行 `core/02` §3.1 第 7 条先写后析构协议；禁止 `drop *p`（语法层 `E0105`）与 `heap dyn P` 上的 `*d = v`（`E0345`）。 |
-| **`Q6`** | **现行健全性缺陷 `S-1`～`S-3`（台账 `D97`～`D99`）修复安排** | **`B`（与 `P-28` 解耦，独立先行修复）** | `D97`（`S-1` 类型洞 `illtyped`）、`D98`（`S-2` 视图/窄化冻结漏检 `[UAF]`）、`D99`（`S-3` 只读绑定调 `mut self`）已登记 [R15 台账](../../../tests/2026-11-06_r15_deferred_issues.md) 并派发 [`T-20261113-heap-box-soundness`](../../../handoff/T-20261113-heap-box-soundness.md)；随 `Q2 = A` 拍板，第 1 批（`D97`、`D98`）与第 2 批（`D99`）可一并执行关闭。 |
+| **`Q6`** | **现行健全性缺陷 `S-1`～`S-3`（台账 `D97`～`D99`）修复安排** | **`B`（与 `P-28` 解耦，独立先行修复）** | `D97`（`S-1` 类型洞 `illtyped`）、`D98`（`S-2` 视图/窄化冻结漏检 `[UAF]`）、`D99`（`S-3` 只读绑定调 `mut self`）已登记 [R15 台账](../../../../tests/2026-11-06_r15_deferred_issues.md) 并派发 [`T-20261113-heap-box-soundness`](../../../../handoff/T-20261113-heap-box-soundness.md)；随 `Q2 = A` 拍板，第 1 批（`D97`、`D98`）与第 2 批（`D99`）可一并执行关闭。 |
 | **`Q7`** | **`P-28` 本体落地排期** | **`B`（排入 `S2.2-2` 验收完成后的独立子切片 `S2.2b`）** | 不插入在途 `S2.2-2`；待 `S2.2-2` 准出后开独立切片 `S2.2b`，一次性同批切换现行规范、生成物、编译器、`jrt` 与测试语料。 |
-| **`R1`** | **丢弃型纯 `*e` 语句（含语句位块尾 `*e`）的诊断码（修正正文 `E0105`）** | **`A`（在语义层报警告 `W0305_UNUSED_VALUE`，`@safe` 不消警）** | 采纳附录 E.3 `R1`：表达式是否处于丢弃位置依赖外层值/语句上下文（如语句位 `if c { *p1 } else { *p2 }` vs 初值位），属语义检查职责，不宜报语法错误码 `E0105`。兑现 [`next/00`](../next/00_syntax_and_control_flow.md) §3.2 既有的“未使用的值”警告，在 `next/08` 登记 `W0305_UNUSED_VALUE`（若 `S2.2b` 落卷时 `W0305` 已被先合入切片占用则顺延取 `W03xx` 下一空号；与 `W0302`～`W0304` 同类，`@safe` 不消警），提示检查上一行是否因自动分号截断了二元乘法 `*` 或漏写了 `= rhs`。`drop *p` 仍由语法层 `DropStmt = "drop" , PostfixExpr` 报 `E0105`（§5 `N17` 落库时拆为 `drop *p` → `E0105` 与独立 `*p;` → `W0305_UNUSED_VALUE` 两条语料）。 |
-| **`R2`** | **模式匹配被测位与既有“隐式脱壳”偶然放行的关系** | **`A`（内层枚举/结构体模式统一显式写 `*e`；外层壳自身模式不写 `*`）** | 采纳附录 E.3 `R2` 并与 `D64` ① 收口对齐：对 `p: heap Enum` 或 `g: borrow Enum` 匹配内层变体时，统一显式写 `match *p { ... }`、`if *p is W.Wrap(u)`、`guard *p is ...`；不写 `*` 直接写 `if p is W.Wrap(u)` 或 `match p { W.Wrap(u) -> ... }` 一律拒绝（关闭 [`decl_check.ts:5157`](../../../../compiler/src/verify/decl_check.ts#L5157) 仅拦 `TypeName` 未拦 `TypeRef` 的偶然漏口，按被测类型报 `E0345` / `E0216` 并提示写 `*p`）。反之，匹配外层壳自身的现行语法——可空解包 `p_opt is some(q)` / `null`（被测类型为 `T?`）与特征对象向下转型 `dyn_p is Impl(v)`（[`next/01`](../next/01_traits_and_generics.md) §2.3，被测类型为 `dyn P` / `heap dyn P`）——匹配的就是外层壳本身，保持不写 `*`。 |
+| **`R1`** | **丢弃型纯 `*e` 语句（含语句位块尾 `*e`）的诊断码（修正正文 `E0105`）** | **`A`（在语义层报警告 `W0305_UNUSED_VALUE`，`@safe` 不消警）** | 采纳附录 E.3 `R1`：表达式是否处于丢弃位置依赖外层值/语句上下文（如语句位 `if c { *p1 } else { *p2 }` vs 初值位），属语义检查职责，不宜报语法错误码 `E0105`。兑现 [`next/00`](../specs/next/00_syntax_and_control_flow.md) §3.2 既有的“未使用的值”警告，在 `next/08` 登记 `W0305_UNUSED_VALUE`（若 `S2.2b` 落卷时 `W0305` 已被先合入切片占用则顺延取 `W03xx` 下一空号；与 `W0302`～`W0304` 同类，`@safe` 不消警），提示检查上一行是否因自动分号截断了二元乘法 `*` 或漏写了 `= rhs`。`drop *p` 仍由语法层 `DropStmt = "drop" , PostfixExpr` 报 `E0105`（§5 `N17` 落库时拆为 `drop *p` → `E0105` 与独立 `*p;` → `W0305_UNUSED_VALUE` 两条语料）。 |
+| **`R2`** | **模式匹配被测位与既有“隐式脱壳”偶然放行的关系** | **`A`（内层枚举/结构体模式统一显式写 `*e`；外层壳自身模式不写 `*`）** | 采纳附录 E.3 `R2` 并与 `D64` ① 收口对齐：对 `p: heap Enum` 或 `g: borrow Enum` 匹配内层变体时，统一显式写 `match *p { ... }`、`if *p is W.Wrap(u)`、`guard *p is ...`；不写 `*` 直接写 `if p is W.Wrap(u)` 或 `match p { W.Wrap(u) -> ... }` 一律拒绝（关闭 [`decl_check.ts:5157`](../../../../../compiler/src/verify/decl_check.ts#L5157) 仅拦 `TypeName` 未拦 `TypeRef` 的偶然漏口，按被测类型报 `E0345` / `E0216` 并提示写 `*p`）。反之，匹配外层壳自身的现行语法——可空解包 `p_opt is some(q)` / `null`（被测类型为 `T?`）与特征对象向下转型 `dyn_p is Impl(v)`（[`next/01`](../specs/next/01_traits_and_generics.md) §2.3，被测类型为 `dyn P` / `heap dyn P`）——匹配的就是外层壳本身，保持不写 `*`。 |
 | **`R3`** | **`heap fn(...) -> R` 上只读借出 `*p` 的范围确认** | **`A`（确认纳入本轮规范性范围）** | 对非空 `p: heap fn(...) -> R`（含窄化后 `heap? fn(...) -> R`）支持只读实参 `call_it(*p)`，向 `f: fn(...) -> R` 借出栈闭包视图（`Origin = PlaceRoot(p)`，受 `E0205` 非逃逸约束保护）；`mut *p` / `*p = rhs` 报 `E0106`，`own *p` 报 `E0211`，一般 `val` 绑定存储报 `E0205`。 |
 
 ### C.2 落地执行约束与附录 E.3 `R4` 引用勘误备忘
 
 1. **两线并行推进边界：**
-   - **缺陷修复线（立即执行）：** [`T-20261113-heap-box-soundness`](../../../handoff/T-20261113-heap-box-soundness.md) 无需等待 `S2.2b`，直接按 `Q2 = A` 连同第 1 批（`D97`、`D98`）与第 2 批（`D99` + `core/02` §2.5 第 3 条表注 + 2 处内联 `.ts` 旧断言更新）一次闭环。
+   - **缺陷修复线（立即执行）：** [`T-20261113-heap-box-soundness`](../../../../handoff/T-20261113-heap-box-soundness.md) 无需等待 `S2.2b`，直接按 `Q2 = A` 连同第 1 批（`D97`、`D98`）与第 2 批（`D99` + `core/02` §2.5 第 3 条表注 + 2 处内联 `.ts` 旧断言更新）一次闭环。
    - **特性落地线（`S2.2b`）：** 在 `S2.2-2` 验收通过后开工，严格按 §6 触点 1～7 及上表 `Q1`～`Q7`、`R1`～`R3` 原子切换现行规范卷、生成物（`grammar-sync`、`diag-sync`）、编译器、`jrt` 与测试语料。
 2. **附录 E.3 `R4` 四处引用勘误（`v2` 正文不回改，`S2.2b` 写入正式规范卷时按此准确定位）：**
-   - §3.2.2 第 3 行 `borrow fn` 现行被拒依据为 [`next/00`](../next/00_syntax_and_control_flow.md) §1.7.1 构造器组合矩阵（报 `E0304`），非 `E0203`；
-   - §3.3.1 `heap T` 绑定写权限的现行规范依据为 [`next/05`](../next/05_handle_and_runtime_borrow.md) §4.1（及 `core/02` §2.1 默认只读形参总则），不引无关的 `core/02` §3.1 第 9 条（静态绑定只读）；
-   - §3.2.3 第 5 行 `catch` 的优先级按 [`next/00`](../next/00_syntax_and_control_flow.md) §1.5 表下说明位于第 13 级管道 `|>` 与第 14 级赋值之间（第 14 级本身为赋值运算符）；
-   - §3.5 $\Omega_1$ 主柄析构撞存活卫兵的 `Deferred` 延迟析构状态定义于 [`next/05`](../next/05_handle_and_runtime_borrow.md) §2.2（非 §3.2）。
+   - §3.2.2 第 3 行 `borrow fn` 现行被拒依据为 [`next/00`](../specs/next/00_syntax_and_control_flow.md) §1.7.1 构造器组合矩阵（报 `E0304`），非 `E0203`；
+   - §3.3.1 `heap T` 绑定写权限的现行规范依据为 [`next/05`](../specs/next/05_handle_and_runtime_borrow.md) §4.1（及 `core/02` §2.1 默认只读形参总则），不引无关的 `core/02` §3.1 第 9 条（静态绑定只读）；
+   - §3.2.3 第 5 行 `catch` 的优先级按 [`next/00`](../specs/next/00_syntax_and_control_flow.md) §1.5 表下说明位于第 13 级管道 `|>` 与第 14 级赋值之间（第 14 级本身为赋值运算符）；
+   - §3.5 $\Omega_1$ 主柄析构撞存活卫兵的 `Deferred` 延迟析构状态定义于 [`next/05`](../specs/next/05_handle_and_runtime_borrow.md) §2.2（非 §3.2）。
 
 ---
 
@@ -668,11 +668,11 @@ pub fn sink_u(own u: UNode) -> i64   { return u.v.len() }
 | **`M4`** | `arena` 的 `x.get()` 产出借用绑定 `T` 而非 `borrow T`，品牌直接读访问不插 `KR` 指令；建议本轮只对 `heap` 与 `borrow` 给规范性规则，其余三类降为方向性约定 | 全部采纳。卷首、§3、§6 将规范性范围严格限定于 **`heap` 与 `borrow`**（拍板批次不改 `next/03`、`next/04`、`next/06`）；`arena`/`gc`/`raw` 移入 **§3.6 方向性衔接约定**，并更正两处 `next/04` 偏差：明确无品牌 `x.get()?` 直接产出类型 `T` 的借用绑定（禁写 `*(x.get()?)`），且带品牌直接读访问零 `KR` 指令、仅 `arena(mut, 'a) T` 的 `bar(mut *p)` 持 `KR` 读计数 | 卷首范围声明；§3.2.1；§3.6；§5（移除 `vnext` 行）；§6 触点 1；§10 `Q3` |
 | **`M5`** | `S-1`～`S-3` 含局部 `val` 与窄化冻结期变体，应登记主线台账并单独派修 | 在 §1.4 补入评审 B.1 复现的 `S-2` ②（窄化冻结期 `mut self`）与 `S-3` ②（局部 `val` 上 `mut self`）及相应探针 `05a`/`05b`/`06a`/`06b`；§7 与 §10 `Q6` 改为推荐与 `P-28` 解耦，提请主线立即登记 `R15` 台账并单独派单修复 | §0；§1.4；§7 第 1 条；§9 第 5 条；§10 `Q6` |
 | **`m1`** | 交代 `1334` vs `1549` 统计口径 | 采纳。在 §1.4 写明精确可复现口径：`git ls-files '*.jn' '*.jni'` 全仓共 `1549` 个文件（其中 `compiler/tests` `1134` + `library` `150` + `benchmarks` `50` = `1334`，`docs/tests` `215`），`val ... = new heap` 均 `19` 处且 `0` 处调 `mut self`；另补扫 `compiler/tests/**/*.ts` 内联测试串，精确列出受 `S-3` 影响的 2 处旧断言（`sema/run_tests.ts:157–172`、`runtime/exec_tests.ts:671–674`） | §1.4；§7 第 1 条；§10 `Q2` |
-| **`m2`** | 存档现状探针并补附录 A | 采纳。新建 [`docs/tests/2026-11-13_explicit_deref_probes/`](../../../tests/2026-11-13_explicit_deref_probes/README.md)（`21` 个 `.jn` 探针 + `run_probes.ts` + `results_current.txt`）并增补[附录 A](#附录-a现状实测探针与复现件) | 附录 A；`docs/tests/2026-11-13_explicit_deref_probes/` |
+| **`m2`** | 存档现状探针并补附录 A | 采纳。新建 [`docs/tests/2026-11-13_explicit_deref_probes/`](../../../../tests/2026-11-13_explicit_deref_probes/README.md)（`21` 个 `.jn` 探针 + `run_probes.ts` + `results_current.txt`）并增补[附录 A](#附录-a现状实测探针与复现件) | 附录 A；`docs/tests/2026-11-13_explicit_deref_probes/` |
 | **`m3`** | 修正 5 处错误引用（`spec_change_sop.md` §1、`ownership_checker.ts:96`、删 `Shadow Frame`、删不存在的 `spec_coverage_matrix.md`、按 `formal` 现状重写触点 6） | 5 处全部更正：卷首改引 `spec_change_sop.md` §1；§1.3/§4.1 改引 `ownership_checker.ts:96`；§3.3.2 删除无出处的 `Shadow Frame` 表述；§6 触点 7 改为 `compiler/tests/parser/coverage_table.ts` 与 `tests/regression_catalog.md`；§6 触点 6 区分 `F1`（`Predicates.lean` 43 定理零影响）与 `F2`/`F3`（状态机待分层重做，无表面表达式语法） | 卷首；§1.3；§3.3.2；§6 触点 6、7 |
 | **`m4`** | 补引 `core/02` §3.5 已有的“`heap` 解引用”和“`borrow(mut)` guard 解引用”两行 | 采纳。在卷首、§1.3 第 2 条、§3.4 第 1 条与 §6 触点 1 明确引用并改为修订这两行既有定义 | 卷首；§1.3 第 2 条；§3.4 第 1 条；§6 触点 1 |
 | **`m5`** | 补充 `next/00` §1.4 续行规则交互，并对无效果的 `*e` 独立表达式语句给诊断 | 采纳。在 §3.1 第 4 条与 §3.2.3 第 7 行写明括号内漏逗号换行按乘法解析的规则，并规定丢弃型 `ExprStmt` 顶层写 `*e` 静态报 `E0105`（值位置无分号 `Block.tail` 正常求值），补入 §5 `N17` 与 §6 触点 1、4 | §0；§3.1 第 4 条；§3.2.3 第 7 行；§4.2；§5 `N17`；§6 触点 1、4 |
-| **`m6`** | 修正 §1.2 与 §5 示例缺失显式类型标注（`E0311`）及 `N11` 缺失错误通道声明 | 全部采纳。§1.2 完整示例经 [`07a_subfields_penetrate_ok.jn`](../../../tests/2026-11-13_explicit_deref_probes/cases/07a_subfields_penetrate_ok.jn) 实跑 `jenny check` 零诊断通过；§5 全部 `val`/`var` 补齐显式类型标注，`N11` 补齐 `-> str ! HandleError` | §1.2；§5 |
+| **`m6`** | 修正 §1.2 与 §5 示例缺失显式类型标注（`E0311`）及 `N11` 缺失错误通道声明 | 全部采纳。§1.2 完整示例经 [`07a_subfields_penetrate_ok.jn`](../../../../tests/2026-11-13_explicit_deref_probes/cases/07a_subfields_penetrate_ok.jn) 实跑 `jenny check` 零诊断通过；§5 全部 `val`/`var` 补齐显式类型标注，`N11` 补齐 `-> str ! HandleError` | §1.2；§5 |
 
 ### D.2 评审 `B.3`（§10 待裁定项意见）对账
 

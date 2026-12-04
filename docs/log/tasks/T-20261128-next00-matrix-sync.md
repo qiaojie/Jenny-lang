@@ -33,10 +33,10 @@
 
 **修法性质**：根本解决（直接同步规范唯一真值源 `next/00` / `next/08`、形式化模型 `Predicates.lean` 唯一定义处 `cell` / `ForbiddenAt` 与派生向量，零临时补丁，编译器源码零语义改动）。
 
-1. **规范回填（`next/00 §1.7.1`）**：[`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/specs/next/00_syntax_and_control_flow.md)
+1. **规范回填（`next/00 §1.7.1`）**：[`docs/design/specs/next/00_syntax_and_control_flow.md`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)
    - `D126` ①：矩阵 `handle`（弱柄）、`handle(own)` / `handle(own)?`、`borrow` / `borrow(mut)` 三行的 `dyn P` 列与 `fn` 列由 `❌ E0304` 改为 `❌ E0203`（注明 `D126` ①，2026-11-17）；第 2 条矩阵说明补明上述 10 格源码期按视图列报 `E0203`、实例化期仍为 `E0305`；节标题保留“编译器待补，台账 `D126`”并补注“① 已回填（`T-20261128-next00-matrix-sync`）”。
    - `G-45`：`arena` 行视图列末尾改为“；其余含视图的具体值类型按第 1 列报 ❌ `E0327`（`G-45`，2026-11-28）”；核对 `arena(mut)` 行与 `next/04 §6.2 / §6.5 / §6.6` 一致性，同步在 `arena(mut)` 行视图列末尾补上相同句，并在 `T?` 列补注 `arena(mut)? T` / `arena(mut)? []T` 为 `E0331`；第 3 条源码一款明确 `handle`/`handle(own)`/`handle(own)?`/`borrow`/`borrow(mut)` 内层 `dyn P`/`fn` 同报 `E0203`，`arena` 族外层具体非 `ArenaStorable`（含视图字段结构体/元组与非 `ArenaStorable` 切片元素）统一报 `E0327`，`arena(mut) str` 报 `E0323`。
-2. **诊断注册表与真值源生成物（`next/08`）**：[`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md)
+2. **诊断注册表与真值源生成物（`next/08`）**：[`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md)
    - `E0203` 判定补入 `handle` / `handle(own)` / `handle(own)?` / `borrow` / `borrow(mut)` 内层为 `dyn P` / `fn`（`D126` ①，2026-11-17）。
    - `E0304` 逐字核对，与改后矩阵无矛盾，未改动。
    - `E0327` 补明含视图字段具体值类型按本码、无约束泛型别名代入视图类型（如 `AliasArena1<ViewS>`）按 `E0305`（`G-45`，2026-11-28），与 `E0305` 口径严格对齐。
@@ -87,7 +87,7 @@
 
 针对独立验收报告 [`2026-11-28_next00_matrix_sync_acceptance.md`](../../tests/2026-11-28_next00_matrix_sync_acceptance.md) 的三项小修（文字口径与边界锁定，**修法性质：根本解决**，直接修正 `next/08` 真值源判定措辞并补齐单文件反例语料）：
 
-1. 改写 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/specs/next/08_diagnostics_registry.md) `E0327` 判定：去掉泛型别名子类的“非视图”限定，明确 `E0305` 例外仅限无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型（如 `AP<str>`、`AliasArena1<ViewS>`），并写明 `arena []T` / `arena(mut) []T` 元素位代入（如 `AS<str>`、`AS<ViewS>`）仍报 `E0327`，与 `next/00 §1.7.1` 第 3 条、`P-33 §9.3` 完全一致。
+1. 改写 [`docs/design/specs/next/08_diagnostics_registry.md`](../../design/archive/v0.2-working-specs/specs/next/08_diagnostics_registry.md) `E0327` 判定：去掉泛型别名子类的“非视图”限定，明确 `E0305` 例外仅限无约束泛型别名在 `arena T` / `arena(mut) T` 对象位代入视图或含视图字段的类型（如 `AP<str>`、`AliasArena1<ViewS>`），并写明 `arena []T` / `arena(mut) []T` 元素位代入（如 `AS<str>`、`AS<ViewS>`）仍报 `E0327`，与 `next/00 §1.7.1` 第 3 条、`P-33 §9.3` 完全一致。
 2. 新增 2 条独立单文件语料锁定切片元素位边界：`compiler/tests/spec_corpus/E0327/E0327-N7.jn`（`type AS<T> = arena []T` 配 `AS<str>`，期望 `E0327`）与 `compiler/tests/spec_corpus/E0327/E0327-N8.jn`（配 `AS<ViewS>`，期望 `E0327`）；同步更新 `regression_catalog.md` `E16` 条数与 `spec_gap_ledger.md` `G-45` 状态轨迹。
 3. 提交态 `7ebc24ca` 实测：
    - `diag-sync` 幂等，四个 `*-check` 全部通过零漂移；

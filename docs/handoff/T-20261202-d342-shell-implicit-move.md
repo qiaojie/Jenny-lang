@@ -6,7 +6,7 @@
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-d342-shell-implicit-move`。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步在任务日志开头核对全部产值控制流/短路构造点位与 `impact-predict`。
-- **规范变更级别：** 无规范变更（严格落实 [`core/02_ownership_and_borrowing.md`](../design/specs/core/02_ownership_and_borrowing.md) §3.1 第 4–6 条显式 `own` 消费与返回移交规则）。
+- **规范变更级别：** 无规范变更（严格落实 [`core/02_ownership_and_borrowing.md`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md) §3.1 第 4–6 条显式 `own` 消费与返回移交规则）。
 - **落地的提案：** 无。
 - **台账：** 关闭 [`D342`](../ledger/compiler.md#d342)（🔴 Major，Wave 3 `S2.8-Z` 出口硬门槛之一）。
 
@@ -35,7 +35,7 @@
 
 ## 1. 必读
 
-- 规范与台账：[`core/02 §3.1`](../design/specs/core/02_ownership_and_borrowing.md)、[`core/04 §5.4`](../design/specs/core/04_errors_and_effects.md)、[`compiler.md #d342`](../ledger/compiler.md#d342)、[`2026-12-02_dropeff_inference_step0_check.md`](../tests/2026-12-02_dropeff_inference_step0_check.md) §需留意事项 #1。
+- 规范与台账：[`core/02 §3.1`](../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)、[`core/04 §5.4`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`compiler.md #d342`](../ledger/compiler.md#d342)、[`2026-12-02_dropeff_inference_step0_check.md`](../tests/2026-12-02_dropeff_inference_step0_check.md) §需留意事项 #1。
 - 源码与现有测试：[`ownership_checker.ts`](../../compiler/src/verify/ownership_checker.ts)（`:1040-1065`、`:1334-1372`、`:2250-2360`、`:4671-4690`、`:4990-5035`）、`compiler/tests/spec_corpus/E0211/`、`compiler/tests/spec_corpus/E0204/{E0204-N13,E0204-P14}`、`compiler/tests/runtime/ownership_tests.ts`。
 
 ## 2. 要做什么

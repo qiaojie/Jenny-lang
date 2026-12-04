@@ -2,7 +2,7 @@
 
 > **版本代号**：`v1.0.0` (`Jenny-1.0`: High-Level Extensions, Language & ABI 1.0 Stability Freeze, Self-Hosting `jennyc` & AI-Native Software Factory)
 > **版本状态**：**远期目标（前置条件：`v0.4` 多线程同步、结构化异步纤程与并发标准库全部独立复验准出）**
-> **对齐宪章与提案**：承载 [`docs/design/哲学与总纲.md`](../design/哲学与总纲.md) 的终极愿景，并收口剩余高阶生产力提案（[`P-07`](../design/specs/proposal/compile_time_spin_and_syntax_tail_proposal.md) `@spin` CTFE、[`P-11 层二`](../design/specs/proposal/portable_simd_support_proposal.md) `std.simd`、[`P-16`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 编译期结构自省与 `@meta`、[`P-19`](../design/specs/proposal/odin_inspired_ergonomics_proposal.md) 数据导向增强）。
+> **对齐宪章与提案**：承载 [`docs/design/哲学与总纲.md`](../design/哲学与总纲.md) 的终极愿景，并收口剩余高阶生产力提案（[`P-07`](../design/archive/v0.2-working-specs/proposals/compile_time_spin_and_syntax_tail_proposal.md) `@spin` CTFE、[`P-11 层二`](../design/specs/proposal/portable_simd_support_proposal.md) `std.simd`、[`P-16`](../design/specs/proposal/compile_time_reflection_and_meta_attributes_proposal.md) 编译期结构自省与 `@meta`、[`P-19`](../design/specs/proposal/odin_inspired_ergonomics_proposal.md) 数据导向增强）。
 > **阶段纪律说明**：遵循 [`docs/rules/README.md`](../rules/README.md) §3“严禁跨阶段过度工程化”原则，本文仅定义 `v1.0` 的顶层里程碑边界与准出红线；具体实施切片将在 `v0.4` 收官后依据前序实证结论细化立项。
 > **上级总索引**：[`ROADMAP.md`](../../ROADMAP.md) · **上一版本**：[`roadmap_v0.4.md`](./roadmap_v0.4.md)
 

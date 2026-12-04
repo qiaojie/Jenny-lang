@@ -1,6 +1,6 @@
 # P-28 显式解引用提案（`*expr`）现状实测探针包
 
-本目录存档 [`P-28`（`explicit_deref_place_proposal.md`）](../../design/specs/proposal/explicit_deref_place_proposal.md) `v2` 引用的全部 `develop` 现状实测探针、一键复现脚本与实测输出日志（对应评审意见 `m2`）。
+本目录存档 [`P-28`（`explicit_deref_place_proposal.md`）](../../design/archive/v0.2-working-specs/proposals/explicit_deref_place_proposal.md) `v2` 引用的全部 `develop` 现状实测探针、一键复现脚本与实测输出日志（对应评审意见 `m2`）。
 
 ## 一键复现
 

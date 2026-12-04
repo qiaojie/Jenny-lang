@@ -1,17 +1,17 @@
 # `P-33`：内建存储约束标记特征 `Owned` 与 `Boxable`（视图与引用构造器内层定义处检查方案）
 
-> **状态（2026-11-23 实施完成）**：§9 `ArenaStorable` 标记特征随实施单 [`T-20261123-s2-3-1a-arena-gate-typing`](../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) 落地，自检通过，待独立验收。 → **已验收（报告 2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md）**
-> **状态**：**已拍板并落地**：2026-11-22 用户“全部按推荐”拍板（见[附录 F](#附录-f拍板结论)；`Owned` 定名 `NonView`）；实施单 [`T-20261122-p33-nonview-boxable`](../../../handoff/T-20261122-p33-nonview-boxable.md) 同日独立验收通过（[报告](../../../tests/2026-11-22_p33_nonview_boxable_acceptance.md)），合入 `develop`（`7edb4a47`），`D125`、`D128`、`D231`、`G-32` 已关闭，`D127`、`D232` 继续开放。历史：`v1` 独立评审见附录 A → `v2` 对账见附录 B → 定点复核与补充见附录 C → `v3` 对账见附录 D → 逐项核对通过见附录 E → 拍板见附录 F。 **增补 §9（`ArenaStorable` 标记特征）：已拍板（2026-11-23，`v2` 定点复核通过、用户对 A1～A5 全部按推荐拍板，见[附录 I](#附录-i9-v2-定点复核通过与拍板结论2026-11-23)；历史：`v1` 评审见附录 G → `v2` 对账见附录 H），待随 `S2.3-1` 同批落地。**
-> **提案编号**：`P-33`（A 级语言变更，按 [`spec_change_sop.md`](../../../rules/spec_change_sop.md) §3 走完整流程）
+> **状态（2026-11-23 实施完成）**：§9 `ArenaStorable` 标记特征随实施单 [`T-20261123-s2-3-1a-arena-gate-typing`](../../../../handoff/T-20261123-s2-3-1a-arena-gate-typing.md) 落地，自检通过，待独立验收。 → **已验收（报告 2026-11-23_s2_3_1a_arena_gate_typing_acceptance.md）**
+> **状态**：**已拍板并落地**：2026-11-22 用户“全部按推荐”拍板（见[附录 F](#附录-f拍板结论)；`Owned` 定名 `NonView`）；实施单 [`T-20261122-p33-nonview-boxable`](../../../../handoff/T-20261122-p33-nonview-boxable.md) 同日独立验收通过（[报告](../../../../tests/2026-11-22_p33_nonview_boxable_acceptance.md)），合入 `develop`（`7edb4a47`），`D125`、`D128`、`D231`、`G-32` 已关闭，`D127`、`D232` 继续开放。历史：`v1` 独立评审见附录 A → `v2` 对账见附录 B → 定点复核与补充见附录 C → `v3` 对账见附录 D → 逐项核对通过见附录 E → 拍板见附录 F。 **增补 §9（`ArenaStorable` 标记特征）：已拍板（2026-11-23，`v2` 定点复核通过、用户对 A1～A5 全部按推荐拍板，见[附录 I](#附录-i9-v2-定点复核通过与拍板结论2026-11-23)；历史：`v1` 评审见附录 G → `v2` 对账见附录 H），待随 `S2.3-1` 同批落地。**
+> **提案编号**：`P-33`（A 级语言变更，按 [`spec_change_sop.md`](../../../../rules/spec_change_sop.md) §3 走完整流程）
 > **作者**：`agy-code`（2026-11-22 `/grill-me` 批前对齐后起草，同日按附录 A 修订至 `v2`、按附录 C / C.6 修订至 `v3`）
-> **实测基线**：`develop` = `16ab9c22` / `a6591e58`；14 个起草探针存档于 [`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，25 个评审与复核补充探针（`r01`–`r12`、`v01`–`v04`、`w01`–`w10`）存档于 [`docs/tests/2026-11-22_p33_review_probes/`](../../../tests/2026-11-22_p33_review_probes/results.txt)
+> **实测基线**：`develop` = `16ab9c22` / `a6591e58`；14 个起草探针存档于 [`docs/tests/2026-11-22_p33_owned_boxable_probes/`](../../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，25 个评审与复核补充探针（`r01`–`r12`、`v01`–`v04`、`w01`–`w10`）存档于 [`docs/tests/2026-11-22_p33_review_probes/`](../../../../tests/2026-11-22_p33_review_probes/results.txt)
 > **取代/关闭/同批修复台账与裁定变更**：
-> - **关闭** [`docs/ledger/compiler.md`](../../../ledger/compiler.md) 中的 **`D125`**（废除引用构造器内层隐藏派生事实）与 **`D128`**（**明确取代 2026-11-16 用户对 `D128` 的裁定 A**——原裁定为“未约束 `T` 的 `heap T` 定义处放行、实例化点报 `E0305`”，本提案改为定义处要求 `T: Boxable` 并统一报 `E0515`）；
+> - **关闭** [`docs/ledger/compiler.md`](../../../../ledger/compiler.md) 中的 **`D125`**（废除引用构造器内层隐藏派生事实）与 **`D128`**（**明确取代 2026-11-16 用户对 `D128` 的裁定 A**——原裁定为“未约束 `T` 的 `heap T` 定义处放行、实例化点报 `E0305`”，本提案改为定义处要求 `T: Boxable` 并统一报 `E0515`）；
 > - **同批修复并关闭 `D231`**（复核补充探针 `w03`–`w05`、`w08`–`w10` 检出的 `Send` / `Sync` / `SharedValue` / `UniqueMove` 约束恒不满足缺陷，与 `Owned`/`Boxable` 落在同一 `satisfiesTrait` 触点，随本实施单同批根治）；
 > - **收窄并继续开放 `D127`、新登记并继续开放 `D232`**（均**不随 `P-33` 关闭**：`D127` 收窄为其余两阶段良构谓词与函数体内 `T?`/`TreeOnly` 的实例化后复查，覆盖 `r06`、`r12`；`D232` 记录复核实测的 `T?` 实例化为 `handle?`（`v01`）与 `dyn?`（`v02`）在实例化点漏报）；
 > - **封堵实测 L0 视图逃逸 UAF 漏洞**：`Box<str>` / `Bag<str>` / `H<str>`（`p07`、`p08`、`p13`、`p14_box_str_uaf`）与函数体内 `heap T` 嵌套漏报（`p02`）；
-> - **新登记 B 级规范矛盾 [`G-32`](../../../ledger/spec_gap_ledger.md)**：`core/02 §1` 第 32 行与 `core/03 §3.3` 第 131 行对“视图是否属于 `TrivialCopy`”的冲突（待用户裁定）。
-> **关联规范**：[`next/00 §1.7.1 / 附录 A TraitDecl`](../next/00_syntax_and_control_flow.md)、[`next/01 §1.1 / §1.1.1 / §1.2 / §3.1 / §4.1`](../next/01_traits_and_generics.md)、[`P-31 附录 C.3 #18`](./builtin_traits_operators_and_preparsed_ast_proposal.md)、[`core/01 §8`](../core/01_types.md)、[`core/02 §1`](../core/02_ownership_and_borrowing.md)、[`core/03 §1.3`](../core/03_views_and_origin.md)、[`core/04 §5.1`](../core/04_errors_and_effects.md)、[`library/builtin/{marker,vec,slots,domains}.jni`](../../../../library/builtin/marker.jni)、[`next/08`](../next/08_diagnostics_registry.md)、[`next/10`](../next/10_builtins_registry.md)
+> - **新登记 B 级规范矛盾 [`G-32`](../../../../ledger/spec_gap_ledger.md)**：`core/02 §1` 第 32 行与 `core/03 §3.3` 第 131 行对“视图是否属于 `TrivialCopy`”的冲突（待用户裁定）。
+> **关联规范**：[`next/00 §1.7.1 / 附录 A TraitDecl`](../specs/next/00_syntax_and_control_flow.md)、[`next/01 §1.1 / §1.1.1 / §1.2 / §3.1 / §4.1`](../specs/next/01_traits_and_generics.md)、[`P-31 附录 C.3 #18`](./builtin_traits_operators_and_preparsed_ast_proposal.md)、[`core/01 §8`](../specs/core/01_types.md)、[`core/02 §1`](../specs/core/02_ownership_and_borrowing.md)、[`core/03 §1.3`](../specs/core/03_views_and_origin.md)、[`core/04 §5.1`](../specs/core/04_errors_and_effects.md)、[`library/builtin/{marker,vec,slots,domains}.jni`](../../../../../library/builtin/marker.jni)、[`next/08`](../specs/next/08_diagnostics_registry.md)、[`next/10`](../specs/next/10_builtins_registry.md)
 
 ---
 
@@ -19,7 +19,7 @@
 
 ### 1.1 现状暴露的三重结构问题
 
-在 Wave 0 批前对齐 `D125` + `D127` + `D128` 时，对 `develop`（`16ab9c22`）实跑 14 个探针（见 [`results.txt`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)），独立评审与复核又补跑 25 个探针（见 [`review_probes/results.txt`](../../../tests/2026-11-22_p33_review_probes/results.txt)），暴露出三个紧耦合的结构缺陷：
+在 Wave 0 批前对齐 `D125` + `D127` + `D128` 时，对 `develop`（`16ab9c22`）实跑 14 个探针（见 [`results.txt`](../../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)），独立评审与复核又补跑 25 个探针（见 [`review_probes/results.txt`](../../../../tests/2026-11-22_p33_review_probes/results.txt)），暴露出三个紧耦合的结构缺陷：
 
 1. **真实 L0 内存安全漏洞（`check` 零诊断放行、`jrt` 触发 `[UAF]`）**：
    - `struct Box<T> { v: heap T }`、`struct Bag<T> { items: Vec<T> }`、`struct H<T> { h: handle(own) T }` 在定义处均零诊断通过；
@@ -49,7 +49,7 @@
 
 ---
 
-## 2. A/B/C 三角取舍、方案对比与全仓影响实测（[`AGENTS.md`](../../../../AGENTS.md) §4）
+## 2. A/B/C 三角取舍、方案对比与全仓影响实测（[`AGENTS.md`](../../../../../AGENTS.md) §4）
 
 2026-11-22 `/grill-me` 对比了三条路线，用户初步认可**方案 α（全显式 `Owned` + `Boxable: Owned`）**：
 
@@ -91,7 +91,7 @@ pub trait Boxable: Owned {}
 ```
 
 - **`Owned`**（命名候选见 §8 **Q8**：推荐 `NonView` 或 `Owned`）：精确语义为**非视图（`¬IsView(T)`）**，可存入 `Vec<T>`、`SlotBuf<T>`、`SlotPut<T>` 等容器；**注意**：满足 `Owned` 仅代表“不是借用视图”，不代表“可任意跨作用域或进入非树宿主”——`borrow U`、`arena('a) U`、弱柄 `handle U`、锁守卫等均满足 `Owned`（非视图），它们能否跨作用域或入非树宿主另由 `TreeOnly`（`E0335`）、`DomainBound`、`E0709` 等正交谓词裁定。
-- **`Boxable: Owned`**：精确语义为**可直接作为引用构造器的内层载荷**（`¬IsView(T) ∧ ¬IsRefCtor(T) ∧ ¬IsNullable(T)`），自动蕴含 `Owned`（经 [`verify/bound_alias.ts`](../../../../compiler/src/verify/bound_alias.ts) 的唯一约束展开入口自动展开，无需写成 `T: Owned + Boxable`）。
+- **`Boxable: Owned`**：精确语义为**可直接作为引用构造器的内层载荷**（`¬IsView(T) ∧ ¬IsRefCtor(T) ∧ ¬IsNullable(T)`），自动蕴含 `Owned`（经 [`verify/bound_alias.ts`](../../../../../compiler/src/verify/bound_alias.ts) 的唯一约束展开入口自动展开，无需写成 `T: Owned + Boxable`）。
 - **用户 `trait` 对 `P-31 #18` 的受控内建标记例外（Q7-B′ 推荐，用户 2026-11-22 已同意此推荐方向）**：
   - 允许用户 `trait` 声明以本提案放开的内建自动标记作超 trait：`trait Rep: Owned { fn all(self) -> Vec<Self> }`、`trait Store: Boxable { ... }`（允许 `+` 组合多个放开的内建标记；**本提案建议先只放开 `Owned` 与 `Boxable`**，`Send`/`Sync`/`TrivialCopy`/`SharedValue`/`UniqueMove` 待有需求再议）；
   - `:` 右侧出现任何用户 trait、内建协议 trait（`Eq`/`Ord`/`Hash`/`Default`/`Clone`）或约束别名，照旧报 **`E0105`**（`w07`），不破坏 `P-31 #18` 对一般 trait 继承的禁令——标记无方法（零菱形继承冲突）、不进虚表且不可作 `dyn`（零子转超）、用户 trait 不能出现在 `:` 右侧（不可能成环），仅在现有超 trait 闭包上增加“用户 trait 的标记超 trait”一个来源；
@@ -100,7 +100,7 @@ pub trait Boxable: Owned {}
 
 ### 3.2 类型构造结构归纳表（单一语义真值）
 
-下表与 [`compiler/src/verify/predicates.ts`](../../../../compiler/src/verify/predicates.ts) 的 `isView` 判定共用同一结构递归，不建平行判定：
+下表与 [`compiler/src/verify/predicates.ts`](../../../../../compiler/src/verify/predicates.ts) 的 `isView` 判定共用同一结构递归，不建平行判定：
 
 | 类型构造 $\tau$ | 满足 `Owned`（$\lnot\text{IsView}(\tau)$）？ | 满足 `Boxable`（$\lnot\text{IsView}(\tau) \land \lnot\text{IsRefCtor}(\tau) \land \lnot\text{IsNullable}(\tau)$）？ | 理由 / 依据 |
 | :--- | :---: | :---: | :--- |
@@ -128,7 +128,7 @@ pub trait Boxable: Owned {}
 | 关联类型投影 `T.Item` | 仅当 trait 中 `type Item: Owned`（或具体实参归一后满足） | 仅当 trait 中 `type Item: Boxable`（或具体实参归一后满足） | 复用 `D222` 关联类型约束检查 |
 | 类型别名 `type A = ...` | 展开后按目标类型判定（别名体定义处豁免，见 §3.4 #4） | 展开后按目标类型判定（别名体定义处豁免，见 §3.4 #4） | 保护 `pub type V<T> = Vec<T>` 等既有泛型别名 |
 
-> 其余未单独列举的类型构造均按 [`compiler/src/verify/predicates.ts`](../../../../compiler/src/verify/predicates.ts) 的 `isView`、`isRefCtor`、`isNullable` 判定规则统一归纳。
+> 其余未单独列举的类型构造均按 [`compiler/src/verify/predicates.ts`](../../../../../compiler/src/verify/predicates.ts) 的 `isView`、`isRefCtor`、`isNullable` 判定规则统一归纳。
 
 ### 3.3 内建标记特征间的蕴含关系与 `G-32` 规范矛盾隔离（回应评审 M1）
 
@@ -136,7 +136,7 @@ pub trait Boxable: Owned {}
 - **`Send`、`Sync`、`SharedValue`**：在现行规范（`core/02 §1`、`next/02 §5.1`）与现行编译器 `predicates.ts` `paramAnswer("isView")` 中**完全一致**——三者均从定义上排除了视图（但不蕴含 `Boxable`，因为 `heap i64` 满足 `Send`、`String?` 满足 `Send`、`gc T` 满足 `SharedValue`，均不可直接再套 `heap`）。**§8 Q1-A 仅覆盖 `Send: Owned`、`Sync: Owned`、`SharedValue: Owned`**（经 `bound_alias.ts` 唯一入口自动闭合，且随本单同批修复 **`D231`** 使调用点真正可用）；
 - **`TrivialCopy` 暂不纳入 Q1-A（先解规范矛盾 `G-32`）**：
   - 独立评审检出一条现行跨卷矛盾：`core/02 §1` 第 32 行规定“视图与四特征正交（不属于 `TrivialCopy`）”，而 `core/03 §3.3` 第 131 行（`D10` / `P-25`）写着“纯视图 `[]T` / `str`……都是 `TrivialCopy`”；编译器行为亦分裂（`r01` 中 `str` 满足不了 `T: TrivialCopy` 报 `E0515`，但 `predicates.ts` `paramAnswer` 注释明确不让 `TrivialCopy` 排除视图）；
-  - 遵循 `AGENTS.md` 铁律 1，本提案不自行择一，已将该矛盾登记为 B 级规范缺陷 **[`G-32`](../../../ledger/spec_gap_ledger.md)**（状态：`待裁定`），呈报用户裁定：若用户裁定 `core/02` 为准（视图不属于 `TrivialCopy`），可同步将 `TrivialCopy: Owned` 加入 `marker.jni`；若裁定 `core/03` 为准，则 `TrivialCopy` 不得蕴含 `Owned`。
+  - 遵循 `AGENTS.md` 铁律 1，本提案不自行择一，已将该矛盾登记为 B 级规范缺陷 **[`G-32`](../../../../ledger/spec_gap_ledger.md)**（状态：`待裁定`），呈报用户裁定：若用户裁定 `core/02` 为准（视图不属于 `TrivialCopy`），可同步将 `TrivialCopy: Owned` 加入 `marker.jni`；若裁定 `core/03` 为准，则 `TrivialCopy` 不得蕴含 `Owned`。
 
 ### 3.4 规则落点、泛型别名豁免与诊断码统一
 
@@ -201,7 +201,7 @@ pub trait Boxable: Owned {}
 
 ## 4. 正反例表（现状实测 vs 落地后期望）
 
-现状均实测于 `develop`（`16ab9c22` / `a6591e58`），起草探针见 [`p33_owned_boxable_probes/results.txt`](../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，评审与复核补充探针见 [`p33_review_probes/results.txt`](../../../tests/2026-11-22_p33_review_probes/results.txt)。
+现状均实测于 `develop`（`16ab9c22` / `a6591e58`），起草探针见 [`p33_owned_boxable_probes/results.txt`](../../../../tests/2026-11-22_p33_owned_boxable_probes/results.txt)，评审与复核补充探针见 [`p33_review_probes/results.txt`](../../../../tests/2026-11-22_p33_review_probes/results.txt)。
 
 | # | 探针 / 场景 | 代码摘要 | 现状（实测） | 落地后期望（检查器 / `jrt`） |
 | :-: | :--- | :--- | :--- | :--- |
@@ -245,7 +245,7 @@ pub trait Boxable: Owned {}
   - **§1.2（第 77 行）**：补入 `Owned` 与 `Boxable` 标记特征及归纳表，同步更新第 77 行超 trait 边界表述；
   - **§3.1 第 4 条（第 409 行）**：对齐 `fn boxed<T: Boxable>` 示例，删除“派生事实进入蓝图摘要”，写明定义处 `Boxable` 与层 2 实例化后复查的分工；
   - **§4.1 第 4 条（第 521 行）**：将“容器/引用内层视图与引用构造器直接嵌套”移出“推迟到实例化后检查”名单；明确保留 `T?` 外层、`ArenaStorable`、`TreeOnly`、`DomainBound`、`E0213`、`typeid<T>` 在两阶段名单内；
-- **`docs/design/specs/proposal/builtin_traits_operators_and_preparsed_ast_proposal.md` 附录 C.3 `#18`**：拍板后在 `#18` 旁加注“对 `#18` 加内建自动标记例外（`P-33` Q7-B′，用户 2026-11-22 同意方向，随 `P-33` 拍板生效）”；
+- **`docs/design/archive/v0.2-working-specs/proposals/builtin_traits_operators_and_preparsed_ast_proposal.md` 附录 C.3 `#18`**：拍板后在 `#18` 旁加注“对 `#18` 加内建自动标记例外（`P-33` Q7-B′，用户 2026-11-22 同意方向，随 `P-33` 拍板生效）”；
 - **`docs/design/specs/core/02_ownership_and_borrowing.md` §1 第 28 行**：更新泛型形参描述，引用 `Owned`/`Boxable` 标记约束，并将“实例化后复检”对齐到 `next/01 §4.1` 第 4 条新口径（`core/02 §1` 第 32 行与 `core/03 §3.3` 第 131 行冲突另由 `G-32` 裁定同步处理）；
 - **`docs/design/specs/core/01_types.md` §8**、**`core/03 §1.3`**、**`core/04 §5.1`**（移除引用构造器派生约束事实进 `.jnsum` 条目）；
 - **`docs/design/specs/next/08_diagnostics_registry.md`**：更新 `E0515`、`E0305`、`E0513`；若 Q5-A 拍板，在 `E0343` 中**新增独立分句**明确“自动标记特征（`AUTO_MARKER_TRAITS`）无方法表，不可作 `dyn` 特征对象”（详见 §8 Q5 厘清说明），运行 `diag-sync`。
@@ -280,7 +280,7 @@ pub trait Boxable: Owned {}
   - **约束别名组合语料**（C.6 #2）：`type Key = Owned + Eq + Hash`、`type RepOwned = Rep + Owned`；
   - **`D231` 同批修复语料**（C.6 #3）：`Send` / `Sync` / `SharedValue` / `UniqueMove` 的正反例，覆盖具体类型、类型形参约束闭包、类型集逐候选；
   - **Q5-A 语料**（若拍板）：`dyn Owned` / `dyn Boxable` / `dyn Send` 报 `E0343`（对照 `dyn Eq` / `dyn Sh` 合法）；
-- **台账处置（[`docs/ledger/compiler.md`](../../../ledger/compiler.md)）**：
+- **台账处置（[`docs/ledger/compiler.md`](../../../../ledger/compiler.md)）**：
   - **关闭 `D125`**（由 `P-33` 废除引用构造器隐式派生事实）；
   - **关闭 `D128`**（**明确记录：由 `P-33` 取代 2026-11-16 用户对 `D128` 的裁定 A**，改为定义处要求 `T: Boxable`）；
   - **同批关闭 `D231`**（`Send`/`Sync`/`SharedValue`/`UniqueMove` 在 `satisfiesTrait` 中补齐结构归纳分支）；
@@ -298,7 +298,7 @@ pub trait Boxable: Owned {}
 
 ---
 
-## 7. 回测清单反查（[`regression_catalog.md`](../tests/regression_catalog.md) §2）
+## 7. 回测清单反查（[`regression_catalog.md`](../../../specs/tests/regression_catalog.md) §2）
 
 | 触及规范位置 | 须回测公理 | 须回测套件 |
 | :--- | :--- | :--- |
@@ -316,7 +316,7 @@ pub trait Boxable: Owned {}
 
 | # | 问题 | 候选方案 | 推荐 |
 | :-: | :--- | :--- | :---: |
-| **G-32** *(前置规范矛盾)* | **`core/02 §1` 第 32 行（视图不属于 `TrivialCopy`）vs `core/03 §3.3` 第 131 行（纯视图 `[]T`/`str` 是 `TrivialCopy`）以哪条为准？**（见 [`spec_gap_ledger.md`](../../../ledger/spec_gap_ledger.md) `G-32`） | **A（推荐，对齐现行编译器 `r01`）**：以 `core/02 §1` 为准（视图与四特征正交，不属于 `TrivialCopy`，回改 `core/03 §3.3` 第 131 行表述；随之可将 `TrivialCopy: Owned` 并入 Q1-A）。<br>**B**：以 `core/03 §3.3` 为准（纯视图属于 `TrivialCopy`，改编译器放行 `r01`，且 `TrivialCopy` 不得蕴含 `Owned`）。 | **A** |
+| **G-32** *(前置规范矛盾)* | **`core/02 §1` 第 32 行（视图不属于 `TrivialCopy`）vs `core/03 §3.3` 第 131 行（纯视图 `[]T`/`str` 是 `TrivialCopy`）以哪条为准？**（见 [`spec_gap_ledger.md`](../../../../ledger/spec_gap_ledger.md) `G-32`） | **A（推荐，对齐现行编译器 `r01`）**：以 `core/02 §1` 为准（视图与四特征正交，不属于 `TrivialCopy`，回改 `core/03 §3.3` 第 131 行表述；随之可将 `TrivialCopy: Owned` 并入 Q1-A）。<br>**B**：以 `core/03 §3.3` 为准（纯视图属于 `TrivialCopy`，改编译器放行 `r01`，且 `TrivialCopy` 不得蕴含 `Owned`）。 | **A** |
 | **Q1** | **`Send` / `Sync` / `SharedValue` 是否自动蕴含 `Owned`？**（`TrivialCopy` 依 `G-32` 裁定同步决定；调用点由同批修复的 `D231` 打通） | **A（推荐）**：在 `library/builtin/marker.jni` 中为 `Send`、`Sync`、`SharedValue` 声明 `: Owned` 超 trait（经 `bound_alias.ts` 唯一入口自动闭合，与 `predicates.ts` 现有 `paramAnswer("isView")` 完全一致；若 `G-32` 取 A 则同批加上 `TrivialCopy: Owned`）。<br>**B**：不设超 trait，仅保留 `Boxable: Owned`。 | **A** |
 | **Q2** | **具体类型写成 `Vec<str>` / `SlotBuf<str>`（无泛型形参）时报什么码？** | **A（推荐）**：保留 `E0203_VIEW_STRUCT_ESCAPE`（与 `heap str` 对称，零改动既有 `E0203` 语料与 `E27`/`E28`）；去重落点定在 `checkGenericTypeArgs`（对内建容器的具体视图实参抑制 `E0515`，由 `checkViewContainer` 单一产出 `E0203`，零双报）。<br>**B**：`Vec<str>` 统一改为报 `E0515`，同步迁移既有 `E0203` 语料与矩阵预期。 | **A** |
 | **Q3** | **`shared(mode) T`（`v0.4` 延迟特性）允许 `T?`（锁保护可空槽），如何与 `Boxable` 衔接？** | **A（推荐）**：本提案锁定 `Boxable` 服务 `heap` / `handle(own)` / `handle` / `borrow` / `gc` / `arena` 六族；`shared(mode) T` 继续受 `E0109` 门禁保护，待 `v0.4` 放开时单独按 `Send`/`Sync` + 非引用构造器校验（保留 `shared(mutex) i64?` 表达力）。<br>**B**：同步禁止 `shared(mode) T?`，全引用构造器统一要求 `Boxable`。 | **A** |
@@ -337,8 +337,8 @@ pub trait Boxable: Owned {}
 
 ### 9.1 动机
 
-1. **现状：`ArenaStorable` 只是编译器内部谓词，签名里写不出来。** 规范定义在 [next/04 §6.2](../next/04_arena.md) 末段（结构归纳），编译器实现在 `compiler/src/verify/predicates.ts` 的 `arenaStorable`；`library/builtin/marker.jni` 没有这个名字。实测 `fn f<T: ArenaStorable>(x: T)` 报 `E0347_UNDECLARED_NAME`。
-2. **泛型里依赖“实例化后复查”，而这套机制还有缺口。** [next/01 §4.1](../next/01_traits_and_generics.md) 第 4 条把 `ArenaStorable` 列为两阶段谓词：泛型定义处遇到无约束形参，`paramAnswer("arenaStorable")` 答“推迟”（只有约束含 `SharedValue` 时答“否”），留到实例化后检查。函数体内的实例化后复查正是 P-33 层 2 留给 `D127` 的部分，至今未实现。`S2.3-1` 放开 Arena 门禁后，泛型函数体里把 `T` 分配进 Arena 的写法会漏检。
+1. **现状：`ArenaStorable` 只是编译器内部谓词，签名里写不出来。** 规范定义在 [next/04 §6.2](../specs/next/04_arena.md) 末段（结构归纳），编译器实现在 `compiler/src/verify/predicates.ts` 的 `arenaStorable`；`library/builtin/marker.jni` 没有这个名字。实测 `fn f<T: ArenaStorable>(x: T)` 报 `E0347_UNDECLARED_NAME`。
+2. **泛型里依赖“实例化后复查”，而这套机制还有缺口。** [next/01 §4.1](../specs/next/01_traits_and_generics.md) 第 4 条把 `ArenaStorable` 列为两阶段谓词：泛型定义处遇到无约束形参，`paramAnswer("arenaStorable")` 答“推迟”（只有约束含 `SharedValue` 时答“否”），留到实例化后检查。函数体内的实例化后复查正是 P-33 层 2 留给 `D127` 的部分，至今未实现。`S2.3-1` 放开 Arena 门禁后，泛型函数体里把 `T` 分配进 Arena 的写法会漏检。
 3. **漏检的后果是 L0 问题。** Arena 整块释放、不逐个析构（next/04 §2）。不满足 `ArenaStorable` 的值（`String`、`Vec<U>`、`heap U`、主柄 `handle(own) U`、强 `gc U` 等）进了 Arena，会泄漏所拥有的资源，或在域销毁后留下悬空的 `gc` 引用。
 4. **与 P-33 同一思路。** `NonView` / `Boxable` 把“能否装进容器 / 引用构造器”写成签名约束、在定义处检查；`ArenaStorable` 是同一类问题，照搬即可。
 
@@ -455,7 +455,7 @@ pub trait ArenaStorable: TrivialCopy {}
 
 ## 附录 A：独立评审（`claude-acceptance`，2026-11-22）
 
-对象：`v1`（提交 `a6591e58`）。实测编译器为 `a6591e58`，与提案基线 `16ab9c22` 的编译器相同。评审探针与输出见 [`docs/tests/2026-11-22_p33_review_probes/`](../../../tests/2026-11-22_p33_review_probes/results.txt)。
+对象：`v1`（提交 `a6591e58`）。实测编译器为 `a6591e58`，与提案基线 `16ab9c22` 的编译器相同。评审探针与输出见 [`docs/tests/2026-11-22_p33_review_probes/`](../../../../tests/2026-11-22_p33_review_probes/results.txt)。
 
 ### A.1 复测与核对
 
@@ -560,7 +560,7 @@ pub trait ArenaStorable: TrivialCopy {}
 | :--- | :---: | :--- | :--- |
 | **B1**（`T?` 无约束承接、`E0305-N3/N12-N14`、`r06`、`mem.take`） | Blocker | 采纳 **方案 (b)**：`T?` 不要求标记特征（零改动保活 `mem.take`、`W0304-P6`、`E0345-P42/P44`）；`E0305` 明确留用覆盖**两类**（无约束泛型别名展开 + 泛型外层 `T?` 实例化违例）；函数体内 `r06` 归入收窄后继续开放的 `D127` | §1.2 分层表、§2 宽口径清单、§3.4 第 3 条、§3.5 层 2 边界、§4 表 #17/#19、§5.3、§8 前置确认 |
 | **B2**（`next/01 §4.1` 第 4 条两阶段谓词、`r12` `H<G>` `TreeOnly`、`D127` 关闭口径） | Blocker | 采纳 **方案 1（诚实收窄为两层模型）**：层 1（`P-33` 闭环视图存储与引用构造器直接内层，关闭 `D125`/`D128`）；层 2（`T?` 外层、`TreeOnly` `r12`、`ArenaStorable`、`DomainBound`、`E0213`、`typeid<T>` 保留在两阶段模型，**`D127` 收窄继续开放不关闭**）；删去“纯 `.jni` 100% 验真全部谓词”与“`S2.3 ArenaStorable` 无缝并入”（改为后续待办）；补列 `next/01 §4.1` 第 4 条触点 | 卷首、§1.2、§2 表、§3.4 第 3 条、§3.5、§4 表 #19、§5.1、§5.3、§8 |
-| **M1**（`TrivialCopy` 与 `IsView` 跨卷矛盾） | Major | 按铁律 1 在 [`docs/ledger/spec_gap_ledger.md`](../../../ledger/spec_gap_ledger.md) 登记 B 级规范缺陷 **`G-32`**（`core/02 §1` 第 32 行 vs `core/03 §3.3` 第 131 行，状态 `待裁定`）；**Q1-A 移除 `TrivialCopy`**，仅覆盖与 `paramAnswer("isView")` 一致的 `Send` / `Sync` / `SharedValue` | 卷首、§3.2、§3.3、§5.1、§8 `G-32` & Q1、`spec_gap_ledger.md` |
+| **M1**（`TrivialCopy` 与 `IsView` 跨卷矛盾） | Major | 按铁律 1 在 [`docs/ledger/spec_gap_ledger.md`](../../../../ledger/spec_gap_ledger.md) 登记 B 级规范缺陷 **`G-32`**（`core/02 §1` 第 32 行 vs `core/03 §3.3` 第 131 行，状态 `待裁定`）；**Q1-A 移除 `TrivialCopy`**，仅覆盖与 `paramAnswer("isView")` 一致的 `Send` / `Sync` / `SharedValue` | 卷首、§3.2、§3.3、§5.1、§8 `G-32` & Q1、`spec_gap_ledger.md` |
 | **M2**（用户 `trait` `Self` 无法写超 trait，`r08`） | Major | 新增 **Q7**（推荐 **Q7-A**：严守 `P-31 #18`，`Vec<Self>`/`heap Self` 定义处放行并转为 `impl` 侧义务，`<T: Tr>` 继承；备选 Q7-B 局部放宽内建标记作用户超 trait）；补列 `next/01 §1.1` / `P-31 #18` 触点 | §3.2 `Self` 行、§3.5 路径 4、§4 表 #15、§5.1、§8 Q7 |
 | **M3**（宽口径存量影响与泛型类型别名豁免规则） | Major | 补明**泛型类型别名体豁免定义处 `Owned`/`Boxable` 约束检查**（`walkTypes` 跳过 `TypeAliasDecl` 右侧模板体，展开点全检；别名无 `<T: Bound>` 语法）；重做 §2 宽口径五类影响表（5 处改写 + 9 处 `T?` 零改 + 18 处别名零改 + `std`/`seed_10` 零改） | §2 影响表、§3.2 别名行、§3.4 第 4 条、§3.5 路径 5、§4 表 #16、§5.2、§5.3 |
 | **M4**（内建条件 `impl` 漏列 + “签名良构蕴含约束”） | Major | 补全 `vec.jni`（`Default`/`Clone`）、`slots.jni`（`SlotPut` 的 `Eq`/`Hash`/`Clone`）、`domains.jni`（`WeakHandle` 的 `Eq`/`Default`/`Clone`）全部条件 `impl` 触点；新增 **Q6** 讨论是否采纳“签名良构蕴含约束”（推荐 A 先严后松） | §3.4 第 1 条、§5.1、§8 Q6 |
@@ -577,7 +577,7 @@ pub trait ArenaStorable: TrivialCopy {}
 
 ## 附录 C：`v2` 定点复核（`claude-acceptance`，2026-11-22）
 
-对象：`v2`（提交 `10628e70`）。编译器与 `a6591e58` 相同。新增 4 个复核探针 `v01`～`v04`，与附录 A 探针放在同一目录（[`results.txt`](../../../tests/2026-11-22_p33_review_probes/results.txt) 末尾“定点复核增补”）。
+对象：`v2`（提交 `10628e70`）。编译器与 `a6591e58` 相同。新增 4 个复核探针 `v01`～`v04`，与附录 A 探针放在同一目录（[`results.txt`](../../../../tests/2026-11-22_p33_review_probes/results.txt) 末尾“定点复核增补”）。
 
 ### C.1 逐项核对
 
@@ -655,7 +655,7 @@ pub trait ArenaStorable: TrivialCopy {}
 
 ### C.6 复核后补充（与用户讨论后，2026-11-22）
 
-复核后与用户讨论 Q7，又做了一组对照探针（[`results.txt`](../../../tests/2026-11-22_p33_review_probes/results.txt) 末尾“复核补充探针”，`w01`～`w10`）。共三件事，修订时与 C.2、C.3 一并处理。
+复核后与用户讨论 Q7，又做了一组对照探针（[`results.txt`](../../../../tests/2026-11-22_p33_review_probes/results.txt) 末尾“复核补充探针”，`w01`～`w10`）。共三件事，修订时与 C.2、C.3 一并处理。
 
 **1. Q7 改推荐 Q7-B′：用户 trait 的超 trait 子句只允许写内建自动标记（用户 2026-11-22 同意此推荐方向，正式拍板随整案）。**
 
@@ -689,7 +689,7 @@ pub trait ArenaStorable: TrivialCopy {}
   - `E0515` 的修复提示在缺 `Owned` / `Boxable` 时，点名可加的约束，并提示可用约束别名组合。
 - 定位：采纳 Q7-B′ 后，“trait 声明处约束 `Self`”的主路径是超 trait。约束别名用于减少调用方的组合约束样板（如 `HashMap` 键的 `Owned + Eq + Hash`）。它的局限在 §4 或 §8 写明：别名不能带泛型形参（P-32 #4A），帮不了 trait 默认方法体。
 
-**3. `D231`：`Send` / `Sync` / `SharedValue` / `UniqueMove` 约束现在无法被任何类型满足（已登记台账 [`D231`](../../../ledger/compiler.md)，Major）。**
+**3. `D231`：`Send` / `Sync` / `SharedValue` / `UniqueMove` 约束现在无法被任何类型满足（已登记台账 [`D231`](../../../../ledger/compiler.md)，Major）。**
 
 - 实测：`T: Send` 配 `i64`（`w03`）、配纯标量结构体（`w04`）都报 `E0515`；`T: Sync` 配 `i64`（`w08`）、`T: SharedValue` 配 `String`（`w09`）、`T: UniqueMove` 配 `Vec<i64>`（`w10`）同样报错。对照 `T: TrivialCopy` 配 `i64` 零诊断（`w05`）。
 - 原因：`decl_check/bounds.ts` 的 `satisfiesTrait` 只给 `TrivialCopy` 设了内建分支（第 290 行起），其余自动标记走“查找 `impl`”路径。自动标记禁止手写 `impl`，所以永远不满足。
@@ -709,7 +709,7 @@ pub trait ArenaStorable: TrivialCopy {}
 
 | 复核项 | 级别 | 处置方案 | `v3` 落点 |
 | :--- | :---: | :--- | :--- |
-| **C.2 N1**（`handle?` / `dyn?` 实测漏报、`arena?` 归 `S2.3`、统一码口径） | Major | ① 按实测改写层 2 口径：现状仅拦签名/字段位 `borrow?`（`E0305-N3/N12-N14`），`handle?`（`v01`）与 `dyn?`（`v02`）现状零诊断漏报，`arena?` 改为“随 `S2.3` 定”；② 在 [`docs/ledger/compiler.md`](../../../ledger/compiler.md) 新登记 **`D232`**（记录 `v01`/`v02` 漏报，明确**不随 `P-33` 关闭**）；③ 将“实例化后才出现的 `handle?`/`dyn?` 报何码”并入 **Q4**（推荐 A1 统一 `E0305` 收口） | 卷首、§1.2、§3.4 #3、§3.5 层 2、§4 #19、§5.3、§8 Q4、`compiler.md` `D232` |
+| **C.2 N1**（`handle?` / `dyn?` 实测漏报、`arena?` 归 `S2.3`、统一码口径） | Major | ① 按实测改写层 2 口径：现状仅拦签名/字段位 `borrow?`（`E0305-N3/N12-N14`），`handle?`（`v01`）与 `dyn?`（`v02`）现状零诊断漏报，`arena?` 改为“随 `S2.3` 定”；② 在 [`docs/ledger/compiler.md`](../../../../ledger/compiler.md) 新登记 **`D232`**（记录 `v01`/`v02` 漏报，明确**不随 `P-33` 关闭**）；③ 将“实例化后才出现的 `handle?`/`dyn?` 报何码”并入 **Q4**（推荐 A1 统一 `E0305` 收口） | 卷首、§1.2、§3.4 #3、§3.5 层 2、§4 #19、§5.3、§8 Q4、`compiler.md` `D232` |
 | **C.2 N2 + C.6 #1**（删 Q7-A、改推荐 **Q7-B′**、Q6+Q7 联动、补齐全部触点） | Major | 删除原隐式方案 Q7-A；Q7 改推荐 **Q7-B′**（用户 `trait` 超 trait 只允许内建自动标记，推荐先开 `Owned`/`Boxable`，`:` 右侧出现用户 trait / `Eq` / 约束别名照旧 `E0105`，用户 2026-11-22 已同意方向），保留 **Q7-C** 作备选；说明 **Q6-A + Q7-B′** 的显式一致性；补全 `core_decl/index.ts:346`、`bound_alias.ts` & `E40` 守卫、`decl_rules.ts` `impl` 检查、`next/00 TraitDecl`、`next/01 §1.1.1/#55` & `§1.2/#77`、`P-31` 附录 C.3 `#18` 触点及正反例语料 | §2 表、§3.1、§3.2 `Self` 行、§3.5 路径 4、§4 #15、§5.1–§5.3、§6、§8 Q6 & Q7 |
 | **C.6 #2**（约束别名补充写法与局限） | 补充 | `next/01 §1.1.1` 第 3 条（第 59 行）内建标记成员补 `Owned`/`Boxable`；`E0515` 缺失提示补充约束别名组合建议；§5.3 补 `type Key = Owned + Eq + Hash` / `type RepOwned = Rep + Owned` 语料；§4 #18 与 §8 写明约束别名受 `P-32 #4A` 限制不替代 trait 默认体约束 | §2、§3.4 #2、§4 #18、§5.1–§5.3、§8 Q6/Q7 |
 | **C.6 #3**（`D231` 同批修复） | 补充 | 将 **`D231`**（`Send`/`Sync`/`SharedValue`/`UniqueMove` 在 `satisfiesTrait` 中恒不满足）列为 `P-33` 实施单**同批修复项**（直接复用 `predicates.ts` `send`/`sync` 与所有权分类，不建平行判定）；改写 §4 #4 说明定义处 + 调用点全打通；§5.3 补齐四项标记正反例语料与关闭台账 | 卷首、§1.1 #2、§1.2、§3.3、§4 #4、§5.2、§5.3、§6、§8 前置确认 & Q1 |
@@ -787,7 +787,7 @@ pub trait ArenaStorable: TrivialCopy {}
 ## 附录 G：§9 独立评审（`agy-code`，2026-11-23）
 
 - **评审对象**：§9 增补《`ArenaStorable` 标记特征》（提交 `99fe73f1`，作者 `claude-acceptance`；按 `spec_change_sop.md` §3 第 2 步由作者之外的 Agent 完成独立评审）。
-- **核对基线**：`develop` = `99fe73f1`；对照已确认整节合入 `S2.3-0` 的 [`P-07` §3.3](./compile_time_spin_and_syntax_tail_proposal.md)（附录 J）、[`T-20261122-s2-3-0-arena-spec`](../../../handoff/T-20261122-s2-3-0-arena-spec.md)、[`next/00`](../next/00_syntax_and_control_flow.md) / [`next/01`](../next/01_traits_and_generics.md) / [`next/04`](../next/04_arena.md) / [`next/08`](../next/08_diagnostics_registry.md) / [`next/10`](../next/10_builtins_registry.md)，以及编译器实现（[`library/builtin/marker.jni`](../../../../library/builtin/marker.jni)、[`predicates.ts`](../../../../compiler/src/verify/predicates.ts)、[`bound_alias.ts`](../../../../compiler/src/verify/bound_alias.ts)、[`bounds.ts`](../../../../compiler/src/verify/decl_check/bounds.ts)、[`type_utils.ts`](../../../../compiler/src/verify/decl_check/type_utils.ts)、[`check.ts`](../../../../compiler/src/verify/decl_check/check.ts)、[`codes.ts`](../../../../compiler/src/verify/decl_check/codes.ts)、[`ownership_checker.ts`](../../../../compiler/src/verify/ownership_checker.ts)、[`core_decl/index.ts`](../../../../compiler/src/syntax/core_decl/index.ts)）。
+- **核对基线**：`develop` = `99fe73f1`；对照已确认整节合入 `S2.3-0` 的 [`P-07` §3.3](./compile_time_spin_and_syntax_tail_proposal.md)（附录 J）、[`T-20261122-s2-3-0-arena-spec`](../../../../handoff/T-20261122-s2-3-0-arena-spec.md)、[`next/00`](../specs/next/00_syntax_and_control_flow.md) / [`next/01`](../specs/next/01_traits_and_generics.md) / [`next/04`](../specs/next/04_arena.md) / [`next/08`](../specs/next/08_diagnostics_registry.md) / [`next/10`](../specs/next/10_builtins_registry.md)，以及编译器实现（[`library/builtin/marker.jni`](../../../../../library/builtin/marker.jni)、[`predicates.ts`](../../../../../compiler/src/verify/predicates.ts)、[`bound_alias.ts`](../../../../../compiler/src/verify/bound_alias.ts)、[`bounds.ts`](../../../../../compiler/src/verify/decl_check/bounds.ts)、[`type_utils.ts`](../../../../../compiler/src/verify/decl_check/type_utils.ts)、[`check.ts`](../../../../../compiler/src/verify/decl_check/check.ts)、[`codes.ts`](../../../../../compiler/src/verify/decl_check/codes.ts)、[`ownership_checker.ts`](../../../../../compiler/src/verify/ownership_checker.ts)、[`core_decl/index.ts`](../../../../../compiler/src/syntax/core_decl/index.ts)）。
 - **结论**：**方向完全认可，但现稿须修订后再拍板（2 Blocker / 3 Major / 3 Minor）**。把 `ArenaStorable` 做成内建自动标记特征并在泛型定义处闭环检查，与 `P-33`（`NonView`/`Boxable`）同一套基础设施、纯 `.jni` 跨模块自足，可绕开 `D127` 函数体实例化复查缺口封堵 L0 风险；但现稿未对齐已拍板裁撤冻结 `Vec` 的 `P-07 §3.3.3`，由此连带遗漏 `: TrivialCopy` 超 trait，并存在触点与示例错误。
 
 ### G.1 Blocker（拍板前必改）
@@ -818,12 +818,12 @@ pub trait ArenaStorable: TrivialCopy {}
 2. **M2：§9.6 正反例表第 2 项与 §9.2 自身规则矛盾**
    - §9.6 #2 写“补齐 `<T: Boxable + ArenaStorable>` 后，以 `i64`、**弱柄**、`struct { a: i64, b: arena U }` 调用 → 零诊断”。
    - 弱柄 `handle U` 是引用构造器，**不满足 `Boxable`**（§9.2 已明言），传给 `<T: Boxable + ArenaStorable>` 必须报 `E0515`；弱柄仅能传给只要求 `<T: ArenaStorable>` 的切片 API（如 `alloc_slice_fill` / `arena []T`），或经具名 `struct` 包装后再传 `arena T`。
-   - 同时 Jenny 无匿名 `struct { ... }` 类型，示例应改写为具名 `struct`（[`lessons.md`](../../../rules/lessons.md) 第 9 条）。
+   - 同时 Jenny 无匿名 `struct { ... }` 类型，示例应改写为具名 `struct`（[`lessons.md`](../../../../rules/lessons.md) 第 9 条）。
 
 3. **M3：§9.7 落地触点清单漏列 6 处必改文件或点名不准**
-   - 解析器白名单（若 A4 选 A）：[`compiler/src/syntax/core_decl/index.ts`](../../../../compiler/src/syntax/core_decl/index.ts) 的 `USER_ALLOWED_SUPERTRAIT_MARKERS` 与 `E0105` 提示文案；
+   - 解析器白名单（若 A4 选 A）：[`compiler/src/syntax/core_decl/index.ts`](../../../../../compiler/src/syntax/core_decl/index.ts) 的 `USER_ALLOWED_SUPERTRAIT_MARKERS` 与 `E0105` 提示文案；
    - 检查器：`bounds.ts` 应加分支的是 **`evalAutoMarker`**（`satisfiesTrait` 已由 `AUTO_MARKER_TRAITS` 自动分发）；另漏列 `bounds.ts` 的 `autoMarkerFailMsg` / `inGenericAliasBody` / `checkRefCtorInnerBoxable`、`check.ts` 的 `new arena` 入口、`codes.ts` 中 `E0343` / `E0513` / `E0515` 的 `FIX` 文案；
-   - 规范卷：漏列 [`next/00`](../next/00_syntax_and_control_flow.md) §1.7.1 第 3 条、[`next/01`](../next/01_traits_and_generics.md) §1.1.1、[`next/08`](../next/08_diagnostics_registry.md) 的 `E0343` / `E0513`（7 项扩为 8 项）、[`next/10`](../next/10_builtins_registry.md)（标记清单与 `BumpArena` 方法签名），以及 `P-31 附录 C.3 #18` 注记（若 A4 选 A）。
+   - 规范卷：漏列 [`next/00`](../specs/next/00_syntax_and_control_flow.md) §1.7.1 第 3 条、[`next/01`](../specs/next/01_traits_and_generics.md) §1.1.1、[`next/08`](../specs/next/08_diagnostics_registry.md) 的 `E0343` / `E0513`（7 项扩为 8 项）、[`next/10`](../specs/next/10_builtins_registry.md)（标记清单与 `BumpArena` 方法签名），以及 `P-31 附录 C.3 #18` 注记（若 A4 选 A）。
 
 ### G.3 Minor（建议一并补齐）
 
@@ -881,4 +881,4 @@ pub trait ArenaStorable: TrivialCopy {}
 | **A2** | `arena T` 的内层要求 | **A**：`Boxable + ArenaStorable` 分别检查，同一位置双缺时合并报一条 `E0515`（提示补 `<T: Boxable + ArenaStorable>`，可用约束别名）；`arena []T` 豁免 `Boxable` 仅查元素 `ArenaStorable` |
 | **A3** | 诊断码口径 | **A**：泛型缺约束与泛型实参不满足报 `E0515`；具体类型（含 `BumpArena` 泛型方法的具体实参）维持 `E0327`，按 §9.3 四条口径执行去重、`E0304` 优先与泛型别名展开报码 |
 | **A4** | `P-33 Q7-B′` 用户 trait 超 trait 白名单是否加入 `ArenaStorable` | **A**：加入白名单（`USER_ALLOWED_SUPERTRAIT_MARKERS` 扩为 `NonView` / `Boxable` / `ArenaStorable`），允许 `trait Node: ArenaStorable` |
-| **A5** | 实施时机 | **A**：规范卷、真值源、生成物、解析器/检查器与语料整体随 `S2.3-1` 同批切换；保持 [`T-20261122-s2-3-0-arena-spec`](../../../handoff/T-20261122-s2-3-0-arena-spec.md) 交接单不动 |
+| **A5** | 实施时机 | **A**：规范卷、真值源、生成物、解析器/检查器与语料整体随 `S2.3-1` 同批切换；保持 [`T-20261122-s2-3-0-arena-spec`](../../../../handoff/T-20261122-s2-3-0-arena-spec.md) 交接单不动 |

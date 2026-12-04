@@ -42,8 +42,8 @@ fn via_gt<T: Gt>(t: T) -> T.Item { return t.get() }
 
 ## 必读
 
-- [core/03](../design/specs/core/03_views_and_origin.md)：§1.1（`IsView`）、§2、§3.3、§3.3a（K1-I0）、§3.4、§3.6（两层摘要与调用点选用表，尤其“未被覆盖的 trait 默认方法”一行）、§3.7；
-- [next/01](../design/specs/next/01_traits_and_generics.md) §1.1（默认实现与关联类型投影 `T.Item`）；
+- [core/03](../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)：§1.1（`IsView`）、§2、§3.3、§3.3a（K1-I0）、§3.4、§3.6（两层摘要与调用点选用表，尤其“未被覆盖的 trait 默认方法”一行）、§3.7；
+- [next/01](../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md) §1.1（默认实现与关联类型投影 `T.Item`）；
 - [D236 交接单](./T-20261123-d236-temp-arg-view-origin.md)“第 0 步核对补充”与[任务日志](../log/tasks/T-20261123-d236-temp-arg-view-origin.md) §2.4、§3（`R5_default_*` 各格）、N6(b)：`flowContractEdges`、`Self` 哨兵与代换、`mapTok("in")` 的 `hasUnknown` 失败关闭守卫都是 `D236` 刚落地的，本单在其上修，不另起一套；
 - 台账 [`D247`、`D248`](../ledger/compiler.md)；[D236 验收报告](../tests/2026-11-24_d236_temp_arg_view_origin_acceptance.md) §4 与[留出探针](../tests/2026-11-24_d236_acceptance_probes/run_probes.mjs)（`H21`～`H29`）；
 - 规则：[实施 SOP](../rules/implementation_sop.md) §4.1、§4.2、§5；[防坑指南](../plan/2026-11-20_compiler_stage_retrospective_and_risk_guide.md)坑 1、坑 5 与 §5.1 五维探针模板。

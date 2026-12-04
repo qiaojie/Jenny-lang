@@ -55,7 +55,7 @@ val x = new heap (a + b)
 **证据**：
 
 - `new stack` 允许一切 `TrivialCopy` 元素，并把结果 Origin 固定为 `{LocalFrame}`：[`new_expression_proposal.md:74-93`](../../plan/archive/new_expression_proposal.md)。
-- `str` / `[]T` 是视图；视图元素容器必须传播元素 Origin 并集：[`core/03_views_and_origin.md:15-35`](../../design/specs/core/03_views_and_origin.md)。
+- `str` / `[]T` 是视图；视图元素容器必须传播元素 Origin 并集：[`core/03_views_and_origin.md:15-35`](../../design/archive/v0.2-working-specs/specs/core/03_views_and_origin.md)。
 - 当前特征分类尚未明确“视图不属于 `TrivialCopy`”，该缺口已在 [`02_concurrency_dry_run.md:153-159`](../../design/specs/tests/02_concurrency_dry_run.md) 登记，不能默认它已经被修复。
 
 若实现把 `str` 当作纯位模式 `TrivialCopy`，则下例中 `xs` 不再溯源到 `s`，`drop s` 不会被视图冻结拦截：
@@ -77,7 +77,7 @@ print(xs[0])
 
 - 提案允许 `self` 作为操作数，只要位于 `own self` 方法内：[`drop_statement_proposal.md:35-46`](../../plan/archive/drop_statement_proposal.md)。
 - `pub fn drop(own self)` 本身正是 `own self` 方法；`drop self` 又会调用用户钩子，形成无限递归。
-- `DropStmt = "drop", Ident` 没有包含 `self`；现行文法把 `self` 与 `Ident` 分开：[`next/00:462-463,562`](../../design/specs/next/00_syntax_and_control_flow.md)。
+- `DropStmt = "drop", Ident` 没有包含 `self`；现行文法把 `self` 与 `Ident` 分开：[`next/00:462-463,562`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)。
 
 ```jenny
 impl Packet {
@@ -96,7 +96,7 @@ impl Packet {
 **证据**：
 
 - `new` 允许 `UniqueMove` 经 `own` 进入新对象：[`new_expression_proposal.md:38-46`](../../plan/archive/new_expression_proposal.md)。
-- `invalidate` 只规定 gen++、槽位入 freelist、物理内存延迟回收：[`drop_statement_proposal.md:62-67`](../../plan/archive/drop_statement_proposal.md)；next/05 同样没有 pointee 析构协议，池销毁协议仍待拍板：[`next/05:108-128,360`](../../design/specs/next/05_handle_and_runtime_borrow.md)。
+- `invalidate` 只规定 gen++、槽位入 freelist、物理内存延迟回收：[`drop_statement_proposal.md:62-67`](../../plan/archive/drop_statement_proposal.md)；next/05 同样没有 pointee 析构协议，池销毁协议仍待拍板：[`next/05:108-128,360`](../../design/archive/v0.2-working-specs/specs/next/05_handle_and_runtime_borrow.md)。
 
 ```jenny
 val p = new heap Packet { id: 1, ttl: 64 }
@@ -126,7 +126,7 @@ fn consume(x: Foo<i64>.Output) -> void {}
 fn consume2(x: std.codec.Foo<i64>.Output) -> void {}
 ```
 
-现行文法以 `TypePath` 末尾泛型加 `BaseType` 的投影后缀表达它：[`next/00:484,494`](../../design/specs/next/00_syntax_and_control_flow.md)；关联类型投影是 next/01 的正式能力，不是偶然语法副产品：[`next/01:15-18`](../../design/specs/next/01_traits_and_generics.md)。
+现行文法以 `TypePath` 末尾泛型加 `BaseType` 的投影后缀表达它：[`next/00:484,494`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)；关联类型投影是 next/01 的正式能力，不是偶然语法副产品：[`next/01:15-18`](../../design/archive/v0.2-working-specs/specs/next/01_traits_and_generics.md)。
 
 **建议修法**：保留“泛型基类型 + 投影”结构，或允许每个类型路径段携带自己的泛型实参；必须加入 `Foo<T>.Output` 与 `m.Foo<T>.Output` 往返测试，不能只测 `T.Output`。
 
@@ -137,7 +137,7 @@ fn consume2(x: std.codec.Foo<i64>.Output) -> void {}
 **证据**：
 
 - `drop x` 对所有拥有的 `NeedsDrop` 栈值可用，并立即令 `σ(x) = Moved`：[`drop_statement_proposal.md:12,22-31,40-41`](../../plan/archive/drop_statement_proposal.md)。
-- `FiberScope` 的出口汇合必须等 `active_count == 0`，且取消/汇合是可挂起的多步过程，父帧局部在汇合前不得析构：[`next/02:61-70,160-185`](../../design/specs/next/02_concurrency_and_fiber.md)。
+- `FiberScope` 的出口汇合必须等 `active_count == 0`，且取消/汇合是可挂起的多步过程，父帧局部在汇合前不得析构：[`next/02:61-70,160-185`](../../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 
 普通 `drop scope` 只有三种可能，均与现行规则不符：隐式挂起破坏显式 `.await`，隐式阻塞破坏并发模型，立即置 Moved 并继续则可能提前释放父帧借用源。
 
@@ -149,9 +149,9 @@ fn consume2(x: std.codec.Foo<i64>.Output) -> void {}
 
 ### 🟠 M1. `new` 缺少一般结果类型规则，旧 `shared.new(own heap T)` 无法机械迁移
 
-提案反复使用“类型头与类型标注同形”，但没有正式写出 `new C v` 的结果类型函数：[`new_expression_proposal.md:9-36`](../../plan/archive/new_expression_proposal.md)。现行只读共享示例消费的是 `heap AppConfig`：[`next/02:240-250`](../../design/specs/next/02_concurrency_and_fiber.md)。
+提案反复使用“类型头与类型标注同形”，但没有正式写出 `new C v` 的结果类型函数：[`new_expression_proposal.md:9-36`](../../plan/archive/new_expression_proposal.md)。现行只读共享示例消费的是 `heap AppConfig`：[`next/02:240-250`](../../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)。
 
-若 `raw: heap AppConfig`，一般规则会得到 `shared heap AppConfig`；旧工厂却返回 `shared AppConfig`。消费式解壳目前只定义在 `own self` 接收者上：[`core/02:74-87`](../../design/specs/core/02_ownership_and_borrowing.md)，不能自动套到 `new`。
+若 `raw: heap AppConfig`，一般规则会得到 `shared heap AppConfig`；旧工厂却返回 `shared AppConfig`。消费式解壳目前只定义在 `own self` 接收者上：[`core/02:74-87`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)，不能自动套到 `new`。
 
 **要求**：逐 `NewHead` 写明结果类型、允许的输入类型和是否解壳；尤其裁定 `new shared own raw` 是保留“消费 `heap T`、释放旧壳、构造 `shared T`”的特殊规则，还是改为直接传值。`new heap own p` 在 `p: heap T` 时是否产生 `heap heap T` 也应有明确规则。
 
@@ -159,13 +159,13 @@ fn consume2(x: std.codec.Foo<i64>.Output) -> void {}
 
 文法接受任意 `Expr`：[`new_expression_proposal.md:50-60`](../../plan/archive/new_expression_proposal.md)。因此 `new arena(BumpArena.new(4096)) Node {...}` 在语法上合法，但临时 arena 按通常语句末析构后，返回的引用只剩可预期 panic。
 
-同时，“实例 `a` 铸造品牌”与现行“`BumpArena` 创建求值铸造品牌、签名品牌按调用实例化”不是同一规则：[`next/04:64-69`](../../design/specs/next/04_arena.md)。`if c { a } else { b }`、函数返回 arena、同一实例重复分配时，结果品牌均无判定办法。
+同时，“实例 `a` 铸造品牌”与现行“`BumpArena` 创建求值铸造品牌、签名品牌按调用实例化”不是同一规则：[`next/04:64-69`](../../design/archive/v0.2-working-specs/specs/next/04_arena.md)。`if c { a } else { b }`、函数返回 arena、同一实例重复分配时，结果品牌均无判定办法。
 
 **建议**：首版把 arena 参数限制为命名绑定，规定只读位置、按分配所需 `mut` 借用一次、品牌来自该实例而非本次 `new`；明确 branded → unbranded 的展宽是类型转换规则，不是由目标存储语境临时猜测结果类型。若保留任意表达式，必须补齐单次求值、求值次序、临时寿命和 CFG 品牌汇合。
 
 ### 🟠 M3. 合并后的构造文法仍不能解析提案正例
 
-`NewExpr` 操作数是 `UnaryExpr`，但 `[3]i64 { 1, 2, 3 }` 和 `[req.hint]u8 { fill: 0 }` 不是现行任何表达式产生式：[`next/00:547-571`](../../design/specs/next/00_syntax_and_control_flow.md)。声明提案虽承认需要数组构造头和位置式初始化项，却没有给出产生式：[`declared_type_visibility_proposal.md:67-81`](../../plan/archive/declared_type_visibility_proposal.md)。
+`NewExpr` 操作数是 `UnaryExpr`，但 `[3]i64 { 1, 2, 3 }` 和 `[req.hint]u8 { fill: 0 }` 不是现行任何表达式产生式：[`next/00:547-571`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)。声明提案虽承认需要数组构造头和位置式初始化项，却没有给出产生式：[`declared_type_visibility_proposal.md:67-81`](../../plan/archive/declared_type_visibility_proposal.md)。
 
 **要求**：在迁移前给出合并后的完整 EBNF，至少覆盖：
 
@@ -177,7 +177,7 @@ fn consume2(x: std.codec.Foo<i64>.Output) -> void {}
 
 ### 🟠 M4. 一元负号会误拒所有有符号最小值
 
-`-` 是独立一元表达式，`IntLit` 不含符号：[`next/00:547,600`](../../design/specs/next/00_syntax_and_control_flow.md)。若先检查正文字面量，再处理负号，`val x: i8 = -128` 会因 `128` 超出 i8 而被拒；i64 最小值同理。
+`-` 是独立一元表达式，`IntLit` 不含符号：[`next/00:547,600`](../../design/archive/v0.2-working-specs/specs/next/00_syntax_and_control_flow.md)。若先检查正文字面量，再处理负号，`val x: i8 = -128` 会因 `128` 超出 i8 而被拒；i64 最小值同理。
 
 **要求**：在任意精度数学整数域中组合直接作用于整数字面量的一元负号，再检查最终值。实现约束需覆盖 `i64` 最小值和 `u64` 最大值，不能依赖 JavaScript `number` 的 53 位安全整数。
 
@@ -198,7 +198,7 @@ val p: (i32, i64) = (1, 2)
 
 “取其他分支的类型”没有覆盖全未知分支、`never` 发散分支或多个已定型分支不同的情况。`max(3, i64 { 5 })` 还应与提案给出的反向锚点示例等价，不能依赖从左到右处理顺序。
 
-现行同符号无损拓宽自动完成：[`core/01:23-26`](../../design/specs/core/01_types.md)。因此必须裁定：
+现行同符号无损拓宽自动完成：[`core/01:23-26`](../../design/archive/v0.2-working-specs/specs/core/01_types.md)。因此必须裁定：
 
 ```jenny
 val small: i8 = 1
@@ -210,7 +210,7 @@ val wide = i64 { small }        // “必须已是 i64”是否禁止既有自�
 
 ### 🟠 M7. `new` 的三类操作数不是现行类型特征的完备分划
 
-提案只处理 `UniqueMove`、`TrivialCopy`、`SharedValue`：[`new_expression_proposal.md:38-46`](../../plan/archive/new_expression_proposal.md)。现行还允许“有自定义 `drop`，但不含唯一资源”的 `NeedsDrop` 类型：[`core/02:13-24`](../../design/specs/core/02_ownership_and_borrowing.md)。
+提案只处理 `UniqueMove`、`TrivialCopy`、`SharedValue`：[`new_expression_proposal.md:38-46`](../../plan/archive/new_expression_proposal.md)。现行还允许“有自定义 `drop`，但不含唯一资源”的 `NeedsDrop` 类型：[`core/02:13-24`](../../design/archive/v0.2-working-specs/specs/core/02_ownership_and_borrowing.md)。
 
 若这种值被按位复制，原值和新值会各跑一次钩子；若被隐式移动，又绕过 `own`。这是现行特征体系的既有缺口，但 `new` 不能把三类写成穷尽规则。首版应明确这类操作数也必须 `own`，或先修复通用移动分类。
 
@@ -226,7 +226,7 @@ val wide = i64 { small }        // “必须已是 i64”是否禁止既有自�
 
 ### 🟠 M9. 源码分隔符迁移不能直接改写 canonical ABI 名称
 
-错误码哈希输入目前固定为 `"pkg::mod::ErrorName"`：[`core/04:46-50`](../../design/specs/core/04_errors_and_effects.md)。若机械替换为点号，所有具名错误的运行期码都会改变，破坏跨产物识别；结构 AST 差分发现不了这种 ABI 变化。
+错误码哈希输入目前固定为 `"pkg::mod::ErrorName"`：[`core/04:46-50`](../../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)。若机械替换为点号，所有具名错误的运行期码都会改变，破坏跨产物识别；结构 AST 差分发现不了这种 ABI 变化。
 
 **要求**：明确 `.` 只是源码表面分隔符；canonical ABI 字符串是否继续固定使用 `::`。哈希输入、错误注册表、符号表、Rust/历史证据必须单列迁移类别，不能随源码一起替换。
 
@@ -268,7 +268,7 @@ val c = NetEvent.Connected
 
 ### 🟡 N3. `String` 的 `drop` 表应按三态展开
 
-只有 RC 堆母串态需要递减计数；字面量态与 SSO 态为空操作。当前“引用计数减 1”的总括：[`drop_statement_proposal.md:26`](../../plan/archive/drop_statement_proposal.md)，应核对 [`core/01:64-74`](../../design/specs/core/01_types.md) 后改写。
+只有 RC 堆母串态需要递减计数；字面量态与 SSO 态为空操作。当前“引用计数减 1”的总括：[`drop_statement_proposal.md:26`](../../plan/archive/drop_statement_proposal.md)，应核对 [`core/01:64-74`](../../design/archive/v0.2-working-specs/specs/core/01_types.md) 后改写。
 
 ### 🟡 N4. `E0117` 的统一 fix_recipe 可能生成另一个非法程序
 

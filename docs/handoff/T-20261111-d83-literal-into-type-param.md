@@ -2,7 +2,7 @@
 
 - **来自 / 交给：** claude-acceptance → claude-code
 - **分支和起点：** `S2.1c`，本文档所在提交。与 T3b 返工、T6 都会动 `decl_check.ts`，各开会话，提交前拉最新
-- **必读：** [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D83`；[T3b 验收报告](../tests/2026-11-11_s2_1c_t3b_acceptance.md) §4；[`core/01`](../design/specs/core/01_types.md) §1.1（字面量按上下文约束定型，不设默认类型）、§1.4（类型兼容）；[实施 SOP](../rules/implementation_sop.md) §4、§4.1、§5
+- **必读：** [R15 台账](../tests/2026-11-06_r15_deferred_issues.md) `D83`；[T3b 验收报告](../tests/2026-11-11_s2_1c_t3b_acceptance.md) §4；[`core/01`](../design/archive/v0.2-working-specs/specs/core/01_types.md) §1.1（字面量按上下文约束定型，不设默认类型）、§1.4（类型兼容）；[实施 SOP](../rules/implementation_sop.md) §4、§4.1、§5
 - **结构设计卡：** 不适用（不改身份表示，不合并平行实现）。若根因查下来是字面量定型与兼容判定各有一套、要合并，按 SOP §4.2 先停下交设计卡
 
 ## 背景

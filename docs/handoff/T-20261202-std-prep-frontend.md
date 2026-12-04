@@ -7,14 +7,14 @@
 - **分支和起点：** 编排器从最新 `origin/develop` 自动创建 `orch/T-20261202-std-prep-frontend`（起点须已含 `P-36`/`P-37` 拍板提交与 `D133` 合入提交 `6f53a97c`）。
 - **工作位置：** 独立 worktree，不碰主工作区。
 - **结构设计卡：** 不单独交；由第 0 步在任务日志开头完成实时 `HEAD` 触点核对与影响面预测。
-- **规范变更级别：** A 级已拍板提案分步落地（仅同步本单对应的 [`next/02 §5.1`](../design/specs/next/02_concurrency_and_fiber.md) 第 8 行与 [`core/04 §5.2`](../design/specs/core/04_errors_and_effects.md) 局部条文；`surface/03` 全卷架构更新留标准库模块落地单）。
+- **规范变更级别：** A 级已拍板提案分步落地（仅同步本单对应的 [`next/02 §5.1`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) 第 8 行与 [`core/04 §5.2`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) 局部条文；`surface/03` 全卷架构更新留标准库模块落地单）。
 - **落地的提案：** [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §7.1–§7.2 Step 0a（部分落地，不改 `P-36` 整体状态为已完成，在状态行或台账补记 Step 0a 进度即可）。
 - **台账：** 关闭 [`D339`](../ledger/compiler.md#d339)、[`D340`](../ledger/compiler.md#d340)。
 
 ## 用户已定（2026-12-02 `P-36` 附录 D 拍板结论）
 
 1. **`WHITE_BOX` 收紧至仅内建 `Vec` 与 `SlotBuf`（`P36-Q9 = A`，关 `D339` 前半）**：
-   - 将 `"VecDeque"`、`"HashMap"`、`"LruCache"` 从 [`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.1 第 8 行与 [`predicates.ts`](../../compiler/src/sema/predicates.ts) `WHITE_BOX`（以及同步消费 `WHITE_BOX` 或硬编码这三名的前端/降级层：`gc_typeinfo.ts`、`gc_guards.ts`、`arena_elide.ts`）移除；
+   - 将 `"VecDeque"`、`"HashMap"`、`"LruCache"` 从 [`next/02_concurrency_and_fiber.md`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §5.1 第 8 行与 [`predicates.ts`](../../compiler/src/sema/predicates.ts) `WHITE_BOX`（以及同步消费 `WHITE_BOX` 或硬编码这三名的前端/降级层：`gc_typeinfo.ts`、`gc_guards.ts`、`arena_elide.ts`）移除；
    - 确保只有真正的内建 `Vec` / `SlotBuf`（未被本模块同名用户 `struct` 遮蔽）走白盒规则，纯 `.jn` 标准库容器（`VecDeque`、`HashMap`、`LruCache`）一律走第 6 行普通 `struct` 字段递归归纳（既封死含 `handle(own)` 的 `struct LruCache` 误判 `Send = yes`，又消除未来 `HashMap<K, gc V>` 落入 `gc_typeinfo` `whitebox("HashMap")` 撞上 `gc_rt.ts:2047` 未实现断言的隐患！）。
 2. **`effect_inferencer.ts` 打通非 `STD_TAGS` 的 `std.*` 模块调用边（`P36-Q7 = a`，关 `D339` 后半）**：
    - 在 [`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts) `aliasTable`（`:79-103`）中：当 `e.stdTag !== null` 且命中 `STD_TAGS`（`net`/`fs`/`env`/`proc`/`process`/`io`）且目标模块仅为无体桩或需维持 Stage 1 宿主标签时保留原有 `{ kind: "std", tag }`，**但当 `STD_TAGS.get(e.stdTag) === undefined` 且 `e.target !== null` 时，绝不得直接 `continue` 丢弃！必须继续落入下方的 `{ kind: "mod", module: e.target }` / `{ kind: "member", module: e.target, name: n }` 分支**，使 `std.mem`、`std.math`、`std.cmp`、`std.collections`、`std.time` 等模块按真实函数体与调用图精确传导能力标签与域局部事实（`AllocHandle` / `AllocGC` / `IO` 等），保障 `std.time.Duration` 恒为 $\varepsilon = \emptyset$；
@@ -37,13 +37,13 @@
 
 - 提案与台账：[`P-36 v2`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md) §1.1、§3.1、§7.1、附录 A/C/D；[`compiler.md`](../ledger/compiler.md) `#d339`、`#d340`。
 - 归档复现探针：[`docs/tests/2026-12-02_p36_p37_review_probes/p36/`](../tests/2026-12-02_p36_p37_review_probes/README.md)（`r11b_lru_clean`、`r17_effect_std_probe.mjs`、`r09c_dual_inherent_final`、`r01c_private_import_leak`、`r11c_lru_take_run`）。
-- 规范与源码：[`next/02 §5.1`](../design/specs/next/02_concurrency_and_fiber.md)、[`core/04 §5.1–§5.2`](../design/specs/core/04_errors_and_effects.md)、[`predicates.ts`](../../compiler/src/sema/predicates.ts)、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts)、[`package.ts`](../../compiler/src/module/package.ts)、[`blueprint_signature.ts`](../../compiler/src/frontend/blueprint_signature.ts)、[`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)。
+- 规范与源码：[`next/02 §5.1`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md)、[`core/04 §5.1–§5.2`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md)、[`predicates.ts`](../../compiler/src/sema/predicates.ts)、[`effect_inferencer.ts`](../../compiler/src/verify/effect_inferencer.ts)、[`surface_ast.ts`](../../compiler/src/frontend/surface_ast.ts)、[`package.ts`](../../compiler/src/module/package.ts)、[`blueprint_signature.ts`](../../compiler/src/frontend/blueprint_signature.ts)、[`decl_index.ts`](../../compiler/src/verify/decl_check/decl_index.ts)、[`gen.ts`](../../compiler/src/backend/js/gen.ts)、[`library/std/Tapestry.toml`](../../library/std/Tapestry.toml)。
 
 ## 2. 要做什么
 
 1. **规范同批更新**：
-   - 更新 [`next/02_concurrency_and_fiber.md`](../design/specs/next/02_concurrency_and_fiber.md) §5.1 判定表第 8 行：收紧为“内建白盒容器：`Vec<T>`、`SlotBuf<T>`”，注明标准库容器（`VecDeque`、`HashMap`、`LruCache`）按第 6 行普通 `struct` 字段归纳；
-   - 在 [`core/04_errors_and_effects.md`](../design/specs/core/04_errors_and_effects.md) §5.2 补一句澄清：标准库中纯计算模块与混合模块内的纯值类型/函数（如 `std.mem`、`std.math`、`std.time.Duration`）按真实调用图推导为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口携带对应能力标签。
+   - 更新 [`next/02_concurrency_and_fiber.md`](../design/archive/v0.2-working-specs/specs/next/02_concurrency_and_fiber.md) §5.1 判定表第 8 行：收紧为“内建白盒容器：`Vec<T>`、`SlotBuf<T>`”，注明标准库容器（`VecDeque`、`HashMap`、`LruCache`）按第 6 行普通 `struct` 字段归纳；
+   - 在 [`core/04_errors_and_effects.md`](../design/archive/v0.2-working-specs/specs/core/04_errors_and_effects.md) §5.2 补一句澄清：标准库中纯计算模块与混合模块内的纯值类型/函数（如 `std.mem`、`std.math`、`std.time.Duration`）按真实调用图推导为 $\varepsilon = \emptyset$，仅实际调用宿主系统原语的入口携带对应能力标签。
 2. **根治 `D339`**：
    - 在 `predicates.ts` 将 `WHITE_BOX` 收紧为 `new Set(["Vec", "SlotBuf"])` 并校验未被用户同名类型遮蔽；同步清理 `gc_typeinfo.ts`、`gc_guards.ts`、`arena_elide.ts` 中对 `"VecDeque"`/`"HashMap"`/`"LruCache"` 的白盒硬编码，更新 `gc_lower_tests.ts` 与 `predicates/run_tests.ts` 对应断言；
    - 修复 `effect_inferencer.ts` `aliasTable` 非 `STD_TAGS` 的 `std.*` 模块边与成员边传导；同步清理 `library/std/Tapestry.toml` 的 `allow_effects`。
