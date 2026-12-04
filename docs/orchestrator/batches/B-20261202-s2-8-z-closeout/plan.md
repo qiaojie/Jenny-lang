@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 实施中 | 已验收/已关闭 | 独立验收与对齐基准（进度 5/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
+| T-20261202-s2-8-z-promotion-closeout | S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口） | — | agy-code → claude-acceptance | 已完成 | 已验收/已关闭 | 已并入 develop（进度 7/7） | orch/T-20261202-s2-8-z-promotion-closeout | [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [流水](runs/T-20261202-s2-8-z-promotion-closeout.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| — | — | 暂无 | — | — | — | — |
+| P01 | T-20261202-s2-8-z-promotion-closeout | 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线核查要点”第 3 条要求验收线把 s2_closure_execution_p | 低 | 已处理 | [issues/T-20261202-s2-8-z-promotion-closeout.md](issues/T-20261202-s2-8-z-promotion-closeout.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -78,6 +78,18 @@
 - **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261202-s2-8-z-promotion-closeout。
 - **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m25s
 - **相关产出**：提交 `01dfaa10`
+
+#### 步骤 5：独立验收（PASS_WITH_NOTES）（2026-12-04 21:01:31 +09:00）
+
+- **做了什么**：这一单把栈动态分配、Handle、Arena 三卷规范正式升为“现行”，同时把诊断登记表里归属这三卷的 14 个错误码和 5 个运行期故障名改成现行，并加了测试防止它们被改回去。我逐码核对了翻转清单，又写了 42 个跨四个领域的新探针，结果全部符合预期，和改动前的基线逐行一致；故意把状态改错的 4 刀实验也都被测试拦了下来，所以签发三卷升格。验收中另外发现一个老问题（改动前就存在，与本单无关）：用 `new gc` 把含切片字段的结构体装进 gc 对象时，编译器漏报错误，运行时会读到已释放的内存。这个问题已登记为 🔴 D381，建议在 C99 后端开工前修掉。合入后，“全仓红牌归零”的说法需要相应更正。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 12m56s · 测试耗时 5m44s · Token 15.39M（in 174 / out 71.2k / think 16.1k / cache 15.06M） · $6.48 · 89 轮
+- **相关产出**：提交 `f38c84e1` · [docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md](../../../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance.md) · [docs/tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/byp/B01_bypass.jn](../../../tests/2026-12-04_s2_8_z_promotion_closeout_acceptance_probes/byp/B01_bypass.jn)（共 38 个探针文件） · [docs/handoff/T-20261202-s2-8-z-promotion-closeout.md](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md)
+
+#### 步骤 6：合入本地 develop 并关闭（2026-12-04 21:01:34 +09:00）
+
+- **做了什么**：独立验收通过（PASS_WITH_NOTES），已自动合入本地 develop（30396c27，未推送）并同步 plan.md。
+- **执行信息**：claude-acceptance · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：提交 `30396c27`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -85,13 +97,22 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261202-s2-8-z-promotion-closeout · S2.8-Z 汇合收官：next/08 状态翻转（含 ARENA_STALE_ACCESS）、全量门禁复验与 next/07·05·04 三卷正式升格现行（Wave 3 出口）
 
-- **结论**：进行中（当前阶段：独立验收与对齐基准）。
-- **总耗时拆解**：总 30m52s（Agent 26m27s + 测试 4m25s）
-- **累计 Token 与费用**：agy 533.9k · claude 2.49M ($1.77)
+- **结论**：已完成并合入 origin/develop。
+- **总耗时拆解**：总 49m32s（Agent 39m23s + 测试 10m8s）
+- **累计 Token 与费用**：agy 533.9k · claude 17.87M ($8.25)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261202-s2-8-z-promotion-closeout.md) · [交接单](../../../handoff/T-20261202-s2-8-z-promotion-closeout.md) · [详细流水](runs/T-20261202-s2-8-z-promotion-closeout.md)
-- **需你留意的任务事项（共 4 项）**：
+- **需你留意的任务事项（共 11 项）**：
   - G-36/G-46/G-49～G-52 均已整条验收，G-05 的 S2.8 目标四卷子项已验收并由 ZERO_DEBT_VOLUMES 锁死五维全 0，但四卷外旧卷仍存 5 处混写块（D3=13, D3f=26）留待后续专题清收。
   - registry.gen.ts 不生成运行期故障名的 status 列，已在 diagnostics/run_tests.ts 新增 #3 测试直接断言 reg.panics 状态列，并通过导出副本撤回变异刀 2 实证拦截 ARENA_STALE_ACCESS 回退有效。
   - 代码仓内 TEMP(Txx) 已清零（0 处），全仓仅余 1 处早期历史注释 TEMP(D78 待验收线登记) 属阶段 4 外部函数桩（非在用 Txx）。
   - 按第 0 步核对补充范围护栏，本单未改 next/10 与内建蓝图 @builtin stage，next/10 中 Arena 族条目仍标 vnext 一事留待另开后续单统一处理。
+  - 新登记 🔴 D381（基线既有，范围外，不计入本单）：`new gc` 构造以及函数体内局部 `gc`/`gc?` 类型标注的内层为视图结构体时漏报 E0203；`Vec` 切片和 `new stack` 切片都能经 gc 对象逃逸，运行期报 STALE_REF。它归属 gc 域（next/03），不影响三卷升格，但合入后“全仓开放 🔴 Major = 0”不再成立，Wave 3 出口文书和 MEMORY.md §1 需要更正，建议在 M0.2.3 C99 开工前清零。
+  - 新登记 G-55：next/07 §2 第 4 条仍写“结果 []T、arena 内 Vec（next/04 §8.2）”，与同卷 mut []T 和已废止的 §8.2 不一致；建议随 v0.2 净版重排一并改正。
+  - s2_closure_execution_plan.md §6.1 和 s2_8_promotion_plan.md 的状态行应改为“✅ 已验收”，MEMORY.md §1 也要同步，但这两处不在验收线可写范围，需由 Wave 3 出口核对或主控收口时补改。
+  - 门禁覆盖面提醒：三卷卷首成熟度和 specs/README.md §2 状态栏回退为“候选”时，没有任何门禁会变红（M5）；如需锁死，可另开工具单，让 spec_audit 核对“码状态现行 ⇒ 归属卷现行”。
+  - next/10 中 Arena 族条目仍标 vnext，按范围护栏本单未改，需另开后续单处理 @builtin stage 和 builtin-sync。
+  - 三卷码的大量 spec_corpus 语料头仍带 `// vnext: true`；升格后这些特性已无 E0109 门禁，这个标记无害但已名不副实，可在语料整理时清理。
+  - 交接单点名的 G-05/G-36/G-46/G-49～G-52 与 D335/D337/D338/D339/D342 只做了核验，它们已由各自报告标为已验收，本次不重复追加状态轨迹；本单没有落地提案。
+- **流程摩擦（供后续优化流程，共 1 项）**：
+  - 【流程摩擦·claude-acceptance·独立验收与对齐基准】交接单“验收线核查要点”第 3 条要求验收线把 s2_closure_execution_plan.md §6 和 s2_8_promotion_plan.md 的状态改为“✅ 已验收”，但验收线可写范围（accept_rules.ts 与编排提示词）不含 docs/plan/；实际未改这两处，已在报告 §7 和交接单验收结论中写明，交给波次出口或主控收口补改。
 <!-- ORCH:END:human_summary -->
