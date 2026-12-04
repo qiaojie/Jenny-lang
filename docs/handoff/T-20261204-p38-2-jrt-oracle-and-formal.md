@@ -113,3 +113,14 @@
 - **退回原因（本单健全性缺陷 1 类）：** 检查器零诊断、基线 `jrt` 正常 `pass` 的合法程序，在本单 `jrt` 上误报 `EXCLUSIVE_VIOLATION`（12 个探针：`fp/F01`–`F10`、`ok/K02`、`ok/K04`），例如 `once(mut c) + c.x`、`first(v.as_mut_slice()) + v[0]`、`if first(v.as_mut_slice()) > 0 { v.push(1) }`。根因是语句级临时值上的标签活到整条语句结束，比检查器的借用区间长。
 - **返工清单：** ① 让 `dyn` / `mut dyn` 实参重借、被消费的右值视图、`if` 条件临时值上的标签寿命对齐检查器的借用区间（返回值携带重借时随结果转移），按根本修法记录；② 把 F01–F10、K02、K04 加入 `exec_tests` 或可执行语料，断言计算值与零泄漏，并补 `match` 被匹配表达式、`if … is`、方法接收者变体；③ 为 `jrt.ts:1934` 只读降级标签禁写分支补直接单测（撤回变异 V1 当前漏测）；④ 返工后跑探针 `run.sh` 要求全部 OK，再跑全量 `regress` 与 `--catalog`。
 - **台账与提案：** 结论为退回，没有追加“已验收”，不改 `P-38` 状态，不勾 `todo.md`。
+
+## 完成情况汇总（返工）
+
+- **状态：** 🔎 自检通过，待独立验收
+- **实施方与日期：** `agy-code`，2026-12-04
+- **详细记录与实测数据：** [`docs/log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md`](../log/tasks/T-20261204-p38-2-jrt-oracle-and-formal.md)（§5）
+- **返工清单落实情况（全部为根本解决，零临时补丁）：**
+  1. **临时独占/读冻结标签借用区间对齐**：在 `jrt.ts` 与 `gen.ts` 引入运行期 `temps` 水位原语（`tmark()` + `releaseTempExclFrom(mark, keep)` + `evalOperand(p, mark, site)`）及 `copy()` 独占所有权 `Loc` 转移，于全部调用（含 `dyn`/`mut dyn` 实参）、二元/下标/赋值/一元/转型/可选链操作数，以及 `if`/`match`/`if ... is`/`guard` 条件与被匹配表达式边界确定性释放临时独占/读冻结标签，同时将返回或绑定持有的重借子标签自动重挂至 `parent`/`carrier.roots`；通过 `hasLiveTempExclFrom` 守卫保证黄金 GC 事件流与 `profiler_tests` 零扰动。
+  2. **回归锁补齐**：`exec_tests.ts`（188 → 191）新增 #189（`F01`–`F10`、`K02` 检定正例，断言实值与 `leakedExclusiveTags === 0`）、#190（多模块 `K04_mod_qualified` CLI 正例 + `match`/`if ... is`/`guard`/`.len()`/双向顺序/赋值与复合赋值正交变体）与 #191（`B02` 降级写/`keep(m)`/`id_dyn` 返回重借护栏/同调用双独占反例）。
+  3. **V1 只读降级标签禁写分支直接单测与撤回变异**：`jrt_tests.ts`（142 → 143）新增 #143 直测 `jrt.ts:1934`（`accessTag.kind === "read" && mode === "write"`）及 `releaseTempExclCells` 重挂；导出副本禁用该分支令 `jrt_tests.ts` 与 `exec_tests.ts` 双双变红。
+  4. **干净导出副本验收探针与全量门禁**：`git archive 56bfbb4e` 干净副本运行 `run.sh` **51 / 51 项（33 组探针）全部 OK**；`regress.ts` **46 / 46 项通过**（`E18` 143、`E20` 191、`E23` 健全性缺陷 0/0、`E42` 133/238 `formal_lags=0`）；`--catalog` 314/314 一致；`compiler`/`tools` `typecheck` 0 错误；`docs_audit.ts` 退出码 0。

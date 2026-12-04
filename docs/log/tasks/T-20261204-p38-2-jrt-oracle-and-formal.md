@@ -473,8 +473,66 @@ interface ExclTagNode {
 
 ## §4 没做 / 交接给验收线事项
 
-1. **未做项**：无（交接单 §2 全部 4 项及第 0 步核对补充全部 13 条均已完成；按核对线确认项 4，`regress.ts --full` 留由验收线跑、`--with-cli` 留合入 `develop` 前跑）。
+1. **未做项**：无（交接单 §2 全部 4 项、第 0 步核对补充全部 13 条及返工清单全部 4 项均已完成；按核对线确认项 4，`regress.ts --full` 留由验收线跑、`--with-cli` 留合入 `develop` 前跑）。
 2. **交接验收线收口**：独立验收通过后，请将 `P-38` 提案卷首与 `docs/design/specs/proposal/README.md` 状态由“自检通过，待独立验收”更新为“已验收”，关闭 `docs/ledger/formal.md#fm2`，并勾选 `docs/plan/todo.md` §4.2 `Phase 1.1-G4a`。
+
+---
+
+## §5 返工轮修复与实测记录（2026-12-04，全部为根本解决，零临时补丁）
+
+针对独立验收退回报告（`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance.md`）列出的 4 项返工清单，逐项按根本方案落地并完成全量复测：
+
+### 5.1 返工项 1：临时独占/读冻结标签借用区间统一对齐（根本解决）
+
+- **根因诊断**：首轮将所有语句级临时槽（含 `dyn`/`mut dyn` 实参擦除、被消费的右值切片/重借视图、`if`/`match`/`guard` 条件与被匹配表达式求值临时值）统一托在 `rt.temps` 直到整条语句 `rt.tend` 才释放，导致运行时标签寿命严格长于静态检查器的调用级/操作数级/条件级借用区间，从而在同语句后续操作数或条件体访问原宿主时误报 `EXCLUSIVE_VIOLATION`（验收探针 `F01`–`F10`、`K02`、`K04` 共 12 例）。同时 `jrt.ts` `copy()` 未处理 `exclOwned === true` 的 `Loc` 转移，`mut dyn` 复制时需守住单持有者不变量。
+- **架构级根治方案（零按句型特判）**：
+  1. **`compiler/runtime/jrt.ts`**：
+     - 扩展 `releaseExclTagsInValue(v, seen, skipTags)` 支持跳过需要保留的返回值/绑定标签集合；
+     - 新增 `hasExclTagInValue(v)`、`hasLiveTempExclFrom(mark)`、`releaseTempExclCells(ls, keep)`、`releaseTempExclFrom(mark, keep)` 与 `evalOperand(p, mark, site)`；
+     - 核心不变量：**仅在借用区间边界释放 `[mark, temps.length)` 中挂在临时槽上的 `ExclTagNode`（绝不提前销毁 `Vec`/`String`/`heap`/`gc`/`arena` 等拥有容器，后者仍严格归语句末 `rt.tend` 管辖）**；凡随返回值或绑定（如 `keep(m)`、`id_dyn(mut c)`、`split_at_mut`、`if opt is some(m)`、`match` 臂绑定）转移出去的存活子标签，由 `releaseExclTag` 自动重挂至 `parent` 或 `carrier.roots`，使返回重借与原宿主互斥关系完整保留；
+     - `evalOperand` 对纯原始值（`int`/`char`/`bool`/`float`/`null`）零成本做值快照，对非原始 `TrivialCopy`/`SharedValue` 仅在 `hasLiveTempExclFrom(mark)` 为真时快照（使既有黄金 GC 事件流与 `profiler_tests` 14/14 零扰动），对 `UniqueMove` 与带独占标签值保留原 `Loc`；
+     - 在 `copy()` 补齐 `case "loc"` 对 `exclOwned === true` 的单持有者转移。
+  2. **`compiler/src/backend/js/gen.ts`**：
+     - 新增 `emitExclMark()`（`const $emN = rt.tmark()`）与 `emitReleaseExclFrom(mark, keepCells)`；
+     - 将 `exclMark` 统一接入全部调用路径的 `wrapCallWithGuards` / `wrapEmittedLinesWithGuards` / `wrapActionWithGuards`（普通调用、泛型函数/方法、成员方法、静态/关联函数、类型集/类型形参分发、`std.mem.{swap,replace,take}`、`extern`、函数值调用、`assert`），在 `finally` 中执行 `rt.releaseTempExclFrom(exclMark, $r)`；
+     - 将 `argByParam` 与 `arg` 中 `dyn`/`mut dyn` 实参擦除统一用 `rt.tmp(..., st)` 托管，使调用返前即经 `exclMark` 释放、若后续实参抛故障则经 `tend` 零泄漏清理；
+     - 在实参求值（`arg`）、二元左右操作数（`binary`）、下标与切片基址/索引（`IndexExpr`）、普通与复合赋值（`AssignStmt`）、`gv`、`dynOfExpr`、`UnaryExpr`、`CastExpr`、`OptChainExpr` 统一接入 `tmark` + `evalOperand` + `releaseTempExclFrom`；
+     - 在控制流条件与模式匹配（`condP` 含普通条件/`IsTestExpr` `then`+`else`+延迟 `&&`/`nullable_narrow`，`matchExpr` 选中臂 `body()` 内在守卫通过后释放被匹配临时标签并保留臂绑定、`guardStmt` 全三路）统一释放条件/被匹配表达式上的临时标签；`declareMatches` 返回绑定 `Cell` 变量名列表供 `keep` 透传。
+  - **修法性质**：**根本解决**（零临时补丁，零 `R<n>` 标注，零新增模块级状态，未改动任何 `P38-1` 静态检查器语义）。
+
+### 5.2 返工项 2：回归锁补齐（`exec_tests.ts` #189～#191）
+
+- **`compiler/tests/runtime/exec_tests.ts`**（188 → **191 通过**）：
+  - **#189**：逐一以 `compileChecked`（断言 0 诊断）编译并运行全部 11 份单文件验收探针（`F01`–`F10`、`K02`），断言 `pass`、精确计算返回值（`15n`/`16n`/`17n`/`14n`/`6n`/`8n`/`8n`/`9n`/`2n`/`3n`/`479188n`）及 `leakedExclusiveTags(0) === 0`；
+  - **#190**：以真实 CLI 驱动多模块探针 `K04_mod_qualified`（`check` 0 错 + `run` `pass == 1008`），并新增正交变体套件覆盖 `match` 被匹配表达式（含 `guard` 与 `some(m)` 绑定）、`if ... is`、`guard` 语句、`.len()` 方法接收者、反向求值序 `v[0] + v.as_mut_slice()[0]`、赋值与复合赋值 `v[0] = v.as_mut_slice()[0]` / `v[0] += v.as_mut_slice()[0]`、元组/多实参/一元 `-`/`.as<i32>()`、`keep(m).len() + m[0]`、`id_dyn(mut cnt).peek() + cnt.x`、`once(id_dyn(mut cnt)) + cnt.x`，全部 `compileChecked` 0 错、`pass`、精确值断言且 `leakedExclusiveTags(0) === 0`；
+  - **#191**：补锁 4 组防回归与 V1 绕检反例（`b_ro_view_write` 镜像 `B02_ro_write.jn`、`b_keep_ret_protects_host`、`b_id_dyn_ret_protects_host`、`b_same_call_double_mut_slice`），均断言精确触发 `EXCLUSIVE_VIOLATION` 且 `leakedExclusiveTags(0) === 0`。
+
+### 5.3 返工项 3：V1 只读降级禁写分支直接单测与撤回变异双杀
+
+- **`compiler/tests/runtime/jrt_tests.ts`**（142 → **143 通过**）：新增 #143 直测 `jrt.ts:1934`（`accessTag.kind === "read" && mode === "write"`）：对 `m = v.as_mut_slice()` 经 `r = rt.demote(m, S, false)` 降级后强制写 `r[0]`（`rt.indexSet`）及经 `rt.lwrite` 写入均断言抛 `EXCLUSIVE_VIOLATION`（消息含 `经只读降级标签`），并验证 `releaseTempExclCells` 对无子标签临时槽立即解锁宿主、对含 `keep` 子标签临时槽重挂子标签持续护住宿主。
+- **V1 撤回变异实测（干净导出副本 `/tmp/jenny_rework_v1_*`，执行后自动清理）**：在副本中把 `jrt.ts:1934` 的 `if (accessTag.kind === "read" && mode === "write")` 替换为 `if (false && accessTag.kind === "read" && mode === "write")`：
+  - `jrt_tests.ts` **变红（EXIT 1）**：`AssertionError [ERR_ASSERTION]: Missing expected exception: P38-2 V1: rt.indexSet 经只读降级标签写入必须抛 EXCLUSIVE_VIOLATION`；
+  - `exec_tests.ts` **变红（EXIT 1）**：`AssertionError [ERR_ASSERTION]: b_ro_view_write 经只读降级视图绕检写入必须抛 EXCLUSIVE_VIOLATION (actual: 'pass', expected: 'fault')`。
+
+### 5.4 返工项 4：干净导出副本探针脚本与全量门禁复测
+
+- **代码提交**：`56bfbb4e`（`[agy-code] fix(jrt): 对齐临时独占标签借用区间并补齐 P38-2 返工锁`）；
+- **干净导出副本验收探针（`git archive 56bfbb4e` → `/tmp/jenny_p38_2_rework_export_*`）**：
+  - `bash docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/run.sh "$TMPDIR"`：**EXIT 0，51 / 51 项（33 组探针）全部 OK**（`K01`–`K08` check+run 全 OK、`F01`–`F10` check+run 全 OK、`B01` × 14 全 `want=EXCLUSIVE_VIOLATION OK`、`B02` `want=EXCLUSIVE_VIOLATION OK`）；
+- **类型检查、性能剖析与文档审计**：
+  - `npm --prefix tools run typecheck`：**0 错误**；`cd compiler && npm run typecheck`：**0 错误**；
+  - `cd compiler && node tests/runtime/profiler_tests.ts`：**14 / 14 passed**；
+  - `cd compiler && node tools/docs_audit.ts`：**退出码 0**（222 文件失效链接 0 个）；
+- **全量回归与目录一致性**：
+  - `cd compiler && node tools/regress.ts --catalog`：**出处 314 个 ID，清单 314 个 ID，一致**；
+  - `cd compiler && node tools/regress.ts`：**46 / 46 项全部通过**（总耗时 206.4s）：
+    - `E18` `jrt_tests.ts`：**143 passed**；
+    - `E20` `exec_tests.ts`：**191 passed**；
+    - `E23` `ref_exec.ts`：接受且干净 642、接受但未验证 249、**健全性缺陷 0/0、审计缺陷 0**、拒绝且违例 **361**、拒绝且 illtyped 336、疑似误拒 235、内存未验证 115、非内存 **1095**；
+    - `E24` `fuzz.ts`（默认种子 1 × 1000）：接受 115（干净 88 / 未验证 27）、拒绝 578、**健全性缺陷 0/0、审计缺陷 0**；
+    - `E37` 模块级状态守卫：`src 16/16, runtime 0/0`；
+    - `E42` 形式化预言机差分：`predicate 133/133, matrix 238/238 (compiler_lags=16, formal_lags=0)`；
+    - `E45` `profiler_tests.ts`：14/14 通过；`E46` `fuzz_ops_tests.ts`：21/21 通过。
 
 ---
 
@@ -485,10 +543,11 @@ interface ExclTagNode {
 3. **两处 P-38 前既有运行期单测按独占语义同步调整**：`compiler/tests/runtime/jrt_tests.ts:8238-8246`（`D336` `[N]T` 双向同步单测将 `sa` 放入内层作用域后再直访宿主）与 `compiler/tests/runtime/exec_tests.ts:956`（`S2.1` `new stack` 单测标注由 `[]i64` 改为 `mut []i64`）。
 4. **`compiler/src/sema/builtin_sync.ts` `FAULT_CODE_NAME_MAP` 基线既有缺项**：本单已补入 `ExclusiveViolation: "EXCLUSIVE_VIOLATION"`；既有 `GcCycleLeakDetected` 仍不在该映射中（按核对补充说明未顺手扩改）。
 5. **Fuzz `--gc-audit=stress` 种子 `180747009` 命中既有基线已登记缺陷 `D377`**：`180747009` 在 `W0308/W0308-N16`（`make_cb(own c)`）触发基线已登记审计缺陷 `D377`（0 健全性缺陷，与 P-38 无关）；已另取新种子 `180747011` 重跑 `--gc-audit=stress` 3000 轮 EXIT 0（0 健全性缺陷、0 审计缺陷、0 R5b），两颗种子均已如实登记于批次 `fuzz_seeds.json`。
-6. **`P-38` 提案与 `Phase 1.1-G4a` 待验收收口**：提案卷首、`proposal/README.md` 与 `docs/plan/todo.md` §4.2 均按规程标至“自检通过，待独立验收”，待验收线收口为“已验收”并勾 `[x]`。
+6. **返工轮 `E23` 差分归类收敛（`拒绝且违例 362→361`、`非内存规则拒绝 1094→1095`）**：对齐临时独占标签借用区间后，既有 1 条原因临时视图寿命过长误报 `EXCLUSIVE_VIOLATION` 的非内存被拒语料单元不再误报，回归正常非内存归类，`健全性缺陷` 保持 `0/0`。
+7. **`P-38` 提案与 `Phase 1.1-G4a` 待验收收口**：提案卷首、`proposal/README.md` 与 `docs/plan/todo.md` §4.2 均按规程标至“自检通过，待独立验收”，待验收线收口为“已验收”并勾 `[x]`。
 
 ---
 
 ## 流程摩擦
 
-无（实施阶段无新增流程摩擦；第 0 步已报两项不再重复上报）。
+无（实施与返工阶段均无新增流程摩擦；第 0 步已报两项不再重复上报）。
