@@ -1,0 +1,60 @@
+# 批次 `B-20261204-wave3-final-red-majors` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 待开工 | 待指派 | 未开始（进度 0/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **这批解决什么问题**：一次性清零 Wave 3 `S2.8-Z` 出口前全仓最后 **5 条开放 🔴 Major**（并顺手清理同文件 2 条近邻 🟡 Minor），实现全仓 **开放 🔴 Major = 0、在用 `Txx` = 0、`FMxx` = 0**，直接解锁 `S2.8-Z` 正式升格：
+  1. **`D372`**（`gen.ts`）：非 `gc` 宿主上的 `gc? T`/`gc? fn` `.take()` 按位置走可空方法，不做 `gc` 载荷自动解引用；
+  2. **`D373`**（`gen.ts` `whileStmt`）：`while` 模式匹配条件临时寿命延至本轮循环体出口（含 `break`/`continue` 展开）并补 `rt.consumeMatchHost`；
+  3. **`D374`**（`gen.ts` + `jrt.ts` + `ownership_checker.ts`）：`OptChainExpr` 临时宿主走 `gplace` 托管防 `[LEAK]`，对齐 `w?.r`（`UniqueMove` 字段）只读语义防 `[DOUBLE_DROP]`；
+  4. **`D375`**（`gen.ts` `closure`）：带初值的 `new heap fn[own x = r]()` 走 `rt.take` 移交并清 GC 根，根除 `[DOUBLE_DROP]`；
+  5. **`D376`**（`ownership_checker.ts`）：元组/模式借用解构 `val (c, d) = own tmp` 将右值 `own <place>` 判作语句临时报 `E0207`，根除 `[UAF]`；
+  6. **顺手捎带**：`D377`（`OwnExpr` 对 `SharedValue`/`gc` 句柄对齐检查器，根除 `stress` 审计残留根）与 `D378`（`E0106`/`E0202` 去掉不存在的裸块 `{ ... }` 引导文案）。
+- **并发安全性**：当前无其他在跑编排批次，推送 `origin/develop` 后即可直接启动 `node tools/orchestrator.ts run B-20261204-wave3-final-red-majors`！
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->
