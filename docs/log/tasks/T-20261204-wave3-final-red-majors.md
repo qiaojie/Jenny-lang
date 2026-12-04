@@ -181,12 +181,90 @@
 
 ## 需留意事项（告知）
 
-1. **新登记基线既有 🔴 Major `D379` 并拟作 SOP §4.3 连带修复**：第 0 步对 `OwnExpr` 全分类审计时在基线 `eb381c62` 检出：非 `drop` 钩子内对结构性 `SharedValue` 字段/元素（`own b.s`、`own a[0]`、`own w.c`）写 `own`，检查器按 `core/02 §3.3` 与 `E0214-P2.jn` 放行并保持宿主 `Alive`，但 `gen.ts` 发射 `rt.take` → `jrt.moveField` 标为已移出，后续读取触发 `[READ_MOVED]`；已通过 `ledger_seq.ts` 领号登记为 `D379`，满足 SOP §4.3 全部 4 项门槛，拟在本单同入口一并根治以保障 Wave 3 出口 0 开放 🔴 Major。
-2. **`D377` 台账事实核正**：实测 `seed=180747009` 原样复现体 `make_cb(own c)` 在基线已由 `jenny check` 报 `E0211` 拒绝（非原台账记录的“零诊断放行”），故 `D377` 无规范二选一，属纯后端 `gen.ts` `OwnExpr` 对非局部槽漏调 `J.compUnlinkIfMoved` 的 GC 根清理缺陷。
-3. **`D376` 同类路径扩展覆盖**：除 `val (c, d) = own tmp` 外，第 0 步实测证实 `guard (own opt) is some(x) else { ... }` 存在完全同源的漏报 `E0207` + 运行 `[UAF]`；将修法落在 `ownership_checker.ts` `placeRoots` 单一定义处后两者同步根治。
+1. **新登记基线既有 🔴 Major `D379` 并作为 SOP §4.3 连带修复一并闭环**：第 0 步对 `OwnExpr` 全分类审计时在基线 `eb381c62` 检出：非 `drop` 钩子内对 `SharedValue` 投影（结构字段/元组分量/定长数组/`Vec` 元素/非 `drop` `own self.s`）写 `own`，检查器按 `core/02 §3.3` 与 `E0214-P2.jn` 放行并保持宿主 `Alive`，但 `gen.ts` 发射 `rt.take` → `jrt.moveField` 标为已移出，后续读取触发 `[READ_MOVED]`。已领号 `D379` 并随本单同入口根治；实施期经 `S2.8-4` 绕检测试 `s2_8_bypass_tests.ts:412` 校验进一步确认：经强 `gc` 边的投影（`own g1.s`）静态属 `E0208` 拒绝，绕检运行期须保留 `rt.take` 以稳定触发 `[READ_MOVED]`，已在 `gen.ts` `placeCrossesGc` 与 `ownership_checker.ts:4260` 精确对齐。
+2. **`D377` 台账事实核正**：实测 `seed=180747009` 原样复现体 `make_cb(own c)` 在基线已由 `jenny check` 报 `E0211` 拒绝（非原台账记录的“零诊断放行”），原记录种子 `180747003` 因语料扩充偏移不再命中；审计缺陷根因是 `gen.ts` `OwnExpr`（及闭包无初值 `own` 捕获）对借入形参仅清本帧影子槽而漏对 `rt.place(c)` 底层宿主槽调 `J.compUnlinkIfMoved`，已在台账 `D377` 状态轨迹追加核正并补全双轨回归。
+3. **`D376` 同类路径扩展覆盖**：除 `val (c, d) = own tmp` 外，`guard (own opt) is some(x) else { ... }` 存在同源漏报 `E0207` + 运行 `[UAF]`；在 `ownership_checker.ts` `placeRoots` 单一定义处修复后两路径同步根治（已补 `E0207-N89`/`E0207-N90`）。
+4. **`patch_census.py` `F` 项 `+1` 说明**：`backend/js/gen.ts` 新增 `FnCtx.isDropHook?: boolean`（只读帧级元信息，用于 `D379` 区分 `drop` 钩子内 `own self.<field>`），不属平行状态表，且 `S/T/R/W/K/G` 全部 `+0`。
 
 ---
 
 ## 流程摩擦
 
 无。
+
+---
+
+## 实施记录（G2–G5，2026-12-04，`agy-code`）
+
+### 1. G2 先写用例跑红实录（实施前基线）
+
+- 新增 10 个规范语料（1 反例分支 = 1 文件）：`E0211-N125/N126/N127/N128/P29`、`E0207-N89/N90/P40`、`E0214-N11/P4`；实现前在基线上实测 `E0211-N125/N126/N127` 与 `E0207-N89/N90` 均零诊断放行（跑红）。
+- 新增 2 个拆分复现探针（不改历史 `step0_new_majors_repro.jn`）：`docs/tests/2026-12-04_wave3_final_red_majors_step0/d373_d374b_d375_pos_repro.jn` 与 `d374a_neg_repro.jn`。
+- 新增 `E20` 7 组端到端执行回归（`exec_tests.ts` #192–#198）与 `E18` 1 组 `gcEnterMethodGuard` 三分支单测（`jrt_tests.ts` #144）；实现前在基线上即于 `D372` `local_fn_some: illtyped` 跑红。
+
+### 2. G3 改动清单与 FC 落点映射（提交 `d73ba929`）
+
+| 缺陷 | 解决性质 | 修改文件与核心落点 | 对应失败关闭防线 |
+| :--- | :-: | :--- | :--- |
+| `D372` | 根本 | `compiler/src/backend/lower/gc_guards.ts`（Case A `c.name === "take" && tgtTy.kind === "TypeNullable"` 无条件置 `handledAsMethod = true`）；`compiler/tests/runtime/jrt_tests.ts` #144 + `exec_tests.ts` #192 锁死 `jrt.ts` `gcEnterMethodGuard` 三处 `take → Reserve` 分支（`v0 === null` `:4131`、`v0.obj.isFn` `:4142`、通用 `Node` 兜底 `:4160`） | `FC-1`、`FC-9` |
+| `D373` | 根本 | `compiler/src/backend/js/gen.ts`（`isTestHasBinding` + `whileStmt` / `seqCond`：含绑定 `IsTestExpr` 采用双层作用域 `rt.enter()` 托管条件临时宿主 + `rt.consumeMatchHost` + `J.compUnlinkIfMoved` + 全退出路径 `rt.unwindTo(lp.outer)`；无绑定 `some(_)`/`null` 仍于循环体前 `rt.tend`，严格对齐 `core/02 §3.4` 第 9 条） | `FC-2`、`FC-10` |
+| `D374` | 根本 | `compiler/src/verify/ownership_checker.ts`（`checkExpr` `field` 对最外层 `e.optional && classify(tyOf(e)) === "unique"` 一律报 `E0211`，跳过多跳中间 `optional` 段不误报）；`compiler/src/backend/js/gen.ts`（`OptChainExpr` 展平连续 `?.` 段并经 `this.gplace(root)` 托管临时宿主）+ `compiler/runtime/jrt.ts`（新增 `optChainPath`，`optChain` 委托其实现） | `FC-3`、`FC-4` |
+| `D375` | 根本 | `compiler/src/backend/js/gen.ts`（`isOwnablePlaceExpr` 仅对位置型初值包装 `OwnExpr`，右值初值保持 `gv`）；`compiler/src/backend/lower/gc_roots.ts`（`OwnExpr` 与 `ClosureExpr` 带初值 `own` 捕获统一覆盖 `IdentExpr` 与 `SelfExpr` 置空点） | `FC-5` |
+| `D376` | 根本 | `compiler/src/verify/ownership_checker.ts`（`placeRoots` 在 `cur.kind === "own"` 且 `this.ownMoves(cur.inner)` 为真时返回 `["temp"]`，TrivialCopy/视图 `W0203` 空操作保持穿透） | `FC-6` |
+| `D377` | 根本 | `compiler/src/backend/js/gen.ts`（`OwnExpr` 与闭包无初值 `own` 捕获均先按本帧槽 `emitClearRoot`，再无条件对 `p` 底层宿主槽调 `J.compUnlinkIfMoved`）；`compiler/src/backend/js/run.ts`（`J.compUnlinkIfMoved` 同步调 `rt.gcClearMovedCellRoot`）；`compiler/runtime/jrt.ts`（新增 `gcClearMovedCellRoot` 清理已 `moved` 宿主槽对应的外层影子槽） | `FC-7` |
+| `D378` | 根本 | `compiler/src/verify/ownership_checker.ts`（`:140`/`:142` `fixRecipe` 及 `:3357`/`:3668` 冻结/独占借用正文全部改为推荐行内临时传参或抽成小函数） | `FC-8` |
+| `D379` | 根本 | `compiler/src/backend/js/gen.ts`（`FnCtx.isDropHook` + `isSharedValueExprType` 复用 `sema/predicates.ts:sharedValueType` + `placeCrossesGc` 对齐 `ownership_checker.ts:4260` `E0208`；非 `drop` 钩子 `self` 且不跨强 `gc` 边的 `SharedValue` 投影发射 `rt.use`，`drop` 钩子 `own self.<field>` 与跨 `gc` 边投影保持 `rt.take`） | `FC-7` |
+
+- **临时措施**：无新增 `// TEMP(...)`，8 项均为**根本解决**。
+
+### 3. G4 提交态实测结果（`d73ba929` 导出副本 `/tmp/jenny-g4-curr-d73ba929`）
+
+- **类型检查**：`(cd compiler && npm run typecheck && npx tsc -p .) && npm --prefix tools run typecheck` → **0 错误**。
+- **全量回归 `node tools/regress.ts`**：**46 / 46 项通过**（总耗时 205.8s），关键分项：
+  - `E1` grammar-check ✅、`E2` diag-check ✅、`E3` attr-check ✅、`E26` builtin-check ✅
+  - `E16` spec_corpus：**3093 / 3093 通过**（总 3115 条，128/128 码具正反例，gap 18，known 4）
+  - `E18` jrt_tests：**144 passed**；`E20` exec_tests：**198 passed**；`E21` ownership_tests：**22 passed**；`E22` view_closure_tests：**17 passed**
+  - `E23` 参考执行差分：**健全性缺陷 0（内存）/ 0（类型），审计缺陷 0**
+  - `E24` 差分模糊：**健全性缺陷 0（内存）/ 0（类型），审计缺陷 0**
+  - `E36` typeOf 写入冲突：**冲突 0 个**；`E37` 模块级状态登记守卫：**一致（runtime 0 项）**；`E43` 导入方向守卫：**0 违规**；`E44` gc_lower_tests：**29 / 29**；`E46` fuzz_ops_tests：**21 / 21**
+- **回测清单 `node tools/regress.ts --catalog`**：出处 **314** 个 ID，清单 **314** 个 ID，一致。
+- **影响面扫描 `node tools/impact_scan.ts "$BASE" "$CURR"`**：
+  - 可比文件 8,050 个：**相同 8,049，新增拒绝 1，新增接受 0，其他诊断变化 0**。
+  - 唯一新增拒绝：`docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn:50:19` 与 `:50:36`（`E0211_IMPLICIT_MOVE_FORBIDDEN`）——与第 0 步 `impact-predict` 100% 一致，**预测外影响 0**。
+- **补丁统计 `python3 docs/tests/patch_census.py "$CURR/compiler" "$BASE/compiler"`**：
+  - 合计：`S=78 (+0)`、`F=28 (+1，gen.ts FnCtx.isDropHook)`、`T=9 (+0)`、`R=264 (+0)`、`W=128 (+0)`、`K=45 (+0)`、`G=11 (+0)`。
+- **文档审计 `node compiler/tools/docs_audit.ts`**：`AGENTS.md` 5.3 KB、`MEMORY.md` 37.0 KB（§1 4.3 KB）、失效链接 **0 个**（223 个文件）。
+- **定向探针与基线复现 100% 清零**：
+  - `H05`/`H05b`/`H05c`（`bash docs/tests/2026-12-03_jrt_fault_teardown_fixes_probes/run_probes.sh "$PWD/compiler"`）：全部 `pass | leaks=[]`。
+  - 拆分探针 `d373_d374b_d375_pos_repro.jn`：`run：5 项，通过 5，未通过 0`。
+  - 拆分探针 `d374a_neg_repro.jn`：`check：共 2 条诊断（2 错误，0 警告）`（两处 `E0211_IMPLICIT_MOVE_FORBIDDEN`）。
+  - `D378` 零残留复核：`grep -rn "放入内层块\|内层块 \`{ \.\.\. }\`" compiler/src/ compiler/tests/ docs/tests/` → `compiler/src/` 与 `docs/tests/` **0 命中**（仅 `exec_tests.ts:12149/12151` 反向断言串本身）。
+  - `D377` 历史复现种子 `180747009`（`--n 3000 --gc-audit=stress`）：变异体 2000，290,543 步，R5b 0，**健全性缺陷 0 / 审计缺陷 0**。
+- **本批 3 档 3000 次新种子 Fuzz（`docs/orchestrator/batches/B-20261204-wave3-final-red-majors/fuzz_seeds.json`）**：
+  - 标准档 `seed=643230000`（`--n 3000`）：变异体 2061，253,851 步，R5b 0，**健全性缺陷 0（内存）/ 0（类型），审计缺陷 0**。
+  - `--gc-audit=stress` `seed=643230001`（`--n 3000`）：变异体 2078，356,033 步，R5b 0，**健全性缺陷 0（内存）/ 0（类型），审计缺陷 0**。
+  - `--gc-fault` `seed=643230002`（`--n 3000`）：变异体 1589，1,520,569 步，R5b 0，**健全性缺陷 0（内存）/ 0（类型），审计缺陷 0**（`rc_only` 评估 165 次，域结束检出预期残余强环 14 次）。
+
+### 4. G4 撤回变异实测（导出副本 `/tmp/jenny-g4-curr-d73ba929`，全部变红后已清理 `/tmp`）
+
+| 编号 | 撤回目标 | 靶标命令 | 实测红灯输出原行 |
+| :-: | :--- | :--- | :--- |
+| **M1** | `gc_guards.ts` Case A `handledAsMethod = true` 移回 `if (peeled && !peeled.nullable)` | `exec_tests.ts` | `AssertionError [ERR_ASSERTION]: local_fn_some 须正常运行通过，实得 illtyped: jrt：gc fn 上没有内建方法 take @d372_gc_nullable_take.jn:11:28` |
+| **M1b-1** | `jrt.ts:4131` `gcEnterMethodGuard` `v0 === null` `take → Reserve` | `jrt_tests.ts` | `TypeConfusion [Error]: jrt：null 上未定义方法 take @t`（`jrt_tests.ts:8664`） |
+| **M1b-2** | `jrt.ts:4142` `gcEnterMethodGuard` `v0.obj.isFn` `take → Reserve` | `jrt_tests.ts` | `TypeConfusion [Error]: jrt：gc fn 上没有内建方法 take @t`（`jrt_tests.ts:8338`） |
+| **M1b-3** | `jrt.ts:4160` `gcEnterMethodGuard` 通用 `Node` 兜底 `take → Reserve` | `jrt_tests.ts` | `TypeConfusion [Error]: jrt：gcEnterMethodGuard 未找到方法 Node.take @t`（`jrt_tests.ts:8664`） |
+| **M1b-exec** | `jrt.ts:4142` `gcEnterMethodGuard` `v0.obj.isFn` `take → Reserve` | `exec_tests.ts` | `AssertionError [ERR_ASSERTION]: hit_gc_fn 被 gcEnterMethodGuard 误拒：jrt：gc fn 上没有内建方法 take @d372_unchecked_dyn_guard.jn:5:10` |
+| **M2** | `gen.ts` `whileStmt` 含绑定分支在循环体前提前 `rt.tend` | `exec_tests.ts` | `AssertionError [ERR_ASSERTION]: w_borrow_and_continue 须正常运行通过，实得 violation: [UAF] 位置 <临时> 的存储已释放 @d373_while_is_temp.jn:34:3` |
+| **M3a** | `ownership_checker.ts` 最外层 `e.optional && classify === "unique"` 报 `E0211` | `spec_corpus.ts` | `E0211-N125 / E0211-N126 / E0211-N127 ❌ 失败（缺 E0211）` |
+| **M3b** | `gen.ts` `OptChainExpr` `gplace(root)` 撤回为 `gv(root)` | `exec_tests.ts` | `AssertionError [ERR_ASSERTION]: run_optchains 须正常运行通过，实得 leak: [LEAK] strbuf String（分配于 d374_optchain_a2.jn:5:74）结束时仍存活 ...` |
+| **M4** | `gen.ts` `closure` 带初值 `own` 捕获撤回为 `this.gv(c.init)` | `exec_tests.ts` | `AssertionError [ERR_ASSERTION]: run_d375 须正常运行通过，实得 violation: [DOUBLE_DROP] 堆块 i64（分配于 d375_closure_own_init.jn:10:40）被重复释放 @d375_closure_own_init.jn:18:3` |
+| **M5** | `ownership_checker.ts` `placeRoots` `ownMoves(cur.inner)` 返回 `["temp"]` | `spec_corpus.ts` | `E0207-N89 / E0207-N90 ❌ 失败（缺 E0207）` |
+| **M6** | `gen.ts` `OwnExpr` 无条件 `J.compUnlinkIfMoved` 撤回 | `exec_tests.ts` | `AssertionError [ERR_ASSERTION]: D377 不得触发 GC 审计违例，实得 violation: [GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED] 复合根 #4(stack_local:<驱动持有 c>) 宿主槽 <驱动持有 c> 已移交（moved），但 trace_fn 仍返回 1 条残留强边 @d377_rej.jn:4:10` |
+| **M7** | `gen.ts` `OwnExpr` 非 `drop` 钩子 `SharedValue` 投影 `rt.use` 分流撤回 | `exec_tests.ts` | `AssertionError [ERR_ASSERTION]: run_d375 须正常运行通过，实得 violation: [READ_MOVED] 字段 BoxS.s 已移出 @d375_closure_own_init.jn:18:38` |
+
+### 5. 没做 / 交接
+
+- **未做项**：无（交接单与第 0 步核对补充全部要求均已落实；不改规范、四真值源、`library/`、`decl_check/`、`gates.ts`、历史 `step0_new_majors_repro.jn`、`view_conversion_and_dyn_origin_proposal.md` 与全局 `docs/tests/fuzz_seeds.json`）。
+- **交接给 `claude-acceptance`**：
+  - `docs/ledger/compiler.md` 中 `D372`～`D379` 已全部推进至 `待验收`（仅追加状态轨迹，未改写历史行）。
+  - 本单当前状态：**🔎 自检通过，待独立验收**；验收通过后由验收线将 `D372`～`D379` 推进为 `已验收` 并核对全仓开放 🔴 Major 正式归零（= 0）以解锁 `S2.8-Z`。

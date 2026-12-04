@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261204-wave3-final-red-majors",
+  "seed_range": [
+    643230000,
+    643231000
+  ],
+  "allocations": [
+    {
+      "seed": 643230000,
+      "task_id": "T-20261204-wave3-final-red-majors",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T19:23:00+09:00"
+    },
+    {
+      "seed": 643230001,
+      "task_id": "T-20261204-wave3-final-red-majors",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T19:23:00+09:00"
+    },
+    {
+      "seed": 643230002,
+      "task_id": "T-20261204-wave3-final-red-majors",
+      "phase": "IMPLEMENTING",
+      "allocated_at": "2026-12-04T19:23:00+09:00"
+    }
+  ]
+}

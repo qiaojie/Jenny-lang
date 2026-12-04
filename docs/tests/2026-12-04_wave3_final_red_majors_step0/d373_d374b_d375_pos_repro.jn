@@ -1,0 +1,49 @@
+// T-20261204-wave3-final-red-majors 拆分探针（正例组：D373a/b/c、D374b、D375）
+// 依据第 0 步核对补充【D374 探针文件拆分】：原历史探针 step0_new_majors_repro.jn 因 D374a 按 Q1 方案 A2 静态报 E0211 而整体被 check 拒绝；
+// 本文件保留历史探针中 5 条运行正例，用于实测证明修复后 5/5 零诊断且零违例零泄漏通过。
+
+struct Res { p: heap i64, n: i64 }
+struct Wrap { r: Res, opt: Res?, n: i64 }
+fn mk() -> Res { return Res { p: new heap 42, n: 7 } }
+fn mk_opt() -> Res? { return mk() }
+fn mk_wrap() -> Wrap? { return Wrap { r: mk(), opt: mk(), n: 9 } }
+fn one() -> i64 { return 1 }
+fn peek(r: Res) -> i64 { return *r.p }
+
+test "D373a_while_is_temp_borrow" {
+  var cnt: i64 = 0
+  while mk_opt() is some(a) {
+    cnt = cnt + peek(a)
+    break
+  }
+  assert(cnt == 42)
+}
+
+test "D373b_while_is_temp_own" {
+  var cnt: i64 = 0
+  while mk_opt() is some(own a) {
+    cnt = cnt + peek(a)
+    break
+  }
+  assert(cnt == 42)
+}
+
+test "D373c_while_and_temp" {
+  var cnt: i64 = 0
+  while true && (mk(), one()) is (a, _) {
+    cnt = cnt + peek(a)
+    break
+  }
+  assert(cnt == 42)
+}
+
+test "D374b_optchain_temp_no_leak" {
+  val x: i64? = mk_wrap()?.n
+  assert((x ?? 0) == 9)
+}
+
+test "D375_heap_closure_own_init" {
+  val r: Res = mk()
+  val f: heap fn() -> i64 = new heap fn[own x = r]() -> i64 { return peek(x) }
+  assert(f() == 42)
+}

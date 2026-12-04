@@ -105,3 +105,28 @@
 - 【D374 探针文件拆分】按 A2 落地后，docs/tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn 整个文件在 check 阶段被拒，`jenny run` 会拒绝执行文件里全部用例。不要改这份历史探针（它属于别的任务）；请在本单 docs/tests 目录下新建拆分探针：D373/D374b/D375 正例放一个文件，D374a 的 E0211 负例单独放一个文件，用它们来证明交接单 §4 第 3 条“基线复现 100% 不再复现”。
 - 【D375 细化】只给位置形式的初值（IdentExpr/SelfExpr/FieldExpr/IndexExpr/解引用）包 OwnExpr；调用返回值这类右值初值保持 gv，不要包 own（检查器对右值上的 own 会报 W0203，gen 不应该造出这种形态）。gc_roots.ts nullifyPoints 的补登记要和 OwnExpr 分支同口径，同时覆盖 SelfExpr，不能只认 IdentExpr。补两条探针：`new heap fn[own x = s.f]`，其中 s.f 是 SharedValue 时走 D379 的 rt.use，是 UniqueMove 时预期静态报 E0214；以及 `new gc fn[own x = r]` 在 stress 审计下零残留根。
 - 【D378】改完文案后，用设计卡 §0.2 的同一条 grep 复核 compiler/src 零命中；另外 E0202 冻结报错正文（:3357/:3668，会显示成“如需提前解锁请将 h 放入内层块”）也要一起改掉。docs/design/specs/proposal/view_conversion_and_dyn_origin_proposal.md 属于提案卷，不在本单范围，不要改。
+
+---
+
+## 完成情况汇总
+
+- **当前状态**：`🔎 自检通过，待独立验收`（2026-12-04，`agy-code`）
+- **实现提交**：`d73ba929`（`[agy-code] feat(compiler): 清零 Wave 3 最后 5 条红色 Major（D372～D376）及同区近邻 D377/D378/D379`）；文档/台账/种子/拆分探针随本单收口 `docs(tasks)` 提交落盘
+- **8 项问题解决概况（全部为根本解决，零新增临时措施）**：
+  - `D372`（🔴 Major）：`gc_guards.ts` Case A 对 `TypeNullable.take()` 无条件置 `handledAsMethod = true`；`H05`/`H05b`/`H05c` 100% 通过；补 `E20` #192（12 格 + 嵌套结构/元组/数组 `stress` + `--unchecked` `dyn_take`）与 `E18` #144（锁定 `jrt.ts` `gcEnterMethodGuard` 三处 `take → Reserve` 分支）。
+  - `D373`（🔴 Major）：`gen.ts` `whileStmt`/`seqCond` 区分含绑定（双层作用域延寿 + `rt.consumeMatchHost` + `unwindTo` LIFO）与无绑定（条件末 `rt.tend`，对齐 `core/02 §3.4` 第 9 条）；补 `E20` #193（含嵌套带标签 `break`/`continue`、`return`、`raise`/`?` 与故障拆除）与拆分探针 `d373_d374b_d375_pos_repro.jn`。
+  - `D374`（🔴 Major）：按 Q1 方案 A2，`ownership_checker.ts` 对最外层 `UniqueMove` 可选链一律报 `E0211`，`gen.ts` `OptChainExpr` + `jrt.ts` `optChainPath` 零拷贝下钻多跳中间 `UniqueMove` 段并托管临时宿主；补 `E0211-N125`/`N126`/`N127`、`E0211-P29`、`E20` #194 与拆分探针 `d374a_neg_repro.jn` / `d373_d374b_d375_pos_repro.jn`。
+  - `D375`（🔴 Major）：`gen.ts` 闭包带初值 `own` 捕获仅对位置初值包装 `OwnExpr`（右值保持 `gv`），`gc_roots.ts` 补 `IdentExpr`/`SelfExpr` 置空点；补 `E0214-N11`、`E0214-P4`、`E20` #195（含 `heap fn`/`gc fn` `stress`）。
+  - `D376`（🔴 Major）：`ownership_checker.ts` `placeRoots` 对 `ownMoves(cur.inner)` 返回 `["temp"]`，同步拒收 `val (c, d) = own tmp` 与 `guard (own opt) is some(x)`（`E0207`）；补 `E0207-N89`、`E0207-N90`、`E0207-P40`。
+  - `D377`（🟡 Minor）：台账追加轨迹核正基线 `check` 已报 `E0211`（复现种子 `180747009`）；`gen.ts` `OwnExpr` 与闭包无初值 `own` 捕获无条件调用 `J.compUnlinkIfMoved` + `jrt.ts` 新增 `gcClearMovedCellRoot`；补 `E0211-N128` 与 `E20` #196，`seed=180747009` `stress` 实测 0 审计缺陷。
+  - `D378`（🟡 Minor）：`ownership_checker.ts` 4 处 `E0106`/`E0202` 文案与 `fixRecipe` 全部改为推荐行内临时传参或抽成小函数；`compiler/src/`、`docs/tests/` 零残留；补 `E20` #197。
+  - `D379`（🔴 Major，SOP §4.3 连带修复）：`gen.ts` `OwnExpr` 复用 `sharedValueType`，对非 `drop` 钩子 `self` 且不跨越强 `gc` 边的 `SharedValue` 投影发射 `rt.use`（跨越 `gc` 边属 `E0208` 保留 `rt.take` 对齐 `S2.8-4` 绕检，`drop` 钩子 `own self.<field>` 保持 `rt.take`）；补 `E0214-P4` 与 `E20` #198（`stress`）。
+- **提交态实测门禁（`d73ba929` 导出副本）**：
+  - `regress.ts`：**46 / 46**（`E16` 3093/3093、`E18` 144 passed、`E20` 198 passed、`E21` 22 passed、`E23`/`E24` 0 健全性/0 审计缺陷、`E1`/`E2`/`E3`/`E26` 全过）；`regress.ts --catalog`：**314 / 314**。
+  - `impact_scan.ts`：8,050 可比文件相同 8,049，仅预期新增拒绝 1（`step0_new_majors_repro.jn:50` `E0211` × 2），**预测外影响 0**。
+  - `patch_census.py`：`S=78(+0), F=28(+1), T=9(+0), R=264(+0), W=128(+0), K=45(+0), G=11(+0)`。
+  - `docs_audit.ts`：失效链接 0 个；`AGENTS.md` 5.3 KB / `MEMORY.md` 37.0 KB（§1 4.3 KB）。
+  - 3 档 3000 次新种子 fuzz（`B-20261204-wave3-final-red-majors/fuzz_seeds.json`：`643230000` 标准、`643230001` `--gc-audit=stress`、`643230002` `--gc-fault`）及历史种子 `180747009`（`--gc-audit=stress`）：全部 **0 健全性缺陷 / 0 审计缺陷 / 0 R5b**。
+  - 撤回变异 **M1 / M1b（三分支 + exec）/ M2 / M3a / M3b / M4 / M5 / M6 / M7**（共 12 组）均在导出副本上精准转红（原行详见任务日志）。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261204-wave3-final-red-majors.md`](../log/tasks/T-20261204-wave3-final-red-majors.md)。
+- **交接给独立验收（`claude-acceptance`）**：`D372`～`D379` 均已在 `docs/ledger/compiler.md` 推进至 `待验收`；请按本单验收要点独立验证留出对抗探针、确认通过后推进为 `已验收` 并核对全仓开放 🔴 Major 归零（= 0）。
