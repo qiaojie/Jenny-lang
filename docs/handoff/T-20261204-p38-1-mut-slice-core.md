@@ -188,3 +188,11 @@
   1. 在 `compiler/tests/runtime/exec_tests.ts` #186（无 `gc` 语法且断言 `ld.gcLower === undefined` 的 `d371_non_gc.jn`）补齐 `check_h70_d371_arena_nongc`（对照探针 `rework/H70_d371_arena_nongc.jn`：`arena(mut) []i64.get_mut()?` 守卫 `m` 经内层 `val k = own m` 写入后外层继续写读 `m`，断言 0 违例、返回值 `253n`、0 泄漏）。
   2. 导出副本执行撤回变异 **M6c**（删除 `gen.ts` 中 `this.predIndex = createPredIndex(lowerInput);`），`exec_tests.ts` #186 精确翻红：`AssertionError [ERR_ASSERTION]: check_h70_d371_arena_nongc 应 0 违例通过，实际：violation [READ_MOVED] 槽 m 已移交 @d371_non_gc.jn:85:5`，已逐字写入任务日志。
 - **提交态实测**：`regress.ts` **46 / 46**（E20 `186 passed`）、`--catalog` **310 / 310**、`typecheck` 0 错误、`preflight.ts` 全部通过（exit 0）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-04（返工复核第 2 轮，验收对象 `e020e49a`）
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md)
+- **核对要点：** 本轮只补测试、编译器源码零改动；#186 新增非 gc D371 原始形态 `check_h70_d371_arena_nongc`，验收线撤回变异 MR2（删去非 gc 程序构建 `PredIndex` 的一行）由上一轮的“仍全绿”转为精准报 `READ_MOVED`，与实施方 M6c 逐字一致；85 项留出探针全部符合；本单健全性缺陷 0。修法性质：根本。
+- **收尾：** `D367`、`D369`、`D370`、`D371`（`compiler.md`）与 `AF1`（`ai_friction.md`）已追加“已验收（根本）”；`P-38` 卷首状态行与 `proposal/README.md` 该行已追加第 1 步“已验收”。`P38-2`（`jrt` 独占标签栈、`formal/` 同步与 `FM2` 清零、Skill / 语法卡刷新）另单承接。

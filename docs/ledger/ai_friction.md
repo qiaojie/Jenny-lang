@@ -7,7 +7,7 @@
 
 | ID | 摘要 | 来源 | 归属 | 优先级 | 状态 | 排期 |
 | :-- | :-- | :-- | :-- | :-: | :-: | :-- |
-| [**AF1**](#af1) | `Vec`/`[N]T.as_slice()` 跟随宿主可变权限（不打 `!ro`）与 `as_mut_slice()` 双轨并存是否造成 Rust 先验语法摩擦 | `P-37` `Q1` 用户拍板留观 | `SPEC_FRICTION` / `DIAG_RECIPE_WEAK` | 🟡 Minor | 已修，待验收线关闭 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步以显式 `[]T` / `mut []T` 根治，待独立验收） |
+| [**AF1**](#af1) | `Vec`/`[N]T.as_slice()` 跟随宿主可变权限（不打 `!ro`）与 `as_mut_slice()` 双轨并存是否造成 Rust 先验语法摩擦 | `P-37` `Q1` 用户拍板留观 | `SPEC_FRICTION` / `DIAG_RECIPE_WEAK` | 🟡 Minor | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步以显式 `[]T` / `mut []T` 根治，待独立验收） |
 
 ## 条目详情
 
@@ -27,3 +27,4 @@
   - 2026-12-02：观察中（随 `P-37` `P37-Q1` 拍板立项，纳入 `Builtin-Prep-3` 诊断提示与 `Orch-Std-4` / `Wave 1A` 遥测观察清单）
   - → 2026-12-03：观察中（`T-20261202-builtin-prep-3` 已落地 `Vec`/`[N]T.as_mut_slice(mut self)`、`rootPath` 穿透与 `mut v.as_slice()` 精确 `E0106` `fixRecipe`“请改写为 `mut v.as_mut_slice()`”，由 `E0106-N82`、`E0106-P25` 及 `exec_tests` #180 锁定；保持观察中待 `Orch-Std-4` / `Wave 1A` 实跑数据复盘）
   - → **已修，待验收线关闭（根本，2026-12-04，`agy-code`，`T-20261204-p38-1-mut-slice-core`）**：随 `P-38` 将 `[]T` 收紧为恒只读（`as_slice()` 恒返 `[]T`）、新增显式独占可变切片 `mut []T`（`as_mut_slice()` 返 `mut []T`），彻底消除 `as_slice()` 隐式跟随宿主权限与 `as_mut_slice()` 的认知分裂，`E0106-N87` / `E0345-N426` / `exec_tests` #167 锁定 `fixRecipe` 定向指引；待独立验收确认关闭
+  - → **已验收（根本，报告 2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md）**
