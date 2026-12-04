@@ -77,6 +77,12 @@
       "task_id": "T-20261204-p38-2-jrt-oracle-and-formal",
       "phase": "IMPLEMENTING",
       "allocated_at": "2026-12-04T14:43:00+09:00"
+    },
+    {
+      "seed": 180747012,
+      "task_id": "T-20261204-p38-2-jrt-oracle-and-formal",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-04T06:10:15.247Z"
     }
   ]
 }
