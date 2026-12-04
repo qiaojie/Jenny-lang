@@ -3,9 +3,9 @@
 > 副本，由 plan_sync.ts 重写。过程与实测数字以任务日志 docs/log/tasks/T-20261204-p38-1-mut-slice-core.md 与验收报告（docs/tests/）为准；提交与分支以 git 为准。
 
 - 批次：B-20261204-p38-mut-slice
-- 工作分支：orch/T-20261204-p38-1-mut-slice-core；最新提交：fce16c8a
-- 当前阶段：IMPLEMENTING（编码与自检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
-- 耗时拆解：总 23m52s（Agent 23m52s + 测试 0s）；消耗：agy 680.3k · claude 9.16M ($4.29)
+- 工作分支：orch/T-20261204-p38-1-mut-slice-core；最新提交：51af9905
+- 当前阶段：PREFLIGHT（主控预检）；返工 0 次；预检重试 0 次；第 0 步退回 0 次
+- 耗时拆解：总 2h43m（Agent 2h43m + 测试 0s）；消耗：agy 3.43M · claude 9.16M ($4.29)
 
 ## 状态迁移
 
@@ -16,10 +16,20 @@
 | 2026-12-04 09:19:08 +09:00 | PREPARE | STEP0_IMPL | 建好 orch/T-20261204-p38-1-mut-slice-core 与独立 worktree，先做第 0 步 |
 | 2026-12-04 09:36:23 +09:00 | STEP0_IMPL | STEP0_REVIEW | 第 0 步已提交 7db65bb2 并推送 |
 | 2026-12-04 09:43:07 +09:00 | STEP0_REVIEW | IMPLEMENTING | 第 0 步核对 PASS_WITH_NOTES，补充追加进交接单，直接进编码 |
+| 2026-12-04 12:02:28 +09:00 | IMPLEMENTING | PREFLIGHT | 实施完成 8002f798 |
 
 ## 主控实测
 
 （暂无）
+
+## 任务告知与需留意事项
+
+- 运行期文件真实路径为 compiler/runtime/jrt.ts 与 compiler/runtime/arena_rt.ts，E46 对应 compiler/tests/runtime/fuzz_ops_tests.ts（已补入全部 next/04 §4.2 active_slice_muts 反向求交矩阵与 @safe p.x 非对称用例）。
+- 按第 0 步确认项 #1，经 ledger_seq 领号在 docs/ledger/formal.md 新登记 FM2（Lean 模型缺 mut []T / IsExclusiveView，归 P38-2 清零，不改 formal/ 与 formal_diff.gaps.json）。
+- 实施期 --gc-audit=stress fuzz 检出 2 条 origin/develop 基线既有缺陷（均已在 origin/develop 1:1 复现，与 P-38 根因独立），已领号登记于 docs/ledger/compiler.md：D376（Major，seed=180747001，val (c, d) = own tmp 触发 [UAF]）与 D377（Minor，seed=180747003，W0308-N16 变异 make_cb(own c) 触发 [GC_AUDIT_DANGLING_ROOT]）。
+- D371 修复精确对齐 ownership_checker.ts#ownMoves：gen.ts#isViewExprType 与 gc_roots.ts 仅对 isViewType && !needsDropType 走 rt.use；含 gc 字段的视图结构体（ViewGc）仍走 rt.take + emitClearRoot，已在 exec_tests.ts #185 --gc-audit=stress 下验证。
+- gc_typeinfo.ts canonicalGcTypeKey 对 []T 与 mut []T 共享 slice(...) 键（16B 胖指针同布局，且视图禁入 gc/heap 宿主）。
+- preflight impact_scan 检出 7 份既有 E0106-N*（N39/N40/N47/N74/N82/N83/N86）含旧 !ro/mut xs: []T 辅助噪声，已同批迁为干净 P-38 写法使 preflight impact_scan 预测外变化清零（exit 0）。
 
 ## 流程摩擦
 
