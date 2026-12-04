@@ -1,0 +1,11 @@
+// 验收留出探针 ③ 负例：最外层结果为 UniqueMove 的 ?. 链（各消费点），期望全部 E0211
+struct Res { p: heap i64, n: i64 }
+struct Inner { r: Res, k: i64 }
+struct Wrap { r: Res, inner: Inner?, opt: Res? }
+fn peek_opt(r: Res?) -> i64 { if r is some(x) { return *x.p } return 0 }
+fn mk_wrap() -> Wrap? { return null }
+fn n1(w: Wrap?) -> i64 { return peek_opt(w?.inner?.r) }
+fn n2(w: Wrap?) -> bool { return w?.r != null }
+fn n3() -> i64 { return peek_opt(mk_wrap()?.r) }
+fn n4(w: Wrap?) -> i64 { return peek_opt(w?.opt) }
+fn n5(w: Wrap?) -> Inner? { return w?.inner }

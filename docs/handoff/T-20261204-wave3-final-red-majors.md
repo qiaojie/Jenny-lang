@@ -130,3 +130,12 @@
   - 撤回变异 **M1 / M1b（三分支 + exec）/ M2 / M3a / M3b / M4 / M5 / M6 / M7**（共 12 组）均在导出副本上精准转红（原行详见任务日志）。
 - **详细记录**：见任务日志 [`docs/log/tasks/T-20261204-wave3-final-red-majors.md`](../log/tasks/T-20261204-wave3-final-red-majors.md)。
 - **交接给独立验收（`claude-acceptance`）**：`D372`～`D379` 均已在 `docs/ledger/compiler.md` 推进至 `待验收`；请按本单验收要点独立验证留出对抗探针、确认通过后推进为 `已验收` 并核对全仓开放 🔴 Major 归零（= 0）。
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方 / 日期：** `claude-acceptance`，2026-12-04；验收对象 `0af65e9d`（实现 `d73ba929`）；报告 [`2026-12-04_wave3_final_red_majors_acceptance.md`](../tests/2026-12-04_wave3_final_red_majors_acceptance.md)
+- **依据：** 主控实测 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外 0、新种子 `643230003` fuzz 0 健全性 / 0 审计缺陷；验收线五维留出探针（`A1`～`A7` + `X_xmod`）39 个运行正例全部通过（基线失败 25 个），负例全部按预期报 `E0211` / `E0207` / `E0214`；11 刀撤回变异 9 刀变红、2 刀为参考执行层面观察不到的等价变异（报告 §4 写明原因）。`D372`～`D379` 均为根本修法，零新增临时措施。
+- **台账：** `D372`～`D379` 追加“已验收（根本）”，总览表状态改为“已验收”；全仓 `compiler.md` 开放 🔴 Major = 0。新登记 [`D380`](../ledger/compiler.md#d380)（🟡 Minor，基线既有：宿主 `own` + 载荷 `own` 子绑定在 `if` / `guard` / `match` 误报 `E0201`，与本单根因独立，留后续排期）。

@@ -1,0 +1,48 @@
+// 验收留出探针 ①：gc? T / gc? fn 在嵌套普通结构体、gc 宿主内普通结构体、heap 宿主、Vec 元素、元组嵌套上的 .take()（空/非空），stress 0 违例
+struct Node { v: i64 }
+struct PlainN { n: gc? Node, cb: gc? fn() -> i64 }
+struct Mid { p: PlainN }
+struct GcHost { mid: Mid }
+fn mkp(v: i64) -> PlainN { return PlainN { n: new gc Node { v: v }, cb: new gc fn[copy v]() -> i64 { return v + 1 } } }
+test "A1_nested_plain_some_and_null" {
+  var m: Mid = Mid { p: mkp(3) }
+  val a: gc? Node = m.p.n.take()
+  val b: gc? Node = m.p.n.take()
+  val f: gc? fn() -> i64 = m.p.cb.take()
+  val g: gc? fn() -> i64 = m.p.cb.take()
+  val x: i64 = (if a != null { a.v } else { -100 }) + (if b == null { 10 } else { -100 })
+  val y: i64 = (if f != null { f() } else { -100 }) + (if g == null { 20 } else { -100 })
+  assert(x + y == 3 + 10 + 4 + 20)
+}
+test "A1_gc_host_inner_plain" {
+  val h: gc GcHost = new gc GcHost { mid: Mid { p: mkp(5) } }
+  val a: gc? Node = h.mid.p.n.take()
+  val f: gc? fn() -> i64 = h.mid.p.cb.take()
+  val z: i64 = if h.mid.p.n == null && h.mid.p.cb == null { 1 } else { 0 }
+  assert((if a != null { a.v } else { -100 }) + (if f != null { f() } else { -100 }) + z == 5 + 6 + 1)
+}
+test "A1_heap_host" {
+  var hp: heap PlainN = new heap PlainN { n: new gc Node { v: 8 }, cb: null }
+  val a: gc? Node = hp.n.take()
+  val f: gc? fn() -> i64 = hp.cb.take()
+  assert((if a != null { a.v } else { -100 }) + (if f == null { 1 } else { -100 }) == 9)
+}
+test "A1_vec_elem" {
+  var v: Vec<gc? Node> = Vec.new()
+  v.push(new gc Node { v: 2 })
+  v.push(null)
+  val a: gc? Node = v[0].take()
+  val b: gc? Node = v[1].take()
+  assert((if a != null { a.v } else { -100 }) + (if b == null && v[0] == null { 1 } else { -100 }) == 3)
+}
+test "A1_tuple_nested_fn" {
+  var t: (i64, (gc? fn() -> i64, i64)) = (1, (new gc fn() -> i64 { return 30 }, 2))
+  val f: gc? fn() -> i64 = t.p1.p0.take()
+  assert((if f != null { f() } else { -100 }) + (if t.p1.p0 == null { 1 } else { -100 }) == 31)
+}
+test "A1_other_nullable_builtins" {
+  val a: gc? Node = new gc Node { v: 1 }
+  val b: gc? Node = a
+  val c: gc? Node = null
+  assert(a == b && c == null && a != c)
+}

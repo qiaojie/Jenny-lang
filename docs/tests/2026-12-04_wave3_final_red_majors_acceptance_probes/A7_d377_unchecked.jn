@@ -1,0 +1,13 @@
+// 验收留出探针 D377（--unchecked 送 jrt，与 fuzz 同路径）：被拒程序 own 只读 / mut gc 形参，stress 下不得出现 GC_AUDIT_*（期望 n4 无 GC_AUDIT；n2/n3/n4 可为 STALE_REF 内存违例，属被拒程序的正当违例）
+struct Node { v: i64 }
+struct Ctrl { on_ev: gc? fn() -> i64 = null, v: i64 }
+fn n2(g: gc Node) -> i64 {
+  val f: gc fn() -> i64 = new gc fn[own x = g]() -> i64 { return x.v }
+  return f()
+}
+fn n3(c: gc Ctrl) -> void {
+  c.on_ev = new gc fn[own x = c]() -> i64 { return x.v }
+}
+fn n4(mut c: gc Ctrl) -> void {
+  val f: gc fn() -> i64 = new gc fn[own c]() -> i64 { return c.v }
+}

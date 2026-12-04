@@ -1,0 +1,31 @@
+// 验收留出探针（D379 连带）：SharedValue 投影 own（泛型约束 / heap 宿主 / 嵌套元组 / drop 钩子非 self 根），stress 0 违例
+struct Node { v: i64 }
+struct W<T> { t: T, k: i64 }
+struct BoxS { s: String }
+struct D { s: String }
+impl D {
+  pub fn drop(own self) -> void {
+    val other: BoxS = BoxS { s: String.from_str("q") }
+    val _a: i64 = take_s(own other.s) + other.s.len().as<i64>()
+    val _b: i64 = take_s(own self.s)
+  }
+}
+fn take_s(own x: String) -> i64 { return x.len().as<i64>() }
+fn take_t<T: SharedValue>(own x: T) -> i64 { return 1 }
+fn gen_proj<T: SharedValue>(own w: W<T>) -> i64 { return take_t(own w.t) + take_t(own w.t) }
+test "A6_generic_shared_bound" {
+  val w: W<gc Node> = W<gc Node> { t: new gc Node { v: 1 }, k: 0 }
+  val ws: W<String> = W<String> { t: String.from_str("ab"), k: 0 }
+  val g: gc Node = w.t
+  assert(gen_proj(own w) + gen_proj(own ws) + g.v == 5)
+}
+test "A6_heap_host_and_nested_tuple" {
+  val hp: heap BoxS = new heap BoxS { s: String.from_str("abc") }
+  val t: (i64, (String, gc Node)) = (1, (String.from_str("x"), new gc Node { v: 2 }))
+  val n: i64 = take_s(own hp.s) + hp.s.len().as<i64>() + take_s(own t.p1.p0) + take_t(own t.p1.p1) + t.p1.p1.v
+  assert(n == 3 + 3 + 1 + 1 + 2)
+}
+test "A6_drop_hook_non_self_root" {
+  val d: D = D { s: String.from_str("zz") }
+  assert(d.s.len() == 2)
+}

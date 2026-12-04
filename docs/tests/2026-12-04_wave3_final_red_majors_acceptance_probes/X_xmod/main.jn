@@ -1,0 +1,45 @@
+// 验收留出探针 维度 2/3/4：成员导入（含重命名别名）、模块限定、同名异源（本地同名 Res/mk_opt）
+import dep
+import dep.{Wrap, PlainN, mk_wrap}
+type W = Wrap
+struct Res { q: i64 }
+fn mk_opt(n: i64) -> Res? { if n <= 0 { return null } return Res { q: n } }
+
+// 维度 3 模块限定：while dep.mk_opt(k) is some(a)（D373）+ dep 类型 ?. 多跳（D374）
+fn q_qualified() -> i64 {
+  var k: i64 = 2
+  var s: i64 = 0
+  while dep.mk_opt(k) is some(a) {
+    s = s + dep.peek(a)
+    k = k - 1
+  }
+  val m: i64 = dep.mk_wrap(true)?.inner?.r?.n ?? -1
+  return s + m
+}
+// 维度 2 成员导入 + 别名：W? 多跳 + PlainN.take（D372）+ 带初值 own 捕获（D375）
+fn q_member() -> i64 {
+  val w: W? = mk_wrap(true)
+  val a: i64 = w?.inner?.k ?? -1
+  var p: PlainN = PlainN { n: new gc dep.Node { v: 4 }, cb: null }
+  val t: gc? dep.Node = p.n.take()
+  val r: dep.Res = dep.mk(10)
+  val f: gc fn() -> i64 = new gc fn[own x = r]() -> i64 { return dep.peek(x) }
+  val bs: dep.BoxS = dep.BoxS { s: String.from_str("hey") }
+  val g: heap fn() -> i64 = new heap fn[own y = bs.s]() -> i64 { return y.len().as<i64>() }
+  return a + (if t != null { t.v } else { -100 }) + f() + g() + bs.s.len().as<i64>()
+}
+// 维度 4 同名异源：本地 Res / mk_opt（TrivialCopy 载荷）与 dep.Res 并存
+fn q_same_name() -> i64 {
+  var k: i64 = 3
+  var s: i64 = 0
+  while mk_opt(k) is some(x) {
+    s = s + x.q
+    k = k - 1
+  }
+  val tmp: (dep.Res, i64) = dep.mk_pair()
+  val (own c, d) = own tmp
+  return s + dep.peek(c) + d
+}
+test "q_qualified" { assert(q_qualified() == 2 + 1 + 5) }
+test "q_member" { assert(q_member() == 6 + 4 + 10 + 3 + 3) }
+test "q_same_name" { assert(q_same_name() == 6 + 42 + 1) }

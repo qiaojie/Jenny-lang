@@ -1,0 +1,57 @@
+// 验收留出探针 ③：?. 链与 UniqueMove / gc / 临时宿主组合（期望全部 pass，stress 0 违例 0 泄漏）
+struct Res { p: heap i64, n: i64, s: String }
+struct Wrap { r: Res, opt: Res?, n: i64, inner: Inner? }
+struct Inner { r: Res, k: i64 }
+struct GcHost { w: Wrap? }
+struct Node { v: i64 }
+struct GW { g: gc Node, w: Wrap? }
+fn mk(n: i64) -> Res { return Res { p: new heap i64 { n }, n: n, s: String.from_str("ab") } }
+fn mk_wrap(ok: bool) -> Wrap? {
+  if !ok { return null }
+  return Wrap { r: mk(7), opt: mk(8), n: 9, inner: Inner { r: mk(5), k: 6 } }
+}
+fn mk_gw() -> GW? { return GW { g: new gc Node { v: 3 }, w: mk_wrap(true) } }
+fn id(x: i64) -> i64 { return x }
+
+test "A3_three_hop_temp" {
+  // 三跳：Wrap? -> inner: Inner? -> r: Res -> n
+  val a: i64 = mk_wrap(true)?.inner?.r?.n ?? -1
+  val b: i64 = mk_wrap(false)?.inner?.r?.n ?? -2
+  assert(a == 5)
+  assert(b == -2)
+}
+test "A3_local_three_hop_and_reuse" {
+  val w: Wrap? = mk_wrap(true)
+  val a: i64 = w?.inner?.r?.n ?? -1
+  val b: i64 = w?.inner?.k ?? -1
+  val c: i64 = w?.opt?.n ?? -1
+  // 链读后宿主仍可窄化借用
+  var d: i64 = 0
+  if w is some(x) { d = *x.r.p }
+  assert(a + b + c + d == 5 + 6 + 8 + 7)
+}
+test "A3_shared_leaf_string" {
+  val w: Wrap? = mk_wrap(true)
+  val s1: String? = w?.r?.s
+  val s2: String? = mk_wrap(true)?.inner?.r?.s
+  var n: i64 = 0
+  if s1 is some(x) { n = n + x.len().as<i64>() }
+  if s2 is some(y) { n = n + y.len().as<i64>() }
+  assert(n == 4)
+}
+test "A3_gc_leaf_and_temp_gc_host" {
+  val v: i64 = mk_gw()?.g?.v ?? -1
+  val m: i64 = mk_gw()?.w?.r?.n ?? -1
+  val g: gc GcHost = new gc GcHost { w: mk_wrap(true) }
+  val k: i64 = g.w?.inner?.r?.n ?? -1
+  assert(v + m + k == 3 + 7 + 5)
+}
+test "A3_optchain_in_arg_and_cond" {
+  val w: Wrap? = mk_wrap(true)
+  var cnt: i64 = 0
+  if (w?.r?.n ?? 0) > 0 { cnt = cnt + 1 }
+  cnt = cnt + id(w?.inner?.k ?? 0)
+  var i: i64 = 0
+  while (mk_wrap(true)?.r?.n ?? 0) > i && i < 3 { i = i + 1 }
+  assert(cnt + i == 1 + 6 + 3)
+}

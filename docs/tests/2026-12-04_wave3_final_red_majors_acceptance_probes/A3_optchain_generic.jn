@@ -1,0 +1,10 @@
+// 验收留出探针 ③ 泛型：未定泛型 T 叶子经 ?. 读出（T 实例化为 UniqueMove）
+struct Res { p: heap i64 }
+struct W<T> { t: T, n: i64 }
+fn mk() -> Res { return Res { p: new heap i64 { 4 } } }
+fn cnt<T>(x: T?) -> i64 { if x is some(_) { return 1 } return 0 }
+fn g<T>(w: W<T>?) -> i64 { return cnt(w?.t) + cnt(w?.t) }
+test "A3_generic_leaf" {
+  val w: W<Res>? = W<Res> { t: mk(), n: 1 }
+  assert(g(w) == 2)
+}
