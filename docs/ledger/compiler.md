@@ -174,6 +174,7 @@
 | [**D376**](#d376) | 元组解构左部借用绑定搭配右部 `own` 移交（`val (c, d) = own tmp`，其中 `tmp: (Res, i64)`、`c` 未写 `own`）时，`own tmp` 将宿主移入语句级临时并在语句末销毁，而 `c` 仍借用该临时槽：`check` 零诊断，`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`（`origin/develop` 基线 1:1 复现） | `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747001`，种子 `E0207/E0207-P38.jn` 经「加上 own」变异；`origin/develop` 基线 1:1 复现） | verify/ownership_checker.ts（模式借用绑定对 `own <place>` 临时宿主漏报 `E0207`） | 🔴 Major | 开放 | 待高优排期（基线既有，与 `P-38` 切片/独占视图根因独立） |
 | [**D377**](#d377) | 只读 `gc` 句柄形参上显式写 `own c` 传给 `<T: SharedValue>`（`make_cb(own c)`）时，检查器按 `SharedValue` 放行，但 `gen.ts` 发射 `rt.take(c)` 将驱动宿主槽标记为 `moved` 而未清复合根：`--gc-audit=stress` 报 `[GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED]`（`origin/develop` 基线 1:1 复现） | `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747003`，种子 `W0308/W0308-N16.jn` 经「实参模态 → own」变异；`origin/develop` 基线 1:1 复现） | backend/js/gen.ts（`OwnExpr` 对 `gc` / `SharedValue` 句柄按 `rt.take` 而非 `rt.use` 发射） | 🟡 Minor | 开放 | 待排期（基线既有，与 `P-38` 切片/独占视图根因独立） |
 | [**D378**](#d378) | `E0106` / `E0202` 诊断文案与修复建议推荐“放入内层块 `{ ... }`”以提前结束独占视图借用，但 Jenny 文法不存在裸块语句（裸 `{ ... }` 报 `E0105`），会误导用户与 AI 自愈（关联 `P38-Q14`） | `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充（`claude-acceptance`，2026-12-04） | verify/ownership_checker.ts（`:140`/`:142`/`:3357`/`:3668`） | 🟡 Minor | 开放 | 待排期（文案修正，不改检查器语义） |
+| [**D379**](#d379) | 非 `drop` 钩子内对结构性 `SharedValue` 字段/元素（`own b.s`、`own a[0]`、`own w.c`，其中 `s: String`、`c: gc Ctrl`）执行 `own` 时，检查器按 `core/02 §3.3` 与 `E0214-P2` 放行并保持宿主 `Alive`，但 `gen.ts` `OwnExpr` 发射 `rt.take` 调用 `moveField` 将该字段/元素标为已移出：`check` 零诊断，`jrt` 后续读取触发 `[READ_MOVED]` | `T-20261204-wave3-final-red-majors` 第 0 步 `OwnExpr` 全分类审计（基线 `eb381c62` 实测，探针 [`step0_repro.jn`](../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D379a`/`b`/`c`） | backend/js/gen.ts（`OwnExpr` 结构性 `SharedValue` 投影与 `drop` 钩子内 `self.f` 分流） | 🔴 Major | 开放 | `T-20261204-wave3-final-red-majors` 第 0 步 SOP §4.3 连带修复 |
 
 ## 条目详情
 
@@ -2548,6 +2549,19 @@
 - **修法 / 关闭条件**：将 `ownership_checker.ts` 上述 4 处文案改为推荐“行内临时值传参（如 `f(v.as_mut_slice())`）或抽成小函数缩窄独占借用作用域”，消除对不存在的裸块 `{ ... }` 的引导，并同步受影响的文案断言（如有）。
 - **状态轨迹**：
   - 开放（🟡 Minor，2026-12-04 `agy-code` 按 `T-20261204-p38-2-jrt-oracle-and-formal` 第 0 步核对补充经 `ledger_seq.ts alloc D 1 --task T-20261204-p38-2-jrt-oracle-and-formal` 领号 `D378` 登记；本单按交接单 §3 不改静态检查器源码）
+
+### D379
+
+> **非 `drop` 钩子内对结构性 `SharedValue` 字段/元素写 `own`（`own b.s` / `own a[0]` / `own w.c`），检查器放行而 `jrt` 标为已移出触发 `[READ_MOVED]`**
+
+- **来源**：2026-12-04 `agy-code` 执行 `T-20261204-wave3-final-red-majors` 第 0 步 `OwnExpr` 全分类审计检出（基线 `eb381c62` 实测，探针 [`step0_repro.jn`](../tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn) `D379a`/`b`/`c`）
+- **归属**：`compiler/src/backend/js/gen.ts`（`OwnExpr` `:4223-4245`）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[READ_MOVED] 字段 BoxS.s 已移出` / `[READ_MOVED] 字段 [].0 已移出` / `[READ_MOVED] 字段 WrapGc.c 已移出`）
+- **现象**：按 `core/02 §3.3` 第 1 条及现行正例语料 `E0214-P2.jn`，`E0214` 只约束 `UniqueMove` 结构性位置，非 `drop` 钩子内对 `SharedValue` 字段/元素（`String`、`gc T` 等）写 `own` 被检查器放行且不标记宿主或字段为 `Moved`（仅 `drop` 钩子内 `own self.f` 标记部分移出以让第 2 阶段跳过）；但 `gen.ts:4236` 无区分地发射 `rt.take(p)`，`jrt.ts:7324` 调 `moveField` 把字段/元素加入 `r.mv`，导致同函数后续再读该字段/元素触发 `[READ_MOVED]`（现有 `E0214-P2.jn` 因 `return own x.s` 后未再读 `x.s` 而未暴露）。
+- **复现**：`node compiler/src/jenny.ts run docs/tests/2026-12-04_wave3_final_red_majors_step0/step0_repro.jn`（`D379a`/`b`/`c`）
+- **修法 / 关闭条件**：`gen.ts` `OwnExpr` 复用 `sema/predicates.ts` `sharedValueType` 与 `core/drop_hook.ts` `isDropHook`：当 `e.inner` 含投影（`FieldExpr` / `IndexExpr`）、类型满足 `SharedValue` 且非当前 `drop` 钩子的 `self` 字段路径时，发射 `rt.use(p, st)`（retain 复制，保持宿主存活、引用计数净零平衡）；仅 `drop` 钩子内 `own self.<field>` 继续走 `rt.take` 标记部分移出；补 `String` 字段、`[N]String` 元素、`gc T` 字段与 `drop` 钩子对照执行回归。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-04 `agy-code` 于 `T-20261204-wave3-final-red-majors` 第 0 步 `OwnExpr` 全分类审计检出；基线 `eb381c62` 1:1 复现；经 `ledger_seq.ts alloc D 1 --task T-20261204-wave3-final-red-majors` 领号 `D379`；满足 SOP §4.3 全部 4 项门槛，拟作本单连带修复项一并关闭）
 
 ## 临时措施
 
