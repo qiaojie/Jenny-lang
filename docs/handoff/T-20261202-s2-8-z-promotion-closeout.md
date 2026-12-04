@@ -63,3 +63,13 @@
 2. **四域交叉留出探针（Stage 2 升格终验）**：
    - 编写并实跑覆盖 **`new stack`（产出 `mut []T`）× `BumpArena`（无品牌 `@safe` 直访 + `arena(mut) []T.get_mut()` `active_slice_muts`）× `handle(own)`/`borrow`/`rcheck` × `gc`（含 `rc_only` 与 `KA`/`KB`）× `P-38` 显式只读 `[]T` / 独占 `mut []T`（含 `split_at_mut` 与 `EXCLUSIVE_VIOLATION`）** 的多场景正反例留出探针集；
 3. **正式签发阶段 2 升格复验报告**：验收通过时在验收报告给出 Wave 3 / `S2.8` 正式准出结论，将 `s2_closure_execution_plan.md` §6 与 `s2_8_promotion_plan.md` 状态更新为 `✅ 已验收`。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-04）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【确认项 1 · fuzz 取号】同意三档分别用三个连续新种子：1038332000 跑常规档，1038332001 跑 --gc-audit=stress 档，1038332002 跑 --gc-fault 档（这些参数 fuzz.ts 已支持）。号段 [1038332000, 1038333000) 已按 seed_range.ts 的 batchSeedRange 实测核对无误。新建 docs/orchestrator/batches/B-20261202-s2-8-z-closeout/fuzz_seeds.json 时沿用现有格式（schema_version=1、batch_id、seed_range、allocations[{seed, task_id, phase:"IMPLEMENTING", allocated_at}]）；取号前先读该文件（编排器可能已建）和全局 historical_used_seeds，跳过已用号；不改全局 docs/tests/fuzz_seeds.json。
+- 【确认项 2 · MEMORY.md 边界】同意：只改 §1 当前状态，以及 §3.3 里 next/04/05/07 的“候选卷”成熟度措辞和已退役名 STACK_ALLOC_FAILED 的过时表述，不做归档、不动 §3.3 其他小节；以 docs_audit.ts 退出码 0 为硬门槛（总量 ≤ 40.0 KB、§1 ≤ 8.0 KB），≤ 38 KB 只是自定目标，按实测回填。
+- 【确认项 3 · E11 断言补强】同意不改 registry_sync.ts 的 schema，只在 compiler/tests/diagnostics/run_tests.ts 的 landing 表补齐 14 个翻转码为“现行”，保留 E0208/E0213/E0215/E0353/E0520/E0713/E0714 等未升格码为“vnext”作对照，并新增 reg.panics 状态断言：5 个翻转故障名为“现行”，FAULT_DURING_TEARDOWN、DOMAIN_SEALED_ACCESS、GC_CYCLE_LEAK_DETECTED 为“vnext”。如果用例数因此变化，按实测同步 regression_catalog.md 的 E11 计数。FC-6 撤回变异需分别记录：刀 1（编译期码改回 vnext）预期 E2 与 E11 都变红，刀 2（ARENA_STALE_ACCESS 改回 vnext）预期只有 E11 变红，两刀都写入实测退出码和失败断言名。
+- 【共享项判定列补注措辞】按交接单 Q7=A 原文统一写“next/03/next/02 侧子分支随对应卷状态”。RUNTIME_BORROW_VIOLATION 不能只写 next/03 侧：E0714（next/02 §7.2）规定 FiberLocal/ThreadLocal 槽状态冲突在运行期也报这个故障名。W0308 和 BORROW_COUNT_OVERFLOW 的定义处只涉及 next/03，可以写“next/03 侧”。E0335 的定义处是 next/05、next/02、next/01，其中 next/01 已是现行；补注写 next/03/next/02 可以接受（判定列里涉及 gc 宿主），但不要写成 next/01 仍待升格。
+- 【范围护栏】本单不改 next/10、library/builtin/*.jni 的 @builtin stage，也不跑 builtin-sync 改内建生成物；next/10 里 Arena 族条目仍标 vnext 一事，写进任务日志“需留意事项（告知）”，并建议另开后续单处理。
