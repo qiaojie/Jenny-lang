@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 等待用户决策（进度 1/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
+| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261204-wave3-final-red-majors | 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im：任务 T-20261204-wave3 | 低 | 待处理 | [issues/T-20261204-wave3-final-red-majors.md](issues/T-20261204-wave3-final-red-majors.md) | — |
+| P01 | T-20261204-wave3-final-red-majors | 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im：任务 T-20261204-wave3 | 低 | 已处理 | [issues/T-20261204-wave3-final-red-majors.md](issues/T-20261204-wave3-final-red-majors.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -31,7 +31,7 @@
 
 | 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
 | :-- | :-- | :-- | :-- | :-- | :-- |
-| Q01 | T-20261204-wave3-final-red-majors | 规范裁定：完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im | 待拍板 | — | [decisions/T-20261204-wave3-final-red-majors_Q1.md](decisions/T-20261204-wave3-final-red-majors_Q1.md) |
+| Q01 | T-20261204-wave3-final-red-majors | 规范裁定：完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im | 已拍板 | 选 A2：按推荐 | [decisions/T-20261204-wave3-final-red-majors_Q1.md](decisions/T-20261204-wave3-final-red-majors_Q1.md) |
 <!-- ORCH:END:decisions_index -->
 
 ---
@@ -63,6 +63,12 @@
 - **做了什么**：本轮完成了全部 7 条既定缺陷的基线复现、代码落点扫描、设计卡撰写和全仓 8,050 份文件的影响面预扫，还顺手在同类检查中揪出并登记了 1 条新的严重缺陷 D379（对结构体或数组里的共享值字段写 own 会导致后续读取误报已移出），拟按连带修复一并根治以保证 Wave 3 出口清零。另外查实 D377 已被检查器拦下、属于纯后端清根疏漏，不需要语言裁定；唯一需要您拍板的是 D374a：对可空对象用问号点读取独占字段并直接传给只读参数，规范尚未写明该静态拒绝还是运行期特殊借用，推荐按方案 A2 静态拒绝直接传独占字段、同时放行末尾落到普通字段的多级链式读取。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 19m41s · 测试耗时 0s · Token 512.2k（in 418.1k / out 94.1k / think 57.5k / cache 11.33M） · 1 轮
 - **相关产出**：[docs/log/tasks/T-20261204-wave3-final-red-majors.md](../../../log/tasks/T-20261204-wave3-final-red-majors.md)
+
+#### 步骤 2：人工决策 Q1（选 A2）（2026-12-04 18:44:11 +09:00）
+
+- **做了什么**：用户拍板选择 A2（resume）：按推荐。
+- **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
+- **相关产出**：[docs/orchestrator/batches/B-20261204-wave3-final-red-majors/decisions/T-20261204-wave3-final-red-majors_Q1.md](decisions/T-20261204-wave3-final-red-majors_Q1.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -70,7 +76,7 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-wave3-final-red-majors · Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378
 
-- **结论**：当前等待你拍板（规范裁定：完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im）。
+- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
 - **总耗时拆解**：总 19m41s（Agent 19m41s + 测试 0s）
 - **累计 Token 与费用**：agy 512.2k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-wave3-final-red-majors.md) · [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [详细流水](runs/T-20261204-wave3-final-red-majors.md)

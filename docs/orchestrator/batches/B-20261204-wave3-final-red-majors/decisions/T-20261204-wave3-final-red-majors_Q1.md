@@ -1,7 +1,7 @@
 # T-20261204-wave3-final-red-majors · 决策单 Q1：规范裁定 · 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im
 
 - **卡点类型：** SPEC_RULING（🟠 决策门）
-- **状态：** 待拍板
+- **状态：** 已拍板
 - **权威来源：** 用户裁定以交接单 / 提案附录为准；本单是副本，由编排器生成，拍板后回写本文件末尾与 plan.md §5
 
 ## 1. 任务定位
@@ -9,7 +9,7 @@
 - 批次：B-20261204-wave3-final-red-majors
 - 任务：T-20261204-wave3-final-red-majors · 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im
 - 当前阶段：STEP0_IMPL（第 0 步：写设计卡）
-- 分支与最新提交：orch/T-20261204-wave3-final-red-majors @ eb381c62
+- 分支与最新提交：orch/T-20261204-wave3-final-red-majors @ 31d480ee
 
 ## 2. 完整背景与具体现象
 
@@ -36,4 +36,6 @@
 
 ## 拍板记录
 
-（待拍板）
+- 选择：A2（resume）
+- 说明：按推荐
+- 拍板人：human，2026-12-04 18:44:11 +09:00

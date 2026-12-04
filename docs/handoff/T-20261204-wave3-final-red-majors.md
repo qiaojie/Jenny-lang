@@ -84,3 +84,12 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261204-wave3-final-red-majors` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+---
+
+## 人工决策记录（Q1：完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im）
+
+- **选择：** A2（（推荐）最外层结果为 UniqueMove 的 T? 可选链统一报 E0211，多跳链中终点非 UniqueMove（如 w?.r?.n）允许无拷贝链式下钻）；动作：resume（→ STEP0_IMPL）
+- **说明：** 按推荐
+- **拍板人与时间：** human，2026-12-04 18:44:11 +09:00
+- **决策单：** `docs/orchestrator/batches/B-20261204-wave3-final-red-majors/decisions/T-20261204-wave3-final-red-majors_Q1.md`
