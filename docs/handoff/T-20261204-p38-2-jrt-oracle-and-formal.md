@@ -124,3 +124,11 @@
   2. **回归锁补齐**：`exec_tests.ts`（188 → 191）新增 #189（`F01`–`F10`、`K02` 检定正例，断言实值与 `leakedExclusiveTags === 0`）、#190（多模块 `K04_mod_qualified` CLI 正例 + `match`/`if ... is`/`guard`/`.len()`/双向顺序/赋值与复合赋值正交变体）与 #191（`B02` 降级写/`keep(m)`/`id_dyn` 返回重借护栏/同调用双独占反例）。
   3. **V1 只读降级标签禁写分支直接单测与撤回变异**：`jrt_tests.ts`（142 → 143）新增 #143 直测 `jrt.ts:1934`（`accessTag.kind === "read" && mode === "write"`）及 `releaseTempExclCells` 重挂；导出副本禁用该分支令 `jrt_tests.ts` 与 `exec_tests.ts` 双双变红。
   4. **干净导出副本验收探针与全量门禁**：`git archive 56bfbb4e` 干净副本运行 `run.sh` **51 / 51 项（33 组探针）全部 OK**；`regress.ts` **46 / 46 项通过**（`E18` 143、`E20` 191、`E23` 健全性缺陷 0/0、`E42` 133/238 `formal_lags=0`）；`--catalog` 314/314 一致；`compiler`/`tools` `typecheck` 0 错误；`docs_audit.ts` 退出码 0。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线与日期：** `claude-acceptance`，2026-12-04；报告 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_rework.md)，探针 [`docs/tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/`](../tests/2026-12-04_p38_2_jrt_oracle_and_formal_acceptance_probes/)（本轮新增 `rework/`）
+- **核对结果：** 首轮 12 个误报全部清零；本轮另写 15 个同类合法变体全部 `pass`，8 个携带重借的绕检反例全部报 `EXCLUSIVE_VIOLATION`；探针合计 89/89 OK。撤回变异 W1–W3 变红（含上轮漏测的只读降级标签禁写分支）；W4（`if` 条件释放）为兜底层，不判漏测。门禁 `regress --full --with-cli` 46/46、`fuzz` 种子 `180747013` 0 缺陷、`E42` 133/238。修法判定为根本。
+- **收尾：** `FM2` 追加“已验收（根本）”；`P-38` 卷首与提案总表追加“已验收”；`D378`、`G-54` 保持开放；`todo.md` §4.2 `Phase 1.1-G4a` 复选框不在验收线可写范围内，留给合入后或波次出口补勾。
+- **告知：** 写探针时命中已登记的基线缺陷 `D373`（`while f() is some(k)` 报 UAF），与本单无关，未重复登记。

@@ -1,0 +1,15 @@
+// R02_struct 复核轮合法变体（同一表达式/条件里先借出独占临时值再访问宿主），期望零误报且值正确
+// expect: -
+// run: test=pass
+fn first(m: mut []i64) -> i64 { m[0] = m[0] + 1; return m[0] }
+fn opt_first(m: mut []i64) -> i64? { if m.len() == 0 { return null } return m[0] }
+fn rlen(s: []i64) -> i64 { return s.len() }
+struct P { a: i64, b: i64 }
+
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(4)
+  val p: P = P { a: first(v.as_mut_slice()), b: v[0] }
+  return p.a * 10 + p.b
+}
+test "R02_struct" { assert(good() == 55) }
