@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：写设计卡（进度 1/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
+| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -69,6 +69,12 @@
 - **做了什么**：用户拍板选择 A2（resume）：按推荐。
 - **执行信息**：human · Agent 耗时 0s · 测试耗时 0s
 - **相关产出**：[docs/orchestrator/batches/B-20261204-wave3-final-red-majors/decisions/T-20261204-wave3-final-red-majors_Q1.md](decisions/T-20261204-wave3-final-red-majors_Q1.md)
+
+#### 步骤 3：第 0 步：触点扫描与设计卡（2026-12-04 18:45:32 +09:00）
+
+- **做了什么**：已将您拍板的 Q1 方案 A2 完整落入第 0 步设计卡，待用户裁定项已清零。现在全部 7 条既定缺陷加上顺手查出的 1 条同类严重缺陷 D379 都已有单一根治方案、系统性防线清单和全仓 8,050 份文件零误拒的影响面预扫，可以送入独立核对线审核第 0 步设计卡，通过后即可正式动手编码。
+- **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 1m19s · 测试耗时 0s · Token 34.0k（in 28.6k / out 5.4k / think 871 / cache 2.12M） · 2 轮
+- **相关产出**：提交 `54490b99` · [docs/log/tasks/T-20261204-wave3-final-red-majors.md](../../../log/tasks/T-20261204-wave3-final-red-majors.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -76,9 +82,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-wave3-final-red-majors · Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378
 
-- **结论**：进行中（当前阶段：第 0 步：写设计卡）。
-- **总耗时拆解**：总 19m41s（Agent 19m41s + 测试 0s）
-- **累计 Token 与费用**：agy 512.2k
+- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
+- **总耗时拆解**：总 21m1s（Agent 21m1s + 测试 0s）
+- **累计 Token 与费用**：agy 546.2k
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-wave3-final-red-majors.md) · [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [详细流水](runs/T-20261204-wave3-final-red-majors.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
