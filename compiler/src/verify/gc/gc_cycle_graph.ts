@@ -176,7 +176,7 @@ function canonTypeKey(idx: DeclIndex, t0: TypeExpr, depth = 0): string {
     case "TypeArray":
       return `[${t.len}]${canonTypeKey(idx, t.elem, depth + 1)}`;
     case "TypeSlice":
-      return `[]${canonTypeKey(idx, t.elem, depth + 1)}`;
+      return `${t.mutable ? "mut " : ""}[]${canonTypeKey(idx, t.elem, depth + 1)}`;
     case "TypeTuple":
       return `(${t.items.map((x) => canonTypeKey(idx, x, depth + 1)).join(",")})`;
     case "TypeResult":
@@ -223,7 +223,7 @@ function showSimpleType(idx: DeclIndex, t0: TypeExpr, depth = 0): string {
     case "TypeArray":
       return `[${t.len}]${showSimpleType(idx, t.elem, depth + 1)}`;
     case "TypeSlice":
-      return `[]${showSimpleType(idx, t.elem, depth + 1)}`;
+      return `${t.mutable ? "mut " : ""}[]${showSimpleType(idx, t.elem, depth + 1)}`;
     case "TypeTuple":
       return `(${t.items.map((x) => showSimpleType(idx, x, depth + 1)).join(", ")})`;
     case "TypeResult":

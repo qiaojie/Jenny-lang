@@ -1,0 +1,10 @@
+// H05 C-M1 反例：g(m, m) 同一独占视图两次传入 mut []T 形参须拒
+// expect: E0106
+fn g(a: mut []i64, b: mut []i64) -> i64 {
+  a[0] = 1
+  b[0] = 2
+  return a[0]
+}
+fn bad(m: mut []i64) -> i64 {
+  return g(m, m)
+}

@@ -106,3 +106,93 @@
 
 1. 全部改动提交到工作分支，主题带 `[agy-code]` 前缀，尾标连写 `Agent: agy-code`、`Task: T-20261204-p38-1-mut-slice-core` 与 `Co-Authored-By`（勿手动 `git push`）。
 2. 输出合法的 `AgentReceipt` JSON 回执。
+
+## 第 0 步核对补充（claude-acceptance，2026-12-04）
+
+以下为第 0 步核对的工程/验证补充，实施时一并落实（不再折返重写第 0 步）；若其中任一条与现行规范明文或基线行为冲突（疑似新增未裁定语义规则），不得照改，须立即停下报 NEED_HUMAN 请用户裁定：
+
+- 【必改·令牌身份】Loan 令牌与 ReserveEntry.loanSelf 不能只用 loan:<name>@<loanGen>：loanGen 每个绑定都从 0 起，内外层同名遮蔽时会撞成同一个令牌。轻则误报，例如外层 val r: []i64 = m 存活时，内层块重新声明 val m: mut []i64 后写 m[0] 会误报 E0202；重则规则 3 #5 把“剥除 loan:x@old”错算到外层同名绑定上，剥掉真实的锁。现有 Origin 令牌都用全局唯一的 Binding.seq（ownership_checker.ts 中 seqCounter++）标识绑定，Loan 令牌须同样带上，如 loan:<name>@<seq>#<loanGen>。补一对同构探针：遮蔽版与改名版结论须一致。
+- 【必改·无 FlowImpl 保守重借】§0.2 第 2 条第 67 行只让 IsExclusiveView 实参往结果里注入借链，与提案规则 3 #12 写的“返回值保守视作所有视图形参的重借”不一致。须改为：凡视图类型实参（含 []T / str / dyn）一律把 Loan(arg) 并入结果与 mut 出参；IsExclusiveView 实参另加 loan:arg 自身。有 FlowImpl 时，reborrowRet / reborrowDests 也须记录所有视图形参的借链流向。反例探针：val r: []i64 = m; val k = fv(r)（fv 为函数值或 dyn 方法，返回视图）; r 死后 m[0] = own e 须报 E0202。
+- 【必改·跨模块摘要】flow_summary.ts 的 FlowImplData 新增 reborrowRet / reborrowDests 后，FlowSummaryFile.version 须从 1 升为 2；读到 v1 或缺这两个字段的摘要时须失败关闭（拒绝后重建，或按全部视图形参保守重借），不能把缺失当作“没有借链边”。缓存键里的签名文本须区分 mut [] 与 []。同步更新 compiler/tests/sema/flow_summary_tests.ts。
+- 【必改·arena mut []T】core/arena_access.ts:90（isArenaSliceType 只判 TypeSlice）与 verify/decl_check/post_inst.ts:264（arena + TypeSlice 特判放行）须加 !mutable 条件，让 arena mut []T / arena(mut) mut []T 落入 IsView 组合矩阵按提案 §3.2 第 1 条拒绝。补探针：heap / gc / handle / borrow / arena 后接 mut []i64、Vec<mut []i64>、typeid<mut []i64>()（E0340）、sizeof<mut []i64>()（提案 §3.2 第 5 条）。
+- 【必改·arena_elide 联动】一等 mut []T 写元素已不再是写检查点，所以 arena_elide.ts 判断其他借用能否消除登记（canElideBorrowOverInterval 及 stmt/exprSafeForBorrowInterval）时，必须把 borrow_mut_slice 的创建点及 slice_mut 绑定的整个存活区间算作冲突；FC-19 要扩成：slice_mut 存活区间内只要有任一 arena 读或写入口，或者有调用，就不得消除。补消除差分探针：同一块上 val r = s.get()? 后接 val m = s.get_mut()?，以及反过来的顺序，两种都须返回 ArenaError.Borrowed；再补一刀撤回变异：去掉该冲突判定后差分测试须变红。
+- 【规范同批】next/08 的 E0325 行须删去“整段可写切片 mut 交出”这一半，只保留平凡对象内联数组取视图，然后跑 diag-sync；next/04 的 §4.1 get_mut 行、§4.2 第 5 类（含 S4a 与多 arena 合流写检查）、§6.6 L594 整段 mut 禁令行要同批改写。§0.3 #11 中“单字段读 p.f 查 active_slice_muts、但不查 active_muts”的不对称须在 next/04 §4.2 写明，依据为 Q13=A 的“全部入口”。
+- 【D371 触点补全】gen.ts 中经 OwnExpr 包装的 own 形参实参（:5808）和 for own（:3541）都走同一个分支，修正对它们同样生效，须用回归锁住。另须逐项核对 gc_roots.ts:701（own_move 置空根）、gc_guards.ts:473/1390、arena_elide.ts:1209/2088 对视图类型 OwnExpr 的处理与 W0203 空操作一一对应，不对应就同批修正，对应就在日志记下证据。gen 判定视图须用与检查器同一个 IsView 谓词。D371 回归除 arena 守卫外，还要覆盖 v.as_mut_slice()、[]T、str 视图，以及 own 形参传参路径。
+- 【触点清单补全】TypeSlice 消费点漏列：verify/gc/gc_cycle_graph.ts、backend/lower/gc_typeinfo.ts（canonicalGcTypeKey 输出 slice(...) 不带 mutable；两者布局相同，可以共用键，但须在日志写明这一决定）、verify/type_wellformed.ts、verify/decl_check/post_inst.ts:533、resolve/resolver.ts:481，须并入 FC-3 核对。测试夹具迁移范围还漏了 tests/sema/{flow_summary,pkg_identity,syntax}_tests.ts、tests/runtime/{profiler,s2_8_bypass}_tests.ts、tests/{parser,c1_gate,mem_and_traits}/run_tests.ts、tests/surface/spec_audit_tests.ts。
+- 【确认项答复】① E42：同意不改 formal/、不加 formal_diff.gaps.json 条目（棘轮规则下，没有实际差异的豁免会把 E42 判红）。但按提案 §7.1 与形式化设计 §3.3 第 2 行，须用 ledger_seq 领号在 docs/ledger/formal.md 登记一条 FMxx（Lean 模型缺 mut []T / IsExclusiveView，归 P38-2 清零），不配 gaps 条目。② E0325-N2 / N4：同意把用例体换成仍然有效的平凡对象内联数组 E0325 负例，新增 P4 / P5 锁住一等 mut []T 传参合法；要求每个文件只覆盖一个判定分支，不与 N1 / N3 重复，头部 spec 行改写为新条文，旧 N2 里 sub = m[0..1] 与 fn[mut m] 的语义改由 E0106 / E0345 语料承接。③ E0325-P3：同意把 bump(mut m[0]) 调到 v_later = m 之前；这是 Q13 加流向 #2 的机械迁移，保持 D304 的测试目标。④ 同意 View 只保留 arenaBase?: number 供 JrtProfiler 统计用，不得参与任何借用或写检查；profiler_tests.ts 的 arena 槽位统计须保持不退化。
+
+---
+
+## 完成情况汇总
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261204-p38-1-mut-slice-core`）
+- **主要交付**：
+  1. **规范与真值源（12 卷 + 生成物）**：同步 `core/00..03`、`surface/03`、`next/00,01,04,07,08,09,10` 与 `library/builtin/{scalars,vec,arena,string}.jni`，重生成文法/诊断/属性/内建表（E1/E2/E3/E26 零漂移）；更新 `docs/plan/2026-12-01_std_modules_and_interfaces_plan.md` 至 `v3`；提案卷首与总表同步至 `第 1 步（P38-1）实施完成，待独立验收`。
+  2. **前端与 `decl_check`**：支持 `mut []T` / `mut []? T`、`isExclusiveViewType`、`mut []T ⪯ []T` 只读降级、`¬IsExclusiveView` 泛型隐式约束（`E0515`，关 `D370`）、结构/枚举/数组与 `gc`/`heap` 容器禁放（`E0203`）、`arena mut []T` 禁令（`E0327`）、`typeid<mut []T>()`（`E0340`）、`sizeof<mut []T>() == 16`、`impl Ext for []T` 只读回退。
+  3. **双轨 `Origin + Loan` 检查器与 `!ro`/`!ef` 清除**：彻底拆除 `!ro`/`!ef`（`compiler/src/` 与 `compiler/runtime/` 零代码残留）；落地 `Origin + Loan` 双轨、`Binding.seq` + `loanGen`/`activeGens`、规则 0 唯一冻结/排他入口、16 条流向表、`cur = t` 后代回写转移（含 `C-B1`）、控制流壳 `expectedTy` 贯穿，同批关闭 `D367`、`D369`、`AF1`。
+  4. **运行时、后端与 `D371` 全入口根治**：`arena_rt.ts` 落地 `activeSliceMuts` 整段反向求交（保持 `@safe p.x` 单字段读非对称）并拆除逐元素写检查点；`jrt.ts` 落地 `MutSlice` 内建方法与 `RPat` `m?:true`；`gen.ts` 与 `gc_roots.ts` 对齐 `isViewType && !needsDropType` 根治 `D371`；`arena_elide.ts` 将 `borrow_mut_slice` 纳入 `isMut` 写冲突防线（M4b）。
+  5. **全仓语料与测试迁移 + 42 份新增语料**：迁移全部受影响既有语料（`Q14` 词法锁新增内层块实测 **9 个文件 / 12 处**）并新增 42 份单分支规范语料、E18/E20/E41/E46 专项回归。
+  6. **台账更新**：`compiler.md` 中 `D367`/`D369`/`D370`/`D371` 与 `ai_friction.md` 中 `AF1` 置为 `已修，待验收线关闭`；`formal.md` 新登记 `FM2`（归 `P38-2`）；`compiler.md` 新登记两项 `origin/develop` 基线既有缺陷 `D376`、`D377`。
+- **提交态实测**：
+  - `node tools/regress.ts`：**46 / 46 项通过**（E16 `3049/3049`、E18 `141`、E20 `185`、E27 `1206` 0 异常、E29 `960` 0 异常、E41 `79` 例 0 分歧、E42 `120/120` & `198/198`、E45 `14/14`、E46 `20/20`）；`--catalog` **310 / 310**；`typecheck` 0 错误；`docs_audit` 0 断链。
+  - `impact_scan`（对照 `origin/develop`）：预测外新增拒绝 **0**、新增接受 **0**。
+  - 三档 `fuzz --n 3000`（批次种子 `180747000` / `180747004` / `180747002`）：健全性缺陷 **0**、审计缺陷 **0**、R5b **0**。
+  - 全部 **7 项撤回变异**（M1、M2、M3、M4、M4b、M5、M6）均在导出副本上精确翻红。
+- **详细记录**：见任务日志 [`docs/log/tasks/T-20261204-p38-1-mut-slice-core.md`](../log/tasks/T-20261204-p38-1-mut-slice-core.md)。
+
+## 验收结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-04（`ACCEPTING` 首轮，验收对象 `e7eae5f1`）
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance.md)；留出探针 [`2026-12-04_p38_1_mut_slice_core_acceptance_probes/`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/)
+- **退回原因（本单健全性缺陷 1 个）：** `gen.ts` `isViewExprType` 只在程序含 `gc` 语法时才用共享谓词 `isViewType ∧ ¬needsDrop`，非 gc 程序走手写回退判定（元组任一分量是视图即算纯视图）；于是 `(Vec<i64>, []i64)` 及其可空形态上的 `own` 不移交，检查器接受、运行期 `DOUBLE_DROP`（探针 `H61`/`H63`/`H65`；基线同程序通过；含 gc 的对照 `H66` 正确）。
+- **必改清单：**
+  1. 删去 `isViewExprType` 的手写回退分支，非 gc 程序同样只用检查器同一谓词（不论是否含 `gc` 都取得 `PredIndex`，或改读检查器写在 Core 节点上的结果），不得按语法形状特判。
+  2. 把 `H61`/`H63`/`H65` 固化为非 gc 程序的运行期回归（断言 0 违例与计算值），并补非 gc 纯视图结构体 `own` 正例（参照 `H60`/`H62`）。
+  3. 任务日志补一刀撤回变异：回退第 1 条后第 2 条回归须报 `DOUBLE_DROP` 变红。
+  4. 复核 `for own` 与 `own` 形参实参路径同样只经该谓词，在日志记下证据。
+- **其余核对通过：** 双轨 `Origin`+`Loan`（遮蔽令牌身份、无 `FlowImpl` 保守重借、摘要 v2 失败关闭，验收线撤回变异 MA/MB/MC 均精准变红）、`arena` `active_slice_muts` 补充入口（H50/H51，ME 变红）、`!ro`/`!ef` 拆除干净、`Q14` 计数 9 文件 / 12 处复核一致、台账只追加。台账与提案状态本轮不追加“已验收”。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261204-p38-1-mut-slice-core`）
+- **返工修复内容（全部根本解决，无临时补丁）**：
+  1. 在 `compiler/src/backend/lower/gc_typeinfo.ts` 提取并经 `lower/index.ts` 导出 `createPredIndex`，在 `compiler/src/backend/js/gen.ts` 对**所有程序（含非 `gc` 程序）**统一构造 `PredIndex`；彻底删除 `gen.ts#isViewExprType` 中按语法形状手写的回退判定（`TypeSlice`/`TypeDyn`/`TypeFn`/`str`/`TypeNullable`/`TypeTuple.some`），统一仅走检查器同一谓词 `isViewType(ix, resolved) === "yes" && needsDropType(ix, resolved) === "no"`（含 `substSelfType` 与 `withTypeParams`）。
+  2. 在 `compiler/tests/runtime/exec_tests.ts` 新增严格无 `gc` 语法的运行期回归 #186（断言 `ld.gcLower === undefined`），固化 `H61`（`(Vec<i64>, []i64)` 经 `own` 形参）、`H63`（本地元组 `val t2 = own t`）、`H65`（可空元组 `(Vec<i64>, []i64)?` 经 `own` 形参）、`H60`/`H62`（非 `gc` 纯视图结构体 `PureView` `own`）与 `for own`（`[2](Vec<i64>, []i64)` 与 `[2]PureView`），全部断言 0 违例、精确值与 0 泄漏。
+  3. 导出副本执行撤回变异 **M6b**（恢复无 `gc` 形状回退），`exec_tests.ts` #186 在 `check_h61_tuple_own_param` 精确触发 `[DOUBLE_DROP]` 翻红。
+  4. 复核 `for own`（`gen.ts:3560`）与全部 `own` 实参/形参路径（`gen.ts:5833/5791/5950/1121/2123`）均唯一收敛至 `OwnExpr` → `isViewExprType` 谓词，证据已写入任务日志。
+- **返工提交态实测**：`regress.ts` **46 / 46**（E20 `186 passed`、E37/E43/E44 全绿）、`--catalog` **310 / 310**、`typecheck` 0 错误、`preflight.ts` 全部通过（exit 0）。
+
+## 复核结论
+
+- **结论：** 退回返工
+- **验收线 / 日期：** `claude-acceptance`，2026-12-04（返工复核第 1 轮，验收对象 `c30dcfcd`）
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance_rework.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework.md)；本轮新增留出探针 [`rework/`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_probes/rework/)
+- **上一轮问题：** 已根本修复。`gen.ts` `isViewExprType` 对 gc 与非 gc 程序统一走检查器同一谓词（`createPredIndex`），`H61`/`H63`/`H65` 不再 `DOUBLE_DROP`，回归 #186 + 撤回变异 M6b 锁住；本单健全性缺陷清零，上一轮 74 项留出探针全部符合。
+- **退回原因（只缺回归锁，不改实现）：** 验收线撤回变异 MR2 删去“非 gc 程序也构建 `PredIndex`”那一行后，E20 与语料全绿，只有留出探针 `H70`（D371 台账原始形态：非 gc 程序里 arena 守卫 `mut []T` 内层 `own m` 后外层再写读 `m`）报 `READ_MOVED`。E20 唯一含 arena 守卫 `own` 的 #185 带 `gc` 语法，碰不到非 gc 路径。
+- **必改清单：**
+  1. 在 `exec_tests.ts` #186（不含 `gc` 的 `d371_non_gc.jn` 程序）补 D371 原始形态：`get_mut()?` 守卫 `m`，内层块 `val k = own m` 写 `k`，块后外层写读 `m`，断言 0 违例与精确返回值（可照搬探针 `rework/H70_d371_arena_nongc.jn`）。
+  2. 任务日志补一刀撤回变异：删去 `gen.ts` 的 `this.predIndex = createPredIndex(lowerInput)` 后，第 1 条断言须报 `READ_MOVED` 变红，逐字记输出行。
+
+---
+
+## 完成情况汇总（返工）
+
+- **状态**：🔎 自检通过，待独立验收
+- **实施方**：`agy-code`（分支 `orch/T-20261204-p38-1-mut-slice-core`）
+- **返工第 2 轮完成内容（只补回归锁与变异证据，不改实现代码）**：
+  1. 在 `compiler/tests/runtime/exec_tests.ts` #186（无 `gc` 语法且断言 `ld.gcLower === undefined` 的 `d371_non_gc.jn`）补齐 `check_h70_d371_arena_nongc`（对照探针 `rework/H70_d371_arena_nongc.jn`：`arena(mut) []i64.get_mut()?` 守卫 `m` 经内层 `val k = own m` 写入后外层继续写读 `m`，断言 0 违例、返回值 `253n`、0 泄漏）。
+  2. 导出副本执行撤回变异 **M6c**（删除 `gen.ts` 中 `this.predIndex = createPredIndex(lowerInput);`），`exec_tests.ts` #186 精确翻红：`AssertionError [ERR_ASSERTION]: check_h70_d371_arena_nongc 应 0 违例通过，实际：violation [READ_MOVED] 槽 m 已移交 @d371_non_gc.jn:85:5`，已逐字写入任务日志。
+- **提交态实测**：`regress.ts` **46 / 46**（E20 `186 passed`）、`--catalog` **310 / 310**、`typecheck` 0 错误、`preflight.ts` 全部通过（exit 0）。
+
+## 复核结论
+
+- **结论：** 已验收
+- **验收线 / 日期：** `claude-acceptance`，2026-12-04（返工复核第 2 轮，验收对象 `e020e49a`）
+- **报告：** [`2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md`](../tests/2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md)
+- **核对要点：** 本轮只补测试、编译器源码零改动；#186 新增非 gc D371 原始形态 `check_h70_d371_arena_nongc`，验收线撤回变异 MR2（删去非 gc 程序构建 `PredIndex` 的一行）由上一轮的“仍全绿”转为精准报 `READ_MOVED`，与实施方 M6c 逐字一致；85 项留出探针全部符合；本单健全性缺陷 0。修法性质：根本。
+- **收尾：** `D367`、`D369`、`D370`、`D371`（`compiler.md`）与 `AF1`（`ai_friction.md`）已追加“已验收（根本）”；`P-38` 卷首状态行与 `proposal/README.md` 该行已追加第 1 步“已验收”。`P38-2`（`jrt` 独占标签栈、`formal/` 同步与 `FM2` 清零、Skill / 语法卡刷新）另单承接。

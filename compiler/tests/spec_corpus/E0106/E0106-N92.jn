@@ -1,0 +1,14 @@
+// case: E0106-N92
+// spec: core/03 §3.1（P-38）：mut []i64 存活期对原宿主 v 做只读访问 v.len() 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val m: mut []i64 = v.as_mut_slice()
+  m[0] = 9
+  val n: isize = v.len()
+  return m[0] + n.as<i64>()
+}

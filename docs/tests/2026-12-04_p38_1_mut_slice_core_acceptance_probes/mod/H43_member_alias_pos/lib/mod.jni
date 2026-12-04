@@ -1,0 +1,9 @@
+# lib
+
+```jenny_decl
+module lib
+
+pub fn first(xs: []i64, ys: []i64) -> []i64
+pub fn second(xs: []i64, ys: []i64) -> []i64
+pub fn head_mut(m: mut []i64) -> mut []i64
+```

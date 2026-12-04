@@ -4,9 +4,9 @@
 // mode: run
 // milestone: M5
 
-fn bad_callee(mut xs: []Vec<i64>) -> i64 {
+fn bad_callee(xs: mut []Vec<i64>) -> i64 {
   val elem_view: []i64 = xs[0].as_slice()
-  var b: []Vec<i64> = xs
+  val b: mut []Vec<i64> = xs
   var empty: Vec<i64> = Vec.new()
   b[0] = own empty
   return elem_view[0]

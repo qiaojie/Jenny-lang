@@ -26,7 +26,7 @@ import { intLitValue } from "../../sema/type_subst.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 import { isBuiltinAssertCall } from "../../core/builtin_assert.ts";
 import { canonicalTypeParts, evalConstTypeQuery, evalLayout, UnresolvedConstArgError } from "../../sema/type_id.ts";
-import { isViewType, treeOnlyType, trivialCopyType } from "../../sema/predicates.ts";
+import { isExclusiveViewType, isViewType, treeOnlyType, trivialCopyType } from "../../sema/predicates.ts";
 import { probing, skip } from "../skip_audit.ts";
 import { type SourceSpan } from "../../frontend/span.ts";
 import {
@@ -218,7 +218,7 @@ const arenaShadowHintOfCall = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallE
   const hasInner = (innerTy: TypeExpr, mName: string): boolean =>
     pickProvider(dc.in.idx, { kind: "member", name: mName }, innerTy) !== null ||
     (innerTy.kind === "TypeName" && (dc.in.idx.methods.has(`${nomName(innerTy)}.${mName}`) || BUILTIN_METHODS.has(`${nomName(innerTy)}.${mName}`))) ||
-    (innerTy.kind === "TypeSlice" && BUILTIN_METHODS.has(`[]T.${mName}`));
+    (innerTy.kind === "TypeSlice" && BUILTIN_METHODS.has(`${innerTy.mutable ? "mut []T" : "[]T"}.${mName}`));
   if (isArenaRef(recvTy) && arenaBuiltinMethodSig(dc, recvTy, e.callee.name, e.span) !== null) {
     const innerTy = expandTypeAlias(dc, recvTy.inner) ?? recvTy.inner;
     return hasInner(innerTy, e.callee.name)
@@ -343,7 +343,7 @@ function methodIsMutSelf(dc: DeclCheckCtx, c: Extract<Expr, { kind: "FieldExpr" 
     bt.kind === "TypeName"
       ? nomName(bt)
       : bt.kind === "TypeSlice"
-        ? "[]T"
+        ? (bt.mutable ? "mut []T" : "[]T")
         : bt.kind === "TypeArray"
           ? "[N]T"
           : bt.kind === "TypeNullable"
@@ -1296,9 +1296,16 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
               diag(dc, E0339, `类型 \`${showType(dc, t)}\` 是借用胖指针，不提供比较运算符 \`${e.op}\`（next/01 §2.1、P-07 附录 B.6 指针 \`==\` 总则）；改为比较方法返回值，例如 \`a.id() == b.id()\``, e.span);
             return true;
           }
-            if (t.kind !== "TypeNullable" && t.kind !== "TypeArray" && t.kind !== "TypeSlice" && t.kind !== "TypeTuple") return false;
+          if (t.kind !== "TypeNullable" && t.kind !== "TypeArray" && t.kind !== "TypeSlice" && t.kind !== "TypeTuple") return false;
           if (mentionsUnresolved(t)) return false;
-          if (satisfiesTrait(dc, t, cmpNeed!, dc.state.ctx.typeParams)) return false;
+          // P-38 Q10：mut []T 不声明泛型 Eq/Ord/Hash，但直接比较运算符（m1 == m2 等）经单向只读降级 mut []T ⪯ []T 走 []T 比较
+          const degradeMutSliceForCmp = (ty: TypeExpr): TypeExpr => {
+            if (ty.kind === "TypeSlice" && ty.mutable) return { ...ty, mutable: false };
+            if (ty.kind === "TypeNullable") return { ...ty, inner: degradeMutSliceForCmp(ty.inner) };
+            if (ty.kind === "TypeTuple") return { ...ty, items: ty.items.map(degradeMutSliceForCmp) };
+            return ty;
+          };
+          if (satisfiesTrait(dc, degradeMutSliceForCmp(t), cmpNeed!, dc.state.ctx.typeParams)) return false;
           const inner = t.kind === "TypeNullable" && t.inner.kind === "TypeName" ? nomName(t.inner) : "";
           const hint = inner !== "" ? errorCmpHint(dc, e, inner) : "";
           const why =
@@ -1687,30 +1694,37 @@ export function checkRulesAt(dc: DeclCheckCtx, e: Expr, expected0: TypeExpr | nu
         for (const fi of e.init.items) {
           if (!fi.value) continue;
           const ft = fieldType(fi.name);
-          if (st && (stBoundsMap.size > 0 || stCandSets.size > 0)) {
+          if (st && st.typeParams.length > 0) {
             const fDecl = st.members.find((m) => m.kind === "FieldDecl" && m.name === fi.name);
             // R3：仅对裸类型形参字段（`v: T`）用初值类型核对形参约束，投影字段（`v: T.Item`）不误按 `T` 的约束核对
             if (fDecl?.kind === "FieldDecl" && fDecl.type.kind === "TypeName" && fDecl.type.path.length === 1 && (fDecl.type.segArgs[0]?.length ?? 0) === 0) {
               const tpName = fDecl.type.path[0];
+              const isTp = st.typeParams.some((tp) => !tp.isConst && tp.name === tpName);
               const reqSet = stCandSets.get(tpName);
               const reqBounds = stBoundsMap.get(tpName);
-              if ((reqSet !== undefined || reqBounds !== undefined) && !checkedBounds.has(tpName)) {
+              if (isTp && !checkedBounds.has(tpName)) {
                 const valTy = synth(dc, fi.value, env) ?? ft;
                 if (valTy !== null) {
-                  if (reqSet !== undefined && !satisfiesCandidateSet(dc, valTy, reqSet, dc.state.ctx.typeParamSets)) {
-                    diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${showType(dc, valTy)}\` 不在形参 \`${tpName}\` 的候选类型集内`, fi.value.span);
+                  const valResolved = expandTypeAlias(dc, valTy) ?? valTy;
+                  if (isExclusiveViewType(dc.in.predIx, valResolved) === "yes") {
+                    diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${showType(dc, valResolved)}\` 是独占视图，违反泛型形参 \`${tpName}\` 的隐式 \`¬IsExclusiveView\` 约束（P-38 Q10）`, fi.value.span);
                     checkedBounds.add(tpName);
-                  }
-                  for (const tr of reqBounds ?? []) {
-                    if (!satisfiesTrait(dc, valTy, tr.key, dc.state.ctx.typeParams)) {
-                      const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
-                      diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${showType(dc, valTy)}\` 不满足 \`${tr.displayName}\` 约束${srcNote}`, fi.value.span);
+                  } else if (reqSet !== undefined || reqBounds !== undefined) {
+                    if (reqSet !== undefined && !satisfiesCandidateSet(dc, valTy, reqSet, dc.state.ctx.typeParamSets)) {
+                      diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${showType(dc, valTy)}\` 不在形参 \`${tpName}\` 的候选类型集内`, fi.value.span);
                       checkedBounds.add(tpName);
+                    }
+                    for (const tr of reqBounds ?? []) {
+                      if (!satisfiesTrait(dc, valTy, tr.key, dc.state.ctx.typeParams)) {
+                        const srcNote = tr.sourceAlias !== null ? `（来自约束别名 \`${tr.sourceAlias}\`）` : "";
+                        diag(dc, E0515, `\`${st.name}\` 构造字段 \`${fi.name}\` 的类型 \`${showType(dc, valTy)}\` 不满足 \`${tr.displayName}\` 约束${srcNote}`, fi.value.span);
+                        checkedBounds.add(tpName);
+                      }
                     }
                   }
                 }
               }
-              }
+            }
           }
           // S5b1-5（第 8 类值位置）：构造字段初值走 check（OPAQUE 自退同旧闸）
           check(dc, fi.value, ft ?? OPAQUE, env, `字段 ${fi.name}`);

@@ -86,7 +86,7 @@ export function typeTerm(t: TypeExpr): string {
     case "TypeArray":
       return `[${t.len}]${typeTerm(t.elem)}`;
     case "TypeSlice":
-      return `[]${typeTerm(t.elem)}`;
+      return `${t.mutable ? "mut " : ""}[]${typeTerm(t.elem)}`;
     case "TypeDyn":
       return `dyn${t.mode === "mut" ? "[mut]" : ""} ${nameTerm(t.target)}`;
     case "TypeTuple":

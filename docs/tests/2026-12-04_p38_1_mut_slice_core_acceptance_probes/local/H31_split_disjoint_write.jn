@@ -1,0 +1,17 @@
+// H31 split_at_mut 解构后两段写元素无需 var（撤销 S4a），运行值可区分；swap 只在 mut []T
+// expect: -
+// run: good=pass
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  if true {
+    val (l, r) = v.as_mut_slice().split_at_mut(1)
+    l[0] = 10
+    r[0] = 20
+    r.swap(0, 1)
+  }
+  return v[0] * 100 + v[1] * 10 + v[2]
+}
+test "h31" { assert(good() == 1000 + 30 + 20) }

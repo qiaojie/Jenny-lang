@@ -1,29 +1,31 @@
 // case: E0106-P8
-// spec: core/02 §3.5（台账 D233，Q1 选 A）：mut 切片形参直接写、转存后写、子切片后写与 q3 改为 mut 形参合法写法，断言调用方值更新
+// spec: core/02 §3.5（P-38 迁移原 D233）：mut []i64 形参直接写、转存后写、slice_mut 后写与转发，断言调用方值更新
 // expect: -
 // mode: run
 // milestone: M2
 
-fn write_direct(mut xs: []i64) -> i64 {
+fn write_direct(xs: mut []i64) -> i64 {
   xs[0] = 9
   return xs[0]
 }
 
-fn write_via_copy(mut xs: []i64) -> i64 {
-  var l: []i64 = xs
+fn write_via_copy(xs: mut []i64) -> i64 {
+  val l: mut []i64 = xs
   l[0] = 11
   return l[0]
 }
 
-fn write_via_subslice(mut xs: []i64) -> i64 {
-  var sub: []i64 = xs[1..3]
-  sub[0] = 22
+fn write_via_subslice(xs: mut []i64) -> i64 {
+  if true {
+    val sub: mut []i64 = xs.slice_mut(1, 2)
+    sub[0] = 22
+  }
   return xs[1]
 }
 
-fn pass_mut_copy(mut xs: []i64) -> i64 {
-  var l: []i64 = xs
-  return write_direct(mut l)
+fn pass_mut_copy(xs: mut []i64) -> i64 {
+  val l: mut []i64 = xs
+  return write_direct(l)
 }
 
 fn run_all() -> i64 {
@@ -31,17 +33,16 @@ fn run_all() -> i64 {
   v.push(1)
   v.push(2)
   v.push(3)
-  var s: []i64 = v.as_slice()
-  val r1: i64 = write_direct(mut s)
+  val r1: i64 = write_direct(v.as_mut_slice())
   assert(r1 == 9)
   assert(v[0] == 9)
-  val r2: i64 = write_via_copy(mut s)
+  val r2: i64 = write_via_copy(v.as_mut_slice())
   assert(r2 == 11)
   assert(v[0] == 11)
-  val r3: i64 = write_via_subslice(mut s)
+  val r3: i64 = write_via_subslice(v.as_mut_slice())
   assert(r3 == 22)
   assert(v[1] == 22)
-  val r4: i64 = pass_mut_copy(mut s)
+  val r4: i64 = pass_mut_copy(v.as_mut_slice())
   assert(r4 == 9)
   assert(v[0] == 9)
   return v[0] + v[1] + v[2]

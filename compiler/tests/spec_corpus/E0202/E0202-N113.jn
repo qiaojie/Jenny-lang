@@ -6,7 +6,7 @@
 
 enum Boxed { Hold(Vec<i64>), Empty }
 
-fn wipe_boxed(mut s: []Boxed) { s[0] = Boxed.Empty }
+fn wipe_boxed(s: mut []Boxed) { s[0] = Boxed.Empty }
 
 fn bad() -> i64 {
   var inner: Vec<i64> = Vec.new()
@@ -15,8 +15,8 @@ fn bad() -> i64 {
   outer.push(Boxed.Hold(own inner))
   val r: []Boxed = outer.as_slice()
   if r[0] is Boxed.Hold(v) {
-    var s: []Boxed = outer.as_slice()
-    wipe_boxed(mut s)
+    val s: mut []Boxed = outer.as_mut_slice()
+    wipe_boxed(s)
     return v[0]
   }
   return 0

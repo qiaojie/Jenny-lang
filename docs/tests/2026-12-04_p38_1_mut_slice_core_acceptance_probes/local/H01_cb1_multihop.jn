@@ -1,0 +1,14 @@
+// H01 C-B1 多跳：t 经 r → r2 两跳借用后再 cur = t（t 非 Alive），须报 E0202
+// expect: E0202
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  var cur: mut []i64 = v.as_mut_slice()
+  val (h, t) = cur.split_at_mut(1)
+  val r: []i64 = t
+  val r2: []i64 = r.slice(0, 1)
+  cur = t
+  cur[0] = 99
+  return h[0] + r2[0]
+}

@@ -852,7 +852,7 @@ export const genericArityOf = (dc: DeclCheckCtx, e: Extract<Expr, { kind: "CallE
       const bt = bt0?.kind === "TypeRef" && bt0.ctor === "heap" ? (expandTypeAlias(dc, bt0.inner) ?? bt0.inner) : bt0;
     if (bt?.kind === "TypeName" && dc.state.ctx.typeParams.has(nomName(bt))) return null;
       const recvKey = bt?.kind === "TypeName" ? nomName(bt)
-      : bt?.kind === "TypeSlice" ? "[]T"
+      : bt?.kind === "TypeSlice" ? (bt.mutable ? "mut []T" : "[]T")
       : bt?.kind === "TypeArray" ? "[N]T"
         : bt?.kind === "TypeNullable" ? "T?"
         : bt?.kind === "TypeDyn" ? "dyn" : null;
@@ -1123,7 +1123,7 @@ export const iterCallInfo = (dc: DeclCheckCtx,
     key = nomName(bt);
     targs = bt.segArgs[bt.segArgs.length - 1] ?? [];
     } else if (bt?.kind === "TypeSlice" || bt?.kind === "TypeArray") {
-      key = bt.kind === "TypeSlice" ? "[]T" : "[N]T";
+      key = bt.kind === "TypeSlice" ? (bt.mutable ? "mut []T" : "[]T") : "[N]T";
     targs = [bt.elem];
   }
   if (key === null) return null;
@@ -1199,8 +1199,10 @@ function sigTypeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | null)
     }
     case "TypeNullable":
       return sigTypeSame(dc, w.inner, (a as Extract<TypeExpr, { kind: "TypeNullable" }>).inner);
-    case "TypeSlice":
-      return sigTypeSame(dc, w.elem, (a as Extract<TypeExpr, { kind: "TypeSlice" }>).elem);
+    case "TypeSlice": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeSlice" }>;
+      return Boolean(w.mutable) === Boolean(aa.mutable) && sigTypeSame(dc, w.elem, aa.elem);
+    }
     case "TypeArray": {
       const aa = a as Extract<TypeExpr, { kind: "TypeArray" }>;
       return (w.len === aa.len || typeSame(dc, w, aa)) && sigTypeSame(dc, w.elem, aa.elem);

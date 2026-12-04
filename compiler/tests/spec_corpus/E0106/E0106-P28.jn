@@ -1,0 +1,42 @@
+// case: E0106-P28
+// spec: core/03 §3.1（P-38 第 0 步核对补充 #1）：Loan 令牌携带 Binding.seq，内外层同名遮蔽与改名对照结论一致（外层 r 冻结外层 m 时内层同名 m 可写）
+// expect: -
+// mode: run
+// milestone: M5
+
+pub fn shadow_case() -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(10)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(20)
+  val m: mut []i64 = v1.as_mut_slice()
+  val r: []i64 = m
+  var inner_val: i64 = 0
+  if true {
+    val m: mut []i64 = v2.as_mut_slice()
+    m[0] = 99
+    inner_val = m[0]
+  }
+  return r[0] + inner_val
+}
+
+pub fn rename_control() -> i64 {
+  var v1: Vec<i64> = Vec.new()
+  v1.push(10)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(20)
+  val m: mut []i64 = v1.as_mut_slice()
+  val r: []i64 = m
+  var inner_val: i64 = 0
+  if true {
+    val m_inner: mut []i64 = v2.as_mut_slice()
+    m_inner[0] = 99
+    inner_val = m_inner[0]
+  }
+  return r[0] + inner_val
+}
+
+test "P38 Loan seq shadow vs rename control" {
+  assert(shadow_case() == 109)
+  assert(rename_control() == 109)
+}

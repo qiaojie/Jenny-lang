@@ -26,7 +26,7 @@
 | `String.from_utf8` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.2`, `surface/03 §4` |
 | `String.from_utf8_lossy` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.2`, `surface/03 §4` |
 | `String.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `String.as_bytes` | `现行` | 阶段 1 (`P-37`) | 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `String.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3`, `surface/03 §4` |
 | `String.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
 | `String.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
 | `String.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
@@ -55,7 +55,7 @@
 | `str.to_string` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
 | `str.eq` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
 | `str.as_str` | `现行` | 阶段 1 (MVP) | — | `surface/03 §4` |
-| `str.as_bytes` | `现行` | 阶段 1 (`P-37`) | 只读字节视图（`!ro`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3`, `surface/03 §4` |
+| `str.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 恒只读字节切片视图 `[]u8`（写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3`, `surface/03 §4` |
 | `str.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
 | `str.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3`, `surface/03 §4` |
 | `str.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3`, `surface/03 §4` |
@@ -70,7 +70,7 @@
 | `literal.is_empty` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `literal.hash` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
 | `literal.to_string` | `现行` | 阶段 1 (MVP) | — | `core/01 §3.1` |
-| `literal.as_bytes` | `现行` | 阶段 1 (`P-37`) | 静态只读字节视图（`Static`，经视图写入或 `mut` 借出报 `E0106`） | `core/01 §3.1`, `surface/03 §4` |
+| `literal.as_bytes` | `现行` | 阶段 1 (`P-37`/`P-38`) | 静态恒只读字节切片视图 `[]u8`（`Static`，写元素报 `E0106`，传给 `mut []u8` 报 `E0345`） | `core/01 §3.1`, `surface/03 §4` |
 | `literal.byte_at` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.1`, `surface/03 §4` |
 | `literal.is_char_boundary` | `现行` | 阶段 1 (`P-37`) | — | `core/01 §3.1`, `surface/03 §4` |
 | `literal.trim` | `现行` | 阶段 1 (`P-36`) | — | `core/01 §3.1`, `surface/03 §4` |

@@ -1,0 +1,6 @@
+// H18 [N]T 元素为 mut []T 须报 E0203
+// expect: E0203
+fn bad(m: mut []i64) -> i64 {
+  val arr: [1]mut []i64 = [m]
+  return 0
+}

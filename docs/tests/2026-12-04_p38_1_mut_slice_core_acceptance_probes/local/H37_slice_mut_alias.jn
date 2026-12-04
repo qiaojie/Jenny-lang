@@ -1,0 +1,8 @@
+// H37 m.slice_mut 结果存活期写 m 须报 E0202（独占借链冻结 m）
+// expect: E0202
+fn bad(m: mut []i64) -> i64 {
+  val a: mut []i64 = m.slice_mut(0, 1)
+  m[1] = 2
+  a[0] = 1
+  return a[0]
+}

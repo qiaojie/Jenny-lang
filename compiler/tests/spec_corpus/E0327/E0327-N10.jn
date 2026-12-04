@@ -1,0 +1,7 @@
+// case: E0327-N10
+// spec: core/03 §3.1、next/00 §1.7.1、next/04 §4.1（P-38 第 0 步核对补充 #4）：arena(mut) mut []i64 落入 IsView 组合矩阵拒绝，报 E0327
+// expect: E0327
+// mode: run
+// milestone: M5
+
+fn bad(_s: arena(mut) mut []i64) -> void {}

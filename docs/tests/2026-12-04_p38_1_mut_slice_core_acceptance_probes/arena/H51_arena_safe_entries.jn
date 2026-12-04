@@ -1,0 +1,54 @@
+// H51 C-M2 @safe 补充入口：p.x = v、*p、f(mut p.x)、s[i] 读，撞 active_slice_muts 均应 RUNTIME_BORROW_VIOLATION
+// expect: -
+// run: safe_field_write=RUNTIME_BORROW_VIOLATION safe_deref_obj=RUNTIME_BORROW_VIOLATION safe_mut_field_arg=RUNTIME_BORROW_VIOLATION safe_index_read=RUNTIME_BORROW_VIOLATION safe_disjoint_ok=pass
+struct Pt { x: i64, y: i64 }
+fn inc(mut v: i64) -> void { v = v + 1 }
+
+@safe("H51 p.x = v 撞 active_slice_muts")
+pub fn safe_field_write() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []Pt = a.alloc_slice_fill(2, Pt { x: 7, y: 8 })
+  val m: mut []Pt = s.get_mut()?
+  val p: arena(mut) Pt = s.at(1)
+  p.x = 1
+  return m[1].x
+}
+
+@safe("H51 *p 撞 active_slice_muts")
+pub fn safe_deref_obj() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []Pt = a.alloc_slice_fill(2, Pt { x: 7, y: 8 })
+  val m: mut []Pt = s.get_mut()?
+  val p: arena(mut) Pt = s.at(0)
+  val q: Pt = *p
+  return q.x + m[0].x
+}
+
+@safe("H51 f(mut p.x) 撞 active_slice_muts")
+pub fn safe_mut_field_arg() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []Pt = a.alloc_slice_fill(2, Pt { x: 7, y: 8 })
+  val m: mut []Pt = s.get_mut()?
+  val p: arena(mut) Pt = s.at(0)
+  inc(mut p.x)
+  return m[0].x
+}
+
+@safe("H51 s[i] 读 撞 active_slice_muts")
+pub fn safe_index_read() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val m: mut []i64 = s.get_mut()?
+  val v: i64 = s[2]
+  return v + m[0]
+}
+
+@safe("H51 对照：不重叠 s[3] 写在 lo 的独占期内放行")
+pub fn safe_disjoint_ok() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val lo: arena(mut) []i64 = s[0..2]
+  val m: mut []i64 = lo.get_mut()?
+  s[3] = 5
+  return s[3] + m[0]
+}

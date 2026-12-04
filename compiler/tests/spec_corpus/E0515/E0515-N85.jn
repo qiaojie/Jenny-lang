@@ -1,0 +1,12 @@
+// case: E0515-N85
+// spec: core/01 §1.4、next/01 §4.3（P-38 IsExclusiveView 结构传染）：元组含独占视图 id((m, 1)) 违反 ¬IsExclusiveView 报 E0515
+// expect: E0515
+// mode: run
+// milestone: M5
+
+fn id<T>(x: T) -> T { return x }
+
+fn bad(m: mut []i64) -> i64 {
+  val t: (mut []i64, i64) = id((m, 1))
+  return t.p1
+}

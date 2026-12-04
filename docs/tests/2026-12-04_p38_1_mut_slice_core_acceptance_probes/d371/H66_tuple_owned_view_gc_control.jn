@@ -1,0 +1,15 @@
+// H66 对照：同 H63，但程序含 gc 语法（gen 走共享谓词 predIndex 路径），检查通过且运行 pass——证明缺陷只在非 gc 回退分支
+// expect: -
+// run: test=pass
+struct N { x: i64 }
+pub fn good() -> i64 {
+  val g: gc N = new gc N { x: 0 }
+  var base: Vec<i64> = Vec.new()
+  base.push(4)
+  var o: Vec<i64> = Vec.new()
+  o.push(1)
+  val t: (Vec<i64>, []i64) = (own o, base.as_slice())
+  val t2: (Vec<i64>, []i64) = own t
+  return t2.p0[0] + t2.p1[0] + g.x
+}
+test "h66" { assert(good() == 5) }

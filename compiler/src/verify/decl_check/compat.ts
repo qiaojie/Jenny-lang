@@ -290,7 +290,8 @@ export function compatCo(dc: DeclCheckCtx, want0: TypeExpr | null, act0: TypeExp
   if (want.kind === "TypeSlice") {
     // R4-B4（P-22 §4 第 10 项裁定）：切片元素位不变式——`[]i32` 与 `[]i64` 不互通
     // core/01 §1.4 第 2 条（P-25 VC-1）：`[N]T`、`Vec<T>` 不隐式兼容 `[]T`，须写 `.as_slice()`
-    if (act.kind === "TypeSlice") return yes(typeSame(dc, want.elem, act.elem));
+    // P-38 Q2/Q7：单向只读降级 `mut []T ⪯ []T`（反向 `[]T → mut []T` 拒报 E0345）
+    if (act.kind === "TypeSlice") return yes((!want.mutable || Boolean(act.mutable)) && typeSame(dc, want.elem, act.elem));
     if (unknownTypeName(dc, act)) { skip("compat/slice", unkCat(dc, want, act), `${showType(dc, act)}→[]`); return OK; }
     return null;
     }
@@ -455,8 +456,10 @@ export function typeSame(dc: DeclCheckCtx, w0: TypeExpr | null, a0: TypeExpr | n
   }
   if (w.kind !== a.kind) return false;
   switch (w.kind) {
-    case "TypeSlice":
-      return typeSame(dc, w.elem, (a as Extract<TypeExpr, { kind: "TypeSlice" }>).elem);
+    case "TypeSlice": {
+      const aa = a as Extract<TypeExpr, { kind: "TypeSlice" }>;
+      return Boolean(w.mutable) === Boolean(aa.mutable) && typeSame(dc, w.elem, aa.elem);
+    }
     case "TypeArray": {
       const aa = a as Extract<TypeExpr, { kind: "TypeArray" }>;
       if (w.len !== "" && aa.len !== "") {

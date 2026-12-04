@@ -19,7 +19,7 @@ export type ImplPat =
   | { readonly k: "p"; readonly name: string }
   | { readonly k: "t"; readonly name: string; readonly args: readonly ImplPatArg[] }
   | { readonly k: "arr"; readonly len: string; readonly bindLen: boolean; readonly elem: ImplPat }
-  | { readonly k: "slice"; readonly elem: ImplPat }
+  | { readonly k: "slice"; readonly mutable: boolean; readonly elem: ImplPat }
   | { readonly k: "tup"; readonly items: readonly ImplPat[] }
   | { readonly k: "nul"; readonly inner: ImplPat }
   | { readonly k: "ref"; readonly ctor: string; readonly inner: ImplPat }
@@ -130,7 +130,7 @@ export function patOfType(
       };
     }
     case "TypeSlice":
-      return { k: "slice", elem: patOfType(x.elem, tpNames, aliases, known, implicitOut) };
+      return { k: "slice", mutable: Boolean(x.mutable), elem: patOfType(x.elem, tpNames, aliases, known, implicitOut) };
     case "TypeTuple":
       return { k: "tup", items: x.items.map((i) => patOfType(i, tpNames, aliases, known, implicitOut)) };
     case "TypeNullable":
@@ -151,7 +151,7 @@ export function patOfType(
 export function patBucket(p: ImplPat): string {
   switch (p.k) {
     case "t": return p.name;
-    case "slice": return "[]T";
+    case "slice": return p.mutable ? "mut []T" : "[]T";
     case "arr": return "[N]T";
     case "fn": return "fn";
     case "nul": case "ref": return patBucket(p.inner);
@@ -165,7 +165,7 @@ export function serPat(p: ImplPat | ImplPatArg): string {
     case "c": return `#${p.s}`;
     case "t": return p.args.length === 0 ? p.name : `${p.name}<${p.args.map(serPat).join(",")}>`;
     case "arr": return `[${p.len}]${serPat(p.elem)}`;
-    case "slice": return `[]${serPat(p.elem)}`;
+    case "slice": return `${p.mutable ? "mut " : ""}[]${serPat(p.elem)}`;
     case "tup": return `(${p.items.map(serPat).join(",")})`;
     case "nul": return `${serPat(p.inner)}?`;
     case "ref": return `${p.ctor} ${serPat(p.inner)}`;
@@ -227,7 +227,7 @@ export function matchPat(
       }
       return matchPat(pat.elem, x.elem, env, tpNames, aliases);
     }
-    case "slice": return x.kind === "TypeSlice" && matchPat(pat.elem, x.elem, env, tpNames, aliases);
+    case "slice": return x.kind === "TypeSlice" && Boolean(x.mutable) === pat.mutable && matchPat(pat.elem, x.elem, env, tpNames, aliases);
     case "tup": {
       if (x.kind !== "TypeTuple" || x.items.length !== pat.items.length) return false;
       return pat.items.every((it, i) => matchPat(it, x.items[i]!, env, tpNames, aliases));
@@ -273,7 +273,10 @@ export function unifyPat(
       const lenOk = a.bindLen || bb.bindLen || a.len === bb.len;
       return lenOk && unifyPat(a.elem, bb.elem, env);
     }
-    case "slice": return unifyPat(a.elem, (b as { elem: ImplPat }).elem, env);
+    case "slice": {
+      const bb = b as { mutable: boolean; elem: ImplPat };
+      return a.mutable === bb.mutable && unifyPat(a.elem, bb.elem, env);
+    }
     case "tup": {
       const bb = b as { items: readonly ImplPat[] };
       return a.items.length === bb.items.length && a.items.every((x, i) => unifyPat(x, bb.items[i]!, env));
@@ -305,7 +308,7 @@ export function recvBucketOf(t: TypeExpr, aliases: ReadonlyMap<string, TypeAlias
   const x = expandAliasWithMap(t, aliases) ?? t;
   switch (x.kind) {
     case "TypeName": return isConcreteAssocProj(x) || isAbstractAssocProj(x) ? null : normHead(nomName(x));
-    case "TypeSlice": return "[]T";
+    case "TypeSlice": return x.mutable ? "mut []T" : "[]T";
     case "TypeArray": return "[N]T";
     case "TypeFn": return "fn";
     case "TypeNullable": return recvBucketOf(x.inner, aliases);

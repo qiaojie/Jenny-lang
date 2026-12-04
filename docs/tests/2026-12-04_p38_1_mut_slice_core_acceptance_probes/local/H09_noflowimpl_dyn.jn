@@ -1,0 +1,14 @@
+// H09 无 FlowImpl 保守重借（核对补充 #2）：dyn 方法 fv(r) 返回视图，r 死后 m[0] = own e 须报 E0202
+// expect: E0202
+trait Pick { fn pick(self, xs: []Vec<i64>) -> []i64 }
+fn bad(m: mut []Vec<i64>, p: dyn Pick) -> i64 {
+  val dummy: [1]i64 = [0]
+  var k: []i64 = dummy.as_slice()
+  if true {
+    val r: []Vec<i64> = m
+    k = p.pick(r)
+  }
+  var e: Vec<i64> = Vec.new()
+  m[0] = own e
+  return k[0]
+}

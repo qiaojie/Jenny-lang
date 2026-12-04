@@ -1,0 +1,16 @@
+// H08 遮蔽反例：内层同名 m 遮蔽后，外层 r 仍借外层 m；内层结束后写外层 m 须报（r 仍存活）
+// expect: E0202
+fn bad() -> i64 {
+  var a: Vec<i64> = Vec.new()
+  a.push(1)
+  var b: Vec<i64> = Vec.new()
+  b.push(2)
+  val m: mut []i64 = a.as_mut_slice()
+  val r: []i64 = m
+  if true {
+    val m: mut []i64 = b.as_mut_slice()
+    m[0] = 40
+  }
+  m[0] = 5
+  return r[0]
+}

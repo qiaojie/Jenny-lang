@@ -1,0 +1,4 @@
+// H17 enum 变体载荷含 mut []T 须报 E0203
+// expect: E0203
+enum E { A(mut []i64), B }
+fn f() -> i64 { return 0 }

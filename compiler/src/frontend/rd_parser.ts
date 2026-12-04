@@ -208,8 +208,14 @@ export class Parser {
    */
   warnBareNullableElem(head: string, elem: TypeExpr, whole = false): void {
     if (!this.postfixNullable.has(elem)) return;
-    const what = head === "[]" ? "切片" : "定长数组";
-    const bare: TypeExpr = head === "[]" ? { kind: "TypeSlice", elem, span: elem.span } : { kind: "TypeArray", len: head.slice(1, -1), elem, span: elem.span };
+    const isSlice = head === "[]" || head === "mut []";
+    const what = isSlice ? "切片" : "定长数组";
+    const bare: TypeExpr =
+      head === "mut []"
+        ? { kind: "TypeSlice", mutable: true, elem, span: elem.span }
+        : head === "[]"
+          ? { kind: "TypeSlice", elem, span: elem.span }
+          : { kind: "TypeArray", len: head.slice(1, -1), elem, span: elem.span };
     // `whole`：`[]? T?`——整体可空、元素也可空，规范写法保留整体的 `?`（`[]? (T?)`）
     const canonical = printType(whole ? { kind: "TypeNullable", inner: bare, span: elem.span } : bare);
     this.note(
@@ -695,7 +701,7 @@ export class Parser {
     if (tok.value === "&") {
       this.note(E0101, "禁用 `&` 引用类型。", FIX_E0101, tok.span);
       this.next();
-      if (this.at("mut") && this.peek(1).value !== "dyn") this.next();
+      if (this.at("mut") && this.peek(1).value !== "dyn" && !(this.peek(1).value === "[" && this.peek(2).value === "]")) this.next();
       return this.parseBaseType();
     }
     // RefCtor ["?"] TypeExpr（命名统一提案）
@@ -703,6 +709,16 @@ export class Parser {
     if (tok.value === "mut" && this.peek(1).value === "dyn") {
       this.next();
       return this.parseTypeDyn("mut", tok.span);
+    }
+    if (tok.value === "mut" && this.peek(1).value === "[" && this.peek(2).value === "]") {
+      this.next(); // mut
+      this.next(); // [
+      this.next(); // ]
+      const q = this.at("?") ? (this.next(), true) : false;
+      const elem = this.parseTypeExpr(true);
+      this.warnBareNullableElem("mut []", elem, q);
+      const sl: TypeExpr = { kind: "TypeSlice", mutable: true, elem, span: mergeSpans(tok.span, elem.span) };
+      return q ? { kind: "TypeNullable", inner: sl, span: sl.span } : sl;
     }
     if (tok.value === "dyn") return this.parseTypeDyn(null, tok.span);
     // 栈闭包接口类型 "fn" "(" [TypeList] ")" "->" ReturnSpec（heap fn / gc fn 经 RefCtor 包裹）
@@ -873,8 +889,10 @@ export class Parser {
     this.skipSemis();
     if (!this.at(")")) {
       for (;;) {
-        // FnTypeParam = [ParamMode] TypeExpr（2026-10-25 1C G2）；`mut dyn` 是类型本身，不当模式
-        const isMode = this.atAny(["mut", "own"]) && !(this.at("mut") && this.peek(1).value === "dyn");
+        // FnTypeParam = [ParamMode] TypeExpr（2026-10-25 1C G2；P-38 Q1 LL(3)）：`mut dyn` 与 `mut []` 是类型本身，不当模式；`mut [N]` 是 ParamMode mut + [N]T
+        const isMutDyn = this.at("mut") && this.peek(1).value === "dyn";
+        const isMutSlice = this.at("mut") && this.peek(1).value === "[" && this.peek(2).value === "]";
+        const isMode = this.atAny(["mut", "own"]) && !isMutDyn && !isMutSlice;
         paramModes.push(isMode ? (this.next().value as "mut" | "own") : null);
         params.push(this.parseTypeExpr());
         if (!this.at(",")) break;
@@ -1662,6 +1680,7 @@ const BUILTIN_STRUCT_ENUM_KINDS = new Set([
 const BUILTIN_SYNTAX_ENUM = new Set([
   "[N]T",
   "[]T",
+  "mut []T",
   "T?",
   "(T0, T1, ...)",
   "T ! E",
@@ -1812,6 +1831,8 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
           }
         } else if (k === "drops") {
           if (v !== "T" && v !== "none") return `非法 drops 值 "${v}"（仅限 "T" | "none"）`;
+        } else if (k === "disjoint_pair") {
+          if (v !== "true") return `非法 disjoint_pair 值 "${v}"（仅限 "true"）`;
         } else {
           return `FnDecl 的 @builtin(${kind}) 不允许未知键 \`${k}\``;
         }
@@ -1838,6 +1859,8 @@ export function validateBuiltinAttrSchema(attr: Attribute, position: string | nu
           if (v.length === 0) return `\`${k}\` 值不能为空`;
         } else if (k === "drops") {
           if (v !== "T" && v !== "none") return `非法 drops 值 "${v}"（仅限 "T" | "none"）`;
+        } else if (k === "disjoint_pair") {
+          if (v !== "true") return `非法 disjoint_pair 值 "${v}"（仅限 "true"）`;
         } else {
           return `FnDecl 的 @builtin(builtin_op) 不允许未知键 \`${k}\``;
         }

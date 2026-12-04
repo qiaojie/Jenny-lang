@@ -1,0 +1,5 @@
+module lib
+
+pub struct PV { pub s: []i64 }
+pub struct MX { pub s: []i64, pub o: Vec<i64> }
+pub fn eat_mx(own m: MX) -> i64 { return m.s[0] + m.o[0] }

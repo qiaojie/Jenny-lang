@@ -1,0 +1,139 @@
+// case: E0106-P27
+// spec: core/01 §1.4、core/02 §3.5、core/03 §3.1（P-38 正例）：split_at_mut 解构并发传参 merge(l, r) / g(rl, r) / g(h, cur)、库包装 split_first_mut、while 游标推进 cur = t、impl for []T 只读回退、mut cur 头重绑、sizeof<mut []i64>() == 16 及控制流壳正交矩阵
+// expect: -
+// mode: run
+// milestone: M5
+
+error E { Fail }
+
+trait RoSliceExt {
+  fn sum_all(self) -> i64
+}
+
+impl RoSliceExt for []i64 {
+  fn sum_all(self) -> i64 {
+    var acc: i64 = 0
+    for x in self { acc = acc + x }
+    return acc
+  }
+}
+
+fn merge(l: mut []i64, r: mut []i64) -> void {
+  if l.len() > 0 && r.len() > 0 {
+    l[0] = l[0] + r[0]
+    r[0] = r[0] + 1
+  }
+}
+
+fn read_and_write(ro: []i64, rw: mut []i64) -> i64 {
+  rw[0] = rw[0] + ro[0]
+  return rw[0]
+}
+
+fn split_first_mut(s: mut []i64) -> (mut []i64, mut []i64) {
+  val (h, t) = s.split_at_mut(1)
+  return (h, t)
+}
+
+fn parse_head(mut cur: []u8) -> isize {
+  if cur.len() > 0 {
+    cur = cur[1..cur.len()]
+  }
+  return cur.len()
+}
+
+fn drain_prefix(mut cur: mut []i64) -> i64 {
+  var total: i64 = 0
+  while cur.len() > 0 {
+    val (h, t) = cur.split_at_mut(1)
+    h[0] = h[0] + 10
+    total = total + h[0]
+    cur = t
+  }
+  return total
+}
+
+fn pick_mut(flag: bool, a: mut []i64, b: mut []i64) -> mut []i64 {
+  return if flag { a } else { b }
+}
+
+fn maybe_mut(flag: bool, a: mut []i64) -> mut []? i64 {
+  if flag { return a }
+  return null
+}
+
+fn fallible_mut(flag: bool, a: mut []i64) -> mut []i64 ! E {
+  if !flag { raise E.Fail }
+  return a
+}
+
+pub fn good() -> i64 {
+  assert(sizeof<mut []i64>() == 16)
+
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  v.push(3)
+  v.push(4)
+
+  // split_at_mut 解构 + merge(l, r) + g(rl, r)
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    val (l, r) = m.split_at_mut(2)
+    merge(l, r)
+    val rl: []i64 = l
+    val _rw: i64 = read_and_write(rl, r)
+  }
+
+  // 库包装 split_first_mut + g(h, cur)
+  if true {
+    var cur: mut []i64 = v.as_mut_slice()
+    val (h, t) = split_first_mut(cur)
+    cur = t
+    merge(h, cur)
+  }
+
+  // while 游标推进 cur = t
+  var drained: i64 = 0
+  if true {
+    var cur_m: mut []i64 = v.as_mut_slice()
+    drained = drain_prefix(mut cur_m)
+  }
+
+  // mut []T 调用 impl for []T 只读回退
+  var ro_sum: i64 = 0
+  if true {
+    val m: mut []i64 = v.as_mut_slice()
+    ro_sum = m.sum_all()
+  }
+
+  // parse_head 只读切片 mut 头重绑
+  var bs: [3]u8 = [1, 2, 3]
+  var bs_s: []u8 = bs.as_slice()
+  assert(parse_head(mut bs_s) == 2)
+
+  // 控制流四壳正交：if / match / ?? / catch 返回 mut []i64 与只读降级 []i64
+  var a1: [2]i64 = [5, 6]
+  var a2: [2]i64 = [7, 8]
+  if true {
+    val m_if: mut []i64 = pick_mut(true, a1.as_mut_slice(), a2.as_mut_slice())
+    m_if[0] = m_if[0] + 1
+  }
+  if true {
+    val opt: mut []? i64 = maybe_mut(false, a1.as_mut_slice())
+    val m_coal: mut []i64 = opt ?? a2.as_mut_slice()
+    m_coal[0] = m_coal[0] + 1
+  }
+  if true {
+    val m_catch: mut []i64 = fallible_mut(false, a1.as_mut_slice()) catch _ { a2.as_mut_slice() }
+    m_catch[1] = m_catch[1] + 1
+  }
+  if true {
+    val m: mut []i64 = a1.as_mut_slice()
+    val r1: []i64 = m
+    val r2: []i64 = if true { m } else { a2.as_slice() }
+    assert(r1[0] == r2[0])
+  }
+
+  return drained + ro_sum + a1[0] + a2[0] + a2[1]
+}

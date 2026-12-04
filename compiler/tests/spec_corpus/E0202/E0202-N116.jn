@@ -4,15 +4,15 @@
 // mode: run
 // milestone: M5
 
-fn wipe_ptr(mut s: []heap? i64) { s[0] = null }
+fn wipe_ptr(s: mut []heap? i64) { s[0] = null }
 
 fn bad() -> i64 {
   var outer: Vec<heap? i64> = Vec.new()
   outer.push(new heap 42)
   val r: []heap? i64 = outer.as_slice()
   if r[0] is some(p) {
-    var s: []heap? i64 = outer.as_slice()
-    wipe_ptr(mut s)
+    val s: mut []heap? i64 = outer.as_mut_slice()
+    wipe_ptr(s)
     return *p
   }
   return 0

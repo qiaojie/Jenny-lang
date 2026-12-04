@@ -1,0 +1,13 @@
+// H02 C-B1 变体：t 先被独占重借 t2: mut []i64 = t（t 被借），再 cur = t 须报错（t 非 Alive）
+// expect: E0106,E0202
+fn bad() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(10)
+  v.push(20)
+  var cur: mut []i64 = v.as_mut_slice()
+  val (h, t) = cur.split_at_mut(1)
+  val t2: mut []i64 = t
+  cur = t
+  t2[0] = 5
+  return h[0] + cur[0]
+}

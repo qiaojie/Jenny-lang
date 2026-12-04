@@ -124,7 +124,7 @@ function defaultTypeExprKey(t: TypeExpr): string {
       return args.length === 0 ? k : `${k}<${args.map(defaultTypeExprKey).join(",")}>`;
     }
     case "TypeSlice":
-      return `[]${defaultTypeExprKey(t.elem)}`;
+      return `${t.mutable ? "mut " : ""}[]${defaultTypeExprKey(t.elem)}`;
     case "TypeArray":
       return `[${t.len}]${defaultTypeExprKey(t.elem)}`;
     case "TypeNullable":
@@ -788,7 +788,7 @@ function serImplBoundType(t: TypeExpr, posMap: ReadonlyMap<string, string>): str
     case "TypeArray":
       return `[${t.len}]${serImplBoundType(t.elem, posMap)}`;
     case "TypeSlice":
-      return `[]${serImplBoundType(t.elem, posMap)}`;
+      return `${t.mutable ? "mut " : ""}[]${serImplBoundType(t.elem, posMap)}`;
     case "TypeTuple":
       return `(${t.items.map((x) => serImplBoundType(x, posMap)).join(",")})`;
     case "TypeDyn":

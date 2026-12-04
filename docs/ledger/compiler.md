@@ -162,15 +162,17 @@
 | [**D364**](#d364) | `fuzz.ts` `withMain` 剥离包路径后，`import std.mem.{swap, replace}` 被检查器当作未装载外部导入放行，变异「删除实参」得到的 `replace(mut a)` 零诊断送进 `jrt`，报假阳性类型缺陷 `undefined 不能定型为 i64`（真实 `jenny check` 报 `E0346`） | `T-20261202-builtin-prep-1` 批次种子 `598707000` fuzz；验收 [报告](../tests/2026-12-02_builtin_prep_1_acceptance.md) 复核登记 | 测试工具（`compiler/tools/fuzz.ts` 种子包装 / `corpus.ts` 检查器装载） | 🟡 Minor | 开放 | 待排期（与 `D253`/`D270` 同族） |
 | [**D365**](#d365) | 类型集泛型形参 `<T: A \| B>` 上所有候选均含同名可见同型字段时，赋值语句左值 `v.x = n` 在 `check.ts:2231` 与 `call_sig.ts:1013` 未接入 `resolveTypeSetField` 误报 `E0339`，与表达式位 `v.x` / `v?.x` / `inc(mut v.x)` 零诊断不对称 | `T-20261202-s2-8-3-next04-cross-sync` 第 0 步 `G-46` 触点实测（基线 `53701647` 复现） | verify/decl_check/check.ts（`AssignStmt`）+ call_sig.ts（`lvalueType`） | 🟡 Minor | 开放 | 待排期（基线既有，不改编译器源码的 `S2.8-3` 不纳入） |
 | [**D366**](#d366) | 非 BMP 裸字符字面量（`'🦀'`）被词法 `scanChar` 按 UTF-16 码元计数，误报 `E0105`“字符字面量必须恰好 1 个字符（实得 2 个）”，转义写法 `'\u{1F980}'` 则合法 | `T-20261202-builtin-prep-2` 实施日志告知项第 3 条；验收探针 `baseline_gap_d366_non_bmp_char_literal.jn` 复现（[报告](../tests/2026-12-03_builtin_prep_2_acceptance.md)） | frontend/lexer.ts `scanChar` | 🟡 Minor | 开放 | 待排期（基线既有，与 `D170`/`BG2` 根因独立） |
-| [**D367**](#d367) | 只读切片形参与 `mut` 切片形参同源别名传入同一调用（`val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`），被调方内 `r[0].as_slice()` 元素视图存活期经 `s[0] = …` 覆写元素：`check` 零诊断，`jrt` 报 `[STALE_REF]`（被调方按形参互不别名分析，调用点不按 `Origin` 判两切片实参别名） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d367_param_slices_alias.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | verify/ownership_checker.ts 调用点实参排他（`borrowRoots` / 视图实参 `Origin` 重叠）+ core/02 §3.5 / D233 口径 | 🔴 Major | 开放 | 待裁定后排期（基线既有，与 `D335`/`D337` 过程内 `elemFrozen` 根因独立；涉及 `D233` Q1=A 多切片口径，需用户裁定调用点规则） |
+| [**D367**](#d367) | 只读切片形参与 `mut` 切片形参同源别名传入同一调用（`val r = outer.as_slice(); var s = outer.as_slice(); g(r, mut s)`），被调方内 `r[0].as_slice()` 元素视图存活期经 `s[0] = …` 覆写元素：`check` 零诊断，`jrt` 报 `[STALE_REF]`（被调方按形参互不别名分析，调用点不按 `Origin` 判两切片实参别名） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d367_param_slices_alias.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | verify/ownership_checker.ts 调用点实参排他（`borrowRoots` / 视图实参 `Origin` 重叠）+ core/02 §3.5 / D233 口径 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
 | [**D368**](#d368) | 用户类型同时声明 `@operator("[]")` 与 `@operator("[]=")` 时，复合赋值 `s[0] += 2` 运行期不回写（`check` 零诊断，`jrt` 执行后 `s[0]` 仍为原值；直接赋值 `s[0] = 5` 正常） | `T-20261202-builtin-prep-3` 验收留出探针 `baseline_gap/d368_user_index_op_compound_assign.jn`（[报告](../tests/2026-12-03_builtin_prep_3_acceptance.md)） | backend/js/gen.ts 复合赋值对用户下标算符左值的降级 | 🟡 Minor | 开放 | 待排期（基线既有，与 `D338` 只读下标静态检查根因独立） |
-| [**D369**](#d369) | `mut dyn Trait` 独占锁仅锁宿主不锁独占视图绑定自身（`Origin` 拍平 + `core/03 §3.1` 第 2 条按值转发）：经 `mut dyn` 派生只读视图再写、复制 `mut dyn`、跨函数返回转发或闭包捕获转发均 `check` 零诊断，`jrt` 触发 `[STALE_REF]`（并发双独占写更无故障漏过 `jrt`） | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B1](../design/specs/proposal/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)），基线探针 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05`（`develop` `62df1396` 实测） | verify/ownership_checker.ts（`originOf` 拍平、`exclusiveHit`、闭包/`FlowImpl`）+ core/03 §3.1 第 2 条 | 🔴 Major | 开放 | 待随 `P-38` 同批根治（借链令牌 `loan:x@seq` 与流向表；`P38-Q9`） |
-| [**D370**](#d370) | 泛型形参 `U` 接受 `mut dyn Trait` 实参（隐式推断或显式 `id<mut dyn Tm>`）时，泛型体内对只读形参 `u: U` 的合法多用（`f(u, u)`、`return u`）在实例化后复制出多份并发独占视图：`check` 零诊断，`jrt` 触发 `[STALE_REF]` | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)），基线探针 `Q02`/`Q08`/`Q11`（`develop` `62df1396` 实测） | verify/decl_check（泛型实参 `IsExclusiveView` 检查）+ next/01 泛型实参隐式约束 | 🔴 Major | 开放 | 待随 `P-38` 同批根治（禁 `IsExclusiveView` 作泛型实参报 `E0515`；`P38-Q10`） |
-| [**D371**](#d371) | `arena(mut) []i64.get_mut()?` 派生的局部守卫视图 `m: []i64` 在分支内被 `val _ = own m` 移交后，分支外 `bump(mut m[0])` 检查器零诊断接受，运行期触发 `[READ_MOVED]`（`develop` `6b248469` 基线既有 1:1 复现） | `T-20261203-jrt-fault-teardown-fixes` 实施期常规档新种子 fuzz（`seed=675988000`，种子 `E0325/E0325-P2.jn` 经「分支内新绑定（只在分支内用）」变异） | verify/ownership_checker.ts（`own` 对 `[]T` 视图/arena 守卫绑定未标记移交）+ backend/js/gen.ts | 🔴 Major | 开放 | 高优排期（基线既有，与 `D352`～`D358` 根因独立） |
+| [**D369**](#d369) | `mut dyn Trait` 独占锁仅锁宿主不锁独占视图绑定自身（`Origin` 拍平 + `core/03 §3.1` 第 2 条按值转发）：经 `mut dyn` 派生只读视图再写、复制 `mut dyn`、跨函数返回转发或闭包捕获转发均 `check` 零诊断，`jrt` 触发 `[STALE_REF]`（并发双独占写更无故障漏过 `jrt`） | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B1](../design/specs/proposal/explicit_mut_slice_proposal.md#b1独占性缺少承载者借链令牌未定义所借鉴的-mut-dyn-基线实测-6-处漏洞)），基线探针 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05`（`develop` `62df1396` 实测） | verify/ownership_checker.ts（`originOf` 拍平、`exclusiveHit`、闭包/`FlowImpl`）+ core/03 §3.1 第 2 条 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
+| [**D370**](#d370) | 泛型形参 `U` 接受 `mut dyn Trait` 实参（隐式推断或显式 `id<mut dyn Tm>`）时，泛型体内对只读形参 `u: U` 的合法多用（`f(u, u)`、`return u`）在实例化后复制出多份并发独占视图：`check` 零诊断，`jrt` 触发 `[STALE_REF]` | `T-20261203-p38-mut-slice-redteam-review`（[P-38 附录 A §A.3 B2](../design/specs/proposal/explicit_mut_slice_proposal.md#b2写权随类型走--泛型替换--在只读形参位上复制出多份独占视图)），基线探针 `Q02`/`Q08`/`Q11`（`develop` `62df1396` 实测） | verify/decl_check（泛型实参 `IsExclusiveView` 检查）+ next/01 泛型实参隐式约束 | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
+| [**D371**](#d371) | `arena(mut) []i64.get_mut()?` 派生的局部守卫视图 `m: []i64` 在分支内被 `val _ = own m` 移交后，分支外 `bump(mut m[0])` 检查器零诊断接受，运行期触发 `[READ_MOVED]`（`develop` `6b248469` 基线既有 1:1 复现） | `T-20261203-jrt-fault-teardown-fixes` 实施期常规档新种子 fuzz（`seed=675988000`，种子 `E0325/E0325-P2.jn` 经「分支内新绑定（只在分支内用）」变异） | verify/ownership_checker.ts（`own` 对 `[]T` 视图/arena 守卫绑定未标记移交）+ backend/js/gen.ts | 🔴 Major | 已验收 | `T-20261204-p38-1-mut-slice-core`（`P-38` 第 1 步已落地，待独立验收） |
 | [**D372**](#d372) | 非 `gc` 宿主位置上的可空托管引用 `.take()`（局部 `var f: gc? fn() -> i64` 或 `var n: gc? Node`、普通结构体字段 `p.cb` / `p.n`）被 `gen.ts` 按 `gc` 载荷方法调用降级（先 `rt.gcRefVal` 解引用再 `rt.call(值, "take")`）：`check` 零诊断，`jrt` 报 `illtyped`（`gc fn 上没有内建方法 take` / `未定义的方法 rec.take`；空值时 `gcRefVal 期望 gc 引用，得到 null`）；经 `gc` 宿主字段路径（`c.cb.take()`、`c.n.take()`）正常 | `T-20261203-jrt-fault-teardown-fixes` 独立验收留出探针 `H05`/`H05b`/`H05c`（[报告](../tests/2026-12-03_jrt_fault_teardown_fixes_acceptance.md)），merge-base 基线 `50757e0e` 1:1 复现 | backend/js/gen.ts 方法调用降级（`gc?` 接收者 `Nullable.take` 与 `gc` 载荷自动解引用分派）+ runtime/jrt.ts `gcEnterMethodGuard` | 🔴 Major | 开放 | 待排期（基线既有，与 `D357` jrt `gc fn` 内建分派根因独立；`gc? T` 同样复现） |
 | [**D373**](#d373) | `while` 条件含模式匹配（`while mk_opt() is some(a)`、`while mk_opt() is some(own a)`、`while true && (mk(), one()) is (a, _)`）时，`gen.ts:3139,3158` 在 `declareMatches` 与循环体 `loopBodyStmts` 之前即发射 `rt.tend(m)` 提前销毁临时被测宿主（且 `IsTestExpr` 路径漏发 `rt.consumeMatchHost`）：`check` 零诊断，`jrt` 报 `[UAF] 位置 <临时> 的存储已释放` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D373a`/`b`/`c`，基线 `b76fa84e` 实测） | backend/js/gen.ts `whileStmt` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D359`～`D362` 根因独立） |
 | [**D374**](#d374) | `T?` 可选链 `OptChainExpr` 两项内存违例：① `peek_opt(w?.r)`（`w: Wrap?`、`r: Res` 为 `UniqueMove` 字段进只读实参）经 `jrt.optChain` 调 `this.use(this.subLoc)` 浅复制 `UniqueMove` 并放进临时析构，触发 `[DOUBLE_DROP]`；② `mk_wrap()?.n`（临时宿主）在 `gen.ts:4214` 调 `this.gp(e.target)` 而非 `this.gplace(e.target)` 未挂入 `rt.tmp`，触发 `[LEAK]` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D374a`/`b`，基线 `b76fa84e` 实测） | backend/js/gen.ts `OptChainExpr` + runtime/jrt.ts `optChain` + verify/ownership_checker.ts | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D359`～`D362` 根因独立） |
 | [**D375**](#d375) | 带初值的 `heap fn` `own` 捕获（`new heap fn[own x = r]()`）在 `gen.ts:2323` 调 `this.gv(c.init)`（`rt.use` 浅复制）而非 `rt.take` 移交，而检查器已将 `r` 置 `moved`：`check` 零诊断，`jrt` 在函数出口与闭包析构时触发 `[DOUBLE_DROP]` | `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计（探针 [`step0_new_majors_repro.jn`](../tests/2026-12-04_controlflow_consume_fixes_step0/step0_new_majors_repro.jn) `D375`，基线 `b76fa84e` 实测） | backend/js/gen.ts `closure` | 🔴 Major | 开放 | 待高优排期（基线既有，与 `D359`～`D362` 根因独立） |
+| [**D376**](#d376) | 元组解构左部借用绑定搭配右部 `own` 移交（`val (c, d) = own tmp`，其中 `tmp: (Res, i64)`、`c` 未写 `own`）时，`own tmp` 将宿主移入语句级临时并在语句末销毁，而 `c` 仍借用该临时槽：`check` 零诊断，`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`（`origin/develop` 基线 1:1 复现） | `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747001`，种子 `E0207/E0207-P38.jn` 经「加上 own」变异；`origin/develop` 基线 1:1 复现） | verify/ownership_checker.ts（模式借用绑定对 `own <place>` 临时宿主漏报 `E0207`） | 🔴 Major | 开放 | 待高优排期（基线既有，与 `P-38` 切片/独占视图根因独立） |
+| [**D377**](#d377) | 只读 `gc` 句柄形参上显式写 `own c` 传给 `<T: SharedValue>`（`make_cb(own c)`）时，检查器按 `SharedValue` 放行，但 `gen.ts` 发射 `rt.take(c)` 将驱动宿主槽标记为 `moved` 而未清复合根：`--gc-audit=stress` 报 `[GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED]`（`origin/develop` 基线 1:1 复现） | `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747003`，种子 `W0308/W0308-N16.jn` 经「实参模态 → own」变异；`origin/develop` 基线 1:1 复现） | backend/js/gen.ts（`OwnExpr` 对 `gc` / `SharedValue` 句柄按 `rt.take` 而非 `rt.use` 发射） | 🟡 Minor | 开放 | 待排期（基线既有，与 `P-38` 切片/独占视图根因独立） |
 
 ## 条目详情
 
@@ -2379,6 +2381,8 @@
 - **修法 / 关闭条件**：需先请用户裁定调用点规则（候选：① 同一调用内 `mut` 视图实参与其他视图实参 `Origin` 重叠即报 `E0106`，可按元素 `NeedsDrop` 收窄以保活 `D233` 平凡元素多切片写法；② 被调方保守假定同类型视图形参可能别名，把 `!ef` 按类型扩散到同元素类型的 `mut` 视图形参）；落地后补正反例（含平凡元素多切片 `D233` 正例不回归）
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-03 `claude-acceptance` 于 `T-20261202-builtin-prep-3` 独立验收检出；基线既有，与 `D335`/`D337` 过程内 `elemFrozen` 根因独立，需用户裁定调用点口径；经 `ledger_seq.ts alloc D 2` 领号 `D367`）
+  - → **已修，待验收线关闭（根本，2026-12-04，`agy-code`，`T-20261204-p38-1-mut-slice-core`）**：随 `P-38` 拆分 `[]T`（恒只读）与 `mut []T`（独占可变）并确立双轨 `Origin`+`Loan` 独占模型与规则 0 统一祖先冲突原则，`E0106-N87` / `E0202-N135` / `E0345-N426` / `E0106-N89`～`N91` 锁定关闭，彻底移除 `!ro`/`!ef` 隐式追踪；待独立验收确认关闭
+  - → **已验收（根本，报告 2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md）**
 
 ### D368
 
@@ -2410,6 +2414,8 @@
 - **修法 / 关闭条件**：随 `P-38`（`P38-Q9`）引入借链令牌 `loan:x@seq` 与独占视图完整流向分类表，将 `core/03 §3.1` 第 2 条 `mut dyn`“按值转发”改为独占重借，并在 `FlowImpl`/`FlowContract` 记录形参重借边；落地后 `Q01`/`Q01c`/`Q01d`/`Q04`/`Q05` 全部由 `jenny check` 报 `E0106`/`E0202`（同时 `P38-2` 落地 `jrt` 独占标签栈检出 `Q01d` 类运行期违例）
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 检出，基线既有；2026-12-04 `agy-code` 按 `ledger_seq.ts alloc D 2 --task T-20261204-p38-v2-revision` 领号登记 `D369`，拟随 `P-38` `P38-Q9` 同批根治）
+  - → **已修，待验收线关闭（根本，2026-12-04，`agy-code`，`T-20261204-p38-1-mut-slice-core`）**：落地带唯一 `Binding.seq` 的借链令牌 `loan:<name>@<seq>#<gen>`、`Loan` 轨 16 类流向、`FlowImpl`/`FlowSummary` v2 `reborrowRet`/`reborrowDests` 与无 `FlowImpl` 全视图保守重借，`E0106-N88`（`Q05`）、`E0202-N136`（`Q01c`）、`E0202-N137`（`Q01`/`Q01d`）、`E0202-N138`（`Q04`）、`E0202-N139`（`C-B1`）、`E0202-N140`～`N142` 全部检出并通过撤回变异 M1/M3；待独立验收确认关闭
+  - → **已验收（根本，报告 2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md）**
 
 ### D370
 
@@ -2423,6 +2429,8 @@
 - **修法 / 关闭条件**：随 `P-38`（`P38-Q10`）确立泛型类型实参隐式约束 `¬IsExclusiveView`（禁止 `mut []T` 与 `mut dyn Trait` 作为泛型类型实参，含隐式推断与显式尖括号，统一报 `E0515`；`fn(mut []T)` / `fn(mut dyn Tr)` 函数类型形参位不受限）；落地后 `Q02`、`Q08`、`Q11` 均报 `E0515`
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-03 `claude-acceptance` 于 `T-20261203-p38-mut-slice-redteam-review` 检出，基线既有；2026-12-04 `agy-code` 按 `ledger_seq.ts alloc D 2 --task T-20261204-p38-v2-revision` 领号登记 `D370`，拟随 `P-38` `P38-Q10` 同批根治）
+  - → **已修，待验收线关闭（根本，2026-12-04，`agy-code`，`T-20261204-p38-1-mut-slice-core`）**：在 `sema/predicates.ts` 新增 `isExclusiveViewType`（含元组/可空/结果结构传染），在 `decl_check` 全部泛型类型实参入口强制隐式约束 `¬IsExclusiveView`（`E0515`），由 `E0515-N80`（`Q08`）、`E0515-N81`（`Q02`/`Q11`）、`E0515-N82`～`N85` 锁定并通过撤回变异 M2；待独立验收确认关闭
+  - → **已验收（根本，报告 2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md）**
 
 ### D371
 
@@ -2436,6 +2444,8 @@
 - **修法 / 关闭条件**：统一 `ownership_checker.ts` 与 `gen.ts` 对视图绑定（含 `arena` 守卫视图）施加 `own` 的语义（静态拒绝 `E0211`/`E0201` 或标记 `moved` 拦住后续复读），补正反例语料与执行回归。
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-04 `agy-code` 于 `T-20261203-jrt-fault-teardown-fixes` 实施期常规档新种子 fuzz 检出；基准 `6b248469` 1:1 复现，与 `D352`～`D358` 根因独立；经 `ledger_seq.ts alloc D 1` 领号 `D371`）
+  - → **已修，待验收线关闭（根本，2026-12-04，`agy-code`，`T-20261204-p38-1-mut-slice-core`）**：`gen.ts` `OwnExpr` 改用与检查器同源的 `isViewType ∧ ¬needsDropType` 谓词对纯视图发射 `rt.use` 而非 `rt.take`（对齐 `D114`/`P38-Q15` `W0203` 空操作），并完成 `gc_roots.ts:705`、`gc_guards.ts`、`arena_elide.ts` 全链路审计对齐；由 `W0203-N8` 与 `exec_tests.ts` D371 端到端回归（含 arena 守卫、`as_mut_slice`、`[]T`、`str`、`own` 形参、`for own` 与 `ViewGc` stress）锁定并通过撤回变异 M6；待独立验收确认关闭
+  - → **已验收（根本，报告 2026-12-04_p38_1_mut_slice_core_acceptance_rework2.md）**
 
 ### D372
 
@@ -2498,6 +2508,32 @@
 - **修法 / 关闭条件**：`gen.ts:2322-2329` 在 `c.mode === "own"` 且 `c.init !== null` 时，若 `c.init` 求值返回位置（`isPlace`）且非 `OwnExpr`，统一走 `rt.take` 移交并清理对应 GC 影子/复合根（对齐无初值 `own x` 分支与 `D277`），补运行回归。
 - **状态轨迹**：
   - 开放（🔴 Major，2026-12-04 `agy-code` 于 `T-20261203-controlflow-consume-fixes` 第 0 步全 `BcExpr` 审计检出；基线 `b76fa84e` 复现，与 `D359`～`D362` 根因独立；经 `ledger_seq.ts alloc D 3 --task T-20261203-controlflow-consume-fixes` 领号 `D375`）
+
+### D376
+
+> **元组解构借用绑定搭配右部 `own` 移交（`val (c, d) = own tmp`）致借用指向语句末即销毁的临时宿主，`check` 零诊断、`jrt` 触发 `[UAF]`**
+
+- **来源**：2026-12-04 `agy-code` 执行 `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747001`，种子 `E0207/E0207-P38.jn` 经「加上 own」变异；`origin/develop` 基线 1:1 复现）
+- **归属**：`compiler/src/verify/ownership_checker.ts`（`val` / `guard` 解构借用绑定对 `own <place>` 临时宿主漏报 `E0207`）
+- **运行违例**：**是**（`check` 零诊断放行；`jrt` 报 `[UAF] 位置 <临时> 的存储已释放`）
+- **现象**：`val tmp: (Res, i64) = mk_pair(); val (c, d) = own tmp; return peek(c) + d`：`c` 是借用模式绑定（未写 `own`），而右值 `own tmp` 把 `tmp` 移入语句级临时槽并在分号处释放，检查器未将 `own tmp` 视作语句级临时宿主报 `E0207`（或要求 `own c`），导致 `peek(c)` 触发 `[UAF]`；`origin/develop` 基线完全同现象复现。
+- **复现**：最小复现 `struct Res { p: heap i64 }; fn mk() -> Res { return Res { p: new heap 42 } }; fn mk_pair() -> (Res, i64) { return (mk(), 1) }; fn peek(r: Res) -> i64 { return *r.p }; pub fn good() -> i64 { val tmp: (Res, i64) = mk_pair(); val (c, d) = own tmp; return peek(c) + d }`
+- **修法 / 关闭条件**：在 `ownership_checker.ts` 解构借用绑定判定中将 `own <place>` 视作语句级临时宿主（同调用返回值 `mk_pair()` 一致，无 `own` 模式绑定时拒收 `E0207`），补正反例与运行回归。
+- **状态轨迹**：
+  - 开放（🔴 Major，2026-12-04 `agy-code` 于 `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` fuzz `seed=180747001` 检出；`origin/develop` 基线 1:1 复现，与 `P-38` 切片/独占视图根因独立；经 `ledger_seq.ts alloc D 1 --task T-20261204-p38-1-mut-slice-core` 领号 `D376`）
+
+### D377
+
+> **只读 `gc` 句柄形参上 `own c` 传给 `<T: SharedValue>` 时 `gen.ts` 走 `rt.take` 置 `moved` 且未清复合根，触发 `[GC_AUDIT_DANGLING_ROOT]`**
+
+- **来源**：2026-12-04 `agy-code` 执行 `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` 新种子 fuzz（`seed=180747003`，种子 `W0308/W0308-N16.jn` 经「实参模态 → own」变异；`origin/develop` 基线 1:1 复现）
+- **归属**：`compiler/src/backend/js/gen.ts`（`OwnExpr` 对只读 `gc` 句柄 / `SharedValue` 未按 `rt.use` 复制而是发射 `rt.take`）与 `compiler/src/backend/lower/gc_roots.ts`
+- **运行违例**：**是**（GC 审计缺陷，`check` 零诊断放行；`jrt --gc-audit=stress` 报 `[GC_AUDIT_DANGLING_ROOT] [STALE_COMPOSITE_NOT_CLEARED] 复合根 #4(stack_local:<驱动持有 c>) 宿主槽 <驱动持有 c> 已移交（moved），但 trace_fn 仍返回 1 条残留强边`）
+- **现象**：`fn wire(c: gc Ctrl) -> void { c.on_ev = make_cb(own c) }`（`make_cb<T: SharedValue>(c: T)`）：`gc Ctrl` 属 `SharedValue`，`own c` 在语义层不移交只读形参，但 `gen.ts` `OwnExpr` 仍发射 `rt.take(c)` 将驱动侧槽标记为 `moved` 且未同步清理根登记，导致 `stress` 审计报残留强边；`origin/develop` 基线 1:1 同现象复现。
+- **复现**：`struct Ctrl { on_ev: gc? fn() -> void = null }; fn make_cb<T: SharedValue>(c: T) -> gc fn() -> void { return new gc fn[copy c]() -> void { return } }; fn wire(c: gc Ctrl) -> void { c.on_ev = make_cb(own c) }`（`run.ts` `drive(..., { gcAudit: "stress" })`）
+- **修法 / 关闭条件**：统一对齐 `OwnExpr` 对 `SharedValue`（含 `gc T` / `gc fn`）的语义与 `gen.ts` 降级（对不移交的 `Copy`/`SharedValue` `own` 统一发射 `rt.use` 而非 `rt.take`，或禁止对只读 `gc` 形参写 `own`），补 `--gc-audit=stress` 回归。
+- **状态轨迹**：
+  - 开放（🟡 Minor，2026-12-04 `agy-code` 于 `T-20261204-p38-1-mut-slice-core` 实施期 `--gc-audit=stress` fuzz `seed=180747003` 检出；`origin/develop` 基线 1:1 复现，与 `P-38` 切片/独占视图根因独立；经 `ledger_seq.ts alloc D 1 --task T-20261204-p38-1-mut-slice-core` 领号 `D377`）
 
 ## 临时措施
 

@@ -1,0 +1,9 @@
+// H44 模块限定泛型 lib.id(m)：独占视图作泛型实参须报 E0515
+// expect: E0515
+module case
+import lib
+
+fn bad(m: mut []i64) -> i64 {
+  val m2: mut []i64 = lib.id(m)
+  return m2[0]
+}

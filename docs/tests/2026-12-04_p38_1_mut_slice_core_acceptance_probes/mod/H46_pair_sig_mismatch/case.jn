@@ -1,0 +1,6 @@
+// H46 配对 .jni 声明 mut []i64、.jn 实现写 []i64：签名不一致须报错（mutable 位入签名键）
+// expect: E0114
+module case
+import lib
+
+fn f(m: mut []i64) -> void { lib.fill(m) }

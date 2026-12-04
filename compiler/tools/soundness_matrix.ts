@@ -4515,12 +4515,10 @@ function arenaTypeCells(): { cell: Cell; unit: Unit }[] {
     `fn sum(xs: []i64) -> i64 { return xs.len() }`,
     `fn f(b: arena(mut) Buf) -> i64 ! ArenaError { return sum(b.get_mut()?.ids.as_slice()) }`,
   ], deriveArenaStaticRuleCode("trivial_borrow"));
-  rej(`AT/e0325/whole_mslice_mut_arg`, [
-    `fn take(mut xs: []T) -> i64 { return xs.len() }`,
-    `fn f(s: arena(mut) []T) -> i64 ! ArenaError {`,
-    `  val m: []T = s.get_mut()?`,
-    `  return take(mut m)`,
-    `}`,
+  rej(`AT/e0325/inline_arr_range_view`, [
+    `struct Buf { ids: [4]i64 }`,
+    `fn sum(xs: []i64) -> i64 { return xs.len() }`,
+    `fn f(b: arena(mut) Buf) -> i64 ! ArenaError { return sum(b.get_mut()?.ids[0..2]) }`,
   ], deriveArenaStaticRuleCode("trivial_borrow"));
   rej(`AT/e0327/string_in_arena`, [
     `struct Bad { s: String }`,
@@ -4809,7 +4807,7 @@ function arenaRuleCells(): { cell: Cell; unit: Unit }[] {
     `  var a: BumpArena = BumpArena.new(128)`,
     `  val s: arena(mut) []T = a.alloc_slice_fill(2, T { v: 7, sub: Sub { v: 1 } })`,
     `  if true {`,
-    `    val m: []T = s.get_mut()?`,
+    `    val m: mut []T = s.get_mut()?`,
     `    m[1].v = 30`,
     `  }`,
     `  val xs: []T = s.get()?`,

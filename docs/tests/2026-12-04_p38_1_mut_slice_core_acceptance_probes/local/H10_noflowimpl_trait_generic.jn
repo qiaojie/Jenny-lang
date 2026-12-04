@@ -1,0 +1,13 @@
+// H10 抽象 trait 方法（泛型约束上调用，无 FlowImpl）返回视图：保守重借，写 m 须报 E0202
+// expect: E0202
+trait Pick { fn pick(self, xs: []i64) -> []i64 }
+fn bad<P: Pick>(m: mut []i64, p: P) -> i64 {
+  val dummy: [1]i64 = [0]
+  var k: []i64 = dummy.as_slice()
+  if true {
+    val r: []i64 = m
+    k = p.pick(r)
+  }
+  m[0] = 7
+  return k[0]
+}

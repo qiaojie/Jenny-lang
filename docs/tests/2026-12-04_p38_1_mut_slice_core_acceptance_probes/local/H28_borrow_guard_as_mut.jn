@@ -1,0 +1,9 @@
+// H28 只读 borrow 守卫经投影 as_slice() 得 []T 后写元素须报 E0106（非切片职责迁出护航：类型层直拒）
+// expect: E0106
+struct Buf { v: Vec<i64> }
+fn bad(h: handle(own) Buf) -> i64 ! HandleError {
+  val g: borrow Buf = h.get()?
+  val s: []i64 = g.v.as_slice()
+  s[0] = 1
+  return s[0]
+}

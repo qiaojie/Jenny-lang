@@ -657,7 +657,7 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
 
 export const FAULT_CODE_VARIANTS: readonly string[] = Object.keys(FAULT_CODE_NAME_MAP);
 
-const SYNTAX_CTOR_NAMES = new Set(["[]T", "[N]T", "T?", "T ! E", "(T0, T1, ...)", "dyn Trait", "heap T"]);
+const SYNTAX_CTOR_NAMES = new Set(["[]T", "mut []T", "[N]T", "T?", "T ! E", "(T0, T1, ...)", "dyn Trait", "heap T"]);
 
 /**
  * 阶段 2 句柄行（next/10 表 4 的 `handle(own) T` / `handle T`）→ 检查器用的方法闭集（S2.2-1 返工 m1）。
@@ -1830,8 +1830,8 @@ export function parseBuiltinJniFiles(root: string): ParsedBuiltinRegistry {
         if (!elemMode) violations.push(`${fileName}: ${bopLabel} 缺少必填键 elem_mode`);
         if (!fault) violations.push(`${fileName}: ${bopLabel} 缺少必填键 fault`);
       } else if (op === "index_mut_place") {
-        if (isViewHost || isLiteralHost) {
-          violations.push(`${fileName}: ${bopLabel} 禁止附着在 View / literal_str 类型上`);
+        if ((isViewHost && rawDeclHost !== "MutSlice") || isLiteralHost) {
+          violations.push(`${fileName}: ${bopLabel} 禁止附着在只读 View / literal_str 类型上`);
         }
         if (!fault) violations.push(`${fileName}: ${bopLabel} 缺少必填键 fault`);
         if (!dropsOp) violations.push(`${fileName}: ${bopLabel} 缺少必填键 drops`);

@@ -32,7 +32,7 @@ import {
   type BoundAliasContext,
 } from "../../sema/bound_alias.ts";
 import { AUTO_MARKER_TRAITS, BUILTIN_ERRORS_ALL, BUILTIN_TRAITS, BUILTIN_TYPE_SET_ALIASES, FAULT_CODE_VARIANTS } from "../../sema/builtins.ts";
-import type { PredAnswer } from "../../sema/predicates.ts";
+import type { PredAnswer, PredIndex } from "../../sema/predicates.ts";
 import { declKeyOfDecl, modKeyIn, nomName, unameOfKey } from "../../sema/type_names.ts";
 import { substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
@@ -52,6 +52,7 @@ import {
 export {
   canonicalGcTypeKey,
   createGcTypeInfoRegistry,
+  createPredIndex,
   LowerUnsupportedError,
   makeWhiteboxDesc,
   substSelfType,
@@ -163,6 +164,7 @@ export interface LoweredGcProgram {
   readonly guardAuditReport: GcGuardAuditReport;
   readonly lookupTypeIdx: (ty: TypeExpr | null, typeParams?: readonly TypeParam[]) => number;
   readonly mayContainStrongGc: (ty: TypeExpr | null, typeParams?: readonly TypeParam[]) => PredAnswer;
+  readonly predIndex: PredIndex;
   /** 按 impl 展开的 trait 默认方法影子帧计划（ImplDecl → 默认 FnDecl → FnShadowPlan） */
   readonly defaultMethodPlans: ReadonlyMap<ImplDecl, ReadonlyMap<FnDecl, FnShadowPlan>>;
   /** 按 impl 展开的 trait 默认方法体内闭包影子帧计划（ImplDecl → ClosureExpr → FnShadowPlan） */
@@ -185,7 +187,7 @@ export interface BuildLowerGcInputOptions {
 function implOwnerName(d: ImplDecl): string {
   const f = d.forType;
   if (f !== null && f.kind === "TypeName") return nomName(f);
-  if (f !== null && f.kind === "TypeSlice") return "[]";
+  if (f !== null && f.kind === "TypeSlice") return f.mutable === true ? "mut []" : "[]";
   return nomName(d.target);
 }
 
@@ -533,6 +535,7 @@ export function lowerModuleGc(input: LowerGcInput): LoweredGcProgram {
     guardAuditReport,
     lookupTypeIdx: (ty, typeParams) => typeInfo.lookupTypeIdx(ty, typeParams, { allowStackView: true }),
     mayContainStrongGc: (ty, typeParams) => typeInfo.mayContainStrongGc(ty, typeParams),
+    predIndex: typeInfo.predIndex,
     defaultMethodPlans,
     defaultMethodClosurePlans,
     defaultMethodClosureEnvTypeIdx: typeInfo.defaultMethodClosureEnvTypeIdx,

@@ -4449,8 +4449,8 @@ fn d304_h08_and_matrix() -> i64 ! ArenaError {
   val pm: arena(mut) Pt = new arena(a) Pt { x: 7 }
   val pr: arena Pt = new arena(a) Pt { x: 8 }
 
-  // arena_slice_mut：内层块重绑 + 实参 + 结构体/元组 + match + 循环体 + 同层 v = m
-  val m: []i64 = sm.get_mut()?
+  // arena_slice_mut：内层块重绑 + 实参 + 结构体/元组 + match + 循环体 + 同层 v = m（P-38：bump(mut m[0]) 放在只读重借 v_later = m 之前）
+  val m: mut []i64 = sm.get_mut()?
   var acc: i64 = 0
   if true {
     val v: []i64 = m
@@ -4465,9 +4465,9 @@ fn d304_h08_and_matrix() -> i64 ! ArenaError {
     acc = acc + lv[0]
     i = i + 1
   }
+  bump(mut m[0])
   var v_later: []i64 = base.as_slice()
   v_later = m
-  bump(mut m[0])
   acc = acc + v_later[0]
 
   // arena_slice_read：重绑 + 实参 + 结构体/元组 + match + 循环
@@ -10088,15 +10088,15 @@ fn check_utf8_and_methods() -> i64 {
   enc_v.push(0)
   enc_v.push(0)
   enc_v.push(0)
-  var dst: []u8 = enc_v.as_slice()
-  val n4: isize = '\\u{1F980}'.encode_utf8(mut dst)
+  val dst: mut []u8 = enc_v.as_mut_slice()
+  val n4: isize = '\\u{1F980}'.encode_utf8(dst)
   assert(n4 == 4)
   val rt_crab: String = String.from_utf8(dst[0..n4]) catch _e { String.from_str("") }
   assert(rt_crab == "🦀")
 
   val n_stk: isize = 4
-  var stk_dst: []u8 = new stack [n_stk]u8 { fill: 0 }
-  val n3: isize = '中'.encode_utf8(mut stk_dst)
+  val stk_dst: mut []u8 = new stack [n_stk]u8 { fill: 0 }
+  val n3: isize = '中'.encode_utf8(stk_dst)
   assert(n3 == 3)
   val rt_zh: String = String.from_utf8(stk_dst[0..n3]) catch _e { String.from_str("") }
   assert(rt_zh == "中")
@@ -10129,8 +10129,8 @@ fn fault_encode_utf8_small_buf() -> isize {
   var v: Vec<u8> = Vec.new()
   v.push(0)
   v.push(0)
-  var dst: []u8 = v.as_slice()
-  return '\\u{1F980}'.encode_utf8(mut dst)
+  val dst: mut []u8 = v.as_mut_slice()
+  return '\\u{1F980}'.encode_utf8(dst)
 }
 `;
   const ld = compileChecked(src, "builtin_prep2_methods.jn");
@@ -10146,31 +10146,31 @@ struct Boxed {
   tag: i64,
 }
 
-fn fill_slice(mut s: []i64, v0: i64, v1: i64) -> void {
+fn fill_slice(s: mut []i64, v0: i64, v1: i64) -> void {
   s[0] = v0
   s[1] = v1
 }
 
 fn check_d336_and_swap() -> i64 {
-  // p1a: [N]T.as_slice() / .as_mut_slice() 写入与 swap 双向回写原数组
+  // p1a: [N]T.as_mut_slice() 写入与 swap 双向回写原数组
   var a: [3]i64 = [10, 20, 30]
   if true {
-    var sa: []i64 = a.as_slice()
+    val sa: mut []i64 = a.as_mut_slice()
     sa[0] = 100
     sa.swap(0, 2)
   }
   assert(a[0] == 30 && a[1] == 20 && a[2] == 100)
 
-  // p1d: [N]T 区间切片 a[1..3] 写入与 swap 实时回写原数组
+  // p1d: [N]T 可变子切片 a.as_mut_slice().slice_mut(1, 2) 写入与 swap 实时回写原数组
   if true {
-    var sub: []i64 = a[1..3]
+    val sub: mut []i64 = a.as_mut_slice().slice_mut(1, 2)
     sub[0] = 777
     sub.swap(0, 1)
   }
   assert(a[1] == 100 && a[2] == 777)
 
-  // p1h: 直传 mut a.as_mut_slice() 与 a.as_mut_slice().swap()
-  fill_slice(mut a.as_mut_slice(), 11, 22)
+  // p1h: 直传 a.as_mut_slice() 与 a.as_mut_slice().swap()
+  fill_slice(a.as_mut_slice(), 11, 22)
   assert(a[0] == 11 && a[1] == 22)
   a.as_mut_slice().swap(0, 1)
   assert(a[0] == 22 && a[1] == 11)
@@ -10179,24 +10179,27 @@ fn check_d336_and_swap() -> i64 {
   a.swap(0, 0)
   assert(a[0] == 22)
 
-  // Vec.swap 与多别名切片同步观察（变异锚点 M3）
+  // Vec.swap 与可变切片回写（P-38：独占期后只读观察）
   var v: Vec<i64> = Vec.new()
   v.push(1)
   v.push(2)
   v.push(3)
   if true {
-    var sv1: []i64 = v.as_mut_slice()
-    val sv2: []i64 = v.as_slice()
+    val sv1: mut []i64 = v.as_mut_slice()
     sv1.swap(0, 2)
+    assert(sv1[0] == 3 && sv1[2] == 1)
+  }
+  if true {
+    val sv2: []i64 = v.as_slice()
     assert(sv2[0] == 3 && sv2[2] == 1)
   }
   assert(v[0] == 3 && v[2] == 1)
   v.as_mut_slice().swap(0, 1)
   assert(v[0] == 2 && v[1] == 3)
-  fill_slice(mut v.as_mut_slice(), 50, 60)
+  fill_slice(v.as_mut_slice(), 50, 60)
   assert(v[0] == 50 && v[1] == 60)
 
-  // UniqueMove 元素（heap Boxed）在 Vec / Slice / [N]T 上的 swap（零拷贝、零泄漏）
+  // UniqueMove 元素（heap Boxed）在 Vec / MutSlice / [N]T 上的 swap（零拷贝、零泄漏）
   var hv: Vec<heap Boxed> = Vec.new()
   hv.push(new heap Boxed { tag: 111 })
   hv.push(new heap Boxed { tag: 222 })
@@ -10205,7 +10208,7 @@ fn check_d336_and_swap() -> i64 {
   hv.swap(0, 0)
   assert(hv[0].tag == 222)
   if true {
-    var hs: []heap Boxed = hv.as_mut_slice()
+    val hs: mut []heap Boxed = hv.as_mut_slice()
     hs.swap(0, 1)
   }
   assert(hv[0].tag == 111 && hv[1].tag == 222)
@@ -10378,7 +10381,7 @@ fn check_arena_subslice() -> i64 ! ArenaError {
   val rw_sub: arena(mut) []i64 = rw[1..3]
   assert(rw_sub.len() == 2)
   if true {
-    var m: []i64 = rw_sub.get_mut()?
+    val m: mut []i64 = rw_sub.get_mut()?
     m[0] = 222
     m[1] = 333
   }
@@ -10400,13 +10403,11 @@ test("Builtin-Prep-3（AF1 + D335 验收确认 #2b/#2c）：fixRecipe 定向建�
     writeFileSync(
       af1File,
       `
-fn bump(mut s: []i64) -> void {
-  if s.len() > 0 { s[0] = 1 }
-}
 fn bad() -> void {
   var v: Vec<i64> = Vec.new()
   v.push(10)
-  bump(mut v.as_slice())
+  val s: []i64 = v.as_slice()
+  s[0] = 1
 }
 `,
       "utf8",
@@ -10423,7 +10424,7 @@ fn bad() -> void {
     rmSync(af1Dir, { recursive: true, force: true });
   }
 
-  // 验收确认 #2b：outer[0].as_slice() + 别名切片 replace_elem(mut s) -> E0202
+  // 验收确认 #2b：outer[0].as_slice() + outer.as_mut_slice() -> E0202
   const n2b = checkerVerdict({
     id: "d335_confirm_2b",
     corpus: "spec_corpus",
@@ -10431,7 +10432,7 @@ fn bad() -> void {
       {
         name: "c2b.jn",
         text: `
-fn replace_elem(mut s: []Vec<i64>) -> void {
+fn replace_elem(s: mut []Vec<i64>) -> void {
   var empty: Vec<i64> = Vec.new()
   s[0] = own empty
 }
@@ -10441,8 +10442,8 @@ fn bad() -> i64 {
   var outer: Vec<Vec<i64>> = Vec.new()
   outer.push(own inner)
   val ev: []i64 = outer[0].as_slice()
-  var s: []Vec<i64> = outer.as_slice()
-  replace_elem(mut s)
+  val s: mut []Vec<i64> = outer.as_mut_slice()
+  replace_elem(s)
   return ev[0]
 }
 `,
@@ -11025,6 +11026,203 @@ fn bad_rval_take() -> i64 {
   const ldBad = compile(srcBad);
   assert.equal(run(ldBad, "bad_method").kind, "illtyped", "D357 未知方法应报 illtyped");
   assert.equal(run(ldBad, "bad_rval_take").kind, "illtyped", "D357 右值 .take() 应报 illtyped");
+});
+
+test("P-38 / D371（M6 撤回变异靶标）：视图 OwnExpr 统一走 rt.use（arena 守卫、as_mut_slice、[]T、str、纯视图结构体、own 形参、for own 与含 gc 视图结构体 stress）", () => {
+  const src = `
+struct Node { v: i64 }
+struct ViewOnly { s: []i64 }
+struct ViewGc { s: []i64, g: gc Node }
+
+fn take_own_ms(own xs: mut []i64) -> i64 {
+  xs[0] = 77
+  return xs[0]
+}
+
+fn check_arena_guard_own() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 10)
+  var got: i64 = 0
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    if true {
+      val k: mut []i64 = own m
+      k[0] = 55
+    }
+    m[0] = 99
+    got = m[0]
+  }
+  val r: []i64 = s.get()?
+  return got + r[0]
+}
+
+fn check_vec_mut_slice_own_param() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  v.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  val r1: i64 = take_own_ms(own m)
+  return r1 + m[0]
+}
+
+fn check_ro_slice_and_str_own() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(11)
+  val r: []i64 = v.as_slice()
+  val r2: []i64 = own r
+  val w: ViewOnly = ViewOnly { s: r }
+  val w2: ViewOnly = own w
+  val s: String = String.from_str("hello")
+  val sv: str = s.as_str()
+  val sv2: str = own sv
+  return r[0] + r2[0] + w.s[0] + w2.s[0] + sv.len().as<i64>() + sv2.len().as<i64>()
+}
+
+fn check_for_own_view_arr() -> i64 {
+  val s1: String = String.from_str("hi")
+  val s2: String = String.from_str("ok!")
+  val a: [2]str = [s1.as_str(), s2.as_str()]
+  var acc: i64 = 0
+  for own x in own a {
+    acc = acc + x.len().as<i64>()
+  }
+  return acc + a[0].len().as<i64>()
+}
+
+fn check_view_gc_own() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  val n: gc Node = new gc Node { v: 40 }
+  val vg: ViewGc = ViewGc { s: v.as_slice(), g: n }
+  val vg2: ViewGc = own vg
+  return vg2.g.v + vg2.s[0]
+}
+`;
+  const cv = checkerVerdict({ id: "d371_view_own_noop", corpus: "spec_corpus", files: [{ name: "d371.jn", text: src }], knownGap: false });
+  assert.equal(cv.verdict, "accepted", `D371 应通过静态检查（仅 W0203 警告），实际：${JSON.stringify(cv.codes)}`);
+  const ld = load(parseSource(src, "d371.jn").inputs, 1_000_000, null, { gcAuditMode: "stress" });
+  assert.equal(call(ld, "check_arena_guard_own"), 198n);
+  assert.equal(run(ld, "check_arena_guard_own").kind, "pass");
+  assert.equal(call(ld, "check_vec_mut_slice_own_param"), 154n);
+  assert.equal(run(ld, "check_vec_mut_slice_own_param").kind, "pass");
+  assert.equal(call(ld, "check_ro_slice_and_str_own"), 54n);
+  assert.equal(run(ld, "check_ro_slice_and_str_own").kind, "pass");
+  assert.equal(call(ld, "check_for_own_view_arr"), 7n);
+  assert.equal(run(ld, "check_for_own_view_arr").kind, "pass");
+  assert.equal(call(ld, "check_view_gc_own"), 45n);
+  assert.equal(run(ld, "check_view_gc_own").kind, "pass");
+  assert.deepEqual(ld.rt.leaks(0), [], "D371 视图 OwnExpr 全部路径应 0 泄漏");
+});
+
+test("P-38 / D371 返工（M6b / M6c 撤回变异靶标）：无 gc 程序统一走 PredIndex 谓词——H61/H63/H65 含 Vec 视图元组 own 零 DOUBLE_DROP、H60/H62 纯视图结构体 own、for own 与 H70 D371 arena 守卫原始形态", () => {
+  const src = `
+struct PureView { s: []i64 }
+
+fn consume_pair(own t: (Vec<i64>, []i64)) -> i64 {
+  return t.p0[0] + t.p1[0]
+}
+
+fn consume_opt_pair(own t: (Vec<i64>, []i64)?) -> i64 {
+  if t is some(p) {
+    return p.p0[0] + p.p1[0]
+  }
+  return 0
+}
+
+fn take_pure_view(own w: PureView) -> i64 {
+  return w.s[0]
+}
+
+fn check_h61_tuple_own_param() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(30)
+  var owned_v: Vec<i64> = Vec.new()
+  owned_v.push(12)
+  val t: (Vec<i64>, []i64) = (own owned_v, backing.as_slice())
+  return consume_pair(own t)
+}
+
+fn check_h63_tuple_local_own() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(40)
+  var owned_v: Vec<i64> = Vec.new()
+  owned_v.push(2)
+  val t: (Vec<i64>, []i64) = (own owned_v, backing.as_slice())
+  val t2: (Vec<i64>, []i64) = own t
+  return t2.p0[0] + t2.p1[0]
+}
+
+fn check_h65_nullable_tuple_own_param() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(50)
+  var owned_v: Vec<i64> = Vec.new()
+  owned_v.push(7)
+  val t: (Vec<i64>, []i64)? = (own owned_v, backing.as_slice())
+  return consume_opt_pair(own t)
+}
+
+fn check_h60_h62_pure_view_struct_own() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(19)
+  val w: PureView = PureView { s: backing.as_slice() }
+  val w2: PureView = own w
+  val r1: i64 = take_pure_view(own w)
+  return w.s[0] + w2.s[0] + r1
+}
+
+fn check_for_own_tuple_and_pure_view() -> i64 {
+  var backing: Vec<i64> = Vec.new()
+  backing.push(10)
+  var v1: Vec<i64> = Vec.new()
+  v1.push(1)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(2)
+  val arr: [2](Vec<i64>, []i64) = [(own v1, backing.as_slice()), (own v2, backing.as_slice())]
+  var sum: i64 = 0
+  for own item in own arr {
+    sum = sum + item.p0[0] + item.p1[0]
+  }
+  val pvs: [2]PureView = [PureView { s: backing.as_slice() }, PureView { s: backing.as_slice() }]
+  for own pv in own pvs {
+    sum = sum + pv.s[0]
+  }
+  return sum + pvs[0].s[0]
+}
+
+fn check_h70_d371_arena_nongc() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(2, 10)
+  var got: i64 = 0
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    if true {
+      val k: mut []i64 = own m
+      k[0] = 55
+    }
+    m[0] = 99
+    got = m[0]
+  }
+  val r: []i64 = s.get()?
+  return got + r[0] + r[1] + 45
+}
+`;
+  const cv = checkerVerdict({ id: "d371_non_gc_pred_index", corpus: "spec_corpus", files: [{ name: "d371_non_gc.jn", text: src }], knownGap: false });
+  assert.equal(cv.verdict, "accepted", `无 gc 视图/元组 own 正例应过检，实际：${JSON.stringify(cv.codes)}`);
+  const ld = load(parseSource(src, "d371_non_gc.jn").inputs);
+  assert.equal(ld.gcLower, undefined, "无 gc 语法程序不应触发 GC 降级（但仍须经 PredIndex 判定）");
+  for (const [fnName, expect] of [
+    ["check_h61_tuple_own_param", 42n],
+    ["check_h63_tuple_local_own", 42n],
+    ["check_h65_nullable_tuple_own_param", 57n],
+    ["check_h60_h62_pure_view_struct_own", 57n],
+    ["check_for_own_tuple_and_pure_view", 53n],
+    ["check_h70_d371_arena_nongc", 253n],
+  ] as const) {
+    const out = run(ld, fnName);
+    assert.equal(out.kind, "pass", `${fnName} 应 0 违例通过，实际：${out.kind} ${out.detail}`);
+    assert.equal(call(ld, fnName), expect, `${fnName} 计算值不符`);
+  }
+  assert.deepEqual(ld.rt.leaks(0), [], "无 gc 程序 D371 返工回归应 0 泄漏");
 });
 
 console.log(`\n${passed} passed`);

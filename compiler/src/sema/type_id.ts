@@ -385,7 +385,7 @@ function layoutInstKey(t: TypeExpr, ctx: TypeQueryContext): string {
       const lenStr = n !== null ? String(n) : t.lenExpr !== undefined ? `?${t.span.startLine}:${t.span.startCol}` : t.len;
       return `[${lenStr}]${layoutInstKey(t.elem, ctx)}`;
     }
-    case "TypeSlice": return `[]${layoutInstKey(t.elem, ctx)}`;
+    case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${layoutInstKey(t.elem, ctx)}`;
     case "TypeTuple": return `(${t.items.map((x) => layoutInstKey(x, ctx)).join(",")})`;
     case "TypeNullable": return `?(${layoutInstKey(t.inner, ctx)})`; // 台账 D94：前缀包裹，与后缀 ? 的元素可空不再同串
     case "TypeRef": return `${t.ctor} ${layoutInstKey(t.inner, ctx)}`;
@@ -439,7 +439,7 @@ export function evalLayout(
         if (inner.kind === "TypeName" && inner.path.length === 1 && inner.path[0] === "str") {
           return evalFieldsLayout([u32Field, u32Field, ptrField, ptrField]);
         }
-        if (inner.kind === "TypeSlice") {
+        if (inner.kind === "TypeSlice" && !inner.mutable) {
           if (evalLayout(inner.elem, ctx, typeParams, seen) === null) return null;
           return evalFieldsLayout([u32Field, u32Field, ptrField, ptrField]);
         }

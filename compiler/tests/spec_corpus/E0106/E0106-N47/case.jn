@@ -11,11 +11,6 @@ import roapi
 
 struct LocalW { s: []i64, n: i64 }
 
-fn take_mut(mut xs: []i64) -> i64 {
-  xs[0] = 9
-  return 0
-}
-
 pub fn dim_local(xs: []i64) -> i64 {
   var lw: LocalW = LocalW { s: xs, n: 1 }
   lw.s[0] = 9
@@ -31,7 +26,7 @@ pub fn dim_member_import(mut b: Box) -> i64 {
 
 pub fn dim_module_qualified_same_name(mut b: beta.Box) -> i64 {
   b.s[0] = 9
-  return take_mut(mut b.s)
+  return b.n
 }
 
 pub fn dim_pure_jni(xs: []i64) -> i64 {

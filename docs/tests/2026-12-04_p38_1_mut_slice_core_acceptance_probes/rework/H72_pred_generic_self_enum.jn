@@ -1,0 +1,42 @@
+// H72 新谓词路径（非 gc）：泛型 T 上的 own、impl 内 Self 元组、含 Vec 的枚举 + 视图、类型别名元组、视图 + 拥有字段结构体，运行 0 违例且值可区分
+// expect: -
+// run: test=pass
+type Pair = (Vec<i64>, []i64)
+struct Mixed { s: []i64, o: Vec<i64> }
+enum E { A(Vec<i64>), B(i64) }
+struct Box2 { v: Vec<i64> }
+impl Box2 {
+  fn pick(self) -> i64 { return self.v[0] }
+}
+fn gid<T>(own x: T) -> T { return own x }
+fn eat_pair(own p: Pair) -> i64 { return p.p0[0] + p.p1[0] }
+fn eat_mixed(own m: Mixed) -> i64 { return m.s[0] + m.o[0] }
+fn eat_e(own e: E) -> i64 {
+  if e is E.A(v) { return v[0] }
+  return 0
+}
+pub fn good() -> i64 {
+  var base: Vec<i64> = Vec.new()
+  base.push(100)
+  var o1: Vec<i64> = Vec.new()
+  o1.push(1)
+  val p: Pair = (own o1, base.as_slice())
+  val a: i64 = eat_pair(own p)
+  var o2: Vec<i64> = Vec.new()
+  o2.push(2)
+  val m: Mixed = Mixed { s: base.as_slice(), o: own o2 }
+  val b: i64 = eat_mixed(own m)
+  var o3: Vec<i64> = Vec.new()
+  o3.push(3)
+  val e: E = E.A(own o3)
+  val c: i64 = eat_e(own e)
+  var o4: Vec<i64> = Vec.new()
+  o4.push(4)
+  val g: Vec<i64> = gid(own o4)
+  val sl: []i64 = gid(base.as_slice())
+  var o5: Vec<i64> = Vec.new()
+  o5.push(5)
+  val bx: Box2 = Box2 { v: own o5 }
+  return a + b + c + g[0] + sl[0] + bx.pick()
+}
+test "h72" { assert(good() == 101 + 102 + 3 + 4 + 100 + 5) }

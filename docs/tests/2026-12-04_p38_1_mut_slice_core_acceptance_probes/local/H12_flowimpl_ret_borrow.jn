@@ -1,0 +1,13 @@
+// H12 有 FlowImpl 且返回值借形参（经两层转发）：r 死后 k 仍锁 m，写 m 须报 E0202
+// expect: E0202
+fn first(xs: []i64, ys: []i64) -> []i64 { return xs }
+fn fwd(a: []i64, b: []i64) -> []i64 { return first(a, b) }
+fn bad(m: mut []i64, ys: []i64) -> i64 {
+  var k: []i64 = ys
+  if true {
+    val r: []i64 = m
+    k = fwd(r, ys)
+  }
+  m[0] = 7
+  return k[0]
+}

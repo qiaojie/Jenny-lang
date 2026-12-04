@@ -1,0 +1,12 @@
+// H11 有 FlowImpl 且返回值不借形参：返回自身无关视图时写 m 合法（不过度保守）
+// expect: -
+fn other(xs: []i64, ys: []i64) -> []i64 { return ys }
+fn good(m: mut []i64, ys: []i64) -> i64 {
+  var k: []i64 = ys
+  if true {
+    val r: []i64 = m
+    k = other(r, ys)
+  }
+  m[0] = 7
+  return k[0]
+}

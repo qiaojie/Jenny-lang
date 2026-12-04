@@ -1,0 +1,10 @@
+// case: E0515-N84
+// spec: core/01 §1.4、next/00 §1.7.1、next/01 §4.3（P-38 第 0 步核对补充 #4）：容器泛型 Vec<mut []i64> 违反 ¬IsExclusiveView / NonView 报 E0515
+// expect: E0203, E0515
+// mode: run
+// milestone: M5
+
+fn bad() -> isize {
+  val v: Vec<mut []i64> = Vec.new()
+  return v.len()
+}

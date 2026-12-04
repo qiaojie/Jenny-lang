@@ -20,6 +20,7 @@ const SHARED_MODES: ReadonlySet<string> = new Set(["readonly", "mutex", "rwlock"
 function atNewContext(p: Parser): boolean {
   const n1 = p.peek(1);
   if (n1.kind === "ident" && HEAD_WORDS.has(n1.value)) return true;
+  if (n1.value === "mut" && p.peek(2).value === "[" && p.peek(3).value === "]") return true;
   if (n1.value !== "(") return false;
   let depth = 0;
   for (let i = 1; ; i++) {
@@ -96,7 +97,13 @@ function newNud(p: Parser, tok: Token): Expr {
   if (!atNewContext(p)) return p.parseIdentNud(tok);
   p.next(); // new
   const options = parseOptions(p);
+  if (p.at("mut") && p.peek(1).value === "[" && p.peek(2).value === "]") {
+    p.error("`new mut []T` 语法非法：`new stack [n]T { fill: v }` 本身即返回 `mut []T`，无需在 `new` 后加 `mut`", p.peek().span);
+  }
   const head = parseHead(p);
+  if (head.ctor === "stack" && p.at("mut") && p.peek(1).value === "[" && p.peek(2).value === "]") {
+    p.error("`new stack mut []T` 语法非法：`new stack [n]T { fill: v }` 本身即返回 `mut []T`，无需加 `mut`", p.peek().span);
+  }
   const operand = p.parseExpr(130); // NewOperand = UnaryExpr（§1.5 第 2 级 bp）
   return { kind: "NewExpr", options, head, operand, span: mergeSpans(tok.span, operand.span) };
 }

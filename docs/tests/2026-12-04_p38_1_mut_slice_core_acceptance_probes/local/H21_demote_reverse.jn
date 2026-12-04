@@ -1,0 +1,6 @@
+// H21 []T → mut []T 不可隐式升格须报 E0345
+// expect: E0345
+fn bad(xs: []i64) -> i64 {
+  val m: mut []i64 = xs
+  return m[0]
+}

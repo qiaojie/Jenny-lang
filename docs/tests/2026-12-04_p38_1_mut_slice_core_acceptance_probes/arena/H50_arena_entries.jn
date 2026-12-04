@@ -1,0 +1,74 @@
+// H50 C-M2 补充入口（E46 #20 未覆盖）：元素对象 get_mut / get、重叠与不重叠子区间、反向顺序、退出块恢复
+// expect: W0306
+// run: test=pass
+struct Pt { x: i64, y: i64 }
+
+pub fn ov_obj_get_mut() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []Pt = a.alloc_slice_fill(2, Pt { x: 7, y: 8 })
+  val m: mut []Pt = s.get_mut()?
+  val p: arena(mut) Pt = s.at(1)
+  val g: Pt = p.get_mut() catch e {
+    if e is ArenaError.Borrowed { return 100 + m[1].x }
+    return -1
+  }
+  return -2
+}
+
+pub fn ov_obj_get() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []Pt = a.alloc_slice_fill(2, Pt { x: 7, y: 8 })
+  val m: mut []Pt = s.get_mut()?
+  val p: arena(mut) Pt = s.at(0)
+  val g: Pt = p.get() catch e {
+    if e is ArenaError.Borrowed { return 200 + m[0].y }
+    return -1
+  }
+  return -2
+}
+
+pub fn partial_overlap() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val lo: arena(mut) []i64 = s[0..2]
+  val m: mut []i64 = lo.get_mut()?
+  m[1] = 11
+  val ok: i64 = s.at(2).get()?
+  val mid: arena(mut) []i64 = s[1..3]
+  val r: []i64 = mid.get() catch e {
+    if e is ArenaError.Borrowed { return 300 + ok + m[1] }
+    return -1
+  }
+  return -2
+}
+
+pub fn reverse_order() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  val r: []i64 = s.get()?
+  val m: mut []i64 = s.get_mut() catch e {
+    if e is ArenaError.Borrowed { return 400 + r[0] }
+    return -1
+  }
+  return -2
+}
+
+pub fn release() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(256)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(4, 10)
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    m[3] = 44
+  }
+  s.at(0).set(1)?
+  val r2: []i64 = s.get()?
+  return 500 + r2[0] + r2[3]
+}
+
+test "h50" {
+  assert((ov_obj_get_mut() catch e { 0 }) == 107)
+  assert((ov_obj_get() catch e { 0 }) == 208)
+  assert((partial_overlap() catch e { 0 }) == 321)
+  assert((reverse_order() catch e { 0 }) == 410)
+  assert((release() catch e { 0 }) == 545)
+}

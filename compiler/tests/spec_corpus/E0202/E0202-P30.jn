@@ -21,9 +21,11 @@ pub fn good() -> i64 {
   var two = Two { a: own va, b: own vb }
   val ra: []Vec<i64> = two.a.as_slice()
   val ev: []i64 = ra[0].as_slice()
-  var sb: []Vec<i64> = two.b.as_slice()
-  var rep: Vec<i64> = Vec.new()
-  rep.push(99)
-  sb[0] = own rep
+  if true {
+    val sb: mut []Vec<i64> = two.b.as_mut_slice()
+    var rep: Vec<i64> = Vec.new()
+    rep.push(99)
+    sb[0] = own rep
+  }
   return ev[0] + two.b[0][0]
 }

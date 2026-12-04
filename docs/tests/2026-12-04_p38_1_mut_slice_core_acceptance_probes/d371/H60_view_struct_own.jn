@@ -1,0 +1,12 @@
+// H60 D371 回退路径：非 gc 程序里纯视图结构体 own w 属 W0203 空操作，其后 w 照常可用，运行不得 READ_MOVED
+// expect: W0203
+// run: test=pass
+struct V { s: []i64 }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(3)
+  val w: V = V { s: v.as_slice() }
+  val w2: V = own w
+  return w2.s[0] + w.s[0]
+}
+test "h60" { assert(good() == 6) }

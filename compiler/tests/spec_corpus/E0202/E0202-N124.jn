@@ -23,7 +23,7 @@ pub fn bad() -> i64 {
   v.push(Counter { x: 10 })
   val r: []Counter = v.as_slice()
   val d: dyn Peek = r[0]
-  var s: []Counter = v.as_slice()
+  val s: mut []Counter = v.as_mut_slice()
   s[0].x += 1
   return d.peek()
 }

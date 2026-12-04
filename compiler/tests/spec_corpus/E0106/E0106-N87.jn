@@ -1,0 +1,12 @@
+// case: E0106-N87
+// spec: core/02 §3.5、core/03 §3.1（P-38 / AF1 / D367）：v.as_slice() 返回只读切片 []i64，写元素报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn bad() -> void {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  val s: []i64 = v.as_slice()
+  s[0] = 9
+}

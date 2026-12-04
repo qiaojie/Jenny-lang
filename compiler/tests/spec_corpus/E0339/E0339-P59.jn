@@ -26,11 +26,13 @@ pub fn good() -> i64 {
   v[0].x += 1
   v[0].bump()
 
-  var s: []Counter = v.as_mut_slice()
-  inc(mut s[0])
-  s[0].x = 10
-  s[0].x += 2
-  s[0].bump()
+  if true {
+    val s: mut []Counter = v.as_mut_slice()
+    inc(mut s[0])
+    s[0].x = 10
+    s[0].x += 2
+    s[0].bump()
+  }
 
   var a: [1]Counter = [Counter { x: 1 }]
   inc(mut a[0])

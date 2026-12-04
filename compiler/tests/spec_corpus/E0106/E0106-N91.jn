@@ -1,0 +1,14 @@
+// case: E0106-N91
+// spec: core/03 §3.1（P-38 / C-M1）：未解构元组 t = m.split_at_mut(1) 的两分量 t.p0 与 t.p1 同调传参因共享根绑定 t 报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn g(a: mut []i64, b: mut []i64) -> void {
+  a[0] = b[0]
+}
+
+fn bad(m: mut []i64) -> void {
+  val t: (mut []i64, mut []i64) = m.split_at_mut(1)
+  g(t.p0, t.p1)
+}

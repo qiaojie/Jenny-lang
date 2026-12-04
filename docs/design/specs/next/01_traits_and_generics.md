@@ -31,7 +31,8 @@
   1. **跨包 `impl Trait for Type`**：必须定义在 **`Trait` 所属的包（Package）** 或 **`Type` 所属的包** 内部，既不在 `Trait` 所属包也不在 `Type` 所属包声明时报 **`E0513_ORPHAN_IMPL`**；
   2. **语言内建类型与特征属主（`ownerPkg = "<builtin>"`，[`next/10`](./10_builtins_registry.md)）**：用户包对非本包名义类型（含内建名义类型 `Vec<T>`、`String`、`SlotBuf<T>`、`SlotPut<T>`、`Range<T>`、`RangeInclusive<T>`、`Ordering`、`AnyError`、`BoundsError`、`CastError`、`StrError`）编写固有 `impl`、或手动 `impl` 全部 7 项自动标记特征（`NonView`/`Boxable`/`TrivialCopy`/`SharedValue`/`UniqueMove`/`Send`/`Sync`）或为内建类型实现内建特征（`impl BuiltinTrait for BuiltinType`）时，均报 **`E0513_ORPHAN_IMPL`**；对关键字原语或切片（`i64`、`str`、`[]T`）写固有 `impl` 在语法解析阶段直接报 **`E0105_PARSE_ERROR`**；
   3. **允许为内建类型实现本包自定义 `Trait`**：当 `MyTrait` 声明于当前用户包时，`impl MyTrait for Vec<i64>`、`impl MyTrait for i64` 满足孤儿规则（`Trait` 属于本包），合法放行；
-  4. **泛型定义处与实例化点的 Trait / 自动标记约束校验（`E0515_TRAIT_BOUND_UNSATISFIED`）**：在泛型定义处（容器元素位要求 `NonView`、引用构造器直接内层要求 `Boxable`）、泛型函数/类型实例化点、用户 trait 标记超 trait 的 `impl` 处或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）处，若类型不满足所需的 Trait 或自动标记约束（`T: Bound`），报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。协议/用户 trait 的满足性按实例判定（§1.5 IT-2）；内建自动标记按编译器结构归纳谓词判定。
+  4. **泛型定义处与实例化点的 Trait / 自动标记约束校验（`E0515_TRAIT_BOUND_UNSATISFIED`）**：在泛型定义处（容器元素位要求 `NonView`、引用构造器直接内层要求 `Boxable`）、泛型函数/类型实例化点（含全语言全部泛型类型形参默认隐式约束 **`¬IsExclusiveView`**：`mut []T`、`mut dyn Trait` 及含其的元组/可空/结果在显式尖括号与隐式推断下均不得作泛型类型实参，违者一律报 `E0515`，关闭 `D370`；`fn(mut []T)` 函数类型形参不受限；`P-38` Q10，2026-12-04）、用户 trait 标记超 trait 的 `impl` 处或受约束内建构造（如 `Range<T>` / `RangeInclusive<T>` 的 `T: Ord`）处，若类型不满足所需的 Trait 或自动标记约束（`T: Bound`），报 **`E0515_TRAIT_BOUND_UNSATISFIED`**。协议/用户 trait 的满足性按实例判定（§1.5 IT-2）；内建自动标记按编译器结构归纳谓词判定。
+  5. **切片扩展 Trait 回退规则（`P-38` Q6，2026-12-04）**：`impl Ext for mut []T` 与 `impl Ext for []T` 键位独立、互不重叠；在 `mut []T` 接收者上分派扩展 Trait 方法时，`impl Ext for mut []T` 优先，无专属实现时**仅允许回退 `impl Ext for []T` 的只读 `self` 方法**（`mut []T ⪯ []T`），**`mut self` 重绑头方法绝不回退**。
 
 ```jenny
 pub trait Codec {
@@ -85,7 +86,7 @@ pub fn transcode_one<C: Codec>(codec: C, input: []u8) -> heap Buffer ! CodecErro
      - **内建枚举 `Ordering`、`FaultCode` 与 `SlotPut<T>`（`P-31` `#6A`/`#11A`）**：`Ordering` 内建满足 `Eq`、`Ord`（`Less < Equal < Greater`）、`Hash`、`Clone`；`FaultCode` 内建满足 `Eq`、`Hash`、`Clone`；`SlotPut<T>` 条件满足 `Eq`（`T: Eq`）、`Hash`（`T: Eq + Hash`）、`Clone`（`T: Clone`）；Tier-1 无载荷内建 `error`（`BoundsError`/`CastError`/`StrError`/`HandleError`）按 `D73` 不满足 `Eq`/`Ord`/`Hash`，按 `TrivialCopy` 满足 `Clone`；
      - **字符串族 `literal`、`str`、`String`**：内建满足 `Eq`（UTF-8 字节序列相等）、`Ord`（UTF-8 字节字典序）、`Hash`（先对 UTF-8 字节序列算非零 32 位 FNV-1a `h32: u32`，再无符号零扩展 `h32.as<u64>()`，跨三种形态 100% 恒等，见 [core/01 §3.1/§3.2](../core/01_types.md)）；
      - **浮点数 `f32`、`f64`**：**不实现 `Eq`、`Ord`、`Hash`**（防止 `NaN != NaN` 破坏哈希键自反性与有序容器全序不变量；直接传入 `<T: Eq>` / `<T: Ord>` / `<T: Hash>` 静态报 **`E0515_TRAIT_BOUND_UNSATISFIED`**；表达式层仍支持 IEEE 754 `==`/`!=`/`<`/`<=`/`>`/`>=`，全序比较用 `.total_cmp()`，位模式用 `.to_bits()`）；
-     - **定长数组 `[N]T`、切片 `[]T`、匿名元组 `(T0, T1, ...)`**：条件内建满足 `Eq` / `Ord`（字典序）/ `Hash`（先混入长度再按元素顺序折叠），当且仅当元素或各分量类型递归满足对应契约；元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone` 为正式语言规则，**不设分量个数上限**（仅要求个数 `>= 2`，`P-29` 附录 E 第 1、3 项，2026-11-23 拍板，`T12` 转正、`D153` 关闭；第一步不为 `Tuple<...T>` 开放方法调用，`t.eq(u)` 报 `E0339`）；
+     - **定长数组 `[N]T`、只读切片 `[]T`、匿名元组 `(T0, T1, ...)`**：条件内建满足 `Eq` / `Ord`（字典序）/ `Hash`（先混入长度再按元素顺序折叠），当且仅当元素或各分量类型递归满足对应契约；**独占可变切片 `mut []T` 不声明满足泛型 `Eq`/`Ord`/`Hash`**（与 `mut dyn` 及泛型实参禁令 `¬IsExclusiveView` 一致，直接对两个 `mut []T` 做 `==`/`!=` 经单向只读降级 `mut []T ⪯ []T` 比较，`P-38` Q10）；元组按分量归纳满足 `Eq` / `Ord` / `Hash` / `Default` / `Clone` 为正式语言规则，**不设分量个数上限**（仅要求个数 `>= 2`，`P-29` 附录 E 第 1、3 项，2026-11-23 拍板，`T12` 转正、`D153` 关闭；第一步不为 `Tuple<...T>` 开放方法调用，`t.eq(u)` 报 `E0339`）；
      - **可空类型 `T?`**（2026-11-16 台账 `D142`，用户裁定；判空本身仍按 [core/01 §6](../core/01_types.md) 第 3a 条）：
        - **`Eq`：** `T: Eq` 时 `T?` 满足 `Eq`（`T` 不满足时 `T?` 也不满足，`F? == F` 与 `F == F` 同报 `E0339`）。`null == null` 为真；`null` 与非空值不等；两边都非空时按 `T` 的 `Eq` 比内层。`T?` 与 `T` 混写（`x: S? == y: S`）时，把 `T` 一侧当作非空的 `T?`；判等**不窄化**（`x: S? = null` 时 `x == y` 为假、`x != y` 为真，且比较之后 `x` 仍是 `S?`，同 [core/02](../core/02_ownership_and_borrowing.md) `P20-R10`）；
        - **`Ord`：** `T?` **一律不满足**，即使 `T: Ord`（`null` 没有天然的排位）：`S? < S`、`E? < E`、`i64? < i64` 报 `E0339`，`i64?` 作 `<K: Ord>` 实参报 `E0515`；需要比较时先判空（`x != null`、`is some(v)`）再比内层；
@@ -367,7 +368,7 @@ fn bad(my_gc_btn: gc Button, mut canvas: Canvas) -> i64 {
 
 1. **三算符良构约束与单态化 vs 字典模式求值时机**：
    - **`sizeof<T>() -> usize` 与 `alignof<T>() -> usize`**：要求 `T` 为有固定物理尺寸的完整类型（禁止 `void`、`never`、裸 `dyn Trait` / `mut dyn Trait`，违者报 **`E0340_INVALID_TYPE_QUERY_TARGET`**）。当 `T` 为具体类型（或经单态化展开后）时为编译期常量，**可用于定长数组长度 `[sizeof<Header>()]u8`** 及 `@spin expr` / `@spin fn`；当 `T` 为未单态化的泛型形参时，降级为运行期读取隐藏字典形参 `__td.size` / `__td.align`（禁止在泛型体内用于 `[sizeof<T>()]u8` 数组长度或 `@spin expr`，违者报 `E0340`）；
-   - **`typeid<T>() -> u64`**：要求 `T` 满足 **`¬IsView(T)`** 且非 `void`/`never`（禁止对借用视图 `str`、`[]U`、`dyn Trait`、栈闭包、含视图字段的 `struct`/`enum` 求静态类型指纹，违者报 **`E0340_INVALID_TYPE_QUERY_TARGET`**；`BumpArena`、`arena U`、`arena(mut) U`、`arena str`、`arena []U`、`arena(mut) []U` 及含它们的宿主结构体均非视图，按规范化类型键参与指纹生成——`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除 `ContainsBrand`）。支持**两阶段检查**（§4.1 第 4 条）：泛型函数定义处允许对类型形参写 `typeid<T>()` 并读取 `__td.type_id`；在每个实例化点校验具体实参满足 `¬IsView(T)`（违者在实例化点报 `E0340`）；
+   - **`typeid<T>() -> u64`**：要求 `T` 满足 **`¬IsView(T)`** 且非 `void`/`never`（禁止对借用视图 `str`、`[]U`、`mut []U`、`dyn Trait`、`mut dyn Trait`、栈闭包、含视图字段的 `struct`/`enum` 求静态类型指纹，违者报 **`E0340_INVALID_TYPE_QUERY_TARGET`**；`BumpArena`、`arena U`、`arena(mut) U`、`arena str`、`arena []U`、`arena(mut) []U` 及含它们的宿主结构体均非视图，按规范化类型键参与指纹生成——`P-35`，2026-11-24 拍板，`S2.3-1b` 落地移除 `ContainsBrand`）。支持**两阶段检查**（§4.1 第 4 条）：泛型函数定义处允许对类型形参写 `typeid<T>()` 并读取 `__td.type_id`；在每个实例化点校验具体实参满足 `¬IsView(T)`（违者在实例化点报 `E0340`）；
    - **`dyn_val.dyn_type_id() -> u64`**：所有 `dyn Trait` / `mut dyn Trait` / `heap dyn Trait` / `gc dyn Trait` 内建提供只读方法 `.dyn_type_id() -> u64`（直接读取 `vtable->type_id`），与 `typeid<Concrete>()` 共用同一生成公式；不提供从值表达式反向推导类型的 `typeof(expr)`。
 2. **`CanonicalTypeKey` 唯一规范化键与全构建图碰撞检测（`E0341_TYPE_ID_COLLISION`）**：
    - 任意满足 `¬IsView(T)` 且非 `void`/`never` 的类型 `T` 先将关联类型投影完全归一为具体目标类型，再按以下无空格规则确定 `(PkgModKey, CanonicalTypeKey)`：
@@ -596,6 +597,7 @@ fn demo() -> usize {
 | 谓词 ↓ / 载体 → | `heap dyn` | `heap fn` | `gc dyn` | `gc fn` | 冷 `Fiber` |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `IsView` | R：假（`E0203`） | R：假（借用捕获不得进入，`E0205`） | R：假 | R：假（只收零捕获、`[copy x]`（`TrivialCopy ∨ SharedValue`）与 `[own v]`（`¬TreeOnly`，违者 `E0335`）；裸写 `[x]` 报 `E0205`，`Q10`） | V：有借用时为视图，零借用豁免只在调用点判定（core/03 §1.1） |
+| `IsExclusiveView`（`P-38`，基础：`mut []T`、`mut dyn Trait`；对元组/可空/结果结构传染） | R：假（`E0203`） | R：假（`E0205`） | R：假 | R：假 | F：假（泛型实参同时受 `¬IsExclusiveView` 报 `E0515`） |
 | `TreeOnly` | R：假（`E0335`） | R：假（`E0335`） | R：假 | R：假 | F：真（S3-b，只留在树形存储） |
 | `MayContainStrongGc` | D：保守真；vtable 头携带 `trace_fn` / `detach_fn`（next/03 §7） | D：同左，环境盒头部 | F：真 | F：真 | F：假（帧在创建时自登记根，next/03 §3.3） |
 | `NeedsDrop` | F：真（vtable `drop_and_dealloc`） | F：真 | F：真 | F：真 | F：真 |

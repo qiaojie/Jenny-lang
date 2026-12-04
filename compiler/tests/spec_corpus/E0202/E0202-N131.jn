@@ -11,7 +11,7 @@ pub fn bad() -> i64 {
   outer.push(own inner)
   val r: []Vec<i64> = outer.as_slice()
   val ev: []i64 = r[0].as_slice()
-  var s: []Vec<i64> = outer.as_slice()
+  var s: mut []Vec<i64> = outer.as_mut_slice()
   val f: fn() -> void = fn[mut s]() -> void {
     var empty: Vec<i64> = Vec.new()
     s[0] = own empty

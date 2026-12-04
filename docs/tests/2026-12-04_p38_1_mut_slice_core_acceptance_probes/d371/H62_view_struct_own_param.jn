@@ -1,0 +1,13 @@
+// H62 D371 回退路径：纯视图结构体经 own 形参传参（W0203），之后 w 照常可用
+// expect: W0203
+// run: test=pass
+struct V { s: []i64 }
+fn take(own w: V) -> i64 { return w.s[0] }
+pub fn good() -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(5)
+  val w: V = V { s: v.as_slice() }
+  val a: i64 = take(own w)
+  return a + w.s[0]
+}
+test "h62" { assert(good() == 10) }

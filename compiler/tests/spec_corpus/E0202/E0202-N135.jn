@@ -1,0 +1,22 @@
+// case: E0202-N135
+// spec: core/03 §3.1（P-38 / D367）：只读切片 r = outer.as_slice() 存活期调用 outer.as_mut_slice() 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn g(r: []Vec<i64>, s: mut []Vec<i64>) -> i64 {
+  val ev: []i64 = r[0].as_slice()
+  var e: Vec<i64> = Vec.new()
+  s[0] = own e
+  return ev[0]
+}
+
+fn bad() -> i64 {
+  var inner: Vec<i64> = Vec.new()
+  inner.push(77)
+  var outer: Vec<Vec<i64>> = Vec.new()
+  outer.push(own inner)
+  val r: []Vec<i64> = outer.as_slice()
+  val s: mut []Vec<i64> = outer.as_mut_slice()
+  return g(r, s)
+}

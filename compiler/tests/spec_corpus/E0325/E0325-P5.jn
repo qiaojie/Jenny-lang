@@ -1,0 +1,24 @@
+// case: E0325-P5
+// spec: next/04 §4.2、§6.6（P-38 第 0 步核对确认 #2）：s.get_mut()? 经 slice_mut 切分后传给 fn(mut []T) 及闭包 fn[m] 捕获均合法，不再报 E0325
+// expect: -
+// mode: run
+// milestone: M5
+
+fn bump_head(xs: mut []i64) -> void {
+  if xs.len() > 0 { xs[0] = xs[0] + 1 }
+}
+
+fn good(s: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s.get_mut()?
+  if true {
+    val sub: mut []i64 = m.slice_mut(0, 1)
+    bump_head(sub)
+  }
+  if true {
+    val cl = fn[m]() -> void {
+      if m.len() > 0 { m[0] = m[0] + 2 }
+    }
+    cl()
+  }
+  return m[0]
+}

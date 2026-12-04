@@ -86,7 +86,7 @@ export function implEntityKey(d: ImplDecl): string {
         const len = lenId !== null ? (idx.get(lenId) ?? lenId) : t.lenExpr !== undefined ? `#${serAny(t.lenExpr)}` : t.len;
         return `[${len}]${ser(t.elem)}`;
       }
-      case "TypeSlice": return `[]${ser(t.elem)}`;
+      case "TypeSlice": return `${t.mutable ? "mut " : ""}[]${ser(t.elem)}`;
       case "TypeDyn": return `dyn ${t.target.path.join(".")}`;
       case "TypeTuple": return `(${t.items.map(ser).join(",")})`;
       case "TypeFn": return `fn(${t.params.map(ser).join(",")})->${ser(t.ret.type)}`;
@@ -121,7 +121,8 @@ export interface TypeArray extends Node {
   readonly elem: TypeExpr;
 }
 export interface TypeSlice extends Node {
-  readonly kind: "TypeSlice"; // []T
+  readonly kind: "TypeSlice"; // []T（只读共享）或 mut []T（独占可变，P-38）
+  readonly mutable?: boolean;
   readonly elem: TypeExpr;
 }
 export interface TypeDyn extends Node {

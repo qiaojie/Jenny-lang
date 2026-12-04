@@ -1,9 +1,9 @@
 # 标准库（`library/std/`）模块拆分与全接口规划清单
 
-> **状态**：✅ **已定案 `v2`（2026-12-02：已完成红队评审闭环并随 [`P-36` 附录 D](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) / [`P-37` 附录 D](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) 整案拍板锁定，作为设计线起草 `.jni` 的权威蓝本）**
+> **状态**：✅ **已定案 `v3`（2026-12-04：随 [`P-38`（显式 `[]T` / `mut []T`）](../design/specs/proposal/explicit_mut_slice_proposal.md) 第 1 步 `T-20261204-p38-1-mut-slice-core` 同步升级全部 18 处原地可写切片签名为 `mut []T`，明确 `split_at_mut` 归内建、`split_first_mut`/`chunks_mut` 归 `std.slice`；沿承 `v2` 2026-12-02 [`P-36`](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md#附录-d用户拍板结论2026-12-02) / [`P-37`](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md#附录-d用户拍板结论2026-12-02) 整案拍板口径）**
 > **定位**：作为 [`project_discipline.md`](../rules/project_discipline.md) 第 2 条分形闭环的第一环（`Plan Checklist -> .jni Blueprint -> .jn Implementation -> Verify`），在启动 `std_factory` 批量生产前，一次性规划清楚 `library/std/` 需要哪些模块、内部如何拆分子文件、每个模块对外暴露哪些类型与函数接口，以及各模块的前置清障依赖。
 > **关联文档**：
-> - 语言提案：[`P-36`（四层架构与 Rust/C++ 映射总则 `v2`）](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)、[`P-37`（`library/builtin` 底座补缺 `v2`）](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)、[`P-03`（核心容器与 `Eq`/`Ord`/`Hash`）](../design/specs/proposal/stdlib_collections_cmp_and_mem_proposal.md)、[`P-06`（`Format` 契约；`StringBuf` 由 `StringBuilder` 统一承接）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)、[`P-09`（时间与纤程超时）](../design/specs/proposal/time_clock_and_fiber_timeout_proposal.md)
+> - 语言提案：[`P-38`（显式只读 `[]T` 与独占可变 `mut []T`）](../design/specs/proposal/explicit_mut_slice_proposal.md)、[`P-36`（四层架构与 Rust/C++ 映射总则 `v2`）](../design/specs/proposal/stdlib_architecture_and_rust_parity_proposal.md)、[`P-37`（`library/builtin` 底座补缺 `v2`）](../design/specs/proposal/builtin_stdlib_foundation_supplement_proposal.md)、[`P-03`（核心容器与 `Eq`/`Ord`/`Hash`）](../design/specs/proposal/stdlib_collections_cmp_and_mem_proposal.md)、[`P-06`（`Format` 契约；`StringBuf` 由 `StringBuilder` 统一承接）](../design/specs/proposal/string_formatting_builder_and_literals_proposal.md)、[`P-09`（时间与纤程超时）](../design/specs/proposal/time_clock_and_fiber_timeout_proposal.md)
 > - 前置台账：[`builtin_gaps.md`](../ledger/builtin_gaps.md)（`BG1`～`BG7`）、[`builtin_inherent_impl.md`](../ledger/builtin_inherent_impl.md)（`BI1`）、[`compiler.md`](../ledger/compiler.md)（`D133`、`D170`、`D335`～`D341`）
 > - 执行计划：[`2026-11-28_phase1_std_construction_plan.md`](./2026-11-28_phase1_std_construction_plan.md)（`v4`）
 
@@ -89,16 +89,16 @@
   - `pub enum SearchResult { Found(isize), NotFound(isize) }`（自动合成 `Eq` / `Hash` / `Clone`）
 - **子单元 1：`slice/ops.{jni,jn}`（基础查询、零拷贝切分与原地重排）**：
   - 查询与比较：`first<T: Clone>(s: []T) -> T?`、`last<T: Clone>(s: []T) -> T?`、`contains<T: Eq>(s: []T, x: T) -> bool`、`starts_with<T: Eq>(s: []T, needle: []T) -> bool`、`ends_with<T: Eq>(s: []T, needle: []T) -> bool`、`mismatch<T: Eq>(a: []T, b: []T) -> isize`（首个不等下标，全等则返回共同前缀长度）；
-  - 零拷贝切分：`strip_prefix<T: Eq>(s: []T, prefix: []T) -> []? T`、`strip_suffix<T: Eq>(s: []T, suffix: []T) -> []? T`、`split_at<T>(s: []T, mid: isize) -> ([]T, []T)`（`requires 0 <= mid && mid <= s.len()`）；
-  - 原地重排与拷贝：`reverse<T>(mut s: []T)`、`rotate_left<T>(mut s: []T, mid: isize)`、`rotate_right<T>(mut s: []T, k: isize)`、`fill<T: Clone>(mut s: []T, v: T)`、`copy_from_slice<T: Clone>(mut dst: []T, src: []T)`（`requires dst.len() == src.len()`）、`dedup_to_vec<T: NonView + Eq + Clone>(s: []T) -> Vec<T>`。
+  - 零拷贝切分：`strip_prefix<T: Eq>(s: []T, prefix: []T) -> []? T`、`strip_suffix<T: Eq>(s: []T, suffix: []T) -> []? T`、`split_at<T>(s: []T, mid: isize) -> ([]T, []T)`（`requires 0 <= mid && mid <= s.len()`）；可变拆分高阶包装：`split_first_mut<T>(s: mut []T) -> (mut []T, mut []T)?`、`chunks_mut<T>(s: mut []T, chunk_size: isize, f: fn(mut []T) -> void)`（注：底层不交叠二分原语 `split_at_mut(self, mid: isize) -> (mut []T, mut []T)` 归 `library/builtin/scalars.jni` `mut []T` 内建方法，不由 `std.slice` 重复定义）；
+  - 原地重排与拷贝：`reverse<T>(s: mut []T)`、`rotate_left<T>(s: mut []T, mid: isize)`、`rotate_right<T>(s: mut []T, k: isize)`、`fill<T: Clone>(s: mut []T, v: T)`、`copy_from_slice<T: Clone>(dst: mut []T, src: []T)`（`requires dst.len() == src.len()`）、`dedup_to_vec<T: NonView + Eq + Clone>(s: []T) -> Vec<T>`。
 - **子单元 2：`slice/search.{jni,jn}`（线性定位与二分查找族）**：
   - 线性定位：`position<T: Eq>(s: []T, x: T) -> isize?`、`rposition<T: Eq>(s: []T, x: T) -> isize?`、`position_by<T>(s: []T, pred: fn(T) -> bool) -> isize?`、`rposition_by<T>(s: []T, pred: fn(T) -> bool) -> isize?`、`count_eq<T: Eq>(s: []T, x: T) -> isize`；
   - 二分与分区点：`binary_search<T: Ord>(s: []T, x: T) -> SearchResult`、`binary_search_by<T>(s: []T, f: fn(T) -> Ordering) -> SearchResult`、`binary_search_by_key<T, K: Ord>(s: []T, k: K, f: fn(T) -> K) -> SearchResult`、`partition_point<T>(s: []T, pred: fn(T) -> bool) -> isize`、`lower_bound<T: Ord>(s: []T, x: T) -> isize`、`upper_bound<T: Ord>(s: []T, x: T) -> isize`。
 - **子单元 3：`slice/sort.{jni,jn}`（有序判定、不稳定排序与稳定排序）**：
   - 有序判定：`is_sorted<T: Ord>(s: []T) -> bool`、`is_sorted_by<T>(s: []T, le: fn(T, T) -> bool) -> bool`、`is_sorted_by_key<T, K: Ord>(s: []T, f: fn(T) -> K) -> bool`；
-  - 原地零分配不稳定排序（Introsort / PDQ：快速分区 + 堆排序兜底 + 小区间插入排序）：`sort_unstable<T: Ord>(mut s: []T)`、`sort_unstable_by<T>(mut s: []T, compare: fn(T, T) -> Ordering)`、`sort_unstable_by_key<T, K: Ord>(mut s: []T, f: fn(T) -> K)`；
-  - 稳定排序（归并 / TimSort 风格）：`sort<T: NonView + Ord>(mut s: []T)`、`sort_by<T: NonView>(mut s: []T, compare: fn(T, T) -> Ordering)`、`sort_by_key<T: NonView, K: Ord>(mut s: []T, f: fn(T) -> K)`。
-- *(联动 `BI1`：若拍板启用扩展 Trait，`slice/mod.jni` 同步导出 `pub trait SliceExt<T>` 为 `[]T`、`Vec<T>`、`[N]T` 挂载高频点调用转发。)*
+  - 原地零分配不稳定排序（Introsort / PDQ：快速分区 + 堆排序兜底 + 小区间插入排序）：`sort_unstable<T: Ord>(s: mut []T)`、`sort_unstable_by<T>(s: mut []T, compare: fn(T, T) -> Ordering)`、`sort_unstable_by_key<T, K: Ord>(s: mut []T, f: fn(T) -> K)`；
+  - 稳定排序（归并 / TimSort 风格）：`sort<T: NonView + Ord>(s: mut []T)`、`sort_by<T: NonView>(s: mut []T, compare: fn(T, T) -> Ordering)`、`sort_by_key<T: NonView, K: Ord>(s: mut []T, f: fn(T) -> K)`。
+- *(联动 `BI1` / `P-38`：若拍板启用扩展 Trait，`slice/mod.jni` 同步导出 `pub trait SliceExt<T>` 为 `[]T`、`Vec<T>`、`[N]T` 挂载只读转发，以及 `pub trait MutSliceExt<T>` 为 `mut []T` 挂载原地可写转发。)*
 
 ### 3.5 `std.str`（合并原 `ascii`；拆 5 个子单元 + `mod` 门面）
 - **子单元 1：`str/ascii.{jni,jn}`（ASCII 字符/字节与大小写）**：
@@ -136,11 +136,11 @@
 
 ### 4.3 `std.rand`（确定性伪随机源，$\varepsilon = \emptyset$，`rand/mod.{jni,jn}`）
 - **协议与生成器**：
-  - `pub trait Rng`：`next_u64(mut self) -> u64`、`next_u32(mut self) -> u32`、`fill_bytes(mut self, mut dest: []u8)`；
+  - `pub trait Rng`：`next_u64(mut self) -> u64`、`next_u32(mut self) -> u32`、`fill_bytes(mut self, dest: mut []u8)`；
   - `pub struct SplitMix64`：`seed_from_u64(seed: u64) -> SplitMix64` + `impl Rng`；
   - `pub struct Pcg64`（或 `Xoshiro256PlusPlus`）：`seed_from_u64(seed: u64) -> Pcg64` + `impl Rng`；
 - **采样与洗牌辅助**：
-  - `gen_bool<R: Rng>(mut rng: R) -> bool`、`gen_range_i64<R: Rng>(mut rng: R, lo: i64, hi: i64) -> i64`（`requires lo < hi`，无模偏置拒绝采样）、`gen_range_isize`、`gen_f64_unit<R: Rng>(mut rng: R) -> f64`（`[0.0, 1.0)`）、`shuffle<R: Rng, T>(mut rng: R, mut s: []T)`（Fisher-Yates 原地洗牌）。
+  - `gen_bool<R: Rng>(mut rng: R) -> bool`、`gen_range_i64<R: Rng>(mut rng: R, lo: i64, hi: i64) -> i64`（`requires lo < hi`，无模偏置拒绝采样）、`gen_range_isize`、`gen_f64_unit<R: Rng>(mut rng: R) -> f64`（`[0.0, 1.0)`）、`shuffle<R: Rng, T>(mut rng: R, s: mut []T)`（Fisher-Yates 原地洗牌）。
 
 ### 4.4 `std.time` 纯值先行单元（`time/duration.{jni,jn}`，$\varepsilon = \emptyset$）
 - 在 Wave 1A 先落地零宿主依赖的 **`Duration`** 值类型（Wave 1B 再接入宿主时钟 `Instant` / `SystemTime`）：
@@ -151,14 +151,14 @@
 ### 4.5 `std.codec`（三级子模块：`hex`、`base64`、`varint`）
 - **`codec/hex.{jni,jn}`**：
   - `pub error HexError { OddLength, InvalidHexByte(isize), OutputBufferTooSmall }`
-  - `encode(src: []u8) -> String`、`encode_upper(src: []u8) -> String`、`encoded_len(src_len: isize) -> isize`、`encode_into(src: []u8, mut dst: []u8) -> isize ! HexError`
-  - `decode(s: str) -> Vec<u8> ! HexError`、`decoded_len(str_len: isize) -> isize ! HexError`、`decode_into(s: str, mut dst: []u8) -> isize ! HexError`
+  - `encode(src: []u8) -> String`、`encode_upper(src: []u8) -> String`、`encoded_len(src_len: isize) -> isize`、`encode_into(src: []u8, dst: mut []u8) -> isize ! HexError`
+  - `decode(s: str) -> Vec<u8> ! HexError`、`decoded_len(str_len: isize) -> isize ! HexError`、`decode_into(s: str, dst: mut []u8) -> isize ! HexError`
 - **`codec/base64.{jni,jn}`**：
   - `pub error Base64Error { InvalidByte(isize), InvalidLength, InvalidPadding, OutputBufferTooSmall }`
-  - 标准与 URL-Safe 双套：`encode(src: []u8) -> String`、`encode_url_safe(src: []u8) -> String`、`encode_no_pad(src: []u8) -> String`、`decode(s: str) -> Vec<u8> ! Base64Error`、`decode_url_safe(s: str) -> Vec<u8> ! Base64Error`、`encode_into`、`decode_into`
+  - 标准与 URL-Safe 双套：`encode(src: []u8) -> String`、`encode_url_safe(src: []u8) -> String`、`encode_no_pad(src: []u8) -> String`、`decode(s: str) -> Vec<u8> ! Base64Error`、`decode_url_safe(s: str) -> Vec<u8> ! Base64Error`、`encode_into(src: []u8, dst: mut []u8) -> isize ! Base64Error`、`decode_into(s: str, dst: mut []u8) -> isize ! Base64Error`
 - **`codec/varint.{jni,jn}`**：
   - `pub error VarintError { UnexpectedEof, Overflow, BufferTooSmall }`
-  - 无符号 LEB128 与有符号 ZigZag：`MAX_VARINT_LEN_64: isize = 10`、`encode_u64(v: u64, mut dst: []u8) -> isize ! VarintError`、`decode_u64(src: []u8) -> (u64, isize) ! VarintError`、`encode_i64`、`decode_i64`、`encoded_len_u64(v: u64) -> isize`
+  - 无符号 LEB128 与有符号 ZigZag：`MAX_VARINT_LEN_64: isize = 10`、`encode_u64(v: u64, dst: mut []u8) -> isize ! VarintError`、`decode_u64(src: []u8) -> (u64, isize) ! VarintError`、`encode_i64(v: i64, dst: mut []u8) -> isize ! VarintError`、`decode_i64`、`encoded_len_u64(v: u64) -> isize`
 
 ### 4.6 `std.collections`（7 个容器子单元 + `mod` 统一门面）
 1. **`collections/bit_set.{jni,jn}`（`BitSet`）**：
@@ -187,7 +187,7 @@
 在补齐 `BG7`（`STD_PKG_ID` 专属宿主原语桥接）与 `P-06`/`P-09`/`P-23` 后推进，全部保留现行 Stage 1 最小签名以兼容既有回归测试：
 
 1. **`std.fmt`**：`Formatter` 写入缓冲、`pub trait Format { pub fn fmt(self, mut f: Formatter) }`。
-2. **`std.io`（`IO` 能力域）**：保留 `IoError`、`print`、`println`、`eprintln`、`read_line`；扩充 `eprint`、`pub trait Read`（`read(mut self, mut buf: []u8) -> isize ! IoError`、`read_exact`、`read_to_end`、`read_to_string`）、`pub trait Write`（`write(mut self, buf: []u8) -> isize ! IoError`、`write_all`、`flush`）、纯内存游标 `Cursor` 及缓冲器 `BufReader<R>` / `BufWriter<W>`。
+2. **`std.io`（`IO` 能力域）**：保留 `IoError`、`print`、`println`、`eprintln`、`read_line`；扩充 `eprint`、`pub trait Read`（`read(mut self, buf: mut []u8) -> isize ! IoError`、`read_exact(mut self, buf: mut []u8) -> void ! IoError`、`read_to_end`、`read_to_string`）、`pub trait Write`（`write(mut self, buf: []u8) -> isize ! IoError`、`write_all`、`flush`）、纯内存游标 `Cursor` 及缓冲器 `BufReader<R>` / `BufWriter<W>`。
 3. **`std.fs`（`FileSystem` 能力域）**：保留 `FsError`、`exists`、`read_to_string`、`write_str`；扩充 `File`（`open`、`create`、`open_append` + 实现 `Read`/`Write`）、`read(path: str) -> Vec<u8> ! FsError`、`write(path: str, data: []u8) ! FsError`、`remove_file`、`create_dir`、`create_dir_all`、`remove_dir`、`rename`、`metadata(path: str) -> Metadata ! FsError`、`read_dir_names(path: str) -> Vec<String> ! FsError`。
 4. **`std.net`（`Net` 能力域）**：纯值地址 `Ipv4Addr`、`Ipv6Addr`、`IpAddr`、`SocketAddr`（支持 `parse` 纯词法解析）；保留并扩充 `TcpStream`（`connect`、`connect_timeout`、`read`、`write`、`set_nodelay`、`peer_addr`、`close`）、新增 `TcpListener`（`bind`、`accept`、`local_addr`）与 `UdpSocket`（`bind`、`send_to`、`recv_from`）。
 5. **`std.env`（`Env` 能力域）**：保留 `get_var`、`args`；扩充 `vars_to_vec() -> Vec<(String, String)>`、`current_dir() -> String ! IoError`、`temp_dir() -> String`、`home_dir() -> String?`（注：不在多线程下提供不安全的进程全局 `set_var`，对齐 Rust 2024 安全教训）。

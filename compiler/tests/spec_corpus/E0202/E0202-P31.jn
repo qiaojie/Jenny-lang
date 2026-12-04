@@ -8,8 +8,8 @@ pub fn good() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.push(10)
   v.push(20)
-  var s: []i64 = v.as_slice()
   val before: i64 = v[0]
+  val s: mut []i64 = v.as_mut_slice()
   s[0] = 99
   var inner: Vec<i64> = Vec.new()
   inner.push(7)
@@ -21,9 +21,11 @@ pub fn good() -> i64 {
     val ev: []i64 = r[0].as_slice()
     sum = sum + ev[0]
   }
-  var s2: []Vec<i64> = outer.as_slice()
-  var rep: Vec<i64> = Vec.new()
-  rep.push(3)
-  s2[0] = own rep
+  if true {
+    val s2: mut []Vec<i64> = outer.as_mut_slice()
+    var rep: Vec<i64> = Vec.new()
+    rep.push(3)
+    s2[0] = own rep
+  }
   return sum + outer[0][0]
 }

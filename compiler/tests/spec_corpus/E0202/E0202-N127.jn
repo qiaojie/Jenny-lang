@@ -14,7 +14,7 @@ pub fn bad() -> i64 {
   outer.push(own b)
   val r: []Vec<i64> = outer.as_slice()
   val ev: []i64 = r[0].as_slice()
-  var s: []Vec<i64> = outer.as_slice()
+  val s: mut []Vec<i64> = outer.as_mut_slice()
   s.swap(0, 1)
   return ev[0]
 }

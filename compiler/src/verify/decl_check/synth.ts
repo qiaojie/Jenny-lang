@@ -989,11 +989,11 @@ export function synthRaw(dc: DeclCheckCtx, e: Expr, env: ReadonlyMap<string, Typ
       return indexElemOf(dc, bt ?? null);
     }
     case "NewExpr": {
-      // S2.1：`new stack [n]T { fill: v }` 定型为 []T 视图（next/07 §2 第 1 条）
+      // S2.1 + P-38 Q1：`new stack [n]T { fill: v }` 定型为独占可变切片 mut []T（next/07 §2 第 1 条）
       if (e.head.ctor === "stack") {
         const op = e.operand;
         if (op.kind === "ConstructExpr" && op.head.kind === "ArrayHead") {
-          return { kind: "TypeSlice", elem: op.head.elem, span: e.span } as TypeExpr;
+          return { kind: "TypeSlice", mutable: true, elem: op.head.elem, span: e.span } as TypeExpr;
         }
         return null;
       }

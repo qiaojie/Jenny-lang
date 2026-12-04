@@ -1,0 +1,10 @@
+// case: E0203-N62
+// spec: core/03 §3.1（P-38 Q4=A）：enum 变体载荷禁放独占视图 mut []T，报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+enum Bad {
+  Hold(mut []i64),
+  Empty,
+}

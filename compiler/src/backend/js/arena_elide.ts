@@ -1728,6 +1728,8 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
     borrowBindName: string | null,
     usageKind: BorrowUsageKind,
   ): boolean {
+    // 变异锚点 M4b（P-38 arena_elide slice_mut 冲突防线）：
+    // `borrow_mut_slice` 需维护 `active_slice_muts` 与 `KR`；当其存活区间内存在任何其他 arena 读写或未知调用时绝不消除
     const isMut = op === "borrow_mut_obj" || op === "borrow_mut_slice";
     const localShadows = new Set<string>();
     for (const st of stmts) {
@@ -2134,11 +2136,11 @@ export class ArenaElideAnalyzer implements ArenaElidePolicy {
           if (!this.exprSafeForBorrowInterval(c.target, isMut, activeId, activeName, usageKind, false)) return false;
           const rt = this.exprType(c.target);
           if (rt !== null && isArenaRef(rt)) {
-            // 前提 4（cx03 约束）：set() / get_mut() 是可能别名的写检查点 / 写入口
+            // 前提 4（cx03 约束 + P-38 M4b）：set() / get_mut() 是可能别名的写检查点 / 写入口（含 borrow_mut_slice 创建）
             if ((c.name === "set" || c.name === "get_mut") && this.mutant !== "ignore_alias_write") {
               return false;
             }
-            // 对可写借用，其他指针的 get() / get_opt() 也会查 active_muts
+            // 对可写借用（含 `slice_mut`），其他指针的 get() / get_opt() 会反向查 active_muts / active_slice_muts
             if (isMut && (c.name === "get" || c.name === "get_opt") && this.mutant !== "ignore_alias_write") {
               return false;
             }

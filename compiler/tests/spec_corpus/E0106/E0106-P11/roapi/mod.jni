@@ -3,5 +3,5 @@
 ```jenny_decl
 module api
 
-pub fn id_ro(xs: []i64) -> []i64
+pub fn id_ro(xs: mut []i64) -> mut []i64
 ```

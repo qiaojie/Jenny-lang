@@ -1,5 +1,5 @@
 // case: E0106-P9
-// spec: core/02 §3.5、next/07 §2 第 6 条（台账 D233，Q1 选 A）：var Vec / var [N]T / own Vec / new stack 派生顶层切片可写，断言运行值
+// spec: core/02 §3.5、next/07 §2 第 6 条（P-38 迁移原 D233）：var Vec / var [N]T / own Vec / new stack / borrow(mut) 派生 mut []T 可写，断言运行值
 // expect: -
 // mode: run
 // milestone: M5
@@ -8,27 +8,31 @@ fn from_var_vec() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.push(1)
   v.push(2)
-  var w: []i64 = v.as_slice()
-  w[0] = 9
-  w[1] += 10
+  if true {
+    val w: mut []i64 = v.as_mut_slice()
+    w[0] = 9
+    w[1] += 10
+  }
   return v[0] * 100 + v[1]
 }
 
 fn from_var_arr() -> i64 {
   var a: [3]i64 = [1, 2, 3]
-  var w: []i64 = a.as_slice()
+  val w: mut []i64 = a.as_mut_slice()
   w[1] = 7
   return w[0] + w[1] + w[2]
 }
 
 fn from_own_vec(own v: Vec<i64>) -> i64 {
-  var w: []i64 = v.as_slice()
-  w[0] = 55
+  if true {
+    val w: mut []i64 = v.as_mut_slice()
+    w[0] = 55
+  }
   return v[0]
 }
 
 fn from_new_stack(n: i64) -> i64 {
-  var scratch: []i64 = new stack [n]i64 { fill: 0 }
+  val scratch: mut []i64 = new stack [n]i64 { fill: 0 }
   scratch[0] = 42
   return scratch[0]
 }
@@ -40,8 +44,10 @@ fn from_mut_guard() -> i64 ! HandleError {
   v.push(3)
   val o: handle(own) Buf = new handle Buf { v: own v }
   var g: borrow(mut) Buf = o.get_mut()?
-  var s: []i64 = g.v.as_slice()
-  s[0] = 88
+  if true {
+    val s: mut []i64 = g.v.as_mut_slice()
+    s[0] = 88
+  }
   return g.v[0]
 }
 

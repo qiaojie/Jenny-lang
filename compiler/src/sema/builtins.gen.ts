@@ -595,6 +595,19 @@ export const BUILTIN_TYPES: readonly GenBuiltinType[] = [
   },
   {
     "names": [
+      "mut []T",
+      "MutSlice<T>"
+    ],
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "kind": "type_ctor",
+    "ownership": "View",
+    "layout": "fields: { data: ptr<T>, len_and_tag: usize } (2P)",
+    "specRef": "`core/01 §2`, `core/03`"
+  },
+  {
+    "names": [
       "[N]T",
       "Array<T, const N: isize>"
     ],
@@ -938,7 +951,41 @@ export const BUILTIN_PRECONDITIONS: Readonly<Record<string, GenBuiltinPrecondEnt
     ],
     "ownArgs": []
   },
-  "Slice.swap": {
+  "MutSlice.slice": {
+    "rules": [
+      {
+        "kind": "slice_start_len",
+        "startIndex": 0,
+        "lenIndex": 1,
+        "startParam": "start",
+        "lenParam": "len"
+      }
+    ],
+    "ownArgs": []
+  },
+  "MutSlice.slice_mut": {
+    "rules": [
+      {
+        "kind": "slice_start_len",
+        "startIndex": 0,
+        "lenIndex": 1,
+        "startParam": "start",
+        "lenParam": "len"
+      }
+    ],
+    "ownArgs": []
+  },
+  "MutSlice.split_at_mut": {
+    "rules": [
+      {
+        "kind": "index_le_len",
+        "argIndex": 0,
+        "paramName": "mid"
+      }
+    ],
+    "ownArgs": []
+  },
+  "MutSlice.swap": {
     "rules": [
       {
         "kind": "index_lt_len",
@@ -10125,8 +10172,8 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "params": [
       {
         "name": "dst",
-        "mode": "mut",
-        "ty": "[]u8"
+        "mode": null,
+        "ty": "mut []u8"
       }
     ],
     "retOk": "isize",
@@ -10353,41 +10400,6 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   },
   {
     "host": "[]T",
-    "name": "swap",
-    "status": "`现行`",
-    "stage": 1,
-    "jniFile": "scalars.jni",
-    "typeParams": [
-      "T"
-    ],
-    "typeParamBounds": {},
-    "isAssocFn": false,
-    "recvMode": "mut",
-    "params": [
-      {
-        "name": "i",
-        "mode": null,
-        "ty": "isize"
-      },
-      {
-        "name": "j",
-        "mode": null,
-        "ty": "isize"
-      }
-    ],
-    "retOk": "void",
-    "retErr": null,
-    "retView": null,
-    "contracts": [
-      "requires 0 <= i && i < self.len() && 0 <= j && j < self.len()",
-      "ensures self.len() == old(self.len())"
-    ],
-    "specRef": "`surface/03 §2`, `core/01 §2`",
-    "isTargetAlias": false,
-    "isIter": false
-  },
-  {
-    "host": "[]T",
     "name": "to_string",
     "status": "`现行`",
     "stage": 1,
@@ -10430,6 +10442,327 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
   },
   {
     "host": "[]T",
+    "name": "enumerate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "(isize, T)",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`next/00 §7.2`",
+    "isTargetAlias": false,
+    "isIter": true
+  },
+  {
+    "host": "mut []T",
+    "name": "len",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "isize",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result >= 0"
+    ],
+    "specRef": "`surface/03 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "is_empty",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "bool",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "ensures result == (self.len() == 0)"
+    ],
+    "specRef": "`surface/03 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "as_slice",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "[]T",
+    "retErr": null,
+    "retView": "selfIn",
+    "contracts": [
+      "ensures result.len() == self.len()"
+    ],
+    "specRef": "`surface/03 §2`, `core/01 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "slice",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "start",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "len",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "[]T",
+    "retErr": null,
+    "retView": "selfIn",
+    "contracts": [
+      "requires 0 <= start && 0 <= len && start + len <= self.len()",
+      "ensures result.len() == len"
+    ],
+    "specRef": "`surface/03 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "slice_mut",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "start",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "len",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "mut []T",
+    "retErr": null,
+    "retView": "selfIn",
+    "contracts": [
+      "requires 0 <= start && 0 <= len && start + len <= self.len()",
+      "ensures result.len() == len"
+    ],
+    "specRef": "`surface/03 §2`, `core/01 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "split_at_mut",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "mid",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "(mut []T, mut []T)",
+    "retErr": null,
+    "retView": "selfIn",
+    "contracts": [
+      "requires 0 <= mid && mid <= self.len()",
+      "ensures result.p0.len() == mid && result.p1.len() == self.len() - mid"
+    ],
+    "specRef": "`surface/03 §2`, `core/03 §3.1`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "get",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "T",
+    "retErr": "BoundsError",
+    "retView": null,
+    "contracts": [],
+    "specRef": "`core/01 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "get_opt",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "T?",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`core/01 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "swap",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [
+      {
+        "name": "i",
+        "mode": null,
+        "ty": "isize"
+      },
+      {
+        "name": "j",
+        "mode": null,
+        "ty": "isize"
+      }
+    ],
+    "retOk": "void",
+    "retErr": null,
+    "retView": null,
+    "contracts": [
+      "requires 0 <= i && i < self.len() && 0 <= j && j < self.len()",
+      "ensures self.len() == old(self.len())"
+    ],
+    "specRef": "`surface/03 §2`, `core/01 §2`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "to_string",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "String",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`core/01 §3.1`",
+    "isTargetAlias": false,
+    "isIter": false
+  },
+  {
+    "host": "mut []T",
+    "name": "iterate",
+    "status": "`现行`",
+    "stage": 1,
+    "jniFile": "scalars.jni",
+    "typeParams": [
+      "T"
+    ],
+    "typeParamBounds": {},
+    "isAssocFn": false,
+    "recvMode": null,
+    "params": [],
+    "retOk": "T",
+    "retErr": null,
+    "retView": null,
+    "contracts": [],
+    "specRef": "`next/00 §7.2`",
+    "isTargetAlias": false,
+    "isIter": true
+  },
+  {
+    "host": "mut []T",
     "name": "enumerate",
     "status": "`现行`",
     "stage": 1,
@@ -10647,13 +10980,13 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isAssocFn": false,
     "recvMode": "mut",
     "params": [],
-    "retOk": "[]T",
+    "retOk": "mut []T",
     "retErr": null,
     "retView": "selfPlace",
     "contracts": [
       "ensures result.len() == N"
     ],
-    "specRef": "`core/01 §2`, `core/02 §3.5`",
+    "specRef": "`core/01 §2`, `core/03 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -12644,13 +12977,13 @@ export const BUILTIN_METHODS_RAW: readonly GenBuiltinMethod[] = [
     "isAssocFn": false,
     "recvMode": "mut",
     "params": [],
-    "retOk": "[]T",
+    "retOk": "mut []T",
     "retErr": null,
     "retView": "selfPlace",
     "contracts": [
       "ensures result.len() == self.len()"
     ],
-    "specRef": "`surface/03 §2`, `core/02 §3.5`",
+    "specRef": "`surface/03 §2`, `core/03 §3.1`",
     "isTargetAlias": false,
     "isIter": false
   },
@@ -14542,8 +14875,8 @@ export const FAULT_CODE_NAME_MAP: Readonly<Record<string, string>> = {
 };
 export const FAULT_CODE_VARIANTS: readonly string[] = ["IntegerOverflow","DivideByZero","IndexOutOfBounds","BadLength","ContractViolation","RefcountOverflow","OutOfMemory","StackOverflow","RuntimeBorrowViolation","BorrowCountOverflow","ArenaStaleAccess","HandlePoolDestroying","HandleDestroyWithLiveGuard","FaultDuringTeardown","DomainSealedAccess","GcCycleLeakDetected"];
 
-export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","Array","Nullable","Tuple","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
-export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","ptr","Slice","Array","Nullable","Tuple","HeapBox"]);
+export const PRELUDE_BUILTIN_NAMES: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Ordering","FaultCode","Eq","Ord","Hash","Default","Clone","BoundsError","CastError","AnyError","ErrorValue","ChainedError","Result","DynObject","SignedInt","UnsignedInt","Int","Float","Numeric","ptr","Slice","MutSlice","Array","Nullable","Tuple","HeapBox","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
+export const INTERNAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["ErrorValue","ChainedError","Result","DynObject","ptr","Slice","MutSlice","Array","Nullable","Tuple","HeapBox"]);
 export const NOMINAL_BUILTIN_TYPES: ReadonlySet<string> = new Set(["Ordering","FaultCode","BoundsError","CastError","AnyError","Range","RangeInclusive","StrError","String","Vec","SlotPut","SlotBuf"]);
 export const AUTO_MARKER_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync"]);
 export const BUILTIN_TRAITS: ReadonlySet<string> = new Set(["NonView","Boxable","ArenaStorable","TrivialCopy","SharedValue","UniqueMove","Send","Sync","Eq","Ord","Hash","Default","Clone"]);

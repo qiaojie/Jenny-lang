@@ -183,7 +183,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
         if (t.inner.kind === "TypeName" && t.inner.path.length === 1 && t.inner.path[0] === "str") {
           return { kind: "name", name: ARENA_STR, args: [] };
         }
-        if (t.inner.kind === "TypeSlice") {
+        if (t.inner.kind === "TypeSlice" && !t.inner.mutable) {
           return { kind: "name", name: isMut ? ARENA_MUT_SLICE : ARENA_SLICE, args: [coreType(t.inner.elem, seenAliases) ?? unknown()] };
         }
         return { kind: "name", name: isMut ? ARENA_MUT : ARENA_READ, args: [coreType(t.inner, seenAliases) ?? unknown()] };
@@ -206,7 +206,7 @@ function coreType(t: TypeExpr | null, seenAliases: Set<string> = new Set()): Cor
     case "TypeNullable":
       return { kind: "nullable", inner: coreType(t.inner, seenAliases) ?? unknown() };
     case "TypeSlice":
-      return { kind: "slice", elem: coreType(t.elem, seenAliases) ?? unknown() };
+      return { kind: "slice", ...(t.mutable === true ? { mutable: true } : {}), elem: coreType(t.elem, seenAliases) ?? unknown() };
     case "TypeArray":
       return { kind: "array", elem: coreType(t.elem, seenAliases) ?? unknown() };
     case "TypeTuple":
@@ -238,7 +238,7 @@ function typeNameOf(t: TypeExpr): string | null {
     case "TypeName":
       return nomName(t);
     case "TypeSlice":
-      return "[]T";
+      return t.mutable === true ? "mut []T" : "[]T";
     case "TypeArray":
       return "[N]T";
     case "TypeNullable":
@@ -1295,7 +1295,7 @@ function implTarget(d: ImplDecl): CoreType {
 function implBucket(t: CoreType): string {
   switch (t.kind) {
     case "name": return t.name;
-    case "slice": return "[]T";
+    case "slice": return t.mutable === true ? "mut []T" : "[]T";
     case "array": return "[N]T";
     case "closure": return "fn";
     case "nullable": case "star": return implBucket(t.inner);
@@ -1309,7 +1309,7 @@ function serCore(t: CoreType): string {
     case "name": return t.args.length === 0 ? t.name : `${t.name}<${t.args.map(serCore).join(",")}>`;
     case "star": return `*${serCore(t.inner)}`;
     case "nullable": return `${serCore(t.inner)}?`;
-    case "slice": return `[]${serCore(t.elem)}`;
+    case "slice": return `${t.mutable === true ? "mut " : ""}[]${serCore(t.elem)}`;
     case "array": return `[${t.len ?? "_"}]${serCore(t.elem)}`;
     case "tuple": return `(${t.items.map(serCore).join(",")})`;
     case "closure": return `fn(${t.params.map(serCore).join(",")})->${t.ret !== null ? serCore(t.ret) : "void"}`;

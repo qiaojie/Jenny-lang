@@ -1,0 +1,13 @@
+// case: E0106-N89
+// spec: core/03 §3.1（P-38 / C-M1）：同调将同一独占切片 m 传给两个 mut []i64 形参报 E0106
+// expect: E0106
+// mode: run
+// milestone: M5
+
+fn g(a: mut []i64, b: mut []i64) -> void {
+  a[0] = b[0]
+}
+
+fn bad(m: mut []i64) -> void {
+  g(m, m)
+}

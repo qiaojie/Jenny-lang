@@ -1,0 +1,10 @@
+// H42 成员导入 lib.{head_mut}：返回 mut []i64 独占重借 m，h 存活期读 m 须拒（E0106）
+// expect: E0106
+module case
+import lib.{head_mut}
+
+fn bad(m: mut []i64) -> i64 {
+  val h: mut []i64 = head_mut(m)
+  h[0] = 3
+  return m[0] + h[0]
+}

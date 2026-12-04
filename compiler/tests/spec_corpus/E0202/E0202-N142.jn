@@ -1,0 +1,17 @@
+// case: E0202-N142
+// spec: core/03 §3.1（P-38 控制流壳正交反例）：m 被只读重借 r 冻结期间，经 if 分支臂尾独占重借 m 至 mut []i64 报 E0202
+// expect: E0202
+// mode: run
+// milestone: M5
+
+fn bad(flag: bool) -> i64 {
+  var v: Vec<i64> = Vec.new()
+  v.push(1)
+  var v2: Vec<i64> = Vec.new()
+  v2.push(2)
+  val m: mut []i64 = v.as_mut_slice()
+  val r: []i64 = m
+  val m2: mut []i64 = if flag { m } else { v2.as_mut_slice() }
+  m2[0] = 9
+  return r[0]
+}

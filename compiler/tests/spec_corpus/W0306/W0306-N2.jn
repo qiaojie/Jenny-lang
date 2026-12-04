@@ -1,5 +1,5 @@
 // case: W0306-N2
-// spec: next/04 §6.6（S2.3-1a 多支路覆盖）：arena(mut) []T 调 .get()? / .get_opt() 以及 m = s.get_mut()? 传给只读 []T 形参均报 W0306
+// spec: next/04 §6.6（P-38 迁移原 S2.3-1a 多支路覆盖）：arena(mut) []T 调 .get()? / .get_opt() 以及 m: mut []i32 = s.get_mut()? 传给只读 []i32 形参均报 W0306
 // expect: W0306
 // mode: run
 // milestone: M5
@@ -14,7 +14,7 @@ fn bad(s: arena(mut) []i32) -> isize ! ArenaError {
   if s.get_opt() is some(r2) {
     acc = acc + r2.len()
   }
-  val m: []i32 = s.get_mut()?
+  val m: mut []i32 = s.get_mut()?
   acc = acc + read_slice(m)
   return acc
 }

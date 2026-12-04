@@ -1,0 +1,10 @@
+// H30 new stack 产出 mut []T，可写元素，运行值可区分
+// expect: -
+// run: good=pass
+fn mk(n: isize) -> i64 {
+  val m: mut []i64 = new stack [n]i64 { fill: 2 }
+  m[1] = 9
+  return m[0] + m[1]
+}
+pub fn good() -> i64 { return mk(4) }
+test "h30" { assert(good() == 11) }

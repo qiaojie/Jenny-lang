@@ -331,7 +331,8 @@ export interface TypeArray extends Node {
   readonly elem: TypeExpr;
 }
 export interface TypeSlice extends Node {
-  readonly kind: "TypeSlice"; // []T
+  readonly kind: "TypeSlice"; // []T（只读共享）或 mut []T（独占可变，P-38）
+  readonly mutable?: boolean;
   readonly elem: TypeExpr;
 }
 export interface TypeDyn extends Node {

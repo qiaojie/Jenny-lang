@@ -11,14 +11,18 @@ pub fn good() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.push(10)
   v.push(20)
-  var s: []i64 = v.as_mut_slice()
-  assert(s.has_item(20))
-  s.zero_first(99)
-  assert(v[0] == 99)
-  val tail: []? i64 = s.tail_opt()
-  if tail is some(t) {
-    assert(t.len() == 1 && t[0] == 20)
-    return t[0] + v[0]
+  var tail_val: i64 = 0
+  if true {
+    val s: mut []i64 = v.as_mut_slice()
+    assert(s.has_item(20))
+    s.zero_first(99)
+    assert(s[0] == 99)
+    val tail: []? i64 = s.tail_opt()
+    if tail is some(t) {
+      assert(t.len() == 1 && t[0] == 20)
+      tail_val = t[0]
+    }
   }
-  return 0
+  assert(v[0] == 99)
+  return tail_val + v[0]
 }

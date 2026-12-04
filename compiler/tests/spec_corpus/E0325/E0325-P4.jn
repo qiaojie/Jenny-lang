@@ -1,0 +1,14 @@
+// case: E0325-P4
+// spec: next/04 §4.2、§6.6（P-38 第 0 步核对确认 #2）：一等 mut []T 允许将 s.get_mut()? 直接传给 fn(mut []T) 形参，不再报 E0325
+// expect: -
+// mode: run
+// milestone: M5
+
+fn fill_zero(xs: mut []i64) -> isize {
+  if xs.len() > 0 { xs[0] = 0 }
+  return xs.len()
+}
+
+fn good(s: arena(mut) []i64) -> isize ! ArenaError {
+  return fill_zero(s.get_mut()?)
+}

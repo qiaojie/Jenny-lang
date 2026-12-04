@@ -1,0 +1,6 @@
+// H45 跨模块 struct 字段含 mut []T：依赖包按包单独做所有权检查（基线同口径），从 case 侧不报；lib/mod.jn 直查报 E0203（见报告）
+// expect: -
+module case
+import lib
+
+fn f(s: lib.S) -> i64 { return s.m[0] }

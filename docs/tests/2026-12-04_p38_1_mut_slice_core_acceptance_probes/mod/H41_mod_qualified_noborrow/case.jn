@@ -1,0 +1,14 @@
+// H41 模块限定 lib.second（返回值只借 ys）：写 m 合法，FlowContract 不过度保守
+// expect: -
+module case
+import lib
+
+fn good(m: mut []i64, ys: []i64) -> i64 {
+  var k: []i64 = ys
+  if true {
+    val r: []i64 = m
+    k = lib.second(r, ys)
+  }
+  m[0] = 7
+  return k[0]
+}

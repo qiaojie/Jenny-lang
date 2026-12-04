@@ -1,11 +1,11 @@
 // case: E0106-P13
-// spec: core/02 §3.5（台账 D233 返工 1 / 验收 H13）：E0106-P12 改名对照（闭包只读形参改名 zs），写入合法并更新调用方值
+// spec: core/02 §3.5（P-38 迁移原 D233 验收 H13）：E0106-P12 改名对照（闭包只读形参改名 zs），写入合法并更新调用方值
 // expect: -
 // mode: run
 // milestone: M2
 
-fn h(mut xs: []i64) -> i64 {
-  var l: []i64 = xs
+fn h(xs: mut []i64) -> i64 {
+  val l: mut []i64 = xs
   val f = fn[l](zs: []i64) -> i64 {
     l[0] = 9
     return zs[0]
@@ -18,8 +18,7 @@ fn h(mut xs: []i64) -> i64 {
 test "E0106-P13 renamed closure param control" {
   var v: Vec<i64> = Vec.new()
   v.push(1)
-  var s: []i64 = v.as_slice()
-  val r: i64 = h(mut s)
+  val r: i64 = h(v.as_mut_slice())
   assert(r == 5)
   assert(v[0] == 9)
 }

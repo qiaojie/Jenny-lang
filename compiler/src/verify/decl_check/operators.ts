@@ -3,7 +3,7 @@ import { type CallInst, type Expr, type FnDecl, type Inst, type TypeExpr, type T
 import { type SourceSpan } from "../../frontend/span.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandTypeParamConstraints, type ResolvedTraitBound } from "../../sema/bound_alias.ts";
-import { uniqueMoveType } from "../../sema/predicates.ts";
+import { isExclusiveViewType, uniqueMoveType } from "../../sema/predicates.ts";
 import { operatorOf } from "../../core/operator_attr.ts";
 import { hasBuiltinIeeeCmp, lookupBuiltinOperator } from "../../sema/builtin_index.ts";
 import { E0345, E0515, E0112, E0317 } from "./codes.ts";
@@ -263,6 +263,16 @@ export const instantiateSig = (dc: DeclCheckCtx,
     if (a === undefined || a.kind === "TypeConstArg") continue;
     const aE = expandTypeAlias(dc, a) ?? a;
     if (aE.kind === "TypeName" && !dc.state.ctx.typeParams.has(nomName(aE)) && !knownName(dc, nomName(aE))) continue; // 占位/未知名不校验
+    // P-38 Q10（D370）：全语言所有泛型类型参数隐式携带 ¬IsExclusiveView，显式与隐式推断均拒报 E0515
+    if (isExclusiveViewType(dc.in.predIx, aE) === "yes") {
+      diag(
+        dc,
+        E0515,
+        `\`${label}\` 的泛型实参 \`${showType(dc, aE)}\` 是独占视图，违反泛型形参 \`${typeParams[i]!.name}\` 的隐式 \`¬IsExclusiveView\` 约束（P-38 Q10）；请改用具体签名或函数类型 \`fn(mut []T)\``,
+        span,
+      );
+      continue;
+    }
     const reqSet = candSets.get(typeParams[i]!.name);
     if (reqSet !== undefined && !satisfiesCandidateSet(dc, aE, reqSet, dc.state.ctx.typeParamSets)) {
         diag(dc, E0515, `\`${label}\` 的泛型实参 \`${showType(dc, aE)}\` 不在形参 \`${typeParams[i]!.name}\` 的候选类型集内`, span);

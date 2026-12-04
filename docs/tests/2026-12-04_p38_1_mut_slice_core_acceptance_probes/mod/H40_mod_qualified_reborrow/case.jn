@@ -1,0 +1,14 @@
+// H40 模块限定 lib.first（配对 .jni/.jn，跨模块 FlowContract）：r 死后 k 借 m，写 m 须报 E0202
+// expect: E0202
+module case
+import lib
+
+fn bad(m: mut []i64, ys: []i64) -> i64 {
+  var k: []i64 = ys
+  if true {
+    val r: []i64 = m
+    k = lib.first(r, ys)
+  }
+  m[0] = 7
+  return k[0]
+}

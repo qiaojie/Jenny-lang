@@ -1,0 +1,9 @@
+// case: E0203-N63
+// spec: core/03 §3.1（P-38 Q4=A）：定长数组元素禁放独占视图 mut []T，报 E0203
+// expect: E0203
+// mode: run
+// milestone: M5
+
+fn bad(xs: [2]mut []i64) -> isize {
+  return xs[0].len()
+}

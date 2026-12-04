@@ -34,6 +34,7 @@ import { isDropHook, hostOfImpl } from "../../core/drop_hook.ts";
 import { isStrongGc } from "../../core/gc_type.ts";
 import type { SourceSpan } from "../../frontend/span.ts";
 import type { BoundAliasContext } from "../../sema/bound_alias.ts";
+import { isViewType, needsDropType } from "../../sema/predicates.ts";
 import { nomName } from "../../sema/type_names.ts";
 import { expandAliasWithMap, substTypeParamsStatic } from "../../sema/type_subst.ts";
 import {
@@ -699,7 +700,13 @@ export function lowerModuleRoots(input: RootsLoweringInput): LoweredRootsResult 
         }
 
         case "OwnExpr": {
-          if (e.inner.kind === "IdentExpr") {
+          // D371 审计对齐：纯视图（isView ∧ ¬needsDrop）上的 `own` 属 W0203 空操作不移交；含 gc 字段的视图结构体（needsDrop=yes）照常移交并生成 own_move 死槽清零点
+          const innerTy = resolveExprGcTyInCtx(ctx, e.inner);
+          const isViewNoop =
+            innerTy !== null &&
+            isViewType(input.typeInfo.predIndex, innerTy) === "yes" &&
+            needsDropType(input.typeInfo.predIndex, innerTy) === "no";
+          if (!isViewNoop && e.inner.kind === "IdentExpr") {
             const slot = lookupSlot(e.inner.name);
             if (slot !== null) {
               nullifyPoints.push({ reason: "own_move", name: e.inner.name, target: slot, astNode: e, span: e.span });

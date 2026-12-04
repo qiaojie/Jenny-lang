@@ -1,0 +1,9 @@
+// case: E0340-N9
+// spec: next/00 §3.6、next/01 §4.3（P-38 第 0 步核对补充 #4）：typeid<mut []i64>() 因 IsView 拒绝，报 E0340
+// expect: E0340
+// mode: run
+// milestone: M5
+
+fn bad() -> u64 {
+  return typeid<mut []i64>()
+}

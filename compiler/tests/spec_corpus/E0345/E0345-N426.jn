@@ -1,0 +1,15 @@
+// case: E0345-N426
+// spec: core/01 §1.4（P-38 / AF1）：只读切片 []i64 不可隐式升格为 mut []i64，传给 fn(mut []i64) 报 E0345
+// expect: E0345
+// mode: run
+// milestone: M5
+
+fn take_mut(s: mut []i64) -> void {
+  s[0] = 1
+}
+
+fn bad() -> void {
+  var v: Vec<i64> = Vec.new()
+  v.push(0)
+  take_mut(v.as_slice())
+}

@@ -8,8 +8,8 @@ pub fn bad() -> i64 {
   var v: Vec<i64> = Vec.new()
   v.push(1)
   v.push(2)
-  var s: []i64 = v.as_slice()
   for x in v {
+    val s: mut []i64 = v.as_mut_slice()
     s[0] = x
   }
   return v[0]

@@ -1,0 +1,8 @@
+// H33 闭包捕获 mut []i64 存活期间直接读源 m 须拒（Q05 的 mut []T 对应形）
+// expect: E0106
+fn bad(m: mut []i64) -> i64 {
+  val cb = fn[m]() -> void { m[0] = 1 }
+  val x: i64 = m[0]
+  cb()
+  return x
+}

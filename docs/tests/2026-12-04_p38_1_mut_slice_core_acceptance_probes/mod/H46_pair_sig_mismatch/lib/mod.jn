@@ -1,0 +1,3 @@
+module lib
+
+pub fn fill(m: []i64) -> void { }

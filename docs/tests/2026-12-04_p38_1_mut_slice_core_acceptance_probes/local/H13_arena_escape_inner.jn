@@ -1,0 +1,12 @@
+// H13 E-M1：内层 get_mut()? 经元组/可空壳逃出块须报 E0203
+// expect: E0203
+fn bad(s: arena(mut) []i64) -> i64 ! ArenaError {
+  var base: [2]i64 = [1, 2]
+  var out: []i64 = base.as_slice()
+  if true {
+    val m: mut []i64 = s.get_mut()?
+    val ro: []i64 = m
+    out = ro
+  }
+  return out[0]
+}

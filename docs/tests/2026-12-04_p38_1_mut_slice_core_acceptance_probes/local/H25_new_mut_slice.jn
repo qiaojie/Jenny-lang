@@ -1,0 +1,6 @@
+// H25 new mut []T 须报 E0105
+// expect: E0105
+fn bad() -> i64 {
+  val m = new mut []i64 [1, 2]
+  return 0
+}

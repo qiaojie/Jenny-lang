@@ -1601,7 +1601,7 @@ fn run() -> i64 ! ArenaError {
   val nums: arena(mut) []i64 = a.alloc_slice_fill(3, 4)
   var sum_m: i64 = 0
   if true {
-    var m: []i64 = nums.get_mut()?
+    var m: mut []i64 = nums.get_mut()?
     m[1] = 20
     inc_i64(mut m[2])
     sum_m = m[0] + m[1] + m[2]
@@ -1699,6 +1699,42 @@ fn run() -> isize {
   val a: BumpArena = BumpArena.new(64)
   val s: arena(mut) []i64 = a.alloc_slice_fill(-1, 0)
   return s.len()
+}
+`,
+  },
+  {
+    id: "e2e_p38_slice_get_then_get_mut_borrowed",
+    group: "D",
+    entry: "run",
+    expectOff: { outcomeKind: "err", errorVariant: "ArenaError.Borrowed" },
+    source: `
+fn f(s1: arena(mut) []i64, s2: arena(mut) []i64) -> i64 ! ArenaError {
+  val r: []i64 = s1.get()?
+  val m: mut []i64 = s2.get_mut()?
+  return m[0] + r[0]
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(128)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(3, 5)
+  return f(s, s)
+}
+`,
+  },
+  {
+    id: "e2e_p38_slice_get_mut_then_get_borrowed",
+    group: "D",
+    entry: "run",
+    expectOff: { outcomeKind: "err", errorVariant: "ArenaError.Borrowed" },
+    source: `
+fn f(s1: arena(mut) []i64, s2: arena(mut) []i64) -> i64 ! ArenaError {
+  val m: mut []i64 = s1.get_mut()?
+  val r: []i64 = s2.get()?
+  return m[0] + r[0]
+}
+fn run() -> i64 ! ArenaError {
+  val a: BumpArena = BumpArena.new(128)
+  val s: arena(mut) []i64 = a.alloc_slice_fill(3, 5)
+  return f(s, s)
 }
 `,
   },
