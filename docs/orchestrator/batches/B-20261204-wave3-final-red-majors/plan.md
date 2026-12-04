@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 主控预检（进度 4/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
+| T-20261204-wave3-final-red-majors | Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378 | — | agy-code → claude-acceptance | 实施中 | 待验收 | 独立验收与对齐基准（进度 5/7） | orch/T-20261204-wave3-final-red-majors | [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [流水](runs/T-20261204-wave3-final-red-majors.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -21,7 +21,7 @@
 
 | 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| P01 | T-20261204-wave3-final-red-majors | 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im：任务 T-20261204-wave3 | 低 | 待处理 | [issues/T-20261204-wave3-final-red-majors.md](issues/T-20261204-wave3-final-red-majors.md) | — |
+| P01 | T-20261204-wave3-final-red-majors | 完成 T-20261204-wave3-final-red-majors 第 0 步设计卡、全仓 8,050 文件 im：任务 T-20261204-wave3 | 低 | 已处理 | [issues/T-20261204-wave3-final-red-majors.md](issues/T-20261204-wave3-final-red-majors.md) | — |
 <!-- ORCH:END:issues_index -->
 
 ### 3. 人工决策记录
@@ -87,6 +87,12 @@
 - **做了什么**：本单已全部完成并通过提交态全量门禁与预检（实现提交 d73ba929，文档/台账/种子/探针提交 f8fc296f），8 项缺陷（D372～D379，含第 0 步按 SOP §4.3 连带修复的 🔴 Major D379）均为根本解决，零新增临时措施。regress.ts 46/46、--catalog 314/314、impact_scan 8050 文件 0 预测外变化、3 档 3000 次新种子 fuzz（643230000/643230001/643230002）与历史种子 180747009 均 0 健全性缺陷 / 0 审计缺陷 / 0 R5b、12 组撤回变异（M1/M1b 三分支+exec/M2/M3a/M3b/M4/M5/M6/M7）全红、preflight.ts 8/8 全过。现状态为“🔎 自检通过，待独立验收”，可转入 claude-acceptance 独立验收。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 51m46s · 测试耗时 0s · Token 654.2k（in 523.6k / out 130.6k / think 39.4k / cache 18.05M） · 3 轮
 - **相关产出**：提交 `f8fc296f` · [docs/log/tasks/T-20261204-wave3-final-red-majors.md](../../../log/tasks/T-20261204-wave3-final-red-majors.md) · [docs/handoff/T-20261204-wave3-final-red-majors.md](../../../handoff/T-20261204-wave3-final-red-majors.md)
+
+#### 步骤 6：主控预检与全量回归（2026-12-04 19:46:21 +09:00）
+
+- **做了什么**：主控预检与全量 regress 全部通过（46/46），已推送工作分支 orch/T-20261204-wave3-final-red-majors。
+- **执行信息**：orchestrator · Agent 耗时 0s · 测试耗时 4m26s
+- **相关产出**：提交 `b59d9e26`
 <!-- ORCH:END:human_log -->
 
 ### 附 3. 最终结果与需你留意的事
@@ -94,8 +100,8 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261204-wave3-final-red-majors · Wave 3 出口前最后 5 条 🔴 Major（D372～D376）全清零 + 同区近邻 D377/D378
 
-- **结论**：进行中（当前阶段：主控预检）。
-- **总耗时拆解**：总 1h17m（Agent 1h17m + 测试 0s）
+- **结论**：进行中（当前阶段：独立验收与对齐基准）。
+- **总耗时拆解**：总 1h21m（Agent 1h17m + 测试 4m26s）
 - **累计 Token 与费用**：agy 1.20M · claude 2.99M ($2.16)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261204-wave3-final-red-majors.md) · [交接单](../../../handoff/T-20261204-wave3-final-red-majors.md) · [详细流水](runs/T-20261204-wave3-final-red-majors.md)
 - **需你留意的任务事项（共 4 项）**：
