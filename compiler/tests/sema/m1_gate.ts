@@ -6,7 +6,6 @@
 // ============================================================================
 
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -418,23 +417,7 @@ test("seed_10 配对后 jenny check 零诊断", () => {
   assert.deepEqual(failures, [], failures.join("\n"));
   console.log(`  seed_10 准出：20 文件 / ${segments} 段，配对诊断 0，未配对 E0108 ${unpairedE0108}`);
   assert.ok(unpairedE0108 > 0, "未配对 .jn 的 E0108 计数必须非零，证明计数器真的在数");
-
-  const runFailures: string[] = [];
-  for (const file of files) {
-    let out = "";
-    try {
-      out = execFileSync(process.execPath, [join(compilerDir, "src", "jenny.ts"), "check", file], {
-        cwd: compilerDir,
-        encoding: "utf8",
-      });
-    } catch (e) {
-      const err = e as { status?: number; stdout?: string; stderr?: string };
-      runFailures.push(`${file} 退出 ${err.status ?? "?"}\n${err.stdout ?? ""}\n${err.stderr ?? ""}`);
-      continue;
-    }
-    if (!out.includes("零诊断通过")) runFailures.push(`${file} 没有零诊断通过：\n${out}`);
-  }
-  assert.deepEqual(runFailures, [], runFailures.join("\n\n"));
+  // 端到端 CLI `jenny check` 20 文件由 E13（regress seed_10）独立守卫，此处不再重复冷启动 20 次子进程
 });
 
 console.log(`\n${passed} passed`);

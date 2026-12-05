@@ -1007,6 +1007,8 @@ export interface TaskRunState {
   lastPreflightFormal?: PreflightFormalSummary;
   /** PREFLIGHT 全量 regress 的分项结果连同实测提交（T-20261130-regress-speedup）；ACCEPTING 同一棵树时复用，只补跑 E16x 交叉校验 */
   lastPreflightRegress?: PreflightRegressSummary;
+  /** PREFLIGHT 第 6 项 impact_scan 摘要（T-20261205-regress-efficiency-batch1）；ACCEPTING 同提交且 mergeBase 未变时直接复用 */
+  lastPreflightImpact?: PreflightImpactSummary;
   startedAt?: string;
   updatedAt: string;
 }
@@ -1052,6 +1054,30 @@ export function isPreflightRegressSummary(v: unknown): v is PreflightRegressSumm
     const x = s as Record<string, unknown> | null;
     return x !== null && typeof x === "object" && typeof x["id"] === "string" && typeof x["name"] === "string" && x["ok"] === true && typeof x["detail"] === "string";
   });
+}
+
+export interface PreflightImpactSummary {
+  /** preflight --json 报告的 head（40 位提交号） */
+  headCommit: string;
+  /** preflight --json 报告的 mergeBase（40 位提交号） */
+  mergeBase: string;
+  /** 可比文件数 */
+  compared: number;
+  /** 预测外变化列表（仅空数组才允许缓存复用） */
+  unexpected: string[];
+  /** 预测来源说明 */
+  predictSource: string;
+}
+
+export function isPreflightImpactSummary(v: unknown): v is PreflightImpactSummary {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return false;
+  const o = v as Record<string, unknown>;
+  if (typeof o["headCommit"] !== "string" || !/^[0-9a-f]{40}$/.test(o["headCommit"])) return false;
+  if (typeof o["mergeBase"] !== "string" || !/^[0-9a-f]{40}$/.test(o["mergeBase"])) return false;
+  if (typeof o["compared"] !== "number" || !Number.isInteger(o["compared"]) || o["compared"] < 0) return false;
+  if (!Array.isArray(o["unexpected"]) || !o["unexpected"].every((x: unknown) => typeof x === "string")) return false;
+  if (typeof o["predictSource"] !== "string") return false;
+  return true;
 }
 
 export function isPreflightFormalSummary(v: unknown): v is PreflightFormalSummary {

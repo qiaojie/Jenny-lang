@@ -146,14 +146,14 @@ const sites = {
 };
 const site = (unit: string, e: { span: { startLine: number; startCol: number } }): string => `${unit}:${e.span.startLine}:${e.span.startCol}`;
 
-// 钩子：每个单元内收集，单元结束后结算
-let curWrites = new Map<Expr, string[]>();
+// 钩子：每个单元内收集原始 TypeExpr 引用，单元结束后仅对多次写入的节点惰性序列化比较
+let curWrites = new Map<Expr, (TypeExpr | null)[]>();
 let curDecl = new Map<Expr, TypeExpr | null>();
 tyWriteAudit.cb = (e, prev, next) => {
   stats.writes.total! += 1;
-  const ks = curWrites.get(e) ?? [];
-  ks.push(next === null ? "∅" : keyOf(next));
-  curWrites.set(e, ks);
+  const arr = curWrites.get(e);
+  if (arr === undefined) curWrites.set(e, [next]);
+  else arr.push(next);
   void prev;
 };
 // S5c-4：gen 不再自行推导类型（只读 ty），不再比较
@@ -162,7 +162,7 @@ function isExprKind(k: unknown): k is string {
   return typeof k === "string" && k.endsWith("Expr");
 }
 
-function auditUnit(u: Unit): void {
+function auditUnit(u: Unit, gateOnly: boolean): void {
   curWrites = new Map();
   curDecl = new Map();
   stats.units.total! += 1;
@@ -174,8 +174,11 @@ function auditUnit(u: Unit): void {
     return;
   }
   // 写入冲突对全部单元都计（不论接受与否）：同一节点多次求值，非空结果互不相同为“冲突”，
-  // 有的求值推不出（null）、有的推得出为“时有时无”（附录 R 问题 2 的 8 个节点属于后一类）
-  for (const [e, ks] of curWrites) {
+  // 有的求值推不出（null）、有的推得出为“时有时无”（附录 R 问题 2 的 8 个节点属于后一类）。
+  // 只写过 1 次的节点既不可能有多个非空结果，也不可能同时含 ∅ 与非空结果，直接跳过序列化。
+  for (const [e, vals] of curWrites) {
+    if (vals.length <= 1) continue;
+    const ks = vals.map((t) => (t === null ? "∅" : keyOf(t)));
     const nonNull = new Set(ks.filter((k) => k !== "∅"));
     if (nonNull.size > 1) {
       stats.writes.conflict! += 1;
@@ -186,6 +189,8 @@ function auditUnit(u: Unit): void {
       if (sites.flip.length < 400) sites.flip.push(`${site(u.id, e)} ${e.kind} ×${ks.length} 时有时无`);
     }
   }
+  // --gate 模式只判写入冲突，跳过后续不输出的 generateJs / 覆盖率 walk
+  if (gateOnly) return;
   if (r.verdict !== "accepted") return;
   stats.units.accepted! += 1;
   try {
@@ -313,12 +318,13 @@ const sets: [string, Unit[]][] = [
   ["网格 v2", gridDir !== null && existsSync(gridDir) ? caseUnits(gridDir, "grid") : []],
 ];
 
+const gateOnly = argv.includes("--gate");
 const perSet: string[] = [];
 for (const [name, units] of sets) {
   const before = { ...stats.units };
   const missBefore = Object.values(stats.exprMissing).reduce((a, b) => a + b, 0) + Object.values(stats.opaqueTy).reduce((a, b) => a + b, 0);
   const typedBefore = Object.values(stats.exprTyped).reduce((a, b) => a + b, 0);
-  for (const u of units) auditUnit(u);
+  for (const u of units) auditUnit(u, gateOnly);
   const miss = Object.values(stats.exprMissing).reduce((a, b) => a + b, 0) + Object.values(stats.opaqueTy).reduce((a, b) => a + b, 0) - missBefore;
   const typed = Object.values(stats.exprTyped).reduce((a, b) => a + b, 0) - typedBefore;
   perSet.push(`| ${name} | ${(stats.units.total ?? 0) - (before.total ?? 0)} | ${(stats.units.accepted ?? 0) - (before.accepted ?? 0)} | ${typed} | ${miss} | ${typed + miss === 0 ? "—" : `${((100 * typed) / (typed + miss)).toFixed(1)}%`} |`);

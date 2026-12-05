@@ -20,7 +20,7 @@ import { checkStdDesignChange, checkStdFactoryTaskScope } from "./accept_rules.t
 import { formatBlindTestFailureSummary, mergeAiJsonDiagnostics, validateBlueprintFile } from "./context_packer.ts";
 import { formatDurationMs } from "./plan_sync.ts";
 import { readTaskAttempts, summarizeCoderMetrics, type CoderMetricsSummary } from "./std_telemetry.ts";
-import { isFormalItemState, isPreflightFormalSummary, type FormalItemState, type PreflightFormalSummary, type PreflightRegressSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
+import { isFormalItemState, isPreflightFormalSummary, isPreflightImpactSummary, type FormalItemState, type PreflightFormalSummary, type PreflightImpactSummary, type PreflightRegressSummary, type TaskSpec, type WorkerRunner } from "./types.ts";
 
 export const BOT_IDENT = ["-c", "user.name=Jenny Orchestrator", "-c", "user.email=orchestrator@jenny.invalid"] as const;
 
@@ -171,6 +171,21 @@ const regressSummary = (out: string): { ok: boolean; text: string } => {
 // PREFLIGHT
 // ---------------------------------------------------------------------------
 
+/** 改动触及这些敏感入口时，单次验收仍跑完整 3115 条 --with-cli；其余常规单走 --fast（顺序 + 1 随机 + CLI 壳抽检） */
+const E16X_FULL_CLI_TRIGGERS: readonly string[] = [
+  "compiler/src/jenny.ts",
+  "compiler/src/check_file.ts",
+  "compiler/src/state_reset.ts",
+  "compiler/tools/spec_corpus.ts",
+  "compiler/tools/regress.ts",
+  "compiler/tools/state_scan.ts",
+  "compiler/tools/state_guard.ts",
+];
+
+export function needsFullCliCrossCheck(changedFiles: readonly string[]): boolean {
+  return changedFiles.some((f) => E16X_FULL_CLI_TRIGGERS.includes(f));
+}
+
 export interface PreflightGateResult {
   /** pass 全过；impact2 退出码 2（impact_scan 超出预测，直接进决策门）；fail 机械失败（可带日志回实施方重试） */
   outcome: "pass" | "impact2" | "fail";
@@ -181,6 +196,8 @@ export interface PreflightGateResult {
   tail: string;
   /** preflight 第 9 项 formal_check 摘要（连同报告 head）；报告缺失或字段不符时没有 */
   formal?: PreflightFormalSummary;
+  /** preflight 第 6 项 impact_scan 摘要（仅 pass 且 0 预测外变化时才落盘）；供 ACCEPTING 同提交复用 */
+  impact?: PreflightImpactSummary;
   /** 全量 regress 全绿时的分项结果与实测 HEAD，供 ACCEPTING 同一棵树复用 */
   regressCache?: PreflightRegressSummary;
   /** 按批次开关 skip_regress 跳过了全量 regress */
@@ -189,6 +206,25 @@ export interface PreflightGateResult {
   regressReusedFrom?: string;
   /** skip_regress 打开但改动触及回归输入、开关失效时的说明 */
   regressSwitchVoid?: string;
+}
+
+/** 读 preflight --json 报告的第 6 项 impact_scan 摘要；仅第 6 项 pass 且 unexpected 为空、head/mergeBase 均为 40 位哈希时返回摘要（失败关闭） */
+export function readPreflightImpact(report: unknown): PreflightImpactSummary | null {
+  if (typeof report !== "object" || report === null || Array.isArray(report)) return null;
+  const r = report as Record<string, unknown>;
+  const checks = r["checks"];
+  if (!Array.isArray(checks)) return null;
+  const c6 = (checks as unknown[]).find((x) => typeof x === "object" && x !== null && (x as Record<string, unknown>)["id"] === 6) as Record<string, unknown> | undefined;
+  if (c6 === undefined || c6["status"] !== "pass") return null;
+  const imp = r["impact"];
+  if (typeof imp !== "object" || imp === null || Array.isArray(imp)) return null;
+  const io = imp as Record<string, unknown>;
+  const lines = Array.isArray(c6["lines"]) ? (c6["lines"] as unknown[]).filter((s): s is string => typeof s === "string") : [];
+  const srcLine = lines.find((l) => l.startsWith("预测清单来自 ") || l.startsWith("未提供预测清单"));
+  const predictSource = srcLine === undefined ? "PREFLIGHT 实测" : srcLine.startsWith("预测清单来自 ") ? srcLine.slice("预测清单来自 ".length) : "无预测清单（按全空比对）";
+  const cand = { headCommit: r["head"], mergeBase: r["mergeBase"], compared: io["compared"], unexpected: io["unexpected"], predictSource };
+  if (!isPreflightImpactSummary(cand) || cand.unexpected.length > 0) return null;
+  return { headCommit: cand.headCommit, mergeBase: cand.mergeBase, compared: cand.compared, unexpected: [...cand.unexpected], predictSource: cand.predictSource };
 }
 
 /** 读 preflight --json 报告的顶层 head 与 formal（第 9 项摘要）；任何缺失或类型不符都返回 null */
@@ -234,13 +270,15 @@ export async function runPreflightGate(env0: GateEnv, o: { worktree: string; tas
     if (items !== "") env.log?.("↳ preflight 分项耗时：" + items);
     const formal = readPreflightFormal(pfReport);
     const fm = formal === null ? {} : { formal };
+    const impact = pf.code === 0 ? readPreflightImpact(pfReport) : null;
+    const im = impact === null ? {} : { impact };
     if (pf.code === 2) return { outcome: "impact2", preflightCode: 2, tail: tail(pfOut, 60), ...fm, ...voidNote };
     if (pf.code !== 0) return { outcome: "fail", preflightCode: pf.code, tail: tail(pfOut, 60), ...fm, ...voidNote };
     if (sw.skip) {
       env.log?.("⏭ regress：按批次开关 skip_regress 跳过（改动 " + changedCount + " 个文件都不在回归输入范围）");
       const cat0 = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
-      if (cat0.code !== 0) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat0.stdout + "\n" + cat0.stderr, 30), ...fm };
-      return { outcome: "pass", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: true, tail: "", regressSkipped: true, ...fm };
+      if (cat0.code !== 0) return { outcome: "fail", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat0.stdout + "\n" + cat0.stderr, 30), ...fm, ...im };
+      return { outcome: "pass", preflightCode: 0, regress: "跳过（skip_regress）", catalogOk: true, tail: "", regressSkipped: true, ...fm, ...im };
     }
     // 上一轮全绿的 42 项能否沿用：那棵树与当前树之间只差回归中性路径（返工只改文档、对齐基准只带来文档）
     const prev = o.previousRegress;
@@ -252,21 +290,21 @@ export async function runPreflightGate(env0: GateEnv, o: { worktree: string; tas
         env.log?.("♻ regress：复用 " + short + " 的全绿结果（其后改动 " + ru.files.length + " 个文件都不在回归输入范围）");
         const catR = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
         const text = prev.summary + "（复用 " + short + "）";
-        if (catR.code !== 0) return { outcome: "fail", preflightCode: 0, regress: text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(catR.stdout + "\n" + catR.stderr, 30), ...fm, ...voidNote };
-        return { outcome: "pass", preflightCode: 0, regress: text, catalogOk: true, tail: "", regressReusedFrom: prev.headCommit, regressCache: { headCommit: prev.headCommit, summary: prev.summary, suites: prev.suites.map((s) => ({ ...s })) }, ...fm, ...voidNote };
+        if (catR.code !== 0) return { outcome: "fail", preflightCode: 0, regress: text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(catR.stdout + "\n" + catR.stderr, 30), ...fm, ...im, ...voidNote };
+        return { outcome: "pass", preflightCode: 0, regress: text, catalogOk: true, tail: "", regressReusedFrom: prev.headCommit, regressCache: { headCommit: prev.headCommit, summary: prev.summary, suites: prev.suites.map((s) => ({ ...s })) }, ...fm, ...im, ...voidNote };
       }
     }
     const rg = await timedCmd(env, "regress", join(o.worktree, "compiler"), "node tools/regress.ts", t);
     const slow = slowestRegressSuites(rg.stdout);
     if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
     const rs = regressSummary(rg.stdout);
-    if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm, ...voidNote };
+    if (rg.code !== 0 || !rs.ok) return { outcome: "fail", preflightCode: 0, regress: rs.text, tail: "regress 未全绿（退出码 " + rg.code + "）：\n" + tail(rg.stdout + "\n" + rg.stderr, 50), ...fm, ...im, ...voidNote };
     const cat = await timedCmd(env, "regress --catalog", join(o.worktree, "compiler"), "node tools/regress.ts --catalog", t);
-    if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30), ...fm, ...voidNote };
+    if (cat.code !== 0) return { outcome: "fail", preflightCode: 0, regress: rs.text, catalogOk: false, tail: "regress --catalog 不一致：\n" + tail(cat.stdout + "\n" + cat.stderr, 30), ...fm, ...im, ...voidNote };
     const head = git(o.worktree, ["rev-parse", "HEAD"]).out.trim();
     const suites = parseRegressSuites(rg.stdout);
     const rc = /^[0-9a-f]{40}$/.test(head) && suites.length > 0 && suites.every((s) => s.ok) ? { regressCache: { headCommit: head, summary: rs.text, suites } } : {};
-    return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "", ...fm, ...rc, ...voidNote };
+    return { outcome: "pass", preflightCode: 0, regress: rs.text, catalogOk: true, tail: "", ...fm, ...im, ...rc, ...voidNote };
   } finally {
     rmSync(join(report, ".."), { recursive: true, force: true });
     if (env.timings.length > 0) env.log?.("分步耗时：" + renderTimings(env.timings));
@@ -568,7 +606,7 @@ function gitCommonDir(repoRoot: string): string {
 
 export async function computeAcceptanceFacts(
   env0: GateEnv,
-  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary; preflightRegress?: PreflightRegressSummary; skipRegress?: boolean },
+  o: { worktree: string; task: TaskSpec; baseRef: string; tip: string; timeoutSec?: number; allocateSeed: () => number; preflightFormal?: PreflightFormalSummary; preflightRegress?: PreflightRegressSummary; preflightImpact?: PreflightImpactSummary; skipRegress?: boolean },
 ): Promise<AcceptanceFacts> {
   const env = withTimings(env0);
   const t = o.timeoutSec ?? 1800;
@@ -590,26 +628,30 @@ export async function computeAcceptanceFacts(
     //   复用那 42 项分项结果，只补跑 --full 独有的 E16x 交叉校验（T-20261130-regress-speedup）
     const pr = o.preflightRegress;
     const sw = regressSkipDecision(o.skipRegress === true, changed);
+    // 常规单次验收降频为 --fast（顺序 + 1 随机 + CLI 壳抽检，2026-12-02 拍板）；触及敏感入口时自动升级全量 --with-cli
+    const fullCli = needsFullCliCrossCheck(changed);
+    const xModeFlag = fullCli ? "--with-cli" : "--fast";
+    const xLabel = fullCli ? "--full --with-cli" : "--full --fast";
     if (o.skipRegress === true && !sw.skip) {
       const msg = regressSwitchVoidText(sw.blocking.length > 0 ? sw.blocking : ["（改动为空）"]);
       env.log?.("⚠ " + msg);
       notes.push(msg);
     }
     if (sw.skip) {
-      env.log?.("⏭ regress --full --with-cli：按批次开关 skip_regress 跳过（改动 " + changed.length + " 个文件都不在回归输入范围）");
-      facts.regressFull = { code: 0, summary: "（批次开关 skip_regress：改动 " + changed.length + " 个文件都不在回归输入范围，主控未跑 42 项与 E16x）", suites: [], skipped: true };
+      env.log?.("⏭ regress（" + xLabel + "）：按批次开关 skip_regress 跳过（改动 " + changed.length + " 个文件都不在回归输入范围）");
+      facts.regressFull = { code: 0, summary: "（批次开关 skip_regress：改动 " + changed.length + " 个文件都不在回归输入范围，主控未跑全量回归与 E16x）", suites: [], skipped: true };
     } else if (pr !== undefined && pr.suites.length > 0 && pr.suites.every((s) => s.ok) && regressReusable(o.worktree, pr.headCommit, o.tip).ok) {
-      const x = await timedCmd(env, "E16x 交叉校验（--full --with-cli）", compilerDir, "node tools/spec_corpus.ts --cross-check --with-cli", t);
+      const x = await timedCmd(env, "E16x 交叉校验（" + xLabel + "）", compilerDir, "node tools/spec_corpus.ts --cross-check " + xModeFlag, t);
       const last = (x.stdout.trim().split("\n").pop() ?? "").trim();
-      const e16x = { id: "E16x", name: "语料交叉校验（--full --with-cli）", ok: x.code === 0, detail: last };
+      const e16x = { id: "E16x", name: "语料交叉校验（" + xLabel + "）", ok: x.code === 0, detail: last };
       facts.regressFull = {
         code: x.code === 0 ? 0 : 1,
-        summary: pr.summary + "（42 项复用 PREFLIGHT 在 " + pr.headCommit.slice(0, 8) + " 上的实测；E16x 本次实跑" + (x.code === 0 ? "通过" : "未通过（退出码 " + x.code + "）") + "）",
+        summary: pr.summary + "（全量复用 PREFLIGHT 在 " + pr.headCommit.slice(0, 8) + " 上的实测；E16x " + xModeFlag + " 本次实跑" + (x.code === 0 ? "通过" : "未通过（退出码 " + x.code + "）") + "）",
         suites: [...pr.suites, e16x],
         reusedFrom: pr.headCommit,
       };
     } else {
-      const rg = await timedCmd(env, "regress --full --with-cli", compilerDir, "node tools/regress.ts --full --with-cli", t);
+      const rg = await timedCmd(env, "regress " + xLabel, compilerDir, "node tools/regress.ts " + xLabel, t);
       const slow = slowestRegressSuites(rg.stdout);
       if (slow !== "") env.log?.("↳ regress 最慢 5 项：" + slow);
       const suites = parseRegressSuites(rg.stdout);
@@ -636,27 +678,36 @@ export async function computeAcceptanceFacts(
       if (c.code !== 0 || sum === undefined) notes.push("patch_census 未给出“合计”行（退出码 " + c.code + "）：" + tail(c.stdout + c.stderr, 4));
     }
     if (touchesImpact || pm !== null) {
-      const jsonDir = mkdtempSync(join(tmpdir(), "jenny_orch_impact_"));
-      try {
-        const out = join(jsonDir, "impact.json");
-        // 参数顺序：前者是基准树根，后者是当前树根
-        const cacheArgs = impactBaseCacheArgs(env.repoRoot, mb).map(shq).join(" ");
-        const r = await timedCmd(env, "impact_scan", exportDir, "node compiler/tools/impact_scan.ts " + shq(baseDir) + " " + shq(exportDir) + " --report-only --json " + shq(out) + (cacheArgs === "" ? "" : " " + cacheArgs), t);
-        facts.impact = { ran: true, code: r.code, unexpected: [] };
-        if (r.code !== 0 || !existsSync(out)) notes.push("impact_scan 自身失败（退出码 " + r.code + "）：" + tail(r.stdout + r.stderr, 4));
-        else {
-          let predict: Predict = { expected_new_reject: [], expected_new_accept: [], expected_other_change: [] };
-          if (pm !== null) { try { predict = parsePredict(pm[1]!, "任务日志的 impact-predict 代码块"); facts.impact.predictSource = "任务日志 impact-predict 代码块"; } catch (e) { notes.push(String((e as Error).message)); } }
-          else facts.impact.predictSource = "无预测清单（按全空比对）";
-          const res = (JSON.parse(readFileSync(out, "utf8")) as { results: { file: string; cat: string }[] }).results;
-          const key: Record<string, keyof Predict> = { newReject: "expected_new_reject", newAccept: "expected_new_accept", otherChange: "expected_other_change" };
-          facts.impact.compared = res.length;
-          for (const e of res) {
-            const k = key[e.cat];
-            if (k !== undefined && !predict[k].includes(e.file)) facts.impact.unexpected.push("[" + e.cat + "] " + e.file);
+      const pfi = o.preflightImpact;
+      if (pfi !== undefined && pfi.mergeBase === mb && pfi.unexpected.length === 0 && formalCacheUsable(o.worktree, pfi.headCommit, o.tip)) {
+        env.log?.("♻ impact_scan：复用 PREFLIGHT 在 " + pfi.headCommit.slice(0, 8) + " 的实测（merge-base 未变，可比 " + pfi.compared + " 个文件，预测外 0 处）");
+        facts.impact = {
+          ran: true, code: 0, compared: pfi.compared, unexpected: [],
+          predictSource: pfi.predictSource + "（复用 PREFLIGHT " + pfi.headCommit.slice(0, 8) + " 实测）",
+        };
+      } else {
+        const jsonDir = mkdtempSync(join(tmpdir(), "jenny_orch_impact_"));
+        try {
+          const out = join(jsonDir, "impact.json");
+          // 参数顺序：前者是基准树根，后者是当前树根
+          const cacheArgs = impactBaseCacheArgs(env.repoRoot, mb).map(shq).join(" ");
+          const r = await timedCmd(env, "impact_scan", exportDir, "node compiler/tools/impact_scan.ts " + shq(baseDir) + " " + shq(exportDir) + " --report-only --json " + shq(out) + (cacheArgs === "" ? "" : " " + cacheArgs), t);
+          facts.impact = { ran: true, code: r.code, unexpected: [] };
+          if (r.code !== 0 || !existsSync(out)) notes.push("impact_scan 自身失败（退出码 " + r.code + "）：" + tail(r.stdout + r.stderr, 4));
+          else {
+            let predict: Predict = { expected_new_reject: [], expected_new_accept: [], expected_other_change: [] };
+            if (pm !== null) { try { predict = parsePredict(pm[1]!, "任务日志的 impact-predict 代码块"); facts.impact.predictSource = "任务日志 impact-predict 代码块"; } catch (e) { notes.push(String((e as Error).message)); } }
+            else facts.impact.predictSource = "无预测清单（按全空比对）";
+            const res = (JSON.parse(readFileSync(out, "utf8")) as { results: { file: string; cat: string }[] }).results;
+            const key: Record<string, keyof Predict> = { newReject: "expected_new_reject", newAccept: "expected_new_accept", otherChange: "expected_other_change" };
+            facts.impact.compared = res.length;
+            for (const e of res) {
+              const k = key[e.cat];
+              if (k !== undefined && !predict[k].includes(e.file)) facts.impact.unexpected.push("[" + e.cat + "] " + e.file);
+            }
           }
-        }
-      } finally { rmSync(jsonDir, { recursive: true, force: true }); }
+        } finally { rmSync(jsonDir, { recursive: true, force: true }); }
+      }
     }
     // 3 新种子 fuzz（改动触及检查器 / 运行时 / 库）
     if (changed.some((f) => FUZZ_DIRS.some((d) => f.startsWith(d)))) {

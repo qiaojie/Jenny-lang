@@ -50,7 +50,7 @@ import { availableParallelism } from "node:os";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkFile, loadFile, siblingPath } from "../src/check_file.ts";
+import { checkFile, loadFile, siblingPath, type FrontendResult } from "../src/check_file.ts";
 import { collectDecls, dependencyInputs, drive, load, type TestOutcome } from "../src/backend/js/run.ts";
 import { unitOutcome } from "../src/backend/js/corpus.ts";
 
@@ -296,12 +296,13 @@ interface CliJson {
 interface Probe {
   readonly codes: readonly string[];
   readonly exit: number;
+  readonly result?: FrontendResult;
 }
 
 /** 进程内检查（与 jenny check 同一内核 check_file.ts）：取段诊断、配对诊断与
  *  围栏诊断（记为 E0105）的短码 + 等价退出码（errors > 0）。单条抛异常记为该条
  *  实际码 `<内部异常：…>`，沿用 `<CLI 输出无法解析>` 的判定路径，整轮继续。 */
-function probe(c: Case): Probe {
+function probe(c: Case, keepResult = false): Probe {
   try {
     // 语料路径按 compilerDir 解析——进程内没有 spawnSync cwd 兜底
     const r = checkFile(join(compilerDir, c.file), c.vnext);
@@ -309,14 +310,10 @@ function probe(c: Case): Probe {
     if (r.current.fenceDiags.length > 0) codes.push("E0105");
     for (const s of r.current.segs) for (const d of s.diagnostics) if (d.code !== null) codes.push(short(d.code));
     for (const p of r.paired) if (p.diag.code !== null) codes.push(short(p.diag.code));
-    return { codes: [...new Set(codes)], exit: r.errors > 0 ? 1 : 0 };
+    return keepResult ? { codes: [...new Set(codes)], exit: r.errors > 0 ? 1 : 0, result: r } : { codes: [...new Set(codes)], exit: r.errors > 0 ? 1 : 0 };
   } catch (e) {
     return { codes: [`<内部异常：${((e as Error).message ?? `${e}`).split("\n")[0] ?? ""}>`], exit: 1 };
   }
-}
-
-function codesOf(c: Case): string[] {
-  return [...probe(c).codes];
 }
 
 // ---------------------------------------------------------------------------
@@ -332,11 +329,11 @@ interface ExecVerdict {
   readonly detail: string;
 }
 
-function execRun(c: Case): ExecVerdict {
+function execRun(c: Case, prechecked?: FrontendResult): ExecVerdict {
   if (c.exec !== null && c.exec.startsWith("skip")) return { kind: "skip", detail: c.exec };
   let ld;
   try {
-    const r = checkFile(join(compilerDir, c.file), c.vnext);
+    const r = prechecked ?? checkFile(join(compilerDir, c.file), c.vnext);
     const asts = r.current.segs.map((s) => ({ file: s.ast.span.file, ast: s.ast, fenceKind: s.segment.fenceKind }));
     // 同目录同茎的配对文件并入同一 VM（与 `jenny run` 的装载一致，台账 D65）：蓝图里声明的错误类型等只在 .jni 里
     const sib = siblingPath(join(compilerDir, c.file));
@@ -362,9 +359,9 @@ function execRun(c: Case): ExecVerdict {
 }
 
 /** run 正例执行结论并入判定：返回 null = 不执行（反例/gap/known/未接受） */
-function execLabel(c: Case): { ok: boolean; label: string } | null {
+function execLabel(c: Case, prechecked?: FrontendResult): { ok: boolean; label: string } | null {
   if (c.kind !== "P") return null;
-  const v = execRun(c);
+  const v = execRun(c, prechecked);
   switch (v.kind) {
     case "clean":
       if (c.exec !== null) return { ok: false, label: `❌ 执行豁免标注陈旧（实跑干净，请删 // exec:）` };
@@ -502,31 +499,87 @@ export function seededOrder(n: number, seed: number): number[] {
   return order;
 }
 
-/** --cross-check：进程内顺序 / 倒序 / 固定种子随机排列各一遍（`withCli` 时再加逐条起进程一遍），逐条比对退出码
- *  与诊断码集合——进程内等价性的独立验证腿，任何差异即失败。以顺序一遍为参照，其余各遍逐条与之比对。
+/** --cross-check --fast 用的 CLI 壳层代表抽样（最多 16 条）：确定性覆盖正例/反例、单文件/配对目录、vnext、警告码与错误码，守住 jenny.ts 参数与 --ai-json 外壳等价性 */
+function pickCliSampleIndices(cases: readonly Case[], limit = 16): number[] {
+  const picked: number[] = [];
+  const used = new Set<number>();
+  const addWhere = (pred: (c: Case) => boolean, max: number): void => {
+    let n = 0;
+    for (let i = 0; i < cases.length && n < max && picked.length < limit; i += 1) {
+      if (used.has(i)) continue;
+      if (pred(cases[i]!)) {
+        used.add(i);
+        picked.push(i);
+        n += 1;
+      }
+    }
+  };
+  addWhere((c) => c.file.endsWith("/case.jn") && c.kind === "P", 3);
+  addWhere((c) => c.file.endsWith("/case.jn") && c.kind === "N", 3);
+  addWhere((c) => c.vnext && c.kind === "P", 2);
+  addWhere((c) => c.vnext && c.kind === "N", 2);
+  addWhere((c) => c.code.startsWith("W") && c.kind === "N", 2);
+  addWhere((c) => c.mode === "run" && c.kind === "P" && !c.file.endsWith("/case.jn"), 2);
+  addWhere((c) => c.mode === "run" && c.kind === "N" && !c.file.endsWith("/case.jn"), 2);
+  // 若不足 limit，再按步长确定性补齐
+  if (picked.length < Math.min(limit, cases.length)) {
+    const step = Math.max(1, Math.floor(cases.length / limit));
+    for (let i = 0; i < cases.length && picked.length < limit; i += step) {
+      if (!used.has(i)) {
+        used.add(i);
+        picked.push(i);
+      }
+    }
+  }
+  return picked.sort((a, b) => a - b);
+}
+
+/** --cross-check：
+ *  - 默认（full）：进程内顺序 / 倒序 / 3 个固定种子随机排列共 5 遍，逐条比对；
+ *  - `--fast`（单次验收降频，2026-12-02 拍板）：进程内顺序 + 1 个固定随机种子（20261114）共 2 遍，另抽 ~16 条代表语料跑真实 CLI `--ai-json` 壳层比对；
+ *  - `--with-cli`（波次出口 / 敏感入口改动）：在 5 遍进程内之外再加全量逐条起进程一遍。
  *  进程内各遍之间不手工清状态：状态隔离靠 `checkFile` 开头的 `resetCompilerState()`，这里查的就是它有没有漏。 */
-async function crossCheck(cases: readonly Case[], withCli: boolean, jobs: number, dumpPath: string | null): Promise<number> {
+async function crossCheck(cases: readonly Case[], mode: "full" | "fast" | "with-cli", jobs: number, dumpPath: string | null): Promise<number> {
   const t0 = performance.now();
   const key = (v: Probe): string => `${v.exit}|${[...v.codes].sort().join(",")}`;
   // 各遍的键，下标统一按语料原顺序归位
   const legs: { readonly name: string; readonly keys: string[] }[] = [];
   legs.push({ name: "顺序", keys: cases.map((c) => key(probe(c))) });
-  {
-    const keys: string[] = new Array(cases.length);
-    for (let i = cases.length - 1; i >= 0; i -= 1) keys[i] = key(probe(cases[i]!));
-    legs.push({ name: "倒序", keys });
-  }
-  for (const seed of CROSS_PERM_SEEDS) {
+  if (mode === "fast") {
+    const seed = CROSS_PERM_SEEDS[0]!;
     const keys: string[] = new Array(cases.length);
     for (const i of seededOrder(cases.length, seed)) keys[i] = key(probe(cases[i]!));
     legs.push({ name: `随机#${seed}`, keys });
+  } else {
+    {
+      const keys: string[] = new Array(cases.length);
+      for (let i = cases.length - 1; i >= 0; i -= 1) keys[i] = key(probe(cases[i]!));
+      legs.push({ name: "倒序", keys });
+    }
+    for (const seed of CROSS_PERM_SEEDS) {
+      const keys: string[] = new Array(cases.length);
+      for (const i of seededOrder(cases.length, seed)) keys[i] = key(probe(cases[i]!));
+      legs.push({ name: `随机#${seed}`, keys });
+    }
+    if (mode === "with-cli") legs.push({ name: "逐条起进程", keys: (await probeCliAll(cases, jobs)).map(key) });
   }
-  if (withCli) legs.push({ name: "逐条起进程", keys: (await probeCliAll(cases, jobs)).map(key) });
   const diffs: string[] = [];
   for (let i = 0; i < cases.length; i += 1) {
     const ref = legs[0]!.keys[i]!;
     if (legs.some((l) => l.keys[i] !== ref)) {
       diffs.push(`${cases[i]!.id}：${legs.map((l) => `${l.name} ${l.keys[i]}`).join(" / ")}`);
+    }
+  }
+  let cliSampleCount = 0;
+  if (mode === "fast") {
+    const sampleIdx = pickCliSampleIndices(cases);
+    cliSampleCount = sampleIdx.length;
+    const sampleProbes = await probeCliAll(sampleIdx.map((i) => cases[i]!), jobs);
+    for (let k = 0; k < sampleIdx.length; k += 1) {
+      const idx = sampleIdx[k]!;
+      const got = key(sampleProbes[k]!);
+      const ref = legs[0]!.keys[idx]!;
+      if (got !== ref) diffs.push(`${cases[idx]!.id}：顺序 ${ref} / CLI壳抽检 ${got}`);
     }
   }
   if (dumpPath !== null) {
@@ -537,10 +590,14 @@ async function crossCheck(cases: readonly Case[], withCli: boolean, jobs: number
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
   const names = legs.map((l) => l.name).join(" / ");
   if (diffs.length === 0) {
-    console.log(
-      `cross-check：${cases.length} 条 × ${legs.length} 遍（${names}）差异 0，耗时 ${secs} 秒。` +
-        (withCli ? `含逐条起进程，并发 ${jobs}。` : "不含逐条起进程（加 --with-cli 才跑）。"),
-    );
+    if (mode === "fast") {
+      console.log(`cross-check：${cases.length} 条 × ${legs.length} 遍（${names}）+ CLI 壳抽检 ${cliSampleCount} 条差异 0，耗时 ${secs} 秒。并发 ${jobs}。`);
+    } else {
+      console.log(
+        `cross-check：${cases.length} 条 × ${legs.length} 遍（${names}）差异 0，耗时 ${secs} 秒。` +
+          (mode === "with-cli" ? `含逐条起进程，并发 ${jobs}。` : "不含逐条起进程（加 --with-cli 才跑）。"),
+      );
+    }
     return 0;
   }
   console.log(`cross-check：${diffs.length} 条差异（退出码|诊断码，各遍逐条比对，参照为顺序一遍）：`);
@@ -553,10 +610,20 @@ async function main(argv: readonly string[]): Promise<number> {
   const verbose = argv.includes("--verbose");
   const strict = argv.includes("--strict");
   const xcheck = argv.includes("--cross-check");
+  const withCli = argv.includes("--with-cli");
+  const fast = argv.includes("--fast");
   const onlyTokens = parseOnlyTokens(argv);
   const partialOnly = onlyTokens.length > 0;
-  if (argv.includes("--with-cli") && !xcheck) {
+  if (withCli && !xcheck) {
     console.error("--with-cli 只能与 --cross-check 一起用");
+    return 2;
+  }
+  if (fast && !xcheck) {
+    console.error("--fast 只能与 --cross-check 一起用");
+    return 2;
+  }
+  if (fast && withCli) {
+    console.error("--fast 与 --with-cli 不能同时使用");
     return 2;
   }
   if (partialOnly && xcheck) {
@@ -588,7 +655,8 @@ async function main(argv: readonly string[]): Promise<number> {
 
   if (xcheck) {
     for (const e of errors) console.log(`❌ ${e}`);
-    const rc = await crossCheck(cases, argv.includes("--with-cli"), crossJobs(argv), argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length) ?? null);
+    const mode = fast ? "fast" : withCli ? "with-cli" : "full";
+    const rc = await crossCheck(cases, mode, crossJobs(argv), argv.find((a) => a.startsWith("--dump="))?.slice("--dump=".length) ?? null);
     return errors.length > 0 ? 1 : rc;
   }
 
@@ -602,11 +670,13 @@ async function main(argv: readonly string[]): Promise<number> {
   let knownFixed = 0;
   const knownList: string[] = [];
   for (const c of cases) {
-    const actual = codesOf(c);
+    const needExec = c.mode === "run" && c.kind === "P" && !(c.exec !== null && c.exec.startsWith("skip"));
+    const pr = probe(c, needExec);
+    const actual = [...pr.codes];
     let v = judge(c.mode, c.expect, actual);
-    // R6-M2：run 正例须 jrt 真正跑通——判定过码后进入执行门禁
+    // R6-M2：run 正例须 jrt 真正跑通——判定过码后复用刚检查完的结果进入执行门禁（避免同文件双倍 checkFile）
     if (c.mode === "run" && v.ok) {
-      const ev = execLabel(c);
+      const ev = execLabel(c, pr.result);
       if (ev !== null) v = { ok: ev.ok, label: ev.label, hit: ev.ok };
     }
     if (c.mode === "run") {

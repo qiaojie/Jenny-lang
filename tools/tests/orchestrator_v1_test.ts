@@ -34,7 +34,7 @@ import { RATE_LIMIT_BUFFER_MS, RATE_LIMIT_CONTINUE_PROMPT, RATE_LIMIT_PROBE_MS, 
 import { computeAcceptanceFacts, factsVerdict, isRegressNeutralPath, preflightItemTimes, readPreflightFormal, renderFacts, renderTimings, slowestRegressSuites, triageFuzzDefects, REPLAY_SCRIPT, type AcceptanceFacts } from "../orchestrator/gates.ts";
 import { renderAcceptWriteRules } from "../orchestrator/accept_rules.ts";
 import { Store, allocateFuzzSeed, batchSeedRange, isMergedIntoBase, parseRunSummary, validateBatchDir } from "../orchestrator/store.ts";
-import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type PreflightRegressSummary, type RunAgentOpts, type RunAgentResult, type TaskState } from "../orchestrator/types.ts";
+import { AGENT_RECEIPT_SCHEMA, isPreflightFormalSummary, isPreflightRegressSummary, validateBatchSpec, type AgentReceipt, type PreflightFormalSummary, type PreflightRegressSummary, type RunAgentOpts, type RunAgentResult, type TaskSpec, type TaskState } from "../orchestrator/types.ts";
 
 // ---------------------------------------------------------------------------
 // 断言
@@ -183,6 +183,7 @@ const tableGreen = (): CmdItem => ({ code: 0, stdout: "| # | 项 | 结果 | 耗�
 class MockRunner extends LocalRunner {
   readonly calls: Call[] = [];
   readonly cmds: string[] = [];
+  readonly rawCmds: string[] = [];
   readonly fuzzCmds: string[] = [];
   readonly scn: Scn;
   private impl = 0;
@@ -309,9 +310,11 @@ class MockRunner extends LocalRunner {
       if (out !== undefined && x.report !== null) writeFileSync(out, typeof x.report === "string" && x.report.startsWith("<<raw>>") ? x.report.slice(7) : JSON.stringify(x.report ?? fcReportOf(mode)));
       return { code: x.code, stdout: x.stdout, stderr: x.stderr ?? "" };
     }
-    if (cmd.includes("regress.ts --full --with-cli")) { this.cmds.push("regress-full-cli"); return take(this.scn.mergeGate, green()); }
-    if (cmd.includes("spec_corpus.ts --cross-check --with-cli")) { this.cmds.push("cross-check"); return { code: 0, stdout: "cross-check：2795 条 × 6 遍差异 0，耗时 1.0 秒。\n", stderr: "" }; }
-    if (cmd.includes("regress.ts --full")) { this.cmds.push("regress-full"); return take(this.scn.regress, green()); }
+    if (cmd.includes("regress.ts --full --with-cli")) { this.cmds.push("regress-full-cli"); this.rawCmds.push(cmd); return take(this.scn.mergeGate, green()); }
+    if (cmd.includes("regress.ts --full --fast")) { this.cmds.push("regress-full-cli"); this.rawCmds.push(cmd); return take(this.scn.mergeGate, green()); }
+    if (cmd.includes("spec_corpus.ts --cross-check --with-cli")) { this.cmds.push("cross-check"); this.rawCmds.push(cmd); return { code: 0, stdout: "cross-check：2795 条 × 6 遍差异 0，耗时 1.0 秒。\n", stderr: "" }; }
+    if (cmd.includes("spec_corpus.ts --cross-check --fast")) { this.cmds.push("cross-check"); this.rawCmds.push(cmd); return { code: 0, stdout: "cross-check：2795 条 × 2 遍（顺序 / 随机#20261114）+ CLI 壳抽检 16 条差异 0，耗时 0.8 秒。并发 2。\n", stderr: "" }; }
+    if (cmd.includes("regress.ts --full")) { this.cmds.push("regress-full"); this.rawCmds.push(cmd); return take(this.scn.regress, green()); }
     if (cmd.includes("regress.ts --catalog")) { this.cmds.push("catalog"); return { code: 0, stdout: "覆盖校验：一致。\n", stderr: "" }; }
     if (cmd.includes("tools/regress.ts")) { this.cmds.push("regress"); return take(this.scn.regress, green()); }
     if (cmd.includes("patch_census.py")) { this.cmds.push("census"); return { code: 0, stdout: "| 文件 | S | F | T | R | W | K | G |\n| **合计** | 1 | 0 | 0 | 2 | 0 | 0 | 0 |\n", stderr: "" }; }
@@ -559,7 +562,7 @@ async function case2(): Promise<Env> {
     has(new RegExp(TA + "：\\[预检\\] ↳ preflight 分项耗时：6 impact_scan 预测比对 1m24s · 1 四大真值源零漂移 12s")), lg.slice(-3000));
   expect("运行日志：预检与验收事实各有一行分步耗时汇总（含合计）",
     has(new RegExp(TA + "：\\[预检\\] 分步耗时：preflight \\S+ · regress \\S+ · regress --catalog \\S+；合计 ")) &&
-    has(new RegExp(TA + "：\\[验收事实\\] 分步耗时：导出待验树 \\S+ · regress --full --with-cli \\S+ · regress --catalog \\S+")), lg.slice(-3000));
+    has(new RegExp(TA + "：\\[验收事实\\] 分步耗时：导出待验树 \\S+ · regress --full --(?:fast|with-cli) \\S+ · regress --catalog \\S+")), lg.slice(-3000));
   expect("运行日志：第 2 单的 patch_census、impact_scan、fuzz 都打印了命令行",
     has(new RegExp(TB + "：\\[验收事实\\] ▶ patch_census：python3 docs/tests/patch_census\\.py ")) &&
     has(new RegExp(TB + "：\\[验收事实\\] ▶ impact_scan：node compiler/tools/impact_scan\\.ts ")) &&
@@ -2114,7 +2117,7 @@ async function case13(): Promise<void> {
       states(ctx) + " | " + e.runner.cmds.join(","));
     expect("运行日志写明跳过与原因（预检与验收事实各一行）",
       new RegExp(TA + "：\\[预检\\] ⏭ regress：按批次开关 skip_regress 跳过（改动 \\d+ 个文件都不在回归输入范围）").test(lg) &&
-      new RegExp(TA + "：\\[验收事实\\] ⏭ regress --full --with-cli：按批次开关 skip_regress 跳过").test(lg), lg.slice(-2500));
+      new RegExp(TA + "：\\[验收事实\\] ⏭ regress（--full --(?:fast|with-cli)）：按批次开关 skip_regress 跳过").test(lg), lg.slice(-2500));
     expect("事实块与 measurements 写“未跑（批次开关 skip_regress）”，并交代额外测试由验收线自行判断、在报告写明",
       accPrompt.includes("- regress --full --with-cli：未跑（批次开关 skip_regress") && accPrompt.includes("需要额外测试由验收线自行判断") &&
       (ta.measurements["regress --full --with-cli"] ?? "").includes("skip_regress") && (ta.measurements["preflight"] ?? "").includes("regress 跳过（skip_regress）"),
@@ -2456,6 +2459,52 @@ async function case15(): Promise<void> {
     states(ctx) + " " + JSON.stringify([ta.block?.gate_type, ta.block?.background, cg.sleeps, g.runner.calls.length]));
 }
 
+async function case16(): Promise<void> {
+  console.log("\n[16] 验收降频（E16x --fast / 敏感入口自动升 --with-cli）+ 同提交复用 impact_scan");
+  // (a) 常规单：验收跑 --fast（不跑 3115 条 --with-cli）
+  const e = makeEnv();
+  const ctx = e.ctx();
+  await runBatch(ctx);
+  expect("常规单验收自动走 --fast（不跑全量 --with-cli）",
+    ctx.state.tasks[TA]!.state === "READY_TO_MERGE" &&
+    e.runner.rawCmds.some((c) => c.includes("--fast")) &&
+    !e.runner.rawCmds.some((c) => c.includes("--with-cli")),
+    JSON.stringify(e.runner.rawCmds));
+
+  // (b) 敏感入口改动（compiler/src/state_reset.ts）→ 自动升级 --with-cli；同提交 impact_scan 复用 vs mergeBase 变化退回实跑
+  const f = makeEnv();
+  G(f.work, ["checkout", "-q", "-b", "eff-branch"]);
+  put(f.work, "compiler/src/state_reset.ts", "// reset\n");
+  G(f.work, ["add", "-A"]);
+  G(f.work, ["commit", "-q", "--no-verify", "-m", "touch state_reset"]);
+  const tip1 = G(f.work, ["rev-parse", "HEAD"]).trim();
+  const mb1 = G(f.work, ["merge-base", "origin/develop", tip1]).trim();
+  const ts: TaskSpec = { id: TA, title: "eff", handoff_path: "docs/handoff/" + TA + ".md", step0_required: false, depends_on: [] };
+  const impCache = { headCommit: tip1, mergeBase: mb1, compared: 8112, unexpected: [] as string[], predictSource: "任务日志 impact-predict 代码块" };
+  const c0 = f.runner.cmds.length;
+  const r0 = f.runner.rawCmds.length;
+  const factsReuse = await computeAcceptanceFacts(
+    { runner: f.runner, repoRoot: f.work, log: (s) => f.log.push(s) },
+    { worktree: f.work, task: ts, baseRef: "origin/develop", tip: tip1, allocateSeed: () => 20269901, preflightImpact: impCache },
+  );
+  const cmdsReuse = f.runner.cmds.slice(c0);
+  const rawReuse = f.runner.rawCmds.slice(r0);
+  expect("敏感入口改动自动升级 --with-cli，且同提交 + mergeBase 未变时直接复用 PREFLIGHT impact_scan（不二次调 impact_scan.ts）",
+    rawReuse.some((c) => c.includes("--with-cli")) && !cmdsReuse.includes("impact") && factsReuse.impact.ran && factsReuse.impact.compared === 8112 && (factsReuse.impact.predictSource ?? "").includes("复用 PREFLIGHT"),
+    JSON.stringify([cmdsReuse, rawReuse, factsReuse.impact]));
+
+  // (c) mergeBase 不同（模拟基准前进）→ 缓存失效，自动退回实跑 impact_scan.ts（失败关闭）
+  const c1 = f.runner.cmds.length;
+  const factsStale = await computeAcceptanceFacts(
+    { runner: f.runner, repoRoot: f.work, log: (s) => f.log.push(s) },
+    { worktree: f.work, task: ts, baseRef: "origin/develop", tip: tip1, allocateSeed: () => 20269902, preflightImpact: { ...impCache, mergeBase: "0".repeat(40) } },
+  );
+  const cmdsStale = f.runner.cmds.slice(c1);
+  expect("mergeBase 不一致时拒绝复用旧 impact_scan 缓存，自动退回实跑（失败关闭）",
+    cmdsStale.includes("impact") && factsStale.impact.ran,
+    JSON.stringify([cmdsStale, factsStale.impact]));
+}
+
 async function main(): Promise<void> {
   const t0 = Date.now();
   console.log("临时目录：" + tmp);
@@ -2479,6 +2528,7 @@ async function main(): Promise<void> {
   await case13();
   await case14();
   await case15();
+  await case16();
   console.log("\n" + (failures.length === 0 ? "全部通过" : "有失败") + "：通过 " + passed + " 条断言，失败 " + failures.length + " 条，耗时 " + ((Date.now() - t0) / 1000).toFixed(0) + " 秒");
   for (const f of failures) console.log("  FAIL " + f);
   process.exitCode = failures.length === 0 ? 0 : 1;

@@ -6,13 +6,13 @@
 //   .orchestrator/state/fuzz_seeds_local.json   本机已分配的 fuzz 种子（防未合入重试撞号）
 // ============================================================================
 
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { git } from "../preflight.ts";
 import { isImplCommit, sectionsOf } from "../tickets.ts";
 import { batchSeedRange } from "./seed_range.ts";
 import {
-  AGENT_RECEIPT_SCHEMA, TASK_STATES, effectiveDefaults, isPreflightFormalSummary, isPreflightRegressSummary, newTaskState, validateBatchSpec,
+  AGENT_RECEIPT_SCHEMA, TASK_STATES, effectiveDefaults, isPreflightFormalSummary, isPreflightImpactSummary, isPreflightRegressSummary, newTaskState, validateBatchSpec,
   type AgentCli, type BatchSpec, type BatchState, type GateType, type TaskRunState, type TaskState, type TimeoutControlAction,
 } from "./types.ts";
 
@@ -60,6 +60,7 @@ export class Store {
       for (const t of Object.values(s.tasks ?? {})) {
         if (t !== null && typeof t === "object" && t.lastPreflightFormal !== undefined && !isPreflightFormalSummary(t.lastPreflightFormal)) delete t.lastPreflightFormal;
         if (t !== null && typeof t === "object" && t.lastPreflightRegress !== undefined && !isPreflightRegressSummary(t.lastPreflightRegress)) delete t.lastPreflightRegress;
+        if (t !== null && typeof t === "object" && t.lastPreflightImpact !== undefined && !isPreflightImpactSummary(t.lastPreflightImpact)) delete t.lastPreflightImpact;
       }
       return s;
     } catch {
@@ -121,6 +122,113 @@ export function writeLock(root: string, taskId: string, info: Omit<LockInfo, "ta
 
 export function removeLock(root: string, taskId: string): void {
   rmSync(lockPath(root, taskId), { force: true });
+}
+
+// ---------------------------------------------------------------------------
+// 跨批次全局重型门禁互斥锁（.orchestrator/locks/heavy-gate.lock）
+// 允许多个批次并行调用 LLM，进入 PREFLIGHT / ACCEPTING 执行重型回归门禁时自动错峰串行排队
+// ---------------------------------------------------------------------------
+
+export interface HeavyGateLockInfo {
+  readonly pid: number;
+  readonly ts: string;
+  readonly batch: string;
+  readonly task: string;
+  readonly phase: string;
+  readonly token: string;
+}
+
+export function heavyGateLockPath(root: string): string {
+  return join(orchDir(root), "locks", "heavy-gate.lock");
+}
+
+export function readHeavyGateLock(root: string): HeavyGateLockInfo | null {
+  const p = heavyGateLockPath(root);
+  if (!existsSync(p)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(p, "utf8")) as Partial<HeavyGateLockInfo>;
+    return {
+      pid: typeof raw.pid === "number" ? raw.pid : -1,
+      ts: typeof raw.ts === "string" ? raw.ts : "",
+      batch: typeof raw.batch === "string" ? raw.batch : "?",
+      task: typeof raw.task === "string" ? raw.task : "?",
+      phase: typeof raw.phase === "string" ? raw.phase : "?",
+      token: typeof raw.token === "string" ? raw.token : "",
+    };
+  } catch {
+    return { pid: -1, ts: "", batch: "?", task: "?", phase: "?", token: "" };
+  }
+}
+
+function tryCreateHeavyGateLock(p: string, info: HeavyGateLockInfo): boolean {
+  mkdirSync(dirname(p), { recursive: true });
+  try {
+    const fd = openSync(p, "wx");
+    try {
+      writeFileSync(fd, JSON.stringify(info, null, 2) + "\n", "utf8");
+    } finally {
+      closeSync(fd);
+    }
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  }
+}
+
+export async function withHeavyGateLock<T>(
+  root: string,
+  meta: { readonly batch: string; readonly task: string; readonly phase: string },
+  fn: () => Promise<T>,
+  opts: {
+    readonly pollMs?: number;
+    readonly logIntervalMs?: number;
+    readonly onWait?: (holder: HeavyGateLockInfo, waitedMs: number) => void;
+    readonly sleep?: (ms: number) => Promise<void>;
+  } = {},
+): Promise<T> {
+  const p = heavyGateLockPath(root);
+  const pollMs = opts.pollMs ?? 3_000;
+  const logIntervalMs = opts.logIntervalMs ?? 60_000;
+  const delay = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const token = process.pid + "-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+  let acquired = false;
+  let reentrant = false;
+  const tWait0 = Date.now();
+  let lastLogAt = -Infinity;
+
+  while (!acquired && !reentrant) {
+    const info: HeavyGateLockInfo = { pid: process.pid, ts: new Date().toISOString(), batch: meta.batch, task: meta.task, phase: meta.phase, token };
+    if (tryCreateHeavyGateLock(p, info)) {
+      acquired = true;
+      break;
+    }
+    const holder = readHeavyGateLock(root);
+    if (holder === null) continue;
+    if (holder.pid === process.pid) {
+      reentrant = true;
+      break;
+    }
+    if (!pidAlive(holder.pid)) {
+      rmSync(p, { force: true });
+      continue;
+    }
+    const now = Date.now();
+    if (now - lastLogAt >= logIntervalMs) {
+      lastLogAt = now;
+      opts.onWait?.(holder, now - tWait0);
+    }
+    await delay(pollMs);
+  }
+
+  try {
+    return await fn();
+  } finally {
+    if (acquired) {
+      const cur = readHeavyGateLock(root);
+      if (cur !== null && cur.token === token) rmSync(p, { force: true });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

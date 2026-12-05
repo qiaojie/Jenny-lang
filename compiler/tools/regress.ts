@@ -18,9 +18,9 @@
 //   compiler/.jenny-cache/node-compile（用户已设置时以用户值为准）。
 // ============================================================================
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,11 +47,36 @@ interface Run {
 /** Node 编译缓存目录（.jenny-cache/ 已在 .gitignore）；用户已设置 NODE_COMPILE_CACHE 时尊重其值。 */
 const compileCacheDir = join(compilerDir, ".jenny-cache", "node-compile");
 
-function node(args: readonly string[]): { code: number; out: string } {
+function spawnAsync(cmd: string, args: readonly string[], cwd = compilerDir): Promise<{ code: number; out: string }> {
   const env = { ...process.env };
   env.NODE_COMPILE_CACHE ??= compileCacheDir;
-  const r = spawnSync(process.execPath, args, { cwd: compilerDir, encoding: "utf8", env });
-  return { code: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+  return new Promise((resolve) => {
+    let out = "";
+    let settled = false;
+    const done = (r: { code: number; out: string }): void => {
+      if (!settled) {
+        settled = true;
+        resolve(r);
+      }
+    };
+    let child;
+    try {
+      child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      done({ code: 1, out: String((e as Error)?.message ?? e) });
+      return;
+    }
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (d: string) => { out += d; });
+    child.stderr.on("data", (d: string) => { out += d; });
+    child.on("error", (e) => done({ code: 1, out: `${out}${e.message}` }));
+    child.on("close", (code) => done({ code: code ?? 1, out }));
+  });
+}
+
+function node(args: readonly string[]): Promise<{ code: number; out: string }> {
+  return spawnAsync(process.execPath, args, compilerDir);
 }
 
 function lastLine(out: string): string {
@@ -59,8 +84,8 @@ function lastLine(out: string): string {
   return lines[lines.length - 1] ?? "";
 }
 
-function simple(args: readonly string[]): Run {
-  const r = node(args);
+async function simple(args: readonly string[]): Promise<Run> {
+  const r = await node(args);
   return { ok: r.code === 0, summary: lastLine(r.out) };
 }
 
@@ -74,21 +99,24 @@ function seedFiles(dir: string): string[] {
   return out;
 }
 
-function seed(): Run {
+async function seed(): Promise<Run> {
   const files = seedFiles(join(repo, "benchmarks", "seed_10"));
-  const bad = files.filter((f) => node(["src/jenny.ts", "check", f]).code !== 0);
+  const bad: string[] = [];
+  for (const f of files) {
+    if ((await node(["src/jenny.ts", "check", f])).code !== 0) bad.push(f);
+  }
   return { ok: bad.length === 0, summary: `${files.length - bad.length} / ${files.length} 退出码 0${bad.length > 0 ? `；失败：${bad.join(", ")}` : ""}` };
 }
 
 /** tsc 成功时无输出，摘要自拟 */
-function typecheck(): Run {
-  const r = node(["node_modules/typescript/bin/tsc", "-p", "."]);
+async function typecheck(): Promise<Run> {
+  const r = await node(["node_modules/typescript/bin/tsc", "-p", "."]);
   const n = (r.out.match(/error TS\d+/g) ?? []).length;
   return { ok: r.code === 0, summary: r.code === 0 ? "tsc 0 错误" : `tsc ${n} 个错误：${lastLine(r.out)}` };
 }
 
-function audit(): Run {
-  const r = node(["tools/spec_audit.ts"]);
+async function audit(): Promise<Run> {
+  const r = await node(["tools/spec_audit.ts"]);
   const n = r.out.split(/\r?\n/).filter((l) => l.startsWith("- ")).length;
   const groups = [...r.out.matchAll(/^## (D\w+)（(\d+)）/gm)].map((m) => `${m[1]} ${m[2]}`).join("、");
   return { ok: r.code === 0, summary: `${n} 条（${groups}）` };
@@ -99,16 +127,16 @@ function audit(): Run {
  * 正向、负向两份用例全部符合——期望接受的接受且 jrt pass、返回值相同，期望拒绝的拒绝且含期望码；码不符、运行违例、illtyped 都为 0。
  * 需要 python3。
  */
-function gridV2(): Run {
+async function gridV2(): Promise<Run> {
   const dir = mkdtempSync(join(tmpdir(), "jenny_grid2_"));
   try {
-    const gen = spawnSync("python3", [join(repo, "docs", "tests", "2026-11-06_conversion_grid_v2.py"), dir], { encoding: "utf8" });
-    if (gen.status !== 0) return { ok: false, summary: `网格生成失败：${(gen.stderr || gen.stdout || String(gen.error)).trim().slice(0, 200)}` };
+    const gen = await spawnAsync("python3", [join(repo, "docs", "tests", "2026-11-06_conversion_grid_v2.py"), dir], compilerDir);
+    if (gen.code !== 0) return { ok: false, summary: `网格生成失败：${gen.out.trim().slice(0, 200)}` };
     const parts: string[] = [];
     let total = 0;
     let okAll = true;
     for (const [name, file] of [["正向", "grid2.cases"], ["负向", "grid2neg.cases"]] as const) {
-      const r = node([join(repo, "docs", "tests", "2026-11-06_conversion_grid_v2_run.ts"), compilerDir, join(dir, file)]);
+      const r = await node([join(repo, "docs", "tests", "2026-11-06_conversion_grid_v2_run.ts"), compilerDir, join(dir, file)]);
       const m = /门禁口径（不含待定）：(\d+) 格，符合 (\d+)，码不符 (\d+)，不符 (\d+)；其中运行违例 (\d+)，illtyped (\d+)/.exec(r.out);
       if (m === null) return { ok: false, summary: `${name}：运行器没有给出门禁口径行：${lastLine(r.out).slice(0, 160)}` };
       const [n, good, codeBad, bad, viol, ill] = m.slice(1).map(Number) as [number, number, number, number, number, number];
@@ -122,7 +150,7 @@ function gridV2(): Run {
   }
 }
 
-const items: readonly [string, string, () => Run][] = [
+const items: readonly [string, string, () => Promise<Run>][] = [
   ["E1", "文法真值源", () => simple(["src/jenny.ts", "grammar-check"])],
   ["E2", "诊断登记", () => simple(["src/jenny.ts", "diag-check"])],
   ["E3", "属性登记", () => simple(["src/jenny.ts", "attr-check"])],
@@ -253,11 +281,13 @@ function checkCatalog(): boolean {
 // ---------------------------------------------------------------------------
 
 const REGRESS_USAGE = `用法：
-  node tools/regress.ts                  全量门禁（E1–E47）
+  node tools/regress.ts                  全量门禁（E1–E47，默认并发跑，E38 独占收尾）
+  node tools/regress.ts --jobs=N         指定并发数（默认 CPU 核数，也可设 JENNY_REGRESS_JOBS；1 = 串行）
   node tools/regress.ts --only E16,E28   只跑列出的项（部分运行，非门禁结论）
-  node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内各遍，不逐条起进程）
+  node tools/regress.ts --full           全量 + spec_corpus --cross-check（进程内 5 遍，不逐条起进程）
+  node tools/regress.ts --full --fast    全量 + spec_corpus --cross-check --fast（顺序 + 1 随机 + CLI 壳抽检，单次验收档）
   node tools/regress.ts --full --with-cli
-                                         同上，交叉校验再加逐条起进程一遍（合入 develop 前、里程碑复验）
+                                         同上，交叉校验再加全量逐条起进程一遍（波次出口 / 敏感入口复验）
   node tools/regress.ts --catalog        覆盖校验（用例 ID ↔ 清单 §3/§4）
   node tools/regress.ts --help           打印本说明`;
 
@@ -271,15 +301,24 @@ const KNOWN_ITEM_IDS = new Set(items.map(([id]) => id));
 let wantCatalog = false;
 let wantFull = false;
 let wantWithCli = false;
+let wantFast = false;
 let onlyIds: Set<string> | null = null;
+let jobsRaw: string | null = process.env["JENNY_REGRESS_JOBS"] ?? null;
 for (let i = 0; i < argv.length; i += 1) {
   const a = argv[i]!;
   if (a === "--catalog") wantCatalog = true;
   else if (a === "--full") wantFull = true;
   else if (a === "--with-cli") wantWithCli = true;
+  else if (a === "--fast") wantFast = true;
   else if (a === "--help" || a === "-h") {
     console.log(REGRESS_USAGE);
     process.exit(0);
+  } else if (a === "--jobs") {
+    const v = argv[++i];
+    if (v === undefined || v.startsWith("--")) usageError("--jobs 需要正整数");
+    jobsRaw = v;
+  } else if (a.startsWith("--jobs=")) {
+    jobsRaw = a.slice("--jobs=".length);
   } else if (a === "--only") {
     const v = argv[++i];
     if (v === undefined || v.startsWith("--")) usageError("--only 需要逗号分隔的项号列表");
@@ -294,6 +333,14 @@ for (let i = 0; i < argv.length; i += 1) {
   }
 }
 if (wantWithCli && !wantFull) usageError("--with-cli 只能与 --full 一起用");
+if (wantFast && !wantFull) usageError("--fast 只能与 --full 一起用");
+if (wantFast && wantWithCli) usageError("--fast 与 --with-cli 不能同时使用");
+let jobs = Math.max(1, availableParallelism());
+if (jobsRaw !== null && jobsRaw !== "") {
+  const n = Number(jobsRaw);
+  if (!Number.isInteger(n) || n < 1) usageError(`--jobs 须是正整数：${jobsRaw}`);
+  jobs = n;
+}
 if (onlyIds !== null) {
   for (const id of onlyIds) {
     if (!KNOWN_ITEM_IDS.has(id)) usageError(`未知项号 ${id}（可选：${[...KNOWN_ITEM_IDS].join(", ")}）`);
@@ -304,34 +351,70 @@ if (wantCatalog) {
   process.exit(checkCatalog() ? 0 : 1);
 }
 
+/** 重项优先调度表（LPT）：让最慢项尽早启动，减少 2 核并发尾部拖尾；E38 永远单独串行收尾防墙钟干扰 */
+const HEAVY_RANK: Readonly<Record<string, number>> = {
+  E9: 1, E20: 2, E36: 3, E23: 4, E28: 5, E16: 6, E32: 7, E19: 8, E34: 9, E24: 10, E33: 11, E27: 12, E29: 13, E13: 14, E41: 15,
+};
+const SERIAL_TAIL_IDS = new Set(["E38"]);
+
 const selected = onlyIds === null ? items : items.filter(([id]) => onlyIds.has(id));
-const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |"];
+const results: { row: string; ok: boolean }[] = new Array(selected.length);
 let failed = 0;
 const tStart = performance.now();
-for (const [id, name, run] of selected) {
+
+const parallelIdx: number[] = [];
+const tailIdx: number[] = [];
+for (let i = 0; i < selected.length; i += 1) {
+  if (SERIAL_TAIL_IDS.has(selected[i]![0])) tailIdx.push(i);
+  else parallelIdx.push(i);
+}
+if (jobs > 1) {
+  parallelIdx.sort((a, b) => (HEAVY_RANK[selected[a]![0]] ?? 999) - (HEAVY_RANK[selected[b]![0]] ?? 999) || a - b);
+}
+
+const runOneAt = async (idx: number): Promise<void> => {
+  const [id, name, run] = selected[idx]!;
   const t0 = performance.now();
-  const r = run();
+  const r = await run();
   const secs = (performance.now() - t0) / 1000;
   if (!r.ok) failed += 1;
-  rows.push(`| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
-}
+  results[idx] = { ok: r.ok, row: `| ${id} | ${name} | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |` };
+};
+
+let cursor = 0;
+const workerCount = Math.max(1, Math.min(jobs, parallelIdx.length));
+await Promise.all(
+  Array.from({ length: workerCount }, async () => {
+    for (;;) {
+      const k = cursor;
+      cursor += 1;
+      if (k >= parallelIdx.length) return;
+      await runOneAt(parallelIdx[k]!);
+    }
+  }),
+);
+// 墙钟耗时守卫（E38）等并发池清空后独占串行收尾
+for (const idx of tailIdx) await runOneAt(idx);
+
+const rows = ["| # | 项 | 结果 | 耗时 | 摘要 |", "| :-: | :--- | :-: | --: | :--- |", ...results.map((r) => r.row)];
 // --full：全量之外附跑 spec_corpus --cross-check（独立等价性腿，不计入门禁项分母）
 let extraFailed = 0;
+const xcheckFlag = wantWithCli ? " --with-cli" : wantFast ? " --fast" : "";
 if (wantFull) {
   const t0 = performance.now();
-  const r = simple(["tools/spec_corpus.ts", "--cross-check", ...(wantWithCli ? ["--with-cli"] : [])]);
+  const r = await simple(["tools/spec_corpus.ts", "--cross-check", ...(wantWithCli ? ["--with-cli"] : wantFast ? ["--fast"] : [])]);
   const secs = (performance.now() - t0) / 1000;
   if (!r.ok) extraFailed += 1;
-  rows.push(`| E16x | 语料交叉校验（--full${wantWithCli ? " --with-cli" : ""}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
+  rows.push(`| E16x | 语料交叉校验（--full${xcheckFlag}） | ${r.ok ? "✅" : "❌"} | ${secs.toFixed(1)}s | ${r.summary} |`);
 }
 const totalSecs = (performance.now() - tStart) / 1000;
 console.log(rows.join("\n"));
 if (onlyIds !== null) {
-  console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒。`);
+  console.log(`\n部分运行：${selected.length - failed} / ${selected.length} 项通过，非门禁结论。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`);
 } else {
   console.log(
-    `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check${wantWithCli ? " --with-cli" : ""} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
-      `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒。`,
+    `\n${items.length - failed} / ${items.length} 项通过${wantFull ? `（+ spec_corpus --cross-check${xcheckFlag} ${extraFailed === 0 ? "✅" : "❌"}）` : ""}；` +
+      `摘要与回测清单 §1 基线逐项对照。总耗时 ${totalSecs.toFixed(1)} 秒（并发 ${jobs}）。`,
   );
 }
 process.exit(failed + extraFailed > 0 ? 1 : 0);

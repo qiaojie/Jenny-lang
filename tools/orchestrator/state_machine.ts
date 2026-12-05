@@ -21,7 +21,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { addedLinesText, allocLedgerIds, applyPlaceholderMap, applyPlaceholderMapToAdded, findLedgerPlaceholders } from "../ledger_seq.ts";
 import { ACC_CONTEXT_FILE, acceptanceBranchOf, checkAcceptanceChange, removeStdDesignContext, renderAcceptWriteRules, writeStdDesignContext } from "./accept_rules.ts";
 import { findForbiddenPaths, git, parseAddedLines, scanSecrets } from "../preflight.ts";
-import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, writeReceiptSchema } from "./store.ts";
+import { FUZZ_SEEDS_REL, Store, allocateFuzzSeed, batchDir, batchSeedsRel, batchDirRel, branchTip, detectPrestartAnomalies, findUnconfirmedPreRunMarkers, isMergedIntoBase, loadBatch, localBaseBranch, orchDir, parsePlanExecStatuses, pidAlive, rebuildBatchState, removeLock, resolveBaseRef, withHeavyGateLock, writeReceiptSchema } from "./store.ts";
 import { listRuntimes, readRuntime, type RuntimeRecord } from "./daemon.ts";
 import { runPackedModuleCodingLoop, type CompilerRunnerFn, type SessionFactoryFn } from "./compiler_loop.ts";
 import { BOT_IDENT, computeAcceptanceFacts, computeStdAcceptanceFacts, factsVerdict, formalMeasurement, renderFacts, renderStdAcceptanceFacts, renderTimings, runPreflightGate, runStdBlueprintGate, runStdPreflightGate, stdFactsVerdict, triageCounts, type GateEnv, type GateTiming } from "./gates.ts";
@@ -1428,7 +1428,12 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   const env: GateEnv = { runner: ctx.runner, repoRoot: ctx.root, log: (s) => log(ctx, t.id + "：[预检] " + s), timings };
   alignBaseBeforePreflight(ctx, t);
   const t0 = nowOf(ctx).getTime();
-  const g = await runPreflightGate(env, { worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true, ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }) });
+  const g = await withHeavyGateLock(
+    ctx.root,
+    { batch: ctx.spec.batch_id, task: t.id, phase: "PREFLIGHT" },
+    () => runPreflightGate(env, { worktree: wtOf(t), taskId: t.id, baseRef: effectiveBaseRef(ctx), skipRegress: d.skip_regress === true, ...(t.lastPreflightRegress === undefined ? {} : { previousRegress: t.lastPreflightRegress }) }),
+    { onWait: (h, ms) => { log(ctx, t.id + "：[预检] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
+  );
   const testMs = Math.max(0, nowOf(ctx).getTime() - t0);
   t.testMsTotal = (t.testMsTotal ?? 0) + testMs;
   if (timings.length > 0) t.measurements["预检分步耗时"] = renderTimings(timings);
@@ -1447,6 +1452,9 @@ async function doPreflight(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
   // 全量 regress 全绿时的分项结果连同实测 HEAD 持久化，ACCEPTING 同一棵树时复用（只补跑 E16x）；本轮没有就清掉旧缓存（失败关闭）
   if (g.regressCache !== undefined) t.lastPreflightRegress = g.regressCache;
   else delete t.lastPreflightRegress;
+  // preflight 第 6 项 impact_scan 通过且 0 预测外变化时持久化，ACCEPTING 同提交且 mergeBase 未变时复用；否则清旧缓存（失败关闭）
+  if (g.impact !== undefined) t.lastPreflightImpact = g.impact;
+  else delete t.lastPreflightImpact;
   save(ctx, t);
   if (g.outcome === "pass") {
     const pe = await tryPush(ctx, t);
@@ -1876,7 +1884,12 @@ async function doAccepting(ctx: OrchContext, t: TaskRunState): Promise<StepOutco
       factsText = delta !== null && delta.valid ? delta.summaryLine + "\n" + baseFactsText : baseFactsText;
     } else {
       const tFacts0 = nowOf(ctx).getTime();
-      const facts = await computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), skipRegress: d.skip_regress === true });
+      const facts = await withHeavyGateLock(
+        ctx.root,
+        { batch: ctx.spec.batch_id, task: t.id, phase: "ACCEPTING" },
+        () => computeAcceptanceFacts(env, { worktree: wt, task: ts, baseRef: effBase, tip, allocateSeed, timeoutSec: d.accept_timeout_sec, ...(t.lastPreflightFormal === undefined ? {} : { preflightFormal: t.lastPreflightFormal }), ...(t.lastPreflightRegress === undefined ? {} : { preflightRegress: t.lastPreflightRegress }), ...(t.lastPreflightImpact === undefined ? {} : { preflightImpact: t.lastPreflightImpact }), skipRegress: d.skip_regress === true }),
+        { onWait: (h, ms) => { log(ctx, t.id + "：[验收事实] ⏳ 错峰排队等待重型门禁锁（当前持有：" + h.batch + " / " + h.task + " · " + h.phase + " · PID " + h.pid + "，已等 " + formatDurationMs(ms) + "）"); } },
+      );
       factsTestMs = Math.max(0, nowOf(ctx).getTime() - tFacts0);
       t.testMsTotal = (t.testMsTotal ?? 0) + factsTestMs;
       exportDir = facts.exportDir;
