@@ -1,0 +1,15 @@
+// H05：R12 §1.2 第 8 条 / §1.3 表改写为 gc(weak) T 实现 C15 Eq，复核编译器现行行为（期望零诊断）
+struct Node {
+    v: i64
+}
+fn same(a: gc(weak) Node, b: gc(weak) Node) -> bool {
+    return a == b
+}
+fn main() -> void {
+    val n: gc Node = new gc Node { v: 1 }
+    val w: gc(weak) Node = n.weak()
+    if same(w, w) {
+        return
+    }
+    return
+}

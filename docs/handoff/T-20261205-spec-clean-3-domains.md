@@ -77,3 +77,15 @@
   - 跨章 `§` 节号存在性扫描：`R10`–`R13` 389 处 0 失效，全套 `R01`–`R17` 1,492 处 0 失效；`scanSpecDocs` / `scanSpecAttributes` 对 `R10`–`R13` 及全套 18 份新规范均 0 违规；
   - `docs_audit.ts --all` 退出码 `0`（核心文档 228 文件 0 失效链接）；`regress.ts` `46 / 46` 通过（441.1s）；`regress.ts --catalog` `314 / 314` 一致；`preflight.ts --task T-20261205-spec-clean-3-domains --base develop` 于日志提交后干净提交态复验通过。
 - **任务日志**：[`docs/log/tasks/T-20261205-spec-clean-3-domains.md`](../log/tasks/T-20261205-spec-clean-3-domains.md)
+
+---
+
+## 验收结论
+
+- **结论：** 已验收
+- **验收方**：`claude-acceptance`；**验收对象**：`2ccf27b5`；**报告**：[`docs/tests/2026-12-05_spec_clean_3_domains_acceptance.md`](../tests/2026-12-05_spec_clean_3_domains_acceptance.md)
+- **门禁**：主控 `regress --full --with-cli` 46/46、`--catalog` 一致、`impact_scan` 预测外变化 0；验收侧复跑 `R10`–`R13` `--check-file --zero-debt` 4/4 全 0，`R01`–`R16` 16/16 退出码 0，`R17` 按 `Q1 = A` 留 805 条标记内 D1；跨章 / 章内 `§` 引用 422 处 0 失效；`docs_audit --all` 核心文档 0 失效链接。
+- **核查**：四卷诊断码 / 故障名集合差逐项定位均属正当剥离；`jenny` 示例围栏数与围栏头完全一致、代码本体零改动；`G-55` 修正、`R11 §7.2` 正面陈述、`R12` `A15` / `G-49`–`G-51` / L2、`R13` `G-43` / `G-48` / 7 步序 / `gc_policy` / L2 / `§3.3` 锚定 `C01 §1.6` 全部到位；撤回变异 4 刀中 3 刀被 `spec_audit` 精准抓红，1 刀（删被引标题）只被留出探针抓到（门禁覆盖面提醒，第 4 单 D1 适配后补齐）。
+- **修法性质**：根本（纯重排誊写 + 获准措辞修正，无编译器 / 真值源改动）。
+- **台账**：按本单口径不追加 `G-55` / `G-05` 状态轨迹，留第 4 单 `Spec-Clean-Cutover` 关闭时引用本报告。
+- **告知**：`R12` 已把 `gc(weak) T` `Eq` 同步为已拍板现行口径（旧卷 `next/05` 陈旧句随第 4 单删除）；`R13 §10` 第 2.2 步有一句不改义的措辞压缩，建议后续顺手补回。
