@@ -11,7 +11,7 @@
 
 | 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
 | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
-| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 第 0 步：核对设计卡（进度 2/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
+| T-20261205-jrt-profiler-a2 | JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜 | — | agy-code → claude-acceptance | 实施中 | 实施中 | 编码与自检（进度 3/7） | orch/T-20261205-jrt-profiler-a2 | [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [流水](runs/T-20261205-jrt-profiler-a2.md) |
 <!-- ORCH:END:tasks -->
 
 ### 2. 问题与待办索引
@@ -55,6 +55,12 @@
 - **做了什么**：已完成 JrtProfiler 切片 A2 的开工前设计和全路径排查，尚未编写实现代码。本轮逐一核对了代码生成器里所有函数、闭包和 11 类循环的精确插桩点，明确了外层测试体不计入目标模块统计、以及 Arena 消除检查的唯一互补记账口径，避免后续漏退栈或重复计数。当前没有需要您拍板的争议项，已列出 5 条工程口径请验收线直接核对确认后即可进入编码。
 - **执行信息**：agy-code（gemini-4-neon-high） · Agent 耗时 9m52s · 测试耗时 0s · Token 378.1k（in 324.5k / out 53.6k / think 37.5k / cache 4.78M） · 1 轮
 - **相关产出**：提交 `b0d62258` · [docs/log/tasks/T-20261205-jrt-profiler-a2.md](../../../log/tasks/T-20261205-jrt-profiler-a2.md)
+
+#### 步骤 2：第 0 步独立核对（PASS_WITH_NOTES）（2026-12-05 20:24:13 +09:00）
+
+- **做了什么**：这一步只审实施方的施工方案，没有改任何代码。方案要给 jrt 加两样东西：一是可选的函数和循环计时钩子，二是只统计被测模块自身开销的口径。我对着编译器源码逐处核对了插钩位置和退栈路径，平时不开钩子时生成代码不变，记账也不会重复，方案和代码一致。实施方提出的 5 个口径问题都确认可行。另补了 6 条细化要求，比如函数退出的钩子要放在局部变量析构之后，跨层 break 要把内层循环帧一并清掉。这些都不涉及语言规则，可以直接进入编码。
+- **执行信息**：claude-acceptance（claude-opus-5-5-high） · Agent 耗时 4m45s · 测试耗时 0s · Token 3.17M（in 68 / out 22.3k / think 13.4k / cache 3.02M） · $2.10 · 35 轮
+- **相关产出**：提交 `55eef456` · [docs/handoff/T-20261205-jrt-profiler-a2.md](../../../handoff/T-20261205-jrt-profiler-a2.md)
 <!-- ORCH:END:human_log -->
 
 ### 附 3：最终结果与需你留意的事
@@ -62,9 +68,9 @@
 <!-- ORCH:BEGIN:human_summary -->
 #### T-20261205-jrt-profiler-a2 · JrtProfiler 切片 A2：gen.ts 可选函数帧/循环标签后退栈钩子、targetInclusive 归属剥离与热点榜
 
-- **结论**：进行中（当前阶段：第 0 步：核对设计卡）。
-- **总耗时拆解**：总 9m52s（Agent 9m52s + 测试 0s）
-- **累计 Token 与费用**：agy 378.1k
+- **结论**：进行中（当前阶段：编码与自检）。
+- **总耗时拆解**：总 14m37s（Agent 14m37s + 测试 0s）
+- **累计 Token 与费用**：agy 378.1k · claude 3.17M ($2.10)
 - **详细文档**：[任务日志](../../../log/tasks/T-20261205-jrt-profiler-a2.md) · [交接单](../../../handoff/T-20261205-jrt-profiler-a2.md) · [详细流水](runs/T-20261205-jrt-profiler-a2.md)
 - **需你留意的任务事项**：无。
 <!-- ORCH:END:human_summary -->
