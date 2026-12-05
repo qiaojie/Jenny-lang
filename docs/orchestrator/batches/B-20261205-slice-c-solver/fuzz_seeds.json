@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "batch_id": "B-20261205-slice-c-solver",
+  "seed_range": [
+    464971000,
+    464972000
+  ],
+  "allocations": [
+    {
+      "seed": 464971000,
+      "task_id": "T-20261205-slice-c-1-solver-core",
+      "phase": "ACCEPTING",
+      "allocated_at": "2026-12-05T13:35:39.971Z"
+    }
+  ]
+}
