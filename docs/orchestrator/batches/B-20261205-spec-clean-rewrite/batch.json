@@ -1,0 +1,50 @@
+{
+  "batch_id": "B-20261205-spec-clean-rewrite",
+  "base_branch": "origin/develop",
+  "mode": "serial",
+  "auto_push_work_branch": true,
+  "auto_merge_develop": true,
+  "auto_push_develop": false,
+  "defaults": {
+    "impl_cli": "agy",
+    "impl_agent_id": "agy-code",
+    "impl_model": "gemini-4-neon-high",
+    "accept_cli": "claude",
+    "accept_agent_id": "claude-acceptance",
+    "accept_model": "opus-high",
+    "max_preflight_retries": 2,
+    "max_auto_rework": 1,
+    "impl_timeout_sec": 7200,
+    "accept_timeout_sec": 5400
+  },
+  "tasks": [
+    {
+      "id": "T-20261205-spec-clean-4-registries-candidates",
+      "title": "Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写",
+      "handoff_path": "docs/handoff/T-20261205-spec-clean-4-registries-candidates.md",
+      "step0_required": false,
+      "depends_on": []
+    },
+    {
+      "id": "T-20261205-spec-clean-2-memory",
+      "title": "Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清",
+      "handoff_path": "docs/handoff/T-20261205-spec-clean-2-memory.md",
+      "step0_required": false,
+      "depends_on": ["T-20261205-spec-clean-4-registries-candidates"]
+    },
+    {
+      "id": "T-20261205-spec-clean-1-foundation",
+      "title": "Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清",
+      "handoff_path": "docs/handoff/T-20261205-spec-clean-1-foundation.md",
+      "step0_required": false,
+      "depends_on": ["T-20261205-spec-clean-2-memory"]
+    },
+    {
+      "id": "T-20261205-spec-clean-3-domains",
+      "title": "Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢",
+      "handoff_path": "docs/handoff/T-20261205-spec-clean-3-domains.md",
+      "step0_required": false,
+      "depends_on": ["T-20261205-spec-clean-1-foundation"]
+    }
+  ]
+}

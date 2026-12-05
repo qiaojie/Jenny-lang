@@ -1,0 +1,66 @@
+# 批次 `B-20261205-spec-clean-rewrite` 计划与执行记录
+
+> **阅读导引：** 前半部分为 **Agent 与工具使用的精简索引**；负责人请直接看文末 **[附录：给人看的任务说明与实施过程](#附录给人看的任务说明与实施过程)**。
+
+## 第一部分：Agent 与工具索引
+
+### 1. 任务总表
+
+<!-- ORCH:BEGIN:tasks -->
+> 副本，由 plan_sync.ts 重写，勿手改。“执行状态”三态（待开工 / 实施中 / 已完成）用于开工预检；“当前状态”以交接单与 git 为准（与 tickets.ts 同口径）；“编排阶段”来自编排器状态缓存。
+
+| 任务 ID | 目标 | 依赖 | 执行方 → 验收方 | 执行状态 | 当前状态 | 编排阶段 | 工作分支 | 链接 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| T-20261205-spec-clean-4-registries-candidates | Spec-Clean-4：第四篇机读真值源章（R14–R17）与远期候选卷（C01–C02）净版誊写 | — | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-4-registries-candidates | [交接单](../../../handoff/T-20261205-spec-clean-4-registries-candidates.md) |
+| T-20261205-spec-clean-2-memory | Spec-Clean-2：第二篇所有权与内存模型正式章（R06–R09）净版誊写与 2 处 G-05 混写块拆清 | T-20261205-spec-clean-4-registries-candidates | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-2-memory | [交接单](../../../handoff/T-20261205-spec-clean-2-memory.md) |
+| T-20261205-spec-clean-1-foundation | Spec-Clean-1：第一篇语言基础与模块表面正式章（R01–R05）净版誊写与最后 1 处正式章 G-05 拆清 | T-20261205-spec-clean-2-memory | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-1-foundation | [交接单](../../../handoff/T-20261205-spec-clean-1-foundation.md) |
+| T-20261205-spec-clean-3-domains | Spec-Clean-3：第三篇动态存储域与托管堆正式章（R10–R13）净版誊写、G-55 修正与 17 章零债收拢 | T-20261205-spec-clean-1-foundation | agy-code → claude-acceptance | 待开工 | 待开工 | 未开始 | orch/T-20261205-spec-clean-3-domains | [交接单](../../../handoff/T-20261205-spec-clean-3-domains.md) |
+<!-- ORCH:END:tasks -->
+
+### 2. 问题与待办索引
+
+<!-- ORCH:BEGIN:issues_index -->
+> 副本。缺陷与临时措施的状态以模块台账（docs/ledger/，编译器见 docs/ledger/compiler.md）为准；详情见 issues/。
+
+| 编号 | 所属任务 | 一句话现象 | 严重度 | 状态 | 详情 | R15 台账编号 |
+| :-- | :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — | — |
+<!-- ORCH:END:issues_index -->
+
+### 3. 人工决策记录
+
+<!-- ORCH:BEGIN:decisions_index -->
+> 副本。用户裁定以交接单 / 提案附录为准；决策单全文见 decisions/。
+
+| 编号 | 所属任务 | 决策主题 | 状态 | 结论摘要 | 详情 |
+| :-- | :-- | :-- | :-- | :-- | :-- |
+| — | — | 暂无 | — | — | — |
+<!-- ORCH:END:decisions_index -->
+
+---
+
+## 附录：给人看的任务说明与实施过程
+
+### 附 1：批前审阅说明（给负责人）
+
+- **这批做什么**：按已验收合入（`9133f4bb`）且您于 2026-12-05 全选 A 拍板的 [`spec_clean_outline_and_mapping.md`](../../../plan/spec_clean_outline_and_mapping.md)（`SC0-Q1`～`SC0-Q7`），在全新目录 `docs/design/specs/reference/`（4 篇 17 章正式语言参考 `R01`–`R17`）与 `docs/design/specs/candidate/`（2 卷远期候选 `C01`–`C02`）中分 4 单完成净版正式规范誊写，彻底消除删除线、补丁墙与重复章节，把括号/脚注中的有效边界规则扶正为一等正文明文，并一次性拆清正式章中剩余的 3 处 `G-05` 混写示例代码块、在 `R10 §2` 顺手修正 `G-55` 措辞冲突。
+- **为什么按 `4 → 2 → 1 → 3` 串行且不跑第 0 步**：
+  1. `Spec-Clean-4` 先落地 4 份机读真值源章（`R14`–`R17`）与 2 份候选卷（`C01`–`C02`），接着 `Spec-Clean-2` 落地公理/存储卡片/所有权/视图（`R06`–`R09`），再落 `Spec-Clean-1` 语言基础（`R01`–`R05`），最后由 `Spec-Clean-3` 落地动态存储域与单线程 GC（`R10`–`R13`）并合拢全套 17 章零债复核；
+  2. 这样后面的章节在落盘瞬间，卷首和正文引用的前置章节链接就全部真实存在；引用尚未落盘的后续章节则统一写纯短代号（如 `` `R11 §6` ``），保障每单的 `spec_audit --check-file --zero-debt` 与 `docs_audit --all` 当场 100% 绿灯；
+  3. 完整 100% 映射表、机读契约与写作体例卡已在 `Spec-Clean-0` 经独立验收并由您拍板冻结，故 4 单均设 `step0_required: false`，免去 4 轮重复设计卡空转。
+- **不做什么与门禁说明**：
+  - 本批**不修改任何旧规范卷**（`core/`、`surface/`、`next/`、`specs/README.md` 原位托底）、不动 `archive/`、不改编译器源码、生成物、`library/` 或台账（切流、删旧目录与关闭 `G-05`/`G-55` 留给第 4 单 `Spec-Clean-Cutover`）；
+  - 与代码轨 `Slice C`、`JrtProfiler A2` 等完全零文件重叠；注：因新建文件位于 `docs/design/specs/` 下，按编排器 `gates.ts` 失败关闭口径不启用 `skip_regress`，每单主控会照常跑回归与 `impact_scan`（预测 0 变化），作为并存期零干扰的自动托底。
+- **验收线配置提示**：默认沿用 `agy-code`（`gemini-4-neon-high`）→ `claude-acceptance`（`opus-high`）异构配对；如需改为 `agy-acceptance` 验收，启动前改 `batch.json` 3 行即可。
+
+### 附 2：任务实施记录
+
+<!-- ORCH:BEGIN:human_runs -->
+*尚未开始执行。*
+<!-- ORCH:END:human_runs -->
+
+### 附 2. 实施与验收过程（按步骤自动追加）
+
+<!-- ORCH:BEGIN:human_log -->
+*尚未开始执行。*
+<!-- ORCH:END:human_log -->

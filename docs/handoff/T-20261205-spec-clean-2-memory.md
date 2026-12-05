@@ -1,0 +1,73 @@
+# T-20261205-spec-clean-2-memory：`Spec-Clean-2`——第二篇所有权与内存模型正式章（`R06`–`R09`）净版誊写
+
+- **来自 / 交给：** agy-acceptance（起草）→ agy-code（`gemini-4-neon-high`）→ claude-acceptance（`opus-high`）
+- **执行模式：** 自动编排，串行批次 [`B-20261205-spec-clean-rewrite`](../orchestrator/batches/B-20261205-spec-clean-rewrite/plan.md) **第 2 单**（依赖 `T-20261205-spec-clean-4-registries-candidates` 合入后启动，届时 `R14`–`R17` 与 `C01`–`C02` 已落盘），**不跑第 0 步（`step0_required: false`）**。
+- **所属方案：** [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §2.2、§3.2、§3.4、§3.5、§3.7、§3.13（`§5` & `§7.2` 同步现行节选）、§4、§5.1、§7（2026-12-05 用户拍板 `SC0-Q1`～`SC0-Q7` 全选 A）。
+- **分支和起点：** 编排器从最新 `origin/develop`（含 `Spec-Clean-4`）创建 `orch/T-20261205-spec-clean-2-memory`。
+- **工作位置：** 独立 worktree，不碰主工作区。
+- **结构设计卡：** 不适用（共用已验收并拍板的 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)；任务日志须放双向链接与空 `impact-predict` 清单）。
+- **规范变更级别：** 纯重排誊写 + 2 处 `G-05` 示例块拆清（仅新建 `docs/design/specs/reference/06`～`09_*.md` 4 份文档；旧目录、`archive/`、编译器源码、生成物、台账、`library/` 均严格零改动）。
+- **落地的提案：** 无。
+- **台账：** 推进 `G-05`（拆清 `core/02:430` 与 `core/03:247` 两处混写块；本单不修改台账，留第 4 单统一关闭）。
+
+## 用户已定（已拍板约束，勿重复列为待裁定）
+
+1. **`SC0-Q1 = A` & `SC0-Q2 = A`**：本单新建 `R06`–`R09` 四份正式章；将 `next/02 §5.1`（`Send`/`Sync` 封闭判定基例）、`§5.2`（全局 `static` `E0704`）与 `§7.2`（`ThreadLocal<T>` 禁域绑定 `E0713`）的 `v0.2` 现行条款提炼迁入 **`R06 §6`**，消除正式规范反向依赖候选卷 `C01` 的倒挂。
+2. **`SC0-Q5 = A`**：彻底拆分 `core/02:430`（§5 正反例语料）与 `core/03:247`（§4 正反例语料）两处 `✅`/`❌` 混写块为独立 `jenny` 正例与逐码 `jenny expect=CODE` 反例，同时补桩正式化 `core/02 §4.5` 等片段，达成 `R06`–`R09` 全部 4 章 `D1=D3=D3f=D5=0`。
+3. **并存期跨章链接口径**：引用本单内 `R06`–`R09` 及已落地的 `R14`–`R17`、`C01`–`C02` 使用标准相对 Markdown 链接；引用尚未落盘的 `R01`–`R05`、`R10`–`R13` 时**一律写纯短代号文本**（如 `` `R02 §6` ``、`` `R11 §4` ``），严禁写出尚不存在的相对文件路径。
+4. **严禁重编与严禁改义红线**：根公理 $\Omega_1$–$\Omega_4$ / $\Omega_{\text{strat}}$、工作公理 **`A1`–`A16`**、存储类别卡片 **17 行序号**、联合接口表 `A.0`–`A.6` 严禁重编或遗漏；严禁私自改变任何语言规则或替开放台账（`G-38`/`G-47`/`G-53`/`G-54`）拍板；严禁正文大段回链 `archive/`。
+
+## 1. 必读
+
+- 权威蓝图与体例卡：[`docs/plan/spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md)（§2.2、§3.2、§3.4、§3.5、§3.7、§3.13 `§5`/`§7.2`、§4、§5.1、§7）
+- 本单对应源卷（只读参照，严禁修改）：
+  - `docs/design/specs/core/00_memory_model.md`（全卷）
+  - `docs/design/specs/next/02_concurrency_and_fiber.md`（仅 `§5.1`、`§5.2`、`§7.2` 现行条款）
+  - `docs/design/specs/core/05_storage_classes.md`（全卷）
+  - `docs/design/specs/core/02_ownership_and_borrowing.md`（全卷）
+  - `docs/design/specs/core/03_views_and_origin.md`（全卷）
+
+## 2. 要做什么
+
+严格按 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3 映射表与 §4 体例卡，新建以下 **4 份正式章**：
+
+1. **`docs/design/specs/reference/06_memory_model_and_axioms.md`（`R06`：内存模型总纲、公理层与联合接口表）**：
+   - 完整承接 `core/00` §1–§8、§9.3（核心仲裁原则与重绘为 `R06`–`R13` 新章依赖图）、§10（基本概念、$\Omega_1$–$\Omega_4$、$\Omega_{\text{strat}}$、象限）、§11（工作公理 **`A1`–`A16`**，含 `A10` `rc_only` Release 受控例外明文）、§12（三张规则归属总表更新为新短代号）与 `附录 D`（更名 **`R06 附录 A`**，`A.0`–`A.6` 联合接口表零漏行，清除旧 `memory/draft/` 过程引用）；
+   - 按 `SC0-Q2 = A` 在 `R06 §6` 合并 `core/00 §7.1` 与从 `next/02 §5.1`/`§5.2`/`§7.2` 提炼的现行 `Send`/`Sync` 封闭判定表、全局 `static` `E0704` 与 `ThreadLocal<T>` `E0713`；`core/00 §7.2`（`v0.4` 同步三层诊断）精简为指向 `[C01 §8](../candidate/01_concurrency_and_fiber.md)` 的接口概述；
+   - 剥离 `core/00 §9.1`–`§9.2`、`附录 A`、`附录 B`（核实所有 `🔬` 与删除线清理归零，消除全部 D5）；确保已清理的“冻结 `Vec`”与退役 `W0204` 不回流。
+2. **`docs/design/specs/reference/07_storage_classes.md`（`R07`：存储类别定义语义卡片与白盒写原语）**：
+   - 完整承接 `core/05` 全卷 §1–§12（17 行卡片模板 + 9 类存储卡片 + 2 类槽卡片 + F-4 白盒写原语封闭清单与 `std` 白盒足迹）；
+   - **必核红线**：17 行卡片行序零变动；**`R07 §7` 托管堆卡片第 6 行（`KA` 保活）与第 7 行（`KB` 访问登记）严格不写反**；`R07 §3`（异步帧）、`§10`（外来内存）、`§11`（`FiberLocal`）保留完整卡片并标明对接 `C01`/`C02` 版本边界；全部跨卷引用更新为新短代号。
+3. **`docs/design/specs/reference/08_ownership_and_borrowing.md`（`R08`：所有权、参数三态、σ 状态机与借用绑定演算）**：
+   - 完整承接 `core/02` §1–§5（类型特征四分法含 `G-32`、参数三态含 `§2.2.1 new` / `§2.3.1 *e` / `W0305` / `E0215` / `§2.5` 接收者 `E0216` 唯一例外 / `P-38` `mut []T` & `mut dyn`、σ 五态与 LIFO 两阶段析构、`E0214` 位置级三类位置、`drop x` 与析构钩子、`PlaceCall` 含 `G-39`/`G-50`、借用绑定演算含 `P-29` 解构与 `§4.7` 借用区间表单一出处）；
+   - 全部括号/脚注边界规则扶正为一等明文；核实 `core/02 附录 A` 中有效判据（如调用点回撤条件）不流失后再剥离 `附录 A`/`B`；
+   - **清零 `G-05` 与 `D3f`**：拆分原 `core/02:430` 混写块为独立 `jenny` 正例与 `jenny expect=CODE` 反例，补桩正式化 `§4.5` 片段。
+4. **`docs/design/specs/reference/09_views_and_origin.md`（`R09`：视图、Origin 溯源演算与两层视图流摘要）**：
+   - 完整承接 `core/03` §1–§5（`IsView`/`IsExclusiveView`、`Origin(e)` 归纳方程含 `P-25`/`P-37` `!ro`/`!ef`/`P-38` `Origin`+`Loan`、五条静态封锁公理拆为 `§3.1`–`§3.6` 消除 `3.3a` 补丁号、两层视图流摘要 `FlowImpl`/`FlowContract` 独立为 `§4.1`–`§4.2`、与 `R08` 边界于 `§5.1`）；
+   - 将原卷两个 `## 附录 B` 合并为唯一 **`R09 附录 A`**（以修订版 `B′.1`–`B′.3` 为主体，保留旧 `B.4` 未被覆盖的 `from` 第二动机判据）；剥离 `附录 A`；
+   - **清零 `G-05` 与 `D3f`**：拆分原 `core/03:247` 混写块为独立 `jenny` 正例与 `jenny expect=CODE` 反例。
+
+## 3. 不做什么
+
+- **严禁修改**任何旧规范卷（`core/`、`surface/`、`next/`、`specs/README.md`）、`archive/`、已落地的 `R14`–`R17`/`C01`–`C02`、编译器源码、生成物、台账或 `library/`；
+- 不新建 `R01`–`R05`、`R10`–`R13`。
+
+## 4. 完成标准
+
+1. **单章零债机检（4 章全过）**：对 `R06`–`R09` 逐章运行：
+   ```bash
+   cd compiler && node tools/spec_audit.ts --check-file ../docs/design/specs/reference/<章>.md --zero-debt
+   ```
+   每章退出码均为 `0`（`D1=D3=D3f=D5=0`），且不存在任何 `✅`/`❌` 混写块或 `~~...~~` 删除线。
+2. **诊断码与 `@属性` 补盲扫检**：用只读 Node 命令调用 `scanSpecDocs` / `scanSpecAttributes` 扫检 `R06`–`R09`，确认 0 未登记诊断码、0 错全名、0 未登记 `@属性`。
+3. **文档链接与编排预检**：
+   - 任务日志含与 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) 双向链接及空 `impact-predict` 代码块；
+   - `node compiler/tools/docs_audit.ts --all` 退出码 `0`（0 新增失效链接）；
+   - `node tools/preflight.ts --task T-20261205-spec-clean-2-memory --base origin/develop` 退出码 `0`（`impact_scan` 0 变化）；
+   - `cd compiler && node tools/regress.ts` 与 `--catalog` 全部通过。
+4. **闭环**：补齐任务日志（含逐节勾单、`## 需留意事项（告知）`、`## 流程摩擦`）并在文末追加 `## 完成情况汇总`。
+
+## 验收线核查要点（给独立验收）
+
+- **1:1 防漏与红线核查**：逐行对照 [`spec_clean_outline_and_mapping.md`](../plan/spec_clean_outline_and_mapping.md) §3.2、§3.4、§3.5、§3.7 及 §3.13（`§5`/`§7.2`），重点核查：`A1`–`A16` 零重编、`R06 附录 A` 零漏行、`R07` 17 行卡片行序与 `KA`/`KB` 不写反、`core/00 §7.1`/`§7.2` 与 `next/02 §5`/`§7.2` 融合完整性、`R09 附录 A` 保留 `from` 第二动机判据；
+- **零债与示例核查**：在导出副本对 `R06`–`R09` 逐章重跑 `--check-file --zero-debt` 及诊断/属性扫检，确认原 `core/02:430` 与 `core/03:247` 混写块拆清且反例块 `expect=` 精准覆盖原规则。
